@@ -419,7 +419,7 @@ export function StageOrders(props: {
                       <td className={TD_LEFT}>
                         {held ? (
                           <span className="text-xs text-muted-foreground">
-                            보류 — 재고를 잡지 않습니다
+                            배정 보류 — 재고를 잡지 않습니다
                           </span>
                         ) : (
                           r.shortage && (

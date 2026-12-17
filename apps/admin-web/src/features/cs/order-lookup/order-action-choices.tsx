@@ -6,38 +6,41 @@ import { usePermissions } from '@/hooks/use-permission';
 import { CanOpen } from '@/components/auth/can';
 import { openOrderInputWindow } from '@/features/order/input/add-window/add-window';
 
-const LATER_ACTIONS = [
+const FULFILLMENT_ACTIONS = [
   {
-    label: '배정에서 빼기',
-    reason: '아직 여기서 할 수 없습니다.',
-    destination: '출고 상세에서 배정 상태를 확인하세요.',
-  },
-  {
-    label: '먼저 보내기·순위 바꾸기',
-    reason: '셀메이트 우선할당과 같은 작업인지 확인되지 않았습니다.',
-    destination: '출고 상세에서 현재 배정 순위를 확인하세요.',
+    label: '재고 배정 순위 바꾸기',
+    description:
+      '출고 상자에서 우선·보통·후순위·배정 보류를 고른 뒤 다른 주문의 재고 영향도 미리 확인합니다. 실제 발송은 별도입니다.',
+    next: '상자 행의 «순위 바꾸기»를 누르세요. 배정 보류는 발송 보류·배정 제외와 다릅니다. 작성 중인 창고 상자가 없으면 메뉴가 보이지 않습니다.',
   },
   {
     label: '상자 나누기·합치기',
-    reason: '상자와 다른 주문에 미치는 영향을 확인 중입니다.',
-    destination: '출고 담당자에게 넘기세요.',
+    description:
+      '출고 구역에서 상자 상세를 열고 «분할» 또는 «묶음»을 누르세요.',
+    next: '이미 나간 상자는 나눌 수 없습니다.',
   },
   {
     label: '공급처 직배송',
-    reason: '공급처와 상자 상태에 맞는 작업 연결을 확인 중입니다.',
-    destination: '출고 담당자에게 넘기세요.',
+    description: '출고 구역에서 상자 상세를 열고 «공급처 직배송»을 누르세요.',
+    next: '작성 중인 상자에서만 단추가 보입니다.',
   },
   {
     label: '출고 되돌리기',
-    reason: '상품 취소와 다른 출고 명령입니다.',
-    destination: '출고 상세에서 확인하세요.',
+    description: '출고 구역에서 상자 상세를 열고 «출고 되돌리기»를 누르세요.',
+    next: '발송 기록이 없으면 단추가 보이지 않습니다.',
   },
   {
     label: '송장 무효',
-    reason: '상품 취소와 다른 송장 명령입니다.',
-    destination: '상자별 송장 영역에서 확인하세요.',
+    description: '출고 구역에서 상자 상세의 «운송장 무효화»를 누르세요.',
+    next: '이미 나간 상자는 출고 되돌리기가 먼저 필요합니다.',
   },
 ] as const;
+
+function scrollToFulfillment() {
+  document
+    .getElementById('cs-fulfillment-section')
+    ?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+}
 
 export function OrderActionChoices({
   status,
@@ -49,6 +52,16 @@ export function OrderActionChoices({
   returnHref?: string;
 }) {
   const access = usePermissions();
+  const fulfillmentMissing = [
+    !access.permissions.has('fulfillment.order.read') && '출고주문 조회',
+    !access.permissions.has('fulfillment.shipment.read') && '상자 조회',
+  ].filter((item): item is string => Boolean(item));
+  const fulfillmentReason =
+    access.status !== 'ready'
+      ? '권한 확인 뒤 출고 작업을 고를 수 있습니다.'
+      : fulfillmentMissing.length > 0
+        ? `필요한 권한: ${fulfillmentMissing.join(', ')}. 권한 있는 출고 담당자에게 넘기세요.`
+        : null;
   const missing = [
     !access.permissions.has('order.order.edit') && '주문 편집',
     !access.permissions.has('order.order.cancel') && '주문 취소',
@@ -205,32 +218,41 @@ export function OrderActionChoices({
               '이 주문의 수정 가능한 상자 전체에 적용 · Core 영향 미리보기로 최종 판정'}
           </p>
         </li>
-        {LATER_ACTIONS.map((action) => (
+        <li className="rounded-md border border-gray-200 p-2">
+          <button type="button" disabled className="font-medium text-gray-500">
+            배정에서 빼기
+          </button>
+          <p className="mt-1 text-xs text-gray-600">
+            아직 연결된 화면이 없습니다. 출고 상세에서 현재 배정 상태를
+            확인하세요.
+          </p>
+        </li>
+        {FULFILLMENT_ACTIONS.map((action) => (
           <li
             key={action.label}
             className="rounded-md border border-gray-200 p-2"
           >
             <button
               type="button"
-              disabled
-              className="font-medium text-gray-500"
+              disabled={fulfillmentReason !== null}
+              className="font-medium text-primary underline disabled:cursor-not-allowed disabled:text-gray-500 disabled:no-underline"
+              onClick={scrollToFulfillment}
             >
               {action.label}
             </button>
             <p className="mt-1 text-xs text-gray-600">
-              {action.reason} {action.destination}
+              {fulfillmentReason ?? action.description}
             </p>
+            {!fulfillmentReason && (
+              <p className="mt-1 text-xs text-gray-600">{action.next}</p>
+            )}
           </li>
         ))}
         <li className="rounded-md border border-gray-200 p-2">
           <button
             type="button"
             className="font-medium text-primary underline"
-            onClick={() =>
-              document
-                .getElementById('cs-fulfillment-section')
-                ?.scrollIntoView({ block: 'start', behavior: 'smooth' })
-            }
+            onClick={scrollToFulfillment}
           >
             잠깐 멈추기·보류 풀기
           </button>

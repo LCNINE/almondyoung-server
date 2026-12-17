@@ -418,7 +418,7 @@ it('미리보기의 주문 번호가 오면 제목이 그것으로 바뀐다', (
   preview({ tier: 'hold', orderNos: ['A-1', 'A-2'] });
   open({ tier: 'hold', orderText: null });
 
-  expect(screen.getByRole('heading', { name: '주문 A-1, A-2 을 «보류»로' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: '주문 A-1, A-2 을 «배정 보류»로' })).toBeTruthy();
 });
 
 it('주문 번호를 모르고 미리보기도 읽는 중이면 «이 주문» 으로 부른다', () => {

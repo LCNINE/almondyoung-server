@@ -60,7 +60,7 @@ const httpError = (status: number, code?: string) => ({
 
 describe('allocation-tier-copy', () => {
   it('순위 이름과 배지: 보통은 표시하지 않는다', () => {
-    expect(TIER_LABEL.hold).toBe('보류');
+    expect(TIER_LABEL.hold).toBe('배정 보류');
     expect(tierBadgeText('normal')).toBeNull();
     expect(tierBadgeText('priority')).toBe('우선');
     expect(tierBadgeText('low')).toBe('후순위');
@@ -72,12 +72,12 @@ describe('allocation-tier-copy', () => {
       '주문 A-1023 을 «우선»으로'
     );
     expect(tierDialogTitle('B-1', 'low')).toBe('주문 B-1 을 «후순위»로');
-    expect(tierDialogTitle(null, 'hold')).toBe('이 주문을 «보류»로');
+    expect(tierDialogTitle(null, 'hold')).toBe('이 주문을 «배정 보류»로');
     expect(tierChangedText('low')).toBe('순위를 후순위로 바꿨습니다');
     expect(confirmButtonText('priority')).toBe('우선으로 바꾸기');
     expect(confirmButtonText('normal')).toBe('보통으로 바꾸기');
     expect(confirmButtonText('low')).toBe('후순위로 바꾸기');
-    expect(confirmButtonText('hold')).toBe('보류로 바꾸기');
+    expect(confirmButtonText('hold')).toBe('배정 보류로 바꾸기');
   });
 
   it('미리보기 줄: 받는 줄·내주는 줄·영향 없음', () => {
