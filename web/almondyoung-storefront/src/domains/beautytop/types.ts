@@ -18,6 +18,24 @@ export type BeautyTopPrice = {
   groups: BeautyTopPriceGroup[]
 }
 
+export type BeautyTopPriceComparison = {
+  available: boolean
+  groups: (BeautyTopPriceGroup & {
+    average: number | null
+    oldest_observed_at: string | null
+    newest_observed_at: string | null
+  })[]
+}
+
+export type BeautyTopShopPrice = {
+  menu_name: string
+  service_id: string | null
+  price: number
+  price_max: number | null
+  price_kind: string
+  observed_at: string
+}
+
 export type BeautyTopMarket = {
   available: boolean
   shops?: number
@@ -25,17 +43,30 @@ export type BeautyTopMarket = {
   residents_per_shop?: number | null
 }
 
+export type BeautyTopMarketDetail = BeautyTopMarket & {
+  population?: { available: boolean; total: number | null; period: string | null }
+}
+
+export type BeautyTopLifecycleMonth = {
+  month: string
+  opened: number
+  closed: number
+  partial: boolean
+}
+
 export type BeautyTopLifecycle = {
   available: boolean
   reason?: string | null
   opened?: number
   closed?: number
-  monthly?: {
-    month: string
-    opened: number
-    closed: number
-    partial?: boolean
-  }[]
+  monthly?: BeautyTopLifecycleMonth[]
+}
+
+export type BeautyTopMapTile = {
+  mode: "points" | "clusters"
+  truncated: boolean
+  total: number
+  items: { id: number; latitude: number; longitude: number; count?: number }[]
 }
 
 export type BeautyTopRevenueDataset = {
@@ -93,6 +124,7 @@ export type BeautyTopPosition = {
     total: number
     filters?: { category?: string; sido?: string; gugun?: string }
   }[]
+  metrics_updated_at?: string
 }
 
 export type BeautyTopPeerMetric = {
@@ -132,6 +164,11 @@ export type BeautyTopShop = {
   name: string
   category: string | null
   address: string | null
+  sido?: string | null
+  gugun?: string | null
+  latitude?: number | null
+  longitude?: number | null
+  prices?: BeautyTopShopPrice[]
   naver: { url: string } | null
   social_accounts: { handle: string }[]
   growth: {
@@ -141,6 +178,7 @@ export type BeautyTopShop = {
       current_at?: string | null
       status?: string
       previous?: number | null
+      previous_at?: string | null
       delta?: number | null
       rate_pct?: number | null
       unit?: string
@@ -160,6 +198,8 @@ export type BeautyTopShop = {
     }
   }
   posting?: {
+    status?: string
+    handle?: string | null
     rank_eligible: boolean
     median_gap_days: number | null
     observed_at?: string | null
