@@ -53,8 +53,8 @@ export function OrderActionChoices({
 }) {
   const access = usePermissions();
   const fulfillmentMissing = [
-    !access.permissions.has('fulfillment.order.read') && '출고주문 조회',
-    !access.permissions.has('fulfillment.shipment.read') && '상자 조회',
+    !access.permissions.has('fulfillment.order.read') && '출고 현황 조회',
+    !access.permissions.has('fulfillment.shipment.read') && '출고 작업 조회',
   ].filter((item): item is string => Boolean(item));
   const fulfillmentReason =
     access.status !== 'ready'

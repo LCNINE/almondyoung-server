@@ -55,7 +55,7 @@ export function OrderStatusStrip({
     : gate.failed
       ? '권한 확인 실패'
       : !gate.enabled
-        ? '권한 필요: 상자 조회'
+        ? '권한 필요: 출고 작업 조회'
         : fo === undefined
           ? '현재 응답에서 확인 불가'
           : fo === null
