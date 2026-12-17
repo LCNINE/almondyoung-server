@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { useShipHold } from '@/lib/services/orders/mutations';
+import { useCanRun } from '@/hooks/use-permission';
 import { parseServerError } from '@/lib/api/server-error';
 import {
   readCsShipHoldScope,
@@ -55,6 +56,7 @@ export function CsShipHoldDialog({
   onDone: () => void | Promise<void>;
 }) {
   const command = useShipHold();
+  const canRunHold = useCanRun(useShipHold);
   const [scope, setScope] = useState<CsShipHoldScope | null>(null);
   const [loading, setLoading] = useState(true);
   const [scopeError, setScopeError] = useState('');
@@ -95,7 +97,14 @@ export function CsShipHoldDialog({
 
   const release = (scope?.activeHoldCount ?? 0) > 0;
   const blocked = release ? !scope?.hasUnshipped : !scope?.allDraft;
-  const canSubmit = !!scope && !blocked && !pending && !sent && !completed;
+  const canSubmit =
+    canRunHold.status === 'ready' &&
+    canRunHold.allowed &&
+    !!scope &&
+    !blocked &&
+    !pending &&
+    !sent &&
+    !completed;
 
   async function send(request: Sent) {
     setPending(true);
@@ -288,6 +297,13 @@ export function CsShipHoldDialog({
             </>
           )}
           {message && <p role="status">{message}</p>}
+          {scope &&
+            !unknown &&
+            !completed &&
+            canRunHold.status === 'ready' &&
+            !canRunHold.allowed && (
+              <p role="alert">발송 보류를 변경할 권한이 없습니다.</p>
+            )}
         </div>
         <DialogFooter>
           <Button

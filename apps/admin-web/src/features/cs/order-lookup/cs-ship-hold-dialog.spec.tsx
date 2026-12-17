@@ -14,6 +14,10 @@ jest.mock('./cs-ship-hold-scope', () => ({
 const mutateAsync = jest.fn();
 const scope = readCsShipHoldScope as jest.Mock;
 const holdHook = useShipHold as unknown as jest.Mock;
+let mockCanRunAllowed = true;
+jest.mock('@/hooks/use-permission', () => ({
+  useCanRun: () => ({ status: 'ready', allowed: mockCanRunAllowed }),
+}));
 const baseScope = {
   fulfillmentOrderCount: 2,
   boxCount: 3,
@@ -33,6 +37,22 @@ beforeEach(() => {
   mutateAsync.mockReset();
   scope.mockReset().mockResolvedValue(baseScope);
   holdHook.mockReset().mockReturnValue({ mutateAsync });
+  mockCanRunAllowed = true;
+});
+
+it('권한이 없으면 새 보류는 막고 이유를 보인다', async () => {
+  mockCanRunAllowed = false;
+  render(view());
+
+  expect(
+    await screen.findByText('발송 보류를 변경할 권한이 없습니다.')
+  ).toBeTruthy();
+  expect(screen.getByRole('button', { name: '보류하기' })).toHaveProperty(
+    'disabled',
+    true
+  );
+  fireEvent.click(screen.getByRole('button', { name: '보류하기' }));
+  expect(mutateAsync).not.toHaveBeenCalled();
 });
 
 const view = (onDone = jest.fn()) => (
@@ -103,6 +123,36 @@ it('응답 유실 뒤 같은 키와 본문으로 보류 결과를 확인한다',
   await waitFor(() => expect(done).toHaveBeenCalledTimes(1));
   expect(mutateAsync).toHaveBeenCalledTimes(2);
   expect(mutateAsync.mock.calls[1][0]).toEqual(mutateAsync.mock.calls[0][0]);
+});
+
+it('결과 불명 뒤 권한이 사라져도 같은 요청 확인과 닫기는 가능하다', async () => {
+  mutateAsync
+    .mockRejectedValueOnce(new Error('network'))
+    .mockResolvedValueOnce({
+      shipmentId: 'box-1',
+      holdUntil: null,
+    });
+  const close = jest.fn();
+  const dialog = (
+    <CsShipHoldDialog
+      shipmentId="box-1"
+      orderNo="AY-1"
+      onClose={close}
+      onDone={jest.fn()}
+    />
+  );
+  const rendered = render(dialog);
+
+  await screen.findByText(/출고주문 2개/);
+  fireEvent.click(screen.getByRole('button', { name: '보류하기' }));
+  await screen.findByText(/결과를 확인할 수 없어요/);
+  mockCanRunAllowed = false;
+  rendered.rerender(dialog);
+
+  fireEvent.click(screen.getByRole('button', { name: '같은 요청 확인' }));
+  await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(2));
+  fireEvent.click(screen.getByRole('button', { name: '닫기' }));
+  expect(close).toHaveBeenCalledTimes(1);
 });
 
 it('전부 출고됐으면 해제 단추를 숨기고, 섞인 범위의 해제 재확인은 같은 키를 쓴다', async () => {
