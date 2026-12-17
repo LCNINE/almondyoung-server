@@ -45,8 +45,19 @@ jest.mock('@/features/order/allocation-tier/allocation-tier-dialog', () => ({
     ),
 }));
 jest.mock('./cs-ship-hold-dialog', () => ({
-  CsShipHoldDialog: ({ orderId }: { orderId: string }) => (
-    <div role="dialog">보류 범위 판매주문 {orderId}</div>
+  CsShipHoldDialog: ({
+    orderId,
+    onStartIntake,
+  }: {
+    orderId: string;
+    onStartIntake?: (reason: 'standard') => void;
+  }) => (
+    <div role="dialog">
+      보류 범위 판매주문 {orderId}
+      <button type="button" onClick={() => onStartIntake?.('standard')}>
+        접수 연결 검사
+      </button>
+    </div>
   ),
 }));
 
@@ -489,6 +500,29 @@ it('날짜-주문번호를 보여 주는 화면에서도 보류 범위에는 판
 
   fireEvent.click(screen.getByRole('button', { name: '보류하기·풀기' }));
   expect(screen.getByRole('dialog').textContent).toContain('판매주문 so-1');
+});
+
+it('보류 창의 접수 요청을 현재 주문 화면으로 전달한다', () => {
+  mockPermissions.push('fulfillment.order.hold');
+  mockShipments.mockReturnValue({
+    data: [draft({})],
+    isPending: false,
+    isError: false,
+    refetch: jest.fn(),
+  });
+  const onStartIntake = jest.fn();
+  render(
+    <OrderFulfillmentSection
+      orderId="so-1"
+      orderNo="AY-1"
+      fulfillmentOrder={fo}
+      onStartIntake={onStartIntake}
+    />
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: '보류하기·풀기' }));
+  fireEvent.click(screen.getByRole('button', { name: '접수 연결 검사' }));
+  expect(onStartIntake).toHaveBeenCalledWith('standard');
 });
 
 const tierMenu = () => screen.queryByRole('button', { name: /순위 바꾸기/ });

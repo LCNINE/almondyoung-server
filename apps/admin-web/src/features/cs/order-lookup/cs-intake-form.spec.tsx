@@ -44,6 +44,24 @@ function mount(orderId = 'order-a') {
   );
 }
 
+const intakeRequest = {
+  orderId: 'order-a',
+  reason: 'order_edit' as const,
+  id: 1,
+};
+
+function intakeView(request = intakeRequest) {
+  return (
+    <CsIntakeForm
+      orderId="order-a"
+      intakeRequest={request}
+      onSaved={saved}
+      onCheckLinked={checkLinked}
+      onSelectLinked={selected}
+    />
+  );
+}
+
 function fill() {
   fireEvent.change(screen.getByRole('textbox', { name: '상담 제목' }), {
     target: { value: '  문의  ' },
@@ -67,6 +85,65 @@ beforeEach(() => {
   mockCanWrite = true;
   mockCanWriteStatus = 'ready';
 });
+
+it('보류 접수 요청은 정해진 제목만 새 초안에 넣고 클릭만으로 저장하지 않는다', async () => {
+  render(intakeView());
+
+  expect(
+    await screen.findByRole('textbox', { name: '상담 제목' })
+  ).toHaveProperty('value', '발송 보류 · 주문 수정');
+  expect(screen.getByRole('textbox', { name: '처리 내용' })).toHaveProperty(
+    'value',
+    ''
+  );
+  expect(screen.getByRole('button', { name: 'CS 건 저장' })).toHaveProperty(
+    'disabled',
+    true
+  );
+  expect(mockMutate).not.toHaveBeenCalled();
+});
+
+it.each([false, true])(
+  '쓰던 초안의 결과 불명=%s 에서 보류 접수 요청은 제목·내용·ID를 보존한다',
+  async (outcomeUnknown) => {
+    window.sessionStorage.setItem(
+      'cs-intake:user-a:order-a',
+      JSON.stringify({
+        userId: 'user-a',
+        orderId: 'order-a',
+        intakeId: 'existing-intake-id',
+        subject: '쓰던 제목',
+        description: '쓰던 내용',
+        initialStatus: 'open',
+        priority: 'normal',
+        createdAt: Date.now(),
+        outcomeUnknown,
+      })
+    );
+    const view = render(
+      <CsIntakeForm
+        orderId="order-a"
+        onSaved={saved}
+        onCheckLinked={checkLinked}
+        onSelectLinked={selected}
+      />
+    );
+
+    view.rerender(intakeView());
+    expect(
+      await screen.findByRole('textbox', { name: '상담 제목' })
+    ).toHaveProperty('value', '쓰던 제목');
+    expect(screen.getByRole('textbox', { name: '처리 내용' })).toHaveProperty(
+      'value',
+      '쓰던 내용'
+    );
+    expect(
+      JSON.parse(window.sessionStorage.getItem('cs-intake:user-a:order-a')!)
+        .intakeId
+    ).toBe('existing-intake-id');
+    expect(mockMutate).not.toHaveBeenCalled();
+  }
+);
 
 it('상담 쓰기 권한이 없으면 접수 영역을 그리지 않는다', () => {
   mockCanWrite = false;

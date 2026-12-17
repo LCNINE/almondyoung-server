@@ -97,11 +97,13 @@ function FulfillmentShipments({
   orderId,
   orderNo,
   variant,
+  onStartIntake,
 }: {
   fo: { id: string };
   orderId: string;
   orderNo: string;
   variant: SectionVariant;
+  onStartIntake?: (reason: 'standard' | 'order_edit' | 'other') => void;
 }) {
   const gate = useReadGate(['fulfillment.shipment.read']);
   const query = useFulfillmentShipments(fo.id, { enabled: gate.enabled });
@@ -114,6 +116,7 @@ function FulfillmentShipments({
       orderId={orderId}
       orderNo={orderNo}
       variant={variant}
+      onStartIntake={onStartIntake}
       query={query}
     />
   );
@@ -134,12 +137,14 @@ function ShipmentLines({
   orderNo,
   variant,
   query,
+  onStartIntake,
 }: {
   fo: { id: string };
   orderId: string;
   orderNo: string;
   variant: SectionVariant;
   query: ReturnType<typeof useFulfillmentShipments>;
+  onStartIntake?: (reason: 'standard' | 'order_edit' | 'other') => void;
 }) {
   const look = LOOK[variant];
   const [tiering, setTiering] = useState<AllocationTierDialogTarget | null>(
@@ -278,6 +283,7 @@ function ShipmentLines({
           shipmentId={holdTarget}
           orderId={orderId}
           onClose={() => setHoldTarget(null)}
+          onStartIntake={onStartIntake}
           onDone={async () => {
             await refetch({ throwOnError: true });
           }}
@@ -327,6 +333,7 @@ export function OrderFulfillmentSection({
   fulfillmentOrder,
   lineRouteCounts,
   variant = 'card',
+  onStartIntake,
 }: {
   orderId: string;
   orderNo: string;
@@ -335,6 +342,7 @@ export function OrderFulfillmentSection({
   /** 주문 상세 응답이 싣는다. undefined(옛 응답)면 출고주문이 생길 상품이 있는지 모른다 */
   lineRouteCounts?: LineRouteCounts;
   variant?: SectionVariant;
+  onStartIntake?: (reason: 'standard' | 'order_edit' | 'other') => void;
 }) {
   const gate = useReadGate(['fulfillment.order.read']);
   const [timelineOpen, setTimelineOpen] = useState(false);
@@ -385,6 +393,7 @@ export function OrderFulfillmentSection({
               orderId={orderId}
               orderNo={orderNo}
               variant="list"
+              onStartIntake={onStartIntake}
             />
           </tbody>
         </table>
@@ -406,6 +415,7 @@ export function OrderFulfillmentSection({
           orderId={orderId}
           orderNo={orderNo}
           variant="card"
+          onStartIntake={onStartIntake}
         />
         {notes}
       </div>
