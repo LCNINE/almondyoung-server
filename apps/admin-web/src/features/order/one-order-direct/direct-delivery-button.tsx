@@ -15,15 +15,10 @@ type TriggerProps = {
 
 /** 행 기능 칸의 «공급처 직배송» — 누르면 창이 상자를 새로 읽고 맡기기·송장·되돌리기를 고른다. */
 export function DirectDeliveryButton(props: TriggerProps) {
-  return (
-    <Can run={useDirectDeliveryTakeover}>
-      <DirectDeliveryTrigger {...props} />
-    </Can>
-  );
+  return <DirectDeliveryTrigger {...props} />;
 }
 
-/** 권한 판정을 부르는 쪽이 이미 한 곳(상자 상세 작업 버튼 줄)에서 쓴다. */
-export function DirectDeliveryTrigger({
+function DirectDeliveryTrigger({
   shipmentId,
   orderText,
   disabled,
@@ -32,14 +27,16 @@ export function DirectDeliveryTrigger({
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button
-        size="sm"
-        variant="outline"
-        disabled={disabled}
-        onClick={() => setOpen(true)}
-      >
-        {label}
-      </Button>
+      <Can run={useDirectDeliveryTakeover}>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={disabled}
+          onClick={() => setOpen(true)}
+        >
+          {label}
+        </Button>
+      </Can>
       {open && (
         <DirectDeliveryDialog
           shipmentId={shipmentId}

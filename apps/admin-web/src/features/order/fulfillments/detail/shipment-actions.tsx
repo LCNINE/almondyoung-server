@@ -1,7 +1,6 @@
 'use client';
 
-import { DirectDeliveryTrigger } from '@/features/order/one-order-direct/direct-delivery-button';
-import { useDirectDeliveryTakeover } from '@/lib/services/orders/direct-delivery';
+import { DirectDeliveryButton } from '@/features/order/one-order-direct/direct-delivery-button';
 import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { AlertTriangle, RefreshCw, Undo2 } from 'lucide-react';
@@ -577,8 +576,8 @@ export function ShipmentActions({
             묶음
           </Button>
         )}
-        {shipment.status === 'draft' && canRun(useDirectDeliveryTakeover) && (
-          <DirectDeliveryTrigger
+        {shipment.status === 'draft' && (
+          <DirectDeliveryButton
             shipmentId={shipment.id}
             orderText="이 상자"
             label={isSupplier ? '송장 넣기·창고로 되돌리기' : '공급처 직배송'}

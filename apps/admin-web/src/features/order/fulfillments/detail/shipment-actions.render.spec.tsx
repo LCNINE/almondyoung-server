@@ -14,16 +14,28 @@ import { pendingRequests, rememberPending } from './shipment-action-pending';
 const mockSplit = jest.fn();
 const mockRecall = jest.fn();
 let mockCanRecall = false;
+let mockCanTakeover = true;
 let mockOperationStatus: string | undefined;
 let mockKeySeq = 0;
 const mockRefetchOutcome = jest.fn();
 let mockOutcome: { data?: unknown; isError?: boolean } = {};
 
 jest.mock('@/hooks/use-permission', () => ({
+  useCanRun: () => ({ status: 'ready', allowed: mockCanTakeover }),
   usePermissionCheck: () => ({
     can: () => false,
     canRun: () => true,
   }),
+}));
+
+jest.mock('@/features/order/one-order-direct/direct-delivery-dialog', () => ({
+  DirectDeliveryDialog: ({ onClose }: { onClose: () => void }) => (
+    <div role="dialog" aria-label="직배송 작업">
+      <button type="button" onClick={onClose}>
+        닫기
+      </button>
+    </div>
+  ),
 }));
 
 jest.mock('@/lib/services/inventory/queries', () => ({
@@ -159,6 +171,7 @@ beforeEach(() => {
   mockRefetchOutcome.mockReset();
   jest.mocked(toast.error).mockReset();
   mockCanRecall = false;
+  mockCanTakeover = true;
   mockOperationStatus = undefined;
   mockKeySeq = 0;
   mockRecall.mockReset();
@@ -167,6 +180,31 @@ beforeEach(() => {
     operationId: 'op-1',
     operationStatus: 'completed',
   });
+});
+
+it('상자 상세에서 연 직배송 창은 권한이 사라져도 남고 단추만 사라진다', async () => {
+  const view = render(
+    <ShipmentActions shipment={shipment([line('line-a', 1)])} />
+  );
+
+  await userEvent.click(screen.getByRole('button', { name: '공급처 직배송' }));
+  expect(screen.getByRole('dialog', { name: '직배송 작업' })).toBeTruthy();
+
+  mockCanTakeover = false;
+  view.rerender(<ShipmentActions shipment={shipment([line('line-a', 1)])} />);
+
+  expect(screen.queryByRole('button', { name: '공급처 직배송' })).toBeNull();
+  expect(screen.getByRole('dialog', { name: '직배송 작업' })).toBeTruthy();
+  await userEvent.click(screen.getByRole('button', { name: '닫기' }));
+  expect(screen.queryByRole('dialog', { name: '직배송 작업' })).toBeNull();
+});
+
+it('상자 상세에서 처음부터 직배송 권한이 없으면 단추와 창이 없다', () => {
+  mockCanTakeover = false;
+  render(<ShipmentActions shipment={shipment([line('line-a', 1)])} />);
+
+  expect(screen.queryByRole('button', { name: '공급처 직배송' })).toBeNull();
+  expect(screen.queryByRole('dialog', { name: '직배송 작업' })).toBeNull();
 });
 
 it('나눌 상품을 상품명·주문번호·지금 수량으로 고른다', async () => {
@@ -238,7 +276,9 @@ it('기본은 원래 상자가 재고를 먼저 받고, 고르면 새 상자가 
   await userEvent.click(screen.getByRole('button', { name: '분할' }));
   const again = screen.getByRole('dialog');
   await userEvent.click(
-    within(again).getByRole('checkbox', { name: '새 상자가 재고를 먼저 받는다' })
+    within(again).getByRole('checkbox', {
+      name: '새 상자가 재고를 먼저 받는다',
+    })
   );
   await chooseCustomerReason(again);
   await userEvent.click(

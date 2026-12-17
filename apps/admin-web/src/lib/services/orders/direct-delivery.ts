@@ -1,3 +1,4 @@
+import { useCallback } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   directDeliveryClient,
@@ -47,6 +48,13 @@ const invalidateFulfillments = (
     ].map((queryKey) => queryClient.invalidateQueries({ queryKey }))
   );
 
+/** 창을 닫거나 화면에서 떠날 때 미뤄 둔 출고 목록 갱신을 마친다. */
+export function useDirectDeliveryRefresh() {
+  const queryClient = useQueryClient();
+
+  return useCallback(() => invalidateFulfillments(queryClient), [queryClient]);
+}
+
 export const useDirectDeliveryTakeover = () => {
   const queryClient = useQueryClient();
   return useMutation({
@@ -59,7 +67,8 @@ export const useDirectDeliveryTakeover = () => {
       data: DirectDeliveryTakeoverRequest;
       idempotencyKey: string;
     }) => directDeliveryClient.takeover(shipmentId, data, idempotencyKey),
-    onSettled: () => invalidateFulfillments(queryClient),
+    onSettled: (_data, error) =>
+      error ? undefined : invalidateFulfillments(queryClient),
   });
 };
 useDirectDeliveryTakeover.permission = [
@@ -78,7 +87,8 @@ export const useDirectDeliveryDispatch = () => {
       data: DirectDeliveryDispatchRequest;
       idempotencyKey: string;
     }) => directDeliveryClient.dispatch(shipmentId, data, idempotencyKey),
-    onSettled: () => invalidateFulfillments(queryClient),
+    onSettled: (_data, error) =>
+      error ? undefined : invalidateFulfillments(queryClient),
   });
 };
 useDirectDeliveryDispatch.permission = [
@@ -98,7 +108,8 @@ export const useDirectDeliveryReturn = () => {
       idempotencyKey: string;
     }) =>
       directDeliveryClient.returnToWarehouse(shipmentId, data, idempotencyKey),
-    onSettled: () => invalidateFulfillments(queryClient),
+    onSettled: (_data, error) =>
+      error ? undefined : invalidateFulfillments(queryClient),
   });
 };
 useDirectDeliveryReturn.permission = [
