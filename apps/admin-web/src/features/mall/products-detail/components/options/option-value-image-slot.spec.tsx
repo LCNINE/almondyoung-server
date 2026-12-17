@@ -6,7 +6,9 @@ import { OptionValueImageSlot } from './option-value-image-slot';
 
 jest.mock('react-easy-crop', () => ({
   __esModule: true,
-  default: () => <div data-testid="cropper" />,
+  default: ({ objectFit }: { objectFit: string }) => (
+    <div data-testid="cropper" data-object-fit={objectFit} />
+  ),
 }));
 jest.mock('@/lib/api/domains/files/upload.client', () => ({
   PRODUCT_IMAGE_CONTEXT_ID: 'product-image',
@@ -91,5 +93,15 @@ describe('OptionValueImageSlot', () => {
     unmount();
 
     expect(onUploadingChange.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it('정사각 자르기는 사진 전체를 고를 수 있게 contain 으로 그린다', () => {
+    const { container } = setup();
+
+    pickFile(container);
+
+    expect(
+      screen.getByTestId('cropper').getAttribute('data-object-fit')
+    ).toBe('contain');
   });
 });

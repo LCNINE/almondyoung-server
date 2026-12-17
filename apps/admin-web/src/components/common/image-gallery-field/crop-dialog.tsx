@@ -160,7 +160,8 @@ export function CropDialog({
               maxZoom={MAX_ZOOM}
               // 기본값 contain 은 세로로 긴 사진에서 크롭 박스가 사진 안쪽에
               // 작게 잡혀 대부분을 버린다. cover 라야 1.0x 에서 폭을 꽉 채운다.
-              objectFit="cover"
+              // 정사각은 contain 이라야 짧은 변이 크롭 박스에 맞아 사진 전체를 고를 수 있다.
+              objectFit={aspect === 1 ? 'contain' : 'cover'}
               showGrid={false}
               onCropChange={setCrop}
               onZoomChange={setZoom}
