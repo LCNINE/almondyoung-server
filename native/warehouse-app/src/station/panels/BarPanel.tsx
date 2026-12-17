@@ -75,7 +75,7 @@ export function BarPanel({
         bottom: `${bottom}px`,
         maxHeight: `calc(100dvh - ${bottom + 36}px)`,
       }}
-      className="fixed right-6 z-[70] flex w-[460px] max-w-[calc(100%-48px)] flex-col rounded-2xl bg-white px-[22px] py-5 shadow-[0_12px_40px_rgba(0,0,0,0.28)] print:hidden"
+      className="fixed right-6 z-[70] flex w-[400px] max-w-[calc(100%-48px)] flex-col rounded-2xl bg-white px-[22px] py-5 shadow-[0_12px_40px_rgba(0,0,0,0.28)] print:hidden"
     >
       <div className="flex items-center justify-between pb-2.5">
         <h2 className="text-lg font-black text-[#18181b]">{label}</h2>

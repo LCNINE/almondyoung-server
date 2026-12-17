@@ -29,7 +29,6 @@ import {
   useRegistryApi,
   useStationActions,
 } from './ActionRegistry';
-import { NewBatchNotice } from './batches/NewBatchNotice';
 import { TAB_ACTION_PREFIX, type StationAction } from './actions';
 import { parseCommand } from './commandCode';
 import {
@@ -40,14 +39,14 @@ import {
 import type { ToneSink } from './feedback/soundPlayer';
 import { FunctionKeyBar } from './FunctionKeyBar';
 import { BatchProgressProvider } from './status/batchProgress';
-import { useStationStatus, useStationTrouble } from './status/useStationStatus';
+import { useStationTrouble } from './status/useStationStatus';
 import { BottomBar, type BarPanelKey } from './BottomBar';
 import { MobileTabBar, MobileTopRow } from './MobileTabBar';
 import { AttentionPanel } from './panels/AttentionPanel';
 import { BarPanel } from './panels/BarPanel';
 import { MorePanel } from './panels/MorePanel';
 import { SettingsPanel } from './panels/SettingsPanel';
-import { STATION_TABS, activeTabOf } from './tabs';
+import { STATION_TABS } from './tabs';
 import { useWorkCounts } from './work/useWorkCounts';
 import { modalOpen, useStationKeyCapture } from './useStationKeys';
 
@@ -88,9 +87,6 @@ function ShellFrame({ mobile }: { mobile: boolean }) {
   const workerName = worker.status === 'ready' ? worker.identity.name : null;
   const counts = useWorkCounts(warehouseId);
   const trouble = useStationTrouble();
-  const batch = useStationStatus(activeTabOf(pathname)?.key ?? null).find(
-    (item) => item.id === 'batch'
-  );
   const [panel, setPanel] = useState<BarPanelKey | null>(null);
   const closePanel = useCallback(() => setPanel(null), []);
   const barRef = useRef<HTMLDivElement>(null);
@@ -178,7 +174,7 @@ function ShellFrame({ mobile }: { mobile: boolean }) {
   );
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-[#f5f6f8] text-[#18181b] print:h-auto print:overflow-visible print:bg-white">
+    <div className="flex h-screen flex-col overflow-hidden bg-[#eceef1] text-[#18181b] print:h-auto print:overflow-visible print:bg-white">
       {mobile && (
         <MobileTopRow
           warehouseName={warehouseName}
@@ -190,7 +186,7 @@ function ShellFrame({ mobile }: { mobile: boolean }) {
       <main
         className={cn(
           'min-h-0 flex-1 overflow-y-auto print:overflow-visible print:p-0',
-          mobile ? 'px-4 pt-3 pb-4' : 'px-7 pt-5 pb-7'
+          mobile ? 'px-4 pt-3 pb-4' : 'px-6 pt-5 pb-4'
         )}
       >
         <Outlet />
@@ -236,21 +232,7 @@ function ShellFrame({ mobile }: { mobile: boolean }) {
           warehouseName={warehouseName}
           workerName={workerName}
           trouble={trouble}
-          notice={
-            <>
-              <NewBatchNotice />
-              {batch && (
-                <span
-                  role="status"
-                  aria-label="배치 진행"
-                  className="font-mono text-sm font-semibold text-[#d4d4d8]"
-                >
-                  {batch.label}
-                </span>
-              )}
-              <BoxChecks compact keys />
-            </>
-          }
+          notice={<BoxChecks compact keys />}
         />
       )}
       {flash !== null && (

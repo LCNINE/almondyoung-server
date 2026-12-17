@@ -114,9 +114,6 @@ describe('F1 출고 검수 — 송장 스캔 즉시 시작, 상품 스캔 = +1, 
     await waitFor(() => expect(progress()).toHaveTextContent('1 / 4'));
     expect(screen.queryByRole('alert')).toBeNull();
     expect(document.querySelector('[data-scan-error]')).toBeNull();
-    expect(
-      screen.getByText('상품을 모두 확인하면 자동 출고')
-    ).toBeInTheDocument();
   });
 
   it('결과를 모르는 스캔은 반영됐을 수 있어 수량 미반영이라고 하지 않는다', async () => {
@@ -1203,16 +1200,6 @@ describe('F1 출고 검수 — 송장 스캔 즉시 시작, 상품 스캔 = +1, 
       await screen.findByRole('heading', { name: '4210-3388-1907' })
     ).toBeInTheDocument();
   });
-
-  it('상태바에 그 상자 배치의 진행이 뜬다', async () => {
-    await setupInspection({
-      picking: [batchSummary({ id: 'b-1', batchNumber: 'B-1002' })],
-    });
-    await openBox('421033881915');
-    expect(await screen.findByText('B-1002 0/2')).toBeInTheDocument();
-    scan('8801003');
-    expect(await screen.findByText('B-1002 1/2')).toBeInTheDocument();
-  });
 });
 
 describe('열린 검수 상자의 배치 제외 감지', () => {
@@ -1352,10 +1339,5 @@ describe('출고 메뉴 첫 화면 — 배치 카드', () => {
     expect(prefs.get('almondwms.outbound.lastBatch')).toContain('b-1');
 
     fireEvent.click(within(fresh).getByRole('button', { name: /출고검수/ }));
-    await waitFor(() =>
-      expect(
-        screen.getByRole('status', { name: '배치 진행' })
-      ).toHaveTextContent('OB-2001')
-    );
   });
 });

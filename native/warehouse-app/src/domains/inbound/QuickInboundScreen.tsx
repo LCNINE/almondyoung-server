@@ -23,7 +23,7 @@ import { QuickCatalog, A_SMALL_BUTTON } from './QuickCatalog';
 import { InboundTabs } from './InboundTabs';
 import { Kbd } from '../../station/Kbd';
 import { TodayPutaways } from '../../station/inbound/TodayPutaways';
-import { BarcodeInput } from '../../core/hardware/scan/BarcodeInput';
+import { ScanField } from '../../station/outbound/panels';
 import { useUnsavedWork } from '../../core/operations/useUnsavedWork';
 import { ScreenHeader } from '../../core/design/ScreenHeader';
 import {
@@ -51,7 +51,10 @@ import {
 } from './CancelReceiptDialog';
 import { ReadyShipmentsSection } from './ReadyShipmentsSection';
 import { QuickQuantitySheet } from './QuickQuantitySheet';
-import { useStationActions } from '../../station/ActionRegistry';
+import {
+  useShowActions,
+  useStationActions,
+} from '../../station/ActionRegistry';
 import type { StationAction } from '../../station/actions';
 import { WaitingOrdersFailed, WaitingOrdersNote } from './WaitingOrdersNote';
 import type { FreshLine, PutawayTarget } from './types';
@@ -92,6 +95,9 @@ interface CartRow {
   imageFileIds?: string[];
   quantity: number;
 }
+
+const QUICK_SHOWN = ['quick-inbound-register'];
+const NO_SHOWN: string[] = [];
 
 function QuickInboundScreenContent({ station }: { station: boolean }) {
   const { warehouseId, isSet } = useWarehouse();
@@ -561,6 +567,7 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
           },
         ]
   );
+  useShowActions(station ? QUICK_SHOWN : NO_SHOWN);
 
   const registerError = submit.isError ? (
     <p role="alert" className="text-[13px] text-[#aa4037]">
@@ -588,7 +595,6 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
     <ScreenHeader
       title="입고"
       backTo={station ? undefined : '/inbound'}
-      description="상품을 확인하고 수량을 담아 한 번에 등록하세요."
       right={<InboundTabs active="quick" />}
     />
   );
@@ -869,10 +875,15 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
           }
         >
           <div className="min-w-0 space-y-[17px]">
-            <ScanStage
-              station={station}
-              row={cart.find((row) => row.skuId === lastScan?.skuId)}
-              added={lastScan?.added ?? 0}
+            <ScanField
+              placeholder="상품 바코드를 스캔해 주세요"
+              disabled={
+                !draft.ready ||
+                !reconciled ||
+                saving ||
+                !!editing ||
+                submit.isPending
+              }
             />
             <QuickCatalog
               warehouseId={warehouseId}
@@ -886,22 +897,7 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
               }
               onSelect={(sku) => void chooseSku(sku)}
             />
-            <div className="rounded-[10px] border border-[#e4e4e7] bg-white px-[15px] py-3 text-[13px] text-[#71717a]">
-              <BarcodeInput
-                disabled={
-                  !draft.ready ||
-                  !reconciled ||
-                  saving ||
-                  !!editing ||
-                  submit.isPending
-                }
-                onSubmit={(code) => scanQueue.enqueue(code)}
-              />
-            </div>
             <WaitingOrdersFailed failed={waiting.failed} />
-            <p className="px-0.5 text-xs text-[#71717a]">
-              발주 상품은 예정 입고에서 등록해 주세요. 수량은 낱개 기준이에요.
-            </p>
           </div>
 
           <aside
@@ -920,7 +916,6 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
                   {cart.length}
                 </span>
               </h2>
-              <small className="text-xs text-[#71717a]">아직 등록 전</small>
             </div>
             <div
               className={
@@ -1042,9 +1037,6 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
                   {registerError}
                   {registerButton}
                 </div>
-                <p className="mt-2.5 text-center text-[11px] text-[#71717a]">
-                  담은 상품과 등록 버튼은 항상 이 자리에 있어요.
-                </p>
               </div>
             ) : null}
           </aside>
@@ -1120,49 +1112,6 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
           }}
         />
       ) : null}
-    </div>
-  );
-}
-
-function ScanStage({
-  station,
-  row,
-  added,
-}: {
-  station: boolean;
-  row: CartRow | undefined;
-  added: number;
-}) {
-  return (
-    <div
-      aria-hidden
-      className={`relative grid place-items-center overflow-hidden rounded-2xl ${station ? 'h-[300px]' : 'h-[200px]'}`}
-      style={{
-        background:
-          'radial-gradient(ellipse at 50% 45%,#a78c6c 0%,#76614a 55%,#2d241c 100%)',
-      }}
-    >
-      {row ? (
-        <div className="flex w-[78%] max-w-[420px] items-center gap-3 rounded-2xl bg-white p-3.5 shadow-[0_10px_30px_#0000004d]">
-          <SkuThumbnail fileIds={row.imageFileIds} className={THUMB} />
-          <span className="min-w-0 flex-1">
-            <strong
-              data-name={row.skuName}
-              className="block truncate text-[15px] font-bold text-[#18181b] before:content-[attr(data-name)]"
-            />
-            <small
-              data-code={row.skuCode}
-              className="block truncate font-mono text-[11px] text-[#71717a] before:content-[attr(data-code)]"
-            />
-          </span>
-          <span className="rounded-lg bg-[#16a34a] px-2.5 py-1.5 text-[15px] font-extrabold text-white tabular-nums">
-            +{added}
-          </span>
-        </div>
-      ) : null}
-      <p className="absolute bottom-4 text-[13px] font-semibold text-white/90">
-        스캐너로 상품 바코드를 찍으세요
-      </p>
     </div>
   );
 }

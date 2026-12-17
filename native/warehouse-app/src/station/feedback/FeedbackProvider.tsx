@@ -3,6 +3,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
   type ReactNode,
@@ -19,6 +20,8 @@ import {
 } from './soundPlayer';
 import { readSoundPrefs } from './soundPrefs';
 import type { FeedbackKind } from './tones';
+
+const FLASH_MS = 1200;
 
 export type Flash = 'error' | 'complete' | 'attention' | null;
 
@@ -70,6 +73,11 @@ export function FeedbackProvider({
     };
   }, [sink, prefs]);
   useScanObserver(useCallback(() => setFlash(null), []));
+  useEffect(() => {
+    if (flash === null) return;
+    const timer = setTimeout(() => setFlash(null), FLASH_MS);
+    return () => clearTimeout(timer);
+  }, [flash]);
   return (
     <SignalContext.Provider value={api}>
       <FlashContext.Provider value={flash}>{children}</FlashContext.Provider>
