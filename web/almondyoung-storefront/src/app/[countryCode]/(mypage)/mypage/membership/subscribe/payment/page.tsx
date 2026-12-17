@@ -81,6 +81,40 @@ export default async function MembershipFormPage() {
     )
   }
 
+  // 서버는 결제로 생긴 이용권이 있으면 가입을 409 로 거절한다. 임시 지급분만 이어서 가입할 수 있다.
+  if (currentSubscription && !currentSubscription.adminGrant) {
+    return (
+      <WithHeaderLayout
+        config={{
+          showDesktopHeader: true,
+          showMobileHeader: false,
+          showMobileSubBackHeader: true,
+          mobileSubBackHeaderTitle: t("pageTitle"),
+        }}
+      >
+        <MypageLayout>
+          <section
+            data-testid="membership-already-member"
+            className="rounded-lg border border-gray-200 bg-white p-6 text-center"
+          >
+            <h2 className="text-lg font-semibold text-gray-900">
+              {t("alreadyMemberTitle")}
+            </h2>
+            <p className="mt-2 text-sm text-gray-500">
+              {t("alreadyMemberDescription")}
+            </p>
+            <LocalizedClientLink
+              href="/mypage/membership"
+              className="bg-primary text-primary-foreground mt-5 inline-flex h-12 items-center justify-center rounded-xl px-6 text-sm font-bold"
+            >
+              {t("alreadyMemberCta")}
+            </LocalizedClientLink>
+          </section>
+        </MypageLayout>
+      </WithHeaderLayout>
+    )
+  }
+
   if (plansError || !monthlyPlan || !yearlyPlan) {
     return (
       <WithHeaderLayout
