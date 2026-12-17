@@ -55,13 +55,27 @@ function newDraft(userId: string, orderId: string): CsIntakeDraft {
   };
 }
 
+const holdReasonTitle = {
+  standard: '발송 보류 · 일반 보류',
+  order_edit: '발송 보류 · 주문 수정',
+  other: '발송 보류 · 직접 입력',
+} as const;
+
 export function CsIntakeForm({
   orderId,
+  intakeRequest,
+  onIntakeRequestHandled,
   onSaved,
   onCheckLinked,
   onSelectLinked,
 }: {
   orderId: string;
+  intakeRequest?: {
+    orderId: string;
+    reason: keyof typeof holdReasonTitle;
+    id: number;
+  };
+  onIntakeRequestHandled?: (id: number) => void;
   onSaved: (result: CsIntakeResult) => Promise<void> | void;
   onCheckLinked: () => Promise<string[]>;
   onSelectLinked: (caseId: string) => void;
@@ -79,6 +93,7 @@ export function CsIntakeForm({
   const [storageUnavailable, setStorageUnavailable] = useState(false);
   const [sending, setSending] = useState(false);
   const submitting = useRef(false);
+  const handledRequest = useRef<number | null>(null);
   const userId = me.data?.id;
   const activeDraft =
     draft?.userId === userId && draft?.orderId === orderId ? draft : null;
@@ -96,6 +111,38 @@ export function CsIntakeForm({
     setCheckedLinked(false);
     setStorageUnavailable(false);
   }, [userId, orderId]);
+
+  useEffect(() => {
+    if (!userId || !intakeRequest || intakeRequest.orderId !== orderId) return;
+    if (handledRequest.current === intakeRequest.id) return;
+
+    handledRequest.current = intakeRequest.id;
+    onIntakeRequestHandled?.(intakeRequest.id);
+    const existing =
+      loadCsIntakeDraft(userId, orderId) ??
+      (draft?.userId === userId && draft.orderId === orderId ? draft : null);
+
+    if (existing) {
+      setDraft(existing);
+      setMessage(
+        existing.outcomeUnknown
+          ? '저장 결과를 확인 중인 초안을 그대로 열었어요. 같은 접수 ID로 확인해 주세요.'
+          : '작성 중인 CS 초안을 그대로 열었어요. 제목과 내용을 확인해 주세요.'
+      );
+      return;
+    }
+
+    const next = {
+      ...newDraft(userId, orderId),
+      subject: holdReasonTitle[intakeRequest.reason],
+    };
+    setDraft(next);
+    if (!saveCsIntakeDraft(next)) setStorageUnavailable(true);
+    setSaved(null);
+    setConflict(false);
+    setCheckedLinked(false);
+    setMessage('제목만 채웠어요. 처리 상태와 내용을 확인한 뒤 저장해 주세요.');
+  }, [intakeRequest, userId, orderId, draft, onIntakeRequestHandled]);
 
   const updateDraft = (next: CsIntakeDraft) => {
     setDraft(next);
@@ -286,7 +333,8 @@ export function CsIntakeForm({
   return (
     <section
       aria-label="주문 상담 접수"
-      className="mt-4 border-t border-gray-100 pt-4"
+      tabIndex={-1}
+      className="mt-4 scroll-mt-20 border-t border-gray-100 pt-4"
     >
       <h3 className="text-sm font-semibold">주문 상담 접수</h3>
       <p className="mt-1 text-xs text-gray-500">
