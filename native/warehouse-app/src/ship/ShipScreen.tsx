@@ -1,0 +1,502 @@
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import { useNavigate } from '@tanstack/react-router';
+import { useWarehouse } from '../app/warehouse-context';
+import { useApiClient } from '../core/data/ApiClientProvider';
+import { localStoragePrefs, type DevicePrefs } from '../core/data/devicePrefs';
+import { errorMessage } from '../core/data/errorMessage';
+import { useScanEmit, useScanner } from '../core/hardware/scan/useScanner';
+import {
+  classifyInspectScan,
+  inspectionGateOf,
+  isNotFound,
+} from '../domains/outbound/inspection';
+import { fetchShipmentByWaybill } from '../domains/outbound/queries';
+import type { ShipmentByWaybill } from '../domains/outbound/types';
+import { WarehousePicker } from '../domains/warehouse/WarehousePicker';
+import { useFeedback } from '../station/feedback/FeedbackProvider';
+import type { InspectionBoxEvents } from '../station/outbound/useInspectionBox';
+import {
+  ShipBox,
+  ShipInfo,
+  type ShipBoxHandle,
+  type ShipStatus,
+} from './ShipBox';
+import { ShipTables } from './ShipTables';
+import {
+  AUTO_FORCE_KEY,
+  VOICE_OFF,
+  koreanVoices,
+  readVoice,
+  speak,
+  writeVoice,
+  type VoiceWord,
+} from './voice';
+import './ship.css';
+
+const LOOKING_UP = '송장을 확인하고 있어요. 다시 찍어 주세요.';
+const NOT_FOUND = '등록되지 않은 송장이에요';
+const WITHDRAWING = '배치에서 빠지는 상자예요. 관리자에게 문의해 주세요.';
+const WITHDRAWN = '배치에서 빠진 상자예요. 관리자에게 문의해 주세요.';
+const EXCESS = '출고가 끝난 상자에 찍은 상품은 반영되지 않았어요.';
+const UNSUPPORTED = '아직 이 앱에서는 할 수 없어요';
+
+interface Alert {
+  message: string;
+  detail?: string;
+}
+
+interface Opened {
+  box: ShipmentByWaybill;
+  seq: number;
+  status: ShipStatus;
+}
+
+export function ShipScreen({
+  prefs = localStoragePrefs,
+}: {
+  prefs?: DevicePrefs;
+}) {
+  const { warehouseId } = useWarehouse();
+  if (!warehouseId) return <WarehousePicker />;
+
+  return <Ship key={warehouseId} warehouseId={warehouseId} prefs={prefs} />;
+}
+
+function Ship({
+  warehouseId,
+  prefs,
+}: {
+  warehouseId: string;
+  prefs: DevicePrefs;
+}) {
+  const api = useApiClient();
+  const navigate = useNavigate();
+  const { warehouseName } = useWarehouse();
+  const { signal } = useFeedback();
+  const emit = useScanEmit();
+
+  const [opened, setOpened] = useState<Opened | null>(null);
+  const openedRef = useRef(opened);
+  openedRef.current = opened;
+  const [alert, setAlert] = useState<Alert | null>(null);
+  const [autoForce, setAutoForce] = useState(
+    () => prefs.get(AUTO_FORCE_KEY) === '1'
+  );
+  const [voice, setVoice] = useState(() => readVoice(prefs));
+  const voiceRef = useRef(voice);
+  voiceRef.current = voice;
+  const [voices, setVoices] = useState(koreanVoices);
+  const [input, setInput] = useState('');
+  const inputRef = useRef<HTMLInputElement>(null);
+  const handle = useRef<ShipBoxHandle | null>(null);
+  const busy = useRef(false);
+  const seq = useRef(0);
+
+  useEffect(() => {
+    if (typeof speechSynthesis === 'undefined') return;
+
+    const update = () => setVoices(koreanVoices());
+    speechSynthesis.addEventListener('voiceschanged', update);
+
+    return () => speechSynthesis.removeEventListener('voiceschanged', update);
+  }, []);
+
+  const say = useCallback(
+    (word: VoiceWord, tone: 'success' | 'error' | 'complete') => {
+      if (!speak(word, voiceRef.current)) signal(tone);
+    },
+    [signal]
+  );
+
+  const fail = useCallback(
+    (message: string, detail?: string, word: VoiceWord = '오류') => {
+      setAlert({ message, detail });
+      say(word, 'error');
+    },
+    [say]
+  );
+
+  const eventsFor = useCallback(
+    (boxSeq: number): InspectionBoxEvents => ({
+      onAccepted: () => {
+        if (openedRef.current?.seq === boxSeq) say('하나 더', 'success');
+      },
+      onShipped: () => {
+        if (openedRef.current?.seq !== boxSeq) return;
+
+        setOpened((current) =>
+          current?.seq === boxSeq ? { ...current, status: 'shipped' } : current
+        );
+        say('완료', 'complete');
+      },
+      onRejected: (message, barcode, scannedName) =>
+        fail(
+          message,
+          [scannedName, barcode].filter(Boolean).join(' · ') || undefined
+        ),
+      onWithdrawn: (barcode) => fail(WITHDRAWN, barcode),
+      onExcess: () => fail(EXCESS),
+    }),
+    [say, fail]
+  );
+
+  const onHandle = useCallback(
+    (next: ShipBoxHandle | null, shipmentId: string) => {
+      if (next) handle.current = next;
+      else if (handle.current?.shipmentId === shipmentId) handle.current = null;
+    },
+    []
+  );
+  const canAutoForce = useCallback(() => !busy.current, []);
+
+  const lookup = async (code: string): Promise<ShipmentByWaybill> =>
+    fetchShipmentByWaybill(api, code, warehouseId);
+
+  const show = (box: ShipmentByWaybill) => {
+    const gate = inspectionGateOf(box, { warehouseId, canPrint: false });
+    if (gate.kind === 'inspect') {
+      seq.current += 1;
+      const next: Opened = { box, seq: seq.current, status: 'inspect' };
+      openedRef.current = next;
+      handle.current = null;
+      setOpened(next);
+      say('준비', 'success');
+
+      return;
+    }
+
+    if (box.shipmentStatus === 'shipped')
+      return fail('이미 출고된 송장이에요', box.trackingNo, '이미 발송');
+    if (gate.kind === 'reject')
+      return fail(gate.message, box.trackingNo, '잘못된 송장');
+    if (gate.kind === 'withdraw') return fail(WITHDRAWING, box.trackingNo);
+    if (gate.kind === 'withdrawn') return fail(WITHDRAWN, box.trackingNo);
+  };
+
+  const leaveCurrent = async (): Promise<boolean> => {
+    const current = openedRef.current;
+    if (!current || current.status === 'shipped' || !handle.current)
+      return true;
+
+    try {
+      await handle.current.settle();
+
+      return true;
+    } catch (error) {
+      fail(errorMessage(error, 'outbound'));
+
+      return false;
+    }
+  };
+
+  const openWaybill = async (code: string, productFallback: boolean) => {
+    busy.current = true;
+    try {
+      const box = await lookup(code);
+      if (box.shipmentId === openedRef.current?.box.shipmentId) return;
+      if (await leaveCurrent()) show(box);
+    } catch (error) {
+      if (productFallback && isNotFound(error)) return giveProduct(code);
+      if (isNotFound(error)) return fail(NOT_FOUND, code, '잘못된 송장');
+      fail(errorMessage(error, 'outbound'), code);
+    } finally {
+      busy.current = false;
+    }
+  };
+
+  const giveProduct = (code: string) => {
+    const work = handle.current;
+    if (!work || work.shipmentId !== openedRef.current?.box.shipmentId)
+      return fail(LOOKING_UP, code);
+    if (!work.accept(code)) fail(work.blockedMessage(), code);
+  };
+
+  const onCode = (raw: string) => {
+    const code = raw.trim();
+    if (!code) return;
+
+    setAlert(null);
+    if (busy.current) return fail(LOOKING_UP, code);
+
+    const current = openedRef.current;
+    if (!current || current.status === 'shipped')
+      return void openWaybill(code, false);
+
+    const kind = classifyInspectScan(code, current.box.trackingNo);
+    if (kind === 'same-waybill') return;
+    if (kind === 'maybe-waybill') return void openWaybill(code, true);
+
+    giveProduct(code);
+  };
+  const codeRef = useRef(onCode);
+  codeRef.current = onCode;
+  useScanner(
+    useCallback((event: { code: string }) => codeRef.current(event.code), [])
+  );
+
+  const forceOut = () => {
+    if (openedRef.current?.status !== 'inspect' || !handle.current) return;
+
+    if (!handle.current.forceOut()) fail(handle.current.blockedMessage());
+  };
+  const forceRef = useRef(forceOut);
+  forceRef.current = forceOut;
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'F10') {
+        event.preventDefault();
+        forceRef.current();
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        void navigate({ to: '/' });
+      }
+    };
+    window.addEventListener('keydown', onKey);
+
+    return () => window.removeEventListener('keydown', onKey);
+  }, [navigate]);
+
+  useEffect(() => {
+    const refocus = () => {
+      const active = document.activeElement;
+      if (active !== inputRef.current && !(active instanceof HTMLSelectElement))
+        inputRef.current?.focus();
+    };
+    const timer = setInterval(refocus, 500);
+
+    return () => clearInterval(timer);
+  }, []);
+
+  const toggleAutoForce = (on: boolean) => {
+    setAutoForce(on);
+    prefs.set(AUTO_FORCE_KEY, on ? '1' : '0');
+  };
+
+  const changeVoice = (name: string) => {
+    setVoice(name);
+    writeVoice(name, prefs);
+    inputRef.current?.focus();
+  };
+
+  const inspecting = opened?.status === 'inspect';
+
+  return (
+    <div className="ship-page">
+      <section className="ship-card flex flex-col gap-2.5 px-3.5 py-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            className="ship-btn ship-btn-ghost"
+            onClick={() => void navigate({ to: '/' })}
+          >
+            ← 메뉴 <Key>Esc</Key>
+          </button>
+          <h1 className="m-0 mr-1.5 text-[17px] font-semibold">발송 처리</h1>
+          <Divider />
+          <Unsupported>발송하기</Unsupported>
+          <Unsupported>발송취소</Unsupported>
+          <Unsupported>송장삭제</Unsupported>
+          <Divider />
+          <label className="flex min-w-0 flex-[1_1_200px] items-center gap-2">
+            <span className="text-[13px] whitespace-nowrap text-[#86868b]">
+              송장 작업 메모
+            </span>
+            <input
+              className="ship-field min-w-0 flex-1"
+              disabled
+              title={UNSUPPORTED}
+              placeholder="메모 없음"
+            />
+          </label>
+        </div>
+        <form
+          className="flex flex-wrap items-center gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const code = input;
+            setInput('');
+            emit({ code, source: 'hid', at: Date.now() });
+          }}
+        >
+          <span className="ship-field flex h-11 items-center rounded-[9px] px-3.5 text-[15px] font-medium">
+            {warehouseName ?? '창고'}
+          </span>
+          <label className="ship-scan">
+            <svg
+              aria-hidden="true"
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="#86868b"
+              strokeWidth="2"
+              strokeLinecap="round"
+            >
+              <path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 12h10" />
+            </svg>
+            <input
+              ref={inputRef}
+              aria-label="바코드"
+              autoFocus
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="바코드"
+              value={input}
+              onChange={(event) => setInput(event.target.value)}
+            />
+          </label>
+          <button type="submit" className="ship-btn ship-btn-lg">
+            확인 <Key>Enter</Key>
+          </button>
+          <button
+            type="button"
+            className="ship-btn ship-btn-lg ship-btn-default"
+            disabled={!inspecting}
+            onClick={forceOut}
+          >
+            강제출고 <Key>F10</Key>
+          </button>
+          <Unsupported large>스캔목록 삭제</Unsupported>
+        </form>
+        <div className="flex flex-wrap items-center">
+          <Toggle checked={autoForce} onChange={toggleAutoForce}>
+            자동강제출고
+          </Toggle>
+          <Toggle
+            checked
+            disabled
+            title="이 송장에 없는 상품은 항상 받지 않아요"
+          >
+            미매칭출고불가
+          </Toggle>
+          <Toggle disabled title={UNSUPPORTED}>
+            사입상품명표시
+          </Toggle>
+          <Toggle disabled title={UNSUPPORTED}>
+            선택창고기준 재고표시
+          </Toggle>
+          <Toggle disabled title={UNSUPPORTED}>
+            송장홀딩
+          </Toggle>
+          <span className="flex-1" />
+          <label className="inline-flex items-center gap-2">
+            <span className="text-[13px] text-[#86868b]">음성</span>
+            <select
+              className="ship-select"
+              value={voice}
+              onChange={(event) => changeVoice(event.target.value)}
+            >
+              {voices.length === 0 ? <option value="">기본</option> : null}
+              {voices.map((v) => (
+                <option key={v.name} value={v.name}>
+                  {v.name}
+                </option>
+              ))}
+              <option value={VOICE_OFF}>끄기</option>
+            </select>
+          </label>
+        </div>
+      </section>
+
+      {alert ? (
+        <p
+          role="alert"
+          className="m-0 flex items-center gap-2 px-1 text-[15px] font-semibold text-[#ff3b30]"
+        >
+          ⚠︎ {alert.message}
+          {alert.detail ? (
+            <span className="text-[14px] font-normal text-[#86868b]">
+              {alert.detail}
+            </span>
+          ) : null}
+        </p>
+      ) : null}
+
+      {opened ? (
+        <ShipBox
+          key={`${opened.box.shipmentId}:${opened.seq}`}
+          box={opened.box}
+          status={opened.status}
+          seq={opened.seq}
+          autoForce={autoForce}
+          canAutoForce={canAutoForce}
+          eventsFor={eventsFor}
+          onHandle={onHandle}
+        />
+      ) : (
+        <>
+          <ShipInfo status="ready" />
+          <ShipTables
+            rows={[]}
+            totals={{ scanned: 0, ordered: 0 }}
+            current={null}
+          />
+        </>
+      )}
+    </div>
+  );
+}
+
+function Key({ children }: { children: ReactNode }) {
+  return (
+    <span className="ml-0.5 text-[11px] font-medium opacity-60">
+      {children}
+    </span>
+  );
+}
+
+function Divider() {
+  return <span aria-hidden="true" className="mx-1.5 h-5 w-px bg-black/15" />;
+}
+
+function Unsupported({
+  children,
+  large,
+}: {
+  children: ReactNode;
+  large?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      disabled
+      title={UNSUPPORTED}
+      className={`ship-btn ${large ? 'ship-btn-lg' : ''}`}
+    >
+      {children}
+    </button>
+  );
+}
+
+function Toggle({
+  checked = false,
+  disabled,
+  title,
+  onChange,
+  children,
+}: {
+  checked?: boolean;
+  disabled?: boolean;
+  title?: string;
+  onChange?: (checked: boolean) => void;
+  children: ReactNode;
+}) {
+  return (
+    <label className="ship-toggle" title={title}>
+      <input
+        type="checkbox"
+        checked={checked}
+        disabled={disabled}
+        onChange={(event) => onChange?.(event.target.checked)}
+      />
+      {children}
+    </label>
+  );
+}

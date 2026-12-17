@@ -1,0 +1,219 @@
+import 'fake-indexeddb/auto';
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import {
+  RouterProvider,
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+} from '@tanstack/react-router';
+import { describe, expect, it } from 'vitest';
+import { SessionProvider } from '../app/session-context';
+import { WarehouseProvider } from '../app/warehouse-context';
+import type { Session } from '../core/auth/session';
+import { ApiClientProvider } from '../core/data/ApiClientProvider';
+import type { DevicePrefs } from '../core/data/devicePrefs';
+import { ScanProvider } from '../core/hardware/scan/ScanProvider';
+import { OperationContext } from '../core/operations/OperationContext';
+import { WorkBoundary } from '../core/operations/WorkBoundary';
+import { FeedbackProvider } from '../station/feedback/FeedbackProvider';
+import {
+  createOutboundServer,
+  createTestRuntime,
+  type FakeBox,
+} from '../station/outbound/__fixtures__/outboundServer';
+import {
+  BOX1,
+  BOX2,
+  press,
+  scan,
+  stationPrefs,
+} from '../station/outbound/__fixtures__/renderStation';
+import { ShipScreen } from './ShipScreen';
+import { AUTO_FORCE_KEY } from './voice';
+
+const session: Session = {
+  bootstrap: async () => {},
+  isAuthenticated: () => true,
+  getAccessToken: async () => 'tok',
+  login: async () => {},
+  logout: async () => {},
+  subscribe: () => () => {},
+};
+
+async function setup(opts: { boxes?: FakeBox[]; prefs?: DevicePrefs } = {}) {
+  const server = createOutboundServer({ boxes: opts.boxes ?? [BOX1, BOX2] });
+  const runtime = createTestRuntime(server);
+  const prefs = opts.prefs ?? stationPrefs();
+  const root = createRootRoute();
+  const router = createRouter({
+    routeTree: root.addChildren([
+      createRoute({
+        getParentRoute: () => root,
+        path: '/',
+        component: () => <p>메뉴 화면</p>,
+      }),
+      createRoute({
+        getParentRoute: () => root,
+        path: '/ship',
+        component: () => <ShipScreen prefs={prefs} />,
+      }),
+    ]),
+    history: createMemoryHistory({ initialEntries: ['/ship'] }),
+  });
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  render(
+    <SessionProvider session={session}>
+      <QueryClientProvider client={queryClient}>
+        <ApiClientProvider client={runtime.runner}>
+          <OperationContext.Provider value={runtime}>
+            <WarehouseProvider prefs={prefs}>
+              <ScanProvider>
+                <WorkBoundary>
+                  <FeedbackProvider sink={null}>
+                    <RouterProvider router={router as never} />
+                  </FeedbackProvider>
+                </WorkBoundary>
+              </ScanProvider>
+            </WarehouseProvider>
+          </OperationContext.Provider>
+        </ApiClientProvider>
+      </QueryClientProvider>
+    </SessionProvider>
+  );
+
+  await screen.findByText('송장을 찍어 주세요');
+
+  return { server, router };
+}
+
+const progress = () => screen.getByRole('status', { name: '진행' });
+const waiting = () => screen.getByRole('region', { name: '대기목록' });
+const shipped = () => screen.getByRole('region', { name: '출고목록' });
+
+async function openBox(trackingNo: string, heading: string) {
+  scan(trackingNo);
+  await screen.findByRole('heading', { name: heading });
+  await waitFor(() =>
+    expect(document.querySelector('[data-intake="open"]')).not.toBeNull()
+  );
+}
+
+describe('1. 발송 — 송장을 찍고 상품을 찍어 내보낸다', () => {
+  it('송장을 찍으면 대기목록에 상품이 위치 순서로 나오고 진행은 0 / 전체', async () => {
+    await setup();
+    await openBox('421033881907', '4210-3388-1907');
+    expect(screen.getByText('검수 중')).toBeInTheDocument();
+    expect(screen.getByText('김*영')).toBeInTheDocument();
+    const rows = within(waiting()).getAllByRole('row').slice(1);
+    expect(rows[0]).toHaveTextContent('A-03-2');
+    expect(rows[1]).toHaveTextContent('B-11-1');
+    expect(progress()).toHaveTextContent('0 / 4');
+  });
+
+  it('상품을 찍으면 출고목록으로 넘어오고, 다 찍으면 출고완료', async () => {
+    const { server } = await setup();
+    await openBox('421033881907', '4210-3388-1907');
+    scan('8801001');
+    await waitFor(() => expect(progress()).toHaveTextContent('1 / 4'));
+    expect(within(shipped()).getByText('컬러크림 6N')).toBeInTheDocument();
+    for (const code of ['8801002', '8801002', '8801002']) scan(code);
+    expect(await screen.findByText('출고완료')).toBeInTheDocument();
+    expect(server.box('421033881907')?.shipped).toBe(true);
+  });
+
+  it('입력칸에 직접 넣고 Enter 를 눌러도 같은 스캔이다', async () => {
+    await setup();
+    const input = screen.getByRole('textbox', { name: '바코드' });
+    fireEvent.change(input, { target: { value: '421033881907' } });
+    fireEvent.submit(input.closest('form')!);
+    expect(
+      await screen.findByRole('heading', { name: '4210-3388-1907' })
+    ).toBeInTheDocument();
+    expect(input).toHaveValue('');
+  });
+
+  it('이 송장에 없는 상품은 빨간 한 줄로 알리고 진행은 그대로', async () => {
+    await setup();
+    await openBox('421033881907', '4210-3388-1907');
+    scan('8809999');
+    expect(await screen.findByRole('alert')).toHaveTextContent('8809999');
+    expect(progress()).toHaveTextContent('0 / 4');
+  });
+
+  it('강제출고(F10)는 남은 수량을 채워 바로 출고한다', async () => {
+    const { server } = await setup();
+    await openBox('421033881907', '4210-3388-1907');
+    press('F10');
+    expect(await screen.findByText('출고완료')).toBeInTheDocument();
+    expect(server.forces).toEqual([
+      { shipmentId: 's-1', reason: 'station_force_command' },
+    ]);
+  });
+
+  it('자동강제출고가 켜져 있으면 송장만 찍어도 출고된다', async () => {
+    const { server } = await setup({
+      prefs: stationPrefs({ [AUTO_FORCE_KEY]: '1' }),
+    });
+    await openBox('421033881907', '4210-3388-1907');
+    expect(await screen.findByText('출고완료')).toBeInTheDocument();
+    expect(server.forces).toHaveLength(1);
+  });
+
+  it('출고된 뒤 다음 송장을 찍으면 다음 상자로 넘어간다', async () => {
+    await setup();
+    await openBox('421033881915', '4210-3388-1915');
+    scan('8801003');
+    expect(await screen.findByText('출고완료')).toBeInTheDocument();
+    await openBox('421033881907', '4210-3388-1907');
+    expect(progress()).toHaveTextContent('0 / 4');
+  });
+
+  it('이미 출고된 송장과 없는 송장은 오류로 알린다', async () => {
+    await setup({ boxes: [{ ...BOX1, shipped: true }] });
+    scan('421033881907');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '이미 출고된 송장이에요'
+    );
+    scan('999999999999');
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        '등록되지 않은 송장이에요'
+      )
+    );
+  });
+
+  it('검수 중에 다른 송장을 찍으면 그 상자로 넘어가고, 다음 상품은 새 상자에 들어간다', async () => {
+    const { server } = await setup();
+    await openBox('421033881907', '4210-3388-1907');
+    await openBox('421033881915', '4210-3388-1915');
+    scan('8801003');
+    expect(await screen.findByText('출고완료')).toBeInTheDocument();
+    expect(server.box('421033881915')?.shipped).toBe(true);
+    expect(server.box('421033881907')?.shipped).toBe(false);
+  });
+
+  it('음성을 고르면 바코드 입력칸으로 돌아온다', async () => {
+    await setup();
+    const select = screen.getByRole('combobox');
+    select.focus();
+    fireEvent.change(select, { target: { value: 'off' } });
+    expect(screen.getByRole('textbox', { name: '바코드' })).toHaveFocus();
+  });
+
+  it('Esc 는 메뉴로 돌아간다', async () => {
+    const { router } = await setup();
+    await screen.findByText('송장을 찍어 주세요');
+    press('Escape');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'));
+  });
+});
