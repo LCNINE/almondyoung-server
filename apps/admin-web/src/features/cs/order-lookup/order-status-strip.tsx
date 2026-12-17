@@ -3,6 +3,7 @@
 import type { SalesOrderDto } from '@/lib/types/dto/orders';
 import { useReadGate } from '@/features/main/read-gate';
 import { useFulfillmentShipments } from '@/lib/services/orders/queries';
+import { useOrderWorkView } from '@/lib/services/orders/order-work-view';
 import { paymentStatusLabel } from '@/features/customers/detail-window/lib/order-labels';
 import {
   shipmentPhaseLabel,
@@ -41,14 +42,73 @@ export function OrderStatusStrip({
   onRefresh: () => void;
 }) {
   const gate = useReadGate(['fulfillment.shipment.read']);
+  const workGate = useReadGate(['order.order.read']);
   const fo = order.fulfillmentOrder;
   const boxes = useFulfillmentShipments(fo?.id ?? '', {
     enabled: !!fo && gate.enabled,
   });
+  const workView = useOrderWorkView([order.id], { enabled: workGate.enabled });
+  const work = workView.works.get(order.id);
+
   const activeBoxes = boxes.data?.filter(
     (box) => box.status !== 'superseded' && box.status !== 'canceled'
   );
   const phase = shipmentPhaseLabel(toShipmentPhase(order.shipmentPhase));
+
+  const workStatus = workGate.pending
+    ? '권한 확인 중'
+    : workGate.failed
+      ? '권한 확인 실패'
+      : !workGate.enabled
+        ? '권한 필요: 주문 조회'
+        : workView.failed
+          ? '조회 실패 · 아래 상자별 송장에서 다시 시도'
+          : workView.refreshing || !workView.ready
+            ? '확인 중'
+            : !work
+              ? '현재 응답에서 확인 불가'
+              : null;
+  const activeWorkBoxes =
+    work?.boxes.filter(
+      (box) => box.status !== 'superseded' && box.status !== 'canceled'
+    ) ?? [];
+  const now = Date.now();
+  const heldCount = activeWorkBoxes.filter(
+    (box) => box.shipHoldUntil && Date.parse(box.shipHoldUntil) > now
+  ).length;
+
+  const holdStatus = workStatus
+    ? `배정 확인 불가 · 보류 ${workStatus}`
+    : activeWorkBoxes.length === 0
+      ? '배정 확인 불가 · 현재 상자 0개'
+      : heldCount > 0
+        ? `배정 확인 불가 · 발송 보류 ${heldCount}/${activeWorkBoxes.length}상자`
+        : '배정 확인 불가 · 발송 보류 없음';
+
+  const numbered = activeWorkBoxes.filter((box) =>
+    box.waybill?.trackingNo?.trim()
+  ).length;
+  const issuing = activeWorkBoxes.filter(
+    (box) => box.waybill && !box.waybill.trackingNo?.trim()
+  ).length;
+  const supplierCheck = activeWorkBoxes.filter(
+    (box) => box.supplierBox && !box.waybill
+  ).length;
+  const withoutCurrent = activeWorkBoxes.filter(
+    (box) => !box.supplierBox && !box.waybill
+  ).length;
+  const waybillStatus = workStatus
+    ? workStatus
+    : activeWorkBoxes.length === 0
+      ? '현재 상자 0개 · 송장 대상 없음'
+      : [
+          `현재 송장번호 ${numbered}/${activeWorkBoxes.length}상자`,
+          issuing > 0 && `번호 미확인 ${issuing}`,
+          withoutCurrent > 0 && `현재 번호 없음 ${withoutCurrent}`,
+          supplierCheck > 0 && `공급처 송장 확인 ${supplierCheck}`,
+        ]
+          .filter(Boolean)
+          .join(' · ');
 
   const boxStatus = gate.pending
     ? '권한 확인 중'
@@ -102,12 +162,9 @@ export function OrderStatusStrip({
       <ol className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-2 2xl:grid-cols-3">
         <StatusStep label="결제" value={payment} />
         <StatusStep label="주문" value={salesOrderStatusLabel(order.status)} />
-        <StatusStep
-          label="배정·보류"
-          value="주문 단위 사유 확인 불가 · 출고 상세에서 확인"
-        />
+        <StatusStep label="배정·보류" value={holdStatus} />
         <StatusStep label="상자" value={boxStatus} />
-        <StatusStep label="송장" value="상자별 송장 영역에서 확인" />
+        <StatusStep label="송장" value={waybillStatus} />
         <StatusStep
           label="출고·배송"
           value={phase || '확인 불가 · 출고 상세에서 확인'}

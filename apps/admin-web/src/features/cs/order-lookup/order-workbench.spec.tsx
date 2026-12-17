@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { usePermissions } from '@/hooks/use-permission';
 import { useReadGate } from '@/features/main/read-gate';
 import { useFulfillmentShipments } from '@/lib/services/orders/queries';
+import { useOrderWorkView } from '@/lib/services/orders/order-work-view';
 import { OrderActionChoices } from './order-action-choices';
 import { OrderStatusStrip } from './order-status-strip';
 
@@ -24,15 +25,20 @@ jest.mock('@/features/main/read-gate', () => ({ useReadGate: jest.fn() }));
 jest.mock('@/lib/services/orders/queries', () => ({
   useFulfillmentShipments: jest.fn(),
 }));
+jest.mock('@/lib/services/orders/order-work-view', () => ({
+  useOrderWorkView: jest.fn(),
+}));
 
 const permissions = usePermissions as jest.Mock;
 const readGate = useReadGate as jest.Mock;
 const shipments = useFulfillmentShipments as jest.Mock;
+const workView = useOrderWorkView as jest.Mock;
 
 beforeEach(() => {
   permissions.mockReset();
   readGate.mockReset();
   shipments.mockReset();
+  workView.mockReset();
   permissions.mockReturnValue({
     status: 'ready',
     permissions: new Set([
@@ -47,6 +53,26 @@ beforeEach(() => {
     data: [{ status: 'draft' }],
     isError: false,
     isPending: false,
+  });
+  workView.mockReturnValue({
+    works: new Map([
+      [
+        'test',
+        {
+          boxes: [
+            {
+              status: 'draft',
+              shipHoldUntil: null,
+              supplierBox: false,
+              waybill: null,
+            },
+          ],
+        },
+      ],
+    ]),
+    ready: true,
+    failed: false,
+    refreshing: false,
   });
 });
 
@@ -296,4 +322,142 @@ it('취소되거나 대체된 상자는 현재 상자 수에서 제외한다', (
   );
 
   expect(screen.getByText('1개 · 출고 상세에서 상태 확인')).toBeTruthy();
+});
+
+function renderStatusStrip() {
+  return render(
+    <OrderStatusStrip
+      order={
+        {
+          id: 'test',
+          status: 'confirmed',
+          fulfillmentOrder: { id: 'fo', status: 'created' },
+        } as never
+      }
+      paymentPending={false}
+      paymentFailed={false}
+      confirmedAt={0}
+      stale={false}
+      refreshing={false}
+      onRefresh={jest.fn()}
+    />
+  );
+}
+
+it('현재 송장과 발송 보류를 살아 있는 상자별로 세고 공급처 송장을 따로 안내한다', () => {
+  workView.mockReturnValue({
+    works: new Map([
+      [
+        'test',
+        {
+          boxes: [
+            {
+              status: 'draft',
+              shipHoldUntil: '9999-12-31T00:00:00.000Z',
+              supplierBox: false,
+              waybill: { trackingNo: 'hidden-number', status: 'registered' },
+            },
+            {
+              status: 'planned',
+              shipHoldUntil: '2000-01-01T00:00:00.000Z',
+              supplierBox: false,
+              waybill: null,
+            },
+            {
+              status: 'planned',
+              shipHoldUntil: null,
+              supplierBox: true,
+              waybill: null,
+            },
+            {
+              status: 'canceled',
+              shipHoldUntil: '9999-12-31T00:00:00.000Z',
+              supplierBox: false,
+              waybill: { trackingNo: 'old-number', status: 'used' },
+            },
+          ],
+        },
+      ],
+    ]),
+    ready: true,
+    failed: false,
+    refreshing: false,
+  });
+
+  renderStatusStrip();
+
+  expect(screen.getByText('배정 확인 불가 · 발송 보류 1/3상자')).toBeTruthy();
+  expect(
+    screen.getByText(
+      '현재 송장번호 1/3상자 · 현재 번호 없음 1 · 공급처 송장 확인 1'
+    )
+  ).toBeTruthy();
+  expect(screen.queryByText(/hidden-number|old-number/)).toBeNull();
+});
+
+it('송장 발급 중과 상자 0개를 구분한다', () => {
+  workView.mockReturnValue({
+    works: new Map([
+      [
+        'test',
+        {
+          boxes: [
+            {
+              status: 'draft',
+              shipHoldUntil: null,
+              supplierBox: false,
+              waybill: { trackingNo: null, status: 'pending' },
+            },
+          ],
+        },
+      ],
+    ]),
+    ready: true,
+    failed: false,
+    refreshing: false,
+  });
+  const first = renderStatusStrip();
+
+  expect(
+    screen.getByText('현재 송장번호 0/1상자 · 번호 미확인 1')
+  ).toBeTruthy();
+  first.unmount();
+
+  workView.mockReturnValue({
+    works: new Map([['test', { boxes: [] }]]),
+    ready: true,
+    failed: false,
+    refreshing: false,
+  });
+  renderStatusStrip();
+
+  expect(screen.getByText('배정 확인 불가 · 현재 상자 0개')).toBeTruthy();
+  expect(screen.getByText('현재 상자 0개 · 송장 대상 없음')).toBeTruthy();
+});
+
+it('work-view 권한 부족과 조회 실패를 0개로 표시하지 않는다', () => {
+  readGate.mockImplementation((required: string[]) => ({
+    enabled: required[0] !== 'order.order.read',
+    pending: false,
+    failed: false,
+  }));
+  const first = renderStatusStrip();
+
+  expect(screen.getAllByText(/권한 필요: 주문 조회/)).toHaveLength(2);
+  expect(workView).toHaveBeenCalledWith(['test'], { enabled: false });
+  first.unmount();
+
+  readGate.mockReturnValue({ enabled: true, pending: false, failed: false });
+  workView.mockReturnValue({
+    works: new Map(),
+    ready: false,
+    failed: true,
+    refreshing: false,
+  });
+  renderStatusStrip();
+
+  expect(
+    screen.getAllByText(/조회 실패 · 아래 상자별 송장에서 다시 시도/)
+  ).toHaveLength(2);
+  expect(screen.queryByText('현재 상자 0개 · 송장 대상 없음')).toBeNull();
 });

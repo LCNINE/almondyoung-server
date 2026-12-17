@@ -882,6 +882,13 @@ export const useShipHold = () => {
       invalidateShipment(queryClient, shipmentId);
       queryClient.invalidateQueries({ queryKey: ['sales-orders'] });
     },
+    onError: (error) => {
+      const status = parseServerError(error).status;
+      if (status === 400 || status === 403 || status === 404) return;
+
+      // A lost response or concurrent change can leave the order work view stale.
+      void queryClient.invalidateQueries({ queryKey: ['sales-orders', 'work-view'] });
+    },
   });
 };
 useShipHold.permission = [
