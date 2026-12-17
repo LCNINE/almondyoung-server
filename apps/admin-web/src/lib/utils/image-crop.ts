@@ -26,7 +26,7 @@ export function loadImage(src: string): Promise<HTMLImageElement> {
 export function coversWholeImage(
   area: CropArea,
   sourceWidth: number,
-  sourceHeight: number,
+  sourceHeight: number
 ): boolean {
   return (
     area.x <= 1 &&
@@ -38,17 +38,51 @@ export function coversWholeImage(
 
 const CROP_QUALITY = 0.92;
 
+/** 긴 변이 maxSide 를 넘으면 비율을 지켜 줄인 출력 크기. */
+export function outputSize(
+  area: CropArea,
+  maxSide?: number
+): { width: number; height: number } {
+  const longSide = Math.max(area.width, area.height);
+
+  if (!maxSide || longSide <= maxSide) {
+    return { width: Math.round(area.width), height: Math.round(area.height) };
+  }
+
+  const scale = maxSide / longSide;
+
+  return {
+    width: Math.round(area.width * scale),
+    height: Math.round(area.height * scale),
+  };
+}
+
 /** 잘라낸 영역만 담은 새 File. 잘라낼 게 없으면 원본을 그대로 돌려준다. */
-export async function cropImageToArea(file: File, area: CropArea): Promise<File> {
+export async function cropImageToArea(
+  file: File,
+  area: CropArea,
+  options?: { maxSide?: number }
+): Promise<File> {
   const url = URL.createObjectURL(file);
   try {
     const img = await loadImage(url);
 
-    if (coversWholeImage(area, img.naturalWidth, img.naturalHeight)) return file;
+    const size = outputSize(area, options?.maxSide);
+    const needsResize =
+      Math.max(img.naturalWidth, img.naturalHeight) >
+      (options?.maxSide ?? Infinity);
+
+    // 전체를 덮어도 줄여야 하면 원본을 돌려주지 않는다
+    if (
+      coversWholeImage(area, img.naturalWidth, img.naturalHeight) &&
+      !needsResize
+    ) {
+      return file;
+    }
 
     const canvas = document.createElement('canvas');
-    canvas.width = Math.round(area.width);
-    canvas.height = Math.round(area.height);
+    canvas.width = size.width;
+    canvas.height = size.height;
     const ctx = canvas.getContext('2d');
     if (!ctx) return file;
 
@@ -61,11 +95,11 @@ export async function cropImageToArea(file: File, area: CropArea): Promise<File>
       0,
       0,
       canvas.width,
-      canvas.height,
+      canvas.height
     );
 
     const blob = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob(resolve, 'image/jpeg', CROP_QUALITY),
+      canvas.toBlob(resolve, 'image/jpeg', CROP_QUALITY)
     );
     if (!blob) return file;
 
