@@ -395,6 +395,69 @@ it('현재 송장과 발송 보류를 살아 있는 상자별로 세고 공급�
   expect(screen.queryByText(/hidden-number|old-number/)).toBeNull();
 });
 
+it('나간 상자는 발송 보류 대상에서 빼고 현재 송장 수에는 남긴다', () => {
+  workView.mockReturnValue({
+    works: new Map([
+      [
+        'test',
+        {
+          boxes: [
+            {
+              status: 'shipped',
+              shipHoldUntil: '9999-12-31T00:00:00.000Z',
+              supplierBox: false,
+              waybill: { trackingNo: 'shipped-number', status: 'used' },
+            },
+            {
+              status: 'draft',
+              shipHoldUntil: '9999-12-31T00:00:00.000Z',
+              supplierBox: false,
+              waybill: null,
+            },
+          ],
+        },
+      ],
+    ]),
+    ready: true,
+    failed: false,
+    refreshing: false,
+  });
+
+  const first = renderStatusStrip();
+
+  expect(screen.getByText('배정 확인 불가 · 발송 보류 1/1상자')).toBeTruthy();
+  expect(
+    screen.getByText('현재 송장번호 1/2상자 · 현재 번호 없음 1')
+  ).toBeTruthy();
+  first.unmount();
+
+  workView.mockReturnValue({
+    works: new Map([
+      [
+        'test',
+        {
+          boxes: [
+            {
+              status: 'delivered',
+              shipHoldUntil: '9999-12-31T00:00:00.000Z',
+              supplierBox: false,
+              waybill: { trackingNo: 'delivered-number', status: 'used' },
+            },
+          ],
+        },
+      ],
+    ]),
+    ready: true,
+    failed: false,
+    refreshing: false,
+  });
+
+  renderStatusStrip();
+
+  expect(screen.getByText('배정 확인 불가 · 발송 보류 대상 없음')).toBeTruthy();
+  expect(screen.getByText('현재 송장번호 1/1상자')).toBeTruthy();
+});
+
 it('송장 발급 중과 상자 0개를 구분한다', () => {
   workView.mockReturnValue({
     works: new Map([

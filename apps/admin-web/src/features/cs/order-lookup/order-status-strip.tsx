@@ -11,6 +11,13 @@ import {
 } from '@/lib/api/domains/orders/shipment-phase.shape';
 import { salesOrderStatusLabel } from './order-status-label';
 
+const shippedStatuses = new Set([
+  'shipped',
+  'in_transit',
+  'failed',
+  'delivered',
+]);
+
 function StatusStep({ label, value }: { label: string; value: string }) {
   return (
     <li className="min-w-0 rounded-md border border-gray-200 bg-gray-50 px-3 py-2">
@@ -72,8 +79,11 @@ export function OrderStatusStrip({
     work?.boxes.filter(
       (box) => box.status !== 'superseded' && box.status !== 'canceled'
     ) ?? [];
+  const unshippedBoxes = activeWorkBoxes.filter(
+    (box) => !shippedStatuses.has(box.status)
+  );
   const now = Date.now();
-  const heldCount = activeWorkBoxes.filter(
+  const heldCount = unshippedBoxes.filter(
     (box) => box.shipHoldUntil && Date.parse(box.shipHoldUntil) > now
   ).length;
 
@@ -81,9 +91,11 @@ export function OrderStatusStrip({
     ? `배정 확인 불가 · 보류 ${workStatus}`
     : activeWorkBoxes.length === 0
       ? '배정 확인 불가 · 현재 상자 0개'
-      : heldCount > 0
-        ? `배정 확인 불가 · 발송 보류 ${heldCount}/${activeWorkBoxes.length}상자`
-        : '배정 확인 불가 · 발송 보류 없음';
+      : unshippedBoxes.length === 0
+        ? '배정 확인 불가 · 발송 보류 대상 없음'
+        : heldCount > 0
+          ? `배정 확인 불가 · 발송 보류 ${heldCount}/${unshippedBoxes.length}상자`
+          : '배정 확인 불가 · 발송 보류 없음';
 
   const numbered = activeWorkBoxes.filter((box) =>
     box.waybill?.trackingNo?.trim()
