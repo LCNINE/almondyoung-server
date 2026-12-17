@@ -1,5 +1,11 @@
 import 'fake-indexeddb/auto';
-import { act, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { readLastBox } from '../../domains/outbound/lastBox';
 import {
@@ -49,28 +55,22 @@ describe('F7 은 어디서나 반품 탭', () => {
 });
 
 describe('검수 중 기능키(스펙 §6.3)', () => {
-  it('숫자를 치면 바로 수량 — 다음 스캔 한 번에 그 수량, 그 뒤엔 1', async () => {
-    const { server, router } = await setupInspection();
+  it('손으로 친 숫자는 바코드 직접 넣기 칸을 연다 — Enter 로 찍은 것과 같다', async () => {
+    const { server } = await setupInspection();
     await openBox('421033881907');
-    expect(
-      within(screen.getByLabelText('키 안내')).getByText('0-9')
-    ).toBeInTheDocument();
-    await typeHuman(['2']);
-    expect(big('수량')).toHaveTextContent('2');
-    expect(router.state.location.pathname).toBe('/outbound');
-    scan('8801002');
+    await typeHuman(['8']);
+    const input = await screen.findByLabelText('바코드 번호 직접 넣기');
+    expect(input).toHaveValue('8');
+    fireEvent.change(input, { target: { value: '8801002' } });
+    fireEvent.submit(input.closest('form')!);
     await waitFor(
       () =>
         expect(server.scans).toEqual([
-          expect.objectContaining({ barcode: '8801002', quantity: 2 }),
+          expect.objectContaining({ barcode: '8801002', quantity: 1 }),
         ]),
       SLOW
     );
-    await waitFor(() => expect(big('진행')).toHaveTextContent('2 / 4'), SLOW);
-    scan('8801002');
-    await waitFor(() =>
-      expect(server.scans[1]).toMatchObject({ barcode: '8801002', quantity: 1 })
-    );
+    expect(screen.queryByLabelText('바코드 번호 직접 넣기')).toBeNull();
   });
 
   it('숫자 명령(%91%N)으로도 바로 넣고 Backspace 로 지운다', async () => {
@@ -101,7 +101,7 @@ describe('검수 중 기능키(스펙 §6.3)', () => {
   it('Esc 는 수량 입력만 먼저 취소한다 — 상자는 그대로', async () => {
     await setupInspection();
     await openBox('421033881907');
-    await typeHuman(['2']);
+    scan('%91%2');
     expect(
       screen.getByRole('button', { name: /수량 취소/ })
     ).toBeInTheDocument();

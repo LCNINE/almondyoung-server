@@ -32,7 +32,9 @@ describe('PlaceholderScreen', () => {
 
   it('스테이션 셸 안에서는 홈 링크를 그리지 않는다', async () => {
     renderInRouter(
-      <ShellChromeContext.Provider value={{ hidesHomeBack: true, mobile: false }}>
+      <ShellChromeContext.Provider
+        value={{ hidesHomeBack: true, mobile: false }}
+      >
         <PlaceholderScreen title="실사" />
       </ShellChromeContext.Provider>
     );

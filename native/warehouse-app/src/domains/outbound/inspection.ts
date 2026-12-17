@@ -140,7 +140,7 @@ export function inspectionRows(
         shipmentLineId: line.shipmentLineId,
         name: line.skuName,
         imageFileIds: line.imageFileIds ?? [],
-        barcode: line.barcodes?.[0] ?? null,
+        barcode: line.barcodes?.[0] ? cleanBarcode(line.barcodes[0]) : null,
         locations: (line.allocations ?? []).map((a) => ({
           code: a.locationCode,
           qty: a.qty,
@@ -182,12 +182,19 @@ export function scannedLineOf(
  * 찍은 바코드가 이 박스의 어느 줄인가 — 이름을 보이는 데만 쓴다(반영 여부는 서버가 정한다). 서버의 바코드 해석과 같은 순서:
  * 등록 바코드 → `SKU-<id>` → id 그대로 → SKU 코드. 등록 바코드를 싣지 않는 옛 core 면 뒤 셋만 본다
  */
+export const cleanBarcode = (code: string) =>
+  code.trim().replace(/^="?|"$/g, '');
+
 export function lineOfBarcode<
   L extends Pick<ShipmentByWaybillLine, 'skuId' | 'skuCode' | 'barcodes'>,
 >(lines: readonly L[], barcode: string): L | null {
   const code = barcode.trim();
   if (!code) return null;
-  const registered = lines.find((line) => line.barcodes?.includes(code));
+  const registered = lines.find((line) =>
+    line.barcodes?.some(
+      (registeredCode) => cleanBarcode(registeredCode) === code
+    )
+  );
   if (registered) return registered;
   const upper = code.toUpperCase();
   const id = upper.startsWith('SKU-') ? upper.slice(4) : upper;

@@ -159,7 +159,7 @@ describe('SettingsPanel', () => {
     const { user } = renderPanel(<SettingsPanel onGo={vi.fn()} />);
 
     await user.click(
-      await screen.findByRole('button', { name: '창고 바꾸기' })
+      await screen.findByRole('button', { name: '바꾸기' })
     );
 
     expect(
@@ -172,7 +172,7 @@ describe('SettingsPanel', () => {
 
     expect(await screen.findByText('프린터 미설정')).toBeInTheDocument();
     expect(
-      screen.getByRole('link', { name: '프린터와 기기 설정' })
+      screen.getByRole('link', { name: '설정' })
     ).toHaveAttribute('href', '/settings');
   });
 

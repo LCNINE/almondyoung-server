@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import {
   Check,
   CircleHelp,
@@ -11,6 +11,11 @@ import {
 import { Button } from '../../core/design/Button';
 import { cn } from '../../core/design/cn';
 import { SCAN_STORAGE_MESSAGE } from '../../core/hardware/scan/useWorkScanQueue';
+import type { ScanEvent } from '../../core/hardware/scan/ScanProvider';
+import {
+  useScanEmit,
+  useScanObserver,
+} from '../../core/hardware/scan/useScanner';
 import {
   formatTrackingNo,
   splitShareLines,
@@ -173,6 +178,9 @@ export function BoxCard(props: ShipmentFacts) {
   );
 }
 
+export const placeName = (code: string) =>
+  /^receiving[_-]?default$/i.test(code) ? '입고 기본존' : code;
+
 export interface ScanFeedback {
   message: string;
   detail?: string;
@@ -184,14 +192,7 @@ export function SummaryFoot({ feedback }: { feedback: ScanFeedback | null }) {
   const base =
     'flex min-h-[85px] shrink-0 items-center gap-2 border-t border-[#e4e4e7] pt-4';
 
-  if (!feedback) {
-    return (
-      <div className={cn(base, 'text-[11px] text-[#71717a]')}>
-        <ScanLine className="h-4 w-4" aria-hidden />
-        <span>상품을 모두 확인하면 자동 출고</span>
-      </div>
-    );
-  }
+  if (!feedback) return null;
 
   const rejected = [feedback.item, feedback.detail].filter(Boolean).join(' ');
 
@@ -219,22 +220,99 @@ export function SummaryFoot({ feedback }: { feedback: ScanFeedback | null }) {
 export function ScanField({
   placeholder,
   children,
+  openWith,
+  disabled,
 }: {
   placeholder: string;
   children?: ReactNode;
+  openWith?: { text: string; at: number } | null;
+  disabled?: boolean;
 }) {
+  const [last, setLast] = useState<string | null>(null);
+  const [draft, setDraft] = useState<string | null>(null);
+  const emit = useScanEmit();
+  useScanObserver(useCallback((e: ScanEvent) => setLast(e.code), []));
+
+  useEffect(() => {
+    if (openWith) setDraft(openWith.text);
+  }, [openWith]);
+
+  const box =
+    'flex min-h-[84px] w-full shrink-0 items-center gap-3.5 rounded-2xl border-[3px] border-[#1d4ed8] bg-white px-6 text-left';
+  const icon = (
+    <ScanLine
+      className="h-[30px] w-[30px] shrink-0 text-[#1d4ed8]"
+      aria-hidden
+    />
+  );
+
+  if (children) {
+    return (
+      <div className={box}>
+        {icon}
+        {children}
+      </div>
+    );
+  }
+
+  if (draft !== null) {
+    return (
+      <form
+        className={box}
+        onSubmit={(e) => {
+          e.preventDefault();
+          const code = draft.trim();
+          setDraft(null);
+          if (code) emit({ code, source: 'hid', at: Date.now() });
+        }}
+      >
+        {icon}
+        <input
+          autoFocus
+          data-manual-scan
+          aria-label="바코드 번호 직접 넣기"
+          value={draft}
+          autoComplete="off"
+          placeholder="바코드 번호를 넣고 Enter"
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={() => setDraft((now) => (now ? now : null))}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setDraft(null);
+          }}
+          className="min-w-0 flex-1 bg-transparent text-[28px] font-bold tabular-nums text-[#18181b] outline-none placeholder:text-xl placeholder:text-[#a1a1aa]"
+        />
+        <span className="shrink-0 text-[15px] text-[#3f3f46]">Esc 닫기</span>
+      </form>
+    );
+  }
+
   return (
-    <div className="flex w-full shrink-0 items-center gap-2 rounded-[10px] border border-[#e4e4e7] bg-white px-[15px] py-3 text-left">
-      <ScanLine
-        className="h-[23px] w-[23px] shrink-0 text-[#2563eb]"
-        aria-hidden
-      />
-      {children ?? (
-        <span className="min-w-0 flex-1 p-[5px] text-sm text-[#a1a1aa]">
+    <button
+      type="button"
+      tabIndex={-1}
+      aria-label="바코드 직접 넣기"
+      disabled={disabled}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={() => setDraft('')}
+      className={cn(box, 'disabled:opacity-60')}
+    >
+      {icon}
+      {last ? (
+        <span
+          aria-label="마지막으로 찍은 바코드"
+          className="min-w-0 flex-1 truncate text-[28px] font-bold tabular-nums text-[#18181b]"
+        >
+          {last}
+        </span>
+      ) : (
+        <span className="min-w-0 flex-1 truncate text-xl font-bold text-[#a1a1aa]">
           {placeholder}
         </span>
       )}
-    </div>
+      <span className="shrink-0 text-[15px] text-[#3f3f46]">
+        눌러서 직접 넣기
+      </span>
+    </button>
   );
 }
 
@@ -319,13 +397,15 @@ export function LocationCell({
 }) {
   if (locations.length === 0) return <>—</>;
   if (locations.length === 1)
-    return <span className="whitespace-nowrap">{locations[0].code}</span>;
+    return (
+      <span className="whitespace-nowrap">{placeName(locations[0].code)}</span>
+    );
 
   return (
     <ul className="list-none">
       {locations.map((location) => (
         <li key={location.code} className="whitespace-nowrap">
-          {location.code} ×{location.qty}
+          {placeName(location.code)} ×{location.qty}
         </li>
       ))}
     </ul>
@@ -493,29 +573,31 @@ export function DoneBanner({ last }: { last: LastBox }) {
     );
 
   return (
-    <div className="shrink-0 overflow-hidden rounded-xl border border-[#e4e4e7] bg-white">
-      <div className="flex h-10 items-center gap-2.5 bg-[#fff1d9] px-4 text-sm font-semibold text-[#9a681c]">
+    <div className="flex shrink-0 flex-col gap-2 rounded-2xl bg-white p-[22px]">
+      <h3 className="text-base font-bold text-[#3f3f46]">
         <span className="tabular-nums">
           {formatTrackingNo(last.trackingNo)}
-        </span>{' '}
-        보충 대기
-      </div>
-      <ul className="px-4 py-2 text-sm">
+        </span>
+        {' · 모자란 상품 채우기'}
+      </h3>
+      <ul className="flex flex-col gap-1">
         {last.items.map((item) => (
-          <li key={`${item.locationCode}-${item.name}`} className="py-1">
-            <span className="font-semibold tabular-nums">
-              [{item.locationCode}]
-            </span>{' '}
-            {item.name}{' '}
-            <span className="font-semibold tabular-nums">×{item.qty}</span>
+          <li
+            key={`${item.locationCode}-${item.name}`}
+            className="flex items-baseline gap-2"
+          >
+            <span className="shrink-0 font-black whitespace-nowrap text-[#1d4ed8] tabular-nums">
+              {placeName(item.locationCode)}
+            </span>
+            <span className="min-w-0 flex-1 truncate font-bold">
+              {item.name}
+            </span>
+            <span className="shrink-0 font-bold tabular-nums">{`${item.qty}개`}</span>
           </li>
         ))}
       </ul>
       {last.print.kind === 'failed' ? (
-        <p
-          role="alert"
-          className="border-t border-[#e4e4e7] px-4 py-2 text-sm font-semibold text-[#b42318]"
-        >
+        <p role="alert" className="text-[15px] font-bold text-[#b91c1c]">
           {last.print.message}
         </p>
       ) : null}
@@ -550,10 +632,7 @@ export function AlertLine({ alert }: { alert: ScanFeedback | null }) {
   const extra = [alert.item, alert.detail].filter(Boolean).join(' ');
 
   return (
-    <p
-      role="alert"
-      className="rounded-xl border border-[#d58c85] bg-[#fff4f1] p-4 text-base font-semibold text-[#b42318]"
-    >
+    <p role="alert" className="text-[17px] font-bold text-[#b91c1c]">
       {alert.message}
       {extra ? (
         <span className="ml-2 font-normal tabular-nums [overflow-wrap:anywhere]">
@@ -599,7 +678,7 @@ export function ManualWaybillInput({
             onClose();
           }
         }}
-        className="w-full border-0 bg-transparent p-[5px] text-sm tabular-nums outline-none"
+        className="w-full bg-transparent text-[28px] font-bold tabular-nums text-[#18181b] outline-none placeholder:text-xl placeholder:text-[#a1a1aa]"
       />
     </form>
   );

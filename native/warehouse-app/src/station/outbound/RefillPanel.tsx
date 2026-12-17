@@ -2,6 +2,8 @@ import { loadFailed } from '../../core/data/loadFailed';
 import { LoadFailure } from '../../core/design/LoadFailure';
 import { formatTrackingNo } from '../../domains/outbound/inspection';
 import { usePendingRefills } from '../../domains/outbound/refills';
+import { useScanEmit } from '../../core/hardware/scan/useScanner';
+import { placeName } from './panels';
 
 /**
  * 보충 대기(스펙 §7.3) — 결품을 다른 위치에서 채웠고 그 몫을 아직 안 집은 박스. 창고 단위 서버 조회라 어느 스테이션에서 봐도 같다.
@@ -12,21 +14,26 @@ export function RefillPanel({ warehouseId }: { warehouseId: string }) {
   const refills = usePendingRefills(warehouseId);
   const boxes = refills.data ?? [];
   const failed = loadFailed(refills);
+  const emit = useScanEmit();
   if (boxes.length === 0 && !failed) return null;
   return (
     <section
       aria-label="보충 대기"
-      className="shrink-0 overflow-hidden rounded-[10px] border-2 border-[#D99A00] bg-white"
+      className="flex shrink-0 flex-col gap-3 rounded-2xl bg-white p-[22px]"
     >
-      <div className="flex h-10 items-center gap-2.5 bg-[#FFF1C7] px-4 text-[15px] font-bold text-[#5E3B00]">
-        보충 대기{' '}
+      <h3 className="text-base font-bold text-[#3f3f46]">
+        모자란 상품 채우기
         {refills.data ? (
-          <span className="font-mono">{boxes.length}</span>
+          <span className="ml-1.5 tabular-nums">{boxes.length}</span>
         ) : null}
-      </div>
+      </h3>
+      <p className="text-[15px] text-[#3f3f46]">
+        모자란 상품을 다른 선반에서 가져왔어요. 상자를 누르거나 송장을 찍어 마저
+        담으세요.
+      </p>
       {failed ? (
         <LoadFailure
-          className="px-4 py-2 text-[15px]"
+          className="text-[15px]"
           message="보충 대기를 불러오지 못했어요."
           error={refills.error}
           stale={boxes.length > 0}
@@ -34,30 +41,41 @@ export function RefillPanel({ warehouseId }: { warehouseId: string }) {
           onRetry={() => void refills.refetch()}
         />
       ) : null}
-      <ol className="px-4 text-base">
+      <ol className="flex flex-col gap-2">
         {boxes.map((box) => (
-          <li
-            key={box.shipmentId}
-            className="grid min-h-12 grid-cols-[170px_80px_minmax(0,1fr)] items-center border-b border-[#EEF0F2] last:border-b-0"
-          >
-            <span className="font-mono">
-              {box.trackingNo ? formatTrackingNo(box.trackingNo) : '—'}
-            </span>
-            <span>{box.recipientMasked}</span>
-            <span>
-              {box.items.map((item) => (
-                <span
-                  key={`${item.shipmentLineId}-${item.sourceLocationId}`}
-                  className="mr-3 inline-block"
-                >
-                  <span className="font-mono font-semibold">
-                    [{item.locationCode}]
-                  </span>{' '}
-                  <span>{item.skuName}</span>{' '}
-                  <span className="font-mono font-semibold">×{item.qty}</span>
+          <li key={box.shipmentId}>
+            <button
+              type="button"
+              tabIndex={-1}
+              disabled={!box.trackingNo}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() =>
+                box.trackingNo &&
+                emit({ code: box.trackingNo, source: 'hid', at: Date.now() })
+              }
+              className="flex w-full flex-col gap-1 rounded-[14px] border border-[#d4d4d8] px-4 py-3 text-left hover:border-[#18181b]"
+            >
+              <div className="flex items-baseline gap-2 text-[15px] text-[#3f3f46]">
+                <span className="font-bold whitespace-nowrap text-[#18181b] tabular-nums">
+                  {box.trackingNo ? formatTrackingNo(box.trackingNo) : '—'}
                 </span>
+                <span className="truncate">{box.recipientMasked}</span>
+              </div>
+              {box.items.map((item) => (
+                <div
+                  key={`${item.shipmentLineId}-${item.sourceLocationId}`}
+                  className="flex items-baseline gap-2"
+                >
+                  <span className="shrink-0 font-black whitespace-nowrap text-[#1d4ed8] tabular-nums">
+                    {placeName(item.locationCode)}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate font-bold">
+                    {item.skuName}
+                  </span>
+                  <span className="shrink-0 font-bold tabular-nums">{`${item.qty}개`}</span>
+                </div>
               ))}
-            </span>
+            </button>
           </li>
         ))}
       </ol>

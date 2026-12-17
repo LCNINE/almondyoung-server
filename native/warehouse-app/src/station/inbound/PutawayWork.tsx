@@ -32,6 +32,12 @@ import { ScanField } from '../outbound/panels';
 import { NumberKeypad } from '../ui/NumberKeypad';
 import { WorkFrame, WorkSentence } from '../ui/WorkFrame';
 import { PUTAWAY_ACTIONS } from './putawayActions';
+import {
+  RowCount,
+  WORK_LIST,
+  WorkListHead,
+  workRowClass,
+} from '../ui/WorkList';
 
 const KEY_HINTS: readonly KeyHint[] = [{ keys: '↑↓', label: '상품 고르기' }];
 
@@ -540,17 +546,13 @@ function PutawayContent() {
           </div>
         }
         list={
-          <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-[#e4e4e7] bg-white">
-            <h3 className="shrink-0 border-b border-[#e4e4e7] px-[22px] py-4 text-[15px] font-semibold text-[#3f3f46]">
-              선반에 올릴 상품
-              <span className="ml-2 text-xs font-normal text-[#71717a]">
-                올린 수 / 올릴 수
-              </span>
-            </h3>
-            <ol
-              aria-label="선반에 올릴 상품"
-              className="min-h-0 flex-1 list-none overflow-auto"
-            >
+          <section className="flex min-h-0 flex-1 flex-col gap-3">
+            <WorkListHead
+              title="선반에 올릴 상품 · 올린 수 / 올릴 수"
+              done={rows.reduce((sum, row) => sum + row.placed, 0)}
+              total={rows.reduce((sum, row) => sum + row.total, 0)}
+            />
+            <ol aria-label="선반에 올릴 상품" className={WORK_LIST}>
               {rows.map((row) => (
                 <PutawayLine
                   key={row.item.lineId}
@@ -666,44 +668,28 @@ function PutawayLine({
       data-sku-name={row.item.skuName}
       aria-current={now ? 'true' : undefined}
       onClick={onSelect}
-      className={cn(
-        'flex cursor-pointer items-center gap-4 border-b border-[#f0f0f1] px-[22px] py-3 last:border-b-0',
-        now && 'rounded-lg border-[3px] border-[#1d4ed8]',
-        done && 'opacity-50'
-      )}
+      className={cn('cursor-pointer', workRowClass({ now, done }))}
     >
       <ItemPhoto
         fileIds={row.item.imageFileIds ?? []}
         emptyTestId="line-photo-empty"
-        className="h-[72px] w-[72px] flex-none rounded-lg"
+        className="h-[72px] w-[72px] flex-none rounded-xl"
       />
+      <div className="min-w-[110px] text-[22px] font-black text-[#1d4ed8] tabular-nums">
+        {row.item.usualLocationCode ?? ''}
+      </div>
       <button type="button" className="min-w-0 flex-1 text-left">
-        {row.item.usualLocationCode ? (
-          <span className="text-sm font-bold text-[#1d4ed8] tabular-nums">
-            {row.item.usualLocationCode}
-          </span>
-        ) : null}
-        <strong className="block text-base leading-snug font-semibold">
-          {row.item.skuName}
-        </strong>
-        <div className="text-xs text-[#71717a] tabular-nums">
+        <strong className="block text-xl font-bold">{row.item.skuName}</strong>
+        <div className="text-sm text-[#3f3f46] tabular-nums">
           {`${row.item.barcode ?? row.item.skuCode} · ${receivedText(row.item.receivedAt)}`}
         </div>
       </button>
-      <div className="flex flex-col items-end gap-0.5">
-        <div
-          data-col="count"
-          className="text-2xl font-bold whitespace-nowrap tabular-nums"
-        >
-          {row.placed}
-          <span className="text-base font-normal text-[#71717a]">
-            {` / ${row.total}`}
-          </span>
-        </div>
-        {done ? (
-          <span className="text-xs font-semibold text-[#52525b]">다 올림</span>
-        ) : null}
-      </div>
+      {done ? (
+        <span className="text-[15px] font-bold whitespace-nowrap text-[#3f3f46]">
+          다 올림
+        </span>
+      ) : null}
+      <RowCount done={row.placed} total={row.total} />
     </li>
   );
 }
