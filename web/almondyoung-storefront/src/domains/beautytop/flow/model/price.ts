@@ -85,3 +85,16 @@ export function calculatorLine(current: number, next: number): CalcLine {
 
   return { kind: "down", need: Math.ceil((current * 100) / next) }
 }
+
+export function sharedService(
+  ours: ServiceOption[],
+  theirs: BeautyTopShopPrice[]
+): { name: string; ours: number; theirs: number } | null {
+  const their = orderedServices([], theirs)
+  for (const option of ours) {
+    const match = their.find((o) => o.serviceId === option.serviceId)
+    if (match) return { name: option.name, ours: option.ourPrice, theirs: match.ourPrice }
+  }
+
+  return null
+}

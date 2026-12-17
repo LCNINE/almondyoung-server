@@ -1,6 +1,6 @@
 "use client"
 
-import { ChevronLeft } from "lucide-react"
+import { ChevronLeft, LocateFixed } from "lucide-react"
 import { useRouter } from "next/navigation"
 import { useTranslations } from "next-intl"
 import { useEffect, useMemo, useRef, useState } from "react"
@@ -9,6 +9,7 @@ import { useCountryCode } from "@/hooks/use-country-code"
 import { cn } from "@/lib/utils"
 import { KakaoMap, type Bbox, type MapControls } from "../kakao-map"
 import { bboxAround, nearbyCount } from "../model/area"
+import { orderedServices } from "../model/price"
 import { areaOf } from "../model/rank"
 import { SlotNumber } from "../parts/slot-number"
 import styles from "../parts/flow.module.css"
@@ -22,6 +23,7 @@ import {
 import { Legend, SearchHere } from "./area-step"
 import { BeautyTopError } from "@/lib/beautytop/client"
 import { LoadingStep } from "./loading-step"
+import { PinShopCard } from "./pin-shop-card"
 import { WaitStep } from "./wait-step"
 
 const quarters = ([w, s, e, n]: Bbox): Bbox[] => {
@@ -50,6 +52,8 @@ export function AreaMapStep({ shopId }: { shopId: number }) {
   const [searchBox, setSearchBox] = useState<Bbox | null>(null)
   const [viewBox, setViewBox] = useState<Bbox | null>(null)
   const controls = useRef<MapControls | null>(null)
+  const firstView = useRef<Bbox | null>(null)
+  const [picked, setPicked] = useState<number | null>(null)
   const areaHref = `/beautytop/${shopId}/area`
   const near = hasCoords ? bboxAround(lat, lng, 300) : null
   const pinTile = useMapTile(near, 18, area)
@@ -128,10 +132,14 @@ export function AreaMapStep({ shopId }: { shopId: number }) {
           heat={layers.heat}
           level={3}
           interactive
+          pinLabel={t("area.pinLabel")}
+          picked={picked}
+          onPick={setPicked}
           onUnavailable={() => setMapOk(false)}
           onReady={(c) => {
             controls.current = c
-            setViewBox(c.bounds())
+            firstView.current = c.bounds()
+            setViewBox(firstView.current)
           }}
         />
       </div>
@@ -157,37 +165,67 @@ export function AreaMapStep({ shopId }: { shopId: number }) {
           setViewBox(box)
         }}
       />
-      <div
-        className={cn(
-          styles.rise,
-          "relative z-10 mt-auto flex flex-col gap-4 rounded-t-[24px] bg-white px-6 pt-3 pb-6 shadow-[0_-4px_16px_rgba(0,0,0,.08)]"
-        )}
-      >
+      <div className="relative z-10 mt-auto flex flex-col">
+        <button
+          type="button"
+          aria-label={t("area.recenter")}
+          onClick={() => {
+            controls.current?.recenter()
+            setPicked(null)
+            setSearchBox(null)
+            setViewBox(firstView.current)
+          }}
+          className="mr-4 mb-4 flex size-12 items-center justify-center self-end rounded-full bg-white shadow-[0_2px_8px_rgba(0,0,0,.16)]"
+        >
+          <LocateFixed aria-hidden="true" className="size-6 text-[#1b64da]" />
+        </button>
         <div
-          aria-hidden="true"
-          className="h-1 w-10 self-center rounded-[2px] bg-[#d1d6db]"
-        />
-        <div className="flex flex-col gap-1">
-          {typeof total === "number" && (
-            <p className="m-0 text-[22px] leading-[30px] font-bold">
-              {t.rich("area.inMap", {
-                n: () => <SlotNumber key={total} value={total} />,
-                em: (chunks) => (
-                  <span className="text-[#1b64da]">{chunks}</span>
-                ),
-              })}
-            </p>
+          className={cn(
+            styles.rise,
+            "flex flex-col gap-4 rounded-t-[24px] bg-white px-6 pt-3 pb-6 shadow-[0_-4px_16px_rgba(0,0,0,.08)]"
           )}
-          {typeof nearby === "number" && (
-            <p className="m-0 text-[16px] leading-6 text-[#4e5968]">
-              {t("area.nearby", { count: nearby })}
-            </p>
+        >
+          <div
+            aria-hidden="true"
+            className="h-1 w-10 self-center rounded-[2px] bg-[#d1d6db]"
+          />
+          {picked !== null ? (
+            <PinShopCard
+              key={picked}
+              id={picked}
+              ourShop={shop.data}
+              ourServices={orderedServices([], shop.data.prices ?? [])}
+              onClose={() => setPicked(null)}
+            />
+          ) : (
+            <>
+              <div className="flex flex-col gap-1">
+                {typeof total === "number" && (
+                  <p className="m-0 text-[22px] leading-[30px] font-bold">
+                    {t.rich("area.inMap", {
+                      n: () => <SlotNumber key={total} value={total} />,
+                      em: (chunks) => (
+                        <span className="text-[#1b64da]">{chunks}</span>
+                      ),
+                    })}
+                  </p>
+                )}
+                {typeof nearby === "number" && (
+                  <p className="m-0 text-[16px] leading-6 text-[#4e5968]">
+                    {t("area.nearby", { count: nearby })}
+                  </p>
+                )}
+              </div>
+              <Legend />
+              <LocalizedClientLink
+                href={areaHref}
+                className={buttonClass("primary")}
+              >
+                {t("area.backToArea")}
+              </LocalizedClientLink>
+            </>
           )}
         </div>
-        <Legend />
-        <LocalizedClientLink href={areaHref} className={buttonClass("primary")}>
-          {t("area.backToArea")}
-        </LocalizedClientLink>
       </div>
     </div>
   )

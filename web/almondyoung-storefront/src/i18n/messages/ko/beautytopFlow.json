@@ -41,9 +41,7 @@
   "wait": {
     "title": "지금은 자료를<br></br>가져올 수 없어요",
     "sub": "잠시 뒤 다시 눌러 주세요. 샵 정보는 그대로 있어요.",
-    "subAuto": "잠시 뒤 알아서 다시 가져올게요. 샵 정보는 그대로 있어요.",
     "countdown": "{seconds}초 뒤에 다시 누를 수 있어요",
-    "countdownAuto": "{seconds}초 뒤에 다시 가져올게요",
     "retry": "다시 시도"
   },
   "loading": {
@@ -199,6 +197,18 @@
     "nearby": "우리 샵 근처 300m 안에 {count}곳 넘게 있어요.",
     "backToArea": "동네 소식으로 돌아가기",
     "mapLabel": "우리 샵 주변 지도",
-    "medianNoService": "보통 가격"
+    "medianNoService": "보통 가격",
+    "recenter": "우리 샵으로 돌아가기",
+    "pinLabel": "다른 샵 정보 보기",
+    "pinClose": "샵 카드 닫기",
+    "openNaver": "네이버 플레이스에서 보기",
+    "openKakao": "카카오맵에서 보기",
+    "newWindow": "(새 창)",
+    "pinReviews": "리뷰",
+    "pinNone": "없어요",
+    "pinOurs": "우리 샵 {value}",
+    "pinFailed": "샵 정보를 가져오지 못했어요. 잠시 뒤 다시 눌러 주세요.",
+    "count": "{count}개",
+    "won": "{price}원"
   }
 }

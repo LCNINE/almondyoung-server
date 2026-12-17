@@ -41,9 +41,7 @@
   "wait": {
     "title": "We can't load<br></br>the data right now",
     "sub": "Please try again shortly. Your shop details are kept.",
-    "subAuto": "We'll try again on our own in a moment. Your shop details are kept.",
     "countdown": "You can try again in {seconds}s",
-    "countdownAuto": "Trying again in {seconds}s",
     "retry": "Try again"
   },
   "loading": {
@@ -199,6 +197,18 @@
     "nearby": "More than {count} shops within 300m of yours.",
     "backToArea": "Back to neighborhood news",
     "mapLabel": "Map around your shop",
-    "medianNoService": "Usual price"
+    "medianNoService": "Usual price",
+    "recenter": "Back to my shop",
+    "pinLabel": "See this shop",
+    "pinClose": "Close shop card",
+    "openNaver": "View on Naver Place",
+    "openKakao": "View on Kakao Map",
+    "newWindow": " (new window)",
+    "pinReviews": "Reviews",
+    "pinNone": "None",
+    "pinOurs": "Mine {value}",
+    "pinFailed": "Couldn't load this shop. Please tap again shortly.",
+    "count": "{count}",
+    "won": "₩{price}"
   }
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
-import type { BeautyTopLifecycleMonth, BeautyTopMapTile } from "../../types"
-import { barWidths, bboxAround, crowdVerdict, nearbyCount, recentQuarter } from "./area"
+import type { BeautyTopLifecycleMonth, BeautyTopMapTile, BeautyTopShop } from "../../types"
+import { barWidths, bboxAround, crowdVerdict, nearbyCount, placeLink, recentQuarter } from "./area"
 
 const EARTH_RADIUS_M = 6_371_000
 const DEGREE_M = (EARTH_RADIUS_M * Math.PI) / 180
@@ -61,5 +61,33 @@ describe("area model", () => {
     expect(nearbyCount(center, [{ mode: "clusters", truncated: false, total: 0, items: [] }])).toBeNull()
     const near = north(250)
     expect(nearbyCount(center, [tileWith(center, near, north(310)), tileWith(near)])).toBe(1)
+  })
+})
+
+describe("placeLink", () => {
+  const shop = (over: Partial<BeautyTopShop>) =>
+    ({ id: 1, name: "샵 이름", latitude: 37.5, longitude: 127, naver: null, ...over }) as BeautyTopShop
+
+  it("prefers the Naver Place link", () => {
+    expect(placeLink(shop({ naver: { url: "https://map.naver.com/p/entry/place/1" } }))).toEqual({
+      kind: "naver",
+      href: "https://map.naver.com/p/entry/place/1",
+    })
+  })
+
+  it("falls back to a Kakao Map link from the name and coordinates", () => {
+    expect(placeLink(shop({}))).toEqual({
+      kind: "kakao",
+      href: "https://map.kakao.com/link/map/%EC%83%B5%20%EC%9D%B4%EB%A6%84,37.5,127",
+    })
+  })
+
+  it("ignores a link that is not Naver over https", () => {
+    expect(placeLink(shop({ naver: { url: "javascript:alert(1)" } }))?.kind).toBe("kakao")
+    expect(placeLink(shop({ naver: { url: "https://evil.example/naver.com/" } }))?.kind).toBe("kakao")
+  })
+
+  it("has no link without Naver or coordinates", () => {
+    expect(placeLink(shop({ latitude: null }))).toBeNull()
   })
 })

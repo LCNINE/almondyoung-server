@@ -1,4 +1,4 @@
-import type { BeautyTopLifecycleMonth, BeautyTopMapTile } from "../../types"
+import type { BeautyTopLifecycleMonth, BeautyTopMapTile, BeautyTopShop } from "../../types"
 
 export type Crowd = "less" | "average" | "more"
 
@@ -75,4 +75,17 @@ export function nearbyCount(
   }
 
   return near.size
+}
+
+export type PlaceLink = { kind: "naver" | "kakao"; href: string }
+
+export function placeLink(shop: BeautyTopShop): PlaceLink | null {
+  const naver = shop.naver?.url
+  if (naver && /^https:\/\/([a-z0-9-]+\.)*naver\.(com|me)\//i.test(naver)) return { kind: "naver", href: naver }
+  if (typeof shop.latitude !== "number" || typeof shop.longitude !== "number") return null
+
+  return {
+    kind: "kakao",
+    href: `https://map.kakao.com/link/map/${encodeURIComponent(shop.name)},${shop.latitude},${shop.longitude}`,
+  }
 }

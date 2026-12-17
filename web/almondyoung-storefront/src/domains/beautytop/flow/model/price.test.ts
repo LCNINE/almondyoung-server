@@ -6,6 +6,7 @@ import {
   neighborhoodTop,
   orderedServices,
   priceVerdict,
+  sharedService,
   type ServiceOption,
 } from "./price"
 
@@ -75,5 +76,25 @@ describe("price model", () => {
     expect(calculatorLine(45000, 45000)).toEqual({ kind: "same" })
     expect(calculatorLine(45000, 50000)).toEqual({ kind: "up", lose: 10 })
     expect(calculatorLine(45000, 40000)).toEqual({ kind: "down", need: 113 })
+  })
+})
+
+describe("sharedService", () => {
+  const price = (service_id: string, price: number, menu_name = service_id): BeautyTopShopPrice => ({
+    menu_name,
+    service_id,
+    price,
+    price_max: null,
+    price_kind: "FIXED",
+    observed_at: "2026-12-01T00:00:00Z",
+  })
+
+  it("compares the first of our services the other shop also lists", () => {
+    const ours = orderedServices([], [price("cut", 22000, "커트"), price("perm", 90000, "펌")])
+    expect(sharedService(ours, [price("perm", 80000), price("color", 50000)])).toEqual({ name: "펌", ours: 90000, theirs: 80000 })
+  })
+
+  it("has nothing to compare without a shared service", () => {
+    expect(sharedService(orderedServices([], [price("cut", 22000)]), [price("color", 50000)])).toBeNull()
   })
 })

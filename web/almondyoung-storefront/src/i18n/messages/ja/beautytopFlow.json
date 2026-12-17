@@ -41,9 +41,7 @@
   "wait": {
     "title": "今はデータを<br></br>取得できません",
     "sub": "しばらくしてからもう一度押してください。ショップ情報はそのままです。",
-    "subAuto": "しばらくすると自動でもう一度取得します。ショップ情報はそのままです。",
     "countdown": "{seconds}秒後にもう一度押せます",
-    "countdownAuto": "{seconds}秒後にもう一度取得します",
     "retry": "再試行"
   },
   "loading": {
@@ -199,6 +197,18 @@
     "nearby": "うちのショップから300m以内に{count}店以上あります。",
     "backToArea": "地域のニュースに戻る",
     "mapLabel": "うちのショップ周辺の地図",
-    "medianNoService": "普通の価格"
+    "medianNoService": "普通の価格",
+    "recenter": "自分のショップに戻る",
+    "pinLabel": "このショップを見る",
+    "pinClose": "ショップカードを閉じる",
+    "openNaver": "NAVERプレイスで見る",
+    "openKakao": "カカオマップで見る",
+    "newWindow": "（新しいウィンドウ）",
+    "pinReviews": "レビュー",
+    "pinNone": "なし",
+    "pinOurs": "自分のショップ {value}",
+    "pinFailed": "ショップ情報を取得できませんでした。少ししてからもう一度押してください。",
+    "count": "{count}件",
+    "won": "{price}ウォン"
   }
 }

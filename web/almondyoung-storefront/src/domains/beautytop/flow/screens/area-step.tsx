@@ -1,6 +1,6 @@
 "use client"
 
-import { ChevronRight, Minus, Plus, RotateCw } from "lucide-react"
+import { ChevronRight, LocateFixed, Minus, Plus, RotateCw } from "lucide-react"
 import { useTranslations } from "next-intl"
 import { useMemo, useRef, useState, type ReactNode } from "react"
 import LocalizedClientLink from "@/components/shared/localized-client-link"
@@ -20,6 +20,7 @@ import {
   orderedServices,
 } from "../model/price"
 import { areaOf } from "../model/rank"
+import { CardPanel } from "../parts/flow-frame"
 import { FlowHeader } from "../parts/flow-header"
 import { FlowTitle } from "../parts/flow-title"
 import { Footnote } from "../parts/footnote"
@@ -35,6 +36,7 @@ import {
   usePriceComparison,
 } from "../use-flow-data"
 import { LoadingStep } from "./loading-step"
+import { PinShopCard } from "./pin-shop-card"
 import { WaitStep } from "./wait-step"
 
 const muted = (chunks: ReactNode) => (
@@ -156,6 +158,7 @@ export function AreaStep({ shopId }: { shopId: number }) {
   const [mapOk, setMapOk] = useState(true)
   const controls = useRef<MapControls | null>(null)
   const [searchBox, setSearchBox] = useState<Bbox | null>(null)
+  const [picked, setPicked] = useState<number | null>(null)
   const lat = shop.data?.latitude
   const lng = shop.data?.longitude
   const hasCoords = typeof lat === "number" && typeof lng === "number"
@@ -186,23 +189,29 @@ export function AreaStep({ shopId }: { shopId: number }) {
   const failed = shop.error ?? position.error
   if (failed)
     return (
-      <WaitStep
-        seconds={
-          failed instanceof BeautyTopError ? failed.retryAfterSeconds : 5
-        }
-        onRetry={() => {
-          shop.refetch()
-          position.refetch()
-        }}
-        back={back}
-      />
+      <CardPanel>
+        <WaitStep
+          seconds={
+            failed instanceof BeautyTopError ? failed.retryAfterSeconds : 5
+          }
+          onRetry={() => {
+            shop.refetch()
+            position.refetch()
+          }}
+          back={back}
+        />
+      </CardPanel>
     )
   if (
     !shop.data ||
     !position.data ||
     (area && (gu.isPending || sido.isPending))
   )
-    return <LoadingStep />
+    return (
+      <CardPanel>
+        <LoadingStep />
+      </CardPanel>
+    )
 
   const category = area?.category ?? ""
   const ours = gu.data?.residents_per_shop
@@ -375,6 +384,9 @@ export function AreaStep({ shopId }: { shopId: number }) {
             {...mapProps}
             level={3}
             interactive
+            pinLabel={t("area.pinLabel")}
+            picked={picked}
+            onPick={setPicked}
             onReady={(c) => (controls.current = c)}
           />
           <SearchHere
@@ -382,23 +394,54 @@ export function AreaStep({ shopId }: { shopId: number }) {
               controls.current && setSearchBox(controls.current.bounds())
             }
           />
-          <div className="absolute right-6 bottom-6 z-10 flex flex-col overflow-hidden rounded-xl bg-white shadow-[0_2px_8px_rgba(0,0,0,.12)]">
+          {picked !== null && (
+            <div className="absolute bottom-6 left-6 z-10 w-[340px] rounded-2xl bg-white px-5 pt-4 pb-5 shadow-[0_4px_16px_rgba(0,0,0,.16)]">
+              <PinShopCard
+                key={picked}
+                id={picked}
+                ourShop={shop.data}
+                ourServices={orderedServices(
+                  prices.data?.groups ?? [],
+                  shop.data.prices ?? []
+                )}
+                onClose={() => setPicked(null)}
+              />
+            </div>
+          )}
+          <div className="absolute right-6 bottom-6 z-10 flex flex-col gap-2">
             <button
               type="button"
-              aria-label={t("area.zoomIn")}
-              onClick={() => controls.current?.zoom(-1)}
-              className="flex size-11 items-center justify-center"
+              aria-label={t("area.recenter")}
+              onClick={() => {
+                controls.current?.recenter()
+                setPicked(null)
+                setSearchBox(null)
+              }}
+              className="flex size-11 items-center justify-center rounded-xl bg-white shadow-[0_2px_8px_rgba(0,0,0,.12)]"
             >
-              <Plus aria-hidden="true" className="size-5" />
+              <LocateFixed
+                aria-hidden="true"
+                className="size-5 text-[#1b64da]"
+              />
             </button>
-            <button
-              type="button"
-              aria-label={t("area.zoomOut")}
-              onClick={() => controls.current?.zoom(1)}
-              className="flex size-11 items-center justify-center border-t border-[#e5e8eb]"
-            >
-              <Minus aria-hidden="true" className="size-5" />
-            </button>
+            <div className="flex flex-col overflow-hidden rounded-xl bg-white shadow-[0_2px_8px_rgba(0,0,0,.12)]">
+              <button
+                type="button"
+                aria-label={t("area.zoomIn")}
+                onClick={() => controls.current?.zoom(-1)}
+                className="flex size-11 items-center justify-center"
+              >
+                <Plus aria-hidden="true" className="size-5" />
+              </button>
+              <button
+                type="button"
+                aria-label={t("area.zoomOut")}
+                onClick={() => controls.current?.zoom(1)}
+                className="flex size-11 items-center justify-center border-t border-[#e5e8eb]"
+              >
+                <Minus aria-hidden="true" className="size-5" />
+              </button>
+            </div>
           </div>
         </div>
       )}

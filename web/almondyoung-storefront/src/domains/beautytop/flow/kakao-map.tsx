@@ -4,12 +4,17 @@ import { useEffect, useRef, useState } from "react"
 
 type LatLng = { lat: number; lng: number }
 export type Bbox = [number, number, number, number]
-export type MapControls = { zoom: (delta: number) => void; bounds: () => Bbox }
+export type MapControls = {
+  zoom: (delta: number) => void
+  bounds: () => Bbox
+  recenter: () => void
+}
 type KakaoLatLng = { getLat(): number; getLng(): number }
 type KakaoMapInstance = {
   getBounds(): { getSouthWest(): KakaoLatLng; getNorthEast(): KakaoLatLng }
   getLevel(): number
   setLevel(level: number): void
+  setCenter(center: KakaoLatLng): void
 }
 type KakaoLayer = { setMap(map: KakaoMapInstance | null): void }
 type KakaoMaps = {
@@ -30,6 +35,7 @@ type KakaoMaps = {
     content: HTMLElement
     yAnchor?: number
     zIndex?: number
+    clickable?: boolean
   }) => KakaoLayer
   Circle: new (options: {
     center: KakaoLatLng
@@ -94,6 +100,21 @@ function dot(color: string, size: number) {
   return el
 }
 
+function pinButton(label: string, picked: boolean, onClick: () => void) {
+  const button = document.createElement("button")
+  button.type = "button"
+  button.setAttribute("aria-label", label)
+  button.setAttribute("aria-pressed", String(picked))
+  button.style.cssText =
+    "display:flex;align-items:center;justify-content:center;width:44px;height:44px;padding:0;border:0;background:transparent;cursor:pointer"
+  const mark = dot("#1b64da", picked ? 18 : 12)
+  if (picked) mark.style.boxShadow = "0 0 0 6px rgba(27,100,218,.25)"
+  button.append(mark)
+  button.addEventListener("click", onClick)
+
+  return button
+}
+
 function ourLabel(text: string) {
   const wrap = document.createElement("span")
   wrap.style.cssText =
@@ -117,6 +138,9 @@ export type KakaoMapProps = {
   interactive?: boolean
   onUnavailable: () => void
   onReady?: (controls: MapControls) => void
+  pinLabel?: string
+  picked?: number | null
+  onPick?: (id: number) => void
 }
 
 export function KakaoMap({
@@ -129,6 +153,9 @@ export function KakaoMap({
   interactive = false,
   onUnavailable,
   onReady,
+  pinLabel = "",
+  picked = null,
+  onPick,
 }: KakaoMapProps) {
   const box = useRef<HTMLDivElement>(null)
   const [map, setMap] = useState<KakaoMapInstance | null>(null)
@@ -136,6 +163,9 @@ export function KakaoMap({
   unavailable.current = onUnavailable
   const ready = useRef(onReady)
   ready.current = onReady
+  const pick = useRef(onPick)
+  pick.current = onPick
+  const pickable = !!onPick
 
   useEffect(() => {
     if (!KEY) {
@@ -159,6 +189,10 @@ export function KakaoMap({
         setMap(created)
         ready.current?.({
           zoom: (delta) => created.setLevel(created.getLevel() + delta),
+          recenter: () => {
+            created.setLevel(level)
+            created.setCenter(new maps.LatLng(center.lat, center.lng))
+          },
           bounds: () => {
             const b = created.getBounds()
             const sw = b.getSouthWest()
@@ -198,8 +232,11 @@ export function KakaoMap({
         (p) =>
           new maps.CustomOverlay({
             position: new maps.LatLng(p.lat, p.lng),
-            content: dot("#1b64da", 12),
-            zIndex: 1,
+            content: pickable
+              ? pinButton(pinLabel, p.id === picked, () => pick.current?.(p.id))
+              : dot("#1b64da", 12),
+            zIndex: p.id === picked ? 3 : 1,
+            clickable: pickable,
           })
       ),
       new maps.CustomOverlay({
@@ -214,11 +251,26 @@ export function KakaoMap({
     return () => {
       for (const layer of layers) layer.setMap(null)
     }
-  }, [map, pins, heat, center.lat, center.lng, ourText])
+  }, [
+    map,
+    pins,
+    heat,
+    center.lat,
+    center.lng,
+    ourText,
+    pickable,
+    pinLabel,
+    picked,
+  ])
 
   if (!KEY) return null
 
   return (
-    <div ref={box} role="img" aria-label={label} className="absolute inset-0" />
+    <div
+      ref={box}
+      role={pickable ? "group" : "img"}
+      aria-label={label}
+      className="absolute inset-0"
+    />
   )
 }
