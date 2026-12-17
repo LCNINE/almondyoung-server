@@ -134,5 +134,33 @@
     "ourPosting": "Your shop every {days} days",
     "ourPostingNone": "Your shop —",
     "footnote": "These are public numbers side by side. They don't explain why a shop does well"
+  },
+  "price": {
+    "chip": "{service}",
+    "sheetTitle": "Which service should we look at?",
+    "sheetSub": "Ordered by how many nearby shops list a price.",
+    "sheetLine": "Yours {price} won · {brands} nearby",
+    "sheetLineNone": "Yours {price} won · no nearby comparison",
+    "sheetClose": "Close",
+    "titleGap": "Your {service} at {price} won is<br></br><em>{gap} won {kind, select, cheaper {cheaper} other {more expensive}}</em><br></br>than the usual nearby price",
+    "titleSame": "Your {service} at {price} won is<br></br>the same as<br></br><em>the usual nearby price</em>",
+    "subGap": "Based on prices from {brands} {category} shops in {gugun} · checked {month}/{day}",
+    "subGapNoDay": "Based on prices from {brands} {category} shops in {gugun}",
+    "titleOnly": "Your {service} is<br></br><em>{price} won</em>",
+    "subOnly": "Fewer than 3 nearby shops list a price, so we didn't compare.",
+    "titleNone": "Nearby {service} is<br></br>usually <em>{price} won</em>",
+    "subNone": "Your shop's prices aren't listed yet.",
+    "titleEmpty": "No prices listed yet",
+    "calcTitle": "What if you change your price?",
+    "down": "Lower by 1,000 won",
+    "up": "Raise by 1,000 won",
+    "won": "<n></n> won",
+    "lineSame1": "This is your current price",
+    "lineSame2": "Press + to try a higher price",
+    "lineUp1": "Even if {lose} of 100 customers stop coming",
+    "lineUp2": "you'd earn the same as now",
+    "lineDown1": "Customers need to grow from 100 to {need}",
+    "lineDown2": "to earn the same as now",
+    "footnote": "This is a price-only calculation. It doesn't predict actual sales."
   }
 }

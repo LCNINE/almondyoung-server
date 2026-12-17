@@ -134,5 +134,33 @@
     "ourPosting": "うちのショップ {days}日ごと",
     "ourPostingNone": "うちのショップ —",
     "footnote": "公開された数字を並べたものです。うまくいく理由を意味するものではありません"
+  },
+  "price": {
+    "chip": "{service}",
+    "sheetTitle": "どの施術を見ますか？",
+    "sheetSub": "地域で価格を掲載しているショップが多い順です。",
+    "sheetLine": "うち {price}ウォン · 地域 {brands}店",
+    "sheetLineNone": "うち {price}ウォン · 地域の比較なし",
+    "sheetClose": "閉じる",
+    "titleGap": "{service} {price}ウォンは<br></br>地域の普通の価格より<br></br><em>{gap}ウォン{kind, select, cheaper {安い} other {高い}}です</em>",
+    "titleSame": "{service} {price}ウォンは<br></br>地域の普通の価格と<br></br><em>同じです</em>",
+    "subGap": "{gugun}の{category}ショップ{brands}店の価格で計算しました · {month}月{day}日確認",
+    "subGapNoDay": "{gugun}の{category}ショップ{brands}店の価格で計算しました",
+    "titleOnly": "うちの{service}は<br></br><em>{price}ウォン</em>です",
+    "subOnly": "地域で価格を掲載しているショップが3店未満のため、比較していません。",
+    "titleNone": "地域の{service}は<br></br>普通 <em>{price}ウォン</em>です",
+    "subNone": "うちのショップの価格はまだ掲載されていません。",
+    "titleEmpty": "価格はまだ掲載されていません",
+    "calcTitle": "価格を変えるとどうなる？",
+    "down": "1,000ウォン下げる",
+    "up": "1,000ウォン上げる",
+    "won": "<n></n>ウォン",
+    "lineSame1": "今の価格です",
+    "lineSame2": "+ を押して価格を上げてみましょう",
+    "lineUp1": "お客様100人中{lose}人が来なくても",
+    "lineUp2": "稼ぐお金は今と同じです",
+    "lineDown1": "お客様が100人から{need}人に増えれば",
+    "lineDown2": "稼ぐお金が今と同じです",
+    "footnote": "価格だけで計算したものです。実際の売上を予測するものではありません。"
   }
 }

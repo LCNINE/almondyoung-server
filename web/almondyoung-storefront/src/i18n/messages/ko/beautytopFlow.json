@@ -134,5 +134,33 @@
     "ourPosting": "우리 샵 {days}일마다",
     "ourPostingNone": "우리 샵 —",
     "footnote": "공개된 숫자를 나란히 놓은 거예요. 잘되는 이유를 뜻하지는 않아요"
+  },
+  "price": {
+    "chip": "{service}",
+    "sheetTitle": "어떤 시술을 볼까요?",
+    "sheetSub": "동네에서 가격을 올린 샵이 많은 순서예요.",
+    "sheetLine": "우리 샵 {price}원 · 동네 {brands}곳",
+    "sheetLineNone": "우리 샵 {price}원 · 동네 비교 없음",
+    "sheetClose": "닫기",
+    "titleGap": "{service} {price}원은<br></br>동네 보통 가격보다<br></br><em>{gap}원 {kind, select, cheaper {싸요} other {비싸요}}</em>",
+    "titleSame": "{service} {price}원은<br></br>동네 보통 가격과<br></br><em>같아요</em>",
+    "subGap": "{gugun} {category} 샵 {brands}곳의 가격으로 계산했어요 · {month}월 {day}일 확인",
+    "subGapNoDay": "{gugun} {category} 샵 {brands}곳의 가격으로 계산했어요",
+    "titleOnly": "우리 샵 {service}은<br></br><em>{price}원</em>이에요",
+    "subOnly": "동네에 가격을 올린 샵이 3곳이 안 돼서 비교는 하지 않았어요.",
+    "titleNone": "동네 {service}은<br></br>보통 <em>{price}원</em>이에요",
+    "subNone": "우리 샵 가격은 아직 올라오지 않았어요.",
+    "titleEmpty": "가격이 아직 올라오지 않았어요",
+    "calcTitle": "가격을 바꾸면 어떻게 될까요?",
+    "down": "1,000원 내리기",
+    "up": "1,000원 올리기",
+    "won": "<n></n>원",
+    "lineSame1": "지금 가격이에요",
+    "lineSame2": "+ 를 눌러 가격을 올려 보세요",
+    "lineUp1": "손님 100명 중 {lose}명이 안 와도",
+    "lineUp2": "버는 돈은 지금과 같아요",
+    "lineDown1": "손님이 100명에서 {need}명으로 늘어야",
+    "lineDown2": "버는 돈이 지금과 같아요",
+    "footnote": "가격만 놓고 한 계산이에요. 실제 매출을 맞히는 건 아니에요."
   }
 }
