@@ -271,6 +271,52 @@ describeIfDb('한 주문만 공급처 직배송 (DB integration)', () => {
     });
   });
 
+  it.each([
+    ['on_hold', 'shipping_hold'],
+    ['excluded', 'allocation_excluded'],
+  ] as const)('%s 상자는 미리 보기와 맡기기에서 막고 예약을 유지한다', async (kind, code) => {
+    await inRollbackTx(db, async (tx) => {
+      const world = await seedWorld(tx, 1);
+      const target = await addOrder(tx, world, 1, '2026-11-01T00:00:00Z');
+      const before = await confirmed(tx, target.shipmentId);
+
+      if (kind === 'on_hold') {
+        await tx
+          .update(wmsTables.fulfillmentOrders)
+          .set({ shipHoldUntil: new Date('9999-12-31T00:00:00Z') })
+          .where(eq(wmsTables.fulfillmentOrders.id, target.fulfillmentOrderId));
+      } else {
+        await tx
+          .update(wmsTables.fulfillmentOrderItems)
+          .set({ allocationExcludePreviousTier: 'normal' })
+          .where(eq(wmsTables.fulfillmentOrderItems.fulfillmentOrderId, target.fulfillmentOrderId));
+      }
+
+      expect((await reader.preview(target.shipmentId, tx)).blockers).toEqual(
+        expect.arrayContaining([expect.objectContaining({ code })]),
+      );
+      await expect(takeover(tx, world, target)).rejects.toBeInstanceOf(DirectDeliveryNotEligibleError);
+      expect((await box(tx, target.shipmentId)).status).toBe('draft');
+      expect(await confirmed(tx, target.shipmentId)).toBe(before);
+    });
+  });
+
+  it('만료된 발송 보류는 맡기기를 막지 않는다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const world = await seedWorld(tx, 0);
+      const target = await addOrder(tx, world, 1, '2026-11-01T00:00:00Z');
+      await tx
+        .update(wmsTables.fulfillmentOrders)
+        .set({ shipHoldUntil: new Date('2000-01-01T00:00:00Z') })
+        .where(eq(wmsTables.fulfillmentOrders.id, target.fulfillmentOrderId));
+
+      expect((await reader.preview(target.shipmentId, tx)).blockers).not.toEqual(
+        expect.arrayContaining([expect.objectContaining({ code: 'shipping_hold' })]),
+      );
+      expect((await takeover(tx, world, target)).shipmentId).not.toBe(target.shipmentId);
+    });
+  });
+
   it('맡긴 뒤 재고가 들어와도 그 상자에는 예약이 붙지 않고, 다음 창고 주문이 받는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const world = await seedWorld(tx, 0);

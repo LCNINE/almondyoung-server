@@ -13,6 +13,8 @@ export type DirectDeliveryBlockerCode =
   | 'active_work'
   | 'drop_shipped'
   | 'sellmate_handed_over'
+  | 'allocation_excluded'
+  | 'shipping_hold'
   | 'recipient_incomplete'
   | 'no_warehouse';
 
@@ -20,6 +22,7 @@ export interface DirectDeliveryBlocker {
   code: DirectDeliveryBlockerCode;
   batchId?: string | null;
   batchNo?: string | null;
+  otherOrdersInBox?: boolean;
 }
 
 export interface DirectDeliveryLine {
