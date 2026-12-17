@@ -48,7 +48,7 @@ describe("BeautyTop preview for non-members", () => {
   it("never carries ranks, values or other shops' names", () => {
     const body = JSON.stringify(summarizeTeaser(briefing, position))
     expect(body).toBe(JSON.stringify({
-      scopes: [{ label: "전국", total: 13586 }, { label: "우리 동네 같은 업종", total: 16 }],
+      scopes: [{ label: "전국", total: 13586, filters: {} }, { label: "우리 동네 같은 업종", total: 16, filters: {} }],
       metrics: { ahead: 1, behind: 1, even: 0, pricePosition: 1, unknown: 1 },
     }))
     for (const leaked of ["7548", "\"rank\"", "Neighbour", "Fixture", "45000", "1276", "210.75", "777"]) {
@@ -77,9 +77,29 @@ describe("BeautyTop preview for non-members", () => {
     expect(normalizeSearchTerm(" 네일 ")).toBe("네일")
     expect(normalizeSearchTerm("네")).toBeNull()
     expect(normalizeSearchTerm("가".repeat(41))).toBeNull()
+    expect(normalizeSearchArea(null, null)).toBeNull()
     expect(normalizeSearchArea(" 서울 ", "마포구")).toEqual({ sido: "서울", gugun: "마포구" })
     for (const [a, b] of [[null, "마포구"], ["서울", ""], ["서울", "가".repeat(41)]]) expect(normalizeSearchArea(a, b)).toBeNull()
     expect(parseShopId("4321")).toBe(4321)
     for (const bad of [null, "", "0", "-1", "1.5", "1e3", "12345678901", "__proto__"]) expect(parseShopId(bad)).toBeNull()
+  })
+
+  it("keeps scope filters as strings only", () => {
+    const s = summarizeTeaser({}, { ranks: [
+      { label: "x", rank: 41, total: 212, filters: { sido: "경기", gugun: "부천시", category: "속눈썹", page: 3 } },
+      { label: "y", rank: 9, total: 30, filters: null },
+    ] })
+    expect(s.scopes).toEqual([
+      { label: "x", total: 212, filters: { sido: "경기", gugun: "부천시", category: "속눈썹" } },
+      { label: "y", total: 30, filters: {} },
+    ])
+    expect(JSON.stringify(s)).not.toContain("41")
+  })
+
+  it("carries the neighbourhood when the source has one", () => {
+    const [shop] = toTeaserShops({ items: [
+      { id: 1, name: "A", sido: "경기", gugun: "부천시", dong: "중동", category: "속눈썹", entity_type: "SHOP" },
+    ] })
+    expect(shop.dong).toBe("중동")
   })
 })

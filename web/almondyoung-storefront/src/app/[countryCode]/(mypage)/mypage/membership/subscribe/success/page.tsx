@@ -4,6 +4,7 @@ import { getTranslations } from "next-intl/server"
 import LocalizedClientLink from "@/components/shared/localized-client-link"
 import { CartRefresher } from "./cart-refresher"
 import { BackButton } from "./back-button"
+import { BeautytopReturn } from "./beautytop-return"
 
 const RECOMMEND_CARDS = [
   // 웰컴딜 재개 시 주석 해제
@@ -128,12 +129,14 @@ export default async function MembershipSuccessScreen() {
         </p>
 
         <footer className="relative z-10 w-full shrink-0 pt-12 pb-4">
-          <LocalizedClientLink
-            href="/"
-            className="block w-full rounded-md bg-amber-500 px-4 py-3 text-center text-sm leading-5 font-semibold text-white transition-colors hover:bg-amber-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-600"
-          >
-            {t("continueShopping")}
-          </LocalizedClientLink>
+          <BeautytopReturn>
+            <LocalizedClientLink
+              href="/"
+              className="block w-full rounded-md bg-amber-500 px-4 py-3 text-center text-sm leading-5 font-semibold text-white transition-colors hover:bg-amber-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-600"
+            >
+              {t("continueShopping")}
+            </LocalizedClientLink>
+          </BeautytopReturn>
         </footer>
       </div>
     </div>

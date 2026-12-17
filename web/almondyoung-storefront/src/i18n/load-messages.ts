@@ -39,6 +39,7 @@ export const MESSAGE_NAMESPACES = [
   "shopTrade",
   "privacyIncidentReport",
   "beautytop",
+  "beautytopFlow",
   "membershipHall",
   "almondEditor",
   "interior",
