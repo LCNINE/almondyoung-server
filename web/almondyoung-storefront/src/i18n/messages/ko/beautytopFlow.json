@@ -41,7 +41,9 @@
   "wait": {
     "title": "지금은 자료를<br></br>가져올 수 없어요",
     "sub": "잠시 뒤 다시 눌러 주세요. 샵 정보는 그대로 있어요.",
+    "subAuto": "잠시 뒤 알아서 다시 가져올게요. 샵 정보는 그대로 있어요.",
     "countdown": "{seconds}초 뒤에 다시 누를 수 있어요",
+    "countdownAuto": "{seconds}초 뒤에 다시 가져올게요",
     "retry": "다시 시도"
   },
   "loading": {

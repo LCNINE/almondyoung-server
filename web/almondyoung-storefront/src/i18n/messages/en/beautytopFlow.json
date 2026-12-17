@@ -41,7 +41,9 @@
   "wait": {
     "title": "We can't load<br></br>the data right now",
     "sub": "Please try again shortly. Your shop details are kept.",
+    "subAuto": "We'll try again on our own in a moment. Your shop details are kept.",
     "countdown": "You can try again in {seconds}s",
+    "countdownAuto": "Trying again in {seconds}s",
     "retry": "Try again"
   },
   "loading": {
