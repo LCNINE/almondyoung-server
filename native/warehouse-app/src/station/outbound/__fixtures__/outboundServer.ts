@@ -42,6 +42,10 @@ export interface FakeBox {
   batchId: string;
   recipient?: string;
   deliveryNote?: string | null;
+  /** 받는 분 가린 주소·연락처와 주문 금액 — 빼면 기본값, null 이면 core 가 모르는 경우 */
+  addressMasked?: string | null;
+  phoneMasked?: string | null;
+  orderAmount?: number | null;
   labelState?: LabelState;
   workItemStatus?: string;
   shipped?: boolean;
@@ -310,6 +314,14 @@ export function createOutboundServer(init: { boxes: FakeBox[] }) {
         ? {}
         : {
             deliveryNote: box.deliveryNote ?? null,
+            recipientAddressMasked:
+              box.addressMasked === undefined
+                ? '서울 마포구 월드컵북로 ***'
+                : box.addressMasked,
+            recipientPhoneMasked:
+              box.phoneMasked === undefined ? '010-****-1234' : box.phoneMasked,
+            orderAmount:
+              box.orderAmount === undefined ? 28960 : box.orderAmount,
             split: box.split ?? null,
             shortPickContext: active(box)
               ? {

@@ -7,7 +7,7 @@ import type { LabelItemChange, LabelState } from '../waybill/label/label-print-p
 import { LINE_ATTRIBUTED_CUSTODY_TYPES } from '../services/line-attributed-custody';
 import { loadWithdrawalRemovals, WithdrawalRemoval } from '../services/withdrawal-removals.query';
 import { WAYBILL_TERMINAL_STATUSES } from '../waybill/waybill.constants';
-import { maskName, readRecipientName } from './recipient-snapshot';
+import { maskName, maskRecipientAddress, maskRecipientPhone, readRecipientName } from './recipient-snapshot';
 import { warehouseIdOf } from '../shipment/shipment-owner';
 import { labelLocationCode } from '../waybill/label/label-items';
 import { cancellationVoidKey, withdrawalVoidKey } from '../services/waybill-void-keys';
@@ -65,6 +65,11 @@ export interface ShipmentByWaybillResult {
   workItemId: string | null;
   workItemStatus: string | null;
   recipientMasked: string;
+  /** 손에 든 송장과 맞춰 보는 용도의 가린 값 — 원문은 싣지 않는다. 스냅샷에 없으면 null */
+  recipientAddressMasked: string | null;
+  recipientPhoneMasked: string | null;
+  /** 상자에 담긴 판매주문들의 주문 금액 합. 주문이 없거나 금액을 모르는 주문이 하나라도 있으면 null */
+  orderAmount: number | null;
   /** 위탁 업체(3pl) 박스면 그 화주 이름 — 검수할 때 업체 물건임을 보여 준다. 자사 박스는 null */
   ownerName: string | null;
   /** 나누기로 이어진 상자 묶음 안에서 이 상자의 번호·수량(관리자 합포장 화면과 같은 정의). 나누지 않은 상자·빠진 상자는 null */
@@ -248,6 +253,9 @@ export class ShipmentWaybillReader {
         workItemId: workItem?.id ?? null,
         workItemStatus: workItem?.status ?? null,
         recipientMasked: maskName(readRecipientName(shipment.recipientSnapshot)),
+        recipientAddressMasked: maskRecipientAddress(shipment.recipientSnapshot),
+        recipientPhoneMasked: maskRecipientPhone(shipment.recipientSnapshot),
+        orderAmount: await this.loadOrderAmount(trx, waybill.shipmentId),
         ownerName: await this.loadOwnerName(trx, waybill.shipmentId),
         split: (await loadSplitShares(trx, [waybill.shipmentId])).get(waybill.shipmentId) ?? null,
         lines: lines.map((line) => ({
@@ -337,6 +345,31 @@ export class ShipmentWaybillReader {
       .limit(1);
 
     return row?.name ?? null;
+  }
+
+  private async loadOrderAmount(trx: DbTx, shipmentId: string): Promise<number | null> {
+    const orders = await trx
+      .selectDistinct({ id: wmsTables.salesOrders.id, totalAmount: wmsTables.salesOrders.totalAmount })
+      .from(wmsTables.shipmentLines)
+      .innerJoin(
+        wmsTables.fulfillmentOrderItems,
+        eq(wmsTables.fulfillmentOrderItems.id, wmsTables.shipmentLines.fulfillmentOrderItemId),
+      )
+      .innerJoin(
+        wmsTables.fulfillmentOrders,
+        eq(wmsTables.fulfillmentOrders.id, wmsTables.fulfillmentOrderItems.fulfillmentOrderId),
+      )
+      .innerJoin(wmsTables.salesOrders, eq(wmsTables.salesOrders.id, wmsTables.fulfillmentOrders.salesOrderId))
+      .where(eq(wmsTables.shipmentLines.shipmentId, shipmentId));
+    if (orders.length === 0) return null;
+
+    let total = 0;
+    for (const order of orders) {
+      if (order.totalAmount === null) return null;
+      total += order.totalAmount;
+    }
+
+    return total;
   }
 
   private async loadLines(trx: DbTx, shipmentId: string) {
@@ -431,6 +464,9 @@ export class ShipmentWaybillReader {
       workItemId: null,
       workItemStatus: null,
       recipientMasked: maskName(readRecipientName(shipment.recipientSnapshot)),
+      recipientAddressMasked: maskRecipientAddress(shipment.recipientSnapshot),
+      recipientPhoneMasked: maskRecipientPhone(shipment.recipientSnapshot),
+      orderAmount: await this.loadOrderAmount(trx, waybill.shipmentId),
       ownerName: await this.loadOwnerName(trx, waybill.shipmentId),
       split: null,
       lines: lines.map((line) => ({ ...line, pickedQty: 0, allocations: [] })),

@@ -120,6 +120,38 @@ describe('1. 발송 — 송장을 찍고 상품을 찍어 내보낸다', () => {
     expect(progress()).toHaveTextContent('0 / 4');
   });
 
+  it('송장 칸에 받는 분의 가린 주소·연락처와 주문 금액이 보인다', async () => {
+    await setup();
+    await openBox('421033881907', '4210-3388-1907');
+    const card = screen.getByRole('region', { name: '송장' });
+    expect(within(card).getByText('28,960원')).toBeInTheDocument();
+    expect(
+      within(card).getByText('서울 마포구 월드컵북로 ***')
+    ).toBeInTheDocument();
+    expect(within(card).getByText('010-****-1234')).toBeInTheDocument();
+    expect(
+      within(card).getByText('배송메모 문 앞에 놓아주세요')
+    ).toBeInTheDocument();
+  });
+
+  it('주소·연락처·배송메모가 없으면 그 줄이 없고, 금액을 모르면 금액도 없다', async () => {
+    await setup({
+      boxes: [
+        {
+          ...BOX1,
+          deliveryNote: null,
+          addressMasked: null,
+          phoneMasked: null,
+          orderAmount: null,
+        },
+      ],
+    });
+    await openBox('421033881907', '4210-3388-1907');
+    const card = screen.getByRole('region', { name: '송장' });
+    expect(within(card).queryByText(/원$/)).toBeNull();
+    expect(card.querySelector('p')).toBeNull();
+  });
+
   it('상품을 찍으면 출고목록으로 넘어오고, 다 찍으면 출고완료', async () => {
     const { server } = await setup();
     await openBox('421033881907', '4210-3388-1907');
