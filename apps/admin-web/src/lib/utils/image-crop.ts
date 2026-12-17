@@ -38,7 +38,6 @@ export function coversWholeImage(
 
 const CROP_QUALITY = 0.92;
 
-/** 긴 변이 maxSide 를 넘으면 비율을 지켜 줄인 출력 크기. */
 export function outputSize(
   area: CropArea,
   maxSide?: number
