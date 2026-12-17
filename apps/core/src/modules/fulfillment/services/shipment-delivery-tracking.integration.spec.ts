@@ -13,6 +13,9 @@ import { FulfillmentProgressService } from './fulfillment-progress.service';
 import { FulfillmentWorkflowGate } from './fulfillment-workflow-gate.service';
 import { ShipmentDeliveryTrackingService } from './shipment-delivery-tracking.service';
 import { ShipmentReservationService } from './shipment-reservation.service';
+import * as f from '../order-progress/__support__/order-progress.fixtures';
+import { seedSupplierShare } from '../../sales-order/line-quantities/__support__/shipment-facts.fixtures';
+import { inRollbackTx } from './__support__';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
@@ -29,6 +32,61 @@ describeIfDb('ShipmentDeliveryTrackingService (PostgreSQL integration)', () => {
 
   afterAll(async () => {
     await client.end();
+  });
+
+  it('공급처 발송 시도의 추적을 거절하고 상자·추적 행을 바꾸지 않는다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const world = await f.seedWorld(tx);
+      const order = await f.seedOrder(tx);
+      const box = await seedSupplierShare(tx, world, order, { stage: 'shipped' });
+      const [attempt] = await tx
+        .insert(wmsTables.dispatchAttempts)
+        .values({
+          shipmentId: box.shipmentId,
+          attemptNo: 1,
+          status: 'dispatched',
+          kind: 'supplier',
+          idempotencyKey: `supplier-tracking-${randomUUID()}`,
+          dispatchedAt: new Date(),
+        })
+        .returning();
+      const dbService = makeDbService(db);
+      const service = new ShipmentDeliveryTrackingService(
+        dbService,
+        outboxPublisherFor(SHIPMENT_STREAM, dbService),
+        outboxPublisherFor(FULFILLMENT_STREAM, dbService),
+        new FulfillmentWorkflowGate(new ConfigService({ FULFILLMENT_WORKFLOW_MODE: 'v2' })),
+        new ShipmentReservationService(
+          dbService,
+          {} as never,
+          new FulfillmentProgressService(),
+          new FulfillmentInvariantService(),
+        ),
+      );
+
+      await expect(
+        service.recordProviderEvent(
+          attempt.id,
+          {
+            providerEventId: `supplier-delivered-${randomUUID()}`,
+            status: 'delivered',
+            occurredAt: new Date().toISOString(),
+          },
+          tx,
+        ),
+      ).rejects.toMatchObject({ status: 409 });
+
+      const [currentBox] = await tx
+        .select({ status: wmsTables.shipments.status })
+        .from(wmsTables.shipments)
+        .where(eq(wmsTables.shipments.id, box.shipmentId));
+      const tracking = await tx
+        .select({ id: wmsTables.shipmentTracking.id })
+        .from(wmsTables.shipmentTracking)
+        .where(eq(wmsTables.shipmentTracking.dispatchAttemptId, attempt.id));
+      expect(currentBox.status).toBe('shipped');
+      expect(tracking).toHaveLength(0);
+    });
   });
 
   it('serializes concurrent final deliveries, preserves FO state, and emits V1 completion exactly once', async () => {

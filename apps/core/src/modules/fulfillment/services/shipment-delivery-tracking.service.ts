@@ -58,6 +58,7 @@ export class ShipmentDeliveryTrackingService {
           const [initialAttempt] = await trx
             .select({
               shipmentId: wmsTables.dispatchAttempts.shipmentId,
+              kind: wmsTables.dispatchAttempts.kind,
               status: wmsTables.dispatchAttempts.status,
               recoveryCode: wmsTables.dispatchAttempts.recoveryCode,
             })
@@ -65,6 +66,9 @@ export class ShipmentDeliveryTrackingService {
             .where(eq(wmsTables.dispatchAttempts.id, dispatchAttemptId))
             .limit(1);
           if (!initialAttempt) throw new NotFoundException(`Dispatch attempt ${dispatchAttemptId} not found`);
+          if (initialAttempt.kind === 'supplier') {
+            throw this.conflict('SUPPLIER_TRACKING_UNSUPPORTED', '공급처 발송 상자는 배송 추적을 기록할 수 없습니다.');
+          }
 
           const optimisticRecallPending =
             initialAttempt.status === 'recovery_required' && initialAttempt.recoveryCode === 'DISPATCH_RECALL_PENDING';
