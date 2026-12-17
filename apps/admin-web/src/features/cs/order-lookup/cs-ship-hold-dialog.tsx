@@ -398,12 +398,17 @@ export function CsShipHoldDialog({
             </>
           )}
           {message && <p role="status">{message}</p>}
-          {completedReason && scope && scope.otherOrderNos.length > 0 && (
-            <p>
-              CS 건은 지금 보고 있는 주문 하나에만 기록됩니다. 함께 처리된 다른
-              주문에는 기록되지 않아요.
-            </p>
-          )}
+          {completedReason &&
+            scope &&
+            scope.otherOrderNos.length > 0 &&
+            canCreateIntake.status === 'ready' &&
+            canCreateIntake.allowed &&
+            onStartIntake && (
+              <p>
+                CS 건은 지금 보고 있는 주문 하나에만 기록됩니다. 함께 처리된
+                다른 주문에는 기록되지 않아요.
+              </p>
+            )}
           {scope &&
             !unknown &&
             !completed &&
@@ -430,7 +435,7 @@ export function CsShipHoldDialog({
                 type="button"
                 onClick={() => {
                   onClose();
-                  onStartIntake(completedReason);
+                  window.setTimeout(() => onStartIntake(completedReason), 0);
                 }}
               >
                 CS 건도 접수

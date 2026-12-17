@@ -1,5 +1,6 @@
 /** @jest-environment jsdom */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useState } from 'react';
 import { CsIntakeForm } from './cs-intake-form';
 
 const mockMutate = jest.fn();
@@ -101,6 +102,59 @@ it('보류 접수 요청은 정해진 제목만 새 초안에 넣고 클릭만�
     true
   );
   expect(mockMutate).not.toHaveBeenCalled();
+});
+
+it('소진한 접수 요청은 저장 뒤 폼을 다시 열어도 새 초안을 만들지 않는다', async () => {
+  mockMutate.mockResolvedValue({
+    intakeId: 'intake-1',
+    caseId: 'intake-1',
+    linkId: 'link-1',
+    result: 'created',
+  });
+
+  function Harness() {
+    const [request, setRequest] = useState<typeof intakeRequest | undefined>(
+      intakeRequest
+    );
+    const [open, setOpen] = useState(true);
+
+    return (
+      <>
+        <button type="button" onClick={() => setOpen((value) => !value)}>
+          폼 다시 열기
+        </button>
+        {open && (
+          <CsIntakeForm
+            orderId="order-a"
+            intakeRequest={request}
+            onIntakeRequestHandled={(id) => {
+              setRequest((current) =>
+                current?.id === id ? undefined : current
+              );
+            }}
+            onSaved={saved}
+            onCheckLinked={checkLinked}
+            onSelectLinked={selected}
+          />
+        )}
+      </>
+    );
+  }
+
+  render(<Harness />);
+  expect(
+    await screen.findByRole('textbox', { name: '상담 제목' })
+  ).toHaveProperty('value', '발송 보류 · 주문 수정');
+  fireEvent.click(screen.getByRole('radio', { name: '처리 중' }));
+  fireEvent.click(screen.getByRole('button', { name: 'CS 건 저장' }));
+  await screen.findByText('CS 건을 저장하고 주문에 연결했습니다.');
+
+  fireEvent.click(screen.getByRole('button', { name: '폼 다시 열기' }));
+  fireEvent.click(screen.getByRole('button', { name: '폼 다시 열기' }));
+
+  expect(screen.queryByRole('textbox', { name: '상담 제목' })).toBeNull();
+  expect(screen.getByRole('button', { name: '새 CS 건 접수' })).toBeTruthy();
+  expect(mockMutate).toHaveBeenCalledTimes(1);
 });
 
 it.each([false, true])(

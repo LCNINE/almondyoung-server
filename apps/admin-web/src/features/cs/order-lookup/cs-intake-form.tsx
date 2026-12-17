@@ -64,6 +64,7 @@ const holdReasonTitle = {
 export function CsIntakeForm({
   orderId,
   intakeRequest,
+  onIntakeRequestHandled,
   onSaved,
   onCheckLinked,
   onSelectLinked,
@@ -74,6 +75,7 @@ export function CsIntakeForm({
     reason: keyof typeof holdReasonTitle;
     id: number;
   };
+  onIntakeRequestHandled?: (id: number) => void;
   onSaved: (result: CsIntakeResult) => Promise<void> | void;
   onCheckLinked: () => Promise<string[]>;
   onSelectLinked: (caseId: string) => void;
@@ -115,6 +117,7 @@ export function CsIntakeForm({
     if (handledRequest.current === intakeRequest.id) return;
 
     handledRequest.current = intakeRequest.id;
+    onIntakeRequestHandled?.(intakeRequest.id);
     const existing =
       loadCsIntakeDraft(userId, orderId) ??
       (draft?.userId === userId && draft.orderId === orderId ? draft : null);
@@ -136,8 +139,10 @@ export function CsIntakeForm({
     setDraft(next);
     if (!saveCsIntakeDraft(next)) setStorageUnavailable(true);
     setSaved(null);
+    setConflict(false);
+    setCheckedLinked(false);
     setMessage('제목만 채웠어요. 처리 상태와 내용을 확인한 뒤 저장해 주세요.');
-  }, [intakeRequest, userId, orderId, draft]);
+  }, [intakeRequest, userId, orderId, draft, onIntakeRequestHandled]);
 
   const updateDraft = (next: CsIntakeDraft) => {
     setDraft(next);
@@ -329,7 +334,7 @@ export function CsIntakeForm({
     <section
       aria-label="주문 상담 접수"
       tabIndex={-1}
-      className="mt-4 border-t border-gray-100 pt-4"
+      className="mt-4 scroll-mt-20 border-t border-gray-100 pt-4"
     >
       <h3 className="text-sm font-semibold">주문 상담 접수</h3>
       <p className="mt-1 text-xs text-gray-500">

@@ -1,5 +1,6 @@
 /** @jest-environment jsdom */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useState } from 'react';
 import { toast } from 'sonner';
 import { useShipHold } from '@/lib/services/orders/mutations';
 import { useCreateCsIntake } from '@/lib/services/cs-intakes/mutations';
@@ -86,7 +87,43 @@ it('보류 성공 뒤에만 현재 주문의 접수 단추를 보이고 정해�
   expect(onStartIntake).not.toHaveBeenCalled();
   fireEvent.click(button);
   expect(onClose).toHaveBeenCalledTimes(1);
-  expect(onStartIntake).toHaveBeenCalledWith('order_edit');
+  await waitFor(() => expect(onStartIntake).toHaveBeenCalledWith('order_edit'));
+});
+
+it('실제 보류 창을 닫은 뒤 접수 칸에 초점이 남는다', async () => {
+  mutateAsync.mockResolvedValue({ shipmentId: 'box-1', holdUntil: null });
+
+  function Harness() {
+    const [open, setOpen] = useState(true);
+
+    return (
+      <>
+        {open && (
+          <CsShipHoldDialog
+            shipmentId="box-1"
+            orderId="so-1"
+            onClose={() => setOpen(false)}
+            onDone={jest.fn()}
+            onStartIntake={() =>
+              document.getElementById('intake-target')?.focus()
+            }
+          />
+        )}
+        <section id="intake-target" aria-label="주문 상담 접수" tabIndex={-1} />
+      </>
+    );
+  }
+
+  render(<Harness />);
+  await screen.findByText(/출고주문 2개/);
+  fireEvent.click(screen.getByRole('button', { name: '보류하기' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'CS 건도 접수' }));
+
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      screen.getByRole('region', { name: '주문 상담 접수' })
+    )
+  );
 });
 
 it('접수 권한이 없거나 풀기 성공·보류 거절·결과 불명이면 접수 단추가 없다', async () => {
@@ -106,6 +143,7 @@ it('접수 권한이 없거나 풀기 성공·보류 거절·결과 불명이면
   fireEvent.click(screen.getByRole('button', { name: '보류하기' }));
   await screen.findByText('보류했어요.');
   expect(screen.queryByRole('button', { name: 'CS 건도 접수' })).toBeNull();
+  expect(screen.queryByText(/다른 주문에는 기록되지 않아요/)).toBeNull();
   denied.unmount();
 
   mockCanCreateIntake = true;

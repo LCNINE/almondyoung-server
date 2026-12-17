@@ -911,6 +911,7 @@ function CsContactSection({
   setDraft,
   onRefresh,
   intakeRequest,
+  onIntakeRequestHandled,
 }: {
   order: SalesOrderDto;
   management: boolean;
@@ -922,6 +923,7 @@ function CsContactSection({
     reason: 'standard' | 'order_edit' | 'other';
     id: number;
   };
+  onIntakeRequestHandled?: (id: number) => void;
 }) {
   const [draft, setLocalDraft] = useState(initialDraft);
   const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null);
@@ -976,6 +978,7 @@ function CsContactSection({
         <CsIntakeForm
           orderId={order.id}
           intakeRequest={intakeRequest}
+          onIntakeRequestHandled={onIntakeRequestHandled}
           onSaved={async (result) => {
             setSelectedCaseId(result.caseId);
             await onRefresh();
@@ -1423,11 +1426,11 @@ export default function CsOrderLookup({
                       reason,
                       id: intakeRequestId.current,
                     });
-                    const intake = document.querySelector<HTMLElement>(
-                      '[aria-label="주문 상담 접수"]'
+                    focusAndScrollTo(
+                      document.querySelector<HTMLElement>(
+                        '[aria-label="주문 상담 접수"]'
+                      )
                     );
-                    intake?.scrollIntoView({ behavior: 'smooth' });
-                    intake?.focus();
                   }
                 : undefined
             }
@@ -1767,6 +1770,11 @@ export default function CsOrderLookup({
           intakeRequest={
             intakeRequest?.orderId === order.id ? intakeRequest : undefined
           }
+          onIntakeRequestHandled={(id) => {
+            setIntakeRequest((current) =>
+              current?.id === id ? undefined : current
+            );
+          }}
           initialDraft={drafts.current[order.id] ?? emptyCsDraft()}
           setDraft={setDraft}
           onRefresh={async () => {
