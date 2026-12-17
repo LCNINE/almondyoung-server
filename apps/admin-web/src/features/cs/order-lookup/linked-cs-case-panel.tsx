@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { SalesOrderBusinessTimelineItemDto } from '@/lib/types/dto/orders';
+import { isMaskedFreeText } from '@/lib/api/domains/orders/order-cs.shape';
 import { getCsCaseBrief } from './cs-case.client';
 import { linkedCsCaseIds } from './linked-cs-cases';
 
@@ -50,30 +51,34 @@ export function LinkedCsCasePanel({
         <p className="mt-1 text-sm text-gray-500">연결된 CS 건이 없습니다.</p>
       ) : (
         <div className="mt-2 flex flex-wrap gap-2">
-          {caseIds.map((id, index) => (
-            <button
-              key={id}
-              type="button"
-              aria-pressed={activeId === id}
-              className="inline-flex max-w-full items-center rounded-md border border-gray-300 px-3 py-1 text-sm hover:bg-gray-50 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 aria-pressed:border-primary"
-              onClick={() => setSelectedId(id)}
-            >
-              <span
-                className="min-w-0 max-w-64 truncate"
-                title={detail.data?.id === id ? detail.data.subject : undefined}
+          {caseIds.map((id, index) => {
+            const subject = detail.data?.id === id ? detail.data.subject : null;
+            const visibleSubject =
+              subject && !isMaskedFreeText(subject) ? subject : null;
+
+            return (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={activeId === id}
+                className="inline-flex max-w-full items-center rounded-md border border-gray-300 px-3 py-1 text-sm hover:bg-gray-50 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 aria-pressed:border-primary"
+                onClick={() => setSelectedId(id)}
               >
-                {detail.data?.id === id
-                  ? detail.data.subject
-                  : `CS 건 ${index + 1}`}
-              </span>
-              {detail.data?.id === id &&
-                ['high', 'urgent'].includes(detail.data.priority) && (
-                  <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-900">
-                    중요
-                  </span>
-                )}
-            </button>
-          ))}
+                <span
+                  className="min-w-0 max-w-64 truncate"
+                  title={visibleSubject ?? undefined}
+                >
+                  {visibleSubject ?? `CS 건 ${index + 1}`}
+                </span>
+                {detail.data?.id === id &&
+                  ['high', 'urgent'].includes(detail.data.priority) && (
+                    <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-900">
+                      중요
+                    </span>
+                  )}
+              </button>
+            );
+          })}
         </div>
       )}
 

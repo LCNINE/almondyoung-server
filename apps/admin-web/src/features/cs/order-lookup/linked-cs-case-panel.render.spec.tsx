@@ -144,3 +144,60 @@ it('새 접수 성공 후 주문 연결 건이 확인되면 해당 CS 건을 자
   expect((await screen.findAllByText('처리 완료')).length).toBeGreaterThan(0);
   expect(mockGetCsCaseBrief).toHaveBeenCalledWith('case-new');
 });
+
+it('제목이 가려졌으면 연결 건 단추에는 번호만 남긴다', async () => {
+  mockGetCsCaseBrief.mockResolvedValue({
+    id: 'case-masked',
+    status: 'open',
+    subject: '[가림]',
+    description: null,
+    priority: 'normal',
+  });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  render(
+    <QueryClientProvider client={client}>
+      <LinkedCsCasePanel
+        orderId="order-a"
+        timeline={timeline('order-a', 'case-masked')}
+      />
+    </QueryClientProvider>
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'CS 건 1' }));
+  await screen.findByText('상태: 처리 중');
+
+  const button = screen.getByRole('button', { name: 'CS 건 1' });
+  expect(button.textContent).toBe('CS 건 1');
+  expect(button.querySelector('[title]')).toBeNull();
+});
+
+it('별표가 있는 정상 제목은 연결 건 단추에 그대로 보인다', async () => {
+  mockGetCsCaseBrief.mockResolvedValue({
+    id: 'case-star',
+    status: 'open',
+    subject: '5*5 사이즈 문의',
+    description: null,
+    priority: 'normal',
+  });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  render(
+    <QueryClientProvider client={client}>
+      <LinkedCsCasePanel
+        orderId="order-a"
+        timeline={timeline('order-a', 'case-star')}
+      />
+    </QueryClientProvider>
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'CS 건 1' }));
+  await screen.findByText('상태: 처리 중');
+
+  expect(screen.getByRole('button', { name: '5*5 사이즈 문의' })).toBeTruthy();
+  expect(screen.getByTitle('5*5 사이즈 문의')).toBeTruthy();
+});

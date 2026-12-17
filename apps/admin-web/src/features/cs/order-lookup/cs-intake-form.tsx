@@ -412,7 +412,7 @@ export function CsIntakeForm({
               처리 상태를 선택해야 저장할 수 있습니다.
             </p>
           )}
-          {activeDraft.outcomeUnknown && (
+          {activeDraft.outcomeUnknown && !conflict && (
             <p className="text-xs text-amber-700">
               저장 결과를 알 수 없어 입력이 잠겼습니다. 같은 접수 ID로 다시
               확인해 주세요.

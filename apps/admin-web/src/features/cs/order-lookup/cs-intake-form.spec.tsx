@@ -258,6 +258,25 @@ it.each([
   expect(screen.queryByRole('button', { name: '새 접수 시작' })).toBeNull();
 });
 
+it('결과 불명 뒤 409면 같은 ID 재확인 안내를 숨기고 충돌 안내만 남긴다', async () => {
+  mockMutate.mockRejectedValueOnce(new Error('timeout')).mockRejectedValueOnce({
+    statusCode: 409,
+    response: { code: 'CS_INTAKE_BODY_MISMATCH' },
+  });
+  mount();
+  fireEvent.click(screen.getByRole('button', { name: '새 CS 건 접수' }));
+  fill();
+  fireEvent.click(screen.getByRole('button', { name: 'CS 건 저장' }));
+
+  fireEvent.click(
+    await screen.findByRole('button', { name: '같은 접수 다시 확인' })
+  );
+  expect(
+    await screen.findByText(/이 접수 ID에는 다른 내용이 저장돼 있습니다/)
+  ).toBeTruthy();
+  expect(screen.queryByText(/같은 접수 ID로 다시 확인해 주세요/)).toBeNull();
+});
+
 it('확실한 403 거절은 입력을 수정해 같은 ID로 다시 보낼 수 있다', async () => {
   mockMutate.mockRejectedValueOnce({ statusCode: 403 }).mockResolvedValueOnce({
     intakeId: 'intake-1',
