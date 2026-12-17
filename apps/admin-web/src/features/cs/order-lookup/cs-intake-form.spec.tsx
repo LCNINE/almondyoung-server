@@ -165,7 +165,7 @@ it.each([false, true])(
       JSON.stringify({
         userId: 'user-a',
         orderId: 'order-a',
-        intakeId: 'existing-intake-id',
+        intakeId: '11111111-1111-4111-8111-111111111111',
         subject: '쓰던 제목',
         description: '쓰던 내용',
         initialStatus: 'open',
@@ -194,7 +194,7 @@ it.each([false, true])(
     expect(
       JSON.parse(window.sessionStorage.getItem('cs-intake:user-a:order-a')!)
         .intakeId
-    ).toBe('existing-intake-id');
+    ).toBe('11111111-1111-4111-8111-111111111111');
     expect(mockMutate).not.toHaveBeenCalled();
   }
 );
