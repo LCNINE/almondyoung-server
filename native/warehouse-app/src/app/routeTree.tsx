@@ -40,6 +40,7 @@ import { WithdrawRoute } from './routes/WithdrawRoute';
 import { CustomerReturnsRoute } from './routes/CustomerReturnsRoute';
 import { InboundBoxesRoute } from './routes/InboundBoxesRoute';
 import { CommandSheetScreen } from '../station/CommandSheetScreen';
+import { ShipScreen } from '../ship/ShipScreen';
 import type { ShipmentByWaybill } from '../domains/outbound/types';
 
 export interface RouterContext {
@@ -246,6 +247,11 @@ const outboundSimpleRoute = createRoute({
   path: '/outbound/simple/$shipmentId',
   component: SimpleOutboundRoute,
 });
+const shipRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: '/ship',
+  component: () => <ShipScreen />,
+});
 const outboundWithdrawRoute = createRoute({
   getParentRoute: () => authedRoute,
   path: '/outbound/withdraw/$shipmentId',
@@ -303,6 +309,7 @@ export const routeTree = rootRoute.addChildren([
     outboundBatchPickListRoute,
     outboundSimpleRoute,
     outboundWithdrawRoute,
+    shipRoute,
     customerReturnsRoute,
     settingsRoute,
     commandSheetRoute,
