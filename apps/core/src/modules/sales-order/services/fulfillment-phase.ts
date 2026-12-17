@@ -31,7 +31,7 @@ function supplierShipmentUnitPhase(stage: SupplierShipmentStage): UnitPhase {
     case 'shipped':
       return 'delivered';
     case 'forwarded':
-      return 'shipping';
+      return 'preparing';
     case 'pending':
       return 'preparing';
   }

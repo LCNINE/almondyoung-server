@@ -20,7 +20,7 @@ export type OrderShipmentPhase =
  * 일별 통계는 기간 상한이 없는 집계라 SQL 이어야 하고, TS 판을 하나 더 두면 일치 spec 을 영구히 들고 가야 해서
  * 사다리는 여기에만 쓴다. 두 화면 값은 사다리의 두 칸(SO 칸·사실 칸) 위의 CASE 다.
  *
- * 행 = (sales_order_id, admin_phase OrderShipmentPhase, store_phase StoreFulfillmentStatus, any_shipped boolean).
+ * 행 = (sales_order_id, admin_phase OrderShipmentPhase, store_phase StoreFulfillmentStatus, any_shipped, has_forwarded).
  * `salesOrderScope` 는 판매주문 id 한 열을 내는 SELECT. 행은 판매주문에서 시작해 몫마다 LEFT JOIN 하므로
  * 범위에 든(존재하는) 주문마다 정확히 한 행이다 — FO·인쇄 행이 없는 주문도 0 으로 접혀 나온다.
  *
@@ -43,10 +43,10 @@ export type OrderShipmentPhase =
  *     4. (FO 없음 또는 required 합 0), 활성 인쇄 0             → not_created
  *     5. 있는 몫이 전부 끝남 — 창고 몫(required>0)은 outstanding 0 이고 delivered+partner_completed ≥ required,
  *        인쇄 몫은 전부 delivered. 없는 몫은 조건에서 빠진다(4 가 «둘 다 없음»을 이미 걸렀다) → delivered
- *     6. 창고 shipped+forwarded > 0, 또는 인쇄 shipped/delivered 하나 이상 → shipping
+ *     6. 창고 shipped > 0, 또는 인쇄 shipped/delivered 하나 이상 → shipping
  *     7. 그 밖                                                → preparing
- * 넘긴 입점사 상자(`forwarded`)는 출고가 아니지만 화면은 «배송 중», 발송된 입점사 상자(`partner_completed`)는 배송완료 수량이
- * 0(모름)이지만 화면은 «배송 완료»다(스펙 §6.4 — 단계는 표시용 투영이라 일부러 다르게 읽는다. K3 스펙 §4.6 «지금 동작을 유지»).
+ * 넘긴 입점사 상자(`forwarded`)는 출고가 아니므로 «준비 중»이다. 발송된 입점사 상자(`partner_completed`)는 배송완료
+ * 수량이 0(모름)이지만 아직 «배송 완료»로 보인다. 실제 배송 확인 경로를 만든 뒤 별도 변경에서 고친다.
  *
  * 두 화면 값:
  *   admin_phase — SO 칸이 있으면 그것(core 상자가 남아 있어도 셀메이트 출고가 이긴다 — 같은 주문을 두 번 세지 않으려는 순서다),
@@ -54,7 +54,8 @@ export type OrderShipmentPhase =
  *                 가장 덜 된 다운로드 단계다(`digitalLinePhasesSql`, 대기 < 가능 < 완료, 전부 회수면 cancelled).
  *   store_phase — SO cancelled·timeout 이면 canceled. SO shipped·delivered 면 사실 칸이 delivered 일 때만 delivered,
  *                 아니면 shipping. 그 밖은 사실 칸 그대로(cancelled → canceled) (R13).
- * any_shipped 는 사다리와 독립인 사실이다 — SO shipped·delivered, 창고 shipped+forwarded > 0, 인쇄 shipped/delivered 하나 이상.
+ * any_shipped 는 사다리와 독립인 실제 출고 사실이다 — SO shipped·delivered, 창고 shipped > 0, 인쇄 shipped/delivered 하나 이상.
+ * has_forwarded 는 입점사에 넘겼으나 아직 발송하지 않은 몫이다. 셀프취소에서는 출고와 구별해 막는다.
  * SO 가 취소여도 나간 것은 나간 것이라 SO 상태로 덮지 않는다(셀프취소 차단이 읽는다).
  *
  * 모든 테이블에 별칭을 붙이고 칼럼을 별칭으로 한정한다 — 바깥 쿼리(일별 통계의 CTE 등) 모양과 무관하게 같은 뜻으로 풀리게.
@@ -80,7 +81,8 @@ export function orderFulfillmentPhaseSql(salesOrderScope: SQL): SQL {
              when 'external_shipped' then case ladder.facts_phase when 'delivered' then 'delivered' else 'shipping' end
              else case ladder.facts_phase when 'cancelled' then 'canceled' else ladder.facts_phase end
            end as store_phase,
-           ladder.any_shipped
+           ladder.any_shipped,
+           ladder.has_forwarded
       from (
         select order_fact.sales_order_id,
                case
@@ -94,12 +96,13 @@ export function orderFulfillmentPhaseSql(salesOrderScope: SQL): SQL {
                        or (order_fact.outstanding = 0
                            and order_fact.delivered + order_fact.partner_completed >= order_fact.required))
                   and order_fact.print_delivered = order_fact.print_active then 'delivered'
-                 when order_fact.shipped + order_fact.forwarded > 0 or order_fact.print_moved > 0 then 'shipping'
+                 when order_fact.shipped > 0 or order_fact.print_moved > 0 then 'shipping'
                  else 'preparing'
                end as facts_phase,
                (order_fact.so_status in ('shipped', 'delivered')
-                 or order_fact.shipped + order_fact.forwarded > 0
+                 or order_fact.shipped > 0
                  or order_fact.print_moved > 0) as any_shipped,
+               (order_fact.forwarded > 0) as has_forwarded,
                order_fact.digital_only,
                order_fact.digital_rank
           from (

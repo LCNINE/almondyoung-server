@@ -659,6 +659,7 @@ export class StoreSalesOrdersService {
         // 사다리의 «나간 것» — FO 없이 셀메이트로 나간 주문(SO shipped)도 잡는다(P4). FO·상자만 보면 그 주문의
         // 인쇄 제외 취소가 라인 범위 부분취소로 판매주문 shipped 가드를 지나간다
         anyShipped: phase.anyShipped,
+        hasForwarded: phase.hasForwarded,
         pickingStarted: isPickingStarted(foRows),
         // 상자가 복구 중이면 예약 재계산이 FO 를 recovery_required 로 투영해 loadFulfillmentPhaseInput 이 상자 상태를 읽어 온다
         hasRecoveryBox: phaseInput.activeShipmentStatuses.includes('recovery_required'),
