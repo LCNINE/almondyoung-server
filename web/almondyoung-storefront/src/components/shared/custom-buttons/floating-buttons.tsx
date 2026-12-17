@@ -15,6 +15,7 @@ interface FloatingButtonsProps {
 
 // 카카오 버튼을 숨길 경로
 const HIDE_KAKAO_PATHS = ["/cart", "/checkout", "/membership/subscribe/success", "/interior/"]
+const BEAUTYTOP_FLOW = /\/beautytop(?:$|\/(?!opening(?:\/|$)))/
 
 export function FloatingButtons({
   showScrollTop = true,
@@ -26,7 +27,9 @@ export function FloatingButtons({
 }: FloatingButtonsProps) {
   const pathname = usePathname()
   const shouldShowKakao =
-    showKakaoTalk && !HIDE_KAKAO_PATHS.some((path) => pathname?.includes(path))
+    showKakaoTalk &&
+    !HIDE_KAKAO_PATHS.some((path) => pathname?.includes(path)) &&
+    !BEAUTYTOP_FLOW.test(pathname ?? "")
   // 결제 화면은 lg 미만에서 하단 결제 바가 고정돼 있어 그 위로 올린다
   const position = pathname?.includes("/checkout")
     ? "bottom-40 lg:bottom-6"
