@@ -10,7 +10,8 @@
     "locked": "メンバーシップ会員のみ",
     "changeShop": "ショップを変更",
     "maskedRank": "隠された順位",
-    "rankedAt": "順位は{month}月{day}日に集計しました"
+    "rankedAt": "順位は{month}月{day}日に集計しました",
+    "toArea": "地域のニュースに戻る"
   },
   "main": {
     "title": "ショップの名前を<br></br>教えてください",
@@ -117,7 +118,8 @@
     "below": "すぐ下のショップ",
     "neighborRank": "{rank}位",
     "neighborReviews": "レビュー{count}件",
-    "footnote": "レビューが多い順です。売上や技術の順ではありません"
+    "footnote": "レビューが多い順です。売上や技術の順ではありません",
+    "titlePlace": "{gugun}で<br></br><em>{rank}位</em>です"
   },
   "top": {
     "title": "{gugun}の1位は<br></br><em>{name}</em>です",
@@ -162,5 +164,38 @@
     "lineDown1": "お客様が100人から{need}人に増えれば",
     "lineDown2": "稼ぐお金が今と同じです",
     "footnote": "価格だけで計算したものです。実際の売上を予測するものではありません。"
+  },
+  "area": {
+    "title": "この地域の{category}ショップは<br></br><em>{crowd, select, less {あまり混んでいません} more {混んでいます} other {平均くらいです}}</em>",
+    "titlePlain": "地域のニュース",
+    "sub": "ショップ1店あたり住民{ours}人です。平均は{avg}人です。",
+    "ourArea": "うちの地域",
+    "average": "平均",
+    "residents": "住民 <n></n>人",
+    "mapCard": "地図を大きく見る",
+    "mapLegendDense": "濃いほどショップが集まっている場所",
+    "mapMore": "大きく見る",
+    "shops": "地域の{category}ショップ",
+    "shopsValue": "<n></n><muted>店</muted>",
+    "median": "{service}の普通の価格",
+    "medianValue": "<n></n><muted>ウォン</muted>",
+    "medianNone": "まだありません",
+    "quarter": "3か月で",
+    "quarterValue": "{opened}店オープン、{closed}店閉店",
+    "quarterQuiet": "変化はありません",
+    "footPopulation": "住民数は{month}月基準です",
+    "footBoth": "住民数は{month}月、開業・閉業は{first}~{last}月基準です",
+    "footLifecycle": "開業・閉業は{first}~{last}月基準です",
+    "ourShop": "うちのショップ",
+    "otherShop": "ほかのショップ",
+    "dense": "集まっている場所",
+    "searchHere": "この付近のショップを再検索",
+    "zoomIn": "拡大",
+    "zoomOut": "縮小",
+    "mapTitle": "地域の{category}ショップ",
+    "inMap": "この地図の中に<em><n></n>店</em>あります",
+    "nearby": "うちのショップから300m以内に{count}店以上あります。",
+    "backToArea": "地域のニュースに戻る",
+    "mapLabel": "うちのショップ周辺の地図"
   }
 }

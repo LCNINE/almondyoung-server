@@ -10,7 +10,8 @@
     "locked": "Members only",
     "changeShop": "Change shop",
     "maskedRank": "Hidden rank",
-    "rankedAt": "Ranks counted on {month}/{day}"
+    "rankedAt": "Ranks counted on {month}/{day}",
+    "toArea": "Back to neighborhood news"
   },
   "main": {
     "title": "What is your<br></br>shop called?",
@@ -117,7 +118,8 @@
     "below": "Shops right below you",
     "neighborRank": "No. {rank}",
     "neighborReviews": "{count} reviews",
-    "footnote": "Ordered by number of reviews, not by sales or skill"
+    "footnote": "Ordered by number of reviews, not by sales or skill",
+    "titlePlace": "You're <em>No. {rank}</em><br></br>in {gugun}"
   },
   "top": {
     "title": "No. 1 in {gugun} is<br></br><em>{name}</em>",
@@ -162,5 +164,38 @@
     "lineDown1": "Customers need to grow from 100 to {need}",
     "lineDown2": "to earn the same as now",
     "footnote": "This is a price-only calculation. It doesn't predict actual sales."
+  },
+  "area": {
+    "title": "{category} shops in your area are<br></br><em>{crowd, select, less {less crowded} more {crowded} other {about average}}</em>",
+    "titlePlain": "Neighborhood news",
+    "sub": "{ours} residents per shop. The average is {avg}.",
+    "ourArea": "Your area",
+    "average": "Average",
+    "residents": "<n></n> residents",
+    "mapCard": "View larger map",
+    "mapLegendDense": "Darker means more shops",
+    "mapMore": "View larger",
+    "shops": "{category} shops nearby",
+    "shopsValue": "<n></n><muted> shops</muted>",
+    "median": "Usual {service} price",
+    "medianValue": "<n></n><muted> won</muted>",
+    "medianNone": "Not yet",
+    "quarter": "In three months",
+    "quarterValue": "{opened} opened, {closed} closed",
+    "quarterQuiet": "No changes",
+    "footPopulation": "Residents as of month {month}",
+    "footBoth": "Residents as of month {month}; openings and closings for months {first}–{last}",
+    "footLifecycle": "Openings and closings for months {first}–{last}",
+    "ourShop": "Your shop",
+    "otherShop": "Other shops",
+    "dense": "Busy spots",
+    "searchHere": "Search this area again",
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out",
+    "mapTitle": "{category} shops nearby",
+    "inMap": "<em><n></n> shops</em> on this map",
+    "nearby": "More than {count} shops within 300m of yours.",
+    "backToArea": "Back to neighborhood news",
+    "mapLabel": "Map around your shop"
   }
 }

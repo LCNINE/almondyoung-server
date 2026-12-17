@@ -10,7 +10,8 @@
     "locked": "멤버십 회원만 볼 수 있어요",
     "changeShop": "샵 바꾸기",
     "maskedRank": "가려진 등수",
-    "rankedAt": "등수는 {month}월 {day}일에 셌어요"
+    "rankedAt": "등수는 {month}월 {day}일에 셌어요",
+    "toArea": "동네 소식으로 돌아가기"
   },
   "main": {
     "title": "우리 샵 이름을<br></br>알려 주세요",
@@ -117,7 +118,8 @@
     "below": "바로 아래 있는 샵",
     "neighborRank": "{rank}등",
     "neighborReviews": "리뷰 {count}개",
-    "footnote": "리뷰가 많은 순서예요. 매출이나 실력 순서가 아니에요"
+    "footnote": "리뷰가 많은 순서예요. 매출이나 실력 순서가 아니에요",
+    "titlePlace": "{gugun}에서<br></br><em>{rank}등</em>이에요"
   },
   "top": {
     "title": "{gugun} 1등은<br></br><em>{name}</em>이에요",
@@ -162,5 +164,38 @@
     "lineDown1": "손님이 100명에서 {need}명으로 늘어야",
     "lineDown2": "버는 돈이 지금과 같아요",
     "footnote": "가격만 놓고 한 계산이에요. 실제 매출을 맞히는 건 아니에요."
+  },
+  "area": {
+    "title": "우리 동네는 {category} 샵이<br></br><em>{crowd, select, less {덜 붐비는 편} more {붐비는 편} other {평균쯤}}</em>이에요",
+    "titlePlain": "우리 동네 소식",
+    "sub": "샵 하나에 주민 {ours}명이에요. 평균은 {avg}명이에요.",
+    "ourArea": "우리 동네",
+    "average": "평균",
+    "residents": "주민 <n></n>명",
+    "mapCard": "지도 크게 보기",
+    "mapLegendDense": "진할수록 샵이 몰린 곳",
+    "mapMore": "크게 보기",
+    "shops": "우리 동네 {category} 샵",
+    "shopsValue": "<n></n><muted>곳</muted>",
+    "median": "{service} 보통 가격",
+    "medianValue": "<n></n><muted>원</muted>",
+    "medianNone": "아직 없어요",
+    "quarter": "석 달 동안",
+    "quarterValue": "{opened}곳 생기고 {closed}곳 닫았어요",
+    "quarterQuiet": "바뀐 곳이 없어요",
+    "footPopulation": "주민 수는 {month}월 기준이에요",
+    "footBoth": "주민 수는 {month}월, 개업·폐업은 {first}~{last}월 기준이에요",
+    "footLifecycle": "개업·폐업은 {first}~{last}월 기준이에요",
+    "ourShop": "우리 샵",
+    "otherShop": "다른 샵",
+    "dense": "몰린 곳",
+    "searchHere": "이 근처 샵 다시 찾기",
+    "zoomIn": "지도 크게",
+    "zoomOut": "지도 작게",
+    "mapTitle": "우리 동네 {category} 샵",
+    "inMap": "이 지도 안에 <em><n></n>곳</em>이 있어요",
+    "nearby": "우리 샵 근처 300m 안에 {count}곳 넘게 있어요.",
+    "backToArea": "동네 소식으로 돌아가기",
+    "mapLabel": "우리 샵 주변 지도"
   }
 }
