@@ -159,6 +159,11 @@ export function AreaStep({ shopId }: { shopId: number }) {
   const controls = useRef<MapControls | null>(null)
   const [searchBox, setSearchBox] = useState<Bbox | null>(null)
   const [picked, setPicked] = useState<number | null>(null)
+  const [pickCount, setPickCount] = useState(0)
+  const pickShop = (id: number) => {
+    setPicked(id)
+    setPickCount((n) => n + 1)
+  }
   const lat = shop.data?.latitude
   const lng = shop.data?.longitude
   const hasCoords = typeof lat === "number" && typeof lng === "number"
@@ -386,7 +391,7 @@ export function AreaStep({ shopId }: { shopId: number }) {
             interactive
             pinLabel={t("area.pinLabel")}
             picked={picked}
-            onPick={setPicked}
+            onPick={pickShop}
             onReady={(c) => (controls.current = c)}
           />
           <SearchHere
@@ -397,7 +402,7 @@ export function AreaStep({ shopId }: { shopId: number }) {
           {picked !== null && (
             <div className="absolute bottom-6 left-6 z-10 w-[340px] rounded-2xl bg-white px-5 pt-4 pb-5 shadow-[0_4px_16px_rgba(0,0,0,.16)]">
               <PinShopCard
-                key={picked}
+                key={`${picked}-${pickCount}`}
                 id={picked}
                 ourShop={shop.data}
                 ourServices={orderedServices(

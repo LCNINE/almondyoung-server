@@ -54,6 +54,11 @@ export function AreaMapStep({ shopId }: { shopId: number }) {
   const controls = useRef<MapControls | null>(null)
   const firstView = useRef<Bbox | null>(null)
   const [picked, setPicked] = useState<number | null>(null)
+  const [pickCount, setPickCount] = useState(0)
+  const pickShop = (id: number) => {
+    setPicked(id)
+    setPickCount((n) => n + 1)
+  }
   const areaHref = `/beautytop/${shopId}/area`
   const near = hasCoords ? bboxAround(lat, lng, 300) : null
   const pinTile = useMapTile(near, 18, area)
@@ -134,7 +139,7 @@ export function AreaMapStep({ shopId }: { shopId: number }) {
           interactive
           pinLabel={t("area.pinLabel")}
           picked={picked}
-          onPick={setPicked}
+          onPick={pickShop}
           onUnavailable={() => setMapOk(false)}
           onReady={(c) => {
             controls.current = c
@@ -191,7 +196,7 @@ export function AreaMapStep({ shopId }: { shopId: number }) {
           />
           {picked !== null ? (
             <PinShopCard
-              key={picked}
+              key={`${picked}-${pickCount}`}
               id={picked}
               ourShop={shop.data}
               ourServices={orderedServices([], shop.data.prices ?? [])}

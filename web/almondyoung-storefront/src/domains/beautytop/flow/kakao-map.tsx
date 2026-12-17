@@ -100,9 +100,15 @@ function dot(color: string, size: number) {
   return el
 }
 
-function pinButton(label: string, picked: boolean, onClick: () => void) {
+function pinButton(
+  id: number,
+  label: string,
+  picked: boolean,
+  onClick: () => void
+) {
   const button = document.createElement("button")
   button.type = "button"
+  button.dataset.pin = String(id)
   button.setAttribute("aria-label", label)
   button.setAttribute("aria-pressed", String(picked))
   button.style.cssText =
@@ -166,6 +172,7 @@ export function KakaoMap({
   const pick = useRef(onPick)
   pick.current = onPick
   const pickable = !!onPick
+  const refocus = useRef<number | null>(null)
 
   useEffect(() => {
     if (!KEY) {
@@ -233,7 +240,10 @@ export function KakaoMap({
           new maps.CustomOverlay({
             position: new maps.LatLng(p.lat, p.lng),
             content: pickable
-              ? pinButton(pinLabel, p.id === picked, () => pick.current?.(p.id))
+              ? pinButton(p.id, pinLabel, p.id === picked, () => {
+                  refocus.current = p.id
+                  pick.current?.(p.id)
+                })
               : dot("#1b64da", 12),
             zIndex: p.id === picked ? 3 : 1,
             clickable: pickable,
@@ -247,6 +257,12 @@ export function KakaoMap({
       }),
     ]
     for (const layer of layers) layer.setMap(map)
+    if (refocus.current !== null) {
+      box.current
+        ?.querySelector<HTMLButtonElement>(`[data-pin="${refocus.current}"]`)
+        ?.focus({ preventScroll: true })
+      refocus.current = null
+    }
 
     return () => {
       for (const layer of layers) layer.setMap(null)
