@@ -49,4 +49,4 @@ channel-adapter 는 기존 상품을 고칠 때 상품·옵션·variant·가격�
 
 ## 배포
 
-마이그레이션 없음. Medusa 와 ChannelAdapter 를 함께 배포해도 된다. 되돌릴 때도 순서는 상관없다.
+마이그레이션 없음. Medusa 와 ChannelAdapter 를 함께 배포해도 된다. 되돌릴 때도 순서는 상관없지만 둘 다 되돌린다. Medusa 만 되돌리면 상품 수정이 라우트를 기다리다 약 19시간 뒤 실패로 끝난다.

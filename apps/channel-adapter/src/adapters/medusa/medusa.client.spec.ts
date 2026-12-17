@@ -2208,6 +2208,17 @@ describe('MedusaClient.upsertProduct 수정 경로', () => {
     expect(created).not.toHaveBeenCalled();
   });
 
+  it('성공 응답이 본문 중간에 끊기면 일시 오류다', async () => {
+    global.fetch = respond(200);
+    const { client, created } = makeClient();
+
+    const error = await failure(client);
+
+    expect(error.message).toContain('no product');
+    expect(isTransientMedusaError(error)).toBe(true);
+    expect(created).not.toHaveBeenCalled();
+  });
+
   it('503 과 끊긴 연결은 일시 오류다', async () => {
     global.fetch = respond(503);
     expect(isTransientMedusaError(await failure(makeClient().client))).toBe(true);

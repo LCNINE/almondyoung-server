@@ -15,7 +15,7 @@ import type { ProductSellableQuantityChangedPayload } from '@packages/event-cont
 import type { ChannelCancelRefundMode } from '@packages/event-contracts/streams';
 import { LIFECYCLE_PAYMENT_STATUSES, PAYMENT_ACCEPTED_STATUSES } from './medusa-order-status';
 import { recordAutoIssueOutcome, recordAutoIssueFailure } from '../../observability/coupon-issue.metrics';
-import { MEDUSA_ROUTE_MISSING } from './transient-error';
+import { MEDUSA_INCOMPLETE_RESPONSE, MEDUSA_ROUTE_MISSING } from './transient-error';
 
 type CoreShippingProjectionStatus = 'partially_shipped' | 'shipped' | 'partially_delivered' | 'delivered' | 'recalled';
 
@@ -1852,7 +1852,9 @@ export class MedusaClient {
       throw Object.assign(new Error(message), { status, ...(routeMissing ? { code: MEDUSA_ROUTE_MISSING } : {}) });
     }
     if (!isJsonObject(body.product)) {
-      throw new Error('Medusa API returned no product in response');
+      throw Object.assign(new Error('Medusa API returned no product in response'), {
+        code: MEDUSA_INCOMPLETE_RESPONSE,
+      });
     }
 
     const product = body.product as unknown as MedusaProduct;
