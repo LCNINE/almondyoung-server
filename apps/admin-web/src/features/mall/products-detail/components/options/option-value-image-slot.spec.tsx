@@ -1,0 +1,76 @@
+/** @jest-environment jsdom */
+
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { uploadFileToFileService } from '@/lib/api/domains/files/upload.client';
+import { OptionValueImageSlot } from './option-value-image-slot';
+
+jest.mock('react-easy-crop', () => ({
+  __esModule: true,
+  default: () => <div data-testid="cropper" />,
+}));
+jest.mock('@/lib/api/domains/files/upload.client', () => ({
+  PRODUCT_IMAGE_CONTEXT_ID: 'product-image',
+  uploadFileToFileService: jest.fn(),
+}));
+jest.mock('@/lib/utils/file-url', () => ({
+  resolvePublicFileUrl: (id: string | null) => (id ? `/files/${id}` : null),
+}));
+
+beforeAll(() => {
+  global.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+  URL.createObjectURL = jest.fn(() => 'blob:test');
+  URL.revokeObjectURL = jest.fn();
+});
+
+afterEach(() => {
+  cleanup();
+  jest.clearAllMocks();
+});
+
+function pickFile(container: HTMLElement) {
+  const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+  const file = new File(['x'], 'a.png', { type: 'image/png' });
+  fireEvent.change(input, { target: { files: [file] } });
+}
+
+function setup() {
+  const onChange = jest.fn();
+  const onUploadingChange = jest.fn();
+  const { container } = render(
+    <OptionValueImageSlot
+      value={null}
+      onChange={onChange}
+      label="빨강"
+      onUploadingChange={onUploadingChange}
+    />
+  );
+
+  return { container, onChange, onUploadingChange };
+}
+
+describe('OptionValueImageSlot', () => {
+  it('파일을 고르면 바로 올리지 않고 자르기 창을 연다', () => {
+    const { container, onUploadingChange } = setup();
+
+    pickFile(container);
+
+    expect(screen.getByText('사진 자르기')).toBeTruthy();
+    expect(uploadFileToFileService).not.toHaveBeenCalled();
+    expect(onUploadingChange).toHaveBeenCalledWith(true);
+  });
+
+  it('취소하면 창이 닫히고 onChange 는 불리지 않는다', () => {
+    const { container, onChange, onUploadingChange } = setup();
+    pickFile(container);
+
+    fireEvent.click(screen.getByText('취소'));
+
+    expect(screen.queryByText('사진 자르기')).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+    expect(onUploadingChange).toHaveBeenLastCalledWith(false);
+  });
+});

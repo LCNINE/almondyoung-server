@@ -1,13 +1,10 @@
 'use client';
 
-import { type ChangeEvent, useRef, useState } from 'react';
+import { type ChangeEvent, useCallback, useRef, useState } from 'react';
 import { ImagePlus, X } from 'lucide-react';
-import { toast } from 'sonner';
+import { CropDialog } from '@/components/common/image-gallery-field/crop-dialog';
 import { Spinner } from '@/components/ui/spinner';
-import {
-  PRODUCT_IMAGE_CONTEXT_ID,
-  uploadFileToFileService,
-} from '@/lib/api/domains/files/upload.client';
+import { PRODUCT_IMAGE_CONTEXT_ID } from '@/lib/api/domains/files/upload.client';
 import { resolvePublicFileUrl } from '@/lib/utils/file-url';
 
 export function OptionValueImageSlot({
@@ -24,31 +21,24 @@ export function OptionValueImageSlot({
   onUploadingChange: (uploading: boolean) => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
-  const [uploading, setUploading] = useState(false);
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
   const src = resolvePublicFileUrl(value);
+  const uploading = pendingFile !== null;
 
-  const onFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
+  const onFileChange = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
 
-    setUploading(true);
+    setPendingFile(file);
     onUploadingChange(true);
-    try {
-      const upload = await uploadFileToFileService(file, {
-        contextId: PRODUCT_IMAGE_CONTEXT_ID,
-        isPublic: true,
-      });
-      onChange(upload.id);
-    } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : '사진을 올리지 못했어요.'
-      );
-    } finally {
-      setUploading(false);
-      onUploadingChange(false);
-    }
   };
+
+  // 자르기 창이 열려 있는 동안 부모 저장 버튼이 막히도록 알린다
+  const closeCrop = useCallback(() => {
+    setPendingFile(null);
+    onUploadingChange(false);
+  }, [onUploadingChange]);
 
   if (src) {
     return (
@@ -96,6 +86,16 @@ export function OptionValueImageSlot({
         accept="image/*"
         hidden
         onChange={onFileChange}
+      />
+      <CropDialog
+        file={pendingFile}
+        contextId={PRODUCT_IMAGE_CONTEXT_ID}
+        aspect={1}
+        maxSide={1000}
+        confirmLabel="이대로 넣기"
+        description="쇼핑몰에는 정사각으로 보여요. 끌어서 위치를 맞추고 아래에서 확대할 수 있어요."
+        onClose={closeCrop}
+        onCropped={onChange}
       />
     </>
   );
