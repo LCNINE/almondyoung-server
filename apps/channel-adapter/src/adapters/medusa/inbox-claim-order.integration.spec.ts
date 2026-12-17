@@ -150,9 +150,10 @@ describeIfDb('inbox 클레임 레인 강등 순서 (DB 통합)', () => {
     });
 
     expect(await claimAll(5)).toEqual([
-      // 우선 레인이 created_at ASC 로 먼저
-      singlePublish,
+      // 멤버십은 더 오래된 단건 게시보다도 먼저
       membership,
+      // 우선 레인이 created_at ASC 로
+      singlePublish,
       legacyNullMetadata,
       // 그 다음 후순위 레인이 created_at ASC 로
       bulkImport,

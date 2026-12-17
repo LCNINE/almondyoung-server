@@ -58,6 +58,12 @@ const BULK_EVENT_TYPES = ['ProductSellableQuantityChanged'] as const;
 const BULK_ORIGINS: readonly ProductPublishOrigin[] = ['bulk_import'];
 
 /**
+ * 어떤 적체에도 맨 앞에서 처리하는 이벤트. 후순위 레인만으로는 직원의 단건 상품 수정이
+ * 수십 건 쌓일 때 멤버십 할인 반영이 몇 시간씩 밀렸다. 하루 몇 건이라 다른 이벤트를 굶기지 않는다.
+ */
+const URGENT_EVENT_TYPE = 'MembershipStatusChanged';
+
+/**
  * 한 inbox 핸들러가 슬롯을 물 수 있는 최대 시간.
  *
  * 채택 배치(variant ≤ 4, 25건)의 실측 호출시간이 약 0.73초, 측정 전체에서 최악이던
@@ -263,7 +269,7 @@ export class InboxWorkerService implements OnModuleInit, OnModuleDestroy {
             OR (status = 'processing' AND next_attempt_at <= NOW())
           )
           ${excludeInFlightSql}
-        ORDER BY (${bulkEventTypesSql} OR ${bulkOriginsSql}), created_at ASC
+        ORDER BY (event_type <> ${URGENT_EVENT_TYPE}), (${bulkEventTypesSql} OR ${bulkOriginsSql}), created_at ASC
         FOR UPDATE SKIP LOCKED
         LIMIT 1
       )
