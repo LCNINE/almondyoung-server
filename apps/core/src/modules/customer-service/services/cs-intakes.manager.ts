@@ -49,6 +49,7 @@ export class CsIntakesManager {
           status: dto.initialStatus,
           closedAt: dto.initialStatus === 'closed' ? new Date() : null,
           description: dto.description ?? null,
+          contactReason: dto.contactReason ?? null,
           priority: dto.priority ?? 'normal',
           sourceChannel: dto.sourceChannel ?? 'manual',
           externalThreadRef: dto.externalThreadRef ?? null,
@@ -139,6 +140,7 @@ export class CsIntakesManager {
       row.subject === dto.subject.trim() &&
       initialStatus === dto.initialStatus &&
       row.description === (dto.description ?? null) &&
+      row.contactReason === (dto.contactReason ?? null) &&
       row.priority === (dto.priority ?? 'normal') &&
       row.sourceChannel === (dto.sourceChannel ?? 'manual') &&
       row.externalThreadRef === (dto.externalThreadRef ?? null)

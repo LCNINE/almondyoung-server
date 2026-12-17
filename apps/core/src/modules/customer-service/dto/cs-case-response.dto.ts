@@ -4,6 +4,7 @@ import {
   type CsCasePriority,
   type CsCaseSourceChannel,
   type CsCaseStatus,
+  type CsContactReason,
 } from '../schema/customer-service.schema';
 
 export class CsCaseTimelineItemDto {
@@ -60,6 +61,9 @@ export class CsCaseSummaryResponseDto {
 
   @ApiProperty({ description: '상세 설명', nullable: true })
   description: string | null;
+
+  @ApiProperty({ description: '문의 사유. 옛 CS 건은 null', nullable: true })
+  contactReason: CsContactReason | null;
 
   @ApiProperty({ description: '유입 채널', enum: ['kakao', 'web_messenger', 'manual'] })
   sourceChannel: CsCaseSourceChannel;
