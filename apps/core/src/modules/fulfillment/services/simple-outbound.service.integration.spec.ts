@@ -1120,6 +1120,76 @@ describeIfDb('SimpleOutboundService.reset', () => {
     });
   });
 
+  it('다 찍어 포장 대기(ready_to_pack)가 된 상자도 제자리로 되돌리고 queued 로 돌린다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const fixture = await seedPickableShipment(tx, 2);
+      await startBatchFor(tx, fixture);
+      const outbound = assembleOutbound(tx);
+      const service = outbound.simple;
+      const actor = { id: fixture.actorId, roles: ['logistics_worker'] };
+
+      const prepared = await service.prepare(fixture.shipmentId, actor, `prepare-${randomUUID()}`, tx);
+      if (prepared.outcome !== 'ready') throw new Error('Expected ready preparation');
+
+      const context = prepared.context;
+      await service.pickScanned(context, fixture.skuId, 2, actor, `pick-${randomUUID()}`, tx);
+      await outbound.picking.completePick(
+        {
+          batchId: context.batchId,
+          sessionId: context.sessionId,
+          workItemId: context.workItemId,
+          shipmentId: context.shipmentId,
+          actor,
+          expectedLeaseVersion: context.leaseVersion,
+          idempotencyKey: `complete-${randomUUID()}`,
+        },
+        tx,
+      );
+      const [readyItem] = await tx
+        .select()
+        .from(wmsTables.outboundBatchWorkItems)
+        .where(eq(wmsTables.outboundBatchWorkItems.id, fixture.workItemId))
+        .limit(1);
+      expect(readyItem.status).toBe('ready_to_pack');
+
+      const state = await service.reset(fixture.shipmentId, { actor, idempotencyKey: `reset-${randomUUID()}` }, tx);
+      if (isPreparationBlocked(state)) throw new Error('Expected prepared outbound state');
+
+      expect(state.status).toBe('in_progress');
+      expect(state.workItemStatus).toBe('queued');
+      expect(state.lines[0].pickedQty).toBe(0);
+
+      const custody = await tx
+        .select()
+        .from(wmsTables.batchInventorySessionBalances)
+        .where(
+          and(
+            eq(wmsTables.batchInventorySessionBalances.skuId, fixture.skuId),
+            eq(wmsTables.batchInventorySessionBalances.sourceLocationId, fixture.locationId),
+          ),
+        );
+      expect(custody.filter((row) => row.custodyType !== 'AT_SOURCE' && row.qty > 0)).toEqual([]);
+      expect(custody.filter((row) => row.custodyType === 'AT_SOURCE').reduce((sum, row) => sum + row.qty, 0)).toBe(
+        fixture.qty,
+      );
+
+      const [shipment] = await tx
+        .select()
+        .from(wmsTables.shipments)
+        .where(eq(wmsTables.shipments.id, fixture.shipmentId))
+        .limit(1);
+      expect(shipment.status).not.toBe('shipped');
+
+      const again = await service.scan(
+        fixture.shipmentId,
+        { barcode: fixture.barcode, quantity: 1, actor, idempotencyKey: `scan-${randomUUID()}` },
+        tx,
+      );
+      if (isPreparationBlocked(again)) throw new Error('Expected prepared outbound state');
+      expect(again.lines[0].pickedQty).toBe(1);
+    });
+  });
+
   it('리스가 끝난 내 상자도 다시 잡아 되돌린다', async () => {
     await inRollbackTx(db, async (tx) => {
       const fixture = await seedPickableShipment(tx, 2);
