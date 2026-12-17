@@ -17,8 +17,9 @@ export function BottomNavigation() {
 
   // 결제 진입 화면은 하단 고정 CTA 가 같은 자리를 쓴다. success/fail 은 제외.
   // 인테리어 매장 상세는 전체 화면 투어라 하단 바가 전화 버튼을 가린다.
+  // 뷰티탑(개업 화면 제외)은 맨 아래 버튼 자리를 쓴다.
   if (
-    /\/checkout(\/membership)?$|\/membership\/subscribe\/payment$|\/interior\/[^/]+$/.test(
+    /\/checkout(\/membership)?$|\/membership\/subscribe\/payment$|\/interior\/[^/]+$|\/beautytop(?:$|\/(?!opening(?:\/|$)))/.test(
       pathname ?? ""
     )
   )

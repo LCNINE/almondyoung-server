@@ -1,0 +1,43 @@
+{
+  "common": {
+    "almondyoung": "Almondyoung",
+    "beautytop": "BeautyTop",
+    "title": "BeautyTop",
+    "back": "Back",
+    "toStart": "Start over",
+    "toPick": "Pick a shop again",
+    "toResult": "Back to results",
+    "locked": "Members only"
+  },
+  "main": {
+    "title": "What is your<br></br>shop called?",
+    "sub": "We'll show where you rank in your area right away.",
+    "label": "Shop name",
+    "tooShort": "Enter at least two characters",
+    "next": "Next"
+  },
+  "search": {
+    "query": "Results for <b>{q}</b>",
+    "edit": "Edit",
+    "title": "Which one is yours?",
+    "sub": "Tap your shop.",
+    "place": "{gugun} {dong} · {category}",
+    "placeNoDong": "{gugun} · {category}",
+    "notHere": "I don't see my shop"
+  },
+  "missing": {
+    "title": "We couldn't find<br></br>a shop by that name",
+    "sub": "Try a slightly different name. You can also search by Instagram handle.",
+    "tipsTitle": "Try this",
+    "tip1": "Enter at least two characters",
+    "tip2": "Leave out the branch name (Jungdong branch → Almondlash)",
+    "tip3": "Enter the Instagram handle",
+    "retry": "Search again"
+  },
+  "wait": {
+    "title": "We can't load<br></br>the data right now",
+    "sub": "Please try again shortly. Your shop details are kept.",
+    "countdown": "You can try again in {seconds}s",
+    "retry": "Try again"
+  }
+}

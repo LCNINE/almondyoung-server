@@ -1,0 +1,43 @@
+{
+  "common": {
+    "almondyoung": "아몬드영",
+    "beautytop": "뷰티탑",
+    "title": "뷰티탑",
+    "back": "뒤로",
+    "toStart": "처음으로",
+    "toPick": "샵 다시 고르기",
+    "toResult": "결과로 돌아가기",
+    "locked": "멤버십 회원만 볼 수 있어요"
+  },
+  "main": {
+    "title": "우리 샵 이름을<br></br>알려 주세요",
+    "sub": "동네에서 몇 등인지 바로 알려 드려요.",
+    "label": "샵 이름",
+    "tooShort": "두 글자 이상 넣어 주세요",
+    "next": "다음"
+  },
+  "search": {
+    "query": "<b>{q}</b> 검색 결과",
+    "edit": "고치기",
+    "title": "어느 샵인가요?",
+    "sub": "우리 샵을 눌러 주세요.",
+    "place": "{gugun} {dong} · {category}",
+    "placeNoDong": "{gugun} · {category}",
+    "notHere": "우리 샵이 안 보여요"
+  },
+  "missing": {
+    "title": "그 이름의 샵을<br></br>못 찾았어요",
+    "sub": "이름을 조금 다르게 넣어 보세요. 인스타 아이디로도 찾을 수 있어요.",
+    "tipsTitle": "이렇게 해 보세요",
+    "tip1": "두 글자 이상 넣기",
+    "tip2": "지점 이름 빼고 넣기 (중동점 → 아몬드래쉬)",
+    "tip3": "인스타 아이디 넣기",
+    "retry": "다시 찾기"
+  },
+  "wait": {
+    "title": "지금은 자료를<br></br>가져올 수 없어요",
+    "sub": "잠시 뒤 다시 눌러 주세요. 샵 정보는 그대로 있어요.",
+    "countdown": "{seconds}초 뒤에 다시 누를 수 있어요",
+    "retry": "다시 시도"
+  }
+}
