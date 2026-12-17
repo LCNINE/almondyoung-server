@@ -14,6 +14,7 @@ import {
 } from '../../fulfillment/services/__support__';
 import { canonicalFulfillmentRequestHash } from '../../fulfillment/services/fulfillment-command.service';
 import { SupplierTrackingInUseError } from '../../fulfillment/supplier-shipment/supplier-shipment.errors';
+import { DirectDeliveryNotEligibleError } from '../../fulfillment/supplier-shipment/one-order-direct/one-order-direct.errors';
 import {
   addOrder,
   addSku,
