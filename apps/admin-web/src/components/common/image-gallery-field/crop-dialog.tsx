@@ -28,7 +28,6 @@ const DEFAULT_DESCRIPTION =
 type Props = {
   /** 자를 대상 fileId. null 이면 닫힌 상태 */
   fileId?: string | null;
-  /** 방금 고른 사진. fileId 대신 바로 자를 때 쓴다 */
   file?: File | null;
   contextId: string;
   onClose: () => void;
@@ -37,7 +36,6 @@ type Props = {
   aspect?: number;
   description?: string;
   confirmLabel?: string;
-  /** 자른 결과의 긴 변 상한(px). 없으면 자른 크기 그대로 */
   maxSide?: number;
 };
 

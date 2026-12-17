@@ -40,7 +40,7 @@ function pickFile(container: HTMLElement) {
 function setup() {
   const onChange = jest.fn();
   const onUploadingChange = jest.fn();
-  const { container } = render(
+  const { container, unmount } = render(
     <OptionValueImageSlot
       value={null}
       onChange={onChange}
@@ -49,7 +49,7 @@ function setup() {
     />
   );
 
-  return { container, onChange, onUploadingChange };
+  return { container, unmount, onChange, onUploadingChange };
 }
 
 describe('OptionValueImageSlot', () => {
@@ -72,5 +72,24 @@ describe('OptionValueImageSlot', () => {
     expect(screen.queryByText('사진 자르기')).toBeNull();
     expect(onChange).not.toHaveBeenCalled();
     expect(onUploadingChange).toHaveBeenLastCalledWith(false);
+  });
+
+  it('창이 열린 채 칸이 사라져도 잠금을 한 번만 푼다', () => {
+    const { container, unmount, onUploadingChange } = setup();
+    pickFile(container);
+
+    unmount();
+
+    expect(onUploadingChange.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it('정상적으로 닫으면 잠금을 한 번만 푼다', () => {
+    const { container, unmount, onUploadingChange } = setup();
+    pickFile(container);
+
+    fireEvent.click(screen.getByText('취소'));
+    unmount();
+
+    expect(onUploadingChange.mock.calls).toEqual([[true], [false]]);
   });
 });

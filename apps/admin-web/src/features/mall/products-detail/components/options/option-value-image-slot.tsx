@@ -1,6 +1,6 @@
 'use client';
 
-import { type ChangeEvent, useCallback, useRef, useState } from 'react';
+import { type ChangeEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { ImagePlus, X } from 'lucide-react';
 import { CropDialog } from '@/components/common/image-gallery-field/crop-dialog';
 import { Spinner } from '@/components/ui/spinner';
@@ -31,14 +31,21 @@ export function OptionValueImageSlot({
     if (!file) return;
 
     setPendingFile(file);
-    onUploadingChange(true);
   };
 
-  // 자르기 창이 열려 있는 동안 부모 저장 버튼이 막히도록 알린다
-  const closeCrop = useCallback(() => {
-    setPendingFile(null);
-    onUploadingChange(false);
-  }, [onUploadingChange]);
+  const onUploadingChangeRef = useRef(onUploadingChange);
+  onUploadingChangeRef.current = onUploadingChange;
+
+  // 창이 닫힐 때뿐 아니라 칸이 사라져도 부모 저장 버튼 잠금을 한 번만 푼다
+  useEffect(() => {
+    if (!uploading) return;
+
+    onUploadingChangeRef.current(true);
+
+    return () => onUploadingChangeRef.current(false);
+  }, [uploading]);
+
+  const closeCrop = useCallback(() => setPendingFile(null), []);
 
   if (src) {
     return (
