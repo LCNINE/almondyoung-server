@@ -98,6 +98,13 @@ export class MembershipMedusaSyncService {
         customer = matchedByUserId;
       }
 
+      // 탈퇴로 고객이 먼저 지워진 뒤 해지 이벤트가 오면 뺄 그룹도 없다. 재시도해도 고객은 돌아오지 않는다.
+      if (!customer && (status === 'CANCELLED' || status === 'EXPIRED')) {
+        this.logger.log(`Medusa customer not found for ${status} (userId=${userId}) — nothing to remove`);
+
+        return { success: true, data: { userId, action: 'skipped' } };
+      }
+
       if (!customer) {
         const hint = email ? `email=${email}` : `almond_user_id=${userId}`;
         // 고객 미존재는 대개 "부여가 첫 로그인보다 앞선" 순서 문제 — 첫 로그인 때 생성되므로

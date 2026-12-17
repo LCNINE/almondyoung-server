@@ -131,6 +131,18 @@ describe('MembershipMedusaSyncService.handleMembershipStatusChanged', () => {
       service.handleMembershipStatusChanged(event('nobody@example.com')),
     ).rejects.toThrow(SlowRetryInboxError);
   });
+
+  it('탈퇴로 고객이 먼저 지워진 뒤 온 해지 이벤트는 재시도하지 않고 끝낸다', async () => {
+    const { service, medusaClient } = createService({ byAlmondUserId: null, byEmail: null });
+
+    const result = await service.handleMembershipStatusChanged({
+      ...event(),
+      status: 'CANCELLED',
+    });
+
+    expect(result).toEqual({ success: true, data: { userId: USER_ID, action: 'skipped' } });
+    expect(medusaClient.removeCustomerFromGroup).not.toHaveBeenCalled();
+  });
 });
 
 describe('MembershipMedusaSyncService.ensureInMembershipGroup', () => {
