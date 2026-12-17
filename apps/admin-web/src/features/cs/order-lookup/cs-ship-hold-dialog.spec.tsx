@@ -58,7 +58,7 @@ it('권한이 없으면 새 보류는 막고 이유를 보인다', async () => {
 const view = (onDone = jest.fn()) => (
   <CsShipHoldDialog
     shipmentId="box-1"
-    orderNo="AY-1"
+    orderId="so-1"
     onClose={jest.fn()}
     onDone={onDone}
   />
@@ -71,6 +71,7 @@ it('열 때만 범위를 읽고 다른 주문까지 닿는 수와 주문번호�
   expect(screen.getByText(/상자 3개/)).toBeTruthy();
   expect(screen.getByText(/AY-2/)).toBeTruthy();
   expect(scope).toHaveBeenCalledTimes(1);
+  expect(scope).toHaveBeenCalledWith('box-1', 'so-1');
   expect(mutateAsync).not.toHaveBeenCalled();
 });
 
@@ -136,7 +137,7 @@ it('결과 불명 뒤 권한이 사라져도 같은 요청 확인과 닫기는 �
   const dialog = (
     <CsShipHoldDialog
       shipmentId="box-1"
-      orderNo="AY-1"
+      orderId="so-1"
       onClose={close}
       onDone={jest.fn()}
     />
@@ -213,7 +214,7 @@ it('응답을 알 수 없어도 닫을 수 있고 같은 요청 재확인 안내
   render(
     <CsShipHoldDialog
       shipmentId="box-1"
-      orderNo="AY-1"
+      orderId="so-1"
       onClose={onClose}
       onDone={jest.fn()}
     />

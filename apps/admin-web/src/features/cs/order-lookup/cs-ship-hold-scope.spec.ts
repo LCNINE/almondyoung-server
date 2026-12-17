@@ -27,6 +27,7 @@ beforeEach(() => {
   });
   (api.getOne as jest.Mock).mockImplementation(async (id: string) => ({
     id,
+    salesOrderId: id === 'fo-1' ? 'so-1' : 'so-2',
     displayOrderNo: id === 'fo-1' ? 'AY-1' : 'AY-2',
   }));
   (api.getShipments as jest.Mock).mockImplementation(async (id: string) =>
@@ -68,7 +69,7 @@ beforeEach(() => {
 });
 
 it('창을 열 때 선택 상자에 닿은 FO와 활성 상자를 중복 없이 세고 다른 주문번호를 보여 준다', async () => {
-  const result = await readCsShipHoldScope('box-1', 'AY-1');
+  const result = await readCsShipHoldScope('box-1', 'so-1');
 
   expect(api.getStockHoldCurrent).toHaveBeenCalledTimes(1);
   expect(api.getOne).toHaveBeenCalledTimes(2);
@@ -102,7 +103,7 @@ it.each([
       },
     ]);
 
-    const result = await readCsShipHoldScope('box-1', 'AY-1');
+    const result = await readCsShipHoldScope('box-1', 'so-1');
 
     expect(result.allDraft).toBe(false);
     expect(result.blockReason).toBe(expected);
@@ -128,7 +129,7 @@ it('범위 안에 출고된 상자와 안 나간 상자가 섞여 있으면 해�
     ],
   });
 
-  const result = await readCsShipHoldScope('box-1', 'AY-1');
+  const result = await readCsShipHoldScope('box-1', 'so-1');
 
   expect(result.hasUnshipped).toBe(true);
   expect(result.hasProgressed).toBe(true);
@@ -138,11 +139,36 @@ it('범위 안에 출고된 상자와 안 나간 상자가 섞여 있으면 해�
 it('범위 조회 중 하나라도 실패하면 부분 범위를 정상으로 돌려주지 않는다', async () => {
   (api.getShipments as jest.Mock).mockRejectedValueOnce(new Error('network'));
 
-  await expect(readCsShipHoldScope('box-1', 'AY-1')).rejects.toThrow();
+  await expect(readCsShipHoldScope('box-1', 'so-1')).rejects.toThrow();
 });
 
 it('선택 상자가 현재 범위에서 사라졌으면 낡은 범위로 진행하지 않는다', async () => {
   (api.getShipments as jest.Mock).mockResolvedValue([]);
 
-  await expect(readCsShipHoldScope('box-1', 'AY-1')).rejects.toThrow();
+  await expect(readCsShipHoldScope('box-1', 'so-1')).rejects.toThrow();
+});
+
+it('화면의 날짜-주문번호와 무관하게 단일 주문의 자기 번호를 빼고 null 판매주문 ID는 남긴다', async () => {
+  (api.getStockHoldCurrent as jest.Mock).mockResolvedValue({
+    shipmentId: 'box-1',
+    orders: [{ id: 'fo-1', holdUntil: null }],
+  });
+  (api.getOne as jest.Mock).mockResolvedValueOnce({
+    id: 'fo-1',
+    salesOrderId: 'so-1',
+    displayOrderNo: '3900',
+  });
+
+  expect((await readCsShipHoldScope('box-1', 'so-1')).otherOrderNos).toEqual(
+    []
+  );
+
+  (api.getOne as jest.Mock).mockResolvedValueOnce({
+    id: 'fo-1',
+    salesOrderId: null,
+    displayOrderNo: '3900',
+  });
+  expect((await readCsShipHoldScope('box-1', 'so-1')).otherOrderNos).toEqual([
+    '3900',
+  ]);
 });

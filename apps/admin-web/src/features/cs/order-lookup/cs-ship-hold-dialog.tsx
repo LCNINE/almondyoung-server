@@ -46,12 +46,12 @@ function refusal(error: unknown): string {
 
 export function CsShipHoldDialog({
   shipmentId,
-  orderNo,
+  orderId,
   onClose,
   onDone,
 }: {
   shipmentId: string;
-  orderNo: string;
+  orderId: string;
   onClose: () => void;
   onDone: () => void | Promise<void>;
 }) {
@@ -76,7 +76,7 @@ export function CsShipHoldDialog({
     setLoading(true);
     setScopeError('');
     try {
-      setScope(await readCsShipHoldScope(shipmentId, orderNo));
+      setScope(await readCsShipHoldScope(shipmentId, orderId));
     } catch (error) {
       setScope(null);
       setScopeError(
@@ -91,9 +91,9 @@ export function CsShipHoldDialog({
 
   useEffect(() => {
     void refresh();
-    // shipmentId/orderNo are fixed while this dialog is mounted.
+    // shipmentId/orderId are fixed while this dialog is mounted.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shipmentId, orderNo]);
+  }, [shipmentId, orderId]);
 
   const release = (scope?.activeHoldCount ?? 0) > 0;
   const blocked = release ? !scope?.hasUnshipped : !scope?.allDraft;

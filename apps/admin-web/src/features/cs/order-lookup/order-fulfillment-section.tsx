@@ -94,10 +94,12 @@ function RetryButton({
 
 function FulfillmentShipments({
   fo,
+  orderId,
   orderNo,
   variant,
 }: {
   fo: { id: string };
+  orderId: string;
   orderNo: string;
   variant: SectionVariant;
 }) {
@@ -107,7 +109,13 @@ function FulfillmentShipments({
   if (!gate.enabled) return null;
 
   const body = (
-    <ShipmentLines fo={fo} orderNo={orderNo} variant={variant} query={query} />
+    <ShipmentLines
+      fo={fo}
+      orderId={orderId}
+      orderNo={orderNo}
+      variant={variant}
+      query={query}
+    />
   );
 
   if (variant === 'card') return body;
@@ -122,11 +130,13 @@ function FulfillmentShipments({
 
 function ShipmentLines({
   fo,
+  orderId,
   orderNo,
   variant,
   query,
 }: {
   fo: { id: string };
+  orderId: string;
   orderNo: string;
   variant: SectionVariant;
   query: ReturnType<typeof useFulfillmentShipments>;
@@ -259,7 +269,7 @@ function ShipmentLines({
       {holdTarget && (
         <CsShipHoldDialog
           shipmentId={holdTarget}
-          orderNo={orderNo}
+          orderId={orderId}
           onClose={() => setHoldTarget(null)}
           onDone={async () => {
             await refetch({ throwOnError: true });
@@ -365,6 +375,7 @@ export function OrderFulfillmentSection({
             </tr>
             <FulfillmentShipments
               fo={fulfillmentOrder}
+              orderId={orderId}
               orderNo={orderNo}
               variant="list"
             />
@@ -385,6 +396,7 @@ export function OrderFulfillmentSection({
         </div>
         <FulfillmentShipments
           fo={fulfillmentOrder}
+          orderId={orderId}
           orderNo={orderNo}
           variant="card"
         />

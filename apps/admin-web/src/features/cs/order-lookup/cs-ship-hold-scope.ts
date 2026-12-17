@@ -17,7 +17,7 @@ export interface CsShipHoldScope {
 /** Core가 고르는 FO와 활성 상자를 기존 읽기 API로 다시 확인한다. 창을 열 때만 호출한다. */
 export async function readCsShipHoldScope(
   shipmentId: string,
-  orderNo: string
+  salesOrderId: string
 ): Promise<CsShipHoldScope> {
   const current = await orders.fulfillmentOrder.getStockHoldCurrent(shipmentId);
   if (
@@ -65,8 +65,9 @@ export async function readCsShipHoldScope(
   const otherOrderNos = [
     ...new Set(
       details
+        .filter((order) => order.salesOrderId !== salesOrderId)
         .map((order) => order.displayOrderNo)
-        .filter((no): no is string => !!no && no !== orderNo)
+        .filter((no): no is string => !!no)
     ),
   ];
 

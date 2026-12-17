@@ -44,6 +44,11 @@ jest.mock('@/features/order/allocation-tier/allocation-tier-dialog', () => ({
       <div role="dialog">{`${target.orderText} ${target.fulfillmentOrderId} ${target.tier} 순위 창`}</div>
     ),
 }));
+jest.mock('./cs-ship-hold-dialog', () => ({
+  CsShipHoldDialog: ({ orderId }: { orderId: string }) => (
+    <div role="dialog">보류 범위 판매주문 {orderId}</div>
+  ),
+}));
 
 Element.prototype.hasPointerCapture = () => false;
 Element.prototype.scrollIntoView = () => {};
@@ -445,6 +450,26 @@ it('상자 읽기·출고주문 읽기·보류 변경 권한이 있을 때만 �
   expect(
     screen.getByText(/보류 변경·출고주문 읽기·상자 읽기 권한/)
   ).toBeTruthy();
+});
+
+it('날짜-주문번호를 보여 주는 화면에서도 보류 범위에는 판매주문 ID를 넘긴다', () => {
+  mockPermissions.push('fulfillment.order.hold');
+  mockShipments.mockReturnValue({
+    data: [draft({})],
+    isPending: false,
+    isError: false,
+    refetch: jest.fn(),
+  });
+  render(
+    <OrderFulfillmentSection
+      orderId="so-1"
+      orderNo="20260910-3900"
+      fulfillmentOrder={fo}
+    />
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: '보류하기·풀기' }));
+  expect(screen.getByRole('dialog').textContent).toContain('판매주문 so-1');
 });
 
 const tierMenu = () => screen.queryByRole('button', { name: /순위 바꾸기/ });
