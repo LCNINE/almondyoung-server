@@ -7,6 +7,20 @@ import {
 } from './server-error';
 
 describe('server error parser', () => {
+  it('발송 보류 거절은 주문내역 창에도 서버의 한국어 사유를 그대로 보인다', () => {
+    const error = {
+      response: {
+        status: 409,
+        data: {
+          code: 'STOCK_HOLD_BLOCKED',
+          message: '셀메이트가 출고하는 상자는 처리할 수 없어요.',
+        },
+      },
+    };
+
+    expect(getServerDenyMessage(error)).toBe('셀메이트가 출고하는 상자는 처리할 수 없어요.');
+  });
+
   it('셀메이트가 내보내는 상자는 두고 넘어가도록 안내한다', () => {
     const error = {
       response: {

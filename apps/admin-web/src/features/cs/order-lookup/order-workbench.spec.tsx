@@ -70,9 +70,9 @@ it('주문을 고를 때 작업 미리보기를 보내지 않고, 닫힌 주문 
   ).toBe(true);
   expect(
     screen
-      .getByRole('button', { name: '잠깐 멈추기·배정에서 빼기' })
+      .getByRole('button', { name: '잠깐 멈추기·보류 풀기' })
       .hasAttribute('disabled')
-  ).toBe(true);
+  ).toBe(false);
   expect(screen.getByRole('link', { name: '반품·교환 확인하기' })).toBeTruthy();
 });
 

@@ -8,6 +8,11 @@ import { openOrderInputWindow } from '@/features/order/input/add-window/add-wind
 
 const LATER_ACTIONS = [
   {
+    label: '배정에서 빼기',
+    reason: '아직 여기서 할 수 없습니다.',
+    destination: '출고 상세에서 배정 상태를 확인하세요.',
+  },
+  {
     label: '먼저 보내기·순위 바꾸기',
     reason: '셀메이트 우선할당과 같은 작업인지 확인되지 않았습니다.',
     destination: '출고 상세에서 현재 배정 순위를 확인하세요.',
@@ -16,11 +21,6 @@ const LATER_ACTIONS = [
     label: '상자 나누기·합치기',
     reason: '상자와 다른 주문에 미치는 영향을 확인 중입니다.',
     destination: '출고 담당자에게 넘기세요.',
-  },
-  {
-    label: '잠깐 멈추기·배정에서 빼기',
-    reason: '주문 편집과 다른 보류·배정 명령입니다.',
-    destination: '출고 상세에서 대상 상자를 확인하세요.',
   },
   {
     label: '공급처 직배송',
@@ -222,6 +222,22 @@ export function OrderActionChoices({
             </p>
           </li>
         ))}
+        <li className="rounded-md border border-gray-200 p-2">
+          <button
+            type="button"
+            className="font-medium text-primary underline"
+            onClick={() =>
+              document
+                .getElementById('cs-fulfillment-section')
+                ?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+            }
+          >
+            잠깐 멈추기·보류 풀기
+          </button>
+          <p className="mt-1 text-xs text-gray-600">
+            출고 상자를 고른 뒤 영향 범위를 확인하세요.
+          </p>
+        </li>
         <li className="rounded-md border border-gray-200 p-2">
           {returnHref ? (
             <Link

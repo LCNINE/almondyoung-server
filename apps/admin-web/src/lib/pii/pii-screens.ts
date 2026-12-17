@@ -62,7 +62,8 @@ const SHOWN: Readonly<Record<string, PiiScreen>> = {
   '/customer-window/[id]': CUSTOMER_MIXED,
 
   // 주문 조회 패널이 판매주문 상세를 연다 — 하위 화면은 상세 [보기]를 물려받지 않게 따로 적는다
-  '/cs': CUSTOMER_MIXED,
+  // 보류 범위 확인이 출고주문 상세의 받는 분 응답에도 닿는다
+  '/cs': RECIPIENT_MIXED,
   '/cs/business-licenses': CUSTOMER,
   '/cs/business-licenses/[id]': CUSTOMER_DETAIL,
   '/cs/privacy-incident-reports': CUSTOMER,

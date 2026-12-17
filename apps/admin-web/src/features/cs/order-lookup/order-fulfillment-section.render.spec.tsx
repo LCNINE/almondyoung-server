@@ -15,6 +15,15 @@ jest.mock('@/lib/services/orders/queries', () => ({
 
 jest.mock('@/lib/services/orders/mutations', () => ({
   useChangeAllocationTier: jest.fn(),
+  useShipHold: Object.assign(jest.fn(), {
+    permission: ['fulfillment.order.hold'],
+  }),
+}));
+jest.mock('@/hooks/use-permission', () => ({
+  usePermissions: () => ({
+    status: 'ready',
+    permissions: new Set(mockPermissions),
+  }),
 }));
 let mockCanRun = true;
 jest.mock('@/components/auth/can', () => ({
@@ -34,6 +43,11 @@ jest.mock('@/features/order/allocation-tier/allocation-tier-dialog', () => ({
     target && (
       <div role="dialog">{`${target.orderText} ${target.fulfillmentOrderId} ${target.tier} 순위 창`}</div>
     ),
+}));
+jest.mock('./cs-ship-hold-dialog', () => ({
+  CsShipHoldDialog: ({ orderId }: { orderId: string }) => (
+    <div role="dialog">보류 범위 판매주문 {orderId}</div>
+  ),
 }));
 
 Element.prototype.hasPointerCapture = () => false;
@@ -151,7 +165,11 @@ it('상자 읽기 권한에서 Core 보류 표시만 보이고 권한이 없으�
   expect(screen.queryByText('내부 사유')).toBeNull();
   expect(screen.queryByText('고객 요청')).toBeNull();
   expect(screen.queryByText(/2099/)).toBeNull();
-  expect(screen.queryByRole('button', { name: /해제/ })).toBeNull();
+  expect(
+    screen
+      .getByRole('button', { name: '보류하기·풀기' })
+      .hasAttribute('disabled')
+  ).toBe(true);
 
   mockPermissions = ['fulfillment.order.read'];
   rerender(view());
@@ -409,6 +427,64 @@ function showBoxes(...boxes: Record<string, unknown>[]) {
     />
   );
 }
+
+it('상자가 없으면 보류를 비활성으로 두고 이유를 보인다', () => {
+  mockPermissions.push('fulfillment.order.hold');
+  showBoxes();
+
+  expect(
+    screen
+      .getByRole('button', { name: '보류하기·풀기' })
+      .hasAttribute('disabled')
+  ).toBe(true);
+  expect(screen.getByText(/보류할 상자가 없어/)).toBeTruthy();
+});
+
+it('이미 나간 상자의 보류 단추를 끄고 이유를 보인다', () => {
+  mockPermissions.push('fulfillment.order.hold');
+  showBoxes(draft({ status: 'shipped' }));
+
+  expect(
+    screen
+      .getByRole('button', { name: '보류하기·풀기' })
+      .hasAttribute('disabled')
+  ).toBe(true);
+  expect(
+    screen.getByText('이미 나간 상자라 보류·풀기를 할 수 없어요.')
+  ).toBeTruthy();
+});
+
+it('상자 읽기·출고주문 읽기·보류 변경 권한이 있을 때만 상자별 창을 연다', () => {
+  showBoxes(draft({}));
+  expect(
+    screen
+      .getByRole('button', { name: '보류하기·풀기' })
+      .hasAttribute('disabled')
+  ).toBe(true);
+  expect(
+    screen.getByText(/보류 변경·출고주문 읽기·상자 읽기 권한/)
+  ).toBeTruthy();
+});
+
+it('날짜-주문번호를 보여 주는 화면에서도 보류 범위에는 판매주문 ID를 넘긴다', () => {
+  mockPermissions.push('fulfillment.order.hold');
+  mockShipments.mockReturnValue({
+    data: [draft({})],
+    isPending: false,
+    isError: false,
+    refetch: jest.fn(),
+  });
+  render(
+    <OrderFulfillmentSection
+      orderId="so-1"
+      orderNo="20260910-3900"
+      fulfillmentOrder={fo}
+    />
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: '보류하기·풀기' }));
+  expect(screen.getByRole('dialog').textContent).toContain('판매주문 so-1');
+});
 
 const tierMenu = () => screen.queryByRole('button', { name: /순위 바꾸기/ });
 
