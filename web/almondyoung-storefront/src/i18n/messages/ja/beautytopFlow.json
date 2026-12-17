@@ -7,7 +7,10 @@
     "toStart": "最初に戻る",
     "toPick": "ショップを選び直す",
     "toResult": "結果に戻る",
-    "locked": "メンバーシップ会員のみ"
+    "locked": "メンバーシップ会員のみ",
+    "changeShop": "ショップを変更",
+    "maskedRank": "隠された順位",
+    "rankedAt": "順位は{month}月{day}日に集計しました"
   },
   "main": {
     "title": "ショップの名前を<br></br>教えてください",
@@ -39,5 +42,97 @@
     "sub": "しばらくしてからもう一度押してください。ショップ情報はそのままです。",
     "countdown": "{seconds}秒後にもう一度押せます",
     "retry": "再試行"
+  },
+  "loading": {
+    "title": "{name}<br></br>データを取得しています",
+    "titleNoName": "データを取得しています",
+    "sub": "少々お待ちください。"
+  },
+  "confirm": {
+    "title": "今開くと<br></br>全額返金が終わります",
+    "sub": "全額返金期間は残り{days}日です。",
+    "later": "あとで見る",
+    "now": "今見る"
+  },
+  "masked": {
+    "scope": "{gugun}の{category}ショップ{total}店中",
+    "rank": "<mark>?</mark>位",
+    "memberHint": "メンバーシップ会員は順位を見られます",
+    "rowRank": "順位の詳細",
+    "rowTop": "{gugun}の1位ショップ",
+    "rowTopNoArea": "地域の1位ショップ",
+    "rowPrice": "うちの価格",
+    "rowArea": "地域のニュース",
+    "footnote": "インターネットで公開された情報で計算しました"
+  },
+  "lock": {
+    "title": "順位はメンバーシップ会員だけ<br></br>見られます",
+    "sub": "加入するとこんなことが分かります。",
+    "check1": "うちのショップが地域で何位か",
+    "check2": "自分の価格が地域の普通の価格より安いか高いか",
+    "check3": "すぐ上にいるショップはどこか",
+    "refund": "順位を一度見ると、決済後7日以内でも全額返金はできません。",
+    "join": "メンバーシップに加入して見る"
+  },
+  "result": {
+    "scope": "{gugun}の{category}ショップ{total}店中",
+    "rank": "<n></n>位",
+    "onlyShop": "{gugun}の{category}ショップは<br></br><em>うちだけ</em>です",
+    "noRank": "まだ順位がありません",
+    "noRankHint": "レビューが付いたら順位をお知らせします",
+    "reviewUp": "{month}月{day}日よりレビューが{delta}件増えました",
+    "reviewSame": "{month}月{day}日とレビュー数が同じです",
+    "reviewDown": "{month}月{day}日よりレビューが{delta}件減りました",
+    "rowRank": "順位の詳細",
+    "rowRankRanked": "あとレビュー{count}件で{rank}位です",
+    "rowRankFirst": "2位よりレビューが{count}件多いです",
+    "rowTop": "{gugun}の1位ショップ",
+    "rowTopNoArea": "地域の1位ショップ",
+    "rowTopSub": "{name} · レビュー{count}件",
+    "rowTopMine": "うちのショップが地域1位です",
+    "rowPrice": "うちの価格",
+    "rowPriceCheaper": "{service} {price}ウォン · 普通より{gap}ウォン安い",
+    "rowPricePricier": "{service} {price}ウォン · 普通より{gap}ウォン高い",
+    "rowPriceSame": "{service} {price}ウォン · 普通の価格と同じ",
+    "rowPriceOnly": "{service} {price}ウォン",
+    "rowPriceNone": "価格はまだ掲載されていません",
+    "rowArea": "地域のニュース",
+    "rowAreaLess": "{category}ショップはあまり混んでいません",
+    "rowAreaAverage": "{category}ショップは平均くらいです",
+    "rowAreaMore": "{category}ショップは混んでいます",
+    "rowAreaQuarter": "3か月で{opened}店オープン、{closed}店閉店しました",
+    "rowAreaQuiet": "3か月間、変わったところはありません"
+  },
+  "rank": {
+    "titleRanked": "あとレビュー<em><n></n>件</em>で<br></br>{rank}位です",
+    "titleFirst": "{gugun}で<br></br><em>1位</em>です",
+    "subReviews": "今のレビューは{count}件です。",
+    "subFirst": "2位のショップよりレビューが{count}件多いです。",
+    "guCategory": "{gugun} {category}",
+    "guAll": "{gugun} 全業種",
+    "nationCategory": "全国 {category}",
+    "nationAll": "全国 全業種",
+    "place": "<n></n>位 <muted>/ {total}店</muted>",
+    "above": "すぐ上のショップ",
+    "below": "すぐ下のショップ",
+    "neighborRank": "{rank}位",
+    "neighborReviews": "レビュー{count}件",
+    "footnote": "レビューが多い順です。売上や技術の順ではありません"
+  },
+  "top": {
+    "title": "{gugun}の1位は<br></br><em>{name}</em>です",
+    "sub": "レビューが最も多いショップです。",
+    "reviews": "レビュー数",
+    "topShop": "1位のショップ",
+    "ourShop": "うちのショップ",
+    "count": "{count}件",
+    "price": "{service}の価格",
+    "topPrice": "1位のショップ {price}ウォン",
+    "ourPrice": "うちのショップ {price}ウォン",
+    "posting": "インスタの投稿間隔",
+    "topPosting": "1位のショップ {days}日ごと",
+    "ourPosting": "うちのショップ {days}日ごと",
+    "ourPostingNone": "うちのショップ —",
+    "footnote": "公開された数字を並べたものです。うまくいく理由を意味するものではありません"
   }
 }

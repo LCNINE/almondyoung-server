@@ -7,7 +7,10 @@
     "toStart": "처음으로",
     "toPick": "샵 다시 고르기",
     "toResult": "결과로 돌아가기",
-    "locked": "멤버십 회원만 볼 수 있어요"
+    "locked": "멤버십 회원만 볼 수 있어요",
+    "changeShop": "샵 바꾸기",
+    "maskedRank": "가려진 등수",
+    "rankedAt": "등수는 {month}월 {day}일에 셌어요"
   },
   "main": {
     "title": "우리 샵 이름을<br></br>알려 주세요",
@@ -39,5 +42,97 @@
     "sub": "잠시 뒤 다시 눌러 주세요. 샵 정보는 그대로 있어요.",
     "countdown": "{seconds}초 뒤에 다시 누를 수 있어요",
     "retry": "다시 시도"
+  },
+  "loading": {
+    "title": "{name}<br></br>자료를 가져오고 있어요",
+    "titleNoName": "자료를 가져오고 있어요",
+    "sub": "잠깐이면 돼요."
+  },
+  "confirm": {
+    "title": "지금 열면<br></br>전액 환불이 끝나요",
+    "sub": "전액 환불 기간이 {days}일 남았어요.",
+    "later": "나중에 볼게요",
+    "now": "지금 볼게요"
+  },
+  "masked": {
+    "scope": "{gugun} {category} 샵 {total}곳 중",
+    "rank": "<mark>?</mark>등",
+    "memberHint": "멤버십 회원은 등수를 볼 수 있어요",
+    "rowRank": "등수 자세히 보기",
+    "rowTop": "{gugun} 1등 샵",
+    "rowTopNoArea": "동네 1등 샵",
+    "rowPrice": "우리 샵 가격",
+    "rowArea": "우리 동네 소식",
+    "footnote": "인터넷에 공개된 정보로 계산했어요"
+  },
+  "lock": {
+    "title": "등수는 멤버십 회원만<br></br>볼 수 있어요",
+    "sub": "가입하면 이런 걸 볼 수 있어요.",
+    "check1": "우리 샵이 동네에서 몇 등인지",
+    "check2": "내 가격이 동네 보통 가격보다 싼지 비싼지",
+    "check3": "바로 위에 있는 샵이 어디인지",
+    "refund": "등수를 한 번 보면 결제 후 7일 안이어도 전액 환불이 안 돼요.",
+    "join": "멤버십 가입하고 보기"
+  },
+  "result": {
+    "scope": "{gugun} {category} 샵 {total}곳 중",
+    "rank": "<n></n>등",
+    "onlyShop": "{gugun}에 {category} 샵은<br></br><em>우리 샵뿐</em>이에요",
+    "noRank": "아직 등수가 없어요",
+    "noRankHint": "리뷰가 생기면 등수를 알려 드려요",
+    "reviewUp": "{month}월 {day}일보다 리뷰가 {delta}개 늘었어요",
+    "reviewSame": "{month}월 {day}일과 리뷰 수가 같아요",
+    "reviewDown": "{month}월 {day}일보다 리뷰가 {delta}개 줄었어요",
+    "rowRank": "등수 자세히 보기",
+    "rowRankRanked": "리뷰 {count}개만 더 받으면 {rank}등이에요",
+    "rowRankFirst": "2등보다 리뷰가 {count}개 많아요",
+    "rowTop": "{gugun} 1등 샵",
+    "rowTopNoArea": "동네 1등 샵",
+    "rowTopSub": "{name} · 리뷰 {count}개",
+    "rowTopMine": "우리 샵이 동네 1등이에요",
+    "rowPrice": "우리 샵 가격",
+    "rowPriceCheaper": "{service} {price}원 · 보통보다 {gap}원 싸요",
+    "rowPricePricier": "{service} {price}원 · 보통보다 {gap}원 비싸요",
+    "rowPriceSame": "{service} {price}원 · 보통 가격과 같아요",
+    "rowPriceOnly": "{service} {price}원",
+    "rowPriceNone": "가격이 아직 올라오지 않았어요",
+    "rowArea": "우리 동네 소식",
+    "rowAreaLess": "{category} 샵이 덜 붐비는 편이에요",
+    "rowAreaAverage": "{category} 샵이 평균쯤이에요",
+    "rowAreaMore": "{category} 샵이 붐비는 편이에요",
+    "rowAreaQuarter": "석 달 동안 {opened}곳 생기고 {closed}곳 닫았어요",
+    "rowAreaQuiet": "석 달 동안 바뀐 곳이 없어요"
+  },
+  "rank": {
+    "titleRanked": "리뷰 <em><n></n>개</em>만 더 받으면<br></br>{rank}등이에요",
+    "titleFirst": "{gugun}에서<br></br><em>1등</em>이에요",
+    "subReviews": "지금 우리 샵 리뷰는 {count}개예요.",
+    "subFirst": "2등 샵보다 리뷰가 {count}개 많아요.",
+    "guCategory": "{gugun} {category}",
+    "guAll": "{gugun} 모든 업종",
+    "nationCategory": "전국 {category}",
+    "nationAll": "전국 모든 업종",
+    "place": "<n></n>등 <muted>/ {total}곳</muted>",
+    "above": "바로 위에 있는 샵",
+    "below": "바로 아래 있는 샵",
+    "neighborRank": "{rank}등",
+    "neighborReviews": "리뷰 {count}개",
+    "footnote": "리뷰가 많은 순서예요. 매출이나 실력 순서가 아니에요"
+  },
+  "top": {
+    "title": "{gugun} 1등은<br></br><em>{name}</em>이에요",
+    "sub": "리뷰가 가장 많은 샵이에요.",
+    "reviews": "리뷰 수",
+    "topShop": "1등 샵",
+    "ourShop": "우리 샵",
+    "count": "{count}개",
+    "price": "{service} 가격",
+    "topPrice": "1등 샵 {price}원",
+    "ourPrice": "우리 샵 {price}원",
+    "posting": "인스타 올리는 간격",
+    "topPosting": "1등 샵 {days}일마다",
+    "ourPosting": "우리 샵 {days}일마다",
+    "ourPostingNone": "우리 샵 —",
+    "footnote": "공개된 숫자를 나란히 놓은 거예요. 잘되는 이유를 뜻하지는 않아요"
   }
 }

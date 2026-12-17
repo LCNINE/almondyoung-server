@@ -7,7 +7,10 @@
     "toStart": "Start over",
     "toPick": "Pick a shop again",
     "toResult": "Back to results",
-    "locked": "Members only"
+    "locked": "Members only",
+    "changeShop": "Change shop",
+    "maskedRank": "Hidden rank",
+    "rankedAt": "Ranks counted on {month}/{day}"
   },
   "main": {
     "title": "What is your<br></br>shop called?",
@@ -39,5 +42,97 @@
     "sub": "Please try again shortly. Your shop details are kept.",
     "countdown": "You can try again in {seconds}s",
     "retry": "Try again"
+  },
+  "loading": {
+    "title": "{name}<br></br>Loading the data",
+    "titleNoName": "Loading the data",
+    "sub": "This will only take a moment."
+  },
+  "confirm": {
+    "title": "Opening this now<br></br>ends your full refund",
+    "sub": "{days} days left in your full refund period.",
+    "later": "Later",
+    "now": "View now"
+  },
+  "masked": {
+    "scope": "Among {total} {category} shops in {gugun}",
+    "rank": "No. <mark>?</mark>",
+    "memberHint": "Members can see the rank",
+    "rowRank": "Rank details",
+    "rowTop": "No. 1 shop in {gugun}",
+    "rowTopNoArea": "No. 1 shop nearby",
+    "rowPrice": "Our prices",
+    "rowArea": "Neighborhood news",
+    "footnote": "Calculated from information published online"
+  },
+  "lock": {
+    "title": "Only members<br></br>can see the rank",
+    "sub": "Here's what you get when you join.",
+    "check1": "Where your shop ranks in the area",
+    "check2": "Whether your price is below or above the usual local price",
+    "check3": "Which shop is right above you",
+    "refund": "Once you view the rank, a full refund is no longer available, even within 7 days of payment.",
+    "join": "Join membership to see it"
+  },
+  "result": {
+    "scope": "Among {total} {category} shops in {gugun}",
+    "rank": "No. <n></n>",
+    "onlyShop": "Yours is the<br></br><em>only {category} shop</em> in {gugun}",
+    "noRank": "No rank yet",
+    "noRankHint": "We'll show your rank once you have reviews",
+    "reviewUp": "{delta} more reviews than on {month}/{day}",
+    "reviewSame": "Same number of reviews as on {month}/{day}",
+    "reviewDown": "{delta} fewer reviews than on {month}/{day}",
+    "rowRank": "Rank details",
+    "rowRankRanked": "Just {count} more reviews to reach No. {rank}",
+    "rowRankFirst": "{count} more reviews than No. 2",
+    "rowTop": "No. 1 shop in {gugun}",
+    "rowTopNoArea": "No. 1 shop nearby",
+    "rowTopSub": "{name} · {count} reviews",
+    "rowTopMine": "Your shop is No. 1 in the area",
+    "rowPrice": "Our prices",
+    "rowPriceCheaper": "{service} {price} won · {gap} won below usual",
+    "rowPricePricier": "{service} {price} won · {gap} won above usual",
+    "rowPriceSame": "{service} {price} won · same as usual",
+    "rowPriceOnly": "{service} {price} won",
+    "rowPriceNone": "No prices listed yet",
+    "rowArea": "Neighborhood news",
+    "rowAreaLess": "{category} shops are less crowded here",
+    "rowAreaAverage": "{category} shops are about average here",
+    "rowAreaMore": "{category} shops are crowded here",
+    "rowAreaQuarter": "In three months, {opened} opened and {closed} closed",
+    "rowAreaQuiet": "No openings or closings in three months"
+  },
+  "rank": {
+    "titleRanked": "Just <em><n></n> more reviews</em><br></br>to reach No. {rank}",
+    "titleFirst": "You're <em>No. 1</em><br></br>in {gugun}",
+    "subReviews": "Your shop has {count} reviews now.",
+    "subFirst": "{count} more reviews than the No. 2 shop.",
+    "guCategory": "{category} in {gugun}",
+    "guAll": "All categories in {gugun}",
+    "nationCategory": "{category} nationwide",
+    "nationAll": "All categories nationwide",
+    "place": "No. <n></n> <muted>/ {total} shops</muted>",
+    "above": "Shops right above you",
+    "below": "Shops right below you",
+    "neighborRank": "No. {rank}",
+    "neighborReviews": "{count} reviews",
+    "footnote": "Ordered by number of reviews, not by sales or skill"
+  },
+  "top": {
+    "title": "No. 1 in {gugun} is<br></br><em>{name}</em>",
+    "sub": "The shop with the most reviews.",
+    "reviews": "Reviews",
+    "topShop": "No. 1 shop",
+    "ourShop": "Your shop",
+    "count": "{count}",
+    "price": "{service} price",
+    "topPrice": "No. 1 shop {price} won",
+    "ourPrice": "Your shop {price} won",
+    "posting": "Instagram posting interval",
+    "topPosting": "No. 1 shop every {days} days",
+    "ourPosting": "Your shop every {days} days",
+    "ourPostingNone": "Your shop —",
+    "footnote": "These are public numbers side by side. They don't explain why a shop does well"
   }
 }
