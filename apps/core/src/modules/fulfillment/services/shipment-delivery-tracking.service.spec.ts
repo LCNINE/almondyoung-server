@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-return */
-import { ConflictException } from '@nestjs/common';
+import { ArgumentsHost, ConflictException } from '@nestjs/common';
+import { GlobalExceptionFilter } from '@app/shared';
 import { wmsTables } from '../../inventory/schema/inventory.schema';
 import { ShipmentDeliveryTrackingService } from './shipment-delivery-tracking.service';
 
@@ -81,6 +82,7 @@ const attempt = {
   shipmentId,
   attemptNo: 2,
   status: 'dispatched',
+  kind: 'warehouse',
   idempotencyKey: 'dispatch-command-2',
   invoiceId: '44444444-4444-4444-8444-444444444444',
   stockJournalId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
@@ -94,6 +96,51 @@ const attempt = {
 };
 
 describe('ShipmentDeliveryTrackingService', () => {
+  it('공급처 발송 시도에는 배송완료 추적을 기록하지 않고 상자 상태를 그대로 둔다', async () => {
+    const { service, tx, shipmentReservations, updates, insertedValues } = makeHarness([
+      [],
+      [{ shipmentId, kind: 'supplier' }],
+    ]);
+
+    const error = await service
+      .recordProviderEvent(attemptId, {
+        providerEventId: 'supplier-delivered',
+        status: 'delivered',
+        occurredAt,
+      })
+      .catch((caught: unknown) => caught);
+    expect(error).toMatchObject({
+      status: 409,
+      response: {
+        code: 'SUPPLIER_TRACKING_UNSUPPORTED',
+        message: '공급처 발송 상자는 배송 추적을 기록할 수 없습니다.',
+      },
+    });
+
+    let response: unknown;
+    const reply = {
+      status: () => reply,
+      send: (body: unknown) => {
+        response = body;
+      },
+    };
+    const host = {
+      switchToHttp: () => ({
+        getResponse: () => reply,
+        getRequest: () => ({ method: 'POST', url: '/tracking-events' }),
+      }),
+    } as ArgumentsHost;
+    new GlobalExceptionFilter().catch(error, host);
+    expect(response).toMatchObject({
+      code: 'SUPPLIER_TRACKING_UNSUPPORTED',
+      message: '공급처 발송 상자는 배송 추적을 기록할 수 없습니다.',
+    });
+
+    expect(tx.execute).not.toHaveBeenCalled();
+    expect(shipmentReservations.lockShipmentGraphForDispatch).not.toHaveBeenCalled();
+    expect(updates).toHaveLength(0);
+    expect(insertedValues).toHaveLength(0);
+  });
   it('records delivery for the referenced attempt, emits attempt event, and never mutates FO state', async () => {
     const { service, tx, outbox, workflowGate, shipmentReservations, updates, insertedValues } = makeHarness(
       [

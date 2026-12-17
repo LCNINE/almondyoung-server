@@ -37,7 +37,13 @@ function mockClaimable(parcels: Array<{ salesOrderLineId: string; claimable: num
 }
 
 function mockPhase(over: Partial<OrderFulfillmentPhase> = {}) {
-  const phase: OrderFulfillmentPhase = { adminPhase: 'preparing', storePhase: 'preparing', anyShipped: false, ...over };
+  const phase: OrderFulfillmentPhase = {
+    adminPhase: 'preparing',
+    storePhase: 'preparing',
+    anyShipped: false,
+    hasForwarded: false,
+    ...over,
+  };
   readPhases.mockImplementation((_db, ids) => Promise.resolve(new Map(ids.map((id) => [id, phase]))));
 }
 
@@ -467,6 +473,16 @@ describe('StoreSalesOrdersService', () => {
       });
       await expect(service.cancelRequestByChannelOrder(CHANNEL_ORDER_ID, CUSTOMER_ID, {})).rejects.toThrow(
         '이미 출고된 주문은 취소할 수 없습니다.',
+      );
+      expect(cancelRequestsMock.request).not.toHaveBeenCalled();
+    });
+
+    it('공급처에 넘기기만 한 주문도 고객 직접 취소를 막는다', async () => {
+      const { service, cancelRequestsMock } = makeContext({
+        phase: { storePhase: 'preparing', anyShipped: false, hasForwarded: true },
+      });
+      await expect(service.cancelRequestByChannelOrder(CHANNEL_ORDER_ID, CUSTOMER_ID, {})).rejects.toThrow(
+        '공급처에서 상품을 준비하고 있어 직접 취소할 수 없습니다.',
       );
       expect(cancelRequestsMock.request).not.toHaveBeenCalled();
     });
@@ -1463,15 +1479,16 @@ describe('StoreSalesOrdersService', () => {
         expect(r.cancelUnavailableReason).toBe('already_processing');
       });
       it('넘긴 입점사 상자 → 취소 버튼 없음', async () => {
-        // 사다리: 'forwarded drop-ship moves but is not shipped'
+        // 사다리: 'forwarded drop-ship is preparing and not shipped'
         const { service } = makeContext({
           fos: [{ status: 'ready' }],
           supplierShipments: [{ status: 'draft', supplierHandoffId: 'ho-1' }],
-          phase: shipping,
+          phase: { storePhase: 'preparing', anyShipped: false, hasForwarded: true },
         });
         const r = await service.getActionsByChannelOrder(CHANNEL_ORDER_ID, CUSTOMER_ID);
         expect(r.availableActions).not.toContain('cancel');
-        expect(r.shipmentProgress).toEqual({ total: 1, shipped: 1, delivered: 0 });
+        expect(r.cancelUnavailableReason).toBe('already_processing');
+        expect(r.shipmentProgress).toEqual({ total: 1, shipped: 0, delivered: 0 });
       });
       it('발송된 입점사 상자 → 진행 요약 배송완료', async () => {
         // 사다리: 'completed drop-ship shows delivered'
@@ -1484,7 +1501,7 @@ describe('StoreSalesOrdersService', () => {
         expect(r.cancelUnavailableReason).toBe('already_shipped');
         expect(r.shipmentProgress).toEqual({ total: 1, shipped: 1, delivered: 1 });
       });
-      it('입점사 상자 pending·forwarded·shipped + 창고 상자 delivered → {4,3,2}, 입점사 상자는 창고 상자 목록에 없다', async () => {
+      it('입점사 상자 pending·forwarded·shipped + 창고 상자 delivered → {4,2,2}, 입점사 상자는 창고 상자 목록에 없다', async () => {
         // 통합: order-fulfillment-phase.integration.spec.ts 'customer progress counts supplier boxes once by their stage'
         const { service, executedSql } = makeContext({
           fos: [{ status: 'partially_shipped' }],
@@ -1497,7 +1514,7 @@ describe('StoreSalesOrdersService', () => {
           phase: shipping,
         });
         const r = await service.getActionsByChannelOrder(CHANNEL_ORDER_ID, CUSTOMER_ID);
-        expect(r.shipmentProgress).toEqual({ total: 4, shipped: 3, delivered: 2 });
+        expect(r.shipmentProgress).toEqual({ total: 4, shipped: 2, delivered: 2 });
         expect(executedSql.filter((q) => q.includes('s.warehouse_id IS NOT NULL'))).toHaveLength(1);
         expect(executedSql.filter((q) => q.includes('s.supplier_id IS NOT NULL'))).toHaveLength(1);
       });

@@ -4,6 +4,7 @@ const open: SelfCancelFacts = {
   orderStatus: 'confirmed',
   salesChannel: 'medusa',
   anyShipped: false,
+  hasForwarded: false,
   pickingStarted: false,
   hasRecoveryBox: false,
 };
@@ -12,6 +13,7 @@ const blocked: SelfCancelFacts = {
   orderStatus: 'cancelled',
   salesChannel: 'naver',
   anyShipped: true,
+  hasForwarded: false,
   pickingStarted: true,
   hasRecoveryBox: true,
 };
@@ -63,6 +65,22 @@ describe('selfCancelBlock', () => {
     ['복구 중 상자', { hasRecoveryBox: true }, 'already_processing'],
   ])('%s 하나만 켜면 그 사유다', async (_name, patch, reason) => {
     expect((await selfCancelBlock({ ...open, ...patch }, notDownloaded))?.reason).toBe(reason);
+  });
+
+  it('공급처에 넘기기만 한 주문은 고객 취소를 막되 출고됐다고 말하지 않는다', async () => {
+    expect(await selfCancelBlock({ ...open, hasForwarded: true }, notDownloaded)).toEqual({
+      reason: 'already_processing',
+      message: '공급처에서 상품을 준비하고 있어 직접 취소할 수 없습니다. 고객센터로 문의해 주세요.',
+    });
+  });
+
+  it('실제로 나간 상자가 있으면 출고 사유가 이기고 외부몰은 채널 안내가 이긴다', async () => {
+    expect((await selfCancelBlock({ ...open, anyShipped: true, hasForwarded: true }, notDownloaded))?.reason).toBe(
+      'already_shipped',
+    );
+    expect((await selfCancelBlock({ ...open, salesChannel: 'naver', hasForwarded: true }, notDownloaded))?.reason).toBe(
+      'channel_order',
+    );
   });
 
   it('복구 중 상자는 피킹 시작과 같은 사유지만 문구가 따로다', async () => {
