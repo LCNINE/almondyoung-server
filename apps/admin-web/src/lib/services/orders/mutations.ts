@@ -882,6 +882,15 @@ export const useShipHold = () => {
       invalidateShipment(queryClient, shipmentId);
       queryClient.invalidateQueries({ queryKey: ['sales-orders'] });
     },
+    onError: (error) => {
+      const status = parseServerError(error).status;
+      if (status === 400 || status === 403 || status === 404) return;
+
+      // 응답 유실이나 경합 뒤에는 주문 작업 현황을 다시 읽는다.
+      void queryClient.invalidateQueries({
+        queryKey: ['sales-orders', 'work-view'],
+      });
+    },
   });
 };
 useShipHold.permission = [

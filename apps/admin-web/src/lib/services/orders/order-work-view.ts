@@ -21,6 +21,7 @@ export function useOrderWorkView(
   options: {
     /** 주문 목록(useSalesOrderRows)이 같은 키에 넣어 준다 — 넣어 둔 값이 있으면 따로 읽지 않는다 */
     seededByList?: boolean;
+    enabled?: boolean;
   } = {}
 ) {
   const queryClient = useQueryClient();
@@ -32,7 +33,7 @@ export function useOrderWorkView(
   const query = useQuery({
     queryKey: key,
     queryFn: () => orderWorkViewClient.batch(salesOrderIds),
-    enabled: salesOrderIds.length > 0 && !seeded,
+    enabled: salesOrderIds.length > 0 && !seeded && (options.enabled ?? true),
     staleTime: 30 * 1000,
     placeholderData: keepPreviousData,
     select: (orders) =>
@@ -44,6 +45,7 @@ export function useOrderWorkView(
     // 앞 페이지 값을 잠시 보여 주는 동안은 그 값으로 명령을 보내지 않는다
     ready: query.isSuccess && !query.isPlaceholderData,
     failed: query.isError,
+    refreshing: query.isFetching,
     refetch: query.refetch,
   };
 }
