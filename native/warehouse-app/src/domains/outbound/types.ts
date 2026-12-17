@@ -133,6 +133,11 @@ export interface ForceSimpleOutboundInput {
   idempotencyKey: string;
 }
 
+export interface ResetSimpleOutboundInput {
+  shipmentId: string;
+  idempotencyKey: string;
+}
+
 export interface OutboundSourceLine {
   shipmentLineId: string;
   skuId: string;

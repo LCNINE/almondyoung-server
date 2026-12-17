@@ -17,7 +17,11 @@ describe('SimpleOutboundController', () => {
   };
 
   function build() {
-    const service = { scan: jest.fn().mockResolvedValue(state), forceComplete: jest.fn().mockResolvedValue(state) };
+    const service = {
+      scan: jest.fn().mockResolvedValue(state),
+      forceComplete: jest.fn().mockResolvedValue(state),
+      reset: jest.fn().mockResolvedValue(state),
+    };
     const reader = { byTrackingNo: jest.fn().mockResolvedValue({ shipmentId: 's-1' }) };
     return {
       service,
@@ -56,6 +60,27 @@ describe('SimpleOutboundController', () => {
     await expect(controller.scan('s-1', { barcode: '8801', quantity: 1 }, 'key-1', undefined)).rejects.toBeInstanceOf(
       UnauthorizedException,
     );
+  });
+
+  it('스캔목록 삭제는 actor·idempotencyKey 를 채워 서비스에 위임한다', async () => {
+    const { service, controller } = build();
+    await controller.reset('s-1', 'key-9', { userId: 'u-1', roles: ['warehouse'] });
+
+    expect(service.reset).toHaveBeenCalledWith('s-1', {
+      actor: { id: 'u-1', roles: ['warehouse'] },
+      idempotencyKey: 'key-9',
+    });
+  });
+
+  it('스캔목록 삭제도 Idempotency-Key 가 없으면 400 이고 작업 권한을 요구한다', async () => {
+    const { controller } = build();
+    await expect(controller.reset('s-1', undefined, { userId: 'u-1', roles: [] })).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+
+    expect(Reflect.getMetadata(REQUIRED_PERMISSIONS_KEY, SimpleOutboundController.prototype.reset)).toEqual([
+      'fulfillment.warehouse.operate',
+    ]);
   });
 
   it('trackingNo 없이 조회하면 400 이다', async () => {

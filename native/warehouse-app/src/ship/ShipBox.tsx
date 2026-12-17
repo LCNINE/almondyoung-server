@@ -20,6 +20,8 @@ export interface ShipBoxHandle {
   accept(code: string): boolean;
   blockedMessage(): string;
   forceOut(): boolean;
+  /** 스캔목록 삭제. 받을 수 없으면 바로 'blocked' */
+  reset(): Promise<'done' | 'failed' | 'blocked'>;
   settle(): Promise<SettleOutcome>;
 }
 
@@ -33,6 +35,7 @@ export function ShipBox({
   canAutoForce,
   eventsFor,
   onHandle,
+  onScanned,
 }: {
   box: ShipmentByWaybill;
   seq: number;
@@ -41,6 +44,7 @@ export function ShipBox({
   canAutoForce(): boolean;
   eventsFor(seq: number): InspectionBoxEvents;
   onHandle(handle: ShipBoxHandle | null, shipmentId: string): void;
+  onScanned(scanned: number): void;
 }) {
   const events = useMemo(() => eventsFor(seq), [eventsFor, seq]);
   const work = useInspectionBox(box, events);
@@ -59,6 +63,11 @@ export function ShipBox({
           void workRef.current.forceOut();
 
           return true;
+        },
+        reset: async () => {
+          if (!workRef.current.idle) return 'blocked';
+
+          return (await workRef.current.reset()) ? 'done' : 'failed';
         },
         settle: () => workRef.current.settle(),
       },
@@ -86,6 +95,8 @@ export function ShipBox({
   const rows = inspectionRows(box.lines, work.progress);
   const totals = inspectionTotals(rows);
   const split = splitShareLines(box.split);
+
+  useEffect(() => onScanned(totals.scanned), [onScanned, totals.scanned]);
 
   return (
     <>

@@ -19,6 +19,7 @@ import {
 } from '../../domains/outbound/inspection';
 import {
   useForceSimpleOutbound,
+  useResetSimpleOutbound,
   useSimpleOutboundScan,
 } from '../../domains/outbound/mutations';
 import type {
@@ -94,6 +95,7 @@ export function useInspectionBox(
 ) {
   const scan = useSimpleOutboundScan();
   const force = useForceSimpleOutbound();
+  const resetScans = useResetSimpleOutbound();
   const eventsRef = useRef(events);
   eventsRef.current = events;
   const [progress, setProgress] = useState<SimpleOutboundLineProgress[]>(() =>
@@ -110,6 +112,7 @@ export function useInspectionBox(
   const shipped = useRef(false);
   // 강제출고를 보낸 그 렌더에서도 내려놓기를 막는다 — force.isPending 은 다음 렌더에야 바뀐다
   const forcing = useRef(0);
+  const resetting = useRef(0);
 
   /** 서버 응답을 그린다. 출고됐으면 알리고 true */
   const apply = (
@@ -186,7 +189,11 @@ export function useInspectionBox(
   );
   const areaRestoring = useWorkAreaRestoring();
   const intakeBlocked =
-    !queue.ready || !!queue.error() || areaBlocked || force.isPending;
+    !queue.ready ||
+    !!queue.error() ||
+    areaBlocked ||
+    force.isPending ||
+    resetScans.isPending;
   const otherWork = useOtherWorkName();
 
   // 이 박스에 남은 결과 모름 — 박스만 막고, 내려놓기·전환은 허용한다(스캔은 저장돼 있고 같은 키로 다시 맞춘다)
@@ -294,7 +301,8 @@ export function useInspectionBox(
         queue.ready &&
         !queue.error() &&
         queue.size() === 0 &&
-        !force.isPending;
+        !force.isPending &&
+        !resetScans.isPending;
       return otherWork && onlyOtherWork && !shipped.current
         ? otherWorkMessage(otherWork)
         : INTAKE_BLOCKED_MESSAGE;
@@ -308,7 +316,8 @@ export function useInspectionBox(
       if (
         queue.error() ||
         (boxBlocked && !areaRestoring) ||
-        forcing.current > 0
+        forcing.current > 0 ||
+        resetting.current > 0
       )
         return Promise.reject(new Error(UNCERTAIN_SCAN_MESSAGE));
       if (!queue.ready || areaRestoring)
@@ -343,6 +352,27 @@ export function useInspectionBox(
         eventsRef.current.onRejected(errorMessage(error, 'outbound'), null);
       } finally {
         forcing.current -= 1;
+      }
+    },
+    /** 스캔목록 삭제 — 이 상자에 찍은 상품을 전부 제자리로 되돌린다. 실패는 onRejected 로 알리고 false */
+    async reset(): Promise<boolean> {
+      resetting.current += 1;
+      try {
+        apply(
+          await resetScans.mutateAsync({
+            shipmentId: box.shipmentId,
+            idempotencyKey: crypto.randomUUID(),
+          })
+        );
+        setLastScan(null);
+
+        return true;
+      } catch (error) {
+        eventsRef.current.onRejected(errorMessage(error, 'outbound'), null);
+
+        return false;
+      } finally {
+        resetting.current -= 1;
       }
     },
   };

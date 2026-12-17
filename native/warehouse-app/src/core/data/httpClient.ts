@@ -54,8 +54,12 @@ export const SAVE_POINT_OUTBOUND_ROUTES = [
   'location-outbound-scans',
   'location-outbound-forces',
 ] as const;
+/** 같은 저장점 안에서 처리하지만 거절을 관리자 화면에 남기지 않는 출고 경로 — 관리자 손이 필요한 거절이 없다. */
+export const UNRECORDED_SAVE_POINT_OUTBOUND_ROUTES = [
+  'simple-outbound-resets',
+] as const;
 const savePointOutboundPath = new RegExp(
-  `^/shipments/[^/]+/(${SAVE_POINT_OUTBOUND_ROUTES.join('|')})$`
+  `^/shipments/[^/]+/(${[...SAVE_POINT_OUTBOUND_ROUTES, ...UNRECORDED_SAVE_POINT_OUTBOUND_ROUTES].join('|')})$`
 );
 /** 저장점에 들어가기 전에 나는 409 — 같은 키의 앞 요청이 남긴 것이 있을 수 있다. */
 const SAVE_POINT_UNSETTLED_CODES = [
