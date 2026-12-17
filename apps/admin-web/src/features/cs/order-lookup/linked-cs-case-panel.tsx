@@ -58,7 +58,15 @@ export function LinkedCsCasePanel({
               className="rounded-md border border-gray-300 px-3 py-1 text-sm hover:bg-gray-50 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 aria-pressed:border-primary"
               onClick={() => setSelectedId(id)}
             >
-              CS 건 {index + 1}
+              {detail.data?.id === id
+                ? detail.data.subject
+                : `CS 건 ${index + 1}`}
+              {detail.data?.id === id &&
+                ['high', 'urgent'].includes(detail.data.priority) && (
+                  <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-900">
+                    중요
+                  </span>
+                )}
             </button>
           ))}
         </div>

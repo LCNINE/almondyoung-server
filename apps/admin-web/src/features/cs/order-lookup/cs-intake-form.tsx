@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Can } from '@/components/auth/can';
-import { useCan } from '@/hooks/use-permission';
+import { useCan, useCanRun } from '@/hooks/use-permission';
 import { useMe } from '@/lib/services/auth/queries';
 import { useCreateCsIntake } from '@/lib/services/cs-intakes/mutations';
 import type { CsIntakeResult } from './cs-intake.client';
@@ -68,6 +68,7 @@ export function CsIntakeForm({
 }) {
   const me = useMe();
   const canReadCase = useCan(['cs.inquiry.read']);
+  const canWriteCase = useCanRun(useCreateCsIntake);
   const canCheckLinked = canReadCase.status === 'ready' && canReadCase.allowed;
   const create = useCreateCsIntake();
   const [draft, setDraft] = useState<CsIntakeDraft | null>(null);
@@ -103,7 +104,17 @@ export function CsIntakeForm({
 
   const start = () => {
     if (!userId) return;
-    updateDraft(newDraft(userId, orderId));
+    const next = activeDraft
+      ? {
+          ...activeDraft,
+          intakeId: crypto.randomUUID(),
+          initialStatus: null,
+          createdAt: Date.now(),
+          outcomeUnknown: false,
+        }
+      : newDraft(userId, orderId);
+
+    updateDraft(next);
     setMessage('');
     setSaved(null);
     setConflict(false);
@@ -265,6 +276,8 @@ export function CsIntakeForm({
     }
   };
 
+  if (canWriteCase.status !== 'ready' || !canWriteCase.allowed) return null;
+
   return (
     <section
       aria-label="주문 상담 접수"
@@ -394,6 +407,12 @@ export function CsIntakeForm({
               처리 상태를 선택해야 저장할 수 있습니다.
             </p>
           )}
+          {activeDraft.outcomeUnknown && (
+            <p className="text-xs text-amber-700">
+              저장 결과를 알 수 없어 입력이 잠겼습니다. 같은 접수 ID로 다시
+              확인해 주세요.
+            </p>
+          )}
           <Can
             run={useCreateCsIntake}
             fallback={
@@ -406,7 +425,7 @@ export function CsIntakeForm({
             {activeDraft.outcomeUnknown ? (
               <button
                 type="button"
-                className="rounded-md border px-3 py-1 text-sm"
+                className="rounded-md border px-3 py-1 text-sm disabled:cursor-not-allowed disabled:border-gray-200 disabled:bg-gray-100 disabled:text-gray-400"
                 disabled={sending || create.isPending || conflict}
                 onClick={() => void retryUnknown()}
               >
@@ -415,7 +434,7 @@ export function CsIntakeForm({
             ) : (
               <button
                 type="button"
-                className="rounded-md border px-3 py-1 text-sm"
+                className="rounded-md border px-3 py-1 text-sm disabled:cursor-not-allowed disabled:border-gray-200 disabled:bg-gray-100 disabled:text-gray-400"
                 disabled={
                   !activeDraft.initialStatus ||
                   !activeDraft.subject.trim() ||
@@ -447,8 +466,8 @@ export function CsIntakeForm({
                 </button>
               ) : (
                 <p className="text-xs text-amber-700">
-                  CS 건 조회 권한이 있는 담당자에게 접수 ID와 확인을 넘겨
-                  주세요.
+                  CS 건 읽기 권한이 있는 담당자가 확인할 수 있습니다. 접수 ID를
+                  전달해 주세요.
                 </p>
               )}
               {checkedLinked && canCheckLinked && (
@@ -491,7 +510,7 @@ export function CsIntakeForm({
               연결된 CS 건 다시 확인
             </button>
           ) : (
-            <p>상세 조회 권한이 있는 담당자에게 이어 주세요.</p>
+            <p>CS 건 읽기 권한이 있는 담당자가 확인할 수 있습니다.</p>
           )}
         </div>
       )}

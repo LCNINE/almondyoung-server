@@ -30,6 +30,7 @@ it('주문에서 확인된 CS 건을 고를 때만 상세를 읽고 주문을 �
     status: 'pending',
     subject: '배송지 확인',
     description: null,
+    priority: 'high',
   });
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -45,7 +46,11 @@ it('주문에서 확인된 CS 건을 고를 때만 상세를 읽고 주문을 �
 
   expect(mockGetCsCaseBrief).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'CS 건 1' }));
-  expect(await screen.findByText('배송지 확인')).toBeTruthy();
+  expect((await screen.findAllByText('배송지 확인')).length).toBeGreaterThan(0);
+  expect(
+    screen.getByRole('button', { name: /배송지 확인.*중요/ })
+  ).toBeTruthy();
+  expect(screen.getByText('중요')).toBeTruthy();
   expect(screen.getByText('상태: 대기')).toBeTruthy();
   expect(mockGetCsCaseBrief).toHaveBeenCalledWith('case-a');
   expect(view.container.textContent).not.toContain('case-a');
@@ -59,7 +64,9 @@ it('주문에서 확인된 CS 건을 고를 때만 상세를 읽고 주문을 �
     </QueryClientProvider>
   );
 
-  await waitFor(() => expect(screen.queryByText('배송지 확인')).toBeNull());
+  await waitFor(() =>
+    expect(screen.queryAllByText('배송지 확인')).toHaveLength(0)
+  );
   expect(mockGetCsCaseBrief).toHaveBeenCalledTimes(1);
 });
 
@@ -71,6 +78,7 @@ it('연결된 CS 건 조회 실패 뒤 같은 건을 다시 읽을 수 있다', 
       status: 'open',
       subject: '처리 확인',
       description: null,
+      priority: 'normal',
     });
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -88,7 +96,7 @@ it('연결된 CS 건 조회 실패 뒤 같은 건을 다시 읽을 수 있다', 
   fireEvent.click(screen.getByRole('button', { name: 'CS 건 1' }));
   fireEvent.click(await screen.findByRole('button', { name: '다시 시도' }));
 
-  expect(await screen.findByText('처리 확인')).toBeTruthy();
+  expect((await screen.findAllByText('처리 확인')).length).toBeGreaterThan(0);
   expect(mockGetCsCaseBrief).toHaveBeenCalledTimes(2);
 });
 
@@ -116,6 +124,7 @@ it('새 접수 성공 후 주문 연결 건이 확인되면 해당 CS 건을 자
     status: 'closed',
     subject: '처리 완료',
     description: null,
+    priority: 'normal',
   });
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -131,6 +140,6 @@ it('새 접수 성공 후 주문 연결 건이 확인되면 해당 CS 건을 자
     </QueryClientProvider>
   );
 
-  expect(await screen.findByText('처리 완료')).toBeTruthy();
+  expect((await screen.findAllByText('처리 완료')).length).toBeGreaterThan(0);
   expect(mockGetCsCaseBrief).toHaveBeenCalledWith('case-new');
 });
