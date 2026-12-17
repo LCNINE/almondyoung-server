@@ -75,6 +75,12 @@ import { NumberKeypad } from '../ui/NumberKeypad';
 import { WorkFrame, WorkSentence } from '../ui/WorkFrame';
 import { InspectionDoneCard, PoInspectionScreen } from './PoInspectionScreen';
 import { PO_RECEIVE_ACTIONS } from './poReceiveActions';
+import {
+  RowCount,
+  WORK_LIST,
+  WorkListHead,
+  workRowClass,
+} from '../ui/WorkList';
 
 const KEY_HINTS: readonly KeyHint[] = [
   { keys: '↑↓', label: '상품 고르기' },
@@ -865,29 +871,13 @@ function PoLines({
   onSelect(skuId: string): void;
 }) {
   return (
-    <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-[#e4e4e7] bg-white">
-      <div className="flex shrink-0 items-end justify-between gap-3 border-b border-[#e4e4e7] px-[22px] py-4">
-        <h3 className="text-[15px] font-semibold text-[#3f3f46]">
-          이 발주로 올 상품
-          <span className="ml-2 text-xs font-normal text-[#71717a]">
-            받은 수 / 올 수
-          </span>
-        </h3>
-        <div
-          role="status"
-          aria-label="진행"
-          className="text-[40px] leading-none font-black tabular-nums text-[#18181b]"
-        >
-          {totals.received}
-          <span className="text-2xl font-normal text-[#a1a1aa]">
-            {` / ${totals.expected}`}
-          </span>
-        </div>
-      </div>
-      <ol
-        aria-label="이 발주로 올 상품"
-        className="min-h-0 flex-1 list-none overflow-auto"
-      >
+    <section className="flex min-h-0 flex-1 flex-col gap-3">
+      <WorkListHead
+        title="이 발주로 올 상품 · 받은 수 / 올 수"
+        done={totals.received}
+        total={totals.expected}
+      />
+      <ol aria-label="이 발주로 올 상품" className={WORK_LIST}>
         {rows.map((row) => (
           <PoLine
             key={row.line.skuId}
@@ -930,41 +920,27 @@ function PoLine({
       data-sku-name={row.line.skuName}
       aria-current={now ? 'true' : undefined}
       onClick={onSelect}
-      className={cn(
-        'flex cursor-pointer items-center gap-4 border-b border-[#f0f0f1] px-[22px] py-3 last:border-b-0',
-        now && 'rounded-lg border-[3px] border-[#1d4ed8]',
-        done && !now && 'opacity-50'
-      )}
+      className={cn('cursor-pointer', workRowClass({ now, done }))}
     >
       <ItemPhoto
         fileIds={row.line.imageFileIds ?? []}
         emptyTestId="line-photo-empty"
-        className="h-[72px] w-[72px] flex-none rounded-lg"
+        className="h-[72px] w-[72px] flex-none rounded-xl"
       />
       <button type="button" className="min-w-0 flex-1 text-left">
-        <strong className="block text-base leading-snug font-semibold">
-          {row.line.skuName}
-        </strong>
-        <div className="text-xs text-[#71717a] tabular-nums">{facts}</div>
+        <strong className="block text-xl font-bold">{row.line.skuName}</strong>
+        <div className="text-sm text-[#3f3f46] tabular-nums">{facts}</div>
       </button>
-      <div className="flex flex-col items-end gap-0.5">
-        <div
-          data-col="count"
-          className="text-2xl font-bold whitespace-nowrap tabular-nums"
-        >
-          {row.received}
-          <span className="text-base font-normal text-[#71717a]">
-            {` / ${row.expected}`}
-          </span>
-        </div>
-        {done ? (
-          <span className="text-xs font-semibold text-[#52525b]">다 받음</span>
-        ) : row.state === 'over' ? (
-          <span className="text-xs font-semibold text-[#18181b]">
-            {`${row.received - row.expected}개 더 옴`}
-          </span>
-        ) : null}
-      </div>
+      {done ? (
+        <span className="text-[15px] font-bold whitespace-nowrap text-[#3f3f46]">
+          다 받음
+        </span>
+      ) : row.state === 'over' ? (
+        <span className="text-[15px] font-bold whitespace-nowrap text-[#18181b]">
+          {`${row.received - row.expected}개 더 옴`}
+        </span>
+      ) : null}
+      <RowCount done={row.received} total={row.expected} />
     </li>
   );
 }

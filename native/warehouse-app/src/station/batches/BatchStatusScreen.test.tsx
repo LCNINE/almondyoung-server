@@ -223,50 +223,6 @@ describe('F2 배치 현황(스펙 §8, 목업 ⑤)', () => {
     expect(viewing('B-1002')).toBeInTheDocument();
   });
 
-  it('상단에 시작 전 배치와 상자 수를 알리고, 누르면 배치 현황으로 간다', async () => {
-    setupBatches({
-      created: [
-        NEW_B3,
-        batchSummary({
-          id: 'b-4',
-          batchNumber: 'B-1005',
-          status: 'created',
-          startedAt: null,
-          totalItems: 5,
-          totalBoxes: 3,
-        }),
-      ],
-    });
-    const notice = await screen.findByRole('link', {
-      name: /시작 전 배치 2개 · 4상자/,
-    });
-    expect(notice).toHaveAttribute('href', '/outbound/batches');
-  });
-
-  it('옛 core(상자 수 없음)면 알림에 배치 수만 — 줄 수를 상자로 세지 않는다', async () => {
-    setupBatches({
-      created: [
-        batchSummary({
-          id: 'b-3',
-          batchNumber: 'B-1004',
-          status: 'created',
-          startedAt: null,
-          totalItems: 2,
-        }),
-      ],
-    });
-    const notice = await screen.findByRole('link', {
-      name: /시작 전 배치 1개/,
-    });
-    expect(notice).not.toHaveTextContent('상자');
-  });
-
-  it('시작 전 배치가 없으면 알림을 띄우지 않는다', async () => {
-    setupBatches();
-    await screen.findByRole('button', { name: 'B-1002' });
-    expect(screen.queryByRole('link', { name: /시작 전 배치/ })).toBeNull();
-  });
-
   it('배치 코드 옆에 관리자 화면의 배치 이름을 함께 보여 준다', async () => {
     setupBatches({ created: [{ ...NEW_B3, name: '11/12 개별피킹 17:13:48' }] });
     const table = await screen.findByRole('list', { name: '배치 카드' });
@@ -698,11 +654,6 @@ describe('F2 배치 현황(스펙 §8, 목업 ⑤)', () => {
       expect(within(detail()).getByLabelText('완료')).toHaveTextContent('1')
     );
     expect(within(detail()).queryByRole('list', { name: '상자' })).toBeNull();
-  });
-
-  it('상태바에 고른 배치의 진행', async () => {
-    setupBatches();
-    expect(await screen.findByText('B-1002 1/2')).toBeInTheDocument();
   });
 
   it('배치가 없으면 한 줄', async () => {

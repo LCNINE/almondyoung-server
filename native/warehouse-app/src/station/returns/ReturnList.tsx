@@ -15,6 +15,7 @@ import { useFeedback } from '../feedback/FeedbackProvider';
 import { ScanField } from '../outbound/panels';
 import { WorkFrame, WorkSentence } from '../ui/WorkFrame';
 import { RETURNS_ACTIONS } from './returnsActions';
+import { WORK_LIST, workRowClass } from '../ui/WorkList';
 
 const STAGE_LABEL: Record<ReceivingItem['stage'], string> = {
   ready: '검수만 남았어요',
@@ -207,17 +208,13 @@ export function ReturnList({
           </div>
         }
         list={
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-[#e4e4e7] bg-white">
+          <div className="flex min-h-0 flex-1 flex-col gap-3">
             {query.data && items.length === 0 ? (
               <p className="p-6 text-base text-[#71717a]">
                 {filtered ? '찾는 반품이 없어요' : '받을 반품이 없어요'}
               </p>
             ) : null}
-            <ul
-              role="listbox"
-              aria-label="받을 반품"
-              className="min-h-0 flex-1 overflow-auto"
-            >
+            <ul role="listbox" aria-label="받을 반품" className={WORK_LIST}>
               {items.map((item, index) => (
                 <ReturnRow
                   key={item.id}
@@ -258,7 +255,7 @@ function ReturnRow({
       role="option"
       aria-selected={selected}
       data-order-no={item.orderNo}
-      className="border-b border-[#f0f0f1] last:border-b-0"
+      className="shrink-0"
     >
       {/* 포커스를 받지 않는다 — 누른 뒤 Enter 가 단추 클릭과 사람 Enter 로 두 번 열지 않게 */}
       <button
@@ -267,19 +264,15 @@ function ReturnRow({
         onMouseDown={(e) => e.preventDefault()}
         onClick={onOpen}
         className={cn(
-          'flex w-full items-center gap-4 px-[22px] py-4 text-left text-lg',
-          selected && 'rounded-lg border-[3px] border-[#1d4ed8]'
+          'w-full text-left',
+          workRowClass({ now: selected, done: false }),
+          'px-[22px] py-[18px]'
         )}
       >
-        <span className="min-w-0 flex-1 truncate font-semibold text-[#18181b]">
+        <span className="min-w-0 flex-1 truncate text-xl font-bold text-[#18181b]">
           {`${item.customerMasked} 님 · ${item.productSummary}`}
         </span>
-        <span
-          className={cn(
-            'shrink-0 text-base font-semibold',
-            item.stage === 'ready' ? 'text-[#1d4ed8]' : 'text-[#52525b]'
-          )}
-        >
+        <span className="shrink-0 text-[17px] font-bold text-[#3f3f46]">
           {STAGE_LABEL[item.stage]}
         </span>
       </button>

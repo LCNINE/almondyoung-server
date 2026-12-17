@@ -41,6 +41,8 @@ export function useStationKeyCapture(onRejected: () => void): void {
       if (
         key === 'Escape' &&
         (modalOpen() ||
+          (event.target instanceof HTMLElement &&
+            event.target.closest('[data-manual-scan]')) ||
           barPanelOpen() ||
           api.resolveKey('Escape').kind === 'none')
       )

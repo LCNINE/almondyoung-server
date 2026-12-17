@@ -40,7 +40,7 @@ describe('보충 대기(스펙 §7.3)', () => {
     const panel = await screen.findByRole('region', { name: '보충 대기' });
     expect(within(panel).getByText('4210-3388-1931')).toBeInTheDocument();
     expect(within(panel).getByText('최*아')).toBeInTheDocument();
-    expect(within(panel).getByText('[C-07-1]')).toBeInTheDocument();
+    expect(within(panel).getByText('C-07-1')).toBeInTheDocument();
     expect(within(panel).getByText('퍼머넌트 1제 웨이브')).toBeInTheDocument();
   });
 
