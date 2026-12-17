@@ -30,45 +30,49 @@ export function PinShopCard({
   const myReviews = ourReviews(ourShop)
   const service = data ? sharedService(ourServices, data.prices ?? []) : null
 
+  const body = data && (
+    <>
+      <span className="flex items-center gap-[6px] text-[20px] leading-7 font-bold text-[#191f28]">
+        <span className="truncate">{data.name}</span>
+        {link && (
+          <ExternalLink
+            aria-hidden="true"
+            className="size-4 shrink-0 text-[#8b95a1]"
+          />
+        )}
+      </span>
+      <span className="text-[15px] text-[#4e5968]">
+        {data.category}
+        {link && (
+          <>
+            {" · "}
+            <span className="text-[#1b64da]">
+              {link.kind === "naver" ? t("openNaver") : t("openKakao")}
+            </span>
+            <span className="sr-only">{t("newWindow")}</span>
+          </>
+        )}
+      </span>
+    </>
+  )
+  const title = link ? (
+    <a
+      href={link.href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="flex min-w-0 flex-col gap-1 rounded-lg"
+    >
+      {body}
+    </a>
+  ) : (
+    <div className="flex min-w-0 flex-col gap-1">{body}</div>
+  )
+
   return (
     <div aria-live="polite" className="flex flex-col gap-3">
       <div className="flex items-start justify-between gap-3">
         {data ? (
-          <div className="flex min-w-0 flex-col gap-1">
-            {link ? (
-              <a
-                href={link.href}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center gap-[6px] text-[20px] leading-7 font-bold text-[#191f28]"
-              >
-                <span className="truncate">{data.name}</span>
-                <ExternalLink
-                  aria-hidden="true"
-                  className="size-4 shrink-0 text-[#8b95a1]"
-                />
-                <span className="sr-only">
-                  {link.kind === "naver" ? t("openNaver") : t("openKakao")}
-                  {t("newWindow")}
-                </span>
-              </a>
-            ) : (
-              <span className="truncate text-[20px] leading-7 font-bold">
-                {data.name}
-              </span>
-            )}
-            <span className="text-[15px] text-[#4e5968]">
-              {data.category}
-              {link && (
-                <>
-                  {" · "}
-                  <span className="text-[#1b64da]">
-                    {link.kind === "naver" ? t("openNaver") : t("openKakao")}
-                  </span>
-                </>
-              )}
-            </span>
-          </div>
+          title
         ) : (
           <div className="flex flex-col gap-2 pt-1">
             <div className="h-6 w-40 rounded-lg bg-[#e5e8eb]" />
