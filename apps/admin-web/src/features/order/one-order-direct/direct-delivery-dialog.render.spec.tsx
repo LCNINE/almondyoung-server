@@ -11,6 +11,7 @@ import {
 import type { ReactNode } from 'react';
 import type { DirectDeliveryPreview } from '@/lib/api/domains/orders/direct-delivery.client';
 import { DirectDeliveryDialog } from './direct-delivery-dialog';
+import { DirectDeliveryButton } from './direct-delivery-button';
 
 const mockPreview = jest.fn();
 const mockTakeover = jest.fn();
@@ -18,6 +19,11 @@ const mockDispatch = jest.fn();
 const mockReturn = jest.fn();
 const mockRefresh = jest.fn();
 const mockToast = { success: jest.fn(), error: jest.fn() };
+let mockCanTakeover = true;
+
+jest.mock('@/hooks/use-permission', () => ({
+  useCanRun: () => ({ status: 'ready', allowed: mockCanTakeover }),
+}));
 
 jest.mock('sonner', () => ({
   toast: {
@@ -167,6 +173,44 @@ beforeEach(() => {
   mockReturn.mockReset();
   mockRefresh.mockReset();
   keys = 0;
+  mockCanTakeover = true;
+});
+
+describe('직배송 단추에서 연 창', () => {
+  it('처음부터 권한이 없으면 단추와 창을 보이지 않는다', () => {
+    preview();
+    mockCanTakeover = false;
+
+    render(<DirectDeliveryButton shipmentId="box" orderText="#A-1" />);
+
+    expect(screen.queryByRole('button', { name: '공급처 직배송' })).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('연 뒤 권한이 없어져도 403 이유와 닫기를 남기고 닫을 때 한 번 새로 읽는다', async () => {
+    preview();
+    mockTakeover.mockRejectedValue(rejection(403, 'FORBIDDEN'));
+    const view = render(
+      <DirectDeliveryButton shipmentId="box" orderText="#A-1" />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '공급처 직배송' }));
+    fireEvent.click(screen.getByRole('button', { name: '공급처에 맡기기' }));
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      '이 작업을 할 권한이 없어졌어요.'
+    );
+
+    mockCanTakeover = false;
+    view.rerender(<DirectDeliveryButton shipmentId="box" orderText="#A-1" />);
+
+    expect(screen.queryByRole('button', { name: '공급처 직배송' })).toBeNull();
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '닫기' })).toBeTruthy();
+    expect(mockRefresh).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: '닫기' }));
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('창고 상자를 공급처에 맡기기', () => {
@@ -541,9 +585,7 @@ describe('맡긴 공급처 상자', () => {
     expect(
       screen.queryByRole('button', { name: '창고 출고로 되돌리기' })
     ).toBeNull();
-    fireEvent.click(
-      screen.getByRole('button', { name: /공급처가 못 보내요/ })
-    );
+    fireEvent.click(screen.getByRole('button', { name: /공급처가 못 보내요/ }));
     fireEvent.click(
       screen.getByRole('button', { name: '창고 출고로 되돌리기' })
     );
@@ -563,9 +605,7 @@ describe('맡긴 공급처 상자', () => {
     expect(
       screen.getByRole('button', { name: '송장 넣고 발송 완료' })
     ).toBeTruthy();
-    fireEvent.click(
-      screen.getByRole('button', { name: /공급처가 못 보내요/ })
-    );
+    fireEvent.click(screen.getByRole('button', { name: /공급처가 못 보내요/ }));
     expect(
       screen.queryByRole('button', { name: '창고 출고로 되돌리기' })
     ).toBeNull();
