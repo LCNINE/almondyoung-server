@@ -78,7 +78,8 @@ export const refundRequestStatusEnum = pgEnum('refund_request_status', [
 ]);
 
 export const cashReceiptTypeEnum = pgEnum('cash_receipt_type', ['소득공제', '지출증빙']);
-export const cashReceiptStatusEnum = pgEnum('cash_receipt_status', ['ISSUED', 'CANCELED', 'FAILED']);
+export const cashReceiptStatusEnum = pgEnum('cash_receipt_status', ['PENDING', 'ISSUED', 'CANCELED', 'FAILED']);
+export const cashReceiptProviderEnum = pgEnum('cash_receipt_provider', ['TOSS', 'HYOSUNG_CMS']);
 
 export const paymentStateEntityTypeEnum = pgEnum('payment_state_entity_type', ['INTENT', 'CHARGE', 'REFUND']);
 
@@ -443,6 +444,10 @@ export const refunds = pgTable(
     index('idx_refunds_charge_id').on(table.chargeId),
     index('idx_refunds_intent_id').on(table.intentId),
     index('idx_refunds_status_created_at').on(table.status, table.createdAt),
+    // 멤버십 관리자 송금 환불은 계약마다 한 행 — 동시 요청이 두 번 기록하지 못하게 막는다
+    uniqueIndex('uq_refunds_membership_manual_transfer')
+      .on(table.reasonCode)
+      .where(sql`${table.reasonCode} LIKE 'MEMBERSHIP_MANUAL_TRANSFER:%'`),
   ],
 );
 
@@ -515,19 +520,42 @@ export const cashReceipts = pgTable(
     responsePayload: jsonb('response_payload').$type<Record<string, unknown> | null>(),
     issuedAt: timestamp('issued_at', { withTimezone: true }),
     canceledAt: timestamp('canceled_at', { withTimezone: true }),
+    provider: cashReceiptProviderEnum('provider').notNull().default('TOSS'),
+    providerReceiptId: varchar('provider_receipt_id', { length: 20 }),
+    supplyAmount: integer('supply_amount'),
+    vatAmount: integer('vat_amount'),
+    replacesReceiptId: uuid('replaces_receipt_id'),
+    attentionReason: text('attention_reason'),
+    attentionAt: timestamp('attention_at', { withTimezone: true }),
+    attemptCount: integer('attempt_count').notNull().default(0),
+    lastAttemptAt: timestamp('last_attempt_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
     check('cash_receipts_amount_positive', sql`${table.amount} > 0`),
-    // charge 당 살아있는(ISSUED) 현금영수증은 하나만 — 이중발급 방지
+    // charge 당 살아있는(PENDING·ISSUED) 현금영수증은 하나만 — 이중발급 방지
     uniqueIndex('uq_cash_receipts_active_charge')
       .on(table.chargeId)
-      .where(sql`${table.status} = 'ISSUED'`),
+      .where(sql`${table.status} NOT IN ('CANCELED','FAILED')`),
+    uniqueIndex('uq_cash_receipts_provider_receipt_id').on(table.providerReceiptId),
+    // 앞 영수증 하나를 대신하는 영수증은 하나뿐 — 같은 거절 건을 두 번 새로 발급하지 않게
+    uniqueIndex('uq_cash_receipts_replaces_receipt_id').on(table.replacesReceiptId),
+    index('idx_cash_receipts_attention').on(table.attentionAt),
     index('idx_cash_receipts_intent').on(table.intentId),
     index('idx_cash_receipts_user_created_at').on(table.userId, table.createdAt),
   ],
 );
+
+export const hyosungCashReceiptAudits = pgTable('hyosung_cash_receipt_audits', {
+  providerReceiptId: varchar('provider_receipt_id', { length: 20 }).primaryKey(),
+  receiptId: uuid('receipt_id'),
+  reason: varchar('reason', { length: 32 }).notNull(),
+  hyosungStatus: varchar('hyosung_status', { length: 20 }),
+  hyosungAmount: integer('hyosung_amount'),
+  foundAt: timestamp('found_at', { withTimezone: true }).defaultNow().notNull(),
+  resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+});
 
 export const paymentStateTransitions = pgTable(
   'payment_state_transitions',
@@ -792,6 +820,7 @@ export const cmsMembers = pgTable(
     paymentCompany: varchar('payment_company', { length: 3 }).notNull(),
     payerName: varchar('payer_name', { length: 15 }).notNull(),
     payerNumber: varchar('payer_number', { length: 10 }).notNull(),
+    cashReceiptNumber: varchar('cash_receipt_number', { length: 20 }),
     status: cmsMemberStatusEnum('status').notNull().default('PENDING'),
     resultCode: varchar('result_code', { length: 16 }),
     resultMessage: text('result_message'),

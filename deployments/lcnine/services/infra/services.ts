@@ -792,6 +792,7 @@ export function setup(infra: SharedInfra) {
       HYOSUNG_CMS_CUST_KEY: custKey.value,
       HYOSUNG_CMS_CUST_ID: custId.value,
       HYOSUNG_CMS_SW_KEY: swKey.value,
+      HYOSUNG_CASH_RECEIPT_ISSUE_ENABLED: 'false',
       SERVICE_NAME: 'wallet',
       CORS_ORIGINS: `*.${baseDomain}`,
       WALLET_MEDUSA_WEBHOOK_URL: `${url('medusa')}/hooks/payment/pp_almond-payment_almond-payment`,

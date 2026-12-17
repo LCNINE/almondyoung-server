@@ -217,7 +217,10 @@ function makeContext(
     }));
   }
 
-  const cashReceiptsService = { cancelForRefund: async () => undefined };
+  const cashReceiptsService = {
+    cancelForRefund: async () => undefined,
+    markHyosungReconcile: jest.fn().mockResolvedValue(undefined),
+  };
   const service = new RefundsService(
     db as any,
     chargesService as any,
@@ -230,6 +233,7 @@ function makeContext(
   return {
     service,
     db,
+    cashReceiptsService,
     chargesService,
     paymentMethodsService,
     provider,
@@ -558,6 +562,18 @@ describe('RefundsService', () => {
       );
     });
 
+    it('provider 성공을 확정하는 트랜잭션 안에서 효성 영수증 맞추기 표식을 찍는다', async () => {
+      const { service, cashReceiptsService, stateTransitionService } = makeContext({
+        providerResult: { status: 'SUCCEEDED', providerRefundId: 'prov-rf-001' },
+      });
+
+      await service.create({ chargeId: CHARGE_ID, amount: 5000 });
+
+      const transitionTx = stateTransitionService.transitionRefund.mock.calls[0][4];
+      expect(transitionTx).toBeDefined();
+      expect(cashReceiptsService.markHyosungReconcile).toHaveBeenCalledWith(CHARGE_ID, transitionTx);
+    });
+
     it('charge가 SUCCEEDED 아닌 상태면 환불 불가 (CHARGE_NOT_REFUNDABLE)', async () => {
       const { service } = makeContext({ charge: makeCharge({ status: 'PENDING' }) });
       await expect(service.create({ chargeId: CHARGE_ID, amount: 1000 })).rejects.toThrow(
@@ -724,6 +740,22 @@ describe('RefundsService', () => {
         'PENDING',
         expect.anything(), // tx — confirmManual now wraps in a transaction
       );
+    });
+
+    it('confirmManual: 환불 확정 트랜잭션 안에서 효성 영수증 맞추기 표식을 찍는다', async () => {
+      const { service, chargesService, paymentMethodsService, cashReceiptsService, stateTransitionService } =
+        makeContext({
+          method: makeMethod('BANK_TRANSFER'),
+          pendingRefund: makeInsertedRefund({ execution: 'MANUAL' }),
+        });
+      chargesService.findById = jest.fn().mockResolvedValue(makeCharge());
+      paymentMethodsService.findById = jest.fn().mockResolvedValue(makeMethod('BANK_TRANSFER'));
+
+      await service.confirmManual(REFUND_ID);
+
+      const transitionTx = stateTransitionService.transitionRefund.mock.calls[0][4];
+      expect(transitionTx).toBeDefined();
+      expect(cashReceiptsService.markHyosungReconcile).toHaveBeenCalledWith(CHARGE_ID, transitionTx);
     });
 
     it('confirmManual: PENDING 아닌 환불은 거절', async () => {

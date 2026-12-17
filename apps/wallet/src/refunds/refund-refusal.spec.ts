@@ -17,6 +17,7 @@ describe('refundRefusal — wallet 이 환불 요청을 거절할 때의 본문'
       'PAYMENT_METHOD_NOT_FOUND',
       'INTENT_NOT_FOUND',
       'REFUNDABLE_CHARGE_NOT_FOUND',
+      'MANUAL_TRANSFER_COMPOSITE_NOT_SUPPORTED',
     ] as const) {
       expect(refundRefusal(code, 'm').retryable).toBe(false);
     }
@@ -46,6 +47,7 @@ describe('refundRefusal — wallet 이 환불 요청을 거절할 때의 본문'
       'PAYMENT_METHOD_NOT_FOUND',
       'INTENT_NOT_FOUND',
       'REFUNDABLE_CHARGE_NOT_FOUND',
+      'MANUAL_TRANSFER_COMPOSITE_NOT_SUPPORTED',
     ] as const) {
       const body = refundRefusal(code, 'Charge c-1 detail');
       expect(body.message).toMatch(/[가-힣]/);

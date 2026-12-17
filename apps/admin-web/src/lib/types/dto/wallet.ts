@@ -501,6 +501,50 @@ export interface IssueCashReceiptPayload {
   customerIdentityNumber: string;
 }
 
+export type CashReceiptAttentionReason =
+  | 'ISSUE_REJECTED'
+  | 'CANCEL_REJECTED'
+  | 'OUTCOME_UNKNOWN'
+  | 'CANCEL_UNKNOWN'
+  | 'STATUS_MISMATCH'
+  | 'REISSUE_PENDING'
+  | 'ONLY_AT_HYOSUNG'
+  | 'AMOUNT_MISMATCH';
+
+export interface CashReceiptAttentionItem {
+  source: 'RECEIPT' | 'AUDIT';
+  receiptId: string | null;
+  providerReceiptId: string;
+  userId: string | null;
+  paymentDate: string | null;
+  chargeAmount: number | null;
+  refundedAmount: number | null;
+  ours: { status: string; amount: number } | null;
+  theirs: { status: string; amount: number | null } | null;
+  reason: CashReceiptAttentionReason;
+  reasonMessage: string | null;
+  attentionAt: string;
+  lastAttemptAt: string | null;
+  attemptCount: number;
+  autoRetrying: boolean;
+}
+
+export interface CashReceiptAttentionList {
+  data: CashReceiptAttentionItem[];
+  lastAuditAt: string | null;
+}
+
+export interface CashReceiptRetryResult {
+  receiptId: string;
+  status: string;
+  attentionReason: string | null;
+}
+
+export interface CashReceiptAuditRetryResult {
+  providerReceiptId: string;
+  resolved: boolean;
+}
+
 // ── 통계 (수수료율 설정·수수료 요약·멤버십 수입) ─────────────────────────────
 export type WalletPaymentMethodType =
   | 'POINTS'
