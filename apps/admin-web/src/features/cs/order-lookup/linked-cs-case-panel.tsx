@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { SalesOrderBusinessTimelineItemDto } from '@/lib/types/dto/orders';
-import { isMaskedText } from '@/lib/api/domains/orders/order-cs.shape';
+import { isMaskedFreeText } from '@/lib/api/domains/orders/order-cs.shape';
 import { getCsCaseBrief } from './cs-case.client';
 import { linkedCsCaseIds } from './linked-cs-cases';
 
@@ -54,7 +54,7 @@ export function LinkedCsCasePanel({
           {caseIds.map((id, index) => {
             const subject = detail.data?.id === id ? detail.data.subject : null;
             const visibleSubject =
-              subject && !isMaskedText(subject) ? subject : null;
+              subject && !isMaskedFreeText(subject) ? subject : null;
 
             return (
               <button

@@ -164,9 +164,12 @@ export const outcomeLabel = (outcome: ContactOutcome): string =>
 
 const digits = (phone: string) => phone.replace(/\D/g, '');
 
+/** 자유글은 통째로 바뀐 가림 표지만 가려진 값이다. */
+export const isMaskedFreeText = (value: string): boolean => value === '[가림]';
+
 /** 가려진 값이면 복사해도 쓸 수 없다 */
 export const isMaskedText = (value: string): boolean =>
-  value.includes('*') || value === '[가림]';
+  value.includes('*') || isMaskedFreeText(value);
 
 export interface ContactPerson {
   who: string;

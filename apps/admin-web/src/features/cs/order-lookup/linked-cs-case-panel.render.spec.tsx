@@ -173,3 +173,31 @@ it('제목이 가려졌으면 연결 건 단추에는 번호만 남긴다', asyn
   expect(button.textContent).toBe('CS 건 1');
   expect(button.querySelector('[title]')).toBeNull();
 });
+
+it('별표가 있는 정상 제목은 연결 건 단추에 그대로 보인다', async () => {
+  mockGetCsCaseBrief.mockResolvedValue({
+    id: 'case-star',
+    status: 'open',
+    subject: '5*5 사이즈 문의',
+    description: null,
+    priority: 'normal',
+  });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  render(
+    <QueryClientProvider client={client}>
+      <LinkedCsCasePanel
+        orderId="order-a"
+        timeline={timeline('order-a', 'case-star')}
+      />
+    </QueryClientProvider>
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'CS 건 1' }));
+  await screen.findByText('상태: 처리 중');
+
+  expect(screen.getByRole('button', { name: '5*5 사이즈 문의' })).toBeTruthy();
+  expect(screen.getByTitle('5*5 사이즈 문의')).toBeTruthy();
+});
