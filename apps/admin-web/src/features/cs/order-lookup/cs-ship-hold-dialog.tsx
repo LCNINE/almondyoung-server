@@ -250,8 +250,27 @@ export function CsShipHoldDialog({
         ? '이미 출고 준비가 진행 중인 상자가 있어요.'
         : '보류할 수 없는 상자가 있어요. 현재 상태를 다시 확인해 주세요.';
 
+  async function closeDialog() {
+    if (pending) return;
+
+    if (unknown) {
+      setPending(true);
+      try {
+        await onDone();
+      } catch {
+        setMessage(
+          '상자 목록을 다시 불러오지 못했어요. 목록을 새로고침해 주세요.'
+        );
+        setPending(false);
+        return;
+      }
+    }
+
+    onClose();
+  }
+
   return (
-    <Dialog open onOpenChange={(open) => !open && !pending && onClose()}>
+    <Dialog open onOpenChange={(open) => !open && void closeDialog()}>
       <DialogContent
         showCloseButton={false}
         className="max-h-[90vh] overflow-y-auto"
@@ -295,7 +314,9 @@ export function CsShipHoldDialog({
               {release && scope.hasProgressed && (
                 <p>이미 진행 중이거나 나간 상자에는 영향이 없습니다.</p>
               )}
-              {release && <p>현재 보류: {holdUntilText(scope)}</p>}
+              {release && !completed && (
+                <p>현재 보류: {holdUntilText(scope)}</p>
+              )}
               {blocked && !message.startsWith(blockedMessage) && (
                 <p role="alert">{blockedMessage}</p>
               )}
@@ -382,7 +403,7 @@ export function CsShipHoldDialog({
             type="button"
             variant="outline"
             disabled={pending}
-            onClick={onClose}
+            onClick={() => void closeDialog()}
           >
             닫기
           </Button>

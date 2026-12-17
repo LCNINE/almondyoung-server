@@ -103,7 +103,7 @@ beforeEach(() => {
 });
 
 it('출고주문과 상자로 바로 가는 링크를 보이고 쓰지 않는 상자는 뺀다', () => {
-  render(
+  const { container } = render(
     <OrderFulfillmentSection
       orderId="so-1"
       orderNo="AY-1"
@@ -121,6 +121,11 @@ it('출고주문과 상자로 바로 가는 링크를 보이고 쓰지 않는 �
     '/order/fulfillments/fo-1?shipmentId=aaaaaaaa-1111'
   );
   expect(screen.queryByText(/bbbbbbbb/)).toBeNull();
+  expect(
+    container
+      .querySelector('#cs-fulfillment-section')
+      ?.classList.contains('scroll-mt-20')
+  ).toBe(true);
 });
 
 it('상자 읽기 권한에서 Core 보류 표시만 보이고 권한이 없으면 상자와 함께 숨긴다', () => {
@@ -558,4 +563,9 @@ it('목록 모양이면 카드 없이 다른 상세 섹션과 같은 제목과 �
   ).toBeTruthy();
   expect(screen.getByRole('button', { name: '주문 이력 보기' })).toBeTruthy();
   expect(container.querySelector('.rounded-md')).toBeNull();
+  expect(
+    container
+      .querySelector('#cs-fulfillment-section')
+      ?.classList.contains('scroll-mt-20')
+  ).toBe(true);
 });

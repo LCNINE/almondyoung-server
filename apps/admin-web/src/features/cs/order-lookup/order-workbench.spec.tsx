@@ -147,7 +147,27 @@ it('출고주문 읽기 권한이 없으면 출고 카드가 꺼지고 필요한
       screen.getByRole('button', { name: label }).hasAttribute('disabled')
     ).toBe(true);
   }
-  expect(screen.getAllByText(/필요한 권한: 출고주문 조회/)).toHaveLength(5);
+  expect(screen.getAllByText(/필요한 권한: 출고주문 조회/)).toHaveLength(6);
+  expect(
+    screen
+      .getByRole('button', { name: '잠깐 멈추기·보류 풀기' })
+      .hasAttribute('disabled')
+  ).toBe(true);
+});
+
+it('상자 읽기 권한이 없으면 보류를 포함한 출고 카드가 꺼지고 정확한 권한을 보인다', () => {
+  permissions.mockReturnValue({
+    status: 'ready',
+    permissions: new Set(['fulfillment.order.read']),
+  });
+  render(<OrderActionChoices status="confirmed" hasLines />);
+
+  expect(
+    screen
+      .getByRole('button', { name: '잠깐 멈추기·보류 풀기' })
+      .hasAttribute('disabled')
+  ).toBe(true);
+  expect(screen.getAllByText(/필요한 권한: 상자 조회/)).toHaveLength(6);
 });
 
 it('권한이 없으면 취소를 회색으로 두고 필요 권한과 갈 곳을 보인다', () => {
@@ -213,6 +233,30 @@ it('Medusa 결제 조회 실패를 다른 채널의 확인 불가와 구분한�
   );
 
   expect(screen.getByText('조회 실패 · 결제 화면에서 다시 확인')).toBeTruthy();
+});
+
+it('상자 조회 권한이 없을 때 상태 줄에 정확한 권한을 보인다', () => {
+  readGate.mockReturnValue({ enabled: false, pending: false, failed: false });
+
+  render(
+    <OrderStatusStrip
+      order={
+        {
+          id: 'test',
+          status: 'confirmed',
+          fulfillmentOrder: { id: 'fo', status: 'created' },
+        } as never
+      }
+      paymentPending={false}
+      paymentFailed={false}
+      confirmedAt={0}
+      stale={false}
+      refreshing={false}
+      onRefresh={jest.fn()}
+    />
+  );
+
+  expect(screen.getByText('권한 필요: 상자 조회')).toBeTruthy();
 });
 
 it('취소되거나 대체된 상자는 현재 상자 수에서 제외한다', () => {

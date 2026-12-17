@@ -213,15 +213,16 @@ it.each([
   }
 );
 
-it('응답을 알 수 없어도 닫을 수 있고 같은 요청 재확인 안내를 보여 준다', async () => {
+it('응답을 알 수 없어 닫을 때 상자 목록을 다시 읽고 같은 요청 재확인 안내를 보여 준다', async () => {
   mutateAsync.mockRejectedValueOnce(new Error('network'));
   const onClose = jest.fn();
+  const onDone = jest.fn().mockResolvedValue(undefined);
   render(
     <CsShipHoldDialog
       shipmentId="box-1"
       orderId="so-1"
       onClose={onClose}
-      onDone={jest.fn()}
+      onDone={onDone}
     />
   );
 
@@ -229,7 +230,35 @@ it('응답을 알 수 없어도 닫을 수 있고 같은 요청 재확인 안내
   fireEvent.click(screen.getByRole('button', { name: '보류하기' }));
   expect(await screen.findByText(/닫아도 됩니다/)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '닫기' }));
-  expect(onClose).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  expect(onDone).toHaveBeenCalledTimes(1);
+  expect(onDone.mock.invocationCallOrder[0]).toBeLessThan(
+    onClose.mock.invocationCallOrder[0]
+  );
+});
+
+it('결과 불명 뒤 목록 재조회가 실패하면 닫지 않고 새로고침을 안내한다', async () => {
+  mutateAsync.mockRejectedValueOnce(new Error('network'));
+  const onClose = jest.fn();
+  const onDone = jest.fn().mockRejectedValue(new Error('list unavailable'));
+  render(
+    <CsShipHoldDialog
+      shipmentId="box-1"
+      orderId="so-1"
+      onClose={onClose}
+      onDone={onDone}
+    />
+  );
+
+  await screen.findByText(/출고주문 2개/);
+  fireEvent.click(screen.getByRole('button', { name: '보류하기' }));
+  await screen.findByText(/결과를 확인할 수 없어요/);
+  fireEvent.click(screen.getByRole('button', { name: '닫기' }));
+
+  expect(
+    await screen.findByText(/상자 목록을 다시 불러오지 못했어요/)
+  ).toBeTruthy();
+  expect(onClose).not.toHaveBeenCalled();
 });
 
 it('Core 거절 문구를 보여 주고 입력을 보존한다', async () => {
@@ -342,6 +371,8 @@ it('풀기 직전 보류가 같으면 명령을 한 번 보내고 읽기 실패�
   expect(await screen.findByText(/출고주문마다 다름/)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '보류 풀기' }));
   await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1));
+  expect(await screen.findByText('보류를 풀었어요.')).toBeTruthy();
+  expect(screen.queryByText(/현재 보류:/)).toBeNull();
   expect(scope).toHaveBeenCalledTimes(2);
   first.unmount();
 

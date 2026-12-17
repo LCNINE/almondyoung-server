@@ -424,7 +424,7 @@ export function OrderFulfillmentSection({
       <section
         id="cs-fulfillment-section"
         aria-label="출고"
-        className="flex flex-col gap-1.5 text-[13px] text-[#333]"
+        className="flex scroll-mt-20 flex-col gap-1.5 text-[13px] text-[#333]"
       >
         <div className="flex items-center justify-between gap-2">
           <h3 className={CS_TITLE}>출고</h3>
@@ -445,7 +445,7 @@ export function OrderFulfillmentSection({
   return (
     <section
       id="cs-fulfillment-section"
-      className="rounded-md border border-gray-200 bg-white p-4"
+      className="scroll-mt-20 rounded-md border border-gray-200 bg-white p-4"
     >
       <div className="mb-3 flex items-center justify-between gap-2">
         <h3 className="text-sm font-semibold text-gray-700">출고</h3>

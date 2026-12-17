@@ -251,13 +251,14 @@ export function OrderActionChoices({
         <li className="rounded-md border border-gray-200 p-2">
           <button
             type="button"
-            className="font-medium text-primary underline"
+            disabled={fulfillmentReason !== null}
+            className="font-medium text-primary underline disabled:cursor-not-allowed disabled:text-gray-500 disabled:no-underline"
             onClick={scrollToFulfillment}
           >
             잠깐 멈추기·보류 풀기
           </button>
           <p className="mt-1 text-xs text-gray-600">
-            출고 상자를 고른 뒤 영향 범위를 확인하세요.
+            {fulfillmentReason ?? '출고 상자를 고른 뒤 영향 범위를 확인하세요.'}
           </p>
         </li>
         <li className="rounded-md border border-gray-200 p-2">
