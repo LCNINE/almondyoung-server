@@ -4,6 +4,7 @@ jest.mock('./medusa-sdk.config', () => ({
 }));
 
 import { MedusaClient } from './medusa.client';
+import { isTransientMedusaError } from './transient-error';
 
 function makeShippingProjectionClient(initialMetadata: Record<string, unknown>) {
   let postedMetadata: Record<string, unknown> | undefined;
@@ -2096,5 +2097,135 @@ describe('MedusaClient line-item reservations (#1247)', () => {
       reservations: [{ id: 'r1', lineItemId: 'li1', quantity: 2, orderCreatedAt: new Date('2026-11-10T00:00:00Z') }],
       nextAfterId: 'r1',
     });
+  });
+});
+
+describe('MedusaClient.upsertProduct 수정 경로', () => {
+  const originalFetch = global.fetch;
+  afterEach(() => {
+    global.fetch = originalFetch;
+  });
+
+  const respond = (status: number, body?: unknown) =>
+    jest.fn().mockResolvedValue({
+      status,
+      json: async () => {
+        if (body === undefined) throw new SyntaxError('Unexpected end of JSON input');
+        return body;
+      },
+    }) as any;
+
+  const payload = {
+    title: '마스카라',
+    handle: 'master-1',
+    status: 'published',
+    options: [{ title: '색상', values: ['빨강'] }],
+    variants: [{ title: '빨강', sku: 'SKU-1', options: { 색상: '빨강' }, metadata: { pimVariantId: 'pim-1' } }],
+    metadata: { pimMasterId: 'master-1' },
+  } as any;
+
+  function makeClient() {
+    const client = Object.create(MedusaClient.prototype) as MedusaClient;
+    const retrieve = jest.fn().mockResolvedValue({
+      product: { id: 'prod_1', variants: [{ id: 'variant_1', sku: 'SKU-1', metadata: { pimVariantId: 'pim-1' } }] },
+    });
+    const created = jest.fn().mockResolvedValue({ id: 'prod_new', variants: [] });
+    const findByHandle = jest.fn().mockResolvedValue(null);
+    Object.assign(client as any, {
+      apiUrl: 'http://medusa.test',
+      apiKey: 'sk_test',
+      sdk: { admin: { product: { retrieve } } },
+      logger: { log: jest.fn(), warn: jest.fn(), debug: jest.fn(), error: jest.fn() },
+      createProductChunked: created,
+      findProductByHandle: findByHandle,
+      ensureVariantInventoryLinks: jest.fn().mockResolvedValue(undefined),
+    });
+    return { client, retrieve, created, findByHandle };
+  }
+  const failure = (client: MedusaClient) =>
+    client.upsertProduct(payload, 'prod_1').then(
+      () => {
+        throw new Error('성공하면 안 된다');
+      },
+      (error: unknown) => error as Error & { status?: number; code?: string },
+    );
+
+  it('상품 동기화 라우트로 options 까지 한 번에 보낸다', async () => {
+    global.fetch = respond(200, { product: { id: 'prod_1', handle: 'master-1', variants: [] } });
+    const { client } = makeClient();
+
+    const result = await client.upsertProduct(payload, 'prod_1');
+
+    expect(result).toMatchObject({ action: 'updated', product: { id: 'prod_1' } });
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    const [url, init] = (global.fetch as jest.Mock).mock.calls[0];
+    expect(url).toBe('http://medusa.test/admin/product-sync/products/prod_1');
+    expect(init.method).toBe('POST');
+    const sent = JSON.parse(init.body);
+    expect(sent.options).toEqual(payload.options);
+    expect(sent.variants[0]).toMatchObject({ id: 'variant_1', options: { 색상: '빨강' } });
+  });
+
+  it('지워진 상품(본문 not_found)이면 새로 만든다', async () => {
+    global.fetch = respond(404, { type: 'not_found', message: 'Product with id "prod_1" not found' });
+    const { client, created, findByHandle } = makeClient();
+
+    await expect(client.upsertProduct(payload, 'prod_1')).resolves.toMatchObject({ action: 'created' });
+    expect(findByHandle).toHaveBeenCalledWith('master-1');
+    expect(created).toHaveBeenCalledTimes(1);
+  });
+
+  it('수정 전에 variant 를 읽다가 404 면 새로 만든다', async () => {
+    global.fetch = respond(200, {});
+    const { client, retrieve, created } = makeClient();
+    retrieve.mockRejectedValue(Object.assign(new Error('Product not found'), { status: 404 }));
+
+    await expect(client.upsertProduct(payload, 'prod_1')).resolves.toMatchObject({ action: 'created' });
+    expect(created).toHaveBeenCalledTimes(1);
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it('라우트가 없는 Medusa 의 404 면 만들지 않고 나중에 다시 시도한다', async () => {
+    global.fetch = respond(404);
+    const { client, created, findByHandle } = makeClient();
+
+    const error = await failure(client);
+
+    expect(error).toMatchObject({ status: 404, code: 'MEDUSA_ROUTE_MISSING' });
+    expect(isTransientMedusaError(error)).toBe(true);
+    expect(created).not.toHaveBeenCalled();
+    expect(findByHandle).not.toHaveBeenCalled();
+  });
+
+  it('400 은 Medusa 의 메시지와 상태를 그대로 던진다', async () => {
+    global.fetch = respond(400, { type: 'invalid_data', message: 'boom' });
+    const { client, created } = makeClient();
+
+    const error = await failure(client);
+
+    expect(error).toMatchObject({ message: 'boom', status: 400 });
+    expect(isTransientMedusaError(error)).toBe(false);
+    expect(created).not.toHaveBeenCalled();
+  });
+
+  it('성공 응답이 본문 중간에 끊기면 일시 오류다', async () => {
+    global.fetch = respond(200);
+    const { client, created } = makeClient();
+
+    const error = await failure(client);
+
+    expect(error.message).toContain('no product');
+    expect(isTransientMedusaError(error)).toBe(true);
+    expect(created).not.toHaveBeenCalled();
+  });
+
+  it('503 과 끊긴 연결은 일시 오류다', async () => {
+    global.fetch = respond(503);
+    expect(isTransientMedusaError(await failure(makeClient().client))).toBe(true);
+
+    global.fetch = jest
+      .fn()
+      .mockRejectedValue(new TypeError('fetch failed', { cause: { code: 'ECONNREFUSED' } })) as any;
+    expect(isTransientMedusaError(await failure(makeClient().client))).toBe(true);
   });
 });

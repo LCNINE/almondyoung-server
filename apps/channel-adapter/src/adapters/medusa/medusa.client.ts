@@ -15,6 +15,7 @@ import type { ProductSellableQuantityChangedPayload } from '@packages/event-cont
 import type { ChannelCancelRefundMode } from '@packages/event-contracts/streams';
 import { LIFECYCLE_PAYMENT_STATUSES, PAYMENT_ACCEPTED_STATUSES } from './medusa-order-status';
 import { recordAutoIssueOutcome, recordAutoIssueFailure } from '../../observability/coupon-issue.metrics';
+import { MEDUSA_INCOMPLETE_RESPONSE, MEDUSA_ROUTE_MISSING } from './transient-error';
 
 type CoreShippingProjectionStatus = 'partially_shipped' | 'shipped' | 'partially_delivered' | 'delivered' | 'recalled';
 
@@ -1833,29 +1834,32 @@ export class MedusaClient {
     }
   }
 
-  // medusa product 업데이트
+  /**
+   * 기존 상품 수정. Medusa 2.16 부터 기본 상품 수정 라우트가 `options` 를 받지 않아 우리 라우트로 보낸다(#1215).
+   * 라우트가 없는 Medusa 의 404 는 `MEDUSA_ROUTE_MISSING` 을 달아 던진다 — «상품 없음»으로 읽으면 상품을 중복 생성한다.
+   */
   async updateProduct(medusaProductId: string, payload: Partial<MedusaProductPayload>): Promise<MedusaProduct> {
-    try {
-      this.logger.log(`Updating Medusa product: ${medusaProductId}`);
+    this.logger.log(`Updating Medusa product: ${medusaProductId}`);
+    const { status, body } = await this.postAdmin(
+      `/admin/product-sync/products/${encodeURIComponent(medusaProductId)}`,
+      { ...payload },
+    );
 
-      // MedusaProductPayload는 커스텀 타입이므로 SDK 타입으로 변환 필요
-      const { product } = await this.sdk.admin.product.update(
-        medusaProductId,
-        payload as unknown as HttpTypes.AdminUpdateProduct,
-      );
-
-      if (!product) {
-        throw new Error('Medusa API returned no product in response');
-      }
-
-      this.logger.log(`Updated Medusa product: ${product.id} (${product.handle})`);
-      return product as MedusaProduct;
-    } catch (error) {
-      const fetchError = error as FetchError;
-      this.logger.error(`Failed to update Medusa product: ${medusaProductId}`, fetchError.message);
-      // Re-throw original error so caller can inspect status/type and decide fallback (create)
-      throw error;
+    if (status < 200 || status >= 300) {
+      const message = typeof body.message === 'string' ? body.message : `status ${status}`;
+      this.logger.error(`Failed to update Medusa product: ${medusaProductId} (status=${status})`, message);
+      const routeMissing = status === 404 && body.type !== 'not_found';
+      throw Object.assign(new Error(message), { status, ...(routeMissing ? { code: MEDUSA_ROUTE_MISSING } : {}) });
     }
+    if (!isJsonObject(body.product)) {
+      throw Object.assign(new Error('Medusa API returned no product in response'), {
+        code: MEDUSA_INCOMPLETE_RESPONSE,
+      });
+    }
+
+    const product = body.product as unknown as MedusaProduct;
+    this.logger.log(`Updated Medusa product: ${product.id} (${product.handle})`);
+    return product;
   }
 
   // upsert: medusaProductId가 있으면 update, 없으면 create
@@ -1875,10 +1879,10 @@ export class MedusaClient {
         return { product, action: 'updated' };
       } catch (err) {
         // 이전에 존재하던 product id가 삭제되었을 경우 create로 재시도
-        const fetchError = err as FetchError;
+        const fetchError = err as FetchError & { code?: string };
         const status = fetchError.status;
         const is404 = status === 404 || /status code 404/i.test(fetchError.message || '');
-        if (is404) {
+        if (is404 && fetchError.code !== MEDUSA_ROUTE_MISSING) {
           this.logger.warn(`Medusa product ${medusaProductId} not found. Recreating with handle ${payload.handle}`);
         } else {
           throw err;

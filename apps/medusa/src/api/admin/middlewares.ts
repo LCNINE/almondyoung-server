@@ -4,6 +4,7 @@ import { adminPaymentRoutesMiddlewares } from './payments/middlewares';
 import { adminTimeSaleRoutesMiddlewares } from './time-sales/middlewares';
 import { adminQuantityDiscountRoutesMiddlewares } from './quantity-discounts/middlewares';
 import { adminLineItemReservationRoutesMiddlewares } from './line-item-reservations/middlewares';
+import { adminProductSyncRoutesMiddlewares } from './product-sync/middlewares';
 import { logHeadersMiddleware } from '../log-headers';
 
 export const adminRouteMiddlewares: MiddlewareRoute[] = [
@@ -27,4 +28,5 @@ export const adminRouteMiddlewares: MiddlewareRoute[] = [
   ...adminTimeSaleRoutesMiddlewares,
   ...adminQuantityDiscountRoutesMiddlewares,
   ...adminLineItemReservationRoutesMiddlewares,
+  ...adminProductSyncRoutesMiddlewares,
 ];
