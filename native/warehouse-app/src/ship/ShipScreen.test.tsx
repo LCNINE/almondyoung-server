@@ -160,6 +160,34 @@ describe('1. 발송 — 송장을 찍고 상품을 찍어 내보낸다', () => {
     ]);
   });
 
+  it('찍은 뒤 스캔목록 삭제를 누르면 진행이 0 으로 돌아간다', async () => {
+    const { server } = await setup();
+    await openBox('421033881907', '4210-3388-1907');
+    scan('8801001');
+    await waitFor(() => expect(progress()).toHaveTextContent('1 / 4'));
+    const reset = screen.getByRole('button', { name: '스캔목록 삭제' });
+    await waitFor(() => expect(reset).toBeEnabled());
+
+    await waitFor(() => {
+      fireEvent.click(reset);
+      expect(server.resets).toEqual(['s-1']);
+    });
+
+    await waitFor(() => expect(progress()).toHaveTextContent('0 / 4'));
+    expect(reset).toBeDisabled();
+    expect(screen.getByRole('textbox', { name: '바코드' })).toHaveFocus();
+    scan('8801001');
+    await waitFor(() => expect(progress()).toHaveTextContent('1 / 4'));
+  });
+
+  it('찍은 상품이 없으면 스캔목록 삭제가 꺼져 있다', async () => {
+    await setup();
+    const reset = screen.getByRole('button', { name: '스캔목록 삭제' });
+    expect(reset).toBeDisabled();
+    await openBox('421033881907', '4210-3388-1907');
+    expect(reset).toBeDisabled();
+  });
+
   it('자동강제출고가 켜져 있으면 송장만 찍어도 출고된다', async () => {
     const { server } = await setup({
       prefs: stationPrefs({ [AUTO_FORCE_KEY]: '1' }),
@@ -204,10 +232,18 @@ describe('1. 발송 — 송장을 찍고 상품을 찍어 내보낸다', () => {
 
   it('음성을 고르면 바코드 입력칸으로 돌아온다', async () => {
     await setup();
-    const select = screen.getByRole('combobox');
+    const select = screen.getByRole('combobox', { name: '음성' });
     select.focus();
     fireEvent.change(select, { target: { value: 'off' } });
     expect(screen.getByRole('textbox', { name: '바코드' })).toHaveFocus();
+  });
+
+  it('창고는 고를 수 있고, 검수 중에는 바꿀 수 없다', async () => {
+    await setup();
+    const warehouse = screen.getByRole('button', { name: '창고' });
+    expect(warehouse).toBeEnabled();
+    await openBox('421033881907', '4210-3388-1907');
+    expect(warehouse).toBeDisabled();
   });
 
   it('Esc 는 메뉴로 돌아간다', async () => {

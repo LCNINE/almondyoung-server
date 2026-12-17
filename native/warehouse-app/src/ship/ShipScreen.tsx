@@ -19,6 +19,7 @@ import {
 import { fetchShipmentByWaybill } from '../domains/outbound/queries';
 import type { ShipmentByWaybill } from '../domains/outbound/types';
 import { WarehousePicker } from '../domains/warehouse/WarehousePicker';
+import { useWarehouses } from '../domains/warehouse/useWarehouses';
 import { useFeedback } from '../station/feedback/FeedbackProvider';
 import type { InspectionBoxEvents } from '../station/outbound/useInspectionBox';
 import {
@@ -28,6 +29,7 @@ import {
   type ShipStatus,
 } from './ShipBox';
 import { ShipTables } from './ShipTables';
+import { WarehouseMenu } from './WarehouseMenu';
 import {
   AUTO_FORCE_KEY,
   VOICE_OFF,
@@ -77,7 +79,8 @@ function Ship({
 }) {
   const api = useApiClient();
   const navigate = useNavigate();
-  const { warehouseName } = useWarehouse();
+  const { warehouseName, setWarehouse } = useWarehouse();
+  const warehouses = useWarehouses();
   const { signal } = useFeedback();
   const emit = useScanEmit();
 
@@ -93,6 +96,7 @@ function Ship({
   voiceRef.current = voice;
   const [voices, setVoices] = useState(koreanVoices);
   const [input, setInput] = useState('');
+  const [scanned, setScanned] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const handle = useRef<ShipBoxHandle | null>(null);
   const busy = useRef(false);
@@ -248,6 +252,19 @@ function Ship({
   const forceRef = useRef(forceOut);
   forceRef.current = forceOut;
 
+  const resetScans = async () => {
+    const work = handle.current;
+    if (openedRef.current?.status !== 'inspect' || !work) return;
+
+    const outcome = await work.reset();
+    if (outcome === 'blocked') return fail(work.blockedMessage());
+    if (outcome === 'failed') return;
+
+    setAlert(null);
+    say('준비', 'success');
+    inputRef.current?.focus();
+  };
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'F10') {
@@ -303,18 +320,6 @@ function Ship({
           <Unsupported>발송하기</Unsupported>
           <Unsupported>발송취소</Unsupported>
           <Unsupported>송장삭제</Unsupported>
-          <Divider />
-          <label className="flex min-w-0 flex-[1_1_200px] items-center gap-2">
-            <span className="text-[13px] whitespace-nowrap text-[#86868b]">
-              송장 작업 메모
-            </span>
-            <input
-              className="ship-field min-w-0 flex-1"
-              disabled
-              title={UNSUPPORTED}
-              placeholder="메모 없음"
-            />
-          </label>
         </div>
         <form
           className="flex flex-wrap items-center gap-2"
@@ -325,9 +330,13 @@ function Ship({
             emit({ code, source: 'hid', at: Date.now() });
           }}
         >
-          <span className="ship-field flex h-11 items-center rounded-[9px] px-3.5 text-[15px] font-medium">
-            {warehouseName ?? '창고'}
-          </span>
+          <WarehouseMenu
+            current={warehouseId}
+            currentName={warehouseName ?? '창고'}
+            warehouses={warehouses.data ?? []}
+            disabled={inspecting}
+            onPick={(w) => setWarehouse({ id: w.id, name: w.name })}
+          />
           <label className="ship-scan">
             <svg
               aria-hidden="true"
@@ -363,32 +372,24 @@ function Ship({
           >
             강제출고 <Key>F10</Key>
           </button>
-          <Unsupported large>스캔목록 삭제</Unsupported>
+          <button
+            type="button"
+            className="ship-btn ship-btn-lg"
+            disabled={!inspecting || scanned === 0}
+            onClick={() => void resetScans()}
+          >
+            스캔목록 삭제
+          </button>
         </form>
         <div className="flex flex-wrap items-center">
           <Toggle checked={autoForce} onChange={toggleAutoForce}>
             자동강제출고
           </Toggle>
-          <Toggle
-            checked
-            disabled
-            title="이 송장에 없는 상품은 항상 받지 않아요"
-          >
-            미매칭출고불가
-          </Toggle>
-          <Toggle disabled title={UNSUPPORTED}>
-            사입상품명표시
-          </Toggle>
-          <Toggle disabled title={UNSUPPORTED}>
-            선택창고기준 재고표시
-          </Toggle>
-          <Toggle disabled title={UNSUPPORTED}>
-            송장홀딩
-          </Toggle>
           <span className="flex-1" />
           <label className="inline-flex items-center gap-2">
             <span className="text-[13px] text-[#86868b]">음성</span>
             <select
+              aria-label="음성"
               className="ship-select"
               value={voice}
               onChange={(event) => changeVoice(event.target.value)}
@@ -429,6 +430,7 @@ function Ship({
           canAutoForce={canAutoForce}
           eventsFor={eventsFor}
           onHandle={onHandle}
+          onScanned={setScanned}
         />
       ) : (
         <>
@@ -456,20 +458,9 @@ function Divider() {
   return <span aria-hidden="true" className="mx-1.5 h-5 w-px bg-black/15" />;
 }
 
-function Unsupported({
-  children,
-  large,
-}: {
-  children: ReactNode;
-  large?: boolean;
-}) {
+function Unsupported({ children }: { children: ReactNode }) {
   return (
-    <button
-      type="button"
-      disabled
-      title={UNSUPPORTED}
-      className={`ship-btn ${large ? 'ship-btn-lg' : ''}`}
-    >
+    <button type="button" disabled title={UNSUPPORTED} className="ship-btn">
       {children}
     </button>
   );

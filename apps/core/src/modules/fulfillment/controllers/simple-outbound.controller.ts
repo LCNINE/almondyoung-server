@@ -23,7 +23,7 @@ import { RecordsOutboundRejection } from '../scan-rejections/outbound-rejection.
 type AuthenticatedUser = { id?: string; userId?: string; sub?: string; roles?: string[] } | undefined;
 
 /**
- * 단순출고 진입점 3종 — 운송장번호 조회, 스캔(피킹+검수+자동출고), 강제완료.
+ * 단순출고 진입점 4종 — 운송장번호 조회, 스캔(피킹+검수+자동출고), 강제완료, 스캔목록 삭제.
  * 라우트 순서 주의: `by-waybill` 이 `ShipmentController` 의 `:id` 라우트에 가려지지
  * 않도록 이 컨트롤러가 `fulfillment.module.ts` 의 `controllers` 배열에서
  * `ShipmentController` 보다 먼저 등록돼야 한다.
@@ -97,6 +97,23 @@ export class SimpleOutboundController {
         actor: this.actor(user),
         idempotencyKey: this.idempotencyKey(idempotencyKey),
         authorization,
+      }),
+    );
+  }
+
+  @RequirePermission('fulfillment.warehouse.operate')
+  @Post(':shipmentId/simple-outbound-resets')
+  @ApiHeader({ name: 'Idempotency-Key', required: true })
+  @ApiOperation({ summary: '단순출고 스캔목록 삭제 — 이 상자에 찍은 상품을 전부 제자리로 되돌린다' })
+  async reset(
+    @Param('shipmentId') shipmentId: string,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @User() user: AuthenticatedUser,
+  ): Promise<SimpleOutboundStateDto> {
+    return unwrapPreparedOutbound(
+      await this.simpleOutbound.reset(shipmentId, {
+        actor: this.actor(user),
+        idempotencyKey: this.idempotencyKey(idempotencyKey),
       }),
     );
   }
