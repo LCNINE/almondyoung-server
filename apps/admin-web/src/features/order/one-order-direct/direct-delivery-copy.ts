@@ -26,6 +26,10 @@ export function blockerText(
       return '원래 공급처가 보내는 상품이 들어 있어 창고와 공급처 사이로 옮길 수 없어요.';
     case 'sellmate_handed_over':
       return '셀메이트로 넘긴 주문이라 셀메이트가 보내요. 공급처에도 맡기면 두 번 나가요.';
+    case 'shipping_hold':
+      return `발송 보류 중인 상자예요. 주문 상담이나 주문내역에서 보류를 푼 뒤 맡겨 주세요.${blocker.otherOrdersInBox ? ' 함께 묶인 다른 주문이 보류 중일 수 있어요.' : ''}`;
+    case 'allocation_excluded':
+      return `배정에서 뺀 상품이 담긴 상자예요. 지금은 화면에서 풀 수 없으니 시스템 관리자에게 알려 주세요.${blocker.otherOrdersInBox ? ' 함께 묶인 다른 주문이 보류 중일 수 있어요.' : ''}`;
     case 'recipient_incomplete':
       return '받는 분 이름·연락처·주소가 다 있어야 공급처가 보낼 수 있어요. 상자 상세에서 받는 분을 고친 뒤 맡겨 주세요.';
     case 'no_warehouse':
