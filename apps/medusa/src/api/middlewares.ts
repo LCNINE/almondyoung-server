@@ -13,6 +13,7 @@ import { customerCreationIdentityMiddleware } from './store/customers/identity-m
 import { rejectAwaitingDepositCompleteMiddleware } from './store/carts/middlewares/reject-awaiting-deposit-complete';
 import { requireCartCustomerMiddleware } from './store/carts/middlewares/require-cart-customer';
 import { membershipPriceVisibilityMiddleware } from './store/products/middlewares/membership-price-visibility';
+import { storeFieldSelectionMiddleware } from './store/field-selection';
 import {
   promotionAdditionalDataCreateShape,
   promotionAdditionalDataUpdateShape,
@@ -50,6 +51,11 @@ export default defineMiddlewares({
     {
       matcher: '/*',
       middlewares: [timingMiddleware],
+    },
+    // method 를 적지 않는다 — 적으면 코어의 쿼리 검증보다 늦게 돌아 효과가 없다.
+    {
+      matcher: '/store/*',
+      middlewares: [storeFieldSelectionMiddleware],
     },
     // 서버 간 호출(channel-adapter). 다른 Medusa 호출과 같은 시크릿 API 키로 들어온다.
     {
