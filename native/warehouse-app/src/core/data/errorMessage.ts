@@ -157,6 +157,9 @@ const OUTBOUND_CONFLICT_MESSAGES: Record<string, string> = {
   SIMPLE_OUTBOUND_WORK_ITEM_MISSING:
     '이 송장은 오늘 배치에 없어요 — 관리자에게 문의해 주세요',
   SIMPLE_OUTBOUND_CLAIMED_BY_OTHER: '다른 작업자가 이 상자를 작업 중이에요',
+  SIMPLE_OUTBOUND_ALREADY_SHIPPED: '이미 출고된 상자예요',
+  SIMPLE_OUTBOUND_RESET_NOT_ALLOWED:
+    '이 상자는 지금 스캔목록을 지울 수 없어요. 관리자에게 문의해 주세요.',
   WORKER_ACTIVE_CLAIM_EXISTS:
     '다른 상자를 아직 작업 중이에요. 그 상자를 마치거나 내려놓은 뒤 다시 찍어 주세요.',
   SIMPLE_OUTBOUND_METHOD_UNSUPPORTED:

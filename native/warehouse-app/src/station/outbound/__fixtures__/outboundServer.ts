@@ -166,6 +166,7 @@ export function createOutboundServer(init: { boxes: FakeBox[] }) {
     quantity: number;
   }> = [];
   const forces: Array<{ shipmentId: string; reason: string }> = [];
+  const resets: string[] = [];
   /** 반영된 결품(멱등 키당 한 번) */
   const shortPicks: Array<{ shipmentId: string; key: string; body: unknown }> =
     [];
@@ -378,6 +379,20 @@ export function createOutboundServer(init: { boxes: FakeBox[] }) {
     return applied.get(key);
   }
 
+  function resetBox(o: Req, shipmentId: string) {
+    const key = o.idempotencyKey ?? '';
+    if (!applied.has(key)) {
+      const box = byId(shipmentId);
+      if (box.shipped)
+        throw new ConflictError('shipped', 'SIMPLE_OUTBOUND_ALREADY_SHIPPED');
+      box.picked.clear();
+      box.workItemStatus = 'queued';
+      resets.push(shipmentId);
+      applied.set(key, outState(box));
+    }
+    return applied.get(key);
+  }
+
   /** 멱등 키 — core 처럼 같은 키면 저장한 응답을 돌려준다(fulfillment-command.service.ts) */
   async function shortPick(o: Req, shipmentId: string) {
     const key = o.idempotencyKey ?? '';
@@ -510,6 +525,11 @@ export function createOutboundServer(init: { boxes: FakeBox[] }) {
     if (force) {
       if (writeGate) await writeGate;
       return reply(forceBox(o, force[1]));
+    }
+    const reset = /^\/shipments\/([^/]+)\/simple-outbound-resets$/.exec(path);
+    if (reset) {
+      if (writeGate) await writeGate;
+      return reply(resetBox(o, reset[1]));
     }
     const short = /^\/shipments\/([^/]+)\/short-picks$/.exec(path);
     if (short) return reply(await shortPick(o, short[1]));
@@ -650,6 +670,7 @@ export function createOutboundServer(init: { boxes: FakeBox[] }) {
     scanCalls,
     scans,
     forces,
+    resets,
     shortPicks,
     shortPickCalls,
     excludes,
