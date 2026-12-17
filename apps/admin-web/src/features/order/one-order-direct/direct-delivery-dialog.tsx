@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { ChevronDown } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
@@ -39,6 +39,7 @@ import { permissionLabel } from '@/lib/auth/permission-labels';
 import {
   useDirectDeliveryDispatch,
   useDirectDeliveryPreview,
+  useDirectDeliveryRefresh,
   useDirectDeliveryReturn,
   useDirectDeliveryTakeover,
 } from '@/lib/services/orders/direct-delivery';
@@ -85,21 +86,52 @@ export function DirectDeliveryDialog({
 }) {
   const preview = useDirectDeliveryPreview(shipmentId);
   const data = preview.data;
+  const refresh = useDirectDeliveryRefresh();
   const [notice, setNotice] = useState<string | null>(null);
   const [unanswered, setUnanswered] = useState<Pending | null>(null);
+  const [sentData, setSentData] = useState<DirectDeliveryPreview | null>(null);
   const [accessDenied, setAccessDenied] = useState(false);
   const [busy, setBusy] = useState(false);
+  const refreshNeeded = useRef(false);
+  const shownData = sentData ?? data;
+
+  const refreshOnce = () => {
+    if (!refreshNeeded.current) return;
+
+    refreshNeeded.current = false;
+    void refresh();
+  };
+
+  useEffect(
+    () => () => {
+      if (!refreshNeeded.current) return;
+
+      refreshNeeded.current = false;
+      void refresh();
+    },
+    [refresh]
+  );
+
+  const close = () => {
+    refreshOnce();
+    onClose();
+  };
 
   // 한 번 보낸 요청은 같은 키·같은 내용으로만 다시 보낸다(두 번 처리되지 않게)
   const send = async (request: () => Promise<void>) => {
+    const retryingUnknown = unanswered !== null;
+
+    if (!sentData && shownData) setSentData(shownData);
     setBusy(true);
     setNotice(null);
     setAccessDenied(false);
     try {
       await request();
+      refreshNeeded.current = false;
       setUnanswered(null);
-      onClose();
+      close();
     } catch (error) {
+      refreshNeeded.current = true;
       const { status } = parseServerError(error);
       if (status === null || status >= 500) {
         setUnanswered({ run: request });
@@ -109,10 +141,11 @@ export function DirectDeliveryDialog({
       if (status === 403) {
         setAccessDenied(true);
         setNotice(
-          `맡길 권한이 없어졌어요. ${permissionLabel('fulfillment.order.write')} 권한을 확인해 주세요.`
+          `이 작업을 할 권한이 없어졌어요. ${permissionLabel('fulfillment.order.write')} 권한을 확인해 주세요.${retryingUnknown ? ' 앞서 보낸 요청은 이미 처리됐을 수 있어요. 닫고 상자 상태를 확인해 주세요.' : ''}`
         );
         return;
       }
+      if (!retryingUnknown) setSentData(null);
       const { text, refetch } = directDeliveryErrorText(error);
       setNotice(text);
       if (refetch) void preview.refetch();
@@ -122,16 +155,14 @@ export function DirectDeliveryDialog({
   };
 
   return (
-    <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
+    <Dialog open onOpenChange={(open) => !open && !busy && close()}>
       <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{orderText} 공급처 직배송</DialogTitle>
           <DialogDescription className="break-keep">
-            {unanswered
-              ? '보낸 요청의 결과를 확인하지 못했어요.'
-              : data?.owner === 'supplier'
-                ? '공급처에게 받은 송장을 넣으면 발송 완료돼요.'
-                : '재고가 없을 때 이 주문만 공급처가 고객에게 바로 보내요. 우리 재고는 줄지 않고, 이 상자가 잡은 재고는 다른 주문에 돌아가요.'}
+            {shownData?.owner === 'supplier'
+              ? '공급처에게 받은 송장을 넣으면 발송 완료돼요.'
+              : '재고가 없을 때 이 주문만 공급처가 고객에게 바로 보내요. 우리 재고는 줄지 않고, 이 상자가 잡은 재고는 다른 주문에 돌아가요.'}
           </DialogDescription>
         </DialogHeader>
         {notice && (
@@ -142,9 +173,9 @@ export function DirectDeliveryDialog({
             {notice}
           </p>
         )}
-        {unanswered || accessDenied ? null : preview.isPending ? (
+        {accessDenied ? null : preview.isPending && !shownData ? (
           <p className="text-sm text-muted-foreground">상자를 확인하는 중…</p>
-        ) : !data ? (
+        ) : !shownData ? (
           <div role="alert" className="flex items-center gap-2 text-sm">
             <span>상자를 확인하지 못했어요.</span>
             <Button
@@ -156,10 +187,10 @@ export function DirectDeliveryDialog({
               다시 시도
             </Button>
           </div>
-        ) : data.owner === 'warehouse' ? (
+        ) : shownData.owner === 'warehouse' ? (
           <TakeoverForm
-            key={data.manifestVersion}
-            data={data}
+            key={shownData.manifestVersion}
+            data={shownData}
             orderText={orderText}
             busy={busy || preview.isFetching}
             locked={!!unanswered}
@@ -167,8 +198,8 @@ export function DirectDeliveryDialog({
           />
         ) : (
           <SupplierBoxForm
-            key={data.manifestVersion}
-            data={data}
+            key={shownData.manifestVersion}
+            data={shownData}
             orderText={orderText}
             busy={busy || preview.isFetching}
             locked={!!unanswered}
@@ -188,7 +219,7 @@ export function DirectDeliveryDialog({
             type="button"
             variant="outline"
             disabled={busy}
-            onClick={onClose}
+            onClick={close}
           >
             닫기
           </Button>

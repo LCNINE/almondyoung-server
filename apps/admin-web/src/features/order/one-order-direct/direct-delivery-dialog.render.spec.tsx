@@ -10,6 +10,7 @@ const mockPreview = jest.fn();
 const mockTakeover = jest.fn();
 const mockDispatch = jest.fn();
 const mockReturn = jest.fn();
+const mockRefresh = jest.fn();
 const mockToast = { success: jest.fn(), error: jest.fn() };
 
 jest.mock('sonner', () => ({
@@ -32,6 +33,7 @@ jest.mock('@/lib/services/orders/direct-delivery', () => ({
     mutateAsync: mockReturn,
     isPending: false,
   }),
+  useDirectDeliveryRefresh: () => mockRefresh,
 }));
 // Radix Select 는 jsdom 에서 열기 어렵다 — 같은 값·같은 이름표의 기본 select 로 바꾼다
 jest.mock('@/components/ui/select', () => {
@@ -156,6 +158,7 @@ beforeEach(() => {
   mockTakeover.mockReset();
   mockDispatch.mockReset();
   mockReturn.mockReset();
+  mockRefresh.mockReset();
   keys = 0;
 });
 
@@ -253,7 +256,9 @@ describe('창고 상자를 공급처에 맡기기', () => {
 
   it('결과를 모르는 동안 새로 읽은 막힘 안내를 숨기고 같은 요청만 다시 보낸다', async () => {
     preview();
-    mockTakeover.mockRejectedValue(new Error('network'));
+    mockTakeover
+      .mockRejectedValueOnce(new Error('network'))
+      .mockRejectedValueOnce(rejection(400, 'INVALID_REQUEST'));
     const view = render(
       <DirectDeliveryDialog
         shipmentId="box"
@@ -262,7 +267,12 @@ describe('창고 상자를 공급처에 맡기기', () => {
       />
     );
 
-    fireEvent.click(screen.getByRole('button', { name: '공급처에 맡기기' }));
+    fireEvent.change(selects()[0], { target: { value: 'sup-2' } });
+    fireEvent.change(selects()[1], { target: { value: 'CJ' } });
+    fireEvent.change(screen.getByLabelText('송장번호'), {
+      target: { value: '1234' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '맡기고 발송 완료' }));
     await screen.findByText(/응답을 받지 못했어요/);
 
     preview({
@@ -302,6 +312,25 @@ describe('창고 상자를 공급처에 맡기기', () => {
       screen.getByRole('button', { name: '같은 내용 다시 보내기' })
     ).toBeTruthy();
     expect(screen.queryByText('상자를 확인하는 중…')).toBeNull();
+    expect((selects()[0] as HTMLSelectElement).value).toBe('sup-2');
+    expect((selects()[1] as HTMLSelectElement).value).toBe('CJ');
+    expect((screen.getByLabelText('송장번호') as HTMLInputElement).value).toBe(
+      '1234'
+    );
+
+    fireEvent.click(
+      screen.getByRole('button', { name: '같은 내용 다시 보내기' })
+    );
+    await screen.findByText(/처리하지 못했어요/);
+
+    expect((selects()[0] as HTMLSelectElement).value).toBe('sup-2');
+    expect((selects()[1] as HTMLSelectElement).value).toBe('CJ');
+    expect((screen.getByLabelText('송장번호') as HTMLInputElement).value).toBe(
+      '1234'
+    );
+    expect(mockTakeover.mock.calls[1][0]).toEqual(
+      mockTakeover.mock.calls[0][0]
+    );
   });
 
   it('창을 연 뒤 권한이 없어지면 이유와 닫기를 남긴다', async () => {
@@ -312,13 +341,51 @@ describe('창고 상자를 공급처에 맡기기', () => {
     fireEvent.click(screen.getByRole('button', { name: '공급처에 맡기기' }));
 
     expect((await screen.findByRole('alert')).textContent).toContain(
-      '맡길 권한이 없어졌어요. 출고 요청 처리 권한을 확인해 주세요.'
+      '이 작업을 할 권한이 없어졌어요. 출고 요청 처리 권한을 확인해 주세요.'
     );
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: '닫기' })).toBeTruthy();
     expect(
       screen.queryByRole('button', { name: '공급처에 맡기기' })
     ).toBeNull();
+  });
+
+  it('응답을 못 받은 요청을 다시 보낸 뒤 403이면 앞선 처리 가능성을 알린다', async () => {
+    preview();
+    mockTakeover
+      .mockRejectedValueOnce(new Error('network'))
+      .mockRejectedValueOnce(rejection(403, 'FORBIDDEN'));
+    open();
+
+    fireEvent.click(screen.getByRole('button', { name: '공급처에 맡기기' }));
+    await screen.findByText(/응답을 받지 못했어요/);
+    fireEvent.click(
+      screen.getByRole('button', { name: '같은 내용 다시 보내기' })
+    );
+
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      '앞서 보낸 요청은 이미 처리됐을 수 있어요. 닫고 상자 상태를 확인해 주세요.'
+    );
+  });
+
+  it('응답 유실 뒤 닫거나 창이 사라질 때 목록을 한 번만 다시 읽는다', async () => {
+    preview();
+    mockTakeover.mockRejectedValue(new Error('network'));
+    const view = render(
+      <DirectDeliveryDialog
+        shipmentId="box"
+        orderText="#A-1"
+        onClose={jest.fn()}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '공급처에 맡기기' }));
+    await screen.findByText(/응답을 받지 못했어요/);
+    expect(mockRefresh).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: '닫기' }));
+    view.unmount();
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
   });
 
   it('창을 연 사이 바뀌었으면 알리고 새로 읽는다', async () => {

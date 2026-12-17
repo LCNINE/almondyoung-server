@@ -1,3 +1,4 @@
+import { useCallback } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   directDeliveryClient,
@@ -6,7 +7,6 @@ import {
   type DirectDeliveryDispatchRequest,
 } from '@/lib/api/domains/orders/direct-delivery.client';
 import type { PermissionRequirement } from '@/lib/auth/mutation-permission';
-import { parseServerError } from '@/lib/api/server-error';
 import { orderQueryKeys } from './query-keys';
 
 // 출고 키 아래에 둔다 — 상자를 바꾸는 명령(되돌리기·나누기)이 이 목록도 다시 읽게 한다
@@ -48,13 +48,12 @@ const invalidateFulfillments = (
     ].map((queryKey) => queryClient.invalidateQueries({ queryKey }))
   );
 
-// 결과를 모르거나 권한이 사라졌으면 열린 창을 지키도록 뒤쪽 목록을 새로 읽지 않는다.
-const refreshAfterCommand = (error: unknown) => {
-  if (!error) return true;
+/** 창을 닫거나 화면에서 떠날 때 미뤄 둔 출고 목록 갱신을 마친다. */
+export function useDirectDeliveryRefresh() {
+  const queryClient = useQueryClient();
 
-  const { status } = parseServerError(error);
-  return status !== null && status < 500 && status !== 403;
-};
+  return useCallback(() => invalidateFulfillments(queryClient), [queryClient]);
+}
 
 export const useDirectDeliveryTakeover = () => {
   const queryClient = useQueryClient();
@@ -69,9 +68,7 @@ export const useDirectDeliveryTakeover = () => {
       idempotencyKey: string;
     }) => directDeliveryClient.takeover(shipmentId, data, idempotencyKey),
     onSettled: (_data, error) =>
-      refreshAfterCommand(error)
-        ? invalidateFulfillments(queryClient)
-        : undefined,
+      error ? undefined : invalidateFulfillments(queryClient),
   });
 };
 useDirectDeliveryTakeover.permission = [
@@ -91,9 +88,7 @@ export const useDirectDeliveryDispatch = () => {
       idempotencyKey: string;
     }) => directDeliveryClient.dispatch(shipmentId, data, idempotencyKey),
     onSettled: (_data, error) =>
-      refreshAfterCommand(error)
-        ? invalidateFulfillments(queryClient)
-        : undefined,
+      error ? undefined : invalidateFulfillments(queryClient),
   });
 };
 useDirectDeliveryDispatch.permission = [
@@ -114,9 +109,7 @@ export const useDirectDeliveryReturn = () => {
     }) =>
       directDeliveryClient.returnToWarehouse(shipmentId, data, idempotencyKey),
     onSettled: (_data, error) =>
-      refreshAfterCommand(error)
-        ? invalidateFulfillments(queryClient)
-        : undefined,
+      error ? undefined : invalidateFulfillments(queryClient),
   });
 };
 useDirectDeliveryReturn.permission = [

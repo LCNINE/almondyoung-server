@@ -39,8 +39,10 @@ it.each([
     statusCode: 403,
     response: { code: 'FORBIDDEN' },
   }),
+  Object.assign(new Error('입력 오류'), { statusCode: 400 }),
+  Object.assign(new Error('경합'), { statusCode: 409 }),
 ])(
-  '결과 불명 또는 권한 상실 때 뒤쪽 목록을 새로 읽지 않는다',
+  '명령이 실패하면 창을 닫을 때까지 뒤쪽 목록 조회를 미룬다',
   async (error) => {
     jest.mocked(directDeliveryClient.takeover).mockRejectedValue(error);
     const { result, invalidate, request } = mountTakeover();
