@@ -26,11 +26,13 @@ channel-adapter 는 기존 상품을 고칠 때 상품·옵션·variant·가격�
 
 `updateProductsWorkflow` 는 중간에 실패해도 상품을 되돌리지 못한다. 보상 단계가 `Option value [object Object] does not exist for option 0` 으로 실패한다. 2.13.4 와 2.24.3 에서 같다(2026-12-18, 가격 단계에 오류를 넣어 확인).
 
-그래서 지금도, 앞으로도 기준은 재전송이다. adapter 는 실패를 기록하고 다시 보내며, 보낼 때마다 Medusa 의 현재 variant 를 읽어 id 를 채운다. 같은 스냅샷을 다시 보내면 원하는 상태가 되어야 한다.
+그래서 기준은 재전송이다. adapter 는 실패를 기록하고 다시 보내며, 보낼 때마다 Medusa 의 현재 variant 를 읽어 id 를 채운다. 같은 스냅샷을 다시 보내면 원하는 상태가 되어야 한다.
+
+기본 라우트는 이 기준도 채우지 못한다. 새 variant 를 만들고 가격 단계에서 멈추면 그 variant 에는 가격 묶음이 없고, 다시 보내도 `updateProductsWorkflow` 가 가격을 오류 없이 버린다. 우리 라우트는 `syncProductWorkflow` 가 빠진 가격 묶음을 먼저 만들어 잇는다.
 
 ## 1단계 — 지금 버전
 
-- Medusa: `POST /admin/product-sync/products/:id`. 요청 본문·쿼리·응답은 `POST /admin/products/:id` 와 같고, 안에서 `updateProductsWorkflow` 를 부른다. 본문 한도는 2MB.
+- Medusa: `POST /admin/product-sync/products/:id`. 요청 본문·쿼리·응답은 `POST /admin/products/:id` 와 같고, 안에서 `syncProductWorkflow`(빠진 가격 묶음 채우기 → `updateProductsWorkflow`)를 부른다. 본문 한도는 2MB.
 - 없는 상품은 404 와 `{ "type": "not_found" }`.
 - channel-adapter: `MedusaClient.updateProduct` 만 새 주소로 바꾼다.
 - 404 를 둘로 가른다. 본문이 `type: not_found` 면 상품이 지워진 것이라 다시 만든다. 본문에 그 값이 없으면 라우트가 아직 없는 것이라 **만들지 않고** 나중에 다시 시도한다. SST 는 두 서비스의 배포 순서를 보장하지 않으므로 이 구분이 필요하다.
