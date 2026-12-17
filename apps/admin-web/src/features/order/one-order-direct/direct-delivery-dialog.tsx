@@ -35,6 +35,7 @@ import type {
   DirectDeliveryRecipient,
 } from '@/lib/api/domains/orders/direct-delivery.client';
 import { parseServerError } from '@/lib/api/server-error';
+import { permissionLabel } from '@/lib/auth/permission-labels';
 import {
   useDirectDeliveryDispatch,
   useDirectDeliveryPreview,
@@ -86,12 +87,14 @@ export function DirectDeliveryDialog({
   const data = preview.data;
   const [notice, setNotice] = useState<string | null>(null);
   const [unanswered, setUnanswered] = useState<Pending | null>(null);
+  const [accessDenied, setAccessDenied] = useState(false);
   const [busy, setBusy] = useState(false);
 
   // 한 번 보낸 요청은 같은 키·같은 내용으로만 다시 보낸다(두 번 처리되지 않게)
   const send = async (request: () => Promise<void>) => {
     setBusy(true);
     setNotice(null);
+    setAccessDenied(false);
     try {
       await request();
       setUnanswered(null);
@@ -103,6 +106,13 @@ export function DirectDeliveryDialog({
         return;
       }
       setUnanswered(null);
+      if (status === 403) {
+        setAccessDenied(true);
+        setNotice(
+          `맡길 권한이 없어졌어요. ${permissionLabel('fulfillment.order.write')} 권한을 확인해 주세요.`
+        );
+        return;
+      }
       const { text, refetch } = directDeliveryErrorText(error);
       setNotice(text);
       if (refetch) void preview.refetch();
@@ -117,9 +127,11 @@ export function DirectDeliveryDialog({
         <DialogHeader>
           <DialogTitle>{orderText} 공급처 직배송</DialogTitle>
           <DialogDescription className="break-keep">
-            {data?.owner === 'supplier'
-              ? '공급처에게 받은 송장을 넣으면 발송 완료돼요.'
-              : '재고가 없을 때 이 주문만 공급처가 고객에게 바로 보내요. 우리 재고는 줄지 않고, 이 상자가 잡은 재고는 다른 주문에 돌아가요.'}
+            {unanswered
+              ? '보낸 요청의 결과를 확인하지 못했어요.'
+              : data?.owner === 'supplier'
+                ? '공급처에게 받은 송장을 넣으면 발송 완료돼요.'
+                : '재고가 없을 때 이 주문만 공급처가 고객에게 바로 보내요. 우리 재고는 줄지 않고, 이 상자가 잡은 재고는 다른 주문에 돌아가요.'}
           </DialogDescription>
         </DialogHeader>
         {notice && (
@@ -130,7 +142,7 @@ export function DirectDeliveryDialog({
             {notice}
           </p>
         )}
-        {preview.isPending ? (
+        {unanswered || accessDenied ? null : preview.isPending ? (
           <p className="text-sm text-muted-foreground">상자를 확인하는 중…</p>
         ) : !data ? (
           <div role="alert" className="flex items-center gap-2 text-sm">

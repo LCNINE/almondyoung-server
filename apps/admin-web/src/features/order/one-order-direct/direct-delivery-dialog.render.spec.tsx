@@ -251,6 +251,76 @@ describe('창고 상자를 공급처에 맡기기', () => {
     );
   });
 
+  it('결과를 모르는 동안 새로 읽은 막힘 안내를 숨기고 같은 요청만 다시 보낸다', async () => {
+    preview();
+    mockTakeover.mockRejectedValue(new Error('network'));
+    const view = render(
+      <DirectDeliveryDialog
+        shipmentId="box"
+        orderText="#A-1"
+        onClose={jest.fn()}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '공급처에 맡기기' }));
+    await screen.findByText(/응답을 받지 못했어요/);
+
+    preview({
+      blockers: [{ code: 'active_work', batchId: 'b-1', batchNo: 'OB-1' }],
+    });
+    view.rerender(
+      <DirectDeliveryDialog
+        shipmentId="box"
+        orderText="#A-1"
+        onClose={jest.fn()}
+      />
+    );
+
+    expect(screen.queryByText(/배치 OB-1에서 작업 중인 상자예요/)).toBeNull();
+    expect(
+      screen.getByRole('button', { name: '같은 내용 다시 보내기' })
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole('button', { name: '공급처에 맡기기' })
+    ).toBeNull();
+
+    mockPreview.mockReturnValue({
+      data: undefined,
+      isPending: true,
+      isFetching: true,
+      refetch,
+    });
+    view.rerender(
+      <DirectDeliveryDialog
+        shipmentId="box"
+        orderText="#A-1"
+        onClose={jest.fn()}
+      />
+    );
+
+    expect(
+      screen.getByRole('button', { name: '같은 내용 다시 보내기' })
+    ).toBeTruthy();
+    expect(screen.queryByText('상자를 확인하는 중…')).toBeNull();
+  });
+
+  it('창을 연 뒤 권한이 없어지면 이유와 닫기를 남긴다', async () => {
+    preview();
+    mockTakeover.mockRejectedValue(rejection(403, 'FORBIDDEN'));
+    const onClose = open();
+
+    fireEvent.click(screen.getByRole('button', { name: '공급처에 맡기기' }));
+
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      '맡길 권한이 없어졌어요. 출고 요청 처리 권한을 확인해 주세요.'
+    );
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: '닫기' })).toBeTruthy();
+    expect(
+      screen.queryByRole('button', { name: '공급처에 맡기기' })
+    ).toBeNull();
+  });
+
   it('창을 연 사이 바뀌었으면 알리고 새로 읽는다', async () => {
     preview();
     mockTakeover.mockRejectedValue(rejection(409, 'DIRECT_DELIVERY_CHANGED'));

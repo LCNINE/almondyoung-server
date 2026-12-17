@@ -6,6 +6,7 @@ import {
   type DirectDeliveryDispatchRequest,
 } from '@/lib/api/domains/orders/direct-delivery.client';
 import type { PermissionRequirement } from '@/lib/auth/mutation-permission';
+import { parseServerError } from '@/lib/api/server-error';
 import { orderQueryKeys } from './query-keys';
 
 // 출고 키 아래에 둔다 — 상자를 바꾸는 명령(되돌리기·나누기)이 이 목록도 다시 읽게 한다
@@ -47,6 +48,14 @@ const invalidateFulfillments = (
     ].map((queryKey) => queryClient.invalidateQueries({ queryKey }))
   );
 
+// 결과를 모르거나 권한이 사라졌으면 열린 창을 지키도록 뒤쪽 목록을 새로 읽지 않는다.
+const refreshAfterCommand = (error: unknown) => {
+  if (!error) return true;
+
+  const { status } = parseServerError(error);
+  return status !== null && status < 500 && status !== 403;
+};
+
 export const useDirectDeliveryTakeover = () => {
   const queryClient = useQueryClient();
   return useMutation({
@@ -59,7 +68,10 @@ export const useDirectDeliveryTakeover = () => {
       data: DirectDeliveryTakeoverRequest;
       idempotencyKey: string;
     }) => directDeliveryClient.takeover(shipmentId, data, idempotencyKey),
-    onSettled: () => invalidateFulfillments(queryClient),
+    onSettled: (_data, error) =>
+      refreshAfterCommand(error)
+        ? invalidateFulfillments(queryClient)
+        : undefined,
   });
 };
 useDirectDeliveryTakeover.permission = [
@@ -78,7 +90,10 @@ export const useDirectDeliveryDispatch = () => {
       data: DirectDeliveryDispatchRequest;
       idempotencyKey: string;
     }) => directDeliveryClient.dispatch(shipmentId, data, idempotencyKey),
-    onSettled: () => invalidateFulfillments(queryClient),
+    onSettled: (_data, error) =>
+      refreshAfterCommand(error)
+        ? invalidateFulfillments(queryClient)
+        : undefined,
   });
 };
 useDirectDeliveryDispatch.permission = [
@@ -98,7 +113,10 @@ export const useDirectDeliveryReturn = () => {
       idempotencyKey: string;
     }) =>
       directDeliveryClient.returnToWarehouse(shipmentId, data, idempotencyKey),
-    onSettled: () => invalidateFulfillments(queryClient),
+    onSettled: (_data, error) =>
+      refreshAfterCommand(error)
+        ? invalidateFulfillments(queryClient)
+        : undefined,
   });
 };
 useDirectDeliveryReturn.permission = [
