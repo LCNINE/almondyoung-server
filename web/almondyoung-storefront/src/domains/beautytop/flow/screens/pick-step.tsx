@@ -81,6 +81,7 @@ export function PickStep({ q }: { q: string }) {
         {search.data?.map((shop, i) => (
           <FlowRow
             key={shop.id}
+            className="mx-3 px-3"
             href={`/beautytop/${shop.id}?name=${encodeURIComponent(shop.name)}`}
             title={shop.name}
             sub={

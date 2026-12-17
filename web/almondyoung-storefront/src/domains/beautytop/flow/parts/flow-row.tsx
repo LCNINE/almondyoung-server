@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils"
 import styles from "./flow.module.css"
 
 type FlowRowProps = {
+  className?: string
   title: ReactNode
   sub?: ReactNode
   href?: string
@@ -63,10 +64,12 @@ export function FlowRow({
   onClick,
   locked,
   delay = 0,
+  className: extra,
 }: FlowRowProps) {
   const className = cn(
     styles.row,
-    "mx-5 flex min-h-20 items-center gap-3 px-6 text-left"
+    "mx-5 flex min-h-20 items-center gap-3 px-6 text-left",
+    extra
   )
   const body = (
     <>
