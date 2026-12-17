@@ -92,6 +92,7 @@ export function DirectDeliveryDialog({
   const [sentData, setSentData] = useState<DirectDeliveryPreview | null>(null);
   const [accessDenied, setAccessDenied] = useState(false);
   const [busy, setBusy] = useState(false);
+  const mounted = useRef(true);
   const refreshNeeded = useRef(false);
   const shownData = sentData ?? data;
 
@@ -102,15 +103,17 @@ export function DirectDeliveryDialog({
     void refresh();
   };
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    mounted.current = true;
+
+    return () => {
+      mounted.current = false;
       if (!refreshNeeded.current) return;
 
       refreshNeeded.current = false;
       void refresh();
-    },
-    [refresh]
-  );
+    };
+  }, [refresh]);
 
   const close = () => {
     refreshOnce();
@@ -127,10 +130,17 @@ export function DirectDeliveryDialog({
     setAccessDenied(false);
     try {
       await request();
+      if (!mounted.current) return;
+
       refreshNeeded.current = false;
       setUnanswered(null);
       close();
     } catch (error) {
+      if (!mounted.current) {
+        void refresh();
+        return;
+      }
+
       refreshNeeded.current = true;
       const { status } = parseServerError(error);
       if (status === null || status >= 500) {
@@ -145,12 +155,12 @@ export function DirectDeliveryDialog({
         );
         return;
       }
-      if (!retryingUnknown) setSentData(null);
       const { text, refetch } = directDeliveryErrorText(error);
+      if (refetch) setSentData(null);
       setNotice(text);
       if (refetch) void preview.refetch();
     } finally {
-      setBusy(false);
+      if (mounted.current) setBusy(false);
     }
   };
 

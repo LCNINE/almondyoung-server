@@ -1,7 +1,13 @@
 /**
  * @jest-environment jsdom
  */
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import type { ReactNode } from 'react';
 import type { DirectDeliveryPreview } from '@/lib/api/domains/orders/direct-delivery.client';
 import { DirectDeliveryDialog } from './direct-delivery-dialog';
@@ -258,7 +264,7 @@ describe('창고 상자를 공급처에 맡기기', () => {
     preview();
     mockTakeover
       .mockRejectedValueOnce(new Error('network'))
-      .mockRejectedValueOnce(rejection(400, 'INVALID_REQUEST'));
+      .mockRejectedValueOnce(rejection(400, 'TRACKING_IN_USE'));
     const view = render(
       <DirectDeliveryDialog
         shipmentId="box"
@@ -321,7 +327,7 @@ describe('창고 상자를 공급처에 맡기기', () => {
     fireEvent.click(
       screen.getByRole('button', { name: '같은 내용 다시 보내기' })
     );
-    await screen.findByText(/처리하지 못했어요/);
+    await screen.findByText(/송장번호는 이미 다른 상자에 쓰였어요/);
 
     expect((selects()[0] as HTMLSelectElement).value).toBe('sup-2');
     expect((selects()[1] as HTMLSelectElement).value).toBe('CJ');
@@ -331,6 +337,44 @@ describe('창고 상자를 공급처에 맡기기', () => {
     expect(mockTakeover.mock.calls[1][0]).toEqual(
       mockTakeover.mock.calls[0][0]
     );
+  });
+
+  it('결과를 모른 채 다시 보내다 409면 새 버전과 막힘을 보여 준다', async () => {
+    preview();
+    mockTakeover
+      .mockRejectedValueOnce(new Error('network'))
+      .mockRejectedValueOnce(rejection(409, 'DIRECT_DELIVERY_CHANGED'));
+    const view = render(
+      <DirectDeliveryDialog
+        shipmentId="box"
+        orderText="#A-1"
+        onClose={jest.fn()}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '공급처에 맡기기' }));
+    await screen.findByText(/응답을 받지 못했어요/);
+    fireEvent.click(
+      screen.getByRole('button', { name: '같은 내용 다시 보내기' })
+    );
+    await screen.findByText(/창을 연 사이 상자가 바뀌었어요/);
+
+    preview({
+      manifestVersion: 4,
+      blockers: [{ code: 'active_work', batchId: 'b-1', batchNo: 'OB-1' }],
+    });
+    view.rerender(
+      <DirectDeliveryDialog
+        shipmentId="box"
+        orderText="#A-1"
+        onClose={jest.fn()}
+      />
+    );
+
+    expect(screen.getByText(/배치 OB-1에서 작업 중인 상자예요/)).toBeTruthy();
+    expect(
+      screen.queryByRole('button', { name: '공급처에 맡기기' })
+    ).toBeNull();
   });
 
   it('창을 연 뒤 권한이 없어지면 이유와 닫기를 남긴다', async () => {
@@ -385,6 +429,33 @@ describe('창고 상자를 공급처에 맡기기', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '닫기' }));
     view.unmount();
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('전송 중에 화면에서 사라진 뒤 실패하면 그때 목록을 다시 읽는다', async () => {
+    preview();
+    let rejectRequest: (error: Error) => void = () => {};
+    mockTakeover.mockImplementation(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectRequest = reject;
+        })
+    );
+    const view = render(
+      <DirectDeliveryDialog
+        shipmentId="box"
+        orderText="#A-1"
+        onClose={jest.fn()}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '공급처에 맡기기' }));
+    await waitFor(() => expect(mockTakeover).toHaveBeenCalled());
+    view.unmount();
+    expect(mockRefresh).not.toHaveBeenCalled();
+
+    await act(async () => rejectRequest(new Error('network')));
+
     expect(mockRefresh).toHaveBeenCalledTimes(1);
   });
 
