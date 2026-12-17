@@ -35,7 +35,12 @@ beforeEach(() => {
   shipments.mockReset();
   permissions.mockReturnValue({
     status: 'ready',
-    permissions: new Set(['order.order.edit', 'order.order.cancel']),
+    permissions: new Set([
+      'order.order.edit',
+      'order.order.cancel',
+      'fulfillment.order.read',
+      'fulfillment.shipment.read',
+    ]),
   });
   readGate.mockReturnValue({ enabled: true, pending: false, failed: false });
   shipments.mockReturnValue({
@@ -45,7 +50,7 @@ beforeEach(() => {
   });
 });
 
-it('주문을 고를 때 작업 미리보기를 보내지 않고, 닫힌 주문 취소를 회색으로 막는다', () => {
+it('닫힌 주문은 상품 취소를 막지만 출고 확인 다섯 카드는 열어 둔다', () => {
   render(
     <OrderActionChoices
       status="cancelled"
@@ -63,9 +68,20 @@ it('주문을 고를 때 작업 미리보기를 보내지 않고, 닫힌 주문 
   expect(
     screen.getByRole('link', { name: '반품·교환 진행 내역' })
   ).toBeTruthy();
+  for (const label of [
+    '재고 배정 순위 바꾸기',
+    '상자 나누기·합치기',
+    '공급처 직배송',
+    '출고 되돌리기',
+    '송장 무효',
+  ]) {
+    expect(
+      screen.getByRole('button', { name: label }).hasAttribute('disabled')
+    ).toBe(false);
+  }
   expect(
     screen
-      .getByRole('button', { name: '먼저 보내기·순위 바꾸기' })
+      .getByRole('button', { name: '배정에서 빼기' })
       .hasAttribute('disabled')
   ).toBe(true);
   expect(
@@ -74,6 +90,91 @@ it('주문을 고를 때 작업 미리보기를 보내지 않고, 닫힌 주문 
       .hasAttribute('disabled')
   ).toBe(false);
   expect(screen.getByRole('link', { name: '반품·교환 확인하기' })).toBeTruthy();
+});
+
+it('출고 카드는 출고 구역으로 데려가고 실제 단추와 상태에 따른 제한을 설명한다', () => {
+  const target = document.createElement('div');
+  const scrollIntoView = jest.fn();
+  target.id = 'cs-fulfillment-section';
+  target.scrollIntoView = scrollIntoView;
+  document.body.appendChild(target);
+
+  try {
+    render(<OrderActionChoices status="confirmed" hasLines />);
+    for (const label of [
+      '재고 배정 순위 바꾸기',
+      '상자 나누기·합치기',
+      '공급처 직배송',
+      '출고 되돌리기',
+      '송장 무효',
+    ]) {
+      fireEvent.click(screen.getByRole('button', { name: label }));
+    }
+    expect(scrollIntoView).toHaveBeenCalledTimes(5);
+    expect(scrollIntoView).toHaveBeenCalledWith({
+      block: 'start',
+      behavior: 'smooth',
+    });
+    expect(screen.getByText(/«분할» 또는 «묶음»/)).toBeTruthy();
+    expect(screen.getByText(/상자 상세의 «무효화»/)).toBeTruthy();
+    expect(screen.queryByText(/«운송장 무효화»/)).toBeNull();
+    expect(
+      screen.getByText(/이미 맡긴 상자는 «송장 넣기·창고로 되돌리기»/)
+    ).toBeTruthy();
+    expect(
+      screen.getByText(/상자 상세에 단추가 없으면 상자 상태나 처리 권한/)
+    ).toBeTruthy();
+    expect(
+      screen.getByText(/배정 보류는 발송 보류·배정 제외와 다릅니다/)
+    ).toBeTruthy();
+  } finally {
+    target.remove();
+  }
+});
+
+it('출고주문 읽기 권한이 없으면 출고 카드가 꺼지고 필요한 권한을 보인다', () => {
+  permissions.mockReturnValue({
+    status: 'ready',
+    permissions: new Set([
+      'order.order.edit',
+      'order.order.cancel',
+      'fulfillment.shipment.read',
+    ]),
+  });
+  render(<OrderActionChoices status="confirmed" hasLines />);
+
+  for (const label of [
+    '재고 배정 순위 바꾸기',
+    '상자 나누기·합치기',
+    '공급처 직배송',
+    '출고 되돌리기',
+    '송장 무효',
+  ]) {
+    expect(
+      screen.getByRole('button', { name: label }).hasAttribute('disabled')
+    ).toBe(true);
+  }
+  expect(screen.getAllByText(/필요한 권한: 출고 현황 조회/)).toHaveLength(6);
+  expect(
+    screen
+      .getByRole('button', { name: '잠깐 멈추기·보류 풀기' })
+      .hasAttribute('disabled')
+  ).toBe(true);
+});
+
+it('상자 읽기 권한이 없으면 보류를 포함한 출고 카드가 꺼지고 정확한 권한을 보인다', () => {
+  permissions.mockReturnValue({
+    status: 'ready',
+    permissions: new Set(['fulfillment.order.read']),
+  });
+  render(<OrderActionChoices status="confirmed" hasLines />);
+
+  expect(
+    screen
+      .getByRole('button', { name: '잠깐 멈추기·보류 풀기' })
+      .hasAttribute('disabled')
+  ).toBe(true);
+  expect(screen.getAllByText(/필요한 권한: 출고 작업 조회/)).toHaveLength(6);
 });
 
 it('권한이 없으면 취소를 회색으로 두고 필요 권한과 갈 곳을 보인다', () => {
@@ -139,6 +240,30 @@ it('Medusa 결제 조회 실패를 다른 채널의 확인 불가와 구분한�
   );
 
   expect(screen.getByText('조회 실패 · 결제 화면에서 다시 확인')).toBeTruthy();
+});
+
+it('상자 조회 권한이 없을 때 상태 줄에 정확한 권한을 보인다', () => {
+  readGate.mockReturnValue({ enabled: false, pending: false, failed: false });
+
+  render(
+    <OrderStatusStrip
+      order={
+        {
+          id: 'test',
+          status: 'confirmed',
+          fulfillmentOrder: { id: 'fo', status: 'created' },
+        } as never
+      }
+      paymentPending={false}
+      paymentFailed={false}
+      confirmedAt={0}
+      stale={false}
+      refreshing={false}
+      onRefresh={jest.fn()}
+    />
+  );
+
+  expect(screen.getByText('권한 필요: 출고 작업 조회')).toBeTruthy();
 });
 
 it('취소되거나 대체된 상자는 현재 상자 수에서 제외한다', () => {

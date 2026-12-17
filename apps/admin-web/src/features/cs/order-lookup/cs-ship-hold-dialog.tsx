@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -250,8 +251,24 @@ export function CsShipHoldDialog({
         ? '이미 출고 준비가 진행 중인 상자가 있어요.'
         : '보류할 수 없는 상자가 있어요. 현재 상태를 다시 확인해 주세요.';
 
+  function closeDialog() {
+    if (pending) return;
+
+    onClose();
+
+    if (unknown) {
+      void Promise.resolve()
+        .then(onDone)
+        .catch(() =>
+          toast.error(
+            '상자 목록을 다시 불러오지 못했어요. 목록을 새로고침해 주세요.'
+          )
+        );
+    }
+  }
+
   return (
-    <Dialog open onOpenChange={(open) => !open && !pending && onClose()}>
+    <Dialog open onOpenChange={(open) => !open && closeDialog()}>
       <DialogContent
         showCloseButton={false}
         className="max-h-[90vh] overflow-y-auto"
@@ -295,7 +312,9 @@ export function CsShipHoldDialog({
               {release && scope.hasProgressed && (
                 <p>이미 진행 중이거나 나간 상자에는 영향이 없습니다.</p>
               )}
-              {release && <p>현재 보류: {holdUntilText(scope)}</p>}
+              {release && !completed && (
+                <p>현재 보류: {holdUntilText(scope)}</p>
+              )}
               {blocked && !message.startsWith(blockedMessage) && (
                 <p role="alert">{blockedMessage}</p>
               )}
@@ -382,7 +401,7 @@ export function CsShipHoldDialog({
             type="button"
             variant="outline"
             disabled={pending}
-            onClick={onClose}
+            onClick={closeDialog}
           >
             닫기
           </Button>
