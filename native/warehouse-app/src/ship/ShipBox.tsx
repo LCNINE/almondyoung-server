@@ -106,6 +106,9 @@ export function ShipBox({
         trackingNo={formatTrackingNo(box.trackingNo)}
         recipient={box.recipientMasked}
         carrier={box.carrier}
+        address={box.recipientAddressMasked ?? null}
+        phone={box.recipientPhoneMasked ?? null}
+        amount={box.orderAmount ?? null}
         note={box.deliveryNote ?? null}
         owner={box.ownerName ?? null}
         split={split ? `${split.title} · ${split.detail}` : null}
@@ -151,6 +154,9 @@ export function ShipInfo({
   trackingNo,
   recipient,
   carrier,
+  address,
+  phone,
+  amount,
   note,
   owner,
   split,
@@ -160,13 +166,20 @@ export function ShipInfo({
   trackingNo?: string;
   recipient?: string;
   carrier?: string;
+  address?: string | null;
+  phone?: string | null;
+  amount?: number | null;
   note?: string | null;
   owner?: string | null;
   split?: string | null;
 }) {
-  const extra = [owner, split, note ? `배송메모 ${note}` : null].filter(
-    Boolean
-  );
+  const extra = [
+    address,
+    phone,
+    note ? `배송메모 ${note}` : null,
+    owner,
+    split,
+  ].filter((value): value is string => Boolean(value));
 
   return (
     <section
@@ -195,9 +208,18 @@ export function ShipInfo({
             <span className="text-[15px] text-[#86868b]">{carrier}</span>
           </>
         ) : null}
+        {amount != null ? (
+          <span className="ml-auto text-[15px] font-semibold tabular-nums">
+            {amount.toLocaleString('ko-KR')}원
+          </span>
+        ) : null}
       </div>
       {extra.length > 0 ? (
-        <p className="m-0 text-[14px] text-[#86868b]">{extra.join(' · ')}</p>
+        <p className="m-0 flex flex-wrap gap-x-[22px] text-[14px] text-[#86868b]">
+          {extra.map((item) => (
+            <span key={item}>{item}</span>
+          ))}
+        </p>
       ) : null}
     </section>
   );
