@@ -186,7 +186,6 @@ export const PII_WRITE_ROUTES: readonly string[] = [
   'core PATCH /shipments/:id/recipient',
   'core POST /order-edits',
   'core POST /order-edits/preview',
-  'core POST /cs-intakes',
   'notification POST /sms-gate/conversations/reply',
   'user-service PATCH /admin/users/:userId',
   'user-service POST /admin/business-licenses//user/:userId',
@@ -197,6 +196,7 @@ export const PII_WRITE_ROUTES: readonly string[] = [
  * 저장된 값을 다시 보내지 않는다. 기존 값을 채워 고치는 화면이 생기면 여기서 빼고 선언한다.
  */
 export const PII_WRITE_EXEMPT: Readonly<Record<string, string>> = {
+  'core POST /cs-intakes': '새 상담을 접수한다',
   'core POST /cs-cases': '새 상담을 입력한다',
   'core POST /cs-cases/:caseId/comments': '새 댓글을 입력한다',
   'core POST /direct-ship/suppliers/:supplierId/handoffs': '본문 없음 — 응답으로만 개인정보가 나간다',

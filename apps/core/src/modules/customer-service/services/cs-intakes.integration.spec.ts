@@ -83,6 +83,7 @@ describeIfDb('주문 CS 접수 원자 저장', () => {
 
     expect(first).toMatchObject({ caseId: dto.intakeId, result: 'created' });
     expect(replayed).toMatchObject({ caseId: first.caseId, linkId: first.linkId, result: 'already_saved' });
+    expect(Object.keys(replayed).sort()).toEqual(['caseId', 'intakeId', 'linkId', 'result']);
     expect(await counts()).toEqual([1, 1, 1]);
   });
 
