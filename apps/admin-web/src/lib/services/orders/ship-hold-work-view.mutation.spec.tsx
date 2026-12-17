@@ -7,6 +7,7 @@ import { useShipHold } from './mutations';
 
 jest.mock('@/lib/api/domains', () => ({
   orders: {
+    picking: { handoffV2: jest.fn() },
     fulfillmentOrder: {
       shipHold: jest.fn(),
       cancelShipHold: jest.fn(),
