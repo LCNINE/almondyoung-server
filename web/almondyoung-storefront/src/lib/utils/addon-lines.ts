@@ -1,5 +1,7 @@
 import type { HttpTypes } from "@medusajs/types"
 
+import { readOptionValueImages } from "@/domains/products/product-details/components/product-actions/option-images"
+
 import { isVariantSoldOut } from "./cart-availability"
 import { getPricesForVariant } from "./get-product-price"
 import {
@@ -64,6 +66,25 @@ export function readAddonLinks(metadata: unknown): AddonLink[] {
   return links.sort((a, b) => a.sortOrder - b.sortOrder)
 }
 
+const thumbnailOf = (
+  product: HttpTypes.StoreProduct,
+  variant: HttpTypes.StoreProductVariant
+): string | null => {
+  const imageOf = readOptionValueImages(product.metadata)
+
+  for (const selected of variant.options ?? []) {
+    const title = product.options?.find(
+      (option) => option.id === selected.option_id
+    )?.title
+    const fileId =
+      title && selected.value ? imageOf(title, selected.value) : null
+
+    if (fileId) return fileId
+  }
+
+  return product.thumbnail ?? null
+}
+
 const isAddonOnly = (product: HttpTypes.StoreProduct): boolean =>
   product.metadata?.isAddonOnly === true ||
   product.metadata?.isAddonOnly === "true"
@@ -122,7 +143,7 @@ export function resolveAddonChoices(
       variant,
       soldOut: isVariantSoldOut(variant),
       membersOnly: !isMember && getRequiresMembershipToPurchase(product),
-      thumbnail: product.thumbnail ?? null,
+      thumbnail: thumbnailOf(product, variant),
       href: isAddonOnly(product)
         ? null
         : `/${countryCode}/products/${product.handle}`,

@@ -177,6 +177,31 @@ describe("resolveAddonChoices display data", () => {
     )
   })
 
+  it("shows the linked option's image before the product thumbnail", () => {
+    const options = [
+      { id: "opt-size", title: "용량" },
+      { id: "opt-color", title: "색상" },
+    ]
+    const variantOptions = {
+      options: [
+        { option_id: "opt-size", value: "5ml" },
+        { option_id: "opt-color", value: "핑크" },
+      ],
+    }
+    const images = {
+      optionValueImages: { 색상: { 핑크: "file-pink", 블루: "file-blue" } },
+    }
+
+    expect(
+      first(build({ options, thumbnail: "file-main" }, variantOptions, images))
+        .thumbnail
+    ).toBe("file-pink")
+    expect(
+      first(build({ options, thumbnail: "file-main" }, variantOptions))
+        .thumbnail
+    ).toBe("file-main")
+  })
+
   it("links to the product page unless it is add-on only", () => {
     expect(first(build({})).href).toBe("/kr/products/m1")
     expect(first(build({}, {}, { isAddonOnly: true })).href).toBeNull()
