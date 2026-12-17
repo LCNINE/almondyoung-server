@@ -13,6 +13,7 @@ import { useEffect } from "react"
 import { useCountryCode } from "@/hooks/use-country-code"
 import { loginHref } from "../login-href"
 import { fetchTeaser, TeaserError } from "../teaser-client"
+import { LoadingStep } from "./loading-step"
 import { WaitStep } from "./wait-step"
 
 type MaskedResultProps = {
@@ -93,7 +94,8 @@ export function MaskedResult({ shopId, name, onLocked }: MaskedResultProps) {
     t("masked.rowArea"),
   ]
 
-  if (summary.isError && !loggedOut)
+  if (summary.isPending || loggedOut) return <LoadingStep name={name} />
+  if (summary.isError)
     return (
       <WaitStep
         seconds={5}

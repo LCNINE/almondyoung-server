@@ -49,7 +49,7 @@ function Trailing({ locked }: { locked?: boolean }) {
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
-      className="shrink-0"
+      className={cn(styles.arrow, "shrink-0")}
     >
       <path d="M9 5l7 7-7 7" />
     </svg>
@@ -66,7 +66,7 @@ export function FlowRow({
 }: FlowRowProps) {
   const className = cn(
     styles.row,
-    "mx-3 flex min-h-20 items-center gap-3 px-3 text-left"
+    "mx-5 flex min-h-20 items-center gap-3 px-6 text-left"
   )
   const body = (
     <>
