@@ -4,6 +4,20 @@ import type { OrderEditRefusal } from '../order-edit.types';
 /** 문구가 고정인 판정 코드 — `not_draft` 는 동작에 따라 달라 `notDraftRefusal` 이 따로 정한다 */
 const ORDER: ReadonlyArray<{ code: DirectDeliveryBlockerDto['code']; refusal: OrderEditRefusal }> = [
   { code: 'sellmate_handed_over', refusal: { code: 'ORDER_EDIT_BLOCKED', message: '셀메이트가 내보내는 주문입니다' } },
+  {
+    code: 'allocation_excluded',
+    refusal: {
+      code: 'ORDER_EDIT_BLOCKED',
+      message: '배정에서 뺀 상품이 담긴 상자입니다. 시스템 관리자에게 알려 주세요',
+    },
+  },
+  {
+    code: 'shipping_hold',
+    refusal: {
+      code: 'ORDER_EDIT_BLOCKED',
+      message: '발송 보류 중인 상자입니다. 주문 상담이나 주문내역에서 보류를 풀어 주세요',
+    },
+  },
   { code: 'drop_shipped', refusal: { code: 'ORDER_EDIT_BLOCKED', message: '입점사 직배 상품이 섞여 있습니다' } },
   {
     code: 'recipient_incomplete',
@@ -30,6 +44,8 @@ const ORDER: ReadonlyArray<{ code: DirectDeliveryBlockerDto['code']; refusal: Or
 /** 판정 코드의 우선순위 — 여럿이면 앞선 것을 보인다 */
 const ORDER_CODES: ReadonlyArray<DirectDeliveryBlockerDto['code']> = [
   'sellmate_handed_over',
+  'allocation_excluded',
+  'shipping_hold',
   'drop_shipped',
   'recipient_incomplete',
   'no_warehouse',
@@ -67,5 +83,10 @@ export function directBlockerRefusal(
   const first = ORDER_CODES.find((code) => present.has(code));
   if (first === undefined) return null;
   if (first === 'not_draft') return notDraftRefusal(action, box);
-  return ORDER.find((entry) => entry.code === first)?.refusal ?? null;
+  const refusal = ORDER.find((entry) => entry.code === first)?.refusal ?? null;
+  const otherOrdersInBox = blockers.find((entry) => entry.code === first)?.otherOrdersInBox;
+  if (refusal && otherOrdersInBox && (first === 'shipping_hold' || first === 'allocation_excluded')) {
+    return { ...refusal, message: `${refusal.message}. 함께 묶인 다른 주문이 보류 중일 수 있어요` };
+  }
+  return refusal;
 }

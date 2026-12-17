@@ -12,6 +12,7 @@ import type {
 import { ACTIVE_WORK_ITEM_STATUSES } from '../../services/work-item-status';
 import { WAYBILL_TERMINAL_STATUSES } from '../../waybill/waybill.constants';
 import { parseRecipient } from '../../waybill/waybill-request.assembler';
+import { loadHeldShipmentIds, type HoldKind } from '../../stock-hold/held-shipments';
 import { orderNoSql } from '../supplier-shipment-queue.reader';
 
 type BoxRow = typeof wmsTables.shipments.$inferSelect;
@@ -56,6 +57,7 @@ export type DirectDeliveryFacts = {
   activeWaybill: boolean;
   activeWork: { batchId: string; batchNo: string } | null;
   sellmateHandedOver: boolean;
+  heldKind: HoldKind | null;
   recipient: DirectDeliveryRecipientDto | null;
 };
 
@@ -133,6 +135,8 @@ export async function loadDirectDeliveryFacts(tx: DbTx, shipmentId: string): Pro
           .from(wmsTables.sellmateHandedOverOrders)
           .where(inArray(wmsTables.sellmateHandedOverOrders.salesOrderId, salesOrderIds))
           .limit(1);
+  const heldKind =
+    box.supplierId === null ? ((await loadHeldShipmentIds(tx, [shipmentId])).get(shipmentId) ?? null) : null;
 
   return {
     box,
@@ -154,6 +158,7 @@ export async function loadDirectDeliveryFacts(tx: DbTx, shipmentId: string): Pro
     activeWaybill: waybill !== undefined,
     activeWork: work ?? null,
     sellmateHandedOver: handedOver.length > 0,
+    heldKind,
     recipient: recipientOf(box.recipientSnapshot, box.entrancePassword),
   };
 }
@@ -168,6 +173,12 @@ export function takeoverBlockers(facts: DirectDeliveryFacts): DirectDeliveryBloc
   if (facts.activeWaybill) blockers.push({ code: 'active_waybill' });
   if (facts.lines.some((l) => l.stockType === 'drop_shipped')) blockers.push({ code: 'drop_shipped' });
   if (facts.sellmateHandedOver) blockers.push({ code: 'sellmate_handed_over' });
+  if (facts.heldKind) {
+    blockers.push({
+      code: facts.heldKind === 'excluded' ? 'allocation_excluded' : 'shipping_hold',
+      ...(facts.salesOrderIds.length > 1 ? { otherOrdersInBox: true } : {}),
+    });
+  }
   if (facts.recipient === null) blockers.push({ code: 'recipient_incomplete' });
   return blockers;
 }
