@@ -151,7 +151,8 @@ const open = () => {
   return onClose;
 };
 
-const selects = () => screen.getAllByRole('combobox', { name: '고르기' });
+const selects = () =>
+  screen.getAllByRole<HTMLSelectElement>('combobox', { name: '고르기' });
 
 let keys = 0;
 Object.defineProperty(globalThis.crypto, 'randomUUID', {
@@ -320,7 +321,9 @@ describe('창고 상자를 공급처에 맡기기', () => {
     expect(screen.queryByText('상자를 확인하는 중…')).toBeNull();
     expect(selects()[0].value).toBe('sup-2');
     expect(selects()[1].value).toBe('CJ');
-    expect(screen.getByLabelText('송장번호').value).toBe('1234');
+    expect(screen.getByLabelText<HTMLInputElement>('송장번호').value).toBe(
+      '1234'
+    );
 
     fireEvent.click(
       screen.getByRole('button', { name: '같은 내용 다시 보내기' })
@@ -329,7 +332,9 @@ describe('창고 상자를 공급처에 맡기기', () => {
 
     expect(selects()[0].value).toBe('sup-2');
     expect(selects()[1].value).toBe('CJ');
-    expect(screen.getByLabelText('송장번호').value).toBe('1234');
+    expect(screen.getByLabelText<HTMLInputElement>('송장번호').value).toBe(
+      '1234'
+    );
     const requests = mockTakeover.mock.calls as unknown as Array<
       [
         {
