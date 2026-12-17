@@ -1305,9 +1305,7 @@ useBatchIssueWaybills.permission = [
 
 // 무시·다시 확인: 409(이미 닫힘·새 변경에 대체됨)는 다시 읽은 목록이 답이라 알리지 않고, 그 밖의 실패만 알린다.
 // toast 를 mutate 호출별 콜백이 아니라 여기 두는 건, 호출별 콜백은 마지막 호출에만 불려 다른 행을 연달아 누르면 앞 실패가 묻히기 때문이다.
-export const useDismissChannelChange = ({
-  quiet = false,
-}: { quiet?: boolean } = {}) => {
+export const useDismissChannelChange = ({ quiet = false }: { quiet?: boolean } = {}) => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ id, note }: { id: string; note?: string }) =>
@@ -1324,15 +1322,12 @@ useDismissChannelChange.permission = [
   'order.order.write',
 ] as const satisfies PermissionRequirement;
 
-export const useResyncChannelChange = ({
-  quiet = false,
-}: { quiet?: boolean } = {}) => {
+export const useResyncChannelChange = ({ quiet = false }: { quiet?: boolean } = {}) => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => orders.amendments.resync(id),
     onError: (error) => {
-      if (!quiet && !isConflict(error))
-        toast.error('다시 확인을 요청하지 못했습니다.');
+      if (!quiet && !isConflict(error)) toast.error('다시 확인을 요청하지 못했습니다.');
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: orderQueryKeys.amendments });
@@ -1403,8 +1398,7 @@ useAddHighlightPhrase.permission = [
 
 export const usePreviewSellmateWaybills = () =>
   useMutation({
-    mutationFn: (body: SellmateWaybillUpload) =>
-      orders.sellmateWaybills.preview(body),
+    mutationFn: (body: SellmateWaybillUpload) => orders.sellmateWaybills.preview(body),
   });
 usePreviewSellmateWaybills.permission = [
   'order.sellmate_waybill.write',
@@ -1414,8 +1408,7 @@ export const useApplySellmateWaybills = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (body: SellmateWaybillUpload) =>
-      orders.sellmateWaybills.apply(body),
+    mutationFn: (body: SellmateWaybillUpload) => orders.sellmateWaybills.apply(body),
     onSuccess: () =>
       queryClient.invalidateQueries({
         queryKey: orderQueryKeys.sellmateWaybillUploads,
