@@ -443,6 +443,10 @@ ECS 태스크가 겹쳐도(롤링 배포·`scaling.max > 1`) 한 주기가 클�
   상태가 그대로 남는다. 선례: `src/modules/time-sale` + `src/links/time-sale-price-list.ts` + `src/workflows/time-sale`.
 - **코어 라우트 override 는 지양한다** — 코어 미들웨어(zod 검증)에 암묵 의존하게 되고, 업그레이드가
   그 매칭을 바꾸면 조용히 무검증이 된다. 다른 경로에 복제하면 원본이 그대로 남는다.
+- **스토어프론트가 Medusa 에 새 `fields` 를 요청하면 `apps/medusa/src/api/store/field-selection.ts` 목록에도 더한다.** 스토어 API 는 이
+  목록에 있는 필드만 돌려준다 — 빠뜨리면 오류 없이(200) 그 값만 비고, Medusa 로그에 `[store-fields]` 경고가 남는다. 경로는 정확히
+  일치해야 한다(`items` 가 있어도 `items.x` 는 따로 적는다). 배포는 Medusa → 스토어프론트 순서다. Medusa 를 올릴 때는 코어의 허용 목록
+  (`allowFields`, 2.21+)과 겹치는지 함께 검토한다.
 - **워크플로 훅은 워크플로당 핸들러 하나뿐이다.** 중복 등록하면 부팅이 죽는다 —
   `apps/medusa/src/workflows/hooks/__tests__/no-duplicate-validate-hooks.unit.spec.ts` 가 이걸 지킨다.
   새 검증이 필요하면 **새 훅을 등록하지 말고 기존 핸들러 안에 함수를 더한다.**
