@@ -22,7 +22,7 @@ type Gate =
   | { kind: "confirm"; days: number | null; busy: boolean }
   | { kind: "masked"; days: number | null }
   | { kind: "membershipRequired" }
-  | { kind: "wait"; seconds: number; auto: boolean }
+  | { kind: "wait"; seconds: number }
 
 type PremiumGateProps = {
   shopId: number
@@ -45,7 +45,6 @@ export function PremiumGate({
   const countryCode = useCountryCode()
   const router = useRouter()
   const [gate, setGate] = useState<Gate>({ kind: "opening" })
-  const waits = useRef(0)
   const pathRef = useRef(path)
   pathRef.current = path
   const back = name
@@ -78,7 +77,6 @@ export function PremiumGate({
       setGate({
         kind: "wait",
         seconds: error instanceof BeautyTopError ? error.retryAfterSeconds : 5,
-        auto: waits.current++ < 3,
       })
     },
     [countryCode]
@@ -86,10 +84,7 @@ export function PremiumGate({
 
   const open = useCallback(() => {
     setGate({ kind: "opening" })
-    openPremium().then(() => {
-      waits.current = 0
-      setGate({ kind: "open" })
-    }, fail)
+    openPremium().then(() => setGate({ kind: "open" }), fail)
   }, [fail])
 
   useEffect(() => {
@@ -148,14 +143,7 @@ export function PremiumGate({
           <MaskedResult shopId={shopId} name={name} />
         )
       case "wait":
-        return (
-          <WaitStep
-            seconds={gate.seconds}
-            onRetry={open}
-            back={back}
-            autoRetries={gate.auto ? 1 : 0}
-          />
-        )
+        return <WaitStep seconds={gate.seconds} onRetry={open} back={back} />
     }
   }
 }
