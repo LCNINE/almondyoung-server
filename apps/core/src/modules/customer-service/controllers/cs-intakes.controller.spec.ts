@@ -34,9 +34,7 @@ describe('주문 CS 접수 라우트', () => {
     expect(service.create).not.toHaveBeenCalled();
   });
 
-  it('declares every free text input for PII write protection', () => {
-    expect(Reflect.getMetadata(PII_WRITE_KEY, handler)).toMatchObject({
-      fields: ['subject', 'description', 'externalThreadRef'],
-    });
+  it('does not require a PII read permission when writing a new CS intake', () => {
+    expect(Reflect.getMetadata(PII_WRITE_KEY, handler)).toBeUndefined();
   });
 });

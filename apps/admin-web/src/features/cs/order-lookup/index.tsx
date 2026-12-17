@@ -63,6 +63,8 @@ import {
   SENTINEL_KEY,
 } from '@/lib/navigation-guard';
 import { LinkedCsCasePanel } from './linked-cs-case-panel';
+import { CsIntakeForm } from './cs-intake-form';
+import { refreshCsIntakeOrder } from './cs-intake-refresh';
 import { OrderBoxWaybills } from './order-box-waybills';
 import { OrderWorkRecords } from './order-work-records';
 import { ReadOnlyContactLog } from './read-only-contact-log';
@@ -907,13 +909,16 @@ function CsContactSection({
   management,
   initialDraft,
   setDraft,
+  onRefresh,
 }: {
   order: SalesOrderDto;
   management: boolean;
   initialDraft: CsDraft;
   setDraft: SetCsDraft;
+  onRefresh: () => Promise<string[]>;
 }) {
   const [draft, setLocalDraft] = useState(initialDraft);
+  const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null);
   const onDraft = (next: CsDraft) => {
     setLocalDraft(next);
     setDraft(order.id, () => next);
@@ -961,10 +966,29 @@ function CsContactSection({
         )}
       </div>
 
+      {management && (
+        <CsIntakeForm
+          orderId={order.id}
+          onSaved={async (result) => {
+            setSelectedCaseId(result.caseId);
+            await onRefresh();
+          }}
+          onCheckLinked={async () => {
+            const ids = await onRefresh();
+            document
+              .querySelector('[aria-label="연결된 CS 건"]')
+              ?.scrollIntoView();
+            return ids;
+          }}
+          onSelectLinked={setSelectedCaseId}
+        />
+      )}
+
       <Can anyOf={['cs.inquiry.read']}>
         <LinkedCsCasePanel
           orderId={order.id}
           timeline={order.businessTimeline}
+          requestedCaseId={selectedCaseId}
         />
       </Can>
       {management && (
@@ -1712,6 +1736,9 @@ export default function CsOrderLookup({
           management={management}
           initialDraft={drafts.current[order.id] ?? emptyCsDraft()}
           setDraft={setDraft}
+          onRefresh={async () => {
+            return refreshCsIntakeOrder(refetch, order.id);
+          }}
         />
         {management && rightRail && (
           <div className="min-w-0 xl:col-start-2">{rightRail}</div>

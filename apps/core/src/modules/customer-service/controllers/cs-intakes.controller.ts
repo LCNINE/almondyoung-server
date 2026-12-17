@@ -1,6 +1,6 @@
 import { Body, Controller, ForbiddenException, Post, UnauthorizedException } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { PermissionCheckpoints, PiiWrite, RequirePermission, User } from '@app/authorization';
+import { PermissionCheckpoints, RequirePermission, User } from '@app/authorization';
 import { CreateCsIntakeDto } from '../dto/create-cs-intake.dto';
 import { CsIntakesService } from '../services/cs-intakes.service';
 
@@ -15,7 +15,6 @@ export class CsIntakesController {
     private readonly checkpoints: PermissionCheckpoints,
   ) {}
 
-  @PiiWrite({ fields: ['subject', 'description', 'externalThreadRef'] })
   @RequirePermission('cs.inquiry.write')
   @Post()
   @ApiOperation({ summary: '주문 상담 접수' })

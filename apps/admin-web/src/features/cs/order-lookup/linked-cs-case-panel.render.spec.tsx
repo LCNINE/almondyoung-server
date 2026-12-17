@@ -109,3 +109,28 @@ it('연결 정보가 빠진 응답을 연결 건 없음으로 단정하지 않�
   expect(screen.queryByText('연결된 CS 건이 없습니다.')).toBeNull();
   expect(mockGetCsCaseBrief).not.toHaveBeenCalled();
 });
+
+it('새 접수 성공 후 주문 연결 건이 확인되면 해당 CS 건을 자동 선택한다', async () => {
+  mockGetCsCaseBrief.mockResolvedValue({
+    id: 'case-new',
+    status: 'closed',
+    subject: '처리 완료',
+    description: null,
+  });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  render(
+    <QueryClientProvider client={client}>
+      <LinkedCsCasePanel
+        orderId="order-a"
+        timeline={timeline('order-a', 'case-new')}
+        requestedCaseId="case-new"
+      />
+    </QueryClientProvider>
+  );
+
+  expect(await screen.findByText('처리 완료')).toBeTruthy();
+  expect(mockGetCsCaseBrief).toHaveBeenCalledWith('case-new');
+});
