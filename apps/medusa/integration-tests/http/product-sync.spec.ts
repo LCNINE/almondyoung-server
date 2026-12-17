@@ -181,6 +181,15 @@ medusaIntegrationTestRunner({
         expect(res.data.type).toBe('not_found');
       });
 
+      it('워크플로 안의 거절도 400 과 이유를 그대로 준다', async () => {
+        const a = await create('a');
+        await create('b');
+        const res = await sync(a.id, { variants: [{ ...line(a, '빨강'), sku: 'b-빨강' }, line(a, '파랑')] });
+        expect(res.status).toBe(400);
+        expect(res.data.type).toBe('invalid_data');
+        expect(res.data.message).toContain('b-빨강');
+      });
+
       it('모르는 필드는 400 이다', async () => {
         const a = await create('a');
         const res = await sync(a.id, { nope: 1 });
