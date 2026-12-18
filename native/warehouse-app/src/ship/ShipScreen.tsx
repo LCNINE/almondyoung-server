@@ -110,6 +110,14 @@ function Ship({
 
   const say = useCallback(
     (word: VoiceWord, tone: 'success' | 'error' | 'complete') => {
+      signal(tone);
+      speak(word, voiceRef.current);
+    },
+    [signal]
+  );
+
+  const sayInCommand = useCallback(
+    (word: VoiceWord, tone: 'success' | 'error') => {
       if (!speak(word, voiceRef.current)) signal(tone);
     },
     [signal]
@@ -466,7 +474,7 @@ function Ship({
             command={mode}
             warehouseId={warehouseId}
             busy={commandBusy}
-            onSay={say}
+            onSay={sayInCommand}
           />
         )}
       </section>
