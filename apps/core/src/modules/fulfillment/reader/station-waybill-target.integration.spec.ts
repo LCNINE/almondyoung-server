@@ -129,61 +129,112 @@ describeIfDb('송장번호로 발송취소·송장삭제 대상 찾기', () => {
     });
   });
 
-  it('같은 키로 끝난 작업이 있으면 무효가 된 송장이라도 같은 결과를 주고, 다른 요청이면 FULFILLMENT_IDEMPOTENCY_MISMATCH', async () => {
-    await inRollbackTx(db, async (tx) => {
-      const box = await seedPickableShipment(tx, 1);
-      const other = await seedPickableShipment(tx, 1);
-      const reader = readerFor(tx);
-      const expected = await reader.byTrackingNo(box.trackingNo, box.warehouseId);
-      const actorId = randomUUID();
-      const idempotencyKey = `it-${randomUUID()}`;
-      const query = {
-        operationType: 'waybill_void' as const,
-        reason: '발송 화면 송장삭제',
-        idempotencyKey,
-        trackingNo: box.trackingNo,
-        warehouseId: box.warehouseId,
-        actorId,
-      };
-
-      await expect(reader.stationReplayOf(query)).resolves.toBeNull();
-
-      const [operation] = await tx
-        .insert(wmsTables.shipmentOperations)
-        .values({
-          type: 'waybill_void',
-          status: 'completed',
-          operatorId: actorId,
-          reason: '발송 화면 송장삭제',
-          idempotencyKey,
-          requestHash: 'a'.repeat(64),
-          completedAt: new Date(),
-        })
-        .returning({ id: wmsTables.shipmentOperations.id });
-      await tx.insert(wmsTables.shipmentOperationMembers).values({
-        operationId: operation.id,
-        shipmentId: box.shipmentId,
-        role: 'source',
-      });
-      await tx.update(wmsTables.waybills).set({ status: 'voided' }).where(eq(wmsTables.waybills.id, box.waybillId));
-
-      await expect(reader.stationReplayOf({ ...query, trackingNo: ` ${box.trackingNo} ` })).resolves.toEqual({
-        trackingNo: box.trackingNo,
-        recipientMasked: expected.recipientMasked,
-      });
-      await expect(reader.stationReplayOf({ ...query, operationType: 'recall' })).resolves.toBeNull();
-
-      for (const mismatch of [
-        { trackingNo: other.trackingNo },
-        { actorId: randomUUID() },
-        { warehouseId: randomUUID() },
-        { reason: 'dispatch_mistake' },
-      ]) {
-        await expect(reader.stationReplayOf({ ...query, ...mismatch })).rejects.toMatchObject({
-          status: 409,
-          response: { code: 'FULFILLMENT_IDEMPOTENCY_MISMATCH' },
-        });
-      }
+  const seedFinished = async (
+    tx: DbTx,
+    input: {
+      type: 'waybill_void' | 'recall';
+      reason: string;
+      idempotencyKey: string;
+      actorId: string;
+      shipmentId: string;
+      waybillId: string;
+    },
+  ) => {
+    const [operation] = await tx
+      .insert(wmsTables.shipmentOperations)
+      .values({
+        type: input.type,
+        status: 'completed',
+        operatorId: input.actorId,
+        reason: input.reason,
+        idempotencyKey: input.idempotencyKey,
+        requestHash: 'a'.repeat(64),
+        completedAt: new Date(),
+      })
+      .returning({ id: wmsTables.shipmentOperations.id });
+    await tx.insert(wmsTables.shipmentOperationMembers).values({
+      operationId: operation.id,
+      shipmentId: input.shipmentId,
+      role: 'source',
     });
-  });
+    await tx.insert(wmsTables.fulfillmentCommandRequests).values({
+      commandType: input.type === 'recall' ? 'shipment.waybill.void-for-recall' : 'shipment.waybill.void',
+      idempotencyKey: input.type === 'recall' ? `${input.idempotencyKey}:waybill-void` : input.idempotencyKey,
+      requestHash: 'b'.repeat(64),
+      status: 'completed',
+      resourceType: 'waybill',
+      resourceId: input.waybillId,
+      responseSnapshot: {},
+      completedAt: new Date(),
+    });
+    await tx.update(wmsTables.waybills).set({ status: 'voided' }).where(eq(wmsTables.waybills.id, input.waybillId));
+  };
+
+  const reissue = async (tx: DbTx, waybillId: string) => {
+    const [voided] = await tx.select().from(wmsTables.waybills).where(eq(wmsTables.waybills.id, waybillId));
+    const [next] = await tx
+      .insert(wmsTables.waybills)
+      .values({ ...voided, id: randomUUID(), status: 'registered', trackingNo: `RE-${randomUUID()}`, voidedAt: null })
+      .returning({ trackingNo: wmsTables.waybills.trackingNo });
+
+    return next.trackingNo ?? '';
+  };
+
+  for (const [type, reason] of [
+    ['waybill_void', '발송 화면 송장삭제'],
+    ['recall', 'dispatch_mistake'],
+  ] as const) {
+    it(`${type}: 같은 키로 끝난 작업이 있으면 무효가 된 송장이라도 같은 결과를 주고, 다른 요청이면 FULFILLMENT_IDEMPOTENCY_MISMATCH`, async () => {
+      await inRollbackTx(db, async (tx) => {
+        const box = await seedPickableShipment(tx, 1);
+        const other = await seedPickableShipment(tx, 1);
+        const reader = readerFor(tx);
+        const expected = await reader.byTrackingNo(box.trackingNo, box.warehouseId);
+        const actorId = randomUUID();
+        const idempotencyKey = `it-${randomUUID()}`;
+        const query = {
+          operationType: type,
+          reason,
+          idempotencyKey,
+          trackingNo: box.trackingNo,
+          warehouseId: box.warehouseId,
+          actorId,
+        };
+
+        await expect(reader.stationReplayOf(query)).resolves.toBeNull();
+
+        await seedFinished(tx, {
+          type,
+          reason,
+          idempotencyKey,
+          actorId,
+          shipmentId: box.shipmentId,
+          waybillId: box.waybillId,
+        });
+
+        await expect(reader.stationReplayOf({ ...query, trackingNo: ` ${box.trackingNo} ` })).resolves.toEqual({
+          trackingNo: box.trackingNo,
+          recipientMasked: expected.recipientMasked,
+        });
+        await expect(
+          reader.stationReplayOf({ ...query, operationType: type === 'recall' ? 'waybill_void' : 'recall' }),
+        ).resolves.toBeNull();
+
+        const reissuedTrackingNo = await reissue(tx, box.waybillId);
+
+        for (const mismatch of [
+          { trackingNo: reissuedTrackingNo },
+          { trackingNo: other.trackingNo },
+          { actorId: randomUUID() },
+          { warehouseId: randomUUID() },
+          { reason: 'other' },
+        ]) {
+          await expect(reader.stationReplayOf({ ...query, ...mismatch })).rejects.toMatchObject({
+            status: 409,
+            response: { code: 'FULFILLMENT_IDEMPOTENCY_MISMATCH' },
+          });
+        }
+      });
+    });
+  }
 });

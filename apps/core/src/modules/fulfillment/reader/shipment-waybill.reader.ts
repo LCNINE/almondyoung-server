@@ -109,6 +109,14 @@ export interface StationWaybillReplayQuery {
   actorId: string;
 }
 
+const STATION_WAYBILL_COMMANDS: Record<
+  StationWaybillReplayQuery['operationType'],
+  { commandType: string; keyOf: (idempotencyKey: string) => string }
+> = {
+  waybill_void: { commandType: 'shipment.waybill.void', keyOf: (key) => key.trim() },
+  recall: { commandType: 'shipment.waybill.void-for-recall', keyOf: (key) => `${key}:waybill-void`.trim() },
+};
+
 const DISPATCHED_SHIPMENT_STATUSES: readonly string[] = ['shipped', 'in_transit', 'delivered'];
 
 // `short_pick_recovery` 도 활성 상태다 — uq_outbound_work_item_active_shipment 는
@@ -424,19 +432,29 @@ export class ShipmentWaybillReader {
         .where(
           and(
             eq(wmsTables.shipmentOperations.type, query.operationType),
-            eq(wmsTables.shipmentOperations.idempotencyKey, query.idempotencyKey.trim()),
+            eq(wmsTables.shipmentOperations.idempotencyKey, query.idempotencyKey),
           ),
         )
         .limit(1);
       if (!row) return null;
 
-      const [waybill] = await trx
-        .select({ id: wmsTables.waybills.id })
-        .from(wmsTables.waybills)
-        .where(and(eq(wmsTables.waybills.shipmentId, row.shipmentId), eq(wmsTables.waybills.trackingNo, trackingNo)))
+      const command = STATION_WAYBILL_COMMANDS[query.operationType];
+      const [original] = await trx
+        .select({ shipmentId: wmsTables.waybills.shipmentId, trackingNo: wmsTables.waybills.trackingNo })
+        .from(wmsTables.fulfillmentCommandRequests)
+        .innerJoin(wmsTables.waybills, eq(wmsTables.waybills.id, wmsTables.fulfillmentCommandRequests.resourceId))
+        .where(
+          and(
+            eq(wmsTables.fulfillmentCommandRequests.commandType, command.commandType),
+            eq(wmsTables.fulfillmentCommandRequests.idempotencyKey, command.keyOf(query.idempotencyKey)),
+            eq(wmsTables.fulfillmentCommandRequests.resourceType, 'waybill'),
+          ),
+        )
         .limit(1);
       const sameRequest =
-        waybill !== undefined &&
+        original !== undefined &&
+        original.shipmentId === row.shipmentId &&
+        original.trackingNo?.trim() === trackingNo &&
         row.operatorId === query.actorId &&
         row.reason === query.reason &&
         row.shipmentWarehouseId === query.warehouseId;
