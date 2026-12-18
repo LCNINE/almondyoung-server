@@ -96,7 +96,6 @@ export interface StationWaybillTarget {
   shipmentStatus: string;
   waybillId: string;
   manifestVersion: number;
-  /** 상자의 dispatched 상태 발송 시도 중 attempt_no 가 가장 큰 것. 없으면 null */
   dispatchAttemptId: string | null;
   recipientMasked: string;
 }
