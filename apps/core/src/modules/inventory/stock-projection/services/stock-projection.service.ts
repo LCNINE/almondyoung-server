@@ -32,6 +32,10 @@ export class StockProjectionService {
     return this.reader.listStockSummariesByGroup(query, tx);
   }
 
+  listStockSummarySuppliers(tx?: DbTx) {
+    return this.reader.listStockSummarySuppliers(tx);
+  }
+
   listUnshippedOrders(skuId: string, warehouseId: string, tx?: DbTx) {
     return this.reader.listUnshippedOrders(skuId, warehouseId, tx);
   }

@@ -42,6 +42,10 @@ export interface FakeBox {
   batchId: string;
   recipient?: string;
   deliveryNote?: string | null;
+  /** 받는 분 가린 주소·연락처와 주문 금액 — 빼면 기본값, null 이면 core 가 모르는 경우 */
+  addressMasked?: string | null;
+  phoneMasked?: string | null;
+  orderAmount?: number | null;
   labelState?: LabelState;
   workItemStatus?: string;
   shipped?: boolean;
@@ -166,6 +170,14 @@ export function createOutboundServer(init: { boxes: FakeBox[] }) {
     quantity: number;
   }> = [];
   const forces: Array<{ shipmentId: string; reason: string }> = [];
+  const resets: string[] = [];
+  const voids: Array<{ trackingNo: string; warehouseId: string }> = [];
+  const recalls: Array<{ trackingNo: string; warehouseId: string }> = [];
+  const voidedNos = new Set<string>();
+  const waybillReplies = new Map<
+    string,
+    { trackingNo: string; recipientMasked: string }
+  >();
   /** 반영된 결품(멱등 키당 한 번) */
   const shortPicks: Array<{ shipmentId: string; key: string; body: unknown }> =
     [];
@@ -309,6 +321,14 @@ export function createOutboundServer(init: { boxes: FakeBox[] }) {
         ? {}
         : {
             deliveryNote: box.deliveryNote ?? null,
+            recipientAddressMasked:
+              box.addressMasked === undefined
+                ? '서울 마포구 월드컵북로 ***'
+                : box.addressMasked,
+            recipientPhoneMasked:
+              box.phoneMasked === undefined ? '010-****-1234' : box.phoneMasked,
+            orderAmount:
+              box.orderAmount === undefined ? 28960 : box.orderAmount,
             split: box.split ?? null,
             shortPickContext: active(box)
               ? {
@@ -376,6 +396,57 @@ export function createOutboundServer(init: { boxes: FakeBox[] }) {
       applied.set(key, outState(box));
     }
     return applied.get(key);
+  }
+
+  function resetBox(o: Req, shipmentId: string) {
+    const key = o.idempotencyKey ?? '';
+    if (!applied.has(key)) {
+      const box = byId(shipmentId);
+      if (box.shipped)
+        throw new ConflictError('shipped', 'SIMPLE_OUTBOUND_ALREADY_SHIPPED');
+      box.picked.clear();
+      box.workItemStatus = 'queued';
+      resets.push(shipmentId);
+      applied.set(key, outState(box));
+    }
+    return applied.get(key);
+  }
+
+  function waybillCommand(o: Req, command: 'void' | 'recall') {
+    const key = o.idempotencyKey ?? '';
+    const body = o.body as { trackingNo: string; warehouseId: string };
+    const replay = waybillReplies.get(key);
+    if (replay && replay.trackingNo !== body.trackingNo)
+      throw new ConflictError(
+        'idempotency key reused',
+        'FULFILLMENT_IDEMPOTENCY_MISMATCH'
+      );
+    if (!replay) {
+      const box = byTracking(body.trackingNo);
+      if (!box || voidedNos.has(body.trackingNo))
+        throw new ApiError(`POST ${o.path} → 404`, 404, 'NOT_FOUND');
+      if (command === 'void' && box.shipped)
+        throw new ConflictError(
+          '이미 발송된 송장이에요. 발송취소를 쓰세요',
+          'STATION_WAYBILL_ALREADY_DISPATCHED'
+        );
+      if (command === 'recall' && !box.shipped)
+        throw new ConflictError(
+          '발송되지 않은 송장이에요',
+          'STATION_WAYBILL_NOT_DISPATCHED'
+        );
+      if (command === 'recall') box.shipped = false;
+      voidedNos.add(body.trackingNo);
+      (command === 'void' ? voids : recalls).push({
+        trackingNo: body.trackingNo,
+        warehouseId: body.warehouseId,
+      });
+      waybillReplies.set(key, {
+        trackingNo: body.trackingNo,
+        recipientMasked: box.recipient ?? '김*영',
+      });
+    }
+    return waybillReplies.get(key);
   }
 
   /** 멱등 키 — core 처럼 같은 키면 저장한 응답을 돌려준다(fulfillment-command.service.ts) */
@@ -510,6 +581,16 @@ export function createOutboundServer(init: { boxes: FakeBox[] }) {
     if (force) {
       if (writeGate) await writeGate;
       return reply(forceBox(o, force[1]));
+    }
+    const reset = /^\/shipments\/([^/]+)\/simple-outbound-resets$/.exec(path);
+    if (reset) {
+      if (writeGate) await writeGate;
+      return reply(resetBox(o, reset[1]));
+    }
+    const waybillCmd = /^\/shipments\/by-waybill\/(void|recall)$/.exec(path);
+    if (waybillCmd && method === 'POST') {
+      if (writeGate) await writeGate;
+      return reply(waybillCommand(o, waybillCmd[1] as 'void' | 'recall'));
     }
     const short = /^\/shipments\/([^/]+)\/short-picks$/.exec(path);
     if (short) return reply(await shortPick(o, short[1]));
@@ -650,6 +731,9 @@ export function createOutboundServer(init: { boxes: FakeBox[] }) {
     scanCalls,
     scans,
     forces,
+    resets,
+    voids,
+    recalls,
     shortPicks,
     shortPickCalls,
     excludes,

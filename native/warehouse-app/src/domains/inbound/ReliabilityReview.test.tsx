@@ -242,7 +242,7 @@ it('keeps registration blocked after a scan cannot be saved, then recovers that 
     expect(screen.queryByText(/스캔 준비 중이에요/)).not.toBeInTheDocument()
   );
   await waitFor(() =>
-    expect(screen.getByLabelText('바코드 입력')).toBeEnabled()
+    expect(screen.getByLabelText('바코드 직접 넣기')).toBeEnabled()
   );
   await user.click(screen.getByRole('button', { name: '스캔:8801' }));
   await waitFor(() =>
@@ -357,7 +357,7 @@ it('restores accepted scan counts after remount without sending inventory again'
     expect(screen.queryByText(/스캔 준비 중이에요/)).not.toBeInTheDocument()
   );
   await waitFor(() =>
-    expect(screen.getByLabelText('바코드 입력')).toBeEnabled()
+    expect(screen.getByLabelText('바코드 직접 넣기')).toBeEnabled()
   );
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: '스캔:8801' }));
@@ -511,7 +511,7 @@ it('keeps confirmed inbound cart locked until original key reconciliation comple
   const quantity = await screen.findByLabelText('코튼셔츠 수량');
   expect(quantity).toBeDisabled();
   expect(screen.getByLabelText('코튼셔츠 삭제')).toBeDisabled();
-  expect(screen.getByLabelText('바코드 입력')).toBeDisabled();
+  expect(screen.getByLabelText('바코드 직접 넣기')).toBeDisabled();
   await userEvent.click(screen.getByRole('button', { name: '스캔:8801' }));
   await act(async () => {
     release();
@@ -541,19 +541,19 @@ it('retains consecutive scans after initial receipt reconciliation', async () =>
   });
   const user = userEvent.setup();
   await waitFor(() =>
-    expect(screen.getByLabelText('바코드 입력')).toBeEnabled()
+    expect(screen.getByLabelText('바코드 직접 넣기')).toBeEnabled()
   );
   await user.click(screen.getByRole('button', { name: '스캔:8801' }));
   await waitFor(() =>
     expect(screen.getByLabelText('코튼셔츠 수량')).toHaveTextContent('1')
   );
   await waitFor(() =>
-    expect(screen.getByLabelText('바코드 입력')).toBeEnabled()
+    expect(screen.getByLabelText('바코드 직접 넣기')).toBeEnabled()
   );
   block = true;
   await user.click(screen.getByRole('button', { name: '스캔:8801' }));
   // Once the original receipt was checked, local scans must not reopen that check.
-  expect(screen.getByLabelText('바코드 입력')).toBeEnabled();
+  expect(screen.getByLabelText('바코드 직접 넣기')).toBeEnabled();
   await user.click(screen.getByRole('button', { name: '스캔:8801' }));
   await act(async () => {
     block = false;
@@ -561,7 +561,7 @@ it('retains consecutive scans after initial receipt reconciliation', async () =>
     await gate;
   });
   await waitFor(() =>
-    expect(screen.getByLabelText('바코드 입력')).toBeEnabled()
+    expect(screen.getByLabelText('바코드 직접 넣기')).toBeEnabled()
   );
   await waitFor(() =>
     expect(screen.getByLabelText('코튼셔츠 수량')).toHaveTextContent('3')

@@ -212,7 +212,7 @@ describe('F9 결품(스펙 §7.1·§7.2)', () => {
     await waitFor(() => expect(server.shortPickCalls).toHaveLength(2));
     expect(server.shortPickCalls[1]).toEqual(server.shortPickCalls[0]);
     expect(server.shortPicks).toHaveLength(1);
-    expect(await screen.findByText('보충 대기')).toBeInTheDocument();
+    expect(await screen.findByText(/모자란 상품 채우기/)).toBeInTheDocument();
     // 다시 보낼 때는 조회하지 않는다(채움 뒤 다시 조회는 송장 대기 화면이 하지 않는다)
     expect(
       server.requests.filter((r) => r.path.startsWith('/shipments/by-waybill'))
@@ -287,9 +287,9 @@ describe('F9 결품(스펙 §7.1·§7.2)', () => {
   it('채움(refilled) — 새 송장을 자동 출력하고 송장 대기에 가져올 것을 보인다', async () => {
     const { server, print } = await openShortPick();
     await typeHuman(['Enter', 'Enter']);
-    expect(await screen.findByText('보충 대기')).toBeInTheDocument();
+    expect(await screen.findByText(/모자란 상품 채우기/)).toBeInTheDocument();
     expect(screen.getByText('송장을 찍으세요')).toBeInTheDocument();
-    expect(screen.getAllByText('[C-07-1]').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('C-07-1').length).toBeGreaterThan(0);
     await waitFor(() =>
       expect(print).toHaveBeenCalledWith(
         'spooler://XP-DT108B',

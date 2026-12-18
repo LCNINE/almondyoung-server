@@ -146,23 +146,36 @@ describe('router guard integration (스테이션)', () => {
     ).toBeInTheDocument();
   });
 
-  it('로그인 뒤 셸이 창 전체를 쓰고 첫 화면은 출고다', async () => {
+  it('로그인 뒤 첫 화면은 번호 메뉴이고, 1 을 누르면 발송 화면이다', async () => {
     const { session, setAuthed } = makeStub();
     setAuthed(true);
     const router = renderApp(session);
     expect(
-      await screen.findByRole('navigation', { name: '작업' })
+      await screen.findByRole('navigation', { name: '메뉴' })
     ).toBeInTheDocument();
-    await waitFor(() =>
-      expect(router.state.location.pathname).toBe('/outbound')
-    );
+    expect(router.state.location.pathname).toBe('/');
+    expect(screen.queryByRole('navigation', { name: '작업' })).toBeNull();
+    fireEvent.keyDown(window, { key: '1' });
+    await waitFor(() => expect(router.state.location.pathname).toBe('/ship'));
     expect(
-      within(screen.getByRole('navigation', { name: '작업' })).getByRole(
-        'link',
-        { name: /^출고/ }
-      )
-    ).toHaveAttribute('aria-current', 'page');
+      await screen.findByRole('textbox', { name: '바코드' })
+    ).toBeInTheDocument();
     expect(screen.queryByText('Almond WMS')).toBeNull();
+  });
+
+  it('메뉴 화면에서 찍은 바코드의 숫자는 메뉴 번호로 받지 않는다', async () => {
+    const { session, setAuthed } = makeStub();
+    setAuthed(true);
+    const router = renderApp(session);
+    await screen.findByRole('navigation', { name: '메뉴' });
+    act(() => {
+      for (const key of [...'1234567', 'Enter'])
+        window.dispatchEvent(new KeyboardEvent('keydown', { key }));
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 120));
+    });
+    expect(router.state.location.pathname).toBe('/');
   });
 
   it('redirects to login when the session logs out', async () => {
@@ -170,7 +183,7 @@ describe('router guard integration (스테이션)', () => {
     setAuthed(true);
     renderApp(session);
     expect(
-      await screen.findByRole('navigation', { name: '작업' })
+      await screen.findByRole('navigation', { name: '메뉴' })
     ).toBeInTheDocument();
     await act(async () => {
       setAuthed(false);
@@ -185,7 +198,7 @@ describe('router guard integration (스테이션)', () => {
     setAuthed(true);
     renderApp(session);
     expect(
-      await screen.findByRole('navigation', { name: '작업' })
+      await screen.findByRole('navigation', { name: '메뉴' })
     ).toBeInTheDocument();
     expect(
       screen.queryByRole('link', { name: /진단/ })
@@ -204,7 +217,7 @@ describe('router guard integration (스테이션)', () => {
   it('F5 는 웹뷰 새로고침 대신 실사 탭이다', async () => {
     const { session, setAuthed } = makeStub();
     setAuthed(true);
-    const router = renderApp(session);
+    const router = renderAppRouter(['/outbound'], session);
     await screen.findByRole('navigation', { name: '작업' });
     expect(fireEvent.keyDown(window, { key: 'F5' })).toBe(false);
     await waitFor(() =>
@@ -216,7 +229,7 @@ describe('router guard integration (스테이션)', () => {
 it('예전 스테이션 작업에 기능키·아래 띠·더 보기로 모두 닿는다(U3)', async () => {
   const { session, setAuthed } = makeStub();
   setAuthed(true);
-  const router = renderApp(session);
+  const router = renderAppRouter(['/outbound'], session);
   await screen.findByRole('navigation', { name: '작업' });
   const keys: Array<[string, string]> = [
     ['F6', '/inventory'],
@@ -252,7 +265,7 @@ it('예전 스테이션 작업에 기능키·아래 띠·더 보기로 모두 �
     within(await screen.findByRole('dialog', { name: '설정' })).getByRole(
       'link',
       {
-        name: '프린터와 기기 설정',
+        name: '설정',
       }
     )
   );
@@ -262,7 +275,7 @@ it('예전 스테이션 작업에 기능키·아래 띠·더 보기로 모두 �
 it('F3 은 간편입고로 열리고, 세그먼트로 입고내역·입고 첫 화면을 오간다', async () => {
   const { session, setAuthed } = makeStub();
   setAuthed(true);
-  const router = renderApp(session);
+  const router = renderAppRouter(['/outbound'], session);
   await screen.findByRole('navigation', { name: '작업' });
   fireEvent.keyDown(window, { key: 'F3' });
   await waitFor(() =>

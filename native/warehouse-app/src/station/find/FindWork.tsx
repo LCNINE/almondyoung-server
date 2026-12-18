@@ -54,6 +54,7 @@ import { AdjustDialog } from './AdjustDialog';
 import { adjustRejection } from './adjustRejection';
 import { FIND_ACTIONS } from './findActions';
 import { resolveFindCode } from './resolveFindCode';
+import { WORK_LIST, workRowClass } from '../ui/WorkList';
 
 const KEY_HINTS: readonly KeyHint[] = [{ keys: '↑↓', label: '상품 고르기' }];
 
@@ -544,26 +545,24 @@ function FindContent({
           </div>
         }
         list={
-          <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-[#e4e4e7] bg-white">
+          <section className="flex min-h-0 flex-1 flex-col gap-3">
             {shelf ? (
               <>
-                <div className="flex shrink-0 items-baseline justify-between gap-4 border-b border-[#e4e4e7] px-[22px] py-4">
-                  <h3 className="text-[15px] font-semibold text-[#3f3f46]">
+                <div className="flex shrink-0 items-baseline justify-between gap-4">
+                  <h3 className="text-base font-bold text-[#3f3f46]">
                     <span>{`${shelf.code}에 있는 상품`}</span>
                     {editable ? (
-                      <span className="ml-2 text-xs font-normal text-[#71717a]">
-                        · 숫자를 누르면 고칠 수 있어요
-                      </span>
+                      <span> · 숫자를 누르면 고칠 수 있어요</span>
                     ) : null}
                   </h3>
                   <div className="whitespace-nowrap">
                     <strong
                       data-testid="shelf-total"
-                      className="text-4xl font-black tracking-tight tabular-nums"
+                      className="text-[52px] leading-none font-black tracking-[-2px] tabular-nums"
                     >
                       {total}
                     </strong>
-                    <span className="ml-1 text-lg font-bold text-[#52525b]">
+                    <span className="ml-1 text-[22px] font-bold text-[#52525b]">
                       {`개 · ${rows.length}종`}
                     </span>
                   </div>
@@ -581,10 +580,7 @@ function FindContent({
                     이 선반은 비어 있어요
                   </p>
                 ) : null}
-                <ol
-                  aria-label="선반의 상품"
-                  className="min-h-0 flex-1 list-none overflow-auto"
-                >
+                <ol aria-label="선반의 상품" className={WORK_LIST}>
                   {rows.map((row) => (
                     <ShelfLine
                       key={row.skuId}
@@ -784,20 +780,15 @@ function ShelfLine({
       data-sku-name={row.skuName}
       aria-current={now ? 'true' : undefined}
       onClick={onSelect}
-      className={cn(
-        'flex cursor-pointer items-center gap-4 border-b border-[#f0f0f1] px-[22px] py-3 last:border-b-0',
-        now && 'rounded-lg border-2 border-[#18181b]'
-      )}
+      className={cn('cursor-pointer', workRowClass({ now, done: false }))}
     >
       <ItemPhoto
         fileIds={row.imageFileIds ?? []}
         emptyTestId="line-photo-empty"
-        className="h-[72px] w-[72px] flex-none rounded-lg"
+        className="h-[72px] w-[72px] flex-none rounded-xl"
       />
       <button type="button" className="min-w-0 flex-1 text-left">
-        <strong className="block text-lg leading-snug font-bold">
-          {row.skuName}
-        </strong>
+        <strong className="block text-xl font-bold">{row.skuName}</strong>
         <span className="text-sm text-[#3f3f46] tabular-nums">
           {row.barcode ?? row.skuCode}
         </span>
@@ -812,10 +803,12 @@ function ShelfLine({
             event.stopPropagation();
             onEdit();
           }}
-          className="rounded-[10px] border border-[#d4d4d8] px-3 py-1 text-3xl font-black whitespace-nowrap tabular-nums disabled:opacity-40"
+          className="flex items-center gap-2 disabled:opacity-40"
         >
-          {row.quantity}
-          <span className="ml-1 text-lg font-bold text-[#52525b]">개</span>
+          <span className="flex h-14 w-24 items-center justify-center rounded-xl border border-[#a1a1aa] text-3xl font-black tabular-nums">
+            {row.quantity}
+          </span>
+          <span className="text-lg font-bold text-[#52525b]">개</span>
         </button>
       ) : (
         <div

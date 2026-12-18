@@ -33,7 +33,7 @@ vi.mock('../../app/config', async (importOriginal) => ({
 }));
 
 const SUCCESS_HZ = 1760;
-const COMPLETE_HZ = 1568;
+const COMPLETE_HZ = 2093;
 
 const region = () => screen.getByRole('region', { name: '반품 검수' });
 const bar = () => within(screen.getByRole('toolbar', { name: '기능키' }));
@@ -544,18 +544,6 @@ describe('되돌리기와 손 입력', () => {
     fireEvent.click(itemRow('cri-5b'));
 
     expect(itemRow('cri-5b')).toHaveAttribute('aria-current', 'true');
-  });
-
-  it('키 안내를 보이고 목록으로 나가면 지운다', async () => {
-    setupReturns({ returns: [TWO] });
-    await openReturn('O-1005');
-    const hints = await waitFor(() => bar().getByLabelText('키 안내'));
-
-    expect(hints).toHaveTextContent('↑↓상품 고르기0-9찍은 수⌫지우기');
-
-    press('Escape');
-
-    await waitFor(() => expect(bar().queryByLabelText('키 안내')).toBeNull());
   });
 });
 

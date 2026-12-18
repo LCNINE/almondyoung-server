@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type {
   ColumnDef,
@@ -102,9 +102,18 @@ describe('DataTable', () => {
         onPaginationChange={onPaginationChange}
       />
     );
-    expect(screen.getByText('1 / 2')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '이전' })).toBeDisabled();
-    await userEvent.click(screen.getByRole('button', { name: '다음' }));
+    const nav = screen.getByRole('navigation', { name: '페이지' });
+    expect(within(nav).getByRole('button', { name: '1' })).toHaveAttribute(
+      'aria-current',
+      'page'
+    );
+    expect(within(nav).getAllByRole('button')).toHaveLength(2);
+    await userEvent.click(within(nav).getByRole('button', { name: '2' }));
     expect(onPaginationChange).toHaveBeenCalled();
+    const update = onPaginationChange.mock.calls[0][0];
+    expect(typeof update === 'function' ? update(firstPage) : update).toEqual({
+      pageIndex: 1,
+      pageSize: 20,
+    });
   });
 });

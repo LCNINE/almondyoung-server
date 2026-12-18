@@ -250,18 +250,23 @@ export function InspectWork({
   const typing =
     !shortOpen && !cancelWaiting && (quantity !== null || !work.intakeBlocked);
   useDigitCommands(typing ? typeDigit : null);
+  const [manual, setManual] = useState<{ text: string; at: number } | null>(
+    null
+  );
   useHumanKeys(
     typing
       ? (key: string) => {
-          if (/^\d$/.test(key)) typeDigit(Number(key));
+          if (quantity === null && /^\d$/.test(key)) {
+            if (modalOpen()) return;
+            setArmed(null);
+            setManual({ text: key, at: Date.now() });
+          } else if (/^\d$/.test(key)) typeDigit(Number(key));
           else if (key === 'Backspace')
             setQuantity((q) => (q === null ? q : q.slice(0, -1)));
         }
       : null
   );
-  useStationKeyHints(
-    !typing ? NO_HINTS : quantity !== null ? EDITING_HINTS : QUANTITY_HINTS
-  );
+  useStationKeyHints(quantity !== null ? EDITING_HINTS : NO_HINTS);
 
   const queued = work.waitingForNetwork;
   const queueFailed = !!work.queueError || work.checking.length > 0;
@@ -513,7 +518,12 @@ export function InspectWork({
     <>
       <WorkFrame
         intake={work.intakeBlocked || cancelWaiting ? 'blocked' : 'open'}
-        scan={<ScanField placeholder="상품 바코드를 스캔해 주세요" />}
+        scan={
+          <ScanField
+            placeholder="상품 바코드를 스캔해 주세요"
+            openWith={manual}
+          />
+        }
         meta={
           <ShipmentMeta
             work="출고"

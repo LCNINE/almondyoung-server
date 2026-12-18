@@ -3,7 +3,6 @@ import { useApiClient } from '../../core/data/ApiClientProvider';
 import { errorMessage } from '../../core/data/errorMessage';
 import { ApiError } from '../../core/data/httpClient';
 import { cn } from '../../core/design/cn';
-import { BarcodeInput } from '../../core/hardware/scan/BarcodeInput';
 import { useWorkScanQueue } from '../../core/hardware/scan/useWorkScanQueue';
 import { lineOfBarcode } from '../../domains/outbound/inspection';
 import type {
@@ -21,9 +20,21 @@ import type { Alert, BoxWorkHandle, WithdrawCause } from './model';
 import { ScreenActions } from '../ScreenActions';
 import { WorkFrame, WorkSentence } from '../ui/WorkFrame';
 import { INSPECTION_ACTIONS } from './inspectionActions';
-import { AlertLine, QueueTrouble, RecentList, ShipmentMeta } from './panels';
+import {
+  AlertLine,
+  QueueTrouble,
+  RecentList,
+  ScanField,
+  ShipmentMeta,
+} from './panels';
 import type { RecentEntry } from './recent';
 import { INTAKE_BLOCKED_MESSAGE } from './useInspectionBox';
+import {
+  RowCount,
+  WORK_LIST,
+  WorkListHead,
+  workRowClass,
+} from '../ui/WorkList';
 
 const ALREADY_EXITED_MESSAGE =
   '이미 다 뺀 상자예요 — 이 상품은 바구니에 넣지 마세요.';
@@ -140,7 +151,7 @@ export function WithdrawWork({
   return (
     <WorkFrame
       intake={queue.ready && !queue.error() ? 'open' : 'blocked'}
-      scan={<BarcodeInput label="상품 바코드 직접 입력" onSubmit={take} />}
+      scan={<ScanField placeholder="뺄 상품 바코드를 스캔해 주세요" />}
       meta={
         <ShipmentMeta
           work="출고"
@@ -181,14 +192,9 @@ export function WithdrawWork({
         </>
       }
       list={
-        <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-[#e4e4e7] bg-white">
-          <h3 className="shrink-0 border-b border-[#e4e4e7] px-[22px] py-4 text-[15px] font-semibold text-[#3f3f46]">
-            뺄 상품
-            <span className="ml-2 text-xs font-normal text-[#71717a]">
-              뺀 수 / 뺄 수
-            </span>
-          </h3>
-          <ul aria-label="뺄 상품" className="min-h-0 flex-1 overflow-auto">
+        <section className="flex min-h-0 flex-1 flex-col gap-3">
+          <WorkListHead title="이 상자에서 뺄 상품 · 뺀 수 / 뺄 수" />
+          <ul aria-label="뺄 상품" className={WORK_LIST}>
             {rows.map((row) => {
               const total = Math.max(
                 row.qty,
@@ -200,12 +206,12 @@ export function WithdrawWork({
                   key={row.key}
                   aria-current={row === now ? 'true' : undefined}
                   className={cn(
-                    'flex h-[72px] items-center justify-between border-b border-[#f0f0f1] px-[22px] text-[17px] last:border-b-0',
-                    row === now && 'rounded-lg border-[3px] border-[#1d4ed8]',
+                    workRowClass({ now: row === now, done: false }),
+                    'justify-between',
                     row.onCart && 'text-[#71717a]'
                   )}
                 >
-                  <span className="font-semibold">
+                  <span className="text-xl font-bold">
                     {row.label}
                     {row.onCart ? (
                       <span className="ml-2 rounded bg-[#f4f4f5] px-2 py-0.5 text-sm font-medium">
@@ -213,12 +219,7 @@ export function WithdrawWork({
                       </span>
                     ) : null}
                   </span>
-                  <span className="text-2xl font-bold tabular-nums">
-                    {total - row.qty}
-                    <span className="text-base font-normal text-[#71717a]">
-                      {` / ${total}`}
-                    </span>
-                  </span>
+                  <RowCount done={total - row.qty} total={total} />
                 </li>
               );
             })}

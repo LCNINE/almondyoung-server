@@ -87,6 +87,7 @@ import { LocationOutboundService } from './services/location-outbound.service';
 import { LocationOutboundController } from './controllers/location-outbound.controller';
 import { ReturnBinService } from './services/return-bin.service';
 import { SimpleOutboundService } from './services/simple-outbound.service';
+import { StationWaybillCommandsService } from './services/station-waybill-commands.service';
 import { OutboundScanRejectionManager } from './scan-rejections/outbound-scan-rejection.manager';
 import { OutboundRejectionInterceptor } from './scan-rejections/outbound-rejection.interceptor';
 import { ShipmentWaybillReader } from './reader/shipment-waybill.reader';
@@ -284,6 +285,7 @@ import { ShipmentRecallController, ShipmentRecallOperationController } from './c
     AggregateThenSortPickingStrategy,
     PickToTotePickingStrategy,
     SimpleOutboundService,
+    StationWaybillCommandsService,
     OutboundScanRejectionManager,
     OutboundRejectionInterceptor,
     LocationOutboundService,

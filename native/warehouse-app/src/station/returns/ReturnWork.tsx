@@ -48,6 +48,12 @@ import { WorkFrame, WorkSentence } from '../ui/WorkFrame';
 import { ReturnReasonBand } from './ReturnReasonBand';
 import { RETURNS_ACTIONS } from './returnsActions';
 import type { ReturnsNotice } from './returnsTypes';
+import {
+  RowCount,
+  WORK_LIST,
+  WorkListHead,
+  workRowClass,
+} from '../ui/WorkList';
 
 const KEY_HINTS: readonly KeyHint[] = [
   { keys: '↑↓', label: '상품 고르기' },
@@ -734,29 +740,13 @@ function ReturnLines({
   onSelect(itemId: string): void;
 }) {
   return (
-    <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-[#e4e4e7] bg-white">
-      <div className="flex shrink-0 items-end justify-between gap-3 border-b border-[#e4e4e7] px-[22px] py-4">
-        <h3 className="text-[15px] font-semibold text-[#3f3f46]">
-          이 반품에 든 상품
-          <span className="ml-2 text-xs font-normal text-[#71717a]">
-            찍은 수 / 돌아올 수
-          </span>
-        </h3>
-        <div
-          role="status"
-          aria-label="진행"
-          className="text-[40px] leading-none font-black tabular-nums text-[#18181b]"
-        >
-          {totals.counted}
-          <span className="text-2xl font-normal text-[#a1a1aa]">
-            {` / ${totals.expected}`}
-          </span>
-        </div>
-      </div>
-      <ol
-        aria-label="이 반품에 든 상품"
-        className="min-h-0 flex-1 list-none overflow-auto"
-      >
+    <section className="flex min-h-0 flex-1 flex-col gap-3">
+      <WorkListHead
+        title="이 반품에 든 상품 · 찍은 수 / 돌아올 수"
+        done={totals.counted}
+        total={totals.expected}
+      />
+      <ol aria-label="이 반품에 든 상품" className={WORK_LIST}>
         {rows.map((row) => (
           <ReturnLine
             key={row.item.id}
@@ -787,8 +777,7 @@ function ReturnLine({
   const barcode = row.item.barcodes[0];
   const marks = [
     ...(barcode ? [barcode] : []),
-    `양품 ${row.good}`,
-    `불량 ${row.rejected}`,
+    ...(row.counted > 0 ? [`양품 ${row.good}`, `불량 ${row.rejected}`] : []),
     ...(row.held > 0 ? [`보류 ${row.held}`] : []),
   ].join(' · ');
 
@@ -799,32 +788,22 @@ function ReturnLine({
       aria-current={now ? 'true' : undefined}
       onClick={onSelect}
       className={cn(
-        'flex cursor-pointer items-center gap-4 border-b border-[#f0f0f1] px-[22px] py-3 last:border-b-0',
-        now && 'rounded-lg border-[3px] border-[#1d4ed8]'
+        'cursor-pointer',
+        workRowClass({ now, done: row.counted >= row.expected })
       )}
     >
       <ItemPhoto
         fileIds={row.item.imageFileIds ?? []}
         emptyTestId="line-photo-empty"
-        className="h-[72px] w-[72px] flex-none rounded-lg"
+        className="h-[72px] w-[72px] flex-none rounded-xl"
       />
       <button type="button" className="min-w-0 flex-1 text-left">
-        <strong className="block text-base leading-snug font-semibold">
-          {row.item.skuName}
-        </strong>
-        <div data-col="marks" className="text-xs text-[#71717a] tabular-nums">
+        <strong className="block text-xl font-bold">{row.item.skuName}</strong>
+        <div data-col="marks" className="text-sm text-[#3f3f46] tabular-nums">
           {marks}
         </div>
       </button>
-      <div
-        data-col="count"
-        className="text-2xl font-bold whitespace-nowrap tabular-nums"
-      >
-        {row.counted}
-        <span className="text-base font-normal text-[#71717a]">
-          {` / ${row.expected}`}
-        </span>
-      </div>
+      <RowCount done={row.counted} total={row.expected} />
     </li>
   );
 }
