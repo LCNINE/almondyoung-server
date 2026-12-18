@@ -1,3 +1,4 @@
+import { Select } from '../core/design/Select';
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useWarehouse } from '../app/warehouse-context';
@@ -172,14 +173,14 @@ export function AdjustDialog({
           <span className="lbl" style={{ marginLeft: 14 }}>
             창고
           </span>
-          <select
-            className="sel"
-            aria-label="창고"
+          <Select
+            label="창고"
+            value={warehouseName ?? ''}
+            options={[warehouseName ?? '']}
+            onChange={() => {}}
             disabled
             title="지금 창고에서만 조정해요"
-          >
-            <option>{warehouseName}</option>
-          </select>
+          />
         </div>
         <table>
           <thead>

@@ -1,3 +1,4 @@
+import { Select } from '../core/design/Select';
 import { useEffect, useState, type KeyboardEvent } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { useWarehouse } from '../app/warehouse-context';
@@ -190,8 +191,7 @@ export function StockListPage({
   const pickedHead = picked.size
     ? `옵션 ${picked.size}개 선택됨`
     : '선택한 항목이 없어요';
-  const off = (names: string[], checked?: string): MenuItem[] =>
-    names.map((name) => ({ name, checked: name === checked }));
+  const off = (names: string[]): MenuItem[] => names.map((name) => ({ name }));
   const menuProps = (name: string) => ({
     open: menu === name,
     onToggle: toggle(name),
@@ -367,18 +367,17 @@ export function StockListPage({
           <div className="fl">통합검색</div>
           <div className="fstack">
             <div className="fc">
-              <select
-                className="sel how"
-                aria-label="검색 기준"
+              <Select
+                label="검색 기준"
+                className="w-[140px]"
                 value={how}
-                onChange={(e) => setHow(e.target.value)}
-              >
-                {HOWS.map((name) => (
-                  <option key={name} disabled={!SERVER_HOWS.includes(name)}>
-                    {name}
-                  </option>
-                ))}
-              </select>
+                options={HOWS.map((name) => ({
+                  value: name,
+                  name,
+                  disabled: !SERVER_HOWS.includes(name),
+                }))}
+                onChange={setHow}
+              />
               <input
                 className="field grow"
                 aria-label="검색어"
@@ -520,17 +519,29 @@ export function StockListPage({
         />
         {picked.size > 0 && <b className="picked">옵션 {picked.size}개 선택</b>}
         <span style={{ flex: 1 }} />
-        <Menu
-          name="상품정렬"
-          items={off(SORTS, '상품정렬')}
-          right
-          {...menuProps('상품정렬')}
+        <Select
+          label="상품정렬"
+          align="right"
+          value="상품정렬"
+          options={SORTS.map((sort) => ({
+            value: sort,
+            name: sort,
+            disabled: sort !== '상품정렬',
+            title: sort === '상품정렬' ? undefined : UNSUPPORTED,
+          }))}
+          onChange={() => {}}
         />
-        <Menu
-          name="상품내 옵션정렬"
-          items={off(OPTION_SORTS, '상품내 옵션정렬')}
-          right
-          {...menuProps('상품내 옵션정렬')}
+        <Select
+          label="상품내 옵션정렬"
+          align="right"
+          value="상품내 옵션정렬"
+          options={OPTION_SORTS.map((sort) => ({
+            value: sort,
+            name: sort,
+            disabled: sort !== '상품내 옵션정렬',
+            title: sort === '상품내 옵션정렬' ? undefined : UNSUPPORTED,
+          }))}
+          onChange={() => {}}
         />
       </div>
       {tip && (
@@ -683,9 +694,14 @@ export function StockListPage({
 
 function ExtSelect({ label }: { label: string }) {
   return (
-    <select className="sel" aria-label={label} disabled title={UNSUPPORTED}>
-      <option>{label}</option>
-    </select>
+    <Select
+      label={label}
+      value={label}
+      options={[label]}
+      onChange={() => {}}
+      disabled
+      title={UNSUPPORTED}
+    />
   );
 }
 

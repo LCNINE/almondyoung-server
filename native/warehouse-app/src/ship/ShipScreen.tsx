@@ -31,6 +31,7 @@ import {
 import { ShipTables } from './ShipTables';
 import { WarehouseMenu } from './WarehouseMenu';
 import { WaybillCommandPanel } from './WaybillCommandPanel';
+import { Select, selectOpen } from '../core/design/Select';
 import {
   AUTO_FORCE_KEY,
   VOICE_FEMALE,
@@ -321,8 +322,9 @@ function Ship({
   useEffect(() => {
     const refocus = () => {
       const active = document.activeElement;
-      if (active !== inputRef.current && !(active instanceof HTMLSelectElement))
-        inputRef.current?.focus();
+      if (active === inputRef.current || selectOpen()) return;
+
+      inputRef.current?.focus();
     };
     const timer = setInterval(refocus, 500);
 
@@ -445,15 +447,16 @@ function Ship({
               <span className="flex-1" />
               <label className="inline-flex items-center gap-2">
                 <span className="text-[13px] text-[#86868b]">음성</span>
-                <select
-                  aria-label="음성"
-                  className="ship-select"
+                <Select
+                  label="음성"
+                  align="right"
                   value={voice === VOICE_OFF ? VOICE_OFF : VOICE_FEMALE}
-                  onChange={(event) => changeVoice(event.target.value)}
-                >
-                  <option value={VOICE_FEMALE}>여성</option>
-                  <option value={VOICE_OFF}>끄기</option>
-                </select>
+                  options={[
+                    { value: VOICE_FEMALE, name: '여성' },
+                    { value: VOICE_OFF, name: '끄기' },
+                  ]}
+                  onChange={changeVoice}
+                />
               </label>
             </div>
           </>

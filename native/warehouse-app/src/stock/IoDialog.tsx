@@ -1,3 +1,4 @@
+import { Select } from '../core/design/Select';
 import { useRef, useState, type KeyboardEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useWarehouse } from '../app/warehouse-context';
@@ -343,30 +344,30 @@ export function IoDialog({
                 value={today()}
                 readOnly
               />
-              <select
-                className="sel"
-                aria-label="작업구분"
+              <Select
+                label="작업구분"
+                value="정상"
+                options={['정상']}
+                onChange={() => {}}
                 disabled
                 title={UNSUPPORTED}
-              >
-                <option>정상</option>
-              </select>
-              <select
-                className="sel"
-                aria-label="창고"
+              />
+              <Select
+                label="창고"
+                value={warehouseName ?? ''}
+                options={[warehouseName ?? '']}
+                onChange={() => {}}
                 disabled
                 title="지금 창고에서만 작업해요"
-              >
-                <option>{warehouseName}</option>
-              </select>
-              <select
-                className="sel"
-                aria-label="차수"
+              />
+              <Select
+                label="차수"
+                value="1차"
+                options={['1차']}
+                onChange={() => {}}
                 disabled
                 title={UNSUPPORTED}
-              >
-                <option>1차</option>
-              </select>
+              />
               <label className="chk" style={{ marginLeft: 10 }}>
                 <input
                   type="checkbox"
@@ -391,14 +392,14 @@ export function IoDialog({
               <span className="lbl" style={{ marginLeft: 10 }}>
                 작업처리여부
               </span>
-              <select
-                className="sel"
-                aria-label="작업처리여부"
+              <Select
+                label="작업처리여부"
+                value="미지정"
+                options={['미지정']}
+                onChange={() => {}}
                 disabled
                 title={UNSUPPORTED}
-              >
-                <option>미지정</option>
-              </select>
+              />
             </div>
           </div>
           {tab === 'bar' && (

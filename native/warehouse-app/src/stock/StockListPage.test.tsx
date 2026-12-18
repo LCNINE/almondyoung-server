@@ -98,8 +98,9 @@ describe('2-① 재고 현황 목록', () => {
     renderStock(reply());
     await screen.findByText('화이트');
 
-    expect(screen.getByRole('option', { name: '바코드번호' })).toBeDisabled();
-    expect(screen.getByRole('option', { name: '상품명' })).not.toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: '검색 기준' }));
+    expect(screen.getByRole('option', { name: /바코드번호/ })).toBeDisabled();
+    expect(screen.getByRole('option', { name: /상품명/ })).not.toBeDisabled();
     expect(screen.getByLabelText('옵션 검색')).toBeDisabled();
     expect(
       screen.getByRole('button', { name: '+ 키워드 검색 추가' })
@@ -107,6 +108,31 @@ describe('2-① 재고 현황 목록', () => {
     expect(
       screen.getByRole('button', { name: '합계수량, 합계금액 보기' })
     ).toBeDisabled();
+  });
+
+  it('정렬은 오른쪽 셀렉터로 열리고 아직 바꿀 수 없다', async () => {
+    renderStock(reply());
+    await screen.findByText('화이트');
+
+    for (const name of ['상품정렬', '상품내 옵션정렬']) {
+      const sort = screen.getByRole('button', { name });
+      expect(sort).toHaveAttribute('aria-haspopup', 'listbox');
+      expect(sort).toHaveTextContent(name);
+
+      fireEvent.click(sort);
+      const list = screen.getByRole('listbox', { name: `${name} 목록` });
+      expect(
+        within(list).getByRole('option', { name: new RegExp(name) })
+      ).toHaveAttribute('aria-selected', 'true');
+      const off = within(list)
+        .getAllByRole('option')
+        .filter((o) => o.hasAttribute('disabled'));
+      expect(off.length).toBeGreaterThan(0);
+      for (const option of off)
+        expect(option).toHaveAttribute('title', '아직 지원하지 않아요');
+      expect(within(list).getAllByRole('option')).toHaveLength(off.length + 1);
+      fireEvent.click(sort);
+    }
   });
 
   it('검색조건을 저장하면 저장된 조건에서 다시 고를 수 있다', async () => {

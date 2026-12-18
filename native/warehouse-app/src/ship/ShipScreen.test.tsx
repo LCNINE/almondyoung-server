@@ -1,5 +1,6 @@
 import 'fake-indexeddb/auto';
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -303,10 +304,24 @@ describe('1. 발송 — 송장을 찍고 상품을 찍어 내보낸다', () => {
 
   it('음성을 고르면 바코드 입력칸으로 돌아온다', async () => {
     await setup();
-    const select = screen.getByRole('combobox', { name: '음성' });
-    select.focus();
-    fireEvent.change(select, { target: { value: 'off' } });
+    fireEvent.click(screen.getByRole('button', { name: '음성' }));
+    fireEvent.click(screen.getByRole('option', { name: /끄기/ }));
     expect(screen.getByRole('textbox', { name: '바코드' })).toHaveFocus();
+  });
+
+  it('음성 목록이 열려 있는 동안은 바코드 입력칸이 포커스를 가져가지 않는다', async () => {
+    await setup();
+    const voice = screen.getByRole('button', { name: '음성' });
+    voice.focus();
+    fireEvent.keyDown(voice, { key: 'ArrowDown' });
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+
+    await act(() => new Promise((resolve) => setTimeout(resolve, 600)));
+
+    expect(voice).toHaveFocus();
+    fireEvent.keyDown(voice, { key: 'ArrowDown' });
+    fireEvent.keyDown(voice, { key: 'Enter' });
+    expect(voice).toHaveTextContent('끄기');
   });
 
   it('창고는 고를 수 있고, 검수 중에는 바꿀 수 없다', async () => {
