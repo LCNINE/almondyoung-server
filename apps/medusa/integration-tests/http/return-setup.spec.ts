@@ -28,7 +28,7 @@ const wallet = new FakeWallet();
 
 /**
  * 반품이 쓸 배송 옵션·사유의 보장(K8 PR2).
- * 테스트 러너(Medusa 2.24)가 케이스마다 DB 를 beforeAll 직후 상태로 되돌린다. 그래서 «반품 준비가 된 DB»를 beforeAll 에서 만들고,
+ * 테스트 러너(Medusa 2.24)가 케이스마다 DB 를 beforeAll 직후 상태로 되돌린다. 그래서 «한 번 부팅한 DB»를 beforeAll 에서 만들고,
  * 없는 DB 에서 시작해야 하는 케이스는 스스로 지운다.
  */
 medusaIntegrationTestRunner({
@@ -41,8 +41,9 @@ medusaIntegrationTestRunner({
     beforeAll(async () => {
       await wallet.start();
       c = await setupCommerce(ctx);
-      await ensureReturnShippingOption(getContainer());
-      await ensureReturnReasons(getContainer());
+      // 한 번 부팅한 DB 에서 시작한다(기본 배송비 그룹·반품 준비가 있다). 기본 그룹 만들기는 잠금 밖이라
+      // 빈 DB 에서 시드를 동시에 돌리면 «Default» 배송 프로필 만들기가 부딪힌다 — 이 스펙이 보는 것은 반품 준비 쪽이다.
+      await seedShipping({ container: getContainer() } as any);
       groupCountBefore = (await listShippingGroups(getContainer())).length;
     });
     afterAll(async () => wallet.stop());
