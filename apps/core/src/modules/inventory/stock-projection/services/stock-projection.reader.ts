@@ -465,7 +465,6 @@ export class StockProjectionReader {
           sql`${rows.groupKey} in (select ${rows.groupKey} from ${rows} group by ${rows.groupKey} having ${groupMatchesFilters})`,
         );
 
-      // 기본 정렬 규칙(en_US)은 한글을 가나다순으로 놓지 않아 코드 포인트 순("C")으로 비교한다.
       const byText = (column: SQLWrapper) => sql`${column} collate "C"`;
       const groupSorts: Record<StockSort, SQL[]> = {
         name_asc: [asc(byText(groups.groupName))],
