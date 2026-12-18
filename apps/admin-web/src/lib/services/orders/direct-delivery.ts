@@ -49,10 +49,22 @@ const invalidateFulfillments = (
   );
 
 /** 창을 닫거나 화면에서 떠날 때 미뤄 둔 출고 목록 갱신을 마친다. */
-export function useDirectDeliveryRefresh() {
+export function useDirectDeliveryRefresh(shipmentId: string) {
   const queryClient = useQueryClient();
 
-  return useCallback(() => invalidateFulfillments(queryClient), [queryClient]);
+  return useCallback(
+    (scope: 'all' | 'detail' = 'all') => {
+      const detail = queryClient.invalidateQueries({
+        queryKey: orderQueryKeys.shipment(shipmentId),
+        exact: true,
+      });
+
+      return scope === 'detail'
+        ? detail
+        : Promise.all([invalidateFulfillments(queryClient), detail]);
+    },
+    [queryClient, shipmentId]
+  );
 }
 
 export const useDirectDeliveryTakeover = () => {

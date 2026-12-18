@@ -5,7 +5,10 @@ import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderHook } from '@testing-library/react';
 import { directDeliveryClient } from '@/lib/api/domains/orders/direct-delivery.client';
-import { useDirectDeliveryTakeover } from './direct-delivery';
+import {
+  useDirectDeliveryRefresh,
+  useDirectDeliveryTakeover,
+} from './direct-delivery';
 import { orderQueryKeys } from './query-keys';
 
 jest.mock('@/lib/api/domains/orders/direct-delivery.client', () => ({
@@ -61,5 +64,43 @@ it('맡기기에 성공하면 출고 목록을 다시 읽는다', async () => {
 
   expect(invalidate).toHaveBeenCalledWith({
     queryKey: orderQueryKeys.fulfillments,
+  });
+});
+
+it('창을 닫을 때 옛 상자 상세도 다시 읽는다', async () => {
+  const client = new QueryClient();
+  const invalidate = jest.spyOn(client, 'invalidateQueries');
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
+  const { result } = renderHook(() => useDirectDeliveryRefresh('box'), {
+    wrapper,
+  });
+
+  expect(invalidate).not.toHaveBeenCalled();
+  await result.current();
+
+  expect(invalidate).toHaveBeenCalledWith({
+    queryKey: orderQueryKeys.shipment('box'),
+    exact: true,
+  });
+});
+
+it('성공해 닫을 때는 이미 갱신한 출고 목록을 중복해서 읽지 않는다', async () => {
+  const client = new QueryClient();
+  const invalidate = jest.spyOn(client, 'invalidateQueries');
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
+  const { result } = renderHook(() => useDirectDeliveryRefresh('box'), {
+    wrapper,
+  });
+
+  await result.current('detail');
+
+  expect(invalidate).toHaveBeenCalledTimes(1);
+  expect(invalidate).toHaveBeenCalledWith({
+    queryKey: orderQueryKeys.shipment('box'),
+    exact: true,
   });
 });
