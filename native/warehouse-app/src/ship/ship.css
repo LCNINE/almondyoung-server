@@ -49,15 +49,6 @@
     box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.08);
   }
 
-  .ship-btn-selected {
-    background: #000;
-    color: #fff;
-  }
-
-  .ship-btn-selected:active:not(:disabled) {
-    background: #000;
-  }
-
   .ship-btn-lg {
     height: 44px;
     padding: 0 18px;

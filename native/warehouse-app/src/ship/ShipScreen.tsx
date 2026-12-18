@@ -344,7 +344,9 @@ function Ship({
 
   return (
     <div className="ship-page">
-      <section className="ship-card flex flex-col gap-2.5 px-3.5 py-3">
+      <section
+        className={`ship-card flex flex-col gap-2.5 px-3.5 py-3${mode === 'ship' ? '' : ' flex-1'}`}
+      >
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
@@ -480,7 +482,10 @@ function Ship({
         </p>
       ) : null}
 
-      <div hidden={mode !== 'ship'}>
+      <div
+        hidden={mode !== 'ship'}
+        className={mode === 'ship' ? 'contents' : undefined}
+      >
         {opened ? (
           <ShipBox
             key={`${opened.box.shipmentId}:${opened.seq}`}
@@ -533,7 +538,7 @@ function ModeTab({
     <button
       type="button"
       aria-pressed={selected}
-      className={selected ? 'ship-btn ship-btn-selected' : 'ship-btn'}
+      className="ship-btn"
       onClick={onClick}
     >
       {children}
