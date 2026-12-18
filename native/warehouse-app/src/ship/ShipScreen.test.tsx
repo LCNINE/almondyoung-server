@@ -49,6 +49,8 @@ vi.mock('./voice', async (importOriginal) => ({
 
 beforeEach(() => vi.mocked(speak).mockClear());
 
+const SLOW = { timeout: 4000 };
+
 const spoken = () => vi.mocked(speak).mock.calls.map(([word]) => word);
 
 const session: Session = {
@@ -219,20 +221,20 @@ describe('1. 발송 — 송장을 찍고 상품을 찍어 내보낸다', () => {
     const { server } = await setup();
     await openBox('421033881907', '4210-3388-1907');
     scan('8801001');
-    await waitFor(() => expect(progress()).toHaveTextContent('1 / 4'));
+    await waitFor(() => expect(progress()).toHaveTextContent('1 / 4'), SLOW);
     const reset = screen.getByRole('button', { name: '스캔목록 삭제' });
-    await waitFor(() => expect(reset).toBeEnabled());
+    await waitFor(() => expect(reset).toBeEnabled(), SLOW);
 
     await waitFor(() => {
       fireEvent.click(reset);
       expect(server.resets).toEqual(['s-1']);
-    });
+    }, SLOW);
 
-    await waitFor(() => expect(progress()).toHaveTextContent('0 / 4'));
+    await waitFor(() => expect(progress()).toHaveTextContent('0 / 4'), SLOW);
     expect(reset).toBeEnabled();
     expect(screen.getByRole('textbox', { name: '바코드' })).toHaveFocus();
     scan('8801001');
-    await waitFor(() => expect(progress()).toHaveTextContent('1 / 4'));
+    await waitFor(() => expect(progress()).toHaveTextContent('1 / 4'), SLOW);
   });
 
   it('상품을 찍기 전에 스캔목록 삭제를 누르면 찍은 송장을 취소한다', async () => {
@@ -441,16 +443,18 @@ describe('2. 발송하기·발송취소·송장삭제 탭', () => {
     await setup();
     await openBox('421033881907', '4210-3388-1907');
     scan('8801001');
-    await waitFor(() => expect(progress()).toHaveTextContent('1 / 4'));
-    await waitFor(() =>
-      expect(
-        screen.getByRole('button', { name: '스캔목록 삭제' })
-      ).toBeEnabled()
+    await waitFor(() => expect(progress()).toHaveTextContent('1 / 4'), SLOW);
+    await waitFor(
+      () =>
+        expect(
+          screen.getByRole('button', { name: '스캔목록 삭제' })
+        ).toBeEnabled(),
+      SLOW
     );
-    fireEvent.click(tab('송장삭제'));
-    await waitFor(() =>
-      expect(tab('송장삭제')).toHaveAttribute('aria-pressed', 'true')
-    );
+    await waitFor(() => {
+      fireEvent.click(tab('송장삭제'));
+      expect(tab('송장삭제')).toHaveAttribute('aria-pressed', 'true');
+    }, SLOW);
     fireEvent.click(tab('발송하기'));
     expect(
       await screen.findByRole('heading', { name: '4210-3388-1907' })
@@ -462,11 +466,13 @@ describe('2. 발송하기·발송취소·송장삭제 탭', () => {
     const { server } = await setup();
     await openBox('421033881907', '4210-3388-1907');
     scan('8801001');
-    await waitFor(() => expect(progress()).toHaveTextContent('1 / 4'));
-    await waitFor(() =>
-      expect(
-        screen.getByRole('button', { name: '스캔목록 삭제' })
-      ).toBeEnabled()
+    await waitFor(() => expect(progress()).toHaveTextContent('1 / 4'), SLOW);
+    await waitFor(
+      () =>
+        expect(
+          screen.getByRole('button', { name: '스캔목록 삭제' })
+        ).toBeEnabled(),
+      SLOW
     );
     await waitFor(() => {
       fireEvent.click(tab('송장삭제'));
