@@ -171,6 +171,13 @@ export function createOutboundServer(init: { boxes: FakeBox[] }) {
   }> = [];
   const forces: Array<{ shipmentId: string; reason: string }> = [];
   const resets: string[] = [];
+  const voids: Array<{ trackingNo: string; warehouseId: string }> = [];
+  const recalls: Array<{ trackingNo: string; warehouseId: string }> = [];
+  const voidedNos = new Set<string>();
+  const waybillReplies = new Map<
+    string,
+    { trackingNo: string; recipientMasked: string }
+  >();
   /** 반영된 결품(멱등 키당 한 번) */
   const shortPicks: Array<{ shipmentId: string; key: string; body: unknown }> =
     [];
@@ -405,6 +412,34 @@ export function createOutboundServer(init: { boxes: FakeBox[] }) {
     return applied.get(key);
   }
 
+  function waybillCommand(o: Req, command: 'void' | 'recall') {
+    const key = o.idempotencyKey ?? '';
+    if (!waybillReplies.has(key)) {
+      const body = o.body as { trackingNo: string; warehouseId: string };
+      const box = byTracking(body.trackingNo);
+      if (!box || voidedNos.has(body.trackingNo))
+        throw new ApiError(`POST ${o.path} → 404`, 404, 'NOT_FOUND');
+      if (command === 'void' && box.shipped)
+        throw new ConflictError('shipped', 'SHIPMENT_ALREADY_SHIPPED');
+      if (command === 'recall' && !box.shipped)
+        throw new ConflictError(
+          '발송되지 않은 송장이에요',
+          'SHIPMENT_NOT_SHIPPED'
+        );
+      if (command === 'recall') box.shipped = false;
+      voidedNos.add(body.trackingNo);
+      (command === 'void' ? voids : recalls).push({
+        trackingNo: body.trackingNo,
+        warehouseId: body.warehouseId,
+      });
+      waybillReplies.set(key, {
+        trackingNo: body.trackingNo,
+        recipientMasked: box.recipient ?? '김*영',
+      });
+    }
+    return waybillReplies.get(key);
+  }
+
   /** 멱등 키 — core 처럼 같은 키면 저장한 응답을 돌려준다(fulfillment-command.service.ts) */
   async function shortPick(o: Req, shipmentId: string) {
     const key = o.idempotencyKey ?? '';
@@ -542,6 +577,11 @@ export function createOutboundServer(init: { boxes: FakeBox[] }) {
     if (reset) {
       if (writeGate) await writeGate;
       return reply(resetBox(o, reset[1]));
+    }
+    const waybillCmd = /^\/shipments\/by-waybill\/(void|recall)$/.exec(path);
+    if (waybillCmd && method === 'POST') {
+      if (writeGate) await writeGate;
+      return reply(waybillCommand(o, waybillCmd[1] as 'void' | 'recall'));
     }
     const short = /^\/shipments\/([^/]+)\/short-picks$/.exec(path);
     if (short) return reply(await shortPick(o, short[1]));
@@ -683,6 +723,8 @@ export function createOutboundServer(init: { boxes: FakeBox[] }) {
     scans,
     forces,
     resets,
+    voids,
+    recalls,
     shortPicks,
     shortPickCalls,
     excludes,

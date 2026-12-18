@@ -5,6 +5,9 @@ import type {
   ResetSimpleOutboundInput,
   SimpleOutboundScanInput,
   SimpleOutboundState,
+  StationWaybillCommand,
+  StationWaybillInput,
+  StationWaybillResult,
 } from './types';
 
 /**
@@ -79,6 +82,28 @@ export function useResetSimpleOutbound() {
       api.request<SimpleOutboundState>({
         method: 'POST',
         path: `/shipments/${shipmentId}/simple-outbound-resets`,
+        idempotencyKey,
+      }),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ['outbound-batches'] });
+      void qc.invalidateQueries({ queryKey: ['batch-work-items'] });
+    },
+  });
+}
+
+export function useStationWaybillCommand(command: StationWaybillCommand) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      trackingNo,
+      warehouseId,
+      idempotencyKey,
+    }: StationWaybillInput) =>
+      api.request<StationWaybillResult>({
+        method: 'POST',
+        path: `/shipments/by-waybill/${command}`,
+        body: { trackingNo, warehouseId },
         idempotencyKey,
       }),
     onSettled: () => {
