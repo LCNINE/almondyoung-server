@@ -32,8 +32,8 @@ import { ShipTables } from './ShipTables';
 import { WarehouseMenu } from './WarehouseMenu';
 import {
   AUTO_FORCE_KEY,
+  VOICE_FEMALE,
   VOICE_OFF,
-  koreanVoices,
   readVoice,
   speak,
   writeVoice,
@@ -94,22 +94,12 @@ function Ship({
   const [voice, setVoice] = useState(() => readVoice(prefs));
   const voiceRef = useRef(voice);
   voiceRef.current = voice;
-  const [voices, setVoices] = useState(koreanVoices);
   const [input, setInput] = useState('');
   const [scanned, setScanned] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const handle = useRef<ShipBoxHandle | null>(null);
   const busy = useRef(false);
   const seq = useRef(0);
-
-  useEffect(() => {
-    if (typeof speechSynthesis === 'undefined') return;
-
-    const update = () => setVoices(koreanVoices());
-    speechSynthesis.addEventListener('voiceschanged', update);
-
-    return () => speechSynthesis.removeEventListener('voiceschanged', update);
-  }, []);
 
   const say = useCallback(
     (word: VoiceWord, tone: 'success' | 'error' | 'complete') => {
@@ -391,15 +381,10 @@ function Ship({
             <select
               aria-label="음성"
               className="ship-select"
-              value={voice}
+              value={voice === VOICE_OFF ? VOICE_OFF : VOICE_FEMALE}
               onChange={(event) => changeVoice(event.target.value)}
             >
-              {voices.length === 0 ? <option value="">기본</option> : null}
-              {voices.map((v) => (
-                <option key={v.name} value={v.name}>
-                  {v.name}
-                </option>
-              ))}
+              <option value={VOICE_FEMALE}>여성</option>
               <option value={VOICE_OFF}>끄기</option>
             </select>
           </label>
