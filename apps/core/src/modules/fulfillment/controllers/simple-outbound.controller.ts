@@ -5,6 +5,7 @@ import {
   Controller,
   Get,
   Headers,
+  HttpCode,
   Param,
   ParseUUIDPipe,
   Post,
@@ -18,6 +19,8 @@ import { PermissionCheckpoints, User, RequirePermission, RequireAnyPermission } 
 import { ForceSimpleOutboundDto, SimpleOutboundScanDto, SimpleOutboundStateDto } from '../dto/simple-outbound.dto';
 import { ShipmentWaybillReader, ShipmentByWaybillResult } from '../reader/shipment-waybill.reader';
 import { SimpleOutboundService } from '../services/simple-outbound.service';
+import { StationWaybillCommandsService } from '../services/station-waybill-commands.service';
+import { StationWaybillCommandDto, StationWaybillCommandResultDto } from '../dto/station-waybill-command.dto';
 import { RecordsOutboundRejection } from '../scan-rejections/outbound-rejection.interceptor';
 
 type AuthenticatedUser = { id?: string; userId?: string; sub?: string; roles?: string[] } | undefined;
@@ -35,6 +38,7 @@ export class SimpleOutboundController {
     private readonly simpleOutbound: SimpleOutboundService,
     private readonly waybills: ShipmentWaybillReader,
     private readonly checkpoints: PermissionCheckpoints,
+    private readonly stationCommands: StationWaybillCommandsService,
   ) {}
 
   @RequirePermission('fulfillment.shipment.read')
@@ -48,6 +52,32 @@ export class SimpleOutboundController {
     return warehouseId === undefined
       ? this.waybills.byTrackingNo(trackingNo)
       : this.waybills.byTrackingNo(trackingNo, warehouseId);
+  }
+
+  @RequirePermission('fulfillment.waybill.station_void')
+  @Post('by-waybill/void')
+  @HttpCode(200)
+  @ApiHeader({ name: 'Idempotency-Key', required: true })
+  @ApiOperation({ summary: '발송 화면 송장삭제 — 송장번호만으로 송장을 무효화' })
+  async voidByWaybill(
+    @Body() dto: StationWaybillCommandDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @User() user: AuthenticatedUser,
+  ): Promise<StationWaybillCommandResultDto> {
+    return this.stationCommands.void(dto, this.idempotencyKey(idempotencyKey), this.actor(user));
+  }
+
+  @RequirePermission('fulfillment.dispatch.station_recall')
+  @Post('by-waybill/recall')
+  @HttpCode(200)
+  @ApiHeader({ name: 'Idempotency-Key', required: true })
+  @ApiOperation({ summary: '발송 화면 발송취소 — 송장번호만으로 발송 회수' })
+  async recallByWaybill(
+    @Body() dto: StationWaybillCommandDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @User() user: AuthenticatedUser,
+  ): Promise<StationWaybillCommandResultDto> {
+    return this.stationCommands.recall(dto, this.idempotencyKey(idempotencyKey), this.actor(user));
   }
 
   @RequirePermission('fulfillment.warehouse.operate')
