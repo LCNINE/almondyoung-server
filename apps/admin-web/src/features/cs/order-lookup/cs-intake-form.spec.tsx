@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { useState } from 'react';
+import { useState, type ComponentProps } from 'react';
 import { CsIntakeForm } from './cs-intake-form';
 
 const mockMutate = jest.fn();
@@ -45,13 +45,17 @@ function mount(orderId = 'order-a') {
   );
 }
 
-const intakeRequest = {
+type IntakeRequest = NonNullable<
+  ComponentProps<typeof CsIntakeForm>['intakeRequest']
+>;
+
+const intakeRequest: IntakeRequest = {
   orderId: 'order-a',
-  reason: 'order_edit' as const,
+  reason: 'order_edit',
   id: 1,
 };
 
-function intakeView(request = intakeRequest) {
+function intakeView(request: IntakeRequest = intakeRequest) {
   return (
     <CsIntakeForm
       orderId="order-a"
