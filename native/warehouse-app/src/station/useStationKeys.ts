@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useRegistryApi } from './ActionRegistry';
 import { stationKeyOf } from './keys';
+import { selectOpen } from '../core/design/Select';
 
 /** 열린 확인창이 있으면 그 창이 키를 쓴다(취소 Esc 등) — 셸은 그 뒤의 화면 액션을 돌리지 않는다. */
 export function modalOpen(): boolean {
@@ -41,6 +42,7 @@ export function useStationKeyCapture(onRejected: () => void): void {
       if (
         key === 'Escape' &&
         (modalOpen() ||
+          selectOpen() ||
           (event.target instanceof HTMLElement &&
             event.target.closest('[data-manual-scan]')) ||
           barPanelOpen() ||

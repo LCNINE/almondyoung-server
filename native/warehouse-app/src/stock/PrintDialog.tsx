@@ -1,3 +1,4 @@
+import { Select } from '../core/design/Select';
 import { useState } from 'react';
 import { useApiClient } from '../core/data/ApiClientProvider';
 import type { DevicePrefs } from '../core/data/devicePrefs';
@@ -93,34 +94,34 @@ export function PrintDialog({
     >
       <div className="wbox">
         <FormRow label="양식">
-          <select
-            className="sel"
-            aria-label="양식"
+          <Select
+            label="양식"
+            value="기본"
+            options={['기본']}
+            onChange={() => {}}
             disabled
             title={UNSUPPORTED}
-          >
-            <option>기본</option>
-          </select>
+          />
         </FormRow>
         <FormRow label="시작위치">
-          <select
-            className="sel"
-            aria-label="시작위치"
+          <Select
+            label="시작위치"
+            value="1"
+            options={['1']}
+            onChange={() => {}}
             disabled
             title={UNSUPPORTED}
-          >
-            <option>1</option>
-          </select>
+          />
         </FormRow>
         <FormRow label="창고">
-          <select
-            className="sel"
-            aria-label="창고"
+          <Select
+            label="창고"
+            value="지금 창고"
+            options={['지금 창고']}
+            onChange={() => {}}
             disabled
             title={UNSUPPORTED}
-          >
-            <option>지금 창고</option>
-          </select>
+          />
         </FormRow>
         <FormRow label="인쇄수량">
           <input

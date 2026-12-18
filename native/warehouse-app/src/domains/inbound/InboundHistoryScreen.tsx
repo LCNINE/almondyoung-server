@@ -1,3 +1,4 @@
+import { Select } from '../../core/design/Select';
 import {
   CancelReceiptDialog,
   type CancelReceiptTarget,
@@ -247,19 +248,19 @@ function HistoryContent({
           </label>
           <label className={FILTER_LABEL}>
             상태
-            <select
-              aria-label="입고 상태"
+            <Select<ReceiptStatus>
+              label="입고 상태"
               value={status}
-              className={FILTER_INPUT}
-              onChange={(e) => {
-                setStatus(e.target.value as ReceiptStatus);
+              options={[
+                { value: 'all', name: '전체' },
+                { value: 'posted', name: '입고 완료' },
+                { value: 'voided', name: '취소됨' },
+              ]}
+              onChange={(next) => {
+                setStatus(next);
                 setOffset(0);
               }}
-            >
-              <option value="all">전체</option>
-              <option value="posted">입고 완료</option>
-              <option value="voided">취소됨</option>
-            </select>
+            />
           </label>
           <span className="ml-auto text-xs text-[#71717a]">
             {warehouseName} · 서울 기준 {dates.startDate} ~ {dates.endDate} ·{' '}

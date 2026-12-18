@@ -1,3 +1,4 @@
+import { Select } from '../../design/Select';
 import { useRef, useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { cn } from '../../design/cn';
@@ -137,17 +138,16 @@ export function PrinterSettings({
           onChange={(e) => setName(e.target.value)}
         />
         {slot === 'waybill' && (
-          <select
-            className="w-[210px] max-w-full rounded-lg border border-[#e4e4e7] bg-white px-[11px] py-[9px] text-[13px] text-[#27272a]"
-            aria-label={`${title} 인쇄 방식`}
+          <Select<PrintMode>
+            label={`${title} 인쇄 방식`}
+            className="w-[210px] max-w-full"
             value={mode}
-            onChange={(e) =>
-              setMode(e.target.value === 'driver' ? 'driver' : 'zpl')
-            }
-          >
-            <option value="zpl">지금 방식(ZPL)</option>
-            <option value="driver">윈도우 드라이버</option>
-          </select>
+            options={[
+              { value: 'zpl', name: '지금 방식(ZPL)' },
+              { value: 'driver', name: '윈도우 드라이버' },
+            ]}
+            onChange={setMode}
+          />
         )}
         <button
           type="submit"
