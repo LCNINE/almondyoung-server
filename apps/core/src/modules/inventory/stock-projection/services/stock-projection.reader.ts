@@ -293,17 +293,22 @@ export class StockProjectionReader {
           .where(and(eq(productMasterVersions.status, 'active'), isNull(productMasterVersions.deletedAt)))
           .groupBy(productVariantSkuLinks.skuId),
       );
+      const skuSupplierName = trx
+        .select({ name: sql<string>`min(${suppliers.name})` })
+        .from(skuSuppliers)
+        .innerJoin(suppliers, eq(suppliers.id, skuSuppliers.supplierId))
+        .where(eq(skuSuppliers.skuId, skus.id));
+      const skuPrimaryBarcode = trx
+        .select({ barcode: skuBarcodes.barcode })
+        .from(skuBarcodes)
+        .where(eq(skuBarcodes.skuId, skus.id))
+        .orderBy(desc(skuBarcodes.isPrimary), asc(skuBarcodes.barcode))
+        .limit(1);
       const supplierName =
-        sort === 'supplier_asc'
-          ? sql<
-              string | null
-            >`(select min(${suppliers.name}) from ${skuSuppliers} inner join ${suppliers} on ${suppliers.id} = ${skuSuppliers.supplierId} where ${skuSuppliers.skuId} = ${skus.id})`
-          : sql<string | null>`null::text`;
+        sort === 'supplier_asc' ? sql<string | null>`(${skuSupplierName})` : sql<string | null>`null::text`;
       const barcode =
         optionSort === 'barcode_asc' || optionSort === 'barcode_desc'
-          ? sql<
-              string | null
-            >`(select ${skuBarcodes.barcode} from ${skuBarcodes} where ${skuBarcodes.skuId} = ${skus.id} order by ${skuBarcodes.isPrimary} desc, ${skuBarcodes.barcode} limit 1)`
+          ? sql<string | null>`(${skuPrimaryBarcode})`
           : sql<string | null>`null::text`;
 
       const rows = trx.$with('group_stock_rows').as(
@@ -427,7 +432,6 @@ export class StockProjectionReader {
           .having(and(groupMatchesFilters, queueMatch ? sql`bool_or(${queueMatch})` : undefined)),
       );
       const [countResult] = await trx.with(unshipped, rows, groups).select({ total: count() }).from(groups);
-      // 합계 수량·금액은 목록과 같은 상품(큐 포함)의, 옵션 검색이 남긴 행으로 센다.
       const [totals] = await trx
         .with(unshipped, rows, groups, skuCosts)
         .select({
@@ -438,7 +442,7 @@ export class StockProjectionReader {
         })
         .from(rows)
         .leftJoin(skuCosts, eq(skuCosts.skuId, rows.skuId))
-        .where(sql`${rows.groupKey} in (select ${groups.groupKey} from ${groups})`);
+        .where(inArray(rows.groupKey, trx.select({ groupKey: groups.groupKey }).from(groups)));
       // 요약 카드 — 큐와 상관없이 창고·공급처·검색 조건 안의 전체 숫자.
       const [summary] = await trx
         .with(unshipped, rows)
@@ -456,12 +460,13 @@ export class StockProjectionReader {
         .where(
           sql`${rows.groupKey} in (select ${rows.groupKey} from ${rows} group by ${rows.groupKey} having ${groupMatchesFilters})`,
         );
+
       const groupSorts: Record<StockSort, SQL[]> = {
         name_asc: [asc(groups.groupName)],
         name_desc: [desc(groups.groupName)],
         registered_asc: [asc(groups.registeredAt)],
         registered_desc: [desc(groups.registeredAt)],
-        supplier_asc: [sql`${groups.supplierName} asc nulls last`],
+        supplier_asc: [asc(groups.supplierName)],
         code_asc: [asc(groups.code)],
         code_desc: [desc(groups.code)],
         option_stock_asc: [asc(groups.maxOnHand)],
@@ -478,7 +483,7 @@ export class StockProjectionReader {
         registered_desc: [desc(rows.skuCreatedAt)],
         stock_asc: [asc(rows.onHandQty)],
         stock_desc: [desc(rows.onHandQty)],
-        barcode_asc: [sql`${rows.barcode} asc nulls last`],
+        barcode_asc: [asc(rows.barcode)],
         barcode_desc: [sql`${rows.barcode} desc nulls last`],
       };
       // CTE 끼리 조인하면 drizzle 가 별칭 칸을 테이블 없이 써서("group_key" = "group_key") 모호해진다 — 두 번에 나눠 읽는다.

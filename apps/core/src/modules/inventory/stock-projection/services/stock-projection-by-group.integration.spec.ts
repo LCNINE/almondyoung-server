@@ -718,51 +718,91 @@ describeIfDb('stock summary by group (DB integration, rollback-only)', () => {
 
   it('sorts groups by each key without duplicates across pages', async () => {
     await inRollbackTx(async (tx) => {
-      const { warehouse, sku } = await seedWarehouse(tx);
+      const { warehouse, sku, group } = await seedWarehouse(tx);
+      const day = (d: number) => new Date(`2026-01-0${d}T00:00:00Z`);
+      const a = await sku('P alpha', 5, { createdAt: day(1) });
+      const b = await sku('P bravo', 1, { createdAt: day(3) });
+      const c = await sku('P charlie', 3, { createdAt: day(2) });
+      const golf = await group('P golf');
 
-      await sku('O alpha', 3);
-      await sku('O bravo', 1);
-      await sku('O charlie', 2);
+      await sku('P golf 1', 2, { groupId: golf.id, createdAt: day(5) });
+      await sku('P golf 2', 2, { groupId: golf.id, createdAt: day(5) });
+      const d = await sku('P tie', 4, { createdAt: day(4) });
+      const e = await sku('P tie', 4, { createdAt: day(4) });
 
-      const pages = async (sort: NonNullable<GetStockSummaryByGroupQueryDto['sort']>) => {
-        const names: string[] = [];
+      for (const [skuId, code] of [
+        [a.id, 'c2'],
+        [b.id, 'c3'],
+        [c.id, 'c1'],
+        [d.id, 'c4'],
+        [e.id, 'c5'],
+      ]) {
+        await tx
+          .update(wmsTables.skus)
+          .set({ code: `${code}-${randomUUID()}` })
+          .where(eq(wmsTables.skus.id, skuId));
+      }
 
-        for (const page of [1, 2, 3]) {
+      await tx
+        .update(wmsTables.skuGroups)
+        .set({ code: `c0-${randomUUID()}` })
+        .where(eq(wmsTables.skuGroups.id, golf.id));
+
+      const [supplierA, supplierB] = await tx
+        .insert(wmsTables.suppliers)
+        .values([{ name: `sup-a-${randomUUID()}` }, { name: `sup-b-${randomUUID()}` }])
+        .returning();
+
+      await tx.insert(wmsTables.skuSuppliers).values([
+        { skuId: b.id, supplierId: supplierA.id },
+        { skuId: a.id, supplierId: supplierB.id },
+      ]);
+      await demandFor(tx, a.id, warehouse.id, 'created', { qty: 1 });
+      await demandFor(tx, b.id, warehouse.id, 'created', { qty: 3 });
+      await demandFor(tx, c.id, warehouse.id, 'created', { qty: 2 });
+
+      const label = new Map([
+        [`sku:${a.id}`, 'A'],
+        [`sku:${b.id}`, 'B'],
+        [`sku:${c.id}`, 'C'],
+        [`group:${golf.id}`, 'G'],
+        [`sku:${d.id}`, 'D'],
+        [`sku:${e.id}`, 'E'],
+      ]);
+      const [t1, t2] = [`sku:${d.id}`, `sku:${e.id}`].sort().map((key) => label.get(key));
+      const cases: [NonNullable<GetStockSummaryByGroupQueryDto['sort']>, (string | undefined)[]][] = [
+        ['name_asc', ['A', 'B', 'C', 'G', t1, t2]],
+        ['name_desc', [t1, t2, 'G', 'C', 'B', 'A']],
+        ['registered_asc', ['A', 'C', 'B', t1, t2, 'G']],
+        ['registered_desc', ['G', t1, t2, 'B', 'C', 'A']],
+        ['supplier_asc', ['B', 'A', 'C', 'G', t1, t2]],
+        ['code_asc', ['G', 'C', 'A', 'B', 'D', 'E']],
+        ['code_desc', ['E', 'D', 'B', 'A', 'C', 'G']],
+        ['option_stock_asc', ['B', 'G', 'C', t1, t2, 'A']],
+        ['option_stock_desc', ['A', t1, t2, 'C', 'G', 'B']],
+        ['product_stock_asc', ['B', 'C', 'G', t1, t2, 'A']],
+        ['product_stock_desc', ['A', 'G', t1, t2, 'C', 'B']],
+        ['unshipped_asc', ['G', t1, t2, 'A', 'C', 'B']],
+        ['unshipped_desc', ['B', 'C', 'A', 'G', t1, t2]],
+      ];
+
+      for (const [sort, order] of cases) {
+        const keys: string[] = [];
+
+        for (let page = 1; page <= 7; page++) {
           const result = await reader.listStockSummariesByGroup(
             { warehouseId: warehouse.id, sort, page, limit: 1 },
             tx,
           );
 
-          names.push(...result.data.map((g) => g.groupName));
+          keys.push(...result.data.map((g) => (g.groupId ? `group:${g.groupId}` : `sku:${g.skus[0].skuId}`)));
         }
 
-        return names;
-      };
-
-      expect(await pages('name_desc')).toEqual(['O charlie', 'O bravo', 'O alpha']);
-      expect(await pages('product_stock_asc')).toEqual(['O bravo', 'O charlie', 'O alpha']);
-
-      const sorts: NonNullable<GetStockSummaryByGroupQueryDto['sort']>[] = [
-        'name_asc',
-        'registered_asc',
-        'registered_desc',
-        'supplier_asc',
-        'code_asc',
-        'code_desc',
-        'option_stock_asc',
-        'option_stock_desc',
-        'product_stock_desc',
-        'unshipped_asc',
-        'unshipped_desc',
-      ];
-
-      for (const sort of sorts) {
-        const result = await reader.listStockSummariesByGroup({ warehouseId: warehouse.id, sort }, tx);
-
-        expect(new Set(result.data.map((g) => g.groupName)).size).toBe(3);
+        expect({ sort, order: keys.map((key) => label.get(key)) }).toEqual({ sort, order });
+        expect(new Set(keys).size).toBe(6);
       }
     });
-  }, 30_000);
+  }, 120_000);
 
   it('orders option rows by optionSort', async () => {
     await inRollbackTx(async (tx) => {
