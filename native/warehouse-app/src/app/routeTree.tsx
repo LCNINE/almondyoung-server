@@ -41,6 +41,8 @@ import { CustomerReturnsRoute } from './routes/CustomerReturnsRoute';
 import { InboundBoxesRoute } from './routes/InboundBoxesRoute';
 import { CommandSheetScreen } from '../station/CommandSheetScreen';
 import { ShipScreen } from '../ship/ShipScreen';
+import { StockLayout } from '../stock/StockLayout';
+import { StockListPage } from '../stock/StockListPage';
 import type { ShipmentByWaybill } from '../domains/outbound/types';
 
 export interface RouterContext {
@@ -252,6 +254,19 @@ const shipRoute = createRoute({
   path: '/ship',
   component: () => <ShipScreen />,
 });
+const stockRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: '/stock',
+  validateSearch: (search: Record<string, unknown>): { io?: 'in' | 'out' } => ({
+    io: search.io === 'in' || search.io === 'out' ? search.io : undefined,
+  }),
+  component: () => <StockListPage />,
+});
+const stockLogRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: '/stock/log',
+  component: () => <StockLayout page="log">{null}</StockLayout>,
+});
 const outboundWithdrawRoute = createRoute({
   getParentRoute: () => authedRoute,
   path: '/outbound/withdraw/$shipmentId',
@@ -310,6 +325,8 @@ export const routeTree = rootRoute.addChildren([
     outboundSimpleRoute,
     outboundWithdrawRoute,
     shipRoute,
+    stockRoute,
+    stockLogRoute,
     customerReturnsRoute,
     settingsRoute,
     commandSheetRoute,

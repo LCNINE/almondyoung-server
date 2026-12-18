@@ -1,0 +1,147 @@
+import 'fake-indexeddb/auto';
+import { render } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import {
+  RouterProvider,
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+} from '@tanstack/react-router';
+import { vi } from 'vitest';
+import { SessionProvider } from '../../app/session-context';
+import { WarehouseProvider } from '../../app/warehouse-context';
+import type { Session } from '../../core/auth/session';
+import { ApiClientProvider } from '../../core/data/ApiClientProvider';
+import {
+  createMemoryPrefs,
+  type DevicePrefs,
+} from '../../core/data/devicePrefs';
+import type { ApiClient } from '../../core/data/httpClient';
+import { ScanProvider } from '../../core/hardware/scan/ScanProvider';
+import { StockListPage } from '../StockListPage';
+import type { StockGroup, StockSku } from '../types';
+
+const session: Session = {
+  bootstrap: async () => {},
+  isAuthenticated: () => true,
+  getAccessToken: async () => 'tok',
+  login: async () => {},
+  logout: async () => {},
+  subscribe: () => () => {},
+};
+
+export interface Call {
+  path: string;
+  method?: string;
+  body?: unknown;
+  idempotencyKey?: string;
+}
+
+export type Reply = (call: Call) => unknown;
+
+export const sku = (over: Partial<StockSku> = {}): StockSku => ({
+  skuId: 'sku-1',
+  skuName: '화이트',
+  skuCode: 'C-1',
+  warehouseId: 'w-1',
+  warehouseName: '부천 물류창고',
+  shelfPosition: 'C-03-11',
+  currentQuantity: 3,
+  onHandQuantity: 3,
+  availableQuantity: 3,
+  unshippedQuantity: 0,
+  shortageQuantity: 0,
+  safetyStock: 1,
+  belowSafetyStock: false,
+  ...over,
+});
+
+export const group = (over: Partial<StockGroup> = {}): StockGroup => ({
+  groupId: 'g-1',
+  groupName: '프로 엣지 반영구 디자인 펜슬',
+  groupCode: 'P-1',
+  imageFileId: null,
+  masterId: 'm-1',
+  skus: [sku()],
+  ...over,
+});
+
+export const page = (data: StockGroup[], total = data.length) => ({
+  data,
+  total,
+  page: 1,
+  limit: 20,
+  summary: {
+    unshippedProducts: 0,
+    shortageQuantity: 0,
+    shortageOptions: 0,
+    belowSafetyOptions: 0,
+    emptyOptions: 0,
+  },
+});
+
+export function stationPrefs(): DevicePrefs {
+  return createMemoryPrefs({
+    'almondwms.warehouse': JSON.stringify({ id: 'w-1', name: '부천 물류창고' }),
+  });
+}
+
+export function renderStock(
+  reply: Reply,
+  opts: { at?: string; prefs?: DevicePrefs } = {}
+) {
+  const calls: Call[] = [];
+  const request = vi.fn(async (call: Call) => {
+    calls.push(call);
+
+    return reply(call);
+  });
+  const client: ApiClient = {
+    request: request as unknown as ApiClient['request'],
+  };
+  const prefs = opts.prefs ?? stationPrefs();
+  const root = createRootRoute();
+  const router = createRouter({
+    routeTree: root.addChildren([
+      createRoute({
+        getParentRoute: () => root,
+        path: '/',
+        component: () => <p>메뉴 화면</p>,
+      }),
+      createRoute({
+        getParentRoute: () => root,
+        path: '/stock',
+        component: () => <StockListPage prefs={prefs} />,
+      }),
+      createRoute({
+        getParentRoute: () => root,
+        path: '/stock/log',
+        component: () => <p>입출고 목록 화면</p>,
+      }),
+    ]),
+    history: createMemoryHistory({ initialEntries: [opts.at ?? '/stock'] }),
+  });
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+
+  render(
+    <SessionProvider session={session}>
+      <QueryClientProvider client={queryClient}>
+        <ApiClientProvider client={client}>
+          <WarehouseProvider prefs={prefs}>
+            <ScanProvider>
+              <RouterProvider router={router as never} />
+            </ScanProvider>
+          </WarehouseProvider>
+        </ApiClientProvider>
+      </QueryClientProvider>
+    </SessionProvider>
+  );
+
+  return { calls, router, prefs };
+}
+
+export const groupCalls = (calls: Call[]) =>
+  calls.filter((c) => c.path.startsWith('/inventory/stocks/summary/by-group'));
