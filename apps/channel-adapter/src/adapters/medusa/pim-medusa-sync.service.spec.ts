@@ -612,6 +612,30 @@ describe('PimMedusaSyncService 카테고리 조상 처리', () => {
       ['child', false],
     ]);
   });
+
+  it('카테고리마다 자기 기본 정렬을 전달하고 미설정 값은 null로 초기화한다', async () => {
+    const { service, ensureCategoryFromSnapshot } = makeService();
+    const root = { ...cat('root', null), displaySettings: { defaultSort: 'price_asc' } };
+
+    await service.handleCategoryChanged({
+      categoryId: 'child',
+      changeType: 'updated',
+      timestamp: '2026-07-27T00:00:00.000Z',
+      category: cat('child', 'root'),
+      ancestors: [root],
+    });
+
+    expect(ensureCategoryFromSnapshot).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ id: 'root', defaultSort: 'price_asc' }),
+      expect.anything(),
+    );
+    expect(ensureCategoryFromSnapshot).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ id: 'child', defaultSort: null }),
+      expect.anything(),
+    );
+  });
 });
 
 import { isBulkOrigin } from './pim-medusa-sync.service';

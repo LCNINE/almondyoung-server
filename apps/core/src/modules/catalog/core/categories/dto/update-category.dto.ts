@@ -1,7 +1,8 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsString, IsOptional, IsBoolean, IsInt, Min, MaxLength, IsArray, ValidateNested } from 'class-validator';
+import { IsString, IsOptional, IsBoolean, IsInt, IsIn, Min, MaxLength, IsArray, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 import { CategoryTagGroupLinkDto } from './category-tag-group-link.dto';
+import type { CategoryDefaultSort } from '../../../schema/catalog.schema';
 
 export class UpdateCategoryDto {
   @ApiProperty({
@@ -84,6 +85,16 @@ export class UpdateCategoryDto {
   @IsOptional()
   @IsBoolean()
   isBrand?: boolean;
+
+  @ApiProperty({
+    description: '카테고리 페이지 기본 정렬 (null이면 기본값 사용)',
+    enum: ['review_count_desc', 'sales_desc', 'price_asc', 'price_desc', 'created_at'],
+    required: false,
+    nullable: true,
+  })
+  @IsOptional()
+  @IsIn(['review_count_desc', 'sales_desc', 'price_asc', 'price_desc', 'created_at'])
+  defaultSort?: CategoryDefaultSort | null;
 
   @ApiProperty({
     description: '태그 그룹 연결 목록',
