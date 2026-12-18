@@ -13,6 +13,7 @@ export type SelectOption<T extends string> = {
   value: T;
   name: string;
   disabled?: boolean;
+  title?: string;
 };
 
 const LIST_ATTR = 'data-select-list';
@@ -221,6 +222,7 @@ export function Select<T extends string>({
                     role="option"
                     aria-selected={item.value === value}
                     disabled={item.disabled}
+                    title={item.title}
                     tabIndex={-1}
                     onMouseDown={(e) => e.preventDefault()}
                     onMouseEnter={() => setActive(i)}

@@ -124,11 +124,13 @@ describe('2-① 재고 현황 목록', () => {
       expect(
         within(list).getByRole('option', { name: new RegExp(name) })
       ).toHaveAttribute('aria-selected', 'true');
-      expect(
-        within(list)
-          .getAllByRole('option')
-          .filter((o) => !o.hasAttribute('disabled'))
-      ).toHaveLength(1);
+      const off = within(list)
+        .getAllByRole('option')
+        .filter((o) => o.hasAttribute('disabled'));
+      expect(off.length).toBeGreaterThan(0);
+      for (const option of off)
+        expect(option).toHaveAttribute('title', '아직 지원하지 않아요');
+      expect(within(list).getAllByRole('option')).toHaveLength(off.length + 1);
       fireEvent.click(sort);
     }
   });

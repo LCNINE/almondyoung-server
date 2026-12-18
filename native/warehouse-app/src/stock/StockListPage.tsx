@@ -527,6 +527,7 @@ export function StockListPage({
             value: sort,
             name: sort,
             disabled: sort !== '상품정렬',
+            title: sort === '상품정렬' ? undefined : UNSUPPORTED,
           }))}
           onChange={() => {}}
         />
@@ -538,6 +539,7 @@ export function StockListPage({
             value: sort,
             name: sort,
             disabled: sort !== '상품내 옵션정렬',
+            title: sort === '상품내 옵션정렬' ? undefined : UNSUPPORTED,
           }))}
           onChange={() => {}}
         />
