@@ -232,7 +232,8 @@ export class StockProjectionReader {
         );
       }
 
-      matches.push(this.keywordMatch(trx, searchBy, search), this.keywordMatch(trx, searchBy2, search2));
+      const keywordMatch = this.keywordMatch(trx, searchBy, search);
+      const keywordMatch2 = this.keywordMatch(trx, searchBy2, search2);
 
       const optionMatches = [optionSearch, optionSearch2]
         .map((keyword) => keyword?.trim())
@@ -266,6 +267,8 @@ export class StockProjectionReader {
             unshippedQuantity: unshippedQuantity.as('unshipped_quantity'),
             safetyStock: replenishmentSkuOverrides.safetyStock,
             matchesFilters: sql<boolean>`${and(...matches) ?? sql`true`}`.as('matches_filters'),
+            matchesKeyword: sql<boolean>`${keywordMatch ?? sql`true`}`.as('matches_keyword'),
+            matchesKeyword2: sql<boolean>`${keywordMatch2 ?? sql`true`}`.as('matches_keyword2'),
           })
           .from(v)
           .innerJoin(skus, eq(skus.id, v.skuId))
@@ -304,6 +307,9 @@ export class StockProjectionReader {
         out_of_stock: isEmpty,
       };
 
+      // 두 키워드는 상품 단위로 맞춘다 — 한 옵션이 첫 키워드, 형제 옵션이 두 번째 키워드에 맞아도 그 상품이 걸린다.
+      const groupMatchesFilters = sql`bool_or(${rows.matchesFilters}) and bool_or(${rows.matchesKeyword}) and bool_or(${rows.matchesKeyword2})`;
+
       const queueMatch = queue?.length ? and(...queue.map((q) => queueConditions[q])) : undefined;
 
       const groups = trx.$with('stock_groups').as(
@@ -320,7 +326,7 @@ export class StockProjectionReader {
           .from(rows)
           .groupBy(rows.groupKey, rows.groupName)
           // 검색·공급사·큐는 그룹을 고르고, 반환할 형제 SKU 행은 좁히지 않는다.
-          .having(and(sql`bool_or(${rows.matchesFilters})`, queueMatch ? sql`bool_or(${queueMatch})` : undefined)),
+          .having(and(groupMatchesFilters, queueMatch ? sql`bool_or(${queueMatch})` : undefined)),
       );
       const [countResult] = await trx.with(unshipped, rows, groups).select({ total: count() }).from(groups);
       // 요약 카드 — 큐와 상관없이 창고·공급처·검색 조건 안의 전체 숫자.
@@ -338,7 +344,7 @@ export class StockProjectionReader {
         .from(rows)
         // 카드를 누르면 상품(그룹) 단위로 형제 옵션까지 남으므로, 숫자도 검색·공급처에 걸린 상품의 옵션 전체로 센다.
         .where(
-          sql`${rows.groupKey} in (select ${rows.groupKey} from ${rows} group by ${rows.groupKey} having bool_or(${rows.matchesFilters}))`,
+          sql`${rows.groupKey} in (select ${rows.groupKey} from ${rows} group by ${rows.groupKey} having ${groupMatchesFilters})`,
         );
       // CTE 끼리 조인하면 drizzle 가 별칭 칸을 테이블 없이 써서("group_key" = "group_key") 모호해진다 — 두 번에 나눠 읽는다.
       const pageGroups = await trx

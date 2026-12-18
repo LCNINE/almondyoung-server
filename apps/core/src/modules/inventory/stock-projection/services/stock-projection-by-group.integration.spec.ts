@@ -439,6 +439,48 @@ describeIfDb('stock summary by group (DB integration, rollback-only)', () => {
     });
   });
 
+  it('ANDs the two keywords per group, across sibling options', async () => {
+    await inRollbackTx(async (tx) => {
+      const { warehouse } = await seed(tx);
+      const [location] = await tx
+        .insert(wmsTables.locations)
+        .values({ warehouseId: warehouse.id, code: `KW-${randomUUID()}`, locationType: 'zone' })
+        .returning();
+      const [holder] = await tx
+        .insert(wmsTables.holders)
+        .values({ name: `keyword-holder-${randomUUID()}` })
+        .returning();
+      const [group] = await tx
+        .insert(wmsTables.skuGroups)
+        .values({ name: 'Keyword shirt', code: randomUUID() })
+        .returning();
+      const [red, blue] = await tx
+        .insert(wmsTables.skus)
+        .values([
+          { name: '레드 S', code: randomUUID(), holderId: holder.id, groupId: group.id },
+          { name: '블루 M', code: randomUUID(), holderId: holder.id, groupId: group.id },
+        ])
+        .returning();
+
+      await tx.insert(wmsTables.stockLedgers).values([
+        { skuId: red.id, warehouseId: warehouse.id, locationId: location.id, stockState: 'ON_HAND', qty: 1 },
+        { skuId: blue.id, warehouseId: warehouse.id, locationId: location.id, stockState: 'ON_HAND', qty: 1 },
+      ]);
+
+      const across = await reader.listStockSummariesByGroup(
+        { warehouseId: warehouse.id, search: '레드', search2: '블루' },
+        tx,
+      );
+
+      expect(across.total).toBe(1);
+      expect(across.data[0].groupId).toBe(group.id);
+      expect(across.data[0].skus.map((sku) => sku.skuId).sort()).toEqual([red.id, blue.id].sort());
+      expect(
+        await reader.listStockSummariesByGroup({ warehouseId: warehouse.id, search: '레드', search2: '그린' }, tx),
+      ).toMatchObject({ data: [], total: 0 });
+    });
+  });
+
   async function seedOptions(tx: DbTx, warehouseId: string, blueOnHand: number) {
     const [location] = await tx
       .insert(wmsTables.locations)
