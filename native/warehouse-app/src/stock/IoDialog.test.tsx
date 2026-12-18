@@ -316,4 +316,71 @@ describe('2-③ 상품 입고·출고 창', () => {
       screen.getByRole('dialog', { name: '상품 입고' })
     ).toBeInTheDocument();
   });
+
+  it('응답이 끊겨 다시 입고해도 같은 키로 보내 두 번 들어가지 않는다', async () => {
+    let drop = true;
+    const view = renderStock((call) => {
+      if (call.path === '/inbound/simple' && drop) {
+        drop = false;
+        throw new Error('timeout');
+      }
+
+      return reply(call);
+    });
+    await screen.findByText('화이트');
+    fireEvent.click(
+      within(screen.getByRole('region', { name: '재고 목록' })).getByRole(
+        'button',
+        { name: '입고' }
+      )
+    );
+    const box = await screen.findByRole('dialog', { name: '상품 입고' });
+
+    fireEvent.change(within(box).getByLabelText('화이트 입고수량'), {
+      target: { value: '30' },
+    });
+    fireEvent.click(within(box).getByRole('button', { name: '입고하기' }));
+    await within(box).findByRole('alert');
+    fireEvent.click(within(box).getByRole('button', { name: '입고하기' }));
+    await within(box).findByText('화이트 30개 입고했어요');
+
+    const keys = posts(view.calls, '/inbound/simple').map(
+      (c) => c.idempotencyKey
+    );
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toBe(keys[1]);
+  });
+
+  it('바코드입고: 수량칸에 바코드가 찍히면 입고하지 않는다', async () => {
+    const { calls, box } = await open('입고');
+    fireEvent.click(within(box).getByRole('tab', { name: '바코드입고' }));
+
+    fireEvent.change(within(box).getByLabelText('수량'), {
+      target: { value: '8801234567890' },
+    });
+    const bar = within(box).getByLabelText('바코드 번호');
+    fireEvent.change(bar, { target: { value: '8801' } });
+    fireEvent.keyDown(bar, { key: 'Enter' });
+
+    expect(await within(box).findByRole('alert')).toHaveTextContent(
+      '수량칸에 바코드가 찍혔어요'
+    );
+    expect(posts(calls, '/inbound/simple')).toEqual([]);
+  });
+
+  it('바코드입고: 앞 바코드를 처리하는 중에 찍은 바코드는 칸을 비우고 다시 찍어 달라고 한다', async () => {
+    const { box } = await open('입고');
+    fireEvent.click(within(box).getByRole('tab', { name: '바코드입고' }));
+
+    const bar = within(box).getByLabelText('바코드 번호');
+    fireEvent.change(bar, { target: { value: '8801' } });
+    fireEvent.keyDown(bar, { key: 'Enter' });
+    fireEvent.change(bar, { target: { value: '999' } });
+    fireEvent.keyDown(bar, { key: 'Enter' });
+
+    expect(bar).toHaveValue('');
+    expect(await within(box).findByRole('alert')).toHaveTextContent(
+      '앞 바코드를 처리하는 중이에요. 999 를 다시 찍어 주세요'
+    );
+  });
 });

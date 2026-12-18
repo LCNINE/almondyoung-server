@@ -233,4 +233,20 @@ describe('2-④ 재고조정 창 — 동시 변경과 재시도', () => {
       .map((c) => c.idempotencyKey);
     expect(new Set(keys).size).toBe(keys.length);
   });
+
+  it('재고칸에 바코드가 찍히면 저장하지 않는다', async () => {
+    const { calls, dialog } = await openAdjust();
+
+    fireEvent.change(within(dialog).getByLabelText('화이트 현재재고변경'), {
+      target: { value: '8801234567890' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: '변경하기' }));
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      '수량칸에 바코드가 찍혔어요'
+    );
+    expect(
+      calls.some((c) => c.method !== 'GET' && c.method !== undefined)
+    ).toBe(false);
+  });
 });

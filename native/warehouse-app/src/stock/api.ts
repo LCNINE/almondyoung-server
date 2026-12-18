@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useApiClient } from '../core/data/ApiClientProvider';
 import { errorMessage } from '../core/data/errorMessage';
@@ -10,6 +11,29 @@ import type {
 
 /** 화면에 그대로 보여 줄 문구를 담은 오류. */
 export class StockError extends Error {}
+
+export const SCANNED_INTO_QTY =
+  '수량칸에 바코드가 찍혔어요. 수량을 다시 넣어 주세요';
+
+export const scannedIntoQty = (v: string) => v.length >= 8;
+
+/** 같은 요청을 다시 보내면 같은 키를 쓴다 — 응답만 끊겼으면 서버가 한 번만 반영한다. */
+export function useRetryKeys() {
+  const keys = useRef(new Map<string, string>());
+
+  return {
+    keyFor(body: unknown) {
+      const k = JSON.stringify(body);
+      const key = keys.current.get(k) ?? crypto.randomUUID();
+      keys.current.set(k, key);
+
+      return key;
+    },
+    done(body: unknown) {
+      keys.current.delete(JSON.stringify(body));
+    },
+  };
+}
 
 export const stockErrorText = (err: unknown) =>
   err instanceof StockError ? err.message : errorMessage(err);
@@ -26,7 +50,6 @@ export function stockGroupsPath(q: StockGroupsQuery): string {
   return `/inventory/stocks/summary/by-group?${params}`;
 }
 
-/** null 이면 아직 [검색]을 누르지 않은 것이라 부르지 않는다. */
 export function useStockGroups(q: StockGroupsQuery | null) {
   const api = useApiClient();
 
@@ -85,7 +108,7 @@ export function useSetSafetyStock() {
       const now = list.items.find((row) => row.skuId === input.skuId);
 
       if (!now && list.items.length >= OVERRIDE_LIMIT)
-        throw new Error(
+        throw new StockError(
           '안정재고 설정을 찾지 못했어요. 관리자에게 문의해 주세요'
         );
 

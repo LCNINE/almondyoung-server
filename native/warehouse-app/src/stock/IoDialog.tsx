@@ -9,9 +9,12 @@ import { useSkuByBarcode } from '../domains/inventory/useSkuByBarcode';
 import { useSystemLocations } from '../domains/inventory/useSkuDetail';
 import type { SkuWarehouseStock } from '../domains/inventory/types';
 import {
+  SCANNED_INTO_QTY,
   StockError,
   pickAdjustLocation,
+  scannedIntoQty,
   stockErrorText,
+  useRetryKeys,
   useStockGroups,
 } from './api';
 import { UNSUPPORTED } from './StockMenus';
@@ -63,6 +66,8 @@ export function IoDialog({
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const running = useRef(false);
+  const retry = useRetryKeys();
   const inputs = useRef<Array<HTMLInputElement | null>>([]);
 
   useEscape(onClose);
@@ -102,15 +107,19 @@ export function IoDialog({
     if (!warehouseId) return;
 
     if (mode === 'in') {
-      await inbound.mutateAsync({
+      const body = {
         warehouseId,
         items: lines.map((l) => ({
           skuId: l.skuId,
           quantity: l.quantity,
           ...(l.memo && { memo: l.memo }),
         })),
-        idempotencyKey: crypto.randomUUID(),
+      };
+      await inbound.mutateAsync({
+        ...body,
+        idempotencyKey: retry.keyFor(body),
       });
+      retry.done(body);
       for (const l of lines) applied(l.skuId, l.quantity);
     } else {
       const baseId = system.data?.items.find(
@@ -135,14 +144,18 @@ export function IoDialog({
 
       try {
         for (const { l, locationId } of planned) {
-          await adjust.mutateAsync({
+          const body = {
             skuId: l.skuId,
             warehouseId,
             locationId,
             delta: -l.quantity,
             reason: l.memo ? `출고 · ${l.memo}` : '출고',
-            idempotencyKey: crypto.randomUUID(),
+          };
+          await adjust.mutateAsync({
+            ...body,
+            idempotencyKey: retry.keyFor(body),
           });
+          retry.done(body);
           applied(l.skuId, -l.quantity);
         }
       } finally {
@@ -157,14 +170,16 @@ export function IoDialog({
   };
 
   const run = async (go: () => Promise<void>) => {
-    if (busy) return;
+    if (running.current) return;
 
+    running.current = true;
     setBusy(true);
     try {
       await go();
     } catch (e) {
       fail(stockErrorText(e));
     } finally {
+      running.current = false;
       setBusy(false);
     }
   };
@@ -177,7 +192,7 @@ export function IoDialog({
 
       if (!typed.length) return fail(`${io}수량을 넣어 주세요`);
       if (typed.some((s) => (qty[s.skuId] ?? '').length >= 8))
-        return fail('수량칸에 바코드가 찍혔어요. 수량을 다시 넣어 주세요');
+        return fail(SCANNED_INTO_QTY);
 
       await write(
         typed.map((s) => ({
@@ -189,15 +204,18 @@ export function IoDialog({
       );
     });
 
-  const scan = () =>
-    run(async () => {
-      const code = bar.trim();
-      setBar('');
+  const scan = () => {
+    const code = bar.trim();
+    setBar('');
 
-      if (!code) return;
+    if (!code) return;
+    if (running.current)
+      return fail(`앞 바코드를 처리하는 중이에요. ${code} 를 다시 찍어 주세요`);
 
+    return run(async () => {
       const n = Number(barQty);
 
+      if (scannedIntoQty(barQty)) return fail(SCANNED_INTO_QTY);
       if (!(n > 0)) return fail('수량을 넣어 주세요');
 
       const [hit] = await byBarcode.mutateAsync(code);
@@ -213,6 +231,7 @@ export function IoDialog({
         },
       ]);
     });
+  };
 
   const enter = (go: () => void) => (e: KeyboardEvent) => {
     if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;

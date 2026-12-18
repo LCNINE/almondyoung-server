@@ -101,4 +101,18 @@ describe('2-⑥ 바코드 인쇄 창', () => {
       within(box).getByRole('button', { name: '인쇄 환경설정' })
     ).toBeDisabled();
   });
+
+  it('인쇄수량칸에 바코드가 찍히면 인쇄하지 않는다', async () => {
+    const { calls, box } = await openPrint();
+
+    fireEvent.change(within(box).getByLabelText('화이트 인쇄수량'), {
+      target: { value: '8801234567890' },
+    });
+    fireEvent.click(within(box).getByRole('button', { name: '인쇄하기' }));
+
+    expect(await within(box).findByRole('alert')).toHaveTextContent(
+      '수량칸에 바코드가 찍혔어요'
+    );
+    expect(calls.some((c) => c.path === '/inventory/labels/skus')).toBe(false);
+  });
 });

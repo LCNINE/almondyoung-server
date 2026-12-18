@@ -11,7 +11,7 @@ import {
   readSkuLabelSize,
   usePrintLabels,
 } from '../domains/labels/usePrintLabels';
-import { stockErrorText } from './api';
+import { SCANNED_INTO_QTY, scannedIntoQty, stockErrorText } from './api';
 import { UNSUPPORTED } from './StockMenus';
 import { FormRow, StockWindow } from './StockWindow';
 import type { StockGroup, StockSku } from './types';
@@ -45,6 +45,8 @@ export function PrintDialog({
       }))
       .filter((i) => i.copies > 0);
 
+    if (Object.values(copies).some(scannedIntoQty))
+      return setError(SCANNED_INTO_QTY);
     if (!items.length) return setError('인쇄수량을 넣어 주세요');
 
     try {

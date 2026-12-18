@@ -10,6 +10,8 @@ import {
   pickAdjustLocation,
   stockErrorText,
   useSetSafetyStock,
+  SCANNED_INTO_QTY,
+  scannedIntoQty,
 } from './api';
 import { useEscape } from './StockWindow';
 import type { StockGroup } from './types';
@@ -68,6 +70,13 @@ export function AdjustDialog({
       .filter(({ s, e }) => e.safe !== '' && Number(e.safe) !== s.safetyStock);
 
     if (!stockRows.length && !safeRows.length) return onClose();
+    if (
+      [
+        ...stockRows.map((r) => r.e.stock),
+        ...safeRows.map((r) => r.e.safe),
+      ].some(scannedIntoQty)
+    )
+      return setError(SCANNED_INTO_QTY);
 
     setBusy(true);
     setError('');
