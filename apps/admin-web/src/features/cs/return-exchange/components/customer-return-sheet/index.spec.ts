@@ -11,6 +11,9 @@ jest.mock('@/lib/services/customer-returns', () => ({
 jest.mock('../customer-return-action-dialog', () => ({
   CustomerReturnActionDialog: () => null,
 }));
+jest.mock('./return-destination', () => ({
+  ReturnDestination: () => null,
+}));
 jest.mock('@/components/ui/sheet', () => {
   const part = ({ children }: { children: ReactNode }) =>
     createElement(Fragment, null, children);
@@ -37,6 +40,8 @@ const view: CustomerReturnView = {
   feeBearer: 'seller',
   requestedBy: 'customer',
   warehouseId: null,
+  destinationWarehouseId: null,
+  destinationAssignable: false,
   windowOverrideReason: null,
   requestedAt: '2026-10-01T00:00:00Z',
   cancelledAt: null,

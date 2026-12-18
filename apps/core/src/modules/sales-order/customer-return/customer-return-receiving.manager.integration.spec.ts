@@ -215,7 +215,8 @@ describeIfDb('CustomerReturnReceivingManager — 반품 도착·검수 (K8 PR6)'
         .set({ destinationWarehouseId: null })
         .where(eq(wmsTables.customerReturns.id, s.customerReturnId));
 
-      const { manager, reader } = wire();
+      const { manager, reader, intake } = wire();
+      expect(await reader.listDestinationWarehouses(tx)).toContainEqual(expect.objectContaining({ id: w.warehouseId }));
       const command = {
         customerReturnId: s.customerReturnId,
         warehouseId: w.warehouseId,
@@ -223,13 +224,27 @@ describeIfDb('CustomerReturnReceivingManager — 반품 도착·검수 (K8 PR6)'
         idempotencyKey: `supplier-arrive-${randomUUID()}`,
         actorId,
       };
+      expect((await reader.findById(s.customerReturnId, tx)).destinationAssignable).toBe(true);
       expect((await reader.listForReceiving({ warehouseId: w.warehouseId, limit: 100 }, tx)).items).toEqual([]);
       await expect(manager.recordArrival(command, tx)).rejects.toThrow('반품 목적지를 먼저 정해 주세요.');
 
+      const overseas = await seedWarehouseWithZone(tx);
       await tx
-        .update(wmsTables.customerReturns)
-        .set({ destinationWarehouseId: w.warehouseId })
-        .where(eq(wmsTables.customerReturns.id, s.customerReturnId));
+        .update(wmsTables.warehouses)
+        .set({ type: 'overseas' })
+        .where(eq(wmsTables.warehouses.id, overseas.warehouseId));
+      expect(await reader.listDestinationWarehouses(tx)).not.toContainEqual(
+        expect.objectContaining({ id: overseas.warehouseId }),
+      );
+      await expect(intake.assignDestination(s.customerReturnId, overseas.warehouseId, tx)).rejects.toThrow(
+        BadRequestError,
+      );
+      expect((await reader.findById(s.customerReturnId, tx)).destinationWarehouseId).toBeNull();
+
+      expect(await intake.assignDestination(s.customerReturnId, w.warehouseId, tx)).toEqual({
+        destinationWarehouseId: w.warehouseId,
+      });
+      expect((await reader.findById(s.customerReturnId, tx)).destinationAssignable).toBe(false);
       expect((await reader.listForReceiving({ warehouseId: w.warehouseId, limit: 100 }, tx)).items).toEqual([
         expect.objectContaining({ id: s.customerReturnId }),
       ]);

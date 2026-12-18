@@ -49,6 +49,7 @@ import {
   ChannelDispatchAttemptStatus,
 } from './channel-dispatch-status';
 import { ShipmentActions } from './shipment-actions';
+import { SupplierDeliveryConfirmation } from './supplier-delivery-confirmation';
 import { useOperatorNames } from './operation-operator';
 import { operationReasonText } from './operation-reason-text';
 import { requestChannelLabel } from './operation-reasons';
@@ -398,6 +399,7 @@ function ShipmentDetailView({
             </p>
           )}
           <ShipmentActions shipment={shipment} />
+          <SupplierDeliveryConfirmation shipment={shipment} />
         </section>
 
         {shipment.pendingCancellation && (

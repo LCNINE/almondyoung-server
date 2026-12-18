@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { BadRequestError, NotFoundError } from '@app/shared';
+import { BadRequestError, ConflictError, NotFoundError } from '@app/shared';
 import { DbService, InjectTypedDb } from '@app/db';
 import { eq } from 'drizzle-orm';
 import { wmsSchema, wmsTables, type DbTx } from '../../inventory/schema/inventory.schema';
@@ -29,6 +29,13 @@ export class CarrierTrackingManager {
   /** 택배사에 지금 한 번 더 묻는다. 묻지 못한 것도 기록에 남으므로 실패로 던지지 않는다. */
   async recheck(dispatchAttemptId: string): Promise<string> {
     this.workflowGate.assertV2MutationAllowed('shipment.tracking.record');
+    const [dispatchAttempt] = await this.dbService.db
+      .select({ kind: wmsTables.dispatchAttempts.kind })
+      .from(wmsTables.dispatchAttempts)
+      .where(eq(wmsTables.dispatchAttempts.id, dispatchAttemptId));
+    if (dispatchAttempt?.kind === 'supplier') {
+      throw new ConflictError('공급처 배송 상자는 택배사 다시 조회를 지원하지 않습니다.');
+    }
     const attempt = await this.reader.findAttempt(dispatchAttemptId, new Date());
     if (!attempt) throw new NotFoundError(`Dispatch attempt not found: ${dispatchAttemptId}`);
     if (

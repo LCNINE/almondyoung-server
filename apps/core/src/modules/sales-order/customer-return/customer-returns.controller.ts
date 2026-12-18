@@ -9,6 +9,7 @@ import { ListCustomerReturnsQueryDto } from './dto/list-customer-returns.dto';
 import { CustomerReturnService } from './customer-return.service';
 import { RecordCustomerReturnArrivalDto, RecordCustomerReturnInspectionDto } from './dto/customer-return-receiving.dto';
 import {
+  AssignCustomerReturnDestinationDto,
   CloseCustomerReturnMissingDto,
   RequestCustomerReturnPrepayDto,
   RetryCustomerReturnSettlementDto,
@@ -37,11 +38,26 @@ export class CustomerReturnsController {
   }
 
   @RequirePermission('order.claim.read')
+  @Get('destination-warehouses')
+  @ApiOperation({ summary: '반품 목적지로 고를 우리 창고 목록' })
+  listDestinationWarehouses() {
+    return this.service.listDestinationWarehouses();
+  }
+
+  @RequirePermission('order.claim.read')
   @Get(':id')
   @ApiOperation({ summary: '반품 기록 조회 — 줄·SKU 항목별 기대·도착·검수 수량과 정산 진행' })
   @ApiParam({ name: 'id', description: '반품 기록 id(customer_returns.id)' })
   findOne(@Param('id', ParseUUIDPipe) id: string) {
     return this.service.findById(id);
+  }
+
+  @RequirePermission('order.claim.write')
+  @Post(':id/destination')
+  @ApiOperation({ summary: '목적지가 없는 공급처 반품에 우리 창고를 지정한다' })
+  @HttpCode(HttpStatus.OK)
+  assignDestination(@Param('id', ParseUUIDPipe) id: string, @Body() dto: AssignCustomerReturnDestinationDto) {
+    return this.service.assignDestination(id, dto.warehouseId);
   }
 
   @RequirePermission('inventory.stock.operate')

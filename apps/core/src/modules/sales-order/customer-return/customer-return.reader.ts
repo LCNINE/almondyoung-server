@@ -6,6 +6,7 @@ import { NotFoundError } from '@app/shared';
 import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
 import { readSkuImageFileIds } from '../../inventory/sku-catalog/services/sku-image-files';
 import { CustomerReturnAttention, customerReturnAttention, refundDueAt } from './customer-return-attention';
+import { domesticReturnWarehouse } from './customer-return-destination';
 import type { ListCustomerReturnsQueryDto } from './dto/list-customer-returns.dto';
 import type { ListReceivingCustomerReturnsQueryDto } from './dto/list-receiving-customer-returns.dto';
 import { maskName } from '../../fulfillment/reader/recipient-snapshot';
@@ -51,6 +52,7 @@ export type CustomerReturnView = {
   requestedBy: string;
   warehouseId: string | null;
   destinationWarehouseId: string | null;
+  destinationAssignable: boolean;
   windowOverrideReason: string | null;
   requestedAt: string;
   cancelledAt: string | null;
@@ -622,9 +624,15 @@ export class CustomerReturnReader {
           channelOrderId: wmsTables.salesOrders.channelOrderId,
           displayOrderNo: wmsTables.salesOrders.displayOrderNo,
           salesChannel: wmsTables.salesOrders.salesChannel,
+          fulfillmentOrderId: wmsTables.fulfillmentOrders.id,
+          fulfillmentWarehouseId: wmsTables.fulfillmentOrders.warehouseId,
         })
         .from(wmsTables.customerReturns)
         .innerJoin(wmsTables.salesOrders, eq(wmsTables.salesOrders.id, wmsTables.customerReturns.salesOrderId))
+        .leftJoin(
+          wmsTables.fulfillmentOrders,
+          eq(wmsTables.fulfillmentOrders.salesOrderId, wmsTables.customerReturns.salesOrderId),
+        )
         .where(eq(wmsTables.customerReturns.id, id))
         .limit(1);
       if (!found) throw new NotFoundError(`Customer return not found: ${id}`);
@@ -667,6 +675,11 @@ export class CustomerReturnReader {
         requestedBy: record.requestedBy,
         warehouseId: record.warehouseId,
         destinationWarehouseId: record.destinationWarehouseId,
+        destinationAssignable:
+          record.status === 'expected' &&
+          record.destinationWarehouseId === null &&
+          found.fulfillmentOrderId !== null &&
+          found.fulfillmentWarehouseId === null,
         windowOverrideReason: record.windowOverrideReason ?? null,
         requestedAt: record.requestedAt.toISOString(),
         cancelledAt: record.cancelledAt?.toISOString() ?? null,
@@ -707,6 +720,19 @@ export class CustomerReturnReader {
         })),
       };
     }, tx);
+  }
+
+  /** CS 목적지 선택기에 필요한 우리 창고 이름만 읽는다. */
+  listDestinationWarehouses(tx?: DbTx): Promise<Array<{ id: string; name: string }>> {
+    return this.dbService.run(
+      (trx) =>
+        trx
+          .select({ id: wmsTables.warehouses.id, name: wmsTables.warehouses.name })
+          .from(wmsTables.warehouses)
+          .where(domesticReturnWarehouse)
+          .orderBy(asc(wmsTables.warehouses.name)),
+      tx,
+    );
   }
 
   /**
