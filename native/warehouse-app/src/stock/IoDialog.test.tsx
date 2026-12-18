@@ -11,7 +11,7 @@ import {
 const twoOptions = group({
   skus: [
     sku(),
-    sku({ skuId: 'sku-2', skuName: '블랙', skuCode: 'C-2', onHandQuantity: 0 }),
+    sku({ skuId: 'sku-2', skuName: '블랙', skuCode: 'C-2', onHandQuantity: 4 }),
   ],
 });
 
@@ -28,6 +28,29 @@ const reply = (call: Call) => {
         safetyStock: 0,
       },
     ];
+  if (call.path.startsWith('/inventory/skus?barcode=BOX'))
+    return [
+      {
+        id: 'sku-1',
+        code: 'C-1',
+        name: '화이트',
+        currentStock: 3,
+        safetyStock: 0,
+        barcodes: [{ barcode: 'BOX', packingUnit: 20 }],
+      },
+    ];
+  if (call.path === '/inventory/stocks/sku/sku-2/warehouse/w-1')
+    return {
+      summary: null,
+      details: [
+        {
+          locationId: 'loc-b',
+          locationCode: 'B',
+          stockState: 'ON_HAND',
+          quantity: 4,
+        },
+      ],
+    };
   if (call.path.startsWith('/inventory/skus?barcode=')) return [];
   if (call.path.startsWith('/locations/warehouses/'))
     return { items: [], total: 0 };
@@ -211,5 +234,86 @@ describe('2-③ 상품 입고·출고 창', () => {
       expect(screen.queryByRole('dialog', { name: '상품 입고' })).toBeNull()
     );
     expect(router.state.location.pathname).toBe('/stock');
+  });
+
+  it('바코드입고: 박스 바코드는 포장단위만큼 곱해 입고한다', async () => {
+    const { calls, box } = await open('입고');
+    fireEvent.click(within(box).getByRole('tab', { name: '바코드입고' }));
+
+    const bar = within(box).getByLabelText('바코드 번호');
+    fireEvent.change(bar, { target: { value: 'BOX' } });
+    fireEvent.keyDown(bar, { key: 'Enter' });
+
+    expect(
+      await within(box).findByText('화이트 20개 입고했어요')
+    ).toBeInTheDocument();
+    expect(posts(calls, '/inbound/simple')[0].body).toMatchObject({
+      items: [{ skuId: 'sku-1', quantity: 20 }],
+    });
+  });
+
+  it('출고: 일부만 빠지고 실패하면 빠진 옵션은 다시 빼지 않는다', async () => {
+    let refuse = true;
+    const view = renderStock((call) => {
+      if (
+        call.path === '/inventory/stocks/adjust' &&
+        (call.body as { skuId: string }).skuId === 'sku-2' &&
+        refuse
+      )
+        throw new Error('down');
+
+      return reply(call);
+    });
+    await screen.findByText('화이트');
+    fireEvent.click(
+      within(screen.getByRole('region', { name: '재고 목록' })).getByRole(
+        'button',
+        { name: '출고' }
+      )
+    );
+    const box = await screen.findByRole('dialog', { name: '상품 출고' });
+
+    fireEvent.change(within(box).getByLabelText('화이트 출고수량'), {
+      target: { value: '2' },
+    });
+    fireEvent.change(within(box).getByLabelText('블랙 출고수량'), {
+      target: { value: '1' },
+    });
+    fireEvent.click(within(box).getByRole('button', { name: '출고하기' }));
+    await within(box).findByRole('alert');
+    expect(within(box).getByLabelText('화이트 출고수량')).toHaveValue('');
+
+    refuse = false;
+    fireEvent.click(within(box).getByRole('button', { name: '출고하기' }));
+    await within(box).findByText('블랙 1개 출고했어요');
+    const sku1 = posts(view.calls, '/inventory/stocks/adjust').filter(
+      (c) => (c.body as { skuId: string }).skuId === 'sku-1'
+    );
+    expect(sku1).toHaveLength(1);
+  });
+
+  it('입고하면 창의 현재재고가 바로 늘어난다', async () => {
+    const { box } = await open('입고');
+
+    fireEvent.change(within(box).getByLabelText('화이트 입고수량'), {
+      target: { value: '2' },
+    });
+    fireEvent.click(within(box).getByRole('button', { name: '입고하기' }));
+    await within(box).findByText('화이트 2개 입고했어요');
+
+    expect(within(box).getAllByText('5 개').length).toBeGreaterThan(0);
+  });
+
+  it('한글 조합 중 Esc 는 창을 닫지 않는다', async () => {
+    const { box } = await open('입고');
+
+    fireEvent.keyDown(within(box).getByLabelText('작업메모'), {
+      key: 'Escape',
+      isComposing: true,
+    });
+
+    expect(
+      screen.getByRole('dialog', { name: '상품 입고' })
+    ).toBeInTheDocument();
   });
 });

@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useWarehouse } from '../app/warehouse-context';
 import { useApiClient } from '../core/data/ApiClientProvider';
 import { useSimpleInbound } from '../domains/inbound/mutations';
+import { scanIncrement } from '../domains/inbound/packingUnit';
 import { useAdjustStock } from '../domains/inventory/useAdjustStock';
 import { useSkuByBarcode } from '../domains/inventory/useSkuByBarcode';
 import { useSystemLocations } from '../domains/inventory/useSkuDetail';
@@ -71,14 +72,26 @@ export function IoDialog({
       ? { warehouseId, search: asked, queue: [], page: 1, limit: 20 }
       : null
   );
-  const live = useStockGroups(
-    group && warehouseId
-      ? { warehouseId, search: group.groupName, queue: [], page: 1, limit: 20 }
-      : null
-  );
-  const shown =
-    live.data?.data.find((g) => group && groupKey(g) === groupKey(group)) ??
-    group;
+  const shown = group;
+
+  const applied = (skuId: string, delta: number) => {
+    setGroup(
+      (g) =>
+        g && {
+          ...g,
+          skus: g.skus.map((x) =>
+            x.skuId === skuId
+              ? { ...x, onHandQuantity: x.onHandQuantity + delta }
+              : x
+          ),
+        }
+    );
+    setQty((q) => {
+      const { [skuId]: _, ...rest } = q;
+
+      return rest;
+    });
+  };
 
   const fail = (text: string) => {
     setErr(text);
@@ -98,6 +111,7 @@ export function IoDialog({
         })),
         idempotencyKey: crypto.randomUUID(),
       });
+      for (const l of lines) applied(l.skuId, l.quantity);
     } else {
       const baseId = system.data?.items.find(
         (l) => l.systemRole === 'inbound_default'
@@ -119,15 +133,21 @@ export function IoDialog({
         planned.push({ l, locationId: at.locationId });
       }
 
-      for (const { l, locationId } of planned)
-        await adjust.mutateAsync({
-          skuId: l.skuId,
-          warehouseId,
-          locationId,
-          delta: -l.quantity,
-          reason: l.memo ? `출고 · ${l.memo}` : '출고',
-          idempotencyKey: crypto.randomUUID(),
-        });
+      try {
+        for (const { l, locationId } of planned) {
+          await adjust.mutateAsync({
+            skuId: l.skuId,
+            warehouseId,
+            locationId,
+            delta: -l.quantity,
+            reason: l.memo ? `출고 · ${l.memo}` : '출고',
+            idempotencyKey: crypto.randomUUID(),
+          });
+          applied(l.skuId, -l.quantity);
+        }
+      } finally {
+        void qc.invalidateQueries({ queryKey: ['stock-groups'] });
+      }
     }
     void qc.invalidateQueries({ queryKey: ['stock-groups'] });
     setErr('');
@@ -167,7 +187,6 @@ export function IoDialog({
           memo: memo.trim(),
         }))
       );
-      setQty({});
     });
 
   const scan = () =>
@@ -186,7 +205,12 @@ export function IoDialog({
       if (!hit) return fail(`등록되지 않은 바코드예요 ${code}`);
 
       await write([
-        { skuId: hit.id, name: hit.name, quantity: n, memo: memo.trim() },
+        {
+          skuId: hit.id,
+          name: hit.name,
+          quantity: n * scanIncrement(hit, code),
+          memo: memo.trim(),
+        },
       ]);
     });
 

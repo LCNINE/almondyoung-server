@@ -3,7 +3,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 const stack: Array<{ current: () => void }> = [];
 
 const closeTop = (event: KeyboardEvent) => {
-  if (event.key !== 'Escape' || !stack.length) return;
+  if (event.key !== 'Escape' || event.isComposing || !stack.length) return;
 
   event.preventDefault();
   event.stopImmediatePropagation();
