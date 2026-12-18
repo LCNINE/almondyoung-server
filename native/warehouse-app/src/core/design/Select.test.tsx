@@ -80,6 +80,21 @@ describe('Select', () => {
     expect(screen.queryByRole('listbox')).toBeNull();
   });
 
+  it('화살표로 옮긴 항목이 보이게 목록을 굴린다', async () => {
+    const scrolled = vi.fn();
+    Element.prototype.scrollIntoView = scrolled;
+    const { button } = setup();
+
+    button.focus();
+    await userEvent.keyboard('{ArrowDown}{ArrowDown}');
+
+    expect(scrolled).toHaveBeenLastCalledWith({ block: 'nearest' });
+    expect(scrolled.mock.contexts.at(-1)).toBe(
+      screen.getByRole('option', { name: /중국/ })
+    );
+    Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+  });
+
   it('창 안에서 목록이 열려 있으면 Esc 는 목록만 닫는다', async () => {
     const onClose = vi.fn();
     render(

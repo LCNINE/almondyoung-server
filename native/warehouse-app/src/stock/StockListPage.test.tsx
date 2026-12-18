@@ -110,6 +110,29 @@ describe('2-① 재고 현황 목록', () => {
     ).toBeDisabled();
   });
 
+  it('정렬은 오른쪽 셀렉터로 열리고 아직 바꿀 수 없다', async () => {
+    renderStock(reply());
+    await screen.findByText('화이트');
+
+    for (const name of ['상품정렬', '상품내 옵션정렬']) {
+      const sort = screen.getByRole('button', { name });
+      expect(sort).toHaveAttribute('aria-haspopup', 'listbox');
+      expect(sort).toHaveTextContent(name);
+
+      fireEvent.click(sort);
+      const list = screen.getByRole('listbox', { name: `${name} 목록` });
+      expect(
+        within(list).getByRole('option', { name: new RegExp(name) })
+      ).toHaveAttribute('aria-selected', 'true');
+      expect(
+        within(list)
+          .getAllByRole('option')
+          .filter((o) => !o.hasAttribute('disabled'))
+      ).toHaveLength(1);
+      fireEvent.click(sort);
+    }
+  });
+
   it('검색조건을 저장하면 저장된 조건에서 다시 고를 수 있다', async () => {
     const { calls } = renderStock(reply());
     await screen.findByText('화이트');

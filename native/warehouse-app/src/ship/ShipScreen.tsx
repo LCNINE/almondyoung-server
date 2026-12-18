@@ -31,7 +31,7 @@ import {
 import { ShipTables } from './ShipTables';
 import { WarehouseMenu } from './WarehouseMenu';
 import { WaybillCommandPanel } from './WaybillCommandPanel';
-import { Select } from '../core/design/Select';
+import { Select, selectOpen } from '../core/design/Select';
 import {
   AUTO_FORCE_KEY,
   VOICE_FEMALE,
@@ -322,8 +322,9 @@ function Ship({
   useEffect(() => {
     const refocus = () => {
       const active = document.activeElement;
-      if (active !== inputRef.current && !(active instanceof HTMLSelectElement))
-        inputRef.current?.focus();
+      if (active === inputRef.current || selectOpen()) return;
+
+      inputRef.current?.focus();
     };
     const timer = setInterval(refocus, 500);
 

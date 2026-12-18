@@ -191,8 +191,7 @@ export function StockListPage({
   const pickedHead = picked.size
     ? `옵션 ${picked.size}개 선택됨`
     : '선택한 항목이 없어요';
-  const off = (names: string[], checked?: string): MenuItem[] =>
-    names.map((name) => ({ name, checked: name === checked }));
+  const off = (names: string[]): MenuItem[] => names.map((name) => ({ name }));
   const menuProps = (name: string) => ({
     open: menu === name,
     onToggle: toggle(name),
@@ -520,17 +519,27 @@ export function StockListPage({
         />
         {picked.size > 0 && <b className="picked">옵션 {picked.size}개 선택</b>}
         <span style={{ flex: 1 }} />
-        <Menu
-          name="상품정렬"
-          items={off(SORTS, '상품정렬')}
-          right
-          {...menuProps('상품정렬')}
+        <Select
+          label="상품정렬"
+          align="right"
+          value="상품정렬"
+          options={SORTS.map((sort) => ({
+            value: sort,
+            name: sort,
+            disabled: sort !== '상품정렬',
+          }))}
+          onChange={() => {}}
         />
-        <Menu
-          name="상품내 옵션정렬"
-          items={off(OPTION_SORTS, '상품내 옵션정렬')}
-          right
-          {...menuProps('상품내 옵션정렬')}
+        <Select
+          label="상품내 옵션정렬"
+          align="right"
+          value="상품내 옵션정렬"
+          options={OPTION_SORTS.map((sort) => ({
+            value: sort,
+            name: sort,
+            disabled: sort !== '상품내 옵션정렬',
+          }))}
+          onChange={() => {}}
         />
       </div>
       {tip && (

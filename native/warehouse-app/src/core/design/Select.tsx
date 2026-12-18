@@ -117,6 +117,13 @@ export function Select<T extends string>({
   useEffect(() => {
     if (!shown) return;
 
+    const row = list.current?.querySelectorAll('[role="option"]')[active];
+    row?.scrollIntoView?.({ block: 'nearest' });
+  }, [shown, active]);
+
+  useEffect(() => {
+    if (!shown) return;
+
     const close = (event: MouseEvent) => {
       const target = event.target as Node;
       if (button.current?.contains(target) || list.current?.contains(target))
