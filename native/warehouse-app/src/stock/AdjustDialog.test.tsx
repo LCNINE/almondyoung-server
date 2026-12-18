@@ -176,3 +176,61 @@ describe('2-④ 재고조정 창', () => {
     expect(within(dialog).getByLabelText('창고')).toBeDisabled();
   });
 });
+
+describe('2-④ 재고조정 창 — 동시 변경과 재시도', () => {
+  it('목록 이후 재고가 바뀌었으면 저장 직전 재고를 기준으로 차이를 계산한다', async () => {
+    const { calls, dialog } = await openAdjust(
+      reply({ 'sku-1': [{ locationId: 'loc-a', quantity: 5 }] })
+    );
+
+    fireEvent.change(within(dialog).getByLabelText('화이트 현재재고변경'), {
+      target: { value: '6' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: '변경하기' }));
+
+    await waitFor(() =>
+      expect(
+        calls.find((c) => c.path === '/inventory/stocks/adjust')?.body
+      ).toMatchObject({
+        delta: 1,
+        expectedQuantity: 5,
+      })
+    );
+  });
+
+  it('한 옵션이 저장된 뒤 다음 옵션이 실패해도 목록을 새로 불러오고, 다시 저장하면 새 키를 쓴다', async () => {
+    let fail = true;
+    const base = reply({ 'sku-1': [{ locationId: 'loc-a', quantity: 3 }] });
+    const { calls, dialog } = await openAdjust((call) => {
+      if (call.method === 'PUT' && fail) throw new Error('down');
+
+      return base(call);
+    });
+    const listCalls = () =>
+      calls.filter((c) =>
+        c.path.startsWith('/inventory/stocks/summary/by-group')
+      ).length;
+    const before = listCalls();
+
+    fireEvent.change(within(dialog).getByLabelText('화이트 현재재고변경'), {
+      target: { value: '5' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('화이트 안정재고변경'), {
+      target: { value: '9' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: '변경하기' }));
+
+    await within(dialog).findByRole('alert');
+    await waitFor(() => expect(listCalls()).toBeGreaterThan(before));
+
+    fail = false;
+    fireEvent.click(within(dialog).getByRole('button', { name: '변경하기' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: '재고조정' })).toBeNull()
+    );
+    const keys = calls
+      .filter((c) => c.path === '/inventory/stocks/adjust')
+      .map((c) => c.idempotencyKey);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+});

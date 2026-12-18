@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { useWarehouse } from '../app/warehouse-context';
 import { useWorkerIdentity } from '../app/useWorkerIdentity';
@@ -10,11 +10,14 @@ export function StockLayout({
   page,
   io,
   onOpenIo,
+  onEscape,
   children,
 }: {
   page: 'list' | 'log';
   io?: IoMode | null;
   onOpenIo?(mode: IoMode): void;
+  /** 화면 안에서 Esc 를 먼저 쓰면 true. */
+  onEscape?(): boolean;
   children: ReactNode;
 }) {
   const navigate = useNavigate();
@@ -32,12 +35,15 @@ export function StockLayout({
           ? '재고 현황 목록'
           : '입출고 목록';
 
+  const escapeRef = useRef(onEscape);
+  escapeRef.current = onEscape;
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
+      if (event.key !== 'Escape' || event.isComposing) return;
 
       event.preventDefault();
-      void navigate({ to: '/' });
+      if (!escapeRef.current?.()) void navigate({ to: '/' });
     };
     window.addEventListener('keydown', onKey);
 

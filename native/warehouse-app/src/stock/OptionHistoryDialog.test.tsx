@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import {
   group,
@@ -22,7 +22,7 @@ const event = (over: Record<string, unknown>) => ({
   ...over,
 });
 
-function reply(unshipped: unknown[] = []) {
+function reply(unshipped: unknown[] = [], freshStock = 3) {
   return (call: Call) => {
     if (call.path.startsWith('/inventory/stocks/summary/by-group'))
       return page([group()]);
@@ -41,6 +41,18 @@ function reply(unshipped: unknown[] = []) {
         }),
       ];
     if (call.path.endsWith('/unshipped-orders')) return { items: unshipped };
+    if (call.path === '/inventory/stocks/sku/sku-1/warehouse/w-1')
+      return {
+        summary: null,
+        details: [
+          {
+            locationId: 'a',
+            locationCode: 'A',
+            stockState: 'ON_HAND',
+            quantity: freshStock,
+          },
+        ],
+      };
     if (call.path === '/inventory/skus/sku-1')
       return {
         id: 'sku-1',
@@ -126,5 +138,16 @@ describe('옵션 내역 창', () => {
     ).toBeDisabled();
     fireEvent.click(within(dialog).getByRole('button', { name: '닫기' }));
     expect(screen.queryByRole('dialog', { name: '옵션 내역' })).toBeNull();
+  });
+
+  it('당시재고는 지금 실제 재고에서 거꾸로 계산한다', async () => {
+    const dialog = await openHistory(reply([], 4));
+
+    const table = await within(dialog).findByRole('table', {
+      name: '입출고 내역',
+    });
+    await waitFor(() =>
+      expect(within(table).getAllByRole('row')[1]).toHaveTextContent('4 개')
+    );
   });
 });

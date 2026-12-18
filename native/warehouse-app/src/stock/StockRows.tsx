@@ -3,6 +3,9 @@ import { publicFileUrl } from '../core/data/publicFileUrl';
 import { UNSUPPORTED } from './StockMenus';
 import type { StockGroup, StockSku } from './types';
 
+export const groupKey = (g: StockGroup) =>
+  g.groupId ? `group:${g.groupId}` : `sku:${g.skus[0]?.skuId}`;
+
 const qty = (n: number) => `${n.toLocaleString('ko-KR')} 개`;
 
 export interface RowActions {
@@ -62,7 +65,7 @@ export function StockRows({
           : null;
 
         return (
-          <div key={g.groupId ?? g.groupName} className="sg sr">
+          <div key={groupKey(g)} className="sg sr">
             <div className="c">
               <input
                 type="checkbox"

@@ -159,4 +159,64 @@ describe('2-① 재고 현황 목록', () => {
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/'));
   });
+
+  it('한글 조합 중 Esc 는 화면을 떠나지 않는다', async () => {
+    const { router } = renderStock(reply());
+    await screen.findByText('화이트');
+
+    fireEvent.keyDown(window, { key: 'Escape', isComposing: true });
+
+    await new Promise((r) => setTimeout(r, 30));
+    expect(router.state.location.pathname).toBe('/stock');
+  });
+
+  it('메뉴가 열려 있으면 Esc 는 메뉴만 닫는다', async () => {
+    const { router } = renderStock(reply());
+    await screen.findByText('화이트');
+    fireEvent.click(screen.getByRole('button', { name: '엑셀 다운로드' }));
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    expect(router.state.location.pathname).toBe('/stock');
+  });
+
+  it('그룹 없는 같은 이름 상품이 둘이면 둘 다 따로 보인다', async () => {
+    renderStock(
+      reply([
+        group({
+          groupId: null,
+          groupName: '같은 이름',
+          skus: [sku({ skuId: 'a', skuName: '가' })],
+        }),
+        group({
+          groupId: null,
+          groupName: '같은 이름',
+          skus: [sku({ skuId: 'b', skuName: '나' })],
+        }),
+      ])
+    );
+
+    expect(await screen.findByText('가')).toBeInTheDocument();
+    expect(screen.getByText('나')).toBeInTheDocument();
+    expect(document.querySelectorAll('.sr')).toHaveLength(2);
+  });
+
+  it('보던 쪽이 결과보다 뒤면 마지막 쪽으로 다시 부른다', async () => {
+    let total = 60;
+    const { calls } = renderStock((call) =>
+      call.path.startsWith('/inventory/stocks/summary/by-group')
+        ? page(call.path.includes('page=1') ? [group()] : [], total)
+        : {}
+    );
+    await screen.findByText('화이트');
+    total = 1;
+    fireEvent.click(screen.getByRole('button', { name: '3' }));
+
+    await waitFor(() =>
+      expect(groupCalls(calls).at(-1)?.path).toContain('page=1')
+    );
+    expect(await screen.findByText('화이트')).toBeInTheDocument();
+  });
 });

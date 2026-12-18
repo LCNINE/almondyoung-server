@@ -39,9 +39,6 @@ export function AdjustDialog({
   const adjust = useAdjustStock();
   const setSafety = useSetSafetyStock();
   const [edits, setEdits] = useState<Record<string, Edit>>({});
-  const [keys] = useState(
-    () => new Map(group.skus.map((s) => [s.skuId, crypto.randomUUID()]))
-  );
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -87,17 +84,32 @@ export function AdjustDialog({
         const at = pickAdjustLocation(stock.details, baseId);
 
         if ('error' in at) throw new StockError(`${s.skuName}: ${at.error}`);
-        planned.push({ s, e, locationId: at.locationId });
+
+        const onHand = stock.details.filter((d) => d.stockState === 'ON_HAND');
+        const now = onHand.reduce((t, d) => t + d.quantity, 0);
+        const there = onHand
+          .filter((d) => d.locationId === at.locationId)
+          .reduce((t, d) => t + d.quantity, 0);
+
+        planned.push({
+          s,
+          target: Number(e.stock),
+          delta: Number(e.stock) - now,
+          there,
+          memo: e.memo.trim(),
+          locationId: at.locationId,
+        });
       }
 
-      for (const { s, e, locationId } of planned)
+      for (const p of planned.filter((p) => p.delta !== 0))
         await adjust.mutateAsync({
-          skuId: s.skuId,
+          skuId: p.s.skuId,
           warehouseId,
-          locationId,
-          delta: Number(e.stock) - s.onHandQuantity,
-          reason: e.memo.trim() ? `재고조정 · ${e.memo.trim()}` : '재고조정',
-          idempotencyKey: keys.get(s.skuId)!,
+          locationId: p.locationId,
+          delta: p.delta,
+          expectedQuantity: p.there,
+          reason: p.memo ? `재고조정 · ${p.memo}` : '재고조정',
+          idempotencyKey: crypto.randomUUID(),
         });
 
       for (const { s, e } of safeRows)
@@ -107,15 +119,16 @@ export function AdjustDialog({
           safetyStock: Number(e.safe),
         });
 
-      void qc.invalidateQueries({ queryKey: ['stock-groups'] });
       onDone(
         planned.length
-          ? `재고를 ${planned.map(({ s, e }) => `${s.skuName} ${count(Number(e.stock))}개`).join(', ')}로 바꿨어요`
+          ? `재고를 ${planned.map((p) => `${p.s.skuName} ${count(p.target)}개`).join(', ')}로 바꿨어요`
           : '안정재고를 바꿨어요'
       );
     } catch (err) {
       setError(stockErrorText(err));
       setBusy(false);
+    } finally {
+      void qc.invalidateQueries({ queryKey: ['stock-groups'] });
     }
   };
 

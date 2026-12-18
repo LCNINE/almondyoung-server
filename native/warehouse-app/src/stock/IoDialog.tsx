@@ -14,6 +14,7 @@ import {
   useStockGroups,
 } from './api';
 import { UNSUPPORTED } from './StockMenus';
+import { groupKey } from './StockRows';
 import { useEscape } from './StockWindow';
 import type { StockGroup, StockSku } from './types';
 
@@ -76,9 +77,8 @@ export function IoDialog({
       : null
   );
   const shown =
-    live.data?.data.find(
-      (g) => g.groupId === group?.groupId && g.groupName === group?.groupName
-    ) ?? group;
+    live.data?.data.find((g) => group && groupKey(g) === groupKey(group)) ??
+    group;
 
   const fail = (text: string) => {
     setErr(text);
@@ -273,7 +273,7 @@ export function IoDialog({
                     )}
                     {found.data.data.map((g) => (
                       <button
-                        key={g.groupId ?? g.groupName}
+                        key={groupKey(g)}
                         type="button"
                         className="btn sm"
                         onClick={() => {

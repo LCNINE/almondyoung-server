@@ -5,6 +5,7 @@ import {
 } from '../domains/inventory/StockHistoryPanel';
 import {
   useSkuDetail,
+  useSkuWarehouseStock,
   useSkuStockHistory,
 } from '../domains/inventory/useSkuDetail';
 import type { StockHistoryEvent } from '../domains/inventory/types';
@@ -87,6 +88,7 @@ export function OptionHistoryDialog({
   const detail = useSkuDetail(sku.skuId);
   const history = useSkuStockHistory(sku.skuId, warehouseId, true);
   const unshipped = useUnshippedOrders(sku.skuId, wid);
+  const fresh = useSkuWarehouseStock(sku.skuId, warehouseId);
   const barcode =
     detail.data?.barcodes.find((b) => b.isPrimary)?.barcode ??
     detail.data?.barcodes[0]?.barcode ??
@@ -94,7 +96,11 @@ export function OptionHistoryDialog({
   const orders = unshipped.data?.items ?? [];
   const free = sku.onHandQuantity - sku.unshippedQuantity;
 
-  let left = sku.onHandQuantity;
+  let left = fresh.data
+    ? fresh.data.details
+        .filter((d) => d.stockState === 'ON_HAND')
+        .reduce((t, d) => t + d.quantity, 0)
+    : sku.onHandQuantity;
   const moves = [...(history.data ?? [])].reverse().flatMap((event) => {
     const n = change(event, wid);
 

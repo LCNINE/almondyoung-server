@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent } from 'react';
+import { useEffect, useState, type KeyboardEvent } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { useWarehouse } from '../app/warehouse-context';
 import { localStoragePrefs, type DevicePrefs } from '../core/data/devicePrefs';
@@ -136,6 +136,11 @@ export function StockListPage({
   );
   const data = groups.data;
   const last = Math.max(1, Math.ceil((data?.total ?? 0) / LIMIT));
+  const settled = data && !groups.isPlaceholderData;
+
+  useEffect(() => {
+    if (settled && page > last) setPage(last);
+  }, [settled, page, last]);
 
   const run = (next: {
     search?: string;
@@ -221,7 +226,18 @@ export function StockListPage({
   };
 
   return (
-    <StockLayout page="list" io={io?.mode} onOpenIo={(mode) => setIo({ mode })}>
+    <StockLayout
+      page="list"
+      io={io?.mode}
+      onOpenIo={(mode) => setIo({ mode })}
+      onEscape={() => {
+        if (!menu) return false;
+
+        setMenu('');
+
+        return true;
+      }}
+    >
       <div className="shead" onKeyDown={closeMenuKey}>
         <h2>
           <i aria-hidden="true" />
