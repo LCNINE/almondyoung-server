@@ -345,14 +345,6 @@ export function IoDialog({
                 readOnly
               />
               <Select
-                label="작업구분"
-                value="정상"
-                options={['정상']}
-                onChange={() => {}}
-                disabled
-                title={UNSUPPORTED}
-              />
-              <Select
                 label="창고"
                 value={warehouseName ?? ''}
                 options={[warehouseName ?? '']}
