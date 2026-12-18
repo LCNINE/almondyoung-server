@@ -336,7 +336,7 @@ export class StockProjectionReader {
         out_of_stock: isEmpty,
         in_stock: gt(rows.onHandQty, 0),
         has_safety_stock: gt(rows.safetyStock, 0),
-        negative: lt(rows.onHandQty, 0),
+        negative: lt(rows.availableQuantity, 0),
         no_unshipped: eq(rows.unshippedQuantity, 0),
       };
 

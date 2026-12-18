@@ -1,7 +1,7 @@
 import { Test } from '@nestjs/testing';
 import { randomUUID } from 'crypto';
 import { DbService } from '@app/db';
-import { eq, sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { wmsSchema, wmsTables, DbTx, fulfillmentStatusEnum } from '../../schema/inventory.schema';
 import { StockEventStore } from '../../core/repositories/stock-event.store';
 import { StockProjectionReader } from './stock-projection.reader';
@@ -623,30 +623,28 @@ describeIfDb('stock summary by group (DB integration, rollback-only)', () => {
 
   it('applies the four new display queues', async () => {
     await inRollbackTx(async (tx) => {
-      await tx.execute(sql`alter table stock_ledgers drop constraint ck_ledgers_non_negative`);
-
       const { warehouse, sku } = await seedWarehouse(tx);
       const plenty = await sku('Q plenty', 3);
-      const minus = await sku('Q minus', -2);
-      const zero = await sku('Q zero', 0);
+      const minus = await sku('Q minus', 1);
 
+      await sku('Q zero', 0);
       await tx.insert(wmsTables.replenishmentSkuOverrides).values([
         { skuId: plenty.id, safetyStock: 0 },
         { skuId: minus.id, safetyStock: 5 },
       ]);
-      await demandFor(tx, minus.id, warehouse.id, 'created', { qty: 4 });
-      await demandFor(tx, zero.id, warehouse.id, 'created', { qty: 4 });
+      await demandFor(tx, minus.id, warehouse.id, 'created', { qty: 3 });
 
       const names = async (queue: NonNullable<GetStockSummaryByGroupQueryDto['queue']>) =>
         (await reader.listStockSummariesByGroup({ warehouseId: warehouse.id, queue }, tx)).data
           .map((g) => g.groupName)
           .sort();
 
-      expect(await names(['in_stock'])).toEqual(['Q plenty']);
+      expect(await names(['in_stock'])).toEqual(['Q minus', 'Q plenty']);
       expect(await names(['has_safety_stock'])).toEqual(['Q minus']);
       expect(await names(['negative'])).toEqual(['Q minus']);
-      expect(await names(['no_unshipped'])).toEqual(['Q plenty']);
+      expect(await names(['no_unshipped'])).toEqual(['Q plenty', 'Q zero']);
       expect(await names(['negative', 'no_unshipped'])).toEqual([]);
+      expect(await names(['in_stock', 'no_unshipped'])).toEqual(['Q plenty']);
     });
   });
 
