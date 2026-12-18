@@ -196,13 +196,19 @@ function Ship({
       if (box.shipmentId === openedRef.current?.box.shipmentId) return;
       if (await leaveCurrent()) show(box);
     } catch (error) {
-      if (productFallback && isNotFound(error)) return giveProduct(code);
+      if (productFallback && isNotFound(error) && isBoxBarcode(code))
+        return giveProduct(code);
       if (isNotFound(error)) return fail(NOT_FOUND, code, '잘못된 송장');
       fail(errorMessage(error, 'outbound'), code);
     } finally {
       busy.current = false;
     }
   };
+
+  const isBoxBarcode = (code: string) =>
+    openedRef.current?.box.lines.some((line) =>
+      line.barcodes?.includes(code)
+    ) ?? false;
 
   const giveProduct = (code: string) => {
     const work = handle.current;
@@ -245,6 +251,19 @@ function Ship({
   const resetScans = async () => {
     const work = handle.current;
     if (openedRef.current?.status !== 'inspect' || !work) return;
+
+    if (scanned === 0) {
+      if (!work.idle()) return fail(work.blockedMessage());
+
+      openedRef.current = null;
+      handle.current = null;
+      setOpened(null);
+      setAlert(null);
+      say('취소', 'success');
+      inputRef.current?.focus();
+
+      return;
+    }
 
     const outcome = await work.reset();
     if (outcome === 'blocked') return fail(work.blockedMessage());
@@ -365,7 +384,7 @@ function Ship({
           <button
             type="button"
             className="ship-btn ship-btn-lg"
-            disabled={!inspecting || scanned === 0}
+            disabled={!inspecting}
             onClick={() => void resetScans()}
           >
             스캔목록 삭제

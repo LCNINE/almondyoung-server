@@ -206,18 +206,34 @@ describe('1. 발송 — 송장을 찍고 상품을 찍어 내보낸다', () => {
     });
 
     await waitFor(() => expect(progress()).toHaveTextContent('0 / 4'));
-    expect(reset).toBeDisabled();
+    expect(reset).toBeEnabled();
     expect(screen.getByRole('textbox', { name: '바코드' })).toHaveFocus();
     scan('8801001');
     await waitFor(() => expect(progress()).toHaveTextContent('1 / 4'));
   });
 
-  it('찍은 상품이 없으면 스캔목록 삭제가 꺼져 있다', async () => {
-    await setup();
+  it('상품을 찍기 전에 스캔목록 삭제를 누르면 찍은 송장을 취소한다', async () => {
+    const { server } = await setup();
     const reset = screen.getByRole('button', { name: '스캔목록 삭제' });
     expect(reset).toBeDisabled();
     await openBox('421033881907', '4210-3388-1907');
+    expect(reset).toBeEnabled();
+
+    fireEvent.click(reset);
+
+    expect(await screen.findByText('송장을 찍어 주세요')).toBeInTheDocument();
+    expect(server.resets).toEqual([]);
     expect(reset).toBeDisabled();
+  });
+
+  it('검수 중에 없는 송장을 찍으면 상품으로 넘기지 않고 잘못된 송장이라고 알린다', async () => {
+    await setup();
+    await openBox('421033881907', '4210-3388-1907');
+    scan('421033889999');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '등록되지 않은 송장이에요'
+    );
+    expect(progress()).toHaveTextContent('0 / 4');
   });
 
   it('자동강제출고가 켜져 있으면 송장만 찍어도 출고된다', async () => {
