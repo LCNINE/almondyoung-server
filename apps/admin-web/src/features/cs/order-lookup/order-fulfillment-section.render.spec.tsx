@@ -1,7 +1,7 @@
 /**
  * @jest-environment jsdom
  */
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { OrderFulfillmentSection } from './order-fulfillment-section';
 import { salesOrderStatusLabel } from './order-status-label';
@@ -48,17 +48,48 @@ jest.mock('./cs-ship-hold-dialog', () => ({
   CsShipHoldDialog: ({
     orderId,
     onStartIntake,
+    onDone,
+    onClose,
   }: {
     orderId: string;
     onStartIntake?: (reason: 'standard') => void;
-  }) => (
-    <div role="dialog">
-      보류 범위 판매주문 {orderId}
-      <button type="button" onClick={() => onStartIntake?.('standard')}>
-        접수 연결 검사
-      </button>
-    </div>
-  ),
+    onDone: () => Promise<void>;
+    onClose: () => void;
+  }) => {
+    const [message, setMessage] = jest
+      .requireActual<typeof import('react')>('react')
+      .useState('');
+
+    return (
+      <div role="dialog">
+        보류 범위 판매주문 {orderId}
+        {message && <p role="status">{message}</p>}
+        <button
+          type="button"
+          onClick={() => {
+            void onDone().catch(() =>
+              setMessage(
+                '변경은 저장됐지만 상자 목록을 다시 불러오지 못했어요.'
+              )
+            );
+          }}
+        >
+          저장 뒤 재조회
+        </button>
+        {message && (
+          <button type="button" onClick={() => onStartIntake?.('standard')}>
+            CS 건도 접수
+          </button>
+        )}
+        <button type="button" onClick={onClose}>
+          닫기
+        </button>
+        <button type="button" onClick={() => onStartIntake?.('standard')}>
+          접수 연결 검사
+        </button>
+      </div>
+    );
+  },
 }));
 
 Element.prototype.hasPointerCapture = () => false;
@@ -525,6 +556,69 @@ it('보류 창의 접수 요청을 현재 주문 화면으로 전달한다', () 
   expect(onStartIntake).toHaveBeenCalledWith('standard');
 });
 
+it.each(['error', 'loading'])(
+  '보류 성공 뒤 상자 목록이 %s 상태로 바뀌어도 성공 안내와 접수 단추를 남긴다',
+  async (state) => {
+    mockPermissions.push('fulfillment.order.hold');
+    const refetch = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('목록 재조회 실패'))
+      .mockResolvedValue(undefined);
+    mockShipments.mockReturnValue({
+      data: [draft({})],
+      isPending: false,
+      isError: false,
+      refetch,
+    });
+    const onStartIntake = jest.fn();
+    const view = () => (
+      <OrderFulfillmentSection
+        orderId="so-1"
+        orderNo="AY-1"
+        fulfillmentOrder={fo}
+        onStartIntake={onStartIntake}
+      />
+    );
+    const { rerender } = render(view());
+
+    fireEvent.click(screen.getByRole('button', { name: '보류하기·풀기' }));
+    fireEvent.click(screen.getByRole('button', { name: '저장 뒤 재조회' }));
+    await waitFor(() =>
+      expect(refetch).toHaveBeenCalledWith({ throwOnError: true })
+    );
+    await screen.findByText(
+      /변경은 저장됐지만 상자 목록을 다시 불러오지 못했어요/
+    );
+
+    mockShipments.mockReturnValue({
+      data: undefined,
+      isPending: state === 'loading',
+      isError: state === 'error',
+      refetch,
+    });
+    rerender(view());
+
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(
+      screen.getByText(/변경은 저장됐지만 상자 목록을 다시 불러오지 못했어요/)
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'CS 건도 접수' }));
+    expect(onStartIntake).toHaveBeenCalledWith('standard');
+
+    fireEvent.click(screen.getByRole('button', { name: '닫기' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(
+      screen.getByText(
+        state === 'error' ? '상자를 불러오지 못했어요.' : '상자를 불러오는 중…'
+      )
+    ).toBeTruthy();
+    if (state === 'error') {
+      fireEvent.click(screen.getByRole('button', { name: '다시 시도' }));
+      expect(refetch).toHaveBeenCalledTimes(2);
+    }
+  }
+);
+
 const tierMenu = () => screen.queryByRole('button', { name: /순위 바꾸기/ });
 
 it.each([
@@ -554,6 +648,43 @@ it('고른 순위로 이 출고주문의 창을 연다', async () => {
   await userEvent.click(screen.getByRole('menuitemradio', { name: '후순위' }));
   expect(screen.getByRole('dialog').textContent).toBe('AY-1 fo-1 low 순위 창');
 });
+
+it.each(['error', 'loading'])(
+  '상자 목록이 %s 상태가 되어도 열린 순위 창은 남긴다',
+  async (state) => {
+    mockShipments.mockReturnValue({
+      data: [draft({})],
+      isPending: false,
+      isError: false,
+      refetch: jest.fn(),
+    });
+    const view = () => (
+      <OrderFulfillmentSection
+        orderId="so-1"
+        orderNo="AY-1"
+        fulfillmentOrder={fo}
+      />
+    );
+    const { rerender } = render(view());
+
+    await userEvent.click(tierMenu()!);
+    await userEvent.click(
+      screen.getByRole('menuitemradio', { name: '후순위' })
+    );
+
+    mockShipments.mockReturnValue({
+      data: undefined,
+      isPending: state === 'loading',
+      isError: state === 'error',
+      refetch: jest.fn(),
+    });
+    rerender(view());
+
+    expect(screen.getByRole('dialog').textContent).toBe(
+      'AY-1 fo-1 low 순위 창'
+    );
+  }
+);
 
 it('순위를 바꿀 권한이 없으면 메뉴가 없다', () => {
   mockCanRun = false;

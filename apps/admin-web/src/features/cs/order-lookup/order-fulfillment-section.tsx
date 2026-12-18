@@ -161,122 +161,119 @@ function ShipmentLines({
     access.permissions.has('fulfillment.shipment.read');
   const { data, isPending, isError, refetch } = query;
 
-  if (isPending) return <p className={look.muted}>상자를 불러오는 중…</p>;
-
-  if (isError) {
-    return (
-      <div className={`flex items-center gap-2 text-red-600 ${look.line}`}>
-        <span>상자를 불러오지 못했어요.</span>
-        <RetryButton variant={variant} onRetry={() => void refetch()} />
-      </div>
-    );
-  }
-
   // 합친 뒤 남은 옛 상자는 쓰지 않는 상자라 보이지 않는다
-  const boxes = data.filter((s) => s.status !== 'superseded');
-  if (boxes.length === 0) {
-    return (
-      <div>
-        <p className={look.muted}>아직 상자가 없어요.</p>
-        <button type="button" disabled className="text-xs text-gray-500">
-          보류하기·풀기
-        </button>
-        <p className={look.muted}>보류할 상자가 없어 지금은 멈출 수 없어요.</p>
-      </div>
-    );
-  }
+  const boxes = data?.filter((s) => s.status !== 'superseded') ?? [];
 
   return (
     <>
-      <ul className="flex flex-col gap-1">
-        {boxes.map((s) => (
-          <li
-            key={s.id}
-            className={`flex flex-wrap items-center gap-2 ${look.line}`}
-          >
-            <Link
-              href={fulfillmentDetailHref(fo.id, s.id)}
-              className={look.link}
+      {isPending ? (
+        <p className={look.muted}>상자를 불러오는 중…</p>
+      ) : isError ? (
+        <div className={`flex items-center gap-2 text-red-600 ${look.line}`}>
+          <span>상자를 불러오지 못했어요.</span>
+          <RetryButton variant={variant} onRetry={() => void refetch()} />
+        </div>
+      ) : boxes.length === 0 ? (
+        <div>
+          <p className={look.muted}>아직 상자가 없어요.</p>
+          <button type="button" disabled className="text-xs text-gray-500">
+            보류하기·풀기
+          </button>
+          <p className={look.muted}>
+            보류할 상자가 없어 지금은 멈출 수 없어요.
+          </p>
+        </div>
+      ) : (
+        <ul className="flex flex-col gap-1">
+          {boxes.map((s) => (
+            <li
+              key={s.id}
+              className={`flex flex-wrap items-center gap-2 ${look.line}`}
             >
-              {look.boxPrefix}
-              <span className="font-mono">{s.id.slice(0, 8)}</span> ·{' '}
-              {shipmentStatusLabel(s.status)} — 배송·송장 보기
-            </Link>
-            {lookupTierMenu(s, fo.id).kind === 'menu' && (
-              <>
-                <span
-                  className={
-                    variant === 'list'
-                      ? 'tabular-nums text-[#666]'
-                      : 'tabular-nums text-gray-500'
-                  }
-                >
-                  재고 {s.reservedQty}/{s.totalQty}
-                </span>
-                <AllocationTierBadge tier={s.allocationTier} className="" />
-                {s.stockGiven && (
-                  <span className="break-keep text-gray-700">
-                    {stockGivenText(s.stockGiven)}
-                  </span>
-                )}
-                <Can run={useChangeAllocationTier}>
-                  <AllocationTierMenu
-                    current={s.allocationTier}
-                    label={`주문 ${orderNo} 순위 바꾸기`}
-                    onPick={(tier) =>
-                      setTiering({
-                        fulfillmentOrderId: fo.id,
-                        orderText: orderNo,
-                        tier,
-                      })
+              <Link
+                href={fulfillmentDetailHref(fo.id, s.id)}
+                className={look.link}
+              >
+                {look.boxPrefix}
+                <span className="font-mono">{s.id.slice(0, 8)}</span> ·{' '}
+                {shipmentStatusLabel(s.status)} — 배송·송장 보기
+              </Link>
+              {lookupTierMenu(s, fo.id).kind === 'menu' && (
+                <>
+                  <span
+                    className={
+                      variant === 'list'
+                        ? 'tabular-nums text-[#666]'
+                        : 'tabular-nums text-gray-500'
                     }
-                  />
-                </Can>
-              </>
-            )}
-            <StockHoldStatus
-              hold={s.stockHold}
-              shipmentId={s.id}
-              fulfillmentOrderId={
-                s.fulfillmentOrderIds?.length === 1 &&
-                s.fulfillmentOrderIds[0] === fo.id
-                  ? fo.id
-                  : undefined
-              }
-            />
-            <button
-              type="button"
-              disabled={
-                !canHold ||
-                [
-                  'shipped',
-                  'in_transit',
-                  'failed',
-                  'delivered',
-                  'superseded',
-                  'canceled',
-                ].includes(s.status)
-              }
-              className="text-xs text-primary underline disabled:text-gray-500 disabled:no-underline"
-              onClick={() => setHoldTarget(s.id)}
-            >
-              보류하기·풀기
-            </button>
-            {['shipped', 'in_transit', 'failed', 'delivered'].includes(
-              s.status
-            ) && (
-              <span className={look.muted}>
-                이미 나간 상자라 보류·풀기를 할 수 없어요.
-              </span>
-            )}
-            {!canHold && (
-              <span className={look.muted}>
-                보류 변경·출고주문 읽기·상자 읽기 권한이 필요해요.
-              </span>
-            )}
-          </li>
-        ))}
-      </ul>
+                  >
+                    재고 {s.reservedQty}/{s.totalQty}
+                  </span>
+                  <AllocationTierBadge tier={s.allocationTier} className="" />
+                  {s.stockGiven && (
+                    <span className="break-keep text-gray-700">
+                      {stockGivenText(s.stockGiven)}
+                    </span>
+                  )}
+                  <Can run={useChangeAllocationTier}>
+                    <AllocationTierMenu
+                      current={s.allocationTier}
+                      label={`주문 ${orderNo} 순위 바꾸기`}
+                      onPick={(tier) =>
+                        setTiering({
+                          fulfillmentOrderId: fo.id,
+                          orderText: orderNo,
+                          tier,
+                        })
+                      }
+                    />
+                  </Can>
+                </>
+              )}
+              <StockHoldStatus
+                hold={s.stockHold}
+                shipmentId={s.id}
+                fulfillmentOrderId={
+                  s.fulfillmentOrderIds?.length === 1 &&
+                  s.fulfillmentOrderIds[0] === fo.id
+                    ? fo.id
+                    : undefined
+                }
+              />
+              <button
+                type="button"
+                disabled={
+                  !canHold ||
+                  [
+                    'shipped',
+                    'in_transit',
+                    'failed',
+                    'delivered',
+                    'superseded',
+                    'canceled',
+                  ].includes(s.status)
+                }
+                className="text-xs text-primary underline disabled:text-gray-500 disabled:no-underline"
+                onClick={() => setHoldTarget(s.id)}
+              >
+                보류하기·풀기
+              </button>
+              {['shipped', 'in_transit', 'failed', 'delivered'].includes(
+                s.status
+              ) && (
+                <span className={look.muted}>
+                  이미 나간 상자라 보류·풀기를 할 수 없어요.
+                </span>
+              )}
+              {!canHold && (
+                <span className={look.muted}>
+                  보류 변경·출고주문 읽기·상자 읽기 권한이 필요해요.
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
       <AllocationTierDialog target={tiering} onClose={() => setTiering(null)} />
       {holdTarget && (
         <CsShipHoldDialog
