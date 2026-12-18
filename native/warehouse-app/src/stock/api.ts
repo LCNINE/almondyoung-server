@@ -6,6 +6,7 @@ import type {
   StockDetailRow,
   StockGroupsPage,
   StockGroupsQuery,
+  StockSupplier,
   UnshippedOrder,
 } from './types';
 
@@ -54,6 +55,13 @@ export function stockGroupsPath(q: StockGroupsQuery): string {
   if (optionSearch) params.set('optionSearch', optionSearch);
   if (optionSearch2) params.set('optionSearch2', optionSearch2);
   if (q.queue.length) params.set('queue', q.queue.join(','));
+
+  for (const [key, value] of Object.entries(q.ext ?? {})) {
+    if (value) params.set(key, value);
+  }
+
+  if (q.sort) params.set('sort', q.sort);
+  if (q.optionSort) params.set('optionSort', q.optionSort);
   params.set('page', String(q.page));
   params.set('limit', String(q.limit));
 
@@ -68,6 +76,19 @@ export function useStockGroups(q: StockGroupsQuery | null) {
     queryFn: () => api.request<StockGroupsPage>({ path: stockGroupsPath(q!) }),
     enabled: q !== null,
     placeholderData: (previous) => previous,
+  });
+}
+
+export function useStockSuppliers() {
+  const api = useApiClient();
+
+  return useQuery({
+    queryKey: ['stock-suppliers'],
+    queryFn: () =>
+      api.request<{ data?: StockSupplier[] }>({
+        path: '/inventory/stocks/summary/suppliers',
+      }),
+    select: (res) => res.data ?? [],
   });
 }
 

@@ -4,18 +4,26 @@ import { useNavigate } from '@tanstack/react-router';
 import { useWarehouse } from '../app/warehouse-context';
 import { localStoragePrefs, type DevicePrefs } from '../core/data/devicePrefs';
 import { errorMessage } from '../core/data/errorMessage';
-import { useStockGroups } from './api';
+import { useStockGroups, useStockSuppliers } from './api';
 import { AdjustDialog } from './AdjustDialog';
 import { IoDialog } from './IoDialog';
 import { OptionHistoryDialog } from './OptionHistoryDialog';
-import { PrintDialog } from './PrintDialog';
+import { LabelSettingWindow, PrintDialog } from './PrintDialog';
 import type { PrintRaw } from '../core/hardware/print/labelPrinter';
 import { Pager } from '../core/design/Pager';
 import { StockLayout } from './StockLayout';
-import { Chevron, Menu, Off, UNSUPPORTED, type MenuItem } from './StockMenus';
+import { Chevron, Menu, type MenuItem } from './StockMenus';
 import { StockRows } from './StockRows';
 import { FormRow, StockWindow } from './StockWindow';
-import type { StockFilter, StockGroup, StockSearchBy, StockSku } from './types';
+import type {
+  StockExtFilters,
+  StockFilter,
+  StockGroup,
+  StockOptionSort,
+  StockSearchBy,
+  StockSku,
+  StockSort,
+} from './types';
 
 const LIMIT = 20;
 const SAVED_KEY = 'stock.savedSearches';
@@ -44,6 +52,7 @@ interface Terms {
   searchBy2: StockSearchBy;
   optionSearch: string;
   optionSearch2: string;
+  ext: StockExtFilters;
 }
 
 const NO_TERMS: Terms = {
@@ -53,7 +62,24 @@ const NO_TERMS: Terms = {
   searchBy2: 'all',
   optionSearch: '',
   optionSearch2: '',
+  ext: {},
 };
+
+type SaleStatus = NonNullable<StockExtFilters['saleStatus']>;
+type SoldOut = NonNullable<StockExtFilters['soldOut']>;
+
+const SALE_STATUSES: Array<{ value: SaleStatus | ''; name: string }> = [
+  { value: '', name: '판매상태' },
+  { value: 'on_sale', name: '판매중' },
+  { value: 'not_on_sale', name: '미판매' },
+];
+
+const SOLD_OUTS: Array<{ value: SoldOut | ''; name: string }> = [
+  { value: '', name: '전체품절여부' },
+  { value: 'none', name: '미품절' },
+  { value: 'partial', name: '일부품절' },
+  { value: 'all', name: '전체품절' },
+];
 
 const STATES = [
   '미품절',
@@ -85,22 +111,36 @@ const OPTION_ACTIONS = [
   '재고연동미사용',
   '옵션삭제',
 ];
-const updown = (names: string[]) =>
-  names.flatMap((x) => [`${x}(오름)`, `${x}(내림)`]);
-const SORTS = [
-  '상품정렬',
-  ...updown(['상품명', '등록일']),
-  '공급처(오름)',
-  ...updown(['상품코드', '옵션현재재고', '상품현재재고', '미발송수량순']),
-];
-const OPTION_SORTS = [
-  '상품내 옵션정렬',
+const updown = <K extends string>(pairs: Array<[string, K]>) =>
+  pairs.flatMap(
+    ([name, key]): Array<{ value: `${K}_asc` | `${K}_desc`; name: string }> => [
+      { value: `${key}_asc`, name: `${name}(오름)` },
+      { value: `${key}_desc`, name: `${name}(내림)` },
+    ]
+  );
+
+const SORTS: Array<{ value: StockSort | ''; name: string }> = [
+  { value: '', name: '상품정렬' },
   ...updown([
-    '옵션명',
-    '옵션등록일',
-    '현재재고',
-    '바코드번호',
-    '사이즈정렬순서',
+    ['상품명', 'name'],
+    ['등록일', 'registered'],
+  ]),
+  { value: 'supplier_asc', name: '공급처(오름)' },
+  ...updown([
+    ['상품코드', 'code'],
+    ['옵션현재재고', 'option_stock'],
+    ['상품현재재고', 'product_stock'],
+    ['미발송수량순', 'unshipped'],
+  ]),
+];
+
+const OPTION_SORTS: Array<{ value: StockOptionSort | ''; name: string }> = [
+  { value: '', name: '상품내 옵션정렬' },
+  ...updown([
+    ['옵션명', 'name'],
+    ['옵션등록일', 'registered'],
+    ['현재재고', 'stock'],
+    ['바코드번호', 'barcode'],
   ]),
 ];
 
@@ -113,6 +153,9 @@ interface Saved {
   q2?: string;
   opt?: string;
   opt2?: string;
+  ext?: StockExtFilters;
+  sort?: StockSort;
+  optionSort?: StockOptionSort;
 }
 
 const toSearchBy = (how: string | undefined): StockSearchBy =>
@@ -125,6 +168,7 @@ const savedTerms = (s: Saved): Terms => ({
   searchBy2: toSearchBy(s.how2),
   optionSearch: s.opt ?? '',
   optionSearch2: s.opt2 ?? '',
+  ext: s.ext ?? {},
 });
 
 function readSaved(prefs: DevicePrefs): Saved[] {
@@ -140,7 +184,8 @@ function readSaved(prefs: DevicePrefs): Saved[] {
 export type StockDialog =
   | { kind: 'adjust'; group: StockGroup }
   | { kind: 'history'; group: StockGroup; sku: StockSku }
-  | { kind: 'print' };
+  | { kind: 'print' }
+  | { kind: 'label-setting' };
 
 export function StockListPage({
   prefs = localStoragePrefs,
@@ -162,6 +207,9 @@ export function StockListPage({
   const [menu, setMenu] = useState('');
   const [tip, setTip] = useState('');
   const [ext, setExt] = useState(false);
+  const [sort, setSort] = useState<StockSort | ''>('');
+  const [optionSort, setOptionSort] = useState<StockOptionSort | ''>('');
+  const [totals, setTotals] = useState(false);
   const [saved, setSaved] = useState<Saved[]>(() => readSaved(prefs));
   const [saving, setSaving] = useState<{
     name: string;
@@ -175,9 +223,18 @@ export function StockListPage({
     group?: StockGroup;
   } | null>(() => (initialIo ? { mode: initialIo } : null));
 
+  const suppliers = useStockSuppliers();
   const groups = useStockGroups(
     warehouseId
-      ? { warehouseId, ...terms, queue: filters, page, limit: LIMIT }
+      ? {
+          warehouseId,
+          ...terms,
+          queue: filters,
+          sort: sort || undefined,
+          optionSort: optionSort || undefined,
+          page,
+          limit: LIMIT,
+        }
       : null
   );
   const data = groups.data;
@@ -191,10 +248,14 @@ export function StockListPage({
   const run = (next: {
     terms?: Terms;
     filters?: StockFilter[];
+    sort?: StockSort | '';
+    optionSort?: StockOptionSort | '';
     page?: number;
   }) => {
     if (next.terms) setTerms(next.terms);
     if (next.filters) setFilters(next.filters);
+    if (next.sort !== undefined) setSort(next.sort);
+    if (next.optionSort !== undefined) setOptionSort(next.optionSort);
     setPage(next.page ?? 1);
     setPicked(new Set());
     setTip('');
@@ -204,6 +265,14 @@ export function StockListPage({
     <K extends keyof Terms>(key: K) =>
     (value: Terms[K]) =>
       setForm((now) => ({ ...now, [key]: value }));
+
+  const extField =
+    <K extends keyof StockExtFilters>(key: K) =>
+    (value: StockExtFilters[K] | '') =>
+      setForm((now) => ({
+        ...now,
+        ext: { ...now.ext, [key]: value || undefined },
+      }));
 
   const toggleMore = () => {
     if (!more) return setMore(true);
@@ -260,7 +329,10 @@ export function StockListPage({
           ? setDialog({ kind: 'print' })
           : setTip('먼저 인쇄할 상품을 선택해 주세요'),
     },
-    { name: '바코드인쇄 환경설정' },
+    {
+      name: '바코드인쇄 환경설정',
+      run: () => setDialog({ kind: 'label-setting' }),
+    },
   ];
 
   const storeSaved = (next: Saved[], text: string) => {
@@ -288,6 +360,9 @@ export function StockListPage({
       q2: form.search2,
       opt: form.optionSearch,
       opt2: form.optionSearch2,
+      ext: form.ext,
+      sort: sort || undefined,
+      optionSort: optionSort || undefined,
     };
 
     storeSaved(
@@ -393,7 +468,12 @@ export function StockListPage({
                           setMenu('');
                           setForm(next);
                           setMore(next.search2 !== '');
-                          run({ terms: next, filters: s.filters });
+                          run({
+                            terms: next,
+                            filters: s.filters,
+                            sort: s.sort ?? '',
+                            optionSort: s.optionSort ?? '',
+                          });
                         }}
                       >
                         {s.name}
@@ -508,18 +588,50 @@ export function StockListPage({
         {ext && (
           <>
             <FormRow label="공급처">
-              <ExtSelect label="전체공급처" />
+              <Select
+                label="전체공급처"
+                value={form.ext.supplierId ?? ''}
+                options={[
+                  { value: '', name: '전체공급처' },
+                  ...(suppliers.data ?? []).map((x) => ({
+                    value: x.id,
+                    name: x.name,
+                  })),
+                ]}
+                onChange={extField('supplierId')}
+              />
             </FormRow>
             <FormRow label="상품">
-              <ExtSelect label="관리등급" />
-              <ExtSelect label="판매상태" />
-              <ExtSelect label="전체품절여부" />
+              <Select<SaleStatus | ''>
+                label="판매상태"
+                value={form.ext.saleStatus ?? ''}
+                options={SALE_STATUSES}
+                onChange={extField('saleStatus')}
+              />
+              <Select<SoldOut | ''>
+                label="전체품절여부"
+                value={form.ext.soldOut ?? ''}
+                options={SOLD_OUTS}
+                onChange={extField('soldOut')}
+              />
             </FormRow>
             <FormRow label="상품등록일자">
-              <ExtDates label="상품등록일자" />
+              <DateRange
+                label="상품등록일자"
+                from={form.ext.registeredFrom ?? ''}
+                to={form.ext.registeredTo ?? ''}
+                onFrom={extField('registeredFrom')}
+                onTo={extField('registeredTo')}
+              />
             </FormRow>
             <FormRow label="입고예정일">
-              <ExtDates label="입고예정일" />
+              <DateRange
+                label="입고예정일"
+                from={form.ext.restockFrom ?? ''}
+                to={form.ext.restockTo ?? ''}
+                onFrom={extField('restockFrom')}
+                onTo={extField('restockTo')}
+              />
             </FormRow>
           </>
         )}
@@ -578,7 +690,24 @@ export function StockListPage({
       )}
       {menu && <div className="mback" onClick={() => setMenu('')} />}
       <div className="tools" onKeyDown={closeMenuKey}>
-        <Off className="btn sm mbtn">합계수량, 합계금액 보기</Off>
+        {totals ? (
+          <>
+            <span className="picked">
+              {`재고금액합계(원가*수량) : ${(data?.summary.totalCostAmount ?? 0).toLocaleString('ko-KR')}원`}
+            </span>
+            <span className="picked">
+              {`재고수량합계 : ${(data?.summary.totalQuantity ?? 0).toLocaleString('ko-KR')}개`}
+            </span>
+          </>
+        ) : (
+          <button
+            type="button"
+            className="btn sm mbtn"
+            onClick={() => setTotals(true)}
+          >
+            합계수량, 합계금액 보기
+          </button>
+        )}
         <Menu
           name="바코드 인쇄"
           items={printItems}
@@ -607,26 +736,16 @@ export function StockListPage({
         <Select
           label="상품정렬"
           align="right"
-          value="상품정렬"
-          options={SORTS.map((sort) => ({
-            value: sort,
-            name: sort,
-            disabled: sort !== '상품정렬',
-            title: sort === '상품정렬' ? undefined : UNSUPPORTED,
-          }))}
-          onChange={() => {}}
+          value={sort}
+          options={SORTS}
+          onChange={(next) => run({ sort: next })}
         />
         <Select
           label="상품내 옵션정렬"
           align="right"
-          value="상품내 옵션정렬"
-          options={OPTION_SORTS.map((sort) => ({
-            value: sort,
-            name: sort,
-            disabled: sort !== '상품내 옵션정렬',
-            title: sort === '상품내 옵션정렬' ? undefined : UNSUPPORTED,
-          }))}
-          onChange={() => {}}
+          value={optionSort}
+          options={OPTION_SORTS}
+          onChange={(next) => run({ optionSort: next })}
         />
       </div>
       {tip && (
@@ -696,6 +815,9 @@ export function StockListPage({
             setMsg(text);
           }}
         />
+      )}
+      {dialog?.kind === 'label-setting' && (
+        <LabelSettingWindow prefs={prefs} onClose={() => setDialog(null)} />
       )}
       {dialog?.kind === 'history' && (
         <OptionHistoryDialog
@@ -777,36 +899,35 @@ export function StockListPage({
   );
 }
 
-function ExtSelect({ label }: { label: string }) {
-  return (
-    <Select
-      label={label}
-      value={label}
-      options={[label]}
-      onChange={() => {}}
-      disabled
-      title={UNSUPPORTED}
-    />
-  );
-}
-
-function ExtDates({ label }: { label: string }) {
+function DateRange({
+  label,
+  from,
+  to,
+  onFrom,
+  onTo,
+}: {
+  label: string;
+  from: string;
+  to: string;
+  onFrom(value: string): void;
+  onTo(value: string): void;
+}) {
   return (
     <>
       <input
         className="field"
         type="date"
         aria-label={`${label} 시작`}
-        disabled
-        title={UNSUPPORTED}
+        value={from}
+        onChange={(e) => onFrom(e.target.value)}
       />
       <span className="lbl">-</span>
       <input
         className="field"
         type="date"
         aria-label={`${label} 끝`}
-        disabled
-        title={UNSUPPORTED}
+        value={to}
+        onChange={(e) => onTo(e.target.value)}
       />
     </>
   );

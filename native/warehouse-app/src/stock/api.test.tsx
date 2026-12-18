@@ -95,6 +95,37 @@ describe('stockGroupsPath', () => {
     expect(params.get('searchBy2')).toBe('location');
     expect(params.get('optionSearch2')).toBe('블랙');
   });
+
+  it('확장필터와 정렬은 고른 값만 붙인다', () => {
+    const params = new URLSearchParams(
+      stockGroupsPath({
+        warehouseId: 'w',
+        queue: [],
+        ext: {
+          supplierId: 's-1',
+          saleStatus: 'on_sale',
+          soldOut: 'partial',
+          registeredFrom: '2026-12-01',
+          registeredTo: '',
+          restockTo: '2026-12-31',
+        },
+        sort: 'unshipped_desc',
+        optionSort: 'barcode_asc',
+        page: 1,
+        limit: 20,
+      }).split('?')[1]
+    );
+
+    expect(params.get('supplierId')).toBe('s-1');
+    expect(params.get('saleStatus')).toBe('on_sale');
+    expect(params.get('soldOut')).toBe('partial');
+    expect(params.get('registeredFrom')).toBe('2026-12-01');
+    expect(params.has('registeredTo')).toBe(false);
+    expect(params.has('restockFrom')).toBe(false);
+    expect(params.get('restockTo')).toBe('2026-12-31');
+    expect(params.get('sort')).toBe('unshipped_desc');
+    expect(params.get('optionSort')).toBe('barcode_asc');
+  });
 });
 
 describe('pickAdjustLocation', () => {

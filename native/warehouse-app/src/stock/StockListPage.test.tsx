@@ -221,38 +221,203 @@ describe('2-① 재고 현황 목록', () => {
     });
   });
 
-  it('합계 버튼은 아직 꺼져 있다', async () => {
+  it('합계 버튼을 누르면 그 자리에 재고 금액과 수량 합계가 보인다', async () => {
     renderStock(reply());
     await screen.findByText('화이트');
+
+    fireEvent.click(
+      screen.getByRole('button', { name: '합계수량, 합계금액 보기' })
+    );
 
     expect(
-      screen.getByRole('button', { name: '합계수량, 합계금액 보기' })
-    ).toBeDisabled();
+      screen.queryByRole('button', { name: '합계수량, 합계금액 보기' })
+    ).toBeNull();
+    expect(
+      screen.getByText('재고금액합계(원가*수량) : 3,000원')
+    ).toBeInTheDocument();
+    expect(screen.getByText('재고수량합계 : 5개')).toBeInTheDocument();
   });
 
-  it('정렬은 오른쪽 셀렉터로 열리고 아직 바꿀 수 없다', async () => {
+  it('정렬은 모든 값을 고를 수 있고 고르면 1쪽부터 다시 부른다', async () => {
+    const { calls } = renderStock(reply([group()], 60));
+    await screen.findByText('화이트');
+    const pick = async (
+      label: string,
+      name: string,
+      key: string,
+      value: string | null
+    ) => {
+      fireEvent.click(screen.getByRole('button', { name: '2' }));
+      await waitFor(() =>
+        expect(groupCalls(calls).at(-1)?.path).toContain('page=2')
+      );
+      fireEvent.click(screen.getByRole('button', { name: label }));
+      const list = screen.getByRole('listbox', { name: `${label} 목록` });
+      const option = within(list).getByRole('option', {
+        name: new RegExp(`^${name.replace(/[()*]/g, '\\$&')}`),
+      });
+      expect(option).not.toBeDisabled();
+
+      fireEvent.click(option);
+
+      await waitFor(() => {
+        const params = new URLSearchParams(
+          groupCalls(calls).at(-1)!.path.split('?')[1]
+        );
+        expect(params.get(key)).toBe(value);
+        expect(params.get('page')).toBe('1');
+      });
+    };
+    const sorts = [
+      ['상품명(오름)', 'name_asc'],
+      ['상품명(내림)', 'name_desc'],
+      ['등록일(오름)', 'registered_asc'],
+      ['등록일(내림)', 'registered_desc'],
+      ['공급처(오름)', 'supplier_asc'],
+      ['상품코드(오름)', 'code_asc'],
+      ['상품코드(내림)', 'code_desc'],
+      ['옵션현재재고(오름)', 'option_stock_asc'],
+      ['옵션현재재고(내림)', 'option_stock_desc'],
+      ['상품현재재고(오름)', 'product_stock_asc'],
+      ['상품현재재고(내림)', 'product_stock_desc'],
+      ['미발송수량순(오름)', 'unshipped_asc'],
+      ['미발송수량순(내림)', 'unshipped_desc'],
+    ];
+    const optionSorts = [
+      ['옵션명(오름)', 'name_asc'],
+      ['옵션명(내림)', 'name_desc'],
+      ['옵션등록일(오름)', 'registered_asc'],
+      ['옵션등록일(내림)', 'registered_desc'],
+      ['현재재고(오름)', 'stock_asc'],
+      ['현재재고(내림)', 'stock_desc'],
+      ['바코드번호(오름)', 'barcode_asc'],
+      ['바코드번호(내림)', 'barcode_desc'],
+    ];
+
+    for (const [name, value] of sorts)
+      await pick('상품정렬', name, 'sort', value);
+
+    await pick('상품정렬', '상품정렬', 'sort', null);
+
+    for (const [name, value] of optionSorts)
+      await pick('상품내 옵션정렬', name, 'optionSort', value);
+
+    fireEvent.click(screen.getByRole('button', { name: '상품내 옵션정렬' }));
+    expect(screen.queryByRole('option', { name: /사이즈정렬순서/ })).toBeNull();
+  });
+
+  it('확장필터의 공급처·판매상태·품절여부·날짜가 검색 때 실린다', async () => {
+    const { calls } = renderStock((call) =>
+      call.path === '/inventory/stocks/summary/suppliers'
+        ? {
+            data: [
+              { id: 's-1', name: '미곤' },
+              { id: 's-2', name: '대한' },
+            ],
+          }
+        : reply()(call)
+    );
+    await screen.findByText('화이트');
+    fireEvent.click(screen.getByRole('button', { name: '확장필터' }));
+
+    expect(screen.queryByText('관리등급')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '전체공급처' }));
+    expect(
+      within(screen.getByRole('listbox', { name: '전체공급처 목록' }))
+        .getAllByRole('option')
+        .map((o) => o.textContent?.replace('✓', ''))
+    ).toEqual(['전체공급처', '미곤', '대한']);
+    fireEvent.click(screen.getByRole('option', { name: /대한/ }));
+    fireEvent.click(screen.getByRole('button', { name: '판매상태' }));
+    expect(
+      within(screen.getByRole('listbox', { name: '판매상태 목록' }))
+        .getAllByRole('option')
+        .map((o) => o.textContent?.replace('✓', ''))
+    ).toEqual(['판매상태', '판매중', '미판매']);
+    fireEvent.click(screen.getByRole('option', { name: /미판매/ }));
+    fireEvent.click(screen.getByRole('button', { name: '전체품절여부' }));
+    expect(
+      within(screen.getByRole('listbox', { name: '전체품절여부 목록' }))
+        .getAllByRole('option')
+        .map((o) => o.textContent?.replace('✓', ''))
+    ).toEqual(['전체품절여부', '미품절', '일부품절', '전체품절']);
+    fireEvent.click(screen.getByRole('option', { name: /일부품절/ }));
+    const dates = [
+      ['상품등록일자 시작', 'registeredFrom', '2026-12-01'],
+      ['상품등록일자 끝', 'registeredTo', '2026-12-10'],
+      ['입고예정일 시작', 'restockFrom', '2026-12-20'],
+      ['입고예정일 끝', 'restockTo', '2026-12-31'],
+    ];
+    for (const [label, , value] of dates) {
+      expect(screen.getByLabelText(label)).not.toBeDisabled();
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    }
+    expect(groupCalls(calls).at(-1)!.path).not.toContain('supplierId');
+
+    fireEvent.click(screen.getByRole('button', { name: '검색' }));
+
+    await waitFor(() => {
+      const params = new URLSearchParams(
+        groupCalls(calls).at(-1)!.path.split('?')[1]
+      );
+      expect(params.get('supplierId')).toBe('s-2');
+      expect(params.get('saleStatus')).toBe('not_on_sale');
+      expect(params.get('soldOut')).toBe('partial');
+      for (const [, key, value] of dates) expect(params.get(key)).toBe(value);
+    });
+  });
+
+  it('공급처 목록이 비어도 전체공급처 하나로 보인다', async () => {
     renderStock(reply());
     await screen.findByText('화이트');
+    fireEvent.click(screen.getByRole('button', { name: '확장필터' }));
 
-    for (const name of ['상품정렬', '상품내 옵션정렬']) {
-      const sort = screen.getByRole('button', { name });
-      expect(sort).toHaveAttribute('aria-haspopup', 'listbox');
-      expect(sort).toHaveTextContent(name);
+    fireEvent.click(screen.getByRole('button', { name: '전체공급처' }));
 
-      fireEvent.click(sort);
-      const list = screen.getByRole('listbox', { name: `${name} 목록` });
-      expect(
-        within(list).getByRole('option', { name: new RegExp(name) })
-      ).toHaveAttribute('aria-selected', 'true');
-      const off = within(list)
+    expect(
+      within(screen.getByRole('listbox', { name: '전체공급처 목록' }))
         .getAllByRole('option')
-        .filter((o) => o.hasAttribute('disabled'));
-      expect(off.length).toBeGreaterThan(0);
-      for (const option of off)
-        expect(option).toHaveAttribute('title', '아직 지원하지 않아요');
-      expect(within(list).getAllByRole('option')).toHaveLength(off.length + 1);
-      fireEvent.click(sort);
-    }
+        .map((o) => o.textContent?.replace('✓', ''))
+    ).toEqual(['전체공급처']);
+  });
+
+  it('저장된 조건에 확장필터와 정렬까지 담긴다', async () => {
+    const { calls } = renderStock(reply());
+    await screen.findByText('화이트');
+    fireEvent.click(screen.getByRole('button', { name: '확장필터' }));
+    fireEvent.click(screen.getByRole('button', { name: '판매상태' }));
+    fireEvent.click(screen.getByRole('option', { name: /판매중/ }));
+    fireEvent.click(screen.getByRole('button', { name: '상품정렬' }));
+    fireEvent.click(screen.getByRole('option', { name: /상품코드\(내림\)/ }));
+    fireEvent.click(screen.getByRole('button', { name: '검색조건저장' }));
+    fireEvent.change(screen.getByLabelText('조건 이름'), {
+      target: { value: '판매중' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '저장' }));
+    fireEvent.click(screen.getByRole('button', { name: '판매상태' }));
+    fireEvent.click(screen.getByRole('option', { name: /^판매상태/ }));
+    fireEvent.click(screen.getByRole('button', { name: '상품정렬' }));
+    fireEvent.click(screen.getByRole('option', { name: /^상품정렬/ }));
+    await waitFor(() =>
+      expect(groupCalls(calls).at(-1)!.path).not.toContain('sort=')
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '저장된 조건' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: '판매중' }));
+
+    await waitFor(() => {
+      const params = new URLSearchParams(
+        groupCalls(calls).at(-1)!.path.split('?')[1]
+      );
+      expect(params.get('saleStatus')).toBe('on_sale');
+      expect(params.get('sort')).toBe('code_desc');
+    });
+    expect(screen.getByRole('button', { name: '판매상태' })).toHaveTextContent(
+      '판매중'
+    );
+    expect(screen.getByRole('button', { name: '상품정렬' })).toHaveTextContent(
+      '상품코드(내림)'
+    );
   });
 
   it('검색조건을 저장하면 저장된 조건에서 다시 고를 수 있다', async () => {

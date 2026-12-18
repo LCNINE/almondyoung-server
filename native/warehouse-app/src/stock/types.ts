@@ -100,7 +100,14 @@ export interface StockGroupsPage {
     shortageOptions: number;
     belowSafetyOptions: number;
     emptyOptions: number;
+    totalQuantity: number;
+    totalCostAmount: number;
   };
+}
+
+export interface StockSupplier {
+  id: string;
+  name: string;
 }
 
 export interface UnshippedOrder {
