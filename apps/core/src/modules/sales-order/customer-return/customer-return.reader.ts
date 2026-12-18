@@ -355,11 +355,13 @@ export class CustomerReturnReader {
         candidates.filter((row) => row.status === 'expected').map((row) => row.id),
         candidates.map((row) => row.salesOrderId),
       );
-      const scoped = candidates.filter(
-        (row) =>
-          row.status === 'arrived' ||
-          (supplierReturns.has(row.id) ? row.destinationWarehouseId === warehouseId : delivered.has(row.salesOrderId)),
-      );
+      const scoped = candidates.filter((row) => {
+        if (row.status === 'arrived') return true;
+        const parcels = supplierReturns.get(row.id);
+        if (!parcels?.supplier) return delivered.has(row.salesOrderId);
+        if (row.destinationWarehouseId !== warehouseId) return false;
+        return !parcels.warehouse || delivered.has(row.salesOrderId);
+      });
       const summaries = await this.summarize(
         trx,
         scoped.map((row) => row.id),
@@ -434,13 +436,13 @@ export class CustomerReturnReader {
     return delivered;
   }
 
-  /** 공급처 소포의 반품은 원배송 창고 대신 접수 때 정한 목적지 목록에만 보인다. */
+  /** 공급처 반품은 목적지, 혼합 반품은 목적지와 원배송 창고가 모두 맞는 목록에만 보인다. */
   private async supplierReturnsWithDeliveredParcels(
     trx: DbTx,
     returnIds: string[],
     salesOrderIds: string[],
-  ): Promise<Set<string>> {
-    if (returnIds.length === 0) return new Set();
+  ): Promise<Map<string, { supplier: boolean; warehouse: boolean }>> {
+    if (returnIds.length === 0) return new Map();
     const orders = sql.join(
       [...new Set(salesOrderIds)].map((id) => sql`${id}::uuid`),
       sql`, `,
@@ -450,18 +452,28 @@ export class CustomerReturnReader {
       sql`, `,
     );
     const t = wmsTables;
-    const rows = await trx.execute<{ customer_return_id: string }>(sql`
-      select distinct return_line.customer_return_id
+    const rows = await trx.execute<{
+      customer_return_id: string;
+      supplier_id: string | null;
+      warehouse_id: string | null;
+    }>(sql`
+      select distinct return_line.customer_return_id, return_box.supplier_id, return_box.warehouse_id
         from (${deliveredParcelsSql(sql`select x.id from unnest(ARRAY[${orders}]::uuid[]) as x(id)`)}) as supplier_parcel
-        join ${t.shipments} as supplier_box on supplier_box.id = supplier_parcel.shipment_id
+        join ${t.shipments} as return_box on return_box.id = supplier_parcel.shipment_id
         join ${t.fulfillmentOrderItems} as supplier_foi
           on supplier_foi.id = supplier_parcel.fulfillment_order_item_id
         join ${t.customerReturnLines} as return_line
           on return_line.sales_order_line_id::text = supplier_foi.sales_order_line_id
-       where supplier_box.supplier_id is not null
-         and return_line.customer_return_id in (${returns})
+       where return_line.customer_return_id in (${returns})
     `);
-    return new Set(rows.map((row) => row.customer_return_id));
+    const parcels = new Map<string, { supplier: boolean; warehouse: boolean }>();
+    for (const row of rows) {
+      const current = parcels.get(row.customer_return_id) ?? { supplier: false, warehouse: false };
+      current.supplier ||= row.supplier_id !== null;
+      current.warehouse ||= row.warehouse_id !== null;
+      parcels.set(row.customer_return_id, current);
+    }
+    return parcels;
   }
 
   /**

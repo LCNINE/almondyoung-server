@@ -67,6 +67,7 @@ export class CustomerReturnManager {
 
       // 접수 때 반품 목적지를 고정한다. 순수 공급처 주문의 FO 창고는 NULL 이므로
       // 직원이 목적지를 지정하기 전까지 미정으로 남긴다.
+      // 판매주문당 FO 는 하나다(uq_fulfillment_orders_sales_order).
       const [fulfillmentOrder] = await trx
         .select({ warehouseId: wmsTables.fulfillmentOrders.warehouseId })
         .from(wmsTables.fulfillmentOrders)
