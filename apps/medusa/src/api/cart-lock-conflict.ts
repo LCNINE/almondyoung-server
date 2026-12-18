@@ -1,6 +1,6 @@
 import { errorHandler as buildDefaultErrorHandler } from '@medusajs/framework/http';
+import type { MedusaErrorHandlerFunction } from '@medusajs/framework/http';
 import { MedusaError } from '@medusajs/framework/utils';
-import type { NextFunction, Request, Response } from 'express';
 
 /**
  * 카트 워크플로는 카트 id 로 락을 잡는데, 못 잡으면 locking provider 가 평범한 `Error` 를 던진다.
@@ -39,14 +39,10 @@ export const toCartLockConflict = (error: unknown): unknown => {
  * 기본 핸들러를 감싼다. 직접 구현하면 나머지 에러 매핑까지 우리가 떠안게 되므로,
  * 락 실패만 바꿔 끼우고 판단은 그대로 넘긴다.
  */
-export const createCartLockAwareErrorHandler = () => {
+export const createCartLockAwareErrorHandler = (): MedusaErrorHandlerFunction => {
   const defaultErrorHandler = buildDefaultErrorHandler();
 
-  return (error: unknown, req: Request, res: Response, next: NextFunction) =>
-    defaultErrorHandler(
-      toCartLockConflict(error) as Parameters<typeof defaultErrorHandler>[0],
-      req,
-      res,
-      next,
-    );
+  return (error, req, res, next) => {
+    defaultErrorHandler(toCartLockConflict(error), req, res, next);
+  };
 };

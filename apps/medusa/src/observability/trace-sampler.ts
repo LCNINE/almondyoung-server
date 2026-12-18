@@ -1,5 +1,5 @@
-import { ParentBasedSampler, TraceIdRatioBasedSampler } from '@medusajs/framework/opentelemetry/sdk-trace-node';
-import type { Sampler } from '@medusajs/framework/opentelemetry/sdk-trace-node';
+import { ParentBasedSampler, TraceIdRatioBasedSampler } from '@medusajs/framework/opentelemetry/sdk-trace';
+import type { Sampler } from '@medusajs/framework/opentelemetry/sdk-trace';
 
 /**
  * 트레이스 샘플링 정책 — 코드에 명시한다 (#710).
