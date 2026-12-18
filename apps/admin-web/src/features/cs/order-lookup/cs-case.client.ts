@@ -1,5 +1,9 @@
 import { ALMONDYOUNG_API_BASE_URL } from '@/const';
 import { client } from '@/lib/api/client';
+import {
+  displayContactReason,
+  type DisplayContactReason,
+} from './contact-reason';
 
 export interface CsCaseBrief {
   id: string;
@@ -7,6 +11,7 @@ export interface CsCaseBrief {
   subject: string;
   description: string | null;
   priority: 'low' | 'normal' | 'high' | 'urgent';
+  contactReason: DisplayContactReason;
 }
 
 export async function getCsCaseBrief(id: string): Promise<CsCaseBrief> {
@@ -36,5 +41,6 @@ export async function getCsCaseBrief(id: string): Promise<CsCaseBrief> {
     subject: row.subject,
     description: row.description,
     priority: row.priority as CsCaseBrief['priority'],
+    contactReason: displayContactReason(row.contactReason),
   };
 }

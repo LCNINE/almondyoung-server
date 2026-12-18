@@ -51,3 +51,50 @@ it('처리상태를 고르면 최근 CS 사례를 서버에서 다시 조회한�
     )
   );
 });
+
+it('최근 CS 건의 문의 사유를 보이고 옛 건은 사유 없음으로 보인다', async () => {
+  mockGet.mockResolvedValue({
+    data: [
+      {
+        id: 'case-1',
+        status: 'open',
+        subject: '합성 상담 1',
+        createdAt: '2026-12-17T00:00:00Z',
+        contactReason: null,
+      },
+      {
+        id: 'case-2',
+        status: 'open',
+        subject: '합성 상담 2',
+        createdAt: '2026-12-17T00:00:00Z',
+        contactReason: 'received_item_issue',
+      },
+      {
+        id: 'case-3',
+        status: 'open',
+        subject: '합성 상담 3',
+        createdAt: '2026-12-17T00:00:00Z',
+        contactReason: 'future_reason',
+      },
+      {
+        id: 'case-4',
+        status: 'open',
+        subject: '합성 상담 4',
+        createdAt: '2026-12-17T00:00:00Z',
+      },
+    ],
+  });
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  render(
+    <QueryClientProvider client={queryClient}>
+      <CSManagementClient />
+    </QueryClientProvider>
+  );
+
+  expect(await screen.findAllByText('문의 사유: 사유 없음')).toHaveLength(2);
+  expect(screen.getByText('문의 사유: 받은 상품 문제')).toBeTruthy();
+  expect(screen.getByText('문의 사유: 알 수 없는 사유')).toBeTruthy();
+});
