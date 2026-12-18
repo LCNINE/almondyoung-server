@@ -357,4 +357,158 @@ describeIfDb('stock summary by group (DB integration, rollback-only)', () => {
       expect(outOfStock.summary.emptyOptions).toBeGreaterThan(0);
     });
   });
+
+  it('matches barcode exactly and location/supplier by substring', async () => {
+    await inRollbackTx(async (tx) => {
+      const { warehouse, group, demand, standalone } = await seed(tx);
+      const [supplier] = await tx.insert(wmsTables.suppliers).values({ name: '미곤유통' }).returning();
+
+      await demandFor(tx, demand.id, warehouse.id);
+      await demandFor(tx, standalone.id, warehouse.id);
+      await tx.insert(wmsTables.skuBarcodes).values({ skuId: demand.id, barcode: '880123' });
+      await tx.insert(wmsTables.skuShelfPositions).values({ skuId: standalone.id, positionCode: 'P-11-02' });
+      await tx.insert(wmsTables.skuSuppliers).values({ skuId: standalone.id, supplierId: supplier.id });
+
+      const exact = await reader.listStockSummariesByGroup(
+        { warehouseId: warehouse.id, searchBy: 'barcode', search: '880123' },
+        tx,
+      );
+
+      expect(exact.total).toBe(1);
+      expect(exact.data[0].groupId).toBe(group.id);
+      expect(exact.data[0].skus).toHaveLength(2);
+      expect(
+        await reader.listStockSummariesByGroup({ warehouseId: warehouse.id, searchBy: 'barcode', search: '8801' }, tx),
+      ).toMatchObject({ data: [], total: 0 });
+
+      const byCode = await reader.listStockSummariesByGroup(
+        { warehouseId: warehouse.id, searchBy: 'barcode', search: standalone.code },
+        tx,
+      );
+
+      expect(byCode.data.map((g) => g.groupName)).toEqual(['A standalone']);
+
+      const byLocation = await reader.listStockSummariesByGroup(
+        { warehouseId: warehouse.id, searchBy: 'location', search: '11-0' },
+        tx,
+      );
+
+      expect(byLocation.data.map((g) => g.groupName)).toEqual(['A standalone']);
+
+      const bySupplier = await reader.listStockSummariesByGroup(
+        { warehouseId: warehouse.id, searchBy: 'supplier', search: '미곤' },
+        tx,
+      );
+
+      expect(bySupplier.data.map((g) => g.groupName)).toEqual(['A standalone']);
+
+      const byName = await reader.listStockSummariesByGroup(
+        { warehouseId: warehouse.id, searchBy: 'name', search: demand.code },
+        tx,
+      );
+
+      expect(byName.total).toBe(0);
+    });
+  });
+
+  it('ANDs the second keyword and ignores it when blank', async () => {
+    await inRollbackTx(async (tx) => {
+      const { warehouse, demand, standalone } = await seed(tx);
+
+      await demandFor(tx, demand.id, warehouse.id);
+      await demandFor(tx, standalone.id, warehouse.id);
+
+      const both = await reader.listStockSummariesByGroup(
+        { warehouseId: warehouse.id, search: 'stand', search2: 'alone' },
+        tx,
+      );
+
+      expect(both.data.map((g) => g.groupName)).toEqual(['A standalone']);
+      expect(
+        await reader.listStockSummariesByGroup({ warehouseId: warehouse.id, search: 'stand', search2: 'demand' }, tx),
+      ).toMatchObject({ data: [], total: 0 });
+
+      const onlyFirst = await reader.listStockSummariesByGroup({ warehouseId: warehouse.id, search: 'A demand' }, tx);
+      const blankSecond = await reader.listStockSummariesByGroup(
+        { warehouseId: warehouse.id, search: 'A demand', search2: '' },
+        tx,
+      );
+
+      expect(onlyFirst.total).toBe(1);
+      expect(blankSecond.total).toBe(onlyFirst.total);
+    });
+  });
+
+  async function seedOptions(tx: DbTx, warehouseId: string, blueOnHand: number) {
+    const [location] = await tx
+      .insert(wmsTables.locations)
+      .values({ warehouseId, code: `OPT-${randomUUID()}`, locationType: 'zone' })
+      .returning();
+    const [holder] = await tx
+      .insert(wmsTables.holders)
+      .values({ name: `option-holder-${randomUUID()}` })
+      .returning();
+    const [group] = await tx
+      .insert(wmsTables.skuGroups)
+      .values({ name: 'Option shirt', code: randomUUID() })
+      .returning();
+    const [redS, redM, blueS] = await tx
+      .insert(wmsTables.skus)
+      .values([
+        { name: '레드 S', code: randomUUID(), holderId: holder.id, groupId: group.id },
+        { name: '레드 M', code: randomUUID(), holderId: holder.id, groupId: group.id },
+        { name: '블루 S', code: randomUUID(), holderId: holder.id, groupId: group.id },
+      ])
+      .returning();
+
+    await tx.insert(wmsTables.stockLedgers).values([
+      { skuId: redS.id, warehouseId, locationId: location.id, stockState: 'ON_HAND', qty: 5 },
+      { skuId: redM.id, warehouseId, locationId: location.id, stockState: 'ON_HAND', qty: 5 },
+      { skuId: blueS.id, warehouseId, locationId: location.id, stockState: 'ON_HAND', qty: blueOnHand },
+    ]);
+
+    return { group, redS, redM, blueS };
+  }
+
+  it('narrows option rows by option search and ANDs two option keywords', async () => {
+    await inRollbackTx(async (tx) => {
+      const { warehouse } = await seed(tx);
+      const { group, redS } = await seedOptions(tx, warehouse.id, 5);
+
+      const result = await reader.listStockSummariesByGroup(
+        { warehouseId: warehouse.id, optionSearch: '레드', optionSearch2: 'S' },
+        tx,
+      );
+
+      expect(result.total).toBe(1);
+      expect(result.data[0].groupId).toBe(group.id);
+      expect(result.data[0].skus.map((sku) => sku.skuId)).toEqual([redS.id]);
+
+      const red = await reader.listStockSummariesByGroup({ warehouseId: warehouse.id, optionSearch: '레드' }, tx);
+
+      expect(red.data[0].skus).toHaveLength(2);
+    });
+  });
+
+  it('judges queues on the rows left by option search', async () => {
+    await inRollbackTx(async (tx) => {
+      const { warehouse } = await seed(tx);
+      const { group } = await seedOptions(tx, warehouse.id, 0);
+
+      const unfiltered = await reader.listStockSummariesByGroup(
+        { warehouseId: warehouse.id, queue: ['out_of_stock'] },
+        tx,
+      );
+
+      expect(unfiltered.data.map((g) => g.groupId)).toContain(group.id);
+
+      const red = await reader.listStockSummariesByGroup(
+        { warehouseId: warehouse.id, optionSearch: '레드', queue: ['out_of_stock'] },
+        tx,
+      );
+
+      expect(red.total).toBe(0);
+      expect(red.summary.emptyOptions).toBe(0);
+    });
+  });
 });

@@ -30,6 +30,26 @@ describe('GetStockSummaryByGroupQueryDto', () => {
     expect(await invalidFields({ queue: 'unshipped,reserved' })).toEqual(['queue']);
   });
 
+  it('accepts search criteria, a second keyword and two option keywords', async () => {
+    expect(
+      await invalidFields({
+        searchBy: 'barcode',
+        search2: 'x',
+        searchBy2: 'location',
+        optionSearch: 'a',
+        optionSearch2: 'b',
+      }),
+    ).toEqual([]);
+  });
+
+  it.each(['all', 'name', 'barcode', 'location', 'supplier'])('accepts search criterion %s', async (searchBy) => {
+    expect(await invalidFields({ searchBy, searchBy2: searchBy })).toEqual([]);
+  });
+
+  it('rejects an unknown search criterion', async () => {
+    expect(await invalidFields({ searchBy: 'grade', searchBy2: 'grade' })).toEqual(['searchBy', 'searchBy2']);
+  });
+
   it('rejects malformed identifiers, unknown queues and invalid pagination', async () => {
     expect(
       await invalidFields({

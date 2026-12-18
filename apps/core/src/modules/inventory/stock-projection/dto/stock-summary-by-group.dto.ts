@@ -7,6 +7,8 @@ import { PaginationQueryDto } from '../../shared/dto';
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const STOCK_QUEUES = ['unshipped', 'shortage', 'below_safety_stock', 'out_of_stock'] as const;
 export type StockQueue = (typeof STOCK_QUEUES)[number];
+const STOCK_SEARCH_BY = ['all', 'name', 'barcode', 'location', 'supplier'] as const;
+export type StockSearchBy = (typeof STOCK_SEARCH_BY)[number];
 
 export class GetStockSummaryByGroupQueryDto extends PaginationQueryDto {
   @ApiProperty({ description: '창고 ID', required: false })
@@ -23,6 +25,36 @@ export class GetStockSummaryByGroupQueryDto extends PaginationQueryDto {
   @IsOptional()
   @IsString()
   search?: string;
+
+  @ApiProperty({
+    description: 'search 의 기준 — barcode 는 바코드·SKU 코드 완전일치, 나머지는 부분일치',
+    required: false,
+    enum: STOCK_SEARCH_BY,
+    default: 'all',
+  })
+  @IsOptional()
+  @IsIn(STOCK_SEARCH_BY)
+  searchBy?: StockSearchBy;
+
+  @ApiProperty({ description: '두 번째 키워드 — search 와 AND', required: false })
+  @IsOptional()
+  @IsString()
+  search2?: string;
+
+  @ApiProperty({ description: 'search2 의 기준', required: false, enum: STOCK_SEARCH_BY, default: 'all' })
+  @IsOptional()
+  @IsIn(STOCK_SEARCH_BY)
+  searchBy2?: StockSearchBy;
+
+  @ApiProperty({ description: '옵션(SKU) 이름 부분 검색 — 그룹이 아니라 옵션 행을 좁힌다', required: false })
+  @IsOptional()
+  @IsString()
+  optionSearch?: string;
+
+  @ApiProperty({ description: '두 번째 옵션 키워드 — optionSearch 와 AND', required: false })
+  @IsOptional()
+  @IsString()
+  optionSearch2?: string;
 
   @ApiProperty({
     description: '쉼표로 여럿 — 한 옵션(창고별 행)이 모두 해당하는 상품 그룹',

@@ -36,7 +36,11 @@ import { readLocationStockAvailability } from '../../shared/availability/locatio
 import { readSkuImageFileIds } from '../../sku-catalog/services/sku-image-files';
 import { readPrimaryBarcodes } from '../../sku-catalog/services/sku-primary-barcode';
 import { physicalQuantity } from './physical-quantity';
-import { GetStockSummaryByGroupQueryDto, StockSummaryByGroupResponseDto } from '../dto/stock-summary-by-group.dto';
+import {
+  GetStockSummaryByGroupQueryDto,
+  StockSearchBy,
+  StockSummaryByGroupResponseDto,
+} from '../dto/stock-summary-by-group.dto';
 import { groupStockSummaries } from './group-stock-summaries';
 import {
   productImages,
@@ -187,7 +191,18 @@ export class StockProjectionReader {
     query: GetStockSummaryByGroupQueryDto,
     tx?: DbTx,
   ): Promise<StockSummaryByGroupResponseDto> {
-    const { warehouseId, supplierId, search, queue, page = 1, limit = 20 } = query;
+    const {
+      warehouseId,
+      supplierId,
+      search,
+      search2,
+      optionSearch,
+      optionSearch2,
+      queue,
+      page = 1,
+      limit = 20,
+    } = query;
+    const { searchBy = 'all', searchBy2 = 'all' } = query;
 
     return this.dbService.run(async (trx) => {
       const v = wmsSchema.stockSummary;
@@ -217,24 +232,12 @@ export class StockProjectionReader {
         );
       }
 
-      if (search?.trim()) {
-        const like = `%${search.trim()}%`;
-        const matchingProductSkus = trx
-          .select({ skuId: productVariantSkuLinks.skuId })
-          .from(productMasterVersions)
-          .innerJoin(productMasterVariants, eq(productMasterVariants.versionId, productMasterVersions.id))
-          .innerJoin(productMatchings, eq(productMatchings.variantId, productMasterVariants.variantId))
-          .innerJoin(productVariantSkuLinks, eq(productVariantSkuLinks.productMatchingId, productMatchings.id))
-          .where(
-            and(
-              ilike(productMasterVersions.name, like),
-              eq(productMasterVersions.status, 'active'),
-              isNull(productMasterVersions.deletedAt),
-            ),
-          );
+      matches.push(this.keywordMatch(trx, searchBy, search), this.keywordMatch(trx, searchBy2, search2));
 
-        matches.push(or(ilike(skus.name, like), ilike(skus.code, like), inArray(skus.id, matchingProductSkus)));
-      }
+      const optionMatches = [optionSearch, optionSearch2]
+        .map((keyword) => keyword?.trim())
+        .filter((keyword) => !!keyword)
+        .map((keyword) => ilike(skus.name, `%${keyword}%`));
 
       const rows = trx.$with('group_stock_rows').as(
         trx
@@ -273,6 +276,7 @@ export class StockProjectionReader {
           .where(
             and(
               warehouseId ? eq(v.warehouseId, warehouseId) : undefined,
+              ...optionMatches,
               or(
                 ne(v.onHandQty, 0),
                 ne(v.defectiveQty, 0),
@@ -408,6 +412,63 @@ export class StockProjectionReader {
         },
       };
     }, tx);
+  }
+
+  private keywordMatch(trx: DbTx, by: StockSearchBy, keyword: string | undefined): SQL | undefined {
+    const text = keyword?.trim();
+
+    if (!text) {
+      return undefined;
+    }
+
+    const { skus, skuBarcodes, skuShelfPositions, skuSuppliers, suppliers } = wmsTables;
+    const { productMatchings, productVariantSkuLinks } = wmsTables;
+    const like = `%${text}%`;
+
+    if (by === 'barcode') {
+      return or(
+        eq(skus.code, text),
+        inArray(
+          skus.id,
+          trx.select({ skuId: skuBarcodes.skuId }).from(skuBarcodes).where(eq(skuBarcodes.barcode, text)),
+        ),
+      );
+    }
+
+    if (by === 'location') {
+      return ilike(skuShelfPositions.positionCode, like);
+    }
+
+    if (by === 'supplier') {
+      return inArray(
+        skus.id,
+        trx
+          .select({ skuId: skuSuppliers.skuId })
+          .from(skuSuppliers)
+          .innerJoin(suppliers, eq(suppliers.id, skuSuppliers.supplierId))
+          .where(ilike(suppliers.name, like)),
+      );
+    }
+
+    const matchingProductSkus = trx
+      .select({ skuId: productVariantSkuLinks.skuId })
+      .from(productMasterVersions)
+      .innerJoin(productMasterVariants, eq(productMasterVariants.versionId, productMasterVersions.id))
+      .innerJoin(productMatchings, eq(productMatchings.variantId, productMasterVariants.variantId))
+      .innerJoin(productVariantSkuLinks, eq(productVariantSkuLinks.productMatchingId, productMatchings.id))
+      .where(
+        and(
+          ilike(productMasterVersions.name, like),
+          eq(productMasterVersions.status, 'active'),
+          isNull(productMasterVersions.deletedAt),
+        ),
+      );
+
+    if (by === 'name') {
+      return or(ilike(skus.name, like), inArray(skus.id, matchingProductSkus));
+    }
+
+    return or(ilike(skus.name, like), ilike(skus.code, like), inArray(skus.id, matchingProductSkus));
   }
 
   async listUnshippedOrders(skuId: string, warehouseId: string, tx?: DbTx): Promise<UnshippedOrdersResponseDto> {
