@@ -457,4 +457,28 @@ describe('2. 발송하기·발송취소·송장삭제 탭', () => {
     ).toBeInTheDocument();
     expect(progress()).toHaveTextContent('1 / 4');
   });
+
+  it('다른 탭에서는 F10 이 열어 둔 상자를 강제출고하지 않는다', async () => {
+    const { server } = await setup();
+    await openBox('421033881907', '4210-3388-1907');
+    scan('8801001');
+    await waitFor(() => expect(progress()).toHaveTextContent('1 / 4'));
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: '스캔목록 삭제' })
+      ).toBeEnabled()
+    );
+    await waitFor(() => {
+      fireEvent.click(tab('송장삭제'));
+      expect(tab('송장삭제')).toHaveAttribute('aria-pressed', 'true');
+    });
+    press('F10');
+    expect(server.forces).toEqual([]);
+    fireEvent.click(tab('발송하기'));
+    expect(
+      await screen.findByRole('heading', { name: '4210-3388-1907' })
+    ).toBeInTheDocument();
+    expect(progress()).toHaveTextContent('1 / 4');
+    expect(server.forces).toEqual([]);
+  });
 });

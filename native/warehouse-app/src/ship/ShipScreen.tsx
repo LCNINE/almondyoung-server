@@ -250,6 +250,7 @@ function Ship({
   );
 
   const forceOut = () => {
+    if (modeRef.current !== 'ship') return;
     if (openedRef.current?.status !== 'inspect' || !handle.current) return;
 
     if (!handle.current.forceOut()) fail(handle.current.blockedMessage());
