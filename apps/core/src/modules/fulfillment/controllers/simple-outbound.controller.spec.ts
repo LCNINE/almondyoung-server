@@ -26,7 +26,12 @@ describe('SimpleOutboundController', () => {
     return {
       service,
       reader,
-      controller: new SimpleOutboundController(service as never, reader as never, createCheckpointsForTesting()),
+      controller: new SimpleOutboundController(
+        service as never,
+        reader as never,
+        createCheckpointsForTesting(),
+        {} as never,
+      ),
     };
   }
 
