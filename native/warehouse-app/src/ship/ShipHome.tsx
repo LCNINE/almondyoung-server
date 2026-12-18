@@ -10,7 +10,7 @@ interface MenuItem {
   num: string;
   name: string;
   desc: string;
-  to?: '/ship';
+  to?: '/ship' | '/stock';
 }
 
 const MENU: MenuItem[] = [
@@ -20,7 +20,12 @@ const MENU: MenuItem[] = [
     desc: '송장을 찍고 상품을 찍어 내보내요',
     to: '/ship',
   },
-  { num: '2', name: '입고', desc: '아직 셀메이트에서 해요' },
+  {
+    num: '2',
+    name: '입고',
+    desc: '재고를 찾아 입고·출고·조정해요',
+    to: '/stock',
+  },
   { num: '3', name: '적치', desc: '아직 셀메이트에서 해요' },
   { num: '4', name: '반품', desc: '아직 셀메이트에서 해요' },
 ];
