@@ -1,14 +1,16 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useRef, useState, type MutableRefObject } from 'react';
 import { errorMessage } from '../core/data/errorMessage';
 import { useScanner } from '../core/hardware/scan/useScanner';
 import { isNotFound } from '../domains/outbound/inspection';
 import { useStationWaybillCommand } from '../domains/outbound/mutations';
 import type { VoiceWord } from './voice';
 
-const COPY = {
+type Command = 'recall' | 'void';
+
+const COPY: Record<Command, { label: string; done: string }> = {
   recall: { label: '송장번호 :', done: '발송취소 처리됨' },
   void: { label: '삭제할 송장번호 :', done: '송장삭제 처리됨' },
-} as const;
+};
 
 type Outcome =
   | { kind: 'waiting' }
@@ -18,16 +20,17 @@ type Outcome =
 export function WaybillCommandPanel({
   command,
   warehouseId,
+  busy,
   onSay,
 }: {
-  command: 'recall' | 'void';
+  command: Command;
   warehouseId: string;
+  busy: MutableRefObject<boolean>;
   onSay: (word: VoiceWord, tone: 'success' | 'error') => void;
 }) {
   const mutation = useStationWaybillCommand(command);
   const [input, setInput] = useState('');
   const [outcome, setOutcome] = useState<Outcome>({ kind: 'waiting' });
-  const busy = useRef(false);
   const copy = COPY[command];
 
   const submit = async (raw: string) => {
@@ -36,6 +39,7 @@ export function WaybillCommandPanel({
 
     busy.current = true;
     setInput('');
+
     try {
       const result = await mutation.mutateAsync({
         trackingNo,
@@ -88,7 +92,11 @@ export function WaybillCommandPanel({
           확인
         </button>
       </form>
-      <div role="status" className="flex flex-col gap-1 text-[15px]">
+      <div
+        role="status"
+        aria-label="결과"
+        className="flex flex-col gap-1 text-[15px]"
+      >
         {outcome.kind === 'waiting' ? (
           <span className="font-semibold text-[#ff3b30]">대기중</span>
         ) : null}
