@@ -68,7 +68,8 @@ export interface InspectionBoxEvents {
   onAccepted(
     shipmentLineId: string | null,
     quantity: number,
-    barcode: string
+    barcode: string,
+    remaining: number
   ): void;
   /** 마지막 스캔(또는 강제출고 — 그때는 null)으로 출고됐다. 상자를 끝낸 스캔도 기록에 남게 함께 넘긴다 */
   onShipped(final: AcceptedScan | null): void;
@@ -149,8 +150,17 @@ export function useInspectionBox(
           quantity: input.quantity,
           barcode: input.barcode,
         };
+        const after = state.lines.find((l) => l.shipmentLineId === line);
+        const remaining = after
+          ? after.qty - Math.max(after.pickedQty, after.inspectedQty)
+          : 0;
         if (!apply(state, accepted))
-          eventsRef.current.onAccepted(line, input.quantity, input.barcode);
+          eventsRef.current.onAccepted(
+            line,
+            input.quantity,
+            input.barcode,
+            remaining
+          );
       } catch (error) {
         const rejected =
           error instanceof ApiError && error.outcome === 'rejected';

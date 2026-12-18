@@ -251,7 +251,7 @@ describe('useInspectionBox — 상자 하나의 스캔 큐(스펙 §6.3·§10.1)
       box.accept('A', 1);
     });
     await waitFor(() => expect(progress()).toBe('l-1:1/2,l-2:0/2'));
-    expect(events.onAccepted).toHaveBeenCalledWith('l-1', 1, 'A');
+    expect(events.onAccepted).toHaveBeenCalledWith('l-1', 1, 'A', 1);
     expect(box.lastScan).toEqual({ barcode: 'A', shipmentLineId: 'l-1' });
   });
 

@@ -118,8 +118,11 @@ function Ship({
 
   const eventsFor = useCallback(
     (boxSeq: number): InspectionBoxEvents => ({
-      onAccepted: () => {
-        if (openedRef.current?.seq === boxSeq) say('하나 더', 'success');
+      onAccepted: (_line, _quantity, _barcode, remaining) => {
+        if (openedRef.current?.seq !== boxSeq) return;
+
+        if (remaining > 0) say('하나 더', 'success');
+        else signal('success');
       },
       onShipped: () => {
         if (openedRef.current?.seq !== boxSeq) return;
@@ -137,7 +140,7 @@ function Ship({
       onWithdrawn: (barcode) => fail(WITHDRAWN, barcode),
       onExcess: () => fail(EXCESS),
     }),
-    [say, fail]
+    [say, fail, signal]
   );
 
   const onHandle = useCallback(
