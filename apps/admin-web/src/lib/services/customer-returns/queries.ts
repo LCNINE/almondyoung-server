@@ -5,7 +5,10 @@ import { customerReturnApi } from '@/lib/api/domains/customer-returns';
 import type { CustomerReturnListQuery } from '@/lib/types/dto/customer-returns';
 import { customerReturnQueryKeys } from './query-keys';
 
-export const useCustomerReturns = (query: CustomerReturnListQuery, options: { enabled?: boolean } = {}) =>
+export const useCustomerReturns = (
+  query: CustomerReturnListQuery,
+  options: { enabled?: boolean } = {}
+) =>
   useQuery({
     enabled: options.enabled ?? true,
     queryKey: customerReturnQueryKeys.list(query),
@@ -19,6 +22,13 @@ export const useCustomerReturn = (id: string | null) =>
     enabled: !!id,
     queryKey: customerReturnQueryKeys.detail(id ?? ''),
     queryFn: () => customerReturnApi.get(id as string),
+  });
+
+export const useCustomerReturnDestinationWarehouses = () =>
+  useQuery({
+    queryKey: customerReturnQueryKeys.destinationWarehouses,
+    queryFn: customerReturnApi.destinationWarehouses,
+    staleTime: 5 * 60 * 1000,
   });
 
 /** 선환불 기본값·보류 차감 여지 — 금액 판단이라 열 때마다 새로 읽는다 */

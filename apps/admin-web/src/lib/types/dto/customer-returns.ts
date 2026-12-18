@@ -172,6 +172,8 @@ export interface CustomerReturnView {
   feeBearer: string;
   requestedBy: string;
   warehouseId: string | null;
+  destinationWarehouseId: string | null;
+  destinationAssignable: boolean;
   windowOverrideReason: string | null;
   requestedAt: string;
   cancelledAt: string | null;
