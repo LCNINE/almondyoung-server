@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Can } from '@/components/auth/can';
 import { Button } from '@/components/ui/button';
+import { parseServerError } from '@/lib/api/server-error';
 import {
   useAssignCustomerReturnDestination,
   useCustomerReturnDestinationWarehouses,
@@ -13,6 +14,14 @@ export function ReturnDestination({ view }: { view: CustomerReturnView }) {
   const [warehouseId, setWarehouseId] = useState('');
   const { data: warehouses = [] } = useCustomerReturnDestinationWarehouses();
   const mutation = useAssignCustomerReturnDestination();
+  const failure = mutation.isError ? parseServerError(mutation.error) : null;
+  const failureMessage =
+    failure?.status !== null &&
+    failure?.status !== undefined &&
+    failure.status >= 400 &&
+    failure.status < 500
+      ? failure.message
+      : '창고를 지정하지 못했습니다. 반품 상태를 새로 확인해 주세요.';
 
   if (view.destinationWarehouseId) {
     const warehouse = warehouses.find(
@@ -48,11 +57,7 @@ export function ReturnDestination({ view }: { view: CustomerReturnView }) {
         >
           받을 창고 지정
         </Button>
-        {mutation.isError && (
-          <p role="alert">
-            창고를 지정하지 못했습니다. 반품 상태를 새로 확인해 주세요.
-          </p>
-        )}
+        {mutation.isError && <p role="alert">{failureMessage}</p>}
       </Can>
     </section>
   );

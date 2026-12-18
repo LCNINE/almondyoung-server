@@ -2,6 +2,7 @@
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { customerReturnApi } from '@/lib/api/domains/customer-returns';
+import { parseServerError } from '@/lib/api/server-error';
 import type { PermissionRequirement } from '@/lib/auth/mutation-permission';
 import type {
   CloseCustomerReturnMissingBody,
@@ -76,6 +77,10 @@ export const useAssignCustomerReturnDestination = () => {
     mutationFn: ({ id, warehouseId }: { id: string; warehouseId: string }) =>
       customerReturnApi.assignDestination(id, warehouseId),
     onSuccess: invalidate,
+    onError: (error) => {
+      const status = parseServerError(error).status;
+      if (status !== null && status >= 400 && status < 500) return invalidate();
+    },
   });
 };
 useAssignCustomerReturnDestination.permission = [

@@ -4,6 +4,8 @@ import { useRef, useState } from 'react';
 import { Can } from '@/components/auth/can';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
+import { parseServerError } from '@/lib/api/server-error';
+import { permissionLabel } from '@/lib/auth/permission-labels';
 import { useConfirmSupplierDelivery } from '@/lib/services/orders/supplier-delivery';
 import type { ShipmentAdminDetail } from '@/lib/types/dto/fulfillment';
 
@@ -15,6 +17,16 @@ export function SupplierDeliveryConfirmation({
   const [evidence, setEvidence] = useState('');
   const key = useRef<string | null>(null);
   const mutation = useConfirmSupplierDelivery();
+  const failure = mutation.isError ? parseServerError(mutation.error) : null;
+  const failureMessage =
+    failure?.status === 403
+      ? `이 작업을 할 권한이 없어졌어요. ${permissionLabel('fulfillment.supplier.delivery_confirm')} 권한을 확인해 주세요.`
+      : failure?.status !== null &&
+          failure?.status !== undefined &&
+          failure.status >= 400 &&
+          failure.status < 500
+        ? failure.message
+        : '처리 결과를 확인하지 못했습니다. 같은 근거로 다시 시도해 주세요.';
   const attempt = [...shipment.dispatchAttempts].sort(
     (a, b) => b.attemptNo - a.attemptNo
   )[0];
@@ -55,20 +67,26 @@ export function SupplierDeliveryConfirmation({
             disabled={!evidence.trim() || mutation.isPending}
             onClick={() => {
               key.current ??= crypto.randomUUID();
-              mutation.mutate({
-                shipmentId: shipment.id,
-                evidence: evidence.trim(),
-                idempotencyKey: key.current,
-              });
+              mutation.mutate(
+                {
+                  shipmentId: shipment.id,
+                  evidence: evidence.trim(),
+                  idempotencyKey: key.current,
+                },
+                {
+                  onError: (error) => {
+                    const status = parseServerError(error).status;
+                    if (status !== null && status >= 400 && status < 500) {
+                      key.current = null;
+                    }
+                  },
+                }
+              );
             }}
           >
             {mutation.isPending ? '확인 중…' : '배송 확인'}
           </Button>
-          {mutation.isError && (
-            <p role="alert">
-              처리 결과를 확인하지 못했습니다. 같은 근거로 다시 시도해 주세요.
-            </p>
-          )}
+          {mutation.isError && <p role="alert">{failureMessage}</p>}
           {mutation.data && (
             <p role="status">
               {mutation.data.result === 'already_confirmed'
