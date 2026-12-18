@@ -1,0 +1,539 @@
+import { useRef, useState, type KeyboardEvent } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useWarehouse } from '../app/warehouse-context';
+import { useApiClient } from '../core/data/ApiClientProvider';
+import { useSimpleInbound } from '../domains/inbound/mutations';
+import { useAdjustStock } from '../domains/inventory/useAdjustStock';
+import { useSkuByBarcode } from '../domains/inventory/useSkuByBarcode';
+import { useSystemLocations } from '../domains/inventory/useSkuDetail';
+import type { SkuWarehouseStock } from '../domains/inventory/types';
+import {
+  StockError,
+  pickAdjustLocation,
+  stockErrorText,
+  useStockGroups,
+} from './api';
+import { UNSUPPORTED } from './StockMenus';
+import { useEscape } from './StockWindow';
+import type { StockGroup, StockSku } from './types';
+
+const count = (n: number) => n.toLocaleString('ko-KR');
+const digits = (v: string) => v.replace(/[^0-9]/g, '');
+const today = () =>
+  new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' });
+
+interface Line {
+  skuId: string;
+  name: string;
+  quantity: number;
+  memo: string;
+}
+
+export function IoDialog({
+  mode,
+  group: initial,
+  onClose,
+  onHistory,
+  onGoLog,
+}: {
+  mode: 'in' | 'out';
+  group?: StockGroup;
+  onClose(): void;
+  onHistory(group: StockGroup, sku: StockSku): void;
+  onGoLog(): void;
+}) {
+  const io = mode === 'out' ? '출고' : '입고';
+  const api = useApiClient();
+  const qc = useQueryClient();
+  const { warehouseId, warehouseName } = useWarehouse();
+  const system = useSystemLocations(warehouseId);
+  const inbound = useSimpleInbound();
+  const adjust = useAdjustStock();
+  const byBarcode = useSkuByBarcode();
+  const [tab, setTab] = useState<'each' | 'bar'>('each');
+  const [group, setGroup] = useState(initial);
+  const [find, setFind] = useState('');
+  const [asked, setAsked] = useState<string | null>(null);
+  const [qty, setQty] = useState<Record<string, string>>({});
+  const [memo, setMemo] = useState('');
+  const [barQty, setBarQty] = useState('1');
+  const [bar, setBar] = useState('');
+  const [msg, setMsg] = useState('');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const inputs = useRef<Array<HTMLInputElement | null>>([]);
+
+  useEscape(onClose);
+
+  const found = useStockGroups(
+    asked && warehouseId
+      ? { warehouseId, search: asked, queue: [], page: 1, limit: 20 }
+      : null
+  );
+  const live = useStockGroups(
+    group && warehouseId
+      ? { warehouseId, search: group.groupName, queue: [], page: 1, limit: 20 }
+      : null
+  );
+  const shown =
+    live.data?.data.find(
+      (g) => g.groupId === group?.groupId && g.groupName === group?.groupName
+    ) ?? group;
+
+  const fail = (text: string) => {
+    setErr(text);
+    setMsg('');
+  };
+
+  const write = async (lines: Line[]) => {
+    if (!warehouseId) return;
+
+    if (mode === 'in') {
+      await inbound.mutateAsync({
+        warehouseId,
+        items: lines.map((l) => ({
+          skuId: l.skuId,
+          quantity: l.quantity,
+          ...(l.memo && { memo: l.memo }),
+        })),
+        idempotencyKey: crypto.randomUUID(),
+      });
+    } else {
+      const baseId = system.data?.items.find(
+        (l) => l.systemRole === 'inbound_default'
+      )?.id;
+      const planned = [];
+
+      for (const l of lines) {
+        const stock = await api.request<SkuWarehouseStock>({
+          path: `/inventory/stocks/sku/${encodeURIComponent(l.skuId)}/warehouse/${encodeURIComponent(warehouseId)}`,
+        });
+        const onHand = stock.details
+          .filter((d) => d.stockState === 'ON_HAND')
+          .reduce((t, d) => t + d.quantity, 0);
+        const at = pickAdjustLocation(stock.details, baseId);
+
+        if (l.quantity > onHand)
+          throw new StockError(`${l.name} 재고가 ${count(onHand)}개뿐이에요`);
+        if ('error' in at) throw new StockError(`${l.name}: ${at.error}`);
+        planned.push({ l, locationId: at.locationId });
+      }
+
+      for (const { l, locationId } of planned)
+        await adjust.mutateAsync({
+          skuId: l.skuId,
+          warehouseId,
+          locationId,
+          delta: -l.quantity,
+          reason: l.memo ? `출고 · ${l.memo}` : '출고',
+          idempotencyKey: crypto.randomUUID(),
+        });
+    }
+    void qc.invalidateQueries({ queryKey: ['stock-groups'] });
+    setErr('');
+    setMsg(
+      `${lines.map((l) => `${l.name} ${count(l.quantity)}개`).join(', ')} ${io}했어요`
+    );
+  };
+
+  const run = async (go: () => Promise<void>) => {
+    if (busy) return;
+
+    setBusy(true);
+    try {
+      await go();
+    } catch (e) {
+      fail(stockErrorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const save = () =>
+    run(async () => {
+      if (!shown) return;
+
+      const typed = shown.skus.filter((s) => Number(qty[s.skuId] || 0) > 0);
+
+      if (!typed.length) return fail(`${io}수량을 넣어 주세요`);
+      if (typed.some((s) => (qty[s.skuId] ?? '').length >= 8))
+        return fail('수량칸에 바코드가 찍혔어요. 수량을 다시 넣어 주세요');
+
+      await write(
+        typed.map((s) => ({
+          skuId: s.skuId,
+          name: s.skuName,
+          quantity: Number(qty[s.skuId]),
+          memo: memo.trim(),
+        }))
+      );
+      setQty({});
+    });
+
+  const scan = () =>
+    run(async () => {
+      const code = bar.trim();
+      setBar('');
+
+      if (!code) return;
+
+      const n = Number(barQty);
+
+      if (!(n > 0)) return fail('수량을 넣어 주세요');
+
+      const [hit] = await byBarcode.mutateAsync(code);
+
+      if (!hit) return fail(`등록되지 않은 바코드예요 ${code}`);
+
+      await write([
+        { skuId: hit.id, name: hit.name, quantity: n, memo: memo.trim() },
+      ]);
+    });
+
+  const enter = (go: () => void) => (e: KeyboardEvent) => {
+    if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+
+    e.preventDefault();
+    go();
+  };
+
+  const move = (i: number) => (e: KeyboardEvent) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      inputs.current[i + (e.key === 'ArrowDown' ? 1 : -1)]?.focus();
+    } else enter(() => void save())(e);
+  };
+
+  const tabCls = (on: boolean) => (on ? 'tab on' : 'tab');
+
+  return (
+    <div className="dim">
+      <section
+        className="popbox"
+        role="dialog"
+        aria-modal="true"
+        aria-label={`상품 ${io}`}
+      >
+        <div className="pophead">
+          <h2>상품 {io}</h2>
+          <button type="button" className="btn" onClick={onClose}>
+            닫기 <span className="kbd">Esc</span>
+          </button>
+        </div>
+        <div className="tabs" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'each'}
+            className={tabCls(tab === 'each')}
+            onClick={() => setTab('each')}
+          >
+            개별{io}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'bar'}
+            className={tabCls(tab === 'bar')}
+            onClick={() => setTab('bar')}
+          >
+            바코드{io}
+          </button>
+        </div>
+        <section className="card">
+          {tab === 'each' && (
+            <>
+              <div className="frow">
+                <div className="fl">상품명</div>
+                <div className="fc">
+                  <input
+                    className="field"
+                    style={{ width: 380 }}
+                    aria-label="상품명"
+                    placeholder="상품명을 넣고 Enter"
+                    value={find}
+                    onChange={(e) => setFind(e.target.value)}
+                    onKeyDown={enter(() => setAsked(find.trim()))}
+                  />
+                  <button
+                    type="button"
+                    className="btn dark"
+                    onClick={() => setAsked(find.trim())}
+                  >
+                    상품검색
+                  </button>
+                </div>
+              </div>
+              {asked && found.data && (
+                <div className="frow">
+                  <div className="fl">검색 결과</div>
+                  <div className="fc">
+                    {found.data.data.length === 0 && (
+                      <span className="lbl">찾는 상품이 없어요</span>
+                    )}
+                    {found.data.data.map((g) => (
+                      <button
+                        key={g.groupId ?? g.groupName}
+                        type="button"
+                        className="btn sm"
+                        onClick={() => {
+                          setGroup(g);
+                          setAsked(null);
+                          setQty({});
+                        }}
+                      >
+                        {g.groupName}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+          <div className="frow">
+            <div className="fl">{io}일자</div>
+            <div className="fc">
+              <input
+                className="field"
+                style={{ width: 112 }}
+                aria-label="작업일자"
+                value={today()}
+                readOnly
+              />
+              <select
+                className="sel"
+                aria-label="작업구분"
+                disabled
+                title={UNSUPPORTED}
+              >
+                <option>정상</option>
+              </select>
+              <select
+                className="sel"
+                aria-label="창고"
+                disabled
+                title="지금 창고에서만 작업해요"
+              >
+                <option>{warehouseName}</option>
+              </select>
+              <select
+                className="sel"
+                aria-label="차수"
+                disabled
+                title={UNSUPPORTED}
+              >
+                <option>1차</option>
+              </select>
+              <label className="chk" style={{ marginLeft: 10 }}>
+                <input
+                  type="checkbox"
+                  aria-label="바코드 인쇄대기 추가"
+                  disabled
+                  title={UNSUPPORTED}
+                />
+                바코드 인쇄대기 추가
+              </label>
+            </div>
+          </div>
+          <div className="frow">
+            <div className="fl">작업메모</div>
+            <div className="fc">
+              <input
+                className="field"
+                style={{ width: 380 }}
+                aria-label="작업메모"
+                value={memo}
+                onChange={(e) => setMemo(e.target.value)}
+              />
+              <span className="lbl" style={{ marginLeft: 10 }}>
+                작업처리여부
+              </span>
+              <select
+                className="sel"
+                aria-label="작업처리여부"
+                disabled
+                title={UNSUPPORTED}
+              >
+                <option>미지정</option>
+              </select>
+            </div>
+          </div>
+          {tab === 'bar' && (
+            <>
+              <div className="frow">
+                <div className="fl">{io}수량</div>
+                <div className="fc">
+                  <input
+                    className="qty"
+                    aria-label="수량"
+                    inputMode="numeric"
+                    value={barQty}
+                    onChange={(e) => setBarQty(digits(e.target.value))}
+                  />
+                  <span className="lbl">찍을 때마다 이 수량만큼 {io}돼요</span>
+                </div>
+              </div>
+              <div className="frow">
+                <div className="fl">바코드 번호</div>
+                <div className="fc">
+                  <input
+                    className="field"
+                    style={{ width: 380 }}
+                    aria-label="바코드 번호"
+                    placeholder="상품 바코드를 찍어 주세요"
+                    autoFocus
+                    value={bar}
+                    onChange={(e) => setBar(e.target.value)}
+                    onKeyDown={enter(() => void scan())}
+                  />
+                </div>
+              </div>
+            </>
+          )}
+        </section>
+        {err && (
+          <div className="errline" role="alert">
+            {err}
+          </div>
+        )}
+        {msg && (
+          <div className="msg" role="status">
+            <span className="dotg" />
+            {msg}
+            <button type="button" className="btn sm" onClick={onClose}>
+              목록 보기
+            </button>
+            <button type="button" className="btn sm" onClick={onGoLog}>
+              입출고 목록 보기
+            </button>
+          </div>
+        )}
+        {tab === 'each' && (
+          <>
+            <div className="pline">
+              <span className="lbl">상품명</span>
+              <b>{shown?.groupName ?? '-'}</b>
+              <span className="lbl" style={{ marginLeft: 14 }}>
+                공급처명
+              </span>
+              <span>-</span>
+              <span className="lbl" style={{ marginLeft: 14 }}>
+                상품설명
+              </span>
+              <span>-</span>
+            </div>
+            <section className="card grow1">
+              {shown ? (
+                <>
+                  <table>
+                    <thead>
+                      <tr>
+                        <th scope="col" style={{ width: '14%' }}>
+                          바코드번호
+                        </th>
+                        <th scope="col" style={{ width: '11%' }}>
+                          위치
+                        </th>
+                        <th scope="col" style={{ width: '21%' }}>
+                          옵션이름
+                        </th>
+                        <th scope="col" className="n" style={{ width: '10%' }}>
+                          원가
+                        </th>
+                        <th scope="col" className="n" style={{ width: '12%' }}>
+                          창고별현재재고
+                        </th>
+                        <th scope="col" className="n" style={{ width: '10%' }}>
+                          현재재고
+                        </th>
+                        <th scope="col" className="n" style={{ width: '12%' }}>
+                          {io}수량
+                        </th>
+                        <th scope="col" className="n" style={{ width: '10%' }}>
+                          {io} 후
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {shown.skus.map((s, i) => {
+                        const n = Number(qty[s.skuId] || 0);
+
+                        return (
+                          <tr key={s.skuId}>
+                            <td className="code">{s.skuCode}</td>
+                            <td className="loc">{s.shelfPosition ?? '-'}</td>
+                            <td>
+                              <span className="pname">{s.skuName}</span>{' '}
+                              <button
+                                type="button"
+                                className="tl"
+                                onClick={() => onHistory(shown, s)}
+                              >
+                                내역
+                              </button>
+                            </td>
+                            <td className="n">-</td>
+                            <td className="n">{count(s.onHandQuantity)} 개</td>
+                            <td className="n">{count(s.onHandQuantity)} 개</td>
+                            <td className="n">
+                              <input
+                                ref={(el) => {
+                                  inputs.current[i] = el;
+                                }}
+                                className="qty"
+                                inputMode="numeric"
+                                placeholder="0"
+                                aria-label={`${s.skuName} ${io}수량`}
+                                value={qty[s.skuId] ?? ''}
+                                onChange={(e) =>
+                                  setQty({
+                                    ...qty,
+                                    [s.skuId]: digits(e.target.value),
+                                  })
+                                }
+                                onKeyDown={move(i)}
+                              />
+                            </td>
+                            <td className="n" style={{ fontWeight: 600 }}>
+                              {n
+                                ? count(
+                                    s.onHandQuantity + (mode === 'out' ? -n : n)
+                                  )
+                                : '-'}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      gap: 8,
+                      padding: 20,
+                    }}
+                  >
+                    <button
+                      type="button"
+                      className="btn lg dark"
+                      style={{ minWidth: 180, justifyContent: 'center' }}
+                      disabled={busy}
+                      onClick={() => void save()}
+                    >
+                      {io}하기
+                    </button>
+                    <span className="lbl">↑↓ 옵션 이동 · Enter {io}</span>
+                  </div>
+                </>
+              ) : (
+                <div className="empty">상품명을 검색해 주세요</div>
+              )}
+            </section>
+          </>
+        )}
+      </section>
+    </div>
+  );
+}

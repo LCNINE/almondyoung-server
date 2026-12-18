@@ -1,19 +1,29 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 
-/** 창이 떠 있는 동안 Esc 는 화면을 떠나지 않고 창만 닫는다. */
+const stack: Array<{ current: () => void }> = [];
+
+const closeTop = (event: KeyboardEvent) => {
+  if (event.key !== 'Escape' || !stack.length) return;
+
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  stack.at(-1)!.current();
+};
+
+/** 창이 떠 있는 동안 Esc 는 화면을 떠나지 않고 맨 위 창만 닫는다. */
 export function useEscape(onClose: () => void) {
+  const latest = useRef(onClose);
+  latest.current = onClose;
+
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
+    if (!stack.length) window.addEventListener('keydown', closeTop, true);
+    stack.push(latest);
 
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      onClose();
+    return () => {
+      stack.splice(stack.indexOf(latest), 1);
+      if (!stack.length) window.removeEventListener('keydown', closeTop, true);
     };
-    window.addEventListener('keydown', onKey, true);
-
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [onClose]);
+  }, []);
 }
 
 export function StockWindow({

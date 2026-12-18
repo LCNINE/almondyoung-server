@@ -260,7 +260,11 @@ const stockRoute = createRoute({
   validateSearch: (search: Record<string, unknown>): { io?: 'in' | 'out' } => ({
     io: search.io === 'in' || search.io === 'out' ? search.io : undefined,
   }),
-  component: () => <StockListPage />,
+  component: function StockRoute() {
+    const { io } = stockRoute.useSearch();
+
+    return <StockListPage key={io ?? 'list'} initialIo={io} />;
+  },
 });
 const stockLogRoute = createRoute({
   getParentRoute: () => authedRoute,

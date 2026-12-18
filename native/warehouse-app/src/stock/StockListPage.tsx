@@ -5,6 +5,7 @@ import { localStoragePrefs, type DevicePrefs } from '../core/data/devicePrefs';
 import { errorMessage } from '../core/data/errorMessage';
 import { useStockGroups } from './api';
 import { AdjustDialog } from './AdjustDialog';
+import { IoDialog } from './IoDialog';
 import { OptionHistoryDialog } from './OptionHistoryDialog';
 import { pageButtons } from './pager';
 import { StockLayout } from './StockLayout';
@@ -96,14 +97,15 @@ function readSaved(prefs: DevicePrefs): Saved[] {
 
 export type StockDialog =
   | { kind: 'adjust'; group: StockGroup }
-  | { kind: 'io'; mode: 'in' | 'out'; group?: StockGroup }
   | { kind: 'history'; group: StockGroup; sku: StockSku }
   | { kind: 'print' };
 
 export function StockListPage({
   prefs = localStoragePrefs,
+  initialIo,
 }: {
   prefs?: DevicePrefs;
+  initialIo?: 'in' | 'out';
 }) {
   const navigate = useNavigate();
   const { warehouseId } = useWarehouse();
@@ -122,6 +124,10 @@ export function StockListPage({
   );
   const [dialog, setDialog] = useState<StockDialog | null>(null);
   const [msg, setMsg] = useState('');
+  const [io, setIo] = useState<{
+    mode: 'in' | 'out';
+    group?: StockGroup;
+  } | null>(() => (initialIo ? { mode: initialIo } : null));
 
   const groups = useStockGroups(
     warehouseId
@@ -209,17 +215,13 @@ export function StockListPage({
 
   const actions = {
     adjust: (group: StockGroup) => setDialog({ kind: 'adjust', group }),
-    io: (group: StockGroup, mode: 'in' | 'out') =>
-      setDialog({ kind: 'io', mode, group }),
+    io: (group: StockGroup, mode: 'in' | 'out') => setIo({ mode, group }),
     history: (group: StockGroup, sku: StockSku) =>
       setDialog({ kind: 'history', group, sku }),
   };
 
   return (
-    <StockLayout
-      page="list"
-      onOpenIo={(mode) => setDialog({ kind: 'io', mode })}
-    >
+    <StockLayout page="list" io={io?.mode} onOpenIo={(mode) => setIo({ mode })}>
       <div className="shead" onKeyDown={closeMenuKey}>
         <h2>
           <i aria-hidden="true" />
@@ -524,6 +526,15 @@ export function StockListPage({
             setDialog(null);
             setMsg(text);
           }}
+        />
+      )}
+      {io && (
+        <IoDialog
+          mode={io.mode}
+          group={io.group}
+          onClose={() => setIo(null)}
+          onHistory={(group, sku) => setDialog({ kind: 'history', group, sku })}
+          onGoLog={() => void navigate({ to: '/stock/log' })}
         />
       )}
       {dialog?.kind === 'history' && (
