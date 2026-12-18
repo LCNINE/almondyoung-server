@@ -104,6 +104,7 @@ function Ship({
   const inputRef = useRef<HTMLInputElement>(null);
   const handle = useRef<ShipBoxHandle | null>(null);
   const busy = useRef(false);
+  const commandBusy = useRef(false);
   const seq = useRef(0);
 
   const say = useCallback(
@@ -284,14 +285,17 @@ function Ship({
 
   const changeMode = (next: ShipMode) => {
     if (next === mode) return;
+    if (busy.current || commandBusy.current) return fail(LOOKING_UP);
 
     const work = handle.current;
     if (next !== 'ship' && openedRef.current?.status === 'inspect' && work) {
-      if (!work.idle() || scanned > 0) return fail(work.blockedMessage());
+      if (!work.idle()) return fail(work.blockedMessage());
 
-      openedRef.current = null;
-      handle.current = null;
-      setOpened(null);
+      if (scanned === 0) {
+        openedRef.current = null;
+        handle.current = null;
+        setOpened(null);
+      }
     }
 
     setAlert(null);
@@ -455,6 +459,7 @@ function Ship({
             key={mode}
             command={mode}
             warehouseId={warehouseId}
+            busy={commandBusy}
             onSay={say}
           />
         )}
@@ -474,28 +479,30 @@ function Ship({
         </p>
       ) : null}
 
-      {mode !== 'ship' ? null : opened ? (
-        <ShipBox
-          key={`${opened.box.shipmentId}:${opened.seq}`}
-          box={opened.box}
-          status={opened.status}
-          seq={opened.seq}
-          autoForce={autoForce}
-          canAutoForce={canAutoForce}
-          eventsFor={eventsFor}
-          onHandle={onHandle}
-          onScanned={setScanned}
-        />
-      ) : (
-        <>
-          <ShipInfo status="ready" />
-          <ShipTables
-            rows={[]}
-            totals={{ scanned: 0, ordered: 0 }}
-            current={null}
+      <div hidden={mode !== 'ship'}>
+        {opened ? (
+          <ShipBox
+            key={`${opened.box.shipmentId}:${opened.seq}`}
+            box={opened.box}
+            status={opened.status}
+            seq={opened.seq}
+            autoForce={autoForce}
+            canAutoForce={canAutoForce}
+            eventsFor={eventsFor}
+            onHandle={onHandle}
+            onScanned={setScanned}
           />
-        </>
-      )}
+        ) : (
+          <>
+            <ShipInfo status="ready" />
+            <ShipTables
+              rows={[]}
+              totals={{ scanned: 0, ordered: 0 }}
+              current={null}
+            />
+          </>
+        )}
+      </div>
     </div>
   );
 }
