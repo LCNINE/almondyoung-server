@@ -14,7 +14,7 @@ import {
   createRoute,
   createRouter,
 } from '@tanstack/react-router';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SessionProvider } from '../app/session-context';
 import { WarehouseProvider } from '../app/warehouse-context';
 import type { Session } from '../core/auth/session';
@@ -37,7 +37,16 @@ import {
   stationPrefs,
 } from '../station/outbound/__fixtures__/renderStation';
 import { ShipScreen } from './ShipScreen';
-import { AUTO_FORCE_KEY } from './voice';
+import { AUTO_FORCE_KEY, speak } from './voice';
+
+vi.mock('./voice', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./voice')>()),
+  speak: vi.fn(() => true),
+}));
+
+beforeEach(() => vi.mocked(speak).mockClear());
+
+const spoken = () => vi.mocked(speak).mock.calls.map(([word]) => word);
 
 const session: Session = {
   bootstrap: async () => {},
@@ -180,6 +189,17 @@ describe('1. 발송 — 송장을 찍고 상품을 찍어 내보낸다', () => {
     scan('8809999');
     expect(await screen.findByRole('alert')).toHaveTextContent('8809999');
     expect(progress()).toHaveTextContent('0 / 4');
+  });
+
+  it('같은 상품을 더 찍어야 할 때만 하나 더라고 말한다', async () => {
+    await setup();
+    await openBox('421033881907', '4210-3388-1907');
+    scan('8801002');
+    await waitFor(() => expect(progress()).toHaveTextContent('1 / 4'));
+    expect(spoken()).toEqual(['준비', '하나 더']);
+    scan('8801001');
+    await waitFor(() => expect(progress()).toHaveTextContent('2 / 4'));
+    expect(spoken()).toEqual(['준비', '하나 더']);
   });
 
   it('강제출고(F10)는 남은 수량을 채워 바로 출고한다', async () => {
