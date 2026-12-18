@@ -306,6 +306,9 @@ export class StockProjectionReader {
         .limit(1);
       const supplierName =
         sort === 'supplier_asc' ? sql<string | null>`(${skuSupplierName})` : sql<string | null>`null::text`;
+      const onSale = saleStatus
+        ? sql<boolean>`${inArray(skus.id, this.activeProductSkuIds(trx))}`
+        : sql<boolean>`null::boolean`;
       const barcode =
         optionSort === 'barcode_asc' || optionSort === 'barcode_desc'
           ? sql<string | null>`(${skuPrimaryBarcode})`
@@ -340,7 +343,7 @@ export class StockProjectionReader {
             matchesFilters: sql<boolean>`${and(...matches) ?? sql`true`}`.as('matches_filters'),
             matchesKeyword: sql<boolean>`${keywordMatch ?? sql`true`}`.as('matches_keyword'),
             matchesKeyword2: sql<boolean>`${keywordMatch2 ?? sql`true`}`.as('matches_keyword2'),
-            onSale: sql<boolean>`${inArray(skus.id, this.activeProductSkuIds(trx))}`.as('on_sale'),
+            onSale: onSale.as('on_sale'),
             matchesRestock: sql<boolean>`${restockMatch ?? sql`true`}`.as('matches_restock'),
             skuCreatedAt: sql<Date>`${skus.createdAt}`.as('sku_created_at'),
             supplierName: supplierName.as('supplier_name'),
