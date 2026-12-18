@@ -124,6 +124,18 @@ const reviewedDataMigrations = [
     folderMillis: 1797382793384,
     hash: '30f7afe0f63ea7b3fa6f657d58231f30761db8739bcacf824488a9f38ab3983f',
   },
+  // 빈 공급처 배송확인 기록 표(FK 둘·고유 인덱스 하나)와 반품의 nullable 목적지 창고 칸(FK 하나)만 추가한다.
+  // 기존 행·컬럼·제약은 바꾸지 않고, 옛 Core 는 새 표와 칸을 읽지 않는다. FK 의 ON DELETE/ON UPDATE 가
+  // 보수 정책에 걸린다. 새 칸 FK 검증은 customer_returns 를 한 번 훑지만 값이 전부 NULL 이고, FK 들은
+  // shipments·dispatch_attempts·warehouses·customer_returns 에 SHARE ROW EXCLUSIVE 를 잠깐 잡는다.
+  // 잠금은 배포기의 제한 시간을 따른다. 운영 Core 의 이 SQL 해시만 검토한다.
+  {
+    stage: 'live',
+    deployment: 'lcnine-services',
+    service: 'core',
+    folderMillis: 1797566151613,
+    hash: 'c953c82bd44b5ada1c08653e69feee6b737a2a4457be88d3af2583b9af5e6b09',
+  },
 ];
 
 export class MigrationReviewRequiredError extends Error {
