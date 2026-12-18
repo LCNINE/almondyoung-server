@@ -98,8 +98,9 @@ describe('2-① 재고 현황 목록', () => {
     renderStock(reply());
     await screen.findByText('화이트');
 
-    expect(screen.getByRole('option', { name: '바코드번호' })).toBeDisabled();
-    expect(screen.getByRole('option', { name: '상품명' })).not.toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: '검색 기준' }));
+    expect(screen.getByRole('option', { name: /바코드번호/ })).toBeDisabled();
+    expect(screen.getByRole('option', { name: /상품명/ })).not.toBeDisabled();
     expect(screen.getByLabelText('옵션 검색')).toBeDisabled();
     expect(
       screen.getByRole('button', { name: '+ 키워드 검색 추가' })

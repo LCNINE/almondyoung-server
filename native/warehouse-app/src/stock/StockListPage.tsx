@@ -1,3 +1,4 @@
+import { Select } from '../core/design/Select';
 import { useEffect, useState, type KeyboardEvent } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { useWarehouse } from '../app/warehouse-context';
@@ -367,18 +368,17 @@ export function StockListPage({
           <div className="fl">통합검색</div>
           <div className="fstack">
             <div className="fc">
-              <select
-                className="sel how"
-                aria-label="검색 기준"
+              <Select
+                label="검색 기준"
+                className="w-[140px]"
                 value={how}
-                onChange={(e) => setHow(e.target.value)}
-              >
-                {HOWS.map((name) => (
-                  <option key={name} disabled={!SERVER_HOWS.includes(name)}>
-                    {name}
-                  </option>
-                ))}
-              </select>
+                options={HOWS.map((name) => ({
+                  value: name,
+                  name,
+                  disabled: !SERVER_HOWS.includes(name),
+                }))}
+                onChange={setHow}
+              />
               <input
                 className="field grow"
                 aria-label="검색어"
@@ -683,9 +683,14 @@ export function StockListPage({
 
 function ExtSelect({ label }: { label: string }) {
   return (
-    <select className="sel" aria-label={label} disabled title={UNSUPPORTED}>
-      <option>{label}</option>
-    </select>
+    <Select
+      label={label}
+      value={label}
+      options={[label]}
+      onChange={() => {}}
+      disabled
+      title={UNSUPPORTED}
+    />
   );
 }
 

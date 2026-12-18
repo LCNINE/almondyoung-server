@@ -1,3 +1,4 @@
+import { Select } from '../core/design/Select';
 import { StockLayout } from './StockLayout';
 import { UNSUPPORTED } from './StockMenus';
 
@@ -47,14 +48,14 @@ export function StockLogPage() {
         <div className="frow">
           <div className="fl">구분</div>
           <div className="fc">
-            <select
-              className="sel"
-              aria-label="구분"
+            <Select
+              label="구분"
+              value="전체"
+              options={['전체']}
+              onChange={() => {}}
               disabled
               title={UNSUPPORTED}
-            >
-              <option>전체</option>
-            </select>
+            />
             <input
               className="field"
               style={{ width: 380 }}
