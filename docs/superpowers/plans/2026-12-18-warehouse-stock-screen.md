@@ -168,8 +168,8 @@
 - 접근성: 버튼 `aria-haspopup="listbox"`·`aria-expanded`, 목록 `role="listbox"`, 항목 `role="option"`·`aria-selected`, ↑↓·Enter 로 고른다.
 - `disabled` 면 회색 + `title`(지원 안 하는 칸은 지금처럼 `아직 지원하지 않아요`).
 
-- [ ] **Step 1: 실패하는 테스트** — 누르면 목록이 열리고 지금 값에 ✓; 항목을 누르면 `onChange` 한 번 + 닫힘; 바깥 mousedown·Esc 로 닫힘; ↓↓ Enter 로 세 번째 고름; `disabled` 면 안 열림. 가드: `<select` 를 `core/design/Select.tsx` 밖에서 쓰면 실패(`pager.gate.test.ts` 와 같은 방식).
-- [ ] **Step 2:** FAIL
-- [ ] **Step 3:** `Select` 구현, `WarehouseMenu` 를 Select 로 바꾸고 기존 `<select>` 를 전부 Select 로 바꾼다. 기존 화면 동작(고른 값·저장값)은 그대로.
-- [ ] **Step 4:** PASS + `npx tsc -b` + `npx vitest run --maxWorkers=2 src/core/design src/stock src/ship src/domains/inbound src/core/hardware`
-- [ ] **Step 5:** 커밋 `[warehouse-app] 셀렉터를 공용 컴포넌트로 묶어 모든 화면을 발송 화면 창고 선택 모양으로 맞추고, 기본 셀렉트를 쓰면 검사가 막는다`
+- [x] **Step 1: 실패하는 테스트** — 누르면 목록이 열리고 지금 값에 ✓; 항목을 누르면 `onChange` 한 번 + 닫힘; 바깥 mousedown·Esc 로 닫힘; ↓↓ Enter 로 세 번째 고름; `disabled` 면 안 열림. 가드: `<select` 를 `core/design/Select.tsx` 밖에서 쓰면 실패(`pager.gate.test.ts` 와 같은 방식).
+- [x] **Step 2:** FAIL
+- [x] **Step 3:** `Select` 구현, `WarehouseMenu` 를 Select 로 바꾸고 기존 `<select>` 를 전부 Select 로 바꾼다. 기존 화면 동작(고른 값·저장값)은 그대로.
+- [x] **Step 4:** PASS + `npx tsc -b` + `npx vitest run --maxWorkers=2 src/core/design src/stock src/ship src/domains/inbound src/core/hardware`
+- [x] **Step 5:** 커밋 `[warehouse-app] 셀렉터를 공용 컴포넌트로 묶어 모든 화면을 발송 화면 창고 선택 모양으로 맞추고, 기본 셀렉트를 쓰면 검사가 막는다`
