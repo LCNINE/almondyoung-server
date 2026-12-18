@@ -75,9 +75,7 @@ export function WaybillCommandPanel({
         }}
       >
         <label className="flex items-center gap-2">
-          <span className="text-[15px] font-semibold text-[#ff3b30]">
-            {copy.label}
-          </span>
+          <span className="text-[15px] font-semibold">{copy.label}</span>
           <input
             aria-label={copy.label}
             className="ship-field"
@@ -88,14 +86,14 @@ export function WaybillCommandPanel({
             onChange={(event) => setInput(event.target.value)}
           />
         </label>
-        <button type="submit" className="ship-btn ship-btn-lg">
+        <button type="submit" className="ship-btn">
           확인
         </button>
       </form>
       <div
         role="status"
         aria-label="결과"
-        className="flex flex-col gap-1 text-[15px]"
+        className="flex flex-col gap-1 border-b border-[#e5e5ea] pb-2.5 text-[15px]"
       >
         {outcome.kind === 'waiting' ? (
           <span className="font-semibold text-[#ff3b30]">대기중</span>
