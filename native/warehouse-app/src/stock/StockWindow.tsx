@@ -1,6 +1,21 @@
 import { useEffect, type ReactNode } from 'react';
 
-/** 목록 위에 뜨는 창. Esc 로 닫는다. */
+/** 창이 떠 있는 동안 Esc 는 화면을 떠나지 않고 창만 닫는다. */
+export function useEscape(onClose: () => void) {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      onClose();
+    };
+    window.addEventListener('keydown', onKey, true);
+
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [onClose]);
+}
+
 export function StockWindow({
   title,
   size = 'w2',
@@ -18,18 +33,7 @@ export function StockWindow({
   onClose(): void;
   children?: ReactNode;
 }) {
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      onClose();
-    };
-    window.addEventListener('keydown', onKey, true);
-
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [onClose]);
+  useEscape(onClose);
 
   return (
     <div className="dim">

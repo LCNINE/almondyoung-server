@@ -673,10 +673,9 @@
   }
   .stock-app .so {
     display: grid;
-    grid-template-columns: 28px minmax(
-        0,
-        1fr
-      ) 70px 58px 58px 56px 72px 68px 80px;
+    grid-template-columns:
+      28px minmax(0, 1fr)
+      70px 58px 58px 56px 72px 68px 80px;
     gap: 4px;
     align-items: center;
     font-size: 13px;

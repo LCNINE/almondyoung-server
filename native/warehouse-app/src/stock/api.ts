@@ -1,11 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useApiClient } from '../core/data/ApiClientProvider';
+import { errorMessage } from '../core/data/errorMessage';
 import type {
   StockDetailRow,
   StockGroupsPage,
   StockGroupsQuery,
   UnshippedOrder,
 } from './types';
+
+/** 화면에 그대로 보여 줄 문구를 담은 오류. */
+export class StockError extends Error {}
+
+export const stockErrorText = (err: unknown) =>
+  err instanceof StockError ? err.message : errorMessage(err);
 
 export function stockGroupsPath(q: StockGroupsQuery): string {
   const params = new URLSearchParams({ warehouseId: q.warehouseId });

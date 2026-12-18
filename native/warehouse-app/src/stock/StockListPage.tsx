@@ -1,8 +1,11 @@
 import { useState, type KeyboardEvent } from 'react';
+import { useNavigate } from '@tanstack/react-router';
 import { useWarehouse } from '../app/warehouse-context';
 import { localStoragePrefs, type DevicePrefs } from '../core/data/devicePrefs';
 import { errorMessage } from '../core/data/errorMessage';
 import { useStockGroups } from './api';
+import { AdjustDialog } from './AdjustDialog';
+import { OptionHistoryDialog } from './OptionHistoryDialog';
 import { pageButtons } from './pager';
 import { StockLayout } from './StockLayout';
 import { Chevron, Menu, Off, UNSUPPORTED, type MenuItem } from './StockMenus';
@@ -102,6 +105,7 @@ export function StockListPage({
 }: {
   prefs?: DevicePrefs;
 }) {
+  const navigate = useNavigate();
   const { warehouseId } = useWarehouse();
   const [how, setHow] = useState('통합검색');
   const [q, setQ] = useState('');
@@ -116,7 +120,8 @@ export function StockListPage({
   const [saving, setSaving] = useState<{ name: string; error: string } | null>(
     null
   );
-  const [, setDialog] = useState<StockDialog | null>(null);
+  const [dialog, setDialog] = useState<StockDialog | null>(null);
+  const [msg, setMsg] = useState('');
 
   const groups = useStockGroups(
     warehouseId
@@ -410,6 +415,19 @@ export function StockListPage({
           </div>
         </div>
       </section>
+      {msg && (
+        <div className="msg" role="status">
+          <span className="dotg" />
+          {msg}
+          <button
+            type="button"
+            className="btn sm"
+            onClick={() => void navigate({ to: '/stock/log' })}
+          >
+            입출고 목록 보기
+          </button>
+        </div>
+      )}
       {menu && <div className="mback" onClick={() => setMenu('')} />}
       <div className="tools" onKeyDown={closeMenuKey}>
         <Off className="btn sm mbtn">합계수량, 합계금액 보기</Off>
@@ -498,6 +516,23 @@ export function StockListPage({
           ))}
         </div>
       </nav>
+      {dialog?.kind === 'adjust' && (
+        <AdjustDialog
+          group={dialog.group}
+          onClose={() => setDialog(null)}
+          onDone={(text) => {
+            setDialog(null);
+            setMsg(text);
+          }}
+        />
+      )}
+      {dialog?.kind === 'history' && (
+        <OptionHistoryDialog
+          group={dialog.group}
+          sku={dialog.sku}
+          onClose={() => setDialog(null)}
+        />
+      )}
       {saving && (
         <StockWindow
           title="검색조건저장"

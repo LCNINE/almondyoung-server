@@ -57,6 +57,10 @@ export interface UnshippedOrder {
   channelName: string | null;
   orderedAt: string;
   delayDays: number;
+  customerName: string | null;
+  remainingQuantity: number;
+  reservedQuantity: number;
+  canShip: boolean;
 }
 
 export type { StockDetailRow };
