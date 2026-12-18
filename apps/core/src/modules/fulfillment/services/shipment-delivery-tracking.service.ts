@@ -275,6 +275,32 @@ export class ShipmentDeliveryTrackingService {
     return persist(0);
   }
 
+  /** 공급처 배송확인 명령만 호출한다. 외부 추적 API의 공급처 409는 그대로 둔다. */
+  async recordSupplierConfirmation(
+    attempt: typeof wmsTables.dispatchAttempts.$inferSelect,
+    confirmationId: string,
+    confirmedAt: Date,
+    tx: DbTx,
+  ): Promise<void> {
+    const providerEventId = `manual:${confirmationId}`;
+    await tx.insert(wmsTables.shipmentTracking).values({
+      shipmentId: attempt.shipmentId,
+      dispatchAttemptId: attempt.id,
+      providerEventId,
+      status: 'delivered',
+      timestamp: confirmedAt,
+    });
+    await transitionShipments(tx, {
+      shipmentIds: [attempt.shipmentId],
+      from: ['shipped', 'in_transit'],
+      to: 'delivered',
+      at: confirmedAt,
+      stale: 'unreachable',
+    });
+    await this.purgeEntrancePassword(attempt.shipmentId, tx);
+    await this.emitDeliveredProjections(attempt, providerEventId, confirmedAt, tx);
+  }
+
   /** Operation/member precede the shared graph in the recall canonical order. */
   private async lockRecallOperationForLateEvidence(
     shipmentId: string,
