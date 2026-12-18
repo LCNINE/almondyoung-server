@@ -490,6 +490,10 @@ export function StockListPage({
                           setMenu('');
                           setForm(next);
                           setMore(next.search2 !== '');
+
+                          if (Object.values(next.ext).some(Boolean))
+                            setExt(true);
+
                           run({
                             terms: next,
                             filters: s.filters,

@@ -551,6 +551,39 @@ describe('2-① 재고 현황 목록', () => {
     ).toHaveTextContent('선택한 공급처');
   });
 
+  it('저장된 조건에 확장필터 값이 있으면 확장필터를 펼쳐 보여 준다', async () => {
+    const prefs = stationPrefs();
+    prefs.set(
+      'stock.savedSearches',
+      JSON.stringify([
+        {
+          name: '판매중만',
+          how: 'all',
+          q: '',
+          filters: [],
+          ext: { saleStatus: 'on_sale' },
+        },
+      ])
+    );
+    renderStock(reply(), { prefs });
+    await screen.findByText('화이트');
+    expect(screen.getByRole('button', { name: '확장필터' })).toHaveAttribute(
+      'aria-expanded',
+      'false'
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '저장된 조건' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: '판매중만' }));
+
+    expect(screen.getByRole('button', { name: '확장필터' })).toHaveAttribute(
+      'aria-expanded',
+      'true'
+    );
+    expect(screen.getByRole('button', { name: '판매상태' })).toHaveTextContent(
+      '판매중'
+    );
+  });
+
   it('저장된 조건에 확장필터와 정렬까지 담긴다', async () => {
     const { calls } = renderStock(reply());
     await screen.findByText('화이트');
