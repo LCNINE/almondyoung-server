@@ -1,5 +1,6 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { DbService, InjectTypedDb } from '@app/db';
+import { NotFoundError } from '@app/shared';
 import { and, asc, desc, eq, gt, inArray, ne, notInArray, sql } from 'drizzle-orm';
 import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
 import { WaybillLabelStateReader } from '../waybill/waybill-label-state.reader';
@@ -87,6 +88,17 @@ export interface ShipmentByWaybillResult {
   exitTo: 'draft' | 'canceled' | null;
   /** 결품 보고(POST shipments/:id/short-picks)에 필요한 버전. 활성 작업 항목과 active 세션이 둘 다 있을 때만 */
   shortPickContext: ShortPickContext | null;
+}
+
+export interface StationWaybillTarget {
+  trackingNo: string;
+  shipmentId: string;
+  shipmentStatus: string;
+  waybillId: string;
+  manifestVersion: number;
+  /** 상자의 dispatched 상태 발송 시도 중 attempt_no 가 가장 큰 것. 없으면 null */
+  dispatchAttemptId: string | null;
+  recipientMasked: string;
 }
 
 // `short_pick_recovery` 도 활성 상태다 — uq_outbound_work_item_active_shipment 는
@@ -282,6 +294,64 @@ export class ShipmentWaybillReader {
                 manifestVersion: shipment.manifestVersion,
               }
             : null,
+      };
+    });
+  }
+
+  async stationTargetOf(trackingNo: string, warehouseId: string): Promise<StationWaybillTarget> {
+    const normalized = trackingNo.trim();
+
+    return this.dbService.run(async (trx) => {
+      const [row] = await trx
+        .select({
+          waybillId: wmsTables.waybills.id,
+          trackingNo: wmsTables.waybills.trackingNo,
+          shipmentId: wmsTables.shipments.id,
+          shipmentStatus: wmsTables.shipments.status,
+          shipmentWarehouseId: wmsTables.shipments.warehouseId,
+          manifestVersion: wmsTables.shipments.manifestVersion,
+          recipientSnapshot: wmsTables.shipments.recipientSnapshot,
+        })
+        .from(wmsTables.waybills)
+        .innerJoin(wmsTables.shipments, eq(wmsTables.shipments.id, wmsTables.waybills.shipmentId))
+        .where(
+          and(
+            eq(wmsTables.waybills.trackingNo, normalized),
+            notInArray(wmsTables.waybills.status, [...WAYBILL_TERMINAL_STATUSES]),
+          ),
+        )
+        .limit(1);
+      if (!row) throw new NotFoundError(`Waybill not found for tracking number ${normalized}`);
+
+      const shipmentWarehouseId = warehouseIdOf({ id: row.shipmentId, warehouseId: row.shipmentWarehouseId });
+      if (warehouseId !== shipmentWarehouseId) {
+        throw new ConflictException({
+          code: 'LOCATION_OUTBOUND_WAREHOUSE_MISMATCH',
+          error: 'LOCATION_OUTBOUND_WAREHOUSE_MISMATCH',
+          message: 'Shipment belongs to another warehouse',
+        });
+      }
+
+      const [attempt] = await trx
+        .select({ id: wmsTables.dispatchAttempts.id })
+        .from(wmsTables.dispatchAttempts)
+        .where(
+          and(
+            eq(wmsTables.dispatchAttempts.shipmentId, row.shipmentId),
+            eq(wmsTables.dispatchAttempts.status, 'dispatched'),
+          ),
+        )
+        .orderBy(desc(wmsTables.dispatchAttempts.attemptNo))
+        .limit(1);
+
+      return {
+        trackingNo: row.trackingNo ?? normalized,
+        shipmentId: row.shipmentId,
+        shipmentStatus: row.shipmentStatus,
+        waybillId: row.waybillId,
+        manifestVersion: row.manifestVersion,
+        dispatchAttemptId: attempt?.id ?? null,
+        recipientMasked: maskName(readRecipientName(row.recipientSnapshot)),
       };
     });
   }
