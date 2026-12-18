@@ -76,7 +76,7 @@ it('409 응답은 서버 문구를 보이고 상자를 다시 읽으며 다음 �
   );
   await user.click(screen.getByRole('button', { name: '배송 확인' }));
 
-  expect(await screen.findByRole('alert')).toHaveTextContent(
+  expect((await screen.findByRole('alert')).textContent).toContain(
     '발송된 공급처 상자만 배송 확인할 수 있습니다.'
   );
   await waitFor(() =>
@@ -104,7 +104,7 @@ it('응답이 없으면 결과 불명 안내와 같은 키 재전송을 유지�
   );
   await user.click(screen.getByRole('button', { name: '배송 확인' }));
 
-  expect(await screen.findByRole('alert')).toHaveTextContent(
+  expect((await screen.findByRole('alert')).textContent).toContain(
     '처리 결과를 확인하지 못했습니다. 같은 근거로 다시 시도해 주세요.'
   );
   expect(invalidate).not.toHaveBeenCalled();
@@ -128,7 +128,7 @@ it('403 응답은 권한 회수를 알리고 상자를 다시 읽는다', async 
   );
   await user.click(screen.getByRole('button', { name: '배송 확인' }));
 
-  expect(await screen.findByRole('alert')).toHaveTextContent(
+  expect((await screen.findByRole('alert')).textContent).toContain(
     '이 작업을 할 권한이 없어졌어요.'
   );
   await waitFor(() =>
@@ -152,7 +152,7 @@ it('5xx 응답은 결과 불명 안내와 같은 키 재전송을 유지한다',
   );
   await user.click(screen.getByRole('button', { name: '배송 확인' }));
 
-  expect(await screen.findByRole('alert')).toHaveTextContent(
+  expect((await screen.findByRole('alert')).textContent).toContain(
     '처리 결과를 확인하지 못했습니다. 같은 근거로 다시 시도해 주세요.'
   );
   expect(invalidate).not.toHaveBeenCalled();

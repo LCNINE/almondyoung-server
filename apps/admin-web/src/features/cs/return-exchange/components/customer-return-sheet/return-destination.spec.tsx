@@ -49,13 +49,14 @@ it('목적지 409는 서버 문구를 보이고 반품 상세를 다시 읽는�
   );
   const user = userEvent.setup();
 
+  await screen.findByRole('option', { name: '국내 창고' });
   await user.selectOptions(
     screen.getByRole('combobox', { name: '반품 받을 창고' }),
     'warehouse-1'
   );
   await user.click(screen.getByRole('button', { name: '받을 창고 지정' }));
 
-  expect(await screen.findByRole('alert')).toHaveTextContent(
+  expect((await screen.findByRole('alert')).textContent).toContain(
     '이 반품은 이미 다른 창고로 받기로 되어 있습니다.'
   );
   await waitFor(() =>
