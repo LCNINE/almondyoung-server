@@ -20,6 +20,7 @@ export class StationWaybillCommandsService {
     actor: ShipmentRecallActor,
   ): Promise<StationWaybillCommandResultDto> {
     const target = await this.reader.stationTargetOf(dto.trackingNo, dto.warehouseId);
+
     await this.waybills.voidByOperator(
       target.waybillId,
       { reason: '발송 화면 송장삭제', reasonCode: 'other', requestChannel: 'station' },
@@ -36,6 +37,7 @@ export class StationWaybillCommandsService {
     actor: ShipmentRecallActor,
   ): Promise<StationWaybillCommandResultDto> {
     const target = await this.reader.stationTargetOf(dto.trackingNo, dto.warehouseId);
+
     if (!target.dispatchAttemptId) throw new ConflictError('발송되지 않은 송장이에요');
 
     await this.recalls.report(
