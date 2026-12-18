@@ -38,7 +38,7 @@ export function pickAdjustLocation(
   const onHand = [
     ...new Set(
       details
-        .filter((row) => row.stockState === 'ON_HAND')
+        .filter((row) => row.stockState === 'ON_HAND' && row.quantity !== 0)
         .map((row) => row.locationId)
     ),
   ];
@@ -50,6 +50,8 @@ export function pickAdjustLocation(
 
   return { error: '재고를 넣을 위치가 없어요. 관리자에게 문의해 주세요' };
 }
+
+const OVERRIDE_LIMIT = 500;
 
 interface OverrideRow {
   skuId: string;
@@ -71,9 +73,14 @@ export function useSetSafetyStock() {
       safetyStock: number;
     }) => {
       const list = await api.request<{ items: OverrideRow[] }>({
-        path: `/replenishment/rules/skus?${new URLSearchParams({ q: input.skuCode, limit: '500' })}`,
+        path: `/replenishment/rules/skus?${new URLSearchParams({ q: input.skuCode, limit: String(OVERRIDE_LIMIT) })}`,
       });
       const now = list.items.find((row) => row.skuId === input.skuId);
+
+      if (!now && list.items.length >= OVERRIDE_LIMIT)
+        throw new Error(
+          '안정재고 설정을 찾지 못했어요. 관리자에게 문의해 주세요'
+        );
 
       return api.request({
         method: 'PUT',

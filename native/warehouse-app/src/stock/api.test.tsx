@@ -17,11 +17,11 @@ const session: Session = {
   subscribe: () => () => {},
 };
 
-const row = (locationId: string, stockState = 'ON_HAND') => ({
+const row = (locationId: string, stockState = 'ON_HAND', quantity = 1) => ({
   locationId,
   locationCode: locationId,
   stockState,
-  quantity: 1,
+  quantity,
 });
 
 describe('stockGroupsPath', () => {
@@ -61,6 +61,11 @@ describe('pickAdjustLocation', () => {
 
   it('재고 위치가 없으면 입고기본존에 반영한다', () => {
     expect(pickAdjustLocation([], 'base')).toEqual({ locationId: 'base' });
+  });
+
+  it('수량이 0 인 예전 위치는 세지 않는다', () => {
+    expect(pickAdjustLocation([row('old', 'ON_HAND', 0), row('a')], 'base')).toEqual({ locationId: 'a' });
+    expect(pickAdjustLocation([row('old', 'ON_HAND', 0)], 'base')).toEqual({ locationId: 'base' });
   });
 
   it('재고 위치가 여러 곳이면 막는다', () => {
@@ -171,5 +176,26 @@ describe('useSetSafetyStock', () => {
         safetyStock: 0,
       },
     });
+  });
+
+  it('조회가 한도까지 차서 옵션을 못 찾으면 덮어쓰지 않는다', async () => {
+    const full = Array.from({ length: 500 }, (_, i) => ({ skuId: `x-${i}`, mode: 'auto' }));
+    const request = vi.fn(async (opts: { path: string }) =>
+      opts.path.includes('?') ? { items: full } : {}
+    );
+    const client: ApiClient = { request: request as unknown as ApiClient['request'] };
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <SessionProvider session={session}>
+        <QueryClientProvider client={new QueryClient()}>
+          <ApiClientProvider client={client}>{children}</ApiClientProvider>
+        </QueryClientProvider>
+      </SessionProvider>
+    );
+    const { result } = renderHook(() => useSetSafetyStock(), { wrapper });
+
+    await expect(
+      result.current.mutateAsync({ skuId: 'sku-1', skuCode: 'C-1', safetyStock: 2 })
+    ).rejects.toThrow('안정재고 설정을 찾지 못했어요');
+    expect(request).toHaveBeenCalledTimes(1);
   });
 });
