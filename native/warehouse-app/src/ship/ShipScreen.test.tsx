@@ -20,8 +20,6 @@ import { WarehouseProvider } from '../app/warehouse-context';
 import type { Session } from '../core/auth/session';
 import { ApiClientProvider } from '../core/data/ApiClientProvider';
 import type { DevicePrefs } from '../core/data/devicePrefs';
-import { ApiError, ConflictError } from '../core/data/httpClient';
-import { errorMessage } from '../core/data/errorMessage';
 import { ScanProvider } from '../core/hardware/scan/ScanProvider';
 import { OperationContext } from '../core/operations/OperationContext';
 import { WorkBoundary } from '../core/operations/WorkBoundary';
@@ -386,7 +384,7 @@ describe('2. 발송하기·발송취소·송장삭제 탭', () => {
     scan('421033881907');
     await waitFor(() => expect(spoken()).toEqual(['잘못된 송장']));
     expect(result()).toHaveTextContent(
-      errorMessage(new ApiError('x', 404, 'NOT_FOUND'), 'outbound')
+      '이 운송장을 찾을 수 없어요. 번호를 확인해 주세요.'
     );
     expect(screen.queryByText('발송취소 처리됨')).toBeNull();
   });
@@ -396,10 +394,19 @@ describe('2. 발송하기·발송취소·송장삭제 탭', () => {
     fireEvent.click(tab('발송취소'));
     scan('421033881907');
     await waitFor(() => expect(spoken()).toEqual(['오류']));
-    expect(result()).toHaveTextContent(
-      errorMessage(new ConflictError('x', 'SHIPMENT_NOT_SHIPPED'), 'outbound')
-    );
+    expect(result()).toHaveTextContent('발송되지 않은 송장이에요');
     expect(server.recalls).toEqual([]);
+  });
+
+  it('출고된 송장을 송장삭제로 찍으면 발송취소를 쓰라고 알리고 오류라고 말한다', async () => {
+    const { server } = await setup({ boxes: [{ ...BOX1, shipped: true }] });
+    fireEvent.click(tab('송장삭제'));
+    scan('421033881907');
+    await waitFor(() => expect(spoken()).toEqual(['오류']));
+    expect(result()).toHaveTextContent(
+      '이미 발송된 송장이에요. 발송취소를 쓰세요'
+    );
+    expect(server.voids).toEqual([]);
   });
 
   it('처리 중에 다시 찍어도 요청은 한 번만 가고, 탭도 바꿀 수 없다', async () => {
