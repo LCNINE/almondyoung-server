@@ -19,6 +19,7 @@ export interface ShipBoxHandle {
   shipmentId: string;
   accept(code: string): boolean;
   blockedMessage(): string;
+  idle(): boolean;
   forceOut(): boolean;
   /** 스캔목록 삭제. 받을 수 없으면 바로 'blocked' */
   reset(): Promise<'done' | 'failed' | 'blocked'>;
@@ -57,6 +58,7 @@ export function ShipBox({
         shipmentId: box.shipmentId,
         accept: (code) => workRef.current.accept(code, 1),
         blockedMessage: () => workRef.current.blockedMessage(),
+        idle: () => workRef.current.idle,
         forceOut: () => {
           if (!workRef.current.idle) return false;
 
