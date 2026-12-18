@@ -144,7 +144,7 @@ export function renderStock(
     </SessionProvider>
   );
 
-  return { calls, router, prefs };
+  return { calls, router, prefs, queryClient };
 }
 
 export const groupCalls = (calls: Call[]) =>

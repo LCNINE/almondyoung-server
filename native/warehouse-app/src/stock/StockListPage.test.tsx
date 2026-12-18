@@ -458,6 +458,99 @@ describe('2-① 재고 현황 목록', () => {
     ).toHaveTextContent('선택한 공급처');
   });
 
+  const savedSupplierPrefs = () => {
+    const prefs = stationPrefs();
+    prefs.set(
+      'stock.savedSearches',
+      JSON.stringify([
+        {
+          name: '옛 공급처',
+          how: 'all',
+          q: '',
+          filters: [],
+          ext: { supplierId: 's-9' },
+        },
+      ])
+    );
+
+    return prefs;
+  };
+
+  const supplierCalls = (calls: Array<{ path: string }>) =>
+    calls.filter((c) => c.path === '/inventory/stocks/summary/suppliers');
+
+  it('공급처 목록을 다시 받는 중이면 저장된 공급처를 지우지 않고 선택한 공급처로 보여 준다', async () => {
+    let second = false;
+    const { calls, queryClient } = renderStock(
+      (call) => {
+        if (call.path !== '/inventory/stocks/summary/suppliers')
+          return reply()(call);
+        if (second) return new Promise(() => {});
+
+        second = true;
+
+        return { data: [{ id: 's-1', name: '미곤' }] };
+      },
+      { prefs: savedSupplierPrefs() }
+    );
+    await screen.findByText('화이트');
+    await waitFor(() => expect(supplierCalls(calls)).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: '확장필터' }));
+    void queryClient.invalidateQueries({ queryKey: ['stock-suppliers'] });
+    await waitFor(() => expect(supplierCalls(calls)).toHaveLength(2));
+
+    fireEvent.click(screen.getByRole('button', { name: '저장된 조건' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: '옛 공급처' }));
+
+    await waitFor(() =>
+      expect(groupCalls(calls).at(-1)!.path).toContain('supplierId=s-9')
+    );
+    await new Promise((r) => setTimeout(r, 30));
+    expect(groupCalls(calls).at(-1)!.path).toContain('supplierId=s-9');
+    expect(
+      screen.getByRole('button', { name: '전체공급처' })
+    ).toHaveTextContent('선택한 공급처');
+  });
+
+  it('공급처 목록을 다시 받다 실패하면 저장된 공급처를 지우지 않는다', async () => {
+    let second = false;
+    const { calls, queryClient } = renderStock(
+      (call) => {
+        if (call.path !== '/inventory/stocks/summary/suppliers')
+          return reply()(call);
+        if (second) throw new Error('공급처 목록 실패');
+
+        second = true;
+
+        return { data: [{ id: 's-1', name: '미곤' }] };
+      },
+      { prefs: savedSupplierPrefs() }
+    );
+    await screen.findByText('화이트');
+    await waitFor(() => expect(supplierCalls(calls)).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: '확장필터' }));
+    await queryClient
+      .invalidateQueries({ queryKey: ['stock-suppliers'] })
+      .catch(() => {});
+    await waitFor(() =>
+      expect(queryClient.getQueryState(['stock-suppliers'])?.status).toBe(
+        'error'
+      )
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '저장된 조건' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: '옛 공급처' }));
+
+    await waitFor(() =>
+      expect(groupCalls(calls).at(-1)!.path).toContain('supplierId=s-9')
+    );
+    await new Promise((r) => setTimeout(r, 30));
+    expect(groupCalls(calls).at(-1)!.path).toContain('supplierId=s-9');
+    expect(
+      screen.getByRole('button', { name: '전체공급처' })
+    ).toHaveTextContent('선택한 공급처');
+  });
+
   it('저장된 조건에 확장필터와 정렬까지 담긴다', async () => {
     const { calls } = renderStock(reply());
     await screen.findByText('화이트');

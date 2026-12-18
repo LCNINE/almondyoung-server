@@ -245,9 +245,11 @@ export function StockListPage({
     if (settled && page > last) setPage(last);
   }, [settled, page, last]);
 
-  const supplierList = suppliers.data;
-  const known = (id: string | undefined) =>
-    !id || !supplierList || supplierList.some((x) => x.id === id);
+  const supplierList = suppliers.data ?? [];
+  const freshSuppliers = suppliers.isSuccess && !suppliers.isFetching;
+  const listed = (id: string | undefined) =>
+    !id || supplierList.some((x) => x.id === id);
+  const known = (id: string | undefined) => !freshSuppliers || listed(id);
   const formKnown = known(form.ext.supplierId);
   const termsKnown = known(terms.ext.supplierId);
 
@@ -613,11 +615,11 @@ export function StockListPage({
                 value={form.ext.supplierId ?? ''}
                 options={[
                   { value: '', name: '전체공급처' },
-                  ...(supplierList ?? []).map((x) => ({
+                  ...supplierList.map((x) => ({
                     value: x.id,
                     name: x.name,
                   })),
-                  ...(!supplierList && form.ext.supplierId
+                  ...(form.ext.supplierId && !listed(form.ext.supplierId)
                     ? [{ value: form.ext.supplierId, name: '선택한 공급처' }]
                     : []),
                 ]}
