@@ -403,7 +403,7 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
-    padding: 18px 22px;
+    padding: 18px 22px 10px;
     overflow: auto;
   }
   .stock-app .crumb {
@@ -1024,51 +1024,6 @@
   }
   .stock-app .btn.redline {
     color: #d70015;
-  }
-  .stock-app .pager {
-    display: flex;
-    justify-content: center;
-    padding: 2px 0 26px;
-  }
-  .stock-app .pgs {
-    display: flex;
-    flex-wrap: wrap;
-    background: #fff;
-    border-radius: 8px;
-    overflow: hidden;
-    box-shadow:
-      0 0 0 0.5px rgba(0, 0, 0, 0.18),
-      0 1px 1px rgba(0, 0, 0, 0.05);
-  }
-  .stock-app .pg {
-    height: 30px;
-    min-width: 31px;
-    padding: 0 4px;
-    border: 0;
-    border-right: 0.5px solid rgba(0, 0, 0, 0.14);
-    background: transparent;
-    font-size: 13px;
-    color: #0066cc;
-    font-variant-numeric: tabular-nums;
-  }
-  .stock-app .pg:last-child {
-    border-right: 0;
-  }
-  .stock-app .pg.end {
-    padding: 0 10px;
-  }
-  .stock-app .pg:hover {
-    background: #f0f0f3;
-  }
-  .stock-app .pg.on,
-  .stock-app .pg.on:hover {
-    background: #0a6cff;
-    color: #fff;
-    font-weight: 600;
-  }
-  .stock-app .pg:focus-visible {
-    outline: 2px solid rgba(0, 122, 255, 0.5);
-    outline-offset: -2px;
   }
   .stock-app .tools.b .menu {
     top: auto;
