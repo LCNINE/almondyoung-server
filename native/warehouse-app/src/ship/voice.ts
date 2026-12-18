@@ -1,16 +1,38 @@
 import { localStoragePrefs, type DevicePrefs } from '../core/data/devicePrefs';
+import readyUrl from '../assets/voice/announcer/ready.mp3';
+import oneMoreUrl from '../assets/voice/announcer/one-more.mp3';
+import doneUrl from '../assets/voice/announcer/done.mp3';
+import errorUrl from '../assets/voice/announcer/error.mp3';
+import alreadyShippedUrl from '../assets/voice/announcer/already-shipped.mp3';
+import wrongWaybillUrl from '../assets/voice/announcer/wrong-waybill.mp3';
 
 export const AUTO_FORCE_KEY = 'almondwms.ship.autoForce';
 export const SHIP_VOICE_KEY = 'almondwms.ship.voice';
 export const VOICE_OFF = 'off';
+export const VOICE_FEMALE = 'female';
 
 export type VoiceWord =
   '준비' | '하나 더' | '완료' | '오류' | '이미 발송' | '잘못된 송장';
 
-export function koreanVoices(): SpeechSynthesisVoice[] {
-  if (typeof speechSynthesis === 'undefined') return [];
+const ANNOUNCER_CLIPS: Record<VoiceWord, string> = {
+  준비: readyUrl,
+  '하나 더': oneMoreUrl,
+  완료: doneUrl,
+  오류: errorUrl,
+  '이미 발송': alreadyShippedUrl,
+  '잘못된 송장': wrongWaybillUrl,
+};
 
-  return speechSynthesis.getVoices().filter((v) => v.lang.startsWith('ko'));
+let playing: HTMLAudioElement | null = null;
+
+function playClip(word: VoiceWord): boolean {
+  if (typeof Audio === 'undefined') return false;
+
+  playing?.pause();
+  playing = new Audio(ANNOUNCER_CLIPS[word]);
+  void playing.play()?.catch(() => undefined);
+
+  return true;
 }
 
 export function readVoice(prefs: DevicePrefs = localStoragePrefs): string {
@@ -25,19 +47,7 @@ export function writeVoice(
 }
 
 export function speak(word: VoiceWord, voiceName: string): boolean {
-  if (voiceName === VOICE_OFF || typeof speechSynthesis === 'undefined')
-    return false;
+  if (voiceName === VOICE_OFF) return false;
 
-  const voices = koreanVoices();
-  const voice = voices.find((v) => v.name === voiceName) ?? voices[0];
-  if (!voice) return false;
-
-  const utterance = new SpeechSynthesisUtterance(word);
-  utterance.voice = voice;
-  utterance.lang = voice.lang;
-  utterance.rate = 1.2;
-  speechSynthesis.cancel();
-  speechSynthesis.speak(utterance);
-
-  return true;
+  return playClip(word);
 }
