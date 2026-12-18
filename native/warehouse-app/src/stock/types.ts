@@ -1,0 +1,66 @@
+import type { StockDetailRow } from '../domains/inventory/types';
+
+export type StockFilter = 'out_of_stock' | 'below_safety_stock' | 'unshipped';
+
+export interface StockGroupsQuery {
+  warehouseId: string;
+  search?: string;
+  queue: StockFilter[];
+  page: number;
+  limit: number;
+}
+
+/** GET /inventory/stocks/summary/by-group 의 skus[] 한 행. */
+export interface StockSku {
+  skuId: string;
+  skuName: string;
+  skuCode: string;
+  warehouseId: string;
+  warehouseName: string;
+  shelfPosition: string | null;
+  currentQuantity: number;
+  onHandQuantity: number;
+  availableQuantity: number;
+  unshippedQuantity: number;
+  shortageQuantity: number;
+  safetyStock: number | null;
+  belowSafetyStock: boolean;
+}
+
+export interface StockGroup {
+  groupId: string | null;
+  groupName: string;
+  groupCode: string | null;
+  imageFileId: string | null;
+  masterId: string | null;
+  skus: StockSku[];
+}
+
+export interface StockGroupsPage {
+  data: StockGroup[];
+  total: number;
+  page: number;
+  limit: number;
+  summary: {
+    unshippedProducts: number;
+    shortageQuantity: number;
+    shortageOptions: number;
+    belowSafetyOptions: number;
+    emptyOptions: number;
+  };
+}
+
+export interface UnshippedOrder {
+  fulfillmentOrderItemId: string;
+  salesOrderId: string | null;
+  orderNo: string | null;
+  channelName: string | null;
+  orderedAt: string;
+  delayDays: number;
+  customerName: string | null;
+  remainingQuantity: number;
+  reservedQuantity: number;
+  canShip: boolean;
+}
+
+export type { StockDetailRow };
