@@ -111,6 +111,7 @@ import { StockAllocationJudge } from './stock-allocation/stock-allocation.judge'
 import { DirectDeliveryController } from './controllers/direct-delivery.controller';
 import { SupplierDeliveryConfirmationController } from './controllers/supplier-delivery-confirmation.controller';
 import { SupplierDeliveryConfirmationManager } from './supplier-shipment/supplier-delivery-confirmation.manager';
+import { SupplierDeliveryConfirmationService } from './supplier-shipment/supplier-delivery-confirmation.service';
 import { OneOrderDirectManager } from './supplier-shipment/one-order-direct/one-order-direct.manager';
 import { OneOrderDirectReader } from './supplier-shipment/one-order-direct/one-order-direct.reader';
 import { OneOrderDirectService } from './supplier-shipment/one-order-direct/one-order-direct.service';
@@ -231,6 +232,7 @@ import { ShipmentRecallController, ShipmentRecallOperationController } from './c
     ShipmentDispatchService,
     ShipmentDeliveryTrackingService,
     SupplierDeliveryConfirmationManager,
+    SupplierDeliveryConfirmationService,
     CarrierTrackingPoller,
     CarrierTrackingChecker,
     CarrierTrackingReader,

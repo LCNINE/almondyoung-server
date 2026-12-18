@@ -6,6 +6,7 @@ import { NotFoundError } from '@app/shared';
 import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
 import { readSkuImageFileIds } from '../../inventory/sku-catalog/services/sku-image-files';
 import { CustomerReturnAttention, customerReturnAttention, refundDueAt } from './customer-return-attention';
+import { domesticReturnWarehouse } from './customer-return-destination';
 import type { ListCustomerReturnsQueryDto } from './dto/list-customer-returns.dto';
 import type { ListReceivingCustomerReturnsQueryDto } from './dto/list-receiving-customer-returns.dto';
 import { maskName } from '../../fulfillment/reader/recipient-snapshot';
@@ -728,6 +729,7 @@ export class CustomerReturnReader {
         trx
           .select({ id: wmsTables.warehouses.id, name: wmsTables.warehouses.name })
           .from(wmsTables.warehouses)
+          .where(domesticReturnWarehouse)
           .orderBy(asc(wmsTables.warehouses.name)),
       tx,
     );
