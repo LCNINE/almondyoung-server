@@ -149,10 +149,15 @@ function rejection(status: number, code: string) {
   });
 }
 
-const open = () => {
+const open = (stayOnBoxList = false) => {
   const onClose = jest.fn();
   render(
-    <DirectDeliveryDialog shipmentId="box" orderText="#A-1" onClose={onClose} />
+    <DirectDeliveryDialog
+      shipmentId="box"
+      orderText="#A-1"
+      onClose={onClose}
+      stayOnBoxList={stayOnBoxList}
+    />
   );
   return onClose;
 };
@@ -430,7 +435,7 @@ describe('창고 상자를 공급처에 맡기기', () => {
     ).toBeNull();
   });
 
-  it('대체된 옛 상자는 배치 문구 없이 새 상자 목록으로 보낸다', () => {
+  it('다른 화면에서 대체된 옛 상자는 배송 탭의 상자 목록으로 보낸다', () => {
     preview({ status: 'superseded', blockers: [{ code: 'not_draft' }] });
     open();
 
@@ -438,7 +443,18 @@ describe('창고 상자를 공급처에 맡기기', () => {
     expect(screen.queryByText(/배치에 담김/)).toBeNull();
     expect(
       screen.getByRole('link', { name: '새 상자 목록' }).getAttribute('href')
-    ).toBe('/order/fulfillments/fo');
+    ).toBe('/order/fulfillments/fo?shipmentId=box');
+  });
+
+  it('상자 상세 안에서 대체된 옛 상자는 창을 닫고 목록과 상세를 다시 읽는다', () => {
+    preview({ status: 'superseded', blockers: [{ code: 'not_draft' }] });
+    const onClose = open(true);
+
+    expect(screen.queryByRole('link', { name: '새 상자 목록' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '새 상자 목록' }));
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(mockRefresh).toHaveBeenCalledWith('all');
   });
 
   it('실제로 진행 중인 창고 상자는 기존 배치 안내를 유지한다', () => {

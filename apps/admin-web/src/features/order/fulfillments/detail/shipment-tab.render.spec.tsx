@@ -293,6 +293,8 @@ describe('배송 탭 상자 선택', () => {
 
     expect(screen.getByRole('heading', { name: '상자 ship-old' })).toBeTruthy();
     expect(screen.getByText(/더는 쓰지 않아요/)).toBeTruthy();
+    expect(screen.getByText(/현재 상자 목록에서 이어서 처리할/)).toBeTruthy();
+    expect(screen.queryByText(/왼쪽의 현재 상자 목록/)).toBeNull();
     expect(screen.getByRole('button', { name: /상자 ship-new/ })).toBeTruthy();
     expect(screen.queryByRole('button', { name: '공급처 직배송' })).toBeNull();
   });
@@ -302,6 +304,35 @@ describe('배송 탭 상자 선택', () => {
 
     expect(screen.getByRole('heading', { name: '상자 ship-new' })).toBeTruthy();
     expect(mockDetail).toHaveBeenLastCalledWith('ship-new');
+  });
+
+  it('주소에 상자가 없어 자동으로 고른 첫 상자가 대체되어도 다른 창고 상자로 넘어가지 않는다', () => {
+    let retired = false;
+    mockShipments.mockReturnValue(
+      loaded([summary('box-a', 'draft'), summary('box-b', 'draft')])
+    );
+    mockDetail.mockImplementation((id) =>
+      loaded(detail(id, retired && id === 'box-a' ? 'superseded' : 'draft'))
+    );
+    const view = renderTab();
+
+    expect(screen.getByRole('heading', { name: '상자 box-a' })).toBeTruthy();
+
+    retired = true;
+    mockShipments.mockReturnValue(
+      loaded([
+        summary('box-a', 'superseded'),
+        summary('box-b', 'draft'),
+        summary('box-supplier', 'draft'),
+      ])
+    );
+    view.rerender(<ShipmentTab fo={fo} />);
+
+    expect(screen.getByRole('heading', { name: '상자 box-a' })).toBeTruthy();
+    expect(screen.getByText(/이 상자는 더는 쓰지 않아요/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: /상자 box-b/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /상자 box-supp/ })).toBeTruthy();
+    expect(mockDetail).toHaveBeenLastCalledWith('box-a');
   });
 
   it('없는 상자를 지정하면 열린 상자를 연다', () => {
@@ -512,9 +543,7 @@ describe('묶음 중 기존 무효화 버튼', () => {
       screen.getByRole('button', { name: '재발급' }).hasAttribute('disabled')
     ).toBe(false);
     expect(
-      screen.queryByText(
-        '묶음 진행 중에는 위 진행 안내에서 운송장을 취소해요'
-      )
+      screen.queryByText('묶음 진행 중에는 위 진행 안내에서 운송장을 취소해요')
     ).toBeNull();
 
     await userEvent.click(voidButton);
@@ -932,7 +961,7 @@ describe('운송장 영역은 지금 쓸 송장과 다음 작업을 먼저 보�
   });
 
   it('지금 쓸 송장 칸에 서버가 고른 보내는 분을 보인다', () => {
-    mockSenderPreview.mockReturnValueOnce({
+    mockSenderPreview.mockReturnValue({
       isPending: false,
       isError: false,
       data: [

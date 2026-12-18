@@ -79,10 +79,12 @@ export function DirectDeliveryDialog({
   shipmentId,
   orderText,
   onClose,
+  stayOnBoxList = false,
 }: {
   shipmentId: string;
   orderText: string;
   onClose: () => void;
+  stayOnBoxList?: boolean;
 }) {
   const preview = useDirectDeliveryPreview(shipmentId);
   const data = preview.data;
@@ -121,6 +123,13 @@ export function DirectDeliveryDialog({
     refreshOnce();
     onClose();
   };
+
+  const openBoxList = stayOnBoxList
+    ? () => {
+        close();
+        void refresh('all');
+      }
+    : undefined;
 
   // 한 번 보낸 요청은 같은 키·같은 내용으로만 다시 보낸다(두 번 처리되지 않게)
   const send = async (request: () => Promise<void>) => {
@@ -210,6 +219,7 @@ export function DirectDeliveryDialog({
             busy={busy || preview.isFetching}
             locked={!!unanswered}
             onSend={send}
+            onBoxList={openBoxList}
           />
         ) : (
           <SupplierBoxForm
@@ -219,6 +229,7 @@ export function DirectDeliveryDialog({
             busy={busy || preview.isFetching}
             locked={!!unanswered}
             onSend={send}
+            onBoxList={openBoxList}
           />
         )}
         {unanswered && (
@@ -259,9 +270,17 @@ type FormProps = {
   busy: boolean;
   locked: boolean;
   onSend: (request: () => Promise<void>) => Promise<void>;
+  onBoxList?: () => void;
 };
 
-function TakeoverForm({ data, orderText, busy, locked, onSend }: FormProps) {
+function TakeoverForm({
+  data,
+  orderText,
+  busy,
+  locked,
+  onSend,
+  onBoxList,
+}: FormProps) {
   const takeover = useDirectDeliveryTakeover();
   const [supplierId, setSupplierId] = useState(data.suggestedSupplierId ?? '');
   const [carrier, setCarrier] = useState<SupplierSheetCarrier | ''>('');
@@ -312,7 +331,9 @@ function TakeoverForm({ data, orderText, busy, locked, onSend }: FormProps) {
   };
 
   if (data.blockers.length > 0) {
-    return <Blockers data={data} blockers={data.blockers} />;
+    return (
+      <Blockers data={data} blockers={data.blockers} onBoxList={onBoxList} />
+    );
   }
 
   return (
@@ -398,7 +419,14 @@ function TakeoverForm({ data, orderText, busy, locked, onSend }: FormProps) {
   );
 }
 
-function SupplierBoxForm({ data, orderText, busy, locked, onSend }: FormProps) {
+function SupplierBoxForm({
+  data,
+  orderText,
+  busy,
+  locked,
+  onSend,
+  onBoxList,
+}: FormProps) {
   const dispatch = useDirectDeliveryDispatch();
   const back = useDirectDeliveryReturn();
   const [carrier, setCarrier] = useState<SupplierSheetCarrier | ''>('');
@@ -426,6 +454,7 @@ function SupplierBoxForm({ data, orderText, busy, locked, onSend }: FormProps) {
           ...data.dispatchBlockers,
           ...data.blockers.filter((b) => !codes.has(b.code)),
         ]}
+        onBoxList={onBoxList}
       />
     );
   }
@@ -508,7 +537,11 @@ function SupplierBoxForm({ data, orderText, busy, locked, onSend }: FormProps) {
       )}
       {!canDispatch && (
         <section aria-label="송장을 넣을 수 없는 이유" className="space-y-2">
-          <Blockers data={data} blockers={data.dispatchBlockers} />
+          <Blockers
+            data={data}
+            blockers={data.dispatchBlockers}
+            onBoxList={onBoxList}
+          />
         </section>
       )}
       {canDispatch && !returnOpen && !locked && (
@@ -529,7 +562,11 @@ function SupplierBoxForm({ data, orderText, busy, locked, onSend }: FormProps) {
           aria-label="창고 출고로 되돌릴 수 없는 이유"
           className="space-y-2 border-t pt-4"
         >
-          <Blockers data={data} blockers={data.blockers} />
+          <Blockers
+            data={data}
+            blockers={data.blockers}
+            onBoxList={onBoxList}
+          />
         </section>
       )}
       {(!canDispatch || returnOpen) && canReturn && !locked && (
@@ -569,12 +606,13 @@ function SupplierBoxForm({ data, orderText, busy, locked, onSend }: FormProps) {
 function Blockers({
   data,
   blockers,
+  onBoxList,
 }: {
   data: DirectDeliveryPreview;
   blockers: DirectDeliveryBlocker[];
+  onBoxList?: () => void;
 }) {
-  const orderHref = `/order/fulfillments/${encodeURIComponent(data.fulfillmentOrderId)}`;
-  const detailHref = `${orderHref}?shipmentId=${encodeURIComponent(data.shipmentId)}`;
+  const detailHref = `/order/fulfillments/${encodeURIComponent(data.fulfillmentOrderId)}?shipmentId=${encodeURIComponent(data.shipmentId)}`;
   return (
     <ul
       role="list"
@@ -592,12 +630,22 @@ function Blockers({
               배치 열기
             </Link>
           ) : blocker.code === 'not_draft' && data.status === 'superseded' ? (
-            <Link
-              className="whitespace-nowrap font-medium underline"
-              href={orderHref}
-            >
-              새 상자 목록
-            </Link>
+            onBoxList ? (
+              <button
+                type="button"
+                className="whitespace-nowrap font-medium underline"
+                onClick={onBoxList}
+              >
+                새 상자 목록
+              </button>
+            ) : (
+              <Link
+                className="whitespace-nowrap font-medium underline"
+                href={detailHref}
+              >
+                새 상자 목록
+              </Link>
+            )
           ) : [
               'active_waybill',
               'recovery',

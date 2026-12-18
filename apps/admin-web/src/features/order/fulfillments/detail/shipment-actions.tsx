@@ -581,6 +581,7 @@ export function ShipmentActions({
             shipmentId={shipment.id}
             orderText="이 상자"
             label={isSupplier ? '송장 넣기·창고로 되돌리기' : '공급처 직배송'}
+            stayOnBoxList
           />
         )}
         {canRecall && (
@@ -647,31 +648,31 @@ export function ShipmentActions({
 
           {action === 'split' &&
             (profileGroups.length > 1 || splitMode === 'profile') && (
-            <div
-              role="group"
-              aria-label="나누는 방법"
-              className="flex flex-wrap gap-2"
-            >
-              <Button
-                type="button"
-                size="sm"
-                variant={splitBy === 'profile' ? 'default' : 'outline'}
-                aria-pressed={splitBy === 'profile'}
-                onClick={() => edit('splitMode', 'profile')}
+              <div
+                role="group"
+                aria-label="나누는 방법"
+                className="flex flex-wrap gap-2"
               >
-                배송 프로필별로
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant={splitBy === 'line' ? 'default' : 'outline'}
-                aria-pressed={splitBy === 'line'}
-                onClick={() => edit('splitMode', 'line')}
-              >
-                상품 하나만
-              </Button>
-            </div>
-          )}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={splitBy === 'profile' ? 'default' : 'outline'}
+                  aria-pressed={splitBy === 'profile'}
+                  onClick={() => edit('splitMode', 'profile')}
+                >
+                  배송 프로필별로
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={splitBy === 'line' ? 'default' : 'outline'}
+                  aria-pressed={splitBy === 'line'}
+                  onClick={() => edit('splitMode', 'line')}
+                >
+                  상품 하나만
+                </Button>
+              </div>
+            )}
 
           {action === 'split' && splitBy === 'profile' && (
             <ProfileSplitFields
@@ -720,10 +721,7 @@ export function ShipmentActions({
                     edit('newBoxFillsFirst', checked === true)
                   }
                 />
-                <Label
-                  htmlFor="split-new-box-first"
-                  className="font-normal"
-                >
+                <Label htmlFor="split-new-box-first" className="font-normal">
                   새 상자가 재고를 먼저 받는다
                 </Label>
               </div>
@@ -821,7 +819,9 @@ export function ShipmentActions({
               >
                 <SelectTrigger id="plan-profile">
                   <SelectValue
-                    placeholder={profiles.isLoading ? '불러오는 중…' : '배송 프로필 선택'}
+                    placeholder={
+                      profiles.isLoading ? '불러오는 중…' : '배송 프로필 선택'
+                    }
                   />
                 </SelectTrigger>
                 <SelectContent>
@@ -834,11 +834,13 @@ export function ShipmentActions({
               </Select>
               {profiles.isError && (
                 <p className="text-xs text-red-600">
-                  배송 프로필 목록을 불러오지 못했어요. 재고 조회 권한이 있는지 확인해 주세요.
+                  배송 프로필 목록을 불러오지 못했어요. 재고 조회 권한이 있는지
+                  확인해 주세요.
                 </p>
               )}
               <p className="text-xs text-muted-foreground">
-                상품에 지정된 배송 프로필과 같아야 해요. 모르면 재고 → 배송 프로필 화면에서 이 상품이 속한 프로필을 확인하세요.
+                상품에 지정된 배송 프로필과 같아야 해요. 모르면 재고 → 배송
+                프로필 화면에서 이 상품이 속한 프로필을 확인하세요.
               </p>
             </div>
           )}

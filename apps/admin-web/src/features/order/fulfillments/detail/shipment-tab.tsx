@@ -393,7 +393,7 @@ function ShipmentDetailView({
           </div>
           {shipment.status === 'superseded' && (
             <p className="rounded-md border border-sky-200 bg-sky-50 p-3 text-sm text-sky-950 break-keep">
-              이 상자는 더는 쓰지 않아요. 왼쪽의 현재 상자 목록에서 이어서 처리할
+              이 상자는 더는 쓰지 않아요. 현재 상자 목록에서 이어서 처리할
               상자를 골라 주세요.
             </p>
           )}
@@ -804,6 +804,12 @@ export function ShipmentTab({
   const followedId = useRef('');
 
   useEffect(() => {
+    if (!requestedShipmentId && selectedShipmentId) {
+      setRequestedShipmentId(selectedShipmentId);
+    }
+  }, [requestedShipmentId, selectedShipmentId]);
+
+  useEffect(() => {
     if (!selectedShipmentId) {
       return;
     }
@@ -874,9 +880,7 @@ export function ShipmentTab({
   return (
     <div className="grid gap-5 py-4 lg:grid-cols-[260px_minmax(0,1fr)]">
       <aside className="space-y-2">
-        <h3 className="text-sm font-semibold">
-          상자 ({active.length})
-        </h3>
+        <h3 className="text-sm font-semibold">상자 ({active.length})</h3>
         {active.map((shipment) => (
           <ShipmentListButton
             key={shipment.id}
