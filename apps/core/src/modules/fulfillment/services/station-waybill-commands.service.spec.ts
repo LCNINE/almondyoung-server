@@ -54,7 +54,7 @@ describe('StationWaybillCommandsService', () => {
     expect(reader.stationVoidTargetOf).toHaveBeenCalledWith('T-1', 'wh-1');
     expect(waybills.voidByOperator).toHaveBeenCalledWith(
       'wb-1',
-      { reason: '발송 화면 송장삭제', reasonCode: 'other', requestChannel: 'station' },
+      { reason: '발송 화면 송장삭제', reasonCode: 'other' },
       'idem-1',
       actor,
     );
