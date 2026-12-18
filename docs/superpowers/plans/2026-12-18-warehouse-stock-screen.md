@@ -18,6 +18,7 @@
 - 커밋 메시지·PR 에 다른 회사 제품 이름을 쓰지 않는다("다른 주문 화면과 맞춘다").
 - `skus.safety_stock` 은 지울 칸이다. 안전재고는 `replenishment_sku_overrides`(by-group 의 `safetyStock`, 쓰기는 `PUT /replenishment/rules/skus/:skuId`).
 - 테스트는 `npx vitest run --maxWorkers=2 <바뀐 파일>` 만, 끝에 `npx tsc -b`.
+- 셀렉터는 모든 화면에서 `core/design/Select` 하나로만 만든다. 기본 `<select>` 는 쓰지 않는다(Task 6, 가드 테스트가 막는다).
 
 ## 서버 API 연결표
 
@@ -145,3 +146,30 @@
 - [ ] **Step 4:** PASS + `npx tsc -b` + `npx vitest run --maxWorkers=2 src/stock src/ship src/app`
 - [ ] **Step 5:** 커밋 `[warehouse-app] 재고관리에 바코드 인쇄 창과 입출고 목록 화면을 붙인다`
 - [ ] **Step 6:** push, `feat/warehouse-shipper` 로 PR. 본문: 개선해야 할 API 목록 + 비활성화한 목록(위 연결표 기준).
+
+### Task 6: 공용 셀렉터 `core/design/Select` 로 모든 화면 통일
+
+발송 화면 창고 선택(`ship/WarehouseMenu.tsx`) 모양을 물류앱 전체 셀렉터의 기준으로 삼는다. 시안: 캔버스 2-②+ 입고 검색·확장필터 보강안의 셀렉터 전부.
+
+**Files:**
+- Create: `src/core/design/Select.tsx`, `src/core/design/select.gate.test.ts`
+- Modify: `src/ship/WarehouseMenu.tsx`(Select 로 다시 짠다), 기본 `<select>` 를 쓰는 곳 전부 — `stock/StockListPage.tsx`, `stock/StockLogPage.tsx`, `stock/AdjustDialog.tsx`, `stock/IoDialog.tsx`, `stock/PrintDialog.tsx`, `ship/ShipScreen.tsx`, `domains/inbound/InboundHistoryScreen.tsx`, `core/hardware/print/PrinterSettings.tsx` (목록은 `grep -rn "<select" src --include=*.tsx` 로 다시 뽑는다)
+- Test: `src/core/design/Select.test.tsx`
+
+**Interfaces:**
+- Produces: `Select<T extends string>({ label, value, options: Array<{ value: T, name: string }> | T[], onChange(v: T), disabled?, title?, align?: 'left' | 'right', size?: 'sm' | 'lg' })`
+
+**모양·동작 (WarehouseMenu 와 같게):**
+- 버튼: 흰 바탕, 지금 값 + 오른쪽 위아래 화살표(`m7 9 5-5 5 5M7 15l5 5 5-5`, `#86868b`). 열려 있으면 파란 테두리.
+- 목록: 버튼 아래 6px, 흰 카드 radius 10, `shadow-[0_0_0_0.5px_rgb(0_0_0/0.1),0_10px_30px_rgb(0_0_0/0.15)]`, 최대 높이 280 넘으면 스크롤, 너비는 버튼 이상.
+- 항목: 앞에 ✓ 자리(지금 값만 ✓), 마우스를 올리면 `#007aff` 바탕 흰 글자.
+- 바깥 누르기·Esc 로 닫힘, 고르면 닫힘. 화면 오른쪽 끝 셀렉터(정렬)는 `align='right'` 로 오른쪽에 맞춰 연다.
+- 창(Dialog)·카드 안에서도 잘리지 않는다(부모 `overflow:hidden` 에 갇히면 안 된다).
+- 접근성: 버튼 `aria-haspopup="listbox"`·`aria-expanded`, 목록 `role="listbox"`, 항목 `role="option"`·`aria-selected`, ↑↓·Enter 로 고른다.
+- `disabled` 면 회색 + `title`(지원 안 하는 칸은 지금처럼 `아직 지원하지 않아요`).
+
+- [ ] **Step 1: 실패하는 테스트** — 누르면 목록이 열리고 지금 값에 ✓; 항목을 누르면 `onChange` 한 번 + 닫힘; 바깥 mousedown·Esc 로 닫힘; ↓↓ Enter 로 세 번째 고름; `disabled` 면 안 열림. 가드: `<select` 를 `core/design/Select.tsx` 밖에서 쓰면 실패(`pager.gate.test.ts` 와 같은 방식).
+- [ ] **Step 2:** FAIL
+- [ ] **Step 3:** `Select` 구현, `WarehouseMenu` 를 Select 로 바꾸고 기존 `<select>` 를 전부 Select 로 바꾼다. 기존 화면 동작(고른 값·저장값)은 그대로.
+- [ ] **Step 4:** PASS + `npx tsc -b` + `npx vitest run --maxWorkers=2 src/core/design src/stock src/ship src/domains/inbound src/core/hardware`
+- [ ] **Step 5:** 커밋 `[warehouse-app] 셀렉터를 공용 컴포넌트로 묶어 모든 화면을 발송 화면 창고 선택 모양으로 맞추고, 기본 셀렉트를 쓰면 검사가 막는다`
