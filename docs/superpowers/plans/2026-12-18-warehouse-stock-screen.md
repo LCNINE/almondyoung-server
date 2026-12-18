@@ -1,0 +1,147 @@
+# 물류앱 재고관리 화면 Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** 시안 캔버스 하단(2-① 재고 현황 목록 ~ 2-⑤ 입출고 목록)을 물류앱 `/stock` 화면으로 옮긴다. 서버 API 가 있는 기능은 동작시키고, 없는 기능은 시안 자리 그대로 두되 비활성화한다.
+
+**Architecture:** `native/warehouse-app/src/stock/` 한 폴더. 화면 틀(왼쪽 메뉴·경로)은 `StockLayout`, 목록·창은 파일 하나씩. 서버 호출은 `stock/api.ts` 한 곳에 모은다(react-query). 스타일은 시안 CSS 를 `stock.css` 로 옮기고 `.stock-app` 아래로 가둔다.
+
+**Tech Stack:** React 19, TanStack Router/Query, vitest + Testing Library, Tauri.
+
+**Spec:** 시안 캔버스 "물류앱 출고 화면 시안 (발송기 구조)"의 StockEmpty·StockList·StockIn·StockAdjust·StockLog 화면 (2026-12-17 판).
+
+## Global Constraints
+
+- 시안의 버튼·메뉴·칸은 하나도 빼지 않는다. 서버 API 가 없으면 `disabled` + `title="아직 지원하지 않아요"`.
+- 화면 문구는 시안 그대로. 특수 인용부호(« » 「 」 『 』) 금지, 설명 주석 금지(번역·로직 흐름 한 줄만).
+- 기존 화면(`src/ship`, `src/station`, `src/domains`)의 동작을 바꾸지 않는다. 재사용만 한다.
+- 커밋 메시지·PR 에 다른 회사 제품 이름을 쓰지 않는다("다른 주문 화면과 맞춘다").
+- `skus.safety_stock` 은 지울 칸이다. 안전재고는 `replenishment_sku_overrides`(by-group 의 `safetyStock`, 쓰기는 `PUT /replenishment/rules/skus/:skuId`).
+- 테스트는 `npx vitest run --maxWorkers=2 <바뀐 파일>` 만, 끝에 `npx tsc -b`.
+
+## 서버 API 연결표
+
+| 시안 | API | 상태 |
+|---|---|---|
+| 목록(상품→옵션), 통합검색·상품명 검색, 페이지 | `GET /inventory/stocks/summary/by-group?warehouseId&search&queue&page&limit` | 사용 |
+| 표기 방식: 재고없는·안정재고미만·미발송있는 | 같은 API `queue=out_of_stock,below_safety_stock,unshipped` (AND) | 사용 |
+| 표기 방식: 재고있는·안정재고있는·마이너스·미발송없는 | 없음 | 비활성 |
+| 검색 기준: 바코드번호·위치(포함)·공급처, 키워드 추가, 옵션 검색, 확장필터 전 항목 | 없음 | 비활성 |
+| 도움말 | 정적 | 사용 |
+| 검색조건저장·저장된 조건 | 기기 저장(`DevicePrefs`) | 사용 |
+| 합계수량·합계금액, 정렬 두 개, 엑셀 다운로드 | 없음 | 비활성 |
+| 바코드 인쇄 > 선택항목옵션 바코드인쇄 | `POST /inventory/labels/skus` + 라벨 프린터(`usePrintLabels`) | 사용 |
+| 바코드인쇄 환경설정, 인쇄 창의 템플릿·시작위치·창고·설정 칸 | 없음 | 비활성 |
+| 선택된 상품 설정·선택된 옵션 설정 (위·아래) 전 항목 | 없음 | 비활성 |
+| 행: 위치·재고·안정재고·미발송·사진·상품코드 | by-group | 사용 |
+| 행: 등록일자·공급처·대표판매가·상태·입고예정·비고·등급·판매단가·원가·재고금액 | 없음 | `-` 표시 |
+| 옵션 수정 | 없음(옵션정보 일괄 수정 API 없음) | 비활성 |
+| 옵션 내역 창 | `GET /inventory/stocks/history`, `GET /inventory/stocks/sku/:id/warehouse/:wid/unshipped-orders` | 사용 (창 안 옵션 수정은 비활성) |
+| 조정 창: 현재재고변경 | `POST /inventory/stocks/adjust` (delta = 새값 − 현재) | 사용 |
+| 조정 창: 안정재고변경 | `PUT /replenishment/rules/skus/:skuId` `{ safetyStock }` | 사용 |
+| 입고 창 (개별·바코드) | `POST /inbound/simple`, `GET /inventory/skus?barcode=` | 사용 |
+| 출고 창 (개별·바코드) | `POST /inventory/stocks/adjust` 음수 delta, reason `출고` | 사용 |
+| 입고·출고 창: 작업구분·차수·바코드 인쇄대기 추가·작업처리여부 | 없음 | 비활성 |
+| 입출고 목록 화면 (창고 전체, 기간) | 없음 (`/stocks/history` 는 skuId 필수) | 화면은 그대로, 검색·취소 비활성 + 빈 목록 안내 |
+
+조정·출고의 위치: `useSkuWarehouseStock(skuId, warehouseId)` 의 `details` 에서 ON_HAND 행이 하나면 그 위치, 없으면 시스템 입고기본존(`useSystemLocations` 의 `INBOUND_DEFAULT`), 둘 이상이면 저장하지 않고 "위치가 여러 곳이라 여기서 바꿀 수 없어요" 를 띄운다.
+
+## Review Focus
+
+- 검색어 없이 [검색] → 전체 목록 첫 쪽이 나와야 한다(빈 search 는 보내지 않는다).
+- 쪽을 넘긴 뒤 표기 방식을 바꾸면 1쪽으로 돌아가야 한다.
+- 조정 창에서 아무것도 안 바꾸고 [변경하기] → 서버를 부르지 않고 닫혀야 한다.
+- 입고·출고 수량칸에 바코드가 찍혀 8자리 이상이 들어오면 저장하지 않고 "수량칸에 바코드가 찍혔어요. 수량을 다시 넣어 주세요".
+- 출고 수량이 현재재고보다 많으면 "<옵션> 재고가 N개뿐이에요" 로 막는다.
+
+---
+
+### Task 1: 데이터 계층 `stock/api.ts`
+
+**Files:**
+- Create: `native/warehouse-app/src/stock/api.ts`, `native/warehouse-app/src/stock/types.ts`
+- Test: `native/warehouse-app/src/stock/api.test.tsx`
+
+**Interfaces — Produces:**
+- `type StockFilter = 'out_of_stock' | 'below_safety_stock' | 'unshipped'`
+- `interface StockGroupsQuery { warehouseId: string; search?: string; queue: StockFilter[]; page: number; limit: number }`
+- `useStockGroups(q: StockGroupsQuery | null)` → `UseQueryResult<StockGroupsPage>` (`StockGroupsPage` = by-group 응답 그대로: `data, total, page, limit, summary`). `null` 이면 호출하지 않는다(검색 전).
+- `stockGroupsPath(q): string` — 빈 `search`·빈 `queue` 는 쿼리스트링에서 뺀다.
+- `useSetSafetyStock()` → mutation `{ skuId, safetyStock }` → `PUT /replenishment/rules/skus/:skuId` body `{ safetyStock }`, 성공하면 `['stock-groups']` 무효화.
+- `useUnshippedOrders(skuId, warehouseId)` → `GET /inventory/stocks/sku/:skuId/warehouse/:warehouseId/unshipped-orders`.
+- `pickAdjustLocation(details: StockDetailRow[], systemDefaultId?: string): { locationId: string } | { error: string }`
+
+- [ ] **Step 1: 실패하는 테스트** — `stockGroupsPath({warehouseId:'w', search:'', queue:[], page:1, limit:20})` 가 `/inventory/stocks/summary/by-group?warehouseId=w&page=1&limit=20`; `queue:['unshipped','below_safety_stock']`, `search:'펜슬'` 이면 `queue=unshipped,below_safety_stock` 와 `search=%ED%8E%9C...` 포함. `pickAdjustLocation` 세 경우(한 곳 → 그 id, 없음 → 기본존 id, 둘 → error 문구 `위치가 여러 곳이라 여기서 바꿀 수 없어요`). `useSetSafetyStock` 가 PUT 경로·body 를 보낸다.
+- [ ] **Step 2:** `npx vitest run --maxWorkers=2 src/stock/api.test.tsx` → FAIL
+- [ ] **Step 3:** 구현 (`useApiClient().request`, `useAdjustStock` 와 같은 형식)
+- [ ] **Step 4:** 같은 명령 → PASS, `npx tsc -b` → 0
+- [ ] **Step 5:** 커밋 `[warehouse-app] 재고관리 화면이 쓸 재고 목록·안전재고 API 를 묶는다`
+
+### Task 2: 화면 틀 + 재고 현황 목록
+
+**Files:**
+- Create: `src/stock/stock.css`, `src/stock/StockLayout.tsx`, `src/stock/StockListPage.tsx`, `src/stock/StockMenus.tsx`, `src/stock/StockRows.tsx`, `src/stock/pager.ts`
+- Modify: `src/app/routeTree.tsx` (`/stock`, `/stock/log` 라우트), `src/ship/ShipHome.tsx` (2번 메뉴를 `재고관리` → `/stock` 로 켠다)
+- Test: `src/stock/StockListPage.test.tsx`, `src/stock/pager.test.ts`
+
+**Interfaces:**
+- Consumes: Task 1 `useStockGroups`, `StockFilter`
+- Produces: `StockLayout({ page: 'list' | 'log', children })` — 왼쪽 메뉴(재고 현황 목록 / 입출고 목록 / 상품 입고 / 상품 출고), 경로, Esc 로 `/` 이동. 상품 입고·출고 메뉴는 `onOpenIo('in' | 'out')` 로 목록 위 창을 연다. `pageButtons(current: number, last: number): Array<{ name: string; page: number; on: boolean }>` — 시안 규칙: 30쪽씩, 처음·이전은 31쪽부터, 다음·마지막은 마지막 묶음 전까지.
+
+- [ ] **Step 1: 실패하는 테스트** — `pageButtons(1, 368)` 첫 항목이 `'1'`, `'다음'`·`'마지막'` 포함, `'처음'` 없음; `pageButtons(35, 368)` 에 `'처음'`,`'이전'` 포함. 화면 테스트: 진입하면 목록 없이 검색 영역만, [검색] 누르면 by-group 을 `search` 없이 부르고 그룹 이름·옵션 이름·위치·`3 개` 가 보인다. [안정재고미만만표시] 누르면 `queue=below_safety_stock` 로 1쪽 재요청. [재고있는상품만표시] 는 disabled. `belowSafetyStock` 옵션 줄에 `low` 클래스. 선택된 옵션 설정 메뉴를 열면 항목이 모두 disabled. 쪽 번호 2 를 누르면 `page=2`.
+- [ ] **Step 2:** FAIL 확인
+- [ ] **Step 3:** 구현. 시안 CSS 를 `.stock-app` 아래로 옮긴다(hover·low·hit 색 포함). 사진은 `publicFileUrl(imageFileId)`. 검색조건저장은 `localStoragePrefs` 키 `stock.savedSearches` 에 `{ name, search, filters }[]`.
+- [ ] **Step 4:** PASS + `npx tsc -b`
+- [ ] **Step 5:** 커밋 `[warehouse-app] 재고관리 첫 화면에 재고 현황 목록을 만든다`
+
+### Task 3: 조정 창 + 옵션 내역 창
+
+**Files:**
+- Create: `src/stock/AdjustDialog.tsx`, `src/stock/OptionHistoryDialog.tsx`
+- Modify: `src/stock/StockListPage.tsx` (조정·내역 버튼 연결)
+- Test: `src/stock/AdjustDialog.test.tsx`, `src/stock/OptionHistoryDialog.test.tsx`
+
+**Interfaces:**
+- Consumes: `useAdjustStock`, `useSkuWarehouseStock`, `useSystemLocations`, `useSkuStockHistory`, Task 1 `useSetSafetyStock`, `useUnshippedOrders`, `pickAdjustLocation`
+- Produces: `AdjustDialog({ group, warehouseId, onClose, onDone(msg: string) })`, `OptionHistoryDialog({ group, sku, warehouseId, onClose })`
+
+- [ ] **Step 1: 실패하는 테스트** — 조정: 현재 3 → 5 입력 후 [변경하기] → adjust body `delta: 2`, `reason: '재고조정'`(작업메모가 있으면 `재고조정 · <메모>`); 안정재고 1 → 4 → PUT `{ safetyStock: 4 }`; 아무것도 안 바꾸면 요청 0건으로 닫힘; 위치 둘이면 에러 문구, 요청 0건. 완료 문구 `재고를 <옵션> 5개로 바꿨어요`. 내역: 입출고 내역 표에 history 행(구분 입고/출고, 수량), 미발송 없으면 `해당옵션이 매칭된 미발송 주문이 없습니다.`, [옵션 수정] disabled.
+- [ ] **Step 2:** FAIL
+- [ ] **Step 3:** 구현
+- [ ] **Step 4:** PASS + `npx tsc -b`
+- [ ] **Step 5:** 커밋 `[warehouse-app] 재고관리 목록에서 재고·안전재고를 고치고 옵션 내역을 본다`
+
+### Task 4: 입고·출고 창
+
+**Files:**
+- Create: `src/stock/IoDialog.tsx`
+- Modify: `src/stock/StockListPage.tsx` (행 입고·출고 버튼, 상품명, 왼쪽 메뉴 상품 입고·출고)
+- Test: `src/stock/IoDialog.test.tsx`
+
+**Interfaces:**
+- Consumes: `useSimpleInbound`, `useAdjustStock`, `useSkuByBarcode`, `useWarehouses`, Task 1 `useStockGroups`, `pickAdjustLocation`
+- Produces: `IoDialog({ mode: 'in' | 'out', group?: StockGroup, onClose, onGoLog })`
+
+- [ ] **Step 1: 실패하는 테스트** — 입고 개별: 옵션 두 개에 2·0 입력 후 [입고하기] → `/inbound/simple` items 하나(`quantity: 2`, 작업메모가 있으면 `memo`), 문구 `<옵션> 2개 입고했어요`. 수량 `88012345` → 저장 안 함, 바코드 문구. 출고: 재고 3 에 5 → `<옵션> 재고가 3개뿐이에요`, 2 → adjust `delta: -2`, `reason: '출고'`. 바코드 탭: 수량 1, 바코드 찍기 → `GET /inventory/skus?barcode=` 후 저장; 모르는 바코드면 `등록되지 않은 바코드예요 <바코드>`. 작업구분·차수·바코드 인쇄대기 추가·작업처리여부 disabled. Esc 로 닫힘.
+- [ ] **Step 2:** FAIL
+- [ ] **Step 3:** 구현 (↑↓ 옵션 이동, Enter 저장은 시안대로)
+- [ ] **Step 4:** PASS + `npx tsc -b`
+- [ ] **Step 5:** 커밋 `[warehouse-app] 재고관리 목록 위 창에서 입고·출고한다`
+
+### Task 5: 바코드 인쇄 창 + 입출고 목록 화면
+
+**Files:**
+- Create: `src/stock/PrintDialog.tsx`, `src/stock/StockLogPage.tsx`
+- Modify: `src/stock/StockListPage.tsx`, `src/app/routeTree.tsx`
+- Test: `src/stock/PrintDialog.test.tsx`, `src/stock/StockLogPage.test.tsx`
+
+**Interfaces:**
+- Consumes: `fetchSkuLabels`, `usePrintLabels`, `readSkuLabelSize`
+- Produces: `PrintDialog({ picked: Array<{ group, sku }>, onClose, onDone(msg) })`, `StockLogPage()`
+
+- [ ] **Step 1: 실패하는 테스트** — 옵션 두 개 선택, 매수 2·1 → `fetchSkuLabels` items `[{skuId, copies:2},{skuId, copies:1}]`, 완료 문구 `바코드 3장을 인쇄했어요`; [전체적용] 이 매수를 모두 바꾼다; 템플릿·시작위치·창고·설정 칸 disabled. 선택 없이 메뉴 → `먼저 인쇄할 상품을 선택해 주세요`. 입출고 목록: 표 머리줄 10칸이 있고, 검색·기간 칸 disabled, 빈 목록 문구 `창고 전체 입출고 목록은 아직 볼 수 없어요. 재고 현황 목록의 내역에서 옵션별로 볼 수 있어요`.
+- [ ] **Step 2:** FAIL
+- [ ] **Step 3:** 구현
+- [ ] **Step 4:** PASS + `npx tsc -b` + `npx vitest run --maxWorkers=2 src/stock src/ship src/app`
+- [ ] **Step 5:** 커밋 `[warehouse-app] 재고관리에 바코드 인쇄 창과 입출고 목록 화면을 붙인다`
+- [ ] **Step 6:** push, `feat/warehouse-shipper` 로 PR. 본문: 개선해야 할 API 목록 + 비활성화한 목록(위 연결표 기준).

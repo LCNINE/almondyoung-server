@@ -1,0 +1,650 @@
+import { useEffect, useState, type KeyboardEvent } from 'react';
+import { useNavigate } from '@tanstack/react-router';
+import { useWarehouse } from '../app/warehouse-context';
+import { localStoragePrefs, type DevicePrefs } from '../core/data/devicePrefs';
+import { errorMessage } from '../core/data/errorMessage';
+import { useStockGroups } from './api';
+import { AdjustDialog } from './AdjustDialog';
+import { IoDialog } from './IoDialog';
+import { OptionHistoryDialog } from './OptionHistoryDialog';
+import { PrintDialog } from './PrintDialog';
+import type { PrintRaw } from '../core/hardware/print/labelPrinter';
+import { pageButtons } from './pager';
+import { StockLayout } from './StockLayout';
+import { Chevron, Menu, Off, UNSUPPORTED, type MenuItem } from './StockMenus';
+import { StockRows } from './StockRows';
+import { FormRow, StockWindow } from './StockWindow';
+import type { StockFilter, StockGroup, StockSku } from './types';
+
+const LIMIT = 20;
+const SAVED_KEY = 'stock.savedSearches';
+const HOWS = ['통합검색', '상품명', '바코드번호', '위치(포함)', '공급처'];
+const SERVER_HOWS = ['통합검색', '상품명'];
+
+const FILTERS: Array<{ name: string; queue?: StockFilter }> = [
+  { name: '재고있는상품만표시' },
+  { name: '재고없는상품만표시', queue: 'out_of_stock' },
+  { name: '안정재고있는상품만표시' },
+  { name: '안정재고미만만표시', queue: 'below_safety_stock' },
+  { name: '마이너스재고상품만표시' },
+  { name: '미발송있는상품만표시', queue: 'unshipped' },
+  { name: '미발송없는상품만표시' },
+];
+
+const STATES = [
+  '미품절',
+  '소진시품절',
+  '공장소진품절',
+  '판매',
+  '미판매',
+  '반송',
+  '이월',
+  '입고예정일 설정',
+];
+const PRODUCT_ACTIONS = [
+  '품절처리',
+  '일시품절처리',
+  ...STATES,
+  '상품게시일 설정',
+  '상품설명 수정',
+  '상품위치변경',
+  '상품 삭제',
+];
+const OPTION_ACTIONS = [
+  '관리등급설정',
+  '품절',
+  '일시품절',
+  ...STATES,
+  '미진열출고여부 설정',
+  '옵션위치수정',
+  '재고연동사용',
+  '재고연동미사용',
+  '옵션삭제',
+];
+const updown = (names: string[]) =>
+  names.flatMap((x) => [`${x}(오름)`, `${x}(내림)`]);
+const SORTS = [
+  '상품정렬',
+  ...updown(['상품명', '등록일']),
+  '공급처(오름)',
+  ...updown(['상품코드', '옵션현재재고', '상품현재재고', '미발송수량순']),
+];
+const OPTION_SORTS = [
+  '상품내 옵션정렬',
+  ...updown([
+    '옵션명',
+    '옵션등록일',
+    '현재재고',
+    '바코드번호',
+    '사이즈정렬순서',
+  ]),
+];
+
+interface Saved {
+  name: string;
+  how: string;
+  q: string;
+  filters: StockFilter[];
+}
+
+function readSaved(prefs: DevicePrefs): Saved[] {
+  try {
+    const list: unknown = JSON.parse(prefs.get(SAVED_KEY) ?? '[]');
+
+    return Array.isArray(list) ? (list as Saved[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export type StockDialog =
+  | { kind: 'adjust'; group: StockGroup }
+  | { kind: 'history'; group: StockGroup; sku: StockSku }
+  | { kind: 'print' };
+
+export function StockListPage({
+  prefs = localStoragePrefs,
+  initialIo,
+  print,
+}: {
+  prefs?: DevicePrefs;
+  initialIo?: 'in' | 'out';
+  print?: PrintRaw;
+}) {
+  const navigate = useNavigate();
+  const { warehouseId } = useWarehouse();
+  const [how, setHow] = useState('통합검색');
+  const [q, setQ] = useState('');
+  const [search, setSearch] = useState('');
+  const [filters, setFilters] = useState<StockFilter[]>([]);
+  const [page, setPage] = useState(1);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [menu, setMenu] = useState('');
+  const [tip, setTip] = useState('');
+  const [ext, setExt] = useState(false);
+  const [saved, setSaved] = useState<Saved[]>(() => readSaved(prefs));
+  const [saving, setSaving] = useState<{ name: string; error: string } | null>(
+    null
+  );
+  const [dialog, setDialog] = useState<StockDialog | null>(null);
+  const [msg, setMsg] = useState('');
+  const [io, setIo] = useState<{
+    mode: 'in' | 'out';
+    group?: StockGroup;
+  } | null>(() => (initialIo ? { mode: initialIo } : null));
+
+  const groups = useStockGroups(
+    warehouseId
+      ? { warehouseId, search, queue: filters, page, limit: LIMIT }
+      : null
+  );
+  const data = groups.data;
+  const last = Math.max(1, Math.ceil((data?.total ?? 0) / LIMIT));
+  const settled = data && !groups.isPlaceholderData;
+
+  useEffect(() => {
+    if (settled && page > last) setPage(last);
+  }, [settled, page, last]);
+
+  const run = (next: {
+    search?: string;
+    filters?: StockFilter[];
+    page?: number;
+  }) => {
+    if (next.search !== undefined) setSearch(next.search);
+    if (next.filters) setFilters(next.filters);
+    setPage(next.page ?? 1);
+    setPicked(new Set());
+    setTip('');
+  };
+
+  const onPick = (ids: string[], on: boolean) =>
+    setPicked((now) => {
+      const next = new Set(now);
+      ids.forEach((id) => (on ? next.add(id) : next.delete(id)));
+
+      return next;
+    });
+
+  const enter = (go: () => void) => (e: KeyboardEvent) => {
+    if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+
+    e.preventDefault();
+    go();
+  };
+
+  const closeMenuKey = (e: KeyboardEvent) => {
+    if (e.key !== 'Escape' || !menu) return;
+
+    e.stopPropagation();
+    e.nativeEvent.stopImmediatePropagation();
+    setMenu('');
+  };
+
+  const toggle = (name: string) => () => {
+    setMenu(menu === name ? '' : name);
+    setTip('');
+  };
+  const pickedHead = picked.size
+    ? `옵션 ${picked.size}개 선택됨`
+    : '선택한 항목이 없어요';
+  const off = (names: string[], checked?: string): MenuItem[] =>
+    names.map((name) => ({ name, checked: name === checked }));
+  const menuProps = (name: string) => ({
+    open: menu === name,
+    onToggle: toggle(name),
+    onPick: () => setMenu(''),
+  });
+
+  const printItems: MenuItem[] = [
+    {
+      name: '선택항목옵션 바코드인쇄',
+      run: () =>
+        picked.size
+          ? setDialog({ kind: 'print' })
+          : setTip('먼저 인쇄할 상품을 선택해 주세요'),
+    },
+    { name: '바코드인쇄 환경설정' },
+  ];
+
+  const saveSearch = () => {
+    const name = saving?.name.trim();
+
+    if (!name) return setSaving({ name: '', error: '조건 이름을 넣어 주세요' });
+
+    const next = [
+      ...saved.filter((s) => s.name !== name),
+      { name, how, q, filters },
+    ];
+    prefs.set(SAVED_KEY, JSON.stringify(next));
+    setSaved(next);
+    setSaving(null);
+    setTip('검색조건을 저장했어요');
+  };
+
+  const actions = {
+    adjust: (group: StockGroup) => setDialog({ kind: 'adjust', group }),
+    io: (group: StockGroup, mode: 'in' | 'out') => setIo({ mode, group }),
+    history: (group: StockGroup, sku: StockSku) =>
+      setDialog({ kind: 'history', group, sku }),
+  };
+
+  return (
+    <StockLayout
+      page="list"
+      io={io?.mode}
+      onOpenIo={(mode) => setIo({ mode })}
+      onEscape={() => {
+        if (!menu) return false;
+
+        setMenu('');
+
+        return true;
+      }}
+    >
+      <div className="shead" onKeyDown={closeMenuKey}>
+        <h2>
+          <i aria-hidden="true" />
+          검색
+        </h2>
+        <div className="row" style={{ gap: 6 }}>
+          <div className="mwrap r">
+            <button
+              type="button"
+              className={menu === '도움말' ? 'btn sm mbtn open' : 'btn sm mbtn'}
+              aria-expanded={menu === '도움말'}
+              onClick={toggle('도움말')}
+            >
+              도움말
+            </button>
+            {menu === '도움말' && (
+              <div className="menu help">
+                <b>통합검색</b>
+                <div>
+                  상품명·옵션명·상품코드에 검색어가 들어간 상품을 보여 줘요
+                </div>
+                <b>표기 방식</b>
+                <div>여러 개를 누르면 모두 해당하는 상품만 보여 줘요</div>
+                <b>목록 색</b>
+                <div>
+                  재고가 안정재고보다 적은 옵션은 연한 빨간색으로 보여요
+                </div>
+              </div>
+            )}
+          </div>
+          <button
+            type="button"
+            className="btn sm mbtn"
+            onClick={() => setSaving({ name: '', error: '' })}
+          >
+            검색조건저장
+          </button>
+          <div className="mwrap r">
+            <button
+              type="button"
+              className={
+                menu === '저장된 조건' ? 'btn sm mbtn open' : 'btn sm mbtn'
+              }
+              aria-haspopup="menu"
+              aria-expanded={menu === '저장된 조건'}
+              onClick={toggle('저장된 조건')}
+            >
+              저장된 조건
+              <Chevron />
+            </button>
+            {menu === '저장된 조건' && (
+              <div className="menu" role="menu">
+                {saved.length === 0 && (
+                  <div className="mnone">저장된 조건이 없습니다</div>
+                )}
+                <div className="mgrid">
+                  {saved.map((s) => (
+                    <button
+                      key={s.name}
+                      type="button"
+                      role="menuitem"
+                      className="mi"
+                      onClick={() => {
+                        setMenu('');
+                        setHow(s.how);
+                        setQ(s.q);
+                        run({ search: s.q, filters: s.filters });
+                      }}
+                    >
+                      {s.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+      <section className="card srch">
+        <div className="frow">
+          <div className="fl">통합검색</div>
+          <div className="fstack">
+            <div className="fc">
+              <select
+                className="sel how"
+                aria-label="검색 기준"
+                value={how}
+                onChange={(e) => setHow(e.target.value)}
+              >
+                {HOWS.map((name) => (
+                  <option key={name} disabled={!SERVER_HOWS.includes(name)}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+              <input
+                className="field grow"
+                aria-label="검색어"
+                data-f="search"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                onKeyDown={enter(() => run({ search: q }))}
+              />
+              <Off className="btn mbtn">+ 키워드 검색 추가</Off>
+            </div>
+            <div className="fc">
+              <span className="olbl">옵션 검색</span>
+              <input
+                className="field"
+                style={{ width: 180 }}
+                aria-label="옵션 검색"
+                disabled
+                title={UNSUPPORTED}
+              />
+              <span className="olbl">AND</span>
+              <input
+                className="field"
+                style={{ width: 180 }}
+                aria-label="옵션 검색 추가"
+                disabled
+                title={UNSUPPORTED}
+              />
+            </div>
+          </div>
+        </div>
+        <button
+          type="button"
+          className={ext ? 'ext on' : 'ext'}
+          aria-expanded={ext}
+          onClick={() => setExt(!ext)}
+        >
+          확장필터
+          <Chevron />
+        </button>
+        {ext && (
+          <>
+            <FormRow label="공급처">
+              <ExtSelect label="전체공급처" />
+            </FormRow>
+            <FormRow label="상품">
+              <ExtSelect label="관리등급" />
+              <ExtSelect label="판매상태" />
+              <ExtSelect label="전체품절여부" />
+            </FormRow>
+            <FormRow label="상품등록일자">
+              <ExtDates label="상품등록일자" />
+            </FormRow>
+            <FormRow label="입고예정일">
+              <ExtDates label="입고예정일" />
+            </FormRow>
+          </>
+        )}
+      </section>
+      <div
+        style={{ display: 'flex', justifyContent: 'center', padding: '8px 0' }}
+      >
+        <button
+          type="button"
+          className="btn lg dark"
+          onClick={() => run({ search: q })}
+        >
+          검색
+        </button>
+      </div>
+      <section className="card flts">
+        <div className="frow">
+          <div className="fl">표기 방식</div>
+          <div className="fc">
+            {FILTERS.map((f) => {
+              const on = f.queue !== undefined && filters.includes(f.queue);
+
+              return (
+                <button
+                  key={f.name}
+                  type="button"
+                  className={on ? 'flt on' : 'flt'}
+                  aria-pressed={on}
+                  disabled={!f.queue}
+                  title={f.queue ? undefined : UNSUPPORTED}
+                  onClick={() =>
+                    f.queue &&
+                    run({
+                      filters: on
+                        ? filters.filter((x) => x !== f.queue)
+                        : [...filters, f.queue],
+                    })
+                  }
+                >
+                  {f.name}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+      {msg && (
+        <div className="msg" role="status">
+          <span className="dotg" />
+          {msg}
+          <button
+            type="button"
+            className="btn sm"
+            onClick={() => void navigate({ to: '/stock/log' })}
+          >
+            입출고 목록 보기
+          </button>
+        </div>
+      )}
+      {menu && <div className="mback" onClick={() => setMenu('')} />}
+      <div className="tools" onKeyDown={closeMenuKey}>
+        <Off className="btn sm mbtn">합계수량, 합계금액 보기</Off>
+        <Menu
+          name="바코드 인쇄"
+          items={printItems}
+          head={pickedHead}
+          {...menuProps('바코드 인쇄')}
+        />
+        <Menu
+          name="선택된 상품 설정"
+          items={off(PRODUCT_ACTIONS)}
+          head={pickedHead}
+          {...menuProps('선택된 상품 설정')}
+        />
+        <Menu
+          name="선택된 옵션 설정"
+          items={off(OPTION_ACTIONS)}
+          head={pickedHead}
+          {...menuProps('선택된 옵션 설정')}
+        />
+        <Menu
+          name="엑셀 다운로드"
+          items={off(['검색결과 전체 다운로드', '선택항목 다운로드'])}
+          {...menuProps('엑셀 다운로드')}
+        />
+        {picked.size > 0 && <b className="picked">옵션 {picked.size}개 선택</b>}
+        <span style={{ flex: 1 }} />
+        <Menu
+          name="상품정렬"
+          items={off(SORTS, '상품정렬')}
+          right
+          {...menuProps('상품정렬')}
+        />
+        <Menu
+          name="상품내 옵션정렬"
+          items={off(OPTION_SORTS, '상품내 옵션정렬')}
+          right
+          {...menuProps('상품내 옵션정렬')}
+        />
+      </div>
+      {tip && (
+        <div className="tip" role="status">
+          {tip}
+        </div>
+      )}
+      {groups.isError && (
+        <div className="errline" role="alert">
+          {errorMessage(groups.error)}
+        </div>
+      )}
+      {data && (
+        <StockRows
+          groups={data.data}
+          picked={picked}
+          onPick={onPick}
+          actions={actions}
+        />
+      )}
+      <div className="tools b" onKeyDown={closeMenuKey}>
+        <Menu
+          name="선택된 상품 설정"
+          items={off(PRODUCT_ACTIONS)}
+          head={pickedHead}
+          {...menuProps('아래 상품')}
+        />
+        <Menu
+          name="선택된 옵션 설정"
+          items={off(OPTION_ACTIONS)}
+          head={pickedHead}
+          {...menuProps('아래 옵션')}
+        />
+      </div>
+      <nav className="pager" aria-label="페이지">
+        <div className="pgs">
+          {pageButtons(page, last).map((b) => (
+            <button
+              key={b.name}
+              type="button"
+              className={b.on ? 'pg on' : /\d/.test(b.name) ? 'pg' : 'pg end'}
+              aria-current={b.on ? 'page' : undefined}
+              onClick={() => run({ page: b.page })}
+            >
+              {b.name}
+            </button>
+          ))}
+        </div>
+      </nav>
+      {dialog?.kind === 'adjust' && (
+        <AdjustDialog
+          group={dialog.group}
+          onClose={() => setDialog(null)}
+          onDone={(text) => {
+            setDialog(null);
+            setMsg(text);
+          }}
+        />
+      )}
+      {io && (
+        <IoDialog
+          mode={io.mode}
+          group={io.group}
+          onClose={() => setIo(null)}
+          onHistory={(group, sku) => setDialog({ kind: 'history', group, sku })}
+          onGoLog={() => void navigate({ to: '/stock/log' })}
+        />
+      )}
+      {dialog?.kind === 'print' && (
+        <PrintDialog
+          picked={(data?.data ?? []).flatMap((group) =>
+            group.skus
+              .filter((sku) => picked.has(sku.skuId))
+              .map((sku) => ({ group, sku }))
+          )}
+          prefs={prefs}
+          print={print}
+          onClose={() => setDialog(null)}
+          onDone={(text) => {
+            setDialog(null);
+            setMsg(text);
+          }}
+        />
+      )}
+      {dialog?.kind === 'history' && (
+        <OptionHistoryDialog
+          group={dialog.group}
+          sku={dialog.sku}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {saving && (
+        <StockWindow
+          title="검색조건저장"
+          error={saving.error}
+          onClose={() => setSaving(null)}
+          footer={
+            <>
+              <button type="button" className="btn dark" onClick={saveSearch}>
+                저장
+              </button>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => setSaving(null)}
+              >
+                취소
+              </button>
+            </>
+          }
+        >
+          <div className="wbox">
+            <FormRow label="조건 이름">
+              <input
+                className="field"
+                style={{ width: 260 }}
+                aria-label="조건 이름"
+                autoFocus
+                value={saving.name}
+                onChange={(e) => setSaving({ name: e.target.value, error: '' })}
+                onKeyDown={enter(saveSearch)}
+              />
+            </FormRow>
+          </div>
+        </StockWindow>
+      )}
+    </StockLayout>
+  );
+}
+
+function ExtSelect({ label }: { label: string }) {
+  return (
+    <select className="sel" aria-label={label} disabled title={UNSUPPORTED}>
+      <option>{label}</option>
+    </select>
+  );
+}
+
+function ExtDates({ label }: { label: string }) {
+  return (
+    <>
+      <input
+        className="field"
+        type="date"
+        aria-label={`${label} 시작`}
+        disabled
+        title={UNSUPPORTED}
+      />
+      <span className="lbl">-</span>
+      <input
+        className="field"
+        type="date"
+        aria-label={`${label} 끝`}
+        disabled
+        title={UNSUPPORTED}
+      />
+    </>
+  );
+}
