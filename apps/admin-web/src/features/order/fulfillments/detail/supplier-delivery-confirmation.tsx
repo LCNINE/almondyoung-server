@@ -49,7 +49,7 @@ export function SupplierDeliveryConfirmation({
               setEvidence(event.target.value);
               key.current = null;
             }}
-            placeholder="확인한 경로와 내용을 적어 주세요"
+            placeholder="확인한 경로와 내용을 적어 주세요. 고객 이름·연락처·주소는 적지 마세요"
           />
           <Button
             disabled={!evidence.trim() || mutation.isPending}
