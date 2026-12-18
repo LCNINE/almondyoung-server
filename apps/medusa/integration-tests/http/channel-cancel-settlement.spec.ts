@@ -2,6 +2,7 @@
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { Modules } from '@medusajs/framework/utils';
 import { beginOrderEditOrderWorkflow, cancelOrderWorkflow, refundPaymentWorkflow } from '@medusajs/medusa/core-flows';
+import { handleRefundProjection } from '../../src/api/hooks/payment-events/route';
 import { readManualRefund, readRefundAttempt } from '../../src/modules/almond-payment/refund-data';
 import { FakeWallet, WALLET_BASE_URL, setupCommerce, placeOrder, loadOrder, Commerce } from './fixtures/partial-cancel-fixture';
 
@@ -350,10 +351,12 @@ medusaIntegrationTestRunner({
       });
     });
 
-    describe('특성: 기본 취소 워크플로 (Medusa 2.13.4 — 업그레이드로 바뀌면 스펙 §6.1 순서·§6.6 미들웨어를 재검토)', () => {
-      it('wallet 영구 거절에도 canceled + Refund 0 + 환불 거래 −X(유령) — 장부 차액은 +X 로 뒤집힌다', async () => {
+    describe('특성: 기본 취소 워크플로 (Medusa 2.24.3 — 업그레이드로 바뀌면 스펙 §6.1 순서·§6.6 미들웨어를 재검토)', () => {
+      const silent = { info: () => {}, warn: () => {}, debug: () => {}, error: () => {} };
+
+      // 2.13.4 는 여기서 환불 거래 −X 를 남겨 장부 차액이 +X 로 뒤집혔다. 2.24.3 은 거래를 남기지 않는다.
+      it('wallet 영구 거절에도 canceled + Refund 0 — 환불 거래는 남지 않는다', async () => {
         const { orderId } = await place();
-        const { captured } = await ledger(orderId);
         wallet.rejectNextRefundWith = { status: 400, error: 'REFUND_NOT_AUTOMATABLE', retryable: false };
         await cancelOrderWorkflow(getContainer()).run({ input: { order_id: orderId } });
         const o = await order(orderId);
@@ -363,8 +366,30 @@ medusaIntegrationTestRunner({
         expect(wallet.refundCalls()).toHaveLength(1);
         const txs = await getContainer().resolve(Modules.ORDER).listOrderTransactions({ order_id: orderId });
         const refundTx = txs.filter((t: any) => t.reference === 'refund').reduce((s: number, t: any) => s + num(t.amount), 0);
-        expect(refundTx).toBe(-captured);
-        expect(num(o.summary.pending_difference)).toBe(captured);
+        expect(refundTx).toBe(0);
+        // 취소된 주문의 요약은 못 돌려준 돈을 차액으로 잡지 않는다
+        expect(num(o.summary.pending_difference)).toBe(0);
+      });
+
+      // 2.24.3 의 환불 워크플로는 환불만큼 크레딧 라인을 만들고, 취소된 주문에는 그 라인을 거절한다.
+      // 우리 취소(channel-cancel)는 환불을 끝낸 뒤에 취소하므로 이 상태가 생기지 않는다(운영 2026-10~12 에 0건).
+      // 생기면 웹훅이 500 으로 남아 다시 배달된다 — 장부에 넣을 방법을 만들 때 이 스펙을 고친다.
+      it('돈을 못 돌려준 채 취소된 주문에 뒤늦게 온 wallet 환불은 장부에 넣지 못한다', async () => {
+        const { orderId, intentId } = await place();
+        const { captured } = await ledger(orderId);
+        wallet.rejectNextRefundWith = { status: 400, error: 'REFUND_NOT_AUTOMATABLE', retryable: false };
+        await cancelOrderWorkflow(getContainer()).run({ input: { order_id: orderId } });
+
+        await expect(
+          handleRefundProjection(getContainer(), intentId, captured, 'msg-late', orderId, silent, {
+            refundId: 'wr-late',
+            reasonCode: 'ADMIN_REFUND',
+          }),
+        ).rejects.toMatchObject({ message: expect.stringContaining('has been canceled') });
+        const after = await ledger(orderId);
+        expect(after.refunds).toEqual([]);
+        // 표식이 남으면 같은 금액의 다음 Medusa 환불이 wallet 을 건너뛴다
+        expect(after.data.externalRefund ?? null).toBeNull();
       });
     });
 

@@ -23,12 +23,12 @@ export async function offsetCreditLine(
   const lines = order.credit_lines ?? [];
   const exists = lines.some((l) => l.reference === reference && l.reference_id === referenceId);
   if (exists) return;
-  // 알려진 절단(부분취소 스펙 §8): Medusa 는 크레딧 라인 합이 0 이하면 0 으로 자른다 — 상계가 지금 합보다 크면 넘는 몫은
-  // 차액을 움직이지 못해 차액이 음수로 남는다. 동작은 바꾸지 않고 보이게만 한다.
+  // 상계는 앞선 양수 라인(외부 환불)을 다시 분류하는 것이라 그 합을 넘지 않아야 한다. 넘으면 Medusa 2.24 부터는
+  // 넘는 몫도 차액을 그만큼 움직인다(전에는 합이 0 이하면 0 으로 잘려 움직이지 않았다). 동작은 바꾸지 않고 보이게만 한다.
   const creditSum = lines.reduce((s, l) => s + toNumber(l.amount), 0);
   if (amount > creditSum) {
     logger.warn(
-      `${reference} 상계가 크레딧 라인 합보다 큽니다 — Medusa 는 합이 0 이하인 크레딧을 0 으로 잘라 차액이 음수로 남습니다: ` +
+      `${reference} 상계가 크레딧 라인 합보다 큽니다 — 넘는 몫만큼 주문 차액이 더 움직입니다: ` +
         `orderId=${orderId} requestId=${referenceId} applied=${amount} creditSum=${creditSum}`,
     );
   }
