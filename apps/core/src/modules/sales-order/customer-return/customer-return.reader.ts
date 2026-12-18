@@ -50,6 +50,7 @@ export type CustomerReturnView = {
   feeBearer: string;
   requestedBy: string;
   warehouseId: string | null;
+  destinationWarehouseId: string | null;
   windowOverrideReason: string | null;
   requestedAt: string;
   cancelledAt: string | null;
@@ -324,6 +325,7 @@ export class CustomerReturnReader {
           salesOrderId: r.salesOrderId,
           status: r.status,
           kind: r.kind,
+          destinationWarehouseId: r.destinationWarehouseId,
           reason: r.reason,
           requestedAt: r.requestedAt,
           csResolution: r.csResolution,
@@ -348,7 +350,16 @@ export class CustomerReturnReader {
         warehouseId,
         candidates.filter((row) => row.status === 'expected').map((row) => row.salesOrderId),
       );
-      const scoped = candidates.filter((row) => row.status === 'arrived' || delivered.has(row.salesOrderId));
+      const supplierReturns = await this.supplierReturnsWithDeliveredParcels(
+        trx,
+        candidates.filter((row) => row.status === 'expected').map((row) => row.id),
+        candidates.map((row) => row.salesOrderId),
+      );
+      const scoped = candidates.filter(
+        (row) =>
+          row.status === 'arrived' ||
+          (supplierReturns.has(row.id) ? row.destinationWarehouseId === warehouseId : delivered.has(row.salesOrderId)),
+      );
       const summaries = await this.summarize(
         trx,
         scoped.map((row) => row.id),
@@ -421,6 +432,36 @@ export class CustomerReturnReader {
     const delivered = new Set<string>();
     for (const row of rows) if (row.salesOrderId) delivered.add(row.salesOrderId);
     return delivered;
+  }
+
+  /** 공급처 소포의 반품은 원배송 창고 대신 접수 때 정한 목적지 목록에만 보인다. */
+  private async supplierReturnsWithDeliveredParcels(
+    trx: DbTx,
+    returnIds: string[],
+    salesOrderIds: string[],
+  ): Promise<Set<string>> {
+    if (returnIds.length === 0) return new Set();
+    const orders = sql.join(
+      [...new Set(salesOrderIds)].map((id) => sql`${id}::uuid`),
+      sql`, `,
+    );
+    const returns = sql.join(
+      [...new Set(returnIds)].map((id) => sql`${id}::uuid`),
+      sql`, `,
+    );
+    const t = wmsTables;
+    const rows = await trx.execute<{ customer_return_id: string }>(sql`
+      select distinct return_line.customer_return_id
+        from (${deliveredParcelsSql(sql`select x.id from unnest(ARRAY[${orders}]::uuid[]) as x(id)`)}) as supplier_parcel
+        join ${t.shipments} as supplier_box on supplier_box.id = supplier_parcel.shipment_id
+        join ${t.fulfillmentOrderItems} as supplier_foi
+          on supplier_foi.id = supplier_parcel.fulfillment_order_item_id
+        join ${t.customerReturnLines} as return_line
+          on return_line.sales_order_line_id::text = supplier_foi.sales_order_line_id
+       where supplier_box.supplier_id is not null
+         and return_line.customer_return_id in (${returns})
+    `);
+    return new Set(rows.map((row) => row.customer_return_id));
   }
 
   /**
@@ -613,6 +654,7 @@ export class CustomerReturnReader {
         feeBearer: record.feeBearer,
         requestedBy: record.requestedBy,
         warehouseId: record.warehouseId,
+        destinationWarehouseId: record.destinationWarehouseId,
         windowOverrideReason: record.windowOverrideReason ?? null,
         requestedAt: record.requestedAt.toISOString(),
         cancelledAt: record.cancelledAt?.toISOString() ?? null,

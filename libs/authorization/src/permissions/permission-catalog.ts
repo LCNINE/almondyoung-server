@@ -328,6 +328,16 @@ export const PERMISSION_CATALOG = [
     grant: NOBODY,
     systemOnly: true,
   }),
+  permission(
+    'fulfillment.supplier.delivery_confirm',
+    '공급처 배송 확인',
+    '근거를 남겨 공급처 발송 상자의 배송완료를 확인한다',
+    {
+      owners: ['core'],
+      grant: ADMIN_LOGISTICS_MANAGER,
+      requires: ['fulfillment.shipment.read'],
+    },
+  ),
 
   // 재고
   permission('inventory.stock.read', '재고 조회', '재고 현황·이동·예약·실사 결과를 본다', {

@@ -177,6 +177,59 @@ describeIfDb('CustomerReturnReceivingManager — 반품 도착·검수 (K8 PR6)'
 
   const actorId = 'admin-1';
 
+  it('공급처 배송 반품은 목적지 미정이면 입고를 막고, 지정한 우리 창고에서만 받는다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const w = await seedWorld(tx);
+      const s = await seed(tx, w, { requestedBy: 'customer' });
+      const parcel = s.parcels[0];
+      const [supplier] = await tx
+        .insert(wmsTables.suppliers)
+        .values({ name: `it-direct-${randomUUID()}`, isDirectDelivery: true })
+        .returning({ id: wmsTables.suppliers.id });
+
+      // 순수 공급처 주문은 원천 행과 FO 창고가 없다.
+      await tx
+        .delete(wmsTables.dispatchAttemptSources)
+        .where(eq(wmsTables.dispatchAttemptSources.dispatchAttemptId, parcel.dispatchAttemptId));
+      await tx
+        .update(wmsTables.dispatchAttempts)
+        .set({ kind: 'supplier', stockJournalId: null })
+        .where(eq(wmsTables.dispatchAttempts.id, parcel.dispatchAttemptId));
+      await tx
+        .update(wmsTables.shipments)
+        .set({ warehouseId: null, supplierId: supplier.id })
+        .where(eq(wmsTables.shipments.id, parcel.shipmentId));
+      await tx
+        .update(wmsTables.fulfillmentOrders)
+        .set({ warehouseId: null })
+        .where(eq(wmsTables.fulfillmentOrders.salesOrderId, s.salesOrderId));
+      await tx
+        .update(wmsTables.customerReturns)
+        .set({ destinationWarehouseId: null })
+        .where(eq(wmsTables.customerReturns.id, s.customerReturnId));
+
+      const { manager, reader } = wire();
+      const command = {
+        customerReturnId: s.customerReturnId,
+        warehouseId: w.warehouseId,
+        items: [{ customerReturnItemId: s.itemOf(w.skuId), quantity: 2 }],
+        idempotencyKey: `supplier-arrive-${randomUUID()}`,
+        actorId,
+      };
+      expect((await reader.listForReceiving({ warehouseId: w.warehouseId, limit: 100 }, tx)).items).toEqual([]);
+      await expect(manager.recordArrival(command, tx)).rejects.toThrow('반품 목적지를 먼저 정해 주세요.');
+
+      await tx
+        .update(wmsTables.customerReturns)
+        .set({ destinationWarehouseId: w.warehouseId })
+        .where(eq(wmsTables.customerReturns.id, s.customerReturnId));
+      expect((await reader.listForReceiving({ warehouseId: w.warehouseId, limit: 100 }, tx)).items).toEqual([
+        expect.objectContaining({ id: s.customerReturnId }),
+      ]);
+      expect(await manager.recordArrival(command, tx)).toMatchObject({ status: 'arrived', warehouseId: w.warehouseId });
+    });
+  });
+
   it('첫 도착 → arrived, RETURNED 원장, collected 이벤트 1', async () => {
     await inRollbackTx(db, async (tx) => {
       const w = await seedWorld(tx);

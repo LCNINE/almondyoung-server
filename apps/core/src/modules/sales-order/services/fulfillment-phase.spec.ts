@@ -43,12 +43,19 @@ describe('shipmentProgressOf — 진행 요약은 단계가 아니라 소포 수
       shipmentProgressOf(input({ activeShipmentStatuses: ['draft'], supplierShipmentStages: ['forwarded'] })),
     ).toEqual({ total: 2, shipped: 0, delivered: 0 });
   });
-  it('입점사 상자 pending·forwarded·shipped + 창고 delivered → {4,2,2} — 발송된 입점사 상자는 «배송 완료»로 센다(스펙 §4.6)', () => {
+  it('입점사 상자 pending·forwarded·shipped + 창고 delivered → {4,2,1}', () => {
     expect(
       shipmentProgressOf(
         input({ activeShipmentStatuses: ['delivered'], supplierShipmentStages: ['pending', 'forwarded', 'shipped'] }),
       ),
-    ).toEqual({ total: 4, shipped: 2, delivered: 2 });
+    ).toEqual({ total: 4, shipped: 2, delivered: 1 });
+  });
+  it('공급처 상자의 이동은 배송 중, 배송 확인은 완료로 센다', () => {
+    expect(shipmentProgressOf(input({ supplierShipmentStages: ['shipped', 'in_transit', 'delivered'] }))).toEqual({
+      total: 3,
+      shipped: 3,
+      delivered: 1,
+    });
   });
   it('FO 가 전부 취소되면 입점사 상자도 세지 않는다', () => {
     expect(shipmentProgressOf(input({ allFoCanceled: true, supplierShipmentStages: ['shipped'] }))).toEqual(empty);

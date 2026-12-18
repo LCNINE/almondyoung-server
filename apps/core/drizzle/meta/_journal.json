@@ -1422,6 +1422,13 @@
       "when": 1797493232127,
       "tag": "20261217074032_add-cs-case-contact-reason",
       "breakpoints": true
+    },
+    {
+      "idx": 203,
+      "version": "7",
+      "when": 1797566151613,
+      "tag": "20261218035551_supplier-delivery-foundation",
+      "breakpoints": true
     }
   ]
 }
