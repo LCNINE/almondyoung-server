@@ -18,6 +18,7 @@ import {
   or,
   SQL,
   sql,
+  type SQLWrapper,
 } from 'drizzle-orm';
 import { NotFoundError } from '@app/shared';
 import { InjectTypedDb, DbService } from '@app/db';
@@ -464,12 +465,14 @@ export class StockProjectionReader {
           sql`${rows.groupKey} in (select ${rows.groupKey} from ${rows} group by ${rows.groupKey} having ${groupMatchesFilters})`,
         );
 
+      // 기본 정렬 규칙(en_US)은 한글을 가나다순으로 놓지 않아 코드 포인트 순("C")으로 비교한다.
+      const byText = (column: SQLWrapper) => sql`${column} collate "C"`;
       const groupSorts: Record<StockSort, SQL[]> = {
-        name_asc: [asc(groups.groupName)],
-        name_desc: [desc(groups.groupName)],
+        name_asc: [asc(byText(groups.groupName))],
+        name_desc: [desc(byText(groups.groupName))],
         registered_asc: [asc(groups.registeredAt)],
         registered_desc: [desc(groups.registeredAt)],
-        supplier_asc: [asc(groups.supplierName)],
+        supplier_asc: [asc(byText(groups.supplierName))],
         code_asc: [asc(groups.code)],
         code_desc: [desc(groups.code)],
         option_stock_asc: [asc(groups.maxOnHand)],
@@ -480,8 +483,8 @@ export class StockProjectionReader {
         unshipped_desc: [desc(groups.totalUnshipped)],
       };
       const optionSorts: Record<StockOptionSort, SQL[]> = {
-        name_asc: [asc(rows.skuName)],
-        name_desc: [desc(rows.skuName)],
+        name_asc: [asc(byText(rows.skuName))],
+        name_desc: [desc(byText(rows.skuName))],
         registered_asc: [asc(rows.skuCreatedAt)],
         registered_desc: [desc(rows.skuCreatedAt)],
         stock_asc: [asc(rows.onHandQty)],
@@ -496,7 +499,7 @@ export class StockProjectionReader {
         .from(groups)
         .orderBy(
           ...(sort ? groupSorts[sort] : [desc(groups.maxShortage), desc(groups.maxUnshipped)]),
-          groups.groupName,
+          byText(groups.groupName),
           groups.groupKey,
         )
         .limit(limit)
@@ -513,7 +516,7 @@ export class StockProjectionReader {
                 .where(inArray(rows.groupKey, [...groupOrder.keys()]))
                 .orderBy(
                   ...(optionSort ? optionSorts[optionSort] : []),
-                  rows.skuName,
+                  byText(rows.skuName),
                   rows.skuCode,
                   rows.warehouseName,
                   rows.warehouseId,

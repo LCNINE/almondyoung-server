@@ -804,6 +804,23 @@ describeIfDb('stock summary by group (DB integration, rollback-only)', () => {
     });
   }, 120_000);
 
+  it('sorts Hangul group names in 가나다 order', async () => {
+    await inRollbackTx(async (tx) => {
+      const { warehouse, sku } = await seedWarehouse(tx);
+      const names = ['도장', '광파일', '가위'];
+
+      for (const name of names) await sku(name, 1);
+
+      const order = async (sort: 'name_asc' | 'name_desc') =>
+        (await reader.listStockSummariesByGroup({ warehouseId: warehouse.id, sort }, tx)).data
+          .map((g) => g.groupName)
+          .filter((name) => names.includes(name));
+
+      expect(await order('name_asc')).toEqual(['가위', '광파일', '도장']);
+      expect(await order('name_desc')).toEqual(['도장', '광파일', '가위']);
+    });
+  }, 30_000);
+
   it('orders option rows by optionSort', async () => {
     await inRollbackTx(async (tx) => {
       const { warehouse } = await seed(tx);
