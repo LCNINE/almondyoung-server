@@ -4,12 +4,20 @@ import { FlowFrame } from "@/domains/beautytop/flow/parts/flow-frame"
 import { FlowHeader } from "@/domains/beautytop/flow/parts/flow-header"
 import { NameStep } from "@/domains/beautytop/flow/screens/name-step"
 import { getAccessToken } from "@lib/data/cookies"
-import { NOINDEX } from "@/lib/seo"
 
-export async function generateMetadata(): Promise<Metadata> {
+interface MetadataProps {
+  params: Promise<{ countryCode: string }>
+}
+
+export async function generateMetadata({ params }: MetadataProps): Promise<Metadata> {
+  const { countryCode } = await params
   const t = await getTranslations("beautytopFlow.common")
 
-  return { title: t("title"), robots: NOINDEX }
+  return {
+    title: t("seoTitle"),
+    description: t("seoDescription"),
+    alternates: { canonical: `/${countryCode}/beautytop` },
+  }
 }
 
 interface PageProps {
