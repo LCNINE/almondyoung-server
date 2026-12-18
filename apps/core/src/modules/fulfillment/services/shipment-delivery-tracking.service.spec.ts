@@ -156,6 +156,7 @@ describe('ShipmentDeliveryTrackingService', () => {
           { id: attemptId, status: 'dispatched' },
           { id: '33333333-3333-4333-8333-333333333333', status: 'dispatched' },
         ],
+        [], // 이 창고 FO 에는 공급처 시도가 없다
         [
           { dispatchAttemptId: attemptId, timestamp: new Date(occurredAt) },
           {

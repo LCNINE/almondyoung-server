@@ -563,6 +563,52 @@ describeIfDb('readLineQuantities — SKU 층 출고·배송 사실 (K6 PR2b)', (
     });
   });
 
+  it('공급처 배송완료는 원천 행 없이 상자 줄을 한 번 세고 회수 시도를 제외한다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const w = await seedWorld(tx);
+      const order = await seedOrder(tx, { quantity: 2 });
+      const direct = await seedSupplierShare(tx, w, order, { stage: 'shipped', qty: 2 });
+      expect(await skusOf(tx, order)).toEqual([skuQuantities(direct.skuId, 1, [2, 2, 0, 0, 2, 0])]);
+
+      const [attempt] = await tx
+        .insert(wmsTables.dispatchAttempts)
+        .values({
+          shipmentId: direct.shipmentId,
+          attemptNo: 1,
+          kind: 'supplier',
+          status: 'dispatched',
+          idempotencyKey: `supplier-delivery-${randomUUID()}`,
+          dispatchedAt: new Date(),
+        })
+        .returning({ id: wmsTables.dispatchAttempts.id });
+      await tx.insert(wmsTables.shipmentTracking).values([
+        {
+          shipmentId: direct.shipmentId,
+          dispatchAttemptId: attempt.id,
+          providerEventId: `supplier-delivery-${randomUUID()}`,
+          status: 'delivered',
+        },
+        {
+          shipmentId: direct.shipmentId,
+          dispatchAttemptId: attempt.id,
+          providerEventId: `supplier-delivery-${randomUUID()}`,
+          status: 'delivered',
+        },
+      ]);
+      await tx
+        .update(wmsTables.shipments)
+        .set({ status: 'delivered' })
+        .where(eq(wmsTables.shipments.id, direct.shipmentId));
+      expect(await skusOf(tx, order)).toEqual([skuQuantities(direct.skuId, 1, [2, 2, 0, 2, 0, 0])]);
+
+      await tx
+        .update(wmsTables.dispatchAttempts)
+        .set({ status: 'recalled', recalledAt: new Date() })
+        .where(eq(wmsTables.dispatchAttempts.id, attempt.id));
+      expect(await skusOf(tx, order)).toEqual([skuQuantities(direct.skuId, 1, [2, 2, 0, 0, 0, 0])]);
+    });
+  });
+
   it('supplier box under recall still counts as forwarded', async () => {
     await inRollbackTx(db, async (tx) => {
       const w = await seedWorld(tx);

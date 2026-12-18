@@ -65,6 +65,15 @@ export class CustomerReturnManager {
       // 교환 줄은 원래 줄의 굳은 구성을 복사한다 — 안 굳은 줄이 있으면 역시 쓰기 전에 거절한다(N12)
       const exchangeSources = kind === 'exchange' ? await this.loadExchangeSources(trx, lines) : null;
 
+      // 접수 때 반품 목적지를 고정한다. 순수 공급처 주문의 FO 창고는 NULL 이므로
+      // 직원이 목적지를 지정하기 전까지 미정으로 남긴다.
+      // 판매주문당 FO 는 하나다(uq_fulfillment_orders_sales_order).
+      const [fulfillmentOrder] = await trx
+        .select({ warehouseId: wmsTables.fulfillmentOrders.warehouseId })
+        .from(wmsTables.fulfillmentOrders)
+        .where(eq(wmsTables.fulfillmentOrders.salesOrderId, salesOrderId))
+        .limit(1);
+
       const [inserted] = await trx
         .insert(wmsTables.customerReturns)
         .values({
@@ -78,6 +87,7 @@ export class CustomerReturnManager {
           windowOverrideReason: fact.windowOverrideReason ?? null,
           requestedAt: new Date(fact.requestedAt),
           kind,
+          destinationWarehouseId: fulfillmentOrder?.warehouseId ?? null,
         })
         .onConflictDoNothing({ target: wmsTables.customerReturns.channelReturnId })
         .returning({ id: wmsTables.customerReturns.id });

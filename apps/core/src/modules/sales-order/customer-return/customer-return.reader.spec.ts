@@ -19,6 +19,7 @@ describe('CustomerReturnReader.findById', () => {
       requestedAt: new Date('2026-10-29T00:00:00.000Z'),
       cancelledAt: null,
       warehouseId: null,
+      destinationWarehouseId: null,
       arrivedAt: null,
       inspectedAt: null,
       inspectedBy: null,

@@ -432,7 +432,21 @@ export class ShipmentDeliveryTrackingService {
       )
       .where(eq(wmsTables.dispatchAttemptSources.dispatchAttemptId, attempt.id));
 
-    const fulfillmentOrderIds = [...new Set(affectedOrders.map((row) => row.fulfillmentOrderId))].sort();
+    const supplierOrders =
+      attempt.kind === 'supplier'
+        ? await tx
+            .selectDistinct({ fulfillmentOrderId: wmsTables.fulfillmentOrderItems.fulfillmentOrderId })
+            .from(wmsTables.shipmentLines)
+            .innerJoin(
+              wmsTables.fulfillmentOrderItems,
+              eq(wmsTables.fulfillmentOrderItems.id, wmsTables.shipmentLines.fulfillmentOrderItemId),
+            )
+            .where(eq(wmsTables.shipmentLines.shipmentId, attempt.shipmentId))
+        : [];
+
+    const fulfillmentOrderIds = [
+      ...new Set([...affectedOrders, ...supplierOrders].map((row) => row.fulfillmentOrderId)),
+    ].sort();
     // Different shipments can complete the same FO concurrently. Canonical row locks
     // ensure the waiter observes the winner's committed tracking evidence before eligibility.
     for (const fulfillmentOrderId of fulfillmentOrderIds) {
@@ -522,7 +536,27 @@ export class ShipmentDeliveryTrackingService {
           ne(wmsTables.dispatchAttempts.status, 'recalled'),
         ),
       );
-    if (attempts.length === 0 || attempts.some((row) => row.status !== 'dispatched')) return null;
+
+    const supplierAttempts = await tx
+      .selectDistinct({
+        id: wmsTables.dispatchAttempts.id,
+        status: wmsTables.dispatchAttempts.status,
+      })
+      .from(wmsTables.dispatchAttempts)
+      .innerJoin(wmsTables.shipmentLines, eq(wmsTables.shipmentLines.shipmentId, wmsTables.dispatchAttempts.shipmentId))
+      .innerJoin(
+        wmsTables.fulfillmentOrderItems,
+        eq(wmsTables.fulfillmentOrderItems.id, wmsTables.shipmentLines.fulfillmentOrderItemId),
+      )
+      .where(
+        and(
+          eq(wmsTables.fulfillmentOrderItems.fulfillmentOrderId, fulfillmentOrderId),
+          eq(wmsTables.dispatchAttempts.kind, 'supplier'),
+          ne(wmsTables.dispatchAttempts.status, 'recalled'),
+        ),
+      );
+    const allAttempts = [...new Map([...attempts, ...supplierAttempts].map((row) => [row.id, row])).values()];
+    if (allAttempts.length === 0 || allAttempts.some((row) => row.status !== 'dispatched')) return null;
 
     const delivered = await tx
       .select({
@@ -534,13 +568,13 @@ export class ShipmentDeliveryTrackingService {
         and(
           inArray(
             wmsTables.shipmentTracking.dispatchAttemptId,
-            attempts.map((row) => row.id),
+            allAttempts.map((row) => row.id),
           ),
           eq(wmsTables.shipmentTracking.status, 'delivered'),
         ),
       );
     const deliveredIds = new Set(delivered.map((row) => row.dispatchAttemptId));
-    if (!attempts.every((row) => deliveredIds.has(row.id))) return null;
+    if (!allAttempts.every((row) => deliveredIds.has(row.id))) return null;
     return new Date(Math.max(...delivered.map((row) => row.timestamp.getTime())));
   }
 

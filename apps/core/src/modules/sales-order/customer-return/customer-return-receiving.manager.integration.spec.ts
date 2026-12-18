@@ -4,9 +4,16 @@ import { BadRequestError, ConflictError } from '@app/shared';
 import type { ChannelReturnRequestedPayload } from '@packages/event-contracts/streams/orders.stream';
 import { DbTx, wmsTables } from '../../inventory/schema/inventory.schema';
 import { StockStateEnum } from '../../inventory/schema/enum-values';
-import { inRollbackTx, makeDb, makeDbService, wireLogistics } from '../../fulfillment/services/__support__';
+import {
+  inRollbackTx,
+  makeDb,
+  makeDbService,
+  seedWarehouseWithZone,
+  wireLogistics,
+} from '../../fulfillment/services/__support__';
 import { seedWorld, World } from '../../fulfillment/order-progress/__support__/order-progress.fixtures';
 import { seedComponentSku, seedDeliveredLine } from '../line-quantities/__support__/claim-facts.fixtures';
+import { seedSupplierShare } from '../line-quantities/__support__/shipment-facts.fixtures';
 import { LineCompositionManager } from '../../product-matching/line-composition/line-composition.manager';
 import { CustomerReturnManager } from './customer-return.manager';
 import { CustomerReturnReader } from './customer-return.reader';
@@ -176,6 +183,181 @@ describeIfDb('CustomerReturnReceivingManager — 반품 도착·검수 (K8 PR6)'
   };
 
   const actorId = 'admin-1';
+
+  it('공급처 배송 반품은 목적지 미정이면 입고를 막고, 지정한 우리 창고에서만 받는다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const w = await seedWorld(tx);
+      const s = await seed(tx, w, { requestedBy: 'customer' });
+      const parcel = s.parcels[0];
+      const [supplier] = await tx
+        .insert(wmsTables.suppliers)
+        .values({ name: `it-direct-${randomUUID()}`, isDirectDelivery: true })
+        .returning({ id: wmsTables.suppliers.id });
+
+      // 순수 공급처 주문은 원천 행과 FO 창고가 없다.
+      await tx
+        .delete(wmsTables.dispatchAttemptSources)
+        .where(eq(wmsTables.dispatchAttemptSources.dispatchAttemptId, parcel.dispatchAttemptId));
+      await tx
+        .update(wmsTables.dispatchAttempts)
+        .set({ kind: 'supplier', stockJournalId: null })
+        .where(eq(wmsTables.dispatchAttempts.id, parcel.dispatchAttemptId));
+      await tx
+        .update(wmsTables.shipments)
+        .set({ warehouseId: null, supplierId: supplier.id })
+        .where(eq(wmsTables.shipments.id, parcel.shipmentId));
+      await tx
+        .update(wmsTables.fulfillmentOrders)
+        .set({ warehouseId: null })
+        .where(eq(wmsTables.fulfillmentOrders.salesOrderId, s.salesOrderId));
+      await tx
+        .update(wmsTables.customerReturns)
+        .set({ destinationWarehouseId: null })
+        .where(eq(wmsTables.customerReturns.id, s.customerReturnId));
+
+      const { manager, reader } = wire();
+      const command = {
+        customerReturnId: s.customerReturnId,
+        warehouseId: w.warehouseId,
+        items: [{ customerReturnItemId: s.itemOf(w.skuId), quantity: 2 }],
+        idempotencyKey: `supplier-arrive-${randomUUID()}`,
+        actorId,
+      };
+      expect((await reader.listForReceiving({ warehouseId: w.warehouseId, limit: 100 }, tx)).items).toEqual([]);
+      await expect(manager.recordArrival(command, tx)).rejects.toThrow('반품 목적지를 먼저 정해 주세요.');
+
+      await tx
+        .update(wmsTables.customerReturns)
+        .set({ destinationWarehouseId: w.warehouseId })
+        .where(eq(wmsTables.customerReturns.id, s.customerReturnId));
+      expect((await reader.listForReceiving({ warehouseId: w.warehouseId, limit: 100 }, tx)).items).toEqual([
+        expect.objectContaining({ id: s.customerReturnId }),
+      ]);
+      expect(await manager.recordArrival(command, tx)).toMatchObject({ status: 'arrived', warehouseId: w.warehouseId });
+    });
+  });
+
+  it('창고·공급처 혼합 반품은 목적지와 원배송 창고가 모두 일치할 때만 받는다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const w = await seedWorld(tx);
+      const s = await seed(tx, w);
+      const [fo] = await tx
+        .select({ id: wmsTables.fulfillmentOrders.id })
+        .from(wmsTables.fulfillmentOrders)
+        .where(eq(wmsTables.fulfillmentOrders.salesOrderId, s.salesOrderId));
+      const channelOrderItemId = `direct_${randomUUID().slice(0, 8)}`;
+      const [line] = await tx
+        .insert(wmsTables.salesOrderLines)
+        .values({
+          salesOrderId: s.salesOrderId,
+          variantId: randomUUID(),
+          productName: '공급처 상품',
+          quantity: 1,
+          unitPrice: 1000,
+          channelOrderItemId,
+        })
+        .returning({ id: wmsTables.salesOrderLines.id });
+      const direct = await seedSupplierShare(
+        tx,
+        w,
+        { salesOrderId: s.salesOrderId, lineId: line.id },
+        {
+          stage: 'shipped',
+          foId: fo.id,
+        },
+      );
+      const [attempt] = await tx
+        .insert(wmsTables.dispatchAttempts)
+        .values({
+          shipmentId: direct.shipmentId,
+          attemptNo: 1,
+          kind: 'supplier',
+          status: 'dispatched',
+          idempotencyKey: `supplier-mixed-${randomUUID()}`,
+          dispatchedAt: new Date(),
+        })
+        .returning({ id: wmsTables.dispatchAttempts.id });
+      await tx.insert(wmsTables.shipmentTracking).values({
+        shipmentId: direct.shipmentId,
+        dispatchAttemptId: attempt.id,
+        status: 'delivered',
+      });
+      await tx
+        .update(wmsTables.shipments)
+        .set({ status: 'delivered' })
+        .where(eq(wmsTables.shipments.id, direct.shipmentId));
+      const [returnLine] = await tx
+        .insert(wmsTables.customerReturnLines)
+        .values({
+          customerReturnId: s.customerReturnId,
+          salesOrderLineId: line.id,
+          channelOrderItemId,
+          quantity: 1,
+        })
+        .returning({ id: wmsTables.customerReturnLines.id });
+      const [returnItem] = await tx
+        .insert(wmsTables.customerReturnItems)
+        .values({ customerReturnLineId: returnLine.id, skuId: direct.skuId, qtyPerUnit: 1, expectedQty: 1 })
+        .returning({ id: wmsTables.customerReturnItems.id });
+      const w2 = await seedWarehouseWithZone(tx);
+      await location.ensureSystemLocations(w2.warehouseId, tx);
+      await tx
+        .update(wmsTables.customerReturns)
+        .set({ destinationWarehouseId: w2.warehouseId })
+        .where(eq(wmsTables.customerReturns.id, s.customerReturnId));
+
+      const { manager, reader } = wire();
+      const items = [
+        { customerReturnItemId: s.itemOf(w.skuId), quantity: 2 },
+        { customerReturnItemId: returnItem.id, quantity: 1 },
+      ];
+      expect((await reader.listForReceiving({ warehouseId: w2.warehouseId, limit: 100 }, tx)).items).toEqual([]);
+      await expect(
+        manager.recordArrival(
+          {
+            customerReturnId: s.customerReturnId,
+            warehouseId: w2.warehouseId,
+            items,
+            idempotencyKey: `mixed-wrong-${randomUUID()}`,
+            actorId,
+          },
+          tx,
+        ),
+      ).rejects.toThrow('did not deliver sales order');
+
+      await tx
+        .update(wmsTables.customerReturns)
+        .set({ destinationWarehouseId: w.warehouseId })
+        .where(eq(wmsTables.customerReturns.id, s.customerReturnId));
+      await expect(
+        manager.recordArrival(
+          {
+            customerReturnId: s.customerReturnId,
+            warehouseId: w2.warehouseId,
+            items,
+            idempotencyKey: `mixed-destination-${randomUUID()}`,
+            actorId,
+          },
+          tx,
+        ),
+      ).rejects.toThrow('이 반품은 다른 창고로 받기로 되어 있습니다.');
+      expect((await reader.listForReceiving({ warehouseId: w.warehouseId, limit: 100 }, tx)).items).toEqual([
+        expect.objectContaining({ id: s.customerReturnId }),
+      ]);
+      expect(
+        await manager.recordArrival(
+          {
+            customerReturnId: s.customerReturnId,
+            warehouseId: w.warehouseId,
+            items,
+            idempotencyKey: `mixed-right-${randomUUID()}`,
+            actorId,
+          },
+          tx,
+        ),
+      ).toMatchObject({ status: 'arrived', warehouseId: w.warehouseId });
+    });
+  });
 
   it('첫 도착 → arrived, RETURNED 원장, collected 이벤트 1', async () => {
     await inRollbackTx(db, async (tx) => {
