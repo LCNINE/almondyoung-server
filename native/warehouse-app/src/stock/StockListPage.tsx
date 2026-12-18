@@ -7,6 +7,8 @@ import { useStockGroups } from './api';
 import { AdjustDialog } from './AdjustDialog';
 import { IoDialog } from './IoDialog';
 import { OptionHistoryDialog } from './OptionHistoryDialog';
+import { PrintDialog } from './PrintDialog';
+import type { PrintRaw } from '../core/hardware/print/labelPrinter';
 import { pageButtons } from './pager';
 import { StockLayout } from './StockLayout';
 import { Chevron, Menu, Off, UNSUPPORTED, type MenuItem } from './StockMenus';
@@ -103,9 +105,11 @@ export type StockDialog =
 export function StockListPage({
   prefs = localStoragePrefs,
   initialIo,
+  print,
 }: {
   prefs?: DevicePrefs;
   initialIo?: 'in' | 'out';
+  print?: PrintRaw;
 }) {
   const navigate = useNavigate();
   const { warehouseId } = useWarehouse();
@@ -551,6 +555,22 @@ export function StockListPage({
           onClose={() => setIo(null)}
           onHistory={(group, sku) => setDialog({ kind: 'history', group, sku })}
           onGoLog={() => void navigate({ to: '/stock/log' })}
+        />
+      )}
+      {dialog?.kind === 'print' && (
+        <PrintDialog
+          picked={(data?.data ?? []).flatMap((group) =>
+            group.skus
+              .filter((sku) => picked.has(sku.skuId))
+              .map((sku) => ({ group, sku }))
+          )}
+          prefs={prefs}
+          print={print}
+          onClose={() => setDialog(null)}
+          onDone={(text) => {
+            setDialog(null);
+            setMsg(text);
+          }}
         />
       )}
       {dialog?.kind === 'history' && (

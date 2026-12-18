@@ -1,3 +1,5 @@
+import { StockLogPage } from '../StockLogPage';
+import type { PrintRaw } from '../../core/hardware/print/labelPrinter';
 import 'fake-indexeddb/auto';
 import { render } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -89,7 +91,7 @@ export function stationPrefs(): DevicePrefs {
 
 export function renderStock(
   reply: Reply,
-  opts: { at?: string; prefs?: DevicePrefs } = {}
+  opts: { at?: string; prefs?: DevicePrefs; print?: PrintRaw } = {}
 ) {
   const calls: Call[] = [];
   const request = vi.fn(async (call: Call) => {
@@ -112,12 +114,12 @@ export function renderStock(
       createRoute({
         getParentRoute: () => root,
         path: '/stock',
-        component: () => <StockListPage prefs={prefs} />,
+        component: () => <StockListPage prefs={prefs} print={opts.print} />,
       }),
       createRoute({
         getParentRoute: () => root,
         path: '/stock/log',
-        component: () => <p>입출고 목록 화면</p>,
+        component: () => <StockLogPage />,
       }),
     ]),
     history: createMemoryHistory({ initialEntries: [opts.at ?? '/stock'] }),

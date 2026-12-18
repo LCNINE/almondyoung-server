@@ -41,7 +41,7 @@ import { CustomerReturnsRoute } from './routes/CustomerReturnsRoute';
 import { InboundBoxesRoute } from './routes/InboundBoxesRoute';
 import { CommandSheetScreen } from '../station/CommandSheetScreen';
 import { ShipScreen } from '../ship/ShipScreen';
-import { StockLayout } from '../stock/StockLayout';
+import { StockLogPage } from '../stock/StockLogPage';
 import { StockListPage } from '../stock/StockListPage';
 import type { ShipmentByWaybill } from '../domains/outbound/types';
 
@@ -269,7 +269,7 @@ const stockRoute = createRoute({
 const stockLogRoute = createRoute({
   getParentRoute: () => authedRoute,
   path: '/stock/log',
-  component: () => <StockLayout page="log">{null}</StockLayout>,
+  component: () => <StockLogPage />,
 });
 const outboundWithdrawRoute = createRoute({
   getParentRoute: () => authedRoute,
