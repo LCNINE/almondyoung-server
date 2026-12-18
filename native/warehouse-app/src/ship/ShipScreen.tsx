@@ -251,7 +251,7 @@ function Ship({
     if (outcome === 'failed') return;
 
     setAlert(null);
-    say('준비', 'success');
+    say('취소', 'success');
     inputRef.current?.focus();
   };
 
