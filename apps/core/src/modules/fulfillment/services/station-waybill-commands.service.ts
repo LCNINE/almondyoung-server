@@ -1,10 +1,12 @@
 import { Injectable } from '@nestjs/common';
-import { ConflictError } from '@app/shared';
 import { ShipmentWaybillReader } from '../reader/shipment-waybill.reader';
 import { WaybillService } from '../waybill/waybill.service';
 import { ShipmentRecallService } from './shipment-recall.service';
 import { StationWaybillCommandDto, StationWaybillCommandResultDto } from '../dto/station-waybill-command.dto';
 import { ShipmentRecallActor } from '../dto/shipment-recall.dto';
+
+const VOID_REASON = '발송 화면 송장삭제';
+const RECALL_REASON = 'dispatch_mistake';
 
 @Injectable()
 export class StationWaybillCommandsService {
@@ -19,11 +21,20 @@ export class StationWaybillCommandsService {
     idempotencyKey: string,
     actor: ShipmentRecallActor,
   ): Promise<StationWaybillCommandResultDto> {
-    const target = await this.reader.stationTargetOf(dto.trackingNo, dto.warehouseId);
+    const replay = await this.reader.stationReplayOf({
+      operationType: 'waybill_void',
+      reason: VOID_REASON,
+      idempotencyKey,
+      ...dto,
+      actorId: actor.id,
+    });
+    if (replay) return replay;
+
+    const target = await this.reader.stationVoidTargetOf(dto.trackingNo, dto.warehouseId);
 
     await this.waybills.voidByOperator(
       target.waybillId,
-      { reason: '발송 화면 송장삭제', reasonCode: 'other', requestChannel: 'station' },
+      { reason: VOID_REASON, reasonCode: 'other', requestChannel: 'station' },
       idempotencyKey,
       actor,
     );
@@ -36,9 +47,16 @@ export class StationWaybillCommandsService {
     idempotencyKey: string,
     actor: ShipmentRecallActor,
   ): Promise<StationWaybillCommandResultDto> {
-    const target = await this.reader.stationTargetOf(dto.trackingNo, dto.warehouseId);
+    const replay = await this.reader.stationReplayOf({
+      operationType: 'recall',
+      reason: RECALL_REASON,
+      idempotencyKey,
+      ...dto,
+      actorId: actor.id,
+    });
+    if (replay) return replay;
 
-    if (!target.dispatchAttemptId) throw new ConflictError('발송되지 않은 송장이에요');
+    const target = await this.reader.stationRecallTargetOf(dto.trackingNo, dto.warehouseId);
 
     await this.recalls.report(
       target.shipmentId,
@@ -47,7 +65,7 @@ export class StationWaybillCommandsService {
         dispatchAttemptId: target.dispatchAttemptId,
         expectedManifestVersion: target.manifestVersion,
         physicalRecoveryConfirmed: true,
-        reason: 'dispatch_mistake',
+        reason: RECALL_REASON,
       },
       idempotencyKey,
       actor,

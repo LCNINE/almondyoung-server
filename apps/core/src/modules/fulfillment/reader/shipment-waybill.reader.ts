@@ -100,6 +100,17 @@ export interface StationWaybillTarget {
   recipientMasked: string;
 }
 
+export interface StationWaybillReplayQuery {
+  operationType: 'waybill_void' | 'recall';
+  reason: string;
+  idempotencyKey: string;
+  trackingNo: string;
+  warehouseId: string;
+  actorId: string;
+}
+
+const DISPATCHED_SHIPMENT_STATUSES: readonly string[] = ['shipped', 'in_transit', 'delivered'];
+
 // `short_pick_recovery` 도 활성 상태다 — uq_outbound_work_item_active_shipment 는
 // completed/excluded 만 제외한다. 열린 상태를 나열하면 이 예외 상태가 "작업 없음" 으로
 // 조용히 보고된다. DB 자신의 "활성" 정의(종결 2개만 제외)를 그대로 따른다.
@@ -352,6 +363,92 @@ export class ShipmentWaybillReader {
         dispatchAttemptId: attempt?.id ?? null,
         recipientMasked: maskName(readRecipientName(row.recipientSnapshot)),
       };
+    });
+  }
+
+  async stationVoidTargetOf(trackingNo: string, warehouseId: string): Promise<StationWaybillTarget> {
+    const target = await this.stationTargetOf(trackingNo, warehouseId);
+
+    if (target.dispatchAttemptId || DISPATCHED_SHIPMENT_STATUSES.includes(target.shipmentStatus)) {
+      throw new ConflictException({
+        code: 'STATION_WAYBILL_ALREADY_DISPATCHED',
+        error: 'STATION_WAYBILL_ALREADY_DISPATCHED',
+        message: '이미 발송된 송장이에요. 발송취소를 쓰세요',
+      });
+    }
+
+    return target;
+  }
+
+  async stationRecallTargetOf(
+    trackingNo: string,
+    warehouseId: string,
+  ): Promise<StationWaybillTarget & { dispatchAttemptId: string }> {
+    const target = await this.stationTargetOf(trackingNo, warehouseId);
+    const { dispatchAttemptId } = target;
+
+    if (!dispatchAttemptId) {
+      throw new ConflictException({
+        code: 'STATION_WAYBILL_NOT_DISPATCHED',
+        error: 'STATION_WAYBILL_NOT_DISPATCHED',
+        message: '발송되지 않은 송장이에요',
+      });
+    }
+
+    return { ...target, dispatchAttemptId };
+  }
+
+  async stationReplayOf(
+    query: StationWaybillReplayQuery,
+  ): Promise<{ trackingNo: string; recipientMasked: string } | null> {
+    const trackingNo = query.trackingNo.trim();
+
+    return this.dbService.run(async (trx) => {
+      const [row] = await trx
+        .select({
+          operatorId: wmsTables.shipmentOperations.operatorId,
+          reason: wmsTables.shipmentOperations.reason,
+          shipmentId: wmsTables.shipments.id,
+          shipmentWarehouseId: wmsTables.shipments.warehouseId,
+          recipientSnapshot: wmsTables.shipments.recipientSnapshot,
+        })
+        .from(wmsTables.shipmentOperations)
+        .innerJoin(
+          wmsTables.shipmentOperationMembers,
+          and(
+            eq(wmsTables.shipmentOperationMembers.operationId, wmsTables.shipmentOperations.id),
+            eq(wmsTables.shipmentOperationMembers.role, 'source'),
+          ),
+        )
+        .innerJoin(wmsTables.shipments, eq(wmsTables.shipments.id, wmsTables.shipmentOperationMembers.shipmentId))
+        .where(
+          and(
+            eq(wmsTables.shipmentOperations.type, query.operationType),
+            eq(wmsTables.shipmentOperations.idempotencyKey, query.idempotencyKey.trim()),
+          ),
+        )
+        .limit(1);
+      if (!row) return null;
+
+      const [waybill] = await trx
+        .select({ id: wmsTables.waybills.id })
+        .from(wmsTables.waybills)
+        .where(and(eq(wmsTables.waybills.shipmentId, row.shipmentId), eq(wmsTables.waybills.trackingNo, trackingNo)))
+        .limit(1);
+      const sameRequest =
+        waybill !== undefined &&
+        row.operatorId === query.actorId &&
+        row.reason === query.reason &&
+        row.shipmentWarehouseId === query.warehouseId;
+      if (!sameRequest) {
+        throw new ConflictException({
+          code: 'FULFILLMENT_IDEMPOTENCY_MISMATCH',
+          error: 'FULFILLMENT_IDEMPOTENCY_MISMATCH',
+          message: 'Idempotency-Key was used for a different request',
+        });
+      }
+
+      return { trackingNo, recipientMasked: maskName(readRecipientName(row.recipientSnapshot)) };
     });
   }
 
