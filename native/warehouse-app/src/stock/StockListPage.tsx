@@ -123,9 +123,11 @@ export function StockListPage({
   const [tip, setTip] = useState('');
   const [ext, setExt] = useState(false);
   const [saved, setSaved] = useState<Saved[]>(() => readSaved(prefs));
-  const [saving, setSaving] = useState<{ name: string; error: string } | null>(
-    null
-  );
+  const [saving, setSaving] = useState<{
+    name: string;
+    error: string;
+    confirm?: boolean;
+  } | null>(null);
   const [dialog, setDialog] = useState<StockDialog | null>(null);
   const [msg, setMsg] = useState('');
   const [io, setIo] = useState<{
@@ -207,20 +209,38 @@ export function StockListPage({
     { name: '바코드인쇄 환경설정' },
   ];
 
-  const saveSearch = () => {
+  const storeSaved = (next: Saved[], text: string) => {
+    prefs.set(SAVED_KEY, JSON.stringify(next));
+    setSaved(next);
+    setTip(text);
+  };
+
+  const saveSearch = (overwrite = false) => {
     const name = saving?.name.trim();
 
     if (!name) return setSaving({ name: '', error: '조건 이름을 넣어 주세요' });
 
-    const next = [
-      ...saved.filter((s) => s.name !== name),
-      { name, how, q, filters },
-    ];
-    prefs.set(SAVED_KEY, JSON.stringify(next));
-    setSaved(next);
+    const exists = saved.some((s) => s.name === name);
+
+    if (exists && !overwrite)
+      return setSaving({ name, error: '', confirm: true });
+
+    const entry = { name, how, q, filters };
+
+    storeSaved(
+      exists
+        ? saved.map((s) => (s.name === name ? entry : s))
+        : [...saved, entry],
+      '검색조건을 저장했어요'
+    );
     setSaving(null);
-    setTip('검색조건을 저장했어요');
   };
+
+  const removeSaved = (name: string) =>
+    storeSaved(
+      saved.filter((s) => s.name !== name),
+      `'${name}' 조건을 지웠어요`
+    );
 
   const actions = {
     adjust: (group: StockGroup) => setDialog({ kind: 'adjust', group }),
@@ -299,20 +319,42 @@ export function StockListPage({
                 )}
                 <div className="mgrid">
                   {saved.map((s) => (
-                    <button
-                      key={s.name}
-                      type="button"
-                      role="menuitem"
-                      className="mi"
-                      onClick={() => {
-                        setMenu('');
-                        setHow(s.how);
-                        setQ(s.q);
-                        run({ search: s.q, filters: s.filters });
-                      }}
-                    >
-                      {s.name}
-                    </button>
+                    <div key={s.name} className="mrow">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="mi"
+                        onClick={() => {
+                          setMenu('');
+                          setHow(s.how);
+                          setQ(s.q);
+                          run({ search: s.q, filters: s.filters });
+                        }}
+                      >
+                        {s.name}
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="mx"
+                        aria-label={`${s.name} 조건 지우기`}
+                        title="조건 지우기"
+                        onClick={() => removeSaved(s.name)}
+                      >
+                        <svg
+                          aria-hidden="true"
+                          width="12"
+                          height="12"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2.6"
+                          strokeLinecap="round"
+                        >
+                          <path d="M6 6l12 12M18 6 6 18" />
+                        </svg>
+                      </button>
+                    </div>
                   ))}
                 </div>
               </div>
@@ -566,14 +608,48 @@ export function StockListPage({
           onClose={() => setDialog(null)}
         />
       )}
-      {saving && (
+      {saving?.confirm && (
+        <StockWindow
+          title="같은 이름의 조건이 있어요"
+          size="w1"
+          onClose={() => setSaving({ ...saving, confirm: false })}
+          footer={
+            <>
+              <button
+                type="button"
+                className="btn dark"
+                onClick={() => saveSearch(true)}
+              >
+                덮어쓰기
+              </button>
+              <button
+                type="button"
+                className="btn"
+                autoFocus
+                onClick={() => setSaving({ ...saving, confirm: false })}
+              >
+                취소
+              </button>
+            </>
+          }
+        >
+          <div className="wtext">
+            '{saving.name}' 조건을 지금 검색조건으로 덮어쓸까요?
+          </div>
+        </StockWindow>
+      )}
+      {saving && !saving.confirm && (
         <StockWindow
           title="검색조건저장"
           error={saving.error}
           onClose={() => setSaving(null)}
           footer={
             <>
-              <button type="button" className="btn dark" onClick={saveSearch}>
+              <button
+                type="button"
+                className="btn dark"
+                onClick={() => saveSearch()}
+              >
                 저장
               </button>
               <button
@@ -595,7 +671,7 @@ export function StockListPage({
                 autoFocus
                 value={saving.name}
                 onChange={(e) => setSaving({ name: e.target.value, error: '' })}
-                onKeyDown={enter(saveSearch)}
+                onKeyDown={enter(() => saveSearch())}
               />
             </FormRow>
           </div>
