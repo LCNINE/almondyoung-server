@@ -414,17 +414,26 @@ export function createOutboundServer(init: { boxes: FakeBox[] }) {
 
   function waybillCommand(o: Req, command: 'void' | 'recall') {
     const key = o.idempotencyKey ?? '';
-    if (!waybillReplies.has(key)) {
-      const body = o.body as { trackingNo: string; warehouseId: string };
+    const body = o.body as { trackingNo: string; warehouseId: string };
+    const replay = waybillReplies.get(key);
+    if (replay && replay.trackingNo !== body.trackingNo)
+      throw new ConflictError(
+        'idempotency key reused',
+        'FULFILLMENT_IDEMPOTENCY_MISMATCH'
+      );
+    if (!replay) {
       const box = byTracking(body.trackingNo);
       if (!box || voidedNos.has(body.trackingNo))
         throw new ApiError(`POST ${o.path} → 404`, 404, 'NOT_FOUND');
       if (command === 'void' && box.shipped)
-        throw new ConflictError('shipped', 'SHIPMENT_ALREADY_SHIPPED');
+        throw new ConflictError(
+          '이미 발송된 송장이에요. 발송취소를 쓰세요',
+          'STATION_WAYBILL_ALREADY_DISPATCHED'
+        );
       if (command === 'recall' && !box.shipped)
         throw new ConflictError(
           '발송되지 않은 송장이에요',
-          'SHIPMENT_NOT_SHIPPED'
+          'STATION_WAYBILL_NOT_DISPATCHED'
         );
       if (command === 'recall') box.shipped = false;
       voidedNos.add(body.trackingNo);

@@ -133,6 +133,9 @@ const SAVE_POINT_OUTBOUND_MESSAGES: Record<string, string> = {
 };
 
 const OUTBOUND_CONFLICT_MESSAGES: Record<string, string> = {
+  STATION_WAYBILL_NOT_DISPATCHED: '발송되지 않은 송장이에요',
+  STATION_WAYBILL_ALREADY_DISPATCHED:
+    '이미 발송된 송장이에요. 발송취소를 쓰세요',
   SHIPMENT_HANDED_OVER_TO_SELLMATE: SHIPMENT_HANDED_OVER_TO_SELLMATE_MESSAGE,
   LOCATION_OUTBOUND_FORCE_PERMISSION_UNAVAILABLE:
     '강제출고 권한을 확인하지 못했어요. 연결과 로그인을 확인해 주세요.',
