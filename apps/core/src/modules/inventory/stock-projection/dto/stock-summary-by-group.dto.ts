@@ -23,6 +23,33 @@ export type StockSaleStatus = (typeof SALE_STATUSES)[number];
 const SOLD_OUT_STATES = ['none', 'partial', 'all'] as const;
 export type StockSoldOut = (typeof SOLD_OUT_STATES)[number];
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const STOCK_SORTS = [
+  'name_asc',
+  'name_desc',
+  'registered_asc',
+  'registered_desc',
+  'supplier_asc',
+  'code_asc',
+  'code_desc',
+  'option_stock_asc',
+  'option_stock_desc',
+  'product_stock_asc',
+  'product_stock_desc',
+  'unshipped_asc',
+  'unshipped_desc',
+] as const;
+export type StockSort = (typeof STOCK_SORTS)[number];
+const STOCK_OPTION_SORTS = [
+  'name_asc',
+  'name_desc',
+  'registered_asc',
+  'registered_desc',
+  'stock_asc',
+  'stock_desc',
+  'barcode_asc',
+  'barcode_desc',
+] as const;
+export type StockOptionSort = (typeof STOCK_OPTION_SORTS)[number];
 
 export class GetStockSummaryByGroupQueryDto extends PaginationQueryDto {
   @ApiProperty({ description: '창고 ID', required: false })
@@ -118,6 +145,21 @@ export class GetStockSummaryByGroupQueryDto extends PaginationQueryDto {
   @IsOptional()
   @Matches(DATE_PATTERN)
   restockTo?: string;
+
+  @ApiProperty({
+    description:
+      '상품(그룹) 순서 — option_stock 은 옵션 중 최대 정상 재고, product_stock 은 정상 재고 합계, unshipped 는 미발송 합계. 없으면 부족·미발송 많은 순',
+    required: false,
+    enum: STOCK_SORTS,
+  })
+  @IsOptional()
+  @IsIn(STOCK_SORTS)
+  sort?: StockSort;
+
+  @ApiProperty({ description: '상품 안 옵션 행 순서 — 없으면 옵션 이름순', required: false, enum: STOCK_OPTION_SORTS })
+  @IsOptional()
+  @IsIn(STOCK_OPTION_SORTS)
+  optionSort?: StockOptionSort;
 }
 
 export class StockSummaryGroupSkuDto {
@@ -200,6 +242,14 @@ export class StockSummaryCountsDto {
 
   @ApiProperty({ description: '가용재고(정상 재고 − 미발송)가 0 이하인 옵션 수' })
   emptyOptions: number;
+
+  @ApiProperty({ description: '목록 조건(큐·옵션 검색 포함)에 걸린 행의 정상 재고 합계' })
+  totalQuantity: number;
+
+  @ApiProperty({
+    description: '목록 조건에 걸린 행의 정상 재고 × 원가(매칭된 활성 상품 공급가 중 최댓값, 없으면 0) 합계',
+  })
+  totalCostAmount: number;
 }
 
 export class StockSummaryByGroupResponseDto {
@@ -215,6 +265,22 @@ export class StockSummaryByGroupResponseDto {
   @ApiProperty()
   limit: number;
 
-  @ApiProperty({ type: StockSummaryCountsDto, description: '큐와 상관없는 요약 카드 숫자' })
+  @ApiProperty({
+    type: StockSummaryCountsDto,
+    description: '옵션 수·부족 카드는 큐와 상관없고, 합계 수량·금액은 큐까지 목록 조건 그대로',
+  })
   summary: StockSummaryCountsDto;
+}
+
+export class StockSummarySupplierDto {
+  @ApiProperty()
+  id: string;
+
+  @ApiProperty()
+  name: string;
+}
+
+export class StockSummarySuppliersResponseDto {
+  @ApiProperty({ type: [StockSummarySupplierDto], description: 'SKU 에 연결된 공급처만, 이름순' })
+  data: StockSummarySupplierDto[];
 }

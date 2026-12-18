@@ -596,13 +596,18 @@ describeIfDb('stock summary by group (DB integration, rollback-only)', () => {
   async function linkProduct(
     tx: DbTx,
     skuId: string,
-    product: { status?: 'active' | 'inactive'; restockDate?: string } = {},
+    product: { status?: 'active' | 'inactive'; restockDate?: string; supplyPrice?: number } = {},
   ) {
     const [master] = await tx.insert(productMasters).values({}).returning();
     const [variant] = await tx.insert(productVariants).values({}).returning();
     const [version] = await tx
       .insert(productMasterVersions)
-      .values({ masterId: master.id, name: `product-${randomUUID()}`, status: product.status ?? 'active' })
+      .values({
+        masterId: master.id,
+        name: `product-${randomUUID()}`,
+        status: product.status ?? 'active',
+        supplyPrice: product.supplyPrice,
+      })
       .returning();
     const [matching] = await tx
       .insert(wmsTables.productMatchings)
@@ -708,6 +713,140 @@ describeIfDb('stock summary by group (DB integration, rollback-only)', () => {
       ]);
       expect(await names({ restockFrom: '2026-12-20', restockTo: '2026-12-20' })).toEqual(['D late night']);
       expect(await names({ restockFrom: '2026-12-21' })).toEqual(['D next day']);
+    });
+  });
+
+  it('sorts groups by each key without duplicates across pages', async () => {
+    await inRollbackTx(async (tx) => {
+      const { warehouse, sku } = await seedWarehouse(tx);
+
+      await sku('O alpha', 3);
+      await sku('O bravo', 1);
+      await sku('O charlie', 2);
+
+      const pages = async (sort: NonNullable<GetStockSummaryByGroupQueryDto['sort']>) => {
+        const names: string[] = [];
+
+        for (const page of [1, 2, 3]) {
+          const result = await reader.listStockSummariesByGroup(
+            { warehouseId: warehouse.id, sort, page, limit: 1 },
+            tx,
+          );
+
+          names.push(...result.data.map((g) => g.groupName));
+        }
+
+        return names;
+      };
+
+      expect(await pages('name_desc')).toEqual(['O charlie', 'O bravo', 'O alpha']);
+      expect(await pages('product_stock_asc')).toEqual(['O bravo', 'O charlie', 'O alpha']);
+
+      const sorts: NonNullable<GetStockSummaryByGroupQueryDto['sort']>[] = [
+        'name_asc',
+        'registered_asc',
+        'registered_desc',
+        'supplier_asc',
+        'code_asc',
+        'code_desc',
+        'option_stock_asc',
+        'option_stock_desc',
+        'product_stock_desc',
+        'unshipped_asc',
+        'unshipped_desc',
+      ];
+
+      for (const sort of sorts) {
+        const result = await reader.listStockSummariesByGroup({ warehouseId: warehouse.id, sort }, tx);
+
+        expect(new Set(result.data.map((g) => g.groupName)).size).toBe(3);
+      }
+    });
+  }, 30_000);
+
+  it('orders option rows by optionSort', async () => {
+    await inRollbackTx(async (tx) => {
+      const { warehouse } = await seed(tx);
+      const { redS, redM, blueS } = await seedOptions(tx, warehouse.id, 9);
+
+      await tx.insert(wmsTables.skuBarcodes).values([
+        { skuId: redS.id, barcode: '300' },
+        { skuId: redM.id, barcode: '100' },
+        { skuId: blueS.id, barcode: '200' },
+      ]);
+
+      const order = async (optionSort: NonNullable<GetStockSummaryByGroupQueryDto['optionSort']>) =>
+        (await reader.listStockSummariesByGroup({ warehouseId: warehouse.id, optionSearch: 'S', optionSort }, tx)).data
+          .find((g) => g.groupName === 'Option shirt')
+          ?.skus.map((row) => row.skuId);
+
+      expect(await order('name_asc')).toEqual([redS.id, blueS.id]);
+      expect(await order('name_desc')).toEqual([blueS.id, redS.id]);
+      expect(await order('stock_desc')).toEqual([blueS.id, redS.id]);
+      expect(await order('stock_asc')).toEqual([redS.id, blueS.id]);
+      expect(await order('barcode_asc')).toEqual([blueS.id, redS.id]);
+      expect(await order('barcode_desc')).toEqual([redS.id, blueS.id]);
+    });
+  }, 30_000);
+
+  it('sums quantity and cost amount over filtered rows', async () => {
+    await inRollbackTx(async (tx) => {
+      const { warehouse, sku } = await seedWarehouse(tx);
+      const priced = await sku('T priced', 3);
+
+      await sku('T unpriced', 2);
+      await linkProduct(tx, priced.id, { supplyPrice: 1000 });
+      await linkProduct(tx, priced.id, { supplyPrice: 400 });
+      await linkProduct(tx, priced.id, { supplyPrice: 5000, status: 'inactive' });
+
+      const result = await reader.listStockSummariesByGroup({ warehouseId: warehouse.id }, tx);
+
+      expect(result.total).toBe(2);
+      expect(result.summary).toMatchObject({ totalQuantity: 5, totalCostAmount: 3000 });
+
+      const narrowed = await reader.listStockSummariesByGroup(
+        { warehouseId: warehouse.id, optionSearch: 'unpriced' },
+        tx,
+      );
+
+      expect(narrowed.summary).toMatchObject({ totalQuantity: 2, totalCostAmount: 0 });
+
+      const searched = await reader.listStockSummariesByGroup({ warehouseId: warehouse.id, search: 'T priced' }, tx);
+
+      expect(searched.summary).toMatchObject({ totalQuantity: 3, totalCostAmount: 3000 });
+
+      const queued = await reader.listStockSummariesByGroup({ warehouseId: warehouse.id, queue: ['negative'] }, tx);
+
+      expect(queued.total).toBe(0);
+      expect(queued.summary).toMatchObject({ totalQuantity: 0, totalCostAmount: 0, emptyOptions: 0 });
+    });
+  });
+
+  it('lists only suppliers linked to an SKU, by name', async () => {
+    await inRollbackTx(async (tx) => {
+      const { sku } = await seedWarehouse(tx);
+      const option = await sku('V option', 1);
+      const [later, earlier] = await tx
+        .insert(wmsTables.suppliers)
+        .values([{ name: `zz-${randomUUID()}` }, { name: `aa-${randomUUID()}` }])
+        .returning();
+      const [unlinked] = await tx
+        .insert(wmsTables.suppliers)
+        .values({ name: `unlinked-${randomUUID()}` })
+        .returning();
+
+      await tx.insert(wmsTables.skuSuppliers).values([
+        { skuId: option.id, supplierId: later.id },
+        { skuId: option.id, supplierId: earlier.id },
+      ]);
+
+      const { data } = await reader.listStockSummarySuppliers(tx);
+      const ids = data.map((supplier) => supplier.id);
+
+      expect(ids).toEqual(expect.arrayContaining([later.id, earlier.id]));
+      expect(ids).not.toContain(unlinked.id);
+      expect(ids.indexOf(earlier.id)).toBeLessThan(ids.indexOf(later.id));
+      expect(data.find((supplier) => supplier.id === earlier.id)).toEqual({ id: earlier.id, name: earlier.name });
     });
   });
 });

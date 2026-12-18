@@ -29,7 +29,11 @@ import {
 import { InboundPipelineResponseDto } from '../dto/inbound-pipeline.dto';
 import { ExpectedArrivalsResponseDto } from '../dto/expected-arrivals.dto';
 import { StockProjectionService } from '../services/stock-projection.service';
-import { GetStockSummaryByGroupQueryDto, StockSummaryByGroupResponseDto } from '../dto/stock-summary-by-group.dto';
+import {
+  GetStockSummaryByGroupQueryDto,
+  StockSummaryByGroupResponseDto,
+  StockSummarySuppliersResponseDto,
+} from '../dto/stock-summary-by-group.dto';
 import { UnshippedOrdersResponseDto } from '../dto/unshipped-orders.dto';
 
 const EXPECTED_ARRIVAL_INCLUDES: readonly string[] = ['inbound_shipment'];
@@ -95,6 +99,14 @@ export class StockProjectionController {
     @Query() query: GetStockSummaryByGroupQueryDto,
   ): Promise<StockSummaryByGroupResponseDto> {
     return this.stockProjection.listStockSummariesByGroup(query);
+  }
+
+  @RequirePermission('inventory.stock.read')
+  @Get('/stocks/summary/suppliers')
+  @ApiOperation({ summary: '재고 목록 공급처 선택지 — SKU 에 연결된 공급처만, 이름순' })
+  @ApiResponse({ status: 200, type: StockSummarySuppliersResponseDto })
+  async listStockSummarySuppliers(): Promise<StockSummarySuppliersResponseDto> {
+    return this.stockProjection.listStockSummarySuppliers();
   }
 
   @RequirePermission('inventory.stock.read')

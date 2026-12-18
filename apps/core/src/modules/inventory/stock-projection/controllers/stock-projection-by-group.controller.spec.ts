@@ -16,4 +16,16 @@ describe('grouped stock route contract', () => {
       Reflect.getMetadata(REQUIRED_PERMISSIONS_KEY, existing),
     );
   });
+
+  it('exposes the supplier list with the stock read permission and returns the service result', async () => {
+    const route = StockProjectionController.prototype.listStockSummarySuppliers;
+    const result = { data: [{ id: 'supplier-1', name: '미곤유통' }] };
+    const listStockSummarySuppliers = jest.fn().mockResolvedValue(result);
+    const controller = new StockProjectionController({ listStockSummarySuppliers } as never);
+
+    expect(Reflect.getMetadata(PATH_METADATA, route)).toBe('/stocks/summary/suppliers');
+    expect(Reflect.getMetadata(METHOD_METADATA, route)).toBe(RequestMethod.GET);
+    expect(Reflect.getMetadata(REQUIRED_PERMISSIONS_KEY, route)).toEqual(['inventory.stock.read']);
+    await expect(controller.listStockSummarySuppliers()).resolves.toBe(result);
+  });
 });
