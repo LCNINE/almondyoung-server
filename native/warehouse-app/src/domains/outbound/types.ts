@@ -156,3 +156,16 @@ export interface LocationOutboundState extends SimpleOutboundState {
   warehouseId: string;
   sources: OutboundSourceLine[];
 }
+
+export type StationWaybillCommand = 'void' | 'recall';
+
+export interface StationWaybillInput {
+  trackingNo: string;
+  warehouseId: string;
+  idempotencyKey: string;
+}
+
+export interface StationWaybillResult {
+  trackingNo: string;
+  recipientMasked: string;
+}
