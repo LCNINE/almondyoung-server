@@ -245,6 +245,26 @@ export function StockListPage({
     if (settled && page > last) setPage(last);
   }, [settled, page, last]);
 
+  const supplierList = suppliers.data;
+  const known = (id: string | undefined) =>
+    !id || !supplierList || supplierList.some((x) => x.id === id);
+  const formKnown = known(form.ext.supplierId);
+  const termsKnown = known(terms.ext.supplierId);
+
+  useEffect(() => {
+    const drop = (now: Terms) => ({
+      ...now,
+      ext: { ...now.ext, supplierId: undefined },
+    });
+
+    if (!formKnown) setForm(drop);
+
+    if (!termsKnown) {
+      setTerms(drop);
+      setPage(1);
+    }
+  }, [formKnown, termsKnown]);
+
   const run = (next: {
     terms?: Terms;
     filters?: StockFilter[];
@@ -593,10 +613,13 @@ export function StockListPage({
                 value={form.ext.supplierId ?? ''}
                 options={[
                   { value: '', name: '전체공급처' },
-                  ...(suppliers.data ?? []).map((x) => ({
+                  ...(supplierList ?? []).map((x) => ({
                     value: x.id,
                     name: x.name,
                   })),
+                  ...(!supplierList && form.ext.supplierId
+                    ? [{ value: form.ext.supplierId, name: '선택한 공급처' }]
+                    : []),
                 ]}
                 onChange={extField('supplierId')}
               />

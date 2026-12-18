@@ -381,6 +381,83 @@ describe('2-① 재고 현황 목록', () => {
     ).toEqual(['전체공급처']);
   });
 
+  it('저장된 조건의 공급처가 목록에 없으면 필터에서 빼고 전체공급처로 보인다', async () => {
+    const prefs = stationPrefs();
+    prefs.set(
+      'stock.savedSearches',
+      JSON.stringify([
+        {
+          name: '옛 공급처',
+          how: 'all',
+          q: '',
+          filters: [],
+          ext: { supplierId: 's-9' },
+        },
+      ])
+    );
+    const { calls } = renderStock(
+      (call) =>
+        call.path === '/inventory/stocks/summary/suppliers'
+          ? { data: [{ id: 's-1', name: '미곤' }] }
+          : reply()(call),
+      { prefs }
+    );
+    await screen.findByText('화이트');
+    fireEvent.click(screen.getByRole('button', { name: '확장필터' }));
+
+    fireEvent.click(screen.getByRole('button', { name: '저장된 조건' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: '옛 공급처' }));
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: '전체공급처' })
+      ).toHaveTextContent('전체공급처')
+    );
+    await waitFor(() =>
+      expect(groupCalls(calls).at(-1)!.path).not.toContain('supplierId')
+    );
+    fireEvent.click(screen.getByRole('button', { name: '검색' }));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(groupCalls(calls).at(-1)!.path).not.toContain('supplierId');
+  });
+
+  it('공급처 목록을 못 불러오면 저장된 공급처를 선택한 공급처로 보여 준다', async () => {
+    const prefs = stationPrefs();
+    prefs.set(
+      'stock.savedSearches',
+      JSON.stringify([
+        {
+          name: '옛 공급처',
+          how: 'all',
+          q: '',
+          filters: [],
+          ext: { supplierId: 's-9' },
+        },
+      ])
+    );
+    const { calls } = renderStock(
+      (call) => {
+        if (call.path === '/inventory/stocks/summary/suppliers')
+          throw new Error('공급처 목록 실패');
+
+        return reply()(call);
+      },
+      { prefs }
+    );
+    await screen.findByText('화이트');
+    fireEvent.click(screen.getByRole('button', { name: '확장필터' }));
+
+    fireEvent.click(screen.getByRole('button', { name: '저장된 조건' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: '옛 공급처' }));
+
+    await waitFor(() =>
+      expect(groupCalls(calls).at(-1)!.path).toContain('supplierId=s-9')
+    );
+    expect(
+      screen.getByRole('button', { name: '전체공급처' })
+    ).toHaveTextContent('선택한 공급처');
+  });
+
   it('저장된 조건에 확장필터와 정렬까지 담긴다', async () => {
     const { calls } = renderStock(reply());
     await screen.findByText('화이트');
