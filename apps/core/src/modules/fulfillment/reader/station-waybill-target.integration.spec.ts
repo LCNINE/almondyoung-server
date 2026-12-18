@@ -7,11 +7,11 @@ import { inRollbackTx, makeDb, seedPickableShipment } from '../services/__suppor
 import { ambientDbService } from '../services/__support__/simple-outbound-wiring';
 import { assembleLabels } from '../waybill/__support__/label-fixtures';
 
-const DATABASE_URL = process.env.DATABASE_URL;
+const DATABASE_URL = process.env.DATABASE_URL ?? '';
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
 
 describeIfDb('송장번호로 발송취소·송장삭제 대상 찾기', () => {
-  const { sql, db } = makeDb(DATABASE_URL as string);
+  const { sql, db } = makeDb(DATABASE_URL);
   afterAll(async () => {
     await sql.end({ timeout: 5 });
   });
