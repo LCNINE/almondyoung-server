@@ -313,6 +313,16 @@ export const PERMISSION_CATALOG = [
     ...DANGEROUS,
     requires: ['fulfillment.shipment.read'],
   }),
+  permission('fulfillment.dispatch.station_recall', '스테이션 발송취소', '발송 화면에서 송장번호로 발송을 취소한다', {
+    owners: ['core'],
+    grant: ADMIN_LOGISTICS,
+    requires: ['fulfillment.shipment.read'],
+  }),
+  permission('fulfillment.waybill.station_void', '스테이션 송장삭제', '발송 화면에서 송장번호로 송장을 삭제한다', {
+    owners: ['core'],
+    grant: ADMIN_LOGISTICS,
+    requires: ['fulfillment.shipment.read'],
+  }),
   permission(
     'fulfillment.work.supervise',
     '현장 작업 감독',
