@@ -30,6 +30,7 @@ import {
 } from './ShipBox';
 import { ShipTables } from './ShipTables';
 import { WarehouseMenu } from './WarehouseMenu';
+import { WaybillCommandPanel } from './WaybillCommandPanel';
 import {
   AUTO_FORCE_KEY,
   VOICE_FEMALE,
@@ -46,7 +47,8 @@ const NOT_FOUND = '등록되지 않은 송장이에요';
 const WITHDRAWING = '배치에서 빠지는 상자예요. 관리자에게 문의해 주세요.';
 const WITHDRAWN = '배치에서 빠진 상자예요. 관리자에게 문의해 주세요.';
 const EXCESS = '출고가 끝난 상자에 찍은 상품은 반영되지 않았어요.';
-const UNSUPPORTED = '아직 이 앱에서는 할 수 없어요';
+
+type ShipMode = 'ship' | 'recall' | 'void';
 
 interface Alert {
   message: string;
@@ -96,6 +98,9 @@ function Ship({
   voiceRef.current = voice;
   const [input, setInput] = useState('');
   const [scanned, setScanned] = useState(0);
+  const [mode, setMode] = useState<ShipMode>('ship');
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
   const inputRef = useRef<HTMLInputElement>(null);
   const handle = useRef<ShipBoxHandle | null>(null);
   const busy = useRef(false);
@@ -222,7 +227,7 @@ function Ship({
 
   const onCode = (raw: string) => {
     const code = raw.trim();
-    if (!code) return;
+    if (!code || modeRef.current !== 'ship') return;
 
     setAlert(null);
     if (busy.current) return fail(LOOKING_UP, code);
@@ -277,6 +282,22 @@ function Ship({
     inputRef.current?.focus();
   };
 
+  const changeMode = (next: ShipMode) => {
+    if (next === mode) return;
+
+    const work = handle.current;
+    if (next !== 'ship' && openedRef.current?.status === 'inspect' && work) {
+      if (!work.idle() || scanned > 0) return fail(work.blockedMessage());
+
+      openedRef.current = null;
+      handle.current = null;
+      setOpened(null);
+    }
+
+    setAlert(null);
+    setMode(next);
+  };
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'F10') {
@@ -329,88 +350,114 @@ function Ship({
           </button>
           <h1 className="m-0 mr-1.5 text-[17px] font-semibold">발송 처리</h1>
           <Divider />
-          <Unsupported>발송하기</Unsupported>
-          <Unsupported>발송취소</Unsupported>
-          <Unsupported>송장삭제</Unsupported>
+          <ModeTab
+            selected={mode === 'ship'}
+            onClick={() => changeMode('ship')}
+          >
+            발송하기
+          </ModeTab>
+          <ModeTab
+            selected={mode === 'recall'}
+            onClick={() => changeMode('recall')}
+          >
+            발송취소
+          </ModeTab>
+          <ModeTab
+            selected={mode === 'void'}
+            onClick={() => changeMode('void')}
+          >
+            송장삭제
+          </ModeTab>
         </div>
-        <form
-          className="flex flex-wrap items-center gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const code = input;
-            setInput('');
-            emit({ code, source: 'hid', at: Date.now() });
-          }}
-        >
-          <WarehouseMenu
-            current={warehouseId}
-            currentName={warehouseName ?? '창고'}
-            warehouses={warehouses.data ?? []}
-            disabled={inspecting}
-            onPick={(w) => setWarehouse({ id: w.id, name: w.name })}
+        {mode === 'ship' ? (
+          <>
+            <form
+              className="flex flex-wrap items-center gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const code = input;
+                setInput('');
+                emit({ code, source: 'hid', at: Date.now() });
+              }}
+            >
+              <WarehouseMenu
+                current={warehouseId}
+                currentName={warehouseName ?? '창고'}
+                warehouses={warehouses.data ?? []}
+                disabled={inspecting}
+                onPick={(w) => setWarehouse({ id: w.id, name: w.name })}
+              />
+              <label className="ship-scan">
+                <svg
+                  aria-hidden="true"
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="#86868b"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                >
+                  <path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 12h10" />
+                </svg>
+                <input
+                  ref={inputRef}
+                  aria-label="바코드"
+                  autoFocus
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="바코드"
+                  value={input}
+                  onChange={(event) => setInput(event.target.value)}
+                />
+              </label>
+              <button type="submit" className="ship-btn ship-btn-lg">
+                확인 <Key>Enter</Key>
+              </button>
+              <button
+                type="button"
+                className="ship-btn ship-btn-lg ship-btn-default"
+                disabled={!inspecting}
+                onClick={forceOut}
+              >
+                강제출고 <Key>F10</Key>
+              </button>
+              <button
+                type="button"
+                className="ship-btn ship-btn-lg"
+                disabled={!inspecting}
+                onClick={() => void resetScans()}
+              >
+                스캔목록 삭제
+              </button>
+            </form>
+            <div className="flex flex-wrap items-center">
+              <Toggle checked={autoForce} onChange={toggleAutoForce}>
+                자동강제출고
+              </Toggle>
+              <span className="flex-1" />
+              <label className="inline-flex items-center gap-2">
+                <span className="text-[13px] text-[#86868b]">음성</span>
+                <select
+                  aria-label="음성"
+                  className="ship-select"
+                  value={voice === VOICE_OFF ? VOICE_OFF : VOICE_FEMALE}
+                  onChange={(event) => changeVoice(event.target.value)}
+                >
+                  <option value={VOICE_FEMALE}>여성</option>
+                  <option value={VOICE_OFF}>끄기</option>
+                </select>
+              </label>
+            </div>
+          </>
+        ) : (
+          <WaybillCommandPanel
+            key={mode}
+            command={mode}
+            warehouseId={warehouseId}
+            onSay={say}
           />
-          <label className="ship-scan">
-            <svg
-              aria-hidden="true"
-              width="20"
-              height="20"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="#86868b"
-              strokeWidth="2"
-              strokeLinecap="round"
-            >
-              <path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 12h10" />
-            </svg>
-            <input
-              ref={inputRef}
-              aria-label="바코드"
-              autoFocus
-              autoComplete="off"
-              spellCheck={false}
-              placeholder="바코드"
-              value={input}
-              onChange={(event) => setInput(event.target.value)}
-            />
-          </label>
-          <button type="submit" className="ship-btn ship-btn-lg">
-            확인 <Key>Enter</Key>
-          </button>
-          <button
-            type="button"
-            className="ship-btn ship-btn-lg ship-btn-default"
-            disabled={!inspecting}
-            onClick={forceOut}
-          >
-            강제출고 <Key>F10</Key>
-          </button>
-          <button
-            type="button"
-            className="ship-btn ship-btn-lg"
-            disabled={!inspecting}
-            onClick={() => void resetScans()}
-          >
-            스캔목록 삭제
-          </button>
-        </form>
-        <div className="flex flex-wrap items-center">
-          <Toggle checked={autoForce} onChange={toggleAutoForce}>
-            자동강제출고
-          </Toggle>
-          <span className="flex-1" />
-          <label className="inline-flex items-center gap-2">
-            <span className="text-[13px] text-[#86868b]">음성</span>
-            <select
-              aria-label="음성"
-              className="ship-select"
-              value={voice === VOICE_OFF ? VOICE_OFF : VOICE_FEMALE}
-              onChange={(event) => changeVoice(event.target.value)}
-            >
-              <option value={VOICE_FEMALE}>여성</option>
-              <option value={VOICE_OFF}>끄기</option>
-            </select>
-          </label>
-        </div>
+        )}
       </section>
 
       {alert ? (
@@ -427,7 +474,7 @@ function Ship({
         </p>
       ) : null}
 
-      {opened ? (
+      {mode !== 'ship' ? null : opened ? (
         <ShipBox
           key={`${opened.box.shipmentId}:${opened.seq}`}
           box={opened.box}
@@ -465,9 +512,22 @@ function Divider() {
   return <span aria-hidden="true" className="mx-1.5 h-5 w-px bg-black/15" />;
 }
 
-function Unsupported({ children }: { children: ReactNode }) {
+function ModeTab({
+  selected,
+  onClick,
+  children,
+}: {
+  selected: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
   return (
-    <button type="button" disabled title={UNSUPPORTED} className="ship-btn">
+    <button
+      type="button"
+      aria-pressed={selected}
+      className={selected ? 'ship-btn ship-btn-selected' : 'ship-btn'}
+      onClick={onClick}
+    >
       {children}
     </button>
   );

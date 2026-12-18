@@ -321,3 +321,78 @@ describe('1. 발송 — 송장을 찍고 상품을 찍어 내보낸다', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/'));
   });
 });
+
+describe('2. 발송하기·발송취소·송장삭제 탭', () => {
+  const tab = (name: string) => screen.getByRole('button', { name });
+
+  it('발송하기 탭은 언제든 눌리고 지금 화면을 유지한다', async () => {
+    await setup();
+    expect(tab('발송하기')).toBeEnabled();
+    fireEvent.click(tab('발송하기'));
+    expect(screen.getByText('송장을 찍어 주세요')).toBeInTheDocument();
+    fireEvent.click(tab('송장삭제'));
+    expect(screen.getByText('대기중')).toBeInTheDocument();
+    fireEvent.click(tab('발송하기'));
+    expect(await screen.findByText('송장을 찍어 주세요')).toBeInTheDocument();
+    expect(tab('발송하기')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('송장삭제 탭에서 송장을 찍으면 바로 지우고 송장삭제 처리됨과 수령자·송장번호를 보인다', async () => {
+    const { server } = await setup();
+    fireEvent.click(tab('송장삭제'));
+    scan('421033881907');
+    expect(await screen.findByText('송장삭제 처리됨')).toBeInTheDocument();
+    expect(screen.getByText(/수령자: 김\*영 \/ 송장번호:/)).toBeInTheDocument();
+    expect(screen.getByText('421033881907')).toBeInTheDocument();
+    expect(server.voids).toHaveLength(1);
+    expect(screen.getByRole('textbox')).toHaveValue('');
+  });
+
+  it('발송취소 탭에서 출고된 송장을 찍으면 바로 되돌리고 발송취소 처리됨을 보인다', async () => {
+    const { server } = await setup({ boxes: [{ ...BOX1, shipped: true }] });
+    fireEvent.click(tab('발송취소'));
+    scan('421033881907');
+    expect(await screen.findByText('발송취소 처리됨')).toBeInTheDocument();
+    expect(server.recalls).toHaveLength(1);
+    expect(server.box('421033881907')?.shipped).toBe(false);
+  });
+
+  it('같은 송장을 다시 찍으면 서버 거절 사유를 보이고 잘못된 송장 또는 오류라고 말한다', async () => {
+    await setup({ boxes: [{ ...BOX1, shipped: true }] });
+    fireEvent.click(tab('발송취소'));
+    scan('421033881907');
+    await screen.findByText('발송취소 처리됨');
+    vi.mocked(speak).mockClear();
+    scan('421033881907');
+    await waitFor(() => expect(spoken()).toEqual(['잘못된 송장']));
+    expect(screen.queryByText('발송취소 처리됨')).toBeNull();
+    expect(screen.getByRole('status')).not.toHaveTextContent('대기중');
+  });
+
+  it('발송취소 탭에서 찍은 상품 바코드는 발송 화면 스캔으로 가지 않는다', async () => {
+    await setup();
+    fireEvent.click(tab('발송취소'));
+    scan('421033881915');
+    await screen.findByRole('status');
+    await waitFor(() =>
+      expect(screen.getByRole('status')).not.toHaveTextContent('대기중')
+    );
+    fireEvent.click(tab('발송하기'));
+    expect(await screen.findByText('송장을 찍어 주세요')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: '4210-3388-1915' })
+    ).toBeNull();
+  });
+
+  it('상자를 열어 둔 채 송장삭제 탭으로 가면 상자가 닫힌다', async () => {
+    await setup();
+    await openBox('421033881907', '4210-3388-1907');
+    fireEvent.click(tab('송장삭제'));
+    expect(screen.getByText('대기중')).toBeInTheDocument();
+    fireEvent.click(tab('발송하기'));
+    expect(await screen.findByText('송장을 찍어 주세요')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: '4210-3388-1907' })
+    ).toBeNull();
+  });
+});
