@@ -9,7 +9,7 @@ import { IoDialog } from './IoDialog';
 import { OptionHistoryDialog } from './OptionHistoryDialog';
 import { PrintDialog } from './PrintDialog';
 import type { PrintRaw } from '../core/hardware/print/labelPrinter';
-import { pageButtons } from './pager';
+import { Pager } from '../core/design/Pager';
 import { StockLayout } from './StockLayout';
 import { Chevron, Menu, Off, UNSUPPORTED, type MenuItem } from './StockMenus';
 import { StockRows } from './StockRows';
@@ -523,21 +523,7 @@ export function StockListPage({
           {...menuProps('아래 옵션')}
         />
       </div>
-      <nav className="pager" aria-label="페이지">
-        <div className="pgs">
-          {pageButtons(page, last).map((b) => (
-            <button
-              key={b.name}
-              type="button"
-              className={b.on ? 'pg on' : /\d/.test(b.name) ? 'pg' : 'pg end'}
-              aria-current={b.on ? 'page' : undefined}
-              onClick={() => run({ page: b.page })}
-            >
-              {b.name}
-            </button>
-          ))}
-        </div>
-      </nav>
+      <Pager current={page} last={last} onPage={(p) => run({ page: p })} />
       {dialog?.kind === 'adjust' && (
         <AdjustDialog
           group={dialog.group}
