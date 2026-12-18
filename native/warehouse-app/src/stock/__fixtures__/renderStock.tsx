@@ -80,6 +80,8 @@ export const page = (data: StockGroup[], total = data.length) => ({
     shortageOptions: 0,
     belowSafetyOptions: 0,
     emptyOptions: 0,
+    totalQuantity: 5,
+    totalCostAmount: 3000,
   },
 });
 
@@ -142,7 +144,7 @@ export function renderStock(
     </SessionProvider>
   );
 
-  return { calls, router, prefs };
+  return { calls, router, prefs, queryClient };
 }
 
 export const groupCalls = (calls: Call[]) =>

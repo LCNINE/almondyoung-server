@@ -6,6 +6,7 @@ import type {
   StockDetailRow,
   StockGroupsPage,
   StockGroupsQuery,
+  StockSupplier,
   UnshippedOrder,
 } from './types';
 
@@ -41,9 +42,26 @@ export const stockErrorText = (err: unknown) =>
 export function stockGroupsPath(q: StockGroupsQuery): string {
   const params = new URLSearchParams({ warehouseId: q.warehouseId });
   const search = q.search?.trim();
+  const search2 = q.search2?.trim();
+  const optionSearch = q.optionSearch?.trim();
+  const optionSearch2 = q.optionSearch2?.trim();
 
   if (search) params.set('search', search);
+  if (search && q.searchBy && q.searchBy !== 'all')
+    params.set('searchBy', q.searchBy);
+  if (search2) params.set('search2', search2);
+  if (search2 && q.searchBy2 && q.searchBy2 !== 'all')
+    params.set('searchBy2', q.searchBy2);
+  if (optionSearch) params.set('optionSearch', optionSearch);
+  if (optionSearch2) params.set('optionSearch2', optionSearch2);
   if (q.queue.length) params.set('queue', q.queue.join(','));
+
+  for (const [key, value] of Object.entries(q.ext ?? {})) {
+    if (value) params.set(key, value);
+  }
+
+  if (q.sort) params.set('sort', q.sort);
+  if (q.optionSort) params.set('optionSort', q.optionSort);
   params.set('page', String(q.page));
   params.set('limit', String(q.limit));
 
@@ -58,6 +76,19 @@ export function useStockGroups(q: StockGroupsQuery | null) {
     queryFn: () => api.request<StockGroupsPage>({ path: stockGroupsPath(q!) }),
     enabled: q !== null,
     placeholderData: (previous) => previous,
+  });
+}
+
+export function useStockSuppliers() {
+  const api = useApiClient();
+
+  return useQuery({
+    queryKey: ['stock-suppliers'],
+    queryFn: () =>
+      api.request<{ data?: StockSupplier[] }>({
+        path: '/inventory/stocks/summary/suppliers',
+      }),
+    select: (res) => res.data ?? [],
   });
 }
 

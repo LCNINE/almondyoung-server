@@ -1,11 +1,64 @@
 import type { StockDetailRow } from '../domains/inventory/types';
 
-export type StockFilter = 'out_of_stock' | 'below_safety_stock' | 'unshipped';
+export type StockFilter =
+  | 'out_of_stock'
+  | 'below_safety_stock'
+  | 'unshipped'
+  | 'in_stock'
+  | 'has_safety_stock'
+  | 'negative'
+  | 'no_unshipped';
+
+export type StockSearchBy =
+  'all' | 'name' | 'barcode' | 'location' | 'supplier';
+
+export type StockSort =
+  | 'name_asc'
+  | 'name_desc'
+  | 'registered_asc'
+  | 'registered_desc'
+  | 'supplier_asc'
+  | 'code_asc'
+  | 'code_desc'
+  | 'option_stock_asc'
+  | 'option_stock_desc'
+  | 'product_stock_asc'
+  | 'product_stock_desc'
+  | 'unshipped_asc'
+  | 'unshipped_desc';
+
+export type StockOptionSort =
+  | 'name_asc'
+  | 'name_desc'
+  | 'registered_asc'
+  | 'registered_desc'
+  | 'stock_asc'
+  | 'stock_desc'
+  | 'barcode_asc'
+  | 'barcode_desc';
+
+export interface StockExtFilters {
+  supplierId?: string;
+  saleStatus?: 'on_sale' | 'not_on_sale';
+  soldOut?: 'none' | 'partial' | 'all';
+  registeredFrom?: string;
+  registeredTo?: string;
+  restockFrom?: string;
+  restockTo?: string;
+}
 
 export interface StockGroupsQuery {
   warehouseId: string;
   search?: string;
+  searchBy?: StockSearchBy;
+  search2?: string;
+  searchBy2?: StockSearchBy;
+  optionSearch?: string;
+  optionSearch2?: string;
   queue: StockFilter[];
+  ext?: StockExtFilters;
+  sort?: StockSort;
+  optionSort?: StockOptionSort;
   page: number;
   limit: number;
 }
@@ -47,7 +100,14 @@ export interface StockGroupsPage {
     shortageOptions: number;
     belowSafetyOptions: number;
     emptyOptions: number;
+    totalQuantity: number;
+    totalCostAmount: number;
   };
+}
+
+export interface StockSupplier {
+  id: string;
+  name: string;
 }
 
 export interface UnshippedOrder {

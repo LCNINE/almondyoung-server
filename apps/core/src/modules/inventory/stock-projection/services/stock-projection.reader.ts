@@ -1,11 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import {
   and,
+  asc,
   count,
   countDistinct,
   desc,
   eq,
   gt,
+  gte,
   ilike,
   inArray,
   isNotNull,
@@ -16,6 +18,7 @@ import {
   or,
   SQL,
   sql,
+  type SQLWrapper,
 } from 'drizzle-orm';
 import { NotFoundError } from '@app/shared';
 import { InjectTypedDb, DbService } from '@app/db';
@@ -36,7 +39,14 @@ import { readLocationStockAvailability } from '../../shared/availability/locatio
 import { readSkuImageFileIds } from '../../sku-catalog/services/sku-image-files';
 import { readPrimaryBarcodes } from '../../sku-catalog/services/sku-primary-barcode';
 import { physicalQuantity } from './physical-quantity';
-import { GetStockSummaryByGroupQueryDto, StockSummaryByGroupResponseDto } from '../dto/stock-summary-by-group.dto';
+import {
+  GetStockSummaryByGroupQueryDto,
+  StockOptionSort,
+  StockSearchBy,
+  StockSort,
+  StockSummaryByGroupResponseDto,
+  StockSummarySuppliersResponseDto,
+} from '../dto/stock-summary-by-group.dto';
 import { groupStockSummaries } from './group-stock-summaries';
 import {
   productImages,
@@ -187,11 +197,39 @@ export class StockProjectionReader {
     query: GetStockSummaryByGroupQueryDto,
     tx?: DbTx,
   ): Promise<StockSummaryByGroupResponseDto> {
-    const { warehouseId, supplierId, search, queue, page = 1, limit = 20 } = query;
+    const {
+      warehouseId,
+      supplierId,
+      search,
+      search2,
+      optionSearch,
+      optionSearch2,
+      queue,
+      saleStatus,
+      soldOut,
+      registeredFrom,
+      registeredTo,
+      restockFrom,
+      restockTo,
+      sort,
+      optionSort,
+      page = 1,
+      limit = 20,
+    } = query;
+    const { searchBy = 'all', searchBy2 = 'all' } = query;
 
     return this.dbService.run(async (trx) => {
       const v = wmsSchema.stockSummary;
-      const { skus, skuGroups, skuShelfPositions, skuSuppliers, replenishmentSkuOverrides } = wmsTables;
+      const {
+        skus,
+        skuGroups,
+        skuShelfPositions,
+        skuSuppliers,
+        suppliers,
+        skuBarcodes,
+        replenishmentSkuOverrides,
+        salesVariantPolicies,
+      } = wmsTables;
       const { fulfillmentOrders: fo, fulfillmentOrderItems: foi, productMatchings, productVariantSkuLinks } = wmsTables;
       const unshipped = trx.$with('unshipped_stock').as(
         trx
@@ -217,24 +255,65 @@ export class StockProjectionReader {
         );
       }
 
-      if (search?.trim()) {
-        const like = `%${search.trim()}%`;
-        const matchingProductSkus = trx
-          .select({ skuId: productVariantSkuLinks.skuId })
-          .from(productMasterVersions)
-          .innerJoin(productMasterVariants, eq(productMasterVariants.versionId, productMasterVersions.id))
-          .innerJoin(productMatchings, eq(productMatchings.variantId, productMasterVariants.variantId))
-          .innerJoin(productVariantSkuLinks, eq(productVariantSkuLinks.productMatchingId, productMatchings.id))
-          .where(
-            and(
-              ilike(productMasterVersions.name, like),
-              eq(productMasterVersions.status, 'active'),
-              isNull(productMasterVersions.deletedAt),
-            ),
-          );
+      const keywordMatch = this.keywordMatch(trx, searchBy, search);
+      const keywordMatch2 = this.keywordMatch(trx, searchBy2, search2);
 
-        matches.push(or(ilike(skus.name, like), ilike(skus.code, like), inArray(skus.id, matchingProductSkus)));
-      }
+      const optionMatches = [optionSearch, optionSearch2]
+        .map((keyword) => keyword?.trim())
+        .filter((keyword) => !!keyword)
+        .map((keyword) => ilike(skus.name, `%${keyword}%`));
+
+      const restockMatch =
+        restockFrom || restockTo
+          ? inArray(
+              skus.id,
+              trx
+                .select({ skuId: productVariantSkuLinks.skuId })
+                .from(productVariantSkuLinks)
+                .innerJoin(productMatchings, eq(productMatchings.id, productVariantSkuLinks.productMatchingId))
+                .innerJoin(salesVariantPolicies, eq(salesVariantPolicies.variantId, productMatchings.variantId))
+                .where(
+                  and(
+                    restockFrom ? gte(salesVariantPolicies.restockDate, restockFrom) : undefined,
+                    restockTo ? lte(salesVariantPolicies.restockDate, restockTo) : undefined,
+                  ),
+                ),
+            )
+          : undefined;
+
+      const skuCosts = trx.$with('sku_costs').as(
+        trx
+          .select({
+            skuId: productVariantSkuLinks.skuId,
+            unitCost: sql<number>`max(${productMasterVersions.supplyPrice})`.as('sku_unit_cost'),
+          })
+          .from(productVariantSkuLinks)
+          .innerJoin(productMatchings, eq(productMatchings.id, productVariantSkuLinks.productMatchingId))
+          .innerJoin(productMasterVariants, eq(productMasterVariants.variantId, productMatchings.variantId))
+          .innerJoin(productMasterVersions, eq(productMasterVersions.id, productMasterVariants.versionId))
+          .where(and(eq(productMasterVersions.status, 'active'), isNull(productMasterVersions.deletedAt)))
+          .groupBy(productVariantSkuLinks.skuId),
+      );
+      const skuSupplierName = trx
+        .select({ name: sql<string>`min(${suppliers.name})` })
+        .from(skuSuppliers)
+        .innerJoin(suppliers, eq(suppliers.id, skuSuppliers.supplierId))
+        .where(eq(skuSuppliers.skuId, skus.id));
+      const skuPrimaryBarcode = trx
+        .select({ barcode: skuBarcodes.barcode })
+        .from(skuBarcodes)
+        .where(eq(skuBarcodes.skuId, skus.id))
+        .orderBy(desc(skuBarcodes.isPrimary), asc(skuBarcodes.barcode))
+        .limit(1);
+      const supplierName =
+        sort === 'supplier_asc' ? sql<string | null>`(${skuSupplierName})` : sql<string | null>`null::text`;
+      const onSale = saleStatus
+        ? sql<boolean>`${inArray(skus.id, this.activeProductSkuIds(trx))}`
+        : sql<boolean>`null::boolean`;
+      const barcode =
+        optionSort === 'barcode_asc' || optionSort === 'barcode_desc'
+          ? sql<string | null>`(${skuPrimaryBarcode})`
+          : sql<string | null>`null::text`;
 
       const rows = trx.$with('group_stock_rows').as(
         trx
@@ -263,6 +342,13 @@ export class StockProjectionReader {
             unshippedQuantity: unshippedQuantity.as('unshipped_quantity'),
             safetyStock: replenishmentSkuOverrides.safetyStock,
             matchesFilters: sql<boolean>`${and(...matches) ?? sql`true`}`.as('matches_filters'),
+            matchesKeyword: sql<boolean>`${keywordMatch ?? sql`true`}`.as('matches_keyword'),
+            matchesKeyword2: sql<boolean>`${keywordMatch2 ?? sql`true`}`.as('matches_keyword2'),
+            onSale: onSale.as('on_sale'),
+            matchesRestock: sql<boolean>`${restockMatch ?? sql`true`}`.as('matches_restock'),
+            skuCreatedAt: sql<Date>`${skus.createdAt}`.as('sku_created_at'),
+            supplierName: supplierName.as('supplier_name'),
+            barcode: barcode.as('primary_barcode'),
           })
           .from(v)
           .innerJoin(skus, eq(skus.id, v.skuId))
@@ -273,6 +359,7 @@ export class StockProjectionReader {
           .where(
             and(
               warehouseId ? eq(v.warehouseId, warehouseId) : undefined,
+              ...optionMatches,
               or(
                 ne(v.onHandQty, 0),
                 ne(v.defectiveQty, 0),
@@ -298,7 +385,31 @@ export class StockProjectionReader {
         shortage: isShort,
         below_safety_stock: isBelowSafety,
         out_of_stock: isEmpty,
+        in_stock: gt(rows.onHandQty, 0),
+        has_safety_stock: gt(rows.safetyStock, 0),
+        negative: lt(rows.availableQuantity, 0),
+        no_unshipped: eq(rows.unshippedQuantity, 0),
       };
+
+      const soldOutConditions = {
+        none: sql`not bool_or(${isEmpty})`,
+        partial: sql`bool_or(${isEmpty}) and not bool_and(${isEmpty})`,
+        all: sql`bool_and(${isEmpty})`,
+      };
+      const kstDayStart = (day: string) => sql`(${day}::date)::timestamp at time zone 'Asia/Seoul'`;
+      const kstNextDayStart = (day: string) => sql`(${day}::date + 1)::timestamp at time zone 'Asia/Seoul'`;
+
+      // 두 키워드는 상품 단위로 맞춘다 — 한 옵션이 첫 키워드, 형제 옵션이 두 번째 키워드에 맞아도 그 상품이 걸린다.
+      const groupMatchesFilters =
+        and(
+          sql`bool_or(${rows.matchesFilters}) and bool_or(${rows.matchesKeyword}) and bool_or(${rows.matchesKeyword2})`,
+          saleStatus === 'on_sale' ? sql`bool_or(${rows.onSale})` : undefined,
+          saleStatus === 'not_on_sale' ? sql`not bool_or(${rows.onSale})` : undefined,
+          soldOut ? soldOutConditions[soldOut] : undefined,
+          registeredFrom ? sql`min(${rows.skuCreatedAt}) >= ${kstDayStart(registeredFrom)}` : undefined,
+          registeredTo ? sql`min(${rows.skuCreatedAt}) < ${kstNextDayStart(registeredTo)}` : undefined,
+          restockMatch ? sql`bool_or(${rows.matchesRestock})` : undefined,
+        ) ?? sql`true`;
 
       const queueMatch = queue?.length ? and(...queue.map((q) => queueConditions[q])) : undefined;
 
@@ -312,13 +423,30 @@ export class StockProjectionReader {
               'max_shortage',
             ),
             maxUnshipped: sql<number>`max(${rows.unshippedQuantity})`.as('max_unshipped'),
+            registeredAt: sql<Date>`min(${rows.skuCreatedAt})`.as('registered_at'),
+            supplierName: sql<string | null>`min(${rows.supplierName})`.as('group_supplier_name'),
+            code: sql<string>`min(coalesce(${rows.groupCode}, ${rows.skuCode}))`.as('sort_code'),
+            maxOnHand: sql<number>`max(${rows.onHandQty})`.as('max_on_hand'),
+            totalOnHand: sql<number>`sum(${rows.onHandQty})`.as('total_on_hand'),
+            totalUnshipped: sql<number>`sum(${rows.unshippedQuantity})`.as('total_unshipped'),
           })
           .from(rows)
           .groupBy(rows.groupKey, rows.groupName)
           // 검색·공급사·큐는 그룹을 고르고, 반환할 형제 SKU 행은 좁히지 않는다.
-          .having(and(sql`bool_or(${rows.matchesFilters})`, queueMatch ? sql`bool_or(${queueMatch})` : undefined)),
+          .having(and(groupMatchesFilters, queueMatch ? sql`bool_or(${queueMatch})` : undefined)),
       );
       const [countResult] = await trx.with(unshipped, rows, groups).select({ total: count() }).from(groups);
+      const [totals] = await trx
+        .with(unshipped, rows, groups, skuCosts)
+        .select({
+          totalQuantity: sql<number>`coalesce(sum(${rows.onHandQty}), 0)`.mapWith(Number),
+          totalCostAmount: sql<number>`coalesce(sum(${rows.onHandQty} * coalesce(${skuCosts.unitCost}, 0)), 0)`.mapWith(
+            Number,
+          ),
+        })
+        .from(rows)
+        .leftJoin(skuCosts, eq(skuCosts.skuId, rows.skuId))
+        .where(inArray(rows.groupKey, trx.select({ groupKey: groups.groupKey }).from(groups)));
       // 요약 카드 — 큐와 상관없이 창고·공급처·검색 조건 안의 전체 숫자.
       const [summary] = await trx
         .with(unshipped, rows)
@@ -334,14 +462,45 @@ export class StockProjectionReader {
         .from(rows)
         // 카드를 누르면 상품(그룹) 단위로 형제 옵션까지 남으므로, 숫자도 검색·공급처에 걸린 상품의 옵션 전체로 센다.
         .where(
-          sql`${rows.groupKey} in (select ${rows.groupKey} from ${rows} group by ${rows.groupKey} having bool_or(${rows.matchesFilters}))`,
+          sql`${rows.groupKey} in (select ${rows.groupKey} from ${rows} group by ${rows.groupKey} having ${groupMatchesFilters})`,
         );
+
+      const byText = (column: SQLWrapper) => sql`${column} collate "C"`;
+      const groupSorts: Record<StockSort, SQL[]> = {
+        name_asc: [asc(byText(groups.groupName))],
+        name_desc: [desc(byText(groups.groupName))],
+        registered_asc: [asc(groups.registeredAt)],
+        registered_desc: [desc(groups.registeredAt)],
+        supplier_asc: [asc(byText(groups.supplierName))],
+        code_asc: [asc(groups.code)],
+        code_desc: [desc(groups.code)],
+        option_stock_asc: [asc(groups.maxOnHand)],
+        option_stock_desc: [desc(groups.maxOnHand)],
+        product_stock_asc: [asc(groups.totalOnHand)],
+        product_stock_desc: [desc(groups.totalOnHand)],
+        unshipped_asc: [asc(groups.totalUnshipped)],
+        unshipped_desc: [desc(groups.totalUnshipped)],
+      };
+      const optionSorts: Record<StockOptionSort, SQL[]> = {
+        name_asc: [asc(byText(rows.skuName))],
+        name_desc: [desc(byText(rows.skuName))],
+        registered_asc: [asc(rows.skuCreatedAt)],
+        registered_desc: [desc(rows.skuCreatedAt)],
+        stock_asc: [asc(rows.onHandQty)],
+        stock_desc: [desc(rows.onHandQty)],
+        barcode_asc: [asc(rows.barcode)],
+        barcode_desc: [sql`${rows.barcode} desc nulls last`],
+      };
       // CTE 끼리 조인하면 drizzle 가 별칭 칸을 테이블 없이 써서("group_key" = "group_key") 모호해진다 — 두 번에 나눠 읽는다.
       const pageGroups = await trx
         .with(unshipped, rows, groups)
         .select({ groupKey: groups.groupKey })
         .from(groups)
-        .orderBy(desc(groups.maxShortage), desc(groups.maxUnshipped), groups.groupName, groups.groupKey)
+        .orderBy(
+          ...(sort ? groupSorts[sort] : [desc(groups.maxShortage), desc(groups.maxUnshipped)]),
+          byText(groups.groupName),
+          groups.groupKey,
+        )
         .limit(limit)
         .offset((page - 1) * limit);
       const groupOrder = new Map(pageGroups.map((group, index) => [group.groupKey, index]));
@@ -354,7 +513,13 @@ export class StockProjectionReader {
                 .select()
                 .from(rows)
                 .where(inArray(rows.groupKey, [...groupOrder.keys()]))
-                .orderBy(rows.skuName, rows.skuCode, rows.warehouseName, rows.warehouseId)
+                .orderBy(
+                  ...(optionSort ? optionSorts[optionSort] : []),
+                  byText(rows.skuName),
+                  rows.skuCode,
+                  rows.warehouseName,
+                  rows.warehouseId,
+                )
             ).sort((a, b) => (groupOrder.get(a.groupKey) ?? 0) - (groupOrder.get(b.groupKey) ?? 0));
 
       const pageSkuIds = [...new Set(pageSkuRows.map((row) => row.skuId))];
@@ -399,15 +564,92 @@ export class StockProjectionReader {
         total: countResult?.total ?? 0,
         page,
         limit,
-        summary: summary ?? {
-          unshippedProducts: 0,
-          shortageQuantity: 0,
-          shortageOptions: 0,
-          belowSafetyOptions: 0,
-          emptyOptions: 0,
+        summary: {
+          unshippedProducts: summary?.unshippedProducts ?? 0,
+          shortageQuantity: summary?.shortageQuantity ?? 0,
+          shortageOptions: summary?.shortageOptions ?? 0,
+          belowSafetyOptions: summary?.belowSafetyOptions ?? 0,
+          emptyOptions: summary?.emptyOptions ?? 0,
+          totalQuantity: totals?.totalQuantity ?? 0,
+          totalCostAmount: totals?.totalCostAmount ?? 0,
         },
       };
     }, tx);
+  }
+
+  async listStockSummarySuppliers(tx?: DbTx): Promise<StockSummarySuppliersResponseDto> {
+    return this.dbService.run(async (trx) => {
+      const { suppliers, skuSuppliers } = wmsTables;
+      const data = await trx
+        .selectDistinct({ id: suppliers.id, name: suppliers.name })
+        .from(suppliers)
+        .innerJoin(skuSuppliers, eq(skuSuppliers.supplierId, suppliers.id))
+        .orderBy(suppliers.name, suppliers.id);
+
+      return { data };
+    }, tx);
+  }
+
+  private keywordMatch(trx: DbTx, by: StockSearchBy, keyword: string | undefined): SQL | undefined {
+    const text = keyword?.trim();
+
+    if (!text) {
+      return undefined;
+    }
+
+    const { skus, skuBarcodes, skuShelfPositions, skuSuppliers, suppliers } = wmsTables;
+    const like = `%${text}%`;
+
+    if (by === 'barcode') {
+      return or(
+        eq(skus.code, text),
+        inArray(
+          skus.id,
+          trx.select({ skuId: skuBarcodes.skuId }).from(skuBarcodes).where(eq(skuBarcodes.barcode, text)),
+        ),
+      );
+    }
+
+    if (by === 'location') {
+      return ilike(skuShelfPositions.positionCode, like);
+    }
+
+    if (by === 'supplier') {
+      return inArray(
+        skus.id,
+        trx
+          .select({ skuId: skuSuppliers.skuId })
+          .from(skuSuppliers)
+          .innerJoin(suppliers, eq(suppliers.id, skuSuppliers.supplierId))
+          .where(ilike(suppliers.name, like)),
+      );
+    }
+
+    const matchingProductSkus = this.activeProductSkuIds(trx, like);
+
+    if (by === 'name') {
+      return or(ilike(skus.name, like), inArray(skus.id, matchingProductSkus));
+    }
+
+    return or(ilike(skus.name, like), ilike(skus.code, like), inArray(skus.id, matchingProductSkus));
+  }
+
+  private activeProductSkuIds(trx: DbTx, nameLike?: string) {
+    const { productMatchings, productVariantSkuLinks } = wmsTables;
+
+    return trx
+      .select({ skuId: productVariantSkuLinks.skuId })
+      .from(productMasterVersions)
+      .innerJoin(productMasterVariants, eq(productMasterVariants.versionId, productMasterVersions.id))
+      .innerJoin(productMatchings, eq(productMatchings.variantId, productMasterVariants.variantId))
+      .innerJoin(productVariantSkuLinks, eq(productVariantSkuLinks.productMatchingId, productMatchings.id))
+      .where(
+        and(
+          nameLike ? ilike(productMasterVersions.name, nameLike) : undefined,
+          eq(productMasterVersions.status, 'active'),
+          isNull(productMasterVersions.deletedAt),
+        ),
+      );
   }
 
   async listUnshippedOrders(skuId: string, warehouseId: string, tx?: DbTx): Promise<UnshippedOrdersResponseDto> {

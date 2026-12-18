@@ -235,7 +235,7 @@ function ShellFrame({ mobile }: { mobile: boolean }) {
           notice={<BoxChecks compact keys />}
         />
       )}
-      {flash !== null && (
+      {flash !== null && !(flash === 'complete' && pathname === '/ship') && (
         <div
           aria-hidden
           data-flash={flash}
