@@ -1,6 +1,7 @@
 import { fireEvent, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { BARCODE_LABEL_PRINTER_KEY } from '../core/hardware/print/labelPrinter';
+import { SKU_LABEL_SIZE_KEY } from '../domains/labels/usePrintLabels';
 import {
   group,
   page,
@@ -97,9 +98,40 @@ describe('2-⑥ 바코드 인쇄 창', () => {
 
     for (const label of ['양식', '시작위치', '창고'])
       expect(within(box).getByLabelText(label)).toBeDisabled();
+  });
+
+  it('인쇄 환경설정에서 고른 라벨 크기로 인쇄한다', async () => {
+    const { calls, box } = await openPrint();
+
+    fireEvent.click(within(box).getByRole('button', { name: '인쇄 환경설정' }));
+    const setting = screen.getByRole('dialog', { name: '바코드인쇄 환경설정' });
+    fireEvent.click(within(setting).getByRole('button', { name: '1×3' }));
+    fireEvent.click(within(setting).getByRole('button', { name: '닫기' }));
+
     expect(
-      within(box).getByRole('button', { name: '인쇄 환경설정' })
-    ).toBeDisabled();
+      screen.queryByRole('dialog', { name: '바코드인쇄 환경설정' })
+    ).toBeNull();
+    fireEvent.click(within(box).getByRole('button', { name: '인쇄하기' }));
+
+    await screen.findByText('바코드 3장을 인쇄했어요');
+    expect(
+      calls.find((c) => c.path === '/inventory/labels/skus')?.body
+    ).toMatchObject({ size: '30x10' });
+  });
+
+  it('바코드 인쇄 메뉴의 환경설정은 고르지 않아도 열린다', async () => {
+    const prefs = stationPrefs();
+    renderStock(reply, { prefs });
+    await screen.findByText('화이트');
+
+    fireEvent.click(screen.getAllByRole('button', { name: '바코드 인쇄' })[0]);
+    fireEvent.click(
+      screen.getByRole('menuitem', { name: '바코드인쇄 환경설정' })
+    );
+
+    const setting = screen.getByRole('dialog', { name: '바코드인쇄 환경설정' });
+    fireEvent.click(within(setting).getByRole('button', { name: '1×3' }));
+    expect(prefs.get(SKU_LABEL_SIZE_KEY)).toBe('30x10');
   });
 
   it('인쇄수량칸에 바코드가 찍히면 인쇄하지 않는다', async () => {

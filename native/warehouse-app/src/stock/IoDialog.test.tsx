@@ -224,7 +224,7 @@ describe('2-③ 상품 입고·출고 창', () => {
   it('지원하지 않는 칸은 꺼져 있고 Esc 로 창만 닫힌다', async () => {
     const { box, router } = await open('입고');
 
-    for (const label of ['작업구분', '차수', '작업처리여부', '창고'])
+    for (const label of ['차수', '작업처리여부', '창고'])
       expect(within(box).getByLabelText(label)).toBeDisabled();
     expect(within(box).getByLabelText('바코드 인쇄대기 추가')).toBeDisabled();
 

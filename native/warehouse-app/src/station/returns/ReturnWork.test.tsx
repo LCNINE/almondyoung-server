@@ -33,7 +33,7 @@ vi.mock('../../app/config', async (importOriginal) => ({
 }));
 
 const SUCCESS_HZ = 1760;
-const COMPLETE_HZ = 1568;
+const COMPLETE_HZ = 2093;
 
 const region = () => screen.getByRole('region', { name: '반품 검수' });
 const bar = () => within(screen.getByRole('toolbar', { name: '기능키' }));

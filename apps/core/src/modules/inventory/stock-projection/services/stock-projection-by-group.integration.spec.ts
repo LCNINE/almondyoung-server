@@ -357,4 +357,553 @@ describeIfDb('stock summary by group (DB integration, rollback-only)', () => {
       expect(outOfStock.summary.emptyOptions).toBeGreaterThan(0);
     });
   });
+
+  it('matches barcode exactly and location/supplier by substring', async () => {
+    await inRollbackTx(async (tx) => {
+      const { warehouse, group, demand, standalone } = await seed(tx);
+      const [supplier] = await tx.insert(wmsTables.suppliers).values({ name: '미곤유통' }).returning();
+
+      await demandFor(tx, demand.id, warehouse.id);
+      await demandFor(tx, standalone.id, warehouse.id);
+      await tx.insert(wmsTables.skuBarcodes).values({ skuId: demand.id, barcode: '880123' });
+      await tx.insert(wmsTables.skuShelfPositions).values({ skuId: standalone.id, positionCode: 'P-11-02' });
+      await tx.insert(wmsTables.skuSuppliers).values({ skuId: standalone.id, supplierId: supplier.id });
+
+      const exact = await reader.listStockSummariesByGroup(
+        { warehouseId: warehouse.id, searchBy: 'barcode', search: '880123' },
+        tx,
+      );
+
+      expect(exact.total).toBe(1);
+      expect(exact.data[0].groupId).toBe(group.id);
+      expect(exact.data[0].skus).toHaveLength(2);
+      expect(
+        await reader.listStockSummariesByGroup({ warehouseId: warehouse.id, searchBy: 'barcode', search: '8801' }, tx),
+      ).toMatchObject({ data: [], total: 0 });
+
+      const byCode = await reader.listStockSummariesByGroup(
+        { warehouseId: warehouse.id, searchBy: 'barcode', search: standalone.code },
+        tx,
+      );
+
+      expect(byCode.data.map((g) => g.groupName)).toEqual(['A standalone']);
+
+      const byLocation = await reader.listStockSummariesByGroup(
+        { warehouseId: warehouse.id, searchBy: 'location', search: '11-0' },
+        tx,
+      );
+
+      expect(byLocation.data.map((g) => g.groupName)).toEqual(['A standalone']);
+
+      const bySupplier = await reader.listStockSummariesByGroup(
+        { warehouseId: warehouse.id, searchBy: 'supplier', search: '미곤' },
+        tx,
+      );
+
+      expect(bySupplier.data.map((g) => g.groupName)).toEqual(['A standalone']);
+
+      const byName = await reader.listStockSummariesByGroup(
+        { warehouseId: warehouse.id, searchBy: 'name', search: demand.code },
+        tx,
+      );
+
+      expect(byName.total).toBe(0);
+    });
+  });
+
+  it('ANDs the second keyword and ignores it when blank', async () => {
+    await inRollbackTx(async (tx) => {
+      const { warehouse, demand, standalone } = await seed(tx);
+
+      await demandFor(tx, demand.id, warehouse.id);
+      await demandFor(tx, standalone.id, warehouse.id);
+
+      const both = await reader.listStockSummariesByGroup(
+        { warehouseId: warehouse.id, search: 'stand', search2: 'alone' },
+        tx,
+      );
+
+      expect(both.data.map((g) => g.groupName)).toEqual(['A standalone']);
+      expect(
+        await reader.listStockSummariesByGroup({ warehouseId: warehouse.id, search: 'stand', search2: 'demand' }, tx),
+      ).toMatchObject({ data: [], total: 0 });
+
+      const onlyFirst = await reader.listStockSummariesByGroup({ warehouseId: warehouse.id, search: 'A demand' }, tx);
+      const blankSecond = await reader.listStockSummariesByGroup(
+        { warehouseId: warehouse.id, search: 'A demand', search2: '' },
+        tx,
+      );
+
+      expect(onlyFirst.total).toBe(1);
+      expect(blankSecond.total).toBe(onlyFirst.total);
+    });
+  });
+
+  it('ANDs the two keywords per group, across sibling options', async () => {
+    await inRollbackTx(async (tx) => {
+      const { warehouse } = await seed(tx);
+      const [location] = await tx
+        .insert(wmsTables.locations)
+        .values({ warehouseId: warehouse.id, code: `KW-${randomUUID()}`, locationType: 'zone' })
+        .returning();
+      const [holder] = await tx
+        .insert(wmsTables.holders)
+        .values({ name: `keyword-holder-${randomUUID()}` })
+        .returning();
+      const [group] = await tx
+        .insert(wmsTables.skuGroups)
+        .values({ name: 'Keyword shirt', code: randomUUID() })
+        .returning();
+      const [red, blue] = await tx
+        .insert(wmsTables.skus)
+        .values([
+          { name: '레드 S', code: randomUUID(), holderId: holder.id, groupId: group.id },
+          { name: '블루 M', code: randomUUID(), holderId: holder.id, groupId: group.id },
+        ])
+        .returning();
+
+      await tx.insert(wmsTables.stockLedgers).values([
+        { skuId: red.id, warehouseId: warehouse.id, locationId: location.id, stockState: 'ON_HAND', qty: 1 },
+        { skuId: blue.id, warehouseId: warehouse.id, locationId: location.id, stockState: 'ON_HAND', qty: 1 },
+      ]);
+
+      const across = await reader.listStockSummariesByGroup(
+        { warehouseId: warehouse.id, search: '레드', search2: '블루' },
+        tx,
+      );
+
+      expect(across.total).toBe(1);
+      expect(across.data[0].groupId).toBe(group.id);
+      expect(across.data[0].skus.map((sku) => sku.skuId).sort()).toEqual([red.id, blue.id].sort());
+      expect(
+        await reader.listStockSummariesByGroup({ warehouseId: warehouse.id, search: '레드', search2: '그린' }, tx),
+      ).toMatchObject({ data: [], total: 0 });
+    });
+  });
+
+  async function seedOptions(tx: DbTx, warehouseId: string, blueOnHand: number) {
+    const [location] = await tx
+      .insert(wmsTables.locations)
+      .values({ warehouseId, code: `OPT-${randomUUID()}`, locationType: 'zone' })
+      .returning();
+    const [holder] = await tx
+      .insert(wmsTables.holders)
+      .values({ name: `option-holder-${randomUUID()}` })
+      .returning();
+    const [group] = await tx
+      .insert(wmsTables.skuGroups)
+      .values({ name: 'Option shirt', code: randomUUID() })
+      .returning();
+    const [redS, redM, blueS] = await tx
+      .insert(wmsTables.skus)
+      .values([
+        { name: '레드 S', code: randomUUID(), holderId: holder.id, groupId: group.id },
+        { name: '레드 M', code: randomUUID(), holderId: holder.id, groupId: group.id },
+        { name: '블루 S', code: randomUUID(), holderId: holder.id, groupId: group.id },
+      ])
+      .returning();
+
+    await tx.insert(wmsTables.stockLedgers).values([
+      { skuId: redS.id, warehouseId, locationId: location.id, stockState: 'ON_HAND', qty: 5 },
+      { skuId: redM.id, warehouseId, locationId: location.id, stockState: 'ON_HAND', qty: 5 },
+      { skuId: blueS.id, warehouseId, locationId: location.id, stockState: 'ON_HAND', qty: blueOnHand },
+    ]);
+
+    return { group, redS, redM, blueS };
+  }
+
+  it('narrows option rows by option search and ANDs two option keywords', async () => {
+    await inRollbackTx(async (tx) => {
+      const { warehouse } = await seed(tx);
+      const { group, redS } = await seedOptions(tx, warehouse.id, 5);
+
+      const result = await reader.listStockSummariesByGroup(
+        { warehouseId: warehouse.id, optionSearch: '레드', optionSearch2: 'S' },
+        tx,
+      );
+
+      expect(result.total).toBe(1);
+      expect(result.data[0].groupId).toBe(group.id);
+      expect(result.data[0].skus.map((sku) => sku.skuId)).toEqual([redS.id]);
+
+      const red = await reader.listStockSummariesByGroup({ warehouseId: warehouse.id, optionSearch: '레드' }, tx);
+
+      expect(red.data[0].skus).toHaveLength(2);
+    });
+  });
+
+  it('judges queues on the rows left by option search', async () => {
+    await inRollbackTx(async (tx) => {
+      const { warehouse } = await seed(tx);
+      const { group } = await seedOptions(tx, warehouse.id, 0);
+
+      const unfiltered = await reader.listStockSummariesByGroup(
+        { warehouseId: warehouse.id, queue: ['out_of_stock'] },
+        tx,
+      );
+
+      expect(unfiltered.data.map((g) => g.groupId)).toContain(group.id);
+
+      const red = await reader.listStockSummariesByGroup(
+        { warehouseId: warehouse.id, optionSearch: '레드', queue: ['out_of_stock'] },
+        tx,
+      );
+
+      expect(red.total).toBe(0);
+      expect(red.summary.emptyOptions).toBe(0);
+    });
+  });
+  async function seedWarehouse(tx: DbTx) {
+    const [warehouse] = await tx
+      .insert(wmsTables.warehouses)
+      .values({ name: `extended-${randomUUID()}` })
+      .returning();
+    const [location] = await tx
+      .insert(wmsTables.locations)
+      .values({ warehouseId: warehouse.id, code: `EXT-${randomUUID()}`, locationType: 'zone' })
+      .returning();
+    const [holder] = await tx
+      .insert(wmsTables.holders)
+      .values({ name: `extended-holder-${randomUUID()}` })
+      .returning();
+
+    async function sku(name: string, onHand: number, extra: { groupId?: string; createdAt?: Date } = {}) {
+      const [row] = await tx
+        .insert(wmsTables.skus)
+        .values({ name, code: randomUUID(), holderId: holder.id, ...extra })
+        .returning();
+
+      await tx.insert(wmsTables.stockLedgers).values({
+        skuId: row.id,
+        warehouseId: warehouse.id,
+        locationId: location.id,
+        stockState: 'ON_HAND',
+        qty: onHand,
+      });
+
+      return row;
+    }
+
+    async function group(name: string) {
+      const [row] = await tx.insert(wmsTables.skuGroups).values({ name, code: randomUUID() }).returning();
+
+      return row;
+    }
+
+    return { warehouse, sku, group };
+  }
+
+  async function linkProduct(
+    tx: DbTx,
+    skuId: string,
+    product: { status?: 'active' | 'inactive'; restockDate?: string; supplyPrice?: number } = {},
+  ) {
+    const [master] = await tx.insert(productMasters).values({}).returning();
+    const [variant] = await tx.insert(productVariants).values({}).returning();
+    const [version] = await tx
+      .insert(productMasterVersions)
+      .values({
+        masterId: master.id,
+        name: `product-${randomUUID()}`,
+        status: product.status ?? 'active',
+        supplyPrice: product.supplyPrice,
+      })
+      .returning();
+    const [matching] = await tx
+      .insert(wmsTables.productMatchings)
+      .values({ masterId: master.id, variantId: variant.id })
+      .returning();
+
+    await tx
+      .insert(productMasterVariants)
+      .values({ masterId: master.id, variantId: variant.id, versionId: version.id });
+    await tx.insert(wmsTables.productVariantSkuLinks).values({ productMatchingId: matching.id, skuId });
+
+    if (product.restockDate) {
+      await tx
+        .insert(wmsTables.salesVariantPolicies)
+        .values({ variantId: variant.id, restockDate: product.restockDate });
+    }
+  }
+
+  it('applies the four new display queues', async () => {
+    await inRollbackTx(async (tx) => {
+      const { warehouse, sku } = await seedWarehouse(tx);
+      const plenty = await sku('Q plenty', 3);
+      const minus = await sku('Q minus', 1);
+
+      await sku('Q zero', 0);
+      await tx.insert(wmsTables.replenishmentSkuOverrides).values([
+        { skuId: plenty.id, safetyStock: 0 },
+        { skuId: minus.id, safetyStock: 5 },
+      ]);
+      await demandFor(tx, minus.id, warehouse.id, 'created', { qty: 3 });
+
+      const names = async (queue: NonNullable<GetStockSummaryByGroupQueryDto['queue']>) =>
+        (await reader.listStockSummariesByGroup({ warehouseId: warehouse.id, queue }, tx)).data
+          .map((g) => g.groupName)
+          .sort();
+
+      expect(await names(['in_stock'])).toEqual(['Q minus', 'Q plenty']);
+      expect(await names(['has_safety_stock'])).toEqual(['Q minus']);
+      expect(await names(['negative'])).toEqual(['Q minus']);
+      expect(await names(['no_unshipped'])).toEqual(['Q plenty', 'Q zero']);
+      expect(await names(['negative', 'no_unshipped'])).toEqual([]);
+      expect(await names(['in_stock', 'no_unshipped'])).toEqual(['Q plenty']);
+    });
+  });
+
+  it('filters by sale status and sold-out state', async () => {
+    await inRollbackTx(async (tx) => {
+      const { warehouse, sku, group } = await seedWarehouse(tx);
+      const selling = await group('S selling');
+      const partial = await group('S partial');
+      const gone = await group('S gone');
+      const sellingA = await sku('S selling A', 5, { groupId: selling.id });
+
+      await sku('S selling B', 5, { groupId: selling.id });
+      const partialA = await sku('S partial A', 0, { groupId: partial.id });
+
+      await sku('S partial B', 5, { groupId: partial.id });
+      await sku('S gone A', 0, { groupId: gone.id });
+      const goneB = await sku('S gone B', 3, { groupId: gone.id });
+
+      await demandFor(tx, goneB.id, warehouse.id, 'created', { qty: 3 });
+      await linkProduct(tx, sellingA.id);
+      await linkProduct(tx, partialA.id, { status: 'inactive' });
+
+      const names = async (filter: Partial<GetStockSummaryByGroupQueryDto>) =>
+        (await reader.listStockSummariesByGroup({ warehouseId: warehouse.id, ...filter }, tx)).data
+          .map((g) => g.groupName)
+          .sort();
+
+      expect(await names({ saleStatus: 'on_sale' })).toEqual(['S selling']);
+      expect(await names({ saleStatus: 'not_on_sale' })).toEqual(['S gone', 'S partial']);
+      expect(await names({ soldOut: 'none' })).toEqual(['S selling']);
+      expect(await names({ soldOut: 'partial' })).toEqual(['S partial']);
+      expect(await names({ soldOut: 'all' })).toEqual(['S gone']);
+
+      const all = await reader.listStockSummariesByGroup({ warehouseId: warehouse.id, soldOut: 'all' }, tx);
+
+      expect(all.total).toBe(1);
+      expect(all.data[0].skus).toHaveLength(2);
+      expect(all.summary.emptyOptions).toBe(2);
+    });
+  });
+
+  it('includes the whole end day for date ranges', async () => {
+    await inRollbackTx(async (tx) => {
+      const { warehouse, sku } = await seedWarehouse(tx);
+      const lateNight = await sku('D late night', 1, { createdAt: new Date('2026-12-17T14:59:00Z') });
+      const nextDay = await sku('D next day', 1, { createdAt: new Date('2026-12-17T15:00:00Z') });
+
+      await linkProduct(tx, lateNight.id, { restockDate: '2026-12-20' });
+      await linkProduct(tx, nextDay.id, { restockDate: '2026-12-21' });
+
+      const names = async (filter: Partial<GetStockSummaryByGroupQueryDto>) =>
+        (await reader.listStockSummariesByGroup({ warehouseId: warehouse.id, ...filter }, tx)).data
+          .map((g) => g.groupName)
+          .sort();
+
+      expect(await names({ registeredTo: '2026-12-17' })).toEqual(['D late night']);
+      expect(await names({ registeredFrom: '2026-12-18' })).toEqual(['D next day']);
+      expect(await names({ registeredFrom: '2026-12-17', registeredTo: '2026-12-18' })).toEqual([
+        'D late night',
+        'D next day',
+      ]);
+      expect(await names({ restockFrom: '2026-12-20', restockTo: '2026-12-20' })).toEqual(['D late night']);
+      expect(await names({ restockFrom: '2026-12-21' })).toEqual(['D next day']);
+    });
+  });
+
+  it('sorts groups by each key without duplicates across pages', async () => {
+    await inRollbackTx(async (tx) => {
+      const { warehouse, sku, group } = await seedWarehouse(tx);
+      const day = (d: number) => new Date(`2026-01-0${d}T00:00:00Z`);
+      const a = await sku('P alpha', 5, { createdAt: day(1) });
+      const b = await sku('P bravo', 1, { createdAt: day(3) });
+      const c = await sku('P charlie', 3, { createdAt: day(2) });
+      const golf = await group('P golf');
+
+      await sku('P golf 1', 2, { groupId: golf.id, createdAt: day(5) });
+      await sku('P golf 2', 2, { groupId: golf.id, createdAt: day(5) });
+      const d = await sku('P tie', 4, { createdAt: day(4) });
+      const e = await sku('P tie', 4, { createdAt: day(4) });
+
+      for (const [skuId, code] of [
+        [a.id, 'c2'],
+        [b.id, 'c3'],
+        [c.id, 'c1'],
+        [d.id, 'c4'],
+        [e.id, 'c5'],
+      ]) {
+        await tx
+          .update(wmsTables.skus)
+          .set({ code: `${code}-${randomUUID()}` })
+          .where(eq(wmsTables.skus.id, skuId));
+      }
+
+      await tx
+        .update(wmsTables.skuGroups)
+        .set({ code: `c0-${randomUUID()}` })
+        .where(eq(wmsTables.skuGroups.id, golf.id));
+
+      const [supplierA, supplierB] = await tx
+        .insert(wmsTables.suppliers)
+        .values([{ name: `sup-a-${randomUUID()}` }, { name: `sup-b-${randomUUID()}` }])
+        .returning();
+
+      await tx.insert(wmsTables.skuSuppliers).values([
+        { skuId: b.id, supplierId: supplierA.id },
+        { skuId: a.id, supplierId: supplierB.id },
+      ]);
+      await demandFor(tx, a.id, warehouse.id, 'created', { qty: 1 });
+      await demandFor(tx, b.id, warehouse.id, 'created', { qty: 3 });
+      await demandFor(tx, c.id, warehouse.id, 'created', { qty: 2 });
+
+      const label = new Map([
+        [`sku:${a.id}`, 'A'],
+        [`sku:${b.id}`, 'B'],
+        [`sku:${c.id}`, 'C'],
+        [`group:${golf.id}`, 'G'],
+        [`sku:${d.id}`, 'D'],
+        [`sku:${e.id}`, 'E'],
+      ]);
+      const [t1, t2] = [`sku:${d.id}`, `sku:${e.id}`].sort().map((key) => label.get(key));
+      const cases: [NonNullable<GetStockSummaryByGroupQueryDto['sort']>, (string | undefined)[]][] = [
+        ['name_asc', ['A', 'B', 'C', 'G', t1, t2]],
+        ['name_desc', [t1, t2, 'G', 'C', 'B', 'A']],
+        ['registered_asc', ['A', 'C', 'B', t1, t2, 'G']],
+        ['registered_desc', ['G', t1, t2, 'B', 'C', 'A']],
+        ['supplier_asc', ['B', 'A', 'C', 'G', t1, t2]],
+        ['code_asc', ['G', 'C', 'A', 'B', 'D', 'E']],
+        ['code_desc', ['E', 'D', 'B', 'A', 'C', 'G']],
+        ['option_stock_asc', ['B', 'G', 'C', t1, t2, 'A']],
+        ['option_stock_desc', ['A', t1, t2, 'C', 'G', 'B']],
+        ['product_stock_asc', ['B', 'C', 'G', t1, t2, 'A']],
+        ['product_stock_desc', ['A', 'G', t1, t2, 'C', 'B']],
+        ['unshipped_asc', ['G', t1, t2, 'A', 'C', 'B']],
+        ['unshipped_desc', ['B', 'C', 'A', 'G', t1, t2]],
+      ];
+
+      for (const [sort, order] of cases) {
+        const keys: string[] = [];
+
+        for (let page = 1; page <= 7; page++) {
+          const result = await reader.listStockSummariesByGroup(
+            { warehouseId: warehouse.id, sort, page, limit: 1 },
+            tx,
+          );
+
+          keys.push(...result.data.map((g) => (g.groupId ? `group:${g.groupId}` : `sku:${g.skus[0].skuId}`)));
+        }
+
+        expect({ sort, order: keys.map((key) => label.get(key)) }).toEqual({ sort, order });
+        expect(new Set(keys).size).toBe(6);
+      }
+    });
+  }, 120_000);
+
+  it('sorts Hangul group names in 가나다 order', async () => {
+    await inRollbackTx(async (tx) => {
+      const { warehouse, sku } = await seedWarehouse(tx);
+      const names = ['도장', '광파일', '가위'];
+
+      for (const name of names) await sku(name, 1);
+
+      const order = async (sort: 'name_asc' | 'name_desc') =>
+        (await reader.listStockSummariesByGroup({ warehouseId: warehouse.id, sort }, tx)).data
+          .map((g) => g.groupName)
+          .filter((name) => names.includes(name));
+
+      expect(await order('name_asc')).toEqual(['가위', '광파일', '도장']);
+      expect(await order('name_desc')).toEqual(['도장', '광파일', '가위']);
+    });
+  }, 30_000);
+
+  it('orders option rows by optionSort', async () => {
+    await inRollbackTx(async (tx) => {
+      const { warehouse } = await seed(tx);
+      const { redS, redM, blueS } = await seedOptions(tx, warehouse.id, 9);
+
+      await tx.insert(wmsTables.skuBarcodes).values([
+        { skuId: redS.id, barcode: '300' },
+        { skuId: redM.id, barcode: '100' },
+        { skuId: blueS.id, barcode: '200' },
+      ]);
+
+      const order = async (optionSort: NonNullable<GetStockSummaryByGroupQueryDto['optionSort']>) =>
+        (await reader.listStockSummariesByGroup({ warehouseId: warehouse.id, optionSearch: 'S', optionSort }, tx)).data
+          .find((g) => g.groupName === 'Option shirt')
+          ?.skus.map((row) => row.skuId);
+
+      expect(await order('name_asc')).toEqual([redS.id, blueS.id]);
+      expect(await order('name_desc')).toEqual([blueS.id, redS.id]);
+      expect(await order('stock_desc')).toEqual([blueS.id, redS.id]);
+      expect(await order('stock_asc')).toEqual([redS.id, blueS.id]);
+      expect(await order('barcode_asc')).toEqual([blueS.id, redS.id]);
+      expect(await order('barcode_desc')).toEqual([redS.id, blueS.id]);
+    });
+  }, 30_000);
+
+  it('sums quantity and cost amount over filtered rows', async () => {
+    await inRollbackTx(async (tx) => {
+      const { warehouse, sku } = await seedWarehouse(tx);
+      const priced = await sku('T priced', 3);
+
+      await sku('T unpriced', 2);
+      await linkProduct(tx, priced.id, { supplyPrice: 1000 });
+      await linkProduct(tx, priced.id, { supplyPrice: 400 });
+      await linkProduct(tx, priced.id, { supplyPrice: 5000, status: 'inactive' });
+
+      const result = await reader.listStockSummariesByGroup({ warehouseId: warehouse.id }, tx);
+
+      expect(result.total).toBe(2);
+      expect(result.summary).toMatchObject({ totalQuantity: 5, totalCostAmount: 3000 });
+
+      const narrowed = await reader.listStockSummariesByGroup(
+        { warehouseId: warehouse.id, optionSearch: 'unpriced' },
+        tx,
+      );
+
+      expect(narrowed.summary).toMatchObject({ totalQuantity: 2, totalCostAmount: 0 });
+
+      const searched = await reader.listStockSummariesByGroup({ warehouseId: warehouse.id, search: 'T priced' }, tx);
+
+      expect(searched.summary).toMatchObject({ totalQuantity: 3, totalCostAmount: 3000 });
+
+      const queued = await reader.listStockSummariesByGroup({ warehouseId: warehouse.id, queue: ['negative'] }, tx);
+
+      expect(queued.total).toBe(0);
+      expect(queued.summary).toMatchObject({ totalQuantity: 0, totalCostAmount: 0, emptyOptions: 0 });
+    });
+  });
+
+  it('lists only suppliers linked to an SKU, by name', async () => {
+    await inRollbackTx(async (tx) => {
+      const { sku } = await seedWarehouse(tx);
+      const option = await sku('V option', 1);
+      const [later, earlier] = await tx
+        .insert(wmsTables.suppliers)
+        .values([{ name: `zz-${randomUUID()}` }, { name: `aa-${randomUUID()}` }])
+        .returning();
+      const [unlinked] = await tx
+        .insert(wmsTables.suppliers)
+        .values({ name: `unlinked-${randomUUID()}` })
+        .returning();
+
+      await tx.insert(wmsTables.skuSuppliers).values([
+        { skuId: option.id, supplierId: later.id },
+        { skuId: option.id, supplierId: earlier.id },
+      ]);
+
+      const { data } = await reader.listStockSummarySuppliers(tx);
+      const ids = data.map((supplier) => supplier.id);
+
+      expect(ids).toEqual(expect.arrayContaining([later.id, earlier.id]));
+      expect(ids).not.toContain(unlinked.id);
+      expect(ids.indexOf(earlier.id)).toBeLessThan(ids.indexOf(later.id));
+      expect(data.find((supplier) => supplier.id === earlier.id)).toEqual({ id: earlier.id, name: earlier.name });
+    });
+  });
 });

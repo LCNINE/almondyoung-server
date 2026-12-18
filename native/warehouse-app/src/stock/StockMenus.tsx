@@ -1,5 +1,3 @@
-import type { ReactNode } from 'react';
-
 export const UNSUPPORTED = '아직 지원하지 않아요';
 
 export interface MenuItem {
@@ -78,20 +76,6 @@ export function Menu({
         </div>
       )}
     </div>
-  );
-}
-
-export function Off({
-  children,
-  className = 'btn sm',
-}: {
-  children: ReactNode;
-  className?: string;
-}) {
-  return (
-    <button type="button" className={className} disabled title={UNSUPPORTED}>
-      {children}
-    </button>
   );
 }
 
