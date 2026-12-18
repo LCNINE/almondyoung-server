@@ -15,22 +15,45 @@ import { StockLayout } from './StockLayout';
 import { Chevron, Menu, Off, UNSUPPORTED, type MenuItem } from './StockMenus';
 import { StockRows } from './StockRows';
 import { FormRow, StockWindow } from './StockWindow';
-import type { StockFilter, StockGroup, StockSku } from './types';
+import type { StockFilter, StockGroup, StockSearchBy, StockSku } from './types';
 
 const LIMIT = 20;
 const SAVED_KEY = 'stock.savedSearches';
-const HOWS = ['통합검색', '상품명', '바코드번호', '위치(포함)', '공급처'];
-const SERVER_HOWS = ['통합검색', '상품명'];
-
-const FILTERS: Array<{ name: string; queue?: StockFilter }> = [
-  { name: '재고있는상품만표시' },
-  { name: '재고없는상품만표시', queue: 'out_of_stock' },
-  { name: '안정재고있는상품만표시' },
-  { name: '안정재고미만만표시', queue: 'below_safety_stock' },
-  { name: '마이너스재고상품만표시' },
-  { name: '미발송있는상품만표시', queue: 'unshipped' },
-  { name: '미발송없는상품만표시' },
+const HOWS: Array<{ value: StockSearchBy; name: string }> = [
+  { value: 'all', name: '통합검색' },
+  { value: 'name', name: '상품명' },
+  { value: 'barcode', name: '바코드번호' },
+  { value: 'location', name: '위치(포함)' },
+  { value: 'supplier', name: '공급처' },
 ];
+
+const FILTERS: Array<{ name: string; queue: StockFilter }> = [
+  { name: '재고있는상품만표시', queue: 'in_stock' },
+  { name: '재고없는상품만표시', queue: 'out_of_stock' },
+  { name: '안정재고있는상품만표시', queue: 'has_safety_stock' },
+  { name: '안정재고미만만표시', queue: 'below_safety_stock' },
+  { name: '마이너스재고상품만표시', queue: 'negative' },
+  { name: '미발송있는상품만표시', queue: 'unshipped' },
+  { name: '미발송없는상품만표시', queue: 'no_unshipped' },
+];
+
+interface Terms {
+  search: string;
+  searchBy: StockSearchBy;
+  search2: string;
+  searchBy2: StockSearchBy;
+  optionSearch: string;
+  optionSearch2: string;
+}
+
+const NO_TERMS: Terms = {
+  search: '',
+  searchBy: 'all',
+  search2: '',
+  searchBy2: 'all',
+  optionSearch: '',
+  optionSearch2: '',
+};
 
 const STATES = [
   '미품절',
@@ -86,7 +109,23 @@ interface Saved {
   how: string;
   q: string;
   filters: StockFilter[];
+  how2?: string;
+  q2?: string;
+  opt?: string;
+  opt2?: string;
 }
+
+const toSearchBy = (how: string | undefined): StockSearchBy =>
+  HOWS.find((h) => h.value === how || h.name === how)?.value ?? 'all';
+
+const savedTerms = (s: Saved): Terms => ({
+  search: s.q ?? '',
+  searchBy: toSearchBy(s.how),
+  search2: s.q2 ?? '',
+  searchBy2: toSearchBy(s.how2),
+  optionSearch: s.opt ?? '',
+  optionSearch2: s.opt2 ?? '',
+});
 
 function readSaved(prefs: DevicePrefs): Saved[] {
   try {
@@ -114,9 +153,9 @@ export function StockListPage({
 }) {
   const navigate = useNavigate();
   const { warehouseId } = useWarehouse();
-  const [how, setHow] = useState('통합검색');
-  const [q, setQ] = useState('');
-  const [search, setSearch] = useState('');
+  const [form, setForm] = useState<Terms>(NO_TERMS);
+  const [more, setMore] = useState(false);
+  const [terms, setTerms] = useState<Terms>(NO_TERMS);
   const [filters, setFilters] = useState<StockFilter[]>([]);
   const [page, setPage] = useState(1);
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -138,7 +177,7 @@ export function StockListPage({
 
   const groups = useStockGroups(
     warehouseId
-      ? { warehouseId, search, queue: filters, page, limit: LIMIT }
+      ? { warehouseId, ...terms, queue: filters, page, limit: LIMIT }
       : null
   );
   const data = groups.data;
@@ -150,15 +189,30 @@ export function StockListPage({
   }, [settled, page, last]);
 
   const run = (next: {
-    search?: string;
+    terms?: Terms;
     filters?: StockFilter[];
     page?: number;
   }) => {
-    if (next.search !== undefined) setSearch(next.search);
+    if (next.terms) setTerms(next.terms);
     if (next.filters) setFilters(next.filters);
     setPage(next.page ?? 1);
     setPicked(new Set());
     setTip('');
+  };
+
+  const field =
+    <K extends keyof Terms>(key: K) =>
+    (value: Terms[K]) =>
+      setForm((now) => ({ ...now, [key]: value }));
+
+  const toggleMore = () => {
+    if (!more) return setMore(true);
+
+    setMore(false);
+    setForm({ ...form, search2: '', searchBy2: 'all' });
+
+    if (terms.search2)
+      run({ terms: { ...terms, search2: '', searchBy2: 'all' } });
   };
 
   const onPick = (ids: string[], on: boolean) =>
@@ -225,7 +279,16 @@ export function StockListPage({
     if (exists && !overwrite)
       return setSaving({ name, error: '', confirm: true });
 
-    const entry = { name, how, q, filters };
+    const entry: Saved = {
+      name,
+      how: form.searchBy,
+      q: form.search,
+      filters,
+      how2: form.searchBy2,
+      q2: form.search2,
+      opt: form.optionSearch,
+      opt2: form.optionSearch2,
+    };
 
     storeSaved(
       exists
@@ -325,10 +388,12 @@ export function StockListPage({
                         role="menuitem"
                         className="mi"
                         onClick={() => {
+                          const next = savedTerms(s);
+
                           setMenu('');
-                          setHow(s.how);
-                          setQ(s.q);
-                          run({ search: s.q, filters: s.filters });
+                          setForm(next);
+                          setMore(next.search2 !== '');
+                          run({ terms: next, filters: s.filters });
                         }}
                       >
                         {s.name}
@@ -370,40 +435,63 @@ export function StockListPage({
               <Select
                 label="검색 기준"
                 className="w-[140px]"
-                value={how}
-                options={HOWS.map((name) => ({
-                  value: name,
-                  name,
-                  disabled: !SERVER_HOWS.includes(name),
-                }))}
-                onChange={setHow}
+                value={form.searchBy}
+                options={HOWS}
+                onChange={field('searchBy')}
               />
               <input
                 className="field grow"
                 aria-label="검색어"
                 data-f="search"
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-                onKeyDown={enter(() => run({ search: q }))}
+                value={form.search}
+                onChange={(e) => field('search')(e.target.value)}
+                onKeyDown={enter(() => run({ terms: form }))}
               />
-              <Off className="btn mbtn">+ 키워드 검색 추가</Off>
+              <button
+                type="button"
+                className="btn mbtn"
+                aria-expanded={more}
+                onClick={toggleMore}
+              >
+                + 키워드 검색 추가
+              </button>
             </div>
+            {more && (
+              <div className="fc">
+                <Select
+                  label="두 번째 검색 기준"
+                  className="w-[140px]"
+                  value={form.searchBy2}
+                  options={HOWS}
+                  onChange={field('searchBy2')}
+                />
+                <input
+                  className="field grow"
+                  aria-label="두 번째 검색어"
+                  value={form.search2}
+                  onChange={(e) => field('search2')(e.target.value)}
+                  onKeyDown={enter(() => run({ terms: form }))}
+                />
+              </div>
+            )}
             <div className="fc">
               <span className="olbl">옵션 검색</span>
               <input
                 className="field"
                 style={{ width: 180 }}
                 aria-label="옵션 검색"
-                disabled
-                title={UNSUPPORTED}
+                value={form.optionSearch}
+                onChange={(e) => field('optionSearch')(e.target.value)}
+                onKeyDown={enter(() => run({ terms: form }))}
               />
               <span className="olbl">AND</span>
               <input
                 className="field"
                 style={{ width: 180 }}
                 aria-label="옵션 검색 추가"
-                disabled
-                title={UNSUPPORTED}
+                value={form.optionSearch2}
+                onChange={(e) => field('optionSearch2')(e.target.value)}
+                onKeyDown={enter(() => run({ terms: form }))}
               />
             </div>
           </div>
@@ -442,7 +530,7 @@ export function StockListPage({
         <button
           type="button"
           className="btn lg dark"
-          onClick={() => run({ search: q })}
+          onClick={() => run({ terms: form })}
         >
           검색
         </button>
@@ -452,7 +540,7 @@ export function StockListPage({
           <div className="fl">표기 방식</div>
           <div className="fc">
             {FILTERS.map((f) => {
-              const on = f.queue !== undefined && filters.includes(f.queue);
+              const on = filters.includes(f.queue);
 
               return (
                 <button
@@ -460,10 +548,7 @@ export function StockListPage({
                   type="button"
                   className={on ? 'flt on' : 'flt'}
                   aria-pressed={on}
-                  disabled={!f.queue}
-                  title={f.queue ? undefined : UNSUPPORTED}
                   onClick={() =>
-                    f.queue &&
                     run({
                       filters: on
                         ? filters.filter((x) => x !== f.queue)

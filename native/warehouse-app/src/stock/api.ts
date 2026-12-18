@@ -41,8 +41,18 @@ export const stockErrorText = (err: unknown) =>
 export function stockGroupsPath(q: StockGroupsQuery): string {
   const params = new URLSearchParams({ warehouseId: q.warehouseId });
   const search = q.search?.trim();
+  const search2 = q.search2?.trim();
+  const optionSearch = q.optionSearch?.trim();
+  const optionSearch2 = q.optionSearch2?.trim();
 
   if (search) params.set('search', search);
+  if (search && q.searchBy && q.searchBy !== 'all')
+    params.set('searchBy', q.searchBy);
+  if (search2) params.set('search2', search2);
+  if (search2 && q.searchBy2 && q.searchBy2 !== 'all')
+    params.set('searchBy2', q.searchBy2);
+  if (optionSearch) params.set('optionSearch', optionSearch);
+  if (optionSearch2) params.set('optionSearch2', optionSearch2);
   if (q.queue.length) params.set('queue', q.queue.join(','));
   params.set('page', String(q.page));
   params.set('limit', String(q.limit));

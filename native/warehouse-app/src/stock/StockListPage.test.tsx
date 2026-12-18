@@ -6,6 +6,7 @@ import {
   page,
   renderStock,
   sku,
+  stationPrefs,
 } from './__fixtures__/renderStock';
 
 const reply =
@@ -65,13 +66,40 @@ describe('2-① 재고 현황 목록', () => {
     expect(
       screen.getByRole('button', { name: '안정재고미만만표시' })
     ).toHaveAttribute('aria-pressed', 'true');
-    for (const name of [
-      '재고있는상품만표시',
-      '안정재고있는상품만표시',
-      '마이너스재고상품만표시',
-      '미발송없는상품만표시',
-    ])
-      expect(screen.getByRole('button', { name })).toBeDisabled();
+  });
+
+  it('표기 방식 일곱 개가 모두 눌리고 서버 값으로 실린다', async () => {
+    const { calls } = renderStock(reply());
+    await screen.findByText('화이트');
+    const all = [
+      ['재고있는상품만표시', 'in_stock'],
+      ['재고없는상품만표시', 'out_of_stock'],
+      ['안정재고있는상품만표시', 'has_safety_stock'],
+      ['안정재고미만만표시', 'below_safety_stock'],
+      ['마이너스재고상품만표시', 'negative'],
+      ['미발송있는상품만표시', 'unshipped'],
+      ['미발송없는상품만표시', 'no_unshipped'],
+    ];
+
+    for (const [name, queue] of all) {
+      const button = screen.getByRole('button', { name });
+      expect(button).not.toBeDisabled();
+
+      fireEvent.click(button);
+
+      expect(button).toHaveAttribute('aria-pressed', 'true');
+      await waitFor(() =>
+        expect(
+          new URLSearchParams(groupCalls(calls).at(-1)!.path.split('?')[1])
+            .get('queue')
+            ?.split(',')
+        ).toContain(queue)
+      );
+
+      fireEvent.click(button);
+
+      expect(button).toHaveAttribute('aria-pressed', 'false');
+    }
   });
 
   it('안정재고보다 적은 옵션 줄은 연한 빨간색이다', async () => {
@@ -94,17 +122,109 @@ describe('2-① 재고 현황 목록', () => {
     items.forEach((item) => expect(item).toBeDisabled());
   });
 
-  it('지원하지 않는 검색 기준·옵션 검색·합계 버튼은 꺼져 있다', async () => {
+  it('검색 기준 다섯 개를 모두 고를 수 있고 고른 기준이 검색에 실린다', async () => {
+    const { calls } = renderStock(reply());
+    await screen.findByText('화이트');
+    const all = [
+      ['통합검색', 'all'],
+      ['상품명', 'name'],
+      ['바코드번호', 'barcode'],
+      ['위치(포함)', 'location'],
+      ['공급처', 'supplier'],
+    ];
+    fireEvent.change(screen.getByLabelText('검색어'), {
+      target: { value: '펜' },
+    });
+
+    for (const [name, value] of all) {
+      fireEvent.click(screen.getByRole('button', { name: '검색 기준' }));
+      const option = screen.getByRole('option', {
+        name: new RegExp(name.replace(/[()]/g, '\\$&')),
+      });
+      expect(option).not.toBeDisabled();
+
+      fireEvent.click(option);
+      fireEvent.click(screen.getByRole('button', { name: '검색' }));
+
+      await waitFor(() => {
+        const params = new URLSearchParams(
+          groupCalls(calls).at(-1)!.path.split('?')[1]
+        );
+        expect(params.get('searchBy') ?? 'all').toBe(value);
+      });
+    }
+  });
+
+  it('키워드 검색 추가로 두 번째 줄을 열고 닫으면 두 번째 값이 요청에서 빠진다', async () => {
+    const { calls } = renderStock(reply());
+    await screen.findByText('화이트');
+    const add = screen.getByRole('button', { name: '+ 키워드 검색 추가' });
+    expect(add).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByLabelText('두 번째 검색어')).toBeNull();
+
+    fireEvent.click(add);
+
+    expect(add).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(screen.getByRole('button', { name: '두 번째 검색 기준' }));
+    fireEvent.click(screen.getByRole('option', { name: /위치\(포함\)/ }));
+    fireEvent.change(screen.getByLabelText('두 번째 검색어'), {
+      target: { value: 'C-03' },
+    });
+    fireEvent.keyDown(screen.getByLabelText('두 번째 검색어'), {
+      key: 'Enter',
+    });
+    await waitFor(() => {
+      const params = new URLSearchParams(
+        groupCalls(calls).at(-1)!.path.split('?')[1]
+      );
+      expect(params.get('search2')).toBe('C-03');
+      expect(params.get('searchBy2')).toBe('location');
+    });
+
+    fireEvent.click(add);
+
+    expect(screen.queryByLabelText('두 번째 검색어')).toBeNull();
+    await waitFor(() =>
+      expect(groupCalls(calls).at(-1)!.path).not.toContain('search2')
+    );
+    fireEvent.click(screen.getByRole('button', { name: '검색' }));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(groupCalls(calls).at(-1)!.path).not.toContain('search2');
+  });
+
+  it('옵션 검색 두 칸은 Enter 와 검색 버튼으로 실린다', async () => {
+    const { calls } = renderStock(reply());
+    await screen.findByText('화이트');
+    const first = screen.getByLabelText('옵션 검색');
+    const second = screen.getByLabelText('옵션 검색 추가');
+    expect(first).not.toBeDisabled();
+    expect(second).not.toBeDisabled();
+
+    fireEvent.change(first, { target: { value: '화이트' } });
+    fireEvent.keyDown(first, { key: 'Enter' });
+    await waitFor(() =>
+      expect(
+        new URLSearchParams(groupCalls(calls).at(-1)!.path.split('?')[1]).get(
+          'optionSearch'
+        )
+      ).toBe('화이트')
+    );
+
+    fireEvent.change(second, { target: { value: '대' } });
+    fireEvent.click(screen.getByRole('button', { name: '검색' }));
+    await waitFor(() => {
+      const params = new URLSearchParams(
+        groupCalls(calls).at(-1)!.path.split('?')[1]
+      );
+      expect(params.get('optionSearch')).toBe('화이트');
+      expect(params.get('optionSearch2')).toBe('대');
+    });
+  });
+
+  it('합계 버튼은 아직 꺼져 있다', async () => {
     renderStock(reply());
     await screen.findByText('화이트');
 
-    fireEvent.click(screen.getByRole('button', { name: '검색 기준' }));
-    expect(screen.getByRole('option', { name: /바코드번호/ })).toBeDisabled();
-    expect(screen.getByRole('option', { name: /상품명/ })).not.toBeDisabled();
-    expect(screen.getByLabelText('옵션 검색')).toBeDisabled();
-    expect(
-      screen.getByRole('button', { name: '+ 키워드 검색 추가' })
-    ).toBeDisabled();
     expect(
       screen.getByRole('button', { name: '합계수량, 합계금액 보기' })
     ).toBeDisabled();
@@ -159,6 +279,69 @@ describe('2-① 재고 현황 목록', () => {
         'search=%EA%B8%80%EB%9F%AC%EB%B8%8C'
       )
     );
+  });
+
+  it('저장된 조건에 검색 기준·두 번째 키워드·옵션 검색까지 담긴다', async () => {
+    const { calls } = renderStock(reply());
+    await screen.findByText('화이트');
+    fireEvent.click(screen.getByRole('button', { name: '검색 기준' }));
+    fireEvent.click(screen.getByRole('option', { name: /상품명/ }));
+    fireEvent.change(screen.getByLabelText('검색어'), {
+      target: { value: '펜슬' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '+ 키워드 검색 추가' }));
+    fireEvent.change(screen.getByLabelText('두 번째 검색어'), {
+      target: { value: 'A-01' },
+    });
+    fireEvent.change(screen.getByLabelText('옵션 검색'), {
+      target: { value: '화이트' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '검색조건저장' }));
+    fireEvent.change(screen.getByLabelText('조건 이름'), {
+      target: { value: '펜슬' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '저장' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ 키워드 검색 추가' }));
+    fireEvent.change(screen.getByLabelText('옵션 검색'), {
+      target: { value: '' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '저장된 조건' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: '펜슬' }));
+
+    expect(screen.getByLabelText('두 번째 검색어')).toHaveValue('A-01');
+    expect(screen.getByLabelText('옵션 검색')).toHaveValue('화이트');
+    await waitFor(() => {
+      const params = new URLSearchParams(
+        groupCalls(calls).at(-1)!.path.split('?')[1]
+      );
+      expect(params.get('searchBy')).toBe('name');
+      expect(params.get('search2')).toBe('A-01');
+      expect(params.get('optionSearch')).toBe('화이트');
+    });
+  });
+
+  it('옛 저장분의 검색 기준 이름과 없는 값은 빈 값으로 읽는다', async () => {
+    const prefs = stationPrefs();
+    prefs.set(
+      'stock.savedSearches',
+      JSON.stringify([{ name: '옛것', how: '상품명', q: '펜', filters: [] }])
+    );
+    const { calls } = renderStock(reply(), { prefs });
+    await screen.findByText('화이트');
+
+    fireEvent.click(screen.getByRole('button', { name: '저장된 조건' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: '옛것' }));
+
+    await waitFor(() => {
+      const params = new URLSearchParams(
+        groupCalls(calls).at(-1)!.path.split('?')[1]
+      );
+      expect(params.get('searchBy')).toBe('name');
+      expect(params.get('search')).toBe('펜');
+      expect(params.has('search2')).toBe(false);
+      expect(params.has('optionSearch')).toBe(false);
+    });
   });
 
   it('같은 이름으로 저장하면 덮어쓸지 묻고, 취소하면 그대로 둔다', async () => {
