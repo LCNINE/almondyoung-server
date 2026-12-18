@@ -135,6 +135,65 @@ describe('2-① 재고 현황 목록', () => {
     );
   });
 
+  it('같은 이름으로 저장하면 덮어쓸지 묻고, 취소하면 그대로 둔다', async () => {
+    const { calls } = renderStock(reply());
+    await screen.findByText('화이트');
+    const save = (keyword: string) => {
+      fireEvent.change(screen.getByLabelText('검색어'), {
+        target: { value: keyword },
+      });
+      fireEvent.click(screen.getByRole('button', { name: '검색조건저장' }));
+      fireEvent.change(screen.getByLabelText('조건 이름'), {
+        target: { value: '장갑' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: '저장' }));
+    };
+
+    save('글러브');
+    save('니트릴');
+    expect(
+      screen.getByText("'장갑' 조건을 지금 검색조건으로 덮어쓸까요?")
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '취소' })).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: '취소' }));
+    fireEvent.click(screen.getByRole('button', { name: '취소' }));
+
+    fireEvent.click(screen.getByRole('button', { name: '저장된 조건' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: '장갑' }));
+    expect(screen.getByLabelText('검색어')).toHaveValue('글러브');
+
+    save('니트릴');
+    fireEvent.click(screen.getByRole('button', { name: '덮어쓰기' }));
+    fireEvent.click(screen.getByRole('button', { name: '저장된 조건' }));
+    expect(screen.getAllByRole('menuitem', { name: '장갑' })).toHaveLength(1);
+    fireEvent.click(screen.getByRole('menuitem', { name: '장갑' }));
+    expect(screen.getByLabelText('검색어')).toHaveValue('니트릴');
+    await waitFor(() =>
+      expect(groupCalls(calls).at(-1)?.path).toContain(
+        `search=${encodeURIComponent('니트릴')}`
+      )
+    );
+  });
+
+  it('저장된 조건의 × 로 그 조건만 지운다', async () => {
+    renderStock(reply());
+    await screen.findByText('화이트');
+    for (const name of ['장갑', '펜슬']) {
+      fireEvent.click(screen.getByRole('button', { name: '검색조건저장' }));
+      fireEvent.change(screen.getByLabelText('조건 이름'), {
+        target: { value: name },
+      });
+      fireEvent.click(screen.getByRole('button', { name: '저장' }));
+    }
+
+    fireEvent.click(screen.getByRole('button', { name: '저장된 조건' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: '장갑 조건 지우기' }));
+
+    expect(screen.queryByRole('menuitem', { name: '장갑' })).toBeNull();
+    expect(screen.getByRole('menuitem', { name: '펜슬' })).toBeInTheDocument();
+    expect(screen.getByText("'장갑' 조건을 지웠어요")).toBeInTheDocument();
+  });
+
   it('찾는 상품이 없으면 안내한다', async () => {
     renderStock(reply([]));
 

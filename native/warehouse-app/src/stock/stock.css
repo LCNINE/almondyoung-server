@@ -844,6 +844,31 @@
     background: #0a6cff;
     color: #fff;
   }
+  .stock-app .mrow {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
+  .stock-app .mrow .mi {
+    flex: 1;
+  }
+  .stock-app .mx {
+    width: 28px;
+    height: 28px;
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: #86868b;
+  }
+  .stock-app .mx:hover,
+  .stock-app .mx:focus-visible {
+    background: #e8e8ed;
+    color: #1d1d1f;
+  }
   .stock-app .mi.red {
     color: #d70015;
   }
