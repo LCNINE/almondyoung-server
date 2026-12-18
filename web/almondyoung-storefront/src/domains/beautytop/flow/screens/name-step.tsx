@@ -5,7 +5,9 @@ import { useTranslations } from "next-intl"
 import { useState } from "react"
 import { useCountryCode } from "@/hooks/use-country-code"
 import { loginHref, searchPath } from "../login-href"
+import { BetaBadge } from "../parts/beta-badge"
 import { BottomBar, BottomButton } from "../parts/bottom-button"
+import { FlowRow } from "../parts/flow-row"
 import { FlowTitle } from "../parts/flow-title"
 import styles from "../parts/flow.module.css"
 
@@ -65,11 +67,27 @@ export function NameStep({
           </p>
         )}
       </div>
-      <BottomBar>
-        <BottomButton type="submit" disabled={!ready}>
-          {t("next")}
-        </BottomButton>
-      </BottomBar>
+      <div className="mt-auto pt-6">
+        <div className="mx-5 h-px bg-[#f2f4f6]" />
+        <div className="pt-2">
+          <FlowRow
+            href="/beautytop/opening"
+            title={
+              <span className="flex items-center gap-2">
+                {t("noShop")}
+                <BetaBadge />
+              </span>
+            }
+            sub={t("noShopSub")}
+            delay={240}
+          />
+        </div>
+        <BottomBar>
+          <BottomButton type="submit" disabled={!ready}>
+            {t("next")}
+          </BottomButton>
+        </BottomBar>
+      </div>
     </form>
   )
 }
