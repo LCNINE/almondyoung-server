@@ -1,7 +1,7 @@
 import { Test } from '@nestjs/testing';
 import { randomUUID } from 'crypto';
 import { DbService } from '@app/db';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { wmsSchema, wmsTables, DbTx, fulfillmentStatusEnum } from '../../schema/inventory.schema';
 import { StockEventStore } from '../../core/repositories/stock-event.store';
 import { StockProjectionReader } from './stock-projection.reader';
@@ -551,6 +551,165 @@ describeIfDb('stock summary by group (DB integration, rollback-only)', () => {
 
       expect(red.total).toBe(0);
       expect(red.summary.emptyOptions).toBe(0);
+    });
+  });
+  async function seedWarehouse(tx: DbTx) {
+    const [warehouse] = await tx
+      .insert(wmsTables.warehouses)
+      .values({ name: `extended-${randomUUID()}` })
+      .returning();
+    const [location] = await tx
+      .insert(wmsTables.locations)
+      .values({ warehouseId: warehouse.id, code: `EXT-${randomUUID()}`, locationType: 'zone' })
+      .returning();
+    const [holder] = await tx
+      .insert(wmsTables.holders)
+      .values({ name: `extended-holder-${randomUUID()}` })
+      .returning();
+
+    async function sku(name: string, onHand: number, extra: { groupId?: string; createdAt?: Date } = {}) {
+      const [row] = await tx
+        .insert(wmsTables.skus)
+        .values({ name, code: randomUUID(), holderId: holder.id, ...extra })
+        .returning();
+
+      await tx.insert(wmsTables.stockLedgers).values({
+        skuId: row.id,
+        warehouseId: warehouse.id,
+        locationId: location.id,
+        stockState: 'ON_HAND',
+        qty: onHand,
+      });
+
+      return row;
+    }
+
+    async function group(name: string) {
+      const [row] = await tx.insert(wmsTables.skuGroups).values({ name, code: randomUUID() }).returning();
+
+      return row;
+    }
+
+    return { warehouse, sku, group };
+  }
+
+  async function linkProduct(
+    tx: DbTx,
+    skuId: string,
+    product: { status?: 'active' | 'inactive'; restockDate?: string } = {},
+  ) {
+    const [master] = await tx.insert(productMasters).values({}).returning();
+    const [variant] = await tx.insert(productVariants).values({}).returning();
+    const [version] = await tx
+      .insert(productMasterVersions)
+      .values({ masterId: master.id, name: `product-${randomUUID()}`, status: product.status ?? 'active' })
+      .returning();
+    const [matching] = await tx
+      .insert(wmsTables.productMatchings)
+      .values({ masterId: master.id, variantId: variant.id })
+      .returning();
+
+    await tx
+      .insert(productMasterVariants)
+      .values({ masterId: master.id, variantId: variant.id, versionId: version.id });
+    await tx.insert(wmsTables.productVariantSkuLinks).values({ productMatchingId: matching.id, skuId });
+
+    if (product.restockDate) {
+      await tx
+        .insert(wmsTables.salesVariantPolicies)
+        .values({ variantId: variant.id, restockDate: product.restockDate });
+    }
+  }
+
+  it('applies the four new display queues', async () => {
+    await inRollbackTx(async (tx) => {
+      await tx.execute(sql`alter table stock_ledgers drop constraint ck_ledgers_non_negative`);
+
+      const { warehouse, sku } = await seedWarehouse(tx);
+      const plenty = await sku('Q plenty', 3);
+      const minus = await sku('Q minus', -2);
+      const zero = await sku('Q zero', 0);
+
+      await tx.insert(wmsTables.replenishmentSkuOverrides).values([
+        { skuId: plenty.id, safetyStock: 0 },
+        { skuId: minus.id, safetyStock: 5 },
+      ]);
+      await demandFor(tx, minus.id, warehouse.id, 'created', { qty: 4 });
+      await demandFor(tx, zero.id, warehouse.id, 'created', { qty: 4 });
+
+      const names = async (queue: NonNullable<GetStockSummaryByGroupQueryDto['queue']>) =>
+        (await reader.listStockSummariesByGroup({ warehouseId: warehouse.id, queue }, tx)).data
+          .map((g) => g.groupName)
+          .sort();
+
+      expect(await names(['in_stock'])).toEqual(['Q plenty']);
+      expect(await names(['has_safety_stock'])).toEqual(['Q minus']);
+      expect(await names(['negative'])).toEqual(['Q minus']);
+      expect(await names(['no_unshipped'])).toEqual(['Q plenty']);
+      expect(await names(['negative', 'no_unshipped'])).toEqual([]);
+    });
+  });
+
+  it('filters by sale status and sold-out state', async () => {
+    await inRollbackTx(async (tx) => {
+      const { warehouse, sku, group } = await seedWarehouse(tx);
+      const selling = await group('S selling');
+      const partial = await group('S partial');
+      const gone = await group('S gone');
+      const sellingA = await sku('S selling A', 5, { groupId: selling.id });
+
+      await sku('S selling B', 5, { groupId: selling.id });
+      const partialA = await sku('S partial A', 0, { groupId: partial.id });
+
+      await sku('S partial B', 5, { groupId: partial.id });
+      await sku('S gone A', 0, { groupId: gone.id });
+      const goneB = await sku('S gone B', 3, { groupId: gone.id });
+
+      await demandFor(tx, goneB.id, warehouse.id, 'created', { qty: 3 });
+      await linkProduct(tx, sellingA.id);
+      await linkProduct(tx, partialA.id, { status: 'inactive' });
+
+      const names = async (filter: Partial<GetStockSummaryByGroupQueryDto>) =>
+        (await reader.listStockSummariesByGroup({ warehouseId: warehouse.id, ...filter }, tx)).data
+          .map((g) => g.groupName)
+          .sort();
+
+      expect(await names({ saleStatus: 'on_sale' })).toEqual(['S selling']);
+      expect(await names({ saleStatus: 'not_on_sale' })).toEqual(['S gone', 'S partial']);
+      expect(await names({ soldOut: 'none' })).toEqual(['S selling']);
+      expect(await names({ soldOut: 'partial' })).toEqual(['S partial']);
+      expect(await names({ soldOut: 'all' })).toEqual(['S gone']);
+
+      const all = await reader.listStockSummariesByGroup({ warehouseId: warehouse.id, soldOut: 'all' }, tx);
+
+      expect(all.total).toBe(1);
+      expect(all.data[0].skus).toHaveLength(2);
+      expect(all.summary.emptyOptions).toBe(2);
+    });
+  });
+
+  it('includes the whole end day for date ranges', async () => {
+    await inRollbackTx(async (tx) => {
+      const { warehouse, sku } = await seedWarehouse(tx);
+      const lateNight = await sku('D late night', 1, { createdAt: new Date('2026-12-17T14:59:00Z') });
+      const nextDay = await sku('D next day', 1, { createdAt: new Date('2026-12-17T15:00:00Z') });
+
+      await linkProduct(tx, lateNight.id, { restockDate: '2026-12-20' });
+      await linkProduct(tx, nextDay.id, { restockDate: '2026-12-21' });
+
+      const names = async (filter: Partial<GetStockSummaryByGroupQueryDto>) =>
+        (await reader.listStockSummariesByGroup({ warehouseId: warehouse.id, ...filter }, tx)).data
+          .map((g) => g.groupName)
+          .sort();
+
+      expect(await names({ registeredTo: '2026-12-17' })).toEqual(['D late night']);
+      expect(await names({ registeredFrom: '2026-12-18' })).toEqual(['D next day']);
+      expect(await names({ registeredFrom: '2026-12-17', registeredTo: '2026-12-18' })).toEqual([
+        'D late night',
+        'D next day',
+      ]);
+      expect(await names({ restockFrom: '2026-12-20', restockTo: '2026-12-20' })).toEqual(['D late night']);
+      expect(await names({ restockFrom: '2026-12-21' })).toEqual(['D next day']);
     });
   });
 });

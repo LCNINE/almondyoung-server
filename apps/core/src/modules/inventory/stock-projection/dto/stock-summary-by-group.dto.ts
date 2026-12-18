@@ -5,10 +5,24 @@ import { PaginationQueryDto } from '../../shared/dto';
 
 // 기본 창고 UUID도 허용한다 — IsUUID는 version/variant 니블이 없는 기존 ID를 거부한다.
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const STOCK_QUEUES = ['unshipped', 'shortage', 'below_safety_stock', 'out_of_stock'] as const;
+const STOCK_QUEUES = [
+  'unshipped',
+  'shortage',
+  'below_safety_stock',
+  'out_of_stock',
+  'in_stock',
+  'has_safety_stock',
+  'negative',
+  'no_unshipped',
+] as const;
 export type StockQueue = (typeof STOCK_QUEUES)[number];
 const STOCK_SEARCH_BY = ['all', 'name', 'barcode', 'location', 'supplier'] as const;
 export type StockSearchBy = (typeof STOCK_SEARCH_BY)[number];
+const SALE_STATUSES = ['on_sale', 'not_on_sale'] as const;
+export type StockSaleStatus = (typeof SALE_STATUSES)[number];
+const SOLD_OUT_STATES = ['none', 'partial', 'all'] as const;
+export type StockSoldOut = (typeof SOLD_OUT_STATES)[number];
+const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 export class GetStockSummaryByGroupQueryDto extends PaginationQueryDto {
   @ApiProperty({ description: '창고 ID', required: false })
@@ -66,6 +80,44 @@ export class GetStockSummaryByGroupQueryDto extends PaginationQueryDto {
   @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.split(',') : value))
   @IsIn(STOCK_QUEUES, { each: true })
   queue?: StockQueue[];
+
+  @ApiProperty({
+    description: 'on_sale = 옵션 중 하나라도 활성 쇼핑몰 상품에 매칭된 상품 그룹',
+    required: false,
+    enum: SALE_STATUSES,
+  })
+  @IsOptional()
+  @IsIn(SALE_STATUSES)
+  saleStatus?: StockSaleStatus;
+
+  @ApiProperty({
+    description: '가용(정상 재고 − 미발송) 0 이하인 옵션이 none 없음 / partial 일부 / all 전부',
+    required: false,
+    enum: SOLD_OUT_STATES,
+  })
+  @IsOptional()
+  @IsIn(SOLD_OUT_STATES)
+  soldOut?: StockSoldOut;
+
+  @ApiProperty({ description: '상품등록일(가장 이른 옵션 생성일, KST) 시작 YYYY-MM-DD', required: false })
+  @IsOptional()
+  @Matches(DATE_PATTERN)
+  registeredFrom?: string;
+
+  @ApiProperty({ description: '상품등록일 끝 YYYY-MM-DD — 그날 하루 전체 포함', required: false })
+  @IsOptional()
+  @Matches(DATE_PATTERN)
+  registeredTo?: string;
+
+  @ApiProperty({ description: '입고예정일 시작 YYYY-MM-DD — 옵션 하나라도 걸리면 그 상품', required: false })
+  @IsOptional()
+  @Matches(DATE_PATTERN)
+  restockFrom?: string;
+
+  @ApiProperty({ description: '입고예정일 끝 YYYY-MM-DD', required: false })
+  @IsOptional()
+  @Matches(DATE_PATTERN)
+  restockTo?: string;
 }
 
 export class StockSummaryGroupSkuDto {

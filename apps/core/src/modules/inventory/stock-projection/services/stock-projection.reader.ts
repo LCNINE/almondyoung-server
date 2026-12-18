@@ -6,6 +6,7 @@ import {
   desc,
   eq,
   gt,
+  gte,
   ilike,
   inArray,
   isNotNull,
@@ -199,6 +200,12 @@ export class StockProjectionReader {
       optionSearch,
       optionSearch2,
       queue,
+      saleStatus,
+      soldOut,
+      registeredFrom,
+      registeredTo,
+      restockFrom,
+      restockTo,
       page = 1,
       limit = 20,
     } = query;
@@ -206,7 +213,8 @@ export class StockProjectionReader {
 
     return this.dbService.run(async (trx) => {
       const v = wmsSchema.stockSummary;
-      const { skus, skuGroups, skuShelfPositions, skuSuppliers, replenishmentSkuOverrides } = wmsTables;
+      const { skus, skuGroups, skuShelfPositions, skuSuppliers, replenishmentSkuOverrides, salesVariantPolicies } =
+        wmsTables;
       const { fulfillmentOrders: fo, fulfillmentOrderItems: foi, productMatchings, productVariantSkuLinks } = wmsTables;
       const unshipped = trx.$with('unshipped_stock').as(
         trx
@@ -240,6 +248,24 @@ export class StockProjectionReader {
         .filter((keyword) => !!keyword)
         .map((keyword) => ilike(skus.name, `%${keyword}%`));
 
+      const restockMatch =
+        restockFrom || restockTo
+          ? inArray(
+              skus.id,
+              trx
+                .select({ skuId: productVariantSkuLinks.skuId })
+                .from(productVariantSkuLinks)
+                .innerJoin(productMatchings, eq(productMatchings.id, productVariantSkuLinks.productMatchingId))
+                .innerJoin(salesVariantPolicies, eq(salesVariantPolicies.variantId, productMatchings.variantId))
+                .where(
+                  and(
+                    restockFrom ? gte(salesVariantPolicies.restockDate, restockFrom) : undefined,
+                    restockTo ? lte(salesVariantPolicies.restockDate, restockTo) : undefined,
+                  ),
+                ),
+            )
+          : undefined;
+
       const rows = trx.$with('group_stock_rows').as(
         trx
           .select({
@@ -269,6 +295,9 @@ export class StockProjectionReader {
             matchesFilters: sql<boolean>`${and(...matches) ?? sql`true`}`.as('matches_filters'),
             matchesKeyword: sql<boolean>`${keywordMatch ?? sql`true`}`.as('matches_keyword'),
             matchesKeyword2: sql<boolean>`${keywordMatch2 ?? sql`true`}`.as('matches_keyword2'),
+            onSale: sql<boolean>`${inArray(skus.id, this.activeProductSkuIds(trx))}`.as('on_sale'),
+            matchesRestock: sql<boolean>`${restockMatch ?? sql`true`}`.as('matches_restock'),
+            skuCreatedAt: sql<Date>`${skus.createdAt}`.as('sku_created_at'),
           })
           .from(v)
           .innerJoin(skus, eq(skus.id, v.skuId))
@@ -305,10 +334,31 @@ export class StockProjectionReader {
         shortage: isShort,
         below_safety_stock: isBelowSafety,
         out_of_stock: isEmpty,
+        in_stock: gt(rows.onHandQty, 0),
+        has_safety_stock: gt(rows.safetyStock, 0),
+        negative: lt(rows.onHandQty, 0),
+        no_unshipped: eq(rows.unshippedQuantity, 0),
       };
 
+      const soldOutConditions = {
+        none: sql`not bool_or(${isEmpty})`,
+        partial: sql`bool_or(${isEmpty}) and not bool_and(${isEmpty})`,
+        all: sql`bool_and(${isEmpty})`,
+      };
+      const kstDayStart = (day: string) => sql`(${day}::date)::timestamp at time zone 'Asia/Seoul'`;
+      const kstNextDayStart = (day: string) => sql`(${day}::date + 1)::timestamp at time zone 'Asia/Seoul'`;
+
       // 두 키워드는 상품 단위로 맞춘다 — 한 옵션이 첫 키워드, 형제 옵션이 두 번째 키워드에 맞아도 그 상품이 걸린다.
-      const groupMatchesFilters = sql`bool_or(${rows.matchesFilters}) and bool_or(${rows.matchesKeyword}) and bool_or(${rows.matchesKeyword2})`;
+      const groupMatchesFilters =
+        and(
+          sql`bool_or(${rows.matchesFilters}) and bool_or(${rows.matchesKeyword}) and bool_or(${rows.matchesKeyword2})`,
+          saleStatus === 'on_sale' ? sql`bool_or(${rows.onSale})` : undefined,
+          saleStatus === 'not_on_sale' ? sql`not bool_or(${rows.onSale})` : undefined,
+          soldOut ? soldOutConditions[soldOut] : undefined,
+          registeredFrom ? sql`min(${rows.skuCreatedAt}) >= ${kstDayStart(registeredFrom)}` : undefined,
+          registeredTo ? sql`min(${rows.skuCreatedAt}) < ${kstNextDayStart(registeredTo)}` : undefined,
+          restockMatch ? sql`bool_or(${rows.matchesRestock})` : undefined,
+        ) ?? sql`true`;
 
       const queueMatch = queue?.length ? and(...queue.map((q) => queueConditions[q])) : undefined;
 
@@ -428,7 +478,6 @@ export class StockProjectionReader {
     }
 
     const { skus, skuBarcodes, skuShelfPositions, skuSuppliers, suppliers } = wmsTables;
-    const { productMatchings, productVariantSkuLinks } = wmsTables;
     const like = `%${text}%`;
 
     if (by === 'barcode') {
@@ -456,7 +505,19 @@ export class StockProjectionReader {
       );
     }
 
-    const matchingProductSkus = trx
+    const matchingProductSkus = this.activeProductSkuIds(trx, like);
+
+    if (by === 'name') {
+      return or(ilike(skus.name, like), inArray(skus.id, matchingProductSkus));
+    }
+
+    return or(ilike(skus.name, like), ilike(skus.code, like), inArray(skus.id, matchingProductSkus));
+  }
+
+  private activeProductSkuIds(trx: DbTx, nameLike?: string) {
+    const { productMatchings, productVariantSkuLinks } = wmsTables;
+
+    return trx
       .select({ skuId: productVariantSkuLinks.skuId })
       .from(productMasterVersions)
       .innerJoin(productMasterVariants, eq(productMasterVariants.versionId, productMasterVersions.id))
@@ -464,17 +525,11 @@ export class StockProjectionReader {
       .innerJoin(productVariantSkuLinks, eq(productVariantSkuLinks.productMatchingId, productMatchings.id))
       .where(
         and(
-          ilike(productMasterVersions.name, like),
+          nameLike ? ilike(productMasterVersions.name, nameLike) : undefined,
           eq(productMasterVersions.status, 'active'),
           isNull(productMasterVersions.deletedAt),
         ),
       );
-
-    if (by === 'name') {
-      return or(ilike(skus.name, like), inArray(skus.id, matchingProductSkus));
-    }
-
-    return or(ilike(skus.name, like), ilike(skus.code, like), inArray(skus.id, matchingProductSkus));
   }
 
   async listUnshippedOrders(skuId: string, warehouseId: string, tx?: DbTx): Promise<UnshippedOrdersResponseDto> {
