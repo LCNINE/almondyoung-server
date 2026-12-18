@@ -1,3 +1,4 @@
+import { Pager } from './Pager';
 import {
   flexRender,
   getCoreRowModel,
@@ -133,31 +134,11 @@ export function DataTable<TData extends RowData>({
         </table>
       </div>
 
-      {pageCount > 1 && (
-        <div className="flex items-center justify-between text-sm text-gray-600">
-          <span>
-            {pagination.pageIndex + 1} / {pageCount}
-          </span>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              className="rounded-md border border-gray-300 px-3 py-1 disabled:opacity-40"
-              onClick={() => table.previousPage()}
-              disabled={!table.getCanPreviousPage()}
-            >
-              이전
-            </button>
-            <button
-              type="button"
-              className="rounded-md border border-gray-300 px-3 py-1 disabled:opacity-40"
-              onClick={() => table.nextPage()}
-              disabled={!table.getCanNextPage()}
-            >
-              다음
-            </button>
-          </div>
-        </div>
-      )}
+      <Pager
+        current={pagination.pageIndex + 1}
+        last={Math.max(1, pageCount)}
+        onPage={(p) => table.setPageIndex(p - 1)}
+      />
     </div>
   );
 }
