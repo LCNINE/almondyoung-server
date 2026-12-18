@@ -34,7 +34,7 @@ export class StationWaybillCommandsService {
 
     await this.waybills.voidByOperator(
       target.waybillId,
-      { reason: VOID_REASON, reasonCode: 'other', requestChannel: 'station' },
+      { reason: VOID_REASON, reasonCode: 'other' },
       idempotencyKey,
       actor,
     );
