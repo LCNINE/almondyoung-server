@@ -21,6 +21,7 @@ import type { ShipmentByWaybill } from '../domains/outbound/types';
 import { WarehousePicker } from '../domains/warehouse/WarehousePicker';
 import { useWarehouses } from '../domains/warehouse/useWarehouses';
 import { useFeedback } from '../station/feedback/FeedbackProvider';
+import { TONES, type FeedbackKind } from '../station/feedback/tones';
 import type { InspectionBoxEvents } from '../station/outbound/useInspectionBox';
 import {
   ShipBox,
@@ -43,9 +44,17 @@ import {
 } from './voice';
 import './ship.css';
 
+const VOICE_GAP_MS = 60;
+
+function toneLengthMs(kind: FeedbackKind): number {
+  return Math.max(...TONES[kind].map((t) => t.startMs + t.durationMs));
+}
+
 const LOOKING_UP = '송장을 확인하고 있어요. 다시 찍어 주세요.';
 const NOT_FOUND = '등록되지 않은 송장이에요';
 const WITHDRAWING = '배치에서 빠지는 상자예요. 관리자에게 문의해 주세요.';
+const NOT_STARTED =
+  '아직 작업을 시작하지 않은 출고 배치예요. 관리자에게 문의해 주세요.';
 const WITHDRAWN = '배치에서 빠진 상자예요. 관리자에게 문의해 주세요.';
 const EXCESS = '출고가 끝난 상자에 찍은 상품은 반영되지 않았어요.';
 
@@ -111,7 +120,7 @@ function Ship({
   const say = useCallback(
     (word: VoiceWord, tone: 'success' | 'error' | 'complete') => {
       signal(tone);
-      speak(word, voiceRef.current);
+      speak(word, voiceRef.current, toneLengthMs(tone) + VOICE_GAP_MS);
     },
     [signal]
   );
@@ -178,13 +187,15 @@ function Ship({
       openedRef.current = next;
       handle.current = null;
       setOpened(next);
-      say('준비', 'success');
+      speak('준비', voiceRef.current);
 
       return;
     }
 
     if (box.shipmentStatus === 'shipped')
       return fail('이미 출고된 송장이에요', box.trackingNo, '이미 발송');
+    if (gate.kind === 'reject' && box.labelState === 'not_started')
+      return fail(NOT_STARTED, box.trackingNo, '잘못된 송장');
     if (gate.kind === 'reject')
       return fail(gate.message, box.trackingNo, '잘못된 송장');
     if (gate.kind === 'withdraw') return fail(WITHDRAWING, box.trackingNo);
@@ -331,6 +342,8 @@ function Ship({
     const refocus = () => {
       const active = document.activeElement;
       if (active === inputRef.current || selectOpen()) return;
+
+      if (!(window.getSelection()?.isCollapsed ?? true)) return;
 
       inputRef.current?.focus();
     };

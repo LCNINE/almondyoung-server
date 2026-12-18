@@ -26,13 +26,17 @@ const ANNOUNCER_CLIPS: Record<VoiceWord, string> = {
 };
 
 let playing: HTMLAudioElement | null = null;
+let pending: ReturnType<typeof setTimeout> | undefined;
 
-function playClip(word: VoiceWord): boolean {
+function playClip(word: VoiceWord, afterMs: number): boolean {
   if (typeof Audio === 'undefined') return false;
 
+  clearTimeout(pending);
   playing?.pause();
-  playing = new Audio(ANNOUNCER_CLIPS[word]);
-  void playing.play()?.catch(() => undefined);
+  pending = setTimeout(() => {
+    playing = new Audio(ANNOUNCER_CLIPS[word]);
+    void playing.play()?.catch(() => undefined);
+  }, afterMs);
 
   return true;
 }
@@ -48,8 +52,12 @@ export function writeVoice(
   prefs.set(SHIP_VOICE_KEY, name);
 }
 
-export function speak(word: VoiceWord, voiceName: string): boolean {
+export function speak(
+  word: VoiceWord,
+  voiceName: string,
+  afterMs = 0
+): boolean {
   if (voiceName === VOICE_OFF) return false;
 
-  return playClip(word);
+  return playClip(word, afterMs);
 }

@@ -40,6 +40,7 @@ import {
 } from '../station/outbound/__fixtures__/renderStation';
 import { ShipScreen } from './ShipScreen';
 import { AUTO_FORCE_KEY, speak } from './voice';
+import type { ToneSink } from '../station/feedback/soundPlayer';
 
 vi.mock('./voice', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./voice')>()),
@@ -61,7 +62,9 @@ const session: Session = {
   subscribe: () => () => {},
 };
 
-async function setup(opts: { boxes?: FakeBox[]; prefs?: DevicePrefs } = {}) {
+async function setup(
+  opts: { boxes?: FakeBox[]; prefs?: DevicePrefs; sink?: ToneSink | null } = {}
+) {
   const server = createOutboundServer({ boxes: opts.boxes ?? [BOX1, BOX2] });
   const runtime = createTestRuntime(server);
   const prefs = opts.prefs ?? stationPrefs();
@@ -92,7 +95,7 @@ async function setup(opts: { boxes?: FakeBox[]; prefs?: DevicePrefs } = {}) {
             <WarehouseProvider prefs={prefs}>
               <ScanProvider>
                 <WorkBoundary>
-                  <FeedbackProvider sink={null}>
+                  <FeedbackProvider sink={opts.sink ?? null}>
                     <RouterProvider router={router as never} />
                   </FeedbackProvider>
                 </WorkBoundary>
@@ -195,15 +198,49 @@ describe('1. 발송 — 송장을 찍고 상품을 찍어 내보낸다', () => {
     expect(progress()).toHaveTextContent('0 / 4');
   });
 
-  it('같은 상품을 더 찍어야 할 때만 하나 더라고 말한다', async () => {
-    await setup();
+  it('송장은 준비 음성만, 상품은 찍을 때마다 효과음(같은 상품이 남으면 하나 더), 마지막 상품은 완료음과 완료', async () => {
+    const beeps: number[] = [];
+    const sink: ToneSink = {
+      now: () => 0,
+      beep: (b) => beeps.push(b.frequency),
+    };
+    await setup({ sink });
     await openBox('421033881907', '4210-3388-1907');
+    expect(beeps).toEqual([]);
     scan('8801002');
     await waitFor(() => expect(progress()).toHaveTextContent('1 / 4'));
-    expect(spoken()).toEqual(['준비', '하나 더']);
+    expect(beeps).toEqual([1760]);
+    for (const code of ['8801002', '8801002']) scan(code);
+    await waitFor(() => expect(progress()).toHaveTextContent('3 / 4'));
+    beeps.length = 0;
     scan('8801001');
-    await waitFor(() => expect(progress()).toHaveTextContent('2 / 4'));
-    expect(spoken()).toEqual(['준비', '하나 더']);
+    expect(await screen.findByText('출고완료')).toBeInTheDocument();
+    expect(beeps).toEqual([1047, 1319, 1568, 2093]);
+    expect(spoken()).toEqual(['준비', '하나 더', '하나 더', '완료']);
+  });
+
+  it('바코드를 드래그해 선택해 두면 입력칸이 선택을 빼앗지 않는다', async () => {
+    await setup();
+    await openBox('421033881907', '4210-3388-1907');
+    const cell = screen.getAllByText('8801002')[0];
+    const input = screen.getByRole('textbox', { name: '바코드' });
+    input.blur();
+    const range = document.createRange();
+    range.selectNodeContents(cell);
+    window.getSelection()?.removeAllRanges();
+    window.getSelection()?.addRange(range);
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    expect(document.activeElement).not.toBe(input);
+    expect(window.getSelection()?.toString()).toBe('8801002');
+    window.getSelection()?.removeAllRanges();
+  });
+
+  it('작업을 시작하지 않은 배치의 송장은 F2 없이 관리자에게 문의하라고 알린다', async () => {
+    await setup({ boxes: [{ ...BOX1, labelState: 'not_started' }] });
+    scan('421033881907');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('아직 작업을 시작하지 않은 출고 배치예요');
+    expect(alert).not.toHaveTextContent('F2');
   });
 
   it('강제출고(F10)는 남은 수량을 채워 바로 출고한다', async () => {
