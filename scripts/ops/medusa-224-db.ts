@@ -150,10 +150,8 @@ async function restore(apply: boolean): Promise<void> {
     const free = [await noConnections(admin, LIVE), await noConnections(admin, COPY)];
     if (free.includes(false)) return;
     if (!apply) return ok(`--apply 를 붙이면 ${LIVE} → ${FAILED}, ${COPY} → ${LIVE} 로 이름을 바꾼다`);
-    await admin.begin(async (tx) => {
-      await tx`ALTER DATABASE ${tx(LIVE)} RENAME TO ${tx(FAILED)}`;
-      await tx`ALTER DATABASE ${tx(COPY)} RENAME TO ${tx(LIVE)}`;
-    });
+    // 한 번에 보낸 두 문장은 한 트랜잭션이다 — 하나만 바뀐 채로 남지 않는다
+    await admin.unsafe(`ALTER DATABASE ${LIVE} RENAME TO ${FAILED}; ALTER DATABASE ${COPY} RENAME TO ${LIVE};`);
     ok(`되돌렸다. 2.24 쪽 DB 는 ${FAILED} 로 남아 있다`);
   });
 }
