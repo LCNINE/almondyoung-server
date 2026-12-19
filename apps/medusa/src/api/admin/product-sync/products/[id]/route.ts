@@ -2,14 +2,14 @@ import { refetchEntity, type AuthenticatedMedusaRequest, type MedusaResponse } f
 import type { AdditionalData, HttpTypes } from '@medusajs/framework/types';
 import { MedusaError } from '@medusajs/framework/utils';
 import { remapKeysForProduct, remapProductResponse } from '@medusajs/medusa/api/admin/products/helpers';
-import { syncProductWorkflow } from '../../../../../workflows/product-sync/sync-product';
+import { syncProductWorkflow, type SyncProductUpdate } from '../../../../../workflows/product-sync/sync-product';
 
 /**
  * channel-adapter 가 기존 상품을 옵션·variant·가격까지 한 번에 고치는 라우트. 요청·응답은 POST /admin/products/:id 와 같다.
- * 따로 둔 이유: Medusa 2.16 부터 기본 라우트가 `options` 를 400 으로 거절한다(#1215).
+ * 따로 둔 이유: Medusa 2.16 부터 기본 라우트가 `options` 를 400 으로 거절한다(#1215). 여기서는 `options` 를 이름·값으로 받는다.
  */
 export async function POST(
-  req: AuthenticatedMedusaRequest<HttpTypes.AdminUpdateProduct & AdditionalData, HttpTypes.SelectParams>,
+  req: AuthenticatedMedusaRequest<SyncProductUpdate & AdditionalData, HttpTypes.SelectParams>,
   res: MedusaResponse<HttpTypes.AdminProductResponse>,
 ) {
   const { additional_data, ...update } = req.validatedBody;

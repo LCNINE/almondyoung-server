@@ -103,7 +103,7 @@ medusaIntegrationTestRunner({
       salesChannelId = scRes[0].id;
 
       const { result: regionRes } = await createRegionsWorkflow(container).run({
-        input: { regions: [{ name: 'KR', currency_code: 'krw', countries: ['kr'] }] },
+        input: { regions: [{ name: 'KR', currency_code: 'krw', countries: ['kr'], payment_providers: ['pp_almond-payment_almond-payment'] }] },
       });
       regionId = regionRes[0].id;
 

@@ -447,6 +447,7 @@ ECS 태스크가 겹쳐도(롤링 배포·`scaling.max > 1`) 한 주기가 클�
   목록에 있는 필드만 돌려준다 — 빠뜨리면 오류 없이(200) 그 값만 비고, Medusa 로그에 `[store-fields]` 경고가 남는다. 경로는 정확히
   일치해야 한다(`items` 가 있어도 `items.x` 는 따로 적는다). 배포는 Medusa → 스토어프론트 순서다. Medusa 를 올릴 때는 코어의 허용 목록
   (`allowFields`, 2.21+)과 겹치는지 함께 검토한다.
+- **문서에 없는 Medusa 내부(요청 객체의 내부 속성·`dist` 경로·문서에 없는 동작)에 기대면 `apps/medusa/docs/medusa-internal-dependencies.md` 에 한 줄을 더한다.** 무엇에 기대는지·왜·깨지면 어떻게 되는지·지키는 스펙을 적는다. Medusa 를 올릴 때 그 표의 스펙을 전부 돌린다.
 - **워크플로 훅은 워크플로당 핸들러 하나뿐이다.** 중복 등록하면 부팅이 죽는다 —
   `apps/medusa/src/workflows/hooks/__tests__/no-duplicate-validate-hooks.unit.spec.ts` 가 이걸 지킨다.
   새 검증이 필요하면 **새 훅을 등록하지 말고 기존 핸들러 안에 함수를 더한다.**

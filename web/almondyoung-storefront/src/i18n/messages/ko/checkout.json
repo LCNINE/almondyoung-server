@@ -250,6 +250,7 @@
       "couponNotAssigned": "이 쿠폰은 발급된 고객만 사용할 수 있습니다.",
       "couponExpired": "기간이 만료된 쿠폰입니다.",
       "couponNotStarted": "아직 사용 기간이 아닌 쿠폰입니다.",
+      "shippingCouponStacked": "배송비 할인 쿠폰은 한 장만 사용할 수 있습니다.",
       "couponRemoveFailed": "쿠폰 제거에 실패했습니다. 잠시 후 다시 시도해주세요.",
       "claimAndApplyFailed": "쿠폰 발급에 실패했습니다. 잠시 후 다시 시도해주세요.",
       "claimSuccessApplyFailed": "쿠폰이 발급됐지만 현재 장바구니에 적용할 수 없습니다. 쿠폰함에서 확인 후 사용해 주세요."
@@ -387,6 +388,9 @@
     "shippingMethodNone": "배송 방법이 설정되지 않았어요. 장바구니로 돌아가 다시 시도해 주세요.",
     "insufficientInventory": "결제 중에 재고가 부족해져 결제가 진행되지 않았어요.",
     "variantUnavailable": "담아두신 상품이 판매 중단되어 결제가 진행되지 않았어요.",
+    "couponExpired": "적용한 쿠폰의 기간이 만료되어 주문을 마치지 못했어요. 쿠폰을 빼고 다시 시도해 주세요.",
+    "couponInactive": "적용한 쿠폰을 지금은 사용할 수 없어 주문을 마치지 못했어요. 쿠폰을 빼고 다시 시도해 주세요.",
+    "shippingCouponStacked": "배송비 할인 쿠폰은 한 장만 사용할 수 있어요. 쿠폰을 한 장만 남기고 다시 시도해 주세요.",
     "stock": {
       "notCharged": "결제 금액이 청구되지 않았고 주문도 만들어지지 않았어요.",
       "goToCart": "장바구니에서 확인하기",

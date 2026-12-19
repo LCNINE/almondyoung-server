@@ -1,5 +1,5 @@
 import { ROOT_CONTEXT, SpanKind, TraceFlags, trace } from '@medusajs/framework/opentelemetry/api';
-import { SamplingDecision } from '@medusajs/framework/opentelemetry/sdk-trace-node';
+import { SamplingDecision } from '@medusajs/framework/opentelemetry/sdk-trace';
 import { DEFAULT_TRACE_SAMPLE_RATIO, createTraceSampler, resolveTraceSampleRatio } from '../trace-sampler';
 
 const TRACE_ID = '0af7651916cd43dd8448eb211c80319c';
