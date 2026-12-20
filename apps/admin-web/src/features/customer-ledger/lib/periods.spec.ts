@@ -1,4 +1,4 @@
-import { gridRange, periodsBetween } from './periods';
+import { gridRange, periodTitle, periodsBetween } from './periods';
 
 describe('periodsBetween', () => {
   const keys = (first: string, last: string, zoom: 'y' | 'q' | 'm') =>
@@ -73,5 +73,13 @@ describe('gridRange', () => {
         today: '2026-12-20',
       })
     ).toEqual({ first: '2023-02-01', last: '2026-12-20' });
+  });
+});
+
+describe('periodTitle', () => {
+  it('기간 시작일을 사람이 읽는 이름으로 바꾼다', () => {
+    expect(periodTitle('2026-03-01', 'm')).toBe('2026년 3월');
+    expect(periodTitle('2026-10-01', 'q')).toBe('2026년 4분기');
+    expect(periodTitle('2026-01-01', 'y')).toBe('2026년');
   });
 });

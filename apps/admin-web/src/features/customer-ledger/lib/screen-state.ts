@@ -1,0 +1,28 @@
+import { isCustomError } from '@/lib/api/customError';
+import type { LedgerRun } from '@/lib/services/analytics/ledger';
+
+/** 오류를 화면의 한 줄로. null 이면 띄우지 않는다. */
+export function screenMessage(error: unknown): string | null {
+  const status = isCustomError(error) ? error.statusCode : null;
+  // 403 은 공용 권한 안내가 처리한다.
+  if (status === 403) return null;
+  if (status === 400 && isCustomError(error)) return error.message;
+  if (status === 429)
+    return '다른 질문을 계산하고 있습니다. 잠시 뒤 다시 눌러 주세요';
+  if (status === 503) return '고객 장부 질의가 꺼져 있습니다';
+  return '답을 가져오지 못했습니다';
+}
+
+/**
+ * 지금 그릴 답. 새 답이 없으면(받는 중이거나 오류) 같은 질문의 앞 답을 남긴다.
+ * 질문이 바뀌었으면 남기지 않는다 — 새 질문 아래 앞 질문의 숫자가 보이면 틀린 답이다.
+ */
+export function shownRun(
+  last: LedgerRun | null,
+  current: LedgerRun | null,
+  specId: string
+): LedgerRun | null {
+  if (current?.specId === specId) return current;
+  if (last?.specId === specId) return last;
+  return null;
+}

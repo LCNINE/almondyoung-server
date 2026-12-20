@@ -59,3 +59,12 @@ export function gridRange(
   for (const [, period] of result.cells) see(period);
   return first === null ? null : { first, last: result.today };
 }
+
+/** 기간 시작일을 사람이 읽는 이름으로: 2026년 3월 · 2026년 4분기 · 2026년 */
+export function periodTitle(key: string, zoom: LedgerZoom): string {
+  const year = `${Number(key.slice(0, 4))}년`;
+  const month = Number(key.slice(5, 7));
+  if (zoom === 'y') return year;
+  if (zoom === 'q') return `${year} ${(month - 1) / 3 + 1}분기`;
+  return `${year} ${month}월`;
+}

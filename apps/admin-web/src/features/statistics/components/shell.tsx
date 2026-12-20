@@ -73,6 +73,11 @@ export const TABS = [
     question: '한 번 산 고객이 다시 사고 있나',
   },
   {
+    href: '/statistics/ledger',
+    label: '고객 장부',
+    question: '누가 언제 얼마나 샀나 — 묻고 명단으로 받는다',
+  },
+  {
     href: '/statistics/behavior',
     label: '행동 분석',
     question: '보다가 어디서 이탈하나',
