@@ -26,7 +26,7 @@ describeIfDb('ledger_lines_v (실 Postgres)', () => {
   const u1 = `itest-u1-${tag}`;
   const u2 = `itest-u2-${tag}`;
   const mall = 'medusa';
-  const [m1, m2, m3] = [`m1-${tag}`, `m2-${tag}`, `m3-${tag}`];
+  const [m1, m2, m3, m4, n1] = [`m1-${tag}`, `m2-${tag}`, `m3-${tag}`, `m4-${tag}`, `n1-${tag}`];
   const tape = `테이프 A ${tag}`;
 
   let sql: postgres.Sql;
@@ -57,20 +57,25 @@ describeIfDb('ledger_lines_v (실 Postgres)', () => {
       { salesChannel: mall, externalOrderId: m1, orderId: m1, customerId: u1, originalAmount: 8000, orderedAt: new Date('2026-05-01T16:00:00Z') },
       { salesChannel: mall, externalOrderId: m2, orderId: m2, customerId: u1, originalAmount: 4000, orderedAt: new Date('2026-05-03T01:00:00Z'), cancelledAt: new Date('2026-05-03T02:00:00Z') },
       { salesChannel: mall, externalOrderId: m3, orderId: m3, customerId: u2, originalAmount: 2100, orderedAt: new Date('2026-05-04T01:00:00Z') },
+      { salesChannel: mall, externalOrderId: m4, orderId: m4, customerId: u2, originalAmount: 1, orderedAt: new Date('2026-05-05T01:00:00Z') },
+      // 마켓 주문에 회원 id 가 실려 와도 자사몰 갈래로 읽히면 안 된다 — 마켓은 실은 줄(보충분)로만 들어온다.
+      { salesChannel: 'naver', externalOrderId: n1, orderId: n1, customerId: u2, originalAmount: 9000, orderedAt: new Date('2026-05-06T01:00:00Z') },
     ]);
     await db.insert(factOrderItems).values([
       item(m1, u1, 1, { totalPrice: 3000 }),
       item(m1, u1, 2, { totalPrice: 2000 }),
       item(m2, u1, 1, { totalPrice: 4000 }),
       item(m3, u2, 1, { totalPrice: null, unitPrice: 700, quantity: 3 }),
+      item(m4, u2, 1, { totalPrice: null, unitPrice: 1_500_000_000, quantity: 2 }),
+      { ...item(n1, u2, 1, { totalPrice: 9000 }), salesChannel: 'naver' },
     ]);
   });
 
   afterAll(async () => {
     await db.delete(ledgerImportLines).where(like(ledgerImportLines.sourceLineNo, `${tag}-%`));
     await db.delete(ledgerCustomerLinks).where(eq(ledgerCustomerLinks.customerCode, code));
-    await db.delete(factOrderItems).where(inArray(factOrderItems.orderKey, [m1, m2, m3]));
-    await db.delete(factCustomerOrders).where(inArray(factCustomerOrders.externalOrderId, [m1, m2, m3]));
+    await db.delete(factOrderItems).where(inArray(factOrderItems.orderKey, [m1, m2, m3, m4, n1]));
+    await db.delete(factCustomerOrders).where(inArray(factCustomerOrders.externalOrderId, [m1, m2, m3, m4, n1]));
     await sql.end();
   });
 
@@ -93,9 +98,19 @@ describeIfDb('ledger_lines_v (실 Postgres)', () => {
   });
 
   it('짝 없는 회원은 u: 를 붙인 회원 id 가 고객 키다', async () => {
-    const rows = await linesOf(`u:${u2}`);
-    expect(rows).toHaveLength(1);
+    const rows = await linesOfOrder(`mall:${m3}`);
+    expect(rows.map((r) => r.customerKey)).toEqual([`u:${u2}`]);
     expect(Number(rows[0].amount)).toBe(2100);
+  });
+
+  it('단가×수량이 int 범위를 넘어도 뷰가 깨지지 않는다', async () => {
+    const rows = await linesOfOrder(`mall:${m4}`);
+    expect(Number(rows[0].amount)).toBe(3_000_000_000);
+  });
+
+  it('자사몰이 아닌 채널의 주문 사실은 읽지 않는다', async () => {
+    expect(await linesOfOrder(`mall:${n1}`)).toHaveLength(0);
+    expect((await linesOf(`u:${u2}`)).map((r) => r.orderKey).sort()).toEqual([`mall:${m3}`, `mall:${m4}`]);
   });
 
   it('주문 전체 금액은 그 주문 줄 금액의 합이다', async () => {

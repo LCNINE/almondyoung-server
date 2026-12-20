@@ -487,7 +487,8 @@ export const ledgerCustomerLinks = pgTable('ledger_customer_links', {
 /**
  * 고객 장부의 주문 줄 — 과거 줄과 자사몰 주문 사실을 한 모양으로 읽는다. 질의 도구는 이 뷰만 읽는다.
  * 금액은 줄 금액(상품 값)이다. 자사몰은 전체 취소된 주문의 줄만 빠진다 — 부분 환불은 줄에 나눌 근거가 없다.
- * 자사몰 날짜는 한국 날짜다(저장값은 UTC 벽시계).
+ * 자사몰 날짜는 한국 날짜다(저장값은 UTC 벽시계). 자사몰 갈래는 자사몰 채널의 주문 사실만 읽는다 — 마켓 주문은 실은 줄로만 들어온다.
+ * 이 뷰는 `fact_customer_orders`·`fact_order_items` 의 칼럼에 기대므로, 그 칼럼의 타입 변경·삭제 마이그는 뷰를 먼저 내려야 한다.
  */
 export const ledgerLinesView = pgView('ledger_lines_v', {
   customerKey: text('customer_key').notNull(),
@@ -511,11 +512,11 @@ export const ledgerLinesView = pgView('ledger_lines_v', {
     select coalesce(k.customer_code, 'u:' || o.customer_id)::text, 'mall:' || o.external_order_id,
            coalesce(i.product_name, ''), 'mall',
            ((o.ordered_at at time zone 'UTC') at time zone 'Asia/Seoul')::date,
-           i.quantity, coalesce(i.total_price, i.unit_price * i.quantity, 0)::bigint
+           i.quantity, coalesce(i.total_price::bigint, i.unit_price::bigint * i.quantity, 0)
     from fact_customer_orders o
     join fact_order_items i on i.sales_channel = o.sales_channel and i.order_key = o.external_order_id
     left join ledger_customer_links k on k.user_id = o.customer_id
-    where o.cancelled_at is null and o.customer_id is not null
+    where o.sales_channel = 'medusa' and o.cancelled_at is null and o.customer_id is not null
   ) x
 `);
 

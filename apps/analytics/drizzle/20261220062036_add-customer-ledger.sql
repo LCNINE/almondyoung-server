@@ -30,10 +30,10 @@ CREATE VIEW "public"."ledger_lines_v" AS (
     select coalesce(k.customer_code, 'u:' || o.customer_id)::text, 'mall:' || o.external_order_id,
            coalesce(i.product_name, ''), 'mall',
            ((o.ordered_at at time zone 'UTC') at time zone 'Asia/Seoul')::date,
-           i.quantity, coalesce(i.total_price, i.unit_price * i.quantity, 0)::bigint
+           i.quantity, coalesce(i.total_price::bigint, i.unit_price::bigint * i.quantity, 0)
     from fact_customer_orders o
     join fact_order_items i on i.sales_channel = o.sales_channel and i.order_key = o.external_order_id
     left join ledger_customer_links k on k.user_id = o.customer_id
-    where o.cancelled_at is null and o.customer_id is not null
+    where o.sales_channel = 'medusa' and o.cancelled_at is null and o.customer_id is not null
   ) x
 );
