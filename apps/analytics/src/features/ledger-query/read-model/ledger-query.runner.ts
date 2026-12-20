@@ -4,8 +4,12 @@ import { BadRequestError, ServiceUnavailableError, TooManyRequestsError } from '
 import type { LedgerSpec } from '../domain/ledger-spec';
 import { compileLedgerList, compileLedgerQuery, type LedgerZoom } from '../domain/ledger-sql';
 
-/** 견적 비용 한도. 이보다 비싸 보이는 질문은 돌리지 않는다. 실제 규모로 재서 정한다. */
-export const LEDGER_MAX_COST = 5_000_000;
+/**
+ * 견적 비용 한도. 이보다 비싸 보이는 질문은 돌리지 않는다.
+ * 과거 줄 수십만 건에서 예시 질문들(scripts/ops/customer-ledger/example-specs.ts)의 견적은 가장 큰 것이 십수만이었다 —
+ * 그 열 배 남짓으로 잡았다. 줄 수가 몇 배로 늘면 `try-specs.ts` 로 다시 재서 올린다.
+ */
+export const LEDGER_MAX_COST = 2_000_000;
 /** 돌고 있는 하나 말고 더 기다릴 수 있는 질문 수. */
 export const LEDGER_QUEUE_LIMIT = 5;
 export const LEDGER_ROW_LIMIT = 300;

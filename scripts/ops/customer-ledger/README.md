@@ -76,6 +76,7 @@ LEDGER_READER_PASSWORD=<값> npx sst shell --stage <stage> -- npx tsx ../../../s
 - 마이그가 먼저다 — 뷰가 없으면 3 이 권한을 줄 곳이 없다.
 - 끄려면 Secret 을 빈 값으로 두고 배포한다. 계정까지 없애려면 `drop role ledger_reader`(권한을 먼저 거둔다).
 - 로컬에서는 `LEDGER_READER_DATABASE_URL` 을 `apps/analytics/.env` 에 직접 적는다.
+- 켠 뒤, 그리고 줄 수가 크게 늘었을 때 `LEDGER_READER_DATABASE_URL=… npx tsx scripts/ops/customer-ledger/try-specs.ts` 로 예시 질문들의 견적과 시간을 잰다. 가장 큰 견적이 한도(`LEDGER_MAX_COST`)의 절반을 넘으면 한도를 다시 정한다.
 
 ## 배포
 
@@ -84,7 +85,8 @@ LEDGER_READER_PASSWORD=<값> npx sst shell --stage <stage> -- npx tsx ../../../s
 ## 테스트
 
 ```bash
-npx jest --testPathPattern="ledger-line-rules"
+npx jest --testPathPattern="ledger-line-rules|ledger-spec|ledger-sql|ledger-query"
+DATABASE_URL=<스크래치 analytics DB> npx jest --runInBand --testPathPattern="order-facts.integration|ledger-query.runner.integration|reader-role.integration"
 DATABASE_URL=<스크래치 analytics DB> npx jest --testPathPattern="ledger-lines-view.integration"
 cd scripts/ops/customer-ledger/local && <venv>/bin/python -m unittest
 ```

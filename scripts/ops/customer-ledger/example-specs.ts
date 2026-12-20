@@ -1,0 +1,152 @@
+/**
+ * 손으로 쓴 예시 명세. 계산기 리허설(`try-specs.ts`)과 뒤 단계(화면의 예시 질문, AI 지시문의 본보기)가 쓴다.
+ * 상품은 이름 패턴으로만 가리킨다 — 같은 물건이 이름만 다른 여러 상품으로 흩어져 있다.
+ */
+export const EXAMPLE_SPECS: { question: string; spec: Record<string, unknown> }[] = [
+  {
+    question: '100만원 이상 쓴 고객 중 최근 6개월 주문이 없는 고객은 몇 명, 몇 %?',
+    spec: {
+      title: '끊긴 큰 고객',
+      reading: [
+        ['대상', '고객'],
+        ['조건', '누적 100만원 이상'],
+        ['세기', '그중 최근 6개월 금액이 0 인 고객'],
+      ],
+      entity: 'customer',
+      values: [
+        { name: 'total', expr: 'sum(amount)', label: '누적' },
+        { name: 'recent', expr: "coalesce(sum(amount) filter (where ordered_on > {today} - interval '6 months'), 0)", label: '최근 6개월' },
+      ],
+      filter: 'total >= 1000000',
+      measures: [
+        { name: 'gone', expr: 'count(*) filter (where recent = 0)', label: '끊긴 고객', unit: '명' },
+        { name: 'pct', expr: 'round(100.0 * count(*) filter (where recent = 0) / nullif(count(*), 0), 1)', label: '100만원 이상 고객 중', unit: '%' },
+        { name: 'base', expr: 'count(*)', label: '100만원 이상 고객', unit: '명' },
+      ],
+      focus: 'recent = 0',
+      shape: 'number',
+      grid: { sort: 'total desc', columns: [{ name: 'total', label: '누적', money: true }] },
+    },
+  },
+  {
+    question: '첫 주문 연도별로 고객이 몇 명이고 지금도 거래 중인 비율은?',
+    spec: {
+      title: '첫 주문 연도별 거래 중 비율',
+      reading: [
+        ['묶기', '첫 주문 연도'],
+        ['거래 중', '마지막 주문이 90일 안'],
+      ],
+      entity: 'customer',
+      values: [
+        { name: 'first_on', expr: 'min(ordered_on)', label: '첫 주문' },
+        { name: 'last_on', expr: 'max(ordered_on)', label: '마지막 주문' },
+        { name: 'total', expr: 'sum(amount)', label: '누적' },
+      ],
+      group_by: "to_char(first_on, 'YYYY')",
+      measures: [
+        { name: 'n', expr: 'count(*)', label: '고객 수', unit: '명' },
+        { name: 'active_pct', expr: 'round(100.0 * count(*) filter (where last_on >= {today} - 90) / count(*), 1)', label: '거래 중', unit: '%' },
+      ],
+      shape: 'bars',
+      grid: { sort: 'total desc', columns: [{ name: 'total', label: '누적', money: true }, { name: 'last_on', label: '마지막 주문' }] },
+    },
+  },
+  {
+    question: '누적 구매액 구간별 고객 수와 금액',
+    spec: {
+      title: '누적 구매액 구간',
+      entity: 'customer',
+      values: [{ name: 'total', expr: 'sum(amount)', label: '누적' }],
+      bins: { on: 'total', edges: [100000, 500000, 1000000, 5000000] },
+      measures: [
+        { name: 'n', expr: 'count(*)', label: '고객 수', unit: '명' },
+        { name: 'amount', expr: 'sum(total)', label: '금액', money: true },
+      ],
+      shape: 'bars',
+      grid: { sort: 'total desc', columns: [{ name: 'total', label: '누적', money: true }] },
+    },
+  },
+  {
+    question: '최근 1년 구매액 상위 50명',
+    spec: {
+      title: '최근 1년 상위 50명',
+      entity: 'customer',
+      values: [{ name: 'year_total', expr: "coalesce(sum(amount) filter (where ordered_on > {today} - interval '1 year'), 0)", label: '최근 1년' }],
+      filter: 'year_total > 0',
+      rank: [{ name: 'rk', expr: 'row_number() over (order by year_total desc)' }],
+      rank_filter: 'rk <= 50',
+      measures: [{ name: 'amount', expr: 'sum(year_total)', label: '이들의 최근 1년 금액', money: true }],
+      shape: 'grid',
+      grid: { sort: 'year_total desc', columns: [{ name: 'year_total', label: '최근 1년', money: true }] },
+    },
+  },
+  {
+    question: '테이프를 3번 이상 샀는데 최근 6개월 동안 테이프를 안 산 고객',
+    spec: {
+      title: '테이프를 끊은 고객',
+      caveats: ['상품 이름에 「테이프」가 든 줄을 테이프로 본다'],
+      entity: 'customer',
+      product_pattern: '테이프',
+      values: [
+        { name: 'tape_orders', expr: 'count(distinct order_key) filter (where is_match)', label: '테이프 주문' },
+        { name: 'tape_recent', expr: "count(*) filter (where is_match and ordered_on > {today} - interval '6 months')", label: '최근 6개월 테이프' },
+        { name: 'total', expr: 'sum(amount)', label: '누적' },
+      ],
+      filter: 'tape_orders >= 3 and tape_recent = 0',
+      measures: [{ name: 'n', expr: 'count(*)', label: '고객 수', unit: '명' }],
+      shape: 'grid',
+      grid: { sort: 'tape_orders desc', match_only: true, columns: [{ name: 'tape_orders', label: '테이프 주문' }, { name: 'total', label: '누적', money: true }] },
+    },
+  },
+  {
+    question: '달마다 주문한 고객 수',
+    spec: {
+      title: '월별 주문 고객 수',
+      entity: 'customer',
+      values: [{ name: 'total', expr: 'sum(amount)', label: '누적' }],
+      measures: [{ name: 'n', expr: 'count(*)', label: '고객 수', unit: '명' }],
+      shape: 'trend',
+      trend: { value: 'customers' },
+      grid: { sort: 'total desc', columns: [{ name: 'total', label: '누적', money: true }] },
+    },
+  },
+  {
+    question: '평균 주문 간격이 30일 이하였는데 마지막 주문이 60일 넘은 고객',
+    spec: {
+      title: '자주 사다 멈춘 고객',
+      entity: 'customer',
+      values: [
+        { name: 'orders', expr: 'count(distinct order_key)', label: '주문 수' },
+        { name: 'first_on', expr: 'min(ordered_on)' },
+        { name: 'last_on', expr: 'max(ordered_on)', label: '마지막 주문' },
+        { name: 'total', expr: 'sum(amount)', label: '누적' },
+      ],
+      derived: [{ name: 'gap', expr: 'round((last_on - first_on)::numeric / nullif(orders - 1, 0), 1)', label: '평균 간격(일)' }],
+      filter: "gap <= 30 and last_on < {today} - 60",
+      measures: [{ name: 'n', expr: 'count(*)', label: '고객 수', unit: '명' }],
+      shape: 'grid',
+      grid: { sort: 'total desc', columns: [{ name: 'gap', label: '평균 간격(일)' }, { name: 'last_on', label: '마지막 주문' }, { name: 'total', label: '누적', money: true }] },
+    },
+  },
+  {
+    question: '가장 많이 산 석 달에 비해 최근 석 달이 절반 아래로 준 고객 (정점 석 달 100만원 이상)',
+    spec: {
+      title: '식어 가는 큰 고객',
+      entity: 'customer',
+      per_period: {
+        unit: 'month',
+        values: [{ name: 'amt', expr: 'sum(amount)' }],
+        windows: [{ name: 'roll3', expr: "sum(amt) over (partition by id order by t range between interval '2 months' preceding and current row)" }],
+      },
+      values: [
+        { name: 'peak3', expr: 'max(roll3)', label: '정점 석 달' },
+        { name: 'recent3', expr: "coalesce(sum(amt) filter (where t > {today} - interval '3 months'), 0)", label: '최근 석 달' },
+      ],
+      derived: [{ name: 'cool', expr: 'round(100.0 * recent3 / nullif(peak3, 0))', label: '정점 대비 %' }],
+      filter: 'peak3 >= 1000000 and cool < 50',
+      measures: [{ name: 'n', expr: 'count(*)', label: '고객 수', unit: '명' }],
+      shape: 'grid',
+      grid: { sort: 'peak3 desc', columns: [{ name: 'cool', label: '정점 대비 %' }, { name: 'peak3', label: '정점 석 달', money: true }] },
+    },
+  },
+];
