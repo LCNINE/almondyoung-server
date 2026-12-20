@@ -1,4 +1,5 @@
 import { BadRequestError } from '@app/shared';
+import { FRAME_NAMES } from './ledger-expr';
 import { assertSafeExpr, parseLedgerSpec } from './ledger-spec';
 
 const base = {
@@ -67,7 +68,57 @@ describe('parseLedgerSpec', () => {
     ['join', 'sum(amount) join x'],
     ['다른 자리표시', 'sum(amount) filter (where ordered_on > {yesterday})'],
     ['빈 식', ''],
+    // 아래는 금지 낱말 목록으로는 못 막던 것들 — 허용 목록·따옴표·괄호 짝으로 막는다.
+    ['유니코드 이스케이프로 쓴 함수 이름', `U&"p!0067_sleep" uescape '!'(9)`],
+    ['유니코드 이스케이프로 쓴 설정 함수', `U&"!0073et_config" uescape '!'('work_mem','1GB',false)`],
+    ['따옴표 붙인 식별자', '"select"'],
+    ['허용 밖 함수(메모리)', "max(repeat('x', 100000))"],
+    ['허용 밖 함수(집합 생성)', 'generate_series(1, 100000000)'],
+    ['허용 밖 함수(서버 정보)', 'version()'],
+    ['허용 밖 함수(표 찾기)', "to_regclass('fact_customer_orders') is null"],
+    ['큰 값을 모으는 집계', 'array_agg(product_name)'],
+    ['글자를 이어 모으는 집계', "string_agg(product_name, ',')"],
+    ['표 이름으로의 형 변환', "'fact_customer_orders'::regclass is null"],
+    ['점 붙은 이름', 'sum(l.amount)'],
+    ['모르는 이름', 'sum(amount) + secret_column'],
+    ['틀 안의 표 이름', 'count(l)'],
+    ['닫는 괄호로 칸을 벗어남', 'amount) + (1'],
+    ['짝 없는 따옴표', "sum(amount) || 'x"],
+    ['글자 앞머리가 붙은 따옴표', "sum(amount) || E'x'"],
   ])('식에 %s 가 있으면 거절한다', (_name, expr) => rejects(withExpr(expr)));
+
+  it('짝 안 맞는 따옴표 둘로 칸 사이를 이어 붙일 수 없다', () => {
+    rejects({
+      ...base,
+      shape: 'bars',
+      group_by: "id)::text as bin from f1, pg_roles r where ('",
+      rank_filter: "' <> '' or true",
+    });
+  });
+
+  it('문자열 안의 낱말은 식의 낱말이 아니다', () => {
+    expect(() => parseLedgerSpec(withExpr("count(*) filter (where product_name ~* 'gift set|select|table; -- x')"))).not.toThrow();
+  });
+
+  it('식은 그 명세가 정의한 이름과 뷰의 칸만 쓸 수 있다', () => {
+    expect(() =>
+      parseLedgerSpec({
+        ...base,
+        per_period: { unit: 'month', values: [{ name: 'amt', expr: 'sum(amount)' }], windows: [{ name: 'first_t', expr: 'min(t) over (partition by id)' }] },
+        values: [{ name: 'total', expr: 'sum(amt) filter (where t >= first_t)' }],
+        derived: [{ name: 'half', expr: 'total / 2' }],
+        rank: [{ name: 'rk', expr: 'row_number() over (order by half desc)' }],
+        rank_filter: 'rk <= 10',
+        measures: [{ name: 'n', expr: 'count(*)' }],
+        grid: { sort: 'half desc, id', columns: [{ name: 'half' }] },
+      }),
+    ).not.toThrow();
+    rejects({ ...base, grid: { columns: [{ name: 'rolname' }] } });
+  });
+
+  it('틀이 쓰는 이름은 값 이름으로 못 쓴다', () => {
+    for (const reserved of ['l', 'e', 'f', 'ev', 'top', 'p', 'x']) rejects({ ...base, values: [{ name: reserved, expr: 'sum(amount)' }] });
+  });
 
   it('너무 긴 식은 거절한다', () => rejects(withExpr(`sum(amount) ${'+ 1 '.repeat(600)}`)));
 
@@ -124,7 +175,19 @@ describe('parseLedgerSpec', () => {
 
 describe('assertSafeExpr', () => {
   it('평범한 집계·창 식은 통과한다', () => {
+    const names = new Set<string>([...FRAME_NAMES, 'total', 'recent3', 'peak3', 'amt', 'first_on', 'last_on', 'orders', 'cum', 'grand', 'rk', 'cnt', 'tape_recent']);
     for (const expr of [
+      "to_char(first_on, 'YYYY')",
+      'row_number() over (order by total desc)',
+      'total >= 1000000 and tape_recent = 0',
+      "last_on < {today} - 60 and last_on >= {today} - interval '6 months'",
+      'round((last_on - first_on)::numeric / nullif(orders - 1, 0), 1)',
+      'cum - total < 0.8 * grand',
+      'rk <= ceil(cnt * 0.1)',
+      "count(distinct order_key) filter (where is_match and channel in ('market', 'mall'))",
+      'coalesce(sum(amt) filter (where t > {today} - interval \'3 months\'), 0)',
+      "max(ordered_on) filter (where product_name ilike '%테이프%' and not first_in_order_product)",
+      'avg(order_amount) filter (where first_in_order_product)',
       'count(distinct order_key)',
       "coalesce(sum(amount) filter (where is_match and ordered_on >= {today} - 90), 0)",
       'sum(amt) over (partition by id order by t range between interval \'2 months\' preceding and current row)',
@@ -135,7 +198,7 @@ describe('assertSafeExpr', () => {
       'count(*) filter (where channel is distinct from \'mall\')',
       'percentile_cont(0.5) within group (order by amount)',
     ]) {
-      expect(() => assertSafeExpr(expr, 'values')).not.toThrow();
+      expect(() => assertSafeExpr(expr, 'values', names)).not.toThrow();
     }
   });
 });

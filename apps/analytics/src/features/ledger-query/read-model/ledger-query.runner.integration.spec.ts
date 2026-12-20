@@ -197,8 +197,14 @@ describeIfDb('LedgerQueryRunner (실 Postgres)', () => {
     expect((await run({})).total).toBe(3);
   });
 
-  it('없는 칸을 쓰는 식은 400 이다', async () => {
-    await expect(run({ filter: 'nope > 1' })).rejects.toThrow(/식을 계산하지 못했습니다/);
+  it('모르는 이름을 쓰는 식은 DB 에 가기 전에 400 이다', () => {
+    expect(() => spec({ filter: 'nope > 1' })).toThrow(BadRequestError);
+  });
+
+  it('형이 안 맞는 식은 400 이다', async () => {
+    await expect(run({ filter: "total > 'abc'::int" })).rejects.toThrow(/식을 계산하지 못했습니다/);
+    // 앞 단계의 값을 뒤 단계에서만 쓸 수 있다 — 고객별 값을 줄 조건에 쓰면 DB 가 모른다고 한다.
+    await expect(run({ lines_where: 'total > 0' })).rejects.toThrow(/식을 계산하지 못했습니다/);
   });
 
   it('깨진 정규식 패턴은 400 이다', async () => {

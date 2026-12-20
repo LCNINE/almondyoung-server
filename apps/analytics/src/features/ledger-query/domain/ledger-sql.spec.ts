@@ -42,7 +42,7 @@ describe('compileLedgerQuery', () => {
     const bars = spec({ shape: 'bars', bins: { on: 'total', edges: [100, 200] } });
     const { params } = compileLedgerQuery(bars, { ...options, bin: 2, limit: 7 });
     expect(params).toEqual(expect.arrayContaining([2, 7]));
-    const grouped = spec({ shape: 'bars', group_by: "to_char(now(), 'YYYY')" });
+    const grouped = spec({ shape: 'bars', values: [{ name: 'first_on', expr: 'min(ordered_on)' }], group_by: "to_char(first_on, 'YYYY')" });
     expect(compileLedgerQuery(grouped, { ...options, bin: '2024' }).params).toContain('2024');
   });
 
