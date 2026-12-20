@@ -3,6 +3,7 @@
  *
  * 줄 파일은 `local/prepare.py` 가 만든다 — 이름·번호는 들어 있지 않고 고객 코드만 있다.
  * 원본 줄 번호가 PK 라 같은 파일을 다시 올려도 줄이 늘지 않는다. 지우거나 고치는 일은 하지 않는다.
+ * 줄 번호가 같은데 고객 코드·주문 번호가 이미 실린 것과 다르면(다른 대응표로 만든 파일) 아무것도 싣지 않고 끝낸다.
  *
  * 접속: `ANALYTICS_DATABASE_URL` 이 있으면 그것을, 없으면 `sst shell` 의 `Resource.Db` 로 analytics DB 에 붙는다.
  *
@@ -13,7 +14,7 @@
  */
 import { readFileSync } from 'fs';
 import postgres from 'postgres';
-import { parseLedgerCsv, planInsert, type LedgerLine } from './ledger-line-rules';
+import { parseLedgerCsv, planInsert, type LedgerLine, type StoredLine } from './ledger-line-rules';
 
 const APPLY = process.argv.includes('--apply');
 const FILE = process.argv.slice(2).find((arg) => !arg.startsWith('--'));
@@ -56,12 +57,12 @@ function countBy(lines: LedgerLine[], key: (line: LedgerLine) => string): string
     .join(' · ');
 }
 
-async function existingLineNos(sql: Sql, lines: LedgerLine[]): Promise<Set<string>> {
-  const found = new Set<string>();
+async function storedLines(sql: Sql, lines: LedgerLine[]): Promise<Map<string, StoredLine>> {
+  const found = new Map<string, StoredLine>();
   for (const part of chunks(lines.map((line) => line.sourceLineNo))) {
-    const rows = await sql<{ source_line_no: string }[]>`
-      select source_line_no from ledger_import_lines where source_line_no in ${sql(part)}`;
-    for (const row of rows) found.add(row.source_line_no);
+    const rows = await sql<{ source_line_no: string; customer_code: string; order_no: string }[]>`
+      select source_line_no, customer_code, order_no from ledger_import_lines where source_line_no in ${sql(part)}`;
+    for (const row of rows) found.set(row.source_line_no, { customerCode: row.customer_code, orderNo: row.order_no });
   }
   return found;
 }
@@ -71,8 +72,14 @@ async function main(): Promise<void> {
   const lines = parseLedgerCsv(readFileSync(FILE, 'utf8'));
   const sql = await connect();
   try {
-    const { fresh, already } = planInsert(lines, await existingLineNos(sql, lines));
+    const { fresh, already, conflicts } = planInsert(lines, await storedLines(sql, lines));
     console.log(`파일 줄 ${lines.length.toLocaleString()} · 이미 있음 ${already.toLocaleString()} · 새로 넣을 줄 ${fresh.length.toLocaleString()}`);
+    if (conflicts.length > 0) {
+      throw new Error(
+        `어긋난 줄 ${conflicts.length.toLocaleString()}개 — 줄 번호는 같은데 고객 코드나 주문 번호가 이미 실린 것과 다르다 (예: 줄 번호 ${conflicts[0].sourceLineNo}). ` +
+          '다른 대응표로 만든 파일이거나 원본 줄 번호가 다시 매겨졌다. 싣지 않는다.',
+      );
+    }
     if (fresh.length > 0) {
       console.log(`  채널별: ${countBy(fresh, (line) => line.channel)}`);
       console.log(`  연도별: ${countBy(fresh, (line) => line.orderedOn.slice(0, 4))}`);

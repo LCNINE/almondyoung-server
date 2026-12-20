@@ -45,6 +45,11 @@ describe('parseLedgerCsv', () => {
     expect(parseLedgerCsv(csv(`100001,${A},01012345678,market,2024-03-05,테이프 01012345678,1,1`))).toHaveLength(1);
   });
 
+  it('상품 이름·주문 번호에 하이픈으로 쓴 휴대폰 번호가 있으면 거절한다', () => {
+    expect(() => parseLedgerCsv(csv(`100001,${A},A-1,market,2024-03-05,테이프 A 연락처 010-0000-0001,1,1`))).toThrow(/전화번호/);
+    expect(() => parseLedgerCsv(csv(`100001,${A},010-0000-0001,market,2024-03-05,x,1,1`))).toThrow(/전화번호/);
+  });
+
   it('파일 안에서 줄 번호가 겹치거나 비면 거절한다', () => {
     expect(() => parseLedgerCsv(csv(`100001,${A},A-1,market,2024-03-05,x,1,1`, `100001,${A},A-2,market,2024-03-05,y,1,1`))).toThrow(/겹친다/);
     expect(() => parseLedgerCsv(csv(`,${A},A-1,market,2024-03-05,x,1,1`))).toThrow(/줄 번호/);
@@ -57,18 +62,32 @@ describe('parseLedgerCsv', () => {
 
 describe('planInsert', () => {
   const lines = parseLedgerCsv(csv(`1,${A},A-1,market,2024-03-05,x,1,1`, `2,${A},A-1,market,2024-03-05,y,1,1`, `3,${A},A-2,market,2024-03-06,z,1,1`));
+  const stored = (...nos: string[]) => new Map(lines.filter((l) => nos.includes(l.sourceLineNo)).map((l) => [l.sourceLineNo, { customerCode: l.customerCode, orderNo: l.orderNo }]));
 
   it('이미 있는 줄은 다시 넣지 않는다', () => {
-    const plan = planInsert(lines, new Set(['1', '3']));
+    const plan = planInsert(lines, stored('1', '3'));
     expect(plan.already).toBe(2);
     expect(plan.fresh.map((l) => l.sourceLineNo)).toEqual(['2']);
+    expect(plan.conflicts).toEqual([]);
   });
 
   it('같은 파일을 두 번 올리면 두 번째는 넣을 것이 없다', () => {
-    const first = planInsert(lines, new Set());
-    const second = planInsert(lines, new Set(first.fresh.map((l) => l.sourceLineNo)));
+    const first = planInsert(lines, new Map());
+    const second = planInsert(lines, stored('1', '2', '3'));
     expect(first.fresh).toHaveLength(3);
     expect(second.fresh).toHaveLength(0);
     expect(second.already).toBe(3);
+  });
+
+  it('같은 줄 번호인데 고객 코드가 다르면 어긋난 줄로 가른다 — 다른 대응표로 만든 파일이다', () => {
+    const plan = planInsert(lines, new Map([['1', { customerCode: 'C-BBBBBBBBBBBB', orderNo: 'A-1' }]]));
+    expect(plan.conflicts.map((l) => l.sourceLineNo)).toEqual(['1']);
+    expect(plan.fresh.map((l) => l.sourceLineNo)).toEqual(['2', '3']);
+    expect(plan.already).toBe(0);
+  });
+
+  it('같은 줄 번호인데 주문 번호가 다르면 어긋난 줄로 가른다 — 줄 번호가 다시 매겨졌다', () => {
+    const plan = planInsert(lines, new Map([['3', { customerCode: A, orderNo: 'Z-9' }]]));
+    expect(plan.conflicts.map((l) => l.sourceLineNo)).toEqual(['3']);
   });
 });

@@ -29,7 +29,9 @@ ANALYTICS_DATABASE_URL=… npx tsx scripts/ops/customer-ledger/load-lines.ts <li
 ANALYTICS_DATABASE_URL=… npx tsx scripts/ops/customer-ledger/load-lines.ts <lines.csv> --apply
 ```
 
-- 1 이 찍는 「읽은 줄」을 받은 파일들의 조회 건수 합과 맞춰 본다.
+- 1 이 찍는 「읽은 줄」을 받은 파일들의 조회 건수 합과 맞춰 본다. 빠진 줄은 사유별로 찍힌다(싣지 않는 판매처 · 출고불가능 · 이름·번호 없음 · 상품 이름·주문 번호에 그 사람의 이름·번호가 섞임). `sellers.json` 에 적었는데 한 줄도 안 걸린 판매처가 있으면 경고가 나온다 — 이름 오타다.
+- 줄 파일은 대응표가 저장된 뒤에만 생긴다. 도중에 죽으면 줄 파일이 없으니 다시 돌린다.
+- 2·3 은 줄 번호가 같은데 고객 코드나 주문 번호가 이미 실린 것과 다르면 **아무것도 싣지 않고 끝낸다.** 다른 대응표로 만든 파일이라는 뜻이다(아래 🔴).
 - 배포 환경에서는 터널을 띄우고 `deployments/lcnine/services` 에서 `npx sst shell --stage <stage> -- npx tsx ../../../scripts/ops/customer-ledger/load-lines.ts …`.
 - 라이브에 처음 실을 때는 `--apply` 앞뒤의 「표 전체」 줄 수를 적어 둔다.
 - 암호를 매번 치기 싫으면 `LEDGER_PASSPHRASE`·`LEDGER_FILE_PASSWORD` 환경변수로 준다(셸 기록에 남지 않게).
