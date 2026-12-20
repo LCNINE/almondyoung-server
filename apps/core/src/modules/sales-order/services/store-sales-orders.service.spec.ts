@@ -918,7 +918,10 @@ describe('StoreSalesOrdersService', () => {
 
       it('살아 있는 업로드 송장이 있고 배송조회 전체가 unknown 인 주문만 unknown, 업로드 여부는 한 번에 읽는다', async () => {
         const { service, loadLive } = setup(
-          [makeSo({ walletIntentId: null }), makeSo({ id: 'so-002', channelOrderId: 'medusa-order-002', walletIntentId: null })],
+          [
+            makeSo({ walletIntentId: null }),
+            makeSo({ id: 'so-002', channelOrderId: 'medusa-order-002', walletIntentId: null }),
+          ],
           [SO_ID],
           'unknown',
         );
@@ -1490,7 +1493,7 @@ describe('StoreSalesOrdersService', () => {
         expect(r.cancelUnavailableReason).toBe('already_processing');
         expect(r.shipmentProgress).toEqual({ total: 1, shipped: 0, delivered: 0 });
       });
-      it('발송된 입점사 상자 → 진행 요약 배송완료', async () => {
+      it('발송된 입점사 상자 → 진행 요약 배송 중', async () => {
         // 사다리: 'completed drop-ship shows delivered'
         const { service } = makeContext({
           fos: [{ status: 'ready' }],
@@ -1499,9 +1502,9 @@ describe('StoreSalesOrdersService', () => {
         });
         const r = await service.getActionsByChannelOrder(CHANNEL_ORDER_ID, CUSTOMER_ID);
         expect(r.cancelUnavailableReason).toBe('already_shipped');
-        expect(r.shipmentProgress).toEqual({ total: 1, shipped: 1, delivered: 1 });
+        expect(r.shipmentProgress).toEqual({ total: 1, shipped: 1, delivered: 0 });
       });
-      it('입점사 상자 pending·forwarded·shipped + 창고 상자 delivered → {4,2,2}, 입점사 상자는 창고 상자 목록에 없다', async () => {
+      it('입점사 상자 pending·forwarded·shipped + 창고 상자 delivered → {4,2,1}, 입점사 상자는 창고 상자 목록에 없다', async () => {
         // 통합: order-fulfillment-phase.integration.spec.ts 'customer progress counts supplier boxes once by their stage'
         const { service, executedSql } = makeContext({
           fos: [{ status: 'partially_shipped' }],
@@ -1514,7 +1517,7 @@ describe('StoreSalesOrdersService', () => {
           phase: shipping,
         });
         const r = await service.getActionsByChannelOrder(CHANNEL_ORDER_ID, CUSTOMER_ID);
-        expect(r.shipmentProgress).toEqual({ total: 4, shipped: 2, delivered: 2 });
+        expect(r.shipmentProgress).toEqual({ total: 4, shipped: 2, delivered: 1 });
         expect(executedSql.filter((q) => q.includes('s.warehouse_id IS NOT NULL'))).toHaveLength(1);
         expect(executedSql.filter((q) => q.includes('s.supplier_id IS NOT NULL'))).toHaveLength(1);
       });

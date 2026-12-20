@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { SalesOrderBusinessTimelineItemDto } from '@/lib/types/dto/orders';
 import { isMaskedFreeText } from '@/lib/api/domains/orders/order-cs.shape';
 import { getCsCaseBrief } from './cs-case.client';
+import { contactReasonLabel } from './contact-reason';
 import { linkedCsCaseIds } from './linked-cs-cases';
 
 const statusLabel = {
@@ -102,6 +103,9 @@ export function LinkedCsCasePanel({
           <p className="break-words font-medium">{detail.data.subject}</p>
           <p className="mt-1 text-gray-600">
             상태: {statusLabel[detail.data.status]}
+          </p>
+          <p className="mt-1 text-gray-600">
+            문의 사유: {contactReasonLabel(detail.data.contactReason)}
           </p>
           {detail.data.description && (
             <p className="mt-2 whitespace-pre-wrap break-words">

@@ -4,8 +4,21 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 import { Can } from '@/components/auth/can';
 import {
   useCancelCustomerReturn,
@@ -17,6 +30,7 @@ import {
   useRetryCustomerReturnPickup,
   useSettleHeldCustomerReturn,
 } from '@/lib/services/customer-returns';
+import { ReturnDestination } from './return-destination';
 import type { CustomerReturnView } from '@/lib/types/dto/customer-returns';
 import {
   availableCustomerReturnActions,
@@ -36,7 +50,13 @@ import { formatKstDate, formatKstDateTime, formatWon } from '../format';
 import { CustomerReturnActionDialog } from '../customer-return-action-dialog';
 
 /** 버튼 종류별로 그 동작의 훅이 선언한 권한으로 가린다 (mutation-guard 게이트가 `run={useX}` 를 본다) */
-function Gated({ kind, children }: { kind: CustomerReturnAction['kind']; children: React.ReactNode }) {
+function Gated({
+  kind,
+  children,
+}: {
+  kind: CustomerReturnAction['kind'];
+  children: React.ReactNode;
+}) {
   switch (kind) {
     case 'cancel':
       return <Can run={useCancelCustomerReturn}>{children}</Can>;
@@ -88,13 +108,25 @@ export function CustomerReturnSheet({ id, customerName, onClose }: Props) {
     <Sheet open={!!id} onOpenChange={(open) => !open && onClose()}>
       <SheetContent className="w-full overflow-y-auto sm:max-w-xl">
         <SheetHeader>
-          <SheetTitle>{view ? `${kindLabel(view.kind)} 상세` : '반품·교환 상세'}</SheetTitle>
-          <SheetDescription className="sr-only">반품·교환 기록과 CS 처리</SheetDescription>
+          <SheetTitle>
+            {view ? `${kindLabel(view.kind)} 상세` : '반품·교환 상세'}
+          </SheetTitle>
+          <SheetDescription className="sr-only">
+            반품·교환 기록과 CS 처리
+          </SheetDescription>
         </SheetHeader>
         <div className="space-y-5 px-4 pb-6 text-sm">
           {isLoading && <p className="text-muted-foreground">불러오는 중</p>}
-          {isError && <p className="text-red-600">반품·교환을 불러오지 못했습니다.</p>}
-          {view && <Body view={view} customerName={customerName} onAction={setAction} />}
+          {isError && (
+            <p className="text-red-600">반품·교환을 불러오지 못했습니다.</p>
+          )}
+          {view && (
+            <Body
+              view={view}
+              customerName={customerName}
+              onAction={setAction}
+            />
+          )}
         </div>
         {view && action && (
           <CustomerReturnActionDialog
@@ -118,11 +150,14 @@ function Body({
   onAction: (a: CustomerReturnAction) => void;
 }) {
   const actions = availableCustomerReturnActions(view);
-  const { settlement, settlementOutcome, prepayment, csResolution, pickup } = view;
+  const { settlement, settlementOutcome, prepayment, csResolution, pickup } =
+    view;
   const failure =
-    settlement && (settlement.state === 'refused' || settlement.state === 'stalled')
+    settlement &&
+    (settlement.state === 'refused' || settlement.state === 'stalled')
       ? settlement.lastFailure
-      : prepayment && (prepayment.state === 'refused' || prepayment.state === 'stalled')
+      : prepayment &&
+          (prepayment.state === 'refused' || prepayment.state === 'stalled')
         ? prepayment.lastFailure
         : null;
 
@@ -137,36 +172,55 @@ function Body({
             {view.order.orderNo}
           </Link>
           <Badge variant="outline">{kindLabel(view.kind)}</Badge>
-          <Badge variant="secondary">{statusLabel(view.kind, view.status)}</Badge>
+          <Badge variant="secondary">
+            {statusLabel(view.kind, view.status)}
+          </Badge>
         </div>
         {customerName && <div>{customerName}</div>}
         <div>
-          {RETURN_REASON_LABELS[view.reason as keyof typeof RETURN_REASON_LABELS] ?? view.reason}
-          {' · '}배송비 부담 {RETURN_FEE_BEARER_LABELS[view.feeBearer as 'customer' | 'seller'] ?? view.feeBearer}
-          {' · '}요청 {view.requestedBy === 'customer' ? '고객' : 'CS'} ({formatKstDateTime(view.requestedAt)})
+          {RETURN_REASON_LABELS[
+            view.reason as keyof typeof RETURN_REASON_LABELS
+          ] ?? view.reason}
+          {' · '}배송비 부담{' '}
+          {RETURN_FEE_BEARER_LABELS[view.feeBearer as 'customer' | 'seller'] ??
+            view.feeBearer}
+          {' · '}요청 {view.requestedBy === 'customer' ? '고객' : 'CS'} (
+          {formatKstDateTime(view.requestedAt)})
         </div>
         {view.note && (
-          <div className="whitespace-pre-wrap break-words">고객 메모: {view.note}</div>
+          <div className="whitespace-pre-wrap break-words">
+            고객 메모: {view.note}
+          </div>
         )}
         {view.arrivedAt && (
           <div>
-            도착 {formatKstDate(view.arrivedAt)} · {view.kind === 'exchange' ? '교환' : '환불'} 기한{' '}
+            도착 {formatKstDate(view.arrivedAt)} ·{' '}
+            {view.kind === 'exchange' ? '교환' : '환불'} 기한{' '}
             {formatKstDate(view.refundDueAt)}
           </div>
         )}
-        {view.exchangeReleasedAt && <div>교환품 출고 지시 {formatKstDateTime(view.exchangeReleasedAt)}</div>}
-        {view.windowOverrideReason && <div>기한 넘김 사유: {view.windowOverrideReason}</div>}
+        {view.exchangeReleasedAt && (
+          <div>
+            교환품 출고 지시 {formatKstDateTime(view.exchangeReleasedAt)}
+          </div>
+        )}
+        {view.windowOverrideReason && (
+          <div>기한 넘김 사유: {view.windowOverrideReason}</div>
+        )}
       </section>
 
       {pickup && (
         <div>
-          회수 {pickup.waybillNo ?? '—'} · {RETURN_PICKUP_STATUS_LABELS[pickup.status]}
+          회수 {pickup.waybillNo ?? '—'} ·{' '}
+          {RETURN_PICKUP_STATUS_LABELS[pickup.status]}
           {pickup.pickedUpAt && ' · 기사 회수'}
           {pickup.status === 'failed' && pickup.lastError && (
             <span className="text-red-600"> · {pickup.lastError}</span>
           )}
         </div>
       )}
+
+      <ReturnDestination view={view} />
 
       <section>
         <Table>
@@ -190,10 +244,18 @@ function Body({
         <section className="space-y-1">
           {settlementOutcome && (
             <div className="space-y-0.5">
-              <div className="font-medium">{settlementHeadline(view.kind, formatWon(settlementOutcome.refundAmount))}</div>
-              {settlementOutcome.shippingRefund != null && settlementOutcome.shippingRefund > 0 && (
-                <div className="text-muted-foreground">배송비 환불 +{formatWon(settlementOutcome.shippingRefund)}</div>
-              )}
+              <div className="font-medium">
+                {settlementHeadline(
+                  view.kind,
+                  formatWon(settlementOutcome.refundAmount)
+                )}
+              </div>
+              {settlementOutcome.shippingRefund != null &&
+                settlementOutcome.shippingRefund > 0 && (
+                  <div className="text-muted-foreground">
+                    배송비 환불 +{formatWon(settlementOutcome.shippingRefund)}
+                  </div>
+                )}
               {DEDUCTION_LABELS.map(([key, label]) => {
                 const amount = settlementOutcome.deduction[key];
                 return amount ? (
@@ -202,34 +264,47 @@ function Body({
                   </div>
                 ) : null;
               })}
-              {settlementOutcome.feeNotAdjusted && <div className="text-red-600">택배비 미조정</div>}
+              {settlementOutcome.feeNotAdjusted && (
+                <div className="text-red-600">택배비 미조정</div>
+              )}
             </div>
           )}
           {prepayment && (
             <div>
               선환불{' '}
-              {formatWon(prepayment.outcome?.amount ?? prepayment.requestedAmount ?? 0)} ·{' '}
-              {SUB_STATE_LABELS[prepayment.state]}
+              {formatWon(
+                prepayment.outcome?.amount ?? prepayment.requestedAmount ?? 0
+              )}{' '}
+              · {SUB_STATE_LABELS[prepayment.state]}
             </div>
           )}
           {csResolution?.hold && (
             <div>
-              보류 차감 {formatWon(csResolution.hold.deduction)} · {csResolution.hold.memo}
+              보류 차감 {formatWon(csResolution.hold.deduction)} ·{' '}
+              {csResolution.hold.memo}
               {csResolution.hold.dropped && ' · 차감 뺌'}
             </div>
           )}
-          {csResolution?.missing && <div>미도착 닫음 · {csResolution.missing.memo}</div>}
+          {csResolution?.missing && (
+            <div>미도착 닫음 · {csResolution.missing.memo}</div>
+          )}
         </section>
       )}
 
-      {failure && <p className="rounded border border-red-200 bg-red-50 p-2 text-red-700">{failure.message}</p>}
+      {failure && (
+        <p className="rounded border border-red-200 bg-red-50 p-2 text-red-700">
+          {failure.message}
+        </p>
+      )}
 
       {actions.length > 0 && (
         <section className="flex flex-wrap gap-2 border-t pt-4">
           {actions.map((a) => (
             <Gated key={a.kind} kind={a.kind}>
               <Button size="sm" variant="outline" onClick={() => onAction(a)}>
-                {a.kind === 'releaseExchange' ? releaseExchangeLabel(view) : RETURN_ACTION_LABELS[a.kind]}
+                {a.kind === 'releaseExchange'
+                  ? releaseExchangeLabel(view)
+                  : RETURN_ACTION_LABELS[a.kind]}
               </Button>
             </Gated>
           ))}
@@ -246,7 +321,9 @@ function LineRows({ line }: { line: CustomerReturnView['lines'][number] }) {
         <TableCell className="font-medium">{line.productName}</TableCell>
         <TableCell className="text-right">
           {line.quantity}
-          {line.missingQty > 0 && <span className="ml-1 text-red-600">미도착 {line.missingQty}</span>}
+          {line.missingQty > 0 && (
+            <span className="ml-1 text-red-600">미도착 {line.missingQty}</span>
+          )}
         </TableCell>
         <TableCell />
         <TableCell />
@@ -261,7 +338,8 @@ function LineRows({ line }: { line: CustomerReturnView['lines'][number] }) {
             {it.expectedQty} · {it.arrivedQty}
           </TableCell>
           <TableCell className="text-right">
-            {it.acceptedQty ?? '-'} · {it.rejectedQty ?? '-'} · {it.heldQty ?? '-'}
+            {it.acceptedQty ?? '-'} · {it.rejectedQty ?? '-'} ·{' '}
+            {it.heldQty ?? '-'}
           </TableCell>
         </TableRow>
       ))}

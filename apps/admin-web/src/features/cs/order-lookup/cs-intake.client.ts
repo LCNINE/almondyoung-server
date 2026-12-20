@@ -8,6 +8,8 @@ export interface CreateCsIntakeInput {
   description?: string;
   initialStatus: 'open' | 'closed';
   priority: 'normal' | 'high';
+  /** 결과 불명 초안은 앞으로 추가될 코드값도 같은 본문으로 재시도한다. */
+  contactReason?: string;
 }
 
 export interface CsIntakeResult {

@@ -25,11 +25,13 @@ function shipmentUnitPhase(status: string): UnitPhase {
   return 'preparing'; // draft, planned, recovery_required
 }
 
-/** 배송완료 감지가 없어 발송된 입점사 상자를 «배송 완료»로 센다 — 안 그러면 «배송 중»에서 영영 멈춘다(스펙 §4.6 «지금 동작을 유지») */
 function supplierShipmentUnitPhase(stage: SupplierShipmentStage): UnitPhase {
   switch (stage) {
-    case 'shipped':
+    case 'delivered':
       return 'delivered';
+    case 'in_transit':
+    case 'shipped':
+      return 'shipping';
     case 'forwarded':
       return 'preparing';
     case 'pending':

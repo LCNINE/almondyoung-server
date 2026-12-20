@@ -6,6 +6,8 @@ export interface CsIntakeDraft {
   description: string;
   initialStatus: 'open' | 'closed' | null;
   priority: 'normal' | 'high';
+  /** 새 화면에서 모르는 값이어도 결과 불명 재시도의 원문은 보존한다. */
+  contactReason?: string | null;
   createdAt: number;
   outcomeUnknown: boolean;
 }
@@ -87,6 +89,12 @@ export function loadCsIntakeDraft(
       description: row.description,
       initialStatus: row.initialStatus,
       priority: row.priority,
+      ...(row.contactReason === undefined
+        ? {}
+        : {
+            contactReason:
+              typeof row.contactReason === 'string' ? row.contactReason : null,
+          }),
       createdAt: row.createdAt,
       outcomeUnknown: row.outcomeUnknown,
     };

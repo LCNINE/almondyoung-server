@@ -42,6 +42,11 @@ export class CustomerReturnService {
     return this.manager.recordRequested(fact, tx);
   }
 
+  async assignDestination(customerReturnId: string, warehouseId: string, tx?: DbTx) {
+    await this.manager.assignDestination(customerReturnId, warehouseId, tx);
+    return this.reader.findById(customerReturnId, tx);
+  }
+
   recordCancelled(fact: ChannelReturnCancelledPayload, tx?: DbTx) {
     return this.manager.recordCancelled(fact, tx);
   }
@@ -59,6 +64,10 @@ export class CustomerReturnService {
 
   findById(id: string, tx?: DbTx) {
     return this.reader.findById(id, tx);
+  }
+
+  listDestinationWarehouses(tx?: DbTx) {
+    return this.reader.listDestinationWarehouses(tx);
   }
 
   list(query: ListCustomerReturnsQueryDto, now: Date = new Date(), tx?: DbTx) {

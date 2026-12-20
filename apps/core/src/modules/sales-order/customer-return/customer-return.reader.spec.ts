@@ -19,6 +19,7 @@ describe('CustomerReturnReader.findById', () => {
       requestedAt: new Date('2026-10-29T00:00:00.000Z'),
       cancelledAt: null,
       warehouseId: null,
+      destinationWarehouseId: null,
       arrivedAt: null,
       inspectedAt: null,
       inspectedBy: null,
@@ -35,6 +36,7 @@ describe('CustomerReturnReader.findById', () => {
     const query = {
       from: jest.fn().mockReturnThis(),
       innerJoin: jest.fn().mockReturnThis(),
+      leftJoin: jest.fn().mockReturnThis(),
       where: jest.fn().mockReturnThis(),
       limit: jest
         .fn()

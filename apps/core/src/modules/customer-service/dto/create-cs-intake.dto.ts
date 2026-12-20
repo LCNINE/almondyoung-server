@@ -1,6 +1,11 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { IsIn, IsOptional, IsString, IsUUID, Matches, MaxLength, MinLength } from 'class-validator';
-import { type CsCasePriority, type CsCaseSourceChannel } from '../schema/customer-service.schema';
+import {
+  CS_CONTACT_REASONS,
+  type CsCasePriority,
+  type CsCaseSourceChannel,
+  type CsContactReason,
+} from '../schema/customer-service.schema';
 
 export class CreateCsIntakeDto {
   @ApiProperty({ description: '화면에서 발급하고 재시도 때 보존하는 접수 ID' })
@@ -21,6 +26,15 @@ export class CreateCsIntakeDto {
   @Matches(/\S/, { message: '상담 제목을 입력해 주세요.' })
   @MaxLength(255)
   subject: string;
+
+  @ApiProperty({
+    enum: CS_CONTACT_REASONS,
+    required: false,
+    description: '문의 사유. 첫 배포에서는 옛 화면 호환을 위해 생략 가능',
+  })
+  @IsIn(CS_CONTACT_REASONS)
+  @IsOptional()
+  contactReason?: CsContactReason;
 
   @ApiProperty({ description: '처리 내용', required: false })
   @IsString()

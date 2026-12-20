@@ -65,7 +65,7 @@ export function lineRemainingSql(lineQuantity: SQLWrapper, salesOrderLineId: SQL
  * 배송완료 소포의 단 하나의 정의 (K6 PR3a — 2b 의 SKU 층 배송완료 서브쿼리를 꺼냈다). 행 = (fulfillment_order_item_id,
  * shipment_id, shipment_line_id, dispatch_attempt_id — uuid, delivered_at timestamptz, qty int).
  * 행 = 범위 주문 FO 의 (출고 시도 × 상자 라인) 중 시도가 `dispatched` 이고 그 시도에 `delivered` 추적 행이 있는 것.
- * qty = 그 시도가 그 상자 라인에서 낸 소스 수량의 합(위치가 여럿이면 소스 행이 여럿이다).
+ * qty = 창고 시도는 그 상자 라인의 소스 수량 합, 공급처 시도는 원천 행 없이 상자 라인 수량.
  * delivered_at = 그 시도의 `delivered` 추적 timestamp 최댓값.
  * 회수된 시도(`recalled`)는 추적 행이 남아 있어도 세지 않는다 — 회수가 shipped_qty 도 되돌렸다.
  * SKU 층의 `delivered`(FOI 로 합한다)와 소포 자격(`parcelClaimEligibilitySql`)이 이것을 읽는다 — 배송완료를 두 벌로 쓰지 않게.
@@ -74,27 +74,60 @@ export function lineRemainingSql(lineQuantity: SQLWrapper, salesOrderLineId: SQL
 export function deliveredParcelsSql(salesOrderScope: SQL): SQL {
   const t = wmsTables;
   return sql`
-    select delivered_sl.fulfillment_order_item_id,
-           delivered_sl.shipment_id,
-           delivered_sl.id as shipment_line_id,
-           delivered_da.id as dispatch_attempt_id,
-           delivered_track.delivered_at,
-           sum(delivered_das.qty)::int as qty
-      from ${t.fulfillmentOrders} as delivered_fo
-      join ${t.fulfillmentOrderItems} as delivered_foi on delivered_foi.fulfillment_order_id = delivered_fo.id
-      join ${t.shipmentLines} as delivered_sl on delivered_sl.fulfillment_order_item_id = delivered_foi.id
-      join ${t.dispatchAttemptSources} as delivered_das on delivered_das.shipment_line_id = delivered_sl.id
-      join ${t.dispatchAttempts} as delivered_da on delivered_da.id = delivered_das.dispatch_attempt_id
-      join lateral (
-        select max(delivered_st.timestamp) as delivered_at
-          from ${t.shipmentTracking} as delivered_st
-         where delivered_st.dispatch_attempt_id = delivered_da.id
-           and delivered_st.status = 'delivered'
-      ) as delivered_track on delivered_track.delivered_at is not null
-     where delivered_fo.sales_order_id in (${salesOrderScope})
-       and delivered_da.status = 'dispatched'
-     group by delivered_sl.fulfillment_order_item_id, delivered_sl.shipment_id, delivered_sl.id, delivered_da.id,
-              delivered_track.delivered_at
+    select delivered.fulfillment_order_item_id, delivered.shipment_id, delivered.shipment_line_id,
+           delivered.dispatch_attempt_id, delivered.delivered_at, delivered.qty
+      from (
+        select delivered_sl.fulfillment_order_item_id,
+               delivered_sl.shipment_id,
+               delivered_sl.id as shipment_line_id,
+               delivered_da.id as dispatch_attempt_id,
+               delivered_track.delivered_at,
+               sum(delivered_das.qty)::int as qty
+          from ${t.fulfillmentOrders} as delivered_fo
+          join ${t.fulfillmentOrderItems} as delivered_foi on delivered_foi.fulfillment_order_id = delivered_fo.id
+          join ${t.shipmentLines} as delivered_sl on delivered_sl.fulfillment_order_item_id = delivered_foi.id
+          join ${t.dispatchAttemptSources} as delivered_das on delivered_das.shipment_line_id = delivered_sl.id
+          join ${t.dispatchAttempts} as delivered_da on delivered_da.id = delivered_das.dispatch_attempt_id
+                                             and delivered_da.kind = 'warehouse'
+          join lateral (
+            select max(delivered_st.timestamp) as delivered_at
+              from ${t.shipmentTracking} as delivered_st
+             where delivered_st.dispatch_attempt_id = delivered_da.id
+               and delivered_st.status = 'delivered'
+          ) as delivered_track on delivered_track.delivered_at is not null
+         where delivered_fo.sales_order_id in (${salesOrderScope})
+           and delivered_da.status = 'dispatched'
+         group by delivered_sl.fulfillment_order_item_id, delivered_sl.shipment_id, delivered_sl.id, delivered_da.id,
+                  delivered_track.delivered_at
+        union all
+        select supplier_sl.fulfillment_order_item_id,
+               supplier_sl.shipment_id,
+               supplier_sl.id as shipment_line_id,
+               supplier_da.id as dispatch_attempt_id,
+               supplier_track.delivered_at,
+               supplier_sl.qty::int as qty
+          from ${t.fulfillmentOrders} as supplier_fo
+          join ${t.fulfillmentOrderItems} as supplier_foi on supplier_foi.fulfillment_order_id = supplier_fo.id
+          join ${t.shipmentLines} as supplier_sl on supplier_sl.fulfillment_order_item_id = supplier_foi.id
+          join ${t.shipments} as supplier_s on supplier_s.id = supplier_sl.shipment_id
+                                         and supplier_s.supplier_id is not null
+          join ${t.dispatchAttempts} as supplier_da on supplier_da.shipment_id = supplier_s.id
+                                                and supplier_da.kind = 'supplier'
+                                                and supplier_da.status = 'dispatched'
+          join lateral (
+            select max(supplier_st.timestamp) as delivered_at
+              from ${t.shipmentTracking} as supplier_st
+             where supplier_st.dispatch_attempt_id = supplier_da.id
+               and supplier_st.status = 'delivered'
+          ) as supplier_track on supplier_track.delivered_at is not null
+         where supplier_fo.sales_order_id in (${salesOrderScope})
+           and not exists (
+             select 1 from ${t.dispatchAttempts} as newer_da
+              where newer_da.shipment_id = supplier_s.id
+                and newer_da.attempt_no > supplier_da.attempt_no
+                and newer_da.status <> 'recalled'
+           )
+      ) as delivered
   `;
 }
 
@@ -120,7 +153,8 @@ export function deliveredParcelsSql(salesOrderScope: SQL): SQL {
  *   forwarded         = 그 FOI 의 넘긴 입점사 상자(draft·recovery_required, 넘김 묶음 있음) 라인 수량 합 — 입점사에게
  *                       넘겼을 뿐 출고가 아니다(넘긴 뒤에도 취소된다)
  *   reserved          = 그 FOI 의 상자 라인에 걸린 확정 예약(`CONFIRMED_LINE_RESERVATION_WHERE`) 수량 합 — 출고도 넘김도 아니다
- *   partner_completed = 그 FOI 의 발송된 입점사 상자(shipped) 라인 수량 합 — 배송완료가 아니다(표시용, 입점사는 배송 추적을 안 준다)
+ *   partner_completed = 그 FOI 의 발송됐지만 아직 배송완료되지 않은 입점사 상자(shipped) 라인 수량 합.
+ *                       옛 단계 사다리가 PR 3 전까지 읽는 표시용 칸이며 배송완료 사실은 아니다.
  *   delivered         = 그 FOI 의 배송완료 소포 수량 합(`deliveredParcelsSql`)
  * 입점사 상자 단계(넘김·발송)의 정의는 `fulfillment/shipment/supplier-shipment-stage.ts` 하나다 — 여기 술어는 그것과 같아야 한다.
  * 옛 FO 단위 직배 판별(FO 모드·직배 상태 칸)은 K3 PR4 가 읽기를 끊고 PR 8 이 걷었다.

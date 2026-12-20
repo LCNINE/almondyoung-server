@@ -910,12 +910,20 @@ function CsContactSection({
   initialDraft,
   setDraft,
   onRefresh,
+  intakeRequest,
+  onIntakeRequestHandled,
 }: {
   order: SalesOrderDto;
   management: boolean;
   initialDraft: CsDraft;
   setDraft: SetCsDraft;
   onRefresh: () => Promise<string[]>;
+  intakeRequest?: {
+    orderId: string;
+    reason: 'standard' | 'order_edit' | 'other';
+    id: number;
+  };
+  onIntakeRequestHandled?: (id: number) => void;
 }) {
   const [draft, setLocalDraft] = useState(initialDraft);
   const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null);
@@ -969,6 +977,8 @@ function CsContactSection({
       {management && (
         <CsIntakeForm
           orderId={order.id}
+          intakeRequest={intakeRequest}
+          onIntakeRequestHandled={onIntakeRequestHandled}
           onSaved={async (result) => {
             setSelectedCaseId(result.caseId);
             await onRefresh();
@@ -1017,6 +1027,12 @@ export default function CsOrderLookup({
   const orderId = searchParams.get('orderId') ?? '';
   const requestedLineId = searchParams.get('lineId');
   const requestedAction = searchParams.get('action');
+  const intakeRequestId = useRef(0);
+  const [intakeRequest, setIntakeRequest] = useState<{
+    orderId: string;
+    reason: 'standard' | 'order_edit' | 'other';
+    id: number;
+  }>();
   const targetLineRow = useRef<HTMLTableRowElement | null>(null);
   const drafts = useRef<CsDrafts>({});
   const [dirty, setDirty] = useState(false);
@@ -1401,6 +1417,23 @@ export default function CsOrderLookup({
             orderNo={customerOrderNo}
             fulfillmentOrder={order.fulfillmentOrder}
             lineRouteCounts={order.lineRouteCounts}
+            onStartIntake={
+              management
+                ? (reason) => {
+                    intakeRequestId.current += 1;
+                    setIntakeRequest({
+                      orderId: order.id,
+                      reason,
+                      id: intakeRequestId.current,
+                    });
+                    focusAndScrollTo(
+                      document.querySelector<HTMLElement>(
+                        '[aria-label="주문 상담 접수"]'
+                      )
+                    );
+                  }
+                : undefined
+            }
           />
         </div>
 
@@ -1734,6 +1767,14 @@ export default function CsOrderLookup({
           key={order.id}
           order={order}
           management={management}
+          intakeRequest={
+            intakeRequest?.orderId === order.id ? intakeRequest : undefined
+          }
+          onIntakeRequestHandled={(id) => {
+            setIntakeRequest((current) =>
+              current?.id === id ? undefined : current
+            );
+          }}
           initialDraft={drafts.current[order.id] ?? emptyCsDraft()}
           setDraft={setDraft}
           onRefresh={async () => {

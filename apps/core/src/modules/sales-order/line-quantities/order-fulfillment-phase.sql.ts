@@ -45,8 +45,8 @@ export type OrderShipmentPhase =
  *        인쇄 몫은 전부 delivered. 없는 몫은 조건에서 빠진다(4 가 «둘 다 없음»을 이미 걸렀다) → delivered
  *     6. 창고 shipped > 0, 또는 인쇄 shipped/delivered 하나 이상 → shipping
  *     7. 그 밖                                                → preparing
- * 넘긴 입점사 상자(`forwarded`)는 출고가 아니므로 «준비 중»이다. 발송된 입점사 상자(`partner_completed`)는 배송완료
- * 수량이 0(모름)이지만 아직 «배송 완료»로 보인다. 실제 배송 확인 경로를 만든 뒤 별도 변경에서 고친다.
+ * 넘긴 입점사 상자(`forwarded`)는 출고가 아니므로 «준비 중»이다. 발송된 입점사 상자(`partner_completed`)는
+ * 실제 배송완료 전에도 이 사다리에서 «배송 완료»로 보인다. PR 3 에서 이 칸을 조건에서 뺀다.
  *
  * 두 화면 값:
  *   admin_phase — SO 칸이 있으면 그것(core 상자가 남아 있어도 셀메이트 출고가 이긴다 — 같은 주문을 두 번 세지 않으려는 순서다),

@@ -6,6 +6,7 @@ import { NotFoundError } from '@app/shared';
 import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
 import { readSkuImageFileIds } from '../../inventory/sku-catalog/services/sku-image-files';
 import { CustomerReturnAttention, customerReturnAttention, refundDueAt } from './customer-return-attention';
+import { domesticReturnWarehouse } from './customer-return-destination';
 import type { ListCustomerReturnsQueryDto } from './dto/list-customer-returns.dto';
 import type { ListReceivingCustomerReturnsQueryDto } from './dto/list-receiving-customer-returns.dto';
 import { maskName } from '../../fulfillment/reader/recipient-snapshot';
@@ -50,6 +51,8 @@ export type CustomerReturnView = {
   feeBearer: string;
   requestedBy: string;
   warehouseId: string | null;
+  destinationWarehouseId: string | null;
+  destinationAssignable: boolean;
   windowOverrideReason: string | null;
   requestedAt: string;
   cancelledAt: string | null;
@@ -324,6 +327,7 @@ export class CustomerReturnReader {
           salesOrderId: r.salesOrderId,
           status: r.status,
           kind: r.kind,
+          destinationWarehouseId: r.destinationWarehouseId,
           reason: r.reason,
           requestedAt: r.requestedAt,
           csResolution: r.csResolution,
@@ -348,7 +352,18 @@ export class CustomerReturnReader {
         warehouseId,
         candidates.filter((row) => row.status === 'expected').map((row) => row.salesOrderId),
       );
-      const scoped = candidates.filter((row) => row.status === 'arrived' || delivered.has(row.salesOrderId));
+      const supplierReturns = await this.supplierReturnsWithDeliveredParcels(
+        trx,
+        candidates.filter((row) => row.status === 'expected').map((row) => row.id),
+        candidates.map((row) => row.salesOrderId),
+      );
+      const scoped = candidates.filter((row) => {
+        if (row.status === 'arrived') return true;
+        const parcels = supplierReturns.get(row.id);
+        if (!parcels?.supplier) return delivered.has(row.salesOrderId);
+        if (row.destinationWarehouseId !== warehouseId) return false;
+        return !parcels.warehouse || delivered.has(row.salesOrderId);
+      });
       const summaries = await this.summarize(
         trx,
         scoped.map((row) => row.id),
@@ -421,6 +436,46 @@ export class CustomerReturnReader {
     const delivered = new Set<string>();
     for (const row of rows) if (row.salesOrderId) delivered.add(row.salesOrderId);
     return delivered;
+  }
+
+  /** 공급처 반품은 목적지, 혼합 반품은 목적지와 원배송 창고가 모두 맞는 목록에만 보인다. */
+  private async supplierReturnsWithDeliveredParcels(
+    trx: DbTx,
+    returnIds: string[],
+    salesOrderIds: string[],
+  ): Promise<Map<string, { supplier: boolean; warehouse: boolean }>> {
+    if (returnIds.length === 0) return new Map();
+    const orders = sql.join(
+      [...new Set(salesOrderIds)].map((id) => sql`${id}::uuid`),
+      sql`, `,
+    );
+    const returns = sql.join(
+      [...new Set(returnIds)].map((id) => sql`${id}::uuid`),
+      sql`, `,
+    );
+    const t = wmsTables;
+    const rows = await trx.execute<{
+      customer_return_id: string;
+      supplier_id: string | null;
+      warehouse_id: string | null;
+    }>(sql`
+      select distinct return_line.customer_return_id, return_box.supplier_id, return_box.warehouse_id
+        from (${deliveredParcelsSql(sql`select x.id from unnest(ARRAY[${orders}]::uuid[]) as x(id)`)}) as supplier_parcel
+        join ${t.shipments} as return_box on return_box.id = supplier_parcel.shipment_id
+        join ${t.fulfillmentOrderItems} as supplier_foi
+          on supplier_foi.id = supplier_parcel.fulfillment_order_item_id
+        join ${t.customerReturnLines} as return_line
+          on return_line.sales_order_line_id::text = supplier_foi.sales_order_line_id
+       where return_line.customer_return_id in (${returns})
+    `);
+    const parcels = new Map<string, { supplier: boolean; warehouse: boolean }>();
+    for (const row of rows) {
+      const current = parcels.get(row.customer_return_id) ?? { supplier: false, warehouse: false };
+      current.supplier ||= row.supplier_id !== null;
+      current.warehouse ||= row.warehouse_id !== null;
+      parcels.set(row.customer_return_id, current);
+    }
+    return parcels;
   }
 
   /**
@@ -569,9 +624,15 @@ export class CustomerReturnReader {
           channelOrderId: wmsTables.salesOrders.channelOrderId,
           displayOrderNo: wmsTables.salesOrders.displayOrderNo,
           salesChannel: wmsTables.salesOrders.salesChannel,
+          fulfillmentOrderId: wmsTables.fulfillmentOrders.id,
+          fulfillmentWarehouseId: wmsTables.fulfillmentOrders.warehouseId,
         })
         .from(wmsTables.customerReturns)
         .innerJoin(wmsTables.salesOrders, eq(wmsTables.salesOrders.id, wmsTables.customerReturns.salesOrderId))
+        .leftJoin(
+          wmsTables.fulfillmentOrders,
+          eq(wmsTables.fulfillmentOrders.salesOrderId, wmsTables.customerReturns.salesOrderId),
+        )
         .where(eq(wmsTables.customerReturns.id, id))
         .limit(1);
       if (!found) throw new NotFoundError(`Customer return not found: ${id}`);
@@ -613,6 +674,12 @@ export class CustomerReturnReader {
         feeBearer: record.feeBearer,
         requestedBy: record.requestedBy,
         warehouseId: record.warehouseId,
+        destinationWarehouseId: record.destinationWarehouseId,
+        destinationAssignable:
+          record.status === 'expected' &&
+          record.destinationWarehouseId === null &&
+          found.fulfillmentOrderId !== null &&
+          found.fulfillmentWarehouseId === null,
         windowOverrideReason: record.windowOverrideReason ?? null,
         requestedAt: record.requestedAt.toISOString(),
         cancelledAt: record.cancelledAt?.toISOString() ?? null,
@@ -653,6 +720,19 @@ export class CustomerReturnReader {
         })),
       };
     }, tx);
+  }
+
+  /** CS 목적지 선택기에 필요한 우리 창고 이름만 읽는다. */
+  listDestinationWarehouses(tx?: DbTx): Promise<Array<{ id: string; name: string }>> {
+    return this.dbService.run(
+      (trx) =>
+        trx
+          .select({ id: wmsTables.warehouses.id, name: wmsTables.warehouses.name })
+          .from(wmsTables.warehouses)
+          .where(domesticReturnWarehouse)
+          .orderBy(asc(wmsTables.warehouses.name)),
+      tx,
+    );
   }
 
   /**
