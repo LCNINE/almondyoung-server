@@ -1,5 +1,5 @@
 {
-  "id": "00552880-b59e-4350-b838-0c598e5e673c",
+  "id": "17ebf620-9e85-45c0-8b66-405aba91dd6e",
   "prevId": "a20f2d90-32a4-41ee-898c-980329a30223",
   "version": "7",
   "dialect": "postgresql",
@@ -2184,6 +2184,20 @@
           "primaryKey": false,
           "notNull": true
         },
+        "order_amount": {
+          "name": "order_amount",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "first_in_order_product": {
+          "name": "first_in_order_product",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp",
@@ -2918,7 +2932,7 @@
           "notNull": true
         }
       },
-      "definition": "\n  select x.customer_key, x.order_key, x.product_name, x.channel, x.ordered_on, x.qty, x.amount,\n         (sum(x.amount) over (partition by x.order_key))::bigint as order_amount,\n         row_number() over (partition by x.order_key, x.product_name order by x.amount desc) = 1 as first_in_order_product\n  from (\n    select l.customer_code::text as customer_key, l.channel || ':' || l.order_no as order_key,\n           l.product_name, l.channel::text as channel, l.ordered_on, l.qty, l.amount\n    from ledger_import_lines l\n    union all\n    select coalesce(k.customer_code, 'u:' || o.customer_id)::text, 'mall:' || o.external_order_id,\n           coalesce(i.product_name, ''), 'mall',\n           ((o.ordered_at at time zone 'UTC') at time zone 'Asia/Seoul')::date,\n           i.quantity, coalesce(i.total_price::bigint, i.unit_price::bigint * i.quantity, 0)\n    from fact_customer_orders o\n    join fact_order_items i on i.sales_channel = o.sales_channel and i.order_key = o.external_order_id\n    left join ledger_customer_links k on k.user_id = o.customer_id\n    where o.sales_channel = 'medusa' and o.cancelled_at is null and o.customer_id is not null\n  ) x\n",
+      "definition": "\n  select l.customer_code::text as customer_key, l.channel || ':' || l.order_no as order_key,\n         l.product_name, l.channel::text as channel, l.ordered_on, l.qty, l.amount,\n         l.order_amount, l.first_in_order_product\n  from ledger_import_lines l\n  union all\n  select x.customer_key, x.order_key, x.product_name, x.channel, x.ordered_on, x.qty, x.amount,\n         (sum(x.amount) over (partition by x.order_key))::bigint,\n         row_number() over (partition by x.order_key, x.product_name order by x.amount desc, x.item_id) = 1\n  from (\n    select coalesce(k.customer_code, 'u:' || o.customer_id)::text as customer_key, 'mall:' || o.external_order_id as order_key,\n           coalesce(i.product_name, '') as product_name, 'mall' as channel,\n           ((o.ordered_at at time zone 'UTC') at time zone 'Asia/Seoul')::date as ordered_on,\n           i.quantity as qty, coalesce(i.total_price::bigint, i.unit_price::bigint * i.quantity, 0) as amount, i.id as item_id\n    from fact_customer_orders o\n    join fact_order_items i on i.sales_channel = o.sales_channel and i.order_key = o.external_order_id\n    left join ledger_customer_links k on k.user_id = o.customer_id\n    where o.sales_channel = 'medusa' and o.cancelled_at is null and o.customer_id is not null\n  ) x\n",
       "name": "ledger_lines_v",
       "schema": "public",
       "isExisting": false,

@@ -472,6 +472,10 @@ export const ledgerImportLines = pgTable(
     productName: text('product_name').notNull(),
     qty: integer('qty').notNull(),
     amount: bigint('amount', { mode: 'number' }).notNull(),
+    /** 그 주문 줄 금액의 합. 실을 때 계산해 둔다 — 조회 때 창 함수로 계산하면 수십만 줄에서 몇 초가 든다. */
+    orderAmount: bigint('order_amount', { mode: 'number' }).notNull().default(0),
+    /** 그 주문에서 그 상품 이름의 첫 줄(금액이 가장 큰 줄). 주문 단위 값을 두 번 세지 않게 한다. 실을 때 계산해 둔다. */
+    firstInOrderProduct: boolean('first_in_order_product').notNull().default(false),
     createdAt: timestamp('created_at').defaultNow(),
   },
   (table) => [index('idx_ledger_import_lines_customer').on(table.customerCode, table.orderedOn)],
@@ -501,18 +505,19 @@ export const ledgerLinesView = pgView('ledger_lines_v', {
   orderAmount: bigint('order_amount', { mode: 'number' }).notNull(),
   firstInOrderProduct: boolean('first_in_order_product').notNull(),
 }).as(sql`
+  select l.customer_code::text as customer_key, l.channel || ':' || l.order_no as order_key,
+         l.product_name, l.channel::text as channel, l.ordered_on, l.qty, l.amount,
+         l.order_amount, l.first_in_order_product
+  from ledger_import_lines l
+  union all
   select x.customer_key, x.order_key, x.product_name, x.channel, x.ordered_on, x.qty, x.amount,
-         (sum(x.amount) over (partition by x.order_key))::bigint as order_amount,
-         row_number() over (partition by x.order_key, x.product_name order by x.amount desc) = 1 as first_in_order_product
+         (sum(x.amount) over (partition by x.order_key))::bigint,
+         row_number() over (partition by x.order_key, x.product_name order by x.amount desc, x.item_id) = 1
   from (
-    select l.customer_code::text as customer_key, l.channel || ':' || l.order_no as order_key,
-           l.product_name, l.channel::text as channel, l.ordered_on, l.qty, l.amount
-    from ledger_import_lines l
-    union all
-    select coalesce(k.customer_code, 'u:' || o.customer_id)::text, 'mall:' || o.external_order_id,
-           coalesce(i.product_name, ''), 'mall',
-           ((o.ordered_at at time zone 'UTC') at time zone 'Asia/Seoul')::date,
-           i.quantity, coalesce(i.total_price::bigint, i.unit_price::bigint * i.quantity, 0)
+    select coalesce(k.customer_code, 'u:' || o.customer_id)::text as customer_key, 'mall:' || o.external_order_id as order_key,
+           coalesce(i.product_name, '') as product_name, 'mall' as channel,
+           ((o.ordered_at at time zone 'UTC') at time zone 'Asia/Seoul')::date as ordered_on,
+           i.quantity as qty, coalesce(i.total_price::bigint, i.unit_price::bigint * i.quantity, 0) as amount, i.id as item_id
     from fact_customer_orders o
     join fact_order_items i on i.sales_channel = o.sales_channel and i.order_key = o.external_order_id
     left join ledger_customer_links k on k.user_id = o.customer_id

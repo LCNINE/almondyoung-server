@@ -49,8 +49,8 @@ describeIfDb('ledger_lines_v (실 Postgres)', () => {
     db = drizzle(sql, { schema: analyticsSchema });
 
     await db.insert(ledgerImportLines).values([
-      { sourceLineNo: `${tag}-1`, customerCode: code, orderNo: `o1-${tag}`, channel: 'market', orderedOn: '2024-03-05', productName: tape, qty: 1, amount: 10000 },
-      { sourceLineNo: `${tag}-2`, customerCode: code, orderNo: `o1-${tag}`, channel: 'market', orderedOn: '2024-03-05', productName: `글루 B ${tag}`, qty: 1, amount: 5000 },
+      { sourceLineNo: `${tag}-1`, customerCode: code, orderNo: `o1-${tag}`, channel: 'market', orderedOn: '2024-03-05', productName: tape, qty: 1, amount: 10000, orderAmount: 15000, firstInOrderProduct: true },
+      { sourceLineNo: `${tag}-2`, customerCode: code, orderNo: `o1-${tag}`, channel: 'market', orderedOn: '2024-03-05', productName: `글루 B ${tag}`, qty: 1, amount: 5000, orderAmount: 15000, firstInOrderProduct: false },
     ]);
     await db.insert(ledgerCustomerLinks).values({ customerCode: code, userId: u1 });
     await db.insert(factCustomerOrders).values([
@@ -116,6 +116,12 @@ describeIfDb('ledger_lines_v (실 Postgres)', () => {
   it('주문 전체 금액은 그 주문 줄 금액의 합이다', async () => {
     const rows = await linesOfOrder(`market:o1-${tag}`);
     expect(rows.map((r) => Number(r.orderAmount))).toEqual([15000, 15000]);
+  });
+
+  it('과거 줄의 두 값은 표에 적힌 대로 나온다', async () => {
+    const rows = await linesOfOrder(`market:o1-${tag}`);
+    // 창 함수로 다시 계산했다면 둘 다 참이다(서로 다른 상품) — 표의 값을 그대로 읽는지 본다.
+    expect(rows.map((r) => r.firstInOrderProduct).sort()).toEqual([false, true]);
   });
 
   it('같은 주문의 같은 상품은 첫 줄만 표시된다', async () => {
