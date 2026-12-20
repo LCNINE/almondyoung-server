@@ -1,6 +1,7 @@
 import type { LedgerNamed, LedgerSpec } from './ledger-spec';
 
 /**
+ * 명단 쿼리는 줄마다 `row json` = [고객 키, 왼쪽 값 칸…] — 큰 수가 문자열로 바뀌지 않게 JSON 으로 받는다.
  * 명세 → 쿼리 하나. 결과는 한 줄·한 칸(`result json`): `{ answer, total, rows, cells, trend }`.
  *
  * 식(expr)은 `parseLedgerSpec` 을 지난 것만 받는다 — 여기서는 다시 검사하지 않고 정해진 자리에 끼운다.
@@ -42,8 +43,13 @@ function named(items: readonly LedgerNamed[], expr: Expr): string {
 function baseCtes(spec: LedgerSpec, today: string, source: string | undefined, params: Params): { ctes: string[]; expr: Expr } {
   const from = source ?? DEFAULT_SOURCE;
   if (!SOURCE.test(from)) throw new Error(`줄 원본 이름이 식별자 모양이 아니다: ${from}`);
-  const todayParam = params.add(today, 'date');
-  const expr: Expr = (raw) => raw.replaceAll('{today}', todayParam);
+  // 오늘은 식이 실제로 쓸 때만 변수로 넘긴다 — 쿼리에 안 나타나는 변수는 DB 가 타입을 정하지 못한다.
+  let todayParam: string | undefined;
+  const expr: Expr = (raw) => {
+    if (!raw.includes('{today}')) return raw;
+    todayParam ??= params.add(today, 'date');
+    return raw.replaceAll('{today}', todayParam);
+  };
 
   let match = 'true';
   if (spec.product_pattern !== undefined) {
@@ -140,6 +146,6 @@ export function compileLedgerList(
   const cols = (spec.grid?.columns ?? []).map((column) => `, ${column.name}`).join('');
   const sort = expr(spec.grid?.sort ?? 'id');
   const text = `with ${ctes.join(',\n')}
-select id as customer_key${cols} from ev order by ${sort} limit ${params.add(options.limit, 'int')}`;
+select json_build_array(id${cols}) as row from ev order by ${sort} limit ${params.add(options.limit, 'int')}`;
   return { text, params: params.values };
 }

@@ -26,6 +26,12 @@ describe('compileLedgerQuery', () => {
     expect(text).toMatch(/\$\d+::date - interval '1 day'/);
   });
 
+  it('오늘을 쓰지 않는 명세에는 날짜 변수를 넘기지 않는다 — 안 쓰이는 변수는 DB 가 타입을 못 정한다', () => {
+    const { text, params } = compileLedgerQuery(spec(), options);
+    expect(params).not.toContain('2026-12-20');
+    expect(text.match(/\$\d+/g)?.length).toBe(params.length);
+  });
+
   it('기간별 값이 없으면 기간 단계가 없다', () => {
     expect(compileLedgerQuery(spec(), options).text).not.toMatch(/\bp0 as\b/);
     const withPeriod = spec({ per_period: { unit: 'month', values: [{ name: 'amt', expr: 'sum(amount)' }] }, values: [{ name: 'total', expr: 'sum(amt)' }] });
@@ -50,7 +56,7 @@ describe('compileLedgerList', () => {
   it('근거 고객의 키와 왼쪽 값 칸을 고른다', () => {
     const { text, params } = compileLedgerList(spec({ grid: { sort: 'total desc', columns: [{ name: 'total' }] } }), { today: '2026-12-20', bin: null, limit: 100000 });
     expect(text).not.toContain(';');
-    expect(text).toMatch(/select id as customer_key, total\b/);
+    expect(text).toMatch(/select json_build_array\(id, total\) as row\b/);
     expect(params).toContain(100000);
   });
 });
