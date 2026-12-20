@@ -64,8 +64,8 @@ describeIfDb('ledger_reader 계정 (실 Postgres)', () => {
     expect(
       await codeOf(() =>
         reader.begin(async (tx) => {
-          await tx`set local transaction_read_only = off`;
-          await tx`create table ledger_reader_probe (x int)`;
+          await tx.unsafe('set local transaction_read_only = off');
+          await tx.unsafe('create table ledger_reader_probe (x int)');
         }),
       ),
     ).toBe('42501');

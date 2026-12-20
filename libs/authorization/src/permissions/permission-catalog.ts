@@ -665,6 +665,11 @@ export const PERMISSION_CATALOG = [
     grant: ADMIN,
     ...DANGEROUS,
   }),
+  permission('analytics.ledger.read', '고객 장부 질의', '고객 주문 장부에 질문해 답과 명단을 본다(고객은 코드로만 보인다)', {
+    owners: ['analytics'],
+    grant: ADMIN,
+    requires: ['analytics.report.read'],
+  }),
   permission('analytics.setting.write', '경영 설정', '고정비·매출 목표·수수료율을 바꾼다', {
     owners: ['analytics'],
     grant: ADMIN,

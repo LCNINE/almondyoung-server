@@ -106,6 +106,11 @@ export function setup(infra: SharedInfra) {
   // 고객 장부 질의 전용 읽기 계정(ledger_reader)의 비밀번호. 비어 있으면 계산기는 꺼진 채 뜬다.
   // 계정은 scripts/ops/customer-ledger/create-reader-role.ts 로 만든다 — 같은 값을 써야 한다.
   const ledgerReaderDbPassword = new sst.Secret('LedgerReaderDbPassword', '');
+  const ledgerReaderUrl = (password: string, host: string, port: number): string => {
+    if (!password) return '';
+    const account = ['ledger_reader', encodeURIComponent(password)].join(':');
+    return ['postgresql://', account, '@', host, ':', String(port), '/analytics?sslmode=require'].join('');
+  };
   const wowpressSenderName = new sst.Secret('WowpressSenderName', '');
   const wowpressSenderTel = new sst.Secret('WowpressSenderTel', '');
   const wowpressSenderZipcode = new sst.Secret('WowpressSenderZipcode', '');
@@ -403,8 +408,7 @@ export function setup(infra: SharedInfra) {
     DATABASE_URL: dbUrl('analytics'),
     // 고객 장부 질의는 앱 계정이 아니라 뷰 하나만 읽는 계정으로 따로 붙는다. 비밀번호가 비면 빈 값 → 기능이 꺼진다.
     LEDGER_READER_DATABASE_URL: $output({ password: ledgerReaderDbPassword.value, host: db.host, port: db.port }).apply(
-      ({ password, host, port }) =>
-        password ? `postgresql://ledger_reader:${encodeURIComponent(password)}@${host}:${port}/analytics?sslmode=require` : '',
+      (reader) => ledgerReaderUrl(reader.password, reader.host, reader.port),
     ),
     ...tenancyEnv,
     ...servedTenantEnv,

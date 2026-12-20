@@ -31,6 +31,8 @@ const actionOf = (permission: string) => permission.split('.')[2];
 
 /** 쓰기 동사지만 조회 권한으로 충분한 라우트. 값은 «무엇을 바꾸지 않는가». */
 const READ_VIA_WRITE_VERB: Record<string, string> = {
+  'analytics POST /ledger/run': '집계 명세가 본문이라 POST 다 — 읽기 전용 계정으로 조회만 한다',
+  'analytics POST /ledger/list': '집계 명세가 본문이라 POST 다 — 읽기 전용 계정으로 조회만 한다',
   'core POST /archive/pages/:id/favorite': '내 즐겨찾기만 바뀐다 — 문서는 그대로다',
   'core DELETE /archive/pages/:id/favorite': '내 즐겨찾기만 바뀐다 — 문서는 그대로다',
   'core POST /masters/:masterId/pricing/calculate': '가격을 계산해 돌려줄 뿐 저장하지 않는다',
