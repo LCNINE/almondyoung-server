@@ -259,6 +259,66 @@ describeIfDb('LedgerQueryRunner (실 Postgres)', () => {
     expect(result.answer).toHaveLength(3);
   });
 
+  it('답에 돌린 쿼리 글이 실린다', async () => {
+    const result = await run({});
+    expect(result.query.startsWith('with l as')).toBe(true);
+    expect(result.query).not.toContain(';');
+    expect(result.query).toContain(source);
+  });
+
+  describe('패턴에 걸린 상품 이름', () => {
+    const matched = (over: Record<string, unknown>) => runner.matched(spec(over), { source });
+
+    it('걸린 이름과 금액·고객 수를 준다', async () => {
+      expect(await matched({ product_pattern: '테이프' })).toEqual({ count: 1, names: [{ name: '테이프 T', amount: 1_250_000, customers: 2 }] });
+    });
+
+    it('금액 큰 순이다', async () => {
+      const both = await matched({ product_pattern: '테이프|글루' });
+      expect(both.count).toBe(2);
+      expect(both.names.map((n) => n.name)).toEqual(['테이프 T', '글루 G']);
+    });
+
+    it('제외 패턴을 지킨다', async () => {
+      expect((await matched({ product_pattern: '테이프|글루', product_exclude: '글루' })).names.map((n) => n.name)).toEqual(['테이프 T']);
+    });
+
+    it('패턴이 없으면 DB 에 가지 않고 빈 답이다', async () => {
+      const calls: string[] = [];
+      const offline = LedgerQueryRunner.forTest({ url: 'postgresql://unused', execute: async (text) => { calls.push(text); return {}; } });
+      expect(await offline.matched(spec({}), {})).toEqual({ count: 0, names: [] });
+      expect(calls).toEqual([]);
+    });
+
+    it('깨진 정규식은 400 이다', async () => {
+      await expect(matched({ product_pattern: '(' })).rejects.toThrow(BadRequestError);
+    });
+  });
+
+  describe('격자 칸의 내역', () => {
+    it('그 고객이 그 달에 산 것을 준다', async () => {
+      const period = `${monthsAgo(8).slice(0, 7)}-01`;
+      expect(await runner.cell({ key: A, period, zoom: 'm', source })).toEqual({
+        count: 1,
+        amount: 100_000,
+        items: [{ name: '테이프 T', amount: 100_000, qty: 1 }],
+      });
+    });
+
+    it('연 단위는 그 해 전체다', async () => {
+      const year = monthsAgo(3).slice(0, 4);
+      const got = await runner.cell({ key: B, period: `${year}-01-01`, zoom: 'y', source });
+      const expected = [1, 2, 3, 4, 5, 6].filter((ago) => monthsAgo(ago).startsWith(year)).length * 200_000;
+      expect(got.amount).toBe(expected);
+    });
+
+    it('없는 고객·따옴표 든 키는 빈 답이다', async () => {
+      const empty = { count: 0, amount: 0, items: [] };
+      expect(await runner.cell({ key: 'C-NOBODY', period: '2026-01-01', zoom: 'm', source })).toEqual(empty);
+      expect(await runner.cell({ key: "x' or '1'='1", period: '2026-01-01', zoom: 'm', source })).toEqual(empty);
+    });
+  });
+
   it('명단은 근거 고객 전체다', async () => {
     const list = await runner.list(spec({ grid: { sort: 'total desc, id', columns: [{ name: 'total', label: '누적' }] } }), { bin: null, source });
     expect(list.columns).toEqual(['customer_key', '누적']);

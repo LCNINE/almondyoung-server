@@ -2,10 +2,19 @@ import { Injectable } from '@nestjs/common';
 import { BadRequestError } from '@app/shared';
 import { parseLedgerSpec } from './domain/ledger-spec';
 import type { LedgerZoom } from './domain/ledger-sql';
-import { LedgerQueryRunner, type LedgerResult, type Scalar } from './read-model/ledger-query.runner';
+import { LEDGER_EXAMPLES } from './domain/ledger-examples';
+import { LedgerQueryRunner, type LedgerCell, type LedgerMatched, type LedgerResult, type Scalar } from './read-model/ledger-query.runner';
 
 export type LedgerRunInput = { spec: unknown; zoom?: LedgerZoom; bin?: unknown };
 export type LedgerListInput = { spec: unknown; bin?: unknown };
+export type LedgerCellInput = { key: string; period: string; zoom: LedgerZoom };
+
+/** 'YYYY-MM-DD' 이고 달력에 있는 날인가. */
+function isRealDate(text: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
+  const date = new Date(`${text}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === text;
+}
 
 function binOf(value: unknown): number | string | null {
   if (value === undefined || value === null) return null;
@@ -21,6 +30,20 @@ export class LedgerQueryService {
 
   async run(input: LedgerRunInput): Promise<LedgerResult> {
     return this.runner.run(parseLedgerSpec(input.spec), { zoom: input.zoom ?? 'm', bin: binOf(input.bin) });
+  }
+
+  examples(): typeof LEDGER_EXAMPLES {
+    return LEDGER_EXAMPLES;
+  }
+
+  async matched(input: { spec: unknown }): Promise<LedgerMatched> {
+    return this.runner.matched(parseLedgerSpec(input.spec), {});
+  }
+
+  async cell(input: LedgerCellInput): Promise<LedgerCell> {
+    if (typeof input.key !== 'string' || input.key.length === 0 || input.key.length > 255) throw new BadRequestError('고객 키가 없습니다');
+    if (typeof input.period !== 'string' || !isRealDate(input.period)) throw new BadRequestError('기간은 YYYY-MM-DD 날짜여야 합니다');
+    return this.runner.cell({ key: input.key, period: input.period, zoom: input.zoom });
   }
 
   async list(input: LedgerListInput): Promise<{ columns: string[]; rows: Scalar[][] }> {

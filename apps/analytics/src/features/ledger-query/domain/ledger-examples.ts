@@ -1,9 +1,11 @@
 /**
- * 손으로 쓴 예시 명세. 계산기 리허설(`try-specs.ts`)과 뒤 단계(화면의 예시 질문, AI 지시문의 본보기)가 쓴다.
+ * 손으로 쓴 예시 질문과 명세. 화면의 예시 질문 단추, 계산기 리허설(scripts/ops/customer-ledger/try-specs.ts),
+ * 그리고 뒤 단계의 AI 지시문 본보기가 같이 쓴다. 틀의 칸(기간별 값·순위·묶기·상품 패턴)을 골고루 밟는다.
  * 상품은 이름 패턴으로만 가리킨다 — 같은 물건이 이름만 다른 여러 상품으로 흩어져 있다.
  */
-export const EXAMPLE_SPECS: { question: string; spec: Record<string, unknown> }[] = [
+export const LEDGER_EXAMPLES: readonly { id: string; question: string; spec: Record<string, unknown> }[] = [
   {
+    id: 'gone-big',
     question: '100만원 이상 쓴 고객 중 최근 6개월 주문이 없는 고객은 몇 명, 몇 %?',
     spec: {
       title: '끊긴 큰 고객',
@@ -29,6 +31,7 @@ export const EXAMPLE_SPECS: { question: string; spec: Record<string, unknown> }[
     },
   },
   {
+    id: 'first-year',
     question: '첫 주문 연도별로 고객이 몇 명이고 지금도 거래 중인 비율은?',
     spec: {
       title: '첫 주문 연도별 거래 중 비율',
@@ -52,9 +55,14 @@ export const EXAMPLE_SPECS: { question: string; spec: Record<string, unknown> }[
     },
   },
   {
+    id: 'total-bins',
     question: '누적 구매액 구간별 고객 수와 금액',
     spec: {
       title: '누적 구매액 구간',
+      reading: [
+        ['묶기', '누적 구매액 10만 · 50만 · 100만 · 500만원 경계'],
+        ['세기', '구간별 고객 수와 금액 합'],
+      ],
       entity: 'customer',
       values: [{ name: 'total', expr: 'sum(amount)', label: '누적' }],
       bins: { on: 'total', edges: [100000, 500000, 1000000, 5000000] },
@@ -67,9 +75,14 @@ export const EXAMPLE_SPECS: { question: string; spec: Record<string, unknown> }[
     },
   },
   {
+    id: 'top-50',
     question: '최근 1년 구매액 상위 50명',
     spec: {
       title: '최근 1년 상위 50명',
+      reading: [
+        ['값', '오늘({today})까지 1년 동안 쓴 금액'],
+        ['순위', '그 금액이 큰 순으로 50명'],
+      ],
       entity: 'customer',
       values: [{ name: 'year_total', expr: "coalesce(sum(amount) filter (where ordered_on > {today} - interval '1 year'), 0)", label: '최근 1년' }],
       filter: 'year_total > 0',
@@ -81,9 +94,15 @@ export const EXAMPLE_SPECS: { question: string; spec: Record<string, unknown> }[
     },
   },
   {
+    id: 'tape-stopped',
     question: '테이프를 3번 이상 샀는데 최근 6개월 동안 테이프를 안 산 고객',
     spec: {
       title: '테이프를 끊은 고객',
+      reading: [
+        ['상품', '이름에 「테이프」가 든 줄'],
+        ['조건', '테이프가 든 주문이 3번 이상'],
+        ['끊음', '최근 6개월에 테이프 줄이 없음'],
+      ],
       caveats: ['상품 이름에 「테이프」가 든 줄을 테이프로 본다'],
       entity: 'customer',
       product_pattern: '테이프',
@@ -99,9 +118,11 @@ export const EXAMPLE_SPECS: { question: string; spec: Record<string, unknown> }[
     },
   },
   {
+    id: 'monthly-customers',
     question: '달마다 주문한 고객 수',
     spec: {
       title: '월별 주문 고객 수',
+      reading: [['세기', '그 달에 주문이 한 번이라도 있는 고객 수']],
       entity: 'customer',
       values: [{ name: 'total', expr: 'sum(amount)', label: '누적' }],
       measures: [{ name: 'n', expr: 'count(*)', label: '고객 수', unit: '명' }],
@@ -111,9 +132,15 @@ export const EXAMPLE_SPECS: { question: string; spec: Record<string, unknown> }[
     },
   },
   {
+    id: 'frequent-stopped',
     question: '평균 주문 간격이 30일 이하였는데 마지막 주문이 60일 넘은 고객',
     spec: {
       title: '자주 사다 멈춘 고객',
+      reading: [
+        ['평균 간격', '(마지막 주문일 − 첫 주문일) ÷ (주문 수 − 1)'],
+        ['조건', '평균 간격 30일 이하, 마지막 주문이 60일보다 전'],
+      ],
+      caveats: ['주문이 한 번뿐인 고객은 간격을 셀 수 없어 빠진다'],
       entity: 'customer',
       values: [
         { name: 'orders', expr: 'count(distinct order_key)', label: '주문 수' },
@@ -129,9 +156,14 @@ export const EXAMPLE_SPECS: { question: string; spec: Record<string, unknown> }[
     },
   },
   {
+    id: 'cooling',
     question: '가장 많이 산 석 달에 비해 최근 석 달이 절반 아래로 준 고객 (정점 석 달 100만원 이상)',
     spec: {
       title: '식어 가는 큰 고객',
+      reading: [
+        ['정점', '잇따른 석 달 금액이 가장 컸던 때'],
+        ['조건', '정점 석 달이 100만원 이상이고, 최근 석 달이 그 절반 아래'],
+      ],
       entity: 'customer',
       per_period: {
         unit: 'month',

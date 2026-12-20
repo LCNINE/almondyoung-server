@@ -2,11 +2,11 @@ import { Inject, Injectable, Optional, type OnModuleDestroy } from '@nestjs/comm
 import * as postgres from 'postgres';
 import { BadRequestError, ServiceUnavailableError, TooManyRequestsError } from '@app/shared';
 import type { LedgerSpec } from '../domain/ledger-spec';
-import { compileLedgerList, compileLedgerQuery, type LedgerZoom } from '../domain/ledger-sql';
+import { compileLedgerCell, compileLedgerList, compileLedgerMatched, compileLedgerQuery, type LedgerZoom } from '../domain/ledger-sql';
 
 /**
  * 견적 비용 한도. 이보다 비싸 보이는 질문은 돌리지 않는다.
- * 과거 줄 수십만 건에서 예시 질문들(scripts/ops/customer-ledger/example-specs.ts)의 견적은 가장 큰 것이 십수만이었다 —
+ * 과거 줄 수십만 건에서 예시 질문들(domain/ledger-examples.ts)의 견적은 가장 큰 것이 십수만이었다 —
  * 그 열 배 남짓으로 잡았다. 줄 수가 몇 배로 늘면 `try-specs.ts` 로 다시 재서 올린다.
  */
 export const LEDGER_MAX_COST = 2_000_000;
@@ -14,6 +14,8 @@ export const LEDGER_MAX_COST = 2_000_000;
 export const LEDGER_QUEUE_LIMIT = 5;
 export const LEDGER_ROW_LIMIT = 300;
 export const LEDGER_LIST_LIMIT = 100_000;
+export const LEDGER_MATCHED_LIMIT = 60;
+export const LEDGER_CELL_LIMIT = 8;
 const STATEMENT_TIMEOUT = '10s';
 
 export const LEDGER_RUNNER_OVERRIDES = Symbol('LEDGER_RUNNER_OVERRIDES');
@@ -29,8 +31,13 @@ export type LedgerResult = {
   rows: { key: string; cols: Scalar[] }[];
   cells: [string, string, number][];
   trend: [string, number][];
+  /** 돌린 쿼리 글. 바인드 변수 자리는 `$1::date` 꼴 그대로다(값은 싣지 않는다). */
+  query: string;
   ms: number;
 };
+
+export type LedgerMatched = { count: number; names: { name: string; amount: number; customers: number }[] };
+export type LedgerCell = { count: number; amount: number; items: { name: string; amount: number; qty: number }[] };
 
 type Execute = (text: string, params: unknown[]) => Promise<Record<string, unknown>>;
 
@@ -137,6 +144,7 @@ export class LedgerQueryRunner implements OnModuleDestroy {
       rows: raw.rows ?? [],
       cells: raw.cells ?? [],
       trend: raw.trend ?? [],
+      query: text,
       ms: Date.now() - started,
     };
   }
@@ -150,6 +158,25 @@ export class LedgerQueryRunner implements OnModuleDestroy {
       // as: 명단 쿼리는 줄마다 `row json` 배열 하나를 돌려준다(compileLedgerList).
       rows: rows.map((row) => row.row as Scalar[]),
     };
+  }
+
+  /** 상품 이름 패턴에 걸린 이름들. 패턴이 없으면 DB 에 가지 않는다. */
+  async matched(spec: LedgerSpec, options: { source?: string }): Promise<LedgerMatched> {
+    if (spec.product_pattern === undefined) return { count: 0, names: [] };
+    const { text, params } = compileLedgerMatched(spec, { today: todayInSeoul(), limit: LEDGER_MATCHED_LIMIT, source: options.source });
+    const [row] = await this.queued(text, params);
+    // as: 쿼리가 json_build_object 로 만든 모양이다(compileLedgerMatched).
+    const raw = (isRecord(row) && isRecord(row.result) ? row.result : {}) as Partial<LedgerMatched>;
+    return { count: Number(raw.count ?? 0), names: raw.names ?? [] };
+  }
+
+  /** 격자 칸 하나의 내역 — 그 고객이 그 기간에 산 것. */
+  async cell(input: { key: string; period: string; zoom: LedgerZoom; source?: string }): Promise<LedgerCell> {
+    const { text, params } = compileLedgerCell({ ...input, limit: LEDGER_CELL_LIMIT });
+    const [row] = await this.queued(text, params);
+    // as: 쿼리가 json_build_object 로 만든 모양이다(compileLedgerCell).
+    const raw = (isRecord(row) && isRecord(row.result) ? row.result : {}) as Partial<LedgerCell>;
+    return { count: Number(raw.count ?? 0), amount: Number(raw.amount ?? 0), items: raw.items ?? [] };
   }
 
   private async queued(text: string, params: unknown[]): Promise<Record<string, unknown>[]> {

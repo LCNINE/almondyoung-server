@@ -7,11 +7,15 @@ const goodSpec = { entity: 'customer', values: [{ name: 'total', expr: 'sum(amou
 describe('LedgerQueryService', () => {
   const run = jest.fn().mockResolvedValue({ total: 0 });
   const list = jest.fn().mockResolvedValue({ columns: ['customer_key'], rows: [] });
-  const service = new LedgerQueryService({ run, list } as unknown as LedgerQueryRunner);
+  const matched = jest.fn().mockResolvedValue({ count: 0, names: [] });
+  const cell = jest.fn().mockResolvedValue({ count: 0, amount: 0, items: [] });
+  const service = new LedgerQueryService({ run, list, matched, cell } as unknown as LedgerQueryRunner);
 
   beforeEach(() => {
     run.mockClear();
     list.mockClear();
+    matched.mockClear();
+    cell.mockClear();
   });
 
   it('잘못된 명세는 실행기에 가지 않는다', async () => {
@@ -26,6 +30,28 @@ describe('LedgerQueryService', () => {
     expect(run).toHaveBeenCalledWith(expect.objectContaining({ entity: 'customer' }), { zoom: 'm', bin: null });
     await service.run({ spec: goodSpec, zoom: 'y', bin: 2 });
     expect(run).toHaveBeenLastCalledWith(expect.anything(), { zoom: 'y', bin: 2 });
+  });
+
+  it('예시 목록을 준다', () => {
+    const examples = service.examples();
+    expect(examples.length).toBeGreaterThan(0);
+    expect(examples[0]).toEqual(expect.objectContaining({ id: expect.any(String), question: expect.any(String), spec: expect.any(Object) }));
+  });
+
+  it('칸 내역의 기간은 실제 날짜여야 한다', async () => {
+    for (const period of ['2026-13-01', '2026-02-30', 'x', '20260101']) {
+      await expect(service.cell({ key: 'C-AAAAAAAAAAAA', period, zoom: 'm' })).rejects.toThrow(BadRequestError);
+    }
+    await expect(service.cell({ key: '', period: '2026-01-01', zoom: 'm' })).rejects.toThrow(BadRequestError);
+    expect(cell).not.toHaveBeenCalled();
+    await service.cell({ key: 'C-AAAAAAAAAAAA', period: '2026-01-01', zoom: 'm' });
+    expect(cell).toHaveBeenCalledWith({ key: 'C-AAAAAAAAAAAA', period: '2026-01-01', zoom: 'm' });
+  });
+
+  it('걸린 상품 이름도 명세 검증을 거친다', async () => {
+    await expect(service.matched({ spec: { entity: 'product' } })).rejects.toThrow(BadRequestError);
+    await service.matched({ spec: { ...goodSpec, product_pattern: '테이프' } });
+    expect(matched).toHaveBeenCalledWith(expect.objectContaining({ product_pattern: '테이프' }), {});
   });
 
   it('줄 원본은 밖에서 정할 수 없다', async () => {

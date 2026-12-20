@@ -42,26 +42,34 @@ function named(items: readonly LedgerNamed[], expr: Expr): string {
   return items.map((item) => `(${expr(item.expr)}) as ${item.name}`).join(', ');
 }
 
-function baseCtes(spec: LedgerSpec, today: string, source: string | undefined, params: Params): { ctes: string[]; expr: Expr } {
-  const from = source ?? DEFAULT_SOURCE;
-  if (!SOURCE.test(from)) throw new Error(`줄 원본 이름이 식별자 모양이 아니다: ${from}`);
-  // 오늘은 식이 실제로 쓸 때만 변수로 넘긴다 — 쿼리에 안 나타나는 변수는 DB 가 타입을 정하지 못한다.
+/** 식 안의 `{today}` 를 날짜 변수로 바꾼다. 식이 실제로 쓸 때만 변수를 넘긴다 — 쿼리에 안 나타나는 변수는 DB 가 타입을 정하지 못한다. */
+function todayExpr(today: string, params: Params): Expr {
   let todayParam: string | undefined;
-  const expr: Expr = (raw) => {
+  return (raw) => {
     if (!raw.includes('{today}')) return raw;
     todayParam ??= params.add(today, 'date');
     return raw.replaceAll('{today}', todayParam);
   };
+}
 
+/** 줄 단계 `l` — 줄 조건으로 거르고, 상품 이름 패턴에 걸린 줄에 `is_match` 를 붙인다. */
+function linesCte(spec: LedgerSpec, source: string | undefined, params: Params, expr: Expr): string {
+  const from = source ?? DEFAULT_SOURCE;
+  if (!SOURCE.test(from)) throw new Error(`줄 원본 이름이 식별자 모양이 아니다: ${from}`);
+  const where = expr(spec.lines_where ?? 'true');
   let match = 'true';
   if (spec.product_pattern !== undefined) {
     match = `(product_name ~* ${params.add(spec.product_pattern, 'text')}`;
     if (spec.product_exclude !== undefined) match += ` and product_name !~* ${params.add(spec.product_exclude, 'text')}`;
     match += ')';
   }
-
   // l 은 여러 번 읽히지만 통째로 실체화하면 수십만 줄을 매번 복사한다 — 읽을 때마다 뷰를 훑게 둔다.
-  const ctes = [`l as not materialized (select *, ${match} as is_match from ${from} where (${expr(spec.lines_where ?? 'true')}))`];
+  return `l as not materialized (select *, ${match} as is_match from ${from} where (${where}))`;
+}
+
+function baseCtes(spec: LedgerSpec, today: string, source: string | undefined, params: Params): { ctes: string[]; expr: Expr } {
+  const expr = todayExpr(today, params);
+  const ctes = [linesCte(spec, source, params, expr)];
   if (spec.per_period) {
     const unit = spec.per_period.unit;
     ctes.push(
@@ -149,5 +157,49 @@ export function compileLedgerList(
   const sort = expr(spec.grid?.sort ?? 'id');
   const text = `with ${ctes.join(',\n')}
 select json_build_array(id${cols}) as row from ev order by ${sort} limit ${params.add(options.limit, 'int')}`;
+  return { text, params: params.values };
+}
+
+/**
+ * 상품 이름 패턴에 걸린 이름들 — 화면이 «무엇이 걸렸는지» 보여 주는 데 쓴다.
+ * 명세의 줄 조건·패턴 그대로 `l` 을 만들고 `is_match` 인 줄을 상품 이름으로 묶는다.
+ * 결과 한 줄·한 칸 `result json` = `{ count, names: [{ name, amount, customers }] }`.
+ */
+export function compileLedgerMatched(spec: LedgerSpec, options: { today: string; limit: number; source?: string }): { text: string; params: unknown[] } {
+  const params = new Params();
+  const lines = linesCte(spec, options.source, params, todayExpr(options.today, params));
+  const text = `with ${lines},
+m as materialized (select product_name as name, sum(amount)::bigint as amount, count(distinct customer_key)::int as customers from l where is_match group by 1)
+select json_build_object(
+  'count', (select count(*) from m),
+  'names', (select coalesce(json_agg(json_build_object('name', t.name, 'amount', t.amount, 'customers', t.customers) order by t.amount desc, t.name), '[]'::json)
+            from (select * from m order by amount desc, name limit ${params.add(options.limit, 'int')}) t)
+) as result`;
+  return { text, params: params.values };
+}
+
+/**
+ * 격자 칸 하나의 내역 — 그 고객이 그 기간에 산 것 전부(명세의 줄 조건·패턴과 무관하다).
+ * 고정 글이고 고객 키·기간은 바인드 변수라 식 검사 대상이 없다.
+ * 결과 한 줄·한 칸 `result json` = `{ count, amount, items: [{ name, amount, qty }] }`.
+ */
+export function compileLedgerCell(options: { key: string; period: string; zoom: LedgerZoom; limit: number; source?: string }): { text: string; params: unknown[] } {
+  const from = options.source ?? DEFAULT_SOURCE;
+  if (!SOURCE.test(from)) throw new Error(`줄 원본 이름이 식별자 모양이 아니다: ${from}`);
+  const params = new Params();
+  const key = params.add(options.key, 'text');
+  const period = params.add(options.period, 'date');
+  const unit = ZOOM_UNIT[options.zoom];
+  const text = `with m as materialized (
+  select product_name as name, sum(amount)::bigint as amount, sum(qty)::int as qty
+  from ${from}
+  where customer_key = ${key} and ordered_on >= ${period} and ordered_on < ${period} + interval '1 ${unit}'
+  group by 1)
+select json_build_object(
+  'count', (select count(*) from m),
+  'amount', (select coalesce(sum(amount), 0) from m),
+  'items', (select coalesce(json_agg(json_build_object('name', t.name, 'amount', t.amount, 'qty', t.qty) order by t.amount desc, t.name), '[]'::json)
+            from (select * from m order by amount desc, name limit ${params.add(options.limit, 'int')}) t)
+) as result`;
   return { text, params: params.values };
 }

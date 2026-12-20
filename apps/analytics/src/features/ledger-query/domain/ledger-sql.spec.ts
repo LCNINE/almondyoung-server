@@ -1,4 +1,4 @@
-import { compileLedgerList, compileLedgerQuery } from './ledger-sql';
+import { compileLedgerCell, compileLedgerList, compileLedgerMatched, compileLedgerQuery } from './ledger-sql';
 import { parseLedgerSpec } from './ledger-spec';
 
 const spec = (over: Record<string, unknown> = {}) =>
@@ -54,6 +54,37 @@ describe('compileLedgerQuery', () => {
   it('줄 원본 이름은 식별자 모양만 받는다', () => {
     expect(() => compileLedgerQuery(spec(), { ...options, source: 'x; drop table y' })).toThrow();
     expect(compileLedgerQuery(spec(), { ...options, source: 'ledger_lines_itest_ab12' }).text).toContain('from ledger_lines_itest_ab12');
+  });
+});
+
+describe('compileLedgerMatched · compileLedgerCell', () => {
+  it('패턴은 변수로 가고 글에 섞이지 않는다', () => {
+    const { text, params } = compileLedgerMatched(spec({ product_pattern: "a'b" }), { today: '2026-12-20', limit: 60 });
+    expect(text).not.toContain("a'b");
+    expect(text).not.toContain(';');
+    expect(params).toEqual(expect.arrayContaining(["a'b", 60]));
+  });
+
+  it('걸린 이름 쿼리는 자기가 쓰는 변수만 넘긴다 — 명세의 다른 칸이 오늘을 써도', () => {
+    const withToday = spec({
+      product_pattern: '테이프',
+      values: [{ name: 'recent', expr: "count(*) filter (where is_match and ordered_on > {today} - interval '6 months')" }],
+      filter: 'recent > 0',
+    });
+    const { text, params } = compileLedgerMatched(withToday, { today: '2026-12-20', limit: 60 });
+    expect(params).toEqual(['테이프', 60]);
+    expect(new Set(text.match(/\$\d+/g)).size).toBe(params.length);
+    // 줄 조건이 오늘을 쓰면 그때는 넘긴다.
+    const inLines = spec({ product_pattern: '테이프', lines_where: "ordered_on > {today} - interval '1 year'" });
+    expect(compileLedgerMatched(inLines, { today: '2026-12-20', limit: 60 }).params).toEqual(['2026-12-20', '테이프', 60]);
+  });
+
+  it('칸 내역은 고정 글이고 키·기간은 변수다', () => {
+    const { text, params } = compileLedgerCell({ key: "k'1", period: '2026-03-01', zoom: 'q', limit: 8 });
+    expect(text).not.toContain("k'1");
+    expect(text).toContain("interval '1 quarter'");
+    expect(params).toEqual(["k'1", '2026-03-01', 8]);
+    expect(() => compileLedgerCell({ key: 'k', period: '2026-03-01', zoom: 'm', limit: 8, source: 'x y' })).toThrow();
   });
 });
 

@@ -1,9 +1,9 @@
-import { Body, Controller, HttpCode, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Post, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard, PermissionGuard, RequirePermission } from '@app/authorization';
 import { LedgerQueryService } from '../ledger-query.service';
-import type { LedgerResult, Scalar } from '../read-model/ledger-query.runner';
-import { LedgerListBodyDto, LedgerRunBodyDto } from './ledger-query.dto';
+import type { LedgerCell, LedgerMatched, LedgerResult, Scalar } from '../read-model/ledger-query.runner';
+import { LedgerCellBodyDto, LedgerListBodyDto, LedgerRunBodyDto, LedgerSpecBodyDto } from './ledger-query.dto';
 
 /**
  * 고객 장부 질의. admin-web 프록시를 통해서만 호출된다.
@@ -16,6 +16,29 @@ import { LedgerListBodyDto, LedgerRunBodyDto } from './ledger-query.dto';
 @Controller('ledger')
 export class LedgerQueryController {
   constructor(private readonly service: LedgerQueryService) {}
+
+  @RequirePermission('analytics.ledger.read')
+  @Get('examples')
+  @ApiOperation({ summary: '예시 질문과 그 명세 — 화면의 예시 단추가 쓴다' })
+  examples(): readonly { id: string; question: string; spec: Record<string, unknown> }[] {
+    return this.service.examples();
+  }
+
+  @RequirePermission('analytics.ledger.read')
+  @Post('matched')
+  @HttpCode(200)
+  @ApiOperation({ summary: '명세의 상품 이름 패턴에 걸린 이름들(금액 큰 순 60개까지)' })
+  matched(@Body() body: LedgerSpecBodyDto): Promise<LedgerMatched> {
+    return this.service.matched(body);
+  }
+
+  @RequirePermission('analytics.ledger.read')
+  @Post('cell')
+  @HttpCode(200)
+  @ApiOperation({ summary: '격자 칸 하나의 내역 — 그 고객이 그 기간에 산 것(8개까지)' })
+  cell(@Body() body: LedgerCellBodyDto): Promise<LedgerCell> {
+    return this.service.cell(body);
+  }
 
   @RequirePermission('analytics.ledger.read')
   @Post('run')
