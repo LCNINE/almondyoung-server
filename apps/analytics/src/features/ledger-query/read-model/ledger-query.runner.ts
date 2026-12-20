@@ -37,6 +37,8 @@ type Execute = (text: string, params: unknown[]) => Promise<Record<string, unkno
 export type LedgerRunnerOverrides = {
   url?: string;
   maxCost?: number;
+  /** 쿼리 시간 제한(Postgres 표기). 기본 10s. */
+  timeout?: string;
   /** 테스트용 — DB 대신 부른다. */
   execute?: Execute;
 };
@@ -48,6 +50,17 @@ type RawResult = {
   cells: [string, string, number][];
   trend: [string, number][];
 };
+
+/**
+ * 질문 하나를 돌리기 전에 접속을 깨끗이 한다.
+ * 접속이 하나라 앞 질문이 세션에 남긴 것(설정·세션 잠금)이 있으면 다음 질문이 물려받는다 — 식 검사가 그런 식을
+ * 막지만, 막지 못한 경우에도 견적 문턱이나 작업 메모리가 바뀐 채로 돌지 않게 매번 계정 기본값으로 되돌린다.
+ */
+export async function prepareLedgerTransaction(tx: postgres.TransactionSql, timeout: string): Promise<void> {
+  await tx.unsafe('reset all');
+  await tx.unsafe('select pg_advisory_unlock_all()');
+  await tx.unsafe(`set local statement_timeout = '${timeout}'`);
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
@@ -96,6 +109,7 @@ export class LedgerQueryRunner implements OnModuleDestroy {
     const { text, params } = compileLedgerQuery(spec, { today, zoom: options.zoom, bin: options.bin, limit: LEDGER_ROW_LIMIT, source: options.source });
     const started = Date.now();
     const [row] = await this.queued(text, params);
+    // as: 쿼리가 json_build_object 로 만든 모양이다(ledger-sql.ts) — 그 모양으로 읽고, 빠진 칸은 아래에서 기본값을 준다.
     const raw = (isRecord(row) && isRecord(row.result) ? row.result : {}) as Partial<RawResult>;
 
     const measures = (spec.measures ?? [{ name: 'n', expr: 'count(*)', label: '수' }]).map((m) => ({
@@ -133,6 +147,7 @@ export class LedgerQueryRunner implements OnModuleDestroy {
     const rows = await this.queued(text, params);
     return {
       columns: ['customer_key', ...columns.map((c) => c.label ?? c.name)],
+      // as: 명단 쿼리는 줄마다 `row json` 배열 하나를 돌려준다(compileLedgerList).
       rows: rows.map((row) => row.row as Scalar[]),
     };
   }
@@ -161,9 +176,11 @@ export class LedgerQueryRunner implements OnModuleDestroy {
     this.sql ??= postgres(url, { max: 1, connect_timeout: 10, idle_timeout: 60, onnotice: () => undefined });
     const sql = this.sql;
     const maxCost = this.overrides.maxCost ?? LEDGER_MAX_COST;
+    const timeout = this.overrides.timeout ?? STATEMENT_TIMEOUT;
     return (text, params) =>
       sql.begin('read only', async (tx) => {
-        await tx.unsafe(`set local statement_timeout = '${STATEMENT_TIMEOUT}'`);
+        await prepareLedgerTransaction(tx, timeout);
+        // as: params 는 compile 이 만든 글자·수·날짜 글자뿐이다 — postgres.js 의 변수 타입으로 넘긴다.
         const plan = await tx.unsafe(`explain (format json) ${text}`, params as postgres.ParameterOrJSON<never>[]);
         const cost = Number(plan[0]?.['QUERY PLAN']?.[0]?.Plan?.['Total Cost'] ?? 0);
         if (cost > maxCost) throw new BadRequestError('질문이 너무 무겁습니다. 조건을 좁혀 주세요');
@@ -172,13 +189,21 @@ export class LedgerQueryRunner implements OnModuleDestroy {
       });
   }
 
+  /**
+   * DB 오류를 «질문이 무겁다 / 식이 틀렸다 / 잠시 뒤 다시» 로 옮긴다. 나머지는 서버 고장이라 그대로 던진다(500).
+   * 식 검사를 지난 식은 다른 표를 가리킬 수 없으므로, 뷰가 없거나(42P01) 권한이 없다(42501)는 오류는
+   * 식 탓이 아니다 — 마이그 누락이거나 뷰를 다시 만들면서 전용 계정의 권한이 사라진 것이다.
+   */
   private translate(error: unknown): unknown {
     const code = pgCode(error);
     if (code === undefined) return error;
-    if (code === '57014') return new BadRequestError('질문이 너무 무겁습니다. 조건을 좁혀 주세요');
-    if (code === '42501') return new BadRequestError('읽을 수 없는 곳을 가리키는 식입니다');
-    // 22: 값 오류(0 나누기·깨진 정규식·형 변환), 42: 문법·없는 칸·형 불일치 — 식이 틀린 것이다.
-    if (code.startsWith('22') || code.startsWith('42')) {
+    const heavy = () => new BadRequestError('질문이 너무 무겁습니다. 조건을 좁혀 주세요');
+    if (code === '57014') return heavy(); // 시간 제한
+    if (code === '53300') return new TooManyRequestsError('다른 질문을 계산하고 있습니다. 잠시 뒤 다시 물어 주세요'); // 접속 수 한도
+    if (code.startsWith('53') || code.startsWith('54')) return heavy(); // 메모리·임시 파일·크기 한도
+    if (code === '42P01' || code === '42501') return error;
+    // 22: 값 오류(0 나누기·깨진 정규식·형 변환), 42: 문법·없는 칸·형 불일치, 0A: 못 쓰는 자리(조건 안의 창 함수 등) — 식이 틀린 것이다.
+    if (code.startsWith('22') || code.startsWith('42') || code === '0A000') {
       const message = error instanceof Error ? error.message : String(error);
       return new BadRequestError(`식을 계산하지 못했습니다: ${message}`);
     }

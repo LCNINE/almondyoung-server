@@ -2,7 +2,7 @@ import { randomUUID } from 'crypto';
 import * as postgres from 'postgres';
 import { BadRequestError } from '@app/shared';
 import { parseLedgerSpec } from '../domain/ledger-spec';
-import { LedgerQueryRunner } from './ledger-query.runner';
+import { LedgerQueryRunner, prepareLedgerTransaction } from './ledger-query.runner';
 
 /**
  * 실행: DATABASE_URL=postgresql://postgres:postgres@localhost:5432/analytics \
@@ -226,6 +226,39 @@ describeIfDb('LedgerQueryRunner (실 Postgres)', () => {
     await strict.onModuleDestroy();
   });
 
+  it('시간 제한에 걸리면 무겁다고 답하고 다음 질문은 정상이다', async () => {
+    const hasty = LedgerQueryRunner.forTest({ url: DATABASE_URL as string, timeout: '1ms' });
+    await expect(hasty.run(spec({}), { zoom: 'm', bin: null, source })).rejects.toThrow(/너무 무겁습니다/);
+    await hasty.onModuleDestroy();
+    expect((await run({})).total).toBe(3);
+  });
+
+  it('뷰가 없으면 식이 틀렸다고 하지 않는다 — 마이그 누락은 서버 고장이다', async () => {
+    const failure = await runner.run(spec({}), { zoom: 'm', bin: null, source: 'ledger_lines_missing' }).catch((e: unknown) => e);
+    expect(failure).toBeInstanceOf(Error);
+    expect(failure).not.toBeInstanceOf(BadRequestError);
+  });
+
+  it('앞 질문이 바꾼 세션 설정은 다음 질문 전에 되돌린다', async () => {
+    const [{ work_mem: before }] = await admin.unsafe('show work_mem');
+    await admin.unsafe("set work_mem = '1GB'");
+    await admin.unsafe('set cpu_tuple_cost = 0');
+    const seen = await admin.begin('read only', async (tx) => {
+      await prepareLedgerTransaction(tx, '10s');
+      return {
+        workMem: (await tx.unsafe('show work_mem'))[0].work_mem as string,
+        tupleCost: (await tx.unsafe('show cpu_tuple_cost'))[0].cpu_tuple_cost as string,
+        timeout: (await tx.unsafe('show statement_timeout'))[0].statement_timeout as string,
+      };
+    });
+    expect(seen).toEqual({ workMem: before, tupleCost: '0.01', timeout: '10s' });
+  });
+
+  it('묶음이 많아도 답은 200개까지다', async () => {
+    const result = await run({ shape: 'bars', group_by: 'id', measures: [{ name: 'n', expr: 'count(*)' }] });
+    expect(result.answer).toHaveLength(3);
+  });
+
   it('명단은 근거 고객 전체다', async () => {
     const list = await runner.list(spec({ grid: { sort: 'total desc, id', columns: [{ name: 'total', label: '누적' }] } }), { bin: null, source });
     expect(list.columns).toEqual(['customer_key', '누적']);
@@ -233,10 +266,13 @@ describeIfDb('LedgerQueryRunner (실 Postgres)', () => {
     expect(list.rows[2]).toEqual([C, 50_000]);
   });
 
-  itIfReader('전용 계정은 권한 밖을 가리키면 400 이다', async () => {
+  itIfReader('전용 계정이 권한 밖을 만나면 400 이 아니라 서버 오류다', async () => {
     const reader = LedgerQueryRunner.forTest({ url: READER_URL as string });
     expect((await reader.run(spec({}), { zoom: 'm', bin: null, source })).total).toBe(3);
-    await expect(reader.run(spec({}), { zoom: 'm', bin: null, source: `${source}_locked` })).rejects.toThrow(/읽을 수 없는/);
+    // 식으로는 다른 곳을 가리킬 수 없으므로, 권한 오류는 «식이 틀렸다» 가 아니라 서버 쪽 문제(뷰 권한이 사라짐)다.
+    const failure = await reader.run(spec({}), { zoom: 'm', bin: null, source: `${source}_locked` }).catch((e: unknown) => e);
+    expect(failure).toBeInstanceOf(Error);
+    expect(failure).not.toBeInstanceOf(BadRequestError);
     await reader.onModuleDestroy();
   });
 });

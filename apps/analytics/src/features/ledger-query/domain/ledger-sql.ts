@@ -24,6 +24,8 @@ export type LedgerRunOptions = {
 const ZOOM_UNIT: Record<LedgerZoom, string> = { y: 'year', q: 'quarter', m: 'month' };
 const SOURCE = /^[a-z_][a-z0-9_]*$/;
 const DEFAULT_SOURCE = 'ledger_lines_v';
+/** 묶음 답의 개수 한도 — 고객마다 다른 값으로 묶어도 답이 수만 개가 되지 않게 한다. */
+const MAX_GROUPS = 200;
 
 class Params {
   readonly values: unknown[] = [];
@@ -111,7 +113,7 @@ export function compileLedgerQuery(spec: LedgerSpec, options: LedgerRunOptions):
   const measureExprs = measures.map((m) => `(${expr(m.expr)})`).join(', ');
   const answer = grouped
     ? `(select coalesce(json_agg(json_build_object('bin', a.bin, 'values', json_build_array(${measureNames})) order by a.bin), '[]'::json)
-        from (select bin, ${named(measures, expr)} from f group by bin) a)`
+        from (select bin, ${named(measures, expr)} from f group by bin order by bin limit ${MAX_GROUPS}) a)`
     : `(select json_build_array(${measureExprs}) from f)`;
 
   const unit = ZOOM_UNIT[options.zoom];

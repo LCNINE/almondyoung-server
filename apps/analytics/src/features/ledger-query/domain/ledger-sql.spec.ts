@@ -46,6 +46,11 @@ describe('compileLedgerQuery', () => {
     expect(compileLedgerQuery(grouped, { ...options, bin: '2024' }).params).toContain('2024');
   });
 
+  it('묶음 답은 200개에서 끊는다', () => {
+    const grouped = spec({ shape: 'bars', group_by: 'id' });
+    expect(compileLedgerQuery(grouped, options).text).toMatch(/group by bin order by bin limit 200/);
+  });
+
   it('줄 원본 이름은 식별자 모양만 받는다', () => {
     expect(() => compileLedgerQuery(spec(), { ...options, source: 'x; drop table y' })).toThrow();
     expect(compileLedgerQuery(spec(), { ...options, source: 'ledger_lines_itest_ab12' }).text).toContain('from ledger_lines_itest_ab12');

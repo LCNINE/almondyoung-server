@@ -7,9 +7,19 @@ import { LEDGER_READER_ROLE, readerRoleStatements } from './reader-role.sql';
  *   npx jest --runInBand --testPathPattern="reader-role.integration"
  *
  * 계정을 만들 수 있는 사용자로 붙어야 한다. 계정 이름이 고정이라 같은 DB 서버에서 병렬로 돌리지 않는다.
+ *
+ * 🔴 이 스펙은 그 DB 서버의 `ledger_reader` 비밀번호를 무작위 값으로 «바꾼다». 계산기가 켜진 서버에서 돌리면
+ *    계산기가 접속하지 못한다 — 그래서 로컬 DB(localhost·127.0.0.1)가 아니면 돌지 않는다.
  */
 const DATABASE_URL = process.env.DATABASE_URL;
-const describeIfDb = DATABASE_URL ? describe : describe.skip;
+const isLocal = (() => {
+  try {
+    return ['localhost', '127.0.0.1', '::1'].includes(new URL(DATABASE_URL ?? '').hostname);
+  } catch {
+    return false;
+  }
+})();
+const describeIfDb = DATABASE_URL && isLocal ? describe : describe.skip;
 
 describeIfDb('ledger_reader 계정 (실 Postgres)', () => {
   jest.setTimeout(60_000);

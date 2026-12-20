@@ -73,7 +73,8 @@ LEDGER_READER_PASSWORD=<값> npx sst shell --stage <stage> -- npx tsx ../../../s
 ```
 
 - 계정에 걸리는 것: 쿼리 10초, 접속 2개, 읽기 전용, 병렬 끔, 임시 파일·작업 메모리 상한. 스크립트는 여러 번 돌려도 같은 상태가 된다(비밀번호를 바꿀 때도 이 스크립트).
-- 마이그가 먼저다 — 뷰가 없으면 3 이 권한을 줄 곳이 없다.
+- 마이그가 먼저다 — 뷰가 없으면 2 가 권한을 줄 곳이 없다.
+- 🔴 **뷰를 바꾸는 마이그를 적용한 뒤에는 2 를 다시 돌린다.** 뷰를 지우고 다시 만들면 전용 계정의 읽기 권한이 사라져 모든 질문이 500 이 된다.
 - 끄려면 Secret 을 빈 값으로 두고 배포한다. 계정까지 없애려면 `drop role ledger_reader`(권한을 먼저 거둔다).
 - 로컬에서는 `LEDGER_READER_DATABASE_URL` 을 `apps/analytics/.env` 에 직접 적는다.
 - 켠 뒤, 그리고 줄 수가 크게 늘었을 때 `LEDGER_READER_DATABASE_URL=… npx tsx scripts/ops/customer-ledger/try-specs.ts` 로 예시 질문들의 견적과 시간을 잰다. 가장 큰 견적이 한도(`LEDGER_MAX_COST`)의 절반을 넘으면 한도를 다시 정한다.
