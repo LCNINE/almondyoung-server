@@ -142,6 +142,7 @@ export const SCREEN_ACCESS: Readonly<Record<string, ScreenAccess>> = {
   '/statistics/profit': any('analytics.finance.read'),
   '/statistics/settings': any('analytics.finance.read'),
   '/statistics/reviews': any('cs.review.read'),
+  '/statistics/ledger': any('analytics.ledger.read'),
 
   // 자사몰·마케팅
   '/mall/marketing/messages': any('messaging.message.read'),

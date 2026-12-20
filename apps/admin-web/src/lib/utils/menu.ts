@@ -728,6 +728,11 @@ const allMenus: MainMenu[] = [
             title: '고객 분석',
             path: '/statistics/insights',
           },
+          {
+            id: 'customer-ledger',
+            title: '고객 장부',
+            path: '/statistics/ledger',
+          },
           { id: 'by-review', title: '리뷰', path: '/statistics/reviews' },
           {
             id: 'statistics-settings',

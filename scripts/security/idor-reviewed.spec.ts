@@ -97,6 +97,36 @@ const IDOR_REVIEWED: Record<string, { verdict: Verdict; evidence: string; predic
     predicate: '@UseGuards(JwtAuthGuard, PermissionGuard)',
     note: '고객·멤버십 전사 집계 — 개별 고객 식별자를 받지 않고 등급/버킷 단위로만 반환. 컨트롤러 클래스에 JwtAuthGuard.',
   },
+  'analytics GET /ledger/examples': {
+    verdict: 'N/A',
+    evidence: 'apps/analytics/src/features/ledger-query/api/ledger-query.controller.ts:15',
+    predicate: '@UseGuards(JwtAuthGuard, PermissionGuard)',
+    note: '고객 장부의 예시 질문 목록 — 코드에 적힌 고정 값이고 고객 데이터가 없다.',
+  },
+  'analytics POST /ledger/matched': {
+    verdict: 'N/A',
+    evidence: 'apps/analytics/src/features/ledger-query/api/ledger-query.controller.ts:15',
+    predicate: '@UseGuards(JwtAuthGuard, PermissionGuard)',
+    note: '관리자 고객 장부 — 명세의 상품 이름 패턴에 걸린 상품 이름·금액·고객 수. 고객 식별자를 받지도 돌려주지도 않는다.',
+  },
+  'analytics POST /ledger/cell': {
+    verdict: 'N/A',
+    evidence: 'apps/analytics/src/features/ledger-query/api/ledger-query.controller.ts:15',
+    predicate: '@UseGuards(JwtAuthGuard, PermissionGuard)',
+    note: '관리자 고객 장부의 격자 칸 내역 — 본문의 고객 키는 코드이고 전 고객을 보는 것이 기능이다(고객 역할은 analytics.ledger.read 를 갖지 않는다). 응답은 상품 이름·금액·수량뿐이다.',
+  },
+  'analytics POST /ledger/run': {
+    verdict: 'N/A',
+    evidence: 'apps/analytics/src/features/ledger-query/api/ledger-query.controller.ts:15',
+    predicate: '@UseGuards(JwtAuthGuard, PermissionGuard)',
+    note: '관리자 고객 장부 질의 — 전 고객의 주문 줄을 집계하는 것이 기능이다(고객 역할은 analytics.ledger.read 를 갖지 않는다). 본문은 대상 식별자가 아니라 집계 명세이고, 응답의 고객은 코드나 회원 id 뿐이라 이름·연락처가 없다. 읽는 곳은 뷰 하나로 고정이다(전용 읽기 계정).',
+  },
+  'analytics POST /ledger/list': {
+    verdict: 'N/A',
+    evidence: 'apps/analytics/src/features/ledger-query/api/ledger-query.controller.ts:15',
+    predicate: '@UseGuards(JwtAuthGuard, PermissionGuard)',
+    note: '관리자 고객 장부 질의의 명단 — /ledger/run 과 같은 명세의 근거 고객 전체. 고객은 코드나 회원 id 뿐이다.',
+  },
   'analytics GET /customer-purchases': {
     verdict: 'N/A',
     evidence: 'apps/analytics/src/features/customer-purchases/api/customer-purchases.controller.ts:26',
@@ -1876,15 +1906,15 @@ const keyOf = (r: AuditRow): string => `${r.app} ${r.verb} ${r.route}`;
 describe('IDOR 검사 대상 집합', () => {
   it('감사 스크립트가 idorTarget 을 내보낸다', () => {
     const targets = runAudit().filter((r) => r.idorTarget);
-    expect(targets).toHaveLength(305);
+    expect(targets).toHaveLength(310);
   });
 
   // search 와 analytics 가 둘 다 `GET /health` 이고, user-service 와 file-service 가 둘 다
   // `POST /files/upload` 다. `<VERB> <route>` 로 키를 만들면 그만큼 뭉개지고 스냅샷이 조용히 잃는다.
   it('키에 app 이 들어가야 충돌하지 않는다', () => {
     const targets = runAudit().filter((r) => r.idorTarget);
-    expect(new Set(targets.map(keyOf)).size).toBe(305);
-    expect(new Set(targets.map((r) => `${r.verb} ${r.route}`)).size).toBe(303);
+    expect(new Set(targets.map(keyOf)).size).toBe(310);
+    expect(new Set(targets.map((r) => `${r.verb} ${r.route}`)).size).toBe(308);
   });
 
   it('감사 스크립트의 대상 집합과 명단이 정확히 일치한다', () => {
