@@ -257,11 +257,14 @@ export function StatisticsShell({
   children,
   filterOptions,
   hideFilter,
+  hideCompanyRevenue,
 }: {
   children: ReactNode;
   filterOptions?: StatisticsFilterOptions;
   /** 종합 탭처럼 고정 기준(오늘·최근 7일·최근 30일)으로 보는 화면은 기간 필터를 숨긴다 */
   hideFilter?: boolean;
+  /** 회사 매출과 상관없는 화면(고객 장부)은 매출 카드를 숨긴다 */
+  hideCompanyRevenue?: boolean;
 }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -307,7 +310,7 @@ export function StatisticsShell({
         <div className="mb-4" />
       )}
       {hideFilter ? null : <StatisticsFilter options={options} />}
-      <CompanyRevenueCard />
+      {hideCompanyRevenue ? null : <CompanyRevenueCard />}
       {children}
     </Container>
   );

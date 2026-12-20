@@ -60,7 +60,7 @@ export default function CustomerLedgerTemplate() {
   const message = failed.isError ? screenMessage(failed.error) : null;
 
   return (
-    <StatisticsShell hideFilter>
+    <StatisticsShell hideFilter hideCompanyRevenue>
       <div className="space-y-4">
         <Card className="border border-gray-200 bg-white py-0 shadow-sm">
           <CardContent className="space-y-5 p-5">
