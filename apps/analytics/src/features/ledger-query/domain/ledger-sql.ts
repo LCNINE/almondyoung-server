@@ -1,0 +1,145 @@
+import type { LedgerNamed, LedgerSpec } from './ledger-spec';
+
+/**
+ * 명세 → 쿼리 하나. 결과는 한 줄·한 칸(`result json`): `{ answer, total, rows, cells, trend }`.
+ *
+ * 식(expr)은 `parseLedgerSpec` 을 지난 것만 받는다 — 여기서는 다시 검사하지 않고 정해진 자리에 끼운다.
+ * 밖에서 온 «값»(상품 패턴·오늘·고른 묶음·줄 수 한도)은 전부 바인드 변수로 간다.
+ *
+ * 단계(CTE 이름 고정): l(줄) → [p0 → p](기간별) → e(고객별 값) → d0..(파생) → f0(거르기) → f1(순위)
+ *   → f(순위로 거르기 + 묶음) → ev(근거 고객) → top(근거 중 위 N)
+ */
+export type LedgerZoom = 'y' | 'q' | 'm';
+
+export type LedgerRunOptions = {
+  today: string;
+  zoom: LedgerZoom;
+  bin: number | string | null;
+  limit: number;
+  /** 줄 원본. 기본 `ledger_lines_v`. 테스트만 바꾼다. */
+  source?: string;
+};
+
+const ZOOM_UNIT: Record<LedgerZoom, string> = { y: 'year', q: 'quarter', m: 'month' };
+const SOURCE = /^[a-z_][a-z0-9_]*$/;
+const DEFAULT_SOURCE = 'ledger_lines_v';
+
+class Params {
+  readonly values: unknown[] = [];
+
+  add(value: unknown, cast: string): string {
+    this.values.push(value);
+    return '$' + String(this.values.length) + '::' + cast;
+  }
+}
+
+type Expr = (raw: string) => string;
+
+function named(items: readonly LedgerNamed[], expr: Expr): string {
+  return items.map((item) => `(${expr(item.expr)}) as ${item.name}`).join(', ');
+}
+
+function baseCtes(spec: LedgerSpec, today: string, source: string | undefined, params: Params): { ctes: string[]; expr: Expr } {
+  const from = source ?? DEFAULT_SOURCE;
+  if (!SOURCE.test(from)) throw new Error(`줄 원본 이름이 식별자 모양이 아니다: ${from}`);
+  const todayParam = params.add(today, 'date');
+  const expr: Expr = (raw) => raw.replaceAll('{today}', todayParam);
+
+  let match = 'true';
+  if (spec.product_pattern !== undefined) {
+    match = `(product_name ~* ${params.add(spec.product_pattern, 'text')}`;
+    if (spec.product_exclude !== undefined) match += ` and product_name !~* ${params.add(spec.product_exclude, 'text')}`;
+    match += ')';
+  }
+
+  // l 은 여러 번 읽히지만 통째로 실체화하면 수십만 줄을 매번 복사한다 — 읽을 때마다 뷰를 훑게 둔다.
+  const ctes = [`l as not materialized (select *, ${match} as is_match from ${from} where (${expr(spec.lines_where ?? 'true')}))`];
+  if (spec.per_period) {
+    const unit = spec.per_period.unit;
+    ctes.push(
+      `p0 as (select customer_key as id, date_trunc('${unit}', ordered_on)::date as t, ${named(spec.per_period.values, expr)} from l group by 1, 2)`,
+    );
+    const windows = spec.per_period.windows?.length ? `, ${named(spec.per_period.windows, expr)}` : '';
+    ctes.push(`p as (select *${windows} from p0)`);
+    ctes.push(`e as (select id, ${named(spec.values, expr)} from p group by id)`);
+  } else {
+    ctes.push(`e as (select customer_key as id, ${named(spec.values, expr)} from l group by 1)`);
+  }
+  let prev = 'e';
+  (spec.derived ?? []).forEach((item, i) => {
+    ctes.push(`d${i} as (select *, (${expr(item.expr)}) as ${item.name} from ${prev})`);
+    prev = `d${i}`;
+  });
+  ctes.push(`f0 as (select * from ${prev} where (${expr(spec.filter ?? 'true')}))`);
+  const rank = spec.rank?.length ? `, ${named(spec.rank, expr)}` : '';
+  ctes.push(`f1 as (select *${rank} from f0)`);
+
+  let bin = 'null::int';
+  if (spec.bins) {
+    const on = expr(spec.bins.on);
+    const cases = spec.bins.edges.map((edge, i) => `when (${on}) < ${edge} then ${i}`).join(' ');
+    bin = `case ${cases} else ${spec.bins.edges.length} end`;
+  } else if (spec.group_by !== undefined) {
+    bin = `(${expr(spec.group_by)})::text`;
+  }
+  ctes.push(`f as materialized (select *, ${bin} as bin from f1 where (${expr(spec.rank_filter ?? 'true')}))`);
+  return { ctes, expr };
+}
+
+function evidenceCte(spec: LedgerSpec, bin: number | string | null, params: Params, expr: Expr): string {
+  const grouped = spec.bins !== undefined || spec.group_by !== undefined;
+  const chosen = bin !== null && grouped ? ` and bin = ${params.add(bin, spec.bins ? 'int' : 'text')}` : '';
+  return `ev as (select * from f where (${expr(spec.focus ?? 'true')})${chosen})`;
+}
+
+export function compileLedgerQuery(spec: LedgerSpec, options: LedgerRunOptions): { text: string; params: unknown[] } {
+  const params = new Params();
+  const { ctes, expr } = baseCtes(spec, options.today, options.source, params);
+  const sort = expr(spec.grid?.sort ?? 'id');
+  ctes.push(evidenceCte(spec, options.bin, params, expr));
+  ctes.push(`top as (select * from ev order by ${sort} limit ${params.add(options.limit, 'int')})`);
+
+  const measures = spec.measures ?? [{ name: 'n', expr: 'count(*)' }];
+  const grouped = spec.bins !== undefined || spec.group_by !== undefined;
+  const measureNames = measures.map((m) => `a.${m.name}`).join(', ');
+  const measureExprs = measures.map((m) => `(${expr(m.expr)})`).join(', ');
+  const answer = grouped
+    ? `(select coalesce(json_agg(json_build_object('bin', a.bin, 'values', json_build_array(${measureNames})) order by a.bin), '[]'::json)
+        from (select bin, ${named(measures, expr)} from f group by bin) a)`
+    : `(select json_build_array(${measureExprs}) from f)`;
+
+  const unit = ZOOM_UNIT[options.zoom];
+  const cols = (spec.grid?.columns ?? []).map((column) => `top.${column.name}`).join(', ');
+  const cellValue = spec.grid?.match_only ? 'coalesce(sum(x.amount) filter (where x.is_match), 0)' : 'sum(x.amount)';
+  let trendValue = cellValue;
+  if (spec.trend?.value === 'customers') trendValue = 'count(distinct x.customer_key)';
+  if (spec.trend?.value === 'orders') trendValue = 'count(distinct x.order_key)';
+
+  const text = `with ${ctes.join(',\n')}
+select json_build_object(
+  'answer', ${answer},
+  'total', (select count(*) from ev),
+  'rows', (select coalesce(json_agg(json_build_object('key', top.id, 'cols', json_build_array(${cols})) order by ${sort}), '[]'::json) from top),
+  'cells', (select coalesce(json_agg(json_build_array(c.id, c.t, c.v)), '[]'::json)
+            from (select x.customer_key as id, date_trunc('${unit}', x.ordered_on)::date as t, ${cellValue} as v
+                  from l x join top on top.id = x.customer_key group by 1, 2) c where c.v <> 0),
+  'trend', (select coalesce(json_agg(json_build_array(q.t, q.v) order by q.t), '[]'::json)
+            from (select date_trunc('${unit}', x.ordered_on)::date as t, ${trendValue} as v
+                  from l x join ev on ev.id = x.customer_key group by 1) q)
+) as result`;
+  return { text, params: params.values };
+}
+
+export function compileLedgerList(
+  spec: LedgerSpec,
+  options: { today: string; bin: number | string | null; limit: number; source?: string },
+): { text: string; params: unknown[] } {
+  const params = new Params();
+  const { ctes, expr } = baseCtes(spec, options.today, options.source, params);
+  ctes.push(evidenceCte(spec, options.bin, params, expr));
+  const cols = (spec.grid?.columns ?? []).map((column) => `, ${column.name}`).join('');
+  const sort = expr(spec.grid?.sort ?? 'id');
+  const text = `with ${ctes.join(',\n')}
+select id as customer_key${cols} from ev order by ${sort} limit ${params.add(options.limit, 'int')}`;
+  return { text, params: params.values };
+}
