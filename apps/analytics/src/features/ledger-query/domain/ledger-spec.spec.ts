@@ -85,7 +85,29 @@ describe('parseLedgerSpec', () => {
     ['닫는 괄호로 칸을 벗어남', 'amount) + (1'],
     ['짝 없는 따옴표', "sum(amount) || 'x"],
     ['글자 앞머리가 붙은 따옴표', "sum(amount) || E'x'"],
+    // 단마다 겹치면 값 하나가 몇 배씩 커지는 것 — 값 하나의 크기는 시간 제한도 견적도 못 막는다.
+    ['글자를 부풀리는 바꾸기', "max(replace(product_name, 'a', 'aaaaaaaa'))"],
+    ['글자 이어 붙이기', 'max(product_name) || max(product_name)'],
+    ['괄호 안의 묶음 값', 'count(distinct (customer_key, customer_key))'],
+    ['이름 붙인 묶음 값', 'max(row(amount, amount)::text)'],
+    ['칸 전체가 묶음 값', 'sum(amount), sum(amount)'],
+    ['값을 담은 배열', 'max(array[product_name, product_name]::text)'],
   ])('식에 %s 가 있으면 거절한다', (_name, expr) => rejects(withExpr(expr)));
+
+  it('앞 단의 값을 겹쳐 담는 derived 는 거절한다', () => {
+    for (const expr of ['(total, total)', 'array[total, total]', '(total, total)::text', 'case when true then (total, total) end']) {
+      rejects({ ...base, derived: [{ name: 'twice', expr }] });
+    }
+  });
+
+  it.each([
+    ['함수의 인자', 'coalesce(sum(amount), 0)'],
+    ['in 목록', "count(*) filter (where channel in ('market', 'legacy-mall'))"],
+    ['창의 묶기·차례 목록', 'min(t) over (partition by id, bin order by t, id)'],
+    ['자릿수', 'sum(amount)::numeric(12, 2)'],
+    ['글자만 든 배열', "count(*) filter (where product_name ilike any(array['%니%', '%유%']))"],
+    ['정규식 안의 세로줄', "count(*) filter (where product_name ~* 'a|b')"],
+  ])('쉼표·대괄호라도 %s 은 받는다', (_name, expr) => expect(() => parseLedgerSpec(withExpr(expr))).not.toThrow());
 
   it('짝 안 맞는 따옴표 둘로 칸 사이를 이어 붙일 수 없다', () => {
     rejects({

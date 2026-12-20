@@ -312,6 +312,14 @@ describeIfDb('LedgerQueryRunner (실 Postgres)', () => {
       expect(got.amount).toBe(expected);
     });
 
+    it('분기 단위는 그 분기의 석 달이다 — 격자의 분기 칸과 같은 금액', async () => {
+      const quarterly = await run({ filter: 'total > 1000000', product_pattern: '글루' }, { zoom: 'q' });
+      expect(quarterly.cells.length).toBeGreaterThan(0);
+      for (const [key, period, amount] of quarterly.cells) {
+        expect((await runner.cell({ key, period, zoom: 'q', source })).amount).toBe(amount);
+      }
+    });
+
     it('없는 고객·따옴표 든 키는 빈 답이다', async () => {
       const empty = { count: 0, amount: 0, items: [] };
       expect(await runner.cell({ key: 'C-NOBODY', period: '2026-01-01', zoom: 'm', source })).toEqual(empty);

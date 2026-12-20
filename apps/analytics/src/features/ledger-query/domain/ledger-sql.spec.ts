@@ -82,7 +82,8 @@ describe('compileLedgerMatched · compileLedgerCell', () => {
   it('칸 내역은 고정 글이고 키·기간은 변수다', () => {
     const { text, params } = compileLedgerCell({ key: "k'1", period: '2026-03-01', zoom: 'q', limit: 8 });
     expect(text).not.toContain("k'1");
-    expect(text).toContain("interval '1 quarter'");
+    // interval 은 quarter 를 단위로 받지 않는다(date_trunc 만 받는다).
+    expect(text).toContain("interval '3 months'");
     expect(params).toEqual(["k'1", '2026-03-01', 8]);
     expect(() => compileLedgerCell({ key: 'k', period: '2026-03-01', zoom: 'm', limit: 8, source: 'x y' })).toThrow();
   });

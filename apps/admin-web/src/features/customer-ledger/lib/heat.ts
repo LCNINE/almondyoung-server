@@ -7,7 +7,8 @@ export function heatScale(
   amounts: readonly number[]
 ): (amount: number) => HeatLevel {
   const sorted = [...amounts].sort((a, b) => a - b);
-  const cap = sorted[Math.ceil(sorted.length * 0.98) - 1] ?? 0;
+  // 내림이라 칸이 적어도 가장 큰 값 하나는 잘린다.
+  const cap = sorted[Math.floor((sorted.length - 1) * 0.98)] ?? 0;
   return (amount) => {
     if (cap <= 0 || amount <= 0) return 0;
     const level = Math.floor(Math.sqrt(amount / cap) * LEVELS.length);

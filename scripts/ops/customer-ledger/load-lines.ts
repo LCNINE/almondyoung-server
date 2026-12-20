@@ -14,7 +14,7 @@
  */
 import { readFileSync } from 'fs';
 import postgres from 'postgres';
-import { recomputeOrderFacts } from './order-facts';
+import { insertFreshLines } from './insert-lines';
 import { parseLedgerCsv, planInsert, type LedgerLine, type StoredLine } from './ledger-line-rules';
 
 const APPLY = process.argv.includes('--apply');
@@ -89,25 +89,8 @@ async function main(): Promise<void> {
       console.log('조회만 했다. 실으려면 --apply');
       return;
     }
-    let inserted = 0;
-    for (const part of chunks(fresh)) {
-      const rows = part.map((line) => ({
-        source_line_no: line.sourceLineNo,
-        customer_code: line.customerCode,
-        order_no: line.orderNo,
-        channel: line.channel,
-        ordered_on: line.orderedOn,
-        product_name: line.productName,
-        qty: line.qty,
-        amount: line.amount,
-      }));
-      const result = await sql`insert into ledger_import_lines ${sql(rows)} on conflict (source_line_no) do nothing`;
-      inserted += result.count;
-    }
-    // 넣은 줄이 속한 주문의 «주문 전체 금액»·«첫 줄 표시» 를 다시 적는다(같은 주문에 줄이 더해졌을 수 있다).
-    const touched = new Map(fresh.map((line) => [`${line.channel}\u0000${line.orderNo}`, { channel: line.channel, orderNo: line.orderNo }]));
-    await recomputeOrderFacts(sql, [...touched.values()]);
-    console.log(`다시 계산한 주문 ${touched.size.toLocaleString()}`);
+    const { inserted, orders } = await insertFreshLines(sql, fresh);
+    console.log(`다시 계산한 주문 ${orders.toLocaleString()}`);
     const [{ total }] = await sql<{ total: string }[]>`select count(*)::text as total from ledger_import_lines`;
     const [{ customers }] = await sql<{ customers: string }[]>`select count(distinct customer_key)::text as customers from ledger_lines_v`;
     console.log(`넣은 줄 ${inserted.toLocaleString()} · 표 전체 ${Number(total).toLocaleString()}줄 · 뷰의 고객 ${Number(customers).toLocaleString()}명`);

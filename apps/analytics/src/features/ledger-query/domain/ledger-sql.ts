@@ -22,6 +22,8 @@ export type LedgerRunOptions = {
 };
 
 const ZOOM_UNIT: Record<LedgerZoom, string> = { y: 'year', q: 'quarter', m: 'month' };
+/** 기간 하나의 길이. `interval` 은 date_trunc 와 달리 quarter 를 단위로 받지 않는다. */
+const ZOOM_LENGTH: Record<LedgerZoom, string> = { y: '1 year', q: '3 months', m: '1 month' };
 const SOURCE = /^[a-z_][a-z0-9_]*$/;
 const DEFAULT_SOURCE = 'ledger_lines_v';
 /** 묶음 답의 개수 한도 — 고객마다 다른 값으로 묶어도 답이 수만 개가 되지 않게 한다. */
@@ -189,11 +191,10 @@ export function compileLedgerCell(options: { key: string; period: string; zoom: 
   const params = new Params();
   const key = params.add(options.key, 'text');
   const period = params.add(options.period, 'date');
-  const unit = ZOOM_UNIT[options.zoom];
   const text = `with m as materialized (
   select product_name as name, sum(amount)::bigint as amount, sum(qty)::int as qty
   from ${from}
-  where customer_key = ${key} and ordered_on >= ${period} and ordered_on < ${period} + interval '1 ${unit}'
+  where customer_key = ${key} and ordered_on >= ${period} and ordered_on < ${period} + interval '${ZOOM_LENGTH[options.zoom]}'
   group by 1)
 select json_build_object(
   'count', (select count(*) from m),

@@ -115,7 +115,7 @@ export function parseLedgerSpec(input: unknown): LedgerSpec {
   check(spec.group_by, 'group_by');
   checkAll(spec.measures, 'measures');
   check(spec.focus, 'focus');
-  check(spec.grid?.sort, 'grid.sort');
+  if (spec.grid?.sort !== undefined) assertSafeExpr(spec.grid.sort, 'grid.sort', names, { list: true });
 
   if (spec.bins && spec.group_by !== undefined) fail('bins', 'bins 와 group_by 는 함께 쓸 수 없습니다');
   if (spec.shape === 'bars' && !spec.bins && spec.group_by === undefined) fail('shape', 'bars 는 bins 나 group_by 가 있어야 합니다');
