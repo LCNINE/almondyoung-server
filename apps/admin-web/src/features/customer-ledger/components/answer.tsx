@@ -19,7 +19,12 @@ import { SERIES_COLORS } from '@/features/statistics/shared';
 import { cn } from '@/lib/utils/ui';
 import { answerModel, type AnswerModel } from '../lib/answer-model';
 import { formatScalar, won } from '../lib/format';
-import { gridRange, periodTitle, periodsBetween } from '../lib/periods';
+import {
+  gridRange,
+  periodTitle,
+  periodsBetween,
+  yearTicks,
+} from '../lib/periods';
 
 type ModelOf<K extends AnswerModel['kind']> = Extract<AnswerModel, { kind: K }>;
 
@@ -131,12 +136,6 @@ function TrendAnswer({
   }, [result, zoom, points]);
   if (data.length === 0)
     return <p className="text-sm text-gray-500">조건에 맞는 고객이 없습니다</p>;
-  const names = new Map(
-    data.map((period) => [
-      period.key,
-      zoom === 'y' || !period.startsYear ? period.label : String(period.year),
-    ])
-  );
   return (
     <div className="h-64">
       <ResponsiveContainer width="100%" height="100%">
@@ -144,7 +143,9 @@ function TrendAnswer({
           <CartesianGrid vertical={false} stroke="#e5e7eb" />
           <XAxis
             dataKey="key"
-            tickFormatter={(key: string) => names.get(key) ?? key}
+            ticks={yearTicks(data)}
+            interval={0}
+            tickFormatter={(key: string) => key.slice(0, 4)}
             tick={{ fontSize: 12 }}
             tickLine={false}
           />

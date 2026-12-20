@@ -12,6 +12,9 @@ export interface LedgerPeriod {
   startsYear: boolean;
 }
 
+/** 해 이름 둘이 겹치지 않으려면 떨어져야 하는 칸 수. */
+const MIN_TICK_GAP = 4;
+
 const MONTHS: Record<LedgerZoom, number> = { y: 12, q: 3, m: 1 };
 
 /** 날짜가 든 기간의 시작 달을 0년 1월부터 센 달 수로. */
@@ -67,4 +70,15 @@ export function periodTitle(key: string, zoom: LedgerZoom): string {
   if (zoom === 'y') return year;
   if (zoom === 'q') return `${year} ${(month - 1) / 3 + 1}분기`;
   return `${year} ${month}월`;
+}
+
+/** 추이 축의 눈금(기간 시작일) — 해가 시작하는 칸. 첫 칸이 다음 해에 바짝 붙어 글자가 겹치면 첫 칸은 뺀다. */
+export function yearTicks(periods: readonly LedgerPeriod[]): string[] {
+  const starts = periods.flatMap((period, i) => (period.startsYear ? [i] : []));
+  const crowded =
+    periods[0] !== undefined &&
+    !periods[0].key.endsWith('-01-01') &&
+    starts.length > 1 &&
+    starts[1] < MIN_TICK_GAP;
+  return (crowded ? starts.slice(1) : starts).map((i) => periods[i].key);
 }

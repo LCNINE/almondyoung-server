@@ -1,6 +1,16 @@
 import { isCustomError } from '@/lib/api/customError';
 import type { LedgerRun } from '@/lib/services/analytics/ledger';
 
+/** 계산기가 꺼져 있을 때 서버가 주는 문구(ledger-query.runner.ts). 다른 503(서버가 막 떴을 때 등)과 이것으로 가른다. */
+const SERVER_OFF = '고객 장부 질의가 켜져 있지 않습니다';
+
+function serverText(error: unknown): unknown {
+  const body: unknown = isCustomError(error) ? error.response : undefined;
+  return typeof body === 'object' && body !== null && 'message' in body
+    ? body.message
+    : undefined;
+}
+
 /** 오류를 화면의 한 줄로. null 이면 띄우지 않는다. */
 export function screenMessage(error: unknown): string | null {
   const status = isCustomError(error) ? error.statusCode : null;
@@ -9,7 +19,8 @@ export function screenMessage(error: unknown): string | null {
   if (status === 400 && isCustomError(error)) return error.message;
   if (status === 429)
     return '다른 질문을 계산하고 있습니다. 잠시 뒤 다시 눌러 주세요';
-  if (status === 503) return '고객 장부 질의가 꺼져 있습니다';
+  if (status === 503 && serverText(error) === SERVER_OFF)
+    return '고객 장부 질의가 꺼져 있습니다';
   return '답을 가져오지 못했습니다';
 }
 

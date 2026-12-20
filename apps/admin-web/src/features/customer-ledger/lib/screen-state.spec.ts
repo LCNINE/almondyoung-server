@@ -18,8 +18,23 @@ describe('screenMessage', () => {
     );
   });
 
-  it('503 은 기능이 꺼져 있다는 뜻이다', () => {
-    expect(screenMessage(error(503))).toBe('고객 장부 질의가 꺼져 있습니다');
+  it('서버가 꺼져 있다고 한 503 은 기능이 꺼져 있다는 뜻이다', () => {
+    const off = new CustomError({
+      message: '요청을 처리하지 못했습니다',
+      statusCode: 503,
+      response: { message: '고객 장부 질의가 켜져 있지 않습니다' },
+    });
+    expect(screenMessage(off)).toBe('고객 장부 질의가 꺼져 있습니다');
+  });
+
+  it('그 밖의 503 은 꺼졌다고 하지 않는다 — 서버가 막 떠서 권한을 아직 못 읽었을 때도 503 이다', () => {
+    const starting = new CustomError({
+      message: '요청을 처리하지 못했습니다',
+      statusCode: 503,
+      response: { message: 'Permission data is not loaded yet' },
+    });
+    expect(screenMessage(starting)).toBe('답을 가져오지 못했습니다');
+    expect(screenMessage(error(503))).toBe('답을 가져오지 못했습니다');
   });
 
   it('403 은 공용 권한 안내가 처리한다', () => {

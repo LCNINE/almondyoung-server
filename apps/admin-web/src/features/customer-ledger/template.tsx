@@ -62,7 +62,7 @@ export default function CustomerLedgerTemplate() {
   return (
     <StatisticsShell hideFilter>
       <div className="space-y-4">
-        <Card className="border border-gray-200 bg-white shadow-sm">
+        <Card className="border border-gray-200 bg-white py-0 shadow-sm">
           <CardContent className="space-y-5 p-5">
             {example && examples.data ? (
               <>
@@ -98,7 +98,7 @@ export default function CustomerLedgerTemplate() {
             )}
             aria-busy={query.isFetching}
           >
-            <Card className="border border-gray-200 bg-white shadow-sm">
+            <Card className="border border-gray-200 bg-white py-0 shadow-sm">
               <CardContent className="p-5">
                 <Answer
                   spec={example.spec}
@@ -108,7 +108,7 @@ export default function CustomerLedgerTemplate() {
                 />
               </CardContent>
             </Card>
-            <Card className="border border-gray-200 bg-white shadow-sm">
+            <Card className="border border-gray-200 bg-white py-0 shadow-sm">
               <CardContent className="p-5">
                 <EvidenceGrid
                   key={example.id}

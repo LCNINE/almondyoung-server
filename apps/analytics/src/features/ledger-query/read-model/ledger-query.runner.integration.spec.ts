@@ -108,8 +108,8 @@ describeIfDb('LedgerQueryRunner (실 Postgres)', () => {
   it('묶음: 누적 금액 구간별 고객 수 — 빈 구간은 없다', async () => {
     const result = await run(byTotal);
     expect(result.answer).toEqual([
-      { bin: 0, label: '100000 미만', values: [1] },
-      { bin: 2, label: '1000000 이상', values: [2] },
+      { bin: 0, label: '10만 미만', values: [1] },
+      { bin: 2, label: '100만 이상', values: [2] },
     ]);
     expect(result.total).toBe(3);
   });

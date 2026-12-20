@@ -37,7 +37,7 @@ const ZOOMS: { value: LedgerZoom; label: string }[] = [
   { value: 'm', label: '월' },
 ];
 
-const KEY_WIDTH = 150;
+const KEY_WIDTH = 170;
 const VALUE_WIDTH = 110;
 const PERIOD_WIDTH: Record<LedgerZoom, number> = { y: 84, q: 68, m: 22 };
 const HOVER_DELAY_MS = 150;

@@ -83,8 +83,15 @@ function todayInSeoul(): string {
   return new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
 
+/** 구간 경계를 읽기 쉽게: 만으로 떨어지면 «10만», 아니면 천 단위 쉼표. */
+function edgeText(edge: number): string {
+  const text = (value: number) => value.toLocaleString('en-US', { maximumFractionDigits: 10 });
+  return edge !== 0 && edge % 10_000 === 0 ? `${text(edge / 10_000)}만` : text(edge);
+}
+
 function binLabels(edges: readonly number[]): string[] {
-  return [`${edges[0]} 미만`, ...edges.slice(0, -1).map((edge, i) => `${edge} ~ ${edges[i + 1]}`), `${edges[edges.length - 1]} 이상`];
+  const texts = edges.map(edgeText);
+  return [`${texts[0]} 미만`, ...texts.slice(0, -1).map((text, i) => `${text} ~ ${texts[i + 1]}`), `${texts[texts.length - 1]} 이상`];
 }
 
 /**

@@ -1,4 +1,4 @@
-import { gridRange, periodTitle, periodsBetween } from './periods';
+import { gridRange, periodTitle, periodsBetween, yearTicks } from './periods';
 
 describe('periodsBetween', () => {
   const keys = (first: string, last: string, zoom: 'y' | 'q' | 'm') =>
@@ -81,5 +81,37 @@ describe('periodTitle', () => {
     expect(periodTitle('2026-03-01', 'm')).toBe('2026년 3월');
     expect(periodTitle('2026-10-01', 'q')).toBe('2026년 4분기');
     expect(periodTitle('2026-01-01', 'y')).toBe('2026년');
+  });
+});
+
+describe('yearTicks', () => {
+  const ticks = (first: string, last: string, zoom: 'y' | 'q' | 'm') =>
+    yearTicks(periodsBetween(first, last, zoom));
+
+  it('해가 시작하는 칸에만 눈금을 둔다 — 달마다 두면 좁을 때 해 이름이 건너뛰어진다', () => {
+    expect(ticks('2024-03-01', '2026-02-01', 'm')).toEqual([
+      '2024-03-01',
+      '2025-01-01',
+      '2026-01-01',
+    ]);
+  });
+
+  it('첫 칸이 다음 해에 바짝 붙으면 첫 칸의 눈금을 뺀다 — 글자가 겹친다', () => {
+    expect(ticks('2021-12-01', '2023-01-01', 'm')).toEqual([
+      '2022-01-01',
+      '2023-01-01',
+    ]);
+  });
+
+  it('한 해뿐이면 첫 칸이 눈금이다', () => {
+    expect(ticks('2026-11-01', '2026-12-01', 'm')).toEqual(['2026-11-01']);
+  });
+
+  it('연 단위는 해마다 눈금이다', () => {
+    expect(ticks('2024-03-01', '2026-02-01', 'y')).toEqual([
+      '2024-01-01',
+      '2025-01-01',
+      '2026-01-01',
+    ]);
   });
 });
