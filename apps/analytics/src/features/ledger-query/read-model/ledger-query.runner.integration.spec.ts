@@ -59,12 +59,15 @@ describeIfDb('LedgerQueryRunner (실 Postgres)', () => {
     add(C, 3, 50_000, '테이프 T');
     await admin`insert into ledger_import_lines ${admin(lines)}`;
     await admin.unsafe(`create view ${source} as select * from ledger_lines_v where customer_key in ('${A}', '${B}', '${C}')`);
+    // 같은 모양이지만 전용 계정에 권한을 주지 않은 뷰 — 권한 밖을 가리켰을 때를 본다.
+    await admin.unsafe(`create view ${source}_locked as select * from ${source}`);
     if (READER_URL) await admin.unsafe(`grant select on ${source} to ledger_reader`);
     runner = LedgerQueryRunner.forTest({ url: DATABASE_URL as string });
   });
 
   afterAll(async () => {
     await runner.onModuleDestroy();
+    await admin.unsafe(`drop view if exists ${source}_locked`);
     await admin.unsafe(`drop view if exists ${source}`);
     await admin`delete from ledger_import_lines where source_line_no like ${`${tag}-%`}`;
     await admin.end();
@@ -227,7 +230,7 @@ describeIfDb('LedgerQueryRunner (실 Postgres)', () => {
   itIfReader('전용 계정은 권한 밖을 가리키면 400 이다', async () => {
     const reader = LedgerQueryRunner.forTest({ url: READER_URL as string });
     expect((await reader.run(spec({}), { zoom: 'm', bin: null, source })).total).toBe(3);
-    await expect(reader.run(spec({}), { zoom: 'm', bin: null, source: 'ledger_import_lines' })).rejects.toThrow(/읽을 수 없는/);
+    await expect(reader.run(spec({}), { zoom: 'm', bin: null, source: `${source}_locked` })).rejects.toThrow(/읽을 수 없는/);
     await reader.onModuleDestroy();
   });
 });

@@ -57,6 +57,26 @@ ANALYTICS_DATABASE_URL=… npx tsx scripts/ops/customer-ledger/load-lines.ts <li
 - 레포·서버·공유 폴더에 두지 않는다. 사본 하나를 따로 보관한다.
 - 유출되면 그대로 개인정보 유출이다.
 
+## 계산기 켜는 법
+
+계산기(`POST /ledger/run`)는 앱의 DB 계정이 아니라 **뷰 `ledger_lines_v` 하나만 읽는 계정**(`ledger_reader`)으로 따로 붙는다. 접속 정보가 없으면 꺼진 채로 뜬다(503).
+
+```bash
+# 1. 비밀번호를 정해 Secret 에 넣는다 (16자 이상, 사람이 직접)
+npx sst secret set LedgerReaderDbPassword <값> --stage <stage>
+
+# 2. 같은 값으로 계정을 만든다 (터널을 띄우고 deployments/lcnine/services 에서)
+LEDGER_READER_PASSWORD=<값> npx sst shell --stage <stage> -- npx tsx ../../../scripts/ops/customer-ledger/create-reader-role.ts          # 무엇을 할지만
+LEDGER_READER_PASSWORD=<값> npx sst shell --stage <stage> -- npx tsx ../../../scripts/ops/customer-ledger/create-reader-role.ts --apply
+
+# 3. 배포한다 — analytics 가 LEDGER_READER_DATABASE_URL 을 받는다
+```
+
+- 계정에 걸리는 것: 쿼리 10초, 접속 2개, 읽기 전용, 병렬 끔, 임시 파일·작업 메모리 상한. 스크립트는 여러 번 돌려도 같은 상태가 된다(비밀번호를 바꿀 때도 이 스크립트).
+- 마이그가 먼저다 — 뷰가 없으면 3 이 권한을 줄 곳이 없다.
+- 끄려면 Secret 을 빈 값으로 두고 배포한다. 계정까지 없애려면 `drop role ledger_reader`(권한을 먼저 거둔다).
+- 로컬에서는 `LEDGER_READER_DATABASE_URL` 을 `apps/analytics/.env` 에 직접 적는다.
+
 ## 배포
 
 스키마 변경은 추가뿐이다(`ledger_import_lines`, `ledger_customer_links`, 뷰 `ledger_lines_v`). `migrate → deploy`. 앱 코드는 이 단계에서 바뀌지 않는다.

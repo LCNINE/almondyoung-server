@@ -103,6 +103,9 @@ export function setup(infra: SharedInfra) {
   // 와우프레스 자동 발주(core print-order). 값은 `sst secret set` 으로 직접 넣는다. 발송인(dlvyfr)도 공개 저장소에 남기지 않으려 secret 으로 둔다.
   const wowpressAuthUid = new sst.Secret('WowpressAuthUid');
   const wowpressAuthPw = new sst.Secret('WowpressAuthPw');
+  // 고객 장부 질의 전용 읽기 계정(ledger_reader)의 비밀번호. 비어 있으면 계산기는 꺼진 채 뜬다.
+  // 계정은 scripts/ops/customer-ledger/create-reader-role.ts 로 만든다 — 같은 값을 써야 한다.
+  const ledgerReaderDbPassword = new sst.Secret('LedgerReaderDbPassword', '');
   const wowpressSenderName = new sst.Secret('WowpressSenderName', '');
   const wowpressSenderTel = new sst.Secret('WowpressSenderTel', '');
   const wowpressSenderZipcode = new sst.Secret('WowpressSenderZipcode', '');
@@ -398,6 +401,11 @@ export function setup(infra: SharedInfra) {
   // 앱별 env (프리픽스 부여). 태스크에는 담당 앱 것만 병합해 넘긴다.
   const analyticsEnv = withPrefix('ANALYTICS', {
     DATABASE_URL: dbUrl('analytics'),
+    // 고객 장부 질의는 앱 계정이 아니라 뷰 하나만 읽는 계정으로 따로 붙는다. 비밀번호가 비면 빈 값 → 기능이 꺼진다.
+    LEDGER_READER_DATABASE_URL: $output({ password: ledgerReaderDbPassword.value, host: db.host, port: db.port }).apply(
+      ({ password, host, port }) =>
+        password ? `postgresql://ledger_reader:${encodeURIComponent(password)}@${host}:${port}/analytics?sslmode=require` : '',
+    ),
     ...tenancyEnv,
     ...servedTenantEnv,
     ...kafkaEnv('analytics', 'analytics-group'),
