@@ -1,0 +1,68 @@
+# 고객 장부 싣기
+
+과거 주문 줄을 analytics 의 `ledger_import_lines` 에 싣는다. 설계는 `docs/superpowers/specs/2026-12-20-customer-ledger-query-design.md`.
+
+- `local/` 은 **서버에 붙지 않는다.** 받은 주문 파일을 풀어 전화번호를 고객 코드로 바꾸고, 이름·번호는 대응표(암호 파일)에만 남긴다.
+- `load-lines.ts` 가 올리는 줄 파일에는 **이름·번호가 없다.** 고객 코드(`C-…`)만 있다. 허용 밖의 열이나 전화번호처럼 보이는 값이 있으면 올리기를 거절한다.
+
+## 준비
+
+```bash
+python3 -m venv <레포 밖 경로>/venv
+<venv>/bin/pip install -r scripts/ops/customer-ledger/local/requirements.txt
+cp scripts/ops/customer-ledger/local/sellers.example.json <레포 밖 경로>/sellers.json   # 실제 판매처명을 채운다
+```
+
+`sellers.json` 은 「받은 파일의 판매처명 → `market` | `legacy-mall`」 이다. 여기 없는 판매처는 싣지 않는다. 자사몰 주문은 넣지 않는다 — 뷰가 주문 사실에서 직접 읽는다(`mall`). 판매처 실명이 든 이 파일은 레포에 두지 않는다.
+
+## 싣기
+
+```bash
+# 1. 로컬: 대응표와 줄 파일을 만든다. 암호 둘(대응표, 받은 파일)을 묻는다.
+<venv>/bin/python -I scripts/ops/customer-ledger/local/prepare.py \
+  --months <받은 .xls 폴더> --sellers <sellers.json> --vault <대응표 파일> --out <lines.csv>
+
+# 2. 조회만: 무엇이 들어갈지 센다
+ANALYTICS_DATABASE_URL=… npx tsx scripts/ops/customer-ledger/load-lines.ts <lines.csv>
+
+# 3. 싣는다
+ANALYTICS_DATABASE_URL=… npx tsx scripts/ops/customer-ledger/load-lines.ts <lines.csv> --apply
+```
+
+- 1 이 찍는 「읽은 줄」을 받은 파일들의 조회 건수 합과 맞춰 본다.
+- 배포 환경에서는 터널을 띄우고 `deployments/lcnine/services` 에서 `npx sst shell --stage <stage> -- npx tsx ../../../scripts/ops/customer-ledger/load-lines.ts …`.
+- 라이브에 처음 실을 때는 `--apply` 앞뒤의 「표 전체」 줄 수를 적어 둔다.
+- 암호를 매번 치기 싫으면 `LEDGER_PASSPHRASE`·`LEDGER_FILE_PASSWORD` 환경변수로 준다(셸 기록에 남지 않게).
+
+## 보충분
+
+마켓 주문은 수집을 이 시스템으로 옮길 때까지 바깥 도구에만 쌓인다. 새로 받은 달 파일을 같은 폴더에 두고 위 세 명령을 그대로 다시 돌린다. 이미 실은 줄은 원본 줄 번호로 건너뛴다.
+
+처음 보충할 때는 이미 실은 기간과 **겹치게** 받아, 2 의 「이미 있음」이 겹친 기간의 줄 수와 맞는지 본다 — 다시 받은 파일에서 줄 번호가 달라진다면 여기서 드러난다.
+
+## 명단에서 연락처 뽑기
+
+```bash
+<venv>/bin/python -I scripts/ops/customer-ledger/local/extract.py --vault <대응표 파일> --in <명단.csv> --out <결과.csv>
+```
+
+명단의 `customer_code` 열 옆에 이름·번호를 붙인다. 대응표에 없는 코드는 빈 칸으로 두고 그 수를 알린다. **결과 파일은 개인정보다 — 쓰고 지운다.**
+
+## 🔴 대응표
+
+- 대응표에는 「코드 ↔ 이름·번호」와 **코드를 만드는 비밀 키**가 함께 들어 있다.
+- 잃으면 과거 고객이 누구인지 되찾을 수 없다. 새로 만들면 키가 달라져 **이미 실은 줄의 코드와 어긋난다** — 같은 사람이 다른 고객으로 실린다.
+- 레포·서버·공유 폴더에 두지 않는다. 사본 하나를 따로 보관한다.
+- 유출되면 그대로 개인정보 유출이다.
+
+## 배포
+
+스키마 변경은 추가뿐이다(`ledger_import_lines`, `ledger_customer_links`, 뷰 `ledger_lines_v`). `migrate → deploy`. 앱 코드는 이 단계에서 바뀌지 않는다.
+
+## 테스트
+
+```bash
+npx jest --testPathPattern="ledger-line-rules"
+DATABASE_URL=<스크래치 analytics DB> npx jest --testPathPattern="ledger-lines-view.integration"
+cd scripts/ops/customer-ledger/local && <venv>/bin/python -m unittest
+```
