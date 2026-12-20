@@ -12,7 +12,9 @@ import {
   index,
   uniqueIndex,
   primaryKey,
+  pgView,
 } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
 import { v7 as uuidv7 } from 'uuid';
 
 export const factOrderEvents = pgTable(
@@ -454,6 +456,69 @@ export const externalRevenueHistory = pgTable('external_revenue_history', {
   after: jsonb('after').notNull(),
 });
 
+/**
+ * 고객 장부 — 바깥(옛 주문 관리 도구)에서 받아 실은 과거 주문 줄. 전화번호·이름은 싣지 않는다.
+ * `customer_code` 는 로컬에서 번호에 비밀 키를 섞어 만든 값이라 서버에서는 누구인지 되돌릴 수 없다.
+ * 원본 줄 번호가 PK 라 같은 파일을 다시 실어도 줄이 늘지 않는다.
+ */
+export const ledgerImportLines = pgTable(
+  'ledger_import_lines',
+  {
+    sourceLineNo: varchar('source_line_no', { length: 64 }).primaryKey(),
+    customerCode: varchar('customer_code', { length: 16 }).notNull(),
+    orderNo: varchar('order_no', { length: 255 }).notNull(),
+    channel: varchar('channel', { length: 20 }).notNull(),
+    orderedOn: date('ordered_on').notNull(),
+    productName: text('product_name').notNull(),
+    qty: integer('qty').notNull(),
+    amount: bigint('amount', { mode: 'number' }).notNull(),
+    createdAt: timestamp('created_at').defaultNow(),
+  },
+  (table) => [index('idx_ledger_import_lines_customer').on(table.customerCode, table.orderedOn)],
+);
+
+/** 고객 코드 ↔ 회원. 짝이 있으면 과거 주문과 자사몰 주문이 한 고객으로 합쳐진다. */
+export const ledgerCustomerLinks = pgTable('ledger_customer_links', {
+  customerCode: varchar('customer_code', { length: 16 }).primaryKey(),
+  userId: varchar('user_id', { length: 255 }).notNull().unique(),
+  createdAt: timestamp('created_at').defaultNow(),
+});
+
+/**
+ * 고객 장부의 주문 줄 — 과거 줄과 자사몰 주문 사실을 한 모양으로 읽는다. 질의 도구는 이 뷰만 읽는다.
+ * 금액은 줄 금액(상품 값)이다. 자사몰은 전체 취소된 주문의 줄만 빠진다 — 부분 환불은 줄에 나눌 근거가 없다.
+ * 자사몰 날짜는 한국 날짜다(저장값은 UTC 벽시계).
+ */
+export const ledgerLinesView = pgView('ledger_lines_v', {
+  customerKey: text('customer_key').notNull(),
+  orderKey: text('order_key').notNull(),
+  productName: text('product_name').notNull(),
+  channel: text('channel').notNull(),
+  orderedOn: date('ordered_on').notNull(),
+  qty: integer('qty').notNull(),
+  amount: bigint('amount', { mode: 'number' }).notNull(),
+  orderAmount: bigint('order_amount', { mode: 'number' }).notNull(),
+  firstInOrderProduct: boolean('first_in_order_product').notNull(),
+}).as(sql`
+  select x.customer_key, x.order_key, x.product_name, x.channel, x.ordered_on, x.qty, x.amount,
+         (sum(x.amount) over (partition by x.order_key))::bigint as order_amount,
+         row_number() over (partition by x.order_key, x.product_name order by x.amount desc) = 1 as first_in_order_product
+  from (
+    select l.customer_code::text as customer_key, l.channel || ':' || l.order_no as order_key,
+           l.product_name, l.channel::text as channel, l.ordered_on, l.qty, l.amount
+    from ledger_import_lines l
+    union all
+    select coalesce(k.customer_code, 'u:' || o.customer_id)::text, 'mall:' || o.external_order_id,
+           coalesce(i.product_name, ''), 'mall',
+           ((o.ordered_at at time zone 'UTC') at time zone 'Asia/Seoul')::date,
+           i.quantity, coalesce(i.total_price, i.unit_price * i.quantity, 0)::bigint
+    from fact_customer_orders o
+    join fact_order_items i on i.sales_channel = o.sales_channel and i.order_key = o.external_order_id
+    left join ledger_customer_links k on k.user_id = o.customer_id
+    where o.cancelled_at is null and o.customer_id is not null
+  ) x
+`);
+
 export const analyticsSchema = {
   externalRevenueHistory,
   externalRevenueMonthly,
@@ -475,6 +540,8 @@ export const analyticsSchema = {
   settingOperatingCosts,
   settingRevenueGoals,
   settingRevenueGoalMonths,
+  ledgerImportLines,
+  ledgerCustomerLinks,
 } as const;
 
 export type AnalyticsSchema = typeof analyticsSchema;

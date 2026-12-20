@@ -1,0 +1,110 @@
+import { randomUUID } from 'crypto';
+import * as postgres from 'postgres';
+import { drizzle } from 'drizzle-orm/postgres-js';
+import { eq, inArray, like } from 'drizzle-orm';
+import {
+  analyticsSchema,
+  factCustomerOrders,
+  factOrderItems,
+  ledgerCustomerLinks,
+  ledgerImportLines,
+  ledgerLinesView,
+} from '../../schema';
+
+/**
+ * 실행: DATABASE_URL=postgresql://postgres:postgres@localhost:5432/analytics \
+ *   npx jest --testPathPattern="ledger-lines-view.integration"
+ */
+const DATABASE_URL = process.env.DATABASE_URL;
+const describeIfDb = DATABASE_URL ? describe : describe.skip;
+
+describeIfDb('ledger_lines_v (실 Postgres)', () => {
+  jest.setTimeout(60_000);
+
+  const tag = randomUUID().slice(0, 8);
+  const code = `C-${tag.toUpperCase().replace(/[^A-Z2-7]/g, 'A').padEnd(12, 'A')}`;
+  const u1 = `itest-u1-${tag}`;
+  const u2 = `itest-u2-${tag}`;
+  const mall = 'medusa';
+  const [m1, m2, m3] = [`m1-${tag}`, `m2-${tag}`, `m3-${tag}`];
+  const tape = `테이프 A ${tag}`;
+
+  let sql: postgres.Sql;
+  let db: ReturnType<typeof drizzle<typeof analyticsSchema>>;
+
+  const item = (orderKey: string, customerId: string, n: number, price: Partial<typeof factOrderItems.$inferInsert>) => ({
+    messageId: `${tag}${orderKey.slice(0, 2)}${n}`.padEnd(26, '0'),
+    orderKey,
+    salesChannel: mall,
+    customerId,
+    orderItemId: `${orderKey}-${n}`,
+    masterId: `master-${tag}`,
+    productName: tape,
+    quantity: 1,
+    ...price,
+  });
+
+  beforeAll(async () => {
+    sql = postgres(DATABASE_URL as string, { max: 1 });
+    db = drizzle(sql, { schema: analyticsSchema });
+
+    await db.insert(ledgerImportLines).values([
+      { sourceLineNo: `${tag}-1`, customerCode: code, orderNo: `o1-${tag}`, channel: 'market', orderedOn: '2024-03-05', productName: tape, qty: 1, amount: 10000 },
+      { sourceLineNo: `${tag}-2`, customerCode: code, orderNo: `o1-${tag}`, channel: 'market', orderedOn: '2024-03-05', productName: `글루 B ${tag}`, qty: 1, amount: 5000 },
+    ]);
+    await db.insert(ledgerCustomerLinks).values({ customerCode: code, userId: u1 });
+    await db.insert(factCustomerOrders).values([
+      { salesChannel: mall, externalOrderId: m1, orderId: m1, customerId: u1, originalAmount: 8000, orderedAt: new Date('2026-05-01T16:00:00Z') },
+      { salesChannel: mall, externalOrderId: m2, orderId: m2, customerId: u1, originalAmount: 4000, orderedAt: new Date('2026-05-03T01:00:00Z'), cancelledAt: new Date('2026-05-03T02:00:00Z') },
+      { salesChannel: mall, externalOrderId: m3, orderId: m3, customerId: u2, originalAmount: 2100, orderedAt: new Date('2026-05-04T01:00:00Z') },
+    ]);
+    await db.insert(factOrderItems).values([
+      item(m1, u1, 1, { totalPrice: 3000 }),
+      item(m1, u1, 2, { totalPrice: 2000 }),
+      item(m2, u1, 1, { totalPrice: 4000 }),
+      item(m3, u2, 1, { totalPrice: null, unitPrice: 700, quantity: 3 }),
+    ]);
+  });
+
+  afterAll(async () => {
+    await db.delete(ledgerImportLines).where(like(ledgerImportLines.sourceLineNo, `${tag}-%`));
+    await db.delete(ledgerCustomerLinks).where(eq(ledgerCustomerLinks.customerCode, code));
+    await db.delete(factOrderItems).where(inArray(factOrderItems.orderKey, [m1, m2, m3]));
+    await db.delete(factCustomerOrders).where(inArray(factCustomerOrders.externalOrderId, [m1, m2, m3]));
+    await sql.end();
+  });
+
+  const linesOf = (customerKey: string) => db.select().from(ledgerLinesView).where(eq(ledgerLinesView.customerKey, customerKey));
+  const linesOfOrder = (orderKey: string) => db.select().from(ledgerLinesView).where(eq(ledgerLinesView.orderKey, orderKey));
+
+  it('과거 주문과 짝지어진 회원의 자사몰 주문이 같은 고객 키로 나온다', async () => {
+    const rows = await linesOf(code);
+    expect(rows).toHaveLength(4);
+    expect(rows.map((r) => r.channel).sort()).toEqual(['mall', 'mall', 'market', 'market']);
+  });
+
+  it('자사몰 날짜는 한국 날짜다', async () => {
+    const rows = await linesOfOrder(`mall:${m1}`);
+    expect(rows.map((r) => r.orderedOn)).toEqual(['2026-05-02', '2026-05-02']);
+  });
+
+  it('전체 취소된 주문은 나오지 않는다', async () => {
+    expect(await linesOfOrder(`mall:${m2}`)).toHaveLength(0);
+  });
+
+  it('짝 없는 회원은 u: 를 붙인 회원 id 가 고객 키다', async () => {
+    const rows = await linesOf(`u:${u2}`);
+    expect(rows).toHaveLength(1);
+    expect(Number(rows[0].amount)).toBe(2100);
+  });
+
+  it('주문 전체 금액은 그 주문 줄 금액의 합이다', async () => {
+    const rows = await linesOfOrder(`market:o1-${tag}`);
+    expect(rows.map((r) => Number(r.orderAmount))).toEqual([15000, 15000]);
+  });
+
+  it('같은 주문의 같은 상품은 첫 줄만 표시된다', async () => {
+    const rows = await linesOfOrder(`mall:${m1}`);
+    expect(rows.filter((r) => r.firstInOrderProduct)).toHaveLength(1);
+  });
+});
