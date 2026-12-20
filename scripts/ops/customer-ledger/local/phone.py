@@ -7,8 +7,11 @@ def normalize(raw: str) -> str:
         return ''
     digits = re.sub(r'\D', '', raw)
     if digits.startswith('82'):
-        digits = '0' + digits[2:]
-    if len(digits) < 9 or not digits.startswith('0'):
+        rest = digits[2:]
+        digits = rest if rest.startswith('0') else '0' + rest
+    if len(digits) == 10 and digits.startswith('10'):  # 숫자 셀로 저장돼 앞자리 0 이 사라진 휴대폰 번호
+        digits = '0' + digits
+    if len(digits) < 9 or len(digits) > 11 or not digits.startswith('0'):  # 11자리를 넘으면 한 칸에 번호가 둘
         return ''
     if len(set(digits[3:])) <= 1:  # 0100000000 처럼 채워 넣은 값
         return ''

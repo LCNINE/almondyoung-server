@@ -31,7 +31,10 @@ class Vault:
 
     @classmethod
     def create(cls, path: str, passphrase: str) -> 'Vault':
-        return cls(path, passphrase, os.urandom(32), {})
+        """새 비밀 키를 뽑아 바로 파일로 남긴다 — 키가 디스크에 없는 채로 코드가 만들어지지 않게."""
+        made = cls(path, passphrase, os.urandom(32), {})
+        made.save()
+        return made
 
     @classmethod
     def open(cls, path: str, passphrase: str) -> 'Vault':
@@ -56,6 +59,8 @@ class Vault:
     def put(self, code: str, name: str, phone: str, last_order_on: str) -> None:
         """같은 코드는 가장 늦은 주문의 이름으로 남긴다."""
         old = self._entries.get(code)
+        if old and old['phone'] != phone:
+            raise ValueError(f'고객 코드 {code} 가 서로 다른 번호에서 나왔다 — 싣지 말고 원인을 볼 것')
         if old and old['last_order_on'] >= last_order_on:
             return
         self._entries[code] = {'name': name, 'phone': phone, 'last_order_on': last_order_on}

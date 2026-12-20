@@ -34,7 +34,10 @@ def main() -> None:
     ap.add_argument('--in', dest='src', required=True)
     ap.add_argument('--out', required=True)
     args = ap.parse_args()
-    vault = vault_mod.Vault.open(args.vault, os.environ.get('LEDGER_PASSPHRASE') or getpass('대응표 암호: '))
+    try:
+        vault = vault_mod.Vault.open(args.vault, os.environ.get('LEDGER_PASSPHRASE') or getpass('대응표 암호: '))
+    except vault_mod.WrongPassphrase as error:
+        sys.exit(str(error))
     os.umask(0o077)
     with open(args.src, encoding='utf-8-sig', newline='') as src, open(args.out, 'w', encoding='utf-8-sig', newline='') as out:
         missing = attach(src, vault, out)

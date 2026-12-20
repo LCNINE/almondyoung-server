@@ -31,6 +31,16 @@ class PhoneTest(unittest.TestCase):
         for value in ('010-0000-0001', '+82 10 0000 0001', '8210 0000 0001', '01000000001'):
             self.assertEqual(phone.normalize(value), '01000000001')
 
+    def test_normalize_restores_dropped_leading_zero(self):
+        # 숫자 셀로 저장돼 앞자리 0 이 사라진 휴대폰 번호
+        self.assertEqual(phone.normalize('1000000001'), '01000000001')
+
+    def test_normalize_handles_country_code_with_zero(self):
+        self.assertEqual(phone.normalize('+82 010-0000-0001'), '01000000001')
+
+    def test_normalize_rejects_two_numbers_in_one_cell(self):
+        self.assertEqual(phone.normalize('010-0000-0001 / 010-0000-0002'), '')
+
     def test_normalize_rejects(self):
         for value in ('', '010-****-0001', '0101111111', '050712345678', '1234567890', '0211111111'):
             self.assertEqual(phone.normalize(value), '')
@@ -95,6 +105,16 @@ class VaultTest(unittest.TestCase):
         self.assertIsNotNone(kept.get('C-AAAAAAAAAAAA'))
         self.assertIsNone(kept.get('C-BBBBBBBBBBBB'))
 
+    def test_create_persists_key_immediately(self):
+        made = vault.Vault.create(self.path, 'pw')
+        self.assertEqual(vault.Vault.open(self.path, 'pw').key, made.key)
+
+    def test_put_refuses_code_collision(self):
+        v = vault.Vault.create(self.path, 'pw')
+        v.put('C-AAAAAAAAAAAA', '가게1', '01000000001', '2024-03-05')
+        with self.assertRaises(ValueError):
+            v.put('C-AAAAAAAAAAAA', '가게2', '01000000002', '2024-03-06')
+
     def test_put_keeps_latest_order(self):
         v = vault.Vault.create(self.path, 'pw')
         v.put('C-AAAAAAAAAAAA', '새이름', '01000000001', '2025-01-01')
@@ -133,6 +153,24 @@ class RowsTest(unittest.TestCase):
         other = rows.select(raw(**{'상품명(상품미매칭시 판매처상품명)': '', '주문수량': '', '주문금액': 'x'}), SELLERS)
         self.assertEqual((other['product_name'], other['qty'], other['amount']), ('마켓 테이프 A', 1, 0))
 
+    def test_classify_reasons(self):
+        self.assertEqual(rows.classify(raw(판매처명='다른 브랜드'), SELLERS), (None, 'seller'))
+        self.assertEqual(rows.classify(raw(출고여부='출고불가능'), SELLERS), (None, 'unshippable'))
+        self.assertEqual(rows.classify(raw(주문자='파기', 수령자='파기'), SELLERS), (None, 'no-person'))
+        line, reason = rows.classify(raw(), SELLERS)
+        self.assertEqual((reason, line['via']), ('ok', 'orderer'))
+        self.assertEqual(rows.classify(raw(주문자='', 주문자휴대폰=''), SELLERS)[0]['via'], 'receiver')
+
+    def test_phone_inside_product_name_or_order_no_is_refused(self):
+        P = '상품명(상품미매칭시 판매처상품명)'
+        self.assertEqual(rows.classify(raw(**{P: '테이프 A (연락처 010-0000-0001)'}), SELLERS), (None, 'pii-in-text'))
+        self.assertEqual(rows.classify(raw(**{P: '테이프 A 수령 01000000002'}), SELLERS), (None, 'pii-in-text'))
+        self.assertEqual(rows.classify(raw(판매처주문번호='A-01000000001'), SELLERS), (None, 'pii-in-text'))
+
+    def test_name_inside_product_name_is_refused(self):
+        P = '상품명(상품미매칭시 판매처상품명)'
+        self.assertEqual(rows.classify(raw(주문자='홍길동', **{P: '테이프 A 홍길동님 요청'}), SELLERS), (None, 'pii-in-text'))
+
     def test_zero_amount_line_is_kept(self):
         self.assertEqual(rows.select(raw(주문금액='0'), SELLERS)['amount'], 0)
 
@@ -151,6 +189,39 @@ class PrepareTest(unittest.TestCase):
         self.assertRegex(line['customer_code'], r'^C-[A-Z2-7]{12}$')
         self.assertEqual(v.get(line['customer_code'])['phone'], '01000000001')
         self.assertEqual((stats['read'], stats['loaded'], stats['customers']), (2, 1, 1))
+
+    def test_stats_explain_what_was_left_out(self):
+        sellers = {**SELLERS, '한 줄도 없는 판매처': 'market'}
+        with tempfile.TemporaryDirectory() as d:
+            v = vault.Vault.create(os.path.join(d, 'vault.bin'), 'pw')
+            stats = prepare.write_lines(
+                [raw(), raw(일련번호='2', 판매처명='다른 브랜드'), raw(일련번호='3', 출고여부='출고불가능'),
+                 raw(일련번호='4', 주문자='파기', 수령자='파기'), raw(일련번호='5', 주문자='', 주문자휴대폰='')],
+                sellers, v, io.StringIO())
+        self.assertEqual(stats['skipped'], {'seller': 1, 'unshippable': 1, 'no-person': 1})
+        self.assertEqual(stats['via_receiver'], 1)
+        self.assertEqual(stats['unused_sellers'], ['acme 옛몰', '한 줄도 없는 판매처'])
+
+    def test_lines_file_appears_only_after_vault_is_saved(self):
+        with tempfile.TemporaryDirectory() as d:
+            v = vault.Vault.create(os.path.join(d, 'vault.bin'), 'pw')
+            out_path = os.path.join(d, 'lines.csv')
+            with mock.patch.object(vault.Vault, 'save', side_effect=OSError('디스크 오류')):
+                with self.assertRaises(OSError):
+                    prepare.run([raw()], SELLERS, v, out_path)
+            self.assertEqual(os.listdir(d), ['vault.bin'])
+            prepare.run([raw()], SELLERS, v, out_path)
+            self.assertTrue(os.path.exists(out_path))
+            with open(out_path, encoding='utf-8') as f:
+                code = next(csv.DictReader(f))['customer_code']
+            self.assertIsNotNone(vault.Vault.open(os.path.join(d, 'vault.bin'), 'pw').get(code))
+
+    def test_new_passphrase_must_be_typed_twice(self):
+        answers = iter(['pw', 'pw'])
+        self.assertEqual(prepare.new_passphrase(lambda prompt: next(answers)), 'pw')
+        answers = iter(['pw', 'px'])
+        with self.assertRaises(SystemExit):
+            prepare.new_passphrase(lambda prompt: next(answers))
 
 
 class ExtractTest(unittest.TestCase):
