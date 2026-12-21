@@ -50,7 +50,7 @@ function ErrorLine({
 
 export default function CustomerLedgerTemplate() {
   const examples = useLedgerExamples();
-  // 지금 질문 — 예시·물은 것·최근 것 모두 { id, question, spec } 이다. 고르기 전에는 첫 예시.
+  // 지금 질문 — 예시·물은 것·최근 것 모두 { id, question, spec } 이다. 고르기 전에는 첫 예시(예시가 없으면 빈 화면).
   const [selected, setSelected] = useState<LedgerExample | null>(null);
   const [zoom, setZoom] = useState<LedgerZoom>('m');
   const [bin, setBin] = useState<LedgerBin | null>(null);
@@ -85,7 +85,7 @@ export default function CustomerLedgerTemplate() {
   });
 
   return (
-    <StatisticsShell hideFilter hideCompanyRevenue>
+    <StatisticsShell hideFilter hideCompanyRevenue hideTabQuestion>
       <div className="space-y-4">
         <Card className="border border-gray-200 bg-white py-0 shadow-sm">
           <CardContent className="space-y-5 p-5">
