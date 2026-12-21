@@ -933,3 +933,40 @@ describe('2-① 재고 현황 목록', () => {
     expect(await screen.findByText('화이트')).toBeInTheDocument();
   });
 });
+
+describe('바코드 인쇄 메뉴의 인쇄대기', () => {
+  const queued = (call: { path: string }) =>
+    call.path.startsWith('/inventory/label-queue?')
+      ? { lines: ['q1', 'q2', 'q3', 'q4'].map((id) => ({ id })) }
+      : reply()(call);
+
+  it('인쇄대기에 추가와 대기 줄 수가 붙은 목록 항목이 있다', async () => {
+    renderStock(queued);
+    await screen.findByText('화이트');
+
+    fireEvent.click(screen.getAllByRole('button', { name: '바코드 인쇄' })[0]);
+
+    const menu = screen.getByRole('menu');
+    expect(
+      within(menu).getByRole('menuitem', { name: '인쇄대기에 추가' })
+    ).toBeEnabled();
+    expect(
+      await within(menu).findByRole('menuitem', { name: '인쇄대기 목록 4' })
+    ).toBeEnabled();
+  });
+
+  it('고른 옵션 없이 인쇄대기에 추가를 누르면 먼저 고르라고 알린다', async () => {
+    renderStock(queued);
+    await screen.findByText('화이트');
+
+    fireEvent.click(screen.getAllByRole('button', { name: '바코드 인쇄' })[0]);
+    fireEvent.click(screen.getByRole('menuitem', { name: '인쇄대기에 추가' }));
+
+    expect(
+      await screen.findByText('먼저 인쇄할 상품을 선택해 주세요')
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('dialog', { name: '인쇄대기에 추가' })
+    ).toBeNull();
+  });
+});
