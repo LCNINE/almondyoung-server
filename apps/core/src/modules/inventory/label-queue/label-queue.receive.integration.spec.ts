@@ -9,7 +9,7 @@ import { inRollbackTx, seedHolder } from '../../fulfillment/services/__support__
 import { makeInboundService } from '../inbound/services/__fixtures__/inbound-harness';
 import { InventoryIdempotencyService } from '../core/services/inventory-idempotency.service';
 import { labelQueueLines } from './label-queue.schema';
-import { LabelQueueManager } from './label-queue.manager';
+import { LabelQueueManager, lockLabelQueue } from './label-queue.manager';
 import { LabelQueueReader } from './label-queue.reader';
 
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -241,17 +241,59 @@ describeIfDb('LabelQueueManager.receive (DB integration, rollback-only)', () => 
   });
 
   describe('동시 실행 (실제 커밋)', () => {
-    const created: { warehouseId?: string; skuId?: string; holderId?: string; key?: string } = {};
+    let seeded: { warehouseId: string; skuId: string; holderId: string; keys: string[] } | undefined;
 
     afterEach(async () => {
-      if (created.skuId) await observer`delete from label_queue_lines where sku_id = ${created.skuId}`;
-      if (created.key) {
-        await observer`delete from inventory_idempotency_requests where key in (${created.key}, ${`${created.key}:inbound`})`;
-      }
-      if (created.skuId) await observer`delete from skus where id = ${created.skuId}`;
-      if (created.holderId) await observer`delete from holders where id = ${created.holderId}`;
-      if (created.warehouseId) await observer`delete from warehouses where id = ${created.warehouseId}`;
+      if (!seeded) return;
+      const { warehouseId, skuId, holderId, keys } = seeded;
+      seeded = undefined;
+      const journals = await observer`select journal_id from inbound_receipts where warehouse_id = ${warehouseId}`;
+      const journalIds = journals.map((row) => String(row.journal_id));
+      await observer`delete from inbound_work_logs where warehouse_id = ${warehouseId}`;
+      await observer`delete from inbound_receipt_lines where receipt_id in (select id from inbound_receipts where warehouse_id = ${warehouseId})`;
+      await observer`delete from stock_events where sku_id = ${skuId}`;
+      await observer`delete from stock_ledgers where sku_id = ${skuId}`;
+      await observer`delete from inbound_receipts where warehouse_id = ${warehouseId}`;
+      if (journalIds.length > 0) await observer`delete from stock_journals where id in ${observer(journalIds)}`;
+      await observer`delete from locations where warehouse_id = ${warehouseId}`;
+      await observer`delete from inventory_idempotency_requests where key in ${observer(keys)}`;
+      await observer`delete from label_queue_lines where sku_id = ${skuId}`;
+      await observer`delete from skus where id = ${skuId}`;
+      await observer`delete from holders where id = ${holderId}`;
+      await observer`delete from warehouses where id = ${warehouseId}`;
     });
+
+    async function seedCommitted(keys: string[]) {
+      const [warehouse] = await db
+        .insert(wmsTables.warehouses)
+        .values({ name: `lq-wh-${randomUUID().slice(0, 8)}` })
+        .returning();
+      const [holder] = await db
+        .insert(wmsTables.holders)
+        .values({ name: `lq-holder-${randomUUID().slice(0, 8)}` })
+        .returning();
+      const [sku] = await db
+        .insert(wmsTables.skus)
+        .values({ name: 'lq-concurrency', code: `LQC-${randomUUID()}`, holderId: holder.id })
+        .returning();
+      seeded = { warehouseId: warehouse.id, skuId: sku.id, holderId: holder.id, keys };
+      return { warehouseId: warehouse.id, skuId: sku.id };
+    }
+
+    async function committedLines(skuId: string) {
+      const rows = await db.select().from(labelQueueLines).where(eq(labelQueueLines.skuId, skuId));
+      return rows.map((r) => ({ id: r.id, received: r.received, copies: r.copies }));
+    }
+
+    async function committedReceiveCount(skuId: string) {
+      const rows =
+        await observer`select count(*)::int as n from stock_events where sku_id = ${skuId} and transition_type = 'RECEIVE'`;
+      return Number(rows[0].n);
+    }
+
+    function deadlocks(results: PromiseSettledResult<unknown>[]) {
+      return results.filter((r) => r.status === 'rejected' && String(r.reason).includes('deadlock'));
+    }
 
     async function waitForLockWait(): Promise<void> {
       for (let i = 0; i < 100; i += 1) {
@@ -264,34 +306,20 @@ describeIfDb('LabelQueueManager.receive (DB integration, rollback-only)', () => 
       throw new Error('receive 가 잠금을 기다리지 않았다');
     }
 
-    it('consume 이 입고됨 줄을 쥔 동안 receive 가 오면 교착 없이 끝난다', async () => {
-      const [lowId, highId] = [randomUUID(), randomUUID()].sort();
-      const [warehouse] = await db
-        .insert(wmsTables.warehouses)
-        .values({ name: `lq-wh-${randomUUID().slice(0, 8)}` })
-        .returning();
-      created.warehouseId = warehouse.id;
-      const [holder] = await db
-        .insert(wmsTables.holders)
-        .values({ name: `lq-holder-${randomUUID().slice(0, 8)}` })
-        .returning();
-      created.holderId = holder.id;
-      const [sku] = await db
-        .insert(wmsTables.skus)
-        .values({ name: 'lq-concurrency', code: `LQC-${randomUUID()}`, holderId: holder.id })
-        .returning();
-      created.skuId = sku.id;
-      await db.insert(labelQueueLines).values([
-        { id: lowId, skuId: sku.id, received: true, copies: 4 },
-        { id: highId, skuId: sku.id, received: false, copies: 3 },
-      ]);
+    it('consume 이 인쇄대기를 쥔 동안 receive 가 오면 교착 없이 끝난다', async () => {
       const key = randomUUID();
-      created.key = key;
+      const { warehouseId, skuId } = await seedCommitted([key, `${key}:inbound`]);
+      const [lowId, highId] = [randomUUID(), randomUUID()].sort();
+      await db.insert(labelQueueLines).values([
+        { id: lowId, skuId, received: true, copies: 4 },
+        { id: highId, skuId, received: false, copies: 3 },
+      ]);
 
       let receiving: Promise<{ received: number; lineIds: string[] }> | undefined;
       await db.transaction(async (trx) => {
+        await lockLabelQueue(trx);
         await trx.select().from(labelQueueLines).where(eq(labelQueueLines.id, lowId)).for('update');
-        receiving = manager.receive({ ids: [highId], warehouseId: warehouse.id, idempotencyKey: key });
+        receiving = manager.receive({ ids: [highId], warehouseId, idempotencyKey: key });
         await waitForLockWait();
         await manager.consume(
           [
@@ -303,10 +331,37 @@ describeIfDb('LabelQueueManager.receive (DB integration, rollback-only)', () => 
       });
 
       await expect(receiving).resolves.toEqual({ received: 0, lineIds: [] });
-      const rows = await db.select().from(labelQueueLines).where(eq(labelQueueLines.skuId, sku.id));
-      expect(rows.map((r) => ({ id: r.id, received: r.received, copies: r.copies }))).toEqual([
-        { id: lowId, received: true, copies: 3 },
+      expect(await committedLines(skuId)).toEqual([{ id: lowId, received: true, copies: 3 }]);
+    });
+
+    it('입고됨 줄이 없을 때 add 와 receive 가 함께 와도 교착 없이 한 줄로 모인다', async () => {
+      const key = randomUUID();
+      const { warehouseId, skuId } = await seedCommitted([key, `${key}:inbound`]);
+      const [pending] = await db.insert(labelQueueLines).values({ skuId, received: false, copies: 3 }).returning();
+
+      const results = await Promise.allSettled([
+        manager.add([{ skuId, copies: 2, received: true }]),
+        manager.receive({ ids: [pending.id], warehouseId, idempotencyKey: key }),
       ]);
+
+      expect(results.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled']);
+      expect(await committedLines(skuId)).toEqual([expect.objectContaining({ received: true, copies: 5 })]);
+      expect(await committedReceiveCount(skuId)).toBe(1);
+    });
+
+    it('바깥 키 K 와 K:inbound 인 receive 가 같은 줄로 함께 와도 교착 없이 한 번만 입고한다', async () => {
+      const key = randomUUID();
+      const { warehouseId, skuId } = await seedCommitted([key, `${key}:inbound`, `${key}:inbound:inbound`]);
+      const [pending] = await db.insert(labelQueueLines).values({ skuId, received: false, copies: 3 }).returning();
+
+      const results = await Promise.allSettled([
+        manager.receive({ ids: [pending.id], warehouseId, idempotencyKey: key }),
+        manager.receive({ ids: [pending.id], warehouseId, idempotencyKey: `${key}:inbound` }),
+      ]);
+
+      expect(deadlocks(results)).toEqual([]);
+      expect(await committedReceiveCount(skuId)).toBe(1);
+      expect(await committedLines(skuId)).toEqual([expect.objectContaining({ received: true, copies: 3 })]);
     });
   });
 });
