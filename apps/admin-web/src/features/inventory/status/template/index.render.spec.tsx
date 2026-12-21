@@ -1,0 +1,868 @@
+/**
+ * @jest-environment jsdom
+ */
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from '@tanstack/react-query';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useEffect, type ReactNode } from 'react';
+import { stocksClient } from '@/lib/api/domains/inventory/stocks.client';
+import { warehousesClient } from '@/lib/api/domains/inventory/warehouses.client';
+import type {
+  StockSummaryByGroupResponseDto,
+  WarehouseDto,
+} from '@/lib/types/dto/inventory';
+import { group, sku, stockPage } from '../utils/__fixtures__/stock';
+import InventoryStatusTemplate from './index';
+
+jest.mock('next/navigation', () => {
+  const react = jest.requireActual<typeof import('react')>('react');
+  const listeners = new Set<() => void>();
+  const replaceState = window.history.replaceState.bind(window.history);
+
+  window.history.replaceState = (...args) => {
+    replaceState(...args);
+    listeners.forEach((listener) => listener());
+  };
+
+  return {
+    usePathname: () => '/inventory/status',
+    useSearchParams: () => {
+      const search = react.useSyncExternalStore(
+        (listener) => {
+          listeners.add(listener);
+
+          return () => listeners.delete(listener);
+        },
+        () => window.location.search
+      );
+
+      return react.useMemo(() => new URLSearchParams(search), [search]);
+    },
+  };
+});
+
+jest.mock('@/lib/api/domains/inventory/stocks.client', () => ({
+  stocksClient: {
+    getStockSummaryByGroup: jest.fn(),
+    getStockSummarySuppliers: jest.fn(),
+    getStockHistory: jest.fn(),
+    getUnshippedOrders: jest.fn(),
+    adjustStock: jest.fn(),
+  },
+}));
+
+jest.mock('@/lib/api/domains/inventory/warehouses.client', () => ({
+  warehousesClient: { getWarehouses: jest.fn() },
+}));
+
+let mockAllowed = true;
+
+jest.mock('@/hooks/use-permission', () => ({
+  usePermissionCheck: () => ({
+    canRun: () => mockAllowed,
+    can: () => mockAllowed,
+  }),
+}));
+
+jest.mock('@/components/auth/can', () => ({ Can: () => null }));
+
+const load = jest.mocked(stocksClient.getStockSummaryByGroup);
+const W1 = '11111111-1111-4111-8111-111111111111';
+const W2 = '22222222-2222-4222-8222-222222222222';
+const W3 = '33333333-3333-4333-8333-333333333333';
+const GONE = '99999999-9999-4999-8999-999999999999';
+const WAREHOUSE_KEY = 'inventory-status:warehouseId';
+const SAVED_KEY = 'inventory-status:savedSearches';
+
+const warehouse = (
+  id: string,
+  name: string,
+  isSellable: boolean
+): WarehouseDto => ({ id, name, isSellable, type: 'domestic', location: '' });
+
+const two = group({
+  skus: [sku(), sku({ skuId: 'sku-2', skuName: '속눈썹튜브' })],
+});
+
+let client: QueryClient;
+
+function open(search = `?warehouseId=${W2}`) {
+  window.history.replaceState(null, '', `/inventory/status${search}`);
+  client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: 60_000 } },
+  });
+
+  return render(
+    <QueryClientProvider client={client}>
+      <InventoryStatusTemplate />
+    </QueryClientProvider>
+  );
+}
+
+const calledWarehouses = () =>
+  load.mock.calls.map(([query]) => query?.warehouseId);
+const lastQuery = () => load.mock.calls.at(-1)?.[0];
+const box = (name: string) =>
+  screen.getByRole<HTMLInputElement>('checkbox', { name });
+const field = (name: string) => screen.getByLabelText<HTMLInputElement>(name);
+const press = (name: string | RegExp) =>
+  userEvent.click(screen.getByRole('button', { name }));
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockAllowed = true;
+  window.localStorage.clear();
+  load.mockResolvedValue(stockPage([two], { total: 60 }));
+  jest
+    .mocked(warehousesClient.getWarehouses)
+    .mockResolvedValue([
+      warehouse(W1, '중국 창고', false),
+      warehouse(W2, '부천 물류창고', true),
+      warehouse(W3, '둘째 창고', true),
+    ]);
+  jest
+    .mocked(stocksClient.getStockSummarySuppliers)
+    .mockResolvedValue({ data: [{ id: W1, name: '공급처 A' }] });
+  jest.mocked(stocksClient.getStockHistory).mockResolvedValue([]);
+});
+
+afterEach(() => {
+  jest.restoreAllMocks();
+  onlineManager.setOnline(true);
+  client.clear();
+});
+
+describe('창고', () => {
+  it('주소에 없으면 저장된 창고로 부르고 주소에 적는다', async () => {
+    window.localStorage.setItem(WAREHOUSE_KEY, W3);
+    open('');
+
+    await screen.findByText('필튜브');
+    expect(load.mock.calls.map(([query]) => query?.warehouseId)).toEqual([W3]);
+    expect(window.location.search).toContain(W3);
+  });
+
+  it('저장된 것도 없으면 판매 창고 중 첫 번째로 부르고 전체는 없다', async () => {
+    open('');
+
+    await screen.findByText('필튜브');
+    expect(load.mock.calls.map(([query]) => query?.warehouseId)).toEqual([W2]);
+
+    const names = within(field('창고'))
+      .getAllByRole('option')
+      .map((option) => option.textContent);
+
+    expect(names).toEqual(['중국 창고', '부천 물류창고', '둘째 창고']);
+  });
+
+  it.each([GONE, '깨진 값'])(
+    '목록에 없는 저장값 %s 로는 한 번도 부르지 않는다',
+    async (value) => {
+      window.localStorage.setItem(WAREHOUSE_KEY, value);
+      open('');
+
+      await screen.findByText('필튜브');
+      expect(calledWarehouses()).toEqual([W2]);
+    }
+  );
+
+  it('주소의 창고가 사라졌으면 저장된 창고로 부른다', async () => {
+    window.localStorage.setItem(WAREHOUSE_KEY, W3);
+    open(`?warehouseId=${GONE}`);
+
+    await screen.findByText('필튜브');
+    expect(calledWarehouses()).toEqual([W3]);
+    expect(window.location.search).toBe(`?warehouseId=${W3}`);
+  });
+
+  it('주소에 창고가 있어도 창고 목록 실패를 알리고 고른 조건과 창고를 지킨다', async () => {
+    jest
+      .mocked(warehousesClient.getWarehouses)
+      .mockRejectedValueOnce(new Error('끊김'));
+    open(`?warehouseId=${W3}`);
+
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      '창고를 불러오지 못했어요'
+    );
+    await userEvent.click(box('미발송있는상품만표시'));
+    expect(load).not.toHaveBeenCalled();
+
+    await press('다시 시도');
+    await screen.findByText('필튜브');
+    expect(load.mock.calls.map(([query]) => query)).toEqual([
+      expect.objectContaining({ warehouseId: W3, queue: ['unshipped'] }),
+    ]);
+  });
+
+  it('창고가 하나도 없으면 고를 창고가 없다고 알린다', async () => {
+    jest.mocked(warehousesClient.getWarehouses).mockResolvedValue([]);
+    open('');
+
+    await screen.findByText('고를 창고가 없어요');
+  });
+
+  it.each([
+    ['비었을', () => Promise.resolve([])],
+    ['실패했을', () => Promise.reject(new Error('끊김'))],
+    ['오는 중일', () => new Promise<WarehouseDto[]>(() => {})],
+  ])('창고 목록이 %s 때 검색과 초기화는 부르지 않는다', async (_, reply) => {
+    jest.mocked(warehousesClient.getWarehouses).mockImplementation(reply);
+    open('');
+
+    await press('검색');
+    await press('초기화');
+    await press('검색');
+
+    expect(load).not.toHaveBeenCalled();
+  });
+
+  it('고르면 바로 부르고 다음에 열 창고로 기억한다', async () => {
+    open();
+    await screen.findByText('필튜브');
+
+    await userEvent.selectOptions(field('창고'), W3);
+
+    await waitFor(() => expect(lastQuery()?.warehouseId).toBe(W3));
+    expect(window.localStorage.getItem(WAREHOUSE_KEY)).toBe(W3);
+  });
+
+  it('처음 그리는 동안에는 주소를 바꾸지 않는다', async () => {
+    const early: string[] = [];
+    const replaceState = window.history.replaceState;
+    let mounted = false;
+
+    window.history.replaceState = (...args) => {
+      if (!mounted) early.push(String(args[2]));
+
+      replaceState.apply(window.history, args);
+    };
+
+    function AfterMount({ children }: { children: ReactNode }) {
+      useEffect(() => {
+        mounted = true;
+      }, []);
+
+      return children;
+    }
+
+    replaceState.call(
+      window.history,
+      null,
+      '',
+      `/inventory/status?q=a&warehouseId=${W2}`
+    );
+    client = new QueryClient();
+    client.setQueryData(['warehouses'], [warehouse(W2, '부천 물류창고', true)]);
+    render(
+      <AfterMount>
+        <QueryClientProvider client={client}>
+          <InventoryStatusTemplate />
+        </QueryClientProvider>
+      </AfterMount>
+    );
+    await screen.findByText('필튜브');
+    window.history.replaceState = replaceState;
+
+    expect(early).toEqual([]);
+    expect(window.location.search).toBe(`?warehouseId=${W2}&q=a`);
+  });
+
+  it('창고를 못 불러오면 알리고 다시 시도한다', async () => {
+    jest
+      .mocked(warehousesClient.getWarehouses)
+      .mockRejectedValueOnce(new Error('끊김'));
+    open('');
+
+    expect((await screen.findByRole('alert')).textContent).toContain('창고');
+    expect(load).not.toHaveBeenCalled();
+
+    await press('다시 시도');
+    await screen.findByText('필튜브');
+  });
+});
+
+describe('검색', () => {
+  it('치는 동안은 부르지 않고 검색과 Enter 에서 부른다', async () => {
+    open(`?warehouseId=${W2}&page=3`);
+    await screen.findByText('필튜브');
+    load.mockClear();
+
+    await userEvent.type(field('검색어'), '브러쉬');
+    await userEvent.type(field('옵션 검색'), '핑크');
+    expect(load).not.toHaveBeenCalled();
+
+    await press('검색');
+    await waitFor(() =>
+      expect(lastQuery()).toMatchObject({
+        search: '브러쉬',
+        optionSearch: '핑크',
+        page: 1,
+      })
+    );
+
+    await userEvent.type(field('검색어'), '2{Enter}');
+    await waitFor(() => expect(lastQuery()?.search).toBe('브러쉬2'));
+  });
+
+  it('같은 조건으로 다시 검색하면 새로 불러온다', async () => {
+    open();
+    await screen.findByText('필튜브');
+    load.mockClear();
+
+    await press('검색');
+
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(1));
+  });
+
+  it('표기 방식은 바로 부르고 1쪽으로 가며 치던 검색어는 남긴다', async () => {
+    open(`?warehouseId=${W2}&page=3`);
+    await screen.findByText('필튜브');
+
+    await userEvent.type(field('검색어'), '브러쉬');
+    await userEvent.click(box('미발송있는상품만표시'));
+
+    await waitFor(() =>
+      expect(lastQuery()).toMatchObject({ queue: ['unshipped'], page: 1 })
+    );
+    expect(lastQuery()?.search).toBeUndefined();
+    expect(field('검색어').value).toBe('브러쉬');
+  });
+
+  it('검색 칸을 하나씩 더하고 빼면 적용된 둘째 조건도 지운다', async () => {
+    open();
+    await screen.findByText('필튜브');
+
+    await press('검색 칸 추가');
+    await userEvent.selectOptions(field('두 번째 검색 기준'), 'supplier');
+    await userEvent.type(field('두 번째 검색어'), 'A');
+    await userEvent.type(field('두 번째 옵션 검색'), '핑크{Enter}');
+    await waitFor(() =>
+      expect(lastQuery()).toMatchObject({
+        search2: 'A',
+        searchBy2: 'supplier',
+        optionSearch2: '핑크',
+      })
+    );
+
+    await press('검색 칸 빼기');
+    await waitFor(() => expect(window.location.search).not.toContain('q2'));
+    expect(window.location.search).not.toContain('optionSearch2');
+    expect(screen.queryByLabelText('두 번째 검색어')).toBeNull();
+  });
+
+  it('둘째 칸을 빼도 적용 전 입력은 남고 조회에는 실리지 않는다', async () => {
+    open(`?warehouseId=${W2}&q=old&q2=two`);
+    await screen.findByText('필튜브');
+    await userEvent.clear(field('검색어'));
+    await userEvent.type(field('검색어'), 'unsent');
+    await userEvent.selectOptions(field('공급처'), W1);
+
+    await press('검색 칸 빼기');
+    await waitFor(() => expect(lastQuery()?.search2).toBeUndefined());
+
+    expect(lastQuery()?.search).toBe('old');
+    expect(lastQuery()?.supplierId).toBeUndefined();
+    expect(window.location.search).toBe(`?warehouseId=${W2}&q=old`);
+    expect(field('검색어').value).toBe('unsent');
+    expect(field('공급처').value).toBe(W1);
+
+    act(() =>
+      window.history.replaceState(
+        null,
+        '',
+        `/inventory/status?warehouseId=${W2}&q=back`
+      )
+    );
+    await waitFor(() => expect(field('검색어').value).toBe('back'));
+  });
+
+  it('초기화는 적용 전 입력까지 지우고 창고만 남긴다', async () => {
+    open(
+      `?warehouseId=${W3}&q=a&queue=unshipped&saleStatus=on_sale&sort=name_asc&page=2`
+    );
+    await screen.findByText('필튜브');
+    await userEvent.type(field('옵션 검색'), '핑크');
+
+    await press('초기화');
+
+    await waitFor(() =>
+      expect(window.location.search).toBe(`?warehouseId=${W3}`)
+    );
+    expect(field('검색어').value).toBe('');
+    expect(field('옵션 검색').value).toBe('');
+    expect(field('판매상태').value).toBe('');
+  });
+
+  it('정렬은 고르면 바로 부른다', async () => {
+    open(`?warehouseId=${W2}&page=2`);
+    await screen.findByText('필튜브');
+
+    await userEvent.selectOptions(field('상품정렬'), 'name_asc');
+    await waitFor(() =>
+      expect(lastQuery()).toMatchObject({ sort: 'name_asc', page: 1 })
+    );
+
+    await userEvent.selectOptions(field('상품내 옵션정렬'), 'stock_desc');
+    await waitFor(() => expect(lastQuery()?.optionSort).toBe('stock_desc'));
+
+    await userEvent.selectOptions(field('상품정렬'), '');
+    await waitFor(() => expect(lastQuery()?.sort).toBeUndefined());
+  });
+});
+
+describe('검색조건저장', () => {
+  const save = async (name: string) => {
+    await press('검색조건저장');
+    await userEvent.type(field('조건 이름'), name);
+    await press('저장');
+  };
+
+  it('저장한 조건을 고르면 돌아오고 창고는 그대로다', async () => {
+    open(`?warehouseId=${W2}&queue=unshipped`);
+    await screen.findByText('필튜브');
+    await userEvent.type(field('검색어'), '브러쉬');
+
+    await save('급한 것');
+    expect(window.localStorage.getItem(SAVED_KEY)).not.toContain(W2);
+
+    await userEvent.selectOptions(field('창고'), W3);
+    await press('초기화');
+    await press(/저장된 조건/);
+    await userEvent.click(
+      await screen.findByRole('menuitem', { name: '급한 것' })
+    );
+
+    await waitFor(() =>
+      expect(lastQuery()).toMatchObject({
+        warehouseId: W3,
+        search: '브러쉬',
+        queue: ['unshipped'],
+      })
+    );
+    expect(field('검색어').value).toBe('브러쉬');
+  });
+
+  it('이름이 비면 저장하지 않고 같은 이름은 덮어쓸지 묻는다', async () => {
+    open();
+    await screen.findByText('필튜브');
+
+    await press('검색조건저장');
+    await press('저장');
+    expect(screen.getByRole('alert').textContent).toBe(
+      '조건 이름을 넣어 주세요'
+    );
+
+    await userEvent.type(field('조건 이름'), '하나');
+    await press('저장');
+    await save('하나');
+    await press('덮어쓰기');
+
+    expect(
+      JSON.parse(window.localStorage.getItem(SAVED_KEY) ?? '[]')
+    ).toHaveLength(1);
+  });
+
+  it('저장한 조건을 지운다', async () => {
+    open();
+    await screen.findByText('필튜브');
+    await save('하나');
+
+    await press(/저장된 조건/);
+    await userEvent.click(
+      await screen.findByRole('menuitem', { name: '하나 조건 지우기' })
+    );
+
+    expect(window.localStorage.getItem(SAVED_KEY)).toBe('[]');
+  });
+
+  it('저장소가 막혀도 화면이 열린다', async () => {
+    jest.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('막힘');
+    });
+    jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('막힘');
+    });
+    open('');
+
+    await screen.findByText('필튜브');
+    await userEvent.selectOptions(field('창고'), W3);
+    await waitFor(() => expect(lastQuery()?.warehouseId).toBe(W3));
+  });
+});
+
+describe('선택', () => {
+  it('상품을 고르면 옵션 전부, 하나를 빼면 상품이 풀린다', async () => {
+    open();
+    await screen.findByText('필튜브');
+
+    await userEvent.click(box('케이스 땅콩 브러쉬 선택'));
+    expect(box('필튜브 선택').checked).toBe(true);
+    expect(box('속눈썹튜브 선택').checked).toBe(true);
+    expect(box('모두 선택').checked).toBe(true);
+    expect(screen.getByText('선택 2개')).toBeTruthy();
+
+    await userEvent.click(box('필튜브 선택'));
+    expect(box('케이스 땅콩 브러쉬 선택').checked).toBe(false);
+    expect(box('케이스 땅콩 브러쉬 선택').indeterminate).toBe(true);
+    expect(screen.getByText('선택 1개')).toBeTruthy();
+  });
+
+  it('쪽을 넘겼다 돌아와도 선택은 비어 있다', async () => {
+    open();
+    await screen.findByText('필튜브');
+    await userEvent.click(box('모두 선택'));
+
+    await press('다음 쪽');
+    await waitFor(() => expect(lastQuery()?.page).toBe(2));
+    expect(screen.getByText('선택 0개')).toBeTruthy();
+
+    await press('이전 쪽');
+    await waitFor(() => expect(window.location.search).not.toContain('page'));
+    expect(screen.getByText('선택 0개')).toBeTruthy();
+  });
+});
+
+describe('표', () => {
+  it('안정재고보다 적은 옵션 줄만 칠하고 상품 칸은 칠하지 않는다', async () => {
+    load.mockResolvedValue(
+      stockPage([
+        group({
+          skus: [
+            sku({ belowSafetyStock: true, safetyStock: 2000 }),
+            sku({ skuId: 'sku-2', skuName: '속눈썹튜브' }),
+          ],
+        }),
+      ])
+    );
+    open();
+    await screen.findByText('필튜브');
+
+    const painted = (text: string) =>
+      screen.getByText(text).closest('td')?.className.includes('bg-[#ffe7d4]');
+
+    expect(painted('필튜브')).toBe(true);
+    expect(painted('2,000')).toBe(true);
+    expect(painted('속눈썹튜브')).toBe(false);
+    expect(painted('케이스 땅콩 브러쉬')).toBe(false);
+
+    const [first] = screen.getAllByRole('row').slice(1);
+    const cells = within(first).getAllByRole<HTMLTableCellElement>('cell');
+
+    expect(cells.at(-1)?.className).not.toContain('#ffe7d4');
+    expect(cells.at(-1)?.rowSpan).toBe(2);
+  });
+
+  it('원가 권한이 없으면 원가·재고금액·합계금액이 없다', async () => {
+    open();
+    await screen.findByText('필튜브');
+
+    expect(screen.queryByText('원가')).toBeNull();
+    expect(screen.queryByText('재고금액')).toBeNull();
+    expect(screen.queryByText(/합계금액/)).toBeNull();
+    expect(screen.getByText('3,205개')).toBeTruthy();
+  });
+
+  it('원가 권한이 있으면 금액을 보이고 원가 없는 옵션은 - 다', async () => {
+    load.mockResolvedValue(
+      stockPage(
+        [
+          group({
+            skus: [
+              sku({ unitCost: 320, unitPrice: 900 }),
+              sku({
+                skuId: 'sku-2',
+                skuName: '속눈썹튜브',
+                safetyStock: 5,
+                unitPrice: 900,
+              }),
+            ],
+          }),
+        ],
+        { totalCostAmount: 0 }
+      )
+    );
+    open();
+    await screen.findByText('필튜브');
+
+    expect(
+      screen.getAllByRole('columnheader').map((cell) => cell.textContent)
+    ).toEqual([
+      '',
+      '이미지',
+      '상품',
+      '옵션',
+      '위치',
+      '재고',
+      '안정재고',
+      '판매단가',
+      '원가',
+      '재고금액',
+      '기능',
+    ]);
+    expect(screen.getByText('480,000원')).toBeTruthy();
+    expect(screen.getByText('0원')).toBeTruthy();
+
+    const second = screen.getAllByRole('row')[2];
+
+    expect(within(second).getAllByText('-')).toHaveLength(2);
+  });
+
+  it('상품 정보와 미발송·부족·입고예정을 적고 0 은 적지 않는다', async () => {
+    load.mockResolvedValue(
+      stockPage([
+        group({
+          skus: [
+            sku({
+              unshippedQuantity: 1658,
+              shortageQuantity: 158,
+              incomingDate: '2026-12-28',
+              incomingQuantity: 3000,
+            }),
+            sku({ skuId: 'sku-2', skuName: '속눈썹튜브' }),
+          ],
+        }),
+      ])
+    );
+    open();
+    await screen.findByText('필튜브');
+
+    expect(screen.getByText('상품코드 PN00389')).toBeTruthy();
+    expect(screen.getByText('등록일자 2026-03-12')).toBeTruthy();
+    expect(screen.getByText('공급처 공급처 A')).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: /미발송/ })).toHaveLength(1);
+    expect(screen.getByText(/158개 부족/)).toBeTruthy();
+    expect(screen.getByText('입고예정 2026-12-28 · 3,000개')).toBeTruthy();
+    expect(screen.queryByText('미발송 있는 상품')).toBeNull();
+    expect(screen.queryByText('부족 수량 합계')).toBeNull();
+  });
+
+  it('조정·내역·미발송은 창을 열고 아직 없는 버튼은 그리지 않는다', async () => {
+    load.mockResolvedValue(
+      stockPage([group({ skus: [sku({ unshippedQuantity: 3 })] })])
+    );
+    jest
+      .mocked(stocksClient.getUnshippedOrders)
+      .mockReturnValue(new Promise(() => {}));
+    open();
+    await screen.findByText('필튜브');
+
+    for (const name of [/입고$/, /출고$/, /재고연동/, /수정/]) {
+      expect(screen.queryByRole('button', { name })).toBeNull();
+    }
+
+    await press('케이스 땅콩 브러쉬 조정');
+    expect(await screen.findByText(/재고 조정 —/)).toBeTruthy();
+    await userEvent.keyboard('{Escape}');
+
+    await press('필튜브 내역');
+    expect(await screen.findByText(/재고 이력 —/)).toBeTruthy();
+    await userEvent.keyboard('{Escape}');
+
+    await press(/미발송 3개/);
+    expect(await screen.findByText(/미발송 내역 ·/)).toBeTruthy();
+  });
+
+  it('조정 권한이 없으면 조정 버튼을 끈다', async () => {
+    mockAllowed = false;
+    open();
+    await screen.findByText('필튜브');
+
+    expect(
+      screen.getByRole('button', { name: '케이스 땅콩 브러쉬 조정' })
+    ).toHaveProperty('disabled', true);
+  });
+});
+
+describe('불러오기', () => {
+  it('새 조건을 불러오는 동안 옛 줄은 고르거나 조정할 수 없다', async () => {
+    open();
+    await screen.findByText('필튜브');
+
+    let finish: (page: StockSummaryByGroupResponseDto) => void = () => {};
+    load.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    await userEvent.click(box('미발송있는상품만표시'));
+
+    expect(box('필튜브 선택').disabled).toBe(true);
+    expect(
+      screen.getByRole('button', { name: '케이스 땅콩 브러쉬 조정' })
+    ).toHaveProperty('disabled', true);
+
+    await act(async () => finish(stockPage([two])));
+    await waitFor(() => expect(box('필튜브 선택').disabled).toBe(false));
+  });
+
+  it('연결이 끊긴 채 창고를 바꾸면 이전 창고의 줄을 고칠 수 없다', async () => {
+    open();
+    await screen.findByText('필튜브');
+    act(() => onlineManager.setOnline(false));
+
+    await userEvent.selectOptions(field('창고'), W3);
+
+    await waitFor(() => expect(window.location.search).toContain(W3));
+    expect(calledWarehouses()).toEqual([W2]);
+    expect(box('필튜브 선택').disabled).toBe(true);
+    expect(
+      screen.getByRole('button', { name: '케이스 땅콩 브러쉬 조정' })
+    ).toHaveProperty('disabled', true);
+  });
+
+  it('연결이 끊긴 채 다시 검색해도 고칠 수 없다', async () => {
+    open();
+    await screen.findByText('필튜브');
+    act(() => onlineManager.setOnline(false));
+
+    await press('검색');
+
+    expect(
+      screen.getByRole('button', { name: '케이스 땅콩 브러쉬 조정' })
+    ).toHaveProperty('disabled', true);
+  });
+
+  it('창고 목록이 사라지면 이전 표와 합계, 열린 조정 창을 치운다', async () => {
+    open();
+    await screen.findByText('필튜브');
+    await press('케이스 땅콩 브러쉬 조정');
+    await screen.findByText(/재고 조정 —/);
+
+    act(() => client.setQueryData(['warehouses'], []));
+
+    await waitFor(() => expect(screen.queryByText('필튜브')).toBeNull());
+    expect(screen.queryByText(/재고 조정 —/)).toBeNull();
+    expect(screen.queryByText(/합계수량/)).toBeNull();
+    expect(screen.queryByText(/총 1상품/)).toBeNull();
+    expect(screen.getByText('고를 창고가 없어요')).toBeTruthy();
+  });
+
+  it('연결이 끊긴 채 창고가 바뀌면 열린 조정 창도 닫는다', async () => {
+    open();
+    await screen.findByText('필튜브');
+    await press('케이스 땅콩 브러쉬 조정');
+    await screen.findByText(/재고 조정 —/);
+    act(() => onlineManager.setOnline(false));
+
+    act(() =>
+      window.history.replaceState(
+        null,
+        '',
+        `/inventory/status?warehouseId=${W3}`
+      )
+    );
+
+    await waitFor(() => expect(screen.queryByText(/재고 조정 —/)).toBeNull());
+    expect(
+      screen.getByRole('button', { name: '케이스 땅콩 브러쉬 조정' })
+    ).toHaveProperty('disabled', true);
+    expect(stocksClient.adjustStock).not.toHaveBeenCalled();
+  });
+
+  it('결과가 없으면 없다고, 오류면 오류라고 알리고 다시 시도한다', async () => {
+    load.mockResolvedValueOnce(stockPage([]));
+    open();
+    await screen.findByText('조건에 맞는 상품이 없어요');
+
+    load.mockRejectedValueOnce(new Error('서버가 답하지 않아요'));
+    await userEvent.click(box('재고있는상품만표시'));
+
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      '서버가 답하지 않아요'
+    );
+    expect(screen.queryByText('조건에 맞는 상품이 없어요')).toBeNull();
+    expect(screen.queryByText(/총 0/)).toBeNull();
+
+    await press('다시 시도');
+    await screen.findByText('필튜브');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('새로고침이 실패하면 남은 줄로 조정할 수 없다', async () => {
+    open();
+    await screen.findByText('필튜브');
+    load.mockRejectedValueOnce(new Error('끊김'));
+
+    await press('검색');
+
+    await screen.findByRole('alert');
+    expect(screen.getByText('필튜브')).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: '케이스 땅콩 브러쉬 조정' })
+    ).toHaveProperty('disabled', true);
+  });
+
+  it('결과가 줄어 지금 쪽이 비면 마지막 쪽으로 간다', async () => {
+    load.mockImplementation(async (query) =>
+      query?.page === 5
+        ? stockPage([], { total: 25 })
+        : stockPage([two], { total: 25 })
+    );
+    open(`?warehouseId=${W2}&page=5`);
+
+    await screen.findByText('필튜브');
+    expect(lastQuery()?.page).toBe(2);
+    expect(window.location.search).toContain('page=2');
+  });
+
+  it('뒤로 가 조건이 바뀌면 열려 있던 창을 닫는다', async () => {
+    open();
+    await screen.findByText('필튜브');
+    await press('케이스 땅콩 브러쉬 조정');
+    await screen.findByText(/재고 조정 —/);
+
+    act(() =>
+      window.history.replaceState(
+        null,
+        '',
+        `/inventory/status?warehouseId=${W3}`
+      )
+    );
+
+    await waitFor(() => expect(screen.queryByText(/재고 조정 —/)).toBeNull());
+  });
+});
+
+it('검색 칸의 Enter 는 화면을 다시 열지 않는다', async () => {
+  open();
+  await screen.findByText('필튜브');
+
+  const form = field('검색어').closest('form');
+
+  expect(form).not.toBeNull();
+  if (form) expect(fireEvent.submit(form)).toBe(false);
+});
+
+it('툴바에 엑셀다운로드와 바코드 인쇄가 있고 인쇄대기 버튼은 없다', async () => {
+  open();
+  await screen.findByText('필튜브');
+
+  const excel = screen.getByRole<HTMLButtonElement>('button', {
+    name: /엑셀다운로드/,
+  });
+
+  expect(excel.disabled).toBe(false);
+  expect(screen.getByRole('button', { name: /바코드 인쇄/ })).toBeTruthy();
+  expect(screen.queryByText(/인쇄대기/)).toBeNull();
+});
+
+it('원가 권한이 없으면 응답에 원가가 있어도 합계금액을 그리지 않는다', async () => {
+  load.mockResolvedValue(stockPage([two], { total: 1, totalCostAmount: 5000 }));
+  open();
+  await screen.findByText('필튜브');
+  expect(screen.getByText(/합계금액/)).toBeTruthy();
+  cleanup();
+
+  mockAllowed = false;
+  open();
+  await screen.findByText('필튜브');
+  expect(screen.queryByText(/합계금액/)).toBeNull();
+});

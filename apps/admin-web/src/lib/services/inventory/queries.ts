@@ -75,12 +75,21 @@ export const useStockSummary = (query: StockSummaryQuery = {}) => {
 };
 
 export const useStockSummaryByGroup = (
-  query: StockSummaryByGroupQuery = {}
+  query: StockSummaryByGroupQuery = {},
+  options?: { enabled?: boolean }
 ) => {
   return useQuery({
     queryKey: inventoryQueryKeys.stockSummaryByGroup(query),
     queryFn: () => stocksClient.getStockSummaryByGroup(query),
     placeholderData: keepPreviousData,
+    enabled: options?.enabled ?? true,
+  });
+};
+
+export const useStockSummarySuppliers = () => {
+  return useQuery({
+    queryKey: inventoryQueryKeys.stockSummarySuppliers,
+    queryFn: () => stocksClient.getStockSummarySuppliers(),
   });
 };
 

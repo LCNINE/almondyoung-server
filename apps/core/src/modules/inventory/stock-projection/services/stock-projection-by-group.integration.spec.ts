@@ -1227,6 +1227,45 @@ describeIfDb('stock summary by group (DB integration, rollback-only)', () => {
     });
   });
 
+  it('sorts options by the first barcode shown, which is the earliest registered when none is primary', async () => {
+    await inRollbackTx(async (tx) => {
+      const { warehouse } = await seed(tx);
+      const { redS, blueS } = await seedOptions(tx, warehouse.id, 9);
+
+      await tx.insert(wmsTables.skuBarcodes).values([
+        { skuId: redS.id, barcode: '900', createdAt: new Date('2026-12-01T00:00:00Z') },
+        { skuId: redS.id, barcode: '100', createdAt: new Date('2026-12-02T00:00:00Z') },
+        { skuId: blueS.id, barcode: '500', createdAt: new Date('2026-12-01T00:00:00Z') },
+      ]);
+
+      const order = async (optionSort: NonNullable<GetStockSummaryByGroupQueryDto['optionSort']>) =>
+        (await listGroups({ warehouseId: warehouse.id, optionSearch: 'S', optionSort }, tx)).data
+          .find((g) => g.groupName === 'Option shirt')
+          ?.skus.map((row) => row.skuId);
+
+      expect(await order('barcode_asc')).toEqual([blueS.id, redS.id]);
+      expect(await order('barcode_desc')).toEqual([redS.id, blueS.id]);
+    });
+  }, 30_000);
+
+  it('orders barcodes primary first, then by registration time, like the label server', async () => {
+    await inRollbackTx(async (tx) => {
+      const { warehouse, sku } = await seedWarehouse(tx);
+      const target = await sku('W no primary', 1);
+
+      await tx.insert(wmsTables.skuBarcodes).values([
+        { skuId: target.id, barcode: 'A1', createdAt: new Date('2026-12-03T00:00:00Z') },
+        { skuId: target.id, barcode: 'B2', createdAt: new Date('2026-12-01T00:00:00Z') },
+        { skuId: target.id, barcode: 'C3', createdAt: new Date('2026-12-02T00:00:00Z') },
+      ]);
+
+      const result = await listGroups({ warehouseId: warehouse.id }, tx);
+      const row = result.data.flatMap((group) => group.skus).find((item) => item.skuId === target.id);
+
+      expect(row?.barcodes).toEqual(['B2', 'C3', 'A1']);
+    });
+  });
+
   it('shows the shelf holding stock in this warehouse before the imported label, and searches by the same rule', async () => {
     await inRollbackTx(async (tx) => {
       const { warehouse, otherWarehouse, standalone } = await seed(tx);
