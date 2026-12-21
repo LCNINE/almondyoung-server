@@ -6,6 +6,7 @@ import json
 import os
 import tempfile
 import unittest
+from datetime import datetime
 from unittest import mock
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -13,6 +14,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 import customer_code
 import extract
 import forget
+import link_members
 import phone
 import prepare
 import rows
@@ -273,6 +275,18 @@ class ForgetTest(unittest.TestCase):
             with self.assertRaises(ValueError, msg=repr(text)):
                 forget.read_forget_list(self.path)
 
+    def test_read_forget_list_rejects_far_future_day(self):
+        # 미래 날짜의 표시는 그 코드를 영영 대응표에 못 들어오게 한다 — 오늘 + 1일까지만 받는다
+        now = datetime(2026, 12, 21, 12).timestamp()
+        self.write(self.HEAD + CODE + ',2026-12-22,member-deleted\n')
+        os.utime(self.path, (now, now))
+        self.assertEqual(forget.read_forget_list(self.path, now=now), [(CODE, '2026-12-22')])
+        self.write(self.HEAD + CODE + ',2026-12-21,member-deleted\n' + CODE + ',2026-12-23,member-deleted\n')
+        os.utime(self.path, (now, now))
+        with self.assertRaisesRegex(ValueError, '3번째') as caught:
+            forget.read_forget_list(self.path, now=now)
+        self.assertNotIn(CODE, str(caught.exception))
+
     def test_apply_counts_only_removed_people(self):
         v = vault.Vault.create(os.path.join(self.dir.name, 'vault.bin'), 'pw')
         v.put('C-AAAAAAAAAAAA', '가', '01000000001', '2020-03-01')
@@ -433,12 +447,238 @@ class PrepareTest(unittest.TestCase):
         self.assertEqual(stats['forgotten'], 0)
         self.assertEqual(v.get(code)['last_order_on'], '2026-12-05')
 
+    def test_prepare_that_dies_while_reading_leaves_vault_file_alone(self):
+        def broken():
+            yield raw()
+            raise RuntimeError('읽다가 죽는다')
+
+        with tempfile.TemporaryDirectory() as d:
+            vault_path = os.path.join(d, 'vault.bin')
+            v = vault.Vault.create(vault_path, 'pw')
+            v.put(CODE, '가', '01000000009', '2024-01-01')
+            v.save()
+            with open(vault_path, 'rb') as f:
+                before = f.read()
+            with self.assertRaises(RuntimeError):
+                prepare.run(broken(), SELLERS, v, os.path.join(d, 'lines.csv'), [(CODE, '2024-01-01')])
+            with open(vault_path, 'rb') as f:
+                self.assertEqual(f.read(), before)
+            self.assertEqual(os.listdir(d), ['vault.bin'])
+
     def test_new_passphrase_must_be_typed_twice(self):
         answers = iter(['pw', 'pw'])
         self.assertEqual(prepare.new_passphrase(lambda prompt: next(answers)), 'pw')
         answers = iter(['pw', 'px'])
         with self.assertRaises(SystemExit):
             prepare.new_passphrase(lambda prompt: next(answers))
+
+
+class LinkMembersTest(unittest.TestCase):
+    HEAD = 'user_id,name,phone\n'
+    U = ['00000000-0000-4000-8000-00000000000%d' % n for n in range(1, 6)]
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        d = self.dir.name
+        self.vault_path = os.path.join(d, 'vault.bin')
+        self.members_path = os.path.join(d, 'members.csv')
+        self.forget_path = os.path.join(d, 'forget.csv')
+        self.out_path = os.path.join(d, 'links.csv')
+        self.vault = vault.Vault.create(self.vault_path, 'pw')
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def code(self, number):
+        return customer_code.customer_code(self.vault.key, number)
+
+    def write_members(self, body, head=None):
+        with open(self.members_path, 'w', encoding='utf-8', newline='') as f:
+            f.write((self.HEAD if head is None else head) + body)
+
+    def write_forget(self, body=''):
+        with open(self.forget_path, 'w', encoding='utf-8', newline='') as f:
+            f.write('customer_code,forget_on,reason\n' + body)
+
+    def vault_bytes(self):
+        with open(self.vault_path, 'rb') as f:
+            return f.read()
+
+    def main(self):
+        out = io.StringIO()
+        argv = ['link_members.py', '--members', self.members_path, '--vault', self.vault_path, '--forget', self.forget_path, '--out', self.out_path]
+        with mock.patch('sys.argv', argv), mock.patch.dict(os.environ, {'LEDGER_PASSPHRASE': 'pw'}), mock.patch('sys.stdout', out):
+            link_members.main()
+        return out.getvalue()
+
+    def test_builds_one_link_per_member_and_merges_shared_phone(self):
+        members = [
+            {'user_id': 'u3', 'name': '샵 3', 'phone': '01000000002'},
+            {'user_id': 'u1', 'name': '샵 1', 'phone': '+82 10-0000-0001'},
+            {'user_id': 'u2', 'name': '샵 2', 'phone': '01000000001'},
+        ]
+        links, stats = link_members.build_links(members, self.vault)
+        one, two = self.code('01000000001'), self.code('01000000002')
+        self.assertEqual(links, [(one, 'u1'), (one, 'u2'), (two, 'u3')])
+        self.assertEqual(stats, {'members': 3, 'no_phone': 0, 'shared_codes_skipped': 0, 'shared_members_skipped': 0, 'links': 3, 'added_to_vault': 2})
+        self.assertEqual(self.vault.get(one), {'name': '샵 1', 'phone': '01000000001', 'last_order_on': ''})
+        self.assertEqual(self.vault.get(two)['phone'], '01000000002')
+
+    def test_skips_phone_shared_by_four(self):
+        members = [{'user_id': 'u%d' % n, 'name': '샵', 'phone': '01000000003'} for n in range(4)]
+        links, stats = link_members.build_links(members, self.vault)
+        self.assertEqual(links, [])
+        self.assertIsNone(self.vault.get(self.code('01000000003')))
+        self.assertEqual((stats['shared_codes_skipped'], stats['shared_members_skipped']), (1, 4))
+        self.assertEqual((stats['links'], stats['added_to_vault']), (0, 0))
+
+    def test_three_sharing_is_linked(self):
+        members = [{'user_id': 'u%d' % n, 'name': '샵', 'phone': '01000000003'} for n in range(3)]
+        links, stats = link_members.build_links(members, self.vault)
+        code = self.code('01000000003')
+        self.assertEqual(links, [(code, 'u0'), (code, 'u1'), (code, 'u2')])
+        self.assertEqual((stats['shared_codes_skipped'], stats['shared_members_skipped'], stats['added_to_vault']), (0, 0, 1))
+        self.assertIsNotNone(self.vault.get(code))
+
+    def test_unreadable_phone_is_counted_not_linked(self):
+        members = [{'user_id': 'u%d' % n, 'name': '샵', 'phone': value} for n, value in enumerate(('', '0505-000-0000', '+1 555 0100'))]
+        links, stats = link_members.build_links(members, self.vault)
+        self.assertEqual(links, [])
+        self.assertEqual((stats['members'], stats['no_phone'], stats['links']), (3, 3, 0))
+        self.assertEqual(len(self.vault), 0)
+
+    def test_member_does_not_overwrite_order_name(self):
+        code = self.code('01000000001')
+        self.vault.put(code, '주문 이름', '01000000001', '2024-03-05')
+        links, stats = link_members.build_links([{'user_id': 'u1', 'name': '회원 이름', 'phone': '01000000001'}], self.vault)
+        self.assertEqual(links, [(code, 'u1')])
+        self.assertEqual(stats['added_to_vault'], 0)
+        self.assertEqual(self.vault.get(code), {'name': '주문 이름', 'phone': '01000000001', 'last_order_on': '2024-03-05'})
+
+    def test_name_is_kept_as_written(self):
+        link_members.build_links([{'user_id': 'u1', 'name': ' 샵  1 ', 'phone': '01000000001'}], self.vault)
+        self.assertEqual(self.vault.get(self.code('01000000001'))['name'], ' 샵  1 ')
+
+    def test_code_collision_error_does_not_show_the_code(self):
+        code = self.code('01000000001')
+        self.vault.put(code, '가', '01000000009', '2024-03-05')
+        with self.assertRaises(ValueError) as caught:
+            link_members.build_links([{'user_id': 'u1', 'name': '샵', 'phone': '01000000001'}], self.vault)
+        self.assertNotIn(code, str(caught.exception))
+
+    def test_links_file_has_no_pii_and_members_file_is_deleted(self):
+        self.write_members(
+            self.U[1] + ',"샵, ""둘""",01000000001\n' + self.U[0] + ',샵 하나,+821000000001\n' + self.U[2] + ',샵 셋,010-0000-0002\n' + self.U[3] + ',번호 없음,\n')
+        stats = link_members.run(self.members_path, self.vault, self.out_path)
+        with open(self.out_path, 'rb') as f:
+            text = f.read().decode('utf-8')
+        one, two = self.code('01000000001'), self.code('01000000002')
+        self.assertEqual(text, 'customer_code,user_id\n%s,%s\n%s,%s\n%s,%s\n' % (one, self.U[0], one, self.U[1], two, self.U[2]))
+        for secret in ('샵', '둘', '하나', '01000000001', '01000000002', '+82', '010-'):
+            self.assertNotIn(secret, text)
+        self.assertEqual((stats['members'], stats['no_phone'], stats['links'], stats['added_to_vault']), (4, 1, 3, 2))
+        self.assertFalse(os.path.exists(self.members_path))
+        self.assertEqual(sorted(os.listdir(self.dir.name)), ['links.csv', 'vault.bin'])
+        saved = vault.Vault.open(self.vault_path, 'pw')
+        self.assertEqual(saved.get(one)['name'], '샵 하나')
+        self.assertEqual(saved.get(two)['name'], '샵 셋')
+
+    def test_members_file_is_deleted_even_when_it_fails(self):
+        self.write_members(self.U[0] + ',샵,01000000001\n')
+        before = self.vault_bytes()
+        with mock.patch.object(vault.Vault, 'save', side_effect=OSError('디스크 오류')):
+            with self.assertRaises(OSError):
+                link_members.run(self.members_path, self.vault, self.out_path)
+        self.assertEqual(os.listdir(self.dir.name), ['vault.bin'])
+        self.assertEqual(self.vault_bytes(), before)
+
+    def test_bad_members_file_is_refused_and_deleted(self):
+        for head, body in (
+            ('user_id,phone,name\n', ''),
+            ('\ufeffuser_id,name,phone\n', ''),
+            ('', ''),
+            (None, self.U[0] + ',샵\n'),
+            (None, '샵,' + self.U[0] + ',01000000001\n'),
+            (None, self.U[0] + ',샵,01000000001\n' + self.U[0] + ',샵,01000000002\n'),
+        ):
+            self.write_members(body, head=head)
+            with self.assertRaises(ValueError, msg=repr((head, body))) as caught:
+                link_members.run(self.members_path, self.vault, self.out_path)
+            for secret in ('샵', '0100000000', self.U[0]):
+                self.assertNotIn(secret, str(caught.exception))
+            self.assertEqual(os.listdir(self.dir.name), ['vault.bin'])
+        self.assertEqual(len(vault.Vault.open(self.vault_path, 'pw')), 0)
+
+    def test_stale_members_file_is_refused_and_deleted(self):
+        # 영구 삭제 전에 뽑아 둔 회원 파일로 돌리면 지운 회원이 되살아난다
+        self.write_members(self.U[0] + ',샵,01000000001\n')
+        mtime = os.path.getmtime(self.members_path)
+        with self.assertRaises(link_members.StaleMembersFile):
+            link_members.run(self.members_path, self.vault, self.out_path, now=mtime + 24 * 3600 + 1)
+        self.assertEqual(os.listdir(self.dir.name), ['vault.bin'])
+        self.write_members(self.U[0] + ',샵,01000000001\n')
+        mtime = os.path.getmtime(self.members_path)
+        self.assertEqual(link_members.run(self.members_path, self.vault, self.out_path, now=mtime + 24 * 3600)['links'], 1)
+
+    def test_main_forgets_first_then_links_and_prints_only_counts(self):
+        gone, back = self.code('01000000007'), self.code('01000000001')
+        self.vault.put(gone, '지울 사람', '01000000007', '2020-03-01')
+        self.vault.forget(back, '2026-12-01')
+        self.vault.save()
+        self.write_forget(gone + ',2021-12-20,five-years\n')
+        self.write_members(self.U[0] + ',샵 하나,01000000001\n')
+        printed = self.main()
+        saved = vault.Vault.open(self.vault_path, 'pw')
+        self.assertIsNone(saved.get(gone))
+        self.assertEqual(saved.get(back)['name'], '샵 하나')
+        self.assertEqual((len(saved), saved.forgotten_count()), (1, 1))  # 살아 있는 회원의 표시는 걷힌다
+        with open(self.out_path, encoding='utf-8') as f:
+            self.assertEqual(f.read(), 'customer_code,user_id\n%s,%s\n' % (back, self.U[0]))
+        self.assertFalse(os.path.exists(self.members_path))
+        for secret in ('샵', '하나', '지울', '0100000000', gone, back, self.U[0]):
+            self.assertNotIn(secret, printed)
+        self.assertIn('짝 1', printed)
+
+    def test_main_needs_an_existing_vault(self):
+        self.write_forget()
+        self.write_members(self.U[0] + ',샵,01000000001\n')
+        os.unlink(self.vault_path)
+        with self.assertRaises(SystemExit):
+            self.main()
+        self.assertEqual(os.listdir(self.dir.name), ['forget.csv'])
+
+    def test_main_refuses_stale_members_file_without_touching_vault(self):
+        self.vault.put(CODE, '가', '01000000009', '2020-03-01')
+        self.vault.save()
+        before = self.vault_bytes()
+        self.write_forget(CODE + ',2021-12-20,five-years\n')
+        self.write_members(self.U[0] + ',샵,01000000001\n')
+        old = os.path.getmtime(self.members_path) - 24 * 3600 - 60
+        os.utime(self.members_path, (old, old))
+        with mock.patch.object(vault.Vault, 'open', side_effect=AssertionError('대응표를 열면 안 된다')):
+            with self.assertRaises(SystemExit) as caught:
+                self.main()
+        self.assertIn('회원 파일', str(caught.exception))
+        self.assertEqual(self.vault_bytes(), before)
+        self.assertEqual(sorted(os.listdir(self.dir.name)), ['forget.csv', 'vault.bin'])
+
+    def test_main_deletes_members_file_when_refused(self):
+        self.write_members(self.U[0] + ',샵,01000000001\n')
+        before = self.vault_bytes()
+        refusals = (
+            ({'LEDGER_PASSPHRASE': 'pw'}, 'customer_code,forget_on\n'),  # 지울 코드 파일의 머리글이 틀렸다
+            ({'LEDGER_PASSPHRASE': 'px'}, 'customer_code,forget_on,reason\n'),  # 암호가 틀렸다
+        )
+        for env, forget_text in refusals:
+            self.write_members(self.U[0] + ',샵,01000000001\n')
+            with open(self.forget_path, 'w', encoding='utf-8', newline='') as f:
+                f.write(forget_text)
+            argv = ['link_members.py', '--members', self.members_path, '--vault', self.vault_path, '--forget', self.forget_path, '--out', self.out_path]
+            with mock.patch('sys.argv', argv), mock.patch.dict(os.environ, env):
+                with self.assertRaises(SystemExit):
+                    link_members.main()
+            self.assertEqual(sorted(os.listdir(self.dir.name)), ['forget.csv', 'vault.bin'])
+            self.assertEqual(self.vault_bytes(), before)
 
 
 class ExtractTest(unittest.TestCase):

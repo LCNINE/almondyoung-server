@@ -10,7 +10,7 @@ import os
 import re
 import sys
 import time
-from datetime import date
+from datetime import date, timedelta
 from getpass import getpass
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -28,9 +28,12 @@ class StaleForgetList(Exception):
 
 def read_forget_list(path: str, now: float | None = None) -> list[tuple[str, str]]:
     """(코드, forget_on) 목록. 머리글이 customer_code,forget_on,reason 이 아니거나 코드·날짜 모양이 틀리면 ValueError.
-    파일 수정 시각이 24시간보다 오래면 StaleForgetList — 오래된 목록으로 정리했다고 넘어가지 않게."""
-    if (time.time() if now is None else now) - os.path.getmtime(path) > MAX_AGE_SECONDS:
+    파일 수정 시각이 24시간보다 오래면 StaleForgetList — 오래된 목록으로 정리했다고 넘어가지 않게.
+    forget_on 이 로컬 오늘 + 1일보다 늦어도 ValueError — 미래 날짜의 표시는 그 코드를 영영 대응표에 못 들어오게 하고 되돌릴 길이 없다."""
+    now = time.time() if now is None else now
+    if now - os.path.getmtime(path) > MAX_AGE_SECONDS:
         raise StaleForgetList('지울 코드 파일이 24시간보다 오래됐다 — 다시 뽑을 것')
+    latest = (date.fromtimestamp(now) + timedelta(days=1)).isoformat()
     found = []
     with open(path, encoding='utf-8', newline='') as f:
         reader = csv.reader(f)
@@ -39,6 +42,8 @@ def read_forget_list(path: str, now: float | None = None) -> list[tuple[str, str
         for number, row in enumerate(reader, start=2):
             if len(row) != len(HEADER) or not CODE.match(row[0]) or not _is_day(row[1]):
                 raise ValueError(f'지울 코드 파일 {number}번째 줄의 모양이 틀렸다')
+            if row[1] > latest:
+                raise ValueError(f'지울 코드 파일 {number}번째 줄의 날짜가 내일보다 늦다')
             found.append((row[0], row[1]))
     return found
 
