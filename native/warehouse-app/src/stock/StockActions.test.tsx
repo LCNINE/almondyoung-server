@@ -206,11 +206,20 @@ const pair = group({
 const deletes = (calls: Call[]) =>
   calls.filter((c) => c.method === 'DELETE').map((c) => c.path);
 
+const membersOf = (g: StockGroup) => ({
+  members: g.skus.map((x) => ({ id: x.skuId, name: x.skuName })),
+});
+
 function renderDelete(
   fail: (path: string) => unknown = () => undefined,
-  data: StockGroup[] = [pair]
+  data: StockGroup[] = [pair],
+  members: StockGroup = data[0]
 ) {
   return renderStock((call) => {
+    if (call.path.endsWith('/members')) {
+      return membersOf(members);
+    }
+
     if (call.method === 'DELETE') {
       const err = fail(call.path);
 
@@ -287,7 +296,7 @@ describe('상품 삭제·옵션삭제', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: '화이트 선택' }));
     openMenu('선택된 상품 설정', '상품 삭제');
 
-    const ask = screen.getByRole('dialog', { name: '상품 삭제' });
+    const ask = await screen.findByRole('dialog', { name: '상품 삭제' });
     expect(
       within(ask).getByText('상품 1개(옵션 2개)를 지울까요?')
     ).toBeInTheDocument();
@@ -312,10 +321,9 @@ describe('상품 삭제·옵션삭제', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: '화이트 선택' }));
     openMenu('선택된 상품 설정', '상품 삭제');
     fireEvent.click(
-      within(screen.getByRole('dialog', { name: '상품 삭제' })).getByRole(
-        'button',
-        { name: '지우기' }
-      )
+      within(
+        await screen.findByRole('dialog', { name: '상품 삭제' })
+      ).getByRole('button', { name: '지우기' })
     );
 
     await screen.findByText('1개 지웠어요');
@@ -338,10 +346,9 @@ describe('상품 삭제·옵션삭제', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: '화이트 선택' }));
     openMenu('선택된 상품 설정', '상품 삭제');
     fireEvent.click(
-      within(screen.getByRole('dialog', { name: '상품 삭제' })).getByRole(
-        'button',
-        { name: '지우기' }
-      )
+      within(
+        await screen.findByRole('dialog', { name: '상품 삭제' })
+      ).getByRole('button', { name: '지우기' })
     );
 
     await screen.findByText('2개 지웠어요');
@@ -349,6 +356,85 @@ describe('상품 삭제·옵션삭제', () => {
       '/inventory/skus/sku-a',
       '/inventory/skus/sku-b',
     ]);
+  });
+});
+
+describe('상품 삭제가 검색에 가린 옵션까지 본다', () => {
+  const visible = group({ skus: [sku({ skuId: 'sku-a', skuName: '화이트' })] });
+
+  async function askDelete(fail?: (path: string) => unknown) {
+    const view = renderDelete(fail, [visible], pair);
+    await screen.findByText('화이트');
+
+    fireEvent.click(screen.getByRole('checkbox', { name: '화이트 선택' }));
+    openMenu('선택된 상품 설정', '상품 삭제');
+
+    const ask = await screen.findByRole('dialog', { name: '상품 삭제' });
+
+    return { ...view, ask };
+  }
+
+  it('목록에 안 보이는 옵션까지 세고 지운 뒤 상품을 지운다', async () => {
+    const { calls, ask } = await askDelete();
+
+    expect(
+      within(ask).getByText('상품 1개(옵션 2개)를 지울까요?')
+    ).toBeInTheDocument();
+    fireEvent.click(within(ask).getByRole('button', { name: '지우기' }));
+
+    await screen.findByText('2개 지웠어요');
+    expect(deletes(calls)).toEqual([
+      '/inventory/skus/sku-a',
+      '/inventory/skus/sku-b',
+      '/inventory/sku-groups/g-1',
+    ]);
+  });
+
+  it('숨은 옵션을 못 지우면 상품은 지우지 않는다', async () => {
+    const { calls, ask } = await askDelete((path) =>
+      path.endsWith('sku-b')
+        ? new ConflictError('Cannot delete SKU x: Has 1 active reservation(s)')
+        : undefined
+    );
+
+    fireEvent.click(within(ask).getByRole('button', { name: '지우기' }));
+
+    await screen.findByText('1개 지웠어요');
+    expect(screen.getByText(/블랙 · 주문 예약이 있어요$/)).toBeInTheDocument();
+    expect(deletes(calls)).toEqual([
+      '/inventory/skus/sku-a',
+      '/inventory/skus/sku-b',
+    ]);
+  });
+});
+
+describe('지운 옵션은 선택에서 뺀다', () => {
+  it('둘 중 하나를 지우면 선택 수가 1로 준다', async () => {
+    renderDelete((path) =>
+      path.endsWith('sku-b')
+        ? new ConflictError('Cannot delete SKU x: Has active stock of 2 units')
+        : undefined
+    );
+    await screen.findByText('화이트');
+
+    fireEvent.click(screen.getByRole('checkbox', { name: '화이트 선택' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: '블랙 선택' }));
+    openMenu('선택된 옵션 설정', '옵션삭제');
+    fireEvent.click(
+      within(screen.getByRole('dialog', { name: '옵션삭제' })).getByRole(
+        'button',
+        { name: '지우기' }
+      )
+    );
+
+    const box = await screen.findByRole('dialog', { name: '옵션삭제' });
+    await within(box).findByText('1개 지웠어요');
+    fireEvent.click(within(box).getByRole('button', { name: '닫기' }));
+
+    fireEvent.click(
+      screen.getAllByRole('button', { name: /^선택된 옵션 설정/ })[0]
+    );
+    expect(screen.getByText('옵션 1개 선택됨')).toBeInTheDocument();
   });
 });
 

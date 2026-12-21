@@ -8,8 +8,10 @@ import { errorMessage } from '../core/data/errorMessage';
 import {
   deleteReason,
   StockError,
+  stockErrorText,
   useDeleteSku,
   useDeleteSkuGroup,
+  useLoadGroupMembers,
   useStockGroups,
   useStockSuppliers,
   useUpdateSku,
@@ -177,6 +179,11 @@ function readSaved(prefs: DevicePrefs): Saved[] {
   }
 }
 
+interface ProductPlan {
+  group: StockGroup;
+  skus: Array<Pick<StockSku, 'skuId' | 'skuName'>>;
+}
+
 export type StockDialog =
   | { kind: 'adjust'; group: StockGroup }
   | { kind: 'history'; group: StockGroup; sku: StockSku }
@@ -226,6 +233,7 @@ export function StockListPage({
   const updateSku = useUpdateSku();
   const deleteSku = useDeleteSku();
   const deleteSkuGroup = useDeleteSkuGroup();
+  const loadGroupMembers = useLoadGroupMembers();
   const suppliers = useStockSuppliers();
   const groups = useStockGroups(
     warehouseId
@@ -350,13 +358,19 @@ export function StockListPage({
 
   const runBatch = async (
     title: string,
-    work: () => Promise<BatchResult>,
+    work: (removed: Set<string>) => Promise<BatchResult>,
     doneText: (result: BatchResult) => string
   ) => {
     setBatching(true);
 
     try {
-      const result = await work();
+      const removed = new Set<string>();
+      const result = await work(removed);
+
+      if (removed.size) {
+        setPicked((now) => new Set([...now].filter((id) => !removed.has(id))));
+      }
+
       await qc.invalidateQueries({ queryKey: ['stock-groups'] });
       setDialog({ kind: 'batch', title, doneText: doneText(result), result });
     } finally {
@@ -390,12 +404,17 @@ export function StockListPage({
       (result) => `${result.done}개 바꿨어요`
     );
 
-  const removeSku = async (skuId: string): Promise<Outcome> => {
+  const removeSku = async (
+    skuId: string,
+    removed: Set<string>
+  ): Promise<Outcome> => {
     try {
       await deleteSku.mutateAsync(skuId);
     } catch (err) {
       throw new StockError(deleteReason(err));
     }
+
+    removed.add(skuId);
 
     return 'done';
   };
@@ -410,19 +429,22 @@ export function StockListPage({
       run: () =>
         runBatch(
           '옵션삭제',
-          () => runEach(targets, targetName, ({ sku }) => removeSku(sku.skuId)),
+          (removed) =>
+            runEach(targets, targetName, ({ sku }) =>
+              removeSku(sku.skuId, removed)
+            ),
           deletedText
         ),
     });
 
-  const removeGroups = async (chosen: StockGroup[]) => {
+  const removeProducts = async (plan: ProductPlan[], removed: Set<string>) => {
     const total: BatchResult = { done: 0, failed: [], skipped: [] };
 
-    for (const group of chosen) {
+    for (const { group, skus } of plan) {
       const result = await runEach(
-        group.skus.map((sku) => ({ group, sku })),
+        skus.map((sku) => ({ group, sku })),
         targetName,
-        ({ sku }) => removeSku(sku.skuId)
+        ({ sku }) => removeSku(sku.skuId, removed)
       );
 
       total.done += result.done;
@@ -443,16 +465,45 @@ export function StockListPage({
     return total;
   };
 
-  const deleteProducts = () => {
-    const chosen = pickedGroups(data?.data ?? [], picked);
-    const options = chosen.reduce((n, group) => n + group.skus.length, 0);
+  const planProducts = (chosen: StockGroup[]) =>
+    Promise.all(
+      chosen.map(async (group): Promise<ProductPlan> => {
+        if (!group.groupId) {
+          return { group, skus: group.skus };
+        }
 
-    setDialog({
-      kind: 'confirm',
-      title: '상품 삭제',
-      text: `상품 ${chosen.length}개(옵션 ${options}개)를 지울까요?`,
-      run: () => runBatch('상품 삭제', () => removeGroups(chosen), deletedText),
-    });
+        const members = await loadGroupMembers(group.groupId);
+
+        return {
+          group,
+          skus: members.map((m) => ({ skuId: m.id, skuName: m.name })),
+        };
+      })
+    );
+
+  const deleteProducts = async () => {
+    setBatching(true);
+
+    try {
+      const plan = await planProducts(pickedGroups(data?.data ?? [], picked));
+      const options = plan.reduce((n, item) => n + item.skus.length, 0);
+
+      setDialog({
+        kind: 'confirm',
+        title: '상품 삭제',
+        text: `상품 ${plan.length}개(옵션 ${options}개)를 지울까요?`,
+        run: () =>
+          runBatch(
+            '상품 삭제',
+            (removed) => removeProducts(plan, removed),
+            deletedText
+          ),
+      });
+    } catch (err) {
+      setTip(stockErrorText(err));
+    } finally {
+      setBatching(false);
+    }
   };
 
   const productRuns: Record<string, () => void> = {

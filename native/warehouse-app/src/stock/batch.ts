@@ -53,8 +53,8 @@ export function targetName({
   group,
   sku,
 }: {
-  group: StockGroup;
-  sku: StockSku;
+  group: Pick<StockGroup, 'groupName'>;
+  sku: Pick<StockSku, 'skuName'>;
 }): string {
   if (group.groupName === sku.skuName) {
     return sku.skuName;

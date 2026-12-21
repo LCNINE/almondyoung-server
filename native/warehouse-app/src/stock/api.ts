@@ -224,3 +224,17 @@ export function deleteReason(err: unknown): string {
 
   return hit ? hit[1] : stockErrorText(err);
 }
+
+export function useLoadGroupMembers() {
+  const api = useApiClient();
+
+  return async (groupId: string) => {
+    const res = await api.request<{
+      members: Array<{ id: string; name: string }>;
+    }>({
+      path: `/inventory/sku-groups/${encodeURIComponent(groupId)}/members`,
+    });
+
+    return res.members;
+  };
+}
