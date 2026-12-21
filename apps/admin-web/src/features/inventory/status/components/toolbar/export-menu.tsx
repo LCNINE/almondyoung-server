@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { FileSpreadsheet, Printer } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { LIST_BUTTON } from '@/components/common/list-styles';
 import {
@@ -12,6 +13,8 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { SkuLabelDialog } from '@/features/inventory/labels/components/sku-label-dialog';
 import { stocksClient } from '@/lib/api/domains/inventory/stocks.client';
+import { userApi } from '@/lib/api/domains/users';
+import { authQueryKeys } from '@/lib/services/auth';
 import { getServerDenyMessage } from '@/lib/api/server-error';
 import type { StockTarget } from '../../utils/selection';
 import {
@@ -38,6 +41,8 @@ export function ExportMenu({
   canViewCost: boolean;
 }) {
   const [percent, setPercent] = useState<number | null>(null);
+  const [saving, setSaving] = useState(false);
+  const queryClient = useQueryClient();
   const alive = useRef(true);
   const running = useRef(false);
   const costAllowed = useRef(canViewCost);
@@ -52,8 +57,24 @@ export function ExportMenu({
     };
   }, []);
 
-  const busy = percent !== null;
+  const busy = percent !== null || saving;
   const blocked = !settled || !state.warehouseId || busy;
+  const costReadable = async (wanted: boolean) => {
+    if (!wanted) return false;
+
+    try {
+      const mine = await queryClient.fetchQuery({
+        queryKey: authQueryKeys.myPermissions(),
+        queryFn: () => userApi.getMyPermissions(),
+        staleTime: 0,
+        retry: false,
+      });
+
+      return mine.permissions.has('inventory.cost.read');
+    } catch {
+      return false;
+    }
+  };
   const today = () => dayText(new Date().toISOString());
 
   const downloadAll = async () => {
@@ -87,10 +108,11 @@ export function ExportMenu({
         return;
       }
 
-      saveStockWorkbook(
-        stockSheetRows(targets, withCost && costAllowed.current),
-        today()
-      );
+      const withCostNow = await costReadable(withCost && costAllowed.current);
+
+      if (!alive.current) return;
+
+      saveStockWorkbook(stockSheetRows(targets, withCostNow), today());
       toast.success(
         `${targets.length.toLocaleString('ko-KR')}줄을 내려받았어요`
       );
@@ -110,21 +132,31 @@ export function ExportMenu({
     }
   };
 
-  const downloadPicked = () => {
-    if (blocked || picked.length === 0) return;
+  const downloadPicked = async () => {
+    if (blocked || running.current || picked.length === 0) return;
+
+    running.current = true;
+    setSaving(true);
 
     try {
-      saveStockWorkbook(
-        stockSheetRows(picked, showCost && canViewCost),
-        today()
-      );
+      const withCostNow = await costReadable(showCost && canViewCost);
+
+      if (!alive.current) return;
+
+      saveStockWorkbook(stockSheetRows(picked, withCostNow), today());
     } catch (error) {
-      toast.error(
-        getServerDenyMessage(
-          error,
-          '엑셀을 만들지 못했어요. 다시 시도해 주세요'
-        )
-      );
+      if (alive.current) {
+        toast.error(
+          getServerDenyMessage(
+            error,
+            '엑셀을 만들지 못했어요. 다시 시도해 주세요'
+          )
+        );
+      }
+    } finally {
+      running.current = false;
+
+      if (alive.current) setSaving(false);
     }
   };
 
@@ -133,13 +165,15 @@ export function ExportMenu({
       <DropdownMenuTrigger asChild disabled={blocked}>
         <button type="button" className={LIST_BUTTON} disabled={blocked}>
           <FileSpreadsheet className="size-4" />
-          {busy ? `엑셀 만드는 중 ${percent}%` : '엑셀다운로드 ▾'}
+          {busy
+            ? `엑셀 만드는 중${percent === null ? '' : ` ${percent}%`}`
+            : '엑셀다운로드 ▾'}
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-56">
         <DropdownMenuItem
           disabled={blocked || picked.length === 0}
-          onSelect={downloadPicked}
+          onSelect={() => void downloadPicked()}
         >
           선택항목 다운로드
         </DropdownMenuItem>

@@ -346,7 +346,7 @@ export class StockProjectionReader {
         .select({ barcode: skuBarcodes.barcode })
         .from(skuBarcodes)
         .where(eq(skuBarcodes.skuId, skus.id))
-        .orderBy(desc(skuBarcodes.isPrimary), asc(skuBarcodes.barcode))
+        .orderBy(desc(skuBarcodes.isPrimary), asc(skuBarcodes.createdAt), asc(skuBarcodes.barcode))
         .limit(1);
       const supplierName =
         sort === 'supplier_asc' ? sql<string | null>`(${skuSupplierName})` : sql<string | null>`null::text`;

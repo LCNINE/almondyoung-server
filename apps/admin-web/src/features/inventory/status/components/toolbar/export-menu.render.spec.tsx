@@ -3,7 +3,11 @@
  */
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
 import { toast } from 'sonner';
+import { userApi } from '@/lib/api/domains/users';
+import type { MyPermissions } from '@/lib/auth/my-permissions';
 import { stocksClient } from '@/lib/api/domains/inventory/stocks.client';
 import type { StockSummaryByGroupResponseDto } from '@/lib/types/dto/inventory';
 import { group, sku, stockPage } from '../../utils/__fixtures__/stock';
@@ -11,6 +15,10 @@ import type { StockTarget } from '../../utils/selection';
 import { saveStockWorkbook } from '../../utils/stock-export';
 import type { StockListState } from '../../utils/stock-query';
 import { BarcodePrintButton, ExportMenu } from './export-menu';
+
+jest.mock('@/lib/api/domains/users', () => ({
+  userApi: { getMyPermissions: jest.fn() },
+}));
 
 jest.mock('sonner', () => ({
   toast: { info: jest.fn(), error: jest.fn(), success: jest.fn() },
@@ -42,6 +50,14 @@ const many = (from: number, to: number) =>
       skus: [sku({ skuId: `s-${from + i}` })],
     })
   );
+let client: QueryClient;
+const permissions = (held: string[]): MyPermissions => ({
+  roles: [],
+  permissions: new Set(held),
+  version: 'v',
+  landingPath: null,
+});
+const mine = jest.mocked(userApi.getMyPermissions);
 const load = jest.mocked(stocksClient.getStockSummaryByGroup);
 const save = jest.mocked(saveStockWorkbook);
 const state: StockListState = {
@@ -56,9 +72,21 @@ const one: StockTarget = {
   sku: sku({ skuId: 's-1', skuCode: '0012', barcodes: ['0880123', '0990'] }),
 };
 
+function Providers({ children }: { children: ReactNode }) {
+  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+}
+
 function renderMenu(over: Partial<Parameters<typeof ExportMenu>[0]> = {}) {
   return render(
-    <ExportMenu state={state} settled picked={[]} showCost={false} {...over} />
+    <ExportMenu
+      state={state}
+      settled
+      picked={[]}
+      showCost={false}
+      canViewCost
+      {...over}
+    />,
+    { wrapper: Providers }
   );
 }
 
@@ -67,6 +95,8 @@ const openMenu = () =>
 
 beforeEach(() => {
   jest.clearAllMocks();
+  client = new QueryClient();
+  mine.mockResolvedValue(permissions(['inventory.cost.read']));
   load.mockResolvedValue(stockPage([group()], { total: 1 }));
 });
 
@@ -347,6 +377,95 @@ describe('ExportMenu 원가와 저장 실패', () => {
         '받는 동안 목록이 바뀌었어요. 다시 받아 주세요'
       )
     );
+    expect(save).not.toHaveBeenCalled();
+  });
+});
+
+describe('ExportMenu 저장 직전 권한', () => {
+  const keys = () => Object.keys(save.mock.calls[0][0][0]);
+  const pickedWithCost = { picked: [one], showCost: true };
+  const choose = async (name: string) => {
+    await openMenu();
+    await userEvent.click(screen.getByRole('menuitem', { name }));
+  };
+
+  it('선택 파일에 원가가 들어가면 저장 직전에 권한을 다시 읽어 원가를 넣는다', async () => {
+    renderMenu(pickedWithCost);
+    await choose('선택항목 다운로드');
+
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(mine).toHaveBeenCalledTimes(1);
+    expect(keys()).toContain('원가');
+  });
+
+  it('다시 읽은 권한에 원가가 없으면 원가를 뺀다', async () => {
+    mine.mockResolvedValue(permissions(['inventory.stock.read']));
+    renderMenu(pickedWithCost);
+    await choose('선택항목 다운로드');
+
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(keys()).not.toContain('원가');
+    expect(keys()).not.toContain('재고금액');
+  });
+
+  it('다시 읽기가 실패하면 원가를 빼고 저장한다', async () => {
+    mine.mockRejectedValue(new Error('끊김'));
+    renderMenu(pickedWithCost);
+    await choose('선택항목 다운로드');
+
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(keys()).not.toContain('원가');
+  });
+
+  it('원가가 안 들어갈 파일은 권한을 다시 읽지 않는다', async () => {
+    renderMenu({ picked: [one], showCost: false });
+    await choose('선택항목 다운로드');
+
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(mine).not.toHaveBeenCalled();
+  });
+
+  it('전체 다운로드도 저장 직전에 권한을 다시 읽어 원가를 정한다', async () => {
+    mine.mockResolvedValue(permissions([]));
+    load.mockResolvedValue(
+      stockPage([group()], { total: 1, totalCostAmount: 10 })
+    );
+    renderMenu();
+    await choose('검색결과 전체 다운로드');
+
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(mine).toHaveBeenCalledTimes(1);
+    expect(keys()).not.toContain('원가');
+  });
+
+  it('읽는 동안 다시 눌러도 한 번만 저장한다', async () => {
+    let release: (value: MyPermissions) => void = () => undefined;
+
+    mine.mockImplementation(() => new Promise((done) => (release = done)));
+    renderMenu(pickedWithCost);
+    await choose('선택항목 다운로드');
+    await userEvent.click(
+      screen.getByRole('button', { name: /엑셀 만드는 중/ })
+    );
+
+    expect(screen.queryAllByRole('menuitem')).toHaveLength(0);
+
+    await act(async () => release(permissions(['inventory.cost.read'])));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(mine).toHaveBeenCalledTimes(1);
+  });
+
+  it('읽는 동안 화면을 떠나면 저장하지 않는다', async () => {
+    let release: (value: MyPermissions) => void = () => undefined;
+
+    mine.mockImplementation(() => new Promise((done) => (release = done)));
+
+    const view = renderMenu(pickedWithCost);
+
+    await choose('선택항목 다운로드');
+    view.unmount();
+    await act(async () => release(permissions(['inventory.cost.read'])));
+
     expect(save).not.toHaveBeenCalled();
   });
 });

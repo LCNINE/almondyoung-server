@@ -197,7 +197,7 @@ export class StockSummaryGroupSkuDto {
   @ApiProperty({ enum: stockTypeEnum.enumValues })
   stockType: StockType;
 
-  @ApiProperty({ type: [String], description: '대표 바코드 먼저, 그다음 바코드 오름차순' })
+  @ApiProperty({ type: [String], description: '대표 바코드 먼저, 그다음 등록 시각 오름차순(같으면 바코드 오름차순)' })
   barcodes: string[];
 
   @ApiProperty({ description: 'onHand + defective + inTransfer + returned' })
