@@ -525,6 +525,30 @@ export const ledgerLinesView = pgView('ledger_lines_v', {
   ) x
 `);
 
+/**
+ * 고객 장부 질문 기록 — AI 에게 물은 시도 하나가 한 줄이다. 고객 이름·번호는 없다. `user_id` 는 물은 관리자.
+ * `status` 는 `ok` · `invalid` · `cannot`.
+ * `spec` 은 모델이 낸 명세(`ok`·`invalid`), 못 읽었으면 null. `detail` 은 `invalid` 의 오류 문구나 `cannot` 의 이유.
+ * `retry_of` 는 다시 물은 것이면 앞 시도의 id 다(FK 없음).
+ */
+export const ledgerQueries = pgTable(
+  'ledger_queries',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: varchar('user_id', { length: 255 }).notNull(),
+    /** 질문 글. 500자까지는 경로가 지킨다. */
+    question: text('question').notNull(),
+    status: varchar('status', { length: 10 }).notNull(),
+    spec: jsonb('spec'),
+    detail: text('detail'),
+    /** 답한 모델 id. */
+    model: varchar('model', { length: 64 }),
+    retryOf: uuid('retry_of'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [index('idx_ledger_queries_user_created').on(table.userId, table.createdAt)],
+);
+
 export const analyticsSchema = {
   externalRevenueHistory,
   externalRevenueMonthly,
@@ -548,6 +572,7 @@ export const analyticsSchema = {
   settingRevenueGoalMonths,
   ledgerImportLines,
   ledgerCustomerLinks,
+  ledgerQueries,
 } as const;
 
 export type AnalyticsSchema = typeof analyticsSchema;
