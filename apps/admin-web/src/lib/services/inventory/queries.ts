@@ -84,6 +84,13 @@ export const useStockSummaryByGroup = (
   });
 };
 
+export const useStockSummarySuppliers = () => {
+  return useQuery({
+    queryKey: inventoryQueryKeys.stockSummarySuppliers,
+    queryFn: () => stocksClient.getStockSummarySuppliers(),
+  });
+};
+
 export const useUnshippedOrders = (skuId: string, warehouseId: string) => {
   return useQuery({
     queryKey: inventoryQueryKeys.unshippedOrders(skuId, warehouseId),

@@ -805,13 +805,66 @@ export type StockQueue =
   | 'unshipped'
   | 'shortage'
   | 'below_safety_stock'
-  | 'out_of_stock';
+  | 'out_of_stock'
+  | 'in_stock'
+  | 'has_safety_stock'
+  | 'negative'
+  | 'no_unshipped';
+
+export type StockSearchBy =
+  | 'all'
+  | 'name'
+  | 'barcode'
+  | 'location'
+  | 'supplier';
+
+export type StockSaleStatus = 'on_sale' | 'not_on_sale';
+
+export type StockSoldOut = 'none' | 'partial' | 'all';
+
+export type StockSort =
+  | 'name_asc'
+  | 'name_desc'
+  | 'registered_asc'
+  | 'registered_desc'
+  | 'supplier_asc'
+  | 'code_asc'
+  | 'code_desc'
+  | 'option_stock_asc'
+  | 'option_stock_desc'
+  | 'product_stock_asc'
+  | 'product_stock_desc'
+  | 'unshipped_asc'
+  | 'unshipped_desc';
+
+export type StockOptionSort =
+  | 'name_asc'
+  | 'name_desc'
+  | 'registered_asc'
+  | 'registered_desc'
+  | 'stock_asc'
+  | 'stock_desc'
+  | 'barcode_asc'
+  | 'barcode_desc';
 
 export interface StockSummaryByGroupQuery {
   warehouseId?: string;
   supplierId?: string;
   search?: string;
+  searchBy?: StockSearchBy;
+  search2?: string;
+  searchBy2?: StockSearchBy;
+  optionSearch?: string;
+  optionSearch2?: string;
   queue?: StockQueue[];
+  saleStatus?: StockSaleStatus;
+  soldOut?: StockSoldOut;
+  registeredFrom?: string;
+  registeredTo?: string;
+  restockFrom?: string;
+  restockTo?: string;
+  sort?: StockSort;
+  optionSort?: StockOptionSort;
   page?: number;
   limit?: number;
 }
@@ -823,6 +876,9 @@ export interface StockSummaryGroupSkuDto {
   warehouseId: string;
   warehouseName: string;
   shelfPosition: string | null;
+  variantIds: string[];
+  stockType: NonNullable<StockQuery['stockType']>;
+  barcodes: string[];
   currentQuantity: number;
   /** 정상 재고 — 부족·가용 계산의 기준 */
   onHandQuantity: number;
@@ -832,6 +888,12 @@ export interface StockSummaryGroupSkuDto {
   shortageQuantity: number;
   safetyStock: number | null;
   belowSafetyStock: boolean;
+  unitPrice: number | null;
+  /** 원가 조회 권한이 없으면 null */
+  unitCost: number | null;
+  incomingDate: string | null;
+  incomingApproximate: boolean;
+  incomingQuantity: number;
 }
 
 export interface StockSummaryGroupDto {
@@ -841,6 +903,8 @@ export interface StockSummaryGroupDto {
   /** 쇼핑몰 상품 대표 이미지 fileId — resolvePublicFileUrl 로 그린다 */
   imageFileId: string | null;
   masterId: string | null;
+  registeredAt: string;
+  supplierName: string | null;
   skus: StockSummaryGroupSkuDto[];
 }
 
@@ -850,6 +914,9 @@ export interface StockSummaryCountsDto {
   shortageOptions: number;
   belowSafetyOptions: number;
   emptyOptions: number;
+  totalQuantity: number;
+  /** 원가 조회 권한이 없으면 null */
+  totalCostAmount: number | null;
 }
 
 export interface StockSummaryByGroupResponseDto {
@@ -858,6 +925,15 @@ export interface StockSummaryByGroupResponseDto {
   page: number;
   limit: number;
   summary: StockSummaryCountsDto;
+}
+
+export interface StockSummarySupplierDto {
+  id: string;
+  name: string;
+}
+
+export interface StockSummarySuppliersResponseDto {
+  data: StockSummarySupplierDto[];
 }
 
 export type UnshippedOrderProgress =

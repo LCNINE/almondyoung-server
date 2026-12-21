@@ -22,6 +22,7 @@ export const inventoryQueryKeys = {
   stocks: ['stocks'] as const,
   stockSummary: (query?: StockSummaryQuery) =>
     ['stocks', 'summary', query] as const,
+  stockSummarySuppliers: ['stocks', 'summary', 'suppliers'] as const,
   stockSummaryByGroup: (query?: StockSummaryByGroupQuery) =>
     ['stocks', 'summary', 'by-group', query] as const,
   unshippedOrders: (skuId: string, warehouseId: string) =>
@@ -187,7 +188,8 @@ export const inventoryQueryKeys = {
   purchaseOrders: (filters?: PurchaseOrderListFilters) =>
     ['purchase-orders', filters] as const,
   purchaseOrder: (id: string) => ['purchase-orders', id] as const,
-  purchaseOrderInspections: (id: string) => ['purchase-orders', id, 'inspections'] as const,
+  purchaseOrderInspections: (id: string) =>
+    ['purchase-orders', id, 'inspections'] as const,
   purchaseOrderCart: () => ['purchase-orders', 'cart'] as const,
 
   // 보충 제안(replenishment) 관련
