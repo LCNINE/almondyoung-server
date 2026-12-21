@@ -151,6 +151,14 @@ export function SupplierDeliveryConfirmation({
           발송된 공급처 상자와 사용한 송장이 확인되면 배송을 확인할 수 있습니다.
         </p>
       )}
+      {shipment.status === 'delivered' && (
+        <p className="text-sm text-muted-foreground">
+          배송 확인 뒤에는 출고를 되돌리거나 이 화면에서 송장번호를 고칠 수
+          없습니다. 송장번호가 잘못됐다면 공급처에 실제 배송 여부와 올바른
+          번호를 확인한 뒤, 주문·상자 정보와 공급처가 준 실제 송장번호를 CS
+          담당자에게 전달해 주세요.
+        </p>
+      )}
     </section>
   );
 }

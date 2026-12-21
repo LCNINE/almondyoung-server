@@ -66,7 +66,7 @@ afterEach(() => {
 
 function renderConfirmation(currentShipment = shipment) {
   const queryClient = new QueryClient({
-    defaultOptions: { mutations: { retry: false } },
+    defaultOptions: { mutations: { retry: false }, queries: { retry: false } },
   });
   const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
 
@@ -94,6 +94,26 @@ it('배송완료 기록을 재조회해 시각·확인자 끝자리·근거를 �
   expect(screen.getByText(/배송 확인 시각:/)).toBeTruthy();
   expect(screen.queryByText(/12345678-1234-1234-1234-abcdef123456/)).toBeNull();
   expect(mockGetRecord).toHaveBeenCalledWith(shipment.id);
+  expect(screen.getByText(/배송 확인 뒤에는 출고를 되돌리거나/)).toBeTruthy();
+  expect(
+    screen.getByText(/공급처가 준 실제 송장번호를 CS 담당자에게/)
+  ).toBeTruthy();
+});
+
+it('기록 조회에 실패해도 송장 오기 인계 방법을 보인다', async () => {
+  mockGetRecord.mockRejectedValue(new Error('read failed'));
+  renderConfirmation({ ...shipment, status: 'delivered' });
+
+  expect(await screen.findByRole('alert')).toBeTruthy();
+  expect(
+    screen.getByText(/공급처가 준 실제 송장번호를 CS 담당자에게/)
+  ).toBeTruthy();
+});
+
+it('아직 배송 확인 전인 상자에는 확인 뒤 송장 안내를 보이지 않는다', () => {
+  renderConfirmation();
+
+  expect(screen.queryByText(/배송 확인 뒤에는 출고를 되돌리거나/)).toBeNull();
 });
 
 it('배송 확인 권한이 없으면 이유를 보이고 입력과 실행을 막는다', async () => {
