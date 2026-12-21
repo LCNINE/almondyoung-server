@@ -14,8 +14,6 @@
     "stronghold:allow-remove-store-record",
     "updater:default",
     "process:allow-restart",
-    "dialog:allow-save",
-    "fs:allow-write-text-file",
     {
       "identifier": "http:default",
       "allow": [
