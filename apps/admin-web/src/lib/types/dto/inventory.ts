@@ -1959,6 +1959,7 @@ export interface MoveBatchLineDto {
   toLocationId: string;
   quantity: number;
   memo?: string;
+  rememberAsUsual?: boolean;
 }
 
 export interface MoveBatchRequestDto {

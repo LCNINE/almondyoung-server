@@ -171,9 +171,10 @@ export const useUpdateSku = (options?: { networkMode?: NetworkMode }) => {
 };
 useUpdateSku.permission = ['inventory.master.write'] as const satisfies PermissionRequirement;
 
-export const useDeleteSku = () => {
+export const useDeleteSku = (options?: { networkMode?: NetworkMode }) => {
   const queryClient = useQueryClient();
   return useMutation({
+    ...options,
     mutationFn: (id: string) => skusClient.deleteSku(id),
     onSuccess: (_, id) => {
       queryClient.invalidateQueries({ queryKey: inventoryQueryKeys.skusRoot });
@@ -492,6 +493,19 @@ export const useDeleteSkuGroup = () => {
   });
 };
 useDeleteSkuGroup.permission = ['inventory.master.write'] as const satisfies PermissionRequirement;
+
+export const useDeleteEmptySkuGroup = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    networkMode: 'always',
+    mutationFn: (id: string) => skuGroupsClient.deleteEmptySkuGroup(id),
+    onSuccess: (_, id) => {
+      queryClient.removeQueries({ queryKey: inventoryQueryKeys.skuGroup(id) });
+    },
+  });
+};
+useDeleteEmptySkuGroup.permission = ['inventory.master.write'] as const satisfies PermissionRequirement;
 
 export const useAddSkuToGroup = () => {
   const queryClient = useQueryClient();
@@ -936,10 +950,12 @@ useUpdateInboundLineMemo.permission = ['inventory.stock.operate'] as const satis
 
 // ===== 즉시 이동(Movement) =====
 
-export const useMoveImmediately = () => {
+export const useMoveImmediately = (options?: { networkMode?: NetworkMode }) => {
   const queryClient = useQueryClient();
   return useIdempotentMutation({
-    mutationFn: (data: MoveBatchRequestDto, idempotencyKey) => movementClient.moveImmediately({ ...data, idempotencyKey }),
+    ...options,
+    mutationFn: ({ idempotencyKey: ownKey, ...data }: MoveBatchRequestDto & { idempotencyKey?: string }, idempotencyKey) =>
+      movementClient.moveImmediately({ ...data, idempotencyKey: ownKey ?? idempotencyKey }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['inventory', 'movement', 'history'] });
     },

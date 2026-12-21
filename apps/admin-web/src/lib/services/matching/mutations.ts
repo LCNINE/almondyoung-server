@@ -1,6 +1,10 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+  useMutation,
+  useQueryClient,
+  type NetworkMode,
+} from '@tanstack/react-query';
 import { matchingQueryKeys } from './query-keys';
 import { productQueryKeys } from '@/lib/services/products/query-keys';
 import { matchingClient } from '@/lib/api/domains/matching';
@@ -138,9 +142,12 @@ useUpdateMatchingStockPolicy.permission = [
   'order.matching.write',
 ] as const satisfies PermissionRequirement;
 
-export const useUpdateVariantStockPolicy = () => {
+export const useUpdateVariantStockPolicy = (options?: {
+  networkMode?: NetworkMode;
+}) => {
   const queryClient = useQueryClient();
   return useMutation({
+    ...options,
     mutationFn: ({
       variantId,
       data,

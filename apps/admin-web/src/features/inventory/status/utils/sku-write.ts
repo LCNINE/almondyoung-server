@@ -5,7 +5,7 @@ import { StockError, stockErrorText } from './stock-write';
 export const BARCODE_MAX = 64;
 export const SKU_NAME_MAX = 255;
 
-const noAnswer = (err: unknown) =>
+export const noAnswer = (err: unknown) =>
   !(err instanceof StockError) &&
   (parseServerError(err).status === null ||
     getServerDenyMessage(err) === UNKNOWN_RESULT_MESSAGE);
