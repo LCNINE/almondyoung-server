@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { BadRequestError } from '@app/shared';
 import { parseLedgerSpec } from './domain/ledger-spec';
 import type { LedgerZoom } from './domain/ledger-sql';
-import { LEDGER_EXAMPLES } from './domain/ledger-examples';
+import { ledgerScreenExamples, type LEDGER_EXAMPLES } from './domain/ledger-examples';
 import { ledgerGrammar, type LedgerGrammar } from './domain/ledger-grammar';
 import { LedgerQuestionManager, type LedgerQuestionOutcome, type LedgerRecordInput } from './ledger-question.manager';
 import { LedgerQuestionReader, type LedgerQuestionDetail, type LedgerQuestionItem } from './ledger-question.reader';
@@ -55,7 +55,7 @@ export class LedgerQueryService {
   }
 
   examples(): typeof LEDGER_EXAMPLES {
-    return LEDGER_EXAMPLES;
+    return ledgerScreenExamples();
   }
 
   grammar(): LedgerGrammar {

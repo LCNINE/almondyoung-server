@@ -39,10 +39,8 @@ describe('LedgerQueryService', () => {
     expect(run).toHaveBeenLastCalledWith(expect.anything(), { zoom: 'y', bin: 2 });
   });
 
-  it('예시 목록을 준다', () => {
-    const examples = service.examples();
-    expect(examples.length).toBeGreaterThan(0);
-    expect(examples[0]).toEqual(expect.objectContaining({ id: expect.any(String), question: expect.any(String), spec: expect.any(Object) }));
+  it('화면 예시는 보이기로 적어 둔 것만 준다 — 지금은 없다', () => {
+    expect(service.examples()).toEqual([]);
   });
 
   it('칸 내역의 기간은 실제 날짜여야 한다', async () => {
