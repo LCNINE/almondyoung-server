@@ -21,8 +21,15 @@ it('writes the screen columns with 입고 or 미입고', () => {
   expect(
     labelQueueRows([
       line({}),
-      line({ id: 'l2', barcode: null, skuCode: 'SKU-2', supplierName: null, received: false, copies: 5 }),
-    ]),
+      line({
+        id: 'l2',
+        barcode: null,
+        skuCode: 'SKU-2',
+        supplierName: null,
+        received: false,
+        copies: 5,
+      }),
+    ])
   ).toEqual([
     ['바코드번호', '공급처명', '상품명', '옵션내용', '입고여부', '매수'],
     ['0880000000011', '가나상사', '젤 네일', '레드', '입고', 3],
@@ -31,8 +38,17 @@ it('writes the screen columns with 입고 or 미입고', () => {
 });
 
 it('keeps the barcode as text so leading zeros stay', () => {
-  const sheet = labelQueueWorkbook([line({ barcode: '0012345' })]).Sheets['인쇄대기'];
+  const sheet = labelQueueWorkbook([line({ barcode: '0012345' })]).Sheets[
+    '인쇄대기'
+  ];
 
   expect(sheet['A2']).toMatchObject({ t: 's', v: '0012345' });
-  expect(XLSX.utils.sheet_to_json(sheet, { header: 1 })[1]).toEqual(['0012345', '가나상사', '젤 네일', '레드', '입고', 3]);
+  expect(XLSX.utils.sheet_to_json(sheet, { header: 1 })[1]).toEqual([
+    '0012345',
+    '가나상사',
+    '젤 네일',
+    '레드',
+    '입고',
+    3,
+  ]);
 });

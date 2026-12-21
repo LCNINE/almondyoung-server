@@ -10,6 +10,14 @@ import {
 } from '@packages/domain-types/inventory-label';
 import { Can } from '@/components/auth/can';
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import {
   CS_TITLE,
   LIST_BUTTON,
   LIST_BUTTON_PRIMARY,
@@ -18,11 +26,15 @@ import {
   LIST_SMALL_DANGER,
   LIST_TABLE,
 } from '@/components/common/list-styles';
-import type { LabelQueueLine, LabelQueueSort } from '@/lib/api/domains/inventory/label-queue.client';
+import type {
+  LabelQueueLine,
+  LabelQueueSort,
+} from '@/lib/api/domains/inventory/label-queue.client';
 import { useSkuLabelImages, useWarehouses } from '@/lib/services/inventory';
 import { printLabelImages } from '@/features/inventory/labels/lib/print-labels';
 import {
   LABEL_QUEUE_KEY,
+  rejectedForSure,
   useConsumeQueue,
   useDeleteQueueLines,
   useLabelQueue,
@@ -44,30 +56,44 @@ const SIZES: { value: SkuLabelSize; text: string }[] = [
 
 const SIZE_KEY = 'inventory.skuLabelSize';
 
-const readSize = (): SkuLabelSize => (window.localStorage.getItem(SIZE_KEY) === '30x10' ? '30x10' : '50x30');
+const readSize = (): SkuLabelSize =>
+  window.localStorage.getItem(SIZE_KEY) === '30x10' ? '30x10' : '50x30';
 
 const digits = (v: string) => v.replace(/[^0-9]/g, '');
 const count = (n: number) => n.toLocaleString('ko-KR');
-const validCopies = (n: number) => Number.isInteger(n) && n >= 1 && n <= LABEL_MAX_COPIES;
+const validCopies = (n: number) =>
+  Number.isInteger(n) && n >= 1 && n <= LABEL_MAX_COPIES;
 
 const COPIES_TEXT = `매수는 1~${LABEL_MAX_COPIES}장으로 넣어 주세요`;
 export const QUEUE_LOAD_FAILED = '인쇄대기 목록을 불러오지 못했어요';
-export const RECEIVED_PRINT_AGAIN = '입고는 끝났어요. 목록을 다시 확인하고 인쇄를 다시 눌러 주세요';
-export const PRINT_NOTICE = '인쇄하면 인쇄한 줄은 목록에서 지워져요. 다시 뽑으려면 다시 넣어 주세요.';
+export const RECEIVED_PRINT_AGAIN =
+  '입고는 끝났어요. 목록을 다시 확인하고 인쇄를 다시 눌러 주세요';
+export const PRINT_NOTICE =
+  '인쇄하면 인쇄한 줄은 목록에서 지워져요. 다시 뽑으려면 다시 넣어 주세요.';
 
 export const overTotal = (sheets: number) =>
   `한 번에 ${count(LABEL_MAX_TOTAL)}장까지 인쇄할 수 있어요. 지금 ${count(sheets)}장이에요`;
 
-export const printedNotRemoved = (items: PrintItem[]) =>
-  `바코드는 인쇄 창으로 보냈는데 목록에서 빼지 못했어요. 아래 줄의 매수를 인쇄한 장수만큼 줄여 주세요. ${items
+const printedList = (items: PrintItem[]) =>
+  items
     .map(
       (i) =>
-        `${i.line.productName} · ${i.line.optionName} (${i.line.received ? '입고됨' : '미입고'}) ${count(i.copies)}장`,
+        `${i.line.productName} · ${i.line.optionName} (${i.line.received ? '입고됨' : '미입고'}) ${count(i.copies)}장`
     )
-    .join(', ')}`;
+    .join(', ');
+
+export const printedNotRemoved = (items: PrintItem[]) =>
+  `바코드는 인쇄했는데 목록에서 빼지 못했어요. 아래 줄의 매수를 인쇄한 장수만큼 줄여 주세요. ${printedList(items)}`;
+
+export const printedRemoveUnknown = (items: PrintItem[]) =>
+  `바코드는 인쇄했는데 목록에서 뺐는지 확인하지 못했어요. 목록을 다시 불러와 먼저 확인하고, 아직 줄지 않은 줄만 인쇄한 장수만큼 줄여 주세요. ${printedList(items)}`;
 
 const errorText = (err: unknown) =>
-  typeof err === 'string' ? err : err instanceof Error && err.message ? err.message : '처리하지 못했어요';
+  typeof err === 'string'
+    ? err
+    : err instanceof Error && err.message
+      ? err.message
+      : '처리하지 못했어요';
 
 interface PrintItem {
   line: LabelQueueLine;
@@ -76,7 +102,11 @@ interface PrintItem {
 
 type PrintOutcome = 'printed' | 'failed' | 'not-removed';
 
-export function LabelQueuePage({ initialWarehouseId }: { initialWarehouseId?: string }) {
+export function LabelQueuePage({
+  initialWarehouseId,
+}: {
+  initialWarehouseId?: string;
+}) {
   const qc = useQueryClient();
   const [sort, setSort] = useState<LabelQueueSort>('created');
   const [size, setSize] = useState<SkuLabelSize>('50x30');
@@ -107,7 +137,8 @@ export function LabelQueuePage({ initialWarehouseId }: { initialWarehouseId?: st
   const unreceived = printable.filter((l) => !l.received);
   const sheets = printable.reduce((t, l) => t + l.copies, 0);
   const allPicked = lines.length > 0 && chosen.length === lines.length;
-  const warehouseName = warehouses.data?.find((w) => w.id === target)?.name ?? '고른 창고';
+  const targetWarehouse = warehouses.data?.find((w) => w.id === target);
+  const warehouseName = targetWarehouse?.name ?? '고른 창고';
   const locked = working || saving;
   const outdated = queue.isError || queue.dataUpdatedAt < patchedAt;
   const stale = outdated || queue.isFetching;
@@ -213,7 +244,7 @@ export function LabelQueuePage({ initialWarehouseId }: { initialWarehouseId?: st
         say(`모든 줄을 ${count(n)}장으로 맞췄어요`);
       } catch (err) {
         fail(
-          `${count(done)}줄은 ${count(n)}장으로 맞췄고, 나머지 ${count(todo.length - done)}줄은 못 바꿨어요. ${errorText(err)}`,
+          `${count(done)}줄은 ${count(n)}장으로 맞췄고, 나머지 ${count(todo.length - done)}줄은 못 바꿨어요. ${errorText(err)}`
         );
       }
     });
@@ -228,9 +259,12 @@ export function LabelQueuePage({ initialWarehouseId }: { initialWarehouseId?: st
     });
 
   const receiveLines = (toReceive: LabelQueueLine[]) => {
-    if (!target) throw new Error('입고할 창고를 골라 주세요');
+    if (!targetWarehouse) throw new Error('입고할 창고를 골라 주세요');
 
-    return receive.mutateAsync({ ids: toReceive.map((l) => l.id), warehouseId: target });
+    return receive.mutateAsync({
+      ids: toReceive.map((l) => l.id),
+      warehouseId: target,
+    });
   };
 
   const printItems = async (all: PrintItem[]): Promise<PrintOutcome> => {
@@ -260,10 +294,16 @@ export function LabelQueuePage({ initialWarehouseId }: { initialWarehouseId?: st
       const context = size === '30x10' ? 'sku-30x10' : 'sku-50x30';
 
       skipped = new Set(batch.skipped.map((s) => s.ref));
-      skippedText = batch.skipped.map((s) => labelSkipReasonText(s.reason, context)).join(', ');
+      skippedText = batch.skipped
+        .map((s) => labelSkipReasonText(s.reason, context))
+        .join(', ');
 
       if (!batch.images.length || batch.labels === 0) {
-        fail(skippedText ? `찍을 라벨이 없어요. ${skippedText}` : '찍을 라벨이 없어요');
+        fail(
+          skippedText
+            ? `찍을 라벨이 없어요. ${skippedText}`
+            : '찍을 라벨이 없어요'
+        );
 
         return 'failed';
       }
@@ -275,9 +315,15 @@ export function LabelQueuePage({ initialWarehouseId }: { initialWarehouseId?: st
       setPicked(new Set());
 
       try {
-        await consume.mutateAsync(done.map((i) => ({ id: i.line.id, copies: i.copies })));
-      } catch {
-        fail(printedNotRemoved(done));
+        await consume.mutateAsync(
+          done.map((i) => ({ id: i.line.id, copies: i.copies }))
+        );
+      } catch (err) {
+        fail(
+          rejectedForSure(err)
+            ? printedNotRemoved(done)
+            : printedRemoveUnknown(done)
+        );
 
         return 'not-removed';
       }
@@ -285,7 +331,7 @@ export function LabelQueuePage({ initialWarehouseId }: { initialWarehouseId?: st
       say(
         skipped.size
           ? `바코드 ${count(batch.labels)}장을 인쇄 창으로 보냈어요. 바코드를 못 그린 ${count(items.length - done.length)}줄은 남겨 뒀어요. ${skippedText}`
-          : `바코드 ${count(batch.labels)}장을 인쇄 창으로 보냈어요`,
+          : `바코드 ${count(batch.labels)}장을 인쇄 창으로 보냈어요`
       );
 
       return 'printed';
@@ -296,7 +342,8 @@ export function LabelQueuePage({ initialWarehouseId }: { initialWarehouseId?: st
     }
   };
 
-  const asItems = (list: LabelQueueLine[]) => list.map((line) => ({ line, copies: line.copies }));
+  const asItems = (list: LabelQueueLine[]) =>
+    list.map((line) => ({ line, copies: line.copies }));
 
   const startPrint = () => {
     if (!printable.length || locked || stale) return;
@@ -313,6 +360,8 @@ export function LabelQueuePage({ initialWarehouseId }: { initialWarehouseId?: st
   const printWithoutReceive = () => {
     setAsking(false);
 
+    if (stale) return;
+
     if (sheets > LABEL_MAX_TOTAL) return fail(overTotal(sheets));
 
     void guard(async () => {
@@ -323,12 +372,15 @@ export function LabelQueuePage({ initialWarehouseId }: { initialWarehouseId?: st
   const receiveThenPrint = () => {
     setAsking(false);
 
+    if (stale) return;
+
     if (sheets > LABEL_MAX_TOTAL) return fail(overTotal(sheets));
 
     const toReceive = unreceived;
     const want = new Map<string, number>();
 
-    for (const line of printable) want.set(line.skuId, (want.get(line.skuId) ?? 0) + line.copies);
+    for (const line of printable)
+      want.set(line.skuId, (want.get(line.skuId) ?? 0) + line.copies);
 
     void guard(async () => {
       const res = await receiveLines(toReceive);
@@ -348,7 +400,11 @@ export function LabelQueuePage({ initialWarehouseId }: { initialWarehouseId?: st
       const keep = (chosenLine: LabelQueueLine) => {
         const line = now.find((l) => l.id === chosenLine.id);
 
-        if (line) items.push({ line, copies: Math.min(chosenLine.copies, line.copies) });
+        if (line)
+          items.push({
+            line,
+            copies: Math.min(chosenLine.copies, line.copies),
+          });
         else uncovered = true;
       };
 
@@ -367,7 +423,10 @@ export function LabelQueuePage({ initialWarehouseId }: { initialWarehouseId?: st
         const line = returned.find((l) => l.skuId === skuId);
 
         if (line) {
-          items.push({ line, copies: Math.min(want.get(skuId) ?? 0, line.copies) });
+          items.push({
+            line,
+            copies: Math.min(want.get(skuId) ?? 0, line.copies),
+          });
           continue;
         }
 
@@ -379,18 +438,30 @@ export function LabelQueuePage({ initialWarehouseId }: { initialWarehouseId?: st
       const printed = await printItems(items);
 
       if (uncovered || printed === 'failed')
-        setError((e) => (e && e !== RECEIVED_PRINT_AGAIN ? `${RECEIVED_PRINT_AGAIN}. ${e}` : RECEIVED_PRINT_AGAIN));
+        setError((e) =>
+          e && e !== RECEIVED_PRINT_AGAIN
+            ? `${RECEIVED_PRINT_AGAIN}. ${e}`
+            : RECEIVED_PRINT_AGAIN
+        );
     });
   };
 
-  const receiveOnly = () =>
-    guard(async () => {
+  const receiveOnly = () => {
+    if (stale) return;
+
+    return guard(async () => {
       const ids = unreceived.map((l) => l.id);
       const res = await receiveLines(unreceived);
 
-      setPicked((now) => new Set([...now].filter((id) => !ids.includes(id)).concat(res.lineIds)));
+      setPicked(
+        (now) =>
+          new Set(
+            [...now].filter((id) => !ids.includes(id)).concat(res.lineIds)
+          )
+      );
       say(`미입고 ${count(res.received)}줄을 입고했어요`);
     });
+  };
 
   const downloadExcel = () => {
     try {
@@ -404,7 +475,9 @@ export function LabelQueuePage({ initialWarehouseId }: { initialWarehouseId?: st
     <div className="flex min-h-screen w-full flex-col gap-2 bg-white p-4 text-[13px] text-[#333]">
       <div className="flex items-center gap-2">
         <h1 className={CS_TITLE}>
-          {queue.data ? `바코드 인쇄대기 목록 ${count(lines.length)}줄` : '바코드 인쇄대기 목록'}
+          {queue.data
+            ? `바코드 인쇄대기 목록 ${count(lines.length)}줄`
+            : '바코드 인쇄대기 목록'}
         </h1>
         <span className="flex-1" />
         <label className="flex items-center gap-1">
@@ -412,7 +485,9 @@ export function LabelQueuePage({ initialWarehouseId }: { initialWarehouseId?: st
           <select
             className={LIST_INPUT}
             value={size}
-            onChange={(e) => changeSize(e.target.value === '30x10' ? '30x10' : '50x30')}
+            onChange={(e) =>
+              changeSize(e.target.value === '30x10' ? '30x10' : '50x30')
+            }
           >
             {SIZES.map((s) => (
               <option key={s.value} value={s.value}>
@@ -427,7 +502,12 @@ export function LabelQueuePage({ initialWarehouseId }: { initialWarehouseId?: st
             className={LIST_INPUT}
             value={sort}
             disabled={saving}
-            onChange={(e) => setSort(SORTS.find((s) => s.value === e.target.value)?.value ?? 'created')}
+            onChange={(e) =>
+              setSort(
+                SORTS.find((s) => s.value === e.target.value)?.value ??
+                  'created'
+              )
+            }
           >
             {SORTS.map((s) => (
               <option key={s.value} value={s.value}>
@@ -436,17 +516,24 @@ export function LabelQueuePage({ initialWarehouseId }: { initialWarehouseId?: st
             ))}
           </select>
         </label>
-        <button type="button" className={LIST_BUTTON} disabled={!lines.length} onClick={downloadExcel}>
-          엑셀 다운로드
-        </button>
         <button
           type="button"
-          className={LIST_BUTTON_PRIMARY}
-          disabled={!printable.length || locked || stale}
-          onClick={startPrint}
+          className={LIST_BUTTON}
+          disabled={!lines.length}
+          onClick={downloadExcel}
         >
-          {`선택한 ${count(printable.length)}줄 인쇄 · ${count(sheets)}장`}
+          엑셀 다운로드
         </button>
+        <Can run={[useSkuLabelImages, useConsumeQueue]}>
+          <button
+            type="button"
+            className={LIST_BUTTON_PRIMARY}
+            disabled={!printable.length || locked || stale}
+            onClick={startPrint}
+          >
+            {`선택한 ${count(printable.length)}줄 인쇄 · ${count(sheets)}장`}
+          </button>
+        </Can>
       </div>
       <p className="text-[12px] text-[#666]">{PRINT_NOTICE}</p>
       {msg && (
@@ -460,41 +547,57 @@ export function LabelQueuePage({ initialWarehouseId }: { initialWarehouseId?: st
         </p>
       )}
       {queue.data && outdated && !saving && !queue.isFetching && (
-        <p role="alert" className="flex items-center gap-2 text-[12px] text-[#c20000]">
+        <p
+          role="alert"
+          className="flex items-center gap-2 text-[12px] text-[#c20000]"
+        >
           {QUEUE_LOAD_FAILED}
-          <button type="button" className={LIST_SMALL} onClick={() => void queue.refetch()}>
+          <button
+            type="button"
+            className={LIST_SMALL}
+            onClick={() => void queue.refetch()}
+          >
             다시 불러오기
           </button>
         </p>
       )}
       <div className="flex items-center gap-2">
-        <button
-          type="button"
-          className={LIST_SMALL}
-          disabled={!chosen.length || locked}
-          onClick={() => void deleteLines({ ids: chosen.map((l) => l.id) })}
-        >
-          선택삭제
-        </button>
-        <button
-          type="button"
-          className={LIST_SMALL_DANGER}
-          disabled={!lines.length || locked}
-          onClick={() => void deleteLines({ all: true })}
-        >
-          전체삭제
-        </button>
+        <Can run={useDeleteQueueLines}>
+          <button
+            type="button"
+            className={LIST_SMALL}
+            disabled={!chosen.length || locked}
+            onClick={() => void deleteLines({ ids: chosen.map((l) => l.id) })}
+          >
+            선택삭제
+          </button>
+          <button
+            type="button"
+            className={LIST_SMALL_DANGER}
+            disabled={!lines.length || locked}
+            onClick={() => void deleteLines({ all: true })}
+          >
+            전체삭제
+          </button>
+        </Can>
         <span className="flex-1" />
-        <input
-          className={`${LIST_INPUT} w-16 text-right`}
-          aria-label="전체 매수"
-          inputMode="numeric"
-          value={allCopies}
-          onChange={(e) => setAllCopies(digits(e.target.value))}
-        />
-        <button type="button" className={LIST_SMALL} disabled={!lines.length || locked} onClick={applyAll}>
-          장씩 전체적용
-        </button>
+        <Can run={useSetQueueCopies}>
+          <input
+            className={`${LIST_INPUT} w-16 text-right`}
+            aria-label="전체 매수"
+            inputMode="numeric"
+            value={allCopies}
+            onChange={(e) => setAllCopies(digits(e.target.value))}
+          />
+          <button
+            type="button"
+            className={LIST_SMALL}
+            disabled={!lines.length || locked}
+            onClick={applyAll}
+          >
+            장씩 전체적용
+          </button>
+        </Can>
       </div>
       <table className={LIST_TABLE}>
         <thead>
@@ -504,7 +607,11 @@ export function LabelQueuePage({ initialWarehouseId }: { initialWarehouseId?: st
                 type="checkbox"
                 aria-label="모두 선택"
                 checked={allPicked}
-                onChange={() => setPicked(allPicked ? new Set() : new Set(lines.map((l) => l.id)))}
+                onChange={() =>
+                  setPicked(
+                    allPicked ? new Set() : new Set(lines.map((l) => l.id))
+                  )
+                }
               />
             </th>
             <th scope="col">바코드번호</th>
@@ -521,9 +628,16 @@ export function LabelQueuePage({ initialWarehouseId }: { initialWarehouseId?: st
             <tr>
               <td colSpan={8} className="py-6 text-center text-[#666]">
                 {queue.isError ? (
-                  <span role="alert" className="inline-flex items-center gap-2 text-[#c20000]">
+                  <span
+                    role="alert"
+                    className="inline-flex items-center gap-2 text-[#c20000]"
+                  >
                     {QUEUE_LOAD_FAILED}
-                    <button type="button" className={LIST_SMALL} onClick={() => void queue.refetch()}>
+                    <button
+                      type="button"
+                      className={LIST_SMALL}
+                      onClick={() => void queue.refetch()}
+                    >
                       다시 불러오기
                     </button>
                   </span>
@@ -541,7 +655,10 @@ export function LabelQueuePage({ initialWarehouseId }: { initialWarehouseId?: st
             </tr>
           )}
           {lines.map((line) => (
-            <tr key={line.id} className={line.deleted ? 'text-[#999]' : undefined}>
+            <tr
+              key={line.id}
+              className={line.deleted ? 'text-[#999]' : undefined}
+            >
               <td className="text-center">
                 <input
                   type="checkbox"
@@ -554,34 +671,47 @@ export function LabelQueuePage({ initialWarehouseId }: { initialWarehouseId?: st
               <td>{line.supplierName ?? '-'}</td>
               <td>
                 {line.productName}
-                {line.deleted && <span className="text-[#999]"> 삭제된 옵션 · 인쇄 안 됨</span>}
+                {line.deleted && (
+                  <span className="text-[#999]"> 삭제된 옵션 · 인쇄 안 됨</span>
+                )}
               </td>
               <td>{line.optionName}</td>
-              <td className="text-center">{line.received ? '입고됨' : '미입고'}</td>
               <td className="text-center">
-                <input
-                  className={`${LIST_INPUT} w-16 text-right`}
-                  inputMode="numeric"
-                  aria-label={`${line.productName} ${line.optionName} 매수`}
-                  disabled={locked}
-                  value={drafts[line.id] ?? String(line.copies)}
-                  onChange={(e) => setDrafts({ ...drafts, [line.id]: digits(e.target.value) })}
-                  onBlur={() => saveCopies(line)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') e.currentTarget.blur();
-                  }}
-                />
+                {line.received ? '입고됨' : '미입고'}
               </td>
               <td className="text-center">
-                <button
-                  type="button"
-                  className={LIST_SMALL_DANGER}
-                  aria-label={`${line.productName} ${line.optionName} 삭제`}
-                  disabled={locked}
-                  onClick={() => void deleteLines({ ids: [line.id] })}
-                >
-                  삭제
-                </button>
+                <Can run={useSetQueueCopies} fallback={count(line.copies)}>
+                  <input
+                    className={`${LIST_INPUT} w-16 text-right`}
+                    inputMode="numeric"
+                    aria-label={`${line.productName} ${line.optionName} 매수`}
+                    disabled={locked}
+                    value={drafts[line.id] ?? String(line.copies)}
+                    onChange={(e) =>
+                      setDrafts({
+                        ...drafts,
+                        [line.id]: digits(e.target.value),
+                      })
+                    }
+                    onBlur={() => saveCopies(line)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') e.currentTarget.blur();
+                    }}
+                  />
+                </Can>
+              </td>
+              <td className="text-center">
+                <Can run={useDeleteQueueLines}>
+                  <button
+                    type="button"
+                    className={LIST_SMALL_DANGER}
+                    aria-label={`${line.productName} ${line.optionName} 삭제`}
+                    disabled={locked}
+                    onClick={() => void deleteLines({ ids: [line.id] })}
+                  >
+                    삭제
+                  </button>
+                </Can>
               </td>
             </tr>
           ))}
@@ -607,7 +737,9 @@ export function LabelQueuePage({ initialWarehouseId }: { initialWarehouseId?: st
             <button
               type="button"
               className={LIST_BUTTON}
-              disabled={!unreceived.length || !target || locked}
+              disabled={
+                !unreceived.length || !targetWarehouse || locked || stale
+              }
               onClick={() => void receiveOnly()}
             >
               {`미입고 ${count(unreceived.length)}줄 입고하기`}
@@ -615,50 +747,54 @@ export function LabelQueuePage({ initialWarehouseId }: { initialWarehouseId?: st
           </div>
         </div>
       </Can>
-      {asking && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30">
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="label-queue-ask-title"
-            className="flex w-[520px] flex-col gap-3 rounded-[3px] border border-[#bbb] bg-white p-4"
-          >
-            <h2 id="label-queue-ask-title" className="text-[14px] font-bold">
+      <Dialog open={asking} onOpenChange={setAsking}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+          <DialogHeader>
+            <DialogTitle className="text-[14px]">
               {`미입고 ${count(unreceived.length)}줄은 인쇄하면 목록에서 사라져요. 먼저 입고할까요?`}
-            </h2>
-            <table className={LIST_TABLE}>
-              <tbody>
-                {unreceived.map((line) => (
-                  <tr key={line.id}>
-                    <td>{line.productName}</td>
-                    <td>{line.optionName}</td>
-                    <td className="text-right">{`${count(line.copies)}장`}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <p>{`입고는 매수만큼, ${warehouseName}로 해요.`}</p>
-            <div className="flex justify-end gap-2">
-              <button type="button" className={LIST_BUTTON} onClick={() => setAsking(false)}>
-                취소
+            </DialogTitle>
+            <DialogDescription>{`입고는 매수만큼, ${warehouseName}로 해요.`}</DialogDescription>
+          </DialogHeader>
+          <table className={LIST_TABLE}>
+            <tbody>
+              {unreceived.map((line) => (
+                <tr key={line.id}>
+                  <td>{line.productName}</td>
+                  <td>{line.optionName}</td>
+                  <td className="text-right">{`${count(line.copies)}장`}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <DialogFooter>
+            <button
+              type="button"
+              className={LIST_BUTTON}
+              onClick={() => setAsking(false)}
+            >
+              취소
+            </button>
+            <button
+              type="button"
+              className={LIST_BUTTON}
+              disabled={stale || locked}
+              onClick={printWithoutReceive}
+            >
+              입고 없이 인쇄
+            </button>
+            <Can run={useReceiveQueue}>
+              <button
+                type="button"
+                className={LIST_BUTTON_PRIMARY}
+                disabled={!targetWarehouse || stale || locked}
+                onClick={receiveThenPrint}
+              >
+                입고하고 인쇄
               </button>
-              <button type="button" className={LIST_BUTTON} disabled={stale || locked} onClick={printWithoutReceive}>
-                입고 없이 인쇄
-              </button>
-              <Can run={useReceiveQueue}>
-                <button
-                  type="button"
-                  className={LIST_BUTTON_PRIMARY}
-                  disabled={!target || stale || locked}
-                  onClick={receiveThenPrint}
-                >
-                  입고하고 인쇄
-                </button>
-              </Can>
-            </div>
-          </div>
-        </div>
-      )}
+            </Can>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

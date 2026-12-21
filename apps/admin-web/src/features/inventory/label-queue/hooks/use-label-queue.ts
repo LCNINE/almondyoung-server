@@ -1,7 +1,12 @@
 'use client';
 
 import { useRef } from 'react';
-import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from '@tanstack/react-query';
 import { isCustomError } from '@/lib/api/customError';
 import {
   labelQueueClient,
@@ -13,9 +18,11 @@ import type { PermissionRequirement } from '@/lib/auth/mutation-permission';
 
 export const LABEL_QUEUE_KEY = ['label-queue'] as const;
 
-export const labelQueueKey = (sort: LabelQueueSort) => [...LABEL_QUEUE_KEY, sort] as const;
+export const labelQueueKey = (sort: LabelQueueSort) =>
+  [...LABEL_QUEUE_KEY, sort] as const;
 
-const refreshQueue = (qc: QueryClient) => qc.invalidateQueries({ queryKey: LABEL_QUEUE_KEY });
+const refreshQueue = (qc: QueryClient) =>
+  qc.invalidateQueries({ queryKey: LABEL_QUEUE_KEY });
 
 export const useLabelQueue = (sort: LabelQueueSort) =>
   useQuery({
@@ -32,41 +39,78 @@ export const useAddToLabelQueue = () => {
     onSuccess: () => refreshQueue(qc),
   });
 };
-useAddToLabelQueue.permission = ['inventory.stock.read'] as const satisfies PermissionRequirement;
+useAddToLabelQueue.permission = [
+  'inventory.stock.read',
+] as const satisfies PermissionRequirement;
 
-export const useSetQueueCopies = () => {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, copies }: { id: string; copies: number }) => labelQueueClient.setCopies(id, copies),
-    onSettled: () => refreshQueue(qc),
+export const useSetQueueCopies = () =>
+  useMutation({
+    mutationFn: ({ id, copies }: { id: string; copies: number }) =>
+      labelQueueClient.setCopies(id, copies),
   });
-};
-useSetQueueCopies.permission = ['inventory.stock.read'] as const satisfies PermissionRequirement;
+useSetQueueCopies.permission = [
+  'inventory.stock.read',
+] as const satisfies PermissionRequirement;
 
 export const useDeleteQueueLines = () => {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { ids: string[] } | { all: true }) => labelQueueClient.remove(body),
+    mutationFn: (body: { ids: string[] } | { all: true }) =>
+      labelQueueClient.remove(body),
     onSettled: () => refreshQueue(qc),
   });
 };
-useDeleteQueueLines.permission = ['inventory.stock.read'] as const satisfies PermissionRequirement;
+useDeleteQueueLines.permission = [
+  'inventory.stock.read',
+] as const satisfies PermissionRequirement;
 
 export const useConsumeQueue = () => {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (items: { id: string; copies: number }[]) => labelQueueClient.consume(items),
+    mutationFn: (items: { id: string; copies: number }[]) =>
+      labelQueueClient.consume(items),
     onSettled: () => refreshQueue(qc),
   });
 };
-useConsumeQueue.permission = ['inventory.stock.read'] as const satisfies PermissionRequirement;
+useConsumeQueue.permission = [
+  'inventory.stock.read',
+] as const satisfies PermissionRequirement;
+
+const REJECTED_CONFLICT_CODES = [
+  'Conflict',
+  'CONFLICT',
+  'OPERATION_ABANDONED',
+  'STOCK_ALLOCATION_BUSY',
+  'DEADLOCK_RETRY',
+  'INBOUND_ORIGIN_STOCK_PROTECTED',
+  'INBOUND_ORIGIN_STOCK_INCONSISTENT',
+  'INBOUND_PUTAWAY_DESTINATION_INVALID',
+  'STOCK_QUANTITY_CHANGED',
+];
+
+const errorCode = (response: unknown): string | undefined => {
+  if (typeof response !== 'object' || response === null) return undefined;
+
+  const code = Reflect.get(response, 'code') ?? Reflect.get(response, 'error');
+
+  return typeof code === 'string' ? code : undefined;
+};
 
 export function rejectedForSure(error: unknown): boolean {
   if (!isCustomError(error)) return false;
 
   const status = error.statusCode;
 
-  return status >= 400 && status < 500 && ![401, 408, 409, 429].includes(status);
+  if (status === 403) return true;
+
+  if (status < 400 || status >= 500 || [401, 408, 429].includes(status))
+    return false;
+
+  if (status !== 409) return true;
+
+  const code = errorCode(error.response);
+
+  return code !== undefined && REJECTED_CONFLICT_CODES.includes(code);
 }
 
 export interface ReceiveInput {
@@ -74,7 +118,16 @@ export interface ReceiveInput {
   warehouseId: string;
 }
 
-const receiveSignature = (input: ReceiveInput) => JSON.stringify([input.warehouseId, input.ids]);
+export const normalizeReceiveInput = (input: ReceiveInput): ReceiveInput => ({
+  ids: [...new Set(input.ids.map((id) => id.toLowerCase()))].sort(),
+  warehouseId: input.warehouseId.toLowerCase(),
+});
+
+const receiveSignature = (input: ReceiveInput) => {
+  const normal = normalizeReceiveInput(input);
+
+  return JSON.stringify([normal.warehouseId, normal.ids]);
+};
 
 export const useReceiveQueue = () => {
   const qc = useQueryClient();
@@ -94,7 +147,10 @@ export const useReceiveQueue = () => {
 
   return useMutation({
     mutationFn: (input: ReceiveInput) =>
-      labelQueueClient.receive({ ...input, idempotencyKey: keyFor(input) }),
+      labelQueueClient.receive({
+        ...normalizeReceiveInput(input),
+        idempotencyKey: keyFor(input),
+      }),
     onSuccess: (_data, input) => {
       keys.current.delete(receiveSignature(input));
       void qc.invalidateQueries({ queryKey: inventoryQueryKeys.stocks });
@@ -106,4 +162,6 @@ export const useReceiveQueue = () => {
     onSettled: () => refreshQueue(qc),
   });
 };
-useReceiveQueue.permission = ['inventory.stock.operate'] as const satisfies PermissionRequirement;
+useReceiveQueue.permission = [
+  'inventory.stock.operate',
+] as const satisfies PermissionRequirement;
