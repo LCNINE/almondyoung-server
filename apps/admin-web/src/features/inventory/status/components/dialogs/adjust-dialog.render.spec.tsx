@@ -417,6 +417,32 @@ describe('다시 저장', () => {
     expect(third).not.toBe(first);
   });
 
+  it('결과를 모르던 요청이 적치 전 재고라 거절되면 이유를 보이고 다음에는 새 키를 쓴다', async () => {
+    adjust.mockRejectedValueOnce(lost());
+    adjust.mockRejectedValueOnce(
+      new CustomError({
+        message: 'protected',
+        statusCode: 409,
+        response: { code: 'INBOUND_ORIGIN_STOCK_PROTECTED' },
+      })
+    );
+    open();
+    await type('화이트 현재재고변경', '4');
+    await why('파손');
+    await save();
+    await screen.findByRole('alert');
+    await save();
+    await screen.findByText(
+      '아직 적치하지 않은 입고 수량은 줄일 수 없어요. 먼저 적치해 주세요'
+    );
+    await save();
+
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    const [first, second, third] = bodies().map((body) => body.idempotencyKey);
+    expect(second).toBe(first);
+    expect(third).not.toBe(first);
+  });
+
   it('잠금 다툼으로 못 한 요청은 같은 키로 다시 보낸다', async () => {
     adjust.mockRejectedValueOnce(
       new CustomError({

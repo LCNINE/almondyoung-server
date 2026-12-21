@@ -657,23 +657,34 @@ describe('결과를 모르는 요청', () => {
     }
   );
 
-  it('다시 확인한 것이 거절되면 반영되지 않았다고 알리고 닫는다', async () => {
-    await failOnce('out');
-    adjust.mockRejectedValueOnce(
-      new CustomError({
-        message: '바뀜',
-        statusCode: 409,
-        response: { code: 'STOCK_QUANTITY_CHANGED' },
-      })
-    );
-    await press('다시 확인');
+  it.each([
+    ['STOCK_QUANTITY_CHANGED', '그 사이 재고가 바뀌었어요'],
+    ['BATCH_CONTROLLED_STOCK', '출고 작업에 잡혀 있는 수량은 줄일 수 없어요'],
+    [
+      'INBOUND_ORIGIN_STOCK_PROTECTED',
+      '아직 적치하지 않은 입고 수량은 줄일 수 없어요. 먼저 적치해 주세요',
+    ],
+  ])(
+    '다시 확인한 것이 %s 로 거절되면 반영되지 않았다고 알리고 닫는다',
+    async (code, why) => {
+      await failOnce('out');
+      adjust.mockRejectedValueOnce(
+        new CustomError({
+          message: '거절',
+          statusCode: 409,
+          response: { code },
+        })
+      );
+      await press('다시 확인');
 
-    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
-    expect(toast.error).toHaveBeenCalledWith(
-      '부천 물류창고 화이트 3개 출고가 반영되지 않았어요. 그 사이 재고가 바뀌었어요'
-    );
-    expect(onDone).not.toHaveBeenCalled();
-  });
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+      expect(toast.error).toHaveBeenCalledWith(
+        `부천 물류창고 화이트 3개 출고가 반영되지 않았어요. ${why}`
+      );
+      expect(getPendingIo()).toBeNull();
+      expect(onDone).not.toHaveBeenCalled();
+    }
+  );
 
   it('확인하는 사이 창이 사라졌으면 결과만 알리고 새로 연 창은 닫지 않는다', async () => {
     const view = await failOnce('in');

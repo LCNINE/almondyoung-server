@@ -66,31 +66,33 @@ export function stockErrorText(err: unknown): string {
   return text === UNKNOWN_RESULT_MESSAGE ? RESULT_UNKNOWN : text;
 }
 
-const UNKNOWN_STATUS = [401, 408, 429];
+const REJECTED_STATUS = [400, 404, 422];
+const REJECTED_CODES = [
+  'STOCK_QUANTITY_CHANGED',
+  'OPERATION_ABANDONED',
+  'BATCH_CONTROLLED_STOCK',
+  'INBOUND_ORIGIN_STOCK_PROTECTED',
+];
 
-export function maybeApplied(err: unknown, wasUnsure: boolean): boolean {
-  const { status, code } = parseServerError(err);
-
-  if (code === 'STOCK_QUANTITY_CHANGED') return false;
-  if (code === 'OPERATION_ABANDONED') return false;
-  if (status === null || status >= 500) return true;
-  if (UNKNOWN_STATUS.includes(status)) return true;
-
-  return wasUnsure && status !== 400 && status !== 404;
-}
-
-const REMEMBERED_STATUS = [400, 404, 409, 422];
-const BUSY_CODES = ['STOCK_ALLOCATION_BUSY', 'DEADLOCK_RETRY'];
-
-/** 서버가 거절로 기억해 같은 키를 다시 받지 않는다. 잠금 다툼과 권한 거절은 기억하지 않아 같은 키로 다시 보낸다. */
+/** 서버가 반영하지 않기로 확정해 같은 키를 다시 받지 않는다. 그 밖의 409(처리 중, 잠금 다툼)는 같은 키로 다시 보낸다. */
 export function keyRejected(err: unknown): boolean {
   const { status, code } = parseServerError(err);
 
-  return (
-    status !== null &&
-    REMEMBERED_STATUS.includes(status) &&
-    !BUSY_CODES.includes(code ?? '')
-  );
+  if (status === 409) return REJECTED_CODES.includes(code ?? '');
+
+  return status !== null && REJECTED_STATUS.includes(status);
+}
+
+const UNKNOWN_STATUS = [401, 408, 429];
+
+export function maybeApplied(err: unknown, wasUnsure: boolean): boolean {
+  if (keyRejected(err)) return false;
+
+  const { status } = parseServerError(err);
+
+  if (status === null || status >= 500) return true;
+
+  return wasUnsure || UNKNOWN_STATUS.includes(status);
 }
 
 export const onHandRows = (details: StockDetailDto[]) =>

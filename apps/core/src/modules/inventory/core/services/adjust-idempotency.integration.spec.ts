@@ -6,6 +6,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { BadRequestException, ForbiddenException, HttpException, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { DbService } from '@app/db';
+import { ApplicationException } from '@app/shared';
 import { wmsTables, wmsSchema, DbTx } from '../../schema/inventory.schema';
 import { InventoryController } from '../controllers/inventory.controller';
 import { InventoryCommandService } from './inventory-command.service';
@@ -27,11 +28,12 @@ describeIfDb('adjust idempotency (DB integration, committed rows with unique suf
   let controller: InventoryController;
   let command: InventoryCommandService;
   let idempotency: InventoryIdempotencyService;
+  let dbService: DbService<typeof wmsSchema>;
 
   beforeAll(() => {
     sql = postgres(DATABASE_URL as string, { max: 4 });
     db = drizzle(sql, { schema: wmsSchema });
-    const dbService = {
+    dbService = {
       db,
       run: async (fn: (t: DbTx) => Promise<unknown>, t?: DbTx) => (t ? fn(t) : db.transaction(fn)),
     } as unknown as DbService<typeof wmsSchema>;
@@ -259,10 +261,7 @@ describeIfDb('adjust idempotency (DB integration, committed rows with unique suf
   });
 
   const ABANDONED = '이미 거절된 요청이에요. 필요하면 새로 해 주세요.';
-  const codeOf = (error: unknown) =>
-    typeof error === 'object' && error !== null && 'getErrorCode' in error && typeof error.getErrorCode === 'function'
-      ? (error.getErrorCode() as unknown)
-      : undefined;
+  const codeOf = (error: unknown) => (error instanceof ApplicationException ? error.getErrorCode() : undefined);
   const failureOf = (attempt: Promise<unknown>) =>
     attempt.then(
       () => undefined,
@@ -330,9 +329,10 @@ describeIfDb('adjust idempotency (DB integration, committed rows with unique suf
 
       const first = await failureOf(controller.adjustStockQuantity(dto, actor));
 
-      expect(first).toBeInstanceOf(HttpException);
-      expect((first as HttpException).getStatus()).toBe(409);
-      expect((first as HttpException).getResponse()).toMatchObject({ code: 'STOCK_QUANTITY_CHANGED' });
+      if (!(first instanceof HttpException)) throw new Error('HttpException 이어야 한다');
+
+      expect(first.getStatus()).toBe(409);
+      expect(first.getResponse()).toMatchObject({ code: 'STOCK_QUANTITY_CHANGED' });
 
       await fill(1);
       await expectAbandoned(controller.adjustStockQuantity(dto, actor));
@@ -462,6 +462,7 @@ describeIfDb('adjust idempotency (DB integration, committed rows with unique suf
     ['배정 잠금 다툼', new StockAllocationBusyError('lock-attempts')],
     ['교착', new Error('Failed query', { cause: deadlock })],
     ['감싼 교착', new BadRequestException('실패', { cause: new Error('Failed query', { cause: deadlock }) })],
+    ['Error 가 아닌 cause 의 교착', new BadRequestException('실패', { cause: { cause: { code: '40P01' } } })],
     ['서버 오류', new Error('boom')],
     ['5xx', new HttpException('잠시 뒤', 503)],
     ['403', new ForbiddenException()],
@@ -530,15 +531,37 @@ describeIfDb('adjust idempotency (DB integration, committed rows with unique suf
     const [old, recent, manager] = [randomUUID(), randomUUID(), randomUUID()];
     const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000);
 
-    await db.insert(wmsTables.abandonedOperationKeys).values([
-      { operationKey: old, abandonedBy: 'system:rejected', abandonedAt: daysAgo(31) },
-      { operationKey: recent, abandonedBy: 'system:rejected', abandonedAt: daysAgo(29) },
-      { operationKey: manager, abandonedBy: 'manager-1', abandonedAt: daysAgo(31) },
-    ]);
-    await idempotency.purgeExpired();
+    class Rollback extends Error {}
 
-    const left = (await rejectedKeys([old, recent, manager])).map(({ key }) => key);
+    // 크론은 만료 행을 모두 지우므로 다른 데이터가 남도록 되돌리는 트랜잭션 안에서 돌린다
+    await expect(
+      db.transaction(async (tx) => {
+        const keys = wmsTables.abandonedOperationKeys;
 
-    expect(left.sort()).toEqual([recent, manager].sort());
+        await tx.insert(keys).values([
+          { operationKey: old, abandonedBy: 'system:rejected', abandonedAt: daysAgo(31) },
+          { operationKey: recent, abandonedBy: 'system:rejected', abandonedAt: daysAgo(29) },
+          { operationKey: manager, abandonedBy: 'manager-1', abandonedAt: daysAgo(31) },
+        ]);
+
+        const run = jest.spyOn(dbService, 'run').mockImplementation((fn) => fn(tx));
+
+        try {
+          await idempotency.purgeExpired();
+        } finally {
+          run.mockRestore();
+        }
+
+        const left = await tx
+          .select({ key: keys.operationKey })
+          .from(keys)
+          .where(inArray(keys.operationKey, [old, recent, manager]));
+
+        expect(left.map(({ key }) => key).sort()).toEqual([recent, manager].sort());
+
+        throw new Rollback();
+      }),
+    ).rejects.toBeInstanceOf(Rollback);
+    expect(await rejectedKeys([old, recent, manager])).toEqual([]);
   });
 });

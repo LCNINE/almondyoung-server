@@ -189,15 +189,19 @@ export function createOperationRunner(deps: {
         // 관리자가 버린 키는 서버가 잠가 다시 반영되지 않는다 — 결과를 맞추는 요청(resolving)이어도 끝난 것이다
         const abandoned =
           failure instanceof ApiError && failure.code === 'OPERATION_ABANDONED';
+        // 앞서 보낸 사본이 늦게 닿아 반영될 수 있어, 서버가 거절로 기억하지 않는 실패는 결과 모름으로 둔다
+        const mayStillApply =
+          (claimed.attempts > 0 || claimed.status !== 'queued') &&
+          failure instanceof ApiError &&
+          (failure.status === 403 ||
+            failure.code === 'STOCK_ALLOCATION_BUSY' ||
+            failure.code === 'DEADLOCK_RETRY');
         const status = failure
           ? abandoned ||
             (!resolving &&
               failure instanceof ApiError &&
               failure.outcome === 'rejected' &&
-              !(
-                failure.status === 403 &&
-                (claimed.attempts > 0 || claimed.status !== 'queued')
-              ))
+              !mayStillApply)
             ? 'rejected'
             : 'uncertain'
           : forceRejected

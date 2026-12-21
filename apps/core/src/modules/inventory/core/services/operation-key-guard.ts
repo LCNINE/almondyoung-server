@@ -43,7 +43,7 @@ const REMEMBERED_STATUSES = [400, 404, 409, 422];
 const RETRYABLE_CODES = ['STOCK_ALLOCATION_BUSY', '40P01'];
 const MAX_CAUSE_DEPTH = 5;
 
-function codeOf(error: Error): unknown {
+function codeOf(error: object): unknown {
   if (error instanceof ApplicationException) return error.getErrorCode();
 
   const source: unknown = error instanceof HttpException ? error.getResponse() : error;
@@ -64,12 +64,12 @@ function isFinalRejection(error: unknown): boolean {
 
   let current: unknown = error;
 
-  for (let depth = 0; depth <= MAX_CAUSE_DEPTH && current instanceof Error; depth++) {
+  for (let depth = 0; depth <= MAX_CAUSE_DEPTH && typeof current === 'object' && current !== null; depth++) {
     const code = codeOf(current);
 
     if (typeof code === 'string' && RETRYABLE_CODES.includes(code)) return false;
 
-    current = current.cause;
+    current = 'cause' in current ? current.cause : undefined;
   }
 
   return true;

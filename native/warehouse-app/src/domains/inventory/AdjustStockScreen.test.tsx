@@ -585,15 +585,16 @@ describe('AdjustStockScreen', () => {
     const keys: Array<string | undefined> = [];
     const base = makeClient([]);
     const client: ApiClient = {
-      request: (async (opts: Parameters<ApiClient['request']>[0]) => {
-        if (opts.path !== '/inventory/stocks/adjust') return base.request(opts);
+      request: (opts) => {
+        if (opts.path === '/inventory/stocks/adjust') {
+          keys.push(opts.idempotencyKey);
 
-        keys.push(opts.idempotencyKey);
+          if (keys.length === 1)
+            return Promise.reject(new ApiError('거절', 400, 'BAD_REQUEST'));
+        }
 
-        if (keys.length === 1) throw new ApiError('거절', 400, 'BAD_REQUEST');
-
-        return {};
-      }) as ApiClient['request'],
+        return base.request(opts);
+      },
     };
     const submit = async () => {
       await userEvent.click(screen.getByRole('button', { name: '조정하기' }));

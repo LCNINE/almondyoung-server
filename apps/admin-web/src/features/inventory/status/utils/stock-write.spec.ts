@@ -120,14 +120,32 @@ it('응답을 못 받았으면 반영됐을 수 있다고 본다', () => {
   ).toBe(false);
 });
 
-it('이미 거절된 요청은 결과를 모르던 것이어도 반영되지 않은 것으로 본다', () => {
-  expect(
-    maybeApplied(failure(409, { code: 'OPERATION_ABANDONED' }), true)
-  ).toBe(false);
+it.each([
+  'STOCK_QUANTITY_CHANGED',
+  'OPERATION_ABANDONED',
+  'BATCH_CONTROLLED_STOCK',
+  'INBOUND_ORIGIN_STOCK_PROTECTED',
+])('%s 는 결과를 모르던 요청이어도 반영되지 않은 것이 확정이다', (code) => {
+  expect(maybeApplied(failure(409, { code }), true)).toBe(false);
+  expect(keyRejected(failure(409, { code }))).toBe(true);
+});
+
+it.each([
+  undefined,
+  'CONFLICT',
+  'Conflict',
+  'OPERATION_IN_PROGRESS',
+  'OPERATION_PAYLOAD_MISMATCH',
+  'STOCK_ALLOCATION_BUSY',
+  'DEADLOCK_RETRY',
+])('409 %s 는 미확정을 지키고 첫 요청이어도 키를 버리지 않는다', (code) => {
+  expect(maybeApplied(failure(409, { code }), true)).toBe(true);
+  expect(maybeApplied(failure(409, { code }), false)).toBe(false);
+  expect(keyRejected(failure(409, { code }))).toBe(false);
 });
 
 it('서버가 기억하는 거절이면 키를 버리고 나머지는 지킨다', () => {
-  for (const status of [400, 404, 409, 422]) {
+  for (const status of [400, 404, 422]) {
     expect(keyRejected(failure(status))).toBe(true);
   }
 
@@ -135,10 +153,6 @@ it('서버가 기억하는 거절이면 키를 버리고 나머지는 지킨다'
     expect(keyRejected(failure(status))).toBe(false);
   }
 
-  expect(keyRejected(failure(409, { code: 'STOCK_ALLOCATION_BUSY' }))).toBe(
-    false
-  );
-  expect(keyRejected(failure(409, { code: 'DEADLOCK_RETRY' }))).toBe(false);
   expect(keyRejected(new StockError('보내지 않음'))).toBe(false);
 });
 
