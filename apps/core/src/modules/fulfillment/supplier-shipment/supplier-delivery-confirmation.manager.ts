@@ -42,6 +42,8 @@ export class SupplierDeliveryConfirmationManager {
         commandType: 'shipment.supplier.delivery_confirm',
         idempotencyKey,
         canonicalRequest: { shipmentId, evidence: trimmed, actorId },
+        idempotencyMismatchMessage:
+          '앞서 보낸 배송 확인 요청과 근거가 다릅니다. 상자 상세에서 확인 기록을 확인해 주세요. 아직 확인 전이면 새 요청으로 진행해 주세요.',
       },
       async (trx) => {
         const lines = await trx

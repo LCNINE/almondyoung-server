@@ -105,6 +105,11 @@ describeIfDb('SupplierDeliveryConfirmationManager', () => {
       expect(later).toMatchObject({ result: 'already_confirmed', confirmationId: first.confirmationId });
       await expect(service.confirm(box.shipmentId, '다른 근거', key, actorId, tx)).rejects.toMatchObject({
         status: 409,
+        response: {
+          code: 'FULFILLMENT_IDEMPOTENCY_MISMATCH',
+          message:
+            '앞서 보낸 배송 확인 요청과 근거가 다릅니다. 상자 상세에서 확인 기록을 확인해 주세요. 아직 확인 전이면 새 요청으로 진행해 주세요.',
+        },
       });
 
       const [current] = await tx

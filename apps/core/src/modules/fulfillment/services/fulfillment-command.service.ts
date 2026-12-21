@@ -44,6 +44,7 @@ export class FulfillmentCommandService {
       commandType: string;
       idempotencyKey: string;
       canonicalRequest: unknown;
+      idempotencyMismatchMessage?: string;
     },
     handler: (tx: DbTx, commandRequestId: string, requestHash: string) => Promise<FulfillmentCommandResult<T>>,
     tx?: DbTx,
@@ -121,6 +122,7 @@ export class FulfillmentCommandService {
           code: 'FULFILLMENT_IDEMPOTENCY_MISMATCH',
           commandType: input.commandType,
           idempotencyKey,
+          ...(input.idempotencyMismatchMessage === undefined ? {} : { message: input.idempotencyMismatchMessage }),
         });
       }
       if (!existing || existing.status !== 'completed' || existing.responseSnapshot == null) {
