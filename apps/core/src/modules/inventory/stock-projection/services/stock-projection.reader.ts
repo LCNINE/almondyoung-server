@@ -665,10 +665,12 @@ export class StockProjectionReader {
       .innerJoin(productMatchings, eq(productMatchings.id, productVariantSkuLinks.productMatchingId))
       .innerJoin(productMasterVariants, eq(productMasterVariants.variantId, productMatchings.variantId))
       .innerJoin(productMasterVersions, eq(productMasterVersions.id, productMasterVariants.versionId))
+      .innerJoin(productMasters, eq(productMasters.id, productMasterVersions.masterId))
       .where(
         and(
           eq(productMasterVersions.status, 'active'),
           isNull(productMasterVersions.deletedAt),
+          isNull(productMasters.deletedAt),
           skuIds ? inArray(productVariantSkuLinks.skuId, skuIds) : undefined,
         ),
       )
@@ -714,6 +716,7 @@ export class StockProjectionReader {
           ),
           eq(productMasterVersions.status, 'active'),
           isNull(productMasterVersions.deletedAt),
+          isNull(productMasters.deletedAt),
         ),
       )
       .orderBy(

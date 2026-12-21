@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider } from '@tanstack/react-router';
 import './index.css';
-import { queryClient } from './core/data/queryClient';
+import { clearCacheOnLogout, queryClient } from './core/data/queryClient';
 import { ApiClientProvider } from './core/data/ApiClientProvider';
 import { ScanProvider } from './core/hardware/scan/ScanProvider';
 import { SessionProvider } from './app/session-context';
@@ -38,6 +38,7 @@ const session = createSession({
   endBrowserSession,
   fetchIdentity: fetchUserInfo,
 });
+clearCacheOnLogout(session, queryClient);
 const router = createAppRouter(session);
 
 createRoot(document.getElementById('root')!).render(

@@ -592,9 +592,13 @@ describeIfDb('stock summary by group (DB integration, rollback-only)', () => {
       quantity?: number;
       alsoSkuId?: string;
       createdAt?: Date;
+      deletedAt?: Date;
     } = {},
   ) {
-    const [master] = await tx.insert(productMasters).values({ createdAt: product.createdAt }).returning();
+    const [master] = await tx
+      .insert(productMasters)
+      .values({ createdAt: product.createdAt, deletedAt: product.deletedAt })
+      .returning();
     const [variant] = await tx.insert(productVariants).values({}).returning();
     const [version] = await tx
       .insert(productMasterVersions)
@@ -962,6 +966,46 @@ describeIfDb('stock summary by group (DB integration, rollback-only)', () => {
       expect(hidden.map((page) => page.summary.totalQuantity)).toEqual([14, 14, 14]);
       expect(hiddenRows.map((row) => row.unitPrice)).toEqual(visibleRows.map((row) => row.unitPrice));
       expect(hiddenRows.find((row) => row.skuId === first.id)?.unitPrice).toBe(1900);
+    });
+  });
+
+  it('ignores prices and costs of deleted products that still have an active version', async () => {
+    await inRollbackTx(async (tx) => {
+      const { warehouse, sku } = await seedWarehouse(tx);
+      const onlyDeleted = await sku('X only deleted', 3);
+      const replaced = await sku('X replaced', 2);
+      const deletedAt = new Date('2026-04-01T00:00:00Z');
+
+      await linkProduct(tx, onlyDeleted.id, { basePrice: 1500, supplyPrice: 900, deletedAt });
+      await linkProduct(tx, replaced.id, {
+        basePrice: 5000,
+        supplyPrice: 3000,
+        createdAt: new Date('2026-01-01T00:00:00Z'),
+        deletedAt,
+      });
+      await linkProduct(tx, replaced.id, {
+        basePrice: 2000,
+        supplyPrice: 700,
+        createdAt: new Date('2026-02-01T00:00:00Z'),
+      });
+
+      const result = await listGroups({ warehouseId: warehouse.id }, tx);
+      const rows = result.data.flatMap((group) => group.skus);
+      const amountsOf = (skuId: string) => {
+        const found = rows.find((row) => row.skuId === skuId);
+
+        return { unitPrice: found?.unitPrice, unitCost: found?.unitCost };
+      };
+
+      expect({
+        onlyDeleted: amountsOf(onlyDeleted.id),
+        replaced: amountsOf(replaced.id),
+        totalCostAmount: result.summary.totalCostAmount,
+      }).toEqual({
+        onlyDeleted: { unitPrice: null, unitCost: null },
+        replaced: { unitPrice: 2000, unitCost: 700 },
+        totalCostAmount: 1400,
+      });
     });
   });
 
