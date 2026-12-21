@@ -31,7 +31,7 @@ function isChannel(value: string): value is LedgerChannel {
 }
 
 /** RFC 4180 꼴: 따옴표로 감싼 칸, 칸 안의 쉼표·줄바꿈, `""` 는 따옴표 하나. */
-function splitCsv(text: string): string[][] {
+export function splitCsv(text: string): string[][] {
   const records: string[][] = [];
   let record: string[] = [];
   let cell = '';
