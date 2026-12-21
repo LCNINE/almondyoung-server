@@ -107,7 +107,7 @@ export interface StockGroupsPage {
     belowSafetyOptions: number;
     emptyOptions: number;
     totalQuantity: number;
-    totalCostAmount: number;
+    totalCostAmount: number | null;
   };
 }
 

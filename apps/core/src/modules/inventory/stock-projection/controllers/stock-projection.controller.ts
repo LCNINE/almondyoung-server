@@ -13,7 +13,7 @@ import {
   Query,
 } from '@nestjs/common';
 import { ApiOperation, ApiParam, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { PiiResponse, RequirePermission } from '@app/authorization';
+import { PermissionCheckpoints, PiiResponse, RequirePermission, User } from '@app/authorization';
 import { ApiOkResponsePaginated } from '../../shared/decorators/api-paginated-response.decorator';
 import { PaginatedResponseDto } from '../../shared/dto';
 import { CurrentStockDto } from '../dto/current-stock.dto';
@@ -37,6 +37,8 @@ import {
 import { UnshippedOrdersResponseDto } from '../dto/unshipped-orders.dto';
 import { StockEventListQueryDto, StockEventListResponseDto } from '../dto/stock-event-list.dto';
 
+type AuthenticatedUser = { roles?: readonly string[] } | undefined;
+
 const EXPECTED_ARRIVAL_INCLUDES: readonly string[] = ['inbound_shipment'];
 
 // skuIds 는 쉼표 구분 문자열도 받아서 데코레이터 파이프를 걸 수 없다 — 분해한 뒤
@@ -49,7 +51,10 @@ const SKU_ID_PIPE = new ParseUUIDPipe();
 @ApiTags('Inventory')
 @Controller('inventory')
 export class StockProjectionController {
-  constructor(private readonly stockProjection: StockProjectionService) {}
+  constructor(
+    private readonly stockProjection: StockProjectionService,
+    private readonly checkpoints: PermissionCheckpoints,
+  ) {}
 
   @RequirePermission('inventory.stock.read')
   @Get('/stocks')
@@ -98,8 +103,13 @@ export class StockProjectionController {
   @ApiResponse({ status: 200, type: StockSummaryByGroupResponseDto })
   async listStockSummariesByGroup(
     @Query() query: GetStockSummaryByGroupQueryDto,
+    @User() user: AuthenticatedUser,
   ): Promise<StockSummaryByGroupResponseDto> {
-    return this.stockProjection.listStockSummariesByGroup(query);
+    const includeCost = this.checkpoints.check('stock_summary.cost_read', { roles: user?.roles ?? [] }, [
+      'inventory.cost.read',
+    ]);
+
+    return this.stockProjection.listStockSummariesByGroup(query, { includeCost });
   }
 
   @RequirePermission('inventory.stock.read')

@@ -243,6 +243,23 @@ describe('2-① 재고 현황 목록', () => {
     expect(screen.getByText('재고수량합계 : 5개')).toBeInTheDocument();
   });
 
+  it('원가를 볼 권한이 없으면 재고 금액 합계 없이 수량 합계만 보인다', async () => {
+    const data = page([group()]);
+    renderStock((call) =>
+      call.path.startsWith('/inventory/stocks/summary/by-group')
+        ? { ...data, summary: { ...data.summary, totalCostAmount: null } }
+        : {}
+    );
+    await screen.findByText('화이트');
+
+    fireEvent.click(
+      screen.getByRole('button', { name: '합계수량, 합계금액 보기' })
+    );
+
+    expect(screen.getByText('재고수량합계 : 5개')).toBeInTheDocument();
+    expect(screen.queryByText(/재고금액합계/)).toBeNull();
+  });
+
   it('정렬은 모든 값을 고를 수 있고 고르면 1쪽부터 다시 부른다', async () => {
     const { calls } = renderStock(reply([group()], 60));
     await screen.findByText('화이트');

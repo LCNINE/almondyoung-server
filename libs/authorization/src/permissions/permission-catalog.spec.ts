@@ -89,6 +89,7 @@ describe('permission catalog', () => {
   it('registers the keys that the route table needs with today-equivalent grants', () => {
     const expected: Record<string, readonly string[]> = {
       'inventory.master.read': ['admin', 'intern', 'logistics_manager'],
+      'inventory.cost.read': ['admin', 'logistics_manager'],
       'fulfillment.order.write': ['admin'],
       'marketing.display.read': ['admin', 'intern'],
       'marketing.interior.read': ['admin', 'intern'],

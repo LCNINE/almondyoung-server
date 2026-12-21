@@ -24,7 +24,7 @@ import { ScanProvider } from '../../core/hardware/scan/ScanProvider';
 import { StockListPage } from '../StockListPage';
 import type { StockGroup, StockSku } from '../types';
 
-const session: Session = {
+const defaultSession: Session = {
   bootstrap: async () => {},
   isAuthenticated: () => true,
   getAccessToken: async () => 'tok',
@@ -96,7 +96,13 @@ export function stationPrefs(): DevicePrefs {
 
 export function renderStock(
   reply: Reply,
-  opts: { at?: string; prefs?: DevicePrefs; print?: PrintRaw } = {}
+  opts: {
+    at?: string;
+    prefs?: DevicePrefs;
+    print?: PrintRaw;
+    session?: Session;
+    queryClient?: QueryClient;
+  } = {}
 ) {
   const calls: Call[] = [];
   const request = vi.fn(async (call: Call) => {
@@ -129,12 +135,17 @@ export function renderStock(
     ]),
     history: createMemoryHistory({ initialEntries: [opts.at ?? '/stock'] }),
   });
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
+  const queryClient =
+    opts.queryClient ??
+    new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    });
 
-  render(
-    <SessionProvider session={session}>
+  const { unmount } = render(
+    <SessionProvider session={opts.session ?? defaultSession}>
       <QueryClientProvider client={queryClient}>
         <ApiClientProvider client={client}>
           <WarehouseProvider prefs={prefs}>
@@ -147,7 +158,7 @@ export function renderStock(
     </SessionProvider>
   );
 
-  return { calls, router, prefs, queryClient };
+  return { calls, router, prefs, queryClient, unmount };
 }
 
 export const groupCalls = (calls: Call[]) =>

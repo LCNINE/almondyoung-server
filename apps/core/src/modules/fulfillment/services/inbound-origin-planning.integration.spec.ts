@@ -7,6 +7,7 @@ import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.sch
 import { buildWiring, makeInboundReceiptKernel } from '../../inventory/inbound/services/__fixtures__/inbound-harness';
 import { StockProjectionReader } from '../../inventory/stock-projection/services/stock-projection.reader';
 import { StockProjectionService } from '../../inventory/stock-projection/services/stock-projection.service';
+import { createCheckpointsForTesting } from '@app/authorization/testing/checkpoints';
 import { StockProjectionController } from '../../inventory/stock-projection/controllers/stock-projection.controller';
 import { AuditService } from '../../inventory/shared/services/audit.service';
 import { startBatchPicking } from '../picking/allocation/batch-start';
@@ -95,7 +96,7 @@ function contents(tx: DbTx, locationId: string) {
   const { eventStore } = buildWiring(tx as never);
   const reader = new StockProjectionReader(ambientDbService(tx), eventStore);
   const service = new StockProjectionService(reader, {} as never, {} as never, {} as never, ambientDbService(tx));
-  return new StockProjectionController(service).getLocationContents(locationId);
+  return new StockProjectionController(service, createCheckpointsForTesting()).getLocationContents(locationId);
 }
 
 describeIfDb('Inbound origin planning and location contents (real PostgreSQL)', () => {
