@@ -41,8 +41,6 @@ export function DesignThumbnail({
 }) {
   const [design, setDesign] = useState<Design | null>(null)
   const [version, setVersion] = useState(0)
-  const scope = useId().replace(/[^a-zA-Z0-9_-]/g, "")
-  const svgRef = useRef<SVGSVGElement>(null)
   useEffect(() => {
     let cancelled = false
     loadDesign(id)
@@ -60,10 +58,6 @@ export function DesignThumbnail({
     // onError 는 매 렌더 새로 만들어져도 다시 불러오지 않는다
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id])
-  // 같은 시안이 여러 번 그려져도 SVG id 가 겹치지 않게 이 사본의 id 에만 접두사를 붙인다
-  useLayoutEffect(() => {
-    if (svgRef.current) scopeSvgIds(svgRef.current, scope)
-  }, [design, scope])
 
   return (
     <span
@@ -72,39 +66,53 @@ export function DesignThumbnail({
         className ?? "h-14 w-20"
       )}
     >
-      {design && (
-        <ImagePreviews.Provider value={design.imagePreviews ?? {}}>
-          <svg
-            key={version}
-            ref={svgRef}
-            viewBox={`0 0 ${design.widthMm} ${design.heightMm}`}
-            className="h-full w-full"
-            aria-hidden="true"
-          >
-            <defs>
-              <clipPath id={`thumb-${id}`}>
-                <rect width={design.widthMm} height={design.heightMm} />
-              </clipPath>
-            </defs>
-            <g clipPath={`url(#thumb-${id})`}>
-              <Backdrop value={sideBackground(design, "front")} />
-              <LayerStack
-                layers={design.front}
-                backdrop={(filtered) => (
-                  <Backdrop
-                    value={
-                      filtered
-                        ? sideBackground(design, "front")
-                        : unfiltered(sideBackground(design, "front"))
-                    }
-                  />
-                )}
-              />
-            </g>
-          </svg>
-        </ImagePreviews.Provider>
-      )}
+      {design && <DesignSvg key={version} design={design} side="front" />}
     </span>
+  )
+}
+
+export function DesignSvg({
+  design,
+  side,
+}: {
+  design: Design
+  side: "front" | "back"
+}) {
+  const scope = useId().replace(/[^a-zA-Z0-9_-]/g, "")
+  const svgRef = useRef<SVGSVGElement>(null)
+  const background = sideBackground(design, side)
+
+  // 같은 시안이 여러 번 그려져도 SVG id 가 겹치지 않게 이 사본의 id 에만 접두사를 붙인다
+  useLayoutEffect(() => {
+    if (svgRef.current) scopeSvgIds(svgRef.current, scope)
+  }, [design, side, scope])
+
+  return (
+    <ImagePreviews.Provider value={design.imagePreviews ?? {}}>
+      <svg
+        ref={svgRef}
+        viewBox={`0 0 ${design.widthMm} ${design.heightMm}`}
+        className="h-full w-full"
+        aria-hidden="true"
+      >
+        <defs>
+          <clipPath id="design-clip">
+            <rect width={design.widthMm} height={design.heightMm} />
+          </clipPath>
+        </defs>
+        <g clipPath="url(#design-clip)">
+          <Backdrop value={background} />
+          <LayerStack
+            layers={design[side]}
+            backdrop={(filtered) => (
+              <Backdrop
+                value={filtered ? background : unfiltered(background)}
+              />
+            )}
+          />
+        </g>
+      </svg>
+    </ImagePreviews.Provider>
   )
 }
 
