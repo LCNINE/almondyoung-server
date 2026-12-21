@@ -224,6 +224,29 @@ describe('LedgerAskService.ask', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
+  it('문법은 요청마다 Claude 보다 먼저 읽는다 — 처음 묻기·다시 묻기 모두', async () => {
+    const earlier: LedgerQuestionDetail = { id: RETRY_ID, question: 'q', status: 'invalid', spec: null, detail: null };
+    const { service, create, grammar } = setup({ earlier });
+
+    await service.ask({ question: '올해 매출 합계' }, CTX);
+    await service.ask({ question: '올해 매출 합계', retryOf: RETRY_ID }, CTX);
+
+    expect(grammar).toHaveBeenCalledTimes(2);
+    expect(create).toHaveBeenCalledTimes(2);
+    for (const index of [0, 1]) {
+      expect(grammar.mock.invocationCallOrder[index]).toBeLessThan(create.mock.invocationCallOrder[index]);
+    }
+  });
+
+  it('analytics 가 문법을 거절하면(403 등) 그 상태로 나가고 Claude 를 부르지 않는다', async () => {
+    const { service, create, record, grammar } = setup();
+    grammar.mockRejectedValueOnce(analyticsStatusError(403, '권한이 없습니다'));
+
+    await expect(service.ask({ question: '올해 매출 합계' }, CTX)).rejects.toMatchObject({ status: 403 });
+    expect(create).not.toHaveBeenCalled();
+    expect(record).not.toHaveBeenCalled();
+  });
+
   it('시스템 지시문은 두 요청에서 글자까지 같고 캐시 표시가 붙는다', async () => {
     const { service, create } = setup();
 

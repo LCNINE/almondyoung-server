@@ -1,5 +1,6 @@
 import { BadRequestException, ValidationPipe } from '@nestjs/common';
 import { LedgerAskDto } from './ledger-ask.dto';
+import { PHONE_REFUSAL } from './phone-shape';
 
 /**
  * main.ts 의 전역 ValidationPipe 와 같은 설정. 이 파이프에서 거절되면 요청은 컨트롤러에 닿지 않으므로
@@ -31,6 +32,18 @@ describe('LedgerAskDto', () => {
   it('500자는 받고 501자는 400 이다', async () => {
     await expect(validate({ question: '가'.repeat(500) })).resolves.toBeInstanceOf(LedgerAskDto);
     await expect(validate({ question: '가'.repeat(501) })).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('전화번호 모양이 든 질문은 400 이고 이유를 말한다 — 컨트롤러에 닿지 않으므로 Claude 도 불리지 않는다', async () => {
+    for (const question of ['010-1234-5678 고객이 얼마 샀어?', '01012345678 주문 내역', '02-123-4567 매장', '+82 10-1234-5678']) {
+      const failure = await validate({ question }).catch((e: unknown) => e);
+      expect(failure).toBeInstanceOf(BadRequestException);
+      expect(failure).toMatchObject({ response: { message: [PHONE_REFUSAL] } });
+    }
+  });
+
+  it('금액·날짜·기간이 든 질문은 받는다', async () => {
+    await expect(validate({ question: '2026-01 이후 3개월 동안 100만원 이상 쓴 고객 수' })).resolves.toBeInstanceOf(LedgerAskDto);
   });
 
   it('retryOf 는 uuid 만 받는다', async () => {

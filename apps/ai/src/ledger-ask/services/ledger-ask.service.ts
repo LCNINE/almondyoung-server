@@ -40,6 +40,7 @@ export class LedgerAskService {
 
   async ask(input: LedgerAskInput, ctx: LedgerAskContext): Promise<LedgerAskResult> {
     const previous = input.retryOf ? await this.previousAttempt(input.retryOf, ctx) : undefined;
+    // 문법은 매번 analytics 에서 읽는다 — 모델을 부르기 전에 analytics 가 이 사람을 받는지 먼저 확인된다.
     const system = buildLedgerSystemPrompt(await this.analytics.grammar(ctx.authHeaders));
     const userTurn = buildLedgerUserTurn({ question: input.question, today: kstToday(new Date()), previous });
 
@@ -79,7 +80,8 @@ export class LedgerAskService {
         {
           model: process.env.LEDGER_AI_MODEL || DEFAULT_MODEL,
           max_tokens: 8000,
-          // 고른 모델이 바쁘거나 거절하면 서버가 대체 모델로 답한다 — 그래서 기록의 model 은 응답에서 읽는다.
+          // 고른 모델의 안전 분류기가 거절하면 서버가 대체 모델로 답한다(바쁨·과부하는 대체하지 않고 평소처럼 오류다)
+          // — 그래서 기록의 model 은 응답에서 읽는다. 대체를 지원하지 않는 모델을 고르면 모든 요청이 400 → 502 다.
           betas: ['server-side-fallback-2026-07-01'],
           fallbacks: 'default',
           output_config: { effort: 'medium' },

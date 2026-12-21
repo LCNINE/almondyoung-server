@@ -10,8 +10,10 @@ import { analyticsStatusError } from './ledger-ask.errors';
  */
 const analyticsUrl = () => urlEnv('ANALYTICS_SERVICE_URL', 'http://localhost:3040');
 
-/** 지시문 재료는 배포가 바뀌기 전에는 같다 — 질문마다 읽지 않는다. */
-export const GRAMMAR_TTL_MS = 10 * 60 * 1000;
+/** analytics 를 기다리는 한도. 넘기면 닿지 못한 것과 같은 502 다. */
+export const ANALYTICS_READ_TIMEOUT_MS = 10_000;
+/** 기록은 시험 실행(문장 시간 제한 10초)에 줄 서기까지 기다리므로 더 길다. */
+export const ANALYTICS_RECORD_TIMEOUT_MS = 20_000;
 
 /*
  * analytics 의 모양을 다시 적는다(정본: apps/analytics/src/features/ledger-query 의 ledger-question.manager.ts·
@@ -49,35 +51,35 @@ export type AnalyticsLedger = Pick<AnalyticsLedgerClient, 'grammar' | 'record' |
  */
 @Injectable()
 export class AnalyticsLedgerClient {
-  /** 한 칸뿐이다 — 재료는 부른 사람과 무관하게 같다(이 경로에 닿은 것 자체가 권한을 지났다는 뜻이다). 성공만 기억한다. */
-  private grammarCache: { value: LedgerGrammar; expiresAt: number } | null = null;
-
+  /**
+   * 질문마다 읽는다(기억하지 않는다). 돈이 드는 모델 호출 전에 analytics 의 권한 검사·테넌트 문·살아 있음을
+   * 이 사람 토큰으로 먼저 확인하려는 것이다 — 재료 자체는 늘 같아 지시문 캐시는 그대로 맞는다.
+   */
   async grammar(authHeaders: Record<string, string>): Promise<LedgerGrammar> {
-    const cached = this.grammarCache;
-    if (cached && Date.now() < cached.expiresAt) return cached.value;
-
-    const value = await this.call<LedgerGrammar>('/ledger/grammar', { headers: authHeaders });
-    this.grammarCache = { value, expiresAt: Date.now() + GRAMMAR_TTL_MS };
-    return value;
+    return this.call<LedgerGrammar>('/ledger/grammar', { headers: authHeaders }, ANALYTICS_READ_TIMEOUT_MS);
   }
 
-  /** 명세를 한 줄 시험으로 돌려 판정하고 기록한다. 시험 실행의 429·503·500 은 기록 없이 그 상태로 온다. */
+  /** 명세를 시험으로 돌려 판정하고 기록한다. 시험 실행의 429·503·500 은 기록 없이 그 상태로 온다. */
   async record(authHeaders: Record<string, string>, body: LedgerRecordBody): Promise<LedgerQuestionOutcome> {
-    return this.call<LedgerQuestionOutcome>('/ledger/queries', {
-      method: 'POST',
-      headers: { ...authHeaders, 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
+    return this.call<LedgerQuestionOutcome>(
+      '/ledger/queries',
+      { method: 'POST', headers: { ...authHeaders, 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
+      ANALYTICS_RECORD_TIMEOUT_MS,
+    );
   }
 
   async detail(authHeaders: Record<string, string>, id: string): Promise<LedgerQuestionDetail> {
-    return this.call<LedgerQuestionDetail>(`/ledger/queries/${encodeURIComponent(id)}`, { headers: authHeaders });
+    return this.call<LedgerQuestionDetail>(
+      `/ledger/queries/${encodeURIComponent(id)}`,
+      { headers: authHeaders },
+      ANALYTICS_READ_TIMEOUT_MS,
+    );
   }
 
-  private async call<T>(path: string, init: RequestInit): Promise<T> {
+  private async call<T>(path: string, init: RequestInit, timeoutMs: number): Promise<T> {
     let response: Response;
     try {
-      response = await fetch(`${analyticsUrl()}${path}`, { ...init, cache: 'no-store' });
+      response = await fetch(`${analyticsUrl()}${path}`, { ...init, cache: 'no-store', signal: AbortSignal.timeout(timeoutMs) });
     } catch (error) {
       console.error('[ai/ledger-ask] analytics 에 닿지 못함', { path, error: String(error).slice(0, 300) });
       throw new UpstreamUnavailableError('고객 장부 서비스에 닿지 못했습니다.');

@@ -1,7 +1,7 @@
 import { UpstreamUnavailableError } from '@app/shared';
 import { HttpException } from '@nestjs/common';
 import type { LedgerGrammar } from '../lib/ledger-grammar';
-import { AnalyticsLedgerClient, GRAMMAR_TTL_MS } from './analytics-ledger.client';
+import { ANALYTICS_READ_TIMEOUT_MS, ANALYTICS_RECORD_TIMEOUT_MS, AnalyticsLedgerClient } from './analytics-ledger.client';
 
 const GRAMMAR: LedgerGrammar = {
   columns: [{ name: 'amount', type: 'numeric', meaning: '줄 금액' }],
@@ -19,12 +19,10 @@ function errorBody(status: number, message: string): Response {
 }
 
 let fetchSpy: jest.SpyInstance<Promise<Response>, Parameters<typeof fetch>>;
-let now = 1_800_000_000_000;
 
 beforeEach(() => {
   delete process.env.ANALYTICS_SERVICE_URL;
   fetchSpy = jest.spyOn(globalThis, 'fetch');
-  jest.spyOn(Date, 'now').mockImplementation(() => now);
 });
 
 afterEach(() => {
@@ -49,29 +47,40 @@ describe('AnalyticsLedgerClient', () => {
     expect(init?.headers).toEqual(AUTH);
   });
 
-  it('grammar 는 10분 동안 기억하고, 지나면 다시 읽는다', async () => {
+  it('grammar 는 기억하지 않는다 — 두 번 부르면 두 번 읽는다(모델 호출 전 analytics 의 권한·테넌트 확인)', async () => {
     const client = new AnalyticsLedgerClient();
-    fetchSpy.mockImplementation(() => Promise.resolve(Response.json(GRAMMAR)));
+    fetchSpy.mockResolvedValueOnce(Response.json(GRAMMAR));
+    fetchSpy.mockResolvedValueOnce(errorBody(403, '권한이 없습니다'));
 
-    await client.grammar(AUTH);
-    now += GRAMMAR_TTL_MS - 1;
-    await client.grammar(AUTH);
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
-
-    now += 1;
-    await client.grammar(AUTH);
+    await expect(client.grammar(AUTH)).resolves.toEqual(GRAMMAR);
+    await expect(client.grammar(AUTH)).rejects.toMatchObject({ status: 403, message: '권한이 없습니다' });
     expect(fetchSpy).toHaveBeenCalledTimes(2);
-    expect(GRAMMAR_TTL_MS).toBe(10 * 60 * 1000);
   });
 
-  it('실패한 grammar 는 기억하지 않는다', async () => {
+  it('부를 때마다 시간 제한 신호를 싣는다 — 읽기 10초, 기록 20초', async () => {
+    const timeout = jest.spyOn(AbortSignal, 'timeout');
+    fetchSpy.mockImplementation(() => Promise.resolve(Response.json(GRAMMAR)));
     const client = new AnalyticsLedgerClient();
-    fetchSpy.mockResolvedValueOnce(errorBody(403, '권한이 없습니다'));
-    fetchSpy.mockResolvedValueOnce(Response.json(GRAMMAR));
 
-    await expect(client.grammar(AUTH)).rejects.toMatchObject({ status: 403, message: '권한이 없습니다' });
-    await expect(client.grammar(AUTH)).resolves.toEqual(GRAMMAR);
-    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    await client.grammar(AUTH);
+    expect(lastCall().init?.signal).toBeInstanceOf(AbortSignal);
+    await client.detail(AUTH, ID);
+    await client.record(AUTH, { question: '올해 매출 합계' });
+    expect(timeout.mock.calls).toEqual([[ANALYTICS_READ_TIMEOUT_MS], [ANALYTICS_READ_TIMEOUT_MS], [ANALYTICS_RECORD_TIMEOUT_MS]]);
+    expect([ANALYTICS_READ_TIMEOUT_MS, ANALYTICS_RECORD_TIMEOUT_MS]).toEqual([10_000, 20_000]);
+  });
+
+  it('시간 제한에 걸리면 닿지 못한 것과 같은 502 다', async () => {
+    jest.spyOn(AbortSignal, 'timeout').mockImplementation(() => AbortSignal.abort(new DOMException('timed out', 'TimeoutError')));
+    // 실제 fetch 처럼 신호가 이미 끊겼으면 그 이유로 거절한다.
+    fetchSpy.mockImplementation((_url, init) =>
+      init?.signal?.aborted ? Promise.reject(init.signal.reason) : Promise.resolve(Response.json(GRAMMAR)),
+    );
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    await expect(new AnalyticsLedgerClient().record(AUTH, { question: '올해 매출 합계' })).rejects.toBeInstanceOf(
+      UpstreamUnavailableError,
+    );
   });
 
   it('record 는 본문을 JSON 으로 POST /ledger/queries 에 보내고 201 의 본문을 돌려준다', async () => {

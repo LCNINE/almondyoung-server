@@ -158,6 +158,16 @@ describe('buildLedgerSystemPrompt', () => {
     expect(step).toContain('`coalesce(…, 0)`');
   });
 
+  it('화면이 늘 붙이는 조심할 점 다섯을 적지 말라고 한다 — admin-web 의 LEDGER_STANDING_CAVEATS 와 같은 주제', () => {
+    const prompt = buildLedgerSystemPrompt(grammar());
+    const start = prompt.indexOf('다음 다섯은 화면이 모든 답에 늘 붙이므로 적지 않는다');
+    expect(start).toBeGreaterThan(-1);
+    const line = prompt.slice(start, prompt.indexOf('\n', start));
+    for (const topic of ['취소·반품이 빠지지 않은 것', '수집한 날', '안심번호', '광고 수신 동의', '자사몰의 부분 취소·반품']) {
+      expect(line).toContain(topic);
+    }
+  });
+
   it('답의 꼴(명세 하나 또는 cannot)과 오늘 자리표시를 가르친다', () => {
     const prompt = buildLedgerSystemPrompt(grammar());
     expect(prompt).toContain('{"cannot": "');
