@@ -91,6 +91,11 @@ it('재고가 바뀐 거절과 화면 문구는 그대로 보여 준다', () => 
   expect(stockErrorText(failure(409, { code: 'BATCH_CONTROLLED_STOCK' }))).toBe(
     '출고 작업에 잡혀 있는 수량은 줄일 수 없어요'
   );
+  expect(
+    stockErrorText(failure(409, { code: 'INBOUND_ORIGIN_STOCK_INCONSISTENT' }))
+  ).toBe(
+    '입고 대기·출고 작업 수량이 현재재고와 맞지 않아요. 관리자에게 문의해 주세요'
+  );
   expect(stockErrorText(new StockError('문구'))).toBe('문구');
 });
 
@@ -125,6 +130,7 @@ it.each([
   'OPERATION_ABANDONED',
   'BATCH_CONTROLLED_STOCK',
   'INBOUND_ORIGIN_STOCK_PROTECTED',
+  'INBOUND_ORIGIN_STOCK_INCONSISTENT',
 ])('%s 는 결과를 모르던 요청이어도 반영되지 않은 것이 확정이다', (code) => {
   expect(maybeApplied(failure(409, { code }), true)).toBe(false);
   expect(keyRejected(failure(409, { code }))).toBe(true);

@@ -57,6 +57,9 @@ export function stockErrorText(err: unknown): string {
   if (code === 'INBOUND_ORIGIN_STOCK_PROTECTED') {
     return '아직 적치하지 않은 입고 수량은 줄일 수 없어요. 먼저 적치해 주세요';
   }
+  if (code === 'INBOUND_ORIGIN_STOCK_INCONSISTENT') {
+    return '입고 대기·출고 작업 수량이 현재재고와 맞지 않아요. 관리자에게 문의해 주세요';
+  }
   if (code === 'BATCH_CONTROLLED_STOCK') {
     return '출고 작업에 잡혀 있는 수량은 줄일 수 없어요';
   }
@@ -72,6 +75,7 @@ const REJECTED_CODES = [
   'OPERATION_ABANDONED',
   'BATCH_CONTROLLED_STOCK',
   'INBOUND_ORIGIN_STOCK_PROTECTED',
+  'INBOUND_ORIGIN_STOCK_INCONSISTENT',
 ];
 
 /** 서버가 반영하지 않기로 확정해 같은 키를 다시 받지 않는다. 그 밖의 409(처리 중, 잠금 다툼)는 같은 키로 다시 보낸다. */

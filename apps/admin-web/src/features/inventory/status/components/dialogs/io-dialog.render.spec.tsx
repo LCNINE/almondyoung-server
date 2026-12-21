@@ -664,6 +664,10 @@ describe('결과를 모르는 요청', () => {
       'INBOUND_ORIGIN_STOCK_PROTECTED',
       '아직 적치하지 않은 입고 수량은 줄일 수 없어요. 먼저 적치해 주세요',
     ],
+    [
+      'INBOUND_ORIGIN_STOCK_INCONSISTENT',
+      '입고 대기·출고 작업 수량이 현재재고와 맞지 않아요. 관리자에게 문의해 주세요',
+    ],
   ])(
     '다시 확인한 것이 %s 로 거절되면 반영되지 않았다고 알리고 닫는다',
     async (code, why) => {
