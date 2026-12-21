@@ -10,13 +10,28 @@ import type { ShipmentAdminDetail } from '@/lib/types/dto/fulfillment';
 import { SupplierDeliveryConfirmation } from './supplier-delivery-confirmation';
 
 const mockConfirm = jest.fn();
+const mockGetRecord = jest.fn();
+let mockReason: string | null = null;
 
-jest.mock('@/components/auth/can', () => ({
-  Can: ({ children }: { children: ReactNode }) => children,
+jest.mock('@/hooks/use-permission', () => ({
+  usePermissionCheck: () => ({ blockedReason: () => mockReason }),
+}));
+jest.mock('@/components/auth/blocked-reason', () => ({
+  BlockedReason: ({
+    reason,
+    children,
+  }: {
+    reason: string | null;
+    children: (props: { 'aria-disabled'?: true }) => ReactNode;
+  }) => children(reason ? { 'aria-disabled': true } : {}),
+}));
+jest.mock('./operation-operator', () => ({
+  useOperatorNames: () => () => '',
 }));
 jest.mock('@/lib/api/domains/orders/supplier-delivery.client', () => ({
   supplierDeliveryClient: {
     confirm: (...args: unknown[]) => mockConfirm(...args),
+    getRecord: (...args: unknown[]) => mockGetRecord(...args),
   },
 }));
 
@@ -44,10 +59,12 @@ Object.defineProperty(globalThis.crypto, 'randomUUID', {
 afterEach(() => {
   cleanup();
   mockConfirm.mockReset();
+  mockGetRecord.mockReset();
+  mockReason = null;
   nextKey = 0;
 });
 
-function renderConfirmation() {
+function renderConfirmation(currentShipment = shipment) {
   const queryClient = new QueryClient({
     defaultOptions: { mutations: { retry: false } },
   });
@@ -55,12 +72,42 @@ function renderConfirmation() {
 
   render(
     <QueryClientProvider client={queryClient}>
-      <SupplierDeliveryConfirmation shipment={shipment} />
+      <SupplierDeliveryConfirmation shipment={currentShipment} />
     </QueryClientProvider>
   );
 
   return invalidate;
 }
+
+it('배송완료 기록을 재조회해 시각·확인자 끝자리·근거를 보인다', async () => {
+  mockGetRecord.mockResolvedValue({
+    confirmed: true,
+    actorId: '12345678-1234-1234-1234-abcdef123456',
+    confirmedAt: '2026-12-21T03:00:00.000Z',
+    evidenceSource: 'manual',
+    evidence: '[가림]',
+  });
+  renderConfirmation({ ...shipment, status: 'delivered' });
+
+  expect(await screen.findByText(/확인자 ID 끝자리 ef123456/)).toBeTruthy();
+  expect(screen.getByText(/확인 근거: \[가림\]/)).toBeTruthy();
+  expect(screen.getByText(/배송 확인 시각:/)).toBeTruthy();
+  expect(screen.queryByText(/12345678-1234-1234-1234-abcdef123456/)).toBeNull();
+  expect(mockGetRecord).toHaveBeenCalledWith(shipment.id);
+});
+
+it('배송 확인 권한이 없으면 이유를 보이고 입력과 실행을 막는다', async () => {
+  mockReason = '이 작업에는 공급처 배송 확인 권한이 필요합니다.';
+  renderConfirmation();
+  const user = userEvent.setup();
+
+  expect(screen.getAllByText(mockReason).length).toBeGreaterThan(0);
+  expect(
+    screen.getByRole('textbox', { name: '배송 확인 근거' })
+  ).toHaveProperty('disabled', true);
+  await user.click(screen.getByRole('button', { name: '배송 확인' }));
+  expect(mockConfirm).not.toHaveBeenCalled();
+});
 
 it('409 응답은 서버 문구를 보이고 상자를 다시 읽으며 다음 요청에 새 키를 쓴다', async () => {
   mockConfirm.mockRejectedValue({
