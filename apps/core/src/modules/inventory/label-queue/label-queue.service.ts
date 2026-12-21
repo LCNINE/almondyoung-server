@@ -9,6 +9,8 @@ import type {
   LabelQueueDeleteResultDto,
   LabelQueueLineDto,
   LabelQueueListDto,
+  LabelQueueReceiveDto,
+  LabelQueueReceiveResultDto,
   LabelQueueSort,
 } from './label-queue.dto';
 import { LabelQueueManager } from './label-queue.manager';
@@ -39,5 +41,9 @@ export class LabelQueueService {
 
   consume(dto: LabelQueueConsumeDto, tx?: DbTx): Promise<LabelQueueConsumeResultDto> {
     return this.manager.consume(dto.items, tx);
+  }
+
+  receive(dto: LabelQueueReceiveDto, actorId?: string, tx?: DbTx): Promise<LabelQueueReceiveResultDto> {
+    return this.manager.receive(dto, actorId, tx);
   }
 }

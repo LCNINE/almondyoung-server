@@ -11,14 +11,18 @@ import {
   IsInt,
   IsObject,
   IsOptional,
+  IsString,
   IsUUID,
+  Matches,
   Max,
+  MaxLength,
   Min,
   ValidateBy,
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import { LABEL_COPIES_MESSAGE } from '../labels/inventory-labels.batch';
+import { WarehouseOperationVersionDto } from '../core/services/warehouse-operation-contract';
 
 export const LABEL_QUEUE_SORTS = ['created', 'name', 'supplier'] as const;
 export type LabelQueueSort = (typeof LABEL_QUEUE_SORTS)[number];
@@ -115,6 +119,25 @@ export class LabelQueueConsumeDto {
   items!: LabelQueueConsumeItemDto[];
 }
 
+export class LabelQueueReceiveDto extends WarehouseOperationVersionDto {
+  @ApiProperty({ type: [String], description: '입고할 줄 id. 미입고 줄만 입고한다' })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(LABEL_QUEUE_MAX_ITEMS)
+  @IsUUID('all', { each: true })
+  ids!: string[];
+
+  @ApiProperty()
+  @IsUUID()
+  warehouseId!: string;
+
+  @ApiProperty({ maxLength: 90, description: '요청 멱등 키 — 같은 작업의 재시도는 같은 값을 쓴다' })
+  @IsString()
+  @Matches(/\S/)
+  @MaxLength(90)
+  idempotencyKey!: string;
+}
+
 export class LabelQueueLineDto {
   @ApiProperty()
   id!: string;
@@ -171,4 +194,12 @@ export class LabelQueueConsumeResultDto {
 
   @ApiProperty({ description: '매수가 0 이 되어 지운 줄 수' })
   removed!: number;
+}
+
+export class LabelQueueReceiveResultDto {
+  @ApiProperty({ description: '입고한 줄 수' })
+  received!: number;
+
+  @ApiProperty({ type: [String], description: '입고한 SKU 들의 입고됨 줄 id' })
+  lineIds!: string[];
 }

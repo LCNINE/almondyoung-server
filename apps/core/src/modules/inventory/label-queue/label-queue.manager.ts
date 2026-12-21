@@ -4,6 +4,7 @@ import { InjectTypedDb, DbService } from '@app/db';
 import { BadRequestError, NotFoundError } from '@app/shared';
 import { LABEL_MAX_COPIES } from '@packages/domain-types';
 import { wmsTables, wmsSchema, DbTx } from '../schema/inventory.schema';
+import { InboundService } from '../inbound/services/inbound.service';
 import { labelQueueLines } from './label-queue.schema';
 import { LABEL_QUEUE_DELETE_MESSAGE, type LabelQueueLineDto } from './label-queue.dto';
 import { LabelQueueReader } from './label-queue.reader';
@@ -19,11 +20,21 @@ export interface LabelQueueConsumeItem {
   copies: number;
 }
 
+export interface LabelQueueReceiveInput {
+  ids: string[];
+  warehouseId: string;
+  idempotencyKey: string;
+  contractVersion?: number;
+}
+
+export const LABEL_QUEUE_RECEIVE_MEMO = '인쇄대기에서 입고';
+
 @Injectable()
 export class LabelQueueManager {
   constructor(
     @InjectTypedDb<typeof wmsSchema>() private readonly dbService: DbService<typeof wmsSchema>,
     private readonly reader: LabelQueueReader,
+    private readonly inbound: InboundService,
   ) {}
 
   async add(items: LabelQueueAddItem[], tx?: DbTx): Promise<{ added: number }> {
@@ -138,6 +149,59 @@ export class LabelQueueManager {
       }
 
       return { consumed, removed };
+    }, tx);
+  }
+
+  async receive(
+    input: LabelQueueReceiveInput,
+    actorId?: string,
+    tx?: DbTx,
+  ): Promise<{ received: number; lineIds: string[] }> {
+    const ids = [...new Set(input.ids.map((id) => id.toLowerCase()))];
+    if (ids.length === 0) return { received: 0, lineIds: [] };
+
+    return this.dbService.run(async (trx) => {
+      const pending = await trx
+        .select({ id: labelQueueLines.id, skuId: labelQueueLines.skuId, copies: labelQueueLines.copies })
+        .from(labelQueueLines)
+        .where(and(inArray(labelQueueLines.id, ids), eq(labelQueueLines.received, false)))
+        .orderBy(labelQueueLines.id)
+        .for('update');
+      if (pending.length === 0) return { received: 0, lineIds: [] };
+
+      await this.inbound.simpleInbound(
+        {
+          warehouseId: input.warehouseId,
+          idempotencyKey: input.idempotencyKey,
+          contractVersion: input.contractVersion,
+          items: pending.map((line) => ({
+            skuId: line.skuId,
+            quantity: line.copies,
+            memo: LABEL_QUEUE_RECEIVE_MEMO,
+          })),
+        },
+        trx,
+        actorId,
+      );
+
+      const lineIds: string[] = [];
+      for (const line of pending) {
+        const [moved] = await trx
+          .insert(labelQueueLines)
+          .values({ skuId: line.skuId, received: true, copies: line.copies })
+          .onConflictDoUpdate({
+            target: [labelQueueLines.skuId, labelQueueLines.received],
+            set: {
+              copies: sql`least(${labelQueueLines.copies} + excluded.copies, ${LABEL_MAX_COPIES})`,
+              updatedAt: sql`now()`,
+            },
+          })
+          .returning({ id: labelQueueLines.id });
+        await trx.delete(labelQueueLines).where(eq(labelQueueLines.id, line.id));
+        lineIds.push(moved.id);
+      }
+
+      return { received: pending.length, lineIds };
     }, tx);
   }
 }

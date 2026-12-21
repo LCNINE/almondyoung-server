@@ -1,6 +1,7 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { RequirePermission } from '@app/authorization';
+import { RequirePermission, User } from '@app/authorization';
+import { WarehouseActor, warehouseOperationContext } from '../core/services/warehouse-operation-contract';
 import {
   LabelQueueAddDto,
   LabelQueueAddResultDto,
@@ -11,6 +12,8 @@ import {
   LabelQueueLineDto,
   LabelQueueListDto,
   LabelQueueListQueryDto,
+  LabelQueueReceiveDto,
+  LabelQueueReceiveResultDto,
   LabelQueueSetCopiesDto,
 } from './label-queue.dto';
 import { LabelQueueService } from './label-queue.service';
@@ -53,6 +56,20 @@ export class LabelQueueController {
   @ApiResponse({ status: 200, type: LabelQueueConsumeResultDto })
   consume(@Body() dto: LabelQueueConsumeDto): Promise<LabelQueueConsumeResultDto> {
     return this.service.consume(dto);
+  }
+
+  @RequirePermission('inventory.stock.operate')
+  @Post('receive')
+  @HttpCode(200)
+  @ApiOperation({ summary: '고른 줄 가운데 미입고 줄을 매수만큼 입고하고 입고됨으로 옮긴다' })
+  @ApiResponse({ status: 200, type: LabelQueueReceiveResultDto })
+  receive(
+    @Body() dto: LabelQueueReceiveDto,
+    @User() user?: WarehouseActor,
+    @Headers('idempotency-key') headerKey?: string,
+  ): Promise<LabelQueueReceiveResultDto> {
+    const actorId = warehouseOperationContext(dto, user, headerKey);
+    return this.service.receive(dto, actorId);
   }
 
   @RequirePermission('inventory.stock.read')
