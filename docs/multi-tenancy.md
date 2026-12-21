@@ -205,7 +205,7 @@ CSS `@import` 외부 폰트(네트워크 호스트 흔적 — 자체 서빙), �
 계정은 한 테넌트의 것이라 부여도 그 테넌트에만 생긴다 — 부여 unique `(user, role)` 은 그대로 맞다. 계정의 테넌트가 아닌 테넌트의 부여가 남아 있으면 contract 마이그가 멈췄다(`…_prepare-account-contract`).
 장치: `apps/user-service/src/api/iam/platform/operator-cross-tenant-routes.spec.ts`(운영자 교차 경로 둘), `platform-tenant.integration.spec.ts`, `role-assignment.integration.spec.ts`, `scripts/tenancy/create-tenant/steps.spec.ts`.
 
-**30. 1 이 아닌 테넌트의 직원 역할에 테넌트 1 업스트림을 여는 키를 주지 않는다** — `order.*`·`customer.profile.read`·`analytics.report.read`·`ai.assistant.use`·`channel.*`·`master` 등. Medusa 프록시와 공유 서비스는 테넌트 축이 없다(T = 1).
+**30. 1 이 아닌 테넌트의 직원 역할에 테넌트 1 업스트림을 여는 키를 주지 않는다** — `order.*`·`customer.profile.read`·`analytics.report.read`·`analytics.ledger.read`·`ai.assistant.use`·`channel.*`·`master` 등. Medusa 프록시와 공유 서비스는 테넌트 축이 없다(T = 1).
 그 테넌트의 `master`(첫 `master` = 점검 계정, 0056)는 이 키를 다 갖는다 — 그래서 방어선은 키가 아니라 문(공유 서비스 `ServedTenantGate`·admin-web 서버 자격증명 문이 남의 테넌트 토큰을 두 모드 모두 403)이고, 격리 실측이 그 문을 `master` 토큰으로 잰다.
 예: 단건 SKU 연결 패널이 요구하는 주문 조회 권한은 Medusa 프록시로 테넌트 1 주문을 연다 — 그래서 새 테넌트의 SKU 연결은 일괄 세션으로만 한다. 새 테넌트에 주문·고객 화면을 열려면 역할이 아니라 Medusa 의 테넌트 분리가 먼저다.
 장치: `scripts/tenancy/create-tenant/tenant-staff-role.ts`(키 집합 정본), `live/live-plan.spec.ts`.

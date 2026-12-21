@@ -81,13 +81,28 @@ LEDGER_READER_PASSWORD=<값> npx sst shell --stage <stage> -- npx tsx ../../../s
 
 ## 배포
 
-스키마 변경은 추가뿐이다(`ledger_import_lines`, `ledger_customer_links`, 뷰 `ledger_lines_v`). `migrate → deploy`. 앱 코드는 이 단계에서 바뀌지 않는다.
+스키마 변경은 추가뿐이다 — 1단계의 `ledger_import_lines`·`ledger_customer_links`·뷰 `ledger_lines_v`, 4단계의 질문 기록 `ledger_queries`. 모두 `migrate → deploy` 다.
+
+4단계(글로 묻기)는 이 순서로 낸다: analytics `db:migrate` → Analytics → AI → AdminWeb.
+
+- ai 에 `ANALYTICS_SERVICE_URL` 이 새로 든다(SST 가 analytics 주소를 넣는다. 로컬은 `apps/ai/.env`).
+- `LEDGER_AI_MODEL` 은 안 넣어도 된다. 넣는다면 서버 쪽 대체 모델(server-side fallback)을 지원하는 모델이어야 한다 — 지원하지 않는 모델이면 모든 질문이 502 다.
+- 🔴 **배포 전 관문:** 새 마이그를 스크래치 DB 에 적용하고 DB 통합 스펙 둘을 돌린다 — `ledger-query.runner.integration.spec.ts`·`ledger-question.reader.integration.spec.ts`(아래 «테스트»). 둘 다 아직 한 번도 돌지 않았다.
+- 켜기 전에 실제로 몇 번 물어 본다: ai 로그의 사용량 줄에서 캐시 읽기 토큰(`cacheReadTokens`)이 0 이 아닌지, 한 요청이 60초 안에 넉넉히 끝나는지 본다.
+
+알고 있는 한계:
+
+- 질문 글은 저장되고(`ledger_queries.question`) 모델에 간다. 전화번호 모양은 거절하지만 이름은 가려낼 수 없고, 기록을 지우는 기한도 아직 없다.
+- 물은 질문 하나에 전체 집계가 두 번 돈다 — 시험 실행(결과만 한 줄로 자르고 집계는 끝까지 돈다)과 본 실행.
 
 ## 테스트
 
 ```bash
-npx jest --testPathPattern="ledger-line-rules|ledger-spec|ledger-sql|ledger-query"
-DATABASE_URL=<스크래치 analytics DB> npx jest --runInBand --testPathPattern="order-facts.integration|ledger-query.runner.integration|reader-role.integration"
+npx jest --testPathPattern="ledger-line-rules|ledger-spec|ledger-sql|features/ledger-query/"
+npx jest --runInBand apps/ai/src/ledger-ask/ apps/admin-web/src/features/customer-ledger/ apps/admin-web/src/lib/services/analytics/
+DATABASE_URL=<스크래치 analytics DB> npx jest --runInBand --testPathPattern="order-facts.integration|ledger-query.runner.integration|ledger-question.reader.integration|reader-role.integration"
 DATABASE_URL=<스크래치 analytics DB> npx jest --testPathPattern="ledger-lines-view.integration"
 cd scripts/ops/customer-ledger/local && <venv>/bin/python -m unittest
 ```
+
+워크트리 폴더 이름에 `ledger-query` 가 들어 있으면 그 글자만으로 거르는 패턴은 저장소 전체를 돌린다 — `features/ledger-query/` 처럼 경로로 거른다.
