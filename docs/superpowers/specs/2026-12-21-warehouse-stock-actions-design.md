@@ -56,11 +56,11 @@
 
 ### 3. 상품 삭제·옵션삭제
 
-서버: 기존 `DELETE /inventory/skus/:id` (권한 `inventory.master.write`), 상품 그룹은 `DELETE /inventory/sku-groups/:id`.
+서버: 기존 `DELETE /inventory/skus/:id` (권한 `inventory.master.write`), 상품 그룹은 `DELETE /inventory/sku-groups/:id?requireEmpty=true`. `requireEmpty` 를 켜면 서버가 같은 트랜잭션에서 그룹을 잠그고 지우지 않은 옵션이 남아 있으면 409 `SKU_GROUP_NOT_EMPTY` 로 거절한다(확인 창을 띄운 뒤 그 상품에 옵션이 더해지거나 되살아난 경우). 끄면(기본, 어드민) 지금처럼 구성원을 풀고 그룹을 지운다.
 
 1. 확인 창 `옵션 N개를 지울까요?` (상품 삭제면 `상품 N개(옵션 M개)를 지울까요?`).
 2. 옵션을 하나씩 지운다. 409 는 서버 메시지로 이유를 보여 준다(재고가 남아 있어요 / 쇼핑몰 상품에 연결돼 있어요 / 주문 예약이 있어요).
-3. 상품 삭제에서 그 상품의 옵션이 전부 지워졌을 때만 그룹을 지운다. 그룹이 없는 상품(`groupId` null)은 옵션 삭제로 끝난다.
+3. 상품 삭제에서 그 상품의 옵션이 전부 지워졌을 때만 그룹을 지운다. 그룹이 없는 상품(`groupId` null)은 옵션 삭제로 끝난다. 그룹 삭제가 409 `SKU_GROUP_NOT_EMPTY` 면 결과 창 실패에 그 상품을 `옵션이 남아 있어 상품을 지우지 않았어요` 로 넣는다.
 
 되살리기 화면은 만들지 않는다(서버 `PATCH /inventory/skus/:id/restore` 는 있다).
 
@@ -82,7 +82,8 @@
 
 - 사용 → `physical`, 미사용 → `infinite`.
 - `drop_shipped`·`consignment` 옵션은 건너뛰고 결과에 `직배송·위탁 옵션은 바꾸지 않았어요`.
-- 이미 그 값이면 부르지 않는다.
+- 목록에 보이는 값으로 건너뛰지 않고 고른 옵션 전부에 보낸다(목록 재조회가 실패하면 캐시가 옛 값이라서다). 서버는 같은 값이면 그대로 둔다.
+- 목록 조회가 실패 상태면 상품·옵션 쓰기 메뉴를 끈다.
 
 by-group 응답의 옵션 줄에 `stockType` 을 더한다(필드 추가).
 
@@ -102,7 +103,7 @@ by-group 옵션 줄의 `barcodes: string[]` 는 남긴다. 어드민 엑셀이 �
 
 서버 신규: `GET /inventory/stocks/events` (권한 `inventory.stock.read`, 읽기 라우트 분류 스펙에 등록).
 
-- 쿼리: `warehouseId`(필수), `from`·`to`(YYYY-MM-DD, KST 하루 경계, 필수, 최대 92일), `type`(`in`|`out`|`adjust`|`move`, 선택), `search`(상품명·옵션명 부분일치, 선택), `page`, `limit`(최대 100).
+- 쿼리: `warehouseId`(필수), `from`·`to`(YYYY-MM-DD, KST 하루 경계, 필수, 시작일을 넣어 최대 92일, 시작일이 종료일보다 늦으면 400 `시작일이 종료일보다 늦어요`), `type`(`in`|`out`|`adjust`|`move`, 선택), `search`(상품명·옵션명 부분일치, 선택), `page`, `limit`(최대 100).
 - 대상: 그 창고가 from 또는 to 인 `stock_events`. 최신순(`occurred_at desc, id desc`).
 - 구분 매핑: `RECEIVE`→입고, `SHIP`→출고, `ADJUST_UP`·`ADJUST_DOWN`·`SCRAP`→조정, `MOVE`→이동.
 - 응답 `{ data, total }`, 한 줄: `id, occurredAt, type, transitionType, skuId, skuName, groupName, locationCode, quantity(부호 있음: 들어오면 +, 나가면 −, 이동은 +), reason, actorId, cancelled(voidedByEventId 있음), isReversal(reversalOfEventId 있음)`.
@@ -123,8 +124,9 @@ by-group 옵션 줄의 `barcodes: string[]` 는 남긴다. 어드민 엑셀이 �
 
 ## 배포
 
-- core 변경은 by-group 옵션 줄 필드 추가(`variantIds`·`stockType`·`barcodes`), 위치 칸 규칙, 읽기 라우트 하나. 마이그레이션 없음.
-- 순서: core → 물류앱(새 필드·새 API 를 부른다). 물류앱은 Tauri 플러그인이 늘어 새 빌드가 필요하다.
+- core 변경은 by-group 옵션 줄 필드 추가(`variantIds`·`stockType`·`barcodes`), 위치 칸 규칙, 입출고 목록 읽기 라우트 하나, 그룹 삭제의 선택 쿼리 `requireEmpty`.
+- core 에 `stock_events` 창고·시각 인덱스 마이그레이션(`apps/core/drizzle/20261221023515_add-stock-events-warehouse-time-indexes.sql`)이 있다. 추가만 하는 변경이라 migrate → deploy 순서로, 쓰기가 적은 시간에 돌린다.
+- 순서: core → 물류앱(새 필드·새 API 를 부른다). 물류앱은 Tauri 플러그인 변화가 없고, 새 화면을 실으려면 새 빌드가 필요하다.
 
 ## 시안
 
