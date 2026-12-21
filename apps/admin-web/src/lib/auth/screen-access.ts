@@ -105,6 +105,7 @@ export const SCREEN_ACCESS: Readonly<Record<string, ScreenAccess>> = {
   '/inventory/skus': any('inventory.stock.read'),
   '/inventory/sku-groups': any('inventory.stock.read'),
   '/inventory/movement': any('inventory.stock.read'),
+  '/inventory/label-queue': any('inventory.stock.read'),
   '/inventory/reservations': any('inventory.stock.read'),
   '/inventory/stocktaking': any('inventory.stock.read'),
   '/inventory/device-work': any('inventory.device_work.read'),

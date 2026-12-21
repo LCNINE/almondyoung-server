@@ -140,6 +140,7 @@ export const PII_SCREEN_NOT_SHOWN: Readonly<Record<string, string>> = {
   '/inventory/inbound-shipments':
     '고객 개인정보를 부르지 않는다. 리스트 비고의 이름은 직원·거래처다',
   '/inventory/warehouses/new': '새로 입력하는 만들기 폼이다',
+  '/inventory/label-queue': '바코드·상품명·옵션·매수만 보인다',
   '/mall/almond-template-categories':
     '카테고리 이름·이미지만 다루고 개인정보 API 를 부르지 않는다',
   '/mall/almond-templates/[id]/publish':
