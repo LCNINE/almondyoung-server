@@ -26,6 +26,7 @@ export function Menu({
   name,
   items,
   head,
+  count = 0,
   open,
   right,
   onToggle,
@@ -34,6 +35,7 @@ export function Menu({
   name: string;
   items: MenuItem[];
   head?: string;
+  count?: number;
   open: boolean;
   right?: boolean;
   onToggle(): void;
@@ -49,6 +51,7 @@ export function Menu({
         onClick={onToggle}
       >
         {name}
+        {count > 0 && <span className="mcount">{count}</span>}
         <Chevron />
       </button>
       {open && (

@@ -358,6 +358,30 @@ describeIfDb('stock summary by group (DB integration, rollback-only)', () => {
     });
   });
 
+  it('leaves out deleted options even when a zero ledger row remains', async () => {
+    await inRollbackTx(async (tx) => {
+      const { warehouse, empty, sibling } = await seed(tx);
+      const [location] = await tx
+        .select()
+        .from(wmsTables.locations)
+        .where(eq(wmsTables.locations.warehouseId, warehouse.id));
+
+      await tx
+        .insert(wmsTables.stockLedgers)
+        .values({ skuId: empty.id, warehouseId: warehouse.id, locationId: location.id, stockState: 'ON_HAND', qty: 0 });
+      await tx
+        .update(wmsTables.skus)
+        .set({ isDeleted: true, deletedAt: new Date() })
+        .where(eq(wmsTables.skus.id, empty.id));
+
+      const all = await reader.listStockSummariesByGroup({ warehouseId: warehouse.id }, tx);
+      const ids = all.data.flatMap((group) => group.skus).map((row) => row.skuId);
+
+      expect(ids).toContain(sibling.id);
+      expect(ids).not.toContain(empty.id);
+    });
+  });
+
   it('matches barcode exactly and location/supplier by substring', async () => {
     await inRollbackTx(async (tx) => {
       const { warehouse, group, demand, standalone } = await seed(tx);
@@ -624,6 +648,8 @@ describeIfDb('stock summary by group (DB integration, rollback-only)', () => {
         .insert(wmsTables.salesVariantPolicies)
         .values({ variantId: variant.id, restockDate: product.restockDate });
     }
+
+    return variant.id;
   }
 
   it('applies the four new display queues', async () => {
@@ -878,6 +904,94 @@ describeIfDb('stock summary by group (DB integration, rollback-only)', () => {
       expect(queued.summary).toMatchObject({ totalQuantity: 0, totalCostAmount: 0, emptyOptions: 0 });
     });
   });
+
+  async function shelves(tx: DbTx, warehouseId: string, column: string, bins: string[]) {
+    const [col] = await tx.insert(wmsTables.locationColumns).values({ warehouseId, columnName: column }).returning();
+    const [rack] = await tx.insert(wmsTables.locationRacks).values({ columnId: col.id, rackNumber: 1 }).returning();
+
+    return tx
+      .insert(wmsTables.locations)
+      .values(
+        bins.map((bin) => ({
+          warehouseId,
+          code: `${column}-${bin}`,
+          locationType: 'standard' as const,
+          rackId: rack.id,
+          binIdentifier: bin,
+        })),
+      )
+      .returning();
+  }
+
+  it('carries sales variants, stock type and barcodes on each option row', async () => {
+    await inRollbackTx(async (tx) => {
+      const { warehouse, sku } = await seedWarehouse(tx);
+      const linked = await sku('W linked', 1);
+      const bare = await sku('W bare', 1);
+      const firstVariant = await linkProduct(tx, linked.id);
+      const secondVariant = await linkProduct(tx, linked.id, { status: 'inactive' });
+
+      await tx.update(wmsTables.skus).set({ stockType: 'infinite' }).where(eq(wmsTables.skus.id, linked.id));
+      await tx.insert(wmsTables.skuBarcodes).values([
+        { skuId: linked.id, barcode: 'B2' },
+        { skuId: linked.id, barcode: 'A1' },
+        { skuId: linked.id, barcode: 'Z9', isPrimary: true },
+      ]);
+
+      const result = await reader.listStockSummariesByGroup({ warehouseId: warehouse.id }, tx);
+      const rows = result.data.flatMap((group) => group.skus);
+      const linkedRow = rows.find((row) => row.skuId === linked.id);
+      const bareRow = rows.find((row) => row.skuId === bare.id);
+
+      expect([...(linkedRow?.variantIds ?? [])].sort()).toEqual([firstVariant, secondVariant].sort());
+      expect(linkedRow).toMatchObject({ stockType: 'infinite', barcodes: ['Z9', 'A1', 'B2'] });
+      expect(bareRow).toMatchObject({ variantIds: [], stockType: 'physical', barcodes: [] });
+    });
+  });
+
+  it('shows the shelf holding stock in this warehouse before the imported label, and searches by the same rule', async () => {
+    await inRollbackTx(async (tx) => {
+      const { warehouse, otherWarehouse, standalone } = await seed(tx);
+      const [c02, c01] = await shelves(tx, warehouse.id, 'C', ['02', '01']);
+      const [elsewhere] = await shelves(tx, otherWarehouse.id, 'A', ['00']);
+
+      await tx.insert(wmsTables.skuShelfPositions).values({ skuId: standalone.id, positionCode: 'OLD-1' });
+      await tx.insert(wmsTables.stockLedgers).values([
+        { skuId: standalone.id, warehouseId: warehouse.id, locationId: c02.id, stockState: 'ON_HAND', qty: 2 },
+        { skuId: standalone.id, warehouseId: warehouse.id, locationId: c01.id, stockState: 'ON_HAND', qty: 1 },
+        {
+          skuId: standalone.id,
+          warehouseId: otherWarehouse.id,
+          locationId: elsewhere.id,
+          stockState: 'ON_HAND',
+          qty: 5,
+        },
+      ]);
+
+      const positionOf = async () =>
+        (await reader.listStockSummariesByGroup({ warehouseId: warehouse.id }, tx)).data
+          .flatMap((group) => group.skus)
+          .find((row) => row.skuId === standalone.id)?.shelfPosition;
+      const foundBy = async (search: string) =>
+        (
+          await reader.listStockSummariesByGroup({ warehouseId: warehouse.id, searchBy: 'location', search }, tx)
+        ).data.some((group) => group.skus.some((row) => row.skuId === standalone.id));
+
+      expect(await positionOf()).toBe('C-01');
+      expect(await foundBy('C-02')).toBe(true);
+      expect(await foundBy('OLD-1')).toBe(false);
+      expect(await foundBy('A-00')).toBe(false);
+
+      await tx
+        .update(wmsTables.stockLedgers)
+        .set({ qty: 0 })
+        .where(eq(wmsTables.stockLedgers.warehouseId, warehouse.id));
+
+      expect(await positionOf()).toBe('OLD-1');
+      expect(await foundBy('OLD-1')).toBe(true);
+      expect(await foundBy('C-02')).toBe(false);
+    });
+  }, 30_000);
 
   it('lists only suppliers linked to an SKU, by name', async () => {
     await inRollbackTx(async (tx) => {

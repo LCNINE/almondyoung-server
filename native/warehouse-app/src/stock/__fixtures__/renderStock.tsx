@@ -56,6 +56,9 @@ export const sku = (over: Partial<StockSku> = {}): StockSku => ({
   shortageQuantity: 0,
   safetyStock: 1,
   belowSafetyStock: false,
+  variantIds: [],
+  stockType: 'physical',
+  barcodes: [],
   ...over,
 });
 

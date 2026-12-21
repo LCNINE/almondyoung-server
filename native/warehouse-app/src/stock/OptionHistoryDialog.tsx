@@ -10,7 +10,6 @@ import {
 } from '../domains/inventory/useSkuDetail';
 import type { StockHistoryEvent } from '../domains/inventory/types';
 import { useUnshippedOrders } from './api';
-import { UNSUPPORTED } from './StockMenus';
 import { FormRow, StockWindow } from './StockWindow';
 import type { StockGroup, StockSku } from './types';
 
@@ -78,10 +77,12 @@ export function OptionHistoryDialog({
   group,
   sku,
   onClose,
+  onEdit,
 }: {
   group: StockGroup;
   sku: StockSku;
   onClose(): void;
+  onEdit(): void;
 }) {
   const { warehouseId, warehouseName } = useWarehouse();
   const wid = warehouseId ?? '';
@@ -132,12 +133,7 @@ export function OptionHistoryDialog({
       onClose={onClose}
       footer={
         <>
-          <button
-            type="button"
-            className="btn dark"
-            disabled
-            title={UNSUPPORTED}
-          >
+          <button type="button" className="btn dark" onClick={onEdit}>
             옵션 수정
           </button>
           <button type="button" className="btn" onClick={onClose}>

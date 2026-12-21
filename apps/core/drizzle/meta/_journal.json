@@ -1429,6 +1429,13 @@
       "when": 1797566151613,
       "tag": "20261218035551_supplier-delivery-foundation",
       "breakpoints": true
+    },
+    {
+      "idx": 204,
+      "version": "7",
+      "when": 1797820515837,
+      "tag": "20261221023515_add-stock-events-warehouse-time-indexes",
+      "breakpoints": true
     }
   ]
 }

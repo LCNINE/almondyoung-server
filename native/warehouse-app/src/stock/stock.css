@@ -770,6 +770,18 @@
   .stock-app .mbtn.open {
     background: #e8e8ed;
   }
+  .stock-app .mcount {
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 9px;
+    background: #333;
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 18px;
+    text-align: center;
+  }
   .stock-app .mbtn svg {
     width: 9px;
     height: 9px;
