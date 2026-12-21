@@ -6,7 +6,10 @@ import {
   within,
 } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { BARCODE_LABEL_PRINTER_KEY } from '../core/hardware/print/labelPrinter';
+import {
+  BARCODE_LABEL_PRINTER_KEY,
+  PRINTER_FAILURE_MESSAGE,
+} from '../core/hardware/print/labelPrinter';
 import { ApiError, NetworkError } from '../core/data/httpClient';
 import {
   group,
@@ -515,7 +518,7 @@ describe('바코드 인쇄대기 창', () => {
     fireEvent.click(printButton(box));
 
     expect(await within(box).findByRole('alert')).toHaveTextContent(
-      '바코드는 인쇄됐는데 목록에서 빼지 못했어요. 아래 줄의 매수를 인쇄한 장수만큼 줄여 주세요. 펜슬 · 화이트 10장'
+      '바코드는 인쇄됐는데 목록에서 빼지 못했어요. 아래 줄의 매수를 인쇄한 장수만큼 줄여 주세요. 펜슬 · 화이트 (입고됨) 10장'
     );
     expect(within(box).getByRole('alert')).not.toHaveTextContent('지워');
     expect(bodyOf(calls, '/inventory/label-queue/consume')).toHaveLength(1);
@@ -855,5 +858,93 @@ describe('바코드 인쇄대기 창', () => {
       (c) => c.path === '/inventory/label-queue/receive'
     );
     expect(first.idempotencyKey).toBe(second.idempotencyKey);
+  });
+
+  it('입고가 일부 줄을 돌려주지 않았는데 나머지 인쇄도 실패하면 입고 완료 안내와 프린터 오류를 같이 보인다', async () => {
+    const { box, calls } = await openQueue({
+      lines: mergeCase(),
+      receiveReturnsNoIds: true,
+      print: async () => {
+        throw new Error('down');
+      },
+    });
+    pick(box, '블랙');
+    pick(box, '화이트 미입고');
+
+    await receiveAndPrint(box);
+
+    await waitFor(() =>
+      expect(within(box).getByRole('alert')).toHaveTextContent(
+        RECEIVED_PRINT_AGAIN
+      )
+    );
+    expect(within(box).getByRole('alert')).toHaveTextContent(
+      PRINTER_FAILURE_MESSAGE
+    );
+    expect(bodyOf(calls, '/inventory/label-queue/consume')).toHaveLength(0);
+  });
+
+  it('입고가 일부 줄을 돌려주지 않았는데 목록 빼기가 실패하면 입고 완료 안내와 줄일 매수를 같이 보인다', async () => {
+    const { box } = await openQueue({
+      lines: mergeCase(),
+      receiveReturnsNoIds: true,
+      consumeFails: true,
+    });
+    pick(box, '블랙');
+    pick(box, '화이트 미입고');
+
+    await receiveAndPrint(box);
+
+    await waitFor(() =>
+      expect(within(box).getByRole('alert')).toHaveTextContent(
+        RECEIVED_PRINT_AGAIN
+      )
+    );
+    expect(within(box).getByRole('alert')).toHaveTextContent(
+      '펜슬 · 블랙 (입고됨) 8장'
+    );
+  });
+
+  it('매수를 저장하고 목록을 다시 못 읽은 동안은 정렬을 바꿔 옛 매수로 인쇄할 수 없다', async () => {
+    const { box, calls, state } = await openQueue({
+      listFailsAfterPatch: true,
+    });
+    pick(box, '화이트');
+    const input = within(box).getByLabelText('펜슬 화이트 매수');
+
+    fireEvent.change(input, { target: { value: '5' } });
+    fireEvent.blur(input);
+
+    expect(await within(box).findByText(QUEUE_LOAD_FAILED)).toBeInTheDocument();
+    await waitFor(() =>
+      expect(within(box).getByLabelText('펜슬 블랙 매수')).toBeEnabled()
+    );
+    expect(within(box).getByRole('button', { name: '정렬' })).toBeDisabled();
+    expect(printButton(box)).toBeDisabled();
+
+    state.listFails = false;
+    fireEvent.click(within(box).getByRole('button', { name: '다시 불러오기' }));
+
+    await waitFor(() =>
+      expect(within(box).getByRole('button', { name: '정렬' })).toBeEnabled()
+    );
+    fireEvent.click(within(box).getByRole('button', { name: '정렬' }));
+    fireEvent.click(screen.getByRole('option', { name: /상품명순/ }));
+    await waitFor(() =>
+      expect(
+        calls.some((c) => c.path === '/inventory/label-queue?sort=name')
+      ).toBe(true)
+    );
+    await waitFor(() =>
+      expect(printButton(box)).toHaveAccessibleName('선택한 1줄 인쇄 · 5장')
+    );
+    fireEvent.click(printButton(box));
+
+    await waitFor(() =>
+      expect(bodyOf(calls, '/inventory/labels/skus')).toHaveLength(1)
+    );
+    expect(bodyOf(calls, '/inventory/labels/skus')[0]).toMatchObject({
+      items: [{ skuId: 'sku-1', copies: 5 }],
+    });
   });
 });

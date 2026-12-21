@@ -50,10 +50,18 @@ export const QUEUE_LOAD_FAILED = '인쇄대기 목록을 불러오지 못했어�
 export const RECEIVED_PRINT_AGAIN =
   '입고는 끝났어요. 목록을 다시 확인하고 인쇄를 다시 눌러 주세요';
 export const printedNotRemoved = (
-  items: { productName: string; optionName: string; copies: number }[]
+  items: {
+    productName: string;
+    optionName: string;
+    received: boolean;
+    copies: number;
+  }[]
 ) =>
   `바코드는 인쇄됐는데 목록에서 빼지 못했어요. 아래 줄의 매수를 인쇄한 장수만큼 줄여 주세요. ${items
-    .map((i) => `${i.productName} · ${i.optionName} ${count(i.copies)}장`)
+    .map(
+      (i) =>
+        `${i.productName} · ${i.optionName} (${i.received ? '입고됨' : '미입고'}) ${count(i.copies)}장`
+    )
     .join(', ')}`;
 const overTotal = (sheets: number) =>
   `한 번에 ${count(LABEL_MAX_TOTAL)}장까지 인쇄할 수 있어요. 지금 ${count(sheets)}장이에요`;
@@ -88,6 +96,7 @@ export function LabelQueueWindow({
   const [error, setError] = useState('');
   const [working, setWorking] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [dirty, setDirty] = useState(false);
   const running = useRef(false);
   const queue = useLabelQueue(sort);
   const warehouses = useWarehouses();
@@ -109,7 +118,7 @@ export function LabelQueueWindow({
     '고른 창고';
   const pending = working || busy;
   const locked = pending || saving;
-  const stale = queue.isError;
+  const stale = queue.isError || dirty;
 
   const say = (text: string) => {
     setMsg(text);
@@ -141,13 +150,24 @@ export function LabelQueueWindow({
 
     running.current = true;
     setSaving(true);
+    setDirty(true);
     try {
       await go();
     } finally {
-      await qc.invalidateQueries({ queryKey: ['label-queue'] });
+      await qc.invalidateQueries({
+        queryKey: ['label-queue'],
+        refetchType: 'none',
+      });
+      await reload();
       running.current = false;
       setSaving(false);
     }
+  };
+
+  const reload = async () => {
+    const result = await queue.refetch();
+
+    if (!result.isError) setDirty(false);
   };
 
   const toggle = (id: string) =>
@@ -293,6 +313,7 @@ export function LabelQueueWindow({
           done.map((i) => ({
             productName: i.line.productName,
             optionName: i.line.optionName,
+            received: i.line.received,
             copies: i.copies,
           }))
         )
@@ -401,9 +422,20 @@ export function LabelQueueWindow({
 
       if (!items.length) return fail(RECEIVED_PRINT_AGAIN);
 
-      const printed = await printItems(items);
+      let printed = false;
 
-      if (printed && uncovered) setError(RECEIVED_PRINT_AGAIN);
+      try {
+        printed = await printItems(items);
+      } catch (err) {
+        fail(err);
+      }
+
+      if (uncovered || !printed)
+        setError((e) =>
+          e && e !== RECEIVED_PRINT_AGAIN
+            ? `${RECEIVED_PRINT_AGAIN}. ${e}`
+            : RECEIVED_PRINT_AGAIN
+        );
     });
   };
 
@@ -460,6 +492,7 @@ export function LabelQueueWindow({
             label="정렬"
             value={sort}
             options={SORTS}
+            disabled={dirty}
             onChange={setSort}
           />
           <span style={{ flex: 1 }} />
@@ -476,7 +509,7 @@ export function LabelQueueWindow({
           인쇄하면 인쇄한 줄은 목록에서 지워져요. 다시 뽑으려면 다시 넣어
           주세요.
         </div>
-        {stale && (
+        {stale && !saving && (
           <div
             className="errline"
             role="alert"
@@ -486,8 +519,8 @@ export function LabelQueueWindow({
             <button
               type="button"
               className="btn sm"
-              disabled={queue.isFetching}
-              onClick={() => void queue.refetch()}
+              disabled={queue.isFetching || saving}
+              onClick={() => void reload()}
             >
               다시 불러오기
             </button>
