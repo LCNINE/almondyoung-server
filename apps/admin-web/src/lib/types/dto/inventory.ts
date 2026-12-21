@@ -35,12 +35,11 @@ export interface SkuTotalStockDto {
 }
 
 export interface StockDetailDto {
-  id: string;
-  realQuantity: number;
-  reservedQuantity: number;
-  availableQuantity: number;
-  location: Record<string, any>;
-  expiryDate: string;
+  locationId: string;
+  locationCode: string | null;
+  locationName: string | null;
+  stockState: string;
+  quantity: number;
 }
 
 export interface SkuWarehouseStockDto {
@@ -55,7 +54,7 @@ export interface SkuWarehouseStockDto {
     inboundPendingQuantity: number;
     outboundPendingQuantity: number;
     lastUpdated: string;
-  };
+  } | null;
   details: StockDetailDto[];
 }
 
@@ -357,6 +356,7 @@ export interface LocationFiltersDto {
   columnName?: string;
   rackNumber?: number;
   isActive?: boolean;
+  isSystem?: boolean;
   search?: string;
   page?: number;
   limit?: number;
@@ -667,6 +667,8 @@ export interface AdjustStockDto {
   locationId?: string;
   delta: number; // 변경할 수량(양수=가산, 음수=감산)
   reason: string;
+  expectedQuantity?: number;
+  idempotencyKey?: string;
 }
 
 // core stock_events raw row (GET /inventory/stocks/history)
@@ -701,6 +703,7 @@ export interface StockHistoryDto {
   reversalOfEventId?: string | null;
   voidedByEventId?: string | null;
   reason?: string | null;
+  idempotencyKey?: string | null;
 }
 
 export interface SkuResponseDto {
@@ -960,12 +963,6 @@ export interface UnshippedOrderDto {
 export interface UnshippedOrdersResponseDto {
   items: UnshippedOrderDto[];
 }
-
-/** 재고 이력·조정 다이얼로그가 쓰는 행 필드 */
-export type StockRowRef = Pick<
-  StockSummaryDto,
-  'skuId' | 'skuName' | 'warehouseId' | 'warehouseName' | 'currentQuantity'
->;
 
 export interface StockSummaryQuery {
   skuId?: string;

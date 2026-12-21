@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
-import { X } from 'lucide-react';
+import { Loader2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   DropdownMenu,
@@ -94,9 +94,11 @@ const hasSecond = (terms: Terms) => !!(terms.search2 || terms.optionSearch2);
 
 export function FilterBox({
   state,
+  searching,
   onApply,
 }: {
   state: StockListState;
+  searching: boolean;
   onApply: (next: StockListState) => void;
 }) {
   const { data: warehouses = [] } = useWarehouses();
@@ -334,9 +336,17 @@ export function FilterBox({
         <div className="flex flex-wrap justify-center gap-1.5 p-2.5">
           <button
             type="submit"
-            className={cn(LIST_BUTTON_PRIMARY, 'w-[122px] justify-center')}
+            className={cn(
+              LIST_BUTTON_PRIMARY,
+              'w-[122px] justify-center gap-1.5'
+            )}
+            disabled={searching}
+            aria-busy={searching}
           >
-            검색
+            {searching && (
+              <Loader2 className="size-4 animate-spin" aria-hidden />
+            )}
+            {searching ? '검색중...' : '검색'}
           </button>
           <button
             type="button"

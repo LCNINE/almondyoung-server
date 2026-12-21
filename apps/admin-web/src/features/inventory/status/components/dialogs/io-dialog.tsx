@@ -1,0 +1,687 @@
+'use client';
+
+import { useRef, useState, type KeyboardEvent } from 'react';
+import { toast } from 'sonner';
+import {
+  LIST_BUTTON,
+  LIST_BUTTON_PRIMARY,
+  LIST_FORM_TABLE,
+  LIST_INPUT,
+  LIST_SMALL,
+  LIST_TABLE,
+} from '@/components/common/list-styles';
+import {
+  ListDialog,
+  Notice,
+  NoticeLine,
+} from '@/features/order/history/components/list/list-dialog';
+import { usePermissionCheck } from '@/hooks/use-permission';
+import { skusClient } from '@/lib/api/domains/inventory/skus.client';
+import { stocksClient } from '@/lib/api/domains/inventory/stocks.client';
+import { useAdjustStock, useSimpleInbound } from '@/lib/services/inventory';
+import type {
+  AdjustStockDto,
+  StockSummaryGroupDto,
+  WarehouseDto,
+} from '@/lib/types/dto/inventory';
+import { cn } from '@/lib/utils/ui';
+import { useStockSave, type Progress } from '../../hooks/use-stock-save';
+import {
+  getPendingIo,
+  ioName,
+  lineText,
+  pendingIoText,
+  sendIo,
+  shortLineText,
+  usePendingIo,
+  type IoLine,
+  type IoRequest,
+} from '../../utils/pending-io';
+import { recentIoTexts } from '../../utils/recent-io';
+import { dayText, numberText } from '../../utils/stock-row';
+import {
+  isQuantityText,
+  MEMO_MAX,
+  onHandRows,
+  pickAdjustLocation,
+  QUANTITY_CELL,
+  quantityProblem,
+  ResultUnknownError,
+  scanIncrement,
+  STOCK_CHANGED,
+  StockError,
+  stockErrorText,
+  sumQuantity,
+  useRetryKeys,
+} from '../../utils/stock-write';
+
+export function IoDialog({
+  group,
+  mode,
+  warehouse,
+  showCost,
+  onClose,
+  onDone,
+}: {
+  group: StockSummaryGroupDto;
+  mode: 'in' | 'out';
+  warehouse: Pick<WarehouseDto, 'id' | 'name'>;
+  showCost: boolean;
+  onClose: () => void;
+  onDone: (message: string) => void;
+}) {
+  const io = ioName(mode);
+  const { canRun } = usePermissionCheck();
+  const inbound = useSimpleInbound({ networkMode: 'always' });
+  const adjust = useAdjustStock({
+    networkMode: 'always',
+    refreshStocks: false,
+  });
+  const {
+    busy,
+    error,
+    setError,
+    run,
+    complete,
+    assertOpen,
+    markStale,
+    isOpen,
+    isRunning,
+  } = useStockSave(`${warehouse.name} 상품 ${io}`);
+  const retry = useRetryKeys();
+  const saved = useRef<IoLine[]>([]);
+  const ownKeys = useRef<string[]>([]);
+  const codeInput = useRef<HTMLInputElement>(null);
+  const pending = usePendingIo();
+  const [tab, setTab] = useState<'each' | 'code'>('each');
+  const [skus, setSkus] = useState(group.skus);
+  const [quantities, setQuantities] = useState<Record<string, string>>({});
+  const [memo, setMemo] = useState('');
+  const [codeQuantity, setCodeQuantity] = useState('1');
+  const [code, setCode] = useState('');
+  const [message, setMessage] = useState('');
+  const [ask, setAsk] = useState<{ texts: string[]; go: () => void } | null>(
+    null
+  );
+
+  const allowed = canRun(mode === 'in' ? useSimpleInbound : useAdjustStock);
+
+  const waiting = !!pending && !(busy && !pending.unsure);
+  const locked = busy || waiting;
+  const note = memo.trim();
+
+  const applied = (lines: IoLine[]) => {
+    setSkus((prev) =>
+      prev.map((sku) => {
+        const quantity =
+          lines.find(({ skuId }) => skuId === sku.skuId)?.quantity ?? 0;
+
+        return {
+          ...sku,
+          onHandQuantity:
+            sku.onHandQuantity + (mode === 'in' ? quantity : -quantity),
+        };
+      })
+    );
+
+    if (tab === 'each') {
+      saved.current.push(...lines);
+      setQuantities((prev) => ({
+        ...prev,
+        ...Object.fromEntries(lines.map(({ skuId }) => [skuId, ''])),
+      }));
+    }
+  };
+
+  const post = (request: IoRequest) => {
+    markStale();
+
+    return request.mode === 'in'
+      ? inbound.mutateAsync({ ...request.body, idempotencyKey: request.key })
+      : adjust.mutateAsync({ ...request.body, idempotencyKey: request.key });
+  };
+
+  const send = async (request: IoRequest) => {
+    assertOpen();
+    await sendIo(request, post);
+    ownKeys.current.push(request.key);
+    retry.done(request.body);
+    applied(request.lines);
+  };
+
+  const receive = async (lines: IoLine[]) => {
+    const body = {
+      warehouseId: warehouse.id,
+      items: lines.map(({ skuId, quantity }) => ({
+        skuId,
+        quantity,
+        ...(note && { memo: note }),
+      })),
+    };
+
+    await send({
+      mode: 'in',
+      key: retry.keyFor(body),
+      warehouse,
+      lines,
+      body,
+    });
+  };
+
+  const shipBody = async (line: IoLine): Promise<AdjustStockDto> => {
+    const { details } = await stocksClient.getSkuWarehouseStock(
+      line.skuId,
+      warehouse.id
+    );
+    const onHand = sumQuantity(onHandRows(details));
+    const shown = skus.find((sku) => sku.skuId === line.skuId);
+
+    if (shown && shown.onHandQuantity !== onHand) markStale();
+
+    if (line.quantity > onHand) {
+      throw new StockError(
+        `${line.name} 재고가 ${numberText(onHand)}개뿐이에요`
+      );
+    }
+
+    const at = pickAdjustLocation(details, undefined);
+
+    if ('error' in at) throw new StockError(`${line.name}: ${at.error}`);
+
+    return {
+      skuId: line.skuId,
+      warehouseId: warehouse.id,
+      locationId: at.locationId,
+      delta: -line.quantity,
+      expectedQuantity: onHand,
+      reason: note ? `출고 · ${note}` : '출고',
+    };
+  };
+
+  const ship = async (line: IoLine) => {
+    const body = await shipBody(line);
+
+    await send({
+      mode: 'out',
+      key: retry.keyFor(body),
+      warehouse,
+      lines: [line],
+      body,
+    });
+  };
+
+  const asked = async (lines: IoLine[], go: () => void) => {
+    const texts = await recentIoTexts(lines, {
+      mode,
+      warehouseId: warehouse.id,
+      ownKeys: ownKeys.current,
+    });
+
+    if (texts.length === 0) return false;
+
+    assertOpen();
+    setCode('');
+    setAsk({ texts, go });
+
+    return true;
+  };
+
+  const recheck = () => {
+    const unsure = getPendingIo();
+
+    if (!unsure || unsure.sending) return;
+
+    const { request } = unsure;
+    const what = shortLineText(request.lines);
+    const name = `${request.warehouse.name} ${what} ${ioName(request.mode)}가`;
+
+    setMessage('');
+    void run(async (progress) => {
+      progress.label = `${request.warehouse.name} 상품 ${ioName(request.mode)}`;
+      progress.current = what;
+
+      try {
+        await sendIo(request, post);
+      } catch (err) {
+        if (getPendingIo()) {
+          throw new StockError(
+            '아직 확인하지 못했어요. 잠시 뒤 다시 확인을 눌러 주세요'
+          );
+        }
+
+        const why = stockErrorText(err);
+
+        toast.error(
+          `${name} 반영되지 않았어요. ${why === STOCK_CHANGED ? '그 사이 재고가 바뀌었어요' : why}`
+        );
+
+        if (isOpen()) onClose();
+
+        return;
+      }
+
+      onDone(`${name} 반영됐어요`);
+    });
+  };
+
+  const saveLines = (lines: IoLine[], sure: boolean) => {
+    void run(async (progress) => {
+      progress.current = lineText(lines);
+
+      if (!sure && (await asked(lines, () => saveLines(lines, true)))) return;
+
+      if (mode === 'in') {
+        await receive(lines);
+        progress.done.push(lineText(lines));
+      } else {
+        if (lines.length > 1) {
+          for (const line of lines) await shipBody(line);
+        }
+
+        for (const [index, line] of lines.entries()) {
+          progress.current = lineText(lines.slice(index));
+          await ship(line);
+          progress.done.push(lineText([line]));
+        }
+      }
+
+      complete(() => onDone(`${lineText(saved.current)} ${io}했어요`));
+    });
+  };
+
+  const saveScanned = async (line: IoLine, progress: Progress) => {
+    if (mode === 'in') {
+      await receive([line]);
+    } else {
+      await ship(line);
+    }
+
+    progress.done.push(lineText([line]));
+    complete(() => setMessage(`${lineText([line])} ${io}했어요`));
+  };
+
+  const saveEach = () => {
+    if (waiting || ask) return;
+
+    const problem = quantityProblem(
+      skus.map(({ skuId }) => quantities[skuId] ?? '')
+    );
+
+    if (problem) {
+      setError(problem);
+
+      return;
+    }
+
+    const lines = skus
+      .map((sku) => ({
+        skuId: sku.skuId,
+        name: sku.skuName,
+        quantity: Number(quantities[sku.skuId] || 0),
+      }))
+      .filter((line) => line.quantity > 0);
+
+    if (lines.length === 0) {
+      setError(`${io}수량을 넣어 주세요`);
+
+      return;
+    }
+
+    setMessage('');
+    saveLines(lines, false);
+  };
+
+  const scan = () => {
+    if (waiting) return;
+
+    const scanned = code.trim();
+    const problem = quantityProblem([codeQuantity]);
+
+    setCode('');
+
+    if (scanned && isRunning()) {
+      setError(`앞 바코드를 처리하는 중이에요. ${scanned} 를 다시 찍어 주세요`);
+
+      return;
+    }
+
+    if (ask) {
+      setError('위 물음에 먼저 답하고, 방금 찍은 바코드는 다시 찍어 주세요');
+
+      return;
+    }
+
+    if (problem) {
+      setError(problem);
+
+      return;
+    }
+
+    if (!scanned || isRunning()) return;
+
+    setMessage('');
+
+    if (!(Number(codeQuantity) > 0)) {
+      setError('수량을 넣어 주세요');
+
+      return;
+    }
+
+    void run(async (progress) => {
+      progress.current = `바코드 ${scanned}`;
+
+      const {
+        items: [hit],
+      } = await skusClient.getSkus({ barcode: scanned });
+
+      if (!hit) throw new StockError(`등록되지 않은 바코드예요 ${scanned}`);
+
+      const line: IoLine = {
+        skuId: hit.id,
+        name: hit.name,
+        quantity: Number(codeQuantity) * scanIncrement(hit.barcodes, scanned),
+      };
+
+      progress.current = lineText([line]);
+
+      const go = () =>
+        void run(async (progress) => {
+          progress.current = lineText([line]);
+          await saveScanned(line, progress);
+        });
+
+      if (await asked([line], go)) return;
+
+      await saveScanned(line, progress);
+    });
+  };
+
+  const answer = (yes: boolean) => {
+    if (yes && (!allowed || locked || getPendingIo())) return;
+
+    setAsk(null);
+    setError('');
+    codeInput.current?.focus();
+
+    if (yes) ask?.go();
+  };
+
+  const notByEnter = (event: KeyboardEvent) => {
+    if (event.key === 'Enter') event.preventDefault();
+  };
+
+  const submit = () => {
+    if (!allowed) return;
+
+    if (tab === 'each') {
+      saveEach();
+    } else {
+      scan();
+    }
+  };
+
+  const enter = (event: KeyboardEvent) => {
+    if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+
+    event.preventDefault();
+    submit();
+  };
+
+  const tabButton = (value: typeof tab, label: string) => (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={tab === value}
+      className={tab === value ? LIST_BUTTON_PRIMARY : LIST_BUTTON}
+      disabled={busy}
+      onClick={() => {
+        setTab(value);
+        setAsk(null);
+        setError('');
+        setMessage('');
+      }}
+    >
+      {label}
+    </button>
+  );
+
+  return (
+    <ListDialog
+      title={`상품 ${io}`}
+      onClose={onClose}
+      locked={busy}
+      className="sm:max-w-[860px]"
+      footer={
+        <>
+          <button
+            type="button"
+            className={LIST_BUTTON_PRIMARY}
+            disabled={
+              locked || !!ask || !allowed || (tab === 'code' && !code.trim())
+            }
+            onClick={submit}
+          >
+            {io}하기
+          </button>
+          <button
+            type="button"
+            className={LIST_BUTTON}
+            disabled={busy}
+            onClick={onClose}
+          >
+            닫기
+          </button>
+        </>
+      }
+    >
+      <div role="tablist" className="mb-3 flex gap-1">
+        {tabButton('each', `개별${io}`)}
+        {tabButton('code', `바코드${io}`)}
+      </div>
+
+      {pending && waiting && (
+        <div role="alert">
+          <Notice tone="danger">
+            <NoticeLine>{pendingIoText(pending)}</NoticeLine>
+            <NoticeLine>
+              다시 확인을 누르면 같은 요청이라 두 번 반영되지 않아요
+            </NoticeLine>
+            <li className="pt-2">
+              <button
+                type="button"
+                className={LIST_SMALL}
+                disabled={
+                  pending.sending ||
+                  !canRun(
+                    pending.request.mode === 'in'
+                      ? useSimpleInbound
+                      : useAdjustStock
+                  )
+                }
+                onClick={recheck}
+              >
+                다시 확인
+              </button>
+            </li>
+          </Notice>
+        </div>
+      )}
+
+      {ask && (
+        <div role="alert">
+          <Notice tone="info">
+            {ask.texts.map((text, index) => (
+              <NoticeLine key={index}>
+                {index < ask.texts.length - 1
+                  ? text
+                  : `${text} 또 ${io}할까요?`}
+              </NoticeLine>
+            ))}
+            <li className="flex gap-1 pt-2">
+              <button
+                type="button"
+                className={LIST_SMALL}
+                disabled={!allowed || locked}
+                onClick={() => answer(true)}
+                onKeyDown={notByEnter}
+              >
+                또 {io}
+              </button>
+              <button
+                type="button"
+                className={LIST_SMALL}
+                onClick={() => answer(false)}
+                onKeyDown={notByEnter}
+              >
+                취소
+              </button>
+            </li>
+          </Notice>
+        </div>
+      )}
+
+      <table className={LIST_FORM_TABLE}>
+        <tbody>
+          <tr>
+            <th scope="row">{io}일자</th>
+            <td>
+              {dayText(new Date().toISOString())} · {warehouse.name}
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">작업메모</th>
+            <td>
+              <input
+                className={cn(LIST_INPUT, 'w-full')}
+                aria-label="작업메모"
+                placeholder="(선택)"
+                maxLength={MEMO_MAX}
+                value={memo}
+                disabled={locked}
+                onChange={(event) => {
+                  setMemo(event.target.value);
+                  setAsk(null);
+                }}
+              />
+            </td>
+          </tr>
+          {tab === 'code' && (
+            <>
+              <tr>
+                <th scope="row">{io}수량</th>
+                <td>
+                  <input
+                    className={cn(LIST_INPUT, QUANTITY_CELL, 'mr-2')}
+                    inputMode="numeric"
+                    aria-label="수량"
+                    aria-invalid={!isQuantityText(codeQuantity)}
+                    value={codeQuantity}
+                    disabled={locked}
+                    onChange={(event) => {
+                      setCodeQuantity(event.target.value);
+                      setAsk(null);
+                    }}
+                    onKeyDown={enter}
+                  />
+                  찍을 때마다 이 수량만큼 {io}돼요
+                </td>
+              </tr>
+              <tr>
+                <th scope="row">바코드 번호</th>
+                <td>
+                  <input
+                    ref={codeInput}
+                    autoFocus
+                    readOnly={!!ask}
+                    className={cn(LIST_INPUT, 'w-full')}
+                    aria-label="바코드 번호"
+                    placeholder="상품 바코드를 찍어 주세요"
+                    value={code}
+                    disabled={waiting}
+                    onChange={(event) => setCode(event.target.value)}
+                    onKeyDown={enter}
+                  />
+                </td>
+              </tr>
+            </>
+          )}
+        </tbody>
+      </table>
+
+      {tab === 'each' && (
+        <>
+          <p className="mt-3.5 mb-2">
+            상품명 <b>{group.groupName}</b> · 공급처명{' '}
+            {group.supplierName ?? '-'}
+          </p>
+          <table className={LIST_TABLE}>
+            <thead>
+              <tr>
+                <th scope="col">바코드번호</th>
+                <th scope="col">위치</th>
+                <th scope="col">옵션이름</th>
+                {showCost && <th scope="col">원가</th>}
+                <th scope="col">현재재고</th>
+                <th scope="col">{io}수량</th>
+              </tr>
+            </thead>
+            <tbody>
+              {skus.map((sku) => {
+                const text = quantities[sku.skuId] ?? '';
+
+                return (
+                  <tr key={sku.skuId}>
+                    <td>{sku.barcodes.join(', ') || '-'}</td>
+                    <td>{sku.shelfPosition ?? '-'}</td>
+                    <td>{sku.skuName}</td>
+                    {showCost && (
+                      <td className="text-right whitespace-nowrap">
+                        {sku.unitCost === null
+                          ? '-'
+                          : `${numberText(sku.unitCost)}원`}
+                      </td>
+                    )}
+                    <td className="text-right whitespace-nowrap">
+                      {numberText(sku.onHandQuantity)} 개
+                    </td>
+                    <td className="text-center">
+                      <input
+                        className={cn(LIST_INPUT, QUANTITY_CELL)}
+                        inputMode="numeric"
+                        aria-label={`${sku.skuName} ${io}수량`}
+                        aria-invalid={!isQuantityText(text)}
+                        value={text}
+                        disabled={locked}
+                        onChange={(event) => {
+                          const next = event.target.value;
+
+                          setAsk(null);
+                          setQuantities((prev) => ({
+                            ...prev,
+                            [sku.skuId]: next,
+                          }));
+                        }}
+                        onKeyDown={enter}
+                      />
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </>
+      )}
+
+      {error && (
+        <p role="alert" className="mt-2.5 text-[13px] text-[#a94442]">
+          {error}
+        </p>
+      )}
+      {message && (
+        <p role="status" className="mt-2.5 text-[13px] font-bold">
+          {message}
+        </p>
+      )}
+    </ListDialog>
+  );
+}

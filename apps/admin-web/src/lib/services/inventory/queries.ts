@@ -1,7 +1,11 @@
 // src/lib/services/inventory/queries.ts
 'use client';
 
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  useQuery,
+  type NetworkMode,
+} from '@tanstack/react-query';
 import { inventoryQueryKeys } from './query-keys';
 import {
   stockValuationClient,
@@ -38,6 +42,12 @@ import type {
   MovementHistoryQuery,
   SuggestionActionFilter,
 } from '../../types/dto/inventory';
+
+type ReadOptions = {
+  refetchOnMount?: 'always';
+  networkMode?: NetworkMode;
+  retry?: false;
+};
 
 export const useStockValuationSummary = () => {
   return useQuery({
@@ -93,8 +103,13 @@ export const useStockSummarySuppliers = () => {
   });
 };
 
-export const useUnshippedOrders = (skuId: string, warehouseId: string) => {
+export const useUnshippedOrders = (
+  skuId: string,
+  warehouseId: string,
+  options?: ReadOptions
+) => {
   return useQuery({
+    ...options,
     queryKey: inventoryQueryKeys.unshippedOrders(skuId, warehouseId),
     queryFn: () => stocksClient.getUnshippedOrders(skuId, warehouseId),
     enabled: !!skuId && !!warehouseId,
@@ -163,8 +178,9 @@ export const useSkuSearch = (searchQuery: string, page = 1, limit = 10) => {
   });
 };
 
-export const useSku = (id: string) => {
+export const useSku = (id: string, options?: ReadOptions) => {
   return useQuery({
+    ...options,
     queryKey: inventoryQueryKeys.sku(id),
     queryFn: () => skusClient.getSku(id),
     enabled: !!id,
