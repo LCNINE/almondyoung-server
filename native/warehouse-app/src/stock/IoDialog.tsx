@@ -1,5 +1,6 @@
 import { Select } from '../core/design/Select';
 import { useRef, useState, type KeyboardEvent } from 'react';
+import { LABEL_MAX_COPIES } from '@packages/domain-types/inventory-label';
 import { useQueryClient } from '@tanstack/react-query';
 import { useWarehouse } from '../app/warehouse-context';
 import { useApiClient } from '../core/data/ApiClientProvider';
@@ -120,18 +121,20 @@ export function IoDialog({
     setToQueue(on);
   };
 
-  const queue = async (done: Line[]) => {
+  const queue = (done: Line[]) => {
     const items = done
       .filter((l) => l.quantity > 0)
-      .map((l) => ({ skuId: l.skuId, copies: l.quantity, received: true }));
+      .map((l) => ({
+        skuId: l.skuId,
+        copies: Math.min(l.quantity, LABEL_MAX_COPIES),
+        received: true,
+      }));
 
     if (!toQueue || !items.length) return;
 
-    try {
-      await addToQueue.mutateAsync(items);
-    } catch {
-      setQueueNote(`${io}는 됐는데 인쇄대기에 못 넣었어요`);
-    }
+    addToQueue
+      .mutateAsync(items)
+      .catch(() => setQueueNote(`${io}는 됐는데 인쇄대기에 못 넣었어요`));
   };
 
   const write = async (lines: Line[]) => {
@@ -152,13 +155,12 @@ export function IoDialog({
       });
       retry.done(body);
       for (const l of lines) applied(l.skuId, l.quantity);
-      await queue(lines);
+      queue(lines);
     } else {
       const baseId = system.data?.items.find(
         (l) => l.systemRole === 'inbound_default'
       )?.id;
       const planned = [];
-      const done: Line[] = [];
 
       for (const l of lines) {
         const stock = await api.request<SkuWarehouseStock>({
@@ -190,11 +192,10 @@ export function IoDialog({
           });
           retry.done(body);
           applied(l.skuId, -l.quantity);
-          done.push(l);
+          queue([l]);
         }
       } finally {
         void qc.invalidateQueries({ queryKey: ['stock-groups'] });
-        await queue(done);
       }
     }
     void qc.invalidateQueries({ queryKey: ['stock-groups'] });
