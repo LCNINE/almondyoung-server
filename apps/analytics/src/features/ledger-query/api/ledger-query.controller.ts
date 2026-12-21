@@ -1,6 +1,7 @@
 import { Body, Controller, Get, HttpCode, Post, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard, PermissionGuard, RequirePermission } from '@app/authorization';
+import type { LedgerGrammar } from '../domain/ledger-grammar';
 import { LedgerQueryService } from '../ledger-query.service';
 import type { LedgerCell, LedgerMatched, LedgerResult, Scalar } from '../read-model/ledger-query.runner';
 import { LedgerCellBodyDto, LedgerListBodyDto, LedgerRunBodyDto, LedgerSpecBodyDto } from './ledger-query.dto';
@@ -22,6 +23,13 @@ export class LedgerQueryController {
   @ApiOperation({ summary: '예시 질문과 그 명세 — 화면의 예시 단추가 쓴다' })
   examples(): readonly { id: string; question: string; spec: Record<string, unknown> }[] {
     return this.service.examples();
+  }
+
+  @RequirePermission('analytics.ledger.read')
+  @Get('grammar')
+  @ApiOperation({ summary: '식에 쓸 수 있는 칸·낱말·함수와 한도·예시 — AI 지시문의 재료' })
+  grammar(): LedgerGrammar {
+    return this.service.grammar();
   }
 
   @RequirePermission('analytics.ledger.read')

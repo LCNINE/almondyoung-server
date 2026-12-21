@@ -16,7 +16,9 @@ export const LEDGER_ROW_LIMIT = 300;
 export const LEDGER_LIST_LIMIT = 100_000;
 export const LEDGER_MATCHED_LIMIT = 60;
 export const LEDGER_CELL_LIMIT = 8;
-const STATEMENT_TIMEOUT = '10s';
+/** 쿼리 시간 제한(초). 지시문(ledger-grammar.ts)도 이 값을 싣는다. */
+export const LEDGER_TIMEOUT_SECONDS = 10;
+const STATEMENT_TIMEOUT = `${LEDGER_TIMEOUT_SECONDS}s`;
 
 export const LEDGER_RUNNER_OVERRIDES = Symbol('LEDGER_RUNNER_OVERRIDES');
 

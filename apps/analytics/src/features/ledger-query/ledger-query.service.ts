@@ -3,6 +3,7 @@ import { BadRequestError } from '@app/shared';
 import { parseLedgerSpec } from './domain/ledger-spec';
 import type { LedgerZoom } from './domain/ledger-sql';
 import { LEDGER_EXAMPLES } from './domain/ledger-examples';
+import { ledgerGrammar, type LedgerGrammar } from './domain/ledger-grammar';
 import { LedgerQueryRunner, type LedgerCell, type LedgerMatched, type LedgerResult, type Scalar } from './read-model/ledger-query.runner';
 
 export type LedgerRunInput = { spec: unknown; zoom?: LedgerZoom; bin?: unknown };
@@ -34,6 +35,10 @@ export class LedgerQueryService {
 
   examples(): typeof LEDGER_EXAMPLES {
     return LEDGER_EXAMPLES;
+  }
+
+  grammar(): LedgerGrammar {
+    return ledgerGrammar();
   }
 
   async matched(input: { spec: unknown }): Promise<LedgerMatched> {

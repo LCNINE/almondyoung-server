@@ -36,7 +36,8 @@ export const FRAME_NAMES = [
   'bin',
 ] as const;
 
-const KEYWORDS = new Set([
+/** 식에 쓸 수 있는 낱말. 지시문(ledger-grammar.ts)도 이 목록을 그대로 싣는다. */
+export const LEDGER_KEYWORDS: ReadonlySet<string> = new Set([
   // 논리·비교
   'and', 'or', 'not', 'is', 'null', 'true', 'false', 'in', 'between', 'like', 'ilike', 'distinct', 'from', 'any', 'all', 'some', 'array',
   // case
@@ -53,9 +54,9 @@ const KEYWORDS = new Set([
 
 /**
  * 결과가 입력보다 커지지 않는 함수만 둔다. 메모리를 부풀리는 것(repeat·lpad·replace·array_agg·string_agg),
- * 줄을 만들어 내는 것(generate_series·unnest), 서버·표 정보를 주는 것은 넣지 않는다.
+ * 줄을 만들어 내는 것(generate_series·unnest), 서버·표 정보를 주는 것은 넣지 않는다. 지시문(ledger-grammar.ts)도 이 목록을 그대로 싣는다.
  */
-const FUNCTIONS = new Set([
+export const LEDGER_FUNCTIONS: ReadonlySet<string> = new Set([
   // 집계
   'sum', 'count', 'min', 'max', 'avg', 'bool_and', 'bool_or', 'every', 'percentile_cont', 'percentile_disc', 'mode',
   'stddev', 'stddev_pop', 'stddev_samp', 'variance', 'var_pop', 'var_samp',
@@ -132,11 +133,11 @@ export function assertSafeExpr(expr: string, where: string, names: ReadonlySet<s
       while (k < expr.length && SPACE.test(expr[k])) k += 1;
       const called = expr[k] === '(';
       if (open.at(-1)?.close === ']') fail(where, '배열에는 글자와 수만 담을 수 있습니다');
-      takesList = called && (LIST_KEYWORDS.has(word) || FUNCTIONS.has(word));
-      if (KEYWORDS.has(word)) {
+      takesList = called && (LIST_KEYWORDS.has(word) || LEDGER_FUNCTIONS.has(word));
+      if (LEDGER_KEYWORDS.has(word)) {
         if (called && word === 'row') fail(where, '묶음 값은 쓸 수 없습니다');
       } else if (called) {
-        if (!FUNCTIONS.has(word)) fail(where, `쓸 수 없는 함수입니다: ${word}`);
+        if (!LEDGER_FUNCTIONS.has(word)) fail(where, `쓸 수 없는 함수입니다: ${word}`);
       } else if (!names.has(word)) {
         fail(where, `모르는 이름입니다: ${word} — 뷰의 칸과 이 명세가 정의한 이름만 씁니다`);
       }
