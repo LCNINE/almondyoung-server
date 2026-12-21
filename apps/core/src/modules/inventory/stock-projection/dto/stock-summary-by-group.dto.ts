@@ -139,7 +139,10 @@ export class GetStockSummaryByGroupQueryDto extends PaginationQueryDto {
   @Matches(DATE_PATTERN)
   registeredTo?: string;
 
-  @ApiProperty({ description: '입고예정일 시작 YYYY-MM-DD — 옵션 하나라도 걸리면 그 상품', required: false })
+  @ApiProperty({
+    description: '입고예정일(직접 넣은 날짜와 그 창고로 오는 발주·선적) 시작 YYYY-MM-DD — 옵션 하나라도 걸리면 그 상품',
+    required: false,
+  })
   @IsOptional()
   @Matches(DATE_PATTERN)
   restockFrom?: string;
@@ -231,6 +234,20 @@ export class StockSummaryGroupSkuDto {
     description: '원가 — 매칭된 활성 상품 공급가 중 최댓값. 원가 조회 권한이 없거나 등록되지 않았으면 null',
   })
   unitCost: number | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description:
+      '입고예정일 YYYY-MM-DD — 직접 넣은 날짜 우선, 없으면 이 창고로 오는 발주·선적 중 오늘 이후 가장 이른 날',
+  })
+  incomingDate: string | null;
+
+  @ApiProperty({ description: '입고예정일이 대략적인 날짜인지 — 선적과 해외 발주는 true' })
+  incomingApproximate: boolean;
+
+  @ApiProperty({ description: '이 창고로 오는 발주·선적의 남은 수량 합계 — 예정일이 지났거나 없는 것도 포함' })
+  incomingQuantity: number;
 }
 
 export class StockSummaryGroupDto {

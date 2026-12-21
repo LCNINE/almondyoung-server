@@ -22,7 +22,7 @@ import {
   sql,
   type SQLWrapper,
 } from 'drizzle-orm';
-import { alias } from 'drizzle-orm/pg-core';
+import { alias, type AnyPgColumn } from 'drizzle-orm/pg-core';
 import { NotFoundError } from '@app/shared';
 import { InjectTypedDb, DbService } from '@app/db';
 import { wmsTables, wmsSchema, DbTx } from '../../schema/inventory.schema';
@@ -51,6 +51,13 @@ import {
   StockSummarySuppliersResponseDto,
 } from '../dto/stock-summary-by-group.dto';
 import { groupStockSummaries } from './group-stock-summaries';
+import { incomingOf, IncomingStock, skuWarehouseKey } from './incoming-stock';
+import { outstandingLineWhere, outstandingQtySql } from '../../procurement/services/purchase-order-outstanding.sql';
+import {
+  outstandingShipmentLineWhere,
+  outstandingShipmentQtySql,
+} from '../../inbound-shipment/services/inbound-shipment-outstanding.sql';
+import { restockToday } from '../../product-sellable-quantity/services/product-restock';
 import {
   productImages,
   productMasters,
@@ -300,21 +307,32 @@ export class StockProjectionReader {
         .filter((keyword) => !!keyword)
         .map((keyword) => ilike(skus.name, `%${keyword}%`));
 
+      const { purchaseOrders: po, purchaseOrderLines: pol } = wmsTables;
+      const { inboundShipments: shipment, inboundShipmentLines: shipmentLine } = wmsTables;
+      const inRestockRange = (date: AnyPgColumn) =>
+        and(restockFrom ? gte(date, restockFrom) : undefined, restockTo ? lte(date, restockTo) : undefined);
       const restockMatch =
         restockFrom || restockTo
-          ? inArray(
-              skus.id,
-              trx
-                .select({ skuId: productVariantSkuLinks.skuId })
-                .from(productVariantSkuLinks)
-                .innerJoin(productMatchings, eq(productMatchings.id, productVariantSkuLinks.productMatchingId))
-                .innerJoin(salesVariantPolicies, eq(salesVariantPolicies.variantId, productMatchings.variantId))
-                .where(
-                  and(
-                    restockFrom ? gte(salesVariantPolicies.restockDate, restockFrom) : undefined,
-                    restockTo ? lte(salesVariantPolicies.restockDate, restockTo) : undefined,
-                  ),
-                ),
+          ? or(
+              inArray(
+                skus.id,
+                trx
+                  .select({ skuId: productVariantSkuLinks.skuId })
+                  .from(productVariantSkuLinks)
+                  .innerJoin(productMatchings, eq(productMatchings.id, productVariantSkuLinks.productMatchingId))
+                  .innerJoin(salesVariantPolicies, eq(salesVariantPolicies.variantId, productMatchings.variantId))
+                  .where(inRestockRange(salesVariantPolicies.restockDate)),
+              ),
+              sql`(${v.skuId}, ${v.warehouseId}) in (${trx
+                .select({ skuId: pol.skuId, warehouseId: po.sourceWarehouseId })
+                .from(pol)
+                .innerJoin(po, eq(po.id, pol.poId))
+                .where(and(outstandingLineWhere(), inRestockRange(pol.expectedArrival)))})`,
+              sql`(${v.skuId}, ${v.warehouseId}) in (${trx
+                .select({ skuId: shipmentLine.skuId, warehouseId: shipment.warehouseId })
+                .from(shipmentLine)
+                .innerJoin(shipment, eq(shipment.id, shipmentLine.shipmentId))
+                .where(and(outstandingShipmentLineWhere(), inRestockRange(shipment.expectedArrival)))})`,
             )
           : undefined;
 
@@ -624,6 +642,8 @@ export class StockProjectionReader {
               .innerJoin(suppliers, eq(suppliers.id, skuSuppliers.supplierId))
               .where(inArray(skus.id, pageSkuIds))
               .groupBy(groupKey);
+      const incomingBySkuWarehouse =
+        pageSkuRows.length === 0 ? new Map<string, IncomingStock>() : await this.incomingStock(trx, pageSkuRows);
 
       return {
         data: groupStockSummaries(
@@ -635,6 +655,7 @@ export class StockProjectionReader {
             unitPriceBySku: new Map(unitPrices.map((price) => [price.skuId, price.unitPrice])),
             unitCostBySku: new Map(unitCosts.map((cost) => [cost.skuId, cost.unitCost])),
             supplierNameByGroup: new Map(groupSuppliers.map((supplier) => [supplier.groupKey, supplier.name])),
+            incomingBySkuWarehouse,
           },
         ),
         total: countResult?.total ?? 0,
@@ -651,6 +672,84 @@ export class StockProjectionReader {
         },
       };
     }, tx);
+  }
+
+  private async incomingStock(
+    trx: DbTx,
+    rows: Array<{ skuId: string; warehouseId: string }>,
+  ): Promise<Map<string, IncomingStock>> {
+    const {
+      productMatchings,
+      productVariantSkuLinks,
+      salesVariantPolicies,
+      purchaseOrders: po,
+      purchaseOrderLines: pol,
+      inboundShipments: shipment,
+      inboundShipmentLines: shipmentLine,
+    } = wmsTables;
+    const skuIds = [...new Set(rows.map((row) => row.skuId))];
+
+    const manualRows = await trx
+      .select({
+        skuId: productVariantSkuLinks.skuId,
+        date: salesVariantPolicies.restockDate,
+        approximate: salesVariantPolicies.restockApproximate,
+      })
+      .from(productVariantSkuLinks)
+      .innerJoin(productMatchings, eq(productMatchings.id, productVariantSkuLinks.productMatchingId))
+      .innerJoin(salesVariantPolicies, eq(salesVariantPolicies.variantId, productMatchings.variantId))
+      .where(and(inArray(productVariantSkuLinks.skuId, skuIds), isNotNull(salesVariantPolicies.restockDate)));
+    const orderRows = await trx
+      .select({
+        skuId: pol.skuId,
+        warehouseId: po.sourceWarehouseId,
+        date: pol.expectedArrival,
+        quantity: outstandingQtySql().mapWith(Number),
+        approximate: sql<boolean>`${po.type} = 'foreign'`,
+      })
+      .from(pol)
+      .innerJoin(po, eq(po.id, pol.poId))
+      .where(and(inArray(pol.skuId, skuIds), outstandingLineWhere()));
+    const shipmentRows = await trx
+      .select({
+        skuId: shipmentLine.skuId,
+        warehouseId: shipment.warehouseId,
+        date: shipment.expectedArrival,
+        quantity: outstandingShipmentQtySql().mapWith(Number),
+      })
+      .from(shipmentLine)
+      .innerJoin(shipment, eq(shipment.id, shipmentLine.shipmentId))
+      .where(and(inArray(shipmentLine.skuId, skuIds), outstandingShipmentLineWhere()));
+
+    const manualBySku = new Map<string, Array<{ date: string; approximate: boolean }>>();
+
+    for (const { skuId, date, approximate } of manualRows) {
+      if (date) {
+        manualBySku.set(skuId, [...(manualBySku.get(skuId) ?? []), { date, approximate }]);
+      }
+    }
+
+    const arrivalsByKey = new Map<string, Array<{ date: string | null; quantity: number; approximate: boolean }>>();
+
+    for (const arrival of [...orderRows, ...shipmentRows.map((row) => ({ ...row, approximate: true }))]) {
+      if (arrival.skuId) {
+        const key = skuWarehouseKey(arrival.skuId, arrival.warehouseId);
+        arrivalsByKey.set(key, [...(arrivalsByKey.get(key) ?? []), arrival]);
+      }
+    }
+
+    const today = restockToday();
+
+    return new Map(
+      rows.map(({ skuId, warehouseId }) => {
+        const key = skuWarehouseKey(skuId, warehouseId);
+
+        return [
+          key,
+          incomingOf({ manual: manualBySku.get(skuId) ?? [], arrivals: arrivalsByKey.get(key) ?? [], today }),
+        ];
+      }),
+    );
   }
 
   private skuCosts(trx: DbTx, skuIds?: string[]) {

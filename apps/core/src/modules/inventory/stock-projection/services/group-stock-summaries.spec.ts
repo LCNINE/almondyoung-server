@@ -1,4 +1,5 @@
 import { groupStockSummaries, GroupStockSummaryRow } from './group-stock-summaries';
+import { skuWarehouseKey } from './incoming-stock';
 
 function row(overrides: Partial<GroupStockSummaryRow> = {}): GroupStockSummaryRow {
   return {
@@ -150,6 +151,16 @@ describe('groupStockSummaries', () => {
     ]);
     expect(group.supplierName).toBe('미곤유통');
     expect(alone.supplierName).toBeNull();
+  });
+
+  it('puts incoming stock on the matching SKU and warehouse row only', () => {
+    const incoming = { incomingDate: '2026-12-24', incomingApproximate: true, incomingQuantity: 300 };
+    const [group] = groupStockSummaries([row(), row({ warehouseId: 'warehouse-2' })], new Map(), new Map(), new Map(), {
+      incomingBySkuWarehouse: new Map([[skuWarehouseKey('sku-1', 'warehouse-1'), incoming]]),
+    });
+
+    expect(group.skus[0]).toMatchObject(incoming);
+    expect(group.skus[1]).toMatchObject({ incomingDate: null, incomingApproximate: false, incomingQuantity: 0 });
   });
 
   it('returns no groups for an empty page', () => {

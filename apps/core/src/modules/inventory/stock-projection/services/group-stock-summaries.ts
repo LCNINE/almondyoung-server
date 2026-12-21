@@ -1,4 +1,5 @@
 import { StockSummaryGroupDto, StockSummaryGroupSkuDto } from '../dto/stock-summary-by-group.dto';
+import { IncomingStock, skuWarehouseKey } from './incoming-stock';
 import { physicalQuantity } from './physical-quantity';
 
 export interface GroupStockSummaryRow extends Omit<
@@ -11,6 +12,7 @@ export interface GroupStockSummaryRow extends Omit<
   | 'barcodes'
   | 'unitPrice'
   | 'unitCost'
+  | keyof IncomingStock
 > {
   groupId: string | null;
   groupName: string;
@@ -26,6 +28,7 @@ export interface GroupStockDetails {
   unitPriceBySku?: ReadonlyMap<string, number>;
   unitCostBySku?: ReadonlyMap<string, number | null>;
   supplierNameByGroup?: ReadonlyMap<string, string>;
+  incomingBySkuWarehouse?: ReadonlyMap<string, IncomingStock>;
 }
 
 /** DB에서 정렬·페이지 처리한 행의 순서를 유지한다. */
@@ -71,6 +74,7 @@ export function groupStockSummaries(
     group.masterId ??= product?.masterId ?? null;
 
     const currentQuantity = physicalQuantity(row);
+    const incoming = details.incomingBySkuWarehouse?.get(skuWarehouseKey(row.skuId, row.warehouseId));
 
     group.skus.push({
       skuId: row.skuId,
@@ -91,6 +95,9 @@ export function groupStockSummaries(
       belowSafetyStock: row.safetyStock !== null && row.availableQuantity < row.safetyStock,
       unitPrice: details.unitPriceBySku?.get(row.skuId) ?? null,
       unitCost: details.unitCostBySku?.get(row.skuId) ?? null,
+      incomingDate: incoming?.incomingDate ?? null,
+      incomingApproximate: incoming?.incomingApproximate ?? false,
+      incomingQuantity: incoming?.incomingQuantity ?? 0,
     });
   }
 

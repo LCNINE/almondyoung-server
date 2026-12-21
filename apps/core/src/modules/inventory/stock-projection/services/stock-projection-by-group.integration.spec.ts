@@ -729,6 +729,149 @@ describeIfDb('stock summary by group (DB integration, rollback-only)', () => {
     });
   });
 
+  async function purchaseOrder(
+    tx: DbTx,
+    skuId: string,
+    warehouseId: string,
+    line: { orderedQty: number; receivedQty?: number; expectedArrival?: string; type?: 'domestic' | 'foreign' },
+  ) {
+    const { type = 'domestic', ...quantities } = line;
+    const [order] = await tx
+      .insert(wmsTables.purchaseOrders)
+      .values({ type, sourceWarehouseId: warehouseId, destinationWarehouseId: warehouseId })
+      .returning();
+
+    await tx
+      .insert(wmsTables.purchaseOrderLines)
+      .values({ poId: order.id, skuId, quantity: line.orderedQty, status: 'ordered', ...quantities });
+  }
+
+  async function inboundShipment(
+    tx: DbTx,
+    skuId: string,
+    warehouseId: string,
+    line: { expectedQty: number; countedQty?: number; expectedArrival?: string },
+  ) {
+    const [shipment] = await tx
+      .insert(wmsTables.inboundShipments)
+      .values({
+        warehouseId,
+        status: 'receiving',
+        name: `shipment-${randomUUID()}`,
+        expectedArrival: line.expectedArrival,
+      })
+      .returning();
+    const [openBox, receivedBox] = await tx
+      .insert(wmsTables.inboundShipmentBoxes)
+      .values([
+        { shipmentId: shipment.id, label: 'L1', sortKey: 1, origin: 'list' },
+        { shipmentId: shipment.id, label: 'L2', sortKey: 2, origin: 'list', status: 'received' },
+      ])
+      .returning();
+    const [shipmentLine] = await tx
+      .insert(wmsTables.inboundShipmentLines)
+      .values({ shipmentId: shipment.id, rowNumber: 1, raw: {}, kind: 'sku', skuId, expectedQty: line.expectedQty })
+      .returning();
+
+    await tx.insert(wmsTables.inboundShipmentLineBoxes).values([
+      { lineId: shipmentLine.id, boxId: openBox.id },
+      { lineId: shipmentLine.id, boxId: receivedBox.id },
+    ]);
+
+    if (line.countedQty) {
+      await tx
+        .insert(wmsTables.inboundShipmentBoxCounts)
+        .values({ boxId: receivedBox.id, lineId: shipmentLine.id, skuId, countedQty: line.countedQty });
+    }
+  }
+
+  it('carries the incoming date and remaining quantity of this warehouse even while stock remains', async () => {
+    await inRollbackTx(async (tx) => {
+      const { warehouse, sku } = await seedWarehouse(tx);
+      const { warehouse: otherWarehouse } = await seedWarehouse(tx);
+      const ordered = await sku('I ordered', 5);
+      const shipped = await sku('I shipped', 5);
+      const both = await sku('I both', 5);
+      const elsewhere = await sku('I elsewhere', 5);
+      const manual = await sku('I manual', 5);
+      const foreign = await sku('I foreign', 5);
+
+      await purchaseOrder(tx, ordered.id, warehouse.id, {
+        orderedQty: 500,
+        receivedQty: 200,
+        expectedArrival: '2099-12-24',
+      });
+      await purchaseOrder(tx, ordered.id, otherWarehouse.id, { orderedQty: 70, expectedArrival: '2099-12-01' });
+      await inboundShipment(tx, shipped.id, warehouse.id, {
+        expectedQty: 200,
+        countedQty: 50,
+        expectedArrival: '2099-12-28',
+      });
+      await inboundShipment(tx, shipped.id, otherWarehouse.id, { expectedQty: 30, expectedArrival: '2099-12-02' });
+      await purchaseOrder(tx, both.id, warehouse.id, { orderedQty: 100 });
+      await inboundShipment(tx, both.id, warehouse.id, { expectedQty: 200, expectedArrival: '2099-12-28' });
+      await purchaseOrder(tx, elsewhere.id, otherWarehouse.id, { orderedQty: 70, expectedArrival: '2099-12-01' });
+      await linkProduct(tx, manual.id, { restockDate: '2099-12-30' });
+      await linkProduct(tx, manual.id, { restockDate: '2099-12-31' });
+      await purchaseOrder(tx, manual.id, warehouse.id, { orderedQty: 10, expectedArrival: '2099-12-24' });
+      await purchaseOrder(tx, foreign.id, warehouse.id, {
+        orderedQty: 10,
+        expectedArrival: '2099-12-24',
+        type: 'foreign',
+      });
+
+      const result = await listGroups({ warehouseId: warehouse.id }, tx);
+      const incoming = Object.fromEntries(
+        result.data
+          .flatMap((group) => group.skus)
+          .map((row) => [row.skuName, [row.incomingDate, row.incomingApproximate, row.incomingQuantity]]),
+      );
+
+      expect(incoming).toEqual({
+        'I ordered': ['2099-12-24', false, 300],
+        'I shipped': ['2099-12-28', true, 150],
+        'I both': ['2099-12-28', true, 300],
+        'I elsewhere': [null, false, 0],
+        'I manual': ['2099-12-30', false, 10],
+        'I foreign': ['2099-12-24', true, 10],
+      });
+
+      const other = await listGroups({ warehouseId: otherWarehouse.id, search: ordered.code }, tx);
+
+      expect(other.data[0].skus[0]).toMatchObject({ incomingDate: '2099-12-01', incomingQuantity: 70 });
+    });
+  }, 30_000);
+
+  it('finds arrivals of this warehouse by incoming date', async () => {
+    await inRollbackTx(async (tx) => {
+      const { warehouse, sku } = await seedWarehouse(tx);
+      const { warehouse: otherWarehouse } = await seedWarehouse(tx);
+      const ordered = await sku('F ordered', 1);
+      const shipped = await sku('F shipped', 1);
+      const elsewhere = await sku('F elsewhere', 1);
+      const received = await sku('F received', 1);
+      const later = await sku('F later', 1);
+      const undated = await sku('F undated', 1);
+
+      await purchaseOrder(tx, ordered.id, warehouse.id, { orderedQty: 5, expectedArrival: '2026-12-24' });
+      await inboundShipment(tx, shipped.id, warehouse.id, { expectedQty: 5, expectedArrival: '2026-12-24' });
+      await purchaseOrder(tx, elsewhere.id, otherWarehouse.id, { orderedQty: 5, expectedArrival: '2026-12-24' });
+      await purchaseOrder(tx, received.id, warehouse.id, {
+        orderedQty: 5,
+        receivedQty: 5,
+        expectedArrival: '2026-12-24',
+      });
+      await purchaseOrder(tx, later.id, warehouse.id, { orderedQty: 5, expectedArrival: '2026-12-25' });
+      await purchaseOrder(tx, undated.id, warehouse.id, { orderedQty: 5 });
+
+      const names = async (filter: Partial<GetStockSummaryByGroupQueryDto>) =>
+        (await listGroups({ warehouseId: warehouse.id, ...filter }, tx)).data.map((g) => g.groupName).sort();
+
+      expect(await names({ restockFrom: '2026-12-24', restockTo: '2026-12-24' })).toEqual(['F ordered', 'F shipped']);
+      expect(await names({ restockFrom: '2026-12-25' })).toEqual(['F later']);
+    });
+  }, 30_000);
+
   it('sorts groups by each key without duplicates across pages', async () => {
     await inRollbackTx(async (tx) => {
       const { warehouse, sku, group } = await seedWarehouse(tx);
