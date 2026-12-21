@@ -187,7 +187,14 @@ export default function InventoryStatusTemplate() {
     setPreparing(true);
 
     try {
-      const loaded = await loadGroupOptions(pickedGroups(groups, picked));
+      const loaded = await loadGroupOptions(
+        pickedGroups(groups, picked),
+        ({ group, options }) =>
+          group.skus.every(
+            ({ skuId }) =>
+              !picked.has(skuId) || options.some((sku) => sku.skuId === skuId)
+          )
+      );
 
       if (keyChanges.current !== started) return;
 

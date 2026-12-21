@@ -1827,7 +1827,7 @@ describe('선택된 상품·옵션 설정', () => {
 
   it('상품 삭제는 화면에 가려진 옵션까지 세어 묻고 지운다', async () => {
     load.mockResolvedValue(stockPage([group({ skus: [sku()] })]));
-    members.mockResolvedValueOnce({
+    members.mockResolvedValue({
       groupId: 'g-1',
       groupName: '케이스 땅콩 브러쉬',
       totalMembers: 3,
@@ -1892,11 +1892,51 @@ describe('선택된 상품·옵션 설정', () => {
 
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith(
-        '지워진 상품이에요. 목록을 새로 불러와 주세요'
+        '그 사이 상품 구성이 바뀌었어요. 목록을 다시 불러올게요'
       )
     );
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(removeSku).not.toHaveBeenCalled();
+    await readOnce();
+  });
+
+  it.each(['상품위치변경', '상품 삭제'])(
+    '고른 옵션이 그 사이 상품에서 빠졌으면 %s 창을 열지 않고 목록을 다시 읽는다',
+    async (item) => {
+      members.mockResolvedValueOnce({
+        groupId: 'g-1',
+        groupName: '케이스 땅콩 브러쉬',
+        totalMembers: 1,
+        members: [{ id: 'sku-2', name: '속눈썹튜브', code: 'C-2' }],
+      });
+      await start('필튜브');
+      await choose('상품', item);
+
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith(
+          '그 사이 상품 구성이 바뀌었어요. 목록을 다시 불러올게요'
+        )
+      );
+      expect(screen.queryByRole('dialog')).toBeNull();
+      await readOnce();
+    }
+  );
+
+  it('지우기를 누른 뒤 상품 구성이 바뀐 것을 알면 창을 닫고 목록을 한 번 읽는다', async () => {
+    await start('필튜브');
+    await choose('상품', '상품 삭제');
+    await screen.findByText('상품 1개(옵션 2개)를 지울까요?');
+    members.mockResolvedValueOnce({
+      groupId: 'g-1',
+      groupName: '케이스 땅콩 브러쉬',
+      totalMembers: 1,
+      members: [{ id: 'sku-1', name: '필튜브', code: 'C-1' }],
+    });
+    await press('지우기');
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(removeSku).not.toHaveBeenCalled();
+    await readOnce();
   });
 
   it('확인 창을 읽는 동안 목록이 바뀌어도 연 때의 옵션만 지운다', async () => {

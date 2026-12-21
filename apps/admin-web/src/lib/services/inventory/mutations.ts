@@ -501,7 +501,6 @@ export const useDeleteEmptySkuGroup = () => {
     networkMode: 'always',
     mutationFn: (id: string) => skuGroupsClient.deleteEmptySkuGroup(id),
     onSuccess: (_, id) => {
-      queryClient.invalidateQueries({ queryKey: inventoryQueryKeys.skuGroups });
       queryClient.removeQueries({ queryKey: inventoryQueryKeys.skuGroup(id) });
     },
   });

@@ -49,11 +49,17 @@ it('우리말 이유는 그대로 보이고 영어만 온 거절은 바꾼다', 
   expect(deleteReason(new StockError('권한이 바뀌었어요'))).toBe(
     '권한이 바뀌었어요'
   );
-  expect(deleteReason(refused(403, 'FORBIDDEN', '권한이 없어요'))).toMatch(
-    '권한이 없어요'
-  );
+  expect(
+    deleteReason(
+      new CustomError({
+        message: '이 작업에는 재고 관리 권한이 필요합니다.',
+        statusCode: 403,
+        response: { code: 'FORBIDDEN', message: 'Forbidden' },
+      })
+    )
+  ).toBe('이 작업에는 재고 관리 권한이 필요합니다.');
   expect(deleteReason(refused(403, 'FORBIDDEN', 'Forbidden'))).toBe(
-    '서버가 거절해 지우지 못했어요. 목록을 새로 불러와 확인해 주세요'
+    '지울 권한이 없어요'
   );
 });
 
