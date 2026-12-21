@@ -12,6 +12,7 @@ import {
   useDeleteSku,
   useDeleteSkuGroup,
   useLoadGroupMembers,
+  useLoadStockGroups,
   useStockGroups,
   useStockSuppliers,
   useUpdateSku,
@@ -37,6 +38,8 @@ import { RestockDialog } from './RestockDialog';
 import { StockLayout } from './StockLayout';
 import { Chevron, Menu, type MenuItem } from './StockMenus';
 import { StockRows } from './StockRows';
+import { csvFileName, stockCsv } from './stockCsv';
+import { saveTextFile } from '../core/hardware/saveTextFile';
 import { FormRow, StockWindow } from './StockWindow';
 import type {
   StockExtFilters,
@@ -50,6 +53,8 @@ import type {
 } from './types';
 
 const LIMIT = 20;
+const EXPORT_LIMIT = 100;
+const EXPORT_FAILED = '엑셀을 만들지 못했어요. 다시 시도해 주세요';
 const SAVED_KEY = 'stock.savedSearches';
 const HOWS: Array<{ value: StockSearchBy; name: string }> = [
   { value: 'all', name: '통합검색' },
@@ -208,7 +213,7 @@ export function StockListPage({
   print?: PrintRaw;
 }) {
   const navigate = useNavigate();
-  const { warehouseId } = useWarehouse();
+  const { warehouseId, warehouseName } = useWarehouse();
   const [form, setForm] = useState<Terms>(NO_TERMS);
   const [more, setMore] = useState(false);
   const [terms, setTerms] = useState<Terms>(NO_TERMS);
@@ -230,6 +235,7 @@ export function StockListPage({
   const [dialog, setDialog] = useState<StockDialog | null>(null);
   const [msg, setMsg] = useState('');
   const [batching, setBatching] = useState(false);
+  const [exporting, setExporting] = useState<string | null>(null);
   const [io, setIo] = useState<{
     mode: 'in' | 'out';
     group?: StockGroup;
@@ -240,20 +246,20 @@ export function StockListPage({
   const deleteSku = useDeleteSku();
   const deleteSkuGroup = useDeleteSkuGroup();
   const loadGroupMembers = useLoadGroupMembers();
+  const loadGroups = useLoadStockGroups();
   const suppliers = useStockSuppliers();
-  const groups = useStockGroups(
-    warehouseId
-      ? {
-          warehouseId,
-          ...terms,
-          queue: filters,
-          sort: sort || undefined,
-          optionSort: optionSort || undefined,
-          page,
-          limit: LIMIT,
-        }
-      : null
-  );
+  const listQuery = warehouseId
+    ? {
+        warehouseId,
+        ...terms,
+        queue: filters,
+        sort: sort || undefined,
+        optionSort: optionSort || undefined,
+        page,
+        limit: LIMIT,
+      }
+    : null;
+  const groups = useStockGroups(listQuery);
   const data = groups.data;
   const last = Math.max(1, Math.ceil((data?.total ?? 0) / LIMIT));
   const settled = data && !groups.isPlaceholderData;
@@ -353,7 +359,6 @@ export function StockListPage({
   const pickedHead = picked.size
     ? `옵션 ${picked.size}개 선택됨`
     : '선택한 항목이 없어요';
-  const off = (names: string[]): MenuItem[] => names.map((name) => ({ name }));
   const menuProps = (name: string) => ({
     open: menu === name,
     onToggle: toggle(name),
@@ -565,6 +570,80 @@ export function StockListPage({
     {
       name: '바코드인쇄 환경설정',
       run: () => setDialog({ kind: 'label-setting' }),
+    },
+  ];
+
+  const writeCsv = async (
+    rows: Array<{ group: StockGroup; sku: StockSku }>
+  ) => {
+    setExporting('저장 중');
+
+    const done = await saveTextFile(
+      csvFileName(warehouseName ?? '', new Date()),
+      stockCsv(rows)
+    );
+
+    if (done) {
+      setTip('엑셀로 저장했어요');
+    }
+  };
+
+  const exportAll = async () => {
+    if (!listQuery) {
+      return;
+    }
+
+    let pages = Math.max(1, Math.ceil((data?.total ?? 0) / EXPORT_LIMIT));
+    const rows: Array<{ group: StockGroup; sku: StockSku }> = [];
+
+    setTip('');
+
+    try {
+      for (let at = 1; at <= pages; at += 1) {
+        setExporting(`받는 중 ${at}/${pages}`);
+
+        const res = await loadGroups({
+          ...listQuery,
+          page: at,
+          limit: EXPORT_LIMIT,
+        });
+
+        pages = Math.max(1, Math.ceil(res.total / EXPORT_LIMIT));
+        rows.push(
+          ...res.data.flatMap((group) =>
+            group.skus.map((sku) => ({ group, sku }))
+          )
+        );
+      }
+
+      await writeCsv(rows);
+    } catch {
+      setTip(EXPORT_FAILED);
+    } finally {
+      setExporting(null);
+    }
+  };
+
+  const exportPicked = async () => {
+    setTip('');
+
+    try {
+      await writeCsv(targets);
+    } catch {
+      setTip(EXPORT_FAILED);
+    } finally {
+      setExporting(null);
+    }
+  };
+
+  const excelItems: MenuItem[] = [
+    {
+      name: '검색결과 전체 다운로드',
+      run: listQuery && !exporting ? () => void exportAll() : undefined,
+    },
+    {
+      name: '선택항목 다운로드',
+      run: targets.length && !exporting ? () => void exportPicked() : undefined,
     },
   ];
 
@@ -991,8 +1070,8 @@ export function StockListPage({
           {...menuProps('선택된 옵션 설정')}
         />
         <Menu
-          name="엑셀 다운로드"
-          items={off(['검색결과 전체 다운로드', '선택항목 다운로드'])}
+          name={exporting ?? '엑셀 다운로드'}
+          items={excelItems}
           {...menuProps('엑셀 다운로드')}
         />
         <span style={{ flex: 1 }} />

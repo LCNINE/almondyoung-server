@@ -82,6 +82,13 @@ export function useStockGroups(q: StockGroupsQuery | null) {
   });
 }
 
+export function useLoadStockGroups() {
+  const api = useApiClient();
+
+  return (q: StockGroupsQuery) =>
+    api.request<StockGroupsPage>({ path: stockGroupsPath(q) });
+}
+
 export function useStockSuppliers() {
   const api = useApiClient();
 

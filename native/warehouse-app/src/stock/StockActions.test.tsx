@@ -1,5 +1,5 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   group,
   groupCalls,
@@ -11,6 +11,11 @@ import {
 import { ConflictError } from '../core/data/httpClient';
 import { deleteReason, StockError } from './api';
 import type { StockGroup } from './types';
+import { saveTextFile } from '../core/hardware/saveTextFile';
+
+vi.mock('../core/hardware/saveTextFile', () => ({
+  saveTextFile: vi.fn(),
+}));
 
 const three = group({
   skus: [
@@ -444,5 +449,136 @@ describe('deleteReason', () => {
       '주문 예약이 있어요'
     );
     expect(deleteReason(new StockError('그대로'))).toBe('그대로');
+  });
+});
+
+describe('엑셀 다운로드', () => {
+  const saved = vi.mocked(saveTextFile);
+  const bigCalls = (calls: Call[]) =>
+    groupCalls(calls).filter((c) => c.path.includes('limit=100'));
+
+  beforeEach(() => {
+    saved.mockReset();
+    saved.mockResolvedValue(true);
+  });
+
+  const openDownload = () =>
+    fireEvent.click(screen.getByRole('button', { name: /^엑셀 다운로드/ }));
+
+  it('검색결과 전체는 100개씩 끝 쪽까지 받아 한 번에 저장한다', async () => {
+    const { calls } = renderStock(reply([three], 150));
+    await screen.findByText('화이트');
+
+    openDownload();
+    fireEvent.click(
+      screen.getByRole('menuitem', { name: '검색결과 전체 다운로드' })
+    );
+
+    expect(await screen.findByText('엑셀로 저장했어요')).toBeInTheDocument();
+    const pages = bigCalls(calls).map((c) => c.path);
+    expect(pages).toHaveLength(2);
+    expect(pages[0]).toContain('page=1&limit=100');
+    expect(pages[1]).toContain('page=2&limit=100');
+    expect(pages[0]).toContain('warehouseId=w-1');
+    expect(saved).toHaveBeenCalledTimes(1);
+
+    const [name, text] = saved.mock.calls[0];
+    expect(name).toMatch(/^재고현황_부천 물류창고_\d{8}-\d{4}\.csv$/);
+    expect(text.split('\r\n')).toHaveLength(6 + 1);
+  });
+
+  it('한 쪽이라도 못 받으면 저장 창을 띄우지 않는다', async () => {
+    renderStock((call) => {
+      if (call.path.includes('page=2&limit=100')) {
+        throw new Error('서버 오류 (500)');
+      }
+
+      return reply([three], 150)(call);
+    });
+    await screen.findByText('화이트');
+
+    openDownload();
+    fireEvent.click(
+      screen.getByRole('menuitem', { name: '검색결과 전체 다운로드' })
+    );
+
+    expect(
+      await screen.findByText('엑셀을 만들지 못했어요. 다시 시도해 주세요')
+    ).toBeInTheDocument();
+    expect(saved).not.toHaveBeenCalled();
+  });
+
+  it('받는 동안은 쪽 수를 보이고 다시 누를 수 없다', async () => {
+    let release = () => {};
+    const { calls } = renderStock((call) => {
+      if (call.path.includes('page=1&limit=100')) {
+        return new Promise((resolve) => {
+          release = () => resolve(page([three], 150));
+        });
+      }
+
+      return reply([three], 150)(call);
+    });
+    await screen.findByText('화이트');
+
+    openDownload();
+    fireEvent.click(
+      screen.getByRole('menuitem', { name: '검색결과 전체 다운로드' })
+    );
+
+    const busy = await screen.findByRole('button', { name: /^받는 중 1\/2/ });
+    fireEvent.click(busy);
+    expect(
+      screen.getByRole('menuitem', { name: '검색결과 전체 다운로드' })
+    ).toBeDisabled();
+
+    release();
+    expect(await screen.findByText('엑셀로 저장했어요')).toBeInTheDocument();
+    expect(bigCalls(calls)).toHaveLength(2);
+    expect(saved).toHaveBeenCalledTimes(1);
+  });
+
+  it('저장 창을 닫으면 아무 문구도 띄우지 않는다', async () => {
+    saved.mockResolvedValue(false);
+    renderStock(reply());
+    await screen.findByText('화이트');
+
+    openDownload();
+    fireEvent.click(
+      screen.getByRole('menuitem', { name: '검색결과 전체 다운로드' })
+    );
+
+    await waitFor(() => expect(saved).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: /^엑셀 다운로드/ })
+      ).toBeInTheDocument()
+    );
+    expect(screen.queryByText('엑셀로 저장했어요')).toBeNull();
+    expect(screen.queryByText(/만들지 못했어요/)).toBeNull();
+  });
+
+  it('선택항목은 고른 옵션만 저장하고 고른 게 없으면 꺼져 있다', async () => {
+    const { calls } = renderStock(reply());
+    await screen.findByText('화이트');
+
+    openDownload();
+    expect(
+      screen.getByRole('menuitem', { name: '선택항목 다운로드' })
+    ).toBeDisabled();
+    openDownload();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: '화이트 선택' }));
+    openDownload();
+    fireEvent.click(
+      screen.getByRole('menuitem', { name: '선택항목 다운로드' })
+    );
+
+    expect(await screen.findByText('엑셀로 저장했어요')).toBeInTheDocument();
+    const [, text] = saved.mock.calls[0];
+    const lines = text.split('\r\n');
+    expect(lines).toHaveLength(2);
+    expect(lines[1]).toContain('화이트');
+    expect(bigCalls(calls)).toHaveLength(0);
   });
 });

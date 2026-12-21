@@ -14,6 +14,16 @@
     "stronghold:allow-remove-store-record",
     "updater:default",
     "process:allow-restart",
+    "dialog:allow-save",
+    {
+      "identifier": "fs:allow-write-text-file",
+      "allow": [
+        { "path": "$DOWNLOAD/**" },
+        { "path": "$DESKTOP/**" },
+        { "path": "$DOCUMENT/**" },
+        { "path": "$HOME/**" }
+      ]
+    },
     {
       "identifier": "http:default",
       "allow": [
