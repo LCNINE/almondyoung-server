@@ -122,7 +122,7 @@ export class WmsSeedStep extends SeedStep {
        FROM settings
        WHERE (warehouse_id, key) IN (${compositeValues})`,
     );
-    const existingSettings = new Set(existingSettingsRows.map((r) => (r as { composite: string }).composite));
+    const existingSettings = new Set(existingSettingsRows.map((r) => r.composite));
     const missingSettings = SETTINGS.filter((s) => !existingSettings.has(`${s.warehouseId}::${s.key}`));
 
     const items = [
