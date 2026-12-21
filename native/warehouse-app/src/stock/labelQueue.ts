@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useApiClient } from '../core/data/ApiClientProvider';
+import type { ApiClient } from '../core/data/httpClient';
 
 export type LabelQueueSort = 'created' | 'name' | 'supplier';
 
@@ -18,6 +19,7 @@ export interface LabelQueueLine {
 }
 
 const PATH = '/inventory/label-queue';
+export const LABEL_QUEUE_RECEIVE_PATH = `${PATH}/receive`;
 
 export function useLabelQueue(sort: LabelQueueSort) {
   const api = useApiClient();
@@ -40,10 +42,12 @@ function useQueueMutation<I, R>(
 
   return useMutation({
     mutationFn: send,
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['label-queue'] });
-      for (const key of also) void qc.invalidateQueries({ queryKey: [key] });
-    },
+    onSuccess: () =>
+      Promise.all(
+        ['label-queue', ...also].map((key) =>
+          qc.invalidateQueries({ queryKey: [key] })
+        )
+      ),
   });
 }
 
@@ -60,15 +64,22 @@ export function useAddToLabelQueue() {
   );
 }
 
+export function patchQueueCopies(
+  api: ApiClient,
+  input: { id: string; copies: number }
+) {
+  return api.request<LabelQueueLine>({
+    method: 'PATCH',
+    path: `${PATH}/${encodeURIComponent(input.id)}`,
+    body: { copies: input.copies },
+  });
+}
+
 export function useSetQueueCopies() {
   const api = useApiClient();
 
   return useQueueMutation((input: { id: string; copies: number }) =>
-    api.request<LabelQueueLine>({
-      method: 'PATCH',
-      path: `${PATH}/${encodeURIComponent(input.id)}`,
-      body: { copies: input.copies },
-    })
+    patchQueueCopies(api, input)
   );
 }
 
@@ -100,12 +111,21 @@ export function useReceiveQueue() {
   const api = useApiClient();
 
   return useQueueMutation(
-    (input: { ids: string[]; warehouseId: string; idempotencyKey: string }) =>
+    ({
+      summary,
+      ...input
+    }: {
+      ids: string[];
+      warehouseId: string;
+      idempotencyKey: string;
+      summary?: string;
+    }) =>
       api.request<{ received: number; lineIds: string[] }>({
         method: 'POST',
-        path: `${PATH}/receive`,
-        body: { ...input, contractVersion: 2 },
+        path: LABEL_QUEUE_RECEIVE_PATH,
+        body: input,
         idempotencyKey: input.idempotencyKey,
+        summary,
       }),
     ['stock-groups']
   );

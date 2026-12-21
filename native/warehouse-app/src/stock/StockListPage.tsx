@@ -572,7 +572,11 @@ export function StockListPage({
           : setTip('먼저 인쇄할 상품을 선택해 주세요'),
     },
     {
-      name: `인쇄대기 목록 ${queue.data?.length ?? 0}`,
+      name: queue.isError
+        ? '인쇄대기 목록 (못 불러옴)'
+        : queue.data
+          ? `인쇄대기 목록 ${queue.data.length}`
+          : '인쇄대기 목록',
       run: () => setDialog({ kind: 'queue' }),
     },
     {

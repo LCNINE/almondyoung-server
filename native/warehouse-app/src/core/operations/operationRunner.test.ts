@@ -1427,3 +1427,41 @@ describe('관리자 화면에 남은 출고 저장 거절', () => {
     );
   });
 });
+
+describe('인쇄대기 입고', () => {
+  it('응답을 잃어도 기기 기록에 남아 같은 키·같은 본문으로 다시 보낸다', async () => {
+    const sent: Array<Parameters<ApiClient['request']>[0]> = [];
+    const result = { received: 1, lineIds: ['q1'] };
+    const api: ApiClient = {
+      request: async <T>(o: Parameters<ApiClient['request']>[0]) => {
+        sent.push(o);
+        if (sent.length === 1) throw new TypeError('lost response');
+
+        return result as T;
+      },
+    };
+    const store = createOperationStore(crypto.randomUUID());
+    const runner = createOperationRunner({
+      api,
+      store,
+      getScope: async () => 'scope',
+      wait: async () => {},
+    });
+
+    await expect(
+      runner.request({
+        method: 'POST',
+        path: '/inventory/label-queue/receive',
+        body: { ids: ['q4'], warehouseId: 'w-1', idempotencyKey: 'label' },
+        idempotencyKey: 'label',
+      })
+    ).resolves.toEqual(result);
+    expect(sent.map((o) => o.idempotencyKey)).toEqual(['label', 'label']);
+    expect(sent[0].bodyJson).toBe(sent[1].bodyJson);
+    expect(JSON.parse(sent[0].bodyJson!)).toMatchObject({
+      contractVersion: 2,
+      idempotencyKey: 'label',
+    });
+    expect((await store.get('label'))?.status).toBe('confirmed');
+  });
+});
