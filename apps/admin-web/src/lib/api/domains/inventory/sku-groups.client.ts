@@ -43,6 +43,10 @@ export const skuGroupsClient = {
     await client.delete(`${BASE}/${encodeURIComponent(id)}`);
   },
 
+  deleteEmptySkuGroup: async (id: string): Promise<void> => {
+    await client.delete(`${BASE}/${encodeURIComponent(id)}?requireEmpty=true`);
+  },
+
   getSkuGroupMembers: async (id: string): Promise<SkuGroupMembersResponseDto> => {
     const response = await client.get(`${BASE}/${encodeURIComponent(id)}/members`);
     return response.data;

@@ -6,8 +6,10 @@ import type { BarcodeDto, StockDetailDto } from '@/lib/types/dto/inventory';
 export class StockError extends Error {}
 
 export class ResultUnknownError extends StockError {
-  constructor() {
-    super('결과를 확인하지 못했어요. 입고·출고 창을 다시 열어 확인해 주세요');
+  constructor(windowName: string) {
+    super(
+      `결과를 확인하지 못했어요. ${windowName} 창을 다시 열어 확인해 주세요`
+    );
   }
 }
 
@@ -76,6 +78,7 @@ const REJECTED_CODES = [
   'BATCH_CONTROLLED_STOCK',
   'INBOUND_ORIGIN_STOCK_PROTECTED',
   'INBOUND_ORIGIN_STOCK_INCONSISTENT',
+  'MOVEMENT_DESTINATION_INACTIVE',
 ];
 
 /** 서버가 반영하지 않기로 확정해 같은 키를 다시 받지 않는다. 그 밖의 409(처리 중, 잠금 다툼)는 같은 키로 다시 보낸다. */

@@ -21,17 +21,26 @@ import { useEffect, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { CustomError } from '@/lib/api/customError';
 import { inboundClient } from '@/lib/api/domains/inventory/inbound.client';
+import { locationsClient } from '@/lib/api/domains/inventory/locations.client';
+import { movementClient } from '@/lib/api/domains/inventory/movement.client';
 import { replenishmentClient } from '@/lib/api/domains/inventory/replenishment.client';
 import { skuGroupsClient } from '@/lib/api/domains/inventory/sku-groups.client';
 import { skusClient } from '@/lib/api/domains/inventory/skus.client';
 import { stocksClient } from '@/lib/api/domains/inventory/stocks.client';
 import { warehousesClient } from '@/lib/api/domains/inventory/warehouses.client';
+import { matchingClient } from '@/lib/api/domains/matching';
 import type { PermissionedAction } from '@/lib/auth/mutation-permission';
 import type {
   StockSummaryByGroupResponseDto,
   WarehouseDto,
 } from '@/lib/types/dto/inventory';
-import { group, sku, skuDetail, stockPage } from '../utils/__fixtures__/stock';
+import {
+  group,
+  locationRow,
+  sku,
+  skuDetail,
+  stockPage,
+} from '../utils/__fixtures__/stock';
 import InventoryStatusTemplate from './index';
 
 jest.mock('next/navigation', () => {
@@ -76,6 +85,18 @@ jest.mock('@/lib/api/domains/inventory/inbound.client', () => ({
   inboundClient: { simple: jest.fn() },
 }));
 
+jest.mock('@/lib/api/domains/inventory/locations.client', () => ({
+  locationsClient: { list: jest.fn() },
+}));
+
+jest.mock('@/lib/api/domains/inventory/movement.client', () => ({
+  movementClient: { moveImmediately: jest.fn() },
+}));
+
+jest.mock('@/lib/api/domains/matching', () => ({
+  matchingClient: { updateVariantStockPolicy: jest.fn() },
+}));
+
 jest.mock('@/lib/api/domains/inventory/replenishment.client', () => ({
   SKU_OVERRIDES_MAX_LIMIT: 500,
   replenishmentClient: {
@@ -89,11 +110,15 @@ jest.mock('@/lib/api/domains/inventory/skus.client', () => ({
     getSkus: jest.fn(),
     updateSku: jest.fn(),
     addBarcode: jest.fn(),
+    deleteSku: jest.fn(),
   },
 }));
 
 jest.mock('@/lib/api/domains/inventory/sku-groups.client', () => ({
-  skuGroupsClient: { getSkuGroupMembers: jest.fn() },
+  skuGroupsClient: {
+    getSkuGroupMembers: jest.fn(),
+    deleteEmptySkuGroup: jest.fn(),
+  },
 }));
 
 jest.mock('@/lib/api/domains/inventory/warehouses.client', () => ({
@@ -1565,4 +1590,410 @@ it('원가 권한이 없으면 응답에 원가가 있어도 합계금액을 그
   open();
   await screen.findByText('필튜브');
   expect(screen.queryByText(/합계금액/)).toBeNull();
+});
+
+describe('선택된 상품·옵션 설정', () => {
+  const members = jest.mocked(skuGroupsClient.getSkuGroupMembers);
+  const update = jest.mocked(skusClient.updateSku);
+  const put = jest.mocked(matchingClient.updateVariantStockPolicy);
+  const move = jest.mocked(movementClient.moveImmediately);
+  const removeSku = jest.mocked(skusClient.deleteSku);
+  const removeGroup = jest.mocked(skuGroupsClient.deleteEmptySkuGroup);
+  const trigger = (menu: string) =>
+    screen.getByRole<HTMLButtonElement>('button', {
+      name: new RegExp(`선택된 ${menu} 설정`),
+    });
+  const choose = async (menu: '상품' | '옵션', item: string) => {
+    await userEvent.click(trigger(menu));
+    await userEvent.click(screen.getByRole('menuitem', { name: item }));
+  };
+  const start = async (...names: string[]) => {
+    const view = open();
+    await screen.findByText('필튜브');
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+
+    for (const name of names) await userEvent.click(box(`${name} 선택`));
+
+    load.mockClear();
+
+    return view;
+  };
+  const readOnce = async () => {
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
+    expect(load).toHaveBeenCalledTimes(1);
+  };
+
+  beforeEach(() => {
+    update.mockReset().mockResolvedValue(skuDetail());
+    put.mockReset();
+    move.mockReset();
+    removeSku.mockReset();
+    removeGroup.mockReset();
+  });
+
+  it('고른 옵션의 재고연동만 바꾸고 결과 창 없이 알리며 목록을 한 번 읽는다', async () => {
+    await start('속눈썹튜브');
+    await choose('옵션', '재고연동미사용');
+
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        '옵션 1개의 재고연동을 바꿨어요'
+      )
+    );
+    expect(update.mock.calls).toEqual([['sku-2', { stockType: 'infinite' }]]);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await readOnce();
+  });
+
+  it('재고연동을 하나라도 못 바꾸면 결과 창에 이유를 보인다', async () => {
+    update.mockRejectedValueOnce(
+      new CustomError({ message: 'SKU not found', statusCode: 404 })
+    );
+    await start('필튜브', '속눈썹튜브');
+    await choose('옵션', '재고연동사용');
+
+    await screen.findByRole('dialog', { name: '재고연동사용' });
+    expect(screen.getByText('1개 완료')).toBeTruthy();
+    expect(
+      screen.getByText(/케이스 땅콩 브러쉬 · 필튜브 · 지워진 옵션이에요/)
+    ).toBeTruthy();
+    await readOnce();
+  });
+
+  it('재고연동을 바꾸는 동안 줄과 메뉴를 잠그고 화면을 떠나면 남은 옵션은 보내지 않는다', async () => {
+    let finish = () => {};
+    update.mockReturnValueOnce(
+      new Promise((resolve) => (finish = () => resolve(skuDetail())))
+    );
+    const { unmount } = await start('필튜브', '속눈썹튜브');
+    await choose('옵션', '재고연동미사용');
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+
+    expect(trigger('상품').disabled).toBe(true);
+    expect(trigger('옵션').disabled).toBe(true);
+    expect(
+      screen.getByRole('button', { name: '케이스 땅콩 브러쉬 조정' })
+    ).toHaveProperty('disabled', true);
+
+    unmount();
+    await act(async () => finish());
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['저장', '입고예정일을 저장했어요'],
+    ['날짜 지우기', '입고예정일을 지웠어요'],
+  ])('입고예정일을 %s 하면 알리고 목록을 한 번 읽는다', async (name, text) => {
+    load.mockResolvedValue(
+      stockPage([group({ skus: [sku({ variantIds: ['v1', 'v2'] })] })])
+    );
+    await start('필튜브');
+    await choose('상품', '입고예정일 설정');
+    fireEvent.change(await screen.findByLabelText('입고예정일'), {
+      target: { value: '2026-12-30' },
+    });
+    await press(name);
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith(text));
+    expect(put.mock.calls.map(([id]) => id)).toEqual(['v1', 'v2']);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await readOnce();
+  });
+
+  it('상품위치변경은 화면에 가려진 옵션까지 한 번에 옮기고 목록을 한 번 읽는다', async () => {
+    load.mockResolvedValue(stockPage([group({ skus: [sku()] })]));
+    jest
+      .mocked(stocksClient.getSkuWarehouseStock)
+      .mockImplementation(async (id) => ({
+        summary: null,
+        details: [
+          {
+            locationId: `loc-${id}`,
+            locationCode: id,
+            locationName: null,
+            stockState: 'ON_HAND',
+            quantity: 2,
+          },
+        ],
+      }));
+    jest.mocked(locationsClient.list).mockResolvedValue({
+      items: [locationRow('l-new', 'D-01')],
+      total: 1,
+      page: 1,
+      limit: 100,
+      totalPages: 1,
+      hasNext: false,
+      hasPrev: false,
+    });
+    await start('필튜브');
+    await choose('상품', '상품위치변경');
+    await screen.findByRole('dialog', { name: '상품위치변경' });
+    await screen.findByText('sku-2 현재 2개');
+    await userEvent.type(field('새 위치'), 'D-01');
+    await press('변경하기');
+
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith('옵션 2개의 위치를 바꿨어요')
+    );
+    expect(move).toHaveBeenCalledTimes(1);
+    expect(move.mock.calls[0][0]).toMatchObject({
+      warehouseId: W2,
+      lines: [{ skuId: 'sku-1' }, { skuId: 'sku-2' }],
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await readOnce();
+  });
+
+  it('상품의 옵션을 못 읽으면 창을 열지 않고 알린다', async () => {
+    members.mockRejectedValueOnce(new Error('끊김'));
+    await start('필튜브');
+    await choose('상품', '상품위치변경');
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('끊김'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('옵션을 읽는 사이 창고를 바꾸면 창을 열지 않는다', async () => {
+    const found = await members('g-1');
+    let finish = () => {};
+    members.mockReturnValueOnce(
+      new Promise((resolve) => (finish = () => resolve(found)))
+    );
+    await start('필튜브');
+    await choose('상품', '상품위치변경');
+    await userEvent.selectOptions(field('창고'), W3);
+    await waitFor(() => expect(lastQuery()?.warehouseId).toBe(W3));
+    await act(async () => finish());
+
+    await waitFor(() => expect(trigger('상품').disabled).toBe(false));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('옵션을 읽는 사이 창고를 바꿨다 돌아와도 창을 열지 않는다', async () => {
+    const found = await members('g-1');
+    let finish = () => {};
+    members.mockReturnValueOnce(
+      new Promise((resolve) => (finish = () => resolve(found)))
+    );
+    await start('필튜브');
+    await choose('상품', '상품위치변경');
+
+    for (const id of [W3, W2]) {
+      await userEvent.selectOptions(field('창고'), id);
+      await waitFor(() => expect(window.location.search).toContain(id));
+    }
+
+    await act(async () => finish());
+    await waitFor(() => expect(trigger('상품').disabled).toBe(false));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('그 사이 옵션이 다른 상품에 들어가 겹치면 창을 열지 않고 목록을 다시 읽는다', async () => {
+    load.mockResolvedValue(
+      stockPage([
+        group({ skus: [sku({ skuId: 'sku-2', skuName: '속눈썹튜브' })] }),
+        group({ groupId: null, groupName: '낱개 상품', skus: [sku()] }),
+      ])
+    );
+    await start('속눈썹튜브', '필튜브');
+    await choose('상품', '상품위치변경');
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        '그 사이 상품 구성이 바뀌었어요. 목록을 다시 불러올게요'
+      )
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await readOnce();
+  });
+
+  it('옵션삭제는 고른 옵션만 지우고 결과 창 없이 알리며 목록을 한 번 읽는다', async () => {
+    await start('속눈썹튜브');
+    await choose('옵션', '옵션삭제');
+
+    await screen.findByText('옵션 1개를 지울까요?');
+    expect(removeSku).not.toHaveBeenCalled();
+    await press('지우기');
+
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith('옵션 1개를 지웠어요')
+    );
+    expect(removeSku.mock.calls).toEqual([['sku-2']]);
+    expect(removeGroup).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await readOnce();
+  });
+
+  it('상품 삭제는 화면에 가려진 옵션까지 세어 묻고 지운다', async () => {
+    load.mockResolvedValue(stockPage([group({ skus: [sku()] })]));
+    members.mockResolvedValue({
+      groupId: 'g-1',
+      groupName: '케이스 땅콩 브러쉬',
+      totalMembers: 3,
+      members: ['sku-1', 'sku-2', 'sku-3'].map((id) => ({
+        id,
+        name: id,
+        code: id,
+      })),
+    });
+    await start('필튜브');
+    await choose('상품', '상품 삭제');
+
+    await screen.findByText('상품 1개(옵션 3개)를 지울까요?');
+    expect(removeSku).not.toHaveBeenCalled();
+    await press('지우기');
+
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        '상품 1개(옵션 3개)를 지웠어요'
+      )
+    );
+    expect(removeSku.mock.calls).toEqual([['sku-1'], ['sku-2'], ['sku-3']]);
+    expect(removeGroup.mock.calls).toEqual([['g-1']]);
+    await readOnce();
+  });
+
+  it('옵션을 못 지우면 결과 창에 우리말 이유를 보이고 상품은 남긴다', async () => {
+    const message = 'Cannot delete SKU sku-1: Has active stock of 3 units.';
+    removeSku.mockRejectedValueOnce(
+      new CustomError({
+        message,
+        statusCode: 409,
+        response: { code: 'CONFLICT', message },
+      })
+    );
+    await start('필튜브');
+    await choose('상품', '상품 삭제');
+    await screen.findByText('상품 1개(옵션 2개)를 지울까요?');
+    await press('지우기');
+
+    expect(
+      await screen.findByText(
+        '케이스 땅콩 브러쉬 · 필튜브 · 재고가 남아 있어요'
+      )
+    ).toBeTruthy();
+    expect(screen.getByText('1개 완료')).toBeTruthy();
+    expect(removeGroup).not.toHaveBeenCalled();
+    await readOnce();
+  });
+
+  it('상품의 옵션을 못 읽으면 확인 창을 띄우지 않고 우리말로 알린다', async () => {
+    const message = 'SKU group g-1 not found';
+    members.mockRejectedValueOnce(
+      new CustomError({
+        message,
+        statusCode: 404,
+        response: { code: 'NOT_FOUND', message },
+      })
+    );
+    await start('필튜브');
+    await choose('상품', '상품 삭제');
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        '그 사이 상품 구성이 바뀌었어요. 목록을 다시 불러올게요'
+      )
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(removeSku).not.toHaveBeenCalled();
+    await readOnce();
+  });
+
+  it.each(['상품위치변경', '상품 삭제'])(
+    '고른 옵션이 그 사이 상품에서 빠졌으면 %s 창을 열지 않고 목록을 다시 읽는다',
+    async (item) => {
+      members.mockResolvedValueOnce({
+        groupId: 'g-1',
+        groupName: '케이스 땅콩 브러쉬',
+        totalMembers: 1,
+        members: [{ id: 'sku-2', name: '속눈썹튜브', code: 'C-2' }],
+      });
+      await start('필튜브');
+      await choose('상품', item);
+
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith(
+          '그 사이 상품 구성이 바뀌었어요. 목록을 다시 불러올게요'
+        )
+      );
+      expect(screen.queryByRole('dialog')).toBeNull();
+      await readOnce();
+    }
+  );
+
+  it('지우기를 누른 뒤 상품 구성이 바뀐 것을 알면 창을 닫고 목록을 한 번 읽는다', async () => {
+    await start('필튜브');
+    await choose('상품', '상품 삭제');
+    await screen.findByText('상품 1개(옵션 2개)를 지울까요?');
+    members.mockResolvedValueOnce({
+      groupId: 'g-1',
+      groupName: '케이스 땅콩 브러쉬',
+      totalMembers: 1,
+      members: [{ id: 'sku-1', name: '필튜브', code: 'C-1' }],
+    });
+    await press('지우기');
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(removeSku).not.toHaveBeenCalled();
+    await readOnce();
+  });
+
+  it('확인 창을 읽는 동안 목록이 바뀌어도 연 때의 옵션만 지운다', async () => {
+    await start('필튜브', '속눈썹튜브');
+    await choose('옵션', '옵션삭제');
+    await screen.findByText('옵션 2개를 지울까요?');
+
+    load.mockResolvedValue(
+      stockPage([
+        group({ skus: [sku({ skuId: 'sku-9', skuName: '새 옵션' })] }),
+      ])
+    );
+    await act(() => client.invalidateQueries({ queryKey: ['stocks'] }));
+    await screen.findByText('새 옵션');
+    expect(screen.getByText('옵션 2개를 지울까요?')).toBeTruthy();
+    await press('지우기');
+
+    await waitFor(() => expect(removeSku).toHaveBeenCalledTimes(2));
+    expect(removeSku.mock.calls).toEqual([['sku-1'], ['sku-2']]);
+  });
+
+  it('저장 뒤 쪽이 당겨져도 결과 창은 남는다', async () => {
+    let total = 25;
+    load.mockImplementation(async (query) =>
+      stockPage(query?.page === 2 && total === 20 ? [] : [two], { total })
+    );
+    update.mockImplementationOnce(async () => {
+      total = 20;
+
+      throw new CustomError({ message: 'SKU not found', statusCode: 404 });
+    });
+    open(`?warehouseId=${W2}&page=2`);
+    await screen.findByText('필튜브');
+    await userEvent.click(box('필튜브 선택'));
+    await choose('옵션', '재고연동사용');
+
+    await waitFor(() => expect(lastQuery()?.page).toBe(1));
+    await screen.findByText('필튜브');
+    expect(screen.getByRole('dialog', { name: '재고연동사용' })).toBeTruthy();
+    expect(screen.getByText(/지워진 옵션이에요/)).toBeTruthy();
+  });
+
+  it('목록을 다시 읽는 중이거나 읽지 못하면 메뉴가 꺼진다', async () => {
+    await start('필튜브');
+    let fail = () => {};
+    load.mockReturnValueOnce(
+      new Promise(
+        (_resolve, reject) => (fail = () => reject(new Error('끊김')))
+      )
+    );
+    await press('검색');
+    expect(trigger('상품').disabled).toBe(true);
+    expect(trigger('옵션').disabled).toBe(true);
+
+    await act(async () => fail());
+    await screen.findByRole('alert');
+    expect(trigger('상품').disabled).toBe(true);
+    expect(trigger('옵션').disabled).toBe(true);
+  });
 });

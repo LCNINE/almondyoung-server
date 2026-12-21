@@ -1,11 +1,10 @@
-import { useSyncExternalStore } from 'react';
 import type {
   AdjustStockDto,
   SimpleInboundDto,
   WarehouseDto,
 } from '@/lib/types/dto/inventory';
+import { createPendingRequest, type Pending } from './pending-request';
 import { numberText } from './stock-row';
-import { maybeApplied, ResultUnknownError, StockError } from './stock-write';
 
 export type IoLine = { skuId: string; name: string; quantity: number };
 
@@ -18,41 +17,7 @@ export type IoRequest = {
   | { mode: 'out'; body: AdjustStockDto }
 );
 
-export type PendingIo = {
-  request: IoRequest;
-  sending: boolean;
-  unsure: boolean;
-};
-
-let pending: PendingIo | null = null;
-const listeners = new Set<() => void>();
-
-const askBeforeLeaving = (event: BeforeUnloadEvent) => event.preventDefault();
-
-function setPending(next: PendingIo | null) {
-  pending = next;
-
-  if (next) {
-    window.addEventListener('beforeunload', askBeforeLeaving);
-  } else {
-    window.removeEventListener('beforeunload', askBeforeLeaving);
-  }
-
-  listeners.forEach((listener) => listener());
-}
-
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-
-  return () => {
-    listeners.delete(listener);
-  };
-}
-
-export const getPendingIo = () => pending;
-
-export const usePendingIo = () =>
-  useSyncExternalStore(subscribe, getPendingIo, () => null);
+export type PendingIo = Pending<IoRequest>;
 
 export const ioName = (mode: IoRequest['mode']) =>
   mode === 'in' ? '입고' : '출고';
@@ -73,31 +38,11 @@ export function pendingIoText({ request, unsure }: PendingIo): string {
     : `${what}를 보내고 있어요`;
 }
 
-export async function sendIo(
-  request: IoRequest,
-  post: (request: IoRequest) => Promise<unknown>
-) {
-  if (pending && (pending.sending || pending.request !== request)) {
-    throw new StockError(pendingIoText(pending));
-  }
-
-  const unsure = pending?.unsure ?? false;
-
-  setPending({ request, sending: true, unsure });
-
-  try {
-    await post(request);
-  } catch (err) {
-    if (maybeApplied(err, unsure)) {
-      setPending({ request, sending: false, unsure: true });
-
-      throw new ResultUnknownError();
-    }
-
-    setPending(null);
-
-    throw err;
-  }
-
-  setPending(null);
-}
+export const {
+  get: getPendingIo,
+  usePending: usePendingIo,
+  send: sendIo,
+} = createPendingRequest<IoRequest>({
+  windowName: '입고·출고',
+  textOf: pendingIoText,
+});
