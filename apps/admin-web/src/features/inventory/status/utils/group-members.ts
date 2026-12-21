@@ -5,6 +5,7 @@ import type {
   StockSummaryGroupDto,
   StockSummaryGroupSkuDto,
 } from '@/lib/types/dto/inventory';
+import { StockError } from './stock-write';
 
 export type GroupOptions = {
   group: StockSummaryGroupDto;
@@ -14,8 +15,8 @@ export type GroupOptions = {
 export function useLoadGroupOptions() {
   const queryClient = useQueryClient();
 
-  return (groups: StockSummaryGroupDto[]): Promise<GroupOptions[]> =>
-    Promise.all(
+  return async (groups: StockSummaryGroupDto[]): Promise<GroupOptions[]> => {
+    const loaded = await Promise.all(
       groups.map(async (group) => {
         const { groupId, skus } = group;
 
@@ -43,4 +44,20 @@ export function useLoadGroupOptions() {
         };
       })
     );
+    const ids = loaded.flatMap(({ options }) =>
+      options.map(({ skuId }) => skuId)
+    );
+
+    if (new Set(ids).size !== ids.length) {
+      void queryClient.invalidateQueries({
+        queryKey: inventoryQueryKeys.stocks,
+      });
+
+      throw new StockError(
+        '그 사이 상품 구성이 바뀌었어요. 목록을 다시 불러올게요'
+      );
+    }
+
+    return loaded;
+  };
 }

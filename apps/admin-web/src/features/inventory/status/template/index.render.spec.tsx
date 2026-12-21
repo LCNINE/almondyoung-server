@@ -1762,6 +1762,65 @@ describe('선택된 상품·옵션 설정', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('옵션을 읽는 사이 창고를 바꿨다 돌아와도 창을 열지 않는다', async () => {
+    const found = await members('g-1');
+    let finish = () => {};
+    members.mockReturnValueOnce(
+      new Promise((resolve) => (finish = () => resolve(found)))
+    );
+    await start('필튜브');
+    await choose('상품', '상품위치변경');
+
+    for (const id of [W3, W2]) {
+      await userEvent.selectOptions(field('창고'), id);
+      await waitFor(() => expect(window.location.search).toContain(id));
+    }
+
+    await act(async () => finish());
+    await waitFor(() => expect(trigger('상품').disabled).toBe(false));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('그 사이 옵션이 다른 상품에 들어가 겹치면 창을 열지 않고 목록을 다시 읽는다', async () => {
+    load.mockResolvedValue(
+      stockPage([
+        group({ skus: [sku({ skuId: 'sku-2', skuName: '속눈썹튜브' })] }),
+        group({ groupId: null, groupName: '낱개 상품', skus: [sku()] }),
+      ])
+    );
+    await start('속눈썹튜브', '필튜브');
+    await choose('상품', '상품위치변경');
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        '그 사이 상품 구성이 바뀌었어요. 목록을 다시 불러올게요'
+      )
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await readOnce();
+  });
+
+  it('저장 뒤 쪽이 당겨져도 결과 창은 남는다', async () => {
+    let total = 25;
+    load.mockImplementation(async (query) =>
+      stockPage(query?.page === 2 && total === 20 ? [] : [two], { total })
+    );
+    update.mockImplementationOnce(async () => {
+      total = 20;
+
+      throw new CustomError({ message: 'SKU not found', statusCode: 404 });
+    });
+    open(`?warehouseId=${W2}&page=2`);
+    await screen.findByText('필튜브');
+    await userEvent.click(box('필튜브 선택'));
+    await choose('옵션', '재고연동사용');
+
+    await waitFor(() => expect(lastQuery()?.page).toBe(1));
+    await screen.findByText('필튜브');
+    expect(screen.getByRole('dialog', { name: '재고연동사용' })).toBeTruthy();
+    expect(screen.getByText(/지워진 옵션이에요/)).toBeTruthy();
+  });
+
   it('목록을 다시 읽는 중이거나 읽지 못하면 메뉴가 꺼진다', async () => {
     await start('필튜브');
     let fail = () => {};

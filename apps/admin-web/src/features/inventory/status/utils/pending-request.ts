@@ -3,8 +3,6 @@ import { maybeApplied, ResultUnknownError, StockError } from './stock-write';
 
 export type Pending<R> = { request: R; sending: boolean; unsure: boolean };
 
-const askBeforeLeaving = (event: BeforeUnloadEvent) => event.preventDefault();
-
 export function createPendingRequest<R>({
   windowName,
   textOf,
@@ -16,6 +14,7 @@ export function createPendingRequest<R>({
 }) {
   let pending: Pending<R> | null = null;
   const listeners = new Set<() => void>();
+  const askBeforeLeaving = (event: BeforeUnloadEvent) => event.preventDefault();
 
   const set = (next: Pending<R> | null) => {
     pending = next;

@@ -81,14 +81,13 @@ export default function InventoryStatusTemplate() {
   const linkSave = useStockSave('재고연동', useUpdateSku);
   const link = useStockLinkBatch();
   const loadGroupOptions = useLoadGroupOptions();
-  const latestKey = useRef(key);
-
-  latestKey.current = key;
+  const keyChanges = useRef(0);
 
   if (shownKey !== key) {
+    keyChanges.current += 1;
     setShownKey(key);
     setPicked(new Set());
-    setDialog(null);
+    setDialog((now) => (now?.kind === 'batch' ? now : null));
   }
 
   const groups = data?.data ?? [];
@@ -177,12 +176,14 @@ export default function InventoryStatusTemplate() {
   };
 
   const moveProducts = async () => {
+    const started = keyChanges.current;
+
     setPreparing(true);
 
     try {
       const loaded = await loadGroupOptions(pickedGroups(groups, picked));
 
-      if (latestKey.current !== key) return;
+      if (keyChanges.current !== started) return;
 
       setDialog({
         kind: 'move',
@@ -192,7 +193,7 @@ export default function InventoryStatusTemplate() {
         ),
       });
     } catch (err) {
-      if (latestKey.current === key) toast.error(stockErrorText(err));
+      if (keyChanges.current === started) toast.error(stockErrorText(err));
     } finally {
       setPreparing(false);
     }

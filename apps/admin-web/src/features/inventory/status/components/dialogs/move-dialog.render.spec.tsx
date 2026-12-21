@@ -315,6 +315,26 @@ it('확정 거절이면 옮긴 것으로 세지 않고 다음에는 새 키를 �
   expect(keys()[1]).not.toBe(keys()[0]);
 });
 
+it('쓰지 않는 선반이라 거절되면 건너뛴 옵션과 함께 알리고 새 키를 쓴다', async () => {
+  move.mockRejectedValueOnce(
+    refused(409, '도착 위치가 비활성이에요', 'MOVEMENT_DESTINATION_INACTIVE')
+  );
+  server.c = [];
+  await start([white, red]);
+  await save();
+
+  await waitFor(() =>
+    expect(onResult).toHaveBeenCalledWith({
+      done: 0,
+      failed: [{ name: '브러쉬 · 화이트', reason: '도착 위치가 비활성이에요' }],
+      skipped: [{ name: '브러쉬 · 레드', reason: '옮길 재고가 없어요' }],
+    })
+  );
+  await save();
+  await waitFor(() => expect(move).toHaveBeenCalledTimes(2));
+  expect(keys()[1]).not.toBe(keys()[0]);
+});
+
 it('잠금 다툼이면 창에 이유를 보이고 다시 누르면 같은 키로 보낸다', async () => {
   move.mockRejectedValueOnce(refused(409, '잠시 뒤 다시 해 주세요'));
   await start();
@@ -371,15 +391,16 @@ describe('결과를 모르면', () => {
   });
 
   it.each([
-    [400, 'insufficient quantity at from location'],
-    [403, '권한 없음'],
-    [409, '처리 중'],
-    [500, '서버 오류'],
+    [400, 'insufficient quantity at from location', ''],
+    [403, '권한 없음', ''],
+    [409, '처리 중', ''],
+    [409, '도착 위치가 비활성이에요', 'MOVEMENT_DESTINATION_INACTIVE'],
+    [500, '서버 오류', ''],
   ])(
     '다시 확인이 %s 로 거절돼도 새 키를 만들지 않는다',
-    async (status, text) => {
+    async (status, text, code) => {
       await unsure();
-      move.mockRejectedValueOnce(refused(status, text));
+      move.mockRejectedValueOnce(refused(status, text, code));
       await recheck();
       await waitFor(() => expect(move).toHaveBeenCalledTimes(2));
       await waitFor(() => expect(button('다시 확인').disabled).toBe(false));

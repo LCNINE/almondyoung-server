@@ -293,7 +293,7 @@ export function MoveDialog({
       } catch (err) {
         throw new StockError(
           keyRejected(err)
-            ? `${moveErrorText(err)}. 앞 요청이 늦게 반영될 수 있어요. 새로 옮기려면 화면을 새로고침해 재고를 확인해 주세요`
+            ? `${moveErrorText(err).replace(/\.$/, '')}. 앞 요청이 늦게 반영될 수 있어요. 새로 옮기려면 화면을 새로고침해 재고를 확인해 주세요`
             : '아직 확인하지 못했어요. 잠시 뒤 다시 확인을 눌러 주세요'
         );
       }
