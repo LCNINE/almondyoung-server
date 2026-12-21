@@ -25,7 +25,7 @@ import type {
   WarehouseDto,
 } from '@/lib/types/dto/inventory';
 import { cn } from '@/lib/utils/ui';
-import { useStockSave } from '../../hooks/use-stock-save';
+import { useStockSave, type Progress } from '../../hooks/use-stock-save';
 import {
   getPendingIo,
   ioName,
@@ -37,6 +37,7 @@ import {
   type IoLine,
   type IoRequest,
 } from '../../utils/pending-io';
+import { recentIoTexts } from '../../utils/recent-io';
 import { dayText, numberText } from '../../utils/stock-row';
 import {
   isQuantityText,
@@ -85,6 +86,7 @@ export function IoDialog({
   } = useStockSave(`${warehouse.name} 상품 ${io}`);
   const retry = useRetryKeys();
   const saved = useRef<IoLine[]>([]);
+  const ownKeys = useRef<string[]>([]);
   const pending = usePendingIo();
   const [tab, setTab] = useState<'each' | 'code'>('each');
   const [skus, setSkus] = useState(group.skus);
@@ -93,6 +95,9 @@ export function IoDialog({
   const [codeQuantity, setCodeQuantity] = useState('1');
   const [code, setCode] = useState('');
   const [message, setMessage] = useState('');
+  const [ask, setAsk] = useState<{ texts: string[]; go: () => void } | null>(
+    null
+  );
 
   const allowed = canRun(mode === 'in' ? useSimpleInbound : useAdjustStock);
 
@@ -131,6 +136,7 @@ export function IoDialog({
   const send = async (request: IoRequest) => {
     assertOpen();
     await sendIo(request, post);
+    ownKeys.current.push(request.key);
     retry.done(request.body);
     applied(request.lines);
   };
@@ -193,6 +199,21 @@ export function IoDialog({
     });
   };
 
+  const asked = async (lines: IoLine[], go: () => void) => {
+    const texts = await recentIoTexts(lines, {
+      mode,
+      warehouseId: warehouse.id,
+      ownKeys: ownKeys.current,
+    });
+
+    if (texts.length === 0) return false;
+
+    assertOpen();
+    setAsk({ texts, go });
+
+    return true;
+  };
+
   const recheck = () => {
     const unsure = getPendingIo();
 
@@ -231,8 +252,45 @@ export function IoDialog({
     });
   };
 
+  const saveLines = (lines: IoLine[], sure: boolean) => {
+    setAsk(null);
+    void run(async (progress) => {
+      progress.current = lineText(lines);
+
+      if (!sure && (await asked(lines, () => saveLines(lines, true)))) return;
+
+      if (mode === 'in') {
+        await receive(lines);
+        progress.done.push(lineText(lines));
+      } else {
+        if (lines.length > 1) {
+          for (const line of lines) await shipBody(line);
+        }
+
+        for (const [index, line] of lines.entries()) {
+          progress.current = lineText(lines.slice(index));
+          await ship(line);
+          progress.done.push(lineText([line]));
+        }
+      }
+
+      complete(() => onDone(`${lineText(saved.current)} ${io}했어요`));
+    });
+  };
+
+  const saveScanned = async (line: IoLine, progress: Progress) => {
+    if (mode === 'in') {
+      await receive([line]);
+    } else {
+      await ship(line);
+    }
+
+    progress.done.push(lineText([line]));
+    complete(() => setMessage(`${lineText([line])} ${io}했어요`));
+  };
+
   const saveEach = () => {
-    if (waiting) return;
+    if (waiting || ask) return;
 
     const problem = quantityProblem(
       skus.map(({ skuId }) => quantities[skuId] ?? '')
@@ -259,26 +317,7 @@ export function IoDialog({
     }
 
     setMessage('');
-    void run(async (progress) => {
-      progress.current = lineText(lines);
-
-      if (mode === 'in') {
-        await receive(lines);
-        progress.done.push(lineText(lines));
-      } else {
-        if (lines.length > 1) {
-          for (const line of lines) await shipBody(line);
-        }
-
-        for (const [index, line] of lines.entries()) {
-          progress.current = lineText(lines.slice(index));
-          await ship(line);
-          progress.done.push(lineText([line]));
-        }
-      }
-
-      complete(() => onDone(`${lineText(saved.current)} ${io}했어요`));
-    });
+    saveLines(lines, false);
   };
 
   const scan = () => {
@@ -291,6 +330,12 @@ export function IoDialog({
 
     if (scanned && isRunning()) {
       setError(`앞 바코드를 처리하는 중이에요. ${scanned} 를 다시 찍어 주세요`);
+
+      return;
+    }
+
+    if (scanned && ask) {
+      setError(`위 물음에 먼저 답해 주세요. ${scanned} 를 다시 찍어 주세요`);
 
       return;
     }
@@ -328,14 +373,17 @@ export function IoDialog({
 
       progress.current = lineText([line]);
 
-      if (mode === 'in') {
-        await receive([line]);
-      } else {
-        await ship(line);
-      }
+      const go = () => {
+        setAsk(null);
+        void run(async (progress) => {
+          progress.current = lineText([line]);
+          await saveScanned(line, progress);
+        });
+      };
 
-      progress.done.push(lineText([line]));
-      complete(() => setMessage(`${lineText([line])} ${io}했어요`));
+      if (await asked([line], go)) return;
+
+      await saveScanned(line, progress);
     });
   };
 
@@ -365,6 +413,7 @@ export function IoDialog({
       disabled={busy}
       onClick={() => {
         setTab(value);
+        setAsk(null);
         setError('');
         setMessage('');
       }}
@@ -384,7 +433,9 @@ export function IoDialog({
           <button
             type="button"
             className={LIST_BUTTON_PRIMARY}
-            disabled={locked || !allowed || (tab === 'code' && !code.trim())}
+            disabled={
+              locked || !!ask || !allowed || (tab === 'code' && !code.trim())
+            }
             onClick={submit}
           >
             {io}하기
@@ -433,6 +484,42 @@ export function IoDialog({
         </div>
       )}
 
+      {ask && (
+        <div role="alert">
+          <Notice tone="info">
+            {ask.texts.map((text, index) => (
+              <NoticeLine key={index}>
+                {index < ask.texts.length - 1
+                  ? text
+                  : `${text} 또 ${io}할까요?`}
+              </NoticeLine>
+            ))}
+            <li className="flex gap-1 pt-2">
+              <button
+                type="button"
+                className={LIST_SMALL}
+                onClick={ask.go}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') event.preventDefault();
+                }}
+              >
+                또 {io}
+              </button>
+              <button
+                type="button"
+                className={LIST_SMALL}
+                onClick={() => {
+                  setAsk(null);
+                  setError('');
+                }}
+              >
+                취소
+              </button>
+            </li>
+          </Notice>
+        </div>
+      )}
+
       <table className={LIST_FORM_TABLE}>
         <tbody>
           <tr>
@@ -451,7 +538,10 @@ export function IoDialog({
                 maxLength={MEMO_MAX}
                 value={memo}
                 disabled={locked}
-                onChange={(event) => setMemo(event.target.value)}
+                onChange={(event) => {
+                  setMemo(event.target.value);
+                  setAsk(null);
+                }}
               />
             </td>
           </tr>
@@ -467,7 +557,10 @@ export function IoDialog({
                     aria-invalid={!isQuantityText(codeQuantity)}
                     value={codeQuantity}
                     disabled={locked}
-                    onChange={(event) => setCodeQuantity(event.target.value)}
+                    onChange={(event) => {
+                      setCodeQuantity(event.target.value);
+                      setAsk(null);
+                    }}
                     onKeyDown={enter}
                   />
                   찍을 때마다 이 수량만큼 {io}돼요
@@ -540,6 +633,7 @@ export function IoDialog({
                         onChange={(event) => {
                           const next = event.target.value;
 
+                          setAsk(null);
                           setQuantities((prev) => ({
                             ...prev,
                             [sku.skuId]: next,

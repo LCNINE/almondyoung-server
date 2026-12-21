@@ -8,7 +8,7 @@ import {
   stockErrorText,
 } from '../utils/stock-write';
 
-type Progress = { label: string; done: string[]; current: string };
+export type Progress = { label: string; done: string[]; current: string };
 
 export function useStockSave(label: string) {
   const queryClient = useQueryClient();

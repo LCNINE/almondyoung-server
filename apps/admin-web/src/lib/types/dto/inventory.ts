@@ -702,6 +702,7 @@ export interface StockHistoryDto {
   reversalOfEventId?: string | null;
   voidedByEventId?: string | null;
   reason?: string | null;
+  idempotencyKey?: string | null;
 }
 
 export interface SkuResponseDto {
