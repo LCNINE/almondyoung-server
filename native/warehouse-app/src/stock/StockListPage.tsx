@@ -950,9 +950,11 @@ export function StockListPage({
       <div className="tools" onKeyDown={closeMenuKey}>
         {totals ? (
           <>
-            <span className="picked">
-              {`재고금액합계(원가*수량) : ${(data?.summary.totalCostAmount ?? 0).toLocaleString('ko-KR')}원`}
-            </span>
+            {data && data.summary.totalCostAmount !== null && (
+              <span className="picked">
+                {`재고금액합계(원가*수량) : ${data.summary.totalCostAmount.toLocaleString('ko-KR')}원`}
+              </span>
+            )}
             <span className="picked">
               {`재고수량합계 : ${(data?.summary.totalQuantity ?? 0).toLocaleString('ko-KR')}개`}
             </span>
