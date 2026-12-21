@@ -17,8 +17,11 @@ export function screenMessage(error: unknown): string | null {
   // 403 은 공용 권한 안내가 처리한다.
   if (status === 403) return null;
   if (status === 400 && isCustomError(error)) return error.message;
+  // 422·502 는 글로 물을 때(ai 앱)만 난다.
+  if (status === 422) return 'AI 가 이 질문을 처리하지 않았습니다';
   if (status === 429)
     return '다른 질문을 계산하고 있습니다. 잠시 뒤 다시 눌러 주세요';
+  if (status === 502) return '질문을 읽지 못했습니다. 잠시 뒤 다시 물어 주세요';
   if (status === 503 && serverText(error) === SERVER_OFF)
     return '고객 장부 질의가 꺼져 있습니다';
   return '답을 가져오지 못했습니다';

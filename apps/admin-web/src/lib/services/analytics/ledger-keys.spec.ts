@@ -19,6 +19,14 @@ describe('ledgerQueryKeys', () => {
     );
   });
 
+  it('최근 질문은 예시와 다른 키이고 장부 키 아래에 있다 — 장부 전체 무효화에 함께 걸린다', () => {
+    expect(ledgerQueryKeys.recent()).not.toEqual(ledgerQueryKeys.examples());
+    expect(ledgerQueryKeys.recent().slice(0, 2)).toEqual(
+      ledgerQueryKeys.examples().slice(0, 2)
+    );
+    expect(ledgerQueryKeys.recent()).not.toContain(undefined);
+  });
+
   it('같은 인자는 같은 키, 질문·단위·고객·기간이 다르면 다른 키다', () => {
     expect(ledgerQueryKeys.run('a', 'y', null)).toEqual(
       ledgerQueryKeys.run('a', 'y', null)

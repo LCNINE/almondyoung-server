@@ -83,12 +83,25 @@ export interface LedgerCell {
   items: { name: string; amount: number; qty: number }[];
 }
 
+/** 내 질문 기록 중 시험 실행을 통과한 것 — 새것부터 20개까지. */
+export interface LedgerQueryItem {
+  id: string;
+  question: string;
+  spec: LedgerSpecView;
+  createdAt: string;
+}
+
 const BASE = `${ANALYTICS_SERVICE_BASE_URL}/ledger`;
 
 /** 전부 조회다 — 명세가 커서 POST 로 보낼 뿐이다. */
 export const ledgerApi = {
   examples: async (): Promise<LedgerExample[]> => {
     const response = await client.get<LedgerExample[]>(`${BASE}/examples`);
+    return response.data;
+  },
+
+  recent: async (): Promise<LedgerQueryItem[]> => {
+    const response = await client.get<LedgerQueryItem[]>(`${BASE}/queries`);
     return response.data;
   },
 

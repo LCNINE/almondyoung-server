@@ -1,6 +1,8 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { askLedger } from '@/features/customer-ledger/lib/ask-flow';
+import { ledgerAskApi } from '@/lib/api/domains/ai/ledger-ask';
 import {
   ledgerApi,
   type LedgerBin,
@@ -8,6 +10,7 @@ import {
   type LedgerResult,
   type LedgerZoom,
 } from '@/lib/api/domains/analytics/ledger';
+import type { PermissionRequirement } from '@/lib/auth/mutation-permission';
 import { ledgerQueryKeys } from './ledger-keys';
 
 const STALE_MS = 5 * 60 * 1000;
@@ -30,6 +33,41 @@ export function useLedgerExamples() {
     staleTime: STALE_MS,
   });
 }
+
+/** 내가 글로 물어 통과한 질문 — 예시와 같은 모양으로 바꿔 화면이 같은 길로 답을 그린다. */
+export function useLedgerRecent() {
+  return useQuery({
+    queryKey: ledgerQueryKeys.recent(),
+    queryFn: async (): Promise<LedgerExample[]> =>
+      (await ledgerApi.recent()).map(({ id, question, spec }) => ({
+        id,
+        question,
+        spec,
+      })),
+    staleTime: STALE_MS,
+  });
+}
+
+/**
+ * 글로 묻는다. 틀린 명세의 다시 묻기는 askLedger 가 한 번만 한다 — 여기서 또 재시도하면 AI 를 더 부른다.
+ * 통과한 질문은 최근 질문에 새로 들어가므로 그 목록을 다시 읽는다.
+ */
+export function useLedgerAsk() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (question: string) => askLedger(ledgerAskApi.ask, question),
+    onSuccess: (outcome) => {
+      if (outcome.kind === 'ok')
+        void queryClient.invalidateQueries({
+          queryKey: ledgerQueryKeys.recent(),
+        });
+    },
+    retry: false,
+  });
+}
+useLedgerAsk.permission = [
+  'analytics.ledger.read',
+] as const satisfies PermissionRequirement;
 
 /** 한 번에 하나만 도는 서버라 다시 시도하거나 창을 오갈 때 다시 묻지 않는다. */
 export function useLedgerRun(

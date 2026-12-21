@@ -37,6 +37,18 @@ describe('screenMessage', () => {
     expect(screenMessage(error(503))).toBe('답을 가져오지 못했습니다');
   });
 
+  it('422 는 AI 가 질문을 처리하지 않았다는 뜻이다', () => {
+    expect(screenMessage(error(422))).toBe(
+      'AI 가 이 질문을 처리하지 않았습니다'
+    );
+  });
+
+  it('502 는 질문을 읽지 못했다는 뜻이다 — AI 나 장부 서버가 답하지 않았다', () => {
+    expect(screenMessage(error(502))).toBe(
+      '질문을 읽지 못했습니다. 잠시 뒤 다시 물어 주세요'
+    );
+  });
+
   it('403 은 공용 권한 안내가 처리한다', () => {
     expect(screenMessage(error(403))).toBeNull();
   });
