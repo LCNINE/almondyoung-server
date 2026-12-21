@@ -22,6 +22,7 @@ import {
 import { useWarehouse } from '../app/warehouse-context';
 import { useWarehouses } from '../domains/warehouse/useWarehouses';
 import { workSummary } from '../core/operations/pendingWork';
+import { ApiError } from '../core/data/httpClient';
 import { StockError, stockErrorText, useRetryKeys } from './api';
 import {
   patchQueueCopies,
@@ -48,8 +49,12 @@ const COPIES_TEXT = `매수는 1~${LABEL_MAX_COPIES}장으로 넣어 주세요`;
 export const QUEUE_LOAD_FAILED = '인쇄대기 목록을 불러오지 못했어요';
 export const RECEIVED_PRINT_AGAIN =
   '입고는 끝났어요. 목록을 다시 확인하고 인쇄를 다시 눌러 주세요';
-export const PRINTED_NOT_REMOVED =
-  '바코드는 인쇄됐는데 목록에서 빼지 못했어요. 인쇄한 줄은 직접 지워 주세요';
+export const printedNotRemoved = (
+  items: { productName: string; optionName: string; copies: number }[]
+) =>
+  `바코드는 인쇄됐는데 목록에서 빼지 못했어요. 아래 줄의 매수를 인쇄한 장수만큼 줄여 주세요. ${items
+    .map((i) => `${i.productName} · ${i.optionName} ${count(i.copies)}장`)
+    .join(', ')}`;
 const overTotal = (sheets: number) =>
   `한 번에 ${count(LABEL_MAX_TOTAL)}장까지 인쇄할 수 있어요. 지금 ${count(sheets)}장이에요`;
 
@@ -104,6 +109,7 @@ export function LabelQueueWindow({
     '고른 창고';
   const pending = working || busy;
   const locked = pending || saving;
+  const stale = queue.isError;
 
   const say = (text: string) => {
     setMsg(text);
@@ -218,23 +224,43 @@ export function LabelQueueWindow({
     if (!target) throw new StockError('입고할 창고를 골라 주세요');
 
     const body = { ids: toReceive.map((l) => l.id), warehouseId: target };
-    const res = await receive.mutateAsync({
-      ...body,
-      idempotencyKey: retry.keyFor(body),
-      summary: workSummary(
-        toReceive.map((l) => ({
-          name: `${l.productName} ${l.optionName}`,
-          quantity: l.copies,
-        }))
-      ),
-    });
-    retry.done(body);
 
-    return res;
+    try {
+      const res = await receive.mutateAsync({
+        ...body,
+        idempotencyKey: retry.keyFor(body),
+        summary: workSummary(
+          toReceive.map((l) => ({
+            name: `${l.productName} ${l.optionName}`,
+            quantity: l.copies,
+          }))
+        ),
+      });
+      retry.done(body);
+
+      return res;
+    } catch (err) {
+      if (err instanceof ApiError && err.outcome === 'rejected')
+        retry.done(body);
+
+      throw err;
+    }
   };
 
-  const printItems = async (items: PrintItem[]) => {
-    if (!items.length) return fail('인쇄할 줄이 없어요');
+  const printItems = async (all: PrintItem[]): Promise<boolean> => {
+    const items = all.filter((i) => !i.line.deleted);
+    const total = items.reduce((t, i) => t + i.copies, 0);
+
+    if (!items.length) {
+      fail('인쇄할 줄이 없어요');
+
+      return false;
+    }
+    if (total > LABEL_MAX_TOTAL) {
+      fail(overTotal(total));
+
+      return false;
+    }
 
     const result = await run(() =>
       fetchSkuLabels(api, {
@@ -243,10 +269,13 @@ export function LabelQueueWindow({
       })
     );
 
-    if (result.kind === 'no-printer') return fail(NO_LABEL_PRINTER_MESSAGE);
-    if (result.kind === 'printer-error') return fail(PRINTER_FAILURE_MESSAGE);
-    if (result.kind === 'nothing') return fail('찍을 라벨이 없어요');
-    if (result.kind === 'ignored') return;
+    if (result.kind !== 'sent') {
+      if (result.kind === 'no-printer') fail(NO_LABEL_PRINTER_MESSAGE);
+      if (result.kind === 'printer-error') fail(PRINTER_FAILURE_MESSAGE);
+      if (result.kind === 'nothing') fail('찍을 라벨이 없어요');
+
+      return false;
+    }
 
     const skipped = new Set(result.skipped.map((s) => s.ref));
     const done = items.filter((i) => !skipped.has(i.line.skuId));
@@ -259,7 +288,17 @@ export function LabelQueueWindow({
           done.map((i) => ({ id: i.line.id, copies: i.copies }))
         );
     } catch {
-      return fail(PRINTED_NOT_REMOVED);
+      fail(
+        printedNotRemoved(
+          done.map((i) => ({
+            productName: i.line.productName,
+            optionName: i.line.optionName,
+            copies: i.copies,
+          }))
+        )
+      );
+
+      return false;
     }
 
     say(
@@ -267,57 +306,104 @@ export function LabelQueueWindow({
         ? `바코드 ${count(result.labels)}장을 인쇄했어요. 바코드를 못 그린 ${count(items.length - done.length)}줄은 남겨 뒀어요`
         : `바코드 ${count(result.labels)}장을 인쇄했어요`
     );
+
+    return true;
   };
 
   const asItems = (list: LabelQueueLine[]) =>
     list.map((line) => ({ line, copies: line.copies }));
 
   const startPrint = () => {
-    if (!printable.length || locked) return;
+    if (!printable.length || locked || stale) return;
     if (sheets > LABEL_MAX_TOTAL) return fail(overTotal(sheets));
     if (unreceived.length) return setAsking(true);
 
-    void guard(() => printItems(asItems(printable)));
+    void guard(async () => {
+      await printItems(asItems(printable));
+    });
   };
 
   const printWithoutReceive = () => {
     setAsking(false);
-    void guard(() => printItems(asItems(printable)));
+
+    if (sheets > LABEL_MAX_TOTAL) return fail(overTotal(sheets));
+
+    void guard(async () => {
+      await printItems(asItems(printable));
+    });
   };
 
   const receiveThenPrint = () => {
+    setAsking(false);
+
+    if (sheets > LABEL_MAX_TOTAL) return fail(overTotal(sheets));
+
+    const toReceive = unreceived;
+    const already = printable.filter((l) => l.received);
     const want = new Map<string, number>();
 
     for (const line of printable)
       want.set(line.skuId, (want.get(line.skuId) ?? 0) + line.copies);
 
-    const toReceive = unreceived;
-    setAsking(false);
-
     void guard(async () => {
       const res = await receiveLines(toReceive);
       const fresh = await queue.refetch();
-      const now = fresh.isError ? null : fresh.data;
-      const items: PrintItem[] = [];
 
-      for (const [skuId, copies] of want) {
-        const line = now?.find((l) => l.skuId === skuId && l.received);
-
-        if (line) items.push({ line, copies: Math.min(copies, line.copies) });
-      }
-
-      const missing =
-        !now ||
-        items.length !== want.size ||
-        res.lineIds.some((id) => !now.some((l) => l.id === id));
-
-      if (missing) {
+      if (fresh.isError || !fresh.data) {
         setPicked(new Set());
 
         return fail(RECEIVED_PRINT_AGAIN);
       }
 
-      await printItems(items);
+      const now = fresh.data;
+      const returned = now.filter((l) => res.lineIds.includes(l.id));
+      const receiving = new Set(toReceive.map((l) => l.skuId));
+      const handled = new Set<string>();
+      const items: PrintItem[] = [];
+      let uncovered = false;
+
+      const keep = (chosenLine: LabelQueueLine) => {
+        const line = now.find((l) => l.id === chosenLine.id);
+
+        if (line)
+          items.push({
+            line,
+            copies: Math.min(chosenLine.copies, line.copies),
+          });
+        else uncovered = true;
+      };
+
+      for (const chosenLine of printable) {
+        const { skuId } = chosenLine;
+
+        if (!receiving.has(skuId)) {
+          keep(chosenLine);
+          continue;
+        }
+        if (handled.has(skuId)) continue;
+
+        handled.add(skuId);
+        const line = returned.find((l) => l.skuId === skuId);
+
+        if (line) {
+          items.push({
+            line,
+            copies: Math.min(want.get(skuId) ?? 0, line.copies),
+          });
+          continue;
+        }
+
+        uncovered = true;
+        already.filter((l) => l.skuId === skuId).forEach(keep);
+      }
+
+      setPicked(new Set());
+
+      if (!items.length) return fail(RECEIVED_PRINT_AGAIN);
+
+      const printed = await printItems(items);
+
+      if (printed && uncovered) setError(RECEIVED_PRINT_AGAIN);
     });
   };
 
@@ -335,7 +421,7 @@ export function LabelQueueWindow({
     });
 
   const close = () => {
-    if (!pending) onClose();
+    if (!locked) onClose();
   };
 
   return (
@@ -353,7 +439,7 @@ export function LabelQueueWindow({
           <button
             type="button"
             className="btn"
-            disabled={pending}
+            disabled={locked}
             onClick={close}
           >
             닫기
@@ -380,7 +466,7 @@ export function LabelQueueWindow({
           <button
             type="button"
             className="btn dark"
-            disabled={!printable.length || locked}
+            disabled={!printable.length || locked || stale}
             onClick={startPrint}
           >
             {`선택한 ${count(printable.length)}줄 인쇄 · ${count(sheets)}장`}
@@ -390,9 +476,21 @@ export function LabelQueueWindow({
           인쇄하면 인쇄한 줄은 목록에서 지워져요. 다시 뽑으려면 다시 넣어
           주세요.
         </div>
-        {queue.isError && (
-          <div className="errline" role="alert">
+        {stale && (
+          <div
+            className="errline"
+            role="alert"
+            style={{ display: 'flex', alignItems: 'center', gap: 8 }}
+          >
             {QUEUE_LOAD_FAILED}
+            <button
+              type="button"
+              className="btn sm"
+              disabled={queue.isFetching}
+              onClick={() => void queue.refetch()}
+            >
+              다시 불러오기
+            </button>
           </div>
         )}
         {msg && (
