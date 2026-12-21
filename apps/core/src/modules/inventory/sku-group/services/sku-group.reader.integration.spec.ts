@@ -58,4 +58,31 @@ describeIfDb('sku group members (DB integration, rollback-only)', () => {
       expect(result.members.map((m) => m.id)).toEqual([kept.id]);
     });
   });
+
+  it('counts only undeleted members', async () => {
+    await inRollbackTx(async (tx) => {
+      const [holder] = await tx
+        .insert(wmsTables.holders)
+        .values({ name: `count-holder-${randomUUID()}` })
+        .returning();
+      const [group] = await tx.insert(wmsTables.skuGroups).values({ name: 'count', code: randomUUID() }).returning();
+      await tx.insert(wmsTables.skus).values([
+        { name: 'kept', code: randomUUID(), holderId: holder.id, groupId: group.id },
+        {
+          name: 'gone',
+          code: randomUUID(),
+          holderId: holder.id,
+          groupId: group.id,
+          isDeleted: true,
+          deletedAt: new Date(),
+        },
+      ]);
+
+      const detail = await reader.getById(group.id, tx);
+      const listed = (await reader.list(tx)).find((g) => g.id === group.id);
+
+      expect(detail.memberCount).toBe(1);
+      expect(listed?.memberCount).toBe(1);
+    });
+  });
 });
