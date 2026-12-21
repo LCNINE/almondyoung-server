@@ -26,6 +26,7 @@ import { toStockQuery, type StockListState } from '../../utils/stock-query';
 import { dayText } from '../../utils/stock-row';
 
 const EXPORT_LIMIT = 100;
+const PERMISSION_WAIT_MS = 5000;
 
 export function ExportMenu({
   state,
@@ -45,6 +46,7 @@ export function ExportMenu({
   const queryClient = useQueryClient();
   const alive = useRef(true);
   const running = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const costAllowed = useRef(canViewCost);
 
   costAllowed.current = canViewCost;
@@ -54,6 +56,7 @@ export function ExportMenu({
 
     return () => {
       alive.current = false;
+      clearTimeout(timer.current);
     };
   }, []);
 
@@ -63,16 +66,26 @@ export function ExportMenu({
     if (!wanted) return false;
 
     try {
-      const mine = await queryClient.fetchQuery({
-        queryKey: authQueryKeys.myPermissions(),
-        queryFn: () => userApi.getMyPermissions(),
-        staleTime: 0,
-        retry: false,
-      });
+      const mine = await Promise.race([
+        userApi.getMyPermissions(),
+        new Promise<null>((resolve) => {
+          timer.current = setTimeout(() => resolve(null), PERMISSION_WAIT_MS);
+        }),
+      ]);
 
-      return mine.permissions.has('inventory.cost.read');
+      if (!mine) return false;
+
+      const allowed = mine.permissions.has('inventory.cost.read');
+
+      if (!allowed) {
+        queryClient.setQueryData(authQueryKeys.myPermissions(), mine);
+      }
+
+      return allowed;
     } catch {
       return false;
+    } finally {
+      clearTimeout(timer.current);
     }
   };
   const today = () => dayText(new Date().toISOString());

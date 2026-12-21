@@ -7,6 +7,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { toast } from 'sonner';
 import { userApi } from '@/lib/api/domains/users';
+import { authQueryKeys } from '@/lib/services/auth';
 import type { MyPermissions } from '@/lib/auth/my-permissions';
 import { stocksClient } from '@/lib/api/domains/inventory/stocks.client';
 import type { StockSummaryByGroupResponseDto } from '@/lib/types/dto/inventory';
@@ -453,6 +454,85 @@ describe('ExportMenu 저장 직전 권한', () => {
     await act(async () => release(permissions(['inventory.cost.read'])));
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
     expect(mine).toHaveBeenCalledTimes(1);
+  });
+
+  it('이미 진행 중인 옛 권한 조회가 있어도 새 요청의 결과로 원가를 뺀다', async () => {
+    mine.mockResolvedValue(permissions([]));
+    renderMenu(pickedWithCost);
+    void client.fetchQuery({
+      queryKey: authQueryKeys.myPermissions(),
+      queryFn: () => new Promise<MyPermissions>(() => undefined),
+    });
+    await choose('선택항목 다운로드');
+
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(mine).toHaveBeenCalledTimes(1);
+    expect(keys()).not.toContain('원가');
+  });
+
+  it('권한 없음으로 읽히면 화면의 권한 캐시도 따라간다', async () => {
+    mine.mockResolvedValue(permissions([]));
+    renderMenu(pickedWithCost);
+    await choose('선택항목 다운로드');
+
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(
+      client
+        .getQueryData<MyPermissions>(authQueryKeys.myPermissions())
+        ?.permissions.has('inventory.cost.read')
+    ).toBe(false);
+  });
+
+  it('응답이 안 오면 5초 뒤 원가 없이 한 번 저장하고 버튼이 다시 켜진다', async () => {
+    jest.useFakeTimers();
+
+    try {
+      const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+
+      mine.mockImplementation(() => new Promise(() => undefined));
+      renderMenu(pickedWithCost);
+      await user.click(screen.getByRole('button', { name: /엑셀다운로드/ }));
+      await user.click(
+        screen.getByRole('menuitem', { name: '선택항목 다운로드' })
+      );
+
+      expect(save).not.toHaveBeenCalled();
+
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(5000);
+      });
+
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(keys()).not.toContain('원가');
+      expect(
+        screen.getByRole<HTMLButtonElement>('button', { name: /엑셀다운로드/ })
+          .disabled
+      ).toBe(false);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('화면을 떠나면 대기 타이머가 남지 않는다', async () => {
+    jest.useFakeTimers();
+
+    try {
+      const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+
+      mine.mockImplementation(() => new Promise(() => undefined));
+
+      const view = renderMenu(pickedWithCost);
+
+      await user.click(screen.getByRole('button', { name: /엑셀다운로드/ }));
+      await user.click(
+        screen.getByRole('menuitem', { name: '선택항목 다운로드' })
+      );
+      view.unmount();
+
+      expect(jest.getTimerCount()).toBe(0);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('읽는 동안 화면을 떠나면 저장하지 않는다', async () => {
