@@ -1,6 +1,6 @@
 'use client';
 
-import { ReactNode } from 'react';
+import { ReactNode, useEffect, useState } from 'react';
 import { Container } from '@/components/admin-ui-experimental/common/container';
 import { Header } from '@/components/admin-ui-experimental/common/header';
 import { Spinner } from '@/components/ui/spinner';
@@ -50,6 +50,13 @@ export function FulfillmentDetail({
 }) {
   const { can, canRun } = usePermissionCheck();
   const { data, isLoading } = useFulfillmentOrder(id);
+  const [requestedTab, setRequestedTab] = useState(
+    shipmentId ? 'shipment' : 'inventory'
+  );
+
+  useEffect(() => {
+    setRequestedTab(shipmentId ? 'shipment' : 'inventory');
+  }, [shipmentId]);
 
   if (isLoading) {
     return (
@@ -72,8 +79,11 @@ export function FulfillmentDetail({
 
   const isTerminal = TERMINAL_STATUSES.has(data.status);
 
-  // 상자 링크로 들어왔으면 배송 탭에서 그 상자를 연다
-  const opensShipment = !!shipmentId && can(['fulfillment.shipment.read']);
+  // 권한이 늦게 도착해도 상자 링크의 배송 탭 선택을 기억한다
+  const selectedTab =
+    requestedTab === 'shipment' && !can(['fulfillment.shipment.read'])
+      ? 'inventory'
+      : requestedTab;
   const fo = {
     ...data,
     items: data.items ?? [],
@@ -208,7 +218,8 @@ export function FulfillmentDetail({
         <Header title="작업" />
         <div className="p-3">
           <Tabs
-            defaultValue={opensShipment ? 'shipment' : 'inventory'}
+            value={selectedTab}
+            onValueChange={setRequestedTab}
             className="w-full"
           >
             <TabsList className="flex h-auto flex-wrap justify-start">
@@ -223,7 +234,11 @@ export function FulfillmentDetail({
             </TabsContent>
             <Can anyOf={['fulfillment.shipment.read']}>
               <TabsContent value="shipment">
-                <ShipmentTab fo={fo} initialShipmentId={shipmentId} />
+                <ShipmentTab
+                  key={shipmentId ?? ''}
+                  fo={fo}
+                  initialShipmentId={shipmentId}
+                />
               </TabsContent>
             </Can>
             <TabsContent value="history">
