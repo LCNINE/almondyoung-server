@@ -1,0 +1,205 @@
+import { LABEL_MAX_COPIES } from '@packages/domain-types';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
+import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  Equals,
+  IsArray,
+  IsBoolean,
+  IsIn,
+  IsInt,
+  IsObject,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+  ValidateBy,
+  ValidateIf,
+  ValidateNested,
+} from 'class-validator';
+import { LABEL_COPIES_MESSAGE } from '../labels/inventory-labels.batch';
+import { WarehouseOperationVersionDto } from '../core/services/warehouse-operation-contract';
+
+export const LABEL_QUEUE_SORTS = ['created', 'name', 'supplier'] as const;
+export type LabelQueueSort = (typeof LABEL_QUEUE_SORTS)[number];
+
+export const LABEL_QUEUE_MAX_ITEMS = 500;
+export const LABEL_QUEUE_DELETE_MESSAGE = 'ids 와 all 중 하나만 보내야 합니다.';
+
+const WithoutIds = ValidateBy({
+  name: 'labelQueueWithoutIds',
+  validator: {
+    validate: (_value, args) => args !== undefined && Reflect.get(args.object, 'ids') === undefined,
+    defaultMessage: () => LABEL_QUEUE_DELETE_MESSAGE,
+  },
+});
+
+export class LabelQueueListQueryDto {
+  @ApiPropertyOptional({ enum: LABEL_QUEUE_SORTS, default: 'created' })
+  @IsOptional()
+  @IsIn(LABEL_QUEUE_SORTS)
+  sort?: LabelQueueSort;
+}
+
+export class LabelQueueAddItemDto {
+  @ApiProperty()
+  @IsUUID()
+  skuId!: string;
+
+  @ApiProperty({ minimum: 1, maximum: LABEL_MAX_COPIES })
+  @IsInt({ message: LABEL_COPIES_MESSAGE })
+  @Min(1, { message: LABEL_COPIES_MESSAGE })
+  @Max(LABEL_MAX_COPIES, { message: LABEL_COPIES_MESSAGE })
+  copies!: number;
+
+  @ApiProperty({ description: '입고된 상품이면 true, 미입고면 false' })
+  @IsBoolean()
+  received!: boolean;
+}
+
+export class LabelQueueAddDto {
+  @ApiProperty({ type: [LabelQueueAddItemDto] })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(LABEL_QUEUE_MAX_ITEMS)
+  @IsObject({ each: true })
+  @ValidateNested({ each: true })
+  @Type(() => LabelQueueAddItemDto)
+  items!: LabelQueueAddItemDto[];
+}
+
+export class LabelQueueSetCopiesDto {
+  @ApiProperty({ minimum: 1, maximum: LABEL_MAX_COPIES })
+  @IsInt({ message: LABEL_COPIES_MESSAGE })
+  @Min(1, { message: LABEL_COPIES_MESSAGE })
+  @Max(LABEL_MAX_COPIES, { message: LABEL_COPIES_MESSAGE })
+  copies!: number;
+}
+
+export class LabelQueueDeleteDto {
+  @ApiPropertyOptional({ type: [String], description: '지울 줄 id. all 과 둘 중 하나만' })
+  @ValidateIf((o: LabelQueueDeleteDto) => o.all === undefined || o.ids !== undefined)
+  @IsArray({ message: LABEL_QUEUE_DELETE_MESSAGE })
+  @ArrayMinSize(1)
+  @ArrayMaxSize(LABEL_QUEUE_MAX_ITEMS)
+  @IsUUID('all', { each: true })
+  ids?: string[];
+
+  @ApiPropertyOptional({ description: 'true 면 전부 지운다. ids 와 둘 중 하나만' })
+  @ValidateIf((o: LabelQueueDeleteDto) => o.all !== undefined)
+  @Equals(true)
+  @WithoutIds
+  all?: boolean;
+}
+
+export class LabelQueueConsumeItemDto {
+  @ApiProperty()
+  @IsUUID()
+  id!: string;
+
+  @ApiProperty({ minimum: 1, maximum: LABEL_MAX_COPIES, description: '인쇄한 장수' })
+  @IsInt({ message: LABEL_COPIES_MESSAGE })
+  @Min(1, { message: LABEL_COPIES_MESSAGE })
+  @Max(LABEL_MAX_COPIES, { message: LABEL_COPIES_MESSAGE })
+  copies!: number;
+}
+
+export class LabelQueueConsumeDto {
+  @ApiProperty({ type: [LabelQueueConsumeItemDto] })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(LABEL_QUEUE_MAX_ITEMS)
+  @IsObject({ each: true })
+  @ValidateNested({ each: true })
+  @Type(() => LabelQueueConsumeItemDto)
+  items!: LabelQueueConsumeItemDto[];
+}
+
+export class LabelQueueReceiveDto extends WarehouseOperationVersionDto {
+  @ApiProperty({ type: [String], description: '입고할 줄 id. 미입고 줄만 입고한다' })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(LABEL_QUEUE_MAX_ITEMS)
+  @IsUUID('all', { each: true })
+  ids!: string[];
+
+  @ApiProperty()
+  @IsUUID()
+  warehouseId!: string;
+
+  @ApiProperty({ maxLength: 90, description: '요청 멱등 키 — 같은 작업의 재시도는 같은 값을 쓴다' })
+  @IsString()
+  @Matches(/\S/)
+  @MaxLength(90)
+  idempotencyKey!: string;
+}
+
+export class LabelQueueLineDto {
+  @ApiProperty()
+  id!: string;
+
+  @ApiProperty()
+  skuId!: string;
+
+  @ApiProperty()
+  skuCode!: string;
+
+  @ApiProperty({ type: String, nullable: true })
+  barcode!: string | null;
+
+  @ApiProperty()
+  productName!: string;
+
+  @ApiProperty()
+  optionName!: string;
+
+  @ApiProperty({ type: String, nullable: true })
+  supplierName!: string | null;
+
+  @ApiProperty()
+  received!: boolean;
+
+  @ApiProperty()
+  copies!: number;
+
+  @ApiProperty({ description: '지운 SKU 의 줄이면 true' })
+  deleted!: boolean;
+
+  @ApiProperty()
+  createdAt!: string;
+}
+
+export class LabelQueueListDto {
+  @ApiProperty({ type: [LabelQueueLineDto] })
+  lines!: LabelQueueLineDto[];
+}
+
+export class LabelQueueAddResultDto {
+  @ApiProperty({ description: '새로 생기거나 매수가 더해진 줄 수' })
+  added!: number;
+}
+
+export class LabelQueueDeleteResultDto {
+  @ApiProperty()
+  deleted!: number;
+}
+
+export class LabelQueueConsumeResultDto {
+  @ApiProperty({ description: '매수를 뺀 줄 수' })
+  consumed!: number;
+
+  @ApiProperty({ description: '매수가 0 이 되어 지운 줄 수' })
+  removed!: number;
+}
+
+export class LabelQueueReceiveResultDto {
+  @ApiProperty({ description: '입고한 줄 수' })
+  received!: number;
+
+  @ApiProperty({ type: [String], description: '입고한 SKU 들의 입고됨 줄 id' })
+  lineIds!: string[];
+}
