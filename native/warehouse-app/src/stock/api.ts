@@ -1,11 +1,18 @@
 import { useRef } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  skipToken,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { useApiClient } from '../core/data/ApiClientProvider';
 import { errorMessage } from '../core/data/errorMessage';
 import { ConflictError } from '../core/data/httpClient';
 import type { SkuDetail } from '../domains/inventory/types';
 import type {
   StockDetailRow,
+  StockEventsPage,
+  StockEventsQuery,
   StockGroupsPage,
   StockGroupsQuery,
   StockSupplier,
@@ -324,4 +331,53 @@ export function useLoadGroupMembers() {
 
     return res.members;
   };
+}
+
+export const STOCK_EVENTS_LIMIT = 20;
+
+export function stockEventsPath(q: StockEventsQuery): string {
+  const params = new URLSearchParams({
+    warehouseId: q.warehouseId,
+    from: q.from,
+    to: q.to,
+  });
+  const search = q.search?.trim();
+
+  if (q.type) {
+    params.set('type', q.type);
+  }
+
+  if (search) {
+    params.set('search', search);
+  }
+
+  params.set('page', String(q.page));
+  params.set('limit', String(STOCK_EVENTS_LIMIT));
+
+  return `/inventory/stocks/events?${params}`;
+}
+
+export function useStockEvents(q: StockEventsQuery | null) {
+  const api = useApiClient();
+
+  return useQuery({
+    queryKey: ['stock-events', q],
+    queryFn: q
+      ? () => api.request<StockEventsPage>({ path: stockEventsPath(q) })
+      : skipToken,
+    placeholderData: (previous) => previous,
+  });
+}
+
+export function useCancelStockEvent() {
+  const api = useApiClient();
+
+  return useMutation({
+    mutationFn: (eventId: string) =>
+      api.request({
+        method: 'DELETE',
+        path: `/inventory/stocks/events/${encodeURIComponent(eventId)}/cancel`,
+        body: { reason: '물류앱 입출고 목록에서 취소' },
+      }),
+  });
 }

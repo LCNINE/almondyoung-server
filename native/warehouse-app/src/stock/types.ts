@@ -129,4 +129,36 @@ export interface UnshippedOrder {
   canShip: boolean;
 }
 
+export type StockEventType = 'in' | 'out' | 'adjust' | 'move';
+
+export interface StockEventRow {
+  id: string;
+  occurredAt: string;
+  type: StockEventType;
+  transitionType: string;
+  skuId: string;
+  skuName: string;
+  groupName: string | null;
+  locationCode: string | null;
+  quantity: number;
+  reason: string | null;
+  actorId: string | null;
+  cancelled: boolean;
+  isReversal: boolean;
+}
+
+export interface StockEventsPage {
+  data: StockEventRow[];
+  total: number;
+}
+
+export interface StockEventsQuery {
+  warehouseId: string;
+  from: string;
+  to: string;
+  type?: StockEventType;
+  search?: string;
+  page: number;
+}
+
 export type { StockDetailRow };

@@ -1,14 +1,81 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
-import { page, renderStock } from './__fixtures__/renderStock';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderStock, type Call } from './__fixtures__/renderStock';
+import type { StockEventRow } from './types';
 
-const reply = () => page([]);
+const event = (over: Partial<StockEventRow> = {}): StockEventRow => ({
+  id: 'e-1',
+  occurredAt: '2026-12-21T05:07:00.000Z',
+  type: 'in',
+  transitionType: 'RECEIVE',
+  skuId: 'sku-1',
+  skuName: '화이트',
+  groupName: '프로 엣지 반영구 디자인 펜슬',
+  locationCode: 'C-03-11',
+  quantity: 5,
+  reason: '거래처 입고',
+  actorId: null,
+  cancelled: false,
+  isReversal: false,
+  ...over,
+});
+
+const eventsReply =
+  (rows: StockEventRow[], total = rows.length) =>
+  (call: Call) => {
+    if (call.method === 'DELETE') {
+      return undefined;
+    }
+
+    if (call.path.startsWith('/inventory/stocks/events?')) {
+      return { data: rows, total };
+    }
+
+    return { data: [], total: 0 };
+  };
+
+const listCalls = (calls: Call[]) =>
+  calls.filter((c) => c.path.startsWith('/inventory/stocks/events?'));
+
+const deleteCalls = (calls: Call[]) =>
+  calls.filter((c) => c.method === 'DELETE');
+
+const loadedRows = async () => {
+  await screen.findAllByRole('checkbox');
+
+  return screen.getAllByRole('row');
+};
+
+const setDate = (label: string, value: string) =>
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
 describe('2-⑤ 입출고 목록', () => {
-  it('표 머리와 안내를 보이고 아직 없는 기능은 꺼져 있다', async () => {
-    renderStock(reply, { at: '/stock/log' });
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-21T15:30:00.000Z'));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('들어오면 오늘 하루 기록을 첫 쪽부터 받는다', async () => {
+    const { calls } = renderStock(eventsReply([]), { at: '/stock/log' });
+
+    await waitFor(() => expect(listCalls(calls)).toHaveLength(1));
+
+    expect(listCalls(calls)[0].path).toBe(
+      '/inventory/stocks/events?warehouseId=w-1&from=2026-12-22&to=2026-12-22&page=1&limit=20'
+    );
+    expect(screen.getByLabelText('기간 시작')).toHaveValue('2026-12-22');
+    expect(screen.getByLabelText('기간 끝')).toHaveValue('2026-12-22');
+  });
+
+  it('표 머리를 보이고 결과가 없으면 안내한다', async () => {
+    renderStock(eventsReply([]), { at: '/stock/log' });
 
     const table = await screen.findByRole('table', { name: '입출고 목록' });
+
     for (const col of [
       '일자',
       '구분',
@@ -20,20 +87,272 @@ describe('2-⑤ 입출고 목록', () => {
       '수량',
       '작업자',
       '메모',
-    ])
+    ]) {
       expect(
         within(table).getByRole('columnheader', { name: col })
       ).toBeInTheDocument();
+    }
+
     expect(
-      screen.getByText(/창고 전체 입출고 목록은 아직 볼 수 없어요/)
+      await screen.findByText('조건에 맞는 기록이 없어요')
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '검색' })).toBeDisabled();
-    expect(screen.getByLabelText('기간 시작')).toBeDisabled();
+    expect(
+      screen.queryByText(/창고 전체 입출고 목록은 아직 볼 수 없어요/)
+    ).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '선택 취소' })).toBeDisabled();
   });
 
+  it('줄마다 일자·구분·상품명·옵션명·창고명·수량·메모를 보인다', async () => {
+    renderStock(
+      eventsReply([
+        event(),
+        event({
+          id: 'e-2',
+          type: 'out',
+          transitionType: 'SHIP',
+          groupName: null,
+          skuName: '단품 크림',
+          quantity: -2,
+          reason: null,
+        }),
+      ]),
+      { at: '/stock/log' }
+    );
+
+    const rows = await loadedRows();
+    const first = within(rows[1]);
+    const second = within(rows[2]);
+
+    expect(first.getByText('12-21 14:07')).toBeInTheDocument();
+    expect(first.getByText('입고')).toBeInTheDocument();
+    expect(first.getByText('프로 엣지 반영구 디자인 펜슬')).toBeInTheDocument();
+    expect(first.getByText('화이트')).toBeInTheDocument();
+    expect(first.getByText('부천 물류창고')).toBeInTheDocument();
+    expect(first.getByText('5')).toBeInTheDocument();
+    expect(first.getByText('거래처 입고')).toBeInTheDocument();
+    expect(second.getByText('출고')).toBeInTheDocument();
+    expect(second.getAllByText('단품 크림')).toHaveLength(2);
+    expect(second.getByText('-2')).toBeInTheDocument();
+  });
+
+  it('구분과 상품명으로 다시 찾으면 첫 쪽부터 받는다', async () => {
+    const { calls } = renderStock(eventsReply([]), { at: '/stock/log' });
+
+    await waitFor(() => expect(listCalls(calls)).toHaveLength(1));
+
+    fireEvent.click(screen.getByRole('button', { name: '구분' }));
+    fireEvent.click(await screen.findByRole('option', { name: /출고/ }));
+    fireEvent.change(screen.getByLabelText('상품명'), {
+      target: { value: '펜슬' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '검색' }));
+
+    await waitFor(() => expect(listCalls(calls)).toHaveLength(2));
+
+    expect(listCalls(calls)[1].path).toContain(
+      'type=out&search=%ED%8E%9C%EC%8A%AC&page=1'
+    );
+  });
+
+  it('시작일이 종료일보다 늦으면 요청하지 않고 안내한다', async () => {
+    const { calls } = renderStock(eventsReply([]), { at: '/stock/log' });
+
+    await waitFor(() => expect(listCalls(calls)).toHaveLength(1));
+
+    setDate('기간 시작', '2026-12-23');
+    fireEvent.click(screen.getByRole('button', { name: '검색' }));
+
+    expect(
+      await screen.findByText('시작일이 종료일보다 늦어요')
+    ).toBeInTheDocument();
+    expect(listCalls(calls)).toHaveLength(1);
+  });
+
+  it('기간이 92일을 넘으면 요청하지 않고 안내한다', async () => {
+    const { calls } = renderStock(eventsReply([]), { at: '/stock/log' });
+
+    await waitFor(() => expect(listCalls(calls)).toHaveLength(1));
+
+    setDate('기간 시작', '2026-09-20');
+    setDate('기간 끝', '2026-12-22');
+    fireEvent.click(screen.getByRole('button', { name: '검색' }));
+
+    expect(
+      await screen.findByText('기간은 92일까지 볼 수 있어요')
+    ).toBeInTheDocument();
+    expect(listCalls(calls)).toHaveLength(1);
+
+    setDate('기간 시작', '2026-09-21');
+    fireEvent.click(screen.getByRole('button', { name: '검색' }));
+
+    await waitFor(() => expect(listCalls(calls)).toHaveLength(2));
+
+    expect(
+      screen.queryByText('기간은 92일까지 볼 수 있어요')
+    ).not.toBeInTheDocument();
+    expect(listCalls(calls)[1].path).toContain('from=2026-09-21&to=2026-12-22');
+  });
+
+  it('취소된 기록과 취소 기록은 고를 수 없다', async () => {
+    renderStock(
+      eventsReply([
+        event(),
+        event({ id: 'e-2', cancelled: true }),
+        event({ id: 'e-3', isReversal: true, quantity: -5 }),
+      ]),
+      { at: '/stock/log' }
+    );
+
+    const rows = await loadedRows();
+
+    expect(within(rows[1]).getByRole('checkbox')).toBeEnabled();
+    expect(within(rows[2]).getByRole('checkbox')).toBeDisabled();
+    expect(within(rows[2]).getByText('취소됨')).toBeInTheDocument();
+    expect(within(rows[3]).getByRole('checkbox')).toBeDisabled();
+    expect(within(rows[3]).getByText('취소 기록')).toBeInTheDocument();
+  });
+
+  it('고른 기록을 취소하고 목록을 다시 받는다', async () => {
+    const { calls } = renderStock(
+      eventsReply([event(), event({ id: 'e-2', cancelled: true })]),
+      { at: '/stock/log' }
+    );
+
+    const rows = await loadedRows();
+
+    fireEvent.click(within(rows[1]).getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: '선택 취소' }));
+
+    const confirm = await screen.findByRole('dialog', { name: '선택 취소' });
+
+    expect(
+      within(confirm).getByText('1건을 취소할까요? 반대 기록이 남아요')
+    ).toBeInTheDocument();
+
+    fireEvent.click(within(confirm).getByRole('button', { name: '취소하기' }));
+
+    expect(await screen.findByText('1건 취소했어요')).toBeInTheDocument();
+    expect(deleteCalls(calls)).toEqual([
+      {
+        method: 'DELETE',
+        path: '/inventory/stocks/events/e-1/cancel',
+        body: { reason: '물류앱 입출고 목록에서 취소' },
+      },
+    ]);
+    await waitFor(() => expect(listCalls(calls)).toHaveLength(2));
+    expect(within(rows[1]).getByRole('checkbox')).not.toBeChecked();
+    expect(screen.getByRole('button', { name: '선택 취소' })).toBeDisabled();
+  });
+
+  it('취소가 도는 동안 버튼을 끄고 창을 닫지 않는다', async () => {
+    let finish: () => void = () => {};
+    const reply = eventsReply([event()]);
+    const { calls } = renderStock(
+      (call) => {
+        if (call.method === 'DELETE') {
+          return new Promise<void>((resolve) => {
+            finish = resolve;
+          });
+        }
+
+        return reply(call);
+      },
+      { at: '/stock/log' }
+    );
+
+    const rows = await loadedRows();
+
+    fireEvent.click(within(rows[1]).getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: '선택 취소' }));
+
+    const confirm = await screen.findByRole('dialog', { name: '선택 취소' });
+
+    fireEvent.click(within(confirm).getByRole('button', { name: '취소하기' }));
+
+    await waitFor(() => expect(deleteCalls(calls)).toHaveLength(1));
+
+    expect(
+      within(confirm).getByRole('button', { name: '취소하기' })
+    ).toBeDisabled();
+    expect(
+      within(confirm).getByRole('button', { name: '닫기' })
+    ).toBeDisabled();
+    expect(screen.getByRole('button', { name: '선택 취소' })).toBeDisabled();
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+
+    expect(
+      screen.getByRole('dialog', { name: '선택 취소' })
+    ).toBeInTheDocument();
+
+    finish();
+
+    expect(await screen.findByText('1건 취소했어요')).toBeInTheDocument();
+    expect(deleteCalls(calls)).toHaveLength(1);
+  });
+
+  it('못 한 취소는 결과 창에 이유를 보인다', async () => {
+    const reply = eventsReply([event()]);
+
+    renderStock(
+      (call) => {
+        if (call.method === 'DELETE') {
+          throw new Error('이미 취소된 기록이에요');
+        }
+
+        return reply(call);
+      },
+      { at: '/stock/log' }
+    );
+
+    const rows = await loadedRows();
+
+    fireEvent.click(within(rows[1]).getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: '선택 취소' }));
+    fireEvent.click(
+      within(
+        await screen.findByRole('dialog', { name: '선택 취소' })
+      ).getByRole('button', { name: '취소하기' })
+    );
+
+    expect(await screen.findByText('0건 취소했어요')).toBeInTheDocument();
+    expect(screen.getByText('1개는 못 했어요')).toBeInTheDocument();
+  });
+
+  it('쪽을 넘기면 고른 기록을 비운다', async () => {
+    const { calls } = renderStock(eventsReply([event()], 25), {
+      at: '/stock/log',
+    });
+
+    const rows = await loadedRows();
+
+    fireEvent.click(within(rows[1]).getByRole('checkbox'));
+
+    expect(screen.getByRole('button', { name: '선택 취소' })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole('button', { name: '2' }));
+
+    await waitFor(() => expect(listCalls(calls)).toHaveLength(2));
+
+    expect(listCalls(calls)[1].path).toContain('page=2');
+    expect(screen.getByRole('button', { name: '선택 취소' })).toBeDisabled();
+  });
+
+  it('다시 찾으면 고른 기록을 비운다', async () => {
+    renderStock(eventsReply([event()]), { at: '/stock/log' });
+
+    const rows = await loadedRows();
+
+    fireEvent.click(within(rows[1]).getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: '검색' }));
+
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '선택 취소' })).toBeDisabled()
+    );
+  });
+
   it('재고 현황 목록으로 돌아간다', async () => {
-    const { router } = renderStock(reply, { at: '/stock/log' });
+    const { router } = renderStock(eventsReply([]), { at: '/stock/log' });
 
     fireEvent.click(
       await screen.findByRole('button', { name: '재고 현황 목록' })
