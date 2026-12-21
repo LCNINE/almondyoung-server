@@ -2,6 +2,8 @@ import { renderToStaticMarkup } from "react-dom/server"
 import { NextIntlClientProvider } from "next-intl"
 import type { StoreCartLineItem } from "@medusajs/types"
 import { describe, expect, it, vi } from "vitest"
+import { ShippingGroupsProvider } from "@/contexts/shipping-groups-context"
+import cart from "@/i18n/messages/ko/cart.json"
 import checkout from "@/i18n/messages/ko/checkout.json"
 
 vi.mock("@/lib/api/ugc/almond-designs", () => ({ getAlmondDesign: vi.fn() }))
@@ -86,5 +88,60 @@ describe("결제 화면 상품 옵션", () => {
     )
 
     expect(html).toContain("SKU-002 | 1개")
+  })
+})
+
+describe("결제 화면 따로 무료배송 안내", () => {
+  it("따로 무료배송되는 상품에만 안내를 한 번 붙인다", () => {
+    const items = [
+      {
+        id: "item_overseas",
+        title: "펜 머신",
+        unit_price: 168_000,
+        quantity: 1,
+        requires_shipping: true,
+        product: { metadata: { shippingGroupCode: "overseas" } },
+      },
+      {
+        id: "item_default",
+        title: "색연필",
+        unit_price: 1700,
+        quantity: 1,
+        requires_shipping: true,
+      },
+    ] as unknown as StoreCartLineItem[]
+
+    const html = renderToStaticMarkup(
+      <NextIntlClientProvider
+        locale="ko"
+        messages={{ cart, checkout }}
+        timeZone="Asia/Seoul"
+      >
+        <ShippingGroupsProvider
+          groups={[
+            {
+              code: "default",
+              name: "기본배송",
+              policy: {
+                type: "conditional_free",
+                baseFee: 2500,
+                freeThreshold: 50_000,
+              },
+            },
+            {
+              code: "overseas",
+              name: "해외 배송",
+              policy: { type: "free", baseFee: 0 },
+            },
+          ]}
+        >
+          <OrderProductsSection products={items} shipping={2500} />
+        </ShippingGroupsProvider>
+      </NextIntlClientProvider>
+    )
+
+    expect(html.split("해외 배송 상품은 무료예요.")).toHaveLength(2)
+    expect(html.indexOf("펜 머신")).toBeLessThan(html.indexOf("무료예요."))
+    expect(html.indexOf("무료예요.")).toBeLessThan(html.indexOf("색연필"))
   })
 })

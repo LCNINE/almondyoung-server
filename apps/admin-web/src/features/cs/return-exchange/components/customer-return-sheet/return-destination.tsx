@@ -12,7 +12,8 @@ import type { CustomerReturnView } from '@/lib/types/dto/customer-returns';
 
 export function ReturnDestination({ view }: { view: CustomerReturnView }) {
   const [warehouseId, setWarehouseId] = useState('');
-  const { data: warehouses = [] } = useCustomerReturnDestinationWarehouses();
+  const { data: warehouses = [], isSuccess: warehousesLoaded } =
+    useCustomerReturnDestinationWarehouses();
   const mutation = useAssignCustomerReturnDestination();
   const failure = mutation.isError ? parseServerError(mutation.error) : null;
   const failureMessage =
@@ -38,6 +39,12 @@ export function ReturnDestination({ view }: { view: CustomerReturnView }) {
         공급처 배송 반품은 우리 창고를 지정해야 도착 등록을 할 수 있습니다.
       </p>
       <Can run={useAssignCustomerReturnDestination}>
+        {warehousesLoaded && warehouses.length === 0 && (
+          <p role="status">
+            반품을 받을 창고가 없습니다. 창고 관리자에게 반품 수취 설정을 요청해
+            주세요.
+          </p>
+        )}
         <select
           aria-label="반품 받을 창고"
           className="w-full rounded-md border bg-background px-3 py-2"

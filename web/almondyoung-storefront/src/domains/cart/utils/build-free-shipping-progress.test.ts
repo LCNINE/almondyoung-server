@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import type { ShippingGroup } from "../../../lib/api/medusa/shipping-group-types"
 import {
   buildFreeShippingProgress,
+  findSeparateFreeGroups,
   resolveShippingGroupCode,
 } from "./build-free-shipping-progress"
 
@@ -102,5 +103,51 @@ describe("buildFreeShippingProgress", () => {
   it("그룹 목록이 비어 있으면 아무것도 그리지 않는다", () => {
     expect(buildFreeShippingProgress([line(10_000, 1)], [])).toEqual([])
     expect(buildFreeShippingProgress(null, null)).toEqual([])
+  })
+})
+
+describe("findSeparateFreeGroups", () => {
+  const FREE_GROUP: ShippingGroup = {
+    code: "overseas",
+    name: "해외 배송",
+    policy: { type: "free", baseFee: 0 },
+  }
+  const GROUPS = [DEFAULT_GROUP, MEAL_GROUP, FLAT_GROUP, FREE_GROUP]
+
+  it("무료배송 금액을 못 채운 상품과 함께 담기면 따로 무료배송되는 그룹을 준다", () => {
+    expect(
+      findSeparateFreeGroups(
+        [line(168_000, 1, "overseas"), line(1700, 1)],
+        GROUPS
+      )
+    ).toEqual([FREE_GROUP])
+  })
+
+  it("따로 무료배송되는 상품만 담기면 비어 있다", () => {
+    expect(
+      findSeparateFreeGroups([line(168_000, 1, "overseas")], GROUPS)
+    ).toEqual([])
+  })
+
+  it("무료배송 금액을 이미 채웠으면 비어 있다", () => {
+    expect(
+      findSeparateFreeGroups(
+        [line(168_000, 1, "overseas"), line(50_000, 1)],
+        GROUPS
+      )
+    ).toEqual([])
+  })
+
+  it("배송비가 따로 붙는 그룹과 배송이 필요 없는 상품은 빼고 준다", () => {
+    expect(
+      findSeparateFreeGroups(
+        [
+          line(1700, 1),
+          line(10_000, 1, "bulky"),
+          line(168_000, 1, "overseas", { requires_shipping: false }),
+        ],
+        GROUPS
+      )
+    ).toEqual([])
   })
 })

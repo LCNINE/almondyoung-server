@@ -9,7 +9,8 @@ import { customerReturnQueryKeys } from '@/lib/services/customer-returns/query-k
 import type { CustomerReturnView } from '@/lib/types/dto/customer-returns';
 import { ReturnDestination } from './return-destination';
 
-const mockAssign = jest.fn();
+const mockAssign = jest.fn<Promise<unknown>, unknown[]>();
+let mockDestinationWarehouses = [{ id: 'warehouse-1', name: '국내 창고' }];
 
 jest.mock('@/components/auth/can', () => ({
   Can: ({ children }: { children: ReactNode }) => children,
@@ -17,14 +18,39 @@ jest.mock('@/components/auth/can', () => ({
 jest.mock('@/lib/api/domains/customer-returns', () => ({
   customerReturnApi: {
     assignDestination: (...args: unknown[]) => mockAssign(...args),
-    destinationWarehouses: () =>
-      Promise.resolve([{ id: 'warehouse-1', name: '국내 창고' }]),
+    destinationWarehouses: () => Promise.resolve(mockDestinationWarehouses),
   },
 }));
 
 afterEach(() => {
   cleanup();
   mockAssign.mockReset();
+  mockDestinationWarehouses = [{ id: 'warehouse-1', name: '국내 창고' }];
+});
+
+it('반품 수취 창고가 없으면 창고 관리자에게 설정을 요청하도록 안내한다', async () => {
+  mockDestinationWarehouses = [];
+  const queryClient = new QueryClient();
+  const view = {
+    id: 'return-1',
+    destinationWarehouseId: null,
+    destinationAssignable: true,
+  } as CustomerReturnView;
+
+  render(
+    <QueryClientProvider client={queryClient}>
+      <ReturnDestination view={view} />
+    </QueryClientProvider>
+  );
+
+  expect((await screen.findByRole('status')).textContent).toContain(
+    '창고 관리자에게 반품 수취 설정을 요청해 주세요.'
+  );
+  expect(
+    screen
+      .getByRole('button', { name: '받을 창고 지정' })
+      .hasAttribute('disabled')
+  ).toBe(true);
 });
 
 it('목적지 409는 서버 문구를 보이고 반품 상세를 다시 읽는다', async () => {

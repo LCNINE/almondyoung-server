@@ -1,10 +1,21 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supplierDeliveryClient } from '@/lib/api/domains/orders/supplier-delivery.client';
 import { parseServerError } from '@/lib/api/server-error';
 import type { PermissionRequirement } from '@/lib/auth/mutation-permission';
 import { orderQueryKeys } from './query-keys';
+
+export const useSupplierDeliveryRecord = (
+  shipmentId: string,
+  enabled: boolean
+) =>
+  useQuery({
+    queryKey: orderQueryKeys.supplierDeliveryRecord(shipmentId),
+    queryFn: () => supplierDeliveryClient.getRecord(shipmentId),
+    enabled,
+    refetchOnWindowFocus: true,
+  });
 
 export const useConfirmSupplierDelivery = () => {
   const queryClient = useQueryClient();

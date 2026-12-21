@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import { ConfigService } from '@nestjs/config';
 import { eq } from 'drizzle-orm';
+import { NotFoundError } from '@app/shared';
 import { FULFILLMENT_STREAM, SHIPMENT_STREAM } from '@packages/event-contracts/streams';
 import { wmsTables } from '../../inventory/schema/inventory.schema';
 import { seedOrder, seedWorld } from '../order-progress/__support__/order-progress.fixtures';
@@ -14,6 +15,7 @@ import { ShipmentReservationService } from '../services/shipment-reservation.ser
 import { inRollbackTx, makeDb, makeDbService } from '../services/__support__';
 import { seedSupplierShare } from '../../sales-order/line-quantities/__support__/shipment-facts.fixtures';
 import { SupplierDeliveryConfirmationManager } from './supplier-delivery-confirmation.manager';
+import { SupplierDeliveryConfirmationReader } from './supplier-delivery-confirmation.reader';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
@@ -77,16 +79,37 @@ describeIfDb('SupplierDeliveryConfirmationManager', () => {
         })
         .returning({ id: wmsTables.dispatchAttempts.id });
       const service = manager();
+      const records = new SupplierDeliveryConfirmationReader(dbService);
       const actorId = randomUUID();
       const key = `confirm-${randomUUID()}`;
 
+      expect(await records.getRecord(box.shipmentId, tx)).toEqual({ confirmed: false });
+      await expect(records.getRecord(randomUUID(), tx)).rejects.toThrow(NotFoundError);
+      const [warehouseBox] = await tx
+        .insert(wmsTables.shipments)
+        .values({ warehouseId: world.warehouseId })
+        .returning({ id: wmsTables.shipments.id });
+      await expect(records.getRecord(warehouseBox.id, tx)).rejects.toThrow(NotFoundError);
+
       const first = await service.confirm(box.shipmentId, '공급처 배송완료 확인', key, actorId, tx);
       expect(first).toMatchObject({ result: 'confirmed', shipmentId: box.shipmentId, dispatchAttemptId: attempt.id });
+      expect(await records.getRecord(box.shipmentId, tx)).toEqual({
+        confirmed: true,
+        actorId,
+        confirmedAt: first.confirmedAt,
+        evidenceSource: 'manual',
+        evidence: '공급처 배송완료 확인',
+      });
       expect(await service.confirm(box.shipmentId, '공급처 배송완료 확인', key, actorId, tx)).toEqual(first);
       const later = await service.confirm(box.shipmentId, '다시 확인', `confirm-${randomUUID()}`, actorId, tx);
       expect(later).toMatchObject({ result: 'already_confirmed', confirmationId: first.confirmationId });
       await expect(service.confirm(box.shipmentId, '다른 근거', key, actorId, tx)).rejects.toMatchObject({
         status: 409,
+        response: {
+          code: 'FULFILLMENT_IDEMPOTENCY_MISMATCH',
+          message:
+            '앞서 보낸 배송 확인 요청과 근거가 다릅니다. 상자 상세에서 확인 기록을 확인해 주세요. 아직 확인 전이면 새 요청으로 진행해 주세요.',
+        },
       });
 
       const [current] = await tx
@@ -94,7 +117,12 @@ describeIfDb('SupplierDeliveryConfirmationManager', () => {
         .from(wmsTables.shipments)
         .where(eq(wmsTables.shipments.id, box.shipmentId));
       expect(current.status).toBe('delivered');
-      expect(await tx.select().from(wmsTables.supplierDeliveryConfirmations)).toHaveLength(1);
+      expect(
+        await tx
+          .select()
+          .from(wmsTables.supplierDeliveryConfirmations)
+          .where(eq(wmsTables.supplierDeliveryConfirmations.shipmentId, box.shipmentId)),
+      ).toHaveLength(1);
       expect(
         await tx
           .select()

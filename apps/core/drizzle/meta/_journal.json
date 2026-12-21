@@ -1429,6 +1429,13 @@
       "when": 1797566151613,
       "tag": "20261218035551_supplier-delivery-foundation",
       "breakpoints": true
+    },
+    {
+      "idx": 204,
+      "version": "7",
+      "when": 1797816653742,
+      "tag": "20261221013053_return-warehouse-eligibility",
+      "breakpoints": true
     }
   ]
 }

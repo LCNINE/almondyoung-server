@@ -367,6 +367,34 @@ describe('domain exception details', () => {
 });
 
 describe('멱등 키는 오류 응답에 싣지 않는다', () => {
+  it('명령이 제공한 현장 문구는 내보내고 키는 숨긴다', () => {
+    let body: unknown;
+    const reply = {
+      status: () => reply,
+      send: (value: unknown) => {
+        body = value;
+      },
+    };
+    const host = {
+      switchToHttp: () => ({ getResponse: () => reply, getRequest: () => ({ method: 'POST', url: '/' }) }),
+    } as ArgumentsHost;
+
+    new GlobalExceptionFilter().catch(
+      new ConflictException({
+        code: 'FULFILLMENT_IDEMPOTENCY_MISMATCH',
+        message: '앞서 보낸 요청과 내용이 다릅니다.',
+        idempotencyKey: 'key-must-not-leak',
+      }),
+      host,
+    );
+
+    expect(body).toMatchObject({
+      code: 'FULFILLMENT_IDEMPOTENCY_MISMATCH',
+      message: '앞서 보낸 요청과 내용이 다릅니다.',
+    });
+    expect(JSON.stringify(body)).not.toContain('key-must-not-leak');
+  });
+
   it.each(['FULFILLMENT_IDEMPOTENCY_MISMATCH', 'FULFILLMENT_COMMAND_IN_PROGRESS'])('%s', (code) => {
     let body: unknown;
     const reply = {
@@ -390,6 +418,7 @@ describe('멱등 키는 오류 응답에 싣지 않는다', () => {
     );
 
     expect(body).toMatchObject({ code, error: code });
+    expect(body).toHaveProperty('message', '서버 오류가 발생했습니다');
     expect(body).not.toHaveProperty('idempotencyKey');
     expect(JSON.stringify(body)).not.toContain('key-must-not-leak');
   });
