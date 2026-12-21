@@ -1,4 +1,6 @@
 import {
+  OPTION_SORTS,
+  PRODUCT_SORTS,
   readStockState,
   toStockQuery,
   writeStockState,
@@ -120,5 +122,59 @@ describe('재고 현황 주소 상태', () => {
       page: 3,
       limit: 50,
     });
+  });
+
+  it('정렬을 고르지 않은 항목은 주소와 쿼리에 나가지 않는다', () => {
+    expect(PRODUCT_SORTS[0]).toEqual({ value: '', label: '상품정렬' });
+    expect(OPTION_SORTS[0]).toEqual({ value: '', label: '상품내 옵션정렬' });
+
+    const state = readStockState(new URLSearchParams('sort=&optionSort='));
+
+    expect(state.sort).toBeUndefined();
+    expect(state.optionSort).toBeUndefined();
+    expect(writeStockState(state).toString()).toBe('');
+  });
+
+  it('터무니없이 큰 page 는 1쪽이다', () => {
+    expect(readStockState(new URLSearchParams('page=1e308')).page).toBe(1);
+    expect(
+      readStockState(new URLSearchParams('page=9007199254740993')).page
+    ).toBe(1);
+    expect(readStockState(new URLSearchParams('page=100000000')).page).toBe(1);
+  });
+
+  it('검색 기준은 검색어가 있고 all 이 아닐 때만 보내고 검색어는 다듬는다', () => {
+    const query = toStockQuery(
+      {
+        ...EMPTY,
+        search: '  펌제 ',
+        searchBy: 'name',
+        search2: '  ',
+        searchBy2: 'barcode',
+        optionSearch: ' 빨강 ',
+      },
+      20
+    );
+
+    expect(query.search).toBe('펌제');
+    expect(query.searchBy).toBe('name');
+    expect(query.search2).toBeUndefined();
+    expect(query.searchBy2).toBeUndefined();
+    expect(query.optionSearch).toBe('빨강');
+    expect(
+      toStockQuery({ ...EMPTY, search: 'a' }, 20).searchBy
+    ).toBeUndefined();
+  });
+
+  it('queue 는 적힌 순서를 지키고 중복을 뺀다', () => {
+    const state = readStockState(
+      new URLSearchParams('queue=unshipped,in_stock,unshipped,bogus')
+    );
+
+    expect(state.queue).toEqual(['unshipped', 'in_stock']);
+    expect(readStockState(writeStockState(state)).queue).toEqual([
+      'unshipped',
+      'in_stock',
+    ]);
   });
 });

@@ -889,7 +889,6 @@ export interface StockSummaryGroupSkuDto {
   safetyStock: number | null;
   belowSafetyStock: boolean;
   unitPrice: number | null;
-  /** 원가 조회 권한이 없으면 null */
   unitCost: number | null;
   incomingDate: string | null;
   incomingApproximate: boolean;
@@ -915,7 +914,6 @@ export interface StockSummaryCountsDto {
   belowSafetyOptions: number;
   emptyOptions: number;
   totalQuantity: number;
-  /** 원가 조회 권한이 없으면 null */
   totalCostAmount: number | null;
 }
 

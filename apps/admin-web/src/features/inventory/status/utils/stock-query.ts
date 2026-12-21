@@ -31,7 +31,8 @@ export const SEARCH_BY: { value: StockSearchBy; label: string }[] = [
   { value: 'supplier', label: '공급처' },
 ];
 
-export const PRODUCT_SORTS: { value: StockSort; label: string }[] = [
+export const PRODUCT_SORTS: { value: StockSort | ''; label: string }[] = [
+  { value: '', label: '상품정렬' },
   { value: 'name_asc', label: '상품명(오름)' },
   { value: 'name_desc', label: '상품명(내림)' },
   { value: 'registered_asc', label: '등록일(오름)' },
@@ -47,7 +48,11 @@ export const PRODUCT_SORTS: { value: StockSort; label: string }[] = [
   { value: 'unshipped_desc', label: '미발송수량순(내림)' },
 ];
 
-export const OPTION_SORTS: { value: StockOptionSort; label: string }[] = [
+export const OPTION_SORTS: {
+  value: StockOptionSort | '';
+  label: string;
+}[] = [
+  { value: '', label: '상품내 옵션정렬' },
   { value: 'name_asc', label: '옵션명(오름)' },
   { value: 'name_desc', label: '옵션명(내림)' },
   { value: 'registered_asc', label: '옵션등록일(오름)' },
@@ -62,12 +67,17 @@ const SALE_STATUSES: readonly StockSaleStatus[] = ['on_sale', 'not_on_sale'];
 const SOLD_OUTS: readonly StockSoldOut[] = ['none', 'partial', 'all'];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const MAX_PAGE = 100000;
 
 function pick<T extends string>(
   options: readonly T[],
   value: string | null
 ): T | undefined {
   return options.find((option) => option === value);
+}
+
+function isSet<T extends string>(value: T | ''): value is T {
+  return value !== '';
 }
 
 function text(value: string | null): string | undefined {
@@ -93,7 +103,22 @@ function day(value: string | null): string | undefined {
 function page(value: string | null): number {
   const parsed = Number(value);
 
-  return Number.isInteger(parsed) && parsed >= 1 ? parsed : 1;
+  return Number.isSafeInteger(parsed) && parsed >= 1 && parsed <= MAX_PAGE
+    ? parsed
+    : 1;
+}
+
+function queues(values: readonly string[]): StockQueue[] {
+  const allowed = STOCK_FILTERS.map((item) => item.value);
+  const kept: StockQueue[] = [];
+
+  for (const value of values) {
+    const found = allowed.find((item) => item === value);
+
+    if (found && !kept.includes(found)) kept.push(found);
+  }
+
+  return kept;
 }
 
 export function readStockState(params: URLSearchParams): StockListState {
@@ -116,9 +141,7 @@ export function readStockState(params: URLSearchParams): StockListState {
     searchBy2: searchBy2 ?? 'all',
     optionSearch: text(params.get('optionSearch')),
     optionSearch2: text(params.get('optionSearch2')),
-    queue: STOCK_FILTERS.map((item) => item.value).filter((value) =>
-      picked.includes(value)
-    ),
+    queue: queues(picked),
     saleStatus: pick(SALE_STATUSES, params.get('saleStatus')),
     soldOut: pick(SOLD_OUTS, params.get('soldOut')),
     registeredFrom: day(params.get('registeredFrom')),
@@ -126,11 +149,11 @@ export function readStockState(params: URLSearchParams): StockListState {
     restockFrom: day(params.get('restockFrom')),
     restockTo: day(params.get('restockTo')),
     sort: pick(
-      PRODUCT_SORTS.map((item) => item.value),
+      PRODUCT_SORTS.map((item) => item.value).filter(isSet),
       params.get('sort')
     ),
     optionSort: pick(
-      OPTION_SORTS.map((item) => item.value),
+      OPTION_SORTS.map((item) => item.value).filter(isSet),
       params.get('optionSort')
     ),
     page: page(params.get('page')),
@@ -145,25 +168,36 @@ export function writeStockState(state: StockListState): URLSearchParams {
 
   set('warehouseId', state.warehouseId);
   set('supplierId', state.supplierId);
+
   set('q', text(state.search ?? null));
+
   if (state.searchBy && state.searchBy !== 'all') {
     params.set('searchBy', state.searchBy);
   }
+
   set('q2', text(state.search2 ?? null));
+
   if (state.searchBy2 && state.searchBy2 !== 'all') {
     params.set('searchBy2', state.searchBy2);
   }
+
   set('optionSearch', text(state.optionSearch ?? null));
   set('optionSearch2', text(state.optionSearch2 ?? null));
+
   if (state.queue.length) params.set('queue', state.queue.join(','));
+
   set('saleStatus', state.saleStatus);
   set('soldOut', state.soldOut);
+
   set('registeredFrom', state.registeredFrom);
   set('registeredTo', state.registeredTo);
+
   set('restockFrom', state.restockFrom);
   set('restockTo', state.restockTo);
+
   set('sort', state.sort);
   set('optionSort', state.optionSort);
+
   if (state.page > 1) params.set('page', String(state.page));
 
   return params;
@@ -173,7 +207,30 @@ export function toStockQuery(
   state: StockListState,
   limit: number
 ): StockSummaryByGroupQuery {
-  const { queue, ...rest } = state;
+  const search = text(state.search ?? null);
+  const search2 = text(state.search2 ?? null);
+  const kept = queues(state.queue);
 
-  return { ...rest, queue: queue.length ? queue : undefined, limit };
+  return {
+    warehouseId: state.warehouseId,
+    supplierId: state.supplierId,
+    search,
+    searchBy: search && state.searchBy !== 'all' ? state.searchBy : undefined,
+    search2,
+    searchBy2:
+      search2 && state.searchBy2 !== 'all' ? state.searchBy2 : undefined,
+    optionSearch: text(state.optionSearch ?? null),
+    optionSearch2: text(state.optionSearch2 ?? null),
+    queue: kept.length ? kept : undefined,
+    saleStatus: state.saleStatus,
+    soldOut: state.soldOut,
+    registeredFrom: state.registeredFrom,
+    registeredTo: state.registeredTo,
+    restockFrom: state.restockFrom,
+    restockTo: state.restockTo,
+    sort: state.sort,
+    optionSort: state.optionSort,
+    page: state.page,
+    limit,
+  };
 }
