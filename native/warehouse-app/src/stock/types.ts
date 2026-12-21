@@ -63,6 +63,9 @@ export interface StockGroupsQuery {
   limit: number;
 }
 
+export type StockType =
+  'physical' | 'infinite' | 'drop_shipped' | 'consignment';
+
 /** GET /inventory/stocks/summary/by-group 의 skus[] 한 행. */
 export interface StockSku {
   skuId: string;
@@ -78,6 +81,9 @@ export interface StockSku {
   shortageQuantity: number;
   safetyStock: number | null;
   belowSafetyStock: boolean;
+  variantIds: string[];
+  stockType: StockType;
+  barcodes: string[];
 }
 
 export interface StockGroup {

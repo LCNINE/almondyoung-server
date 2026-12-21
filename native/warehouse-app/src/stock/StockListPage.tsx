@@ -1,11 +1,14 @@
 import { Select } from '../core/design/Select';
 import { useEffect, useState, type KeyboardEvent } from 'react';
 import { useNavigate } from '@tanstack/react-router';
+import { useQueryClient } from '@tanstack/react-query';
 import { useWarehouse } from '../app/warehouse-context';
 import { localStoragePrefs, type DevicePrefs } from '../core/data/devicePrefs';
 import { errorMessage } from '../core/data/errorMessage';
-import { useStockGroups, useStockSuppliers } from './api';
+import { useStockGroups, useStockSuppliers, useUpdateSku } from './api';
 import { AdjustDialog } from './AdjustDialog';
+import { pickedTargets, runEach, type BatchResult } from './batch';
+import { BatchResultDialog } from './BatchResultDialog';
 import { IoDialog } from './IoDialog';
 import { OptionHistoryDialog } from './OptionHistoryDialog';
 import { LabelSettingWindow, PrintDialog } from './PrintDialog';
@@ -23,6 +26,7 @@ import type {
   StockSearchBy,
   StockSku,
   StockSort,
+  StockType,
 } from './types';
 
 const LIMIT = 20;
@@ -162,7 +166,8 @@ export type StockDialog =
   | { kind: 'adjust'; group: StockGroup }
   | { kind: 'history'; group: StockGroup; sku: StockSku }
   | { kind: 'print' }
-  | { kind: 'label-setting' };
+  | { kind: 'label-setting' }
+  | { kind: 'batch'; title: string; doneText: string; result: BatchResult };
 
 export function StockListPage({
   prefs = localStoragePrefs,
@@ -195,11 +200,14 @@ export function StockListPage({
   } | null>(null);
   const [dialog, setDialog] = useState<StockDialog | null>(null);
   const [msg, setMsg] = useState('');
+  const [batching, setBatching] = useState(false);
   const [io, setIo] = useState<{
     mode: 'in' | 'out';
     group?: StockGroup;
   } | null>(() => (initialIo ? { mode: initialIo } : null));
 
+  const qc = useQueryClient();
+  const updateSku = useUpdateSku();
   const suppliers = useStockSuppliers();
   const groups = useStockGroups(
     warehouseId
@@ -319,6 +327,43 @@ export function StockListPage({
     onToggle: toggle(name),
     onPick: () => setMenu(''),
   });
+
+  const targets = pickedTargets(data?.data ?? [], picked);
+
+  const setStockLink = (title: string, stockType: StockType) => async () => {
+    setBatching(true);
+
+    const result = await runEach(
+      targets.filter(({ sku }) => sku.stockType !== stockType),
+      ({ sku }) => sku.skuName,
+      async ({ sku }) => {
+        if (sku.stockType === 'drop_shipped' || sku.stockType === 'consignment')
+          return { skip: '직배송·위탁 옵션은 바꾸지 않았어요' };
+
+        await updateSku.mutateAsync({ skuId: sku.skuId, body: { stockType } });
+
+        return 'done';
+      }
+    );
+
+    setBatching(false);
+    void qc.invalidateQueries({ queryKey: ['stock-groups'] });
+    setDialog({
+      kind: 'batch',
+      title,
+      doneText: `${result.done}개 바꿨어요`,
+      result,
+    });
+  };
+
+  const optionRuns: Record<string, () => void> = {
+    재고연동사용: setStockLink('재고연동사용', 'physical'),
+    재고연동미사용: setStockLink('재고연동미사용', 'infinite'),
+  };
+  const optionItems: MenuItem[] = OPTION_ACTIONS.map((name) => ({
+    name,
+    run: targets.length && !batching ? optionRuns[name] : undefined,
+  }));
 
   const printItems: MenuItem[] = [
     {
@@ -750,7 +795,7 @@ export function StockListPage({
         <Menu
           name="선택된 옵션 설정"
           count={picked.size}
-          items={off(OPTION_ACTIONS)}
+          items={optionItems}
           head={pickedHead}
           {...menuProps('선택된 옵션 설정')}
         />
@@ -804,7 +849,7 @@ export function StockListPage({
         <Menu
           name="선택된 옵션 설정"
           count={picked.size}
-          items={off(OPTION_ACTIONS)}
+          items={optionItems}
           head={pickedHead}
           {...menuProps('아래 옵션')}
         />
@@ -843,6 +888,14 @@ export function StockListPage({
             setDialog(null);
             setMsg(text);
           }}
+        />
+      )}
+      {dialog?.kind === 'batch' && (
+        <BatchResultDialog
+          title={dialog.title}
+          doneText={dialog.doneText}
+          result={dialog.result}
+          onClose={() => setDialog(null)}
         />
       )}
       {dialog?.kind === 'label-setting' && (

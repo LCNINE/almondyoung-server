@@ -7,6 +7,7 @@ import type {
   StockGroupsPage,
   StockGroupsQuery,
   StockSupplier,
+  StockType,
   UnshippedOrder,
 } from './types';
 
@@ -167,6 +168,22 @@ export function useUnshippedOrders(skuId: string, warehouseId: string) {
     queryFn: () =>
       api.request<{ items: UnshippedOrder[] }>({
         path: `/inventory/stocks/sku/${encodeURIComponent(skuId)}/warehouse/${encodeURIComponent(warehouseId)}/unshipped-orders`,
+      }),
+  });
+}
+
+export function useUpdateSku() {
+  const api = useApiClient();
+
+  return useMutation({
+    mutationFn: (input: {
+      skuId: string;
+      body: { name?: string; stockType?: StockType };
+    }) =>
+      api.request({
+        method: 'PUT',
+        path: `/inventory/skus/${encodeURIComponent(input.skuId)}`,
+        body: input.body,
       }),
   });
 }
