@@ -96,7 +96,7 @@ export function LabelQueueWindow({
   const [error, setError] = useState('');
   const [working, setWorking] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [dirty, setDirty] = useState(false);
+  const [patchedAt, setPatchedAt] = useState(0);
   const running = useRef(false);
   const queue = useLabelQueue(sort);
   const warehouses = useWarehouses();
@@ -118,7 +118,8 @@ export function LabelQueueWindow({
     '고른 창고';
   const pending = working || busy;
   const locked = pending || saving;
-  const stale = queue.isError || dirty;
+  const outdated = queue.isError || queue.dataUpdatedAt < patchedAt;
+  const stale = outdated || queue.isFetching;
 
   const say = (text: string) => {
     setMsg(text);
@@ -150,7 +151,7 @@ export function LabelQueueWindow({
 
     running.current = true;
     setSaving(true);
-    setDirty(true);
+    setPatchedAt(Date.now());
     try {
       await go();
     } finally {
@@ -158,16 +159,10 @@ export function LabelQueueWindow({
         queryKey: ['label-queue'],
         refetchType: 'none',
       });
-      await reload();
+      await queue.refetch();
       running.current = false;
       setSaving(false);
     }
-  };
-
-  const reload = async () => {
-    const result = await queue.refetch();
-
-    if (!result.isError) setDirty(false);
   };
 
   const toggle = (id: string) =>
@@ -267,19 +262,21 @@ export function LabelQueueWindow({
     }
   };
 
-  const printItems = async (all: PrintItem[]): Promise<boolean> => {
+  const printItems = async (
+    all: PrintItem[]
+  ): Promise<'printed' | 'failed' | 'not-removed'> => {
     const items = all.filter((i) => !i.line.deleted);
     const total = items.reduce((t, i) => t + i.copies, 0);
 
     if (!items.length) {
       fail('인쇄할 줄이 없어요');
 
-      return false;
+      return 'failed';
     }
     if (total > LABEL_MAX_TOTAL) {
       fail(overTotal(total));
 
-      return false;
+      return 'failed';
     }
 
     const result = await run(() =>
@@ -294,7 +291,7 @@ export function LabelQueueWindow({
       if (result.kind === 'printer-error') fail(PRINTER_FAILURE_MESSAGE);
       if (result.kind === 'nothing') fail('찍을 라벨이 없어요');
 
-      return false;
+      return 'failed';
     }
 
     const skipped = new Set(result.skipped.map((s) => s.ref));
@@ -319,7 +316,7 @@ export function LabelQueueWindow({
         )
       );
 
-      return false;
+      return 'not-removed';
     }
 
     say(
@@ -328,7 +325,7 @@ export function LabelQueueWindow({
         : `바코드 ${count(result.labels)}장을 인쇄했어요`
     );
 
-    return true;
+    return 'printed';
   };
 
   const asItems = (list: LabelQueueLine[]) =>
@@ -422,7 +419,7 @@ export function LabelQueueWindow({
 
       if (!items.length) return fail(RECEIVED_PRINT_AGAIN);
 
-      let printed = false;
+      let printed: 'printed' | 'failed' | 'not-removed' = 'failed';
 
       try {
         printed = await printItems(items);
@@ -430,7 +427,7 @@ export function LabelQueueWindow({
         fail(err);
       }
 
-      if (uncovered || !printed)
+      if (uncovered || printed === 'failed')
         setError((e) =>
           e && e !== RECEIVED_PRINT_AGAIN
             ? `${RECEIVED_PRINT_AGAIN}. ${e}`
@@ -492,7 +489,6 @@ export function LabelQueueWindow({
             label="정렬"
             value={sort}
             options={SORTS}
-            disabled={dirty}
             onChange={setSort}
           />
           <span style={{ flex: 1 }} />
@@ -509,7 +505,7 @@ export function LabelQueueWindow({
           인쇄하면 인쇄한 줄은 목록에서 지워져요. 다시 뽑으려면 다시 넣어
           주세요.
         </div>
-        {stale && !saving && (
+        {outdated && !saving && !queue.isFetching && (
           <div
             className="errline"
             role="alert"
@@ -520,7 +516,7 @@ export function LabelQueueWindow({
               type="button"
               className="btn sm"
               disabled={queue.isFetching || saving}
-              onClick={() => void reload()}
+              onClick={() => void queue.refetch()}
             >
               다시 불러오기
             </button>
@@ -689,6 +685,7 @@ export function LabelQueueWindow({
               <button
                 type="button"
                 className="btn"
+                disabled={stale}
                 onClick={printWithoutReceive}
               >
                 입고 없이 인쇄
@@ -696,7 +693,7 @@ export function LabelQueueWindow({
               <button
                 type="button"
                 className="btn dark"
-                disabled={!target}
+                disabled={!target || stale}
                 onClick={receiveThenPrint}
               >
                 입고하고 인쇄

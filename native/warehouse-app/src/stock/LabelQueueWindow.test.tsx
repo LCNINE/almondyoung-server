@@ -67,6 +67,7 @@ interface State {
   receiveReturnsNoIds: boolean;
   deleteOnReceive: string[];
   receiveErrors: Error[];
+  nameListGate: Promise<void> | null;
 }
 
 function server(over: Partial<State> = {}) {
@@ -82,6 +83,7 @@ function server(over: Partial<State> = {}) {
     receiveReturnsNoIds: false,
     deleteOnReceive: [],
     receiveErrors: [],
+    nameListGate: null,
     ...over,
   };
 
@@ -91,9 +93,11 @@ function server(over: Partial<State> = {}) {
     if (call.path.startsWith('/inventory/stocks/summary/by-group'))
       return page([group()]);
     if (call.path.startsWith('/inventory/label-queue?')) {
+      if (state.nameListGate && call.path.endsWith('sort=name'))
+        await state.nameListGate;
       if (state.listFails) throw new Error('list down');
 
-      return { lines: state.lines };
+      return { lines: state.lines.map((l) => ({ ...l })) };
     }
     if (call.path === '/inventory/warehouses')
       return [{ id: 'w-1', name: '부천 물류창고', location: null }];
@@ -919,15 +923,12 @@ describe('바코드 인쇄대기 창', () => {
     await waitFor(() =>
       expect(within(box).getByLabelText('펜슬 블랙 매수')).toBeEnabled()
     );
-    expect(within(box).getByRole('button', { name: '정렬' })).toBeDisabled();
     expect(printButton(box)).toBeDisabled();
 
     state.listFails = false;
     fireEvent.click(within(box).getByRole('button', { name: '다시 불러오기' }));
 
-    await waitFor(() =>
-      expect(within(box).getByRole('button', { name: '정렬' })).toBeEnabled()
-    );
+    await waitFor(() => expect(printButton(box)).toBeEnabled());
     fireEvent.click(within(box).getByRole('button', { name: '정렬' }));
     fireEvent.click(screen.getByRole('option', { name: /상품명순/ }));
     await waitFor(() =>
@@ -946,5 +947,97 @@ describe('바코드 인쇄대기 창', () => {
     expect(bodyOf(calls, '/inventory/labels/skus')[0]).toMatchObject({
       items: [{ skuId: 'sku-1', copies: 5 }],
     });
+  });
+
+  const chooseSort = async (box: HTMLElement, name: RegExp) => {
+    fireEvent.click(within(box).getByRole('button', { name: '정렬' }));
+    fireEvent.click(await screen.findByRole('option', { name }));
+  };
+
+  it('매수를 저장한 뒤 옛 매수가 남은 정렬로 바꾸면 다시 읽을 때까지 인쇄를 막는다', async () => {
+    const { box, calls, state } = await openQueue();
+    const nameReads = () =>
+      calls.filter((c) => c.path === '/inventory/label-queue?sort=name').length;
+
+    await chooseSort(box, /상품명순/);
+    await waitFor(() => expect(nameReads()).toBe(1));
+    await chooseSort(box, /넣은 순/);
+    pick(box, '화이트');
+    const input = within(box).getByLabelText('펜슬 화이트 매수');
+
+    fireEvent.change(input, { target: { value: '5' } });
+    fireEvent.blur(input);
+
+    await waitFor(() =>
+      expect(printButton(box)).toHaveAccessibleName('선택한 1줄 인쇄 · 5장')
+    );
+    await waitFor(() => expect(printButton(box)).toBeEnabled());
+
+    let open = () => {};
+    state.nameListGate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    await chooseSort(box, /상품명순/);
+    await waitFor(() => expect(nameReads()).toBe(2));
+
+    expect(printButton(box)).toHaveAccessibleName('선택한 1줄 인쇄 · 10장');
+    expect(printButton(box)).toBeDisabled();
+
+    await act(async () => open());
+
+    await waitFor(() =>
+      expect(printButton(box)).toHaveAccessibleName('선택한 1줄 인쇄 · 5장')
+    );
+    await waitFor(() => expect(printButton(box)).toBeEnabled());
+    fireEvent.click(printButton(box));
+
+    await waitFor(() =>
+      expect(bodyOf(calls, '/inventory/labels/skus')).toHaveLength(1)
+    );
+    expect(bodyOf(calls, '/inventory/labels/skus')[0]).toMatchObject({
+      items: [{ skuId: 'sku-1', copies: 5 }],
+    });
+  });
+
+  it('입고하고 고른 줄을 모두 인쇄했는데 목록 빼기만 실패하면 다시 인쇄하라고 하지 않는다', async () => {
+    const { box, calls } = await openQueue({ consumeFails: true });
+    pick(box, '화이트');
+    pick(box, '블루');
+
+    await receiveAndPrint(box);
+
+    await waitFor(() =>
+      expect(bodyOf(calls, '/inventory/label-queue/consume')).toHaveLength(1)
+    );
+    await waitFor(() =>
+      expect(within(box).getByRole('alert')).toHaveTextContent(
+        '바코드는 인쇄됐는데 목록에서 빼지 못했어요. 아래 줄의 매수를 인쇄한 장수만큼 줄여 주세요. 펜슬 · 화이트 (입고됨) 10장, 펜슬 · 블루 (입고됨) 2장'
+      )
+    );
+    expect(within(box).getByRole('alert')).not.toHaveTextContent(
+      RECEIVED_PRINT_AGAIN
+    );
+  });
+
+  it('입고하고 고른 줄을 모두 찾았어도 인쇄가 실패하면 입고 완료 안내와 프린터 오류를 같이 보인다', async () => {
+    const { box, calls } = await openQueue({
+      print: async () => {
+        throw new Error('down');
+      },
+    });
+    pick(box, '화이트');
+    pick(box, '블루');
+
+    await receiveAndPrint(box);
+
+    await waitFor(() =>
+      expect(within(box).getByRole('alert')).toHaveTextContent(
+        RECEIVED_PRINT_AGAIN
+      )
+    );
+    expect(within(box).getByRole('alert')).toHaveTextContent(
+      PRINTER_FAILURE_MESSAGE
+    );
+    expect(bodyOf(calls, '/inventory/label-queue/consume')).toHaveLength(0);
   });
 });
