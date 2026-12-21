@@ -29,8 +29,8 @@ export class StockProjectionService {
     return this.reader.listStockSummaries(query, tx);
   }
 
-  listStockSummariesByGroup(query: GetStockSummaryByGroupQueryDto, tx?: DbTx) {
-    return this.reader.listStockSummariesByGroup(query, tx);
+  listStockSummariesByGroup(query: GetStockSummaryByGroupQueryDto, options: { includeCost: boolean }, tx?: DbTx) {
+    return this.reader.listStockSummariesByGroup(query, options, tx);
   }
 
   listStockSummarySuppliers(tx?: DbTx) {

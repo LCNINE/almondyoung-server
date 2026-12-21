@@ -354,6 +354,11 @@ export const PERMISSION_CATALOG = [
     owners: ['core'],
     grant: ['admin', 'intern', ...LOGISTICS],
   }),
+  permission('inventory.cost.read', '원가 조회', '재고 현황에서 원가와 재고 금액을 본다', {
+    owners: ['core'],
+    grant: ADMIN_LOGISTICS_MANAGER,
+    requires: ['inventory.stock.read'],
+  }),
   permission('inventory.master.read', '재고 기준정보 조회', '공급처·보관주체·로케이션 구성·보충 규칙을 본다', {
     owners: ['core'],
     grant: ['admin', 'intern', ...LOGISTICS_MANAGER],

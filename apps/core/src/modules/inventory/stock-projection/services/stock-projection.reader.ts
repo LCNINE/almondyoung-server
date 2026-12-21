@@ -16,11 +16,13 @@ import {
   lte,
   min,
   ne,
+  notExists,
   or,
   SQL,
   sql,
   type SQLWrapper,
 } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { NotFoundError } from '@app/shared';
 import { InjectTypedDb, DbService } from '@app/db';
 import { wmsTables, wmsSchema, DbTx } from '../../schema/inventory.schema';
@@ -51,8 +53,11 @@ import {
 import { groupStockSummaries } from './group-stock-summaries';
 import {
   productImages,
+  productMasters,
   productMasterVariants,
   productMasterVersions,
+  productVariantPriceCache,
+  productVariants,
   salesChannels,
 } from '../../../catalog/schema/catalog.schema';
 import { remainingUnshippedQuantity, unshippedDemandPredicate } from './unshipped-demand';
@@ -208,6 +213,7 @@ export class StockProjectionReader {
 
   async listStockSummariesByGroup(
     query: GetStockSummaryByGroupQueryDto,
+    { includeCost }: { includeCost: boolean },
     tx?: DbTx,
   ): Promise<StockSummaryByGroupResponseDto> {
     const {
@@ -312,19 +318,7 @@ export class StockProjectionReader {
             )
           : undefined;
 
-      const skuCosts = trx.$with('sku_costs').as(
-        trx
-          .select({
-            skuId: productVariantSkuLinks.skuId,
-            unitCost: sql<number>`max(${productMasterVersions.supplyPrice})`.as('sku_unit_cost'),
-          })
-          .from(productVariantSkuLinks)
-          .innerJoin(productMatchings, eq(productMatchings.id, productVariantSkuLinks.productMatchingId))
-          .innerJoin(productMasterVariants, eq(productMasterVariants.variantId, productMatchings.variantId))
-          .innerJoin(productMasterVersions, eq(productMasterVersions.id, productMasterVariants.versionId))
-          .where(and(eq(productMasterVersions.status, 'active'), isNull(productMasterVersions.deletedAt)))
-          .groupBy(productVariantSkuLinks.skuId),
-      );
+      const skuCosts = trx.$with('sku_costs').as(this.skuCosts(trx));
       const skuSupplierName = trx
         .select({ name: sql<string>`min(${suppliers.name})` })
         .from(skuSuppliers)
@@ -346,13 +340,12 @@ export class StockProjectionReader {
           ? sql<string | null>`(${skuPrimaryBarcode})`
           : sql<string | null>`null::text`;
 
+      const groupKey = sql<string>`case when ${skus.groupId} is null then 'sku:' || ${skus.id} else 'group:' || ${skus.groupId} end`;
+
       const rows = trx.$with('group_stock_rows').as(
         trx
           .select({
-            groupKey:
-              sql<string>`case when ${skus.groupId} is null then 'sku:' || ${skus.id} else 'group:' || ${skus.groupId} end`.as(
-                'group_key',
-              ),
+            groupKey: groupKey.as('group_key'),
             groupId: skus.groupId,
             groupName: sql<string>`coalesce(${skuGroups.name}, ${skus.name})`.as('group_name'),
             groupCode: sql<string | null>`${skuGroups.code}`.as('group_code'),
@@ -380,7 +373,7 @@ export class StockProjectionReader {
             matchesKeyword2: sql<boolean>`${keywordMatch2 ?? sql`true`}`.as('matches_keyword2'),
             onSale: onSale.as('on_sale'),
             matchesRestock: sql<boolean>`${restockMatch ?? sql`true`}`.as('matches_restock'),
-            skuCreatedAt: sql<Date>`${skus.createdAt}`.as('sku_created_at'),
+            skuCreatedAt: sql<Date>`${skus.createdAt}`.mapWith(skus.createdAt).as('sku_created_at'),
             supplierName: supplierName.as('supplier_name'),
             barcode: barcode.as('primary_barcode'),
           })
@@ -472,17 +465,26 @@ export class StockProjectionReader {
           .having(and(groupMatchesFilters, queueMatch ? sql`bool_or(${queueMatch})` : undefined)),
       );
       const [countResult] = await trx.with(unshipped, rows, groups).select({ total: count() }).from(groups);
-      const [totals] = await trx
-        .with(unshipped, rows, groups, skuCosts)
-        .select({
-          totalQuantity: sql<number>`coalesce(sum(${rows.onHandQty}), 0)`.mapWith(Number),
-          totalCostAmount: sql<number>`coalesce(sum(${rows.onHandQty} * coalesce(${skuCosts.unitCost}, 0)), 0)`.mapWith(
-            Number,
-          ),
-        })
-        .from(rows)
-        .leftJoin(skuCosts, eq(skuCosts.skuId, rows.skuId))
-        .where(inArray(rows.groupKey, trx.select({ groupKey: groups.groupKey }).from(groups)));
+
+      const totalQuantity = sql<number>`coalesce(sum(${rows.onHandQty}), 0)`.mapWith(Number);
+      const listedRows = inArray(rows.groupKey, trx.select({ groupKey: groups.groupKey }).from(groups));
+      const [totals] = includeCost
+        ? await trx
+            .with(unshipped, rows, groups, skuCosts)
+            .select({
+              totalQuantity,
+              totalCostAmount:
+                sql<number>`coalesce(sum(${rows.onHandQty} * coalesce(${skuCosts.unitCost}, 0)), 0)`.mapWith(Number),
+            })
+            .from(rows)
+            .leftJoin(skuCosts, eq(skuCosts.skuId, rows.skuId))
+            .where(listedRows)
+        : await trx
+            .with(unshipped, rows, groups)
+            .select({ totalQuantity, totalCostAmount: sql<null>`null` })
+            .from(rows)
+            .where(listedRows);
+
       // 요약 카드 — 큐와 상관없이 창고·공급처·검색 조건 안의 전체 숫자.
       const [summary] = await trx
         .with(unshipped, rows)
@@ -610,12 +612,30 @@ export class StockProjectionReader {
               .where(inArray(skuBarcodes.skuId, pageSkuIds))
               .orderBy(skuBarcodes.skuId, desc(skuBarcodes.isPrimary), asc(skuBarcodes.barcode));
 
+      const unitPrices = pageSkuIds.length === 0 ? [] : await this.singleSkuPrices(trx, pageSkuIds);
+      const unitCosts = includeCost && pageSkuIds.length > 0 ? await this.skuCosts(trx, pageSkuIds) : [];
+      const groupSuppliers =
+        pageSkuIds.length === 0
+          ? []
+          : await trx
+              .select({ groupKey, name: sql<string>`min(${suppliers.name})` })
+              .from(skus)
+              .innerJoin(skuSuppliers, eq(skuSuppliers.skuId, skus.id))
+              .innerJoin(suppliers, eq(suppliers.id, skuSuppliers.supplierId))
+              .where(inArray(skus.id, pageSkuIds))
+              .groupBy(groupKey);
+
       return {
         data: groupStockSummaries(
           pageSkuRows,
           new Map(images.map((image) => [image.skuId, { fileId: image.fileId, masterId: image.masterId }])),
           collectBySku(variantLinks, (link) => link.variantId),
           collectBySku(barcodeRows, (row) => row.barcode),
+          {
+            unitPriceBySku: new Map(unitPrices.map((price) => [price.skuId, price.unitPrice])),
+            unitCostBySku: new Map(unitCosts.map((cost) => [cost.skuId, cost.unitCost])),
+            supplierNameByGroup: new Map(groupSuppliers.map((supplier) => [supplier.groupKey, supplier.name])),
+          },
         ),
         total: countResult?.total ?? 0,
         page,
@@ -627,10 +647,82 @@ export class StockProjectionReader {
           belowSafetyOptions: summary?.belowSafetyOptions ?? 0,
           emptyOptions: summary?.emptyOptions ?? 0,
           totalQuantity: totals?.totalQuantity ?? 0,
-          totalCostAmount: totals?.totalCostAmount ?? 0,
+          totalCostAmount: totals?.totalCostAmount ?? null,
         },
       };
     }, tx);
+  }
+
+  private skuCosts(trx: DbTx, skuIds?: string[]) {
+    const { productMatchings, productVariantSkuLinks } = wmsTables;
+
+    return trx
+      .select({
+        skuId: productVariantSkuLinks.skuId,
+        unitCost: sql<number | null>`max(${productMasterVersions.supplyPrice})`.mapWith(Number).as('sku_unit_cost'),
+      })
+      .from(productVariantSkuLinks)
+      .innerJoin(productMatchings, eq(productMatchings.id, productVariantSkuLinks.productMatchingId))
+      .innerJoin(productMasterVariants, eq(productMasterVariants.variantId, productMatchings.variantId))
+      .innerJoin(productMasterVersions, eq(productMasterVersions.id, productMasterVariants.versionId))
+      .where(
+        and(
+          eq(productMasterVersions.status, 'active'),
+          isNull(productMasterVersions.deletedAt),
+          skuIds ? inArray(productVariantSkuLinks.skuId, skuIds) : undefined,
+        ),
+      )
+      .groupBy(productVariantSkuLinks.skuId);
+  }
+
+  private singleSkuPrices(trx: DbTx, skuIds: string[]) {
+    const { productMatchings, productVariantSkuLinks } = wmsTables;
+    const otherLinks = alias(productVariantSkuLinks, 'other_links');
+
+    return trx
+      .selectDistinctOn([productVariantSkuLinks.skuId], {
+        skuId: productVariantSkuLinks.skuId,
+        unitPrice: productVariantPriceCache.basePrice,
+      })
+      .from(productVariantSkuLinks)
+      .innerJoin(productMatchings, eq(productMatchings.id, productVariantSkuLinks.productMatchingId))
+      .innerJoin(productMasterVariants, eq(productMasterVariants.variantId, productMatchings.variantId))
+      .innerJoin(productMasterVersions, eq(productMasterVersions.id, productMasterVariants.versionId))
+      .innerJoin(productMasters, eq(productMasters.id, productMasterVersions.masterId))
+      .innerJoin(productVariants, eq(productVariants.id, productMasterVariants.variantId))
+      .innerJoin(
+        productVariantPriceCache,
+        and(
+          eq(productVariantPriceCache.versionId, productMasterVersions.id),
+          eq(productVariantPriceCache.variantId, productMasterVariants.variantId),
+        ),
+      )
+      .where(
+        and(
+          inArray(productVariantSkuLinks.skuId, skuIds),
+          eq(productVariantSkuLinks.quantity, 1),
+          notExists(
+            trx
+              .select({ skuId: otherLinks.skuId })
+              .from(otherLinks)
+              .where(
+                and(
+                  eq(otherLinks.productMatchingId, productVariantSkuLinks.productMatchingId),
+                  ne(otherLinks.skuId, productVariantSkuLinks.skuId),
+                ),
+              ),
+          ),
+          eq(productMasterVersions.status, 'active'),
+          isNull(productMasterVersions.deletedAt),
+        ),
+      )
+      .orderBy(
+        productVariantSkuLinks.skuId,
+        productMasters.createdAt,
+        productMasters.id,
+        productVariants.createdAt,
+        productVariants.id,
+      );
   }
 
   async listStockSummarySuppliers(tx?: DbTx): Promise<StockSummarySuppliersResponseDto> {

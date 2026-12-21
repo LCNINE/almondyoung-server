@@ -3,7 +3,14 @@ import { physicalQuantity } from './physical-quantity';
 
 export interface GroupStockSummaryRow extends Omit<
   StockSummaryGroupSkuDto,
-  'currentQuantity' | 'onHandQuantity' | 'shortageQuantity' | 'belowSafetyStock' | 'variantIds' | 'barcodes'
+  | 'currentQuantity'
+  | 'onHandQuantity'
+  | 'shortageQuantity'
+  | 'belowSafetyStock'
+  | 'variantIds'
+  | 'barcodes'
+  | 'unitPrice'
+  | 'unitCost'
 > {
   groupId: string | null;
   groupName: string;
@@ -12,6 +19,13 @@ export interface GroupStockSummaryRow extends Omit<
   defectiveQty: number;
   inTransferQty: number;
   returnedQty: number;
+  skuCreatedAt: Date;
+}
+
+export interface GroupStockDetails {
+  unitPriceBySku?: ReadonlyMap<string, number>;
+  unitCostBySku?: ReadonlyMap<string, number | null>;
+  supplierNameByGroup?: ReadonlyMap<string, string>;
 }
 
 /** DB에서 정렬·페이지 처리한 행의 순서를 유지한다. */
@@ -20,11 +34,13 @@ export function groupStockSummaries(
   productBySku: ReadonlyMap<string, { fileId: string | null; masterId: string }> = new Map(),
   variantIdsBySku: ReadonlyMap<string, string[]> = new Map(),
   barcodesBySku: ReadonlyMap<string, string[]> = new Map(),
+  details: GroupStockDetails = {},
 ): StockSummaryGroupDto[] {
   const groups = new Map<string, StockSummaryGroupDto>();
 
   for (const row of rows) {
     const key = row.groupId === null ? `sku:${row.skuId}` : `group:${row.groupId}`;
+    const registeredAt = row.skuCreatedAt.toISOString();
     let group = groups.get(key);
 
     if (!group) {
@@ -34,9 +50,15 @@ export function groupStockSummaries(
         groupCode: row.groupId === null ? null : row.groupCode,
         imageFileId: null,
         masterId: null,
+        registeredAt,
+        supplierName: details.supplierNameByGroup?.get(key) ?? null,
         skus: [],
       };
       groups.set(key, group);
+    }
+
+    if (registeredAt < group.registeredAt) {
+      group.registeredAt = registeredAt;
     }
 
     const product = productBySku.get(row.skuId);
@@ -67,6 +89,8 @@ export function groupStockSummaries(
       shortageQuantity: Math.max(row.unshippedQuantity - row.onHandQty, 0),
       safetyStock: row.safetyStock,
       belowSafetyStock: row.safetyStock !== null && row.availableQuantity < row.safetyStock,
+      unitPrice: details.unitPriceBySku?.get(row.skuId) ?? null,
+      unitCost: details.unitCostBySku?.get(row.skuId) ?? null,
     });
   }
 

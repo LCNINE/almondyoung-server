@@ -217,6 +217,20 @@ export class StockSummaryGroupSkuDto {
 
   @ApiProperty()
   belowSafetyStock: boolean;
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description: '판매단가 — 이 SKU 하나만 1개로 연결된 활성 상품 중 먼저 만든 상품의 기본 판매가',
+  })
+  unitPrice: number | null;
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description: '원가 — 매칭된 활성 상품 공급가 중 최댓값. 원가 조회 권한이 없거나 등록되지 않았으면 null',
+  })
+  unitCost: number | null;
 }
 
 export class StockSummaryGroupDto {
@@ -238,6 +252,12 @@ export class StockSummaryGroupDto {
 
   @ApiProperty({ type: String, nullable: true, description: '대표 이미지를 낸 쇼핑몰 상품(PIM) masterId' })
   masterId: string | null;
+
+  @ApiProperty({ description: '옵션 중 가장 이른 SKU 생성 시각 (ISO 8601)' })
+  registeredAt: string;
+
+  @ApiProperty({ type: String, nullable: true, description: '옵션에 연결된 공급처 중 이름순 첫 번째' })
+  supplierName: string | null;
 
   @ApiProperty({ type: [StockSummaryGroupSkuDto] })
   skus: StockSummaryGroupSkuDto[];
@@ -263,9 +283,12 @@ export class StockSummaryCountsDto {
   totalQuantity: number;
 
   @ApiProperty({
-    description: '목록 조건에 걸린 행의 정상 재고 × 원가(매칭된 활성 상품 공급가 중 최댓값, 없으면 0) 합계',
+    type: Number,
+    nullable: true,
+    description:
+      '목록 조건에 걸린 행의 정상 재고 × 원가(매칭된 활성 상품 공급가 중 최댓값, 없으면 0) 합계. 원가 조회 권한이 없으면 null',
   })
-  totalCostAmount: number;
+  totalCostAmount: number | null;
 }
 
 export class StockSummaryByGroupResponseDto {

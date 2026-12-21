@@ -19,6 +19,7 @@ function row(overrides: Partial<GroupStockSummaryRow> = {}): GroupStockSummaryRo
     availableQuantity: 1,
     unshippedQuantity: 12,
     safetyStock: 2,
+    skuCreatedAt: new Date('2026-03-01T00:00:00Z'),
     ...overrides,
   };
 }
@@ -119,6 +120,36 @@ describe('groupStockSummaries', () => {
       [['variant-1', 'variant-2'], 'physical', ['Z9', 'A1']],
       [[], 'physical', []],
     ]);
+  });
+
+  it('uses the earliest option creation time as the group registration time', () => {
+    const [group] = groupStockSummaries([
+      row({ skuId: 'sku-a', skuCreatedAt: new Date('2026-03-02T00:00:00Z') }),
+      row({ skuId: 'sku-b', skuCreatedAt: new Date('2026-03-01T00:00:00Z') }),
+    ]);
+
+    expect(group.registeredAt).toBe('2026-03-01T00:00:00.000Z');
+  });
+
+  it('puts prices on each option and the supplier on the group, with null when unknown', () => {
+    const [group, alone] = groupStockSummaries(
+      [row(), row({ skuId: 'sku-2' }), row({ groupId: null, skuId: 'sku-3' })],
+      new Map(),
+      new Map(),
+      new Map(),
+      {
+        unitPriceBySku: new Map([['sku-1', 1500]]),
+        unitCostBySku: new Map([['sku-1', 900]]),
+        supplierNameByGroup: new Map([['group:group-1', '미곤유통']]),
+      },
+    );
+
+    expect(group.skus.map((sku) => [sku.unitPrice, sku.unitCost])).toEqual([
+      [1500, 900],
+      [null, null],
+    ]);
+    expect(group.supplierName).toBe('미곤유통');
+    expect(alone.supplierName).toBeNull();
   });
 
   it('returns no groups for an empty page', () => {
