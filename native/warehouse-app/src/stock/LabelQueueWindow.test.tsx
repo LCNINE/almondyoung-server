@@ -1040,4 +1040,42 @@ describe('바코드 인쇄대기 창', () => {
     );
     expect(bodyOf(calls, '/inventory/label-queue/consume')).toHaveLength(0);
   });
+
+  it('매수를 저장하는 동안은 정렬을 바꿀 수 없다', async () => {
+    let finish = () => {};
+    const gate = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const { box, calls } = await openQueue({ patchGate: gate });
+    pick(box, '화이트');
+    const input = within(box).getByLabelText('펜슬 화이트 매수');
+
+    fireEvent.change(input, { target: { value: '5' } });
+    fireEvent.blur(input);
+
+    await waitFor(() =>
+      expect(within(box).getByRole('button', { name: '정렬' })).toBeDisabled()
+    );
+    fireEvent.click(within(box).getByRole('button', { name: '정렬' }));
+    expect(screen.queryByRole('option', { name: /상품명순/ })).toBeNull();
+
+    await act(async () => finish());
+
+    await waitFor(() =>
+      expect(within(box).getByRole('button', { name: '정렬' })).toBeEnabled()
+    );
+    await chooseSort(box, /상품명순/);
+    await waitFor(() =>
+      expect(printButton(box)).toHaveAccessibleName('선택한 1줄 인쇄 · 5장')
+    );
+    await waitFor(() => expect(printButton(box)).toBeEnabled());
+    fireEvent.click(printButton(box));
+
+    await waitFor(() =>
+      expect(bodyOf(calls, '/inventory/labels/skus')).toHaveLength(1)
+    );
+    expect(bodyOf(calls, '/inventory/labels/skus')[0]).toMatchObject({
+      items: [{ skuId: 'sku-1', copies: 5 }],
+    });
+  });
 });

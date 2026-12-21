@@ -159,6 +159,7 @@ export function LabelQueueWindow({
         queryKey: ['label-queue'],
         refetchType: 'none',
       });
+      await qc.cancelQueries({ queryKey: ['label-queue'] });
       await queue.refetch();
       running.current = false;
       setSaving(false);
@@ -489,6 +490,7 @@ export function LabelQueueWindow({
             label="정렬"
             value={sort}
             options={SORTS}
+            disabled={saving}
             onChange={setSort}
           />
           <span style={{ flex: 1 }} />
