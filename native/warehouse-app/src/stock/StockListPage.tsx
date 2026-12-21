@@ -55,6 +55,12 @@ import type {
 const LIMIT = 20;
 const EXPORT_LIMIT = 100;
 const EXPORT_FAILED = '엑셀을 만들지 못했어요. 다시 시도해 주세요';
+const EXPORT_CHANGED =
+  '목록이 바뀌어 엑셀을 만들지 못했어요. 다시 시도해 주세요';
+const EXPORT_SORT: StockSort = 'registered_asc';
+
+const groupKey = (group: StockGroup) =>
+  group.groupId ?? `skus:${group.skus.map((s) => s.skuId).join(',')}`;
 const SAVED_KEY = 'stock.savedSearches';
 const HOWS: Array<{ value: StockSearchBy; name: string }> = [
   { value: 'all', name: '통합검색' },
@@ -594,7 +600,8 @@ export function StockListPage({
     }
 
     let pages = Math.max(1, Math.ceil((data?.total ?? 0) / EXPORT_LIMIT));
-    const rows: Array<{ group: StockGroup; sku: StockSku }> = [];
+    let total: number | null = null;
+    const found = new Map<string, StockGroup>();
 
     setTip('');
 
@@ -604,19 +611,33 @@ export function StockListPage({
 
         const res = await loadGroups({
           ...listQuery,
+          sort: EXPORT_SORT,
           page: at,
           limit: EXPORT_LIMIT,
         });
 
-        pages = Math.max(1, Math.ceil(res.total / EXPORT_LIMIT));
-        rows.push(
-          ...res.data.flatMap((group) =>
-            group.skus.map((sku) => ({ group, sku }))
-          )
-        );
+        if (total !== null && res.total !== total) {
+          setTip(EXPORT_CHANGED);
+
+          return;
+        }
+
+        total = res.total;
+        pages = Math.max(1, Math.ceil(total / EXPORT_LIMIT));
+        res.data.forEach((group) => found.set(groupKey(group), group));
       }
 
-      await writeCsv(rows);
+      if (found.size !== total) {
+        setTip(EXPORT_CHANGED);
+
+        return;
+      }
+
+      await writeCsv(
+        [...found.values()].flatMap((group) =>
+          group.skus.map((sku) => ({ group, sku }))
+        )
+      );
     } catch {
       setTip(EXPORT_FAILED);
     } finally {

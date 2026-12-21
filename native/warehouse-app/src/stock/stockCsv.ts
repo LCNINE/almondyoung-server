@@ -11,9 +11,7 @@ export const CSV_HEADER = [
   '바코드',
 ];
 
-const cell = (value: string | number | null | undefined): string => {
-  const text = value === null || value === undefined ? '' : String(value);
-
+const escape = (text: string): string => {
   if (!/[",\r\n]/.test(text)) {
     return text;
   }
@@ -21,16 +19,31 @@ const cell = (value: string | number | null | undefined): string => {
   return `"${text.replace(/"/g, '""')}"`;
 };
 
+const text = (value: string | null): string => {
+  const raw = value ?? '';
+
+  if (/^[=+\-@\t\r]/.test(raw)) {
+    return escape(`'${raw}`);
+  }
+
+  return escape(raw);
+};
+
+const count = (value: number | null): string =>
+  value === null ? '' : String(value);
+
 const code = (value: string | null): string => {
   if (!value) {
     return '';
   }
 
+  const formula = `="${value.replace(/"/g, '""')}"`;
+
   if (/[",\r\n]/.test(value)) {
-    return cell(value);
+    return escape(formula);
   }
 
-  return `="${value}"`;
+  return formula;
 };
 
 export function stockCsv(
@@ -38,13 +51,13 @@ export function stockCsv(
 ): string {
   const lines = rows.map(({ group, sku }) =>
     [
-      cell(group.groupName),
-      cell(sku.skuName),
+      text(group.groupName),
+      text(sku.skuName),
       code(group.groupCode),
-      cell(sku.shelfPosition),
-      cell(sku.currentQuantity),
-      cell(sku.safetyStock),
-      cell(sku.unshippedQuantity),
+      text(sku.shelfPosition),
+      count(sku.currentQuantity),
+      count(sku.safetyStock),
+      count(sku.unshippedQuantity),
       code(sku.barcodes.join('/')),
     ].join(',')
   );

@@ -15,15 +15,7 @@
     "updater:default",
     "process:allow-restart",
     "dialog:allow-save",
-    {
-      "identifier": "fs:allow-write-text-file",
-      "allow": [
-        { "path": "$DOWNLOAD/**" },
-        { "path": "$DESKTOP/**" },
-        { "path": "$DOCUMENT/**" },
-        { "path": "$HOME/**" }
-      ]
-    },
+    "fs:allow-write-text-file",
     {
       "identifier": "http:default",
       "allow": [
