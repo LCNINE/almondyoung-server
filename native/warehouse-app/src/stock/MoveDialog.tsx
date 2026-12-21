@@ -60,7 +60,9 @@ export function MoveDialog({
         }),
     })),
   });
-  const loading = stocks.some((s) => s.isPending || s.isFetching);
+  const loading = stocks.some(
+    (s) => !s.isFetchedAfterMount || s.fetchStatus !== 'idle'
+  );
 
   const rows = targets.map((target, i) => {
     const data = stocks[i]?.data;

@@ -1,4 +1,5 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { onlineManager } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
 import {
   group,
@@ -277,6 +278,37 @@ describe('옵션위치수정이 최신 재고로 옮긴다', () => {
     expect(moves(calls)[0].body).toMatchObject({
       lines: [{ skuId: 'sku-a', fromLocationId: 'loc-c1', quantity: 3 }],
     });
+  });
+});
+
+describe('옵션위치수정이 네트워크가 끊기면 옮기지 않는다', () => {
+  it('캐시에 수량이 있어도 한 번도 새로 받지 못했으면 변경하기가 꺼져 있다', async () => {
+    const view = renderStock(reply([pair]));
+    await screen.findByText('화이트');
+    view.queryClient.setQueryData(['sku-warehouse-stock', 'sku-a', 'w-1'], {
+      summary: null,
+      details: [onHand('loc-c1', 'C-01', 1)],
+    });
+    onlineManager.setOnline(false);
+
+    try {
+      const { calls, box } = await open(
+        '선택된 옵션 설정',
+        '옵션위치수정',
+        '화이트 선택',
+        view
+      );
+
+      setShelf(box, 'D-01');
+      await within(box).findByText('D-01 확인했어요');
+      const save = within(box).getByRole('button', { name: '변경하기' });
+
+      expect(save).toBeDisabled();
+      fireEvent.click(save);
+      expect(moves(calls)).toHaveLength(0);
+    } finally {
+      onlineManager.setOnline(true);
+    }
   });
 });
 

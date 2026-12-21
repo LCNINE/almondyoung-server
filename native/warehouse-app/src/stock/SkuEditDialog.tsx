@@ -31,7 +31,12 @@ export function SkuEditDialog({
   const running = useRef(false);
 
   const current = detail.data;
-  const ready = detail.isSuccess && !detail.isFetching && !busy;
+  const ready =
+    !!current &&
+    detail.isFetchedAfterMount &&
+    !detail.isError &&
+    detail.fetchStatus === 'idle' &&
+    !busy;
   const shown = name ?? current?.name ?? '';
   const trimmed = shown.trim();
   const newBarcode = barcode.trim();

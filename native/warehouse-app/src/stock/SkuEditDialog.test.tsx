@@ -1,4 +1,5 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { onlineManager } from '@tanstack/react-query';
 import { describe, expect, it } from 'vitest';
 import { ConflictError } from '../core/data/httpClient';
 import {
@@ -305,5 +306,37 @@ describe('옵션 수정 창', () => {
     expect(
       within(box).getByRole('button', { name: '8805678 삭제' })
     ).toBeDisabled();
+  });
+
+  it('캐시가 있어도 네트워크가 끊겨 한 번도 못 읽었으면 버튼을 끄고 요청을 보내지 않는다', async () => {
+    const { calls, queryClient } = renderStock(reply());
+    await screen.findByText('화이트');
+    queryClient.setQueryData(['sku-detail', 's-1'], detail());
+    onlineManager.setOnline(false);
+
+    try {
+      fireEvent.click(screen.getByRole('button', { name: '수정' }));
+      const box = await screen.findByRole('dialog', { name: '옵션 수정' });
+
+      fireEvent.change(within(box).getByLabelText('옵션명'), {
+        target: { value: '새 이름' },
+      });
+      fireEvent.change(within(box).getByLabelText('바코드 추가'), {
+        target: { value: '8800000000001' },
+      });
+
+      expect(within(box).getByRole('button', { name: '저장' })).toBeDisabled();
+      expect(within(box).getByRole('button', { name: '추가' })).toBeDisabled();
+      expect(
+        within(box).getByRole('button', { name: '8805678 삭제' })
+      ).toBeDisabled();
+
+      fireEvent.click(within(box).getByRole('button', { name: '저장' }));
+
+      expect(detailReads(calls)).toHaveLength(0);
+      expect(calls.filter((c) => c.method)).toHaveLength(0);
+    } finally {
+      onlineManager.setOnline(true);
+    }
   });
 });
