@@ -36,11 +36,13 @@ import type { BatchResult } from '../utils/batch';
 import { pickedTargets, type StockTarget } from '../utils/selection';
 import { numberText } from '../utils/stock-row';
 
+type BatchReport = { title: string; doneText: string; result: BatchResult };
+
 type OpenDialog =
   | { kind: 'adjust' | 'in' | 'out' | 'link'; group: StockSummaryGroupDto }
   | ({ kind: 'edit' } & StockTarget)
   | ({ kind: 'history'; at?: 'unshipped' } & StockTarget)
-  | { kind: 'batch'; title: string; doneText: string; result: BatchResult };
+  | ({ kind: 'batch' } & BatchReport);
 
 export default function InventoryStatusTemplate() {
   const {
@@ -114,6 +116,19 @@ export default function InventoryStatusTemplate() {
   const doneWith = (opened: OpenDialog) => (message: string) => {
     toast.success(message);
     setDialog((now) => (now === opened ? null : now));
+  };
+
+  const showResult = (report: BatchReport, successText: string) => {
+    const { failed, skipped } = report.result;
+
+    if (failed.length > 0 || skipped.length > 0) {
+      setDialog({ kind: 'batch', ...report });
+
+      return;
+    }
+
+    toast.success(successText);
+    setDialog(null);
   };
 
   return (
@@ -232,12 +247,10 @@ export default function InventoryStatusTemplate() {
           warehouse={warehouse}
           onClose={() => setDialog(null)}
           onResult={(result) =>
-            setDialog({
-              kind: 'batch',
-              title: '재고연동',
-              doneText: linkedText(result),
-              result,
-            })
+            showResult(
+              { title: '재고연동', doneText: linkedText(result), result },
+              `${dialog.group.groupName} 옵션 ${result.done}개의 재고연동을 바꿨어요`
+            )
           }
         />
       )}

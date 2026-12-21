@@ -875,7 +875,51 @@ describe('표', () => {
     }
   });
 
-  it('재고연동이 끝나면 결과 창을 보이고 목록을 다시 불러온다', async () => {
+  it('모두 바꾸면 결과 창 없이 상품 이름과 개수로 알린다', async () => {
+    open();
+    await screen.findByText('필튜브');
+    await press('케이스 땅콩 브러쉬 재고연동');
+    await userEvent.click(
+      await screen.findByRole('radio', { name: /계속 팔아요/ })
+    );
+    await press('저장');
+
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        '케이스 땅콩 브러쉬 옵션 2개의 재고연동을 바꿨어요'
+      )
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('건너뛴 옵션이 있으면 결과 창에 이유를 보인다', async () => {
+    jest
+      .mocked(skusClient.getSku)
+      .mockImplementation(async (id) =>
+        skuDetail(
+          id === 'sku-1'
+            ? { id, name: '필튜브', stockType: 'drop_shipped' }
+            : { id, name: '속눈썹튜브' }
+        )
+      );
+    open();
+    await screen.findByText('필튜브');
+    await press('케이스 땅콩 브러쉬 재고연동');
+    await userEvent.click(
+      await screen.findByRole('radio', { name: /계속 팔아요/ })
+    );
+    await press('저장');
+
+    expect(await screen.findByText('1개 완료')).toBeTruthy();
+    expect(
+      screen.getByText(
+        '케이스 땅콩 브러쉬 · 필튜브 · 직배송·위탁 옵션은 바꾸지 않았어요'
+      )
+    ).toBeTruthy();
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it('일부가 실패하면 결과 창을 보이고 목록을 다시 불러온다', async () => {
     jest
       .mocked(skusClient.updateSku)
       .mockRejectedValueOnce(
@@ -1087,7 +1131,7 @@ describe('표', () => {
         await screen.findByRole('radio', { name: /계속 팔아요/ })
       );
       await press('저장');
-      await screen.findByText('2개 완료');
+      await waitFor(() => expect(toast.success).toHaveBeenCalled());
 
       await readOnce();
       expect(skusClient.getSku).toHaveBeenCalledTimes(4);
