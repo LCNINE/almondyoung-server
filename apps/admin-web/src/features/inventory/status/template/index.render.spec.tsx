@@ -86,6 +86,7 @@ jest.mock('@/lib/api/domains/inventory/replenishment.client', () => ({
 jest.mock('@/lib/api/domains/inventory/skus.client', () => ({
   skusClient: {
     getSku: jest.fn(),
+    getSkus: jest.fn(),
     updateSku: jest.fn(),
     addBarcode: jest.fn(),
   },
@@ -966,6 +967,32 @@ describe('표', () => {
     expect(screen.getByText('77 개')).toBeTruthy();
   });
 
+  it('내역을 연 옵션이 새 목록에 없으면 창은 두고 옛 재고를 지운다', async () => {
+    open();
+    await screen.findByText('필튜브');
+    await press('필튜브 내역');
+    await screen.findByRole('dialog', { name: '옵션 내역' });
+    const numbers = () =>
+      within(screen.getByRole('table', { name: '재고' }))
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent);
+    const before = numbers();
+    expect(before[0]).toBe('1,500 개');
+
+    let finish = () => {};
+    load.mockReturnValueOnce(
+      new Promise((resolve) => (finish = () => resolve(stockPage([]))))
+    );
+    act(() => void client.invalidateQueries({ queryKey: ['stocks'] }));
+    await screen.findByText('검색중...');
+    expect(numbers()).toEqual(before);
+
+    await act(async () => finish());
+    await waitFor(() => expect(numbers()).toEqual(['-', '-', '-']));
+    expect(screen.getByText('미발송 내역 · 가용재고 수량 -')).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: '옵션 내역' })).toBeTruthy();
+  });
+
   it('이름을 고치면 창을 닫고 알린 뒤 목록을 다시 불러온다', async () => {
     open();
     await screen.findByText('필튜브');
@@ -1121,6 +1148,93 @@ describe('표', () => {
       await press(button);
       await waitFor(() => expect(api()).toHaveBeenCalledTimes(1));
 
+      await readOnce();
+    });
+
+    const askAgain = async () => {
+      const time = new Date(Date.now() - 60_000).toISOString();
+      jest.mocked(stocksClient.getStockHistory).mockResolvedValue([
+        {
+          id: 'e-1',
+          skuId: 'sku-1',
+          transitionType: 'RECEIVE',
+          toWarehouseId: W2,
+          toState: 'ON_HAND',
+          quantity: 3,
+          occurredAt: time,
+          recordedAt: time,
+          eventStatus: 'POSTED',
+        },
+      ]);
+      await start();
+      await press('케이스 땅콩 브러쉬 입고');
+      await userEvent.type(field('필튜브 입고수량'), '3');
+      await press('입고하기');
+      await screen.findByText(/또 입고할까요/);
+      await settle();
+      expect(load).not.toHaveBeenCalled();
+    };
+
+    it('물음을 거쳐 또 입고해도', async () => {
+      await askAgain();
+      await press('또 입고');
+      await waitFor(() => expect(simple).toHaveBeenCalledTimes(1));
+
+      await readOnce();
+    });
+
+    it('물음에서 취소하면 읽지 않고', async () => {
+      await askAgain();
+      await press('취소');
+      await settle();
+
+      expect(simple).not.toHaveBeenCalled();
+      expect(load).not.toHaveBeenCalled();
+    });
+
+    it('등록되지 않은 바코드면 읽지 않고', async () => {
+      await start();
+      jest.mocked(skusClient.getSkus).mockResolvedValue({
+        items: [],
+        total: 0,
+        limit: 10,
+        offset: 0,
+      });
+      await press('케이스 땅콩 브러쉬 입고');
+      await userEvent.click(screen.getByRole('tab', { name: /바코드/ }));
+      await userEvent.type(field('바코드 번호'), '8801{Enter}');
+      await screen.findByText(/등록되지 않은 바코드예요/);
+      await settle();
+
+      expect(load).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['조정', '필튜브 현재재고변경', '변경하기'],
+      ['출고', '필튜브 출고수량', '출고하기'],
+    ])('%s 전에 재고가 바뀐 것을 알고 멈춰도', async (name, input, button) => {
+      await start();
+      jest.mocked(stocksClient.getSkuWarehouseStock).mockResolvedValue({
+        summary: null,
+        details: [
+          {
+            locationId: 'loc-a',
+            locationCode: 'A',
+            locationName: 'A',
+            stockState: 'ON_HAND',
+            quantity: 2,
+          },
+        ],
+      });
+      await press(`케이스 땅콩 브러쉬 ${name}`);
+      await userEvent.type(field(input), '3');
+      if (name === '조정') {
+        await userEvent.selectOptions(field('사유'), '분실');
+      }
+      await press(button);
+      await screen.findByRole('alert');
+
+      expect(adjust).not.toHaveBeenCalled();
       await readOnce();
     });
 

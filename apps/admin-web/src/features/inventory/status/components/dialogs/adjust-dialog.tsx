@@ -64,9 +64,8 @@ export function AdjustDialog({
     refreshStocks: false,
   });
   const setSafety = useSetSafetyStock({ refreshStocks: false });
-  const { busy, error, setError, run, complete, assertOpen } = useStockSave(
-    `${warehouse.name} 재고조정`
-  );
+  const { busy, error, setError, run, complete, assertOpen, markStale } =
+    useStockSave(`${warehouse.name} 재고조정`);
   const retry = useRetryKeys();
   const sent = useRef(new Map<string, Sent>());
   const changed = useRef(new Map<string, string>());
@@ -123,6 +122,8 @@ export function AdjustDialog({
       before?.target === target && before.body.reason === reasonText
         ? before.body
         : undefined;
+
+    if (now !== sku.onHandQuantity) markStale();
 
     if (again && now === target) return { body: again, reached: true };
     if (now !== sku.onHandQuantity) throw new StockError(STOCK_CHANGED);
@@ -250,6 +251,8 @@ export function AdjustDialog({
 
           if (before && before.body !== body) retry.done(before.body);
 
+          markStale();
+
           try {
             await adjust.mutateAsync({
               ...body,
@@ -280,6 +283,7 @@ export function AdjustDialog({
           safetyStock,
           beforeWrite: () => {
             assertOpen();
+            markStale();
             progress.current = safeName(row);
           },
         });

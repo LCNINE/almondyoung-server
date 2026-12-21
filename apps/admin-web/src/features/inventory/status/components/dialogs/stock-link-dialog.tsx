@@ -72,7 +72,7 @@ export function StockLinkDialog({
 }) {
   const { canRun } = usePermissionCheck();
   const label = `${warehouse.name} ${group.groupName} 재고연동`;
-  const { busy, run, assertOpen, isOpen } = useStockSave(label);
+  const { busy, run, assertOpen, markStale, isOpen } = useStockSave(label);
   const link = useStockLinkBatch();
   const [picked, setPicked] = useState<StockLink | null>(null);
   const options = useQuery({
@@ -102,7 +102,7 @@ export function StockLinkDialog({
           sku: { skuId: id, skuName: name },
         })),
         choice,
-        assertOpen
+        { beforeEach: assertOpen, beforeWrite: markStale }
       );
 
       if (isOpen()) {

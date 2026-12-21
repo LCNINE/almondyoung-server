@@ -103,14 +103,14 @@ export default function InventoryStatusTemplate() {
     history: (group, sku, at) => setDialog({ kind: 'history', group, sku, at }),
   };
 
-  const latest = ({ group, sku }: StockTarget): StockTarget => {
+  const latest = ({ group, sku }: StockTarget) => {
     for (const now of groups) {
       const found = now.skus.find((item) => item.skuId === sku.skuId);
 
-      if (found) return { group: now, sku: found };
+      if (found) return { group: now, sku: found, listed: true };
     }
 
-    return { group, sku };
+    return { group, sku, listed: !data };
   };
 
   const doneWith = (opened: OpenDialog) => (message: string) => {

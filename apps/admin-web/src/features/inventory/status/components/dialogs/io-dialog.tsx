@@ -84,6 +84,7 @@ export function IoDialog({
     run,
     complete,
     assertOpen,
+    markStale,
     isOpen,
     isRunning,
   } = useStockSave(`${warehouse.name} 상품 ${io}`);
@@ -132,10 +133,13 @@ export function IoDialog({
     }
   };
 
-  const post = (request: IoRequest) =>
-    request.mode === 'in'
+  const post = (request: IoRequest) => {
+    markStale();
+
+    return request.mode === 'in'
       ? inbound.mutateAsync({ ...request.body, idempotencyKey: request.key })
       : adjust.mutateAsync({ ...request.body, idempotencyKey: request.key });
+  };
 
   const send = async (request: IoRequest) => {
     assertOpen();
@@ -170,6 +174,9 @@ export function IoDialog({
       warehouse.id
     );
     const onHand = sumQuantity(onHandRows(details));
+    const shown = skus.find((sku) => sku.skuId === line.skuId);
+
+    if (shown && shown.onHandQuantity !== onHand) markStale();
 
     if (line.quantity > onHand) {
       throw new StockError(

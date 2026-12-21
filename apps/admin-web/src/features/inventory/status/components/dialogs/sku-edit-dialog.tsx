@@ -55,7 +55,8 @@ export function SkuEditDialog({
 }) {
   const { canRun } = usePermissionCheck();
   const label = `${warehouse.name} ${skuName} 옵션 수정`;
-  const { busy, error, setError, run, isOpen, isRunning } = useStockSave(label);
+  const { busy, error, setError, run, markStale, isOpen, isRunning } =
+    useStockSave(label);
   const detail = useSku(skuId, {
     refetchOnMount: 'always',
     networkMode: 'always',
@@ -87,6 +88,8 @@ export function SkuEditDialog({
   ) => {
     setMessage('');
     void run(async () => {
+      markStale();
+
       try {
         await work();
       } catch (err) {

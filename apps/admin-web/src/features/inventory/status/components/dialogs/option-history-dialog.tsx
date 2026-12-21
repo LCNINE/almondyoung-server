@@ -76,6 +76,7 @@ const Empty = ({ text }: { text: string }) => (
 export function OptionHistoryDialog({
   group,
   sku,
+  listed = true,
   warehouse,
   showCost,
   at,
@@ -84,6 +85,7 @@ export function OptionHistoryDialog({
 }: {
   group: StockSummaryGroupDto;
   sku: StockSummaryGroupSkuDto;
+  listed?: boolean;
   warehouse: Pick<WarehouseDto, 'id' | 'name'>;
   showCost: boolean;
   at?: 'unshipped';
@@ -101,6 +103,9 @@ export function OptionHistoryDialog({
   const orders = unshipped.data?.items ?? [];
   const onHand = history.data?.onHand ?? null;
   const moves = stockMoves(history.data?.events ?? [], warehouse.id, onHand);
+
+  const listedCount = (value: number | null) =>
+    !listed || value === null ? '-' : count(value);
 
   const facts = [
     ['상품명', group.groupName],
@@ -164,10 +169,8 @@ export function OptionHistoryDialog({
         <Heads names={['지정창고재고', '안정재고', '가입고 재고']} />
         <tbody>
           <tr>
-            <td className={NUMBER}>{count(sku.onHandQuantity)}</td>
-            <td className={NUMBER}>
-              {sku.safetyStock === null ? '-' : count(sku.safetyStock)}
-            </td>
+            <td className={NUMBER}>{listedCount(sku.onHandQuantity)}</td>
+            <td className={NUMBER}>{listedCount(sku.safetyStock)}</td>
             <td className={NUMBER}>-</td>
           </tr>
         </tbody>
@@ -175,7 +178,7 @@ export function OptionHistoryDialog({
 
       <div ref={at === 'unshipped' ? scrollHere : undefined}>
         <SectionTitle>
-          {`미발송 내역 · 가용재고 수량 ${count(sku.onHandQuantity - sku.unshippedQuantity)}`}
+          {`미발송 내역 · 가용재고 수량 ${listedCount(sku.onHandQuantity - sku.unshippedQuantity)}`}
         </SectionTitle>
       </div>
       {unshipped.isError && (

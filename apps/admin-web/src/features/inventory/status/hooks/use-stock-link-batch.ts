@@ -38,16 +38,17 @@ export function useStockLinkBatch() {
   const run = (
     targets: StockLinkTarget[],
     stockType: StockLink,
-    beforeEach?: () => void
+    on: { beforeEach?: () => void; beforeWrite?: () => void } = {}
   ): Promise<BatchResult> =>
     runEach(targets, targetName, async ({ sku }) => {
-      beforeEach?.();
+      on.beforeEach?.();
 
       if (!canLink(await readSku(sku.skuId))) {
         return { skip: '직배송·위탁 옵션은 바꾸지 않았어요' };
       }
 
-      beforeEach?.();
+      on.beforeEach?.();
+      on.beforeWrite?.();
 
       try {
         await update.mutateAsync({ id: sku.skuId, data: { stockType } });

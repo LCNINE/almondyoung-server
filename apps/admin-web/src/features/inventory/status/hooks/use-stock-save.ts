@@ -16,6 +16,7 @@ export function useStockSave(label: string) {
   const [error, setError] = useState('');
   const running = useRef(false);
   const alive = useRef(true);
+  const stale = useRef(false);
   const progress = useRef<Progress>({ label, done: [], current: '' });
 
   useEffect(() => {
@@ -38,6 +39,10 @@ export function useStockSave(label: string) {
     }
   };
 
+  const markStale = () => {
+    stale.current = true;
+  };
+
   const complete = (show: () => void) => {
     if (alive.current) {
       show();
@@ -50,6 +55,7 @@ export function useStockSave(label: string) {
     if (running.current) return;
 
     running.current = true;
+    stale.current = false;
     progress.current = { label, done: [], current: '' };
     setBusy(true);
     setError('');
@@ -69,9 +75,12 @@ export function useStockSave(label: string) {
     } finally {
       running.current = false;
       setBusy(false);
-      void queryClient.invalidateQueries({
-        queryKey: inventoryQueryKeys.stocks,
-      });
+
+      if (stale.current) {
+        void queryClient.invalidateQueries({
+          queryKey: inventoryQueryKeys.stocks,
+        });
+      }
     }
   };
 
@@ -82,6 +91,7 @@ export function useStockSave(label: string) {
     run,
     complete,
     assertOpen,
+    markStale,
     isOpen: () => alive.current,
     isRunning: () => running.current,
   };
