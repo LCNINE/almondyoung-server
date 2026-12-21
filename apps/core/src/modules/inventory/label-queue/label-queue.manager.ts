@@ -1,10 +1,12 @@
 import { Injectable } from '@nestjs/common';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, or, sql } from 'drizzle-orm';
 import { InjectTypedDb, DbService } from '@app/db';
 import { BadRequestError, NotFoundError } from '@app/shared';
 import { LABEL_MAX_COPIES } from '@packages/domain-types';
 import { wmsTables, wmsSchema, DbTx } from '../schema/inventory.schema';
 import { InboundService } from '../inbound/services/inbound.service';
+import { InventoryIdempotencyService } from '../core/services/inventory-idempotency.service';
+import { warehouseEndpoint } from '../core/services/warehouse-operation-contract';
 import { labelQueueLines } from './label-queue.schema';
 import { LABEL_QUEUE_DELETE_MESSAGE, type LabelQueueLineDto } from './label-queue.dto';
 import { LabelQueueReader } from './label-queue.reader';
@@ -35,6 +37,7 @@ export class LabelQueueManager {
     @InjectTypedDb<typeof wmsSchema>() private readonly dbService: DbService<typeof wmsSchema>,
     private readonly reader: LabelQueueReader,
     private readonly inbound: InboundService,
+    private readonly idempotency: InventoryIdempotencyService,
   ) {}
 
   async add(items: LabelQueueAddItem[], tx?: DbTx): Promise<{ added: number }> {
@@ -45,7 +48,7 @@ export class LabelQueueManager {
       const copies = (merged.get(key)?.copies ?? 0) + item.copies;
       merged.set(key, { skuId, received: item.received, copies: Math.min(copies, LABEL_MAX_COPIES) });
     }
-    const values = [...merged.values()];
+    const values = [...merged.keys()].sort().flatMap((key) => merged.get(key) ?? []);
     if (values.length === 0) return { added: 0 };
 
     return this.dbService.run(async (trx) => {
@@ -60,6 +63,15 @@ export class LabelQueueManager {
       if (missing.length > 0) {
         throw new BadRequestError(`없는 SKU 입니다: ${missing.join(', ')}`);
       }
+
+      await trx
+        .select({ id: labelQueueLines.id })
+        .from(labelQueueLines)
+        .where(
+          or(...values.map((v) => and(eq(labelQueueLines.skuId, v.skuId), eq(labelQueueLines.received, v.received)))),
+        )
+        .orderBy(labelQueueLines.id)
+        .for('update');
 
       const rows = await trx
         .insert(labelQueueLines)
@@ -100,18 +112,29 @@ export class LabelQueueManager {
     }
 
     return this.dbService.run(async (trx) => {
-      const query = trx.delete(labelQueueLines);
-      const scoped = ids
-        ? query.where(
-            inArray(
-              labelQueueLines.id,
-              ids.map((id) => id.toLowerCase()),
-            ),
+      const target = ids
+        ? inArray(
+            labelQueueLines.id,
+            ids.map((id) => id.toLowerCase()),
           )
-        : query;
-      const rows = await scoped.returning({
-        id: labelQueueLines.id,
-      });
+        : undefined;
+      const locked = await trx
+        .select({ id: labelQueueLines.id })
+        .from(labelQueueLines)
+        .where(target)
+        .orderBy(labelQueueLines.id)
+        .for('update');
+      if (locked.length === 0) return { deleted: 0 };
+
+      const rows = await trx
+        .delete(labelQueueLines)
+        .where(
+          inArray(
+            labelQueueLines.id,
+            locked.map((line) => line.id),
+          ),
+        )
+        .returning({ id: labelQueueLines.id });
 
       return { deleted: rows.length };
     }, tx);
@@ -123,18 +146,21 @@ export class LabelQueueManager {
       const id = item.id.toLowerCase();
       merged.set(id, (merged.get(id) ?? 0) + item.copies);
     }
+    if (merged.size === 0) return { consumed: 0, removed: 0 };
 
     return this.dbService.run(async (trx) => {
+      const locked = await trx
+        .select({ id: labelQueueLines.id, copies: labelQueueLines.copies })
+        .from(labelQueueLines)
+        .where(inArray(labelQueueLines.id, [...merged.keys()]))
+        .orderBy(labelQueueLines.id)
+        .for('update');
+
       let consumed = 0;
       let removed = 0;
-      for (const [id, copies] of [...merged].sort(([a], [b]) => a.localeCompare(b))) {
-        const [line] = await trx
-          .select({ copies: labelQueueLines.copies })
-          .from(labelQueueLines)
-          .where(eq(labelQueueLines.id, id))
-          .for('update');
-        if (!line) continue;
-
+      for (const line of locked) {
+        const id = line.id;
+        const copies = merged.get(id) ?? 0;
         consumed += 1;
         if (line.copies <= copies) {
           await trx.delete(labelQueueLines).where(eq(labelQueueLines.id, id));
@@ -157,51 +183,98 @@ export class LabelQueueManager {
     actorId?: string,
     tx?: DbTx,
   ): Promise<{ received: number; lineIds: string[] }> {
-    const ids = [...new Set(input.ids.map((id) => id.toLowerCase()))];
+    const ids = [...new Set(input.ids.map((id) => id.toLowerCase()))].sort();
     if (ids.length === 0) return { received: 0, lineIds: [] };
 
-    return this.dbService.run(async (trx) => {
-      const pending = await trx
-        .select({ id: labelQueueLines.id, skuId: labelQueueLines.skuId, copies: labelQueueLines.copies })
-        .from(labelQueueLines)
-        .where(and(inArray(labelQueueLines.id, ids), eq(labelQueueLines.received, false)))
-        .orderBy(labelQueueLines.id)
-        .for('update');
-      if (pending.length === 0) return { received: 0, lineIds: [] };
+    return this.idempotency.withIdempotency(
+      warehouseEndpoint('label-queue.receive', input),
+      input.idempotencyKey,
+      { warehouseId: input.warehouseId.toLowerCase(), ids },
+      (trx) => this.receiveLines(trx, ids, input, actorId),
+      tx,
+    );
+  }
 
-      await this.inbound.simpleInbound(
-        {
-          warehouseId: input.warehouseId,
-          idempotencyKey: input.idempotencyKey,
-          contractVersion: input.contractVersion,
-          items: pending.map((line) => ({
-            skuId: line.skuId,
-            quantity: line.copies,
-            memo: LABEL_QUEUE_RECEIVE_MEMO,
-          })),
-        },
-        trx,
-        actorId,
-      );
+  private async receiveLines(
+    trx: DbTx,
+    ids: string[],
+    input: LabelQueueReceiveInput,
+    actorId: string | undefined,
+  ): Promise<{ received: number; lineIds: string[] }> {
+    const { warehouses } = wmsTables;
+    const [warehouse] = await trx
+      .select({ id: warehouses.id })
+      .from(warehouses)
+      .where(eq(warehouses.id, input.warehouseId))
+      .limit(1);
+    if (!warehouse) {
+      throw new NotFoundError(`창고를 찾을 수 없습니다: ${input.warehouseId}`);
+    }
 
-      const lineIds: string[] = [];
-      for (const line of pending) {
-        const [moved] = await trx
-          .insert(labelQueueLines)
-          .values({ skuId: line.skuId, received: true, copies: line.copies })
-          .onConflictDoUpdate({
-            target: [labelQueueLines.skuId, labelQueueLines.received],
-            set: {
-              copies: sql`least(${labelQueueLines.copies} + excluded.copies, ${LABEL_MAX_COPIES})`,
-              updatedAt: sql`now()`,
-            },
-          })
-          .returning({ id: labelQueueLines.id });
-        await trx.delete(labelQueueLines).where(eq(labelQueueLines.id, line.id));
-        lineIds.push(moved.id);
-      }
+    const candidates = await trx
+      .select({ skuId: labelQueueLines.skuId })
+      .from(labelQueueLines)
+      .where(and(inArray(labelQueueLines.id, ids), eq(labelQueueLines.received, false)));
+    if (candidates.length === 0) return { received: 0, lineIds: [] };
 
-      return { received: pending.length, lineIds };
-    }, tx);
+    const locked = await trx
+      .select({
+        id: labelQueueLines.id,
+        skuId: labelQueueLines.skuId,
+        received: labelQueueLines.received,
+        copies: labelQueueLines.copies,
+      })
+      .from(labelQueueLines)
+      .where(
+        or(
+          and(inArray(labelQueueLines.id, ids), eq(labelQueueLines.received, false)),
+          and(
+            inArray(
+              labelQueueLines.skuId,
+              candidates.map((c) => c.skuId),
+            ),
+            eq(labelQueueLines.received, true),
+          ),
+        ),
+      )
+      .orderBy(labelQueueLines.id)
+      .for('update');
+    const wanted = new Set(ids);
+    const pending = locked.filter((line) => !line.received && wanted.has(line.id));
+    if (pending.length === 0) return { received: 0, lineIds: [] };
+
+    await this.inbound.simpleInbound(
+      {
+        warehouseId: input.warehouseId,
+        idempotencyKey: `${input.idempotencyKey}:inbound`,
+        contractVersion: input.contractVersion,
+        items: pending.map((line) => ({
+          skuId: line.skuId,
+          quantity: line.copies,
+          memo: LABEL_QUEUE_RECEIVE_MEMO,
+        })),
+      },
+      trx,
+      actorId,
+    );
+
+    const lineIds: string[] = [];
+    for (const line of pending) {
+      const [moved] = await trx
+        .insert(labelQueueLines)
+        .values({ skuId: line.skuId, received: true, copies: line.copies })
+        .onConflictDoUpdate({
+          target: [labelQueueLines.skuId, labelQueueLines.received],
+          set: {
+            copies: sql`least(${labelQueueLines.copies} + excluded.copies, ${LABEL_MAX_COPIES})`,
+            updatedAt: sql`now()`,
+          },
+        })
+        .returning({ id: labelQueueLines.id });
+      await trx.delete(labelQueueLines).where(eq(labelQueueLines.id, line.id));
+      lineIds.push(moved.id);
+    }
+
+    return { received: pending.length, lineIds };
   }
 }

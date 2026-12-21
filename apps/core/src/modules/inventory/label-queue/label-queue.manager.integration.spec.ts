@@ -11,6 +11,7 @@ import { labelQueueLines } from './label-queue.schema';
 import { LabelQueueManager } from './label-queue.manager';
 import { LabelQueueReader } from './label-queue.reader';
 import { makeInboundService } from '../inbound/services/__fixtures__/inbound-harness';
+import { InventoryIdempotencyService } from '../core/services/inventory-idempotency.service';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
@@ -35,7 +36,15 @@ describeIfDb('LabelQueueManager (DB integration, rollback-only)', () => {
 
   function wire() {
     const reader = new LabelQueueReader(dbService);
-    return { reader, manager: new LabelQueueManager(dbService, reader, makeInboundService(db)) };
+    return {
+      reader,
+      manager: new LabelQueueManager(
+        dbService,
+        reader,
+        makeInboundService(db),
+        new InventoryIdempotencyService(dbService),
+      ),
+    };
   }
 
   async function seedSku(trx: DbTx, input: { name?: string; groupName?: string; supplierName?: string } = {}) {

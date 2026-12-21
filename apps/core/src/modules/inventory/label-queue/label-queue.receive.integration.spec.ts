@@ -1,10 +1,13 @@
 import { randomUUID } from 'crypto';
 import { and, eq, inArray } from 'drizzle-orm';
 import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
+import * as postgres from 'postgres';
 import { DbService } from '@app/db';
+import { ConflictError, NotFoundError } from '@app/shared';
 import { DbTx, wmsSchema, wmsTables } from '../schema/inventory.schema';
 import { inRollbackTx, seedHolder } from '../../fulfillment/services/__support__';
 import { makeInboundService } from '../inbound/services/__fixtures__/inbound-harness';
+import { InventoryIdempotencyService } from '../core/services/inventory-idempotency.service';
 import { labelQueueLines } from './label-queue.schema';
 import { LabelQueueManager } from './label-queue.manager';
 import { LabelQueueReader } from './label-queue.reader';
@@ -18,16 +21,31 @@ describeIfDb('LabelQueueManager.receive (DB integration, rollback-only)', () => 
   let dbService: DbService<typeof wmsSchema>;
   let db: PostgresJsDatabase<typeof wmsSchema>;
   let manager: LabelQueueManager;
+  let observer: postgres.Sql;
 
   beforeAll(() => {
     dbService = new DbService({ connectionString: DATABASE_URL ?? '' }, wmsSchema);
     db = dbService.db;
-    manager = new LabelQueueManager(dbService, new LabelQueueReader(dbService), makeInboundService(db));
+    observer = postgres(DATABASE_URL ?? '', { max: 1 });
+    manager = new LabelQueueManager(
+      dbService,
+      new LabelQueueReader(dbService),
+      makeInboundService(db),
+      new InventoryIdempotencyService(dbService),
+    );
   });
 
   afterAll(async () => {
+    await observer.end();
     await dbService.onApplicationShutdown();
   });
+
+  async function keyRows(trx: DbTx, key: string) {
+    return trx
+      .select({ endpoint: wmsTables.inventoryIdempotencyRequests.endpoint })
+      .from(wmsTables.inventoryIdempotencyRequests)
+      .where(eq(wmsTables.inventoryIdempotencyRequests.key, key));
+  }
 
   async function seedWarehouse(trx: DbTx) {
     const [warehouse] = await trx
@@ -157,15 +175,11 @@ describeIfDb('LabelQueueManager.receive (DB integration, rollback-only)', () => 
 
       expect(result).toEqual({ received: 0, lineIds: [] });
       expect(await receiveEvents(trx, warehouseId)).toEqual([]);
-      const keys = await trx
-        .select({ id: wmsTables.inventoryIdempotencyRequests.id })
-        .from(wmsTables.inventoryIdempotencyRequests)
-        .where(eq(wmsTables.inventoryIdempotencyRequests.key, key));
-      expect(keys).toEqual([]);
+      expect(await keyRows(trx, `${key}:inbound`)).toEqual([]);
     });
   });
 
-  it('입고가 실패하면 줄도 멱등 기록도 그대로다', async () => {
+  it('없는 창고면 NotFoundError 이고 줄도 멱등 기록도 그대로다', async () => {
     await inRollbackTx(db, async (trx) => {
       const skuId = await seedSku(trx);
       const pendingLine = await seedLine(trx, skuId, false, 3);
@@ -175,14 +189,124 @@ describeIfDb('LabelQueueManager.receive (DB integration, rollback-only)', () => 
         trx.transaction((inner) =>
           manager.receive({ ids: [pendingLine], warehouseId: randomUUID(), idempotencyKey: key }, undefined, inner),
         ),
-      ).rejects.toThrow();
+      ).rejects.toBeInstanceOf(NotFoundError);
 
       expect(await linesOf(trx, [skuId])).toEqual([{ id: pendingLine, skuId, received: false, copies: 3 }]);
-      const keys = await trx
-        .select({ id: wmsTables.inventoryIdempotencyRequests.id })
-        .from(wmsTables.inventoryIdempotencyRequests)
-        .where(eq(wmsTables.inventoryIdempotencyRequests.key, key));
-      expect(keys).toEqual([]);
+      expect(await keyRows(trx, key)).toEqual([]);
+      expect(await keyRows(trx, `${key}:inbound`)).toEqual([]);
+    });
+  });
+
+  it('같은 키와 같은 ids 로 다시 오면 첫 응답을 그대로 돌려주고 다시 입고하지 않는다', async () => {
+    await inRollbackTx(db, async (trx) => {
+      const warehouseId = await seedWarehouse(trx);
+      const skuId = await seedSku(trx);
+      const pendingLine = await seedLine(trx, skuId, false, 3);
+      const key = randomUUID();
+
+      const first = await manager.receive({ ids: [pendingLine], warehouseId, idempotencyKey: key }, undefined, trx);
+      const again = await manager.receive(
+        { ids: [pendingLine.toUpperCase()], warehouseId, idempotencyKey: key },
+        undefined,
+        trx,
+      );
+
+      expect(first.received).toBe(1);
+      expect(again).toEqual(first);
+      expect(await receiveEvents(trx, warehouseId)).toEqual([{ skuId, quantity: 3 }]);
+      expect(await linesOf(trx, [skuId])).toEqual([{ id: first.lineIds[0], skuId, received: true, copies: 3 }]);
+    });
+  });
+
+  it('같은 키로 다른 ids 가 오면 충돌이고 새 미입고 줄은 그대로다', async () => {
+    await inRollbackTx(db, async (trx) => {
+      const warehouseId = await seedWarehouse(trx);
+      const skuId = await seedSku(trx);
+      const lineA = await seedLine(trx, skuId, false, 3);
+      const key = randomUUID();
+      await manager.receive({ ids: [lineA], warehouseId, idempotencyKey: key }, undefined, trx);
+      const lineB = await seedLine(trx, skuId, false, 3);
+
+      await expect(
+        trx.transaction((inner) =>
+          manager.receive({ ids: [lineB], warehouseId, idempotencyKey: key }, undefined, inner),
+        ),
+      ).rejects.toBeInstanceOf(ConflictError);
+
+      expect(await receiveEvents(trx, warehouseId)).toEqual([{ skuId, quantity: 3 }]);
+      const lines = await linesOf(trx, [skuId]);
+      expect(lines.find((l) => l.id === lineB)).toEqual({ id: lineB, skuId, received: false, copies: 3 });
+      expect(lines.find((l) => l.received)).toMatchObject({ copies: 3 });
+    });
+  });
+
+  describe('동시 실행 (실제 커밋)', () => {
+    const created: { warehouseId?: string; skuId?: string; holderId?: string; key?: string } = {};
+
+    afterEach(async () => {
+      if (created.skuId) await observer`delete from label_queue_lines where sku_id = ${created.skuId}`;
+      if (created.key) {
+        await observer`delete from inventory_idempotency_requests where key in (${created.key}, ${`${created.key}:inbound`})`;
+      }
+      if (created.skuId) await observer`delete from skus where id = ${created.skuId}`;
+      if (created.holderId) await observer`delete from holders where id = ${created.holderId}`;
+      if (created.warehouseId) await observer`delete from warehouses where id = ${created.warehouseId}`;
+    });
+
+    async function waitForLockWait(): Promise<void> {
+      for (let i = 0; i < 100; i += 1) {
+        const rows = await observer`
+          select 1 from pg_stat_activity
+          where datname = current_database() and wait_event_type = 'Lock' and query ilike '%label_queue_lines%'`;
+        if (rows.length > 0) return;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      throw new Error('receive 가 잠금을 기다리지 않았다');
+    }
+
+    it('consume 이 입고됨 줄을 쥔 동안 receive 가 오면 교착 없이 끝난다', async () => {
+      const [lowId, highId] = [randomUUID(), randomUUID()].sort();
+      const [warehouse] = await db
+        .insert(wmsTables.warehouses)
+        .values({ name: `lq-wh-${randomUUID().slice(0, 8)}` })
+        .returning();
+      created.warehouseId = warehouse.id;
+      const [holder] = await db
+        .insert(wmsTables.holders)
+        .values({ name: `lq-holder-${randomUUID().slice(0, 8)}` })
+        .returning();
+      created.holderId = holder.id;
+      const [sku] = await db
+        .insert(wmsTables.skus)
+        .values({ name: 'lq-concurrency', code: `LQC-${randomUUID()}`, holderId: holder.id })
+        .returning();
+      created.skuId = sku.id;
+      await db.insert(labelQueueLines).values([
+        { id: lowId, skuId: sku.id, received: true, copies: 4 },
+        { id: highId, skuId: sku.id, received: false, copies: 3 },
+      ]);
+      const key = randomUUID();
+      created.key = key;
+
+      let receiving: Promise<{ received: number; lineIds: string[] }> | undefined;
+      await db.transaction(async (trx) => {
+        await trx.select().from(labelQueueLines).where(eq(labelQueueLines.id, lowId)).for('update');
+        receiving = manager.receive({ ids: [highId], warehouseId: warehouse.id, idempotencyKey: key });
+        await waitForLockWait();
+        await manager.consume(
+          [
+            { id: lowId, copies: 1 },
+            { id: highId, copies: 3 },
+          ],
+          trx,
+        );
+      });
+
+      await expect(receiving).resolves.toEqual({ received: 0, lineIds: [] });
+      const rows = await db.select().from(labelQueueLines).where(eq(labelQueueLines.skuId, sku.id));
+      expect(rows.map((r) => ({ id: r.id, received: r.received, copies: r.copies }))).toEqual([
+        { id: lowId, received: true, copies: 3 },
+      ]);
     });
   });
 });
