@@ -36,6 +36,12 @@ const FULFILLMENT_ACTIONS = [
   },
 ] as const;
 
+export type OrderWorkAction =
+  | 'cancel'
+  | 'recipient'
+  | 'line_composition'
+  | 'send_extra';
+
 function scrollToFulfillment() {
   document
     .getElementById('cs-fulfillment-section')
@@ -46,10 +52,14 @@ export function OrderActionChoices({
   status,
   hasLines,
   returnHref,
+  onSelect,
+  pendingActions = [],
 }: {
   status: SalesOrderStatus;
   hasLines: boolean;
   returnHref?: string;
+  onSelect?: (action: OrderWorkAction, opener: HTMLButtonElement) => void;
+  pendingActions?: readonly OrderWorkAction[];
 }) {
   const access = usePermissions();
   const fulfillmentMissing = [
@@ -128,17 +138,16 @@ export function OrderActionChoices({
             type="button"
             disabled={cancelReason !== null}
             className="font-medium text-primary underline disabled:cursor-not-allowed disabled:text-gray-500 disabled:no-underline"
-            onClick={() =>
-              document
-                .getElementById('cs-cancel-line')
-                ?.scrollIntoView({ block: 'start', behavior: 'smooth' })
-            }
+            onClick={(event) => onSelect?.('cancel', event.currentTarget)}
           >
             상품 취소하기
           </button>
           <p className="mt-1 text-xs text-gray-600">
             {cancelReason ?? '상품 줄·수량을 고른 뒤 Core 미리보기로 최종 판정'}
           </p>
+          {pendingActions.includes('cancel') && (
+            <p role="status">취소 결과 확인 필요</p>
+          )}
           {closed && returnHref && (
             <Link
               href={returnHref}
@@ -153,11 +162,7 @@ export function OrderActionChoices({
             type="button"
             disabled={sendExtraReason !== null}
             className="font-medium text-primary underline disabled:cursor-not-allowed disabled:text-gray-500 disabled:no-underline"
-            onClick={() =>
-              document
-                .getElementById('cs-send-extra-line')
-                ?.scrollIntoView({ block: 'start', behavior: 'smooth' })
-            }
+            onClick={(event) => onSelect?.('send_extra', event.currentTarget)}
           >
             보낼 것 더하기
           </button>
@@ -165,6 +170,9 @@ export function OrderActionChoices({
             {sendExtraReason ??
               '누락·파손 재발송 / 무료 샘플·서비스. 0원 줄과 새 상자를 만듭니다.'}
           </p>
+          {pendingActions.includes('send_extra') && (
+            <p role="status">더 보내기 결과 확인 필요</p>
+          )}
           <CanOpen
             screen="/order-add-window"
             fallback={
@@ -187,10 +195,8 @@ export function OrderActionChoices({
             type="button"
             disabled={compositionReason !== null}
             className="font-medium text-primary underline disabled:cursor-not-allowed disabled:text-gray-500 disabled:no-underline"
-            onClick={() =>
-              document
-                .getElementById('cs-line-composition-line')
-                ?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+            onClick={(event) =>
+              onSelect?.('line_composition', event.currentTarget)
             }
           >
             상품 바꾸기
@@ -199,17 +205,16 @@ export function OrderActionChoices({
             {compositionReason ??
               '보낼 SKU 구성을 바꿉니다. 금액 차이는 이 작업에서 정산하지 않음.'}
           </p>
+          {pendingActions.includes('line_composition') && (
+            <p role="status">상품 변경 결과 확인 필요</p>
+          )}
         </li>
         <li className="rounded-md border border-gray-200 p-2">
           <button
             type="button"
             disabled={recipientReason !== null}
             className="font-medium text-primary underline disabled:cursor-not-allowed disabled:text-gray-500 disabled:no-underline"
-            onClick={() =>
-              document
-                .getElementById('cs-recipient-line')
-                ?.scrollIntoView({ block: 'start', behavior: 'smooth' })
-            }
+            onClick={(event) => onSelect?.('recipient', event.currentTarget)}
           >
             받는 분·주소 바꾸기
           </button>
@@ -217,6 +222,9 @@ export function OrderActionChoices({
             {recipientReason ??
               '이 주문의 수정 가능한 상자 전체에 적용 · Core 영향 미리보기로 최종 판정'}
           </p>
+          {pendingActions.includes('recipient') && (
+            <p role="status">수령인 변경 결과 확인 필요</p>
+          )}
         </li>
         <li className="rounded-md border border-gray-200 p-2">
           <button type="button" disabled className="font-medium text-gray-500">

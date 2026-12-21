@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useReportOrderWorkStatus } from './order-work-status';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { CustomError } from '@/lib/api/customError';
@@ -177,6 +178,17 @@ export function CancelPreview({
     Number.isSafeInteger(requestedQuantity) &&
     requestedQuantity >= 1 &&
     requestedQuantity <= selectedLine.quantity;
+
+  useReportOrderWorkStatus(
+    orderId,
+    'cancel',
+    !appliedStatus &&
+      (lineId !== (targetLineId ?? '') ||
+        quantity !== '1' ||
+        reason !== 'CUSTOMER_REQUEST' ||
+        reasonText.trim() !== ''),
+    Boolean(pending) || recoveryBlocked
+  );
 
   useEffect(() => {
     try {

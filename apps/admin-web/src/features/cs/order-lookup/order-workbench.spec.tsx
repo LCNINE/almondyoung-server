@@ -162,6 +162,65 @@ it('출고 카드는 출고 구역으로 데려가고 실제 단추와 상태에
   }
 });
 
+it('네 주문 작업 단추는 스크롤 대신 한 작업 패널을 고른다', () => {
+  permissions.mockReturnValue({
+    status: 'ready',
+    permissions: new Set([
+      'order.order.edit',
+      'order.order.cancel',
+      'fulfillment.shipment.override_recipient',
+      'order.matching.write',
+      'order.claim.write',
+    ]),
+  });
+  const select = jest.fn();
+  const scroll = jest.fn();
+  HTMLElement.prototype.scrollIntoView = scroll;
+
+  render(<OrderActionChoices status="confirmed" hasLines onSelect={select} />);
+
+  fireEvent.click(screen.getByRole('button', { name: '상품 취소하기' }));
+  fireEvent.click(screen.getByRole('button', { name: '받는 분·주소 바꾸기' }));
+  fireEvent.click(screen.getByRole('button', { name: '상품 바꾸기' }));
+  fireEvent.click(screen.getByRole('button', { name: '보낼 것 더하기' }));
+
+  expect(select).toHaveBeenNthCalledWith(
+    1,
+    'cancel',
+    expect.any(HTMLButtonElement)
+  );
+  expect(select).toHaveBeenNthCalledWith(
+    2,
+    'recipient',
+    expect.any(HTMLButtonElement)
+  );
+  expect(select).toHaveBeenNthCalledWith(
+    3,
+    'line_composition',
+    expect.any(HTMLButtonElement)
+  );
+  expect(select).toHaveBeenNthCalledWith(
+    4,
+    'send_extra',
+    expect.any(HTMLButtonElement)
+  );
+  expect(scroll).not.toHaveBeenCalled();
+});
+
+it('닫힌 작업의 결과 확인 필요 상태를 선택 영역에 남긴다', () => {
+  render(
+    <OrderActionChoices
+      status="confirmed"
+      hasLines
+      pendingActions={['cancel', 'recipient']}
+    />
+  );
+
+  expect(screen.getByText('취소 결과 확인 필요')).toBeTruthy();
+  expect(screen.getByText('수령인 변경 결과 확인 필요')).toBeTruthy();
+  expect(screen.queryByText('상품 변경 결과 확인 필요')).toBeNull();
+});
+
 it('출고주문 읽기 권한이 없으면 출고 카드가 꺼지고 필요한 권한을 보인다', () => {
   permissions.mockReturnValue({
     status: 'ready',

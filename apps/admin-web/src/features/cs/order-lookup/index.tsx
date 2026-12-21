@@ -41,7 +41,14 @@ import { useMedusaOrderById } from '@/lib/services/medusa-customers/queries';
 import { paymentStatusLabel } from '@/features/customers/detail-window/lib/order-labels';
 import { OrderFulfillmentSection } from './order-fulfillment-section';
 import { OrderStatusStrip } from './order-status-strip';
-import { OrderActionChoices } from './order-action-choices';
+import {
+  OrderActionChoices,
+  type OrderWorkAction,
+} from './order-action-choices';
+import {
+  OrderWorkStatusContext,
+  type OrderWorkStatus,
+} from './order-work-status';
 import { csLineTarget } from './cs-line-target';
 import { salesOrderStatusLabel } from './order-status-label';
 import { shownChannelOrderNo } from '@/lib/utils/order-no';
@@ -72,6 +79,10 @@ import { CancelActionGate } from './cancel-action-gate';
 import { RecipientActionGate } from './recipient-action-gate';
 import { LineCompositionActionGate } from './line-composition-action-gate';
 import { SendExtraActionGate } from './send-extra-action-gate';
+import { pendingCancelStorageKey } from './cancel-recovery';
+import { pendingRecipientStorageKey } from './recipient-recovery';
+import { lineCompositionStorageKey } from './line-composition-recovery';
+import { sendExtraStorageKey } from './send-extra-recovery';
 import { useCsSearchState } from './search-state';
 
 function formatWon(v?: number | null): string {
@@ -1035,7 +1046,23 @@ export default function CsOrderLookup({
   }>();
   const targetLineRow = useRef<HTMLTableRowElement | null>(null);
   const drafts = useRef<CsDrafts>({});
-  const [dirty, setDirty] = useState(false);
+  const [contactDirty, setContactDirty] = useState(false);
+  const [activeWork, setActiveWork] = useState<{
+    orderId: string;
+    action: OrderWorkAction;
+  } | null>(null);
+  const workOpener = useRef<{
+    orderId: string;
+    button: HTMLButtonElement;
+  } | null>(null);
+  const [workStatus, setWorkStatus] = useState<
+    Record<string, Partial<Record<OrderWorkAction, OrderWorkStatus>>>
+  >({});
+  const currentWorkStatus = workStatus[orderId] ?? {};
+  const workDirty = Object.values(currentWorkStatus).some(
+    (status) => status?.dirty
+  );
+  const dirty = contactDirty || workDirty;
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
   const firstDirtyHref = useRef<string | null>(null);
@@ -1045,7 +1072,7 @@ export default function CsOrderLookup({
 
   const setDraft = useCallback<SetCsDraft>((id, change) => {
     drafts.current[id] = change(drafts.current[id] ?? emptyCsDraft());
-    setDirty(
+    setContactDirty(
       Object.values(drafts.current).some(
         ({ contact, memo }) =>
           Boolean(contact.outcome || contact.body || contact.followUpOn) ||
@@ -1056,8 +1083,49 @@ export default function CsOrderLookup({
 
   const discardDrafts = useCallback(() => {
     drafts.current = {};
-    setDirty(false);
+    setContactDirty(false);
+    setWorkStatus({});
   }, []);
+
+  const reportWorkStatus = useCallback(
+    (id: string, action: OrderWorkAction, status: OrderWorkStatus) => {
+      setWorkStatus((current) => {
+        const previous = current[id]?.[action];
+        if (
+          previous?.dirty === status.dirty &&
+          previous.pending === status.pending
+        )
+          return current;
+
+        return {
+          ...current,
+          [id]: { ...current[id], [action]: status },
+        };
+      });
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (!orderId || !management) return;
+
+    const keys: Record<OrderWorkAction, string> = {
+      cancel: pendingCancelStorageKey(orderId),
+      recipient: pendingRecipientStorageKey(orderId),
+      line_composition: lineCompositionStorageKey(orderId),
+      send_extra: sendExtraStorageKey(orderId),
+    };
+
+    for (const action of Object.keys(keys) as OrderWorkAction[]) {
+      try {
+        if (window.sessionStorage.getItem(keys[action])) {
+          reportWorkStatus(orderId, action, { dirty: false, pending: true });
+        }
+      } catch {
+        // 작업 패널이 열리면 기존 복구 안내가 저장소 오류를 설명한다.
+      }
+    }
+  }, [management, orderId, reportWorkStatus]);
   const leave = useCallback(
     (go: () => void) => {
       if (!window.confirm(LEAVE_MESSAGE)) return;
@@ -1082,7 +1150,9 @@ export default function CsOrderLookup({
         dirty: true,
         sameOrigin: url.origin === window.location.origin,
         // 주문별 초안은 이 화면에 남으므로 주문·상품 전환은 안전하다.
-        samePage: url.pathname === window.location.pathname,
+        samePage:
+          url.pathname === window.location.pathname &&
+          (!workDirty || url.search === window.location.search),
         modified:
           event.metaKey || event.ctrlKey || event.shiftKey || event.altKey,
         newTab: !!anchor.target && anchor.target !== '_self',
@@ -1096,7 +1166,7 @@ export default function CsOrderLookup({
 
     document.addEventListener('click', onClick, true);
     return () => document.removeEventListener('click', onClick, true);
-  }, [dirty, leave, router]);
+  }, [dirty, leave, router, workDirty]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -1191,11 +1261,7 @@ export default function CsOrderLookup({
       return;
     }
 
-    const frame = window.requestAnimationFrame(() => {
-      focusAndScrollTo(document.getElementById('cs-cancel-line'));
-    });
-
-    return () => window.cancelAnimationFrame(frame);
+    setActiveWork({ orderId, action: 'cancel' });
   }, [
     management,
     order?.id,
@@ -1204,6 +1270,16 @@ export default function CsOrderLookup({
     requestedLineId,
     target.kind,
   ]);
+
+  useEffect(() => {
+    if (!management || activeWork?.orderId !== orderId) return;
+
+    const frame = window.requestAnimationFrame(() => {
+      focusAndScrollTo(document.getElementById('cs-open-work-panel'));
+    });
+
+    return () => window.cancelAnimationFrame(frame);
+  }, [activeWork, management, orderId]);
 
   const variantIds = useMemo(
     () =>
@@ -1276,6 +1352,10 @@ export default function CsOrderLookup({
       order.channelOrderId
     ) || '번호 확인 필요';
   const linkedOrderNo = order.channelOrderId || order.displayOrderNo;
+  const openWork = activeWork?.orderId === order.id ? activeWork.action : null;
+  const pendingActions = (
+    Object.keys(currentWorkStatus) as OrderWorkAction[]
+  ).filter((action) => currentWorkStatus[action]?.pending);
 
   return (
     <div
@@ -1532,6 +1612,11 @@ export default function CsOrderLookup({
             <OrderActionChoices
               status={order.status}
               hasLines={lines.length > 0}
+              onSelect={(action, opener) => {
+                workOpener.current = { orderId: order.id, button: opener };
+                setActiveWork({ orderId: order.id, action });
+              }}
+              pendingActions={pendingActions}
               returnHref={
                 linkedOrderNo
                   ? `/cs/return-exchange?q=${encodeURIComponent(linkedOrderNo)}`
@@ -1542,56 +1627,75 @@ export default function CsOrderLookup({
         )}
 
         {management && (
-          <div className="xl:col-start-1">
-            <CancelActionGate
-              key={`${order.id}:${target.kind === 'line' ? target.lineId : ''}`}
-              orderId={order.id}
-              lines={lines}
-              targetLineId={target.kind === 'line' ? target.lineId : undefined}
-              closed={
-                order.status === 'cancelled' || order.status === 'timeout'
-              }
-            />
-          </div>
-        )}
-
-        {management && (
-          <div className="xl:col-start-1">
-            <RecipientActionGate
+          <div
+            id="cs-open-work-panel"
+            tabIndex={-1}
+            hidden={!openWork}
+            className="min-w-0 scroll-mt-[4.5rem] xl:col-start-1"
+          >
+            <div className="mb-2 flex justify-end">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setActiveWork(null);
+                  if (workOpener.current?.orderId === order.id) {
+                    workOpener.current.button.focus({ preventScroll: true });
+                  }
+                }}
+              >
+                작업 패널 닫기
+              </Button>
+            </div>
+            <OrderWorkStatusContext.Provider
               key={order.id}
-              orderId={order.id}
-              closed={
-                order.status === 'cancelled' || order.status === 'timeout'
-              }
-            />
-          </div>
-        )}
-
-        {management && (
-          <div className="xl:col-start-1">
-            <LineCompositionActionGate
-              key={`${order.id}:${target.kind === 'line' ? target.lineId : ''}`}
-              orderId={order.id}
-              lines={lines}
-              targetLineId={target.kind === 'line' ? target.lineId : undefined}
-              closed={
-                order.status === 'cancelled' || order.status === 'timeout'
-              }
-            />
-          </div>
-        )}
-
-        {management && (
-          <div className="xl:col-start-1">
-            <SendExtraActionGate
-              key={order.id}
-              orderId={order.id}
-              lines={lines}
-              originalTotalAmount={order.totalAmount}
-              closed={
-                order.status === 'cancelled' || order.status === 'timeout'
-              }
-            />
+              value={reportWorkStatus}
+            >
+              <div hidden={openWork !== 'cancel'}>
+                <CancelActionGate
+                  key={`${order.id}:${target.kind === 'line' ? target.lineId : ''}`}
+                  orderId={order.id}
+                  lines={lines}
+                  targetLineId={
+                    target.kind === 'line' ? target.lineId : undefined
+                  }
+                  closed={
+                    order.status === 'cancelled' || order.status === 'timeout'
+                  }
+                />
+              </div>
+              <div hidden={openWork !== 'recipient'}>
+                <RecipientActionGate
+                  orderId={order.id}
+                  closed={
+                    order.status === 'cancelled' || order.status === 'timeout'
+                  }
+                />
+              </div>
+              <div hidden={openWork !== 'line_composition'}>
+                <LineCompositionActionGate
+                  key={`${order.id}:${target.kind === 'line' ? target.lineId : ''}`}
+                  orderId={order.id}
+                  lines={lines}
+                  targetLineId={
+                    target.kind === 'line' ? target.lineId : undefined
+                  }
+                  closed={
+                    order.status === 'cancelled' || order.status === 'timeout'
+                  }
+                />
+              </div>
+              <div hidden={openWork !== 'send_extra'}>
+                <SendExtraActionGate
+                  orderId={order.id}
+                  lines={lines}
+                  originalTotalAmount={order.totalAmount}
+                  closed={
+                    order.status === 'cancelled' || order.status === 'timeout'
+                  }
+                />
+              </div>
+            </OrderWorkStatusContext.Provider>
           </div>
         )}
 

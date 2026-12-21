@@ -13,6 +13,9 @@ import userEvent from '@testing-library/user-event';
 import CsOrderLookup, { CsOrderSearch } from './index';
 import { CsSearchStateProvider } from './search-state';
 import { guardedNavigate } from '@/lib/navigation-guard';
+import * as permissionHooks from '@/hooks/use-permission';
+import { orderActionClient } from './order-action-client';
+import { pendingCancelStorageKey } from './cancel-recovery';
 import { csOrderDateRange } from './cs-date-presets';
 
 const mockGetSalesOrders = jest.fn<Promise<unknown>, unknown[]>();
@@ -124,6 +127,179 @@ function showManagementWithSelectedOrder() {
     </QueryClientProvider>
   );
 }
+
+it('작업은 한 자리만 보이고 숨긴 폼의 초안은 되돌아와도 남는다', async () => {
+  const permission = jest
+    .spyOn(permissionHooks, 'usePermissions')
+    .mockReturnValue({
+      status: 'ready',
+      roles: [],
+      permissions: new Set([
+        'order.order.edit',
+        'order.order.cancel',
+        'fulfillment.shipment.override_recipient',
+        'order.matching.write',
+        'order.claim.write',
+      ]),
+    });
+  mockSearchParams = 'orderId=so-1';
+  mockGetSalesOrder.mockResolvedValue({
+    id: 'so-1',
+    displayOrderNo: '1001',
+    status: 'confirmed',
+    shippingAddress: {},
+    lines: [
+      {
+        id: '11111111-1111-4111-8111-111111111111',
+        productName: '시험 상품',
+        quantity: 2,
+      },
+    ],
+    fulfillmentOrder: null,
+  });
+
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const view = render(
+    <QueryClientProvider client={client}>
+      <CsOrderLookup management />
+    </QueryClientProvider>
+  );
+
+  try {
+    fireEvent.click(
+      await screen.findByRole('button', { name: '상품 취소하기' })
+    );
+    const cancel = document.getElementById('cs-cancel-line');
+    const recipient = document.getElementById('cs-recipient-line');
+    if (!cancel) throw new Error('상품 취소 패널이 없습니다.');
+
+    expect(cancel?.parentElement?.hidden).toBe(false);
+    expect(recipient?.parentElement?.hidden).toBe(true);
+    expect(document.getElementById('cs-open-work-panel')?.className).toContain(
+      'scroll-mt-[4.5rem]'
+    );
+    expect(
+      screen.queryByRole('button', { name: '수령인 정보 적용' })
+    ).toBeNull();
+
+    const quantity = within(cancel).getByRole('spinbutton', {
+      name: '수량',
+    }) as HTMLInputElement;
+    fireEvent.change(quantity, { target: { value: '2' } });
+    const confirm = jest.spyOn(window, 'confirm').mockReturnValue(false);
+    const go = jest.fn();
+    guardedNavigate(go);
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(go).not.toHaveBeenCalled();
+    confirm.mockRestore();
+
+    fireEvent.click(
+      screen.getByRole('button', { name: '받는 분·주소 바꾸기' })
+    );
+
+    expect(cancel?.parentElement?.hidden).toBe(true);
+    expect(recipient?.parentElement?.hidden).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: '상품 취소하기' }));
+    expect(quantity.value).toBe('2');
+    expect(screen.getByRole('spinbutton', { name: '수량' })).toBe(quantity);
+
+    const opener = screen.getByRole('button', { name: '상품 취소하기' });
+    fireEvent.click(screen.getByRole('button', { name: '작업 패널 닫기' }));
+    expect(document.activeElement).toBe(opener);
+  } finally {
+    permission.mockRestore();
+    view.unmount();
+  }
+});
+
+it('주문내역 취소 링크는 한 자리 패널을 열고, 일반 CS 조회에는 작업 패널이 없다', async () => {
+  mockSearchParams =
+    'orderId=so-1&lineId=11111111-1111-4111-8111-111111111111&action=cancel_line';
+  mockGetSalesOrder.mockResolvedValue({
+    id: 'so-1',
+    displayOrderNo: '1001',
+    status: 'confirmed',
+    shippingAddress: {},
+    lines: [
+      {
+        id: '11111111-1111-4111-8111-111111111111',
+        productName: '시험 상품',
+        quantity: 1,
+      },
+    ],
+    fulfillmentOrder: null,
+  });
+
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const management = render(
+    <QueryClientProvider client={client}>
+      <CsOrderLookup management />
+    </QueryClientProvider>
+  );
+
+  await waitFor(() => {
+    expect(
+      document.getElementById('cs-cancel-line')?.parentElement?.hidden
+    ).toBe(false);
+  });
+  management.unmount();
+
+  render(
+    <QueryClientProvider client={client}>
+      <CsOrderLookup />
+    </QueryClientProvider>
+  );
+  expect(screen.queryByRole('region', { name: '할 수 있는 일' })).toBeNull();
+  expect(document.getElementById('cs-open-work-panel')).toBeNull();
+});
+
+it('숨긴 패널은 조회 명령을 자동 실행하지 않고 결과 확인 표시는 주문별로 바뀐다', async () => {
+  mockSearchParams = 'orderId=so-1';
+  mockGetSalesOrder.mockImplementation((id) =>
+    Promise.resolve({
+      id,
+      displayOrderNo: String(id),
+      status: 'confirmed',
+      shippingAddress: {},
+      lines: [],
+      fulfillmentOrder: null,
+    })
+  );
+  window.sessionStorage.setItem(pendingCancelStorageKey('so-1'), 'invalid');
+  const preview = jest.spyOn(orderActionClient, 'preview');
+  const outcome = jest.spyOn(orderActionClient, 'outcome');
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const show = () => (
+    <QueryClientProvider client={client}>
+      <CsOrderLookup management />
+    </QueryClientProvider>
+  );
+  const view = render(show());
+
+  try {
+    expect(await screen.findByText('취소 결과 확인 필요')).toBeTruthy();
+    expect(preview).not.toHaveBeenCalled();
+    expect(outcome).not.toHaveBeenCalled();
+
+    mockSearchParams = 'orderId=so-2';
+    view.rerender(show());
+    await screen.findAllByText('so-2');
+
+    expect(screen.queryByText('취소 결과 확인 필요')).toBeNull();
+  } finally {
+    preview.mockRestore();
+    outcome.mockRestore();
+    window.sessionStorage.removeItem(pendingCancelStorageKey('so-1'));
+    view.unmount();
+  }
+});
 
 beforeAll(() => {
   Object.defineProperty(globalThis.crypto, 'randomUUID', {

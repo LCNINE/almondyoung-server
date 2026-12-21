@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useReportOrderWorkStatus } from './order-work-status';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { CustomError } from '@/lib/api/customError';
@@ -165,6 +166,18 @@ export function RecipientPreview({
   const inputValid =
     (changeAddress || changePassword) && addressValid && passwordValid;
   const locked = Boolean(pending) || working || recoveryBlocked;
+
+  useReportOrderWorkStatus(
+    orderId,
+    'recipient',
+    !appliedStatus &&
+      (!changeAddress ||
+        changePassword ||
+        Object.values(address).some((value) => value.trim() !== '') ||
+        password !== '' ||
+        reason.trim() !== ''),
+    Boolean(pending) || recoveryBlocked
+  );
 
   useEffect(() => {
     try {

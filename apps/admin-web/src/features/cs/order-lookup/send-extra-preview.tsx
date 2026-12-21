@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useReportOrderWorkStatus } from './order-work-status';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { ProductPicker } from '@/features/order/input/add-window/product-picker';
@@ -198,11 +199,22 @@ export function SendExtraPreview({
         (line.maxQuantity === undefined || line.quantity <= line.maxQuantity)
     );
 
+  useReportOrderWorkStatus(
+    orderId,
+    'send_extra',
+    !appliedStatus &&
+      (reasonKind !== 'missing' ||
+        picked.length > 0 ||
+        workReason.trim() !== ''),
+    Boolean(pending) || recoveryBlocked
+  );
+
   useEffect(() => {
     try {
       const stored = window.sessionStorage.getItem(
         sendExtraStorageKey(orderId)
       );
+
       const recovered = parsePendingSendExtra(stored, orderId);
       setPending(recovered);
       if (stored && !recovered) {
