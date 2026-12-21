@@ -9,6 +9,7 @@ import {
   IsBoolean,
   IsIn,
   IsInt,
+  IsObject,
   IsOptional,
   IsUUID,
   Max,
@@ -61,6 +62,7 @@ export class LabelQueueAddDto {
   @IsArray()
   @ArrayMinSize(1)
   @ArrayMaxSize(LABEL_QUEUE_MAX_ITEMS)
+  @IsObject({ each: true })
   @ValidateNested({ each: true })
   @Type(() => LabelQueueAddItemDto)
   items!: LabelQueueAddItemDto[];
@@ -107,6 +109,7 @@ export class LabelQueueConsumeDto {
   @IsArray()
   @ArrayMinSize(1)
   @ArrayMaxSize(LABEL_QUEUE_MAX_ITEMS)
+  @IsObject({ each: true })
   @ValidateNested({ each: true })
   @Type(() => LabelQueueConsumeItemDto)
   items!: LabelQueueConsumeItemDto[];

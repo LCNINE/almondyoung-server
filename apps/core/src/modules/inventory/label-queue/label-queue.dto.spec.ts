@@ -80,4 +80,18 @@ describe('인쇄대기 DTO', () => {
     const dto = (await pipe.transform({ sort: 'supplier' }, meta(LabelQueueListQueryDto))) as LabelQueueListQueryDto;
     expect(dto.sort).toBe('supplier');
   });
+
+  it.each([[[]], [[{ skuId: ID, copies: 1, received: true }]], ['x'], [null]])(
+    '쌓기 항목이 객체가 아니면(%j) 거절한다',
+    async (item) => {
+      await rejection({ items: [item] }, LabelQueueAddDto);
+    },
+  );
+
+  it.each([[[]], [[{ id: ID, copies: 1 }]], ['x'], [null]])(
+    'consume 항목이 객체가 아니면(%j) 거절한다',
+    async (item) => {
+      await rejection({ items: [item] }, LabelQueueConsumeDto);
+    },
+  );
 });

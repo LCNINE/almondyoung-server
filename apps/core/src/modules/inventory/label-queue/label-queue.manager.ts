@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { and, eq, gt, inArray, lte, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { InjectTypedDb, DbService } from '@app/db';
 import { BadRequestError, NotFoundError } from '@app/shared';
 import { LABEL_MAX_COPIES } from '@packages/domain-types';
@@ -29,9 +29,10 @@ export class LabelQueueManager {
   async add(items: LabelQueueAddItem[], tx?: DbTx): Promise<{ added: number }> {
     const merged = new Map<string, LabelQueueAddItem>();
     for (const item of items) {
-      const key = `${item.skuId}:${item.received}`;
+      const skuId = item.skuId.toLowerCase();
+      const key = `${skuId}:${item.received}`;
       const copies = (merged.get(key)?.copies ?? 0) + item.copies;
-      merged.set(key, { ...item, copies: Math.min(copies, LABEL_MAX_COPIES) });
+      merged.set(key, { skuId, received: item.received, copies: Math.min(copies, LABEL_MAX_COPIES) });
     }
     const values = [...merged.values()];
     if (values.length === 0) return { added: 0 };
@@ -89,7 +90,15 @@ export class LabelQueueManager {
 
     return this.dbService.run(async (trx) => {
       const query = trx.delete(labelQueueLines);
-      const rows = await (ids ? query.where(inArray(labelQueueLines.id, ids)) : query).returning({
+      const scoped = ids
+        ? query.where(
+            inArray(
+              labelQueueLines.id,
+              ids.map((id) => id.toLowerCase()),
+            ),
+          )
+        : query;
+      const rows = await scoped.returning({
         id: labelQueueLines.id,
       });
 
@@ -100,29 +109,32 @@ export class LabelQueueManager {
   async consume(items: LabelQueueConsumeItem[], tx?: DbTx): Promise<{ consumed: number; removed: number }> {
     const merged = new Map<string, number>();
     for (const item of items) {
-      merged.set(item.id, (merged.get(item.id) ?? 0) + item.copies);
+      const id = item.id.toLowerCase();
+      merged.set(id, (merged.get(id) ?? 0) + item.copies);
     }
 
     return this.dbService.run(async (trx) => {
       let consumed = 0;
       let removed = 0;
-      for (const [id, copies] of merged) {
-        const deleted = await trx
-          .delete(labelQueueLines)
-          .where(and(eq(labelQueueLines.id, id), lte(labelQueueLines.copies, copies)))
-          .returning({ id: labelQueueLines.id });
-        if (deleted.length > 0) {
-          consumed += 1;
+      for (const [id, copies] of [...merged].sort(([a], [b]) => a.localeCompare(b))) {
+        const [line] = await trx
+          .select({ copies: labelQueueLines.copies })
+          .from(labelQueueLines)
+          .where(eq(labelQueueLines.id, id))
+          .for('update');
+        if (!line) continue;
+
+        consumed += 1;
+        if (line.copies <= copies) {
+          await trx.delete(labelQueueLines).where(eq(labelQueueLines.id, id));
           removed += 1;
           continue;
         }
 
-        const updated = await trx
+        await trx
           .update(labelQueueLines)
-          .set({ copies: sql`${labelQueueLines.copies} - ${copies}`, updatedAt: sql`now()` })
-          .where(and(eq(labelQueueLines.id, id), gt(labelQueueLines.copies, copies)))
-          .returning({ id: labelQueueLines.id });
-        consumed += updated.length;
+          .set({ copies: line.copies - copies, updatedAt: sql`now()` })
+          .where(eq(labelQueueLines.id, id));
       }
 
       return { consumed, removed };

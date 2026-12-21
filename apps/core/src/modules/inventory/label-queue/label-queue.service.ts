@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { DbTx } from '../schema/inventory.schema';
 import type {
   LabelQueueAddDto,
   LabelQueueAddResultDto,
@@ -20,23 +21,23 @@ export class LabelQueueService {
     private readonly manager: LabelQueueManager,
   ) {}
 
-  async list(sort: LabelQueueSort): Promise<LabelQueueListDto> {
-    return { lines: await this.reader.list(sort) };
+  async list(sort: LabelQueueSort, tx?: DbTx): Promise<LabelQueueListDto> {
+    return { lines: await this.reader.list(sort, tx) };
   }
 
-  add(dto: LabelQueueAddDto): Promise<LabelQueueAddResultDto> {
-    return this.manager.add(dto.items);
+  add(dto: LabelQueueAddDto, tx?: DbTx): Promise<LabelQueueAddResultDto> {
+    return this.manager.add(dto.items, tx);
   }
 
-  setCopies(id: string, copies: number): Promise<LabelQueueLineDto> {
-    return this.manager.setCopies(id, copies);
+  setCopies(id: string, copies: number, tx?: DbTx): Promise<LabelQueueLineDto> {
+    return this.manager.setCopies(id, copies, tx);
   }
 
-  remove(dto: LabelQueueDeleteDto): Promise<LabelQueueDeleteResultDto> {
-    return this.manager.remove(dto);
+  remove(dto: LabelQueueDeleteDto, tx?: DbTx): Promise<LabelQueueDeleteResultDto> {
+    return this.manager.remove(dto, tx);
   }
 
-  consume(dto: LabelQueueConsumeDto): Promise<LabelQueueConsumeResultDto> {
-    return this.manager.consume(dto.items);
+  consume(dto: LabelQueueConsumeDto, tx?: DbTx): Promise<LabelQueueConsumeResultDto> {
+    return this.manager.consume(dto.items, tx);
   }
 }
