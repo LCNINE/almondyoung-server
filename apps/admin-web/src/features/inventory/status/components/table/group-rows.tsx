@@ -36,7 +36,9 @@ export type StockRowsProps = {
   showCost: boolean;
   actions: StockRowActions;
   locked?: boolean;
-  denied?: Partial<Record<keyof StockRowActions, boolean>>;
+  denied?: Partial<
+    Record<Exclude<keyof StockRowActions, 'io'> | 'in' | 'out', boolean>
+  >;
 };
 
 const won = (value: number | null) =>
@@ -224,7 +226,7 @@ export function GroupRows({
                         type="button"
                         className={LIST_MINI}
                         aria-label={`${group.groupName} 입고`}
-                        disabled={locked || denied?.io}
+                        disabled={locked || denied?.in}
                         onClick={() => io(group, 'in')}
                       >
                         입고
@@ -233,7 +235,7 @@ export function GroupRows({
                         type="button"
                         className={LIST_MINI}
                         aria-label={`${group.groupName} 출고`}
-                        disabled={locked || denied?.io}
+                        disabled={locked || denied?.out}
                         onClick={() => io(group, 'out')}
                       >
                         출고

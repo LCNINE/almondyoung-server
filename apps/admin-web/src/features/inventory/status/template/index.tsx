@@ -1,19 +1,25 @@
 'use client';
 
 import { useState } from 'react';
+import { toast } from 'sonner';
 import { Container } from '@/components/admin-ui-experimental/common/container/container';
 import { Header } from '@/components/admin-ui-experimental/common/header/header';
 import { LIST_BUTTON } from '@/components/common/list-styles';
 import { SimplePagination } from '@/components/simple-pagination';
 import { usePermissionCheck } from '@/hooks/use-permission';
 import { getServerDenyMessage } from '@/lib/api/server-error';
-import { useAdjustStock } from '@/lib/services/inventory';
+import {
+  useAdjustStock,
+  useSetSafetyStock,
+  useSimpleInbound,
+} from '@/lib/services/inventory';
 import type {
   StockSummaryGroupDto,
   StockSummaryGroupSkuDto,
 } from '@/lib/types/dto/inventory';
 import { cn } from '@/lib/utils/ui';
-import { AdjustGroupDialog } from '../components/adjust-group-dialog';
+import { AdjustDialog } from '../components/dialogs/adjust-dialog';
+import { IoDialog } from '../components/dialogs/io-dialog';
 import { FilterBox } from '../components/filter-box';
 import { StockHistoryDrawer } from '../components/stock-history-drawer';
 import { StockTable, type StockRowActions } from '../components/table';
@@ -28,7 +34,7 @@ import { pickedTargets } from '../utils/selection';
 import { numberText } from '../utils/stock-row';
 
 type OpenDialog =
-  | { kind: 'adjust'; group: StockSummaryGroupDto }
+  | { kind: 'adjust' | 'in' | 'out'; group: StockSummaryGroupDto }
   | { kind: 'history' | 'unshipped'; sku: StockSummaryGroupSkuDto };
 
 export default function InventoryStatusTemplate() {
@@ -59,6 +65,9 @@ export default function InventoryStatusTemplate() {
   const canViewCost = can(['inventory.cost.read']);
   const cost = data?.summary.totalCostAmount ?? null;
   const showCost = canViewCost && cost !== null;
+  const warehouse = warehouses.data?.find(
+    (item) => item.id === state.warehouseId
+  );
   const noWarehouse = !state.warehouseId && warehouses.isSuccess;
   const loading =
     !data && !error && (warehouses.isPending || !!state.warehouseId);
@@ -80,7 +89,13 @@ export default function InventoryStatusTemplate() {
 
   const actions: StockRowActions = {
     adjust: (group) => setDialog({ kind: 'adjust', group }),
+    io: (group, mode) => setDialog({ kind: mode, group }),
     history: (_group, sku, at) => setDialog({ kind: at ?? 'history', sku }),
+  };
+
+  const doneWith = (opened: OpenDialog) => (message: string) => {
+    toast.success(message);
+    setDialog((now) => (now === opened ? null : now));
   };
 
   const closeOn = (open: boolean) => {
@@ -145,7 +160,11 @@ export default function InventoryStatusTemplate() {
               showCost={showCost}
               actions={actions}
               locked={!settled}
-              denied={{ adjust: !canRun(useAdjustStock) }}
+              denied={{
+                adjust: !canRun(useAdjustStock) && !canRun(useSetSafetyStock),
+                in: !canRun(useSimpleInbound),
+                out: !canRun(useAdjustStock),
+              }}
             />
           </div>
         )}
@@ -173,10 +192,22 @@ export default function InventoryStatusTemplate() {
         )}
       </div>
 
-      {dialog?.kind === 'adjust' && (
-        <AdjustGroupDialog
+      {warehouse && dialog?.kind === 'adjust' && (
+        <AdjustDialog
           group={dialog.group}
+          warehouse={warehouse}
           onClose={() => setDialog(null)}
+          onDone={doneWith(dialog)}
+        />
+      )}
+      {warehouse && (dialog?.kind === 'in' || dialog?.kind === 'out') && (
+        <IoDialog
+          group={dialog.group}
+          mode={dialog.kind}
+          warehouse={warehouse}
+          showCost={showCost}
+          onClose={() => setDialog(null)}
+          onDone={doneWith(dialog)}
         />
       )}
       <StockHistoryDrawer

@@ -1,6 +1,7 @@
 /**
  * @jest-environment jsdom
  */
+import { webcrypto } from 'node:crypto';
 import {
   onlineManager,
   QueryClient,
@@ -17,8 +18,10 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useEffect, type ReactNode } from 'react';
+import { toast } from 'sonner';
 import { stocksClient } from '@/lib/api/domains/inventory/stocks.client';
 import { warehousesClient } from '@/lib/api/domains/inventory/warehouses.client';
+import type { PermissionedAction } from '@/lib/auth/mutation-permission';
 import type {
   StockSummaryByGroupResponseDto,
   WarehouseDto,
@@ -60,6 +63,7 @@ jest.mock('@/lib/api/domains/inventory/stocks.client', () => ({
     getStockHistory: jest.fn(),
     getUnshippedOrders: jest.fn(),
     adjustStock: jest.fn(),
+    getSkuWarehouseStock: jest.fn(),
   },
 }));
 
@@ -67,11 +71,22 @@ jest.mock('@/lib/api/domains/inventory/warehouses.client', () => ({
   warehousesClient: { getWarehouses: jest.fn() },
 }));
 
+jest.mock('sonner', () => ({
+  toast: { error: jest.fn(), success: jest.fn() },
+}));
+
+Object.defineProperty(globalThis, 'crypto', { value: webcrypto });
+
 let mockAllowed = true;
+let mockHeld: string[] | null = null;
 
 jest.mock('@/hooks/use-permission', () => ({
   usePermissionCheck: () => ({
-    canRun: () => mockAllowed,
+    canRun: ({ permission }: PermissionedAction) =>
+      mockHeld
+        ? Array.isArray(permission) &&
+          permission.some((key: string) => mockHeld?.includes(key))
+        : mockAllowed,
     can: () => mockAllowed,
   }),
 }));
@@ -123,6 +138,7 @@ const press = (name: string | RegExp) =>
 beforeEach(() => {
   jest.clearAllMocks();
   mockAllowed = true;
+  mockHeld = null;
   window.localStorage.clear();
   load.mockResolvedValue(stockPage([two], { total: 60 }));
   jest
@@ -658,12 +674,26 @@ describe('표', () => {
     open();
     await screen.findByText('필튜브');
 
-    for (const name of [/입고$/, /출고$/, /재고연동/, /수정/]) {
+    for (const name of [/재고연동/, /수정/]) {
       expect(screen.queryByRole('button', { name })).toBeNull();
     }
 
     await press('케이스 땅콩 브러쉬 조정');
-    expect(await screen.findByText(/재고 조정 —/)).toBeTruthy();
+    expect(
+      await screen.findByRole('dialog', { name: '재고조정' })
+    ).toBeTruthy();
+    await userEvent.keyboard('{Escape}');
+
+    await press('케이스 땅콩 브러쉬 입고');
+    expect(
+      await screen.findByRole('dialog', { name: '상품 입고' })
+    ).toBeTruthy();
+    await userEvent.keyboard('{Escape}');
+
+    await press('케이스 땅콩 브러쉬 출고');
+    expect(
+      await screen.findByRole('dialog', { name: '상품 출고' })
+    ).toBeTruthy();
     await userEvent.keyboard('{Escape}');
 
     await press('필튜브 내역');
@@ -682,6 +712,78 @@ describe('표', () => {
     expect(
       screen.getByRole('button', { name: '케이스 땅콩 브러쉬 조정' })
     ).toHaveProperty('disabled', true);
+  });
+
+  it.each([
+    ['inventory.stock.adjust', false, true, false],
+    ['inventory.master.write', false, true, true],
+    ['inventory.stock.operate', true, false, true],
+  ])(
+    '%s 만 있으면 그 권한으로 되는 버튼만 켠다',
+    async (permission, adjustOff, inOff, outOff) => {
+      mockHeld = [permission];
+      open();
+      await screen.findByText('필튜브');
+
+      expect(
+        ['조정', '입고', '출고'].map((name) =>
+          screen
+            .getByRole('button', { name: `케이스 땅콩 브러쉬 ${name}` })
+            .hasAttribute('disabled')
+        )
+      ).toEqual([adjustOff, inOff, outOff]);
+    }
+  );
+
+  it('조정이 끝나면 창을 닫고 알린 뒤 목록을 다시 불러온다', async () => {
+    jest.mocked(stocksClient.getSkuWarehouseStock).mockResolvedValue({
+      summary: null,
+      details: [
+        {
+          locationId: 'loc-a',
+          locationCode: 'A',
+          locationName: 'A',
+          stockState: 'ON_HAND',
+          quantity: 1500,
+        },
+      ],
+    });
+    open();
+    await screen.findByText('필튜브');
+    const before = load.mock.calls.length;
+    await press('케이스 땅콩 브러쉬 조정');
+    await userEvent.type(field('필튜브 현재재고변경'), '1499');
+    await userEvent.selectOptions(field('사유'), '분실');
+    await press('변경하기');
+
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        '재고를 필튜브 1,499개로 바꿨어요'
+      )
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(stocksClient.adjustStock).toHaveBeenCalledTimes(1);
+    expect(stocksClient.adjustStock).toHaveBeenCalledWith(
+      expect.objectContaining({ warehouseId: W2, delta: -1 })
+    );
+    await waitFor(() => expect(load.mock.calls.length).toBeGreaterThan(before));
+  });
+
+  it('원가 권한이 없으면 입고 창에도 원가가 없다', async () => {
+    mockAllowed = false;
+    mockHeld = ['inventory.stock.operate'];
+    load.mockResolvedValue(
+      stockPage([group({ skus: [sku({ unitCost: 2100 })] })], {
+        totalCostAmount: 1,
+      })
+    );
+    open();
+    await screen.findByText('필튜브');
+    await press('케이스 땅콩 브러쉬 입고');
+    await screen.findByRole('dialog', { name: '상품 입고' });
+
+    expect(screen.queryByText('원가')).toBeNull();
+    expect(screen.queryByText('2,100원')).toBeNull();
   });
 });
 
@@ -734,12 +836,12 @@ describe('불러오기', () => {
     open();
     await screen.findByText('필튜브');
     await press('케이스 땅콩 브러쉬 조정');
-    await screen.findByText(/재고 조정 —/);
+    await screen.findByRole('dialog', { name: '재고조정' });
 
     act(() => client.setQueryData(['warehouses'], []));
 
     await waitFor(() => expect(screen.queryByText('필튜브')).toBeNull());
-    expect(screen.queryByText(/재고 조정 —/)).toBeNull();
+    expect(screen.queryByRole('dialog', { name: '재고조정' })).toBeNull();
     expect(screen.queryByText(/합계수량/)).toBeNull();
     expect(screen.queryByText(/총 1상품/)).toBeNull();
     expect(screen.getByText('고를 창고가 없어요')).toBeTruthy();
@@ -749,7 +851,7 @@ describe('불러오기', () => {
     open();
     await screen.findByText('필튜브');
     await press('케이스 땅콩 브러쉬 조정');
-    await screen.findByText(/재고 조정 —/);
+    await screen.findByRole('dialog', { name: '재고조정' });
     act(() => onlineManager.setOnline(false));
 
     act(() =>
@@ -760,7 +862,9 @@ describe('불러오기', () => {
       )
     );
 
-    await waitFor(() => expect(screen.queryByText(/재고 조정 —/)).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: '재고조정' })).toBeNull()
+    );
     expect(
       screen.getByRole('button', { name: '케이스 땅콩 브러쉬 조정' })
     ).toHaveProperty('disabled', true);
@@ -817,7 +921,7 @@ describe('불러오기', () => {
     open();
     await screen.findByText('필튜브');
     await press('케이스 땅콩 브러쉬 조정');
-    await screen.findByText(/재고 조정 —/);
+    await screen.findByRole('dialog', { name: '재고조정' });
 
     act(() =>
       window.history.replaceState(
@@ -827,7 +931,9 @@ describe('불러오기', () => {
       )
     );
 
-    await waitFor(() => expect(screen.queryByText(/재고 조정 —/)).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: '재고조정' })).toBeNull()
+    );
   });
 });
 

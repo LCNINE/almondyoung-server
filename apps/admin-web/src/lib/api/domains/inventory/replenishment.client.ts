@@ -24,7 +24,7 @@ const RULES = `${BASE}/rules`;
 const enc = encodeURIComponent;
 
 /** GET .../skus?q= 의 서버 기본 `limit` (100) 은 예외 목록을 조용히 잘라낸다 — 항상 서버 최대치(500)를 명시한다. */
-const SKU_OVERRIDES_MAX_LIMIT = 500;
+export const SKU_OVERRIDES_MAX_LIMIT = 500;
 
 export const replenishmentClient = {
   list: async (

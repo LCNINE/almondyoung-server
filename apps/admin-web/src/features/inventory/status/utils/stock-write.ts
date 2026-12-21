@@ -1,0 +1,92 @@
+import { useRef } from 'react';
+import { getServerDenyMessage, parseServerError } from '@/lib/api/server-error';
+import type { BarcodeDto, StockDetailDto } from '@/lib/types/dto/inventory';
+
+export class StockError extends Error {}
+
+export const SCANNED_INTO_QTY =
+  '수량칸에 바코드가 찍혔어요. 수량을 다시 넣어 주세요';
+export const STOCK_CHANGED =
+  '그 사이 재고가 바뀌었어요. 창을 닫고 다시 열어 주세요';
+export const MEMO_MAX = 200;
+
+export const ADJUST_REASONS = [
+  '실사 조정',
+  '파손',
+  '분실',
+  '반환',
+  '기타',
+] as const;
+
+export const digits = (value: string) => value.replace(/[^0-9]/g, '');
+
+export const scannedIntoQty = (value: string) => value.length >= 8;
+
+export function adjustReasonText(reason: string, memo: string): string {
+  return ['재고조정', reason, memo.trim()].filter(Boolean).join(' · ');
+}
+
+export function stockErrorText(err: unknown): string {
+  if (err instanceof StockError) return err.message;
+
+  if (parseServerError(err).code === 'STOCK_QUANTITY_CHANGED') {
+    return STOCK_CHANGED;
+  }
+
+  return getServerDenyMessage(err);
+}
+
+export function maybeApplied(err: unknown, wasUnsure: boolean): boolean {
+  const { status } = parseServerError(err);
+
+  if (status === null || status >= 500 || status === 408) return true;
+
+  return wasUnsure && status !== 400 && status !== 404;
+}
+
+export const onHandRows = (details: StockDetailDto[]) =>
+  details.filter((row) => row.stockState === 'ON_HAND' && row.quantity !== 0);
+
+export const sumQuantity = (rows: StockDetailDto[]) =>
+  rows.reduce((total, row) => total + row.quantity, 0);
+
+export function pickAdjustLocation(
+  details: StockDetailDto[],
+  systemDefaultId: string | undefined
+): { locationId: string } | { error: string } {
+  const places = [...new Set(onHandRows(details).map((row) => row.locationId))];
+
+  if (places.length === 1) return { locationId: places[0] };
+  if (places.length > 1) {
+    return { error: '위치가 여러 곳이라 여기서 바꿀 수 없어요' };
+  }
+  if (systemDefaultId) return { locationId: systemDefaultId };
+
+  return { error: '재고를 넣을 위치가 없어요. 관리자에게 문의해 주세요' };
+}
+
+export function scanIncrement(barcodes: BarcodeDto[], code: string): number {
+  const unit = barcodes.find((row) => row.barcode === code)?.packingUnit;
+
+  return typeof unit === 'number' && Number.isSafeInteger(unit) && unit >= 1
+    ? unit
+    : 1;
+}
+
+export function useRetryKeys() {
+  const keys = useRef(new Map<string, string>());
+
+  return {
+    keyFor(body: unknown) {
+      const content = JSON.stringify(body);
+      const key = keys.current.get(content) ?? crypto.randomUUID();
+
+      keys.current.set(content, key);
+
+      return key;
+    },
+    done(body: unknown) {
+      keys.current.delete(JSON.stringify(body));
+    },
+  };
+}

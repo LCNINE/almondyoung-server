@@ -2,7 +2,7 @@
 'use client';
 
 import { useRef } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient, type NetworkMode } from '@tanstack/react-query';
 import { inventoryQueryKeys } from './query-keys';
 import {
   inboundOperationInvalidationKeys,
@@ -23,7 +23,7 @@ import { purchaseOrdersClient } from '../../api/domains/inventory/purchase-order
 import { inboundClient } from '../../api/domains/inventory/inbound.client';
 import { movementClient } from '../../api/domains/inventory/movement.client';
 import { warehouseTransfersClient } from '../../api/domains/inventory/warehouse-transfers.client';
-import { replenishmentClient } from '../../api/domains/inventory/replenishment.client';
+import { replenishmentClient, SKU_OVERRIDES_MAX_LIMIT } from '../../api/domains/inventory/replenishment.client';
 import { labelsClient, type LocationLabelsRequest, type SkuLabelsRequest } from '../../api/domains/inventory/labels.client';
 import type {
   AdjustStockDto,
@@ -94,9 +94,11 @@ function useIdempotentMutation<TVars, TData>(opts: {
   mutationFn: (vars: TVars, idempotencyKey: string) => Promise<TData>;
   onSuccess?: (data: TData, vars: TVars) => void;
   onSettled?: (data: TData | undefined, error: Error | null, vars: TVars) => void;
+  networkMode?: NetworkMode;
 }) {
   const keyRef = useRef<string>(crypto.randomUUID());
   return useMutation({
+    ...(opts.networkMode && { networkMode: opts.networkMode }),
     mutationFn: (vars: TVars) => opts.mutationFn(vars, keyRef.current),
     onSuccess: (data, vars) => {
       keyRef.current = crypto.randomUUID();
@@ -111,9 +113,10 @@ function useIdempotentMutation<TVars, TData>(opts: {
   });
 }
 
-export const useAdjustStock = () => {
+export const useAdjustStock = (options?: { networkMode?: NetworkMode }) => {
   const queryClient = useQueryClient();
   return useMutation({
+    ...options,
     mutationFn: (data: AdjustStockDto) => stocksClient.adjustStock(data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: inventoryQueryKeys.stocks });
@@ -834,10 +837,12 @@ export const useClearCart = () => {
 useClearCart.permission = ['inventory.master.write'] as const satisfies PermissionRequirement;
 
 // 입고 관련 뮤테이션
-export const useSimpleInbound = () => {
+export const useSimpleInbound = (options?: { networkMode?: NetworkMode }) => {
   const queryClient = useQueryClient();
   return useIdempotentMutation({
-    mutationFn: (data: SimpleInboundDto, idempotencyKey) => inboundClient.simple({ ...data, idempotencyKey }),
+    ...options,
+    mutationFn: ({ idempotencyKey: ownKey, ...data }: SimpleInboundDto & { idempotencyKey?: string }, idempotencyKey) =>
+      inboundClient.simple({ ...data, idempotencyKey: ownKey ?? idempotencyKey }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: inventoryQueryKeys.inbounds });
     },
@@ -1005,6 +1010,44 @@ export const useUpsertSkuOverride = () => {
   });
 };
 useUpsertSkuOverride.permission = ['inventory.master.write'] as const satisfies PermissionRequirement;
+
+export const useSetSafetyStock = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    networkMode: 'always',
+    mutationFn: async ({
+      skuId,
+      skuCode,
+      safetyStock,
+    }: {
+      skuId: string;
+      skuCode: string;
+      safetyStock: number;
+    }) => {
+      const { items } = await replenishmentClient.rules.getSkuOverrides(skuCode);
+      const now = items.find((item) => item.skuId === skuId);
+
+      if (!now && items.length >= SKU_OVERRIDES_MAX_LIMIT) {
+        throw new Error('안정재고 설정을 찾지 못했어요. 관리자에게 문의해 주세요');
+      }
+
+      return replenishmentClient.rules.putSkuOverride(skuId, {
+        mode: now?.mode ?? 'auto',
+        excludedUntil: now?.excludedUntil ?? null,
+        alpha: now?.alpha ?? null,
+        memo: now?.memo ?? null,
+        safetyStock,
+      });
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: inventoryQueryKeys.stocks });
+
+      return invalidateReplenishmentRules(queryClient);
+    },
+  });
+};
+useSetSafetyStock.permission = ['inventory.master.write'] as const satisfies PermissionRequirement;
 
 export const useDeleteSkuOverride = () => {
   const queryClient = useQueryClient();

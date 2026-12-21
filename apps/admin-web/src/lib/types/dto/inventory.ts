@@ -35,12 +35,11 @@ export interface SkuTotalStockDto {
 }
 
 export interface StockDetailDto {
-  id: string;
-  realQuantity: number;
-  reservedQuantity: number;
-  availableQuantity: number;
-  location: Record<string, any>;
-  expiryDate: string;
+  locationId: string;
+  locationCode: string | null;
+  locationName: string | null;
+  stockState: string;
+  quantity: number;
 }
 
 export interface SkuWarehouseStockDto {
@@ -55,7 +54,7 @@ export interface SkuWarehouseStockDto {
     inboundPendingQuantity: number;
     outboundPendingQuantity: number;
     lastUpdated: string;
-  };
+  } | null;
   details: StockDetailDto[];
 }
 
@@ -356,6 +355,7 @@ export interface LocationFiltersDto {
   columnName?: string;
   rackNumber?: number;
   isActive?: boolean;
+  isSystem?: boolean;
   search?: string;
   page?: number;
   limit?: number;
@@ -666,6 +666,8 @@ export interface AdjustStockDto {
   locationId?: string;
   delta: number; // 변경할 수량(양수=가산, 음수=감산)
   reason: string;
+  expectedQuantity?: number;
+  idempotencyKey?: string;
 }
 
 // core stock_events raw row (GET /inventory/stocks/history)
