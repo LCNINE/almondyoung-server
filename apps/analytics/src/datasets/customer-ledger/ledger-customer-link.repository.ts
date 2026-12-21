@@ -24,6 +24,7 @@ export class LedgerCustomerLinkRepository {
 
       // 같은 코드를 쓰던 두 회원의 삭제가 겹치면 서로의 지움이 아직 안 보여 둘 다 «남은 짝 있음» 으로 읽는다.
       // 코드마다 줄을 세워(트랜잭션이 끝나면 풀린다) 뒤에 온 쪽이 앞의 지움을 보고 세게 한다 — 격리 수준이 READ COMMITTED 라 문장마다 새로 본다.
+      // 짝 올리기(`scripts/ops/customer-ledger/upsert-links.ts`)는 이 잠금이 아니라 표 잠금으로 줄을 선다 — 위의 삭제가 올리기가 끝나기를 기다린다.
       await trx.execute(
         sql`select pg_advisory_xact_lock(hashtext('ledger_customer_links'), hashtext(${customerCode}))`,
       );

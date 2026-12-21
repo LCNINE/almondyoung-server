@@ -4,6 +4,8 @@
  * 짝 파일은 `local/link_members.py` 가 만든다 — 이름·번호는 들어 있지 않다.
  * 회원 id 가 PK 라 같은 파일을 다시 올려도 줄이 늘지 않는다. 이미 있는 회원의 코드가 다르면 바꾼다(회원이 번호를 바꾼 경우).
  * 파일에 없는 회원의 짝은 지우지 않는다 — 지우는 일은 영구 삭제 이벤트를 받은 analytics 가 한다.
+ * 코드가 바뀐 회원의 옛 코드에 짝도 과거 줄도 남지 않으면 그 코드를 지울 코드(`ledger_forgotten_codes`)에 적는다(「잊은 옛 코드」).
+ * 올리는 동안 짝 표를 잠가 영구 삭제 처리·다른 올리기와 줄을 선다. 한 트랜잭션이다.
  *
  * 🔴 과거 줄을 만든 대응표와 다른 대응표로 만든 파일을 올리면 모든 회원이 엉뚱한 고객에 붙는다.
  * 그렇게 보이면(과거 줄에 있는 코드가 하나도 없다 · 이미 올린 짝의 코드가 대부분 바뀐다) 조회만이어도 1 로 끝나고 올리지 않는다.
@@ -77,8 +79,8 @@ async function main(): Promise<void> {
       console.log('조회만 했다. 올리려면 --apply');
       return;
     }
-    const upserted = await upsertLinks(sql, links);
-    console.log(`올린 짝 ${upserted.toLocaleString()}`);
+    const { upserted, forgotten } = await upsertLinks(sql, links);
+    console.log(`올린 짝 ${upserted.toLocaleString()} · 잊은 옛 코드 ${forgotten.toLocaleString()}`);
     console.log(`뷰의 고객 ${(await countViewCustomers(sql)).toLocaleString()}명 (적용 뒤)`);
   } finally {
     await sql.end();

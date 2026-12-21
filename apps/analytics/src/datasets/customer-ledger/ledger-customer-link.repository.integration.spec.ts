@@ -33,6 +33,7 @@ describeIfDb('LedgerCustomerLinkRepository (실 Postgres)', () => {
     // 동시에 오는 삭제를 보려면 접속이 둘 이상이어야 한다.
     sql = postgres(DATABASE_URL as string, { max: 4 });
     db = drizzle(sql, { schema: analyticsSchema });
+    // as: 저장소가 쓰는 것은 `run` 하나다 — DbService 전체(테넌트별 접속 등)를 세우지 않고 그 한 메서드만 흉내 낸다.
     const dbService = {
       db,
       run: <T>(fn: (t: unknown) => Promise<T>, tx?: unknown): Promise<T> =>

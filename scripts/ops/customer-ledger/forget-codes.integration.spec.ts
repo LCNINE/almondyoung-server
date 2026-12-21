@@ -20,9 +20,11 @@ describeIfDb('selectForgetRows (실 Postgres)', () => {
     oldButLinked: randomCode(),
     deleted: randomCode(),
     deletedThenOrdered: randomCode(),
+    deletedButLinked: randomCode(),
   };
   const codes = Object.values(code);
   const userId = `u-${tag}`;
+  const rejoinedUserId = `u-${tag}-rejoined`;
   let sql: postgres.Sql;
   let lineNo = 0;
   const line = (customerCode: string, orderedOn: string) => {
@@ -53,8 +55,10 @@ describeIfDb('selectForgetRows (실 Postgres)', () => {
     ];
     await sql`insert into ledger_import_lines ${sql(lines)}`;
     await sql`insert into ledger_customer_links (user_id, customer_code) values (${userId}, ${code.oldButLinked})`;
+    // 영구 삭제된 뒤 같은 번호로 다시 가입한 회원 — 지울 코드에 적혀 있어도 지금 짝이 있다.
+    await sql`insert into ledger_customer_links (user_id, customer_code) values (${rejoinedUserId}, ${code.deletedButLinked})`;
     // 한국 시각 12-01 01:00 — UTC 날짜(11-30)로 읽으면 12-01 줄이 «지운 뒤 주문» 으로 잘못 걸린다.
-    const forgotten = [code.deleted, code.deletedThenOrdered].map((customerCode) => ({
+    const forgotten = [code.deleted, code.deletedThenOrdered, code.deletedButLinked].map((customerCode) => ({
       customer_code: customerCode,
       forgotten_at: '2026-11-30T16:00:00',
     }));
@@ -62,7 +66,7 @@ describeIfDb('selectForgetRows (실 Postgres)', () => {
   });
   afterAll(async () => {
     await sql`delete from ledger_import_lines where source_line_no like ${`${tag}-%`}`;
-    await sql`delete from ledger_customer_links where user_id = ${userId}`;
+    await sql`delete from ledger_customer_links where user_id in ${sql([userId, rejoinedUserId])}`;
     await sql`delete from ledger_forgotten_codes where customer_code in ${sql(codes)}`;
     await sql.end();
   });
@@ -74,5 +78,10 @@ describeIfDb('selectForgetRows (실 Postgres)', () => {
       { customerCode: code.deleted, forgetOn: '2026-12-01', reason: 'member-deleted' },
     ].sort((a, b) => (a.customerCode < b.customerCode ? -1 : 1));
     expect(rows).toEqual(expected);
+  });
+
+  it('지울 코드에 적혀 있어도 지금 짝이 있는 코드는 내지 않는다 — 다시 가입한 회원의 연락처를 지킨다', async () => {
+    const rows = await selectForgetRows(sql, today);
+    expect(rows.filter((row) => row.customerCode === code.deletedButLinked)).toEqual([]);
   });
 });
