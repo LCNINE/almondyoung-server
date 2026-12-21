@@ -657,23 +657,38 @@ describe('결과를 모르는 요청', () => {
     }
   );
 
-  it('다시 확인한 것이 거절되면 반영되지 않았다고 알리고 닫는다', async () => {
-    await failOnce('out');
-    adjust.mockRejectedValueOnce(
-      new CustomError({
-        message: '바뀜',
-        statusCode: 409,
-        response: { code: 'STOCK_QUANTITY_CHANGED' },
-      })
-    );
-    await press('다시 확인');
+  it.each([
+    ['STOCK_QUANTITY_CHANGED', '그 사이 재고가 바뀌었어요'],
+    ['BATCH_CONTROLLED_STOCK', '출고 작업에 잡혀 있는 수량은 줄일 수 없어요'],
+    [
+      'INBOUND_ORIGIN_STOCK_PROTECTED',
+      '아직 적치하지 않은 입고 수량은 줄일 수 없어요. 먼저 적치해 주세요',
+    ],
+    [
+      'INBOUND_ORIGIN_STOCK_INCONSISTENT',
+      '입고 대기·출고 작업 수량이 현재재고와 맞지 않아요. 관리자에게 문의해 주세요',
+    ],
+  ])(
+    '다시 확인한 것이 %s 로 거절되면 반영되지 않았다고 알리고 닫는다',
+    async (code, why) => {
+      await failOnce('out');
+      adjust.mockRejectedValueOnce(
+        new CustomError({
+          message: '거절',
+          statusCode: 409,
+          response: { code },
+        })
+      );
+      await press('다시 확인');
 
-    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
-    expect(toast.error).toHaveBeenCalledWith(
-      '부천 물류창고 화이트 3개 출고가 반영되지 않았어요. 그 사이 재고가 바뀌었어요'
-    );
-    expect(onDone).not.toHaveBeenCalled();
-  });
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+      expect(toast.error).toHaveBeenCalledWith(
+        `부천 물류창고 화이트 3개 출고가 반영되지 않았어요. ${why}`
+      );
+      expect(getPendingIo()).toBeNull();
+      expect(onDone).not.toHaveBeenCalled();
+    }
+  );
 
   it('확인하는 사이 창이 사라졌으면 결과만 알리고 새로 연 창은 닫지 않는다', async () => {
     const view = await failOnce('in');
@@ -694,7 +709,7 @@ describe('결과를 모르는 요청', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it('거절이 확정되면 잠그지 않고 같은 내용은 같은 키로 보낸다', async () => {
+  it('거절이 확정되면 잠그지 않고 같은 내용도 새 키로 보낸다', async () => {
     inbound.mockRejectedValueOnce(
       new CustomError({ message: '없는 상품', statusCode: 404 })
     );
@@ -707,7 +722,28 @@ describe('결과를 모르는 요청', () => {
 
     await press('입고하기');
     await waitFor(() => expect(onDone).toHaveBeenCalled());
-    expect(sent()[1]).toEqual(sent()[0]);
+    const [first, second] = sent();
+    expect(second).toEqual({ ...first, idempotencyKey: expect.any(String) });
+    expect(second.idempotencyKey).not.toBe(first.idempotencyKey);
+  });
+
+  it('다시 확인한 것이 이미 거절된 요청이면 미확정을 풀고 새로 하라고 알린다', async () => {
+    await failOnce('in');
+    inbound.mockRejectedValueOnce(
+      new CustomError({
+        message: '이미 거절된 요청이에요. 필요하면 새로 해 주세요.',
+        statusCode: 409,
+        response: { code: 'OPERATION_ABANDONED' },
+      })
+    );
+    await press('다시 확인');
+
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(toast.error).toHaveBeenCalledWith(
+      '부천 물류창고 화이트 3개 입고가 반영되지 않았어요. 이미 거절된 요청이에요. 필요하면 새로 해 주세요'
+    );
+    expect(getPendingIo()).toBeNull();
+    expect(onDone).not.toHaveBeenCalled();
   });
 
   it('기록이 있는 동안에만 페이지를 떠날 때 묻는다', async () => {

@@ -19,6 +19,8 @@ export const RESULT_UNKNOWN =
   '저장 결과를 확인하지 못했어요. 그대로 다시 누르면 두 번 반영되지 않아요';
 export const STOCK_CHANGED =
   '그 사이 재고가 바뀌었어요. 창을 닫고 다시 열어 주세요';
+export const ALREADY_REJECTED =
+  '이미 거절된 요청이에요. 필요하면 새로 해 주세요';
 export const MEMO_MAX = 200;
 export const QUANTITY_CELL =
   'w-[90px] text-right aria-invalid:border-[#a94442] aria-invalid:bg-[#f2dede]';
@@ -51,8 +53,12 @@ export function stockErrorText(err: unknown): string {
   const { code } = parseServerError(err);
 
   if (code === 'STOCK_QUANTITY_CHANGED') return STOCK_CHANGED;
+  if (code === 'OPERATION_ABANDONED') return ALREADY_REJECTED;
   if (code === 'INBOUND_ORIGIN_STOCK_PROTECTED') {
     return '아직 적치하지 않은 입고 수량은 줄일 수 없어요. 먼저 적치해 주세요';
+  }
+  if (code === 'INBOUND_ORIGIN_STOCK_INCONSISTENT') {
+    return '입고 대기·출고 작업 수량이 현재재고와 맞지 않아요. 관리자에게 문의해 주세요';
   }
   if (code === 'BATCH_CONTROLLED_STOCK') {
     return '출고 작업에 잡혀 있는 수량은 줄일 수 없어요';
@@ -63,16 +69,34 @@ export function stockErrorText(err: unknown): string {
   return text === UNKNOWN_RESULT_MESSAGE ? RESULT_UNKNOWN : text;
 }
 
+const REJECTED_STATUS = [400, 404, 422];
+const REJECTED_CODES = [
+  'STOCK_QUANTITY_CHANGED',
+  'OPERATION_ABANDONED',
+  'BATCH_CONTROLLED_STOCK',
+  'INBOUND_ORIGIN_STOCK_PROTECTED',
+  'INBOUND_ORIGIN_STOCK_INCONSISTENT',
+];
+
+/** 서버가 반영하지 않기로 확정해 같은 키를 다시 받지 않는다. 그 밖의 409(처리 중, 잠금 다툼)는 같은 키로 다시 보낸다. */
+export function keyRejected(err: unknown): boolean {
+  const { status, code } = parseServerError(err);
+
+  if (status === 409) return REJECTED_CODES.includes(code ?? '');
+
+  return status !== null && REJECTED_STATUS.includes(status);
+}
+
 const UNKNOWN_STATUS = [401, 408, 429];
 
 export function maybeApplied(err: unknown, wasUnsure: boolean): boolean {
-  const { status, code } = parseServerError(err);
+  if (keyRejected(err)) return false;
 
-  if (code === 'STOCK_QUANTITY_CHANGED') return false;
+  const { status } = parseServerError(err);
+
   if (status === null || status >= 500) return true;
-  if (UNKNOWN_STATUS.includes(status)) return true;
 
-  return wasUnsure && status !== 400 && status !== 404;
+  return wasUnsure || UNKNOWN_STATUS.includes(status);
 }
 
 export const onHandRows = (details: StockDetailDto[]) =>

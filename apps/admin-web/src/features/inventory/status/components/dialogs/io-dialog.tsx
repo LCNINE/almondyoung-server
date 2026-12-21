@@ -41,6 +41,7 @@ import { recentIoTexts } from '../../utils/recent-io';
 import { dayText, numberText } from '../../utils/stock-row';
 import {
   isQuantityText,
+  keyRejected,
   MEMO_MAX,
   onHandRows,
   pickAdjustLocation,
@@ -143,7 +144,15 @@ export function IoDialog({
 
   const send = async (request: IoRequest) => {
     assertOpen();
-    await sendIo(request, post);
+
+    try {
+      await sendIo(request, post);
+    } catch (err) {
+      if (keyRejected(err)) retry.done(request.body);
+
+      throw err;
+    }
+
     ownKeys.current.push(request.key);
     retry.done(request.body);
     applied(request.lines);
