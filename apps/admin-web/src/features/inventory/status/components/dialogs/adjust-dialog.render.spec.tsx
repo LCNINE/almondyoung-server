@@ -376,9 +376,54 @@ describe('다시 저장', () => {
     expect(second.idempotencyKey).not.toBe(first.idempotencyKey);
   });
 
-  it('거절된 뒤 같은 내용으로 다시 누르면 같은 키를 쓴다', async () => {
+  it('거절된 뒤 같은 내용으로 다시 누르면 새 키를 쓴다', async () => {
     adjust.mockRejectedValueOnce(
       new CustomError({ message: '묶인 재고예요', statusCode: 400 })
+    );
+    open();
+    await type('화이트 현재재고변경', '4');
+    await why('파손');
+    await save();
+    await screen.findByRole('alert');
+    await save();
+
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    const [first, second] = bodies();
+    expect(second).toEqual({ ...first, idempotencyKey: expect.any(String) });
+    expect(second.idempotencyKey).not.toBe(first.idempotencyKey);
+  });
+
+  it('결과를 모르던 요청이 이미 거절된 것이면 알려 주고 다음에는 새 키를 쓴다', async () => {
+    adjust.mockRejectedValueOnce(lost());
+    adjust.mockRejectedValueOnce(
+      new CustomError({
+        message: '이미 거절된 요청이에요. 필요하면 새로 해 주세요.',
+        statusCode: 409,
+        response: { code: 'OPERATION_ABANDONED' },
+      })
+    );
+    open();
+    await type('화이트 현재재고변경', '4');
+    await why('파손');
+    await save();
+    await screen.findByRole('alert');
+    await save();
+    await screen.findByText('이미 거절된 요청이에요. 필요하면 새로 해 주세요');
+    await save();
+
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    const [first, second, third] = bodies().map((body) => body.idempotencyKey);
+    expect(second).toBe(first);
+    expect(third).not.toBe(first);
+  });
+
+  it('잠금 다툼으로 못 한 요청은 같은 키로 다시 보낸다', async () => {
+    adjust.mockRejectedValueOnce(
+      new CustomError({
+        message: '잠시 뒤 다시 시도해 주세요',
+        statusCode: 409,
+        response: { code: 'STOCK_ALLOCATION_BUSY' },
+      })
     );
     open();
     await type('화이트 현재재고변경', '4');

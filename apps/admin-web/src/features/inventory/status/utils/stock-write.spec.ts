@@ -6,6 +6,7 @@ import { renderHook } from '@testing-library/react';
 import { CustomError } from '@/lib/api/customError';
 import {
   adjustReasonText,
+  keyRejected,
   maybeApplied,
   NOT_A_QUANTITY,
   pickAdjustLocation,
@@ -117,6 +118,28 @@ it('응답을 못 받았으면 반영됐을 수 있다고 본다', () => {
   expect(
     maybeApplied(failure(409, { code: 'STOCK_QUANTITY_CHANGED' }), true)
   ).toBe(false);
+});
+
+it('이미 거절된 요청은 결과를 모르던 것이어도 반영되지 않은 것으로 본다', () => {
+  expect(
+    maybeApplied(failure(409, { code: 'OPERATION_ABANDONED' }), true)
+  ).toBe(false);
+});
+
+it('서버가 기억하는 거절이면 키를 버리고 나머지는 지킨다', () => {
+  for (const status of [400, 404, 409, 422]) {
+    expect(keyRejected(failure(status))).toBe(true);
+  }
+
+  for (const status of [401, 403, 408, 429, 500]) {
+    expect(keyRejected(failure(status))).toBe(false);
+  }
+
+  expect(keyRejected(failure(409, { code: 'STOCK_ALLOCATION_BUSY' }))).toBe(
+    false
+  );
+  expect(keyRejected(failure(409, { code: 'DEADLOCK_RETRY' }))).toBe(false);
+  expect(keyRejected(new StockError('보내지 않음'))).toBe(false);
 });
 
 it('바코드마다 정해진 포장단위만큼 센다', () => {

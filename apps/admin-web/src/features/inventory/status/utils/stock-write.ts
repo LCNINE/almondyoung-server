@@ -19,6 +19,8 @@ export const RESULT_UNKNOWN =
   '저장 결과를 확인하지 못했어요. 그대로 다시 누르면 두 번 반영되지 않아요';
 export const STOCK_CHANGED =
   '그 사이 재고가 바뀌었어요. 창을 닫고 다시 열어 주세요';
+export const ALREADY_REJECTED =
+  '이미 거절된 요청이에요. 필요하면 새로 해 주세요';
 export const MEMO_MAX = 200;
 export const QUANTITY_CELL =
   'w-[90px] text-right aria-invalid:border-[#a94442] aria-invalid:bg-[#f2dede]';
@@ -51,6 +53,7 @@ export function stockErrorText(err: unknown): string {
   const { code } = parseServerError(err);
 
   if (code === 'STOCK_QUANTITY_CHANGED') return STOCK_CHANGED;
+  if (code === 'OPERATION_ABANDONED') return ALREADY_REJECTED;
   if (code === 'INBOUND_ORIGIN_STOCK_PROTECTED') {
     return '아직 적치하지 않은 입고 수량은 줄일 수 없어요. 먼저 적치해 주세요';
   }
@@ -69,10 +72,25 @@ export function maybeApplied(err: unknown, wasUnsure: boolean): boolean {
   const { status, code } = parseServerError(err);
 
   if (code === 'STOCK_QUANTITY_CHANGED') return false;
+  if (code === 'OPERATION_ABANDONED') return false;
   if (status === null || status >= 500) return true;
   if (UNKNOWN_STATUS.includes(status)) return true;
 
   return wasUnsure && status !== 400 && status !== 404;
+}
+
+const REMEMBERED_STATUS = [400, 404, 409, 422];
+const BUSY_CODES = ['STOCK_ALLOCATION_BUSY', 'DEADLOCK_RETRY'];
+
+/** 서버가 거절로 기억해 같은 키를 다시 받지 않는다. 잠금 다툼과 권한 거절은 기억하지 않아 같은 키로 다시 보낸다. */
+export function keyRejected(err: unknown): boolean {
+  const { status, code } = parseServerError(err);
+
+  return (
+    status !== null &&
+    REMEMBERED_STATUS.includes(status) &&
+    !BUSY_CODES.includes(code ?? '')
+  );
 }
 
 export const onHandRows = (details: StockDetailDto[]) =>

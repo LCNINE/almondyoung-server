@@ -4,6 +4,7 @@ import { LABEL_MAX_COPIES } from '@packages/domain-types/inventory-label';
 import { useQueryClient } from '@tanstack/react-query';
 import { useWarehouse } from '../app/warehouse-context';
 import { useApiClient } from '../core/data/ApiClientProvider';
+import { ApiError } from '../core/data/httpClient';
 import { localStoragePrefs, type DevicePrefs } from '../core/data/devicePrefs';
 import { useSimpleInbound } from '../domains/inbound/mutations';
 import { scanIncrement } from '../domains/inbound/packingUnit';
@@ -137,6 +138,22 @@ export function IoDialog({
       .catch(() => setQueueNote(`${io}는 됐는데 인쇄대기에 못 넣었어요`));
   };
 
+  const sendOnce = async <T extends object>(
+    body: T,
+    send: (input: T & { idempotencyKey: string }) => Promise<unknown>
+  ) => {
+    try {
+      await send({ ...body, idempotencyKey: retry.keyFor(body) });
+    } catch (err) {
+      if (err instanceof ApiError && err.outcome === 'rejected')
+        retry.done(body);
+
+      throw err;
+    }
+
+    retry.done(body);
+  };
+
   const write = async (lines: Line[]) => {
     if (!warehouseId) return;
 
@@ -149,11 +166,7 @@ export function IoDialog({
           ...(l.memo && { memo: l.memo }),
         })),
       };
-      await inbound.mutateAsync({
-        ...body,
-        idempotencyKey: retry.keyFor(body),
-      });
-      retry.done(body);
+      await sendOnce(body, inbound.mutateAsync);
       for (const l of lines) applied(l.skuId, l.quantity);
       queue(lines);
     } else {
@@ -186,11 +199,7 @@ export function IoDialog({
             delta: -l.quantity,
             reason: l.memo ? `출고 · ${l.memo}` : '출고',
           };
-          await adjust.mutateAsync({
-            ...body,
-            idempotencyKey: retry.keyFor(body),
-          });
-          retry.done(body);
+          await sendOnce(body, adjust.mutateAsync);
           applied(l.skuId, -l.quantity);
           queue([l]);
         }

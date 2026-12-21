@@ -581,6 +581,40 @@ describe('AdjustStockScreen', () => {
     expect(calls[1].idempotencyKey).not.toEqual(firstKey);
   });
 
+  it('거절된 뒤 같은 값으로 다시 누르면 새 멱등키를 쓴다', async () => {
+    const keys: Array<string | undefined> = [];
+    const base = makeClient([]);
+    const client: ApiClient = {
+      request: (async (opts: Parameters<ApiClient['request']>[0]) => {
+        if (opts.path !== '/inventory/stocks/adjust') return base.request(opts);
+
+        keys.push(opts.idempotencyKey);
+
+        if (keys.length === 1) throw new ApiError('거절', 400, 'BAD_REQUEST');
+
+        return {};
+      }) as ApiClient['request'],
+    };
+    const submit = async () => {
+      await userEvent.click(screen.getByRole('button', { name: '조정하기' }));
+      expect(await screen.findByRole('dialog')).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: '조정' }));
+    };
+
+    renderScreen(client, 'l-1');
+
+    await userEvent.click(await screen.findByRole('button', { name: '1' }));
+    await userEvent.click(screen.getByRole('button', { name: '0' }));
+    await userEvent.click(screen.getByRole('button', { name: '파손' }));
+    await submit();
+    await screen.findByRole('alert');
+    await submit();
+
+    await waitFor(() => expect(keys).toHaveLength(2));
+    expect(keys[1]).toEqual(expect.any(String));
+    expect(keys[1]).not.toBe(keys[0]);
+  });
+
   it('실패 후 같은 값으로 재시도하면 같은 멱등키를 재사용한다', async () => {
     const calls: Array<{
       path: string;

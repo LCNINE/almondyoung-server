@@ -694,7 +694,7 @@ describe('결과를 모르는 요청', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it('거절이 확정되면 잠그지 않고 같은 내용은 같은 키로 보낸다', async () => {
+  it('거절이 확정되면 잠그지 않고 같은 내용도 새 키로 보낸다', async () => {
     inbound.mockRejectedValueOnce(
       new CustomError({ message: '없는 상품', statusCode: 404 })
     );
@@ -707,7 +707,28 @@ describe('결과를 모르는 요청', () => {
 
     await press('입고하기');
     await waitFor(() => expect(onDone).toHaveBeenCalled());
-    expect(sent()[1]).toEqual(sent()[0]);
+    const [first, second] = sent();
+    expect(second).toEqual({ ...first, idempotencyKey: expect.any(String) });
+    expect(second.idempotencyKey).not.toBe(first.idempotencyKey);
+  });
+
+  it('다시 확인한 것이 이미 거절된 요청이면 미확정을 풀고 새로 하라고 알린다', async () => {
+    await failOnce('in');
+    inbound.mockRejectedValueOnce(
+      new CustomError({
+        message: '이미 거절된 요청이에요. 필요하면 새로 해 주세요.',
+        statusCode: 409,
+        response: { code: 'OPERATION_ABANDONED' },
+      })
+    );
+    await press('다시 확인');
+
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(toast.error).toHaveBeenCalledWith(
+      '부천 물류창고 화이트 3개 입고가 반영되지 않았어요. 이미 거절된 요청이에요. 필요하면 새로 해 주세요'
+    );
+    expect(getPendingIo()).toBeNull();
+    expect(onDone).not.toHaveBeenCalled();
   });
 
   it('기록이 있는 동안에만 페이지를 떠날 때 묻는다', async () => {

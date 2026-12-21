@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { DevicePrefs } from '../core/data/devicePrefs';
+import { ApiError } from '../core/data/httpClient';
 import {
   group,
   page,
@@ -631,6 +632,38 @@ describe('2-③ 상품 입고·출고 창', () => {
     expect(keys).toHaveLength(2);
     expect(keys[0]).toBe(keys[1]);
   });
+
+  it.each([
+    ['입고', '/inbound/simple'],
+    ['출고', '/inventory/stocks/adjust'],
+  ] as const)(
+    '%s가 거절된 뒤 같은 내용으로 다시 누르면 새 키로 보낸다',
+    async (io, path) => {
+      let reject = true;
+      const { calls, box } = await open(io, {
+        reply: (call) => {
+          if (call.path === path && reject) {
+            reject = false;
+            throw new ApiError('거절', 400, 'BAD_REQUEST');
+          }
+
+          return reply(call);
+        },
+      });
+
+      fireEvent.change(within(box).getByLabelText(`화이트 ${io}수량`), {
+        target: { value: '2' },
+      });
+      fireEvent.click(within(box).getByRole('button', { name: `${io}하기` }));
+      await within(box).findByRole('alert');
+      fireEvent.click(within(box).getByRole('button', { name: `${io}하기` }));
+      await within(box).findByText(`화이트 2개 ${io}했어요`);
+
+      const [first, second] = posts(calls, path);
+      expect(second.idempotencyKey).toEqual(expect.any(String));
+      expect(second.idempotencyKey).not.toBe(first.idempotencyKey);
+    }
+  );
 
   it('바코드입고: 수량칸에 바코드가 찍히면 입고하지 않는다', async () => {
     const { calls, box } = await open('입고');
