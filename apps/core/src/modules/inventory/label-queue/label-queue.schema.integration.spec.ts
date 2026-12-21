@@ -27,7 +27,7 @@ describeIfDb('label_queue_lines (PostgreSQL constraints, rollback-only)', () => 
   async function inRollbackTx(fn: (tx: DbTx) => Promise<void>) {
     await expect(
       db.transaction(async (tx) => {
-        await fn(tx as unknown as DbTx);
+        await fn(tx);
         throw new Rollback('intentional rollback');
       }),
     ).rejects.toThrow(Rollback);
@@ -49,7 +49,7 @@ describeIfDb('label_queue_lines (PostgreSQL constraints, rollback-only)', () => 
   async function constraintEvidence(tx: DbTx, action: (savepoint: DbTx) => Promise<unknown>) {
     let caught: unknown;
     try {
-      await tx.transaction((savepoint) => action(savepoint as unknown as DbTx));
+      await tx.transaction((savepoint) => action(savepoint));
     } catch (error) {
       caught = error;
     }
