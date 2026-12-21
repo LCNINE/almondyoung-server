@@ -1,5 +1,6 @@
 import { isCustomError } from '@/lib/api/customError';
 import type { LedgerRun } from '@/lib/services/analytics/ledger';
+import type { AskOutcome } from './ask-flow';
 
 /** 계산기가 꺼져 있을 때 서버가 주는 문구(ledger-query.runner.ts). 다른 503(서버가 막 떴을 때 등)과 이것으로 가른다. */
 const SERVER_OFF = '고객 장부 질의가 켜져 있지 않습니다';
@@ -38,5 +39,38 @@ export function shownRun(
 ): LedgerRun | null {
   if (current?.specId === specId) return current;
   if (last?.specId === specId) return last;
+  return null;
+}
+
+/** 질문 글의 한도 — ai 앱이 받는 것과 같다(ledger-ask.dto.ts). */
+export const LEDGER_QUESTION_MAX = 500;
+
+/** 물을 수 있는 글인가. 앞뒤 공백은 서버도 지운다. */
+export function canAsk(text: string): boolean {
+  const length = text.trim().length;
+  return length >= 1 && length <= LEDGER_QUESTION_MAX;
+}
+
+/**
+ * 글로 물은 결과 중 입력 칸 둘레에 띄울 한 줄. 담을 수 없는 질문은 안내(회색)이지 오류가 아니다.
+ * 명세로 옮기지 못한 건 서버의 상세(검증 오류)를 보이지 않는다 — 직원이 고칠 수 있는 건 질문뿐이다.
+ */
+export function askNotice({
+  outcome,
+  error,
+}: {
+  outcome: AskOutcome | undefined;
+  error: unknown;
+}): { tone: 'info' | 'error'; text: string } | null {
+  if (error) {
+    const text = screenMessage(error);
+    return text ? { tone: 'error', text } : null;
+  }
+  if (outcome?.kind === 'cannot') return { tone: 'info', text: outcome.reason };
+  if (outcome?.kind === 'failed')
+    return {
+      tone: 'error',
+      text: '질문을 명세로 옮기지 못했습니다. 다르게 물어 주세요',
+    };
   return null;
 }

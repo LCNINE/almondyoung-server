@@ -10,7 +10,7 @@ export function QuestionBar({
 }: {
   examples: LedgerExample[];
   selectedId: string | null;
-  onSelect: (id: string) => void;
+  onSelect: (example: LedgerExample) => void;
 }) {
   return (
     <div className="flex flex-wrap gap-2">
@@ -22,7 +22,7 @@ export function QuestionBar({
             type="button"
             title={example.question}
             aria-pressed={selected}
-            onClick={() => onSelect(example.id)}
+            onClick={() => onSelect(example)}
             className={cn(
               'cursor-pointer rounded-full border px-3 py-1.5 text-sm transition-colors',
               selected

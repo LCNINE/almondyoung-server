@@ -1,6 +1,7 @@
 import { CustomError } from '@/lib/api/customError';
+import type { LedgerSpecView } from '@/lib/api/domains/analytics/ledger';
 import type { LedgerRun } from '@/lib/services/analytics/ledger';
-import { screenMessage, shownRun } from './screen-state';
+import { askNotice, canAsk, screenMessage, shownRun } from './screen-state';
 
 const error = (statusCode: number, message = '서버 문구') =>
   new CustomError({ message, statusCode });
@@ -97,5 +98,71 @@ describe('shownRun', () => {
 
   it('아직 답이 없으면 없다', () => {
     expect(shownRun(null, null, 'a')).toBeNull();
+  });
+});
+
+describe('askNotice', () => {
+  const spec: LedgerSpecView = { shape: 'number' };
+
+  it('담을 수 없는 질문은 이유를 안내 줄로 — 오류 줄이 아니다', () => {
+    expect(
+      askNotice({
+        outcome: { kind: 'cannot', reason: '고객 등급은 장부에 없습니다' },
+        error: null,
+      })
+    ).toEqual({ tone: 'info', text: '고객 등급은 장부에 없습니다' });
+  });
+
+  it('두 번 묻고도 명세가 틀렸으면 정해진 문구의 오류 줄이다 — 서버의 상세는 보이지 않는다', () => {
+    expect(
+      askNotice({
+        outcome: { kind: 'failed', detail: 'measures[0]: unknown' },
+        error: null,
+      })
+    ).toEqual({
+      tone: 'error',
+      text: '질문을 명세로 옮기지 못했습니다. 다르게 물어 주세요',
+    });
+  });
+
+  it('던진 오류는 공용 문구로 오류 줄이다', () => {
+    expect(askNotice({ outcome: undefined, error: error(502) })).toEqual({
+      tone: 'error',
+      text: '질문을 읽지 못했습니다. 잠시 뒤 다시 물어 주세요',
+    });
+  });
+
+  it('403 은 띄우지 않는다 — 공용 권한 안내가 처리한다', () => {
+    expect(askNotice({ outcome: undefined, error: error(403) })).toBeNull();
+  });
+
+  it('답을 받았거나 아직 묻지 않았으면 띄울 것이 없다', () => {
+    expect(
+      askNotice({
+        outcome: {
+          kind: 'ok',
+          item: { id: 'q1', question: '지어낸 질문', spec },
+        },
+        error: null,
+      })
+    ).toBeNull();
+    expect(askNotice({ outcome: undefined, error: null })).toBeNull();
+  });
+});
+
+describe('canAsk', () => {
+  it('앞뒤 공백을 뺀 글이 1~500자면 물을 수 있다', () => {
+    expect(canAsk('올해 많이 산 고객')).toBe(true);
+    expect(canAsk('  가  ')).toBe(true);
+    expect(canAsk('가'.repeat(500))).toBe(true);
+  });
+
+  it('비었거나 공백뿐이면 물을 수 없다', () => {
+    expect(canAsk('')).toBe(false);
+    expect(canAsk('   ')).toBe(false);
+  });
+
+  it('500자를 넘으면 물을 수 없다 — 서버도 받지 않는다', () => {
+    expect(canAsk('가'.repeat(501))).toBe(false);
   });
 });
