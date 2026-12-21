@@ -89,6 +89,22 @@ describe('deployment migration policy', () => {
   });
 });
 
+describe('return warehouse setting migration', () => {
+  const migration = readMigrationFiles({ migrationsFolder: resolve(__dirname, '../../apps/core/drizzle') }).find(
+    (entry) => entry.folderMillis === 1797816653742,
+  )!;
+
+  it('enables only existing domestic selling warehouses in the reviewed Core migration', () => {
+    expect(migration).toBeDefined();
+    expect(migration.sql).toHaveLength(2);
+    expect(migration.sql[0]).toContain('DEFAULT false NOT NULL');
+    expect(migration.sql[1]).toContain('WHERE "type" = \'domestic\' AND "is_sellable" = true');
+    expect(() => assertAdditiveMigrations([migration], liveCore)).not.toThrow();
+    expect(() => assertAdditiveMigrations([{ ...migration, hash: 'changed' }], liveCore)).toThrow('maintenance review');
+    expect(() => assertAdditiveMigrations([migration], { ...liveCore, stage: 'demo' })).toThrow('maintenance review');
+  });
+});
+
 describe('revenue review metadata migration', () => {
   const migration = readMigrationFiles({ migrationsFolder: resolve(__dirname, '../../apps/analytics/drizzle') }).find(
     (entry) => entry.folderMillis === 1794802680296,

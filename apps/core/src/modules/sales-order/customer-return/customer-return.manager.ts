@@ -14,7 +14,7 @@ import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.sch
 import { LineCompositionManager } from '../../product-matching/line-composition/line-composition.manager';
 import { enqueueSalesOrderClaimProgress } from '../common/claim-progress';
 import { transitionCustomerReturn } from './customer-return-transition';
-import { domesticReturnWarehouse } from './customer-return-destination';
+import { eligibleReturnWarehouse } from './customer-return-destination';
 import { ACTIVE_PICKUP_STATUSES, mayHoldReservation, newPickupRow } from './customer-return-pickup.types';
 
 /** 교환 줄의 원본 — 원래 판매 줄에서 옮기는 칸(N12). */
@@ -179,8 +179,8 @@ export class CustomerReturnManager {
       const [warehouse] = await trx
         .select({ id: wmsTables.warehouses.id })
         .from(wmsTables.warehouses)
-        .where(and(eq(wmsTables.warehouses.id, warehouseId), domesticReturnWarehouse));
-      if (!warehouse) throw new BadRequestError('반품을 받을 우리 창고를 골라 주세요.');
+        .where(and(eq(wmsTables.warehouses.id, warehouseId), eligibleReturnWarehouse));
+      if (!warehouse) throw new BadRequestError('반품을 받도록 설정된 창고를 골라 주세요.');
 
       await trx
         .update(wmsTables.customerReturns)

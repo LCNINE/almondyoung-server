@@ -1,5 +1,8 @@
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { wmsTables } from '../../inventory/schema/inventory.schema';
 
-/** 공급처 반품의 수취 목적지는 국내 창고로 한정한다. */
-export const domesticReturnWarehouse = eq(wmsTables.warehouses.type, 'domestic');
+/** CS 목적지와 직접 지정 명령은 같은 수취 자격으로 판정한다. */
+export const eligibleReturnWarehouse = and(
+  inArray(wmsTables.warehouses.type, ['domestic', 'return']),
+  eq(wmsTables.warehouses.acceptsReturns, true),
+);

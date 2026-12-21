@@ -19,6 +19,9 @@ export class WarehouseDto {
   })
   isSellable: boolean;
 
+  @ApiProperty({ description: '고객 반품을 실제로 받는 창고 여부.' })
+  acceptsReturns: boolean;
+
   @ApiProperty({
     description: '창고가 명시적으로 지원하는 V2 피킹 전략. 미설정 창고는 빈 배열.',
     enum: ['discrete', 'aggregate_then_sort', 'pick_to_tote'],
