@@ -7,11 +7,16 @@ import { useLedgerMatched } from '@/lib/services/analytics/ledger';
 import { won, withToday } from '../lib/format';
 import { screenMessage } from '../lib/screen-state';
 
-/** 어느 질문이든 늘 붙는 한계 — 답의 숫자를 읽기 전에 알아야 하는 것. */
+/**
+ * 어느 질문이든 늘 붙는 한계 — 답의 숫자를 읽기 전에 알아야 하는 것(설계 §6·§8).
+ * ai 지시문(ledger-prompt.ts)이 «화면이 늘 붙이는 것» 으로 같은 다섯 주제를 적는다 — 하나를 바꾸면 둘 다 고친다.
+ */
 const LEDGER_STANDING_CAVEATS = [
   '과거 주문(마켓·옛 자사몰)은 취소·반품이 빠지지 않았습니다',
   '과거 주문의 날짜는 주문한 날이 아니라 수집한 날일 수 있어 월보다 잘게 보지 않습니다',
   '안심번호로만 들어온 주문은 고객을 묶을 수 없어 빠졌습니다',
+  '광고 수신 동의는 회원만 알아 명단을 문자에 쓰려면 받는 쪽에서 따로 걸러야 합니다',
+  '자사몰 주문은 전체 취소된 주문만 빠지고 부분 취소·반품은 빠지지 않았습니다',
 ];
 
 function Fold({
@@ -105,8 +110,11 @@ export function Reading({
       {reading && reading.length > 0 && (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
           <span className="text-gray-500">이렇게 읽었습니다</span>
-          {reading.map(([label, text]) => (
-            <span key={label} className="flex items-center gap-1.5">
+          {reading.map(([label, text], index) => (
+            <span
+              key={`${index}-${label}`}
+              className="flex items-center gap-1.5"
+            >
               <span className="text-gray-500">{label}</span>
               <span className="rounded bg-gray-100 px-2 py-0.5 font-medium text-gray-900">
                 {withToday(text, today)}
@@ -122,9 +130,11 @@ export function Reading({
           onToggle={() => setCaveatsOpen(!caveatsOpen)}
         >
           <ul className="list-disc space-y-1 pl-4 text-sm text-gray-700">
-            {[...(caveats ?? []), ...LEDGER_STANDING_CAVEATS].map((caveat) => (
-              <li key={caveat}>{withToday(caveat, today)}</li>
-            ))}
+            {[...(caveats ?? []), ...LEDGER_STANDING_CAVEATS].map(
+              (caveat, index) => (
+                <li key={`${index}-${caveat}`}>{withToday(caveat, today)}</li>
+              )
+            )}
           </ul>
         </Fold>
         {pattern && <MatchedNames example={example} />}

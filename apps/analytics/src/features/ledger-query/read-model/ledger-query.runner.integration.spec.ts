@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import * as postgres from 'postgres';
 import { BadRequestError } from '@app/shared';
+import { LEDGER_EXAMPLES } from '../domain/ledger-examples';
 import { parseLedgerSpec } from '../domain/ledger-spec';
 import { LedgerQueryRunner, prepareLedgerTransaction } from './ledger-query.runner';
 
@@ -324,6 +325,19 @@ describeIfDb('LedgerQueryRunner (실 Postgres)', () => {
       const empty = { count: 0, amount: 0, items: [] };
       expect(await runner.cell({ key: 'C-NOBODY', period: '2026-01-01', zoom: 'm', source })).toEqual(empty);
       expect(await runner.cell({ key: "x' or '1'='1", period: '2026-01-01', zoom: 'm', source })).toEqual(empty);
+    });
+  });
+
+  describe('시험 실행(check)', () => {
+    it('예시 명세는 통과한다', async () => {
+      await expect(runner.check(parseLedgerSpec(LEDGER_EXAMPLES[0].spec), { source })).resolves.toBeUndefined();
+    });
+
+    it('DB 가 모르는 칸을 쓴 식은 400 이다', async () => {
+      // 고객별 값(total)을 줄 조건에 쓰면 명세 검사는 지나도 DB 가 그런 칸이 없다고 한다.
+      const failure = await runner.check(spec({ lines_where: 'total > 0' }), { source }).catch((e: unknown) => e);
+      expect(failure).toBeInstanceOf(BadRequestError);
+      expect(failure).toHaveProperty('message', expect.stringMatching(/^식을 계산하지 못했습니다/));
     });
   });
 

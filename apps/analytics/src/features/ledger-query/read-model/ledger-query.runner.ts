@@ -16,7 +16,9 @@ export const LEDGER_ROW_LIMIT = 300;
 export const LEDGER_LIST_LIMIT = 100_000;
 export const LEDGER_MATCHED_LIMIT = 60;
 export const LEDGER_CELL_LIMIT = 8;
-const STATEMENT_TIMEOUT = '10s';
+/** 쿼리 시간 제한(초). 지시문(ledger-grammar.ts)도 이 값을 싣는다. */
+export const LEDGER_TIMEOUT_SECONDS = 10;
+const STATEMENT_TIMEOUT = `${LEDGER_TIMEOUT_SECONDS}s`;
 
 export const LEDGER_RUNNER_OVERRIDES = Symbol('LEDGER_RUNNER_OVERRIDES');
 
@@ -154,6 +156,15 @@ export class LedgerQueryRunner implements OnModuleDestroy {
       query: text,
       ms: Date.now() - started,
     };
+  }
+
+  /**
+   * 명세를 시험으로 돌려 본다. 결과는 한 줄로 자르고 버리지만 집계는 끝까지 돈다 — 보통 실행과 같은 비용 추정·
+   * 시간 제한 아래서다. 오류는 run 과 같은 번역을 탄다(틀린 식·무거움은 400).
+   */
+  async check(spec: LedgerSpec, options: { source?: string } = {}): Promise<void> {
+    const { text, params } = compileLedgerQuery(spec, { today: todayInSeoul(), zoom: 'y', bin: null, limit: 1, source: options.source });
+    await this.queued(text, params);
   }
 
   async list(spec: LedgerSpec, options: { bin: number | string | null; source?: string }): Promise<{ columns: string[]; rows: Scalar[][] }> {

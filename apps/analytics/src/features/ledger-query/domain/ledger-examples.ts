@@ -1,6 +1,12 @@
 /**
- * 손으로 쓴 예시 질문과 명세. 화면의 예시 질문 단추, 계산기 리허설(scripts/ops/customer-ledger/try-specs.ts),
- * 그리고 뒤 단계의 AI 지시문 본보기가 같이 쓴다. 틀의 칸(기간별 값·순위·묶기·상품 패턴)을 골고루 밟는다.
+ * 화면에 단추로 보일 예시의 id. 지금은 비워 둔다 — 질문은 글로 묻는다.
+ * 단추를 다시 보이려면 아래 `LEDGER_EXAMPLES` 의 id 를 여기에 적는다(적은 순서대로 보인다).
+ */
+export const LEDGER_SCREEN_EXAMPLE_IDS: readonly string[] = [];
+
+/**
+ * 손으로 쓴 예시 질문과 명세. 계산기 리허설(scripts/ops/customer-ledger/try-specs.ts)과 AI 지시문 본보기가 같이 쓴다.
+ * 화면의 예시 단추는 이 가운데 `LEDGER_SCREEN_EXAMPLE_IDS` 에 적힌 것만 보인다. 틀의 칸(기간별 값·순위·묶기·상품 패턴)을 골고루 밟는다.
  * 상품은 이름 패턴으로만 가리킨다 — 같은 물건이 이름만 다른 여러 상품으로 흩어져 있다.
  */
 export const LEDGER_EXAMPLES: readonly { id: string; question: string; spec: Record<string, unknown> }[] = [
@@ -182,3 +188,8 @@ export const LEDGER_EXAMPLES: readonly { id: string; question: string; spec: Rec
     },
   },
 ];
+
+/** 화면의 예시 단추 — `LEDGER_SCREEN_EXAMPLE_IDS` 에 적힌 순서대로. */
+export function ledgerScreenExamples(ids: readonly string[] = LEDGER_SCREEN_EXAMPLE_IDS): typeof LEDGER_EXAMPLES {
+  return ids.flatMap((id) => LEDGER_EXAMPLES.filter((example) => example.id === id));
+}

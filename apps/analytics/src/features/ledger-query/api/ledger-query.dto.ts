@@ -1,6 +1,8 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Allow, IsIn, IsObject, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import { Transform } from 'class-transformer';
+import { Allow, IsIn, IsObject, IsOptional, IsString, IsUUID, Matches, MaxLength, MinLength } from 'class-validator';
 import type { LedgerZoom } from '../domain/ledger-sql';
+import { NoPhoneShape } from './phone-shape';
 
 const SPEC_DOC = '질의 명세. 모양과 식 검사는 domain/ledger-spec.ts 가 한다(틀리면 400 과 이유).';
 
@@ -42,4 +44,40 @@ export class LedgerRunBodyDto extends LedgerListBodyDto {
   @IsOptional()
   @IsIn(['y', 'q', 'm'])
   zoom?: LedgerZoom;
+}
+
+const trim = ({ value }: { value: unknown }): unknown => (typeof value === 'string' ? value.trim() : value);
+
+/** AI 가 쓴 답 하나. 명세(spec)나 못 담는 이유(cannot) 중 하나만 온다 — 둘 다 없으면 «읽지 못함» 으로 적힌다. */
+export class LedgerRecordBodyDto {
+  @ApiProperty({ description: '사용자가 글로 물은 질문(앞뒤 공백은 지운다). 전화번호 모양이 있으면 400', minLength: 1, maxLength: 500 })
+  @Transform(trim)
+  @IsString()
+  @MinLength(1)
+  @MaxLength(500)
+  @NoPhoneShape()
+  question!: string;
+
+  @ApiPropertyOptional({ description: `모델이 낸 명세. ${SPEC_DOC}`, type: 'object', additionalProperties: true })
+  @IsOptional()
+  @IsObject()
+  spec?: Record<string, unknown>;
+
+  @ApiPropertyOptional({ description: '모델이 장부로 담을 수 없다고 한 이유. spec 과 함께 오면 400', minLength: 1, maxLength: 400 })
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(400)
+  cannot?: string;
+
+  @ApiPropertyOptional({ description: '답한 모델 id', maxLength: 64 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  model?: string;
+
+  @ApiPropertyOptional({ description: '다시 묻기면 앞 시도의 기록 id', format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  retryOf?: string;
 }

@@ -1,5 +1,7 @@
 import { BadRequestError } from '@app/shared';
 import { LedgerQueryService } from './ledger-query.service';
+import type { LedgerQuestionManager } from './ledger-question.manager';
+import type { LedgerQuestionReader } from './ledger-question.reader';
 import type { LedgerQueryRunner } from './read-model/ledger-query.runner';
 
 const goodSpec = { entity: 'customer', values: [{ name: 'total', expr: 'sum(amount)' }], shape: 'number' };
@@ -9,7 +11,12 @@ describe('LedgerQueryService', () => {
   const list = jest.fn().mockResolvedValue({ columns: ['customer_key'], rows: [] });
   const matched = jest.fn().mockResolvedValue({ count: 0, names: [] });
   const cell = jest.fn().mockResolvedValue({ count: 0, amount: 0, items: [] });
-  const service = new LedgerQueryService({ run, list, matched, cell } as unknown as LedgerQueryRunner);
+  const record = jest.fn().mockResolvedValue({ id: 'id-1', status: 'ok' });
+  const service = new LedgerQueryService(
+    { run, list, matched, cell } as unknown as LedgerQueryRunner,
+    { record } as unknown as LedgerQuestionManager,
+    {} as unknown as LedgerQuestionReader,
+  );
 
   beforeEach(() => {
     run.mockClear();
@@ -32,10 +39,8 @@ describe('LedgerQueryService', () => {
     expect(run).toHaveBeenLastCalledWith(expect.anything(), { zoom: 'y', bin: 2 });
   });
 
-  it('예시 목록을 준다', () => {
-    const examples = service.examples();
-    expect(examples.length).toBeGreaterThan(0);
-    expect(examples[0]).toEqual(expect.objectContaining({ id: expect.any(String), question: expect.any(String), spec: expect.any(Object) }));
+  it('화면 예시는 보이기로 적어 둔 것만 준다 — 지금은 없다', () => {
+    expect(service.examples()).toEqual([]);
   });
 
   it('칸 내역의 기간은 실제 날짜여야 한다', async () => {
@@ -59,5 +64,11 @@ describe('LedgerQueryService', () => {
     expect(run.mock.calls[0][1]).toEqual({ zoom: 'm', bin: null });
     await service.list({ spec: goodSpec, bin: '2024', source: 'fact_customer_orders' } as never);
     expect(list).toHaveBeenCalledWith(expect.anything(), { bin: '2024' });
+  });
+
+  it('질문 기록은 판정자에게 그대로 넘긴다', async () => {
+    const input = { userId: 'user-1', question: '고객 수', spec: goodSpec, model: 'm-1' };
+    expect(await service.record(input)).toEqual({ id: 'id-1', status: 'ok' });
+    expect(record).toHaveBeenCalledWith(input);
   });
 });
