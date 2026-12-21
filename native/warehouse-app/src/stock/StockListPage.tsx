@@ -1077,6 +1077,7 @@ export function StockListPage({
           onClose={() => setIo(null)}
           onHistory={(group, sku) => setDialog({ kind: 'history', group, sku })}
           onGoLog={() => void navigate({ to: '/stock/log' })}
+          prefs={prefs}
         />
       )}
       {dialog?.kind === 'print' && (
