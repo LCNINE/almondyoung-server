@@ -102,6 +102,8 @@ it('응답을 못 받았으면 반영됐을 수 있다고 본다', () => {
   expect(maybeApplied(failure(500), false)).toBe(true);
   expect(maybeApplied(failure(504), false)).toBe(true);
   expect(maybeApplied(failure(408), false)).toBe(true);
+  expect(maybeApplied(failure(401), false)).toBe(true);
+  expect(maybeApplied(failure(429), false)).toBe(true);
   expect(maybeApplied(new Error('끊김'), false)).toBe(true);
   expect(maybeApplied(failure(403), false)).toBe(false);
   expect(maybeApplied(failure(400), true)).toBe(false);

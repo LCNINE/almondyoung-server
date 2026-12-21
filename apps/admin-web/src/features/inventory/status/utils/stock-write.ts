@@ -7,7 +7,7 @@ export class StockError extends Error {}
 
 export class ResultUnknownError extends StockError {
   constructor() {
-    super('결과를 확인하지 못했어요. 창을 다시 열어 확인해 주세요');
+    super('결과를 확인하지 못했어요. 입고·출고 창을 다시 열어 확인해 주세요');
   }
 }
 
@@ -57,11 +57,14 @@ export function stockErrorText(err: unknown): string {
   return text === UNKNOWN_RESULT_MESSAGE ? RESULT_UNKNOWN : text;
 }
 
+const UNKNOWN_STATUS = [401, 408, 429];
+
 export function maybeApplied(err: unknown, wasUnsure: boolean): boolean {
   const { status, code } = parseServerError(err);
 
   if (code === 'STOCK_QUANTITY_CHANGED') return false;
-  if (status === null || status >= 500 || status === 408) return true;
+  if (status === null || status >= 500) return true;
+  if (UNKNOWN_STATUS.includes(status)) return true;
 
   return wasUnsure && status !== 400 && status !== 404;
 }
@@ -106,9 +109,6 @@ export function useRetryKeys() {
       keys.current.set(content, key);
 
       return key;
-    },
-    remember(body: unknown, key: string) {
-      keys.current.set(JSON.stringify(body), key);
     },
     done(body: unknown) {
       keys.current.delete(JSON.stringify(body));

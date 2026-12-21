@@ -24,6 +24,7 @@ import type {
 } from '@/lib/types/dto/inventory';
 import { cn } from '@/lib/utils/ui';
 import { useStockSave } from '../../hooks/use-stock-save';
+import { getPendingIo, pendingIoText } from '../../utils/pending-io';
 import { numberText } from '../../utils/stock-row';
 import {
   ADJUST_REASONS,
@@ -189,22 +190,48 @@ export function AdjustDialog({
       return;
     }
 
+    const pending = getPendingIo();
+
+    if (
+      pending?.request.warehouse.id === warehouse.id &&
+      stockRows.some(({ sku }) => sku.skuId === pending.request.line.skuId)
+    ) {
+      setError(
+        `${pendingIoText(pending)}. 입고·출고 창에서 먼저 확인해 주세요`
+      );
+
+      return;
+    }
+
     const stockName = ({ sku, edit }: (typeof rows)[number]) =>
       `${sku.skuName} ${numberText(Number(edit.stock))}개`;
     const safeName = ({ sku, edit }: (typeof rows)[number]) =>
       `${sku.skuName} 안정재고 ${numberText(Number(edit.safe))}개`;
 
     await run(async (progress) => {
-      if (stockRows.length > 1) {
-        for (const row of stockRows) await judge(row);
+      const keep = (row: (typeof rows)[number], body: AdjustStockDto) => {
+        retry.done(body);
+        stockSaved(row.sku.skuId, row.sku.skuName, Number(row.edit.stock));
+        progress.done.push(stockName(row));
+      };
+      const left: typeof stockRows = [];
+
+      for (const row of stockRows) {
+        const judged = stockRows.length > 1 ? await judge(row) : undefined;
+
+        if (judged?.reached) {
+          keep(row, judged.body);
+        } else {
+          left.push(row);
+        }
       }
 
-      for (const [index, row] of stockRows.entries()) {
+      for (const [index, row] of left.entries()) {
         const { sku } = row;
         const target = Number(row.edit.stock);
 
         progress.current = [
-          ...stockRows.slice(index).map(stockName),
+          ...left.slice(index).map(stockName),
           ...safeRows.map(safeName),
         ].join(', ');
 
@@ -234,9 +261,7 @@ export function AdjustDialog({
           }
         }
 
-        retry.done(body);
-        stockSaved(sku.skuId, sku.skuName, target);
-        progress.done.push(stockName(row));
+        keep(row, body);
       }
 
       for (const [index, row] of safeRows.entries()) {

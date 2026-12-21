@@ -17,6 +17,7 @@ import type {
   StockDetailDto,
 } from '@/lib/types/dto/inventory';
 import { group, sku } from '../../utils/__fixtures__/stock';
+import { getPendingIo, sendIo } from '../../utils/pending-io';
 import { SCANNED_INTO_QTY } from '../../utils/stock-write';
 import { AdjustDialog } from './adjust-dialog';
 
@@ -440,6 +441,34 @@ describe('다시 저장', () => {
 });
 
 describe('옵션이 여럿일 때', () => {
+  it('이미 목표에 닿은 옵션은 뒤 옵션이 막혀도 저장된 것으로 기억한다', async () => {
+    adjust.mockImplementationOnce(async () => {
+      stock['sku-1'] = [on('loc-a', 4)];
+      throw new CustomError({ message: '응답 없음', statusCode: 500 });
+    });
+    open();
+    await type('화이트 현재재고변경', '4');
+    await type('블랙 현재재고변경', '7');
+    await why('파손');
+    await save();
+    await screen.findByRole('alert');
+
+    stock['sku-2'] = [on('loc-b', 4), on('loc-c', 5)];
+    await save();
+    await screen.findByText('블랙: 위치가 여러 곳이라 여기서 바꿀 수 없어요');
+
+    stock['sku-1'] = [on('loc-a', 10)];
+    stock['sku-2'] = [on('loc-b', 9)];
+    await save();
+
+    await waitFor(() =>
+      expect(onDone).toHaveBeenCalledWith(
+        '재고를 화이트 4개, 블랙 7개로 바꿨어요'
+      )
+    );
+    expect(bodies().map((body) => body.skuId)).toEqual(['sku-1', 'sku-2']);
+  });
+
   it('앞 옵션을 저장하는 사이 뒤 옵션 재고가 바뀌면 뒤 옵션은 보내지 않는다', async () => {
     adjust.mockImplementationOnce(async () => {
       stock['sku-2'] = [on('loc-b', 8)];
@@ -470,6 +499,56 @@ describe('옵션이 여럿일 때', () => {
       locationId: 'loc-z',
       expectedQuantity: 9,
     });
+  });
+});
+
+describe('입출고 결과를 모를 때', () => {
+  const lose = (warehouseId: string) =>
+    sendIo(
+      {
+        mode: 'in',
+        key: 'k-1',
+        warehouse: { id: warehouseId, name: '부천 물류창고' },
+        line: { skuId: 'sku-1', name: '화이트', quantity: 3 },
+        body: { warehouseId, items: [{ skuId: 'sku-1', quantity: 3 }] },
+      },
+      async () => {
+        throw new Error('끊김');
+      }
+    ).catch(() => {});
+
+  afterEach(async () => {
+    const left = getPendingIo();
+
+    if (left) await sendIo(left.request, async () => {});
+  });
+
+  it('그 옵션의 재고는 조정하지 않는다', async () => {
+    await lose('w-1');
+    open();
+    await type('화이트 현재재고변경', '4');
+    await why('파손');
+    await save();
+
+    expect(await alertText()).toBe(
+      '부천 물류창고 입고(화이트 3개)의 결과를 확인하지 못했어요. 입고·출고 창에서 먼저 확인해 주세요'
+    );
+    expect(read).not.toHaveBeenCalled();
+    expect(adjust).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['다른 옵션', 'w-1', '블랙'],
+    ['다른 창고', 'w-2', '화이트'],
+  ])('%s의 재고는 조정한다', async (_name, warehouseId, option) => {
+    await lose(warehouseId);
+    open();
+    await type(`${option} 현재재고변경`, '4');
+    await why('파손');
+    await save();
+
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(adjust).toHaveBeenCalledTimes(1);
   });
 });
 

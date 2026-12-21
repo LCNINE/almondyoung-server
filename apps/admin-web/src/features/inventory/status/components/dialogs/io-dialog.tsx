@@ -17,7 +17,6 @@ import {
 import { usePermissionCheck } from '@/hooks/use-permission';
 import { skusClient } from '@/lib/api/domains/inventory/skus.client';
 import { stocksClient } from '@/lib/api/domains/inventory/stocks.client';
-import { parseServerError } from '@/lib/api/server-error';
 import { useAdjustStock, useSimpleInbound } from '@/lib/services/inventory';
 import type {
   AdjustStockDto,
@@ -27,16 +26,18 @@ import type {
 import { cn } from '@/lib/utils/ui';
 import { useStockSave } from '../../hooks/use-stock-save';
 import {
-  readPendingIo,
-  removePendingIo,
-  savePendingIo,
+  getPendingIo,
+  ioName,
+  lineText,
+  pendingIoText,
+  sendIo,
+  usePendingIo,
   type IoLine,
-  type PendingIo,
+  type IoRequest,
 } from '../../utils/pending-io';
 import { dayText, numberText } from '../../utils/stock-row';
 import {
   isQuantityText,
-  maybeApplied,
   MEMO_MAX,
   onHandRows,
   pickAdjustLocation,
@@ -45,12 +46,10 @@ import {
   ResultUnknownError,
   scanIncrement,
   StockError,
+  stockErrorText,
   sumQuantity,
   useRetryKeys,
 } from '../../utils/stock-write';
-
-const lineText = (lines: IoLine[]) =>
-  lines.map((line) => `${line.name} ${numberText(line.quantity)}개`).join(', ');
 
 export function IoDialog({
   group,
@@ -67,7 +66,7 @@ export function IoDialog({
   onClose: () => void;
   onDone: (message: string) => void;
 }) {
-  const io = mode === 'in' ? '입고' : '출고';
+  const io = ioName(mode);
   const { canRun } = usePermissionCheck();
   const inbound = useSimpleInbound({ networkMode: 'always' });
   const adjust = useAdjustStock({ networkMode: 'always' });
@@ -75,14 +74,8 @@ export function IoDialog({
     useStockSave(`${warehouse.name} 상품 ${io}`);
   const retry = useRetryKeys();
   const saved = useRef<IoLine[]>([]);
-  const [restored] = useState(() =>
-    readPendingIo(
-      warehouse.id,
-      mode,
-      group.skus.map((sku) => sku.skuId)
-    )
-  );
-  const [pending, setPending] = useState(restored);
+  const last = useRef<{ key: string; from: 'each' | 'code' }>(null);
+  const pending = usePendingIo();
   const [tab, setTab] = useState<'each' | 'code'>('each');
   const [skus, setSkus] = useState(group.skus);
   const [quantities, setQuantities] = useState<Record<string, string>>({});
@@ -93,95 +86,65 @@ export function IoDialog({
 
   const allowed = canRun(mode === 'in' ? useSimpleInbound : useAdjustStock);
 
-  const pendingLines = pending.flatMap((item) => item.lines);
-  const waiting = pending.length > 0;
-  const shownMemo = waiting
-    ? [...new Set(pending.map((item) => item.memo))].filter(Boolean).join(', ')
-    : memo;
-  const note = shownMemo.trim();
+  const waiting = !!pending && !(busy && !pending.unsure);
+  const locked = busy || waiting;
+  const note = memo.trim();
 
-  const forget = (item: PendingIo) => {
-    removePendingIo(item.key);
-    setPending((prev) => prev.filter(({ key }) => key !== item.key));
-  };
+  const applied = (line: IoLine) => {
+    const { skuId, quantity } = line;
 
-  const clearQuantities = (lines: IoLine[]) =>
-    setQuantities((prev) => ({
-      ...prev,
-      ...Object.fromEntries(lines.map(({ skuId }) => [skuId, ''])),
-    }));
-
-  const applied = (lines: IoLine[]) =>
     setSkus((prev) =>
-      prev.map((sku) => {
-        const quantity =
-          lines.find(({ skuId }) => skuId === sku.skuId)?.quantity ?? 0;
-
-        return {
-          ...sku,
-          onHandQuantity:
-            sku.onHandQuantity + (mode === 'in' ? quantity : -quantity),
-        };
-      })
+      prev.map((sku) =>
+        sku.skuId === skuId
+          ? {
+              ...sku,
+              onHandQuantity:
+                sku.onHandQuantity + (mode === 'in' ? quantity : -quantity),
+            }
+          : sku
+      )
     );
 
-  const send = async (item: PendingIo, again: boolean) => {
-    assertOpen();
-    savePendingIo(item);
-    retry.remember(item.body, item.key);
+    if (last.current?.from === 'each') {
+      saved.current.push(line);
+      setQuantities((prev) => ({ ...prev, [skuId]: '' }));
+    }
+  };
 
-    try {
-      if (item.mode === 'in') {
-        await inbound.mutateAsync({ ...item.body, idempotencyKey: item.key });
-      } else {
-        await adjust.mutateAsync({ ...item.body, idempotencyKey: item.key });
-      }
-    } catch (err) {
-      if (!maybeApplied(err, again)) {
-        forget(item);
+  const post = (request: IoRequest) =>
+    request.mode === 'in'
+      ? inbound.mutateAsync({ ...request.body, idempotencyKey: request.key })
+      : adjust.mutateAsync({ ...request.body, idempotencyKey: request.key });
 
-        throw err;
-      }
+  const requestOf = async (line: IoLine): Promise<IoRequest> => {
+    if (mode === 'out') {
+      const body = await shipBody(line);
 
-      setPending((prev) => [
-        ...prev.filter(({ key }) => key !== item.key),
-        item,
-      ]);
-
-      const { status } = parseServerError(err);
-
-      throw status !== null && status < 500 && status !== 408
-        ? err
-        : new ResultUnknownError();
+      return { mode, key: retry.keyFor(body), warehouse, line, body };
     }
 
-    retry.done(item.body);
-    forget(item);
-
-    if (!restored.includes(item)) applied(item.lines);
-  };
-
-  const receive = async (lines: IoLine[]) => {
     const body = {
       warehouseId: warehouse.id,
-      items: lines.map(({ skuId, quantity }) => ({
-        skuId,
-        quantity,
-        ...(note && { memo: note }),
-      })),
+      items: [
+        {
+          skuId: line.skuId,
+          quantity: line.quantity,
+          ...(note && { memo: note }),
+        },
+      ],
     };
 
-    await send(
-      {
-        mode: 'in',
-        key: retry.keyFor(body),
-        warehouseId: warehouse.id,
-        memo: note,
-        lines,
-        body,
-      },
-      false
-    );
+    return { mode, key: retry.keyFor(body), warehouse, line, body };
+  };
+
+  const sendLine = async (line: IoLine) => {
+    const request = await requestOf(line);
+
+    assertOpen();
+    last.current = { key: request.key, from: tab };
+    await sendIo(request, post);
+    retry.done(request.body);
+    applied(line);
   };
 
   const shipBody = async (line: IoLine): Promise<AdjustStockDto> => {
@@ -211,69 +174,49 @@ export function IoDialog({
     };
   };
 
-  const ship = async (line: IoLine) => {
-    const body = await shipBody(line);
+  const recheck = () => {
+    const unsure = getPendingIo();
 
-    await send(
-      {
-        mode: 'out',
-        key: retry.keyFor(body),
-        warehouseId: warehouse.id,
-        memo: note,
-        lines: [line],
-        body,
-      },
-      false
-    );
-  };
+    if (!unsure || unsure.sending) return;
 
-  const saveAll = (lines: IoLine[], finish: (saved: IoLine[]) => void) => {
+    const { request } = unsure;
+    const { line } = request;
+    const name = `${request.warehouse.name} ${lineText([line])} ${ioName(request.mode)}가`;
+
+    setMessage('');
     void run(async (progress) => {
-      const batches = mode === 'in' && lines.length > 0 ? [lines] : [];
-      const steps = [
-        ...pending.map((item) => ({
-          lines: item.lines,
-          go: () => send(item, true),
-        })),
-        ...batches.map((batch) => ({
-          lines: batch,
-          go: () => receive(batch),
-        })),
-        ...(mode === 'out' ? lines : []).map((line) => ({
-          lines: [line],
-          go: () => ship(line),
-        })),
-      ];
-      const done: IoLine[] = [];
+      progress.label = `${request.warehouse.name} 상품 ${ioName(request.mode)}`;
+      progress.current = lineText([line]);
 
-      progress.current = lineText([...pendingLines, ...lines]);
+      try {
+        await sendIo(request, post);
+      } catch (err) {
+        if (getPendingIo()) {
+          throw new StockError(
+            '아직 확인하지 못했어요. 잠시 뒤 다시 확인을 눌러 주세요'
+          );
+        }
 
-      if (mode === 'out' && lines.length > 1) {
-        for (const line of lines) await shipBody(line);
-      }
-
-      for (const [index, step] of steps.entries()) {
-        progress.current = lineText(
-          steps.slice(index).flatMap((item) => item.lines)
+        throw new StockError(
+          `${name} 반영되지 않았어요. ${stockErrorText(err)}`
         );
-        await step.go();
-        done.push(...step.lines);
-        saved.current.push(...step.lines);
-        progress.done.push(lineText(step.lines));
-
-        if (tab === 'each') clearQuantities(step.lines);
       }
 
-      complete(() => finish(done));
+      if (last.current?.key === request.key) {
+        retry.done(request.body);
+        applied(line);
+      }
+
+      progress.done.push(lineText([line]));
+      complete(() => setMessage(`${name} 반영됐어요`));
     });
   };
 
   const saveEach = () => {
-    const fresh = skus.filter(
-      ({ skuId }) => !pendingLines.some((line) => line.skuId === skuId)
-    );
+    if (waiting) return;
+
     const problem = quantityProblem(
-      fresh.map(({ skuId }) => quantities[skuId] ?? '')
+      skus.map(({ skuId }) => quantities[skuId] ?? '')
     );
 
     if (problem) {
@@ -282,7 +225,7 @@ export function IoDialog({
       return;
     }
 
-    const lines = fresh
+    const lines = skus
       .map((sku) => ({
         skuId: sku.skuId,
         name: sku.skuName,
@@ -290,25 +233,32 @@ export function IoDialog({
       }))
       .filter((line) => line.quantity > 0);
 
-    if (lines.length === 0 && !waiting) {
+    if (lines.length === 0) {
       setError(`${io}수량을 넣어 주세요`);
 
       return;
     }
 
-    saveAll(lines, () => onDone(`${lineText(saved.current)} ${io}했어요`));
+    setMessage('');
+    void run(async (progress) => {
+      progress.current = lineText(lines);
+
+      if (mode === 'out' && lines.length > 1) {
+        for (const line of lines) await shipBody(line);
+      }
+
+      for (const [index, line] of lines.entries()) {
+        progress.current = lineText(lines.slice(index));
+        await sendLine(line);
+        progress.done.push(lineText([line]));
+      }
+
+      complete(() => onDone(`${lineText(saved.current)} ${io}했어요`));
+    });
   };
 
-  const showSaved = (lines: IoLine[]) =>
-    setMessage(`${lineText(lines)} ${io}했어요`);
-
   const scan = () => {
-    if (waiting) {
-      setMessage('');
-      saveAll([], showSaved);
-
-      return;
-    }
+    if (waiting) return;
 
     const scanned = code.trim();
     const problem = quantityProblem([codeQuantity]);
@@ -351,36 +301,13 @@ export function IoDialog({
         name: hit.name,
         quantity: Number(codeQuantity) * scanIncrement(hit.barcodes, scanned),
       };
-      const left = readPendingIo(warehouse.id, mode, [hit.id]);
 
       progress.current = lineText([line]);
 
-      if (left.length > 0) {
-        setPending(left);
-
-        throw new ResultUnknownError();
-      }
-
-      if (mode === 'in') {
-        await receive([line]);
-      } else {
-        await ship(line);
-      }
-
+      await sendLine(line);
       progress.done.push(lineText([line]));
-      complete(() => showSaved([line]));
+      complete(() => setMessage(`${lineText([line])} ${io}했어요`));
     });
-  };
-
-  const discard = () => {
-    for (const item of pending) {
-      retry.done(item.body);
-      forget(item);
-    }
-
-    clearQuantities(pendingLines);
-    setMemo('');
-    setError('');
   };
 
   const submit = () => {
@@ -406,7 +333,7 @@ export function IoDialog({
       role="tab"
       aria-selected={tab === value}
       className={tab === value ? LIST_BUTTON_PRIMARY : LIST_BUTTON}
-      disabled={busy || (waiting && tab !== value)}
+      disabled={busy}
       onClick={() => {
         setTab(value);
         setError('');
@@ -428,9 +355,7 @@ export function IoDialog({
           <button
             type="button"
             className={LIST_BUTTON_PRIMARY}
-            disabled={
-              busy || !allowed || (tab === 'code' && !waiting && !code.trim())
-            }
+            disabled={locked || !allowed || (tab === 'code' && !code.trim())}
             onClick={submit}
           >
             {io}하기
@@ -451,21 +376,28 @@ export function IoDialog({
         {tabButton('code', `바코드${io}`)}
       </div>
 
-      {waiting && !busy && (
+      {pending && waiting && (
         <div role="alert">
           <Notice tone="danger">
+            <NoticeLine>{pendingIoText(pending)}</NoticeLine>
             <NoticeLine>
-              지난 {io}({lineText(pendingLines)})의 결과를 확인하지 못했어요
-            </NoticeLine>
-            <NoticeLine>
-              {io}하기를 다시 누르면 같은 요청이라 두 번 반영되지 않아요
-            </NoticeLine>
-            <NoticeLine>
-              재고를 직접 확인했으면 기록을 지우고 새로 넣어 주세요
+              다시 확인을 누르면 같은 요청이라 두 번 반영되지 않아요
             </NoticeLine>
             <li className="pt-2">
-              <button type="button" className={LIST_SMALL} onClick={discard}>
-                기록 지우고 새로 입력
+              <button
+                type="button"
+                className={LIST_SMALL}
+                disabled={
+                  pending.sending ||
+                  !canRun(
+                    pending.request.mode === 'in'
+                      ? useSimpleInbound
+                      : useAdjustStock
+                  )
+                }
+                onClick={recheck}
+              >
+                다시 확인
               </button>
             </li>
           </Notice>
@@ -488,8 +420,8 @@ export function IoDialog({
                 aria-label="작업메모"
                 placeholder="(선택)"
                 maxLength={MEMO_MAX}
-                value={shownMemo}
-                disabled={busy || waiting}
+                value={memo}
+                disabled={locked}
                 onChange={(event) => setMemo(event.target.value)}
               />
             </td>
@@ -505,7 +437,7 @@ export function IoDialog({
                     aria-label="수량"
                     aria-invalid={!isQuantityText(codeQuantity)}
                     value={codeQuantity}
-                    disabled={busy || waiting}
+                    disabled={locked}
                     onChange={(event) => setCodeQuantity(event.target.value)}
                     onKeyDown={enter}
                   />
@@ -551,12 +483,7 @@ export function IoDialog({
             </thead>
             <tbody>
               {skus.map((sku) => {
-                const left = pendingLines.find(
-                  (line) => line.skuId === sku.skuId
-                );
-                const text = left
-                  ? String(left.quantity)
-                  : (quantities[sku.skuId] ?? '');
+                const text = quantities[sku.skuId] ?? '';
 
                 return (
                   <tr key={sku.skuId}>
@@ -580,7 +507,7 @@ export function IoDialog({
                         aria-label={`${sku.skuName} ${io}수량`}
                         aria-invalid={!isQuantityText(text)}
                         value={text}
-                        disabled={busy || !!left}
+                        disabled={locked}
                         onChange={(event) => {
                           const next = event.target.value;
 

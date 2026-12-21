@@ -8,7 +8,7 @@ import {
   stockErrorText,
 } from '../utils/stock-write';
 
-type Progress = { done: string[]; current: string };
+type Progress = { label: string; done: string[]; current: string };
 
 export function useStockSave(label: string) {
   const queryClient = useQueryClient();
@@ -16,7 +16,7 @@ export function useStockSave(label: string) {
   const [error, setError] = useState('');
   const running = useRef(false);
   const alive = useRef(true);
-  const progress = useRef<Progress>({ done: [], current: '' });
+  const progress = useRef<Progress>({ label, done: [], current: '' });
 
   useEffect(() => {
     alive.current = true;
@@ -42,7 +42,7 @@ export function useStockSave(label: string) {
     if (alive.current) {
       show();
     } else {
-      toast.success(`${label}:${doneText()}`);
+      toast.success(`${progress.current.label}:${doneText()}`);
     }
   };
 
@@ -50,7 +50,7 @@ export function useStockSave(label: string) {
     if (running.current) return;
 
     running.current = true;
-    progress.current = { done: [], current: '' };
+    progress.current = { label, done: [], current: '' };
     setBusy(true);
     setError('');
 
@@ -58,7 +58,7 @@ export function useStockSave(label: string) {
       await work(progress.current);
     } catch (err) {
       if (!alive.current) {
-        const { current } = progress.current;
+        const { label, current } = progress.current;
 
         toast.error(
           `${label}:${doneText()} ${current && `${current}: `}${stockErrorText(err)}`
