@@ -18,6 +18,10 @@ import { FilterBox } from '../components/filter-box';
 import { StockHistoryDrawer } from '../components/stock-history-drawer';
 import { StockTable, type StockRowActions } from '../components/table';
 import { StockToolbar } from '../components/toolbar';
+import {
+  BarcodePrintButton,
+  ExportMenu,
+} from '../components/toolbar/export-menu';
 import { UnshippedOrdersDrawer } from '../components/unshipped-orders-drawer';
 import { PAGE_SIZE, useStockList } from '../hooks/use-stock-list';
 import { pickedTargets } from '../utils/selection';
@@ -51,6 +55,7 @@ export default function InventoryStatusTemplate() {
   }
 
   const groups = data?.data ?? [];
+  const pickedList = pickedTargets(groups, picked);
   const cost = data?.summary.totalCostAmount ?? null;
   const noWarehouse = !state.warehouseId && warehouses.isSuccess;
   const loading =
@@ -89,10 +94,18 @@ export default function InventoryStatusTemplate() {
 
         <StockToolbar
           total={data?.total}
-          pickedCount={pickedTargets(groups, picked).length}
+          pickedCount={pickedList.length}
           state={state}
           onApply={apply}
-        />
+        >
+          <ExportMenu
+            state={state}
+            settled={settled}
+            picked={pickedList}
+            showCost={cost !== null}
+          />
+          <BarcodePrintButton picked={pickedList} />
+        </StockToolbar>
 
         {warehouses.isError && (
           <LoadError

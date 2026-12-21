@@ -836,3 +836,16 @@ it('검색 칸의 Enter 는 화면을 다시 열지 않는다', async () => {
   expect(form).not.toBeNull();
   if (form) expect(fireEvent.submit(form)).toBe(false);
 });
+
+it('툴바에 엑셀다운로드와 바코드 인쇄가 있고 인쇄대기 버튼은 없다', async () => {
+  open();
+  await screen.findByText('필튜브');
+
+  const excel = screen.getByRole<HTMLButtonElement>('button', {
+    name: /엑셀다운로드/,
+  });
+
+  expect(excel.disabled).toBe(false);
+  expect(screen.getByRole('button', { name: /바코드 인쇄/ })).toBeTruthy();
+  expect(screen.queryByText(/인쇄대기/)).toBeNull();
+});
