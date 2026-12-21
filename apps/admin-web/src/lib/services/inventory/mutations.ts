@@ -1020,10 +1020,12 @@ export const useSetSafetyStock = () => {
       skuId,
       skuCode,
       safetyStock,
+      beforeWrite,
     }: {
       skuId: string;
       skuCode: string;
       safetyStock: number;
+      beforeWrite?: () => void;
     }) => {
       const { items } = await replenishmentClient.rules.getSkuOverrides(skuCode);
       const now = items.find((item) => item.skuId === skuId);
@@ -1031,6 +1033,8 @@ export const useSetSafetyStock = () => {
       if (!now && items.length >= SKU_OVERRIDES_MAX_LIMIT) {
         throw new Error('안정재고 설정을 찾지 못했어요. 관리자에게 문의해 주세요');
       }
+
+      beforeWrite?.();
 
       return replenishmentClient.rules.putSkuOverride(skuId, {
         mode: now?.mode ?? 'auto',
@@ -1047,7 +1051,9 @@ export const useSetSafetyStock = () => {
     },
   });
 };
-useSetSafetyStock.permission = ['inventory.master.write'] as const satisfies PermissionRequirement;
+useSetSafetyStock.permission = {
+  allOf: [['inventory.master.read'], ['inventory.master.write']],
+} as const satisfies PermissionRequirement;
 
 export const useDeleteSkuOverride = () => {
   const queryClient = useQueryClient();

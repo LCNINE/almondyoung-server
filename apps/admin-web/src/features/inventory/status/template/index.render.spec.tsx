@@ -84,8 +84,11 @@ jest.mock('@/hooks/use-permission', () => ({
   usePermissionCheck: () => ({
     canRun: ({ permission }: PermissionedAction) =>
       mockHeld
-        ? Array.isArray(permission) &&
-          permission.some((key: string) => mockHeld?.includes(key))
+        ? jest
+            .requireActual<
+              typeof import('@/lib/auth/mutation-permission')
+            >('@/lib/auth/mutation-permission')
+            .requirementMet(new Set(mockHeld), permission)
         : mockAllowed,
     can: () => mockAllowed,
   }),
@@ -716,12 +719,13 @@ describe('표', () => {
 
   it.each([
     ['inventory.stock.adjust', false, true, false],
-    ['inventory.master.write', false, true, true],
+    ['inventory.master.write', true, true, true],
+    ['inventory.master.read,inventory.master.write', false, true, true],
     ['inventory.stock.operate', true, false, true],
   ])(
     '%s 만 있으면 그 권한으로 되는 버튼만 켠다',
-    async (permission, adjustOff, inOff, outOff) => {
-      mockHeld = [permission];
+    async (held, adjustOff, inOff, outOff) => {
+      mockHeld = held.split(',');
       open();
       await screen.findByText('필튜브');
 

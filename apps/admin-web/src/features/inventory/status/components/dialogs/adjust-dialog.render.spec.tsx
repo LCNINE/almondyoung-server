@@ -10,6 +10,7 @@ import { CustomError } from '@/lib/api/customError';
 import { locationsClient } from '@/lib/api/domains/inventory/locations.client';
 import { replenishmentClient } from '@/lib/api/domains/inventory/replenishment.client';
 import { stocksClient } from '@/lib/api/domains/inventory/stocks.client';
+import { UNKNOWN_RESULT_MESSAGE } from '@/lib/api/transport-message';
 import type { PermissionedAction } from '@/lib/auth/mutation-permission';
 import type {
   SkuOverrideRowDto,
@@ -37,13 +38,21 @@ jest.mock('sonner', () => ({
 
 Object.defineProperty(globalThis, 'crypto', { value: webcrypto });
 
-let mockHeld = ['inventory.stock.adjust', 'inventory.master.write'];
+const ALL = [
+  'inventory.stock.adjust',
+  'inventory.master.read',
+  'inventory.master.write',
+];
+let mockHeld = ALL;
 
 jest.mock('@/hooks/use-permission', () => ({
   usePermissionCheck: () => ({
     canRun: ({ permission }: PermissionedAction) =>
-      Array.isArray(permission) &&
-      permission.some((key: string) => mockHeld.includes(key)),
+      jest
+        .requireActual<
+          typeof import('@/lib/auth/mutation-permission')
+        >('@/lib/auth/mutation-permission')
+        .requirementMet(new Set(mockHeld), permission),
   }),
 }));
 
@@ -51,6 +60,8 @@ const adjust = jest.mocked(stocksClient.adjustStock);
 const read = jest.mocked(stocksClient.getSkuWarehouseStock);
 const rules = jest.mocked(replenishmentClient.rules.getSkuOverrides);
 const putRule = jest.mocked(replenishmentClient.rules.putSkuOverride);
+const NOT_NUMBER =
+  '수량칸에 숫자가 아닌 글자가 있어요. 지우고 수량을 다시 넣어 주세요';
 const CHANGED = '그 사이 재고가 바뀌었어요. 창을 닫고 다시 열어 주세요';
 
 const on = (locationId: string, quantity: number): StockDetailDto => ({
@@ -68,7 +79,7 @@ const rule = (over: Partial<SkuOverrideRowDto> = {}): SkuOverrideRowDto => ({
   mode: 'excluded',
   excludedUntil: '2027-01-31',
   safetyStock: 3,
-  alpha: 1.2,
+  alpha: 0.2,
   memo: '단종 예정',
   updatedAt: '2026-12-01T00:00:00.000Z',
   ...over,
@@ -124,7 +135,7 @@ const bodies = () => adjust.mock.calls.map(([body]) => body);
 
 beforeEach(() => {
   jest.resetAllMocks();
-  mockHeld = ['inventory.stock.adjust', 'inventory.master.write'];
+  mockHeld = ALL;
   stock = { 'sku-1': [on('loc-a', 6)], 'sku-2': [on('loc-b', 9)] };
   read.mockImplementation(async (skuId) => ({
     summary: null,
@@ -364,6 +375,35 @@ describe('다시 저장', () => {
     expect(second.idempotencyKey).not.toBe(first.idempotencyKey);
   });
 
+  it('거절된 뒤 같은 내용으로 다시 누르면 같은 키를 쓴다', async () => {
+    adjust.mockRejectedValueOnce(
+      new CustomError({ message: '묶인 재고예요', statusCode: 400 })
+    );
+    open();
+    await type('화이트 현재재고변경', '4');
+    await why('파손');
+    await save();
+    await screen.findByRole('alert');
+    await save();
+
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(bodies()[1]).toEqual(bodies()[0]);
+  });
+
+  it('결과를 모를 때 새로고침을 권하지 않는다', async () => {
+    adjust.mockRejectedValueOnce(
+      new CustomError({ message: UNKNOWN_RESULT_MESSAGE, statusCode: 500 })
+    );
+    open();
+    await type('화이트 현재재고변경', '4');
+    await why('파손');
+    await save();
+
+    expect(await alertText()).toBe(
+      '저장 결과를 확인하지 못했어요. 그대로 다시 누르면 두 번 반영되지 않아요'
+    );
+  });
+
   it('거절된 요청은 남이 목표 수량으로 바꿔도 끝난 것으로 치지 않는다', async () => {
     adjust.mockRejectedValueOnce(
       new CustomError({ message: '묶인 재고예요', statusCode: 400 })
@@ -399,6 +439,40 @@ describe('다시 저장', () => {
   });
 });
 
+describe('옵션이 여럿일 때', () => {
+  it('앞 옵션을 저장하는 사이 뒤 옵션 재고가 바뀌면 뒤 옵션은 보내지 않는다', async () => {
+    adjust.mockImplementationOnce(async () => {
+      stock['sku-2'] = [on('loc-b', 8)];
+    });
+    open();
+    await type('화이트 현재재고변경', '4');
+    await type('블랙 현재재고변경', '7');
+    await why('파손');
+    await save();
+
+    expect(await alertText()).toBe(CHANGED);
+    expect(bodies().map((body) => body.skuId)).toEqual(['sku-1']);
+  });
+
+  it('앞 옵션을 저장하는 사이 뒤 옵션이 옮겨지면 새 위치로 보낸다', async () => {
+    adjust.mockImplementationOnce(async () => {
+      stock['sku-2'] = [on('loc-z', 9)];
+    });
+    open();
+    await type('화이트 현재재고변경', '4');
+    await type('블랙 현재재고변경', '7');
+    await why('파손');
+    await save();
+
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(bodies()[1]).toMatchObject({
+      skuId: 'sku-2',
+      locationId: 'loc-z',
+      expectedQuantity: 9,
+    });
+  });
+});
+
 describe('안정재고', () => {
   it('사유 없이 저장되고 나머지 설정은 그대로 돌려보낸다', async () => {
     open();
@@ -415,7 +489,7 @@ describe('안정재고', () => {
         {
           mode: 'excluded',
           excludedUntil: '2027-01-31',
-          alpha: 1.2,
+          alpha: 0.2,
           memo: '단종 예정',
           safetyStock: 8,
         },
@@ -504,6 +578,23 @@ describe('막기', () => {
     }
   );
 
+  it.each([
+    ['화이트 현재재고변경', 'P12345{Enter}'],
+    ['화이트 현재재고변경', 'P1234567{Enter}'],
+    ['화이트 안정재고변경', 'P12345{Enter}'],
+    ['화이트 안정재고변경', 'P1234567{Enter}'],
+  ])('%s 칸에 %s 가 찍히면 부르지 않는다', async (name, value) => {
+    open();
+    await why('파손');
+    await type(name, value);
+
+    expect(await alertText()).toBe(NOT_NUMBER);
+    expect(field(name).getAttribute('aria-invalid')).toBe('true');
+    expect(read).not.toHaveBeenCalled();
+    expect(adjust).not.toHaveBeenCalled();
+    expect(putRule).not.toHaveBeenCalled();
+  });
+
   it('저장하는 동안 닫거나 다시 저장할 수 없다', async () => {
     let finish = () => {};
     adjust.mockImplementation(
@@ -530,7 +621,7 @@ describe('막기', () => {
     await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
   });
 
-  it('저장하다 창이 사라지면 나머지는 저장하지 않고 알린다', async () => {
+  it('저장하다 창이 사라지면 끝난 것과 저장하지 않은 것을 창고 이름과 함께 알린다', async () => {
     let finish = () => {};
     adjust.mockImplementation(
       () => new Promise<void>((resolve) => (finish = resolve))
@@ -547,15 +638,88 @@ describe('막기', () => {
 
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith(
-        '창이 닫혀 나머지는 저장하지 않았어요'
+        '부천 물류창고 재고조정: 화이트 4개 저장했어요. 블랙 7개: 창이 닫혀 저장하지 않았어요'
       )
     );
     expect(adjust).toHaveBeenCalledTimes(1);
     expect(onDone).not.toHaveBeenCalled();
   });
+
+  it('창이 사라진 뒤 끝난 저장도 알린다', async () => {
+    let finish = () => {};
+    adjust.mockImplementation(
+      () => new Promise<void>((resolve) => (finish = resolve))
+    );
+    const view = open();
+    await type('화이트 현재재고변경', '4');
+    await why('파손');
+    await save();
+    await waitFor(() => expect(adjust).toHaveBeenCalledTimes(1));
+
+    view.unmount();
+    finish();
+
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        '부천 물류창고 재고조정: 화이트 4개 저장했어요.'
+      )
+    );
+  });
+
+  it('재고를 읽는 사이 창이 사라지면 조정하지 않는다', async () => {
+    let finish = () => {};
+    read.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve({ summary: null, details: stock['sku-1'] });
+        })
+    );
+    const view = open();
+    await type('화이트 현재재고변경', '4');
+    await why('파손');
+    await save();
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+
+    view.unmount();
+    finish();
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    expect(adjust).not.toHaveBeenCalled();
+  });
+
+  it('안정재고 설정을 읽는 사이 창이 사라지면 고치지 않는다', async () => {
+    let finish = () => {};
+    rules.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve({ items: [rule()] });
+        })
+    );
+    const view = open();
+    await type('화이트 안정재고변경', '8');
+    await save();
+    await waitFor(() => expect(rules).toHaveBeenCalledTimes(1));
+
+    view.unmount();
+    finish();
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        '부천 물류창고 재고조정: 화이트 안정재고 8개: 창이 닫혀 저장하지 않았어요'
+      )
+    );
+    expect(putRule).not.toHaveBeenCalled();
+  });
 });
 
 describe('칸', () => {
+  it('기준정보 조회 권한이 없으면 안정재고 칸을 끈다', () => {
+    mockHeld = ['inventory.stock.adjust', 'inventory.master.write'];
+    open();
+
+    expect(field('화이트 안정재고변경').disabled).toBe(true);
+  });
+
   it('작업메모 안내 글자가 있다', () => {
     open();
 
@@ -571,7 +735,7 @@ describe('칸', () => {
   });
 
   it('기준정보 권한만 있으면 현재재고 칸을 끈다', () => {
-    mockHeld = ['inventory.master.write'];
+    mockHeld = ['inventory.master.read', 'inventory.master.write'];
     open();
 
     expect(field('화이트 현재재고변경').disabled).toBe(true);

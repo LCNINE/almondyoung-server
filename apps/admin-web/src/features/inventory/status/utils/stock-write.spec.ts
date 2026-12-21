@@ -7,7 +7,10 @@ import { CustomError } from '@/lib/api/customError';
 import {
   adjustReasonText,
   maybeApplied,
+  NOT_A_QUANTITY,
   pickAdjustLocation,
+  quantityProblem,
+  SCANNED_INTO_QTY,
   scanIncrement,
   scannedIntoQty,
   StockError,
@@ -63,6 +66,13 @@ describe('pickAdjustLocation', () => {
   });
 });
 
+it('숫자가 아닌 글자가 섞이면 수량으로 보지 않는다', () => {
+  expect(quantityProblem(['', '12'])).toBeNull();
+  expect(quantityProblem(['1', 'P12345'])).toBe(NOT_A_QUANTITY);
+  expect(quantityProblem(['P1234567'])).toBe(NOT_A_QUANTITY);
+  expect(quantityProblem(['12345678'])).toBe(SCANNED_INTO_QTY);
+});
+
 it('8자리부터 바코드가 찍힌 것으로 본다', () => {
   expect(scannedIntoQty('1234567')).toBe(false);
   expect(scannedIntoQty('12345678')).toBe(true);
@@ -96,6 +106,9 @@ it('응답을 못 받았으면 반영됐을 수 있다고 본다', () => {
   expect(maybeApplied(failure(403), false)).toBe(false);
   expect(maybeApplied(failure(400), true)).toBe(false);
   expect(maybeApplied(failure(403), true)).toBe(true);
+  expect(
+    maybeApplied(failure(409, { code: 'STOCK_QUANTITY_CHANGED' }), true)
+  ).toBe(false);
 });
 
 it('바코드마다 정해진 포장단위만큼 센다', () => {

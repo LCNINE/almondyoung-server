@@ -1,14 +1,27 @@
 import { useRef } from 'react';
 import { getServerDenyMessage, parseServerError } from '@/lib/api/server-error';
+import { UNKNOWN_RESULT_MESSAGE } from '@/lib/api/transport-message';
 import type { BarcodeDto, StockDetailDto } from '@/lib/types/dto/inventory';
 
 export class StockError extends Error {}
 
+export class ResultUnknownError extends StockError {
+  constructor() {
+    super('결과를 확인하지 못했어요. 창을 다시 열어 확인해 주세요');
+  }
+}
+
 export const SCANNED_INTO_QTY =
   '수량칸에 바코드가 찍혔어요. 수량을 다시 넣어 주세요';
+export const NOT_A_QUANTITY =
+  '수량칸에 숫자가 아닌 글자가 있어요. 지우고 수량을 다시 넣어 주세요';
+export const RESULT_UNKNOWN =
+  '저장 결과를 확인하지 못했어요. 그대로 다시 누르면 두 번 반영되지 않아요';
 export const STOCK_CHANGED =
   '그 사이 재고가 바뀌었어요. 창을 닫고 다시 열어 주세요';
 export const MEMO_MAX = 200;
+export const QUANTITY_CELL =
+  'w-[90px] text-right aria-invalid:border-[#a94442] aria-invalid:bg-[#f2dede]';
 
 export const ADJUST_REASONS = [
   '실사 조정',
@@ -18,9 +31,15 @@ export const ADJUST_REASONS = [
   '기타',
 ] as const;
 
-export const digits = (value: string) => value.replace(/[^0-9]/g, '');
-
 export const scannedIntoQty = (value: string) => value.length >= 8;
+
+export const isQuantityText = (value: string) => /^[0-9]*$/.test(value);
+
+export function quantityProblem(values: string[]): string | null {
+  if (!values.every(isQuantityText)) return NOT_A_QUANTITY;
+
+  return values.some(scannedIntoQty) ? SCANNED_INTO_QTY : null;
+}
 
 export function adjustReasonText(reason: string, memo: string): string {
   return ['재고조정', reason, memo.trim()].filter(Boolean).join(' · ');
@@ -33,12 +52,15 @@ export function stockErrorText(err: unknown): string {
     return STOCK_CHANGED;
   }
 
-  return getServerDenyMessage(err);
+  const text = getServerDenyMessage(err);
+
+  return text === UNKNOWN_RESULT_MESSAGE ? RESULT_UNKNOWN : text;
 }
 
 export function maybeApplied(err: unknown, wasUnsure: boolean): boolean {
-  const { status } = parseServerError(err);
+  const { status, code } = parseServerError(err);
 
+  if (code === 'STOCK_QUANTITY_CHANGED') return false;
   if (status === null || status >= 500 || status === 408) return true;
 
   return wasUnsure && status !== 400 && status !== 404;
@@ -84,6 +106,9 @@ export function useRetryKeys() {
       keys.current.set(content, key);
 
       return key;
+    },
+    remember(body: unknown, key: string) {
+      keys.current.set(JSON.stringify(body), key);
     },
     done(body: unknown) {
       keys.current.delete(JSON.stringify(body));

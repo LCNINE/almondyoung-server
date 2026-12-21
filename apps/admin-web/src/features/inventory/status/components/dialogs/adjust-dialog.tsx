@@ -19,6 +19,7 @@ import { useAdjustStock, useSetSafetyStock } from '@/lib/services/inventory';
 import type {
   AdjustStockDto,
   StockSummaryGroupDto,
+  StockSummaryGroupSkuDto,
   WarehouseDto,
 } from '@/lib/types/dto/inventory';
 import { cn } from '@/lib/utils/ui';
@@ -27,13 +28,13 @@ import { numberText } from '../../utils/stock-row';
 import {
   ADJUST_REASONS,
   adjustReasonText,
-  digits,
+  isQuantityText,
   maybeApplied,
   MEMO_MAX,
   onHandRows,
   pickAdjustLocation,
-  SCANNED_INTO_QTY,
-  scannedIntoQty,
+  QUANTITY_CELL,
+  quantityProblem,
   STOCK_CHANGED,
   StockError,
   sumQuantity,
@@ -59,7 +60,9 @@ export function AdjustDialog({
   const { canRun } = usePermissionCheck();
   const adjust = useAdjustStock({ networkMode: 'always' });
   const setSafety = useSetSafetyStock();
-  const { busy, error, setError, run, assertOpen } = useStockSave();
+  const { busy, error, setError, run, complete, assertOpen } = useStockSave(
+    `${warehouse.name} 재고조정`
+  );
   const retry = useRetryKeys();
   const sent = useRef(new Map<string, Sent>());
   const changed = useRef(new Map<string, string>());
@@ -96,6 +99,51 @@ export function AdjustDialog({
     return items.find((item) => item.systemRole === 'inbound_default')?.id;
   };
 
+  const judge = async ({
+    sku,
+    edit,
+  }: {
+    sku: StockSummaryGroupSkuDto;
+    edit: Edit;
+  }): Promise<{ body: AdjustStockDto; reached: boolean }> => {
+    const target = Number(edit.stock);
+    const reasonText = adjustReasonText(reason, edit.memo);
+    const { details } = await stocksClient.getSkuWarehouseStock(
+      sku.skuId,
+      warehouse.id
+    );
+    const onHand = onHandRows(details);
+    const now = sumQuantity(onHand);
+    const before = sent.current.get(sku.skuId);
+    const again =
+      before?.target === target && before.body.reason === reasonText
+        ? before.body
+        : undefined;
+
+    if (again && now === target) return { body: again, reached: true };
+    if (now !== sku.onHandQuantity) throw new StockError(STOCK_CHANGED);
+    if (again) return { body: again, reached: false };
+
+    const at = pickAdjustLocation(
+      details,
+      onHand.length === 0 ? await defaultLocationId() : undefined
+    );
+
+    if ('error' in at) throw new StockError(`${sku.skuName}: ${at.error}`);
+
+    return {
+      body: {
+        skuId: sku.skuId,
+        warehouseId: warehouse.id,
+        locationId: at.locationId,
+        delta: target - now,
+        expectedQuantity: now,
+        reason: reasonText,
+      },
+      reached: false,
+    };
+  };
+
   const save = async () => {
     const rows = skus.map((sku) => ({ sku, edit: editOf(sku.skuId) }));
     const stockRows = rows.filter(
@@ -107,13 +155,12 @@ export function AdjustDialog({
         edit.safe !== '' && Number(edit.safe) !== sku.safetyStock
     );
 
-    const finish = () => {
-      if (changed.current.size > 0) {
-        onDone(`재고를 ${[...changed.current.values()].join(', ')}로 바꿨어요`);
-      } else {
-        onDone('안정재고를 바꿨어요');
-      }
-    };
+    const finish = () =>
+      onDone(
+        changed.current.size > 0
+          ? `재고를 ${[...changed.current.values()].join(', ')}로 바꿨어요`
+          : '안정재고를 바꿨어요'
+      );
 
     if (stockRows.length === 0 && safeRows.length === 0) {
       if (changed.current.size > 0) {
@@ -125,11 +172,13 @@ export function AdjustDialog({
       return;
     }
 
-    if (
-      stockRows.some(({ edit }) => scannedIntoQty(edit.stock)) ||
-      safeRows.some(({ edit }) => scannedIntoQty(edit.safe))
-    ) {
-      setError(SCANNED_INTO_QTY);
+    const problem = quantityProblem([
+      ...stockRows.map(({ edit }) => edit.stock),
+      ...safeRows.map(({ edit }) => edit.safe),
+    ]);
+
+    if (problem) {
+      setError(problem);
 
       return;
     }
@@ -140,107 +189,79 @@ export function AdjustDialog({
       return;
     }
 
-    await run(async () => {
-      const planned: Array<{
-        name: string;
-        target: number;
-        body: AdjustStockDto;
-      }> = [];
+    const stockName = ({ sku, edit }: (typeof rows)[number]) =>
+      `${sku.skuName} ${numberText(Number(edit.stock))}개`;
+    const safeName = ({ sku, edit }: (typeof rows)[number]) =>
+      `${sku.skuName} 안정재고 ${numberText(Number(edit.safe))}개`;
 
-      for (const { sku, edit } of stockRows) {
-        const target = Number(edit.stock);
-        const reasonText = adjustReasonText(reason, edit.memo);
-        const { details } = await stocksClient.getSkuWarehouseStock(
-          sku.skuId,
-          warehouse.id
-        );
-        const onHand = onHandRows(details);
-        const now = sumQuantity(onHand);
-        const before = sent.current.get(sku.skuId);
-        const again =
-          before?.target === target && before.body.reason === reasonText
-            ? before
-            : undefined;
-
-        if (again && now === target) {
-          retry.done(again.body);
-          stockSaved(sku.skuId, sku.skuName, target);
-          continue;
-        }
-
-        if (now !== sku.onHandQuantity) throw new StockError(STOCK_CHANGED);
-
-        if (again) {
-          planned.push({ name: sku.skuName, target, body: again.body });
-          continue;
-        }
-
-        const at = pickAdjustLocation(
-          details,
-          onHand.length === 0 ? await defaultLocationId() : undefined
-        );
-
-        if ('error' in at) {
-          throw new StockError(`${sku.skuName}: ${at.error}`);
-        }
-
-        planned.push({
-          name: sku.skuName,
-          target,
-          body: {
-            skuId: sku.skuId,
-            warehouseId: warehouse.id,
-            locationId: at.locationId,
-            delta: target - now,
-            expectedQuantity: now,
-            reason: reasonText,
-          },
-        });
+    await run(async (progress) => {
+      if (stockRows.length > 1) {
+        for (const row of stockRows) await judge(row);
       }
 
-      for (const { name, target, body } of planned) {
-        assertOpen();
+      for (const [index, row] of stockRows.entries()) {
+        const { sku } = row;
+        const target = Number(row.edit.stock);
 
-        const before = sent.current.get(body.skuId);
+        progress.current = [
+          ...stockRows.slice(index).map(stockName),
+          ...safeRows.map(safeName),
+        ].join(', ');
 
-        if (before && before.body !== body) retry.done(before.body);
+        const { body, reached } = await judge(row);
 
-        try {
-          await adjust.mutateAsync({
-            ...body,
-            idempotencyKey: retry.keyFor(body),
-          });
-        } catch (err) {
-          if (maybeApplied(err, before?.body === body)) {
-            sent.current.set(body.skuId, { target, body });
-          } else {
-            sent.current.delete(body.skuId);
+        if (!reached) {
+          const before = sent.current.get(sku.skuId);
+
+          assertOpen();
+          progress.current = stockName(row);
+
+          if (before && before.body !== body) retry.done(before.body);
+
+          try {
+            await adjust.mutateAsync({
+              ...body,
+              idempotencyKey: retry.keyFor(body),
+            });
+          } catch (err) {
+            if (maybeApplied(err, before?.body === body)) {
+              sent.current.set(sku.skuId, { target, body });
+            } else {
+              sent.current.delete(sku.skuId);
+            }
+
+            throw err;
           }
-
-          throw err;
         }
 
         retry.done(body);
-        stockSaved(body.skuId, name, target);
+        stockSaved(sku.skuId, sku.skuName, target);
+        progress.done.push(stockName(row));
       }
 
-      for (const { sku, edit } of safeRows) {
-        const safetyStock = Number(edit.safe);
+      for (const [index, row] of safeRows.entries()) {
+        const { sku } = row;
+        const safetyStock = Number(row.edit.safe);
 
-        assertOpen();
+        progress.current = safeRows.slice(index).map(safeName).join(', ');
         await setSafety.mutateAsync({
           skuId: sku.skuId,
           skuCode: sku.skuCode,
           safetyStock,
+          beforeWrite: () => {
+            assertOpen();
+            progress.current = safeName(row);
+          },
         });
         setSkus((prev) =>
           prev.map((item) =>
             item.skuId === sku.skuId ? { ...item, safetyStock } : item
           )
         );
+        progress.done.push(safeName(row));
       }
 
-      finish();
+      complete(finish);
     });
   };
 
@@ -338,26 +359,28 @@ export function AdjustDialog({
                 </td>
                 <td className="text-center">
                   <input
-                    className={cn(LIST_INPUT, 'w-[90px] text-right')}
+                    className={cn(LIST_INPUT, QUANTITY_CELL)}
                     inputMode="numeric"
                     aria-label={`${sku.skuName} 현재재고변경`}
+                    aria-invalid={!isQuantityText(edit.stock)}
                     value={edit.stock}
                     disabled={busy || !canStock}
                     onChange={(event) =>
-                      change(sku.skuId, { stock: digits(event.target.value) })
+                      change(sku.skuId, { stock: event.target.value })
                     }
                     onKeyDown={enter}
                   />
                 </td>
                 <td className="text-center">
                   <input
-                    className={cn(LIST_INPUT, 'w-[90px] text-right')}
+                    className={cn(LIST_INPUT, QUANTITY_CELL)}
                     inputMode="numeric"
                     aria-label={`${sku.skuName} 안정재고변경`}
+                    aria-invalid={!isQuantityText(edit.safe)}
                     value={edit.safe}
                     disabled={busy || !canSafe}
                     onChange={(event) =>
-                      change(sku.skuId, { safe: digits(event.target.value) })
+                      change(sku.skuId, { safe: event.target.value })
                     }
                     onKeyDown={enter}
                   />

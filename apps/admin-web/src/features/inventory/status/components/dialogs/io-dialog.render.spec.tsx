@@ -9,10 +9,12 @@ import {
 } from '@tanstack/react-query';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { toast } from 'sonner';
 import { CustomError } from '@/lib/api/customError';
 import { inboundClient } from '@/lib/api/domains/inventory/inbound.client';
 import { skusClient } from '@/lib/api/domains/inventory/skus.client';
 import { stocksClient } from '@/lib/api/domains/inventory/stocks.client';
+import { UNKNOWN_RESULT_MESSAGE } from '@/lib/api/transport-message';
 import type { PermissionedAction } from '@/lib/auth/mutation-permission';
 import type { StockDetailDto } from '@/lib/types/dto/inventory';
 import { group, sku } from '../../utils/__fixtures__/stock';
@@ -39,8 +41,11 @@ let mockHeld: string[] = [];
 jest.mock('@/hooks/use-permission', () => ({
   usePermissionCheck: () => ({
     canRun: ({ permission }: PermissionedAction) =>
-      Array.isArray(permission) &&
-      permission.some((key: string) => mockHeld.includes(key)),
+      jest
+        .requireActual<
+          typeof import('@/lib/auth/mutation-permission')
+        >('@/lib/auth/mutation-permission')
+        .requirementMet(new Set(mockHeld), permission),
   }),
 }));
 
@@ -119,7 +124,13 @@ const press = (name: string) =>
 const tab = (name: string) =>
   userEvent.click(screen.getByRole('tab', { name }));
 const alertText = async () => (await screen.findByRole('alert')).textContent;
-const lost = () => new CustomError({ message: '응답 없음', statusCode: 500 });
+const lost = () =>
+  new CustomError({ message: UNKNOWN_RESULT_MESSAGE, statusCode: 500 });
+const UNSURE = '지난 입고(화이트 3개)의 결과를 확인하지 못했어요';
+const NOT_NUMBER =
+  '수량칸에 숫자가 아닌 글자가 있어요. 지우고 수량을 다시 넣어 주세요';
+const isOff = (name: string) =>
+  screen.getByRole('tab', { name }).hasAttribute('disabled');
 const sent = () => inbound.mock.calls.map(([body]) => body);
 const adjusted = () => adjust.mock.calls.map(([body]) => body);
 
@@ -150,6 +161,7 @@ const found = (packingUnit: number | null = null) =>
 
 beforeEach(() => {
   jest.resetAllMocks();
+  window.sessionStorage.clear();
   mockHeld = ['inventory.stock.operate', 'inventory.stock.adjust'];
   stock = {
     'sku-1': [on('loc-a', 5)],
@@ -212,19 +224,6 @@ describe('개별입고', () => {
     await waitFor(() => expect(inbound).toHaveBeenCalledTimes(1));
   });
 
-  it('응답을 못 받고 다시 누르면 같은 키로 보낸다', async () => {
-    inbound.mockRejectedValueOnce(lost());
-    open('in');
-    await type('화이트 입고수량', '3');
-    await press('입고하기');
-    await screen.findByRole('alert');
-    await press('입고하기');
-
-    await waitFor(() => expect(onDone).toHaveBeenCalled());
-    expect(sent()).toHaveLength(2);
-    expect(sent()[1]).toEqual(sent()[0]);
-  });
-
   it('응답을 못 받은 뒤 다시 누른 것이 권한으로 막혀도 키를 버리지 않는다', async () => {
     inbound.mockRejectedValueOnce(lost());
     inbound.mockRejectedValueOnce(
@@ -233,28 +232,13 @@ describe('개별입고', () => {
     open('in');
     await type('화이트 입고수량', '3');
     await press('입고하기');
-    await screen.findByText('응답 없음');
+    await screen.findByText(UNSURE);
     await press('입고하기');
     await screen.findByText(/권한 없음/);
     await press('입고하기');
 
     await waitFor(() => expect(onDone).toHaveBeenCalled());
     expect(new Set(sent().map((body) => body.idempotencyKey)).size).toBe(1);
-  });
-
-  it('응답을 못 받은 옵션은 수량을 바꿔 보내지 않는다', async () => {
-    inbound.mockRejectedValueOnce(lost());
-    open('in');
-    await type('화이트 입고수량', '3');
-    await press('입고하기');
-    await screen.findByRole('alert');
-    await type('화이트 입고수량', '4');
-    await press('입고하기');
-
-    await screen.findByText(
-      '앞에 보낸 입고가 반영됐는지 알 수 없어요. 같은 수량과 메모로 다시 누르거나, 창을 닫고 재고를 확인해 주세요'
-    );
-    expect(inbound).toHaveBeenCalledTimes(1);
   });
 
   it('서버가 거절한 것은 고쳐서 새 키로 보낸다', async () => {
@@ -343,6 +327,7 @@ describe('개별출고', () => {
         warehouseId: 'w-1',
         locationId: 'loc-a',
         delta: -3,
+        expectedQuantity: 5,
         reason: '출고',
         idempotencyKey: expect.any(String),
       },
@@ -409,18 +394,344 @@ describe('개별출고', () => {
     ]);
     expect(adjusted()[2]).toEqual(adjusted()[1]);
   });
+});
 
-  it('응답을 못 받은 옵션은 수량을 바꿔 보내지 않는다', async () => {
-    adjust.mockRejectedValueOnce(lost());
+describe('숫자가 아닌 수량', () => {
+  it.each([
+    ['in', '화이트 입고수량', 'P12345{Enter}'],
+    ['in', '화이트 입고수량', 'P1234567{Enter}'],
+    ['out', '화이트 출고수량', 'P12345{Enter}'],
+    ['out', '화이트 출고수량', 'P1234567{Enter}'],
+  ] as const)(
+    '%s 창의 %s 칸에 %s 가 찍히면 보내지 않는다',
+    async (mode, name, value) => {
+      stock['sku-1'] = [on('loc-a', 99_999_999)];
+      open(mode);
+      await type('블랙 ' + name.slice(4), '1');
+      await type(name, value);
+
+      expect(await alertText()).toBe(NOT_NUMBER);
+      expect(field(name).getAttribute('aria-invalid')).toBe('true');
+      expect(inbound).not.toHaveBeenCalled();
+      expect(adjust).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each(['P12345{Enter}', 'P1234567{Enter}'])(
+    '바코드 탭 수량 칸에 %s 가 찍히면 그 뒤 찍은 것도 보내지 않는다',
+    async (value) => {
+      found();
+      open('in');
+      await tab('바코드입고');
+      await type('수량', value);
+      expect(await alertText()).toBe(NOT_NUMBER);
+
+      await type('바코드 번호', '8801{Enter}');
+      expect(await alertText()).toBe(NOT_NUMBER);
+      expect(field('바코드 번호').value).toBe('');
+      expect(inbound).not.toHaveBeenCalled();
+    }
+  );
+});
+
+describe('결과를 모르는 요청', () => {
+  const failOnce = async (mode: 'in' | 'out') => {
+    const io = mode === 'in' ? '입고' : '출고';
+
+    (mode === 'in' ? inbound : adjust).mockRejectedValueOnce(lost());
+    const view = open(mode);
+    await type(`화이트 ${io}수량`, '3');
+    await type('작업메모', '추가분');
+    await press(`${io}하기`);
+    await screen.findByText(
+      `지난 ${io}(화이트 3개)의 결과를 확인하지 못했어요`
+    );
+
+    return view;
+  };
+
+  it('칸과 탭을 잠그고 다시 누르면 같은 요청을 보낸다', async () => {
+    await failOnce('in');
+
+    expect(field('화이트 입고수량').disabled).toBe(true);
+    expect(field('작업메모').disabled).toBe(true);
+    expect(isOff('바코드입고')).toBe(true);
+    expect(screen.queryByText(/새로고침/)).toBeNull();
+
+    await press('입고하기');
+    await waitFor(() =>
+      expect(onDone).toHaveBeenCalledWith('화이트 3개 입고했어요')
+    );
+    expect(sent()).toHaveLength(2);
+    expect(sent()[1]).toEqual(sent()[0]);
+  });
+
+  it.each([
+    ['in', '입고'],
+    ['out', '출고'],
+  ] as const)(
+    '%s: 창을 닫고 다시 열어도 채워서 잠그고 같은 요청을 보낸다',
+    async (mode, io) => {
+      const view = await failOnce(mode);
+      view.unmount();
+      stock['sku-1'] = [on('loc-a', 2)];
+      open(mode);
+
+      expect(field(`화이트 ${io}수량`).value).toBe('3');
+      expect(field(`화이트 ${io}수량`).disabled).toBe(true);
+      expect(field('작업메모').value).toBe('추가분');
+      expect(field(`블랙 ${io}수량`).disabled).toBe(false);
+
+      await press(`${io}하기`);
+      await waitFor(() => expect(onDone).toHaveBeenCalled());
+
+      const requests = mode === 'in' ? sent() : adjusted();
+      expect(requests).toHaveLength(2);
+      expect(requests[1]).toEqual(requests[0]);
+
+      cleanup();
+      open(mode);
+      expect(field(`화이트 ${io}수량`).value).toBe('');
+    }
+  );
+
+  it('응답이 오기 전에 창이 사라져도 기록이 남아 있다', async () => {
+    inbound.mockImplementationOnce(() => new Promise(() => {}));
+    const view = open('in');
+    await type('화이트 입고수량', '3');
+    await press('입고하기');
+    await waitFor(() => expect(inbound).toHaveBeenCalledTimes(1));
+    view.unmount();
+    open('in');
+
+    expect(screen.getByText(UNSURE)).toBeTruthy();
+  });
+
+  it('다른 창고나 반대 작업의 기록은 끌어오지 않는다', async () => {
+    const view = await failOnce('in');
+    view.unmount();
+    open('out');
+    expect(field('화이트 출고수량').value).toBe('');
+    cleanup();
+
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <IoDialog
+          group={two}
+          mode="in"
+          warehouse={{ id: 'w-2', name: '둘째 창고' }}
+          showCost
+          onClose={onClose}
+          onDone={onDone}
+        />
+      </QueryClientProvider>
+    );
+    expect(field('화이트 입고수량').value).toBe('');
+  });
+
+  it('기록을 지우면 새로 넣을 수 있고 같은 내용이어도 새 키로 보낸다', async () => {
+    await failOnce('in');
+    await press('기록 지우고 새로 입력');
+
+    expect(screen.queryByText(UNSURE)).toBeNull();
+    expect(field('화이트 입고수량').value).toBe('');
+    expect(field('작업메모').value).toBe('');
+    expect(inbound).toHaveBeenCalledTimes(1);
+
+    await type('화이트 입고수량', '3');
+    await type('작업메모', '추가분');
+    await press('입고하기');
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(sent()[1].items).toEqual(sent()[0].items);
+    expect(sent()[1].idempotencyKey).not.toBe(sent()[0].idempotencyKey);
+  });
+
+  it('거절이 확정되면 기록을 지우고 같은 내용은 같은 키로 보낸다', async () => {
+    inbound.mockRejectedValueOnce(
+      new CustomError({ message: '없는 상품', statusCode: 404 })
+    );
+    const view = open('in');
+    await type('화이트 입고수량', '3');
+    await press('입고하기');
+    await screen.findByText('없는 상품');
+    expect(field('화이트 입고수량').disabled).toBe(false);
+    expect(isOff('바코드입고')).toBe(false);
+
+    await press('입고하기');
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(sent()[1]).toEqual(sent()[0]);
+
+    view.unmount();
+    open('in');
+    expect(field('화이트 입고수량').value).toBe('');
+  });
+
+  it('반영되지 않은 출고의 재고가 바뀌었으면 잠금을 푼다', async () => {
+    await failOnce('out');
+    adjust.mockRejectedValueOnce(
+      new CustomError({
+        message: '바뀜',
+        statusCode: 409,
+        response: { code: 'STOCK_QUANTITY_CHANGED' },
+      })
+    );
+    await press('출고하기');
+
+    expect(await alertText()).toBe(
+      '그 사이 재고가 바뀌었어요. 창을 닫고 다시 열어 주세요'
+    );
+    expect(field('화이트 출고수량').disabled).toBe(false);
+  });
+
+  it('저장소가 막혀도 보내고, 창을 다시 열면 기록이 있다', async () => {
+    const get = jest
+      .spyOn(Storage.prototype, 'getItem')
+      .mockImplementation(() => {
+        throw new Error('막힘');
+      });
+    const set = jest
+      .spyOn(Storage.prototype, 'setItem')
+      .mockImplementation(() => {
+        throw new Error('막힘');
+      });
+
+    try {
+      const view = await failOnce('in');
+      view.unmount();
+      open('in');
+      expect(field('화이트 입고수량').value).toBe('3');
+
+      await press('입고하기');
+      await waitFor(() => expect(onDone).toHaveBeenCalled());
+      expect(sent()[1]).toEqual(sent()[0]);
+    } finally {
+      get.mockRestore();
+      set.mockRestore();
+    }
+  });
+
+  it('바코드 탭에서 모르면 개별 탭으로 못 가고 같은 요청만 다시 보낸다', async () => {
+    found();
+    inbound.mockRejectedValueOnce(lost());
+    open('in');
+    await tab('바코드입고');
+    await type('바코드 번호', '8801{Enter}');
+    await screen.findByText('지난 입고(펜슬 1개)의 결과를 확인하지 못했어요');
+
+    expect(isOff('개별입고')).toBe(true);
+    expect(field('바코드 번호').disabled).toBe(true);
+    expect(field('수량').disabled).toBe(true);
+
+    await press('입고하기');
+    await screen.findByText('펜슬 1개 입고했어요');
+    expect(sent()).toHaveLength(2);
+    expect(sent()[1]).toEqual(sent()[0]);
+    expect(isOff('개별입고')).toBe(false);
+    expect(getSkus).toHaveBeenCalledTimes(1);
+  });
+
+  it('다시 연 창에서 결과를 모르는 바코드를 찍으면 새로 보내지 않고 먼저 묻는다', async () => {
+    found();
+    inbound.mockRejectedValueOnce(lost());
+    const view = open('in');
+    await tab('바코드입고');
+    await type('바코드 번호', '8801{Enter}');
+    await screen.findByText('지난 입고(펜슬 1개)의 결과를 확인하지 못했어요');
+    view.unmount();
+
+    open('in');
+    await tab('바코드입고');
+    await type('수량', '5');
+    await type('바코드 번호', '8801{Enter}');
+    await screen.findByText('지난 입고(펜슬 1개)의 결과를 확인하지 못했어요');
+    expect(inbound).toHaveBeenCalledTimes(1);
+
+    await press('입고하기');
+    await screen.findByText('펜슬 1개 입고했어요');
+    expect(sent()[1]).toEqual(sent()[0]);
+  });
+});
+
+describe('저장하는 사이', () => {
+  it('뒤 옵션 재고가 줄면 뒤 옵션은 빼지 않는다', async () => {
+    adjust.mockImplementationOnce(async () => {
+      stock['sku-2'] = [on('loc-b', 1)];
+    });
     open('out');
     await type('화이트 출고수량', '3');
-    await press('출고하기');
-    await screen.findByRole('alert');
-    await type('화이트 출고수량', '2');
+    await type('블랙 출고수량', '2');
     await press('출고하기');
 
-    await screen.findByText(/앞에 보낸 출고가 반영됐는지 알 수 없어요/);
-    expect(adjust).toHaveBeenCalledTimes(1);
+    expect(await alertText()).toBe('블랙 재고가 1개뿐이에요');
+    expect(adjusted().map((body) => body.skuId)).toEqual(['sku-1']);
+  });
+
+  it('뒤 옵션이 옮겨지면 새 위치와 수량으로 뺀다', async () => {
+    adjust.mockImplementationOnce(async () => {
+      stock['sku-2'] = [on('loc-z', 7)];
+    });
+    open('out');
+    await type('화이트 출고수량', '3');
+    await type('블랙 출고수량', '2');
+    await press('출고하기');
+
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(adjusted()[1]).toMatchObject({
+      locationId: 'loc-z',
+      expectedQuantity: 7,
+    });
+  });
+
+  it.each([
+    ['성공', false],
+    ['실패', true],
+  ])('창이 사라진 뒤 바코드입고가 %s하면 알린다', async (_name, fails) => {
+    found();
+    let finish = () => {};
+    inbound.mockImplementation(
+      () =>
+        new Promise((resolve, reject) => {
+          finish = () => (fails ? reject(lost()) : resolve(received));
+        })
+    );
+    const view = open('in');
+    await tab('바코드입고');
+    await type('바코드 번호', '8801{Enter}');
+    await waitFor(() => expect(inbound).toHaveBeenCalledTimes(1));
+    view.unmount();
+    finish();
+
+    await waitFor(() =>
+      expect(fails ? toast.error : toast.success).toHaveBeenCalledWith(
+        fails
+          ? '부천 물류창고 상품 입고: 펜슬 1개: 결과를 확인하지 못했어요. 창을 다시 열어 확인해 주세요'
+          : '부천 물류창고 상품 입고: 펜슬 1개 저장했어요.'
+      )
+    );
+  });
+
+  it('재고를 읽는 사이 창이 사라지면 빼지 않는다', async () => {
+    let finish = () => {};
+    const read = jest.mocked(stocksClient.getSkuWarehouseStock);
+    read.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve({ summary: null, details: stock['sku-1'] });
+        })
+    );
+    const view = open('out');
+    await type('화이트 출고수량', '3');
+    await press('출고하기');
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    view.unmount();
+    finish();
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        '부천 물류창고 상품 출고: 화이트 3개: 창이 닫혀 저장하지 않았어요'
+      )
+    );
+    expect(adjust).not.toHaveBeenCalled();
   });
 });
 
