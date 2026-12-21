@@ -49,6 +49,20 @@ export function pickedTargets(
   );
 }
 
+export function targetName({
+  group,
+  sku,
+}: {
+  group: StockGroup;
+  sku: StockSku;
+}): string {
+  if (group.groupName === sku.skuName) {
+    return sku.skuName;
+  }
+
+  return `${group.groupName} · ${sku.skuName}`;
+}
+
 export function pickedGroups(
   groups: StockGroup[],
   picked: Set<string>

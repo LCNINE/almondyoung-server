@@ -7,7 +7,7 @@ import { localStoragePrefs, type DevicePrefs } from '../core/data/devicePrefs';
 import { errorMessage } from '../core/data/errorMessage';
 import { useStockGroups, useStockSuppliers, useUpdateSku } from './api';
 import { AdjustDialog } from './AdjustDialog';
-import { pickedTargets, runEach, type BatchResult } from './batch';
+import { pickedTargets, runEach, targetName, type BatchResult } from './batch';
 import { BatchResultDialog } from './BatchResultDialog';
 import { IoDialog } from './IoDialog';
 import { OptionHistoryDialog } from './OptionHistoryDialog';
@@ -330,31 +330,47 @@ export function StockListPage({
 
   const targets = pickedTargets(data?.data ?? [], picked);
 
-  const setStockLink = (title: string, stockType: StockType) => async () => {
+  const runBatch = async (
+    title: string,
+    work: () => Promise<BatchResult>,
+    doneText: (result: BatchResult) => string
+  ) => {
     setBatching(true);
 
-    const result = await runEach(
-      targets.filter(({ sku }) => sku.stockType !== stockType),
-      ({ sku }) => sku.skuName,
-      async ({ sku }) => {
-        if (sku.stockType === 'drop_shipped' || sku.stockType === 'consignment')
-          return { skip: '직배송·위탁 옵션은 바꾸지 않았어요' };
-
-        await updateSku.mutateAsync({ skuId: sku.skuId, body: { stockType } });
-
-        return 'done';
-      }
-    );
-
-    setBatching(false);
-    void qc.invalidateQueries({ queryKey: ['stock-groups'] });
-    setDialog({
-      kind: 'batch',
-      title,
-      doneText: `${result.done}개 바꿨어요`,
-      result,
-    });
+    try {
+      const result = await work();
+      await qc.invalidateQueries({ queryKey: ['stock-groups'] });
+      setDialog({ kind: 'batch', title, doneText: doneText(result), result });
+    } finally {
+      setBatching(false);
+    }
   };
+
+  const setStockLink = (title: string, stockType: StockType) => () =>
+    runBatch(
+      title,
+      () =>
+        runEach(
+          targets.filter(({ sku }) => sku.stockType !== stockType),
+          targetName,
+          async ({ sku }) => {
+            if (
+              sku.stockType === 'drop_shipped' ||
+              sku.stockType === 'consignment'
+            ) {
+              return { skip: '직배송·위탁 옵션은 바꾸지 않았어요' };
+            }
+
+            await updateSku.mutateAsync({
+              skuId: sku.skuId,
+              body: { stockType },
+            });
+
+            return 'done';
+          }
+        ),
+      (result) => `${result.done}개 바꿨어요`
+    );
 
   const optionRuns: Record<string, () => void> = {
     재고연동사용: setStockLink('재고연동사용', 'physical'),

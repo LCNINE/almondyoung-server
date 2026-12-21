@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { StockError } from './api';
-import { pickedGroups, pickedTargets, runEach } from './batch';
+import { pickedGroups, pickedTargets, runEach, targetName } from './batch';
 import { group, sku } from './__fixtures__/renderStock';
 
 describe('runEach', () => {
@@ -13,8 +13,13 @@ describe('runEach', () => {
       async (name) => {
         order.push(name);
 
-        if (name === 'b') throw new StockError('안 돼요');
-        if (name === 'c') return { skip: '이미 그래요' };
+        if (name === 'b') {
+          throw new StockError('안 돼요');
+        }
+
+        if (name === 'c') {
+          return { skip: '이미 그래요' };
+        }
 
         return 'done';
       }
@@ -42,5 +47,17 @@ describe('pickedTargets·pickedGroups', () => {
       { group: groups[0], sku: groups[0].skus[1] },
     ]);
     expect(pickedGroups(groups, picked)).toEqual([groups[0]]);
+  });
+
+  it('이름은 상품명 · 옵션명이고 둘이 같으면 하나만 쓴다', () => {
+    expect(targetName({ group: groups[0], sku: groups[0].skus[0] })).toBe(
+      '프로 엣지 반영구 디자인 펜슬 · 화이트'
+    );
+    expect(
+      targetName({
+        group: group({ groupName: '단품' }),
+        sku: sku({ skuName: '단품' }),
+      })
+    ).toBe('단품');
   });
 });

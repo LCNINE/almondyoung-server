@@ -2,7 +2,9 @@ import { StockWindow } from './StockWindow';
 import type { BatchNote, BatchResult } from './batch';
 
 function Notes({ head, notes }: { head: string; notes: BatchNote[] }) {
-  if (!notes.length) return null;
+  if (!notes.length) {
+    return null;
+  }
 
   return (
     <div className="wtext">

@@ -21,8 +21,9 @@ const three = group({
 const reply =
   (data: StockGroup[] = [three], total = data.length) =>
   (call: Call) => {
-    if (call.path.startsWith('/inventory/stocks/summary/by-group'))
+    if (call.path.startsWith('/inventory/stocks/summary/by-group')) {
       return page(data, total);
+    }
 
     return {};
   };
@@ -55,7 +56,9 @@ describe('재고연동사용·미사용', () => {
     expect(within(box).getByText('1개 바꿨어요')).toBeInTheDocument();
     expect(within(box).getByText('1개는 건너뛰었어요')).toBeInTheDocument();
     expect(
-      within(box).getByText('레드 · 직배송·위탁 옵션은 바꾸지 않았어요')
+      within(box).getByText(
+        '프로 엣지 반영구 디자인 펜슬 · 레드 · 직배송·위탁 옵션은 바꾸지 않았어요'
+      )
     ).toBeInTheDocument();
     expect(within(box).queryByText(/블랙/)).toBeNull();
     expect(skuPuts(calls)).toEqual([
@@ -81,7 +84,9 @@ describe('재고연동사용·미사용', () => {
 
   it('실패한 옵션은 이름과 이유를 보이고, 끝나면 목록을 다시 부른다', async () => {
     const { calls } = renderStock((call) => {
-      if (call.method === 'PUT') throw new Error('권한이 없어요');
+      if (call.method === 'PUT') {
+        throw new Error('권한이 없어요');
+      }
 
       return reply()(call);
     });
@@ -97,7 +102,9 @@ describe('재고연동사용·미사용', () => {
     const box = await screen.findByRole('dialog', { name: '재고연동미사용' });
     expect(within(box).getByText('0개 바꿨어요')).toBeInTheDocument();
     expect(within(box).getByText('1개는 못 했어요')).toBeInTheDocument();
-    expect(within(box).getByText(/^화이트 · /)).toBeInTheDocument();
+    expect(
+      within(box).getByText(/^프로 엣지 반영구 디자인 펜슬 · 화이트 · /)
+    ).toBeInTheDocument();
     await waitFor(() => expect(groupCalls(calls).length).toBe(before + 1));
 
     fireEvent.click(within(box).getByRole('button', { name: '닫기' }));
@@ -119,6 +126,48 @@ describe('재고연동사용·미사용', () => {
     ).toBeEnabled();
     expect(
       within(menu).getByRole('menuitem', { name: '재고연동미사용' })
+    ).toBeEnabled();
+  });
+
+  it('목록을 다시 받기 전까지는 항목이 꺼져 있다', async () => {
+    let release = () => {};
+    let held = false;
+    const { calls } = renderStock((call) => {
+      if (held && call.path.startsWith('/inventory/stocks/summary/by-group')) {
+        return new Promise((resolve) => {
+          release = () => resolve(page([three]));
+        });
+      }
+
+      if (call.method === 'PUT') {
+        held = true;
+      }
+
+      return reply()(call);
+    });
+    await screen.findByText('화이트');
+
+    fireEvent.click(screen.getByRole('checkbox', { name: '화이트 선택' }));
+    fireEvent.click(
+      screen.getAllByRole('button', { name: /^선택된 옵션 설정/ })[0]
+    );
+    fireEvent.click(screen.getByRole('menuitem', { name: '재고연동미사용' }));
+    await waitFor(() => expect(skuPuts(calls)).toHaveLength(1));
+    await waitFor(() => expect(groupCalls(calls).length).toBeGreaterThan(1));
+
+    fireEvent.click(
+      screen.getAllByRole('button', { name: /^선택된 옵션 설정/ })[0]
+    );
+    expect(
+      screen.getByRole('menuitem', { name: '재고연동사용' })
+    ).toBeDisabled();
+    expect(screen.queryByRole('dialog', { name: '재고연동미사용' })).toBeNull();
+
+    release();
+
+    await screen.findByRole('dialog', { name: '재고연동미사용' });
+    expect(
+      screen.getByRole('menuitem', { name: '재고연동사용' })
     ).toBeEnabled();
   });
 
