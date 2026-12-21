@@ -1016,24 +1016,34 @@ describe('방금 한 입출고를 또 넣을 때', () => {
     expect(history).toHaveBeenCalledTimes(2);
   });
 
-  it('바코드 물음이 떠 있는 동안 찍은 것은 보내지도 답하지도 않는다', async () => {
+  const PEN_ASK = (io: string) =>
+    `3분 전에 펜슬 1개가 ${io}됐어요. 또 ${io}할까요?`;
+  const askByScan = async (mode: 'in' | 'out' = 'in') => {
+    const io = mode === 'in' ? '입고' : '출고';
+    const row = { skuId: 'sku-9', quantity: 1 };
+
     found();
-    history.mockResolvedValue([past({ skuId: 'sku-9', quantity: 1 })]);
-    open('in');
-    await tab('바코드입고');
+    history.mockResolvedValue([mode === 'in' ? past(row) : shipped(row)]);
+    open(mode);
+    await tab(`바코드${io}`);
     await type('바코드 번호', '8801{Enter}');
-    const ask = '3분 전에 펜슬 1개가 입고됐어요. 또 입고할까요?';
-    await screen.findByText(ask);
+    await screen.findByText(PEN_ASK(io));
+  };
 
-    await type('바코드 번호', '7702{Enter}');
-    expect(
-      screen.getByText('위 물음에 먼저 답해 주세요. 7702 를 다시 찍어 주세요')
-    ).toBeTruthy();
+  it('바코드 물음이 떠 있는 동안 찍은 것은 들어가지도 보내지도 않는다', async () => {
+    await askByScan();
+    expect(document.activeElement).toBe(field('바코드 번호'));
+
+    await userEvent.keyboard('7702');
     expect(field('바코드 번호').value).toBe('');
-
-    screen.getByRole('button', { name: '또 입고' }).focus();
+    expect(field('바코드 번호').readOnly).toBe(true);
     await userEvent.keyboard('{Enter}');
-    expect(screen.getByText(ask)).toBeTruthy();
+    expect(
+      screen.getByText(
+        '위 물음에 먼저 답하고, 방금 찍은 바코드는 다시 찍어 주세요'
+      )
+    ).toBeTruthy();
+    expect(screen.getByText(PEN_ASK('입고'))).toBeTruthy();
     expect(inbound).not.toHaveBeenCalled();
     expect(getSkus).toHaveBeenCalledTimes(1);
 
@@ -1042,6 +1052,95 @@ describe('방금 한 입출고를 또 넣을 때', () => {
     expect(sent().map((body) => body.items)).toEqual([
       [{ skuId: 'sku-9', quantity: 1 }],
     ]);
+  });
+
+  it.each(['또 입고', '취소'])(
+    '%s 를 누르면 바코드 칸이 비어 열리고 포커스가 돌아온다',
+    async (name) => {
+      await askByScan();
+      await userEvent.keyboard('7702');
+      await press(name);
+
+      expect(document.activeElement).toBe(field('바코드 번호'));
+      expect(field('바코드 번호').readOnly).toBe(false);
+      await userEvent.keyboard('9904');
+      expect(field('바코드 번호').value).toBe('9904');
+    }
+  );
+
+  it('기록을 읽는 사이 찍다 만 글자는 다음 바코드에 섞이지 않는다', async () => {
+    found();
+    let finish = () => {};
+    history.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve([past({ skuId: 'sku-9', quantity: 1 })]);
+        })
+    );
+    open('in');
+    await tab('바코드입고');
+    await type('바코드 번호', '8801{Enter}');
+    await waitFor(() => expect(history).toHaveBeenCalledTimes(1));
+    await userEvent.keyboard('77');
+    await act(async () => finish());
+    await screen.findByText(PEN_ASK('입고'));
+    await userEvent.keyboard('02');
+    await press('취소');
+
+    expect(field('바코드 번호').value).toBe('');
+  });
+
+  it.each(['또 입고', '취소'])(
+    '%s 에 포커스가 있어도 스캐너의 Enter 로는 눌리지 않는다',
+    async (name) => {
+      await askByScan();
+      screen.getByRole('button', { name }).focus();
+      await userEvent.keyboard('7702{Enter}');
+
+      expect(screen.getByText(PEN_ASK('입고'))).toBeTruthy();
+      expect(inbound).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each([
+    ['in', '또 입고'],
+    ['out', '또 출고'],
+  ] as const)(
+    '%s: 물은 뒤 권한이 사라지면 %s 를 누를 수 없다',
+    async (mode, name) => {
+      await askByScan(mode);
+      mockHeld = [];
+      await userEvent.keyboard('{Enter}');
+
+      expect(isOff('button', name)).toBe(true);
+      await press(name);
+      expect(inbound).not.toHaveBeenCalled();
+      expect(adjust).not.toHaveBeenCalled();
+    }
+  );
+
+  it('물은 뒤 다른 입출고가 걸려 있으면 또 입고를 누를 수 없다', async () => {
+    await askByScan();
+    await act(() =>
+      sendIo(
+        {
+          mode: 'in',
+          key: 'k-1',
+          warehouse: { id: 'w-1', name: '부천 물류창고' },
+          lines: [{ skuId: 'sku-1', name: '화이트', quantity: 3 }],
+          body: {
+            warehouseId: 'w-1',
+            items: [{ skuId: 'sku-1', quantity: 3 }],
+          },
+        },
+        async () => {
+          throw lost();
+        }
+      ).catch(() => {})
+    );
+
+    expect(screen.getByText(UNSURE)).toBeTruthy();
+    expect(isOff('button', '또 입고')).toBe(true);
   });
 
   it('다시 확인할 때는 묻지 않는다', async () => {

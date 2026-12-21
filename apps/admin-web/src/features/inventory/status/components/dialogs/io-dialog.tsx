@@ -87,6 +87,7 @@ export function IoDialog({
   const retry = useRetryKeys();
   const saved = useRef<IoLine[]>([]);
   const ownKeys = useRef<string[]>([]);
+  const codeInput = useRef<HTMLInputElement>(null);
   const pending = usePendingIo();
   const [tab, setTab] = useState<'each' | 'code'>('each');
   const [skus, setSkus] = useState(group.skus);
@@ -209,6 +210,7 @@ export function IoDialog({
     if (texts.length === 0) return false;
 
     assertOpen();
+    setCode('');
     setAsk({ texts, go });
 
     return true;
@@ -253,7 +255,6 @@ export function IoDialog({
   };
 
   const saveLines = (lines: IoLine[], sure: boolean) => {
-    setAsk(null);
     void run(async (progress) => {
       progress.current = lineText(lines);
 
@@ -334,8 +335,8 @@ export function IoDialog({
       return;
     }
 
-    if (scanned && ask) {
-      setError(`위 물음에 먼저 답해 주세요. ${scanned} 를 다시 찍어 주세요`);
+    if (ask) {
+      setError('위 물음에 먼저 답하고, 방금 찍은 바코드는 다시 찍어 주세요');
 
       return;
     }
@@ -373,18 +374,30 @@ export function IoDialog({
 
       progress.current = lineText([line]);
 
-      const go = () => {
-        setAsk(null);
+      const go = () =>
         void run(async (progress) => {
           progress.current = lineText([line]);
           await saveScanned(line, progress);
         });
-      };
 
       if (await asked([line], go)) return;
 
       await saveScanned(line, progress);
     });
+  };
+
+  const answer = (yes: boolean) => {
+    if (yes && (!allowed || locked || getPendingIo())) return;
+
+    setAsk(null);
+    setError('');
+    codeInput.current?.focus();
+
+    if (yes) ask?.go();
+  };
+
+  const notByEnter = (event: KeyboardEvent) => {
+    if (event.key === 'Enter') event.preventDefault();
   };
 
   const submit = () => {
@@ -498,20 +511,17 @@ export function IoDialog({
               <button
                 type="button"
                 className={LIST_SMALL}
-                onClick={ask.go}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') event.preventDefault();
-                }}
+                disabled={!allowed || locked}
+                onClick={() => answer(true)}
+                onKeyDown={notByEnter}
               >
                 또 {io}
               </button>
               <button
                 type="button"
                 className={LIST_SMALL}
-                onClick={() => {
-                  setAsk(null);
-                  setError('');
-                }}
+                onClick={() => answer(false)}
+                onKeyDown={notByEnter}
               >
                 취소
               </button>
@@ -570,7 +580,9 @@ export function IoDialog({
                 <th scope="row">바코드 번호</th>
                 <td>
                   <input
+                    ref={codeInput}
                     autoFocus
+                    readOnly={!!ask}
                     className={cn(LIST_INPUT, 'w-full')}
                     aria-label="바코드 번호"
                     placeholder="상품 바코드를 찍어 주세요"
