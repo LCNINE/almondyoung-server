@@ -133,6 +133,31 @@ describe('buildLedgerSystemPrompt', () => {
     for (const field of SPEC_FIELDS) expect(prompt).toContain('`' + field);
   });
 
+  /** 묶기 단계의 설명 — 틀(ledger-sql.ts)의 `f` 는 고객 행(f1) 위에서 bin 을 만든다. */
+  function binningStep(prompt: string): string {
+    const start = prompt.indexOf('5. **묶기**');
+    const end = prompt.indexOf('6. **세기**');
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    return prompt.slice(start, end);
+  }
+
+  it('묶기 칸은 고객 행의 이름만 쓰고, 줄의 칸은 고객별 값으로 먼저 만든다고 가르친다', () => {
+    const step = binningStep(buildLedgerSystemPrompt(grammar()));
+    expect(step).toContain('`on` 과 `group_by` 는 고객별 값·`derived`·`rank`·`id` 를 쓴다');
+    // 이 식은 analytics 의 assertSafeExpr 를 지난다(task-B1-report 「Fix round 1」).
+    expect(step).toContain('mode() within group (order by channel)');
+    // 옛 문장은 앞 단계의 이름이 모두 남는다고 읽혀 `group_by: "channel"` 같은 실행 오류를 낳았다.
+    expect(buildLedgerSystemPrompt(grammar())).not.toContain('앞 단계까지 만들어진 이름');
+  });
+
+  it('bins 의 on 이 null 이면 마지막 묶음에 들어간다는 것과 그 처방을 가르친다', () => {
+    const step = binningStep(buildLedgerSystemPrompt(grammar()));
+    expect(step).toContain('`on` 이 null 이면');
+    expect(step).toContain('마지막 묶음');
+    expect(step).toContain('`coalesce(…, 0)`');
+  });
+
   it('답의 꼴(명세 하나 또는 cannot)과 오늘 자리표시를 가르친다', () => {
     const prompt = buildLedgerSystemPrompt(grammar());
     expect(prompt).toContain('{"cannot": "');
