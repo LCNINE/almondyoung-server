@@ -497,6 +497,72 @@ it('keeps adjustment uncertainty when a network loss is followed by 403', async 
   });
 });
 
+describe.each(['STOCK_ALLOCATION_BUSY', 'DEADLOCK_RETRY'])(
+  '잠금 다툼 %s',
+  (code) => {
+    const request = {
+      method: 'POST',
+      path: '/inventory/stocks/adjust',
+      body: { skuId: 's', locationId: 'l', delta: 1 },
+      idempotencyKey: 'busy',
+    };
+    const runnerOf = (send: ApiClient['request']) => {
+      const store = createOperationStore(crypto.randomUUID());
+      const runner = createOperationRunner({
+        store,
+        getScope: async () => 'a',
+        wait: async () => {},
+        api: { request: send },
+      });
+
+      return { runner, store };
+    };
+
+    it('첫 시도에서 받으면 거절이다', async () => {
+      const { runner, store } = runnerOf(
+        vi.fn().mockRejectedValueOnce(new ConflictError('busy', code))
+      );
+
+      await expect(runner.request(request)).rejects.toMatchObject({ code });
+      expect((await store.get('busy'))?.status).toBe('rejected');
+    });
+
+    it('이미 보냈던 작업이면 결과 모름으로 남기고 같은 키로 다시 확인한다', async () => {
+      const send = vi
+        .fn()
+        .mockRejectedValueOnce(new NetworkError('response lost'))
+        .mockRejectedValueOnce(new ConflictError('busy', code))
+        .mockResolvedValueOnce({ eventId: 'e' });
+      const { runner, store } = runnerOf(send);
+      const settled = vi.fn();
+      const sent = runner.request(request);
+
+      void sent.then(settled, settled);
+      await vi.waitFor(async () =>
+        expect(await store.get('busy')).toMatchObject({
+          status: 'uncertain',
+          attempts: 2,
+          errorCode: code,
+          leaseExpiresAt: 0,
+        })
+      );
+      expect(settled).not.toHaveBeenCalled();
+      expect(workStatus(runner.getSnapshot(), Date.now())).toMatchObject({
+        blocksWork: true,
+        message: expect.stringContaining('처리 여부를 확인하고 있어요'),
+      });
+
+      await runner.retryPending();
+      await expect(sent).resolves.toEqual({ eventId: 'e' });
+      expect(send.mock.calls.map(([sent]) => sent.idempotencyKey)).toEqual([
+        'busy',
+        'busy',
+        'busy',
+      ]);
+    });
+  }
+);
+
 describe('location force resolution', () => {
   const path = '/shipments/s/location-outbound-forces';
   const resolutionPath = '/shipments/s/location-outbound-force-resolutions';

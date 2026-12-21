@@ -1,4 +1,5 @@
 import { inArray } from 'drizzle-orm';
+import { REJECTED_BY_SYSTEM } from '../core/services/operation-key-guard';
 import { DbTx, wmsTables } from '../schema/inventory.schema';
 
 /**
@@ -39,7 +40,10 @@ export async function operationVerdicts(
   const verdicts = new Map<string, OperationVerdict>();
   if (!keys.length) return verdicts;
   const abandoned = await trx
-    .select({ key: wmsTables.abandonedOperationKeys.operationKey })
+    .select({
+      key: wmsTables.abandonedOperationKeys.operationKey,
+      by: wmsTables.abandonedOperationKeys.abandonedBy,
+    })
     .from(wmsTables.abandonedOperationKeys)
     .where(inArray(wmsTables.abandonedOperationKeys.operationKey, keys));
   const commands = await trx
@@ -69,7 +73,10 @@ export async function operationVerdicts(
           : 'in_progress',
     );
   for (const r of requests) if (!found.has(r.key)) found.set(r.key, r.response === null ? 'in_progress' : 'applied');
-  for (const a of abandoned) found.set(a.key, 'abandoned');
+  for (const a of abandoned) {
+    if (a.by !== REJECTED_BY_SYSTEM) found.set(a.key, 'abandoned');
+    else if (!found.has(a.key)) found.set(a.key, 'rejected');
+  }
 
   for (const input of inputs) {
     const verdict = found.get(input.operationKey);

@@ -7,6 +7,7 @@ import {
   errorMessage,
   STOCK_ADJUST_PERMISSION_MESSAGE,
 } from '../../core/data/errorMessage';
+import { ApiError } from '../../core/data/httpClient';
 import { isStationDevice } from '../../app/station';
 import { Button } from '../../core/design/Button';
 import { ScreenHeader } from '../../core/design/ScreenHeader';
@@ -93,7 +94,7 @@ function AdjustStockScreenContent({
     }
   }, [isManufacture, initialLocationId, stock.data, locationId]);
 
-  // 실패 시엔 재시도를 위해 같은 키를 유지하고, 성공 후에만 새로 발급한다.
+  // 결과를 모르면 재시도를 위해 같은 키를 유지하고, 성공했거나 거절이 확정되면 새로 발급한다.
   // findEventIdByIdempotencyKey 가 sku·location·delta 와 무관하게 키만으로
   // 전역 중복제거를 하므로, 같은 마운트에서의 다음 제출이 이전 성공 키를
   // 재사용하면 백엔드가 조용히 no-op 한다 — 화면은 성공을 보여주는데 재고는
@@ -492,8 +493,11 @@ function AdjustStockScreenContent({
               summary: `${submittedResult.productName} ${delta > 0 ? '+' : ''}${delta}개`,
             },
             {
+              onError: (error) => {
+                if (error instanceof ApiError && error.outcome === 'rejected')
+                  setIdempotencyKey(crypto.randomUUID());
+              },
               onSuccess: () => {
-                // 성공했을 때만 회전한다 — 실패 후 재시도는 같은 키를 재사용해야 한다.
                 setIdempotencyKey(crypto.randomUUID());
 
                 if (isManufacture) {

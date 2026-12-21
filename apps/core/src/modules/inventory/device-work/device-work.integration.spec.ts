@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import * as postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { eq, inArray } from 'drizzle-orm';
+import { BadRequestException } from '@nestjs/common';
 import { wmsSchema, wmsTables } from '../schema/inventory.schema';
 import { makeDbService } from '../../fulfillment/services/__support__/logistics-wiring';
 import { InventoryIdempotencyService } from '../core/services/inventory-idempotency.service';
@@ -213,6 +214,63 @@ describeIfDb('기기 확인할 일 — 보고·판정·버림 잠금', () => {
     );
     await manager.resolve('m', old, 'dismiss');
     await expect(applyInventory(old)).rejects.toBeInstanceOf(OperationAbandonedError);
+  });
+
+  it('서버가 거절한 키는 버림이 아니라 거절로 판정하고, 관리자는 목록에서 빼기만 한다', async () => {
+    const [refused, abandoned] = [newKey(), newKey()];
+    const refuse = (key: string) =>
+      idempotency.withIdempotency(
+        'inbound.simple.v2',
+        key,
+        { key },
+        () => Promise.reject(new BadRequestException('거절')),
+        undefined,
+        { rememberRejection: true },
+      );
+
+    await expect(refuse(refused)).rejects.toThrow('거절');
+
+    const { decided } = await manager.report(
+      'worker-1',
+      randomUUID(),
+      report([reported(refused), reported(abandoned)]),
+    );
+
+    expect(decided).toEqual([refused]);
+    expect(await verdictOf(refused)).toBe('rejected');
+    await expect(manager.resolve('m', refused, 'abandon')).rejects.toBeInstanceOf(DeviceWorkVerdictChangedError);
+    await expect(manager.resolve('m', refused, 'dismiss')).resolves.toMatchObject({ resolution: 'dismissed' });
+
+    await manager.resolve('m', abandoned, 'abandon');
+    await expect(refuse(abandoned)).rejects.toThrow('관리자가 버린 작업이에요. 필요하면 새로 해 주세요.');
+  });
+
+  it('거절과 관리자 버리기가 동시에 와도 한 기록만 남고 반영되지 않는다', async () => {
+    for (let i = 0; i < 15; i++) {
+      const key = newKey();
+
+      await manager.report('worker-1', randomUUID(), report([reported(key)]));
+
+      const [request, abandon] = await Promise.allSettled([
+        idempotency.withIdempotency(
+          'inbound.simple.v2',
+          key,
+          { key },
+          () => Promise.reject(new BadRequestException('거절')),
+          undefined,
+          { rememberRejection: true },
+        ),
+        manager.resolve('m', key, 'abandon'),
+      ]);
+      const [locked] = await db
+        .select()
+        .from(wmsTables.abandonedOperationKeys)
+        .where(eq(wmsTables.abandonedOperationKeys.operationKey, key));
+
+      expect(request.status).toBe('rejected');
+      expect(locked.abandonedBy).toBe(abandon.status === 'fulfilled' ? 'm' : 'system:rejected');
+      await expect(applyInventory(key)).rejects.toBeInstanceOf(OperationAbandonedError);
+    }
   });
 
   it('버리는 사이 기기의 같은 키 요청이 먼저 반영되면 버리기가 거절된다', async () => {

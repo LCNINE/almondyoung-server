@@ -30,6 +30,7 @@ import {
   ADJUST_REASONS,
   adjustReasonText,
   isQuantityText,
+  keyRejected,
   maybeApplied,
   MEMO_MAX,
   onHandRows,
@@ -263,6 +264,8 @@ export function AdjustDialog({
               sent.current.set(sku.skuId, { target, body });
             } else {
               sent.current.delete(sku.skuId);
+
+              if (keyRejected(err)) retry.done(body);
             }
 
             throw err;

@@ -6,6 +6,7 @@ import { renderHook } from '@testing-library/react';
 import { CustomError } from '@/lib/api/customError';
 import {
   adjustReasonText,
+  keyRejected,
   maybeApplied,
   NOT_A_QUANTITY,
   pickAdjustLocation,
@@ -90,6 +91,11 @@ it('재고가 바뀐 거절과 화면 문구는 그대로 보여 준다', () => 
   expect(stockErrorText(failure(409, { code: 'BATCH_CONTROLLED_STOCK' }))).toBe(
     '출고 작업에 잡혀 있는 수량은 줄일 수 없어요'
   );
+  expect(
+    stockErrorText(failure(409, { code: 'INBOUND_ORIGIN_STOCK_INCONSISTENT' }))
+  ).toBe(
+    '입고 대기·출고 작업 수량이 현재재고와 맞지 않아요. 관리자에게 문의해 주세요'
+  );
   expect(stockErrorText(new StockError('문구'))).toBe('문구');
 });
 
@@ -117,6 +123,43 @@ it('응답을 못 받았으면 반영됐을 수 있다고 본다', () => {
   expect(
     maybeApplied(failure(409, { code: 'STOCK_QUANTITY_CHANGED' }), true)
   ).toBe(false);
+});
+
+it.each([
+  'STOCK_QUANTITY_CHANGED',
+  'OPERATION_ABANDONED',
+  'BATCH_CONTROLLED_STOCK',
+  'INBOUND_ORIGIN_STOCK_PROTECTED',
+  'INBOUND_ORIGIN_STOCK_INCONSISTENT',
+])('%s 는 결과를 모르던 요청이어도 반영되지 않은 것이 확정이다', (code) => {
+  expect(maybeApplied(failure(409, { code }), true)).toBe(false);
+  expect(keyRejected(failure(409, { code }))).toBe(true);
+});
+
+it.each([
+  undefined,
+  'CONFLICT',
+  'Conflict',
+  'OPERATION_IN_PROGRESS',
+  'OPERATION_PAYLOAD_MISMATCH',
+  'STOCK_ALLOCATION_BUSY',
+  'DEADLOCK_RETRY',
+])('409 %s 는 미확정을 지키고 첫 요청이어도 키를 버리지 않는다', (code) => {
+  expect(maybeApplied(failure(409, { code }), true)).toBe(true);
+  expect(maybeApplied(failure(409, { code }), false)).toBe(false);
+  expect(keyRejected(failure(409, { code }))).toBe(false);
+});
+
+it('서버가 기억하는 거절이면 키를 버리고 나머지는 지킨다', () => {
+  for (const status of [400, 404, 422]) {
+    expect(keyRejected(failure(status))).toBe(true);
+  }
+
+  for (const status of [401, 403, 408, 429, 500]) {
+    expect(keyRejected(failure(status))).toBe(false);
+  }
+
+  expect(keyRejected(new StockError('보내지 않음'))).toBe(false);
 });
 
 it('바코드마다 정해진 포장단위만큼 센다', () => {
