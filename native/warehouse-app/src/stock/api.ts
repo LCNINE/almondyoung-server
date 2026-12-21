@@ -188,6 +188,26 @@ export function useUpdateSku() {
   });
 }
 
+export function useSetRestockDate() {
+  const api = useApiClient();
+
+  return useMutation({
+    mutationFn: (input: {
+      variantId: string;
+      restockDate: string | null;
+      restockApproximate: boolean;
+    }) =>
+      api.request({
+        method: 'PUT',
+        path: `/matchings/variants/${encodeURIComponent(input.variantId)}/stock-policy`,
+        body: {
+          restockDate: input.restockDate,
+          restockApproximate: input.restockApproximate,
+        },
+      }),
+  });
+}
+
 export function useDeleteSku() {
   const api = useApiClient();
 

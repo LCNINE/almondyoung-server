@@ -31,6 +31,7 @@ import { OptionHistoryDialog } from './OptionHistoryDialog';
 import { LabelSettingWindow, PrintDialog } from './PrintDialog';
 import type { PrintRaw } from '../core/hardware/print/labelPrinter';
 import { Pager } from '../core/design/Pager';
+import { RestockDialog } from './RestockDialog';
 import { StockLayout } from './StockLayout';
 import { Chevron, Menu, type MenuItem } from './StockMenus';
 import { StockRows } from './StockRows';
@@ -188,6 +189,7 @@ export type StockDialog =
   | { kind: 'adjust'; group: StockGroup }
   | { kind: 'history'; group: StockGroup; sku: StockSku }
   | { kind: 'print' }
+  | { kind: 'restock' }
   | { kind: 'label-setting' }
   | { kind: 'batch'; title: string; doneText: string; result: BatchResult }
   | { kind: 'confirm'; title: string; text: string; run(): void };
@@ -507,6 +509,7 @@ export function StockListPage({
   };
 
   const productRuns: Record<string, () => void> = {
+    '입고예정일 설정': () => setDialog({ kind: 'restock' }),
     '상품 삭제': deleteProducts,
   };
   const productItems: MenuItem[] = PRODUCT_ACTIONS.map((name) => ({
@@ -1046,6 +1049,20 @@ export function StockListPage({
           onDone={(text) => {
             setDialog(null);
             setMsg(text);
+          }}
+        />
+      )}
+      {dialog?.kind === 'restock' && (
+        <RestockDialog
+          targets={targets}
+          onClose={() => setDialog(null)}
+          onDone={(result) => {
+            setDialog(null);
+            void runBatch(
+              '입고예정일 설정',
+              async () => result,
+              (r) => `${r.done}개 저장했어요`
+            );
           }}
         />
       )}
