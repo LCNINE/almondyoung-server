@@ -77,8 +77,10 @@ export function ExportMenu({
 
       const allowed = mine.permissions.has('inventory.cost.read');
 
-      if (!allowed) {
-        queryClient.setQueryData(authQueryKeys.myPermissions(), mine);
+      if (!allowed && alive.current) {
+        void queryClient.invalidateQueries({
+          queryKey: authQueryKeys.myPermissions(),
+        });
       }
 
       return allowed;

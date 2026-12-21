@@ -1,13 +1,20 @@
 /**
  * @jest-environment jsdom
  */
-import { act, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { toast } from 'sonner';
 import { userApi } from '@/lib/api/domains/users';
 import { authQueryKeys } from '@/lib/services/auth';
+import { useMyPermissions } from '@/lib/services/auth/queries';
 import type { MyPermissions } from '@/lib/auth/my-permissions';
 import { stocksClient } from '@/lib/api/domains/inventory/stocks.client';
 import type { StockSummaryByGroupResponseDto } from '@/lib/types/dto/inventory';
@@ -389,6 +396,13 @@ describe('ExportMenu 저장 직전 권한', () => {
     await openMenu();
     await userEvent.click(screen.getByRole('menuitem', { name }));
   };
+  const watchPermissions = () => {
+    client.setQueryData(
+      authQueryKeys.myPermissions(),
+      permissions(['inventory.cost.read'])
+    );
+    renderHook(() => useMyPermissions(), { wrapper: Providers });
+  };
 
   it('선택 파일에 원가가 들어가면 저장 직전에 권한을 다시 읽어 원가를 넣는다', async () => {
     renderMenu(pickedWithCost);
@@ -470,17 +484,44 @@ describe('ExportMenu 저장 직전 권한', () => {
     expect(keys()).not.toContain('원가');
   });
 
-  it('권한 없음으로 읽히면 화면의 권한 캐시도 따라간다', async () => {
-    mine.mockResolvedValue(permissions([]));
+  it('권한 없음으로 읽히면 화면의 권한을 다시 읽고 저장은 기다리지 않는다', async () => {
+    mine
+      .mockResolvedValueOnce(permissions([]))
+      .mockImplementation(() => new Promise(() => undefined));
+    watchPermissions();
     renderMenu(pickedWithCost);
     await choose('선택항목 다운로드');
 
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
-    expect(
-      client
-        .getQueryData<MyPermissions>(authQueryKeys.myPermissions())
-        ?.permissions.has('inventory.cost.read')
-    ).toBe(false);
+    expect(mine).toHaveBeenCalledTimes(2);
+    expect(keys()).not.toContain('원가');
+    expect(keys()).not.toContain('재고금액');
+  });
+
+  it('화면을 떠난 뒤 온 권한 없음 응답은 최신 권한을 건드리지 않는다', async () => {
+    let release: (value: MyPermissions) => void = () => undefined;
+
+    mine.mockImplementation(() => new Promise((done) => (release = done)));
+    watchPermissions();
+
+    const view = renderMenu(pickedWithCost);
+
+    await choose('선택항목 다운로드');
+    view.unmount();
+
+    const latest = {
+      ...permissions(['inventory.cost.read']),
+      version: 'v2',
+    };
+
+    act(() => {
+      client.setQueryData(authQueryKeys.myPermissions(), latest);
+    });
+    await act(async () => release(permissions([])));
+
+    expect(client.getQueryData(authQueryKeys.myPermissions())).toEqual(latest);
+    expect(mine).toHaveBeenCalledTimes(1);
+    expect(save).not.toHaveBeenCalled();
   });
 
   it('응답이 안 오면 5초 뒤 원가 없이 한 번 저장하고 버튼이 다시 켜진다', async () => {
