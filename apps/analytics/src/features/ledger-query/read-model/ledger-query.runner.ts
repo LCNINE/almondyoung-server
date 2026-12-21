@@ -158,6 +158,12 @@ export class LedgerQueryRunner implements OnModuleDestroy {
     };
   }
 
+  /** 명세를 한 줄만 돌려 본다. 결과는 버린다 — 오류는 run 과 같은 번역을 탄다(틀린 식·무거움은 400). */
+  async check(spec: LedgerSpec, options: { source?: string } = {}): Promise<void> {
+    const { text, params } = compileLedgerQuery(spec, { today: todayInSeoul(), zoom: 'y', bin: null, limit: 1, source: options.source });
+    await this.queued(text, params);
+  }
+
   async list(spec: LedgerSpec, options: { bin: number | string | null; source?: string }): Promise<{ columns: string[]; rows: Scalar[][] }> {
     const { text, params } = compileLedgerList(spec, { today: todayInSeoul(), bin: options.bin, limit: LEDGER_LIST_LIMIT, source: options.source });
     const columns = spec.grid?.columns ?? [];

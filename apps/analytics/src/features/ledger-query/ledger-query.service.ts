@@ -4,6 +4,7 @@ import { parseLedgerSpec } from './domain/ledger-spec';
 import type { LedgerZoom } from './domain/ledger-sql';
 import { LEDGER_EXAMPLES } from './domain/ledger-examples';
 import { ledgerGrammar, type LedgerGrammar } from './domain/ledger-grammar';
+import { LedgerQuestionManager, type LedgerQuestionOutcome, type LedgerRecordInput } from './ledger-question.manager';
 import { LedgerQueryRunner, type LedgerCell, type LedgerMatched, type LedgerResult, type Scalar } from './read-model/ledger-query.runner';
 
 export type LedgerRunInput = { spec: unknown; zoom?: LedgerZoom; bin?: unknown };
@@ -27,7 +28,15 @@ function binOf(value: unknown): number | string | null {
 /** 고객 장부 질의. 명세를 검증해 실행기에 넘긴다 — 줄 원본은 밖에서 정할 수 없다. */
 @Injectable()
 export class LedgerQueryService {
-  constructor(private readonly runner: LedgerQueryRunner) {}
+  constructor(
+    private readonly runner: LedgerQueryRunner,
+    private readonly questions: LedgerQuestionManager,
+  ) {}
+
+  /** AI 가 쓴 답을 시험 실행해 판정하고 질문 기록에 적는다. */
+  async record(input: LedgerRecordInput): Promise<LedgerQuestionOutcome> {
+    return this.questions.record(input);
+  }
 
   async run(input: LedgerRunInput): Promise<LedgerResult> {
     return this.runner.run(parseLedgerSpec(input.spec), { zoom: input.zoom ?? 'm', bin: binOf(input.bin) });

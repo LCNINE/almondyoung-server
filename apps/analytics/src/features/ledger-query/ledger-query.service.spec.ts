@@ -1,5 +1,6 @@
 import { BadRequestError } from '@app/shared';
 import { LedgerQueryService } from './ledger-query.service';
+import type { LedgerQuestionManager } from './ledger-question.manager';
 import type { LedgerQueryRunner } from './read-model/ledger-query.runner';
 
 const goodSpec = { entity: 'customer', values: [{ name: 'total', expr: 'sum(amount)' }], shape: 'number' };
@@ -9,7 +10,8 @@ describe('LedgerQueryService', () => {
   const list = jest.fn().mockResolvedValue({ columns: ['customer_key'], rows: [] });
   const matched = jest.fn().mockResolvedValue({ count: 0, names: [] });
   const cell = jest.fn().mockResolvedValue({ count: 0, amount: 0, items: [] });
-  const service = new LedgerQueryService({ run, list, matched, cell } as unknown as LedgerQueryRunner);
+  const record = jest.fn().mockResolvedValue({ id: 'id-1', status: 'ok' });
+  const service = new LedgerQueryService({ run, list, matched, cell } as unknown as LedgerQueryRunner, { record } as unknown as LedgerQuestionManager);
 
   beforeEach(() => {
     run.mockClear();
@@ -59,5 +61,11 @@ describe('LedgerQueryService', () => {
     expect(run.mock.calls[0][1]).toEqual({ zoom: 'm', bin: null });
     await service.list({ spec: goodSpec, bin: '2024', source: 'fact_customer_orders' } as never);
     expect(list).toHaveBeenCalledWith(expect.anything(), { bin: '2024' });
+  });
+
+  it('질문 기록은 판정자에게 그대로 넘긴다', async () => {
+    const input = { userId: 'user-1', question: '고객 수', spec: goodSpec, model: 'm-1' };
+    expect(await service.record(input)).toEqual({ id: 'id-1', status: 'ok' });
+    expect(record).toHaveBeenCalledWith(input);
   });
 });
