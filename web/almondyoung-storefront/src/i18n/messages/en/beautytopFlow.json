@@ -13,14 +13,17 @@
     "changeShop": "Change shop",
     "maskedRank": "Hidden rank",
     "rankedAt": "Ranks counted on {month}/{day}",
-    "toArea": "Back to neighborhood news"
+    "toArea": "Back to neighborhood news",
+    "beta": "Beta"
   },
   "main": {
     "title": "What is your<br></br>shop called?",
     "sub": "We'll show where you rank in your area right away.",
     "label": "Shop name",
     "tooShort": "Enter at least two characters",
-    "next": "Next"
+    "next": "Next",
+    "noShop": "Don't have a shop yet?",
+    "noShopSub": "Start by looking at the neighborhood"
   },
   "search": {
     "query": "Results for <b>{q}</b>",
