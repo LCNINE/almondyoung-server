@@ -68,6 +68,8 @@ def main() -> None:
     ap.add_argument('--vault', required=True)
     ap.add_argument('--codes', required=True)
     args = ap.parse_args()
+    if not os.path.isfile(args.codes):
+        sys.exit(f'지울 코드 파일이 없다: {args.codes}')
     try:
         rows = read_forget_list(args.codes)
         vault = vault_mod.Vault.open(args.vault, os.environ.get('LEDGER_PASSPHRASE') or getpass('대응표 암호: '))

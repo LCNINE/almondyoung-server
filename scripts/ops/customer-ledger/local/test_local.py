@@ -295,6 +295,13 @@ class ForgetTest(unittest.TestCase):
         self.assertEqual(removed, 1)
         self.assertEqual((len(v), v.forgotten_count()), (1, 3))
 
+    def test_main_exits_with_one_line_when_codes_file_is_missing(self):
+        missing = os.path.join(self.dir.name, 'none.csv')
+        with mock.patch('sys.argv', ['forget.py', '--vault', os.path.join(self.dir.name, 'vault.bin'), '--codes', missing]), \
+                self.assertRaises(SystemExit) as caught:
+            forget.main()
+        self.assertEqual(caught.exception.code, f'지울 코드 파일이 없다: {missing}')
+
     def test_main_forgets_and_saves(self):
         vault_path = os.path.join(self.dir.name, 'vault.bin')
         v = vault.Vault.create(vault_path, 'pw')
