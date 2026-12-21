@@ -85,7 +85,11 @@ export function RestockDialog({
     <StockWindow
       title="입고예정일 설정"
       size="w1"
-      onClose={onClose}
+      onClose={() => {
+        if (!busy) {
+          onClose();
+        }
+      }}
       footer={
         <>
           <button
@@ -104,7 +108,12 @@ export function RestockDialog({
           >
             날짜 지우기
           </button>
-          <button type="button" className="btn" onClick={onClose}>
+          <button
+            type="button"
+            className="btn"
+            disabled={busy}
+            onClick={onClose}
+          >
             닫기
           </button>
         </>

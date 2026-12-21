@@ -18,10 +18,14 @@ const three = group({
 });
 
 const reply =
-  (data: StockGroup[] = [three]) =>
+  (data: StockGroup[] = [three], hold?: Promise<unknown>) =>
   (call: Call) => {
     if (call.path.startsWith('/inventory/stocks/summary/by-group')) {
       return page(data);
+    }
+
+    if (hold && call.method === 'PUT') {
+      return hold.then(() => ({}));
     }
 
     return {};
@@ -32,8 +36,8 @@ const policyPuts = (calls: Call[]) =>
     (c) => c.method === 'PUT' && c.path.startsWith('/matchings/variants/')
   );
 
-async function openRestock(menuIndex = 0) {
-  const view = renderStock(reply());
+async function openRestock(menuIndex = 0, hold?: Promise<unknown>) {
+  const view = renderStock(reply([three], hold));
   await screen.findByText('화이트');
 
   fireEvent.click(
@@ -107,5 +111,31 @@ describe('입고예정일 설정', () => {
 
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(policyPuts(calls)).toHaveLength(0);
+  });
+
+  it('저장하는 동안에는 닫기와 Esc 로 창을 닫지 않는다', async () => {
+    let release = () => {};
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { calls } = await openRestock(0, hold);
+
+    const box = await screen.findByRole('dialog', { name: '입고예정일 설정' });
+    fireEvent.change(within(box).getByLabelText('입고예정일'), {
+      target: { value: '2027-01-15' },
+    });
+    fireEvent.click(within(box).getByRole('button', { name: '저장' }));
+
+    await waitFor(() => expect(policyPuts(calls)).toHaveLength(1));
+
+    const close = within(box).getByRole('button', { name: '닫기' });
+    expect(close).toBeDisabled();
+    fireEvent.click(close);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(within(box).getByLabelText('입고예정일')).toBeInTheDocument();
+
+    release();
+
+    await screen.findByText('2개 저장했어요');
   });
 });
