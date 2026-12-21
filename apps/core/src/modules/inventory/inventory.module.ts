@@ -12,6 +12,7 @@ import { SharedModule } from './shared/shared.module';
 import { WarehouseModule } from './warehouse/warehouse.module';
 import { DeliveryProfileModule } from './delivery-profile/delivery-profile.module';
 import { InventoryLabelsModule } from './labels/inventory-labels.module';
+import { LabelQueueModule } from './label-queue/label-queue.module';
 import { SkuFieldCaptureModule } from './sku-field-capture/sku-field-capture.module';
 import { SkuGroupModule } from './sku-group/sku-group.module';
 import { StockProjectionModule } from './stock-projection/stock-projection.module';
@@ -36,6 +37,7 @@ import { Sku3dWorkshopModule } from './sku-3d-workshop/sku-3d-workshop.module';
     DeliveryProfileModule,
     SkuFieldCaptureModule,
     InventoryLabelsModule,
+    LabelQueueModule,
     Sku3dModelsModule,
     Sku3dWorkshopModule,
     SkuGroupModule,

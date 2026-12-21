@@ -1443,6 +1443,13 @@
       "when": 1797820515837,
       "tag": "20261221023515_add-stock-events-warehouse-time-indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 205,
+      "version": "7",
+      "when": 1797829864399,
+      "tag": "20261221051104_add-label-queue-lines",
+      "breakpoints": true
     }
   ]
 }
