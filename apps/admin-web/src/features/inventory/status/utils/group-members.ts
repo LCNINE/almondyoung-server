@@ -35,45 +35,39 @@ async function readMembers(groupId: string) {
   }
 }
 
-export function useLoadGroupOptions() {
-  const queryClient = useQueryClient();
+const loadOptions = (groups: StockSummaryGroupDto[]): Promise<GroupOptions[]> =>
+  Promise.all(
+    groups.map(async (group) => {
+      const { groupId, skus } = group;
 
-  const load = (groups: StockSummaryGroupDto[]): Promise<GroupOptions[]> =>
-    Promise.all(
-      groups.map(async (group) => {
-        const { groupId, skus } = group;
-
-        if (!groupId) {
-          return {
-            group,
-            options: skus.map(({ skuId, skuName }) => ({ skuId, skuName })),
-          };
-        }
-
-        const { members } = await queryClient.fetchQuery({
-          queryKey: inventoryQueryKeys.skuGroupMembers(groupId),
-          queryFn: () => readMembers(groupId),
-          staleTime: 0,
-          retry: false,
-          networkMode: 'always',
-        });
-
+      if (!groupId) {
         return {
           group,
-          options: members.map(({ id, name }) => ({
-            skuId: id,
-            skuName: name,
-          })),
+          options: skus.map(({ skuId, skuName }) => ({ skuId, skuName })),
         };
-      })
-    );
+      }
+
+      const { members } = await readMembers(groupId);
+
+      return {
+        group,
+        options: members.map(({ id, name }) => ({
+          skuId: id,
+          skuName: name,
+        })),
+      };
+    })
+  );
+
+export function useLoadGroupOptions() {
+  const queryClient = useQueryClient();
 
   return async (
     groups: StockSummaryGroupDto[],
     isExpected: (loaded: GroupOptions) => boolean
   ): Promise<GroupOptions[]> => {
     try {
-      const loaded = await load(groups);
+      const loaded = await loadOptions(groups);
       const ids = loaded.flatMap(({ options }) =>
         options.map(({ skuId }) => skuId)
       );

@@ -1,5 +1,8 @@
 import { CustomError } from '@/lib/api/customError';
-import { UNKNOWN_RESULT_MESSAGE } from '@/lib/api/transport-message';
+import {
+  REJECTED_MESSAGE,
+  UNKNOWN_RESULT_MESSAGE,
+} from '@/lib/api/transport-message';
 import { deleteReason, isGone } from './delete-reason';
 import { StockError } from './stock-write';
 
@@ -61,6 +64,15 @@ it('우리말 이유는 그대로 보이고 영어만 온 거절은 바꾼다', 
   expect(deleteReason(refused(403, 'FORBIDDEN', 'Forbidden'))).toBe(
     '지울 권한이 없어요'
   );
+  expect(
+    deleteReason(
+      new CustomError({
+        message: REJECTED_MESSAGE,
+        statusCode: 403,
+        response: '',
+      })
+    )
+  ).toBe('지울 권한이 없어요');
 });
 
 it('서버가 없다고 답한 것만 이미 지워진 것으로 본다', () => {

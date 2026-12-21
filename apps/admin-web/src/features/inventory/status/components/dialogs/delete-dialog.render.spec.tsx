@@ -12,7 +12,10 @@ import { toast } from 'sonner';
 import { CustomError } from '@/lib/api/customError';
 import { skuGroupsClient } from '@/lib/api/domains/inventory/sku-groups.client';
 import { skusClient } from '@/lib/api/domains/inventory/skus.client';
-import { UNKNOWN_RESULT_MESSAGE } from '@/lib/api/transport-message';
+import {
+  REJECTED_MESSAGE,
+  UNKNOWN_RESULT_MESSAGE,
+} from '@/lib/api/transport-message';
 import { inventoryQueryKeys } from '@/lib/services/inventory';
 import { group, sku } from '../../utils/__fixtures__/stock';
 import type { GroupOptions } from '../../utils/group-members';
@@ -277,6 +280,14 @@ it.each([
     '상품의 옵션을 읽지 못했어요. 잠시 뒤 다시 시도해 주세요',
   ],
   [refused(403, 'FORBIDDEN', 'Forbidden'), '상품의 옵션을 볼 권한이 없어요'],
+  [
+    new CustomError({
+      message: REJECTED_MESSAGE,
+      statusCode: 403,
+      response: '',
+    }),
+    '상품의 옵션을 볼 권한이 없어요',
+  ],
 ])('지우기 전에 옵션을 다시 읽지 못하면 지우지 않는다', async (err, text) => {
   members.mockRejectedValueOnce(err);
   render(ui([brush], 'product'));
@@ -284,6 +295,37 @@ it.each([
 
   expect((await screen.findByRole('alert')).textContent).toBe(text);
   expect(onClose).not.toHaveBeenCalled();
+  expect(calls).toEqual([]);
+});
+
+it('다시 누르면 앞서 끝나지 않은 조회를 쓰지 않고 모두 새로 읽는다', async () => {
+  const other: GroupOptions = {
+    group: group({ groupId: 'g-2', groupName: '거울' }),
+    options: [option('e')],
+  };
+  let finishOld = () => {};
+  members.mockRejectedValueOnce(new Error('끊김')).mockReturnValueOnce(
+    new Promise((resolve) => {
+      finishOld = () => resolve(membersOf('g-2', ['e']));
+    })
+  );
+  render(ui([brush, other], 'product'));
+  await userEvent.click(button('지우기'));
+  await screen.findByRole('alert');
+
+  members.mockImplementation(async (id) =>
+    membersOf(id, id === 'g-1' ? ['a', 'b', 'c'] : ['e', 'z'])
+  );
+  await userEvent.click(button('지우기'));
+  await act(async () => finishOld());
+
+  await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  expect(members.mock.calls.map(([id]) => id)).toEqual([
+    'g-1',
+    'g-2',
+    'g-1',
+    'g-2',
+  ]);
   expect(calls).toEqual([]);
 });
 

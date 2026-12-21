@@ -1,4 +1,5 @@
 import { parseServerError } from '@/lib/api/server-error';
+import { REJECTED_MESSAGE } from '@/lib/api/transport-message';
 import { StockError, stockErrorText } from './stock-write';
 
 const REASONS: Array<[string, string]> = [
@@ -20,7 +21,11 @@ export function isUnknown(err: unknown): boolean {
 }
 
 export const koreanMessage = (err: unknown) =>
-  err instanceof Error && /[가-힣]/.test(err.message) ? err.message : null;
+  err instanceof Error &&
+  err.message !== REJECTED_MESSAGE &&
+  /[가-힣]/.test(err.message)
+    ? err.message
+    : null;
 
 export function deleteReason(err: unknown): string {
   if (err instanceof StockError) return err.message;
