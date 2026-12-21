@@ -308,7 +308,7 @@ export function LabelQueuePage({
         return 'failed';
       }
 
-      await printLabelImages(batch.images);
+      await printLabelImages(batch.images, { waitForAfterPrint: true });
 
       const done = items.filter((i) => !skipped.has(i.line.skuId));
 

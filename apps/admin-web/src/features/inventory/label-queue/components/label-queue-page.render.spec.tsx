@@ -220,7 +220,7 @@ describe('LabelQueuePage', () => {
         { skuId: '2', copies: 3 },
       ],
     });
-    expect(print).toHaveBeenCalledWith([IMAGE]);
+    expect(print).toHaveBeenCalledWith([IMAGE], { waitForAfterPrint: true });
     expect(order).toEqual(['print', 'consume']);
     expect(api.consume).toHaveBeenCalledWith([{ id: 'a', copies: 2 }]);
     expect(

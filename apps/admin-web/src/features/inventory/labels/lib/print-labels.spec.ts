@@ -32,7 +32,10 @@ it('finishes only after the print window closes', async () => {
   });
 
   let done = false;
-  const printing = printLabelImages([IMAGE], 1000).then(() => {
+  const printing = printLabelImages([IMAGE], {
+    waitForAfterPrint: true,
+    waitMs: 1000,
+  }).then(() => {
     done = true;
   });
 
@@ -48,9 +51,9 @@ it('finishes only after the print window closes', async () => {
 it('fails when the print window never closes in time', async () => {
   onPrint(() => {});
 
-  await expect(printLabelImages([IMAGE], 50)).rejects.toThrow(
-    PRINT_WINDOW_NOT_OPENED
-  );
+  await expect(
+    printLabelImages([IMAGE], { waitForAfterPrint: true, waitMs: 50 })
+  ).rejects.toThrow(PRINT_WINDOW_NOT_OPENED);
   expect(document.querySelector('iframe')).toBeNull();
 });
 
@@ -59,7 +62,17 @@ it('fails when print() throws', async () => {
     throw new Error('blocked');
   });
 
-  await expect(printLabelImages([IMAGE], 1000)).rejects.toThrow(
-    PRINT_WINDOW_NOT_OPENED
-  );
+  await expect(
+    printLabelImages([IMAGE], { waitForAfterPrint: true, waitMs: 1000 })
+  ).rejects.toThrow(PRINT_WINDOW_NOT_OPENED);
+});
+
+it('returns right after print() when not asked to wait', async () => {
+  const printed = jest.fn();
+
+  onPrint(printed);
+
+  await printLabelImages([IMAGE]);
+
+  expect(printed).toHaveBeenCalledTimes(1);
 });
