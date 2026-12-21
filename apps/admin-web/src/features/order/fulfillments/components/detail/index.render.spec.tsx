@@ -2,6 +2,7 @@
  * @jest-environment jsdom
  */
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import type { FulfillmentOrderDetail } from '@/lib/types/dto/fulfillment';
 import { FulfillmentDetail } from './index';
 
@@ -9,17 +10,23 @@ const mockOrder = jest.fn<
   { data: FulfillmentOrderDetail; isLoading: boolean },
   [string]
 >();
+const mockCan = jest.fn<boolean, []>();
+
+beforeEach(() => {
+  mockCan.mockReturnValue(true);
+});
 
 jest.mock('@/lib/services/orders/queries', () => ({
   useFulfillmentOrder: (id: string) => mockOrder(id),
 }));
 
 jest.mock('@/hooks/use-permission', () => ({
-  usePermissionCheck: () => ({ can: () => true, canRun: () => false }),
+  usePermissionCheck: () => ({ can: mockCan, canRun: () => false }),
 }));
 
 jest.mock('@/components/auth/can', () => ({
-  Can: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  Can: ({ children }: { children: React.ReactNode }) =>
+    mockCan() ? <>{children}</> : null,
 }));
 
 jest.mock('@/lib/services/orders/line-composition', () => ({
@@ -27,7 +34,11 @@ jest.mock('@/lib/services/orders/line-composition', () => ({
 }));
 
 jest.mock('../../detail/inventory-tab', () => ({ InventoryTab: () => null }));
-jest.mock('../../detail/shipment-tab', () => ({ ShipmentTab: () => null }));
+jest.mock('../../detail/shipment-tab', () => ({
+  ShipmentTab: ({ initialShipmentId }: { initialShipmentId?: string }) => (
+    <div>선택 상자 {initialShipmentId}</div>
+  ),
+}));
 jest.mock('../../detail/history-tab', () => ({ HistoryTab: () => null }));
 jest.mock('../../detail/line-compositions', () => ({
   LineCompositions: () => null,
@@ -97,6 +108,95 @@ describe('출고주문 상세 정보 블록', () => {
     render(<FulfillmentDetail id="fo-1" />);
 
     expect(screen.getByText('이 주문 수량')).toBeTruthy();
+  });
+});
+
+describe('상자 링크의 작업 탭', () => {
+  beforeEach(() => {
+    mockOrder.mockReturnValue({ data: order(null), isLoading: false });
+  });
+
+  it('권한이 늦게 도착해도 배송 탭에서 링크의 상자를 연다', () => {
+    mockCan.mockReturnValue(false);
+    const { rerender } = render(
+      <FulfillmentDetail id="fo-1" shipmentId="ship-1" />
+    );
+
+    expect(
+      screen.getByRole('tab', { name: '재고' }).getAttribute('aria-selected')
+    ).toBe('true');
+
+    mockCan.mockReturnValue(true);
+    rerender(<FulfillmentDetail id="fo-1" shipmentId="ship-1" />);
+
+    expect(
+      screen.getByRole('tab', { name: '배송' }).getAttribute('aria-selected')
+    ).toBe('true');
+    expect(screen.getByText('선택 상자 ship-1')).toBeTruthy();
+  });
+
+  it('권한 대기 중 직접 고른 이력 탭을 권한 도착 뒤에도 유지한다', async () => {
+    mockCan.mockReturnValue(false);
+    const { rerender } = render(
+      <FulfillmentDetail id="fo-1" shipmentId="ship-1" />
+    );
+
+    await userEvent.click(screen.getByRole('tab', { name: '이력' }));
+    expect(
+      screen.getByRole('tab', { name: '이력' }).getAttribute('aria-selected')
+    ).toBe('true');
+    mockCan.mockReturnValue(true);
+    rerender(<FulfillmentDetail id="fo-1" shipmentId="ship-1" />);
+
+    expect(
+      screen.getByRole('tab', { name: '이력' }).getAttribute('aria-selected')
+    ).toBe('true');
+  });
+
+  it('상자 링크가 없는 재고 작업 주문은 재고를 열고, 상자 링크는 배송을 연다', () => {
+    const { rerender } = render(<FulfillmentDetail id="fo-1" />);
+
+    expect(
+      screen.getByRole('tab', { name: '재고' }).getAttribute('aria-selected')
+    ).toBe('true');
+
+    rerender(<FulfillmentDetail id="fo-1" shipmentId="ship-2" />);
+
+    expect(
+      screen.getByRole('tab', { name: '배송' }).getAttribute('aria-selected')
+    ).toBe('true');
+    expect(screen.getByText('선택 상자 ship-2')).toBeTruthy();
+  });
+
+  it('배송 탭에서 다른 상자 링크로 바뀌면 새 상자를 열고, 직접 고른 재고는 유지한다', async () => {
+    const { rerender } = render(
+      <FulfillmentDetail id="fo-1" shipmentId="ship-1" />
+    );
+
+    rerender(<FulfillmentDetail id="fo-1" shipmentId="ship-2" />);
+
+    expect(
+      screen.getByRole('tab', { name: '배송' }).getAttribute('aria-selected')
+    ).toBe('true');
+    expect(screen.getByText('선택 상자 ship-2')).toBeTruthy();
+
+    await userEvent.click(screen.getByRole('tab', { name: '재고' }));
+    rerender(<FulfillmentDetail id="fo-1" shipmentId="ship-2" />);
+
+    expect(
+      screen.getByRole('tab', { name: '재고' }).getAttribute('aria-selected')
+    ).toBe('true');
+  });
+
+  it('배송 권한이 없으면 숨겨진 배송 탭을 고르지 않는다', () => {
+    mockCan.mockReturnValue(false);
+
+    render(<FulfillmentDetail id="fo-1" shipmentId="ship-1" />);
+
+    expect(
+      screen.getByRole('tab', { name: '재고' }).getAttribute('aria-selected')
+    ).toBe('true');
+    expect(screen.queryByRole('tab', { name: '배송' })).toBeNull();
   });
 });
 
