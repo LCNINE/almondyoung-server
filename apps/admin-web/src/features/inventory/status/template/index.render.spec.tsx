@@ -378,6 +378,72 @@ describe('검색', () => {
     await waitFor(() => expect(load).toHaveBeenCalledTimes(1));
   });
 
+  it.each([
+    [
+      '받으면',
+      (resolve: (page: StockSummaryByGroupResponseDto) => void) =>
+        resolve(stockPage([two])),
+    ],
+    [
+      '실패하면',
+      (_resolve: unknown, reject: (err: Error) => void) =>
+        reject(new Error('끊김')),
+    ],
+  ])(
+    '조회하는 동안 검색 버튼이 검색중이고 %s 돌아온다',
+    async (_name, finish) => {
+      let end = () => {};
+      load.mockImplementationOnce(
+        () =>
+          new Promise((resolve, reject) => {
+            end = () => finish(resolve, reject);
+          })
+      );
+      open();
+
+      const button = await screen.findByRole('button', { name: '검색중...' });
+      expect(button).toHaveProperty('disabled', true);
+      expect(button.getAttribute('aria-busy')).toBe('true');
+      expect(screen.getByRole('button', { name: '초기화' })).toHaveProperty(
+        'disabled',
+        false
+      );
+
+      await act(async () => end());
+
+      const back = await screen.findByRole('button', { name: '검색' });
+      expect(back).toHaveProperty('disabled', false);
+      expect(back.getAttribute('aria-busy')).toBe('false');
+    }
+  );
+
+  it('조회 중 Enter 는 또 부르지 않고 친 글자를 남겨 끝난 뒤 검색할 수 있다', async () => {
+    open();
+    await screen.findByText('필튜브');
+    let end = () => {};
+    load.mockClear();
+    load.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          end = () => resolve(stockPage([two]));
+        })
+    );
+    await press('검색');
+    await screen.findByRole('button', { name: '검색중...' });
+
+    await userEvent.type(field('검색어'), '브러쉬{Enter}');
+    expect(load).toHaveBeenCalledTimes(1);
+
+    await act(async () => end());
+    await screen.findByRole('button', { name: '검색' });
+    expect(field('검색어').value).toBe('브러쉬');
+    expect(load).toHaveBeenCalledTimes(1);
+
+    await userEvent.type(field('검색어'), '{Enter}');
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+    expect(lastQuery()?.search).toBe('브러쉬');
+  });
+
   it('표기 방식은 바로 부르고 1쪽으로 가며 치던 검색어는 남긴다', async () => {
     open(`?warehouseId=${W2}&page=3`);
     await screen.findByText('필튜브');

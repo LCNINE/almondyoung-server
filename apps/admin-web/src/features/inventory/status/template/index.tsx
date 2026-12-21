@@ -51,6 +51,7 @@ export default function InventoryStatusTemplate() {
     warehouses,
     data,
     settled,
+    searching,
     error,
     lastPage,
   } = useStockList();
@@ -110,7 +111,7 @@ export default function InventoryStatusTemplate() {
       <Header title="재고 현황" />
 
       <div className="px-3 pb-3.5">
-        <FilterBox state={state} onApply={apply} />
+        <FilterBox state={state} searching={searching} onApply={apply} />
 
         <StockToolbar
           total={data?.total}
