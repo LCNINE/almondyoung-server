@@ -9,6 +9,7 @@ import { CustomError } from '@/lib/api/customError';
 import { skuGroupsClient } from '@/lib/api/domains/inventory/sku-groups.client';
 import { skusClient } from '@/lib/api/domains/inventory/skus.client';
 import { UNKNOWN_RESULT_MESSAGE } from '@/lib/api/transport-message';
+import type { SkuResponseDto } from '@/lib/types/dto/inventory';
 import { group, sku, skuDetail } from '../../utils/__fixtures__/stock';
 import { StockLinkDialog } from './stock-link-dialog';
 
@@ -29,6 +30,7 @@ jest.mock('@/hooks/use-permission', () => ({
 }));
 
 const update = jest.mocked(skusClient.updateSku);
+const read = jest.mocked(skusClient.getSku);
 const members = jest.mocked(skuGroupsClient.getSkuGroupMembers);
 const onClose = jest.fn();
 const onResult = jest.fn();
@@ -36,7 +38,18 @@ const onResult = jest.fn();
 const white = sku({ skuId: 'sku-1', skuName: '화이트' });
 const black = sku({ skuId: 'sku-2', skuName: '블랙' });
 
+let server: Map<string, SkuResponseDto>;
+
+const setServer = (id: string, over: Partial<SkuResponseDto>) =>
+  server.set(id, skuDetail({ ...server.get(id), ...over }));
+
 function open(skus = [white, black], all = skus) {
+  for (const { skuId, skuName, stockType } of all) {
+    if (!server.has(skuId)) {
+      server.set(skuId, skuDetail({ id: skuId, name: skuName, stockType }));
+    }
+  }
+
   members.mockResolvedValue({
     groupId: 'g-1',
     groupName: '브러쉬',
@@ -73,6 +86,16 @@ beforeEach(() => {
   jest.resetAllMocks();
   mockAllowed = true;
   update.mockResolvedValue(skuDetail());
+  server = new Map();
+  read.mockImplementation(async (id) => {
+    const found = server.get(id);
+
+    if (!found) {
+      throw new CustomError({ message: 'SKU not found', statusCode: 404 });
+    }
+
+    return found;
+  });
 });
 
 afterEach(cleanup);
@@ -184,20 +207,13 @@ it('거절되거나 응답을 못 받아도 나머지를 끝까지 하고 성공
 });
 
 it('목록에서 가려진 옵션도 읽어 함께 바꾼다', async () => {
-  jest
-    .mocked(skusClient.getSku)
-    .mockResolvedValue(
-      skuDetail({ id: 'sku-2', name: '블랙', stockType: 'infinite' })
-    );
-  open([white], [white, black]);
+  open([white], [white, { ...black, stockType: 'infinite' }]);
   await loaded();
 
   expect(screen.getByText('옵션 2개')).toBeTruthy();
   expect(
     screen.getByText('목록에 안 보이는 옵션 1개도 함께 바뀌어요')
   ).toBeTruthy();
-  expect(skusClient.getSku).toHaveBeenCalledTimes(1);
-  expect(skusClient.getSku).toHaveBeenCalledWith('sku-2');
   expect(on().checked).toBe(false);
 
   await userEvent.click(on());
@@ -205,6 +221,80 @@ it('목록에서 가려진 옵션도 읽어 함께 바꾼다', async () => {
 
   await waitFor(() => expect(onResult).toHaveBeenCalled());
   expect(update.mock.calls.map(([id]) => id)).toEqual(['sku-1', 'sku-2']);
+});
+
+it('목록이 옛 값이어도 서버의 지금 값으로 고르고 직배송을 가린다', async () => {
+  setServer('sku-1', { id: 'sku-1', name: '화이트', stockType: 'infinite' });
+  setServer('sku-2', { id: 'sku-2', name: '블랙', stockType: 'drop_shipped' });
+  open();
+  await loaded();
+
+  expect([on().checked, off().checked]).toEqual([false, true]);
+  expect(screen.getByText('직배송·위탁 옵션 1개는 바꾸지 않아요')).toBeTruthy();
+});
+
+it('보내기 직전에 다시 읽어 직배송이 됐으면 건너뛰고 못 읽으면 보내지 않는다', async () => {
+  open([white, black, sku({ skuId: 'sku-3', skuName: '핑크' })]);
+  await loaded();
+  setServer('sku-1', { stockType: 'drop_shipped' });
+  server.delete('sku-2');
+  await userEvent.click(off());
+  await save();
+
+  await waitFor(() =>
+    expect(onResult).toHaveBeenCalledWith({
+      done: 1,
+      failed: [
+        {
+          name: '브러쉬 · 블랙',
+          reason: '지워진 옵션이에요. 목록을 새로 불러와 주세요',
+        },
+      ],
+      skipped: [
+        {
+          name: '브러쉬 · 화이트',
+          reason: '직배송·위탁 옵션은 바꾸지 않았어요',
+        },
+      ],
+    })
+  );
+  expect(update.mock.calls).toEqual([['sku-3', { stockType: 'infinite' }]]);
+});
+
+it('응답이 끊겨 못 읽은 옵션은 바꾸지 않았다고 적는다', async () => {
+  open();
+  await loaded();
+  read.mockRejectedValueOnce(new Error('끊김'));
+  await save();
+
+  await waitFor(() =>
+    expect(onResult).toHaveBeenCalledWith({
+      done: 1,
+      failed: [
+        {
+          name: '브러쉬 · 화이트',
+          reason: '옵션 정보를 읽지 못해 바꾸지 않았어요',
+        },
+      ],
+      skipped: [],
+    })
+  );
+  expect(update.mock.calls.map(([id]) => id)).toEqual(['sku-2']);
+});
+
+it('읽는 사이 창이 사라지면 보내지 않는다', async () => {
+  const { unmount } = open([white]);
+  await loaded();
+  let finish = () => {};
+  read.mockReturnValueOnce(
+    new Promise((resolve) => (finish = () => resolve(skuDetail())))
+  );
+  await save();
+  unmount();
+  await act(async () => finish());
+
+  await waitFor(() => expect(toast.error).toHaveBeenCalled());
+  expect(update).not.toHaveBeenCalled();
 });
 
 it('옵션을 못 읽으면 저장하지 못하고 다시 읽을 수 있다', async () => {
@@ -239,6 +329,7 @@ it('저장하는 동안 두 번 누르거나 닫을 수 없고, 창이 사라지
   const { unmount } = open();
   await loaded();
   await userEvent.dblClick(button('저장'));
+  await waitFor(() => expect(update).toHaveBeenCalled());
 
   expect(button('닫기').disabled).toBe(true);
   await userEvent.keyboard('{Escape}');
@@ -250,7 +341,7 @@ it('저장하는 동안 두 번 누르거나 닫을 수 없고, 창이 사라지
 
   await waitFor(() =>
     expect(toast.error).toHaveBeenCalledWith(
-      '부천 물류창고 브러쉬 재고연동: 1개 바꿨어요. 브러쉬 · 블랙: 창이 닫혀 저장하지 않았어요'
+      '부천 물류창고 브러쉬 재고연동: 1개 완료. 브러쉬 · 블랙: 창이 닫혀 저장하지 않았어요'
     )
   );
   expect(update).toHaveBeenCalledTimes(1);

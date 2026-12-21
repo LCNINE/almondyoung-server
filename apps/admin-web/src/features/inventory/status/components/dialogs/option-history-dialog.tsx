@@ -100,14 +100,16 @@ export function OptionHistoryDialog({
   const barcode = barcodes.find((row) => row.isPrimary) ?? barcodes[0];
   const orders = unshipped.data?.items ?? [];
   const onHand = history.data?.onHand ?? null;
-  const stock = onHand ?? sku.onHandQuantity;
   const moves = stockMoves(history.data?.events ?? [], warehouse.id, onHand);
 
   const facts = [
     ['상품명', group.groupName],
     ['옵션명', detail.data?.name ?? sku.skuName],
     ['바코드번호', barcode?.barcode ?? '-'],
-    ['공급처명', group.supplierName ?? '-'],
+    [
+      '공급처명',
+      detail.data?.suppliers.map((supplier) => supplier.name).join(', ') || '-',
+    ],
     ['위치', sku.shelfPosition ?? '-'],
   ];
 
@@ -162,7 +164,7 @@ export function OptionHistoryDialog({
         <Heads names={['지정창고재고', '안정재고', '가입고 재고']} />
         <tbody>
           <tr>
-            <td className={NUMBER}>{count(stock)}</td>
+            <td className={NUMBER}>{count(sku.onHandQuantity)}</td>
             <td className={NUMBER}>
               {sku.safetyStock === null ? '-' : count(sku.safetyStock)}
             </td>
@@ -173,7 +175,7 @@ export function OptionHistoryDialog({
 
       <div ref={at === 'unshipped' ? scrollHere : undefined}>
         <SectionTitle>
-          {`미발송 내역 · 가용재고 수량 ${count(stock - sku.unshippedQuantity)}`}
+          {`미발송 내역 · 가용재고 수량 ${count(sku.onHandQuantity - sku.unshippedQuantity)}`}
         </SectionTitle>
       </div>
       {unshipped.isError && (

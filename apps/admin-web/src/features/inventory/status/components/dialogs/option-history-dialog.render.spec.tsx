@@ -137,6 +137,10 @@ beforeEach(() => {
         { id: 'b-2', barcode: '8805678', isPrimary: false },
         { id: 'b-1', barcode: '8801234', isPrimary: true },
       ],
+      suppliers: [
+        { id: 's-1', name: '첫 공급처' },
+        { id: 's-2', name: '둘째 공급처' },
+      ],
     })
   );
   stock.mockResolvedValue(onHand(10));
@@ -248,26 +252,46 @@ it('최신 기록이 위이고 당시재고를 지금 재고에서 거꾸로 센
       '9 개',
     ],
   ]);
-  expect(history.mock.calls).toEqual([
-    [{ skuId: 'sku-1', warehouseId: 'w-1' }],
-  ]);
-  expect(cells('재고')[0][0]).toBe('10 개');
-  expect(screen.getByText(/가용재고 수량 6 개/)).toBeTruthy();
+  const asked = [{ skuId: 'sku-1', warehouseId: 'w-1' }];
+  expect(history.mock.calls).toEqual([asked, asked]);
+  expect(stock.mock.calls).toEqual([['sku-1', 'w-1']]);
 });
 
 it.each([
   ['읽지 못하면', () => stock.mockRejectedValue(new Error('끊김'))],
   [
-    '기록을 읽는 사이 바뀌면',
-    () => stock.mockResolvedValueOnce(onHand(10)).mockResolvedValue(onHand(9)),
+    '읽는 사이 3개가 들어왔다 나가면',
+    () =>
+      history
+        .mockResolvedValueOnce([event()])
+        .mockResolvedValue([
+          event({ id: 'in', quantity: 3 }),
+          event({ id: 'out', quantity: 3, toWarehouseId: 'w-2' }),
+          event(),
+        ]),
+  ],
+  [
+    '기록을 다시 못 읽으면',
+    () =>
+      history
+        .mockResolvedValueOnce([event()])
+        .mockRejectedValue(new Error('끊김')),
   ],
 ])('지금 재고를 %s 당시재고를 비우고 알린다', async (_name, arrange) => {
-  arrange();
   history.mockResolvedValue([event()]);
+  arrange();
   open();
   await screen.findByText(/당시재고를 계산하지 못했어요/);
 
   expect(cells('입출고 내역')[0].at(-1)).toBe('-');
+});
+
+it('지정창고재고와 가용재고는 목록의 값을 쓴다', async () => {
+  open();
+  await screen.findByText('8801234');
+
+  expect(cells('재고')[0][0]).toBe('9 개');
+  expect(screen.getByText(/가용재고 수량 5 개/)).toBeTruthy();
 });
 
 it('기록은 20줄씩 보인다', async () => {
@@ -292,7 +316,7 @@ it('옵션사항에 대표 바코드와 공급처, 원가를 적는다', async (
   await screen.findByText('8801234');
 
   expect(screen.queryByText(/8805678/)).toBeNull();
-  expect(screen.getByText('공급처 A')).toBeTruthy();
+  expect(screen.getByText('첫 공급처, 둘째 공급처')).toBeTruthy();
   expect(screen.getByText('320원')).toBeTruthy();
   await screen.findByText('해당옵션이 매칭된 미발송 주문이 없습니다.');
   await screen.findByText('해당옵션은 입출고된 내역이 없습니다.');

@@ -175,7 +175,9 @@ beforeEach(() => {
     .mockResolvedValue({ summary: null, details: [] });
   jest
     .mocked(skusClient.getSku)
-    .mockResolvedValue(skuDetail({ name: '필튜브' }));
+    .mockImplementation(async (id) =>
+      skuDetail({ id, name: id === 'sku-1' ? '필튜브' : '속눈썹튜브' })
+    );
   jest.mocked(skusClient.updateSku).mockResolvedValue(skuDetail());
   jest.mocked(skuGroupsClient.getSkuGroupMembers).mockResolvedValue({
     groupId: 'g-1',
@@ -876,7 +878,7 @@ describe('표', () => {
     );
     await press('저장');
 
-    expect(await screen.findByText('1개 바꿨어요')).toBeTruthy();
+    expect(await screen.findByText('1개 완료')).toBeTruthy();
     expect(
       screen.getByText(
         '케이스 땅콩 브러쉬 · 필튜브 · 지워진 옵션이에요. 목록을 새로 불러와 주세요'
@@ -889,6 +891,23 @@ describe('표', () => {
     await waitFor(() => expect(load.mock.calls.length).toBeGreaterThan(before));
     await press('닫기');
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('내역을 연 채 목록이 새로 읽히면 재고와 가용재고도 따라 바뀐다', async () => {
+    open();
+    await screen.findByText('필튜브');
+    await press('필튜브 내역');
+    await screen.findByRole('dialog', { name: '옵션 내역' });
+
+    load.mockResolvedValue(
+      stockPage([
+        group({ skus: [sku({ onHandQuantity: 77, unshippedQuantity: 7 })] }),
+      ])
+    );
+    await act(() => client.invalidateQueries({ queryKey: ['stocks'] }));
+
+    expect(await screen.findByText(/가용재고 수량 70 개/)).toBeTruthy();
+    expect(screen.getByText('77 개')).toBeTruthy();
   });
 
   it('이름을 고치면 창을 닫고 알린 뒤 목록을 다시 불러온다', async () => {

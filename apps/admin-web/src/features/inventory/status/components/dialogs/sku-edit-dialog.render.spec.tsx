@@ -210,9 +210,7 @@ describe('바코드', () => {
     await open();
     await userEvent.keyboard('8800001{Enter}');
 
-    expect(await alertText()).toBe(
-      '8800001 바코드는 이미 다른 옵션에 등록돼 있어요'
-    );
+    expect(await alertText()).toBe('이미 등록된 바코드예요');
     await waitFor(() => expect(button('저장').disabled).toBe(false));
 
     await userEvent.keyboard('8800002{Enter}');
@@ -221,6 +219,14 @@ describe('바코드', () => {
       '8800001',
       '8800002',
     ]);
+  });
+
+  it('중복이 아닌 409 는 서버가 준 이유를 보인다', async () => {
+    add.mockRejectedValueOnce(refusal(409, '다른 작업이 옵션을 바꾸고 있어요'));
+    await open();
+    await userEvent.keyboard('8800001{Enter}');
+
+    expect(await alertText()).toBe('다른 작업이 옵션을 바꾸고 있어요');
   });
 
   it('응답을 못 받으면 목록을 다시 읽고 확인하라고 한다', async () => {

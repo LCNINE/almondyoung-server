@@ -1,21 +1,34 @@
 import { useQuery } from '@tanstack/react-query';
 import { stocksClient } from '@/lib/api/domains/inventory/stocks.client';
 import { inventoryQueryKeys } from '@/lib/services/inventory';
+import type { StockHistoryDto } from '@/lib/types/dto/inventory';
 import { onHandRows, sumQuantity } from '../utils/stock-write';
 
-async function readOnHand(
-  skuId: string,
-  warehouseId: string
-): Promise<number | null> {
+const sameEvents = (a: StockHistoryDto[], b: StockHistoryDto[]) => {
+  const ids = new Set(a.map((event) => event.id));
+
+  return a.length === b.length && b.every((event) => ids.has(event.id));
+};
+
+async function readHistory(skuId: string, warehouseId: string) {
+  const query = { skuId, warehouseId };
+  const events = await stocksClient.getStockHistory(query);
+
   try {
     const { details } = await stocksClient.getSkuWarehouseStock(
       skuId,
       warehouseId
     );
+    const latest = await stocksClient.getStockHistory(query);
 
-    return sumQuantity(onHandRows(details));
+    return {
+      events: latest,
+      onHand: sameEvents(events, latest)
+        ? sumQuantity(onHandRows(details))
+        : null,
+    };
   } catch {
-    return null;
+    return { events, onHand: null };
   }
 }
 
@@ -29,13 +42,6 @@ export function useOptionHistory(skuId: string, warehouseId: string) {
     ],
     refetchOnMount: 'always',
     networkMode: 'always',
-    queryFn: async () => {
-      const before = await readOnHand(skuId, warehouseId);
-      const events = await stocksClient.getStockHistory({ skuId, warehouseId });
-      const after =
-        before === null ? null : await readOnHand(skuId, warehouseId);
-
-      return { events, onHand: before === after ? after : null };
-    },
+    queryFn: () => readHistory(skuId, warehouseId),
   });
 }

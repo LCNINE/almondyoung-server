@@ -10,7 +10,7 @@ it('끝낸 수와 실패·건너뛴 항목의 이름과 이유를 보인다', as
   render(
     <BatchResultDialog
       title="재고연동"
-      doneText="1개 바꿨어요"
+      doneText="1개 완료"
       result={{
         done: 1,
         failed: [{ name: '화이트', reason: '지워진 옵션이에요' }],
@@ -21,7 +21,7 @@ it('끝낸 수와 실패·건너뛴 항목의 이름과 이유를 보인다', as
   );
 
   expect(screen.getByRole('dialog', { name: '재고연동' })).toBeTruthy();
-  expect(screen.getByText('1개 바꿨어요')).toBeTruthy();
+  expect(screen.getByText('1개 완료')).toBeTruthy();
   expect(screen.getByText('1개는 끝내지 못했어요')).toBeTruthy();
   expect(screen.getByText('화이트 · 지워진 옵션이에요')).toBeTruthy();
   expect(screen.getByText('1개는 건너뛰었어요')).toBeTruthy();

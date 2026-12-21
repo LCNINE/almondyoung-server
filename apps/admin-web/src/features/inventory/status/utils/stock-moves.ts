@@ -45,17 +45,29 @@ export function stockMoves(
     .reverse()
     .map((event) => ({ event, change: changeOf(event, warehouseId) }))
     .filter((row) => row.change !== 0);
+  const sums = new Map<number, { count: number; change: number }>();
+
+  for (const { event, change } of rows) {
+    const time = Date.parse(event.occurredAt);
+    const sum = sums.get(time) ?? { count: 0, change: 0 };
+
+    sums.set(time, { count: sum.count + 1, change: sum.change + change });
+  }
+
+  const leftAt = new Map<number, number | null>();
   let left = onHand;
 
-  return rows.map(({ event, change }, index) => {
-    const newer = rows[index - 1]?.event;
-    const orderUnknown = !!newer && byTime(event, newer) === 0;
-    const now = left;
+  for (const [time, { count, change }] of sums) {
+    leftAt.set(time, count === 1 ? left : null);
 
     if (left !== null) left = left - change < 0 ? null : left - change;
+  }
 
-    return { event, change, left: orderUnknown ? null : now };
-  });
+  return rows.map(({ event, change }) => ({
+    event,
+    change,
+    left: leftAt.get(Date.parse(event.occurredAt)) ?? null,
+  }));
 }
 
 export function moveMemo({

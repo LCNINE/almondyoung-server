@@ -101,6 +101,16 @@ export default function InventoryStatusTemplate() {
     history: (group, sku, at) => setDialog({ kind: 'history', group, sku, at }),
   };
 
+  const latest = ({ group, sku }: StockTarget): StockTarget => {
+    for (const now of groups) {
+      const found = now.skus.find((item) => item.skuId === sku.skuId);
+
+      if (found) return { group: now, sku: found };
+    }
+
+    return { group, sku };
+  };
+
   const doneWith = (opened: OpenDialog) => (message: string) => {
     toast.success(message);
     setDialog((now) => (now === opened ? null : now));
@@ -241,8 +251,7 @@ export default function InventoryStatusTemplate() {
       )}
       {warehouse && dialog?.kind === 'history' && (
         <OptionHistoryDialog
-          group={dialog.group}
-          sku={dialog.sku}
+          {...latest(dialog)}
           warehouse={warehouse}
           showCost={showCost}
           at={dialog.at}

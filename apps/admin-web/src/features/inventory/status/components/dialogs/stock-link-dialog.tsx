@@ -14,6 +14,7 @@ import { skuGroupsClient } from '@/lib/api/domains/inventory/sku-groups.client';
 import { skusClient } from '@/lib/api/domains/inventory/skus.client';
 import { inventoryQueryKeys, useUpdateSku } from '@/lib/services/inventory';
 import type {
+  SkuResponseDto,
   StockSummaryGroupDto,
   WarehouseDto,
 } from '@/lib/types/dto/inventory';
@@ -21,7 +22,6 @@ import {
   canLink,
   useStockLinkBatch,
   type StockLink,
-  type StockLinkOption,
 } from '../../hooks/use-stock-link-batch';
 import { useStockSave } from '../../hooks/use-stock-save';
 import type { BatchResult } from '../../utils/batch';
@@ -36,30 +36,22 @@ const CHOICES: { value: StockLink; label: string; text: string }[] = [
   },
 ];
 
-export const linkedText = (result: BatchResult) => `${result.done}개 바꿨어요`;
+export const linkedText = (result: BatchResult) => `${result.done}개 완료`;
 
 async function readOptions({
   groupId,
   skus,
-}: StockSummaryGroupDto): Promise<StockLinkOption[]> {
-  if (!groupId) return skus;
+}: StockSummaryGroupDto): Promise<SkuResponseDto[]> {
+  const ids = groupId
+    ? (await skuGroupsClient.getSkuGroupMembers(groupId)).members.map(
+        ({ id }) => id
+      )
+    : skus.map(({ skuId }) => skuId);
 
-  const { members } = await skuGroupsClient.getSkuGroupMembers(groupId);
-
-  return Promise.all(
-    members.map(async ({ id }) => {
-      const shown = skus.find((sku) => sku.skuId === id);
-
-      if (shown) return shown;
-
-      const { name, stockType } = await skusClient.getSku(id);
-
-      return { skuId: id, skuName: name, stockType };
-    })
-  );
+  return Promise.all(ids.map((id) => skusClient.getSku(id)));
 }
 
-function sameLink(options: StockLinkOption[]): StockLink | null {
+function sameLink(options: SkuResponseDto[]): StockLink | null {
   const types = new Set(options.filter(canLink).map((sku) => sku.stockType));
 
   if (types.size !== 1) return null;
@@ -100,7 +92,7 @@ export function StockLinkDialog({
   const choice = picked ?? sameLink(skus);
   const ready = options.isSuccess && (busy || !options.isFetching);
   const hidden = skus.filter(
-    ({ skuId }) => !group.skus.some((sku) => sku.skuId === skuId)
+    ({ id }) => !group.skus.some((sku) => sku.skuId === id)
   ).length;
   const kept = skus.filter((sku) => !canLink(sku)).length;
 
@@ -109,7 +101,10 @@ export function StockLinkDialog({
 
     void run(async () => {
       const result = await link.run(
-        skus.map((sku) => ({ group, sku })),
+        skus.map(({ id, name }) => ({
+          group,
+          sku: { skuId: id, skuName: name },
+        })),
         choice,
         assertOpen
       );

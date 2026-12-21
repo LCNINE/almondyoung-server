@@ -80,21 +80,36 @@ it('지금 재고를 모르면 모두 비운다', () => {
   expect(lefts([event({ id: 'e1' })], null)).toEqual([['e1', null]]);
 });
 
-it('같은 시각에 기록돼 앞뒤를 모르는 줄은 마지막 줄만 채운다', () => {
+it('같은 시각 묶음은 순서를 몰라 모두 비우고 합만 이전 기록에 쓴다', () => {
   expect(
     lefts(
       [
         event({ id: 'old', quantity: 10, ...at(1) }),
         out({ id: 'a', quantity: 1, ...at(2) }),
-        out({ id: 'b', quantity: 2, ...at(2) }),
+        out({ id: 'b', quantity: 2, ...at(2), recordedAt: at(3).recordedAt }),
+        event({ id: 'new', quantity: 4, ...at(4) }),
       ],
-      7
+      11
     )
   ).toEqual([
-    ['b', 7],
+    ['new', 11],
+    ['b', null],
     ['a', null],
     ['old', 10],
   ]);
+});
+
+it('묶음 안에서 잠깐 0 보다 작아져도 합이 맞으면 이전 기록을 채운다', () => {
+  expect(
+    lefts(
+      [
+        event({ id: 'old', quantity: 3, ...at(1) }),
+        out({ id: 'a', quantity: 3, ...at(2) }),
+        event({ id: 'b', quantity: 5, ...at(2) }),
+      ],
+      5
+    ).at(-1)
+  ).toEqual(['old', 3]);
 });
 
 it('거꾸로 세다 0 보다 작아지면 그 아래는 비운다', () => {

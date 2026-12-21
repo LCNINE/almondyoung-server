@@ -30,10 +30,12 @@ export function addBarcodeErrorText(err: unknown, barcode: string): string {
     return `응답을 받지 못했어요. ${barcode} 바코드가 목록에 있는지 확인해 주세요`;
   }
 
-  const { status, code } = parseServerError(err);
+  const { status, message } = parseServerError(err);
 
-  if (status === 409 && code !== 'DEADLOCK_RETRY') {
-    return `${barcode} 바코드는 이미 다른 옵션에 등록돼 있어요`;
+  if (status === 409) {
+    return /^Barcode .* already exists/.test(message)
+      ? '이미 등록된 바코드예요'
+      : message;
   }
 
   return skuErrorText(err);
