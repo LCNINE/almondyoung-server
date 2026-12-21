@@ -4,38 +4,43 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { Container } from '@/components/admin-ui-experimental/common/container/container';
 import { Header } from '@/components/admin-ui-experimental/common/header/header';
-import { LIST_BUTTON } from '@/components/common/list-styles';
 import { SimplePagination } from '@/components/simple-pagination';
 import { usePermissionCheck } from '@/hooks/use-permission';
-import { getServerDenyMessage } from '@/lib/api/server-error';
 import {
   useAdjustStock,
   useSetSafetyStock,
   useSimpleInbound,
+  useUpdateSku,
 } from '@/lib/services/inventory';
-import type {
-  StockSummaryGroupDto,
-  StockSummaryGroupSkuDto,
-} from '@/lib/types/dto/inventory';
+import type { StockSummaryGroupDto } from '@/lib/types/dto/inventory';
 import { cn } from '@/lib/utils/ui';
 import { AdjustDialog } from '../components/dialogs/adjust-dialog';
+import { BatchResultDialog } from '../components/dialogs/batch-result-dialog';
 import { IoDialog } from '../components/dialogs/io-dialog';
+import { OptionHistoryDialog } from '../components/dialogs/option-history-dialog';
+import { SkuEditDialog } from '../components/dialogs/sku-edit-dialog';
+import {
+  linkedText,
+  StockLinkDialog,
+} from '../components/dialogs/stock-link-dialog';
 import { FilterBox } from '../components/filter-box';
-import { StockHistoryDrawer } from '../components/stock-history-drawer';
+import { LoadError } from '../components/load-error';
 import { StockTable, type StockRowActions } from '../components/table';
 import { StockToolbar } from '../components/toolbar';
 import {
   BarcodePrintButton,
   ExportMenu,
 } from '../components/toolbar/export-menu';
-import { UnshippedOrdersDrawer } from '../components/unshipped-orders-drawer';
 import { PAGE_SIZE, useStockList } from '../hooks/use-stock-list';
-import { pickedTargets } from '../utils/selection';
+import type { BatchResult } from '../utils/batch';
+import { pickedTargets, type StockTarget } from '../utils/selection';
 import { numberText } from '../utils/stock-row';
 
 type OpenDialog =
-  | { kind: 'adjust' | 'in' | 'out'; group: StockSummaryGroupDto }
-  | { kind: 'history' | 'unshipped'; sku: StockSummaryGroupSkuDto };
+  | { kind: 'adjust' | 'in' | 'out' | 'link'; group: StockSummaryGroupDto }
+  | ({ kind: 'edit' } & StockTarget)
+  | ({ kind: 'history'; at?: 'unshipped' } & StockTarget)
+  | { kind: 'batch'; title: string; doneText: string; result: BatchResult };
 
 export default function InventoryStatusTemplate() {
   const {
@@ -90,16 +95,14 @@ export default function InventoryStatusTemplate() {
   const actions: StockRowActions = {
     adjust: (group) => setDialog({ kind: 'adjust', group }),
     io: (group, mode) => setDialog({ kind: mode, group }),
-    history: (_group, sku, at) => setDialog({ kind: at ?? 'history', sku }),
+    link: (group) => setDialog({ kind: 'link', group }),
+    edit: (group, sku) => setDialog({ kind: 'edit', group, sku }),
+    history: (group, sku, at) => setDialog({ kind: 'history', group, sku, at }),
   };
 
   const doneWith = (opened: OpenDialog) => (message: string) => {
     toast.success(message);
     setDialog((now) => (now === opened ? null : now));
-  };
-
-  const closeOn = (open: boolean) => {
-    if (!open) setDialog(null);
   };
 
   return (
@@ -164,6 +167,8 @@ export default function InventoryStatusTemplate() {
                 adjust: !canRun(useAdjustStock) && !canRun(useSetSafetyStock),
                 in: !canRun(useSimpleInbound),
                 out: !canRun(useAdjustStock),
+                link: !canRun(useUpdateSku),
+                edit: !canRun(useUpdateSku),
               }}
             />
           </div>
@@ -210,43 +215,50 @@ export default function InventoryStatusTemplate() {
           onDone={doneWith(dialog)}
         />
       )}
-      <StockHistoryDrawer
-        row={dialog?.kind === 'history' ? dialog.sku : null}
-        open={dialog?.kind === 'history'}
-        onOpenChange={closeOn}
-      />
-      <UnshippedOrdersDrawer
-        row={dialog?.kind === 'unshipped' ? dialog.sku : null}
-        open={dialog?.kind === 'unshipped'}
-        onOpenChange={closeOn}
-      />
+      {warehouse && dialog?.kind === 'link' && (
+        <StockLinkDialog
+          group={dialog.group}
+          warehouse={warehouse}
+          onClose={() => setDialog(null)}
+          onResult={(result) =>
+            setDialog({
+              kind: 'batch',
+              title: '재고연동',
+              doneText: linkedText(result),
+              result,
+            })
+          }
+        />
+      )}
+      {warehouse && dialog?.kind === 'edit' && (
+        <SkuEditDialog
+          sku={dialog.sku}
+          warehouse={warehouse}
+          onClose={() => setDialog(null)}
+          onDone={doneWith(dialog)}
+        />
+      )}
+      {warehouse && dialog?.kind === 'history' && (
+        <OptionHistoryDialog
+          group={dialog.group}
+          sku={dialog.sku}
+          warehouse={warehouse}
+          showCost={showCost}
+          at={dialog.at}
+          onEdit={() =>
+            setDialog({ kind: 'edit', group: dialog.group, sku: dialog.sku })
+          }
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog?.kind === 'batch' && (
+        <BatchResultDialog
+          title={dialog.title}
+          doneText={dialog.doneText}
+          result={dialog.result}
+          onClose={() => setDialog(null)}
+        />
+      )}
     </Container>
-  );
-}
-
-function LoadError({
-  title,
-  error,
-  onRetry,
-}: {
-  title: string;
-  error: unknown;
-  onRetry: () => void;
-}) {
-  return (
-    <div
-      role="alert"
-      className="mb-1.5 flex flex-wrap items-center gap-2 border border-[#ebccd1] bg-[#f2dede] px-3 py-2 text-[13px] text-[#a94442]"
-    >
-      <b>{title}</b>
-      <span>{getServerDenyMessage(error, '잠시 뒤 다시 시도해 주세요')}</span>
-      <button
-        type="button"
-        className={cn(LIST_BUTTON, 'text-[#222]')}
-        onClick={onRetry}
-      >
-        다시 시도
-      </button>
-    </div>
   );
 }

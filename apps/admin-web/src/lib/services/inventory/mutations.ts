@@ -150,9 +150,10 @@ export const useCreateSku = () => {
 };
 useCreateSku.permission = ['inventory.master.write'] as const satisfies PermissionRequirement;
 
-export const useUpdateSku = () => {
+export const useUpdateSku = (options?: { networkMode?: NetworkMode }) => {
   const queryClient = useQueryClient();
   return useMutation({
+    ...options,
     mutationFn: ({ id, data }: { id: string; data: UpdateSkuDto }) =>
       skusClient.updateSku(id, data),
     onSuccess: (_, { id }) => {
@@ -175,9 +176,10 @@ export const useDeleteSku = () => {
 };
 useDeleteSku.permission = ['inventory.master.write'] as const satisfies PermissionRequirement;
 
-export const useAddBarcode = () => {
+export const useAddBarcode = (options?: { networkMode?: NetworkMode }) => {
   const queryClient = useQueryClient();
   return useMutation({
+    ...options,
     mutationFn: ({ skuId, data }: { skuId: string; data: AddBarcodeDto }) =>
       skusClient.addBarcode(skuId, data),
     onSuccess: (_, { skuId }) => {
@@ -187,9 +189,10 @@ export const useAddBarcode = () => {
 };
 useAddBarcode.permission = ['inventory.master.write'] as const satisfies PermissionRequirement;
 
-export const useRemoveBarcode = () => {
+export const useRemoveBarcode = (options?: { networkMode?: NetworkMode }) => {
   const queryClient = useQueryClient();
   return useMutation({
+    ...options,
     mutationFn: ({ skuId, barcodeId }: { skuId: string; barcodeId: string }) =>
       skusClient.removeBarcode(skuId, barcodeId),
     onSuccess: (_, { skuId }) => {

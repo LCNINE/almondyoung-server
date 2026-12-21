@@ -21,6 +21,8 @@ import { useEffect, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { CustomError } from '@/lib/api/customError';
 import { inboundClient } from '@/lib/api/domains/inventory/inbound.client';
+import { skuGroupsClient } from '@/lib/api/domains/inventory/sku-groups.client';
+import { skusClient } from '@/lib/api/domains/inventory/skus.client';
 import { stocksClient } from '@/lib/api/domains/inventory/stocks.client';
 import { warehousesClient } from '@/lib/api/domains/inventory/warehouses.client';
 import type { PermissionedAction } from '@/lib/auth/mutation-permission';
@@ -28,7 +30,7 @@ import type {
   StockSummaryByGroupResponseDto,
   WarehouseDto,
 } from '@/lib/types/dto/inventory';
-import { group, sku, stockPage } from '../utils/__fixtures__/stock';
+import { group, sku, skuDetail, stockPage } from '../utils/__fixtures__/stock';
 import InventoryStatusTemplate from './index';
 
 jest.mock('next/navigation', () => {
@@ -73,6 +75,14 @@ jest.mock('@/lib/api/domains/inventory/inbound.client', () => ({
   inboundClient: { simple: jest.fn() },
 }));
 
+jest.mock('@/lib/api/domains/inventory/skus.client', () => ({
+  skusClient: { getSku: jest.fn(), updateSku: jest.fn() },
+}));
+
+jest.mock('@/lib/api/domains/inventory/sku-groups.client', () => ({
+  skuGroupsClient: { getSkuGroupMembers: jest.fn() },
+}));
+
 jest.mock('@/lib/api/domains/inventory/warehouses.client', () => ({
   warehousesClient: { getWarehouses: jest.fn() },
 }));
@@ -99,8 +109,6 @@ jest.mock('@/hooks/use-permission', () => ({
     can: () => mockAllowed,
   }),
 }));
-
-jest.mock('@/components/auth/can', () => ({ Can: () => null }));
 
 const load = jest.mocked(stocksClient.getStockSummaryByGroup);
 const W1 = '11111111-1111-4111-8111-111111111111';
@@ -161,6 +169,25 @@ beforeEach(() => {
     .mocked(stocksClient.getStockSummarySuppliers)
     .mockResolvedValue({ data: [{ id: W1, name: '공급처 A' }] });
   jest.mocked(stocksClient.getStockHistory).mockResolvedValue([]);
+  jest.mocked(stocksClient.getUnshippedOrders).mockResolvedValue({ items: [] });
+  jest
+    .mocked(stocksClient.getSkuWarehouseStock)
+    .mockResolvedValue({ summary: null, details: [] });
+  jest
+    .mocked(skusClient.getSku)
+    .mockResolvedValue(skuDetail({ name: '필튜브' }));
+  jest.mocked(skusClient.updateSku).mockResolvedValue(skuDetail());
+  jest.mocked(skuGroupsClient.getSkuGroupMembers).mockResolvedValue({
+    groupId: 'g-1',
+    groupName: '케이스 땅콩 브러쉬',
+    totalMembers: 2,
+    members: two.skus.map(({ skuId, skuName, skuCode }) => ({
+      id: skuId,
+      name: skuName,
+      code: skuCode,
+    })),
+  });
+  Element.prototype.scrollIntoView = jest.fn();
 });
 
 afterEach(() => {
@@ -673,19 +700,12 @@ describe('표', () => {
     expect(screen.queryByText('부족 수량 합계')).toBeNull();
   });
 
-  it('조정·내역·미발송은 창을 열고 아직 없는 버튼은 그리지 않는다', async () => {
+  it('줄의 버튼과 미발송 숫자가 저마다의 창을 연다', async () => {
     load.mockResolvedValue(
       stockPage([group({ skus: [sku({ unshippedQuantity: 3 })] })])
     );
-    jest
-      .mocked(stocksClient.getUnshippedOrders)
-      .mockReturnValue(new Promise(() => {}));
     open();
     await screen.findByText('필튜브');
-
-    for (const name of [/재고연동/, /수정/]) {
-      expect(screen.queryByRole('button', { name })).toBeNull();
-    }
 
     await press('케이스 땅콩 브러쉬 조정');
     expect(
@@ -706,11 +726,25 @@ describe('표', () => {
     await userEvent.keyboard('{Escape}');
 
     await press('필튜브 내역');
-    expect(await screen.findByText(/재고 이력 —/)).toBeTruthy();
+    await screen.findByRole('dialog', { name: '옵션 내역' });
+    expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled();
     await userEvent.keyboard('{Escape}');
 
     await press(/미발송 3개/);
-    expect(await screen.findByText(/미발송 내역 ·/)).toBeTruthy();
+    await screen.findByRole('dialog', { name: '옵션 내역' });
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1);
+
+    await press('옵션 수정');
+    await screen.findByRole('dialog', { name: '옵션 수정' });
+    expect(screen.queryByRole('dialog', { name: '옵션 내역' })).toBeNull();
+    await userEvent.keyboard('{Escape}');
+
+    await press('필튜브 수정');
+    await screen.findByRole('dialog', { name: '옵션 수정' });
+    await userEvent.keyboard('{Escape}');
+
+    await press('케이스 땅콩 브러쉬 재고연동');
+    await screen.findByRole('dialog', { name: '재고연동' });
   });
 
   it('조정 권한이 없으면 조정 버튼을 끈다', async () => {
@@ -744,6 +778,76 @@ describe('표', () => {
       ).toEqual([adjustOff, inOff, outOff]);
     }
   );
+
+  it.each([
+    ['inventory.stock.adjust', true],
+    ['inventory.master.write', false],
+  ])('%s 만 있을 때 재고연동과 수정을 끈다: %s', async (held, off) => {
+    mockHeld = [held];
+    open();
+    await screen.findByText('필튜브');
+
+    for (const name of ['케이스 땅콩 브러쉬 재고연동', '필튜브 수정']) {
+      expect(screen.getByRole('button', { name })).toHaveProperty(
+        'disabled',
+        off
+      );
+    }
+  });
+
+  it('재고연동이 끝나면 결과 창을 보이고 목록을 다시 불러온다', async () => {
+    jest
+      .mocked(skusClient.updateSku)
+      .mockRejectedValueOnce(
+        new CustomError({ message: 'SKU not found', statusCode: 404 })
+      );
+    open();
+    await screen.findByText('필튜브');
+    const before = load.mock.calls.length;
+    await press('케이스 땅콩 브러쉬 재고연동');
+    await userEvent.click(
+      await screen.findByRole('radio', { name: /계속 팔아요/ })
+    );
+    await press('저장');
+
+    expect(await screen.findByText('1개 바꿨어요')).toBeTruthy();
+    expect(
+      screen.getByText(
+        '케이스 땅콩 브러쉬 · 필튜브 · 지워진 옵션이에요. 목록을 새로 불러와 주세요'
+      )
+    ).toBeTruthy();
+    expect(jest.mocked(skusClient.updateSku).mock.calls).toEqual([
+      ['sku-1', { stockType: 'infinite' }],
+      ['sku-2', { stockType: 'infinite' }],
+    ]);
+    await waitFor(() => expect(load.mock.calls.length).toBeGreaterThan(before));
+    await press('닫기');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('이름을 고치면 창을 닫고 알린 뒤 목록을 다시 불러온다', async () => {
+    open();
+    await screen.findByText('필튜브');
+    const before = load.mock.calls.length;
+    await press('필튜브 수정');
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '저장' })).toHaveProperty(
+        'disabled',
+        false
+      )
+    );
+    await userEvent.type(field('옵션명'), ' 대');
+    await press('저장');
+
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith('옵션 정보를 바꿨어요')
+    );
+    expect(jest.mocked(skusClient.updateSku).mock.calls).toEqual([
+      ['sku-1', { name: '필튜브 대' }],
+    ]);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() => expect(load.mock.calls.length).toBeGreaterThan(before));
+  });
 
   it('조정이 끝나면 창을 닫고 알린 뒤 목록을 다시 불러온다', async () => {
     jest.mocked(stocksClient.getSkuWarehouseStock).mockResolvedValue({
@@ -917,6 +1021,27 @@ describe('불러오기', () => {
       screen.getByRole('button', { name: '케이스 땅콩 브러쉬 조정' })
     ).toHaveProperty('disabled', true);
     expect(stocksClient.adjustStock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['케이스 땅콩 브러쉬 재고연동', '재고연동'],
+    ['필튜브 수정', '옵션 수정'],
+    ['필튜브 내역', '옵션 내역'],
+  ])('창고가 바뀌면 %s 로 연 창도 닫는다', async (name, title) => {
+    open();
+    await screen.findByText('필튜브');
+    await press(name);
+    await screen.findByRole('dialog', { name: title });
+
+    act(() =>
+      window.history.replaceState(
+        null,
+        '',
+        `/inventory/status?warehouseId=${W3}`
+      )
+    );
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
   it('결과가 없으면 없다고, 오류면 오류라고 알리고 다시 시도한다', async () => {

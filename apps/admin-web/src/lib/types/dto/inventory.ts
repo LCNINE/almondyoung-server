@@ -962,12 +962,6 @@ export interface UnshippedOrdersResponseDto {
   items: UnshippedOrderDto[];
 }
 
-/** 재고 이력·조정 다이얼로그가 쓰는 행 필드 */
-export type StockRowRef = Pick<
-  StockSummaryDto,
-  'skuId' | 'skuName' | 'warehouseId' | 'warehouseName' | 'currentQuantity'
->;
-
 export interface StockSummaryQuery {
   skuId?: string;
   warehouseId?: string;
