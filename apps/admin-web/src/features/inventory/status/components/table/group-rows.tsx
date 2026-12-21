@@ -16,7 +16,7 @@ const PUBLIC_FILE_BASE = (
   process.env.NEXT_PUBLIC_FILE_PUBLIC_URL ?? 'https://file.almondyoung.com'
 ).replace(/\/$/, '');
 
-const MERGED = cn(BODY_CELL, 'group-hover/box:bg-[#ffeeee]');
+const MERGED = cn(BODY_CELL, 'group-hover/box:bg-[#eff7fd]');
 
 export type StockRowActions = {
   adjust: (group: StockSummaryGroupDto) => void;
@@ -36,7 +36,9 @@ export type StockRowsProps = {
   showCost: boolean;
   actions: StockRowActions;
   locked?: boolean;
-  denied?: Partial<Record<keyof StockRowActions, boolean>>;
+  denied?: Partial<
+    Record<Exclude<keyof StockRowActions, 'io'> | 'in' | 'out', boolean>
+  >;
 };
 
 const won = (value: number | null) =>
@@ -92,14 +94,14 @@ export function GroupRows({
         const incoming = incomingText(sku);
         const cell = cn(
           BODY_CELL,
-          sku.belowSafetyStock && 'bg-[#ffe7d4] group-hover/row:bg-[#ffeeee]'
+          sku.belowSafetyStock && 'bg-[#ffe7d4] group-hover/row:bg-[#f0d9c7]'
         );
         const number = cn(cell, 'text-right whitespace-nowrap');
 
         return (
           <tr
             key={`${sku.skuId}-${sku.warehouseId}`}
-            className="group/row bg-white hover:bg-[#ffeeee]"
+            className="group/row bg-white hover:bg-[#f0f0f0]"
           >
             {first && (
               <>
@@ -224,7 +226,7 @@ export function GroupRows({
                         type="button"
                         className={LIST_MINI}
                         aria-label={`${group.groupName} 입고`}
-                        disabled={locked || denied?.io}
+                        disabled={locked || denied?.in}
                         onClick={() => io(group, 'in')}
                       >
                         입고
@@ -233,7 +235,7 @@ export function GroupRows({
                         type="button"
                         className={LIST_MINI}
                         aria-label={`${group.groupName} 출고`}
-                        disabled={locked || denied?.io}
+                        disabled={locked || denied?.out}
                         onClick={() => io(group, 'out')}
                       >
                         출고

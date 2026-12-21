@@ -91,6 +91,7 @@ export function useStockList() {
     warehouses,
     data,
     settled,
+    searching: list.isFetching,
     error: state.warehouseId && list.isError ? list.error : null,
     lastPage,
   };

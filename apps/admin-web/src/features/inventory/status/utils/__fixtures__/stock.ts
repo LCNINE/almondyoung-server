@@ -1,4 +1,5 @@
 import type {
+  SkuResponseDto,
   StockSummaryByGroupResponseDto,
   StockSummaryGroupDto,
   StockSummaryGroupSkuDto,
@@ -62,4 +63,24 @@ export const stockPage = (
     totalQuantity: 3205,
     totalCostAmount: over.totalCostAmount ?? null,
   },
+});
+
+export const skuDetail = (
+  over: Partial<SkuResponseDto> = {}
+): SkuResponseDto => ({
+  id: 'sku-1',
+  name: '화이트',
+  code: 'C-1',
+  stockType: 'physical',
+  barcodes: [],
+  suppliers: [],
+  categoryNames: [],
+  expiryDateManagement: false,
+  manufacturingDateManagement: false,
+  isGeneralInventory: false,
+  isDeleted: false,
+  deletedAt: null,
+  createdAt: '2026-01-01T00:00:00.000Z',
+  updatedAt: '2026-01-01T00:00:00.000Z',
+  ...over,
 });
