@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useReportOrderWorkStatus } from './order-work-status';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { CustomError } from '@/lib/api/customError';
@@ -188,6 +189,14 @@ export function LineCompositionPreview({
   const commandInFlight = useRef(false);
   const locked = Boolean(pending) || working || recoveryBlocked;
   const valid = UUID.test(lineId) && picked.length > 0 && picked.length <= 50;
+
+  useReportOrderWorkStatus(
+    orderId,
+    'line_composition',
+    !appliedStatus &&
+      (query.trim() !== '' || picked.length > 0 || reason.trim() !== ''),
+    Boolean(pending) || recoveryBlocked
+  );
 
   useEffect(() => {
     try {
