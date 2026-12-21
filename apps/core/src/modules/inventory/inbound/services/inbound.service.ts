@@ -78,6 +78,7 @@ export class InboundService {
         );
       },
       tx,
+      { rememberRejection: true },
     );
   }
 

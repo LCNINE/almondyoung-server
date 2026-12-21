@@ -6,7 +6,14 @@ import { and, eq, lt } from 'drizzle-orm';
 import { InjectTypedDb, DbService } from '@app/db';
 import { ConflictError } from '@app/shared';
 import { wmsTables, wmsSchema, DbTx } from '../../schema/inventory.schema';
-import { assertOperationKeyUsable } from './operation-key-guard';
+import {
+  assertOperationKeyUsable,
+  attemptWork,
+  lockOperationKey,
+  REJECTED_BY_SYSTEM,
+  rememberRejection,
+  type WorkOutcome,
+} from './operation-key-guard';
 
 /**
  * 요청 본문 지문. 키 정렬 정규화는 하지 않는다 — 같은 클라이언트의 재전송은 직렬화가
@@ -29,6 +36,8 @@ export class InventoryIdempotencyService {
    * 중복 키: 본문 해시 일치 시 저장 응답 replay, 불일치 시 409.
    * 동시 중복은 UNIQUE(endpoint,key) INSERT 의 행 락 대기로 직렬화된다.
    * 계약: handler 는 null/undefined 로 resolve 하면 안 된다 — response null 은 "처리 중" 표식이라 완료 replay 가 영구 409 가 된다.
+   * `rememberRejection`: 업무가 거절되면 그 키를 기억해, 늦게 온 같은 요청을 반영하지 않는다. 부르는 쪽이 `tx` 를 넘기면
+   * 커밋을 바깥이 정하므로 기억하지 않는다.
    */
   async withIdempotency<T>(
     endpoint: string,
@@ -36,10 +45,12 @@ export class InventoryIdempotencyService {
     requestBody: unknown,
     handler: (tx: DbTx) => Promise<T>,
     tx?: DbTx,
+    options: { rememberRejection?: boolean } = {},
   ): Promise<T> {
+    const remember = !tx && options.rememberRejection === true;
     const requestHash = computeRequestHash(requestBody);
     const t = wmsTables.inventoryIdempotencyRequests;
-    return this.dbService.run(async (trx) => {
+    const outcome = await this.dbService.run(async (trx): Promise<WorkOutcome<T>> => {
       await assertOperationKeyUsable(trx, key);
       const inserted = await trx
         .insert(t)
@@ -48,12 +59,21 @@ export class InventoryIdempotencyService {
         .returning({ id: t.id });
 
       if (inserted.length > 0) {
-        const result = await handler(trx);
+        const outcome = remember ? await attemptWork(trx, handler) : { result: await handler(trx) };
+
+        if ('rejection' in outcome) {
+          await trx.delete(t).where(eq(t.id, inserted[0].id));
+          await rememberRejection(trx, key);
+
+          return outcome;
+        }
+
+        const { result } = outcome;
         if (result == null) {
           throw new Error('withIdempotency handler must not resolve null/undefined — response null 은 처리 중 표식');
         }
         await trx.update(t).set({ response: result }).where(eq(t.id, inserted[0].id));
-        return result;
+        return outcome;
       }
 
       const [existing] = await trx
@@ -75,21 +95,64 @@ export class InventoryIdempotencyService {
       }
       // jsonb round-trip 값 — 저장 시점 handler 반환값과 동형이라는 계약. jsonb 조회 타입이
       // unknown 이라 캐스트 불가피 (정당화 주석, CLAUDE.md 타입 규칙)
-      return existing.response as T;
+      return { result: existing.response as T };
     }, tx);
+
+    return this.unwrap(outcome);
+  }
+
+  /**
+   * 요청 기록 없이 원장 이벤트의 키로만 중복을 거르는 조정(v1). 반영된 키는 그 이벤트를 돌려주고,
+   * 거절한 키는 기억해 늦게 온 같은 요청을 반영하지 않는다.
+   */
+  async withStockEventKey(
+    key: string,
+    handler: (tx: DbTx) => Promise<{ eventId: string | null }>,
+  ): Promise<{ eventId: string | null }> {
+    const events = wmsTables.stockEvents;
+    const outcome = await this.dbService.run(async (trx): Promise<WorkOutcome<{ eventId: string | null }>> => {
+      await lockOperationKey(trx, key);
+
+      const [applied] = await trx.select({ id: events.id }).from(events).where(eq(events.idempotencyKey, key)).limit(1);
+
+      if (applied) return { result: { eventId: applied.id } };
+
+      await assertOperationKeyUsable(trx, key);
+
+      const outcome = await attemptWork(trx, handler);
+
+      if ('rejection' in outcome) await rememberRejection(trx, key);
+
+      return outcome;
+    });
+
+    return this.unwrap(outcome);
+  }
+
+  private unwrap<T>(outcome: WorkOutcome<T>): T {
+    if ('rejection' in outcome) throw outcome.rejection;
+
+    return outcome.result;
   }
 
   /** 멱등 기록 보존 크론 — 재전송 방어 window(30일) 초과분 정리. 야간 03:30 KST (스펙 §6). */
   @CronOnce('30 3 * * *', { name: 'inventory-idempotency-purge', timeZone: 'Asia/Seoul' })
   async purgeExpired(): Promise<number> {
     const cutoff = new Date(Date.now() - InventoryIdempotencyService.RETENTION_DAYS * 24 * 60 * 60 * 1000);
-    const deleted = await this.dbService.run(async (trx) =>
-      trx
+    const { abandonedBy, abandonedAt, operationKey } = wmsTables.abandonedOperationKeys;
+    const { deleted, rejected } = await this.dbService.run(async (trx) => ({
+      deleted: await trx
         .delete(wmsTables.inventoryIdempotencyRequests)
         .where(lt(wmsTables.inventoryIdempotencyRequests.createdAt, cutoff))
         .returning({ id: wmsTables.inventoryIdempotencyRequests.id }),
+      rejected: await trx
+        .delete(wmsTables.abandonedOperationKeys)
+        .where(and(eq(abandonedBy, REJECTED_BY_SYSTEM), lt(abandonedAt, cutoff)))
+        .returning({ key: operationKey }),
+    }));
+    this.logger.log(
+      `idempotency purge: ${deleted.length} rows, ${rejected.length} rejected keys (< ${cutoff.toISOString()})`,
     );
-    this.logger.log(`idempotency purge: ${deleted.length} rows (< ${cutoff.toISOString()})`);
     return deleted.length;
   }
 }

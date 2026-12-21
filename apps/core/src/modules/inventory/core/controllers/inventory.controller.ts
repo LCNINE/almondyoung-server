@@ -5,6 +5,7 @@ import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { User, RequirePermission } from '@app/authorization';
 import { StockEventService } from '../services/stock-event.service';
 import { InventoryCommandService } from '../services/inventory-command.service';
+import { DbTx } from '../../schema/inventory.schema';
 import { AdjustStockDto } from '../dto/inventory/adjust-stock.dto';
 import { CreateStockEntryBySkuIdDto } from '../../inbound/dto/create-stock-entry-by-skuid.dto';
 
@@ -53,31 +54,25 @@ export class InventoryController {
         warehouseRequest(adjustDto, actorId),
         (tx) =>
           adjustDto.delta > 0 ? this.commandService.adjustUp(input, tx) : this.commandService.adjustDown(input, tx),
+        undefined,
+        { rememberRejection: true },
       );
     }
-    if (adjustDto.delta > 0) {
-      return this.commandService.adjustUp({
-        skuId: adjustDto.skuId,
-        warehouseId: adjustDto.warehouseId,
-        locationId: adjustDto.locationId,
-        quantity: Math.abs(adjustDto.delta),
-        reason: adjustDto.reason,
-        idempotencyKey: adjustDto.idempotencyKey,
-        expectedQuantity: adjustDto.expectedQuantity,
-      });
-    } else if (adjustDto.delta < 0) {
-      return this.commandService.adjustDown({
-        skuId: adjustDto.skuId,
-        warehouseId: adjustDto.warehouseId,
-        locationId: adjustDto.locationId,
-        quantity: Math.abs(adjustDto.delta),
-        reason: adjustDto.reason,
-        idempotencyKey: adjustDto.idempotencyKey,
-        expectedQuantity: adjustDto.expectedQuantity,
-      });
-    } else {
-      throw new BadRequestException('delta cannot be zero');
-    }
+    if (adjustDto.delta === 0) throw new BadRequestException('delta cannot be zero');
+
+    const input = {
+      skuId: adjustDto.skuId,
+      warehouseId: adjustDto.warehouseId,
+      locationId: adjustDto.locationId,
+      quantity: Math.abs(adjustDto.delta),
+      reason: adjustDto.reason,
+      idempotencyKey: adjustDto.idempotencyKey,
+      expectedQuantity: adjustDto.expectedQuantity,
+    };
+    const adjust = (tx?: DbTx) =>
+      adjustDto.delta > 0 ? this.commandService.adjustUp(input, tx) : this.commandService.adjustDown(input, tx);
+
+    return adjustDto.idempotencyKey ? this.idempotency.withStockEventKey(adjustDto.idempotencyKey, adjust) : adjust();
   }
 
   @RequirePermission('inventory.stock.adjust')
