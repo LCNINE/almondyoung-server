@@ -130,12 +130,12 @@ describe('옵션 내역 창', () => {
     expect(row).toHaveTextContent('2 개');
   });
 
-  it('옵션 수정 버튼은 꺼져 있고 닫기로 닫힌다', async () => {
+  it('옵션 수정 버튼은 켜져 있고 닫기로 닫힌다', async () => {
     const dialog = await openHistory();
 
     expect(
       within(dialog).getByRole('button', { name: '옵션 수정' })
-    ).toBeDisabled();
+    ).toBeEnabled();
     fireEvent.click(within(dialog).getByRole('button', { name: '닫기' }));
     expect(screen.queryByRole('dialog', { name: '옵션 내역' })).toBeNull();
   });

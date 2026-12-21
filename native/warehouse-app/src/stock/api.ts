@@ -2,6 +2,8 @@ import { useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useApiClient } from '../core/data/ApiClientProvider';
 import { errorMessage } from '../core/data/errorMessage';
+import { ConflictError } from '../core/data/httpClient';
+import type { SkuDetail } from '../domains/inventory/types';
 import type {
   StockDetailRow,
   StockGroupsPage,
@@ -187,6 +189,65 @@ export function useUpdateSku() {
       }),
   });
 }
+
+/** 창을 열 때마다 캐시가 아닌 서버 값을 다시 받는다 — 바코드 id 가 어긋나면 엉뚱한 바코드를 지운다. */
+export function useFreshSkuDetail(skuId: string) {
+  const api = useApiClient();
+
+  return useQuery({
+    queryKey: ['sku-detail', skuId],
+    staleTime: 0,
+    refetchOnMount: 'always',
+    queryFn: () =>
+      api.request<SkuDetail>({
+        path: `/inventory/skus/${encodeURIComponent(skuId)}`,
+      }),
+  });
+}
+
+export function useSkuChanged() {
+  const qc = useQueryClient();
+
+  return (skuId: string) => {
+    void qc.invalidateQueries({ queryKey: ['stock-groups'] });
+
+    return qc.invalidateQueries({ queryKey: ['sku-detail', skuId] });
+  };
+}
+
+export function useAddBarcode() {
+  const api = useApiClient();
+  const changed = useSkuChanged();
+
+  return useMutation({
+    mutationFn: async (input: { skuId: string; barcode: string }) => {
+      await api.request({
+        method: 'POST',
+        path: `/inventory/skus/${encodeURIComponent(input.skuId)}/barcodes`,
+        body: { barcode: input.barcode },
+      });
+      await changed(input.skuId);
+    },
+  });
+}
+
+export function useRemoveBarcode() {
+  const api = useApiClient();
+  const changed = useSkuChanged();
+
+  return useMutation({
+    mutationFn: async (input: { skuId: string; barcodeId: string }) => {
+      await api.request({
+        method: 'DELETE',
+        path: `/inventory/skus/${encodeURIComponent(input.skuId)}/barcodes/${encodeURIComponent(input.barcodeId)}`,
+      });
+      await changed(input.skuId);
+    },
+  });
+}
+
+export const barcodeErrorText = (err: unknown) =>
+  err instanceof ConflictError ? '이미 등록된 바코드예요' : stockErrorText(err);
 
 export function useSetRestockDate() {
   const api = useApiClient();

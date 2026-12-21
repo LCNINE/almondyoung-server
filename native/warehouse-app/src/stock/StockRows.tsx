@@ -1,6 +1,5 @@
 import { filePublicBaseUrl } from '../app/config';
 import { publicFileUrl } from '../core/data/publicFileUrl';
-import { UNSUPPORTED } from './StockMenus';
 import type { StockGroup, StockSku } from './types';
 
 export const groupKey = (g: StockGroup) =>
@@ -12,6 +11,7 @@ export interface RowActions {
   adjust(group: StockGroup): void;
   io(group: StockGroup, mode: 'in' | 'out'): void;
   history(group: StockGroup, sku: StockSku): void;
+  edit(group: StockGroup, sku: StockSku): void;
 }
 
 export function StockRows({
@@ -123,8 +123,7 @@ export function StockRows({
                       <button
                         type="button"
                         className="tl"
-                        disabled
-                        title={UNSUPPORTED}
+                        onClick={() => actions.edit(g, s)}
                       >
                         수정
                       </button>{' '}

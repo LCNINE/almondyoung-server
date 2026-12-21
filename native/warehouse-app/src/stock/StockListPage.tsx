@@ -29,6 +29,7 @@ import { BatchResultDialog } from './BatchResultDialog';
 import { IoDialog } from './IoDialog';
 import { MoveDialog, type MoveTarget } from './MoveDialog';
 import { OptionHistoryDialog } from './OptionHistoryDialog';
+import { SkuEditDialog } from './SkuEditDialog';
 import { LabelSettingWindow, PrintDialog } from './PrintDialog';
 import type { PrintRaw } from '../core/hardware/print/labelPrinter';
 import { Pager } from '../core/design/Pager';
@@ -189,6 +190,7 @@ interface ProductPlan {
 export type StockDialog =
   | { kind: 'adjust'; group: StockGroup }
   | { kind: 'history'; group: StockGroup; sku: StockSku }
+  | { kind: 'edit'; skuId: string }
   | { kind: 'print' }
   | { kind: 'restock' }
   | { kind: 'move'; title: string; targets: MoveTarget[] }
@@ -616,6 +618,8 @@ export function StockListPage({
     io: (group: StockGroup, mode: 'in' | 'out') => setIo({ mode, group }),
     history: (group: StockGroup, sku: StockSku) =>
       setDialog({ kind: 'history', group, sku }),
+    edit: (_group: StockGroup, sku: StockSku) =>
+      setDialog({ kind: 'edit', skuId: sku.skuId }),
   };
 
   return (
@@ -1156,6 +1160,17 @@ export function StockListPage({
           group={dialog.group}
           sku={dialog.sku}
           onClose={() => setDialog(null)}
+          onEdit={() => setDialog({ kind: 'edit', skuId: dialog.sku.skuId })}
+        />
+      )}
+      {dialog?.kind === 'edit' && (
+        <SkuEditDialog
+          skuId={dialog.skuId}
+          onClose={() => setDialog(null)}
+          onDone={(text) => {
+            setDialog(null);
+            setMsg(text);
+          }}
         />
       )}
       {saving?.confirm && (
