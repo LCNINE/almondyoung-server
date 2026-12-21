@@ -27,6 +27,7 @@ import {
 } from './batch';
 import { BatchResultDialog } from './BatchResultDialog';
 import { IoDialog } from './IoDialog';
+import { MoveDialog, type MoveTarget } from './MoveDialog';
 import { OptionHistoryDialog } from './OptionHistoryDialog';
 import { LabelSettingWindow, PrintDialog } from './PrintDialog';
 import type { PrintRaw } from '../core/hardware/print/labelPrinter';
@@ -190,6 +191,7 @@ export type StockDialog =
   | { kind: 'history'; group: StockGroup; sku: StockSku }
   | { kind: 'print' }
   | { kind: 'restock' }
+  | { kind: 'move'; title: string; targets: MoveTarget[] }
   | { kind: 'label-setting' }
   | { kind: 'batch'; title: string; doneText: string; result: BatchResult }
   | { kind: 'confirm'; title: string; text: string; run(): void };
@@ -508,8 +510,29 @@ export function StockListPage({
     }
   };
 
+  const moveProducts = async () => {
+    setBatching(true);
+
+    try {
+      const plan = await planProducts(pickedGroups(data?.data ?? [], picked));
+
+      setDialog({
+        kind: 'move',
+        title: '상품위치변경',
+        targets: plan.flatMap(({ group, skus }) =>
+          skus.map((sku) => ({ group, sku }))
+        ),
+      });
+    } catch (err) {
+      setTip(stockErrorText(err));
+    } finally {
+      setBatching(false);
+    }
+  };
+
   const productRuns: Record<string, () => void> = {
     '입고예정일 설정': () => setDialog({ kind: 'restock' }),
+    상품위치변경: moveProducts,
     '상품 삭제': deleteProducts,
   };
   const productItems: MenuItem[] = PRODUCT_ACTIONS.map((name) => ({
@@ -518,6 +541,8 @@ export function StockListPage({
   }));
 
   const optionRuns: Record<string, () => void> = {
+    옵션위치수정: () =>
+      setDialog({ kind: 'move', title: '옵션위치수정', targets }),
     재고연동사용: setStockLink('재고연동사용', 'physical'),
     재고연동미사용: setStockLink('재고연동미사용', 'infinite'),
     옵션삭제: deleteOptions,
@@ -1062,6 +1087,24 @@ export function StockListPage({
               '입고예정일 설정',
               async () => result,
               (r) => `${r.done}개 저장했어요`
+            );
+          }}
+        />
+      )}
+      {dialog?.kind === 'move' && warehouseId && (
+        <MoveDialog
+          title={dialog.title}
+          targets={dialog.targets}
+          warehouseId={warehouseId}
+          onClose={() => setDialog(null)}
+          onDone={(result) => {
+            const title = dialog.title;
+
+            setDialog(null);
+            void runBatch(
+              title,
+              async () => result,
+              (r) => `${r.done}개 옮겼어요`
             );
           }}
         />
