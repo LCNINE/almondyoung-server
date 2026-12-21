@@ -676,7 +676,7 @@ export const PERMISSION_CATALOG = [
     ...DANGEROUS,
   }),
   permission('analytics.ledger.read', '고객 장부 질의', '고객 주문 장부에 질문해 답과 명단을 본다(고객은 코드로만 보인다)', {
-    owners: ['analytics'],
+    owners: ['analytics', 'ai'],
     grant: ADMIN,
     requires: ['analytics.report.read'],
   }),

@@ -669,6 +669,8 @@ export function setup(infra: SharedInfra) {
       // 도구가 부르는 곳. 인증은 부른 사람의 것을 그대로 싣는다.
       CORE_API_URL: url('core'),
       FILE_SERVICE_URL: url('file'),
+      // 고객 장부 질문(ledger-ask)이 지시문 재료를 읽고 명세를 시험 실행·기록한다.
+      ANALYTICS_SERVICE_URL: url('analytics'),
       AI_INTERNAL_KEY: aiInternalKey.value,
       ANTHROPIC_API_KEY: anthropicApiKey.value,
       // 검색 임베딩용 OpenAiApiKey 와 다른 키다 — 용도가 갈리므로 secret 도 나눠 둔 것이다.

@@ -31,6 +31,8 @@ const actionOf = (permission: string) => permission.split('.')[2];
 
 /** 쓰기 동사지만 조회 권한으로 충분한 라우트. 값은 «무엇을 바꾸지 않는가». */
 const READ_VIA_WRITE_VERB: Record<string, string> = {
+  'ai POST /ledger/ask':
+    '질문이 본문이라 POST 다 — ai 는 아무것도 적지 않고, 남는 것은 analytics 의 부른 사람 자기 질문 기록뿐이다. 답은 명세라 고객 행·개인정보가 없다',
   'analytics POST /ledger/matched': '집계 명세가 본문이라 POST 다 — 읽기 전용 계정으로 조회만 한다',
   'analytics POST /ledger/cell': '고객 키·기간이 본문이라 POST 다 — 읽기 전용 계정으로 조회만 한다',
   'analytics POST /ledger/run': '집계 명세가 본문이라 POST 다 — 읽기 전용 계정으로 조회만 한다',
