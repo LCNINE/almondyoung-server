@@ -1,6 +1,7 @@
 import { BadRequestError } from '@app/shared';
 import { LedgerQueryService } from './ledger-query.service';
 import type { LedgerQuestionManager } from './ledger-question.manager';
+import type { LedgerQuestionReader } from './ledger-question.reader';
 import type { LedgerQueryRunner } from './read-model/ledger-query.runner';
 
 const goodSpec = { entity: 'customer', values: [{ name: 'total', expr: 'sum(amount)' }], shape: 'number' };
@@ -11,7 +12,11 @@ describe('LedgerQueryService', () => {
   const matched = jest.fn().mockResolvedValue({ count: 0, names: [] });
   const cell = jest.fn().mockResolvedValue({ count: 0, amount: 0, items: [] });
   const record = jest.fn().mockResolvedValue({ id: 'id-1', status: 'ok' });
-  const service = new LedgerQueryService({ run, list, matched, cell } as unknown as LedgerQueryRunner, { record } as unknown as LedgerQuestionManager);
+  const service = new LedgerQueryService(
+    { run, list, matched, cell } as unknown as LedgerQueryRunner,
+    { record } as unknown as LedgerQuestionManager,
+    {} as unknown as LedgerQuestionReader,
+  );
 
   beforeEach(() => {
     run.mockClear();

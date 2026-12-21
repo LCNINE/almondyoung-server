@@ -65,6 +65,7 @@ import { LedgerQueryController } from './features/ledger-query/api/ledger-query.
 import { LedgerQueryService } from './features/ledger-query/ledger-query.service';
 import { LedgerQueryRunner } from './features/ledger-query/read-model/ledger-query.runner';
 import { LedgerQuestionManager } from './features/ledger-query/ledger-question.manager';
+import { LedgerQuestionReader } from './features/ledger-query/ledger-question.reader';
 import { LedgerQuestionRepository } from './features/ledger-query/read-model/ledger-question.repository';
 import { CustomerRosterClient } from './features/customer-purchases/clients/customer-roster.client';
 
@@ -148,6 +149,7 @@ import { CustomerRosterClient } from './features/customer-purchases/clients/cust
     LedgerQueryRunner,
     LedgerQueryService,
     LedgerQuestionManager,
+    LedgerQuestionReader,
     LedgerQuestionRepository,
     ProductDimensionsService,
     ProductRankingQuery,

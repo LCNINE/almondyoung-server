@@ -1,8 +1,9 @@
-import { Body, Controller, Get, HttpCode, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard, PermissionGuard, RequirePermission, User } from '@app/authorization';
 import type { LedgerGrammar } from '../domain/ledger-grammar';
 import type { LedgerQuestionOutcome } from '../ledger-question.manager';
+import type { LedgerQuestionDetail, LedgerQuestionItem } from '../ledger-question.reader';
 import { LedgerQueryService } from '../ledger-query.service';
 import type { LedgerCell, LedgerMatched, LedgerResult, Scalar } from '../read-model/ledger-query.runner';
 import { LedgerCellBodyDto, LedgerListBodyDto, LedgerRecordBodyDto, LedgerRunBodyDto, LedgerSpecBodyDto } from './ledger-query.dto';
@@ -10,7 +11,7 @@ import { LedgerCellBodyDto, LedgerListBodyDto, LedgerRecordBodyDto, LedgerRunBod
 /**
  * 고객 장부 질의. admin-web 프록시가 부른다 — `queries` 만 ai 앱이 부른 사람의 토큰을 그대로 실어 부른다.
  * 응답의 고객은 코드(`C-…`)나 `u:` 를 붙인 회원 id 뿐이다 — 이름·연락처는 없다.
- * 읽기지만 본문(명세)이 커서 POST 다 — `queries` 만 질문 기록을 적는다.
+ * 읽기지만 본문(명세)이 커서 POST 다 — `POST queries` 만 질문 기록을 적는다. `GET queries` 는 부른 사람의 기록만 읽는다.
  */
 @ApiTags('Customer Ledger')
 @ApiBearerAuth()
@@ -70,5 +71,19 @@ export class LedgerQueryController {
   @ApiOperation({ summary: 'AI 가 쓴 답(명세나 못 담는 이유)을 한 줄 시험 실행해 판정하고 내 질문 기록에 적는다' })
   record(@Body() body: LedgerRecordBodyDto, @User() user?: { userId?: string }): Promise<LedgerQuestionOutcome> {
     return this.service.record({ ...body, userId: user?.userId });
+  }
+
+  @RequirePermission('analytics.ledger.read')
+  @Get('queries')
+  @ApiOperation({ summary: '내 질문 기록 중 시험 실행을 통과한 것(새것부터 20개)' })
+  myQuestions(@User() user?: { userId?: string }): Promise<LedgerQuestionItem[]> {
+    return this.service.myQuestions({ userId: user?.userId });
+  }
+
+  @RequirePermission('analytics.ledger.read')
+  @Get('queries/:id')
+  @ApiOperation({ summary: '내 질문 기록 하나(판정 무관) — 남의 것·없는 것은 404' })
+  myQuestion(@Param('id', ParseUUIDPipe) id: string, @User() user?: { userId?: string }): Promise<LedgerQuestionDetail> {
+    return this.service.myQuestion({ userId: user?.userId, id });
   }
 }

@@ -5,6 +5,7 @@ import type { LedgerZoom } from './domain/ledger-sql';
 import { LEDGER_EXAMPLES } from './domain/ledger-examples';
 import { ledgerGrammar, type LedgerGrammar } from './domain/ledger-grammar';
 import { LedgerQuestionManager, type LedgerQuestionOutcome, type LedgerRecordInput } from './ledger-question.manager';
+import { LedgerQuestionReader, type LedgerQuestionDetail, type LedgerQuestionItem } from './ledger-question.reader';
 import { LedgerQueryRunner, type LedgerCell, type LedgerMatched, type LedgerResult, type Scalar } from './read-model/ledger-query.runner';
 
 export type LedgerRunInput = { spec: unknown; zoom?: LedgerZoom; bin?: unknown };
@@ -31,11 +32,22 @@ export class LedgerQueryService {
   constructor(
     private readonly runner: LedgerQueryRunner,
     private readonly questions: LedgerQuestionManager,
+    private readonly questionReader: LedgerQuestionReader,
   ) {}
 
   /** AI 가 쓴 답을 시험 실행해 판정하고 질문 기록에 적는다. */
   async record(input: LedgerRecordInput): Promise<LedgerQuestionOutcome> {
     return this.questions.record(input);
+  }
+
+  /** 내 질문 기록 중 통과한 것, 새것부터. */
+  async myQuestions(input: { userId?: string }): Promise<LedgerQuestionItem[]> {
+    return this.questionReader.list(input.userId);
+  }
+
+  /** 내 질문 기록 하나. 남의 것·없는 것은 NotFoundError. */
+  async myQuestion(input: { userId?: string; id: string }): Promise<LedgerQuestionDetail> {
+    return this.questionReader.get(input.userId, input.id);
   }
 
   async run(input: LedgerRunInput): Promise<LedgerResult> {
