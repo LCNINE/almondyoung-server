@@ -19,6 +19,8 @@ import {
 import userEvent from '@testing-library/user-event';
 import { useEffect, type ReactNode } from 'react';
 import { toast } from 'sonner';
+import { CustomError } from '@/lib/api/customError';
+import { inboundClient } from '@/lib/api/domains/inventory/inbound.client';
 import { stocksClient } from '@/lib/api/domains/inventory/stocks.client';
 import { warehousesClient } from '@/lib/api/domains/inventory/warehouses.client';
 import type { PermissionedAction } from '@/lib/auth/mutation-permission';
@@ -65,6 +67,10 @@ jest.mock('@/lib/api/domains/inventory/stocks.client', () => ({
     adjustStock: jest.fn(),
     getSkuWarehouseStock: jest.fn(),
   },
+}));
+
+jest.mock('@/lib/api/domains/inventory/inbound.client', () => ({
+  inboundClient: { simple: jest.fn() },
 }));
 
 jest.mock('@/lib/api/domains/inventory/warehouses.client', () => ({
@@ -772,6 +778,44 @@ describe('표', () => {
     );
     await waitFor(() => expect(load.mock.calls.length).toBeGreaterThan(before));
   });
+
+  it.each([
+    ['반영되면', null, '반영됐어요', 'success'],
+    ['거절되면', 404, '반영되지 않았어요. 없는 상품', 'error'],
+  ] as const)(
+    '다시 확인한 입고가 %s 창을 닫고 알린 뒤 목록을 다시 불러온다',
+    async (_name, statusCode, text, tone) => {
+      const simple = jest.mocked(inboundClient.simple);
+      simple.mockReset();
+      simple.mockRejectedValueOnce(new Error('끊김'));
+      open();
+      await screen.findByText('필튜브');
+      await press('케이스 땅콩 브러쉬 입고');
+      await userEvent.type(field('필튜브 입고수량'), '3');
+      await press('입고하기');
+      await screen.findByRole('button', { name: '다시 확인' });
+      await waitFor(() => expect(client.isFetching()).toBe(0));
+
+      if (statusCode) {
+        simple.mockRejectedValueOnce(
+          new CustomError({ message: '없는 상품', statusCode })
+        );
+      }
+      const before = load.mock.calls.length;
+      await press('다시 확인');
+
+      await waitFor(() =>
+        expect(toast[tone]).toHaveBeenCalledWith(
+          `부천 물류창고 필튜브 3개 입고가 ${text}`
+        )
+      );
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(simple).toHaveBeenCalledTimes(2);
+      await waitFor(() =>
+        expect(load.mock.calls.length).toBeGreaterThan(before)
+      );
+    }
+  );
 
   it('원가 권한이 없으면 입고 창에도 원가가 없다', async () => {
     mockAllowed = false;

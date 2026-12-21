@@ -82,6 +82,7 @@ export function useStockSave(label: string) {
     run,
     complete,
     assertOpen,
+    isOpen: () => alive.current,
     isRunning: () => running.current,
   };
 }

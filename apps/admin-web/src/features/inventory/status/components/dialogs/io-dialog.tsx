@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef, useState, type KeyboardEvent } from 'react';
+import { toast } from 'sonner';
 import {
   LIST_BUTTON,
   LIST_BUTTON_PRIMARY,
@@ -46,6 +47,7 @@ import {
   quantityProblem,
   ResultUnknownError,
   scanIncrement,
+  STOCK_CHANGED,
   StockError,
   stockErrorText,
   sumQuantity,
@@ -71,11 +73,18 @@ export function IoDialog({
   const { canRun } = usePermissionCheck();
   const inbound = useSimpleInbound({ networkMode: 'always' });
   const adjust = useAdjustStock({ networkMode: 'always' });
-  const { busy, error, setError, run, complete, assertOpen, isRunning } =
-    useStockSave(`${warehouse.name} 상품 ${io}`);
+  const {
+    busy,
+    error,
+    setError,
+    run,
+    complete,
+    assertOpen,
+    isOpen,
+    isRunning,
+  } = useStockSave(`${warehouse.name} 상품 ${io}`);
   const retry = useRetryKeys();
   const saved = useRef<IoLine[]>([]);
-  const last = useRef<{ key: string; from: 'each' | 'code' }>(null);
   const pending = usePendingIo();
   const [tab, setTab] = useState<'each' | 'code'>('each');
   const [skus, setSkus] = useState(group.skus);
@@ -105,7 +114,7 @@ export function IoDialog({
       })
     );
 
-    if (last.current?.from === 'each') {
+    if (tab === 'each') {
       saved.current.push(...lines);
       setQuantities((prev) => ({
         ...prev,
@@ -121,7 +130,6 @@ export function IoDialog({
 
   const send = async (request: IoRequest) => {
     assertOpen();
-    last.current = { key: request.key, from: tab };
     await sendIo(request, post);
     retry.done(request.body);
     applied(request.lines);
@@ -208,18 +216,18 @@ export function IoDialog({
           );
         }
 
-        throw new StockError(
-          `${name} 반영되지 않았어요. ${stockErrorText(err)}`
+        const why = stockErrorText(err);
+
+        toast.error(
+          `${name} 반영되지 않았어요. ${why === STOCK_CHANGED ? '그 사이 재고가 바뀌었어요' : why}`
         );
+
+        if (isOpen()) onClose();
+
+        return;
       }
 
-      if (last.current?.key === request.key) {
-        retry.done(request.body);
-        applied(request.lines);
-      }
-
-      progress.done.push(what);
-      complete(() => setMessage(`${name} 반영됐어요`));
+      onDone(`${name} 반영됐어요`);
     });
   };
 

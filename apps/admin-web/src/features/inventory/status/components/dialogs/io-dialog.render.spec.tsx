@@ -141,6 +141,10 @@ const lost = () =>
 const UNSURE = '부천 물류창고 입고(화이트 3개)의 결과를 확인하지 못했어요';
 const NOT_NUMBER =
   '수량칸에 숫자가 아닌 글자가 있어요. 지우고 수량을 다시 넣어 주세요';
+const confirmed = (what: string) =>
+  waitFor(() =>
+    expect(onDone).toHaveBeenCalledWith(`부천 물류창고 ${what}가 반영됐어요`)
+  );
 const isOff = (role: 'tab' | 'button', name: string) =>
   screen.getByRole(role, { name }).hasAttribute('disabled');
 const leaving = () => {
@@ -467,29 +471,13 @@ describe('결과를 모르는 요청', () => {
       expect(screen.queryByText(/새로고침/)).toBeNull();
 
       await press('다시 확인');
-      expect((await screen.findByRole('status')).textContent).toBe(
-        `부천 물류창고 화이트 3개 ${io}가 반영됐어요`
-      );
+      await confirmed(`화이트 3개 ${io}`);
 
       const requests = mode === 'in' ? sent() : adjusted();
       expect(requests).toHaveLength(2);
       expect(requests[1]).toEqual(requests[0]);
-      expect(field(`리무버 ${otherIo}수량`).disabled).toBe(false);
-      expect(isOff('button', `${otherIo}하기`)).toBe(false);
-      expect(screen.queryByRole('button', { name: '다시 확인' })).toBeNull();
     }
   );
-
-  it('같은 창에서 확인되면 그 옵션 수량을 비워 다시 들어가지 않는다', async () => {
-    await failOnce('in');
-    await press('다시 확인');
-    await screen.findByRole('status');
-
-    expect(field('화이트 입고수량').value).toBe('');
-    await press('입고하기');
-    expect(await alertText()).toBe('입고수량을 넣어 주세요');
-    expect(inbound).toHaveBeenCalledTimes(2);
-  });
 
   it('개별 탭에서 모르면 바코드 탭도 잠긴다', async () => {
     found();
@@ -501,10 +489,7 @@ describe('결과를 모르는 요청', () => {
     expect(isOff('button', '입고하기')).toBe(true);
 
     await press('다시 확인');
-    await screen.findByRole('status');
-    expect(field('바코드 번호').disabled).toBe(false);
-    await tab('개별입고');
-    expect(field('화이트 입고수량').value).toBe('');
+    await confirmed('화이트 3개 입고');
     expect(sent()[1]).toEqual(sent()[0]);
   });
 
@@ -523,13 +508,13 @@ describe('결과를 모르는 요청', () => {
     expect(field('화이트 입고수량').disabled).toBe(true);
     expect(isOff('button', '입고하기')).toBe(true);
     await press('다시 확인');
-    await screen.findByRole('status');
+    await confirmed('펜슬 1개 입고');
     expect(sent()).toHaveLength(2);
     expect(sent()[1]).toEqual(sent()[0]);
     expect(getSkus).toHaveBeenCalledTimes(1);
   });
 
-  it('입고는 다시 확인해도 같은 키와 같은 줄을 모두 보내고 두 칸을 비운다', async () => {
+  it('입고는 다시 확인해도 같은 키와 같은 줄을 모두 보낸다', async () => {
     inbound.mockRejectedValueOnce(lost());
     open('in');
     await type('화이트 입고수량', '3');
@@ -540,14 +525,10 @@ describe('결과를 모르는 요청', () => {
     );
 
     await press('다시 확인');
-    expect((await screen.findByRole('status')).textContent).toBe(
-      '부천 물류창고 화이트 3개, 블랙 2개 입고가 반영됐어요'
-    );
+    await confirmed('화이트 3개, 블랙 2개 입고');
     expect(sent()).toHaveLength(2);
     expect(sent()[0].items).toHaveLength(2);
     expect(sent()[1]).toEqual(sent()[0]);
-    expect(field('화이트 입고수량').value).toBe('');
-    expect(field('블랙 입고수량').value).toBe('');
   });
 
   it('출고는 둘째에서 끊기면 셋째를 보내지 않는다', async () => {
@@ -567,18 +548,8 @@ describe('결과를 모르는 요청', () => {
     expect(field('화이트 출고수량').value).toBe('');
 
     await press('다시 확인');
-    await screen.findByRole('status');
+    await confirmed('블랙 2개 출고');
     expect(ids()).toEqual(['sku-1', 'sku-2', 'sku-2']);
-    expect(field('블랙 출고수량').value).toBe('');
-    expect(field('핑크 출고수량').value).toBe('3');
-
-    await press('출고하기');
-    await waitFor(() =>
-      expect(onDone).toHaveBeenCalledWith(
-        '화이트 1개, 블랙 2개, 핑크 3개 출고했어요'
-      )
-    );
-    expect(ids()).toEqual(['sku-1', 'sku-2', 'sku-2', 'sku-3']);
   });
 
   it('보내는 중에 새로 연 창은 잠겨 있고 옛 창의 늦은 성공으로 풀린다', async () => {
@@ -656,8 +627,9 @@ describe('결과를 모르는 요청', () => {
       ).toBeTruthy();
       expect(field('화이트 입고수량').disabled).toBe(true);
 
+      expect(onClose).not.toHaveBeenCalled();
       await press('다시 확인');
-      await screen.findByRole('status');
+      await confirmed('화이트 3개 입고');
       expect(new Set(sent().map((body) => body.idempotencyKey)).size).toBe(1);
     }
   );
@@ -676,7 +648,7 @@ describe('결과를 모르는 요청', () => {
     }
   );
 
-  it('다시 확인한 것이 거절되면 반영되지 않았다고 알리고 푼다', async () => {
+  it('다시 확인한 것이 거절되면 반영되지 않았다고 알리고 닫는다', async () => {
     await failOnce('out');
     adjust.mockRejectedValueOnce(
       new CustomError({
@@ -687,10 +659,30 @@ describe('결과를 모르는 요청', () => {
     );
     await press('다시 확인');
 
-    expect(await screen.findByText(/반영되지 않았어요/)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: '다시 확인' })).toBeNull();
-    expect(field('화이트 출고수량').disabled).toBe(false);
-    expect(field('화이트 출고수량').value).toBe('3');
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(toast.error).toHaveBeenCalledWith(
+      '부천 물류창고 화이트 3개 출고가 반영되지 않았어요. 그 사이 재고가 바뀌었어요'
+    );
+    expect(onDone).not.toHaveBeenCalled();
+  });
+
+  it('확인하는 사이 창이 사라졌으면 결과만 알리고 새로 연 창은 닫지 않는다', async () => {
+    const view = await failOnce('in');
+    const held = holdInbound();
+    await press('다시 확인');
+    await waitFor(() => expect(inbound).toHaveBeenCalledTimes(2));
+    view.unmount();
+    await act(async () =>
+      held.fail(new CustomError({ message: '없는 상품', statusCode: 404 }))
+    );
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        '부천 물류창고 화이트 3개 입고가 반영되지 않았어요. 없는 상품'
+      )
+    );
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it('거절이 확정되면 잠그지 않고 같은 내용은 같은 키로 보낸다', async () => {
@@ -719,7 +711,7 @@ describe('결과를 모르는 요청', () => {
 
     open('in', true, other);
     await press('다시 확인');
-    await screen.findByRole('status');
+    await confirmed('화이트 3개 입고');
     expect(leaving()).toBe(false);
   });
 });
