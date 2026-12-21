@@ -1,17 +1,193 @@
 'use client';
 
+import { useState } from 'react';
 import { Container } from '@/components/admin-ui-experimental/common/container/container';
 import { Header } from '@/components/admin-ui-experimental/common/header/header';
-import { InventoryStatusTable } from '../components/table';
+import { LIST_BUTTON } from '@/components/common/list-styles';
+import { SimplePagination } from '@/components/simple-pagination';
+import { usePermissionCheck } from '@/hooks/use-permission';
+import { getServerDenyMessage } from '@/lib/api/server-error';
+import { useAdjustStock } from '@/lib/services/inventory';
+import type {
+  StockSummaryGroupDto,
+  StockSummaryGroupSkuDto,
+} from '@/lib/types/dto/inventory';
+import { cn } from '@/lib/utils/ui';
+import { AdjustGroupDialog } from '../components/adjust-group-dialog';
+import { FilterBox } from '../components/filter-box';
+import { StockHistoryDrawer } from '../components/stock-history-drawer';
+import { StockTable, type StockRowActions } from '../components/table';
+import { StockToolbar } from '../components/toolbar';
+import { UnshippedOrdersDrawer } from '../components/unshipped-orders-drawer';
+import { PAGE_SIZE, useStockList } from '../hooks/use-stock-list';
+import { pickedTargets } from '../utils/selection';
+import { numberText } from '../utils/stock-row';
+
+type OpenDialog =
+  | { kind: 'adjust'; group: StockSummaryGroupDto }
+  | { kind: 'history' | 'unshipped'; sku: StockSummaryGroupSkuDto };
 
 export default function InventoryStatusTemplate() {
+  const { state, key, apply, warehouses, list, lastPage } = useStockList();
+  const { canRun } = usePermissionCheck();
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  const [dialog, setDialog] = useState<OpenDialog | null>(null);
+  const [shownKey, setShownKey] = useState(key);
+
+  if (shownKey !== key) {
+    setShownKey(key);
+    setPicked(new Set());
+    setDialog(null);
+  }
+
+  const { data } = list;
+  const groups = data?.data ?? [];
+  const cost = data?.summary.totalCostAmount ?? null;
+  const locked = list.isFetching || list.isError;
+  const noWarehouse = !state.warehouseId && warehouses.isSuccess;
+
+  const pick = (skuIds: string[], on: boolean) =>
+    setPicked((prev) => {
+      const next = new Set(prev);
+
+      for (const id of skuIds) {
+        if (on) {
+          next.add(id);
+        } else {
+          next.delete(id);
+        }
+      }
+
+      return next;
+    });
+
+  const actions: StockRowActions = {
+    adjust: (group) => setDialog({ kind: 'adjust', group }),
+    history: (_group, sku, at) => setDialog({ kind: at ?? 'history', sku }),
+  };
+
+  const closeOn = (open: boolean) => {
+    if (!open) setDialog(null);
+  };
+
   return (
     <Container>
-      <Header
-        title="재고 현황"
-        subtitle="상품별 재고·미발송·부족을 보고, 카드를 눌러 걸러 봅니다."
+      <Header title="재고 현황" />
+
+      <div className="px-3 pb-3.5">
+        <FilterBox state={state} onApply={apply} />
+
+        <StockToolbar
+          total={data?.total}
+          pickedCount={pickedTargets(groups, picked).length}
+          state={state}
+          onApply={apply}
+        />
+
+        {!state.warehouseId && warehouses.isError && (
+          <LoadError
+            title="창고를 불러오지 못했어요"
+            error={warehouses.error}
+            onRetry={() => void warehouses.refetch()}
+          />
+        )}
+        {list.isError && (
+          <LoadError
+            title="목록을 불러오지 못했어요"
+            error={list.error}
+            onRetry={() => void list.refetch()}
+          />
+        )}
+        {noWarehouse && (
+          <p className="py-[50px] text-center text-[13px]">
+            창고를 골라 주세요
+          </p>
+        )}
+
+        {(data || list.isLoading) && (
+          <div
+            aria-busy={list.isFetching}
+            className={cn(data && list.isFetching && 'opacity-70')}
+          >
+            <StockTable
+              groups={groups}
+              loading={!data}
+              picked={picked}
+              onPick={pick}
+              showCost={cost !== null}
+              actions={actions}
+              locked={locked}
+              denied={{ adjust: !canRun(useAdjustStock) }}
+            />
+          </div>
+        )}
+
+        {data && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1.5 py-3 text-[13px] text-[#222]">
+            <span>
+              합계수량 <b>{numberText(data.summary.totalQuantity)}개</b>
+              {cost !== null && (
+                <>
+                  {' '}
+                  · 합계금액 <b>{numberText(cost)}원</b>
+                </>
+              )}
+            </span>
+            <span className="flex items-center gap-2">
+              {PAGE_SIZE}개씩
+              <SimplePagination
+                currentPage={state.page}
+                totalPages={lastPage}
+                onPageChange={(page) => apply({ ...state, page })}
+              />
+            </span>
+          </div>
+        )}
+      </div>
+
+      {dialog?.kind === 'adjust' && (
+        <AdjustGroupDialog
+          group={dialog.group}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      <StockHistoryDrawer
+        row={dialog?.kind === 'history' ? dialog.sku : null}
+        open={dialog?.kind === 'history'}
+        onOpenChange={closeOn}
       />
-      <InventoryStatusTable />
+      <UnshippedOrdersDrawer
+        row={dialog?.kind === 'unshipped' ? dialog.sku : null}
+        open={dialog?.kind === 'unshipped'}
+        onOpenChange={closeOn}
+      />
     </Container>
+  );
+}
+
+function LoadError({
+  title,
+  error,
+  onRetry,
+}: {
+  title: string;
+  error: unknown;
+  onRetry: () => void;
+}) {
+  return (
+    <div
+      role="alert"
+      className="mb-1.5 flex flex-wrap items-center gap-2 border border-[#ebccd1] bg-[#f2dede] px-3 py-2 text-[13px] text-[#a94442]"
+    >
+      <b>{title}</b>
+      <span>{getServerDenyMessage(error, '잠시 뒤 다시 시도해 주세요')}</span>
+      <button
+        type="button"
+        className={cn(LIST_BUTTON, 'text-[#222]')}
+        onClick={onRetry}
+      >
+        다시 시도
+      </button>
+    </div>
   );
 }
