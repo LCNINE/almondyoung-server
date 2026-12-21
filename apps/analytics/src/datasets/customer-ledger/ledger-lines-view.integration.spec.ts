@@ -96,7 +96,7 @@ describeIfDb('ledger_lines_v (실 Postgres)', () => {
   });
 
   it('한 코드를 가리키는 회원이 둘이면 두 회원의 자사몰 주문이 그 코드 한 고객으로 읽힌다', async () => {
-    const rows = await db.select().from(ledgerLinesView).where(eq(ledgerLinesView.orderKey, `mall:${m5}`));
+    const rows = await linesOfOrder(`mall:${m5}`);
     expect(rows.map((row) => row.customerKey)).toEqual([code]);
   });
 

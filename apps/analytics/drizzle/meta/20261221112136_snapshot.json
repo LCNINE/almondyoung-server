@@ -1,5 +1,5 @@
 {
-  "id": "43492e85-b64b-41d8-a8eb-6680dc6d3fb1",
+  "id": "2bc1f4ff-d9b4-4b15-a16e-f0edae542041",
   "prevId": "462a07a0-4142-405e-bfc9-c567bef160ed",
   "version": "7",
   "dialect": "postgresql",
@@ -2135,7 +2135,15 @@
       },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "ledger_customer_links_user_id_unique": {
+          "name": "ledger_customer_links_user_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "user_id"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false

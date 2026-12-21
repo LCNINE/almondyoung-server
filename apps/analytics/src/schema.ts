@@ -488,7 +488,8 @@ export const ledgerImportLines = pgTable(
 export const ledgerCustomerLinks = pgTable(
   'ledger_customer_links',
   {
-    userId: varchar('user_id', { length: 255 }).primaryKey(),
+    // unique 는 기본 키와 겹치지만 지우는 것은 contract 라 이번 마이그에 섞지 않는다.
+    userId: varchar('user_id', { length: 255 }).primaryKey().unique(),
     customerCode: varchar('customer_code', { length: 16 }).notNull(),
     createdAt: timestamp('created_at').defaultNow(),
   },
