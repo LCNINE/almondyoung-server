@@ -171,3 +171,21 @@ it('workSummary 는 첫 상품과 나머지 종류 수로 줄인다', () => {
     ])
   ).toBe('데모 상품 11 ×3 외 2종');
 });
+
+describe('인쇄대기 입고', () => {
+  it('입고 작업으로 말하고 입고내역으로 보낸다', () => {
+    expect(
+      describePendingWork([
+        op(
+          '/inventory/label-queue/receive',
+          { ids: ['q1'], warehouseId: 'w-1' },
+          { summary: '펜슬 화이트 ×2' }
+        ),
+      ])
+    ).toEqual({
+      what: '입고 1건(펜슬 화이트 ×2)',
+      dontRepeat: '이 입고를 다시 등록하지 마세요.',
+      screen: '/inbound/history',
+    });
+  });
+});

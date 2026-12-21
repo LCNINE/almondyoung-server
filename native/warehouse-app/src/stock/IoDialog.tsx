@@ -1,8 +1,10 @@
 import { Select } from '../core/design/Select';
 import { useRef, useState, type KeyboardEvent } from 'react';
+import { LABEL_MAX_COPIES } from '@packages/domain-types/inventory-label';
 import { useQueryClient } from '@tanstack/react-query';
 import { useWarehouse } from '../app/warehouse-context';
 import { useApiClient } from '../core/data/ApiClientProvider';
+import { localStoragePrefs, type DevicePrefs } from '../core/data/devicePrefs';
 import { useSimpleInbound } from '../domains/inbound/mutations';
 import { scanIncrement } from '../domains/inbound/packingUnit';
 import { useAdjustStock } from '../domains/inventory/useAdjustStock';
@@ -18,6 +20,7 @@ import {
   useRetryKeys,
   useStockGroups,
 } from './api';
+import { useAddToLabelQueue } from './labelQueue';
 import { UNSUPPORTED } from './StockMenus';
 import { groupKey } from './StockRows';
 import { useEscape } from './StockWindow';
@@ -25,6 +28,8 @@ import type { StockGroup, StockSku } from './types';
 
 const count = (n: number) => n.toLocaleString('ko-KR');
 const digits = (v: string) => v.replace(/[^0-9]/g, '');
+export const IO_LABEL_QUEUE_KEY = 'almondwms.ioAddToLabelQueue';
+
 const today = () =>
   new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' });
 
@@ -41,12 +46,14 @@ export function IoDialog({
   onClose,
   onHistory,
   onGoLog,
+  prefs = localStoragePrefs,
 }: {
   mode: 'in' | 'out';
   group?: StockGroup;
   onClose(): void;
   onHistory(group: StockGroup, sku: StockSku): void;
   onGoLog(): void;
+  prefs?: DevicePrefs;
 }) {
   const io = mode === 'out' ? '출고' : '입고';
   const api = useApiClient();
@@ -56,6 +63,11 @@ export function IoDialog({
   const inbound = useSimpleInbound();
   const adjust = useAdjustStock();
   const byBarcode = useSkuByBarcode();
+  const addToQueue = useAddToLabelQueue();
+  const [toQueue, setToQueue] = useState(
+    () => prefs.get(IO_LABEL_QUEUE_KEY) === '1'
+  );
+  const [queueNote, setQueueNote] = useState('');
   const [tab, setTab] = useState<'each' | 'bar'>('each');
   const [group, setGroup] = useState(initial);
   const [find, setFind] = useState('');
@@ -104,6 +116,27 @@ export function IoDialog({
     setMsg('');
   };
 
+  const toggleQueue = (on: boolean) => {
+    prefs.set(IO_LABEL_QUEUE_KEY, on ? '1' : '0');
+    setToQueue(on);
+  };
+
+  const queue = (done: Line[]) => {
+    const items = done
+      .filter((l) => l.quantity > 0)
+      .map((l) => ({
+        skuId: l.skuId,
+        copies: Math.min(l.quantity, LABEL_MAX_COPIES),
+        received: true,
+      }));
+
+    if (!toQueue || !items.length) return;
+
+    addToQueue
+      .mutateAsync(items)
+      .catch(() => setQueueNote(`${io}는 됐는데 인쇄대기에 못 넣었어요`));
+  };
+
   const write = async (lines: Line[]) => {
     if (!warehouseId) return;
 
@@ -122,6 +155,7 @@ export function IoDialog({
       });
       retry.done(body);
       for (const l of lines) applied(l.skuId, l.quantity);
+      queue(lines);
     } else {
       const baseId = system.data?.items.find(
         (l) => l.systemRole === 'inbound_default'
@@ -158,6 +192,7 @@ export function IoDialog({
           });
           retry.done(body);
           applied(l.skuId, -l.quantity);
+          queue([l]);
         }
       } finally {
         void qc.invalidateQueries({ queryKey: ['stock-groups'] });
@@ -175,6 +210,7 @@ export function IoDialog({
 
     running.current = true;
     setBusy(true);
+    setQueueNote('');
     try {
       await go();
     } catch (e) {
@@ -364,8 +400,8 @@ export function IoDialog({
                 <input
                   type="checkbox"
                   aria-label="바코드 인쇄대기 추가"
-                  disabled
-                  title={UNSUPPORTED}
+                  checked={toQueue}
+                  onChange={(e) => toggleQueue(e.target.checked)}
                 />
                 바코드 인쇄대기 추가
               </label>
@@ -430,6 +466,11 @@ export function IoDialog({
         {err && (
           <div className="errline" role="alert">
             {err}
+          </div>
+        )}
+        {queueNote && (
+          <div className="errline" role="alert">
+            {queueNote}
           </div>
         )}
         {msg && (

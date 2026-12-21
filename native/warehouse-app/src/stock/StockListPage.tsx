@@ -31,6 +31,9 @@ import { MoveDialog, type MoveTarget } from './MoveDialog';
 import { OptionHistoryDialog } from './OptionHistoryDialog';
 import { SkuEditDialog } from './SkuEditDialog';
 import { LabelSettingWindow, PrintDialog } from './PrintDialog';
+import { AddToQueueDialog } from './AddToQueueDialog';
+import { LabelQueueWindow } from './LabelQueueWindow';
+import { useLabelQueue } from './labelQueue';
 import type { PrintRaw } from '../core/hardware/print/labelPrinter';
 import { Pager } from '../core/design/Pager';
 import { RestockDialog } from './RestockDialog';
@@ -192,6 +195,8 @@ export type StockDialog =
   | { kind: 'history'; group: StockGroup; sku: StockSku }
   | { kind: 'edit'; skuId: string }
   | { kind: 'print' }
+  | { kind: 'queue-add' }
+  | { kind: 'queue' }
   | { kind: 'restock' }
   | { kind: 'move'; title: string; targets: MoveTarget[] }
   | { kind: 'label-setting' }
@@ -228,6 +233,7 @@ export function StockListPage({
     confirm?: boolean;
   } | null>(null);
   const [dialog, setDialog] = useState<StockDialog | null>(null);
+  const queue = useLabelQueue('created');
   const [msg, setMsg] = useState('');
   const [batching, setBatching] = useState(false);
   const [io, setIo] = useState<{
@@ -557,6 +563,21 @@ export function StockListPage({
         picked.size
           ? setDialog({ kind: 'print' })
           : setTip('먼저 인쇄할 상품을 선택해 주세요'),
+    },
+    {
+      name: '인쇄대기에 추가',
+      run: () =>
+        picked.size
+          ? setDialog({ kind: 'queue-add' })
+          : setTip('먼저 인쇄할 상품을 선택해 주세요'),
+    },
+    {
+      name: queue.isError
+        ? '인쇄대기 목록 (못 불러옴)'
+        : queue.data
+          ? `인쇄대기 목록 ${queue.data.length}`
+          : '인쇄대기 목록',
+      run: () => setDialog({ kind: 'queue' }),
     },
     {
       name: '바코드인쇄 환경설정',
@@ -1056,6 +1077,7 @@ export function StockListPage({
           onClose={() => setIo(null)}
           onHistory={(group, sku) => setDialog({ kind: 'history', group, sku })}
           onGoLog={() => void navigate({ to: '/stock/log' })}
+          prefs={prefs}
         />
       )}
       {dialog?.kind === 'print' && (
@@ -1072,6 +1094,28 @@ export function StockListPage({
             setDialog(null);
             setMsg(text);
           }}
+        />
+      )}
+      {dialog?.kind === 'queue-add' && (
+        <AddToQueueDialog
+          rows={(data?.data ?? []).flatMap((group) =>
+            group.skus
+              .filter((sku) => picked.has(sku.skuId))
+              .map((sku) => ({ group, sku }))
+          )}
+          onClose={() => setDialog(null)}
+          onDone={(text) => {
+            setDialog(null);
+            setMsg(text);
+          }}
+        />
+      )}
+      {dialog?.kind === 'queue' && (
+        <LabelQueueWindow
+          warehouseId={warehouseId}
+          prefs={prefs}
+          print={print}
+          onClose={() => setDialog(null)}
         />
       )}
       {dialog?.kind === 'restock' && (

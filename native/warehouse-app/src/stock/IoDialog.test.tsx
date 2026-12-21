@@ -1,12 +1,16 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import type { DevicePrefs } from '../core/data/devicePrefs';
 import {
   group,
   page,
   renderStock,
   sku,
+  stationPrefs,
   type Call,
+  type Reply,
 } from './__fixtures__/renderStock';
+import { IO_LABEL_QUEUE_KEY } from './IoDialog';
 
 const twoOptions = group({
   skus: [
@@ -72,8 +76,11 @@ const reply = (call: Call) => {
   return {};
 };
 
-async function open(button: '입고' | '출고') {
-  const view = renderStock(reply);
+async function open(
+  button: '입고' | '출고',
+  opts: { reply?: Reply; prefs?: DevicePrefs } = {}
+) {
+  const view = renderStock(opts.reply ?? reply, { prefs: opts.prefs });
   await screen.findByText('화이트');
   fireEvent.click(
     within(screen.getByRole('region', { name: '재고 목록' })).getByRole(
@@ -226,7 +233,6 @@ describe('2-③ 상품 입고·출고 창', () => {
 
     for (const label of ['차수', '작업처리여부', '창고'])
       expect(within(box).getByLabelText(label)).toBeDisabled();
-    expect(within(box).getByLabelText('바코드 인쇄대기 추가')).toBeDisabled();
 
     fireEvent.keyDown(window, { key: 'Escape' });
 
@@ -302,6 +308,281 @@ describe('2-③ 상품 입고·출고 창', () => {
     await within(box).findByText('화이트 2개 입고했어요');
 
     expect(within(box).getAllByText('5 개').length).toBeGreaterThan(0);
+  });
+
+  it('인쇄대기 추가를 켜고 입고하면 입고 수량만큼 입고됨으로 쌓는다', async () => {
+    const prefs = stationPrefs();
+    const { calls, box } = await open('입고', { prefs });
+    const toggle = within(box).getByLabelText('바코드 인쇄대기 추가');
+
+    expect(toggle).toBeEnabled();
+    fireEvent.click(toggle);
+    fireEvent.change(within(box).getByLabelText('화이트 입고수량'), {
+      target: { value: '2' },
+    });
+    fireEvent.change(within(box).getByLabelText('블랙 입고수량'), {
+      target: { value: '0' },
+    });
+    fireEvent.click(within(box).getByRole('button', { name: '입고하기' }));
+    await within(box).findByText('화이트 2개 입고했어요');
+
+    await waitFor(() =>
+      expect(posts(calls, '/inventory/label-queue')).toHaveLength(1)
+    );
+    expect(posts(calls, '/inventory/label-queue')[0].body).toEqual({
+      items: [{ skuId: 'sku-1', copies: 2, received: true }],
+    });
+    const order = calls.map((c) => c.path);
+    expect(order.indexOf('/inbound/simple')).toBeLessThan(
+      order.indexOf('/inventory/label-queue')
+    );
+    expect(prefs.get(IO_LABEL_QUEUE_KEY)).toBe('1');
+  });
+
+  it('인쇄대기 추가를 켜고 출고하면 출고 수량만큼 입고됨으로 쌓는다', async () => {
+    const prefs = stationPrefs();
+    prefs.set(IO_LABEL_QUEUE_KEY, '1');
+    const { calls, box } = await open('출고', { prefs });
+
+    expect(within(box).getByLabelText('바코드 인쇄대기 추가')).toBeChecked();
+    fireEvent.change(within(box).getByLabelText('화이트 출고수량'), {
+      target: { value: '2' },
+    });
+    fireEvent.click(within(box).getByRole('button', { name: '출고하기' }));
+    await within(box).findByText('화이트 2개 출고했어요');
+
+    await waitFor(() =>
+      expect(posts(calls, '/inventory/label-queue')[0]?.body).toEqual({
+        items: [{ skuId: 'sku-1', copies: 2, received: true }],
+      })
+    );
+  });
+
+  it('인쇄대기 추가가 꺼져 있으면 쌓지 않는다', async () => {
+    const { calls, box } = await open('입고');
+
+    expect(
+      within(box).getByLabelText('바코드 인쇄대기 추가')
+    ).not.toBeChecked();
+    fireEvent.change(within(box).getByLabelText('화이트 입고수량'), {
+      target: { value: '2' },
+    });
+    fireEvent.click(within(box).getByRole('button', { name: '입고하기' }));
+    await within(box).findByText('화이트 2개 입고했어요');
+
+    expect(posts(calls, '/inventory/label-queue')).toEqual([]);
+  });
+
+  it('입고가 실패하면 인쇄대기에 쌓지 않는다', async () => {
+    const prefs = stationPrefs();
+    prefs.set(IO_LABEL_QUEUE_KEY, '1');
+    const { calls, box } = await open('입고', {
+      prefs,
+      reply: (call) => {
+        if (call.path === '/inbound/simple') throw new Error('down');
+
+        return reply(call);
+      },
+    });
+
+    fireEvent.change(within(box).getByLabelText('화이트 입고수량'), {
+      target: { value: '2' },
+    });
+    fireEvent.click(within(box).getByRole('button', { name: '입고하기' }));
+    await within(box).findByRole('alert');
+
+    expect(posts(calls, '/inventory/label-queue')).toEqual([]);
+  });
+
+  it('쌓기가 실패해도 입고 결과는 두고 인쇄대기에 못 넣었다고 알린다', async () => {
+    const prefs = stationPrefs();
+    prefs.set(IO_LABEL_QUEUE_KEY, '1');
+    const { box } = await open('입고', {
+      prefs,
+      reply: (call) => {
+        if (call.path === '/inventory/label-queue') throw new Error('down');
+
+        return reply(call);
+      },
+    });
+
+    fireEvent.change(within(box).getByLabelText('화이트 입고수량'), {
+      target: { value: '2' },
+    });
+    fireEvent.click(within(box).getByRole('button', { name: '입고하기' }));
+
+    expect(await within(box).findByRole('alert')).toHaveTextContent(
+      '입고는 됐는데 인쇄대기에 못 넣었어요'
+    );
+    expect(within(box).getByRole('status')).toHaveTextContent(
+      '화이트 2개 입고했어요'
+    );
+  });
+
+  const queueOn = () => {
+    const prefs = stationPrefs();
+    prefs.set(IO_LABEL_QUEUE_KEY, '1');
+
+    return prefs;
+  };
+
+  const queued = (calls: Call[]) =>
+    posts(calls, '/inventory/label-queue').flatMap(
+      (c) => (c.body as { items: { skuId: string; copies: number }[] }).items
+    );
+
+  it('인쇄대기 매수는 한 줄 상한으로 잘라 다른 줄과 함께 쌓는다', async () => {
+    const { calls, box } = await open('입고', { prefs: queueOn() });
+
+    fireEvent.change(within(box).getByLabelText('화이트 입고수량'), {
+      target: { value: '201' },
+    });
+    fireEvent.change(within(box).getByLabelText('블랙 입고수량'), {
+      target: { value: '2' },
+    });
+    fireEvent.click(within(box).getByRole('button', { name: '입고하기' }));
+
+    await waitFor(() =>
+      expect(posts(calls, '/inventory/label-queue')[0]?.body).toEqual({
+        items: [
+          { skuId: 'sku-1', copies: 200, received: true },
+          { skuId: 'sku-2', copies: 2, received: true },
+        ],
+      })
+    );
+  });
+
+  it('출고는 줄마다 성공하는 대로 쌓아, 뒤 줄이 끝나지 않아도 앞 줄은 쌓인다', async () => {
+    const { calls, box } = await open('출고', {
+      prefs: queueOn(),
+      reply: (call) => {
+        if (
+          call.path === '/inventory/stocks/adjust' &&
+          (call.body as { skuId: string }).skuId === 'sku-2'
+        )
+          return new Promise(() => {});
+
+        return reply(call);
+      },
+    });
+
+    fireEvent.change(within(box).getByLabelText('화이트 출고수량'), {
+      target: { value: '2' },
+    });
+    fireEvent.change(within(box).getByLabelText('블랙 출고수량'), {
+      target: { value: '1' },
+    });
+    fireEvent.click(within(box).getByRole('button', { name: '출고하기' }));
+
+    await waitFor(() =>
+      expect(queued(calls)).toEqual([
+        { skuId: 'sku-1', copies: 2, received: true },
+      ])
+    );
+  });
+
+  it('인쇄대기 쌓기를 기다리지 않고 다음 바코드를 받고, 늦은 실패가 앞 경고를 지우지 않는다', async () => {
+    let refuse: (e: Error) => void = () => {};
+    const { calls, box } = await open('입고', {
+      prefs: queueOn(),
+      reply: (call) => {
+        if (call.path === '/inventory/label-queue')
+          return new Promise((_, no) => {
+            refuse = no;
+          });
+
+        return reply(call);
+      },
+    });
+    fireEvent.click(within(box).getByRole('tab', { name: '바코드입고' }));
+    const bar = within(box).getByLabelText('바코드 번호');
+
+    fireEvent.change(bar, { target: { value: '8801' } });
+    fireEvent.keyDown(bar, { key: 'Enter' });
+    await within(box).findByText('화이트 1개 입고했어요');
+    await waitFor(() =>
+      expect(posts(calls, '/inventory/label-queue')).toHaveLength(1)
+    );
+
+    fireEvent.change(bar, { target: { value: '8801' } });
+    fireEvent.keyDown(bar, { key: 'Enter' });
+    await waitFor(() =>
+      expect(posts(calls, '/inbound/simple')).toHaveLength(2)
+    );
+    await waitFor(() =>
+      expect(posts(calls, '/inventory/label-queue')).toHaveLength(2)
+    );
+
+    fireEvent.change(bar, { target: { value: '999' } });
+    fireEvent.keyDown(bar, { key: 'Enter' });
+    await within(box).findByText('등록되지 않은 바코드예요 999');
+
+    refuse(new Error('down'));
+
+    expect(
+      await within(box).findByText('입고는 됐는데 인쇄대기에 못 넣었어요')
+    ).toBeInTheDocument();
+    expect(
+      within(box).getByText('등록되지 않은 바코드예요 999')
+    ).toBeInTheDocument();
+    expect(within(box).queryByText(/앞 바코드를 처리하는 중이에요/)).toBeNull();
+  });
+
+  it('출고가 일부만 되고 다시 출고해도 된 옵션은 인쇄대기에 한 번만 쌓인다', async () => {
+    let refuse = true;
+    const { calls, box } = await open('출고', {
+      prefs: queueOn(),
+      reply: (call) => {
+        if (
+          call.path === '/inventory/stocks/adjust' &&
+          (call.body as { skuId: string }).skuId === 'sku-2' &&
+          refuse
+        )
+          throw new Error('down');
+
+        return reply(call);
+      },
+    });
+
+    fireEvent.change(within(box).getByLabelText('화이트 출고수량'), {
+      target: { value: '2' },
+    });
+    fireEvent.change(within(box).getByLabelText('블랙 출고수량'), {
+      target: { value: '1' },
+    });
+    fireEvent.click(within(box).getByRole('button', { name: '출고하기' }));
+    await within(box).findByRole('alert');
+
+    refuse = false;
+    fireEvent.click(within(box).getByRole('button', { name: '출고하기' }));
+    await within(box).findByText('블랙 1개 출고했어요');
+
+    await waitFor(() =>
+      expect(queued(calls)).toEqual([
+        { skuId: 'sku-1', copies: 2, received: true },
+        { skuId: 'sku-2', copies: 1, received: true },
+      ])
+    );
+  });
+
+  it('켠 인쇄대기 추가는 다음 창에서도 켜져 있다', async () => {
+    const prefs = stationPrefs();
+    const { box } = await open('입고', { prefs });
+
+    fireEvent.click(within(box).getByLabelText('바코드 인쇄대기 추가'));
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: '상품 입고' })).toBeNull()
+    );
+    fireEvent.click(
+      within(screen.getByRole('region', { name: '재고 목록' })).getByRole(
+        'button',
+        { name: '출고' }
+      )
+    );
+    const next = await screen.findByRole('dialog', { name: '상품 출고' });
+
+    expect(within(next).getByLabelText('바코드 인쇄대기 추가')).toBeChecked();
   });
 
   it('한글 조합 중 Esc 는 창을 닫지 않는다', async () => {

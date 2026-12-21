@@ -59,10 +59,12 @@ const KINDS: WorkKind[] = [
     match: starts(
       '/inbound/',
       '/purchase-orders/',
-      '/inventory/inbound-shipments/'
+      '/inventory/inbound-shipments/',
+      '/inventory/label-queue/receive'
     ),
     screen: (path) => {
       if (path === '/inbound/simple') return '/inbound/quick';
+      if (path === '/inventory/label-queue/receive') return '/inbound/history';
       if (path.startsWith('/inventory/inbound-shipments/'))
         return '/inbound/boxes';
       const po = PURCHASE_ORDER_RECEIPT.exec(path)?.[1];

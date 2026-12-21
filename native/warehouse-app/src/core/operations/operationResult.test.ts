@@ -141,3 +141,15 @@ it('발주 검수 결과는 검수 id 와 품목별 받은 수량이 있어야 �
     })
   ).not.toThrow();
 });
+
+it('인쇄대기 입고의 손상된 응답을 확인 완료로 만들지 않는다', () => {
+  expect(() =>
+    validateOperationResult('/inventory/label-queue/receive', {})
+  ).toThrow();
+  expect(() =>
+    validateOperationResult('/inventory/label-queue/receive', {
+      received: 1,
+      lineIds: ['l'],
+    })
+  ).not.toThrow();
+});

@@ -21,6 +21,12 @@ export function validateOperationResult(
           typeof line.skuId === 'string' &&
           integer(line.quantity)
       );
+  else if (path === '/inventory/label-queue/receive')
+    valid =
+      object &&
+      integer(row.received) &&
+      Array.isArray(row.lineIds) &&
+      row.lineIds.every((id) => typeof id === 'string');
   else if (path === '/inbound/cancel' || path === '/inbound/putaway/cancel')
     valid = object && row.success === true;
   else if (/^\/purchase-orders\/receipt-lines\/[^/]+\/cancel$/.test(path))
