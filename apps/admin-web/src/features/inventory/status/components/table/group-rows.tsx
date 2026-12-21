@@ -16,7 +16,7 @@ const PUBLIC_FILE_BASE = (
   process.env.NEXT_PUBLIC_FILE_PUBLIC_URL ?? 'https://file.almondyoung.com'
 ).replace(/\/$/, '');
 
-const MERGED = cn(BODY_CELL, 'group-hover/box:bg-[#ffeeee]');
+const MERGED = cn(BODY_CELL, 'group-hover/box:bg-[#eff7fd]');
 
 export type StockRowActions = {
   adjust: (group: StockSummaryGroupDto) => void;
@@ -94,14 +94,14 @@ export function GroupRows({
         const incoming = incomingText(sku);
         const cell = cn(
           BODY_CELL,
-          sku.belowSafetyStock && 'bg-[#ffe7d4] group-hover/row:bg-[#ffeeee]'
+          sku.belowSafetyStock && 'bg-[#ffe7d4] group-hover/row:bg-[#f0d9c7]'
         );
         const number = cn(cell, 'text-right whitespace-nowrap');
 
         return (
           <tr
             key={`${sku.skuId}-${sku.warehouseId}`}
-            className="group/row bg-white hover:bg-[#ffeeee]"
+            className="group/row bg-white hover:bg-[#f0f0f0]"
           >
             {first && (
               <>
