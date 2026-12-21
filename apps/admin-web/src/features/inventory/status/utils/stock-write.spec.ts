@@ -84,6 +84,12 @@ it('재고가 바뀐 거절과 화면 문구는 그대로 보여 준다', () => 
       failure(409, { code: 'STOCK_QUANTITY_CHANGED', message: '바뀜' })
     )
   ).toBe('그 사이 재고가 바뀌었어요. 창을 닫고 다시 열어 주세요');
+  expect(
+    stockErrorText(failure(409, { code: 'INBOUND_ORIGIN_STOCK_PROTECTED' }))
+  ).toBe('아직 적치하지 않은 입고 수량은 줄일 수 없어요. 먼저 적치해 주세요');
+  expect(stockErrorText(failure(409, { code: 'BATCH_CONTROLLED_STOCK' }))).toBe(
+    '출고 작업에 잡혀 있는 수량은 줄일 수 없어요'
+  );
   expect(stockErrorText(new StockError('문구'))).toBe('문구');
 });
 

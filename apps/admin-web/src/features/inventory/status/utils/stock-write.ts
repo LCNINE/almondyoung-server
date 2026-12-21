@@ -48,8 +48,14 @@ export function adjustReasonText(reason: string, memo: string): string {
 export function stockErrorText(err: unknown): string {
   if (err instanceof StockError) return err.message;
 
-  if (parseServerError(err).code === 'STOCK_QUANTITY_CHANGED') {
-    return STOCK_CHANGED;
+  const { code } = parseServerError(err);
+
+  if (code === 'STOCK_QUANTITY_CHANGED') return STOCK_CHANGED;
+  if (code === 'INBOUND_ORIGIN_STOCK_PROTECTED') {
+    return '아직 적치하지 않은 입고 수량은 줄일 수 없어요. 먼저 적치해 주세요';
+  }
+  if (code === 'BATCH_CONTROLLED_STOCK') {
+    return '출고 작업에 잡혀 있는 수량은 줄일 수 없어요';
   }
 
   const text = getServerDenyMessage(err);
