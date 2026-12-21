@@ -28,7 +28,17 @@ type OpenDialog =
   | { kind: 'history' | 'unshipped'; sku: StockSummaryGroupSkuDto };
 
 export default function InventoryStatusTemplate() {
-  const { state, key, apply, warehouses, list, lastPage } = useStockList();
+  const {
+    state,
+    key,
+    apply,
+    reload,
+    warehouses,
+    data,
+    settled,
+    error,
+    lastPage,
+  } = useStockList();
   const { canRun } = usePermissionCheck();
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [dialog, setDialog] = useState<OpenDialog | null>(null);
@@ -40,11 +50,11 @@ export default function InventoryStatusTemplate() {
     setDialog(null);
   }
 
-  const { data } = list;
   const groups = data?.data ?? [];
   const cost = data?.summary.totalCostAmount ?? null;
-  const locked = list.isFetching || list.isError;
   const noWarehouse = !state.warehouseId && warehouses.isSuccess;
+  const loading =
+    !data && !error && (warehouses.isPending || !!state.warehouseId);
 
   const pick = (skuIds: string[], on: boolean) =>
     setPicked((prev) => {
@@ -84,39 +94,41 @@ export default function InventoryStatusTemplate() {
           onApply={apply}
         />
 
-        {!state.warehouseId && warehouses.isError && (
+        {warehouses.isError && (
           <LoadError
             title="창고를 불러오지 못했어요"
             error={warehouses.error}
             onRetry={() => void warehouses.refetch()}
           />
         )}
-        {list.isError && (
+        {error && (
           <LoadError
             title="목록을 불러오지 못했어요"
-            error={list.error}
-            onRetry={() => void list.refetch()}
+            error={error}
+            onRetry={reload}
           />
         )}
         {noWarehouse && (
           <p className="py-[50px] text-center text-[13px]">
-            창고를 골라 주세요
+            {warehouses.data.length === 0
+              ? '고를 창고가 없어요'
+              : '창고를 골라 주세요'}
           </p>
         )}
 
-        {(data || list.isLoading) && (
+        {(data || loading) && (
           <div
-            aria-busy={list.isFetching}
-            className={cn(data && list.isFetching && 'opacity-70')}
+            aria-busy={!settled && !error}
+            className={cn(data && !settled && 'opacity-70')}
           >
             <StockTable
               groups={groups}
-              loading={!data}
+              loading={loading}
               picked={picked}
               onPick={pick}
               showCost={cost !== null}
               actions={actions}
-              locked={locked}
+              locked={!settled}
               denied={{ adjust: !canRun(useAdjustStock) }}
             />
           </div>

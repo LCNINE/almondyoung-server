@@ -1,7 +1,11 @@
 /**
  * @jest-environment jsdom
  */
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from '@tanstack/react-query';
 import {
   act,
   fireEvent,
@@ -74,6 +78,7 @@ const load = jest.mocked(stocksClient.getStockSummaryByGroup);
 const W1 = '11111111-1111-4111-8111-111111111111';
 const W2 = '22222222-2222-4222-8222-222222222222';
 const W3 = '33333333-3333-4333-8333-333333333333';
+const GONE = '99999999-9999-4999-8999-999999999999';
 const WAREHOUSE_KEY = 'inventory-status:warehouseId';
 const SAVED_KEY = 'inventory-status:savedSearches';
 
@@ -102,6 +107,8 @@ function open(search = `?warehouseId=${W2}`) {
   );
 }
 
+const calledWarehouses = () =>
+  load.mock.calls.map(([query]) => query?.warehouseId);
 const lastQuery = () => load.mock.calls.at(-1)?.[0];
 const box = (name: string) =>
   screen.getByRole<HTMLInputElement>('checkbox', { name });
@@ -129,6 +136,7 @@ beforeEach(() => {
 
 afterEach(() => {
   jest.restoreAllMocks();
+  onlineManager.setOnline(true);
   client.clear();
 });
 
@@ -155,14 +163,65 @@ describe('창고', () => {
     expect(names).toEqual(['중국 창고', '부천 물류창고', '둘째 창고']);
   });
 
-  it('사라진 창고가 저장돼 있으면 판매 창고로 연다', async () => {
-    window.localStorage.setItem(
-      WAREHOUSE_KEY,
-      '99999999-9999-4999-8999-999999999999'
+  it.each([GONE, '깨진 값'])(
+    '목록에 없는 저장값 %s 로는 한 번도 부르지 않는다',
+    async (value) => {
+      window.localStorage.setItem(WAREHOUSE_KEY, value);
+      open('');
+
+      await screen.findByText('필튜브');
+      expect(calledWarehouses()).toEqual([W2]);
+    }
+  );
+
+  it('주소의 창고가 사라졌으면 저장된 창고로 부른다', async () => {
+    window.localStorage.setItem(WAREHOUSE_KEY, W3);
+    open(`?warehouseId=${GONE}`);
+
+    await screen.findByText('필튜브');
+    expect(calledWarehouses()).toEqual([W3]);
+    expect(window.location.search).toBe(`?warehouseId=${W3}`);
+  });
+
+  it('주소에 창고가 있어도 창고 목록 실패를 알리고 고른 조건과 창고를 지킨다', async () => {
+    jest
+      .mocked(warehousesClient.getWarehouses)
+      .mockRejectedValueOnce(new Error('끊김'));
+    open(`?warehouseId=${W3}`);
+
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      '창고를 불러오지 못했어요'
     );
+    await userEvent.click(box('미발송있는상품만표시'));
+    expect(load).not.toHaveBeenCalled();
+
+    await press('다시 시도');
+    await screen.findByText('필튜브');
+    expect(load.mock.calls.map(([query]) => query)).toEqual([
+      expect.objectContaining({ warehouseId: W3, queue: ['unshipped'] }),
+    ]);
+  });
+
+  it('창고가 하나도 없으면 고를 창고가 없다고 알린다', async () => {
+    jest.mocked(warehousesClient.getWarehouses).mockResolvedValue([]);
     open('');
 
-    await waitFor(() => expect(lastQuery()?.warehouseId).toBe(W2));
+    await screen.findByText('고를 창고가 없어요');
+  });
+
+  it.each([
+    ['비었을', () => Promise.resolve([])],
+    ['실패했을', () => Promise.reject(new Error('끊김'))],
+    ['오는 중일', () => new Promise<WarehouseDto[]>(() => {})],
+  ])('창고 목록이 %s 때 검색과 초기화는 부르지 않는다', async (_, reply) => {
+    jest.mocked(warehousesClient.getWarehouses).mockImplementation(reply);
+    open('');
+
+    await press('검색');
+    await press('초기화');
+    await press('검색');
+
+    expect(load).not.toHaveBeenCalled();
   });
 
   it('고르면 바로 부르고 다음에 열 창고로 기억한다', async () => {
@@ -297,6 +356,32 @@ describe('검색', () => {
     await waitFor(() => expect(window.location.search).not.toContain('q2'));
     expect(window.location.search).not.toContain('optionSearch2');
     expect(screen.queryByLabelText('두 번째 검색어')).toBeNull();
+  });
+
+  it('둘째 칸을 빼도 적용 전 입력은 남고 조회에는 실리지 않는다', async () => {
+    open(`?warehouseId=${W2}&q=old&q2=two`);
+    await screen.findByText('필튜브');
+    await userEvent.clear(field('검색어'));
+    await userEvent.type(field('검색어'), 'unsent');
+    await userEvent.selectOptions(field('공급처'), W1);
+
+    await press('검색 칸 빼기');
+    await waitFor(() => expect(lastQuery()?.search2).toBeUndefined());
+
+    expect(lastQuery()?.search).toBe('old');
+    expect(lastQuery()?.supplierId).toBeUndefined();
+    expect(window.location.search).toBe(`?warehouseId=${W2}&q=old`);
+    expect(field('검색어').value).toBe('unsent');
+    expect(field('공급처').value).toBe(W1);
+
+    act(() =>
+      window.history.replaceState(
+        null,
+        '',
+        `/inventory/status?warehouseId=${W2}&q=back`
+      )
+    );
+    await waitFor(() => expect(field('검색어').value).toBe('back'));
   });
 
   it('초기화는 적용 전 입력까지 지우고 창고만 남긴다', async () => {
@@ -612,6 +697,70 @@ describe('불러오기', () => {
 
     await act(async () => finish(stockPage([two])));
     await waitFor(() => expect(box('필튜브 선택').disabled).toBe(false));
+  });
+
+  it('연결이 끊긴 채 창고를 바꾸면 이전 창고의 줄을 고칠 수 없다', async () => {
+    open();
+    await screen.findByText('필튜브');
+    act(() => onlineManager.setOnline(false));
+
+    await userEvent.selectOptions(field('창고'), W3);
+
+    await waitFor(() => expect(window.location.search).toContain(W3));
+    expect(calledWarehouses()).toEqual([W2]);
+    expect(box('필튜브 선택').disabled).toBe(true);
+    expect(
+      screen.getByRole('button', { name: '케이스 땅콩 브러쉬 조정' })
+    ).toHaveProperty('disabled', true);
+  });
+
+  it('연결이 끊긴 채 다시 검색해도 고칠 수 없다', async () => {
+    open();
+    await screen.findByText('필튜브');
+    act(() => onlineManager.setOnline(false));
+
+    await press('검색');
+
+    expect(
+      screen.getByRole('button', { name: '케이스 땅콩 브러쉬 조정' })
+    ).toHaveProperty('disabled', true);
+  });
+
+  it('창고 목록이 사라지면 이전 표와 합계, 열린 조정 창을 치운다', async () => {
+    open();
+    await screen.findByText('필튜브');
+    await press('케이스 땅콩 브러쉬 조정');
+    await screen.findByText(/재고 조정 —/);
+
+    act(() => client.setQueryData(['warehouses'], []));
+
+    await waitFor(() => expect(screen.queryByText('필튜브')).toBeNull());
+    expect(screen.queryByText(/재고 조정 —/)).toBeNull();
+    expect(screen.queryByText(/합계수량/)).toBeNull();
+    expect(screen.queryByText(/총 1상품/)).toBeNull();
+    expect(screen.getByText('고를 창고가 없어요')).toBeTruthy();
+  });
+
+  it('연결이 끊긴 채 창고가 바뀌면 열린 조정 창도 닫는다', async () => {
+    open();
+    await screen.findByText('필튜브');
+    await press('케이스 땅콩 브러쉬 조정');
+    await screen.findByText(/재고 조정 —/);
+    act(() => onlineManager.setOnline(false));
+
+    act(() =>
+      window.history.replaceState(
+        null,
+        '',
+        `/inventory/status?warehouseId=${W3}`
+      )
+    );
+
+    await waitFor(() => expect(screen.queryByText(/재고 조정 —/)).toBeNull());
+    expect(
+      screen.getByRole('button', { name: '케이스 땅콩 브러쉬 조정' })
+    ).toHaveProperty('disabled', true);
+    expect(stocksClient.adjustStock).not.toHaveBeenCalled();
   });
 
   it('결과가 없으면 없다고, 오류면 오류라고 알리고 다시 시도한다', async () => {

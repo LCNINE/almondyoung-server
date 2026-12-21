@@ -23,9 +23,7 @@ export function useStockList() {
   useEffect(() => setSaved(readSavedWarehouse()), []);
 
   const known = (id: string | null | undefined) =>
-    id && (!warehouses.data || warehouses.data.some((item) => item.id === id))
-      ? id
-      : undefined;
+    warehouses.data?.find((item) => item.id === id)?.id;
 
   const fromUrl = useMemo(
     () => readStockState(new URLSearchParams(params)),
@@ -45,8 +43,13 @@ export function useStockList() {
     enabled: !!state.warehouseId,
   });
 
-  const settled = !!list.data && !list.isFetching && !list.isError;
-  const lastPage = Math.max(1, Math.ceil((list.data?.total ?? 0) / PAGE_SIZE));
+  const settled =
+    !!state.warehouseId &&
+    list.isSuccess &&
+    !list.isPlaceholderData &&
+    list.fetchStatus === 'idle';
+  const data = state.warehouseId ? list.data : undefined;
+  const lastPage = Math.max(1, Math.ceil((data?.total ?? 0) / PAGE_SIZE));
   const page = settled ? Math.min(state.page, lastPage) : state.page;
   const urlKey = writeStockState({ ...state, page }).toString();
 
@@ -56,16 +59,23 @@ export function useStockList() {
     window.history.replaceState(null, '', `${pathname}?${urlKey}`);
   }, [saved, state.warehouseId, urlKey, params, pathname]);
 
+  const reload = () => {
+    if (state.warehouseId) void list.refetch();
+  };
+
   const apply = (next: StockListState) => {
     if (next.warehouseId && next.warehouseId !== state.warehouseId) {
       saveWarehouse(next.warehouseId);
       setSaved(next.warehouseId);
     }
 
-    const nextKey = writeStockState(next).toString();
+    const nextKey = writeStockState({
+      ...next,
+      warehouseId: next.warehouseId ?? fromUrl.warehouseId,
+    }).toString();
 
     if (nextKey === key) {
-      void list.refetch();
+      reload();
 
       return;
     }
@@ -73,5 +83,15 @@ export function useStockList() {
     window.history.replaceState(null, '', `${pathname}?${nextKey}`);
   };
 
-  return { state, key, apply, warehouses, list, lastPage };
+  return {
+    state,
+    key,
+    apply,
+    reload,
+    warehouses,
+    data,
+    settled,
+    error: state.warehouseId && list.isError ? list.error : null,
+    lastPage,
+  };
 }

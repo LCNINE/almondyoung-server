@@ -108,6 +108,7 @@ export function FilterBox({
 
   const applied = termsKey(termsOf(state));
   const [shown, setShown] = useState(applied);
+  const [expected, setExpected] = useState<string | null>(null);
 
   const fill = (terms: Terms) => {
     setDraft(terms);
@@ -116,8 +117,11 @@ export function FilterBox({
 
   if (shown !== applied) {
     setShown(applied);
+    setExpected(null);
 
-    if (termsKey(draft) !== applied) fill(termsOf(state));
+    if (applied !== expected && termsKey(draft) !== applied) {
+      fill(termsOf(state));
+    }
   }
 
   const supplierList = suppliers?.data ?? [];
@@ -142,7 +146,10 @@ export function FilterBox({
     setMore(false);
     set(cleared);
 
-    if (hasSecond(state)) apply(cleared);
+    if (hasSecond(state)) {
+      setExpected(termsKey({ ...termsOf(state), ...cleared }));
+      apply(cleared);
+    }
   };
 
   const store = (next: SavedSearch[], text: string) => {
