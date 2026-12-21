@@ -30,4 +30,26 @@ describe('UserDeletionEventsConsumer', () => {
     expect(questions.deleteByUser).not.toHaveBeenCalled();
     expect(links.forgetMember).not.toHaveBeenCalled();
   });
+
+  it('deletes only the ledger link of a withdrawn member — purchase facts and questions wait for permanent deletion', async () => {
+    const facts = { forgetCustomer: jest.fn() };
+    const questions = { deleteByUser: jest.fn() };
+    const links = { forgetMember: jest.fn().mockResolvedValue({ customerCode: 'C-AAAAAAAAAAAA', forgotten: true }) };
+    const consumer = new UserDeletionEventsConsumer(facts as never, questions as never, links as never);
+
+    await consumer.onUserDeleted({ userId: 'user-1' });
+
+    expect(links.forgetMember).toHaveBeenCalledWith('user-1');
+    expect(facts.forgetCustomer).not.toHaveBeenCalled();
+    expect(questions.deleteByUser).not.toHaveBeenCalled();
+  });
+
+  it('ignores a withdrawal event without a user id', async () => {
+    const links = { forgetMember: jest.fn() };
+    const consumer = new UserDeletionEventsConsumer({} as never, {} as never, links as never);
+
+    await consumer.onUserDeleted({ userId: '' });
+
+    expect(links.forgetMember).not.toHaveBeenCalled();
+  });
 });
