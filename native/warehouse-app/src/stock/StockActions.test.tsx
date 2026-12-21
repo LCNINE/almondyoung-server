@@ -51,11 +51,11 @@ async function pickAllAndRun(name: string) {
 }
 
 describe('재고연동사용·미사용', () => {
-  it('미사용은 실재고 옵션만 무제한으로 바꾸고 직배송은 건너뛴다', async () => {
+  it('미사용은 고른 옵션 전부에 보내고 직배송은 건너뛴다', async () => {
     const { calls } = await pickAllAndRun('재고연동미사용');
 
     const box = await screen.findByRole('dialog', { name: '재고연동미사용' });
-    expect(within(box).getByText('1개 바꿨어요')).toBeInTheDocument();
+    expect(within(box).getByText('2개 바꿨어요')).toBeInTheDocument();
     expect(within(box).getByText('1개는 건너뛰었어요')).toBeInTheDocument();
     expect(
       within(box).getByText(
@@ -68,20 +68,73 @@ describe('재고연동사용·미사용', () => {
         path: '/inventory/skus/sku-p',
         body: { stockType: 'infinite' },
       }),
+      expect.objectContaining({
+        path: '/inventory/skus/sku-i',
+        body: { stockType: 'infinite' },
+      }),
     ]);
   });
 
-  it('사용은 무제한 옵션을 실재고로 바꾼다', async () => {
+  it('사용은 목록에 보이는 값과 상관없이 고른 옵션 전부를 실재고로 보낸다', async () => {
     const { calls } = await pickAllAndRun('재고연동사용');
 
     const box = await screen.findByRole('dialog', { name: '재고연동사용' });
-    expect(within(box).getByText('1개 바꿨어요')).toBeInTheDocument();
+    expect(within(box).getByText('2개 바꿨어요')).toBeInTheDocument();
     expect(skuPuts(calls)).toEqual([
+      expect.objectContaining({
+        path: '/inventory/skus/sku-p',
+        body: { stockType: 'physical' },
+      }),
       expect.objectContaining({
         path: '/inventory/skus/sku-i',
         body: { stockType: 'physical' },
       }),
     ]);
+  });
+
+  it('목록을 다시 받다 실패하면 쓰기 메뉴를 끈다', async () => {
+    let failing = false;
+    renderStock((call) => {
+      if (
+        failing &&
+        call.path.startsWith('/inventory/stocks/summary/by-group')
+      ) {
+        throw new Error('목록을 못 받았어요');
+      }
+
+      if (call.method === 'PUT') {
+        failing = true;
+      }
+
+      return reply()(call);
+    });
+    await screen.findByText('화이트');
+
+    fireEvent.click(screen.getByRole('checkbox', { name: '화이트 선택' }));
+    fireEvent.click(
+      screen.getAllByRole('button', { name: /^선택된 옵션 설정/ })[0]
+    );
+    fireEvent.click(screen.getByRole('menuitem', { name: '재고연동미사용' }));
+
+    const box = await screen.findByRole('dialog', { name: '재고연동미사용' });
+    fireEvent.click(within(box).getByRole('button', { name: '닫기' }));
+    await screen.findByRole('alert');
+
+    fireEvent.click(
+      screen.getAllByRole('button', { name: /^선택된 옵션 설정/ })[0]
+    );
+    expect(
+      screen.getByRole('menuitem', { name: '재고연동사용' })
+    ).toBeDisabled();
+    expect(
+      screen.getByRole('menuitem', { name: '재고연동미사용' })
+    ).toBeDisabled();
+    expect(screen.getByRole('menuitem', { name: '옵션삭제' })).toBeDisabled();
+
+    fireEvent.click(
+      screen.getAllByRole('button', { name: /^선택된 상품 설정/ })[0]
+    );
+    expect(screen.getByRole('menuitem', { name: '상품 삭제' })).toBeDisabled();
   });
 
   it('실패한 옵션은 이름과 이유를 보이고, 끝나면 목록을 다시 부른다', async () => {
@@ -306,7 +359,7 @@ describe('상품 삭제·옵션삭제', () => {
     expect(deletes(calls)).toEqual([
       '/inventory/skus/sku-a',
       '/inventory/skus/sku-b',
-      '/inventory/sku-groups/g-1',
+      '/inventory/sku-groups/g-1?requireEmpty=true',
     ]);
   });
 
@@ -333,6 +386,38 @@ describe('상품 삭제·옵션삭제', () => {
     expect(deletes(calls)).toEqual([
       '/inventory/skus/sku-a',
       '/inventory/skus/sku-b',
+    ]);
+  });
+
+  it('그 사이 옵션이 남아 상품을 못 지우면 결과 창에 이유를 보인다', async () => {
+    const { calls } = renderDelete((path) =>
+      path.startsWith('/inventory/sku-groups/')
+        ? new ConflictError(
+            '옵션이 남아 있어 상품을 지우지 않았어요',
+            'SKU_GROUP_NOT_EMPTY'
+          )
+        : undefined
+    );
+    await screen.findByText('화이트');
+
+    fireEvent.click(screen.getByRole('checkbox', { name: '화이트 선택' }));
+    openMenu('선택된 상품 설정', '상품 삭제');
+    fireEvent.click(
+      within(
+        await screen.findByRole('dialog', { name: '상품 삭제' })
+      ).getByRole('button', { name: '지우기' })
+    );
+
+    await screen.findByText('2개 지웠어요');
+    expect(
+      screen.getByText(
+        /프로 엣지 반영구 디자인 펜슬 · 옵션이 남아 있어 상품을 지우지 않았어요$/
+      )
+    ).toBeInTheDocument();
+    expect(deletes(calls)).toEqual([
+      '/inventory/skus/sku-a',
+      '/inventory/skus/sku-b',
+      '/inventory/sku-groups/g-1?requireEmpty=true',
     ]);
   });
 
@@ -386,7 +471,7 @@ describe('상품 삭제가 검색에 가린 옵션까지 본다', () => {
     expect(deletes(calls)).toEqual([
       '/inventory/skus/sku-a',
       '/inventory/skus/sku-b',
-      '/inventory/sku-groups/g-1',
+      '/inventory/sku-groups/g-1?requireEmpty=true',
     ]);
   });
 
@@ -444,5 +529,8 @@ describe('deleteReason', () => {
       '주문 예약이 있어요'
     );
     expect(deleteReason(new StockError('그대로'))).toBe('그대로');
+    expect(
+      deleteReason(new ConflictError('group not empty', 'SKU_GROUP_NOT_EMPTY'))
+    ).toBe('옵션이 남아 있어 상품을 지우지 않았어요');
   });
 });

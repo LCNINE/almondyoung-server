@@ -294,7 +294,7 @@ export function useDeleteSkuGroup() {
     mutationFn: (groupId: string) =>
       api.request({
         method: 'DELETE',
-        path: `/inventory/sku-groups/${encodeURIComponent(groupId)}`,
+        path: `/inventory/sku-groups/${encodeURIComponent(groupId)}?requireEmpty=true`,
       }),
   });
 }
@@ -306,6 +306,10 @@ const DELETE_REASONS: Array<[string, string]> = [
 ];
 
 export function deleteReason(err: unknown): string {
+  if (err instanceof ConflictError && err.code === 'SKU_GROUP_NOT_EMPTY') {
+    return '옵션이 남아 있어 상품을 지우지 않았어요';
+  }
+
   const message = err instanceof Error ? err.message : '';
   const hit = DELETE_REASONS.find(([key]) => message.includes(key));
 

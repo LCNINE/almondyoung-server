@@ -169,12 +169,12 @@ describe('2-⑤ 입출고 목록', () => {
     expect(listCalls(calls)).toHaveLength(1);
   });
 
-  it('기간이 92일을 넘으면 요청하지 않고 안내한다', async () => {
+  it('시작일을 넣어 기간이 92일을 넘으면 요청하지 않고 안내한다', async () => {
     const { calls } = renderStock(eventsReply([]), { at: '/stock/log' });
 
     await waitFor(() => expect(listCalls(calls)).toHaveLength(1));
 
-    setDate('기간 시작', '2026-09-20');
+    setDate('기간 시작', '2026-09-21');
     setDate('기간 끝', '2026-12-22');
     fireEvent.click(screen.getByRole('button', { name: '검색' }));
 
@@ -183,7 +183,7 @@ describe('2-⑤ 입출고 목록', () => {
     ).toBeInTheDocument();
     expect(listCalls(calls)).toHaveLength(1);
 
-    setDate('기간 시작', '2026-09-21');
+    setDate('기간 시작', '2026-09-22');
     fireEvent.click(screen.getByRole('button', { name: '검색' }));
 
     await waitFor(() => expect(listCalls(calls)).toHaveLength(2));
@@ -191,7 +191,7 @@ describe('2-⑤ 입출고 목록', () => {
     expect(
       screen.queryByText('기간은 92일까지 볼 수 있어요')
     ).not.toBeInTheDocument();
-    expect(listCalls(calls)[1].path).toContain('from=2026-09-21&to=2026-12-22');
+    expect(listCalls(calls)[1].path).toContain('from=2026-09-22&to=2026-12-22');
   });
 
   it('취소된 기록과 취소 기록은 고를 수 없다', async () => {
@@ -243,6 +243,36 @@ describe('2-⑤ 입출고 목록', () => {
     await waitFor(() => expect(listCalls(calls)).toHaveLength(2));
     expect(within(rows[1]).getByRole('checkbox')).not.toBeChecked();
     expect(screen.getByRole('button', { name: '선택 취소' })).toBeDisabled();
+  });
+
+  it('취소하면 옵션 내역과 재고 캐시도 비운다', async () => {
+    const { queryClient } = renderStock(eventsReply([event()]), {
+      at: '/stock/log',
+    });
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+
+    const rows = await loadedRows();
+
+    fireEvent.click(within(rows[1]).getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: '선택 취소' }));
+    fireEvent.click(
+      within(
+        await screen.findByRole('dialog', { name: '선택 취소' })
+      ).getByRole('button', { name: '취소하기' })
+    );
+
+    await screen.findByText('1건 취소했어요');
+
+    const keys = invalidate.mock.calls.map(([filters]) => filters?.queryKey);
+
+    expect(keys).toEqual(
+      expect.arrayContaining([
+        ['stock-events'],
+        ['stock-groups'],
+        ['sku-stock-history'],
+        ['sku-warehouse-stock'],
+      ])
+    );
   });
 
   it('취소가 도는 동안 버튼을 끄고 창을 닫지 않는다', async () => {

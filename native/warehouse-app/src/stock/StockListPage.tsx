@@ -387,25 +387,21 @@ export function StockListPage({
     runBatch(
       title,
       () =>
-        runEach(
-          targets.filter(({ sku }) => sku.stockType !== stockType),
-          targetName,
-          async ({ sku }) => {
-            if (
-              sku.stockType === 'drop_shipped' ||
-              sku.stockType === 'consignment'
-            ) {
-              return { skip: '직배송·위탁 옵션은 바꾸지 않았어요' };
-            }
-
-            await updateSku.mutateAsync({
-              skuId: sku.skuId,
-              body: { stockType },
-            });
-
-            return 'done';
+        runEach(targets, targetName, async ({ sku }) => {
+          if (
+            sku.stockType === 'drop_shipped' ||
+            sku.stockType === 'consignment'
+          ) {
+            return { skip: '직배송·위탁 옵션은 바꾸지 않았어요' };
           }
-        ),
+
+          await updateSku.mutateAsync({
+            skuId: sku.skuId,
+            body: { stockType },
+          });
+
+          return 'done';
+        }),
       (result) => `${result.done}개 바꿨어요`
     );
 
@@ -536,9 +532,10 @@ export function StockListPage({
     상품위치변경: moveProducts,
     '상품 삭제': deleteProducts,
   };
+  const writable = targets.length > 0 && !batching && !groups.isError;
   const productItems: MenuItem[] = PRODUCT_ACTIONS.map((name) => ({
     name,
-    run: targets.length && !batching ? productRuns[name] : undefined,
+    run: writable ? productRuns[name] : undefined,
   }));
 
   const optionRuns: Record<string, () => void> = {
@@ -550,7 +547,7 @@ export function StockListPage({
   };
   const optionItems: MenuItem[] = OPTION_ACTIONS.map((name) => ({
     name,
-    run: targets.length && !batching ? optionRuns[name] : undefined,
+    run: writable ? optionRuns[name] : undefined,
   }));
 
   const printItems: MenuItem[] = [

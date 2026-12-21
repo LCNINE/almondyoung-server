@@ -4,6 +4,7 @@ import { useWarehouse } from '../app/warehouse-context';
 import { Pager } from '../core/design/Pager';
 import { Select, type SelectOption } from '../core/design/Select';
 import { ConflictError } from '../core/data/httpClient';
+import { invalidateInventory } from '../core/data/invalidateInventory';
 import {
   STOCK_EVENTS_LIMIT,
   StockError,
@@ -86,7 +87,7 @@ function rangeError(from: string, to: string): string {
     return '시작일이 종료일보다 늦어요';
   }
 
-  if (days > MAX_RANGE_DAYS) {
+  if (days >= MAX_RANGE_DAYS) {
     return `기간은 ${MAX_RANGE_DAYS}일까지 볼 수 있어요`;
   }
 
@@ -223,7 +224,7 @@ export function StockLogPage() {
 
       setConfirming(false);
       setPicked(new Set());
-      await qc.invalidateQueries({ queryKey: ['stock-events'] });
+      invalidateInventory(qc);
       await qc.invalidateQueries({ queryKey: ['stock-groups'] });
       setResult(done);
     } finally {
