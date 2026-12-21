@@ -31,6 +31,7 @@ import {
   lineText,
   pendingIoText,
   sendIo,
+  shortLineText,
   usePendingIo,
   type IoLine,
   type IoRequest,
@@ -90,24 +91,26 @@ export function IoDialog({
   const locked = busy || waiting;
   const note = memo.trim();
 
-  const applied = (line: IoLine) => {
-    const { skuId, quantity } = line;
-
+  const applied = (lines: IoLine[]) => {
     setSkus((prev) =>
-      prev.map((sku) =>
-        sku.skuId === skuId
-          ? {
-              ...sku,
-              onHandQuantity:
-                sku.onHandQuantity + (mode === 'in' ? quantity : -quantity),
-            }
-          : sku
-      )
+      prev.map((sku) => {
+        const quantity =
+          lines.find(({ skuId }) => skuId === sku.skuId)?.quantity ?? 0;
+
+        return {
+          ...sku,
+          onHandQuantity:
+            sku.onHandQuantity + (mode === 'in' ? quantity : -quantity),
+        };
+      })
     );
 
     if (last.current?.from === 'each') {
-      saved.current.push(line);
-      setQuantities((prev) => ({ ...prev, [skuId]: '' }));
+      saved.current.push(...lines);
+      setQuantities((prev) => ({
+        ...prev,
+        ...Object.fromEntries(lines.map(({ skuId }) => [skuId, ''])),
+      }));
     }
   };
 
@@ -116,35 +119,31 @@ export function IoDialog({
       ? inbound.mutateAsync({ ...request.body, idempotencyKey: request.key })
       : adjust.mutateAsync({ ...request.body, idempotencyKey: request.key });
 
-  const requestOf = async (line: IoLine): Promise<IoRequest> => {
-    if (mode === 'out') {
-      const body = await shipBody(line);
-
-      return { mode, key: retry.keyFor(body), warehouse, line, body };
-    }
-
-    const body = {
-      warehouseId: warehouse.id,
-      items: [
-        {
-          skuId: line.skuId,
-          quantity: line.quantity,
-          ...(note && { memo: note }),
-        },
-      ],
-    };
-
-    return { mode, key: retry.keyFor(body), warehouse, line, body };
-  };
-
-  const sendLine = async (line: IoLine) => {
-    const request = await requestOf(line);
-
+  const send = async (request: IoRequest) => {
     assertOpen();
     last.current = { key: request.key, from: tab };
     await sendIo(request, post);
     retry.done(request.body);
-    applied(line);
+    applied(request.lines);
+  };
+
+  const receive = async (lines: IoLine[]) => {
+    const body = {
+      warehouseId: warehouse.id,
+      items: lines.map(({ skuId, quantity }) => ({
+        skuId,
+        quantity,
+        ...(note && { memo: note }),
+      })),
+    };
+
+    await send({
+      mode: 'in',
+      key: retry.keyFor(body),
+      warehouse,
+      lines,
+      body,
+    });
   };
 
   const shipBody = async (line: IoLine): Promise<AdjustStockDto> => {
@@ -174,19 +173,31 @@ export function IoDialog({
     };
   };
 
+  const ship = async (line: IoLine) => {
+    const body = await shipBody(line);
+
+    await send({
+      mode: 'out',
+      key: retry.keyFor(body),
+      warehouse,
+      lines: [line],
+      body,
+    });
+  };
+
   const recheck = () => {
     const unsure = getPendingIo();
 
     if (!unsure || unsure.sending) return;
 
     const { request } = unsure;
-    const { line } = request;
-    const name = `${request.warehouse.name} ${lineText([line])} ${ioName(request.mode)}가`;
+    const what = shortLineText(request.lines);
+    const name = `${request.warehouse.name} ${what} ${ioName(request.mode)}가`;
 
     setMessage('');
     void run(async (progress) => {
       progress.label = `${request.warehouse.name} 상품 ${ioName(request.mode)}`;
-      progress.current = lineText([line]);
+      progress.current = what;
 
       try {
         await sendIo(request, post);
@@ -204,10 +215,10 @@ export function IoDialog({
 
       if (last.current?.key === request.key) {
         retry.done(request.body);
-        applied(line);
+        applied(request.lines);
       }
 
-      progress.done.push(lineText([line]));
+      progress.done.push(what);
       complete(() => setMessage(`${name} 반영됐어요`));
     });
   };
@@ -243,14 +254,19 @@ export function IoDialog({
     void run(async (progress) => {
       progress.current = lineText(lines);
 
-      if (mode === 'out' && lines.length > 1) {
-        for (const line of lines) await shipBody(line);
-      }
+      if (mode === 'in') {
+        await receive(lines);
+        progress.done.push(lineText(lines));
+      } else {
+        if (lines.length > 1) {
+          for (const line of lines) await shipBody(line);
+        }
 
-      for (const [index, line] of lines.entries()) {
-        progress.current = lineText(lines.slice(index));
-        await sendLine(line);
-        progress.done.push(lineText([line]));
+        for (const [index, line] of lines.entries()) {
+          progress.current = lineText(lines.slice(index));
+          await ship(line);
+          progress.done.push(lineText([line]));
+        }
       }
 
       complete(() => onDone(`${lineText(saved.current)} ${io}했어요`));
@@ -304,7 +320,12 @@ export function IoDialog({
 
       progress.current = lineText([line]);
 
-      await sendLine(line);
+      if (mode === 'in') {
+        await receive([line]);
+      } else {
+        await ship(line);
+      }
+
       progress.done.push(lineText([line]));
       complete(() => setMessage(`${lineText([line])} ${io}했어요`));
     });

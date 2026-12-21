@@ -12,7 +12,7 @@ export type IoLine = { skuId: string; name: string; quantity: number };
 export type IoRequest = {
   key: string;
   warehouse: Pick<WarehouseDto, 'id' | 'name'>;
-  line: IoLine;
+  lines: IoLine[];
 } & (
   | { mode: 'in'; body: SimpleInboundDto }
   | { mode: 'out'; body: AdjustStockDto }
@@ -60,8 +60,13 @@ export const ioName = (mode: IoRequest['mode']) =>
 export const lineText = (lines: IoLine[]) =>
   lines.map((line) => `${line.name} ${numberText(line.quantity)}개`).join(', ');
 
+export const shortLineText = (lines: IoLine[]) =>
+  lines.length > 3
+    ? `${lineText(lines.slice(0, 1))} 외 옵션 ${lines.length - 1}개`
+    : lineText(lines);
+
 export function pendingIoText({ request, unsure }: PendingIo): string {
-  const what = `${request.warehouse.name} ${ioName(request.mode)}(${lineText([request.line])})`;
+  const what = `${request.warehouse.name} ${ioName(request.mode)}(${shortLineText(request.lines)})`;
 
   return unsure
     ? `${what}의 결과를 확인하지 못했어요`

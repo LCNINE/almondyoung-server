@@ -18,7 +18,7 @@ import { UNKNOWN_RESULT_MESSAGE } from '@/lib/api/transport-message';
 import type { PermissionedAction } from '@/lib/auth/mutation-permission';
 import type { StockDetailDto } from '@/lib/types/dto/inventory';
 import { group, sku } from '../../utils/__fixtures__/stock';
-import { getPendingIo, sendIo } from '../../utils/pending-io';
+import { getPendingIo, pendingIoText, sendIo } from '../../utils/pending-io';
 import { SCANNED_INTO_QTY } from '../../utils/stock-write';
 import { IoDialog } from './io-dialog';
 
@@ -223,7 +223,7 @@ describe('개별입고', () => {
     ]);
   });
 
-  it('옵션마다 따로 보내고 메모를 같이 보낸다', async () => {
+  it('옵션이 여럿이어도 요청 하나에 메모와 함께 담는다', async () => {
     open('in');
     await type('화이트 입고수량', '3');
     await type('블랙 입고수량', '2');
@@ -233,10 +233,11 @@ describe('개별입고', () => {
     await waitFor(() => expect(onDone).toHaveBeenCalled());
     expect(onDone).toHaveBeenCalledWith('화이트 3개, 블랙 2개 입고했어요');
     expect(sent().map((body) => body.items)).toEqual([
-      [{ skuId: 'sku-1', quantity: 3, memo: '추가분' }],
-      [{ skuId: 'sku-2', quantity: 2, memo: '추가분' }],
+      [
+        { skuId: 'sku-1', quantity: 3, memo: '추가분' },
+        { skuId: 'sku-2', quantity: 2, memo: '추가분' },
+      ],
     ]);
-    expect(sent()[1].idempotencyKey).not.toBe(sent()[0].idempotencyKey);
   });
 
   it('연결이 끊겨 있어도 나중에 보내려고 미루지 않는다', async () => {
@@ -528,50 +529,57 @@ describe('결과를 모르는 요청', () => {
     expect(getSkus).toHaveBeenCalledTimes(1);
   });
 
-  it.each([
-    ['in', '입고'],
-    ['out', '출고'],
-  ] as const)(
-    '%s: 여러 옵션 중 둘째에서 끊기면 셋째는 보내지 않는다',
-    async (mode, io) => {
-      const request = mode === 'in' ? inbound : adjust;
-      const ids = () =>
-        mode === 'in'
-          ? sent().map((body) => body.items[0].skuId)
-          : adjusted().map((body) => body.skuId);
+  it('입고는 다시 확인해도 같은 키와 같은 줄을 모두 보내고 두 칸을 비운다', async () => {
+    inbound.mockRejectedValueOnce(lost());
+    open('in');
+    await type('화이트 입고수량', '3');
+    await type('블랙 입고수량', '2');
+    await press('입고하기');
+    await screen.findByText(
+      '부천 물류창고 입고(화이트 3개, 블랙 2개)의 결과를 확인하지 못했어요'
+    );
 
-      stock['sku-3'] = [on('loc-c', 9)];
-      if (mode === 'in') {
-        inbound.mockResolvedValueOnce(received);
-      } else {
-        adjust.mockResolvedValueOnce(undefined);
-      }
-      request.mockRejectedValueOnce(lost());
-      open(mode, true, three);
-      await type(`화이트 ${io}수량`, '1');
-      await type(`블랙 ${io}수량`, '2');
-      await type(`핑크 ${io}수량`, '3');
-      await press(`${io}하기`);
-      await screen.findByRole('button', { name: '다시 확인' });
+    await press('다시 확인');
+    expect((await screen.findByRole('status')).textContent).toBe(
+      '부천 물류창고 화이트 3개, 블랙 2개 입고가 반영됐어요'
+    );
+    expect(sent()).toHaveLength(2);
+    expect(sent()[0].items).toHaveLength(2);
+    expect(sent()[1]).toEqual(sent()[0]);
+    expect(field('화이트 입고수량').value).toBe('');
+    expect(field('블랙 입고수량').value).toBe('');
+  });
 
-      expect(ids()).toEqual(['sku-1', 'sku-2']);
-      expect(field(`화이트 ${io}수량`).value).toBe('');
+  it('출고는 둘째에서 끊기면 셋째를 보내지 않는다', async () => {
+    stock['sku-3'] = [on('loc-c', 9)];
+    adjust.mockResolvedValueOnce(undefined);
+    adjust.mockRejectedValueOnce(lost());
+    const ids = () => adjusted().map((body) => body.skuId);
 
-      await press('다시 확인');
-      await screen.findByRole('status');
-      expect(ids()).toEqual(['sku-1', 'sku-2', 'sku-2']);
-      expect(field(`블랙 ${io}수량`).value).toBe('');
-      expect(field(`핑크 ${io}수량`).value).toBe('3');
+    open('out', true, three);
+    await type('화이트 출고수량', '1');
+    await type('블랙 출고수량', '2');
+    await type('핑크 출고수량', '3');
+    await press('출고하기');
+    await screen.findByRole('button', { name: '다시 확인' });
 
-      await press(`${io}하기`);
-      await waitFor(() =>
-        expect(onDone).toHaveBeenCalledWith(
-          `화이트 1개, 블랙 2개, 핑크 3개 ${io}했어요`
-        )
-      );
-      expect(ids()).toEqual(['sku-1', 'sku-2', 'sku-2', 'sku-3']);
-    }
-  );
+    expect(ids()).toEqual(['sku-1', 'sku-2']);
+    expect(field('화이트 출고수량').value).toBe('');
+
+    await press('다시 확인');
+    await screen.findByRole('status');
+    expect(ids()).toEqual(['sku-1', 'sku-2', 'sku-2']);
+    expect(field('블랙 출고수량').value).toBe('');
+    expect(field('핑크 출고수량').value).toBe('3');
+
+    await press('출고하기');
+    await waitFor(() =>
+      expect(onDone).toHaveBeenCalledWith(
+        '화이트 1개, 블랙 2개, 핑크 3개 출고했어요'
+      )
+    );
+    expect(ids()).toEqual(['sku-1', 'sku-2', 'sku-2', 'sku-3']);
+  });
 
   it('보내는 중에 새로 연 창은 잠겨 있고 옛 창의 늦은 성공으로 풀린다', async () => {
     const held = holdInbound();
@@ -714,6 +722,32 @@ describe('결과를 모르는 요청', () => {
     await screen.findByRole('status');
     expect(leaving()).toBe(false);
   });
+});
+
+it('미확정 안내는 옵션이 많으면 첫 옵션과 나머지 수만 적는다', () => {
+  const text = (count: number) =>
+    pendingIoText({
+      sending: false,
+      unsure: true,
+      request: {
+        mode: 'in',
+        key: 'k',
+        warehouse: { id: 'w-1', name: '부천' },
+        lines: Array.from({ length: count }, (_, i) => ({
+          skuId: `${i}`,
+          name: `옵션${i + 1}`,
+          quantity: 2,
+        })),
+        body: { warehouseId: 'w-1', items: [] },
+      },
+    });
+
+  expect(text(3)).toBe(
+    '부천 입고(옵션1 2개, 옵션2 2개, 옵션3 2개)의 결과를 확인하지 못했어요'
+  );
+  expect(text(4)).toBe(
+    '부천 입고(옵션1 2개 외 옵션 3개)의 결과를 확인하지 못했어요'
+  );
 });
 
 describe('저장하는 사이', () => {

@@ -503,14 +503,21 @@ describe('옵션이 여럿일 때', () => {
 });
 
 describe('입출고 결과를 모를 때', () => {
-  const lose = (warehouseId: string) =>
+  const lose = (warehouseId: string, skuIds = ['sku-1']) =>
     sendIo(
       {
         mode: 'in',
         key: 'k-1',
         warehouse: { id: warehouseId, name: '부천 물류창고' },
-        line: { skuId: 'sku-1', name: '화이트', quantity: 3 },
-        body: { warehouseId, items: [{ skuId: 'sku-1', quantity: 3 }] },
+        lines: skuIds.map((skuId) => ({
+          skuId,
+          name: skuId === 'sku-1' ? '화이트' : '블랙',
+          quantity: 3,
+        })),
+        body: {
+          warehouseId,
+          items: skuIds.map((skuId) => ({ skuId, quantity: 3 })),
+        },
       },
       async () => {
         throw new Error('끊김');
@@ -523,19 +530,22 @@ describe('입출고 결과를 모를 때', () => {
     if (left) await sendIo(left.request, async () => {});
   });
 
-  it('그 옵션의 재고는 조정하지 않는다', async () => {
-    await lose('w-1');
-    open();
-    await type('화이트 현재재고변경', '4');
-    await why('파손');
-    await save();
+  it.each(['화이트', '블랙'])(
+    '기록에 든 %s 의 재고는 조정하지 않는다',
+    async (option) => {
+      await lose('w-1', ['sku-1', 'sku-2']);
+      open();
+      await type(`${option} 현재재고변경`, '4');
+      await why('파손');
+      await save();
 
-    expect(await alertText()).toBe(
-      '부천 물류창고 입고(화이트 3개)의 결과를 확인하지 못했어요. 입고·출고 창에서 먼저 확인해 주세요'
-    );
-    expect(read).not.toHaveBeenCalled();
-    expect(adjust).not.toHaveBeenCalled();
-  });
+      expect(await alertText()).toBe(
+        '부천 물류창고 입고(화이트 3개, 블랙 3개)의 결과를 확인하지 못했어요. 입고·출고 창에서 먼저 확인해 주세요'
+      );
+      expect(read).not.toHaveBeenCalled();
+      expect(adjust).not.toHaveBeenCalled();
+    }
+  );
 
   it.each([
     ['다른 옵션', 'w-1', '블랙'],

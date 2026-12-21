@@ -194,7 +194,9 @@ export function AdjustDialog({
 
     if (
       pending?.request.warehouse.id === warehouse.id &&
-      stockRows.some(({ sku }) => sku.skuId === pending.request.line.skuId)
+      pending.request.lines.some((line) =>
+        stockRows.some(({ sku }) => sku.skuId === line.skuId)
+      )
     ) {
       setError(
         `${pendingIoText(pending)}. 입고·출고 창에서 먼저 확인해 주세요`
