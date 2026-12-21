@@ -20,6 +20,9 @@ const SETTINGS: Record<string, string> = {
   work_mem: '32MB',
   temp_file_limit: '256MB',
   idle_in_transaction_session_timeout: '30s',
+  // 질의는 늘 «전체를 훑어 모으는» 꼴이다. 플래너가 고객 집합을 한두 줄로 잘못 어림하면 격자 칸·추이를 겹친 반복문으로 풀어
+  // 자사몰 갈래(주문 사실 조인)를 고객 수만큼 다시 계산한다 — 라이브에서 60초를 넘겼다. 겹친 반복문을 끄면 한 번 훑고 끝난다.
+  enable_nestloop: 'off',
 };
 
 export function readerRoleStatements(database: string, password: string): string[] {
@@ -28,7 +31,10 @@ export function readerRoleStatements(database: string, password: string): string
   const quoted = `'${password.replaceAll("'", "''")}'`;
   return [
     `do $do$ begin if not exists (select 1 from pg_roles where rolname = '${role}') then create role ${role} login; end if; end $do$`,
-    `alter role ${role} with login nosuperuser nocreatedb nocreaterole noinherit noreplication connection limit 2 password ${quoted}`,
+    // 관리형 Postgres(16+)의 관리자 계정은 superuser·replication 속성을 «적는 것» 조차 못 한다(없애는 쪽이어도 permission denied).
+    // 그래서 그 둘은 문장에 적지 않고, 붙어 있으면 여기서 멈춘다 — 새로 만든 계정에는 원래 없다.
+    `do $do$ begin if exists (select 1 from pg_roles where rolname = '${role}' and (rolsuper or rolreplication or rolbypassrls)) then raise exception '${role} 계정에 높은 권한이 붙어 있다 — 손으로 거둔 뒤 다시 돌릴 것'; end if; end $do$`,
+    `alter role ${role} with login nocreatedb nocreaterole noinherit connection limit 2 password ${quoted}`,
     ...Object.entries(SETTINGS).map(([name, value]) => `alter role ${role} set ${name} = '${value}'`),
     `revoke all on all tables in schema public from ${role}`,
     `grant connect on database ${database} to ${role}`,
