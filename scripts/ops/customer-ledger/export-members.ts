@@ -1,7 +1,7 @@
 /**
  * 한 테넌트의 회원 id·이름·전화번호를 레포 밖 파일로 내려받는다 — 로컬의 회원 짝짓기가 읽고 지운다.
  *
- * 🔴 내는 파일은 개인정보다. 레포 안 경로는 거절하고, 파일은 0600 으로만 쓰며, 화면에는 건수만 찍는다.
+ * 🔴 내는 파일은 개인정보다. 레포 안·다른 git 작업 트리 안 경로는 거절하고, 파일은 0600 으로만 쓰며, 화면에는 건수만 찍는다.
  * 탈퇴한 회원과 번호가 없는 회원은 내지 않는다. 읽기만 한다 — 읽기 전용 트랜잭션으로 한 번 조회한다.
  * 그 테넌트의 회원이 0 이면 파일을 만들지 않고 1 로 끝난다. 기본 테넌트는 없다 — `--tenant` 는 필수다.
  *
@@ -11,10 +11,10 @@
  *   npx tsx scripts/ops/customer-ledger/export-members.ts --tenant <id> --out <레포 밖 경로>
  * 배포 환경에서는 터널을 띄우고 deployments/lcnine/auth 에서 `npx sst shell --stage <stage> -- npx tsx ../../../scripts/ops/…`.
  */
-import { closeSync, openSync, realpathSync, renameSync, rmSync, writeSync } from 'fs';
+import { closeSync, openSync, renameSync, rmSync, writeFileSync } from 'fs';
 import * as path from 'path';
 import { connect, linkedResource, readOnly } from '../cutover-preflight/db';
-import { assertOutsideRepo, toMembersCsv, type MemberRow } from './member-export-rules';
+import { resolveOut, toMembersCsv, type MemberRow } from './member-export-rules';
 
 const REPO_ROOT = path.resolve(__dirname, '../../..');
 const USAGE = 'export-members.ts --tenant <id> --out <레포 밖 경로>';
@@ -25,27 +25,17 @@ function option(name: string): string | undefined {
   return value && !value.startsWith('--') ? value : undefined;
 }
 
-// 링크를 푼 경로로 판정한다 — 레포 밖에 둔 링크가 레포 안 폴더를 가리킬 수 있다.
-function resolveOut(out: string): string {
-  const file = path.resolve(out);
-  let dir: string;
-  try {
-    dir = realpathSync(path.dirname(file));
-  } catch {
-    throw new Error('--out 의 폴더가 없다. 먼저 만들 것');
-  }
-  const resolved = path.join(dir, path.basename(file));
-  assertOutsideRepo(resolved, realpathSync(REPO_ROOT));
-  return resolved;
-}
-
 // 새 파일을 0600 으로 만들어 다 쓴 뒤 이름을 바꾼다 — 이미 있던 파일의 넓은 권한으로 내용이 잠깐도 보이지 않는다.
 function writePrivate(file: string, text: string): void {
   const tmp = `${file}.${process.pid}.tmp`;
   const fd = openSync(tmp, 'wx', 0o600);
   try {
-    writeSync(fd, text);
-    closeSync(fd);
+    try {
+      // writeFileSync 는 다 쓸 때까지 되풀이한다 — 일부만 쓰인 파일이 최종 경로로 가지 않는다.
+      writeFileSync(fd, text);
+    } finally {
+      closeSync(fd);
+    }
     renameSync(tmp, file);
   } catch (error) {
     rmSync(tmp, { force: true });
@@ -58,7 +48,7 @@ async function main(): Promise<void> {
   const out = option('--out');
   if (!tenant) throw new Error(`테넌트를 줄 것(기본 테넌트는 없다): ${USAGE}`);
   if (!out) throw new Error(`낼 파일 경로를 줄 것: ${USAGE}`);
-  const file = resolveOut(out);
+  const file = resolveOut(out, REPO_ROOT);
 
   const sql = connect(process.env.USER_SERVICE_DATABASE_URL, await linkedResource('IdpDb'), 'user_service');
   if (!sql)
