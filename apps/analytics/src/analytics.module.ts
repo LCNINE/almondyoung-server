@@ -66,6 +66,7 @@ import { LedgerQueryService } from './features/ledger-query/ledger-query.service
 import { LedgerQueryRunner } from './features/ledger-query/read-model/ledger-query.runner';
 import { LedgerQuestionManager } from './features/ledger-query/ledger-question.manager';
 import { LedgerQuestionReader } from './features/ledger-query/ledger-question.reader';
+import { LedgerCustomerLinkRepository } from './datasets/customer-ledger/ledger-customer-link.repository';
 import { LedgerQuestionRepository } from './features/ledger-query/read-model/ledger-question.repository';
 import { CustomerRosterClient } from './features/customer-purchases/clients/customer-roster.client';
 
@@ -151,6 +152,7 @@ import { CustomerRosterClient } from './features/customer-purchases/clients/cust
     LedgerQuestionManager,
     LedgerQuestionReader,
     LedgerQuestionRepository,
+    LedgerCustomerLinkRepository,
     ProductDimensionsService,
     ProductRankingQuery,
     UserPurchaseQuery,

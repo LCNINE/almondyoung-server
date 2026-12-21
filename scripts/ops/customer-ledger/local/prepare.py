@@ -1,8 +1,10 @@
 """받은 주문 파일(암호 걸린 .xls) → 대응표 + 이름·번호 없는 줄 파일. 서버에 붙지 않는다.
 
-  python -I prepare.py --months <폴더> --sellers <sellers.json> --vault <대응표> --out <lines.csv>
+  python -I prepare.py --months <폴더> --sellers <sellers.json> --vault <대응표> --out <lines.csv> --forget <지울 코드 파일>
 
 풀린 원본은 메모리에만 둔다. 화면에는 줄 수만 찍는다.
+줄을 읽기 전에 지울 코드부터 정리한다 — 옛 파일을 다시 돌려도 지운 사람이 대응표에 되살아나지 않게.
+대응표를 새로 만들 때도 지울 코드 파일은 준다(머리글만 있는 빈 목록).
 """
 import argparse
 import csv
@@ -15,6 +17,7 @@ from getpass import getpass
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import customer_code  # noqa: E402
+import forget as forget_mod  # noqa: E402
 import rows  # noqa: E402
 import vault as vault_mod  # noqa: E402
 
@@ -47,8 +50,10 @@ def write_lines(raw_rows, sellers: dict, vault, out) -> dict:
     return stats
 
 
-def run(raw_rows, sellers: dict, vault, out_path: str) -> dict:
-    """줄 파일은 대응표가 저장된 뒤에만 나타난다 — 풀 수 없는 코드가 든 파일이 남지 않게."""
+def run(raw_rows, sellers: dict, vault, out_path: str, forget_rows) -> dict:
+    """줄 파일은 대응표가 저장된 뒤에만 나타난다 — 풀 수 없는 코드가 든 파일이 남지 않게.
+    줄을 읽기 전에 지울 코드를 정리한다. 지운 사람의 옛 줄은 줄 파일에는 그대로 남고 대응표에만 들지 않는다."""
+    forgotten = forget_mod.apply(vault, forget_rows)
     tmp = out_path + '.tmp'
     try:
         with open(tmp, 'w', encoding='utf-8', newline='') as out:
@@ -59,6 +64,7 @@ def run(raw_rows, sellers: dict, vault, out_path: str) -> dict:
         if os.path.exists(tmp):
             os.unlink(tmp)
         raise
+    stats['forgotten'] = forgotten
     return stats
 
 
@@ -95,13 +101,17 @@ def read_month(path: str, file_password: str):
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    for name in ('months', 'sellers', 'vault', 'out'):
+    for name in ('months', 'sellers', 'vault', 'out', 'forget'):
         ap.add_argument('--' + name, required=True)
     args = ap.parse_args()
     with open(args.sellers, encoding='utf-8') as f:
         sellers = json.load(f)
     if set(sellers.values()) - {'market', 'legacy-mall'}:
         sys.exit('sellers 의 값은 market 또는 legacy-mall 이어야 한다')
+    try:
+        forget_rows = forget_mod.read_forget_list(args.forget)
+    except (forget_mod.StaleForgetList, ValueError) as error:
+        sys.exit(str(error))
     if os.path.exists(args.vault):
         try:
             vault = vault_mod.Vault.open(args.vault, os.environ.get('LEDGER_PASSPHRASE') or getpass('대응표 암호: '))
@@ -116,12 +126,13 @@ def main() -> None:
     if not files:
         sys.exit('파일이 없다: ' + args.months)
     os.umask(0o077)
-    stats = run((row for path in files for row in read_month(path, file_password)), sellers, vault, args.out)
+    stats = run((row for path in files for row in read_month(path, file_password)), sellers, vault, args.out, forget_rows)
     print(f"파일 {len(files)}개 · 읽은 줄 {stats['read']:,} · 실은 줄 {stats['loaded']:,} · 고객 {stats['customers']:,} · 채널별 {stats['by_channel']} · 대응표 {len(vault):,}명")
     print(f"빠진 줄 — 싣지 않는 판매처 {stats['skipped'].get('seller', 0):,} · 출고불가능 {stats['skipped'].get('unshippable', 0):,} · 이름·번호 없음 {stats['skipped'].get('no-person', 0):,} · 상품 이름·주문 번호에 이름·번호가 섞임 {stats['skipped'].get('pii-in-text', 0):,}")
     print(f"실은 줄 가운데 수령자 기준 {stats['via_receiver']:,}")
     if stats['unused_sellers']:
         print(f"⚠ sellers 에 적었지만 한 줄도 없는 판매처 {len(stats['unused_sellers'])}개 — 이름을 다시 볼 것(화면에 이름을 찍지 않는다)")
+    print(f"정리로 지운 사람 {stats['forgotten']:,}")
 
 
 if __name__ == '__main__':

@@ -481,11 +481,25 @@ export const ledgerImportLines = pgTable(
   (table) => [index('idx_ledger_import_lines_customer').on(table.customerCode, table.orderedOn)],
 );
 
-/** 고객 코드 ↔ 회원. 짝이 있으면 과거 주문과 자사몰 주문이 한 고객으로 합쳐진다. */
-export const ledgerCustomerLinks = pgTable('ledger_customer_links', {
+/**
+ * 회원 → 고객 코드. 짝이 있으면 과거 주문과 자사몰 주문이 한 고객으로 합쳐진다.
+ * 한 번호를 여러 계정이 쓰면 그 계정들이 같은 코드를 가리킨다 — 그래서 키는 회원이다.
+ */
+export const ledgerCustomerLinks = pgTable(
+  'ledger_customer_links',
+  {
+    // unique 는 기본 키와 겹치지만 지우는 것은 contract 라 이번 마이그에 섞지 않는다.
+    userId: varchar('user_id', { length: 255 }).primaryKey().unique(),
+    customerCode: varchar('customer_code', { length: 16 }).notNull(),
+    createdAt: timestamp('created_at').defaultNow(),
+  },
+  (table) => [index('idx_ledger_customer_links_code').on(table.customerCode)],
+);
+
+/** 대응표에서 지운 고객 코드. 이름·번호는 없다 — 코드와 지운 때만 남긴다. */
+export const ledgerForgottenCodes = pgTable('ledger_forgotten_codes', {
   customerCode: varchar('customer_code', { length: 16 }).primaryKey(),
-  userId: varchar('user_id', { length: 255 }).notNull().unique(),
-  createdAt: timestamp('created_at').defaultNow(),
+  forgottenAt: timestamp('forgotten_at').notNull().defaultNow(),
 });
 
 /**
@@ -572,6 +586,7 @@ export const analyticsSchema = {
   settingRevenueGoalMonths,
   ledgerImportLines,
   ledgerCustomerLinks,
+  ledgerForgottenCodes,
   ledgerQueries,
 } as const;
 
