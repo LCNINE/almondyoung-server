@@ -39,7 +39,11 @@ const SHELVES = [{ id: 'loc-d1', code: 'D-01' }];
 
 function reply(
   data: StockGroup[] = [pair],
-  opts: { members?: StockGroup; hold?: Promise<unknown> } = {}
+  opts: {
+    members?: StockGroup;
+    hold?: Promise<unknown>;
+    holdStock?: Promise<unknown>;
+  } = {}
 ) {
   return (call: Call) => {
     if (call.path.startsWith('/inventory/stocks/summary/by-group')) {
@@ -57,7 +61,13 @@ function reply(
     const stock = call.path.match(/^\/inventory\/stocks\/sku\/([^/]+)\//);
 
     if (stock) {
-      return { summary: null, details: STOCK[stock[1]] ?? [] };
+      const body = { summary: null, details: STOCK[stock[1]] ?? [] };
+
+      if (opts.holdStock) {
+        return opts.holdStock.then(() => body);
+      }
+
+      return body;
     }
 
     if (call.path.startsWith('/locations/warehouses/w-1?')) {
@@ -227,6 +237,46 @@ describe('옵션위치수정', () => {
     release();
 
     await screen.findByText('1개 옮겼어요');
+  });
+});
+
+describe('옵션위치수정이 최신 재고로 옮긴다', () => {
+  it('캐시에 수량이 있어도 새로 받기 전에는 옮기지 않고 받은 수량으로 옮긴다', async () => {
+    let release = () => {};
+    const holdStock = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const view = renderStock(reply([pair], { holdStock }));
+    await screen.findByText('화이트');
+    view.queryClient.setQueryData(['sku-warehouse-stock', 'sku-a', 'w-1'], {
+      summary: null,
+      details: [onHand('loc-c1', 'C-01', 1)],
+    });
+
+    const { calls, box } = await open(
+      '선택된 옵션 설정',
+      '옵션위치수정',
+      '화이트 선택',
+      view
+    );
+
+    setShelf(box, 'D-01');
+    await within(box).findByText('D-01 확인했어요');
+    const save = within(box).getByRole('button', { name: '변경하기' });
+    expect(save).toBeDisabled();
+    fireEvent.click(save);
+    expect(moves(calls)).toHaveLength(0);
+
+    release();
+
+    expect(await within(box).findByText('C-01 현재 3개')).toBeInTheDocument();
+    await waitFor(() => expect(save).toBeEnabled());
+    fireEvent.click(save);
+
+    await screen.findByText('1개 옮겼어요');
+    expect(moves(calls)[0].body).toMatchObject({
+      lines: [{ skuId: 'sku-a', fromLocationId: 'loc-c1', quantity: 3 }],
+    });
   });
 });
 

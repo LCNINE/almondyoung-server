@@ -52,13 +52,15 @@ export function MoveDialog({
   const stocks = useQueries({
     queries: targets.map(({ sku }) => ({
       queryKey: ['sku-warehouse-stock', sku.skuId, warehouseId],
+      staleTime: 0,
+      refetchOnMount: 'always',
       queryFn: () =>
         api.request<SkuWarehouseStock>({
           path: `/inventory/stocks/sku/${encodeURIComponent(sku.skuId)}/warehouse/${encodeURIComponent(warehouseId)}`,
         }),
     })),
   });
-  const loading = stocks.some((s) => s.isPending);
+  const loading = stocks.some((s) => s.isPending || s.isFetching);
 
   const rows = targets.map((target, i) => {
     const data = stocks[i]?.data;
@@ -239,7 +241,7 @@ export function MoveDialog({
       size="w2"
       notes={[
         '고른 옵션의 정상 재고를 새 위치로 옮겨요',
-        '옮긴 위치는 그 옵션이 늘 두는 위치로 기억돼요',
+        '평소 위치가 비어 있는 옵션은 새 선반을 평소 위치로 기억해요',
       ]}
       error={error}
       onClose={close}

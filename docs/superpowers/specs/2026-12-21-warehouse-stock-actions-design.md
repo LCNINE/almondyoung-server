@@ -38,7 +38,7 @@
 
 ### 2. 상품위치변경·옵션위치수정
 
-서버: 기존 `POST /movement/move` (권한 `inventory.stock.operate`). 줄마다 `rememberAsUsual: true` 로 평소 자리도 새 선반으로 기억시킨다.
+서버: 기존 `POST /movement/move` (권한 `inventory.stock.operate`). 줄마다 `rememberAsUsual: true` 를 보내지만, 평소 자리가 비어 있는 옵션만 새 선반을 평소 자리로 기억한다(서버 규칙).
 
 옮길 재고의 출발지는 앱이 `useSkuWarehouseStock(skuId, warehouseId)` 의 `details` 에서 ON_HAND·수량 > 0 인 행으로 정한다.
 
