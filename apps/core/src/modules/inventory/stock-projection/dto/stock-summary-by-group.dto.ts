@@ -2,6 +2,9 @@ import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsIn, IsOptional, IsString, Matches } from 'class-validator';
 import { PaginationQueryDto } from '../../shared/dto';
+import { stockTypeEnum } from '../../schema/inventory.schema';
+
+type StockType = (typeof stockTypeEnum.enumValues)[number];
 
 // 기본 창고 UUID도 허용한다 — IsUUID는 version/variant 니블이 없는 기존 ID를 거부한다.
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -178,8 +181,21 @@ export class StockSummaryGroupSkuDto {
   @ApiProperty()
   warehouseName: string;
 
-  @ApiProperty({ type: String, nullable: true })
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: '이 창고에 ON_HAND 재고가 있는 선반(standard) 코드 중 첫 번째, 없으면 가져온 상품위치',
+  })
   shelfPosition: string | null;
+
+  @ApiProperty({ type: [String], description: '연결된 판매 옵션(variant) ID — 없으면 빈 배열' })
+  variantIds: string[];
+
+  @ApiProperty({ enum: stockTypeEnum.enumValues })
+  stockType: StockType;
+
+  @ApiProperty({ type: [String], description: '대표 바코드 먼저, 그다음 바코드 오름차순' })
+  barcodes: string[];
 
   @ApiProperty({ description: 'onHand + defective + inTransfer + returned' })
   currentQuantity: number;

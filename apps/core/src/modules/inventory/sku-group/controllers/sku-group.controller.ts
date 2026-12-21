@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Put, Query } from '@nestjs/common';
-import { Type } from 'class-transformer';
-import { IsInt, IsOptional, Min } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
+import { IsBoolean, IsInt, IsOptional, Min } from 'class-validator';
 import { ApiOperation, ApiParam, ApiProperty, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { RequirePermission } from '@app/authorization';
 import { SkuGroupService } from '../services/sku-group.service';
@@ -22,6 +22,18 @@ class UngroupedQueryDto {
   @IsInt()
   @Min(0)
   offset?: number = 0;
+}
+
+class RemoveSkuGroupQueryDto {
+  @ApiProperty({
+    description: '켜면 지우지 않은 옵션이 남아 있는 그룹은 지우지 않고 409 SKU_GROUP_NOT_EMPTY 를 돌려준다',
+    required: false,
+    default: false,
+  })
+  @IsOptional()
+  @Transform(({ value }) => value === true || value === 'true')
+  @IsBoolean()
+  requireEmpty?: boolean;
 }
 
 @ApiTags('SKU Groups')
@@ -90,9 +102,10 @@ export class SkuGroupController {
   @ApiParam({ name: 'id', description: 'Group ID' })
   @ApiResponse({ status: 204, description: '그룹이 삭제되었습니다. 멤버 SKU들은 그룹에서 해제됩니다.' })
   @ApiResponse({ status: 404, description: '그룹을 찾을 수 없습니다.' })
+  @ApiResponse({ status: 409, description: 'requireEmpty 를 켰는데 지우지 않은 옵션이 남아 있습니다.' })
   @ApiResponse({ status: 403, description: '재고 마스터데이터 관리 권한이 없습니다.' })
-  async remove(@Param('id') groupId: string): Promise<void> {
-    return this.skuGroupService.remove(groupId);
+  async remove(@Param('id') groupId: string, @Query() query: RemoveSkuGroupQueryDto): Promise<void> {
+    return this.skuGroupService.remove(groupId, { requireEmpty: query.requireEmpty ?? false });
   }
 
   @RequirePermission('inventory.stock.read')

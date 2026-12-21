@@ -5,6 +5,7 @@ import { GetStockQueryDto } from '../dto/get-stock-query.dto';
 import { GetStockSummaryListQueryDto } from '../dto/stock-summary-list.dto';
 import { GetStockSummaryByGroupQueryDto } from '../dto/stock-summary-by-group.dto';
 import { InboundPipelineResponseDto } from '../dto/inbound-pipeline.dto';
+import { StockEventListQueryDto } from '../dto/stock-event-list.dto';
 import { StockProjectionReader } from './stock-projection.reader';
 import { StockProjectionManager } from './stock-projection.manager';
 import { InboundPipelineReader } from './inbound-pipeline.reader';
@@ -66,6 +67,10 @@ export class StockProjectionService {
 
   getHistory(skuId: string, warehouseId?: string, startDate?: string, endDate?: string) {
     return this.reader.getHistory(skuId, warehouseId, startDate, endDate);
+  }
+
+  listWarehouseEvents(query: StockEventListQueryDto, tx?: DbTx) {
+    return this.reader.listWarehouseEvents(query, tx);
   }
 
   getSkuSummary(skuId: string, tx?: DbTx) {

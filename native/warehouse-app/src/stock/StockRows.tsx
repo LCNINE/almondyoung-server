@@ -1,6 +1,5 @@
 import { filePublicBaseUrl } from '../app/config';
 import { publicFileUrl } from '../core/data/publicFileUrl';
-import { UNSUPPORTED } from './StockMenus';
 import type { StockGroup, StockSku } from './types';
 
 export const groupKey = (g: StockGroup) =>
@@ -12,6 +11,7 @@ export interface RowActions {
   adjust(group: StockGroup): void;
   io(group: StockGroup, mode: 'in' | 'out'): void;
   history(group: StockGroup, sku: StockSku): void;
+  edit(group: StockGroup, sku: StockSku): void;
 }
 
 export function StockRows({
@@ -54,8 +54,8 @@ export function StockRows({
         <div className="c">기능</div>
       </div>
       {groups.length === 0 && (
-        <div className="empty" style={{ minHeight: 200 }}>
-          찾는 상품이 없어요
+        <div className="empty" style={{ padding: '80px 0' }}>
+          조건에 맞는 상품이 없어요
         </div>
       )}
       {groups.map((g) => {
@@ -123,8 +123,7 @@ export function StockRows({
                       <button
                         type="button"
                         className="tl"
-                        disabled
-                        title={UNSUPPORTED}
+                        onClick={() => actions.edit(g, s)}
                       >
                         수정
                       </button>{' '}

@@ -1,16 +1,39 @@
 import { Select } from '../core/design/Select';
 import { useEffect, useState, type KeyboardEvent } from 'react';
 import { useNavigate } from '@tanstack/react-router';
+import { useQueryClient } from '@tanstack/react-query';
 import { useWarehouse } from '../app/warehouse-context';
 import { localStoragePrefs, type DevicePrefs } from '../core/data/devicePrefs';
 import { errorMessage } from '../core/data/errorMessage';
-import { useStockGroups, useStockSuppliers } from './api';
+import {
+  deleteReason,
+  StockError,
+  stockErrorText,
+  useDeleteSku,
+  useDeleteSkuGroup,
+  useLoadGroupMembers,
+  useStockGroups,
+  useStockSuppliers,
+  useUpdateSku,
+} from './api';
 import { AdjustDialog } from './AdjustDialog';
+import {
+  pickedGroups,
+  pickedTargets,
+  runEach,
+  targetName,
+  type BatchResult,
+  type Outcome,
+} from './batch';
+import { BatchResultDialog } from './BatchResultDialog';
 import { IoDialog } from './IoDialog';
+import { MoveDialog, type MoveTarget } from './MoveDialog';
 import { OptionHistoryDialog } from './OptionHistoryDialog';
+import { SkuEditDialog } from './SkuEditDialog';
 import { LabelSettingWindow, PrintDialog } from './PrintDialog';
 import type { PrintRaw } from '../core/hardware/print/labelPrinter';
 import { Pager } from '../core/design/Pager';
+import { RestockDialog } from './RestockDialog';
 import { StockLayout } from './StockLayout';
 import { Chevron, Menu, type MenuItem } from './StockMenus';
 import { StockRows } from './StockRows';
@@ -23,6 +46,7 @@ import type {
   StockSearchBy,
   StockSku,
   StockSort,
+  StockType,
 } from './types';
 
 const LIMIT = 20;
@@ -81,31 +105,8 @@ const SOLD_OUTS: Array<{ value: SoldOut | ''; name: string }> = [
   { value: 'all', name: '전체품절' },
 ];
 
-const STATES = [
-  '미품절',
-  '소진시품절',
-  '공장소진품절',
-  '판매',
-  '미판매',
-  '반송',
-  '이월',
-  '입고예정일 설정',
-];
-const PRODUCT_ACTIONS = [
-  '품절처리',
-  '일시품절처리',
-  ...STATES,
-  '상품게시일 설정',
-  '상품설명 수정',
-  '상품위치변경',
-  '상품 삭제',
-];
+const PRODUCT_ACTIONS = ['입고예정일 설정', '상품위치변경', '상품 삭제'];
 const OPTION_ACTIONS = [
-  '관리등급설정',
-  '품절',
-  '일시품절',
-  ...STATES,
-  '미진열출고여부 설정',
   '옵션위치수정',
   '재고연동사용',
   '재고연동미사용',
@@ -181,11 +182,21 @@ function readSaved(prefs: DevicePrefs): Saved[] {
   }
 }
 
+interface ProductPlan {
+  group: StockGroup;
+  skus: Array<Pick<StockSku, 'skuId' | 'skuName'>>;
+}
+
 export type StockDialog =
   | { kind: 'adjust'; group: StockGroup }
   | { kind: 'history'; group: StockGroup; sku: StockSku }
+  | { kind: 'edit'; skuId: string }
   | { kind: 'print' }
-  | { kind: 'label-setting' };
+  | { kind: 'restock' }
+  | { kind: 'move'; title: string; targets: MoveTarget[] }
+  | { kind: 'label-setting' }
+  | { kind: 'batch'; title: string; doneText: string; result: BatchResult }
+  | { kind: 'confirm'; title: string; text: string; run(): void };
 
 export function StockListPage({
   prefs = localStoragePrefs,
@@ -218,11 +229,17 @@ export function StockListPage({
   } | null>(null);
   const [dialog, setDialog] = useState<StockDialog | null>(null);
   const [msg, setMsg] = useState('');
+  const [batching, setBatching] = useState(false);
   const [io, setIo] = useState<{
     mode: 'in' | 'out';
     group?: StockGroup;
   } | null>(() => (initialIo ? { mode: initialIo } : null));
 
+  const qc = useQueryClient();
+  const updateSku = useUpdateSku();
+  const deleteSku = useDeleteSku();
+  const deleteSkuGroup = useDeleteSkuGroup();
+  const loadGroupMembers = useLoadGroupMembers();
   const suppliers = useStockSuppliers();
   const groups = useStockGroups(
     warehouseId
@@ -336,12 +353,202 @@ export function StockListPage({
   const pickedHead = picked.size
     ? `옵션 ${picked.size}개 선택됨`
     : '선택한 항목이 없어요';
-  const off = (names: string[]): MenuItem[] => names.map((name) => ({ name }));
   const menuProps = (name: string) => ({
     open: menu === name,
     onToggle: toggle(name),
     onPick: () => setMenu(''),
   });
+
+  const targets = pickedTargets(data?.data ?? [], picked);
+
+  const runBatch = async (
+    title: string,
+    work: (removed: Set<string>) => Promise<BatchResult>,
+    doneText: (result: BatchResult) => string
+  ) => {
+    setBatching(true);
+
+    try {
+      const removed = new Set<string>();
+      const result = await work(removed);
+
+      if (removed.size) {
+        setPicked((now) => new Set([...now].filter((id) => !removed.has(id))));
+      }
+
+      await qc.invalidateQueries({ queryKey: ['stock-groups'] });
+      setDialog({ kind: 'batch', title, doneText: doneText(result), result });
+    } finally {
+      setBatching(false);
+    }
+  };
+
+  const setStockLink = (title: string, stockType: StockType) => () =>
+    runBatch(
+      title,
+      () =>
+        runEach(targets, targetName, async ({ sku }) => {
+          if (
+            sku.stockType === 'drop_shipped' ||
+            sku.stockType === 'consignment'
+          ) {
+            return { skip: '직배송·위탁 옵션은 바꾸지 않았어요' };
+          }
+
+          await updateSku.mutateAsync({
+            skuId: sku.skuId,
+            body: { stockType },
+          });
+
+          return 'done';
+        }),
+      (result) => `${result.done}개 바꿨어요`
+    );
+
+  const removeSku = async (
+    skuId: string,
+    removed: Set<string>
+  ): Promise<Outcome> => {
+    try {
+      await deleteSku.mutateAsync(skuId);
+    } catch (err) {
+      throw new StockError(deleteReason(err));
+    }
+
+    removed.add(skuId);
+
+    return 'done';
+  };
+
+  const deletedText = (result: BatchResult) => `${result.done}개 지웠어요`;
+
+  const deleteOptions = () =>
+    setDialog({
+      kind: 'confirm',
+      title: '옵션삭제',
+      text: `옵션 ${targets.length}개를 지울까요?`,
+      run: () =>
+        runBatch(
+          '옵션삭제',
+          (removed) =>
+            runEach(targets, targetName, ({ sku }) =>
+              removeSku(sku.skuId, removed)
+            ),
+          deletedText
+        ),
+    });
+
+  const removeProducts = async (plan: ProductPlan[], removed: Set<string>) => {
+    const total: BatchResult = { done: 0, failed: [], skipped: [] };
+
+    for (const { group, skus } of plan) {
+      const result = await runEach(
+        skus.map((sku) => ({ group, sku })),
+        targetName,
+        ({ sku }) => removeSku(sku.skuId, removed)
+      );
+
+      total.done += result.done;
+      total.failed.push(...result.failed);
+      total.skipped.push(...result.skipped);
+
+      if (result.failed.length || !group.groupId) {
+        continue;
+      }
+
+      try {
+        await deleteSkuGroup.mutateAsync(group.groupId);
+      } catch (err) {
+        total.failed.push({ name: group.groupName, reason: deleteReason(err) });
+      }
+    }
+
+    return total;
+  };
+
+  const planProducts = (chosen: StockGroup[]) =>
+    Promise.all(
+      chosen.map(async (group): Promise<ProductPlan> => {
+        if (!group.groupId) {
+          return { group, skus: group.skus };
+        }
+
+        const members = await loadGroupMembers(group.groupId);
+
+        return {
+          group,
+          skus: members.map((m) => ({ skuId: m.id, skuName: m.name })),
+        };
+      })
+    );
+
+  const deleteProducts = async () => {
+    setBatching(true);
+
+    try {
+      const plan = await planProducts(pickedGroups(data?.data ?? [], picked));
+      const options = plan.reduce((n, item) => n + item.skus.length, 0);
+
+      setDialog({
+        kind: 'confirm',
+        title: '상품 삭제',
+        text: `상품 ${plan.length}개(옵션 ${options}개)를 지울까요?`,
+        run: () =>
+          runBatch(
+            '상품 삭제',
+            (removed) => removeProducts(plan, removed),
+            deletedText
+          ),
+      });
+    } catch (err) {
+      setTip(stockErrorText(err));
+    } finally {
+      setBatching(false);
+    }
+  };
+
+  const moveProducts = async () => {
+    setBatching(true);
+
+    try {
+      const plan = await planProducts(pickedGroups(data?.data ?? [], picked));
+
+      setDialog({
+        kind: 'move',
+        title: '상품위치변경',
+        targets: plan.flatMap(({ group, skus }) =>
+          skus.map((sku) => ({ group, sku }))
+        ),
+      });
+    } catch (err) {
+      setTip(stockErrorText(err));
+    } finally {
+      setBatching(false);
+    }
+  };
+
+  const productRuns: Record<string, () => void> = {
+    '입고예정일 설정': () => setDialog({ kind: 'restock' }),
+    상품위치변경: moveProducts,
+    '상품 삭제': deleteProducts,
+  };
+  const writable = targets.length > 0 && !batching && !groups.isError;
+  const productItems: MenuItem[] = PRODUCT_ACTIONS.map((name) => ({
+    name,
+    run: writable ? productRuns[name] : undefined,
+  }));
+
+  const optionRuns: Record<string, () => void> = {
+    옵션위치수정: () =>
+      setDialog({ kind: 'move', title: '옵션위치수정', targets }),
+    재고연동사용: setStockLink('재고연동사용', 'physical'),
+    재고연동미사용: setStockLink('재고연동미사용', 'infinite'),
+    옵션삭제: deleteOptions,
+  };
+  const optionItems: MenuItem[] = OPTION_ACTIONS.map((name) => ({
+    name,
+    run: writable ? optionRuns[name] : undefined,
+  }));
 
   const printItems: MenuItem[] = [
     {
@@ -407,6 +614,8 @@ export function StockListPage({
     io: (group: StockGroup, mode: 'in' | 'out') => setIo({ mode, group }),
     history: (group: StockGroup, sku: StockSku) =>
       setDialog({ kind: 'history', group, sku }),
+    edit: (_group: StockGroup, sku: StockSku) =>
+      setDialog({ kind: 'edit', skuId: sku.skuId }),
   };
 
   return (
@@ -452,6 +661,18 @@ export function StockListPage({
               </div>
             )}
           </div>
+          <button
+            type="button"
+            className="btn sm mbtn"
+            onClick={() => {
+              setMenu('');
+              setForm(NO_TERMS);
+              setMore(false);
+              run({ terms: NO_TERMS, filters: [] });
+            }}
+          >
+            초기화
+          </button>
           <button
             type="button"
             className="btn sm mbtn"
@@ -717,7 +938,15 @@ export function StockListPage({
           </button>
         </div>
       )}
-      {menu && <div className="mback" onClick={() => setMenu('')} />}
+      {menu && (
+        <div
+          className="mback"
+          onClick={() => setMenu('')}
+          onWheel={(e) =>
+            e.currentTarget.closest('.main')?.scrollBy(e.deltaX, e.deltaY)
+          }
+        />
+      )}
       <div className="tools" onKeyDown={closeMenuKey}>
         {totals ? (
           <>
@@ -745,22 +974,18 @@ export function StockListPage({
         />
         <Menu
           name="선택된 상품 설정"
-          items={off(PRODUCT_ACTIONS)}
+          count={picked.size}
+          items={productItems}
           head={pickedHead}
           {...menuProps('선택된 상품 설정')}
         />
         <Menu
           name="선택된 옵션 설정"
-          items={off(OPTION_ACTIONS)}
+          count={picked.size}
+          items={optionItems}
           head={pickedHead}
           {...menuProps('선택된 옵션 설정')}
         />
-        <Menu
-          name="엑셀 다운로드"
-          items={off(['검색결과 전체 다운로드', '선택항목 다운로드'])}
-          {...menuProps('엑셀 다운로드')}
-        />
-        {picked.size > 0 && <b className="picked">옵션 {picked.size}개 선택</b>}
         <span style={{ flex: 1 }} />
         <Select
           label="상품정렬"
@@ -798,13 +1023,15 @@ export function StockListPage({
       <div className="tools b" onKeyDown={closeMenuKey}>
         <Menu
           name="선택된 상품 설정"
-          items={off(PRODUCT_ACTIONS)}
+          count={picked.size}
+          items={productItems}
           head={pickedHead}
           {...menuProps('아래 상품')}
         />
         <Menu
           name="선택된 옵션 설정"
-          items={off(OPTION_ACTIONS)}
+          count={picked.size}
+          items={optionItems}
           head={pickedHead}
           {...menuProps('아래 옵션')}
         />
@@ -845,6 +1072,77 @@ export function StockListPage({
           }}
         />
       )}
+      {dialog?.kind === 'restock' && (
+        <RestockDialog
+          targets={targets}
+          onClose={() => setDialog(null)}
+          onDone={(result) => {
+            setDialog(null);
+            void runBatch(
+              '입고예정일 설정',
+              async () => result,
+              (r) => `${r.done}개 저장했어요`
+            );
+          }}
+        />
+      )}
+      {dialog?.kind === 'move' && warehouseId && (
+        <MoveDialog
+          title={dialog.title}
+          targets={dialog.targets}
+          warehouseId={warehouseId}
+          onClose={() => setDialog(null)}
+          onDone={(result) => {
+            const title = dialog.title;
+
+            setDialog(null);
+            void runBatch(
+              title,
+              async () => result,
+              (r) => `${r.done}개 옮겼어요`
+            );
+          }}
+        />
+      )}
+      {dialog?.kind === 'batch' && (
+        <BatchResultDialog
+          title={dialog.title}
+          doneText={dialog.doneText}
+          result={dialog.result}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog?.kind === 'confirm' && (
+        <StockWindow
+          title={dialog.title}
+          size="w1"
+          onClose={() => setDialog(null)}
+          footer={
+            <>
+              <button
+                type="button"
+                className="btn dark"
+                onClick={() => {
+                  setDialog(null);
+                  dialog.run();
+                }}
+              >
+                지우기
+              </button>
+              <button
+                type="button"
+                className="btn"
+                autoFocus
+                onClick={() => setDialog(null)}
+              >
+                취소
+              </button>
+            </>
+          }
+        >
+          <div className="wtext">{dialog.text}</div>
+        </StockWindow>
+      )}
       {dialog?.kind === 'label-setting' && (
         <LabelSettingWindow prefs={prefs} onClose={() => setDialog(null)} />
       )}
@@ -853,6 +1151,17 @@ export function StockListPage({
           group={dialog.group}
           sku={dialog.sku}
           onClose={() => setDialog(null)}
+          onEdit={() => setDialog({ kind: 'edit', skuId: dialog.sku.skuId })}
+        />
+      )}
+      {dialog?.kind === 'edit' && (
+        <SkuEditDialog
+          skuId={dialog.skuId}
+          onClose={() => setDialog(null)}
+          onDone={(text) => {
+            setDialog(null);
+            setMsg(text);
+          }}
         />
       )}
       {saving?.confirm && (
@@ -958,6 +1267,19 @@ function DateRange({
         value={to}
         onChange={(e) => onTo(e.target.value)}
       />
+      {(from || to) && (
+        <button
+          type="button"
+          className="btn sm"
+          aria-label={`${label} 지우기`}
+          onClick={() => {
+            onFrom('');
+            onTo('');
+          }}
+        >
+          지우기
+        </button>
+      )}
     </>
   );
 }

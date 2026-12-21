@@ -1,12 +1,22 @@
 import { useRef } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  skipToken,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { useApiClient } from '../core/data/ApiClientProvider';
 import { errorMessage } from '../core/data/errorMessage';
+import { ConflictError } from '../core/data/httpClient';
+import type { SkuDetail } from '../domains/inventory/types';
 import type {
   StockDetailRow,
+  StockEventsPage,
+  StockEventsQuery,
   StockGroupsPage,
   StockGroupsQuery,
   StockSupplier,
+  StockType,
   UnshippedOrder,
 } from './types';
 
@@ -167,6 +177,204 @@ export function useUnshippedOrders(skuId: string, warehouseId: string) {
     queryFn: () =>
       api.request<{ items: UnshippedOrder[] }>({
         path: `/inventory/stocks/sku/${encodeURIComponent(skuId)}/warehouse/${encodeURIComponent(warehouseId)}/unshipped-orders`,
+      }),
+  });
+}
+
+export function useUpdateSku() {
+  const api = useApiClient();
+
+  return useMutation({
+    mutationFn: (input: {
+      skuId: string;
+      body: { name?: string; stockType?: StockType };
+    }) =>
+      api.request({
+        method: 'PUT',
+        path: `/inventory/skus/${encodeURIComponent(input.skuId)}`,
+        body: input.body,
+      }),
+  });
+}
+
+export function useFreshSkuDetail(skuId: string) {
+  const api = useApiClient();
+
+  return useQuery({
+    queryKey: ['sku-detail', skuId],
+    staleTime: 0,
+    refetchOnMount: 'always',
+    queryFn: () =>
+      api.request<SkuDetail>({
+        path: `/inventory/skus/${encodeURIComponent(skuId)}`,
+      }),
+  });
+}
+
+export function useSkuChanged() {
+  const qc = useQueryClient();
+
+  return (skuId: string) => {
+    void qc.invalidateQueries({ queryKey: ['stock-groups'] });
+
+    return qc.invalidateQueries({ queryKey: ['sku-detail', skuId] });
+  };
+}
+
+export function useAddBarcode() {
+  const api = useApiClient();
+  const changed = useSkuChanged();
+
+  return useMutation({
+    mutationFn: async (input: { skuId: string; barcode: string }) => {
+      await api.request({
+        method: 'POST',
+        path: `/inventory/skus/${encodeURIComponent(input.skuId)}/barcodes`,
+        body: { barcode: input.barcode },
+      });
+      await changed(input.skuId);
+    },
+  });
+}
+
+export function useRemoveBarcode() {
+  const api = useApiClient();
+  const changed = useSkuChanged();
+
+  return useMutation({
+    mutationFn: async (input: { skuId: string; barcodeId: string }) => {
+      await api.request({
+        method: 'DELETE',
+        path: `/inventory/skus/${encodeURIComponent(input.skuId)}/barcodes/${encodeURIComponent(input.barcodeId)}`,
+      });
+      await changed(input.skuId);
+    },
+  });
+}
+
+export const barcodeErrorText = (err: unknown) =>
+  err instanceof ConflictError ? '이미 등록된 바코드예요' : stockErrorText(err);
+
+export function useSetRestockDate() {
+  const api = useApiClient();
+
+  return useMutation({
+    mutationFn: (input: {
+      variantId: string;
+      restockDate: string | null;
+      restockApproximate: boolean;
+    }) =>
+      api.request({
+        method: 'PUT',
+        path: `/matchings/variants/${encodeURIComponent(input.variantId)}/stock-policy`,
+        body: {
+          restockDate: input.restockDate,
+          restockApproximate: input.restockApproximate,
+        },
+      }),
+  });
+}
+
+export function useDeleteSku() {
+  const api = useApiClient();
+
+  return useMutation({
+    mutationFn: (skuId: string) =>
+      api.request({
+        method: 'DELETE',
+        path: `/inventory/skus/${encodeURIComponent(skuId)}`,
+      }),
+  });
+}
+
+export function useDeleteSkuGroup() {
+  const api = useApiClient();
+
+  return useMutation({
+    mutationFn: (groupId: string) =>
+      api.request({
+        method: 'DELETE',
+        path: `/inventory/sku-groups/${encodeURIComponent(groupId)}?requireEmpty=true`,
+      }),
+  });
+}
+
+const DELETE_REASONS: Array<[string, string]> = [
+  ['active stock', '재고가 남아 있어요'],
+  ['product matching', '쇼핑몰 상품에 연결돼 있어요'],
+  ['reservation', '주문 예약이 있어요'],
+];
+
+export function deleteReason(err: unknown): string {
+  if (err instanceof ConflictError && err.code === 'SKU_GROUP_NOT_EMPTY') {
+    return '옵션이 남아 있어 상품을 지우지 않았어요';
+  }
+
+  const message = err instanceof Error ? err.message : '';
+  const hit = DELETE_REASONS.find(([key]) => message.includes(key));
+
+  return hit ? hit[1] : stockErrorText(err);
+}
+
+export function useLoadGroupMembers() {
+  const api = useApiClient();
+
+  return async (groupId: string) => {
+    const res = await api.request<{
+      members: Array<{ id: string; name: string }>;
+    }>({
+      path: `/inventory/sku-groups/${encodeURIComponent(groupId)}/members`,
+    });
+
+    return res.members;
+  };
+}
+
+export const STOCK_EVENTS_LIMIT = 20;
+
+export function stockEventsPath(q: StockEventsQuery): string {
+  const params = new URLSearchParams({
+    warehouseId: q.warehouseId,
+    from: q.from,
+    to: q.to,
+  });
+  const search = q.search?.trim();
+
+  if (q.type) {
+    params.set('type', q.type);
+  }
+
+  if (search) {
+    params.set('search', search);
+  }
+
+  params.set('page', String(q.page));
+  params.set('limit', String(STOCK_EVENTS_LIMIT));
+
+  return `/inventory/stocks/events?${params}`;
+}
+
+export function useStockEvents(q: StockEventsQuery | null) {
+  const api = useApiClient();
+
+  return useQuery({
+    queryKey: ['stock-events', q],
+    queryFn: q
+      ? () => api.request<StockEventsPage>({ path: stockEventsPath(q) })
+      : skipToken,
+    placeholderData: (previous) => previous,
+  });
+}
+
+export function useCancelStockEvent() {
+  const api = useApiClient();
+
+  return useMutation({
+    mutationFn: (eventId: string) =>
+      api.request({
+        method: 'DELETE',
+        path: `/inventory/stocks/events/${encodeURIComponent(eventId)}/cancel`,
+        body: { reason: '물류앱 입출고 목록에서 취소' },
       }),
   });
 }

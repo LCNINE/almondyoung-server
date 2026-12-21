@@ -1518,6 +1518,8 @@ export const stockEvents = pgTable(
     ixGrainTime: index('ix_stock_events_grain_time').on(t.skuId, t.fromWarehouseId, t.toWarehouseId, t.occurredAt),
     ixFromLocationTime: index('ix_stock_events_from_location_time').on(t.fromLocationId, t.occurredAt),
     ixToLocationTime: index('ix_stock_events_to_location_time').on(t.toLocationId, t.occurredAt),
+    ixFromWarehouseTime: index('ix_stock_events_from_warehouse_time').on(t.fromWarehouseId, t.occurredAt),
+    ixToWarehouseTime: index('ix_stock_events_to_warehouse_time').on(t.toWarehouseId, t.occurredAt),
     uqReversalOfEvent: uniqueIndex('uq_stock_events_reversal_of_event')
       .on(t.reversalOfEventId)
       .where(sql`${t.reversalOfEventId} IS NOT NULL`),

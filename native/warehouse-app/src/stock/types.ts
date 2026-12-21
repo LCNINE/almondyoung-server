@@ -63,6 +63,9 @@ export interface StockGroupsQuery {
   limit: number;
 }
 
+export type StockType =
+  'physical' | 'infinite' | 'drop_shipped' | 'consignment';
+
 /** GET /inventory/stocks/summary/by-group 의 skus[] 한 행. */
 export interface StockSku {
   skuId: string;
@@ -78,6 +81,9 @@ export interface StockSku {
   shortageQuantity: number;
   safetyStock: number | null;
   belowSafetyStock: boolean;
+  variantIds: string[];
+  stockType: StockType;
+  barcodes: string[];
 }
 
 export interface StockGroup {
@@ -121,6 +127,38 @@ export interface UnshippedOrder {
   remainingQuantity: number;
   reservedQuantity: number;
   canShip: boolean;
+}
+
+export type StockEventType = 'in' | 'out' | 'adjust' | 'move';
+
+export interface StockEventRow {
+  id: string;
+  occurredAt: string;
+  type: StockEventType;
+  transitionType: string;
+  skuId: string;
+  skuName: string;
+  groupName: string | null;
+  locationCode: string | null;
+  quantity: number;
+  reason: string | null;
+  actorId: string | null;
+  cancelled: boolean;
+  isReversal: boolean;
+}
+
+export interface StockEventsPage {
+  data: StockEventRow[];
+  total: number;
+}
+
+export interface StockEventsQuery {
+  warehouseId: string;
+  from: string;
+  to: string;
+  type?: StockEventType;
+  search?: string;
+  page: number;
 }
 
 export type { StockDetailRow };
