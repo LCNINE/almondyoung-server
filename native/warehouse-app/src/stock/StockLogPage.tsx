@@ -3,8 +3,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useWarehouse } from '../app/warehouse-context';
 import { Pager } from '../core/design/Pager';
 import { Select, type SelectOption } from '../core/design/Select';
+import { ConflictError } from '../core/data/httpClient';
 import {
   STOCK_EVENTS_LIMIT,
+  StockError,
   stockErrorText,
   useCancelStockEvent,
   useStockEvents,
@@ -97,6 +99,17 @@ const rowName = (row: StockEventRow) =>
     sku: { skuName: row.skuName },
   });
 
+function cancelReason(err: unknown): string {
+  if (
+    err instanceof ConflictError &&
+    err.code === 'STOCK_EVENT_ALREADY_REVERSED'
+  ) {
+    return '이미 취소된 기록이에요';
+  }
+
+  return stockErrorText(err);
+}
+
 const rowState = (row: StockEventRow) => {
   if (row.cancelled) {
     return '취소됨';
@@ -135,9 +148,14 @@ export function StockLogPage() {
   const rows = events.data?.data ?? [];
   const total = events.data?.total ?? 0;
   const last = Math.max(1, Math.ceil(total / STOCK_EVENTS_LIMIT));
-  const targets = rows.filter((row) => picked.has(row.id));
+  const loading = events.isFetching || events.isPlaceholderData;
+  const targets = loading ? [] : rows.filter((row) => picked.has(row.id));
 
   const runSearch = () => {
+    if (cancelling) {
+      return;
+    }
+
     const error = rangeError(from, to);
 
     setFormError(error);
@@ -168,6 +186,10 @@ export function StockLogPage() {
   };
 
   const goPage = (page: number) => {
+    if (cancelling) {
+      return;
+    }
+
     setPicked(new Set());
     setTerms({ ...terms, page });
   };
@@ -190,7 +212,11 @@ export function StockLogPage() {
 
     try {
       const done = await runEach(targets, rowName, async (row) => {
-        await cancelEvent.mutateAsync(row.id);
+        try {
+          await cancelEvent.mutateAsync(row.id);
+        } catch (err) {
+          throw new StockError(cancelReason(err));
+        }
 
         return 'done';
       });
@@ -263,7 +289,12 @@ export function StockLogPage() {
                 }
               }}
             />
-            <button type="button" className="btn dark" onClick={runSearch}>
+            <button
+              type="button"
+              className="btn dark"
+              disabled={cancelling}
+              onClick={runSearch}
+            >
               검색
             </button>
           </div>
@@ -308,7 +339,7 @@ export function StockLogPage() {
                     <input
                       type="checkbox"
                       aria-label={`${rowName(row)} 선택`}
-                      disabled={state !== '' || cancelling}
+                      disabled={state !== '' || cancelling || loading}
                       checked={picked.has(row.id)}
                       onChange={(e) => toggle(row.id, e.target.checked)}
                     />
@@ -341,7 +372,12 @@ export function StockLogPage() {
           <div className="empty">조건에 맞는 기록이 없어요</div>
         )}
       </section>
-      <Pager current={terms.page} last={last} onPage={goPage} />
+      <Pager
+        current={terms.page}
+        last={last}
+        onPage={goPage}
+        disabled={cancelling}
+      />
       {confirming && (
         <StockWindow
           title="선택 취소"

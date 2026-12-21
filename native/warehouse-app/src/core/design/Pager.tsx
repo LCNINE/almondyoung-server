@@ -34,10 +34,12 @@ export function Pager({
   current,
   last,
   onPage,
+  disabled = false,
 }: {
   current: number;
   last: number;
   onPage(page: number): void;
+  disabled?: boolean;
 }) {
   return (
     <nav className="pager" aria-label="페이지">
@@ -48,6 +50,7 @@ export function Pager({
             type="button"
             className={b.on ? 'pg on' : /\d/.test(b.name) ? 'pg' : 'pg end'}
             aria-current={b.on ? 'page' : undefined}
+            disabled={disabled}
             onClick={() => onPage(b.page)}
           >
             {b.name}

@@ -1046,7 +1046,16 @@ export class StockProjectionReader {
         .leftJoin(groups, eq(groups.id, skus.groupId))
         .where(conditions);
 
-      return { data: toStockEventListRows(rows, warehouseId), total: counted?.total ?? 0 };
+      const ids = rows.map((row) => row.id);
+      const reversals = ids.length
+        ? await trx
+            .select({ reversalOfEventId: events.reversalOfEventId })
+            .from(events)
+            .where(inArray(events.reversalOfEventId, ids))
+        : [];
+      const reversedIds = new Set(reversals.flatMap((row) => (row.reversalOfEventId ? [row.reversalOfEventId] : [])));
+
+      return { data: toStockEventListRows(rows, warehouseId, reversedIds), total: counted?.total ?? 0 };
     }, tx);
   }
 

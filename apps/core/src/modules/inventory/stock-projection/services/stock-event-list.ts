@@ -73,7 +73,11 @@ export interface StockEventListRow {
   isReversal: boolean;
 }
 
-export function toStockEventListRows(rows: StockEventSourceRow[], warehouseId: string): StockEventListRow[] {
+export function toStockEventListRows(
+  rows: StockEventSourceRow[],
+  warehouseId: string,
+  reversedIds: ReadonlySet<string> = new Set(),
+): StockEventListRow[] {
   return rows.flatMap((row) => {
     const listType = eventTypeOf(row.transitionType);
 
@@ -94,7 +98,7 @@ export function toStockEventListRows(rows: StockEventSourceRow[], warehouseId: s
         quantity: signedQuantity({ ...row, warehouseId }),
         reason: row.reason,
         actorId: row.actorId,
-        cancelled: row.voidedByEventId !== null,
+        cancelled: row.voidedByEventId !== null || reversedIds.has(row.id),
         isReversal: row.reversalOfEventId !== null,
       },
     ];

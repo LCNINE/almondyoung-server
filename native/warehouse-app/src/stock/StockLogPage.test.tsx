@@ -1,5 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ConflictError } from '../core/data/httpClient';
 import { renderStock, type Call } from './__fixtures__/renderStock';
 import type { StockEventRow } from './types';
 
@@ -297,7 +298,10 @@ describe('2-⑤ 입출고 목록', () => {
     renderStock(
       (call) => {
         if (call.method === 'DELETE') {
-          throw new Error('이미 취소된 기록이에요');
+          throw new ConflictError(
+            'Event e-1 has already been reversed',
+            'STOCK_EVENT_ALREADY_REVERSED'
+          );
         }
 
         return reply(call);
@@ -317,6 +321,11 @@ describe('2-⑤ 입출고 목록', () => {
 
     expect(await screen.findByText('0건 취소했어요')).toBeInTheDocument();
     expect(screen.getByText('1개는 못 했어요')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        '프로 엣지 반영구 디자인 펜슬 · 화이트 · 이미 취소된 기록이에요'
+      )
+    ).toBeInTheDocument();
   });
 
   it('쪽을 넘기면 고른 기록을 비운다', async () => {
@@ -336,6 +345,76 @@ describe('2-⑤ 입출고 목록', () => {
 
     expect(listCalls(calls)[1].path).toContain('page=2');
     expect(screen.getByRole('button', { name: '선택 취소' })).toBeDisabled();
+  });
+
+  it('새 쪽을 받는 동안에는 고르거나 취소할 수 없다', async () => {
+    let release: () => void = () => {};
+    const reply = eventsReply([event()], 25);
+
+    renderStock(
+      (call) => {
+        if (call.path.includes('page=2')) {
+          return new Promise((resolve) => {
+            release = () => resolve(reply(call));
+          });
+        }
+
+        return reply(call);
+      },
+      { at: '/stock/log' }
+    );
+
+    const rows = await loadedRows();
+
+    fireEvent.click(screen.getByRole('button', { name: '2' }));
+
+    await waitFor(() =>
+      expect(within(rows[1]).getByRole('checkbox')).toBeDisabled()
+    );
+    expect(screen.getByRole('button', { name: '선택 취소' })).toBeDisabled();
+
+    release();
+
+    await waitFor(() =>
+      expect(within(rows[1]).getByRole('checkbox')).toBeEnabled()
+    );
+  });
+
+  it('취소가 도는 동안에는 검색과 쪽 이동을 끈다', async () => {
+    let finish: () => void = () => {};
+    const reply = eventsReply([event()], 25);
+
+    renderStock(
+      (call) => {
+        if (call.method === 'DELETE') {
+          return new Promise<void>((resolve) => {
+            finish = resolve;
+          });
+        }
+
+        return reply(call);
+      },
+      { at: '/stock/log' }
+    );
+
+    const rows = await loadedRows();
+
+    fireEvent.click(within(rows[1]).getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: '선택 취소' }));
+    fireEvent.click(
+      within(
+        await screen.findByRole('dialog', { name: '선택 취소' })
+      ).getByRole('button', { name: '취소하기' })
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '검색' })).toBeDisabled()
+    );
+    expect(screen.getByRole('button', { name: '2' })).toBeDisabled();
+
+    finish();
+
+    expect(await screen.findByText('1건 취소했어요')).toBeInTheDocument();
   });
 
   it('다시 찾으면 고른 기록을 비운다', async () => {

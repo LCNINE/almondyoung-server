@@ -152,6 +152,19 @@ describe('stock-event-list', () => {
     expect(rows[0].occurredAt).toBe('2026-12-21T01:00:00.000Z');
   });
 
+  it('marks a row as cancelled when a reversal points at it even if the row itself was never voided', () => {
+    const rows = toStockEventListRows(
+      [sourceRow({ id: 'reversed' }), sourceRow({ id: 'kept' })],
+      WAREHOUSE,
+      new Set(['reversed']),
+    );
+
+    expect(rows.map(({ id, cancelled }) => ({ id, cancelled }))).toEqual([
+      { id: 'reversed', cancelled: true },
+      { id: 'kept', cancelled: false },
+    ]);
+  });
+
   it('gives the same signs whether the warehouse id was asked in upper or lower case', () => {
     const shipped = [
       sourceRow(),
