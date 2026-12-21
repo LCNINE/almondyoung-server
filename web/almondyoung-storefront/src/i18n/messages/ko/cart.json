@@ -82,7 +82,8 @@
     "reached": "무료배송 혜택이 적용됩니다!",
     "remaining": "{amount}원 더 담으면 무료배송",
     "reachedInGroup": "{group} 무료배송 혜택이 적용됩니다!",
-    "remainingInGroup": "{group} {amount}원 더 담으면 무료배송"
+    "remainingInGroup": "{group} {amount}원 더 담으면 무료배송",
+    "separateFree": "{groups} 상품은 따로 무료배송돼요.\n그래서 이 금액에는 포함되지 않아요."
   },
   "priceError": {
     "message": "금액을 불러오지 못했어요",
