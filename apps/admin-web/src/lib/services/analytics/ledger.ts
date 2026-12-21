@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { askLedger } from '@/features/customer-ledger/lib/ask-flow';
+import { recentQuestions } from '@/features/customer-ledger/lib/recent-questions';
 import { ledgerAskApi } from '@/lib/api/domains/ai/ledger-ask';
 import {
   ledgerApi,
@@ -34,16 +35,12 @@ export function useLedgerExamples() {
   });
 }
 
-/** 내가 글로 물어 통과한 질문 — 예시와 같은 모양으로 바꿔 화면이 같은 길로 답을 그린다. */
+/** 내가 글로 물어 통과한 질문 — 예시와 같은 모양으로 바꿔 화면이 같은 길로 답을 그린다. 같은 질문은 하나만. */
 export function useLedgerRecent() {
   return useQuery({
     queryKey: ledgerQueryKeys.recent(),
     queryFn: async (): Promise<LedgerExample[]> =>
-      (await ledgerApi.recent()).map(({ id, question, spec }) => ({
-        id,
-        question,
-        spec,
-      })),
+      recentQuestions(await ledgerApi.recent()),
     staleTime: STALE_MS,
   });
 }

@@ -54,6 +54,7 @@ export function canAsk(text: string): boolean {
 /**
  * 글로 물은 결과 중 입력 칸 둘레에 띄울 한 줄. 담을 수 없는 질문은 안내(회색)이지 오류가 아니다.
  * 명세로 옮기지 못한 건 서버의 상세(검증 오류)를 보이지 않는다 — 직원이 고칠 수 있는 건 질문뿐이다.
+ * `retry` 는 [다시] 를 보일지다. 두 번 묻고도 틀린 질문(failed)은 같은 글을 다시 보내면 모델을 두 번 더 부를 뿐이라 숨긴다.
  */
 export function askNotice({
   outcome,
@@ -61,16 +62,36 @@ export function askNotice({
 }: {
   outcome: AskOutcome | undefined;
   error: unknown;
-}): { tone: 'info' | 'error'; text: string } | null {
+}): { tone: 'info' | 'error'; text: string; retry: boolean } | null {
   if (error) {
     const text = screenMessage(error);
-    return text ? { tone: 'error', text } : null;
+    return text ? { tone: 'error', text, retry: true } : null;
   }
-  if (outcome?.kind === 'cannot') return { tone: 'info', text: outcome.reason };
+  if (outcome?.kind === 'cannot')
+    return { tone: 'info', text: outcome.reason, retry: false };
   if (outcome?.kind === 'failed')
     return {
       tone: 'error',
       text: '질문을 명세로 옮기지 못했습니다. 다르게 물어 주세요',
+      retry: false,
     };
   return null;
+}
+
+/**
+ * 계산 쪽에 띄울 오류 줄 하나. 질문 계산(run)의 오류가 먼저다 — 예시 목록의 오류가 그것을 가리면 답이 왜 안 나오는지
+ * 안 보이고 [다시] 가 엉뚱한 것을 다시 부른다. 예시 오류는 계산 오류가 없을 때만 띄운다. `which` 로 [다시] 가 부를 것을 고른다.
+ * 오류가 없는 쪽은 null 을 넘긴다.
+ */
+export function computeError({
+  run,
+  examples,
+}: {
+  run: unknown;
+  examples: unknown;
+}): { which: 'run' | 'examples'; text: string } | null {
+  const runText = run ? screenMessage(run) : null;
+  if (runText) return { which: 'run', text: runText };
+  const examplesText = examples ? screenMessage(examples) : null;
+  return examplesText ? { which: 'examples', text: examplesText } : null;
 }

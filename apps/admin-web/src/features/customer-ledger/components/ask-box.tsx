@@ -58,6 +58,7 @@ function AskRow({ pending, notice, onAsk, onPick }: AskBoxProps) {
             submit();
           }}
           maxLength={LEDGER_QUESTION_MAX}
+          aria-label="질문"
           placeholder="질문을 입력하세요"
           disabled={pending}
           className="min-w-0 flex-1 border-gray-300"
@@ -104,7 +105,11 @@ function AskRow({ pending, notice, onAsk, onPick }: AskBoxProps) {
           </DropdownMenu>
         )}
       </div>
-      {notice && <p className="text-sm text-gray-500">{notice}</p>}
+      {notice && (
+        <p role="status" className="text-sm text-gray-500">
+          {notice}
+        </p>
+      )}
     </div>
   );
 }

@@ -1,7 +1,13 @@
 import { CustomError } from '@/lib/api/customError';
 import type { LedgerSpecView } from '@/lib/api/domains/analytics/ledger';
 import type { LedgerRun } from '@/lib/services/analytics/ledger';
-import { askNotice, canAsk, screenMessage, shownRun } from './screen-state';
+import {
+  askNotice,
+  canAsk,
+  computeError,
+  screenMessage,
+  shownRun,
+} from './screen-state';
 
 const error = (statusCode: number, message = '서버 문구') =>
   new CustomError({ message, statusCode });
@@ -110,10 +116,14 @@ describe('askNotice', () => {
         outcome: { kind: 'cannot', reason: '고객 등급은 장부에 없습니다' },
         error: null,
       })
-    ).toEqual({ tone: 'info', text: '고객 등급은 장부에 없습니다' });
+    ).toEqual({
+      tone: 'info',
+      text: '고객 등급은 장부에 없습니다',
+      retry: false,
+    });
   });
 
-  it('두 번 묻고도 명세가 틀렸으면 정해진 문구의 오류 줄이다 — 서버의 상세는 보이지 않는다', () => {
+  it('두 번 묻고도 명세가 틀렸으면 정해진 문구의 오류 줄이고 [다시] 가 없다 — 같은 글을 다시 보내면 모델만 두 번 더 부른다', () => {
     expect(
       askNotice({
         outcome: { kind: 'failed', detail: 'measures[0]: unknown' },
@@ -122,14 +132,19 @@ describe('askNotice', () => {
     ).toEqual({
       tone: 'error',
       text: '질문을 명세로 옮기지 못했습니다. 다르게 물어 주세요',
+      retry: false,
     });
   });
 
-  it('던진 오류는 공용 문구로 오류 줄이다', () => {
+  it('던진 오류는 공용 문구로 오류 줄이고 [다시] 가 있다', () => {
     expect(askNotice({ outcome: undefined, error: error(502) })).toEqual({
       tone: 'error',
       text: '질문을 읽지 못했습니다. 잠시 뒤 다시 물어 주세요',
+      retry: true,
     });
+    expect(askNotice({ outcome: undefined, error: error(429) })?.retry).toBe(
+      true
+    );
   });
 
   it('403 은 띄우지 않는다 — 공용 권한 안내가 처리한다', () => {
@@ -147,6 +162,33 @@ describe('askNotice', () => {
       })
     ).toBeNull();
     expect(askNotice({ outcome: undefined, error: null })).toBeNull();
+  });
+});
+
+describe('computeError', () => {
+  it('계산 오류가 있으면 그것이다 — 예시 오류가 가리지 않는다', () => {
+    expect(computeError({ run: error(429), examples: error(500) })).toEqual({
+      which: 'run',
+      text: '다른 질문을 계산하고 있습니다. 잠시 뒤 다시 눌러 주세요',
+    });
+  });
+
+  it('계산 오류가 없을 때만 예시 오류를 띄운다', () => {
+    expect(computeError({ run: null, examples: error(500) })).toEqual({
+      which: 'examples',
+      text: '답을 가져오지 못했습니다',
+    });
+  });
+
+  it('계산 오류가 띄우지 않는 것(403)이면 예시 오류를 본다', () => {
+    expect(computeError({ run: error(403), examples: error(500) })).toEqual({
+      which: 'examples',
+      text: '답을 가져오지 못했습니다',
+    });
+  });
+
+  it('둘 다 없으면 띄울 것이 없다', () => {
+    expect(computeError({ run: null, examples: null })).toBeNull();
   });
 });
 

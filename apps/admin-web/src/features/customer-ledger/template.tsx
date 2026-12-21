@@ -23,14 +23,15 @@ import { AskBox } from './components/ask-box';
 import { EvidenceGrid } from './components/evidence-grid';
 import { QuestionBar } from './components/question-bar';
 import { Reading } from './components/reading';
-import { askNotice, screenMessage, shownRun } from './lib/screen-state';
+import { askNotice, computeError, shownRun } from './lib/screen-state';
 
 function ErrorLine({
   message,
   onRetry,
 }: {
   message: string;
-  onRetry: () => void;
+  /** 없으면 [다시] 를 보이지 않는다. */
+  onRetry?: () => void;
 }) {
   return (
     <div
@@ -38,9 +39,11 @@ function ErrorLine({
       className="flex items-center justify-between gap-3 rounded-md border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700"
     >
       <span className="min-w-0 break-words">{message}</span>
-      <Button variant="outline" size="sm" onClick={onRetry}>
-        다시
-      </Button>
+      {onRetry && (
+        <Button variant="outline" size="sm" onClick={onRetry}>
+          다시
+        </Button>
+      )}
     </div>
   );
 }
@@ -76,8 +79,10 @@ export default function CustomerLedgerTemplate() {
   if (query.data && query.data !== last) setLast(query.data);
   const shown = example ? shownRun(last, query.data ?? null, example.id) : null;
 
-  const failed = examples.isError ? examples : query;
-  const message = failed.isError ? screenMessage(failed.error) : null;
+  const failed = computeError({
+    run: query.isError ? query.error : null,
+    examples: examples.isError ? examples.error : null,
+  });
 
   return (
     <StatisticsShell hideFilter hideCompanyRevenue>
@@ -112,13 +117,25 @@ export default function CustomerLedgerTemplate() {
         {notice?.tone === 'error' && (
           <ErrorLine
             message={notice.text}
-            onRetry={() => {
-              if (ask.variables !== undefined) askQuestion(ask.variables);
-            }}
+            onRetry={
+              notice.retry
+                ? () => {
+                    if (ask.variables !== undefined)
+                      askQuestion(ask.variables);
+                  }
+                : undefined
+            }
           />
         )}
-        {message && (
-          <ErrorLine message={message} onRetry={() => void failed.refetch()} />
+        {failed && (
+          <ErrorLine
+            message={failed.text}
+            onRetry={() =>
+              failed.which === 'run'
+                ? void query.refetch()
+                : void examples.refetch()
+            }
+          />
         )}
 
         {example && shown ? (
