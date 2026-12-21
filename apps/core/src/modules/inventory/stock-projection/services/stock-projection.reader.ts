@@ -59,6 +59,8 @@ import { remainingUnshippedQuantity, unshippedDemandPredicate } from './unshippe
 import { unshippedOrders } from './unshipped-orders';
 import { UnshippedOrdersResponseDto } from '../dto/unshipped-orders.dto';
 import { readUsualShelves } from '../../core/services/usual-shelf';
+import { StockEventListQueryDto, StockEventListResponseDto } from '../dto/stock-event-list.dto';
+import { eventTypeOf, kstDayRange, signedQuantity, transitionsOf } from './stock-event-list';
 
 function collectBySku<T extends { skuId: string }>(rows: T[], valueOf: (row: T) => string): Map<string, string[]> {
   const bySku = new Map<string, string[]>();
@@ -984,6 +986,93 @@ export class StockProjectionReader {
 
   getHistory(skuId: string, warehouseId?: string, startDate?: string, endDate?: string) {
     return this.eventStore.getEventHistory(skuId, warehouseId, startDate, endDate);
+  }
+
+  async listWarehouseEvents(query: StockEventListQueryDto, tx?: DbTx): Promise<StockEventListResponseDto> {
+    const { warehouseId, from, to, type, search, page, limit } = query;
+    const { start, end } = kstDayRange(from, to);
+
+    return this.dbService.run(async (trx) => {
+      const events = wmsTables.stockEvents;
+      const skus = wmsTables.skus;
+      const groups = wmsTables.skuGroups;
+      const journals = wmsTables.stockJournals;
+      const locations = wmsTables.locations;
+      const keyword = search?.trim();
+
+      const conditions = and(
+        eq(events.eventStatus, 'POSTED'),
+        or(eq(events.fromWarehouseId, warehouseId), eq(events.toWarehouseId, warehouseId)),
+        gte(events.occurredAt, start),
+        lt(events.occurredAt, end),
+        inArray(events.transitionType, transitionsOf(type)),
+        keyword ? or(ilike(skus.name, `%${keyword}%`), ilike(groups.name, `%${keyword}%`)) : undefined,
+      );
+
+      const sideLocationId = sql`case when ${events.toWarehouseId} = ${warehouseId} then ${events.toLocationId} else ${events.fromLocationId} end`;
+
+      const rows = await trx
+        .select({
+          id: events.id,
+          occurredAt: events.occurredAt,
+          transitionType: events.transitionType,
+          quantity: events.quantity,
+          fromWarehouseId: events.fromWarehouseId,
+          toWarehouseId: events.toWarehouseId,
+          reason: events.reason,
+          voidedByEventId: events.voidedByEventId,
+          reversalOfEventId: events.reversalOfEventId,
+          skuId: skus.id,
+          skuName: skus.name,
+          groupName: groups.name,
+          locationCode: locations.code,
+          actorId: journals.actorId,
+        })
+        .from(events)
+        .innerJoin(skus, eq(skus.id, events.skuId))
+        .leftJoin(groups, eq(groups.id, skus.groupId))
+        .leftJoin(journals, eq(journals.id, events.journalId))
+        .leftJoin(locations, eq(locations.id, sideLocationId))
+        .where(conditions)
+        .orderBy(desc(events.occurredAt), desc(events.id))
+        .limit(limit)
+        .offset((page - 1) * limit);
+
+      const [counted] = await trx
+        .select({ total: count() })
+        .from(events)
+        .innerJoin(skus, eq(skus.id, events.skuId))
+        .leftJoin(groups, eq(groups.id, skus.groupId))
+        .where(conditions);
+
+      const data = rows.flatMap((row) => {
+        const listType = eventTypeOf(row.transitionType);
+
+        if (!listType) {
+          return [];
+        }
+
+        return [
+          {
+            id: row.id,
+            occurredAt: row.occurredAt.toISOString(),
+            type: listType,
+            transitionType: row.transitionType,
+            skuId: row.skuId,
+            skuName: row.skuName,
+            groupName: row.groupName ?? null,
+            locationCode: row.locationCode ?? null,
+            quantity: signedQuantity({ ...row, warehouseId }),
+            reason: row.reason ?? null,
+            actorId: row.actorId ?? null,
+            cancelled: row.voidedByEventId !== null,
+            isReversal: row.reversalOfEventId !== null,
+          },
+        ];
+      });
+
+      return { data, total: counted?.total ?? 0 };
+    }, tx);
   }
 
   async getSkuSummary(skuId: string, tx?: DbTx): Promise<SkuStockSummaryDto> {

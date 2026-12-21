@@ -35,6 +35,7 @@ import {
   StockSummarySuppliersResponseDto,
 } from '../dto/stock-summary-by-group.dto';
 import { UnshippedOrdersResponseDto } from '../dto/unshipped-orders.dto';
+import { StockEventListQueryDto, StockEventListResponseDto } from '../dto/stock-event-list.dto';
 
 const EXPECTED_ARRIVAL_INCLUDES: readonly string[] = ['inbound_shipment'];
 
@@ -284,6 +285,16 @@ export class StockProjectionController {
     @Query('endDate') endDate?: string,
   ) {
     return this.stockProjection.getHistory(skuId, warehouseId, startDate, endDate);
+  }
+
+  @RequirePermission('inventory.stock.read')
+  @Get('/stocks/events')
+  @ApiOperation({ summary: '창고 입출고 기록 목록 (기간·구분·상품명, 최신순 쪽 나눔)' })
+  @ApiResponse({ status: 200, type: StockEventListResponseDto })
+  @ApiResponse({ status: 400, description: '기간은 92일까지 볼 수 있어요' })
+  @ApiResponse({ status: 403, description: '재고 현장 작업 권한이 없습니다.' })
+  async listWarehouseEvents(@Query() query: StockEventListQueryDto): Promise<StockEventListResponseDto> {
+    return this.stockProjection.listWarehouseEvents(query);
   }
 
   @RequirePermission('inventory.stock.adjust')
