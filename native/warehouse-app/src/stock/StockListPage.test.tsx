@@ -869,7 +869,7 @@ describe('2-① 재고 현황 목록', () => {
   it('메뉴가 열려 있으면 Esc 는 메뉴만 닫는다', async () => {
     const { router } = renderStock(reply());
     await screen.findByText('화이트');
-    fireEvent.click(screen.getByRole('button', { name: '엑셀 다운로드' }));
+    fireEvent.click(screen.getAllByRole('button', { name: /선택된 옵션 설정/ })[0]);
     expect(screen.getByRole('menu')).toBeInTheDocument();
 
     fireEvent.keyDown(window, { key: 'Escape' });

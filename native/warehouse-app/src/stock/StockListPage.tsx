@@ -353,7 +353,6 @@ export function StockListPage({
   const pickedHead = picked.size
     ? `옵션 ${picked.size}개 선택됨`
     : '선택한 항목이 없어요';
-  const off = (names: string[]): MenuItem[] => names.map((name) => ({ name }));
   const menuProps = (name: string) => ({
     open: menu === name,
     onToggle: toggle(name),
@@ -989,11 +988,6 @@ export function StockListPage({
           items={optionItems}
           head={pickedHead}
           {...menuProps('선택된 옵션 설정')}
-        />
-        <Menu
-          name="엑셀 다운로드"
-          items={off(['검색결과 전체 다운로드', '선택항목 다운로드'])}
-          {...menuProps('엑셀 다운로드')}
         />
         <span style={{ flex: 1 }} />
         <Select
