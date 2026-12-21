@@ -9,12 +9,15 @@ import { useMemo } from "react"
 
 import {
   buildFreeShippingProgress,
+  findSeparateFreeGroups,
   type FreeShippingLineItem,
 } from "../../utils/build-free-shipping-progress"
 
 interface FreeShippingProgressProps {
   /** 진행률 판정에 쓸 카트 라인. 배송비 그룹별로 나눠 계산한다. */
   items: FreeShippingLineItem[] | null | undefined
+  /** 따로 무료배송되는 상품이 이 금액에서 빠진다는 안내를 진행바 밑에 붙인다. */
+  showSeparateFreeNotice?: boolean
   className?: string
 }
 
@@ -26,6 +29,7 @@ interface FreeShippingProgressProps {
  */
 export function FreeShippingProgress({
   items,
+  showSeparateFreeNotice = false,
   className,
 }: FreeShippingProgressProps) {
   const t = useTranslations("cart.freeShipping")
@@ -33,6 +37,13 @@ export function FreeShippingProgress({
   const entries = useMemo(
     () => buildFreeShippingProgress(items, groups),
     [items, groups]
+  )
+  const separateFreeNames = useMemo(
+    () =>
+      showSeparateFreeNotice
+        ? findSeparateFreeGroups(items, groups).map((group) => group.name)
+        : [],
+    [showSeparateFreeNotice, items, groups]
   )
 
   if (entries.length === 0) return null
@@ -65,6 +76,11 @@ export function FreeShippingProgress({
           <Progress value={entry.percent} className="h-1.5" />
         </div>
       ))}
+      {separateFreeNames.length > 0 && (
+        <p className="text-muted-foreground -mt-1 text-xs whitespace-pre-line">
+          {t("separateFree", { groups: separateFreeNames.join(", ") })}
+        </p>
+      )}
     </div>
   )
 }

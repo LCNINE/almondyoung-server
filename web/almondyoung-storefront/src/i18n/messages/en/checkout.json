@@ -196,6 +196,7 @@
     "optionLine": "{value} | {quantity} pcs",
     "shippingFee": "Shipping {amount} KRW",
     "shippingFeeLine": "{name} {amount} KRW",
+    "separateFree": "{group} items ship free.\nThey don’t count toward free shipping on other items.",
     "amountWon": "{amount} KRW",
     "timeSaleBadge": "Time sale",
     "timeSaleMembershipBadge": "Time sale member deal",

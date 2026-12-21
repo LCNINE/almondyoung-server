@@ -196,6 +196,7 @@
     "optionLine": "{value} | {quantity}개",
     "shippingFee": "배송비 {amount}원",
     "shippingFeeLine": "{name} {amount}원",
+    "separateFree": "{group} 상품은 무료예요.\n다른 상품의 무료배송 금액에는 포함되지 않아요.",
     "amountWon": "{amount}원",
     "timeSaleBadge": "타임세일",
     "timeSaleMembershipBadge": "타임세일 멤버십 특가",

@@ -210,7 +210,11 @@ export default function MobileCheckoutBar({
             </div>
 
             {selectedCount > 0 && (
-              <FreeShippingProgress items={selectedItems} className="mb-3" />
+              <FreeShippingProgress
+                items={selectedItems}
+                showSeparateFreeNotice
+                className="mb-3"
+              />
             )}
 
             {/* 구매 버튼 */}
