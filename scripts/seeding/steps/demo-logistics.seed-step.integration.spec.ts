@@ -26,6 +26,7 @@ describeDb('DemoLogisticsSeedStep baseline convergence', () => {
   });
 
   it('repairs an already-seeded baseline plus stale demo fixture and stays idempotent', async () => {
+    await sql`UPDATE warehouses SET accepts_returns = false WHERE id = ${fixture.warehouses[0].id}`;
     await sql`UPDATE warehouses SET is_sellable = true WHERE id IN (${BASELINE_SELLABLE_WAREHOUSE}, ${fixture.warehouses[0].id})`;
     await sql`
       UPDATE suppliers
@@ -46,7 +47,8 @@ describeDb('DemoLogisticsSeedStep baseline convergence', () => {
     const step = new DemoLogisticsSeedStep(databaseUrl);
     try {
       await expect(step.check()).resolves.toMatchObject({ isFullySeeded: false });
-      await expect(step.apply()).resolves.toMatchObject({ success: true });
+      const firstApply = await step.apply();
+      if (!firstApply.success) throw new Error(String(firstApply.error));
       await expect(step.check()).resolves.toMatchObject({ isFullySeeded: true });
 
       await sql`
@@ -73,6 +75,11 @@ describeDb('DemoLogisticsSeedStep baseline convergence', () => {
     `;
     expect(Number(sellable.count)).toBe(1);
     expect(Number(foreignRoutes.count)).toBe(10);
+    const [returnDestination] = await sql`
+      SELECT accepts_returns AS enabled
+      FROM warehouses WHERE id = ${fixture.warehouses[0].id}
+    `;
+    expect(returnDestination.enabled).toBe(true);
     const [profiledSkus] = await sql`
       SELECT count(*)::int AS count
       FROM skus
