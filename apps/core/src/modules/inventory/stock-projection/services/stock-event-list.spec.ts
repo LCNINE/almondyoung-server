@@ -1,4 +1,39 @@
-import { eventTypeOf, kstDayRange, signedQuantity, transitionsOf } from './stock-event-list';
+import { plainToInstance } from 'class-transformer';
+import { StockEventListQueryDto } from '../dto/stock-event-list.dto';
+import {
+  eventTypeOf,
+  kstDayRange,
+  signedQuantity,
+  StockEventSourceRow,
+  toStockEventListRows,
+  transitionsOf,
+} from './stock-event-list';
+
+const WAREHOUSE = '019d0001-0001-7000-a000-00000000000a';
+
+function sourceRow(overrides: Partial<StockEventSourceRow> = {}): StockEventSourceRow {
+  return {
+    id: 'e1',
+    occurredAt: new Date('2026-12-21T01:00:00.000Z'),
+    transitionType: 'SHIP',
+    quantity: 3,
+    fromWarehouseId: WAREHOUSE,
+    toWarehouseId: null,
+    reason: null,
+    voidedByEventId: null,
+    reversalOfEventId: null,
+    skuId: 's1',
+    skuName: '옵션',
+    groupName: null,
+    locationCode: 'A-01-01',
+    actorId: null,
+    ...overrides,
+  };
+}
+
+function warehouseIdFromQuery(warehouseId: string) {
+  return plainToInstance(StockEventListQueryDto, { warehouseId, from: '2026-12-21', to: '2026-12-21' }).warehouseId;
+}
 
 describe('stock-event-list', () => {
   it('maps transition types to list types', () => {
@@ -89,5 +124,43 @@ describe('stock-event-list', () => {
 
     expect(start.toISOString()).toBe('2026-11-29T15:00:00.000Z');
     expect(end.toISOString()).toBe('2026-12-31T15:00:00.000Z');
+  });
+
+  it('marks a voided row as cancelled and a reversal row as a reversal', () => {
+    const rows = toStockEventListRows(
+      [
+        sourceRow({ id: 'normal' }),
+        sourceRow({ id: 'voided', voidedByEventId: 'reversal' }),
+        sourceRow({
+          id: 'reversal',
+          transitionType: 'RECEIVE',
+          fromWarehouseId: null,
+          toWarehouseId: WAREHOUSE,
+          reversalOfEventId: 'voided',
+        }),
+      ],
+      WAREHOUSE,
+    );
+
+    expect(
+      rows.map(({ id, type, quantity, cancelled, isReversal }) => ({ id, type, quantity, cancelled, isReversal })),
+    ).toEqual([
+      { id: 'normal', type: 'out', quantity: -3, cancelled: false, isReversal: false },
+      { id: 'voided', type: 'out', quantity: -3, cancelled: true, isReversal: false },
+      { id: 'reversal', type: 'in', quantity: 3, cancelled: false, isReversal: true },
+    ]);
+    expect(rows[0].occurredAt).toBe('2026-12-21T01:00:00.000Z');
+  });
+
+  it('gives the same signs whether the warehouse id was asked in upper or lower case', () => {
+    const shipped = [
+      sourceRow(),
+      sourceRow({ id: 'in', transitionType: 'RECEIVE', fromWarehouseId: null, toWarehouseId: WAREHOUSE }),
+    ];
+    const upper = toStockEventListRows(shipped, warehouseIdFromQuery(WAREHOUSE.toUpperCase()));
+    const lower = toStockEventListRows(shipped, warehouseIdFromQuery(WAREHOUSE));
+
+    expect(upper.map((row) => row.quantity)).toEqual([-3, 3]);
+    expect(lower.map((row) => row.quantity)).toEqual([-3, 3]);
   });
 });

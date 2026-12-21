@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   IsIn,
   IsInt,
@@ -39,6 +39,7 @@ class StockEventListRangeConstraint implements ValidatorConstraintInterface {
 
 export class StockEventListQueryDto {
   @ApiProperty({ description: '창고 ID' })
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.toLowerCase() : value))
   @Matches(UUID_PATTERN)
   warehouseId: string;
 

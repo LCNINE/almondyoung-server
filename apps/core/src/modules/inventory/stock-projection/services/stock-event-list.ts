@@ -40,6 +40,67 @@ export function signedQuantity(row: {
   return leftWarehouse ? -row.quantity : row.quantity;
 }
 
+export interface StockEventSourceRow {
+  id: string;
+  occurredAt: Date;
+  transitionType: TransitionTypeEnum;
+  quantity: number;
+  fromWarehouseId: string | null;
+  toWarehouseId: string | null;
+  reason: string | null;
+  voidedByEventId: string | null;
+  reversalOfEventId: string | null;
+  skuId: string;
+  skuName: string;
+  groupName: string | null;
+  locationCode: string | null;
+  actorId: string | null;
+}
+
+export interface StockEventListRow {
+  id: string;
+  occurredAt: string;
+  type: StockEventListType;
+  transitionType: TransitionTypeEnum;
+  skuId: string;
+  skuName: string;
+  groupName: string | null;
+  locationCode: string | null;
+  quantity: number;
+  reason: string | null;
+  actorId: string | null;
+  cancelled: boolean;
+  isReversal: boolean;
+}
+
+export function toStockEventListRows(rows: StockEventSourceRow[], warehouseId: string): StockEventListRow[] {
+  return rows.flatMap((row) => {
+    const listType = eventTypeOf(row.transitionType);
+
+    if (!listType) {
+      return [];
+    }
+
+    return [
+      {
+        id: row.id,
+        occurredAt: row.occurredAt.toISOString(),
+        type: listType,
+        transitionType: row.transitionType,
+        skuId: row.skuId,
+        skuName: row.skuName,
+        groupName: row.groupName,
+        locationCode: row.locationCode,
+        quantity: signedQuantity({ ...row, warehouseId }),
+        reason: row.reason,
+        actorId: row.actorId,
+        cancelled: row.voidedByEventId !== null,
+        isReversal: row.reversalOfEventId !== null,
+      },
+    ];
+  });
+}
+
 export function kstDayRange(from: string, to: string): { start: Date; end: Date } {
   const dayAfterTo = format(addDays(parseISO(to), 1), 'yyyy-MM-dd');
 

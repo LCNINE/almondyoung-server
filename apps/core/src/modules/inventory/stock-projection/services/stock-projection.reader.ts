@@ -60,7 +60,7 @@ import { unshippedOrders } from './unshipped-orders';
 import { UnshippedOrdersResponseDto } from '../dto/unshipped-orders.dto';
 import { readUsualShelves } from '../../core/services/usual-shelf';
 import { StockEventListQueryDto, StockEventListResponseDto } from '../dto/stock-event-list.dto';
-import { eventTypeOf, kstDayRange, signedQuantity, transitionsOf } from './stock-event-list';
+import { kstDayRange, toStockEventListRows, transitionsOf } from './stock-event-list';
 
 function collectBySku<T extends { skuId: string }>(rows: T[], valueOf: (row: T) => string): Map<string, string[]> {
   const bySku = new Map<string, string[]>();
@@ -1045,33 +1045,7 @@ export class StockProjectionReader {
         .leftJoin(groups, eq(groups.id, skus.groupId))
         .where(conditions);
 
-      const data = rows.flatMap((row) => {
-        const listType = eventTypeOf(row.transitionType);
-
-        if (!listType) {
-          return [];
-        }
-
-        return [
-          {
-            id: row.id,
-            occurredAt: row.occurredAt.toISOString(),
-            type: listType,
-            transitionType: row.transitionType,
-            skuId: row.skuId,
-            skuName: row.skuName,
-            groupName: row.groupName ?? null,
-            locationCode: row.locationCode ?? null,
-            quantity: signedQuantity({ ...row, warehouseId }),
-            reason: row.reason ?? null,
-            actorId: row.actorId ?? null,
-            cancelled: row.voidedByEventId !== null,
-            isReversal: row.reversalOfEventId !== null,
-          },
-        ];
-      });
-
-      return { data, total: counted?.total ?? 0 };
+      return { data: toStockEventListRows(rows, warehouseId), total: counted?.total ?? 0 };
     }, tx);
   }
 
