@@ -29,10 +29,18 @@ class StockEventListRangeConstraint implements ValidatorConstraintInterface {
       return true;
     }
 
-    return daysBetween(from, to) <= MAX_RANGE_DAYS;
+    const days = daysBetween(from, to);
+
+    return days >= 0 && days < MAX_RANGE_DAYS;
   }
 
-  defaultMessage(): string {
+  defaultMessage(args: ValidationArguments): string {
+    const from: unknown = Reflect.get(args.object, 'from');
+
+    if (typeof from === 'string' && typeof args.value === 'string' && daysBetween(from, args.value) < 0) {
+      return '시작일이 종료일보다 늦어요';
+    }
+
     return `기간은 ${MAX_RANGE_DAYS}일까지 볼 수 있어요`;
   }
 }
@@ -47,7 +55,7 @@ export class StockEventListQueryDto {
   @Validate(IsCalendarDateConstraint)
   from: string;
 
-  @ApiProperty({ description: '끝일 YYYY-MM-DD — 그날 하루 전체 포함, 시작일부터 92일까지' })
+  @ApiProperty({ description: '끝일 YYYY-MM-DD — 그날 하루 전체 포함, 시작일을 넣어 92일까지' })
   @Validate(IsCalendarDateConstraint)
   @Validate(StockEventListRangeConstraint)
   to: string;

@@ -40,13 +40,22 @@ describe('StockEventListQueryDto', () => {
     ]);
   });
 
-  it('accepts exactly 92 days and rejects a longer range with the period message', async () => {
-    expect(await invalidFields({ ...base, from: '2026-01-01', to: '2026-04-03' })).toEqual([]);
+  it('accepts 92 days counting the start day and rejects the 93rd day with the period message', async () => {
+    expect(await invalidFields({ ...base, from: '2026-01-01', to: '2026-04-02' })).toEqual([]);
 
-    const errors = await errorsOf({ ...base, from: '2026-01-01', to: '2026-04-30' });
+    const errors = await errorsOf({ ...base, from: '2026-01-01', to: '2026-04-03' });
 
     expect(errors.map((error) => error.property)).toEqual(['to']);
     expect(Object.values(errors[0].constraints ?? {})).toEqual(['기간은 92일까지 볼 수 있어요']);
+  });
+
+  it('accepts a single day and rejects a start day after the end day', async () => {
+    expect(await invalidFields({ ...base, from: '2026-12-21', to: '2026-12-21' })).toEqual([]);
+
+    const errors = await errorsOf({ ...base, from: '2026-12-22', to: '2026-12-21' });
+
+    expect(errors.map((error) => error.property)).toEqual(['to']);
+    expect(Object.values(errors[0].constraints ?? {})).toEqual(['시작일이 종료일보다 늦어요']);
   });
 
   it('rejects a limit over 100', async () => {
