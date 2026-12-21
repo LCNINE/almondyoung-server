@@ -936,10 +936,12 @@ useUpdateInboundLineMemo.permission = ['inventory.stock.operate'] as const satis
 
 // ===== 즉시 이동(Movement) =====
 
-export const useMoveImmediately = () => {
+export const useMoveImmediately = (options?: { networkMode?: NetworkMode }) => {
   const queryClient = useQueryClient();
   return useIdempotentMutation({
-    mutationFn: (data: MoveBatchRequestDto, idempotencyKey) => movementClient.moveImmediately({ ...data, idempotencyKey }),
+    ...options,
+    mutationFn: ({ idempotencyKey: ownKey, ...data }: MoveBatchRequestDto & { idempotencyKey?: string }, idempotencyKey) =>
+      movementClient.moveImmediately({ ...data, idempotencyKey: ownKey ?? idempotencyKey }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['inventory', 'movement', 'history'] });
     },

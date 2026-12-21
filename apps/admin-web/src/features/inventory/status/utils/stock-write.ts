@@ -6,8 +6,10 @@ import type { BarcodeDto, StockDetailDto } from '@/lib/types/dto/inventory';
 export class StockError extends Error {}
 
 export class ResultUnknownError extends StockError {
-  constructor() {
-    super('결과를 확인하지 못했어요. 입고·출고 창을 다시 열어 확인해 주세요');
+  constructor(windowName: string) {
+    super(
+      `결과를 확인하지 못했어요. ${windowName} 창을 다시 열어 확인해 주세요`
+    );
   }
 }
 

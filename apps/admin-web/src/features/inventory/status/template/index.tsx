@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Container } from '@/components/admin-ui-experimental/common/container/container';
 import { Header } from '@/components/admin-ui-experimental/common/header/header';
@@ -8,40 +8,56 @@ import { SimplePagination } from '@/components/simple-pagination';
 import { usePermissionCheck } from '@/hooks/use-permission';
 import {
   useAdjustStock,
+  useMoveImmediately,
   useSetSafetyStock,
   useSimpleInbound,
   useUpdateSku,
 } from '@/lib/services/inventory';
+import { useUpdateVariantStockPolicy } from '@/lib/services/matching';
 import type { StockSummaryGroupDto } from '@/lib/types/dto/inventory';
 import { cn } from '@/lib/utils/ui';
 import { AdjustDialog } from '../components/dialogs/adjust-dialog';
 import { BatchResultDialog } from '../components/dialogs/batch-result-dialog';
 import { IoDialog } from '../components/dialogs/io-dialog';
+import { MoveDialog } from '../components/dialogs/move-dialog';
 import { OptionHistoryDialog } from '../components/dialogs/option-history-dialog';
+import { RestockDialog } from '../components/dialogs/restock-dialog';
 import { SkuEditDialog } from '../components/dialogs/sku-edit-dialog';
-import {
-  linkedText,
-  StockLinkDialog,
-} from '../components/dialogs/stock-link-dialog';
+import { StockLinkDialog } from '../components/dialogs/stock-link-dialog';
 import { FilterBox } from '../components/filter-box';
 import { LoadError } from '../components/load-error';
 import { StockTable, type StockRowActions } from '../components/table';
 import { StockToolbar } from '../components/toolbar';
+import { BulkMenus } from '../components/toolbar/bulk-menus';
 import {
   BarcodePrintButton,
   ExportMenu,
 } from '../components/toolbar/export-menu';
+import {
+  useStockLinkBatch,
+  type StockLink,
+  type StockLinkTarget,
+} from '../hooks/use-stock-link-batch';
 import { PAGE_SIZE, useStockList } from '../hooks/use-stock-list';
-import type { BatchResult } from '../utils/batch';
-import { pickedTargets, type StockTarget } from '../utils/selection';
+import { useStockSave } from '../hooks/use-stock-save';
+import { doneText, type BatchResult } from '../utils/batch';
+import { useLoadGroupOptions } from '../utils/group-members';
+import {
+  pickedGroups,
+  pickedTargets,
+  type StockTarget,
+} from '../utils/selection';
 import { numberText } from '../utils/stock-row';
+import { stockErrorText } from '../utils/stock-write';
 
-type BatchReport = { title: string; doneText: string; result: BatchResult };
+type BatchReport = { title: string; result: BatchResult };
 
 type OpenDialog =
   | { kind: 'adjust' | 'in' | 'out' | 'link'; group: StockSummaryGroupDto }
   | ({ kind: 'edit' } & StockTarget)
   | ({ kind: 'history'; at?: 'unshipped' } & StockTarget)
+  | { kind: 'restock'; targets: StockTarget[] }
+  | { kind: 'move'; title: string; targets: StockLinkTarget[] }
   | ({ kind: 'batch' } & BatchReport);
 
 export default function InventoryStatusTemplate() {
@@ -61,6 +77,13 @@ export default function InventoryStatusTemplate() {
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [dialog, setDialog] = useState<OpenDialog | null>(null);
   const [shownKey, setShownKey] = useState(key);
+  const [preparing, setPreparing] = useState(false);
+  const linkSave = useStockSave('재고연동', useUpdateSku);
+  const link = useStockLinkBatch();
+  const loadGroupOptions = useLoadGroupOptions();
+  const latestKey = useRef(key);
+
+  latestKey.current = key;
 
   if (shownKey !== key) {
     setShownKey(key);
@@ -70,6 +93,7 @@ export default function InventoryStatusTemplate() {
 
   const groups = data?.data ?? [];
   const pickedList = pickedTargets(groups, picked);
+  const locked = !settled || linkSave.busy || preparing;
   const canViewCost = can(['inventory.cost.read']);
   const cost = data?.summary.totalCostAmount ?? null;
   const showCost = canViewCost && cost !== null;
@@ -131,6 +155,49 @@ export default function InventoryStatusTemplate() {
     setDialog(null);
   };
 
+  const linkPicked = (stockType: StockLink) => {
+    const { run, assertOpen, markStale, report } = linkSave;
+
+    void run(async () => {
+      const result = await link.run(pickedList, stockType, {
+        beforeEach: assertOpen,
+        beforeWrite: markStale,
+      });
+
+      report(result, () =>
+        showResult(
+          {
+            title: stockType === 'physical' ? '재고연동사용' : '재고연동미사용',
+            result,
+          },
+          `옵션 ${result.done}개의 재고연동을 바꿨어요`
+        )
+      );
+    });
+  };
+
+  const moveProducts = async () => {
+    setPreparing(true);
+
+    try {
+      const loaded = await loadGroupOptions(pickedGroups(groups, picked));
+
+      if (latestKey.current !== key) return;
+
+      setDialog({
+        kind: 'move',
+        title: '상품위치변경',
+        targets: loaded.flatMap(({ group, options }) =>
+          options.map((sku) => ({ group, sku }))
+        ),
+      });
+    } catch (err) {
+      if (latestKey.current === key) toast.error(stockErrorText(err));
+    } finally {
+      setPreparing(false);
+    }
+  };
+
   return (
     <Container>
       <Header title="재고 현황" />
@@ -144,6 +211,27 @@ export default function InventoryStatusTemplate() {
           state={state}
           onApply={apply}
         >
+          <BulkMenus
+            count={pickedList.length}
+            disabled={locked}
+            denied={{
+              restock: !canRun(useUpdateVariantStockPolicy),
+              move: !canRun(useMoveImmediately),
+              link: !canRun(useUpdateSku),
+            }}
+            actions={{
+              restock: () =>
+                setDialog({ kind: 'restock', targets: pickedList }),
+              moveProducts: () => void moveProducts(),
+              moveOptions: () =>
+                setDialog({
+                  kind: 'move',
+                  title: '옵션위치수정',
+                  targets: pickedList,
+                }),
+              link: linkPicked,
+            }}
+          />
           <ExportMenu
             state={state}
             settled={settled}
@@ -188,7 +276,7 @@ export default function InventoryStatusTemplate() {
               onPick={pick}
               showCost={showCost}
               actions={actions}
-              locked={!settled}
+              locked={locked}
               denied={{
                 adjust: !canRun(useAdjustStock) && !canRun(useSetSafetyStock),
                 in: !canRun(useSimpleInbound),
@@ -248,7 +336,7 @@ export default function InventoryStatusTemplate() {
           onClose={() => setDialog(null)}
           onResult={(result) =>
             showResult(
-              { title: '재고연동', doneText: linkedText(result), result },
+              { title: '재고연동', result },
               `${dialog.group.groupName} 옵션 ${result.done}개의 재고연동을 바꿨어요`
             )
           }
@@ -274,10 +362,36 @@ export default function InventoryStatusTemplate() {
           onClose={() => setDialog(null)}
         />
       )}
+      {dialog?.kind === 'restock' && (
+        <RestockDialog
+          targets={dialog.targets}
+          onClose={() => setDialog(null)}
+          onResult={(result, restockDate) =>
+            showResult(
+              { title: '입고예정일 설정', result },
+              restockDate ? '입고예정일을 저장했어요' : '입고예정일을 지웠어요'
+            )
+          }
+        />
+      )}
+      {warehouse && dialog?.kind === 'move' && (
+        <MoveDialog
+          title={dialog.title}
+          targets={dialog.targets}
+          warehouse={warehouse}
+          onClose={() => setDialog(null)}
+          onResult={(result) =>
+            showResult(
+              { title: dialog.title, result },
+              `옵션 ${result.done}개의 위치를 바꿨어요`
+            )
+          }
+        />
+      )}
       {dialog?.kind === 'batch' && (
         <BatchResultDialog
           title={dialog.title}
-          doneText={dialog.doneText}
+          doneText={doneText(dialog.result)}
           result={dialog.result}
           onClose={() => setDialog(null)}
         />

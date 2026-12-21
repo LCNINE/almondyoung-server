@@ -2,7 +2,6 @@
 
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { toast } from 'sonner';
 import {
   LIST_BUTTON,
   LIST_BUTTON_PRIMARY,
@@ -35,8 +34,6 @@ const CHOICES: { value: StockLink; label: string; text: string }[] = [
     text: '재고와 상관없이 계속 팔아요',
   },
 ];
-
-export const linkedText = (result: BatchResult) => `${result.done}개 완료`;
 
 async function readOptions({
   groupId,
@@ -72,7 +69,7 @@ export function StockLinkDialog({
 }) {
   const { canRun } = usePermissionCheck();
   const label = `${warehouse.name} ${group.groupName} 재고연동`;
-  const { busy, run, assertOpen, markStale, isOpen } = useStockSave(label);
+  const { busy, run, assertOpen, markStale, report } = useStockSave(label);
   const link = useStockLinkBatch();
   const [picked, setPicked] = useState<StockLink | null>(null);
   const options = useQuery({
@@ -105,18 +102,7 @@ export function StockLinkDialog({
         { beforeEach: assertOpen, beforeWrite: markStale }
       );
 
-      if (isOpen()) {
-        onResult(result);
-
-        return;
-      }
-
-      const failed = result.failed.map(
-        ({ name, reason }) => `${name}: ${reason}`
-      );
-      const text = [linkedText(result), ...failed].join('. ');
-
-      toast[failed.length > 0 ? 'error' : 'success'](`${label}: ${text}`);
+      report(result, () => onResult(result));
     });
   };
 
