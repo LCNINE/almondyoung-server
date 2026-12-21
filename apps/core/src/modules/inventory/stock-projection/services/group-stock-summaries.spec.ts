@@ -11,6 +11,7 @@ function row(overrides: Partial<GroupStockSummaryRow> = {}): GroupStockSummaryRo
     warehouseId: 'warehouse-1',
     warehouseName: 'Warehouse',
     shelfPosition: null,
+    stockType: 'physical',
     onHandQty: 2,
     defectiveQty: 1,
     inTransferQty: 3,
@@ -103,6 +104,21 @@ describe('groupStockSummaries', () => {
 
     expect(group.imageFileId).toBe('file-1');
     expect(group.masterId).toBe('master-with-image');
+  });
+
+  it('puts sales variants, stock type and barcodes on every warehouse row of the SKU', () => {
+    const [group] = groupStockSummaries(
+      [row({ stockType: 'infinite' }), row({ warehouseId: 'warehouse-2' }), row({ skuId: 'bare' })],
+      new Map(),
+      new Map([['sku-1', ['variant-1', 'variant-2']]]),
+      new Map([['sku-1', ['Z9', 'A1']]]),
+    );
+
+    expect(group.skus.map((sku) => [sku.variantIds, sku.stockType, sku.barcodes])).toEqual([
+      [['variant-1', 'variant-2'], 'infinite', ['Z9', 'A1']],
+      [['variant-1', 'variant-2'], 'physical', ['Z9', 'A1']],
+      [[], 'physical', []],
+    ]);
   });
 
   it('returns no groups for an empty page', () => {

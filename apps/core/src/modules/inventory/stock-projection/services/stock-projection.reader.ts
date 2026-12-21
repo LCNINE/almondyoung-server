@@ -14,6 +14,7 @@ import {
   isNull,
   lt,
   lte,
+  min,
   ne,
   or,
   SQL,
@@ -58,6 +59,16 @@ import { remainingUnshippedQuantity, unshippedDemandPredicate } from './unshippe
 import { unshippedOrders } from './unshipped-orders';
 import { UnshippedOrdersResponseDto } from '../dto/unshipped-orders.dto';
 import { readUsualShelves } from '../../core/services/usual-shelf';
+
+function collectBySku<T extends { skuId: string }>(rows: T[], valueOf: (row: T) => string): Map<string, string[]> {
+  const bySku = new Map<string, string[]>();
+
+  for (const row of rows) {
+    bySku.set(row.skuId, [...(bySku.get(row.skuId) ?? []), valueOf(row)]);
+  }
+
+  return bySku;
+}
 
 @Injectable()
 export class StockProjectionReader {
@@ -255,8 +266,26 @@ export class StockProjectionReader {
         );
       }
 
-      const keywordMatch = this.keywordMatch(trx, searchBy, search);
-      const keywordMatch2 = this.keywordMatch(trx, searchBy2, search2);
+      const { stockLedgers: sl, locations: loc } = wmsTables;
+      const shelfStock = and(eq(sl.stockState, 'ON_HAND'), gt(sl.qty, 0), eq(loc.locationType, 'standard'));
+      const ledgerShelves = trx
+        .select({ skuId: sl.skuId, warehouseId: sl.warehouseId, code: min(loc.code).as('ledger_shelf_code') })
+        .from(sl)
+        .innerJoin(loc, eq(loc.id, sl.locationId))
+        .where(and(shelfStock, warehouseId ? eq(sl.warehouseId, warehouseId) : undefined))
+        .groupBy(sl.skuId, sl.warehouseId)
+        .as('ledger_shelves');
+      const locationMatch = (like: string) =>
+        or(
+          sql`(${v.skuId}, ${v.warehouseId}) in (${trx
+            .select({ skuId: sl.skuId, warehouseId: sl.warehouseId })
+            .from(sl)
+            .innerJoin(loc, eq(loc.id, sl.locationId))
+            .where(and(shelfStock, ilike(loc.code, like)))})`,
+          and(ilike(skuShelfPositions.positionCode, like), isNull(ledgerShelves.skuId)),
+        );
+      const keywordMatch = this.keywordMatch(trx, searchBy, search, locationMatch);
+      const keywordMatch2 = this.keywordMatch(trx, searchBy2, search2, locationMatch);
 
       const optionMatches = [optionSearch, optionSearch2]
         .map((keyword) => keyword?.trim())
@@ -330,7 +359,10 @@ export class StockProjectionReader {
             skuCode: skus.code,
             warehouseId: v.warehouseId,
             warehouseName: sql<string>`coalesce(${v.warehouseName}, '')`.as('warehouse_name'),
-            shelfPosition: skuShelfPositions.positionCode,
+            shelfPosition: sql<string | null>`coalesce(${ledgerShelves.code}, ${skuShelfPositions.positionCode})`.as(
+              'shelf_position',
+            ),
+            stockType: skus.stockType,
             onHandQty: v.onHandQty,
             defectiveQty: v.defectiveQty,
             inTransferQty: v.inTransferQty,
@@ -354,6 +386,7 @@ export class StockProjectionReader {
           .innerJoin(skus, eq(skus.id, v.skuId))
           .leftJoin(skuGroups, eq(skuGroups.id, skus.groupId))
           .leftJoin(skuShelfPositions, eq(skuShelfPositions.skuId, v.skuId))
+          .leftJoin(ledgerShelves, and(eq(ledgerShelves.skuId, v.skuId), eq(ledgerShelves.warehouseId, v.warehouseId)))
           .leftJoin(replenishmentSkuOverrides, eq(replenishmentSkuOverrides.skuId, v.skuId))
           .leftJoin(unshipped, and(eq(unshipped.skuId, v.skuId), eq(unshipped.warehouseId, v.warehouseId)))
           .where(
@@ -556,10 +589,30 @@ export class StockProjectionReader {
                 productMasterVersions.id,
               );
 
+      const variantLinks =
+        pageSkuIds.length === 0
+          ? []
+          : await trx
+              .selectDistinct({ skuId: productVariantSkuLinks.skuId, variantId: productMatchings.variantId })
+              .from(productVariantSkuLinks)
+              .innerJoin(productMatchings, eq(productMatchings.id, productVariantSkuLinks.productMatchingId))
+              .where(inArray(productVariantSkuLinks.skuId, pageSkuIds))
+              .orderBy(productVariantSkuLinks.skuId, productMatchings.variantId);
+      const barcodeRows =
+        pageSkuIds.length === 0
+          ? []
+          : await trx
+              .select({ skuId: skuBarcodes.skuId, barcode: skuBarcodes.barcode })
+              .from(skuBarcodes)
+              .where(inArray(skuBarcodes.skuId, pageSkuIds))
+              .orderBy(skuBarcodes.skuId, desc(skuBarcodes.isPrimary), asc(skuBarcodes.barcode));
+
       return {
         data: groupStockSummaries(
           pageSkuRows,
           new Map(images.map((image) => [image.skuId, { fileId: image.fileId, masterId: image.masterId }])),
+          collectBySku(variantLinks, (link) => link.variantId),
+          collectBySku(barcodeRows, (row) => row.barcode),
         ),
         total: countResult?.total ?? 0,
         page,
@@ -590,14 +643,19 @@ export class StockProjectionReader {
     }, tx);
   }
 
-  private keywordMatch(trx: DbTx, by: StockSearchBy, keyword: string | undefined): SQL | undefined {
+  private keywordMatch(
+    trx: DbTx,
+    by: StockSearchBy,
+    keyword: string | undefined,
+    locationMatch: (like: string) => SQL | undefined,
+  ): SQL | undefined {
     const text = keyword?.trim();
 
     if (!text) {
       return undefined;
     }
 
-    const { skus, skuBarcodes, skuShelfPositions, skuSuppliers, suppliers } = wmsTables;
+    const { skus, skuBarcodes, skuSuppliers, suppliers } = wmsTables;
     const like = `%${text}%`;
 
     if (by === 'barcode') {
@@ -611,7 +669,7 @@ export class StockProjectionReader {
     }
 
     if (by === 'location') {
-      return ilike(skuShelfPositions.positionCode, like);
+      return locationMatch(like);
     }
 
     if (by === 'supplier') {

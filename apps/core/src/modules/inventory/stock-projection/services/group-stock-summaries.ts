@@ -3,7 +3,7 @@ import { physicalQuantity } from './physical-quantity';
 
 export interface GroupStockSummaryRow extends Omit<
   StockSummaryGroupSkuDto,
-  'currentQuantity' | 'onHandQuantity' | 'shortageQuantity' | 'belowSafetyStock'
+  'currentQuantity' | 'onHandQuantity' | 'shortageQuantity' | 'belowSafetyStock' | 'variantIds' | 'barcodes'
 > {
   groupId: string | null;
   groupName: string;
@@ -18,6 +18,8 @@ export interface GroupStockSummaryRow extends Omit<
 export function groupStockSummaries(
   rows: GroupStockSummaryRow[],
   productBySku: ReadonlyMap<string, { fileId: string | null; masterId: string }> = new Map(),
+  variantIdsBySku: ReadonlyMap<string, string[]> = new Map(),
+  barcodesBySku: ReadonlyMap<string, string[]> = new Map(),
 ): StockSummaryGroupDto[] {
   const groups = new Map<string, StockSummaryGroupDto>();
 
@@ -55,6 +57,9 @@ export function groupStockSummaries(
       warehouseId: row.warehouseId,
       warehouseName: row.warehouseName,
       shelfPosition: row.shelfPosition,
+      variantIds: variantIdsBySku.get(row.skuId) ?? [],
+      stockType: row.stockType,
+      barcodes: barcodesBySku.get(row.skuId) ?? [],
       currentQuantity,
       onHandQuantity: row.onHandQty,
       availableQuantity: row.availableQuantity,
