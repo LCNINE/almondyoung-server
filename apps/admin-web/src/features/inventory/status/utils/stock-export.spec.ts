@@ -70,10 +70,10 @@ describe('fetchAllStockGroups', () => {
     ).rejects.toThrow('없는 쪽');
   });
 
-  it('쪽 사이에 같은 옵션이 두 번 나오면 한 줄만 남긴다', async () => {
+  it('쪽 사이에 같은 옵션이 두 번 나와도 한 줄만 남긴다', async () => {
     const fetchPage = pager([
-      stockPage([groupAt(1), groupAt(2)], { total: 101 }),
-      stockPage([groupAt(2), groupAt(3)], { total: 101 }),
+      stockPage(range(1, 100), { total: 101 }),
+      stockPage([groupAt(100), groupAt(101)], { total: 101 }),
     ]);
 
     const { groups } = await fetchAllStockGroups(
@@ -82,15 +82,17 @@ describe('fetchAllStockGroups', () => {
       () => undefined
     );
 
-    expect(groups.map((g) => g.groupId)).toEqual(['g-1', 'g-2', 'g-3']);
+    expect(groups.map((g) => g.groupId)).toEqual(
+      range(1, 101).map((g) => g.groupId)
+    );
   });
 
   it('같은 상품의 옵션이 두 쪽에 걸쳐도 옵션은 한 번씩만 남는다', async () => {
     const a = group({ groupId: 'g-1', skus: [skuAt(1), skuAt(2)] });
     const b = group({ groupId: 'g-1', skus: [skuAt(2), skuAt(3)] });
     const fetchPage = pager([
-      stockPage([a], { total: 101 }),
-      stockPage([b], { total: 101 }),
+      stockPage([a, ...range(2, 100)], { total: 101 }),
+      stockPage([b, groupAt(101)], { total: 101 }),
     ]);
 
     const { groups } = await fetchAllStockGroups(
@@ -98,22 +100,42 @@ describe('fetchAllStockGroups', () => {
       fetchPage,
       () => undefined
     );
+    const ids = groups.flatMap((g) => g.skus.map((s) => s.skuId));
 
-    expect(groups.flatMap((g) => g.skus.map((s) => s.skuId)).sort()).toEqual([
-      'sku-1',
-      'sku-2',
-      'sku-3',
+    expect(ids.filter((id) => id === 'sku-2')).toHaveLength(1);
+    expect(ids).toContain('sku-3');
+  });
+
+  it('받는 동안 상품 하나가 앞쪽으로 밀려 빠지면 reject 한다', async () => {
+    const fetchPage = pager([
+      stockPage(range(1, 100), { total: 101 }),
+      stockPage([groupAt(100)], { total: 101 }),
     ]);
+
+    await expect(
+      fetchAllStockGroups({}, fetchPage, () => undefined)
+    ).rejects.toThrow('받는 동안 목록이 바뀌었어요. 다시 받아 주세요');
+  });
+
+  it('쪽마다 total 이 달라지면 reject 한다', async () => {
+    const fetchPage = pager([
+      stockPage(range(1, 100), { total: 150 }),
+      stockPage(range(101, 149), { total: 149 }),
+    ]);
+
+    await expect(
+      fetchAllStockGroups({}, fetchPage, () => undefined)
+    ).rejects.toThrow('받는 동안 목록이 바뀌었어요');
   });
 
   it('원가는 모든 쪽이 totalCostAmount 를 줄 때만 넣는다', async () => {
     const all = pager([
-      stockPage([groupAt(1)], { total: 101, totalCostAmount: 10 }),
-      stockPage([groupAt(2)], { total: 101, totalCostAmount: 20 }),
+      stockPage(range(1, 100), { total: 101, totalCostAmount: 10 }),
+      stockPage([groupAt(101)], { total: 101, totalCostAmount: 20 }),
     ]);
     const mixed = pager([
-      stockPage([groupAt(1)], { total: 101, totalCostAmount: 10 }),
-      stockPage([groupAt(2)], { total: 101 }),
+      stockPage(range(1, 100), { total: 101, totalCostAmount: 10 }),
+      stockPage([groupAt(101)], { total: 101 }),
     ]);
 
     await expect(

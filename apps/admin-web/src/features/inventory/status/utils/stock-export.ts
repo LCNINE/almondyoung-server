@@ -11,6 +11,9 @@ const EXPORT_LIMIT = 100;
 
 type SheetRow = Record<string, string | number | null>;
 
+export const LIST_CHANGED_MESSAGE =
+  '받는 동안 목록이 바뀌었어요. 다시 받아 주세요';
+
 export async function fetchAllStockGroups(
   query: StockSummaryByGroupQuery,
   fetchPage: (
@@ -20,8 +23,10 @@ export async function fetchAllStockGroups(
   shouldStop: () => boolean = () => false
 ): Promise<{ groups: StockSummaryGroupDto[]; showCost: boolean }> {
   const seen = new Set<string>();
+  const products = new Set<string>();
   const groups: StockSummaryGroupDto[] = [];
   let showCost = true;
+  let total = 0;
   let pages = 1;
 
   for (let page = 1; page <= pages; page += 1) {
@@ -31,10 +36,18 @@ export async function fetchAllStockGroups(
 
     if (shouldStop()) throw new Error('다운로드를 멈췄어요');
 
-    pages = Math.ceil(response.total / EXPORT_LIMIT);
+    if (page === 1) {
+      total = response.total;
+      pages = Math.ceil(total / EXPORT_LIMIT);
+    } else if (response.total !== total) {
+      throw new Error(LIST_CHANGED_MESSAGE);
+    }
+
     showCost = showCost && response.summary.totalCostAmount !== null;
 
     for (const item of response.data) {
+      products.add(item.groupId ?? `sku:${item.skus[0]?.skuId}`);
+
       const skus = item.skus.filter((sku) => {
         const id = `${sku.skuId}:${sku.warehouseId}`;
 
@@ -48,8 +61,10 @@ export async function fetchAllStockGroups(
       if (skus.length) groups.push({ ...item, skus });
     }
 
-    onProgress(Math.round((page / Math.max(pages, 1)) * 100));
+    onProgress(Math.min(100, Math.round((page / Math.max(pages, 1)) * 100)));
   }
+
+  if (products.size !== total) throw new Error(LIST_CHANGED_MESSAGE);
 
   return { groups, showCost };
 }

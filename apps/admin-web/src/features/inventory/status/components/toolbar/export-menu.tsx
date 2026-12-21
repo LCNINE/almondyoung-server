@@ -29,14 +29,20 @@ export function ExportMenu({
   settled,
   picked,
   showCost,
+  canViewCost,
 }: {
   state: StockListState;
   settled: boolean;
   picked: StockTarget[];
   showCost: boolean;
+  canViewCost: boolean;
 }) {
   const [percent, setPercent] = useState<number | null>(null);
   const alive = useRef(true);
+  const running = useRef(false);
+  const costAllowed = useRef(canViewCost);
+
+  costAllowed.current = canViewCost;
 
   useEffect(() => {
     alive.current = true;
@@ -47,10 +53,13 @@ export function ExportMenu({
   }, []);
 
   const busy = percent !== null;
+  const blocked = !settled || !state.warehouseId || busy;
   const today = () => dayText(new Date().toISOString());
 
   const downloadAll = async () => {
-    if (busy) return;
+    if (blocked || running.current) return;
+
+    running.current = true;
 
     const query = toStockQuery(state, EXPORT_LIMIT);
 
@@ -78,7 +87,10 @@ export function ExportMenu({
         return;
       }
 
-      saveStockWorkbook(stockSheetRows(targets, withCost), today());
+      saveStockWorkbook(
+        stockSheetRows(targets, withCost && costAllowed.current),
+        today()
+      );
       toast.success(
         `${targets.length.toLocaleString('ko-KR')}줄을 내려받았어요`
       );
@@ -92,34 +104,49 @@ export function ExportMenu({
         );
       }
     } finally {
+      running.current = false;
+
       if (alive.current) setPercent(null);
     }
   };
 
   const downloadPicked = () => {
-    saveStockWorkbook(stockSheetRows(picked, showCost), today());
+    if (blocked || picked.length === 0) return;
+
+    try {
+      saveStockWorkbook(
+        stockSheetRows(picked, showCost && canViewCost),
+        today()
+      );
+    } catch (error) {
+      toast.error(
+        getServerDenyMessage(
+          error,
+          '엑셀을 만들지 못했어요. 다시 시도해 주세요'
+        )
+      );
+    }
   };
 
   return (
     <DropdownMenu modal={false}>
-      <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          className={LIST_BUTTON}
-          disabled={!settled || busy}
-        >
+      <DropdownMenuTrigger asChild disabled={blocked}>
+        <button type="button" className={LIST_BUTTON} disabled={blocked}>
           <FileSpreadsheet className="size-4" />
           {busy ? `엑셀 만드는 중 ${percent}%` : '엑셀다운로드 ▾'}
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-56">
         <DropdownMenuItem
-          disabled={picked.length === 0}
+          disabled={blocked || picked.length === 0}
           onSelect={downloadPicked}
         >
           선택항목 다운로드
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => void downloadAll()}>
+        <DropdownMenuItem
+          disabled={blocked}
+          onSelect={() => void downloadAll()}
+        >
           검색결과 전체 다운로드
         </DropdownMenuItem>
       </DropdownMenuContent>

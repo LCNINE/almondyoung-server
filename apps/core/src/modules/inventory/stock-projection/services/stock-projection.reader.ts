@@ -628,7 +628,7 @@ export class StockProjectionReader {
               .select({ skuId: skuBarcodes.skuId, barcode: skuBarcodes.barcode })
               .from(skuBarcodes)
               .where(inArray(skuBarcodes.skuId, pageSkuIds))
-              .orderBy(skuBarcodes.skuId, desc(skuBarcodes.isPrimary), asc(skuBarcodes.barcode));
+              .orderBy(skuBarcodes.skuId, desc(skuBarcodes.isPrimary), asc(skuBarcodes.createdAt), asc(skuBarcodes.barcode));
 
       const unitPrices = pageSkuIds.length === 0 ? [] : await this.singleSkuPrices(trx, pageSkuIds);
       const unitCosts = includeCost && pageSkuIds.length > 0 ? await this.skuCosts(trx, pageSkuIds) : [];

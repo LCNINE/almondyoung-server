@@ -43,7 +43,7 @@ export default function InventoryStatusTemplate() {
     error,
     lastPage,
   } = useStockList();
-  const { canRun } = usePermissionCheck();
+  const { canRun, can } = usePermissionCheck();
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [dialog, setDialog] = useState<OpenDialog | null>(null);
   const [shownKey, setShownKey] = useState(key);
@@ -56,7 +56,9 @@ export default function InventoryStatusTemplate() {
 
   const groups = data?.data ?? [];
   const pickedList = pickedTargets(groups, picked);
+  const canViewCost = can(['inventory.cost.read']);
   const cost = data?.summary.totalCostAmount ?? null;
+  const showCost = canViewCost && cost !== null;
   const noWarehouse = !state.warehouseId && warehouses.isSuccess;
   const loading =
     !data && !error && (warehouses.isPending || !!state.warehouseId);
@@ -102,7 +104,8 @@ export default function InventoryStatusTemplate() {
             state={state}
             settled={settled}
             picked={pickedList}
-            showCost={cost !== null}
+            showCost={showCost}
+            canViewCost={canViewCost}
           />
           <BarcodePrintButton picked={pickedList} />
         </StockToolbar>
@@ -139,7 +142,7 @@ export default function InventoryStatusTemplate() {
               loading={loading}
               picked={picked}
               onPick={pick}
-              showCost={cost !== null}
+              showCost={showCost}
               actions={actions}
               locked={!settled}
               denied={{ adjust: !canRun(useAdjustStock) }}
@@ -151,7 +154,7 @@ export default function InventoryStatusTemplate() {
           <div className="flex flex-wrap items-center justify-between gap-2 px-1.5 py-3 text-[13px] text-[#222]">
             <span>
               합계수량 <b>{numberText(data.summary.totalQuantity)}개</b>
-              {cost !== null && (
+              {showCost && cost !== null && (
                 <>
                   {' '}
                   · 합계금액 <b>{numberText(cost)}원</b>

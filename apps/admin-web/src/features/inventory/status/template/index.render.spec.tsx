@@ -8,6 +8,7 @@ import {
 } from '@tanstack/react-query';
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -69,7 +70,10 @@ jest.mock('@/lib/api/domains/inventory/warehouses.client', () => ({
 let mockAllowed = true;
 
 jest.mock('@/hooks/use-permission', () => ({
-  usePermissionCheck: () => ({ canRun: () => mockAllowed }),
+  usePermissionCheck: () => ({
+    canRun: () => mockAllowed,
+    can: () => mockAllowed,
+  }),
 }));
 
 jest.mock('@/components/auth/can', () => ({ Can: () => null }));
@@ -848,4 +852,17 @@ it('툴바에 엑셀다운로드와 바코드 인쇄가 있고 인쇄대기 버�
   expect(excel.disabled).toBe(false);
   expect(screen.getByRole('button', { name: /바코드 인쇄/ })).toBeTruthy();
   expect(screen.queryByText(/인쇄대기/)).toBeNull();
+});
+
+it('원가 권한이 없으면 응답에 원가가 있어도 합계금액을 그리지 않는다', async () => {
+  load.mockResolvedValue(stockPage([two], { total: 1, totalCostAmount: 5000 }));
+  open();
+  await screen.findByText('필튜브');
+  expect(screen.getByText(/합계금액/)).toBeTruthy();
+  cleanup();
+
+  mockAllowed = false;
+  open();
+  await screen.findByText('필튜브');
+  expect(screen.queryByText(/합계금액/)).toBeNull();
 });

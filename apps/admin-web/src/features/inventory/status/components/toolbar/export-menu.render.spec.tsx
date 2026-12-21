@@ -35,6 +35,13 @@ jest.mock('@/features/inventory/labels/components/sku-label-dialog', () => ({
   },
 }));
 
+const many = (from: number, to: number) =>
+  Array.from({ length: to - from + 1 }, (_, i) =>
+    group({
+      groupId: `g-${from + i}`,
+      skus: [sku({ skuId: `s-${from + i}` })],
+    })
+  );
 const load = jest.mocked(stocksClient.getStockSummaryByGroup);
 const save = jest.mocked(saveStockWorkbook);
 const state: StockListState = {
@@ -134,10 +141,13 @@ describe('ExportMenu', () => {
         settled
         picked={[]}
         showCost={false}
+        canViewCost
       />
     );
 
-    await act(async () => resolvers[0](stockPage([group()], { total: 150 })));
+    await act(async () =>
+      resolvers[0](stockPage(many(1, 100), { total: 101 }))
+    );
     await waitFor(() =>
       expect(
         screen.getByRole<HTMLButtonElement>('button', {
@@ -153,14 +163,10 @@ describe('ExportMenu', () => {
     });
 
     await act(async () =>
-      resolvers[1](
-        stockPage([group({ groupId: 'g-2', skus: [sku({ skuId: 's-9' })] })], {
-          total: 150,
-        })
-      )
+      resolvers[1](stockPage(many(101, 101), { total: 101 }))
     );
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
-    expect(save.mock.calls[0][0]).toHaveLength(2);
+    expect(save.mock.calls[0][0]).toHaveLength(101);
     expect(
       screen.getByRole<HTMLButtonElement>('button', { name: /엑셀다운로드/ })
         .disabled
@@ -211,6 +217,136 @@ describe('ExportMenu', () => {
     view.unmount();
     await act(async () => resolve(stockPage([group()], { total: 1 })));
 
+    expect(save).not.toHaveBeenCalled();
+  });
+});
+
+describe('ExportMenu 막기', () => {
+  const menuItems = () => screen.queryAllByRole('menuitem');
+
+  it('창고가 없으면 메뉴가 열리지 않고 요청도 저장도 없다', async () => {
+    renderMenu({ state: { ...state, warehouseId: undefined } });
+    await openMenu();
+
+    expect(menuItems()).toHaveLength(0);
+    expect(load).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('목록이 확정되지 않았으면 눌러도 메뉴가 열리지 않는다', async () => {
+    renderMenu({ settled: false, picked: [one] });
+    await openMenu();
+
+    expect(menuItems()).toHaveLength(0);
+    expect(load).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('받는 중에 다시 눌러도 요청이 늘지 않는다', async () => {
+    load.mockImplementation(() => new Promise(() => undefined));
+    renderMenu();
+    await openMenu();
+    await userEvent.click(
+      screen.getByRole('menuitem', { name: '검색결과 전체 다운로드' })
+    );
+    await userEvent.click(
+      await screen.findByRole('button', { name: /엑셀 만드는 중/ })
+    );
+
+    expect(menuItems()).toHaveLength(0);
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it('메뉴를 연 채 확정이 풀리면 항목을 눌러도 아무것도 하지 않는다', async () => {
+    const view = renderMenu({ picked: [one] });
+
+    await openMenu();
+    view.rerender(
+      <ExportMenu
+        state={state}
+        settled={false}
+        picked={[one]}
+        showCost={false}
+        canViewCost
+      />
+    );
+
+    for (const item of menuItems()) {
+      await userEvent.click(item);
+    }
+
+    expect(load).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
+  });
+});
+
+describe('ExportMenu 원가와 저장 실패', () => {
+  const costOf = () => Object.keys(save.mock.calls[0][0][0]);
+
+  it('선택항목은 원가 권한이 없으면 원가 칸이 없다', async () => {
+    renderMenu({ picked: [one], showCost: false, canViewCost: false });
+    await openMenu();
+    await userEvent.click(
+      screen.getByRole('menuitem', { name: '선택항목 다운로드' })
+    );
+
+    expect(costOf()).not.toContain('원가');
+  });
+
+  it('전체 다운로드는 저장 직전에 권한이 회수됐으면 원가 칸이 없다', async () => {
+    let resolve: (r: StockSummaryByGroupResponseDto) => void = () => undefined;
+
+    load.mockImplementation(() => new Promise((done) => (resolve = done)));
+
+    const view = renderMenu();
+
+    await openMenu();
+    await userEvent.click(
+      screen.getByRole('menuitem', { name: '검색결과 전체 다운로드' })
+    );
+    view.rerender(
+      <ExportMenu
+        state={state}
+        settled
+        picked={[]}
+        showCost={false}
+        canViewCost={false}
+      />
+    );
+    await act(async () =>
+      resolve(stockPage([group()], { total: 1, totalCostAmount: 10 }))
+    );
+
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(costOf()).not.toContain('원가');
+  });
+
+  it('선택항목 저장이 던져도 오류 안내를 보인다', async () => {
+    save.mockImplementationOnce(() => {
+      throw new Error('저장 실패');
+    });
+    renderMenu({ picked: [one] });
+    await openMenu();
+    await userEvent.click(
+      screen.getByRole('menuitem', { name: '선택항목 다운로드' })
+    );
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+  });
+
+  it('목록이 바뀐 오류는 그 문구를 그대로 보인다', async () => {
+    load.mockResolvedValueOnce(stockPage([group()], { total: 101 }));
+    renderMenu();
+    await openMenu();
+    await userEvent.click(
+      screen.getByRole('menuitem', { name: '검색결과 전체 다운로드' })
+    );
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        '받는 동안 목록이 바뀌었어요. 다시 받아 주세요'
+      )
+    );
     expect(save).not.toHaveBeenCalled();
   });
 });
