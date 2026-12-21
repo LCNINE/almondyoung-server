@@ -86,8 +86,15 @@ describeIfDb('ledger_reader 계정 (실 Postgres)', () => {
     expect(await show('statement_timeout')).toBe('10s');
     expect(await show('default_transaction_read_only')).toBe('on');
     expect(await show('max_parallel_workers_per_gather')).toBe('0');
+    expect(await show('enable_nestloop')).toBe('off');
     const [{ rolconnlimit }] = await admin<{ rolconnlimit: number }[]>`select rolconnlimit from pg_roles where rolname = ${LEDGER_READER_ROLE}`;
     expect(rolconnlimit).toBe(2);
+  });
+
+  it('높은 권한은 붙어 있지 않다 — 문장에 적지 않고 확인만 한다(관리형 Postgres 는 적는 것도 거절한다)', async () => {
+    const [flags] = await admin<{ rolsuper: boolean; rolreplication: boolean; rolbypassrls: boolean; rolcreatedb: boolean; rolcreaterole: boolean }[]>`
+      select rolsuper, rolreplication, rolbypassrls, rolcreatedb, rolcreaterole from pg_roles where rolname = ${LEDGER_READER_ROLE}`;
+    expect(flags).toEqual({ rolsuper: false, rolreplication: false, rolbypassrls: false, rolcreatedb: false, rolcreaterole: false });
   });
 
   it('다른 역할로 바꿔 탈 수 없다', async () => {
