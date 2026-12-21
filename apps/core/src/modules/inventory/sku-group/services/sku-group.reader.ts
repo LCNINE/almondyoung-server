@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { eq, isNull, desc, count } from 'drizzle-orm';
+import { and, eq, isNull, desc, count } from 'drizzle-orm';
 import { NotFoundError } from '@app/shared';
 import { InjectTypedDb, DbService } from '@app/db';
 import { wmsTables, wmsSchema, DbTx } from '../../schema/inventory.schema';
@@ -84,7 +84,7 @@ export class SkuGroupReader {
           primaryLocationId: skus.primaryLocationId,
         })
         .from(skus)
-        .where(eq(skus.groupId, groupId))
+        .where(and(eq(skus.groupId, groupId), eq(skus.isDeleted, false)))
         .orderBy(skus.createdAt);
 
       const memberDtos: SkuGroupMemberDto[] = members.map((m) => ({

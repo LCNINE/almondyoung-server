@@ -394,6 +394,7 @@ export class StockProjectionReader {
           .where(
             and(
               warehouseId ? eq(v.warehouseId, warehouseId) : undefined,
+              eq(skus.isDeleted, false),
               ...optionMatches,
               or(
                 ne(v.onHandQty, 0),

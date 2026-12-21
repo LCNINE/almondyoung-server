@@ -358,6 +358,30 @@ describeIfDb('stock summary by group (DB integration, rollback-only)', () => {
     });
   });
 
+  it('leaves out deleted options even when a zero ledger row remains', async () => {
+    await inRollbackTx(async (tx) => {
+      const { warehouse, empty, sibling } = await seed(tx);
+      const [location] = await tx
+        .select()
+        .from(wmsTables.locations)
+        .where(eq(wmsTables.locations.warehouseId, warehouse.id));
+
+      await tx
+        .insert(wmsTables.stockLedgers)
+        .values({ skuId: empty.id, warehouseId: warehouse.id, locationId: location.id, stockState: 'ON_HAND', qty: 0 });
+      await tx
+        .update(wmsTables.skus)
+        .set({ isDeleted: true, deletedAt: new Date() })
+        .where(eq(wmsTables.skus.id, empty.id));
+
+      const all = await reader.listStockSummariesByGroup({ warehouseId: warehouse.id }, tx);
+      const ids = all.data.flatMap((group) => group.skus).map((row) => row.skuId);
+
+      expect(ids).toContain(sibling.id);
+      expect(ids).not.toContain(empty.id);
+    });
+  });
+
   it('matches barcode exactly and location/supplier by substring', async () => {
     await inRollbackTx(async (tx) => {
       const { warehouse, group, demand, standalone } = await seed(tx);
