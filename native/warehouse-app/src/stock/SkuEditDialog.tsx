@@ -31,7 +31,7 @@ export function SkuEditDialog({
   const running = useRef(false);
 
   const current = detail.data;
-  const ready = !!current && !detail.isFetching && !busy;
+  const ready = detail.isSuccess && !detail.isFetching && !busy;
   const shown = name ?? current?.name ?? '';
   const trimmed = shown.trim();
   const newBarcode = barcode.trim();
@@ -128,16 +128,22 @@ export function SkuEditDialog({
           {current?.barcodes.map((b) => (
             <div key={b.id}>
               <span className="wval">{b.barcode}</span>
-              {b.isPrimary && <span className="sub"> 대표</span>}{' '}
-              <button
-                type="button"
-                className="tl"
-                aria-label={`${b.barcode} 삭제`}
-                disabled={!ready}
-                onClick={() => void remove(b.id)}
-              >
-                삭제
-              </button>
+              {b.isPrimary ? (
+                <span className="sub"> 대표</span>
+              ) : (
+                <>
+                  {' '}
+                  <button
+                    type="button"
+                    className="tl"
+                    aria-label={`${b.barcode} 삭제`}
+                    disabled={!ready}
+                    onClick={() => void remove(b.id)}
+                  >
+                    삭제
+                  </button>
+                </>
+              )}
             </div>
           ))}
         </div>

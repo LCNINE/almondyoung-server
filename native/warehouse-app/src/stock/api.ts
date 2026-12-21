@@ -190,7 +190,6 @@ export function useUpdateSku() {
   });
 }
 
-/** 창을 열 때마다 캐시가 아닌 서버 값을 다시 받는다 — 바코드 id 가 어긋나면 엉뚱한 바코드를 지운다. */
 export function useFreshSkuDetail(skuId: string) {
   const api = useApiClient();
 

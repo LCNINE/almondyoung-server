@@ -12,7 +12,10 @@ import {
 const one = group({ skus: [sku({ skuId: 's-1', skuName: '화이트' })] });
 
 const detail = (
-  barcodes = [{ id: 'b-1', barcode: '8801234', isPrimary: true }]
+  barcodes = [
+    { id: 'b-1', barcode: '8801234', isPrimary: true },
+    { id: 'b-2', barcode: '8805678', isPrimary: false },
+  ]
 ) => ({
   id: 's-1',
   code: 'C-1',
@@ -26,6 +29,7 @@ function reply(
     holdDetail?: Promise<unknown>;
     holdWrite?: Promise<unknown>;
     duplicate?: boolean;
+    failDetail?: () => boolean;
   } = {}
 ) {
   return (call: Call) => {
@@ -34,7 +38,23 @@ function reply(
     }
 
     if (call.path === '/inventory/skus/s-1' && !call.method) {
+      if (opts.failDetail?.()) {
+        throw new Error('down');
+      }
+
       return opts.holdDetail ? opts.holdDetail.then(() => detail()) : detail();
+    }
+
+    if (call.path.startsWith('/inventory/stocks/history?')) {
+      return [];
+    }
+
+    if (call.path.endsWith('/unshipped-orders')) {
+      return { items: [] };
+    }
+
+    if (call.path.startsWith('/inventory/stocks/sku/')) {
+      return { summary: null, details: [] };
     }
 
     if (call.method === 'POST' && opts.duplicate) {
@@ -138,15 +158,18 @@ describe('옵션 수정 창', () => {
     expect(within(box).getByLabelText('바코드 추가')).toHaveValue('');
   });
 
-  it('줄의 삭제는 그 바코드 id 로 지우고 대표 바코드를 표시한다', async () => {
+  it('대표 바코드에는 삭제가 없고 다른 줄의 삭제는 그 바코드 id 로 지운다', async () => {
     const { calls, box } = await openEdit();
 
     expect(within(box).getByText('대표')).toBeInTheDocument();
-    fireEvent.click(within(box).getByRole('button', { name: '8801234 삭제' }));
+    expect(
+      within(box).queryByRole('button', { name: '8801234 삭제' })
+    ).toBeNull();
+    fireEvent.click(within(box).getByRole('button', { name: '8805678 삭제' }));
 
     await waitFor(() =>
       expect(calls.filter((c) => c.method === 'DELETE')).toEqual([
-        expect.objectContaining({ path: '/inventory/skus/s-1/barcodes/b-1' }),
+        expect.objectContaining({ path: '/inventory/skus/s-1/barcodes/b-2' }),
       ])
     );
   });
@@ -185,7 +208,7 @@ describe('옵션 수정 창', () => {
     release();
 
     expect(
-      await within(box).findByRole('button', { name: '8801234 삭제' })
+      await within(box).findByRole('button', { name: '8805678 삭제' })
     ).toBeEnabled();
   });
 
@@ -228,5 +251,59 @@ describe('옵션 수정 창', () => {
     await waitFor(() =>
       expect(within(box).getByLabelText('옵션명')).toHaveValue('화이트')
     );
+  });
+
+  it('캐시가 있어도 다시 읽기가 실패하면 버튼을 끄고 요청을 보내지 않는다', async () => {
+    let fail = false;
+    const { calls } = renderStock(reply({ failDetail: () => fail }));
+    await screen.findByText('화이트');
+    fireEvent.click(screen.getByRole('button', { name: '내역' }));
+    const history = await screen.findByRole('dialog', { name: '옵션 내역' });
+    await within(history).findByText('8801234');
+
+    fail = true;
+    fireEvent.click(within(history).getByRole('button', { name: '옵션 수정' }));
+    const box = await screen.findByRole('dialog', { name: '옵션 수정' });
+
+    expect(await within(box).findByRole('alert')).toBeInTheDocument();
+    fireEvent.change(within(box).getByLabelText('옵션명'), {
+      target: { value: '새 이름' },
+    });
+    fireEvent.change(within(box).getByLabelText('바코드 추가'), {
+      target: { value: '8800000000001' },
+    });
+
+    expect(within(box).getByRole('button', { name: '저장' })).toBeDisabled();
+    expect(within(box).getByRole('button', { name: '추가' })).toBeDisabled();
+    expect(
+      within(box).getByRole('button', { name: '8805678 삭제' })
+    ).toBeDisabled();
+
+    fireEvent.click(within(box).getByRole('button', { name: '저장' }));
+    fireEvent.click(within(box).getByRole('button', { name: '8805678 삭제' }));
+
+    expect(calls.filter((c) => c.method)).toHaveLength(0);
+  });
+
+  it('추가 뒤 다시 읽기가 실패하면 버튼이 꺼진 채로 남는다', async () => {
+    let fail = false;
+    const { box } = await openEdit(reply({ failDetail: () => fail }));
+
+    fail = true;
+    fireEvent.change(within(box).getByLabelText('바코드 추가'), {
+      target: { value: '8800000000001' },
+    });
+    fireEvent.click(within(box).getByRole('button', { name: '추가' }));
+
+    expect(await within(box).findByRole('alert')).toBeInTheDocument();
+    fireEvent.change(within(box).getByLabelText('바코드 추가'), {
+      target: { value: '8800000000002' },
+    });
+
+    expect(within(box).getByRole('button', { name: '저장' })).toBeDisabled();
+    expect(within(box).getByRole('button', { name: '추가' })).toBeDisabled();
+    expect(
+      within(box).getByRole('button', { name: '8805678 삭제' })
+    ).toBeDisabled();
   });
 });
