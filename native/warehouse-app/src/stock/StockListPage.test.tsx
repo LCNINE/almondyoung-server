@@ -118,7 +118,12 @@ describe('2-① 재고 현황 목록', () => {
     );
 
     const items = within(screen.getByRole('menu')).getAllByRole('menuitem');
-    expect(items.length).toBeGreaterThan(5);
+    expect(items.map((item) => item.textContent)).toEqual([
+      '옵션위치수정',
+      '재고연동사용',
+      '재고연동미사용',
+      '옵션삭제',
+    ]);
     items.forEach((item) => expect(item).toBeDisabled());
   });
 
@@ -364,6 +369,59 @@ describe('2-① 재고 현황 목록', () => {
       expect(params.get('saleStatus')).toBe('not_on_sale');
       expect(params.get('soldOut')).toBe('partial');
       for (const [, key, value] of dates) expect(params.get(key)).toBe(value);
+    });
+  });
+
+  it('날짜 범위를 지우면 검색에 날짜가 실리지 않는다', async () => {
+    const { calls } = renderStock(reply());
+    await screen.findByText('화이트');
+    fireEvent.click(screen.getByRole('button', { name: '확장필터' }));
+    expect(
+      screen.queryByRole('button', { name: '상품등록일자 지우기' })
+    ).toBeNull();
+
+    fireEvent.change(screen.getByLabelText('상품등록일자 시작'), {
+      target: { value: '2026-12-21' },
+    });
+    fireEvent.click(
+      screen.getByRole('button', { name: '상품등록일자 지우기' })
+    );
+    fireEvent.click(screen.getByRole('button', { name: '검색' }));
+
+    expect(screen.getByLabelText('상품등록일자 시작')).toHaveValue('');
+    await waitFor(() =>
+      expect(groupCalls(calls).at(-1)!.path).not.toContain('registeredFrom')
+    );
+  });
+
+  it('초기화는 검색칸·확장필터·표기 방식을 비우고 전체 목록을 다시 띄운다', async () => {
+    const { calls } = renderStock(reply());
+    await screen.findByText('화이트');
+    fireEvent.change(screen.getByLabelText('검색어'), {
+      target: { value: '브러쉬' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '확장필터' }));
+    fireEvent.change(screen.getByLabelText('상품등록일자 시작'), {
+      target: { value: '2026-12-21' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '검색' }));
+    fireEvent.click(screen.getByRole('button', { name: '재고없는상품만표시' }));
+    await waitFor(() =>
+      expect(groupCalls(calls).at(-1)!.path).toContain('queue=out_of_stock')
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '초기화' }));
+
+    expect(screen.getByLabelText('검색어')).toHaveValue('');
+    expect(screen.getByLabelText('상품등록일자 시작')).toHaveValue('');
+    await waitFor(() => {
+      const params = new URLSearchParams(
+        groupCalls(calls).at(-1)!.path.split('?')[1]
+      );
+      expect(params.get('search')).toBeNull();
+      expect(params.get('registeredFrom')).toBeNull();
+      expect(params.get('queue')).toBeNull();
+      expect(params.get('page')).toBe('1');
     });
   });
 
@@ -774,7 +832,9 @@ describe('2-① 재고 현황 목록', () => {
   it('찾는 상품이 없으면 안내한다', async () => {
     renderStock(reply([]));
 
-    expect(await screen.findByText('찾는 상품이 없어요')).toBeInTheDocument();
+    expect(
+      await screen.findByText('조건에 맞는 상품이 없어요')
+    ).toBeInTheDocument();
   });
 
   it('입출고 목록 메뉴와 Esc 로 화면을 옮긴다', async () => {

@@ -81,31 +81,8 @@ const SOLD_OUTS: Array<{ value: SoldOut | ''; name: string }> = [
   { value: 'all', name: '전체품절' },
 ];
 
-const STATES = [
-  '미품절',
-  '소진시품절',
-  '공장소진품절',
-  '판매',
-  '미판매',
-  '반송',
-  '이월',
-  '입고예정일 설정',
-];
-const PRODUCT_ACTIONS = [
-  '품절처리',
-  '일시품절처리',
-  ...STATES,
-  '상품게시일 설정',
-  '상품설명 수정',
-  '상품위치변경',
-  '상품 삭제',
-];
+const PRODUCT_ACTIONS = ['입고예정일 설정', '상품위치변경', '상품 삭제'];
 const OPTION_ACTIONS = [
-  '관리등급설정',
-  '품절',
-  '일시품절',
-  ...STATES,
-  '미진열출고여부 설정',
   '옵션위치수정',
   '재고연동사용',
   '재고연동미사용',
@@ -455,6 +432,18 @@ export function StockListPage({
           <button
             type="button"
             className="btn sm mbtn"
+            onClick={() => {
+              setMenu('');
+              setForm(NO_TERMS);
+              setMore(false);
+              run({ terms: NO_TERMS, filters: [] });
+            }}
+          >
+            초기화
+          </button>
+          <button
+            type="button"
+            className="btn sm mbtn"
             onClick={() => setSaving({ name: '', error: '' })}
           >
             검색조건저장
@@ -717,7 +706,15 @@ export function StockListPage({
           </button>
         </div>
       )}
-      {menu && <div className="mback" onClick={() => setMenu('')} />}
+      {menu && (
+        <div
+          className="mback"
+          onClick={() => setMenu('')}
+          onWheel={(e) =>
+            e.currentTarget.closest('.main')?.scrollBy(e.deltaX, e.deltaY)
+          }
+        />
+      )}
       <div className="tools" onKeyDown={closeMenuKey}>
         {totals ? (
           <>
@@ -745,12 +742,14 @@ export function StockListPage({
         />
         <Menu
           name="선택된 상품 설정"
+          count={picked.size}
           items={off(PRODUCT_ACTIONS)}
           head={pickedHead}
           {...menuProps('선택된 상품 설정')}
         />
         <Menu
           name="선택된 옵션 설정"
+          count={picked.size}
           items={off(OPTION_ACTIONS)}
           head={pickedHead}
           {...menuProps('선택된 옵션 설정')}
@@ -760,7 +759,6 @@ export function StockListPage({
           items={off(['검색결과 전체 다운로드', '선택항목 다운로드'])}
           {...menuProps('엑셀 다운로드')}
         />
-        {picked.size > 0 && <b className="picked">옵션 {picked.size}개 선택</b>}
         <span style={{ flex: 1 }} />
         <Select
           label="상품정렬"
@@ -798,12 +796,14 @@ export function StockListPage({
       <div className="tools b" onKeyDown={closeMenuKey}>
         <Menu
           name="선택된 상품 설정"
+          count={picked.size}
           items={off(PRODUCT_ACTIONS)}
           head={pickedHead}
           {...menuProps('아래 상품')}
         />
         <Menu
           name="선택된 옵션 설정"
+          count={picked.size}
           items={off(OPTION_ACTIONS)}
           head={pickedHead}
           {...menuProps('아래 옵션')}
@@ -958,6 +958,19 @@ function DateRange({
         value={to}
         onChange={(e) => onTo(e.target.value)}
       />
+      {(from || to) && (
+        <button
+          type="button"
+          className="btn sm"
+          aria-label={`${label} 지우기`}
+          onClick={() => {
+            onFrom('');
+            onTo('');
+          }}
+        >
+          지우기
+        </button>
+      )}
     </>
   );
 }

@@ -54,8 +54,8 @@ export function StockRows({
         <div className="c">기능</div>
       </div>
       {groups.length === 0 && (
-        <div className="empty" style={{ minHeight: 200 }}>
-          찾는 상품이 없어요
+        <div className="empty" style={{ padding: '80px 0' }}>
+          조건에 맞는 상품이 없어요
         </div>
       )}
       {groups.map((g) => {
