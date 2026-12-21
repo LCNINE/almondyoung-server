@@ -58,7 +58,7 @@ export function OrderActionChoices({
   status: SalesOrderStatus;
   hasLines: boolean;
   returnHref?: string;
-  onSelect?: (action: OrderWorkAction) => void;
+  onSelect?: (action: OrderWorkAction, opener: HTMLButtonElement) => void;
   pendingActions?: readonly OrderWorkAction[];
 }) {
   const access = usePermissions();
@@ -138,7 +138,7 @@ export function OrderActionChoices({
             type="button"
             disabled={cancelReason !== null}
             className="font-medium text-primary underline disabled:cursor-not-allowed disabled:text-gray-500 disabled:no-underline"
-            onClick={() => onSelect?.('cancel')}
+            onClick={(event) => onSelect?.('cancel', event.currentTarget)}
           >
             상품 취소하기
           </button>
@@ -162,7 +162,7 @@ export function OrderActionChoices({
             type="button"
             disabled={sendExtraReason !== null}
             className="font-medium text-primary underline disabled:cursor-not-allowed disabled:text-gray-500 disabled:no-underline"
-            onClick={() => onSelect?.('send_extra')}
+            onClick={(event) => onSelect?.('send_extra', event.currentTarget)}
           >
             보낼 것 더하기
           </button>
@@ -195,7 +195,9 @@ export function OrderActionChoices({
             type="button"
             disabled={compositionReason !== null}
             className="font-medium text-primary underline disabled:cursor-not-allowed disabled:text-gray-500 disabled:no-underline"
-            onClick={() => onSelect?.('line_composition')}
+            onClick={(event) =>
+              onSelect?.('line_composition', event.currentTarget)
+            }
           >
             상품 바꾸기
           </button>
@@ -212,7 +214,7 @@ export function OrderActionChoices({
             type="button"
             disabled={recipientReason !== null}
             className="font-medium text-primary underline disabled:cursor-not-allowed disabled:text-gray-500 disabled:no-underline"
-            onClick={() => onSelect?.('recipient')}
+            onClick={(event) => onSelect?.('recipient', event.currentTarget)}
           >
             받는 분·주소 바꾸기
           </button>

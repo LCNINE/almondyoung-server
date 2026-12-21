@@ -177,6 +177,9 @@ it('작업은 한 자리만 보이고 숨긴 폼의 초안은 되돌아와도 �
 
     expect(cancel?.parentElement?.hidden).toBe(false);
     expect(recipient?.parentElement?.hidden).toBe(true);
+    expect(document.getElementById('cs-open-work-panel')?.className).toContain(
+      'scroll-mt-[4.5rem]'
+    );
     expect(
       screen.queryByRole('button', { name: '수령인 정보 적용' })
     ).toBeNull();
@@ -202,6 +205,10 @@ it('작업은 한 자리만 보이고 숨긴 폼의 초안은 되돌아와도 �
     fireEvent.click(screen.getByRole('button', { name: '상품 취소하기' }));
     expect(quantity.value).toBe('2');
     expect(screen.getByRole('spinbutton', { name: '수량' })).toBe(quantity);
+
+    const opener = screen.getByRole('button', { name: '상품 취소하기' });
+    fireEvent.click(screen.getByRole('button', { name: '작업 패널 닫기' }));
+    expect(document.activeElement).toBe(opener);
   } finally {
     permission.mockRestore();
     view.unmount();

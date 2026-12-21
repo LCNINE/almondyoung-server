@@ -184,10 +184,26 @@ it('네 주문 작업 단추는 스크롤 대신 한 작업 패널을 고른다'
   fireEvent.click(screen.getByRole('button', { name: '상품 바꾸기' }));
   fireEvent.click(screen.getByRole('button', { name: '보낼 것 더하기' }));
 
-  expect(select).toHaveBeenNthCalledWith(1, 'cancel');
-  expect(select).toHaveBeenNthCalledWith(2, 'recipient');
-  expect(select).toHaveBeenNthCalledWith(3, 'line_composition');
-  expect(select).toHaveBeenNthCalledWith(4, 'send_extra');
+  expect(select).toHaveBeenNthCalledWith(
+    1,
+    'cancel',
+    expect.any(HTMLButtonElement)
+  );
+  expect(select).toHaveBeenNthCalledWith(
+    2,
+    'recipient',
+    expect.any(HTMLButtonElement)
+  );
+  expect(select).toHaveBeenNthCalledWith(
+    3,
+    'line_composition',
+    expect.any(HTMLButtonElement)
+  );
+  expect(select).toHaveBeenNthCalledWith(
+    4,
+    'send_extra',
+    expect.any(HTMLButtonElement)
+  );
   expect(scroll).not.toHaveBeenCalled();
 });
 

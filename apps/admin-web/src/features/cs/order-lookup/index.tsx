@@ -1051,6 +1051,10 @@ export default function CsOrderLookup({
     orderId: string;
     action: OrderWorkAction;
   } | null>(null);
+  const workOpener = useRef<{
+    orderId: string;
+    button: HTMLButtonElement;
+  } | null>(null);
   const [workStatus, setWorkStatus] = useState<
     Record<string, Partial<Record<OrderWorkAction, OrderWorkStatus>>>
   >({});
@@ -1608,9 +1612,10 @@ export default function CsOrderLookup({
             <OrderActionChoices
               status={order.status}
               hasLines={lines.length > 0}
-              onSelect={(action) =>
-                setActiveWork({ orderId: order.id, action })
-              }
+              onSelect={(action, opener) => {
+                workOpener.current = { orderId: order.id, button: opener };
+                setActiveWork({ orderId: order.id, action });
+              }}
               pendingActions={pendingActions}
               returnHref={
                 linkedOrderNo
@@ -1626,13 +1631,18 @@ export default function CsOrderLookup({
             id="cs-open-work-panel"
             tabIndex={-1}
             hidden={!openWork}
-            className="min-w-0 xl:col-start-1"
+            className="min-w-0 scroll-mt-[4.5rem] xl:col-start-1"
           >
             <div className="mb-2 flex justify-end">
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setActiveWork(null)}
+                onClick={() => {
+                  setActiveWork(null);
+                  if (workOpener.current?.orderId === order.id) {
+                    workOpener.current.button.focus({ preventScroll: true });
+                  }
+                }}
               >
                 작업 패널 닫기
               </Button>
