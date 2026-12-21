@@ -56,12 +56,14 @@ export function BulkMenus({
 }: {
   count: number;
   disabled: boolean;
-  denied: Record<'restock' | 'move' | 'link', boolean>;
+  denied: Record<'restock' | 'move' | 'link' | 'remove', boolean>;
   actions: {
     restock: () => void;
     moveProducts: () => void;
     moveOptions: () => void;
     link: (stockType: StockLink) => void;
+    removeProducts: () => void;
+    removeOptions: () => void;
   };
 }) {
   return (
@@ -80,6 +82,11 @@ export function BulkMenus({
             name: '상품위치변경',
             denied: denied.move,
             run: () => actions.moveProducts(),
+          },
+          {
+            name: '상품 삭제',
+            denied: denied.remove,
+            run: () => actions.removeProducts(),
           },
         ]}
       />
@@ -102,6 +109,11 @@ export function BulkMenus({
             name: '재고연동미사용',
             denied: denied.link,
             run: () => actions.link('infinite'),
+          },
+          {
+            name: '옵션삭제',
+            denied: denied.remove,
+            run: () => actions.removeOptions(),
           },
         ]}
       />

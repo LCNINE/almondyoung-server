@@ -110,11 +110,15 @@ jest.mock('@/lib/api/domains/inventory/skus.client', () => ({
     getSkus: jest.fn(),
     updateSku: jest.fn(),
     addBarcode: jest.fn(),
+    deleteSku: jest.fn(),
   },
 }));
 
 jest.mock('@/lib/api/domains/inventory/sku-groups.client', () => ({
-  skuGroupsClient: { getSkuGroupMembers: jest.fn() },
+  skuGroupsClient: {
+    getSkuGroupMembers: jest.fn(),
+    deleteEmptySkuGroup: jest.fn(),
+  },
 }));
 
 jest.mock('@/lib/api/domains/inventory/warehouses.client', () => ({
@@ -1593,6 +1597,8 @@ describe('선택된 상품·옵션 설정', () => {
   const update = jest.mocked(skusClient.updateSku);
   const put = jest.mocked(matchingClient.updateVariantStockPolicy);
   const move = jest.mocked(movementClient.moveImmediately);
+  const removeSku = jest.mocked(skusClient.deleteSku);
+  const removeGroup = jest.mocked(skuGroupsClient.deleteEmptySkuGroup);
   const trigger = (menu: string) =>
     screen.getByRole<HTMLButtonElement>('button', {
       name: new RegExp(`선택된 ${menu} 설정`),
@@ -1621,6 +1627,8 @@ describe('선택된 상품·옵션 설정', () => {
     update.mockReset().mockResolvedValue(skuDetail());
     put.mockReset();
     move.mockReset();
+    removeSku.mockReset();
+    removeGroup.mockReset();
   });
 
   it('고른 옵션의 재고연동만 바꾸고 결과 창 없이 알리며 목록을 한 번 읽는다', async () => {
@@ -1798,6 +1806,116 @@ describe('선택된 상품·옵션 설정', () => {
     );
     expect(screen.queryByRole('dialog')).toBeNull();
     await readOnce();
+  });
+
+  it('옵션삭제는 고른 옵션만 지우고 결과 창 없이 알리며 목록을 한 번 읽는다', async () => {
+    await start('속눈썹튜브');
+    await choose('옵션', '옵션삭제');
+
+    await screen.findByText('옵션 1개를 지울까요?');
+    expect(removeSku).not.toHaveBeenCalled();
+    await press('지우기');
+
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith('옵션 1개를 지웠어요')
+    );
+    expect(removeSku.mock.calls).toEqual([['sku-2']]);
+    expect(removeGroup).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await readOnce();
+  });
+
+  it('상품 삭제는 화면에 가려진 옵션까지 세어 묻고 지운다', async () => {
+    load.mockResolvedValue(stockPage([group({ skus: [sku()] })]));
+    members.mockResolvedValueOnce({
+      groupId: 'g-1',
+      groupName: '케이스 땅콩 브러쉬',
+      totalMembers: 3,
+      members: ['sku-1', 'sku-2', 'sku-3'].map((id) => ({
+        id,
+        name: id,
+        code: id,
+      })),
+    });
+    await start('필튜브');
+    await choose('상품', '상품 삭제');
+
+    await screen.findByText('상품 1개(옵션 3개)를 지울까요?');
+    expect(removeSku).not.toHaveBeenCalled();
+    await press('지우기');
+
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        '상품 1개(옵션 3개)를 지웠어요'
+      )
+    );
+    expect(removeSku.mock.calls).toEqual([['sku-1'], ['sku-2'], ['sku-3']]);
+    expect(removeGroup.mock.calls).toEqual([['g-1']]);
+    await readOnce();
+  });
+
+  it('옵션을 못 지우면 결과 창에 우리말 이유를 보이고 상품은 남긴다', async () => {
+    const message = 'Cannot delete SKU sku-1: Has active stock of 3 units.';
+    removeSku.mockRejectedValueOnce(
+      new CustomError({
+        message,
+        statusCode: 409,
+        response: { code: 'CONFLICT', message },
+      })
+    );
+    await start('필튜브');
+    await choose('상품', '상품 삭제');
+    await screen.findByText('상품 1개(옵션 2개)를 지울까요?');
+    await press('지우기');
+
+    expect(
+      await screen.findByText(
+        '케이스 땅콩 브러쉬 · 필튜브 · 재고가 남아 있어요'
+      )
+    ).toBeTruthy();
+    expect(screen.getByText('1개 완료')).toBeTruthy();
+    expect(removeGroup).not.toHaveBeenCalled();
+    await readOnce();
+  });
+
+  it('상품의 옵션을 못 읽으면 확인 창을 띄우지 않고 우리말로 알린다', async () => {
+    const message = 'SKU group g-1 not found';
+    members.mockRejectedValueOnce(
+      new CustomError({
+        message,
+        statusCode: 404,
+        response: { code: 'NOT_FOUND', message },
+      })
+    );
+    await start('필튜브');
+    await choose('상품', '상품 삭제');
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        '지워진 상품이에요. 목록을 새로 불러와 주세요'
+      )
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(removeSku).not.toHaveBeenCalled();
+  });
+
+  it('확인 창을 읽는 동안 목록이 바뀌어도 연 때의 옵션만 지운다', async () => {
+    await start('필튜브', '속눈썹튜브');
+    await choose('옵션', '옵션삭제');
+    await screen.findByText('옵션 2개를 지울까요?');
+
+    load.mockResolvedValue(
+      stockPage([
+        group({ skus: [sku({ skuId: 'sku-9', skuName: '새 옵션' })] }),
+      ])
+    );
+    await act(() => client.invalidateQueries({ queryKey: ['stocks'] }));
+    await screen.findByText('새 옵션');
+    expect(screen.getByText('옵션 2개를 지울까요?')).toBeTruthy();
+    await press('지우기');
+
+    await waitFor(() => expect(removeSku).toHaveBeenCalledTimes(2));
+    expect(removeSku.mock.calls).toEqual([['sku-1'], ['sku-2']]);
   });
 
   it('저장 뒤 쪽이 당겨져도 결과 창은 남는다', async () => {

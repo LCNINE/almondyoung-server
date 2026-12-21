@@ -5,12 +5,25 @@ import type {
   StockSummaryGroupDto,
   StockSummaryGroupSkuDto,
 } from '@/lib/types/dto/inventory';
+import { isGone } from './delete-reason';
 import { StockError } from './stock-write';
 
 export type GroupOptions = {
   group: StockSummaryGroupDto;
   options: Pick<StockSummaryGroupSkuDto, 'skuId' | 'skuName'>[];
 };
+
+async function readMembers(groupId: string) {
+  try {
+    return await skuGroupsClient.getSkuGroupMembers(groupId);
+  } catch (err) {
+    if (isGone(err)) {
+      throw new StockError('지워진 상품이에요. 목록을 새로 불러와 주세요');
+    }
+
+    throw err;
+  }
+}
 
 export function useLoadGroupOptions() {
   const queryClient = useQueryClient();
@@ -29,7 +42,7 @@ export function useLoadGroupOptions() {
 
         const { members } = await queryClient.fetchQuery({
           queryKey: inventoryQueryKeys.skuGroupMembers(groupId),
-          queryFn: () => skuGroupsClient.getSkuGroupMembers(groupId),
+          queryFn: () => readMembers(groupId),
           staleTime: 0,
           retry: false,
           networkMode: 'always',

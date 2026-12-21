@@ -171,9 +171,10 @@ export const useUpdateSku = (options?: { networkMode?: NetworkMode }) => {
 };
 useUpdateSku.permission = ['inventory.master.write'] as const satisfies PermissionRequirement;
 
-export const useDeleteSku = () => {
+export const useDeleteSku = (options?: { networkMode?: NetworkMode }) => {
   const queryClient = useQueryClient();
   return useMutation({
+    ...options,
     mutationFn: (id: string) => skusClient.deleteSku(id),
     onSuccess: (_, id) => {
       queryClient.invalidateQueries({ queryKey: inventoryQueryKeys.skusRoot });
@@ -492,6 +493,20 @@ export const useDeleteSkuGroup = () => {
   });
 };
 useDeleteSkuGroup.permission = ['inventory.master.write'] as const satisfies PermissionRequirement;
+
+export const useDeleteEmptySkuGroup = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    networkMode: 'always',
+    mutationFn: (id: string) => skuGroupsClient.deleteEmptySkuGroup(id),
+    onSuccess: (_, id) => {
+      queryClient.invalidateQueries({ queryKey: inventoryQueryKeys.skuGroups });
+      queryClient.removeQueries({ queryKey: inventoryQueryKeys.skuGroup(id) });
+    },
+  });
+};
+useDeleteEmptySkuGroup.permission = ['inventory.master.write'] as const satisfies PermissionRequirement;
 
 export const useAddSkuToGroup = () => {
   const queryClient = useQueryClient();

@@ -10,6 +10,8 @@ const actions = {
   moveProducts: jest.fn(),
   moveOptions: jest.fn(),
   link: jest.fn(),
+  removeProducts: jest.fn(),
+  removeOptions: jest.fn(),
 };
 
 const show = (over: Partial<Parameters<typeof BulkMenus>[0]> = {}) =>
@@ -17,7 +19,7 @@ const show = (over: Partial<Parameters<typeof BulkMenus>[0]> = {}) =>
     <BulkMenus
       count={2}
       disabled={false}
-      denied={{ restock: false, move: false, link: false }}
+      denied={{ restock: false, move: false, link: false, remove: false }}
       actions={actions}
       {...over}
     />
@@ -37,8 +39,11 @@ beforeEach(() => jest.clearAllMocks());
 afterEach(cleanup);
 
 it.each([
-  ['선택된 상품 설정', ['입고예정일 설정', '상품위치변경']],
-  ['선택된 옵션 설정', ['옵션위치수정', '재고연동사용', '재고연동미사용']],
+  ['선택된 상품 설정', ['입고예정일 설정', '상품위치변경', '상품 삭제']],
+  [
+    '선택된 옵션 설정',
+    ['옵션위치수정', '재고연동사용', '재고연동미사용', '옵션삭제'],
+  ],
 ])('%s 메뉴의 항목이 정확하다', async (name, expected) => {
   show();
   await openMenu(name);
@@ -71,8 +76,10 @@ it.each([
   ['move', '선택된 상품 설정', ['상품위치변경']],
   ['move', '선택된 옵션 설정', ['옵션위치수정']],
   ['link', '선택된 옵션 설정', ['재고연동사용', '재고연동미사용']],
+  ['remove', '선택된 상품 설정', ['상품 삭제']],
+  ['remove', '선택된 옵션 설정', ['옵션삭제']],
 ])('%s 권한이 없으면 %s 의 그 항목만 꺼진다', async (what, name, off) => {
-  const denied = { restock: false, move: false, link: false };
+  const denied = { restock: false, move: false, link: false, remove: false };
   show({ denied: { ...denied, [what]: true } });
   await openMenu(name);
 
@@ -85,6 +92,8 @@ it.each([
   ['선택된 옵션 설정', '옵션위치수정', actions.moveOptions, []],
   ['선택된 옵션 설정', '재고연동사용', actions.link, ['physical']],
   ['선택된 옵션 설정', '재고연동미사용', actions.link, ['infinite']],
+  ['선택된 상품 설정', '상품 삭제', actions.removeProducts, []],
+  ['선택된 옵션 설정', '옵션삭제', actions.removeOptions, []],
 ])('%s 의 %s 를 누르면 한 번 실행한다', async (menu, item, action, args) => {
   show();
   await openMenu(menu);

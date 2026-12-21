@@ -8,6 +8,8 @@ import { SimplePagination } from '@/components/simple-pagination';
 import { usePermissionCheck } from '@/hooks/use-permission';
 import {
   useAdjustStock,
+  useDeleteEmptySkuGroup,
+  useDeleteSku,
   useMoveImmediately,
   useSetSafetyStock,
   useSimpleInbound,
@@ -18,6 +20,7 @@ import type { StockSummaryGroupDto } from '@/lib/types/dto/inventory';
 import { cn } from '@/lib/utils/ui';
 import { AdjustDialog } from '../components/dialogs/adjust-dialog';
 import { BatchResultDialog } from '../components/dialogs/batch-result-dialog';
+import { DeleteDialog } from '../components/dialogs/delete-dialog';
 import { IoDialog } from '../components/dialogs/io-dialog';
 import { MoveDialog } from '../components/dialogs/move-dialog';
 import { OptionHistoryDialog } from '../components/dialogs/option-history-dialog';
@@ -41,7 +44,7 @@ import {
 import { PAGE_SIZE, useStockList } from '../hooks/use-stock-list';
 import { useStockSave } from '../hooks/use-stock-save';
 import { doneText, type BatchResult } from '../utils/batch';
-import { useLoadGroupOptions } from '../utils/group-members';
+import { useLoadGroupOptions, type GroupOptions } from '../utils/group-members';
 import {
   pickedGroups,
   pickedTargets,
@@ -58,6 +61,7 @@ type OpenDialog =
   | ({ kind: 'history'; at?: 'unshipped' } & StockTarget)
   | { kind: 'restock'; targets: StockTarget[] }
   | { kind: 'move'; title: string; targets: StockLinkTarget[] }
+  | { kind: 'delete'; target: 'product' | 'option'; plan: GroupOptions[] }
   | ({ kind: 'batch' } & BatchReport);
 
 export default function InventoryStatusTemplate() {
@@ -175,7 +179,9 @@ export default function InventoryStatusTemplate() {
     });
   };
 
-  const moveProducts = async () => {
+  const openProducts = async (
+    dialogOf: (loaded: GroupOptions[]) => OpenDialog
+  ) => {
     const started = keyChanges.current;
 
     setPreparing(true);
@@ -185,19 +191,35 @@ export default function InventoryStatusTemplate() {
 
       if (keyChanges.current !== started) return;
 
-      setDialog({
-        kind: 'move',
-        title: '상품위치변경',
-        targets: loaded.flatMap(({ group, options }) =>
-          options.map((sku) => ({ group, sku }))
-        ),
-      });
+      setDialog(dialogOf(loaded));
     } catch (err) {
       if (keyChanges.current === started) toast.error(stockErrorText(err));
     } finally {
       setPreparing(false);
     }
   };
+
+  const moveProducts = () =>
+    openProducts((loaded) => ({
+      kind: 'move',
+      title: '상품위치변경',
+      targets: loaded.flatMap(({ group, options }) =>
+        options.map((sku) => ({ group, sku }))
+      ),
+    }));
+
+  const removeProducts = () =>
+    openProducts((plan) => ({ kind: 'delete', target: 'product', plan }));
+
+  const removeOptions = () =>
+    setDialog({
+      kind: 'delete',
+      target: 'option',
+      plan: pickedGroups(groups, picked).map((group) => ({
+        group,
+        options: group.skus.filter(({ skuId }) => picked.has(skuId)),
+      })),
+    });
 
   return (
     <Container>
@@ -219,6 +241,7 @@ export default function InventoryStatusTemplate() {
               restock: !canRun(useUpdateVariantStockPolicy),
               move: !canRun(useMoveImmediately),
               link: !canRun(useUpdateSku),
+              remove: !canRun(useDeleteSku) || !canRun(useDeleteEmptySkuGroup),
             }}
             actions={{
               restock: () =>
@@ -231,6 +254,8 @@ export default function InventoryStatusTemplate() {
                   targets: pickedList,
                 }),
               link: linkPicked,
+              removeProducts: () => void removeProducts(),
+              removeOptions,
             }}
           />
           <ExportMenu
@@ -385,6 +410,24 @@ export default function InventoryStatusTemplate() {
             showResult(
               { title: dialog.title, result },
               `옵션 ${result.done}개의 위치를 바꿨어요`
+            )
+          }
+        />
+      )}
+      {dialog?.kind === 'delete' && (
+        <DeleteDialog
+          target={dialog.target}
+          plan={dialog.plan}
+          onClose={() => setDialog(null)}
+          onResult={(result) =>
+            showResult(
+              {
+                title: dialog.target === 'product' ? '상품 삭제' : '옵션삭제',
+                result,
+              },
+              dialog.target === 'product'
+                ? `상품 ${dialog.plan.length}개(옵션 ${result.done}개)를 지웠어요`
+                : `옵션 ${result.done}개를 지웠어요`
             )
           }
         />
