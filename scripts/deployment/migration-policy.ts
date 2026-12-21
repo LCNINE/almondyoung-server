@@ -136,6 +136,15 @@ const reviewedDataMigrations = [
     folderMillis: 1797566151613,
     hash: 'c953c82bd44b5ada1c08653e69feee6b737a2a4457be88d3af2583b9af5e6b09',
   },
+  // 반품 수취 설정을 기본 false 로 추가하고 기존 국내 판매 창고만 켠다.
+  // 새 창고는 명시적으로 설정하기 전까지 후보에서 빠진다. UPDATE 는 warehouses 만 훑는다.
+  {
+    stage: 'live',
+    deployment: 'lcnine-services',
+    service: 'core',
+    folderMillis: 1797816653742,
+    hash: '9d117331fe270bc4ab7190c73340af4230c57bf67f5166161355a963ec68a04e',
+  },
 ];
 
 export class MigrationReviewRequiredError extends Error {

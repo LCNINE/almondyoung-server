@@ -1347,6 +1347,7 @@ export const warehouses = pgTable('warehouses', {
   // 중국 창고를 만든 순간 아직 배 위에 있는 재고가 storefront 판매가능수량에 합산된다.
   // 반대 방향의 사고(새 창고가 안 팔림)는 눈에 띄고 창고 설정 화면에서 바로 되돌린다.
   isSellable: boolean('is_sellable').notNull().default(false),
+  acceptsReturns: boolean('accepts_returns').notNull().default(false),
   location: varchar('location', { length: 256 }),
   // TODO(outbound-v2-contract Task 25): require explicit configuration; null means V2 planning must reject.
   supportedPickingStrategies: pickingStrategyEnum('supported_picking_strategies').array(),

@@ -212,6 +212,7 @@ export interface WarehouseDto {
   location: string;
   /** false 면 이 창고 재고가 storefront 판매가능수량에서 빠진다. */
   isSellable: boolean;
+  acceptsReturns: boolean;
   isActive?: boolean; // 스웨거에 없지만 기존 코드 호환성을 위해 유지
   supportedPickingStrategies?: Array<
     'discrete' | 'aggregate_then_sort' | 'pick_to_tote'
@@ -778,6 +779,7 @@ export interface UpdateWarehouseDto {
   type?: 'domestic' | 'overseas' | 'bonded' | 'return';
   location?: string;
   isSellable?: boolean;
+  acceptsReturns?: boolean;
   supportedPickingStrategies?: Array<
     'discrete' | 'aggregate_then_sort' | 'pick_to_tote'
   >;
