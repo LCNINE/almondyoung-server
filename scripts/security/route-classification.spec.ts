@@ -38,7 +38,7 @@ const READ_VIA_WRITE_VERB: Record<string, string> = {
   'analytics POST /ledger/run': '집계 명세가 본문이라 POST 다 — 읽기 전용 계정으로 조회만 한다',
   'analytics POST /ledger/list': '집계 명세가 본문이라 POST 다 — 읽기 전용 계정으로 조회만 한다',
   'analytics POST /ledger/queries':
-    '내 질문 기록만 남긴다 — 장부·주문은 바뀌지 않고, 명세는 읽기 전용 계정으로 한 줄 돌려 볼 뿐이다',
+    '내 질문 기록만 남긴다 — 장부·주문은 바뀌지 않는다. 명세는 읽기 전용 계정으로 시험 실행한다(결과는 한 줄로 자르지만 집계는 끝까지 돌고, 보통 실행과 같은 비용 추정·시간 제한을 탄다)',
   'core POST /archive/pages/:id/favorite': '내 즐겨찾기만 바뀐다 — 문서는 그대로다',
   'core DELETE /archive/pages/:id/favorite': '내 즐겨찾기만 바뀐다 — 문서는 그대로다',
   'core POST /masters/:masterId/pricing/calculate': '가격을 계산해 돌려줄 뿐 저장하지 않는다',

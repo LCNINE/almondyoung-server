@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { Allow, IsIn, IsObject, IsOptional, IsString, IsUUID, Matches, MaxLength, MinLength } from 'class-validator';
 import type { LedgerZoom } from '../domain/ledger-sql';
+import { NoPhoneShape } from './phone-shape';
 
 const SPEC_DOC = '질의 명세. 모양과 식 검사는 domain/ledger-spec.ts 가 한다(틀리면 400 과 이유).';
 
@@ -49,11 +50,12 @@ const trim = ({ value }: { value: unknown }): unknown => (typeof value === 'stri
 
 /** AI 가 쓴 답 하나. 명세(spec)나 못 담는 이유(cannot) 중 하나만 온다 — 둘 다 없으면 «읽지 못함» 으로 적힌다. */
 export class LedgerRecordBodyDto {
-  @ApiProperty({ description: '사용자가 글로 물은 질문(앞뒤 공백은 지운다)', minLength: 1, maxLength: 500 })
+  @ApiProperty({ description: '사용자가 글로 물은 질문(앞뒤 공백은 지운다). 전화번호 모양이 있으면 400', minLength: 1, maxLength: 500 })
   @Transform(trim)
   @IsString()
   @MinLength(1)
   @MaxLength(500)
+  @NoPhoneShape()
   question!: string;
 
   @ApiPropertyOptional({ description: `모델이 낸 명세. ${SPEC_DOC}`, type: 'object', additionalProperties: true })

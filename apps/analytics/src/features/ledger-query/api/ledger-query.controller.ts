@@ -68,7 +68,7 @@ export class LedgerQueryController {
 
   @RequirePermission('analytics.ledger.read')
   @Post('queries')
-  @ApiOperation({ summary: 'AI 가 쓴 답(명세나 못 담는 이유)을 한 줄 시험 실행해 판정하고 내 질문 기록에 적는다' })
+  @ApiOperation({ summary: 'AI 가 쓴 답(명세나 못 담는 이유)을 판정해 내 질문 기록에 적는다 — 명세는 시험 실행한다(결과는 한 줄로 자르지만 집계는 끝까지 돌고, 보통 실행과 같은 비용 추정·시간 제한을 탄다)' })
   record(@Body() body: LedgerRecordBodyDto, @User() user?: { userId?: string }): Promise<LedgerQuestionOutcome> {
     return this.service.record({ ...body, userId: user?.userId });
   }

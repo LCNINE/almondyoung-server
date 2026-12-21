@@ -20,10 +20,16 @@ export type LedgerQuestionOutcome = { id: string; status: LedgerQuestionStatus; 
 
 const DETAIL_LIMIT = 500;
 const UNREADABLE = '답을 명세로 읽지 못했습니다';
+/**
+ * 명세 JSON 의 글자 수 상한. 넘으면 검사도 시험 실행도 하지 않고 명세 없이 `invalid` 로 적는다 —
+ * 다시 묻기는 틀린 시도의 명세를 지시문에 그대로 붙이므로, 이 상한이 그 크기도 묶는다.
+ */
+export const LEDGER_SPEC_CHAR_LIMIT = 20_000;
+const TOO_LONG = '명세가 너무 깁니다';
 
 /**
  * 모델이 쓴 답을 판정해 적는다.
- * 명세는 한 줄만 시험으로 돌려 본다 — 틀린 명세(400)만 `invalid` 로 적고, 바쁨(429)·꺼짐(503)·고장(500)은
+ * 명세는 시험으로 돌려 본다(runner.check) — 틀린 명세(400)만 `invalid` 로 적고, 바쁨(429)·꺼짐(503)·고장(500)은
  * 명세 탓이 아니므로 적지 않고 그대로 던진다.
  */
 @Injectable()
@@ -40,6 +46,9 @@ export class LedgerQuestionManager {
 
     if (input.cannot !== undefined) return this.write({ ...base, status: 'cannot', spec: null, detail: input.cannot });
     if (input.spec === undefined) return this.write({ ...base, status: 'invalid', spec: null, detail: UNREADABLE });
+    if (JSON.stringify(input.spec).length > LEDGER_SPEC_CHAR_LIMIT) {
+      return this.write({ ...base, status: 'invalid', spec: null, detail: TOO_LONG });
+    }
 
     try {
       await this.runner.check(parseLedgerSpec(input.spec));

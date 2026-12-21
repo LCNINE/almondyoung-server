@@ -158,7 +158,10 @@ export class LedgerQueryRunner implements OnModuleDestroy {
     };
   }
 
-  /** 명세를 한 줄만 돌려 본다. 결과는 버린다 — 오류는 run 과 같은 번역을 탄다(틀린 식·무거움은 400). */
+  /**
+   * 명세를 시험으로 돌려 본다. 결과는 한 줄로 자르고 버리지만 집계는 끝까지 돈다 — 보통 실행과 같은 비용 추정·
+   * 시간 제한 아래서다. 오류는 run 과 같은 번역을 탄다(틀린 식·무거움은 400).
+   */
   async check(spec: LedgerSpec, options: { source?: string } = {}): Promise<void> {
     const { text, params } = compileLedgerQuery(spec, { today: todayInSeoul(), zoom: 'y', bin: null, limit: 1, source: options.source });
     await this.queued(text, params);

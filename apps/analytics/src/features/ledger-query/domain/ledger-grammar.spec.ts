@@ -16,10 +16,12 @@ describe('ledgerGrammar — AI 지시문의 재료', () => {
     }
   });
 
-  it('낱말·함수 목록은 정렬돼 있고 검사기의 목록과 크기가 같다', () => {
+  it('낱말·함수 목록은 정렬돼 있고 검사기의 목록과 내용·크기가 같다', () => {
     const { keywords, functions } = ledgerGrammar();
     expect(keywords).toEqual(sorted(keywords));
     expect(functions).toEqual(sorted(functions));
+    expect(new Set(keywords)).toEqual(LEDGER_KEYWORDS);
+    expect(new Set(functions)).toEqual(LEDGER_FUNCTIONS);
     expect(keywords).toHaveLength(LEDGER_KEYWORDS.size);
     expect(functions).toHaveLength(LEDGER_FUNCTIONS.size);
   });

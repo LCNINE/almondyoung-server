@@ -1,6 +1,6 @@
 import { BadRequestError, ServiceUnavailableError, TooManyRequestsError } from '@app/shared';
 import { parseLedgerSpec } from './domain/ledger-spec';
-import { LedgerQuestionManager } from './ledger-question.manager';
+import { LEDGER_SPEC_CHAR_LIMIT, LedgerQuestionManager } from './ledger-question.manager';
 import type { LedgerQueryRunner } from './read-model/ledger-query.runner';
 import type { LedgerQuestionRepository, LedgerQuestionRow } from './read-model/ledger-question.repository';
 
@@ -71,6 +71,28 @@ describe('LedgerQuestionManager.record', () => {
     expect(outcome).toEqual({ id: 'id-1', status: 'invalid', detail: '답을 명세로 읽지 못했습니다' });
     expect(rows[0]).toEqual(expect.objectContaining({ status: 'invalid', spec: null, detail: '답을 명세로 읽지 못했습니다' }));
     expect(runnerCheck).not.toHaveBeenCalled();
+  });
+
+  it('명세 JSON 이 상한을 넘으면 검사·시험 실행 없이 명세 없는 invalid 로 적는다', async () => {
+    const { manager, rows, runnerCheck } = makeManager();
+    const long = { ...goodSpec, note: 'x'.repeat(LEDGER_SPEC_CHAR_LIMIT) };
+    const outcome = await manager.record({ ...base, spec: long });
+    expect(outcome).toEqual({ id: 'id-1', status: 'invalid', detail: '명세가 너무 깁니다' });
+    expect(rows[0]).toEqual(expect.objectContaining({ status: 'invalid', spec: null, detail: '명세가 너무 깁니다' }));
+    expect(runnerCheck).not.toHaveBeenCalled();
+    expect(LEDGER_SPEC_CHAR_LIMIT).toBe(20_000);
+  });
+
+  it('명세 JSON 이 상한과 같으면 길이로 거르지 않고 평소처럼 검사한다', async () => {
+    const { manager, rows } = makeManager();
+    const pad = LEDGER_SPEC_CHAR_LIMIT - JSON.stringify({ ...goodSpec, note: '' }).length;
+    const exact = { ...goodSpec, note: 'x'.repeat(pad) };
+    expect(JSON.stringify(exact)).toHaveLength(LEDGER_SPEC_CHAR_LIMIT);
+    // 모르는 칸(note)이라 검사기가 거절한다 — 길이 문구가 아니라 검사기 문구이고 명세도 함께 적힌다.
+    const outcome = await manager.record({ ...base, spec: exact });
+    expect(outcome.status).toBe('invalid');
+    expect(outcome.detail).not.toBe('명세가 너무 깁니다');
+    expect(rows[0].spec).toBe(exact);
   });
 
   it('명세와 이유가 함께 오면 400 이고 아무것도 적지 않는다', async () => {
