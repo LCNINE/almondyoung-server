@@ -8,6 +8,8 @@ import {
   sku,
   type Call,
 } from './__fixtures__/renderStock';
+import { ConflictError } from '../core/data/httpClient';
+import { deleteReason, StockError } from './api';
 import type { StockGroup } from './types';
 
 const three = group({
@@ -191,5 +193,170 @@ describe('재고연동사용·미사용', () => {
     expect(
       within(menu).getByRole('menuitem', { name: '재고연동미사용' })
     ).toBeDisabled();
+  });
+});
+
+const pair = group({
+  skus: [
+    sku({ skuId: 'sku-a', skuName: '화이트' }),
+    sku({ skuId: 'sku-b', skuName: '블랙' }),
+  ],
+});
+
+const deletes = (calls: Call[]) =>
+  calls.filter((c) => c.method === 'DELETE').map((c) => c.path);
+
+function renderDelete(
+  fail: (path: string) => unknown = () => undefined,
+  data: StockGroup[] = [pair]
+) {
+  return renderStock((call) => {
+    if (call.method === 'DELETE') {
+      const err = fail(call.path);
+
+      if (err) {
+        throw err;
+      }
+
+      return {};
+    }
+
+    return reply(data)(call);
+  });
+}
+
+function openMenu(menu: string, name: string) {
+  fireEvent.click(
+    screen.getAllByRole('button', { name: new RegExp(`^${menu}`) })[0]
+  );
+  fireEvent.click(screen.getByRole('menuitem', { name }));
+}
+
+describe('상품 삭제·옵션삭제', () => {
+  it('옵션삭제는 확인 뒤 하나씩 지우고 못 지운 이유를 보인다', async () => {
+    const { calls } = renderDelete((path) =>
+      path.endsWith('sku-b')
+        ? new ConflictError(
+            'Cannot delete SKU x: Used in 1 product matching(s)'
+          )
+        : undefined
+    );
+    await screen.findByText('화이트');
+
+    fireEvent.click(screen.getByRole('checkbox', { name: '화이트 선택' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: '블랙 선택' }));
+    openMenu('선택된 옵션 설정', '옵션삭제');
+
+    const ask = screen.getByRole('dialog', { name: '옵션삭제' });
+    expect(within(ask).getByText('옵션 2개를 지울까요?')).toBeInTheDocument();
+    fireEvent.click(within(ask).getByRole('button', { name: '지우기' }));
+
+    const box = await screen.findByText('1개 지웠어요');
+    expect(deletes(calls)).toEqual([
+      '/inventory/skus/sku-a',
+      '/inventory/skus/sku-b',
+    ]);
+    expect(
+      within(box.closest('[role="dialog"]') as HTMLElement).getByText(
+        /블랙 · 쇼핑몰 상품에 연결돼 있어요$/
+      )
+    ).toBeInTheDocument();
+  });
+
+  it('취소하면 아무것도 지우지 않는다', async () => {
+    const { calls } = renderDelete();
+    await screen.findByText('화이트');
+
+    fireEvent.click(screen.getByRole('checkbox', { name: '화이트 선택' }));
+    openMenu('선택된 옵션 설정', '옵션삭제');
+    fireEvent.click(
+      within(screen.getByRole('dialog', { name: '옵션삭제' })).getByRole(
+        'button',
+        { name: '취소' }
+      )
+    );
+
+    expect(screen.queryByRole('dialog', { name: '옵션삭제' })).toBeNull();
+    expect(deletes(calls)).toEqual([]);
+  });
+
+  it('상품 삭제는 그 상품의 옵션을 전부 지운 뒤 상품을 지운다', async () => {
+    const { calls } = renderDelete();
+    await screen.findByText('화이트');
+
+    fireEvent.click(screen.getByRole('checkbox', { name: '화이트 선택' }));
+    openMenu('선택된 상품 설정', '상품 삭제');
+
+    const ask = screen.getByRole('dialog', { name: '상품 삭제' });
+    expect(
+      within(ask).getByText('상품 1개(옵션 2개)를 지울까요?')
+    ).toBeInTheDocument();
+    fireEvent.click(within(ask).getByRole('button', { name: '지우기' }));
+
+    await screen.findByText('2개 지웠어요');
+    expect(deletes(calls)).toEqual([
+      '/inventory/skus/sku-a',
+      '/inventory/skus/sku-b',
+      '/inventory/sku-groups/g-1',
+    ]);
+  });
+
+  it('옵션 하나라도 못 지우면 상품은 지우지 않는다', async () => {
+    const { calls } = renderDelete((path) =>
+      path.endsWith('sku-a')
+        ? new ConflictError('Cannot delete SKU x: Has active stock of 3 units')
+        : undefined
+    );
+    await screen.findByText('화이트');
+
+    fireEvent.click(screen.getByRole('checkbox', { name: '화이트 선택' }));
+    openMenu('선택된 상품 설정', '상품 삭제');
+    fireEvent.click(
+      within(screen.getByRole('dialog', { name: '상품 삭제' })).getByRole(
+        'button',
+        { name: '지우기' }
+      )
+    );
+
+    await screen.findByText('1개 지웠어요');
+    expect(
+      screen.getByText(/화이트 · 재고가 남아 있어요$/)
+    ).toBeInTheDocument();
+    expect(deletes(calls)).toEqual([
+      '/inventory/skus/sku-a',
+      '/inventory/skus/sku-b',
+    ]);
+  });
+
+  it('상품 그룹이 없으면 옵션만 지운다', async () => {
+    const { calls } = renderDelete(
+      () => undefined,
+      [{ ...pair, groupId: null }]
+    );
+    await screen.findByText('화이트');
+
+    fireEvent.click(screen.getByRole('checkbox', { name: '화이트 선택' }));
+    openMenu('선택된 상품 설정', '상품 삭제');
+    fireEvent.click(
+      within(screen.getByRole('dialog', { name: '상품 삭제' })).getByRole(
+        'button',
+        { name: '지우기' }
+      )
+    );
+
+    await screen.findByText('2개 지웠어요');
+    expect(deletes(calls)).toEqual([
+      '/inventory/skus/sku-a',
+      '/inventory/skus/sku-b',
+    ]);
+  });
+});
+
+describe('deleteReason', () => {
+  it('서버 거절 문구를 현장 문구로 바꾼다', () => {
+    expect(deleteReason(new ConflictError('Has 2 active reservation(s)'))).toBe(
+      '주문 예약이 있어요'
+    );
+    expect(deleteReason(new StockError('그대로'))).toBe('그대로');
   });
 });

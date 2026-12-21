@@ -5,9 +5,24 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useWarehouse } from '../app/warehouse-context';
 import { localStoragePrefs, type DevicePrefs } from '../core/data/devicePrefs';
 import { errorMessage } from '../core/data/errorMessage';
-import { useStockGroups, useStockSuppliers, useUpdateSku } from './api';
+import {
+  deleteReason,
+  StockError,
+  useDeleteSku,
+  useDeleteSkuGroup,
+  useStockGroups,
+  useStockSuppliers,
+  useUpdateSku,
+} from './api';
 import { AdjustDialog } from './AdjustDialog';
-import { pickedTargets, runEach, targetName, type BatchResult } from './batch';
+import {
+  pickedGroups,
+  pickedTargets,
+  runEach,
+  targetName,
+  type BatchResult,
+  type Outcome,
+} from './batch';
 import { BatchResultDialog } from './BatchResultDialog';
 import { IoDialog } from './IoDialog';
 import { OptionHistoryDialog } from './OptionHistoryDialog';
@@ -167,7 +182,8 @@ export type StockDialog =
   | { kind: 'history'; group: StockGroup; sku: StockSku }
   | { kind: 'print' }
   | { kind: 'label-setting' }
-  | { kind: 'batch'; title: string; doneText: string; result: BatchResult };
+  | { kind: 'batch'; title: string; doneText: string; result: BatchResult }
+  | { kind: 'confirm'; title: string; text: string; run(): void };
 
 export function StockListPage({
   prefs = localStoragePrefs,
@@ -208,6 +224,8 @@ export function StockListPage({
 
   const qc = useQueryClient();
   const updateSku = useUpdateSku();
+  const deleteSku = useDeleteSku();
+  const deleteSkuGroup = useDeleteSkuGroup();
   const suppliers = useStockSuppliers();
   const groups = useStockGroups(
     warehouseId
@@ -372,9 +390,83 @@ export function StockListPage({
       (result) => `${result.done}개 바꿨어요`
     );
 
+  const removeSku = async (skuId: string): Promise<Outcome> => {
+    try {
+      await deleteSku.mutateAsync(skuId);
+    } catch (err) {
+      throw new StockError(deleteReason(err));
+    }
+
+    return 'done';
+  };
+
+  const deletedText = (result: BatchResult) => `${result.done}개 지웠어요`;
+
+  const deleteOptions = () =>
+    setDialog({
+      kind: 'confirm',
+      title: '옵션삭제',
+      text: `옵션 ${targets.length}개를 지울까요?`,
+      run: () =>
+        runBatch(
+          '옵션삭제',
+          () => runEach(targets, targetName, ({ sku }) => removeSku(sku.skuId)),
+          deletedText
+        ),
+    });
+
+  const removeGroups = async (chosen: StockGroup[]) => {
+    const total: BatchResult = { done: 0, failed: [], skipped: [] };
+
+    for (const group of chosen) {
+      const result = await runEach(
+        group.skus.map((sku) => ({ group, sku })),
+        targetName,
+        ({ sku }) => removeSku(sku.skuId)
+      );
+
+      total.done += result.done;
+      total.failed.push(...result.failed);
+      total.skipped.push(...result.skipped);
+
+      if (result.failed.length || !group.groupId) {
+        continue;
+      }
+
+      try {
+        await deleteSkuGroup.mutateAsync(group.groupId);
+      } catch (err) {
+        total.failed.push({ name: group.groupName, reason: deleteReason(err) });
+      }
+    }
+
+    return total;
+  };
+
+  const deleteProducts = () => {
+    const chosen = pickedGroups(data?.data ?? [], picked);
+    const options = chosen.reduce((n, group) => n + group.skus.length, 0);
+
+    setDialog({
+      kind: 'confirm',
+      title: '상품 삭제',
+      text: `상품 ${chosen.length}개(옵션 ${options}개)를 지울까요?`,
+      run: () => runBatch('상품 삭제', () => removeGroups(chosen), deletedText),
+    });
+  };
+
+  const productRuns: Record<string, () => void> = {
+    '상품 삭제': deleteProducts,
+  };
+  const productItems: MenuItem[] = PRODUCT_ACTIONS.map((name) => ({
+    name,
+    run: targets.length && !batching ? productRuns[name] : undefined,
+  }));
+
   const optionRuns: Record<string, () => void> = {
     재고연동사용: setStockLink('재고연동사용', 'physical'),
     재고연동미사용: setStockLink('재고연동미사용', 'infinite'),
+    옵션삭제: deleteOptions,
   };
   const optionItems: MenuItem[] = OPTION_ACTIONS.map((name) => ({
     name,
@@ -804,7 +896,7 @@ export function StockListPage({
         <Menu
           name="선택된 상품 설정"
           count={picked.size}
-          items={off(PRODUCT_ACTIONS)}
+          items={productItems}
           head={pickedHead}
           {...menuProps('선택된 상품 설정')}
         />
@@ -858,7 +950,7 @@ export function StockListPage({
         <Menu
           name="선택된 상품 설정"
           count={picked.size}
-          items={off(PRODUCT_ACTIONS)}
+          items={productItems}
           head={pickedHead}
           {...menuProps('아래 상품')}
         />
@@ -913,6 +1005,37 @@ export function StockListPage({
           result={dialog.result}
           onClose={() => setDialog(null)}
         />
+      )}
+      {dialog?.kind === 'confirm' && (
+        <StockWindow
+          title={dialog.title}
+          size="w1"
+          onClose={() => setDialog(null)}
+          footer={
+            <>
+              <button
+                type="button"
+                className="btn dark"
+                onClick={() => {
+                  setDialog(null);
+                  dialog.run();
+                }}
+              >
+                지우기
+              </button>
+              <button
+                type="button"
+                className="btn"
+                autoFocus
+                onClick={() => setDialog(null)}
+              >
+                취소
+              </button>
+            </>
+          }
+        >
+          <div className="wtext">{dialog.text}</div>
+        </StockWindow>
       )}
       {dialog?.kind === 'label-setting' && (
         <LabelSettingWindow prefs={prefs} onClose={() => setDialog(null)} />

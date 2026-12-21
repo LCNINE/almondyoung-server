@@ -187,3 +187,40 @@ export function useUpdateSku() {
       }),
   });
 }
+
+export function useDeleteSku() {
+  const api = useApiClient();
+
+  return useMutation({
+    mutationFn: (skuId: string) =>
+      api.request({
+        method: 'DELETE',
+        path: `/inventory/skus/${encodeURIComponent(skuId)}`,
+      }),
+  });
+}
+
+export function useDeleteSkuGroup() {
+  const api = useApiClient();
+
+  return useMutation({
+    mutationFn: (groupId: string) =>
+      api.request({
+        method: 'DELETE',
+        path: `/inventory/sku-groups/${encodeURIComponent(groupId)}`,
+      }),
+  });
+}
+
+const DELETE_REASONS: Array<[string, string]> = [
+  ['active stock', '재고가 남아 있어요'],
+  ['product matching', '쇼핑몰 상품에 연결돼 있어요'],
+  ['reservation', '주문 예약이 있어요'],
+];
+
+export function deleteReason(err: unknown): string {
+  const message = err instanceof Error ? err.message : '';
+  const hit = DELETE_REASONS.find(([key]) => message.includes(key));
+
+  return hit ? hit[1] : stockErrorText(err);
+}
