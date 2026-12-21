@@ -113,12 +113,19 @@ function useIdempotentMutation<TVars, TData>(opts: {
   });
 }
 
-export const useAdjustStock = (options?: { networkMode?: NetworkMode }) => {
+type StockWriteOptions = {
+  networkMode?: NetworkMode;
+  refreshStocks?: false;
+};
+
+export const useAdjustStock = ({ networkMode, refreshStocks }: StockWriteOptions = {}) => {
   const queryClient = useQueryClient();
   return useMutation({
-    ...options,
+    ...(networkMode && { networkMode }),
     mutationFn: (data: AdjustStockDto) => stocksClient.adjustStock(data),
     onSuccess: () => {
+      if (refreshStocks === false) return;
+
       queryClient.invalidateQueries({ queryKey: inventoryQueryKeys.stocks });
       queryClient.invalidateQueries({ queryKey: ['stocks', 'summary'] });
     },
@@ -1014,7 +1021,7 @@ export const useUpsertSkuOverride = () => {
 };
 useUpsertSkuOverride.permission = ['inventory.master.write'] as const satisfies PermissionRequirement;
 
-export const useSetSafetyStock = () => {
+export const useSetSafetyStock = ({ refreshStocks }: Pick<StockWriteOptions, 'refreshStocks'> = {}) => {
   const queryClient = useQueryClient();
 
   return useMutation({
@@ -1048,7 +1055,9 @@ export const useSetSafetyStock = () => {
       });
     },
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: inventoryQueryKeys.stocks });
+      if (refreshStocks !== false) {
+        void queryClient.invalidateQueries({ queryKey: inventoryQueryKeys.stocks });
+      }
 
       return invalidateReplenishmentRules(queryClient);
     },

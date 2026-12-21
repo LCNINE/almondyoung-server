@@ -59,8 +59,11 @@ export function AdjustDialog({
   onDone: (message: string) => void;
 }) {
   const { canRun } = usePermissionCheck();
-  const adjust = useAdjustStock({ networkMode: 'always' });
-  const setSafety = useSetSafetyStock();
+  const adjust = useAdjustStock({
+    networkMode: 'always',
+    refreshStocks: false,
+  });
+  const setSafety = useSetSafetyStock({ refreshStocks: false });
   const { busy, error, setError, run, complete, assertOpen } = useStockSave(
     `${warehouse.name} 재고조정`
   );

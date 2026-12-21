@@ -12,7 +12,7 @@ import { ListDialog } from '@/features/order/history/components/list/list-dialog
 import { usePermissionCheck } from '@/hooks/use-permission';
 import { skuGroupsClient } from '@/lib/api/domains/inventory/sku-groups.client';
 import { skusClient } from '@/lib/api/domains/inventory/skus.client';
-import { inventoryQueryKeys, useUpdateSku } from '@/lib/services/inventory';
+import { useUpdateSku } from '@/lib/services/inventory';
 import type {
   SkuResponseDto,
   StockSummaryGroupDto,
@@ -76,11 +76,7 @@ export function StockLinkDialog({
   const link = useStockLinkBatch();
   const [picked, setPicked] = useState<StockLink | null>(null);
   const options = useQuery({
-    queryKey: [
-      ...inventoryQueryKeys.stocks,
-      'link-options',
-      group.groupId ?? group.skus[0]?.skuId,
-    ],
+    queryKey: ['stock-link-options', group.groupId ?? group.skus[0]?.skuId],
     queryFn: () => readOptions(group),
     refetchOnMount: 'always',
     networkMode: 'always',
