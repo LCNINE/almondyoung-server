@@ -43,6 +43,7 @@ export const PII_ROUTES: readonly string[] = [
   'core GET /sales-orders/:id/shipment-operations',
   'core GET /sellmate-waybills/corrections/:correctionId',
   'core GET /sellmate-waybills/orders/:salesOrderId',
+  'core GET /supplier-shipments/:shipmentId/delivery-confirmation',
   'core GET /shipments/:id',
   'core GET /shipments/consolidation-board',
   'core GET /shipments/consolidation-candidates',

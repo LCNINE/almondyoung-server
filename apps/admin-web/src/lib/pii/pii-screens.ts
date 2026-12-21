@@ -98,7 +98,7 @@ const SHOWN: Readonly<Record<string, PiiScreen>> = {
   '/order/consolidation': RECIPIENT_MIXED,
   '/order/delivery-messages': RECIPIENT_ALL,
   '/order/fulfillments': RECIPIENT_ALL_MIXED,
-  // 작업 기록의 처리자 이름을 직원 목록으로 받는다
+  // 작업 기록의 처리자 이름과 공급처 배송 확인 근거를 받는다
   '/order/fulfillments/[id]': RECIPIENT_MIXED,
   '/order/stall-board': RECIPIENT_MIXED,
   '/order/waybill-issue': RECIPIENT_ALL,
