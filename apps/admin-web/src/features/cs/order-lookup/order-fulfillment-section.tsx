@@ -39,6 +39,8 @@ import { StockHoldStatus } from '@/features/order/stock-hold/stock-hold-status';
 import { waybillVoidLockReason } from '@/features/order/fulfillments/detail/waybill-void-lock';
 import type { ShipmentAdminSummary } from '@/lib/types/dto/fulfillment';
 import { canStartFulfillmentWork } from './fulfillment-work-policy';
+import type { OrderActionReadinessView } from './order-action-readiness.client';
+import { readinessReason } from './order-action-readiness-copy';
 
 // 이력 창은 주문 이력 표 모듈에 있다 — 누를 때만 불러온다
 const BusinessTimelineModal = dynamic(
@@ -125,6 +127,8 @@ function FulfillmentShipments({
   variant,
   onStartIntake,
   onSelectFulfillment,
+  readiness,
+  onReadinessChanged,
 }: {
   fo: { id: string };
   orderId: string;
@@ -136,6 +140,8 @@ function FulfillmentShipments({
     shipmentId: string,
     opener: HTMLButtonElement
   ) => void;
+  readiness?: OrderActionReadinessView;
+  onReadinessChanged?: () => void;
 }) {
   const gate = useReadGate(['fulfillment.shipment.read']);
   const query = useFulfillmentShipments(fo.id, { enabled: gate.enabled });
@@ -150,6 +156,8 @@ function FulfillmentShipments({
       variant={variant}
       onStartIntake={onStartIntake}
       onSelectFulfillment={onSelectFulfillment}
+      readiness={readiness}
+      onReadinessChanged={onReadinessChanged}
       query={query}
     />
   );
@@ -272,6 +280,8 @@ function ShipmentLines({
   query,
   onStartIntake,
   onSelectFulfillment,
+  readiness,
+  onReadinessChanged,
 }: {
   fo: { id: string };
   orderId: string;
@@ -284,6 +294,8 @@ function ShipmentLines({
     shipmentId: string,
     opener: HTMLButtonElement
   ) => void;
+  readiness?: OrderActionReadinessView;
+  onReadinessChanged?: () => void;
 }) {
   const look = LOOK[variant];
   const [tiering, setTiering] = useState<AllocationTierDialogTarget | null>(
@@ -323,6 +335,29 @@ function ShipmentLines({
 
   // 합친 뒤 남은 옛 상자는 쓰지 않는 상자라 보이지 않는다
   const boxes = data?.filter((s) => s.status !== 'superseded') ?? [];
+  const holdVerdict = (shipmentId: string) =>
+    readiness?.state === 'ready'
+      ? readiness.data.shipHold.find((item) => item.shipmentId === shipmentId)
+      : undefined;
+  const liveForHold = (status: string) =>
+    ['draft', 'planned', 'recovery_required'].includes(status);
+  const holdVisible = (shipmentId: string, status: string) =>
+    readiness?.state !== 'ready' ||
+    (liveForHold(status) && holdVerdict(shipmentId) === undefined) ||
+    (holdVerdict(shipmentId) !== undefined &&
+      holdVerdict(shipmentId)?.state !== 'hidden');
+  const holdReason = (shipmentId: string): string | null => {
+    if (!readiness) return null;
+    if (readiness.state === 'loading')
+      return '작업 가능 여부를 확인하는 중이에요.';
+    if (readiness.state === 'error')
+      return '작업 가능 여부를 확인하지 못했어요. 다시 확인해 주세요.';
+
+    const verdict = holdVerdict(shipmentId);
+    return verdict
+      ? readinessReason(verdict)
+      : '작업 가능 여부를 확인하지 못했어요. 다시 확인해 주세요.';
+  };
 
   return (
     <>
@@ -345,6 +380,17 @@ function ShipmentLines({
         </div>
       ) : (
         <ul className="flex flex-col gap-1">
+          {readiness?.state === 'error' && (
+            <li>
+              <button
+                type="button"
+                className="text-xs text-primary underline"
+                onClick={readiness.retry}
+              >
+                작업 가능 여부 다시 확인
+              </button>
+            </li>
+          )}
           {boxes.map((s) => (
             <li
               key={s.id}
@@ -419,24 +465,44 @@ function ShipmentLines({
                     : undefined
                 }
               />
-              <button
-                type="button"
-                disabled={
-                  !canHold ||
-                  [
-                    'shipped',
-                    'in_transit',
-                    'failed',
-                    'delivered',
-                    'superseded',
-                    'canceled',
-                  ].includes(s.status)
-                }
-                className="text-xs text-primary underline disabled:text-gray-500 disabled:no-underline"
-                onClick={() => setHoldTarget(s.id)}
-              >
-                보류하기·풀기
-              </button>
+              {holdVisible(s.id, s.status) && (
+                <button
+                  type="button"
+                  disabled={
+                    !canHold ||
+                    (readiness &&
+                      (readiness.state !== 'ready' ||
+                        holdVerdict(s.id)?.state !== 'can_start')) ||
+                    [
+                      'shipped',
+                      'in_transit',
+                      'failed',
+                      'delivered',
+                      'superseded',
+                      'canceled',
+                    ].includes(s.status)
+                  }
+                  className="text-xs text-primary underline disabled:text-gray-500 disabled:no-underline"
+                  onClick={() => setHoldTarget(s.id)}
+                >
+                  보류하기·풀기
+                </button>
+              )}
+              {holdVisible(s.id, s.status) && holdReason(s.id) && (
+                <span className={look.muted}>{holdReason(s.id)}</span>
+              )}
+              {readiness?.state === 'ready' &&
+                liveForHold(s.status) &&
+                !holdVerdict(s.id) &&
+                onReadinessChanged && (
+                  <button
+                    type="button"
+                    className="text-xs text-primary underline"
+                    onClick={onReadinessChanged}
+                  >
+                    작업 가능 여부 다시 확인
+                  </button>
+                )}
               {['shipped', 'in_transit', 'failed', 'delivered'].includes(
                 s.status
               ) && (
@@ -483,6 +549,7 @@ function ShipmentLines({
           onDone={async () => {
             await refetch({ throwOnError: true });
           }}
+          onReadinessChanged={onReadinessChanged}
         />
       )}
     </>
@@ -531,6 +598,8 @@ export function OrderFulfillmentSection({
   variant = 'card',
   onStartIntake,
   onSelectFulfillment,
+  readiness,
+  onReadinessChanged,
 }: {
   orderId: string;
   orderNo: string;
@@ -545,6 +614,8 @@ export function OrderFulfillmentSection({
     shipmentId: string,
     opener: HTMLButtonElement
   ) => void;
+  readiness?: OrderActionReadinessView;
+  onReadinessChanged?: () => void;
 }) {
   const gate = useReadGate(['fulfillment.order.read']);
   const [timelineOpen, setTimelineOpen] = useState(false);
@@ -597,6 +668,8 @@ export function OrderFulfillmentSection({
               variant="list"
               onStartIntake={onStartIntake}
               onSelectFulfillment={onSelectFulfillment}
+              readiness={readiness}
+              onReadinessChanged={onReadinessChanged}
             />
           </tbody>
         </table>
@@ -620,6 +693,8 @@ export function OrderFulfillmentSection({
           variant="card"
           onStartIntake={onStartIntake}
           onSelectFulfillment={onSelectFulfillment}
+          readiness={readiness}
+          onReadinessChanged={onReadinessChanged}
         />
         {notes}
       </div>

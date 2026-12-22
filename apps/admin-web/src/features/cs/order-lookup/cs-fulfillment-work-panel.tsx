@@ -53,10 +53,12 @@ export function CsFulfillmentWorkPanel({
   foId,
   orderNo,
   request,
+  onReadinessChanged,
 }: {
   foId: string;
   orderNo: string;
   request: FulfillmentWorkRequest;
+  onReadinessChanged?: () => void;
 }) {
   const read = useReadGate(['fulfillment.shipment.read']);
   const access = usePermissions();
@@ -176,12 +178,14 @@ export function CsFulfillmentWorkPanel({
                   requestId: request.requestId,
                   shipmentId: box.id,
                 }}
-                onCompleted={() =>
+                onCompleted={() => {
                   setCompleted({
                     requestId: request.requestId,
                     action: 'split',
-                  })
-                }
+                  });
+                  onReadinessChanged?.();
+                }}
+                onConflict={onReadinessChanged}
                 dialogOnly
               />
             </Can>
@@ -196,12 +200,14 @@ export function CsFulfillmentWorkPanel({
                   requestId: request.requestId,
                   shipmentId: box.id,
                 }}
-                onCompleted={() =>
+                onCompleted={() => {
                   setCompleted({
                     requestId: request.requestId,
                     action: 'recall',
-                  })
-                }
+                  });
+                  onReadinessChanged?.();
+                }}
+                onConflict={onReadinessChanged}
                 dialogOnly
               />
             </Can>
@@ -211,9 +217,12 @@ export function CsFulfillmentWorkPanel({
               <ConsolidationSheet
                 shipmentId={box.id}
                 open={closedRequestId !== request.requestId}
-                onOpenChange={(open) =>
-                  !open && setClosedRequestId(request.requestId)
-                }
+                onOpenChange={(open) => {
+                  if (!open && closedRequestId !== request.requestId) {
+                    setClosedRequestId(request.requestId);
+                    onReadinessChanged?.();
+                  }
+                }}
               />
             </Can>
           )}
@@ -223,7 +232,12 @@ export function CsFulfillmentWorkPanel({
                 <DirectDeliveryDialog
                   shipmentId={box.id}
                   orderText={orderNo}
-                  onClose={() => setClosedRequestId(request.requestId)}
+                  onClose={() => {
+                    if (closedRequestId !== request.requestId) {
+                      setClosedRequestId(request.requestId);
+                      onReadinessChanged?.();
+                    }
+                  }}
                   stayOnBoxList
                 />
               </Can>
@@ -239,9 +253,14 @@ export function CsFulfillmentWorkPanel({
                   requestId: request.requestId,
                   shipmentId: box.id,
                 }}
-                onVoidCompleted={() =>
-                  setCompleted({ requestId: request.requestId, action: 'void' })
-                }
+                onVoidCompleted={() => {
+                  setCompleted({
+                    requestId: request.requestId,
+                    action: 'void',
+                  });
+                  onReadinessChanged?.();
+                }}
+                onVoidConflict={onReadinessChanged}
                 dialogOnly
               />
             </Can>

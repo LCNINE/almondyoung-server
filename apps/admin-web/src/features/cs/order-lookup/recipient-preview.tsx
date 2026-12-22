@@ -6,6 +6,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { CustomError } from '@/lib/api/customError';
 import { orderActionClient } from './order-action-client';
+import { orderActionReadinessKey } from './order-action-readiness.client';
 import {
   OrderActionPanel,
   type OrderActionOutcome,
@@ -288,6 +289,9 @@ export function RecipientPreview({
         setPending(null);
         setPreview(null);
         void queryClient.invalidateQueries({ queryKey: ['cs'] });
+        void queryClient.invalidateQueries({
+          queryKey: orderActionReadinessKey(orderId),
+        });
         void queryClient.invalidateQueries({ queryKey: ['sales-orders'] });
       }
     } catch {
@@ -363,8 +367,16 @@ export function RecipientPreview({
       setAppliedStatus(response.data.status);
       clearSensitiveInput();
       void queryClient.invalidateQueries({ queryKey: ['cs'] });
+      void queryClient.invalidateQueries({
+        queryKey: orderActionReadinessKey(orderId),
+      });
       void queryClient.invalidateQueries({ queryKey: ['sales-orders'] });
     } catch (caught) {
+      if (caught instanceof CustomError && caught.statusCode === 409) {
+        void queryClient.invalidateQueries({
+          queryKey: orderActionReadinessKey(orderId),
+        });
+      }
       const response: unknown =
         caught instanceof CustomError ? (caught.response as unknown) : null;
       const code =

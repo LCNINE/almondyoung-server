@@ -11,6 +11,7 @@ import { fulfillmentOrder } from '@/lib/api/domains/orders/fulfillment-order.cli
 import { salesOrderAmendmentsClient } from '@/lib/api/domains/orders/sales-order-amendments.client';
 import { CustomError } from '@/lib/api/customError';
 import { orderActionClient } from './order-action-client';
+import { orderActionReadinessKey } from './order-action-readiness.client';
 import {
   OrderActionPanel,
   type OrderActionOutcome,
@@ -358,6 +359,10 @@ export function SendExtraPreview({
       setError(
         '편집 기록은 확인됐지만 새 주문 줄·상자·예약을 다시 읽지 못했습니다. 주문과 출고 상세를 새로 고쳐 확인하세요.'
       );
+    } finally {
+      void queryClient.invalidateQueries({
+        queryKey: orderActionReadinessKey(orderId),
+      });
     }
   }
 
@@ -456,6 +461,11 @@ export function SendExtraPreview({
       setAppliedStatus(response.data.status);
       await readResult(response.data.amendmentId);
     } catch (caught) {
+      if (caught instanceof CustomError && caught.statusCode === 409) {
+        void queryClient.invalidateQueries({
+          queryKey: orderActionReadinessKey(orderId),
+        });
+      }
       const refusal = serverRefusal(caught);
       if (refusal.definitive) {
         try {

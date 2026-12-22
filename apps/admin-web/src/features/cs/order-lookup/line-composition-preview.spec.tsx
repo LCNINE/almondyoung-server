@@ -183,6 +183,7 @@ it('응답을 못 받은 뒤 새 키 적용을 잠그고 같은 키 결과만 �
   fireEvent.click(screen.getByRole('button', { name: '상품 구성 적용' }));
 
   await screen.findByRole('button', { name: '같은 작업 결과 확인' });
+  expect(screen.queryByRole('button', { name: '상품 구성 적용' })).toBeNull();
   expect(
     screen
       .getByRole('button', { name: '영향 미리보기' })

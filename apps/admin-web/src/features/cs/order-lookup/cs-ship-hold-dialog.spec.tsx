@@ -128,6 +128,7 @@ it('실제 보류 창을 닫은 뒤 접수 칸에 초점이 남는다', async ()
 
 it('접수 권한이 없거나 풀기 성공·보류 거절·결과 불명이면 접수 단추가 없다', async () => {
   const onStartIntake = jest.fn();
+  const onReadinessChanged = jest.fn();
   mutateAsync.mockResolvedValueOnce({ shipmentId: 'box-1', holdUntil: null });
   mockCanCreateIntake = false;
   const denied = render(
@@ -136,12 +137,14 @@ it('접수 권한이 없거나 풀기 성공·보류 거절·결과 불명이면
       orderId="so-1"
       onClose={jest.fn()}
       onDone={jest.fn()}
+      onReadinessChanged={onReadinessChanged}
       onStartIntake={onStartIntake}
     />
   );
   await screen.findByText(/출고주문 2개/);
   fireEvent.click(screen.getByRole('button', { name: '보류하기' }));
   await screen.findByText('보류했어요.');
+  expect(onReadinessChanged).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole('button', { name: 'CS 건도 접수' })).toBeNull();
   expect(screen.queryByText(/다른 주문에는 기록되지 않아요/)).toBeNull();
   denied.unmount();
@@ -157,12 +160,14 @@ it('접수 권한이 없거나 풀기 성공·보류 거절·결과 불명이면
       orderId="so-1"
       onClose={jest.fn()}
       onDone={jest.fn()}
+      onReadinessChanged={onReadinessChanged}
       onStartIntake={onStartIntake}
     />
   );
   await screen.findByRole('button', { name: '보류 풀기' });
   fireEvent.click(screen.getByRole('button', { name: '보류 풀기' }));
   await screen.findByText('보류를 풀었어요.');
+  expect(onReadinessChanged).toHaveBeenCalledTimes(2);
   expect(screen.queryByRole('button', { name: 'CS 건도 접수' })).toBeNull();
   released.unmount();
 
@@ -173,12 +178,14 @@ it('접수 권한이 없거나 풀기 성공·보류 거절·결과 불명이면
       orderId="so-1"
       onClose={jest.fn()}
       onDone={jest.fn()}
+      onReadinessChanged={onReadinessChanged}
       onStartIntake={onStartIntake}
     />
   );
   await screen.findByRole('button', { name: '보류하기' });
   fireEvent.click(screen.getByRole('button', { name: '보류하기' }));
   await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(3));
+  await waitFor(() => expect(onReadinessChanged).toHaveBeenCalledTimes(3));
   expect(screen.queryByRole('button', { name: 'CS 건도 접수' })).toBeNull();
   refused.unmount();
 

@@ -6,6 +6,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { CustomError } from '@/lib/api/customError';
 import { orderActionClient } from './order-action-client';
+import { orderActionReadinessKey } from './order-action-readiness.client';
 import {
   OrderActionPanel,
   type OrderActionOutcome,
@@ -294,6 +295,9 @@ export function CancelPreview({
         setPending(null);
         setPreview(null);
         void queryClient.invalidateQueries({ queryKey: ['cs'] });
+        void queryClient.invalidateQueries({
+          queryKey: orderActionReadinessKey(orderId),
+        });
         void queryClient.invalidateQueries({ queryKey: ['sales-orders'] });
       }
     } catch {
@@ -330,8 +334,16 @@ export function CancelPreview({
       setPending(null);
       setAppliedStatus(response.data.status);
       void queryClient.invalidateQueries({ queryKey: ['cs'] });
+      void queryClient.invalidateQueries({
+        queryKey: orderActionReadinessKey(orderId),
+      });
       void queryClient.invalidateQueries({ queryKey: ['sales-orders'] });
     } catch (error) {
+      if (error instanceof CustomError && error.statusCode === 409) {
+        void queryClient.invalidateQueries({
+          queryKey: orderActionReadinessKey(orderId),
+        });
+      }
       const errorKind = applyErrorKind(error);
 
       if (errorKind === 'stale' || errorKind === 'refused') {
