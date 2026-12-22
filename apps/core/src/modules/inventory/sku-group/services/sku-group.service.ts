@@ -3,7 +3,7 @@ import { DbTx } from '../../schema/inventory.schema';
 import { CreateSkuGroupDto, UpdateSkuGroupDto } from '../dto/create-sku-group.dto';
 import { AddSkuToGroupDto, BulkAddSkusToGroupDto } from '../dto/manage-group-members.dto';
 import { SkuGroupReader } from './sku-group.reader';
-import { RemoveSkuGroupOptions, SkuGroupManager } from './sku-group.manager';
+import { RemoveSkuFromGroupOptions, RemoveSkuGroupOptions, SkuGroupManager } from './sku-group.manager';
 
 @Injectable()
 export class SkuGroupService {
@@ -48,7 +48,7 @@ export class SkuGroupService {
     return this.manager.bulkAddSkus(groupId, dto, tx);
   }
 
-  removeSku(skuId: string, tx?: DbTx) {
-    return this.manager.removeSku(skuId, tx);
+  removeSku(skuId: string, options?: RemoveSkuFromGroupOptions, tx?: DbTx) {
+    return this.manager.removeSku(skuId, options, tx);
   }
 }

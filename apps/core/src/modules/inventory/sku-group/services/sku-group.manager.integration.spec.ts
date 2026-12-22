@@ -4,7 +4,7 @@ import { DbService } from '@app/db';
 import { wmsSchema, wmsTables, DbTx } from '../../schema/inventory.schema';
 import { SkuGroupReader } from './sku-group.reader';
 import { SkuGroupManager } from './sku-group.manager';
-import { SkuGroupNotEmptyError } from '../sku-group.errors';
+import { SkuGroupMemberMovedError, SkuGroupNotEmptyError } from '../sku-group.errors';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
@@ -86,6 +86,58 @@ describeIfDb('sku group remove (DB integration, rollback-only)', () => {
       await manager.remove(group.id, {}, tx);
 
       expect(await groupExists(tx, group.id)).toBe(false);
+    });
+  });
+
+  async function firstMemberId(tx: DbTx, groupId: string) {
+    const [member] = await tx
+      .select({ id: wmsTables.skus.id })
+      .from(wmsTables.skus)
+      .where(eq(wmsTables.skus.groupId, groupId))
+      .limit(1);
+
+    return member.id;
+  }
+
+  async function currentGroupId(tx: DbTx, skuId: string) {
+    const [sku] = await tx
+      .select({ groupId: wmsTables.skus.groupId })
+      .from(wmsTables.skus)
+      .where(eq(wmsTables.skus.id, skuId));
+
+    return sku.groupId;
+  }
+
+  it('removes a member from its current group when the expected group matches', async () => {
+    await inRollbackTx(async (tx) => {
+      const group = await seedGroup(tx, [{ isDeleted: false }]);
+      const skuId = await firstMemberId(tx, group.id);
+
+      await manager.removeSku(skuId, { groupId: group.id }, tx);
+
+      expect(await currentGroupId(tx, skuId)).toBeNull();
+    });
+  });
+
+  it('refuses to remove a member that has moved to another group', async () => {
+    await inRollbackTx(async (tx) => {
+      const oldGroup = await seedGroup(tx, []);
+      const newGroup = await seedGroup(tx, [{ isDeleted: false }]);
+      const skuId = await firstMemberId(tx, newGroup.id);
+
+      await expect(manager.removeSku(skuId, { groupId: oldGroup.id }, tx)).rejects.toThrow(SkuGroupMemberMovedError);
+      expect(await currentGroupId(tx, skuId)).toBe(newGroup.id);
+    });
+  });
+
+  it('removes a member from whatever group it is in when no group is given', async () => {
+    await inRollbackTx(async (tx) => {
+      const group = await seedGroup(tx, [{ isDeleted: false }]);
+      const skuId = await firstMemberId(tx, group.id);
+
+      await manager.removeSku(skuId, {}, tx);
+
+      expect(await currentGroupId(tx, skuId)).toBeNull();
     });
   });
 });
