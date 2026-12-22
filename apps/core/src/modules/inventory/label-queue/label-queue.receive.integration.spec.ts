@@ -9,7 +9,7 @@ import { inRollbackTx, seedHolder } from '../../fulfillment/services/__support__
 import { makeInboundService } from '../inbound/services/__fixtures__/inbound-harness';
 import { InventoryIdempotencyService } from '../core/services/inventory-idempotency.service';
 import { labelQueueLines } from './label-queue.schema';
-import { LabelQueueManager, lockLabelQueue } from './label-queue.manager';
+import { LabelQueueChangedError, LabelQueueManager, lockLabelQueue } from './label-queue.manager';
 import { LabelQueueReader } from './label-queue.reader';
 
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -176,6 +176,32 @@ describeIfDb('LabelQueueManager.receive (DB integration, rollback-only)', () => 
       expect(result).toEqual({ received: 0, lineIds: [] });
       expect(await receiveEvents(trx, warehouseId)).toEqual([]);
       expect(await keyRows(trx, `${key}:inbound`)).toEqual([]);
+    });
+  });
+
+  it('화면 매수가 하나라도 다르면 LABEL_QUEUE_CHANGED 이고 아무것도 입고하지 않는다', async () => {
+    await inRollbackTx(db, async (trx) => {
+      const warehouseId = await seedWarehouse(trx);
+      const skuA = await seedSku(trx);
+      const skuB = await seedSku(trx);
+      const lineA = await seedLine(trx, skuA, false, 3);
+      const lineB = await seedLine(trx, skuB, false, 2);
+
+      await expect(
+        manager.receive(
+          {
+            ids: [lineA, lineB],
+            warehouseId,
+            idempotencyKey: randomUUID(),
+            expected: [
+              { id: lineA, copies: 3 },
+              { id: lineB, copies: 5 },
+            ],
+          },
+          undefined,
+          trx,
+        ),
+      ).rejects.toBeInstanceOf(LabelQueueChangedError);
     });
   });
 

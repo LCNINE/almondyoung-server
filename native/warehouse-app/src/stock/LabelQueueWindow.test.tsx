@@ -126,6 +126,16 @@ function server(over: Partial<State> = {}) {
 
       if (error) throw error;
 
+      const seen = body.expected as { id: string; copies: number }[];
+      const changed = (body.ids as string[]).some((id) => {
+        const waiting = state.lines.find((l) => l.id === id && !l.received);
+
+        return seen.find((e) => e.id === id)?.copies !== waiting?.copies;
+      });
+
+      if (changed)
+        throw new ApiError(QUEUE_CHANGED, 409, 'LABEL_QUEUE_CHANGED');
+
       state.lines = state.lines.filter(
         (l) => !state.vanishOnReceive.includes(l.skuId)
       );
@@ -677,6 +687,7 @@ describe('바코드 인쇄대기 창', () => {
     expect(bodyOf(calls, '/inventory/label-queue/receive')[0]).toMatchObject({
       ids: ['q4'],
       warehouseId: 'w-1',
+      expected: [{ id: 'q4', copies: 2 }],
     });
     expect(bodyOf(calls, '/inventory/labels/skus')).toHaveLength(0);
   });
@@ -771,7 +782,9 @@ describe('바코드 인쇄대기 창', () => {
     expect(await within(box).findByRole('alert')).toHaveTextContent(
       QUEUE_CHANGED
     );
-    expect(bodyOf(calls, '/inventory/label-queue/receive')).toHaveLength(0);
+    expect(bodyOf(calls, '/inventory/label-queue/receive')).toEqual([
+      expect.objectContaining({ expected: [{ id: 'q4', copies: 2 }] }),
+    ]);
     expect(bodyOf(calls, '/inventory/labels/skus')).toHaveLength(0);
   });
 
@@ -1167,12 +1180,14 @@ describe('바코드 인쇄대기 창', () => {
       fireEvent.click(within(ask).getByRole('button', { name }));
 
       expect(await within(box).findByText(QUEUE_CHANGED)).toBeInTheDocument();
-      expect(bodyOf(calls, '/inventory/label-queue/receive')).toHaveLength(0);
       expect(bodyOf(calls, '/inventory/labels/skus')).toHaveLength(0);
+      await waitFor(() =>
+        expect(within(box).getByLabelText('펜슬 블루 매수')).toHaveValue('5')
+      );
     }
   );
 
-  it('입고 직전 고른 줄이 사라졌으면 입고하지 않는다', async () => {
+  it('입고 직전 고른 줄이 사라졌으면 서버가 거절하고 바뀐 목록을 보인다', async () => {
     const { box, calls, state } = await openQueue();
     pick(box, '블루');
     state.lines = state.lines.filter((l) => l.id !== 'q4');
@@ -1182,6 +1197,11 @@ describe('바코드 인쇄대기 창', () => {
     );
 
     expect(await within(box).findByText(QUEUE_CHANGED)).toBeInTheDocument();
-    expect(bodyOf(calls, '/inventory/label-queue/receive')).toHaveLength(0);
+    expect(bodyOf(calls, '/inventory/label-queue/receive')).toEqual([
+      expect.objectContaining({ expected: [{ id: 'q4', copies: 2 }] }),
+    ]);
+    await waitFor(() =>
+      expect(within(box).queryByLabelText('펜슬 블루 매수')).toBeNull()
+    );
   });
 });

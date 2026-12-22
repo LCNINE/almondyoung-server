@@ -34,6 +34,7 @@ import { useSkuLabelImages, useWarehouses } from '@/lib/services/inventory';
 import { printLabelImages } from '@/features/inventory/labels/lib/print-labels';
 import {
   LABEL_QUEUE_KEY,
+  queueChanged,
   rejectedForSure,
   useConsumeQueue,
   useDeleteQueueLines,
@@ -306,13 +307,18 @@ export function LabelQueuePage({
       say(`${count(res.deleted)}줄을 지웠어요`);
     });
 
-  const receiveLines = (toReceive: LabelQueueLine[]) => {
+  const receiveLines = async (toReceive: LabelQueueLine[]) => {
     if (!targetWarehouse) throw new Error('입고할 창고를 골라 주세요');
 
-    return receive.mutateAsync({
-      ids: toReceive.map((l) => l.id),
-      warehouseId: target,
-    });
+    try {
+      return await receive.mutateAsync({
+        ids: toReceive.map((l) => l.id),
+        warehouseId: target,
+        expected: toReceive.map((l) => ({ id: l.id, copies: l.copies })),
+      });
+    } catch (err) {
+      throw queueChanged(err) ? new Error(QUEUE_CHANGED) : err;
+    }
   };
 
   const printItems = async (all: PrintItem[]): Promise<PrintOutcome> => {
@@ -458,7 +464,7 @@ export function LabelQueuePage({
       want.set(line.skuId, (want.get(line.skuId) ?? 0) + line.copies);
 
     void guard(async () => {
-      if (!toReceive.length || !(await sameAsShown(held))) return;
+      if (!toReceive.length) return;
 
       const res = await receiveLines(toReceive);
       const fresh = await queue.refetch();
@@ -527,7 +533,7 @@ export function LabelQueuePage({
     if (stale) return;
 
     return guard(async () => {
-      if (!(await sameAsShown(unreceived))) return;
+      if (!unreceived.length) return;
 
       const ids = unreceived.map((l) => l.id);
       const res = await receiveLines(unreceived);

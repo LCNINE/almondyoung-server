@@ -285,7 +285,11 @@ export function LabelQueueWindow({
   const receiveLines = async (toReceive: LabelQueueLine[]) => {
     if (!target) throw new StockError('입고할 창고를 골라 주세요');
 
-    const body = { ids: toReceive.map((l) => l.id), warehouseId: target };
+    const body = {
+      ids: toReceive.map((l) => l.id),
+      warehouseId: target,
+      expected: toReceive.map((l) => ({ id: l.id, copies: l.copies })),
+    };
 
     try {
       const res = await receive.mutateAsync({
@@ -304,6 +308,11 @@ export function LabelQueueWindow({
     } catch (err) {
       if (err instanceof ApiError && err.outcome === 'rejected')
         retry.done(body);
+
+      if (err instanceof ApiError && err.code === 'LABEL_QUEUE_CHANGED') {
+        void refetch();
+        throw new StockError(QUEUE_CHANGED);
+      }
 
       throw err;
     }
@@ -437,7 +446,7 @@ export function LabelQueueWindow({
       want.set(line.skuId, (want.get(line.skuId) ?? 0) + line.copies);
 
     void guard(async () => {
-      if (!toReceive.length || !(await sameAsShown(held))) return;
+      if (!toReceive.length) return;
 
       const res = await receiveLines(toReceive);
       const fresh = await queue.refetch();
@@ -513,7 +522,7 @@ export function LabelQueueWindow({
 
   const receiveOnly = () =>
     guard(async () => {
-      if (!(await sameAsShown(unreceived))) return;
+      if (!unreceived.length) return;
 
       const ids = unreceived.map((l) => l.id);
       const res = await receiveLines(unreceived);

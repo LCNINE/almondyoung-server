@@ -95,6 +95,7 @@ it.each([
   [404, undefined, true],
   [409, 'DEADLOCK_RETRY', true],
   [409, 'STOCK_ALLOCATION_BUSY', true],
+  [409, 'LABEL_QUEUE_CHANGED', true],
   [409, 'OPERATION_IN_PROGRESS', false],
   [409, 'OPERATION_PAYLOAD_MISMATCH', false],
   [409, undefined, false],
@@ -112,6 +113,35 @@ it.each([
       })
     )
   ).toBe(rejected);
+});
+
+it('sends the copies seen sorted by id and keys a different seen copies apart', async () => {
+  api.receive.mockRejectedValue(
+    new CustomError({ message: '네트워크', statusCode: 500 })
+  );
+  const hook = receiveHook();
+  const send = (copies: number) =>
+    act(async () => {
+      await hook.current
+        .mutateAsync({
+          ids: [B, A],
+          warehouseId: 'w1',
+          expected: [
+            { id: B, copies: 2 },
+            { id: A, copies },
+          ],
+        })
+        .catch(() => undefined);
+    });
+
+  await send(3);
+  await send(4);
+
+  expect(api.receive.mock.calls[0][0].expected).toEqual([
+    { id: A.toLowerCase(), copies: 3 },
+    { id: B.toLowerCase(), copies: 2 },
+  ]);
+  expect(keys()[0]).not.toBe(keys()[1]);
 });
 
 it('does not treat a plain network error as rejected', () => {

@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { InjectTypedDb, DbService } from '@app/db';
-import { BadRequestError, NotFoundError } from '@app/shared';
+import { BadRequestError, ConflictError, NotFoundError } from '@app/shared';
 import { LABEL_MAX_COPIES } from '@packages/domain-types';
 import { wmsTables, wmsSchema, DbTx } from '../schema/inventory.schema';
 import { InboundService } from '../inbound/services/inbound.service';
@@ -22,11 +22,46 @@ export interface LabelQueueConsumeItem {
   copies: number;
 }
 
+export interface LabelQueueExpectedLine {
+  id: string;
+  copies: number;
+}
+
 export interface LabelQueueReceiveInput {
   ids: string[];
   warehouseId: string;
   idempotencyKey: string;
   contractVersion?: number;
+  expected?: LabelQueueExpectedLine[];
+}
+
+export const LABEL_QUEUE_CHANGED_MESSAGE = '인쇄대기 매수가 바뀌었어요. 목록을 다시 확인해 주세요';
+
+export class LabelQueueChangedError extends ConflictError {
+  constructor() {
+    super(LABEL_QUEUE_CHANGED_MESSAGE);
+  }
+
+  getErrorCode(): string {
+    return 'LABEL_QUEUE_CHANGED';
+  }
+}
+
+export function assertExpectedLines(
+  pending: LabelQueueExpectedLine[],
+  ids: string[],
+  expected: LabelQueueExpectedLine[] | undefined,
+): void {
+  if (!expected) return;
+
+  const seen = new Map(expected.map((line) => [line.id.toLowerCase(), line.copies]));
+  const changed = ids.some((id) => {
+    const line = pending.find((row) => row.id === id);
+
+    return !line || seen.get(id) !== line.copies;
+  });
+
+  if (changed) throw new LabelQueueChangedError();
 }
 
 export const LABEL_QUEUE_RECEIVE_MEMO = '인쇄대기에서 입고';
@@ -180,7 +215,9 @@ export class LabelQueueManager {
       return this.idempotency.withIdempotency(
         warehouseEndpoint('label-queue.receive', input),
         input.idempotencyKey,
-        { warehouseId: input.warehouseId.toLowerCase(), ids },
+        input.expected
+          ? { warehouseId: input.warehouseId.toLowerCase(), ids, expected: normalizeExpected(input.expected) }
+          : { warehouseId: input.warehouseId.toLowerCase(), ids },
         (inner) => this.receiveLines(inner, ids, input, actorId),
         trx,
       );
@@ -209,6 +246,7 @@ export class LabelQueueManager {
       .where(and(inArray(labelQueueLines.id, ids), eq(labelQueueLines.received, false)))
       .orderBy(labelQueueLines.id)
       .for('update');
+    assertExpectedLines(pending, ids, input.expected);
     if (pending.length === 0) return { received: 0, lineIds: [] };
 
     await this.inbound.simpleInbound(
@@ -245,4 +283,10 @@ export class LabelQueueManager {
 
     return { received: pending.length, lineIds };
   }
+}
+
+function normalizeExpected(expected: LabelQueueExpectedLine[]): LabelQueueExpectedLine[] {
+  return expected
+    .map((line) => ({ id: line.id.toLowerCase(), copies: line.copies }))
+    .sort((a, b) => a.id.localeCompare(b.id));
 }
