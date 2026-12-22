@@ -50,11 +50,13 @@ jest.mock('sonner', () => ({
 
 let mockAllowed = true;
 let mockCanRead = true;
+let mockPermissionLoading = false;
 
 jest.mock('@/hooks/use-permission', () => ({
   usePermissionCheck: () => ({
     canRun: () => mockAllowed,
     can: () => mockCanRead,
+    isPermissionLoading: mockPermissionLoading,
   }),
 }));
 
@@ -159,6 +161,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockAllowed = true;
   mockCanRead = true;
+  mockPermissionLoading = false;
   window.localStorage.clear();
   load.mockResolvedValue({ data: rows, total: 4 });
   cancel.mockResolvedValue(undefined);
@@ -530,5 +533,84 @@ describe('선택 취소', () => {
     expect(screen.queryByText('핑크')).toBeNull();
     expect(screen.queryByText('2건을 취소할까요? 반대 기록이 남아요')).toBeNull();
     expect(screen.getByText('재고를 볼 권한이 없어요')).toBeTruthy();
+  });
+
+  it('옛 목록을 보이는 동안에는 쪽을 옮기지 않는다', async () => {
+    const next = later<{ data: StockEventRowDto[]; total: number }>();
+
+    load.mockResolvedValue({ data: rows, total: 200 });
+    open();
+
+    await screen.findByText('핑크');
+    load.mockReturnValueOnce(next.promise);
+    await userEvent.type(screen.getByLabelText('상품명'), '필튜브{Enter}');
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+    await press('다음 쪽');
+
+    expect(load.mock.calls.map(([query]) => query.page)).toEqual([1, 1]);
+
+    await act(async () => next.resolve({ data: rows, total: 3 }));
+  });
+
+  it('다시 읽는 동안 모두 선택을 눌러도 고른 것이 그대로다', async () => {
+    const next = later<{ data: StockEventRowDto[]; total: number }>();
+
+    open();
+
+    await screen.findByText('핑크');
+    await userEvent.click(checks()[0]);
+    load.mockReturnValueOnce(next.promise);
+    act(() => {
+      void client.invalidateQueries({ queryKey: inventoryQueryKeys.stocks });
+    });
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+
+    const all = screen.getByRole<HTMLButtonElement>('checkbox', {
+      name: '모두 선택',
+    });
+
+    expect(all.disabled).toBe(true);
+    fireEvent.click(all);
+
+    await act(async () => next.resolve({ data: rows, total: 4 }));
+    await screen.findByText('핑크');
+    expect(checks()[0].getAttribute('aria-checked')).toBe('true');
+    expect(cancelButton().disabled).toBe(false);
+  });
+
+  it('읽기 권한이 사라지면 검색을 보내지 않는다', async () => {
+    const view = open();
+
+    await screen.findByText('핑크');
+    mockCanRead = false;
+    view.rerender(ui());
+    fireEvent.submit(screen.getByLabelText('상품명').closest('form') ?? document.body);
+
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: '검색' }).disabled).toBe(true);
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it('읽기 권한이 사라지면 결과 창의 이름도 거둔다', async () => {
+    cancel.mockRejectedValueOnce(refused(503, 'UNAVAILABLE', 'down'));
+
+    const view = open();
+
+    await pickTwo();
+    await press('선택 취소');
+    await press('취소하기');
+    await resultOf('1건 완료');
+    mockCanRead = false;
+    view.rerender(ui());
+
+    expect(screen.queryByText(/필튜브 · 핑크/)).toBeNull();
+  });
+
+  it('권한을 확인하지 못한 동안에는 거절과 다른 문구를 보인다', () => {
+    mockCanRead = false;
+    mockPermissionLoading = true;
+    open();
+
+    expect(screen.getByText('권한을 아직 확인하지 못했어요')).toBeTruthy();
+    expect(screen.queryByText('재고를 볼 권한이 없어요')).toBeNull();
   });
 });

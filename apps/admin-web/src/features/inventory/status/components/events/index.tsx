@@ -72,7 +72,7 @@ export function StockEvents() {
   const { warehouses, warehouseId } = useStockWarehouse(
     params.get('warehouseId')
   );
-  const { canRun, can } = usePermissionCheck();
+  const { canRun, can, isPermissionLoading } = usePermissionCheck();
   const canRead = can(['inventory.stock.read']);
   const [today] = useState(kstToday);
   const [draft, setDraft] = useState<Draft>({
@@ -123,7 +123,7 @@ export function StockEvents() {
     setDraft((prev) => ({ ...prev, ...change }));
 
   const search = () => {
-    if (save.busy) return;
+    if (save.busy || !canRead) return;
 
     const from = draft.from ?? '';
     const to = draft.to ?? '';
@@ -153,7 +153,7 @@ export function StockEvents() {
   };
 
   const goPage = (next: number) => {
-    if (save.busy) return;
+    if (locked) return;
 
     setPicked(new Set());
     setPage(next);
@@ -306,7 +306,7 @@ export function StockEvents() {
             <button
               type="submit"
               className={cn(LIST_BUTTON_PRIMARY, 'h-7')}
-              disabled={save.busy}
+              disabled={save.busy || !canRead}
             >
               검색
             </button>
@@ -352,7 +352,9 @@ export function StockEvents() {
         )}
         {!canRead && (
           <p className="py-[50px] text-center text-[13px]">
-            재고를 볼 권한이 없어요
+            {isPermissionLoading
+              ? '권한을 아직 확인하지 못했어요'
+              : '재고를 볼 권한이 없어요'}
           </p>
         )}
         {canRead && warehouses.isSuccess && !warehouseId && (
@@ -372,7 +374,10 @@ export function StockEvents() {
             emptyMessage="조건에 맞는 기록이 없어요"
             selectable
             selectedRowKeys={picked}
-            onSelectedRowKeysChange={setPicked}
+            onSelectedRowKeysChange={(keys) => {
+              if (!locked) setPicked(keys);
+            }}
+            selectAllDisabled={locked}
             isRowSelectable={(row) => isCancellable(row) && !locked}
           />
         )}
@@ -429,7 +434,7 @@ export function StockEvents() {
           )}
         </ListDialog>
       )}
-      {result && (
+      {result && canRead && (
         <BatchResultDialog
           title="선택 취소"
           doneText={doneText(result, '건')}

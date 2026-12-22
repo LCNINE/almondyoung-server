@@ -6,10 +6,12 @@ import { useCan } from '@/hooks/use-permission';
 import { useOperatorNames } from './operation-operator';
 
 jest.mock('@/hooks/use-permission', () => ({ useCan: jest.fn() }));
+const mockUsers = {
+  data: { data: [{ id: 'u-1', username: '박직원', loginId: 'park' }] },
+};
+
 jest.mock('@/lib/services/users/queries', () => ({
-  useAdminUsersByIds: () => ({
-    data: { data: [{ id: 'u-1', username: '박직원', loginId: 'park' }] },
-  }),
+  useAdminUsersByIds: () => mockUsers,
 }));
 
 const can = jest.mocked(useCan);
