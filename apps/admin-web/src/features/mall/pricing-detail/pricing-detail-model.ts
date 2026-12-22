@@ -72,17 +72,30 @@ export type PriceTargetVariant = {
   optionValueIds: string[];
 };
 
+export function toPriceTargets(
+  variants: Array<{ id: string; status: string | null; optionValues: Array<{ id: string }> }>,
+): PriceTargetVariant[] {
+  return variants
+    .filter((variant) => variant.status === 'active')
+    .map((variant) => ({ id: variant.id, optionValueIds: variant.optionValues.map((value) => value.id) }));
+}
+
 export function countVariantsWithoutBasePrice(
-  baseRules: PricingRuleInput[],
+  baseRules: Array<{ scopeType: PricingRuleInput['scopeType']; scopeTargetIds?: string[] | null }>,
   variants: PriceTargetVariant[],
 ): number {
   return variants.filter(
     (variant) =>
       !baseRules.some((rule) => {
-        if (rule.scopeType === 'all_variants') return true;
+        if (rule.scopeType === 'all_variants') {
+          return true;
+        }
 
         const targets = rule.scopeTargetIds ?? [];
-        if (rule.scopeType === 'variants') return targets.includes(variant.id);
+
+        if (rule.scopeType === 'variants') {
+          return targets.includes(variant.id);
+        }
 
         return variant.optionValueIds.some((id) => targets.includes(id));
       }),

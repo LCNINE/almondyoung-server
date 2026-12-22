@@ -33,12 +33,17 @@ import { ShellLink } from '@/components/layout/tenant-shell/shell-link';
 import { useProductDetailSuspense } from '@/lib/services/products/use-product-detail';
 import {
   formatVersionLifecycleError,
+  getPublishGapLabel,
   getPublishGaps,
+  isPublishBlocked,
   getVersionLifecycleActions,
-  PUBLISH_GAP_LABELS,
   getVersionLifecycleDeleteSuccessHref,
   type VersionLifecycleError,
 } from './version-lifecycle-actions-model';
+import {
+  countVariantsWithoutBasePrice,
+  toPriceTargets,
+} from '@/features/mall/pricing-detail/pricing-detail-model';
 
 type Props = {
   masterId: string;
@@ -59,14 +64,19 @@ export function VersionLifecycleActions({ masterId, versionId }: Props) {
   const showPublish = actions.canPublish && canRun(usePublishProductVersion);
   const showDeleteDraft =
     actions.canDeleteDraft && canRun(useDeleteDraftProductVersion);
-  // 발행 전 «빠진 것» — 막지는 않고 한 번 확인받는다. 규칙을 못 읽었으면 «확인 못 함»으로 보인다.
+  // 발행 전 «빠진 것» — 한 번 보여 준다. 규칙을 못 읽었으면 «확인 못 함»으로 보인다.
   const pricingRules = useVersionPricingRules(showPublish ? (data.versionId ?? '') : '');
   const publishGaps = getPublishGaps({
     basePriceRuleCount: pricingRules.isSuccess
       ? pricingRules.data.basePriceRules.length
       : null,
+    unpricedVariantCount:
+      data.status === 'draft' && pricingRules.isSuccess
+        ? countVariantsWithoutBasePrice(pricingRules.data.basePriceRules, toPriceTargets(data.variantsInline ?? []))
+        : 0,
     images: data.images,
   });
+  const publishBlocked = isPublishBlocked(data.status, publishGaps);
 
   // 세션 API 는 소유자 스코프라 남의 세션은 404/403 이다. 링크를 무조건 걸어놓고
   // 눌렀을 때 404 로 보내는 것보다, 조회해 보고 없으면 링크를 안 거는 편이 정직하다.
@@ -200,12 +210,14 @@ export function VersionLifecycleActions({ masterId, versionId }: Props) {
               </Button>
               <AlertDialogContent>
                 <AlertDialogHeader>
-                  <AlertDialogTitle>빠진 것이 있습니다. 그래도 발행할까요?</AlertDialogTitle>
+                  <AlertDialogTitle>
+                    {publishBlocked ? '아직 발행할 수 없어요' : '빠진 것이 있습니다. 그래도 발행할까요?'}
+                  </AlertDialogTitle>
                   <AlertDialogDescription asChild>
                     <div className="flex flex-col gap-2">
                       <ul className="flex list-disc flex-col gap-1 pl-4">
                         {publishGaps.map((gap) => (
-                          <li key={gap}>{PUBLISH_GAP_LABELS[gap]}</li>
+                          <li key={gap}>{getPublishGapLabel(gap, data.status)}</li>
                         ))}
                       </ul>
                       {publishGaps.some((gap) => gap !== 'image') && data.versionId && (
@@ -220,17 +232,21 @@ export function VersionLifecycleActions({ masterId, versionId }: Props) {
                   </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
-                  <AlertDialogCancel disabled={publish.isPending}>취소</AlertDialogCancel>
-                  <AlertDialogAction
-                    disabled={publish.isPending}
-                    onClick={(event) => {
-                      event.preventDefault();
-                      handlePublish();
-                    }}
-                  >
-                    {publish.isPending && <Spinner size="sm" />}
-                    그래도 발행
-                  </AlertDialogAction>
+                  <AlertDialogCancel disabled={publish.isPending}>
+                    {publishBlocked ? '닫기' : '취소'}
+                  </AlertDialogCancel>
+                  {!publishBlocked && (
+                    <AlertDialogAction
+                      disabled={publish.isPending}
+                      onClick={(event) => {
+                        event.preventDefault();
+                        handlePublish();
+                      }}
+                    >
+                      {publish.isPending && <Spinner size="sm" />}
+                      그래도 발행
+                    </AlertDialogAction>
+                  )}
                 </AlertDialogFooter>
               </AlertDialogContent>
             </AlertDialog>

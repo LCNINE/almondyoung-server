@@ -43,6 +43,7 @@ import {
   type RejectedQuantityDiscountSave,
   toPricingVariantsFromMaster,
   toPricingVariantsFromVersion,
+  toPriceTargets,
 } from '../pricing-detail-model';
 
 interface Props {
@@ -70,10 +71,11 @@ export default function PricingDetailTemplate({ masterId }: Props) {
 
   const selectedVersion = flatVersions.find((v) => v.id === selectedVersionId) ?? null;
   const isReadonly = selectedVersion?.status !== 'draft';
-  const { data: selectedVersionDetail, isLoading: versionDetailLoading } = useVersionDetail(
-    masterId,
-    selectedVersionId
-  );
+  const {
+    data: selectedVersionDetail,
+    isLoading: versionDetailLoading,
+    isError: versionDetailFailed,
+  } = useVersionDetail(masterId, selectedVersionId);
   const masterPricingVariants = useMemo(
     () => toPricingVariantsFromMaster(variantsRes?.data ?? []),
     [variantsRes?.data]
@@ -91,13 +93,13 @@ export default function PricingDetailTemplate({ masterId }: Props) {
       }),
     [masterPricingVariants, selectedVersionId, versionPricingVariants]
   );
-  const priceTargets = useMemo(
-    () =>
-      (selectedVersionDetail?.variants ?? [])
-        .filter((v) => v.status !== 'inactive')
-        .map((v) => ({ id: v.id, optionValueIds: (v.optionValues ?? []).map((o) => o.id) })),
-    [selectedVersionDetail?.variants],
-  );
+  const priceTargets = useMemo(() => {
+    if (selectedVersionDetail) {
+      return toPriceTargets(selectedVersionDetail.variants ?? []);
+    }
+
+    return versionDetailFailed ? 'error' : 'loading';
+  }, [selectedVersionDetail, versionDetailFailed]);
   const variantsLoading = selectedVersionId ? versionDetailLoading : masterVariantsLoading;
 
   const setVersionId = useCallback(

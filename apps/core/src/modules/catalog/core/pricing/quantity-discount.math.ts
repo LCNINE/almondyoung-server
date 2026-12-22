@@ -175,6 +175,10 @@ export function validateQuantityDiscount(
   }
 
   for (const v of variants) {
+    if (v.basePrice === 0) {
+      continue;
+    }
+
     const overridden = v.combination !== undefined && overrides.some((o) => o.combination === v.combination);
     const tiers = sortTiers(tiersForCombination(input, v.combination));
     tiers.forEach((t, tierIndex) => {

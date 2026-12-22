@@ -2,7 +2,10 @@ import {
   formatVersionLifecycleError,
   getVersionLifecycleActions,
   getVersionLifecycleDeleteSuccessHref,
+  getPublishGapLabel,
   getPublishGaps,
+  PUBLISH_GAP_LABELS,
+  isPublishBlocked,
 } from './version-lifecycle-actions-model';
 
 describe('version lifecycle actions model', () => {
@@ -158,5 +161,31 @@ describe('getPublishGaps — 발행은 막지 않고, 빠진 것을 발행 전�
     expect(getPublishGaps({ basePriceRuleCount: null, images: [image] })).toEqual([
       'price-unknown',
     ]);
+  });
+});
+
+describe('판매가가 빠진 draft 와 되돌리기', () => {
+  const images = [{ isPrimary: true }];
+
+  it('draft 는 발행할 수 없고, 판매가를 먼저 정하라고 알린다', () => {
+    const gaps = getPublishGaps({ basePriceRuleCount: 0, images });
+
+    expect(isPublishBlocked('draft', gaps)).toBe(true);
+    expect(getPublishGapLabel('price', 'draft')).toBe('판매가를 정해야 판매를 시작할 수 있어요.');
+  });
+
+  it('일부 옵션만 판매가가 없는 draft 도 판매가 빠짐이다', () => {
+    expect(getPublishGaps({ basePriceRuleCount: 1, unpricedVariantCount: 1, images })).toEqual(['price']);
+  });
+
+  it('이전 버전 되돌리기는 지금 문구로 그대로 발행할 수 있다', () => {
+    const gaps = getPublishGaps({ basePriceRuleCount: 0, images });
+
+    expect(isPublishBlocked('inactive', gaps)).toBe(false);
+    expect(getPublishGapLabel('price', 'inactive')).toBe(PUBLISH_GAP_LABELS.price);
+  });
+
+  it('draft 라도 이미지만 빠지면 발행할 수 있다', () => {
+    expect(isPublishBlocked('draft', getPublishGaps({ basePriceRuleCount: 1, images: [] }))).toBe(false);
   });
 });

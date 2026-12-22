@@ -923,14 +923,14 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
 });
 
 describe('ProductVersionsService copy mappings', () => {
-  function makeService(ambientTx?: object) {
+  function makeService() {
     const productPublisher = {
       publishEvent: jest.fn().mockResolvedValue(undefined),
       enqueue: jest.fn().mockResolvedValue(undefined),
     };
 
     return new ProductVersionsService(
-      { run: (fn: any, t?: any) => (t ? fn(t) : fn(ambientTx)) } as any,
+      { run: (fn: any, t?: any) => (t ? fn(t) : fn(undefined)) } as any,
       productPublisher as any,
       {} as any,
       {} as any,
@@ -1011,7 +1011,7 @@ describe('ProductVersionsService copy mappings', () => {
 });
 
 describe('ProductVersionsService productCode publish validation', () => {
-  function makeService(ambientTx?: object) {
+  function makeService() {
     return new ProductVersionsService(
       {} as any,
       { publishEvent: jest.fn(), enqueue: jest.fn() } as any,
@@ -1139,14 +1139,14 @@ describe('ProductVersionsService deleteDraftVersion purchase constraint cleanup'
     purchaseConstraintId: string;
   };
 
-  function makeService(ambientTx?: object) {
+  function makeService() {
     const productPublisher = {
       publishEvent: jest.fn().mockResolvedValue(undefined),
       enqueue: jest.fn().mockResolvedValue(undefined),
     };
 
     return new ProductVersionsService(
-      { run: (fn: any, t?: any) => (t ? fn(t) : fn(ambientTx)) } as any,
+      { run: (fn: any, t?: any) => (t ? fn(t) : fn(undefined)) } as any,
       productPublisher as any,
       {} as any,
       {} as any,

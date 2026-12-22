@@ -172,9 +172,8 @@ export class PricingService {
 
   async deleteVersionRules(versionId: string, tx?: DbTransaction): Promise<void> {
     return this.dbService.run(async (trx) => {
-      // draft 상태 검증
       const [version] = await trx
-        .select({ status: productMasterVersions.status })
+        .select({ masterId: productMasterVersions.masterId })
         .from(productMasterVersions)
         .where(eq(productMasterVersions.id, versionId))
         .limit(1);
@@ -183,7 +182,14 @@ export class PricingService {
         throw new NotFoundException(`Version ${versionId} not found`);
       }
 
-      if (version.status !== 'draft') {
+      await lockProductMasters(trx, [version.masterId]);
+      const [locked] = await trx
+        .select({ status: productMasterVersions.status })
+        .from(productMasterVersions)
+        .where(eq(productMasterVersions.id, versionId))
+        .limit(1);
+
+      if (locked?.status !== 'draft') {
         throw new BadRequestException('Only draft versions can be modified');
       }
 

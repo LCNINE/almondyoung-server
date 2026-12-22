@@ -15,6 +15,7 @@ describe('admin preview matches the server calculation', () => {
     { basePrice: 15900, membershipPrice: 15900 },
     { basePrice: 9990, membershipPrice: 9000 },
     { basePrice: 1230, membershipPrice: 1110 },
+    { basePrice: 0, membershipPrice: 9000 },
   ];
   const tierSets = [
     [{ minQuantity: 3, regularRateBp: 500, membershipRateBp: 1000 }],

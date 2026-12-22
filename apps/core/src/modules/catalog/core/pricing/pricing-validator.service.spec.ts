@@ -1,7 +1,11 @@
+import { Test } from '@nestjs/testing';
+import { DbService } from '@app/db';
 import { BadRequestError } from '@app/shared';
 import { PricingValidatorService } from './pricing-validator.service';
 import { PricingCalculatorService } from './pricing-calculator.service';
 import { pricingRules, productOptionValues, variantOptionValues } from '../../schema/catalog.schema';
+import { DbTransaction } from '../../catalog.types';
+import { QuantityDiscountReader } from './quantity-discount.reader';
 import { pricingRulesSetSchema } from './dto';
 
 // 라이브 데이터의 지배적 형태: order=1 base 룰이 all_variants 가 아니라 variants 로 variant 를 콕 집는다.
@@ -51,7 +55,7 @@ describe('pricingRulesSetSchema', () => {
 const VARIANT_A = '11111111-1111-4111-8111-111111111111';
 const VARIANT_B = '22222222-2222-4222-8222-222222222222';
 
-function makeService({
+async function makeService({
   variantIds,
   inactiveVariantIds = [],
   optionValueIdsPerVariant = [],
@@ -87,14 +91,22 @@ function makeService({
   const dbService = { run: jest.fn((fn: (trx: unknown) => unknown) => fn(tx)) };
 
   // 스코프 판정은 실제 계산기 로직을 쓴다 — 검증과 계산이 갈라지지 않는지가 이 테스트의 요점.
-  const calculator = new PricingCalculatorService(dbService as never, { findForVersion: async () => null } as never);
+  const moduleRef = await Test.createTestingModule({
+    providers: [
+      PricingValidatorService,
+      PricingCalculatorService,
+      { provide: DbService, useValue: dbService },
+      { provide: QuantityDiscountReader, useValue: { findForVersion: async () => null } },
+      { provide: 'TEST_TX', useValue: tx },
+    ],
+  }).compile();
 
-  return { service: new PricingValidatorService(dbService as never, calculator), tx: tx as never };
+  return { service: moduleRef.get(PricingValidatorService), tx: moduleRef.get<DbTransaction>('TEST_TX') };
 }
 
 describe('PricingValidatorService.validateRuleSet', () => {
   it('accepts rules that leave a variant without a base price', async () => {
-    const { service } = makeService({ variantIds: [VARIANT_A, VARIANT_B] });
+    const { service } = await makeService({ variantIds: [VARIANT_A, VARIANT_B] });
 
     await expect(service.validateRuleSet('master-1', 'version-1', realWorldRules)).resolves.toBeDefined();
     await expect(
@@ -108,7 +120,7 @@ describe('PricingValidatorService.validateRuleSet', () => {
     const GHOST = '99999999-9999-4999-8999-999999999999';
 
     it('유령만 걸러내고 살아있는 타깃은 남긴다', async () => {
-      const { service } = makeService({ variantIds: [VARIANT_A] });
+      const { service } = await makeService({ variantIds: [VARIANT_A] });
       const rules = {
         ...realWorldRules,
         basePriceRules: [{ ...realWorldRules.basePriceRules[0], scopeTargetIds: [VARIANT_A, GHOST] }],
@@ -119,7 +131,7 @@ describe('PricingValidatorService.validateRuleSet', () => {
     });
 
     it('유령만 가리키던 룰은 통째로 빠진다', async () => {
-      const { service } = makeService({ variantIds: [VARIANT_A] });
+      const { service } = await makeService({ variantIds: [VARIANT_A] });
       const rules = {
         ...realWorldRules,
         basePriceRules: [{ ...realWorldRules.basePriceRules[0], scopeTargetIds: [GHOST] }],
@@ -138,7 +150,16 @@ describe('PricingValidatorService.assertPublishablePrices', () => {
   const withOptionRule = { ...variantsRule, scopeType: 'with_option', scopeTargetIds: [OPTION_VALUE] };
 
   it('rejects publishing when an active variant has no base price rule', async () => {
-    const { service, tx } = makeService({ variantIds: [VARIANT_A, VARIANT_B], savedRules: [variantsRule] });
+    const { service, tx } = await makeService({ variantIds: [VARIANT_A, VARIANT_B], savedRules: [variantsRule] });
+
+    const result = service.assertPublishablePrices('version-1', tx);
+
+    await expect(result).rejects.toThrow(BadRequestError);
+    await expect(result).rejects.toThrow('판매가가 없는 옵션이 1개 있습니다');
+  });
+
+  it('rejects publishing when no base price rule was saved', async () => {
+    const { service, tx } = await makeService({ variantIds: [VARIANT_A], savedRules: [] });
 
     const result = service.assertPublishablePrices('version-1', tx);
 
@@ -147,7 +168,7 @@ describe('PricingValidatorService.assertPublishablePrices', () => {
   });
 
   it('ignores inactive variants when checking prices', async () => {
-    const { service, tx } = makeService({
+    const { service, tx } = await makeService({
       variantIds: [VARIANT_A, VARIANT_B],
       inactiveVariantIds: [VARIANT_B],
       savedRules: [variantsRule],
@@ -157,14 +178,14 @@ describe('PricingValidatorService.assertPublishablePrices', () => {
   });
 
   it('all_variants 룰은 variant 가 몇 개든 덮는다', async () => {
-    const { service, tx } = makeService({ variantIds: [VARIANT_A, VARIANT_B], savedRules: [allVariantsRule] });
+    const { service, tx } = await makeService({ variantIds: [VARIANT_A, VARIANT_B], savedRules: [allVariantsRule] });
 
     await expect(service.assertPublishablePrices('version-1', tx)).resolves.toBeUndefined();
   });
 
   // 라이브에 base_price with_option 룰이 5개 있다. 이 경로가 커버리지 계산에 반영돼야 한다.
   it('with_option 룰이 가리키는 옵션값을 variant 들이 가지면 커버된 것으로 본다', async () => {
-    const { service, tx } = makeService({
+    const { service, tx } = await makeService({
       variantIds: [VARIANT_A, VARIANT_B],
       optionValueIdsPerVariant: [OPTION_VALUE],
       savedRules: [withOptionRule],
@@ -174,7 +195,7 @@ describe('PricingValidatorService.assertPublishablePrices', () => {
   });
 
   it('with_option 룰의 옵션값을 가진 variant 가 없으면 거절한다', async () => {
-    const { service, tx } = makeService({ variantIds: [VARIANT_A, VARIANT_B], savedRules: [withOptionRule] });
+    const { service, tx } = await makeService({ variantIds: [VARIANT_A, VARIANT_B], savedRules: [withOptionRule] });
 
     await expect(service.assertPublishablePrices('version-1', tx)).rejects.toThrow('판매가가 없는 옵션이 2개 있습니다');
   });
