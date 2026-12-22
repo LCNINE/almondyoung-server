@@ -343,9 +343,8 @@ export default function CheckoutTemplate({
       goToWalletWeb(`/pay/${intentId}?region=${countryCode}`)
     } catch (err) {
       console.error("결제 처리 실패:", err)
-      setError(
-        err instanceof Error ? err.message : tProcess("toasts.unknownError")
-      )
+      // 서버 액션 오류 문구는 배포 환경에서 영어 안내로 바뀌어 오므로 화면에 그대로 쓰지 않는다
+      setError(tProcess("toasts.paymentInitFailed"))
       setLoading(false)
     }
   }

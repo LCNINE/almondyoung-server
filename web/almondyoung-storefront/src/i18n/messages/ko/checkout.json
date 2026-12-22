@@ -302,7 +302,7 @@
       "selectMemo": "배송 메모를 선택해주세요.",
       "enterEntrancePw": "공동현관 비밀번호를 입력해주세요.",
       "noItems": "결제할 상품이 없습니다. 장바구니로 돌아가 상품을 선택해주세요.",
-      "paymentInitFailed": "결제 세션 초기화에 실패했습니다.",
+      "paymentInitFailed": "결제를 시작하지 못했습니다. 잠시 후 다시 시도해 주세요.",
       "unknownError": "알 수 없는 오류",
       "enterCustomMemo": "배송 요청사항을 입력해주세요."
     },
