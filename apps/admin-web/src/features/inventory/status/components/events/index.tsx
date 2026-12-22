@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
 import { Container } from '@/components/admin-ui-experimental/common/container/container';
@@ -35,6 +36,7 @@ import {
   kstToday,
   occurredText,
   rangeError,
+  receiptHref,
   transitionLabel,
   typeLabel,
 } from '../../utils/event-row';
@@ -279,7 +281,30 @@ export function StockEvents() {
       render: (_, row) =>
         row.isReversal ? '-' : operatorName(row.actorId) || '-',
     },
-    { key: 'reason', label: '메모', render: (_, row) => eventMemo(row) },
+    {
+      key: 'reason',
+      label: '메모',
+      render: (_, row) => {
+        const href = receiptHref(row, warehouseId);
+
+        if (!href) return eventMemo(row);
+
+        return (
+          <>
+            <span className="text-[12px] text-[#6b7280]">
+              입고 화면에서 취소해요
+            </span>
+            <br />
+            <Link
+              href={href}
+              className="text-[13px] font-semibold text-[#1c84c6] underline"
+            >
+              입고 관리에서 열기 ›
+            </Link>
+          </>
+        );
+      },
+    },
   ];
 
   return (
@@ -394,6 +419,10 @@ export function StockEvents() {
             }}
             selectAllDisabled={locked}
             isRowSelectable={(row) => isCancellable(row) && !locked}
+            unselectableLabel={(row) =>
+              row.receiptId ? '선택할 수 없음' : undefined
+            }
+            getRowClassName={(row) => (row.receiptId ? 'bg-[#f9fafb]' : '')}
           />
         )}
 

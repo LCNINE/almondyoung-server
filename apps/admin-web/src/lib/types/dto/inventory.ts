@@ -1001,6 +1001,8 @@ export type StockEventRowDto = {
   actorId: string | null;
   cancelled: boolean;
   isReversal: boolean;
+  receiptId: string | null;
+  lineId: string | null;
 };
 
 export interface StockEventsResponseDto {

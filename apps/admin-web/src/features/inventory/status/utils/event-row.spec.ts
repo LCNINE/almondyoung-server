@@ -6,6 +6,7 @@ import {
   isCancellable,
   kstToday,
   rangeError,
+  receiptHref,
   transitionLabel,
 } from './event-row';
 
@@ -26,6 +27,8 @@ const row = (over: Partial<StockEventRowDto> = {}): StockEventRowDto => ({
   actorId: null,
   cancelled: false,
   isReversal: false,
+  receiptId: null,
+  lineId: null,
   ...over,
 });
 
@@ -163,5 +166,33 @@ describe('cancelReason', () => {
     expect(cancelReason(refused(503, 'UNAVAILABLE', 'down'))).toBe(unknown);
     expect(cancelReason(refused(408, 'TIMEOUT', 'timeout'))).toBe(unknown);
     expect(cancelReason(new Error('Network Error'))).toBe(unknown);
+  });
+});
+
+describe('입고 회차 기록', () => {
+  const W = '22222222-2222-4222-8222-222222222222';
+
+  it('입고 회차가 만든 기록은 이 화면에서 취소하지 않는다', () => {
+    expect(isCancellable(row({ receiptId: 'r-1', lineId: 'l-1' }))).toBe(false);
+  });
+
+  it('입고 관리의 그 회차와 줄로 가는 주소를 만든다', () => {
+    expect(receiptHref(row({ receiptId: 'r-1', lineId: 'l-1' }), W)).toBe(
+      `/inventory/inbound?tab=history&warehouseId=${W}&receiptId=r-1&lineId=l-1`
+    );
+    expect(receiptHref(row({ receiptId: 'r-1' }), W)).toBe(
+      `/inventory/inbound?tab=history&warehouseId=${W}&receiptId=r-1`
+    );
+  });
+
+  it('회차가 없거나 이미 취소된 기록·반대 기록은 주소가 없다', () => {
+    expect(receiptHref(row(), W)).toBeNull();
+    expect(receiptHref(row({ receiptId: 'r-1' }), undefined)).toBeNull();
+    expect(
+      receiptHref(row({ receiptId: 'r-1', cancelled: true }), W)
+    ).toBeNull();
+    expect(
+      receiptHref(row({ receiptId: 'r-1', isReversal: true }), W)
+    ).toBeNull();
   });
 });
