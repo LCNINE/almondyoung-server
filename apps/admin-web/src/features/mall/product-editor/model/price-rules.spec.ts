@@ -85,6 +85,27 @@ describe('toPricingRules', () => {
     ).toEqual([['a']]);
   });
 
+  it('0 이하 가격은 그 층의 규칙만 만들지 않는다', () => {
+    const result = toPricingRules([
+      { variantId: 'a', price: 0, membershipPrice: 1500 },
+      { variantId: 'b', price: 2000, membershipPrice: 0 },
+      { variantId: 'c', price: -1, membershipPrice: -1 },
+    ]);
+
+    expect(
+      result.basePriceRules.map((rule) => [
+        rule.operationValue,
+        rule.scopeTargetIds,
+      ])
+    ).toEqual([[2000, ['b']]]);
+    expect(
+      result.membershipPriceRules.map((rule) => [
+        rule.operationValue,
+        rule.scopeTargetIds,
+      ])
+    ).toEqual([[1500, ['a']]]);
+  });
+
   it('아직 저장하지 않은 옵션은 건너뛴다', () => {
     expect(
       toPricingRules([{ variantId: null, price: 1800, membershipPrice: 1500 }])
@@ -98,10 +119,10 @@ describe('toPricingRules', () => {
   it('바꾼 규칙을 다시 읽으면 같은 가격이다', () => {
     const rows = [
       { variantId: 'a', price: 1800, membershipPrice: 1500 },
-      { variantId: 'b', price: 0, membershipPrice: null },
+      { variantId: 'b', price: 2000, membershipPrice: null },
       { variantId: 'c', price: null, membershipPrice: 900 },
       { variantId: 'd', price: null, membershipPrice: null },
-      { variantId: 'e', price: 1800, membershipPrice: 0 },
+      { variantId: 'e', price: 1800, membershipPrice: 1500 },
     ];
 
     expect(

@@ -20,10 +20,14 @@ function isTableRule(rule: Rule): boolean {
   return rule.operationType === 'override' && rule.scopeType !== 'with_option';
 }
 
+function sortByOrder(rules: Rule[]): Rule[] {
+  return [...rules].sort((a, b) => a.order - b.order);
+}
+
 function lastOverride(rules: Rule[], variantId: string): number | null {
   let value: number | null = null;
 
-  for (const rule of [...rules].sort((a, b) => a.order - b.order)) {
+  for (const rule of rules) {
     const matches =
       rule.scopeType === 'all_variants' ||
       rule.scopeTargetIds?.includes(variantId);
@@ -46,14 +50,17 @@ export function readTablePrices(
     return { editable: false };
   }
 
+  const sortedBaseRules = sortByOrder(basePriceRules);
+  const sortedMembershipRules = sortByOrder(membershipPriceRules);
+
   return {
     editable: true,
     prices: new Map(
       variantIds.map((variantId) => [
         variantId,
         {
-          price: lastOverride(basePriceRules, variantId),
-          membershipPrice: lastOverride(membershipPriceRules, variantId),
+          price: lastOverride(sortedBaseRules, variantId),
+          membershipPrice: lastOverride(sortedMembershipRules, variantId),
         },
       ])
     ),
@@ -67,11 +74,17 @@ function groupByPrice(
   const groups = new Map<number, string[]>();
 
   for (const { variantId, value } of entries) {
-    if (variantId === null || value === null) {
+    if (variantId === null || value === null || value <= 0) {
       continue;
     }
 
-    groups.set(value, [...(groups.get(value) ?? []), variantId]);
+    const group = groups.get(value);
+
+    if (group) {
+      group.push(variantId);
+    } else {
+      groups.set(value, [variantId]);
+    }
   }
 
   return [...groups].map(([operationValue, scopeTargetIds], index) => ({
