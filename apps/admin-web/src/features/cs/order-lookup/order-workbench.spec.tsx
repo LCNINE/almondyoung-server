@@ -6,6 +6,7 @@ import { useFulfillmentShipments } from '@/lib/services/orders/queries';
 import { useOrderWorkView } from '@/lib/services/orders/order-work-view';
 import { OrderActionChoices } from './order-action-choices';
 import { OrderStatusStrip } from './order-status-strip';
+import type { OrderActionReadinessView } from './order-action-readiness.client';
 
 jest.mock('next/link', () => ({
   __esModule: true,
@@ -551,4 +552,122 @@ it('work-view 권한 부족과 조회 실패를 0개로 표시하지 않는다',
     screen.getAllByText(/조회 실패 · 아래 상자별 송장에서 다시 시도/)
   ).toHaveLength(2);
   expect(screen.queryByText('현재 상자 0개 · 송장 대상 없음')).toBeNull();
+});
+
+it('Core가 배송 완료 주문의 취소 수량 0을 판정하면 취소 단추를 회색으로 둔다', () => {
+  const readiness: OrderActionReadinessView = {
+    state: 'ready',
+    data: {
+      salesOrderId: 'order-id',
+      checkedAt: '2026-12-22T00:00:00.000Z',
+      actions: {
+        cancel: {
+          state: 'blocked',
+          reasonCode: 'CANCEL_NO_QUANTITY',
+          requiredPermissions: [],
+        },
+        recipient: {
+          state: 'can_start',
+          reasonCode: null,
+          requiredPermissions: [],
+        },
+        line_composition: {
+          state: 'can_start',
+          reasonCode: null,
+          requiredPermissions: [],
+        },
+        send_extra: {
+          state: 'can_start',
+          reasonCode: null,
+          requiredPermissions: [],
+        },
+      },
+      shipHold: [],
+    },
+  };
+
+  render(
+    <OrderActionChoices status="delivered" hasLines readiness={readiness} />
+  );
+
+  expect(
+    screen
+      .getByRole('button', { name: '상품 취소하기' })
+      .hasAttribute('disabled')
+  ).toBe(true);
+  expect(screen.getByText(/반품·교환으로 진행/)).toBeTruthy();
+});
+
+it('Core가 숨긴 작업과 보류가 없다고 판정하면 시작 단추를 보이지 않는다', () => {
+  const hidden = {
+    state: 'hidden' as const,
+    reasonCode: null,
+    requiredPermissions: [],
+  };
+  const readiness: OrderActionReadinessView = {
+    state: 'ready',
+    data: {
+      salesOrderId: 'order-id',
+      checkedAt: '2026-12-22T00:00:00.000Z',
+      actions: {
+        cancel: hidden,
+        recipient: hidden,
+        line_composition: hidden,
+        send_extra: hidden,
+      },
+      shipHold: [],
+    },
+  };
+
+  render(
+    <OrderActionChoices status="cancelled" hasLines readiness={readiness} />
+  );
+
+  expect(screen.queryByRole('button', { name: '상품 취소하기' })).toBeNull();
+  expect(
+    screen.queryByRole('button', { name: '잠깐 멈추기·보류 풀기' })
+  ).toBeNull();
+});
+
+it('판정 전에는 시작 단추를 잠그고 확인 중이라고 말한다', () => {
+  render(
+    <OrderActionChoices
+      status="confirmed"
+      hasLines
+      readiness={{ state: 'loading' }}
+    />
+  );
+
+  expect(
+    screen
+      .getByRole('button', { name: '상품 취소하기' })
+      .hasAttribute('disabled')
+  ).toBe(true);
+  expect(
+    screen.getAllByText(/작업 가능 여부를 확인하는 중/).length
+  ).toBeGreaterThan(0);
+});
+
+it('판정 조회 실패는 권한 부족과 구분하고 같은 주문에서 다시 확인한다', () => {
+  const retry = jest.fn();
+  render(
+    <OrderActionChoices
+      status="confirmed"
+      hasLines
+      readiness={{ state: 'error', retry }}
+    />
+  );
+
+  expect(
+    screen
+      .getByRole('button', { name: '상품 취소하기' })
+      .hasAttribute('disabled')
+  ).toBe(true);
+  expect(
+    screen.getAllByText(/작업 가능 여부를 확인하지 못했어요/).length
+  ).toBeGreaterThan(0);
+  fireEvent.click(
+    screen.getByRole('button', { name: '작업 가능 여부 다시 확인' })
+  );
+  expect(retry).toHaveBeenCalledTimes(1);
 });

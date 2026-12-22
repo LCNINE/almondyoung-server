@@ -105,6 +105,11 @@ import { pendingRecipientStorageKey } from './recipient-recovery';
 import { lineCompositionStorageKey } from './line-composition-recovery';
 import { sendExtraStorageKey } from './send-extra-recovery';
 import { useCsSearchState } from './search-state';
+import {
+  orderActionReadinessKey,
+  readOrderActionReadiness,
+  type OrderActionReadinessView,
+} from './order-action-readiness.client';
 
 function formatWon(v?: number | null): string {
   if (v === undefined || v === null) return '-';
@@ -1297,6 +1302,22 @@ export default function CsOrderLookup({
     enabled: !!orderId,
   });
 
+  const readinessQuery = useQuery({
+    queryKey: orderActionReadinessKey(orderId),
+    queryFn: () => readOrderActionReadiness(orderId),
+    enabled: management && !!orderId,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    refetchInterval: false,
+  });
+  const readiness: OrderActionReadinessView =
+    readinessQuery.isPending || readinessQuery.isFetching
+      ? { state: 'loading' }
+      : readinessQuery.isError || !readinessQuery.data
+        ? { state: 'error', retry: () => void readinessQuery.refetch() }
+        : { state: 'ready', data: readinessQuery.data };
+
   const lines = useMemo(() => order?.lines ?? [], [order]);
   const urlTarget = csLineTarget(lines, requestedLineId);
   const target =
@@ -1662,6 +1683,8 @@ export default function CsOrderLookup({
             orderNo={customerOrderNo}
             fulfillmentOrder={order.fulfillmentOrder}
             lineRouteCounts={order.lineRouteCounts}
+            readiness={management ? readiness : undefined}
+            onReadinessChanged={() => void readinessQuery.refetch()}
             onSelectFulfillment={
               management
                 ? (action, shipmentId, opener) => {
@@ -1805,6 +1828,7 @@ export default function CsOrderLookup({
             <OrderActionChoices
               status={order.status}
               hasLines={lines.length > 0}
+              readiness={readiness}
               onSelect={(action, opener) => {
                 workOpener.current = { orderId: order.id, button: opener };
                 setActiveFulfillmentWork(null);

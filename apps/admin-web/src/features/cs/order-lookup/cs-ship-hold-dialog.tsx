@@ -74,12 +74,14 @@ export function CsShipHoldDialog({
   orderId,
   onClose,
   onDone,
+  onReadinessChanged,
   onStartIntake,
 }: {
   shipmentId: string;
   orderId: string;
   onClose: () => void;
   onDone: () => void | Promise<void>;
+  onReadinessChanged?: () => void;
   onStartIntake?: (reason: 'standard' | 'order_edit' | 'other') => void;
 }) {
   const command = useShipHold();
@@ -148,6 +150,7 @@ export function CsShipHoldDialog({
       setCompleted(true);
       setCompletedReason(request.release ? null : (request.reasonKind ?? null));
       setMessage(request.release ? '보류를 풀었어요.' : '보류했어요.');
+      onReadinessChanged?.();
       try {
         await onDone();
       } catch {
@@ -165,6 +168,7 @@ export function CsShipHoldDialog({
         setSent(null);
         const reason = refusal(error);
         setMessage(reason);
+        if (parsed.status === 409) onReadinessChanged?.();
         await refresh();
         try {
           await onDone();
@@ -219,6 +223,7 @@ export function CsShipHoldDialog({
       if (!sameHoldState(scope, latest)) {
         setScope(latest);
         setMessage('보류가 바뀌었어요. 새 상태를 확인하고 다시 눌러 주세요.');
+        onReadinessChanged?.();
         try {
           await onDone();
         } catch {

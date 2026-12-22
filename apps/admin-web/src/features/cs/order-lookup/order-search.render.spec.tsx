@@ -123,6 +123,37 @@ jest.mock('@/lib/services/medusa-customers/queries', () => ({
 jest.mock('./order-fulfillment-section', () => ({
   OrderFulfillmentSection: () => null,
 }));
+jest.mock('./order-action-readiness.client', () => ({
+  orderActionReadinessKey: (id: string) => ['cs-order-readiness', id],
+  readOrderActionReadiness: (id: string) =>
+    Promise.resolve({
+      salesOrderId: id,
+      checkedAt: '2026-12-22T00:00:00.000Z',
+      actions: {
+        cancel: {
+          state: 'can_start',
+          reasonCode: null,
+          requiredPermissions: [],
+        },
+        recipient: {
+          state: 'can_start',
+          reasonCode: null,
+          requiredPermissions: [],
+        },
+        line_composition: {
+          state: 'can_start',
+          reasonCode: null,
+          requiredPermissions: [],
+        },
+        send_extra: {
+          state: 'can_start',
+          reasonCode: null,
+          requiredPermissions: [],
+        },
+      },
+      shipHold: [],
+    }),
+}));
 
 function showSearch(management = false) {
   const client = new QueryClient({
@@ -651,9 +682,13 @@ it('작업은 한 자리만 보이고 숨긴 폼의 초안은 되돌아와도 �
   );
 
   try {
-    fireEvent.click(
-      await screen.findByRole('button', { name: '상품 취소하기' })
+    const cancelButton = await screen.findByRole('button', {
+      name: '상품 취소하기',
+    });
+    await waitFor(() =>
+      expect((cancelButton as HTMLButtonElement).disabled).toBe(false)
     );
+    fireEvent.click(cancelButton);
     const cancel = document.getElementById('cs-cancel-line');
     const recipient = document.getElementById('cs-recipient-line');
     if (!cancel) throw new Error('상품 취소 패널이 없습니다.');
