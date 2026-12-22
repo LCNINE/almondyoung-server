@@ -102,6 +102,7 @@ describe('warehouse v2 HTTP authorization and DTO contract', () => {
         stationForceDispatch: false,
         shortPick: false,
         inboundShipmentOperate: true,
+        createShelf: false,
       },
     });
   });
@@ -114,6 +115,7 @@ describe('warehouse v2 HTTP authorization and DTO contract', () => {
         stationForceDispatch: false,
         shortPick: false,
         inboundShipmentOperate: true,
+        createShelf: false,
       },
     ],
     [
@@ -124,6 +126,7 @@ describe('warehouse v2 HTTP authorization and DTO contract', () => {
         stationForceDispatch: true,
         shortPick: true,
         inboundShipmentOperate: true,
+        createShelf: false,
       },
     ],
     [
@@ -134,6 +137,7 @@ describe('warehouse v2 HTTP authorization and DTO contract', () => {
         stationForceDispatch: true,
         shortPick: false,
         inboundShipmentOperate: true,
+        createShelf: true,
       },
     ],
     [
@@ -144,6 +148,7 @@ describe('warehouse v2 HTTP authorization and DTO contract', () => {
         stationForceDispatch: true,
         shortPick: false,
         inboundShipmentOperate: true,
+        createShelf: false,
       },
     ],
     [
@@ -154,6 +159,7 @@ describe('warehouse v2 HTTP authorization and DTO contract', () => {
         stationForceDispatch: true,
         shortPick: true,
         inboundShipmentOperate: true,
+        createShelf: true,
       },
     ],
     [
@@ -164,6 +170,7 @@ describe('warehouse v2 HTTP authorization and DTO contract', () => {
         stationForceDispatch: true,
         shortPick: true,
         inboundShipmentOperate: true,
+        createShelf: true,
       },
     ],
   ])('matches the actual force guard for %s', async (role, permissions) => {
@@ -190,6 +197,7 @@ describe('warehouse v2 HTTP authorization and DTO contract', () => {
       stationForceDispatch: true,
       shortPick: false,
       inboundShipmentOperate: true,
+      createShelf: true,
     });
     await request(app.getHttpServer() as Server)
       .post('/shipments/00000000-0000-4000-8000-000000000002/location-outbound-forces')

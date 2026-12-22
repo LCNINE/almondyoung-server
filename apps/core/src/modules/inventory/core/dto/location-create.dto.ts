@@ -154,6 +154,21 @@ export class AddCustomBinDto {
   notes?: string;
 }
 
+export class CreateShelfDto {
+  @ApiProperty({ description: '선반 번호 — 열-랙-칸', example: 'A-01-02' })
+  @IsString()
+  @IsNotEmpty()
+  code: string;
+}
+
+export class ShelfDto {
+  @ApiProperty({ description: '로케이션 ID' })
+  id: string;
+
+  @ApiProperty({ description: '로케이션 코드', example: 'A-01-02' })
+  code: string;
+}
+
 export class LocationCreateResultDto {
   @ApiProperty({ description: '생성 성공 여부' })
   success: boolean;

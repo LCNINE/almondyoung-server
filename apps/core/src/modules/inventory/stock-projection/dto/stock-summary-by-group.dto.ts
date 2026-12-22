@@ -191,6 +191,14 @@ export class StockSummaryGroupSkuDto {
   })
   shelfPosition: string | null;
 
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description:
+      '정해진 선반 코드 — 이 창고의 사용 중인 평소 선반, 없으면 가져온 상품위치. 재고가 있는 선반과 다를 수 있다',
+  })
+  usualShelfCode: string | null;
+
   @ApiProperty({ type: [String], description: '연결된 판매 옵션(variant) ID — 없으면 빈 배열' })
   variantIds: string[];
 

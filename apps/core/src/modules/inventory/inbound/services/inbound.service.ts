@@ -9,7 +9,7 @@ import { StockEventStore } from '../../core/repositories/stock-event.store';
 import { InventoryIdempotencyService } from '../../core/services/inventory-idempotency.service';
 import { SimpleInboundDto, IndividualInboundDto, UpdateInboundLineMemoDto } from '../dto/simple-inbound.dto';
 import { CancelInboundDto, CancelPutawayDto, PutawayRequestDto, ReturnInboundDto } from '../dto/simple-inbound.dto';
-import { InboundReceiptKernel } from '../kernel/inbound-receipt.kernel';
+import { ArrivalLineInput, InboundReceiptKernel } from '../kernel/inbound-receipt.kernel';
 import { InboundReceiptHistoryResponseDto } from '../dto/inbound-response.dto';
 import { InboundReceiptLineMapper, InboundReceiptMapper } from '../mappers/inbound.mapper';
 import type { InboundReceiptMethod, InboundReceiptStatusFilter } from '../dto/inbound-receipts-query.dto';
@@ -49,7 +49,7 @@ export class InboundService {
     }, tx);
   }
 
-  // 간편입고: 지정 창고의 입고기본존에 여러 SKU를 즉시 입고
+  // 간편입고: 지정 창고의 입고기본존(품목에 선반을 골랐으면 그 선반)에 여러 SKU를 즉시 입고
   async simpleInbound(dto: SimpleInboundDto, tx?: DbTx, actorId?: string) {
     return this.idempotency.withIdempotency(
       warehouseEndpoint('inbound.simple', dto),
@@ -60,22 +60,20 @@ export class InboundService {
           dto.items.map((item) => item.skuId),
           tx,
         );
-        return this.receiptKernel.recordArrival(
+        const received = await this.receiptKernel.recordArrival(
           {
             source: 'direct',
             actorId,
             method: 'simple',
             warehouseId: dto.warehouseId,
             reason: 'simple_inbound',
-            lines: dto.items.map((item, i) => ({
-              skuId: item.skuId,
-              quantity: item.quantity,
-              memo: item.memo,
-              eventKey: `${warehouseEndpoint('inbound.simple', dto)}:${dto.idempotencyKey}:${i}`,
-            })),
+            lines: this.arrivalLines(dto, warehouseEndpoint('inbound.simple', dto)),
           },
           tx,
         );
+        await this.rememberShelves(dto, tx);
+
+        return received;
       },
       tx,
       { rememberRejection: true },
@@ -93,22 +91,20 @@ export class InboundService {
           dto.items.map((item) => item.skuId),
           tx,
         );
-        return this.receiptKernel.recordArrival(
+        const received = await this.receiptKernel.recordArrival(
           {
             source: 'direct',
             actorId,
             method: 'simple_fullscan',
             warehouseId: dto.warehouseId,
             reason: 'simple_inbound_fullscan',
-            lines: dto.items.map((item, i) => ({
-              skuId: item.skuId,
-              quantity: item.quantity,
-              memo: item.memo,
-              eventKey: `${warehouseEndpoint('inbound.simple-fullscan', dto)}:${dto.idempotencyKey}:${i}`,
-            })),
+            lines: this.arrivalLines(dto, warehouseEndpoint('inbound.simple-fullscan', dto)),
           },
           tx,
         );
+        await this.rememberShelves(dto, tx);
+
+        return received;
       },
       tx,
     );
@@ -146,6 +142,27 @@ export class InboundService {
       },
       tx,
     );
+  }
+
+  private arrivalLines(dto: SimpleInboundDto, endpoint: string): ArrivalLineInput[] {
+    return dto.items.map((item, i) => ({
+      skuId: item.skuId,
+      quantity: item.quantity,
+      memo: item.memo,
+      eventKey: `${endpoint}:${dto.idempotencyKey}:${i}`,
+      ...(item.locationId ? { locationId: item.locationId } : {}),
+    }));
+  }
+
+  private async rememberShelves(dto: SimpleInboundDto, tx: DbTx): Promise<void> {
+    // 여러 창고의 입고가 같은 상품들을 반대 순서로 잠그지 않게 상품 순서로 적는다.
+    const items = [...dto.items].sort((a, b) => a.skuId.localeCompare(b.skuId));
+
+    for (const item of items) {
+      if (item.rememberAsUsual === true && item.locationId) {
+        await rememberUsualShelf(tx, item.skuId, item.locationId, dto.warehouseId);
+      }
+    }
   }
 
   /** 입고 전 SKU 존재 확인 — 현행 404 계약(`SKU ${id} not found`)을 유지한다. */

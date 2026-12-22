@@ -83,6 +83,7 @@ export function groupStockSummaries(
       warehouseId: row.warehouseId,
       warehouseName: row.warehouseName,
       shelfPosition: row.shelfPosition,
+      usualShelfCode: row.usualShelfCode,
       variantIds: variantIdsBySku.get(row.skuId) ?? [],
       stockType: row.stockType,
       barcodes: barcodesBySku.get(row.skuId) ?? [],

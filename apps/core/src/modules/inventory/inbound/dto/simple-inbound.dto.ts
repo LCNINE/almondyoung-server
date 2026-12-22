@@ -32,6 +32,23 @@ export class SimpleInboundItemDto {
   @ApiProperty({ description: '입고 메모', required: false })
   @IsOptional()
   memo?: string;
+
+  @ApiProperty({
+    description: '넣을 선반 로케이션 ID — 같은 창고의 사용 중인 일반 로케이션. 비우면 입고기본존',
+    required: false,
+  })
+  @IsOptional()
+  @IsUUID()
+  locationId?: string;
+
+  @ApiProperty({
+    description:
+      '상품의 평소 선반이 비어 있으면 이 줄의 선반으로 정한다. 이미 정해져 있거나 locationId 가 없으면 바꾸지 않는다.',
+    required: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  rememberAsUsual?: boolean;
 }
 
 export class SimpleInboundDto extends WarehouseOperationVersionDto {

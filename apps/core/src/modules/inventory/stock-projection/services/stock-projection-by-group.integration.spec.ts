@@ -1266,6 +1266,42 @@ describeIfDb('stock summary by group (DB integration, rollback-only)', () => {
     });
   });
 
+  it('shows the usual shelf of this warehouse before the imported label, apart from the shelf holding stock', async () => {
+    await inRollbackTx(async (tx) => {
+      const { warehouse, otherWarehouse, standalone } = await seed(tx);
+      const [z01, z09] = await shelves(tx, warehouse.id, 'Z', ['01', '09']);
+      const [elsewhere] = await shelves(tx, otherWarehouse.id, 'A', ['00']);
+
+      await tx
+        .insert(wmsTables.stockLedgers)
+        .values({ skuId: standalone.id, warehouseId: warehouse.id, locationId: z01.id, stockState: 'ON_HAND', qty: 1 });
+
+      const codes = async () => {
+        const { data } = await listGroups({ warehouseId: warehouse.id }, tx);
+        const row = data.flatMap((group) => group.skus).find((sku) => sku.skuId === standalone.id);
+
+        return [row?.shelfPosition, row?.usualShelfCode];
+      };
+      const setUsual = (primaryLocationId: string) =>
+        tx.update(wmsTables.skus).set({ primaryLocationId }).where(eq(wmsTables.skus.id, standalone.id));
+
+      expect(await codes()).toEqual(['Z-01', null]);
+
+      await tx.insert(wmsTables.skuShelfPositions).values({ skuId: standalone.id, positionCode: 'OLD-1' });
+      expect(await codes()).toEqual(['Z-01', 'OLD-1']);
+
+      await setUsual(z09.id);
+      expect(await codes()).toEqual(['Z-01', 'Z-09']);
+
+      await setUsual(elsewhere.id);
+      expect(await codes()).toEqual(['Z-01', 'OLD-1']);
+
+      await setUsual(z09.id);
+      await tx.update(wmsTables.locations).set({ isActive: false }).where(eq(wmsTables.locations.id, z09.id));
+      expect(await codes()).toEqual(['Z-01', 'OLD-1']);
+    });
+  });
+
   it('shows the shelf holding stock in this warehouse before the imported label, and searches by the same rule', async () => {
     await inRollbackTx(async (tx) => {
       const { warehouse, otherWarehouse, standalone } = await seed(tx);

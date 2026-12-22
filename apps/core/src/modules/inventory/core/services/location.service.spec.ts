@@ -1,4 +1,5 @@
 import { DbService } from '@app/db';
+import { BadRequestError, ConflictError } from '@app/shared';
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
 import { PgDialect } from 'drizzle-orm/pg-core';
@@ -171,5 +172,99 @@ describe('LocationService system locations', () => {
 
     await expect(service.deleteLocation('location-1')).rejects.toThrow('System location cannot be deleted');
     expect(db.delete).not.toHaveBeenCalled();
+  });
+});
+
+describe('LocationService.createShelf', () => {
+  const SHELF = { id: 'shelf', code: 'Z-02-11', isActive: true, isSystem: false };
+
+  function build(selects: unknown[][], inserts: unknown[][] = []) {
+    const inserted: Record<string, unknown>[] = [];
+    const nextSelect = () => Promise.resolve(selects.shift() ?? []);
+    const trx = {
+      select: jest.fn(() => ({ from: () => ({ where: () => ({ limit: nextSelect }) }) })),
+      insert: jest.fn(() => ({
+        values: (value: Record<string, unknown>) => {
+          inserted.push(value);
+
+          return { onConflictDoNothing: () => ({ returning: () => Promise.resolve(inserts.shift() ?? []) }) };
+        },
+      })),
+    };
+    const dbService = { run: (fn: (value: typeof trx) => unknown) => fn(trx) } as unknown as DbService<
+      typeof wmsSchema
+    >;
+
+    return { service: new LocationService(dbService), trx, inserted };
+  }
+
+  it.each(['Z', 'Z-02', 'Z0211', 'O21-30-', 'M-07-꼭대기', 'Z-00-01', 'Z-01-00', 'Z-01-005'])(
+    '선반 번호로 못 읽는 %s 는 거절한다',
+    async (code) => {
+      const { service, trx } = build([]);
+
+      await expect(service.createShelf('warehouse', { code })).rejects.toEqual(
+        new BadRequestError('선반 번호는 A-01-02처럼 적어 주세요'),
+      );
+      expect(trx.insert).not.toHaveBeenCalled();
+    },
+  );
+
+  it('없는 열은 만들지 않는다', async () => {
+    const { service, trx } = build([[], []]);
+
+    await expect(service.createShelf('warehouse', { code: 'q-01-02' })).rejects.toEqual(
+      new BadRequestError('Q열이 없어요. 번호를 다시 확인해 주세요'),
+    );
+    expect(trx.insert).not.toHaveBeenCalled();
+  });
+
+  it('랙이 없으면 그 칸 하나만 가진 랙을 함께 만든다', async () => {
+    const { service, inserted } = build([[], [{ id: 'column' }], []], [[{ id: 'rack' }], [SHELF]]);
+
+    await expect(service.createShelf('warehouse', { code: ' z-2-11 ' })).resolves.toEqual({
+      id: 'shelf',
+      code: 'Z-02-11',
+    });
+    expect(inserted).toEqual([
+      { columnId: 'column', rackNumber: 2, defaultBinStart: 11, defaultBinEnd: 11, autoGenerateBins: false },
+      {
+        warehouseId: 'warehouse',
+        code: 'Z-02-11',
+        locationType: 'standard',
+        rackId: 'rack',
+        binIdentifier: '11',
+        displayName: 'Z-02-11',
+        isActive: true,
+      },
+    ]);
+  });
+
+  it('이미 있는 선반은 그대로 돌려준다', async () => {
+    const { service, trx } = build([[SHELF]]);
+
+    await expect(service.createShelf('warehouse', { code: 'Z-02-11' })).resolves.toEqual({
+      id: 'shelf',
+      code: 'Z-02-11',
+    });
+    expect(trx.insert).not.toHaveBeenCalled();
+  });
+
+  it.each([{ isActive: false }, { isSystem: true }])('쓰지 않는 자리 %j 는 409', async (extra) => {
+    const { service } = build([[{ ...SHELF, ...extra }]]);
+
+    await expect(service.createShelf('warehouse', { code: 'Z-02-11' })).rejects.toEqual(
+      new ConflictError('쓰지 않는 선반이에요. 로케이션 관리에서 확인해 주세요'),
+    );
+  });
+
+  it('동시에 만들면 먼저 만들어진 랙과 선반을 쓴다', async () => {
+    const { service, inserted } = build([[], [{ id: 'column' }], [], [{ id: 'their-rack' }], [SHELF]], [[], []]);
+
+    await expect(service.createShelf('warehouse', { code: 'Z-02-11' })).resolves.toEqual({
+      id: 'shelf',
+      code: 'Z-02-11',
+    });
+    expect(inserted[1]).toMatchObject({ rackId: 'their-rack' });
   });
 });

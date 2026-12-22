@@ -31,6 +31,8 @@ export interface ArrivalLineInput {
   skuId: string;
   quantity: number;
   memo?: string;
+  /** 이 줄을 넣을 선반. 비우면 회차의 `locationId` 를 따른다. */
+  locationId?: string;
   /** 원장 이벤트 멱등 키. 호출자가 현행 문자열을 그대로 넘긴다 — 커널은 가공하지 않는다. */
   eventKey: string;
 }
@@ -129,7 +131,14 @@ export class InboundReceiptKernel {
       input.lines.map((line) => line.skuId),
     );
 
-    const locationId = await this.resolveLocation(input.warehouseId, input.locationId ?? null, tx);
+    const shelfIds = await this.lockLineShelves(input, tx);
+    const needsDefault = shelfIds.length === 0 || shelfIds.includes(null);
+    const defaultLocationId = needsDefault
+      ? await this.resolveLocation(input.warehouseId, input.locationId ?? null, tx)
+      : null;
+    const originIds = shelfIds.map((id) => id ?? defaultLocationId);
+    const distinctOrigins = new Set(originIds);
+    const receiptLocationId = distinctOrigins.size > 1 ? null : (originIds[0] ?? defaultLocationId);
     const method = input.source === 'direct' ? input.method : 'planned';
 
     const [journal] = await tx
@@ -142,7 +151,7 @@ export class InboundReceiptKernel {
       .values({
         method,
         warehouseId: input.warehouseId,
-        locationId,
+        locationId: receiptLocationId,
         occurredAt: new Date(),
         status: 'posted',
         totalQuantity: 0,
@@ -152,12 +161,12 @@ export class InboundReceiptKernel {
 
     const lines: InboundReceiptLine[] = [];
     let totalQuantity = 0;
-    for (const item of input.lines) {
+    for (const [i, item] of input.lines.entries()) {
       const { eventId } = await this.command.receive(
         {
           skuId: item.skuId,
           toWarehouseId: input.warehouseId,
-          toLocationId: locationId,
+          toLocationId: originIds[i],
           quantity: item.quantity,
           occurredAt: new Date(),
           reason: input.reason,
@@ -176,7 +185,7 @@ export class InboundReceiptKernel {
           receiptId: receipt.id,
           skuId: item.skuId,
           quantity: item.quantity,
-          originLocationId: locationId,
+          originLocationId: originIds[i],
           eventId: eventId ?? null,
           memo: item.memo,
           source: input.source,
@@ -197,7 +206,7 @@ export class InboundReceiptKernel {
       type: 'INBOUND',
       receiptId: receipt.id,
       warehouseId: input.warehouseId,
-      toLocationId: locationId,
+      toLocationId: receiptLocationId,
       quantity: totalQuantity,
       method,
       reason: input.reason,
@@ -536,6 +545,28 @@ export class InboundReceiptKernel {
       reason: input.reason,
       eventId: event?.id ?? null,
     });
+  }
+
+  /** 줄마다 고른 선반을 잠그고 확인한다. 선반이 없는 줄은 null. 재고 잠금 뒤에 부른다. */
+  private async lockLineShelves(input: RecordArrivalInput, tx: DbTx): Promise<(string | null)[]> {
+    const requested = input.lines.map((line) => line.locationId?.toLowerCase() ?? null);
+    const locations = await lockWorkLocations(
+      tx,
+      requested.filter((id) => id !== null),
+    );
+
+    for (const id of requested) {
+      if (id === null) continue;
+
+      const shelf = locations.get(id);
+      const usable = shelf?.warehouseId === input.warehouseId.toLowerCase() && shelf.isActive && !shelf.isSystem;
+
+      if (!usable) {
+        throw new BadRequestError('이 선반에는 넣을 수 없어요. 선반을 다시 골라 주세요');
+      }
+    }
+
+    return requested;
   }
 
   private async resolveLocation(warehouseId: string, locationId: string | null, tx: DbTx): Promise<string> {

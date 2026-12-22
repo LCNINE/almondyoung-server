@@ -1,0 +1,232 @@
+import { randomUUID } from 'crypto';
+import * as postgres from 'postgres';
+import { drizzle } from 'drizzle-orm/postgres-js';
+import { and, eq } from 'drizzle-orm';
+import { BadRequestError, ConflictError } from '@app/shared';
+import { DbTx, wmsSchema, wmsTables } from '../../schema/inventory.schema';
+import {
+  buildWiring,
+  Database,
+  inRollbackTx,
+  makeInboundPutawayReader,
+  makeInboundService,
+} from './__fixtures__/inbound-harness';
+
+const DATABASE_URL = process.env.DATABASE_URL;
+const describeIfDb = DATABASE_URL ? describe : describe.skip;
+
+const SHELF_REFUSED = '이 선반에는 넣을 수 없어요. 선반을 다시 골라 주세요';
+
+/** 실행: npm run test:core:integration:local -- inbound-to-shelf */
+describeIfDb('입고하면서 선반까지 넣기 (PostgreSQL)', () => {
+  jest.setTimeout(120_000);
+
+  let client: postgres.Sql;
+  let db: Database;
+
+  beforeAll(() => {
+    client = postgres(DATABASE_URL as string, { max: 1 });
+    db = drizzle(client, { schema: wmsSchema });
+  });
+
+  afterAll(async () => {
+    await client.end();
+  });
+
+  async function seed(tx: DbTx) {
+    const suffix = randomUUID();
+    const [warehouse, otherWarehouse] = await tx
+      .insert(wmsTables.warehouses)
+      .values([{ name: `to-shelf-${suffix}` }, { name: `to-shelf-other-${suffix}` }])
+      .returning();
+    const [holder] = await tx
+      .insert(wmsTables.holders)
+      .values({ name: `to-shelf-holder-${suffix}` })
+      .returning();
+    const [skuA, skuB] = await tx
+      .insert(wmsTables.skus)
+      .values([
+        { name: '선반 입고 A', code: `TO-SHELF-A-${suffix}`, holderId: holder.id },
+        { name: '선반 입고 B', code: `TO-SHELF-B-${suffix}`, holderId: holder.id },
+      ])
+      .returning();
+    const [column] = await tx
+      .insert(wmsTables.locationColumns)
+      .values({ warehouseId: warehouse.id, columnName: 'Z' })
+      .returning();
+    const location = buildWiring(db).location;
+    const shelf1 = await location.createShelf(warehouse.id, { code: 'Z-02-09' }, tx);
+    const shelf2 = await location.createShelf(warehouse.id, { code: 'Z-02-11' }, tx);
+
+    return { warehouse, otherWarehouse, skuA, skuB, column, location, shelf1, shelf2 };
+  }
+
+  const receive = (tx: DbTx, warehouseId: string, items: Parameters<typeof dtoOf>[1]) =>
+    makeInboundService(db).simpleInbound(dtoOf(warehouseId, items), tx);
+
+  function dtoOf(
+    warehouseId: string,
+    items: { skuId: string; quantity: number; locationId?: string; rememberAsUsual?: boolean }[],
+  ) {
+    return { warehouseId, items, idempotencyKey: randomUUID() };
+  }
+
+  async function onHand(tx: DbTx, skuId: string): Promise<Record<string, number>> {
+    const rows = await tx
+      .select({ locationId: wmsTables.stockLedgers.locationId, qty: wmsTables.stockLedgers.qty })
+      .from(wmsTables.stockLedgers)
+      .where(and(eq(wmsTables.stockLedgers.skuId, skuId), eq(wmsTables.stockLedgers.stockState, 'ON_HAND')));
+
+    return Object.fromEntries(rows.filter((row) => row.qty !== 0).map((row) => [row.locationId, row.qty]));
+  }
+
+  async function usualOf(tx: DbTx, skuId: string) {
+    const [row] = await tx
+      .select({ id: wmsTables.skus.primaryLocationId })
+      .from(wmsTables.skus)
+      .where(eq(wmsTables.skus.id, skuId));
+
+    return row.id;
+  }
+
+  it('두 옵션을 다른 두 선반에 넣으면 각 선반에만 재고가 늘고 적치할 것이 남지 않는다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { warehouse, skuA, skuB, shelf1, shelf2 } = await seed(tx);
+
+      const { receipt, lines } = await receive(tx, warehouse.id, [
+        { skuId: skuA.id, quantity: 10, locationId: shelf1.id },
+        { skuId: skuB.id, quantity: 4, locationId: shelf2.id },
+      ]);
+
+      expect(await onHand(tx, skuA.id)).toEqual({ [shelf1.id]: 10 });
+      expect(await onHand(tx, skuB.id)).toEqual({ [shelf2.id]: 4 });
+      expect(receipt).toMatchObject({ locationId: null, totalQuantity: 14 });
+      expect(lines.map((line) => line.originLocationId)).toEqual([shelf1.id, shelf2.id]);
+
+      const [log] = await tx
+        .select({ toLocationId: wmsTables.inboundWorkLogs.toLocationId })
+        .from(wmsTables.inboundWorkLogs)
+        .where(eq(wmsTables.inboundWorkLogs.receiptId, receipt.id));
+      expect(log.toLocationId).toBeNull();
+
+      const pending = await makeInboundPutawayReader(db).listPending({ warehouseId: warehouse.id }, tx);
+      expect(pending.items).toEqual([]);
+    });
+  });
+
+  it('선반을 고른 줄과 안 고른 줄이 섞이면 안 고른 줄만 입고존으로 간다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { warehouse, skuA, skuB, shelf1, location } = await seed(tx);
+
+      const { receipt } = await receive(tx, warehouse.id, [
+        { skuId: skuA.id, quantity: 1, locationId: shelf1.id },
+        { skuId: skuB.id, quantity: 2 },
+      ]);
+      const zone = await location.getSystemLocationByRole(warehouse.id, 'inbound_default', tx);
+
+      expect(await onHand(tx, skuA.id)).toEqual({ [shelf1.id]: 1 });
+      expect(await onHand(tx, skuB.id)).toEqual({ [zone.id]: 2 });
+      expect(receipt.locationId).toBeNull();
+    });
+  });
+
+  it('정해진 선반이 없으면 넣은 선반을 기억하고, 있으면 다른 선반에 넣어도 그대로 둔다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { warehouse, skuA, skuB, shelf1, shelf2 } = await seed(tx);
+
+      const { receipt } = await receive(tx, warehouse.id, [
+        { skuId: skuA.id, quantity: 1, locationId: shelf1.id, rememberAsUsual: true },
+        { skuId: skuB.id, quantity: 1, locationId: shelf1.id },
+      ]);
+      expect(receipt.locationId).toBe(shelf1.id);
+      expect(await usualOf(tx, skuA.id)).toBe(shelf1.id);
+      expect(await usualOf(tx, skuB.id)).toBeNull();
+
+      await receive(tx, warehouse.id, [{ skuId: skuA.id, quantity: 1, locationId: shelf2.id, rememberAsUsual: true }]);
+      expect(await usualOf(tx, skuA.id)).toBe(shelf1.id);
+      expect(await onHand(tx, skuA.id)).toEqual({ [shelf1.id]: 1, [shelf2.id]: 1 });
+    });
+  });
+
+  it('다른 창고·중지·시스템·없는 선반은 거절하고 원장을 건드리지 않는다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { warehouse, otherWarehouse, skuA, skuB, shelf1, shelf2, location } = await seed(tx);
+      const [foreign] = await tx
+        .insert(wmsTables.locations)
+        .values({ warehouseId: otherWarehouse.id, code: 'FAR', locationType: 'zone' })
+        .returning();
+      await location.ensureSystemLocations(warehouse.id, tx);
+      const system = await location.getSystemLocationByRole(warehouse.id, 'return_default', tx);
+      await tx.update(wmsTables.locations).set({ isActive: false }).where(eq(wmsTables.locations.id, shelf2.id));
+
+      for (const locationId of [foreign.id, shelf2.id, system.id, randomUUID()]) {
+        await expect(
+          tx.transaction((savepoint) =>
+            receive(savepoint, warehouse.id, [
+              { skuId: skuA.id, quantity: 1, locationId: shelf1.id },
+              { skuId: skuB.id, quantity: 1, locationId },
+            ]),
+          ),
+        ).rejects.toEqual(new BadRequestError(SHELF_REFUSED));
+      }
+
+      expect(await onHand(tx, skuA.id)).toEqual({});
+      expect(await onHand(tx, skuB.id)).toEqual({});
+    });
+  });
+
+  it('선반 입고를 취소하면 그 선반에서 빠진다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { warehouse, skuA, shelf1, shelf2 } = await seed(tx);
+      const { lines } = await receive(tx, warehouse.id, [
+        { skuId: skuA.id, quantity: 3, locationId: shelf1.id },
+        { skuId: skuA.id, quantity: 2, locationId: shelf2.id },
+      ]);
+
+      await makeInboundService(db).cancelInbound(
+        { lineId: lines[0].id, quantity: 3, idempotencyKey: randomUUID() },
+        tx,
+      );
+
+      expect(await onHand(tx, skuA.id)).toEqual({ [shelf2.id]: 2 });
+    });
+  });
+
+  it('랙이 없으면 랙까지 만들고, 같은 번호를 다시 만들면 같은 선반을 돌려준다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { warehouse, column, location } = await seed(tx);
+
+      const first = await location.createShelf(warehouse.id, { code: 'z-7-5' }, tx);
+      const again = await location.createShelf(warehouse.id, { code: 'Z-07-05' }, tx);
+
+      expect(first.code).toBe('Z-07-05');
+      expect(again).toEqual(first);
+
+      const racks = await tx
+        .select()
+        .from(wmsTables.locationRacks)
+        .where(and(eq(wmsTables.locationRacks.columnId, column.id), eq(wmsTables.locationRacks.rackNumber, 7)));
+      expect(racks).toHaveLength(1);
+
+      const bins = await tx
+        .select({ id: wmsTables.locations.id, bin: wmsTables.locations.binIdentifier })
+        .from(wmsTables.locations)
+        .where(eq(wmsTables.locations.rackId, racks[0].id));
+      expect(bins).toEqual([{ id: first.id, bin: '05' }]);
+    });
+  });
+
+  it('중지한 선반 번호와 없는 열은 만들지 않는다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { warehouse, location, shelf1 } = await seed(tx);
+      await tx.update(wmsTables.locations).set({ isActive: false }).where(eq(wmsTables.locations.id, shelf1.id));
+
+      await expect(location.createShelf(warehouse.id, { code: 'Z-02-09' }, tx)).rejects.toEqual(
+        new ConflictError('쓰지 않는 선반이에요. 로케이션 관리에서 확인해 주세요'),
+      );
+      await expect(location.createShelf(warehouse.id, { code: 'Q-01-01' }, tx)).rejects.toEqual(
+        new BadRequestError('Q열이 없어요. 번호를 다시 확인해 주세요'),
+      );
+    });
+  });
+});

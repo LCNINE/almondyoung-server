@@ -6,16 +6,20 @@ import { eq, and, like, desc, asc, count, sql, inArray } from 'drizzle-orm';
 import {
   CreateColumnDto,
   CreateRackDto,
+  CreateShelfDto,
   CreateZoneLocationDto,
   AddCustomBinDto,
   LocationCreateResultDto,
+  ShelfDto,
 } from '../dto/location-create.dto';
 import { UpdateLocationDto, UpdateColumnDto, UpdateRackDto } from '../dto/location-update.dto';
 import { LocationQueryDto } from '../dto/location-query.dto';
 import { SystemLocationRole } from '../types';
 import { SYSTEM_LOCATION_DEFAULTS } from '../constants/warehouse.constants';
 import { autoBinIdentifier, rackBinLocationCode } from '../location-code';
-import { BadRequestError, NotFoundError } from '@app/shared';
+import { readShelfCode } from '../shelf-code-reading';
+import { normalizePositionCode } from '../../sku-field-capture/position-code';
+import { BadRequestError, ConflictError, NotFoundError } from '@app/shared';
 import { RackBinChanges, syncRackBins } from './rack-bin-sync';
 
 @Injectable()
@@ -560,6 +564,125 @@ export class LocationService {
 
       return location;
     });
+  }
+
+  /** 선반 한 칸 만들기. 랙이 없으면 그 칸만 가진 랙을 함께 만들고, 이미 있는 선반이면 그 선반을 돌려준다. */
+  async createShelf(warehouseId: string, dto: CreateShelfDto, tx?: DbTx): Promise<ShelfDto> {
+    const reading = readShelfCode(normalizePositionCode(dto.code));
+    const readable = reading.kind === 'exact' || (reading.kind === 'fixed' && reading.rule === 'zero-pad');
+    const binNumber = readable ? Number.parseInt(reading.bin, 10) : 0;
+
+    // 랙·칸 번호는 1부터고, 같은 칸을 다른 자릿수(`005`)로 또 만들지 않는다.
+    if (!readable || reading.rackNumber < 1 || binNumber < 1 || reading.bin !== autoBinIdentifier(binNumber)) {
+      throw new BadRequestError('선반 번호는 A-01-02처럼 적어 주세요');
+    }
+
+    const { code, column: columnName, rackNumber, bin } = reading;
+
+    return this.dbService.run(async (trx) => {
+      const existing = await this.findUsableShelf(trx, warehouseId, code);
+
+      if (existing) {
+        return existing;
+      }
+
+      const [column] = await trx
+        .select({ id: wmsTables.locationColumns.id })
+        .from(wmsTables.locationColumns)
+        .where(
+          and(
+            eq(wmsTables.locationColumns.warehouseId, warehouseId),
+            eq(wmsTables.locationColumns.columnName, columnName),
+          ),
+        )
+        .limit(1);
+
+      if (!column) {
+        throw new BadRequestError(`${columnName}열이 없어요. 번호를 다시 확인해 주세요`);
+      }
+
+      const rackId = await this.ensureRackForShelf(trx, column.id, rackNumber, binNumber);
+      const [created] = await trx
+        .insert(wmsTables.locations)
+        .values({
+          warehouseId,
+          code,
+          locationType: 'standard',
+          rackId,
+          binIdentifier: bin,
+          displayName: code,
+          isActive: true,
+        })
+        .onConflictDoNothing({ target: [wmsTables.locations.warehouseId, wmsTables.locations.code] })
+        .returning({ id: wmsTables.locations.id, code: wmsTables.locations.code });
+      const shelf = created ?? (await this.findUsableShelf(trx, warehouseId, code));
+
+      if (!shelf) {
+        throw new Error(`Shelf creation returned no row: ${code}`);
+      }
+
+      return { id: shelf.id, code: shelf.code };
+    }, tx);
+  }
+
+  private async findUsableShelf(tx: DbTx, warehouseId: string, code: string): Promise<ShelfDto | null> {
+    const [location] = await tx
+      .select({
+        id: wmsTables.locations.id,
+        code: wmsTables.locations.code,
+        isActive: wmsTables.locations.isActive,
+        isSystem: wmsTables.locations.isSystem,
+      })
+      .from(wmsTables.locations)
+      .where(and(eq(wmsTables.locations.warehouseId, warehouseId), eq(wmsTables.locations.code, code)))
+      .limit(1);
+
+    if (!location) {
+      return null;
+    }
+
+    if (!location.isActive || location.isSystem) {
+      throw new ConflictError('쓰지 않는 선반이에요. 로케이션 관리에서 확인해 주세요');
+    }
+
+    return { id: location.id, code: location.code };
+  }
+
+  private async ensureRackForShelf(tx: DbTx, columnId: string, rackNumber: number, binNumber: number): Promise<string> {
+    const racks = wmsTables.locationRacks;
+    const findRack = async () => {
+      const [rack] = await tx
+        .select({ id: racks.id })
+        .from(racks)
+        .where(and(eq(racks.columnId, columnId), eq(racks.rackNumber, rackNumber)))
+        .limit(1);
+
+      return rack;
+    };
+    const existing = await findRack();
+
+    if (existing) {
+      return existing.id;
+    }
+
+    const [created] = await tx
+      .insert(racks)
+      .values({
+        columnId,
+        rackNumber,
+        defaultBinStart: binNumber,
+        defaultBinEnd: binNumber,
+        autoGenerateBins: false,
+      })
+      .onConflictDoNothing({ target: [racks.columnId, racks.rackNumber] })
+      .returning({ id: racks.id });
+    const rack = created ?? (await findRack());
+
+    if (!rack) {
+      throw new Error(`Rack creation returned no row: ${columnId}/${rackNumber}`);
+    }
+
+    return rack.id;
   }
 
   async getRacks(

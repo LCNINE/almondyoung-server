@@ -12,6 +12,7 @@ function row(overrides: Partial<GroupStockSummaryRow> = {}): GroupStockSummaryRo
     warehouseId: 'warehouse-1',
     warehouseName: 'Warehouse',
     shelfPosition: null,
+    usualShelfCode: null,
     stockType: 'physical',
     onHandQty: 2,
     defectiveQty: 1,
@@ -68,6 +69,18 @@ describe('groupStockSummaries', () => {
       belowSafetyStock: true,
       shelfPosition: 'A-01',
     });
+  });
+
+  it('keeps the usual shelf apart from the shelf that holds stock', () => {
+    const [group] = groupStockSummaries([
+      row({ shelfPosition: 'A-01-01', usualShelfCode: 'Z-02-09' }),
+      row({ skuId: 'sku-2', shelfPosition: 'A-01-01' }),
+    ]);
+
+    expect(group.skus.map((sku) => [sku.shelfPosition, sku.usualShelfCode])).toEqual([
+      ['A-01-01', 'Z-02-09'],
+      ['A-01-01', null],
+    ]);
   });
 
   it.each([
