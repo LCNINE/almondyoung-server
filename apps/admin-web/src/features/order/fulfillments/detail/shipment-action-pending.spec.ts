@@ -5,6 +5,7 @@ import {
   forgetPending,
   pendingRequests,
   rememberPending,
+  REQUEST_COMMAND_TYPE,
 } from './shipment-action-pending';
 
 beforeEach(() => window.localStorage.clear());
@@ -34,6 +35,23 @@ it('remembers only the box, action, key and time — never what was typed', () =
       )
     ).sort()
   ).toEqual(['action', 'idempotencyKey', 'sentAt', 'shipmentId']);
+});
+
+it('송장 무효 응답 유실도 입력값 없이 요청 키와 명령 종류만 보관한다', () => {
+  rememberPending({
+    shipmentId: 's-1',
+    action: 'waybill_void',
+    idempotencyKey: 'void-k',
+    sentAt: Date.now(),
+  });
+
+  expect(REQUEST_COMMAND_TYPE.waybill_void).toBe('shipment.waybill.void');
+  expect(pendingRequests().map((entry) => entry.action)).toEqual([
+    'waybill_void',
+  ]);
+  expect(
+    window.localStorage.getItem('almond.shipment-action-pending.v1:void-k')
+  ).not.toContain('reason');
 });
 
 it('keeps the first send time when the same request is sent again', () => {

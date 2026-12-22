@@ -1,7 +1,7 @@
 'use client';
 
 import { DirectDeliveryButton } from '@/features/order/one-order-direct/direct-delivery-button';
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { AlertTriangle, RefreshCw, Undo2 } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -76,6 +76,7 @@ import {
   forgetPending,
   rememberPending,
   usePendingRequests,
+  type PendingRequest,
 } from './shipment-action-pending';
 import {
   splitLineLabel,
@@ -175,8 +176,18 @@ function freshDraft(shipment: ShipmentAdminDetail): ActionDraft {
 
 export function ShipmentActions({
   shipment,
+  requestedAction,
+  onCompleted,
+  dialogOnly = false,
 }: {
   shipment: ShipmentAdminDetail;
+  requestedAction?: {
+    kind: 'split' | 'recall';
+    requestId: number;
+    shipmentId: string;
+  };
+  onCompleted?: (action: 'split' | 'recall') => void;
+  dialogOnly?: boolean;
 }) {
   const { can, canRun } = usePermissionCheck();
   const [consolidating, setConsolidating] = useState(false);
@@ -185,6 +196,8 @@ export function ShipmentActions({
   const plan = usePlanShipment();
   const recall = useRecallShipment();
   const [action, setAction] = useState<Action | null>(null);
+  const handledRequest = useRef<number | null>(null);
+  const reportedCompletion = useRef<string | null>(null);
   const [draft, setDraft] = useState<ActionDraft>(() => freshDraft(shipment));
   const {
     lineId,
@@ -202,7 +215,7 @@ export function ShipmentActions({
   } = draft;
   const edit = <K extends keyof ActionDraft>(key: K, value: ActionDraft[K]) =>
     setDraft((current) => ({ ...current, [key]: value }));
-  const profiles = useDeliveryProfiles();
+  const profiles = useDeliveryProfiles({ enabled: !dialogOnly });
   // 창이 열린 동안 상자가 새로 고쳐져도 지금 줄로 판단한다
   const profileState = useMemo(
     () => planProfileState(shipment.lines),
@@ -219,7 +232,9 @@ export function ShipmentActions({
   const operation = useFulfillmentOperation(retry?.operationId ?? '');
   // 새로고침·다른 상자 이동으로 «다시 시도» 안내가 사라진 요청 — 지금 안내 중인 요청은 뺀다
   const leftovers = usePendingRequests(shipment.id).filter(
-    (request) => request.idempotencyKey !== retry?.idempotencyKey
+    (request): request is PendingRequest & { action: Action } =>
+      request.action !== 'waybill_void' &&
+      request.idempotencyKey !== retry?.idempotencyKey
   );
 
   const profileGroups =
@@ -244,6 +259,17 @@ export function ShipmentActions({
     [shipment.dispatchAttempts]
   );
   const status = operation.data?.status ?? retry?.status;
+
+  useEffect(() => {
+    if (!requestedAction || !retry) return;
+    if (retry.action !== requestedAction.kind) return;
+    if (retry.draft.shipmentId !== requestedAction.shipmentId) return;
+    if (status !== 'completed' && status !== 'succeeded') return;
+    if (reportedCompletion.current === retry.idempotencyKey) return;
+
+    reportedCompletion.current = retry.idempotencyKey;
+    onCompleted?.(requestedAction.kind);
+  }, [onCompleted, requestedAction, retry, status]);
   const pending =
     split.isPending ||
     reviseRecipient.isPending ||
@@ -290,6 +316,15 @@ export function ShipmentActions({
     });
     setAction(null);
     if (nextStatus === 'completed' || nextStatus === 'succeeded') {
+      if (
+        requestedAction?.kind === done &&
+        requestedAction.shipmentId === shipment.id &&
+        (done === 'split' || done === 'recall') &&
+        reportedCompletion.current !== idempotencyKey
+      ) {
+        reportedCompletion.current = idempotencyKey;
+        onCompleted?.(done);
+      }
       toast.success(
         done === 'recall' && !isSupplier
           ? '출고를 되돌렸어요 — 송장 출력에서 다시 준비하면 새 송장을 받아요'
@@ -351,19 +386,40 @@ export function ShipmentActions({
   };
 
   // 버튼으로 여는 창은 새 작업이다 — 앞 작업의 사유·메모·체크를 넘기지 않는다
-  const startAction = (next: Action) => {
-    const fresh = freshDraft(shipment);
-    setDraft(
-      next === 'split' && fresh.splitMode === 'profile'
-        ? {
-            ...fresh,
-            reasonValue: { ...EMPTY_REASON, reasonCode: 'profile_mismatch' },
-          }
-        : fresh
-    );
-    setShowReasonErrors(false);
-    setAction(next);
-  };
+  const startAction = useCallback(
+    (next: Action) => {
+      const fresh = freshDraft(shipment);
+      setDraft(
+        next === 'split' && fresh.splitMode === 'profile'
+          ? {
+              ...fresh,
+              reasonValue: { ...EMPTY_REASON, reasonCode: 'profile_mismatch' },
+            }
+          : fresh
+      );
+      setShowReasonErrors(false);
+      setAction(next);
+    },
+    [shipment]
+  );
+
+  useEffect(() => {
+    if (!requestedAction || requestedAction.shipmentId !== shipment.id) return;
+    if (handledRequest.current === requestedAction.requestId) return;
+    handledRequest.current = requestedAction.requestId;
+
+    if (
+      requestedAction.kind === 'split' &&
+      allowed.includes('split') &&
+      canRun(useSplitShipment)
+    ) {
+      startAction('split');
+    }
+
+    if (requestedAction.kind === 'recall' && canRecall) {
+      startAction('recall');
+    }
+  }, [requestedAction, shipment.id, allowed, canRecall, canRun, startAction]);
 
   const retryAgain = async () => {
     if (!retry) return;
@@ -538,62 +594,64 @@ export function ShipmentActions({
           </AlertDescription>
         </Alert>
       )}
-      <div className="flex flex-wrap gap-2">
-        {allowed.includes('split') && canRun(useSplitShipment) && (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => startAction('split')}
-          >
-            분할
-          </Button>
-        )}
-        {allowed.includes('recipient') &&
-          canRun(useReviseShipmentRecipient) && (
+      {!dialogOnly && (
+        <div className="flex flex-wrap gap-2">
+          {allowed.includes('split') && canRun(useSplitShipment) && (
             <Button
               size="sm"
               variant="outline"
-              onClick={() => startAction('recipient')}
+              onClick={() => startAction('split')}
             >
-              수령인 변경
+              분할
             </Button>
           )}
-        {allowed.includes('plan') && canRun(usePlanShipment) && (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => startAction('plan')}
-          >
-            {ACTION_TITLE.plan}
-          </Button>
-        )}
-        {canConsolidate && (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => setConsolidating(true)}
-          >
-            묶음
-          </Button>
-        )}
-        {shipment.status === 'draft' && (
-          <DirectDeliveryButton
-            shipmentId={shipment.id}
-            orderText="이 상자"
-            label={isSupplier ? '송장 넣기·창고로 되돌리기' : '공급처 직배송'}
-            stayOnBoxList
-          />
-        )}
-        {canRecall && (
-          <Button
-            size="sm"
-            variant="destructive"
-            onClick={() => startAction('recall')}
-          >
-            {ACTION_TITLE.recall}
-          </Button>
-        )}
-      </div>
+          {allowed.includes('recipient') &&
+            canRun(useReviseShipmentRecipient) && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => startAction('recipient')}
+              >
+                수령인 변경
+              </Button>
+            )}
+          {allowed.includes('plan') && canRun(usePlanShipment) && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => startAction('plan')}
+            >
+              {ACTION_TITLE.plan}
+            </Button>
+          )}
+          {canConsolidate && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setConsolidating(true)}
+            >
+              묶음
+            </Button>
+          )}
+          {shipment.status === 'draft' && (
+            <DirectDeliveryButton
+              shipmentId={shipment.id}
+              orderText="이 상자"
+              label={isSupplier ? '송장 넣기·창고로 되돌리기' : '공급처 직배송'}
+              stayOnBoxList
+            />
+          )}
+          {canRecall && (
+            <Button
+              size="sm"
+              variant="destructive"
+              onClick={() => startAction('recall')}
+            >
+              {ACTION_TITLE.recall}
+            </Button>
+          )}
+        </div>
+      )}
 
       {retry?.draft.shipmentId === shipment.id &&
         isRecoverableOperation(status) && (
@@ -608,7 +666,7 @@ export function ShipmentActions({
               <Button
                 size="sm"
                 variant="outline"
-                onClick={retryAgain}
+                onClick={() => void retryAgain()}
                 disabled={pending}
               >
                 다시 시도
@@ -931,7 +989,7 @@ export function ShipmentActions({
             {!(action === 'plan' && profileState.kind === 'blocked') && (
               <Button
                 variant={action === 'recall' ? 'destructive' : 'default'}
-                onClick={() => submit()}
+                onClick={() => void submit()}
                 disabled={
                   pending ||
                   (action === 'split' &&

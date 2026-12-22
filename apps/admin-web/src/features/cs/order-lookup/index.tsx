@@ -56,6 +56,10 @@ import {
 import { useMedusaOrderById } from '@/lib/services/medusa-customers/queries';
 import { paymentStatusLabel } from '@/features/customers/detail-window/lib/order-labels';
 import { OrderFulfillmentSection } from './order-fulfillment-section';
+import {
+  CsFulfillmentWorkPanel,
+  type FulfillmentWorkRequest,
+} from './cs-fulfillment-work-panel';
 import { OrderStatusStrip } from './order-status-strip';
 import {
   OrderActionChoices,
@@ -1068,6 +1072,15 @@ export default function CsOrderLookup({
     orderId: string;
     action: OrderWorkAction;
   } | null>(null);
+  const [activeFulfillmentWork, setActiveFulfillmentWork] = useState<{
+    orderId: string;
+    request: FulfillmentWorkRequest;
+  } | null>(null);
+  const fulfillmentRequestId = useRef(0);
+
+  useEffect(() => {
+    setActiveFulfillmentWork(null);
+  }, [orderId]);
   const [lineSelection, setLineSelection] = useState<{
     orderId: string;
     lineId: string | null;
@@ -1325,6 +1338,7 @@ export default function CsOrderLookup({
       return;
     }
 
+    setActiveFulfillmentWork(null);
     setActiveWork({ orderId, action: 'cancel' });
   }, [
     management,
@@ -1337,14 +1351,19 @@ export default function CsOrderLookup({
   ]);
 
   useEffect(() => {
-    if (!management || activeWork?.orderId !== orderId) return;
+    if (
+      !management ||
+      (activeWork?.orderId !== orderId &&
+        activeFulfillmentWork?.orderId !== orderId)
+    )
+      return;
 
     const frame = window.requestAnimationFrame(() => {
       focusAndScrollTo(document.getElementById('cs-open-work-panel'));
     });
 
     return () => window.cancelAnimationFrame(frame);
-  }, [activeWork, management, orderId]);
+  }, [activeWork, activeFulfillmentWork, management, orderId]);
 
   const variantIds = useMemo(
     () =>
@@ -1407,6 +1426,7 @@ export default function CsOrderLookup({
     }));
 
     if (action) {
+      setActiveFulfillmentWork(null);
       setActiveWork({ orderId, action });
       if (opener)
         workOpener.current = { orderId, button: opener, fromLine: true };
@@ -1421,6 +1441,7 @@ export default function CsOrderLookup({
   ) => {
     if (target.kind === 'line' && target.lineId === lineId) {
       if (action) {
+        setActiveFulfillmentWork(null);
         setActiveWork({ orderId, action });
         if (opener)
           workOpener.current = { orderId, button: opener, fromLine: true };
@@ -1493,6 +1514,10 @@ export default function CsOrderLookup({
     ) || '번호 확인 필요';
   const linkedOrderNo = order.channelOrderId || order.displayOrderNo;
   const openWork = activeWork?.orderId === order.id ? activeWork.action : null;
+  const openFulfillmentWork =
+    activeFulfillmentWork?.orderId === order.id
+      ? activeFulfillmentWork.request
+      : null;
   const pendingActions = (
     Object.keys(currentWorkStatus) as OrderWorkAction[]
   ).filter((action) => currentWorkStatus[action]?.pending);
@@ -1637,6 +1662,23 @@ export default function CsOrderLookup({
             orderNo={customerOrderNo}
             fulfillmentOrder={order.fulfillmentOrder}
             lineRouteCounts={order.lineRouteCounts}
+            onSelectFulfillment={
+              management
+                ? (action, shipmentId, opener) => {
+                    fulfillmentRequestId.current += 1;
+                    workOpener.current = { orderId: order.id, button: opener };
+                    setActiveWork(null);
+                    setActiveFulfillmentWork({
+                      orderId: order.id,
+                      request: {
+                        action,
+                        shipmentId,
+                        requestId: fulfillmentRequestId.current,
+                      },
+                    });
+                  }
+                : undefined
+            }
             onStartIntake={
               management
                 ? (reason) => {
@@ -1765,6 +1807,7 @@ export default function CsOrderLookup({
               hasLines={lines.length > 0}
               onSelect={(action, opener) => {
                 workOpener.current = { orderId: order.id, button: opener };
+                setActiveFulfillmentWork(null);
                 setActiveWork({ orderId: order.id, action });
               }}
               pendingActions={pendingActions}
@@ -1781,7 +1824,7 @@ export default function CsOrderLookup({
           <div
             id="cs-open-work-panel"
             tabIndex={-1}
-            hidden={!openWork}
+            hidden={!openWork && !openFulfillmentWork}
             className="min-w-0 scroll-mt-[4.5rem] xl:col-start-1"
           >
             <div className="mb-2 flex items-center justify-between gap-3">
@@ -1796,6 +1839,7 @@ export default function CsOrderLookup({
                 variant="outline"
                 onClick={() => {
                   setActiveWork(null);
+                  setActiveFulfillmentWork(null);
                   if (workOpener.current?.orderId === order.id) {
                     if (workOpener.current.fromLine) {
                       workOpener.current.button.scrollIntoView?.({
@@ -1860,6 +1904,14 @@ export default function CsOrderLookup({
                 />
               </div>
             </OrderWorkStatusContext.Provider>
+            {openFulfillmentWork && order.fulfillmentOrder && (
+              <CsFulfillmentWorkPanel
+                key={`${order.id}:${openFulfillmentWork.shipmentId}`}
+                foId={order.fulfillmentOrder.id}
+                orderNo={customerOrderNo}
+                request={openFulfillmentWork}
+              />
+            )}
           </div>
         )}
 

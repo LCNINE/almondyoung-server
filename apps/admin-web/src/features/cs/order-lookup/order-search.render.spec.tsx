@@ -76,6 +76,9 @@ jest.mock('@/components/auth/can', () => ({
   CanOpen: ({ children }: { children: React.ReactNode }) => children,
   Can: ({ children }: { children: React.ReactNode }) => children,
 }));
+jest.mock('./cs-fulfillment-work-panel', () => ({
+  CsFulfillmentWorkPanel: () => <div aria-label="출고 작업 패널" />,
+}));
 jest.mock('./read-only-contact-log', () => ({
   ReadOnlyContactLog: ({ salesOrderId }: { salesOrderId: string }) => (
     <div aria-label="읽기 전용 연락 기록" data-order-id={salesOrderId} />

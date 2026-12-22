@@ -76,7 +76,7 @@ beforeEach(() => {
   });
 });
 
-it('닫힌 주문은 상품 취소를 막지만 출고 확인 다섯 카드는 열어 둔다', () => {
+it('닫힌 주문은 상품 취소를 막고 출고 작업은 상자별 단추로 안내한다', () => {
   render(
     <OrderActionChoices
       status="cancelled"
@@ -94,17 +94,12 @@ it('닫힌 주문은 상품 취소를 막지만 출고 확인 다섯 카드는 �
   expect(
     screen.getByRole('link', { name: '반품·교환 진행 내역' })
   ).toBeTruthy();
-  for (const label of [
-    '재고 배정 순위 바꾸기',
-    '상자 나누기·합치기',
-    '공급처 직배송',
-    '출고 되돌리기',
-    '송장 무효',
-  ]) {
-    expect(
-      screen.getByRole('button', { name: label }).hasAttribute('disabled')
-    ).toBe(false);
-  }
+  expect(
+    screen.getByText(/출고 구역에서 상자를 확인하고 해당 상자 옆 단추/)
+  ).toBeTruthy();
+  expect(
+    screen.queryByRole('button', { name: '상자 나누기·합치기' })
+  ).toBeNull();
   expect(
     screen
       .getByRole('button', { name: '배정에서 빼기' })
@@ -118,7 +113,7 @@ it('닫힌 주문은 상품 취소를 막지만 출고 확인 다섯 카드는 �
   expect(screen.getByRole('link', { name: '반품·교환 확인하기' })).toBeTruthy();
 });
 
-it('출고 카드는 출고 구역으로 데려가고 실제 단추와 상태에 따른 제한을 설명한다', () => {
+it('출고 작업은 상자별 단추에서 시작하고 보류 안내만 출고 구역으로 데려간다', () => {
   const target = document.createElement('div');
   const scrollIntoView = jest.fn();
   target.id = 'cs-fulfillment-section';
@@ -127,36 +122,17 @@ it('출고 카드는 출고 구역으로 데려가고 실제 단추와 상태에
 
   try {
     render(<OrderActionChoices status="confirmed" hasLines />);
-    for (const label of [
-      '재고 배정 순위 바꾸기',
-      '상자 나누기·합치기',
-      '공급처 직배송',
-      '출고 되돌리기',
-      '송장 무효',
-    ]) {
-      fireEvent.click(screen.getByRole('button', { name: label }));
-    }
-    expect(scrollIntoView).toHaveBeenCalledTimes(5);
+    fireEvent.click(
+      screen.getByRole('button', { name: '잠깐 멈추기·보류 풀기' })
+    );
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
     expect(scrollIntoView).toHaveBeenCalledWith({
       block: 'start',
       behavior: 'smooth',
     });
-    expect(screen.getByText(/«분할» 또는 «묶음»/)).toBeTruthy();
-    expect(screen.getByText(/상자 상세의 «무효화»/)).toBeTruthy();
-    expect(screen.queryByText(/«운송장 무효화»/)).toBeNull();
     expect(
-      screen.getByText(/이미 맡긴 상자는 «송장 넣기·창고로 되돌리기»/)
+      screen.getByText(/출고 구역에서 상자를 확인하고 해당 상자 옆 단추/)
     ).toBeTruthy();
-    expect(
-      screen.getByText(/상자 상세에 단추가 없으면 상자 상태나 처리 권한/)
-    ).toBeTruthy();
-    expect(
-      screen.getByText(/배정 보류는 발송 보류·배정 제외와 다릅니다/)
-    ).toBeTruthy();
-    expect(
-      screen.getByText(/«순위 바꾸기»는 상자 상세가 아닌 상담 출고 구역의 단추/)
-    ).toBeTruthy();
-    expect(screen.getByText(/단추가 안 보이면 권한도 확인/)).toBeTruthy();
   } finally {
     target.remove();
   }
@@ -221,7 +197,7 @@ it('닫힌 작업의 결과 확인 필요 상태를 선택 영역에 남긴다',
   expect(screen.queryByText('상품 변경 결과 확인 필요')).toBeNull();
 });
 
-it('출고주문 읽기 권한이 없으면 출고 카드가 꺼지고 필요한 권한을 보인다', () => {
+it('출고주문 읽기 권한이 없으면 보류 안내가 꺼지고 필요한 권한을 보인다', () => {
   permissions.mockReturnValue({
     status: 'ready',
     permissions: new Set([
@@ -232,18 +208,7 @@ it('출고주문 읽기 권한이 없으면 출고 카드가 꺼지고 필요한
   });
   render(<OrderActionChoices status="confirmed" hasLines />);
 
-  for (const label of [
-    '재고 배정 순위 바꾸기',
-    '상자 나누기·합치기',
-    '공급처 직배송',
-    '출고 되돌리기',
-    '송장 무효',
-  ]) {
-    expect(
-      screen.getByRole('button', { name: label }).hasAttribute('disabled')
-    ).toBe(true);
-  }
-  expect(screen.getAllByText(/필요한 권한: 출고 현황 조회/)).toHaveLength(6);
+  expect(screen.getAllByText(/필요한 권한: 출고 현황 조회/)).toHaveLength(1);
   expect(
     screen
       .getByRole('button', { name: '잠깐 멈추기·보류 풀기' })
@@ -263,7 +228,7 @@ it('상자 읽기 권한이 없으면 보류를 포함한 출고 카드가 꺼�
       .getByRole('button', { name: '잠깐 멈추기·보류 풀기' })
       .hasAttribute('disabled')
   ).toBe(true);
-  expect(screen.getAllByText(/필요한 권한: 출고 작업 조회/)).toHaveLength(6);
+  expect(screen.getAllByText(/필요한 권한: 출고 작업 조회/)).toHaveLength(1);
 });
 
 it('권한이 없으면 취소를 회색으로 두고 필요 권한과 갈 곳을 보인다', () => {
