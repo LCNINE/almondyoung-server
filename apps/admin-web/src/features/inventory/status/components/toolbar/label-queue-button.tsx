@@ -5,6 +5,7 @@ import { LIST_BUTTON } from '@/components/common/list-styles';
 import { useLabelQueue } from '@/features/inventory/label-queue/hooks/use-label-queue';
 
 const QUEUE_PATH = '/inventory/label-queue';
+const NAME = 'labelQueueWindow';
 const FEATURES = 'width=1400,height=889,scrollbars=yes,resizable=yes';
 
 function pathOf(opened: Window): string | null {
@@ -15,32 +16,42 @@ function pathOf(opened: Window): string | null {
   }
 }
 
-function openLabelQueueWindow() {
-  const opened = window.open('', 'labelQueueWindow', FEATURES);
+function openLabelQueueWindow(reload: boolean): boolean {
+  const opened = window.open(reload ? QUEUE_PATH : '', NAME, FEATURES);
 
   if (!opened) {
     toast.error(
       '팝업이 막혀 인쇄대기 목록을 열지 못했어요. 브라우저에서 팝업을 허용해 주세요'
     );
 
-    return;
+    return false;
   }
 
-  if (pathOf(opened) !== QUEUE_PATH) {
-    opened.location.href = QUEUE_PATH;
+  if (!reload && pathOf(opened) !== QUEUE_PATH) {
+    window.open(QUEUE_PATH, NAME, FEATURES);
   }
 
   opened.focus();
+
+  return true;
 }
 
-export function LabelQueueButton() {
+export function LabelQueueButton({
+  reload,
+  onOpened,
+}: {
+  reload: boolean;
+  onOpened: () => void;
+}) {
   const queue = useLabelQueue('created');
 
   return (
     <button
       type="button"
       className={LIST_BUTTON}
-      onClick={openLabelQueueWindow}
+      onClick={() => {
+        if (openLabelQueueWindow(reload)) onOpened();
+      }}
     >
       {queue.isError
         ? '인쇄대기 목록 (못 불러옴)'

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { onlineManager, useQueryClient } from '@tanstack/react-query';
 import { LABEL_MAX_COPIES } from '@packages/domain-types/inventory-label';
 import {
   LIST_BUTTON,
@@ -10,40 +10,71 @@ import {
   LIST_SMALL,
   LIST_TABLE,
 } from '@/components/common/list-styles';
+import { Can } from '@/components/auth/can';
 import {
   LABEL_QUEUE_KEY,
+  rejectedForSure,
   useAddToLabelQueue,
 } from '@/features/inventory/label-queue/hooks/use-label-queue';
+import { parseServerError } from '@/lib/api/server-error';
+import {
+  NO_CONNECTION_MESSAGE,
+  REJECTED_MESSAGE,
+} from '@/lib/api/transport-message';
 import { ListDialog } from '@/features/order/history/components/list/list-dialog';
 import { cn } from '@/lib/utils/ui';
 import { useStockSave } from '../../hooks/use-stock-save';
 import type { StockTarget } from '../../utils/selection';
 import {
-  maybeApplied,
   QUANTITY_CELL,
   SCANNED_INTO_QTY,
   scannedIntoQty,
   StockError,
 } from '../../utils/stock-write';
 
+const MAX_LINES = 500;
+
 const digits = (value: string) => value.replace(/[^0-9]/g, '');
+
+function rejectedText(err: unknown): string {
+  const { status, message } = parseServerError(err);
+
+  if (status === 403) {
+    return '인쇄대기에 넣을 권한이 없어요. 관리자에게 권한을 받아 주세요';
+  }
+
+  return /[가-힣]/.test(message) ? message : REJECTED_MESSAGE;
+}
 
 export function AddToQueueDialog({
   rows,
   onClose,
   onDone,
+  onSent,
 }: {
   rows: StockTarget[];
   onClose: () => void;
   onDone: (message: string) => void;
+  onSent: () => void;
 }) {
   const queryClient = useQueryClient();
   const add = useAddToLabelQueue();
-  const { busy, error, setError, run } = useStockSave('인쇄대기에 추가');
+  const { busy, error, setError, run, assertOpen } = useStockSave(
+    '인쇄대기에 추가',
+    useAddToLabelQueue
+  );
   const [copies, setCopies] = useState<Record<string, string>>({});
   const [all, setAll] = useState('1');
 
   const save = () => {
+    if (rows.length > MAX_LINES) {
+      setError(
+        `한 번에 ${MAX_LINES}줄까지 넣을 수 있어요. 옵션을 나눠 골라 주세요`
+      );
+
+      return;
+    }
+
     const typed = rows.map(({ sku }) => copies[sku.skuId] ?? '1');
 
     if (typed.some(scannedIntoQty)) {
@@ -68,18 +99,28 @@ export function AddToQueueDialog({
       return;
     }
 
+    if (!onlineManager.isOnline()) {
+      setError(NO_CONNECTION_MESSAGE);
+
+      return;
+    }
+
     void run(async () => {
+      assertOpen();
+
       try {
         await add.mutateAsync(items);
       } catch (err) {
-        if (!maybeApplied(err, false)) throw err;
+        if (rejectedForSure(err)) throw new StockError(rejectedText(err));
 
+        onSent();
         void queryClient.invalidateQueries({ queryKey: LABEL_QUEUE_KEY });
         throw new StockError(
           '인쇄대기에 들어갔는지 확인하지 못했어요. 다시 넣기 전에 인쇄대기 목록을 확인해 주세요'
         );
       }
 
+      onSent();
       onDone(`인쇄대기에 ${items.length}줄을 넣었어요`);
     });
   };
@@ -92,14 +133,24 @@ export function AddToQueueDialog({
       className="sm:max-w-[760px]"
       footer={
         <>
-          <button
-            type="button"
-            className={LIST_BUTTON_PRIMARY}
-            disabled={busy || rows.length === 0}
-            onClick={save}
-          >
-            {`${rows.length}줄 추가`}
-          </button>
+          {error && (
+            <p
+              role="alert"
+              className="mb-1 basis-full text-center text-[13px] text-[#a94442]"
+            >
+              {error}
+            </p>
+          )}
+          <Can run={useAddToLabelQueue}>
+            <button
+              type="button"
+              className={LIST_BUTTON_PRIMARY}
+              disabled={busy || rows.length === 0}
+              onClick={save}
+            >
+              {`${rows.length}줄 추가`}
+            </button>
+          </Can>
           <button
             type="button"
             className={LIST_BUTTON}
@@ -172,12 +223,6 @@ export function AddToQueueDialog({
           ))}
         </tbody>
       </table>
-
-      {error && (
-        <p role="alert" className="mt-2.5 text-[13px] text-[#a94442]">
-          {error}
-        </p>
-      )}
     </ListDialog>
   );
 }

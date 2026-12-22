@@ -152,6 +152,7 @@ jest.mock('@/hooks/use-permission', () => ({
     can: () => mockAllowed,
   }),
   useCanOpen: () => ({ status: 'ready', allowed: mockAllowed }),
+  useCanRun: () => ({ status: 'ready', allowed: mockAllowed }),
 }));
 
 const load = jest.mocked(stocksClient.getStockSummaryByGroup);
@@ -1653,31 +1654,72 @@ describe('인쇄대기', () => {
     ).toBeTruthy();
   });
 
-  it('누르면 인쇄대기 목록을 이름 고정 새 창으로 열고, 이미 열려 있으면 앞으로만 가져온다', async () => {
-    const focus = jest.fn();
-    const opened = { location: { pathname: '/blank', href: '' }, focus };
-    const popup = jest
-      .spyOn(window, 'open')
-      .mockReturnValue(opened as unknown as Window);
+  const OPENED_AT = '/inventory/label-queue';
+  const blank = ['', 'labelQueueWindow', expect.stringContaining('width=')];
+  const reload = [
+    OPENED_AT,
+    'labelQueueWindow',
+    expect.stringContaining('width='),
+  ];
+  const popupAt = (path: string) => {
+    window.history.replaceState(null, '', `${path}?warehouseId=${W2}`);
 
+    return jest.spyOn(window, 'open').mockReturnValue(window);
+  };
+
+  it('누르면 인쇄대기 목록을 이름 고정 새 창으로 열고, 이미 열려 있으면 앞으로만 가져온다', async () => {
     open();
     await screen.findByRole('button', { name: '인쇄대기 목록 0' });
+
+    const focus = jest.spyOn(window, 'focus').mockImplementation(() => {});
+    const popup = popupAt('/inventory/status');
+
     await press(/인쇄대기 목록/);
 
-    expect(popup).toHaveBeenCalledWith(
-      '',
-      'labelQueueWindow',
-      expect.stringContaining('width=')
-    );
-    expect(opened.location.href).toBe('/inventory/label-queue');
+    expect(popup.mock.calls).toEqual([blank, reload]);
     expect(focus).toHaveBeenCalledTimes(1);
 
-    opened.location = { pathname: '/inventory/label-queue', href: 'kept' };
+    popup.mockClear();
+    popupAt(OPENED_AT);
     await press(/인쇄대기 목록/);
 
-    expect(opened.location.href).toBe('kept');
+    expect(popup.mock.calls).toEqual([blank]);
     expect(focus).toHaveBeenCalledTimes(2);
   });
+
+  it.each([
+    ['넣은 뒤', () => add.mockResolvedValue({ added: 2 })],
+    ['결과를 모른 뒤', () => add.mockRejectedValue(new Error('Network Error'))],
+  ])(
+    '%s 처음 누를 때는 이미 열린 창도 다시 불러오고, 그다음은 앞으로만 가져온다',
+    async (_name, answer) => {
+      answer();
+      const dialog = await openAdd();
+
+      await userEvent.click(
+        within(dialog).getByRole('button', { name: '2줄 추가' })
+      );
+      await waitFor(() => expect(add).toHaveBeenCalledTimes(1));
+
+      if (screen.queryByRole('dialog')) {
+        await within(dialog).findByRole('alert');
+        await userEvent.click(
+          within(dialog).getByRole('button', { name: '닫기' })
+        );
+      }
+
+      jest.spyOn(window, 'focus').mockImplementation(() => {});
+
+      const popup = popupAt(OPENED_AT);
+
+      await press(/인쇄대기 목록/);
+      expect(popup.mock.calls).toEqual([reload]);
+
+      popup.mockClear();
+      await press(/인쇄대기 목록/);
+      expect(popup.mock.calls).toEqual([blank]);
+    }
+  );
 
   it('팝업이 막히면 우리말로 알린다', async () => {
     jest.spyOn(window, 'open').mockReturnValue(null);
@@ -1802,6 +1844,18 @@ describe('인쇄대기', () => {
     ['끊김', new Error('Network Error')],
     ['408', new CustomError({ message: 'timeout', statusCode: 408 })],
     [
+      '코드 없는 409',
+      new CustomError({ message: 'Conflict', statusCode: 409 }),
+    ],
+    [
+      '처리 중 409',
+      new CustomError({
+        message: 'in progress',
+        statusCode: 409,
+        response: { code: 'OPERATION_IN_PROGRESS' },
+      }),
+    ],
+    [
       '503',
       new CustomError({ message: 'Service Unavailable', statusCode: 503 }),
     ],
@@ -1835,6 +1889,87 @@ describe('인쇄대기', () => {
     await waitFor(() => expect(send.disabled).toBe(true));
     fireEvent.click(send);
     expect(add).toHaveBeenCalledTimes(1);
+  });
+
+  it('결과 모름 경고는 표 밖의 버튼 바로 위에 둔다', async () => {
+    add.mockRejectedValue(new Error('Network Error'));
+    const dialog = await openAdd();
+    const send = within(dialog).getByRole('button', { name: '2줄 추가' });
+
+    await userEvent.click(send);
+
+    const alert = await within(dialog).findByRole('alert');
+
+    expect(alert.closest('table')).toBeNull();
+    expect(alert.parentElement?.contains(send)).toBe(true);
+  });
+
+  it.each([
+    [
+      '403',
+      new CustomError({ message: 'Permission required', statusCode: 403 }),
+      '인쇄대기에 넣을 권한이 없어요. 관리자에게 권한을 받아 주세요',
+    ],
+    [
+      '영어 거절',
+      new CustomError({
+        message: 'items must be an array',
+        statusCode: 400,
+      }),
+      '요청을 처리하지 못했어요. 화면을 새로고침한 뒤 다시 시도해 주세요.',
+    ],
+  ])(
+    '거절 이유가 우리말이 아니면(%s) 우리말로 바꿔 보인다',
+    async (_name, err, text) => {
+      add.mockRejectedValue(err);
+      const dialog = await openAdd();
+
+      await userEvent.click(
+        within(dialog).getByRole('button', { name: '2줄 추가' })
+      );
+
+      expect((await within(dialog).findByRole('alert')).textContent).toBe(text);
+    }
+  );
+
+  it('오프라인이면 보내지 않고 알리며 창을 잠그지 않는다', async () => {
+    const dialog = await openAdd();
+
+    act(() => onlineManager.setOnline(false));
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: '2줄 추가' })
+    );
+
+    expect(within(dialog).getByRole('alert').textContent).toBe(
+      '서버에 연결하지 못했어요. 인터넷 연결을 확인하고 잠시 뒤 다시 시도해 주세요.'
+    );
+    expect(add).not.toHaveBeenCalled();
+    expect(
+      within(dialog).getByRole<HTMLButtonElement>('button', { name: '닫기' })
+        .disabled
+    ).toBe(false);
+  });
+
+  it('창을 연 뒤 권한이 사라지면 추가 버튼을 숨기거나, 누르더라도 보내지 않는다', async () => {
+    const dialog = await openAdd();
+
+    mockHeld = [];
+    await typeCopies(dialog, '필튜브', '2');
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: '2줄 추가' })
+    );
+
+    expect((await within(dialog).findByRole('alert')).textContent).toBe(
+      '권한이 바뀌어 저장하지 않았어요'
+    );
+    expect(add).not.toHaveBeenCalled();
+
+    mockAllowed = false;
+    await typeCopies(dialog, '필튜브', '3');
+
+    expect(
+      within(dialog).queryByRole('button', { name: '2줄 추가' })
+    ).toBeNull();
   });
 });
 
