@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { PermissionReadOnly } from '@/components/auth/permission-read-only';
 import { usePermissionCheck } from '@/hooks/use-permission';
@@ -39,6 +39,7 @@ const TODAY_COPY = {
   removed: '수량 할인 구간표를 지웠습니다.',
   saved: '수량 할인을 저장했습니다. 버전을 발행하면 쇼핑몰에 반영됩니다.',
   invalid: '구간표에 맞지 않는 값이 있습니다. 표시된 행을 고쳐 주세요.',
+  failed: undefined,
   loading: '수량 할인 로딩 중...',
 };
 
@@ -48,6 +49,7 @@ const EDITOR_COPY = {
   removed: '수량 할인을 지웠어요.',
   saved: '수량 할인을 저장했어요. 판매를 시작하면 쇼핑몰에 반영돼요.',
   invalid: '맞지 않는 값이 있어요. 표시된 줄을 고쳐 주세요.',
+  failed: '저장하지 못했어요. 다시 시도해 주세요.',
   loading: '수량 할인을 불러오고 있어요.',
 };
 
@@ -107,9 +109,14 @@ export function QuantityDiscountSection({
   const [failed, setFailed] = useState(false);
   const [settling, setSettling] = useState(false);
   const saving = saveQuantityDiscount.isPending || settling;
-  const handleEdit = useCallback((next: boolean) => {
-    setDirty(next);
-    setFailed(false);
+  const lastValue = useRef<string | null>(null);
+  const handleEdit = useCallback((nextDirty: boolean, value: string) => {
+    setDirty(nextDirty);
+
+    if (value !== lastValue.current) {
+      lastValue.current = value;
+      setFailed(false);
+    }
   }, []);
   const unsavedWork = failed ? 'failed' : 'unsaved';
   const settledWork = dirty || failed ? unsavedWork : 'settled';
@@ -139,7 +146,9 @@ export function QuantityDiscountSection({
           setFailed(true);
           setSettling(false);
           toast.error(
-            violations.length > 0 ? copy.invalid : saveErrorMessage(e)
+            violations.length > 0
+              ? copy.invalid
+              : saveErrorMessage(e, copy.failed)
           );
         },
       }

@@ -11,6 +11,7 @@ import {
 import { ProductDescriptionFocusEditor } from './product-description-focus-editor';
 
 const mockApplied = jest.fn();
+let mockGenerate: () => Promise<boolean>;
 
 jest.mock('./ai-draft-button', () => ({
   MAX_AI_DRAFT_IMAGES: 30,
@@ -21,15 +22,15 @@ jest.mock('./ai-draft-button', () => ({
       markdown: string,
       suggestion: { productInfo: object }
     ) => Promise<boolean>;
-  }) => (
-    <button
-      onClick={() =>
-        void onGenerated('AI 초안', { productInfo: {} }).then(mockApplied)
-      }
-    >
-      초안 만들기
-    </button>
-  ),
+  }) => {
+    mockGenerate = () => onGenerated('AI 초안', { productInfo: {} });
+
+    return (
+      <button onClick={() => void mockGenerate().then(mockApplied)}>
+        초안 만들기
+      </button>
+    );
+  },
 }));
 jest.mock('./ai-prompt-dialog', () => ({ AiPromptDialog: () => null }));
 jest.mock('./ai-prompt-select', () => ({
@@ -53,7 +54,7 @@ const onWorkChange = jest.fn();
 const PLACEHOLDER = 'Markdown으로 상품 상세설명을 작성하세요.';
 
 function mount(initialValue = '설명') {
-  render(
+  return render(
     <ProductDescriptionFocusEditor
       open
       onOpenChange={onOpenChange}
@@ -137,6 +138,22 @@ it('AI 초안은 물어본 뒤에만 덮어쓴다', async () => {
 
   await waitFor(() => expect(mockApplied).toHaveBeenLastCalledWith(true));
   expect(written()).toHaveProperty('value', 'AI 초안');
+});
+
+it('묻는 동안 화면을 떠나면 취소로 끝낸다', async () => {
+  const { unmount } = mount();
+  fireEvent.click(screen.getByText('초안 만들기'));
+  await screen.findByText('덮어쓰기');
+  unmount();
+
+  await waitFor(() => expect(mockApplied).toHaveBeenCalledWith(false));
+});
+
+it('화면을 떠난 뒤에 온 초안도 취소로 끝낸다', async () => {
+  const { unmount } = mount();
+  unmount();
+
+  await expect(mockGenerate()).resolves.toBe(false);
 });
 
 it('쓴 글이 없으면 AI 초안을 바로 넣는다', async () => {

@@ -1,21 +1,43 @@
 // 미저장 변경이 있는 화면이 "떠나기 전 확인" 콜백을 등록하는 곳. 사이드바 등 router.push 호출부가 먼저 묻는다.
 type Guard = (go: () => void) => void;
 
-let current: Guard | null = null;
+type StaysOnPage = (url: URL) => boolean;
 
-export function registerNavigationGuard(guard: Guard) {
-  current = guard;
+let current: { guard: Guard; staysOnPage: StaysOnPage } | null = null;
+
+export function isSameAddress(url: URL): boolean {
+  return (
+    url.pathname === window.location.pathname &&
+    url.search === window.location.search
+  );
+}
+
+export function registerNavigationGuard(
+  guard: Guard,
+  staysOnPage: StaysOnPage = isSameAddress
+) {
+  const registered = { guard, staysOnPage };
+  current = registered;
 
   // 내가 등록한 가드일 때만 해제한다(다른 화면이 덮어썼으면 건드리지 않는다).
   return () => {
-    if (current === guard) current = null;
+    if (current === registered) current = null;
   };
 }
 
+function staysOnGuardedPage(path: string): boolean {
+  return (
+    current !== null && current.staysOnPage(new URL(path, window.location.href))
+  );
+}
+
 // 가드가 있으면 확인을 거쳐 이동하고, 없으면 바로 이동한다.
-export function guardedNavigate(go: () => void) {
-  if (current) current(go);
-  else go();
+export function guardedNavigate(go: () => void, path?: string) {
+  if (current && !(path && staysOnGuardedPage(path))) {
+    current.guard(go);
+  } else {
+    go();
+  }
 }
 
 export type LinkClickInput = {
@@ -55,7 +77,11 @@ export function navigateTo(
   router: { push: (p: string) => void; replace: (p: string) => void },
   path: string
 ) {
-  router[chooseNavigation(window.history.state)](path);
+  const action = staysOnGuardedPage(path)
+    ? 'push'
+    : chooseNavigation(window.history.state);
+
+  router[action](path);
 }
 
 // dirty 가 됐을 때 센티넬을 쌓을지: 이미 우리 항목 위에 있으면 또 쌓지 않는다(항상 최대 1개).

@@ -212,6 +212,9 @@ function rect(x: number, y: number, width: number, height: number): DOMRect {
   return { ...box, toJSON: () => box };
 }
 
+let scrolled = 0;
+let visibleWidth = 1000;
+
 beforeAll(() => {
   Object.defineProperty(window, 'PointerEvent', { value: FakePointerEvent });
 
@@ -223,7 +226,11 @@ beforeAll(() => {
   Element.prototype.scrollIntoView = jest.fn();
   Element.prototype.getBoundingClientRect = function () {
     if (this instanceof HTMLUListElement) {
-      return rect(0, 0, 300, 100);
+      return rect(-scrolled, 0, 300, 100);
+    }
+
+    if (this.querySelector(':scope > ul [data-photo]')) {
+      return rect(0, 0, visibleWidth, 100);
     }
 
     const index = this.parentElement
@@ -231,7 +238,7 @@ beforeAll(() => {
       : 0;
 
     return this instanceof HTMLLIElement
-      ? rect(index * 100, 0, 100, 100)
+      ? rect(index * 100 - scrolled, 0, 100, 100)
       : rect(0, 0, 0, 0);
   };
 });
@@ -241,6 +248,8 @@ beforeEach(() => {
   window.history.replaceState(null, '');
   mockState = 'idle';
   mockHeld = [];
+  scrolled = 0;
+  visibleWidth = 1000;
   mockFlush.mockResolvedValue(undefined);
   mockPublish.mockResolvedValue({});
 });
@@ -629,25 +638,43 @@ describe('상품 사진', () => {
     expect(guarded()).toBe(false);
   });
 
+  async function drag(name: RegExp, from: number, to: number, clientY: number) {
+    const start = { clientX: from, clientY: 50, button: 0, isPrimary: true };
+    const near = { ...start, clientX: from > to ? from - 20 : from + 20 };
+    const end = { ...start, clientX: to, clientY };
+    fireEvent.pointerDown(screen.getByLabelText(name), start);
+    await act(async () => {
+      fireEvent.pointerMove(document, near);
+      await Promise.resolve();
+    });
+    await act(async () => {
+      fireEvent.pointerMove(document, end);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    await act(async () => {
+      fireEvent.pointerUp(document, end);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+  }
+
   it.each([
     ['사진 줄 안에', 10, ['p3', 'p1', 'p2']],
     ['사진 줄 밖에', 400, ['p1', 'p2', 'p3']],
   ])('끌어서 %s 놓는다', async (_, clientY, expected) => {
     mount();
-    const start = { clientX: 250, clientY: 50, button: 0, isPrimary: true };
-    fireEvent.pointerDown(screen.getByLabelText(/^3번째 사진\./), start);
-    await act(async () => {
-      fireEvent.pointerMove(document, { ...start, clientX: 200 });
-      await Promise.resolve();
-    });
-    await act(async () => {
-      fireEvent.pointerMove(document, { ...start, clientX: 20, clientY });
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    });
-    await act(async () => {
-      fireEvent.pointerUp(document, { ...start, clientX: 20, clientY });
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    });
+    await drag(/^3번째 사진\./, 250, 20, clientY);
+
+    expect(photosOf(mockGetForm())).toEqual(expected);
+  });
+
+  it.each([
+    ['보이는 자리에', 50, ['p1', 'p3', 'p2']],
+    ['가려진 자리에', -50, ['p1', 'p2', 'p3']],
+  ])('옆으로 넘긴 줄에서 %s 놓는다', async (_, to, expected) => {
+    scrolled = to < 0 ? 200 : 100;
+    visibleWidth = 250;
+    mount();
+    await drag(/^3번째 사진\./, to < 0 ? 50 : 150, to, 50);
 
     expect(photosOf(mockGetForm())).toEqual(expected);
   });

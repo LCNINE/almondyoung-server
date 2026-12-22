@@ -40,6 +40,16 @@ export const PHOTO_LIMIT = PRODUCT_ADDITIONAL_IMAGE_LIMIT + 1;
 
 const stayOnLine: Modifier = ({ transform }) => ({ ...transform, y: 0 });
 
+function contains(box: DOMRect | undefined, point: { x: number; y: number }) {
+  return (
+    box !== undefined &&
+    point.x >= box.left &&
+    point.x <= box.right &&
+    point.y >= box.top &&
+    point.y <= box.bottom
+  );
+}
+
 type Props = {
   id: string;
   photos: string[];
@@ -165,6 +175,7 @@ export function ProductPhotos({
   onChange,
   onWorkChange,
 }: Props) {
+  const stripRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const movedByKey = useRef<string | null>(null);
   const latest = useRef(photos);
@@ -231,15 +242,12 @@ export function ProductPhotos({
   }
 
   const detectInStrip: CollisionDetection = (args) => {
-    const strip = listRef.current?.getBoundingClientRect();
     const point = args.pointerCoordinates;
     const inside =
-      strip &&
       point &&
-      point.x >= strip.left &&
-      point.x <= strip.right &&
-      point.y >= strip.top &&
-      point.y <= strip.bottom;
+      [stripRef, listRef].every((ref) =>
+        contains(ref.current?.getBoundingClientRect(), point)
+      );
 
     return inside ? closestCenter(args) : [];
   };
@@ -326,7 +334,7 @@ export function ProductPhotos({
         </span>
       </div>
 
-      <div className="flex items-end gap-3 overflow-x-auto p-1">
+      <div ref={stripRef} className="flex items-end gap-3 overflow-x-auto p-1">
         <DndContext
           sensors={sensors}
           collisionDetection={detectInStrip}

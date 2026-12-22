@@ -6,6 +6,7 @@ import {
   LEAVE_FALLBACK_MS,
   chooseNavigation,
   createBackGuard,
+  isSameAddress,
   navigateTo,
   registerNavigationGuard,
   routeLinkClick,
@@ -94,9 +95,7 @@ export function useLeaveGuard(
         insidePreview: false,
         dirty: shouldAsk(),
         sameOrigin: url.origin === window.location.origin,
-        samePage:
-          url.pathname === window.location.pathname &&
-          url.search === window.location.search,
+        samePage: isSameAddress(url),
         modified:
           event.metaKey || event.ctrlKey || event.shiftKey || event.altKey,
         newTab: link.target !== '' && link.target !== '_self',

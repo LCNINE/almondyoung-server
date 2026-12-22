@@ -137,11 +137,20 @@ export function ProductDescriptionFocusEditor({
 
   useReportWork(onWorkChange, dirty ? 'unsaved' : 'settled');
 
-  const latest = useRef({ open, draft, fillAiDraft });
+  const latest = useRef({ open, draft, confirmation, fillAiDraft });
 
   useLayoutEffect(() => {
-    latest.current = { open, draft, fillAiDraft };
+    latest.current = { open, draft, confirmation, fillAiDraft };
   });
+
+  useLayoutEffect(
+    () => () => {
+      latest.current.confirmation?.answer(false);
+      latest.current.open = false;
+      setConfirmation(null);
+    },
+    [open]
+  );
 
   const applyAiDraft = async (
     markdown: string,

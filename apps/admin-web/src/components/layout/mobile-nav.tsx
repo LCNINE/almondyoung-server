@@ -200,7 +200,7 @@ export function MobileNav({
     guardedNavigate(() => {
       onMenuChange(menuId);
       navigateTo(router, path);
-    });
+    }, path);
     setOpen(false);
   };
 

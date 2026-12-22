@@ -228,6 +228,29 @@ describe('수량 할인', () => {
   });
 });
 
+describe('수량 할인 지우기', () => {
+  it('실패하면 칸을 눌렀다 떠나도 실패로 남고, 값을 바꾸면 저장 전이 된다', async () => {
+    saveDiscount.mockRejectedValue(new Error(''));
+    openFold('수량 할인');
+    const quantity = await screen.findByLabelText('1구간 최소 수량');
+    fireEvent.click(screen.getByText('구간표 삭제'));
+
+    await waitFor(() => expect(work.discount).toBe('failed'));
+
+    fireEvent.focus(quantity);
+    fireEvent.blur(quantity);
+
+    expect(work.discount).toBe('failed');
+
+    fireEvent.change(quantity, { target: { value: '4' } });
+
+    expect(work.discount).toBe('unsaved');
+    expect(toast.error).toHaveBeenCalledWith(
+      '저장하지 못했어요. 다시 시도해 주세요.'
+    );
+  });
+});
+
 describe('추가 상품', () => {
   async function edit() {
     openFold('추가 상품');

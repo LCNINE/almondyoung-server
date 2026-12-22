@@ -48,7 +48,7 @@ export interface QuantityDiscountPanelProps {
   serverViolations: QuantityDiscountViolation[];
   onSave: (dto: UpsertQuantityDiscountDto) => void;
   description?: string;
-  onEdit?: (dirty: boolean) => void;
+  onEdit?: (dirty: boolean, value: string) => void;
 }
 
 const uniq = (list: string[]) => [...new Set(list)];
@@ -85,16 +85,15 @@ export function QuantityDiscountPanel({
     [empty, payload, variants],
   );
   const problems = useMemo(() => overrideProblems(form), [form]);
+  const value = useMemo(() => JSON.stringify([payload, problems.map((p) => p.message)]), [payload, problems]);
   const dirty = useMemo(
-    () =>
-      problems.length > 0 ||
-      JSON.stringify(payload) !== JSON.stringify(formToPayload(formFromResponse(saved))),
-    [problems, payload, saved],
+    () => value !== JSON.stringify([formToPayload(formFromResponse(saved)), []]),
+    [value, saved],
   );
 
   useLayoutEffect(() => {
-    onEdit?.(dirty);
-  }, [onEdit, dirty, form]);
+    onEdit?.(dirty, value);
+  }, [onEdit, dirty, value]);
 
   const allViolations = editedSinceServerCheck ? violations : [...violations, ...serverViolations];
 

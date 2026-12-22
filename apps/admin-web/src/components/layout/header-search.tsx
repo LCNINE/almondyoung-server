@@ -65,7 +65,7 @@ export function HeaderSearch() {
     setQuery('');
     setOpen(false);
     inputRef.current?.blur();
-    guardedNavigate(() => navigateTo(router, path));
+    guardedNavigate(() => navigateTo(router, path), path);
   };
 
   return (
