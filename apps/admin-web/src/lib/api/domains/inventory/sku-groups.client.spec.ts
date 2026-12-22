@@ -26,3 +26,23 @@ it('기존 그룹 삭제는 그대로다', async () => {
     [expect.stringMatching(/\/inventory\/sku-groups\/g-1$/)],
   ]);
 });
+
+it('그룹에서 옵션을 뺄 때 지금 그룹을 함께 보낸다', async () => {
+  await skuGroupsClient.removeSkuFromGroup('s/1', 'g 1');
+
+  expect(remove.mock.calls).toEqual([
+    [
+      expect.stringMatching(
+        /\/inventory\/sku-groups\/members\/s%2F1\?groupId=g%201$/
+      ),
+    ],
+  ]);
+});
+
+it('그룹을 모르면 옵션만 보낸다', async () => {
+  await skuGroupsClient.removeSkuFromGroup('s-1', '');
+
+  expect(remove.mock.calls).toEqual([
+    [expect.stringMatching(/\/inventory\/sku-groups\/members\/s-1$/)],
+  ]);
+});
