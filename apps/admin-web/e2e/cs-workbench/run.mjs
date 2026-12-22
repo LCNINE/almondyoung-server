@@ -241,6 +241,34 @@ async function capture(browser, width) {
           });
         case '/api/proxy/api/sales-orders/so-mock-1':
           return json(order);
+        case '/api/proxy/api/order-edits/so-mock-1/readiness':
+          return json({
+            salesOrderId: 'so-mock-1',
+            checkedAt: '2026-12-22T00:00:00.000Z',
+            actions: {
+              cancel: {
+                state: 'can_start',
+                reasonCode: null,
+                requiredPermissions: [],
+              },
+              recipient: {
+                state: 'blocked',
+                reasonCode: 'RECIPIENT_NO_BOX',
+                requiredPermissions: [],
+              },
+              line_composition: {
+                state: 'can_start',
+                reasonCode: null,
+                requiredPermissions: [],
+              },
+              send_extra: {
+                state: 'blocked',
+                reasonCode: 'SEND_EXTRA_NO_FULFILLMENT_ORDER',
+                requiredPermissions: [],
+              },
+            },
+            shipHold: [],
+          });
         case '/api/proxy/api/sales-orders':
           return json({
             data: [order],
