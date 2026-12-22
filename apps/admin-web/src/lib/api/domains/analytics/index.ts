@@ -646,6 +646,12 @@ export const analyticsApi = {
     return res.data;
   },
 
+  getReflectedOrderRefunds: async (from: string, to: string): Promise<{ series: Array<{ day: string; amount: number }> }> => {
+    const params = new URLSearchParams({ from, to });
+    const res = await client.get(`${ANALYTICS_SERVICE_BASE_URL}/statistics/growth/reflected-order-refunds?${params.toString()}`);
+    return res.data;
+  },
+
   getGrowthSummary: async (): Promise<GrowthSummary> => {
     const res = await client.get(`${ANALYTICS_SERVICE_BASE_URL}/statistics/growth/summary`);
     return res.data;
