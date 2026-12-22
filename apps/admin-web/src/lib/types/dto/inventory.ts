@@ -482,6 +482,15 @@ export interface InboundReceiptLineDto {
   source: 'direct' | 'purchase_order' | 'inbound_shipment';
   skuName?: string;
   groupName?: string | null;
+  canCancel?: boolean;
+  cancelBlockReason?:
+    | 'ALREADY_CANCELED'
+    | 'NOT_TODAY'
+    | 'PUTAWAY_EXISTS'
+    | 'RETURN_EXISTS'
+    | 'INSUFFICIENT_ORIGIN_STOCK'
+    | 'MISSING_ORIGIN_OR_EVENT'
+    | null;
   createdAt: string;
   updatedAt: string;
 }

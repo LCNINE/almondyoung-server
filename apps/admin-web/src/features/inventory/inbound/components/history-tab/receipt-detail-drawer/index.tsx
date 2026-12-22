@@ -51,7 +51,7 @@ type Props = {
 };
 
 export function ReceiptDetailDrawer({ row, focusLineId = null, open, onOpenChange }: Props) {
-  const [activeLine, setActiveLine] = useState<InboundReceiptLineDto | null>(null);
+  const [activeLineId, setActiveLineId] = useState<string | null>(null);
   const [activeAction, setActiveAction] = useState<LineAction | null>(null);
   const autoOpened = useRef<string | null>(null);
   const { canRun } = usePermissionCheck();
@@ -64,6 +64,7 @@ export function ReceiptDetailDrawer({ row, focusLineId = null, open, onOpenChang
     return canRun(route === 'purchase_order' ? useCancelPurchaseOrderReceiptLine : useCancelInbound);
   };
 
+  const activeLine = row?.lines.find((line) => line.id === activeLineId) ?? null;
   const focusLine = row?.lines.find((line) => line.id === focusLineId) ?? null;
   const focusKey = row && focusLine ? `${row.id}:${focusLine.id}` : null;
   const focusCancellable = focusLine ? canCancel(focusLine) : false;
@@ -78,7 +79,7 @@ export function ReceiptDetailDrawer({ row, focusLineId = null, open, onOpenChang
     if (!focusLine || !focusCancellable || autoOpened.current === focusKey) return;
 
     autoOpened.current = focusKey;
-    setActiveLine(focusLine);
+    setActiveLineId(focusLine.id);
     setActiveAction('cancel');
   }, [focusKey, focusLine, focusCancellable]);
 
@@ -89,12 +90,12 @@ export function ReceiptDetailDrawer({ row, focusLineId = null, open, onOpenChang
   );
 
   const openAction = (line: InboundReceiptLineDto, action: LineAction) => {
-    setActiveLine(line);
+    setActiveLineId(line.id);
     setActiveAction(action);
   };
 
   const closeAction = () => {
-    setActiveLine(null);
+    setActiveLineId(null);
     setActiveAction(null);
   };
 

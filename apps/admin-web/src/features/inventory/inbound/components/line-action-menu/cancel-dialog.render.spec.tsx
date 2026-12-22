@@ -35,7 +35,7 @@ const line = (
   receiptId: 'r-1',
   skuId: 'sku-1',
   quantity: 3,
-  originLocationId: null,
+  originLocationId: 'loc-1',
   eventId: 'e-1',
   memo: null,
   returnedQty: 0,
@@ -44,6 +44,8 @@ const line = (
   source: 'direct',
   skuName: '핑크',
   groupName: '필튜브',
+  canCancel: true,
+  cancelBlockReason: null,
   createdAt: '2026-12-22T01:05:00.000Z',
   updatedAt: '2026-12-22T01:05:00.000Z',
   ...over,
@@ -52,8 +54,14 @@ const line = (
 const onOpenChange = jest.fn();
 let client: QueryClient;
 
+let invalidate: jest.SpyInstance;
+
+const invalidated = () =>
+  invalidate.mock.calls.map(([filters]) => filters?.queryKey);
+
 function open(target: InboundReceiptLineDto) {
   client = new QueryClient();
+  invalidate = jest.spyOn(client, 'invalidateQueries');
 
   render(
     <QueryClientProvider client={client}>
@@ -96,6 +104,7 @@ describe('입고 취소 창', () => {
       lineId: 'l-1',
       quantity: 3,
     });
+    expect(invalidated()).toContainEqual(['stocks']);
   });
 
   it('발주 입고면 발주가 돌아간다고 말하고 발주 수령 취소로 보낸다', async () => {
@@ -113,6 +122,7 @@ describe('입고 취소 창', () => {
       jest.mocked(purchaseOrdersClient.cancelReceiptLine).mock.calls[0][0]
     ).toMatchObject({ receiptLineId: 'l-1' });
     expect(inboundClient.cancel).not.toHaveBeenCalled();
+    expect(invalidated()).toContainEqual(['stocks']);
   });
 
   it('적치한 수량이 있으면 이유를 말하고 입고 취소를 끈다', () => {
@@ -141,6 +151,16 @@ describe('입고 취소 창', () => {
     const dialog = open(line({ source: 'inbound_shipment' }));
 
     screen.getByText(INBOUND_SHIPMENT_CANCEL_NOTICE);
+    expect(dialog.textContent).not.toContain('빠져요');
+    expect(submit().disabled).toBe(true);
+  });
+
+  it('서버가 취소할 수 없다고 하면 이유를 말하고 입고 취소를 끈다', () => {
+    const dialog = open(
+      line({ canCancel: false, cancelBlockReason: 'INSUFFICIENT_ORIGIN_STOCK' })
+    );
+
+    screen.getByText('받은 자리에 재고가 모자라 취소할 수 없어요');
     expect(dialog.textContent).not.toContain('빠져요');
     expect(submit().disabled).toBe(true);
   });

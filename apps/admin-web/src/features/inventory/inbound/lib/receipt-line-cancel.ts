@@ -32,6 +32,8 @@ type CancelTextLine = Pick<
   | 'source'
   | 'skuName'
   | 'groupName'
+  | 'canCancel'
+  | 'cancelBlockReason'
 >;
 
 export type ReceiptLineCancelText = {
@@ -52,8 +54,14 @@ function cancelBlockedText(line: CancelTextLine): string | null {
 
   if (putaway > 0) return `이미 ${count(putaway)}를 적치해서 취소할 수 없어요`;
   if (returned > 0) return `이미 ${count(returned)}를 회송해서 취소할 수 없어요`;
+  if (line.canCancel !== false) return null;
+  if (line.cancelBlockReason === 'ALREADY_CANCELED') return '이미 취소한 입고예요';
 
-  return null;
+  if (line.cancelBlockReason === 'INSUFFICIENT_ORIGIN_STOCK') {
+    return '받은 자리에 재고가 모자라 취소할 수 없어요';
+  }
+
+  return '지금은 취소할 수 없는 입고예요';
 }
 
 function cancelEffectText(line: CancelTextLine): string | null {

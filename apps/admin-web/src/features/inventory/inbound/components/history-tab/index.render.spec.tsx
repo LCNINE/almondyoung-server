@@ -4,6 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
+  act,
   cleanup,
   render,
   screen,
@@ -30,15 +31,27 @@ jest.mock('next/navigation', () => ({
 }));
 
 jest.mock('@/lib/api/domains/inventory/inbound.client', () => ({
-  inboundClient: { receipts: jest.fn(), workLogs: jest.fn() },
+  inboundClient: {
+    receipts: jest.fn(),
+    workLogs: jest.fn(),
+    cancel: jest.fn(),
+  },
 }));
 
 jest.mock('@/components/data-table', () => ({
   DataTable: () => null,
 }));
 
+let mockOnDetail: (row: { id: string }) => void = () => undefined;
+
 jest.mock('@/hooks/table/columns/use-inbound-history-table-columns', () => ({
-  useInboundHistoryTableColumns: () => [],
+  useInboundHistoryTableColumns: (options: {
+    onDetail: (row: { id: string }) => void;
+  }) => {
+    mockOnDetail = options.onDetail;
+
+    return [];
+  },
 }));
 
 jest.mock('@/hooks/table/filters/use-inbound-history-table-filters', () => ({
@@ -70,7 +83,7 @@ const line = (
   receiptId: 'r-1',
   skuId: '0b6f0d38-6a3a-4a51-9f3e-2b0c9d1e7a10',
   quantity: 3,
-  originLocationId: null,
+  originLocationId: 'loc-1',
   eventId: 'e-1',
   memo: null,
   returnedQty: 0,
@@ -79,13 +92,18 @@ const line = (
   source: 'direct',
   skuName: '핑크',
   groupName: '필튜브',
+  canCancel: true,
+  cancelBlockReason: null,
   createdAt: '2026-12-22T01:05:00.000Z',
   updatedAt: '2026-12-22T01:05:00.000Z',
   ...over,
 });
 
-const receipt = (lines: InboundReceiptLineDto[]): InboundReceiptHistoryDto => ({
-  id: 'r-1',
+const receipt = (
+  lines: InboundReceiptLineDto[],
+  id = 'r-1'
+): InboundReceiptHistoryDto => ({
+  id,
   method: 'simple',
   warehouseId: W,
   locationId: null,
@@ -251,5 +269,94 @@ describe('주소로 들어온 입고 회차', () => {
     open(LINKED);
 
     await screen.findByText('0b6f0d38…');
+  });
+
+  it('목록에서 연 회차의 취소 창은 주소의 회차가 도착하면 닫히고 요청이 나가지 않는다', async () => {
+    let arrive: () => void = () => undefined;
+    const waiting = new Promise<void>((done) => {
+      arrive = done;
+    });
+
+    receipts.mockImplementation(async (query) => {
+      if (!query?.receiptId) {
+        return {
+          total: 1,
+          items: [
+            receipt(
+              [line({ id: 'b-1', receiptId: 'r-9', skuName: '그린' })],
+              'r-9'
+            ),
+          ],
+        };
+      }
+
+      await waiting;
+
+      return { total: 1, items: [receipt([line()])] };
+    });
+    open(`tab=history&warehouseId=${W}&receiptId=r-1`);
+
+    await waitFor(() => expect(receipts).toHaveBeenCalledTimes(2));
+    await act(async () => mockOnDetail({ id: 'r-9' }));
+    await screen.findByText('필튜브 그린');
+    await userEvent.click(screen.getByRole('button', { name: '취소' }));
+
+    const dialog = await screen.findByRole('dialog', { name: '입고 취소' });
+
+    expect(dialog.textContent).toContain('필튜브 그린 3개');
+
+    await act(async () => arrive());
+
+    await screen.findByText('필튜브 핑크');
+    expect(screen.queryByText('필튜브 그린')).toBeNull();
+    expect(screen.queryByRole('dialog', { name: '입고 취소' })).toBeNull();
+    expect(inboundClient.cancel).not.toHaveBeenCalled();
+  });
+
+  it('취소 창이 열린 뒤 다시 읽어 적치 수량이 생기면 입고 취소가 꺼진다', async () => {
+    open(LINKED);
+
+    const dialog = await screen.findByRole('dialog', { name: '입고 취소' });
+    const submit = within(dialog).getByRole<HTMLButtonElement>('button', {
+      name: '입고 취소',
+    });
+
+    expect(submit.disabled).toBe(false);
+
+    receipts.mockResolvedValue({
+      total: 1,
+      items: [
+        receipt([
+          line({
+            id: 'l-2',
+            skuName: '블루',
+            quantity: 2,
+            putawayFromOriginQty: 2,
+            canCancel: false,
+            cancelBlockReason: 'PUTAWAY_EXISTS',
+          }),
+        ]),
+      ],
+    });
+    await act(() => client.invalidateQueries({ queryKey: ['inbounds'] }));
+
+    await within(dialog).findByText('이미 2개를 적치해서 취소할 수 없어요');
+    expect(submit.disabled).toBe(true);
+  });
+
+  it('회차를 불러오다 오류가 나면 알리기만 하고 주소는 그대로 둔다', async () => {
+    receipts.mockImplementation(async (query) => {
+      if (query?.receiptId) throw new Error('Network Error');
+
+      return { total: 0, items: [] };
+    });
+    open(LINKED);
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith('입고 기록을 불러오지 못했어요')
+    );
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(mockReplace).not.toHaveBeenCalled();
+    expect(screen.queryByText('입고 상세')).toBeNull();
   });
 });

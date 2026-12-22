@@ -42,8 +42,8 @@ export function HistoryTab() {
     ? selectReceiptById(linked.data?.items ?? [], linkedReceiptId)
     : null;
   const linkedMissing =
-    !!linkedReceiptId &&
-    (!linkedQuery || linked.isError || (linked.isSuccess && !linkedRow));
+    !!linkedReceiptId && (!linkedQuery || (linked.isSuccess && !linkedRow));
+  const linkedFailed = linkedQuery && linked.isError;
   const detailRow = linkedRow ?? selectReceiptById(rows, detailId);
   const query = params.toString();
 
@@ -61,6 +61,10 @@ export function HistoryTab() {
     toast.error('입고 기록을 찾지 못했어요');
     clearLinked();
   }, [linkedMissing, clearLinked]);
+
+  useEffect(() => {
+    if (linkedFailed) toast.error('입고 기록을 불러오지 못했어요');
+  }, [linkedFailed]);
 
   const columns = useInboundHistoryTableColumns({
     onDetail: (row) => setDetailId(row.id),
@@ -88,6 +92,7 @@ export function HistoryTab() {
       />
 
       <ReceiptDetailDrawer
+        key={detailRow?.id ?? 'none'}
         row={detailRow}
         focusLineId={linkedRow ? linkedLineId : null}
         open={!!detailRow}

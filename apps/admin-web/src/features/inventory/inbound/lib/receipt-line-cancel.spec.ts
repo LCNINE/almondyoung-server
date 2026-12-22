@@ -103,4 +103,44 @@ describe('receiptLineCancelText', () => {
       '재고에서 1,200개가 빠져요.'
     );
   });
+
+  it('서버가 취소할 수 없다고 하면 사유에 맞는 문구를 말하고 재고 안내는 뺀다', () => {
+    const blocked = (
+      cancelBlockReason: Parameters<
+        typeof receiptLineCancelText
+      >[0]['cancelBlockReason']
+    ) => receiptLineCancelText(line({ canCancel: false, cancelBlockReason }));
+
+    expect(blocked('ALREADY_CANCELED')).toEqual({
+      subject: '필튜브 핑크 3개',
+      effect: null,
+      blocked: '이미 취소한 입고예요',
+    });
+    expect(blocked('INSUFFICIENT_ORIGIN_STOCK').blocked).toBe(
+      '받은 자리에 재고가 모자라 취소할 수 없어요'
+    );
+    expect(blocked('MISSING_ORIGIN_OR_EVENT').blocked).toBe(
+      '지금은 취소할 수 없는 입고예요'
+    );
+    expect(blocked('NOT_TODAY').blocked).toBe('지금은 취소할 수 없는 입고예요');
+    expect(blocked(null).blocked).toBe('지금은 취소할 수 없는 입고예요');
+  });
+
+  it('적치·회송 수량 문구가 서버 사유보다 먼저다', () => {
+    expect(
+      receiptLineCancelText(
+        line({
+          putawayFromOriginQty: 2,
+          canCancel: false,
+          cancelBlockReason: 'PUTAWAY_EXISTS',
+        })
+      ).blocked
+    ).toBe('이미 2개를 적치해서 취소할 수 없어요');
+  });
+
+  it('서버가 취소 가능 여부를 주지 않으면 막지 않는다', () => {
+    expect(
+      receiptLineCancelText(line({ canCancel: undefined })).blocked
+    ).toBeNull();
+  });
 });
