@@ -125,12 +125,7 @@ describeIfDb('수량 할인 구간표 저장 (실 Postgres)', () => {
   type Override = { combination: string; tiers: ReturnType<typeof tier>[] };
   const input = (
     tiers: ReturnType<typeof tier>[],
-    extra: Partial<{
-      enabled: boolean;
-      startsOn: string | null;
-      endsOn: string | null;
-      variantOverrides: Override[];
-    }> = {},
+    extra: Partial<{ enabled: boolean; startsOn: string | null; endsOn: string | null; variantOverrides: Override[] }> = {},
   ) => ({
     enabled: true,
     startsOn: null,
@@ -168,12 +163,7 @@ describeIfDb('수량 할인 구간표 저장 (실 Postgres)', () => {
     return { masterId, versionId: version.id, variants };
   }
 
-  async function addOptionVariant(
-    tx: DbTransaction,
-    masterId: string,
-    versionId: string,
-    valueId: string,
-  ): Promise<string> {
+  async function addOptionVariant(tx: DbTransaction, masterId: string, versionId: string, valueId: string): Promise<string> {
     const variantId = randomUUID();
     await tx.insert(productVariants).values({ id: variantId, isDefault: false });
     await tx.insert(productMasterVariants).values({ masterId, variantId, versionId });
@@ -185,12 +175,7 @@ describeIfDb('수량 할인 구간표 저장 (실 Postgres)', () => {
     await inRollbackTx(async (tx) => {
       const { masterId, versionId } = await seedVersion(tx);
 
-      await manager.upsertForDraft(
-        masterId,
-        versionId,
-        input([tier(5, 10, 15), tier(3, 5, 10)], { startsOn: '2026-11-10' }),
-        tx,
-      );
+      await manager.upsertForDraft(masterId, versionId, input([tier(5, 10, 15), tier(3, 5, 10)], { startsOn: '2026-11-10' }), tx);
 
       const saved = await reader.findForVersion(masterId, versionId, tx);
       expect(saved).toMatchObject({
@@ -217,9 +202,7 @@ describeIfDb('수량 할인 구간표 저장 (실 Postgres)', () => {
     await inRollbackTx(async (tx) => {
       const { masterId, versionId, variantId } = await seedVersion(tx, { basePrice: 10000, membershipPrice: 9000 });
 
-      const error = await manager
-        .upsertForDraft(masterId, versionId, input([tier(3, 20, 5)]), tx)
-        .catch((e: unknown) => e);
+      const error = await manager.upsertForDraft(masterId, versionId, input([tier(3, 20, 5)]), tx).catch((e: unknown) => e);
 
       expect(error).toBeInstanceOf(BadRequestException);
       expect((error as BadRequestException).getResponse()).toMatchObject({
@@ -237,10 +220,7 @@ describeIfDb('수량 할인 구간표 저장 (실 Postgres)', () => {
       await manager.upsertForDraft(masterId, versionId, input([]), tx);
 
       expect(await reader.findForVersion(masterId, versionId, tx)).toBeNull();
-      const leftovers = await tx
-        .select()
-        .from(productMasterQuantityDiscounts)
-        .where(eq(productMasterQuantityDiscounts.versionId, versionId));
+      const leftovers = await tx.select().from(productMasterQuantityDiscounts).where(eq(productMasterQuantityDiscounts.versionId, versionId));
       expect(leftovers).toEqual([]);
     });
   });
@@ -290,10 +270,7 @@ describeIfDb('수량 할인 구간표 저장 (실 Postgres)', () => {
 
       await manager.deleteForVersion(masterId, versionId, tx);
 
-      const rows = await tx
-        .select()
-        .from(productQuantityDiscounts)
-        .where(eq(productQuantityDiscounts.id, saved?.id ?? ''));
+      const rows = await tx.select().from(productQuantityDiscounts).where(eq(productQuantityDiscounts.id, saved?.id ?? ''));
       expect(rows).toEqual([]);
     });
   });
@@ -330,7 +307,6 @@ describeIfDb('수량 할인 구간표 저장 (실 Postgres)', () => {
       await manager.upsertForDraft(masterId, versionId, input([tier(3, 20, 20)]), tx);
 
       await tx
-
         .update(pricingRules)
         .set({ scopeType: 'variants', scopeTargetIds: [variantId] })
         .where(
@@ -345,6 +321,7 @@ describeIfDb('수량 할인 구간표 저장 (실 Postgres)', () => {
             ),
           ),
         );
+
       const otherId = randomUUID();
 
       await tx.insert(productVariants).values({ id: otherId, isDefault: false, status: 'inactive' });
@@ -426,8 +403,7 @@ describeIfDb('수량 할인 구간표 저장 (실 Postgres)', () => {
           .where(eq(productMasterQuantityDiscounts.masterId, masterId));
         await tx.delete(productMasters).where(eq(productMasters.id, masterId));
         for (const { id } of ruleIds) await tx.delete(pricingRules).where(eq(pricingRules.id, id));
-        for (const { id } of discountIds)
-          await tx.delete(productQuantityDiscounts).where(eq(productQuantityDiscounts.id, id));
+        for (const { id } of discountIds) await tx.delete(productQuantityDiscounts).where(eq(productQuantityDiscounts.id, id));
       });
     }
   });
@@ -497,12 +473,8 @@ describeIfDb('수량 할인 구간표 저장 (실 Postgres)', () => {
         const price = async (quantity: number, type: 'regular' | 'membership') =>
           (await calculator.calculateVariantPriceByVersion(versionId, variantId, quantity, type, tx)).price;
 
-        expect([await price(1, 'regular'), await price(3, 'regular'), await price(5, 'regular')]).toEqual([
-          10000, 9500, 9000,
-        ]);
-        expect([await price(1, 'membership'), await price(3, 'membership'), await price(5, 'membership')]).toEqual([
-          8000, 7200, 6800,
-        ]);
+        expect([await price(1, 'regular'), await price(3, 'regular'), await price(5, 'regular')]).toEqual([10000, 9500, 9000]);
+        expect([await price(1, 'membership'), await price(3, 'membership'), await price(5, 'membership')]).toEqual([8000, 7200, 6800]);
         expect(await price(2, 'membership')).toBe(8000);
       });
     });
@@ -548,11 +520,9 @@ describeIfDb('수량 할인 구간표 저장 (실 Postgres)', () => {
         ]);
         const quantity = async (variantId: string) =>
           (await calculator.calculateVariantPriceByVersion(versionId, variantId, 3, 'regular', tx)).price;
-        expect([
-          await quantity(red.variantId),
-          await quantity(yellow.variantId),
-          await quantity(blue.variantId),
-        ]).toEqual([9000, 9500, 10000]);
+        expect([await quantity(red.variantId), await quantity(yellow.variantId), await quantity(blue.variantId)]).toEqual([
+          9000, 9500, 10000,
+        ]);
       });
     });
 
@@ -563,9 +533,7 @@ describeIfDb('수량 할인 구간표 저장 (실 Postgres)', () => {
           .upsertForDraft(
             masterId,
             versionId,
-            input([tier(3, 10, 15)], {
-              variantOverrides: [{ combination: variants[1].valueId, tiers: [tier(3, 20, 5)] }],
-            }),
+            input([tier(3, 10, 15)], { variantOverrides: [{ combination: variants[1].valueId, tiers: [tier(3, 20, 5)] }] }),
             tx,
           )
           .catch((e: unknown) => e);
