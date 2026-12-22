@@ -21,6 +21,7 @@ import type { EditorRow } from './editor-row';
 import { carryRows, type RowState } from './option-values';
 import { readTablePrices } from './price-rules';
 import { readSaleDate, readSaleMode } from './sale-mode';
+import { readLinks } from './stock-links';
 
 export type EditorDraft = {
   info: BasicInformationFormValues;
@@ -32,37 +33,14 @@ export type EditorDraft = {
   gone: RowState['gone'];
 };
 
-function readMatching({
-  matching,
-  stockPolicy,
-}: VariantMatchingBatchItemDto): Partial<EditorRow> {
-  const links = matching?.links ?? [];
-  const [first] = links;
-  const policy = {
+function readMatching(item: VariantMatchingBatchItemDto): Partial<EditorRow> {
+  const { stockPolicy } = item;
+
+  return {
+    ...readLinks(item),
     saleMode: readSaleMode(stockPolicy),
     date: readSaleDate(stockPolicy),
     discontinuing: stockPolicy.discontinuing ?? false,
-  };
-
-  if (links.length > 1) {
-    return {
-      ...policy,
-      bundle: links.map((link) => ({
-        skuId: link.skuId,
-        name: link.skuName ?? '',
-        quantity: link.quantity,
-      })),
-    };
-  }
-
-  if (!first) {
-    return policy;
-  }
-
-  return {
-    ...policy,
-    sku: { id: first.skuId, name: first.skuName ?? '' },
-    quantityPerSale: first.quantity,
   };
 }
 

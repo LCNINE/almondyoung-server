@@ -37,6 +37,8 @@ function setup() {
       getForm: draft.getForm,
       updateForm: draft.updateForm,
       markGone: draft.markGone,
+      linkRows: draft.linkRows,
+      reportNewSkus: () => undefined,
     });
 
     return { ...draft, ...save };
@@ -94,4 +96,36 @@ it('저장하는 동안 고친 것은 남고, 이어서 저장한다', async () 
   expect(result.current.draft.info.name).toBe('둘째 이름');
   expect(result.current.draft.photos).toEqual(['p2', 'p1', 'p3']);
   expect(result.current.state).toBe('saved');
+});
+
+it('찾은 재고는 연결하지 않은 줄과 잠시 지운 줄에만 넣는다', () => {
+  const { result } = setup();
+  act(() => {
+    result.current.update((draft) => {
+      const [first, second] = draft.rows;
+      const gone = { ...second, sku: null, bundle: null };
+
+      return {
+        ...draft,
+        rows: [{ ...first, sku: { id: 'mine', name: '고른 재고' } }],
+        gone: new Map([[second.key, { row: gone, basis: gone }]]),
+      };
+    });
+  });
+  const links = {
+    sku: { id: 'made', name: '새 재고' },
+    bundle: null,
+    quantityPerSale: 2,
+  };
+  act(() =>
+    result.current.linkRows(
+      new Map([
+        ['var-1', links],
+        ['var-2', links],
+      ])
+    )
+  );
+
+  expect(result.current.draft.rows[0].sku?.id).toBe('mine');
+  expect([...result.current.draft.gone.values()][0].row).toMatchObject(links);
 });

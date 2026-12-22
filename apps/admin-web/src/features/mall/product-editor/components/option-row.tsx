@@ -18,9 +18,11 @@ import {
 } from '../model/money';
 import { labelOfSaleMode } from '../model/sale-mode-labels';
 import type { PriceAccess, StockAccess } from '../model/table-access';
+import { cellId } from './cell-id';
 import { CheckField } from './check-field';
 import { CheckedInput, Refusal } from './checked-input';
 import { SaleModeSelect } from './sale-mode-select';
+import type { SkuPickerActions } from './sku-picker';
 import { StockCell } from './stock-cell';
 
 const COLUMN_COUNT = 7;
@@ -30,7 +32,7 @@ const PRICE_LABELS: Record<PriceField, string> = {
   membershipPrice: '멤버십가',
 };
 
-export type RowActions = {
+export type RowActions = SkuPickerActions & {
   edit: (key: string, change: Partial<EditorRow>) => void;
   changeSaleMode: (key: string, saleMode: SaleMode) => void;
   paste: (key: string, field: PriceField, text: string) => boolean;
@@ -48,13 +50,10 @@ type Props = {
   priceAccess: PriceAccess;
   stockAccess: StockAccess;
   countsStock: boolean;
+  canCreateSku: boolean;
   readOnly: boolean;
   actions: RowActions;
 };
-
-export function cellId(field: PriceField | 'stock', key: string): string {
-  return `editor-${field}-${key}`;
-}
 
 function PriceInput({
   row,
@@ -315,6 +314,7 @@ export const OptionRow = memo(function OptionRow({
   priceAccess,
   stockAccess,
   countsStock,
+  canCreateSku,
   readOnly,
   actions,
 }: Props) {
@@ -391,17 +391,14 @@ export const OptionRow = memo(function OptionRow({
         )}
 
         <TableCell className={cn('whitespace-normal', dim)}>
-          <div
-            id={cellId('stock', row.key)}
-            tabIndex={-1}
-            className="rounded-md focus:outline-2 focus:outline-[#1c84c6]"
-          >
-            <StockCell
-              row={row}
-              access={stockAccess}
-              countsStock={countsStock}
-            />
-          </div>
+          <StockCell
+            row={row}
+            name={name}
+            access={stockAccess}
+            countsStock={countsStock}
+            canCreate={canCreateSku}
+            actions={actions}
+          />
         </TableCell>
         <TableCell className={cn(dim)}>
           <SaleModeCell

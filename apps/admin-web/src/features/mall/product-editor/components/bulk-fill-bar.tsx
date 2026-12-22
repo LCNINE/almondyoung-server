@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useState, type FormEvent } from 'react';
+import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -27,6 +27,7 @@ type Props = {
   stockAccess: StockAccess;
   onFill: (values: FillValues) => void;
   onClear: () => void;
+  children?: ReactNode;
 };
 
 function MoneyField({
@@ -153,6 +154,7 @@ export function BulkFillBar({
   stockAccess,
   onFill,
   onClear,
+  children,
 }: Props) {
   const [open, setOpen] = useState(false);
   const canPrice = priceAccess === 'edit';
@@ -190,6 +192,7 @@ export function BulkFillBar({
           선택 풀기
         </Button>
       )}
+      {children}
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>

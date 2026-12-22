@@ -12,8 +12,10 @@ import {
   useCallback,
   useState,
   type ComponentProps,
+  type ReactNode,
   type RefObject,
 } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import type { StockPolicyDto } from '@/lib/types/dto/matching';
 import { undoToast } from '../lib/undo-toast.fixture';
@@ -29,6 +31,11 @@ import {
 import { OptionTable, type OptionTableHandle } from './option-table';
 
 const mockRendered = jest.fn();
+const mockSearch = jest.fn();
+
+jest.mock('@/lib/api/domains/inventory/skus.client', () => ({
+  skusClient: { searchAdvanced: (query: unknown) => mockSearch(query) },
+}));
 
 jest.mock('sonner', () => ({
   toast: Object.assign(jest.fn(), { error: jest.fn() }),
@@ -58,6 +65,14 @@ jest.mock('@/components/ui/checkbox', () => ({
 type TableProps = ComponentProps<typeof OptionTable>;
 
 const openPricing = jest.fn();
+const recheck = jest.fn();
+const newSkus = {
+  allowed: true,
+  unread: false,
+  create: jest.fn(),
+  recheck,
+};
+let client: QueryClient;
 const changed = jest.fn();
 let current: EditorRow[];
 let editOptions: (change: (options: Options) => Options) => void;
@@ -65,11 +80,19 @@ let table: RefObject<OptionTableHandle | null>;
 
 beforeAll(() => {
   Element.prototype.scrollIntoView = jest.fn();
+  global.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
 });
 
 beforeEach(() => jest.clearAllMocks());
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  client.clear();
+});
 
 function optionsOf(
   names: string[],
@@ -109,6 +132,8 @@ function Harness({
   return (
     <OptionTable
       ref={table}
+      productName="젤"
+      newSkus={newSkus}
       groups={groups}
       rows={rows}
       policies={new Map()}
@@ -127,7 +152,21 @@ function mount(initial: Options, props: Partial<TableProps> = {}) {
   current = initial.rows;
   table = createRef();
 
-  return render(<Harness initial={initial} {...props} />);
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+  return render(<Harness initial={initial} {...props} />, {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+}
+
+function found(...names: string[]) {
+  mockSearch.mockImplementation(async ({ q }: { q: string }) => ({
+    items: names.map((name) => ({ id: name, name, code: `C-${name}` })),
+    total: names.length,
+    q,
+  }));
 }
 
 function prices() {
@@ -549,13 +588,13 @@ describe('줄', () => {
   it('재고를 읽기만 할 때의 빈칸은 연결할 수 있는 빈칸과 다르게 보인다', () => {
     const { unmount } = mount(optionsOf(['가']));
 
-    expect(screen.getByText('연결한 재고가 없어요').className).toContain(
+    expect(screen.getByLabelText('가 재고 고르기').className).toContain(
       'border-dashed'
     );
     unmount();
     mount(optionsOf(['가']), { stockAccess: 'read' });
 
-    expect(screen.queryByText('연결한 재고가 없어요')).toBeNull();
+    expect(screen.queryByLabelText('가 재고 고르기')).toBeNull();
     expect(screen.getByText('연결 안 됨').className).not.toContain('border');
   });
 
@@ -661,5 +700,111 @@ describe('줄', () => {
     });
 
     expect(document.activeElement).toBe(screen.getByLabelText('값12 판매가'));
+  });
+});
+
+describe('재고 연결', () => {
+  it('칸에서 찾아 고르고, 되돌리고, 끊을 수 있다', async () => {
+    found('젤 [가]');
+    mount(optionsOf(['가']));
+    fireEvent.click(screen.getByLabelText('가 재고 고르기'));
+    fireEvent.click(await screen.findByRole('button', { name: /^젤 \[가\]/ }));
+
+    expect(mockSearch).toHaveBeenCalledWith({ q: '젤', limit: 20, offset: 0 });
+    expect(current[0].sku).toEqual({ id: '젤 [가]', name: '젤 [가]' });
+    undoToast();
+    expect(current[0].sku).toBeNull();
+
+    fireEvent.click(screen.getByLabelText('가 재고 고르기'));
+    fireEvent.click(await screen.findByRole('button', { name: /^젤 \[가\]/ }));
+    fireEvent.click(screen.getByLabelText('가 재고 바꾸기'));
+    fireEvent.click(await screen.findByRole('button', { name: '연결 끊기' }));
+    expect(current[0].sku).toBeNull();
+  });
+
+  it('찾을 권한이 없으면 없다고 하지 않고 권한을 알린다', async () => {
+    mockSearch.mockRejectedValue({ response: { status: 403 } });
+    mount(optionsOf(['가']));
+    fireEvent.click(screen.getByLabelText('가 재고 고르기'));
+
+    expect(
+      await screen.findByText('재고를 볼 권한이 없어서 찾지 못했어요.')
+    ).toBeTruthy();
+    expect(screen.queryByText(/맞는 재고가 없어요/)).toBeNull();
+  });
+
+  it('이름이 같은 재고는 보여 준 뒤 한 번에 연결하고 한 번에 되돌린다', async () => {
+    found(...count(7).map((name) => `젤 [${name}]`));
+    mount(optionsOf(count(8)));
+    fireEvent.click(
+      screen.getByRole('button', { name: '이름이 같은 재고 연결하기' })
+    );
+    const confirm = await screen.findByRole('button', { name: '7개 연결하기' });
+
+    expect(document.querySelectorAll('[data-link]')).toHaveLength(5);
+    expect(screen.getByText('외 2개')).toBeTruthy();
+    expect(screen.getByText('1개는 이름이 같은 재고가 없어요.')).toBeTruthy();
+    expect(changed).not.toHaveBeenCalled();
+
+    fireEvent.click(confirm);
+    expect(current.map((row) => row.sku?.name ?? null)).toEqual([
+      ...count(7).map((name) => `젤 [${name}]`),
+      null,
+    ]);
+
+    undoToast();
+    expect(current.every((row) => row.sku === null)).toBe(true);
+  });
+
+  it('재고를 다 읽지 못하면 연결할 재고를 말하지 않는다', async () => {
+    mockSearch.mockRejectedValue(new Error('offline'));
+    mount(optionsOf(['가']));
+    fireEvent.click(
+      screen.getByRole('button', { name: '이름이 같은 재고 연결하기' })
+    );
+
+    expect(
+      await screen.findByRole('button', { name: '다시 찾기' })
+    ).toBeTruthy();
+    expect(screen.queryByText(/재고가 없어요/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /연결하기$/ })).toBeNull();
+  });
+
+  it('만들 권한이 없으면 연결만 보인다', () => {
+    mount(optionsOf(['가']), { newSkus: { ...newSkus, allowed: false } });
+
+    expect(
+      screen.getByRole('button', { name: '이름이 같은 재고 연결하기' })
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole('button', { name: '없는 재고 만들기' })
+    ).toBeNull();
+  });
+
+  it('만들어졌는지 모르면 만들기를 막고 다시 확인하게 한다', async () => {
+    recheck.mockResolvedValue(true);
+    mount(optionsOf(['가']), { newSkus: { ...newSkus, unread: true } });
+
+    expect(
+      screen.queryByRole('button', { name: '없는 재고 만들기' })
+    ).toBeNull();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '다시 확인하기' }));
+    });
+    expect(recheck).toHaveBeenCalledTimes(1);
+  });
+
+  it('모두 연결했거나 고른 줄이 있으면 한 번에 하는 단추가 없다', () => {
+    const linked = { id: 's', name: '재고' };
+    const { unmount } = mount(
+      optionsOf(['가'], (row) => ({ ...row, sku: linked }))
+    );
+    expect(screen.queryByText('이름이 같은 재고 연결하기')).toBeNull();
+    unmount();
+
+    mount(optionsOf(['가']));
+    fireEvent.click(screen.getByLabelText('가 선택'));
+    expect(screen.queryByText('이름이 같은 재고 연결하기')).toBeNull();
   });
 });

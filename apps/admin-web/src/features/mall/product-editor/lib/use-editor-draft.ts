@@ -7,6 +7,7 @@ import {
   type EditorDraft,
 } from '../model/editor-draft';
 import { forgetGone } from '../model/option-values';
+import { fillLinks, type FoundLinks } from '../model/stock-links';
 import type { EditorForm, LoadedEditor } from './save-plan';
 
 export function useEditorDraft(loaded: LoadedEditor) {
@@ -43,5 +44,21 @@ export function useEditorDraft(loaded: LoadedEditor) {
       }));
   }, [update]);
 
-  return { draft, update, getForm, updateForm, markGone };
+  const linkRows = useCallback(
+    (found: FoundLinks) =>
+      update((current) => ({
+        ...current,
+        rows: fillLinks(current.rows, found),
+        gone: new Map(
+          [...current.gone].map(([key, entry]) => {
+            const [row] = fillLinks([entry.row], found);
+
+            return [key, row === entry.row ? entry : { ...entry, row }];
+          })
+        ),
+      })),
+    [update]
+  );
+
+  return { draft, update, getForm, updateForm, markGone, linkRows };
 }

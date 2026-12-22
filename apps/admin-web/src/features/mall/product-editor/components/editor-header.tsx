@@ -31,7 +31,7 @@ type Props = {
   onStart: () => void;
 };
 
-const HELD_REASONS: Record<HeldInput, string> = {
+export const HELD_REASONS: Record<HeldInput, string> = {
   name: '상품명이 비어 있어서 아직 저장하지 않았어요.',
   options: '옵션에 빈칸이 있어서 아직 저장하지 않았어요.',
   permission: '저장할 권한이 있는지 확인하고 있어요.',

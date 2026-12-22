@@ -181,3 +181,87 @@ describe('createSaveQueue', () => {
     expect(listener).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('runAlone', () => {
+  function deferred() {
+    let resolve = () => {};
+    let reject = (_: Error) => {};
+    const promise = new Promise<void>((done, fail) => {
+      resolve = done;
+      reject = fail;
+    });
+
+    return { promise, resolve, reject };
+  }
+
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it('밀린 저장을 끝낸 뒤 시작하고, 도는 동안 예약된 저장은 끝난 뒤에 보낸다', async () => {
+    const log: string[] = [];
+    const queue = createSaveQueue(async () => {
+      log.push('save');
+    });
+    const gate = deferred();
+    queue.schedule();
+    const job = queue.runAlone(async () => {
+      log.push('start');
+      await gate.promise;
+      log.push('end');
+
+      return 7;
+    });
+    await jest.advanceTimersByTimeAsync(0);
+    queue.schedule();
+    const flushed = queue.flush();
+    await jest.advanceTimersByTimeAsync(5000);
+
+    expect(log).toEqual(['save', 'start']);
+
+    gate.resolve();
+
+    await expect(job).resolves.toBe(7);
+    await flushed;
+    expect(log).toEqual(['save', 'start', 'end', 'save']);
+  });
+
+  it('실패해도 저장이 막히지 않는다', async () => {
+    const save = jest.fn(async () => {});
+    const queue = createSaveQueue(save);
+    const gate = deferred();
+    const job = queue.runAlone(() => gate.promise);
+    await jest.advanceTimersByTimeAsync(0);
+    queue.schedule();
+    gate.reject(new Error('timeout'));
+
+    await expect(job).rejects.toThrow('timeout');
+    await jest.advanceTimersByTimeAsync(800);
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it('밀린 저장이 실패하면 시작하지 않는다', async () => {
+    const task = jest.fn(async () => {});
+    const queue = createSaveQueue(async () => {
+      throw new Error('offline');
+    });
+    queue.schedule();
+
+    await expect(queue.runAlone(task)).rejects.toThrow('offline');
+    expect(task).not.toHaveBeenCalled();
+  });
+
+  it('둘을 한꺼번에 부르면 하나씩 돈다', async () => {
+    let active = 0;
+    let most = 0;
+    const queue = createSaveQueue(async () => {});
+    const task = async () => {
+      active += 1;
+      most = Math.max(most, active);
+      await jest.advanceTimersByTimeAsync(10);
+      active -= 1;
+    };
+    await Promise.all([queue.runAlone(task), queue.runAlone(task)]);
+
+    expect(most).toBe(1);
+  });
+});

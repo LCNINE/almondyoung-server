@@ -3,6 +3,7 @@ export type SaveState = 'idle' | 'saving' | 'saved' | 'error';
 export type SaveQueue = {
   schedule: () => void;
   flush: () => Promise<void>;
+  runAlone: <T>(task: () => Promise<T>) => Promise<T>;
   getState: () => SaveState;
   subscribe: (listener: () => void) => () => void;
 };
@@ -64,6 +65,18 @@ export function createSaveQueue(
     return running;
   }
 
+  function hasWork(): boolean {
+    return running !== null || pending || state === 'error';
+  }
+
+  function release() {
+    running = null;
+
+    if (pending) {
+      startTimer();
+    }
+  }
+
   return {
     schedule() {
       pending = true;
@@ -75,9 +88,20 @@ export function createSaveQueue(
     },
 
     async flush() {
-      while (running || pending || state === 'error') {
+      while (hasWork()) {
         await run();
       }
+    },
+
+    async runAlone(task) {
+      while (hasWork()) {
+        await run();
+      }
+
+      const job = task();
+      running = job.then(release, release);
+
+      return job;
     },
 
     getState: () => state,

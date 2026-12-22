@@ -7,6 +7,7 @@ import type {
 } from '@/lib/services/products/products-detail.types';
 import type {
   BulkUpsertMatchingItemDto,
+  CreateSkuInputDto,
   StockPolicyDto,
   VariantMatchingBatchItemDto,
 } from '@/lib/types/dto/matching';
@@ -30,6 +31,7 @@ import {
   readSaleMode,
   toMatchingPolicy,
 } from '../model/sale-mode';
+import { isUnlinked } from '../model/stock-links';
 
 export type SaveStep = 'version' | 'prices' | 'matching';
 
@@ -53,6 +55,8 @@ type SkuLink = { skuId: string; quantity: number };
 
 type SavedVariant = { id: string; valueIds: string[]; active: boolean };
 
+type SkuCreation = 'unread' | 'unlinked';
+
 type SavedMatching = { links: SkuLink[]; policy: StockPolicyDto };
 
 export type SavedState = {
@@ -68,6 +72,7 @@ export type SavedState = {
   rulesInDoubt: boolean;
   matchingsToSend: ReadonlySet<string>;
   matchingsInDoubt: ReadonlySet<string>;
+  skuCreations: ReadonlyMap<string, SkuCreation>;
 };
 
 export type HeldInput = 'name' | 'options' | 'permission' | 'unconfirmed';
@@ -170,6 +175,7 @@ export function createSavedState(loaded: LoadedEditor): SavedState {
     rulesInDoubt: false,
     matchingsToSend: new Set(),
     matchingsInDoubt: new Set(),
+    skuCreations: new Map(),
   };
 }
 
@@ -656,9 +662,68 @@ export function planMatchings(
         masterId,
         links: toLinks(row),
         policy: toMatchingPolicy(row, before.policy),
+        ...(saved.skuCreations.has(row.variantId) &&
+          before.links.length === 0 && { expectUnlinked: true }),
       },
     ];
   });
+}
+
+export type NewSkuRequest = { rowKey: string; sku: CreateSkuInputDto };
+
+export function planNewSkus(
+  form: EditorForm,
+  saved: SavedState,
+  masterId: string,
+  requests: NewSkuRequest[]
+): BulkUpsertMatchingItemDto[] | null {
+  const rowByKey = new Map(form.rows.map((row) => [row.key, row]));
+
+  const items = requests.flatMap(
+    ({ rowKey, sku }): BulkUpsertMatchingItemDto[] => {
+      const row = rowByKey.get(rowKey);
+
+      if (!row?.variantId || !isUnlinked(row)) {
+        return [];
+      }
+
+      const before = saved.matchings?.get(row.variantId) ?? UNSAVED_MATCHING;
+
+      return [
+        {
+          variantId: row.variantId,
+          masterId,
+          links: [{ newSku: sku, quantity: row.quantityPerSale }],
+          policy: toMatchingPolicy(row, before.policy),
+          expectUnlinked: true,
+        },
+      ];
+    }
+  );
+
+  return items.length === requests.length ? items : null;
+}
+
+export function submitSkuCreation(
+  saved: SavedState,
+  variantIds: string[]
+): SavedState {
+  return {
+    ...saved,
+    skuCreations: new Map([
+      ...saved.skuCreations,
+      ...variantIds.map((id): [string, SkuCreation] => [id, 'unread']),
+    ]),
+  };
+}
+
+export function findUnreadSkus({
+  skuCreations,
+  variants,
+}: SavedState): string[] {
+  return variants
+    .map((variant) => variant.id)
+    .filter((id) => skuCreations.get(id) === 'unread');
 }
 
 export function submitMatchings(
@@ -678,14 +743,39 @@ export function acceptMatchings(
   const matchings = new Map(saved.matchings);
   const matchingsToSend = new Set(saved.matchingsToSend);
   const matchingsInDoubt = new Set(saved.matchingsInDoubt);
+  const skuCreations = new Map(saved.skuCreations);
 
   for (const item of items) {
-    matchings.set(item.variantId, toSavedMatching(item));
+    const matching = toSavedMatching(item);
+    matchings.set(item.variantId, matching);
+
+    if (matching.links.length > 0) {
+      skuCreations.delete(item.variantId);
+    } else if (skuCreations.has(item.variantId)) {
+      skuCreations.set(item.variantId, 'unlinked');
+    }
+
     matchingsToSend.delete(item.variantId);
     matchingsInDoubt.delete(item.variantId);
   }
 
-  return { ...saved, matchings, matchingsToSend, matchingsInDoubt };
+  return {
+    ...saved,
+    matchings,
+    matchingsToSend,
+    matchingsInDoubt,
+    skuCreations,
+  };
+}
+
+export function acceptReadMatchings(
+  saved: SavedState,
+  items: VariantMatchingBatchItemDto[]
+): SavedState {
+  return {
+    ...acceptMatchings(saved, items),
+    matchingsToSend: saved.matchingsToSend,
+  };
 }
 
 export function findHeld(form: EditorForm, saved: SavedState): HeldInput[] {
@@ -707,7 +797,12 @@ export function findHeld(form: EditorForm, saved: SavedState): HeldInput[] {
     saved.matchingsInDoubt.has(variant.id)
   );
 
-  if (saved.versionInDoubt || saved.rulesInDoubt || hasDoubtfulMatching) {
+  if (
+    saved.versionInDoubt ||
+    saved.rulesInDoubt ||
+    hasDoubtfulMatching ||
+    findUnreadSkus(saved).length > 0
+  ) {
     held.push('unconfirmed');
   }
 

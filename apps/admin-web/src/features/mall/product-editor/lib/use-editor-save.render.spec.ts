@@ -3,7 +3,8 @@
  */
 import { act, renderHook } from '@testing-library/react';
 import type { MasterVersionDetailDto } from '@/lib/services/products/products-detail.types';
-import type { EditorForm } from './save-plan';
+import { fillLinks } from '../model/stock-links';
+import type { EditorForm, LoadedEditor } from './save-plan';
 import { useEditorSave } from './use-editor-save';
 
 let mockDenied: string[] = [];
@@ -12,11 +13,19 @@ const mockUpdateVersion = jest.fn();
 const mockUpdateVariants = jest.fn();
 const mockReplaceRules = jest.fn();
 const mockSaveMatchings = jest.fn();
+const mockReadMatchings = jest.fn();
+const reportNewSkus = jest.fn();
 
 jest.mock('@/lib/api/domains', () => ({
   products: {
     versions: { getById: jest.fn() },
     pricing: { versions: { getRules: jest.fn() } },
+  },
+}));
+
+jest.mock('@/lib/api/domains/matching/matching.client', () => ({
+  matchingClient: {
+    getVariantMatchingBatch: (dto: unknown) => mockReadMatchings(dto),
   },
 }));
 
@@ -87,7 +96,7 @@ const VERSION: MasterVersionDetailDto = {
   ],
 };
 
-function setup() {
+function setup(loadedMatchings: LoadedEditor['matchings'] = null) {
   const ref: { current: EditorForm } = {
     current: {
       basics: { name: '젤' },
@@ -117,10 +126,17 @@ function setup() {
       loaded: {
         version: VERSION,
         rules: { basePriceRules: [], membershipPriceRules: [] },
-        matchings: null,
+        matchings: loadedMatchings,
       },
       getForm: () => ref.current,
       markGone: () => () => undefined,
+      linkRows: (found) => {
+        ref.current = {
+          ...ref.current,
+          rows: fillLinks(ref.current.rows, found),
+        };
+      },
+      reportNewSkus,
       updateForm: (update) => {
         ref.current = update(ref.current);
       },
@@ -234,4 +250,97 @@ it('응답이 끊긴 이름을 권한을 모르는 동안 되돌려도 저장했
   expect(result.current.state).toBe('idle');
   await expect(result.current.flush()).rejects.toThrow();
   jest.useRealTimers();
+});
+
+describe('새 재고', () => {
+  const request = [
+    { rowKey: 'single', sku: { name: '젤', stockType: 'infinite' as const } },
+  ];
+
+  const POLICY = { preStockSellable: false, alwaysSellableZeroStock: true };
+
+  function matching(skuId: string | null) {
+    return {
+      variantId: 'var-1',
+      masterId: 'm-1',
+      exists: true,
+      projection: null,
+      matching: skuId
+        ? {
+            id: 'match-1',
+            variantId: 'var-1',
+            isGift: false,
+            createdAt: '',
+            updatedAt: '',
+            stockPolicy: POLICY,
+            status: 'matched' as const,
+            strategy: 'variant' as const,
+            links: [{ skuId, skuName: '젤', quantity: 1 }],
+          }
+        : null,
+      stockPolicy: POLICY,
+    };
+  }
+
+  it('저장하지 못한 내용이 있으면 만들지 않고 이유를 준다', async () => {
+    const { ref, result } = setup([matching(null)]);
+    ref.current = { ...ref.current, basics: { name: '' } };
+
+    await act(async () => {
+      expect(await result.current.createSkus(request)).toEqual({
+        status: 'notSaved',
+        held: 'name',
+      });
+    });
+    expect(mockSaveMatchings).not.toHaveBeenCalled();
+    expect(reportNewSkus.mock.calls).toEqual([['saving'], ['settled']]);
+  });
+
+  it('만드는 동안 판매 시작이 기다리고, 끝나면 결과를 본다', async () => {
+    const { result } = setup([matching(null)]);
+    let finish: () => void = () => undefined;
+    mockSaveMatchings.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = () => resolve({ data: [matching('sku-1')] });
+      })
+    );
+    const seen: unknown[] = [];
+
+    await act(async () => {
+      const job = result.current.createSkus(request);
+      await Promise.resolve();
+      const flushed = result.current
+        .flush()
+        .then(() => seen.push(reportNewSkus.mock.lastCall?.[0]));
+      await Promise.resolve();
+      expect(seen).toEqual([]);
+      finish();
+      await job;
+      await flushed;
+    });
+
+    expect(seen).toEqual(['settled']);
+  });
+
+  it('확인하지 못한 재고는 다시 확인하면 풀린다', async () => {
+    const { ref, result } = setup([matching(null)]);
+    mockSaveMatchings.mockRejectedValueOnce(new Error('timeout'));
+    mockReadMatchings.mockRejectedValueOnce(new Error('offline'));
+
+    await act(async () => {
+      expect(await result.current.createSkus(request)).toEqual({
+        status: 'unread',
+      });
+    });
+    expect(reportNewSkus).toHaveBeenLastCalledWith('failed');
+
+    mockReadMatchings.mockResolvedValue({ data: [matching('sku-1')] });
+    await act(async () => {
+      expect(await result.current.recheckSkus()).toBe(true);
+    });
+
+    expect(reportNewSkus).toHaveBeenLastCalledWith('settled');
+    expect(ref.current.rows[0].sku?.id).toBe('sku-1');
+    expect(mockSaveMatchings).toHaveBeenCalledTimes(1);
+  });
 });

@@ -33,6 +33,7 @@ const reload = jest.fn();
 let mockState: SaveState = 'idle';
 let mockHeld: HeldInput[] = [];
 let mockDenied: string[] = [];
+let mockReportNewSkus: (work: WorkState) => void;
 let mockGetForm: () => EditorForm;
 let mockUpdateForm: (update: (form: EditorForm) => EditorForm) => void;
 
@@ -56,8 +57,12 @@ jest.mock('@/hooks/use-permission', () => ({
   useCanRun: () => ({ status: 'ready', allowed: true }),
   usePermissionCheck: () => ({
     canRun: () => true,
-    blockedReason: ({ permission }: { permission: string[] }) =>
-      mockDenied.some((key) => permission.includes(key)) ? '권한 없음' : null,
+    blockedReason: (...actions: { permission: string[] }[]) =>
+      mockDenied.some((key) =>
+        actions.some(({ permission }) => permission.includes(key))
+      )
+        ? '권한 없음'
+        : null,
   }),
 }));
 jest.mock('@/lib/api/domains/files/upload.client', () => ({
@@ -88,11 +93,18 @@ jest.mock('@/lib/services/matching/mutations', () => ({
     permission: ['order.matching.write'],
   }),
 }));
+jest.mock('@/lib/services/inventory/mutations', () => ({
+  useCreateSku: Object.assign(() => ({}), {
+    permission: ['inventory.master.write'],
+  }),
+}));
 jest.mock('../lib/use-editor-save', () => ({
   useEditorSave: (input: {
     getForm: () => EditorForm;
     updateForm: (update: (form: EditorForm) => EditorForm) => void;
+    reportNewSkus: (work: WorkState) => void;
   }) => {
+    mockReportNewSkus = input.reportNewSkus;
     mockGetForm = input.getForm;
     mockUpdateForm = input.updateForm;
 
@@ -824,6 +836,30 @@ describe('옵션 표', () => {
 
     expect(screen.queryByLabelText('값1 판매 방식')).toBeNull();
     expect(screen.getByLabelText('값1 판매가')).toBeTruthy();
+  });
+
+  it('재고를 만들 권한이 없으면 연결만 할 수 있다', () => {
+    mockDenied = ['inventory.master.write'];
+    mount(withoutSku());
+
+    expect(
+      screen.getByRole('button', { name: '이름이 같은 재고 연결하기' })
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole('button', { name: '없는 재고 만들기' })
+    ).toBeNull();
+  });
+
+  it('새 재고가 만들어졌는지 모르면 판매 시작과 나가기를 막는다', () => {
+    mount(withoutSku());
+    expect(guarded()).toBe(false);
+    act(() => mockReportNewSkus('failed'));
+
+    expect(guarded()).toBe(true);
+    expect(screen.getByRole('button', { name: '다시 확인하기' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '판매 시작' }));
+    expect(screen.getByText('만들어졌는지 확인하지 못했어요')).toBeTruthy();
   });
 
   it('출시 예정으로 바꾸면 서버에 있던 출시일을 쓴다', () => {

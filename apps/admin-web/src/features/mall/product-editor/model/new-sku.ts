@@ -1,0 +1,67 @@
+import type { CreateSkuInputDto } from '@/lib/types/dto/matching';
+import {
+  deliveryProfileMissing,
+  requiresDeliveryProfile,
+} from '../../../inventory/skus/lib/delivery-profile-requirement';
+import { directSupplierMissing } from '../../../inventory/skus/lib/direct-supplier-requirement';
+
+export const NEW_SKU_LIMIT = 500;
+
+export type StockType = NonNullable<CreateSkuInputDto['stockType']>;
+
+export const STOCK_TYPES: { value: StockType; label: string; hint: string }[] =
+  [
+    {
+      value: 'physical',
+      label: '사입',
+      hint: '사 와서 우리 창고에서 보내요.',
+    },
+    {
+      value: 'consignment',
+      label: '위탁',
+      hint: '맡아 둔 상품을 우리 창고에서 보내요.',
+    },
+    {
+      value: 'drop_shipped',
+      label: '직배',
+      hint: '입점사가 손님에게 바로 보내요.',
+    },
+    { value: 'infinite', label: '무제한', hint: '수량을 세지 않아요.' },
+  ];
+
+export type NewSkuValues = {
+  stockType: StockType;
+  deliveryProfileId: string;
+  directSupplierId: string;
+};
+
+export function findNewSkuGap(
+  names: string[],
+  values: NewSkuValues
+): string | null {
+  if (names.some((name) => !name.trim())) {
+    return '재고 이름을 써 주세요.';
+  }
+
+  if (deliveryProfileMissing({ ...values, original: null })) {
+    return '배송 프로필을 골라 주세요.';
+  }
+
+  if (directSupplierMissing({ ...values, original: null })) {
+    return '직배 입점사를 골라 주세요.';
+  }
+
+  return null;
+}
+
+export function toNewSku(
+  name: string,
+  { stockType, deliveryProfileId, directSupplierId }: NewSkuValues
+): CreateSkuInputDto {
+  return {
+    name: name.trim(),
+    stockType,
+    ...(requiresDeliveryProfile(stockType) && { deliveryProfileId }),
+    ...(stockType === 'drop_shipped' && { supplierIds: [directSupplierId] }),
+  };
+}

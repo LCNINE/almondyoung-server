@@ -6,6 +6,7 @@ import {
   type NetworkMode,
 } from '@tanstack/react-query';
 import { matchingQueryKeys } from './query-keys';
+import { inventoryQueryKeys } from '@/lib/services/inventory/query-keys';
 import { productQueryKeys } from '@/lib/services/products/query-keys';
 import { matchingClient } from '@/lib/api/domains/matching';
 import type {
@@ -255,6 +256,13 @@ export const useBulkUpsertVariantMatching = () => {
   return useMutation({
     mutationFn: (data: BulkUpsertMatchingDto) =>
       matchingClient.bulkUpsertVariantMatching(data),
+    onSettled: (_data, _error, { items }) => {
+      if (items.some((item) => item.links.some((link) => link.newSku))) {
+        queryClient.invalidateQueries({
+          queryKey: inventoryQueryKeys.skusRoot,
+        });
+      }
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: matchingQueryKeys.all });
       queryClient.invalidateQueries({

@@ -11,6 +11,7 @@ import {
 } from 'react';
 import { toast } from 'sonner';
 import { PermissionReadOnlyContext } from '@/components/auth/permission-read-only-context';
+import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import {
@@ -23,7 +24,10 @@ import {
 import { cn } from '@/lib/utils/ui';
 import type { ProductOptionGroupFormRow } from '../../products-detail/components/options/product-options-model';
 import { scrollBehavior } from '../lib/drag-motion';
+import type { CreateSkusResult } from '../lib/use-editor-save';
+import type { NewSkuRequest } from '../lib/save-plan';
 import type { EditorRow } from '../model/editor-row';
+import type { NamedSku } from '../model/match-sku';
 import {
   readPastedPrices,
   type PriceChange,
@@ -31,6 +35,7 @@ import {
 } from '../model/money';
 import {
   fillRows,
+  linkSkus,
   pastePrices,
   revertRows,
   type FillValues,
@@ -45,10 +50,14 @@ import {
   type RowFilter,
 } from '../model/row-filter';
 import { changeSaleMode } from '../model/sale-mode';
+import { isUnlinked, withSku } from '../model/stock-links';
 import type { PriceAccess, StockAccess } from '../model/table-access';
 import { BulkFillBar } from './bulk-fill-bar';
+import { cellId } from './cell-id';
 import { RequiredMark } from './editor-card';
-import { OptionRow, cellId, type RowActions } from './option-row';
+import { LinkSkusDialog } from './link-skus-dialog';
+import { NewSkuDialog } from './new-sku-dialog';
+import { OptionRow, type RowActions } from './option-row';
 
 const FILTER_ABOVE = 10;
 
@@ -67,10 +76,21 @@ export type OptionTableHandle = {
   focusEmpty: (field: EmptyField) => boolean;
 };
 
+export type NewSkus = {
+  allowed: boolean;
+  unread: boolean;
+  create: (requests: NewSkuRequest[]) => Promise<CreateSkusResult>;
+  recheck: () => Promise<boolean>;
+};
+
+type StockDialog = { kind: 'link' } | { kind: 'create'; rowKey: string | null };
+
 type Props = {
   ref?: Ref<OptionTableHandle>;
+  productName: string;
   groups: ProductOptionGroupFormRow[];
   rows: EditorRow[];
+  newSkus: NewSkus;
   policies: Policies;
   priceAccess: PriceAccess;
   stockAccess: StockAccess;
@@ -82,8 +102,10 @@ type Props = {
 
 export function OptionTable({
   ref,
+  productName,
   groups,
   rows,
+  newSkus,
   policies,
   priceAccess,
   stockAccess,
@@ -99,6 +121,13 @@ export function OptionTable({
   const [typingKey, setTypingKey] = useState<string | null>(null);
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [focusTarget, setFocusTarget] = useState<{ id: string } | null>(null);
+  const [stockDialog, setStockDialog] = useState<StockDialog | null>(null);
+  const [rechecking, setRechecking] = useState(false);
+  const canCreateSku = newSkus.allowed && !newSkus.unread;
+  const canLinkMany =
+    stockAccess === 'edit' &&
+    countsStock &&
+    rows.some((row) => row.active && isUnlinked(row));
   const photoIds = useMemo(() => readPhotoIds(rows, groups), [rows, groups]);
   const identity = rows.map((row) => `${row.key}:${row.label}`).join('|');
   const [filteredIdentity, setFilteredIdentity] = useState(identity);
@@ -119,10 +148,10 @@ export function OptionTable({
     ...(countsStock && stockAccess !== 'unknown' ? (['stock'] as const) : []),
     'photo',
   ];
-  const latest = useRef({ visible, policies, onOpenPricing });
+  const latest = useRef({ visible, policies, productName, onOpenPricing });
 
   useLayoutEffect(() => {
-    latest.current = { visible, policies, onOpenPricing };
+    latest.current = { visible, policies, productName, onOpenPricing };
   });
 
   useEffect(() => {
@@ -248,6 +277,14 @@ export function OptionTable({
           return next;
         }),
       toggle: (key) => setOpenKey((current) => (current === key ? null : key)),
+      linkSku: (key, sku) =>
+        editWithUndo(
+          sku ? '재고를 연결했어요.' : '재고 연결을 끊었어요.',
+          (current) =>
+            current.map((row) => (row.key === key ? withSku(row, sku) : row))
+        ),
+      createSku: (rowKey) => setStockDialog({ kind: 'create', rowKey }),
+      readProductName: () => latest.current.productName,
       openPricing: () => latest.current.onOpenPricing(),
     };
 
@@ -279,6 +316,32 @@ export function OptionTable({
       fillRows(current, keys, values, policies)
     );
     setSelection(NOTHING);
+  }
+
+  function linkMany(skus: ReadonlyMap<string, NamedSku>) {
+    editWithUndo(`재고 ${skus.size}개를 연결했어요.`, (current) =>
+      linkSkus(current, skus)
+    );
+  }
+
+  function closeStockDialog() {
+    if (stockDialog?.kind === 'create' && stockDialog.rowKey) {
+      setFocusTarget({ id: cellId('stock', stockDialog.rowKey) });
+    }
+
+    setStockDialog(null);
+  }
+
+  async function recheck() {
+    setRechecking(true);
+    const settled = await newSkus.recheck();
+    setRechecking(false);
+
+    if (settled) {
+      toast('확인했어요. 만들어진 재고는 표에 연결했어요.');
+    } else {
+      toast.error('아직 확인하지 못했어요. 잠시 뒤 다시 눌러 주세요.');
+    }
   }
 
   return (
@@ -326,7 +389,52 @@ export function OptionTable({
           stockAccess={stockAccess}
           onFill={fill}
           onClear={() => setSelection(NOTHING)}
-        />
+        >
+          {canLinkMany && selected.length === 0 && (
+            <>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setStockDialog({ kind: 'link' })}
+              >
+                이름이 같은 재고 연결하기
+              </Button>
+              {canCreateSku && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    setStockDialog({ kind: 'create', rowKey: null })
+                  }
+                >
+                  없는 재고 만들기
+                </Button>
+              )}
+            </>
+          )}
+        </BulkFillBar>
+      )}
+
+      {newSkus.unread && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center gap-3 rounded-md border px-3.5 py-2.5 text-sm"
+        >
+          <p className="font-semibold">
+            새 재고가 만들어졌는지 확인하지 못했어요.
+          </p>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={rechecking}
+            onClick={() => void recheck()}
+          >
+            다시 확인하기
+          </Button>
+        </div>
       )}
 
       <div
@@ -384,6 +492,7 @@ export function OptionTable({
                 priceAccess={priceAccess}
                 stockAccess={stockAccess}
                 countsStock={countsStock}
+                canCreateSku={canCreateSku}
                 readOnly={readOnly}
                 actions={actions}
               />
@@ -397,6 +506,27 @@ export function OptionTable({
           Enter를 누르면 아래 칸으로 가요. 엑셀에서 복사한 가격을 붙여넣으면
           아래로 채워져요.
         </p>
+      )}
+
+      {stockDialog?.kind === 'link' && (
+        <LinkSkusDialog
+          productName={productName}
+          groups={groups}
+          rows={rows}
+          onLink={linkMany}
+          onClose={closeStockDialog}
+        />
+      )}
+      {stockDialog?.kind === 'create' && (
+        <NewSkuDialog
+          rowKey={stockDialog.rowKey}
+          productName={productName}
+          groups={groups}
+          rows={rows}
+          onCreate={newSkus.create}
+          onLink={linkMany}
+          onClose={closeStockDialog}
+        />
       )}
     </div>
   );

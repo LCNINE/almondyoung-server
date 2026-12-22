@@ -20,6 +20,7 @@ import type { RemainingItem, RemainingKey } from '../model/remaining';
 const WORK_LABELS: Record<WorkKey, string> = {
   photos: '사진',
   options: '옵션 값',
+  stock: '새 재고',
   description: '상세설명',
   discount: '수량 할인',
   addons: '추가 상품',
@@ -31,6 +32,18 @@ const WORK_TEXTS: Record<WorkState, string> = {
   saving: '저장하고 있어요',
   failed: '저장하지 못했어요',
 };
+
+function describeWork(key: WorkKey, work: WorkState): string {
+  if (key === 'options') {
+    return '쓰고 추가하지 않았어요';
+  }
+
+  if (key === 'stock' && work === 'failed') {
+    return '만들어졌는지 확인하지 못했어요';
+  }
+
+  return WORK_TEXTS[work];
+}
 
 type Props = {
   open: boolean;
@@ -104,7 +117,7 @@ export function StartDialog({
       ? unsettled.map(({ key, work }) => ({
           key,
           label: WORK_LABELS[key],
-          note: key === 'options' ? '쓰고 추가하지 않았어요' : WORK_TEXTS[work],
+          note: describeWork(key, work),
           go: '보러 가기',
         }))
       : (required.length > 0 ? required : missing).map((item) => ({

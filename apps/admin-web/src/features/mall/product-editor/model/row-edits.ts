@@ -1,8 +1,11 @@
 import type { StockPolicyDto } from '@/lib/types/dto/matching';
 import type { LoadedEditor } from '../lib/save-plan';
 import type { EditorRow, SaleMode } from './editor-row';
+import type { NamedSku } from './match-sku';
 import type { PriceChange } from './money';
+import { isSame, pickLinks } from './option-values';
 import { changeSaleMode } from './sale-mode';
+import { isUnlinked, withSku } from './stock-links';
 
 export type FillValues = PriceChange & { saleMode?: SaleMode };
 
@@ -86,7 +89,22 @@ function revertRow(
     }
   }
 
+  if (!isSame(pickLinks, old, edited) && isSame(pickLinks, row, edited)) {
+    return { ...next, ...pickLinks(old) };
+  }
+
   return next;
+}
+
+export function linkSkus(
+  rows: EditorRow[],
+  skus: ReadonlyMap<string, NamedSku>
+): EditorRow[] {
+  return rows.map((row) => {
+    const sku = skus.get(row.key);
+
+    return sku && isUnlinked(row) ? withSku(row, sku) : row;
+  });
 }
 
 export function revertRows(

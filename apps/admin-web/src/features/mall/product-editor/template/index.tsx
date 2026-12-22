@@ -18,6 +18,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { usePermissionCheck } from '@/hooks/use-permission';
 import { navigateTo } from '@/lib/navigation-guard';
+import { useCreateSku } from '@/lib/services/inventory/mutations';
 import { useBulkUpsertVariantMatching } from '@/lib/services/matching/mutations';
 import {
   useDeleteDraftProductVersion,
@@ -115,20 +116,23 @@ export function ProductEditor({
   const { canRun, blockedReason } = usePermissionCheck();
   const publish = usePublishProductVersion();
   const deleteDraft = useDeleteDraftProductVersion();
-  const { draft, update, getForm, updateForm, markGone } =
+  const { draft, update, getForm, updateForm, markGone, linkRows } =
     useEditorDraft(loaded);
-  const { state, schedule, flush, getHeld } = useEditorSave({
-    masterId,
-    versionId,
-    loaded,
-    getForm,
-    updateForm,
-    markGone,
-  });
+  const { unsettled, getUnsettled, reporters } = useUnsavedWork();
+  const { state, schedule, flush, getHeld, createSkus, recheckSkus } =
+    useEditorSave({
+      masterId,
+      versionId,
+      loaded,
+      getForm,
+      updateForm,
+      markGone,
+      linkRows,
+      reportNewSkus: reporters.stock,
+    });
   const descriptionRef = useRef<HTMLDivElement>(null);
   const tableRef = useRef<OptionTableHandle>(null);
   const [policies] = useState(() => readPolicies(draft.rows, loaded.matchings));
-  const { unsettled, getUnsettled, reporters } = useUnsavedWork();
   const uploading = unsettled.some(({ key }) => key === 'photos');
   const [startOpen, setStartOpen] = useState(false);
   const [starting, setStarting] = useState(false);
@@ -354,8 +358,21 @@ export function ProductEditor({
                 />
                 <OptionTable
                   ref={tableRef}
+                  productName={info.name}
                   groups={draft.groups}
                   rows={draft.rows}
+                  newSkus={{
+                    allowed:
+                      blockedReason(
+                        useBulkUpsertVariantMatching,
+                        useCreateSku
+                      ) === null,
+                    unread: unsettled.some(
+                      ({ key, work }) => key === 'stock' && work === 'failed'
+                    ),
+                    create: createSkus,
+                    recheck: recheckSkus,
+                  }}
                   policies={policies}
                   priceAccess={priceAccess}
                   stockAccess={stockAccess}

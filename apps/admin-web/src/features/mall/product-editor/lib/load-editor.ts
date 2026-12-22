@@ -18,7 +18,7 @@ async function nullWhenDenied<T>(request: Promise<T>): Promise<T | null> {
   }
 }
 
-async function readMatchings(variantIds: string[]) {
+export async function readMatchings(variantIds: string[]) {
   const chunks = Array.from(
     { length: Math.ceil(variantIds.length / MATCHING_READ_LIMIT) },
     (_, index) =>

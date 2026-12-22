@@ -2,16 +2,23 @@
 
 import type { EditorRow } from '../model/editor-row';
 import type { StockAccess } from '../model/table-access';
+import { cellId } from './cell-id';
+import { SkuPicker, type SkuPickerActions } from './sku-picker';
 
 type Props = {
   row: EditorRow;
+  name: string;
   access: StockAccess;
   countsStock: boolean;
+  canCreate: boolean;
+  actions: SkuPickerActions;
 };
 
-export function StockCell({ row, access, countsStock }: Props) {
-  const { bundle, sku, quantityPerSale } = row;
-
+function StockText({
+  row: { bundle, sku, quantityPerSale },
+  access,
+  countsStock,
+}: Pick<Props, 'row' | 'access' | 'countsStock'>) {
   if (!countsStock) {
     return <span className="text-gray-500">재고를 세지 않아요</span>;
   }
@@ -25,7 +32,7 @@ export function StockCell({ row, access, countsStock }: Props) {
     const others = bundle.length - 1;
 
     return (
-      <div>
+      <>
         <p>
           {first?.name || '이름 없는 재고'}
           {others > 0 && ` 외 ${others}개`}
@@ -33,30 +40,49 @@ export function StockCell({ row, access, countsStock }: Props) {
         <p className="text-xs text-gray-500">
           재고 {bundle.length}개를 묶어서 팔아요
         </p>
-      </div>
+      </>
     );
-  }
-
-  if (!sku && access === 'read') {
-    return <span className="text-gray-500">연결 안 됨</span>;
   }
 
   if (!sku) {
-    return (
-      <span className="block rounded-md border border-dashed border-gray-400 px-2 py-1.5 text-gray-500">
-        연결한 재고가 없어요
-      </span>
-    );
+    return <span className="text-gray-500">연결 안 됨</span>;
   }
 
   return (
-    <div>
+    <>
       <p>{sku.name || '이름 없는 재고'}</p>
       {quantityPerSale > 1 && (
         <p className="text-xs text-gray-500">
           1개 팔리면 {quantityPerSale}개 빠져요
         </p>
       )}
+    </>
+  );
+}
+
+export function StockCell(props: Props) {
+  const { row, name, access, countsStock, canCreate, actions } = props;
+  const id = cellId('stock', row.key);
+
+  if (countsStock && access === 'edit' && !row.bundle) {
+    return (
+      <SkuPicker
+        id={id}
+        row={row}
+        name={name}
+        canCreate={canCreate}
+        actions={actions}
+      />
+    );
+  }
+
+  return (
+    <div
+      id={id}
+      tabIndex={-1}
+      className="rounded-md focus:outline-2 focus:outline-[#1c84c6]"
+    >
+      <StockText row={row} access={access} countsStock={countsStock} />
     </div>
   );
 }

@@ -17,20 +17,32 @@ import {
   useReplaceVersionPricingRules,
   useUpdateMasterVersion,
 } from '@/lib/services/products/mutations';
-import { createEditorSaver, type EditorSaverInput } from './editor-saver';
-import type { HeldInput, StepAccess } from './save-plan';
+import type { ReportWork } from '../../use-report-work';
+import {
+  createEditorSaver,
+  type EditorSaverInput,
+  type NewSkuResult,
+} from './editor-saver';
+import { readMatchings } from './load-editor';
+import type { HeldInput, NewSkuRequest, StepAccess } from './save-plan';
 import { createSaveQueue, type SaveState } from './save-queue';
 
 type EditorSaveInput = Pick<
   EditorSaverInput,
-  'masterId' | 'loaded' | 'getForm' | 'updateForm' | 'markGone'
-> & { versionId: string };
+  'masterId' | 'loaded' | 'getForm' | 'updateForm' | 'markGone' | 'linkRows'
+> & { versionId: string; reportNewSkus: ReportWork };
+
+export type CreateSkusResult =
+  | NewSkuResult
+  | { status: 'notSaved'; held: HeldInput | null };
 
 type EditorSave = {
   state: SaveState;
   schedule: () => void;
   flush: () => Promise<void>;
   getHeld: () => HeldInput[];
+  createSkus: (requests: NewSkuRequest[]) => Promise<CreateSkusResult>;
+  recheckSkus: () => Promise<boolean>;
 };
 
 function toAccess(state: CanState): StepAccess {
@@ -59,7 +71,7 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
     latest.current = { input, access };
   });
 
-  const [{ queue, saver, hasHeld }] = useState(() => {
+  const [{ queue, saver, hasHeld, createSkus }] = useState(() => {
     const { masterId, versionId, loaded } = input;
     const saver = createEditorSaver({
       masterId,
@@ -67,6 +79,7 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
       getForm: () => latest.current.input.getForm(),
       updateForm: (update) => latest.current.input.updateForm(update),
       markGone: () => latest.current.input.markGone(),
+      linkRows: (found) => latest.current.input.linkRows(found),
       accessOf: (step) => latest.current.access[step],
       api: {
         readVersion: () => products.versions.getById(masterId, versionId),
@@ -76,16 +89,55 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
           updateVariants({ masterId, versionId, dto: { updates } }),
         replaceRules: (dto) => replaceRules({ masterId, versionId, dto }),
         saveMatchings: (items) => saveMatchings({ items }),
+        readMatchings,
       },
     });
 
     let held = false;
-    const queue = createSaveQueue(async () => {
-      await saver.save();
+    let unread = false;
+
+    function reportNewSkus() {
+      unread = saver.hasUnreadSkus();
       held = saver.getHeld().length > 0;
+      latest.current.input.reportNewSkus(unread ? 'failed' : 'settled');
+    }
+
+    const queue = createSaveQueue(async () => {
+      try {
+        await saver.save();
+        held = saver.getHeld().length > 0;
+      } finally {
+        if (unread && !saver.hasUnreadSkus()) {
+          reportNewSkus();
+        }
+      }
     });
 
-    return { saver, queue, hasHeld: () => held };
+    async function createSkus(
+      requests: NewSkuRequest[]
+    ): Promise<CreateSkusResult> {
+      latest.current.input.reportNewSkus('saving');
+
+      try {
+        return await queue.runAlone(async () => {
+          const [reason] = saver.getHeld();
+
+          try {
+            return reason
+              ? { status: 'notSaved', held: reason }
+              : await saver.createSkus(requests);
+          } finally {
+            reportNewSkus();
+          }
+        });
+      } catch {
+        reportNewSkus();
+
+        return { status: 'notSaved', held: null };
+      }
+    }
+
+    return { saver, queue, hasHeld: () => held, createSkus };
   });
 
   const getState = useCallback((): SaveState => {
@@ -103,6 +155,13 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
     }
   }, [queue, saver]);
 
+  const recheckSkus = useCallback(async () => {
+    queue.schedule();
+    await queue.flush().catch(() => undefined);
+
+    return !saver.hasUnreadSkus();
+  }, [queue, saver]);
+
   const confirmed = Object.values(access).every((step) => step !== 'unknown');
 
   useEffect(() => {
@@ -111,5 +170,12 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
     }
   }, [confirmed, queue]);
 
-  return { state, schedule: queue.schedule, flush, getHeld: saver.getHeld };
+  return {
+    state,
+    schedule: queue.schedule,
+    flush,
+    getHeld: saver.getHeld,
+    createSkus,
+    recheckSkus,
+  };
 }

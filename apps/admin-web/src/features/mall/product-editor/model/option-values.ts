@@ -87,13 +87,13 @@ const SHARED_VALUES: PickValues[] = [
   ({ active }) => ({ active }),
 ];
 
-const pickLinks: PickValues = ({ sku, bundle, quantityPerSale }) => ({
+export const pickLinks: PickValues = ({ sku, bundle, quantityPerSale }) => ({
   sku,
   bundle,
   quantityPerSale,
 });
 
-function isSame(pick: PickValues, a: EditorRow, b: EditorRow): boolean {
+export function isSame(pick: PickValues, a: EditorRow, b: EditorRow): boolean {
   return JSON.stringify(pick(a)) === JSON.stringify(pick(b));
 }
 
