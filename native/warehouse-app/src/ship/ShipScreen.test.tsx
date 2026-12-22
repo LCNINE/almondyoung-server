@@ -51,6 +51,34 @@ beforeEach(() => vi.mocked(speak).mockClear());
 
 const SLOW = { timeout: 4000 };
 
+function traceTabWait(label: string) {
+  let callbacks = 0;
+  let mutations = 0;
+  const observer = new MutationObserver((records) => {
+    mutations += records.length;
+  });
+  observer.observe(document.body, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    characterData: true,
+  });
+
+  return {
+    click(button: HTMLElement) {
+      callbacks += 1;
+      const log = (callbacks & (callbacks - 1)) === 0;
+      if (log) console.log(`TRACE ${label} before ${callbacks} ${mutations}`);
+      fireEvent.click(button);
+      if (log) console.log(`TRACE ${label} after ${callbacks} ${mutations}`);
+    },
+    finish() {
+      observer.disconnect();
+      console.log(`TRACE ${label} finish ${callbacks} ${mutations}`);
+    },
+  };
+}
+
 const spoken = () => vi.mocked(speak).mock.calls.map(([word]) => word);
 
 const session: Session = {
@@ -510,10 +538,13 @@ describe('2. 발송하기·발송취소·송장삭제 탭', () => {
         ).toBeEnabled(),
       SLOW
     );
+    console.log('TRACE preserve stage tab');
+    const trace = traceTabWait('preserve');
     await waitFor(() => {
-      fireEvent.click(tab('송장삭제'));
+      trace.click(tab('송장삭제'));
       expect(tab('송장삭제')).toHaveAttribute('aria-pressed', 'true');
     }, SLOW);
+    trace.finish();
     fireEvent.click(tab('발송하기'));
     expect(
       await screen.findByRole('heading', { name: '4210-3388-1907' })
@@ -533,10 +564,13 @@ describe('2. 발송하기·발송취소·송장삭제 탭', () => {
         ).toBeEnabled(),
       SLOW
     );
+    console.log('TRACE force stage tab');
+    const trace = traceTabWait('force');
     await waitFor(() => {
-      fireEvent.click(tab('송장삭제'));
+      trace.click(tab('송장삭제'));
       expect(tab('송장삭제')).toHaveAttribute('aria-pressed', 'true');
     });
+    trace.finish();
     press('F10');
     expect(server.forces).toEqual([]);
     fireEvent.click(tab('발송하기'));
