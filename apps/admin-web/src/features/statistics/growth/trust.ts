@@ -87,7 +87,7 @@ export function buildTrust(input: TrustInput): TrustItem[] {
       tone: input.refundDeducted ? 'good' : 'watch',
       value: input.refundDeducted ? '반영' : '미반영',
       detail: input.refundDeducted
-        ? '결제 서비스의 상품 주문 환불을 달성액에서 뺐습니다. 결제된 주문을 «취소»하면 취소 차감과 환불 차감이 겹쳐 두 번 빠지므로, 달성액은 실제보다 약간 낮게(보수적으로) 나옵니다.'
+        ? '주문 취소·환불로 아직 빠지지 않은 결제 환불만 달성액에서 뺐습니다.'
         : '결제 서비스 환불을 불러오지 못해 달성액이 환불만큼 부풀어 있을 수 있습니다.',
     });
   }

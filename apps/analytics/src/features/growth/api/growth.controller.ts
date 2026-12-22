@@ -54,6 +54,23 @@ export class GrowthController {
   }
 
   @RequirePermission('analytics.report.read')
+  @Get('growth/reflected-order-refunds')
+  @ApiOperation({
+    summary: '순매출에 이미 반영된 결제 환불 — 일별',
+    description: '결제 환불 중 주문 취소·환불로 이미 순매출에서 빠진 몫. 화면은 결제 환불에서 이만큼을 덜 뺀다.',
+  })
+  async getReflectedOrderRefunds(@Query() query: GrowthRangeQueryDto) {
+    if (query.from > query.to) {
+      throw new BadRequestException(`조회 기간이 뒤집혔습니다: ${query.from} > ${query.to}`);
+    }
+    if (daysBetweenInclusive(query.from, query.to) > MAX_RANGE_DAYS) {
+      throw new BadRequestException(`조회 기간은 최대 ${MAX_RANGE_DAYS}일입니다`);
+    }
+
+    return { series: await this.revenue.getReflectedOrderRefunds(query.from, query.to) };
+  }
+
+  @RequirePermission('analytics.report.read')
   @Get('growth/summary')
   @ApiOperation({
     summary: '성장 요약 — 관리자 메인 «올해 목표» 카드·성장 탭 머리',
