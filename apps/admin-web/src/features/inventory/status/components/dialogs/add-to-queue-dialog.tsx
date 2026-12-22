@@ -136,7 +136,7 @@ export function AddToQueueDialog({
           {error && (
             <p
               role="alert"
-              className="mb-1 basis-full text-center text-[13px] text-[#a94442]"
+              className="mb-1 max-h-[60px] basis-full overflow-y-auto text-center text-[13px] text-[#a94442]"
             >
               {error}
             </p>
