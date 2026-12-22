@@ -251,8 +251,7 @@ export class LabelQueueManager {
             .select({ id: skus.id, deleted: skus.isDeleted })
             .from(skus)
             .where(inArray(skus.id, skuIds))
-            .orderBy(skus.id)
-            .for('share');
+            .orderBy(skus.id);
     const gone = new Set(rows.filter((row) => row.deleted).map((row) => row.id));
 
     assertExpectedLines(

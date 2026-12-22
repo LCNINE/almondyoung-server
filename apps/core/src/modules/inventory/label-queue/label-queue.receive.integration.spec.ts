@@ -346,25 +346,25 @@ describeIfDb('LabelQueueManager.receive (DB integration, rollback-only)', () => 
       return results.filter((r) => r.status === 'rejected' && String(r.reason).includes('deadlock'));
     }
 
-    async function waitForLockWait(table = 'label_queue_lines'): Promise<void> {
+    async function waitForLockWait(): Promise<void> {
       for (let i = 0; i < 100; i += 1) {
         const rows = await observer`
           select 1 from pg_stat_activity
-          where datname = current_database() and wait_event_type = 'Lock' and query ilike ${`%${table}%`}`;
+          where datname = current_database() and wait_event_type = 'Lock' and query ilike '%label_queue_lines%'`;
         if (rows.length > 0) return;
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
       throw new Error('receive 가 잠금을 기다리지 않았다');
     }
 
-    it('화면 매수를 보낸 receive 가 기다리는 사이 옵션이 삭제되어 커밋되면 입고하지 않는다', async () => {
+    it('화면 매수를 보낸 receive 가 큐 줄을 기다리는 사이 옵션 삭제가 커밋되면 입고하지 않는다', async () => {
       const key = randomUUID();
       const { warehouseId, skuId } = await seedCommitted([key, `${key}:inbound`]);
       const [pending] = await db.insert(labelQueueLines).values({ skuId, received: false, copies: 3 }).returning();
 
       let receiving: Promise<{ received: number; lineIds: string[] }> | undefined;
       await db.transaction(async (trx) => {
-        await trx.update(wmsTables.skus).set({ isDeleted: true }).where(eq(wmsTables.skus.id, skuId));
+        await trx.select().from(labelQueueLines).where(eq(labelQueueLines.id, pending.id)).for('update');
         receiving = manager.receive({
           ids: [pending.id],
           warehouseId,
@@ -372,7 +372,8 @@ describeIfDb('LabelQueueManager.receive (DB integration, rollback-only)', () => 
           expected: [{ id: pending.id, copies: 3 }],
         });
         receiving.catch(() => undefined);
-        await waitForLockWait('skus');
+        await waitForLockWait();
+        await db.update(wmsTables.skus).set({ isDeleted: true }).where(eq(wmsTables.skus.id, skuId));
       });
 
       await expect(receiving).rejects.toBeInstanceOf(LabelQueueChangedError);
