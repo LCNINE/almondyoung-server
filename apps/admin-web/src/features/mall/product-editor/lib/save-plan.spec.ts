@@ -107,7 +107,7 @@ function saved(patch: Partial<SavedState> = {}): SavedState {
     rules: RULES,
     matchings: new Map(),
     ids: new Map(),
-    variantIdByKey: new Map(),
+    replacedByKey: new Map(),
     versionInDoubt: false,
     submittedGroups: null,
     rulesInDoubt: false,

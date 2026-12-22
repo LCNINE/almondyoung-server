@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState, type ComponentProps } from 'react';
+import { useLayoutEffect, useRef, useState, type ComponentProps } from 'react';
 import { Input } from '@/components/ui/input';
 
 type Typing = { text: string | null; refused: string | null; held: boolean };
@@ -39,12 +39,24 @@ export function CheckedInput({
   ...props
 }: Props) {
   const start = useRef(value);
+  const shown = useRef(value);
+  const isOwnWrite = useRef(false);
   const [{ text, refused, held }, setTyping] = useState(SETTLED);
   const isWaiting = held && text !== null && isUnfinished?.(text);
   const reason = isWaiting ? null : refused;
 
+  useLayoutEffect(() => {
+    if (value !== shown.current && !isOwnWrite.current) {
+      start.current = value;
+    }
+
+    shown.current = value;
+    isOwnWrite.current = false;
+  });
+
   function write(next: string) {
     const refusal = onWrite(next);
+    isOwnWrite.current = refusal === null;
 
     if (refusal === null) {
       setTyping({ ...SETTLED, text: typingValue === undefined ? null : next });

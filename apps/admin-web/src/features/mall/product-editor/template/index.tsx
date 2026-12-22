@@ -87,7 +87,10 @@ function toCategoryChoice(info: BasicInformationFormValues): CategoryChoice {
 }
 
 function goToField(key: RemainingKey | WorkKey) {
-  const field = document.getElementById(FIELD_IDS[key]);
+  const field =
+    key === 'options'
+      ? document.querySelector<HTMLElement>(`[id^="${UNADDED_ID}-"]`)
+      : document.getElementById(FIELD_IDS[key]);
   let fold = field?.closest('details');
 
   while (fold) {
@@ -112,13 +115,15 @@ export function ProductEditor({
   const { canRun, blockedReason } = usePermissionCheck();
   const publish = usePublishProductVersion();
   const deleteDraft = useDeleteDraftProductVersion();
-  const { draft, update, getForm, updateForm } = useEditorDraft(loaded);
+  const { draft, update, getForm, updateForm, dropGone } =
+    useEditorDraft(loaded);
   const { state, schedule, flush, getHeld } = useEditorSave({
     masterId,
     versionId,
     loaded,
     getForm,
     updateForm,
+    dropGone,
   });
   const descriptionRef = useRef<HTMLDivElement>(null);
   const tableRef = useRef<OptionTableHandle>(null);

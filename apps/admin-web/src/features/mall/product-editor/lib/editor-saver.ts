@@ -19,6 +19,7 @@ import {
   assignIds,
   createSavedState,
   findHeld,
+  forgetReplaced,
   planMatchings,
   planPrices,
   planStatuses,
@@ -57,6 +58,7 @@ export type EditorSaverInput = {
   loaded: LoadedEditor;
   getForm: () => EditorForm;
   updateForm: (update: (form: EditorForm) => EditorForm) => void;
+  dropGone: (keptKeys: ReadonlySet<string>) => void;
   accessOf: (step: SaveStep) => StepAccess;
 };
 
@@ -88,8 +90,10 @@ async function skipWhenDenied(run: Promise<void>): Promise<void> {
 }
 
 export function createEditorSaver(input: EditorSaverInput): EditorSaver {
-  const { masterId, api, loaded, getForm, updateForm, accessOf } = input;
-  let saved = trackVariants(createSavedState(loaded), getForm());
+  const { masterId, api, loaded, getForm, updateForm, dropGone, accessOf } =
+    input;
+  let saved = createSavedState(loaded);
+  let sentOptions: EditorForm | null = null;
   let waiting = false;
 
   function assertAccess(step: SaveStep) {
@@ -102,12 +106,36 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
 
   function withServerIds(form: EditorForm): EditorForm {
     const current = saved;
-    updateForm((latest) => assignIds(latest, current));
 
-    const next = assignIds(form, current);
-    saved = trackVariants(saved, next);
+    function assign(before: EditorForm): EditorForm {
+      const after = assignIds(before, current);
+      saved = trackVariants(saved, before, after);
 
-    return next;
+      return after;
+    }
+
+    updateForm(assign);
+
+    return assign(form);
+  }
+
+  function settleOptions(isConfirmed: boolean) {
+    const sent = sentOptions;
+    sentOptions = null;
+
+    if (!sent) {
+      return;
+    }
+
+    const form = { ...assignIds(sent, saved), basics: {} };
+
+    if (!isConfirmed && planVersion(form, saved)?.optionDiff) {
+      return;
+    }
+
+    const keptKeys = new Set(sent.rows.map((row) => row.key));
+    saved = forgetReplaced(saved, keptKeys);
+    dropGone(keptKeys);
   }
 
   async function saveVersion(initial: EditorForm) {
@@ -121,6 +149,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
       ]);
 
       saved = restoreSaved(saved, version, rules);
+      settleOptions(false);
       form = withServerIds(form);
     }
 
@@ -132,15 +161,17 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
       const basics = { ...dto };
       delete basics.optionDiff;
 
-      saved = submitVersion(saved, form.groups);
+      sentOptions = dto.optionDiff ? form : null;
+      saved = submitVersion(saved, dto.optionDiff ? form.groups : null);
       saved = acceptVersion(saved, await api.updateVersion(dto));
+      settleOptions(true);
       saved = { ...saved, basics: { ...saved.basics, ...basics } };
       form = withServerIds(form);
     }
 
     for (const updates of chunk(planStatuses(form, saved), STATUS_CHUNK)) {
       assertAccess('version');
-      saved = submitVersion(saved, form.groups);
+      saved = submitVersion(saved, null);
       saved = acceptStatuses(saved, updates, await api.updateStatuses(updates));
       form = withServerIds(form);
     }

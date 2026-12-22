@@ -8,6 +8,7 @@ import type { EditorDraft } from './editor-draft';
 import {
   bySortOrder,
   carryRowState,
+  dropGone,
   findConflict,
   moveValue,
 } from './option-values';
@@ -21,11 +22,8 @@ export const NO_OPTIONS: Options = { groups: [], rows: [], gone: new Map() };
 export const UNDO_REFUSALS = {
   changed: '그 사이 옵션이 바뀌어서 되돌리지 못했어요.',
   name: '같은 이름이 새로 생겨서 되돌리지 못했어요.',
-  limit: '옵션 종류가 이미 3개라서 되돌리지 못했어요.',
-  kinds: '그 사이 옵션 종류가 바뀌어서 되돌리지 못했어요.',
   links: '그 사이 재고 연결을 바꿔서 되돌리지 못했어요.',
   values: '옵션마다 다르던 값을 그 사이 하나로 고쳐서 되돌리지 못했어요.',
-  order: '그 사이 순서를 또 바꿔서 되돌리지 못했어요.',
 } as const;
 
 export type Refused = {
@@ -246,159 +244,77 @@ export function sortValues(options: Options, groupId: string): Options {
   );
 }
 
-function sortedIds(options: Options, groupId: string): string[] {
-  const group = findGroup(options, groupId);
-
-  return group ? sortedValues(group).map((value) => value.clientId) : [];
+function structureOf(groups: ProductOptionGroupFormRow[]): string {
+  return [...groups]
+    .sort(bySortOrder)
+    .map((group) =>
+      [group, ...sortedValues(group)].map((item) => item.clientId).join()
+    )
+    .join('|');
 }
 
-export function undoSort(
-  current: Options,
-  before: Options,
-  after: Options,
-  groupId: string
-): Options | Refused {
-  const now = sortedIds(current, groupId);
-  const then = sortedIds(after, groupId);
-  const shared = now.filter((id) => then.includes(id));
-  const expected = then.filter((id) => now.includes(id));
+function hasTakenName(
+  items: { clientId: string; displayName: string }[],
+  current: { clientId: string }[]
+): boolean {
+  const currentIds = new Set(current.map((item) => item.clientId));
 
-  if (shared.length === 0) {
-    return refuse('changed');
-  }
-
-  if (shared.join() !== expected.join()) {
-    return refuse('order');
-  }
-
-  return reorderValues(current, groupId, sortedIds(before, groupId));
-}
-
-export function moveBack(
-  current: Options,
-  before: Options,
-  after: Options,
-  groupId: string,
-  valueId: string
-): Options | Refused {
-  const now = sortedIds(current, groupId);
-  const then = sortedIds(after, groupId);
-  const shared = now.filter((id) => then.includes(id));
-  const expected = then.filter((id) => now.includes(id));
-  const at = shared.indexOf(valueId);
-  const expectedAt = expected.indexOf(valueId);
-
-  if (at < 0) {
-    return refuse('changed');
-  }
-
-  const movedAgain =
-    shared[at - 1] !== expected[expectedAt - 1] &&
-    shared[at + 1] !== expected[expectedAt + 1];
-
-  if (movedAgain) {
-    return refuse('order');
-  }
-
-  const old = sortedIds(before, groupId);
-  const others = now.filter((id) => id !== valueId);
-  const neighbor = old
-    .slice(0, old.indexOf(valueId))
-    .reverse()
-    .find((id) => others.includes(id));
-
-  return placeValue(
-    current,
-    groupId,
-    valueId,
-    neighbor ? others.indexOf(neighbor) + 1 : 0
+  return items.some(
+    (item) =>
+      !currentIds.has(item.clientId) &&
+      isNameTaken(items, item.clientId, item.displayName)
   );
 }
 
-function usedKinds(groups: ProductOptionGroupFormRow[]): string {
-  return groups
-    .filter((group) => group.values.length > 0)
-    .map((group) => group.clientId)
-    .sort()
-    .join();
-}
-
-function bringBack(
+export function undoStructure(
   current: Options,
   before: Options,
-  groups: ProductOptionGroupFormRow[]
+  after: Options
 ): Options | Refused {
-  if (usedKinds(groups) !== usedKinds(before.groups)) {
-    return refuse('kinds');
-  }
-
-  const next = withGroups(current, groups);
-  const conflict = findConflict(current, next.rows);
-
-  return conflict ? refuse(conflict) : next;
-}
-
-export function restoreValue(
-  current: Options,
-  before: Options,
-  groupId: string,
-  valueId: string
-): Options | Refused {
-  const group = findGroup(current, groupId);
-  const oldGroup = findGroup(before, groupId);
-  const oldValues = oldGroup ? sortedValues(oldGroup) : [];
-  const index = oldValues.findIndex((value) => value.clientId === valueId);
-
-  if (!group || index < 0) {
+  if (structureOf(current.groups) !== structureOf(after.groups)) {
     return refuse('changed');
   }
 
-  const old = oldValues[index];
+  const groups = before.groups.map((old) => {
+    const group = findGroup(current, old.clientId);
+    const values = old.values.map((oldValue) => {
+      const value = group?.values.find(
+        (item) => item.clientId === oldValue.clientId
+      );
 
-  if (isNameTaken(group.values, valueId, old.displayName)) {
+      return { ...(value ?? oldValue), sortOrder: oldValue.sortOrder };
+    });
+
+    return { ...(group ?? old), sortOrder: old.sortOrder, values };
+  });
+
+  const isTaken =
+    hasTakenName(groups, current.groups) ||
+    groups.some(({ clientId, values }) => {
+      const group = findGroup(current, clientId);
+
+      return group !== undefined && hasTakenName(values, group.values);
+    });
+
+  if (isTaken) {
     return refuse('name');
   }
 
-  const values = sortedValues(group);
-  values.splice(index, 0, old);
-  const restored = {
-    ...group,
-    values: values.map((value, order) => ({ ...value, sortOrder: order + 1 })),
+  const afterKeys = new Set(after.rows.map((row) => row.key));
+  const removedKeys = before.rows
+    .map((row) => row.key)
+    .filter((key) => !afterKeys.has(key));
+  const removed = {
+    rows: current.rows,
+    gone: dropGone(after.gone, new Set(removedKeys)),
   };
+  const conflict = findConflict(removed);
 
-  return bringBack(
-    current,
-    before,
-    current.groups.map((item) => (item.clientId === groupId ? restored : item))
-  );
-}
-
-export function restoreGroup(
-  current: Options,
-  before: Options,
-  groupId: string
-): Options | Refused {
-  const oldGroups = [...before.groups].sort(bySortOrder);
-  const index = oldGroups.findIndex((group) => group.clientId === groupId);
-
-  if (index < 0 || findGroup(current, groupId)) {
-    return refuse('changed');
+  if (conflict) {
+    return refuse(conflict);
   }
 
-  if (current.groups.length >= GROUP_LIMIT) {
-    return refuse('limit');
-  }
+  const { rows, gone } = carryRowState(removed, groups);
 
-  if (isNameTaken(current.groups, groupId, oldGroups[index].displayName)) {
-    return refuse('name');
-  }
-
-  const groups = [...current.groups].sort(bySortOrder);
-  groups.splice(index, 0, oldGroups[index]);
-
-  return bringBack(
-    current,
-    before,
-    groups.map((group, order) => ({ ...group, sortOrder: order + 1 }))
-  );
+  return { groups, rows, gone: new Map([...current.gone, ...gone]) };
 }

@@ -266,6 +266,27 @@ describe('가격 칸', () => {
     expect(screen.getByRole('alert').textContent).toBe(COMMA_HINT);
   });
 
+  it('붙여넣은 뒤 틀린 값을 쓰고 나가면 붙여넣은 가격으로 돌아간다', () => {
+    mount(optionsOf(['가'], (row) => ({ ...row, price: 500 })));
+    const input = screen.getByLabelText('가 판매가');
+    fireEvent.focus(input);
+    type('가 판매가', '600');
+    paste('가 판매가', '1000\t800');
+    type('가 판매가', '0');
+    fireEvent.blur(input);
+
+    expect(prices()).toEqual([[1000, 800]]);
+    expect(input).toHaveProperty('value', '1,000');
+
+    fireEvent.focus(input);
+    undoToast();
+    type('가 판매가', '7');
+    type('가 판매가', '0');
+    fireEvent.blur(input);
+
+    expect(prices()).toEqual([[600, null]]);
+  });
+
   it('쉼표가 있는 가격도 이어서 고칠 수 있다', () => {
     mount(optionsOf(['가'], (row) => ({ ...row, price: 1800 })));
     const input = screen.getByLabelText('가 판매가');

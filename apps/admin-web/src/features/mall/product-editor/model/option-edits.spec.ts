@@ -8,15 +8,12 @@ import {
   removeGroup,
   removeValue,
   renameValue,
-  moveBack,
   renameGroup,
-  undoSort,
-  restoreGroup,
-  restoreValue,
   sortValues,
   sortedValues,
   type Options,
   type Refused,
+  undoStructure,
 } from './option-edits';
 import { toEditorDraft, toEditorForm } from './editor-draft';
 import { fillRows, pastePrices, revertRows } from './row-edits';
@@ -115,91 +112,117 @@ describe('옵션 고치기', () => {
   it('지운 값을 되돌리면 입력값도 돌아오고, 그 사이 고친 것은 남는다', () => {
     const before = priced(setup(['가', '나', '다']));
     const [group] = before.groups;
-    const [, second] = group.values;
+    const [first, second] = group.values;
     const removed = removeValue(before, group.clientId, second.clientId);
-    const edited: Options = {
-      ...addValues(removed, group.clientId, ['라']),
-    };
-    edited.rows = edited.rows.map((row) =>
-      row.label === '가' ? { ...row, price: 50 } : row
+    const edited = renameValue(
+      editRow(removed, '가', { price: 50 }),
+      group.clientId,
+      first.clientId,
+      '라'
     );
-    const undone = restored(
-      restoreValue(edited, before, group.clientId, second.clientId)
-    );
+    const undone = restored(undoStructure(edited, before, removed));
 
     expect(summary(undone.rows)).toEqual([
-      ['가', 50, 'sku-0'],
+      ['라', 50, 'sku-0'],
       ['나', 2000, 'sku-1'],
       ['다', 3000, 'sku-2'],
-      ['라', null, null],
     ]);
   });
 
-  it('같은 이름이 새로 생겼거나 종류가 없으면 되돌리지 않는다', () => {
+  it('같은 이름이 새로 생겼으면 되돌리지 않는다', () => {
     const before = setup(['가', '나']);
     const [group] = before.groups;
-    const [first] = group.values;
+    const [first, second] = group.values;
     const removed = removeValue(before, group.clientId, first.clientId);
+    const renamed = renameValue(removed, group.clientId, second.clientId, '가');
 
-    expect(
-      restoreValue(
-        addValues(removed, group.clientId, ['가']),
-        before,
-        group.clientId,
-        first.clientId
-      )
-    ).toEqual({ reason: UNDO_REFUSALS.name });
-    expect(
-      restoreValue(
-        removeGroup(removed, group.clientId),
-        before,
-        group.clientId,
-        first.clientId
-      )
-    ).toEqual({ reason: UNDO_REFUSALS.changed });
+    expect(undoStructure(renamed, before, removed)).toEqual({
+      reason: UNDO_REFUSALS.name,
+    });
   });
 
   it('지운 종류를 되돌리면 조합의 입력값이 돌아온다', () => {
     const before = priced(setup(['핑크'], ['S', 'M']));
-    const { clientId } = before.groups[1];
-    const removed = removeGroup(before, clientId);
-    const undone = restored(restoreGroup(removed, before, clientId));
+    const removed = removeGroup(before, before.groups[1].clientId);
+    const undone = restored(undoStructure(removed, before, removed));
 
     expect(removed.rows).toHaveLength(1);
     expect(summary(undone.rows)).toEqual(summary(before.rows));
-    expect(restoreGroup(undone, before, clientId)).toEqual({
+    expect(undoStructure(undone, before, removed)).toEqual({
       reason: UNDO_REFUSALS.changed,
     });
   });
 
-  it('종류가 이미 셋이면 되돌리지 않는다', () => {
-    const before = setup(['가'], ['나'], ['다']);
-    const { clientId } = before.groups[0];
-    const removed = removeGroup(before, clientId);
+  it('그 사이 옵션의 구조가 바뀌었으면 어떤 되돌리기도 하지 않는다', () => {
+    const before = setup(['다', '가', '나']);
+    const { clientId, values } = before.groups[0];
+    const id = values[0].clientId;
 
-    expect(restoreGroup(addGroup(removed), before, clientId)).toEqual({
-      reason: UNDO_REFUSALS.limit,
-    });
+    for (const after of [
+      sortValues(before, clientId),
+      placeValue(before, clientId, id, 1),
+      removeValue(before, clientId, id),
+      removeGroup(before, clientId),
+    ]) {
+      expect(namesOf(restored(undoStructure(after, before, after)))).toEqual([
+        '다',
+        '가',
+        '나',
+      ]);
+
+      for (const later of [
+        addGroup(after),
+        ...after.groups.flatMap((group) => [
+          addValues(after, clientId, ['라']),
+          removeValue(after, clientId, values[1].clientId),
+          placeValue(after, clientId, values[2].clientId, 0),
+          placeValue(
+            addValues(after, clientId, ['라']),
+            clientId,
+            group.values[0].clientId,
+            1
+          ),
+        ]),
+      ]) {
+        expect(undoStructure(later, before, after)).toEqual({
+          reason: UNDO_REFUSALS.changed,
+        });
+      }
+    }
   });
 
-  it('이름순은 숫자를 크기로 비교하고, 되돌려도 새로 넣은 값은 남는다', () => {
+  it('이름순은 숫자를 크기로 비교하고 되돌릴 수 있다', () => {
     const before = setup(['10호', '2호', '1호']);
-    const [group] = before.groups;
-    const sorted = sortValues(before, group.clientId);
+    const { clientId } = before.groups[0];
+    const sorted = sortValues(before, clientId);
 
     expect(namesOf(sorted)).toEqual(['1호', '2호', '10호']);
-    expect(sortValues(sorted, group.clientId)).toBe(sorted);
+    expect(sortValues(sorted, clientId)).toBe(sorted);
+    expect(namesOf(restored(undoStructure(sorted, before, sorted)))).toEqual([
+      '10호',
+      '2호',
+      '1호',
+    ]);
+  });
 
-    const undone = restored(
-      undoSort(
-        addValues(sorted, group.clientId, ['3호']),
-        before,
-        sorted,
-        group.clientId
-      )
-    );
+  it('값을 둘 지웠으면 나중 것부터 되돌리고, 합쳐진 줄에서 고친 가격이 남는다', () => {
+    const before = priced(setup(['핑크'], ['S', 'M']));
+    const { clientId, values } = before.groups[1];
+    const first = removeValue(before, clientId, values[0].clientId);
+    const second = removeValue(first, clientId, values[1].clientId);
+    const edited = editRow(second, '핑크', { price: 700 });
 
-    expect(namesOf(undone)).toEqual(['10호', '2호', '1호', '3호']);
+    expect(undoStructure(edited, before, first)).toEqual({
+      reason: UNDO_REFUSALS.changed,
+    });
+
+    const one = restored(undoStructure(edited, first, second));
+
+    expect(summary(one.rows)).toEqual([['핑크 / M', 700, 'sku-1']]);
+    expect(summary(restored(undoStructure(one, before, first)).rows)).toEqual([
+      ['핑크 / S', 1000, 'sku-0'],
+      ['핑크 / M', 700, 'sku-1'],
+    ]);
   });
 
   it('값 하나만 옮기고, 그 값이 사라졌으면 그대로 둔다', () => {
@@ -287,13 +310,13 @@ describe('되돌리기와 그 뒤에 고친 것', () => {
     }));
     const { clientId } = before.groups[1];
 
-    return { before, clientId, removed: removeGroup(before, clientId) };
+    return { before, removed: removeGroup(before, clientId) };
   }
 
   it('종류를 되돌려도 합쳐진 줄에서 고친 것은 남는다', () => {
-    const { before, clientId, removed } = collapse([1000, 1000]);
+    const { before, removed } = collapse([1000, 1000]);
     const edited = editRow(removed, '핑크', { price: 1500 });
-    const undone = restored(restoreGroup(edited, before, clientId));
+    const undone = restored(undoStructure(edited, before, removed));
 
     expect(summary(undone.rows)).toEqual([
       ['핑크 / S', 1500, 'sku-0'],
@@ -302,66 +325,26 @@ describe('되돌리기와 그 뒤에 고친 것', () => {
   });
 
   it('줄마다 다르던 값을 하나로 고쳤으면 되돌리지 않는다', () => {
-    const { before, clientId, removed } = collapse([1000, 2000]);
+    const { before, removed } = collapse([1000, 2000]);
 
     expect(
-      restoreGroup(editRow(removed, '핑크', { price: 1500 }), before, clientId)
+      undoStructure(editRow(removed, '핑크', { price: 1500 }), before, removed)
     ).toEqual({ reason: UNDO_REFUSALS.values });
     expect(
-      summary(restored(restoreGroup(removed, before, clientId)).rows)
+      summary(restored(undoStructure(removed, before, removed)).rows)
     ).toEqual(summary(before.rows));
   });
 
-  it('합쳐진 줄에 재고를 연결했거나 종류가 늘었으면 되돌리지 않는다', () => {
-    const { before, clientId, removed } = collapse([1000, 1000]);
+  it('합쳐진 줄에 재고를 연결했으면 되돌리지 않는다', () => {
+    const { before, removed } = collapse([1000, 1000]);
 
     expect(
-      restoreGroup(
+      undoStructure(
         editRow(removed, '핑크', { sku: { id: 'new', name: '새 재고' } }),
         before,
-        clientId
+        removed
       )
     ).toEqual({ reason: UNDO_REFUSALS.links });
-
-    const added = addGroup(removed);
-
-    expect(
-      restoreGroup(
-        addValues(added, added.groups[1].clientId, ['무광']),
-        before,
-        clientId
-      )
-    ).toEqual({ reason: UNDO_REFUSALS.kinds });
-  });
-
-  it('정렬한 뒤 순서를 또 바꿨으면 정렬을 되돌리지 않는다', () => {
-    const before = setup(['다', '가', '나']);
-    const { clientId, values } = before.groups[0];
-    const sorted = sortValues(before, clientId);
-    const moved = placeValue(sorted, clientId, values[0].clientId, 0);
-
-    expect(undoSort(moved, before, sorted, clientId)).toEqual({
-      reason: UNDO_REFUSALS.order,
-    });
-  });
-
-  it('옮긴 것을 되돌려도 그 뒤에 옮긴 다른 값은 그대로다', () => {
-    const before = setup(['가', '나', '다', '라']);
-    const { clientId, values } = before.groups[0];
-    const [first, , , last] = values;
-    const after = placeValue(before, clientId, last.clientId, 1);
-    const later = placeValue(after, clientId, first.clientId, 3);
-
-    expect(namesOf(later)).toEqual(['라', '나', '다', '가']);
-    expect(
-      namesOf(restored(moveBack(later, before, after, clientId, last.clientId)))
-    ).toEqual(['나', '다', '라', '가']);
-
-    const again = placeValue(after, clientId, last.clientId, 0);
-
-    expect(moveBack(again, before, after, clientId, last.clientId)).toEqual({
-      reason: UNDO_REFUSALS.order,
-    });
   });
 
   it('이미 있는 이름으로는 바꾸지 않는다', () => {

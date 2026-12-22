@@ -410,6 +410,21 @@ describe('따로 저장하는 곳', () => {
     expect(guarded()).toBe(false);
   });
 
+  it('추가하지 않은 칸이 여럿이면 저마다 번호가 다르고 첫 칸으로 간다', async () => {
+    mount();
+    fireEvent.click(screen.getByText(/다른 옵션 종류 더하기/));
+    const inputs = screen.getAllByPlaceholderText(/값 쓰기/);
+    fireEvent.change(inputs[1], { target: { value: 'S' } });
+    fireEvent.change(inputs[0], { target: { value: '블랙' } });
+
+    expect(new Set(inputs.map((input) => input.id)).size).toBe(2);
+
+    fireEvent.click(screen.getByText('판매 시작'));
+    fireEvent.click(screen.getByText('보러 가기'));
+
+    await waitFor(() => expect(document.activeElement).toBe(inputs[0]));
+  });
+
   it('쓰던 옵션 종류를 지우면 남은 글자로 치지 않는다', () => {
     mount();
     fireEvent.click(screen.getByText(/다른 옵션 종류 더하기/));

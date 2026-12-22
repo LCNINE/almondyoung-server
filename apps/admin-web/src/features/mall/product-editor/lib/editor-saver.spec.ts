@@ -14,7 +14,16 @@ import type {
 } from '@/lib/services/products/products-detail.types';
 import { toProductOptionsFormValues } from '../../products-detail/components/options/product-options-model';
 import type { EditorRow } from '../model/editor-row';
-import { carryRows } from '../model/option-values';
+import {
+  addGroup,
+  addValues,
+  removeGroup,
+  removeValue,
+  renameGroup,
+  undoStructure,
+  type Options,
+} from '../model/option-edits';
+import { carryRows, dropGone, type RowState } from '../model/option-values';
 import { readTablePrices } from '../model/price-rules';
 import { readSaleDate, readSaleMode } from '../model/sale-mode';
 import { createEditorSaver, type EditorSaveApi } from './editor-saver';
@@ -370,6 +379,7 @@ function openEditor(server: Server, denied: SaveStep[] = []) {
   });
 
   let form: EditorForm = { basics: { name: '젤' }, groups, rows };
+  let gone: RowState['gone'] = new Map();
   let access: StepAccess = 'allowed';
   const saver = createEditorSaver({
     masterId: 'm-1',
@@ -378,6 +388,9 @@ function openEditor(server: Server, denied: SaveStep[] = []) {
     getForm: () => form,
     updateForm: (update) => {
       form = update(form);
+    },
+    dropGone: (keptKeys) => {
+      gone = dropGone(gone, keptKeys);
     },
     accessOf: (step) => (denied.includes(step) ? 'denied' : access),
   });
@@ -390,6 +403,13 @@ function openEditor(server: Server, denied: SaveStep[] = []) {
     },
     edit: (update: (current: EditorForm) => EditorForm) => {
       form = update(form);
+    },
+    editOptions: (change: (options: Options) => Options) => {
+      const next = change({ groups: form.groups, rows: form.rows, gone });
+      form = { ...form, groups: next.groups, rows: next.rows };
+      gone = next.gone;
+
+      return next;
     },
     editRow: (index: number, patch: Partial<EditorRow>) => {
       form = {
@@ -790,6 +810,172 @@ describe('createEditorSaver', () => {
           alwaysSellableZeroStock: true,
         }),
       });
+    }
+  );
+
+  describe('재고를 연결한 상품에 옵션 종류를 더하면', () => {
+    const LINK = { skuId: 'sku-1', quantity: 2 };
+
+    function openLinked() {
+      const server = createServer([]);
+      server.matchings.set(server.variants()[0].id, {
+        links: [LINK],
+        policy: ALWAYS_SELLABLE,
+      });
+
+      return { server, editor: openEditor(server) };
+    }
+
+    function addKind(options: Options, name: string) {
+      const added = addGroup(options);
+      const { clientId } = added.groups[added.groups.length - 1];
+
+      return addValues(renameGroup(added, clientId, name), clientId, ['S']);
+    }
+
+    function removeLast(options: Options) {
+      return removeGroup(
+        options,
+        options.groups[options.groups.length - 1].clientId
+      );
+    }
+
+    function matchingOfFirst(server: Server) {
+      return server.matchings.get(server.variants()[0].id);
+    }
+
+    it.each([
+      ['받은', false],
+      ['응답이 끊긴', true],
+    ])(
+      '저장을 %s 뒤 지워도 옛 재고 연결과 판매 방식이 돌아오지 않는다',
+      async (_, lost) => {
+        const { server, editor } = openLinked();
+        editor.editOptions((options) => addKind(options, '크기'));
+
+        if (lost) {
+          loseResponse(server.api.updateVersion);
+          await expect(editor.saver.save()).rejects.toThrow('timeout');
+        }
+
+        await editor.saver.save();
+        editor.editOptions(removeLast);
+        await editor.saver.save();
+
+        expect(editor.form().rows[0].sku).toBeNull();
+        expect(matchingOfFirst(server)?.links ?? []).toEqual([]);
+        expect(
+          matchingOfFirst(server)?.policy.alwaysSellableZeroStock ?? false
+        ).toBe(false);
+      }
+    );
+
+    it('저장되지 않은 종류를 지우면 그 사이 다른 저장이 있어도 연결을 지킨다', async () => {
+      const { server, editor } = openLinked();
+      editor.editOptions((options) => addKind(options, ''));
+      editor.edit((form) => ({ ...form, basics: { name: '새 이름' } }));
+      await editor.saver.save();
+      editor.editOptions(removeLast);
+      await editor.saver.save();
+
+      expect(server.sent.matchings).toEqual([]);
+      expect(editor.form().rows[0].sku?.id).toBe('sku-1');
+    });
+
+    it('옵션을 저장하는 동안 더했다가 지운 종류도 연결을 끊지 않는다', async () => {
+      const server = createServer();
+      const [{ id }] = server.variants();
+      server.matchings.set(id, { links: [LINK], policy: ALWAYS_SELLABLE });
+      const editor = openEditor(server);
+      duringResponse(server.api.updateVersion, () =>
+        editor.editOptions((options) => addKind(options, ''))
+      );
+      editor.addValue('그린');
+      await editor.saver.save();
+      await editor.saver.save();
+      editor.editOptions(removeLast);
+      await editor.saver.save();
+
+      expect(server.matchings.get(id)?.links).toEqual([LINK]);
+    });
+
+    it('저장된 종류 지우기를 되돌리면 연결과 판매 방식이 돌아온다', async () => {
+      const { server, editor } = openLinked();
+      const before = editor.editOptions((options) => addKind(options, '크기'));
+      await editor.saver.save();
+      editor.editRow(0, {
+        sku: { id: 'sku-1', name: '' },
+        saleMode: 'soldOut',
+      });
+      await editor.saver.save();
+      const latest = editor.editOptions((options) => options);
+      const after = editor.editOptions(removeLast);
+      await editor.saver.save();
+      editor.editOptions((options) => {
+        const undone = undoStructure(options, latest, after);
+
+        if ('reason' in undone) {
+          throw new Error(undone.reason);
+        }
+
+        return undone;
+      });
+      await editor.saver.save();
+
+      expect(before.rows).toHaveLength(1);
+      expect(matchingOfFirst(server)).toMatchObject({
+        links: [{ skuId: 'sku-1' }],
+        policy: { availabilityOverride: 'manual_out_of_stock' },
+      });
+    });
+  });
+
+  it.each([
+    ['상품명만 저장할 때', false],
+    ['보낸 옵션이 서버에 닿지 않았을 때', true],
+  ])(
+    '%s 지운 값과 이름이 같은 새 값이 지운 값의 번호를 받지 않는다',
+    async (_, sent) => {
+      const server = createServer();
+      const old = server.groups()[0].values[1].id;
+      const link = { skuId: 'sku-2', quantity: 1 };
+      server.matchings.set(server.variants()[1].id, {
+        links: [link],
+        policy: DEFAULT_POLICY,
+      });
+      const editor = openEditor(server);
+      const replaced = editor.editOptions((options) => {
+        const [group] = options.groups;
+        const removed = removeValue(
+          options,
+          group.clientId,
+          group.values[1].clientId
+        );
+
+        return addValues(removed, group.clientId, ['블루']);
+      });
+
+      if (sent) {
+        server.api.updateVersion.mockRejectedValueOnce(new Error('offline'));
+        await expect(editor.saver.save()).rejects.toThrow('offline');
+        await editor.saver.save();
+
+        expect(server.groups()[0].values.map(({ id }) => id)).not.toContain(
+          old
+        );
+
+        return;
+      }
+
+      editor.editOptions(addGroup);
+      editor.edit((form) => ({ ...form, basics: { name: '새 이름' } }));
+      await editor.saver.save();
+
+      expect(replaced.rows[1].sku).toBeNull();
+      expect(editor.form().groups[0].values[1].id).toBeNull();
+      expect(server.matchings.get(server.variants()[1].id)?.links).toEqual([
+        link,
+      ]);
     }
   );
 

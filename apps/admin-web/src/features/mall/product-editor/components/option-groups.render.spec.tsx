@@ -585,7 +585,7 @@ describe('순서 바꾸기', () => {
     undoToast(0);
 
     expect(names()).toEqual(['나', '가', '다']);
-    expect(toast.error).toHaveBeenCalledWith(UNDO_REFUSALS.order);
+    expect(toast.error).toHaveBeenCalledWith(UNDO_REFUSALS.changed);
   });
 
   it('값이 둘이면 정렬 버튼이 없다', () => {

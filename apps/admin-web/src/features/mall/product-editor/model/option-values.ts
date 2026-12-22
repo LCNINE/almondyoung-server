@@ -186,50 +186,46 @@ export function carryRows(
   return carryRowState({ rows: previous, gone: new Map() }, groups).rows;
 }
 
+export function dropGone(
+  gone: RowState['gone'],
+  keptKeys: ReadonlySet<string>
+): RowState['gone'] {
+  return new Map([...gone].filter(([key]) => keptKeys.has(key)));
+}
+
 export type RowConflict = 'links' | 'values';
 
-export function findConflict(
-  { rows, gone }: RowState,
-  returning: EditorRow[]
-): RowConflict | null {
+export function findConflict({ rows, gone }: RowState): RowConflict | null {
   const oldValues = new Map<string, string>();
-  let conflict: RowConflict | null = null;
 
-  for (const { key } of returning) {
-    const source = findRelated(rows, key);
-    const old = gone.get(key);
+  for (const { row, basis } of gone.values()) {
+    const source = findRelated(rows, row.key);
 
-    if (!source || rows.some((row) => row.key === key)) {
+    if (!basis || !source) {
       continue;
     }
 
-    const basis = old ? old.basis : emptyRow(key, '');
-
-    if (basis && !isSame(pickLinks, basis, source)) {
+    if (!isSame(pickLinks, basis, source)) {
       return 'links';
-    }
-
-    if (!old || !basis) {
-      continue;
     }
 
     for (const [index, pick] of SHARED_VALUES.entries()) {
       const place = `${source.key}:${index}`;
-      const value = JSON.stringify(pick(old.row));
+      const value = JSON.stringify(pick(row));
 
       if (isSame(pick, basis, source)) {
         continue;
       }
 
       if ((oldValues.get(place) ?? value) !== value) {
-        conflict = 'values';
+        return 'values';
       }
 
       oldValues.set(place, value);
     }
   }
 
-  return conflict;
+  return null;
 }
 
 export function moveValue(

@@ -120,6 +120,7 @@ function setup() {
         matchings: null,
       },
       getForm: () => ref.current,
+      dropGone: () => undefined,
       updateForm: (update) => {
         ref.current = update(ref.current);
       },

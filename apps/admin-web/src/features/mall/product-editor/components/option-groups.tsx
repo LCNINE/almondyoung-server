@@ -67,19 +67,15 @@ import {
   findNewNames,
   isNameTaken,
   isSortedByName,
-  moveBack,
   placeValue,
   removeGroup,
   removeValue,
   renameGroup,
   renameValue,
-  restoreGroup,
-  restoreValue,
   sortValues,
   sortedValues,
-  undoSort,
   type Options,
-  type Refused,
+  undoStructure,
 } from '../model/option-edits';
 import { bySortOrder, splitOptionInput } from '../model/option-values';
 import { CheckedInput } from './checked-input';
@@ -105,8 +101,7 @@ type Props = {
 function changeWithUndo(
   onChange: ChangeOptions,
   message: string,
-  change: (options: Options) => Options,
-  undo: (current: Options, before: Options, after: Options) => Options | Refused
+  change: (options: Options) => Options
 ) {
   let before = NO_OPTIONS;
   let after = NO_OPTIONS;
@@ -123,7 +118,7 @@ function changeWithUndo(
       label: '되돌리기',
       onClick: () =>
         onChange((current) => {
-          const undone = undo(current, before, after);
+          const undone = undoStructure(current, before, after);
 
           if ('reason' in undone) {
             toast.error(undone.reason);
@@ -275,7 +270,7 @@ function AddValues({
     <div className="col-span-full flex max-w-[340px] gap-1.5">
       <Input
         ref={inputRef}
-        id={isUnadded ? UNADDED_ID : undefined}
+        id={isUnadded ? `${UNADDED_ID}-${groupId}` : undefined}
         value={text}
         placeholder={placeholder}
         aria-labelledby={labelId}
@@ -377,9 +372,7 @@ const OptionGroup = memo(function OptionGroup({
       changeWithUndo(
         onChange,
         `${nameOfValue(value)} 옵션을 지웠어요.`,
-        (options) => removeValue(options, groupId, value.clientId),
-        (current, before) =>
-          restoreValue(current, before, groupId, value.clientId)
+        (options) => removeValue(options, groupId, value.clientId)
       ),
     [groupId, onChange]
   );
@@ -410,21 +403,15 @@ const OptionGroup = memo(function OptionGroup({
       return;
     }
 
-    changeWithUndo(
-      onChange,
-      '이름순으로 정렬했어요.',
-      (options) => sortValues(options, groupId),
-      (current, before, after) => undoSort(current, before, after, groupId)
+    changeWithUndo(onChange, '이름순으로 정렬했어요.', (options) =>
+      sortValues(options, groupId)
     );
   }
 
   function removeWholeGroup() {
     setAsking(false);
-    changeWithUndo(
-      onChange,
-      '옵션 종류를 지웠어요.',
-      (options) => removeGroup(options, groupId),
-      (current, before) => restoreGroup(current, before, groupId)
+    changeWithUndo(onChange, '옵션 종류를 지웠어요.', (options) =>
+      removeGroup(options, groupId)
     );
   }
 
@@ -448,9 +435,7 @@ const OptionGroup = memo(function OptionGroup({
     changeWithUndo(
       onChange,
       `${withObject(nameOf(valueId))} ${place} 옮겼어요.`,
-      (options) => placeValue(options, groupId, valueId, to),
-      (current, before, after) =>
-        moveBack(current, before, after, groupId, valueId)
+      (options) => placeValue(options, groupId, valueId, to)
     );
   }
 

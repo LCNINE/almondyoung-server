@@ -62,7 +62,7 @@ export type SavedState = {
   rules: PricingRulesResponseDto | null;
   matchings: ReadonlyMap<string, SavedMatching> | null;
   ids: ReadonlyMap<string, string>;
-  variantIdByKey: ReadonlyMap<string, string>;
+  replacedByKey: ReadonlyMap<string, string>;
   versionInDoubt: boolean;
   submittedGroups: ProductOptionGroupFormRow[] | null;
   rulesInDoubt: boolean;
@@ -164,7 +164,7 @@ export function createSavedState(loaded: LoadedEditor): SavedState {
     rules: loaded.rules,
     matchings,
     ids: new Map(),
-    variantIdByKey: new Map(),
+    replacedByKey: new Map(),
     versionInDoubt: false,
     submittedGroups: null,
     rulesInDoubt: false,
@@ -314,25 +314,47 @@ function carryPolicies(
   return { ...saved, matchings, matchingsToSend };
 }
 
-export function trackVariants(saved: SavedState, form: EditorForm): SavedState {
-  const variantIdByKey = new Map(saved.variantIdByKey);
-  const replaced = new Map<string, string>();
+export function trackVariants(
+  saved: SavedState,
+  before: EditorForm,
+  after: EditorForm
+): SavedState {
+  const replacedByKey = new Map(saved.replacedByKey);
+  const newIds = new Map<string, string>();
 
-  for (const { key, variantId } of form.rows) {
-    const oldId = variantIdByKey.get(key);
+  for (const [index, { key, variantId }] of after.rows.entries()) {
+    const oldId = before.rows[index].variantId;
 
-    if (!variantId) {
+    if (oldId && oldId !== variantId) {
+      replacedByKey.set(key, oldId);
+    }
+
+    const replacedId = replacedByKey.get(key);
+
+    if (!variantId || !replacedId) {
       continue;
     }
 
-    if (oldId && oldId !== variantId && !saved.matchings?.has(variantId)) {
-      replaced.set(oldId, variantId);
+    if (!saved.matchings?.has(variantId)) {
+      newIds.set(replacedId, variantId);
     }
 
-    variantIdByKey.set(key, variantId);
+    replacedByKey.delete(key);
   }
 
-  return { ...carryPolicies(saved, replaced), variantIdByKey };
+  return { ...carryPolicies(saved, newIds), replacedByKey };
+}
+
+export function forgetReplaced(
+  saved: SavedState,
+  keptKeys: ReadonlySet<string>
+): SavedState {
+  return {
+    ...saved,
+    replacedByKey: new Map(
+      [...saved.replacedByKey].filter(([key]) => keptKeys.has(key))
+    ),
+  };
 }
 
 function findReplacedIds(
@@ -357,7 +379,7 @@ function findReplacedIds(
 
 export function submitVersion(
   saved: SavedState,
-  groups: ProductOptionGroupFormRow[]
+  groups: ProductOptionGroupFormRow[] | null
 ): SavedState {
   return { ...saved, versionInDoubt: true, submittedGroups: groups };
 }
@@ -378,13 +400,20 @@ export function acceptVersion(
     { basics: {}, groups: saved.submittedGroups ?? [], rows: [] },
     next
   );
-  const groupIds = matchNewIds(groups, version.optionGroups);
+  const knownIds = new Set(
+    saved.optionGroups.flatMap((group) => [
+      group.id,
+      ...group.values.map((value) => value.id),
+    ])
+  );
+  const isNew = ({ id }: Named) => !knownIds.has(id);
+  const groupIds = matchNewIds(groups, version.optionGroups.filter(isNew));
   const groupIdByClientId = new Map(groupIds);
   const valueIds = groups.flatMap((group) => {
     const id = groupIdByClientId.get(group.clientId);
     const serverGroup = version.optionGroups.find((item) => item.id === id);
 
-    return matchNewIds(group.values, serverGroup?.values ?? []);
+    return matchNewIds(group.values, (serverGroup?.values ?? []).filter(isNew));
   });
 
   return { ...next, ids: new Map([...saved.ids, ...groupIds, ...valueIds]) };
