@@ -110,6 +110,7 @@ describeIfDb('옵션 값 변경 (실 Postgres)', () => {
 
   async function seedDraft(valueNames: string[], tx: DbTransaction) {
     const version = await masters.createMaster(randomUUID(), tx);
+
     await change(
       version.id,
       {
