@@ -28,7 +28,9 @@ describe('InboundService 멱등 래퍼 배선', () => {
     const { svc, withIdempotency } = build();
     // 배선 검증 목적의 동적 호출 — DTO 전체 형태는 통합 스펙에서 검증 (정당화 주석)
     const result = await (svc[method] as (d: unknown, tx?: unknown) => Promise<unknown>)(dto);
-    expect(withIdempotency).toHaveBeenCalledWith(endpoint, 'k', dto, expect.any(Function), undefined);
+    const [calledEndpoint, key, body, , tx, options] = withIdempotency.mock.calls[0];
+    expect([calledEndpoint, key, body, tx]).toEqual([endpoint, 'k', dto, undefined]);
+    expect(options).toEqual(method === 'simpleInbound' ? { rememberRejection: true } : undefined);
     expect(result).toBe(SENTINEL);
   });
 });

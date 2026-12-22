@@ -414,6 +414,7 @@ describe('출고 저장 경로의 409', () => {
     'simple-outbound-forces',
     'location-outbound-scans',
     'location-outbound-forces',
+    'simple-outbound-resets',
   ])('%s: 목록에 없는 코드도 반영 안 된 거절이다', async (route) => {
     const error = await failure(`/shipments/s1/${route}`, {
       code: 'SOMETHING_NEW',

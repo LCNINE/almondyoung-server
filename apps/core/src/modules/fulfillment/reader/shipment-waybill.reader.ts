@@ -1,5 +1,6 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { DbService, InjectTypedDb } from '@app/db';
+import { NotFoundError } from '@app/shared';
 import { and, asc, desc, eq, gt, inArray, ne, notInArray, sql } from 'drizzle-orm';
 import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
 import { WaybillLabelStateReader } from '../waybill/waybill-label-state.reader';
@@ -7,7 +8,7 @@ import type { LabelItemChange, LabelState } from '../waybill/label/label-print-p
 import { LINE_ATTRIBUTED_CUSTODY_TYPES } from '../services/line-attributed-custody';
 import { loadWithdrawalRemovals, WithdrawalRemoval } from '../services/withdrawal-removals.query';
 import { WAYBILL_TERMINAL_STATUSES } from '../waybill/waybill.constants';
-import { maskName, readRecipientName } from './recipient-snapshot';
+import { maskName, maskRecipientAddress, maskRecipientPhone, readRecipientName } from './recipient-snapshot';
 import { warehouseIdOf } from '../shipment/shipment-owner';
 import { labelLocationCode } from '../waybill/label/label-items';
 import { cancellationVoidKey, withdrawalVoidKey } from '../services/waybill-void-keys';
@@ -65,6 +66,11 @@ export interface ShipmentByWaybillResult {
   workItemId: string | null;
   workItemStatus: string | null;
   recipientMasked: string;
+  /** 손에 든 송장과 맞춰 보는 용도의 가린 값 — 원문은 싣지 않는다. 스냅샷에 없으면 null */
+  recipientAddressMasked: string | null;
+  recipientPhoneMasked: string | null;
+  /** 상자에 담긴 판매주문들의 주문 금액 합. 주문이 없거나 금액을 모르는 주문이 하나라도 있으면 null */
+  orderAmount: number | null;
   /** 위탁 업체(3pl) 박스면 그 화주 이름 — 검수할 때 업체 물건임을 보여 준다. 자사 박스는 null */
   ownerName: string | null;
   /** 나누기로 이어진 상자 묶음 안에서 이 상자의 번호·수량(관리자 합포장 화면과 같은 정의). 나누지 않은 상자·빠진 상자는 null */
@@ -83,6 +89,35 @@ export interface ShipmentByWaybillResult {
   /** 결품 보고(POST shipments/:id/short-picks)에 필요한 버전. 활성 작업 항목과 active 세션이 둘 다 있을 때만 */
   shortPickContext: ShortPickContext | null;
 }
+
+export interface StationWaybillTarget {
+  trackingNo: string;
+  shipmentId: string;
+  shipmentStatus: string;
+  waybillId: string;
+  manifestVersion: number;
+  dispatchAttemptId: string | null;
+  recipientMasked: string;
+}
+
+export interface StationWaybillReplayQuery {
+  operationType: 'waybill_void' | 'recall';
+  reason: string;
+  idempotencyKey: string;
+  trackingNo: string;
+  warehouseId: string;
+  actorId: string;
+}
+
+const STATION_WAYBILL_COMMANDS: Record<
+  StationWaybillReplayQuery['operationType'],
+  { commandType: string; keyOf: (idempotencyKey: string) => string }
+> = {
+  waybill_void: { commandType: 'shipment.waybill.void', keyOf: (key) => key.trim() },
+  recall: { commandType: 'shipment.waybill.void-for-recall', keyOf: (key) => `${key}:waybill-void`.trim() },
+};
+
+const DISPATCHED_SHIPMENT_STATUSES: readonly string[] = ['shipped', 'in_transit', 'delivered'];
 
 // `short_pick_recovery` 도 활성 상태다 — uq_outbound_work_item_active_shipment 는
 // completed/excluded 만 제외한다. 열린 상태를 나열하면 이 예외 상태가 "작업 없음" 으로
@@ -248,6 +283,9 @@ export class ShipmentWaybillReader {
         workItemId: workItem?.id ?? null,
         workItemStatus: workItem?.status ?? null,
         recipientMasked: maskName(readRecipientName(shipment.recipientSnapshot)),
+        recipientAddressMasked: maskRecipientAddress(shipment.recipientSnapshot),
+        recipientPhoneMasked: maskRecipientPhone(shipment.recipientSnapshot),
+        orderAmount: await this.loadOrderAmount(trx, waybill.shipmentId),
         ownerName: await this.loadOwnerName(trx, waybill.shipmentId),
         split: (await loadSplitShares(trx, [waybill.shipmentId])).get(waybill.shipmentId) ?? null,
         lines: lines.map((line) => ({
@@ -275,6 +313,160 @@ export class ShipmentWaybillReader {
               }
             : null,
       };
+    });
+  }
+
+  async stationTargetOf(trackingNo: string, warehouseId: string): Promise<StationWaybillTarget> {
+    const normalized = trackingNo.trim();
+
+    return this.dbService.run(async (trx) => {
+      const [row] = await trx
+        .select({
+          waybillId: wmsTables.waybills.id,
+          trackingNo: wmsTables.waybills.trackingNo,
+          shipmentId: wmsTables.shipments.id,
+          shipmentStatus: wmsTables.shipments.status,
+          shipmentWarehouseId: wmsTables.shipments.warehouseId,
+          manifestVersion: wmsTables.shipments.manifestVersion,
+          recipientSnapshot: wmsTables.shipments.recipientSnapshot,
+        })
+        .from(wmsTables.waybills)
+        .innerJoin(wmsTables.shipments, eq(wmsTables.shipments.id, wmsTables.waybills.shipmentId))
+        .where(
+          and(
+            eq(wmsTables.waybills.trackingNo, normalized),
+            notInArray(wmsTables.waybills.status, [...WAYBILL_TERMINAL_STATUSES]),
+          ),
+        )
+        .limit(1);
+      if (!row) throw new NotFoundError(`Waybill not found for tracking number ${normalized}`);
+
+      const shipmentWarehouseId = warehouseIdOf({ id: row.shipmentId, warehouseId: row.shipmentWarehouseId });
+      if (warehouseId !== shipmentWarehouseId) {
+        throw new ConflictException({
+          code: 'LOCATION_OUTBOUND_WAREHOUSE_MISMATCH',
+          error: 'LOCATION_OUTBOUND_WAREHOUSE_MISMATCH',
+          message: 'Shipment belongs to another warehouse',
+        });
+      }
+
+      const [attempt] = await trx
+        .select({ id: wmsTables.dispatchAttempts.id })
+        .from(wmsTables.dispatchAttempts)
+        .where(
+          and(
+            eq(wmsTables.dispatchAttempts.shipmentId, row.shipmentId),
+            eq(wmsTables.dispatchAttempts.status, 'dispatched'),
+          ),
+        )
+        .orderBy(desc(wmsTables.dispatchAttempts.attemptNo))
+        .limit(1);
+
+      return {
+        trackingNo: row.trackingNo ?? normalized,
+        shipmentId: row.shipmentId,
+        shipmentStatus: row.shipmentStatus,
+        waybillId: row.waybillId,
+        manifestVersion: row.manifestVersion,
+        dispatchAttemptId: attempt?.id ?? null,
+        recipientMasked: maskName(readRecipientName(row.recipientSnapshot)),
+      };
+    });
+  }
+
+  async stationVoidTargetOf(trackingNo: string, warehouseId: string): Promise<StationWaybillTarget> {
+    const target = await this.stationTargetOf(trackingNo, warehouseId);
+
+    if (target.dispatchAttemptId || DISPATCHED_SHIPMENT_STATUSES.includes(target.shipmentStatus)) {
+      throw new ConflictException({
+        code: 'STATION_WAYBILL_ALREADY_DISPATCHED',
+        error: 'STATION_WAYBILL_ALREADY_DISPATCHED',
+        message: '이미 발송된 송장이에요. 발송취소를 쓰세요',
+      });
+    }
+
+    return target;
+  }
+
+  async stationRecallTargetOf(
+    trackingNo: string,
+    warehouseId: string,
+  ): Promise<StationWaybillTarget & { dispatchAttemptId: string }> {
+    const target = await this.stationTargetOf(trackingNo, warehouseId);
+    const { dispatchAttemptId } = target;
+
+    if (!dispatchAttemptId) {
+      throw new ConflictException({
+        code: 'STATION_WAYBILL_NOT_DISPATCHED',
+        error: 'STATION_WAYBILL_NOT_DISPATCHED',
+        message: '발송되지 않은 송장이에요',
+      });
+    }
+
+    return { ...target, dispatchAttemptId };
+  }
+
+  async stationReplayOf(
+    query: StationWaybillReplayQuery,
+  ): Promise<{ trackingNo: string; recipientMasked: string } | null> {
+    const trackingNo = query.trackingNo.trim();
+
+    return this.dbService.run(async (trx) => {
+      const [row] = await trx
+        .select({
+          operatorId: wmsTables.shipmentOperations.operatorId,
+          reason: wmsTables.shipmentOperations.reason,
+          shipmentId: wmsTables.shipments.id,
+          shipmentWarehouseId: wmsTables.shipments.warehouseId,
+          recipientSnapshot: wmsTables.shipments.recipientSnapshot,
+        })
+        .from(wmsTables.shipmentOperations)
+        .innerJoin(
+          wmsTables.shipmentOperationMembers,
+          and(
+            eq(wmsTables.shipmentOperationMembers.operationId, wmsTables.shipmentOperations.id),
+            eq(wmsTables.shipmentOperationMembers.role, 'source'),
+          ),
+        )
+        .innerJoin(wmsTables.shipments, eq(wmsTables.shipments.id, wmsTables.shipmentOperationMembers.shipmentId))
+        .where(
+          and(
+            eq(wmsTables.shipmentOperations.type, query.operationType),
+            eq(wmsTables.shipmentOperations.idempotencyKey, query.idempotencyKey),
+          ),
+        )
+        .limit(1);
+      if (!row) return null;
+
+      const command = STATION_WAYBILL_COMMANDS[query.operationType];
+      const [original] = await trx
+        .select({ shipmentId: wmsTables.waybills.shipmentId, trackingNo: wmsTables.waybills.trackingNo })
+        .from(wmsTables.fulfillmentCommandRequests)
+        .innerJoin(wmsTables.waybills, eq(wmsTables.waybills.id, wmsTables.fulfillmentCommandRequests.resourceId))
+        .where(
+          and(
+            eq(wmsTables.fulfillmentCommandRequests.commandType, command.commandType),
+            eq(wmsTables.fulfillmentCommandRequests.idempotencyKey, command.keyOf(query.idempotencyKey)),
+            eq(wmsTables.fulfillmentCommandRequests.resourceType, 'waybill'),
+          ),
+        )
+        .limit(1);
+      const sameRequest =
+        original !== undefined &&
+        original.shipmentId === row.shipmentId &&
+        original.trackingNo?.trim() === trackingNo &&
+        row.operatorId === query.actorId &&
+        row.reason === query.reason &&
+        row.shipmentWarehouseId === query.warehouseId;
+      if (!sameRequest) {
+        throw new ConflictException({
+          code: 'FULFILLMENT_IDEMPOTENCY_MISMATCH',
+          error: 'FULFILLMENT_IDEMPOTENCY_MISMATCH',
+          message: 'Idempotency-Key was used for a different request',
+        });
+      }
+
+      return { trackingNo, recipientMasked: maskName(readRecipientName(row.recipientSnapshot)) };
     });
   }
 
@@ -337,6 +529,31 @@ export class ShipmentWaybillReader {
       .limit(1);
 
     return row?.name ?? null;
+  }
+
+  private async loadOrderAmount(trx: DbTx, shipmentId: string): Promise<number | null> {
+    const orders = await trx
+      .selectDistinct({ id: wmsTables.salesOrders.id, totalAmount: wmsTables.salesOrders.totalAmount })
+      .from(wmsTables.shipmentLines)
+      .innerJoin(
+        wmsTables.fulfillmentOrderItems,
+        eq(wmsTables.fulfillmentOrderItems.id, wmsTables.shipmentLines.fulfillmentOrderItemId),
+      )
+      .innerJoin(
+        wmsTables.fulfillmentOrders,
+        eq(wmsTables.fulfillmentOrders.id, wmsTables.fulfillmentOrderItems.fulfillmentOrderId),
+      )
+      .innerJoin(wmsTables.salesOrders, eq(wmsTables.salesOrders.id, wmsTables.fulfillmentOrders.salesOrderId))
+      .where(eq(wmsTables.shipmentLines.shipmentId, shipmentId));
+    if (orders.length === 0) return null;
+
+    let total = 0;
+    for (const order of orders) {
+      if (order.totalAmount === null) return null;
+      total += order.totalAmount;
+    }
+
+    return total;
   }
 
   private async loadLines(trx: DbTx, shipmentId: string) {
@@ -431,6 +648,9 @@ export class ShipmentWaybillReader {
       workItemId: null,
       workItemStatus: null,
       recipientMasked: maskName(readRecipientName(shipment.recipientSnapshot)),
+      recipientAddressMasked: maskRecipientAddress(shipment.recipientSnapshot),
+      recipientPhoneMasked: maskRecipientPhone(shipment.recipientSnapshot),
+      orderAmount: await this.loadOrderAmount(trx, waybill.shipmentId),
       ownerName: await this.loadOwnerName(trx, waybill.shipmentId),
       split: null,
       lines: lines.map((line) => ({ ...line, pickedQty: 0, allocations: [] })),

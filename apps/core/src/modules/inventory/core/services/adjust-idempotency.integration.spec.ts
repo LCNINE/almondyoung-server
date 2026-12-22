@@ -2,9 +2,11 @@ import { outboxPublisherFor } from '../../../fulfillment/outbox/__support__/outb
 import { INVENTORY_STREAM } from '@packages/event-contracts/streams';
 import * as postgres from 'postgres';
 import { drizzle, PostgresJsDatabase } from 'drizzle-orm/postgres-js';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
+import { BadRequestException, ForbiddenException, HttpException, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { DbService } from '@app/db';
+import { ApplicationException } from '@app/shared';
 import { wmsTables, wmsSchema, DbTx } from '../../schema/inventory.schema';
 import { InventoryController } from '../controllers/inventory.controller';
 import { InventoryCommandService } from './inventory-command.service';
@@ -14,6 +16,7 @@ import { DeferredStockAllocation } from '../../shared/ports/stock-allocation.por
 import { ProductSellableQuantityService } from '../../product-sellable-quantity/services/product-sellable-quantity.service';
 import { InventoryIdempotencyService } from './inventory-idempotency.service';
 import { StockEventService } from './stock-event.service';
+import { StockAllocationBusyError } from '../../../fulfillment/stock-allocation/allocation-locks';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
@@ -23,11 +26,14 @@ describeIfDb('adjust idempotency (DB integration, committed rows with unique suf
   let sql: postgres.Sql;
   let db: PostgresJsDatabase<typeof wmsSchema>;
   let controller: InventoryController;
+  let command: InventoryCommandService;
+  let idempotency: InventoryIdempotencyService;
+  let dbService: DbService<typeof wmsSchema>;
 
   beforeAll(() => {
     sql = postgres(DATABASE_URL as string, { max: 4 });
     db = drizzle(sql, { schema: wmsSchema });
-    const dbService = {
+    dbService = {
       db,
       run: async (fn: (t: DbTx) => Promise<unknown>, t?: DbTx) => (t ? fn(t) : db.transaction(fn)),
     } as unknown as DbService<typeof wmsSchema>;
@@ -35,9 +41,10 @@ describeIfDb('adjust idempotency (DB integration, committed rows with unique suf
     const sellable = new ProductSellableQuantityService(dbService as never, outbox);
     const eventStore = new StockEventStore(dbService, sellable, new DeferredStockAllocation());
     const location = new LocationService(dbService);
-    const command = new InventoryCommandService(dbService, eventStore, outbox, location);
+    command = new InventoryCommandService(dbService, eventStore, outbox, location);
     const stockEvent = new StockEventService(dbService, eventStore, command);
-    controller = new InventoryController(stockEvent, command, new InventoryIdempotencyService(dbService));
+    idempotency = new InventoryIdempotencyService(dbService);
+    controller = new InventoryController(stockEvent, command, idempotency);
   });
   afterAll(async () => {
     await sql.end();
@@ -251,5 +258,310 @@ describeIfDb('adjust idempotency (DB integration, committed rows with unique suf
     const result = await controller.adjustStockQuantity(down, actor);
     await expect(controller.adjustStockQuantity(down, actor)).resolves.toEqual(result);
     expect(await onHand(sku.id, warehouse.id, loc.id)).toBe(0);
+  });
+
+  const ABANDONED = '이미 거절된 요청이에요. 필요하면 새로 해 주세요.';
+  const codeOf = (error: unknown) => (error instanceof ApplicationException ? error.getErrorCode() : undefined);
+  const failureOf = (attempt: Promise<unknown>) =>
+    attempt.then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+  const expectAbandoned = async (attempt: Promise<unknown>) => {
+    const error = await failureOf(attempt);
+
+    expect(codeOf(error)).toBe('OPERATION_ABANDONED');
+    expect(error).toMatchObject({ message: ABANDONED });
+  };
+  const rejectedKeys = (keys: string[]) =>
+    db
+      .select({ key: wmsTables.abandonedOperationKeys.operationKey, by: wmsTables.abandonedOperationKeys.abandonedBy })
+      .from(wmsTables.abandonedOperationKeys)
+      .where(inArray(wmsTables.abandonedOperationKeys.operationKey, keys));
+
+  describe.each([1, 2])('거절한 조정의 키 (계약 v%i)', (contractVersion) => {
+    const actor = { id: '00000000-0000-4000-8000-000000000001' };
+
+    async function world() {
+      const { warehouse, sku, loc } = await seed();
+      const base = { contractVersion, skuId: sku.id, warehouseId: warehouse.id, locationId: loc.id, reason: '출고' };
+
+      return {
+        body: (delta: number, expectedQuantity?: number) => ({
+          ...base,
+          delta,
+          expectedQuantity,
+          idempotencyKey: randomUUID(),
+        }),
+        qty: () => onHand(sku.id, warehouse.id, loc.id),
+        fill: (delta: number) =>
+          controller.adjustStockQuantity({ ...base, delta, idempotencyKey: randomUUID() }, actor),
+      };
+    }
+
+    it('재고가 모자라 거절한 요청은 재고를 채운 뒤 다시 와도 반영하지 않는다', async () => {
+      const { body, qty, fill } = await world();
+      const dto = body(-3);
+      const first = await failureOf(controller.adjustStockQuantity(dto, actor));
+
+      expect(first).toBeInstanceOf(BadRequestException);
+      expect(first).toMatchObject({ message: '재고가 부족합니다. 해당 위치 ON_HAND 0 < 차감 요청 3' });
+      expect(await rejectedKeys([dto.idempotencyKey])).toEqual([{ key: dto.idempotencyKey, by: 'system:rejected' }]);
+
+      await fill(5);
+      await expectAbandoned(controller.adjustStockQuantity(dto, actor));
+      await expectAbandoned(controller.adjustStockQuantity(dto, actor));
+      expect(await qty()).toBe(5);
+
+      const left = await db
+        .select()
+        .from(wmsTables.inventoryIdempotencyRequests)
+        .where(eq(wmsTables.inventoryIdempotencyRequests.key, dto.idempotencyKey));
+
+      expect(left).toEqual([]);
+    });
+
+    it('재고가 바뀌어 거절한 요청은 수량이 맞게 된 뒤 다시 와도 반영하지 않는다', async () => {
+      const { body, qty, fill } = await world();
+      const dto = body(-2, 5);
+
+      await fill(4);
+
+      const first = await failureOf(controller.adjustStockQuantity(dto, actor));
+
+      if (!(first instanceof HttpException)) throw new Error('HttpException 이어야 한다');
+
+      expect(first.getStatus()).toBe(409);
+      expect(first.getResponse()).toMatchObject({ code: 'STOCK_QUANTITY_CHANGED' });
+
+      await fill(1);
+      await expectAbandoned(controller.adjustStockQuantity(dto, actor));
+      expect(await qty()).toBe(5);
+    });
+
+    it('같은 키 둘이 동시에 와서 거절되면 반영은 0번이다', async () => {
+      const { body, qty, fill } = await world();
+      const dto = body(-3);
+      const failures = await Promise.all([
+        failureOf(controller.adjustStockQuantity(dto, actor)),
+        failureOf(controller.adjustStockQuantity(dto, actor)),
+      ]);
+
+      expect(failures.filter((error) => error instanceof BadRequestException)).toHaveLength(1);
+      expect(failures.filter((error) => codeOf(error) === 'OPERATION_ABANDONED')).toHaveLength(1);
+
+      await fill(5);
+      await expectAbandoned(controller.adjustStockQuantity(dto, actor));
+      expect(await qty()).toBe(5);
+    });
+
+    it('거절되는 동안 기다리던 같은 키는 그 사이 재고가 차도 반영되지 않는다', async () => {
+      const { body, qty, fill } = await world();
+      const dto = body(-3);
+      const original = command.adjustDown.bind(command);
+      let entered!: () => void;
+      let release!: () => void;
+      const inside = new Promise<void>((resolve) => (entered = resolve));
+      const hold = new Promise<void>((resolve) => (release = resolve));
+      const spy = jest.spyOn(command, 'adjustDown').mockImplementationOnce(async (input, tx) => {
+        try {
+          return await original(input, tx);
+        } finally {
+          entered();
+          await hold;
+        }
+      });
+
+      try {
+        const first = failureOf(controller.adjustStockQuantity(dto, actor));
+
+        await inside;
+
+        const second = failureOf(controller.adjustStockQuantity(dto, actor));
+        const early = await Promise.race([
+          second.then(() => 'done'),
+          new Promise((resolve) => setTimeout(() => resolve('waiting'), 300)),
+        ]);
+
+        expect(early).toBe('waiting');
+
+        const filling = fill(5);
+
+        release();
+        expect(await first).toBeInstanceOf(BadRequestException);
+        expect(codeOf(await second)).toBe('OPERATION_ABANDONED');
+        await filling;
+        expect(await qty()).toBe(5);
+      } finally {
+        release();
+        spy.mockRestore();
+      }
+    });
+
+    it('반영된 키는 다시 와도 같은 eventId 이고 원장은 한 번만 바뀐다', async () => {
+      const { body, qty, fill } = await world();
+
+      await fill(5);
+
+      const dto = body(-5, 5);
+      const first = await controller.adjustStockQuantity(dto, actor);
+
+      expect(first.eventId).toEqual(expect.any(String));
+      await expect(controller.adjustStockQuantity(dto, actor)).resolves.toEqual(first);
+      expect(await qty()).toBe(0);
+      expect(await rejectedKeys([dto.idempotencyKey])).toEqual([]);
+    });
+  });
+
+  it('다른 작업으로 이미 반영된 키는 거절 기록이 덮지 않는다', async () => {
+    const { warehouse, sku, loc } = await seed();
+    const key = randomUUID();
+    const applied = () => idempotency.withIdempotency('inbound.simple.v2', key, { key }, async () => ({ ok: true }));
+
+    await applied();
+    await expect(
+      controller.adjustStockQuantity({
+        skuId: sku.id,
+        warehouseId: warehouse.id,
+        locationId: loc.id,
+        delta: -1,
+        reason: '출고',
+        idempotencyKey: key,
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    expect(await rejectedKeys([key])).toEqual([]);
+    await expect(applied()).resolves.toEqual({ ok: true });
+  });
+
+  it('부르는 쪽이 트랜잭션을 넘기면 거절을 기억하지 않는다', async () => {
+    const key = randomUUID();
+    const call = (handler: () => Promise<{ ok: boolean }>) =>
+      db.transaction((tx) =>
+        idempotency.withIdempotency('inbound.simple.v2', key, { key }, handler, tx, { rememberRejection: true }),
+      );
+
+    await expect(call(() => Promise.reject(new BadRequestException('거절')))).rejects.toThrow('거절');
+    expect(await rejectedKeys([key])).toEqual([]);
+    await expect(call(async () => ({ ok: true }))).resolves.toEqual({ ok: true });
+  });
+
+  it('켜지 않은 요청은 거절 뒤에도 같은 키로 성공한다', async () => {
+    const key = randomUUID();
+    const call = (handler: () => Promise<{ ok: boolean }>) =>
+      idempotency.withIdempotency('movement.move.v2', key, { key }, handler);
+
+    await expect(call(() => Promise.reject(new BadRequestException('거절')))).rejects.toThrow('거절');
+    expect(await rejectedKeys([key])).toEqual([]);
+    await expect(call(async () => ({ ok: true }))).resolves.toEqual({ ok: true });
+  });
+
+  const deadlock = Object.assign(new Error('deadlock detected'), { code: '40P01' });
+
+  it.each([
+    ['배정 잠금 다툼', new StockAllocationBusyError('lock-attempts')],
+    ['교착', new Error('Failed query', { cause: deadlock })],
+    ['감싼 교착', new BadRequestException('실패', { cause: new Error('Failed query', { cause: deadlock }) })],
+    ['Error 가 아닌 cause 의 교착', new BadRequestException('실패', { cause: { cause: { code: '40P01' } } })],
+    ['서버 오류', new Error('boom')],
+    ['5xx', new HttpException('잠시 뒤', 503)],
+    ['403', new ForbiddenException()],
+    ['401', new HttpException('로그인', 401)],
+    ['408', new HttpException('시간 초과', 408)],
+    ['429', new HttpException('너무 잦음', 429)],
+  ])('%s 은 기억하지 않아 같은 키로 성공할 수 있다', async (_name, error) => {
+    const keys = [randomUUID(), randomUUID()];
+    const requests = [
+      (handler: () => Promise<{ eventId: string }>) =>
+        idempotency.withIdempotency('inventory.adjust.v2', keys[0], {}, handler, undefined, {
+          rememberRejection: true,
+        }),
+      (handler: () => Promise<{ eventId: string }>) => idempotency.withStockEventKey(keys[1], handler),
+    ];
+
+    for (const request of requests) {
+      expect(await failureOf(request(() => Promise.reject(error)))).toBe(error);
+      await expect(request(async () => ({ eventId: 'e' }))).resolves.toEqual({ eventId: 'e' });
+    }
+
+    expect(await rejectedKeys(keys)).toEqual([]);
+  });
+
+  it.each([
+    ['404', new NotFoundException('없음')],
+    ['422', new HttpException('처리할 수 없음', 422)],
+  ])('%s 거절도 기억하고 원래 오류를 그대로 던진다', async (_name, error) => {
+    const key = randomUUID();
+    const request = () =>
+      idempotency.withIdempotency('inventory.adjust.v2', key, {}, () => Promise.reject(error), undefined, {
+        rememberRejection: true,
+      });
+
+    expect(await failureOf(request())).toBe(error);
+    await expectAbandoned(request());
+  });
+
+  it('다른 내용으로 키를 다시 쓴 거절은 기억하지 않는다', async () => {
+    const key = randomUUID();
+    const request = (body: unknown) =>
+      idempotency.withIdempotency('inventory.adjust.v2', key, body, async () => ({ ok: true }), undefined, {
+        rememberRejection: true,
+      });
+
+    await request({ a: 1 });
+    expect(codeOf(await failureOf(request({ a: 2 })))).toBe('OPERATION_PAYLOAD_MISMATCH');
+    expect(await rejectedKeys([key])).toEqual([]);
+    await expect(request({ a: 1 })).resolves.toEqual({ ok: true });
+  });
+
+  it('실사가 직접 부른 조정은 거절 뒤에도 같은 키로 반영된다', async () => {
+    const { warehouse, sku, loc } = await seed();
+    const at = { skuId: sku.id, warehouseId: warehouse.id, locationId: loc.id };
+    const input = { ...at, quantity: 2, idempotencyKey: `stocktaking:${randomUUID()}` };
+
+    await expect(command.adjustDown(input)).rejects.toBeInstanceOf(BadRequestException);
+    expect(await rejectedKeys([input.idempotencyKey])).toEqual([]);
+
+    await command.adjustUp({ ...at, quantity: 5 });
+    await command.adjustDown(input);
+    expect(await onHand(sku.id, warehouse.id, loc.id)).toBe(3);
+  });
+
+  it('정리 크론은 30일 지난 서버 거절만 지우고 관리자가 버린 키는 남긴다', async () => {
+    const [old, recent, manager] = [randomUUID(), randomUUID(), randomUUID()];
+    const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000);
+
+    class Rollback extends Error {}
+
+    // 크론은 만료 행을 모두 지우므로 다른 데이터가 남도록 되돌리는 트랜잭션 안에서 돌린다
+    await expect(
+      db.transaction(async (tx) => {
+        const keys = wmsTables.abandonedOperationKeys;
+
+        await tx.insert(keys).values([
+          { operationKey: old, abandonedBy: 'system:rejected', abandonedAt: daysAgo(31) },
+          { operationKey: recent, abandonedBy: 'system:rejected', abandonedAt: daysAgo(29) },
+          { operationKey: manager, abandonedBy: 'manager-1', abandonedAt: daysAgo(31) },
+        ]);
+
+        const run = jest.spyOn(dbService, 'run').mockImplementation((fn) => fn(tx));
+
+        try {
+          await idempotency.purgeExpired();
+        } finally {
+          run.mockRestore();
+        }
+
+        const left = await tx
+          .select({ key: keys.operationKey })
+          .from(keys)
+          .where(inArray(keys.operationKey, [old, recent, manager]));
+
+        expect(left.map(({ key }) => key).sort()).toEqual([recent, manager].sort());
+
+        throw new Rollback();
+      }),
+    ).rejects.toBeInstanceOf(Rollback);
+    expect(await rejectedKeys([old, recent, manager])).toEqual([]);
   });
 });

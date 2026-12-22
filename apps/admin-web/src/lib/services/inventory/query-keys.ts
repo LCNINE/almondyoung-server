@@ -5,6 +5,7 @@ import type {
   StockSummaryQuery,
   StockSummaryByGroupQuery,
   StockHistoryQuery,
+  StockEventsQuery,
   StocktakingSessionQuery,
   SupplierFiltersDto,
   HolderFiltersDto,
@@ -22,6 +23,7 @@ export const inventoryQueryKeys = {
   stocks: ['stocks'] as const,
   stockSummary: (query?: StockSummaryQuery) =>
     ['stocks', 'summary', query] as const,
+  stockSummarySuppliers: ['stocks', 'summary', 'suppliers'] as const,
   stockSummaryByGroup: (query?: StockSummaryByGroupQuery) =>
     ['stocks', 'summary', 'by-group', query] as const,
   unshippedOrders: (skuId: string, warehouseId: string) =>
@@ -38,6 +40,8 @@ export const inventoryQueryKeys = {
     ['stocks', 'sku', sku, 'warehouse', warehouseId] as const,
   stockHistory: (query: StockHistoryQuery) =>
     ['stocks', 'history', query] as const,
+  stockEvents: (query: StockEventsQuery) =>
+    ['stocks', 'events', query] as const,
   stockValuationSummary: ['stocks', 'valuation', 'summary'] as const,
   stockValuationProducts: (query?: unknown) =>
     ['stocks', 'valuation', 'products', query] as const,
@@ -187,7 +191,8 @@ export const inventoryQueryKeys = {
   purchaseOrders: (filters?: PurchaseOrderListFilters) =>
     ['purchase-orders', filters] as const,
   purchaseOrder: (id: string) => ['purchase-orders', id] as const,
-  purchaseOrderInspections: (id: string) => ['purchase-orders', id, 'inspections'] as const,
+  purchaseOrderInspections: (id: string) =>
+    ['purchase-orders', id, 'inspections'] as const,
   purchaseOrderCart: () => ['purchase-orders', 'cart'] as const,
 
   // 보충 제안(replenishment) 관련

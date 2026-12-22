@@ -2,8 +2,12 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useApiClient } from '../../core/data/ApiClientProvider';
 import type {
   ForceSimpleOutboundInput,
+  ResetSimpleOutboundInput,
   SimpleOutboundScanInput,
   SimpleOutboundState,
+  StationWaybillCommand,
+  StationWaybillInput,
+  StationWaybillResult,
 } from './types';
 
 /**
@@ -65,6 +69,46 @@ export function useForceSimpleOutbound() {
       // 스테이션 상태바의 배치 진행과 보충 대기도 출고로 바뀐다
       void qc.invalidateQueries({ queryKey: ['batch-work-items'] });
       void qc.invalidateQueries({ queryKey: ['outbound-refills'] });
+    },
+  });
+}
+
+/** POST /shipments/:id/simple-outbound-resets — 이 상자에 찍은 상품을 전부 제자리로 되돌린다. */
+export function useResetSimpleOutbound() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ shipmentId, idempotencyKey }: ResetSimpleOutboundInput) =>
+      api.request<SimpleOutboundState>({
+        method: 'POST',
+        path: `/shipments/${shipmentId}/simple-outbound-resets`,
+        idempotencyKey,
+      }),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ['outbound-batches'] });
+      void qc.invalidateQueries({ queryKey: ['batch-work-items'] });
+    },
+  });
+}
+
+export function useStationWaybillCommand(command: StationWaybillCommand) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      trackingNo,
+      warehouseId,
+      idempotencyKey,
+    }: StationWaybillInput) =>
+      api.request<StationWaybillResult>({
+        method: 'POST',
+        path: `/shipments/by-waybill/${command}`,
+        body: { trackingNo, warehouseId },
+        idempotencyKey,
+      }),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ['outbound-batches'] });
+      void qc.invalidateQueries({ queryKey: ['batch-work-items'] });
     },
   });
 }

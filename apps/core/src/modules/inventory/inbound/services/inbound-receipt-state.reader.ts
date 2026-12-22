@@ -38,6 +38,7 @@ export interface ReceiptFactsRow extends Omit<
   inboundShipmentBoxId: string | null;
   inboundShipmentBoxLabel: string | null;
   memo: string | null;
+  groupName: string | null;
   createdAt: Date | string;
   updatedAt: Date | string;
 }
@@ -77,7 +78,7 @@ export function receiptFactsCtes(where: SQL, page: SQL = sql``): SQL {
     ), facts AS (
       SELECT irl.id AS "lineId", irl.receipt_id AS "receiptId", irl.warehouse_id AS "warehouseId",
         irl.source, irl.receipt_status AS "receiptStatus", irl.sku_id AS "skuId",
-        sku.code AS "skuCode", sku.name AS "skuName", irl.origin_location_id AS "originLocationId",
+        sku.code AS "skuCode", sku.name AS "skuName", grp.name AS "groupName", irl.origin_location_id AS "originLocationId",
         origin.code AS "originLocationCode", irl.quantity,
         irl.putaway_from_origin_qty AS "putawayFromOriginQty", irl.canceled_qty AS "canceledQty",
         irl.returned_qty AS "returnedQty", ${inboundPendingQuantitySql} AS "pendingQty",
@@ -91,6 +92,7 @@ export function receiptFactsCtes(where: SQL, page: SQL = sql``): SQL {
         isb.id AS "inboundShipmentBoxId", isb.label AS "inboundShipmentBoxLabel", irl.memo, irl.created_at AS "createdAt", irl.updated_at AS "updatedAt"
       FROM selected irl
       JOIN skus sku ON sku.id = irl.sku_id
+      LEFT JOIN sku_groups grp ON grp.id = sku.group_id
       LEFT JOIN locations origin ON origin.id = irl.origin_location_id
       LEFT JOIN stock_events event ON event.id = irl.event_id AND event.transition_type = 'RECEIVE'
       LEFT JOIN stock_ledgers sl ON sl.sku_id = irl.sku_id AND sl.warehouse_id = irl.warehouse_id

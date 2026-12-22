@@ -993,9 +993,7 @@ function Inspection({
           }
           sentence={
             <>
-              <WorkSentence note="하던 상자의 검수 수량은 유지돼요.">
-                송장을 찍으세요
-              </WorkSentence>
+              <WorkSentence>송장을 찍으세요</WorkSentence>
               <AlertLine alert={alert} />
             </>
           }

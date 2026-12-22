@@ -15,6 +15,7 @@ export function invalidateInventory(client: QueryClient) {
     'stocktaking-session',
     'stocktaking-variances',
     'stocktaking-sessions',
+    'stock-events',
   ];
   void Promise.allSettled(
     roots.map((key) => client.invalidateQueries({ queryKey: [key] }))

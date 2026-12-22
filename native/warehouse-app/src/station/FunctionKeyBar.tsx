@@ -48,7 +48,7 @@ export function FunctionKeyBar() {
     );
   }
 
-  if (items.length === 0 && hints.length === 0) return null;
+  if (items.length === 0) return null;
 
   const escape = items.find((action) => action.key === 'Escape');
   const button = (action: (typeof items)[number]) => (
@@ -74,7 +74,7 @@ export function FunctionKeyBar() {
     <div
       role="toolbar"
       aria-label="기능키"
-      className="flex shrink-0 items-center gap-2 border-t border-[#e4e4e7] bg-white px-[26px] py-3 print:hidden"
+      className="flex shrink-0 items-center gap-2 border-t border-[#e4e4e7] bg-white px-6 py-3 print:hidden"
     >
       {items.filter((action) => action !== escape).map(button)}
       {hints.length > 0 && (

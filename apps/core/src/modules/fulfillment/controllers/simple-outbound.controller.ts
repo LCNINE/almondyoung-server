@@ -5,6 +5,7 @@ import {
   Controller,
   Get,
   Headers,
+  HttpCode,
   Param,
   ParseUUIDPipe,
   Post,
@@ -18,12 +19,14 @@ import { PermissionCheckpoints, User, RequirePermission, RequireAnyPermission } 
 import { ForceSimpleOutboundDto, SimpleOutboundScanDto, SimpleOutboundStateDto } from '../dto/simple-outbound.dto';
 import { ShipmentWaybillReader, ShipmentByWaybillResult } from '../reader/shipment-waybill.reader';
 import { SimpleOutboundService } from '../services/simple-outbound.service';
+import { StationWaybillCommandsService } from '../services/station-waybill-commands.service';
+import { StationWaybillCommandDto, StationWaybillCommandResultDto } from '../dto/station-waybill-command.dto';
 import { RecordsOutboundRejection } from '../scan-rejections/outbound-rejection.interceptor';
 
 type AuthenticatedUser = { id?: string; userId?: string; sub?: string; roles?: string[] } | undefined;
 
 /**
- * 단순출고 진입점 3종 — 운송장번호 조회, 스캔(피킹+검수+자동출고), 강제완료.
+ * 단순출고 진입점 4종 — 운송장번호 조회, 스캔(피킹+검수+자동출고), 강제완료, 스캔목록 삭제.
  * 라우트 순서 주의: `by-waybill` 이 `ShipmentController` 의 `:id` 라우트에 가려지지
  * 않도록 이 컨트롤러가 `fulfillment.module.ts` 의 `controllers` 배열에서
  * `ShipmentController` 보다 먼저 등록돼야 한다.
@@ -35,6 +38,7 @@ export class SimpleOutboundController {
     private readonly simpleOutbound: SimpleOutboundService,
     private readonly waybills: ShipmentWaybillReader,
     private readonly checkpoints: PermissionCheckpoints,
+    private readonly stationCommands: StationWaybillCommandsService,
   ) {}
 
   @RequirePermission('fulfillment.shipment.read')
@@ -48,6 +52,32 @@ export class SimpleOutboundController {
     return warehouseId === undefined
       ? this.waybills.byTrackingNo(trackingNo)
       : this.waybills.byTrackingNo(trackingNo, warehouseId);
+  }
+
+  @RequirePermission('fulfillment.waybill.station_void')
+  @Post('by-waybill/void')
+  @HttpCode(200)
+  @ApiHeader({ name: 'Idempotency-Key', required: true })
+  @ApiOperation({ summary: '발송 화면 송장삭제 — 송장번호만으로 송장을 무효화' })
+  async voidByWaybill(
+    @Body() dto: StationWaybillCommandDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @User() user: AuthenticatedUser,
+  ): Promise<StationWaybillCommandResultDto> {
+    return this.stationCommands.void(dto, this.idempotencyKey(idempotencyKey), this.actor(user));
+  }
+
+  @RequirePermission('fulfillment.dispatch.station_recall')
+  @Post('by-waybill/recall')
+  @HttpCode(200)
+  @ApiHeader({ name: 'Idempotency-Key', required: true })
+  @ApiOperation({ summary: '발송 화면 발송취소 — 송장번호만으로 발송 회수' })
+  async recallByWaybill(
+    @Body() dto: StationWaybillCommandDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @User() user: AuthenticatedUser,
+  ): Promise<StationWaybillCommandResultDto> {
+    return this.stationCommands.recall(dto, this.idempotencyKey(idempotencyKey), this.actor(user));
   }
 
   @RequirePermission('fulfillment.warehouse.operate')
@@ -97,6 +127,23 @@ export class SimpleOutboundController {
         actor: this.actor(user),
         idempotencyKey: this.idempotencyKey(idempotencyKey),
         authorization,
+      }),
+    );
+  }
+
+  @RequirePermission('fulfillment.warehouse.operate')
+  @Post(':shipmentId/simple-outbound-resets')
+  @ApiHeader({ name: 'Idempotency-Key', required: true })
+  @ApiOperation({ summary: '단순출고 스캔목록 삭제 — 이 상자에 찍은 상품을 전부 제자리로 되돌린다' })
+  async reset(
+    @Param('shipmentId') shipmentId: string,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @User() user: AuthenticatedUser,
+  ): Promise<SimpleOutboundStateDto> {
+    return unwrapPreparedOutbound(
+      await this.simpleOutbound.reset(shipmentId, {
+        actor: this.actor(user),
+        idempotencyKey: this.idempotencyKey(idempotencyKey),
       }),
     );
   }

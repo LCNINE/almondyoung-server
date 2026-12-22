@@ -15,8 +15,11 @@ import type {
   StockQuery,
   StockSummaryQuery,
   StockHistoryQuery,
+  StockEventsQuery,
+  StockEventsResponseDto,
   StockSummaryByGroupQuery,
   StockSummaryByGroupResponseDto,
+  StockSummarySuppliersResponseDto,
   UnshippedOrdersResponseDto,
 } from '../../../types/dto/inventory';
 
@@ -56,6 +59,15 @@ export const stocksClient = {
     return response.data;
   },
 
+  getStockSummarySuppliers:
+    async (): Promise<StockSummarySuppliersResponseDto> => {
+      const response = await client.get(
+        `${ALMONDYOUNG_API_BASE_URL}/inventory/stocks/summary/suppliers`
+      );
+
+      return response.data;
+    },
+
   getUnshippedOrders: async (
     skuId: string,
     warehouseId: string
@@ -86,13 +98,28 @@ export const stocksClient = {
   },
 
   adjustStock: async (data: AdjustStockDto): Promise<void> => {
-    await client.post(`${ALMONDYOUNG_API_BASE_URL}/inventory/stocks/adjust`, data);
+    await client.post(
+      `${ALMONDYOUNG_API_BASE_URL}/inventory/stocks/adjust`,
+      data
+    );
   },
 
-  getStockHistory: async (query: StockHistoryQuery): Promise<StockHistoryDto[]> => {
+  getStockHistory: async (
+    query: StockHistoryQuery
+  ): Promise<StockHistoryDto[]> => {
     const response = await client.get(
       `${ALMONDYOUNG_API_BASE_URL}/inventory/stocks/history?${buildQueryString(query as unknown as Record<string, unknown>)}`
     );
+    return response.data;
+  },
+
+  getStockEvents: async (
+    query: StockEventsQuery
+  ): Promise<StockEventsResponseDto> => {
+    const response = await client.get(
+      `${ALMONDYOUNG_API_BASE_URL}/inventory/stocks/events?${buildQueryString({ ...query })}`
+    );
+
     return response.data;
   },
 

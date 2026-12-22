@@ -2,13 +2,14 @@
 'use client';
 
 import { useRef } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient, type NetworkMode } from '@tanstack/react-query';
 import { inventoryQueryKeys } from './query-keys';
 import {
   inboundOperationInvalidationKeys,
   lineExecutionInvalidationKeys,
 } from './line-execution-invalidation';
 import { isCustomError } from '../../api/customError';
+import { isSkuGroupMemberMoved } from './sku-group-errors';
 import { stocksClient } from '../../api/domains/inventory/stocks.client';
 import { skusClient } from '../../api/domains/inventory/skus.client';
 import { skuGroupsClient } from '../../api/domains/inventory/sku-groups.client';
@@ -23,7 +24,7 @@ import { purchaseOrdersClient } from '../../api/domains/inventory/purchase-order
 import { inboundClient } from '../../api/domains/inventory/inbound.client';
 import { movementClient } from '../../api/domains/inventory/movement.client';
 import { warehouseTransfersClient } from '../../api/domains/inventory/warehouse-transfers.client';
-import { replenishmentClient } from '../../api/domains/inventory/replenishment.client';
+import { replenishmentClient, SKU_OVERRIDES_MAX_LIMIT } from '../../api/domains/inventory/replenishment.client';
 import { labelsClient, type LocationLabelsRequest, type SkuLabelsRequest } from '../../api/domains/inventory/labels.client';
 import type {
   AdjustStockDto,
@@ -94,9 +95,11 @@ function useIdempotentMutation<TVars, TData>(opts: {
   mutationFn: (vars: TVars, idempotencyKey: string) => Promise<TData>;
   onSuccess?: (data: TData, vars: TVars) => void;
   onSettled?: (data: TData | undefined, error: Error | null, vars: TVars) => void;
+  networkMode?: NetworkMode;
 }) {
   const keyRef = useRef<string>(crypto.randomUUID());
   return useMutation({
+    ...(opts.networkMode && { networkMode: opts.networkMode }),
     mutationFn: (vars: TVars) => opts.mutationFn(vars, keyRef.current),
     onSuccess: (data, vars) => {
       keyRef.current = crypto.randomUUID();
@@ -111,11 +114,19 @@ function useIdempotentMutation<TVars, TData>(opts: {
   });
 }
 
-export const useAdjustStock = () => {
+type StockWriteOptions = {
+  networkMode?: NetworkMode;
+  refreshStocks?: false;
+};
+
+export const useAdjustStock = ({ networkMode, refreshStocks }: StockWriteOptions = {}) => {
   const queryClient = useQueryClient();
   return useMutation({
+    ...(networkMode && { networkMode }),
     mutationFn: (data: AdjustStockDto) => stocksClient.adjustStock(data),
     onSuccess: () => {
+      if (refreshStocks === false) return;
+
       queryClient.invalidateQueries({ queryKey: inventoryQueryKeys.stocks });
       queryClient.invalidateQueries({ queryKey: ['stocks', 'summary'] });
     },
@@ -123,11 +134,14 @@ export const useAdjustStock = () => {
 };
 useAdjustStock.permission = ['inventory.stock.adjust'] as const satisfies PermissionRequirement;
 
-export const useCancelStockEvent = () => {
+export const useCancelStockEvent = ({ networkMode, refreshStocks }: StockWriteOptions = {}) => {
   const queryClient = useQueryClient();
   return useMutation({
+    ...(networkMode && { networkMode }),
     mutationFn: (eventId: string) => stocksClient.cancelStockEvent(eventId),
     onSuccess: () => {
+      if (refreshStocks === false) return;
+
       queryClient.invalidateQueries({ queryKey: inventoryQueryKeys.stocks });
       queryClient.invalidateQueries({ queryKey: ['stocks', 'summary'] });
       queryClient.invalidateQueries({ queryKey: ['stocks', 'history'] });
@@ -147,9 +161,10 @@ export const useCreateSku = () => {
 };
 useCreateSku.permission = ['inventory.master.write'] as const satisfies PermissionRequirement;
 
-export const useUpdateSku = () => {
+export const useUpdateSku = (options?: { networkMode?: NetworkMode }) => {
   const queryClient = useQueryClient();
   return useMutation({
+    ...options,
     mutationFn: ({ id, data }: { id: string; data: UpdateSkuDto }) =>
       skusClient.updateSku(id, data),
     onSuccess: (_, { id }) => {
@@ -160,9 +175,10 @@ export const useUpdateSku = () => {
 };
 useUpdateSku.permission = ['inventory.master.write'] as const satisfies PermissionRequirement;
 
-export const useDeleteSku = () => {
+export const useDeleteSku = (options?: { networkMode?: NetworkMode }) => {
   const queryClient = useQueryClient();
   return useMutation({
+    ...options,
     mutationFn: (id: string) => skusClient.deleteSku(id),
     onSuccess: (_, id) => {
       queryClient.invalidateQueries({ queryKey: inventoryQueryKeys.skusRoot });
@@ -172,9 +188,10 @@ export const useDeleteSku = () => {
 };
 useDeleteSku.permission = ['inventory.master.write'] as const satisfies PermissionRequirement;
 
-export const useAddBarcode = () => {
+export const useAddBarcode = (options?: { networkMode?: NetworkMode }) => {
   const queryClient = useQueryClient();
   return useMutation({
+    ...options,
     mutationFn: ({ skuId, data }: { skuId: string; data: AddBarcodeDto }) =>
       skusClient.addBarcode(skuId, data),
     onSuccess: (_, { skuId }) => {
@@ -184,9 +201,10 @@ export const useAddBarcode = () => {
 };
 useAddBarcode.permission = ['inventory.master.write'] as const satisfies PermissionRequirement;
 
-export const useRemoveBarcode = () => {
+export const useRemoveBarcode = (options?: { networkMode?: NetworkMode }) => {
   const queryClient = useQueryClient();
   return useMutation({
+    ...options,
     mutationFn: ({ skuId, barcodeId }: { skuId: string; barcodeId: string }) =>
       skusClient.removeBarcode(skuId, barcodeId),
     onSuccess: (_, { skuId }) => {
@@ -480,6 +498,19 @@ export const useDeleteSkuGroup = () => {
 };
 useDeleteSkuGroup.permission = ['inventory.master.write'] as const satisfies PermissionRequirement;
 
+export const useDeleteEmptySkuGroup = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    networkMode: 'always',
+    mutationFn: (id: string) => skuGroupsClient.deleteEmptySkuGroup(id),
+    onSuccess: (_, id) => {
+      queryClient.removeQueries({ queryKey: inventoryQueryKeys.skuGroup(id) });
+    },
+  });
+};
+useDeleteEmptySkuGroup.permission = ['inventory.master.write'] as const satisfies PermissionRequirement;
+
 export const useAddSkuToGroup = () => {
   const queryClient = useQueryClient();
   return useMutation({
@@ -510,13 +541,20 @@ useBulkAddSkusToGroup.permission = ['inventory.master.write'] as const satisfies
 
 export const useRemoveSkuFromGroup = () => {
   const queryClient = useQueryClient();
+  const refresh = (groupId: string) => {
+    queryClient.invalidateQueries({ queryKey: inventoryQueryKeys.skuGroups });
+    queryClient.invalidateQueries({ queryKey: inventoryQueryKeys.skuGroupMembers(groupId) });
+    queryClient.invalidateQueries({ queryKey: inventoryQueryKeys.skusRoot });
+  };
+
   return useMutation({
     mutationFn: ({ skuId, groupId }: { skuId: string; groupId: string }) =>
-      skuGroupsClient.removeSkuFromGroup(skuId),
-    onSuccess: (_, { groupId }) => {
-      queryClient.invalidateQueries({ queryKey: inventoryQueryKeys.skuGroups });
-      queryClient.invalidateQueries({ queryKey: inventoryQueryKeys.skuGroupMembers(groupId) });
-      queryClient.invalidateQueries({ queryKey: inventoryQueryKeys.skusRoot });
+      skuGroupsClient.removeSkuFromGroup(skuId, groupId),
+    onSuccess: (_, { groupId }) => refresh(groupId),
+    onError: (error, { groupId }) => {
+      if (isSkuGroupMemberMoved(error)) {
+        refresh(groupId);
+      }
     },
   });
 };
@@ -743,6 +781,9 @@ export const useCancelPurchaseOrderReceiptLine = () => {
   return useIdempotentMutation({
     mutationFn: (data: CancelPurchaseOrderReceiptLineRequest, idempotencyKey) =>
       purchaseOrdersClient.cancelReceiptLine({ ...data, idempotencyKey }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: inventoryQueryKeys.stocks });
+    },
     onSettled: (_res, _err, { receiptLineId }) => {
       for (const queryKey of lineExecutionInvalidationKeys(receiptLineId)) queryClient.invalidateQueries({ queryKey });
     },
@@ -834,10 +875,12 @@ export const useClearCart = () => {
 useClearCart.permission = ['inventory.master.write'] as const satisfies PermissionRequirement;
 
 // 입고 관련 뮤테이션
-export const useSimpleInbound = () => {
+export const useSimpleInbound = (options?: { networkMode?: NetworkMode }) => {
   const queryClient = useQueryClient();
   return useIdempotentMutation({
-    mutationFn: (data: SimpleInboundDto, idempotencyKey) => inboundClient.simple({ ...data, idempotencyKey }),
+    ...options,
+    mutationFn: ({ idempotencyKey: ownKey, ...data }: SimpleInboundDto & { idempotencyKey?: string }, idempotencyKey) =>
+      inboundClient.simple({ ...data, idempotencyKey: ownKey ?? idempotencyKey }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: inventoryQueryKeys.inbounds });
     },
@@ -902,6 +945,8 @@ export const useCancelInbound = () => {
     mutationFn: (data: CancelInboundDto, idempotencyKey) => inboundClient.cancel({ ...data, idempotencyKey }),
     onSuccess: () => {
       for (const queryKey of inboundOperationInvalidationKeys()) queryClient.invalidateQueries({ queryKey });
+
+      queryClient.invalidateQueries({ queryKey: inventoryQueryKeys.stocks });
     },
   });
 };
@@ -921,10 +966,12 @@ useUpdateInboundLineMemo.permission = ['inventory.stock.operate'] as const satis
 
 // ===== 즉시 이동(Movement) =====
 
-export const useMoveImmediately = () => {
+export const useMoveImmediately = (options?: { networkMode?: NetworkMode }) => {
   const queryClient = useQueryClient();
   return useIdempotentMutation({
-    mutationFn: (data: MoveBatchRequestDto, idempotencyKey) => movementClient.moveImmediately({ ...data, idempotencyKey }),
+    ...options,
+    mutationFn: ({ idempotencyKey: ownKey, ...data }: MoveBatchRequestDto & { idempotencyKey?: string }, idempotencyKey) =>
+      movementClient.moveImmediately({ ...data, idempotencyKey: ownKey ?? idempotencyKey }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['inventory', 'movement', 'history'] });
     },
@@ -1005,6 +1052,52 @@ export const useUpsertSkuOverride = () => {
   });
 };
 useUpsertSkuOverride.permission = ['inventory.master.write'] as const satisfies PermissionRequirement;
+
+export const useSetSafetyStock = ({ refreshStocks }: Pick<StockWriteOptions, 'refreshStocks'> = {}) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    networkMode: 'always',
+    mutationFn: async ({
+      skuId,
+      skuCode,
+      safetyStock,
+      beforeWrite,
+    }: {
+      skuId: string;
+      skuCode: string;
+      safetyStock: number;
+      beforeWrite?: () => void;
+    }) => {
+      const { items } = await replenishmentClient.rules.getSkuOverrides(skuCode);
+      const now = items.find((item) => item.skuId === skuId);
+
+      if (!now && items.length >= SKU_OVERRIDES_MAX_LIMIT) {
+        throw new Error('안정재고 설정을 찾지 못했어요. 관리자에게 문의해 주세요');
+      }
+
+      beforeWrite?.();
+
+      return replenishmentClient.rules.putSkuOverride(skuId, {
+        mode: now?.mode ?? 'auto',
+        excludedUntil: now?.excludedUntil ?? null,
+        alpha: now?.alpha ?? null,
+        memo: now?.memo ?? null,
+        safetyStock,
+      });
+    },
+    onSuccess: () => {
+      if (refreshStocks !== false) {
+        void queryClient.invalidateQueries({ queryKey: inventoryQueryKeys.stocks });
+      }
+
+      return invalidateReplenishmentRules(queryClient);
+    },
+  });
+};
+useSetSafetyStock.permission = {
+  allOf: [['inventory.master.read'], ['inventory.master.write']],
+} as const satisfies PermissionRequirement;
 
 export const useDeleteSkuOverride = () => {
   const queryClient = useQueryClient();

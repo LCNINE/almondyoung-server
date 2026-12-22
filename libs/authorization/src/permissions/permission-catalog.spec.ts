@@ -89,6 +89,7 @@ describe('permission catalog', () => {
   it('registers the keys that the route table needs with today-equivalent grants', () => {
     const expected: Record<string, readonly string[]> = {
       'inventory.master.read': ['admin', 'intern', 'logistics_manager'],
+      'inventory.cost.read': ['admin', 'logistics_manager'],
       'fulfillment.order.write': ['admin'],
       'marketing.display.read': ['admin', 'intern'],
       'marketing.interior.read': ['admin', 'intern'],
@@ -114,7 +115,7 @@ describe('permission catalog', () => {
       Object.keys(expected).map((key) => [key, findPermission(key)?.grantOnFirstRegistration ?? null]),
     );
     expect(actual).toEqual(expected);
-    expect(PERMISSION_CATALOG).toHaveLength(138);
+    expect(PERMISSION_CATALOG).toHaveLength(141);
   });
 
   it('starts hold reason access with no role grant and requires order read', () => {

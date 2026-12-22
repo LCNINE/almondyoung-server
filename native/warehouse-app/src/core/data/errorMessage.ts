@@ -17,9 +17,9 @@ export type ErrorContext =
   // 되돌림 적치 화면 — 'returns' 와 같되 이 화면에만 맞는 문구를 덧씌운다.
   | 'return-putaway';
 
-/** 관리자가 «기기 확인할 일»에서 버린 작업 — 서버가 그 요청을 다시 받지 않는다 */
+/** 관리자가 버렸거나 서버가 이미 거절한 작업. 서버가 그 요청을 다시 받지 않는다 */
 export const OPERATION_ABANDONED_MESSAGE =
-  '관리자가 이 작업을 버렸어요. 반영되지 않았으니 필요하면 새로 해 주세요.';
+  '이 작업은 반영되지 않았어요. 필요하면 새로 해 주세요.';
 
 export const STOCK_ADJUST_PERMISSION_MESSAGE =
   '재고 조정 권한이 없어요. 관리자에게 요청해 주세요.';
@@ -133,6 +133,9 @@ const SAVE_POINT_OUTBOUND_MESSAGES: Record<string, string> = {
 };
 
 const OUTBOUND_CONFLICT_MESSAGES: Record<string, string> = {
+  STATION_WAYBILL_NOT_DISPATCHED: '발송되지 않은 송장이에요',
+  STATION_WAYBILL_ALREADY_DISPATCHED:
+    '이미 발송된 송장이에요. 발송취소를 쓰세요',
   SHIPMENT_HANDED_OVER_TO_SELLMATE: SHIPMENT_HANDED_OVER_TO_SELLMATE_MESSAGE,
   LOCATION_OUTBOUND_FORCE_PERMISSION_UNAVAILABLE:
     '강제출고 권한을 확인하지 못했어요. 연결과 로그인을 확인해 주세요.',
@@ -157,6 +160,9 @@ const OUTBOUND_CONFLICT_MESSAGES: Record<string, string> = {
   SIMPLE_OUTBOUND_WORK_ITEM_MISSING:
     '이 송장은 오늘 배치에 없어요 — 관리자에게 문의해 주세요',
   SIMPLE_OUTBOUND_CLAIMED_BY_OTHER: '다른 작업자가 이 상자를 작업 중이에요',
+  SIMPLE_OUTBOUND_ALREADY_SHIPPED: '이미 출고된 상자예요',
+  SIMPLE_OUTBOUND_RESET_NOT_ALLOWED:
+    '이 상자는 지금 스캔목록을 지울 수 없어요. 관리자에게 문의해 주세요.',
   WORKER_ACTIVE_CLAIM_EXISTS:
     '다른 상자를 아직 작업 중이에요. 그 상자를 마치거나 내려놓은 뒤 다시 찍어 주세요.',
   SIMPLE_OUTBOUND_METHOD_UNSUPPORTED:

@@ -1,7 +1,19 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Put, Query } from '@nestjs/common';
-import { Type } from 'class-transformer';
-import { IsInt, IsOptional, Min } from 'class-validator';
-import { ApiOperation, ApiParam, ApiProperty, ApiResponse, ApiTags } from '@nestjs/swagger';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Put,
+  Query,
+} from '@nestjs/common';
+import { Transform, Type } from 'class-transformer';
+import { IsBoolean, IsInt, IsOptional, Min } from 'class-validator';
+import { ApiOperation, ApiParam, ApiProperty, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { RequirePermission } from '@app/authorization';
 import { SkuGroupService } from '../services/sku-group.service';
 import { CreateSkuGroupDto, UpdateSkuGroupDto } from '../dto/create-sku-group.dto';
@@ -22,6 +34,18 @@ class UngroupedQueryDto {
   @IsInt()
   @Min(0)
   offset?: number = 0;
+}
+
+class RemoveSkuGroupQueryDto {
+  @ApiProperty({
+    description: '켜면 지우지 않은 옵션이 남아 있는 그룹은 지우지 않고 409 SKU_GROUP_NOT_EMPTY 를 돌려준다',
+    required: false,
+    default: false,
+  })
+  @IsOptional()
+  @Transform(({ value }) => value === true || value === 'true')
+  @IsBoolean()
+  requireEmpty?: boolean;
 }
 
 @ApiTags('SKU Groups')
@@ -90,9 +114,10 @@ export class SkuGroupController {
   @ApiParam({ name: 'id', description: 'Group ID' })
   @ApiResponse({ status: 204, description: '그룹이 삭제되었습니다. 멤버 SKU들은 그룹에서 해제됩니다.' })
   @ApiResponse({ status: 404, description: '그룹을 찾을 수 없습니다.' })
+  @ApiResponse({ status: 409, description: 'requireEmpty 를 켰는데 지우지 않은 옵션이 남아 있습니다.' })
   @ApiResponse({ status: 403, description: '재고 마스터데이터 관리 권한이 없습니다.' })
-  async remove(@Param('id') groupId: string): Promise<void> {
-    return this.skuGroupService.remove(groupId);
+  async remove(@Param('id') groupId: string, @Query() query: RemoveSkuGroupQueryDto): Promise<void> {
+    return this.skuGroupService.remove(groupId, { requireEmpty: query.requireEmpty ?? false });
   }
 
   @RequirePermission('inventory.stock.read')
@@ -132,10 +157,19 @@ export class SkuGroupController {
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'SKU를 그룹에서 제거' })
   @ApiParam({ name: 'skuId', description: 'SKU ID to remove from group' })
+  @ApiQuery({
+    name: 'groupId',
+    required: false,
+    description: '주면 SKU 가 지금 이 그룹에 있을 때만 빼고, 아니면 409 SKU_GROUP_MEMBER_MOVED 를 돌려준다',
+  })
   @ApiResponse({ status: 204, description: 'SKU가 그룹에서 제거되었습니다.' })
   @ApiResponse({ status: 404, description: 'SKU를 찾을 수 없습니다.' })
+  @ApiResponse({ status: 409, description: 'SKU가 이미 다른 그룹으로 옮겨졌습니다.' })
   @ApiResponse({ status: 403, description: '재고 마스터데이터 관리 권한이 없습니다.' })
-  async removeSku(@Param('skuId') skuId: string): Promise<void> {
-    await this.skuGroupService.removeSku(skuId);
+  async removeSku(
+    @Param('skuId') skuId: string,
+    @Query('groupId', new ParseUUIDPipe({ optional: true })) groupId?: string,
+  ): Promise<void> {
+    await this.skuGroupService.removeSku(skuId, { groupId });
   }
 }

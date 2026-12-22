@@ -35,12 +35,11 @@ export interface SkuTotalStockDto {
 }
 
 export interface StockDetailDto {
-  id: string;
-  realQuantity: number;
-  reservedQuantity: number;
-  availableQuantity: number;
-  location: Record<string, any>;
-  expiryDate: string;
+  locationId: string;
+  locationCode: string | null;
+  locationName: string | null;
+  stockState: string;
+  quantity: number;
 }
 
 export interface SkuWarehouseStockDto {
@@ -55,7 +54,7 @@ export interface SkuWarehouseStockDto {
     inboundPendingQuantity: number;
     outboundPendingQuantity: number;
     lastUpdated: string;
-  };
+  } | null;
   details: StockDetailDto[];
 }
 
@@ -357,6 +356,7 @@ export interface LocationFiltersDto {
   columnName?: string;
   rackNumber?: number;
   isActive?: boolean;
+  isSystem?: boolean;
   search?: string;
   page?: number;
   limit?: number;
@@ -439,7 +439,9 @@ export interface VerifyBarcodeRequest {
 export interface InboundReceiptsQuery {
   skuId?: string;
   warehouseId?: string;
+  receiptId?: string;
   method?: InboundMethod;
+  status?: 'posted' | 'voided' | 'all';
   startDate?: string;
   endDate?: string;
   limit?: number;
@@ -479,6 +481,17 @@ export interface InboundReceiptLineDto {
   canceledQty: number;
   putawayFromOriginQty: number;
   source: 'direct' | 'purchase_order' | 'inbound_shipment';
+  skuName?: string;
+  groupName?: string | null;
+  canCancel?: boolean;
+  cancelBlockReason?:
+    | 'ALREADY_CANCELED'
+    | 'NOT_TODAY'
+    | 'PUTAWAY_EXISTS'
+    | 'RETURN_EXISTS'
+    | 'INSUFFICIENT_ORIGIN_STOCK'
+    | 'MISSING_ORIGIN_OR_EVENT'
+    | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -667,6 +680,8 @@ export interface AdjustStockDto {
   locationId?: string;
   delta: number; // 변경할 수량(양수=가산, 음수=감산)
   reason: string;
+  expectedQuantity?: number;
+  idempotencyKey?: string;
 }
 
 // core stock_events raw row (GET /inventory/stocks/history)
@@ -701,6 +716,7 @@ export interface StockHistoryDto {
   reversalOfEventId?: string | null;
   voidedByEventId?: string | null;
   reason?: string | null;
+  idempotencyKey?: string | null;
 }
 
 export interface SkuResponseDto {
@@ -807,13 +823,66 @@ export type StockQueue =
   | 'unshipped'
   | 'shortage'
   | 'below_safety_stock'
-  | 'out_of_stock';
+  | 'out_of_stock'
+  | 'in_stock'
+  | 'has_safety_stock'
+  | 'negative'
+  | 'no_unshipped';
+
+export type StockSearchBy =
+  | 'all'
+  | 'name'
+  | 'barcode'
+  | 'location'
+  | 'supplier';
+
+export type StockSaleStatus = 'on_sale' | 'not_on_sale';
+
+export type StockSoldOut = 'none' | 'partial' | 'all';
+
+export type StockSort =
+  | 'name_asc'
+  | 'name_desc'
+  | 'registered_asc'
+  | 'registered_desc'
+  | 'supplier_asc'
+  | 'code_asc'
+  | 'code_desc'
+  | 'option_stock_asc'
+  | 'option_stock_desc'
+  | 'product_stock_asc'
+  | 'product_stock_desc'
+  | 'unshipped_asc'
+  | 'unshipped_desc';
+
+export type StockOptionSort =
+  | 'name_asc'
+  | 'name_desc'
+  | 'registered_asc'
+  | 'registered_desc'
+  | 'stock_asc'
+  | 'stock_desc'
+  | 'barcode_asc'
+  | 'barcode_desc';
 
 export interface StockSummaryByGroupQuery {
   warehouseId?: string;
   supplierId?: string;
   search?: string;
+  searchBy?: StockSearchBy;
+  search2?: string;
+  searchBy2?: StockSearchBy;
+  optionSearch?: string;
+  optionSearch2?: string;
   queue?: StockQueue[];
+  saleStatus?: StockSaleStatus;
+  soldOut?: StockSoldOut;
+  registeredFrom?: string;
+  registeredTo?: string;
+  restockFrom?: string;
+  restockTo?: string;
+  sort?: StockSort;
+  optionSort?: StockOptionSort;
   page?: number;
   limit?: number;
 }
@@ -825,6 +894,9 @@ export interface StockSummaryGroupSkuDto {
   warehouseId: string;
   warehouseName: string;
   shelfPosition: string | null;
+  variantIds: string[];
+  stockType: NonNullable<StockQuery['stockType']>;
+  barcodes: string[];
   currentQuantity: number;
   /** 정상 재고 — 부족·가용 계산의 기준 */
   onHandQuantity: number;
@@ -834,6 +906,11 @@ export interface StockSummaryGroupSkuDto {
   shortageQuantity: number;
   safetyStock: number | null;
   belowSafetyStock: boolean;
+  unitPrice: number | null;
+  unitCost: number | null;
+  incomingDate: string | null;
+  incomingApproximate: boolean;
+  incomingQuantity: number;
 }
 
 export interface StockSummaryGroupDto {
@@ -843,6 +920,8 @@ export interface StockSummaryGroupDto {
   /** 쇼핑몰 상품 대표 이미지 fileId — resolvePublicFileUrl 로 그린다 */
   imageFileId: string | null;
   masterId: string | null;
+  registeredAt: string;
+  supplierName: string | null;
   skus: StockSummaryGroupSkuDto[];
 }
 
@@ -852,6 +931,8 @@ export interface StockSummaryCountsDto {
   shortageOptions: number;
   belowSafetyOptions: number;
   emptyOptions: number;
+  totalQuantity: number;
+  totalCostAmount: number | null;
 }
 
 export interface StockSummaryByGroupResponseDto {
@@ -860,6 +941,15 @@ export interface StockSummaryByGroupResponseDto {
   page: number;
   limit: number;
   summary: StockSummaryCountsDto;
+}
+
+export interface StockSummarySupplierDto {
+  id: string;
+  name: string;
+}
+
+export interface StockSummarySuppliersResponseDto {
+  data: StockSummarySupplierDto[];
 }
 
 export type UnshippedOrderProgress =
@@ -887,12 +977,6 @@ export interface UnshippedOrdersResponseDto {
   items: UnshippedOrderDto[];
 }
 
-/** 재고 이력·조정 다이얼로그가 쓰는 행 필드 */
-export type StockRowRef = Pick<
-  StockSummaryDto,
-  'skuId' | 'skuName' | 'warehouseId' | 'warehouseName' | 'currentQuantity'
->;
-
 export interface StockSummaryQuery {
   skuId?: string;
   warehouseId?: string;
@@ -904,6 +988,41 @@ export interface StockSummaryQuery {
     | 'outbound_pending';
   page?: number;
   limit?: number;
+}
+
+export type StockEventType = 'in' | 'out' | 'adjust' | 'move';
+
+export interface StockEventsQuery {
+  warehouseId: string;
+  from: string;
+  to: string;
+  type?: StockEventType;
+  search?: string;
+  page: number;
+  limit?: number;
+}
+
+export type StockEventRowDto = {
+  id: string;
+  occurredAt: string;
+  type: StockEventType;
+  transitionType: StockTransitionType;
+  skuId: string;
+  skuName: string;
+  groupName: string | null;
+  locationCode: string | null;
+  quantity: number;
+  reason: string | null;
+  actorId: string | null;
+  cancelled: boolean;
+  isReversal: boolean;
+  receiptId: string | null;
+  lineId: string | null;
+};
+
+export interface StockEventsResponseDto {
+  data: StockEventRowDto[];
+  total: number;
 }
 
 export interface StockHistoryQuery {
@@ -1890,6 +2009,7 @@ export interface MoveBatchLineDto {
   toLocationId: string;
   quantity: number;
   memo?: string;
+  rememberAsUsual?: boolean;
 }
 
 export interface MoveBatchRequestDto {

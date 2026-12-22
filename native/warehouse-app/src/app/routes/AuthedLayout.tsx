@@ -1,10 +1,11 @@
 import { useEffect } from 'react';
-import { useNavigate } from '@tanstack/react-router';
+import { Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useIsAuthenticated } from '../session-context';
 import { useWarehouse } from '../warehouse-context';
 import { useWorkerIdentity } from '../useWorkerIdentity';
 import { touchLastWorker } from '../lastWorker';
 import { isStationDevice } from '../station';
+import { FeedbackProvider } from '../../station/feedback/FeedbackProvider';
 import { StationShell } from '../../station/StationShell';
 import { WarehouseGate } from '../../station/warehouse/WarehouseGate';
 
@@ -13,6 +14,7 @@ export function AuthedLayout() {
   const navigate = useNavigate();
   const { warehouseId } = useWarehouse();
   const worker = useWorkerIdentity();
+  const path = useRouterState({ select: (state) => state.location.pathname });
   // beforeLoad gates entry; this effect handles a live logout / refresh
   // failure while an authenticated screen is already mounted.
   useEffect(() => {
@@ -31,5 +33,13 @@ export function AuthedLayout() {
 
   if (!warehouseId) return <WarehouseGate />;
 
-  return <StationShell mobile={!isStationDevice()} />;
+  const station = isStationDevice();
+  if (station && (path === '/' || path === '/ship'))
+    return (
+      <FeedbackProvider>
+        <Outlet />
+      </FeedbackProvider>
+    );
+
+  return <StationShell mobile={!station} />;
 }

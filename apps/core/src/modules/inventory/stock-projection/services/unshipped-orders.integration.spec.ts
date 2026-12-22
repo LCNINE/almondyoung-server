@@ -108,7 +108,7 @@ describeIfDb('unshipped orders (DB integration, rollback-only)', () => {
       await demandFor(tx, otherSku.id, warehouse.id);
 
       const result = await reader.listUnshippedOrders(sku.id, warehouse.id, tx);
-      const summary = await reader.listStockSummariesByGroup({ warehouseId: warehouse.id }, tx);
+      const summary = await reader.listStockSummariesByGroup({ warehouseId: warehouse.id }, { includeCost: false }, tx);
       const summarySku = summary.data.flatMap((group) => group.skus).find((row) => row.skuId === sku.id);
 
       expect(result.items).toHaveLength(openStatuses.length);

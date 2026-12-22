@@ -12,12 +12,14 @@ interface SimplePaginationProps {
   currentPage: number;
   totalPages: number;
   onPageChange: (page: number) => void;
+  disabled?: boolean;
 }
 
 export function SimplePagination({
   currentPage,
   totalPages,
   onPageChange,
+  disabled = false,
 }: SimplePaginationProps) {
   const canGoPrevious = currentPage > 1;
   const canGoNext = currentPage < totalPages;
@@ -51,8 +53,9 @@ export function SimplePagination({
       <Button
         variant="outline"
         size="icon"
+        aria-label="이전 쪽"
         onClick={() => onPageChange(currentPage - 1)}
-        disabled={!canGoPrevious}
+        disabled={disabled || !canGoPrevious}
         className="h-10 w-10 rounded-lg"
       >
         <ChevronLeft className="h-4 w-4" />
@@ -61,6 +64,8 @@ export function SimplePagination({
       <div className="flex items-center gap-2 rounded-lg border bg-background px-4 py-2">
         <input
           type="text"
+          aria-label="쪽 번호"
+          disabled={disabled}
           value={inputValue}
           onChange={handleInputChange}
           onBlur={handleInputSubmit}
@@ -74,8 +79,9 @@ export function SimplePagination({
       <Button
         variant="outline"
         size="icon"
+        aria-label="다음 쪽"
         onClick={() => onPageChange(currentPage + 1)}
-        disabled={!canGoNext}
+        disabled={disabled || !canGoNext}
         className="h-10 w-10 rounded-lg"
       >
         <ChevronRight className="h-4 w-4" />

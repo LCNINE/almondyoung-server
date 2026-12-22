@@ -313,6 +313,16 @@ export const PERMISSION_CATALOG = [
     ...DANGEROUS,
     requires: ['fulfillment.shipment.read'],
   }),
+  permission('fulfillment.dispatch.station_recall', '스테이션 발송취소', '발송 화면에서 송장번호로 발송을 취소한다', {
+    owners: ['core'],
+    grant: ADMIN_LOGISTICS,
+    requires: ['fulfillment.shipment.read'],
+  }),
+  permission('fulfillment.waybill.station_void', '스테이션 송장삭제', '발송 화면에서 송장번호로 송장을 삭제한다', {
+    owners: ['core'],
+    grant: ADMIN_LOGISTICS,
+    requires: ['fulfillment.shipment.read'],
+  }),
   permission(
     'fulfillment.work.supervise',
     '현장 작업 감독',
@@ -343,6 +353,11 @@ export const PERMISSION_CATALOG = [
   permission('inventory.stock.read', '재고 조회', '재고 현황·이동·예약·실사 결과를 본다', {
     owners: ['core'],
     grant: ['admin', 'intern', ...LOGISTICS],
+  }),
+  permission('inventory.cost.read', '원가 조회', '재고 현황에서 원가와 재고 금액을 본다', {
+    owners: ['core'],
+    grant: ADMIN_LOGISTICS_MANAGER,
+    requires: ['inventory.stock.read'],
   }),
   permission('inventory.master.read', '재고 기준정보 조회', '공급처·보관주체·로케이션 구성·보충 규칙을 본다', {
     owners: ['core'],

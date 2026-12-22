@@ -10,6 +10,7 @@ export function usesStandaloneLayout(pathname: string) {
     pathname.startsWith('/dialog') ||
     pathname.startsWith('/customer-window') ||
     pathname.startsWith('/order-add-window') ||
+    pathname === '/inventory/label-queue' ||
     pathname.startsWith('/mall/marketing/time-sale')
   );
 }
