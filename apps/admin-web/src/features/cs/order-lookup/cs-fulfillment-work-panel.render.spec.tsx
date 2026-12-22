@@ -117,6 +117,25 @@ it('쓰기 권한 없는 CS에게 필요 권한과 넘길 상자 링크를 보�
   expect(screen.getByRole('link', { name: '상자 상세 보기' })).toBeTruthy();
 });
 
+it('권한 조회가 끝나기 전에는 권한 없음으로 판단하지 않는다', () => {
+  mockPermissions.mockReturnValue({
+    status: 'loading',
+    permissions: new Set(),
+  });
+
+  render(
+    <CsFulfillmentWorkPanel
+      foId="fo-1"
+      orderNo="AY-1"
+      request={{ action: 'split', shipmentId: 'ship-1', requestId: 1 }}
+    />
+  );
+
+  expect(screen.getByText('권한을 확인하는 중이에요.')).toBeTruthy();
+  expect(screen.queryByText(/필요한 권한: 창고 출고 작업/)).toBeNull();
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
 it('다른 출고주문의 상자로 바뀌면 작업 창을 열지 않는다', () => {
   mockDetail.mockReturnValue({
     data: { ...box, lines: [{ fulfillmentOrderId: 'fo-2' }] },

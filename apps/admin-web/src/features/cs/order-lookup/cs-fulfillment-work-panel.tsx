@@ -81,6 +81,10 @@ export function CsFulfillmentWorkPanel({
     return <p>상자 조회 권한을 확인하지 못했어요. 새로고침해 주세요.</p>;
   if (!read.enabled)
     return <p>필요한 권한: 상자 조회. 출고 담당에게 넘기세요.</p>;
+  if (access.status === 'loading') return <p>권한을 확인하는 중이에요.</p>;
+  if (access.status === 'error') {
+    return <p>권한을 확인하지 못했어요. 새로고침해 주세요.</p>;
+  }
   if (detail.isPending) return <p>상자를 불러오는 중이에요.</p>;
   if (detail.isError) {
     return (
