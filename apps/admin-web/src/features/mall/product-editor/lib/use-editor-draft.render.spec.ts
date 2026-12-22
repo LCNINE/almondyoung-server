@@ -1,11 +1,18 @@
 /** @jest-environment jsdom */
 
 import { act, renderHook } from '@testing-library/react';
+import {
+  removeValue,
+  undoStructure,
+  type Options,
+} from '../model/option-edits';
 import { useEditorDraft } from './use-editor-draft';
 import { useEditorSave } from './use-editor-save';
 import { loadedFixture, versionFixture } from './version.fixture';
 
 const mockUpdateVersion = jest.fn<Promise<unknown>, [unknown]>();
+const mockSaveMatchings = jest.fn();
+const mockReadMatchings = jest.fn();
 
 jest.mock('@/lib/api/domains', () => ({
   products: {
@@ -22,12 +29,15 @@ jest.mock('@/lib/services/products/mutations', () => ({
   useReplaceVersionPricingRules: () => ({ mutateAsync: jest.fn() }),
 }));
 jest.mock('@/lib/services/matching/mutations', () => ({
-  useBulkUpsertVariantMatching: () => ({ mutateAsync: jest.fn() }),
+  useBulkUpsertVariantMatching: () => ({ mutateAsync: mockSaveMatchings }),
+}));
+jest.mock('@/lib/api/domains/matching/matching.client', () => ({
+  matchingClient: {
+    getVariantMatchingBatch: (dto: unknown) => mockReadMatchings(dto),
+  },
 }));
 
-const loaded = loadedFixture();
-
-function setup() {
+function setup(loaded = loadedFixture()) {
   return renderHook(() => {
     const draft = useEditorDraft(loaded);
     const save = useEditorSave({
@@ -37,7 +47,7 @@ function setup() {
       getForm: draft.getForm,
       updateForm: draft.updateForm,
       markGone: draft.markGone,
-      linkRows: draft.linkRows,
+      recover: draft.recover,
       reportNewSkus: () => undefined,
     });
 
@@ -117,15 +127,172 @@ it('찾은 재고는 연결하지 않은 줄과 잠시 지운 줄에만 넣는�
     bundle: null,
     quantityPerSale: 2,
   };
+  const policy = loadedFixture().matchings?.[0].stockPolicy ?? {
+    preStockSellable: false,
+    alwaysSellableZeroStock: false,
+  };
+  const found = { links, before: policy, policy };
   act(() =>
-    result.current.linkRows(
+    result.current.recover(
       new Map([
-        ['var-1', links],
-        ['var-2', links],
+        ['var-1', found],
+        ['var-2', found],
       ])
     )
   );
 
   expect(result.current.draft.rows[0].sku?.id).toBe('mine');
   expect([...result.current.draft.gone.values()][0].row).toMatchObject(links);
+});
+
+describe('만드는 중인 재고', () => {
+  function unlinked() {
+    const loaded = loadedFixture();
+    loaded.matchings?.forEach((item) => {
+      item.matching = null;
+    });
+
+    return loaded;
+  }
+
+  function linkedItem(variantId: string) {
+    const [item] = loadedFixture().matchings ?? [];
+
+    return {
+      ...item,
+      variantId,
+      matching: item.matching && {
+        ...item.matching,
+        variantId,
+        links: [{ skuId: 'made', skuName: '새 재고', quantity: 1 }],
+      },
+    };
+  }
+
+  function requestFor(rowKey: string) {
+    return [
+      { rowKey, sku: { name: '새 재고', stockType: 'infinite' as const } },
+    ];
+  }
+
+  beforeEach(() => jest.resetAllMocks());
+
+  it('확인하지 못한 사이 지운 옵션을, 확인한 뒤 되돌려도 연결이 남는다', async () => {
+    const { result } = setup(unlinked());
+    const { rows, groups } = result.current.draft;
+    mockSaveMatchings.mockRejectedValueOnce(new Error('timeout'));
+    mockReadMatchings.mockRejectedValueOnce(new Error('offline'));
+
+    await act(async () => {
+      expect(
+        await result.current.createSkus(requestFor(rows[1].key))
+      ).toMatchObject({ status: 'unread' });
+    });
+
+    const before: Options = result.current.draft;
+    const after = removeValue(
+      before,
+      groups[0].clientId,
+      groups[0].values[1].clientId
+    );
+    act(() => result.current.update((draft) => ({ ...draft, ...after })));
+
+    const full = versionFixture();
+    const [group] = full.optionGroups;
+    mockReadMatchings.mockResolvedValueOnce({ data: [linkedItem('var-2')] });
+    mockUpdateVersion.mockResolvedValueOnce({
+      ...full,
+      optionGroups: [{ ...group, values: group.values.slice(0, 1) }],
+      variants: full.variants.slice(0, 1),
+    });
+    await act(async () => {
+      expect(await result.current.recheckSkus()).toBe(true);
+    });
+    expect(result.current.draft.gone.size).toBe(0);
+
+    act(() =>
+      result.current.update((draft) => {
+        const undone = undoStructure(draft, before, after);
+
+        return 'reason' in undone ? draft : { ...draft, ...undone };
+      })
+    );
+    expect(result.current.draft.rows[1].sku?.id).toBe('made');
+
+    mockUpdateVersion.mockResolvedValueOnce({
+      ...full,
+      optionGroups: [
+        {
+          ...group,
+          values: group.values.map((value, index) =>
+            index === 1 ? { ...value, id: 'v-new' } : value
+          ),
+        },
+      ],
+      variants: full.variants.map((variant, index) =>
+        index === 1
+          ? {
+              ...variant,
+              id: 'var-new',
+              optionValues: [{ id: 'v-new', optionGroupId: 'g-1' }],
+            }
+          : variant
+      ),
+    });
+    mockSaveMatchings.mockReset();
+    mockSaveMatchings.mockResolvedValue({ data: [linkedItem('var-new')] });
+    await act(async () => {
+      result.current.schedule();
+      await result.current.flush();
+    });
+
+    expect(
+      mockSaveMatchings.mock.calls.flatMap(([{ items }]) => items)
+    ).toEqual([
+      expect.objectContaining({
+        variantId: 'var-new',
+        links: [{ skuId: 'made', quantity: 1 }],
+      }),
+    ]);
+  });
+
+  it('만드는 동안 같은 줄을 고쳐 예약한 저장은 새 연결과 함께 나간다', async () => {
+    const { result } = setup(unlinked());
+    const [{ key }] = result.current.draft.rows;
+    let finish: () => void = () => undefined;
+    mockSaveMatchings.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = () => resolve({ data: [linkedItem('var-1')] });
+      })
+    );
+    mockSaveMatchings.mockResolvedValue({ data: [linkedItem('var-1')] });
+
+    await act(async () => {
+      const job = result.current.createSkus(requestFor(key));
+      await Promise.resolve();
+      result.current.update((draft) => ({
+        ...draft,
+        rows: draft.rows.map((row) =>
+          row.key === key ? { ...row, discontinuing: true } : row
+        ),
+      }));
+      result.current.schedule();
+      const flushed = result.current.flush().catch(() => undefined);
+      finish();
+      await job;
+      await flushed;
+    });
+
+    const later = mockSaveMatchings.mock.calls
+      .slice(1)
+      .flatMap(([{ items }]) => items);
+
+    expect(later.length).toBeGreaterThan(0);
+    later.forEach((item) =>
+      expect(item).toMatchObject({
+        links: [{ skuId: 'made', quantity: 1 }],
+        policy: { discontinuing: true },
+      })
+    );
+  });
 });

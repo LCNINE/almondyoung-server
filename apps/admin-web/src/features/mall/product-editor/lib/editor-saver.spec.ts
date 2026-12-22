@@ -26,7 +26,7 @@ import {
 import { carryRows, forgetGone, type RowState } from '../model/option-values';
 import { readTablePrices } from '../model/price-rules';
 import { readSaleDate, readSaleMode } from '../model/sale-mode';
-import { fillLinks } from '../model/stock-links';
+import { recoverRows } from '../model/stock-links';
 import { createEditorSaver, type EditorSaveApi } from './editor-saver';
 import { createSaveQueue } from './save-queue';
 import type { EditorForm, SaveStep, StepAccess } from './save-plan';
@@ -414,8 +414,8 @@ function openEditor(server: Server, denied: SaveStep[] = []) {
     updateForm: (update) => {
       form = update(form);
     },
-    linkRows: (found) => {
-      form = { ...form, rows: fillLinks(form.rows, found) };
+    recover: (found) => {
+      form = { ...form, rows: recoverRows(form.rows, found) };
     },
     markGone: () => {
       const sent = gone;
@@ -1621,6 +1621,47 @@ describe('새 재고', () => {
       id: 'late',
       name: '늦은 재고',
     });
+  });
+
+  it('다시 읽은 판매 방식은 내가 고치지 않은 것만 받아들인다', async () => {
+    const server = createServer();
+    const editor = openEditor(server);
+    loseResponse(server.api.saveMatchings);
+    server.api.readMatchings.mockRejectedValueOnce(new Error('offline'));
+    await editor.saver.createSkus(requestsOf(editor));
+
+    for (const { id } of server.variants()) {
+      const matching = server.matchings.get(id);
+
+      if (matching) {
+        matching.policy = {
+          ...matching.policy,
+          availabilityOverride: 'manual_out_of_stock',
+          restockDate: '2027-03-01',
+          discontinuing: true,
+        };
+      }
+    }
+
+    editor.editRow(1, { date: '2027-05-05' });
+    await editor.saver.save();
+
+    expect(editor.form().rows).toMatchObject([
+      { saleMode: 'soldOut', date: '2027-03-01', discontinuing: true },
+      { saleMode: 'soldOut', date: '2027-05-05', discontinuing: true },
+    ]);
+    expect(server.sent.matchings.slice(1)).toEqual([
+      [
+        expect.objectContaining({
+          variantId: server.variants()[1].id,
+          policy: expect.objectContaining({
+            availabilityOverride: 'manual_out_of_stock',
+            restockDate: '2027-05-05',
+            discontinuing: true,
+          }),
+        }),
+      ],
+    ]);
   });
 
   it('다른 곳에서 먼저 연결했으면 만들지 않고 그 연결을 읽어 온다', async () => {

@@ -116,7 +116,7 @@ export function ProductEditor({
   const { canRun, blockedReason } = usePermissionCheck();
   const publish = usePublishProductVersion();
   const deleteDraft = useDeleteDraftProductVersion();
-  const { draft, update, getForm, updateForm, markGone, linkRows } =
+  const { draft, update, getForm, updateForm, markGone, recover } =
     useEditorDraft(loaded);
   const { unsettled, getUnsettled, reporters } = useUnsavedWork();
   const { state, schedule, flush, getHeld, createSkus, recheckSkus } =
@@ -127,7 +127,7 @@ export function ProductEditor({
       getForm,
       updateForm,
       markGone,
-      linkRows,
+      recover,
       reportNewSkus: reporters.stock,
     });
   const descriptionRef = useRef<HTMLDivElement>(null);

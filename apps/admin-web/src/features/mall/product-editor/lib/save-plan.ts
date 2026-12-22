@@ -31,7 +31,7 @@ import {
   readSaleMode,
   toMatchingPolicy,
 } from '../model/sale-mode';
-import { isUnlinked } from '../model/stock-links';
+import { isUnlinked, readLinks, type Recoveries } from '../model/stock-links';
 
 export type SaveStep = 'version' | 'prices' | 'matching';
 
@@ -766,6 +766,23 @@ export function acceptMatchings(
     matchingsInDoubt,
     skuCreations,
   };
+}
+
+export function readRecoveries(
+  saved: SavedState,
+  items: VariantMatchingBatchItemDto[]
+): Recoveries {
+  return new Map(
+    items.map((item) => {
+      const { policy } =
+        saved.matchings?.get(item.variantId) ?? UNSAVED_MATCHING;
+
+      return [
+        item.variantId,
+        { links: readLinks(item), before: policy, policy: item.stockPolicy },
+      ];
+    })
+  );
 }
 
 export function acceptReadMatchings(

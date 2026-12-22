@@ -1,9 +1,19 @@
-import type { VariantMatchingBatchItemDto } from '@/lib/types/dto/matching';
+import type {
+  StockPolicyDto,
+  VariantMatchingBatchItemDto,
+} from '@/lib/types/dto/matching';
 import type { EditorRow } from './editor-row';
+import { mergePolicy } from './sale-mode';
 
 export type StockLinks = Pick<EditorRow, 'sku' | 'bundle' | 'quantityPerSale'>;
 
-export type FoundLinks = ReadonlyMap<string, StockLinks>;
+export type Recovery = {
+  links: StockLinks | null;
+  before: StockPolicyDto;
+  policy: StockPolicyDto;
+};
+
+export type Recoveries = ReadonlyMap<string, Recovery>;
 
 export function isUnlinked(row: Pick<EditorRow, 'sku' | 'bundle'>): boolean {
   return !row.sku && !row.bundle;
@@ -38,11 +48,22 @@ export function readLinks({
   };
 }
 
-export function fillLinks(rows: EditorRow[], found: FoundLinks): EditorRow[] {
-  return rows.map((row) => {
-    const links = row.variantId ? found.get(row.variantId) : undefined;
+export function recoverRow(row: EditorRow, found: Recovery): EditorRow {
+  return {
+    ...row,
+    ...mergePolicy(row, found.before, found.policy),
+    ...(isUnlinked(row) && found.links),
+  };
+}
 
-    return links && isUnlinked(row) ? { ...row, ...links } : row;
+export function recoverRows(
+  rows: EditorRow[],
+  recoveries: Recoveries
+): EditorRow[] {
+  return rows.map((row) => {
+    const found = row.variantId ? recoveries.get(row.variantId) : undefined;
+
+    return found ? recoverRow(row, found) : row;
   });
 }
 

@@ -2,6 +2,7 @@ import type { StockPolicyDto } from '@/lib/types/dto/matching';
 import type { EditorRow, SaleMode } from './editor-row';
 import {
   changeSaleMode,
+  mergePolicy,
   readSaleDate,
   readSaleMode,
   toMatchingPolicy,
@@ -202,5 +203,43 @@ describe('changeSaleMode', () => {
       saleMode: 'soldOut',
     });
     expect(changeSaleMode(before, 'stock', original)).toBe(before);
+  });
+});
+
+describe('mergePolicy', () => {
+  const before = policy({ restockDate: '2027-01-01' });
+  const after = policy({
+    availabilityOverride: 'coming_soon',
+    comingSoonDate: '2027-06-01',
+    restockDate: '2027-02-02',
+    discontinuing: true,
+  });
+
+  it('고친 것이 없으면 서버 값을 모두 받는다', () => {
+    expect(mergePolicy(load(before), before, after)).toEqual({
+      saleMode: 'comingSoon',
+      date: '2027-06-01',
+      discontinuing: true,
+    });
+  });
+
+  it('판매 방식을 고쳤으면 그대로 두고, 날짜는 그 방식의 서버 날짜를 받는다', () => {
+    const edited = { ...load(before), saleMode: 'soldOut' as const };
+
+    expect(mergePolicy(edited, before, after)).toEqual({
+      saleMode: 'soldOut',
+      date: '2027-02-02',
+      discontinuing: true,
+    });
+  });
+
+  it('재입고 예정일만 고쳤으면 출시 예정으로 바뀌어 뜻이 달라지지 않게 한다', () => {
+    const edited = { ...load(before), date: '2027-03-03' };
+
+    expect(mergePolicy(edited, before, after)).toEqual({
+      saleMode: 'stock',
+      date: '2027-03-03',
+      discontinuing: true,
+    });
   });
 });

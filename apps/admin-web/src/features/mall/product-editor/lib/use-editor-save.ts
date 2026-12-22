@@ -29,7 +29,7 @@ import { createSaveQueue, type SaveState } from './save-queue';
 
 type EditorSaveInput = Pick<
   EditorSaverInput,
-  'masterId' | 'loaded' | 'getForm' | 'updateForm' | 'markGone' | 'linkRows'
+  'masterId' | 'loaded' | 'getForm' | 'updateForm' | 'markGone' | 'recover'
 > & { versionId: string; reportNewSkus: ReportWork };
 
 export type CreateSkusResult =
@@ -79,7 +79,7 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
       getForm: () => latest.current.input.getForm(),
       updateForm: (update) => latest.current.input.updateForm(update),
       markGone: () => latest.current.input.markGone(),
-      linkRows: (found) => latest.current.input.linkRows(found),
+      recover: (found) => latest.current.input.recover(found),
       accessOf: (step) => latest.current.access[step],
       api: {
         readVersion: () => products.versions.getById(masterId, versionId),

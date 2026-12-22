@@ -14,12 +14,7 @@ import type {
   ReplacePricingRulesDto,
 } from '@/lib/types/dto/products';
 import { parseServerError } from '@/lib/api/server-error';
-import {
-  fillLinks,
-  readLinks,
-  type FoundLinks,
-  type StockLinks,
-} from '../model/stock-links';
+import { recoverRows, type Recoveries } from '../model/stock-links';
 import {
   acceptMatchings,
   acceptReadMatchings,
@@ -35,6 +30,7 @@ import {
   planPrices,
   planStatuses,
   planVersion,
+  readRecoveries,
   restoreSaved,
   submitMatchings,
   submitSkuCreation,
@@ -78,7 +74,7 @@ export type EditorSaverInput = {
   getForm: () => EditorForm;
   updateForm: (update: (form: EditorForm) => EditorForm) => void;
   markGone: () => () => void;
-  linkRows: (found: FoundLinks) => void;
+  recover: (recoveries: Recoveries) => void;
   accessOf: (step: SaveStep) => StepAccess;
 };
 
@@ -107,6 +103,10 @@ function readRefusal(error: unknown): string | null {
   return rejected ? message : null;
 }
 
+function hasLinks(recoveries: Recoveries): boolean {
+  return [...recoveries.values()].some(({ links }) => links);
+}
+
 class AccessBlocked extends Error {
   constructor(readonly access: StepAccess) {
     super(`access is ${access}`);
@@ -131,7 +131,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     getForm,
     updateForm,
     markGone,
-    linkRows,
+    recover,
     accessOf,
   } = input;
   let saved = createSavedState(loaded);
@@ -232,24 +232,22 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     saved = { ...saved, rules: response, rulesInDoubt: false };
   }
 
-  function linkFound(items: VariantMatchingBatchItemDto[]): FoundLinks {
-    const found = new Map(
-      items.flatMap((item): [string, StockLinks][] => {
-        const links = readLinks(item);
+  function acceptFound(
+    items: VariantMatchingBatchItemDto[],
+    accept: typeof acceptMatchings
+  ): Recoveries {
+    const recoveries = readRecoveries(saved, items);
+    saved = accept(saved, items);
+    recover(recoveries);
 
-        return links ? [[item.variantId, links]] : [];
-      })
-    );
-    linkRows(found);
-
-    return found;
+    return recoveries;
   }
 
-  async function readCreatedSkus(variantIds: string[]): Promise<FoundLinks> {
-    const items = await api.readMatchings(variantIds);
-    saved = acceptReadMatchings(saved, items);
-
-    return linkFound(items);
+  async function readCreatedSkus(variantIds: string[]): Promise<Recoveries> {
+    return acceptFound(
+      await api.readMatchings(variantIds),
+      acceptReadMatchings
+    );
   }
 
   async function settleUnreadSkus() {
@@ -263,7 +261,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
   async function findLateLinks(
     items: BulkUpsertMatchingItemDto[],
     error: unknown
-  ): Promise<FoundLinks> {
+  ): Promise<Recoveries> {
     const guarded = items.filter((item) => item.expectUnlinked);
 
     if (guarded.length === 0 || !parseServerError(error).conflict) {
@@ -272,7 +270,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
 
     const found = await readCreatedSkus(guarded.map((item) => item.variantId));
 
-    if (found.size === 0) {
+    if (!hasLinks(found)) {
       throw error;
     }
 
@@ -297,8 +295,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
 
     try {
       const { data } = await api.saveMatchings(items);
-      saved = acceptMatchings(saved, data);
-      linkFound(data);
+      acceptFound(data, acceptMatchings);
 
       return { status: 'created', count: items.length };
     } catch (error) {
@@ -313,11 +310,11 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
       try {
         const found = await readCreatedSkus(variantIds);
 
-        if (parseServerError(error).conflict && found.size > 0) {
+        if (parseServerError(error).conflict && hasLinks(found)) {
           return { status: 'conflict' };
         }
 
-        return variantIds.every((id) => found.has(id))
+        return variantIds.every((id) => found.get(id)?.links)
           ? { status: 'created', count: items.length }
           : { status: 'notCreated' };
       } catch {
@@ -343,7 +340,10 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
         } catch (error) {
           const found = await findLateLinks(part, error);
 
-          return saveMatchings({ ...form, rows: fillLinks(form.rows, found) });
+          return saveMatchings({
+            ...form,
+            rows: recoverRows(form.rows, found),
+          });
         }
       }
     }

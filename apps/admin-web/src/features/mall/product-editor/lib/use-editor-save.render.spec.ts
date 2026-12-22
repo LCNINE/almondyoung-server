@@ -3,7 +3,7 @@
  */
 import { act, renderHook } from '@testing-library/react';
 import type { MasterVersionDetailDto } from '@/lib/services/products/products-detail.types';
-import { fillLinks } from '../model/stock-links';
+import { recoverRows } from '../model/stock-links';
 import type { EditorForm, LoadedEditor } from './save-plan';
 import { useEditorSave } from './use-editor-save';
 
@@ -130,10 +130,10 @@ function setup(loadedMatchings: LoadedEditor['matchings'] = null) {
       },
       getForm: () => ref.current,
       markGone: () => () => undefined,
-      linkRows: (found) => {
+      recover: (found) => {
         ref.current = {
           ...ref.current,
-          rows: fillLinks(ref.current.rows, found),
+          rows: recoverRows(ref.current.rows, found),
         };
       },
       reportNewSkus,
