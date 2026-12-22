@@ -19,7 +19,11 @@ import {
   type Call,
 } from './__fixtures__/renderStock';
 import type { LabelQueueLine } from './labelQueue';
-import { QUEUE_LOAD_FAILED, RECEIVED_PRINT_AGAIN } from './LabelQueueWindow';
+import {
+  QUEUE_CHANGED,
+  QUEUE_LOAD_FAILED,
+  RECEIVED_PRINT_AGAIN,
+} from './LabelQueueWindow';
 
 const line = (over: Partial<LabelQueueLine>): LabelQueueLine => ({
   id: 'q1',
@@ -68,6 +72,8 @@ interface State {
   deleteOnReceive: string[];
   receiveErrors: Error[];
   nameListGate: Promise<void> | null;
+  listGate: Promise<void> | null;
+  vanishOnReceive: string[];
 }
 
 function server(over: Partial<State> = {}) {
@@ -84,6 +90,8 @@ function server(over: Partial<State> = {}) {
     deleteOnReceive: [],
     receiveErrors: [],
     nameListGate: null,
+    listGate: null,
+    vanishOnReceive: [],
     ...over,
   };
 
@@ -95,6 +103,7 @@ function server(over: Partial<State> = {}) {
     if (call.path.startsWith('/inventory/label-queue?')) {
       if (state.nameListGate && call.path.endsWith('sort=name'))
         await state.nameListGate;
+      if (state.listGate) await state.listGate;
       if (state.listFails) throw new Error('list down');
 
       return { lines: state.lines.map((l) => ({ ...l })) };
@@ -116,6 +125,10 @@ function server(over: Partial<State> = {}) {
       const error = state.receiveErrors.shift();
 
       if (error) throw error;
+
+      state.lines = state.lines.filter(
+        (l) => !state.vanishOnReceive.includes(l.skuId)
+      );
 
       const lineIds: string[] = [];
 
@@ -429,13 +442,8 @@ describe('바코드 인쇄대기 창', () => {
   });
 
   it('입고하고 돌려받은 줄이 목록에 없으면 인쇄하지 않는다', async () => {
-    const { box, calls, state } = await openQueue();
+    const { box, calls } = await openQueue({ vanishOnReceive: ['sku-4'] });
     pick(box, '블루');
-    const original = state.lines;
-    Object.defineProperty(state, 'lines', {
-      get: () => original.filter((l) => l.skuId !== 'sku-4'),
-      set: () => {},
-    });
 
     fireEvent.click(printButton(box));
     const ask = await screen.findByRole('dialog', { name: /먼저 입고할까요/ });
@@ -743,7 +751,7 @@ describe('바코드 인쇄대기 창', () => {
     });
   });
 
-  it('확인 창이 떠 있는 동안 매수가 늘어 상한을 넘으면 입고하고 인쇄를 눌러도 하지 않는다', async () => {
+  it('확인 창이 떠 있는 동안 매수가 늘면 화면이 새 값이어도 입고하고 인쇄를 하지 않고 알린다', async () => {
     const { box, calls, state, queryClient } = await openQueue();
     pick(box, '화이트');
     pick(box, '블랙');
@@ -761,7 +769,7 @@ describe('바코드 인쇄대기 창', () => {
     fireEvent.click(within(ask).getByRole('button', { name: '입고하고 인쇄' }));
 
     expect(await within(box).findByRole('alert')).toHaveTextContent(
-      '한 번에 500장까지 인쇄할 수 있어요. 지금 550장이에요'
+      QUEUE_CHANGED
     );
     expect(bodyOf(calls, '/inventory/label-queue/receive')).toHaveLength(0);
     expect(bodyOf(calls, '/inventory/labels/skus')).toHaveLength(0);
@@ -1077,5 +1085,103 @@ describe('바코드 인쇄대기 창', () => {
     expect(bodyOf(calls, '/inventory/labels/skus')[0]).toMatchObject({
       items: [{ skuId: 'sku-1', copies: 5 }],
     });
+  });
+
+  const lists = (calls: Call[]) =>
+    calls.filter((c) => c.path.startsWith('/inventory/label-queue?')).length;
+  const comeBack = () =>
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+
+  it('창으로 돌아오면 목록을 다시 읽고, 저장 안 한 매수 입력이 있으면 다시 읽지 않는다', async () => {
+    const { box, calls, state } = await openQueue();
+    const input = () => within(box).getByLabelText('펜슬 화이트 매수');
+    const before = lists(calls);
+
+    state.lines[0].copies = 15;
+    comeBack();
+    await waitFor(() => expect(input()).toHaveValue('15'));
+    expect(lists(calls)).toBeGreaterThan(before);
+
+    const after = lists(calls);
+
+    fireEvent.change(input(), { target: { value: '7' } });
+    state.lines[0].copies = 20;
+    comeBack();
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 20)));
+
+    expect(lists(calls)).toBe(after);
+    expect(input()).toHaveValue('7');
+  });
+
+  it('다시 읽는 동안은 매수 칸과 전체적용을 잠그고, 사라진 줄의 입력은 지운다', async () => {
+    let finish = () => {};
+    const { box, state } = await openQueue();
+    const input = within(box).getByLabelText('펜슬 레드 매수');
+
+    state.listGate = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    comeBack();
+
+    await waitFor(() => expect(input).toBeDisabled());
+    expect(
+      within(box).getByRole('button', { name: '장씩 전체적용' })
+    ).toBeDisabled();
+
+    state.lines = state.lines.filter((l) => l.id !== 'q3');
+    state.listGate = null;
+    await act(async () => finish());
+
+    await waitFor(() =>
+      expect(within(box).queryByLabelText('펜슬 레드 매수')).toBeNull()
+    );
+    expect(within(box).getByLabelText('펜슬 화이트 매수')).toBeEnabled();
+  });
+
+  it('인쇄 직전 다른 곳에서 매수가 바뀌었으면 인쇄하지 않고 새 매수를 보인다', async () => {
+    const { box, calls, state } = await openQueue();
+    pick(box, '화이트');
+    state.lines[0].copies = 15;
+
+    fireEvent.click(printButton(box));
+
+    expect(await within(box).findByText(QUEUE_CHANGED)).toBeInTheDocument();
+    expect(bodyOf(calls, '/inventory/labels/skus')).toHaveLength(0);
+    expect(within(box).getByLabelText('펜슬 화이트 매수')).toHaveValue('15');
+  });
+
+  it.each(['입고하고 인쇄', '입고 없이 인쇄'])(
+    '%s 직전 고른 줄이 바뀌었으면 요청하지 않는다',
+    async (name) => {
+      const { box, calls, state } = await openQueue();
+      pick(box, '블루');
+      fireEvent.click(printButton(box));
+      const ask = await screen.findByRole('dialog', {
+        name: /먼저 입고할까요/,
+      });
+
+      state.lines[3].copies = 5;
+      fireEvent.click(within(ask).getByRole('button', { name }));
+
+      expect(await within(box).findByText(QUEUE_CHANGED)).toBeInTheDocument();
+      expect(bodyOf(calls, '/inventory/label-queue/receive')).toHaveLength(0);
+      expect(bodyOf(calls, '/inventory/labels/skus')).toHaveLength(0);
+    }
+  );
+
+  it('입고 직전 고른 줄이 사라졌으면 입고하지 않는다', async () => {
+    const { box, calls, state } = await openQueue();
+    pick(box, '블루');
+    state.lines = state.lines.filter((l) => l.id !== 'q4');
+
+    fireEvent.click(
+      within(box).getByRole('button', { name: '미입고 1줄 입고하기' })
+    );
+
+    expect(await within(box).findByText(QUEUE_CHANGED)).toBeInTheDocument();
+    expect(bodyOf(calls, '/inventory/label-queue/receive')).toHaveLength(0);
   });
 });
