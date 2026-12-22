@@ -14,7 +14,11 @@ import type {
   ReplacePricingRulesDto,
 } from '@/lib/types/dto/products';
 import type { ProductOptionGroup } from '@/lib/services/products/products-detail.types';
-import { hasRuleMissingScopeTarget } from '../../pricing-detail-model';
+import {
+  countVariantsWithoutBasePrice,
+  hasRuleMissingScopeTarget,
+  type PriceTargetVariant,
+} from '../../pricing-detail-model';
 
 function rulesFromResponse(rules: PricingRulesResponseDto): {
   base: PricingRuleInput[];
@@ -54,6 +58,7 @@ interface Props {
   isDeleting: boolean;
   optionGroups: ProductOptionGroup[];
   variantOptions: ScopeTargetVariant[];
+  priceTargets: PriceTargetVariant[];
   onSave: (dto: ReplacePricingRulesDto) => void;
   /** 넘기지 않으면 전체 삭제 버튼을 그리지 않는다(권한 없음). */
   onDelete?: () => void;
@@ -67,6 +72,7 @@ export function RulesEditor({
   isDeleting,
   optionGroups,
   variantOptions,
+  priceTargets,
   onSave,
   onDelete,
 }: Props) {
@@ -74,6 +80,7 @@ export function RulesEditor({
   const [membership, setMembership] = useState<PricingRuleInput[]>([]);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const editable = !readonly && canSave;
+  const unpricedCount = readonly ? 0 : countVariantsWithoutBasePrice(base, priceTargets);
 
   useEffect(() => {
     if (!rules) return;
@@ -211,6 +218,12 @@ export function RulesEditor({
           <span className="text-xs text-muted-foreground">활성 버전은 읽기 전용입니다.</span>
         )}
       </div>
+
+      {unpricedCount > 0 && (
+        <p className="px-4 pb-3 text-sm font-semibold text-gray-700">
+          판매가가 없는 옵션이 {unpricedCount}개 있어요. 저장은 되지만 판매를 시작할 수 없어요.
+        </p>
+      )}
 
       <div className="flex flex-col gap-6 px-4 pb-4">
         <section>

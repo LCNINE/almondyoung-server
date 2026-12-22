@@ -183,7 +183,7 @@ describeWithPostgres('SKU 3D models PostgreSQL integration', () => {
     lifecycle = new ProductVersionsService(
       dbService as any,
       publisher as any,
-      { validateCalculatedPrices: async () => undefined } as any,
+      { assertPublishablePrices: async () => undefined, validateCalculatedPrices: async () => undefined } as any,
       {} as any,
       assembler as any,
       { cachePricesForVersion: async () => undefined } as any,

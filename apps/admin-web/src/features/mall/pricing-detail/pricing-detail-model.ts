@@ -67,6 +67,28 @@ export function hasRuleMissingScopeTarget(rules: PricingRuleInput[]): boolean {
   );
 }
 
+export type PriceTargetVariant = {
+  id: string;
+  optionValueIds: string[];
+};
+
+export function countVariantsWithoutBasePrice(
+  baseRules: PricingRuleInput[],
+  variants: PriceTargetVariant[],
+): number {
+  return variants.filter(
+    (variant) =>
+      !baseRules.some((rule) => {
+        if (rule.scopeType === 'all_variants') return true;
+
+        const targets = rule.scopeTargetIds ?? [];
+        if (rule.scopeType === 'variants') return targets.includes(variant.id);
+
+        return variant.optionValueIds.some((id) => targets.includes(id));
+      }),
+  ).length;
+}
+
 /** 저장 실패 토스트 문구. API 클라이언트가 서버 문장을 오류 메시지에 담아 던진다. */
 export function saveErrorMessage(error: unknown): string {
   return error instanceof Error && error.message ? error.message : '저장에 실패했습니다.';

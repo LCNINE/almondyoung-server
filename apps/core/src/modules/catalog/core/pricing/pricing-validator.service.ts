@@ -1,6 +1,7 @@
 import { Injectable, BadRequestException, Logger } from '@nestjs/common';
 import { InjectTypedDb } from '@app/db/decorators';
 import { DbService } from '@app/db';
+import { BadRequestError } from '@app/shared';
 import { eq, inArray, and } from 'drizzle-orm';
 import {
   productOptionValues,
@@ -49,7 +50,6 @@ export class PricingValidatorService {
       const validatedRules = await this.dropStaleVariantTargets(versionId, parseResult.data, trx);
 
       await this.validateScopeTargets(masterId, versionId, validatedRules, trx);
-      await this.validateBasePriceCoverage(versionId, validatedRules, trx);
 
       return validatedRules;
     }, tx);
@@ -114,39 +114,6 @@ export class PricingValidatorService {
     }
 
     return cleaned;
-  }
-
-  /**
-   * 모든 variant 가 base_price 룰에 하나 이상 걸리는지 확인한다.
-   * 안 걸리면 계산기가 0 원을 내고 (pricing-calculator: currentPrice 는 0 에서 시작) 0원 상품이 게시된다.
-   */
-  private async validateBasePriceCoverage(
-    versionId: string,
-    rulesSet: ValidatedPricingRulesSet,
-    tx: DbTransaction,
-  ): Promise<void> {
-    const variants = await tx
-      .select({ id: productMasterVariants.variantId })
-      .from(productMasterVariants)
-      .where(eq(productMasterVariants.versionId, versionId));
-
-    const uncovered: string[] = [];
-    for (const variant of variants) {
-      const matches = await Promise.all(
-        rulesSet.basePriceRules.map((rule) => this.calculatorService.matchesScope(variant.id, rule, tx)),
-      );
-      if (!matches.some(Boolean)) {
-        uncovered.push(variant.id);
-      }
-    }
-
-    if (uncovered.length > 0) {
-      const sample = uncovered.slice(0, 5).join(', ');
-      const suffix = uncovered.length > 5 ? ` 외 ${uncovered.length - 5}개` : '';
-      throw new BadRequestException(
-        `판매가 규칙이 적용되지 않는 옵션이 ${uncovered.length}개 있습니다 (0원으로 게시됩니다): ${sample}${suffix}`,
-      );
-    }
   }
 
   private collectAllRules(rulesSet: ValidatedPricingRulesSet): PricingRuleInput[] {
@@ -253,6 +220,30 @@ export class PricingValidatorService {
     if (invalidItems.length > 0) {
       const invalidIds = invalidItems.map(getId).join(', ');
       throw new BadRequestException(`${errorMessagePrefix} ${expectedMasterId}: ${invalidIds}`);
+    }
+  }
+
+  async assertPublishablePrices(versionId: string, tx: DbTransaction): Promise<void> {
+    const variants = await tx
+      .select({ id: productVariants.id, status: productVariants.status })
+      .from(productMasterVariants)
+      .innerJoin(productVariants, eq(productMasterVariants.variantId, productVariants.id))
+      .where(eq(productMasterVariants.versionId, versionId));
+    const { basePriceRules } = await this.calculatorService.getRulesForVersion(versionId, 'base_price', tx);
+
+    let unpriced = 0;
+    for (const variant of variants.filter((v) => v.status === 'active')) {
+      const matches = await Promise.all(
+        basePriceRules.map((rule) => this.calculatorService.matchesScope(variant.id, rule, tx)),
+      );
+
+      if (!matches.some(Boolean)) {
+        unpriced += 1;
+      }
+    }
+
+    if (unpriced > 0) {
+      throw new BadRequestError(`판매가가 없는 옵션이 ${unpriced}개 있습니다`);
     }
   }
 

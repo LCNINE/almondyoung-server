@@ -346,6 +346,10 @@ export class ProductVersionsService {
       await this.validateProductCodeUniqueness(version, tx);
 
       // 가격 검증 및 캐시 생성은 active 상태 변경 전에 완료되어야 한다.
+      if (version.status === 'draft') {
+        await this.pricingValidator.assertPublishablePrices(versionId, tx);
+      }
+
       await this.pricingValidator.validateCalculatedPrices(versionId, tx);
       await this.quantityDiscounts.assertCompatibleWithPrices(version.masterId, versionId, tx);
       await this.productAddons.assertValid(version.masterId, version.addons, tx);

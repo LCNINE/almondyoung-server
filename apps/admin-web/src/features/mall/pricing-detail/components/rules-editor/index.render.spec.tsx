@@ -35,6 +35,7 @@ describe('RulesEditor', () => {
         isDeleting={false}
         optionGroups={[]}
         variantOptions={[]}
+        priceTargets={[]}
         onSave={onSave}
       />,
     );
@@ -44,5 +45,33 @@ describe('RulesEditor', () => {
       basePriceRules: [expect.objectContaining({ layer: 'base_price', operationValue: 20000 })],
       membershipPriceRules: [expect.objectContaining({ layer: 'membership_price', operationValue: 18000 })],
     });
+  });
+
+  it('warns about variants without a base price and still saves', () => {
+    const onSave = jest.fn();
+
+    render(
+      <RulesEditor
+        rules={{
+          basePriceRules: [rule({ scopeType: 'with_option', scopeTargetIds: ['red'] })],
+          membershipPriceRules: [],
+        }}
+        readonly={false}
+        canSave
+        isSaving={false}
+        isDeleting={false}
+        optionGroups={[]}
+        variantOptions={[]}
+        priceTargets={[
+          { id: 'v-red', optionValueIds: ['red'] },
+          { id: 'v-blue', optionValueIds: ['blue'] },
+        ]}
+        onSave={onSave}
+      />,
+    );
+    expect(screen.getByText('판매가가 없는 옵션이 1개 있어요. 저장은 되지만 판매를 시작할 수 없어요.')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '저장' }));
+    expect(onSave).toHaveBeenCalled();
   });
 });

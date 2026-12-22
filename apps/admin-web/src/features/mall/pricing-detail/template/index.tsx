@@ -91,6 +91,13 @@ export default function PricingDetailTemplate({ masterId }: Props) {
       }),
     [masterPricingVariants, selectedVersionId, versionPricingVariants]
   );
+  const priceTargets = useMemo(
+    () =>
+      (selectedVersionDetail?.variants ?? [])
+        .filter((v) => v.status !== 'inactive')
+        .map((v) => ({ id: v.id, optionValueIds: (v.optionValues ?? []).map((o) => o.id) })),
+    [selectedVersionDetail?.variants],
+  );
   const variantsLoading = selectedVersionId ? versionDetailLoading : masterVariantsLoading;
 
   const setVersionId = useCallback(
@@ -272,6 +279,7 @@ export default function PricingDetailTemplate({ masterId }: Props) {
                   isDeleting={deleteRules.isPending}
                   optionGroups={selectedVersionDetail?.optionGroups ?? []}
                   variantOptions={variants}
+                  priceTargets={priceTargets}
                   onSave={handleSave}
                   onDelete={
                     canRun(useDeleteVersionPricingRules) ? handleDelete : undefined

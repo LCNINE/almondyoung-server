@@ -40,7 +40,7 @@ import {
 } from '../../../schema/catalog.schema';
 
 describe('ProductVersionsService Medusa projection outbox events', () => {
-  function makeService() {
+  function makeService(ambientTx?: object) {
     const productPublisher = {
       publishEvent: jest.fn().mockResolvedValue(undefined),
       enqueue: jest.fn().mockResolvedValue(undefined),
@@ -49,6 +49,7 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
       assembleActiveVersionSnapshot: jest.fn(),
     };
     const pricingValidator = {
+      assertPublishablePrices: jest.fn().mockResolvedValue(undefined),
       validateCalculatedPrices: jest.fn().mockResolvedValue(undefined),
     };
     const priceCacheService = {
@@ -68,7 +69,7 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
     };
 
     const service = new ProductVersionsService(
-      { run: (fn: any, t?: any) => (t ? fn(t) : fn(undefined)) } as any,
+      { run: (fn: any, t?: any) => (t ? fn(t) : fn(ambientTx)) } as any,
       productPublisher as any,
       pricingValidator as any,
       {} as any,
@@ -374,6 +375,7 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
     });
     (service as any)._validateVariantCodeUniqueness = jest.fn(async () => order.push('validateVariantCode'));
     service.validateProductCodeUniqueness = jest.fn(async () => order.push('validateProductCode')) as any;
+    pricingValidator.assertPublishablePrices.mockImplementation(async () => order.push('requirePrices'));
     pricingValidator.validateCalculatedPrices.mockImplementation(async () => order.push('validatePrices'));
     priceCacheService.cachePricesForVersion.mockImplementation(async () => order.push('cachePrices'));
     (service as any)._reconcileMatchingsAfterPublish = jest.fn(async () => order.push('reconcileMatchings'));
@@ -416,6 +418,7 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
     expect(order).toEqual([
       'validateVariantCode',
       'validateProductCode',
+      'requirePrices',
       'validatePrices',
       'cachePrices',
       'deactivatePrevious',
@@ -491,6 +494,19 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
 
     expect(emit).toHaveBeenNthCalledWith(1, draftVersion, previousActiveVersion, 'published', tx, undefined);
     expect(emit).toHaveBeenNthCalledWith(2, inactiveVersion, previousActiveVersion, 'rollback', tx, undefined);
+  });
+
+  it('does not apply the new check when rolling back an inactive version', async () => {
+    const rows = [{ id: 'version-old', masterId: 'master-1', status: 'inactive', productCode: 'AY-10001' }];
+    const query = Object.assign(Promise.resolve(rows), { limit: async () => rows });
+    const chain = { where: () => query, innerJoin: () => chain };
+    const { service, pricingValidator } = makeService({ select: () => ({ from: () => chain }) });
+    jest.spyOn(service, 'validateProductCodeUniqueness').mockResolvedValue(undefined);
+    pricingValidator.validateCalculatedPrices.mockRejectedValue(new Error('stop after price checks'));
+
+    await expect(service.publishVersion('version-old', 'user-1')).rejects.toThrow('stop after price checks');
+
+    expect(pricingValidator.assertPublishablePrices).not.toHaveBeenCalled();
   });
 
   it('일괄 세션이 잠근 draft 는 개별 발행할 수 없다', async () => {
@@ -907,14 +923,14 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
 });
 
 describe('ProductVersionsService copy mappings', () => {
-  function makeService() {
+  function makeService(ambientTx?: object) {
     const productPublisher = {
       publishEvent: jest.fn().mockResolvedValue(undefined),
       enqueue: jest.fn().mockResolvedValue(undefined),
     };
 
     return new ProductVersionsService(
-      { run: (fn: any, t?: any) => (t ? fn(t) : fn(undefined)) } as any,
+      { run: (fn: any, t?: any) => (t ? fn(t) : fn(ambientTx)) } as any,
       productPublisher as any,
       {} as any,
       {} as any,
@@ -995,7 +1011,7 @@ describe('ProductVersionsService copy mappings', () => {
 });
 
 describe('ProductVersionsService productCode publish validation', () => {
-  function makeService() {
+  function makeService(ambientTx?: object) {
     return new ProductVersionsService(
       {} as any,
       { publishEvent: jest.fn(), enqueue: jest.fn() } as any,
@@ -1123,14 +1139,14 @@ describe('ProductVersionsService deleteDraftVersion purchase constraint cleanup'
     purchaseConstraintId: string;
   };
 
-  function makeService() {
+  function makeService(ambientTx?: object) {
     const productPublisher = {
       publishEvent: jest.fn().mockResolvedValue(undefined),
       enqueue: jest.fn().mockResolvedValue(undefined),
     };
 
     return new ProductVersionsService(
-      { run: (fn: any, t?: any) => (t ? fn(t) : fn(undefined)) } as any,
+      { run: (fn: any, t?: any) => (t ? fn(t) : fn(ambientTx)) } as any,
       productPublisher as any,
       {} as any,
       {} as any,
