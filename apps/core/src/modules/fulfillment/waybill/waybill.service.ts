@@ -5,6 +5,13 @@ import { WaybillManager, type Actor, type IssueOpts } from './waybill.manager';
 import type { BatchResultItem, SenderPreview, WaybillRow, WaybillView } from './waybill.types';
 import { withdrawalVoidKey } from '../services/waybill-void-keys';
 
+function restoreWaybillDate(value: Date | string | null | undefined): Date | null {
+  if (value == null) return null;
+
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
 export function toView(row: WaybillRow): WaybillView {
   return {
     id: row.id,
@@ -15,10 +22,10 @@ export function toView(row: WaybillRow): WaybillView {
     trackingNo: row.trackingNo,
     custOrdNo: row.custOrdNo,
     manifestVersion: row.manifestVersion,
-    issuedAt: row.issuedAt ? row.issuedAt.toISOString() : null,
-    voidedAt: row.voidedAt ? row.voidedAt.toISOString() : null,
+    issuedAt: restoreWaybillDate(row.issuedAt)?.toISOString() ?? null,
+    voidedAt: restoreWaybillDate(row.voidedAt)?.toISOString() ?? null,
     lastError: row.lastError,
-    nextAttemptAt: row.nextAttemptAt ? row.nextAttemptAt.toISOString() : null,
+    nextAttemptAt: restoreWaybillDate(row.nextAttemptAt)?.toISOString() ?? null,
     transientAttempts: row.transientAttempts,
   };
 }
@@ -108,12 +115,14 @@ export class WaybillService {
   }
 
   private async afterVoid({ shipmentId, voidedAt }: WaybillRow): Promise<void> {
-    if ((await this.resumeAfterVoid(shipmentId)) || !voidedAt) {
+    const voidedDate = restoreWaybillDate(voidedAt);
+
+    if ((await this.resumeAfterVoid(shipmentId)) || !voidedDate) {
       return;
     }
 
     try {
-      await this.manager.returnIdleToDraft(shipmentId, voidedAt);
+      await this.manager.returnIdleToDraft(shipmentId, voidedDate);
     } catch (error) {
       this.logger.warn(`Failed to return shipment to draft after waybill void: shipmentId=${shipmentId}`, error);
     }
