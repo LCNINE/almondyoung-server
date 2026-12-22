@@ -3,7 +3,7 @@ import { Test } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
 import { eq, inArray, like } from 'drizzle-orm';
 import { DbService, TxFor } from '@app/db';
-import { ConflictError } from '@app/shared';
+import { ConflictError, NotFoundError } from '@app/shared';
 import { INVENTORY_STREAM } from '@packages/event-contracts/streams';
 import { mergedSchema, MergedSchema } from '../../../platform/database/merged-schema';
 import {
@@ -35,8 +35,13 @@ class NestedDbService extends DbService<MergedSchema> {
   outer: Tx | null = null;
 
   override run<T>(fn: (tx: Tx) => Promise<T>, tx?: Tx): Promise<T> {
-    if (tx) return fn(tx);
-    if (!this.outer) throw new Error('outer transaction is missing');
+    if (tx) {
+      return fn(tx);
+    }
+
+    if (!this.outer) {
+      throw new Error('outer transaction is missing');
+    }
 
     return this.outer.transaction(fn);
   }
@@ -71,8 +76,13 @@ describeIfDb('ProductSkuMappingService.upsertMany (DB integration)', () => {
       ],
     })
       .useMocker((token) => {
-        if (token === DbService) return dbService;
-        if (typeof token === 'string') return outbox;
+        if (token === DbService) {
+          return dbService;
+        }
+
+        if (typeof token === 'string') {
+          return outbox;
+        }
 
         return {};
       })
@@ -153,6 +163,37 @@ describeIfDb('ProductSkuMappingService.upsertMany (DB integration)', () => {
     return { skus, links, matchings };
   }
 
+  async function linkRows(tx: Tx, variantIds: string[]) {
+    return tx
+      .select({
+        matchingId: wmsTables.productVariantSkuLinks.productMatchingId,
+        skuId: wmsTables.productVariantSkuLinks.skuId,
+        quantity: wmsTables.productVariantSkuLinks.quantity,
+        createdAt: wmsTables.productVariantSkuLinks.createdAt,
+      })
+      .from(wmsTables.productVariantSkuLinks)
+      .innerJoin(
+        wmsTables.productMatchings,
+        eq(wmsTables.productMatchings.id, wmsTables.productVariantSkuLinks.productMatchingId),
+      )
+      .where(inArray(wmsTables.productMatchings.variantId, variantIds))
+      .orderBy(wmsTables.productVariantSkuLinks.skuId);
+  }
+
+  async function seedSkus(tx: Tx, seeded: Awaited<ReturnType<typeof seed>>, count: number) {
+    return tx
+      .insert(wmsTables.skus)
+      .values(
+        Array.from({ length: count }, (_, index) => ({
+          name: `${seeded.tag}-existing-${index}`,
+          code: randomUUID(),
+          holderId: seeded.holder.id,
+          deliveryProfileId: seeded.profile.id,
+        })),
+      )
+      .returning();
+  }
+
   it('creates and links 120 skus in one request', async () => {
     await inRollback(async (tx) => {
       const { tag, variantIds, items, master } = await seed(tx, 120);
@@ -165,6 +206,7 @@ describeIfDb('ProductSkuMappingService.upsertMany (DB integration)', () => {
       const { skus, links } = await written(tx, tag, variantIds);
 
       expect(response.data.map((row) => row.variantId)).toEqual(variantIds);
+      expect(skus).toHaveLength(120);
       expect(new Set(skus.map((sku) => sku.code)).size).toBe(120);
       expect(links.map((link) => link.variantId).sort()).toEqual([...variantIds].sort());
       expect(
@@ -199,11 +241,14 @@ describeIfDb('ProductSkuMappingService.upsertMany (DB integration)', () => {
 
       await service.upsertMany(dto);
 
+      const before = await linkRows(tx, variantIds);
       const second = service.upsertMany(dto);
 
       await expect(second).rejects.toBeInstanceOf(ConflictError);
       await expect(second).rejects.toThrow('이미 재고가 연결된 옵션이 있습니다');
       expect((await written(tx, tag, variantIds)).skus).toHaveLength(2);
+      expect(before).toHaveLength(2);
+      expect(await linkRows(tx, variantIds)).toEqual(before);
     });
   });
 
@@ -218,31 +263,77 @@ describeIfDb('ProductSkuMappingService.upsertMany (DB integration)', () => {
     });
   });
 
-  it('locks the union of every sku and variant before the first item', async () => {
+  it('locks and captures the union once, in order, and refreshes once', async () => {
     await inRollback(async (tx) => {
-      const { variantIds, items, holder, profile, tag } = await seed(tx, 2);
-      const existing = await tx
-        .insert(wmsTables.skus)
-        .values(
-          [0, 1].map((index) => ({
-            name: `${tag}-existing-${index}`,
-            code: randomUUID(),
-            holderId: holder.id,
-            deliveryProfileId: profile.id,
-          })),
-        )
-        .returning();
-      const skuIds = existing.map((sku) => sku.id).sort();
+      const seeded = await seed(tx, 3);
+      const { variantIds, items } = seeded;
+      const skuIds = (await seedSkus(tx, seeded, 3)).map((sku) => sku.id).sort();
       const lockSkus = jest.spyOn(projection, 'lockSkus');
       const lockTargets = jest.spyOn(projection, 'lockVariantTargets');
+      const capture = jest.spyOn(projection, 'capture');
+      const refresh = jest.spyOn(projection, 'refresh');
 
       await service.upsertMany({
-        items: items.map((item, index) => ({ ...item, links: [{ skuId: skuIds[1 - index] }] })),
+        items: items.map((item, index) => ({ ...item, links: [{ skuId: skuIds[2 - index] }] })),
       });
 
+      expect(lockSkus).toHaveBeenCalledTimes(1);
+      expect(lockTargets).toHaveBeenCalledTimes(1);
+      expect(capture).toHaveBeenCalledTimes(1);
+      expect(refresh).toHaveBeenCalledTimes(1);
       expect(lockSkus.mock.calls[0][1]).toEqual(skuIds);
       expect(lockTargets.mock.calls[0][1]).toEqual(variantIds);
+
+      const order = [lockSkus, lockTargets, capture, refresh].map((spy) => spy.mock.invocationCallOrder[0]);
+
+      expect(order).toEqual([...order].sort((a, b) => a - b));
       jest.restoreAllMocks();
+    });
+  });
+
+  it('writes nothing when one variant does not exist', async () => {
+    await inRollback(async (tx) => {
+      const { tag, variantIds, items } = await seed(tx, 2);
+      const missing = randomUUID();
+
+      await expect(
+        service.upsertMany({ items: [items[0], { ...items[1], variantId: missing }] }),
+      ).rejects.toBeInstanceOf(NotFoundError);
+
+      const { skus, matchings } = await written(tx, tag, [...variantIds, missing]);
+
+      expect(skus).toHaveLength(0);
+      expect(matchings).toHaveLength(0);
+    });
+  });
+
+  it('treats an upper case variantId as the same variant', async () => {
+    await inRollback(async (tx) => {
+      const { tag, variantIds, items } = await seed(tx, 1);
+
+      const response = await service.upsertMany({
+        items: [{ ...items[0], variantId: variantIds[0].toUpperCase(), expectUnlinked: true }],
+      });
+
+      expect(response.data).toMatchObject([{ variantId: variantIds[0], exists: true }]);
+      expect((await written(tx, tag, variantIds)).links).toHaveLength(1);
+    });
+  });
+
+  it('accepts one sku referenced in different letter cases', async () => {
+    await inRollback(async (tx) => {
+      const seeded = await seed(tx, 2);
+      const { variantIds, items } = seeded;
+      const [sku] = await seedSkus(tx, seeded, 1);
+
+      await service.upsertMany({
+        items: [
+          { ...items[0], links: [{ skuId: sku.id }] },
+          { ...items[1], links: [{ skuId: sku.id.toUpperCase() }] },
+        ],
+      });
+
+      expect((await linkRows(tx, variantIds)).map((link) => link.skuId)).toEqual([sku.id, sku.id]);
     });
   });
 });

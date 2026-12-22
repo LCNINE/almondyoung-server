@@ -1,5 +1,8 @@
 import { ConflictError } from '@app/shared';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { NewSkuPermissionGuard } from '../guards/new-sku-permission.guard';
+import { ProductSkuMappingService } from '../services/product-sku-mapping.service';
 import { ProductSkuMappingController } from './product-sku-mapping.controller';
 
 describe('ProductSkuMappingController', () => {
@@ -40,7 +43,14 @@ describe('ProductSkuMappingController', () => {
     const service = {
       upsertMany: jest.fn().mockRejectedValue(error),
     };
-    const controller = new ProductSkuMappingController(service as never);
+    const moduleRef = await Test.createTestingModule({
+      controllers: [ProductSkuMappingController],
+      providers: [{ provide: ProductSkuMappingService, useValue: service }],
+    })
+      .overrideGuard(NewSkuPermissionGuard)
+      .useValue({ canActivate: () => true })
+      .compile();
+    const controller = moduleRef.get(ProductSkuMappingController);
 
     await expect(controller.upsertMany({ items: [] })).rejects.toBe(error);
   });

@@ -4,19 +4,29 @@ import { PermissionCheckpoints } from '@app/authorization';
 const NEW_SKU_DENIED = '새 재고상품을 만들려면 inventory.master.write 권한이 필요합니다.';
 
 function linksRequestNewSku(body: unknown): boolean {
-  if (!body || typeof body !== 'object' || !('links' in body)) return false;
+  if (!body || typeof body !== 'object' || !('links' in body)) {
+    return false;
+  }
+
   const links = body.links;
-  if (!Array.isArray(links)) return false;
+
+  if (!Array.isArray(links)) {
+    return false;
+  }
 
   return links.some(
     (link: unknown) => !!link && typeof link === 'object' && 'newSku' in link && link.newSku !== undefined,
   );
 }
 
-/** payload 의 links, 또는 대량 저장의 items[].links 중 하나라도 새 재고상품 생성을 요구하는가. */
 export function bodyRequestsNewSku(body: unknown): boolean {
-  if (linksRequestNewSku(body)) return true;
-  if (!body || typeof body !== 'object' || !('items' in body) || !Array.isArray(body.items)) return false;
+  if (linksRequestNewSku(body)) {
+    return true;
+  }
+
+  if (!body || typeof body !== 'object' || !('items' in body) || !Array.isArray(body.items)) {
+    return false;
+  }
 
   return body.items.some(linksRequestNewSku);
 }

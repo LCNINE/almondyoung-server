@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, OmitType } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -11,9 +11,19 @@ import {
   IsUUID,
   ValidateNested,
 } from 'class-validator';
+import { MatchingLinkInputDto } from './matching-link-input.dto';
 import { UpsertMatchingDto } from './upsert-matching.dto';
 
-export class BulkUpsertMatchingItemDto extends UpsertMatchingDto {
+export class BulkUpsertMatchingItemDto extends OmitType(UpsertMatchingDto, ['links'] as const) {
+  @ApiProperty({
+    description: '매칭 링크 목록. 생략할 수 없고 빈 배열이면 연결을 지운다',
+    type: [MatchingLinkInputDto],
+  })
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => MatchingLinkInputDto)
+  links: MatchingLinkInputDto[];
+
   @ApiProperty({ description: 'Variant ID' })
   @IsUUID()
   variantId: string;

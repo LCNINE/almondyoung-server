@@ -1,12 +1,12 @@
 import { lockProductVariants } from '../../inventory/product-sellable-quantity/services/product-variant-lock';
 import { Injectable, BadRequestException, Logger, NotFoundException } from '@nestjs/common';
-import { ConflictError } from '@app/shared';
+import { ConflictError, NotFoundError } from '@app/shared';
 import { AnyTx, DbService, InjectTypedDb, TxFor } from '@app/db';
 import { MergedSchema } from '../../../platform/database/merged-schema';
 import { wmsTables, DbTx } from '../../inventory/schema/inventory.schema';
 import { eq, inArray, sql, and, desc } from 'drizzle-orm';
 import { UpsertMatchingDto } from '../dto/upsert-matching.dto';
-import { BulkUpsertMatchingDto } from '../dto/bulk-upsert-matching.dto';
+import { BulkUpsertMatchingDto, BulkUpsertMatchingItemDto } from '../dto/bulk-upsert-matching.dto';
 import { ProductSellableQuantityService } from '../../inventory/product-sellable-quantity/services/product-sellable-quantity.service';
 import { ProductSellableQuantityResult } from '../../inventory/product-sellable-quantity/services/product-sellable-quantity.calculator';
 import { FulfillmentOrderCreationBacklogService } from '../../fulfillment/backlog/fulfillment-order-creation-backlog.service';
@@ -337,20 +337,38 @@ export class ProductSkuMappingService {
   async upsertMany(dto: BulkUpsertMatchingDto, tx?: AnyTx): Promise<VariantMatchingBatchResponseDto> {
     return this.dbService.run(
       async (trx) => {
-        const variantIds = dto.items.map((item) => item.variantId);
-        const links = dto.items.flatMap((item) => item.links ?? []);
+        const items = dto.items.map((item) => this.canonicaliseIds(item));
 
-        await this.lockForMatching(trx, links, variantIds);
+        items.forEach((item) => this.assertSavable(item.variantId, item));
+
+        const variantIds = items.map((item) => item.variantId);
+        const links = items.flatMap((item) => item.links);
+        const { catalogTx, modelTargets } = await this.lockForMatching(trx, links, variantIds);
+
+        await this.assertVariantsExist(trx, variantIds);
         await this.assertUnlinked(
           trx,
-          dto.items.filter((item) => item.expectUnlinked).map((item) => item.variantId),
+          items.filter((item) => item.expectUnlinked).map((item) => item.variantId),
         );
 
-        for (const item of dto.items) {
-          await this.upsert(item.variantId, item, trx, { deferRecalculation: true });
+        const previousModels = await this.modelProjection.capture(catalogTx, modelTargets);
+        const wakingVariantIds: string[] = [];
+
+        for (const item of items) {
+          const { wakesBacklog } = await this.saveMatching(trx, item.variantId, item);
+
+          if (wakesBacklog) {
+            wakingVariantIds.push(item.variantId);
+          }
         }
 
         await this.productSellableQuantity.recalculateAndPublishForVariants(variantIds, trx);
+
+        for (const variantId of wakingVariantIds) {
+          await this.fulfillmentBacklog.wakeBacklogsWaitingForVariant(variantId, trx);
+        }
+
+        await this.modelProjection.refresh(catalogTx, modelTargets, previousModels);
 
         return this.getVariantMatchingBatch(variantIds, trx);
       },
@@ -358,8 +376,32 @@ export class ProductSkuMappingService {
     );
   }
 
+  private canonicaliseIds(item: BulkUpsertMatchingItemDto): BulkUpsertMatchingItemDto {
+    return {
+      ...item,
+      variantId: item.variantId.toLowerCase(),
+      masterId: item.masterId?.toLowerCase(),
+      links: item.links.map((link) => (link.skuId ? { ...link, skuId: link.skuId.toLowerCase() } : link)),
+    };
+  }
+
+  private async assertVariantsExist(trx: DbTx, variantIds: string[]): Promise<void> {
+    const variants = await trx
+      .select({ id: productVariants.id })
+      .from(productVariants)
+      .where(inArray(productVariants.id, variantIds));
+    const existingIds = new Set(variants.map((variant) => variant.id));
+    const missing = variantIds.filter((variantId) => !existingIds.has(variantId));
+
+    if (missing.length > 0) {
+      throw new NotFoundError(`Variant not found: ${missing.join(', ')}`);
+    }
+  }
+
   private async assertUnlinked(trx: DbTx, variantIds: string[]): Promise<void> {
-    if (variantIds.length === 0) return;
+    if (variantIds.length === 0) {
+      return;
+    }
 
     const [linked] = await trx
       .select({ variantId: wmsTables.productMatchings.variantId })
@@ -376,155 +418,20 @@ export class ProductSkuMappingService {
     }
   }
 
-  async upsert(variantId: string, dto: UpsertMatchingDto, tx?: AnyTx, options: { deferRecalculation?: boolean } = {}) {
+  async upsert(variantId: string, dto: UpsertMatchingDto, tx?: AnyTx) {
     return this.dbService.run(
       async (trx) => {
-        if (!variantId) throw new BadRequestException('variantId required');
-        const hasLinks = Array.isArray(dto.links) && dto.links.length > 0;
-
-        if (!hasLinks && dto.policy === undefined) {
-          throw new BadRequestException('variant strategy requires at least one SKU link');
-        }
+        this.assertSavable(variantId, dto);
 
         const { catalogTx, modelTargets } = await this.lockForMatching(trx, dto.links ?? [], [variantId]);
         const previousModels = await this.modelProjection.capture(catalogTx, modelTargets);
-        const recalculate = async () => {
-          if (options.deferRecalculation) return;
+        const { wakesBacklog } = await this.saveMatching(trx, variantId, dto);
 
-          await this.productSellableQuantity.recalculateAndPublishForVariant(variantId, trx);
-        };
+        await this.productSellableQuantity.recalculateAndPublishForVariant(variantId, trx);
 
-        const existing = await trx.query.productMatchings.findFirst({
-          where: (m, { eq }) => eq(m.variantId, variantId),
-        });
-        const hasExplicitEmptyLinks = Array.isArray(dto.links) && dto.links.length === 0;
-        const existingLinksForEmptyUpdate =
-          existing && hasExplicitEmptyLinks
-            ? await trx.query.productVariantSkuLinks.findMany({
-                where: (l, { eq }) => eq(l.productMatchingId, existing.id),
-              })
-            : [];
-        const isClearingExistingLinks = hasExplicitEmptyLinks && !!existing && existingLinksForEmptyUpdate.length > 0;
-        const isPolicyOnlySave = !hasLinks && !isClearingExistingLinks && dto.policy !== undefined;
-
-        if (isPolicyOnlySave) {
-          const now = new Date();
-          const matchingPolicyPatch = {
-            ...(dto.policy?.preStockSellable !== undefined ? { preStockSellable: dto.policy.preStockSellable } : {}),
-            ...(dto.policy?.alwaysSellableZeroStock !== undefined
-              ? { alwaysSellableZeroStock: dto.policy.alwaysSellableZeroStock }
-              : {}),
-            updatedAt: now,
-          };
-
-          if (existing && Object.keys(matchingPolicyPatch).length > 1) {
-            await trx
-              .update(wmsTables.productMatchings)
-              .set(matchingPolicyPatch)
-              .where(eq(wmsTables.productMatchings.variantId, variantId));
-          }
-
-          await this.upsertSalesVariantPolicy(
-            trx,
-            variantId,
-            dto.policy,
-            {
-              preStockSellable: existing?.preStockSellable ?? true,
-              alwaysSellableZeroStock: existing?.alwaysSellableZeroStock ?? false,
-            },
-            now,
-          );
-
-          await recalculate();
-          await this.modelProjection.refresh(catalogTx, modelTargets, previousModels);
-
-          return this.getByVariant(variantId, trx);
+        if (wakesBacklog) {
+          await this.fulfillmentBacklog.wakeBacklogsWaitingForVariant(variantId, trx);
         }
-
-        if (isClearingExistingLinks && existing) {
-          // 연결을 전부 지우면 «더는 매칭되지 않음»이다. matched+variant+링크 0개는 판매·출고에서 미매칭처럼 동작하면서
-          // 화면엔 매칭됨으로 보여 운영자가 고칠 기회가 없다 — pending 으로 내려 매칭 작업 목록에 다시 띄운다(#1016 12번, 스펙 §5.5).
-          const now = new Date();
-          await trx
-            .delete(wmsTables.productVariantSkuLinks)
-            .where(eq(wmsTables.productVariantSkuLinks.productMatchingId, existing.id));
-          await trx
-            .update(wmsTables.productMatchings)
-            .set({ status: 'pending', strategy: null, isResolved: false, updatedAt: now })
-            .where(eq(wmsTables.productMatchings.id, existing.id));
-          if (dto.policy !== undefined) {
-            await this.upsertSalesVariantPolicy(
-              trx,
-              variantId,
-              dto.policy,
-              {
-                preStockSellable: existing.preStockSellable,
-                alwaysSellableZeroStock: existing.alwaysSellableZeroStock,
-              },
-              now,
-            );
-          }
-          await recalculate();
-          await this.modelProjection.refresh(catalogTx, modelTargets, previousModels);
-
-          return this.getByVariant(variantId, trx);
-        }
-
-        const base = {
-          variantId: variantId,
-          masterId: dto.masterId ?? existing?.masterId ?? null,
-          status: 'matched' as const,
-          priority: 'normal' as const,
-          strategy: 'variant' as const,
-          isResolved: true,
-          preStockSellable: dto.policy?.preStockSellable ?? true,
-          alwaysSellableZeroStock: dto.policy?.alwaysSellableZeroStock ?? false,
-        };
-
-        let matchingId: string;
-        if (existing) {
-          const [row] = await trx
-            .update(wmsTables.productMatchings)
-            .set(base)
-            .where(eq(wmsTables.productMatchings.variantId, variantId))
-            .returning();
-          matchingId = row.id;
-          await trx
-            .delete(wmsTables.productVariantSkuLinks)
-            .where(eq(wmsTables.productVariantSkuLinks.productMatchingId, matchingId));
-        } else {
-          const [row] = await trx.insert(wmsTables.productMatchings).values(base).returning();
-          matchingId = row.id;
-        }
-
-        if (Array.isArray(dto.links) && dto.links.length > 0) {
-          // newSku 가 있으면 여기서 이 트랜잭션 위에 SKU 가 만들어진다.
-          const mappings = await this.linkResolver.resolve(dto.links, trx);
-          await trx.insert(wmsTables.productVariantSkuLinks).values(
-            mappings.map((mapping) => ({
-              productMatchingId: matchingId,
-              skuId: mapping.skuId,
-              quantity: mapping.quantity,
-            })),
-          );
-        }
-
-        await this.upsertSalesVariantPolicy(
-          trx,
-          variantId,
-          dto.policy,
-          {
-            preStockSellable: base.preStockSellable,
-            alwaysSellableZeroStock: base.alwaysSellableZeroStock,
-          },
-          undefined,
-          { preserveExistingUnspecified: false },
-        );
-
-        // 라인에는 쓰지 않는다 — 라인 구성은 FO 생성이 굳히고(#1063), 이미 굳힌 라인을 바꾸는 건 «기존 출고에도 적용»(PR 2)이다
-
-        await recalculate();
-        await this.fulfillmentBacklog.wakeBacklogsWaitingForVariant(variantId, trx);
 
         await this.modelProjection.refresh(catalogTx, modelTargets, previousModels);
 
@@ -532,6 +439,148 @@ export class ProductSkuMappingService {
       },
       tx as MergedTx | undefined,
     );
+  }
+
+  private assertSavable(variantId: string, dto: UpsertMatchingDto): void {
+    if (!variantId) {
+      throw new BadRequestException('variantId required');
+    }
+
+    const hasLinks = Array.isArray(dto.links) && dto.links.length > 0;
+
+    if (!hasLinks && dto.policy === undefined) {
+      throw new BadRequestException('variant strategy requires at least one SKU link');
+    }
+  }
+
+  private async saveMatching(trx: DbTx, variantId: string, dto: UpsertMatchingDto) {
+    const hasLinks = Array.isArray(dto.links) && dto.links.length > 0;
+
+    const existing = await trx.query.productMatchings.findFirst({
+      where: (m, { eq }) => eq(m.variantId, variantId),
+    });
+    const hasExplicitEmptyLinks = Array.isArray(dto.links) && dto.links.length === 0;
+    const existingLinksForEmptyUpdate =
+      existing && hasExplicitEmptyLinks
+        ? await trx.query.productVariantSkuLinks.findMany({
+            where: (l, { eq }) => eq(l.productMatchingId, existing.id),
+          })
+        : [];
+    const isClearingExistingLinks = hasExplicitEmptyLinks && !!existing && existingLinksForEmptyUpdate.length > 0;
+    const isPolicyOnlySave = !hasLinks && !isClearingExistingLinks && dto.policy !== undefined;
+
+    if (isPolicyOnlySave) {
+      const now = new Date();
+      const matchingPolicyPatch = {
+        ...(dto.policy?.preStockSellable !== undefined ? { preStockSellable: dto.policy.preStockSellable } : {}),
+        ...(dto.policy?.alwaysSellableZeroStock !== undefined
+          ? { alwaysSellableZeroStock: dto.policy.alwaysSellableZeroStock }
+          : {}),
+        updatedAt: now,
+      };
+
+      if (existing && Object.keys(matchingPolicyPatch).length > 1) {
+        await trx
+          .update(wmsTables.productMatchings)
+          .set(matchingPolicyPatch)
+          .where(eq(wmsTables.productMatchings.variantId, variantId));
+      }
+
+      await this.upsertSalesVariantPolicy(
+        trx,
+        variantId,
+        dto.policy,
+        {
+          preStockSellable: existing?.preStockSellable ?? true,
+          alwaysSellableZeroStock: existing?.alwaysSellableZeroStock ?? false,
+        },
+        now,
+      );
+
+      return { wakesBacklog: false };
+    }
+
+    if (isClearingExistingLinks && existing) {
+      // 연결을 전부 지우면 «더는 매칭되지 않음»이다. matched+variant+링크 0개는 판매·출고에서 미매칭처럼 동작하면서
+      // 화면엔 매칭됨으로 보여 운영자가 고칠 기회가 없다 — pending 으로 내려 매칭 작업 목록에 다시 띄운다(#1016 12번, 스펙 §5.5).
+      const now = new Date();
+      await trx
+        .delete(wmsTables.productVariantSkuLinks)
+        .where(eq(wmsTables.productVariantSkuLinks.productMatchingId, existing.id));
+      await trx
+        .update(wmsTables.productMatchings)
+        .set({ status: 'pending', strategy: null, isResolved: false, updatedAt: now })
+        .where(eq(wmsTables.productMatchings.id, existing.id));
+      if (dto.policy !== undefined) {
+        await this.upsertSalesVariantPolicy(
+          trx,
+          variantId,
+          dto.policy,
+          {
+            preStockSellable: existing.preStockSellable,
+            alwaysSellableZeroStock: existing.alwaysSellableZeroStock,
+          },
+          now,
+        );
+      }
+
+      return { wakesBacklog: false };
+    }
+
+    const base = {
+      variantId: variantId,
+      masterId: dto.masterId ?? existing?.masterId ?? null,
+      status: 'matched' as const,
+      priority: 'normal' as const,
+      strategy: 'variant' as const,
+      isResolved: true,
+      preStockSellable: dto.policy?.preStockSellable ?? true,
+      alwaysSellableZeroStock: dto.policy?.alwaysSellableZeroStock ?? false,
+    };
+
+    let matchingId: string;
+    if (existing) {
+      const [row] = await trx
+        .update(wmsTables.productMatchings)
+        .set(base)
+        .where(eq(wmsTables.productMatchings.variantId, variantId))
+        .returning();
+      matchingId = row.id;
+      await trx
+        .delete(wmsTables.productVariantSkuLinks)
+        .where(eq(wmsTables.productVariantSkuLinks.productMatchingId, matchingId));
+    } else {
+      const [row] = await trx.insert(wmsTables.productMatchings).values(base).returning();
+      matchingId = row.id;
+    }
+
+    if (Array.isArray(dto.links) && dto.links.length > 0) {
+      // newSku 가 있으면 여기서 이 트랜잭션 위에 SKU 가 만들어진다.
+      const mappings = await this.linkResolver.resolve(dto.links, trx);
+      await trx.insert(wmsTables.productVariantSkuLinks).values(
+        mappings.map((mapping) => ({
+          productMatchingId: matchingId,
+          skuId: mapping.skuId,
+          quantity: mapping.quantity,
+        })),
+      );
+    }
+
+    await this.upsertSalesVariantPolicy(
+      trx,
+      variantId,
+      dto.policy,
+      {
+        preStockSellable: base.preStockSellable,
+        alwaysSellableZeroStock: base.alwaysSellableZeroStock,
+      },
+      undefined,
+      { preserveExistingUnspecified: false },
+    );
+
+    // 라인에는 쓰지 않는다 — 라인 구성은 FO 생성이 굳히고(#1063), 이미 굳힌 라인을 바꾸는 건 «기존 출고에도 적용»(PR 2)이다
+
+    return { wakesBacklog: true };
   }
 
   async updateVariantStockPolicy(variantId: string, dto: UpdateVariantStockPolicyDto, tx?: AnyTx) {
