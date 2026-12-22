@@ -1,0 +1,165 @@
+import { createSaveQueue } from './save-queue';
+
+function deferred() {
+  let resolve: () => void = () => undefined;
+  let reject: (error: Error) => void = () => undefined;
+  const promise = new Promise<void>((onResolve, onReject) => {
+    resolve = onResolve;
+    reject = onReject;
+  });
+
+  return { promise, resolve, reject };
+}
+
+const settle = () => jest.advanceTimersByTimeAsync(0);
+
+describe('createSaveQueue', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it('800ms 안의 변경 세 번은 한 번만 저장한다', async () => {
+    const save = jest.fn(async () => undefined);
+    const queue = createSaveQueue(save);
+
+    queue.schedule();
+    await jest.advanceTimersByTimeAsync(300);
+    queue.schedule();
+    await jest.advanceTimersByTimeAsync(300);
+    queue.schedule();
+    await jest.advanceTimersByTimeAsync(799);
+    expect(save).not.toHaveBeenCalled();
+    expect(queue.getState()).toBe('saving');
+
+    await jest.advanceTimersByTimeAsync(1);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(queue.getState()).toBe('saved');
+  });
+
+  it('저장 중에 고치면 겹치지 않고 끝난 뒤 최신 값으로 한 번 더 저장한다', async () => {
+    let value = 'a';
+    const sent: string[] = [];
+    const first = deferred();
+    const queue = createSaveQueue(async () => {
+      sent.push(value);
+
+      if (sent.length === 1) {
+        await first.promise;
+      }
+    });
+
+    queue.schedule();
+    await jest.advanceTimersByTimeAsync(800);
+    value = 'b';
+    queue.schedule();
+    value = 'c';
+    queue.schedule();
+    await jest.advanceTimersByTimeAsync(5000);
+    expect(sent).toEqual(['a']);
+
+    first.resolve();
+    await settle();
+    expect(queue.getState()).toBe('saving');
+
+    await jest.advanceTimersByTimeAsync(800);
+    expect(sent).toEqual(['a', 'c']);
+    expect(queue.getState()).toBe('saved');
+  });
+
+  it('실패하면 error 이고 flush 로 다시 저장한다', async () => {
+    const save = jest
+      .fn<Promise<void>, []>()
+      .mockRejectedValueOnce(new Error('fail'))
+      .mockResolvedValue(undefined);
+    const queue = createSaveQueue(save);
+
+    queue.schedule();
+    await jest.advanceTimersByTimeAsync(800);
+    expect(queue.getState()).toBe('error');
+
+    await jest.advanceTimersByTimeAsync(5000);
+    expect(save).toHaveBeenCalledTimes(1);
+
+    await queue.flush();
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(queue.getState()).toBe('saved');
+  });
+
+  it('저장이 실패하는 동안 고친 값은 이어서 저장한다', async () => {
+    const first = deferred();
+    const save = jest
+      .fn<Promise<void>, []>()
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValue(undefined);
+    const queue = createSaveQueue(save);
+
+    queue.schedule();
+    await jest.advanceTimersByTimeAsync(800);
+    queue.schedule();
+    first.reject(new Error('fail'));
+    await jest.advanceTimersByTimeAsync(800);
+
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(queue.getState()).toBe('saved');
+  });
+
+  it('flush 는 기다리지 않고 저장하고, 저장 중에 고친 값까지 끝나야 풀린다', async () => {
+    const runs = [deferred(), deferred()];
+    let count = 0;
+    const save = jest.fn(() => runs[count++].promise);
+    const queue = createSaveQueue(save);
+    const done = jest.fn();
+
+    queue.schedule();
+    void queue.flush().then(done);
+    expect(save).toHaveBeenCalledTimes(1);
+
+    queue.schedule();
+    runs[0].resolve();
+    await settle();
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(done).not.toHaveBeenCalled();
+
+    runs[1].resolve();
+    await settle();
+    expect(done).toHaveBeenCalledTimes(1);
+
+    await jest.advanceTimersByTimeAsync(5000);
+    expect(save).toHaveBeenCalledTimes(2);
+  });
+
+  it('flush 는 저장이 실패하면 거절된다', async () => {
+    const queue = createSaveQueue(() => Promise.reject(new Error('fail')));
+
+    queue.schedule();
+
+    await expect(queue.flush()).rejects.toThrow('fail');
+    expect(queue.getState()).toBe('error');
+  });
+
+  it('저장할 것이 없으면 flush 는 보내지 않는다', async () => {
+    const save = jest.fn(async () => undefined);
+    const queue = createSaveQueue(save);
+
+    await queue.flush();
+
+    expect(save).not.toHaveBeenCalled();
+    expect(queue.getState()).toBe('idle');
+  });
+
+  it('상태가 바뀔 때만 알리고 구독을 끊으면 알리지 않는다', async () => {
+    const queue = createSaveQueue(async () => undefined);
+    const listener = jest.fn();
+    const unsubscribe = queue.subscribe(listener);
+
+    queue.schedule();
+    queue.schedule();
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    await queue.flush();
+    expect(listener).toHaveBeenCalledTimes(2);
+
+    unsubscribe();
+    queue.schedule();
+    expect(listener).toHaveBeenCalledTimes(2);
+  });
+});

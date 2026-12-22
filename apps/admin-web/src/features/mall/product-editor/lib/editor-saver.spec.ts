@@ -1,0 +1,834 @@
+import type {
+  BulkUpsertMatchingItemDto,
+  StockPolicyDto,
+  VariantMatchingBatchItemDto,
+} from '@/lib/types/dto/matching';
+import type {
+  PricingRulesResponseDto,
+  ReplacePricingRulesDto,
+} from '@/lib/types/dto/products';
+import type {
+  MasterVersionDetailDto,
+  ProductOptionGroup,
+  UpdateMasterVersionDto,
+} from '@/lib/services/products/products-detail.types';
+import { toProductOptionsFormValues } from '../../products-detail/components/options/product-options-model';
+import type { EditorRow } from '../model/editor-row';
+import { carryRows } from '../model/option-values';
+import { readTablePrices } from '../model/price-rules';
+import { readSaleDate, readSaleMode } from '../model/sale-mode';
+import { createEditorSaver, type EditorSaveApi } from './editor-saver';
+import { createSaveQueue } from './save-queue';
+import type { EditorForm, SaveStep } from './save-plan';
+
+const DEFAULT_POLICY: StockPolicyDto = {
+  preStockSellable: true,
+  alwaysSellableZeroStock: false,
+  availabilityOverride: null,
+  comingSoonDate: null,
+  restockDate: null,
+  restockApproximate: false,
+  discontinuing: false,
+};
+
+type ServerVariant = { id: string; valueIds: string[]; active: boolean };
+type ServerMatching = {
+  links: { skuId: string; quantity: number }[];
+  policy: StockPolicyDto;
+};
+
+function version(
+  optionGroups: ProductOptionGroup[],
+  variants: ServerVariant[]
+): MasterVersionDetailDto {
+  return {
+    id: 'ver-1',
+    masterId: 'm-1',
+    version: 1,
+    status: 'draft',
+    name: '젤',
+    description: null,
+    descriptionHtml: null,
+    brand: null,
+    seoTitle: null,
+    seoDescription: null,
+    seoKeywords: null,
+    isWholesaleOnly: null,
+    isMembershipOnly: null,
+    parentVersionId: null,
+    draftOwnerId: null,
+    createdAt: '',
+    updatedAt: '',
+    categories: [],
+    images: [],
+    optionGroups: structuredClone(optionGroups),
+    variants: variants.map((variant) => ({
+      id: variant.id,
+      variantName: null,
+      imageId: null,
+      displayOrder: null,
+      status: variant.active ? 'active' : 'inactive',
+      isDefault: false,
+      createdAt: '',
+      updatedAt: '',
+      optionValues: variant.valueIds.map((id) => ({ id, optionGroupId: 'g' })),
+    })),
+  };
+}
+
+function toResponse(rules: ReplacePricingRulesDto): PricingRulesResponseDto {
+  const toRule = (
+    rule: ReplacePricingRulesDto['basePriceRules'][number],
+    index: number
+  ) => ({
+    ...rule,
+    id: `rule-${index}`,
+    scopeTargetIds: rule.scopeTargetIds ?? null,
+    createdAt: '',
+    updatedAt: '',
+  });
+
+  return {
+    basePriceRules: rules.basePriceRules.map(toRule),
+    membershipPriceRules: rules.membershipPriceRules.map(toRule),
+  };
+}
+
+function createServer(names: string[] = ['레드', '블루']) {
+  let nextId = 0;
+  const id = (prefix: string) => `${prefix}-${++nextId}`;
+  const groups: ProductOptionGroup[] = [];
+  let variants: ServerVariant[] = [];
+  let rules: PricingRulesResponseDto = {
+    basePriceRules: [],
+    membershipPriceRules: [],
+  };
+  const matchings = new Map<string, ServerMatching>();
+  const shared = new Set<string>();
+  const calls: string[] = [];
+  const sent = {
+    version: new Array<UpdateMasterVersionDto>(),
+    matchings: new Array<BulkUpsertMatchingItemDto[]>(),
+    rules: new Array<ReplacePricingRulesDto>(),
+  };
+
+  const regenerate = (keep: boolean) => {
+    const combinations = groups.reduce<string[][]>(
+      (all, group) =>
+        all.flatMap((ids) => group.values.map((value) => [...ids, value.id])),
+      [[]]
+    );
+
+    variants = combinations.map((valueIds) => {
+      const same = keep
+        ? variants.find(
+            (variant) =>
+              [...variant.valueIds].sort().join() ===
+              [...valueIds].sort().join()
+          )
+        : undefined;
+
+      return same ?? { id: id('var'), valueIds, active: true };
+    });
+  };
+
+  const addValues = (
+    group: ProductOptionGroup,
+    values: { displayName: string; sortOrder?: number }[]
+  ) =>
+    values.forEach((value) =>
+      group.values.push({
+        id: id('val'),
+        optionGroupId: group.id,
+        displayName: value.displayName,
+        sortOrder: value.sortOrder ?? 0,
+      })
+    );
+
+  const addGroup = (
+    displayName: string,
+    values: { displayName: string; sortOrder?: number }[]
+  ) => {
+    const group = { id: id('grp'), displayName, sortOrder: 1, values: [] };
+    groups.push(group);
+    addValues(group, values);
+  };
+
+  if (names.length > 0) {
+    addGroup(
+      '색상',
+      names.map((displayName, index) => ({ displayName, sortOrder: index + 1 }))
+    );
+  }
+
+  regenerate(false);
+
+  const readVersionNow = () => version(groups, variants);
+  const readMatching = (variantId: string): VariantMatchingBatchItemDto => {
+    const matching = matchings.get(variantId);
+    const stockPolicy = matching?.policy ?? DEFAULT_POLICY;
+
+    return {
+      variantId,
+      exists: true,
+      projection: null,
+      stockPolicy,
+      matching: matching
+        ? {
+            variantId,
+            status: 'matched',
+            stockPolicy,
+            isGift: false,
+            links: matching.links,
+            createdAt: '',
+            updatedAt: '',
+          }
+        : null,
+    };
+  };
+
+  const api: jest.Mocked<EditorSaveApi> = {
+    readVersion: jest.fn(async () => {
+      calls.push('read');
+
+      return readVersionNow();
+    }),
+    updateVersion: jest.fn(async (dto) => {
+      calls.push('options');
+      sent.version.push(structuredClone(dto));
+
+      const diff = dto.optionDiff;
+
+      diff?.add?.forEach((group) => addGroup(group.displayName, group.values));
+      diff?.modifyDisplay?.forEach((change) => {
+        const group = groups.find((item) => item.id === change.optionGroupId);
+
+        change.values?.forEach((value) => {
+          const target = group?.values.find(
+            (item) => item.id === value.optionValueId
+          );
+
+          if (target) {
+            target.displayName = value.displayName ?? target.displayName;
+            target.sortOrder = value.sortOrder ?? target.sortOrder;
+          }
+        });
+      });
+      diff?.addValues?.forEach((change) => {
+        const group = groups.find((item) => item.id === change.optionGroupId);
+
+        if (group) {
+          addValues(group, change.values);
+        }
+      });
+      diff?.removeValues?.forEach((change) => {
+        const group = groups.find((item) => item.id === change.optionGroupId);
+
+        if (group) {
+          group.values = group.values.filter(
+            (value) => !change.optionValueIds.includes(value.id)
+          );
+        }
+      });
+
+      if (diff?.add || diff?.remove) {
+        regenerate(false);
+      } else if (diff?.addValues || diff?.removeValues) {
+        regenerate(true);
+      }
+
+      return readVersionNow();
+    }),
+    updateStatuses: jest.fn(async (updates) => {
+      calls.push('status');
+
+      return {
+        results: updates.map((update) => {
+          const variant = variants.find((item) => item.id === update.id);
+
+          if (!variant) {
+            throw new Error(`no variant ${update.id}`);
+          }
+
+          const cowed = shared.has(variant.id);
+
+          if (cowed) {
+            const cloneId = id('clone');
+            rules = {
+              basePriceRules: rules.basePriceRules.map((rule) => ({
+                ...rule,
+                scopeTargetIds:
+                  rule.scopeTargetIds?.map((target) =>
+                    target === variant.id ? cloneId : target
+                  ) ?? null,
+              })),
+              membershipPriceRules: rules.membershipPriceRules,
+            };
+            variant.id = cloneId;
+          }
+
+          variant.active = update.status === 'active';
+
+          return { originalId: update.id, variantId: variant.id, cowed };
+        }),
+      };
+    }),
+    replaceRules: jest.fn(async (dto) => {
+      calls.push('prices');
+      sent.rules.push(structuredClone(dto));
+      rules = toResponse(dto);
+
+      return structuredClone(rules);
+    }),
+    saveMatchings: jest.fn(async (items) => {
+      calls.push('matching');
+      sent.matchings.push(structuredClone(items));
+      items.forEach((item) =>
+        matchings.set(item.variantId, {
+          links: item.links.map((link) => ({
+            skuId: link.skuId ?? '',
+            quantity: link.quantity ?? 1,
+          })),
+          policy: { ...DEFAULT_POLICY, ...item.policy },
+        })
+      );
+
+      return { data: items.map((item) => readMatching(item.variantId)) };
+    }),
+  };
+
+  return {
+    api,
+    calls,
+    sent,
+    shared,
+    groups,
+    matchings,
+    variants: () => variants,
+    rules: () => rules,
+    setRules: (next: ReplacePricingRulesDto) => {
+      rules = toResponse(next);
+    },
+    load: () => ({
+      version: readVersionNow(),
+      basics: { name: '젤' },
+      rules: structuredClone(rules),
+      matchings: variants.map((variant) => readMatching(variant.id)),
+    }),
+  };
+}
+
+type Server = ReturnType<typeof createServer>;
+
+function openEditor(server: Server, denied: SaveStep[] = []) {
+  const loaded = server.load();
+  const { groups } = toProductOptionsFormValues(loaded.version);
+  const table = readTablePrices(
+    loaded.rules,
+    loaded.version.variants.map((variant) => variant.id)
+  );
+  const matchings = new Map(
+    loaded.matchings.map((item) => [item.variantId, item])
+  );
+  const rows = carryRows([], groups).map((row): EditorRow => {
+    const variant = loaded.version.variants.find(
+      (item) =>
+        item.optionValues
+          .map((value) => `existing-${value.id}`)
+          .sort()
+          .join('.') === (row.key === 'single' ? '' : row.key)
+    );
+    const matching = variant && matchings.get(variant.id);
+    const policy = matching?.stockPolicy ?? DEFAULT_POLICY;
+    const link = matching?.matching?.links?.[0];
+    const price =
+      table.editable && variant ? table.prices.get(variant.id) : undefined;
+
+    return {
+      ...row,
+      variantId: variant?.id ?? null,
+      price: price?.price ?? null,
+      membershipPrice: price?.membershipPrice ?? null,
+      sku: link ? { id: link.skuId, name: link.skuId } : null,
+      quantityPerSale: link?.quantity ?? 1,
+      saleMode: readSaleMode(policy),
+      date: readSaleDate(policy),
+      active: variant?.status !== 'inactive',
+    };
+  });
+
+  let form: EditorForm = { basics: loaded.basics, groups, rows };
+  const saver = createEditorSaver({
+    masterId: 'm-1',
+    api: server.api,
+    loaded,
+    getForm: () => form,
+    updateForm: (update) => {
+      form = update(form);
+    },
+    canSend: (step) => !denied.includes(step),
+  });
+
+  return {
+    saver,
+    form: () => form,
+    edit: (update: (current: EditorForm) => EditorForm) => {
+      form = update(form);
+    },
+    editRow: (index: number, patch: Partial<EditorRow>) => {
+      form = {
+        ...form,
+        rows: form.rows.map((row, at) =>
+          at === index ? { ...row, ...patch } : row
+        ),
+      };
+    },
+    addValue: (displayName: string) => {
+      form = withValue(form, displayName);
+    },
+  };
+}
+
+function withValue(form: EditorForm, displayName: string): EditorForm {
+  const groups = form.groups.map((group, index) =>
+    index === 0
+      ? {
+          ...group,
+          values: [
+            ...group.values,
+            {
+              clientId: `new-${displayName}`,
+              id: null,
+              displayName,
+              sortOrder: group.values.length + 1,
+              imageFileId: null,
+            },
+          ],
+        }
+      : group
+  );
+
+  return { ...form, groups, rows: carryRows(form.rows, groups) };
+}
+
+describe('createEditorSaver', () => {
+  it('바뀐 것이 없으면 아무것도 보내지 않는다', async () => {
+    const server = createServer();
+    const editor = openEditor(server);
+
+    await editor.saver.save();
+
+    expect(server.calls).toEqual([]);
+  });
+
+  it('옵션, 판매 안 함, 가격, 매칭 순서로 보내고 새 옵션에도 값이 들어간다', async () => {
+    const server = createServer();
+    const editor = openEditor(server);
+    editor.addValue('그린');
+    editor.editRow(2, {
+      price: 1800,
+      active: false,
+      sku: { id: 'sku-green', name: '그린' },
+    });
+
+    await editor.saver.save();
+
+    const green = server.variants()[2];
+    const [row] = editor.form().rows.slice(2);
+
+    expect(server.calls).toEqual(['options', 'status', 'prices', 'matching']);
+    expect(green.active).toBe(false);
+    expect(row).toMatchObject({
+      key: 'new-그린',
+      variantId: green.id,
+      price: 1800,
+    });
+    expect(editor.form().groups[0].values[2]).toMatchObject({
+      clientId: 'new-그린',
+      id: green.valueIds[0],
+    });
+    expect(server.sent.matchings).toEqual([
+      [
+        {
+          variantId: green.id,
+          masterId: 'm-1',
+          links: [{ skuId: 'sku-green', quantity: 1 }],
+          policy: expect.objectContaining({ preStockSellable: false }),
+        },
+      ],
+    ]);
+
+    await editor.saver.save();
+    expect(server.calls).toHaveLength(4);
+  });
+
+  it('옵션 종류를 더해 옵션 id 가 모두 바뀌면 가격과 매칭을 새 id 로 보낸다', async () => {
+    const server = createServer([]);
+    const editor = openEditor(server);
+    editor.editRow(0, { price: 1000 });
+    await editor.saver.save();
+
+    editor.edit((form) => {
+      const groups = [
+        {
+          clientId: 'new-size',
+          id: null,
+          displayName: '사이즈',
+          sortOrder: 1,
+          values: ['S', 'M'].map((displayName, index) => ({
+            clientId: `new-${displayName}`,
+            id: null,
+            displayName,
+            sortOrder: index + 1,
+            imageFileId: null,
+          })),
+        },
+      ];
+
+      return { ...form, groups, rows: carryRows(form.rows, groups) };
+    });
+    await editor.saver.save();
+
+    const ids = server.variants().map((variant) => variant.id);
+
+    expect(editor.form().rows.map((row) => row.variantId)).toEqual(ids);
+    expect(server.rules().basePriceRules).toEqual([
+      expect.objectContaining({
+        operationValue: 1000,
+        scopeTargetIds: ids,
+      }),
+    ]);
+  });
+
+  it('가격이 실패하면 매칭을 보내지 않고, 다시 하면 가격부터 보낸다', async () => {
+    const server = createServer();
+    const editor = openEditor(server);
+    const queue = createSaveQueue(editor.saver.save);
+    server.api.replaceRules.mockRejectedValueOnce(new Error('fail'));
+    editor.addValue('그린');
+    editor.editRow(0, { price: 1000, sku: { id: 'sku-1', name: '레드' } });
+
+    queue.schedule();
+    await expect(queue.flush()).rejects.toThrow('fail');
+
+    expect(queue.getState()).toBe('error');
+    expect(server.calls).toEqual(['options']);
+    expect(editor.form().rows[0]).toMatchObject({
+      price: 1000,
+      sku: { id: 'sku-1' },
+    });
+
+    await queue.flush();
+
+    expect(queue.getState()).toBe('saved');
+    expect(server.calls).toEqual(['options', 'prices', 'matching']);
+  });
+
+  it('응답이 끊긴 옵션 저장은 다시 읽고 이어 가서 같은 값을 두 번 넣지 않는다', async () => {
+    const server = createServer();
+    const editor = openEditor(server);
+    const update = server.api.updateVersion.getMockImplementation();
+    server.api.updateVersion.mockImplementationOnce(async (dto) => {
+      await update?.(dto);
+      throw new Error('timeout');
+    });
+    editor.addValue('그린');
+
+    await expect(editor.saver.save()).rejects.toThrow('timeout');
+    await editor.saver.save();
+
+    expect(server.calls.slice(0, 2)).toEqual(['options', 'read']);
+    expect(server.calls).not.toContain('status');
+    expect(server.groups[0].values.map((value) => value.displayName)).toEqual([
+      '레드',
+      '블루',
+      '그린',
+    ]);
+    expect(server.sent.version).toHaveLength(1);
+    expect(editor.form().rows[2].variantId).toBe(server.variants()[2].id);
+  });
+
+  it('응답이 끊긴 가격과 매칭은 원래 값으로 되돌려도 다시 보낸다', async () => {
+    const server = createServer();
+    const editor = openEditor(server);
+    const replace = server.api.replaceRules.getMockImplementation();
+    const match = server.api.saveMatchings.getMockImplementation();
+    server.api.replaceRules.mockImplementationOnce(async (dto) => {
+      await replace?.(dto);
+      throw new Error('timeout');
+    });
+    editor.editRow(0, { price: 1000 });
+    await expect(editor.saver.save()).rejects.toThrow('timeout');
+    editor.editRow(0, { price: null });
+    await editor.saver.save();
+    expect(server.rules().basePriceRules).toEqual([]);
+
+    server.api.saveMatchings.mockImplementationOnce(async (items) => {
+      await match?.(items);
+      throw new Error('timeout');
+    });
+    editor.editRow(0, { sku: { id: 'sku-1', name: '레드' } });
+    await expect(editor.saver.save()).rejects.toThrow('timeout');
+    editor.editRow(0, { sku: null });
+    await editor.saver.save();
+
+    expect(server.matchings.get(server.variants()[0].id)?.links).toEqual([]);
+  });
+
+  it('저장 중에 고친 이름과 가격을 응답이 덮지 않는다', async () => {
+    const server = createServer();
+    const editor = openEditor(server);
+    const update = server.api.updateVersion.getMockImplementation();
+    server.api.updateVersion.mockImplementationOnce(async (dto) => {
+      const response = await update?.(dto);
+
+      editor.edit((form) => ({
+        ...form,
+        basics: { name: '새 이름' },
+        groups: form.groups.map((group) => ({
+          ...group,
+          values: group.values.map((value) =>
+            value.clientId === 'new-그린'
+              ? { ...value, displayName: '초록' }
+              : value
+          ),
+        })),
+      }));
+      editor.editRow(2, { price: 3000 });
+
+      if (!response) {
+        throw new Error('no response');
+      }
+
+      return response;
+    });
+    editor.addValue('그린');
+    await editor.saver.save();
+
+    const green = server.variants()[2];
+
+    expect(editor.form().basics.name).toBe('새 이름');
+    expect(editor.form().groups[0].values[2]).toMatchObject({
+      id: green.valueIds[0],
+      displayName: '초록',
+    });
+    expect(editor.form().rows[2]).toMatchObject({
+      variantId: green.id,
+      price: 3000,
+    });
+
+    await editor.saver.save();
+
+    expect(server.sent.version[1]).toMatchObject({ name: '새 이름' });
+    expect(server.groups[0].values).toHaveLength(3);
+    expect(server.groups[0].values[2].displayName).toBe('초록');
+    expect(server.rules().basePriceRules[0]).toMatchObject({
+      operationValue: 3000,
+      scopeTargetIds: [green.id],
+    });
+  });
+
+  it('저장 중에 지운 새 값은 다음 저장에서 서버에서도 지운다', async () => {
+    const server = createServer();
+    const editor = openEditor(server);
+    const before = editor.form();
+    const update = server.api.updateVersion.getMockImplementation();
+    server.api.updateVersion.mockImplementationOnce(async (dto) => {
+      const response = await update?.(dto);
+      editor.edit(() => before);
+
+      if (!response) {
+        throw new Error('no response');
+      }
+
+      return response;
+    });
+    editor.addValue('그린');
+
+    await editor.saver.save();
+    await editor.saver.save();
+
+    expect(server.groups[0].values.map((value) => value.displayName)).toEqual([
+      '레드',
+      '블루',
+    ]);
+  });
+
+  it('지운 것이 저장된 뒤 되돌린 옵션 값은 다시 만든다', async () => {
+    const server = createServer();
+    const editor = openEditor(server);
+    const before = editor.form();
+    editor.edit((form) => {
+      const groups = form.groups.map((group) => ({
+        ...group,
+        values: group.values.slice(0, 1),
+      }));
+
+      return { ...form, groups, rows: carryRows(form.rows, groups) };
+    });
+    await editor.saver.save();
+    editor.edit(() => before);
+    await editor.saver.save();
+
+    expect(server.groups[0].values.map((value) => value.displayName)).toEqual([
+      '레드',
+      '블루',
+    ]);
+    expect(editor.form().rows[1].variantId).toBe(server.variants()[1].id);
+  });
+
+  it('판매 안 함으로 옵션이 복제되면 새 id 로 바꾸고 재고 연결도 다시 보낸다', async () => {
+    const server = createServer();
+    const [red] = server.variants();
+    const originalId = red.id;
+    server.shared.add(originalId);
+    server.matchings.set(originalId, {
+      links: [{ skuId: 'sku-1', quantity: 2 }],
+      policy: DEFAULT_POLICY,
+    });
+    server.setRules({
+      basePriceRules: [
+        {
+          order: 1,
+          layer: 'base_price',
+          scopeType: 'variants',
+          scopeTargetIds: [originalId],
+          operationType: 'override',
+          operationValue: 1000,
+        },
+      ],
+      membershipPriceRules: [],
+    });
+    const editor = openEditor(server);
+    editor.editRow(0, { active: false });
+
+    await editor.saver.save();
+
+    const cloneId = server.variants()[0].id;
+
+    expect(cloneId).not.toBe(originalId);
+    expect(editor.form().rows[0].variantId).toBe(cloneId);
+    expect(server.calls).toEqual(['status', 'matching']);
+    expect(server.sent.matchings[0]).toEqual([
+      expect.objectContaining({
+        variantId: cloneId,
+        links: [{ skuId: 'sku-1', quantity: 2 }],
+      }),
+    ]);
+  });
+
+  it('표에서 고칠 수 없는 가격 규칙은 옵션이 바뀌어도 건드리지 않는다', async () => {
+    const server = createServer();
+    server.setRules({
+      basePriceRules: [
+        {
+          order: 1,
+          layer: 'base_price',
+          scopeType: 'all_variants',
+          operationType: 'offset',
+          operationValue: 1000,
+        },
+      ],
+      membershipPriceRules: [],
+    });
+    const editor = openEditor(server);
+    editor.addValue('그린');
+    editor.editRow(0, { price: 5000 });
+
+    await editor.saver.save();
+
+    expect(server.api.replaceRules).not.toHaveBeenCalled();
+  });
+
+  it('권한이 없는 단계는 보내지 않고 실패로도 보지 않는다', async () => {
+    const server = createServer();
+    const editor = openEditor(server, ['prices', 'matching']);
+    editor.edit((form) => ({ ...form, basics: { name: '새 이름' } }));
+    editor.editRow(0, { price: 1000, sku: { id: 'sku-1', name: '레드' } });
+
+    await editor.saver.save();
+
+    expect(server.calls).toEqual(['options']);
+  });
+
+  it('매칭은 100줄씩 차례로 보내고, 실패하면 남은 묶음부터 다시 보낸다', async () => {
+    const names = Array.from({ length: 250 }, (_, index) => `옵션 ${index}`);
+    const server = createServer(names);
+    const editor = openEditor(server);
+    const match = server.api.saveMatchings.getMockImplementation();
+    editor.edit((form) => ({
+      ...form,
+      rows: form.rows.map((row) => ({ ...row, discontinuing: true })),
+    }));
+
+    if (match) {
+      server.api.saveMatchings
+        .mockImplementationOnce(match)
+        .mockRejectedValueOnce(new Error('fail'));
+    }
+
+    await expect(editor.saver.save()).rejects.toThrow('fail');
+    await editor.saver.save();
+
+    expect(server.sent.matchings.map((items) => items.length)).toEqual([
+      100, 100, 50,
+    ]);
+  });
+
+  it('연결을 지울 때 서버가 판매 방식을 남겨 두면 한 번 더 보내 맞춘다', async () => {
+    const server = createServer();
+    const [{ id }] = server.variants();
+    server.matchings.set(id, {
+      links: [{ skuId: 'sku-1', quantity: 1 }],
+      policy: DEFAULT_POLICY,
+    });
+    const editor = openEditor(server);
+    server.api.saveMatchings.mockImplementationOnce(async () => {
+      server.matchings.set(id, { links: [], policy: DEFAULT_POLICY });
+
+      return {
+        data: [
+          {
+            variantId: id,
+            exists: true,
+            matching: null,
+            stockPolicy: DEFAULT_POLICY,
+            projection: null,
+          },
+        ],
+      };
+    });
+    editor.editRow(0, { sku: null, saleMode: 'stock' });
+
+    await editor.saver.save();
+
+    expect(server.api.saveMatchings).toHaveBeenCalledTimes(2);
+    expect(server.matchings.get(id)?.policy.preStockSellable).toBe(false);
+  });
+
+  it('이름이 빈 옵션이 있으면 옵션만 미루고 나머지는 저장한다', async () => {
+    const server = createServer();
+    const editor = openEditor(server);
+    editor.editRow(0, { price: 1000 });
+    editor.addValue('');
+
+    await editor.saver.save();
+
+    expect(server.calls).toEqual(['prices']);
+    expect(editor.saver.hasHeld()).toBe(true);
+
+    editor.edit((form) => ({
+      ...form,
+      groups: form.groups.map((group) => ({
+        ...group,
+        values: group.values.map((value) =>
+          value.id ? value : { ...value, displayName: '그린' }
+        ),
+      })),
+    }));
+    await editor.saver.save();
+
+    expect(server.calls).toContain('options');
+    expect(editor.saver.hasHeld()).toBe(false);
+  });
+});

@@ -2,7 +2,7 @@ jest.mock('@/const', () => ({ ALMONDYOUNG_API_BASE_URL: '/core' }), {
   virtual: true,
 });
 jest.mock('../../client', () => ({
-  client: { get: jest.fn(), post: jest.fn() },
+  client: { get: jest.fn(), post: jest.fn(), put: jest.fn() },
 }));
 
 import { client } from '../../client';
@@ -10,6 +10,7 @@ import { matchingClient } from './matching.client';
 
 const get = jest.mocked(client.get);
 const post = jest.mocked(client.post);
+const put = jest.mocked(client.put);
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -66,4 +67,18 @@ it('previews with GET and applies with POST without client candidate IDs', async
   expect(await matchingClient.applyNameMatch()).toEqual(applied);
   expect(get).toHaveBeenCalledWith('/core/matchings/name-match/preview');
   expect(post).toHaveBeenCalledWith('/core/matchings/name-match/apply');
+});
+
+it('saves many variant matchings with one PUT', async () => {
+  const body = {
+    items: [
+      { variantId: 'v1', links: [], policy: { preStockSellable: false } },
+    ],
+  };
+  put.mockResolvedValue({ data: { data: [] } });
+
+  expect(await matchingClient.bulkUpsertVariantMatching(body)).toEqual({
+    data: [],
+  });
+  expect(put).toHaveBeenCalledWith('/core/matchings/variants/bulk', body);
 });

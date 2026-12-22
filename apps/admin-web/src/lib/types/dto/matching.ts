@@ -357,6 +357,18 @@ export interface UpsertMatchingDto {
   policy?: Partial<StockPolicyDto>;
 }
 
+export interface BulkUpsertMatchingItemDto {
+  variantId: string;
+  links: MatchingLinkInputDto[];
+  policy: Partial<StockPolicyDto>;
+  masterId?: string | null;
+  expectUnlinked?: boolean;
+}
+
+export interface BulkUpsertMatchingDto {
+  items: BulkUpsertMatchingItemDto[];
+}
+
 /** GET /matchings/masters/batch-stats 응답 단건 */
 export interface MasterMatchingStatsDto {
   masterId: string;

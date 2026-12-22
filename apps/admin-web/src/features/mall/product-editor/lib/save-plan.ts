@@ -1,0 +1,546 @@
+import type {
+  BulkUpdateProductVariantDto,
+  BulkUpdateProductVariantResultDto,
+  MasterVersionDetailDto,
+  ProductOptionGroup,
+  UpdateMasterVersionDto,
+} from '@/lib/services/products/products-detail.types';
+import type {
+  BulkUpsertMatchingItemDto,
+  StockPolicyDto,
+  VariantMatchingBatchItemDto,
+} from '@/lib/types/dto/matching';
+import type {
+  PricingRulesResponseDto,
+  ReplacePricingRulesDto,
+} from '@/lib/types/dto/products';
+import {
+  toProductOptionsUpdateDto,
+  type ProductOptionGroupFormRow,
+} from '../../products-detail/components/options/product-options-model';
+import type { EditorRow } from '../model/editor-row';
+import { readTablePrices, toPricingRules } from '../model/price-rules';
+import {
+  readSaleDate,
+  readSaleMode,
+  toMatchingPolicy,
+} from '../model/sale-mode';
+
+export type SaveStep = 'version' | 'prices' | 'matching';
+
+export type EditorBasics = Omit<UpdateMasterVersionDto, 'optionDiff'>;
+
+export type EditorForm = {
+  basics: EditorBasics;
+  groups: ProductOptionGroupFormRow[];
+  rows: EditorRow[];
+};
+
+export type LoadedEditor = {
+  version: MasterVersionDetailDto;
+  basics: EditorBasics;
+  rules: PricingRulesResponseDto | null;
+  matchings: VariantMatchingBatchItemDto[] | null;
+};
+
+type SkuLink = { skuId: string; quantity: number };
+
+type SavedVariant = { id: string; valueIds: string[]; active: boolean };
+
+type SavedMatching = { links: SkuLink[]; policy: StockPolicyDto };
+
+export type SavedState = {
+  basics: EditorBasics;
+  optionGroups: ProductOptionGroup[];
+  variants: SavedVariant[];
+  rules: PricingRulesResponseDto | null;
+  matchings: ReadonlyMap<string, SavedMatching> | null;
+  ids: ReadonlyMap<string, string>;
+  versionInDoubt: boolean;
+  rulesInDoubt: boolean;
+  matchingsInDoubt: ReadonlySet<string>;
+};
+
+export type HeldInput = 'name' | 'options';
+
+const SINGLE_KEY = 'single';
+
+const UNSAVED_MATCHING: SavedMatching = {
+  links: [],
+  policy: {
+    preStockSellable: true,
+    alwaysSellableZeroStock: false,
+    availabilityOverride: null,
+    comingSoonDate: null,
+    restockDate: null,
+    restockApproximate: false,
+    discontinuing: false,
+  },
+};
+
+function toSavedVariants(version: MasterVersionDetailDto): SavedVariant[] {
+  return version.variants.map((variant) => ({
+    id: variant.id,
+    valueIds: variant.optionValues.map((value) => value.id),
+    active: variant.status !== 'inactive',
+  }));
+}
+
+function toSavedMatching(item: VariantMatchingBatchItemDto): SavedMatching {
+  return {
+    links: (item.matching?.links ?? []).map(({ skuId, quantity }) => ({
+      skuId,
+      quantity,
+    })),
+    policy: item.stockPolicy,
+  };
+}
+
+export function createSavedState(loaded: LoadedEditor): SavedState {
+  const variants = toSavedVariants(loaded.version);
+  const matchings =
+    loaded.matchings &&
+    new Map(
+      loaded.matchings.map((item) => [item.variantId, toSavedMatching(item)])
+    );
+
+  if (matchings && variants.some((variant) => !matchings.has(variant.id))) {
+    throw new Error('matchings must cover every variant of the version');
+  }
+
+  return {
+    basics: loaded.basics,
+    optionGroups: loaded.version.optionGroups,
+    variants,
+    rules: loaded.rules,
+    matchings,
+    ids: new Map(),
+    versionInDoubt: false,
+    rulesInDoubt: false,
+    matchingsInDoubt: new Set(),
+  };
+}
+
+function toVariantKey(valueIds: string[]): string {
+  return [...valueIds].sort().join('.');
+}
+
+export function assignIds(form: EditorForm, saved: SavedState): EditorForm {
+  const savedValueIds = new Map(
+    saved.optionGroups.map((group) => [
+      group.id,
+      new Set(group.values.map((value) => value.id)),
+    ])
+  );
+  const valueIdByClientId = new Map<string, string>();
+
+  const groups = form.groups.map((group) => {
+    const id =
+      [group.id, saved.ids.get(group.clientId)].find(
+        (candidate) => candidate && savedValueIds.has(candidate)
+      ) ?? null;
+    const known = id ? savedValueIds.get(id) : undefined;
+
+    const values = group.values.map((value) => {
+      const valueId =
+        [value.id, saved.ids.get(value.clientId)].find(
+          (candidate) => candidate && known?.has(candidate)
+        ) ?? null;
+
+      if (valueId) {
+        valueIdByClientId.set(value.clientId, valueId);
+      }
+
+      return valueId === value.id ? value : { ...value, id: valueId };
+    });
+    const same =
+      id === group.id &&
+      values.every((value, index) => value === group.values[index]);
+
+    return same ? group : { ...group, id, values };
+  });
+
+  const variantsById = new Map(
+    saved.variants.map((variant) => [variant.id, variant])
+  );
+  const variantIdByKey = new Map(
+    saved.variants.map((variant) => [
+      toVariantKey(variant.valueIds),
+      variant.id,
+    ])
+  );
+
+  function findVariantId(row: EditorRow): string | null {
+    const clientIds = row.key === SINGLE_KEY ? [] : row.key.split('.');
+    const valueIds = clientIds.flatMap(
+      (clientId) => valueIdByClientId.get(clientId) ?? []
+    );
+
+    if (valueIds.length !== clientIds.length) {
+      return null;
+    }
+
+    const key = toVariantKey(valueIds);
+    const current = row.variantId ? variantsById.get(row.variantId) : undefined;
+
+    if (current && toVariantKey(current.valueIds) === key) {
+      return current.id;
+    }
+
+    return variantIdByKey.get(key) ?? null;
+  }
+
+  const rows = form.rows.map((row) => {
+    const variantId = findVariantId(row);
+
+    return variantId === row.variantId ? row : { ...row, variantId };
+  });
+  const sameGroups = groups.every(
+    (group, index) => group === form.groups[index]
+  );
+  const sameRows = rows.every((row, index) => row === form.rows[index]);
+
+  if (sameGroups && sameRows) {
+    return form;
+  }
+
+  return {
+    ...form,
+    groups: sameGroups ? form.groups : groups,
+    rows: sameRows ? form.rows : rows,
+  };
+}
+
+type Named = { id: string; displayName: string };
+
+function matchNewIds(
+  items: { clientId: string; id: string | null; displayName: string }[],
+  serverItems: Named[]
+): [string, string][] {
+  const usedIds = new Set(items.map((item) => item.id));
+  const unused = serverItems.filter((item) => !usedIds.has(item.id));
+
+  return items.flatMap((item): [string, string][] => {
+    if (item.id) {
+      return [[item.clientId, item.id]];
+    }
+
+    const index = unused.findIndex(
+      (candidate) => candidate.displayName === item.displayName.trim()
+    );
+
+    if (index < 0) {
+      return [];
+    }
+
+    const [match] = unused.splice(index, 1);
+
+    return [[item.clientId, match.id]];
+  });
+}
+
+export function acceptVersion(
+  saved: SavedState,
+  version: MasterVersionDetailDto,
+  form: EditorForm,
+  sentBasics: EditorBasics = {}
+): SavedState {
+  const next: SavedState = {
+    ...saved,
+    basics: { ...saved.basics, ...sentBasics },
+    optionGroups: version.optionGroups,
+    variants: toSavedVariants(version),
+    versionInDoubt: false,
+  };
+  const { groups } = assignIds(form, next);
+  const groupIds = matchNewIds(groups, version.optionGroups);
+  const groupIdByClientId = new Map(groupIds);
+  const valueIds = groups.flatMap((group) => {
+    const id = groupIdByClientId.get(group.clientId);
+    const serverGroup = version.optionGroups.find((item) => item.id === id);
+
+    return matchNewIds(group.values, serverGroup?.values ?? []);
+  });
+
+  return { ...next, ids: new Map([...saved.ids, ...groupIds, ...valueIds]) };
+}
+
+export function doubtVersion(
+  saved: SavedState,
+  sentBasics: EditorBasics = {}
+): SavedState {
+  const basics = { ...saved.basics };
+
+  for (const key in sentBasics) {
+    Reflect.deleteProperty(basics, key);
+  }
+
+  return { ...saved, basics, versionInDoubt: true };
+}
+
+function changedFields<T extends object>(
+  current: T,
+  previous: Partial<T>
+): Partial<T> {
+  const changed: Partial<T> = { ...current };
+
+  for (const key in current) {
+    const same =
+      current[key] === undefined ||
+      JSON.stringify(current[key]) === JSON.stringify(previous[key]);
+
+    if (same) {
+      delete changed[key];
+    }
+  }
+
+  return changed;
+}
+
+function planBasics(form: EditorForm, saved: SavedState): EditorBasics {
+  const changed = changedFields(form.basics, saved.basics);
+
+  if (changed.name !== undefined && !changed.name.trim()) {
+    delete changed.name;
+  }
+
+  if (
+    form.basics.categoryIds &&
+    (changed.categoryIds || changed.primaryCategoryId !== undefined)
+  ) {
+    changed.categoryIds = form.basics.categoryIds;
+    changed.primaryCategoryId = form.basics.primaryCategoryId;
+  }
+
+  return changed;
+}
+
+export function hasIncompleteOptions(
+  groups: ProductOptionGroupFormRow[]
+): boolean {
+  return groups.some(
+    (group) =>
+      !group.displayName.trim() ||
+      group.values.length === 0 ||
+      group.values.some((value) => !value.displayName.trim())
+  );
+}
+
+export function planVersion(
+  form: EditorForm,
+  saved: SavedState
+): UpdateMasterVersionDto | null {
+  const dto: UpdateMasterVersionDto = planBasics(form, saved);
+
+  if (!hasIncompleteOptions(form.groups)) {
+    const { optionDiff } = toProductOptionsUpdateDto(saved.optionGroups, {
+      groups: form.groups,
+    });
+
+    if (optionDiff && Object.keys(optionDiff).length > 0) {
+      dto.optionDiff = optionDiff;
+    }
+  }
+
+  return Object.keys(dto).length > 0 ? dto : null;
+}
+
+export function findHeld(form: EditorForm, saved: SavedState): HeldInput[] {
+  const held: HeldInput[] = [];
+  const name = form.basics.name?.trim();
+
+  if (name === '' && saved.basics.name?.trim() !== '') {
+    held.push('name');
+  }
+
+  if (
+    hasIncompleteOptions(form.groups) ||
+    form.rows.some((row) => row.variantId === null)
+  ) {
+    held.push('options');
+  }
+
+  return held;
+}
+
+export function planStatuses(
+  form: EditorForm,
+  saved: SavedState
+): BulkUpdateProductVariantDto['updates'] {
+  const activeById = new Map(
+    saved.variants.map((variant) => [variant.id, variant.active])
+  );
+
+  return form.rows.flatMap((row): BulkUpdateProductVariantDto['updates'] => {
+    if (!row.variantId || activeById.get(row.variantId) === row.active) {
+      return [];
+    }
+
+    return [{ id: row.variantId, status: row.active ? 'active' : 'inactive' }];
+  });
+}
+
+export function acceptStatuses(
+  saved: SavedState,
+  updates: BulkUpdateProductVariantDto['updates'],
+  { results }: BulkUpdateProductVariantResultDto
+): SavedState {
+  const newIds = new Map(
+    results.map((result) => [result.originalId, result.variantId])
+  );
+  const statuses = new Map(updates.map((update) => [update.id, update.status]));
+
+  function renameTargets(rules: PricingRulesResponseDto['basePriceRules']) {
+    return rules.map((rule) => ({
+      ...rule,
+      scopeTargetIds:
+        rule.scopeTargetIds?.map((id) => newIds.get(id) ?? id) ?? null,
+    }));
+  }
+
+  return {
+    ...saved,
+    versionInDoubt: false,
+    variants: saved.variants.map((variant) => {
+      const status = statuses.get(variant.id);
+
+      return {
+        ...variant,
+        id: newIds.get(variant.id) ?? variant.id,
+        active: status ? status === 'active' : variant.active,
+      };
+    }),
+    rules: saved.rules && {
+      basePriceRules: renameTargets(saved.rules.basePriceRules),
+      membershipPriceRules: renameTargets(saved.rules.membershipPriceRules),
+    },
+  };
+}
+
+function toPositive(value: number | null): number | null {
+  return value !== null && value > 0 ? value : null;
+}
+
+export function planPrices(
+  form: EditorForm,
+  saved: SavedState
+): ReplacePricingRulesDto | null {
+  if (!saved.rules) {
+    return null;
+  }
+
+  const table = readTablePrices(
+    saved.rules,
+    saved.variants.map((variant) => variant.id)
+  );
+
+  if (!table.editable) {
+    return null;
+  }
+
+  const rowsByVariantId = new Map(form.rows.map((row) => [row.variantId, row]));
+  let changed = saved.rulesInDoubt;
+
+  const prices = saved.variants.map(({ id }) => {
+    const before = table.prices.get(id);
+    const source = rowsByVariantId.get(id) ?? before;
+    const price = toPositive(source?.price ?? null);
+    const membershipPrice = toPositive(source?.membershipPrice ?? null);
+
+    if (
+      price !== toPositive(before?.price ?? null) ||
+      membershipPrice !== toPositive(before?.membershipPrice ?? null)
+    ) {
+      changed = true;
+    }
+
+    return { variantId: id, price, membershipPrice };
+  });
+
+  return changed ? toPricingRules(prices) : null;
+}
+
+function toLinks(row: EditorRow): SkuLink[] {
+  if (row.bundle) {
+    return row.bundle.map(({ skuId, quantity }) => ({ skuId, quantity }));
+  }
+
+  return row.sku ? [{ skuId: row.sku.id, quantity: row.quantityPerSale }] : [];
+}
+
+function toLinksKey(links: SkuLink[]): string {
+  return links
+    .map((link) => `${link.skuId}:${link.quantity}`)
+    .sort()
+    .join();
+}
+
+function matchesSaved(row: EditorRow, saved: SavedMatching): boolean {
+  return (
+    toLinksKey(toLinks(row)) === toLinksKey(saved.links) &&
+    row.saleMode === readSaleMode(saved.policy) &&
+    row.date === readSaleDate(saved.policy) &&
+    row.discontinuing === (saved.policy.discontinuing ?? false)
+  );
+}
+
+export function planMatchings(
+  form: EditorForm,
+  saved: SavedState,
+  masterId: string
+): BulkUpsertMatchingItemDto[] {
+  const { matchings } = saved;
+
+  if (!matchings) {
+    return [];
+  }
+
+  return form.rows.flatMap((row): BulkUpsertMatchingItemDto[] => {
+    if (!row.variantId) {
+      return [];
+    }
+
+    const before = matchings.get(row.variantId) ?? UNSAVED_MATCHING;
+
+    if (
+      !saved.matchingsInDoubt.has(row.variantId) &&
+      matchesSaved(row, before)
+    ) {
+      return [];
+    }
+
+    return [
+      {
+        variantId: row.variantId,
+        masterId,
+        links: toLinks(row),
+        policy: toMatchingPolicy(row, before.policy),
+      },
+    ];
+  });
+}
+
+export function doubtMatchings(
+  saved: SavedState,
+  variantIds: string[]
+): SavedState {
+  return {
+    ...saved,
+    matchingsInDoubt: new Set([...saved.matchingsInDoubt, ...variantIds]),
+  };
+}
+
+export function acceptMatchings(
+  saved: SavedState,
+  items: VariantMatchingBatchItemDto[]
+): SavedState {
+  const matchings = new Map(saved.matchings);
+  const matchingsInDoubt = new Set(saved.matchingsInDoubt);
+
+  for (const item of items) {
+    matchings.set(item.variantId, toSavedMatching(item));
+    matchingsInDoubt.delete(item.variantId);
+  }
+
+  return { ...saved, matchings, matchingsInDoubt };
+}

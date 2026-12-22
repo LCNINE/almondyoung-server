@@ -16,6 +16,7 @@ import type {
   StockPolicyDto,
   VariantMatchingDto,
   UpsertMatchingDto,
+  BulkUpsertMatchingDto,
   UpdateVariantStockPolicyDto,
 } from '@/lib/types/dto/matching';
 import type { PermissionRequirement } from '@/lib/auth/mutation-permission';
@@ -245,6 +246,24 @@ export const useUpsertVariantMatching = () => {
   });
 };
 useUpsertVariantMatching.permission = [
+  'order.matching.write',
+] as const satisfies PermissionRequirement;
+
+export const useBulkUpsertVariantMatching = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (data: BulkUpsertMatchingDto) =>
+      matchingClient.bulkUpsertVariantMatching(data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: matchingQueryKeys.all });
+      queryClient.invalidateQueries({
+        queryKey: productQueryKeys.mastersSummaryLists(),
+      });
+    },
+  });
+};
+useBulkUpsertVariantMatching.permission = [
   'order.matching.write',
 ] as const satisfies PermissionRequirement;
 
