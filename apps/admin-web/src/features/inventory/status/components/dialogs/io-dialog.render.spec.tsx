@@ -12,6 +12,7 @@ import userEvent from '@testing-library/user-event';
 import { toast } from 'sonner';
 import { CustomError } from '@/lib/api/customError';
 import { inboundClient } from '@/lib/api/domains/inventory/inbound.client';
+import { labelQueueClient } from '@/lib/api/domains/inventory/label-queue.client';
 import { skusClient } from '@/lib/api/domains/inventory/skus.client';
 import { stocksClient } from '@/lib/api/domains/inventory/stocks.client';
 import { UNKNOWN_RESULT_MESSAGE } from '@/lib/api/transport-message';
@@ -34,6 +35,9 @@ jest.mock('@/lib/api/domains/inventory/stocks.client', () => ({
 }));
 jest.mock('@/lib/api/domains/inventory/inbound.client', () => ({
   inboundClient: { simple: jest.fn() },
+}));
+jest.mock('@/lib/api/domains/inventory/label-queue.client', () => ({
+  labelQueueClient: { add: jest.fn(), list: jest.fn() },
 }));
 jest.mock('@/lib/api/domains/inventory/skus.client', () => ({
   skusClient: { getSkus: jest.fn() },
@@ -60,6 +64,7 @@ jest.mock('@/hooks/use-permission', () => ({
 const inbound = jest.mocked(inboundClient.simple);
 const adjust = jest.mocked(stocksClient.adjustStock);
 const history = jest.mocked(stocksClient.getStockHistory);
+const addToQueue = jest.mocked(labelQueueClient.add);
 const getSkus = jest.mocked(skusClient.getSkus);
 
 const on = (locationId: string, quantity: number): StockDetailDto => ({
@@ -192,6 +197,7 @@ const found = (packingUnit: number | null = null) =>
 
 beforeEach(() => {
   jest.resetAllMocks();
+  window.localStorage.clear();
   mockHeld = ['inventory.stock.operate', 'inventory.stock.adjust'];
   stock = {
     'sku-1': [on('loc-a', 5)],
@@ -216,6 +222,98 @@ afterEach(async () => {
 
   onlineManager.setOnline(true);
   cleanup();
+});
+
+describe('바코드 인쇄대기 추가', () => {
+  const box = () =>
+    screen.queryByRole<HTMLInputElement>('checkbox', {
+      name: '바코드 인쇄대기 추가',
+    });
+
+  beforeEach(() => {
+    mockHeld = ['inventory.stock.operate', 'inventory.stock.read'];
+  });
+
+  it('처음부터 켜져 있고, 입고한 수량만큼 입고됨으로 넣는다', async () => {
+    open('in');
+    expect(box()?.checked).toBe(true);
+    await type('화이트 입고수량', '3');
+    await press('입고하기');
+
+    await waitFor(() =>
+      expect(onDone).toHaveBeenCalledWith(
+        '화이트 3개 입고했어요. 인쇄대기에 3장 넣었어요'
+      )
+    );
+    expect(addToQueue).toHaveBeenCalledWith([
+      { skuId: 'sku-1', copies: 3, received: true },
+    ]);
+  });
+
+  it('끄면 넣지 않고, 다음에 열어도 꺼져 있다', async () => {
+    open('in');
+    await userEvent.click(box()!);
+    await type('화이트 입고수량', '3');
+    await press('입고하기');
+
+    await waitFor(() =>
+      expect(onDone).toHaveBeenCalledWith('화이트 3개 입고했어요')
+    );
+    expect(addToQueue).not.toHaveBeenCalled();
+
+    cleanup();
+    open('in');
+    expect(box()?.checked).toBe(false);
+  });
+
+  it('입고가 거절되면 넣지 않는다', async () => {
+    inbound.mockRejectedValue(
+      new CustomError({ message: '수량이 잘못됐어요', statusCode: 400 })
+    );
+    open('in');
+    await type('화이트 입고수량', '3');
+    await press('입고하기');
+
+    await alertText();
+    expect(addToQueue).not.toHaveBeenCalled();
+  });
+
+  it('인쇄대기에 못 넣어도 입고는 끝난 것으로 알리고 할 일을 말한다', async () => {
+    addToQueue.mockRejectedValue(lost());
+    open('in');
+    await type('화이트 입고수량', '3');
+    await press('입고하기');
+
+    await waitFor(() =>
+      expect(onDone).toHaveBeenCalledWith('화이트 3개 입고했어요')
+    );
+    expect(toast.error).toHaveBeenCalledWith(
+      expect.stringContaining('입고 없이 인쇄')
+    );
+  });
+
+  it('결과를 몰랐던 입고를 다시 확인하면 그때 한 번 넣는다', async () => {
+    inbound.mockRejectedValueOnce(lost());
+    open('in');
+    await type('화이트 입고수량', '3');
+    await press('입고하기');
+
+    await screen.findByRole('button', { name: '다시 확인' });
+    expect(addToQueue).not.toHaveBeenCalled();
+    await press('다시 확인');
+
+    await waitFor(() => expect(addToQueue).toHaveBeenCalledTimes(1));
+  });
+
+  it('출고와 바코드입고에는 나오지 않는다', async () => {
+    open('out');
+    expect(box()).toBeNull();
+    cleanup();
+
+    open('in');
+    await tab('바코드입고');
+    expect(box()).toBeNull();
+  });
 });
 
 describe('개별입고', () => {

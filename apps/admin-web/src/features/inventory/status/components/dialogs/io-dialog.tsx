@@ -1,6 +1,8 @@
 'use client';
 
 import { useRef, useState, type KeyboardEvent } from 'react';
+import { onlineManager } from '@tanstack/react-query';
+import { LABEL_MAX_COPIES } from '@packages/domain-types/inventory-label';
 import { toast } from 'sonner';
 import {
   LIST_BUTTON,
@@ -10,6 +12,7 @@ import {
   LIST_SMALL,
   LIST_TABLE,
 } from '@/components/common/list-styles';
+import { useAddToLabelQueue } from '@/features/inventory/label-queue/hooks/use-label-queue';
 import {
   ListDialog,
   Notice,
@@ -37,6 +40,7 @@ import {
   type IoLine,
   type IoRequest,
 } from '../../utils/pending-io';
+import { readToQueue, saveToQueue } from '../../utils/storage';
 import { recentIoTexts } from '../../utils/recent-io';
 import { dayText, numberText } from '../../utils/stock-row';
 import {
@@ -55,12 +59,14 @@ import {
   sumQuantity,
   useRetryKeys,
 } from '../../utils/stock-write';
+import { LabelQueueButton } from '../toolbar/label-queue-button';
 
 export function IoDialog({
   group,
   mode,
   warehouse,
   showCost,
+  canOpenQueue = false,
   onClose,
   onDone,
 }: {
@@ -68,6 +74,7 @@ export function IoDialog({
   mode: 'in' | 'out';
   warehouse: Pick<WarehouseDto, 'id' | 'name'>;
   showCost: boolean;
+  canOpenQueue?: boolean;
   onClose: () => void;
   onDone: (message: string) => void;
 }) {
@@ -78,6 +85,7 @@ export function IoDialog({
     networkMode: 'always',
     refreshStocks: false,
   });
+  const addToQueue = useAddToLabelQueue();
   const {
     busy,
     error,
@@ -101,12 +109,14 @@ export function IoDialog({
   const [codeQuantity, setCodeQuantity] = useState('1');
   const [code, setCode] = useState('');
   const [message, setMessage] = useState('');
+  const [queueOn, setQueueOn] = useState(readToQueue);
   const [ask, setAsk] = useState<{ texts: string[]; go: () => void } | null>(
     null
   );
 
   const allowed = canRun(mode === 'in' ? useSimpleInbound : useAdjustStock);
 
+  const canQueue = mode === 'in' && canRun(useAddToLabelQueue);
   const waiting = !!pending && !(busy && !pending.unsure);
   const locked = busy || waiting;
   const note = memo.trim();
@@ -174,7 +184,32 @@ export function IoDialog({
       warehouse,
       lines,
       body,
+      toQueue: canQueue && tab === 'each' && queueOn,
     });
+  };
+
+  const enqueue = async (lines: IoLine[]): Promise<string> => {
+    const items = lines.map(({ skuId, quantity }) => ({
+      skuId,
+      copies: Math.min(quantity, LABEL_MAX_COPIES),
+      received: true,
+    }));
+
+    try {
+      if (!onlineManager.isOnline()) throw new Error('offline');
+
+      await addToQueue.mutateAsync(items);
+    } catch {
+      toast.error(
+        '입고는 됐는데 인쇄대기에 들어갔는지 확인하지 못했어요. 인쇄대기 목록을 확인하고, 없으면 다시 넣어 "입고 없이 인쇄"로 뽑아 주세요'
+      );
+
+      return '';
+    }
+
+    const copies = items.reduce((sum, item) => sum + item.copies, 0);
+
+    return `. 인쇄대기에 ${numberText(copies)}장 넣었어요`;
   };
 
   const shipBody = async (line: IoLine): Promise<AdjustStockDto> => {
@@ -269,12 +304,19 @@ export function IoDialog({
         return;
       }
 
-      onDone(`${name} 반영됐어요`);
+      const queued =
+        request.mode === 'in' && request.toQueue
+          ? await enqueue(request.lines)
+          : '';
+
+      onDone(`${name} 반영됐어요${queued}`);
     });
   };
 
   const saveLines = (lines: IoLine[], sure: boolean) => {
     void run(async (progress) => {
+      let queued = '';
+
       progress.current = lineText(lines);
 
       if (!sure && (await asked(lines, () => saveLines(lines, true)))) return;
@@ -282,6 +324,8 @@ export function IoDialog({
       if (mode === 'in') {
         await receive(lines);
         progress.done.push(lineText(lines));
+
+        if (canQueue && queueOn) queued = await enqueue(lines);
       } else {
         if (lines.length > 1) {
           for (const line of lines) await shipBody(line);
@@ -294,7 +338,7 @@ export function IoDialog({
         }
       }
 
-      complete(() => onDone(`${lineText(saved.current)} ${io}했어요`));
+      complete(() => onDone(`${lineText(saved.current)} ${io}했어요${queued}`));
     });
   };
 
@@ -554,7 +598,31 @@ export function IoDialog({
           <tr>
             <th scope="row">{io}일자</th>
             <td>
-              {dayText(new Date().toISOString())} · {warehouse.name}
+              <div className="flex min-h-[26px] flex-wrap items-center gap-x-4 gap-y-1">
+                <span>
+                  {dayText(new Date().toISOString())} · {warehouse.name}
+                </span>
+                {canQueue && tab === 'each' && (
+                  <label className="flex cursor-pointer items-center gap-1.5 font-bold">
+                    <input
+                      type="checkbox"
+                      className="size-3.5 accent-[#025497]"
+                      checked={queueOn}
+                      disabled={locked}
+                      onChange={(event) => {
+                        const next = event.target.checked;
+
+                        setQueueOn(next);
+                        saveToQueue(next);
+                      }}
+                    />
+                    바코드 인쇄대기 추가
+                  </label>
+                )}
+                {canOpenQueue && mode === 'in' && tab === 'each' && (
+                  <LabelQueueButton className={LIST_SMALL} />
+                )}
+              </div>
             </td>
           </tr>
           <tr>

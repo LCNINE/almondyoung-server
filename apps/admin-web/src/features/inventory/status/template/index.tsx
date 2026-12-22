@@ -391,6 +391,7 @@ export default function InventoryStatusTemplate() {
           mode={dialog.kind}
           warehouse={warehouse}
           showCost={showCost}
+          canOpenQueue={canOpenQueue}
           onClose={() => setDialog(null)}
           onDone={doneWith(dialog)}
         />
