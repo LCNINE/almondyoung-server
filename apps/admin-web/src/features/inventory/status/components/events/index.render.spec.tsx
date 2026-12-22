@@ -49,9 +49,13 @@ jest.mock('sonner', () => ({
 }));
 
 let mockAllowed = true;
+let mockCanRead = true;
 
 jest.mock('@/hooks/use-permission', () => ({
-  usePermissionCheck: () => ({ canRun: () => mockAllowed }),
+  usePermissionCheck: () => ({
+    canRun: () => mockAllowed,
+    can: () => mockCanRead,
+  }),
 }));
 
 const W1 = '11111111-1111-4111-8111-111111111111';
@@ -101,18 +105,36 @@ const refused = (statusCode: number, code: string, message: string) =>
 
 let client: QueryClient;
 
+const ui = () => (
+  <QueryClientProvider client={client}>
+    <StockEvents />
+  </QueryClientProvider>
+);
+
 function open(search = `?warehouseId=${W2}`) {
   mockSearch = search;
   client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
 
-  return render(
-    <QueryClientProvider client={client}>
-      <StockEvents />
-    </QueryClientProvider>
-  );
+  return render(ui());
 }
+
+function later<T>() {
+  let resolve: (value: T) => void = () => undefined;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+
+  return { promise, resolve };
+}
+
+const cancelButton = () =>
+  screen.getByRole<HTMLButtonElement>('button', { name: '선택 취소' });
+const confirmButton = () =>
+  screen.getByRole<HTMLButtonElement>('button', { name: '취소하기' });
+const reload = () =>
+  act(() => client.invalidateQueries({ queryKey: inventoryQueryKeys.stocks }));
 
 const lastQuery = () => load.mock.calls.at(-1)?.[0];
 const press = (name: string | RegExp) =>
@@ -136,6 +158,7 @@ async function pickTwo() {
 beforeEach(() => {
   jest.clearAllMocks();
   mockAllowed = true;
+  mockCanRead = true;
   window.localStorage.clear();
   load.mockResolvedValue({ data: rows, total: 4 });
   cancel.mockResolvedValue(undefined);
@@ -208,6 +231,17 @@ describe('검색', () => {
 
     expect(screen.getByRole('alert').textContent).toContain(text);
     expect(load).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('검색 상자', () => {
+  it('기간 줄 제목은 한 번만 보인다', async () => {
+    open();
+
+    await screen.findByText('핑크');
+    expect(
+      screen.getByLabelText('기간 시작').parentElement?.textContent
+    ).toBe('~');
   });
 });
 
@@ -336,7 +370,7 @@ describe('선택 취소', () => {
     await press('선택 취소');
     await press('취소하기');
 
-    const result = await resultOf('0개 완료');
+    const result = await resultOf('0건 완료');
 
     expect(result.textContent).toContain('필튜브 · 핑크 · 이미 취소된 기록이에요');
     expect(result.textContent).toContain(
@@ -354,7 +388,7 @@ describe('선택 취소', () => {
     await press('선택 취소');
     await press('취소하기');
 
-    const result = await resultOf('1개 완료');
+    const result = await resultOf('1건 완료');
 
     expect(result.textContent).toContain(
       '필튜브 · 핑크 · 응답을 받지 못해 취소됐는지 확인하지 못했어요'
@@ -369,7 +403,7 @@ describe('선택 취소', () => {
     await press('선택 취소');
     await press('취소하기');
 
-    const result = await resultOf('0개 완료');
+    const result = await resultOf('0건 완료');
 
     expect(cancel).toHaveBeenCalledTimes(1);
     expect(result.textContent).toContain('필튜브 · 핑크 · 취소할 권한이 없어요');
@@ -388,5 +422,113 @@ describe('선택 취소', () => {
       screen.getByRole<HTMLButtonElement>('button', { name: '선택 취소' })
         .disabled
     ).toBe(true);
+  });
+
+  it('결과 창은 건 단위로 센다', async () => {
+    cancel.mockRejectedValueOnce(refused(503, 'UNAVAILABLE', 'down'));
+    open();
+
+    await pickTwo();
+    await press('선택 취소');
+    await press('취소하기');
+
+    const result = await resultOf('1건 완료');
+
+    expect(result.textContent).toContain('1건은 끝내지 못했어요');
+  });
+
+  it('첫 취소가 끝나기 전에는 두 번째를 보내지 않는다', async () => {
+    const first = later<void>();
+
+    cancel.mockReturnValueOnce(first.promise);
+    open();
+
+    await pickTwo();
+    await press('선택 취소');
+    await press('취소하기');
+
+    await waitFor(() => expect(cancel).toHaveBeenCalledTimes(1));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 30)));
+    expect(cancel).toHaveBeenCalledTimes(1);
+
+    await act(async () => first.resolve());
+    await waitFor(() => expect(cancel).toHaveBeenCalledTimes(2));
+  });
+
+  it('확인 창을 연 뒤 고른 대상이 바뀌면 하나도 보내지 않고 다시 고르게 한다', async () => {
+    open();
+
+    await pickTwo();
+    await press('선택 취소');
+    load.mockResolvedValue({
+      data: [rows[0], { ...rows[1], cancelled: true }, rows[2], rows[3]],
+      total: 4,
+    });
+    await reload();
+    await waitFor(() => expect(confirmButton().disabled).toBe(false));
+    await press('취소하기');
+
+    expect(cancel).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith(
+      '고른 기록이 바뀌었어요. 다시 골라 주세요'
+    );
+  });
+
+  it('확인 창을 연 뒤 대상이 모두 사라지면 취소하기를 끈다', async () => {
+    open();
+
+    await pickTwo();
+    await press('선택 취소');
+    load.mockResolvedValue({ data: [rows[2], rows[3]], total: 2 });
+    await reload();
+    await waitFor(() => expect(screen.queryByText('핑크')).toBeNull());
+
+    expect(confirmButton().disabled).toBe(true);
+    expect(cancel).not.toHaveBeenCalled();
+  });
+
+  it('다시 읽는 동안에는 전체 선택과 선택 취소가 막힌다', async () => {
+    const next = later<{ data: StockEventRowDto[]; total: number }>();
+
+    open();
+
+    await screen.findByText('핑크');
+    load.mockReturnValueOnce(next.promise);
+    act(() => {
+      void client.invalidateQueries({ queryKey: inventoryQueryKeys.stocks });
+    });
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+    await userEvent.click(screen.getByRole('checkbox', { name: '모두 선택' }));
+
+    expect(cancelButton().disabled).toBe(true);
+
+    await act(async () => next.resolve({ data: rows, total: 4 }));
+    await screen.findByText('핑크');
+    expect(cancelButton().disabled).toBe(true);
+    expect(checks().every((box) => box.getAttribute('aria-checked') !== 'true')).toBe(true);
+  });
+
+  it('다시 읽기가 실패하면 옛 줄을 보이지 않는다', async () => {
+    open();
+
+    await screen.findByText('핑크');
+    load.mockRejectedValue(refused(403, 'FORBIDDEN', 'Forbidden'));
+    await reload();
+
+    await waitFor(() => expect(screen.queryByText('핑크')).toBeNull());
+    expect(screen.getByText('목록을 불러오지 못했어요')).toBeTruthy();
+  });
+
+  it('재고 읽기 권한이 사라지면 목록과 확인 창을 거둔다', async () => {
+    const view = open();
+
+    await pickTwo();
+    await press('선택 취소');
+    mockCanRead = false;
+    view.rerender(ui());
+
+    expect(screen.queryByText('핑크')).toBeNull();
+    expect(screen.queryByText('2건을 취소할까요? 반대 기록이 남아요')).toBeNull();
+    expect(screen.getByText('재고를 볼 권한이 없어요')).toBeTruthy();
   });
 });

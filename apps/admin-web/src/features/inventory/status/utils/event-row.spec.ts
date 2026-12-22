@@ -106,8 +106,23 @@ describe('cancelReason', () => {
     expect(cancelReason(refused(403, 'FORBIDDEN', 'Forbidden'))).toBe(
       '취소할 권한이 없어요'
     );
-    expect(cancelReason(refused(400, 'BAD_REQUEST', 'Event e-1 not found'))).toBe(
-      '서버가 거절해 취소하지 못했어요. 목록을 새로 불러와 확인해 주세요'
+    expect(cancelReason(refused(400, 'Bad Request', 'Event e-1 not found'))).toBe(
+      '기록을 찾지 못했어요. 목록을 새로 불러와 확인해 주세요'
+    );
+    expect(
+      cancelReason(
+        refused(400, 'Bad Request', 'PENDING/VOIDED 이벤트는 역분개할 수 없습니다.')
+      )
+    ).toBe('이미 상태가 바뀐 기록이라 취소할 수 없어요');
+    expect(
+      cancelReason(refused(400, 'Bad Request', 'Something else'))
+    ).toBe('서버가 거절해 취소하지 못했어요. 목록을 새로 불러와 확인해 주세요');
+    expect(
+      cancelReason(
+        refused(409, 'INBOUND_ORIGIN_STOCK_INCONSISTENT', 'inconsistent')
+      )
+    ).toBe(
+      '입고 대기·출고 작업 수량이 현재재고와 맞지 않아요. 관리자에게 문의해 주세요'
     );
   });
 

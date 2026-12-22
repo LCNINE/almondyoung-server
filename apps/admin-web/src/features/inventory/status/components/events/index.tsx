@@ -72,7 +72,8 @@ export function StockEvents() {
   const { warehouses, warehouseId } = useStockWarehouse(
     params.get('warehouseId')
   );
-  const { canRun } = usePermissionCheck();
+  const { canRun, can } = usePermissionCheck();
+  const canRead = can(['inventory.stock.read']);
   const [today] = useState(kstToday);
   const [draft, setDraft] = useState<Draft>({
     from: today,
@@ -84,7 +85,7 @@ export function StockEvents() {
   const [page, setPage] = useState(1);
   const [formError, setFormError] = useState('');
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [confirming, setConfirming] = useState(false);
+  const [confirming, setConfirming] = useState<string[] | null>(null);
   const [result, setResult] = useState<BatchResult | null>(null);
   const cancelEvent = useCancelStockEvent({
     networkMode: 'always',
@@ -93,16 +94,26 @@ export function StockEvents() {
   const save = useStockSave('선택 취소', useCancelStockEvent);
   const events = useStockEvents(
     { warehouseId: warehouseId ?? '', ...terms, page, limit: PAGE_SIZE },
-    { enabled: !!warehouseId }
+    { enabled: !!warehouseId && canRead }
   );
 
-  const rows = warehouseId ? (events.data?.data ?? []) : [];
-  const total = events.data?.total ?? 0;
+  const shown = !!warehouseId && canRead && !events.isError;
+  const rows = shown ? (events.data?.data ?? []) : [];
+  const total = shown ? (events.data?.total ?? 0) : 0;
   const lastPage = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const settled = events.isSuccess && !events.isPlaceholderData;
+  const settled =
+    shown &&
+    events.isSuccess &&
+    !events.isPlaceholderData &&
+    events.fetchStatus === 'idle';
+  const locked = !settled || save.busy;
   const targets = settled
     ? rows.filter((row) => picked.has(row.id) && isCancellable(row))
     : [];
+  const sameTargets =
+    !!confirming &&
+    confirming.length === targets.length &&
+    targets.every((row) => confirming.includes(row.id));
   const operatorName = useOperatorNames(rows.map((row) => row.actorId));
   const warehouseName =
     warehouses.data?.find((item) => item.id === warehouseId)?.name ?? '-';
@@ -148,7 +159,15 @@ export function StockEvents() {
     setPage(next);
   };
 
-  const cancelPicked = () =>
+  const cancelPicked = () => {
+    if (!sameTargets) {
+      toast.error('고른 기록이 바뀌었어요. 다시 골라 주세요');
+      setConfirming(null);
+      setPicked(new Set());
+
+      return;
+    }
+
     void save.run(async () => {
       let refused = false;
 
@@ -179,7 +198,7 @@ export function StockEvents() {
       });
 
       save.report(done, () => {
-        setConfirming(false);
+        setConfirming(null);
         setPicked(new Set());
 
         if (done.failed.length > 0 || done.skipped.length > 0) {
@@ -191,6 +210,7 @@ export function StockEvents() {
         toast.success(`${done.done}건을 취소했어요`);
       });
     });
+  };
 
   const columns: MergedTableColumn<StockEventRowDto>[] = [
     {
@@ -262,6 +282,7 @@ export function StockEvents() {
           <Row label="기간">
             <DateRange
               label="기간"
+              showLabel={false}
               from={draft.from}
               to={draft.to}
               onFrom={(from) => set({ from })}
@@ -308,8 +329,8 @@ export function StockEvents() {
           <button
             type="button"
             className={LIST_BUTTON}
-            disabled={targets.length === 0 || save.busy || denied}
-            onClick={() => setConfirming(true)}
+            disabled={targets.length === 0 || locked || denied}
+            onClick={() => setConfirming(targets.map((row) => row.id))}
           >
             선택 취소
           </button>
@@ -322,20 +343,25 @@ export function StockEvents() {
             onRetry={() => void warehouses.refetch()}
           />
         )}
-        {events.isError && (
+        {canRead && events.isError && (
           <LoadError
             title="목록을 불러오지 못했어요"
             error={events.error}
             onRetry={() => void events.refetch()}
           />
         )}
-        {warehouses.isSuccess && !warehouseId && (
+        {!canRead && (
+          <p className="py-[50px] text-center text-[13px]">
+            재고를 볼 권한이 없어요
+          </p>
+        )}
+        {canRead && warehouses.isSuccess && !warehouseId && (
           <p className="py-[50px] text-center text-[13px]">
             재고 현황에서 창고를 골라 주세요
           </p>
         )}
 
-        {warehouseId && (
+        {warehouseId && canRead && (
           <MergedDataTable<StockEventRowDto>
             data={rows}
             columns={columns}
@@ -347,11 +373,11 @@ export function StockEvents() {
             selectable
             selectedRowKeys={picked}
             onSelectedRowKeysChange={setPicked}
-            isRowSelectable={(row) => isCancellable(row) && !save.busy}
+            isRowSelectable={(row) => isCancellable(row) && !locked}
           />
         )}
 
-        {settled && (
+        {shown && events.data && (
           <div className="flex justify-end px-1.5 py-3 text-[13px] text-[#222]">
             <span className="flex items-center gap-2">
               {PAGE_SIZE}개씩
@@ -365,10 +391,10 @@ export function StockEvents() {
         )}
       </div>
 
-      {confirming && (
+      {confirming && canRead && (
         <ListDialog
           title="선택 취소"
-          onClose={() => setConfirming(false)}
+          onClose={() => setConfirming(null)}
           locked={save.busy}
           className="sm:max-w-[420px]"
           footer={
@@ -376,7 +402,7 @@ export function StockEvents() {
               <button
                 type="button"
                 className={LIST_BUTTON_PRIMARY}
-                disabled={save.busy || denied}
+                disabled={save.busy || denied || targets.length === 0}
                 onClick={cancelPicked}
               >
                 취소하기
@@ -386,7 +412,7 @@ export function StockEvents() {
                 className={LIST_BUTTON}
                 disabled={save.busy}
                 autoFocus
-                onClick={() => setConfirming(false)}
+                onClick={() => setConfirming(null)}
               >
                 닫기
               </button>
@@ -394,7 +420,7 @@ export function StockEvents() {
           }
         >
           <p className="px-1 py-4 text-center text-[13px]">
-            {`${targets.length}건을 취소할까요? 반대 기록이 남아요`}
+            {`${confirming.length}건을 취소할까요? 반대 기록이 남아요`}
           </p>
           {save.error && (
             <p role="alert" className="pb-2 text-center text-[#a94442]">
@@ -406,8 +432,9 @@ export function StockEvents() {
       {result && (
         <BatchResultDialog
           title="선택 취소"
-          doneText={doneText(result)}
+          doneText={doneText(result, '건')}
           result={result}
+          unit="건"
           onClose={() => setResult(null)}
         />
       )}

@@ -498,12 +498,14 @@ export function Select<T extends string>({
 
 export function DateRange({
   label,
+  showLabel = true,
   from,
   to,
   onFrom,
   onTo,
 }: {
   label: string;
+  showLabel?: boolean;
   from: string | undefined;
   to: string | undefined;
   onFrom: (value: string | undefined) => void;
@@ -511,7 +513,7 @@ export function DateRange({
 }) {
   return (
     <span className="flex items-center gap-1">
-      {label}
+      {showLabel && label}
       <input
         className={INPUT}
         type="date"

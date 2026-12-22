@@ -26,7 +26,11 @@ const CANCEL_REASONS: Record<string, string> = {
   RETURN_EVENT_REVERSAL_NOT_ALLOWED: '반품 기록은 여기서 취소할 수 없어요',
 };
 
-const STOCK_CODES = ['BATCH_CONTROLLED_STOCK', 'INBOUND_ORIGIN_STOCK_PROTECTED'];
+const STOCK_CODES = [
+  'BATCH_CONTROLLED_STOCK',
+  'INBOUND_ORIGIN_STOCK_PROTECTED',
+  'INBOUND_ORIGIN_STOCK_INCONSISTENT',
+];
 
 const KST_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' });
 
@@ -81,6 +85,12 @@ export function cancelReason(err: unknown): string {
   if (code && STOCK_CODES.includes(code)) return stockErrorText(err);
   if (message.startsWith('주문이 잡아 둔 재고라')) {
     return '주문이 잡아 둔 재고라 취소할 수 없어요';
+  }
+  if (status === 400 && /not found/i.test(message)) {
+    return '기록을 찾지 못했어요. 목록을 새로 불러와 확인해 주세요';
+  }
+  if (status === 400 && message.startsWith('PENDING/VOIDED')) {
+    return '이미 상태가 바뀐 기록이라 취소할 수 없어요';
   }
 
   return '서버가 거절해 취소하지 못했어요. 목록을 새로 불러와 확인해 주세요';
