@@ -59,6 +59,7 @@ type WithSelection<T> = BaseProps<T> & {
      * false를 반환하면 체크박스가 비활성화됩니다.
      */
     isRowSelectable?: (row: T) => boolean;
+    unselectableLabel?: (row: T) => string | undefined;
     selectedRowClassName?: string;
     /** 체크박스 아래에 그릴 것(행 번호 등) */
     renderUnderCheckbox?: (row: T) => React.ReactNode;
@@ -71,6 +72,7 @@ type WithoutSelection<T> = BaseProps<T> & {
     selectedRowKeys?: never;
     onSelectedRowKeysChange?: never;
     isRowSelectable?: never;
+    unselectableLabel?: never;
     selectedRowClassName?: never;
     renderUnderCheckbox?: never;
     selectAllDisabled?: never;
@@ -132,6 +134,7 @@ export function MergedDataTable<T extends Record<string, unknown>>(
         selectedRowKeys,
         onSelectedRowKeysChange,
         isRowSelectable,
+        unselectableLabel,
         selectedRowClassName = 'bg-[#d6e8fb]',
         renderUnderCheckbox,
         selectAllDisabled = false,
@@ -379,7 +382,9 @@ export function MergedDataTable<T extends Record<string, unknown>>(
                                                     onCheckedChange={() =>
                                                         handleToggleRow(groupId, rowId, canSelect)
                                                     }
-                                                    aria-label="행 선택"
+                                                    aria-label={
+                                                        (!canSelect && unselectableLabel?.(row)) || '행 선택'
+                                                    }
                                                 />
                                             </div>
                                             {renderUnderCheckbox?.(row)}

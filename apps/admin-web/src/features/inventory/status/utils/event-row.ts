@@ -61,7 +61,26 @@ export const hasOwnCancel = (row: StockEventRowDto) =>
   );
 
 export const isCancellable = (row: StockEventRowDto) =>
-  !row.cancelled && !row.isReversal && !hasOwnCancel(row);
+  !row.cancelled && !row.isReversal && !row.receiptId && !hasOwnCancel(row);
+
+export function receiptHref(
+  row: StockEventRowDto,
+  warehouseId: string | undefined
+): string | null {
+  if (!row.receiptId || !warehouseId || row.cancelled || row.isReversal) {
+    return null;
+  }
+
+  const params = new URLSearchParams({
+    tab: 'history',
+    warehouseId,
+    receiptId: row.receiptId,
+  });
+
+  if (row.lineId) params.set('lineId', row.lineId);
+
+  return `/inventory/inbound?${params.toString()}`;
+}
 
 export function rangeError(from: string, to: string): string {
   const days =

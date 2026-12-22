@@ -205,6 +205,9 @@ export class InboundReceiptHistoryLineDto extends InboundReceiptLineDto {
   @ApiProperty({ description: '상품명' })
   skuName: string;
 
+  @ApiProperty({ type: String, description: '상품 그룹 이름', nullable: true })
+  groupName: string | null;
+
   @ApiProperty({ description: '원위치 코드', nullable: true })
   originLocationCode: string | null;
 

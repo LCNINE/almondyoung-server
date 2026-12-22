@@ -438,7 +438,9 @@ export interface VerifyBarcodeRequest {
 export interface InboundReceiptsQuery {
   skuId?: string;
   warehouseId?: string;
+  receiptId?: string;
   method?: InboundMethod;
+  status?: 'posted' | 'voided' | 'all';
   startDate?: string;
   endDate?: string;
   limit?: number;
@@ -478,6 +480,17 @@ export interface InboundReceiptLineDto {
   canceledQty: number;
   putawayFromOriginQty: number;
   source: 'direct' | 'purchase_order' | 'inbound_shipment';
+  skuName?: string;
+  groupName?: string | null;
+  canCancel?: boolean;
+  cancelBlockReason?:
+    | 'ALREADY_CANCELED'
+    | 'NOT_TODAY'
+    | 'PUTAWAY_EXISTS'
+    | 'RETURN_EXISTS'
+    | 'INSUFFICIENT_ORIGIN_STOCK'
+    | 'MISSING_ORIGIN_OR_EVENT'
+    | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -1001,6 +1014,8 @@ export type StockEventRowDto = {
   actorId: string | null;
   cancelled: boolean;
   isReversal: boolean;
+  receiptId: string | null;
+  lineId: string | null;
 };
 
 export interface StockEventsResponseDto {

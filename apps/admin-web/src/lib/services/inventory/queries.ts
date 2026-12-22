@@ -299,10 +299,14 @@ export const useExpectedArrivals = (warehouseId: string | undefined) => {
   });
 };
 
-export const useInboundReceipts = (query?: InboundReceiptsQuery) => {
+export const useInboundReceipts = (
+  query?: InboundReceiptsQuery,
+  options?: { enabled?: boolean }
+) => {
   return useQuery({
     queryKey: inventoryQueryKeys.inboundReceipts(query),
     queryFn: () => inboundClient.receipts(query),
+    enabled: options?.enabled ?? true,
   });
 };
 
