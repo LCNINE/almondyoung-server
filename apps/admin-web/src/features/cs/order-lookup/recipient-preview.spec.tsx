@@ -170,6 +170,7 @@ it('적용 전 저장값에 PII가 없고 새로고침 뒤 같은 키의 outcome
   });
   expect(post.mock.calls[2]?.[2]?.headers?.['Idempotency-Key']).toBe(key);
   expect(screen.getByText(/결과 모름: 미실행의 증거가 아닙니다/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '수령인 정보 적용' })).toBeNull();
   expect(
     screen
       .getByRole('button', { name: '영향 미리보기' })

@@ -245,6 +245,7 @@ it('응답 유실 뒤 새 키를 잠그고 같은 키 결과만 조회한다', a
   fireEvent.click(screen.getByRole('button', { name: '보낼 것 더하기 적용' }));
 
   await screen.findByRole('button', { name: '같은 작업 결과 확인' });
+  expect(screen.queryByRole('button', { name: '보낼 것 더하기 적용' })).toBeNull();
   expect(
     screen
       .getByRole('button', { name: '영향 미리보기' })

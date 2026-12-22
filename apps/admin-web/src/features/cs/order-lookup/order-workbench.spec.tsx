@@ -629,6 +629,108 @@ it('Core가 숨긴 작업과 보류가 없다고 판정하면 시작 단추를 �
   ).toBeNull();
 });
 
+it('결과 확인이 필요한 네 작업은 막힌 판정에서도 복구 화면을 열고 완료 뒤 판정대로 돌아온다', () => {
+  const hidden = {
+    state: 'hidden' as const,
+    reasonCode: null,
+    requiredPermissions: [],
+  };
+  const readiness: OrderActionReadinessView = {
+    state: 'ready',
+    data: {
+      salesOrderId: 'order-id',
+      checkedAt: '2026-12-22T00:00:00.000Z',
+      actions: {
+        cancel: {
+          state: 'blocked',
+          reasonCode: 'CANCEL_NO_QUANTITY',
+          requiredPermissions: [],
+        },
+        recipient: hidden,
+        line_composition: hidden,
+        send_extra: hidden,
+      },
+      shipHold: [],
+    },
+  };
+  const onSelect = jest.fn();
+  const pendingActions = [
+    'cancel',
+    'recipient',
+    'line_composition',
+    'send_extra',
+  ] as const;
+  const labels = [
+    ['cancel', '상품 취소'],
+    ['recipient', '받는 분·주소 변경'],
+    ['line_composition', '상품 변경'],
+    ['send_extra', '더 보내기'],
+  ] as const;
+
+  const view = render(
+    <OrderActionChoices
+      status="confirmed"
+      hasLines
+      readiness={readiness}
+      pendingActions={pendingActions}
+      onSelect={onSelect}
+    />
+  );
+
+  for (const [action, label] of labels) {
+    const button = screen.getByRole('button', {
+      name: `${label} 결과 확인하기`,
+    });
+    expect(button.hasAttribute('disabled')).toBe(false);
+    fireEvent.click(button);
+    expect(onSelect).toHaveBeenLastCalledWith(action, button);
+  }
+
+  for (const unavailable of [
+    { state: 'loading' as const },
+    { state: 'error' as const, retry: jest.fn() },
+  ]) {
+    view.rerender(
+      <OrderActionChoices
+        status="confirmed"
+        hasLines
+        readiness={unavailable}
+        pendingActions={pendingActions}
+        onSelect={onSelect}
+      />
+    );
+
+    for (const [, label] of labels) {
+      expect(
+        screen
+          .getByRole('button', { name: `${label} 결과 확인하기` })
+          .hasAttribute('disabled')
+      ).toBe(false);
+    }
+  }
+
+  view.rerender(
+    <OrderActionChoices
+      status="confirmed"
+      hasLines
+      readiness={readiness}
+      pendingActions={[]}
+      onSelect={onSelect}
+    />
+  );
+
+  expect(
+    screen
+      .getByRole('button', { name: '상품 취소하기' })
+      .hasAttribute('disabled')
+  ).toBe(true);
+  expect(
+    screen.queryByRole('button', { name: '받는 분·주소 바꾸기' })
+  ).toBeNull();
+  expect(screen.queryByRole('button', { name: '상품 바꾸기' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '보낼 것 더하기' })).toBeNull();
+});
+
 it('판정 전에는 시작 단추를 잠그고 확인 중이라고 말한다', () => {
   render(
     <OrderActionChoices
