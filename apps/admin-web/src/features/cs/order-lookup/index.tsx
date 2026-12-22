@@ -1077,8 +1077,38 @@ export default function CsOrderLookup({
     lineId: string;
     text: string;
   } | null>(null);
-  const [rowMenu, setRowMenu] = useState<string | null>(null);
+  const [rowMenu, setRowMenu] = useState<{
+    lineId: string;
+    opener: HTMLButtonElement;
+  } | null>(null);
   const [recordsLine, setRecordsLine] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!rowMenu) return;
+
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+
+      event.preventDefault();
+      setRowMenu(null);
+      rowMenu.opener.focus();
+    };
+    const onOutside = (event: MouseEvent) => {
+      if (
+        event.target instanceof Node &&
+        !rowMenu.opener.parentElement?.contains(event.target)
+      ) {
+        setRowMenu(null);
+      }
+    };
+
+    document.addEventListener('keydown', onEscape);
+    document.addEventListener('mousedown', onOutside);
+    return () => {
+      document.removeEventListener('keydown', onEscape);
+      document.removeEventListener('mousedown', onOutside);
+    };
+  }, [rowMenu]);
   const workOpener = useRef<{
     orderId: string;
     button: HTMLButtonElement;
@@ -1909,6 +1939,8 @@ export default function CsOrderLookup({
                   'id' in line && typeof line.id === 'string'
                     ? line.id
                     : undefined;
+                const menuOpener =
+                  rowMenu && rowMenu.lineId === lineId ? rowMenu.opener : null;
                 const channelItemId =
                   'channelOrderItemId' in line &&
                   typeof line.channelOrderItemId === 'string'
@@ -1993,15 +2025,19 @@ export default function CsOrderLookup({
                                 type="button"
                                 aria-label={`${line.productName ?? `상품 줄 ${idx + 1}`} 줄 메뉴`}
                                 aria-haspopup="menu"
-                                aria-expanded={rowMenu === lineId}
+                                aria-expanded={Boolean(menuOpener)}
                                 className="rounded border border-gray-300 px-2 py-1 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-                                onClick={() =>
-                                  setRowMenu(rowMenu === lineId ? null : lineId)
+                                onClick={(event) =>
+                                  setRowMenu(
+                                    menuOpener
+                                      ? null
+                                      : { lineId, opener: event.currentTarget }
+                                  )
                                 }
                               >
                                 ⋯
                               </button>
-                              {rowMenu === lineId && (
+                              {menuOpener && (
                                 <div
                                   role="menu"
                                   className="absolute right-0 top-full z-10 min-w-36 rounded border border-gray-200 bg-white p-1 text-left shadow"
@@ -2011,13 +2047,7 @@ export default function CsOrderLookup({
                                     role="menuitem"
                                     className="block w-full rounded px-2 py-1 text-left hover:bg-gray-100"
                                     onClick={() =>
-                                      chooseLine(
-                                        lineId,
-                                        'cancel',
-                                        document.getElementById(
-                                          `cs-line-menu-${lineId}`
-                                        ) as HTMLButtonElement
-                                      )
+                                      chooseLine(lineId, 'cancel', menuOpener)
                                     }
                                   >
                                     이 줄 취소
@@ -2030,9 +2060,7 @@ export default function CsOrderLookup({
                                       chooseLine(
                                         lineId,
                                         'line_composition',
-                                        document.getElementById(
-                                          `cs-line-menu-${lineId}`
-                                        ) as HTMLButtonElement
+                                        menuOpener
                                       )
                                     }
                                   >

@@ -18,6 +18,7 @@ import { orderActionClient } from './order-action-client';
 import { pendingCancelStorageKey } from './cancel-recovery';
 import { csOrderDateRange } from './cs-date-presets';
 import { orderWorkViewClient } from '@/lib/api/domains/orders/order-work-view.client';
+import * as readGateHooks from '@/features/main/read-gate';
 
 const LINE_A = '11111111-1111-4111-8111-111111111111';
 const LINE_B = '22222222-2222-4222-8222-222222222222';
@@ -312,6 +313,12 @@ it('결과 확인이 필요한 작업은 다른 줄 전환을 막고 누른 줄�
 });
 
 it('이 줄 기록은 줄 기록과 주문 전체 기록을 구분하고 실패하면 다시 읽는다', async () => {
+  const gate = jest.spyOn(readGateHooks, 'useReadGate').mockReturnValue({
+    enabled: true,
+    pending: false,
+    failed: false,
+    hiddenReason: null,
+  });
   mockSearchParams = 'orderId=so-1';
   mockGetSalesOrder.mockResolvedValue(twoLineOrder());
   const batch = jest.spyOn(orderWorkViewClient, 'batch').mockResolvedValue([
@@ -356,10 +363,17 @@ it('이 줄 기록은 줄 기록과 주문 전체 기록을 구분하고 실패�
   } finally {
     view.unmount();
     batch.mockRestore();
+    gate.mockRestore();
   }
 });
 
 it('이 줄 기록 조회 실패는 그 자리에서 다시 시도한다', async () => {
+  const gate = jest.spyOn(readGateHooks, 'useReadGate').mockReturnValue({
+    enabled: true,
+    pending: false,
+    failed: false,
+    hiddenReason: null,
+  });
   mockSearchParams = 'orderId=so-1';
   mockGetSalesOrder.mockResolvedValue(twoLineOrder());
   const batch = jest
@@ -389,6 +403,61 @@ it('이 줄 기록 조회 실패는 그 자리에서 다시 시도한다', async
   } finally {
     view.unmount();
     batch.mockRestore();
+    gate.mockRestore();
+  }
+});
+
+it('주문 조회 권한이 없으면 줄 기록 요청을 보내지 않고 이유를 보인다', async () => {
+  const gate = jest.spyOn(readGateHooks, 'useReadGate').mockReturnValue({
+    enabled: false,
+    pending: false,
+    failed: false,
+    hiddenReason: '주문 조회 권한이 있어야 보입니다',
+  });
+  const batch = jest.spyOn(orderWorkViewClient, 'batch');
+  mockSearchParams = 'orderId=so-1';
+  mockGetSalesOrder.mockResolvedValue(twoLineOrder());
+  const view = renderLineManagement();
+
+  try {
+    const opener = await screen.findByRole('button', {
+      name: '상품 A 줄 메뉴',
+    });
+    batch.mockClear();
+    fireEvent.click(opener);
+    fireEvent.click(screen.getByRole('menuitem', { name: '이 줄 기록' }));
+    expect(
+      within(screen.getByRole('region', { name: '이 줄 기록' })).getByText(
+        '권한 필요: 주문 조회'
+      )
+    ).not.toBeNull();
+    expect(batch).not.toHaveBeenCalled();
+  } finally {
+    view.unmount();
+    batch.mockRestore();
+    gate.mockRestore();
+  }
+});
+
+it('줄 메뉴는 Esc와 바깥 클릭으로 닫히고 Esc는 ⋯로 포커스를 돌린다', async () => {
+  mockSearchParams = 'orderId=so-1';
+  mockGetSalesOrder.mockResolvedValue(twoLineOrder());
+  const view = renderLineManagement();
+
+  try {
+    const opener = await screen.findByRole('button', {
+      name: '상품 A 줄 메뉴',
+    });
+    fireEvent.click(opener);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(opener);
+
+    fireEvent.click(opener);
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByRole('menu')).toBeNull();
+  } finally {
+    view.unmount();
   }
 });
 

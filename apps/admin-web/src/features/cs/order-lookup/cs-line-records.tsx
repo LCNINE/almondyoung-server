@@ -2,6 +2,7 @@
 
 import { useOrderWorkView } from '@/lib/services/orders/order-work-view';
 import { CS_TYPE_LABEL } from '@/features/order/history/utils/cs-lines';
+import { useReadGate } from '@/features/main/read-gate';
 
 export function CsLineRecords({
   orderId,
@@ -14,7 +15,10 @@ export function CsLineRecords({
   lineName: string;
   onClose: () => void;
 }) {
-  const { works, ready, failed, refetch } = useOrderWorkView([orderId]);
+  const gate = useReadGate(['order.order.read']);
+  const { works, ready, failed, refetch } = useOrderWorkView([orderId], {
+    enabled: gate.enabled,
+  });
   const records = works
     .get(orderId)
     ?.csRecords.filter(
@@ -38,7 +42,15 @@ export function CsLineRecords({
         </button>
       </div>
 
-      {failed ? (
+      {gate.pending ? (
+        <p className="mt-2">권한 확인 중</p>
+      ) : gate.failed ? (
+        <p role="alert" className="mt-2">
+          권한 확인 실패
+        </p>
+      ) : !gate.enabled ? (
+        <p className="mt-2">권한 필요: 주문 조회</p>
+      ) : failed ? (
         <p role="alert" className="mt-2">
           기록을 읽지 못했습니다.{' '}
           <button
