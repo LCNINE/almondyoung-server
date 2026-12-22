@@ -781,6 +781,9 @@ export const useCancelPurchaseOrderReceiptLine = () => {
   return useIdempotentMutation({
     mutationFn: (data: CancelPurchaseOrderReceiptLineRequest, idempotencyKey) =>
       purchaseOrdersClient.cancelReceiptLine({ ...data, idempotencyKey }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: inventoryQueryKeys.stocks });
+    },
     onSettled: (_res, _err, { receiptLineId }) => {
       for (const queryKey of lineExecutionInvalidationKeys(receiptLineId)) queryClient.invalidateQueries({ queryKey });
     },
@@ -942,6 +945,8 @@ export const useCancelInbound = () => {
     mutationFn: (data: CancelInboundDto, idempotencyKey) => inboundClient.cancel({ ...data, idempotencyKey }),
     onSuccess: () => {
       for (const queryKey of inboundOperationInvalidationKeys()) queryClient.invalidateQueries({ queryKey });
+
+      queryClient.invalidateQueries({ queryKey: inventoryQueryKeys.stocks });
     },
   });
 };

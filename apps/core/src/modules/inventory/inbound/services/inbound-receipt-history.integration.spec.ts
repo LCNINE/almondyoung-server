@@ -130,6 +130,7 @@ describeIfDb('InboundService.listInboundReceipts 회차별 이력 (PostgreSQL in
             skuId: fixture.skuA.id,
             skuCode: fixture.skuA.code,
             skuName: fixture.skuA.name,
+            groupName: null,
             originLocationCode: null,
             source: 'direct',
             quantity: 3,

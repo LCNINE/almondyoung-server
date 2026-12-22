@@ -165,6 +165,20 @@ describe('stock-event-list', () => {
     ]);
   });
 
+  it('carries the receipt and line that made a row, and null for other rows', () => {
+    const rows = toStockEventListRows(
+      [sourceRow({ id: 'received', transitionType: 'RECEIVE' }), sourceRow({ id: 'shipped' })],
+      WAREHOUSE,
+      new Set(),
+      new Map([['received', { receiptId: 'r1', lineId: 'l1' }]]),
+    );
+
+    expect(rows.map(({ id, receiptId, lineId }) => ({ id, receiptId, lineId }))).toEqual([
+      { id: 'received', receiptId: 'r1', lineId: 'l1' },
+      { id: 'shipped', receiptId: null, lineId: null },
+    ]);
+  });
+
   it('gives the same signs whether the warehouse id was asked in upper or lower case', () => {
     const shipped = [
       sourceRow(),

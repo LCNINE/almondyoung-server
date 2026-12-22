@@ -82,6 +82,8 @@ const row = (over: Partial<StockEventRowDto> = {}): StockEventRowDto => ({
   actorId: 'u-1',
   cancelled: false,
   isReversal: false,
+  receiptId: null,
+  lineId: null,
   ...over,
 });
 
@@ -729,5 +731,65 @@ describe('선택 취소', () => {
         .mocked(toast.error)
         .mock.calls.some(([text]) => String(text).includes('필튜브'))
     ).toBe(false);
+  });
+
+  it('입고 회차 기록은 고를 수 없고 입고 관리로 가는 링크를 보인다', async () => {
+    load.mockResolvedValue({
+      data: [
+        row(),
+        row({ id: 'e-7', skuName: '회차', receiptId: 'r-1', lineId: 'l-1' }),
+        row({
+          id: 'e-8',
+          skuName: '취소된 회차',
+          receiptId: 'r-2',
+          lineId: 'l-2',
+          cancelled: true,
+        }),
+      ],
+      total: 3,
+    });
+    open();
+
+    await screen.findByText('핑크');
+
+    const boxes = screen.getAllByRole('checkbox', {
+      name: /행 선택|선택할 수 없음/,
+    });
+
+    expect(boxes.map((box) => box.getAttribute('aria-label'))).toEqual([
+      '행 선택',
+      '선택할 수 없음',
+      '선택할 수 없음',
+    ]);
+    expect(boxes.map((box) => box.hasAttribute('disabled'))).toEqual([
+      false,
+      true,
+      true,
+    ]);
+
+    const line = screen.getByText('회차').closest('tr');
+
+    expect(line?.className).toContain('bg-[#f9fafb]');
+    expect(screen.getByText('핑크').closest('tr')?.className).not.toContain(
+      'bg-[#f9fafb]'
+    );
+    expect(screen.getAllByText('입고 화면에서 취소해요')).toHaveLength(1);
+
+    const links = screen.getAllByRole('link', { name: '입고 관리에서 열기 ›' });
+
+    expect(links).toHaveLength(1);
+    expect(line?.contains(links[0])).toBe(true);
+    expect(links[0].getAttribute('href')).toBe(
+      `/inventory/inbound?tab=history&warehouseId=${W2}&receiptId=r-1&lineId=l-1`
+    );
+    screen.getByText('취소됨 · 간편입고');
+
+    await userEvent.click(screen.getByRole('checkbox', { name: '모두 선택' }));
+    await press('선택 취소');
+    screen.getByText('1건을 취소할까요? 반대 기록이 남아요');
+    await press('취소하기');
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    expect(cancel.mock.calls.map(([id]) => id)).toEqual(['e-1']);
   });
 });
