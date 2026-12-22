@@ -358,6 +358,40 @@ describe('2-⑤ 입출고 목록', () => {
     ).toBeInTheDocument();
   });
 
+  it('입고 회차 기록이라 거절되면 서버 문구를 그대로 보인다', async () => {
+    const reply = eventsReply([event()]);
+
+    renderStock(
+      (call) => {
+        if (call.method === 'DELETE') {
+          throw new ConflictError(
+            '입고 기록은 입고 화면에서 취소해 주세요',
+            'CONFLICT'
+          );
+        }
+
+        return reply(call);
+      },
+      { at: '/stock/log' }
+    );
+
+    const rows = await loadedRows();
+
+    fireEvent.click(within(rows[1]).getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: '선택 취소' }));
+    fireEvent.click(
+      within(
+        await screen.findByRole('dialog', { name: '선택 취소' })
+      ).getByRole('button', { name: '취소하기' })
+    );
+
+    expect(
+      await screen.findByText(
+        '프로 엣지 반영구 디자인 펜슬 · 화이트 · 입고 기록은 입고 화면에서 취소해 주세요'
+      )
+    ).toBeInTheDocument();
+  });
+
   it('쪽을 넘기면 고른 기록을 비운다', async () => {
     const { calls } = renderStock(eventsReply([event()], 25), {
       at: '/stock/log',

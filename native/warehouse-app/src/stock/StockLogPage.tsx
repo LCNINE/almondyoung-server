@@ -108,6 +108,10 @@ function cancelReason(err: unknown): string {
     return '이미 취소된 기록이에요';
   }
 
+  if (err instanceof ConflictError && err.code === 'CONFLICT') {
+    return err.message;
+  }
+
   return stockErrorText(err);
 }
 
