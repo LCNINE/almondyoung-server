@@ -71,12 +71,20 @@ export interface StockEventListRow {
   actorId: string | null;
   cancelled: boolean;
   isReversal: boolean;
+  receiptId: string | null;
+  lineId: string | null;
+}
+
+export interface ReceiptLineLink {
+  receiptId: string;
+  lineId: string;
 }
 
 export function toStockEventListRows(
   rows: StockEventSourceRow[],
   warehouseId: string,
   reversedIds: ReadonlySet<string> = new Set(),
+  receiptLinks: ReadonlyMap<string, ReceiptLineLink> = new Map(),
 ): StockEventListRow[] {
   return rows.flatMap((row) => {
     const listType = eventTypeOf(row.transitionType);
@@ -100,6 +108,8 @@ export function toStockEventListRows(
         actorId: row.actorId,
         cancelled: row.voidedByEventId !== null || reversedIds.has(row.id),
         isReversal: row.reversalOfEventId !== null,
+        receiptId: receiptLinks.get(row.id)?.receiptId ?? null,
+        lineId: receiptLinks.get(row.id)?.lineId ?? null,
       },
     ];
   });

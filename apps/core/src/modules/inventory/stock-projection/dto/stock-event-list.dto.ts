@@ -123,6 +123,12 @@ export class StockEventListRowDto {
 
   @ApiProperty({ description: '취소로 생긴 반대 기록' })
   isReversal: boolean;
+
+  @ApiProperty({ type: String, nullable: true, description: '이 기록을 만든 입고 회차. 입고 화면에서만 취소한다' })
+  receiptId: string | null;
+
+  @ApiProperty({ type: String, nullable: true, description: '이 기록을 만든 입고 회차의 줄' })
+  lineId: string | null;
 }
 
 export class StockEventListResponseDto {

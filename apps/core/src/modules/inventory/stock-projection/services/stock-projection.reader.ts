@@ -72,7 +72,7 @@ import { unshippedOrders } from './unshipped-orders';
 import { UnshippedOrdersResponseDto } from '../dto/unshipped-orders.dto';
 import { readUsualShelves } from '../../core/services/usual-shelf';
 import { StockEventListQueryDto, StockEventListResponseDto } from '../dto/stock-event-list.dto';
-import { kstDayRange, toStockEventListRows, transitionsOf } from './stock-event-list';
+import { kstDayRange, ReceiptLineLink, toStockEventListRows, transitionsOf } from './stock-event-list';
 
 function collectBySku<T extends { skuId: string }>(rows: T[], valueOf: (row: T) => string): Map<string, string[]> {
   const bySku = new Map<string, string[]>();
@@ -1249,7 +1249,23 @@ export class StockProjectionReader {
         : [];
       const reversedIds = new Set(reversals.flatMap((row) => (row.reversalOfEventId ? [row.reversalOfEventId] : [])));
 
-      return { data: toStockEventListRows(rows, warehouseId, reversedIds), total: counted?.total ?? 0 };
+      const receiptLines = wmsTables.inboundReceiptLines;
+      const linked = ids.length
+        ? await trx
+            .select({ eventId: receiptLines.eventId, receiptId: receiptLines.receiptId, lineId: receiptLines.id })
+            .from(receiptLines)
+            .where(inArray(receiptLines.eventId, ids))
+        : [];
+      const receiptLinks = new Map<string, ReceiptLineLink>();
+
+      for (const { eventId, receiptId, lineId } of linked) {
+        if (eventId && !receiptLinks.has(eventId)) {
+          receiptLinks.set(eventId, { receiptId, lineId });
+        }
+      }
+
+
+      return { data: toStockEventListRows(rows, warehouseId, reversedIds, receiptLinks), total: counted?.total ?? 0 };
     }, tx);
   }
 
