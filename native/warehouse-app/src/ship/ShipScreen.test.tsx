@@ -51,34 +51,6 @@ beforeEach(() => vi.mocked(speak).mockClear());
 
 const SLOW = { timeout: 4000 };
 
-function traceTabWait(label: string) {
-  let callbacks = 0;
-  let mutations = 0;
-  const observer = new MutationObserver((records) => {
-    mutations += records.length;
-  });
-  observer.observe(document.body, {
-    subtree: true,
-    childList: true,
-    attributes: true,
-    characterData: true,
-  });
-
-  return {
-    click(button: HTMLElement) {
-      callbacks += 1;
-      const log = (callbacks & (callbacks - 1)) === 0;
-      if (log) console.log(`TRACE ${label} before ${callbacks} ${mutations}`);
-      fireEvent.click(button);
-      if (log) console.log(`TRACE ${label} after ${callbacks} ${mutations}`);
-    },
-    finish() {
-      observer.disconnect();
-      console.log(`TRACE ${label} finish ${callbacks} ${mutations}`);
-    },
-  };
-}
-
 const spoken = () => vi.mocked(speak).mock.calls.map(([word]) => word);
 
 const session: Session = {
@@ -137,7 +109,20 @@ async function setup(
 
   await screen.findByText('송장을 찍어 주세요');
 
-  return { server, router };
+  return { server, router, runtime };
+}
+
+async function waitForScanDrain(
+  runtime: ReturnType<typeof createTestRuntime>,
+  shipmentId: string
+) {
+  await waitFor(async () => {
+    expect(
+      await runtime.store.draft(`scope:scan:outbound:${shipmentId}`)
+    ).toEqual([]);
+  }, SLOW);
+
+  await act(async () => {});
 }
 
 const progress = () => screen.getByRole('status', { name: '진행' });
@@ -282,17 +267,16 @@ describe('1. 발송 — 송장을 찍고 상품을 찍어 내보낸다', () => {
   });
 
   it('찍은 뒤 스캔목록 삭제를 누르면 진행이 0 으로 돌아간다', async () => {
-    const { server } = await setup();
+    const { server, runtime } = await setup();
     await openBox('421033881907', '4210-3388-1907');
     scan('8801001');
     await waitFor(() => expect(progress()).toHaveTextContent('1 / 4'), SLOW);
+    await waitForScanDrain(runtime, 's-1');
     const reset = screen.getByRole('button', { name: '스캔목록 삭제' });
     await waitFor(() => expect(reset).toBeEnabled(), SLOW);
 
-    await waitFor(() => {
-      fireEvent.click(reset);
-      expect(server.resets).toEqual(['s-1']);
-    }, SLOW);
+    fireEvent.click(reset);
+    await waitFor(() => expect(server.resets).toEqual(['s-1']), SLOW);
 
     await waitFor(() => expect(progress()).toHaveTextContent('0 / 4'), SLOW);
     expect(reset).toBeEnabled();
@@ -527,24 +511,16 @@ describe('2. 발송하기·발송취소·송장삭제 탭', () => {
   });
 
   it('이미 찍은 상품이 있는 상자는 탭을 바꿔도 그대로 남아 돌아오면 다시 보인다', async () => {
-    await setup();
+    const { runtime } = await setup();
     await openBox('421033881907', '4210-3388-1907');
     scan('8801001');
     await waitFor(() => expect(progress()).toHaveTextContent('1 / 4'), SLOW);
+    await waitForScanDrain(runtime, 's-1');
+    fireEvent.click(tab('송장삭제'));
     await waitFor(
-      () =>
-        expect(
-          screen.getByRole('button', { name: '스캔목록 삭제' })
-        ).toBeEnabled(),
+      () => expect(tab('송장삭제')).toHaveAttribute('aria-pressed', 'true'),
       SLOW
     );
-    console.log('TRACE preserve stage tab');
-    const trace = traceTabWait('preserve');
-    await waitFor(() => {
-      trace.click(tab('송장삭제'));
-      expect(tab('송장삭제')).toHaveAttribute('aria-pressed', 'true');
-    }, SLOW);
-    trace.finish();
     fireEvent.click(tab('발송하기'));
     expect(
       await screen.findByRole('heading', { name: '4210-3388-1907' })
@@ -553,24 +529,15 @@ describe('2. 발송하기·발송취소·송장삭제 탭', () => {
   });
 
   it('다른 탭에서는 F10 이 열어 둔 상자를 강제출고하지 않는다', async () => {
-    const { server } = await setup();
+    const { server, runtime } = await setup();
     await openBox('421033881907', '4210-3388-1907');
     scan('8801001');
     await waitFor(() => expect(progress()).toHaveTextContent('1 / 4'), SLOW);
-    await waitFor(
-      () =>
-        expect(
-          screen.getByRole('button', { name: '스캔목록 삭제' })
-        ).toBeEnabled(),
-      SLOW
+    await waitForScanDrain(runtime, 's-1');
+    fireEvent.click(tab('송장삭제'));
+    await waitFor(() =>
+      expect(tab('송장삭제')).toHaveAttribute('aria-pressed', 'true')
     );
-    console.log('TRACE force stage tab');
-    const trace = traceTabWait('force');
-    await waitFor(() => {
-      trace.click(tab('송장삭제'));
-      expect(tab('송장삭제')).toHaveAttribute('aria-pressed', 'true');
-    });
-    trace.finish();
     press('F10');
     expect(server.forces).toEqual([]);
     fireEvent.click(tab('발송하기'));
