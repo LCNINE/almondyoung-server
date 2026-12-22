@@ -14,8 +14,24 @@ import { SkuQuantityMapping } from '../strategies/matching-strategy.interface';
 export class MatchingLinkResolver {
   constructor(private readonly skuCatalogService: SkuCatalogService) {}
 
-  async resolve(links: MatchingLinkInputDto[], trx: DbTx): Promise<SkuQuantityMapping[]> {
+  async reserveNewSkuNames(links: MatchingLinkInputDto[], trx: DbTx): Promise<void> {
+    const names = links.flatMap((link) => (link.newSku && !link.skuId ? [link.newSku.name] : []));
+
+    if (names.length > 0) {
+      await this.skuCatalogService.reserveNames(names, trx);
+    }
+  }
+
+  async resolve(
+    links: MatchingLinkInputDto[],
+    trx: DbTx,
+    options: { namesReserved?: boolean } = {},
+  ): Promise<SkuQuantityMapping[]> {
     const mappings: SkuQuantityMapping[] = [];
+
+    if (!options.namesReserved) {
+      await this.reserveNewSkuNames(links, trx);
+    }
 
     // 순차 생성이어야 한다. SkuCatalogManager.generateSkuCode 가 max(code) 를 읽어
     // 다음 코드를 만들므로 병렬로 만들면 같은 코드가 나와 unique 제약에 걸린다.
@@ -38,6 +54,7 @@ export class MatchingLinkResolver {
       const created = await this.skuCatalogService.create(
         { ...link.newSku, source: SkuCreationSource.AUTO_MATCHING },
         trx,
+        { nameReserved: true },
       );
       mappings.push({ skuId: created.id, quantity });
     }

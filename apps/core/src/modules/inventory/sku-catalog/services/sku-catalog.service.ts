@@ -5,7 +5,7 @@ import { UpdateSkuDto } from '../dto/update-sku.dto';
 import { AddBarcodeDto } from '../dto/add-barcode.dto';
 import { AdvancedInventoryFiltersDto } from '../dto/advanced-filters.dto';
 import { SkuCatalogReader } from './sku-catalog.reader';
-import { SkuCatalogManager } from './sku-catalog.manager';
+import { CreateSkuOptions, SkuCatalogManager } from './sku-catalog.manager';
 
 @Injectable()
 export class SkuCatalogService {
@@ -38,8 +38,12 @@ export class SkuCatalogService {
 
   // Manager
 
-  create(dto: CreateSkuDto, tx?: DbTx, actorId?: string) {
-    return this.manager.create(dto, tx, actorId);
+  create(dto: CreateSkuDto, tx?: DbTx, options?: CreateSkuOptions) {
+    return this.manager.create(dto, tx, options);
+  }
+
+  reserveNames(names: string[], tx: DbTx) {
+    return this.manager.reserveNames(names, tx);
   }
 
   update(skuId: string, dto: UpdateSkuDto, tx?: DbTx, actorId?: string) {

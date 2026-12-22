@@ -6,9 +6,9 @@ import fastifyCookie from '@fastify/cookie';
 import fastifyMultipart from '@fastify/multipart';
 import { Logger } from 'nestjs-pino';
 import { mountEventChainContext, EventsModule } from '@app/events';
-import { GlobalExceptionFilter } from '@app/shared';
 import { AppModule } from './app.module';
 import { CORE_CONSUMER_GROUP } from './core-consumer-group';
+import { createGlobalExceptionFilters } from './platform/http/exception-filters';
 import {
   raiseBodyLimitForBulkMatching,
   raiseBodyLimitForInboundShipmentUpload,
@@ -57,7 +57,7 @@ async function bootstrap() {
 
   // Global pipes & filters — 설정 본체는 platform/http/validation-pipe.ts 가 소유한다.
   app.useGlobalPipes(createGlobalValidationPipe());
-  app.useGlobalFilters(new GlobalExceptionFilter());
+  app.useGlobalFilters(...createGlobalExceptionFilters());
 
   // CORS
   app.enableCors({

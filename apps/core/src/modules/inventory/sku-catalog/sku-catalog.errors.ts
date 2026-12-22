@@ -1,5 +1,5 @@
 import { HttpStatus } from '@nestjs/common';
-import { ApplicationException } from '@app/shared';
+import { ApplicationException, ConflictError } from '@app/shared';
 
 /** physical·consignment SKU 에 배송 프로필이 없다. 전역 필터가 코드를 응답 `error` 로 내보낸다. */
 export class SkuDeliveryProfileRequiredError extends ApplicationException {
@@ -38,5 +38,32 @@ export class SkuSupplierNotFoundError extends ApplicationException {
   }
   getHttpStatus(): number {
     return HttpStatus.BAD_REQUEST;
+  }
+}
+
+export interface SkuNameDuplicate {
+  name: string;
+  skuIds: string[];
+}
+
+export class SkuNameTakenError extends ConflictError {
+  constructor(readonly duplicates: SkuNameDuplicate[]) {
+    const others = duplicates.length > 1 ? ` 외 ${duplicates.length - 1}개` : '';
+
+    super(`이미 같은 이름의 재고가 있어요: ${duplicates[0]?.name ?? ''}${others}`);
+  }
+
+  getErrorCode(): string {
+    return 'SKU_NAME_TAKEN';
+  }
+}
+
+export class SkuNameRepeatedError extends ConflictError {
+  constructor(name: string) {
+    super(`새로 만들 재고에 같은 이름이 두 번 있어요: ${name}`);
+  }
+
+  getErrorCode(): string {
+    return 'SKU_NAME_REPEATED';
   }
 }

@@ -654,6 +654,7 @@ describe('ProductSkuMappingService', () => {
     expect(linkResolver.resolve).toHaveBeenCalledWith(
       [{ skuId: existingSku, quantity: 2 }, { newSku: { name: 'S / 검정' } }],
       tx,
+      {},
     );
 
     // 리졸버가 돌려준 매핑이 그대로 링크로 들어간다

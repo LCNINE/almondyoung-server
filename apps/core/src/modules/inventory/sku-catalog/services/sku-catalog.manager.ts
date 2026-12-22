@@ -16,8 +16,16 @@ import {
   SkuDeliveryProfileNotFoundError,
   SkuDeliveryProfileRequiredError,
   SkuDirectSupplierRequiredError,
+  SkuNameRepeatedError,
+  SkuNameTakenError,
   SkuSupplierNotFoundError,
 } from '../sku-catalog.errors';
+import { skuNameKey, skuNameKeyColumn } from '../sku-name-key';
+
+export interface CreateSkuOptions {
+  nameReserved?: boolean;
+  actorId?: string;
+}
 
 @Injectable()
 export class SkuCatalogManager {
@@ -29,8 +37,12 @@ export class SkuCatalogManager {
     private readonly productSellableQuantity: ProductSellableQuantityService,
   ) {}
 
-  async create(dto: CreateSkuDto, tx?: DbTx, actorId?: string): Promise<SkuResponseDto> {
+  async create(dto: CreateSkuDto, tx?: DbTx, options: CreateSkuOptions = {}): Promise<SkuResponseDto> {
     return this.dbService.run(async (trx) => {
+      if (!options.nameReserved) {
+        await this.reserveNames([dto.name], trx);
+      }
+
       const {
         supplierIds: rawSupplierIds,
         categoryIds,
@@ -62,7 +74,7 @@ export class SkuCatalogManager {
         .returning();
 
       if (primaryLocationId) {
-        await setUsualShelf(trx, { skuId: newSku.id, locationId: primaryLocationId, actorId });
+        await setUsualShelf(trx, { skuId: newSku.id, locationId: primaryLocationId, actorId: options.actorId });
       }
 
       if (supplierIds.length > 0) {
@@ -96,6 +108,41 @@ export class SkuCatalogManager {
 
       return this.reader.getById(newSku.id, trx);
     }, tx);
+  }
+
+  async reserveNames(names: string[], tx: DbTx): Promise<void> {
+    if (names.length === 0) {
+      return;
+    }
+
+    const nameByKey = new Map<string, string>();
+
+    for (const name of names) {
+      const key = skuNameKey(name);
+
+      if (nameByKey.has(key)) {
+        throw new SkuNameRepeatedError(name);
+      }
+
+      nameByKey.set(key, name);
+    }
+
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('sku-catalog:create'))`);
+
+    const existing = await tx
+      .select({ id: wmsTables.skus.id, name: wmsTables.skus.name })
+      .from(wmsTables.skus)
+      .where(and(eq(wmsTables.skus.isDeleted, false), inArray(skuNameKeyColumn, [...nameByKey.keys()])))
+      .orderBy(wmsTables.skus.code);
+    const duplicates = [...nameByKey].flatMap(([key, name]) => {
+      const skuIds = existing.filter((sku) => skuNameKey(sku.name) === key).map((sku) => sku.id);
+
+      return skuIds.length > 0 ? [{ name, skuIds }] : [];
+    });
+
+    if (duplicates.length > 0) {
+      throw new SkuNameTakenError(duplicates);
+    }
   }
 
   async update(skuId: string, dto: UpdateSkuDto, tx?: DbTx, actorId?: string): Promise<SkuResponseDto> {

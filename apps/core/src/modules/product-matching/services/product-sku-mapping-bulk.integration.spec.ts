@@ -20,6 +20,7 @@ import { outboxPublisherFor } from '../../fulfillment/outbox/__support__/outbox-
 import { FulfillmentWorkflowGate } from '../../fulfillment/services/fulfillment-workflow-gate.service';
 import { ProductSellableQuantityService } from '../../inventory/product-sellable-quantity/services/product-sellable-quantity.service';
 import { wmsTables } from '../../inventory/schema/inventory.schema';
+import { SkuNameRepeatedError, SkuNameTakenError } from '../../inventory/sku-catalog/sku-catalog.errors';
 import { SkuCatalogManager } from '../../inventory/sku-catalog/services/sku-catalog.manager';
 import { SkuCatalogReader } from '../../inventory/sku-catalog/services/sku-catalog.reader';
 import { SkuCatalogService } from '../../inventory/sku-catalog/services/sku-catalog.service';
@@ -231,6 +232,47 @@ describeIfDb('ProductSkuMappingService.upsertMany (DB integration)', () => {
 
       expect(skus).toHaveLength(0);
       expect(links).toHaveLength(0);
+      expect(matchings).toHaveLength(0);
+    });
+  });
+
+  it('rolls back every sku when a later name already exists', async () => {
+    await inRollback(async (tx) => {
+      const seeded = await seed(tx, 3);
+      const { tag, variantIds, items } = seeded;
+      const [existing] = await seedSkus(tx, seeded, 1);
+      const name = ` ${existing.name.normalize('NFD')} `;
+
+      items[2].links = [
+        { newSku: { name, holderId: seeded.holder.id, deliveryProfileId: seeded.profile.id }, quantity: 1 },
+      ];
+
+      const attempt = service.upsertMany({ items });
+
+      await expect(attempt).rejects.toBeInstanceOf(SkuNameTakenError);
+      await expect(attempt).rejects.toMatchObject({ duplicates: [{ name, skuIds: [existing.id] }] });
+
+      const { skus, links, matchings } = await written(tx, tag, variantIds);
+
+      expect(skus).toEqual([{ code: existing.code }]);
+      expect(links).toHaveLength(0);
+      expect(matchings).toHaveLength(0);
+    });
+  });
+
+  it('creates nothing when one request repeats a new name', async () => {
+    await inRollback(async (tx) => {
+      const { tag, variantIds, items, holder, profile } = await seed(tx, 3);
+
+      items[2].links = [
+        { newSku: { name: `${tag}-0 `, holderId: holder.id, deliveryProfileId: profile.id }, quantity: 1 },
+      ];
+
+      await expect(service.upsertMany({ items })).rejects.toBeInstanceOf(SkuNameRepeatedError);
+
+      const { skus, matchings } = await written(tx, tag, variantIds);
+
+      expect(skus).toHaveLength(0);
       expect(matchings).toHaveLength(0);
     });
   });

@@ -352,11 +352,13 @@ export class ProductSkuMappingService {
           items.filter((item) => item.expectUnlinked).map((item) => item.variantId),
         );
 
+        await this.linkResolver.reserveNewSkuNames(links, trx);
+
         const previousModels = await this.modelProjection.capture(catalogTx, modelTargets);
         const wakingVariantIds: string[] = [];
 
         for (const item of items) {
-          const { wakesBacklog } = await this.saveMatching(trx, item.variantId, item);
+          const { wakesBacklog } = await this.saveMatching(trx, item.variantId, item, { namesReserved: true });
 
           if (wakesBacklog) {
             wakingVariantIds.push(item.variantId);
@@ -475,7 +477,12 @@ export class ProductSkuMappingService {
     }
   }
 
-  private async saveMatching(trx: DbTx, variantId: string, dto: UpsertMatchingDto) {
+  private async saveMatching(
+    trx: DbTx,
+    variantId: string,
+    dto: UpsertMatchingDto,
+    options: { namesReserved?: boolean } = {},
+  ) {
     const hasLinks = Array.isArray(dto.links) && dto.links.length > 0;
 
     const existing = await trx.query.productMatchings.findFirst({
@@ -582,7 +589,7 @@ export class ProductSkuMappingService {
 
     if (Array.isArray(dto.links) && dto.links.length > 0) {
       // newSku 가 있으면 여기서 이 트랜잭션 위에 SKU 가 만들어진다.
-      const mappings = await this.linkResolver.resolve(dto.links, trx);
+      const mappings = await this.linkResolver.resolve(dto.links, trx, options);
 
       await trx.insert(wmsTables.productVariantSkuLinks).values(
         mappings.map((mapping) => ({

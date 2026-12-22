@@ -7,6 +7,7 @@ function makeResolver() {
   let seq = 0;
   const order: string[] = [];
   const skuCatalogService = {
+    reserveNames: jest.fn().mockResolvedValue(undefined),
     create: jest.fn(async (dto: { name: string; source?: SkuCreationSource }) => {
       order.push(dto.name);
       seq += 1;
@@ -37,6 +38,7 @@ describe('MatchingLinkResolver', () => {
     expect(skuCatalogService.create).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'S / 검정', source: SkuCreationSource.AUTO_MATCHING }),
       trx,
+      { nameReserved: true },
     );
   });
 
@@ -62,6 +64,35 @@ describe('MatchingLinkResolver', () => {
       { skuId: 'created-2', quantity: 1 },
     ]);
     expect(order).toEqual(['a', 'b']);
+  });
+
+  it('checks every new name once before creating the first', async () => {
+    const { resolver, skuCatalogService } = makeResolver();
+
+    await resolver.resolve([{ newSku: { name: 'a' } }, { skuId: EXISTING }, { newSku: { name: 'b' } }], trx);
+
+    expect(skuCatalogService.reserveNames.mock.calls).toEqual([[['a', 'b'], trx]]);
+    expect(skuCatalogService.reserveNames.mock.invocationCallOrder[0]).toBeLessThan(
+      skuCatalogService.create.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('creates nothing when a new name is refused', async () => {
+    const { resolver, skuCatalogService } = makeResolver();
+
+    skuCatalogService.reserveNames.mockRejectedValueOnce(new Error('refused'));
+
+    await expect(resolver.resolve([{ newSku: { name: 'a' } }], trx)).rejects.toThrow('refused');
+    expect(skuCatalogService.create).not.toHaveBeenCalled();
+  });
+
+  it('does not check names the caller already reserved', async () => {
+    const { resolver, skuCatalogService } = makeResolver();
+
+    await resolver.resolve([{ newSku: { name: 'a' } }], trx, { namesReserved: true });
+
+    expect(skuCatalogService.reserveNames).not.toHaveBeenCalled();
+    expect(skuCatalogService.create).toHaveBeenCalledTimes(1);
   });
 
   it('defaults and normalizes quantity', async () => {
