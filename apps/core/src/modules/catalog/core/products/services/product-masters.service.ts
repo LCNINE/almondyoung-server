@@ -1787,6 +1787,8 @@ export class ProductMastersService {
 
       // 3. 부모 버전에서 기존 variant 조회
       const parentVersionVariants = await this._getParentVersionVariants(master.masterId, versionId, tx);
+      const currentVersionVariants = await this._getVersionVariants(master.masterId, versionId, tx);
+      const inheritableVariants = [...currentVersionVariants, ...parentVersionVariants];
 
       // 4. 기존 매핑 조회 (삭제 전에 저장)
       const existingMappings = await tx
@@ -1811,7 +1813,7 @@ export class ProductMastersService {
       const newVariantIds: string[] = [];
 
       for (const combination of newCombinations) {
-        const matchingVariant = this._findMatchingVariant(parentVersionVariants, combination);
+        const matchingVariant = this._findMatchingVariant(inheritableVariants, combination);
 
         if (matchingVariant) {
           // 승계: 기존 variant 매핑 복사
@@ -1962,28 +1964,41 @@ export class ProductMastersService {
       return [];
     }
 
-    // 부모 버전의 variant 매핑 조회
-    const variantMappings = await tx
-      .select()
-      .from(productMasterVariants)
-      .where(and(eq(productMasterVariants.masterId, masterId), eq(productMasterVariants.versionId, parentVersion.id)));
-
-    const result: Array<{ variantId: string; optionValueIds: string[] }> = [];
-    for (const mapping of variantMappings) {
-      const optionValues = await tx
-        .select({ optionValueId: variantOptionValues.optionValueId })
-        .from(variantOptionValues)
-        .where(eq(variantOptionValues.variantId, mapping.variantId));
-
-      result.push({
-        variantId: mapping.variantId,
-        optionValueIds: optionValues.map((ov) => ov.optionValueId),
-      });
-    }
+    const result = await this._getVersionVariants(masterId, parentVersion.id, tx);
 
     this.logger.debug(`Found ${result.length} variants in parent version ${parentVersion.version}`);
 
     return result;
+  }
+
+  private async _getVersionVariants(
+    masterId: string,
+    versionId: string,
+    tx: DbTransaction,
+  ): Promise<Array<{ variantId: string; optionValueIds: string[] }>> {
+    const variantMappings = await tx
+      .select({ variantId: productMasterVariants.variantId })
+      .from(productMasterVariants)
+      .where(and(eq(productMasterVariants.masterId, masterId), eq(productMasterVariants.versionId, versionId)));
+
+    if (variantMappings.length === 0) {
+      return [];
+    }
+
+    const optionValues = await tx
+      .select({ variantId: variantOptionValues.variantId, optionValueId: variantOptionValues.optionValueId })
+      .from(variantOptionValues)
+      .where(
+        inArray(
+          variantOptionValues.variantId,
+          variantMappings.map((mapping) => mapping.variantId),
+        ),
+      );
+
+    return variantMappings.map(({ variantId }) => ({
+      variantId,
+      optionValueIds: optionValues.filter((ov) => ov.variantId === variantId).map((ov) => ov.optionValueId),
+    }));
   }
 
   /**
