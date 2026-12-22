@@ -66,11 +66,10 @@ export type SavedState = {
   submittedGroups: ProductOptionGroupFormRow[] | null;
   rulesInDoubt: boolean;
   matchingsToSend: ReadonlySet<string>;
+  matchingsInDoubt: ReadonlySet<string>;
 };
 
-export type HeldInput = 'name' | 'options' | 'permission';
-
-const SAVE_STEPS: SaveStep[] = ['version', 'prices', 'matching'];
+export type HeldInput = 'name' | 'options' | 'permission' | 'unconfirmed';
 
 const SINGLE_KEY = 'single';
 
@@ -155,6 +154,7 @@ export function createSavedState(loaded: LoadedEditor): SavedState {
     submittedGroups: null,
     rulesInDoubt: false,
     matchingsToSend: new Set(),
+    matchingsInDoubt: new Set(),
   };
 }
 
@@ -363,6 +363,7 @@ export function restoreSaved(
     ...acceptVersion(saved, version),
     basics: toEditorBasics(version),
     rules,
+    rulesInDoubt: false,
   };
 }
 
@@ -573,6 +574,7 @@ export function planMatchings(
 
     if (
       !saved.matchingsToSend.has(row.variantId) &&
+      !saved.matchingsInDoubt.has(row.variantId) &&
       matchesSaved(row, before)
     ) {
       return [];
@@ -595,7 +597,7 @@ export function submitMatchings(
 ): SavedState {
   return {
     ...saved,
-    matchingsToSend: new Set([...saved.matchingsToSend, ...variantIds]),
+    matchingsInDoubt: new Set([...saved.matchingsInDoubt, ...variantIds]),
   };
 }
 
@@ -605,38 +607,18 @@ export function acceptMatchings(
 ): SavedState {
   const matchings = new Map(saved.matchings);
   const matchingsToSend = new Set(saved.matchingsToSend);
+  const matchingsInDoubt = new Set(saved.matchingsInDoubt);
 
   for (const item of items) {
     matchings.set(item.variantId, toSavedMatching(item));
     matchingsToSend.delete(item.variantId);
+    matchingsInDoubt.delete(item.variantId);
   }
 
-  return { ...saved, matchings, matchingsToSend };
+  return { ...saved, matchings, matchingsToSend, matchingsInDoubt };
 }
 
-function hasUnsentStep(
-  form: EditorForm,
-  saved: SavedState,
-  step: SaveStep
-): boolean {
-  if (step === 'version') {
-    return (
-      planVersion(form, saved) !== null || planStatuses(form, saved).length > 0
-    );
-  }
-
-  if (step === 'prices') {
-    return planPrices(form, saved) !== null;
-  }
-
-  return planMatchings(form, saved, '').length > 0;
-}
-
-export function findHeld(
-  form: EditorForm,
-  saved: SavedState,
-  accessOf: (step: SaveStep) => StepAccess
-): HeldInput[] {
+export function findHeld(form: EditorForm, saved: SavedState): HeldInput[] {
   const held: HeldInput[] = [];
   const name = form.basics.name?.trim();
 
@@ -651,17 +633,12 @@ export function findHeld(
     held.push('options');
   }
 
-  const firstUnknown = SAVE_STEPS.findIndex(
-    (step) => accessOf(step) === 'unknown'
+  const hasDoubtfulMatching = saved.variants.some((variant) =>
+    saved.matchingsInDoubt.has(variant.id)
   );
-  const waiting = firstUnknown < 0 ? [] : SAVE_STEPS.slice(firstUnknown);
 
-  if (
-    waiting.some(
-      (step) => accessOf(step) !== 'denied' && hasUnsentStep(form, saved, step)
-    )
-  ) {
-    held.push('permission');
+  if (saved.versionInDoubt || saved.rulesInDoubt || hasDoubtfulMatching) {
+    held.push('unconfirmed');
   }
 
   return held;

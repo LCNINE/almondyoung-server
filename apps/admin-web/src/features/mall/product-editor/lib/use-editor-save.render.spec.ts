@@ -213,3 +213,24 @@ it.each(['loading', 'error'])(
     jest.useRealTimers();
   }
 );
+
+it('응답이 끊긴 이름을 권한을 모르는 동안 되돌려도 저장했다고 하지 않는다', async () => {
+  jest.useFakeTimers();
+  const { ref, result, rerender } = setup();
+  const before = ref.current;
+  mockUpdateVersion.mockRejectedValueOnce(new Error('timeout'));
+  ref.current = { ...before, basics: { name: '새 이름' } };
+  act(() => result.current.schedule());
+  await act(() => jest.advanceTimersByTimeAsync(800));
+  expect(result.current.state).toBe('error');
+
+  mockStatus = 'loading';
+  rerender();
+  ref.current = before;
+  act(() => result.current.schedule());
+  await act(() => jest.advanceTimersByTimeAsync(800));
+
+  expect(result.current.state).toBe('idle');
+  await expect(result.current.flush()).rejects.toThrow();
+  jest.useRealTimers();
+});

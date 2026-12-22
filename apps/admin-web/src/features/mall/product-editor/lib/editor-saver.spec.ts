@@ -1089,4 +1089,88 @@ describe('createEditorSaver', () => {
     expect(server.calls).toEqual(['prices']);
     expect(editor.saver.getHeld()).toEqual([]);
   });
+
+  it.each(['unknown', 'denied'] as const)(
+    '매칭 묶음 사이에 권한이 %s 가 되면 다음 묶음을 보내지 않는다',
+    async (access) => {
+      const names = Array.from({ length: 150 }, (_, index) => `옵션 ${index}`);
+      const server = createServer(names);
+      const editor = openEditor(server);
+      editor.edit((form) => ({
+        ...form,
+        rows: form.rows.map((row) => ({ ...row, discontinuing: true })),
+      }));
+      duringResponse(server.api.saveMatchings, () => editor.setAccess(access));
+
+      await editor.saver.save();
+
+      expect(server.sent.matchings).toHaveLength(1);
+      expect(editor.saver.getHeld()).toEqual(
+        access === 'unknown' ? ['permission'] : []
+      );
+
+      editor.setAccess('allowed');
+      await editor.saver.save();
+
+      expect(server.sent.matchings.map((items) => items.length)).toEqual([
+        100, 50,
+      ]);
+      expect(editor.saver.getHeld()).toEqual([]);
+    }
+  );
+
+  it('옵션을 저장하는 동안 권한을 모르게 되면 판매 안 함부터 멈춘다', async () => {
+    const server = createServer();
+    const editor = openEditor(server);
+    editor.addValue('그린');
+    editor.editRow(0, { active: false, price: 1000, saleMode: 'stock' });
+    duringResponse(server.api.updateVersion, () => editor.setAccess('unknown'));
+
+    await editor.saver.save();
+    expect(server.calls).toEqual(['options']);
+    expect(editor.saver.getHeld()).toEqual(['permission']);
+
+    editor.setAccess('allowed');
+    await editor.saver.save();
+    expect(server.calls).toEqual(['options', 'status', 'prices', 'matching']);
+  });
+
+  it.each(['updateVersion', 'replaceRules', 'saveMatchings'] as const)(
+    '%s 응답이 끊긴 뒤 되돌려도 확인하기 전에는 저장된 것으로 보지 않는다',
+    async (request) => {
+      const server = createServer();
+      const editor = openEditor(server);
+      const before = editor.form();
+
+      if (request === 'updateVersion') {
+        loseResponse(server.api.updateVersion);
+        editor.edit((form) => ({ ...form, basics: { name: '새 이름' } }));
+      } else if (request === 'replaceRules') {
+        loseResponse(server.api.replaceRules);
+        editor.editRow(0, { price: 1000 });
+      } else {
+        loseResponse(server.api.saveMatchings);
+        editor.editRow(0, { discontinuing: true });
+      }
+
+      await expect(editor.saver.save()).rejects.toThrow('timeout');
+      editor.edit(() => before);
+
+      for (const access of ['unknown', 'denied'] as const) {
+        editor.setAccess(access);
+        await editor.saver.save();
+        expect(editor.saver.getHeld()).toContain('unconfirmed');
+      }
+
+      editor.setAccess('allowed');
+      await editor.saver.save();
+
+      expect(editor.saver.getHeld()).toEqual([]);
+      expect(server.load().version.name).toBe('젤');
+      expect(server.rules().basePriceRules).toEqual([]);
+      expect(
+        server.matchings.get(server.variants()[0].id)?.policy.discontinuing
+      ).not.toBe(true);
+    }
+  );
 });

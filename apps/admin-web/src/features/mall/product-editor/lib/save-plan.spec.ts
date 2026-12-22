@@ -15,8 +15,6 @@ import {
   type SavedState,
 } from './save-plan';
 
-const ALLOWED = () => 'allowed' as const;
-
 const POLICY: StockPolicyDto = {
   preStockSellable: true,
   alwaysSellableZeroStock: false,
@@ -113,6 +111,7 @@ function saved(patch: Partial<SavedState> = {}): SavedState {
     submittedGroups: null,
     rulesInDoubt: false,
     matchingsToSend: new Set(),
+    matchingsInDoubt: new Set(),
     ...patch,
   };
 }
@@ -145,10 +144,8 @@ describe('planVersion', () => {
     const blank = form({ basics: { ...form().basics, name: ' ' } });
 
     expect(planVersion(blank, saved())).toBeNull();
-    expect(findHeld(blank, saved(), ALLOWED)).toEqual(['name']);
-    expect(findHeld(blank, saved({ basics: { name: '' } }), ALLOWED)).toEqual(
-      []
-    );
+    expect(findHeld(blank, saved())).toEqual(['name']);
+    expect(findHeld(blank, saved({ basics: { name: '' } }))).toEqual([]);
   });
 
   it('이름이나 값이 빈 옵션 종류가 있으면 옵션을 보내지 않는다', () => {
@@ -158,7 +155,7 @@ describe('planVersion', () => {
 
     for (const held of [unnamed, empty]) {
       expect(planVersion(held, saved())).toBeNull();
-      expect(findHeld(held, saved(), ALLOWED)).toEqual(['options']);
+      expect(findHeld(held, saved())).toEqual(['options']);
     }
   });
 });

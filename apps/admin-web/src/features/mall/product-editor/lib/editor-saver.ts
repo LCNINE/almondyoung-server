@@ -70,9 +70,34 @@ type EditorSaver = {
   getHeld: () => HeldInput[];
 };
 
+class AccessBlocked extends Error {
+  constructor(readonly access: StepAccess) {
+    super(`access is ${access}`);
+  }
+}
+
+async function skipWhenDenied(run: Promise<void>): Promise<void> {
+  try {
+    await run;
+  } catch (error) {
+    if (!(error instanceof AccessBlocked) || error.access !== 'denied') {
+      throw error;
+    }
+  }
+}
+
 export function createEditorSaver(input: EditorSaverInput): EditorSaver {
   const { masterId, api, loaded, getForm, updateForm, accessOf } = input;
   let saved = createSavedState(loaded);
+  let waiting = false;
+
+  function assertAccess(step: SaveStep) {
+    const access = accessOf(step);
+
+    if (access !== 'allowed') {
+      throw new AccessBlocked(access);
+    }
+  }
 
   function withServerIds(form: EditorForm): EditorForm {
     const current = saved;
@@ -81,10 +106,11 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     return assignIds(form, current);
   }
 
-  async function saveVersion(initial: EditorForm): Promise<EditorForm> {
+  async function saveVersion(initial: EditorForm) {
     let form = initial;
 
     if (saved.versionInDoubt) {
+      assertAccess('version');
       const [version, rules] = await Promise.all([
         api.readVersion(),
         saved.rules && api.readRules(),
@@ -97,6 +123,8 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     const dto = planVersion(form, saved);
 
     if (dto) {
+      assertAccess('version');
+
       const basics = { ...dto };
       delete basics.optionDiff;
 
@@ -107,12 +135,11 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     }
 
     for (const updates of chunk(planStatuses(form, saved), STATUS_CHUNK)) {
+      assertAccess('version');
       saved = submitVersion(saved, form.groups);
       saved = acceptStatuses(saved, updates, await api.updateStatuses(updates));
       form = withServerIds(form);
     }
-
-    return form;
   }
 
   async function savePrices(form: EditorForm) {
@@ -122,6 +149,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
       return;
     }
 
+    assertAccess('prices');
     saved = { ...saved, rulesInDoubt: true };
     const response = await api.replaceRules(rules);
     saved = { ...saved, rules: response, rulesInDoubt: false };
@@ -132,6 +160,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
       const items = planMatchings(form, saved, masterId);
 
       for (const part of chunk(items, MATCHING_CHUNK)) {
+        assertAccess('matching');
         saved = submitMatchings(
           saved,
           part.map((item) => item.variantId)
@@ -148,29 +177,31 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
 
   return {
     save: async () => {
-      let form = withServerIds(getForm());
+      const form = withServerIds(getForm());
+      waiting = false;
 
-      if (accessOf('version') === 'unknown') {
-        return;
-      }
+      try {
+        await skipWhenDenied(saveVersion(form));
 
-      if (accessOf('version') === 'allowed') {
-        form = await saveVersion(form);
-      }
+        if (saved.versionInDoubt) {
+          return;
+        }
 
-      if (accessOf('prices') === 'unknown') {
-        return;
-      }
+        await skipWhenDenied(savePrices(assignIds(form, saved)));
+        await skipWhenDenied(saveMatchings(assignIds(form, saved)));
+      } catch (error) {
+        if (!(error instanceof AccessBlocked)) {
+          throw error;
+        }
 
-      if (accessOf('prices') === 'allowed') {
-        await savePrices(form);
-      }
-
-      if (accessOf('matching') === 'allowed') {
-        await saveMatchings(form);
+        waiting = true;
       }
     },
 
-    getHeld: () => findHeld(assignIds(getForm(), saved), saved, accessOf),
+    getHeld: () => {
+      const held = findHeld(assignIds(getForm(), saved), saved);
+
+      return waiting ? [...held, 'permission'] : held;
+    },
   };
 }
