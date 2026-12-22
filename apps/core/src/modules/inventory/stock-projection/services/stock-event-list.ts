@@ -14,7 +14,25 @@ const TRANSITIONS_BY_TYPE: Record<StockEventListType, TransitionTypeEnum[]> = {
 
 const KST = 'Asia/Seoul';
 
-export function eventTypeOf(transitionType: TransitionTypeEnum): StockEventListType | null {
+export const MANUAL_OUT_REASON = '출고';
+export const MANUAL_OUT_REASON_PREFIX = `${MANUAL_OUT_REASON} · `;
+
+// 출고 창에서 뺀 재고는 ADJUST_DOWN 으로 쌓이고 사유가 출고로 시작한다. 목록에서는 출고로 보인다.
+function isManualOut(transitionType: TransitionTypeEnum, reason: string | null): boolean {
+  return (
+    transitionType === 'ADJUST_DOWN' &&
+    (reason === MANUAL_OUT_REASON || (reason ?? '').startsWith(MANUAL_OUT_REASON_PREFIX))
+  );
+}
+
+export function eventTypeOf(
+  transitionType: TransitionTypeEnum,
+  reason: string | null = null,
+): StockEventListType | null {
+  if (isManualOut(transitionType, reason)) {
+    return 'out';
+  }
+
   const found = STOCK_EVENT_LIST_TYPES.find((type) => TRANSITIONS_BY_TYPE[type].includes(transitionType));
 
   return found ?? null;
@@ -73,11 +91,13 @@ export interface StockEventListRow {
   isReversal: boolean;
   receiptId: string | null;
   lineId: string | null;
+  memo: string | null;
 }
 
 export interface ReceiptLineLink {
   receiptId: string;
   lineId: string;
+  memo: string | null;
 }
 
 export function toStockEventListRows(
@@ -87,7 +107,7 @@ export function toStockEventListRows(
   receiptLinks: ReadonlyMap<string, ReceiptLineLink> = new Map(),
 ): StockEventListRow[] {
   return rows.flatMap((row) => {
-    const listType = eventTypeOf(row.transitionType);
+    const listType = eventTypeOf(row.transitionType, row.reason);
 
     if (!listType) {
       return [];
@@ -110,6 +130,7 @@ export function toStockEventListRows(
         isReversal: row.reversalOfEventId !== null,
         receiptId: receiptLinks.get(row.id)?.receiptId ?? null,
         lineId: receiptLinks.get(row.id)?.lineId ?? null,
+        memo: receiptLinks.get(row.id)?.memo ?? null,
       },
     ];
   });

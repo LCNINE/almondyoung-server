@@ -129,6 +129,9 @@ export class StockEventListRowDto {
 
   @ApiProperty({ type: String, nullable: true, description: '이 기록을 만든 입고 회차의 줄' })
   lineId: string | null;
+
+  @ApiProperty({ type: String, nullable: true, description: '입고할 때 적은 작업메모' })
+  memo: string | null;
 }
 
 export class StockEventListResponseDto {

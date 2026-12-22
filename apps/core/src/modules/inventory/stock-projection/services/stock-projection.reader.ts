@@ -72,7 +72,14 @@ import { unshippedOrders } from './unshipped-orders';
 import { UnshippedOrdersResponseDto } from '../dto/unshipped-orders.dto';
 import { readUsualShelves } from '../../core/services/usual-shelf';
 import { StockEventListQueryDto, StockEventListResponseDto } from '../dto/stock-event-list.dto';
-import { kstDayRange, ReceiptLineLink, toStockEventListRows, transitionsOf } from './stock-event-list';
+import {
+  MANUAL_OUT_REASON,
+  MANUAL_OUT_REASON_PREFIX,
+  kstDayRange,
+  ReceiptLineLink,
+  toStockEventListRows,
+  transitionsOf,
+} from './stock-event-list';
 
 function collectBySku<T extends { skuId: string }>(rows: T[], valueOf: (row: T) => string): Map<string, string[]> {
   const bySku = new Map<string, string[]>();
@@ -628,7 +635,12 @@ export class StockProjectionReader {
               .select({ skuId: skuBarcodes.skuId, barcode: skuBarcodes.barcode })
               .from(skuBarcodes)
               .where(inArray(skuBarcodes.skuId, pageSkuIds))
-              .orderBy(skuBarcodes.skuId, desc(skuBarcodes.isPrimary), asc(skuBarcodes.createdAt), asc(skuBarcodes.barcode));
+              .orderBy(
+                skuBarcodes.skuId,
+                desc(skuBarcodes.isPrimary),
+                asc(skuBarcodes.createdAt),
+                asc(skuBarcodes.barcode),
+              );
 
       const unitPrices = pageSkuIds.length === 0 ? [] : await this.singleSkuPrices(trx, pageSkuIds);
       const unitCosts = includeCost && pageSkuIds.length > 0 ? await this.skuCosts(trx, pageSkuIds) : [];
@@ -1179,8 +1191,18 @@ export class StockProjectionReader {
     }, tx);
   }
 
-  getHistory(skuId: string, warehouseId?: string, startDate?: string, endDate?: string) {
-    return this.eventStore.getEventHistory(skuId, warehouseId, startDate, endDate);
+  async getHistory(skuId: string, warehouseId?: string, startDate?: string, endDate?: string) {
+    const events = await this.eventStore.getEventHistory(skuId, warehouseId, startDate, endDate);
+    const lines = wmsTables.inboundReceiptLines;
+    const memos = await this.dbService.run((trx) =>
+      trx
+        .select({ eventId: lines.eventId, memo: lines.memo })
+        .from(lines)
+        .where(and(eq(lines.skuId, skuId), isNotNull(lines.memo))),
+    );
+    const memoOf = new Map(memos.map((line) => [line.eventId, line.memo]));
+
+    return events.map((event) => ({ ...event, memo: memoOf.get(event.id) ?? null }));
   }
 
   async listWarehouseEvents(query: StockEventListQueryDto, tx?: DbTx): Promise<StockEventListResponseDto> {
@@ -1195,12 +1217,18 @@ export class StockProjectionReader {
       const locations = wmsTables.locations;
       const keyword = search?.trim();
 
+      const reason = sql`coalesce(${events.reason}, '')`;
+      const manualOut = sql`(${events.transitionType} = 'ADJUST_DOWN' and (${reason} = ${MANUAL_OUT_REASON} or ${reason} like ${`${MANUAL_OUT_REASON_PREFIX}%`}))`;
+      const ofType = inArray(events.transitionType, transitionsOf(type));
+      const typeFilter =
+        type === 'out' ? or(ofType, manualOut) : type === 'adjust' ? and(ofType, sql`not ${manualOut}`) : ofType;
+
       const conditions = and(
         eq(events.eventStatus, 'POSTED'),
         or(eq(events.fromWarehouseId, warehouseId), eq(events.toWarehouseId, warehouseId)),
         gte(events.occurredAt, start),
         lt(events.occurredAt, end),
-        inArray(events.transitionType, transitionsOf(type)),
+        typeFilter,
         keyword ? or(ilike(skus.name, `%${keyword}%`), ilike(groups.name, `%${keyword}%`)) : undefined,
       );
 
@@ -1252,18 +1280,22 @@ export class StockProjectionReader {
       const receiptLines = wmsTables.inboundReceiptLines;
       const linked = ids.length
         ? await trx
-            .select({ eventId: receiptLines.eventId, receiptId: receiptLines.receiptId, lineId: receiptLines.id })
+            .select({
+              eventId: receiptLines.eventId,
+              receiptId: receiptLines.receiptId,
+              lineId: receiptLines.id,
+              memo: receiptLines.memo,
+            })
             .from(receiptLines)
             .where(inArray(receiptLines.eventId, ids))
         : [];
       const receiptLinks = new Map<string, ReceiptLineLink>();
 
-      for (const { eventId, receiptId, lineId } of linked) {
+      for (const { eventId, receiptId, lineId, memo } of linked) {
         if (eventId && !receiptLinks.has(eventId)) {
-          receiptLinks.set(eventId, { receiptId, lineId });
+          receiptLinks.set(eventId, { receiptId, lineId, memo });
         }
       }
-
 
       return { data: toStockEventListRows(rows, warehouseId, reversedIds, receiptLinks), total: counted?.total ?? 0 };
     }, tx);
