@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   LABEL_MAX_COPIES,
@@ -47,6 +47,8 @@ const validCopies = (n: number) =>
   Number.isInteger(n) && n >= 1 && n <= LABEL_MAX_COPIES;
 const COPIES_TEXT = `매수는 1~${LABEL_MAX_COPIES}장으로 넣어 주세요`;
 export const QUEUE_LOAD_FAILED = '인쇄대기 목록을 불러오지 못했어요';
+export const QUEUE_CHANGED =
+  '인쇄대기 매수가 바뀌었어요. 목록을 다시 확인해 주세요';
 export const RECEIVED_PRINT_AGAIN =
   '입고는 끝났어요. 목록을 다시 확인하고 인쇄를 다시 눌러 주세요';
 export const printedNotRemoved = (
@@ -91,13 +93,15 @@ export function LabelQueueWindow({
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [allCopies, setAllCopies] = useState('1');
   const [target, setTarget] = useState(warehouseId ?? '');
-  const [asking, setAsking] = useState(false);
+  const [asking, setAsking] = useState<LabelQueueLine[] | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
   const [msg, setMsg] = useState('');
   const [error, setError] = useState('');
   const [working, setWorking] = useState(false);
   const [saving, setSaving] = useState(false);
   const [patchedAt, setPatchedAt] = useState(0);
   const running = useRef(false);
+  const unsaved = useRef(drafts);
   const queue = useLabelQueue(sort);
   const warehouses = useWarehouses();
   const remove = useDeleteQueueLines();
@@ -117,7 +121,49 @@ export function LabelQueueWindow({
     (target === warehouseId ? here : null) ??
     '고른 창고';
   const pending = working || busy;
-  const locked = pending || saving;
+  const locked = pending || saving || refreshing;
+  const { refetch } = queue;
+
+  unsaved.current = drafts;
+
+  useEffect(() => {
+    const back = async () => {
+      if (document.visibilityState === 'hidden') return;
+
+      if (running.current || Object.keys(unsaved.current).length > 0) return;
+
+      running.current = true;
+      setRefreshing(true);
+
+      try {
+        await refetch();
+      } finally {
+        running.current = false;
+        setRefreshing(false);
+      }
+    };
+    const onBack = () => void back();
+
+    window.addEventListener('focus', onBack);
+    document.addEventListener('visibilitychange', onBack);
+
+    return () => {
+      window.removeEventListener('focus', onBack);
+      document.removeEventListener('visibilitychange', onBack);
+    };
+  }, [refetch]);
+
+  useEffect(() => {
+    if (!queue.data) return;
+
+    const ids = new Set(queue.data.map((l) => l.id));
+
+    setDrafts((now) =>
+      Object.keys(now).every((id) => ids.has(id))
+        ? now
+        : Object.fromEntries(Object.entries(now).filter(([id]) => ids.has(id)))
+    );
+  }, [queue.data]);
   const outdated = queue.isError || queue.dataUpdatedAt < patchedAt;
   const stale = outdated || queue.isFetching;
 
@@ -239,7 +285,11 @@ export function LabelQueueWindow({
   const receiveLines = async (toReceive: LabelQueueLine[]) => {
     if (!target) throw new StockError('입고할 창고를 골라 주세요');
 
-    const body = { ids: toReceive.map((l) => l.id), warehouseId: target };
+    const body = {
+      ids: toReceive.map((l) => l.id),
+      warehouseId: target,
+      expected: toReceive.map((l) => ({ id: l.id, copies: l.copies })),
+    };
 
     try {
       const res = await receive.mutateAsync({
@@ -258,6 +308,11 @@ export function LabelQueueWindow({
     } catch (err) {
       if (err instanceof ApiError && err.outcome === 'rejected')
         retry.done(body);
+
+      if (err instanceof ApiError && err.code === 'LABEL_QUEUE_CHANGED') {
+        await refetch();
+        throw new StockError(QUEUE_CHANGED);
+      }
 
       throw err;
     }
@@ -332,39 +387,67 @@ export function LabelQueueWindow({
   const asItems = (list: LabelQueueLine[]) =>
     list.map((line) => ({ line, copies: line.copies }));
 
+  const sameAsShown = async (shown: LabelQueueLine[]) => {
+    const fresh = await refetch();
+
+    if (fresh.isError || !fresh.data) throw new StockError(QUEUE_LOAD_FAILED);
+
+    const now = fresh.data;
+    const same =
+      shown.length > 0 &&
+      shown.every((line) => {
+        const found = now.find((l) => l.id === line.id);
+
+        return (
+          found !== undefined &&
+          found.copies === line.copies &&
+          found.received === line.received &&
+          found.deleted === line.deleted
+        );
+      });
+
+    if (!same) fail(QUEUE_CHANGED);
+
+    return same;
+  };
+
+  const printShown = (shown: LabelQueueLine[]) =>
+    guard(async () => {
+      if (!(await sameAsShown(shown))) return;
+
+      await printItems(asItems(shown));
+    });
+
   const startPrint = () => {
     if (!printable.length || locked || stale) return;
     if (sheets > LABEL_MAX_TOTAL) return fail(overTotal(sheets));
-    if (unreceived.length) return setAsking(true);
+    if (unreceived.length) return setAsking(printable);
 
-    void guard(async () => {
-      await printItems(asItems(printable));
-    });
+    void printShown(printable);
   };
 
   const printWithoutReceive = () => {
-    setAsking(false);
+    const held = asking ?? [];
 
-    if (sheets > LABEL_MAX_TOTAL) return fail(overTotal(sheets));
-
-    void guard(async () => {
-      await printItems(asItems(printable));
-    });
+    setAsking(null);
+    void printShown(held);
   };
 
   const receiveThenPrint = () => {
-    setAsking(false);
+    const held = asking ?? [];
 
-    if (sheets > LABEL_MAX_TOTAL) return fail(overTotal(sheets));
+    setAsking(null);
 
-    const toReceive = unreceived;
-    const already = printable.filter((l) => l.received);
+    const toReceive = held.filter((l) => !l.received);
+    const already = held.filter((l) => l.received);
     const want = new Map<string, number>();
 
-    for (const line of printable)
+    for (const line of held)
       want.set(line.skuId, (want.get(line.skuId) ?? 0) + line.copies);
 
     void guard(async () => {
+      if (!toReceive.length) return;
+
       const res = await receiveLines(toReceive);
       const fresh = await queue.refetch();
 
@@ -392,7 +475,7 @@ export function LabelQueueWindow({
         else uncovered = true;
       };
 
-      for (const chosenLine of printable) {
+      for (const chosenLine of held) {
         const { skuId } = chosenLine;
 
         if (!receiving.has(skuId)) {
@@ -439,6 +522,8 @@ export function LabelQueueWindow({
 
   const receiveOnly = () =>
     guard(async () => {
+      if (!unreceived.length) return;
+
       const ids = unreceived.map((l) => l.id);
       const res = await receiveLines(unreceived);
       setPicked(
@@ -672,15 +757,15 @@ export function LabelQueueWindow({
       </StockWindow>
       {asking && (
         <StockWindow
-          title={`미입고 ${count(unreceived.length)}줄은 인쇄하면 목록에서 사라져요. 먼저 입고할까요?`}
+          title={`미입고 ${count(asking.filter((l) => !l.received).length)}줄은 인쇄하면 목록에서 사라져요. 먼저 입고할까요?`}
           size="w2"
-          onClose={() => setAsking(false)}
+          onClose={() => setAsking(null)}
           footer={
             <>
               <button
                 type="button"
                 className="btn"
-                onClick={() => setAsking(false)}
+                onClick={() => setAsking(null)}
               >
                 취소
               </button>
@@ -706,13 +791,15 @@ export function LabelQueueWindow({
           <div className="wbox">
             <table>
               <tbody>
-                {unreceived.map((line) => (
-                  <tr key={line.id}>
-                    <td>{line.productName}</td>
-                    <td>{line.optionName}</td>
-                    <td className="n">{`${count(line.copies)}장`}</td>
-                  </tr>
-                ))}
+                {asking
+                  .filter((l) => !l.received)
+                  .map((line) => (
+                    <tr key={line.id}>
+                      <td>{line.productName}</td>
+                      <td>{line.optionName}</td>
+                      <td className="n">{`${count(line.copies)}장`}</td>
+                    </tr>
+                  ))}
               </tbody>
             </table>
           </div>

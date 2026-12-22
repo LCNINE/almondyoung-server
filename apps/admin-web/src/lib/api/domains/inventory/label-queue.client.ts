@@ -27,10 +27,16 @@ export interface LabelQueueAddItem {
   received: boolean;
 }
 
+export interface LabelQueueExpectedLine {
+  id: string;
+  copies: number;
+}
+
 export interface LabelQueueReceiveRequest {
   ids: string[];
   warehouseId: string;
   idempotencyKey: string;
+  expected?: LabelQueueExpectedLine[];
 }
 
 export interface LabelQueueReceiveResult {

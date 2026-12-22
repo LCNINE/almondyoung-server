@@ -15,6 +15,8 @@ import type {
   StockQuery,
   StockSummaryQuery,
   StockHistoryQuery,
+  StockEventsQuery,
+  StockEventsResponseDto,
   StockSummaryByGroupQuery,
   StockSummaryByGroupResponseDto,
   StockSummarySuppliersResponseDto,
@@ -108,6 +110,16 @@ export const stocksClient = {
     const response = await client.get(
       `${ALMONDYOUNG_API_BASE_URL}/inventory/stocks/history?${buildQueryString(query as unknown as Record<string, unknown>)}`
     );
+    return response.data;
+  },
+
+  getStockEvents: async (
+    query: StockEventsQuery
+  ): Promise<StockEventsResponseDto> => {
+    const response = await client.get(
+      `${ALMONDYOUNG_API_BASE_URL}/inventory/stocks/events?${buildQueryString({ ...query })}`
+    );
+
     return response.data;
   },
 

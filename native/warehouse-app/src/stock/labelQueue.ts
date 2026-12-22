@@ -118,6 +118,7 @@ export function useReceiveQueue() {
       ids: string[];
       warehouseId: string;
       idempotencyKey: string;
+      expected: { id: string; copies: number }[];
       summary?: string;
     }) =>
       api.request<{ received: number; lineIds: string[] }>({

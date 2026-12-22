@@ -14,9 +14,7 @@ import { readSavedWarehouse, saveWarehouse } from '../utils/storage';
 
 export const PAGE_SIZE = 20;
 
-export function useStockList() {
-  const pathname = usePathname();
-  const params = useSearchParams().toString();
+export function useStockWarehouse(wanted: string | null | undefined) {
   const warehouses = useWarehouses();
   const [saved, setSaved] = useState<string | null>();
 
@@ -25,18 +23,30 @@ export function useStockList() {
   const known = (id: string | null | undefined) =>
     warehouses.data?.find((item) => item.id === id)?.id;
 
-  const fromUrl = useMemo(
-    () => readStockState(new URLSearchParams(params)),
-    [params]
-  );
   const fallback =
     saved === undefined
       ? undefined
       : (known(saved) ?? warehouses.data?.find((item) => item.isSellable)?.id);
-  const state: StockListState = {
-    ...fromUrl,
-    warehouseId: known(fromUrl.warehouseId) ?? fallback,
+
+  return {
+    warehouses,
+    saved,
+    setSaved,
+    warehouseId: known(wanted) ?? fallback,
   };
+}
+
+export function useStockList() {
+  const pathname = usePathname();
+  const params = useSearchParams().toString();
+  const fromUrl = useMemo(
+    () => readStockState(new URLSearchParams(params)),
+    [params]
+  );
+  const { warehouses, saved, setSaved, warehouseId } = useStockWarehouse(
+    fromUrl.warehouseId
+  );
+  const state: StockListState = { ...fromUrl, warehouseId };
   const key = writeStockState(state).toString();
 
   const list = useStockSummaryByGroup(toStockQuery(state, PAGE_SIZE), {

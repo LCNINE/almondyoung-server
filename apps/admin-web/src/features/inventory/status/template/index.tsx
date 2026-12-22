@@ -1,11 +1,15 @@
 'use client';
 
 import { useRef, useState } from 'react';
+import Link from 'next/link';
 import { toast } from 'sonner';
 import { Container } from '@/components/admin-ui-experimental/common/container/container';
 import { Header } from '@/components/admin-ui-experimental/common/header/header';
+import { LIST_BUTTON } from '@/components/common/list-styles';
 import { SimplePagination } from '@/components/simple-pagination';
-import { usePermissionCheck } from '@/hooks/use-permission';
+import { useAddToLabelQueue } from '@/features/inventory/label-queue/hooks/use-label-queue';
+import { useCanOpen, usePermissionCheck } from '@/hooks/use-permission';
+import { showTrigger } from '@/lib/auth/permission-check';
 import {
   useAdjustStock,
   useDeleteEmptySkuGroup,
@@ -18,6 +22,7 @@ import {
 import { useUpdateVariantStockPolicy } from '@/lib/services/matching';
 import type { StockSummaryGroupDto } from '@/lib/types/dto/inventory';
 import { cn } from '@/lib/utils/ui';
+import { AddToQueueDialog } from '../components/dialogs/add-to-queue-dialog';
 import { AdjustDialog } from '../components/dialogs/adjust-dialog';
 import { BatchResultDialog } from '../components/dialogs/batch-result-dialog';
 import { DeleteDialog } from '../components/dialogs/delete-dialog';
@@ -32,6 +37,7 @@ import { LoadError } from '../components/load-error';
 import { StockTable, type StockRowActions } from '../components/table';
 import { StockToolbar } from '../components/toolbar';
 import { BulkMenus } from '../components/toolbar/bulk-menus';
+import { LabelQueueButton } from '../components/toolbar/label-queue-button';
 import {
   BarcodePrintButton,
   ExportMenu,
@@ -60,6 +66,7 @@ type OpenDialog =
   | ({ kind: 'edit' } & StockTarget)
   | ({ kind: 'history'; at?: 'unshipped' } & StockTarget)
   | { kind: 'restock'; targets: StockTarget[] }
+  | { kind: 'queue'; rows: StockTarget[] }
   | { kind: 'move'; title: string; targets: StockLinkTarget[] }
   | { kind: 'delete'; target: 'product' | 'option'; plan: GroupOptions[] }
   | ({ kind: 'batch' } & BatchReport);
@@ -78,6 +85,7 @@ export default function InventoryStatusTemplate() {
     lastPage,
   } = useStockList();
   const { canRun, can } = usePermissionCheck();
+  const canOpenQueue = showTrigger(useCanOpen('/inventory/label-queue'));
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [dialog, setDialog] = useState<OpenDialog | null>(null);
   const [shownKey, setShownKey] = useState(key);
@@ -128,6 +136,17 @@ export default function InventoryStatusTemplate() {
     link: (group) => setDialog({ kind: 'link', group }),
     edit: (group, sku) => setDialog({ kind: 'edit', group, sku }),
     history: (group, sku, at) => setDialog({ kind: 'history', group, sku, at }),
+    queue: (group) => {
+      const chosen = group.skus.filter(({ skuId }) => picked.has(skuId));
+
+      setDialog({
+        kind: 'queue',
+        rows: (chosen.length > 0 ? chosen : group.skus).map((sku) => ({
+          group,
+          sku,
+        })),
+      });
+    },
   };
 
   const latest = ({ group, sku }: StockTarget) => {
@@ -230,7 +249,20 @@ export default function InventoryStatusTemplate() {
 
   return (
     <Container>
-      <Header title="재고 현황" />
+      <Header
+        title="재고 현황"
+        right={
+          <div className="flex items-center gap-1.5">
+            {canOpenQueue && <LabelQueueButton />}
+            <Link
+              className={LIST_BUTTON}
+              href={`/inventory/status/events${state.warehouseId ? `?warehouseId=${state.warehouseId}` : ''}`}
+            >
+              입출고 목록
+            </Link>
+          </div>
+        }
+      />
 
       <div className="px-3 pb-3.5">
         <FilterBox state={state} searching={searching} onApply={apply} />
@@ -316,6 +348,7 @@ export default function InventoryStatusTemplate() {
                 out: !canRun(useAdjustStock),
                 link: !canRun(useUpdateSku),
                 edit: !canRun(useUpdateSku),
+                queue: !canRun(useAddToLabelQueue),
               }}
             />
           </div>
@@ -437,6 +470,13 @@ export default function InventoryStatusTemplate() {
                 : `옵션 ${result.done}개를 지웠어요`
             )
           }
+        />
+      )}
+      {dialog?.kind === 'queue' && (
+        <AddToQueueDialog
+          rows={dialog.rows}
+          onClose={() => setDialog(null)}
+          onDone={doneWith(dialog)}
         />
       )}
       {dialog?.kind === 'batch' && (

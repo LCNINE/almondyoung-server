@@ -76,6 +76,10 @@ export function moveMemo({
 }: Pick<StockHistoryDto, 'reason' | 'reversalOfEventId'>): string {
   if (!reversalOfEventId) return reason || '-';
 
+  return reversalMemo(reason);
+}
+
+export function reversalMemo(reason: string | null | undefined): string {
   const why = (reason ?? '').replace(/^REVERSAL of [0-9a-f-]+:?\s*/i, '');
 
   return why ? `취소 기록 · ${why}` : '취소 기록';

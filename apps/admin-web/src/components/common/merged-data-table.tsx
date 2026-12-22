@@ -62,6 +62,7 @@ type WithSelection<T> = BaseProps<T> & {
     selectedRowClassName?: string;
     /** 체크박스 아래에 그릴 것(행 번호 등) */
     renderUnderCheckbox?: (row: T) => React.ReactNode;
+    selectAllDisabled?: boolean;
 };
 
 type WithoutSelection<T> = BaseProps<T> & {
@@ -72,6 +73,7 @@ type WithoutSelection<T> = BaseProps<T> & {
     isRowSelectable?: never;
     selectedRowClassName?: never;
     renderUnderCheckbox?: never;
+    selectAllDisabled?: never;
 };
 
 export type MergedDataTableProps<T> = WithSelection<T> | WithoutSelection<T>;
@@ -132,6 +134,7 @@ export function MergedDataTable<T extends Record<string, unknown>>(
         isRowSelectable,
         selectedRowClassName = 'bg-[#d6e8fb]',
         renderUnderCheckbox,
+        selectAllDisabled = false,
     } = props as WithSelection<T>;
 
     const [sortConfig, setSortConfig] = useState<{
@@ -276,6 +279,7 @@ export function MergedDataTable<T extends Record<string, unknown>>(
                                             : false
                                         }
                                         onCheckedChange={(v) => handleSelectAll(!!v)}
+                                        disabled={selectAllDisabled}
                                         aria-label="모두 선택"
                                     />
                                 </div>

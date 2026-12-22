@@ -977,6 +977,39 @@ export interface StockSummaryQuery {
   limit?: number;
 }
 
+export type StockEventType = 'in' | 'out' | 'adjust' | 'move';
+
+export interface StockEventsQuery {
+  warehouseId: string;
+  from: string;
+  to: string;
+  type?: StockEventType;
+  search?: string;
+  page: number;
+  limit?: number;
+}
+
+export type StockEventRowDto = {
+  id: string;
+  occurredAt: string;
+  type: StockEventType;
+  transitionType: StockTransitionType;
+  skuId: string;
+  skuName: string;
+  groupName: string | null;
+  locationCode: string | null;
+  quantity: number;
+  reason: string | null;
+  actorId: string | null;
+  cancelled: boolean;
+  isReversal: boolean;
+};
+
+export interface StockEventsResponseDto {
+  data: StockEventRowDto[];
+  total: number;
+}
+
 export interface StockHistoryQuery {
   skuId: string;
   warehouseId?: string;

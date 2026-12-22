@@ -119,6 +119,18 @@ export class LabelQueueConsumeDto {
   items!: LabelQueueConsumeItemDto[];
 }
 
+export class LabelQueueExpectedLineDto {
+  @ApiProperty()
+  @IsUUID()
+  id!: string;
+
+  @ApiProperty({ minimum: 1, maximum: LABEL_MAX_COPIES })
+  @IsInt({ message: LABEL_COPIES_MESSAGE })
+  @Min(1, { message: LABEL_COPIES_MESSAGE })
+  @Max(LABEL_MAX_COPIES, { message: LABEL_COPIES_MESSAGE })
+  copies!: number;
+}
+
 export class LabelQueueReceiveDto extends WarehouseOperationVersionDto {
   @ApiProperty({ type: [String], description: '입고할 줄 id. 미입고 줄만 입고한다' })
   @IsArray()
@@ -136,6 +148,19 @@ export class LabelQueueReceiveDto extends WarehouseOperationVersionDto {
   @Matches(/\S/)
   @MaxLength(90)
   idempotencyKey!: string;
+
+  @ApiPropertyOptional({
+    type: [LabelQueueExpectedLineDto],
+    description:
+      '화면에서 본 미입고 줄 매수. 보내면 하나라도 다르거나 없을 때 아무것도 입고하지 않고 409 LABEL_QUEUE_CHANGED',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(LABEL_QUEUE_MAX_ITEMS)
+  @IsObject({ each: true })
+  @ValidateNested({ each: true })
+  @Type(() => LabelQueueExpectedLineDto)
+  expected?: LabelQueueExpectedLineDto[];
 }
 
 export class LabelQueueLineDto {

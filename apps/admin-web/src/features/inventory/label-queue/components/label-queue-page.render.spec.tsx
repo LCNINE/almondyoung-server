@@ -20,6 +20,7 @@ import { printLabelImages } from '@/features/inventory/labels/lib/print-labels';
 import {
   LabelQueuePage,
   PRINT_NOTICE,
+  QUEUE_CHANGED,
   QUEUE_LOAD_FAILED,
   RECEIVED_PRINT_AGAIN,
 } from './label-queue-page';
@@ -120,6 +121,13 @@ beforeEach(() => {
   api.consume.mockResolvedValue({ consumed: 1, removed: 1 });
   print.mockResolvedValue(undefined);
 });
+
+const changed = () =>
+  new CustomError({
+    message: QUEUE_CHANGED,
+    statusCode: 409,
+    response: { code: 'LABEL_QUEUE_CHANGED' },
+  });
 
 describe('LabelQueuePage', () => {
   it('shows the lines with received state and marks deleted options', async () => {
@@ -300,11 +308,13 @@ describe('LabelQueuePage', () => {
   });
 
   it('receives then prints only the picked copies on the returned line', async () => {
-    api.list.mockResolvedValueOnce([
+    const before = [
       line({ id: 'a-in', skuId: '1', copies: 5, received: true }),
       line({ id: 'a-out', skuId: '1', copies: 3, received: false }),
       line({ id: 'b', skuId: '2', copies: 2 }),
-    ]);
+    ];
+
+    api.list.mockResolvedValueOnce(before);
     api.list.mockResolvedValue([
       line({ id: 'a-in', skuId: '1', copies: 8 }),
       line({ id: 'b', skuId: '2', copies: 2 }),
@@ -326,7 +336,11 @@ describe('LabelQueuePage', () => {
 
     await waitFor(() => expect(api.consume).toHaveBeenCalled());
     expect(api.receive).toHaveBeenCalledWith(
-      expect.objectContaining({ ids: ['a-out'], warehouseId: 'w1' })
+      expect.objectContaining({
+        ids: ['a-out'],
+        warehouseId: 'w1',
+        expected: [{ id: 'a-out', copies: 3 }],
+      })
     );
     expect(mockSkuImages).toHaveBeenCalledWith({
       size: '50x30',
@@ -345,10 +359,12 @@ describe('LabelQueuePage', () => {
   });
 
   it('does not print an unreceived sku the returned ids do not cover and asks to print again', async () => {
-    api.list.mockResolvedValueOnce([
+    const before = [
       line({ id: 'a-out', skuId: '1', copies: 3, received: false }),
       line({ id: 'b', skuId: '2', copies: 2 }),
-    ]);
+    ];
+
+    api.list.mockResolvedValueOnce(before);
     api.list.mockResolvedValue([
       line({ id: 'a-in', skuId: '1', copies: 3 }),
       line({ id: 'b', skuId: '2', copies: 2 }),
@@ -374,9 +390,11 @@ describe('LabelQueuePage', () => {
   });
 
   it('shows the print-again notice together with a print error after receiving', async () => {
-    api.list.mockResolvedValueOnce([
+    const before = [
       line({ id: 'a-out', skuId: '1', copies: 3, received: false }),
-    ]);
+    ];
+
+    api.list.mockResolvedValueOnce(before);
     api.list.mockResolvedValue([line({ id: 'a-in', skuId: '1', copies: 3 })]);
     api.receive.mockResolvedValue({ received: 1, lineIds: ['a-in'] });
     mockSkuImages.mockRejectedValue(new Error('라벨을 만들지 못했어요'));
@@ -647,5 +665,255 @@ describe('LabelQueuePage', () => {
       target: { value: '30x10' },
     });
     expect(window.localStorage.getItem('inventory.skuLabelSize')).toBe('30x10');
+  });
+
+  it('reloads the list when the window comes back, unless a copies edit is unsaved', async () => {
+    api.list
+      .mockResolvedValueOnce([line({ id: 'a', skuId: '1', copies: 2 })])
+      .mockResolvedValue([line({ id: 'a', skuId: '1', copies: 5 })]);
+    setup();
+    await screen.findByText('바코드 인쇄대기 목록 1줄');
+
+    const copies = () =>
+      screen.getByRole<HTMLInputElement>('textbox', {
+        name: '상품1 옵션1 매수',
+      });
+
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    await waitFor(() => expect(copies().value).toBe('5'));
+    expect(api.list).toHaveBeenCalledTimes(2);
+
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await waitFor(() => expect(api.list).toHaveBeenCalledTimes(3));
+
+    fireEvent.change(copies(), { target: { value: '9' } });
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 20)));
+
+    expect(api.list).toHaveBeenCalledTimes(3);
+    expect(copies().value).toBe('9');
+  });
+
+  it('does not reload on focus while printing', async () => {
+    const printing = deferred<void>();
+
+    api.list.mockResolvedValue([line({ id: 'a', skuId: '1', copies: 2 })]);
+    mockSkuImages.mockResolvedValue(batch(2));
+    print.mockReturnValue(printing.promise);
+    setup();
+    await screen.findByText('바코드 인쇄대기 목록 1줄');
+    pick('상품1 옵션1');
+    fireEvent.click(printButton());
+    await waitFor(() => expect(print).toHaveBeenCalled());
+
+    const calls = api.list.mock.calls.length;
+
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 20)));
+    expect(api.list).toHaveBeenCalledTimes(calls);
+
+    await act(async () => printing.resolve());
+  });
+
+  it('stops printing when the copies changed elsewhere and shows the new copies', async () => {
+    api.list
+      .mockResolvedValueOnce([line({ id: 'a', skuId: '1', copies: 2 })])
+      .mockResolvedValue([line({ id: 'a', skuId: '1', copies: 5 })]);
+    setup();
+    await screen.findByText('바코드 인쇄대기 목록 1줄');
+    pick('상품1 옵션1');
+    fireEvent.click(printButton());
+
+    expect(await screen.findByText(QUEUE_CHANGED)).toBeTruthy();
+    expect(mockSkuImages).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole<HTMLInputElement>('textbox', {
+        name: '상품1 옵션1 매수',
+      }).value
+    ).toBe('5');
+  });
+
+  it.each([
+    [
+      '입고 없이 인쇄',
+      [line({ id: 'a-out', skuId: '1', copies: 3, received: true })],
+    ],
+  ])('stops %s when the picked line changed elsewhere', async (name, now) => {
+    api.list
+      .mockResolvedValueOnce([
+        line({ id: 'a-out', skuId: '1', copies: 3, received: false }),
+      ])
+      .mockResolvedValue(now);
+    setup();
+    await screen.findByText('바코드 인쇄대기 목록 1줄');
+    pick('상품1 옵션1');
+    fireEvent.click(printButton());
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name })
+    );
+
+    expect(await screen.findByText(QUEUE_CHANGED)).toBeTruthy();
+    expect(api.receive).not.toHaveBeenCalled();
+    expect(mockSkuImages).not.toHaveBeenCalled();
+  });
+
+  it('shows the change when the server says the copies seen are no longer there', async () => {
+    api.list
+      .mockResolvedValueOnce([
+        line({ id: 'a-out', skuId: '1', copies: 3, received: false }),
+      ])
+      .mockResolvedValue([
+        line({ id: 'a-out', skuId: '1', copies: 4, received: false }),
+      ]);
+    api.receive.mockRejectedValue(changed());
+    setup();
+    await screen.findByText('바코드 인쇄대기 목록 1줄');
+    pick('상품1 옵션1');
+    fireEvent.click(printButton());
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', {
+        name: '입고하고 인쇄',
+      })
+    );
+
+    expect(await screen.findByText(QUEUE_CHANGED)).toBeTruthy();
+    expect(api.receive).toHaveBeenCalledWith(
+      expect.objectContaining({ expected: [{ id: 'a-out', copies: 3 }] })
+    );
+    expect(mockSkuImages).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(printButton().textContent).toBe('선택한 1줄 인쇄 · 4장')
+    );
+  });
+
+  it('stops receiving when the picked line is gone', async () => {
+    api.list
+      .mockResolvedValueOnce([
+        line({ id: 'a-out', skuId: '1', copies: 3, received: false }),
+      ])
+      .mockResolvedValue([]);
+    api.receive.mockRejectedValue(changed());
+    setup();
+    await screen.findByText('바코드 인쇄대기 목록 1줄');
+    pick('상품1 옵션1');
+    fireEvent.click(
+      screen.getByRole('button', { name: '미입고 1줄 입고하기' })
+    );
+
+    expect(await screen.findByText(QUEUE_CHANGED)).toBeTruthy();
+    expect(api.receive).toHaveBeenCalledWith(
+      expect.objectContaining({ expected: [{ id: 'a-out', copies: 3 }] })
+    );
+    expect(await screen.findByText('인쇄대기 줄이 없어요')).toBeTruthy();
+  });
+
+  it('keeps the lines held when the question opened, even if coming back reloads newer copies', async () => {
+    api.list
+      .mockResolvedValueOnce([
+        line({ id: 'a-out', skuId: '1', copies: 3, received: false }),
+      ])
+      .mockResolvedValue([
+        line({ id: 'a-out', skuId: '1', copies: 6, received: false }),
+      ]);
+    api.receive.mockRejectedValue(changed());
+    setup();
+    await screen.findByText('바코드 인쇄대기 목록 1줄');
+    pick('상품1 옵션1');
+    fireEvent.click(printButton());
+
+    const dialog = screen.getByRole('dialog');
+
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    await waitFor(() => expect(api.list).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: /^선택한 1줄 인쇄/, hidden: true })
+          .textContent
+      ).toBe('선택한 1줄 인쇄 · 6장')
+    );
+    expect(within(dialog).getByText('3장')).toBeTruthy();
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: '입고하고 인쇄' })
+    );
+
+    expect(await screen.findByText(QUEUE_CHANGED)).toBeTruthy();
+    expect(api.receive).toHaveBeenCalledWith(
+      expect.objectContaining({ expected: [{ id: 'a-out', copies: 3 }] })
+    );
+  });
+
+  it('locks copies editing while coming back reloads the list', async () => {
+    const reload = deferred<LabelQueueLine[]>();
+
+    api.list
+      .mockResolvedValueOnce([line({ id: 'a', skuId: '1', copies: 2 })])
+      .mockReturnValueOnce(reload.promise);
+    setup();
+    await screen.findByText('바코드 인쇄대기 목록 1줄');
+
+    const copies = screen.getByRole<HTMLInputElement>('textbox', {
+      name: '상품1 옵션1 매수',
+    });
+
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    await waitFor(() => expect(copies.disabled).toBe(true));
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: '장씩 전체적용' })
+        .disabled
+    ).toBe(true);
+
+    await act(async () =>
+      reload.resolve([line({ id: 'a', skuId: '1', copies: 4 })])
+    );
+    await waitFor(() => expect(copies.disabled).toBe(false));
+    expect(copies.value).toBe('4');
+  });
+
+  it('keeps copies editing locked until the list reloads after the server says the copies changed', async () => {
+    const reload = deferred<LabelQueueLine[]>();
+
+    api.list
+      .mockResolvedValueOnce([
+        line({ id: 'a-out', skuId: '1', copies: 3, received: false }),
+      ])
+      .mockReturnValueOnce(reload.promise);
+    api.receive.mockRejectedValue(changed());
+    setup();
+    await screen.findByText('바코드 인쇄대기 목록 1줄');
+    pick('상품1 옵션1');
+    fireEvent.click(
+      screen.getByRole('button', { name: '미입고 1줄 입고하기' })
+    );
+
+    const copies = screen.getByRole<HTMLInputElement>('textbox', {
+      name: '상품1 옵션1 매수',
+    });
+
+    await waitFor(() => expect(api.receive).toHaveBeenCalled());
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 20)));
+    expect(copies.disabled).toBe(true);
+
+    await act(async () =>
+      reload.resolve([
+        line({ id: 'a-out', skuId: '1', copies: 4, received: false }),
+      ])
+    );
+
+    expect(await screen.findByText(QUEUE_CHANGED)).toBeTruthy();
+    await waitFor(() => expect(copies.disabled).toBe(false));
+    expect(copies.value).toBe('4');
   });
 });

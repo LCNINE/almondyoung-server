@@ -9,7 +9,7 @@ import { inRollbackTx, seedHolder } from '../../fulfillment/services/__support__
 import { makeInboundService } from '../inbound/services/__fixtures__/inbound-harness';
 import { InventoryIdempotencyService } from '../core/services/inventory-idempotency.service';
 import { labelQueueLines } from './label-queue.schema';
-import { LabelQueueManager, lockLabelQueue } from './label-queue.manager';
+import { LabelQueueChangedError, LabelQueueManager, lockLabelQueue } from './label-queue.manager';
 import { LabelQueueReader } from './label-queue.reader';
 
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -179,6 +179,57 @@ describeIfDb('LabelQueueManager.receive (DB integration, rollback-only)', () => 
     });
   });
 
+  it('화면 매수가 하나라도 다르면 LABEL_QUEUE_CHANGED 이고 아무것도 입고하지 않는다', async () => {
+    await inRollbackTx(db, async (trx) => {
+      const warehouseId = await seedWarehouse(trx);
+      const skuA = await seedSku(trx);
+      const skuB = await seedSku(trx);
+      const lineA = await seedLine(trx, skuA, false, 3);
+      const lineB = await seedLine(trx, skuB, false, 2);
+
+      await expect(
+        manager.receive(
+          {
+            ids: [lineA, lineB],
+            warehouseId,
+            idempotencyKey: randomUUID(),
+            expected: [
+              { id: lineA, copies: 3 },
+              { id: lineB, copies: 5 },
+            ],
+          },
+          undefined,
+          trx,
+        ),
+      ).rejects.toBeInstanceOf(LabelQueueChangedError);
+      expect(await receiveEvents(trx, warehouseId)).toEqual([]);
+      expect((await linesOf(trx, [skuA, skuB])).sort((x, y) => x.copies - y.copies)).toEqual([
+        { id: lineB, skuId: skuB, received: false, copies: 2 },
+        { id: lineA, skuId: skuA, received: false, copies: 3 },
+      ]);
+    });
+  });
+
+  it('매수가 같아도 확인 뒤 옵션이 삭제됐으면 LABEL_QUEUE_CHANGED 이고 아무것도 입고하지 않는다', async () => {
+    await inRollbackTx(db, async (trx) => {
+      const warehouseId = await seedWarehouse(trx);
+      const skuId = await seedSku(trx);
+      const lineId = await seedLine(trx, skuId, false, 3);
+
+      await trx.update(wmsTables.skus).set({ isDeleted: true }).where(eq(wmsTables.skus.id, skuId));
+
+      await expect(
+        manager.receive(
+          { ids: [lineId], warehouseId, idempotencyKey: randomUUID(), expected: [{ id: lineId, copies: 3 }] },
+          undefined,
+          trx,
+        ),
+      ).rejects.toBeInstanceOf(LabelQueueChangedError);
+      expect(await receiveEvents(trx, warehouseId)).toEqual([]);
+      expect(await linesOf(trx, [skuId])).toEqual([{ id: lineId, skuId, received: false, copies: 3 }]);
+    });
+  });
+
   it('없는 창고면 NotFoundError 이고 줄도 멱등 기록도 그대로다', async () => {
     await inRollbackTx(db, async (trx) => {
       const skuId = await seedSku(trx);
@@ -305,6 +356,30 @@ describeIfDb('LabelQueueManager.receive (DB integration, rollback-only)', () => 
       }
       throw new Error('receive 가 잠금을 기다리지 않았다');
     }
+
+    it('화면 매수를 보낸 receive 가 큐 줄을 기다리는 사이 옵션 삭제가 커밋되면 입고하지 않는다', async () => {
+      const key = randomUUID();
+      const { warehouseId, skuId } = await seedCommitted([key, `${key}:inbound`]);
+      const [pending] = await db.insert(labelQueueLines).values({ skuId, received: false, copies: 3 }).returning();
+
+      let receiving: Promise<{ received: number; lineIds: string[] }> | undefined;
+      await db.transaction(async (trx) => {
+        await trx.select().from(labelQueueLines).where(eq(labelQueueLines.id, pending.id)).for('update');
+        receiving = manager.receive({
+          ids: [pending.id],
+          warehouseId,
+          idempotencyKey: key,
+          expected: [{ id: pending.id, copies: 3 }],
+        });
+        receiving.catch(() => undefined);
+        await waitForLockWait();
+        await db.update(wmsTables.skus).set({ isDeleted: true }).where(eq(wmsTables.skus.id, skuId));
+      });
+
+      await expect(receiving).rejects.toBeInstanceOf(LabelQueueChangedError);
+      expect(await committedReceiveCount(skuId)).toBe(0);
+      expect(await committedLines(skuId)).toEqual([{ id: pending.id, received: false, copies: 3 }]);
+    });
 
     it('consume 이 인쇄대기를 쥔 동안 receive 가 오면 교착 없이 끝난다', async () => {
       const key = randomUUID();
