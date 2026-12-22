@@ -318,7 +318,7 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
     }
     await reconcileRef.current?.();
   }
-  // 서버 연결이 끊기면 작업 영역 전체가 잠기고 그 안내의 「처리 내역 확인」이 연결을 다시 본다.
+  // 서버 연결이 끊기면 작업 영역 전체가 잠기고 그 안내의 「다시 연결」이 연결을 다시 본다.
   // 잠금이 풀리면 이 화면의 준비도 이어서 다시 한다 — 같은 확인을 두 번 누르게 하지 않는다.
   const areaBlocked = useWorkAreaBlocked('inbound');
   const wasBlocked = useRef(areaBlocked);

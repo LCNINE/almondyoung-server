@@ -290,7 +290,7 @@ function ActiveBoundary({
                       }
                     }}
                   >
-                    {problem ? '다시 연결' : '처리 내역 확인'}
+                    {problem && !denied ? '다시 연결' : '처리 내역 확인'}
                   </Button>
                   <Button
                     className="ml-2 mt-2"
