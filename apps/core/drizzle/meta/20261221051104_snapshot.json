@@ -26897,6 +26897,13 @@
           "notNull": true,
           "default": false
         },
+        "accepts_returns": {
+          "name": "accepts_returns",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "location": {
           "name": "location",
           "type": "varchar(256)",

@@ -1,6 +1,6 @@
 {
   "id": "aa426561-44e5-45f2-b11e-fdfcce860cae",
-  "prevId": "eddf7875-7f1a-4481-9bee-a514fd1ad9dd",
+  "prevId": "efa7c0b8-477d-438e-9a8a-8a5725dc992a",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -26892,6 +26892,13 @@
         },
         "is_sellable": {
           "name": "is_sellable",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "accepts_returns": {
+          "name": "accepts_returns",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
