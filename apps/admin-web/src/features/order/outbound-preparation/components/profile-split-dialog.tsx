@@ -92,7 +92,9 @@ export function ProfileSplitDialog({
   const [unanswered, setUnanswered] = useState<SplitRequest | null>(null);
   // 이 창 밖에서(앞서 닫은 창·상자 상세) 결과를 모르는 요청이 남아 있으면 새 키로 다시 나누지 않는다
   const unresolved = usePendingRequests(shipmentId).filter(
-    (request) => request.idempotencyKey !== unanswered?.idempotencyKey
+    (request) =>
+      request.action === 'split' &&
+      request.idempotencyKey !== unanswered?.idempotencyKey
   );
 
   const state = useMemo(
@@ -206,7 +208,10 @@ export function ProfileSplitDialog({
         )}
 
         {unanswered && (
-          <p role="alert" className="text-sm break-keep font-semibold text-foreground">
+          <p
+            role="alert"
+            className="text-sm break-keep font-semibold text-foreground"
+          >
             {NO_ANSWER}
           </p>
         )}

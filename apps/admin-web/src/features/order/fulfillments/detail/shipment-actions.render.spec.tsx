@@ -133,6 +133,26 @@ function shipment(lines: ShipmentAdminLine[]): ShipmentAdminDetail {
   };
 }
 
+it('CS 작업 요청은 고른 상자의 기존 분할 창을 바로 열고 같은 요청을 재조회 때 다시 열지 않는다', async () => {
+  const box = shipment([line('line-1', 2)]);
+  const view = render(
+    <ShipmentActions
+      shipment={box}
+      requestedAction={{ kind: 'split', requestId: 1, shipmentId: box.id }}
+    />
+  );
+
+  expect(screen.getByRole('dialog').textContent).toContain('분할');
+  await userEvent.click(screen.getByRole('button', { name: '취소' }));
+  view.rerender(
+    <ShipmentActions
+      shipment={{ ...box }}
+      requestedAction={{ kind: 'split', requestId: 1, shipmentId: box.id }}
+    />
+  );
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
 const mergedBox = shipment([
   line('line-a', 1, {
     skuName: '샘플 상품 (빨강)',

@@ -5,10 +5,17 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ShipmentAdminDetail } from '@/lib/types/dto/fulfillment';
 import { WaybillActions } from './waybill-actions';
+import { rememberPending } from './shipment-action-pending';
 
 const mockIssue = jest.fn();
 const mockReissue = jest.fn();
 const mockVoid = jest.fn();
+const mockDetail = jest.fn();
+const mockOutcome = jest.fn();
+
+jest.mock('@/lib/services/orders/queries', () => ({
+  useShipmentDetail: (...args: unknown[]) => mockDetail(...args),
+}));
 
 jest.mock('@/hooks/use-permission', () => ({
   usePermissionCheck: () => ({ canRun: () => true }),
@@ -30,6 +37,7 @@ jest.mock('@/lib/services/orders', () => {
     useRegisterManualWaybill: idle,
     useReissueWaybill: () => ({ mutateAsync: mockReissue, isPending: false }),
     useVoidWaybill: () => ({ mutateAsync: mockVoid, isPending: false }),
+    useFulfillmentRequestOutcome: (...args: unknown[]) => mockOutcome(...args),
   };
 });
 
@@ -37,7 +45,50 @@ jest.mock('sonner', () => ({
   toast: { success: jest.fn(), error: jest.fn(), info: jest.fn() },
 }));
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  window.localStorage.clear();
+  mockOutcome.mockReturnValue({
+    data: null,
+    isError: false,
+    dataUpdatedAt: 0,
+    refetch: jest.fn(),
+  });
+  mockDetail.mockReturnValue({
+    data: shipment,
+    isPending: false,
+    isFetching: false,
+    isError: false,
+  });
+});
+
+it('새로고침 뒤 남은 송장 무효 요청 키로 서버 처리 결과를 확인한다', () => {
+  rememberPending({
+    shipmentId: 'ship-1',
+    action: 'waybill_void',
+    idempotencyKey: 'lost-key',
+    sentAt: Date.now() - 10_000,
+  });
+  mockOutcome.mockReturnValue({
+    data: { processed: true, status: 'completed', completedAt: null },
+    isError: false,
+    dataUpdatedAt: Date.now(),
+    refetch: jest.fn(),
+  });
+
+  render(<WaybillActions shipment={shipment} />);
+
+  expect(mockOutcome).toHaveBeenCalledWith(
+    'shipment.waybill.void',
+    'lost-key',
+    expect.any(Number),
+    expect.any(Number)
+  );
+  expect(
+    screen.getByText(/앞서 보낸 송장 무효화 요청은 처리됐어요/)
+  ).toBeTruthy();
+  expect(mockVoid).not.toHaveBeenCalled();
+});
 
 Element.prototype.hasPointerCapture = () => false;
 Element.prototype.scrollIntoView = () => {};
@@ -205,6 +256,59 @@ it('무효화는 고른 사유 코드와 문구를 보낸다', async () => {
       data: { reason: '송장 출력 불량·분실', reasonCode: 'label_damaged' },
     })
   );
+});
+
+it('CS 작업 요청은 기존 송장 무효 창을 바로 열고 다른 상자 요청은 열지 않는다', () => {
+  render(
+    <WaybillActions
+      shipment={shipment}
+      requestedAction={{ kind: 'void', requestId: 1, shipmentId: shipment.id }}
+    />
+  );
+
+  expect(screen.getByRole('dialog').textContent).toContain('무효로 할 송장');
+});
+
+it('송장 무효 응답을 잃으면 같은 요청 키로 다시 확인한다', async () => {
+  mockVoid.mockRejectedValueOnce(new Error('network'));
+  mockVoid.mockResolvedValueOnce({ status: 'voided' });
+  render(<WaybillActions shipment={shipment} />);
+  await userEvent.click(screen.getByRole('button', { name: '무효화' }));
+  await chooseReason('송장 출력 불량·분실');
+  await userEvent.click(screen.getByRole('button', { name: '무효로 하기' }));
+
+  expect(screen.getByText(/무효 처리 결과를 확인/)).toBeTruthy();
+  await userEvent.click(
+    screen.getByRole('button', { name: '같은 요청으로 다시 확인' })
+  );
+  expect(mockVoid).toHaveBeenCalledTimes(2);
+  expect(mockVoid.mock.calls[1][0].idempotencyKey).toBe(
+    mockVoid.mock.calls[0][0].idempotencyKey
+  );
+});
+
+it('응답 유실 뒤 송장 기록에 무효가 보이면 새 요청을 보내지 않는다', async () => {
+  mockVoid.mockRejectedValueOnce(new Error('network'));
+  mockDetail.mockReturnValue({
+    data: {
+      ...shipment,
+      waybills: [{ ...shipment.waybills[0], status: 'voided' }],
+    },
+    isPending: false,
+    isFetching: false,
+    isError: false,
+  });
+
+  render(<WaybillActions shipment={shipment} />);
+  await userEvent.click(screen.getByRole('button', { name: '무효화' }));
+  await chooseReason('송장 출력 불량·분실');
+  await userEvent.click(screen.getByRole('button', { name: '무효로 하기' }));
+
+  expect(mockDetail).toHaveBeenCalledWith('ship-1');
+  expect(mockVoid).toHaveBeenCalledTimes(1);
+  expect(
+    screen.queryByRole('button', { name: '같은 요청으로 다시 확인' })
+  ).toBeNull();
 });
 
 it('배치에 든 상자를 무효로 하려 하면 현장 배치가 멈춘다고 알리고 재발급으로 이어 준다', async () => {

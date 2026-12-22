@@ -144,6 +144,114 @@ beforeEach(() => {
   });
 });
 
+it('상자가 하나면 출고 작업을 그 상자로 지정해 CS 패널에 연다', async () => {
+  const select = jest.fn();
+  mockPermissions = [
+    'fulfillment.order.read',
+    'fulfillment.shipment.read',
+    'fulfillment.warehouse.operate',
+  ];
+  mockShipments.mockReturnValue({
+    data: [{ id: 'ship-1', status: 'draft', supplierId: null }],
+    isPending: false,
+    isError: false,
+    refetch: jest.fn(),
+  });
+
+  render(
+    <OrderFulfillmentSection
+      orderId="so-1"
+      orderNo="AY-1"
+      fulfillmentOrder={fo}
+      onSelectFulfillment={select}
+    />
+  );
+
+  await userEvent.click(screen.getByRole('button', { name: '분할' }));
+  expect(select).toHaveBeenCalledWith('split', 'ship-1', expect.anything());
+});
+
+it('이미 공급처에 맡긴 상자는 송장 정정·창고 복귀 창으로 이어진다', async () => {
+  const select = jest.fn();
+  mockPermissions = [
+    'fulfillment.order.read',
+    'fulfillment.shipment.read',
+    'fulfillment.order.write',
+  ];
+  mockShipments.mockReturnValue({
+    data: [{ id: 'supplier-box', status: 'draft', supplierId: 'supplier-1' }],
+    isPending: false,
+    isError: false,
+    refetch: jest.fn(),
+  });
+
+  render(
+    <OrderFulfillmentSection
+      orderId="so-1"
+      orderNo="AY-1"
+      fulfillmentOrder={fo}
+      onSelectFulfillment={select}
+    />
+  );
+
+  await userEvent.click(
+    screen.getByRole('button', { name: '송장 넣기·창고로 되돌리기' })
+  );
+  expect(select).toHaveBeenCalledWith(
+    'direct_delivery',
+    'supplier-box',
+    expect.anything()
+  );
+  expect(screen.queryByRole('button', { name: '분할' })).toBeNull();
+});
+
+it('출고 쓰기 권한이 없으면 작업 사유와 상자 링크 복사 길을 보인다', () => {
+  mockShipments.mockReturnValue({
+    data: [{ id: 'ship-1', status: 'draft', supplierId: null }],
+    isPending: false,
+    isError: false,
+    refetch: jest.fn(),
+  });
+
+  render(
+    <OrderFulfillmentSection
+      orderId="so-1"
+      orderNo="AY-1"
+      fulfillmentOrder={fo}
+      onSelectFulfillment={jest.fn()}
+    />
+  );
+
+  expect(
+    screen.getByRole('button', { name: '분할' }).hasAttribute('disabled')
+  ).toBe(true);
+  expect(screen.getByText(/필요한 권한: 창고 출고 작업/)).toBeTruthy();
+  expect(
+    screen.getByRole('button', { name: /상자 상세 링크 복사/ })
+  ).toBeTruthy();
+});
+
+it('상자가 없으면 실행할 출고 작업이 없음을 말한다', () => {
+  mockShipments.mockReturnValue({
+    data: [],
+    isPending: false,
+    isError: false,
+    refetch: jest.fn(),
+  });
+
+  render(
+    <OrderFulfillmentSection
+      orderId="so-1"
+      orderNo="AY-1"
+      fulfillmentOrder={fo}
+      onSelectFulfillment={jest.fn()}
+    />
+  );
+
+  expect(screen.getByText('아직 상자가 없어요.')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '분할' })).toBeNull();
+});
+
 it('출고주문과 상자로 바로 가는 링크를 보이고 쓰지 않는 상자는 뺀다', () => {
   const { container } = render(
     <OrderFulfillmentSection

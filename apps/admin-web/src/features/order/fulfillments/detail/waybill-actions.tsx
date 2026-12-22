@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -32,6 +32,14 @@ import {
   WAYBILL_CARRIERS,
   isCarrierSupported,
 } from '@/lib/services/orders';
+import { parseServerError } from '@/lib/api/server-error';
+import { useShipmentDetail } from '@/lib/services/orders/queries';
+import { PendingRequestNotice } from './pending-request-notice';
+import {
+  forgetPending,
+  rememberPending,
+  usePendingRequests,
+} from './shipment-action-pending';
 import type {
   CarrierCode,
   ShipmentAdminDetail,
@@ -79,12 +87,65 @@ function activeVoidableWaybill(
   return waybills.find((w) => w.status === 'registered');
 }
 
+function PendingVoidRecovery({
+  shipmentId,
+  waybillId,
+  busy,
+  onResolved,
+  onRetry,
+}: {
+  shipmentId: string;
+  waybillId: string;
+  busy: boolean;
+  onResolved: () => void;
+  onRetry: () => void;
+}) {
+  const detail = useShipmentDetail(shipmentId);
+  const voided = detail.data?.waybills.some(
+    (waybill) => waybill.id === waybillId && waybill.status === 'voided'
+  );
+
+  useEffect(() => {
+    if (voided) onResolved();
+  }, [voided, onResolved]);
+
+  return (
+    <Alert>
+      <AlertDescription className="flex flex-wrap items-center gap-2">
+        <span>
+          {detail.isPending || detail.isFetching
+            ? '무효 처리 결과를 확인하는 중이에요.'
+            : voided
+              ? '송장 기록에서 무효 처리를 확인했어요.'
+              : detail.isError
+                ? '송장 기록을 읽지 못했어요. 같은 요청 키로 다시 확인할 수 있어요.'
+                : '무효 처리 결과를 확인해야 해요. 같은 요청으로 다시 확인할 수 있어요.'}
+        </span>
+        {!voided && !detail.isPending && !detail.isFetching && (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={busy}
+            onClick={onRetry}
+          >
+            같은 요청으로 다시 확인
+          </Button>
+        )}
+      </AlertDescription>
+    </Alert>
+  );
+}
+
 export function WaybillActions({
   shipment,
   voidLockedReason = null,
+  requestedAction,
+  dialogOnly = false,
 }: {
   shipment: ShipmentAdminDetail;
   voidLockedReason?: string | null;
+  requestedAction?: { kind: 'void'; requestId: number; shipmentId: string };
+  dialogOnly?: boolean;
 }) {
   const { canRun } = usePermissionCheck();
   const issue = useIssueWaybill();
@@ -97,10 +158,34 @@ export function WaybillActions({
   const [trackingNo, setTrackingNo] = useState('');
   const [reason, setReason] = useState('');
   const [lastKey, setLastKey] = useState<string | null>(null);
-  const [lastKind, setLastKind] = useState<'issue' | 'reissue' | 'manual' | null>(null);
+  const [lastKind, setLastKind] = useState<
+    'issue' | 'reissue' | 'manual' | null
+  >(null);
   const [pendingNotice, setPendingNotice] = useState<string | null>(null);
-  const [reasonValue, setReasonValue] = useState<OperationReasonValue>(EMPTY_REASON);
+  const [reasonValue, setReasonValue] =
+    useState<OperationReasonValue>(EMPTY_REASON);
   const [showReasonErrors, setShowReasonErrors] = useState(false);
+  const handledRequest = useRef<number | null>(null);
+  const [pendingVoid, setPendingVoid] = useState<{
+    idempotencyKey: string;
+    waybillId: string;
+    data: ReturnType<typeof toOperationReasonPayload>;
+  } | null>(null);
+  const leftoverVoids = usePendingRequests(shipment.id).filter(
+    (request) =>
+      request.action === 'waybill_void' &&
+      request.idempotencyKey !== pendingVoid?.idempotencyKey
+  );
+
+  useEffect(() => {
+    if (!requestedAction || requestedAction.shipmentId !== shipment.id) return;
+    if (handledRequest.current === requestedAction.requestId) return;
+    handledRequest.current = requestedAction.requestId;
+    if (pendingVoid) return;
+    setReasonValue(EMPTY_REASON);
+    setShowReasonErrors(false);
+    setAction('void');
+  }, [requestedAction, shipment.id, pendingVoid]);
 
   const openWithReason = (next: 'void' | 'reissue') => {
     setReasonValue(EMPTY_REASON);
@@ -173,7 +258,10 @@ export function WaybillActions({
     }
   };
 
-  const runIssueLike = async (kind: 'issue' | 'reissue', originalKey?: string) => {
+  const runIssueLike = async (
+    kind: 'issue' | 'reissue',
+    originalKey?: string
+  ) => {
     // 재발급은 서버가 활성 운송장을 먼저 무효화하므로 무효화와 같이 막는다
     if (kind === 'reissue' && voidLockedReason) {
       toast.error(voidLockedReason);
@@ -183,12 +271,17 @@ export function WaybillActions({
       toast.error(SUPPORTED_CARRIERS_TEXT);
       return;
     }
-    if (kind === 'reissue' && !canSubmitOperationReason('waybill_reissue', reasonValue)) {
+    if (
+      kind === 'reissue' &&
+      !canSubmitOperationReason('waybill_reissue', reasonValue)
+    ) {
       setShowReasonErrors(true);
       return;
     }
-    const key = createIdempotentCommand({}, originalKey ?? undefined)
-      .idempotencyKey;
+    const key = createIdempotentCommand(
+      {},
+      originalKey ?? undefined
+    ).idempotencyKey;
     setLastKey(key);
     setLastKind(kind);
     try {
@@ -198,16 +291,26 @@ export function WaybillActions({
       };
       const result =
         kind === 'issue'
-          ? await issue.mutateAsync({ shipmentId: shipment.id, data, idempotencyKey: key })
+          ? await issue.mutateAsync({
+              shipmentId: shipment.id,
+              data,
+              idempotencyKey: key,
+            })
           : await reissue.mutateAsync({
               shipmentId: shipment.id,
-              data: { ...data, ...toOperationReasonPayload('waybill_reissue', reasonValue) },
+              data: {
+                ...data,
+                ...toOperationReasonPayload('waybill_reissue', reasonValue),
+              },
               idempotencyKey: key,
             });
       reflectStatus(result.status, kind);
     } catch (error) {
       toast.error(
-        waybillErrorMessage(error, `${ACTION_TITLE[kind === 'issue' ? 'issue' : 'reissue']}에 실패했어요.`)
+        waybillErrorMessage(
+          error,
+          `${ACTION_TITLE[kind === 'issue' ? 'issue' : 'reissue']}에 실패했어요.`
+        )
       );
       if (kind === 'reissue') setAction(null);
     }
@@ -222,8 +325,10 @@ export function WaybillActions({
       toast.error('운송장 번호를 입력하세요.');
       return;
     }
-    const key = createIdempotentCommand({}, originalKey ?? undefined)
-      .idempotencyKey;
+    const key = createIdempotentCommand(
+      {},
+      originalKey ?? undefined
+    ).idempotencyKey;
     setLastKey(key);
     setLastKind('manual');
     try {
@@ -243,30 +348,50 @@ export function WaybillActions({
     }
   };
 
-  const runVoid = async () => {
-    if (voidLockedReason) {
+  const runVoid = async (pending?: NonNullable<typeof pendingVoid>) => {
+    if (voidLockedReason && !pending) {
       toast.error(voidLockedReason);
       return;
     }
-    if (!voidTarget) {
+    if (!pending && !voidTarget) {
       toast.error('무효로 할 수 있는 송장이 없어요.');
       return;
     }
-    if (!canSubmitOperationReason('waybill_void', reasonValue)) {
+    if (!pending && !canSubmitOperationReason('waybill_void', reasonValue)) {
       setShowReasonErrors(true);
       return;
     }
-    const key = createIdempotentCommand({}).idempotencyKey;
+    const command = pending ?? {
+      idempotencyKey: createIdempotentCommand({}).idempotencyKey,
+      waybillId: voidTarget?.id ?? '',
+      data: toOperationReasonPayload('waybill_void', reasonValue),
+    };
+    rememberPending({
+      shipmentId: shipment.id,
+      action: 'waybill_void',
+      idempotencyKey: command.idempotencyKey,
+      sentAt: Date.now(),
+    });
     try {
       await voidWaybill.mutateAsync({
-        waybillId: voidTarget.id,
+        waybillId: command.waybillId,
         shipmentId: shipment.id,
-        data: toOperationReasonPayload('waybill_void', reasonValue),
-        idempotencyKey: key,
+        data: command.data,
+        idempotencyKey: command.idempotencyKey,
       });
       toast.success('송장을 무효로 했어요.');
+      forgetPending(command.idempotencyKey);
+      setPendingVoid(null);
       setAction(null);
     } catch (error) {
+      const { status } = parseServerError(error);
+      if (status === null || status >= 500) {
+        setPendingVoid(command);
+        setAction(null);
+        return;
+      }
+      forgetPending(command.idempotencyKey);
+      setPendingVoid(null);
       toast.error(waybillErrorMessage(error, '무효화에 실패했어요.'));
     }
   };
@@ -280,50 +405,78 @@ export function WaybillActions({
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap gap-2 empty:hidden">
-        {shown.includes('issue') && canRun(useIssueWaybill) && (
-          <Button size="sm" variant="outline" onClick={openIssue}>
-            운송장 발급
-          </Button>
-        )}
-        {shown.includes('manual') && canRun(useRegisterManualWaybill) && (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => {
-              setTrackingNo('');
-              setReason('');
-              setLastKey(null);
-              setLastKind(null);
-              setPendingNotice(null);
-              setAction('manual');
-            }}
-          >
-            수동 등록
-          </Button>
-        )}
-        {shown.includes('reissue') && canRun(useReissueWaybill) && (
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={!!voidLockedReason}
-            onClick={() => openWithReason('reissue')}
-          >
-            재발급
-          </Button>
-        )}
-        {shown.includes('void') && canRun(useVoidWaybill) && (
-          <Button
-            size="sm"
-            // 취소를 기다리는 상자는 다 빠지면 송장이 저절로 무효가 된다 — 직접 무효화는 보조로 둔다
-            variant={shipment.pendingCancellation ? 'outline' : 'destructive'}
-            disabled={!voidTarget || !!voidLockedReason}
-            onClick={() => openWithReason('void')}
-          >
-            무효화
-          </Button>
-        )}
-      </div>
+      {!dialogOnly && (
+        <div className="flex flex-wrap gap-2 empty:hidden">
+          {shown.includes('issue') && canRun(useIssueWaybill) && (
+            <Button size="sm" variant="outline" onClick={openIssue}>
+              운송장 발급
+            </Button>
+          )}
+          {shown.includes('manual') && canRun(useRegisterManualWaybill) && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setTrackingNo('');
+                setReason('');
+                setLastKey(null);
+                setLastKind(null);
+                setPendingNotice(null);
+                setAction('manual');
+              }}
+            >
+              수동 등록
+            </Button>
+          )}
+          {shown.includes('reissue') && canRun(useReissueWaybill) && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!!voidLockedReason}
+              onClick={() => openWithReason('reissue')}
+            >
+              재발급
+            </Button>
+          )}
+          {shown.includes('void') && canRun(useVoidWaybill) && (
+            <Button
+              size="sm"
+              // 취소를 기다리는 상자는 다 빠지면 송장이 저절로 무효가 된다 — 직접 무효화는 보조로 둔다
+              variant={shipment.pendingCancellation ? 'outline' : 'destructive'}
+              disabled={!voidTarget || !!voidLockedReason || !!pendingVoid}
+              onClick={() => openWithReason('void')}
+            >
+              무효화
+            </Button>
+          )}
+        </div>
+      )}
+
+      {pendingVoid && (
+        <PendingVoidRecovery
+          shipmentId={shipment.id}
+          waybillId={pendingVoid.waybillId}
+          busy={busy}
+          onResolved={() => {
+            forgetPending(pendingVoid.idempotencyKey);
+            setPendingVoid(null);
+            toast.success('송장 기록에서 무효 처리를 확인했어요.');
+          }}
+          onRetry={() => void runVoid(pendingVoid)}
+        />
+      )}
+
+      {leftoverVoids.map((request) => (
+        <PendingRequestNotice
+          key={request.idempotencyKey}
+          request={request}
+          onDismiss={() => forgetPending(request.idempotencyKey)}
+          onRedo={() => {
+            forgetPending(request.idempotencyKey);
+            openWithReason('void');
+          }}
+        />
+      ))}
 
       {((shown.includes('void') && canRun(useVoidWaybill)) ||
         (shown.includes('reissue') && canRun(useReissueWaybill))) &&
@@ -340,11 +493,17 @@ export function WaybillActions({
               variant="outline"
               disabled={busy || !lastKey}
               onClick={() => {
-                if (lastKind === 'manual') return runManual(lastKey ?? undefined);
+                if (lastKind === 'manual') {
+                  void runManual(lastKey ?? undefined);
+                  return;
+                }
                 // 재발급은 기존 송장을 이미 무효로 했고, 서버는 발급 단계를 «요청 키:issue»로 실행한다.
                 // 같은 재발급을 다시 보내면 대기 중인 송장 때문에 거절되므로 그 발급 단계를 이어 간다
-                if (lastKind === 'reissue') return runIssueLike('issue', `${lastKey}:issue`);
-                return runIssueLike('issue', lastKey ?? undefined);
+                if (lastKind === 'reissue') {
+                  void runIssueLike('issue', `${lastKey}:issue`);
+                  return;
+                }
+                void runIssueLike('issue', lastKey ?? undefined);
               }}
             >
               다시 시도
@@ -400,8 +559,9 @@ export function WaybillActions({
             <Alert className="border-amber-300 bg-amber-50 dark:bg-amber-950/20">
               <AlertDescription className="space-y-2">
                 <p>
-                  이 상자는 출고 배치에 들어 있어요. 송장을 무효로 하면 새 송장을 받을 때까지
-                  현장에서 이 배치를 시작하거나 이 상자를 출고할 수 없어요.
+                  이 상자는 출고 배치에 들어 있어요. 송장을 무효로 하면 새
+                  송장을 받을 때까지 현장에서 이 배치를 시작하거나 이 상자를
+                  출고할 수 없어요.
                 </p>
                 {shown.includes('reissue') && canRun(useReissueWaybill) && (
                   <Button
@@ -442,7 +602,8 @@ export function WaybillActions({
                 {`바꿀 송장: ${carrierLabel(voidTarget.carrier)} ${voidTarget.trackingNo ?? '번호 없음'}`}
               </p>
               <p className="text-muted-foreground">
-                재발급하면 이 번호는 먼저 무효가 돼요. 새 번호 발급은 늦어지거나 실패할 수 있어요.{' '}
+                재발급하면 이 번호는 먼저 무효가 돼요. 새 번호 발급은 늦어지거나
+                실패할 수 있어요.{' '}
                 {inBatch
                   ? '새 송장 번호를 확인한 뒤 물류앱에서 «송장 재출력»으로 출력해, 상자에 붙인 송장과 바꿔 붙여 주세요.'
                   : '새 송장 번호를 확인한 뒤, 출력해 붙인 송장이 있으면 떼고 새 송장으로 바꿔 붙여 주세요.'}
@@ -464,7 +625,7 @@ export function WaybillActions({
             </Button>
             <Button
               variant={action === 'void' ? 'destructive' : 'default'}
-              onClick={submit}
+              onClick={() => void submit()}
               disabled={busy}
             >
               {busy ? '처리 중…' : action ? SUBMIT_LABEL[action] : ''}

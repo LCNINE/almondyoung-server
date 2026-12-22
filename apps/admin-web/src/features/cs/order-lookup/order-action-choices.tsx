@@ -6,36 +6,6 @@ import { usePermissions } from '@/hooks/use-permission';
 import { CanOpen } from '@/components/auth/can';
 import { openOrderInputWindow } from '@/features/order/input/add-window/add-window';
 
-const FULFILLMENT_ACTIONS = [
-  {
-    label: '재고 배정 순위 바꾸기',
-    description:
-      '출고 상자에서 우선·보통·후순위·배정 보류를 고른 뒤 다른 주문의 재고 영향도 미리 확인합니다. 실제 발송은 별도입니다.',
-    next: '«순위 바꾸기»는 상자 상세가 아닌 상담 출고 구역의 단추입니다. 배정 보류는 발송 보류·배정 제외와 다릅니다. 작성 중인 창고 상자가 없으면 메뉴가 보이지 않습니다. 단추가 안 보이면 권한도 확인해 주세요.',
-  },
-  {
-    label: '상자 나누기·합치기',
-    description:
-      '출고 구역에서 상자 상세를 열고 «분할» 또는 «묶음»을 누르세요.',
-    next: '이미 나간 상자는 나눌 수 없습니다.',
-  },
-  {
-    label: '공급처 직배송',
-    description: '출고 구역에서 상자 상세를 열고 «공급처 직배송»을 누르세요.',
-    next: '작성 중인 창고 상자에서 보입니다. 이미 맡긴 상자는 «송장 넣기·창고로 되돌리기»를 누르세요.',
-  },
-  {
-    label: '출고 되돌리기',
-    description: '출고 구역에서 상자 상세를 열고 «출고 되돌리기»를 누르세요.',
-    next: '발송 기록이 없으면 단추가 보이지 않습니다.',
-  },
-  {
-    label: '송장 무효',
-    description: '출고 구역에서 상자 상세의 «무효화»를 누르세요.',
-    next: '이미 나간 상자는 출고 되돌리기가 먼저 필요합니다.',
-  },
-] as const;
-
 export type OrderWorkAction =
   | 'cancel'
   | 'recipient'
@@ -235,27 +205,6 @@ export function OrderActionChoices({
             확인하세요.
           </p>
         </li>
-        {FULFILLMENT_ACTIONS.map((action) => (
-          <li
-            key={action.label}
-            className="rounded-md border border-gray-200 p-2"
-          >
-            <button
-              type="button"
-              disabled={fulfillmentReason !== null}
-              className="font-medium text-primary underline disabled:cursor-not-allowed disabled:text-gray-500 disabled:no-underline"
-              onClick={scrollToFulfillment}
-            >
-              {action.label}
-            </button>
-            <p className="mt-1 text-xs text-gray-600">
-              {fulfillmentReason ?? action.description}
-            </p>
-            {!fulfillmentReason && (
-              <p className="mt-1 text-xs text-gray-600">{action.next}</p>
-            )}
-          </li>
-        ))}
         <li className="rounded-md border border-gray-200 p-2">
           <button
             type="button"
@@ -293,8 +242,8 @@ export function OrderActionChoices({
         </li>
       </ul>
       <p className="mt-3 text-xs text-gray-600">
-        상자 상세에 단추가 없으면 상자 상태나 처리 권한 때문일 수 있습니다. 권한
-        있는 출고 담당자에게 넘기세요.
+        출고 작업은 아래 출고 구역에서 상자를 확인하고 해당 상자 옆 단추로
+        시작하세요.
       </p>
     </section>
   );
