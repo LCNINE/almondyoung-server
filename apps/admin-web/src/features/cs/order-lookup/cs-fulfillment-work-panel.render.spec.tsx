@@ -1,5 +1,5 @@
 /** @jest-environment jsdom */
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { CsFulfillmentWorkPanel } from './cs-fulfillment-work-panel';
 
 const mockDetail = jest.fn();
@@ -37,17 +37,29 @@ jest.mock('@/features/order/fulfillments/detail/shipment-actions', () => ({
   ShipmentActions: ({
     shipment,
     requestedAction,
+    onCompleted,
   }: {
     shipment: { id: string };
     requestedAction: { kind: string };
+    onCompleted?: (action: string) => void;
   }) => (
     <div role="dialog">
       {shipment.id} {requestedAction.kind} 기존 상자 창
+      <button type="button" onClick={() => onCompleted?.(requestedAction.kind)}>
+        작업 완료
+      </button>
     </div>
   ),
 }));
 jest.mock('@/features/order/fulfillments/detail/waybill-actions', () => ({
-  WaybillActions: () => <div role="dialog">기존 송장 창</div>,
+  WaybillActions: ({ onVoidCompleted }: { onVoidCompleted?: () => void }) => (
+    <div role="dialog">
+      기존 송장 창
+      <button type="button" onClick={() => onVoidCompleted?.()}>
+        무효 완료
+      </button>
+    </div>
+  ),
 }));
 jest.mock('@/features/order/fulfillments/detail/consolidation-sheet', () => ({
   ConsolidationSheet: () => <div role="dialog">기존 묶음 창</div>,
@@ -62,7 +74,7 @@ const box = {
   supplierId: null,
   waybills: [],
   dispatchAttempts: [],
-  lines: [{ fulfillmentOrderId: 'fo-1' }],
+  lines: [{ fulfillmentOrderId: 'fo-1', qty: 2 }],
 };
 
 beforeEach(() => {
@@ -155,4 +167,82 @@ it('다른 출고주문의 상자로 바뀌면 작업 창을 열지 않는다', 
   expect(screen.getByRole('alert').textContent).toContain(
     '이 주문의 상자를 찾지 못했어요'
   );
+});
+
+it('묶음과 재개방 권한이 모두 없으면 두 권한을 안내한다', () => {
+  mockDetail.mockReturnValue({
+    data: { ...box, status: 'planned' },
+    isPending: false,
+    isError: false,
+  });
+  mockPermissions.mockReturnValue({
+    status: 'ready',
+    permissions: new Set(['fulfillment.shipment.read']),
+  });
+
+  render(
+    <CsFulfillmentWorkPanel
+      foId="fo-1"
+      orderNo="AY-1"
+      request={{ action: 'consolidate', shipmentId: 'ship-1', requestId: 1 }}
+    />
+  );
+
+  expect(screen.getByText(/필요한 권한: 상자 묶음, 출고 재개방/)).toBeTruthy();
+});
+
+it('송장 무효 완료 뒤에는 같은 요청의 성공 안내를 남긴다', () => {
+  mockDetail.mockReturnValue({
+    data: {
+      ...box,
+      waybills: [{ id: 'waybill-1', status: 'registered' }],
+    },
+    isPending: false,
+    isError: false,
+  });
+  mockPermissions.mockReturnValue({
+    status: 'ready',
+    permissions: new Set([
+      'fulfillment.shipment.read',
+      'fulfillment.shipment.reopen',
+    ]),
+  });
+
+  render(
+    <CsFulfillmentWorkPanel
+      foId="fo-1"
+      orderNo="AY-1"
+      request={{ action: 'void', shipmentId: 'ship-1', requestId: 1 }}
+    />
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: '무효 완료' }));
+
+  expect(screen.getByText(/송장을 무효로 했어요/)).toBeTruthy();
+  expect(screen.queryByText(/송장 무효 작업을 할 수 없어요/)).toBeNull();
+});
+
+it('분할 완료 안내는 그 요청에만 남고 새 작업에는 이어지지 않는다', () => {
+  const request = {
+    action: 'split' as const,
+    shipmentId: 'ship-1',
+    requestId: 1,
+  };
+  const { rerender } = render(
+    <CsFulfillmentWorkPanel foId="fo-1" orderNo="AY-1" request={request} />
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: '작업 완료' }));
+  expect(screen.getByText(/상자를 나눴어요/)).toBeTruthy();
+
+  rerender(
+    <CsFulfillmentWorkPanel
+      foId="fo-1"
+      orderNo="AY-1"
+      request={{ ...request, requestId: 2 }}
+    />
+  );
+
+  expect(screen.queryByText(/상자를 나눴어요/)).toBeNull();
+  expect(screen.getByRole('dialog')).toBeTruthy();
 });

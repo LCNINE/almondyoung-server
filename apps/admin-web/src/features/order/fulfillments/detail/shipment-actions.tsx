@@ -177,6 +177,7 @@ function freshDraft(shipment: ShipmentAdminDetail): ActionDraft {
 export function ShipmentActions({
   shipment,
   requestedAction,
+  onCompleted,
   dialogOnly = false,
 }: {
   shipment: ShipmentAdminDetail;
@@ -185,6 +186,7 @@ export function ShipmentActions({
     requestId: number;
     shipmentId: string;
   };
+  onCompleted?: (action: 'split' | 'recall') => void;
   dialogOnly?: boolean;
 }) {
   const { can, canRun } = usePermissionCheck();
@@ -195,6 +197,7 @@ export function ShipmentActions({
   const recall = useRecallShipment();
   const [action, setAction] = useState<Action | null>(null);
   const handledRequest = useRef<number | null>(null);
+  const reportedCompletion = useRef<string | null>(null);
   const [draft, setDraft] = useState<ActionDraft>(() => freshDraft(shipment));
   const {
     lineId,
@@ -256,6 +259,17 @@ export function ShipmentActions({
     [shipment.dispatchAttempts]
   );
   const status = operation.data?.status ?? retry?.status;
+
+  useEffect(() => {
+    if (!requestedAction || !retry) return;
+    if (retry.action !== requestedAction.kind) return;
+    if (retry.draft.shipmentId !== requestedAction.shipmentId) return;
+    if (status !== 'completed' && status !== 'succeeded') return;
+    if (reportedCompletion.current === retry.idempotencyKey) return;
+
+    reportedCompletion.current = retry.idempotencyKey;
+    onCompleted?.(requestedAction.kind);
+  }, [onCompleted, requestedAction, retry, status]);
   const pending =
     split.isPending ||
     reviseRecipient.isPending ||
@@ -302,6 +316,15 @@ export function ShipmentActions({
     });
     setAction(null);
     if (nextStatus === 'completed' || nextStatus === 'succeeded') {
+      if (
+        requestedAction?.kind === done &&
+        requestedAction.shipmentId === shipment.id &&
+        (done === 'split' || done === 'recall') &&
+        reportedCompletion.current !== idempotencyKey
+      ) {
+        reportedCompletion.current = idempotencyKey;
+        onCompleted?.(done);
+      }
       toast.success(
         done === 'recall' && !isSupplier
           ? '출고를 되돌렸어요 — 송장 출력에서 다시 준비하면 새 송장을 받아요'

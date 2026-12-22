@@ -16,17 +16,7 @@ import { ShipmentActions } from '@/features/order/fulfillments/detail/shipment-a
 import { ConsolidationSheet } from '@/features/order/fulfillments/detail/consolidation-sheet';
 import { WaybillActions } from '@/features/order/fulfillments/detail/waybill-actions';
 import { waybillVoidLockReason } from '@/features/order/fulfillments/detail/waybill-void-lock';
-import {
-  shipmentActionsFor,
-  showsWaybillActions,
-} from '@/features/order/fulfillments/detail/shipment-owner';
-import { showsConsolidationButton } from '@/features/order/fulfillments/detail/consolidation-sheet-model';
-import {
-  shownWaybillActions,
-  splitWaybills,
-} from '@/features/order/fulfillments/detail/waybill-view';
 import { DirectDeliveryDialog } from '@/features/order/one-order-direct/direct-delivery-dialog';
-import { canRecallShipment } from '@/lib/services/orders';
 import {
   useCreateShipmentConsolidation,
   useRecallShipment,
@@ -35,6 +25,7 @@ import {
 } from '@/lib/services/orders/mutations';
 import { useDirectDeliveryTakeover } from '@/lib/services/orders/direct-delivery';
 import type { FulfillmentWorkAction } from './order-fulfillment-section';
+import { canStartFulfillmentWork } from './fulfillment-work-policy';
 
 export type FulfillmentWorkRequest = {
   action: FulfillmentWorkAction;
@@ -74,6 +65,10 @@ export function CsFulfillmentWorkPanel({
     read.enabled && request.action === 'void' ? request.shipmentId : ''
   );
   const [closedRequestId, setClosedRequestId] = useState<number | null>(null);
+  const [completed, setCompleted] = useState<{
+    requestId: number;
+    action: FulfillmentWorkAction;
+  } | null>(null);
   const href = fulfillmentDetailHref(foId, request.shipmentId);
 
   if (read.pending) return <p>상자 조회 권한을 확인하는 중이에요.</p>;
@@ -124,33 +119,23 @@ export function CsFulfillmentWorkPanel({
   const permission = WRITE[request.action];
   const canWrite =
     access.status === 'ready' && access.permissions.has(permission.key);
-  const needsReopen =
+  const missingPermissions = [
+    !canWrite ? permission.label : null,
     request.action === 'consolidate' &&
     box.status !== 'draft' &&
-    !access.permissions.has('fulfillment.shipment.reopen');
+    !access.permissions.has('fulfillment.shipment.reopen')
+      ? '출고 재개방'
+      : null,
+  ].filter(Boolean);
   const voidLockedReason = waybillVoidLockReason(consolidation, box.id);
-  const currentWaybill = splitWaybills(box.waybills ?? []).current;
-  const available =
-    request.action === 'split'
-      ? shipmentActionsFor(box).includes('split')
-      : request.action === 'consolidate'
-        ? showsConsolidationButton(box, {
-            canConsolidate: true,
-            canReopen: access.permissions.has('fulfillment.shipment.reopen'),
-          })
-        : request.action === 'direct_delivery'
-          ? box.status === 'draft'
-          : request.action === 'recall'
-            ? canRecallShipment(
-                box.status,
-                box.dispatchAttempts.map((attempt) => attempt.status)
-              )
-            : showsWaybillActions(box) &&
-              shownWaybillActions(box.status, currentWaybill).includes(
-                'void'
-              ) &&
-              box.waybills.some((waybill) => waybill.status === 'registered') &&
-              !voidLockedReason;
+  const available = canStartFulfillmentWork(
+    request.action,
+    box,
+    voidLockedReason
+  );
+  const justCompleted =
+    completed?.requestId === request.requestId &&
+    completed.action === request.action;
 
   return (
     <section
@@ -161,10 +146,18 @@ export function CsFulfillmentWorkPanel({
         {title} · 상자 {box.id.slice(0, 8)}
       </h3>
       <p className="text-sm">상태: {shipmentStatusLabel(box.status)}</p>
-      {!canWrite ? (
-        <p>필요한 권한: {permission.label}. 출고 담당에게 넘기세요.</p>
-      ) : needsReopen ? (
-        <p>필요한 권한: 출고 재개방. 출고 담당에게 넘기세요.</p>
+      {justCompleted ? (
+        <p role="status">
+          {request.action === 'void'
+            ? '송장을 무효로 했어요. 새 송장은 출고 준비에서 발급해요.'
+            : request.action === 'split'
+              ? '상자를 나눴어요. 출고 구역에서 새 상자를 확인하세요.'
+              : '출고를 되돌렸어요. 출고 준비에서 다시 진행하세요.'}
+        </p>
+      ) : missingPermissions.length > 0 ? (
+        <p>
+          필요한 권한: {missingPermissions.join(', ')}. 출고 담당에게 넘기세요.
+        </p>
       ) : !available ? (
         <p>
           {request.action === 'void' && voidLockedReason
@@ -183,6 +176,12 @@ export function CsFulfillmentWorkPanel({
                   requestId: request.requestId,
                   shipmentId: box.id,
                 }}
+                onCompleted={() =>
+                  setCompleted({
+                    requestId: request.requestId,
+                    action: 'split',
+                  })
+                }
                 dialogOnly
               />
             </Can>
@@ -197,6 +196,12 @@ export function CsFulfillmentWorkPanel({
                   requestId: request.requestId,
                   shipmentId: box.id,
                 }}
+                onCompleted={() =>
+                  setCompleted({
+                    requestId: request.requestId,
+                    action: 'recall',
+                  })
+                }
                 dialogOnly
               />
             </Can>
@@ -234,6 +239,9 @@ export function CsFulfillmentWorkPanel({
                   requestId: request.requestId,
                   shipmentId: box.id,
                 }}
+                onVoidCompleted={() =>
+                  setCompleted({ requestId: request.requestId, action: 'void' })
+                }
                 dialogOnly
               />
             </Can>

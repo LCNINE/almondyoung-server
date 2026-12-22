@@ -140,11 +140,13 @@ export function WaybillActions({
   shipment,
   voidLockedReason = null,
   requestedAction,
+  onVoidCompleted,
   dialogOnly = false,
 }: {
   shipment: ShipmentAdminDetail;
   voidLockedReason?: string | null;
   requestedAction?: { kind: 'void'; requestId: number; shipmentId: string };
+  onVoidCompleted?: () => void;
   dialogOnly?: boolean;
 }) {
   const { canRun } = usePermissionCheck();
@@ -383,6 +385,7 @@ export function WaybillActions({
       forgetPending(command.idempotencyKey);
       setPendingVoid(null);
       setAction(null);
+      onVoidCompleted?.();
     } catch (error) {
       const { status } = parseServerError(error);
       if (status === null || status >= 500) {
@@ -461,6 +464,7 @@ export function WaybillActions({
             forgetPending(pendingVoid.idempotencyKey);
             setPendingVoid(null);
             toast.success('송장 기록에서 무효 처리를 확인했어요.');
+            onVoidCompleted?.();
           }}
           onRetry={() => void runVoid(pendingVoid)}
         />

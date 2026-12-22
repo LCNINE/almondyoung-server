@@ -7,10 +7,18 @@ import { OrderFulfillmentSection } from './order-fulfillment-section';
 import { salesOrderStatusLabel } from './order-status-label';
 
 const mockShipments = jest.fn();
+const mockDetail = jest.fn();
 let mockPermissions: string[] = [];
+let mockPermissionStatus: 'ready' | 'loading' | 'error' = 'ready';
 
 jest.mock('@/lib/services/orders/queries', () => ({
   useFulfillmentShipments: (...args: unknown[]) => mockShipments(...args),
+  useShipmentDetail: (...args: unknown[]) => mockDetail(...args),
+  useConsolidationProgress: () => ({
+    data: null,
+    isSuccess: true,
+    isError: false,
+  }),
 }));
 
 jest.mock('@/lib/services/orders/mutations', () => ({
@@ -21,7 +29,7 @@ jest.mock('@/lib/services/orders/mutations', () => ({
 }));
 jest.mock('@/hooks/use-permission', () => ({
   usePermissions: () => ({
-    status: 'ready',
+    status: mockPermissionStatus,
     permissions: new Set(mockPermissions),
   }),
 }));
@@ -132,7 +140,21 @@ beforeEach(() => {
   mockCanRun = true;
   mockShipments.mockReset();
   mockGateStatus = 'ready';
+  mockPermissionStatus = 'ready';
   mockPermissions = ['fulfillment.order.read', 'fulfillment.shipment.read'];
+  mockDetail.mockReset();
+  mockDetail.mockImplementation((id: string) => ({
+    data: {
+      id,
+      status: 'draft',
+      supplierId: null,
+      lines: [{ qty: 2 }],
+      waybills: [],
+      dispatchAttempts: [],
+    },
+    isPending: false,
+    isError: false,
+  }));
   mockShipments.mockReturnValue({
     data: [
       { id: 'aaaaaaaa-1111', status: 'shipped' },
@@ -173,6 +195,18 @@ it('상자가 하나면 출고 작업을 그 상자로 지정해 CS 패널에 �
 
 it('이미 공급처에 맡긴 상자는 송장 정정·창고 복귀 창으로 이어진다', async () => {
   const select = jest.fn();
+  mockDetail.mockImplementation((id: string) => ({
+    data: {
+      id,
+      status: 'draft',
+      supplierId: 'supplier-1',
+      lines: [{ qty: 2 }],
+      waybills: [],
+      dispatchAttempts: [],
+    },
+    isPending: false,
+    isError: false,
+  }));
   mockPermissions = [
     'fulfillment.order.read',
     'fulfillment.shipment.read',
@@ -250,6 +284,93 @@ it('상자가 없으면 실행할 출고 작업이 없음을 말한다', () => {
 
   expect(screen.getByText('아직 상자가 없어요.')).toBeTruthy();
   expect(screen.queryByRole('button', { name: '분할' })).toBeNull();
+});
+
+it('상자 상세 판정으로 송장 없는 무효와 한 개뿐인 상품 분할을 숨긴다', () => {
+  mockDetail.mockImplementation((id: string) => ({
+    data: {
+      id,
+      status: 'draft',
+      supplierId: null,
+      lines: [{ qty: 1 }],
+      waybills: [],
+      dispatchAttempts: [],
+    },
+    isPending: false,
+    isError: false,
+  }));
+  mockShipments.mockReturnValue({
+    data: [{ id: 'ship-1', status: 'draft', supplierId: null }],
+    isPending: false,
+    isError: false,
+    refetch: jest.fn(),
+  });
+
+  render(
+    <OrderFulfillmentSection
+      orderId="so-1"
+      orderNo="AY-1"
+      fulfillmentOrder={fo}
+      onSelectFulfillment={jest.fn()}
+    />
+  );
+
+  expect(screen.queryByRole('button', { name: '분할' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '송장 무효' })).toBeNull();
+});
+
+it('권한 조회 중에는 출고 작업 권한 부족으로 안내하지 않는다', () => {
+  mockPermissionStatus = 'loading';
+  mockShipments.mockReturnValue({
+    data: [{ id: 'ship-1', status: 'draft', supplierId: null }],
+    isPending: false,
+    isError: false,
+    refetch: jest.fn(),
+  });
+
+  render(
+    <OrderFulfillmentSection
+      orderId="so-1"
+      orderNo="AY-1"
+      fulfillmentOrder={fo}
+      onSelectFulfillment={jest.fn()}
+    />
+  );
+
+  expect(screen.getByText(/권한을 확인하는 중이에요/)).toBeTruthy();
+  expect(screen.queryByText(/필요한 권한: 상자 묶음/)).toBeNull();
+});
+
+it('묶음과 재개방 권한이 모두 없으면 둘 다 안내한다', () => {
+  mockDetail.mockImplementation((id: string) => ({
+    data: {
+      id,
+      status: 'planned',
+      supplierId: null,
+      lines: [{ qty: 2 }],
+      waybills: [],
+      dispatchAttempts: [],
+    },
+    isPending: false,
+    isError: false,
+  }));
+  mockShipments.mockReturnValue({
+    data: [{ id: 'ship-1', status: 'planned', supplierId: null }],
+    isPending: false,
+    isError: false,
+    refetch: jest.fn(),
+  });
+
+  render(
+    <OrderFulfillmentSection
+      orderId="so-1"
+      orderNo="AY-1"
+      fulfillmentOrder={fo}
+      onSelectFulfillment={jest.fn()}
+    />
+  );
+
+  expect(screen.getByText(/필요한 권한: 상자 묶음, 출고 재개방/)).toBeTruthy();
 });
 
 it('출고주문과 상자로 바로 가는 링크를 보이고 쓰지 않는 상자는 뺀다', () => {
