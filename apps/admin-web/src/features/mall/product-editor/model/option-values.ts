@@ -77,13 +77,68 @@ function inheritRow(row: EditorRow, source: EditorRow): EditorRow {
   };
 }
 
-export function carryRows(
-  previous: EditorRow[],
+type PickValues = (row: EditorRow) => Partial<EditorRow>;
+
+const SHARED_VALUES: PickValues[] = [
+  ({ price }) => ({ price }),
+  ({ membershipPrice }) => ({ membershipPrice }),
+  ({ saleMode, date }) => ({ saleMode, date }),
+  ({ discontinuing }) => ({ discontinuing }),
+  ({ active }) => ({ active }),
+];
+
+const pickLinks: PickValues = ({ sku, bundle, quantityPerSale }) => ({
+  sku,
+  bundle,
+  quantityPerSale,
+});
+
+function isSame(pick: PickValues, a: EditorRow, b: EditorRow): boolean {
+  return JSON.stringify(pick(a)) === JSON.stringify(pick(b));
+}
+
+function findRelated(rows: EditorRow[], key: string): EditorRow | undefined {
+  const ids = valueIdsOf(key);
+
+  return rows.find((row) => {
+    const rowIds = valueIdsOf(row.key);
+
+    return isSubset(rowIds, ids) || isSubset(ids, rowIds);
+  });
+}
+
+export type GoneRow = { row: EditorRow; basis: EditorRow | null };
+
+export type RowState = {
+  rows: EditorRow[];
+  gone: ReadonlyMap<string, GoneRow>;
+};
+
+function bringBack(
+  { row, basis }: GoneRow,
+  label: string,
+  source: EditorRow | undefined
+): EditorRow {
+  const edited =
+    basis && source
+      ? SHARED_VALUES.filter((pick) => !isSame(pick, basis, source)).map(
+          (pick) => pick(source)
+        )
+      : [];
+
+  return edited.reduce<EditorRow>((next, values) => ({ ...next, ...values }), {
+    ...row,
+    label,
+  });
+}
+
+export function carryRowState(
+  { rows: previous, gone }: RowState,
   groups: ProductOptionGroupFormRow[]
-): EditorRow[] {
+): RowState {
   const previousByKey = new Map(previous.map((row) => [row.key, row]));
 
-  return combineValues(groups).map((values) => {
+  const rows = combineValues(groups).map((values) => {
     const ids = values.map((value) => value.clientId);
     const key = [...ids].sort().join('.') || SINGLE_KEY;
     const label = values.map((value) => value.displayName).join(' / ');
@@ -93,15 +148,88 @@ export function carryRows(
       return same.label === label ? same : { ...same, label };
     }
 
-    const source = previous.find((row) => {
-      const previousIds = valueIdsOf(row.key);
+    const source = findRelated(previous, key);
+    const old = gone.get(key);
 
-      return isSubset(previousIds, ids) || isSubset(ids, previousIds);
-    });
+    if (old) {
+      return bringBack(old, label, source);
+    }
+
     const row = emptyRow(key, label);
 
     return source ? inheritRow(row, source) : row;
   });
+
+  const keys = new Set(rows.map((row) => row.key));
+  const left = previous.filter((row) => !keys.has(row.key));
+
+  if (left.length === 0) {
+    return { rows, gone };
+  }
+
+  return {
+    rows,
+    gone: new Map([
+      ...gone,
+      ...left.map((row): [string, GoneRow] => [
+        row.key,
+        { row, basis: findRelated(rows, row.key) ?? null },
+      ]),
+    ]),
+  };
+}
+
+export function carryRows(
+  previous: EditorRow[],
+  groups: ProductOptionGroupFormRow[]
+): EditorRow[] {
+  return carryRowState({ rows: previous, gone: new Map() }, groups).rows;
+}
+
+export type RowConflict = 'links' | 'values';
+
+export function findConflict(
+  { rows, gone }: RowState,
+  returning: EditorRow[]
+): RowConflict | null {
+  const oldValues = new Map<string, string>();
+  let conflict: RowConflict | null = null;
+
+  for (const { key } of returning) {
+    const source = findRelated(rows, key);
+    const old = gone.get(key);
+
+    if (!source || rows.some((row) => row.key === key)) {
+      continue;
+    }
+
+    const basis = old ? old.basis : emptyRow(key, '');
+
+    if (basis && !isSame(pickLinks, basis, source)) {
+      return 'links';
+    }
+
+    if (!old || !basis) {
+      continue;
+    }
+
+    for (const [index, pick] of SHARED_VALUES.entries()) {
+      const place = `${source.key}:${index}`;
+      const value = JSON.stringify(pick(old.row));
+
+      if (isSame(pick, basis, source)) {
+        continue;
+      }
+
+      if ((oldValues.get(place) ?? value) !== value) {
+        conflict = 'values';
+      }
+
+      oldValues.set(place, value);
+    }
+  }
+
+  return conflict;
 }
 
 export function moveValue(

@@ -15,6 +15,7 @@ import { guardedNavigate } from '@/lib/navigation-guard';
 import type { WorkState } from '../../use-report-work';
 import type { EditorForm, HeldInput, LoadedEditor } from '../lib/save-plan';
 import type { SaveState } from '../lib/save-queue';
+import { undoToast } from '../lib/undo-toast.fixture';
 import { loadedFixture, versionFixture } from '../lib/version.fixture';
 import { ProductEditor } from './index';
 
@@ -148,10 +149,6 @@ function mount(loaded: LoadedEditor = loadedFixture()) {
   return render(<ProductEditor loaded={loaded} onReload={reload} />);
 }
 
-function isAction(value: unknown): value is { onClick: () => void } {
-  return typeof value === 'object' && value !== null && 'onClick' in value;
-}
-
 function photosOf(form: EditorForm) {
   return [
     form.basics.thumbnailFileId,
@@ -177,16 +174,6 @@ function guarded(): boolean {
   window.dispatchEvent(event);
 
   return event.defaultPrevented;
-}
-
-function undo(call: number) {
-  const action = jest.mocked(toast).mock.calls[call][1]?.action;
-
-  if (!isAction(action)) {
-    throw new Error('undo action is missing');
-  }
-
-  act(() => action.onClick());
 }
 
 function withoutSku() {
@@ -400,6 +387,43 @@ describe('따로 저장하는 곳', () => {
     );
   });
 
+  it('쓰기만 하고 추가하지 않은 옵션 값이 있으면 멈추고 그 칸으로 보낸다', async () => {
+    mount();
+    const input = screen.getByPlaceholderText(/값 쓰기/);
+    fireEvent.change(input, { target: { value: '블랙' } });
+
+    expect(guarded()).toBe(true);
+
+    fireEvent.click(screen.getByText('판매 시작'));
+    const dialog = within(screen.getByRole('alertdialog'));
+
+    expect(dialog.getByText('옵션 값')).toBeTruthy();
+    expect(dialog.getByText('쓰고 추가하지 않았어요')).toBeTruthy();
+    expect(dialog.queryByText('판매 시작')).toBeNull();
+
+    fireEvent.click(dialog.getByText('보러 가기'));
+
+    await waitFor(() => expect(document.activeElement).toBe(input));
+
+    fireEvent.change(input, { target: { value: '' } });
+
+    expect(guarded()).toBe(false);
+  });
+
+  it('쓰던 옵션 종류를 지우면 남은 글자로 치지 않는다', () => {
+    mount();
+    fireEvent.click(screen.getByText(/다른 옵션 종류 더하기/));
+    fireEvent.change(screen.getAllByPlaceholderText(/값 쓰기/)[1], {
+      target: { value: 'S' },
+    });
+
+    expect(guarded()).toBe(true);
+
+    fireEvent.click(screen.getAllByText('종류 지우기')[1]);
+
+    expect(guarded()).toBe(false);
+  });
+
   it('저장을 기다리는 사이에 바뀐 것이 있어도 발행하지 않는다', async () => {
     let finish: () => void = () => undefined;
     mockFlush.mockReturnValue(
@@ -574,7 +598,7 @@ describe('상품 사진', () => {
       '대표 사진을 지웠어요. 다음 사진이 대표가 돼요.'
     );
 
-    undo(0);
+    undoToast(0);
 
     expect(photosOf(mockGetForm())).toEqual(['p1', 'p2', 'p3']);
     expect(mockGetForm().basics.name).toBe('새 이름');
@@ -584,7 +608,7 @@ describe('상품 사진', () => {
     mount();
     fireEvent.click(screen.getByLabelText('대표 사진 지우기'));
     fireEvent.click(screen.getByLabelText('대표 사진 지우기'));
-    undo(0);
+    undoToast(0);
 
     expect(photosOf(mockGetForm())).toEqual(['p1', 'p3']);
   });
@@ -593,7 +617,7 @@ describe('상품 사진', () => {
     mount(withPhotos(4));
     fireEvent.click(screen.getByLabelText('대표 사진 지우기'));
     fireEvent.click(screen.getAllByText('대표로')[1]);
-    undo(0);
+    undoToast(0);
 
     expect(photosOf(mockGetForm())).toEqual(['p1', 'p4', 'p2', 'p3']);
   });
@@ -606,7 +630,7 @@ describe('상품 사진', () => {
       target: { files: [new File(['1'], 'n1')] },
     });
     await waitFor(() => expect(photosOf(mockGetForm())).toHaveLength(6));
-    undo(0);
+    undoToast(0);
 
     expect(photosOf(mockGetForm())).toEqual([
       'p1',

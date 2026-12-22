@@ -16,8 +16,16 @@ import {
 } from 'react';
 import { toast } from 'sonner';
 import type { StockPolicyDto } from '@/lib/types/dto/matching';
+import { undoToast } from '../lib/undo-toast.fixture';
+import { COMMA_HINT, ZERO_HINT } from '../model/money';
 import type { EditorRow } from '../model/editor-row';
-import { addGroup, addValues, type Options } from '../model/option-edits';
+import {
+  NO_OPTIONS,
+  addGroup,
+  addValues,
+  renameValue,
+  type Options,
+} from '../model/option-edits';
 import { OptionTable, type OptionTableHandle } from './option-table';
 
 const mockRendered = jest.fn();
@@ -52,6 +60,7 @@ type TableProps = ComponentProps<typeof OptionTable>;
 const openPricing = jest.fn();
 const changed = jest.fn();
 let current: EditorRow[];
+let editOptions: (change: (options: Options) => Options) => void;
 let table: RefObject<OptionTableHandle | null>;
 
 beforeAll(() => {
@@ -66,7 +75,7 @@ function optionsOf(
   names: string[],
   patch: (row: EditorRow, index: number) => EditorRow = (row) => row
 ): Options {
-  const base = addGroup({ groups: [], rows: [] });
+  const base = addGroup(NO_OPTIONS);
   const options = addValues(base, base.groups[0].clientId, names);
 
   return { ...options, rows: options.rows.map(patch) };
@@ -80,7 +89,16 @@ function Harness({
   initial,
   ...props
 }: { initial: Options } & Partial<TableProps>) {
+  const [{ groups, gone }, setOptions] = useState(initial);
   const [rows, setRows] = useState(initial.rows);
+
+  editOptions = (update) =>
+    act(() => {
+      const next = update({ groups, gone, rows: current });
+      current = next.rows;
+      setOptions(next);
+      setRows(next.rows);
+    });
 
   const change = useCallback((update: (rows: EditorRow[]) => EditorRow[]) => {
     changed();
@@ -91,7 +109,7 @@ function Harness({
   return (
     <OptionTable
       ref={table}
-      groups={initial.groups}
+      groups={groups}
       rows={rows}
       policies={new Map()}
       priceAccess="edit"
@@ -126,20 +144,6 @@ function type(label: string, value: string) {
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 }
 
-function isAction(value: unknown): value is { onClick: () => void } {
-  return typeof value === 'object' && value !== null && 'onClick' in value;
-}
-
-function undo() {
-  const action = jest.mocked(toast).mock.lastCall?.[1]?.action;
-
-  if (!isAction(action)) {
-    throw new Error('undo action is missing');
-  }
-
-  act(() => action.onClick());
-}
-
 function policy(patch: Partial<StockPolicyDto>): StockPolicyDto {
   return { preStockSellable: false, alwaysSellableZeroStock: false, ...patch };
 }
@@ -156,7 +160,7 @@ describe('가격 칸', () => {
     ]);
     expect(changed).toHaveBeenCalledTimes(1);
 
-    undo();
+    undoToast();
 
     expect(prices()).toEqual([
       [1, null],
@@ -205,19 +209,72 @@ describe('가격 칸', () => {
     type('가 판매가', bad);
 
     expect(screen.getByRole('alert').textContent).toBe(
-      '0 이상의 정수만 넣어 주세요.'
+      '1 이상의 정수만 넣어 주세요.'
     );
 
     paste('가 판매가', `10\n${bad}`);
 
     expect(toast.error).toHaveBeenCalledWith(
-      `${bad} 때문에 아무것도 넣지 않았어요. 0 이상의 정수만 넣어 주세요.`
+      `${bad} 때문에 아무것도 넣지 않았어요. 1 이상의 정수만 넣어 주세요.`
     );
     expect(prices()).toEqual([
       [500, null],
       [500, null],
     ]);
     expect(changed).not.toHaveBeenCalled();
+  });
+
+  it('0원은 넣지 않고, 칸을 비우면 가격이 없어진다', () => {
+    mount(optionsOf(['가'], (row) => ({ ...row, membershipPrice: 500 })));
+    const input = screen.getByLabelText('가 멤버십가');
+    fireEvent.focus(input);
+    type('가 멤버십가', '0');
+
+    expect(screen.getByRole('alert').textContent).toBe(ZERO_HINT);
+    expect(changed).not.toHaveBeenCalled();
+
+    fireEvent.blur(input);
+
+    expect(input).toHaveProperty('value', '500');
+
+    type('가 멤버십가', '');
+
+    expect(prices()).toEqual([[null, null]]);
+  });
+
+  it('쉼표를 쓰는 도중에는 기다리고, 틀린 채로 나가면 처음 가격으로 돌아간다', () => {
+    mount(optionsOf(['가'], (row) => ({ ...row, price: 500 })));
+    const input = screen.getByLabelText('가 판매가');
+    fireEvent.focus(input);
+
+    for (const text of ['1', '1,', '1,8', '1,80']) {
+      type('가 판매가', text);
+    }
+
+    expect(input).toHaveProperty('value', '1,80');
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    type('가 판매가', '1,800');
+
+    expect(current[0].price).toBe(1800);
+
+    type('가 판매가', '1,80');
+    fireEvent.blur(input);
+
+    expect(current[0].price).toBe(500);
+    expect(input).toHaveProperty('value', '500');
+    expect(screen.getByRole('alert').textContent).toBe(COMMA_HINT);
+  });
+
+  it('쉼표가 있는 가격도 이어서 고칠 수 있다', () => {
+    mount(optionsOf(['가'], (row) => ({ ...row, price: 1800 })));
+    const input = screen.getByLabelText('가 판매가');
+
+    expect(input).toHaveProperty('value', '1,800');
+
+    fireEvent.focus(input);
+
+    expect(input).toHaveProperty('value', '1800');
   });
 
   it('Enter 는 보이는 다음 줄의 같은 칸으로 간다', () => {
@@ -310,8 +367,18 @@ describe('한 번에 넣기', () => {
     fireEvent.click(screen.getByText('1개에 넣기'));
 
     expect(screen.getByRole('alert').textContent).toBe(
-      '0 이상의 정수만 넣어 주세요.'
+      '1 이상의 정수만 넣어 주세요.'
     );
+    expect(changed).not.toHaveBeenCalled();
+  });
+
+  it('0원은 넣지 않고 알려 준다', () => {
+    mount(optionsOf(['가']));
+    open();
+    type('멤버십가', '0');
+    fireEvent.click(screen.getByText('1개에 넣기'));
+
+    expect(screen.getByRole('alert').textContent).toBe(ZERO_HINT);
     expect(changed).not.toHaveBeenCalled();
   });
 
@@ -349,7 +416,108 @@ describe('한 번에 넣기', () => {
   });
 });
 
+describe('찾는 중에 옵션이 바뀌면', () => {
+  function shown() {
+    return screen
+      .queryAllByLabelText(/ 판매가$/)
+      .map((input) => input.getAttribute('aria-label')?.replace(' 판매가', ''));
+  }
+
+  function add(...names: string[]) {
+    editOptions((options) =>
+      addValues(options, options.groups[0].clientId, names)
+    );
+  }
+
+  function rename(index: number, name: string) {
+    editOptions((options) => {
+      const [group] = options.groups;
+
+      return renameValue(
+        options,
+        group.clientId,
+        group.values[index].clientId,
+        name
+      );
+    });
+  }
+
+  it('이름을 고치거나 더하면 다시 거르고, 붙여넣기도 보이는 줄에만 한다', () => {
+    mount(optionsOf(count(12)));
+    type('옵션 이름으로 찾기', '레드');
+
+    expect(shown()).toEqual([]);
+
+    rename(0, '레드');
+    rename(2, '진한 레드');
+    add('블루', '연한 레드');
+
+    expect(shown()).toEqual(['레드', '진한 레드', '연한 레드']);
+
+    paste('레드 판매가', '10\n20\n30');
+
+    expect(
+      current.filter((row) => row.price !== null).map((row) => row.label)
+    ).toEqual(['레드', '진한 레드', '연한 레드']);
+  });
+
+  it('고른 줄의 이름이 바뀌어 안 보이면 안 보이는 옵션으로 센다', () => {
+    mount(optionsOf(count(12)));
+    type('옵션 이름으로 찾기', '값12');
+    fireEvent.click(screen.getByLabelText('값12 선택'));
+    rename(11, '블랙');
+
+    expect(shown()).toEqual([]);
+
+    fireEvent.click(screen.getByText('가격·판매 방식 넣기'));
+
+    expect(
+      screen.getByText(/지금 안 보이는 옵션 1개도 들어 있어요/)
+    ).toBeTruthy();
+  });
+
+  it('쓰고 있는 줄은 옵션이 바뀌어도 남는다', () => {
+    mount(optionsOf(count(12)));
+    fireEvent.click(screen.getByText('판매가 없음 12'));
+    act(() => screen.getByLabelText('값1 판매가').focus());
+    type('값1 판매가', '100');
+    add('블루');
+
+    expect(shown()).toContain('값1');
+
+    act(() => screen.getByLabelText('값2 판매가').focus());
+    add('그린');
+
+    expect(shown()).not.toContain('값1');
+  });
+});
+
 describe('줄', () => {
+  it('빈 줄이 섞인 가격을 붙여넣으면 바뀐 줄만 다시 그린다', () => {
+    mount(optionsOf(count(20), (row) => ({ ...row, price: 100 })));
+    mockRendered.mockClear();
+    paste('값1 판매가', '100\n\n300\n\n500');
+
+    expect(
+      mockRendered.mock.calls
+        .map(([label]) => label)
+        .filter((label) => label !== '전체 선택')
+    ).toEqual(['값3 선택', '값5 선택']);
+  });
+
+  it('재고를 읽기만 할 때의 빈칸은 연결할 수 있는 빈칸과 다르게 보인다', () => {
+    const { unmount } = mount(optionsOf(['가']));
+
+    expect(screen.getByText('연결한 재고가 없어요').className).toContain(
+      'border-dashed'
+    );
+    unmount();
+    mount(optionsOf(['가']), { stockAccess: 'read' });
+
+    expect(screen.queryByText('연결한 재고가 없어요')).toBeNull();
+    expect(screen.getByText('연결 안 됨').className).not.toContain('border');
+  });
+
   it('240줄에서 한 칸을 고치면 그 줄만 다시 그린다', () => {
     mount(optionsOf(count(240)));
     mockRendered.mockClear();

@@ -19,6 +19,7 @@ import type { RemainingItem, RemainingKey } from '../model/remaining';
 
 const WORK_LABELS: Record<WorkKey, string> = {
   photos: '사진',
+  options: '옵션 값',
   description: '상세설명',
   discount: '수량 할인',
   addons: '추가 상품',
@@ -103,7 +104,7 @@ export function StartDialog({
       ? unsettled.map(({ key, work }) => ({
           key,
           label: WORK_LABELS[key],
-          note: WORK_TEXTS[work],
+          note: key === 'options' ? '쓰고 추가하지 않았어요' : WORK_TEXTS[work],
           go: '보러 가기',
         }))
       : (required.length > 0 ? required : missing).map((item) => ({

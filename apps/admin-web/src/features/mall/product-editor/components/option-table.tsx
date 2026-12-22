@@ -22,6 +22,7 @@ import {
 } from '@/components/ui/table';
 import { cn } from '@/lib/utils/ui';
 import type { ProductOptionGroupFormRow } from '../../products-detail/components/options/product-options-model';
+import { scrollBehavior } from '../lib/drag-motion';
 import type { EditorRow } from '../model/editor-row';
 import {
   readPastedPrices,
@@ -95,9 +96,12 @@ export function OptionTable({
   const [filter, setFilter] = useState<RowFilter>('all');
   const [hiddenKeys, setHiddenKeys] = useState(NOTHING);
   const [selection, setSelection] = useState(NOTHING);
+  const [typingKey, setTypingKey] = useState<string | null>(null);
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [focusTarget, setFocusTarget] = useState<{ id: string } | null>(null);
   const photoIds = useMemo(() => readPhotoIds(rows, groups), [rows, groups]);
+  const identity = rows.map((row) => `${row.key}:${row.label}`).join('|');
+  const [filteredIdentity, setFilteredIdentity] = useState(identity);
   const canFilter = rows.length > FILTER_ABOVE;
   const visible = canFilter
     ? rows.filter((row) => !hiddenKeys.has(row.key))
@@ -125,7 +129,7 @@ export function OptionTable({
     const cell = focusTarget && document.getElementById(focusTarget.id);
 
     if (cell) {
-      cell.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      cell.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
       cell.focus({ preventScroll: true });
     }
   }, [focusTarget]);
@@ -134,6 +138,12 @@ export function OptionTable({
     setQuery(nextQuery);
     setFilter(nextFilter);
     setHiddenKeys(findHiddenKeys(rows, photoIds, nextQuery, nextFilter));
+  }
+
+  if (identity !== filteredIdentity) {
+    const hidden = findHiddenKeys(rows, photoIds, query, filter);
+    setFilteredIdentity(identity);
+    setHiddenKeys(new Set([...hidden].filter((key) => key !== typingKey)));
   }
 
   useImperativeHandle(ref, () => ({
@@ -185,13 +195,13 @@ export function OptionTable({
       );
     }
 
-    function pasteFrom(key: string, field: PriceField, text: string): boolean {
+    function pasteFrom(key: string, field: PriceField, text: string) {
       const pasted = readPastedPrices(text, field);
 
       if (!pasted.ok) {
         toast.error(pasted.reason);
 
-        return false;
+        return;
       }
 
       const shown = latest.current.visible;
@@ -206,8 +216,6 @@ export function OptionTable({
         `가격 ${targets.length}줄을 채웠어요.${extra > 0 ? ` 옵션보다 많은 ${extra}줄은 넣지 않았어요.` : ''}`,
         (current) => pastePrices(current, changes)
       );
-
-      return true;
     }
 
     const actions: RowActions = {
@@ -324,6 +332,12 @@ export function OptionTable({
           'overflow-x-auto rounded-md border',
           canFilter && 'max-h-[540px] overflow-y-auto'
         )}
+        onFocus={({ target }) =>
+          setTypingKey(
+            target.closest('[data-row]')?.getAttribute('data-row') ?? null
+          )
+        }
+        onBlur={() => setTypingKey(null)}
       >
         <table className="w-full min-w-[830px] text-sm">
           <TableHeader className="sticky top-0 z-10 bg-gray-100">

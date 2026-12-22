@@ -25,6 +25,12 @@ export function readPolicies(
   );
 }
 
+function withChange(row: EditorRow, change: Partial<EditorRow>): EditorRow {
+  const next = { ...row, ...change };
+
+  return JSON.stringify(next) === JSON.stringify(row) ? row : next;
+}
+
 export function fillRows(
   rows: EditorRow[],
   keys: ReadonlySet<string>,
@@ -36,7 +42,7 @@ export function fillRows(
       return row;
     }
 
-    const priced = { ...row, ...prices };
+    const priced = withChange(row, prices);
 
     return saleMode
       ? changeSaleMode(priced, saleMode, policies.get(row.key))
@@ -51,7 +57,7 @@ export function pastePrices(
   return rows.map((row) => {
     const change = changes.get(row.key);
 
-    return change ? { ...row, ...change } : row;
+    return change ? withChange(row, change) : row;
   });
 }
 
@@ -71,8 +77,13 @@ function revertRow(
   }
 
   if (old.saleMode !== edited.saleMode && row.saleMode === edited.saleMode) {
+    const sameKind =
+      (old.saleMode === 'comingSoon') === (edited.saleMode === 'comingSoon');
     next.saleMode = old.saleMode;
-    next.date = old.date;
+
+    if (!sameKind || row.date === edited.date) {
+      next.date = old.date;
+    }
   }
 
   return next;

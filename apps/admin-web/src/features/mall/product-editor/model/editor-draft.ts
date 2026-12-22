@@ -18,7 +18,7 @@ import {
   type LoadedEditor,
 } from '../lib/save-plan';
 import type { EditorRow } from './editor-row';
-import { carryRows } from './option-values';
+import { carryRows, type RowState } from './option-values';
 import { readTablePrices } from './price-rules';
 import { readSaleDate, readSaleMode } from './sale-mode';
 
@@ -29,6 +29,7 @@ export type EditorDraft = {
   descriptionHtml: string | null;
   groups: ProductOptionGroupFormRow[];
   rows: EditorRow[];
+  gone: RowState['gone'];
 };
 
 function readMatching({
@@ -116,6 +117,7 @@ export function toEditorDraft(loaded: LoadedEditor): EditorDraft {
     descriptionHtml: version.descriptionHtml,
     groups,
     rows: toRows(loaded, groups),
+    gone: new Map(),
   };
 }
 

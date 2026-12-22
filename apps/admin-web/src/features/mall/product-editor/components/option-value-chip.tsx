@@ -4,7 +4,7 @@ import { memo, type PointerEvent } from 'react';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { GripVertical, X } from 'lucide-react';
-import { Input } from '@/components/ui/input';
+import { toast } from 'sonner';
 import { cn } from '@/lib/utils/ui';
 import type { ProductOptionValueFormRow } from '../../products-detail/components/options/product-options-model';
 import {
@@ -14,6 +14,7 @@ import {
   slideOnceOnDrop,
   type DropTarget,
 } from '../lib/drag-motion';
+import { CheckedInput } from './checked-input';
 
 const CHIP_CLASS =
   'relative flex h-[42px] items-center rounded-md border border-transparent bg-gray-100 text-sm';
@@ -25,7 +26,7 @@ type Props = {
   value: ProductOptionValueFormRow;
   dropSide: DropTarget['side'] | null;
   readOnly: boolean;
-  onRename: (valueId: string, displayName: string) => void;
+  onRename: (valueId: string, displayName: string) => string | null;
   onRemove: (value: ProductOptionValueFormRow) => void;
 };
 
@@ -121,7 +122,7 @@ export const OptionValueChip = memo(function OptionValueChip({
         </button>
       )}
 
-      <Input
+      <CheckedInput
         value={value.displayName}
         readOnly={readOnly}
         aria-label={`옵션 이름 ${name}`}
@@ -130,7 +131,8 @@ export const OptionValueChip = memo(function OptionValueChip({
           'h-8 flex-1 truncate border-0 bg-transparent px-1 shadow-none focus-visible:ring-0',
           readOnly ? 'px-3' : 'cursor-grab focus:cursor-text'
         )}
-        onChange={(event) => onRename(value.clientId, event.target.value)}
+        onWrite={(text) => onRename(value.clientId, text)}
+        onRefused={(reason) => toast.error(reason)}
       />
 
       {!readOnly && (

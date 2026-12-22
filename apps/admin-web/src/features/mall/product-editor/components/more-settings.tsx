@@ -11,8 +11,9 @@ import {
   type BasicInformationFormValues,
 } from '../../products-detail/components/general/basic-information-model';
 import type { ReportWork } from '../../use-report-work';
-import { readMoney } from '../model/money';
+import { canTypeMoney, isUnfinishedMoney, readMoney } from '../model/money';
 import { CheckField } from './check-field';
+import { CheckedInput } from './checked-input';
 
 type Flag =
   | 'isWholesaleOnly'
@@ -86,33 +87,28 @@ function PriceField({
   value: string;
   onChange: (value: string) => void;
 }) {
-  const [refused, setRefused] = useState(false);
-
-  function handleChange(next: string) {
-    const accepted = readMoney(next).ok;
-
-    setRefused(!accepted);
-
-    if (accepted) {
-      onChange(next);
+  function write(text: string): string | null {
+    if (!readMoney(text).ok) {
+      return '0 이상의 숫자만 넣어 주세요.';
     }
+
+    onChange(text);
+
+    return null;
   }
 
   return (
     <div className="flex flex-col gap-2">
       <Label htmlFor={id}>{label}</Label>
-      <Input
+      <CheckedInput
         id={id}
         inputMode="numeric"
         placeholder="원"
         value={value}
-        onChange={(event) => handleChange(event.target.value)}
+        canType={canTypeMoney}
+        isUnfinished={isUnfinishedMoney}
+        onWrite={write}
       />
-      {refused && (
-        <p role="alert" className="text-xs text-destructive">
-          0 이상의 숫자만 넣어 주세요.
-        </p>
-      )}
     </div>
   );
 }

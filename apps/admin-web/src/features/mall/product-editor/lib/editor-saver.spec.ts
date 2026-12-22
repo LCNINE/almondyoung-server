@@ -746,6 +746,53 @@ describe('createEditorSaver', () => {
     expect(editor.form().rows[1].variantId).toBe(server.variants()[1].id);
   });
 
+  it.each([
+    ['저장된 뒤', false],
+    ['저장되는 사이', true],
+  ])(
+    '옵션 값을 지운 것이 %s 되돌려도 원래 판매 방식을 지킨다',
+    async (_, early) => {
+      const server = createServer();
+      const link = { skuId: 'sku-2', quantity: 1 };
+      server.matchings.set(server.variants()[1].id, {
+        links: [link],
+        policy: ALWAYS_SELLABLE,
+      });
+      const editor = openEditor(server);
+      const before = editor.form();
+
+      if (early) {
+        duringResponse(server.api.updateVersion, () =>
+          editor.edit(() => before)
+        );
+      }
+
+      editor.edit((form) => {
+        const groups = form.groups.map((group) => ({
+          ...group,
+          values: group.values.slice(0, 1),
+        }));
+
+        return { ...form, groups, rows: carryRows(form.rows, groups) };
+      });
+      await editor.saver.save();
+
+      if (!early) {
+        editor.edit(() => before);
+      }
+
+      await editor.saver.save();
+
+      expect(server.matchings.get(server.variants()[1].id)).toEqual({
+        links: [link],
+        policy: expect.objectContaining({
+          preStockSellable: false,
+          alwaysSellableZeroStock: true,
+        }),
+      });
+    }
+  );
+
   it('판매 안 함으로 옵션이 복제되면 새 id 로 바꾸고 재고 연결도 다시 보낸다', async () => {
     const server = createServer();
     const [red] = server.variants();

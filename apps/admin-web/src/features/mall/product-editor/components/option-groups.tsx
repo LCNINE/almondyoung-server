@@ -3,11 +3,13 @@
 import {
   memo,
   useCallback,
+  useEffect,
   useId,
   useMemo,
   useRef,
   useState,
   type ClipboardEvent,
+  type CompositionEvent,
   type KeyboardEvent,
 } from 'react';
 import { DndContext, DragOverlay, type DragEndEvent } from '@dnd-kit/core';
@@ -34,6 +36,11 @@ import type {
   ProductOptionValueFormRow,
 } from '../../products-detail/components/options/product-options-model';
 import {
+  useReportWork,
+  type ReportWork,
+  type WorkState,
+} from '../../use-report-work';
+import {
   DRAG_INSTRUCTIONS,
   DRAG_MEASURING,
   DROP_ANIMATION,
@@ -54,29 +61,37 @@ import {
 } from '../model/option-copy';
 import {
   GROUP_LIMIT,
+  NO_OPTIONS,
   addGroup,
   addValues,
   findNewNames,
+  isNameTaken,
   isSortedByName,
+  moveBack,
   placeValue,
   removeGroup,
   removeValue,
   renameGroup,
   renameValue,
-  reorderValues,
   restoreGroup,
   restoreValue,
   sortValues,
   sortedValues,
+  undoSort,
   type Options,
+  type Refused,
 } from '../model/option-edits';
 import { bySortOrder, splitOptionInput } from '../model/option-values';
+import { CheckedInput } from './checked-input';
 import { LiftedValue, OptionValueChip, nameOfValue } from './option-value-chip';
 
 const COLLAPSE_ABOVE = 15;
 const COLLAPSED_COUNT = 8;
 const SORTABLE_FROM = 3;
 const TOLD_FROM = 3;
+const NAME_TAKEN = '이미 있는 이름이라 바꾸지 않았어요.';
+
+export const UNADDED_ID = 'editor-unadded-option';
 
 type ChangeOptions = (change: (options: Options) => Options) => void;
 
@@ -84,37 +99,58 @@ type Props = {
   groups: ProductOptionGroupFormRow[];
   readOnly: boolean;
   onChange: ChangeOptions;
+  onWorkChange?: ReportWork;
 };
 
-function tell(message: string, undo: () => void) {
-  toast(message, { action: { label: '되돌리기', onClick: undo } });
-}
-
-function removeWithUndo(
+function changeWithUndo(
   onChange: ChangeOptions,
   message: string,
-  remove: (options: Options) => Options,
-  restore: (current: Options, before: Options) => Options | null
+  change: (options: Options) => Options,
+  undo: (current: Options, before: Options, after: Options) => Options | Refused
 ) {
-  let before: Options | null = null;
+  let before = NO_OPTIONS;
+  let after = NO_OPTIONS;
 
   onChange((options) => {
     before = options;
+    after = change(options);
 
-    return remove(options);
+    return after;
   });
 
-  tell(message, () =>
-    onChange((current) => {
-      const restored = before && restore(current, before);
+  toast(message, {
+    action: {
+      label: '되돌리기',
+      onClick: () =>
+        onChange((current) => {
+          const undone = undo(current, before, after);
 
-      if (!restored) {
-        toast.error('그 사이 옵션이 바뀌어서 되돌리지 못했어요.');
-      }
+          if ('reason' in undone) {
+            toast.error(undone.reason);
 
-      return restored ?? current;
-    })
-  );
+            return current;
+          }
+
+          return undone;
+        }),
+    },
+  });
+}
+
+function rename(
+  onChange: ChangeOptions,
+  change: (options: Options) => Options,
+  isTaken: (options: Options) => boolean
+): string | null {
+  let refused = false;
+
+  onChange((options) => {
+    refused = isTaken(options);
+
+    return change(options);
+  });
+
+  return refused ? NAME_TAKEN : null;
 }
 
 function AddValues({
@@ -122,17 +158,33 @@ function AddValues({
   labelId,
   placeholder,
   onAdd,
+  onUnaddedChange,
 }: {
   group: ProductOptionGroupFormRow;
   labelId: string;
   placeholder: string;
   onAdd: (names: string[]) => void;
+  onUnaddedChange: (groupId: string, isUnadded: boolean) => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const enterWhileComposing = useRef(false);
+  const waiting = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [text, setText] = useState('');
+  const isUnadded = text.trim() !== '';
+  const { clientId: groupId } = group;
+
+  useEffect(() => () => clearTimeout(waiting.current), []);
+
+  useReportWork(
+    useCallback(
+      (work: WorkState) => onUnaddedChange(groupId, work !== 'settled'),
+      [groupId, onUnaddedChange]
+    ),
+    isUnadded ? 'unsaved' : 'settled'
+  );
 
   function add(value: string) {
+    clearTimeout(waiting.current);
     const names = splitOptionInput(value);
     setText('');
     inputRef.current?.focus();
@@ -178,16 +230,32 @@ function AddValues({
     add(event.currentTarget.value);
   }
 
-  function handleCompositionEnd() {
-    const shouldAdd = enterWhileComposing.current;
+  function handleCompositionStart() {
+    clearTimeout(waiting.current);
     enterWhileComposing.current = false;
+  }
 
-    setTimeout(() => {
+  function handleCompositionEnd(event: CompositionEvent<HTMLInputElement>) {
+    const composed = event.currentTarget.value;
+    const shouldAdd = enterWhileComposing.current && composed.trim() !== '';
+    enterWhileComposing.current = false;
+    clearTimeout(waiting.current);
+
+    if (!shouldAdd && !composed.includes(',')) {
+      return;
+    }
+
+    waiting.current = setTimeout(() => {
       const value = inputRef.current?.value ?? '';
 
-      if (shouldAdd && value.trim()) {
-        add(value);
-      } else if (value.includes(',')) {
+      if (!value.startsWith(composed)) {
+        return;
+      }
+
+      if (shouldAdd) {
+        add(composed);
+        setText(value.slice(composed.length));
+      } else {
         write(value, false);
       }
     });
@@ -207,6 +275,7 @@ function AddValues({
     <div className="col-span-full flex max-w-[340px] gap-1.5">
       <Input
         ref={inputRef}
+        id={isUnadded ? UNADDED_ID : undefined}
         value={text}
         placeholder={placeholder}
         aria-labelledby={labelId}
@@ -220,13 +289,14 @@ function AddValues({
           )
         }
         onKeyDown={handleKeyDown}
+        onCompositionStart={handleCompositionStart}
         onCompositionEnd={handleCompositionEnd}
         onPaste={handlePaste}
       />
       <Button
         type="button"
         className="h-10"
-        variant={text.trim() ? 'default' : 'outline'}
+        variant={isUnadded ? 'default' : 'outline'}
         onClick={() => add(text)}
       >
         추가
@@ -244,6 +314,7 @@ type GroupProps = {
   readOnly: boolean;
   onExpand: (groupId: string | null) => void;
   onChange: ChangeOptions;
+  onUnaddedChange: (groupId: string, isUnadded: boolean) => void;
 };
 
 const OptionGroup = memo(function OptionGroup({
@@ -255,6 +326,7 @@ const OptionGroup = memo(function OptionGroup({
   readOnly,
   onExpand,
   onChange,
+  onUnaddedChange,
 }: GroupProps) {
   const { clientId: groupId } = group;
   const nameId = useId();
@@ -285,17 +357,24 @@ const OptionGroup = memo(function OptionGroup({
     triggerFullyVisible: toggleVisible,
   });
 
-  const rename = useCallback(
+  const renameOne = useCallback(
     (valueId: string, displayName: string) =>
-      onChange((options) =>
-        renameValue(options, groupId, valueId, displayName)
+      rename(
+        onChange,
+        (options) => renameValue(options, groupId, valueId, displayName),
+        ({ groups }) =>
+          isNameTaken(
+            groups.find((item) => item.clientId === groupId)?.values ?? [],
+            valueId,
+            displayName
+          )
       ),
     [groupId, onChange]
   );
 
   const remove = useCallback(
     (value: ProductOptionValueFormRow) =>
-      removeWithUndo(
+      changeWithUndo(
         onChange,
         `${nameOfValue(value)} 옵션을 지웠어요.`,
         (options) => removeValue(options, groupId, value.clientId),
@@ -325,23 +404,23 @@ const OptionGroup = memo(function OptionGroup({
   }
 
   function sortByName() {
-    const before = values.map((value) => value.clientId);
-
     if (isSortedByName(values)) {
       toast('이미 이름순이에요.');
 
       return;
     }
 
-    onChange((options) => sortValues(options, groupId));
-    tell('이름순으로 정렬했어요.', () =>
-      onChange((options) => reorderValues(options, groupId, before))
+    changeWithUndo(
+      onChange,
+      '이름순으로 정렬했어요.',
+      (options) => sortValues(options, groupId),
+      (current, before, after) => undoSort(current, before, after, groupId)
     );
   }
 
   function removeWholeGroup() {
     setAsking(false);
-    removeWithUndo(
+    changeWithUndo(
       onChange,
       '옵션 종류를 지웠어요.',
       (options) => removeGroup(options, groupId),
@@ -355,7 +434,6 @@ const OptionGroup = memo(function OptionGroup({
   }
 
   function handleDragEnd({ active: dragged, collisions }: DragEndEvent) {
-    const from = ids.indexOf(`${dragged.id}`);
     const to = readDropIndex(ids, dragged.id, readDropTarget(collisions));
     stopDragging();
 
@@ -363,13 +441,16 @@ const OptionGroup = memo(function OptionGroup({
       return;
     }
 
-    const valueId = ids[from];
+    const valueId = `${dragged.id}`;
     const others = ids.filter((id) => id !== valueId);
     const place = to === 0 ? '맨 앞으로' : `${nameOf(others[to - 1])} 뒤로`;
 
-    onChange((options) => placeValue(options, groupId, valueId, to));
-    tell(`${withObject(nameOf(valueId))} ${place} 옮겼어요.`, () =>
-      onChange((options) => placeValue(options, groupId, valueId, from))
+    changeWithUndo(
+      onChange,
+      `${withObject(nameOf(valueId))} ${place} 옮겼어요.`,
+      (options) => placeValue(options, groupId, valueId, to),
+      (current, before, after) =>
+        moveBack(current, before, after, groupId, valueId)
     );
   }
 
@@ -385,16 +466,20 @@ const OptionGroup = memo(function OptionGroup({
     >
       <div className="flex flex-col gap-2">
         <Label htmlFor={nameId}>{title}</Label>
-        <Input
+        <CheckedInput
           id={nameId}
           value={group.displayName}
           readOnly={readOnly}
           placeholder={namePlaceholder}
           className="h-10"
-          onChange={(event) => {
-            const { value } = event.target;
-            onChange((options) => renameGroup(options, groupId, value));
-          }}
+          onWrite={(text) =>
+            rename(
+              onChange,
+              (options) => renameGroup(options, groupId, text),
+              ({ groups }) => isNameTaken(groups, groupId, text)
+            )
+          }
+          onRefused={(reason) => toast.error(reason)}
         />
       </div>
 
@@ -458,13 +543,16 @@ const OptionGroup = memo(function OptionGroup({
                   value={value}
                   dropSide={target?.id === value.clientId ? target.side : null}
                   readOnly={readOnly}
-                  onRename={rename}
+                  onRename={renameOne}
                   onRemove={remove}
                 />
               ))}
             </ul>
           </SortableContext>
-          <DragOverlay dropAnimation={isMotionReduced ? null : DROP_ANIMATION}>
+          <DragOverlay
+            dropAnimation={isMotionReduced ? null : DROP_ANIMATION}
+            transition={isMotionReduced ? 'none' : undefined}
+          >
             {active && <LiftedValue value={active} />}
           </DragOverlay>
         </DndContext>
@@ -489,6 +577,7 @@ const OptionGroup = memo(function OptionGroup({
             labelId={countId}
             placeholder={valuePlaceholder}
             onAdd={add}
+            onUnaddedChange={onUnaddedChange}
           />
         )}
       </div>
@@ -547,16 +636,27 @@ export const OptionGroups = memo(function OptionGroups({
   groups: unsortedGroups,
   readOnly,
   onChange,
+  onWorkChange,
 }: Props) {
+  const [unadded, setUnadded] = useState<string[]>([]);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const groups = [...unsortedGroups].sort(bySortOrder);
   const combination = describeCombination(groups);
+  const markUnadded = useCallback((groupId: string, isUnadded: boolean) => {
+    setUnadded((current) => {
+      const others = current.filter((id) => id !== groupId);
+
+      return isUnadded ? [...others, groupId] : others;
+    });
+  }, []);
   const names = namesOfGroups(groups);
   const nextExample = findExample([...names, ''], groups.length);
   const canAddGroup =
     !readOnly &&
     groups.length < GROUP_LIMIT &&
     groups.every((group) => group.values.length > 0);
+
+  useReportWork(onWorkChange, unadded.length > 0 ? 'unsaved' : 'settled');
 
   return (
     <div className="flex flex-col gap-3">
@@ -574,6 +674,7 @@ export const OptionGroups = memo(function OptionGroups({
             readOnly={readOnly}
             onExpand={setExpandedId}
             onChange={onChange}
+            onUnaddedChange={markUnadded}
           />
         );
       })}

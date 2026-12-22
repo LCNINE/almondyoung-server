@@ -5,11 +5,36 @@ import {
   type ProductOptionValueFormRow,
 } from '../../products-detail/components/options/product-options-model';
 import type { EditorDraft } from './editor-draft';
-import { bySortOrder, carryRows, moveValue } from './option-values';
+import {
+  bySortOrder,
+  carryRowState,
+  findConflict,
+  moveValue,
+} from './option-values';
 
 export const GROUP_LIMIT = 3;
 
-export type Options = Pick<EditorDraft, 'groups' | 'rows'>;
+export type Options = Pick<EditorDraft, 'groups' | 'rows' | 'gone'>;
+
+export const NO_OPTIONS: Options = { groups: [], rows: [], gone: new Map() };
+
+export const UNDO_REFUSALS = {
+  changed: '그 사이 옵션이 바뀌어서 되돌리지 못했어요.',
+  name: '같은 이름이 새로 생겨서 되돌리지 못했어요.',
+  limit: '옵션 종류가 이미 3개라서 되돌리지 못했어요.',
+  kinds: '그 사이 옵션 종류가 바뀌어서 되돌리지 못했어요.',
+  links: '그 사이 재고 연결을 바꿔서 되돌리지 못했어요.',
+  values: '옵션마다 다르던 값을 그 사이 하나로 고쳐서 되돌리지 못했어요.',
+  order: '그 사이 순서를 또 바꿔서 되돌리지 못했어요.',
+} as const;
+
+export type Refused = {
+  reason: (typeof UNDO_REFUSALS)[keyof typeof UNDO_REFUSALS];
+};
+
+function refuse(why: keyof typeof UNDO_REFUSALS): Refused {
+  return { reason: UNDO_REFUSALS[why] };
+}
 
 export function sortedValues(
   group: ProductOptionGroupFormRow
@@ -18,10 +43,25 @@ export function sortedValues(
 }
 
 function withGroups(
-  { rows }: Options,
+  { rows, gone }: Options,
   groups: ProductOptionGroupFormRow[]
 ): Options {
-  return { groups, rows: carryRows(rows, groups) };
+  return { groups, ...carryRowState({ rows, gone }, groups) };
+}
+
+export function isNameTaken(
+  items: { clientId: string; displayName: string }[],
+  clientId: string,
+  displayName: string
+): boolean {
+  const name = displayName.trim();
+
+  return (
+    name !== '' &&
+    items.some(
+      (item) => item.clientId !== clientId && item.displayName.trim() === name
+    )
+  );
 }
 
 function findGroup({ groups }: Options, groupId: string) {
@@ -58,7 +98,11 @@ export function renameGroup(
 ): Options {
   const group = findGroup(options, groupId);
 
-  return group ? replaceGroup(options, { ...group, displayName }) : options;
+  if (!group || isNameTaken(options.groups, groupId, displayName)) {
+    return options;
+  }
+
+  return replaceGroup(options, { ...group, displayName });
 }
 
 export function removeGroup(options: Options, groupId: string): Options {
@@ -108,7 +152,7 @@ export function renameValue(
 ): Options {
   const group = findGroup(options, groupId);
 
-  if (!group) {
+  if (!group || isNameTaken(group.values, valueId, displayName)) {
     return options;
   }
 
@@ -155,7 +199,7 @@ export function placeValue(
   return replaceGroup(options, moveValue(group, from, index));
 }
 
-export function reorderValues(
+function reorderValues(
   options: Options,
   groupId: string,
   valueIds: string[]
@@ -202,25 +246,96 @@ export function sortValues(options: Options, groupId: string): Options {
   );
 }
 
-function bringBackRows(
+function sortedIds(options: Options, groupId: string): string[] {
+  const group = findGroup(options, groupId);
+
+  return group ? sortedValues(group).map((value) => value.clientId) : [];
+}
+
+export function undoSort(
+  current: Options,
+  before: Options,
+  after: Options,
+  groupId: string
+): Options | Refused {
+  const now = sortedIds(current, groupId);
+  const then = sortedIds(after, groupId);
+  const shared = now.filter((id) => then.includes(id));
+  const expected = then.filter((id) => now.includes(id));
+
+  if (shared.length === 0) {
+    return refuse('changed');
+  }
+
+  if (shared.join() !== expected.join()) {
+    return refuse('order');
+  }
+
+  return reorderValues(current, groupId, sortedIds(before, groupId));
+}
+
+export function moveBack(
+  current: Options,
+  before: Options,
+  after: Options,
+  groupId: string,
+  valueId: string
+): Options | Refused {
+  const now = sortedIds(current, groupId);
+  const then = sortedIds(after, groupId);
+  const shared = now.filter((id) => then.includes(id));
+  const expected = then.filter((id) => now.includes(id));
+  const at = shared.indexOf(valueId);
+  const expectedAt = expected.indexOf(valueId);
+
+  if (at < 0) {
+    return refuse('changed');
+  }
+
+  const movedAgain =
+    shared[at - 1] !== expected[expectedAt - 1] &&
+    shared[at + 1] !== expected[expectedAt + 1];
+
+  if (movedAgain) {
+    return refuse('order');
+  }
+
+  const old = sortedIds(before, groupId);
+  const others = now.filter((id) => id !== valueId);
+  const neighbor = old
+    .slice(0, old.indexOf(valueId))
+    .reverse()
+    .find((id) => others.includes(id));
+
+  return placeValue(
+    current,
+    groupId,
+    valueId,
+    neighbor ? others.indexOf(neighbor) + 1 : 0
+  );
+}
+
+function usedKinds(groups: ProductOptionGroupFormRow[]): string {
+  return groups
+    .filter((group) => group.values.length > 0)
+    .map((group) => group.clientId)
+    .sort()
+    .join();
+}
+
+function bringBack(
   current: Options,
   before: Options,
   groups: ProductOptionGroupFormRow[]
-): Options {
+): Options | Refused {
+  if (usedKinds(groups) !== usedKinds(before.groups)) {
+    return refuse('kinds');
+  }
+
   const next = withGroups(current, groups);
-  const currentKeys = new Set(current.rows.map((row) => row.key));
-  const beforeByKey = new Map(before.rows.map((row) => [row.key, row]));
+  const conflict = findConflict(current, next.rows);
 
-  return {
-    ...next,
-    rows: next.rows.map((row) => {
-      const old = beforeByKey.get(row.key);
-
-      return old && !currentKeys.has(row.key)
-        ? { ...old, label: row.label }
-        : row;
-    }),
-  };
+  return conflict ? refuse(conflict) : next;
 }
 
 export function restoreValue(
@@ -228,23 +343,20 @@ export function restoreValue(
   before: Options,
   groupId: string,
   valueId: string
-): Options | null {
+): Options | Refused {
   const group = findGroup(current, groupId);
   const oldGroup = findGroup(before, groupId);
   const oldValues = oldGroup ? sortedValues(oldGroup) : [];
   const index = oldValues.findIndex((value) => value.clientId === valueId);
 
   if (!group || index < 0) {
-    return null;
+    return refuse('changed');
   }
 
   const old = oldValues[index];
-  const taken = group.values.some(
-    (value) => value.displayName.trim() === old.displayName.trim()
-  );
 
-  if (taken) {
-    return null;
+  if (isNameTaken(group.values, valueId, old.displayName)) {
+    return refuse('name');
   }
 
   const values = sortedValues(group);
@@ -254,7 +366,7 @@ export function restoreValue(
     values: values.map((value, order) => ({ ...value, sortOrder: order + 1 })),
   };
 
-  return bringBackRows(
+  return bringBack(
     current,
     before,
     current.groups.map((item) => (item.clientId === groupId ? restored : item))
@@ -265,22 +377,26 @@ export function restoreGroup(
   current: Options,
   before: Options,
   groupId: string
-): Options | null {
+): Options | Refused {
   const oldGroups = [...before.groups].sort(bySortOrder);
   const index = oldGroups.findIndex((group) => group.clientId === groupId);
 
-  if (
-    index < 0 ||
-    current.groups.length >= GROUP_LIMIT ||
-    findGroup(current, groupId)
-  ) {
-    return null;
+  if (index < 0 || findGroup(current, groupId)) {
+    return refuse('changed');
+  }
+
+  if (current.groups.length >= GROUP_LIMIT) {
+    return refuse('limit');
+  }
+
+  if (isNameTaken(current.groups, groupId, oldGroups[index].displayName)) {
+    return refuse('name');
   }
 
   const groups = [...current.groups].sort(bySortOrder);
   groups.splice(index, 0, oldGroups[index]);
 
-  return bringBackRows(
+  return bringBack(
     current,
     before,
     groups.map((group, order) => ({ ...group, sortOrder: order + 1 }))

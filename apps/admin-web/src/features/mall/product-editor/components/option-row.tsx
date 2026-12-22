@@ -10,10 +10,16 @@ import { TableCell, TableRow } from '@/components/ui/table';
 import { resolvePublicFileUrl } from '@/lib/utils/file-url';
 import { cn } from '@/lib/utils/ui';
 import type { EditorRow, SaleMode } from '../model/editor-row';
-import { MONEY_HINT, readMoney, type PriceField } from '../model/money';
+import {
+  canTypeMoney,
+  isUnfinishedMoney,
+  readPrice,
+  type PriceField,
+} from '../model/money';
 import { labelOfSaleMode } from '../model/sale-mode-labels';
 import type { PriceAccess, StockAccess } from '../model/table-access';
 import { CheckField } from './check-field';
+import { CheckedInput, Refusal } from './checked-input';
 import { SaleModeSelect } from './sale-mode-select';
 import { StockCell } from './stock-cell';
 
@@ -27,7 +33,7 @@ const PRICE_LABELS: Record<PriceField, string> = {
 export type RowActions = {
   edit: (key: string, change: Partial<EditorRow>) => void;
   changeSaleMode: (key: string, saleMode: SaleMode) => void;
-  paste: (key: string, field: PriceField, text: string) => boolean;
+  paste: (key: string, field: PriceField, text: string) => void;
   focusBelow: (key: string, field: PriceField) => void;
   select: (key: string, selected: boolean) => void;
   toggle: (key: string) => void;
@@ -50,75 +56,56 @@ export function cellId(field: PriceField | 'stock', key: string): string {
   return `editor-${field}-${key}`;
 }
 
-function Refusal({ children }: { children: string }) {
-  return (
-    <p role="alert" className="mt-1 text-xs whitespace-normal text-destructive">
-      {children}
-    </p>
-  );
-}
-
 function PriceInput({
   row,
   name,
   field,
   actions,
 }: Pick<Props, 'row' | 'actions'> & { name: string; field: PriceField }) {
-  const [text, setText] = useState<string | null>(null);
-  const [refused, setRefused] = useState(false);
   const value = row[field];
 
-  function write(next: string) {
-    const money = readMoney(next);
-    setRefused(!money.ok);
+  function write(text: string): string | null {
+    const price = readPrice(text);
 
-    if (money.ok) {
-      setText(next);
-      actions.edit(row.key, { [field]: money.value });
+    if (!price.ok) {
+      return price.reason;
     }
+
+    actions.edit(row.key, { [field]: price.value });
+
+    return null;
   }
 
   function handlePaste(event: ClipboardEvent<HTMLInputElement>) {
     const pasted = event.clipboardData.getData('text');
 
-    if (!/[\t\r\n]/.test(pasted.replace(/\r?\n$/, ''))) {
-      return;
-    }
-
-    event.preventDefault();
-
-    if (actions.paste(row.key, field, pasted)) {
-      setText(null);
-      setRefused(false);
+    if (/[\t\r\n]/.test(pasted.replace(/\r?\n$/, ''))) {
+      event.preventDefault();
+      actions.paste(row.key, field, pasted);
     }
   }
 
   return (
-    <>
-      <Input
-        id={cellId(field, row.key)}
-        value={text ?? value?.toLocaleString('ko-KR') ?? ''}
-        inputMode="numeric"
-        placeholder="원"
-        autoComplete="off"
-        aria-label={`${name} ${PRICE_LABELS[field]}`}
-        aria-invalid={refused}
-        className="bg-white text-right"
-        onChange={(event) => write(event.target.value)}
-        onBlur={() => {
-          setText(null);
-          setRefused(false);
-        }}
-        onPaste={handlePaste}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
-            event.preventDefault();
-            actions.focusBelow(row.key, field);
-          }
-        }}
-      />
-      {refused && <Refusal>{MONEY_HINT}</Refusal>}
-    </>
+    <CheckedInput
+      id={cellId(field, row.key)}
+      value={value?.toLocaleString('ko-KR') ?? ''}
+      typingValue={`${value ?? ''}`}
+      inputMode="numeric"
+      placeholder="원"
+      autoComplete="off"
+      aria-label={`${name} ${PRICE_LABELS[field]}`}
+      className="bg-white text-right"
+      canType={canTypeMoney}
+      isUnfinished={isUnfinishedMoney}
+      onWrite={write}
+      onPaste={handlePaste}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+          event.preventDefault();
+          actions.focusBelow(row.key, field);
+        }
+      }}
+    />
   );
 }
 
@@ -334,7 +321,10 @@ export const OptionRow = memo(function OptionRow({
 
   return (
     <>
-      <TableRow data-state={selected ? 'selected' : undefined}>
+      <TableRow
+        data-row={row.key}
+        data-state={selected ? 'selected' : undefined}
+      >
         <TableCell>
           <Checkbox
             aria-label={`${name} 선택`}

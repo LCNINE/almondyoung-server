@@ -26,6 +26,7 @@ import {
   restoreSaved,
   submitMatchings,
   submitVersion,
+  trackVariants,
   type EditorForm,
   type HeldInput,
   type LoadedEditor,
@@ -88,7 +89,7 @@ async function skipWhenDenied(run: Promise<void>): Promise<void> {
 
 export function createEditorSaver(input: EditorSaverInput): EditorSaver {
   const { masterId, api, loaded, getForm, updateForm, accessOf } = input;
-  let saved = createSavedState(loaded);
+  let saved = trackVariants(createSavedState(loaded), getForm());
   let waiting = false;
 
   function assertAccess(step: SaveStep) {
@@ -103,7 +104,10 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     const current = saved;
     updateForm((latest) => assignIds(latest, current));
 
-    return assignIds(form, current);
+    const next = assignIds(form, current);
+    saved = trackVariants(saved, next);
+
+    return next;
   }
 
   async function saveVersion(initial: EditorForm) {

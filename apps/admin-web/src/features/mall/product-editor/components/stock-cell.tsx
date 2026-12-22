@@ -37,6 +37,10 @@ export function StockCell({ row, access, countsStock }: Props) {
     );
   }
 
+  if (!sku && access === 'read') {
+    return <span className="text-gray-500">연결 안 됨</span>;
+  }
+
   if (!sku) {
     return (
       <span className="block rounded-md border border-dashed border-gray-400 px-2 py-1.5 text-gray-500">

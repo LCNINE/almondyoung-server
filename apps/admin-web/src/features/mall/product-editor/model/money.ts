@@ -1,12 +1,23 @@
 import { parseMoney } from '../../products-detail/components/general/basic-information-model';
 
-export const MONEY_HINT = '0 이상의 정수만 넣어 주세요.';
+export const PRICE_HINT = '1 이상의 정수만 넣어 주세요.';
+
+export const COMMA_HINT = '쉼표 자리가 맞지 않아요.';
+
+export const ZERO_HINT =
+  '0원은 넣을 수 없어요. 가격을 없애려면 표의 칸을 비워 주세요.';
+
+const MONEY_FORM = /^(?:\d+|\d{1,3}(?:,\d{3})+)$/;
+
+const UNFINISHED_MONEY = /^\d{1,3}(?:,\d{3})*,\d{0,2}$/;
 
 export type PriceField = 'price' | 'membershipPrice';
 
 export type PriceChange = Partial<Record<PriceField, number>>;
 
 type Money = { ok: true; value: number | null } | { ok: false };
+
+type Price = { ok: true; value: number | null } | { ok: false; reason: string };
 
 type PastedPrices =
   | { ok: true; lines: PriceChange[] }
@@ -31,9 +42,31 @@ export function readMoney(input: string): Money {
     return { ok: true, value: null };
   }
 
-  const value = /^\d[\d,]*$/.test(text) ? parseMoney(text) : null;
+  const value = MONEY_FORM.test(text) ? parseMoney(text) : null;
 
-  return value === null ? { ok: false } : { ok: true, value };
+  return value !== null && Number.isSafeInteger(value)
+    ? { ok: true, value }
+    : { ok: false };
+}
+
+export function canTypeMoney(input: string): boolean {
+  return /^(?:\d[\d,]*)?$/.test(input.trim());
+}
+
+export function isUnfinishedMoney(input: string): boolean {
+  return UNFINISHED_MONEY.test(input.trim());
+}
+
+export function readPrice(input: string): Price {
+  const money = readMoney(input);
+
+  if (!money.ok) {
+    const isGrouped = input.includes(',') && canTypeMoney(input);
+
+    return { ok: false, reason: isGrouped ? COMMA_HINT : PRICE_HINT };
+  }
+
+  return money.value === 0 ? { ok: false, reason: ZERO_HINT } : money;
 }
 
 export function readPastedPrices(
@@ -52,12 +85,12 @@ export function readPastedPrices(
     }
 
     for (const [index, cell] of cells.slice(0, fields.length).entries()) {
-      const money = readMoney(cell);
+      const money = readPrice(cell);
 
       if (!money.ok) {
         return {
           ok: false,
-          reason: `${cell.trim()} 때문에 아무것도 넣지 않았어요. ${MONEY_HINT}`,
+          reason: `${cell.trim()} 때문에 아무것도 넣지 않았어요. ${money.reason}`,
         };
       }
 

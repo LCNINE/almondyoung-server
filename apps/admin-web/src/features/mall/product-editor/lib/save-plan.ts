@@ -62,6 +62,7 @@ export type SavedState = {
   rules: PricingRulesResponseDto | null;
   matchings: ReadonlyMap<string, SavedMatching> | null;
   ids: ReadonlyMap<string, string>;
+  variantIdByKey: ReadonlyMap<string, string>;
   versionInDoubt: boolean;
   submittedGroups: ProductOptionGroupFormRow[] | null;
   rulesInDoubt: boolean;
@@ -163,6 +164,7 @@ export function createSavedState(loaded: LoadedEditor): SavedState {
     rules: loaded.rules,
     matchings,
     ids: new Map(),
+    variantIdByKey: new Map(),
     versionInDoubt: false,
     submittedGroups: null,
     rulesInDoubt: false,
@@ -310,6 +312,27 @@ function carryPolicies(
   }
 
   return { ...saved, matchings, matchingsToSend };
+}
+
+export function trackVariants(saved: SavedState, form: EditorForm): SavedState {
+  const variantIdByKey = new Map(saved.variantIdByKey);
+  const replaced = new Map<string, string>();
+
+  for (const { key, variantId } of form.rows) {
+    const oldId = variantIdByKey.get(key);
+
+    if (!variantId) {
+      continue;
+    }
+
+    if (oldId && oldId !== variantId && !saved.matchings?.has(variantId)) {
+      replaced.set(oldId, variantId);
+    }
+
+    variantIdByKey.set(key, variantId);
+  }
+
+  return { ...carryPolicies(saved, replaced), variantIdByKey };
 }
 
 function findReplacedIds(

@@ -5,13 +5,18 @@ import {
   cleanup,
   fireEvent,
   render,
+  renderHook,
   screen,
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useCallback, useState } from 'react';
 import { toast } from 'sonner';
+import { useDragSensors } from '../lib/drag-motion';
+import { undoToast } from '../lib/undo-toast.fixture';
 import {
+  NO_OPTIONS,
+  UNDO_REFUSALS,
   addGroup,
   addValues,
   sortedValues,
@@ -73,6 +78,10 @@ beforeAll(() => {
       return rect(chips.indexOf(chip) * CHIP, 0, CHIP - 8, 40);
     }
 
+    if (this instanceof HTMLUListElement) {
+      return rect(0, 0, this.children.length * CHIP, 40);
+    }
+
     return this.hasAttribute('data-clip')
       ? rect(0, 0, clipWidth, 500)
       : rect(0, 0, 0, 0);
@@ -87,18 +96,11 @@ beforeEach(() => {
 afterEach(cleanup);
 
 function optionsOf(...groups: string[][]): Options {
-  return groups.reduce<Options>(
-    (options, names) => {
-      const next = addGroup(options);
+  return groups.reduce<Options>((options, names) => {
+    const next = addGroup(options);
 
-      return addValues(
-        next,
-        next.groups[next.groups.length - 1].clientId,
-        names
-      );
-    },
-    { groups: [], rows: [] }
-  );
+    return addValues(next, next.groups[next.groups.length - 1].clientId, names);
+  }, NO_OPTIONS);
 }
 
 function Harness({
@@ -137,20 +139,6 @@ function names(index = 0) {
   return sortedValues(current.groups[index]).map((value) => value.displayName);
 }
 
-function isAction(value: unknown): value is { onClick: () => void } {
-  return typeof value === 'object' && value !== null && 'onClick' in value;
-}
-
-function undo() {
-  const action = jest.mocked(toast).mock.lastCall?.[1]?.action;
-
-  if (!isAction(action)) {
-    throw new Error('undo action is missing');
-  }
-
-  act(() => action.onClick());
-}
-
 function addField() {
   return screen.getByPlaceholderText(/값 쓰기/);
 }
@@ -173,6 +161,50 @@ describe('옵션 값 넣기', () => {
     });
 
     expect(names()).toEqual(['핑크']);
+    expect(changed).toHaveBeenCalledTimes(1);
+  });
+
+  it('조합이 끝나고 Enter 로 넣은 뒤 바로 쓴 다음 값은 남는다', async () => {
+    mount(optionsOf([]));
+    fireEvent.compositionStart(addField());
+    fireEvent.change(addField(), { target: { value: '핑크' } });
+    fireEvent.keyDown(addField(), { key: 'Enter', isComposing: true });
+    fireEvent.compositionEnd(addField());
+    fireEvent.keyDown(addField(), { key: 'Enter' });
+    fireEvent.change(addField(), { target: { value: '블' } });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+
+    expect(names()).toEqual(['핑크']);
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(addField()).toHaveProperty('value', '블');
+  });
+
+  it('조합이 끝난 값만 넣고, 새 조합이 시작되면 넣지 않는다', async () => {
+    mount(optionsOf([]));
+    fireEvent.change(addField(), { target: { value: '핑크' } });
+    fireEvent.keyDown(addField(), { key: 'Enter', isComposing: true });
+    fireEvent.compositionEnd(addField());
+    fireEvent.change(addField(), { target: { value: '핑크b' } });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+
+    expect(names()).toEqual(['핑크']);
+    expect(addField()).toHaveProperty('value', 'b');
+
+    fireEvent.change(addField(), { target: { value: '블랙' } });
+    fireEvent.keyDown(addField(), { key: 'Enter', isComposing: true });
+    fireEvent.compositionEnd(addField());
+    fireEvent.compositionStart(addField());
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+
+    expect(names()).toEqual(['핑크']);
+    expect(addField()).toHaveProperty('value', '블랙');
+    expect(changed).toHaveBeenCalledTimes(1);
   });
 
   it('조합이 끝난 뒤 Enter 가 다시 오지 않아도 넣는다', async () => {
@@ -218,6 +250,57 @@ describe('옵션 값 넣기', () => {
   });
 });
 
+describe('이미 있는 이름', () => {
+  it('값의 이름을 바꾸지 않고 원래 이름을 남긴다', () => {
+    mount(optionsOf(['레드', '블루']));
+    const input = screen.getByLabelText('옵션 이름 블루');
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: '레' } });
+    fireEvent.change(input, { target: { value: '레드' } });
+
+    expect(input).toHaveProperty('value', '레드');
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(names()).toEqual(['레드', '레']);
+
+    fireEvent.blur(input);
+
+    expect(names()).toEqual(['레드', '블루']);
+    expect(input).toHaveProperty('value', '블루');
+    expect(toast.error).toHaveBeenCalledWith(
+      '이미 있는 이름이라 바꾸지 않았어요.'
+    );
+  });
+
+  it('이미 있는 이름을 지나가며 써도 새 이름이면 바뀐다', () => {
+    mount(optionsOf(['레드', '블루']));
+    const input = screen.getByLabelText('옵션 이름 블루');
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: '레드' } });
+    fireEvent.change(input, { target: { value: '레드2' } });
+    fireEvent.blur(input);
+
+    expect(names()).toEqual(['레드', '레드2']);
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('종류의 이름도 같다', () => {
+    mount(optionsOf(['가'], ['나']));
+    fireEvent.change(screen.getByLabelText('옵션 종류 1'), {
+      target: { value: '색상' },
+    });
+    const input = screen.getByLabelText('옵션 종류 2');
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: '색상' } });
+    fireEvent.blur(input);
+
+    expect(current.groups.map((group) => group.displayName)).toEqual([
+      '색상',
+      '',
+    ]);
+    expect(toast.error).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('옵션 종류', () => {
   it('값이 있으면 지우기 전에 묻고, 취소하면 그대로다', () => {
     mount(optionsOf(['핑크', '블랙']));
@@ -237,7 +320,7 @@ describe('옵션 종류', () => {
 
     expect(current.groups).toHaveLength(0);
 
-    undo();
+    undoToast();
 
     expect(names()).toEqual(['핑크', '블랙']);
   });
@@ -350,7 +433,7 @@ describe('순서 바꾸기', () => {
       '001을 007 뒤로 옮겼어요.'
     );
 
-    undo();
+    undoToast();
 
     expect(names()).toEqual(NUMBERS);
   });
@@ -373,6 +456,18 @@ describe('순서 바꾸기', () => {
 
     expect(names()).toEqual(NUMBERS);
     expect(changed).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['칸 사이에 놓으면 옮긴다', 695, 20, true],
+    ['아래쪽 가까이라도 바깥이면 그대로다', 670, 55, false],
+    ['오른쪽 가까이라도 바깥이면 그대로다', 810, 20, false],
+  ])('%s', async (_, x, y, moves) => {
+    mount(optionsOf(NUMBERS));
+    await drag(0, x, y);
+    await drop(x, y);
+
+    expect(changed).toHaveBeenCalledTimes(moves ? 1 : 0);
   });
 
   it('스크롤에 가려진 자리에 놓으면 그대로다', async () => {
@@ -401,7 +496,7 @@ describe('순서 바꾸기', () => {
 
     expect(names()).toEqual(NUMBERS);
 
-    screen.getByLabelText('옵션 이름 001').focus();
+    act(() => screen.getByLabelText('옵션 이름 001').focus());
     await drag(0, 6 * CHIP + 70);
     await drop(6 * CHIP + 70);
 
@@ -428,6 +523,33 @@ describe('순서 바꾸기', () => {
     expect(changed).toHaveBeenCalledTimes(1);
   });
 
+  it.each([true, false])(
+    '움직임 줄이기가 %s 이면 떠 있는 값과 스크롤도 그에 맞춘다',
+    async (reduced) => {
+      Object.defineProperty(window, 'matchMedia', {
+        configurable: true,
+        value: () => ({ matches: reduced }),
+      });
+      const { result } = renderHook(() => useDragSensors());
+
+      expect(
+        result.current.flatMap(({ options }) => Object.entries(options))
+      ).toContainEqual(['scrollBehavior', reduced ? 'auto' : 'smooth']);
+
+      mount(optionsOf(NUMBERS));
+      screen.getByLabelText('001 순서 바꾸기').focus();
+      await press('Space');
+      const lifted = document.querySelector('.cursor-grabbing');
+
+      expect(lifted?.parentElement?.style.transition).toBe(
+        reduced ? 'none' : 'transform 250ms ease'
+      );
+
+      await press('Escape');
+      Reflect.deleteProperty(window, 'matchMedia');
+    }
+  );
+
   it('키보드로 옮기다 Esc 를 누르면 원래 순서다', async () => {
     mount(optionsOf(NUMBERS));
     screen.getByLabelText('002 순서 바꾸기').focus();
@@ -445,9 +567,25 @@ describe('순서 바꾸기', () => {
 
     expect(names()).toEqual(['1호', '2호', '10호']);
 
-    undo();
+    undoToast();
 
     expect(names()).toEqual(['10호', '2호', '1호']);
+  });
+
+  it('정렬한 뒤 순서를 또 바꿨으면 되돌리지 않고 이유를 알려 준다', async () => {
+    mount(optionsOf(['다', '가', '나']));
+    fireEvent.click(screen.getByText('이름순으로 정렬'));
+    screen.getByLabelText('가 순서 바꾸기').focus();
+    await press('Space');
+    await press('ArrowRight');
+    await press('Space');
+
+    expect(names()).toEqual(['나', '가', '다']);
+
+    undoToast(0);
+
+    expect(names()).toEqual(['나', '가', '다']);
+    expect(toast.error).toHaveBeenCalledWith(UNDO_REFUSALS.order);
   });
 
   it('값이 둘이면 정렬 버튼이 없다', () => {

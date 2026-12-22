@@ -46,7 +46,7 @@ import {
   DISCOUNT_ID,
   MoreSettings,
 } from '../components/more-settings';
-import { OptionGroups } from '../components/option-groups';
+import { OptionGroups, UNADDED_ID } from '../components/option-groups';
 import {
   OptionTable,
   type OptionTableHandle,
@@ -55,6 +55,7 @@ import { ProductPhotos } from '../components/product-photos';
 import { RemainingList } from '../components/remaining-list';
 import { ShippingSection } from '../components/shipping-section';
 import { StartDialog } from '../components/start-dialog';
+import { scrollBehavior } from '../lib/drag-motion';
 import type { LoadedEditor } from '../lib/save-plan';
 import { useEditorDraft } from '../lib/use-editor-draft';
 import { useEditorSave } from '../lib/use-editor-save';
@@ -73,6 +74,7 @@ const FIELD_IDS: Record<RemainingKey | WorkKey, string> = {
   name: 'editor-name',
   category: 'editor-category',
   photos: 'editor-photos',
+  options: UNADDED_ID,
   price: 'editor-options',
   stock: 'editor-options',
   description: 'editor-description',
@@ -93,7 +95,7 @@ function goToField(key: RemainingKey | WorkKey) {
     fold = fold.parentElement?.closest('details');
   }
 
-  field?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  field?.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
   field?.focus({ preventScroll: true });
 }
 
@@ -171,9 +173,9 @@ export function ProductEditor({
   const editOptions = useCallback(
     (change: (options: Options) => Options) =>
       edit((current) => {
-        const { groups, rows } = change(current);
+        const { groups, rows, gone } = change(current);
 
-        return { ...current, groups, rows };
+        return { ...current, groups, rows, gone };
       }),
     [edit]
   );
@@ -343,6 +345,7 @@ export function ProductEditor({
                   groups={draft.groups}
                   readOnly={readOnly}
                   onChange={editOptions}
+                  onWorkChange={reporters.options}
                 />
                 <OptionTable
                   ref={tableRef}

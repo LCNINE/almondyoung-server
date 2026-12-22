@@ -13,7 +13,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import type { SaleMode } from '../model/editor-row';
-import { MONEY_HINT, readMoney } from '../model/money';
+import { readPrice } from '../model/money';
 import type { FillValues } from '../model/row-edits';
 import type { PriceAccess, StockAccess } from '../model/table-access';
 import { SaleModeSelect } from './sale-mode-select';
@@ -77,11 +77,17 @@ function FillForm({
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
     event.stopPropagation();
-    const base = readMoney(price);
-    const membership = readMoney(membershipPrice);
+    const base = readPrice(price);
+    const membership = readPrice(membershipPrice);
 
-    if (!base.ok || !membership.ok) {
-      setError(MONEY_HINT);
+    if (!base.ok) {
+      setError(base.reason);
+
+      return;
+    }
+
+    if (!membership.ok) {
+      setError(membership.reason);
 
       return;
     }

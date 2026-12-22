@@ -3,14 +3,26 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import type { ReportWork, WorkState } from '../../use-report-work';
 
-export type WorkKey = 'photos' | 'description' | 'discount' | 'addons';
+export type WorkKey =
+  | 'photos'
+  | 'options'
+  | 'description'
+  | 'discount'
+  | 'addons';
 
 export type UnsettledWork = { key: WorkKey; work: WorkState };
 
-const KEYS: WorkKey[] = ['photos', 'description', 'discount', 'addons'];
+const KEYS: WorkKey[] = [
+  'photos',
+  'options',
+  'description',
+  'discount',
+  'addons',
+];
 
 const SETTLED: Record<WorkKey, WorkState> = {
   photos: 'settled',
+  options: 'settled',
   description: 'settled',
   discount: 'settled',
   addons: 'settled',
@@ -36,6 +48,7 @@ export function useUnsavedWork() {
 
     return {
       photos: reporterOf('photos'),
+      options: reporterOf('options'),
       description: reporterOf('description'),
       discount: reporterOf('discount'),
       addons: reporterOf('addons'),

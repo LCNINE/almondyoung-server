@@ -298,6 +298,28 @@ describe('공급가', () => {
     expect(screen.getByDisplayValue('12,500')).toBeTruthy();
   });
 
+  it('쉼표를 쓰는 도중에는 기다리고, 틀린 채로 나가면 처음 값으로 돌아간다', () => {
+    const input = screen.getByLabelText('공급가');
+    paste('700');
+    fireEvent.focus(input);
+    paste('1,8');
+
+    expect(input).toHaveProperty('value', '1,8');
+    expect(screen.queryByText('0 이상의 숫자만 넣어 주세요.')).toBeNull();
+
+    fireEvent.blur(input);
+
+    expect(input).toHaveProperty('value', '700');
+    expect(screen.getByText('0 이상의 숫자만 넣어 주세요.')).toBeTruthy();
+  });
+
+  it('0원은 받는다', () => {
+    paste('0');
+
+    expect(screen.getByLabelText('공급가')).toHaveProperty('value', '0');
+    expect(screen.queryByText('0 이상의 숫자만 넣어 주세요.')).toBeNull();
+  });
+
   it.each(['12.50', '-100', '1e3', '만원', ','])(
     '%s 는 다른 금액으로 바꾸지 않고 받지 않는다',
     (value) => {

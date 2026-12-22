@@ -55,6 +55,16 @@ export function prefersReducedMotion(): boolean {
   );
 }
 
+export function scrollBehavior(): 'auto' | 'smooth' {
+  return typeof window === 'undefined' || prefersReducedMotion()
+    ? 'auto'
+    : 'smooth';
+}
+
+function isInParent(point: Point, node: HTMLElement | null): boolean {
+  return containsPoint(node?.parentElement?.getBoundingClientRect(), point);
+}
+
 function isVisibleAt(point: Point, node: HTMLElement | null): boolean {
   const viewport = {
     left: 0,
@@ -123,7 +133,11 @@ export const detectNearest: CollisionDetection = (args) => {
     .filter(({ distance }) => distance < NEAR_PX)
     .sort((a, b) => a.distance - b.distance);
 
-  if (!nearest || !isVisibleAt(point, nearest.node.current)) {
+  if (
+    !nearest ||
+    !isInParent(point, nearest.node.current) ||
+    !isVisibleAt(point, nearest.node.current)
+  ) {
     return [];
   }
 
@@ -195,7 +209,10 @@ export function useDragSensors() {
     useSensor(PointerSensor, {
       activationConstraint: { distance: DRAG_DISTANCE },
     }),
-    useSensor(KeyboardSensor, { coordinateGetter: stepThroughItems })
+    useSensor(KeyboardSensor, {
+      coordinateGetter: stepThroughItems,
+      scrollBehavior: scrollBehavior(),
+    })
   );
 }
 
