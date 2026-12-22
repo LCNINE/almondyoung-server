@@ -11,6 +11,7 @@ import { isCustomError } from '@/lib/api/customError';
 import {
   labelQueueClient,
   type LabelQueueAddItem,
+  type LabelQueueExpectedLine,
   type LabelQueueSort,
 } from '@/lib/api/domains/inventory/label-queue.client';
 import { inventoryQueryKeys } from '@/lib/services/inventory/query-keys';
@@ -86,6 +87,7 @@ const REJECTED_CONFLICT_CODES = [
   'INBOUND_ORIGIN_STOCK_INCONSISTENT',
   'INBOUND_PUTAWAY_DESTINATION_INVALID',
   'STOCK_QUANTITY_CHANGED',
+  'LABEL_QUEUE_CHANGED',
 ];
 
 const errorCode = (response: unknown): string | undefined => {
@@ -95,6 +97,11 @@ const errorCode = (response: unknown): string | undefined => {
 
   return typeof code === 'string' ? code : undefined;
 };
+
+export const queueChanged = (error: unknown) =>
+  isCustomError(error) &&
+  error.statusCode === 409 &&
+  errorCode(error.response) === 'LABEL_QUEUE_CHANGED';
 
 export function rejectedForSure(error: unknown): boolean {
   if (!isCustomError(error)) return false;
@@ -116,17 +123,23 @@ export function rejectedForSure(error: unknown): boolean {
 export interface ReceiveInput {
   ids: string[];
   warehouseId: string;
+  expected?: LabelQueueExpectedLine[];
 }
 
 export const normalizeReceiveInput = (input: ReceiveInput): ReceiveInput => ({
   ids: [...new Set(input.ids.map((id) => id.toLowerCase()))].sort(),
   warehouseId: input.warehouseId.toLowerCase(),
+  ...(input.expected && {
+    expected: input.expected
+      .map((line) => ({ id: line.id.toLowerCase(), copies: line.copies }))
+      .sort((a, b) => a.id.localeCompare(b.id)),
+  }),
 });
 
 const receiveSignature = (input: ReceiveInput) => {
   const normal = normalizeReceiveInput(input);
 
-  return JSON.stringify([normal.warehouseId, normal.ids]);
+  return JSON.stringify([normal.warehouseId, normal.ids, normal.expected]);
 };
 
 export const useReceiveQueue = () => {

@@ -28,6 +28,7 @@ export type StockRowActions = {
   io?: (group: StockSummaryGroupDto, mode: 'in' | 'out') => void;
   link?: (group: StockSummaryGroupDto) => void;
   edit?: (group: StockSummaryGroupDto, sku: StockSummaryGroupSkuDto) => void;
+  queue?: (group: StockSummaryGroupDto) => void;
 };
 
 export type StockRowsProps = {
@@ -85,7 +86,7 @@ export function GroupRows({
   denied,
 }: StockRowsProps & { group: StockSummaryGroupDto }) {
   const span = group.skus.length;
-  const { io, link, edit } = actions;
+  const { io, link, edit, queue } = actions;
 
   return (
     <tbody className="group/box">
@@ -251,6 +252,17 @@ export function GroupRows({
                       onClick={() => link(group)}
                     >
                       재고연동
+                    </button>
+                  )}
+                  {queue && (
+                    <button
+                      type="button"
+                      className={cn(LIST_MINI, 'col-span-3')}
+                      aria-label={`${group.groupName} 인쇄대기에 추가`}
+                      disabled={locked || denied?.queue}
+                      onClick={() => queue(group)}
+                    >
+                      인쇄대기에 추가
                     </button>
                   )}
                 </div>

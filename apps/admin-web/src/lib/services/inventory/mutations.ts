@@ -133,11 +133,14 @@ export const useAdjustStock = ({ networkMode, refreshStocks }: StockWriteOptions
 };
 useAdjustStock.permission = ['inventory.stock.adjust'] as const satisfies PermissionRequirement;
 
-export const useCancelStockEvent = () => {
+export const useCancelStockEvent = ({ networkMode, refreshStocks }: StockWriteOptions = {}) => {
   const queryClient = useQueryClient();
   return useMutation({
+    ...(networkMode && { networkMode }),
     mutationFn: (eventId: string) => stocksClient.cancelStockEvent(eventId),
     onSuccess: () => {
+      if (refreshStocks === false) return;
+
       queryClient.invalidateQueries({ queryKey: inventoryQueryKeys.stocks });
       queryClient.invalidateQueries({ queryKey: ['stocks', 'summary'] });
       queryClient.invalidateQueries({ queryKey: ['stocks', 'history'] });

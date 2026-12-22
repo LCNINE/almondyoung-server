@@ -34,6 +34,7 @@ export async function runEach<T>(
   return result;
 }
 
-export const doneText = (result: BatchResult) => `${result.done}개 완료`;
+export const doneText = (result: BatchResult, unit = '개') =>
+  `${result.done}${unit} 완료`;
 
 export const noteText = ({ name, reason }: BatchNote) => `${name} · ${reason}`;
