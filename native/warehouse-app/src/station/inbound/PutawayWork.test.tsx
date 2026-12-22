@@ -252,6 +252,7 @@ const ready = async () => {
       'false'
     )
   );
+  await act(async () => {});
 };
 
 describe('PutawayWork', () => {
