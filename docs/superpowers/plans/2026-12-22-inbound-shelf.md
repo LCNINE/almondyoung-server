@@ -29,7 +29,13 @@
 11. 입력 오류는 표 위 빨간 글 대신 경고 알림 + 해당 칸 빨간 테두리 + 그 칸으로 포커스. 테두리는 고칠 때까지 남는다.
     - `입고수량을 넣어 주세요`(모든 수량 칸), `<옵션>을 넣을 선반을 골라 주세요`, `없는 위치예요 <코드> · 위치 칸에서 고르거나 새로 만들어 주세요` / 권한이 없으면 `없는 위치예요 <코드> · 관리자에게 요청해 주세요`(그 옵션의 위치 칸).
     - 서버 실패 문구는 지금처럼 화면에 남긴다(2.6초 뒤 사라지면 결과를 못 본다).
-12. 출고 창과 **바코드입고 탭은 이번 범위가 아니다** — 동작·요청 본문이 지금 그대로여야 한다.
+12. 바코드입고 탭도 선반까지 넣는다.
+    - 찍은 상품의 정해진 선반이 등록된 선반이면 바로 그 선반에 입고하고 `화이트 1개 → Z-02-09` 를 알린다. 바코드 칸은 비우고 포커스를 유지해 연달아 찍을 수 있다.
+    - 정해진 선반이 없으면 입고하지 않고, 바코드 칸 아래에 `<상품> <수량>개를 넣을 선반을 찍거나 골라 주세요` 와 위치 칸(1~6 과 같은 콤보박스)을 띄우고 포커스를 옮긴다. 선반을 고르면 바로 입고하고 그 선반을 기억한 뒤 바코드 칸으로 돌아간다. `취소` 로 그만둘 수 있다.
+    - 선반을 기다리는 동안 상품 바코드를 찍으면 위치 칸에 들어가 없는 선반으로 안내될 뿐 입고되지 않는다.
+    - 저장에 실패하면 고른 상품·수량·선반을 남겨 같은 요청으로 다시 보낼 수 있다.
+13. 정해진 선반 글자가 등록된 선반이 아니면 정해진 선반이 없는 것으로 본다(개별입고는 그 글자를 칸에 보여 주되 저장 때 `없는 위치예요`, 새로 고른 선반은 기억한다).
+14. 출고 창은 이번 범위가 아니다 — 화면과 요청 본문이 지금 그대로여야 한다.
 
 ## Global Constraints
 
@@ -65,6 +71,7 @@
 - 회차 헤더 `locationId`·작업 로그 `toLocationId`: 모든 줄이 같은 자리면 그 자리, 섞이면 null.
 - `simpleInbound` 는 `rememberAsUsual === true && locationId` 인 줄에 `rememberUsualShelf(tx, skuId, locationId, warehouseId)` 를 같은 트랜잭션에서 부른다. `simple-fullscan` 도 같은 DTO 를 쓰므로 선반을 똑같이 따른다(조용히 버리지 않는다).
 - by-group 응답 `skus[].usualShelfCode: string | null` — `skus.primaryLocationId` 가 그 창고의 사용 중인 일반 로케이션이면 그 코드, 아니면 `skuShelfPositions.positionCode`, 둘 다 없으면 null. `shelfPosition` 은 바꾸지 않는다.
+- `GET /inventory/stocks/sku/:skuId/warehouse/:warehouseId` 응답에 `usualShelfCode: string | null` 추가(by-group 과 같은 규칙, 그 창고에 재고 기록이 없는 새 상품도 내려준다). 기존 필드는 그대로.
 - `POST /locations/warehouses/:warehouseId/shelves` `{ code }` → `{ id, code }`, `@RequirePermission('inventory.master.write')`. `readShelfCode(normalizePositionCode(code))` 가 `exact`·`fixed(zero-pad)` 일 때만 받는다(그 밖은 `BadRequestError('선반 번호는 A-01-02처럼 적어 주세요')`). 열이 없으면 `BadRequestError('Q열이 없어요. 번호를 다시 확인해 주세요')`. 랙이 없으면 그 칸 하나만 가진 랙을 만든다. 같은 코드의 사용 중인 일반 로케이션이 이미 있으면 그것을 돌려주고, 중지·시스템이면 `ConflictError('쓰지 않는 선반이에요. 로케이션 관리에서 확인해 주세요')`. 동시 생성은 `onConflictDoNothing` 뒤 다시 읽는다.
 - `GET /inventory/work-context` 의 `permissions.createShelf: boolean` (`inventory.master.write`).
 
@@ -83,12 +90,12 @@
 **Consumes:** Task 1 의 API 전부. 기존 `useLocationSearch(warehouseId, term, 'putaway-destination')`, `findShelfByCode`, `useWorkPermissions`, `GET /inventory/stocks/sku/:skuId/warehouse/:warehouseId`, `GET /locations/warehouses/:id/columns`·`/racks?columnName=`.
 
 **Produces:**
-- `parseShelfCode(text: string): string | null` — `z0211`·`z-2-11`·`Z-02-11` → `Z-02-11`, `cc0401` → `CC-04-01`, 세 자리 칸 `a-01-105` → `A-01-105`, 못 읽으면 null.
+- `parseShelfCode(text: string): string | null` — `z0211`·`z-2-11`·`Z-02-11` → `Z-02-11`, `cc0401` → `CC-04-01`, 세 자리 칸 `a-01-105` → `A-01-105`, 못 읽으면 null. 랙·칸 0 과 0 을 덧붙인 세 자리 칸(`Z-01-005`)도 null(서버와 같다).
 - `<ShelfField sku warehouseId value={Shelf | null} text invalid canCreate onText onPick(shelf, created) onDone />`, `type Shelf = { id: string; code: string }`. `role="combobox"` + `listbox`/`option`, `aria-activedescendant`, `aria-invalid`.
 
 - [ ] Step 1: `parseShelfCode` 실패 스펙 → 구현.
 - [ ] Step 2: `ShelfField` 스펙 — Spec 1~7 각각, Enter 만으로 생성 요청이 나가지 않음, 검색 중 Enter 는 정확 일치 조회 뒤 고름, Esc 가 창을 닫지 않음.
-- [ ] Step 3: `IoDialog` 스펙 — 요청 본문 `items: [{ skuId, quantity, locationId, rememberAsUsual?, memo? }]`(정해진 선반이 없거나 고른 선반이 정해진 선반일 때만 `rememberAsUsual: true`), Spec 9·10·11, 정해진 선반 코드는 저장 때 id 로 바꿈, 바코드입고 탭과 출고 창의 본문·화면이 그대로.
+- [ ] Step 3: `IoDialog` 스펙 — 요청 본문 `items: [{ skuId, quantity, locationId, rememberAsUsual?, memo? }]`(정해진 선반이 없거나 고른 선반이 정해진 선반이거나 정해진 글자가 등록된 선반이 아닐 때만 `rememberAsUsual: true`), Spec 9·10·11, 정해진 선반 코드는 저장 때 id 로 바꿈, 출고 창의 본문·화면이 그대로. 바코드입고는 Spec 12 각 줄.
 - [ ] Step 4: 구현. 하이픈 없이 적은 말은 `parseShelfCode` 로 바꾸거나 열·랙까지만 끊어(`z02` → `Z-02`) 검색한다. 모양은 시안: 목록 너비 290px, 둥근 10px, 줄 높이 38px, 빨간 테두리 `#d70015`.
 - [ ] Step 5: `npx vitest run --maxWorkers=2 <바꾼 스펙>`, `npx tsc -b` 통과. 커밋.
 
