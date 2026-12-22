@@ -20,6 +20,16 @@ import { orders } from '@/lib/api/domains';
 import { Can, CanOpen } from '@/components/auth/can';
 import { Button } from '@/components/ui/button';
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import {
   SALES_CHANNEL_SITE_OPTIONS,
   siteLabel,
   type SalesChannelSite,
@@ -50,6 +60,7 @@ import {
   type OrderWorkStatus,
 } from './order-work-status';
 import { csLineTarget } from './cs-line-target';
+import { CsLineRecords } from './cs-line-records';
 import { salesOrderStatusLabel } from './order-status-label';
 import { shownChannelOrderNo } from '@/lib/utils/order-no';
 import { csOrderDateRange, type CsDatePreset } from './cs-date-presets';
@@ -1051,9 +1062,27 @@ export default function CsOrderLookup({
     orderId: string;
     action: OrderWorkAction;
   } | null>(null);
+  const [lineSelection, setLineSelection] = useState<{
+    orderId: string;
+    lineId: string | null;
+    unmatched?: boolean;
+  } | null>(null);
+  const initializedLineOrder = useRef<string | null>(null);
+  const [lineSwitch, setLineSwitch] = useState<{
+    lineId: string;
+    action?: 'cancel' | 'line_composition' | 'record';
+    opener?: HTMLButtonElement;
+  } | null>(null);
+  const [lineMessage, setLineMessage] = useState<{
+    lineId: string;
+    text: string;
+  } | null>(null);
+  const [rowMenu, setRowMenu] = useState<string | null>(null);
+  const [recordsLine, setRecordsLine] = useState<string | null>(null);
   const workOpener = useRef<{
     orderId: string;
     button: HTMLButtonElement;
+    fromLine?: boolean;
   } | null>(null);
   const [workStatus, setWorkStatus] = useState<
     Record<string, Partial<Record<OrderWorkAction, OrderWorkStatus>>>
@@ -1249,13 +1278,42 @@ export default function CsOrderLookup({
   });
 
   const lines = useMemo(() => order?.lines ?? [], [order]);
-  const target = csLineTarget(lines, requestedLineId);
+  const urlTarget = csLineTarget(lines, requestedLineId);
+  const target =
+    lineSelection?.orderId === orderId
+      ? lineSelection.unmatched
+        ? { kind: 'unmatched' as const }
+        : csLineTarget(lines, lineSelection.lineId)
+      : urlTarget;
+
+  useEffect(() => {
+    if (
+      !management ||
+      !order ||
+      order.id !== orderId ||
+      initializedLineOrder.current === orderId
+    )
+      return;
+
+    initializedLineOrder.current = orderId;
+    setLineSelection({
+      orderId,
+      lineId: urlTarget.kind === 'line' ? urlTarget.lineId : null,
+      unmatched: urlTarget.kind === 'unmatched',
+    });
+    setLineMessage(null);
+    setLineSwitch(null);
+    setRowMenu(null);
+    setRecordsLine(null);
+  }, [management, order, orderId, urlTarget.kind]);
 
   useEffect(() => {
     if (
       !management ||
       requestedAction !== 'cancel_line' ||
+      urlTarget.kind !== 'line' ||
       target.kind !== 'line' ||
+      target.lineId !== requestedLineId ||
       order?.id !== orderId
     ) {
       return;
@@ -1269,6 +1327,7 @@ export default function CsOrderLookup({
     requestedAction,
     requestedLineId,
     target.kind,
+    urlTarget.kind,
   ]);
 
   useEffect(() => {
@@ -1308,6 +1367,73 @@ export default function CsOrderLookup({
       ),
     [medusaOrder]
   );
+
+  const selectedLineName =
+    target.kind === 'line'
+      ? (lines.find((line) => line.id === target.lineId)?.productName ??
+        '선택한 상품')
+      : null;
+
+  const commitLine = (
+    lineId: string,
+    action?: 'cancel' | 'line_composition' | 'record',
+    opener?: HTMLButtonElement
+  ) => {
+    setLineSelection({ orderId, lineId });
+    setLineMessage(null);
+    setRecordsLine(action === 'record' ? lineId : null);
+    setWorkStatus((previous) => ({
+      ...previous,
+      [orderId]: {
+        ...previous[orderId],
+        cancel: { dirty: false, pending: false },
+        line_composition: { dirty: false, pending: false },
+      },
+    }));
+
+    if (action && action !== 'record') {
+      setActiveWork({ orderId, action });
+      if (opener)
+        workOpener.current = { orderId, button: opener, fromLine: true };
+    }
+  };
+
+  const chooseLine = (
+    lineId: string,
+    action?: 'cancel' | 'line_composition' | 'record',
+    opener?: HTMLButtonElement
+  ) => {
+    setRowMenu(null);
+
+    if (target.kind === 'line' && target.lineId === lineId) {
+      if (action === 'record') setRecordsLine(lineId);
+      else if (action) {
+        setActiveWork({ orderId, action });
+        if (opener)
+          workOpener.current = { orderId, button: opener, fromLine: true };
+      }
+      return;
+    }
+
+    const lineWork = [
+      currentWorkStatus.cancel,
+      currentWorkStatus.line_composition,
+    ];
+    if (lineWork.some((status) => status?.pending || status?.busy)) {
+      setLineMessage({
+        lineId,
+        text: '같은 작업 결과를 확인한 뒤 다른 상품 줄을 고르세요.',
+      });
+      return;
+    }
+
+    if (lineWork.some((status) => status?.dirty)) {
+      setLineSwitch({ lineId, action, opener });
+      return;
+    }
+
+    commitLine(lineId, action, opener);
+  };
 
   if (!orderId) {
     return management ? (
@@ -1633,14 +1759,27 @@ export default function CsOrderLookup({
             hidden={!openWork}
             className="min-w-0 scroll-mt-[4.5rem] xl:col-start-1"
           >
-            <div className="mb-2 flex justify-end">
+            <div className="mb-2 flex items-center justify-between gap-3">
+              {selectedLineName &&
+                (openWork === 'cancel' || openWork === 'line_composition') && (
+                  <h3 className="font-semibold text-gray-900">
+                    작업 대상: {selectedLineName}
+                  </h3>
+                )}
               <Button
                 type="button"
                 variant="outline"
                 onClick={() => {
                   setActiveWork(null);
                   if (workOpener.current?.orderId === order.id) {
-                    workOpener.current.button.focus({ preventScroll: true });
+                    if (workOpener.current.fromLine) {
+                      workOpener.current.button.scrollIntoView?.({
+                        block: 'nearest',
+                      });
+                      workOpener.current.button.focus();
+                    } else {
+                      workOpener.current.button.focus({ preventScroll: true });
+                    }
                   }
                 }}
               >
@@ -1751,7 +1890,7 @@ export default function CsOrderLookup({
                 <th className="p-2 text-right">수량</th>
                 <th className="p-2 text-right">단가</th>
                 <th className="p-2 text-right">금액</th>
-                {management && <th className="p-2 text-right">선택</th>}
+                {management && <th className="p-2 text-right">줄 선택·작업</th>}
               </tr>
             </thead>
             <tbody>
@@ -1831,25 +1970,109 @@ export default function CsOrderLookup({
                       {management && (
                         <td className="p-2 text-right">
                           {lineId && (
-                            <Link
-                              href={`/cs/management?orderId=${encodeURIComponent(order.id)}&orderNo=${encodeURIComponent(customerOrderNo)}&lineId=${encodeURIComponent(lineId)}`}
-                              aria-current={
-                                target.kind === 'line' &&
-                                target.lineId === lineId
-                                  ? 'true'
-                                  : undefined
-                              }
-                              className="whitespace-nowrap text-primary underline focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                            <div className="relative inline-flex items-center gap-2">
+                              <input
+                                type="radio"
+                                name={`cs-order-line-${order.id}`}
+                                aria-label={
+                                  line.productName ?? `상품 줄 ${idx + 1}`
+                                }
+                                aria-checked={
+                                  target.kind === 'line' &&
+                                  target.lineId === lineId
+                                }
+                                checked={
+                                  target.kind === 'line' &&
+                                  target.lineId === lineId
+                                }
+                                className="accent-primary focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                onChange={() => chooseLine(lineId)}
+                              />
+                              <button
+                                id={`cs-line-menu-${lineId}`}
+                                type="button"
+                                aria-label={`${line.productName ?? `상품 줄 ${idx + 1}`} 줄 메뉴`}
+                                aria-haspopup="menu"
+                                aria-expanded={rowMenu === lineId}
+                                className="rounded border border-gray-300 px-2 py-1 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                onClick={() =>
+                                  setRowMenu(rowMenu === lineId ? null : lineId)
+                                }
+                              >
+                                ⋯
+                              </button>
+                              {rowMenu === lineId && (
+                                <div
+                                  role="menu"
+                                  className="absolute right-0 top-full z-10 min-w-36 rounded border border-gray-200 bg-white p-1 text-left shadow"
+                                >
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    className="block w-full rounded px-2 py-1 text-left hover:bg-gray-100"
+                                    onClick={() =>
+                                      chooseLine(
+                                        lineId,
+                                        'cancel',
+                                        document.getElementById(
+                                          `cs-line-menu-${lineId}`
+                                        ) as HTMLButtonElement
+                                      )
+                                    }
+                                  >
+                                    이 줄 취소
+                                  </button>
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    className="block w-full rounded px-2 py-1 text-left hover:bg-gray-100"
+                                    onClick={() =>
+                                      chooseLine(
+                                        lineId,
+                                        'line_composition',
+                                        document.getElementById(
+                                          `cs-line-menu-${lineId}`
+                                        ) as HTMLButtonElement
+                                      )
+                                    }
+                                  >
+                                    이 줄 상품 바꾸기
+                                  </button>
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    className="block w-full rounded px-2 py-1 text-left hover:bg-gray-100"
+                                    onClick={() => chooseLine(lineId, 'record')}
+                                  >
+                                    이 줄 기록
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                          {lineMessage?.lineId === lineId && (
+                            <p
+                              role="status"
+                              className="mt-1 text-xs text-amber-800"
                             >
-                              {target.kind === 'line' &&
-                              target.lineId === lineId
-                                ? '선택됨'
-                                : '상품 선택'}
-                            </Link>
+                              {lineMessage?.text}
+                            </p>
                           )}
                         </td>
                       )}
                     </tr>
+                    {management && lineId && recordsLine === lineId && (
+                      <tr>
+                        <td colSpan={6}>
+                          <CsLineRecords
+                            orderId={order.id}
+                            lineId={lineId}
+                            lineName={line.productName ?? `상품 줄 ${idx + 1}`}
+                            onClose={() => setRecordsLine(null)}
+                          />
+                        </td>
+                      </tr>
+                    )}
                     {almondDesignId && (
                       <tr className="border-b border-gray-100">
                         <td colSpan={management ? 6 : 5} className="px-2 pb-3">
@@ -1889,6 +2112,40 @@ export default function CsOrderLookup({
           <div className="min-w-0 xl:col-start-2">{rightRail}</div>
         )}
       </div>
+      <AlertDialog
+        open={lineSwitch !== null}
+        onOpenChange={(open) => {
+          if (!open) setLineSwitch(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>상품 줄을 바꿀까요?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {selectedLineName ?? '현재 상품'}의 작성 중 내용을 버리고 다른
+              상품 줄로 바꿉니다. 새 줄에서 미리보기를 다시 확인해야 합니다.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel autoFocus onClick={() => setLineSwitch(null)}>
+              기존 줄 유지
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (!lineSwitch) return;
+                commitLine(
+                  lineSwitch.lineId,
+                  lineSwitch.action,
+                  lineSwitch.opener
+                );
+                setLineSwitch(null);
+              }}
+            >
+              작성 내용 버리고 바꾸기
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

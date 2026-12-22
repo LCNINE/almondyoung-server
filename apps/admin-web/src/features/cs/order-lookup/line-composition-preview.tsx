@@ -195,7 +195,8 @@ export function LineCompositionPreview({
     'line_composition',
     !appliedStatus &&
       (query.trim() !== '' || picked.length > 0 || reason.trim() !== ''),
-    Boolean(pending) || recoveryBlocked
+    Boolean(pending) || recoveryBlocked,
+    working || loading
   );
 
   useEffect(() => {
@@ -415,7 +416,7 @@ export function LineCompositionPreview({
           바꿀 주문 상품 줄
           <select
             value={lineId}
-            disabled={locked}
+            disabled={!!targetLineId || locked}
             onChange={(event) => {
               invalidate();
               setLineId(event.target.value);
