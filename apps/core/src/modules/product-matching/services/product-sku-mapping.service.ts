@@ -1,10 +1,12 @@
 import { lockProductVariants } from '../../inventory/product-sellable-quantity/services/product-variant-lock';
 import { Injectable, BadRequestException, Logger, NotFoundException } from '@nestjs/common';
+import { ConflictError } from '@app/shared';
 import { AnyTx, DbService, InjectTypedDb, TxFor } from '@app/db';
 import { MergedSchema } from '../../../platform/database/merged-schema';
 import { wmsTables, DbTx } from '../../inventory/schema/inventory.schema';
 import { eq, inArray, sql, and, desc } from 'drizzle-orm';
 import { UpsertMatchingDto } from '../dto/upsert-matching.dto';
+import { BulkUpsertMatchingDto } from '../dto/bulk-upsert-matching.dto';
 import { ProductSellableQuantityService } from '../../inventory/product-sellable-quantity/services/product-sellable-quantity.service';
 import { ProductSellableQuantityResult } from '../../inventory/product-sellable-quantity/services/product-sellable-quantity.calculator';
 import { FulfillmentOrderCreationBacklogService } from '../../fulfillment/backlog/fulfillment-order-creation-backlog.service';
@@ -317,7 +319,64 @@ export class ProductSkuMappingService {
     );
   }
 
-  async upsert(variantId: string, dto: UpsertMatchingDto, tx?: AnyTx) {
+  private async lockForMatching(trx: DbTx, links: UpsertMatchingDto['links'], variantIds: string[]) {
+    const catalogTx = trx as unknown as DbTransaction;
+    const linkedSkuIds = [...new Set(links.flatMap((link) => (link.skuId ? [link.skuId] : [])))].sort();
+
+    if (linkedSkuIds.length > 0) {
+      await this.modelProjection.lockSkus(catalogTx, linkedSkuIds);
+    }
+
+    const modelTargets = await this.modelProjection.lockVariantTargets(catalogTx, variantIds);
+
+    await lockProductVariants(trx, variantIds);
+
+    return { catalogTx, modelTargets };
+  }
+
+  async upsertMany(dto: BulkUpsertMatchingDto, tx?: AnyTx): Promise<VariantMatchingBatchResponseDto> {
+    return this.dbService.run(
+      async (trx) => {
+        const variantIds = dto.items.map((item) => item.variantId);
+        const links = dto.items.flatMap((item) => item.links ?? []);
+
+        await this.lockForMatching(trx, links, variantIds);
+        await this.assertUnlinked(
+          trx,
+          dto.items.filter((item) => item.expectUnlinked).map((item) => item.variantId),
+        );
+
+        for (const item of dto.items) {
+          await this.upsert(item.variantId, item, trx, { deferRecalculation: true });
+        }
+
+        await this.productSellableQuantity.recalculateAndPublishForVariants(variantIds, trx);
+
+        return this.getVariantMatchingBatch(variantIds, trx);
+      },
+      tx as MergedTx | undefined,
+    );
+  }
+
+  private async assertUnlinked(trx: DbTx, variantIds: string[]): Promise<void> {
+    if (variantIds.length === 0) return;
+
+    const [linked] = await trx
+      .select({ variantId: wmsTables.productMatchings.variantId })
+      .from(wmsTables.productVariantSkuLinks)
+      .innerJoin(
+        wmsTables.productMatchings,
+        eq(wmsTables.productMatchings.id, wmsTables.productVariantSkuLinks.productMatchingId),
+      )
+      .where(inArray(wmsTables.productMatchings.variantId, variantIds))
+      .limit(1);
+
+    if (linked) {
+      throw new ConflictError('이미 재고가 연결된 옵션이 있습니다');
+    }
+  }
+
+  async upsert(variantId: string, dto: UpsertMatchingDto, tx?: AnyTx, options: { deferRecalculation?: boolean } = {}) {
     return this.dbService.run(
       async (trx) => {
         if (!variantId) throw new BadRequestException('variantId required');
@@ -327,17 +386,13 @@ export class ProductSkuMappingService {
           throw new BadRequestException('variant strategy requires at least one SKU link');
         }
 
-        const catalogTx = trx as unknown as DbTransaction;
-        const linkedSkuIds = [...new Set((dto.links ?? []).flatMap((link) => (link.skuId ? [link.skuId] : [])))].sort();
-
-        if (linkedSkuIds.length > 0) {
-          await this.modelProjection.lockSkus(catalogTx, linkedSkuIds);
-        }
-
-        const modelTargets = await this.modelProjection.lockVariantTargets(catalogTx, [variantId]);
+        const { catalogTx, modelTargets } = await this.lockForMatching(trx, dto.links ?? [], [variantId]);
         const previousModels = await this.modelProjection.capture(catalogTx, modelTargets);
+        const recalculate = async () => {
+          if (options.deferRecalculation) return;
 
-        await lockProductVariants(trx, [variantId]);
+          await this.productSellableQuantity.recalculateAndPublishForVariant(variantId, trx);
+        };
 
         const existing = await trx.query.productMatchings.findFirst({
           where: (m, { eq }) => eq(m.variantId, variantId),
@@ -380,7 +435,7 @@ export class ProductSkuMappingService {
             now,
           );
 
-          await this.productSellableQuantity.recalculateAndPublishForVariant(variantId, trx);
+          await recalculate();
           await this.modelProjection.refresh(catalogTx, modelTargets, previousModels);
 
           return this.getByVariant(variantId, trx);
@@ -409,7 +464,7 @@ export class ProductSkuMappingService {
               now,
             );
           }
-          await this.productSellableQuantity.recalculateAndPublishForVariant(variantId, trx);
+          await recalculate();
           await this.modelProjection.refresh(catalogTx, modelTargets, previousModels);
 
           return this.getByVariant(variantId, trx);
@@ -468,7 +523,7 @@ export class ProductSkuMappingService {
 
         // 라인에는 쓰지 않는다 — 라인 구성은 FO 생성이 굳히고(#1063), 이미 굳힌 라인을 바꾸는 건 «기존 출고에도 적용»(PR 2)이다
 
-        await this.productSellableQuantity.recalculateAndPublishForVariant(variantId, trx);
+        await recalculate();
         await this.fulfillmentBacklog.wakeBacklogsWaitingForVariant(variantId, trx);
 
         await this.modelProjection.refresh(catalogTx, modelTargets, previousModels);

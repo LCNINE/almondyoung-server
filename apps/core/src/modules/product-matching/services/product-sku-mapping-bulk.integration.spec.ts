@@ -1,0 +1,248 @@
+import { randomUUID } from 'crypto';
+import { Test } from '@nestjs/testing';
+import { ConfigService } from '@nestjs/config';
+import { eq, inArray, like } from 'drizzle-orm';
+import { DbService, TxFor } from '@app/db';
+import { ConflictError } from '@app/shared';
+import { INVENTORY_STREAM } from '@packages/event-contracts/streams';
+import { mergedSchema, MergedSchema } from '../../../platform/database/merged-schema';
+import {
+  productMasters,
+  productMasterVersions,
+  productMasterVariants,
+  productVariants,
+} from '../../catalog/schema/catalog.schema';
+import { ProductModel3dLoader } from '../../catalog/core/products/loaders/product-model3d.loader';
+import { ProductModel3dProjection } from '../../catalog/core/products/services/product-model3d-projection';
+import { FulfillmentOrderCreationBacklogService } from '../../fulfillment/backlog/fulfillment-order-creation-backlog.service';
+import { outboxPublisherFor } from '../../fulfillment/outbox/__support__/outbox-publisher.factory';
+import { FulfillmentWorkflowGate } from '../../fulfillment/services/fulfillment-workflow-gate.service';
+import { ProductSellableQuantityService } from '../../inventory/product-sellable-quantity/services/product-sellable-quantity.service';
+import { wmsTables } from '../../inventory/schema/inventory.schema';
+import { SkuCatalogManager } from '../../inventory/sku-catalog/services/sku-catalog.manager';
+import { SkuCatalogReader } from '../../inventory/sku-catalog/services/sku-catalog.reader';
+import { SkuCatalogService } from '../../inventory/sku-catalog/services/sku-catalog.service';
+import { BulkUpsertMatchingDto, BulkUpsertMatchingItemDto } from '../dto/bulk-upsert-matching.dto';
+import { MatchingLinkResolver } from './matching-link-resolver';
+import { ProductSkuMappingService } from './product-sku-mapping.service';
+
+const DATABASE_URL = process.env.DATABASE_URL;
+const describeIfDb = DATABASE_URL ? describe : describe.skip;
+
+type Tx = TxFor<MergedSchema>;
+
+class NestedDbService extends DbService<MergedSchema> {
+  outer: Tx | null = null;
+
+  override run<T>(fn: (tx: Tx) => Promise<T>, tx?: Tx): Promise<T> {
+    if (tx) return fn(tx);
+    if (!this.outer) throw new Error('outer transaction is missing');
+
+    return this.outer.transaction(fn);
+  }
+}
+
+class Rollback extends Error {}
+
+describeIfDb('ProductSkuMappingService.upsertMany (DB integration)', () => {
+  jest.setTimeout(120_000);
+
+  let dbService: NestedDbService;
+  let service: ProductSkuMappingService;
+  let projection: ProductModel3dProjection;
+
+  beforeAll(async () => {
+    dbService = new NestedDbService({ connectionString: DATABASE_URL ?? '' }, mergedSchema);
+
+    const outbox = outboxPublisherFor(INVENTORY_STREAM, dbService);
+    const moduleRef = await Test.createTestingModule({
+      providers: [
+        ProductSkuMappingService,
+        ProductSellableQuantityService,
+        MatchingLinkResolver,
+        SkuCatalogService,
+        SkuCatalogManager,
+        SkuCatalogReader,
+        FulfillmentOrderCreationBacklogService,
+        FulfillmentWorkflowGate,
+        ProductModel3dProjection,
+        ProductModel3dLoader,
+        { provide: ConfigService, useValue: new ConfigService({ FULFILLMENT_WORKFLOW_MODE: 'v2' }) },
+      ],
+    })
+      .useMocker((token) => {
+        if (token === DbService) return dbService;
+        if (typeof token === 'string') return outbox;
+
+        return {};
+      })
+      .compile();
+
+    service = moduleRef.get(ProductSkuMappingService);
+    projection = moduleRef.get(ProductModel3dProjection);
+  });
+
+  afterAll(async () => {
+    await dbService.onApplicationShutdown();
+  });
+
+  async function inRollback(body: (tx: Tx) => Promise<void>): Promise<void> {
+    await expect(
+      dbService.db.transaction(async (tx) => {
+        dbService.outer = tx;
+        await body(tx);
+        throw new Rollback();
+      }),
+    ).rejects.toThrow(Rollback);
+  }
+
+  async function seed(tx: Tx, count: number) {
+    const tag = `bulk-${randomUUID()}`;
+    const [holder] = await tx.insert(wmsTables.holders).values({ name: tag }).returning();
+    const [profile] = await tx
+      .insert(wmsTables.deliveryProfiles)
+      .values({ name: tag, sourceType: 'in_house', supportedFulfillmentModes: ['in_house'] })
+      .returning();
+    const [master] = await tx.insert(productMasters).values({}).returning();
+    const [version] = await tx
+      .insert(productMasterVersions)
+      .values({ masterId: master.id, status: 'active' })
+      .returning();
+    const variants = await tx
+      .insert(productVariants)
+      .values(Array.from({ length: count }, (_, index) => ({ variantName: `${tag}-${index}` })))
+      .returning();
+
+    await tx
+      .insert(productMasterVariants)
+      .values(variants.map((variant) => ({ masterId: master.id, versionId: version.id, variantId: variant.id })));
+
+    const variantIds = variants.map((variant) => variant.id);
+    const items: BulkUpsertMatchingItemDto[] = variantIds.map((variantId, index) => ({
+      variantId,
+      masterId: master.id,
+      links: [
+        {
+          newSku: { name: `${tag}-${index}`, holderId: holder.id, deliveryProfileId: profile.id },
+          quantity: 1,
+        },
+      ],
+    }));
+
+    return { tag, holder, profile, master, variantIds, items };
+  }
+
+  async function written(tx: Tx, tag: string, variantIds: string[]) {
+    const skus = await tx
+      .select({ code: wmsTables.skus.code })
+      .from(wmsTables.skus)
+      .where(like(wmsTables.skus.name, `${tag}-%`));
+    const links = await tx
+      .select({ variantId: wmsTables.productMatchings.variantId })
+      .from(wmsTables.productVariantSkuLinks)
+      .innerJoin(
+        wmsTables.productMatchings,
+        eq(wmsTables.productMatchings.id, wmsTables.productVariantSkuLinks.productMatchingId),
+      )
+      .where(inArray(wmsTables.productMatchings.variantId, variantIds));
+    const matchings = await tx
+      .select({ variantId: wmsTables.productMatchings.variantId })
+      .from(wmsTables.productMatchings)
+      .where(inArray(wmsTables.productMatchings.variantId, variantIds));
+
+    return { skus, links, matchings };
+  }
+
+  it('creates and links 120 skus in one request', async () => {
+    await inRollback(async (tx) => {
+      const { tag, variantIds, items, master } = await seed(tx, 120);
+
+      await tx
+        .insert(wmsTables.productMatchings)
+        .values(variantIds.slice(0, 60).map((variantId) => ({ variantId, masterId: master.id })));
+
+      const response = await service.upsertMany({ items });
+      const { skus, links } = await written(tx, tag, variantIds);
+
+      expect(response.data.map((row) => row.variantId)).toEqual(variantIds);
+      expect(new Set(skus.map((sku) => sku.code)).size).toBe(120);
+      expect(links.map((link) => link.variantId).sort()).toEqual([...variantIds].sort());
+      expect(
+        await tx
+          .select({ variantId: wmsTables.productSellableQuantityProjections.variantId })
+          .from(wmsTables.productSellableQuantityProjections)
+          .where(inArray(wmsTables.productSellableQuantityProjections.variantId, variantIds)),
+      ).toHaveLength(120);
+    });
+  });
+
+  it('rolls back every sku when one item fails', async () => {
+    await inRollback(async (tx) => {
+      const { tag, holder, variantIds, items } = await seed(tx, 3);
+
+      items[1].links = [{ newSku: { name: `${tag}-1`, holderId: holder.id } }];
+
+      await expect(service.upsertMany({ items })).rejects.toThrow('배송');
+
+      const { skus, links, matchings } = await written(tx, tag, variantIds);
+
+      expect(skus).toHaveLength(0);
+      expect(links).toHaveLength(0);
+      expect(matchings).toHaveLength(0);
+    });
+  });
+
+  it('returns 409 and creates nothing when an expectUnlinked variant is already linked', async () => {
+    await inRollback(async (tx) => {
+      const { tag, variantIds, items } = await seed(tx, 2);
+      const dto: BulkUpsertMatchingDto = { items: items.map((item) => ({ ...item, expectUnlinked: true })) };
+
+      await service.upsertMany(dto);
+
+      const second = service.upsertMany(dto);
+
+      await expect(second).rejects.toBeInstanceOf(ConflictError);
+      await expect(second).rejects.toThrow('이미 재고가 연결된 옵션이 있습니다');
+      expect((await written(tx, tag, variantIds)).skus).toHaveLength(2);
+    });
+  });
+
+  it('treats a matching row without links as unlinked', async () => {
+    await inRollback(async (tx) => {
+      const { tag, variantIds, items } = await seed(tx, 1);
+
+      await tx.insert(wmsTables.productMatchings).values({ variantId: variantIds[0] });
+      await service.upsertMany({ items: [{ ...items[0], expectUnlinked: true }] });
+
+      expect((await written(tx, tag, variantIds)).links).toHaveLength(1);
+    });
+  });
+
+  it('locks the union of every sku and variant before the first item', async () => {
+    await inRollback(async (tx) => {
+      const { variantIds, items, holder, profile, tag } = await seed(tx, 2);
+      const existing = await tx
+        .insert(wmsTables.skus)
+        .values(
+          [0, 1].map((index) => ({
+            name: `${tag}-existing-${index}`,
+            code: randomUUID(),
+            holderId: holder.id,
+            deliveryProfileId: profile.id,
+          })),
+        )
+        .returning();
+      const skuIds = existing.map((sku) => sku.id).sort();
+      const lockSkus = jest.spyOn(projection, 'lockSkus');
+      const lockTargets = jest.spyOn(projection, 'lockVariantTargets');
+
+      await service.upsertMany({
+        items: items.map((item, index) => ({ ...item, links: [{ skuId: skuIds[1 - index] }] })),
+      });
+
+      expect(lockSkus.mock.calls[0][1]).toEqual(skuIds);
+      expect(lockTargets.mock.calls[0][1]).toEqual(variantIds);
+      jest.restoreAllMocks();
+    });
+  });
+});

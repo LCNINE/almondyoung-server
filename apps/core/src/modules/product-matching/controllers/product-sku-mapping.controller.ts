@@ -14,6 +14,7 @@ import {
 import { ApiTags, ApiOperation, ApiQuery, ApiBody, ApiResponse } from '@nestjs/swagger';
 import { ProductSkuMappingService } from '../services/product-sku-mapping.service';
 import { UpsertMatchingDto } from '../dto/upsert-matching.dto';
+import { BulkUpsertMatchingDto } from '../dto/bulk-upsert-matching.dto';
 import {
   BatchVariantMatchingsRequestDto,
   UpdateVariantStockPolicyDto,
@@ -60,6 +61,19 @@ export class ProductSkuMappingController {
       if (e instanceof HttpException) throw e;
       throw new InternalServerErrorException(e.message);
     }
+  }
+
+  @RequirePermission('order.matching.write')
+  @Put('variants/bulk')
+  @UseGuards(NewSkuPermissionGuard)
+  @ApiOperation({
+    summary: '여러 variant 의 재고를 한 번에 만들고 연결',
+    description: '최대 500개를 한 트랜잭션으로 저장합니다. 하나라도 실패하면 아무것도 저장하지 않습니다.',
+  })
+  @ApiBody({ type: BulkUpsertMatchingDto })
+  @ApiResponse({ status: 200, type: VariantMatchingBatchResponseDto })
+  async upsertMany(@Body() dto: BulkUpsertMatchingDto) {
+    return this.service.upsertMany(dto);
   }
 
   @RequirePermission('order.order.read')

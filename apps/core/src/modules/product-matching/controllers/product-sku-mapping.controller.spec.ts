@@ -1,3 +1,4 @@
+import { ConflictError } from '@app/shared';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { ProductSkuMappingController } from './product-sku-mapping.controller';
 
@@ -32,5 +33,15 @@ describe('ProductSkuMappingController', () => {
     const controller = new ProductSkuMappingController(service as never);
 
     await expect(controller.updateVariantStockPolicy('variant-1', { preStockSellable: false })).rejects.toBe(error);
+  });
+
+  it('passes bulk upsert errors through without rewrapping them', async () => {
+    const error = new ConflictError('이미 재고가 연결된 옵션이 있습니다');
+    const service = {
+      upsertMany: jest.fn().mockRejectedValue(error),
+    };
+    const controller = new ProductSkuMappingController(service as never);
+
+    await expect(controller.upsertMany({ items: [] })).rejects.toBe(error);
   });
 });

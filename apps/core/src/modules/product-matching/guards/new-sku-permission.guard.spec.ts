@@ -68,6 +68,26 @@ describe('NewSkuPermissionGuard', () => {
     expect(() => guard.canActivate(contextFor(NEW_SKU_BODY, { roles: ['matcher2'] }))).toThrow(NEW_SKU_DENIED);
   });
 
+  it('requires inventory.master.write when any bulk item has newSku', () => {
+    const guard = new NewSkuPermissionGuard(createCheckpointsForTesting(MATCHING_ROLES));
+    const body = { items: [{ links: [{ skuId: 'a' }] }, { links: [{ newSku: { name: 'x' } }] }] };
+
+    expect(() => guard.canActivate(contextFor(body, { roles: ['matcher'] }))).toThrow(NEW_SKU_DENIED);
+    expect(guard.canActivate(contextFor(body, { roles: ['matcher2'] }))).toBe(true);
+  });
+
+  it('allows a bulk request that only links existing skus', () => {
+    const guard = new NewSkuPermissionGuard(createCheckpointsForTesting(MATCHING_ROLES));
+    const body = { items: [{ links: [{ skuId: 'a' }] }, { links: [{ skuId: 'b' }] }] };
+
+    expect(guard.canActivate(contextFor(body, { roles: ['matcher'] }))).toBe(true);
+  });
+
+  it('leaves malformed bulk items to validation', () => {
+    expect(bodyRequestsNewSku({ items: [null, 'x', 1, {}, { links: 'no' }, { links: [null] }] })).toBe(false);
+    expect(bodyRequestsNewSku({ items: 'no' })).toBe(false);
+  });
+
   it('follows the default role grants: admin may create a SKU, a logistics worker may not', () => {
     const guard = new NewSkuPermissionGuard(createCheckpointsForTesting());
 
@@ -104,6 +124,11 @@ describe('NewSkuPermissionGuard attachment', () => {
 
   it('binds NewSkuPermissionGuard to ProductSkuMappingController.upsert', () => {
     const handler = handlerFor(ProductSkuMappingController.prototype, 'upsert');
+    expect(guardsOn(handler)).toContain(NewSkuPermissionGuard);
+  });
+
+  it('binds NewSkuPermissionGuard to ProductSkuMappingController.upsertMany', () => {
+    const handler = handlerFor(ProductSkuMappingController.prototype, 'upsertMany');
     expect(guardsOn(handler)).toContain(NewSkuPermissionGuard);
   });
 
