@@ -168,6 +168,27 @@ describe('carryRows', () => {
     expect(rows[0]).toMatchObject({ ...inherited, price: 1000, key: 'pink' });
   });
 
+  it('재고 묶음은 같은 줄에만 남고 옵션 종류가 바뀌면 비운다', () => {
+    const color = group('color', 1, ['pink']);
+    const size = group('size', 2, ['S']);
+    const bundle = [
+      { skuId: 'sku-1', name: '젤', quantity: 1 },
+      { skuId: 'sku-2', name: '브러시', quantity: 2 },
+    ];
+    const withBundle = (groups: ProductOptionGroupFormRow[]) =>
+      carryRows([], groups).map((row) => ({ ...row, sku: null, bundle }));
+
+    const same = carryRows(withBundle([color]), [
+      group('color', 1, ['pink', 'black']),
+    ]);
+    const added = carryRows(withBundle([color]), [color, size]);
+    const removed = carryRows(withBundle([color, size]), [color]);
+
+    expect(same.map((row) => row.bundle)).toEqual([bundle, null]);
+    expect(added.map((row) => row.bundle)).toEqual([null]);
+    expect(removed.map((row) => row.bundle)).toEqual([null]);
+  });
+
   it('값이 아직 없는 옵션 종류는 줄에 넣지 않는다', () => {
     const color = group('color', 1, ['pink']);
     const previous = carryRows([], [color]).map((row) => filled(row, 1000));

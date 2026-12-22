@@ -62,7 +62,6 @@ function emptyRow(key: string, label: string): EditorRow {
   };
 }
 
-// 옵션 종류가 늘거나 줄면 다른 옵션이 되므로 재고 연결은 넘기지 않는다
 function inheritRow(row: EditorRow, source: EditorRow): EditorRow {
   return {
     ...row,
