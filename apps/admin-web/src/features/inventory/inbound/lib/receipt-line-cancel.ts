@@ -23,3 +23,58 @@ export function receiptLineName(
 
   return `${line.groupName} ${line.skuName}`;
 }
+
+type CancelTextLine = Pick<
+  InboundReceiptLineDto,
+  | 'quantity'
+  | 'putawayFromOriginQty'
+  | 'returnedQty'
+  | 'source'
+  | 'skuName'
+  | 'groupName'
+>;
+
+export type ReceiptLineCancelText = {
+  subject: string;
+  effect: string | null;
+  blocked: string | null;
+};
+
+const count = (value: number) => `${value.toLocaleString('ko-KR')}개`;
+
+function cancelBlockedText(line: CancelTextLine): string | null {
+  const putaway = line.putawayFromOriginQty;
+  const returned = line.returnedQty;
+
+  if (putaway > 0 && returned > 0) {
+    return `이미 ${count(putaway)}를 적치하고 ${count(returned)}를 회송해서 취소할 수 없어요`;
+  }
+
+  if (putaway > 0) return `이미 ${count(putaway)}를 적치해서 취소할 수 없어요`;
+  if (returned > 0) return `이미 ${count(returned)}를 회송해서 취소할 수 없어요`;
+
+  return null;
+}
+
+function cancelEffectText(line: CancelTextLine): string | null {
+  const route = receiptLineCancelRoute(line.source);
+
+  if (route === 'inbound_shipment') return null;
+
+  if (route === 'purchase_order') {
+    return `재고에서 ${count(line.quantity)}가 빠지고, 발주는 다시 받을 수 있는 상태로 돌아가요.`;
+  }
+
+  return `재고에서 ${count(line.quantity)}가 빠져요.`;
+}
+
+export function receiptLineCancelText(line: CancelTextLine): ReceiptLineCancelText {
+  const name = receiptLineName(line);
+  const blocked = cancelBlockedText(line);
+
+  return {
+    subject: name ? `${name} ${count(line.quantity)}` : count(line.quantity),
+    effect: blocked ? null : cancelEffectText(line),
+    blocked,
+  };
+}
