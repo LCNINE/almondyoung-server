@@ -30,9 +30,15 @@ function renderSql(condition: unknown): string {
 function createDbMock(newerEvents: unknown[] | ((condition: unknown) => unknown[]) = []) {
   const updates: any[] = [];
   const execute = jest.fn().mockResolvedValue([]);
-  const where = jest.fn((condition: unknown) => ({
-    limit: jest.fn().mockResolvedValue(typeof newerEvents === 'function' ? newerEvents(condition) : newerEvents),
-  }));
+  const where = jest.fn((condition: unknown) => {
+    const rows = renderSql(condition).includes('productLifecycleClaimId')
+      ? [{ id: 'owned-claim' }]
+      : typeof newerEvents === 'function'
+        ? newerEvents(condition)
+        : newerEvents;
+
+    return { limit: jest.fn().mockResolvedValue(rows) };
+  });
   const from = jest.fn(() => ({ where }));
   const select = jest.fn(() => ({ from }));
   const update = jest.fn(() => ({
@@ -50,8 +56,12 @@ function createDbMock(newerEvents: unknown[] | ((condition: unknown) => unknown[
     }),
   }));
 
+  const transaction = jest.fn((run: (tx: unknown) => Promise<unknown>) =>
+    run({ select, execute: jest.fn().mockResolvedValue([{ locked: true }]) }),
+  );
+
   return {
-    db: { execute, select, update },
+    db: { execute, select, update, transaction },
     updates,
     execute,
   };
@@ -338,7 +348,7 @@ describe('InboxWorkerService ProductSellableQuantityChanged handling', () => {
 
       const pending = (service as any).processInboxEvent({
         id: 'stuck-1',
-        eventType: 'ProductMasterActiveVersionChanged',
+        eventType: 'ProductSellableQuantityChanged',
         aggregateId: 'master-1',
         payload: {},
         attempts: 1,
@@ -446,7 +456,7 @@ describe('InboxWorkerService ProductSellableQuantityChanged handling', () => {
       metadata: { messageId: 'active-msg-1', chainId: 'chain-1' },
     };
 
-    await (service as any).doProcessInboxEvent(event);
+    await (service as any).processInboxEvent(event);
 
     expect(syncService.handleActiveVersionChanged).not.toHaveBeenCalled();
     expect(dbMock.updates).toEqual([
@@ -479,7 +489,7 @@ describe('InboxWorkerService ProductSellableQuantityChanged handling', () => {
       metadata: { messageId: 'active-msg-1', chainId: 'chain-1' },
     };
 
-    await (service as any).doProcessInboxEvent(event);
+    await (service as any).processInboxEvent(event);
 
     expect(syncService.handleActiveVersionChanged).not.toHaveBeenCalled();
     expect(dbMock.updates).toEqual([
@@ -519,7 +529,7 @@ describe('InboxWorkerService ProductSellableQuantityChanged handling', () => {
       metadata: { messageId: 'active-msg-1', chainId: 'chain-1' },
     };
 
-    await (service as any).doProcessInboxEvent(event);
+    await (service as any).processInboxEvent(event);
 
     // 양변 모두 coalesce(event_occurred_at, created_at) 여야 한다.
     // created_at 단독 비교로 회귀하면 이 단정이 깨진다.

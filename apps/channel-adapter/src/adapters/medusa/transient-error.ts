@@ -48,3 +48,13 @@ export function isTransientMedusaError(error: unknown): boolean {
   }
   return false;
 }
+
+export function isMedusaNotFound(error: unknown): boolean {
+  for (const node of causeChain(error)) {
+    if ((node.status ?? node.statusCode) === 404) {
+      return node.code !== MEDUSA_ROUTE_MISSING;
+    }
+  }
+
+  return false;
+}

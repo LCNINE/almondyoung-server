@@ -1,8 +1,8 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { DbService } from '@app/db';
+import { DbService, type TxFor } from '@app/db';
 import { inboxEvents } from '../../schema';
-import { eq, ne, and, gt, inArray, sql } from 'drizzle-orm';
+import { eq, ne, and, or, gt, lte, inArray, sql } from 'drizzle-orm';
 import { v7 } from 'uuid';
 import { PimMedusaSyncService } from './pim-medusa-sync.service';
 import { MembershipMedusaSyncService } from './membership-medusa-sync.service';
@@ -12,6 +12,7 @@ import { MedusaClient } from './medusa.client';
 import { AlmondAuthClient } from '../almond-auth/almond-auth.client';
 import { MembershipServiceClient } from '../../services/membership-service.client';
 import { EventChainService, generateMessageId } from '@app/events';
+import { tryProductLifecycleLock } from './product-lifecycle-lock';
 import { SlowRetryInboxError } from './slow-retry.error';
 import { isTransientMedusaError } from './transient-error';
 import type { PimActiveVersionChangedEvent, ChannelAdapterSchema } from '../../types';
@@ -74,6 +75,19 @@ const URGENT_EVENT_TYPE = 'MembershipStatusChanged';
  * 살아있지만 1 에서는 전면 정지가 된다.
  */
 export const INBOX_HANDLER_TIMEOUT_MS = 60_000;
+
+const PRODUCT_LIFECYCLE_LOCK_RETRY_MS = 5_000;
+
+const inboxEventOccurrence = sql`coalesce(${inboxEvents.eventOccurredAt}, ${inboxEvents.createdAt})`;
+
+function occurrenceOfInboxEvent(id: string) {
+  // timestamp without time zone 비교를 DB 안에서 끝내 로컬 TZ 영향을 피한다.
+  return sql`(select coalesce(e.event_occurred_at, e.created_at) from inbox_events e where e.id = ${id})`;
+}
+
+type ProductLifecycleResult =
+  | { outcome: 'deferred' | 'superseded' | 'processed' | 'stale' }
+  | { outcome: 'failed'; error: unknown };
 
 type InboxWorkerEventType = (typeof INBOX_WORKER_EVENT_TYPES)[number];
 type InboxEventRecord = Omit<typeof inboxEvents.$inferSelect, 'payload' | 'metadata'> & {
@@ -225,6 +239,10 @@ export class InboxWorkerService implements OnModuleInit, OnModuleDestroy {
       [...INBOX_WORKER_EVENT_TYPES].map((eventType) => sql`${eventType}`),
       sql`, `,
     );
+    const lifecycleEventTypesSql = sql.join(
+      PRODUCT_MASTER_LIFECYCLE_EVENT_TYPES.map((eventType) => sql`${eventType}`),
+      sql`, `,
+    );
     // 대량 백필성 이벤트는 뒤로 보낸다. 재고 재계산 한 번이 수만 건을 쏟아내는데,
     // 순수 FIFO 면 그 뒤에 들어온 멤버십·배송·주문취소가 큐 길이만큼 지연된다
     // (2026-07-21: 17,604건 적체 → 분당 6건 처리라 멤버십 1건이 이틀 대기).
@@ -259,6 +277,14 @@ export class InboxWorkerService implements OnModuleInit, OnModuleDestroy {
         status = 'processing',
         attempts = attempts + 1,
         next_attempt_at = NOW() + (${this.processingLeaseMs}::integer * interval '1 millisecond'),
+        metadata = CASE
+          WHEN event_type IN (${lifecycleEventTypesSql})
+          THEN COALESCE(metadata, '{}'::jsonb)
+            || jsonb_build_object('productLifecycleClaimId', ${v7()}::text)
+            || CASE WHEN status = 'processing' OR attempts > 0
+              THEN '{"productLifecycleOutcomeUncertain": true}'::jsonb ELSE '{}'::jsonb END
+          ELSE metadata
+        END,
         error_message = NULL
       WHERE id = (
         SELECT id
@@ -327,6 +353,11 @@ export class InboxWorkerService implements OnModuleInit, OnModuleDestroy {
     const chainId = event.metadata?.chainId ?? v7();
     const eventId = event.metadata?.messageId ?? generateMessageId();
 
+    if (isProductMasterLifecycleEvent(event.eventType)) {
+      await this.processProductLifecycleEvent(event, chainId, eventId);
+      return;
+    }
+
     try {
       await this.withHandlerTimeout(
         this.eventChainService.runWithChain(chainId, eventId, () => this.doProcessInboxEvent(event)),
@@ -339,21 +370,97 @@ export class InboxWorkerService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /**
-   * ⚠️ 한계: in-flight HTTP 요청을 취소하지는 못한다 (SDK 에 signal 훅이 없다).
-   * 이 타임아웃은 **슬롯을 놓아주는** 장치이고, 원 요청은 undici 기본값까지 배경에서
-   * 계속된다. 그래서 재시도와 원 요청이 겹칠 수 있는데, Medusa 상품 경로는 handle 기준
-   * upsert 라 중복 적용이 같은 결과를 낸다. 완전한 취소가 필요해지면 undici global
-   * dispatcher(headersTimeout/bodyTimeout)로 올려야 하며, 그때는 Naver·Coupang
-   * 클라이언트까지 영향 범위에 들어온다는 점을 함께 판단해야 한다.
-   */
-  private withHandlerTimeout<T>(work: Promise<T>, label: string): Promise<T> {
+  private async processProductLifecycleEvent(
+    event: InboxWorkerEventRecord,
+    chainId: string,
+    eventId: string,
+  ): Promise<void> {
+    const masterId = event.aggregateId;
+    let timedOut = false;
+
+    try {
+      const work = this.eventChainService.runWithChain(chainId, eventId, () =>
+        this.dbService.db.transaction(async (tx): Promise<ProductLifecycleResult> => {
+          if (timedOut) return { outcome: 'stale' };
+
+          if (!(await tryProductLifecycleLock(tx, masterId))) {
+            return { outcome: 'deferred' };
+          }
+
+          const [claim] = await tx
+            .select({ id: inboxEvents.id })
+            .from(inboxEvents)
+            .where(this.productLifecycleClaim(event))
+            .limit(1);
+          if (!claim || timedOut) return { outcome: 'stale' };
+
+          if (await this.findNewerEvent(event, tx)) {
+            return { outcome: 'superseded' };
+          }
+          if (timedOut) return { outcome: 'stale' };
+
+          const options = {
+            tx,
+            hasUncertainPriorSync: () => this.hasUncertainPriorProductSync(tx, event),
+          };
+
+          try {
+            if (event.eventType === 'ProductMasterDeleted') {
+              await this.syncService.handleProductMasterDeleted(event.payload as ProductMasterDeletedPayload, options);
+            } else {
+              await this.syncService.handleActiveVersionChanged(event.payload as PimActiveVersionChangedEvent, options);
+            }
+          } catch (error) {
+            // 정상적으로 기록한 매핑의 실패 정보는 커밋하고 Inbox 실패 처리는 바깥에서 한다.
+            return { outcome: 'failed', error };
+          }
+
+          return { outcome: 'processed' };
+        }),
+      );
+
+      const result = await this.withHandlerTimeout(work, `inbox handler ${event.id} (${event.eventType})`, () => {
+        timedOut = true;
+      });
+      if (result.outcome === 'failed') throw result.error;
+      if (result.outcome === 'stale') return;
+
+      // 상태 갱신은 타임아웃 경쟁을 끝낸 이 경로에서만 한다. 배경 작업은 매핑만 마친다.
+      if (result.outcome === 'deferred') {
+        await this.applyClaimedUpdate(event, event.attempts, {
+          status: 'pending',
+          attempts: event.attempts - 1,
+          nextAttemptAt: new Date(Date.now() + PRODUCT_LIFECYCLE_LOCK_RETRY_MS),
+        });
+        return;
+      }
+
+      const superseded = result.outcome === 'superseded';
+      const applied = await this.applyClaimedUpdate(event, event.attempts, {
+        status: 'published',
+        publishedAt: new Date(),
+        ...(superseded
+          ? { errorMessage: `Superseded by newer event (aggregateId: ${masterId})` }
+          : { metadata: sql`${inboxEvents.metadata} - 'productLifecycleOutcomeUncertain'` }),
+      });
+
+      if (applied) {
+        this.logger.log(superseded ? `Inbox event superseded: ${event.id}` : `Inbox event processed: ${event.id}`);
+      }
+    } catch (error) {
+      this.logger.error(`Failed to process inbox event: ${event.id}`, this.getErrorStack(error));
+      await this.handleFailure(event, error);
+    }
+  }
+
+  /** 타임아웃은 실행 슬롯만 반환한다. 상품 Lock 트랜잭션은 원래 작업이 끝날 때까지 유지된다. */
+  private withHandlerTimeout<T>(work: Promise<T>, label: string, onTimeout?: () => void): Promise<T> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(
-        () => reject(new Error(`${label} timed out after ${this.handlerTimeoutMs}ms`)),
-        this.handlerTimeoutMs,
-      );
+      timer = setTimeout(() => {
+        onTimeout?.();
+        reject(new Error(`${label} timed out after ${this.handlerTimeoutMs}ms`));
+      }, this.handlerTimeoutMs);
       timer.unref?.();
     });
 
@@ -362,40 +469,62 @@ export class InboxWorkerService implements OnModuleInit, OnModuleDestroy {
     }) as Promise<T>;
   }
 
+  private async hasUncertainPriorProductSync(
+    tx: TxFor<ChannelAdapterSchema>,
+    event: InboxEventRecord,
+  ): Promise<boolean> {
+    const [prior] = await tx
+      .select({ id: inboxEvents.id })
+      .from(inboxEvents)
+      .where(
+        and(
+          eq(inboxEvents.aggregateId, event.aggregateId),
+          ne(inboxEvents.id, event.id),
+          eq(inboxEvents.eventType, 'ProductMasterActiveVersionChanged'),
+          inArray(sql`${inboxEvents.payload}->>'changeReason'`, ['published', 'rollback']),
+          lte(inboxEventOccurrence, occurrenceOfInboxEvent(event.id)),
+          or(
+            and(gt(inboxEvents.attempts, 0), inArray(inboxEvents.status, ['pending', 'processing', 'failed'])),
+            // 실패하거나 Lease 가 만료된 공개는 이후 superseded 가 되어도 결과가 불명확하다.
+            eq(sql`${inboxEvents.metadata}->>'productLifecycleOutcomeUncertain'`, 'true'),
+          ),
+        ),
+      )
+      .limit(1);
+
+    return !!prior;
+  }
+
+  private async findNewerEvent(
+    event: InboxEventRecord,
+    db: Pick<TxFor<ChannelAdapterSchema>, 'select'> = this.dbService.db,
+  ) {
+    const [newerEvent] = await db
+      .select({ id: inboxEvents.id })
+      .from(inboxEvents)
+      .where(
+        and(
+          eq(inboxEvents.aggregateId, event.aggregateId),
+          ne(inboxEvents.id, event.id),
+          inArray(inboxEvents.eventType, this.getSupersedingEventTypes(event.eventType)),
+          gt(inboxEventOccurrence, occurrenceOfInboxEvent(event.id)),
+          inArray(inboxEvents.status, this.getSupersedingStatuses(event.eventType)),
+        ),
+      )
+      .limit(1);
+
+    return newerEvent;
+  }
+
   private async doProcessInboxEvent(event: InboxEventRecord): Promise<void> {
     const eventId = event.id;
     const eventType = event.eventType;
     const aggregateId = event.aggregateId;
-    const supersedingEventTypes = this.getSupersedingEventTypes(eventType);
-    const supersedingStatuses = this.getSupersedingStatuses(eventType);
 
     try {
       this.logger.debug(`Processing inbox event: ${eventId} (type: ${eventType})`);
 
-      // aggregateId 기준 더 최신 lifecycle 이벤트가 있으면 현재 이벤트 스킵.
-      // Product master delete는 늦게 도착한 이전 active-version retry보다 우선해야 한다.
-      //
-      // 비교는 전부 DB 안에서 한다. 예전엔 현재 이벤트의 시각을 JS Date 로 뽑아 바인딩했는데,
-      // 컬럼이 `timestamp without time zone` 이라 postgres.js 가 naive 값을 **로컬 타임존**으로
-      // 파싱한다. UTC 가 아닌 머신(KST 등)에선 그 Date 가 실제보다 9시간 과거가 되어,
-      // 좌변(naive 를 UTC 로 해석)과 어긋나 **이벤트가 자기 자신보다 최신**으로 판정됐다.
-      // 그 결과 모든 이벤트가 즉시 superseded 로 스킵됐다. 같은 이유로 `ne(id, eventId)` 도 필수.
-      const [newerEvent] = await this.dbService.db
-        .select({ id: inboxEvents.id })
-        .from(inboxEvents)
-        .where(
-          and(
-            eq(inboxEvents.aggregateId, aggregateId),
-            ne(inboxEvents.id, eventId),
-            inArray(inboxEvents.eventType, supersedingEventTypes),
-            gt(
-              sql`coalesce(${inboxEvents.eventOccurredAt}, ${inboxEvents.createdAt})`,
-              sql`(select coalesce(e.event_occurred_at, e.created_at) from inbox_events e where e.id = ${eventId})`,
-            ),
-            inArray(inboxEvents.status, supersedingStatuses),
-          ),
-        )
-        .limit(1);
+      const newerEvent = await this.findNewerEvent(event);
 
       if (newerEvent) {
         // 더 최신 이벤트가 있으므로 현재 이벤트는 스킵
@@ -418,16 +547,6 @@ export class InboxWorkerService implements OnModuleInit, OnModuleDestroy {
 
       // Route based on event type
       switch (eventType) {
-        case 'ProductMasterActiveVersionChanged':
-          const productPayload: PimActiveVersionChangedEvent = event.payload;
-          await this.syncService.handleActiveVersionChanged(productPayload);
-          break;
-
-        case 'ProductMasterDeleted':
-          const deletedPayload: ProductMasterDeletedPayload = event.payload;
-          await this.syncService.handleProductMasterDeleted(deletedPayload);
-          break;
-
         case 'CategoryChanged':
           const categoryPayload: CategoryChangedPayload = event.payload;
           await this.syncService.handleCategoryChanged(categoryPayload);
@@ -539,10 +658,14 @@ export class InboxWorkerService implements OnModuleInit, OnModuleDestroy {
     const attempts = Number.isInteger(event.attempts) && event.attempts > 0 ? event.attempts : 1;
     const slowRetry = error instanceof SlowRetryInboxError || isTransientMedusaError(error);
     const retryLimit = slowRetry ? this.slowMaxRetries : this.maxRetries;
+    const uncertainty = isProductMasterLifecycleEvent(event.eventType)
+      ? { metadata: sql`${inboxEvents.metadata} || '{"productLifecycleOutcomeUncertain": true}'::jsonb` }
+      : {};
 
     if (attempts >= retryLimit) {
       // 최대 재시도 횟수 초과 → failed (DLQ)
-      const applied = await this.applyFailureUpdate(eventId, attempts, {
+      const applied = await this.applyFailureUpdate(event, attempts, {
+        ...uncertainty,
         status: 'failed',
         attempts,
         errorMessage,
@@ -557,7 +680,8 @@ export class InboxWorkerService implements OnModuleInit, OnModuleDestroy {
         : Math.pow(2, attempts) * 1000;
       const nextAttemptAt = new Date(Date.now() + backoffMs);
 
-      const applied = await this.applyFailureUpdate(eventId, attempts, {
+      const applied = await this.applyFailureUpdate(event, attempts, {
+        ...uncertainty,
         status: 'pending',
         attempts,
         errorMessage,
@@ -571,36 +695,45 @@ export class InboxWorkerService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /**
-   * `handleFailure` 갱신을 "이 호출이 클레임됐을 때의 attempts 세대와 지금 행의 attempts 가
-   * 여전히 같을 때만" 적용한다 — stock_ledgers.version 과 같은 낙관적 잠금 패턴이다.
-   *
-   * `processInboxEvent` 의 타임아웃이 슬롯을 놓아준 뒤에도 방치된 원 요청은 계속 실행되다가
-   * 뒤늦게 자체 에러로 `doProcessInboxEvent` 의 내부 catch 를 태워 handleFailure 를 다시 부를 수
-   * 있다. 그 사이 이벤트가 재클레임돼 처리됐다면(`claimNextInboxEvent` 가 매 클레임마다 attempts
-   * 를 원자적으로 올린다) 지금 행의 attempts 는 이 스냅샷과 더 이상 같지 않다 — 그 경우 이 두 번째
-   * 호출은 이미 끝난(또는 진행 중인) 최신 시도를 스테일 데이터로 덮어써서는 안 되므로 조용히 무시한다.
-   */
-  private async applyFailureUpdate(
-    eventId: string,
+  private productLifecycleClaim(event: InboxEventRecord) {
+    // 경합으로 attempts 를 되돌리면 같은 시도 횟수가 재사용될 수 있다.
+    return and(
+      eq(inboxEvents.id, event.id),
+      eq(inboxEvents.status, 'processing'),
+      eq(inboxEvents.attempts, event.attempts),
+      eq(sql`${inboxEvents.metadata}->>'productLifecycleClaimId'`, event.metadata?.productLifecycleClaimId ?? ''),
+    );
+  }
+
+  private async applyClaimedUpdate(
+    event: InboxEventRecord,
     claimedAttempts: number,
     values: Partial<typeof inboxEvents.$inferInsert>,
   ): Promise<boolean> {
-    const updated = await this.dbService.db
+    const [updated] = await this.dbService.db
       .update(inboxEvents)
       .set(values)
-      .where(and(eq(inboxEvents.id, eventId), eq(inboxEvents.attempts, claimedAttempts)))
+      .where(
+        isProductMasterLifecycleEvent(event.eventType)
+          ? this.productLifecycleClaim(event)
+          : and(eq(inboxEvents.id, event.id), eq(inboxEvents.attempts, claimedAttempts)),
+      )
       .returning({ id: inboxEvents.id });
 
-    if (updated.length === 0) {
-      this.logger.warn(
-        `Stale failure ignored: inbox event ${eventId} already advanced past attempt ${claimedAttempts} ` +
-          '(reclaimed and reprocessed since an abandoned handler timed out)',
-      );
-      return false;
+    return !!updated;
+  }
+
+  private async applyFailureUpdate(
+    event: InboxEventRecord,
+    claimedAttempts: number,
+    values: Partial<typeof inboxEvents.$inferInsert>,
+  ): Promise<boolean> {
+    const applied = await this.applyClaimedUpdate(event, claimedAttempts, values);
+    if (!applied) {
+      this.logger.warn(`Stale failure ignored: inbox event ${event.id} no longer owns attempt ${claimedAttempts}`);
     }
 
-    return true;
+    return applied;
   }
 
   async onModuleDestroy() {

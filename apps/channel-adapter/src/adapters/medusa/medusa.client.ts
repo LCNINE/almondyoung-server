@@ -1134,7 +1134,7 @@ export class MedusaClient {
   }
 
   // handle로 medusa product 조회
-  async findProductByHandle(handle: string): Promise<MedusaProduct | null> {
+  async findProductByHandle(handle: string, options?: { requireProductList?: boolean }): Promise<MedusaProduct | null> {
     try {
       this.logger.debug(`Finding Medusa product by handle: ${handle}`);
 
@@ -1142,6 +1142,12 @@ export class MedusaClient {
         handle,
         limit: 1,
       });
+
+      if (options?.requireProductList && !Array.isArray(products)) {
+        throw Object.assign(new Error('Medusa product list response is missing the products array'), {
+          code: MEDUSA_INCOMPLETE_RESPONSE,
+        });
+      }
 
       if (!products || products.length === 0) {
         this.logger.debug(`No Medusa product found for handle: ${handle}`);

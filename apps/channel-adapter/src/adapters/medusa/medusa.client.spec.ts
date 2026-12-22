@@ -2100,6 +2100,32 @@ describe('MedusaClient line-item reservations (#1247)', () => {
   });
 });
 
+describe('MedusaClient.findProductByHandle with a required product list', () => {
+  function createClient(response: { products?: unknown }) {
+    const client = Object.create(MedusaClient.prototype) as MedusaClient;
+    Object.defineProperties(client, {
+      sdk: { value: { admin: { product: { list: jest.fn().mockResolvedValue(response) } } } },
+      logger: { value: { debug: jest.fn(), error: jest.fn() } },
+    });
+
+    return client;
+  }
+
+  it.each([{}, { products: null }])('rejects an incomplete list response (%j)', async (response) => {
+    const client = createClient(response);
+
+    const lookup = client.findProductByHandle('master-id', { requireProductList: true });
+    await expect(lookup).rejects.toThrow('Medusa product list response');
+    await lookup.catch((error) => expect(isTransientMedusaError(error)).toBe(true));
+  });
+
+  it('returns null for a confirmed empty product list', async () => {
+    const client = createClient({ products: [] });
+
+    await expect(client.findProductByHandle('master-id', { requireProductList: true })).resolves.toBeNull();
+  });
+});
+
 describe('MedusaClient.upsertProduct 수정 경로', () => {
   const originalFetch = global.fetch;
   afterEach(() => {
