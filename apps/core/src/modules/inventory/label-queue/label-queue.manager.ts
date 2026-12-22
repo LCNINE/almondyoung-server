@@ -47,8 +47,19 @@ export class LabelQueueChangedError extends ConflictError {
   }
 }
 
+export const LABEL_QUEUE_EXPECTED_MESSAGE = '화면 매수(expected)는 입고할 줄(ids)마다 한 번씩 보내야 합니다.';
+
+export function assertExpectedShape(ids: string[], expected: LabelQueueExpectedLine[] | undefined): void {
+  if (!expected) return;
+
+  const seen = new Set(expected.map((line) => line.id.toLowerCase()));
+  const same = seen.size === expected.length && seen.size === ids.length && ids.every((id) => seen.has(id));
+
+  if (!same) throw new BadRequestError(LABEL_QUEUE_EXPECTED_MESSAGE);
+}
+
 export function assertExpectedLines(
-  pending: LabelQueueExpectedLine[],
+  pending: (LabelQueueExpectedLine & { deleted: boolean })[],
   ids: string[],
   expected: LabelQueueExpectedLine[] | undefined,
 ): void {
@@ -58,7 +69,7 @@ export function assertExpectedLines(
   const changed = ids.some((id) => {
     const line = pending.find((row) => row.id === id);
 
-    return !line || seen.get(id) !== line.copies;
+    return !line || line.deleted || seen.get(id) !== line.copies;
   });
 
   if (changed) throw new LabelQueueChangedError();
@@ -208,6 +219,7 @@ export class LabelQueueManager {
     tx?: DbTx,
   ): Promise<{ received: number; lineIds: string[] }> {
     const ids = [...new Set(input.ids.map((id) => id.toLowerCase()))].sort();
+    assertExpectedShape(ids, input.expected);
     if (ids.length === 0) return { received: 0, lineIds: [] };
 
     return this.dbService.run(async (trx) => {
@@ -241,11 +253,17 @@ export class LabelQueueManager {
     }
 
     const pending = await trx
-      .select({ id: labelQueueLines.id, skuId: labelQueueLines.skuId, copies: labelQueueLines.copies })
+      .select({
+        id: labelQueueLines.id,
+        skuId: labelQueueLines.skuId,
+        copies: labelQueueLines.copies,
+        deleted: wmsTables.skus.isDeleted,
+      })
       .from(labelQueueLines)
+      .innerJoin(wmsTables.skus, eq(wmsTables.skus.id, labelQueueLines.skuId))
       .where(and(inArray(labelQueueLines.id, ids), eq(labelQueueLines.received, false)))
       .orderBy(labelQueueLines.id)
-      .for('update');
+      .for('update', { of: labelQueueLines });
     assertExpectedLines(pending, ids, input.expected);
     if (pending.length === 0) return { received: 0, lineIds: [] };
 

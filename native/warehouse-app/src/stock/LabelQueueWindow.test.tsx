@@ -1204,4 +1204,36 @@ describe('바코드 인쇄대기 창', () => {
       expect(within(box).queryByLabelText('펜슬 블루 매수')).toBeNull()
     );
   });
+
+  it('서버가 매수가 바뀌었다고 하면 목록을 다 읽을 때까지 매수 칸을 잠가 둔다', async () => {
+    let finish = () => {};
+    const { box, calls, state } = await openQueue();
+    pick(box, '블루');
+    state.lines[3].copies = 5;
+    state.listGate = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+
+    fireEvent.click(
+      within(box).getByRole('button', { name: '미입고 1줄 입고하기' })
+    );
+
+    await waitFor(() =>
+      expect(bodyOf(calls, '/inventory/label-queue/receive')).toHaveLength(1)
+    );
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 20)));
+    expect(within(box).getByLabelText('펜슬 화이트 매수')).toBeDisabled();
+    expect(
+      within(box).getByRole('button', { name: '장씩 전체적용' })
+    ).toBeDisabled();
+
+    state.listGate = null;
+    await act(async () => finish());
+
+    expect(await within(box).findByText(QUEUE_CHANGED)).toBeInTheDocument();
+    await waitFor(() =>
+      expect(within(box).getByLabelText('펜슬 화이트 매수')).toBeEnabled()
+    );
+    expect(within(box).getByLabelText('펜슬 블루 매수')).toHaveValue('5');
+  });
 });

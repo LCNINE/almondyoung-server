@@ -202,6 +202,31 @@ describeIfDb('LabelQueueManager.receive (DB integration, rollback-only)', () => 
           trx,
         ),
       ).rejects.toBeInstanceOf(LabelQueueChangedError);
+      expect(await receiveEvents(trx, warehouseId)).toEqual([]);
+      expect((await linesOf(trx, [skuA, skuB])).sort((x, y) => x.copies - y.copies)).toEqual([
+        { id: lineB, skuId: skuB, received: false, copies: 2 },
+        { id: lineA, skuId: skuA, received: false, copies: 3 },
+      ]);
+    });
+  });
+
+  it('매수가 같아도 확인 뒤 옵션이 삭제됐으면 LABEL_QUEUE_CHANGED 이고 아무것도 입고하지 않는다', async () => {
+    await inRollbackTx(db, async (trx) => {
+      const warehouseId = await seedWarehouse(trx);
+      const skuId = await seedSku(trx);
+      const lineId = await seedLine(trx, skuId, false, 3);
+
+      await trx.update(wmsTables.skus).set({ isDeleted: true }).where(eq(wmsTables.skus.id, skuId));
+
+      await expect(
+        manager.receive(
+          { ids: [lineId], warehouseId, idempotencyKey: randomUUID(), expected: [{ id: lineId, copies: 3 }] },
+          undefined,
+          trx,
+        ),
+      ).rejects.toBeInstanceOf(LabelQueueChangedError);
+      expect(await receiveEvents(trx, warehouseId)).toEqual([]);
+      expect(await linesOf(trx, [skuId])).toEqual([{ id: lineId, skuId, received: false, copies: 3 }]);
     });
   });
 

@@ -310,7 +310,7 @@ export function LabelQueueWindow({
         retry.done(body);
 
       if (err instanceof ApiError && err.code === 'LABEL_QUEUE_CHANGED') {
-        void refetch();
+        await refetch();
         throw new StockError(QUEUE_CHANGED);
       }
 

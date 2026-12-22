@@ -881,4 +881,39 @@ describe('LabelQueuePage', () => {
     await waitFor(() => expect(copies.disabled).toBe(false));
     expect(copies.value).toBe('4');
   });
+
+  it('keeps copies editing locked until the list reloads after the server says the copies changed', async () => {
+    const reload = deferred<LabelQueueLine[]>();
+
+    api.list
+      .mockResolvedValueOnce([
+        line({ id: 'a-out', skuId: '1', copies: 3, received: false }),
+      ])
+      .mockReturnValueOnce(reload.promise);
+    api.receive.mockRejectedValue(changed());
+    setup();
+    await screen.findByText('바코드 인쇄대기 목록 1줄');
+    pick('상품1 옵션1');
+    fireEvent.click(
+      screen.getByRole('button', { name: '미입고 1줄 입고하기' })
+    );
+
+    const copies = screen.getByRole<HTMLInputElement>('textbox', {
+      name: '상품1 옵션1 매수',
+    });
+
+    await waitFor(() => expect(api.receive).toHaveBeenCalled());
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 20)));
+    expect(copies.disabled).toBe(true);
+
+    await act(async () =>
+      reload.resolve([
+        line({ id: 'a-out', skuId: '1', copies: 4, received: false }),
+      ])
+    );
+
+    expect(await screen.findByText(QUEUE_CHANGED)).toBeTruthy();
+    await waitFor(() => expect(copies.disabled).toBe(false));
+    expect(copies.value).toBe('4');
+  });
 });
