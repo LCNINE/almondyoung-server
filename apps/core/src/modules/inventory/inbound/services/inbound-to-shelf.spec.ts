@@ -1,12 +1,12 @@
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
 import { SimpleInboundDto } from '../dto/simple-inbound.dto';
-import { rememberUsualShelf } from '../../core/services/usual-shelf';
+import { rememberInboundShelf } from '../../core/services/usual-shelf';
 import { InboundService } from './inbound.service';
 
 jest.mock('../../core/services/usual-shelf', () => ({
   ...jest.requireActual<object>('../../core/services/usual-shelf'),
-  rememberUsualShelf: jest.fn().mockResolvedValue(true),
+  rememberInboundShelf: jest.fn().mockResolvedValue(true),
 }));
 
 const WAREHOUSE = '11111111-1111-4111-8111-111111111111';
@@ -69,7 +69,7 @@ describe.each([
   ['simpleInbound', 'inbound.simple'],
   ['simpleInboundFullscan', 'inbound.simple-fullscan'],
 ] as const)('InboundService.%s 선반 입고', (method, endpoint) => {
-  beforeEach(() => jest.mocked(rememberUsualShelf).mockClear());
+  beforeEach(() => jest.mocked(rememberInboundShelf).mockClear());
 
   it('선반 없는 줄은 커널에 locationId 키를 넘기지 않고 이벤트 키도 그대로다', async () => {
     const { service, recordArrival, withIdempotency } = build();
@@ -81,7 +81,7 @@ describe.each([
     expect(lines[0]).not.toHaveProperty('locationId');
     expect(lines[0].eventKey).toBe(`${endpoint}:k:0`);
     expect(withIdempotency.mock.calls[0][2]).toBe(dto);
-    expect(rememberUsualShelf).not.toHaveBeenCalled();
+    expect(rememberInboundShelf).not.toHaveBeenCalled();
   });
 
   it('줄마다 선반을 넘기고, 기억하라고 한 줄만 같은 트랜잭션에서 기억한다', async () => {
@@ -97,7 +97,7 @@ describe.each([
 
     const { lines } = recordArrival.mock.calls[0][0];
     expect(lines.map((line: { locationId?: string }) => line.locationId)).toEqual([SHELF, SHELF, undefined]);
-    expect(jest.mocked(rememberUsualShelf).mock.calls).toEqual([[TX, SKU_B, SHELF, WAREHOUSE]]);
+    expect(jest.mocked(rememberInboundShelf).mock.calls).toEqual([[TX, SKU_B, SHELF, WAREHOUSE]]);
     expect(result).toBe(RECEIVED);
   });
 });

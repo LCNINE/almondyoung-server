@@ -2,7 +2,7 @@ import { outboxPublisherFor } from '../../../fulfillment/outbox/__support__/outb
 import { INVENTORY_STREAM } from '@packages/event-contracts/streams';
 import * as postgres from 'postgres';
 import { drizzle, PostgresJsDatabase } from 'drizzle-orm/postgres-js';
-import { sql as dsql } from 'drizzle-orm';
+import { eq, sql as dsql } from 'drizzle-orm';
 import { randomUUID } from 'crypto';
 import { NotFoundError } from '@app/shared';
 import { DbService } from '@app/db';
@@ -101,6 +101,27 @@ describeIfDb('stock projection by-location (DB integration, rollback-only)', () 
       expect(result.details[1].locationCode).toBe(locB.code);
       expect(result.details[1].locationName).toBeNull();
       expect(result.details[1].quantity).toBe(7);
+    });
+  });
+
+  it('재고 기록이 없는 상품도 정해진 선반을 싣고, 이 창고 선반이 아니면 가져온 글자를 싣는다', async () => {
+    await inRollbackTx(async (tx) => {
+      const { warehouse, sku, locA } = await seedEntities(tx);
+      const other = await seedEntities(tx);
+      const read = () => reader.getBySkuAndWarehouse(sku.id, warehouse.id, tx);
+      const setUsual = (primaryLocationId: string) =>
+        tx.update(wmsTables.skus).set({ primaryLocationId }).where(eq(wmsTables.skus.id, sku.id));
+
+      expect(await read()).toEqual({ summary: null, details: [], usualShelfCode: null });
+
+      await tx.insert(wmsTables.skuShelfPositions).values({ skuId: sku.id, positionCode: 'OLD-1' });
+      expect((await read()).usualShelfCode).toBe('OLD-1');
+
+      await setUsual(locA.id);
+      expect((await read()).usualShelfCode).toBe(locA.code);
+
+      await setUsual(other.locA.id);
+      expect((await read()).usualShelfCode).toBe('OLD-1');
     });
   });
 

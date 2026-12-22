@@ -10,6 +10,8 @@ import { LocationOutboundService } from '../../../fulfillment/services/location-
 import { OutboundScanRejectionManager } from '../../../fulfillment/scan-rejections/outbound-scan-rejection.manager';
 import { WarehouseWorkContextController } from './warehouse-work-context.controller';
 import { InventoryController } from './inventory.controller';
+import { LocationController } from './location.controller';
+import { LocationService } from '../services/location.service';
 import { InventoryCommandService } from '../services/inventory-command.service';
 import { StockEventService } from '../services/stock-event.service';
 import { InventoryIdempotencyService } from '../services/inventory-idempotency.service';
@@ -26,12 +28,14 @@ import { StocktakingService } from '../../stocktaking/services/stocktaking.servi
 describe('warehouse v2 HTTP authorization and DTO contract', () => {
   let app: INestApplication;
   const mutation = jest.fn<Promise<unknown>, unknown[]>().mockResolvedValue({ lineId: 'line' });
+  const createShelf = jest.fn().mockResolvedValue({ id: 'shelf', code: 'Z-02-11' });
   beforeAll(async () => {
     const module = await Test.createTestingModule({
       controllers: [
         WarehouseWorkContextController,
         LocationOutboundController,
         InventoryController,
+        LocationController,
         InboundController,
         MovementController,
         StocktakingController,
@@ -60,6 +64,7 @@ describe('warehouse v2 HTTP authorization and DTO contract', () => {
           no_warehouse: ['catalog.product.read'],
           mapped_master: FIRST_GRANT_ROLE_PERMISSIONS.master,
         }),
+        { provide: LocationService, useValue: { createShelf } },
         { provide: LocationOutboundService, useValue: { force: mutation } },
         { provide: OutboundScanRejectionManager, useValue: { record: jest.fn().mockResolvedValue(false) } },
         { provide: InventoryIdempotencyService, useValue: { withIdempotency: mutation } },
@@ -257,6 +262,28 @@ describe('warehouse v2 HTTP authorization and DTO contract', () => {
       .send({ contractVersion: 2 })
       .expect(403);
     expect(mutation).not.toHaveBeenCalled();
+  });
+  it('lets only a master-write role create a shelf', async () => {
+    const path = '/locations/warehouses/00000000-0000-4000-8000-000000000003/shelves';
+    await request(app.getHttpServer() as Server)
+      .post(path)
+      .set('x-test-role', 'worker')
+      .send({ code: 'Z-02-11' })
+      .expect(403);
+    await request(app.getHttpServer() as Server)
+      .post(path)
+      .set('x-test-role', 'manager')
+      .send({})
+      .expect(400);
+    expect(createShelf).not.toHaveBeenCalled();
+
+    const response = await request(app.getHttpServer() as Server)
+      .post(path)
+      .set('x-test-role', 'manager')
+      .send({ code: 'Z-02-11' })
+      .expect(201);
+    expect(response.body).toEqual({ id: 'shelf', code: 'Z-02-11' });
+    expect(createShelf).toHaveBeenCalledWith('00000000-0000-4000-8000-000000000003', { code: 'Z-02-11' });
   });
   it('denies anonymous current receipt state before lookup', async () => {
     await request(app.getHttpServer() as Server)

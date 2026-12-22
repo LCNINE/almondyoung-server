@@ -27,6 +27,7 @@ import { NotFoundError } from '@app/shared';
 import { InjectTypedDb, DbService } from '@app/db';
 import { wmsTables, wmsSchema, DbTx } from '../../schema/inventory.schema';
 import { StockEventStore } from '../../core/repositories/stock-event.store';
+import { readUsualShelfCode, usualShelf, usualShelfCodeSql, usualShelfOn } from '../../core/services/usual-shelf';
 import { GetStockQueryDto } from '../dto/get-stock-query.dto';
 import { GetStockSummaryListQueryDto, StockSummaryListItemDto } from '../dto/stock-summary-list.dto';
 import { CurrentStockDto } from '../dto/current-stock.dto';
@@ -297,7 +298,6 @@ export class StockProjectionReader {
         .where(and(shelfStock, warehouseId ? eq(sl.warehouseId, warehouseId) : undefined))
         .groupBy(sl.skuId, sl.warehouseId)
         .as('ledger_shelves');
-      const usualShelf = alias(loc, 'usual_shelf');
       const locationMatch = (like: string) =>
         or(
           sql`(${v.skuId}, ${v.warehouseId}) in (${trx
@@ -383,9 +383,7 @@ export class StockProjectionReader {
             shelfPosition: sql<string | null>`coalesce(${ledgerShelves.code}, ${skuShelfPositions.positionCode})`.as(
               'shelf_position',
             ),
-            usualShelfCode: sql<string | null>`coalesce(${usualShelf.code}, ${skuShelfPositions.positionCode})`.as(
-              'usual_shelf_code',
-            ),
+            usualShelfCode: usualShelfCodeSql.as('usual_shelf_code'),
             stockType: skus.stockType,
             onHandQty: v.onHandQty,
             defectiveQty: v.defectiveQty,
@@ -410,15 +408,7 @@ export class StockProjectionReader {
           .innerJoin(skus, eq(skus.id, v.skuId))
           .leftJoin(skuGroups, eq(skuGroups.id, skus.groupId))
           .leftJoin(skuShelfPositions, eq(skuShelfPositions.skuId, v.skuId))
-          .leftJoin(
-            usualShelf,
-            and(
-              eq(usualShelf.id, skus.primaryLocationId),
-              eq(usualShelf.warehouseId, v.warehouseId),
-              eq(usualShelf.isActive, true),
-              eq(usualShelf.isSystem, false),
-            ),
-          )
+          .leftJoin(usualShelf, usualShelfOn(v.warehouseId))
           .leftJoin(ledgerShelves, and(eq(ledgerShelves.skuId, v.skuId), eq(ledgerShelves.warehouseId, v.warehouseId)))
           .leftJoin(replenishmentSkuOverrides, eq(replenishmentSkuOverrides.skuId, v.skuId))
           .leftJoin(unshipped, and(eq(unshipped.skuId, v.skuId), eq(unshipped.warehouseId, v.warehouseId)))
@@ -1032,6 +1022,8 @@ export class StockProjectionReader {
       tx,
     );
 
+    const usualShelfCode = await this.dbService.run((trx) => readUsualShelfCode(trx, skuId, warehouseId), tx);
+
     return {
       summary: summary
         ? {
@@ -1047,6 +1039,7 @@ export class StockProjectionReader {
           }
         : null,
       details,
+      usualShelfCode,
     };
   }
 

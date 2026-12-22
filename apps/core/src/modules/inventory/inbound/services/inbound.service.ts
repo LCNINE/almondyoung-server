@@ -18,7 +18,7 @@ import { toHistoryCancelBlockReason } from './inbound-receipt-policy';
 import { getTableColumns } from 'drizzle-orm';
 import { InboundReceipt } from '../../schema/inventory.schema';
 import { ReplayableDates } from '../../shared/mappers/stored-date';
-import { rememberUsualShelf } from '../../core/services/usual-shelf';
+import { rememberInboundShelf, rememberUsualShelf } from '../../core/services/usual-shelf';
 
 @Injectable()
 export class InboundService {
@@ -49,7 +49,7 @@ export class InboundService {
     }, tx);
   }
 
-  // 간편입고: 지정 창고의 입고기본존(품목에 선반을 골랐으면 그 선반)에 여러 SKU를 즉시 입고
+  // 간편입고: 지정 창고의 입고기본존에 여러 SKU를 즉시 입고
   async simpleInbound(dto: SimpleInboundDto, tx?: DbTx, actorId?: string) {
     return this.idempotency.withIdempotency(
       warehouseEndpoint('inbound.simple', dto),
@@ -160,7 +160,7 @@ export class InboundService {
 
     for (const item of items) {
       if (item.rememberAsUsual === true && item.locationId) {
-        await rememberUsualShelf(tx, item.skuId, item.locationId, dto.warehouseId);
+        await rememberInboundShelf(tx, item.skuId, item.locationId, dto.warehouseId);
       }
     }
   }
@@ -352,7 +352,9 @@ export class InboundService {
         occurredAt: wmsTables.inboundReceipts.occurredAt,
         method: wmsTables.inboundReceipts.method,
         warehouseId: wmsTables.inboundReceipts.warehouseId,
-        locationId: wmsTables.inboundReceipts.locationId,
+        locationId: sql<
+          string | null
+        >`coalesce(${wmsTables.inboundReceiptLines.originLocationId}, ${wmsTables.inboundReceipts.locationId})`,
         skuId: wmsTables.inboundReceiptLines.skuId,
         qtyReceived: wmsTables.inboundReceiptLines.quantity,
         qtyReturned: wmsTables.inboundReceiptLines.returnedQty,

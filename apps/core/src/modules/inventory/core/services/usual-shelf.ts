@@ -1,5 +1,24 @@
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql, type SQLWrapper } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { DbTx, wmsTables } from '../../schema/inventory.schema';
+import { normalizePositionCode } from '../../sku-field-capture/position-code';
+import { readShelfNumber } from '../shelf-code-reading';
+
+/** 화면에 보일 정해진 선반 — `skus` 에 `usualShelf`(조건 `usualShelfOn`)와 `skuShelfPositions` 를 left join 해서 쓴다. */
+export const usualShelf = alias(wmsTables.locations, 'usual_shelf');
+
+export function usualShelfOn(warehouseId: string | SQLWrapper) {
+  return and(
+    eq(usualShelf.id, wmsTables.skus.primaryLocationId),
+    eq(usualShelf.warehouseId, warehouseId),
+    eq(usualShelf.isActive, true),
+    eq(usualShelf.isSystem, false),
+  );
+}
+
+export const usualShelfCodeSql = sql<
+  string | null
+>`coalesce(${usualShelf.code}, ${wmsTables.skuShelfPositions.positionCode})`;
 
 export interface UsualShelf {
   /** 같은 창고의 사용 중인 일반 로케이션일 때만 채운다. 다른 창고·사용 중지·시스템 자리는 null. */
@@ -82,4 +101,65 @@ export async function rememberUsualShelf(
     .where(and(eq(wmsTables.skus.id, skuId), isNull(wmsTables.skus.primaryLocationId)))
     .returning({ id: wmsTables.skus.id });
   return updated.length > 0;
+}
+
+/** 이 창고에서 보일 정해진 선반 코드 — 사용 중인 평소 선반, 없으면 가져온 상품위치. 재고 기록이 없어도 읽는다. */
+export async function readUsualShelfCode(tx: DbTx, skuId: string, warehouseId: string): Promise<string | null> {
+  const { skus, skuShelfPositions } = wmsTables;
+  const [row] = await tx
+    .select({ code: usualShelfCodeSql })
+    .from(skus)
+    .leftJoin(usualShelf, usualShelfOn(warehouseId))
+    .leftJoin(skuShelfPositions, eq(skuShelfPositions.skuId, skus.id))
+    .where(eq(skus.id, skuId));
+
+  return row?.code ?? null;
+}
+
+/**
+ * 입고하며 넣은 선반을 기억한다. 가져온 상품위치가 이 창고의 쓰는 선반이면 그것이 이미 정해진 선반이므로,
+ * 다른 선반에 넣었을 때는 기억하지 않는다.
+ */
+export async function rememberInboundShelf(
+  tx: DbTx,
+  skuId: string,
+  locationId: string,
+  warehouseId: string,
+): Promise<boolean> {
+  const importedId = await findImportedShelfId(tx, skuId, warehouseId);
+
+  if (importedId !== null && importedId !== locationId.toLowerCase()) {
+    return false;
+  }
+
+  return rememberUsualShelf(tx, skuId, locationId, warehouseId);
+}
+
+async function findImportedShelfId(tx: DbTx, skuId: string, warehouseId: string): Promise<string | null> {
+  const { skuShelfPositions, locations } = wmsTables;
+  const [position] = await tx
+    .select({ positionCode: skuShelfPositions.positionCode })
+    .from(skuShelfPositions)
+    .where(eq(skuShelfPositions.skuId, skuId));
+
+  if (!position) {
+    return null;
+  }
+
+  const written = normalizePositionCode(position.positionCode);
+  const codes = [written, readShelfNumber(written)?.code ?? written];
+  const shelves = await tx
+    .select({ id: locations.id, code: locations.code })
+    .from(locations)
+    .where(
+      and(
+        eq(locations.warehouseId, warehouseId),
+        inArray(locations.code, codes),
+        eq(locations.isActive, true),
+        eq(locations.isSystem, false),
+      ),
+    );
+  const shelf = shelves.find((row) => row.code === written) ?? shelves[0];
+
+  return shelf?.id ?? null;
 }

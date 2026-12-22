@@ -148,6 +148,59 @@ describeIfDb('입고하면서 선반까지 넣기 (PostgreSQL)', () => {
     });
   });
 
+  it('가져온 선반 글자가 등록된 선반이면 그 선반에 넣을 때만 기억하고, 아니면 넣은 선반을 기억한다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { warehouse, skuA, skuB, shelf1, shelf2 } = await seed(tx);
+      await tx.insert(wmsTables.skuShelfPositions).values([
+        { skuId: skuA.id, positionCode: 'Z-2-9' },
+        { skuId: skuB.id, positionCode: '옛 창고' },
+      ]);
+      const receiveAt = (skuId: string, locationId: string) =>
+        receive(tx, warehouse.id, [{ skuId, quantity: 1, locationId, rememberAsUsual: true }]);
+
+      await receiveAt(skuA.id, shelf2.id);
+      expect(await usualOf(tx, skuA.id)).toBeNull();
+      await receiveAt(skuA.id, shelf1.id);
+      expect(await usualOf(tx, skuA.id)).toBe(shelf1.id);
+
+      await receiveAt(skuB.id, shelf2.id);
+      expect(await usualOf(tx, skuB.id)).toBe(shelf2.id);
+    });
+  });
+
+  it('가져온 선반이 중지됐으면 없는 것으로 보고 넣은 선반을 기억한다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { warehouse, skuA, shelf1, shelf2 } = await seed(tx);
+      await tx.insert(wmsTables.skuShelfPositions).values({ skuId: skuA.id, positionCode: 'Z-02-09' });
+      await tx.update(wmsTables.locations).set({ isActive: false }).where(eq(wmsTables.locations.id, shelf1.id));
+
+      await receive(tx, warehouse.id, [{ skuId: skuA.id, quantity: 1, locationId: shelf2.id, rememberAsUsual: true }]);
+
+      expect(await usualOf(tx, skuA.id)).toBe(shelf2.id);
+    });
+  });
+
+  it('입고현황은 줄마다 실제로 넣은 선반을 보인다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { warehouse, skuA, skuB, shelf1, shelf2 } = await seed(tx);
+      await receive(tx, warehouse.id, [
+        { skuId: skuA.id, quantity: 1, locationId: shelf1.id },
+        { skuId: skuB.id, quantity: 1, locationId: shelf2.id },
+      ]);
+
+      const { items } = await makeInboundService(tx as unknown as Database).listInboundStatus({
+        warehouseId: warehouse.id,
+      });
+
+      expect(new Map(items.map((item) => [item.skuId, item.locationId]))).toEqual(
+        new Map([
+          [skuA.id, shelf1.id],
+          [skuB.id, shelf2.id],
+        ]),
+      );
+    });
+  });
+
   it('다른 창고·중지·시스템·없는 선반은 거절하고 원장을 건드리지 않는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const { warehouse, otherWarehouse, skuA, skuB, shelf1, shelf2, location } = await seed(tx);
@@ -213,6 +266,33 @@ describeIfDb('입고하면서 선반까지 넣기 (PostgreSQL)', () => {
         .from(wmsTables.locations)
         .where(eq(wmsTables.locations.rackId, racks[0].id));
       expect(bins).toEqual([{ id: first.id, bin: '05' }]);
+    });
+  });
+
+  it('같은 칸이 다른 자릿수로 있으면 또 만들지 않고, 중지됐으면 409', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { warehouse, location, shelf1 } = await seed(tx);
+      const [rack] = await tx
+        .select({ id: wmsTables.locations.rackId })
+        .from(wmsTables.locations)
+        .where(eq(wmsTables.locations.id, shelf1.id));
+      const [legacy] = await tx
+        .insert(wmsTables.locations)
+        .values({
+          warehouseId: warehouse.id,
+          code: 'Z-02-005',
+          locationType: 'standard',
+          rackId: rack.id,
+          binIdentifier: '005',
+        })
+        .returning();
+
+      for (const code of ['Z-02-05', 'Z-02-005']) {
+        expect(await location.createShelf(warehouse.id, { code }, tx)).toEqual({ id: legacy.id, code: 'Z-02-005' });
+      }
+
+      await tx.update(wmsTables.locations).set({ isActive: false }).where(eq(wmsTables.locations.id, legacy.id));
+      await expect(location.createShelf(warehouse.id, { code: 'Z-02-05' }, tx)).rejects.toBeInstanceOf(ConflictError);
     });
   });
 

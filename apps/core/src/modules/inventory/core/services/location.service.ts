@@ -10,17 +10,29 @@ import {
   CreateZoneLocationDto,
   AddCustomBinDto,
   LocationCreateResultDto,
+  SHELF_CODE_MESSAGE,
   ShelfDto,
 } from '../dto/location-create.dto';
 import { UpdateLocationDto, UpdateColumnDto, UpdateRackDto } from '../dto/location-update.dto';
 import { LocationQueryDto } from '../dto/location-query.dto';
 import { SystemLocationRole } from '../types';
 import { SYSTEM_LOCATION_DEFAULTS } from '../constants/warehouse.constants';
-import { autoBinIdentifier, rackBinLocationCode } from '../location-code';
-import { readShelfCode } from '../shelf-code-reading';
+import { autoBinIdentifier, isNumericBin, rackBinLocationCode } from '../location-code';
+import { readShelfNumber } from '../shelf-code-reading';
 import { normalizePositionCode } from '../../sku-field-capture/position-code';
 import { BadRequestError, ConflictError, NotFoundError } from '@app/shared';
 import { RackBinChanges, syncRackBins } from './rack-bin-sync';
+
+const SHELF_BUSY_MESSAGE = '다른 사람이 같은 선반을 바꾸고 있어요. 잠시 뒤 다시 시도해 주세요';
+
+const SHELF_COLUMNS = {
+  id: wmsTables.locations.id,
+  code: wmsTables.locations.code,
+  isActive: wmsTables.locations.isActive,
+  isSystem: wmsTables.locations.isSystem,
+};
+
+type ShelfFacts = Pick<Location, keyof typeof SHELF_COLUMNS>;
 
 @Injectable()
 export class LocationService {
@@ -568,22 +580,27 @@ export class LocationService {
 
   /** 선반 한 칸 만들기. 랙이 없으면 그 칸만 가진 랙을 함께 만들고, 이미 있는 선반이면 그 선반을 돌려준다. */
   async createShelf(warehouseId: string, dto: CreateShelfDto, tx?: DbTx): Promise<ShelfDto> {
-    const reading = readShelfCode(normalizePositionCode(dto.code));
-    const readable = reading.kind === 'exact' || (reading.kind === 'fixed' && reading.rule === 'zero-pad');
-    const binNumber = readable ? Number.parseInt(reading.bin, 10) : 0;
+    const reading = readShelfNumber(normalizePositionCode(dto.code));
 
-    // 랙·칸 번호는 1부터고, 같은 칸을 다른 자릿수(`005`)로 또 만들지 않는다.
-    if (!readable || reading.rackNumber < 1 || binNumber < 1 || reading.bin !== autoBinIdentifier(binNumber)) {
-      throw new BadRequestError('선반 번호는 A-01-02처럼 적어 주세요');
+    if (!reading) {
+      throw new BadRequestError(SHELF_CODE_MESSAGE);
     }
 
     const { code, column: columnName, rackNumber, bin } = reading;
+    const binNumber = Number.parseInt(bin, 10);
 
     return this.dbService.run(async (trx) => {
-      const existing = await this.findUsableShelf(trx, warehouseId, code);
+      const existing =
+        (await this.findShelfByCode(trx, warehouseId, code)) ??
+        (await this.findShelfByBinNumber(trx, warehouseId, columnName, rackNumber, binNumber));
 
       if (existing) {
-        return existing;
+        return this.requireUsableShelf(existing);
+      }
+
+      // 새로 만들 때만 막는다 — 랙·칸 번호는 1부터고, 칸 이름은 자석 라벨 꼴 하나뿐이다.
+      if (rackNumber < 1 || binNumber < 1 || bin !== autoBinIdentifier(binNumber)) {
+        throw new BadRequestError(SHELF_CODE_MESSAGE);
       }
 
       const [column] = await trx
@@ -614,38 +631,62 @@ export class LocationService {
           isActive: true,
         })
         .onConflictDoNothing({ target: [wmsTables.locations.warehouseId, wmsTables.locations.code] })
-        .returning({ id: wmsTables.locations.id, code: wmsTables.locations.code });
-      const shelf = created ?? (await this.findUsableShelf(trx, warehouseId, code));
+        .returning(SHELF_COLUMNS);
+      const shelf = created ?? (await this.findShelfByCode(trx, warehouseId, code));
 
       if (!shelf) {
-        throw new Error(`Shelf creation returned no row: ${code}`);
+        throw new ConflictError(SHELF_BUSY_MESSAGE);
       }
 
-      return { id: shelf.id, code: shelf.code };
+      return this.requireUsableShelf(shelf);
     }, tx);
   }
 
-  private async findUsableShelf(tx: DbTx, warehouseId: string, code: string): Promise<ShelfDto | null> {
-    const [location] = await tx
-      .select({
-        id: wmsTables.locations.id,
-        code: wmsTables.locations.code,
-        isActive: wmsTables.locations.isActive,
-        isSystem: wmsTables.locations.isSystem,
-      })
+  private requireUsableShelf(shelf: ShelfFacts): ShelfDto {
+    if (!shelf.isActive || shelf.isSystem) {
+      throw new ConflictError('쓰지 않는 선반이에요. 로케이션 관리에서 확인해 주세요');
+    }
+
+    return { id: shelf.id, code: shelf.code };
+  }
+
+  private async findShelfByCode(tx: DbTx, warehouseId: string, code: string): Promise<ShelfFacts | undefined> {
+    const [shelf] = await tx
+      .select(SHELF_COLUMNS)
       .from(wmsTables.locations)
       .where(and(eq(wmsTables.locations.warehouseId, warehouseId), eq(wmsTables.locations.code, code)))
       .limit(1);
 
-    if (!location) {
-      return null;
-    }
+    return shelf;
+  }
 
-    if (!location.isActive || location.isSystem) {
-      throw new ConflictError('쓰지 않는 선반이에요. 로케이션 관리에서 확인해 주세요');
-    }
+  /** 같은 랙에서 번호가 같은 칸 — `05` 를 찾을 때 `5`·`005` 로 적힌 칸도 같은 칸이다. */
+  private async findShelfByBinNumber(
+    tx: DbTx,
+    warehouseId: string,
+    columnName: string,
+    rackNumber: number,
+    binNumber: number,
+  ): Promise<ShelfFacts | undefined> {
+    const { locations, locationRacks, locationColumns } = wmsTables;
+    const bins = await tx
+      .select({ ...SHELF_COLUMNS, binIdentifier: locations.binIdentifier })
+      .from(locations)
+      .innerJoin(locationRacks, eq(locationRacks.id, locations.rackId))
+      .innerJoin(locationColumns, eq(locationColumns.id, locationRacks.columnId))
+      .where(
+        and(
+          eq(locationColumns.warehouseId, warehouseId),
+          eq(locationColumns.columnName, columnName),
+          eq(locationRacks.rackNumber, rackNumber),
+        ),
+      )
+      .orderBy(asc(locations.code));
+    const same = bins.filter(({ binIdentifier }) => {
+      return binIdentifier !== null && isNumericBin(binIdentifier) && Number.parseInt(binIdentifier, 10) === binNumber;
+    });
 
-    return { id: location.id, code: location.code };
+    return same.find((bin) => bin.isActive && !bin.isSystem) ?? same[0];
   }
 
   private async ensureRackForShelf(tx: DbTx, columnId: string, rackNumber: number, binNumber: number): Promise<string> {
@@ -679,7 +720,7 @@ export class LocationService {
     const rack = created ?? (await findRack());
 
     if (!rack) {
-      throw new Error(`Rack creation returned no row: ${columnId}/${rackNumber}`);
+      throw new ConflictError(SHELF_BUSY_MESSAGE);
     }
 
     return rack.id;
