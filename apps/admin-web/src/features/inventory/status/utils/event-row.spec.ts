@@ -1,0 +1,122 @@
+import { CustomError } from '@/lib/api/customError';
+import type { StockEventRowDto } from '@/lib/types/dto/inventory';
+import {
+  cancelReason,
+  eventMemo,
+  kstToday,
+  rangeError,
+  transitionLabel,
+} from './event-row';
+
+const refused = (statusCode: number, code: string, message: string) =>
+  new CustomError({ message, statusCode, response: { code, message } });
+
+const row = (over: Partial<StockEventRowDto> = {}): StockEventRowDto => ({
+  id: 'e-1',
+  occurredAt: '2026-12-22T01:00:00.000Z',
+  type: 'in',
+  transitionType: 'RECEIVE',
+  skuId: 'sku-1',
+  skuName: '필튜브',
+  groupName: null,
+  locationCode: null,
+  quantity: 3,
+  reason: null,
+  actorId: null,
+  cancelled: false,
+  isReversal: false,
+  ...over,
+});
+
+describe('kstToday', () => {
+  afterEach(() => jest.useRealTimers());
+
+  it('한국 날짜로 오늘을 준다', () => {
+    jest.useFakeTimers({ now: new Date('2026-12-21T15:30:00.000Z') });
+
+    expect(kstToday()).toBe('2026-12-22');
+  });
+});
+
+describe('rangeError', () => {
+  it('시작일이 종료일보다 늦으면 막는다', () => {
+    expect(rangeError('2026-12-31', '2026-12-01')).toBe(
+      '시작일이 종료일보다 늦어요'
+    );
+  });
+
+  it('시작일을 넣어 92일까지 볼 수 있다', () => {
+    expect(rangeError('2026-10-01', '2026-12-31')).toBe('');
+    expect(rangeError('2026-10-01', '2027-01-01')).toBe(
+      '기간은 92일까지 볼 수 있어요'
+    );
+  });
+
+  it('하루는 볼 수 있고 빈 날짜는 막는다', () => {
+    expect(rangeError('2026-12-22', '2026-12-22')).toBe('');
+    expect(rangeError('', '2026-12-22')).toBe('기간을 넣어 주세요');
+  });
+});
+
+describe('transitionLabel', () => {
+  it('작업구분을 우리말로 바꾼다', () => {
+    expect(transitionLabel('RECEIVE')).toBe('입고');
+    expect(transitionLabel('SHIP')).toBe('출고');
+    expect(transitionLabel('MOVE')).toBe('이동');
+    expect(transitionLabel('SCRAP')).toBe('폐기');
+    expect(transitionLabel('ADJUST_UP')).toBe('조정(증가)');
+    expect(transitionLabel('ADJUST_DOWN')).toBe('조정(감소)');
+  });
+});
+
+describe('eventMemo', () => {
+  it('취소된 기록과 반대 기록을 메모 앞에 적는다', () => {
+    expect(eventMemo(row())).toBe('-');
+    expect(eventMemo(row({ reason: '실사 조정' }))).toBe('실사 조정');
+    expect(eventMemo(row({ cancelled: true, reason: '실사 조정' }))).toBe(
+      '취소됨 · 실사 조정'
+    );
+    expect(
+      eventMemo(
+        row({
+          isReversal: true,
+          reason: 'REVERSAL of 0b6f0d38-6a3a-4a51-9f3e-2b0c9d1e7a10',
+        })
+      )
+    ).toBe('취소 기록');
+  });
+});
+
+describe('cancelReason', () => {
+  it('서버가 거절한 이유를 우리말로 보인다', () => {
+    expect(
+      cancelReason(
+        refused(409, 'STOCK_EVENT_ALREADY_REVERSED', 'Event e-1 has already been reversed')
+      )
+    ).toBe('이미 취소된 기록이에요');
+    expect(
+      cancelReason(
+        refused(
+          409,
+          'SHIPMENT_DISPATCH_REVERSAL_REQUIRES_RECALL',
+          'Shipment dispatch events can only be reversed through the exact recall operation'
+        )
+      )
+    ).toBe('송장 발송으로 나간 기록은 여기서 취소할 수 없어요');
+    expect(cancelReason(refused(403, 'FORBIDDEN', 'Forbidden'))).toBe(
+      '취소할 권한이 없어요'
+    );
+    expect(cancelReason(refused(400, 'BAD_REQUEST', 'Event e-1 not found'))).toBe(
+      '서버가 거절해 취소하지 못했어요. 목록을 새로 불러와 확인해 주세요'
+    );
+  });
+
+  it('응답을 모르면 취소됐는지 확인하지 못했다고 한다', () => {
+    const unknown =
+      '응답을 받지 못해 취소됐는지 확인하지 못했어요. 목록을 새로 불러와 확인해 주세요';
+
+    expect(cancelReason(refused(503, 'UNAVAILABLE', 'down'))).toBe(unknown);
+    expect(cancelReason(refused(408, 'TIMEOUT', 'timeout'))).toBe(unknown);
+    expect(cancelReason(new Error('Network Error'))).toBe(unknown);
+  });
+});

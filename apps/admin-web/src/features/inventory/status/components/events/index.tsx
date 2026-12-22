@@ -1,0 +1,416 @@
+'use client';
+
+import { useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { toast } from 'sonner';
+import { Container } from '@/components/admin-ui-experimental/common/container/container';
+import { Header } from '@/components/admin-ui-experimental/common/header/header';
+import {
+  LIST_BUTTON,
+  LIST_BUTTON_PRIMARY,
+} from '@/components/common/list-styles';
+import {
+  MergedDataTable,
+  type MergedTableColumn,
+} from '@/components/common/merged-data-table';
+import { SimplePagination } from '@/components/simple-pagination';
+import { useOperatorNames } from '@/features/order/fulfillments/detail/operation-operator';
+import { ListDialog } from '@/features/order/history/components/list/list-dialog';
+import { usePermissionCheck } from '@/hooks/use-permission';
+import { parseServerError } from '@/lib/api/server-error';
+import { useCancelStockEvent, useStockEvents } from '@/lib/services/inventory';
+import type {
+  StockEventRowDto,
+  StockEventType,
+} from '@/lib/types/dto/inventory';
+import { cn } from '@/lib/utils/ui';
+import { useStockWarehouse } from '../../hooks/use-stock-list';
+import { useStockSave } from '../../hooks/use-stock-save';
+import { doneText, runEach, type BatchResult } from '../../utils/batch';
+import {
+  cancelReason,
+  EVENT_TYPES,
+  eventMemo,
+  isCancellable,
+  kstToday,
+  occurredText,
+  rangeError,
+  transitionLabel,
+  typeLabel,
+} from '../../utils/event-row';
+import { targetName } from '../../utils/selection';
+import { numberText } from '../../utils/stock-row';
+import { StockError } from '../../utils/stock-write';
+import { BatchResultDialog } from '../dialogs/batch-result-dialog';
+import { DateRange, INPUT, Row, Select } from '../filter-box';
+import { LoadError } from '../load-error';
+
+const PAGE_SIZE = 20;
+
+type Terms = {
+  from: string;
+  to: string;
+  type?: StockEventType;
+  search?: string;
+};
+
+type Draft = {
+  from: string | undefined;
+  to: string | undefined;
+  type: StockEventType | '';
+  search: string;
+};
+
+const rowName = (row: StockEventRowDto) =>
+  targetName({
+    group: { groupName: row.groupName ?? row.skuName },
+    sku: { skuName: row.skuName },
+  });
+
+export function StockEvents() {
+  const params = useSearchParams();
+  const { warehouses, warehouseId } = useStockWarehouse(
+    params.get('warehouseId')
+  );
+  const { canRun } = usePermissionCheck();
+  const [today] = useState(kstToday);
+  const [draft, setDraft] = useState<Draft>({
+    from: today,
+    to: today,
+    type: '',
+    search: '',
+  });
+  const [terms, setTerms] = useState<Terms>({ from: today, to: today });
+  const [page, setPage] = useState(1);
+  const [formError, setFormError] = useState('');
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [confirming, setConfirming] = useState(false);
+  const [result, setResult] = useState<BatchResult | null>(null);
+  const cancelEvent = useCancelStockEvent({
+    networkMode: 'always',
+    refreshStocks: false,
+  });
+  const save = useStockSave('선택 취소', useCancelStockEvent);
+  const events = useStockEvents(
+    { warehouseId: warehouseId ?? '', ...terms, page, limit: PAGE_SIZE },
+    { enabled: !!warehouseId }
+  );
+
+  const rows = warehouseId ? (events.data?.data ?? []) : [];
+  const total = events.data?.total ?? 0;
+  const lastPage = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const settled = events.isSuccess && !events.isPlaceholderData;
+  const targets = settled
+    ? rows.filter((row) => picked.has(row.id) && isCancellable(row))
+    : [];
+  const operatorName = useOperatorNames(rows.map((row) => row.actorId));
+  const warehouseName =
+    warehouses.data?.find((item) => item.id === warehouseId)?.name ?? '-';
+  const denied = !canRun(useCancelStockEvent);
+
+  const set = (change: Partial<Draft>) =>
+    setDraft((prev) => ({ ...prev, ...change }));
+
+  const search = () => {
+    if (save.busy) return;
+
+    const from = draft.from ?? '';
+    const to = draft.to ?? '';
+    const error = rangeError(from, to);
+
+    setFormError(error);
+
+    if (error) return;
+
+    const next: Terms = {
+      from,
+      to,
+      type: draft.type || undefined,
+      search: draft.search.trim() || undefined,
+    };
+
+    setPicked(new Set());
+
+    if (JSON.stringify(next) === JSON.stringify(terms) && page === 1) {
+      if (warehouseId) void events.refetch();
+
+      return;
+    }
+
+    setTerms(next);
+    setPage(1);
+  };
+
+  const goPage = (next: number) => {
+    if (save.busy) return;
+
+    setPicked(new Set());
+    setPage(next);
+  };
+
+  const cancelPicked = () =>
+    void save.run(async () => {
+      let refused = false;
+
+      const done = await runEach(targets, rowName, async (row) => {
+        if (refused) throw new StockError('권한이 없어 취소하지 않았어요');
+
+        try {
+          save.assertOpen();
+        } catch {
+          throw new StockError(
+            save.isOpen()
+              ? '권한이 바뀌어 취소하지 않았어요'
+              : '화면을 떠나 취소하지 않았어요'
+          );
+        }
+
+        save.markStale();
+
+        try {
+          await cancelEvent.mutateAsync(row.id);
+        } catch (err) {
+          refused = parseServerError(err).status === 403;
+
+          throw new StockError(cancelReason(err));
+        }
+
+        return 'done';
+      });
+
+      save.report(done, () => {
+        setConfirming(false);
+        setPicked(new Set());
+
+        if (done.failed.length > 0 || done.skipped.length > 0) {
+          setResult(done);
+
+          return;
+        }
+
+        toast.success(`${done.done}건을 취소했어요`);
+      });
+    });
+
+  const columns: MergedTableColumn<StockEventRowDto>[] = [
+    {
+      key: 'occurredAt',
+      label: '일자',
+      width: 'w-[130px]',
+      render: (_, row) => occurredText(row.occurredAt),
+    },
+    {
+      key: 'type',
+      label: '구분',
+      width: 'w-[60px]',
+      align: 'center',
+      render: (_, row) => typeLabel(row.type),
+    },
+    {
+      key: 'groupName',
+      label: '상품명',
+      render: (_, row) => row.groupName ?? row.skuName,
+    },
+    { key: 'skuName', label: '옵션명' },
+    {
+      key: 'warehouse',
+      label: '창고명',
+      width: 'w-[120px]',
+      render: () => warehouseName,
+    },
+    {
+      key: 'locationCode',
+      label: '위치',
+      width: 'w-[90px]',
+      render: (_, row) => row.locationCode ?? '-',
+    },
+    {
+      key: 'transitionType',
+      label: '작업구분',
+      width: 'w-[84px]',
+      align: 'center',
+      render: (_, row) => transitionLabel(row.transitionType),
+    },
+    {
+      key: 'quantity',
+      label: '수량',
+      width: 'w-[70px]',
+      align: 'right',
+      render: (_, row) => numberText(row.quantity),
+    },
+    {
+      key: 'actorId',
+      label: '작업자',
+      width: 'w-[90px]',
+      render: (_, row) => operatorName(row.actorId) || '-',
+    },
+    { key: 'reason', label: '메모', render: (_, row) => eventMemo(row) },
+  ];
+
+  return (
+    <Container>
+      <Header title="입출고 목록" />
+
+      <div className="px-3 pb-3.5">
+        <form
+          className="border border-t-2 border-[#dbdbdb] border-t-[#066d9b] text-[13px] text-[#222]"
+          onSubmit={(e) => {
+            e.preventDefault();
+            search();
+          }}
+        >
+          <Row label="기간">
+            <DateRange
+              label="기간"
+              from={draft.from}
+              to={draft.to}
+              onFrom={(from) => set({ from })}
+              onTo={(to) => set({ to })}
+            />
+          </Row>
+          <Row label="구분">
+            <Select
+              label="구분"
+              value={draft.type}
+              options={EVENT_TYPES}
+              onChange={(type) => set({ type })}
+            />
+            <input
+              className={cn(INPUT, 'flex-[0_1_380px]')}
+              aria-label="상품명"
+              placeholder="상품명"
+              value={draft.search}
+              onChange={(e) => set({ search: e.target.value })}
+            />
+            <button
+              type="submit"
+              className={cn(LIST_BUTTON_PRIMARY, 'h-7')}
+              disabled={save.busy}
+            >
+              검색
+            </button>
+          </Row>
+          {formError && (
+            <p role="alert" className="px-3 py-2 text-[#a94442]">
+              {formError}
+            </p>
+          )}
+        </form>
+
+        <div className="mt-3.5 mb-1.5 flex flex-wrap items-center gap-1.5 text-[13px] text-[#222]">
+          <span className="inline-flex h-[30px] border border-[#ccc] leading-[28px]">
+            <b className="bg-[#eee] px-2.5">총</b>
+            <span className="px-2.5">{numberText(total)}건</span>
+            <span className="bg-[#eee] px-2.5">
+              선택 {numberText(targets.length)}건
+            </span>
+          </span>
+          <button
+            type="button"
+            className={LIST_BUTTON}
+            disabled={targets.length === 0 || save.busy || denied}
+            onClick={() => setConfirming(true)}
+          >
+            선택 취소
+          </button>
+        </div>
+
+        {warehouses.isError && (
+          <LoadError
+            title="창고를 불러오지 못했어요"
+            error={warehouses.error}
+            onRetry={() => void warehouses.refetch()}
+          />
+        )}
+        {events.isError && (
+          <LoadError
+            title="목록을 불러오지 못했어요"
+            error={events.error}
+            onRetry={() => void events.refetch()}
+          />
+        )}
+        {warehouses.isSuccess && !warehouseId && (
+          <p className="py-[50px] text-center text-[13px]">
+            재고 현황에서 창고를 골라 주세요
+          </p>
+        )}
+
+        {warehouseId && (
+          <MergedDataTable<StockEventRowDto>
+            data={rows}
+            columns={columns}
+            rowKey="id"
+            groupKey="id"
+            loading={events.isPending}
+            isFetching={events.isFetching && !save.busy}
+            emptyMessage="조건에 맞는 기록이 없어요"
+            selectable
+            selectedRowKeys={picked}
+            onSelectedRowKeysChange={setPicked}
+            isRowSelectable={(row) => isCancellable(row) && !save.busy}
+          />
+        )}
+
+        {settled && (
+          <div className="flex justify-end px-1.5 py-3 text-[13px] text-[#222]">
+            <span className="flex items-center gap-2">
+              {PAGE_SIZE}개씩
+              <SimplePagination
+                currentPage={page}
+                totalPages={lastPage}
+                onPageChange={goPage}
+              />
+            </span>
+          </div>
+        )}
+      </div>
+
+      {confirming && (
+        <ListDialog
+          title="선택 취소"
+          onClose={() => setConfirming(false)}
+          locked={save.busy}
+          className="sm:max-w-[420px]"
+          footer={
+            <>
+              <button
+                type="button"
+                className={LIST_BUTTON_PRIMARY}
+                disabled={save.busy || denied}
+                onClick={cancelPicked}
+              >
+                취소하기
+              </button>
+              <button
+                type="button"
+                className={LIST_BUTTON}
+                disabled={save.busy}
+                autoFocus
+                onClick={() => setConfirming(false)}
+              >
+                닫기
+              </button>
+            </>
+          }
+        >
+          <p className="px-1 py-4 text-center text-[13px]">
+            {`${targets.length}건을 취소할까요? 반대 기록이 남아요`}
+          </p>
+          {save.error && (
+            <p role="alert" className="pb-2 text-center text-[#a94442]">
+              {save.error}
+            </p>
+          )}
+        </ListDialog>
+      )}
+      {result && (
+        <BatchResultDialog
+          title="선택 취소"
+          doneText={doneText(result)}
+          result={result}
+          onClose={() => setResult(null)}
+        />
+      )}
+    </Container>
+  );
+}

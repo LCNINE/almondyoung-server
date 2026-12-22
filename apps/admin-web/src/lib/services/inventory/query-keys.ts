@@ -5,6 +5,7 @@ import type {
   StockSummaryQuery,
   StockSummaryByGroupQuery,
   StockHistoryQuery,
+  StockEventsQuery,
   StocktakingSessionQuery,
   SupplierFiltersDto,
   HolderFiltersDto,
@@ -39,6 +40,8 @@ export const inventoryQueryKeys = {
     ['stocks', 'sku', sku, 'warehouse', warehouseId] as const,
   stockHistory: (query: StockHistoryQuery) =>
     ['stocks', 'history', query] as const,
+  stockEvents: (query: StockEventsQuery) =>
+    ['stocks', 'events', query] as const,
   stockValuationSummary: ['stocks', 'valuation', 'summary'] as const,
   stockValuationProducts: (query?: unknown) =>
     ['stocks', 'valuation', 'products', query] as const,

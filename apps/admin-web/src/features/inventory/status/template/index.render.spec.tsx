@@ -383,6 +383,16 @@ describe('창고', () => {
     await press('다시 시도');
     await screen.findByText('필튜브');
   });
+
+  it('입출고 목록 버튼은 지금 보고 있는 창고를 넘긴다', async () => {
+    window.localStorage.setItem(WAREHOUSE_KEY, W3);
+    open('');
+
+    await screen.findByText('필튜브');
+    expect(
+      screen.getByRole('link', { name: '입출고 목록' }).getAttribute('href')
+    ).toBe(`/inventory/status/events?warehouseId=${W3}`);
+  });
 });
 
 describe('검색', () => {

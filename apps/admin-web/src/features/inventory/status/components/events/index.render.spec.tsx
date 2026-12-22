@@ -1,0 +1,392 @@
+/**
+ * @jest-environment jsdom
+ */
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { toast } from 'sonner';
+import { CustomError } from '@/lib/api/customError';
+import { stocksClient } from '@/lib/api/domains/inventory/stocks.client';
+import { warehousesClient } from '@/lib/api/domains/inventory/warehouses.client';
+import { inventoryQueryKeys } from '@/lib/services/inventory';
+import type {
+  StockEventRowDto,
+  WarehouseDto,
+} from '@/lib/types/dto/inventory';
+import { kstToday } from '../../utils/event-row';
+import { StockEvents } from './index';
+
+let mockSearch = '';
+
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({ push: jest.fn() }),
+  useSearchParams: () => new URLSearchParams(mockSearch),
+}));
+
+jest.mock('@/lib/api/domains/inventory/stocks.client', () => ({
+  stocksClient: { getStockEvents: jest.fn(), cancelStockEvent: jest.fn() },
+}));
+
+jest.mock('@/lib/api/domains/inventory/warehouses.client', () => ({
+  warehousesClient: { getWarehouses: jest.fn() },
+}));
+
+jest.mock('@/features/order/fulfillments/detail/operation-operator', () => ({
+  useOperatorNames: () => (id: string | null | undefined) =>
+    id === 'u-1' ? '박직원' : '',
+}));
+
+jest.mock('sonner', () => ({
+  toast: { error: jest.fn(), success: jest.fn() },
+}));
+
+let mockAllowed = true;
+
+jest.mock('@/hooks/use-permission', () => ({
+  usePermissionCheck: () => ({ canRun: () => mockAllowed }),
+}));
+
+const W1 = '11111111-1111-4111-8111-111111111111';
+const W2 = '22222222-2222-4222-8222-222222222222';
+const load = jest.mocked(stocksClient.getStockEvents);
+const cancel = jest.mocked(stocksClient.cancelStockEvent);
+
+const warehouse = (
+  id: string,
+  name: string,
+  isSellable: boolean
+): WarehouseDto => ({ id, name, isSellable, type: 'domestic', location: '' });
+
+const row = (over: Partial<StockEventRowDto> = {}): StockEventRowDto => ({
+  id: 'e-1',
+  occurredAt: '2026-12-22T01:05:00.000Z',
+  type: 'in',
+  transitionType: 'RECEIVE',
+  skuId: 'sku-1',
+  skuName: '핑크',
+  groupName: '필튜브',
+  locationCode: 'CC-03-02',
+  quantity: 3,
+  reason: '간편입고',
+  actorId: 'u-1',
+  cancelled: false,
+  isReversal: false,
+  ...over,
+});
+
+const rows = [
+  row(),
+  row({
+    id: 'e-2',
+    skuName: '블루',
+    type: 'adjust',
+    transitionType: 'ADJUST_DOWN',
+    quantity: -2,
+    actorId: 'u-9',
+  }),
+  row({ id: 'e-3', skuName: '그린', cancelled: true }),
+  row({ id: 'e-4', skuName: '옐로', isReversal: true }),
+];
+
+const refused = (statusCode: number, code: string, message: string) =>
+  new CustomError({ message, statusCode, response: { code, message } });
+
+let client: QueryClient;
+
+function open(search = `?warehouseId=${W2}`) {
+  mockSearch = search;
+  client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  return render(
+    <QueryClientProvider client={client}>
+      <StockEvents />
+    </QueryClientProvider>
+  );
+}
+
+const lastQuery = () => load.mock.calls.at(-1)?.[0];
+const press = (name: string | RegExp) =>
+  userEvent.click(screen.getByRole('button', { name }));
+const resultOf = async (done: string) => {
+  await screen.findByText(done);
+
+  return screen.getByRole('dialog');
+};
+const checks = () => screen.getAllByRole('checkbox', { name: '행 선택' });
+
+async function pickTwo() {
+  await screen.findByText('핑크');
+
+  const [first, second] = checks();
+
+  await userEvent.click(first);
+  await userEvent.click(second);
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockAllowed = true;
+  window.localStorage.clear();
+  load.mockResolvedValue({ data: rows, total: 4 });
+  cancel.mockResolvedValue(undefined);
+  jest
+    .mocked(warehousesClient.getWarehouses)
+    .mockResolvedValue([
+      warehouse(W1, '중국 창고', false),
+      warehouse(W2, '부천 물류창고', true),
+    ]);
+});
+
+afterEach(() => {
+  cleanup();
+  client.clear();
+});
+
+describe('검색', () => {
+  it('주소의 창고로 오늘 하루를 첫 쪽부터 부른다', async () => {
+    open(`?warehouseId=${W1}`);
+
+    await screen.findByText('핑크');
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(lastQuery()).toEqual({
+      warehouseId: W1,
+      from: kstToday(),
+      to: kstToday(),
+      page: 1,
+      limit: 20,
+    });
+  });
+
+  it('주소에 창고가 없으면 재고 현황과 같은 기본 창고로 부른다', async () => {
+    open('');
+
+    await screen.findByText('핑크');
+    expect(lastQuery()?.warehouseId).toBe(W2);
+  });
+
+  it('구분과 상품명을 넣어 검색하면 첫 쪽부터 다시 부른다', async () => {
+    open();
+
+    await screen.findByText('핑크');
+    fireEvent.change(screen.getByLabelText('구분'), {
+      target: { value: 'adjust' },
+    });
+    await userEvent.type(screen.getByLabelText('상품명'), '필튜브{Enter}');
+
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+    expect(lastQuery()).toMatchObject({
+      type: 'adjust',
+      search: '필튜브',
+      page: 1,
+    });
+  });
+
+  it.each([
+    ['2026-12-31', '2026-12-01', '시작일이 종료일보다 늦어요'],
+    ['2026-09-30', '2026-12-31', '기간은 92일까지 볼 수 있어요'],
+  ])('%s ~ %s 는 요청하지 않고 안내한다', async (from, to, text) => {
+    open();
+
+    await screen.findByText('핑크');
+    fireEvent.change(screen.getByLabelText('기간 시작'), {
+      target: { value: from },
+    });
+    fireEvent.change(screen.getByLabelText('기간 끝'), {
+      target: { value: to },
+    });
+    await press('검색');
+
+    expect(screen.getByRole('alert').textContent).toContain(text);
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('표', () => {
+  it('칸을 순서대로 보이고 입력구분은 없다', async () => {
+    open();
+
+    await screen.findByText('핑크');
+
+    const heads = screen
+      .getAllByRole('columnheader')
+      .map((cell) => cell.textContent)
+      .filter(Boolean);
+
+    expect(heads).toEqual([
+      '일자',
+      '구분',
+      '상품명',
+      '옵션명',
+      '창고명',
+      '위치',
+      '작업구분',
+      '수량',
+      '작업자',
+      '메모',
+    ]);
+  });
+
+  it('줄마다 값을 보이고 이름을 모르는 작업자는 - 로 보인다', async () => {
+    open();
+
+    const first = (await screen.findByText('핑크')).closest('tr');
+    const second = screen.getByText('블루').closest('tr');
+
+    expect(first).not.toBeNull();
+    expect(second).not.toBeNull();
+
+    const cells = (tr: HTMLElement | null) =>
+      within(tr ?? document.body)
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent);
+
+    expect(cells(first).slice(1)).toEqual([
+      '2026-12-22 10:05',
+      '입고',
+      '필튜브',
+      '핑크',
+      '부천 물류창고',
+      'CC-03-02',
+      '입고',
+      '3',
+      '박직원',
+      '간편입고',
+    ]);
+    expect(cells(second).slice(1)).toEqual([
+      '2026-12-22 10:05',
+      '조정',
+      '필튜브',
+      '블루',
+      '부천 물류창고',
+      'CC-03-02',
+      '조정(감소)',
+      '-2',
+      '-',
+      '간편입고',
+    ]);
+  });
+
+  it('취소된 줄과 반대 기록 줄은 고를 수 없다', async () => {
+    open();
+
+    await screen.findByText('핑크');
+
+    expect(checks().map((box) => box.hasAttribute('disabled'))).toEqual([
+      false,
+      false,
+      true,
+      true,
+    ]);
+  });
+});
+
+describe('선택 취소', () => {
+  it('두 건을 확인 뒤 하나씩 취소하고 목록과 재고 현황을 한 번만 다시 읽는다', async () => {
+    open();
+    client.setQueryData(inventoryQueryKeys.stockSummaryByGroup({}), {
+      data: [],
+    });
+
+    await pickTwo();
+    await press('선택 취소');
+
+    screen.getByText('2건을 취소할까요? 반대 기록이 남아요');
+
+    await press('취소하기');
+
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith('2건을 취소했어요')
+    );
+    expect(cancel.mock.calls.map(([id]) => id)).toEqual(['e-1', 'e-2']);
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(
+      client.getQueryState(inventoryQueryKeys.stockSummaryByGroup({}))
+        ?.isInvalidated
+    ).toBe(true);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('서버가 거절한 기록은 결과 창에 이유를 보인다', async () => {
+    cancel
+      .mockRejectedValueOnce(
+        refused(409, 'STOCK_EVENT_ALREADY_REVERSED', 'already reversed')
+      )
+      .mockRejectedValueOnce(
+        refused(
+          409,
+          'SHIPMENT_DISPATCH_REVERSAL_REQUIRES_RECALL',
+          'Shipment dispatch events can only be reversed'
+        )
+      );
+    open();
+
+    await pickTwo();
+    await press('선택 취소');
+    await press('취소하기');
+
+    const result = await resultOf('0개 완료');
+
+    expect(result.textContent).toContain('필튜브 · 핑크 · 이미 취소된 기록이에요');
+    expect(result.textContent).toContain(
+      '필튜브 · 블루 · 송장 발송으로 나간 기록은 여기서 취소할 수 없어요'
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it('응답을 모르면 취소됐는지 확인하지 못했다고 알린다', async () => {
+    cancel.mockRejectedValueOnce(refused(503, 'UNAVAILABLE', 'down'));
+    open();
+
+    await pickTwo();
+    await press('선택 취소');
+    await press('취소하기');
+
+    const result = await resultOf('1개 완료');
+
+    expect(result.textContent).toContain(
+      '필튜브 · 핑크 · 응답을 받지 못해 취소됐는지 확인하지 못했어요'
+    );
+  });
+
+  it('403 을 받으면 남은 취소는 보내지 않는다', async () => {
+    cancel.mockRejectedValueOnce(refused(403, 'FORBIDDEN', 'Forbidden'));
+    open();
+
+    await pickTwo();
+    await press('선택 취소');
+    await press('취소하기');
+
+    const result = await resultOf('0개 완료');
+
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(result.textContent).toContain('필튜브 · 핑크 · 취소할 권한이 없어요');
+    expect(result.textContent).toContain(
+      '필튜브 · 블루 · 권한이 없어 취소하지 않았어요'
+    );
+  });
+
+  it('조정 권한이 없으면 선택 취소를 끈다', async () => {
+    mockAllowed = false;
+    open();
+
+    await pickTwo();
+
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: '선택 취소' })
+        .disabled
+    ).toBe(true);
+  });
+});

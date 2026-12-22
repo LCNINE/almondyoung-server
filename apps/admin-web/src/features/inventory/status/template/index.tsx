@@ -1,9 +1,11 @@
 'use client';
 
 import { useRef, useState } from 'react';
+import Link from 'next/link';
 import { toast } from 'sonner';
 import { Container } from '@/components/admin-ui-experimental/common/container/container';
 import { Header } from '@/components/admin-ui-experimental/common/header/header';
+import { LIST_BUTTON } from '@/components/common/list-styles';
 import { SimplePagination } from '@/components/simple-pagination';
 import { usePermissionCheck } from '@/hooks/use-permission';
 import {
@@ -230,7 +232,17 @@ export default function InventoryStatusTemplate() {
 
   return (
     <Container>
-      <Header title="재고 현황" />
+      <Header
+        title="재고 현황"
+        right={
+          <Link
+            className={LIST_BUTTON}
+            href={`/inventory/status/events${state.warehouseId ? `?warehouseId=${state.warehouseId}` : ''}`}
+          >
+            입출고 목록
+          </Link>
+        }
+      />
 
       <div className="px-3 pb-3.5">
         <FilterBox state={state} searching={searching} onApply={apply} />
