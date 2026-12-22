@@ -1,0 +1,140 @@
+import { Injectable } from '@nestjs/common';
+import { DbService, InjectTypedDb } from '@app/db';
+import { NotFoundError } from '@app/shared';
+import { Permission, PermissionCheckpoints } from '@app/authorization';
+import { and, gt, inArray, sql } from 'drizzle-orm';
+import { authzSubjectOf } from '../../platform/auth/system-actor';
+import { DbTx, wmsSchema, wmsTables } from '../inventory/schema/inventory.schema';
+import { ShipmentPlanningActor } from '../fulfillment/dto/shipment-planning.dto';
+import { loadStockHoldScope } from '../fulfillment/stock-hold/stock-hold-scope';
+import { SalesOrdersService } from '../sales-order/services/sales-orders.service';
+import { OrderEditTargetReader } from './order-edit-target.reader';
+import {
+  orderActionReadinessOf,
+  type HoldReadiness,
+  type OrderAction,
+  type ActionReadiness,
+} from './order-action-readiness.policy';
+
+const ACTION_PERMISSIONS = [
+  'order.order.edit',
+  'order.order.cancel',
+  'fulfillment.shipment.override_recipient',
+  'order.matching.write',
+  'order.claim.write',
+  'fulfillment.order.hold',
+] as const satisfies readonly Permission[];
+
+export type OrderActionReadinessResponse = {
+  salesOrderId: string;
+  checkedAt: string;
+  actions: Record<OrderAction, ActionReadiness>;
+};
+
+type LiveBox = { id: string; status: string; supplierHandoffId: string | null };
+
+function recipientBlockOf(boxes: LiveBox[]): string | undefined {
+  if (boxes.length === 0) return 'RECIPIENT_NO_BOX';
+  if (boxes.every((box) => box.supplierHandoffId !== null)) return 'RECIPIENT_HANDED_OFF';
+  if (boxes.some((box) => box.supplierHandoffId === null && box.status !== 'draft')) {
+    return 'RECIPIENT_BOX_NOT_DRAFT';
+  }
+
+  return undefined;
+}
+
+/** 입력 전 시작 가능 여부만 읽는다. 적용 가능 여부는 기존 preview·명령 guard가 다시 판정한다. */
+@Injectable()
+export class OrderActionReadinessReader {
+  constructor(
+    @InjectTypedDb<typeof wmsSchema>()
+    private readonly dbService: DbService<typeof wmsSchema>,
+    private readonly targets: OrderEditTargetReader,
+    private readonly salesOrders: SalesOrdersService,
+    private readonly checkpoints: PermissionCheckpoints,
+  ) {}
+
+  read(salesOrderId: string, actor: ShipmentPlanningActor): Promise<OrderActionReadinessResponse> {
+    return this.dbService.run(async (tx) => {
+      const base = await this.targets.actionReadinessBase(tx, salesOrderId);
+      if (!base) throw new NotFoundError('Sales order not found');
+
+      const permissions = new Set<string>();
+      const subject = authzSubjectOf(actor);
+      for (const key of ACTION_PERMISSIONS) {
+        if (this.checkpoints.check('order_edit.kind', subject, [key])) {
+          permissions.add(key);
+        }
+      }
+
+      const cancelable =
+        base.hasLines &&
+        !['cancelled', 'timeout'].includes(base.status) &&
+        permissions.has('order.order.edit') &&
+        permissions.has('order.order.cancel')
+          ? await this.hasCancelableQuantity(tx, salesOrderId, base.cancelLineIds)
+          : false;
+
+      const mayInspectBoxes =
+        !['cancelled', 'timeout'].includes(base.status) &&
+        (permissions.has('fulfillment.shipment.override_recipient') || permissions.has('fulfillment.order.hold'));
+      const liveBoxes = mayInspectBoxes ? await this.targets.liveShipmentsOfOrder(tx, salesOrderId) : [];
+      const recipientReasonCode = recipientBlockOf(liveBoxes);
+
+      const sendExtraReasonCode = !base.fulfillmentOrderId
+        ? 'SEND_EXTRA_NO_FULFILLMENT_ORDER'
+        : !base.fulfillmentWarehouseId
+          ? 'SEND_EXTRA_NOT_WAREHOUSE'
+          : undefined;
+
+      const hold =
+        liveBoxes.length === 0
+          ? ({ kind: 'none' } satisfies HoldReadiness)
+          : permissions.has('fulfillment.order.hold')
+            ? await this.holdReadiness(tx, liveBoxes[0].id)
+            : ({ kind: 'hold' } satisfies HoldReadiness);
+
+      return {
+        salesOrderId,
+        checkedAt: new Date().toISOString(),
+        actions: orderActionReadinessOf({
+          orderStatus: base.status,
+          hasLines: base.hasLines,
+          cancelable,
+          recipientReasonCode,
+          sendExtraReasonCode,
+          hold,
+          permissions,
+        }),
+      };
+    });
+  }
+
+  private async hasCancelableQuantity(tx: DbTx, salesOrderId: string, lineIds: string[]): Promise<boolean> {
+    if (lineIds.length === 0) return false;
+
+    const quantities = await this.salesOrders.cancellableQuantities(salesOrderId, lineIds, tx);
+    return [...quantities.values()].some((quantity) => quantity > 0);
+  }
+
+  private async holdReadiness(tx: DbTx, shipmentId: string): Promise<HoldReadiness> {
+    const scope = await loadStockHoldScope(tx, shipmentId, { knownShipmentExists: true });
+    if (scope.fulfillmentOrderIds.length === 0) return { kind: 'none' };
+
+    const [held] = await tx
+      .select({ id: wmsTables.fulfillmentOrders.id })
+      .from(wmsTables.fulfillmentOrders)
+      .where(
+        and(
+          inArray(wmsTables.fulfillmentOrders.id, scope.fulfillmentOrderIds),
+          gt(wmsTables.fulfillmentOrders.shipHoldUntil, sql`now()`),
+        ),
+      )
+      .limit(1);
+
+    if (held) return { kind: 'release' };
+    if (scope.blocked) return { kind: 'blocked', reasonCode: scope.blocked };
+
+    return { kind: 'hold' };
+  }
+}

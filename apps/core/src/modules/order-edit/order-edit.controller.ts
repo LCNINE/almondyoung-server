@@ -2,11 +2,14 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Get,
   Header,
   Headers,
   HttpCode,
   HttpStatus,
   Post,
+  Param,
+  ParseUUIDPipe,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ApiConflictResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -22,6 +25,7 @@ import {
 } from './dto/order-edit.dto';
 import { OrderEditService } from './order-edit.service';
 import { OrderEditOutcomeReader } from './order-edit-outcome.reader';
+import { OrderActionReadinessReader, type OrderActionReadinessResponse } from './order-action-readiness.reader';
 
 type AuthenticatedUser = { id?: string; userId?: string; sub?: string; roles?: string[] };
 
@@ -32,7 +36,20 @@ export class OrderEditController {
   constructor(
     private readonly orderEdits: OrderEditService,
     private readonly outcomes: OrderEditOutcomeReader,
+    private readonly readiness: OrderActionReadinessReader,
   ) {}
+
+  @RequirePermission('order.order.read')
+  @Get(':salesOrderId/readiness')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: '주문 작업의 현재 시작 가능 여부를 읽는다. 적용 때 다시 판정한다' })
+  @ApiOkResponse({ description: '작업별 can_start·blocked·hidden, 사유 코드, 부족한 권한' })
+  readinessForOrder(
+    @Param('salesOrderId', new ParseUUIDPipe()) salesOrderId: string,
+    @User() user: AuthenticatedUser,
+  ): Promise<OrderActionReadinessResponse> {
+    return this.readiness.read(salesOrderId, this.actor(user));
+  }
 
   @RequirePermission('order.order.edit')
   @Post('outcome')

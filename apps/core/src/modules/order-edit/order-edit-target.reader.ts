@@ -92,6 +92,43 @@ export interface ResendSourceLine {
 /** 편집 대상이 그 주문 것인지와 지문 재료를 읽는다 — 편집 종류 공통. 관문의 트랜잭션 안에서만 부른다 */
 @Injectable()
 export class OrderEditTargetReader {
+  /** CS 단추를 열기 전 주문·줄·출고주문 존재를 한 번에 읽는다. 개인정보는 싣지 않는다. */
+  async actionReadinessBase(
+    tx: DbTx,
+    salesOrderId: string,
+  ): Promise<{
+    status: string;
+    hasLines: boolean;
+    cancelLineIds: string[];
+    fulfillmentOrderId: string | null;
+    fulfillmentWarehouseId: string | null;
+  } | null> {
+    const orders = wmsTables.salesOrders;
+    const lines = wmsTables.salesOrderLines;
+    const fulfillmentOrders = wmsTables.fulfillmentOrders;
+    const [row] = await tx
+      .select({
+        status: orders.status,
+        hasLines: sql<boolean>`exists (
+          select 1 from ${lines} where ${lines.salesOrderId} = ${orders.id}
+        )`,
+        cancelLineIds: sql<string[]>`(
+          select coalesce(array_agg(${lines.id}), '{}'::uuid[])
+          from ${lines}
+          where ${lines.salesOrderId} = ${orders.id}
+            and ${lines.exchangeReturnLineId} is null
+        )`,
+        fulfillmentOrderId: fulfillmentOrders.id,
+        fulfillmentWarehouseId: fulfillmentOrders.warehouseId,
+      })
+      .from(orders)
+      .leftJoin(fulfillmentOrders, eq(fulfillmentOrders.salesOrderId, orders.id))
+      .where(eq(orders.id, salesOrderId))
+      .limit(1);
+
+    return row ?? null;
+  }
+
   /** 주문 상태와 그 출고주문 id(주문당 0..1). 주문이 없으면 null */
   async orderState(
     tx: DbTx,
