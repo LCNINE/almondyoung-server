@@ -66,7 +66,14 @@ const warehouse = (
   id: string,
   name: string,
   isSellable: boolean
-): WarehouseDto => ({ id, name, isSellable, type: 'domestic', location: '' });
+): WarehouseDto => ({
+  id,
+  name,
+  isSellable,
+  acceptsReturns: false,
+  type: 'domestic',
+  location: '',
+});
 
 const row = (over: Partial<StockEventRowDto> = {}): StockEventRowDto => ({
   id: 'e-1',

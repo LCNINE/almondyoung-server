@@ -167,7 +167,14 @@ const warehouse = (
   id: string,
   name: string,
   isSellable: boolean
-): WarehouseDto => ({ id, name, isSellable, type: 'domestic', location: '' });
+): WarehouseDto => ({
+  id,
+  name,
+  isSellable,
+  acceptsReturns: false,
+  type: 'domestic',
+  location: '',
+});
 
 const two = group({
   skus: [sku(), sku({ skuId: 'sku-2', skuName: '속눈썹튜브' })],
