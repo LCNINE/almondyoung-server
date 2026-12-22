@@ -288,6 +288,7 @@ describeIfDb('수량 할인 구간표 저장 (실 Postgres)', () => {
       await expect(manager.assertCompatibleWithPrices(masterId, versionId, tx)).rejects.toThrow(BadRequestException);
     });
   });
+
   it('accepts an option that computes to 0 while drafting and rejects it at publish', async () => {
     await inRollbackTx(async (tx) => {
       const { masterId, versionId } = await seedVersion(tx, { basePrice: 0, membershipPrice: 8000 });
@@ -304,7 +305,9 @@ describeIfDb('수량 할인 구간표 저장 (실 Postgres)', () => {
     await inRollbackTx(async (tx) => {
       const { masterId, versionId, variantId } = await seedVersion(tx);
       await manager.upsertForDraft(masterId, versionId, input([tier(3, 20, 20)]), tx);
+
       await tx
+
         .update(pricingRules)
         .set({ scopeType: 'variants', scopeTargetIds: [variantId] })
         .where(
@@ -320,6 +323,7 @@ describeIfDb('수량 할인 구간표 저장 (실 Postgres)', () => {
           ),
         );
       const otherId = randomUUID();
+
       await tx.insert(productVariants).values({ id: otherId, isDefault: false, status: 'inactive' });
       await tx.insert(productMasterVariants).values({ masterId, variantId: otherId, versionId });
 
