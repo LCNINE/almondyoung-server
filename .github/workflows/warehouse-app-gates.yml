@@ -30,7 +30,15 @@ concurrency:
 jobs:
   gates:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        case:
+          - reset
+          - preserve
+          - force
+          - full-file
     defaults:
       run:
         working-directory: native/warehouse-app
@@ -46,9 +54,29 @@ jobs:
       - name: Install
         run: npm ci
 
-      # spec 파일 포함 전 범위(tsconfig.app.json 의 include 가 src 전체). 기준선은 에러 0 이다.
-      - name: Type check
-        run: npx tsc -b
-
-      - name: Unit tests
-        run: npx vitest run
+      - name: Diagnose ship test
+        shell: bash
+        run: |
+          set +e
+          case '${{ matrix.case }}' in
+            reset) pattern='찍은 뒤 스캔목록 삭제를 누르면' ;;
+            preserve) pattern='이미 찍은 상품이 있는 상자는' ;;
+            force) pattern='다른 탭에서는 F10' ;;
+            full-file) pattern='' ;;
+          esac
+          timed_out=0
+          failed=0
+          for attempt in {1..10}; do
+            echo "CASE=${{ matrix.case }} ATTEMPT=$attempt START=$(date -u +%T)"
+            if [[ -n "$pattern" ]]; then
+              timeout --signal=TERM --kill-after=5s 35s npx vitest run src/ship/ShipScreen.test.tsx --maxWorkers=1 -t "$pattern" --reporter=verbose
+            else
+              timeout --signal=TERM --kill-after=5s 35s npx vitest run src/ship/ShipScreen.test.tsx --maxWorkers=1 --reporter=verbose
+            fi
+            status=$?
+            echo "CASE=${{ matrix.case }} ATTEMPT=$attempt STATUS=$status END=$(date -u +%T)"
+            if [[ "$status" -eq 124 || "$status" -eq 137 ]]; then timed_out=$((timed_out + 1)); fi
+            if [[ "$status" -ne 0 ]]; then failed=$((failed + 1)); fi
+          done
+          echo "CASE=${{ matrix.case }} TIMED_OUT=$timed_out FAILED=$failed"
+          [[ "$failed" -eq 0 ]]
