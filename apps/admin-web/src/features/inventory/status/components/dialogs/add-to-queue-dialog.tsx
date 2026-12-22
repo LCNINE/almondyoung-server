@@ -48,12 +48,10 @@ export function AddToQueueDialog({
   rows,
   onClose,
   onDone,
-  onSent,
 }: {
   rows: StockTarget[];
   onClose: () => void;
   onDone: (message: string) => void;
-  onSent: () => void;
 }) {
   const queryClient = useQueryClient();
   const add = useAddToLabelQueue();
@@ -113,14 +111,12 @@ export function AddToQueueDialog({
       } catch (err) {
         if (rejectedForSure(err)) throw new StockError(rejectedText(err));
 
-        onSent();
         void queryClient.invalidateQueries({ queryKey: LABEL_QUEUE_KEY });
         throw new StockError(
           '인쇄대기에 들어갔는지 확인하지 못했어요. 다시 넣기 전에 인쇄대기 목록을 확인해 주세요'
         );
       }
 
-      onSent();
       onDone(`인쇄대기에 ${items.length}줄을 넣었어요`);
     });
   };

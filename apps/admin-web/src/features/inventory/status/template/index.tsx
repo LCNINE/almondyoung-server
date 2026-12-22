@@ -90,7 +90,6 @@ export default function InventoryStatusTemplate() {
   const [dialog, setDialog] = useState<OpenDialog | null>(null);
   const [shownKey, setShownKey] = useState(key);
   const [preparing, setPreparing] = useState(false);
-  const [queueSent, setQueueSent] = useState(false);
   const linkSave = useStockSave('재고연동', useUpdateSku);
   const link = useStockLinkBatch();
   const loadGroupOptions = useLoadGroupOptions();
@@ -254,12 +253,7 @@ export default function InventoryStatusTemplate() {
         title="재고 현황"
         right={
           <div className="flex items-center gap-1.5">
-            {canOpenQueue && (
-              <LabelQueueButton
-                reload={queueSent}
-                onOpened={() => setQueueSent(false)}
-              />
-            )}
+            {canOpenQueue && <LabelQueueButton />}
             <Link
               className={LIST_BUTTON}
               href={`/inventory/status/events${state.warehouseId ? `?warehouseId=${state.warehouseId}` : ''}`}
@@ -483,7 +477,6 @@ export default function InventoryStatusTemplate() {
           rows={dialog.rows}
           onClose={() => setDialog(null)}
           onDone={doneWith(dialog)}
-          onSent={() => setQueueSent(true)}
         />
       )}
       {dialog?.kind === 'batch' && (

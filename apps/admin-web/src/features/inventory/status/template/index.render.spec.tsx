@@ -1687,8 +1687,6 @@ describe('인쇄대기', () => {
     expect(focus).toHaveBeenCalledTimes(2);
   });
 
-  const ASK =
-    '인쇄대기 창을 새로 불러올까요? 그 창에서 저장 중인 매수가 있으면 끝난 뒤 눌러 주세요';
   const addOnce = async (answer: () => void) => {
     answer();
     const dialog = await openAdd();
@@ -1712,66 +1710,18 @@ describe('인쇄대기', () => {
     ['넣은 뒤', () => add.mockResolvedValue({ added: 2 })],
     ['결과를 모른 뒤', () => add.mockRejectedValue(new Error('Network Error'))],
   ])(
-    '%s 이미 열린 창은 물어본 뒤 새로 불러오고, 그다음은 앞으로만 가져온다',
+    '%s에도 이미 열린 창은 묻지 않고 앞으로만 가져온다',
     async (_name, answer) => {
-      await addOnce(answer);
-
+      const focus = await addOnce(answer);
       const popup = popupAt(OPENED_AT);
 
       await press(/인쇄대기 목록/);
 
-      const ask = await screen.findByRole('dialog');
-
-      expect(ask.textContent).toContain(ASK);
       expect(popup.mock.calls).toEqual([blank]);
-
-      await userEvent.click(
-        within(ask).getByRole('button', { name: '새로 불러오기' })
-      );
-      expect(popup.mock.calls).toEqual([blank, reload]);
-      expect(screen.queryByRole('dialog')).toBeNull();
-
-      popup.mockClear();
-      await press(/인쇄대기 목록/);
-      expect(popup.mock.calls).toEqual([blank]);
+      expect(focus).toHaveBeenCalledTimes(1);
       expect(screen.queryByRole('dialog')).toBeNull();
     }
   );
-
-  it('그대로 보기는 앞으로만 가져오고 다음에 다시 묻는다', async () => {
-    const focus = await addOnce(() => add.mockResolvedValue({ added: 2 }));
-    const popup = popupAt(OPENED_AT);
-
-    await press(/인쇄대기 목록/);
-    await userEvent.click(
-      within(await screen.findByRole('dialog')).getByRole('button', {
-        name: '그대로 보기',
-      })
-    );
-
-    expect(popup.mock.calls).toEqual([blank]);
-    expect(focus).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole('dialog')).toBeNull();
-
-    await press(/인쇄대기 목록/);
-    expect((await screen.findByRole('dialog')).textContent).toContain(ASK);
-  });
-
-  it('넣은 뒤라도 열린 창이 없으면 묻지 않고 열고, 그다음은 앞으로만 가져온다', async () => {
-    await addOnce(() => add.mockResolvedValue({ added: 2 }));
-
-    const popup = popupAt('/inventory/status');
-
-    await press(/인쇄대기 목록/);
-    expect(popup.mock.calls).toEqual([blank, reload]);
-    expect(screen.queryByRole('dialog')).toBeNull();
-
-    popup.mockClear();
-    popupAt(OPENED_AT);
-    await press(/인쇄대기 목록/);
-    expect(popup.mock.calls).toEqual([blank]);
-    expect(screen.queryByRole('dialog')).toBeNull();
-  });
 
   it('팝업이 막히면 우리말로 알린다', async () => {
     jest.spyOn(window, 'open').mockReturnValue(null);

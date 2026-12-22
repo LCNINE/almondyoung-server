@@ -66,6 +66,8 @@ const validCopies = (n: number) =>
 
 const COPIES_TEXT = `매수는 1~${LABEL_MAX_COPIES}장으로 넣어 주세요`;
 export const QUEUE_LOAD_FAILED = '인쇄대기 목록을 불러오지 못했어요';
+export const QUEUE_CHANGED =
+  '인쇄대기 매수가 바뀌었어요. 목록을 다시 확인해 주세요';
 export const RECEIVED_PRINT_AGAIN =
   '입고는 끝났어요. 목록을 다시 확인하고 인쇄를 다시 눌러 주세요';
 export const PRINT_NOTICE =
@@ -121,6 +123,7 @@ export function LabelQueuePage({
   const [saving, setSaving] = useState(false);
   const [patchedAt, setPatchedAt] = useState(0);
   const running = useRef(false);
+  const unsaved = useRef(drafts);
   const queue = useLabelQueue(sort);
   const warehouses = useWarehouses();
   const labels = useSkuLabelImages();
@@ -130,6 +133,28 @@ export function LabelQueuePage({
   const receive = useReceiveQueue();
 
   useEffect(() => setSize(readSize()), []);
+
+  unsaved.current = drafts;
+
+  const { refetch } = queue;
+
+  useEffect(() => {
+    const back = () => {
+      if (document.visibilityState === 'hidden') return;
+
+      if (running.current || Object.keys(unsaved.current).length > 0) return;
+
+      void refetch();
+    };
+
+    window.addEventListener('focus', back);
+    document.addEventListener('visibilitychange', back);
+
+    return () => {
+      window.removeEventListener('focus', back);
+      document.removeEventListener('visibilitychange', back);
+    };
+  }, [refetch]);
 
   const lines = queue.data ?? [];
   const chosen = lines.filter((l) => picked.has(l.id));
@@ -342,6 +367,35 @@ export function LabelQueuePage({
     }
   };
 
+  const sameAsShown = async (shown: LabelQueueLine[]) => {
+    const fresh = await refetch();
+
+    if (fresh.isError || !fresh.data) throw new Error(QUEUE_LOAD_FAILED);
+
+    const now = fresh.data;
+    const same = shown.every((line) => {
+      const found = now.find((l) => l.id === line.id);
+
+      return (
+        found !== undefined &&
+        found.copies === line.copies &&
+        found.received === line.received &&
+        found.deleted === line.deleted
+      );
+    });
+
+    if (!same) fail(QUEUE_CHANGED);
+
+    return same;
+  };
+
+  const printShown = () =>
+    guard(async () => {
+      if (!(await sameAsShown(printable))) return;
+
+      await printItems(asItems(printable));
+    });
+
   const asItems = (list: LabelQueueLine[]) =>
     list.map((line) => ({ line, copies: line.copies }));
 
@@ -352,9 +406,7 @@ export function LabelQueuePage({
 
     if (unreceived.length) return setAsking(true);
 
-    void guard(async () => {
-      await printItems(asItems(printable));
-    });
+    void printShown();
   };
 
   const printWithoutReceive = () => {
@@ -364,9 +416,7 @@ export function LabelQueuePage({
 
     if (sheets > LABEL_MAX_TOTAL) return fail(overTotal(sheets));
 
-    void guard(async () => {
-      await printItems(asItems(printable));
-    });
+    void printShown();
   };
 
   const receiveThenPrint = () => {
@@ -383,6 +433,8 @@ export function LabelQueuePage({
       want.set(line.skuId, (want.get(line.skuId) ?? 0) + line.copies);
 
     void guard(async () => {
+      if (!(await sameAsShown(printable))) return;
+
       const res = await receiveLines(toReceive);
       const fresh = await queue.refetch();
 
@@ -450,6 +502,8 @@ export function LabelQueuePage({
     if (stale) return;
 
     return guard(async () => {
+      if (!(await sameAsShown(unreceived))) return;
+
       const ids = unreceived.map((l) => l.id);
       const res = await receiveLines(unreceived);
 

@@ -35,7 +35,6 @@ const send = (count: number) => {
         }))}
         onClose={jest.fn()}
         onDone={jest.fn()}
-        onSent={jest.fn()}
       />
     </QueryClientProvider>
   );
@@ -68,7 +67,6 @@ const open = () =>
         ]}
         onClose={jest.fn()}
         onDone={jest.fn()}
-        onSent={jest.fn()}
       />
     </QueryClientProvider>
   );
