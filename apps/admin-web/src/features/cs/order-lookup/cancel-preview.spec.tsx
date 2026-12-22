@@ -278,6 +278,7 @@ it('unknown이면 같은 키의 결과만 다시 조회하고 새 적용을 잠�
   expect(
     screen.queryByRole('button', { name: '같은 작업 다시 보내기' })
   ).toBeNull();
+  expect(screen.queryByRole('button', { name: '선택 상품 취소 적용' })).toBeNull();
   expect(
     screen
       .getByRole('button', { name: '영향 미리보기' })

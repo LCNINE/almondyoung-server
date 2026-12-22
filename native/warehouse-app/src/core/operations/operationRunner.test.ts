@@ -497,6 +497,72 @@ it('keeps adjustment uncertainty when a network loss is followed by 403', async 
   });
 });
 
+describe.each(['STOCK_ALLOCATION_BUSY', 'DEADLOCK_RETRY'])(
+  '잠금 다툼 %s',
+  (code) => {
+    const request = {
+      method: 'POST',
+      path: '/inventory/stocks/adjust',
+      body: { skuId: 's', locationId: 'l', delta: 1 },
+      idempotencyKey: 'busy',
+    };
+    const runnerOf = (send: ApiClient['request']) => {
+      const store = createOperationStore(crypto.randomUUID());
+      const runner = createOperationRunner({
+        store,
+        getScope: async () => 'a',
+        wait: async () => {},
+        api: { request: send },
+      });
+
+      return { runner, store };
+    };
+
+    it('첫 시도에서 받으면 거절이다', async () => {
+      const { runner, store } = runnerOf(
+        vi.fn().mockRejectedValueOnce(new ConflictError('busy', code))
+      );
+
+      await expect(runner.request(request)).rejects.toMatchObject({ code });
+      expect((await store.get('busy'))?.status).toBe('rejected');
+    });
+
+    it('이미 보냈던 작업이면 결과 모름으로 남기고 같은 키로 다시 확인한다', async () => {
+      const send = vi
+        .fn()
+        .mockRejectedValueOnce(new NetworkError('response lost'))
+        .mockRejectedValueOnce(new ConflictError('busy', code))
+        .mockResolvedValueOnce({ eventId: 'e' });
+      const { runner, store } = runnerOf(send);
+      const settled = vi.fn();
+      const sent = runner.request(request);
+
+      void sent.then(settled, settled);
+      await vi.waitFor(async () =>
+        expect(await store.get('busy')).toMatchObject({
+          status: 'uncertain',
+          attempts: 2,
+          errorCode: code,
+          leaseExpiresAt: 0,
+        })
+      );
+      expect(settled).not.toHaveBeenCalled();
+      expect(workStatus(runner.getSnapshot(), Date.now())).toMatchObject({
+        blocksWork: true,
+        message: expect.stringContaining('처리 여부를 확인하고 있어요'),
+      });
+
+      await runner.retryPending();
+      await expect(sent).resolves.toEqual({ eventId: 'e' });
+      expect(send.mock.calls.map(([sent]) => sent.idempotencyKey)).toEqual([
+        'busy',
+        'busy',
+        'busy',
+      ]);
+    });
+  }
+);
+
 describe('location force resolution', () => {
   const path = '/shipments/s/location-outbound-forces';
   const resolutionPath = '/shipments/s/location-outbound-force-resolutions';
@@ -1425,5 +1491,43 @@ describe('관리자 화면에 남은 출고 저장 거절', () => {
     expect(errorMessage(error, 'outbound')).toBe(
       '바구니 배정이 남아 있어 출고하지 못했어요. 관리자에게 바구니 배정을 풀어 달라고 해 주세요.'
     );
+  });
+});
+
+describe('인쇄대기 입고', () => {
+  it('응답을 잃어도 기기 기록에 남아 같은 키·같은 본문으로 다시 보낸다', async () => {
+    const sent: Array<Parameters<ApiClient['request']>[0]> = [];
+    const result = { received: 1, lineIds: ['q1'] };
+    const api: ApiClient = {
+      request: async <T>(o: Parameters<ApiClient['request']>[0]) => {
+        sent.push(o);
+        if (sent.length === 1) throw new TypeError('lost response');
+
+        return result as T;
+      },
+    };
+    const store = createOperationStore(crypto.randomUUID());
+    const runner = createOperationRunner({
+      api,
+      store,
+      getScope: async () => 'scope',
+      wait: async () => {},
+    });
+
+    await expect(
+      runner.request({
+        method: 'POST',
+        path: '/inventory/label-queue/receive',
+        body: { ids: ['q4'], warehouseId: 'w-1', idempotencyKey: 'label' },
+        idempotencyKey: 'label',
+      })
+    ).resolves.toEqual(result);
+    expect(sent.map((o) => o.idempotencyKey)).toEqual(['label', 'label']);
+    expect(sent[0].bodyJson).toBe(sent[1].bodyJson);
+    expect(JSON.parse(sent[0].bodyJson!)).toMatchObject({
+      contractVersion: 2,
+      idempotencyKey: 'label',
+    });
+    expect((await store.get('label'))?.status).toBe('confirmed');
   });
 });

@@ -79,11 +79,18 @@ export function kindFilterOptions(
 
 export function filterAlmondTemplates(
   templates: readonly AdminAlmondTemplateDto[],
-  filter: { tab: AlmondTemplateTab; kind: string; q: string }
+  filter: {
+    tab: AlmondTemplateTab;
+    kind: string;
+    q: string;
+    createdBy?: string;
+  }
 ): AdminAlmondTemplateDto[] {
   const q = filter.q.trim().toLowerCase();
   return templates.filter((t) => {
     if (filter.tab !== 'all' && t.status !== filter.tab) return false;
+    if (filter.createdBy !== undefined && t.createdBy !== filter.createdBy)
+      return false;
     if (filter.kind === KIND_FILTER_NONE && t.kind) return false;
     if (
       filter.kind !== KIND_FILTER_ALL &&

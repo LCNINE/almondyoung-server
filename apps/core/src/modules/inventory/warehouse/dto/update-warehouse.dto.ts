@@ -36,4 +36,9 @@ export class UpdateWarehouseDto extends PartialType(CreateWarehouseDto) {
   @IsOptional()
   @IsBoolean()
   isSellable?: boolean;
+
+  @ApiPropertyOptional({ description: '고객 반품을 실제로 받는 창고 여부.' })
+  @IsOptional()
+  @IsBoolean()
+  acceptsReturns?: boolean;
 }

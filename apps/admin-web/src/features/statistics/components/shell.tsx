@@ -73,6 +73,11 @@ export const TABS = [
     question: '한 번 산 고객이 다시 사고 있나',
   },
   {
+    href: '/statistics/ledger',
+    label: '고객 장부',
+    question: '어떤 고객이 언제 얼마나 샀나',
+  },
+  {
     href: '/statistics/behavior',
     label: '행동 분석',
     question: '보다가 어디서 이탈하나',
@@ -252,11 +257,17 @@ export function StatisticsShell({
   children,
   filterOptions,
   hideFilter,
+  hideCompanyRevenue,
+  hideTabQuestion,
 }: {
   children: ReactNode;
   filterOptions?: StatisticsFilterOptions;
   /** 종합 탭처럼 고정 기준(오늘·최근 7일·최근 30일)으로 보는 화면은 기간 필터를 숨긴다 */
   hideFilter?: boolean;
+  /** 회사 매출과 상관없는 화면(고객 장부)은 매출 카드를 숨긴다 */
+  hideCompanyRevenue?: boolean;
+  /** 화면 자체가 무엇을 하는지 드러나는 탭(고객 장부)은 탭 아래 안내줄을 숨긴다 */
+  hideTabQuestion?: boolean;
 }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -294,7 +305,7 @@ export function StatisticsShell({
           );
         })}
       </div>
-      {activeTab ? (
+      {activeTab && !hideTabQuestion ? (
         <p className="mb-4 mt-2 text-xs text-gray-500">
           {activeTab.label} — {activeTab.question}
         </p>
@@ -302,7 +313,7 @@ export function StatisticsShell({
         <div className="mb-4" />
       )}
       {hideFilter ? null : <StatisticsFilter options={options} />}
-      <CompanyRevenueCard />
+      {hideCompanyRevenue ? null : <CompanyRevenueCard />}
       {children}
     </Container>
   );

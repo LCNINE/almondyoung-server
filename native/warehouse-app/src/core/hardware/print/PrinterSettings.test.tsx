@@ -183,6 +183,12 @@ describe('PrinterSettings 라벨 칸·두 절', () => {
 
 describe('인쇄 방식', () => {
   const mode = () => screen.getByLabelText('송장 프린터 인쇄 방식');
+  const pickDriver = async () => {
+    await userEvent.click(mode());
+    await userEvent.click(
+      screen.getByRole('option', { name: /윈도우 드라이버/ })
+    );
+  };
 
   it('송장 칸에만 있고 처음은 지금 방식이다', () => {
     const { unmount } = render(
@@ -192,7 +198,7 @@ describe('인쇄 방식', () => {
         print={vi.fn()}
       />
     );
-    expect(mode()).toHaveValue('zpl');
+    expect(mode()).toHaveTextContent('지금 방식(ZPL)');
     unmount();
     render(
       <PrinterSettings
@@ -207,7 +213,7 @@ describe('인쇄 방식', () => {
   it('드라이버를 골라 저장하면 driver:// 로 남는다', async () => {
     const prefs = createMemoryPrefs({ [LABEL_PRINTER_KEY]: 'spooler://XP' });
     render(<PrinterSettings slot="waybill" prefs={prefs} print={vi.fn()} />);
-    await userEvent.selectOptions(mode(), 'driver');
+    await pickDriver();
     await userEvent.click(
       screen.getByRole('button', { name: '송장 프린터 저장' })
     );
@@ -217,7 +223,7 @@ describe('인쇄 방식', () => {
   it('이름만 고쳐 저장해도 고른 방식이 남는다', async () => {
     const prefs = createMemoryPrefs({ [LABEL_PRINTER_KEY]: 'driver://XP' });
     render(<PrinterSettings slot="waybill" prefs={prefs} print={vi.fn()} />);
-    expect(mode()).toHaveValue('driver');
+    expect(mode()).toHaveTextContent('윈도우 드라이버');
     expect(screen.getByLabelText('송장 프린터 이름')).toHaveValue('XP');
     await userEvent.type(screen.getByLabelText('송장 프린터 이름'), '2');
     await userEvent.click(
@@ -234,7 +240,7 @@ describe('인쇄 방식', () => {
       render(<PrinterSettings slot="waybill" prefs={prefs} print={print} />);
       await userEvent.clear(screen.getByLabelText('송장 프린터 이름'));
       await userEvent.type(screen.getByLabelText('송장 프린터 이름'), address);
-      await userEvent.selectOptions(mode(), 'driver');
+      await pickDriver();
       for (const name of ['송장 프린터 저장', '송장 프린터 테스트 인쇄']) {
         await userEvent.click(screen.getByRole('button', { name }));
         expect(screen.getByRole('alert')).toHaveTextContent(

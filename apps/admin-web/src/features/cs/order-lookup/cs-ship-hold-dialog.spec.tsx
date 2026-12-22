@@ -1,12 +1,17 @@
 /** @jest-environment jsdom */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useState } from 'react';
 import { toast } from 'sonner';
 import { useShipHold } from '@/lib/services/orders/mutations';
+import { useCreateCsIntake } from '@/lib/services/cs-intakes/mutations';
 import { readCsShipHoldScope } from './cs-ship-hold-scope';
 import { CsShipHoldDialog } from './cs-ship-hold-dialog';
 
 jest.mock('@/lib/services/orders/mutations', () => ({
   useShipHold: jest.fn(),
+}));
+jest.mock('@/lib/services/cs-intakes/mutations', () => ({
+  useCreateCsIntake: jest.fn(),
 }));
 jest.mock('./cs-ship-hold-scope', () => ({
   readCsShipHoldScope: jest.fn(),
@@ -17,8 +22,13 @@ const mutateAsync = jest.fn();
 const scope = readCsShipHoldScope as jest.Mock;
 const holdHook = useShipHold as unknown as jest.Mock;
 let mockCanRunAllowed = true;
+let mockCanCreateIntake = true;
 jest.mock('@/hooks/use-permission', () => ({
-  useCanRun: () => ({ status: 'ready', allowed: mockCanRunAllowed }),
+  useCanRun: (run: unknown) => ({
+    status: 'ready',
+    allowed:
+      run === useCreateCsIntake ? mockCanCreateIntake : mockCanRunAllowed,
+  }),
 }));
 const baseScope = {
   fulfillmentOrderCount: 2,
@@ -45,6 +55,155 @@ beforeEach(() => {
   holdHook.mockReset().mockReturnValue({ mutateAsync });
   jest.mocked(toast.error).mockClear();
   mockCanRunAllowed = true;
+  mockCanCreateIntake = true;
+});
+
+it('보류 성공 뒤에만 현재 주문의 접수 단추를 보이고 정해진 사유만 전달한다', async () => {
+  mutateAsync.mockResolvedValue({ shipmentId: 'box-1', holdUntil: null });
+  const onClose = jest.fn();
+  const onStartIntake = jest.fn();
+  render(
+    <CsShipHoldDialog
+      shipmentId="box-1"
+      orderId="so-1"
+      onClose={onClose}
+      onDone={jest.fn()}
+      onStartIntake={onStartIntake}
+    />
+  );
+
+  await screen.findByText(/출고주문 2개/);
+  expect(screen.queryByRole('button', { name: 'CS 건도 접수' })).toBeNull();
+  fireEvent.change(screen.getByLabelText('보류 사유'), {
+    target: { value: 'order_edit' },
+  });
+  fireEvent.change(screen.getByLabelText('메모'), {
+    target: { value: '고객이 쓴 내용' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '보류하기' }));
+
+  const button = await screen.findByRole('button', { name: 'CS 건도 접수' });
+  expect(screen.getByText(/다른 주문에는 기록되지 않아요/)).toBeTruthy();
+  expect(onStartIntake).not.toHaveBeenCalled();
+  fireEvent.click(button);
+  expect(onClose).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(onStartIntake).toHaveBeenCalledWith('order_edit'));
+});
+
+it('실제 보류 창을 닫은 뒤 접수 칸에 초점이 남는다', async () => {
+  mutateAsync.mockResolvedValue({ shipmentId: 'box-1', holdUntil: null });
+
+  function Harness() {
+    const [open, setOpen] = useState(true);
+
+    return (
+      <>
+        {open && (
+          <CsShipHoldDialog
+            shipmentId="box-1"
+            orderId="so-1"
+            onClose={() => setOpen(false)}
+            onDone={jest.fn()}
+            onStartIntake={() =>
+              document.getElementById('intake-target')?.focus()
+            }
+          />
+        )}
+        <section id="intake-target" aria-label="주문 상담 접수" tabIndex={-1} />
+      </>
+    );
+  }
+
+  render(<Harness />);
+  await screen.findByText(/출고주문 2개/);
+  fireEvent.click(screen.getByRole('button', { name: '보류하기' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'CS 건도 접수' }));
+
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      screen.getByRole('region', { name: '주문 상담 접수' })
+    )
+  );
+});
+
+it('접수 권한이 없거나 풀기 성공·보류 거절·결과 불명이면 접수 단추가 없다', async () => {
+  const onStartIntake = jest.fn();
+  const onReadinessChanged = jest.fn();
+  mutateAsync.mockResolvedValueOnce({ shipmentId: 'box-1', holdUntil: null });
+  mockCanCreateIntake = false;
+  const denied = render(
+    <CsShipHoldDialog
+      shipmentId="box-1"
+      orderId="so-1"
+      onClose={jest.fn()}
+      onDone={jest.fn()}
+      onReadinessChanged={onReadinessChanged}
+      onStartIntake={onStartIntake}
+    />
+  );
+  await screen.findByText(/출고주문 2개/);
+  fireEvent.click(screen.getByRole('button', { name: '보류하기' }));
+  await screen.findByText('보류했어요.');
+  expect(onReadinessChanged).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('button', { name: 'CS 건도 접수' })).toBeNull();
+  expect(screen.queryByText(/다른 주문에는 기록되지 않아요/)).toBeNull();
+  denied.unmount();
+
+  mockCanCreateIntake = true;
+  scope
+    .mockResolvedValueOnce({ ...baseScope, activeHoldCount: 1 })
+    .mockResolvedValueOnce({ ...baseScope, activeHoldCount: 1 });
+  mutateAsync.mockResolvedValueOnce({ shipmentId: 'box-1', holdUntil: null });
+  const released = render(
+    <CsShipHoldDialog
+      shipmentId="box-1"
+      orderId="so-1"
+      onClose={jest.fn()}
+      onDone={jest.fn()}
+      onReadinessChanged={onReadinessChanged}
+      onStartIntake={onStartIntake}
+    />
+  );
+  await screen.findByRole('button', { name: '보류 풀기' });
+  fireEvent.click(screen.getByRole('button', { name: '보류 풀기' }));
+  await screen.findByText('보류를 풀었어요.');
+  expect(onReadinessChanged).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole('button', { name: 'CS 건도 접수' })).toBeNull();
+  released.unmount();
+
+  mutateAsync.mockRejectedValueOnce({ statusCode: 409, message: '거절' });
+  const refused = render(
+    <CsShipHoldDialog
+      shipmentId="box-1"
+      orderId="so-1"
+      onClose={jest.fn()}
+      onDone={jest.fn()}
+      onReadinessChanged={onReadinessChanged}
+      onStartIntake={onStartIntake}
+    />
+  );
+  await screen.findByRole('button', { name: '보류하기' });
+  fireEvent.click(screen.getByRole('button', { name: '보류하기' }));
+  await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(3));
+  await waitFor(() => expect(onReadinessChanged).toHaveBeenCalledTimes(3));
+  expect(screen.queryByRole('button', { name: 'CS 건도 접수' })).toBeNull();
+  refused.unmount();
+
+  mutateAsync.mockRejectedValueOnce(new Error('network'));
+  render(
+    <CsShipHoldDialog
+      shipmentId="box-1"
+      orderId="so-1"
+      onClose={jest.fn()}
+      onDone={jest.fn()}
+      onStartIntake={onStartIntake}
+    />
+  );
+  await screen.findByRole('button', { name: '보류하기' });
+  fireEvent.click(screen.getByRole('button', { name: '보류하기' }));
+  await screen.findByText(/결과를 확인할 수 없어요/);
+  expect(screen.queryByRole('button', { name: 'CS 건도 접수' })).toBeNull();
+  expect(onStartIntake).not.toHaveBeenCalled();
 });
 
 it('권한이 없으면 새 보류는 막고 이유를 보인다', async () => {

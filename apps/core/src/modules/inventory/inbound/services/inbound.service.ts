@@ -78,6 +78,7 @@ export class InboundService {
         );
       },
       tx,
+      { rememberRejection: true },
     );
   }
 
@@ -235,6 +236,7 @@ export class InboundService {
               ...InboundReceiptLineMapper.toDto({ ...row, id: row.lineId }),
               skuCode: row.skuCode,
               skuName: row.skuName,
+              groupName: row.groupName ?? null,
               originLocationCode: row.originLocationCode,
               pendingQty: state.pendingQty,
               canPutaway: state.canPutaway,

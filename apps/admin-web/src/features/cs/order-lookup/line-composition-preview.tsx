@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useReportOrderWorkStatus } from './order-work-status';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { CustomError } from '@/lib/api/customError';
@@ -16,6 +17,7 @@ import {
   type PickedSku,
 } from '@/features/order/line-composition/picked-skus';
 import { orderActionClient } from './order-action-client';
+import { orderActionReadinessKey } from './order-action-readiness.client';
 import {
   OrderActionPanel,
   type OrderActionOutcome,
@@ -189,6 +191,15 @@ export function LineCompositionPreview({
   const locked = Boolean(pending) || working || recoveryBlocked;
   const valid = UUID.test(lineId) && picked.length > 0 && picked.length <= 50;
 
+  useReportOrderWorkStatus(
+    orderId,
+    'line_composition',
+    !appliedStatus &&
+      (query.trim() !== '' || picked.length > 0 || reason.trim() !== ''),
+    Boolean(pending) || recoveryBlocked,
+    working || loading
+  );
+
   useEffect(() => {
     try {
       const stored = window.sessionStorage.getItem(
@@ -278,6 +289,9 @@ export function LineCompositionPreview({
         setPending(null);
         setPreview(null);
         void queryClient.invalidateQueries({ queryKey: ['cs'] });
+        void queryClient.invalidateQueries({
+          queryKey: orderActionReadinessKey(orderId),
+        });
         void queryClient.invalidateQueries({ queryKey: ['sales-orders'] });
       }
     } catch {
@@ -351,8 +365,16 @@ export function LineCompositionPreview({
       setPending(null);
       setAppliedStatus(response.data.status);
       void queryClient.invalidateQueries({ queryKey: ['cs'] });
+      void queryClient.invalidateQueries({
+        queryKey: orderActionReadinessKey(orderId),
+      });
       void queryClient.invalidateQueries({ queryKey: ['sales-orders'] });
     } catch (caught) {
+      if (caught instanceof CustomError && caught.statusCode === 409) {
+        void queryClient.invalidateQueries({
+          queryKey: orderActionReadinessKey(orderId),
+        });
+      }
       const refusal = serverRefusal(caught);
       if (refusal.definitive) {
         try {
@@ -406,7 +428,7 @@ export function LineCompositionPreview({
           바꿀 주문 상품 줄
           <select
             value={lineId}
-            disabled={locked}
+            disabled={!!targetLineId || locked}
             onChange={(event) => {
               invalidate();
               setLineId(event.target.value);

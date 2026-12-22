@@ -339,7 +339,9 @@ export function SkuStockCard({
         ) : null}
       </section>
 
-      <section className={`${box} px-[22px] py-5 max-[900px]:px-5 max-[900px]:py-3.5`}>
+      <section
+        className={`${box} px-[22px] py-5 max-[900px]:px-5 max-[900px]:py-3.5`}
+      >
         <div className="mb-[9px] flex items-baseline justify-between gap-2">
           <h3 className="text-[15px] font-bold text-[#18181b]">위치별 재고</h3>
           {isSet && warehouseStock.isSuccess && rows.length > 0 ? (

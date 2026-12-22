@@ -39,6 +39,11 @@ describeIfDb('ShipmentWaybillReader', () => {
       expect(result.workItemStatus).toBe('queued');
       expect(result).toMatchObject({ labelState: 'not_started', labelChanges: [], labelIssue: null });
       expect(result.recipientMasked).toBe('Simple*****');
+      expect(result).toMatchObject({
+        recipientAddressMasked: 'Teheran-ro ***',
+        recipientPhoneMasked: '010-****-4444',
+        orderAmount: null,
+      });
       expect(result.lines).toEqual([
         {
           shipmentLineId: fixture.shipmentLineId,
@@ -101,6 +106,58 @@ describeIfDb('ShipmentWaybillReader', () => {
         boxCount: 2,
         reasonCode: null,
         reason: '나눠 보내기',
+      });
+    });
+  });
+
+  it('받는 분 주소·연락처는 가린 값만, 금액은 상자에 담긴 주문 금액을 싣는다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const fixture = await seedPickableShipment(tx, 2);
+      const [order] = await tx
+        .select({ salesOrderId: wmsTables.fulfillmentOrders.salesOrderId })
+        .from(wmsTables.shipmentLines)
+        .innerJoin(
+          wmsTables.fulfillmentOrderItems,
+          eq(wmsTables.fulfillmentOrderItems.id, wmsTables.shipmentLines.fulfillmentOrderItemId),
+        )
+        .innerJoin(
+          wmsTables.fulfillmentOrders,
+          eq(wmsTables.fulfillmentOrders.id, wmsTables.fulfillmentOrderItems.fulfillmentOrderId),
+        )
+        .where(eq(wmsTables.shipmentLines.id, fixture.shipmentLineId));
+      await tx
+        .update(wmsTables.salesOrders)
+        .set({ totalAmount: 28960 })
+        .where(eq(wmsTables.salesOrders.id, order.salesOrderId ?? ''));
+      await tx
+        .update(wmsTables.shipments)
+        .set({
+          recipientSnapshot: {
+            recipientName: '홍길동',
+            phone: '+821012345678',
+            postalCode: '03925',
+            roadAddress: '서울 마포구 월드컵북로 396',
+            detailAddress: '10층',
+          },
+        })
+        .where(eq(wmsTables.shipments.id, fixture.shipmentId));
+      const reader = new ShipmentWaybillReader(ambientDbService(tx), assembleLabels(ambientDbService(tx)).states);
+
+      const found = await reader.byTrackingNo(fixture.trackingNo);
+
+      expect(found).toMatchObject({
+        recipientAddressMasked: '서울 마포구 월드컵북로 ***',
+        recipientPhoneMasked: '010-****-5678',
+        orderAmount: 28960,
+      });
+
+      await tx
+        .update(wmsTables.shipments)
+        .set({ recipientSnapshot: { recipientName: '홍길동' } })
+        .where(eq(wmsTables.shipments.id, fixture.shipmentId));
+      await expect(reader.byTrackingNo(fixture.trackingNo)).resolves.toMatchObject({
+        recipientAddressMasked: null,
+        recipientPhoneMasked: null,
       });
     });
   });

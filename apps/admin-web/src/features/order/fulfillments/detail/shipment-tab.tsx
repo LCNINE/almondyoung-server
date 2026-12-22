@@ -49,6 +49,7 @@ import {
   ChannelDispatchAttemptStatus,
 } from './channel-dispatch-status';
 import { ShipmentActions } from './shipment-actions';
+import { SupplierDeliveryConfirmation } from './supplier-delivery-confirmation';
 import { useOperatorNames } from './operation-operator';
 import { operationReasonText } from './operation-reason-text';
 import { requestChannelLabel } from './operation-reasons';
@@ -72,6 +73,7 @@ import {
 } from './shipment-owner';
 import { usePendingRequests } from './shipment-action-pending';
 import { WaybillActions } from './waybill-actions';
+import { waybillVoidLockReason } from './waybill-void-lock';
 import { preparationHref } from './consolidation-result';
 import {
   isAfterDispatch,
@@ -113,33 +115,6 @@ function when(value: string | null | undefined) {
 
 // 합포장 중에는 배치에서 빠진 뒤에만 운송장을 취소해야 해서 진행 안내의 버튼으로만 받는다.
 // 진행 상태를 모르면 열지 않는다 — 조회가 끝나 합포장이 없다고 확인된 뒤에만 무효화·재발급을 연다.
-function waybillVoidLockReason(
-  consolidation: {
-    data: ConsolidationProgressResponse | null | undefined;
-    isSuccess: boolean;
-    isError: boolean;
-  },
-  shipmentId: string
-): string | null {
-  if (consolidation.isError) {
-    return '묶음 진행 상태를 확인하지 못했어요. 새로고침해 주세요';
-  }
-
-  if (!consolidation.isSuccess) {
-    return '묶음 진행 상태를 확인하는 중이에요';
-  }
-
-  const isPendingSource =
-    consolidation.data?.status === 'pending' &&
-    consolidation.data.sources.some(
-      (source) => source.shipmentId === shipmentId
-    );
-
-  return isPendingSource
-    ? '묶음 진행 중에는 위 진행 안내에서 운송장을 취소해요'
-    : null;
-}
-
 const WAYBILL_NEXT_TEXT = {
   prepare: '다음: 송장 출력 — 배치에 넣으면 물류앱에서 송장을 출력해요.',
   print: '배치에 들어 있어요. 송장 출력·재출력은 물류앱 출고 배치에서 해요.',
@@ -391,7 +366,14 @@ function ShipmentDetailView({
               )}
             </div>
           </div>
+          {shipment.status === 'superseded' && (
+            <p className="rounded-md border border-sky-200 bg-sky-50 p-3 text-sm text-sky-950 break-keep">
+              이 상자는 더는 쓰지 않아요. 현재 상자 목록에서 이어서 처리할
+              상자를 골라 주세요.
+            </p>
+          )}
           <ShipmentActions shipment={shipment} />
+          <SupplierDeliveryConfirmation shipment={shipment} />
         </section>
 
         {shipment.pendingCancellation && (
@@ -798,6 +780,12 @@ export function ShipmentTab({
   const followedId = useRef('');
 
   useEffect(() => {
+    if (!requestedShipmentId && selectedShipmentId) {
+      setRequestedShipmentId(selectedShipmentId);
+    }
+  }, [requestedShipmentId, selectedShipmentId]);
+
+  useEffect(() => {
     if (!selectedShipmentId) {
       return;
     }
@@ -868,9 +856,7 @@ export function ShipmentTab({
   return (
     <div className="grid gap-5 py-4 lg:grid-cols-[260px_minmax(0,1fr)]">
       <aside className="space-y-2">
-        <h3 className="text-sm font-semibold">
-          상자 ({active.length})
-        </h3>
+        <h3 className="text-sm font-semibold">상자 ({active.length})</h3>
         {active.map((shipment) => (
           <ShipmentListButton
             key={shipment.id}

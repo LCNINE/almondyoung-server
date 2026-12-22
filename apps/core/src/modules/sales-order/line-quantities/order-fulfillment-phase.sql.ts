@@ -25,7 +25,7 @@ export type OrderShipmentPhase =
  * 범위에 든(존재하는) 주문마다 정확히 한 행이다 — FO·인쇄 행이 없는 주문도 0 으로 접혀 나온다.
  *
  * 주문별로 접는 사실:
- *   창고 몫 — `lineSkuQuantitiesSql` 의 합(required·shipped·forwarded·delivered·partner_completed·outstanding).
+ *   FO 수량 몫(창고·공급처) — `lineSkuQuantitiesSql` 의 합(required·shipped·forwarded·delivered·partner_completed·outstanding).
  *            «움직임»·«배송완료»를 상자 status 가 아니라 수량으로 본다(P5) — 회수된 소포는 shipped_qty 가 되돌아가 빠진다.
  *   인쇄 몫 — 활성(`cancelled` 아닌) `print_orders` 의 수·`shipped`/`delivered` 수·`delivered` 수. 인쇄 라인은 FOI 가 없어
  *            SKU 층에 없으므로 여기서 직접 접는다(R5).
@@ -41,12 +41,12 @@ export type OrderShipmentPhase =
  *   사실 칸(`facts_phase`) — SO 상태를 보지 않는다. 위에서 먼저 맞는 것이 이긴다.
  *     3. FO 가 canceled, 활성 인쇄 0                           → cancelled
  *     4. (FO 없음 또는 required 합 0), 활성 인쇄 0             → not_created
- *     5. 있는 몫이 전부 끝남 — 창고 몫(required>0)은 outstanding 0 이고 delivered+partner_completed ≥ required,
+ *     5. 있는 몫이 전부 끝남 — FO 수량 몫(required>0)은 outstanding 0 이고 delivered ≥ required,
  *        인쇄 몫은 전부 delivered. 없는 몫은 조건에서 빠진다(4 가 «둘 다 없음»을 이미 걸렀다) → delivered
- *     6. 창고 shipped > 0, 또는 인쇄 shipped/delivered 하나 이상 → shipping
+ *     6. 창고·공급처 shipped > 0, 또는 인쇄 shipped/delivered 하나 이상 → shipping
  *     7. 그 밖                                                → preparing
- * 넘긴 입점사 상자(`forwarded`)는 출고가 아니므로 «준비 중»이다. 발송된 입점사 상자(`partner_completed`)는 배송완료
- * 수량이 0(모름)이지만 아직 «배송 완료»로 보인다. 실제 배송 확인 경로를 만든 뒤 별도 변경에서 고친다.
+ * 넘긴 입점사 상자(`forwarded`)는 출고가 아니므로 «준비 중»이다. 발송된 입점사 상자는 `shipped` 수량으로
+ * «배송 중»이고, 실제 배송완료 추적에 들어온 `delivered` 수량만 «배송 완료»다.
  *
  * 두 화면 값:
  *   admin_phase — SO 칸이 있으면 그것(core 상자가 남아 있어도 셀메이트 출고가 이긴다 — 같은 주문을 두 번 세지 않으려는 순서다),
@@ -54,7 +54,7 @@ export type OrderShipmentPhase =
  *                 가장 덜 된 다운로드 단계다(`digitalLinePhasesSql`, 대기 < 가능 < 완료, 전부 회수면 cancelled).
  *   store_phase — SO cancelled·timeout 이면 canceled. SO shipped·delivered 면 사실 칸이 delivered 일 때만 delivered,
  *                 아니면 shipping. 그 밖은 사실 칸 그대로(cancelled → canceled) (R13).
- * any_shipped 는 사다리와 독립인 실제 출고 사실이다 — SO shipped·delivered, 창고 shipped > 0, 인쇄 shipped/delivered 하나 이상.
+ * any_shipped 는 사다리와 독립인 실제 출고 사실이다 — SO shipped·delivered, 창고·공급처 shipped > 0, 인쇄 shipped/delivered 하나 이상.
  * has_forwarded 는 입점사에 넘겼으나 아직 발송하지 않은 몫이다. 셀프취소에서는 출고와 구별해 막는다.
  * SO 가 취소여도 나간 것은 나간 것이라 SO 상태로 덮지 않는다(셀프취소 차단이 읽는다).
  *
@@ -94,7 +94,7 @@ export function orderFulfillmentPhaseSql(salesOrderScope: SQL): SQL {
                  when order_fact.required = 0 and order_fact.print_active = 0 then 'not_created'
                  when (order_fact.required = 0
                        or (order_fact.outstanding = 0
-                           and order_fact.delivered + order_fact.partner_completed >= order_fact.required))
+                           and order_fact.delivered >= order_fact.required))
                   and order_fact.print_delivered = order_fact.print_active then 'delivered'
                  when order_fact.shipped > 0 or order_fact.print_moved > 0 then 'shipping'
                  else 'preparing'

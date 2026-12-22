@@ -90,6 +90,10 @@ describe('admin menu navigation', () => {
       menuId: 'inventory-product',
       itemId: 'inventory-status',
     });
+    expect(getActiveMenuAndItem('/inventory/status/events')).toEqual({
+      menuId: 'inventory-product',
+      itemId: 'inventory-status',
+    });
   });
 
   it('종료된 로고 공모전 메뉴를 노출하지 않는다', () => {

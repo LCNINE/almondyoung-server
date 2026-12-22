@@ -231,6 +231,48 @@ describeIfDb('상자가 draft 에 들어오고 나갈 때의 배정 (DB integrat
     });
   });
 
+  it('무효 뒤 다시 계획된 상자는 옛 무효 시각으로 draft에 돌리지 않는다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const world = await seedWorld(tx, 1);
+      const box = await order(tx, world, 1, '2026-01-01T01:00:00Z');
+      await plan(tx, world, box);
+      const before = await shipmentOf(tx, box.shipmentId);
+      const earlierVoid = new Date('2000-01-01T00:00:00Z');
+
+      const returned = await servicesOn(tx).waybillManager.returnIdleToDraft(box.shipmentId, earlierVoid, tx);
+
+      expect(returned).toBe(false);
+      expect(await shipmentOf(tx, box.shipmentId)).toMatchObject({
+        status: 'planned',
+        plannedAt: before.plannedAt,
+        manifestVersion: before.manifestVersion,
+      });
+    });
+  });
+
+  it('새 송장이 등록된 상자는 draft에 돌리지 않는다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const world = await seedWorld(tx, 1);
+      const box = await order(tx, world, 1, '2026-01-01T01:00:00Z');
+      await plan(tx, world, box);
+      const before = await shipmentOf(tx, box.shipmentId);
+      const services = servicesOn(tx);
+      const waybill = await services.outbound.waybills.registerManual(
+        box.shipmentId,
+        { carrier: 'HANJIN', trackingNo: key('tracking'), expectedManifestVersion: before.manifestVersion },
+        key('waybill'),
+        world.actor,
+        tx,
+      );
+
+      const returned = await services.waybillManager.returnIdleToDraft(box.shipmentId, new Date(), tx);
+
+      expect(returned).toBe(false);
+      expect(await shipmentOf(tx, box.shipmentId)).toMatchObject({ status: 'planned' });
+      expect(await services.outbound.waybills.getActiveWaybill(box.shipmentId, tx)).toMatchObject({ id: waybill.id });
+    });
+  });
+
   it('회수로 draft 에 돌아온 상자는 순위가 낮으면 앞선 주문에 재고를 내준다', async () => {
     await inRollbackTx(db, async (tx) => {
       const world = await seedWorld(tx, 3);

@@ -89,6 +89,7 @@ describe('permission catalog', () => {
   it('registers the keys that the route table needs with today-equivalent grants', () => {
     const expected: Record<string, readonly string[]> = {
       'inventory.master.read': ['admin', 'intern', 'logistics_manager'],
+      'inventory.cost.read': ['admin', 'logistics_manager'],
       'fulfillment.order.write': ['admin'],
       'marketing.display.read': ['admin', 'intern'],
       'marketing.interior.read': ['admin', 'intern'],
@@ -102,17 +103,19 @@ describe('permission catalog', () => {
       'messaging.provider.write': ['admin'],
       'analytics.keyword.write': ['admin'],
       'analytics.dictionary.write': ['admin'],
+      'analytics.ledger.read': ['admin'],
       'system.operations.read': ['admin'],
       'iam.staff_name.read': ['admin', 'logistics_worker', 'logistics_manager'],
       'order.delivery_message_phrase.write': ['admin', 'logistics_manager'],
       'order.sellmate_waybill.write': ['admin'],
       'fulfillment.consignment.notify': ['admin', 'logistics_worker', 'logistics_manager'],
+      'fulfillment.supplier.delivery_confirm': ['admin', 'logistics_manager'],
     };
     const actual = Object.fromEntries(
       Object.keys(expected).map((key) => [key, findPermission(key)?.grantOnFirstRegistration ?? null]),
     );
     expect(actual).toEqual(expected);
-    expect(PERMISSION_CATALOG).toHaveLength(136);
+    expect(PERMISSION_CATALOG).toHaveLength(141);
   });
 
   it('starts hold reason access with no role grant and requires order read', () => {

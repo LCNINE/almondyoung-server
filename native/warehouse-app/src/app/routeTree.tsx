@@ -40,6 +40,9 @@ import { WithdrawRoute } from './routes/WithdrawRoute';
 import { CustomerReturnsRoute } from './routes/CustomerReturnsRoute';
 import { InboundBoxesRoute } from './routes/InboundBoxesRoute';
 import { CommandSheetScreen } from '../station/CommandSheetScreen';
+import { ShipScreen } from '../ship/ShipScreen';
+import { StockLogPage } from '../stock/StockLogPage';
+import { StockListPage } from '../stock/StockListPage';
 import type { ShipmentByWaybill } from '../domains/outbound/types';
 
 export interface RouterContext {
@@ -246,6 +249,28 @@ const outboundSimpleRoute = createRoute({
   path: '/outbound/simple/$shipmentId',
   component: SimpleOutboundRoute,
 });
+const shipRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: '/ship',
+  component: () => <ShipScreen />,
+});
+const stockRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: '/stock',
+  validateSearch: (search: Record<string, unknown>): { io?: 'in' | 'out' } => ({
+    io: search.io === 'in' || search.io === 'out' ? search.io : undefined,
+  }),
+  component: function StockRoute() {
+    const { io } = stockRoute.useSearch();
+
+    return <StockListPage key={io ?? 'list'} initialIo={io} />;
+  },
+});
+const stockLogRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: '/stock/log',
+  component: () => <StockLogPage />,
+});
 const outboundWithdrawRoute = createRoute({
   getParentRoute: () => authedRoute,
   path: '/outbound/withdraw/$shipmentId',
@@ -303,6 +328,9 @@ export const routeTree = rootRoute.addChildren([
     outboundBatchPickListRoute,
     outboundSimpleRoute,
     outboundWithdrawRoute,
+    shipRoute,
+    stockRoute,
+    stockLogRoute,
     customerReturnsRoute,
     settingsRoute,
     commandSheetRoute,

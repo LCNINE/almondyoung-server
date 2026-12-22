@@ -1,7 +1,7 @@
 /**
  * @jest-environment jsdom
  */
-import { act, render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type {
   ShipmentAdminDetail,
@@ -132,6 +132,49 @@ function shipment(lines: ShipmentAdminLine[]): ShipmentAdminDetail {
     operations: [],
   };
 }
+
+it('CS 작업 요청은 고른 상자의 기존 분할 창을 바로 열고 같은 요청을 재조회 때 다시 열지 않는다', async () => {
+  const box = shipment([line('line-1', 2)]);
+  const view = render(
+    <ShipmentActions
+      shipment={box}
+      requestedAction={{ kind: 'split', requestId: 1, shipmentId: box.id }}
+    />
+  );
+
+  expect(screen.getByRole('dialog').textContent).toContain('분할');
+  await userEvent.click(screen.getByRole('button', { name: '취소' }));
+  view.rerender(
+    <ShipmentActions
+      shipment={{ ...box }}
+      requestedAction={{ kind: 'split', requestId: 1, shipmentId: box.id }}
+    />
+  );
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('CS에서 시작한 분할이 완료되면 같은 요청에 완료를 한 번 알린다', async () => {
+  const box = shipment([line('line-1', 2)]);
+  const onCompleted = jest.fn();
+
+  render(
+    <ShipmentActions
+      shipment={box}
+      requestedAction={{ kind: 'split', requestId: 1, shipmentId: box.id }}
+      onCompleted={onCompleted}
+      dialogOnly
+    />
+  );
+
+  const dialog = screen.getByRole('dialog');
+  await chooseCustomerReason(dialog);
+  await userEvent.click(
+    within(dialog).getByRole('button', { name: '분할하기' })
+  );
+
+  await waitFor(() => expect(onCompleted).toHaveBeenCalledTimes(1));
+  expect(onCompleted).toHaveBeenCalledWith('split');
+});
 
 const mergedBox = shipment([
   line('line-a', 1, {

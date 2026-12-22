@@ -53,7 +53,7 @@ export default function Summary({
       <h2 className="text-2xl font-semibold">{t("title")}</h2>
 
       {selectedCount > 0 && (
-        <FreeShippingProgress items={selectedItems} />
+        <FreeShippingProgress items={selectedItems} showSeparateFreeNotice />
       )}
 
       <Divider />

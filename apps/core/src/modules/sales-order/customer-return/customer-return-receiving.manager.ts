@@ -334,17 +334,49 @@ export class CustomerReturnReceivingManager {
     if (duplicated) throw new BadRequestError(`Duplicate customer return item: ${duplicated}`);
   }
 
-  /**
-   * 받는 창고(N5) — 첫 도착이 정한 창고가 있으면 그 창고여야 하고, 그 판매주문을 배송완료한 창고 중 하나여야 한다.
-   * 입점사 상자(warehouse_id NULL)는 창고 후보가 아니다.
-   */
+  /** 창고 배송 반품은 원배송 창고, 공급처 배송 반품은 접수 때 정한 목적지에서 받는다. */
   private async assertReceivingWarehouse(trx: DbTx, record: CustomerReturn, warehouseId: string): Promise<void> {
-    if (record.warehouseId && record.warehouseId !== warehouseId) {
-      throw new BadRequestError(
-        `Customer return ${record.id} is being received at warehouse ${record.warehouseId}, not ${warehouseId}`,
-      );
-    }
     const s = wmsTables.shipments;
+    const supplierParcels = await trx.execute<{ present: number }>(sql`
+      select 1 as present
+        from ${wmsTables.customerReturnLines} as return_line
+        join ${wmsTables.fulfillmentOrderItems} as supplier_foi
+          on supplier_foi.sales_order_line_id = return_line.sales_order_line_id::text
+        join ${wmsTables.shipmentLines} as return_shipment_line
+          on return_shipment_line.fulfillment_order_item_id = supplier_foi.id
+        join ${s} as return_box on return_box.id = return_shipment_line.shipment_id
+       where return_line.customer_return_id = ${record.id}
+         and return_box.supplier_id is not null
+         and return_box.status not in ('canceled', 'superseded')
+       limit 1
+    `);
+    if (supplierParcels.length > 0 && !record.destinationWarehouseId) {
+      throw new BadRequestError('반품 목적지를 먼저 정해 주세요.');
+    }
+
+    const returnParcels = await trx.execute<{ supplier_id: string | null; warehouse_id: string | null }>(sql`
+      select distinct return_box.supplier_id, return_box.warehouse_id
+        from (${deliveredParcelsSql(sql`select ${record.salesOrderId}::uuid`)}) as supplier_parcel
+        join ${s} as return_box on return_box.id = supplier_parcel.shipment_id
+        join ${wmsTables.fulfillmentOrderItems} as supplier_foi
+          on supplier_foi.id = supplier_parcel.fulfillment_order_item_id
+        join ${wmsTables.customerReturnLines} as return_line
+          on return_line.sales_order_line_id::text = supplier_foi.sales_order_line_id
+         and return_line.customer_return_id = ${record.id}
+    `);
+    if (supplierParcels.length > 0 && !returnParcels.some((parcel) => parcel.supplier_id !== null)) {
+      throw new BadRequestError('공급처 배송을 확인한 뒤 반품 도착을 등록해 주세요.');
+    }
+    if (supplierParcels.length > 0) {
+      if (record.destinationWarehouseId !== warehouseId) {
+        throw new BadRequestError('이 반품은 다른 창고로 받기로 되어 있습니다.');
+      }
+    }
+    if (record.warehouseId && record.warehouseId !== warehouseId) {
+      throw new BadRequestError('이 반품은 다른 창고로 받기로 되어 있습니다.');
+    }
+    if (supplierParcels.length > 0 && !returnParcels.some((parcel) => parcel.warehouse_id !== null)) return;
+
     const [delivering] = await trx
       .select({ id: s.id })
       .from(s)
@@ -359,7 +391,10 @@ export class CustomerReturnReceivingManager {
       )
       .limit(1);
     if (!delivering) {
-      throw new BadRequestError(`Warehouse ${warehouseId} did not deliver sales order ${record.salesOrderId}`);
+      if (returnParcels.some((parcel) => parcel.warehouse_id !== null)) {
+        throw new BadRequestError('이 반품은 다른 창고로 받기로 되어 있습니다.');
+      }
+      throw new BadRequestError('배송을 확인한 뒤 반품 도착을 등록해 주세요.');
     }
   }
 

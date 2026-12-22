@@ -61,6 +61,13 @@ import { CustomerPurchasesController } from './features/customer-purchases/api/c
 import { CustomerPurchasesService } from './features/customer-purchases/customer-purchases.service';
 import { CustomerPurchaseListManager } from './features/customer-purchases/customer-purchase-list.manager';
 import { CustomerPurchaseReader } from './features/customer-purchases/read-model/customer-purchase.reader';
+import { LedgerQueryController } from './features/ledger-query/api/ledger-query.controller';
+import { LedgerQueryService } from './features/ledger-query/ledger-query.service';
+import { LedgerQueryRunner } from './features/ledger-query/read-model/ledger-query.runner';
+import { LedgerQuestionManager } from './features/ledger-query/ledger-question.manager';
+import { LedgerQuestionReader } from './features/ledger-query/ledger-question.reader';
+import { LedgerCustomerLinkRepository } from './datasets/customer-ledger/ledger-customer-link.repository';
+import { LedgerQuestionRepository } from './features/ledger-query/read-model/ledger-question.repository';
 import { CustomerRosterClient } from './features/customer-purchases/clients/customer-roster.client';
 
 @Module({
@@ -105,6 +112,7 @@ import { CustomerRosterClient } from './features/customer-purchases/clients/cust
   controllers: [
     RevenueReportController,
     CustomerPurchasesController,
+    LedgerQueryController,
     AnalyticsController,
     StatisticsController,
     CustomerInsightsController,
@@ -139,6 +147,12 @@ import { CustomerRosterClient } from './features/customer-purchases/clients/cust
     CustomerRosterClient,
     CustomerPurchaseListManager,
     CustomerPurchasesService,
+    LedgerQueryRunner,
+    LedgerQueryService,
+    LedgerQuestionManager,
+    LedgerQuestionReader,
+    LedgerQuestionRepository,
+    LedgerCustomerLinkRepository,
     ProductDimensionsService,
     ProductRankingQuery,
     UserPurchaseQuery,

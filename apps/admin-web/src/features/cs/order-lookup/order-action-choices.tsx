@@ -5,36 +5,17 @@ import type { SalesOrderStatus } from '@/lib/types/dto/orders';
 import { usePermissions } from '@/hooks/use-permission';
 import { CanOpen } from '@/components/auth/can';
 import { openOrderInputWindow } from '@/features/order/input/add-window/add-window';
+import type {
+  OrderActionReadinessView,
+  OrderReadinessAction,
+} from './order-action-readiness.client';
+import { readinessReason } from './order-action-readiness-copy';
 
-const FULFILLMENT_ACTIONS = [
-  {
-    label: '재고 배정 순위 바꾸기',
-    description:
-      '출고 상자에서 우선·보통·후순위·배정 보류를 고른 뒤 다른 주문의 재고 영향도 미리 확인합니다. 실제 발송은 별도입니다.',
-    next: '상자 행의 «순위 바꾸기»를 누르세요. 배정 보류는 발송 보류·배정 제외와 다릅니다. 작성 중인 창고 상자가 없으면 메뉴가 보이지 않습니다.',
-  },
-  {
-    label: '상자 나누기·합치기',
-    description:
-      '출고 구역에서 상자 상세를 열고 «분할» 또는 «묶음»을 누르세요.',
-    next: '이미 나간 상자는 나눌 수 없습니다.',
-  },
-  {
-    label: '공급처 직배송',
-    description: '출고 구역에서 상자 상세를 열고 «공급처 직배송»을 누르세요.',
-    next: '작성 중인 창고 상자에서 보입니다. 이미 맡긴 상자는 «송장 넣기·창고로 되돌리기»를 누르세요.',
-  },
-  {
-    label: '출고 되돌리기',
-    description: '출고 구역에서 상자 상세를 열고 «출고 되돌리기»를 누르세요.',
-    next: '발송 기록이 없으면 단추가 보이지 않습니다.',
-  },
-  {
-    label: '송장 무효',
-    description: '출고 구역에서 상자 상세의 «무효화»를 누르세요.',
-    next: '이미 나간 상자는 출고 되돌리기가 먼저 필요합니다.',
-  },
-] as const;
+export type OrderWorkAction =
+  | 'cancel'
+  | 'recipient'
+  | 'line_composition'
+  | 'send_extra';
 
 function scrollToFulfillment() {
   document
@@ -46,10 +27,16 @@ export function OrderActionChoices({
   status,
   hasLines,
   returnHref,
+  onSelect,
+  pendingActions = [],
+  readiness,
 }: {
   status: SalesOrderStatus;
   hasLines: boolean;
   returnHref?: string;
+  onSelect?: (action: OrderWorkAction, opener: HTMLButtonElement) => void;
+  pendingActions?: readonly OrderWorkAction[];
+  readiness?: OrderActionReadinessView;
 }) {
   const access = usePermissions();
   const fulfillmentMissing = [
@@ -67,7 +54,7 @@ export function OrderActionChoices({
     !access.permissions.has('order.order.cancel') && '주문 취소',
   ].filter((item): item is string => Boolean(item));
   const closed = status === 'cancelled' || status === 'timeout';
-  const cancelReason = closed
+  const legacyCancelReason = closed
     ? '이미 닫힌 주문입니다. 반품·교환 진행 내역에서 다음 작업을 확인하세요.'
     : !hasLines
       ? '취소할 상품 줄이 없습니다. 주문 상품을 다시 확인하세요.'
@@ -81,7 +68,7 @@ export function OrderActionChoices({
     !access.permissions.has('fulfillment.shipment.override_recipient') &&
       '수령인 정보 정정',
   ].filter((item): item is string => Boolean(item));
-  const recipientReason = closed
+  const legacyRecipientReason = closed
     ? '닫힌 주문은 새 수령인 정정을 시작할 수 없습니다. 이전 작업 결과는 확인할 수 있습니다.'
     : access.status !== 'ready'
       ? '권한 확인 뒤 작업을 고를 수 있습니다.'
@@ -92,7 +79,7 @@ export function OrderActionChoices({
     !access.permissions.has('order.order.edit') && '주문 편집',
     !access.permissions.has('order.matching.write') && '상품매칭',
   ].filter((item): item is string => Boolean(item));
-  const compositionReason = closed
+  const legacyCompositionReason = closed
     ? '닫힌 주문은 상품 구성을 바꿀 수 없습니다.'
     : !hasLines
       ? '바꿀 상품 줄이 없습니다.'
@@ -105,13 +92,64 @@ export function OrderActionChoices({
     !access.permissions.has('order.order.edit') && '주문 편집',
     !access.permissions.has('order.claim.write') && '추가 발송',
   ].filter((item): item is string => Boolean(item));
-  const sendExtraReason = closed
+  const legacySendExtraReason = closed
     ? '닫힌 주문은 보낼 것을 더할 수 없습니다.'
     : access.status !== 'ready'
       ? '권한 확인 뒤 작업을 고를 수 있습니다.'
       : sendExtraMissing.length > 0
         ? `필요한 권한: ${sendExtraMissing.join(', ')}. 권한 있는 주문 담당자에게 넘기세요.`
         : null;
+
+  const reasonFor = (
+    action: OrderReadinessAction,
+    fallback: string | null
+  ): string | null => {
+    if (!readiness) return fallback;
+    if (readiness.state === 'loading')
+      return '작업 가능 여부를 확인하는 중이에요.';
+    if (readiness.state === 'error')
+      return '작업 가능 여부를 확인하지 못했어요. 다시 확인해 주세요.';
+
+    const verdict = readiness.data.actions[action];
+    return verdict
+      ? readinessReason(verdict)
+      : '작업 가능 여부를 확인하지 못했어요. 다시 확인해 주세요.';
+  };
+  const recovery = new Set(pendingActions);
+  const visible = (action: OrderReadinessAction) =>
+    recovery.has(action) ||
+    !readiness ||
+    readiness.state !== 'ready' ||
+    readiness.data.actions[action]?.state !== 'hidden';
+  const cancelReason = reasonFor('cancel', legacyCancelReason);
+  const recipientReason = reasonFor('recipient', legacyRecipientReason);
+  const compositionReason = reasonFor(
+    'line_composition',
+    legacyCompositionReason
+  );
+  const sendExtraReason = reasonFor('send_extra', legacySendExtraReason);
+  const holdVerdicts =
+    readiness?.state === 'ready' ? readiness.data.shipHold : [];
+  const holdVisible =
+    readiness?.state !== 'ready' ||
+    holdVerdicts.some((verdict) => verdict.state !== 'hidden');
+  const holdCanStart = holdVerdicts.some(
+    (verdict) => verdict.state === 'can_start'
+  );
+  const holdReason =
+    readiness?.state === 'loading'
+      ? '작업 가능 여부를 확인하는 중이에요.'
+      : readiness?.state === 'error'
+        ? '작업 가능 여부를 확인하지 못했어요. 다시 확인해 주세요.'
+        : readiness?.state === 'ready' && !holdCanStart
+          ? readinessReason(
+              holdVerdicts.find((verdict) => verdict.state === 'blocked') ?? {
+                state: 'blocked',
+                reasonCode: null,
+                requiredPermissions: [],
+              }
+            )
+          : fulfillmentReason;
 
   return (
     <section
@@ -122,102 +160,150 @@ export function OrderActionChoices({
       <p className="mt-1 text-xs text-gray-600">
         한 작업을 고른 뒤 대상과 사유를 정하고 영향 미리보기를 확인하세요.
       </p>
+      {readiness?.state === 'error' && (
+        <button
+          type="button"
+          className="mt-2 text-xs text-primary underline"
+          onClick={readiness.retry}
+        >
+          작업 가능 여부 다시 확인
+        </button>
+      )}
       <ul className="mt-3 grid gap-2 sm:grid-cols-2">
-        <li className="rounded-md border border-gray-200 p-2">
-          <button
-            type="button"
-            disabled={cancelReason !== null}
-            className="font-medium text-primary underline disabled:cursor-not-allowed disabled:text-gray-500 disabled:no-underline"
-            onClick={() =>
-              document
-                .getElementById('cs-cancel-line')
-                ?.scrollIntoView({ block: 'start', behavior: 'smooth' })
-            }
-          >
-            상품 취소하기
-          </button>
-          <p className="mt-1 text-xs text-gray-600">
-            {cancelReason ?? '상품 줄·수량을 고른 뒤 Core 미리보기로 최종 판정'}
-          </p>
-          {closed && returnHref && (
-            <Link
-              href={returnHref}
-              className="mt-1 block text-xs text-primary underline"
-            >
-              반품·교환 진행 내역
-            </Link>
-          )}
-        </li>
-        <li className="rounded-md border border-gray-200 p-2">
-          <button
-            type="button"
-            disabled={sendExtraReason !== null}
-            className="font-medium text-primary underline disabled:cursor-not-allowed disabled:text-gray-500 disabled:no-underline"
-            onClick={() =>
-              document
-                .getElementById('cs-send-extra-line')
-                ?.scrollIntoView({ block: 'start', behavior: 'smooth' })
-            }
-          >
-            보낼 것 더하기
-          </button>
-          <p className="mt-1 text-xs text-gray-600">
-            {sendExtraReason ??
-              '누락·파손 재발송 / 무료 샘플·서비스. 0원 줄과 새 상자를 만듭니다.'}
-          </p>
-          <CanOpen
-            screen="/order-add-window"
-            fallback={
-              <p className="mt-1 text-xs text-gray-600">
-                유상 상품 추가는 주문 추가 창 권한이 있는 담당자에게 넘기세요.
-              </p>
-            }
-          >
+        {visible('cancel') && (
+          <li className="rounded-md border border-gray-200 p-2">
             <button
               type="button"
-              className="mt-1 text-xs text-primary underline"
-              onClick={openOrderInputWindow}
+              disabled={!recovery.has('cancel') && cancelReason !== null}
+              aria-label={
+                recovery.has('cancel') ? '상품 취소 결과 확인하기' : undefined
+              }
+              className="font-medium text-primary underline disabled:cursor-not-allowed disabled:text-gray-500 disabled:no-underline"
+              onClick={(event) => onSelect?.('cancel', event.currentTarget)}
             >
-              유상 상품 추가는 주문 추가 창 열기
+              {recovery.has('cancel') ? '결과 확인하기' : '상품 취소하기'}
             </button>
-          </CanOpen>
-        </li>
-        <li className="rounded-md border border-gray-200 p-2">
-          <button
-            type="button"
-            disabled={compositionReason !== null}
-            className="font-medium text-primary underline disabled:cursor-not-allowed disabled:text-gray-500 disabled:no-underline"
-            onClick={() =>
-              document
-                .getElementById('cs-line-composition-line')
-                ?.scrollIntoView({ block: 'start', behavior: 'smooth' })
-            }
-          >
-            상품 바꾸기
-          </button>
-          <p className="mt-1 text-xs text-gray-600">
-            {compositionReason ??
-              '보낼 SKU 구성을 바꿉니다. 금액 차이는 이 작업에서 정산하지 않음.'}
-          </p>
-        </li>
-        <li className="rounded-md border border-gray-200 p-2">
-          <button
-            type="button"
-            disabled={recipientReason !== null}
-            className="font-medium text-primary underline disabled:cursor-not-allowed disabled:text-gray-500 disabled:no-underline"
-            onClick={() =>
-              document
-                .getElementById('cs-recipient-line')
-                ?.scrollIntoView({ block: 'start', behavior: 'smooth' })
-            }
-          >
-            받는 분·주소 바꾸기
-          </button>
-          <p className="mt-1 text-xs text-gray-600">
-            {recipientReason ??
-              '이 주문의 수정 가능한 상자 전체에 적용 · Core 영향 미리보기로 최종 판정'}
-          </p>
-        </li>
+            <p className="mt-1 text-xs text-gray-600">
+              {recovery.has('cancel')
+                ? '같은 작업 키로 결과를 확인하고 다음 작업을 정하세요.'
+                : (cancelReason ??
+                  '상품 줄·수량을 고른 뒤 Core 미리보기로 최종 판정')}
+            </p>
+            {pendingActions.includes('cancel') && (
+              <p role="status">취소 결과 확인 필요</p>
+            )}
+            {closed && returnHref && (
+              <Link
+                href={returnHref}
+                className="mt-1 block text-xs text-primary underline"
+              >
+                반품·교환 진행 내역
+              </Link>
+            )}
+          </li>
+        )}
+        {visible('send_extra') && (
+          <li className="rounded-md border border-gray-200 p-2">
+            <button
+              type="button"
+              disabled={!recovery.has('send_extra') && sendExtraReason !== null}
+              aria-label={
+                recovery.has('send_extra')
+                  ? '더 보내기 결과 확인하기'
+                  : undefined
+              }
+              className="font-medium text-primary underline disabled:cursor-not-allowed disabled:text-gray-500 disabled:no-underline"
+              onClick={(event) => onSelect?.('send_extra', event.currentTarget)}
+            >
+              {recovery.has('send_extra') ? '결과 확인하기' : '보낼 것 더하기'}
+            </button>
+            <p className="mt-1 text-xs text-gray-600">
+              {recovery.has('send_extra')
+                ? '같은 작업 키로 결과를 확인하고 다음 작업을 정하세요.'
+                : (sendExtraReason ??
+                  '누락·파손 재발송 / 무료 샘플·서비스. 0원 줄과 새 상자를 만듭니다.')}
+            </p>
+            {pendingActions.includes('send_extra') && (
+              <p role="status">더 보내기 결과 확인 필요</p>
+            )}
+            <CanOpen
+              screen="/order-add-window"
+              fallback={
+                <p className="mt-1 text-xs text-gray-600">
+                  유상 상품 추가는 주문 추가 창 권한이 있는 담당자에게 넘기세요.
+                </p>
+              }
+            >
+              <button
+                type="button"
+                className="mt-1 text-xs text-primary underline"
+                onClick={openOrderInputWindow}
+              >
+                유상 상품 추가는 주문 추가 창 열기
+              </button>
+            </CanOpen>
+          </li>
+        )}
+        {visible('line_composition') && (
+          <li className="rounded-md border border-gray-200 p-2">
+            <button
+              type="button"
+              disabled={
+                !recovery.has('line_composition') && compositionReason !== null
+              }
+              aria-label={
+                recovery.has('line_composition')
+                  ? '상품 변경 결과 확인하기'
+                  : undefined
+              }
+              className="font-medium text-primary underline disabled:cursor-not-allowed disabled:text-gray-500 disabled:no-underline"
+              onClick={(event) =>
+                onSelect?.('line_composition', event.currentTarget)
+              }
+            >
+              {recovery.has('line_composition')
+                ? '결과 확인하기'
+                : '상품 바꾸기'}
+            </button>
+            <p className="mt-1 text-xs text-gray-600">
+              {recovery.has('line_composition')
+                ? '같은 작업 키로 결과를 확인하고 다음 작업을 정하세요.'
+                : (compositionReason ??
+                  '보낼 SKU 구성을 바꿉니다. 금액 차이는 이 작업에서 정산하지 않음.')}
+            </p>
+            {pendingActions.includes('line_composition') && (
+              <p role="status">상품 변경 결과 확인 필요</p>
+            )}
+          </li>
+        )}
+        {visible('recipient') && (
+          <li className="rounded-md border border-gray-200 p-2">
+            <button
+              type="button"
+              disabled={!recovery.has('recipient') && recipientReason !== null}
+              aria-label={
+                recovery.has('recipient')
+                  ? '받는 분·주소 변경 결과 확인하기'
+                  : undefined
+              }
+              className="font-medium text-primary underline disabled:cursor-not-allowed disabled:text-gray-500 disabled:no-underline"
+              onClick={(event) => onSelect?.('recipient', event.currentTarget)}
+            >
+              {recovery.has('recipient')
+                ? '결과 확인하기'
+                : '받는 분·주소 바꾸기'}
+            </button>
+            <p className="mt-1 text-xs text-gray-600">
+              {recovery.has('recipient')
+                ? '같은 작업 키로 결과를 확인하고 다음 작업을 정하세요.'
+                : (recipientReason ??
+                  '이 주문의 수정 가능한 상자 전체에 적용 · Core 영향 미리보기로 최종 판정')}
+            </p>
+            {pendingActions.includes('recipient') && (
+              <p role="status">수령인 변경 결과 확인 필요</p>
+            )}
+          </li>
+        )}
         <li className="rounded-md border border-gray-200 p-2">
           <button type="button" disabled className="font-medium text-gray-500">
             배정에서 빼기
@@ -227,40 +313,21 @@ export function OrderActionChoices({
             확인하세요.
           </p>
         </li>
-        {FULFILLMENT_ACTIONS.map((action) => (
-          <li
-            key={action.label}
-            className="rounded-md border border-gray-200 p-2"
-          >
+        {holdVisible && (
+          <li className="rounded-md border border-gray-200 p-2">
             <button
               type="button"
-              disabled={fulfillmentReason !== null}
+              disabled={holdReason !== null}
               className="font-medium text-primary underline disabled:cursor-not-allowed disabled:text-gray-500 disabled:no-underline"
               onClick={scrollToFulfillment}
             >
-              {action.label}
+              잠깐 멈추기·보류 풀기
             </button>
             <p className="mt-1 text-xs text-gray-600">
-              {fulfillmentReason ?? action.description}
+              {holdReason ?? '출고 상자를 고른 뒤 영향 범위를 확인하세요.'}
             </p>
-            {!fulfillmentReason && (
-              <p className="mt-1 text-xs text-gray-600">{action.next}</p>
-            )}
           </li>
-        ))}
-        <li className="rounded-md border border-gray-200 p-2">
-          <button
-            type="button"
-            disabled={fulfillmentReason !== null}
-            className="font-medium text-primary underline disabled:cursor-not-allowed disabled:text-gray-500 disabled:no-underline"
-            onClick={scrollToFulfillment}
-          >
-            잠깐 멈추기·보류 풀기
-          </button>
-          <p className="mt-1 text-xs text-gray-600">
-            {fulfillmentReason ?? '출고 상자를 고른 뒤 영향 범위를 확인하세요.'}
-          </p>
-        </li>
+        )}
         <li className="rounded-md border border-gray-200 p-2">
           {returnHref ? (
             <Link
@@ -285,8 +352,8 @@ export function OrderActionChoices({
         </li>
       </ul>
       <p className="mt-3 text-xs text-gray-600">
-        상자 상세에 단추가 없으면 상자 상태나 처리 권한 때문일 수 있습니다. 권한
-        있는 출고 담당자에게 넘기세요.
+        출고 작업은 아래 출고 구역에서 상자를 확인하고 해당 상자 옆 단추로
+        시작하세요.
       </p>
     </section>
   );

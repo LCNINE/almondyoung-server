@@ -4,7 +4,6 @@ import { SeedCheckResult, SeedApplyResult } from '../lib/types';
 import { FIXED_UUIDS } from '../constants/uuids';
 import { TENANT1_ONLY_SEED_GROUP } from '../lib/seed-groups';
 
-
 // is_sellable 은 컬럼 DEFAULT(false)에 맡기지 않고 명시한다 — 생략하면 새 환경의
 // 부천 창고가 비판매로 깔려 판매가능수량이 전부 0 이 된다.
 // supported_picking_strategies 도 명시한다 — 컬럼에 DEFAULT 가 없어 NULL 이면 출고 배치 게이트가
@@ -27,14 +26,70 @@ const WAREHOUSES = [
 ];
 
 const LOCATIONS = [
-  { id: FIXED_UUIDS.LOC_BUCHEON_RECEIVING, warehouseId: FIXED_UUIDS.WAREHOUSE_BUCHEON_DOMESTIC, code: 'RECEIVING_DEFAULT', displayName: '입고기본존', isSystem: true, systemRole: 'inbound_default' },
-  { id: FIXED_UUIDS.LOC_BUCHEON_SHIPPING, warehouseId: FIXED_UUIDS.WAREHOUSE_BUCHEON_DOMESTIC, code: 'SHIPPING_DEFAULT', displayName: '출고기본존', isSystem: false, systemRole: null },
-  { id: FIXED_UUIDS.LOC_BUCHEON_DAMAGE, warehouseId: FIXED_UUIDS.WAREHOUSE_BUCHEON_DOMESTIC, code: 'DAMAGE_DEFAULT', displayName: '불량기본존', isSystem: false, systemRole: null },
-  { id: FIXED_UUIDS.LOC_BUCHEON_RETURN, warehouseId: FIXED_UUIDS.WAREHOUSE_BUCHEON_DOMESTIC, code: 'RETURN_DEFAULT', displayName: '반품기본존', isSystem: true, systemRole: 'return_default' },
-  { id: FIXED_UUIDS.LOC_CHINA_RECEIVING, warehouseId: FIXED_UUIDS.WAREHOUSE_CHINA_OVERSEAS, code: 'RECEIVING_DEFAULT', displayName: '입고기본존', isSystem: true, systemRole: 'inbound_default' },
-  { id: FIXED_UUIDS.LOC_CHINA_SHIPPING, warehouseId: FIXED_UUIDS.WAREHOUSE_CHINA_OVERSEAS, code: 'SHIPPING_DEFAULT', displayName: '출고기본존', isSystem: false, systemRole: null },
-  { id: FIXED_UUIDS.LOC_CHINA_DAMAGE, warehouseId: FIXED_UUIDS.WAREHOUSE_CHINA_OVERSEAS, code: 'DAMAGE_DEFAULT', displayName: '불량기본존', isSystem: false, systemRole: null },
-  { id: FIXED_UUIDS.LOC_CHINA_RETURN, warehouseId: FIXED_UUIDS.WAREHOUSE_CHINA_OVERSEAS, code: 'RETURN_DEFAULT', displayName: '반품기본존', isSystem: true, systemRole: 'return_default' },
+  {
+    id: FIXED_UUIDS.LOC_BUCHEON_RECEIVING,
+    warehouseId: FIXED_UUIDS.WAREHOUSE_BUCHEON_DOMESTIC,
+    code: 'RECEIVING_DEFAULT',
+    displayName: '입고기본존',
+    isSystem: true,
+    systemRole: 'inbound_default',
+  },
+  {
+    id: FIXED_UUIDS.LOC_BUCHEON_SHIPPING,
+    warehouseId: FIXED_UUIDS.WAREHOUSE_BUCHEON_DOMESTIC,
+    code: 'SHIPPING_DEFAULT',
+    displayName: '출고기본존',
+    isSystem: false,
+    systemRole: null,
+  },
+  {
+    id: FIXED_UUIDS.LOC_BUCHEON_DAMAGE,
+    warehouseId: FIXED_UUIDS.WAREHOUSE_BUCHEON_DOMESTIC,
+    code: 'DAMAGE_DEFAULT',
+    displayName: '불량기본존',
+    isSystem: false,
+    systemRole: null,
+  },
+  {
+    id: FIXED_UUIDS.LOC_BUCHEON_RETURN,
+    warehouseId: FIXED_UUIDS.WAREHOUSE_BUCHEON_DOMESTIC,
+    code: 'RETURN_DEFAULT',
+    displayName: '반품기본존',
+    isSystem: true,
+    systemRole: 'return_default',
+  },
+  {
+    id: FIXED_UUIDS.LOC_CHINA_RECEIVING,
+    warehouseId: FIXED_UUIDS.WAREHOUSE_CHINA_OVERSEAS,
+    code: 'RECEIVING_DEFAULT',
+    displayName: '입고기본존',
+    isSystem: true,
+    systemRole: 'inbound_default',
+  },
+  {
+    id: FIXED_UUIDS.LOC_CHINA_SHIPPING,
+    warehouseId: FIXED_UUIDS.WAREHOUSE_CHINA_OVERSEAS,
+    code: 'SHIPPING_DEFAULT',
+    displayName: '출고기본존',
+    isSystem: false,
+    systemRole: null,
+  },
+  {
+    id: FIXED_UUIDS.LOC_CHINA_DAMAGE,
+    warehouseId: FIXED_UUIDS.WAREHOUSE_CHINA_OVERSEAS,
+    code: 'DAMAGE_DEFAULT',
+    displayName: '불량기본존',
+    isSystem: false,
+    systemRole: null,
+  },
+  {
+    id: FIXED_UUIDS.LOC_CHINA_RETURN,
+    warehouseId: FIXED_UUIDS.WAREHOUSE_CHINA_OVERSEAS,
+    code: 'RETURN_DEFAULT',
+    displayName: '반품기본존',
+    isSystem: true,
+    systemRole: 'return_default',
+  },
 ];
 
 const SETTINGS = [
@@ -68,9 +123,7 @@ export class WmsSeedStep extends SeedStep {
        WHERE (warehouse_id, key) IN (${compositeValues})`,
     );
     const existingSettings = new Set(existingSettingsRows.map((r) => r.composite));
-    const missingSettings = SETTINGS.filter(
-      (s) => !existingSettings.has(`${s.warehouseId}::${s.key}`),
-    );
+    const missingSettings = SETTINGS.filter((s) => !existingSettings.has(`${s.warehouseId}::${s.key}`));
 
     const items = [
       {
@@ -78,18 +131,14 @@ export class WmsSeedStep extends SeedStep {
         expected: WAREHOUSES.length,
         existing: existingWarehouses.size,
         missing: missingWarehouses.length,
-        missingDetails: missingWarehouses.map(
-          (id) => WAREHOUSES.find((w) => w.id === id)!.name,
-        ),
+        missingDetails: missingWarehouses.map((id) => WAREHOUSES.find((w) => w.id === id)!.name),
       },
       {
         entity: 'locations',
         expected: LOCATIONS.length,
         existing: existingLocations.size,
         missing: missingLocations.length,
-        missingDetails: missingLocations.map(
-          (id) => LOCATIONS.find((l) => l.id === id)!.displayName,
-        ),
+        missingDetails: missingLocations.map((id) => LOCATIONS.find((l) => l.id === id)!.displayName),
       },
       {
         entity: 'settings',
@@ -102,9 +151,7 @@ export class WmsSeedStep extends SeedStep {
 
     const isFullySeeded = items.every((i) => i.missing === 0);
     const totalMissing = items.reduce((sum, i) => sum + i.missing, 0);
-    const summary = isFullySeeded
-      ? 'All WMS seed data present'
-      : `${totalMissing} missing record(s)`;
+    const summary = isFullySeeded ? 'All WMS seed data present' : `${totalMissing} missing record(s)`;
 
     return { service: 'WMS', items, isFullySeeded, summary };
   }
@@ -118,8 +165,8 @@ export class WmsSeedStep extends SeedStep {
       this.logger.step(1, 3, 'Inserting warehouses');
       for (const w of WAREHOUSES) {
         await this.db.execute(sql`
-          INSERT INTO warehouses (id, name, type, is_sellable, supported_picking_strategies)
-          VALUES (${w.id}, ${w.name}, ${w.type}, ${w.isSellable}, ${w.supportedPickingStrategies}::picking_strategy[])
+          INSERT INTO warehouses (id, name, type, is_sellable, accepts_returns, supported_picking_strategies)
+          VALUES (${w.id}, ${w.name}, ${w.type}, ${w.isSellable}, ${w.type === 'domestic' && w.isSellable}, ${w.supportedPickingStrategies}::picking_strategy[])
           ON CONFLICT (id) DO NOTHING
         `);
       }
@@ -157,9 +204,15 @@ export class WmsSeedStep extends SeedStep {
 
       this.logger.success('WMS seeding completed');
       return { service: 'WMS', success: true, itemsApplied, duration: Date.now() - start };
-    } catch (error: any) {
+    } catch (error: unknown) {
       this.logger.error('WMS seeding failed', error);
-      return { service: 'WMS', success: false, itemsApplied, duration: Date.now() - start, error: error.message };
+      return {
+        service: 'WMS',
+        success: false,
+        itemsApplied,
+        duration: Date.now() - start,
+        error: error instanceof Error ? error.message : String(error),
+      };
     }
   }
 }

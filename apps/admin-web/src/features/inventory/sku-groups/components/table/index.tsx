@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { DataTable } from '@/components/data-table';
 import { useDataTable } from '@/hooks/use-data-table';
 import { useSkuGroupsTableColumns } from '@/hooks/table/columns/use-sku-groups-table-columns';
@@ -33,10 +34,17 @@ export function SkuGroupsTable() {
     onDelete: canRun(useDeleteSkuGroup) ? handleDelete : undefined,
   });
 
-  const rows = groups ?? [];
+  const params = useSearchParams();
+  const keyword = (params.get('q') ?? '').trim().toLowerCase();
+  const rows = (groups ?? []).filter(
+    (group) =>
+      group.name.toLowerCase().includes(keyword) ||
+      group.code.toLowerCase().includes(keyword)
+  );
+  const start = (Math.max(1, Number(params.get('page')) || 1) - 1) * PAGE_SIZE;
 
   const { table } = useDataTable({
-    data: rows,
+    data: rows.slice(start, start + PAGE_SIZE),
     columns,
     count: rows.length,
     pageSize: PAGE_SIZE,
@@ -60,7 +68,9 @@ export function SkuGroupsTable() {
         count={rows.length}
         pageSize={PAGE_SIZE}
         search
-        noRecords={{ message: 'SKU 그룹이 없습니다.' }}
+        noRecords={{
+          message: keyword ? '검색 결과가 없어요' : 'SKU 그룹이 없습니다.',
+        }}
       />
 
       <GroupFormDialog

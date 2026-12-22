@@ -99,6 +99,27 @@
       "when": 1796862070027,
       "tag": "20261210002110_add-customer-purchase-facts",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797754353019,
+      "tag": "20261220081233_add-customer-ledger",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1797812295739,
+      "tag": "20261221001815_add-ledger-queries",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1797852096534,
+      "tag": "20261221112136_ledger-links-by-member",
+      "breakpoints": true
     }
   ]
 }

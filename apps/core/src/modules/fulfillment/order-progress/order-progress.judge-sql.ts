@@ -88,12 +88,13 @@ function judgeCtes(scope: SQL, now: SQL): SQL {
                WHEN b.status IN ('draft', 'planned', 'recovery_required') AND b.recovery_code = 'CONSOLIDATION_PENDING' THEN 'consolidation'
                WHEN b.status = 'recovery_required'
                  OR (b.status IN ('draft', 'planned') AND b.recovery_code IS NOT NULL) THEN 'recovery_unknown'
-               -- 입점사 상자(N7): 못 보냄 > 대기 > 넘김, 발송은 끝(배송완료 감지가 없다, 스펙 §4.6). 창고 갈래(예약·계획·피킹)에 들어가지 않는다.
-               -- 그 밖 상태(planned·in_transit·delivered·failed)는 입점사 상자가 타지 않는 전이라 분류 안 됨으로 드러낸다
+               -- 입점사 상자: 못 보냄 > 대기 > 넘김 > 발송·이동 > 배송완료. 창고 갈래에 들어가지 않는다.
+               -- 그 밖 상태(planned·failed)는 입점사 상자가 타지 않는 전이라 분류 안 됨으로 드러낸다
                WHEN b.supplier_id IS NOT NULL AND b.status = 'draft' AND b.has_unfulfillable THEN 'drop_ship_unfulfillable'
                WHEN b.supplier_id IS NOT NULL AND b.status = 'draft' AND b.supplier_handoff_id IS NULL THEN 'drop_ship_pending'
                WHEN b.supplier_id IS NOT NULL AND b.status = 'draft' THEN 'drop_ship_forwarded'
-               WHEN b.supplier_id IS NOT NULL AND b.status = 'shipped' THEN 'done'
+               WHEN b.supplier_id IS NOT NULL AND b.status IN ('shipped', 'in_transit') THEN 'track'
+               WHEN b.supplier_id IS NOT NULL AND b.status = 'delivered' THEN 'done'
                WHEN b.supplier_id IS NOT NULL THEN 'recovery_unknown'
                WHEN b.status = 'draft' AND b.under_reserved THEN 'reserve'
                WHEN b.status = 'draft' THEN 'plan'

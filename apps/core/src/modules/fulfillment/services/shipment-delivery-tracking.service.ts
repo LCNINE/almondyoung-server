@@ -275,6 +275,32 @@ export class ShipmentDeliveryTrackingService {
     return persist(0);
   }
 
+  /** 공급처 배송확인 명령만 호출한다. 외부 추적 API의 공급처 409는 그대로 둔다. */
+  async recordSupplierConfirmation(
+    attempt: typeof wmsTables.dispatchAttempts.$inferSelect,
+    confirmationId: string,
+    confirmedAt: Date,
+    tx: DbTx,
+  ): Promise<void> {
+    const providerEventId = `manual:${confirmationId}`;
+    await tx.insert(wmsTables.shipmentTracking).values({
+      shipmentId: attempt.shipmentId,
+      dispatchAttemptId: attempt.id,
+      providerEventId,
+      status: 'delivered',
+      timestamp: confirmedAt,
+    });
+    await transitionShipments(tx, {
+      shipmentIds: [attempt.shipmentId],
+      from: ['shipped', 'in_transit'],
+      to: 'delivered',
+      at: confirmedAt,
+      stale: 'unreachable',
+    });
+    await this.purgeEntrancePassword(attempt.shipmentId, tx);
+    await this.emitDeliveredProjections(attempt, providerEventId, confirmedAt, tx);
+  }
+
   /** Operation/member precede the shared graph in the recall canonical order. */
   private async lockRecallOperationForLateEvidence(
     shipmentId: string,
@@ -432,7 +458,21 @@ export class ShipmentDeliveryTrackingService {
       )
       .where(eq(wmsTables.dispatchAttemptSources.dispatchAttemptId, attempt.id));
 
-    const fulfillmentOrderIds = [...new Set(affectedOrders.map((row) => row.fulfillmentOrderId))].sort();
+    const supplierOrders =
+      attempt.kind === 'supplier'
+        ? await tx
+            .selectDistinct({ fulfillmentOrderId: wmsTables.fulfillmentOrderItems.fulfillmentOrderId })
+            .from(wmsTables.shipmentLines)
+            .innerJoin(
+              wmsTables.fulfillmentOrderItems,
+              eq(wmsTables.fulfillmentOrderItems.id, wmsTables.shipmentLines.fulfillmentOrderItemId),
+            )
+            .where(eq(wmsTables.shipmentLines.shipmentId, attempt.shipmentId))
+        : [];
+
+    const fulfillmentOrderIds = [
+      ...new Set([...affectedOrders, ...supplierOrders].map((row) => row.fulfillmentOrderId)),
+    ].sort();
     // Different shipments can complete the same FO concurrently. Canonical row locks
     // ensure the waiter observes the winner's committed tracking evidence before eligibility.
     for (const fulfillmentOrderId of fulfillmentOrderIds) {
@@ -522,7 +562,27 @@ export class ShipmentDeliveryTrackingService {
           ne(wmsTables.dispatchAttempts.status, 'recalled'),
         ),
       );
-    if (attempts.length === 0 || attempts.some((row) => row.status !== 'dispatched')) return null;
+
+    const supplierAttempts = await tx
+      .selectDistinct({
+        id: wmsTables.dispatchAttempts.id,
+        status: wmsTables.dispatchAttempts.status,
+      })
+      .from(wmsTables.dispatchAttempts)
+      .innerJoin(wmsTables.shipmentLines, eq(wmsTables.shipmentLines.shipmentId, wmsTables.dispatchAttempts.shipmentId))
+      .innerJoin(
+        wmsTables.fulfillmentOrderItems,
+        eq(wmsTables.fulfillmentOrderItems.id, wmsTables.shipmentLines.fulfillmentOrderItemId),
+      )
+      .where(
+        and(
+          eq(wmsTables.fulfillmentOrderItems.fulfillmentOrderId, fulfillmentOrderId),
+          eq(wmsTables.dispatchAttempts.kind, 'supplier'),
+          ne(wmsTables.dispatchAttempts.status, 'recalled'),
+        ),
+      );
+    const allAttempts = [...new Map([...attempts, ...supplierAttempts].map((row) => [row.id, row])).values()];
+    if (allAttempts.length === 0 || allAttempts.some((row) => row.status !== 'dispatched')) return null;
 
     const delivered = await tx
       .select({
@@ -534,13 +594,13 @@ export class ShipmentDeliveryTrackingService {
         and(
           inArray(
             wmsTables.shipmentTracking.dispatchAttemptId,
-            attempts.map((row) => row.id),
+            allAttempts.map((row) => row.id),
           ),
           eq(wmsTables.shipmentTracking.status, 'delivered'),
         ),
       );
     const deliveredIds = new Set(delivered.map((row) => row.dispatchAttemptId));
-    if (!attempts.every((row) => deliveredIds.has(row.id))) return null;
+    if (!allAttempts.every((row) => deliveredIds.has(row.id))) return null;
     return new Date(Math.max(...delivered.map((row) => row.timestamp.getTime())));
   }
 

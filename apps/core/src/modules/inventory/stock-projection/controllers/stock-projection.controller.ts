@@ -13,7 +13,7 @@ import {
   Query,
 } from '@nestjs/common';
 import { ApiOperation, ApiParam, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { PiiResponse, RequirePermission } from '@app/authorization';
+import { PermissionCheckpoints, PiiResponse, RequirePermission, User } from '@app/authorization';
 import { ApiOkResponsePaginated } from '../../shared/decorators/api-paginated-response.decorator';
 import { PaginatedResponseDto } from '../../shared/dto';
 import { CurrentStockDto } from '../dto/current-stock.dto';
@@ -29,8 +29,15 @@ import {
 import { InboundPipelineResponseDto } from '../dto/inbound-pipeline.dto';
 import { ExpectedArrivalsResponseDto } from '../dto/expected-arrivals.dto';
 import { StockProjectionService } from '../services/stock-projection.service';
-import { GetStockSummaryByGroupQueryDto, StockSummaryByGroupResponseDto } from '../dto/stock-summary-by-group.dto';
+import {
+  GetStockSummaryByGroupQueryDto,
+  StockSummaryByGroupResponseDto,
+  StockSummarySuppliersResponseDto,
+} from '../dto/stock-summary-by-group.dto';
 import { UnshippedOrdersResponseDto } from '../dto/unshipped-orders.dto';
+import { StockEventListQueryDto, StockEventListResponseDto } from '../dto/stock-event-list.dto';
+
+type AuthenticatedUser = { roles?: readonly string[] } | undefined;
 
 const EXPECTED_ARRIVAL_INCLUDES: readonly string[] = ['inbound_shipment'];
 
@@ -44,7 +51,10 @@ const SKU_ID_PIPE = new ParseUUIDPipe();
 @ApiTags('Inventory')
 @Controller('inventory')
 export class StockProjectionController {
-  constructor(private readonly stockProjection: StockProjectionService) {}
+  constructor(
+    private readonly stockProjection: StockProjectionService,
+    private readonly checkpoints: PermissionCheckpoints,
+  ) {}
 
   @RequirePermission('inventory.stock.read')
   @Get('/stocks')
@@ -93,8 +103,21 @@ export class StockProjectionController {
   @ApiResponse({ status: 200, type: StockSummaryByGroupResponseDto })
   async listStockSummariesByGroup(
     @Query() query: GetStockSummaryByGroupQueryDto,
+    @User() user: AuthenticatedUser,
   ): Promise<StockSummaryByGroupResponseDto> {
-    return this.stockProjection.listStockSummariesByGroup(query);
+    const includeCost = this.checkpoints.check('stock_summary.cost_read', { roles: user?.roles ?? [] }, [
+      'inventory.cost.read',
+    ]);
+
+    return this.stockProjection.listStockSummariesByGroup(query, { includeCost });
+  }
+
+  @RequirePermission('inventory.stock.read')
+  @Get('/stocks/summary/suppliers')
+  @ApiOperation({ summary: '재고 목록 공급처 선택지 — SKU 에 연결된 공급처만, 이름순' })
+  @ApiResponse({ status: 200, type: StockSummarySuppliersResponseDto })
+  async listStockSummarySuppliers(): Promise<StockSummarySuppliersResponseDto> {
+    return this.stockProjection.listStockSummarySuppliers();
   }
 
   @RequirePermission('inventory.stock.read')
@@ -274,6 +297,16 @@ export class StockProjectionController {
     return this.stockProjection.getHistory(skuId, warehouseId, startDate, endDate);
   }
 
+  @RequirePermission('inventory.stock.read')
+  @Get('/stocks/events')
+  @ApiOperation({ summary: '창고 입출고 기록 목록 (기간·구분·상품명, 최신순 쪽 나눔)' })
+  @ApiResponse({ status: 200, type: StockEventListResponseDto })
+  @ApiResponse({ status: 400, description: '기간은 92일까지 볼 수 있어요, 또는 시작일이 종료일보다 늦어요' })
+  @ApiResponse({ status: 403, description: '재고 현장 작업 권한이 없습니다.' })
+  async listWarehouseEvents(@Query() query: StockEventListQueryDto): Promise<StockEventListResponseDto> {
+    return this.stockProjection.listWarehouseEvents(query);
+  }
+
   @RequirePermission('inventory.stock.adjust')
   @Delete('/stocks/events/:eventId/cancel')
   @HttpCode(HttpStatus.NO_CONTENT)
@@ -281,6 +314,7 @@ export class StockProjectionController {
   @ApiParam({ name: 'eventId', description: '취소할 이벤트 ID' })
   @ApiResponse({ status: 204, description: '이벤트가 성공적으로 취소되었습니다.' })
   @ApiResponse({ status: 403, description: '재고 원장 조정 권한이 없습니다.' })
+  @ApiResponse({ status: 409, description: '입고 회차 기록은 입고 화면에서 취소해 주세요' })
   async cancelStockEvent(@Param('eventId') eventId: string, @Body('reason') reason?: string) {
     await this.stockProjection.cancelEvent(eventId, reason);
   }

@@ -31,6 +31,7 @@ it('주문에서 확인된 CS 건을 고를 때만 상세를 읽고 주문을 �
     subject: '배송지 확인',
     description: null,
     priority: 'high',
+    contactReason: null,
   });
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -53,6 +54,7 @@ it('주문에서 확인된 CS 건을 고를 때만 상세를 읽고 주문을 �
   expect(screen.getByTitle('배송지 확인').className).toContain('truncate');
   expect(screen.getByText('중요')).toBeTruthy();
   expect(screen.getByText('상태: 대기')).toBeTruthy();
+  expect(screen.getByText('문의 사유: 사유 없음')).toBeTruthy();
   expect(mockGetCsCaseBrief).toHaveBeenCalledWith('case-a');
   expect(view.container.textContent).not.toContain('case-a');
 
@@ -69,6 +71,33 @@ it('주문에서 확인된 CS 건을 고를 때만 상세를 읽고 주문을 �
     expect(screen.queryAllByText('배송지 확인')).toHaveLength(0)
   );
   expect(mockGetCsCaseBrief).toHaveBeenCalledTimes(1);
+});
+
+it('새 코드값을 모르는 연결 건도 사유만 알 수 없음으로 표시한다', async () => {
+  mockGetCsCaseBrief.mockResolvedValue({
+    id: 'case-a',
+    status: 'open',
+    subject: '합성 상담',
+    description: null,
+    priority: 'normal',
+    contactReason: 'unrecognized',
+  });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  render(
+    <QueryClientProvider client={client}>
+      <LinkedCsCasePanel
+        orderId="order-a"
+        timeline={timeline('order-a', 'case-a')}
+        requestedCaseId="case-a"
+      />
+    </QueryClientProvider>
+  );
+
+  expect(await screen.findByText('문의 사유: 알 수 없는 사유')).toBeTruthy();
+  expect(screen.getByText('상태: 처리 중')).toBeTruthy();
 });
 
 it('연결된 CS 건 조회 실패 뒤 같은 건을 다시 읽을 수 있다', async () => {

@@ -87,6 +87,34 @@ describeIfDb('주문 CS 접수 원자 저장', () => {
     expect(await counts()).toEqual([1, 1, 1]);
   });
 
+  it('stores a selected reason and rejects a changed or missing reason under the same intake ID', async () => {
+    dto.contactReason = 'order_change';
+    const first = await service.create(dto, actorId);
+    const [row] = await db.select().from(csCases).where(eq(csCases.id, dto.intakeId));
+
+    expect(row.contactReason).toBe('order_change');
+    await expect(service.create(dto, actorId)).resolves.toMatchObject({
+      caseId: first.caseId,
+      result: 'already_saved',
+    });
+    await expect(service.create({ ...dto, contactReason: 'shipping' }, actorId)).rejects.toMatchObject({
+      response: { code: 'CS_INTAKE_BODY_MISMATCH' },
+    });
+    await expect(service.create({ ...dto, contactReason: undefined }, actorId)).rejects.toMatchObject({
+      response: { code: 'CS_INTAKE_BODY_MISMATCH' },
+    });
+    expect(await counts()).toEqual([1, 1, 1]);
+  });
+
+  it('replays an older intake without a reason and keeps its reason null', async () => {
+    const first = await service.create(dto, actorId);
+    const [row] = await db.select().from(csCases).where(eq(csCases.id, dto.intakeId));
+    const replayed = await service.create({ ...dto, contactReason: undefined }, actorId);
+
+    expect(row.contactReason).toBeNull();
+    expect(replayed).toMatchObject({ caseId: first.caseId, result: 'already_saved' });
+  });
+
   it('returns the original intake result after another case link is added', async () => {
     const first = await service.create(dto, actorId);
     await db.insert(wmsTables.businessLinks).values({

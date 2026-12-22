@@ -30,8 +30,17 @@ import { useChangeAllocationTier } from '@/lib/services/orders/mutations';
 import { useShipHold } from '@/lib/services/orders/mutations';
 import { usePermissions } from '@/hooks/use-permission';
 import { CsShipHoldDialog } from './cs-ship-hold-dialog';
-import { useFulfillmentShipments } from '@/lib/services/orders/queries';
+import {
+  useConsolidationProgress,
+  useFulfillmentShipments,
+  useShipmentDetail,
+} from '@/lib/services/orders/queries';
 import { StockHoldStatus } from '@/features/order/stock-hold/stock-hold-status';
+import { waybillVoidLockReason } from '@/features/order/fulfillments/detail/waybill-void-lock';
+import type { ShipmentAdminSummary } from '@/lib/types/dto/fulfillment';
+import { canStartFulfillmentWork } from './fulfillment-work-policy';
+import type { OrderActionReadinessView } from './order-action-readiness.client';
+import { readinessReason } from './order-action-readiness-copy';
 
 // 이력 창은 주문 이력 표 모듈에 있다 — 누를 때만 불러온다
 const BusinessTimelineModal = dynamic(
@@ -43,6 +52,25 @@ const BusinessTimelineModal = dynamic(
 );
 
 type SectionVariant = 'card' | 'list';
+export type FulfillmentWorkAction =
+  | 'split'
+  | 'consolidate'
+  | 'direct_delivery'
+  | 'recall'
+  | 'void';
+
+const FULFILLMENT_WORK_BUTTONS = [
+  ['split', '분할', 'fulfillment.warehouse.operate', '창고 출고 작업'],
+  ['consolidate', '묶음', 'fulfillment.shipment.consolidate', '상자 묶음'],
+  [
+    'direct_delivery',
+    '공급처 직배송',
+    'fulfillment.order.write',
+    '출고주문 변경',
+  ],
+  ['recall', '출고 되돌리기', 'fulfillment.dispatch.recall', '출고 되돌리기'],
+  ['void', '송장 무효', 'fulfillment.shipment.reopen', '송장 무효'],
+] as const;
 
 const LOOK = {
   card: {
@@ -97,11 +125,23 @@ function FulfillmentShipments({
   orderId,
   orderNo,
   variant,
+  onStartIntake,
+  onSelectFulfillment,
+  readiness,
+  onReadinessChanged,
 }: {
   fo: { id: string };
   orderId: string;
   orderNo: string;
   variant: SectionVariant;
+  onStartIntake?: (reason: 'standard' | 'order_edit' | 'other') => void;
+  onSelectFulfillment?: (
+    action: FulfillmentWorkAction,
+    shipmentId: string,
+    opener: HTMLButtonElement
+  ) => void;
+  readiness?: OrderActionReadinessView;
+  onReadinessChanged?: () => void;
 }) {
   const gate = useReadGate(['fulfillment.shipment.read']);
   const query = useFulfillmentShipments(fo.id, { enabled: gate.enabled });
@@ -114,6 +154,10 @@ function FulfillmentShipments({
       orderId={orderId}
       orderNo={orderNo}
       variant={variant}
+      onStartIntake={onStartIntake}
+      onSelectFulfillment={onSelectFulfillment}
+      readiness={readiness}
+      onReadinessChanged={onReadinessChanged}
       query={query}
     />
   );
@@ -128,18 +172,130 @@ function FulfillmentShipments({
   );
 }
 
+function FulfillmentWorkButtons({
+  box,
+  boxCount,
+  onSelect,
+  mutedClass,
+}: {
+  box: ShipmentAdminSummary;
+  boxCount: number;
+  onSelect: (
+    action: FulfillmentWorkAction,
+    shipmentId: string,
+    opener: HTMLButtonElement
+  ) => void;
+  mutedClass: string;
+}) {
+  const access = usePermissions();
+  const active = !['canceled', 'superseded'].includes(box.status);
+  const detail = useShipmentDetail(active ? box.id : '');
+  const hasRegisteredWaybill = detail.data?.waybills.some(
+    (waybill) => waybill.status === 'registered'
+  );
+  const consolidation = useConsolidationProgress(
+    active && hasRegisteredWaybill ? box.id : ''
+  );
+
+  if (!active) return null;
+  if (access.status === 'loading') {
+    return <span className={mutedClass}>권한을 확인하는 중이에요.</span>;
+  }
+  if (access.status === 'error') {
+    return (
+      <span className={mutedClass}>
+        권한을 확인하지 못했어요. 새로고침해 주세요.
+      </span>
+    );
+  }
+  if (detail.isPending) {
+    return <span className={mutedClass}>상자 작업을 확인하는 중이에요.</span>;
+  }
+  if (detail.isError || !detail.data || detail.data.id !== box.id) {
+    return (
+      <span className={mutedClass}>
+        상자 작업을 확인하지 못했어요. 새로고침해 주세요.
+      </span>
+    );
+  }
+
+  const shipment = detail.data;
+  const voidLockedReason = waybillVoidLockReason(consolidation, shipment.id);
+
+  return (
+    <>
+      {FULFILLMENT_WORK_BUTTONS.filter(([action]) =>
+        canStartFulfillmentWork(action, shipment, voidLockedReason)
+      ).map(([action, label, permission, permissionLabel]) => {
+        const actionLabel =
+          action === 'direct_delivery' && shipment.supplierId
+            ? '송장 넣기·창고로 되돌리기'
+            : label;
+        const missingPermissions = [
+          !access.permissions.has(permission) ? permissionLabel : null,
+          action === 'consolidate' &&
+          shipment.status !== 'draft' &&
+          !access.permissions.has('fulfillment.shipment.reopen')
+            ? '출고 재개방'
+            : null,
+        ].filter(Boolean);
+        const canAct = missingPermissions.length === 0;
+
+        return (
+          <span
+            key={action}
+            className="inline-flex flex-wrap items-center gap-1"
+          >
+            <button
+              type="button"
+              aria-label={
+                boxCount > 1
+                  ? `상자 ${box.id.slice(0, 8)} ${actionLabel}`
+                  : undefined
+              }
+              disabled={!canAct}
+              className="text-xs text-primary underline disabled:text-gray-500 disabled:no-underline"
+              onClick={(event) => onSelect(action, box.id, event.currentTarget)}
+            >
+              {actionLabel}
+            </button>
+            {!canAct && (
+              <span className={mutedClass}>
+                필요한 권한: {missingPermissions.join(', ')}. 출고 담당에게
+                넘기세요.
+              </span>
+            )}
+          </span>
+        );
+      })}
+    </>
+  );
+}
+
 function ShipmentLines({
   fo,
   orderId,
   orderNo,
   variant,
   query,
+  onStartIntake,
+  onSelectFulfillment,
+  readiness,
+  onReadinessChanged,
 }: {
   fo: { id: string };
   orderId: string;
   orderNo: string;
   variant: SectionVariant;
   query: ReturnType<typeof useFulfillmentShipments>;
+  onStartIntake?: (reason: 'standard' | 'order_edit' | 'other') => void;
+  onSelectFulfillment?: (
+    action: FulfillmentWorkAction,
+    shipmentId: string,
+    opener: HTMLButtonElement
+  ) => void;
+  readiness?: OrderActionReadinessView;
+  onReadinessChanged?: () => void;
 }) {
   const look = LOOK[variant];
   const [tiering, setTiering] = useState<AllocationTierDialogTarget | null>(
@@ -147,6 +303,27 @@ function ShipmentLines({
   );
   const [holdTarget, setHoldTarget] = useState<string | null>(null);
   const access = usePermissions();
+  const [copyMessage, setCopyMessage] = useState<{
+    shipmentId: string;
+    text: string;
+  } | null>(null);
+
+  const copyBoxLink = async (shipmentId: string) => {
+    try {
+      await navigator.clipboard.writeText(
+        new URL(
+          fulfillmentDetailHref(fo.id, shipmentId),
+          window.location.origin
+        ).href
+      );
+      setCopyMessage({ shipmentId, text: '상자 상세 링크를 복사했어요.' });
+    } catch {
+      setCopyMessage({
+        shipmentId,
+        text: '링크를 복사하지 못했어요. 상자 상세 링크를 열어 주소를 복사해 주세요.',
+      });
+    }
+  };
   const canHold =
     access.status === 'ready' &&
     useShipHold.permission.every((permission) =>
@@ -156,131 +333,223 @@ function ShipmentLines({
     access.permissions.has('fulfillment.shipment.read');
   const { data, isPending, isError, refetch } = query;
 
-  if (isPending) return <p className={look.muted}>상자를 불러오는 중…</p>;
-
-  if (isError) {
-    return (
-      <div className={`flex items-center gap-2 text-red-600 ${look.line}`}>
-        <span>상자를 불러오지 못했어요.</span>
-        <RetryButton variant={variant} onRetry={() => void refetch()} />
-      </div>
-    );
-  }
-
   // 합친 뒤 남은 옛 상자는 쓰지 않는 상자라 보이지 않는다
-  const boxes = data.filter((s) => s.status !== 'superseded');
-  if (boxes.length === 0) {
-    return (
-      <div>
-        <p className={look.muted}>아직 상자가 없어요.</p>
-        <button type="button" disabled className="text-xs text-gray-500">
-          보류하기·풀기
-        </button>
-        <p className={look.muted}>보류할 상자가 없어 지금은 멈출 수 없어요.</p>
-      </div>
-    );
-  }
+  const boxes = data?.filter((s) => s.status !== 'superseded') ?? [];
+  const holdVerdict = (shipmentId: string) =>
+    readiness?.state === 'ready'
+      ? readiness.data.shipHold.find((item) => item.shipmentId === shipmentId)
+      : undefined;
+  const liveForHold = (status: string) =>
+    ['draft', 'planned', 'recovery_required'].includes(status);
+  const holdVisible = (shipmentId: string, status: string) =>
+    readiness?.state !== 'ready' ||
+    (liveForHold(status) && holdVerdict(shipmentId) === undefined) ||
+    (holdVerdict(shipmentId) !== undefined &&
+      holdVerdict(shipmentId)?.state !== 'hidden');
+  const holdReason = (shipmentId: string): string | null => {
+    if (!readiness) return null;
+    if (readiness.state === 'loading')
+      return '작업 가능 여부를 확인하는 중이에요.';
+    if (readiness.state === 'error')
+      return '작업 가능 여부를 확인하지 못했어요. 다시 확인해 주세요.';
+
+    const verdict = holdVerdict(shipmentId);
+    return verdict
+      ? readinessReason(verdict)
+      : '작업 가능 여부를 확인하지 못했어요. 다시 확인해 주세요.';
+  };
 
   return (
     <>
-      <ul className="flex flex-col gap-1">
-        {boxes.map((s) => (
-          <li
-            key={s.id}
-            className={`flex flex-wrap items-center gap-2 ${look.line}`}
-          >
-            <Link
-              href={fulfillmentDetailHref(fo.id, s.id)}
-              className={look.link}
+      {isPending ? (
+        <p className={look.muted}>상자를 불러오는 중…</p>
+      ) : isError ? (
+        <div className={`flex items-center gap-2 text-red-600 ${look.line}`}>
+          <span>상자를 불러오지 못했어요.</span>
+          <RetryButton variant={variant} onRetry={() => void refetch()} />
+        </div>
+      ) : boxes.length === 0 ? (
+        <div>
+          <p className={look.muted}>아직 상자가 없어요.</p>
+          <button type="button" disabled className="text-xs text-gray-500">
+            보류하기·풀기
+          </button>
+          <p className={look.muted}>
+            보류할 상자가 없어 지금은 멈출 수 없어요.
+          </p>
+        </div>
+      ) : (
+        <ul className="flex flex-col gap-1">
+          {readiness?.state === 'error' && (
+            <li>
+              <button
+                type="button"
+                className="text-xs text-primary underline"
+                onClick={readiness.retry}
+              >
+                작업 가능 여부 다시 확인
+              </button>
+            </li>
+          )}
+          {boxes.map((s) => (
+            <li
+              key={s.id}
+              className={`flex flex-wrap items-center gap-2 ${look.line}`}
             >
-              {look.boxPrefix}
-              <span className="font-mono">{s.id.slice(0, 8)}</span> ·{' '}
-              {shipmentStatusLabel(s.status)} — 배송·송장 보기
-            </Link>
-            {lookupTierMenu(s, fo.id).kind === 'menu' && (
-              <>
-                <span
-                  className={
-                    variant === 'list'
-                      ? 'tabular-nums text-[#666]'
-                      : 'tabular-nums text-gray-500'
-                  }
-                >
-                  재고 {s.reservedQty}/{s.totalQty}
-                </span>
-                <AllocationTierBadge tier={s.allocationTier} className="" />
-                {s.stockGiven && (
-                  <span className="break-keep text-gray-700">
-                    {stockGivenText(s.stockGiven)}
-                  </span>
-                )}
-                <Can run={useChangeAllocationTier}>
-                  <AllocationTierMenu
-                    current={s.allocationTier}
-                    label={`주문 ${orderNo} 순위 바꾸기`}
-                    onPick={(tier) =>
-                      setTiering({
-                        fulfillmentOrderId: fo.id,
-                        orderText: orderNo,
-                        tier,
-                      })
+              <Link
+                href={fulfillmentDetailHref(fo.id, s.id)}
+                className={look.link}
+              >
+                {look.boxPrefix}
+                <span className="font-mono">{s.id.slice(0, 8)}</span> ·{' '}
+                {shipmentStatusLabel(s.status)} — 배송·송장 보기
+              </Link>
+              {lookupTierMenu(s, fo.id).kind === 'menu' && (
+                <>
+                  <span
+                    className={
+                      variant === 'list'
+                        ? 'tabular-nums text-[#666]'
+                        : 'tabular-nums text-gray-500'
                     }
+                  >
+                    재고 {s.reservedQty}/{s.totalQty}
+                  </span>
+                  <AllocationTierBadge tier={s.allocationTier} className="" />
+                  {s.stockGiven && (
+                    <span className="break-keep text-gray-700">
+                      {stockGivenText(s.stockGiven)}
+                    </span>
+                  )}
+                  <Can
+                    run={useChangeAllocationTier}
+                    fallback={
+                      onSelectFulfillment ? (
+                        <span className="inline-flex flex-wrap items-center gap-1">
+                          <button
+                            type="button"
+                            disabled
+                            className="text-xs text-gray-500"
+                          >
+                            순위 바꾸기
+                          </button>
+                          <span className={look.muted}>
+                            필요한 권한: 재고 배정 변경·상자 조회. 출고 담당에게
+                            넘기세요.
+                          </span>
+                        </span>
+                      ) : null
+                    }
+                  >
+                    <AllocationTierMenu
+                      current={s.allocationTier}
+                      label={`주문 ${orderNo} 순위 바꾸기`}
+                      onPick={(tier) =>
+                        setTiering({
+                          fulfillmentOrderId: fo.id,
+                          orderText: orderNo,
+                          tier,
+                        })
+                      }
+                    />
+                  </Can>
+                </>
+              )}
+              <StockHoldStatus
+                hold={s.stockHold}
+                shipmentId={s.id}
+                fulfillmentOrderId={
+                  s.fulfillmentOrderIds?.length === 1 &&
+                  s.fulfillmentOrderIds[0] === fo.id
+                    ? fo.id
+                    : undefined
+                }
+              />
+              {holdVisible(s.id, s.status) && (
+                <button
+                  type="button"
+                  disabled={
+                    !canHold ||
+                    (readiness &&
+                      (readiness.state !== 'ready' ||
+                        holdVerdict(s.id)?.state !== 'can_start')) ||
+                    [
+                      'shipped',
+                      'in_transit',
+                      'failed',
+                      'delivered',
+                      'superseded',
+                      'canceled',
+                    ].includes(s.status)
+                  }
+                  className="text-xs text-primary underline disabled:text-gray-500 disabled:no-underline"
+                  onClick={() => setHoldTarget(s.id)}
+                >
+                  보류하기·풀기
+                </button>
+              )}
+              {holdVisible(s.id, s.status) && holdReason(s.id) && (
+                <span className={look.muted}>{holdReason(s.id)}</span>
+              )}
+              {readiness?.state === 'ready' &&
+                liveForHold(s.status) &&
+                !holdVerdict(s.id) &&
+                onReadinessChanged && (
+                  <button
+                    type="button"
+                    className="text-xs text-primary underline"
+                    onClick={onReadinessChanged}
+                  >
+                    작업 가능 여부 다시 확인
+                  </button>
+                )}
+              {['shipped', 'in_transit', 'failed', 'delivered'].includes(
+                s.status
+              ) && (
+                <span className={look.muted}>
+                  이미 나간 상자라 보류·풀기를 할 수 없어요.
+                </span>
+              )}
+              {!canHold && (
+                <span className={look.muted}>
+                  보류 변경·출고주문 읽기·상자 읽기 권한이 필요해요.
+                </span>
+              )}
+              {onSelectFulfillment && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <FulfillmentWorkButtons
+                    box={s}
+                    boxCount={boxes.length}
+                    onSelect={onSelectFulfillment}
+                    mutedClass={look.muted}
                   />
-                </Can>
-              </>
-            )}
-            <StockHoldStatus
-              hold={s.stockHold}
-              shipmentId={s.id}
-              fulfillmentOrderId={
-                s.fulfillmentOrderIds?.length === 1 &&
-                s.fulfillmentOrderIds[0] === fo.id
-                  ? fo.id
-                  : undefined
-              }
-            />
-            <button
-              type="button"
-              disabled={
-                !canHold ||
-                [
-                  'shipped',
-                  'in_transit',
-                  'failed',
-                  'delivered',
-                  'superseded',
-                  'canceled',
-                ].includes(s.status)
-              }
-              className="text-xs text-primary underline disabled:text-gray-500 disabled:no-underline"
-              onClick={() => setHoldTarget(s.id)}
-            >
-              보류하기·풀기
-            </button>
-            {['shipped', 'in_transit', 'failed', 'delivered'].includes(
-              s.status
-            ) && (
-              <span className={look.muted}>
-                이미 나간 상자라 보류·풀기를 할 수 없어요.
-              </span>
-            )}
-            {!canHold && (
-              <span className={look.muted}>
-                보류 변경·출고주문 읽기·상자 읽기 권한이 필요해요.
-              </span>
-            )}
-          </li>
-        ))}
-      </ul>
+                  <button
+                    type="button"
+                    className="text-xs text-primary underline"
+                    onClick={() => void copyBoxLink(s.id)}
+                  >
+                    상자 상세 링크 복사
+                  </button>
+                  {copyMessage?.shipmentId === s.id && (
+                    <span role="status">{copyMessage.text}</span>
+                  )}
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
       <AllocationTierDialog target={tiering} onClose={() => setTiering(null)} />
       {holdTarget && (
         <CsShipHoldDialog
           shipmentId={holdTarget}
           orderId={orderId}
           onClose={() => setHoldTarget(null)}
+          onStartIntake={onStartIntake}
           onDone={async () => {
             await refetch({ throwOnError: true });
           }}
+          onReadinessChanged={onReadinessChanged}
         />
       )}
     </>
@@ -327,6 +596,10 @@ export function OrderFulfillmentSection({
   fulfillmentOrder,
   lineRouteCounts,
   variant = 'card',
+  onStartIntake,
+  onSelectFulfillment,
+  readiness,
+  onReadinessChanged,
 }: {
   orderId: string;
   orderNo: string;
@@ -335,6 +608,14 @@ export function OrderFulfillmentSection({
   /** 주문 상세 응답이 싣는다. undefined(옛 응답)면 출고주문이 생길 상품이 있는지 모른다 */
   lineRouteCounts?: LineRouteCounts;
   variant?: SectionVariant;
+  onStartIntake?: (reason: 'standard' | 'order_edit' | 'other') => void;
+  onSelectFulfillment?: (
+    action: FulfillmentWorkAction,
+    shipmentId: string,
+    opener: HTMLButtonElement
+  ) => void;
+  readiness?: OrderActionReadinessView;
+  onReadinessChanged?: () => void;
 }) {
   const gate = useReadGate(['fulfillment.order.read']);
   const [timelineOpen, setTimelineOpen] = useState(false);
@@ -385,6 +666,10 @@ export function OrderFulfillmentSection({
               orderId={orderId}
               orderNo={orderNo}
               variant="list"
+              onStartIntake={onStartIntake}
+              onSelectFulfillment={onSelectFulfillment}
+              readiness={readiness}
+              onReadinessChanged={onReadinessChanged}
             />
           </tbody>
         </table>
@@ -406,6 +691,10 @@ export function OrderFulfillmentSection({
           orderId={orderId}
           orderNo={orderNo}
           variant="card"
+          onStartIntake={onStartIntake}
+          onSelectFulfillment={onSelectFulfillment}
+          readiness={readiness}
+          onReadinessChanged={onReadinessChanged}
         />
         {notes}
       </div>

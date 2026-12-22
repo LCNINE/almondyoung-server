@@ -1,0 +1,1 @@
+ALTER TABLE "cs_cases" ADD COLUMN "contact_reason" varchar(32);

@@ -31,6 +31,14 @@ const actionOf = (permission: string) => permission.split('.')[2];
 
 /** 쓰기 동사지만 조회 권한으로 충분한 라우트. 값은 «무엇을 바꾸지 않는가». */
 const READ_VIA_WRITE_VERB: Record<string, string> = {
+  'ai POST /ledger/ask':
+    '질문이 본문이라 POST 다 — ai 는 아무것도 적지 않고, 남는 것은 analytics 의 부른 사람 자기 질문 기록뿐이다. 답은 명세라 고객 행·개인정보가 없다',
+  'analytics POST /ledger/matched': '집계 명세가 본문이라 POST 다 — 읽기 전용 계정으로 조회만 한다',
+  'analytics POST /ledger/cell': '고객 키·기간이 본문이라 POST 다 — 읽기 전용 계정으로 조회만 한다',
+  'analytics POST /ledger/run': '집계 명세가 본문이라 POST 다 — 읽기 전용 계정으로 조회만 한다',
+  'analytics POST /ledger/list': '집계 명세가 본문이라 POST 다 — 읽기 전용 계정으로 조회만 한다',
+  'analytics POST /ledger/queries':
+    '내 질문 기록만 남긴다 — 장부·주문은 바뀌지 않는다. 명세는 읽기 전용 계정으로 시험 실행한다(결과는 한 줄로 자르지만 집계는 끝까지 돌고, 보통 실행과 같은 비용 추정·시간 제한을 탄다)',
   'core POST /archive/pages/:id/favorite': '내 즐겨찾기만 바뀐다 — 문서는 그대로다',
   'core DELETE /archive/pages/:id/favorite': '내 즐겨찾기만 바뀐다 — 문서는 그대로다',
   'core POST /masters/:masterId/pricing/calculate': '가격을 계산해 돌려줄 뿐 저장하지 않는다',
@@ -45,6 +53,10 @@ const READ_VIA_WRITE_VERB: Record<string, string> = {
   'core POST /allocation-tiers/preview': '순위 변경 미리보기 — 대상 묶음이 본문이라 POST 다. 저장하지 않는다',
   'core POST /inventory/labels/locations': '라벨 ZPL 을 만들어 돌려줄 뿐 저장하지 않는다(#1281)',
   'core POST /inventory/labels/skus': '라벨 ZPL 을 만들어 돌려줄 뿐 저장하지 않는다(#1281)',
+  'core POST /inventory/label-queue': '바코드 인쇄대기 목록에 쌓을 뿐 — 재고·SKU 는 바뀌지 않는다',
+  'core PATCH /inventory/label-queue/:id': '인쇄대기 줄의 매수만 바뀐다 — 재고·SKU 는 바뀌지 않는다',
+  'core POST /inventory/label-queue/delete': '인쇄대기 줄만 지운다 — 재고·SKU 는 바뀌지 않는다',
+  'core POST /inventory/label-queue/consume': '인쇄한 매수를 인쇄대기에서 뺄 뿐 — 재고·SKU 는 바뀌지 않는다',
   'core PUT /inventory/devices/:deviceId/unresolved-operations':
     '물류앱이 자기 기기에 남은 결과 모름 목록을 올릴 뿐 — 재고·주문은 바뀌지 않는다',
   'notification POST /alimtalk/auto-sends/membership-notices/lookup': '대상을 조회만 한다',

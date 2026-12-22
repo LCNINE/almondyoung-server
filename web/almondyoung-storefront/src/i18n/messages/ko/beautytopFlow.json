@@ -3,6 +3,8 @@
     "almondyoung": "아몬드영",
     "beautytop": "뷰티탑",
     "title": "뷰티탑",
+    "seoTitle": "뷰티탑 - 우리 샵 동네 순위 확인",
+    "seoDescription": "샵 이름만 넣으면 우리 동네에서 몇 등인지, 가격은 비싼 편인지 바로 알려 드려요.",
     "back": "뒤로",
     "toStart": "처음으로",
     "toPick": "샵 다시 고르기",
@@ -11,14 +13,17 @@
     "changeShop": "샵 바꾸기",
     "maskedRank": "가려진 등수",
     "rankedAt": "등수는 {month}월 {day}일에 셌어요",
-    "toArea": "동네 소식으로 돌아가기"
+    "toArea": "동네 소식으로 돌아가기",
+    "beta": "베타"
   },
   "main": {
     "title": "우리 샵 이름을<br></br>알려 주세요",
     "sub": "동네에서 몇 등인지 바로 알려 드려요.",
     "label": "샵 이름",
     "tooShort": "두 글자 이상 넣어 주세요",
-    "next": "다음"
+    "next": "다음",
+    "noShop": "아직 샵이 없으세요?",
+    "noShopSub": "어디에 열지 동네부터 보세요"
   },
   "search": {
     "query": "<b>{q}</b> 검색 결과",

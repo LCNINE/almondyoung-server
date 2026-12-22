@@ -11,18 +11,21 @@ export function useOperatorNames(
     (id): id is string => !!id && id !== FULFILLMENT_SYSTEM_ACTOR_ID
   );
   const profile = useCan(['customer.profile.read']);
+  const allowed = profile.status === 'ready' && profile.allowed;
   const { data } = useAdminUsersByIds(people, {
-    enabled: profile.status === 'ready' && profile.allowed,
+    enabled: allowed,
     retry: false,
   });
   return useMemo(() => {
     const names = new Map(
-      (data?.data ?? []).map((u) => [u.id, u.username || u.loginId])
+      allowed
+        ? (data?.data ?? []).map((u) => [u.id, u.username || u.loginId])
+        : []
     );
     return (id) => {
       if (!id) return '';
       if (id === FULFILLMENT_SYSTEM_ACTOR_ID) return '자동';
       return names.get(id) ?? '';
     };
-  }, [data]);
+  }, [allowed, data]);
 }

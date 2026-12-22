@@ -1415,6 +1415,41 @@
       "when": 1797388174926,
       "tag": "20261216022934_add-sellable-unlimited-stock",
       "breakpoints": true
+    },
+    {
+      "idx": 202,
+      "version": "7",
+      "when": 1797493232127,
+      "tag": "20261217074032_add-cs-case-contact-reason",
+      "breakpoints": true
+    },
+    {
+      "idx": 203,
+      "version": "7",
+      "when": 1797566151613,
+      "tag": "20261218035551_supplier-delivery-foundation",
+      "breakpoints": true
+    },
+    {
+      "idx": 204,
+      "version": "7",
+      "when": 1797816653742,
+      "tag": "20261221013053_return-warehouse-eligibility",
+      "breakpoints": true
+    },
+    {
+      "idx": 205,
+      "version": "7",
+      "when": 1797820515837,
+      "tag": "20261221023515_add-stock-events-warehouse-time-indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 206,
+      "version": "7",
+      "when": 1797829864399,
+      "tag": "20261221051104_add-label-queue-lines",
+      "breakpoints": true
     }
   ]
 }

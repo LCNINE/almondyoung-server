@@ -37,14 +37,23 @@ export function stockHoldBlockOf(
   return null;
 }
 
-/** 선택한 상자에 닿은 출고주문 전체와 그 주문의 활성 상자를 모은다. */
-export async function loadStockHoldScope(trx: DbTx, shipmentId: string): Promise<StockHoldScope> {
-  const [shipment] = await trx
-    .select({ id: wmsTables.shipments.id })
-    .from(wmsTables.shipments)
-    .where(eq(wmsTables.shipments.id, shipmentId))
-    .limit(1);
-  if (!shipment) throw new NotFoundError(`Shipment not found: ${shipmentId}`);
+/**
+ * 선택한 상자에 닿은 출고주문 전체와 그 주문의 활성 상자를 모은다.
+ * knownShipmentExists 는 같은 읽기 트랜잭션에서 상자 존재를 이미 확인한 호출자만 쓴다. 명령은 항상 재검사한다.
+ */
+export async function loadStockHoldScope(
+  trx: DbTx,
+  shipmentId: string,
+  options: { knownShipmentExists?: boolean } = {},
+): Promise<StockHoldScope> {
+  if (!options.knownShipmentExists) {
+    const [shipment] = await trx
+      .select({ id: wmsTables.shipments.id })
+      .from(wmsTables.shipments)
+      .where(eq(wmsTables.shipments.id, shipmentId))
+      .limit(1);
+    if (!shipment) throw new NotFoundError(`Shipment not found: ${shipmentId}`);
+  }
 
   const item = wmsTables.fulfillmentOrderItems;
   const own = await trx

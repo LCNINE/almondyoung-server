@@ -31,6 +31,27 @@ it('새로고침 뒤 같은 담당자·주문의 접수 ID와 본문을 보존�
   expect(loadCsIntakeDraft('user-a', 'order-a')).toBeNull();
 });
 
+it('새 문의 사유를 보존하고 옛 초안의 빠진 사유도 읽는다', () => {
+  saveCsIntakeDraft({ ...draft, contactReason: 'order_change' });
+  expect(loadCsIntakeDraft('user-a', 'order-a')?.contactReason).toBe(
+    'order_change'
+  );
+
+  saveCsIntakeDraft(draft);
+  expect(loadCsIntakeDraft('user-a', 'order-a')).toEqual(draft);
+
+  window.sessionStorage.setItem(
+    'cs-intake:user-a:order-a',
+    JSON.stringify({ ...draft, contactReason: 'unknown_reason' })
+  );
+  expect(loadCsIntakeDraft('user-a', 'order-a')).toMatchObject({
+    intakeId: draft.intakeId,
+    subject: draft.subject,
+    description: draft.description,
+    contactReason: 'unknown_reason',
+  });
+});
+
 it('담당자가 바뀌면 앞사람의 접수 본문을 폐기한다', () => {
   saveCsIntakeDraft(draft);
 

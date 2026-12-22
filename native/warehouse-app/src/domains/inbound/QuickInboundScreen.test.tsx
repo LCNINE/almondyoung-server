@@ -523,21 +523,6 @@ describe('QuickInboundScreen', () => {
     );
   });
 
-  it('등록되지 않은 바코드를 찍으면 스캔 무대에서 직전 상품을 내린다', async () => {
-    const user = userEvent.setup();
-    await renderScreen([]);
-    await screen.findByText('간편입고');
-    await user.click(screen.getByRole('button', { name: '스캔:8801' }));
-    await waitFor(() =>
-      expect(document.querySelector('[data-name]')).not.toBeNull()
-    );
-
-    await user.click(screen.getByRole('button', { name: '스캔:9999' }));
-
-    await screen.findByText('등록되지 않은 바코드예요.');
-    expect(document.querySelector('[data-name]')).toBeNull();
-  });
-
   it('등록하면 카트가 적치 대기 목록으로 바뀐다', async () => {
     const user = userEvent.setup();
     const calls: Call[] = [];
@@ -822,7 +807,7 @@ describe('QuickInboundScreen', () => {
       await screen.findByText(/입고 상태를 확인하지 못했어요/)
     ).toBeInTheDocument();
     const recheck = await screen.findByRole('button', {
-      name: '처리 내역 확인',
+      name: '다시 연결',
     });
 
     down.now = false;

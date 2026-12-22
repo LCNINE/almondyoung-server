@@ -1347,6 +1347,7 @@ export const warehouses = pgTable('warehouses', {
   // 중국 창고를 만든 순간 아직 배 위에 있는 재고가 storefront 판매가능수량에 합산된다.
   // 반대 방향의 사고(새 창고가 안 팔림)는 눈에 띄고 창고 설정 화면에서 바로 되돌린다.
   isSellable: boolean('is_sellable').notNull().default(false),
+  acceptsReturns: boolean('accepts_returns').notNull().default(false),
   location: varchar('location', { length: 256 }),
   // TODO(outbound-v2-contract Task 25): require explicit configuration; null means V2 planning must reject.
   supportedPickingStrategies: pickingStrategyEnum('supported_picking_strategies').array(),
@@ -1517,6 +1518,8 @@ export const stockEvents = pgTable(
     ixGrainTime: index('ix_stock_events_grain_time').on(t.skuId, t.fromWarehouseId, t.toWarehouseId, t.occurredAt),
     ixFromLocationTime: index('ix_stock_events_from_location_time').on(t.fromLocationId, t.occurredAt),
     ixToLocationTime: index('ix_stock_events_to_location_time').on(t.toLocationId, t.occurredAt),
+    ixFromWarehouseTime: index('ix_stock_events_from_warehouse_time').on(t.fromWarehouseId, t.occurredAt),
+    ixToWarehouseTime: index('ix_stock_events_to_warehouse_time').on(t.toWarehouseId, t.occurredAt),
     uqReversalOfEvent: uniqueIndex('uq_stock_events_reversal_of_event')
       .on(t.reversalOfEventId)
       .where(sql`${t.reversalOfEventId} IS NOT NULL`),
@@ -2112,6 +2115,8 @@ export const customerReturns = pgTable(
     cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
     /** 받은 창고 — 첫 도착이 정하고, 이후 도착은 같은 창고여야 한다(K8 PR6) */
     warehouseId: uuid('warehouse_id').references(() => warehouses.id, { onDelete: 'restrict' }),
+    /** 공급처 배송 반품의 목적지 — 신청 때 정하고, 모르면 도착 전에 직원이 지정한다. */
+    destinationWarehouseId: uuid('destination_warehouse_id').references(() => warehouses.id, { onDelete: 'restrict' }),
     arrivedAt: timestamp('arrived_at', { withTimezone: true }),
     inspectedAt: timestamp('inspected_at', { withTimezone: true }),
     inspectedBy: varchar('inspected_by', { length: 255 }),
@@ -2924,6 +2929,26 @@ export const shipmentTracking = pgTable(
     uqProviderEvent: uniqueIndex('uq_shipment_tracking_provider_event')
       .on(t.dispatchAttemptId, t.providerEventId)
       .where(sql`${t.providerEventId} IS NOT NULL`),
+  }),
+);
+
+/** 공급처 배송 확인의 사람·근거 기록. 추적 행과 같은 트랜잭션에서 한 시도당 한 번만 쓴다. */
+export const supplierDeliveryConfirmations = pgTable(
+  'supplier_delivery_confirmations',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    shipmentId: uuid('shipment_id')
+      .references(() => shipments.id, { onDelete: 'restrict' })
+      .notNull(),
+    dispatchAttemptId: uuid('dispatch_attempt_id')
+      .references(() => dispatchAttempts.id, { onDelete: 'restrict' })
+      .notNull(),
+    actorId: uuid('actor_id').notNull(),
+    evidence: text('evidence').notNull(),
+    confirmedAt: timestamp('confirmed_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    uqAttempt: uniqueIndex('uq_supplier_delivery_confirmations_attempt').on(t.dispatchAttemptId),
   }),
 );
 
@@ -5117,6 +5142,7 @@ export const wmsTables = {
   shipments,
   shipmentLines,
   shipmentTracking,
+  supplierDeliveryConfirmations,
   salesVariantPolicies,
   settings,
   holidays,

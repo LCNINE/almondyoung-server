@@ -196,6 +196,7 @@
     "optionLine": "{value} | {quantity}点",
     "shippingFee": "送料 {amount}ウォン",
     "shippingFeeLine": "{name} {amount}ウォン",
+    "separateFree": "{group}の商品は送料無料です。\n他の商品の送料無料の金額には含まれません。",
     "amountWon": "{amount}ウォン",
     "timeSaleBadge": "タイムセール",
     "timeSaleMembershipBadge": "タイムセール会員特価",
@@ -302,7 +303,7 @@
       "selectMemo": "配送メモを選択してください。",
       "enterEntrancePw": "共同玄関の暗証番号を入力してください。",
       "noItems": "決済する商品がありません。カートに戻って商品を選択してください。",
-      "paymentInitFailed": "決済セッションの初期化に失敗しました。",
+      "paymentInitFailed": "決済を開始できませんでした。しばらくしてからもう一度お試しください。",
       "unknownError": "不明なエラー",
       "enterCustomMemo": "配送リクエストを入力してください。"
     },

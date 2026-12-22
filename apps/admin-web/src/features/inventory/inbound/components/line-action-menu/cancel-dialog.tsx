@@ -14,6 +14,7 @@ import { toast } from 'sonner';
 import {
   INBOUND_SHIPMENT_CANCEL_NOTICE,
   receiptLineCancelRoute,
+  receiptLineCancelText,
 } from '../../lib/receipt-line-cancel';
 
 type Props = {
@@ -29,9 +30,8 @@ export function CancelDialog({ line, source, open, onOpenChange }: Props) {
   const isPending = directMutation.isPending || purchaseOrderMutation.isPending;
 
   const route = receiptLineCancelRoute(source);
-  const blockedByAction = line
-    ? line.putawayFromOriginQty > 0 || line.returnedQty > 0
-    : false;
+  const text = line ? receiptLineCancelText({ ...line, source: source ?? line.source }) : null;
+  const blockedByAction = !!text?.blocked;
 
   const handleSubmit = async () => {
     if (!line || route === 'inbound_shipment') return;
@@ -48,7 +48,7 @@ export function CancelDialog({ line, source, open, onOpenChange }: Props) {
     }
   };
 
-  if (!line) return null;
+  if (!line || !text) return null;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -56,31 +56,25 @@ export function CancelDialog({ line, source, open, onOpenChange }: Props) {
         <DialogHeader>
           <DialogTitle>입고 취소</DialogTitle>
         </DialogHeader>
-        <div className="flex flex-col gap-4 py-2">
-          {blockedByAction && (
-            <p className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
-              적치 또는 회송 이력이 있어 취소할 수 없습니다.
-            </p>
-          )}
-          {route === 'purchase_order' && (
-            <p className="rounded-md bg-muted px-3 py-2 text-sm">발주 입고입니다. 발주 수령을 취소합니다.</p>
+        <div className="flex flex-col gap-2 py-2">
+          <p className="text-sm">
+            <strong>{text.subject}</strong> 입고를 취소할까요?
+          </p>
+          {text.effect && <p className="text-sm text-muted-foreground">{text.effect}</p>}
+          {text.blocked && (
+            <p className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{text.blocked}</p>
           )}
           {route === 'inbound_shipment' && (
             <p className="rounded-md bg-muted px-3 py-2 text-sm">{INBOUND_SHIPMENT_CANCEL_NOTICE}</p>
           )}
-          <p className="text-sm text-muted-foreground">
-            취소는 <strong>전체 수량({line.quantity}개)</strong>만 가능하고, 적치·회송 이력이 없어야 합니다.
-            이 재고를 잡은 주문이 있으면 그 주문은 다시 재고를 기다립니다.
-          </p>
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>닫기</Button>
           <Button
-            variant="destructive"
             onClick={handleSubmit}
             disabled={isPending || blockedByAction || route === 'inbound_shipment'}
           >
-            {isPending ? '처리 중…' : '취소 확인'}
+            {isPending ? '처리 중…' : '입고 취소'}
           </Button>
         </DialogFooter>
       </DialogContent>

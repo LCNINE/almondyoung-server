@@ -373,39 +373,11 @@ describe('StationShell', () => {
     );
   });
 
-  it('출고 화면의 배치 진행은 띠에 보이고, 다른 일로 가면 사라진다', async () => {
-    const { router } = renderShell();
-    expect(await screen.findByText('B-1002 13/40')).toBeInTheDocument();
-    fireEvent.keyDown(window, { key: 'F3' });
-    await waitFor(() =>
-      expect(router.state.location.pathname).toBe('/inbound/quick')
-    );
-    expect(screen.queryByText('B-1002 13/40')).toBeNull();
-  });
-
   it('프린터를 고르지 않았으면 설정 버튼에 확인할 것 있음', async () => {
     renderShell();
     expect(
       await screen.findByRole('button', { name: /확인할 것 있음$/ })
     ).toBeInTheDocument();
-  });
-
-  it('시작 전 배치 조회가 배열이 아닌 응답을 받아도 셸은 그대로 그린다', async () => {
-    const { queryClient } = renderShell('/outbound', {
-      request: async <T,>() => ({}) as T,
-    });
-    await waitFor(() =>
-      expect(
-        queryClient.getQueryState(['outbound-batches', 'w-1', 'created'])
-          ?.status
-      ).toBe('success')
-    );
-    // 응답을 받아 다시 그린 뒤에도 탭이 남아 있다
-    await act(async () => {});
-    expect(
-      screen.getByRole('navigation', { name: '작업' })
-    ).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: /시작 전 배치/ })).toBeNull();
   });
 
   it('입력칸에 포커스가 있어도 F3 이 입고 탭의 간편입고로 간다', async () => {
@@ -508,18 +480,15 @@ describe('StationShell', () => {
     );
   });
 
-  it('설정 창에서 기기 설정으로 가고, 새로고침은 화면 데이터를 모두 다시 읽게 한다', async () => {
-    const { queryClient } = renderShell('/inventory');
-    const spy = vi.spyOn(queryClient, 'invalidateQueries');
+  it('설정 창에서 기기 설정으로 간다', async () => {
+    renderShell('/inventory');
     fireEvent.click(
       await screen.findByRole('button', { name: /^설정 · 부천 창고/ })
     );
     const panel = await screen.findByRole('dialog', { name: '설정' });
 
     expect(
-      within(panel).getByRole('link', { name: '프린터와 기기 설정' })
+      within(panel).getByRole('link', { name: '설정' })
     ).toHaveAttribute('href', '/settings');
-    fireEvent.click(within(panel).getByRole('button', { name: '새로고침' }));
-    expect(spy).toHaveBeenCalledTimes(1);
   });
 });

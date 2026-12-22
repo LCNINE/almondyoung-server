@@ -97,6 +97,60 @@ const IDOR_REVIEWED: Record<string, { verdict: Verdict; evidence: string; predic
     predicate: '@UseGuards(JwtAuthGuard, PermissionGuard)',
     note: '고객·멤버십 전사 집계 — 개별 고객 식별자를 받지 않고 등급/버킷 단위로만 반환. 컨트롤러 클래스에 JwtAuthGuard.',
   },
+  'analytics GET /ledger/examples': {
+    verdict: 'N/A',
+    evidence: 'apps/analytics/src/features/ledger-query/api/ledger-query.controller.ts:18',
+    predicate: '@UseGuards(JwtAuthGuard, PermissionGuard)',
+    note: '고객 장부의 예시 질문 목록 — 코드에 적힌 고정 값이고 고객 데이터가 없다.',
+  },
+  'analytics GET /ledger/grammar': {
+    verdict: 'N/A',
+    evidence: 'apps/analytics/src/features/ledger-query/api/ledger-query.controller.ts:18',
+    predicate: '@UseGuards(JwtAuthGuard, PermissionGuard)',
+    note: '고객 장부 식의 문법(칸·낱말·함수·한도·예시) — 코드에 적힌 고정 값이고 고객 데이터가 없다.',
+  },
+  'analytics POST /ledger/matched': {
+    verdict: 'N/A',
+    evidence: 'apps/analytics/src/features/ledger-query/api/ledger-query.controller.ts:18',
+    predicate: '@UseGuards(JwtAuthGuard, PermissionGuard)',
+    note: '관리자 고객 장부 — 명세의 상품 이름 패턴에 걸린 상품 이름·금액·고객 수. 고객 식별자를 받지도 돌려주지도 않는다.',
+  },
+  'analytics POST /ledger/cell': {
+    verdict: 'N/A',
+    evidence: 'apps/analytics/src/features/ledger-query/api/ledger-query.controller.ts:18',
+    predicate: '@UseGuards(JwtAuthGuard, PermissionGuard)',
+    note: '관리자 고객 장부의 격자 칸 내역 — 본문의 고객 키는 코드이고 전 고객을 보는 것이 기능이다(고객 역할은 analytics.ledger.read 를 갖지 않는다). 응답은 상품 이름·금액·수량뿐이다.',
+  },
+  'analytics POST /ledger/run': {
+    verdict: 'N/A',
+    evidence: 'apps/analytics/src/features/ledger-query/api/ledger-query.controller.ts:18',
+    predicate: '@UseGuards(JwtAuthGuard, PermissionGuard)',
+    note: '관리자 고객 장부 질의 — 전 고객의 주문 줄을 집계하는 것이 기능이다(고객 역할은 analytics.ledger.read 를 갖지 않는다). 본문은 대상 식별자가 아니라 집계 명세이고, 응답의 고객은 코드나 회원 id 뿐이라 이름·연락처가 없다. 읽는 곳은 뷰 하나로 고정이다(전용 읽기 계정).',
+  },
+  'analytics POST /ledger/list': {
+    verdict: 'N/A',
+    evidence: 'apps/analytics/src/features/ledger-query/api/ledger-query.controller.ts:18',
+    predicate: '@UseGuards(JwtAuthGuard, PermissionGuard)',
+    note: '관리자 고객 장부 질의의 명단 — /ledger/run 과 같은 명세의 근거 고객 전체. 고객은 코드나 회원 id 뿐이다.',
+  },
+  'analytics POST /ledger/queries': {
+    verdict: 'N/A',
+    evidence: 'apps/analytics/src/features/ledger-query/api/ledger-query.controller.ts:18',
+    predicate: '@UseGuards(JwtAuthGuard, PermissionGuard)',
+    note: '관리자 고객 장부 — AI 가 쓴 명세를 한 줄 시험 실행하고 질문 기록을 적는다. 본문은 질문 글·명세·모델 id 뿐이고 대상 식별자를 받지 않는다(retryOf 는 앞 시도 id 로 적기만 하고 읽지 않는다). 기록의 주인은 본문이 아니라 토큰의 사용자다. 응답은 기록 id·판정·이유뿐이다.',
+  },
+  'analytics GET /ledger/queries': {
+    verdict: 'SAFE',
+    evidence: 'apps/analytics/src/features/ledger-query/read-model/ledger-question.repository.ts:63',
+    predicate: '.where(and(eq(ledgerQueries.userId, userId), eq(ledgerQueries.status, \'ok\'), isNotNull(ledgerQueries.spec)))',
+    note: '관리자 고객 장부 — 내 질문 기록 목록. 식별자를 받지 않는다. userId 는 @User() 의 토큰 사용자뿐이고(ledger-query.controller.ts) 없으면 읽지 않고 던진다(LedgerQuestionReader). 읽기는 user_id = 부른 사람으로 좁혀진다.',
+  },
+  'analytics GET /ledger/queries/:id': {
+    verdict: 'SAFE',
+    evidence: 'apps/analytics/src/features/ledger-query/read-model/ledger-question.repository.ts:80',
+    predicate: '.where(and(eq(ledgerQueries.id, id), eq(ledgerQueries.userId, userId)))',
+    note: '관리자 고객 장부 — 경로의 id 로 내 질문 기록 하나를 읽는다(ParseUUIDPipe 로 uuid 아니면 400). 줄은 id 와 user_id = 부른 사람(@User() 토큰 사용자)을 함께 걸어 읽으므로 남의 id 는 없는 id 와 같은 NotFoundError(404)·같은 문구다 — 남의 기록이 있는지도 드러나지 않는다.',
+  },
   'analytics GET /customer-purchases': {
     verdict: 'N/A',
     evidence: 'apps/analytics/src/features/customer-purchases/api/customer-purchases.controller.ts:26',
@@ -174,6 +228,12 @@ const IDOR_REVIEWED: Record<string, { verdict: Verdict; evidence: string; predic
     evidence: 'apps/analytics/src/features/growth/api/growth.controller.ts:21',
     predicate: '@UseGuards(JwtAuthGuard, PermissionGuard)',
     note: '성장 요약 — 올해 목표·일별 순매출·최근 고객 흐름 집계. 파라미터가 없고 응답에 고객 식별자가 없다. JwtAuthGuard + PermissionGuard(권한 키로 판정).',
+  },
+  'analytics GET /statistics/growth/reflected-order-refunds': {
+    verdict: 'N/A',
+    evidence: 'apps/analytics/src/features/growth/api/growth.controller.ts:21',
+    predicate: '@UseGuards(JwtAuthGuard, PermissionGuard)',
+    note: '순매출에 이미 반영된 결제 환불 — 전사 일별 금액 합계. 파라미터가 날짜뿐이고 응답에 고객·주문 식별자가 없다. JwtAuthGuard + PermissionGuard(권한 키로 판정).',
   },
   'analytics GET /statistics/revenue-goals': {
     verdict: 'N/A',
@@ -1876,15 +1936,15 @@ const keyOf = (r: AuditRow): string => `${r.app} ${r.verb} ${r.route}`;
 describe('IDOR 검사 대상 집합', () => {
   it('감사 스크립트가 idorTarget 을 내보낸다', () => {
     const targets = runAudit().filter((r) => r.idorTarget);
-    expect(targets).toHaveLength(305);
+    expect(targets).toHaveLength(315);
   });
 
   // search 와 analytics 가 둘 다 `GET /health` 이고, user-service 와 file-service 가 둘 다
   // `POST /files/upload` 다. `<VERB> <route>` 로 키를 만들면 그만큼 뭉개지고 스냅샷이 조용히 잃는다.
   it('키에 app 이 들어가야 충돌하지 않는다', () => {
     const targets = runAudit().filter((r) => r.idorTarget);
-    expect(new Set(targets.map(keyOf)).size).toBe(305);
-    expect(new Set(targets.map((r) => `${r.verb} ${r.route}`)).size).toBe(303);
+    expect(new Set(targets.map(keyOf)).size).toBe(315);
+    expect(new Set(targets.map((r) => `${r.verb} ${r.route}`)).size).toBe(313);
   });
 
   it('감사 스크립트의 대상 집합과 명단이 정확히 일치한다', () => {

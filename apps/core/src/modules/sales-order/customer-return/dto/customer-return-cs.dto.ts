@@ -1,6 +1,15 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsBoolean, IsIn, IsInt, IsOptional, IsString, Matches, MaxLength, Min } from 'class-validator';
 
+export class AssignCustomerReturnDestinationDto {
+  @ApiProperty({ description: '반품을 받을 우리 창고 ID' })
+  @IsString({ message: '올바른 창고를 골라 주세요.' })
+  @Matches(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, {
+    message: '올바른 창고를 골라 주세요.',
+  })
+  warehouseId: string;
+}
+
 /** 반품 미도착 닫기 — 온전히 도착한 벌만 남기고 나머지를 닫는다(K8 PR6b N8) */
 export class CloseCustomerReturnMissingDto {
   @ApiProperty({ maxLength: 500, description: 'CS 가 남기는 사유' })

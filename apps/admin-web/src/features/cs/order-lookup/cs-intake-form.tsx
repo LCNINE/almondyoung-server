@@ -12,6 +12,7 @@ import {
   saveCsIntakeDraft,
   type CsIntakeDraft,
 } from './cs-intake-recovery';
+import { CONTACT_REASON_OPTIONS, isCsContactReason } from './contact-reason';
 
 const conflictMessages: Record<string, string> = {
   CS_INTAKE_BODY_MISMATCH:
@@ -50,18 +51,33 @@ function newDraft(userId: string, orderId: string): CsIntakeDraft {
     description: '',
     initialStatus: null,
     priority: 'normal',
+    contactReason: null,
     createdAt: Date.now(),
     outcomeUnknown: false,
   };
 }
 
+const holdReasonTitle = {
+  standard: '발송 보류 · 일반 보류',
+  order_edit: '발송 보류 · 주문 수정',
+  other: '발송 보류 · 직접 입력',
+} as const;
+
 export function CsIntakeForm({
   orderId,
+  intakeRequest,
+  onIntakeRequestHandled,
   onSaved,
   onCheckLinked,
   onSelectLinked,
 }: {
   orderId: string;
+  intakeRequest?: {
+    orderId: string;
+    reason: keyof typeof holdReasonTitle;
+    id: number;
+  };
+  onIntakeRequestHandled?: (id: number) => void;
   onSaved: (result: CsIntakeResult) => Promise<void> | void;
   onCheckLinked: () => Promise<string[]>;
   onSelectLinked: (caseId: string) => void;
@@ -79,6 +95,7 @@ export function CsIntakeForm({
   const [storageUnavailable, setStorageUnavailable] = useState(false);
   const [sending, setSending] = useState(false);
   const submitting = useRef(false);
+  const handledRequest = useRef<number | null>(null);
   const userId = me.data?.id;
   const activeDraft =
     draft?.userId === userId && draft?.orderId === orderId ? draft : null;
@@ -96,6 +113,46 @@ export function CsIntakeForm({
     setCheckedLinked(false);
     setStorageUnavailable(false);
   }, [userId, orderId]);
+
+  useEffect(() => {
+    if (!userId || !intakeRequest || intakeRequest.orderId !== orderId) return;
+    if (handledRequest.current === intakeRequest.id) return;
+
+    handledRequest.current = intakeRequest.id;
+    onIntakeRequestHandled?.(intakeRequest.id);
+    const existing =
+      loadCsIntakeDraft(userId, orderId) ??
+      (draft?.userId === userId && draft.orderId === orderId ? draft : null);
+
+    if (existing) {
+      setDraft(existing);
+      setMessage(
+        existing.outcomeUnknown
+          ? '저장 결과를 확인 중인 초안을 그대로 열었어요. 같은 접수 ID로 확인해 주세요.'
+          : '작성 중인 CS 초안을 그대로 열었어요. 제목과 내용을 확인해 주세요.'
+      );
+      return;
+    }
+
+    const next = {
+      ...newDraft(userId, orderId),
+      subject: holdReasonTitle[intakeRequest.reason],
+      contactReason:
+        intakeRequest.reason === 'order_edit'
+          ? ('order_change' as const)
+          : null,
+    };
+    setDraft(next);
+    if (!saveCsIntakeDraft(next)) setStorageUnavailable(true);
+    setSaved(null);
+    setConflict(false);
+    setCheckedLinked(false);
+    setMessage(
+      intakeRequest.reason === 'order_edit'
+        ? '제목과 문의 사유를 제안했어요. 처리 상태와 내용을 확인한 뒤 저장해 주세요.'
+        : '제목만 채웠어요. 문의 사유와 처리 상태를 고른 뒤 저장해 주세요.'
+    );
+  }, [intakeRequest, userId, orderId, draft, onIntakeRequestHandled]);
 
   const updateDraft = (next: CsIntakeDraft) => {
     setDraft(next);
@@ -168,6 +225,7 @@ export function CsIntakeForm({
     if (
       !activeDraft ||
       !activeDraft.initialStatus ||
+      !isCsContactReason(activeDraft.contactReason) ||
       !activeDraft.subject.trim() ||
       activeDraft.outcomeUnknown ||
       conflict ||
@@ -196,6 +254,7 @@ export function CsIntakeForm({
         description: sent.description,
         initialStatus: sent.initialStatus,
         priority: sent.priority,
+        ...(sent.contactReason ? { contactReason: sent.contactReason } : {}),
       });
 
       await finishSaved(result, sent);
@@ -245,6 +304,9 @@ export function CsIntakeForm({
         description: activeDraft.description,
         initialStatus: activeDraft.initialStatus,
         priority: activeDraft.priority,
+        ...(activeDraft.contactReason
+          ? { contactReason: activeDraft.contactReason }
+          : {}),
       });
 
       await finishSaved(result, activeDraft);
@@ -286,7 +348,8 @@ export function CsIntakeForm({
   return (
     <section
       aria-label="주문 상담 접수"
-      className="mt-4 border-t border-gray-100 pt-4"
+      tabIndex={-1}
+      className="mt-4 scroll-mt-20 border-t border-gray-100 pt-4"
     >
       <h3 className="text-sm font-semibold">주문 상담 접수</h3>
       <p className="mt-1 text-xs text-gray-500">
@@ -335,6 +398,44 @@ export function CsIntakeForm({
               }
             />
           </label>
+          <label className="block text-sm">
+            문의 사유
+            <select
+              aria-label="문의 사유"
+              className="mt-1 w-full rounded-md border bg-white px-2 py-1"
+              value={
+                isCsContactReason(activeDraft.contactReason)
+                  ? activeDraft.contactReason
+                  : ''
+              }
+              disabled={
+                activeDraft.outcomeUnknown ||
+                conflict ||
+                sending ||
+                create.isPending
+              }
+              onChange={(event) =>
+                updateDraft({
+                  ...activeDraft,
+                  contactReason:
+                    CONTACT_REASON_OPTIONS.find(
+                      (option) => option.value === event.target.value
+                    )?.value ?? null,
+                })
+              }
+            >
+              <option value="">선택해 주세요</option>
+              {CONTACT_REASON_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="text-xs text-gray-600">
+            받은 상품 문제: 불량·파손·오배송·누락이면 반품·교환을 원해도 이
+            사유를 고릅니다. 반품·교환: 상품에 문제가 없는 경우를 고릅니다.
+          </p>
           <label className="block text-sm">
             처리 내용
             <textarea
@@ -412,6 +513,12 @@ export function CsIntakeForm({
               처리 상태를 선택해야 저장할 수 있습니다.
             </p>
           )}
+          {!isCsContactReason(activeDraft.contactReason) &&
+            !activeDraft.outcomeUnknown && (
+              <p className="text-xs text-amber-700">
+                문의 사유를 선택해야 저장할 수 있습니다.
+              </p>
+            )}
           {activeDraft.outcomeUnknown && !conflict && (
             <p className="text-xs text-amber-700">
               저장 결과를 알 수 없어 입력이 잠겼습니다. 같은 접수 ID로 다시
@@ -442,6 +549,7 @@ export function CsIntakeForm({
                 className="rounded-md border px-3 py-1 text-sm disabled:cursor-not-allowed disabled:border-gray-200 disabled:bg-gray-100 disabled:text-gray-400"
                 disabled={
                   !activeDraft.initialStatus ||
+                  !isCsContactReason(activeDraft.contactReason) ||
                   !activeDraft.subject.trim() ||
                   sending ||
                   create.isPending ||

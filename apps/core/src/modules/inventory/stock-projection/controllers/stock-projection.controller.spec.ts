@@ -1,5 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { ROUTE_ARGS_METADATA } from '@nestjs/common/constants';
+import { createCheckpointsForTesting } from '@app/authorization/testing/checkpoints';
 import { StockProjectionController } from './stock-projection.controller';
 
 const skuA = '22222222-2222-2222-2222-222222222222';
@@ -8,7 +9,7 @@ const skuB = '33333333-3333-3333-3333-333333333333';
 describe('StockProjectionController inbound-pipeline input validation', () => {
   function makeController(getInboundPipeline = jest.fn().mockResolvedValue({ items: [] })) {
     return {
-      controller: new StockProjectionController({ getInboundPipeline } as never),
+      controller: new StockProjectionController({ getInboundPipeline } as never, createCheckpointsForTesting()),
       getInboundPipeline,
     };
   }
@@ -72,7 +73,10 @@ describe('StockProjectionController expected-arrivals include', () => {
   const warehouseId = '11111111-1111-1111-1111-111111111111';
   function make() {
     const listExpectedArrivals = jest.fn().mockResolvedValue({ arrivals: [] });
-    return { controller: new StockProjectionController({ listExpectedArrivals } as never), listExpectedArrivals };
+    return {
+      controller: new StockProjectionController({ listExpectedArrivals } as never, createCheckpointsForTesting()),
+      listExpectedArrivals,
+    };
   }
 
   it('unknown include value is ignored (no 400)', async () => {

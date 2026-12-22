@@ -82,7 +82,8 @@
     "reached": "送料無料が適用されます!",
     "remaining": "あと{amount}ウォンで送料無料",
     "reachedInGroup": "{group} 送料無料が適用されます！",
-    "remainingInGroup": "{group} あと{amount}ウォンで送料無料"
+    "remainingInGroup": "{group} あと{amount}ウォンで送料無料",
+    "separateFree": "{groups}の商品は別途送料無料で配送されます。\nそのため、この金額には含まれません。"
   },
   "priceError": {
     "message": "金額を取得できませんでした",

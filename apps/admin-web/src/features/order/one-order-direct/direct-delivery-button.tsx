@@ -11,6 +11,7 @@ type TriggerProps = {
   orderText: string;
   disabled?: boolean;
   label?: string;
+  stayOnBoxList?: boolean;
 };
 
 /** 행 기능 칸의 «공급처 직배송» — 누르면 창이 상자를 새로 읽고 맡기기·송장·되돌리기를 고른다. */
@@ -23,6 +24,7 @@ function DirectDeliveryTrigger({
   orderText,
   disabled,
   label = '공급처 직배송',
+  stayOnBoxList,
 }: TriggerProps) {
   const [open, setOpen] = useState(false);
   return (
@@ -42,6 +44,7 @@ function DirectDeliveryTrigger({
           shipmentId={shipmentId}
           orderText={orderText}
           onClose={() => setOpen(false)}
+          stayOnBoxList={stayOnBoxList}
         />
       )}
     </>

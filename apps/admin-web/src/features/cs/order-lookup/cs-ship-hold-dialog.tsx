@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/dialog';
 import { useShipHold } from '@/lib/services/orders/mutations';
 import { useCanRun } from '@/hooks/use-permission';
+import { useCreateCsIntake } from '@/lib/services/cs-intakes/mutations';
 import { parseServerError } from '@/lib/api/server-error';
 import {
   readCsShipHoldScope,
@@ -26,6 +27,7 @@ type Sent = {
   reason: string;
   until?: string;
   idempotencyKey: string;
+  reasonKind?: 'standard' | 'order_edit' | 'other';
 };
 
 const kstTomorrow = () =>
@@ -72,14 +74,19 @@ export function CsShipHoldDialog({
   orderId,
   onClose,
   onDone,
+  onReadinessChanged,
+  onStartIntake,
 }: {
   shipmentId: string;
   orderId: string;
   onClose: () => void;
   onDone: () => void | Promise<void>;
+  onReadinessChanged?: () => void;
+  onStartIntake?: (reason: 'standard' | 'order_edit' | 'other') => void;
 }) {
   const command = useShipHold();
   const canRunHold = useCanRun(useShipHold);
+  const canCreateIntake = useCanRun(useCreateCsIntake);
   const [scope, setScope] = useState<CsShipHoldScope | null>(null);
   const [loading, setLoading] = useState(true);
   const [scopeError, setScopeError] = useState('');
@@ -94,6 +101,9 @@ export function CsShipHoldDialog({
   const [unknown, setUnknown] = useState(false);
   const [message, setMessage] = useState('');
   const [completed, setCompleted] = useState(false);
+  const [completedReason, setCompletedReason] = useState<
+    'standard' | 'order_edit' | 'other' | null
+  >(null);
   const submitting = useRef(false);
 
   async function refresh() {
@@ -138,7 +148,9 @@ export function CsShipHoldDialog({
       setUnknown(false);
       setSent(null);
       setCompleted(true);
+      setCompletedReason(request.release ? null : (request.reasonKind ?? null));
       setMessage(request.release ? '보류를 풀었어요.' : '보류했어요.');
+      onReadinessChanged?.();
       try {
         await onDone();
       } catch {
@@ -156,6 +168,7 @@ export function CsShipHoldDialog({
         setSent(null);
         const reason = refusal(error);
         setMessage(reason);
+        if (parsed.status === 409) onReadinessChanged?.();
         await refresh();
         try {
           await onDone();
@@ -210,6 +223,7 @@ export function CsShipHoldDialog({
       if (!sameHoldState(scope, latest)) {
         setScope(latest);
         setMessage('보류가 바뀌었어요. 새 상태를 확인하고 다시 눌러 주세요.');
+        onReadinessChanged?.();
         try {
           await onDone();
         } catch {
@@ -234,6 +248,7 @@ export function CsShipHoldDialog({
       reason,
       ...(release || kind === 'indefinite' ? {} : { until }),
       idempotencyKey: crypto.randomUUID(),
+      ...(release ? {} : { reasonKind }),
     };
     setSent(request);
     try {
@@ -388,6 +403,17 @@ export function CsShipHoldDialog({
             </>
           )}
           {message && <p role="status">{message}</p>}
+          {completedReason &&
+            scope &&
+            scope.otherOrderNos.length > 0 &&
+            canCreateIntake.status === 'ready' &&
+            canCreateIntake.allowed &&
+            onStartIntake && (
+              <p>
+                CS 건은 지금 보고 있는 주문 하나에만 기록됩니다. 함께 처리된
+                다른 주문에는 기록되지 않아요.
+              </p>
+            )}
           {scope &&
             !unknown &&
             !completed &&
@@ -405,6 +431,21 @@ export function CsShipHoldDialog({
           >
             닫기
           </Button>
+          {completed &&
+            completedReason &&
+            canCreateIntake.status === 'ready' &&
+            canCreateIntake.allowed &&
+            onStartIntake && (
+              <Button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  window.setTimeout(() => onStartIntake(completedReason), 0);
+                }}
+              >
+                CS 건도 접수
+              </Button>
+            )}
           {unknown && sent ? (
             <Button
               type="button"

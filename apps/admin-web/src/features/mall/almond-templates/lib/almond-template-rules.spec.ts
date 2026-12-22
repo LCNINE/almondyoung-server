@@ -58,6 +58,23 @@ describe('아몬드템플릿 목록 필터', () => {
     expect(ids('all', KIND_FILTER_ALL, ' 이벤트 ')).toEqual(['a']);
   });
 
+  it('만든 사람으로 거르고, 고르지 않으면 모두 보인다', () => {
+    const mixed = [
+      template({ id: 'a', createdBy: 'me' }),
+      template({ id: 'b', createdBy: 'other', updatedBy: 'me' }),
+    ];
+    const ids = (createdBy?: string) =>
+      filterAlmondTemplates(mixed, {
+        tab: 'all',
+        kind: KIND_FILTER_ALL,
+        q: '',
+        createdBy,
+      }).map((t) => t.id);
+
+    expect(ids('me')).toEqual(['a']);
+    expect(ids()).toEqual(['a', 'b']);
+  });
+
   it('모르는 kind 는 값 그대로, 없는 kind 는 미지정으로 보인다', () => {
     expect(almondTemplateKindLabel('pet')).toBe('PET 입간판·X배너');
     expect(almondTemplateKindLabel('sticker')).toBe('sticker');

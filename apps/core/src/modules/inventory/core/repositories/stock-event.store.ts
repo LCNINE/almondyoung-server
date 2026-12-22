@@ -640,6 +640,19 @@ export class StockEventStore {
     };
   }
 
+  async findReceiptLineByEvent(eventId: string, tx?: DbTx): Promise<{ receiptId: string; lineId: string } | null> {
+    return this.dbService.run(async (trx) => {
+      const lines = wmsTables.inboundReceiptLines;
+      const [line] = await trx
+        .select({ receiptId: lines.receiptId, lineId: lines.id })
+        .from(lines)
+        .where(eq(lines.eventId, eventId))
+        .limit(1);
+
+      return line ?? null;
+    }, tx);
+  }
+
   /** 이벤트 역분개(취소): 원 이벤트의 효과를 상쇄하는 반대 이벤트 생성 */
   async reverseEvent(eventId: string, reason?: string, tx?: DbTx) {
     return this.dbService.run(async (trx) => {

@@ -91,6 +91,7 @@ export interface StockHistoryEvent {
   quantity: number;
   occurredAt: string;
   reason?: string | null;
+  memo?: string | null;
 }
 
 export interface SkuWarehouseStock {

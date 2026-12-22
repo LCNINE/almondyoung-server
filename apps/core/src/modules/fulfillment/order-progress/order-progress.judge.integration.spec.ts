@@ -536,29 +536,20 @@ describeIfDb('order-progress 판정 (PostgreSQL integration)', () => {
       });
     });
 
-    it('발송된 입점사 상자 → done — 주문의 유일한 단위면 배송완료된 창고 상자와 같은 결과', async () => {
+    it('발송된 입점사 상자 → track — 실제 배송 확인 전에는 끝나지 않는다', async () => {
       const shippedAt = new Date('2026-10-05T00:00:00.000Z');
-      const [supplier, warehouse] = await judgeIn(async (tx, w) => {
+      const [supplier] = await judgeIn(async (tx, w) => {
         const a = await supplierOnly(tx, w, { status: 'shipped', shippedAt }, new Date('2026-10-04T00:00:00.000Z'));
-        const b = await f.seedOrder(tx);
-        await f.seedBacklog(tx, b.salesOrderId, 'completed');
-        const fb = await f.seedFo(tx, w, b, { status: 'completed' });
-        await f.seedBox(tx, w, [fb.foItemId], { status: 'delivered' });
-        return [a.orderId, b.salesOrderId];
+        return [a.orderId];
       });
-      expect(supplier).toMatchObject({ stage: null, state: null, outcome: 'delivered' });
-      expect({ stage: supplier.stage, state: supplier.state, outcome: supplier.outcome }).toEqual({
-        stage: warehouse.stage,
-        state: warehouse.state,
-        outcome: warehouse.outcome,
-      });
+      expect(supplier).toMatchObject({ stage: 'track', state: 'shipped' });
     });
 
-    it('상자별 결과 — 발송된 입점사 상자는 done', async () => {
+    it('상자별 결과 — 발송된 입점사 상자는 track', async () => {
       const { boxes } = await judgeOrderAndBoxes((tx, w) =>
         supplierOnly(tx, w, { status: 'shipped', shippedAt: new Date('2026-10-05T00:00:00.000Z') }, new Date()),
       );
-      expect(onlyBox(boxes)).toMatchObject({ stage: 'done', state: null });
+      expect(onlyBox(boxes)).toMatchObject({ stage: 'track', state: 'shipped' });
     });
 
     // Review Focus — 넘긴 입점사 상자 + 피킹 중 창고 상자: 대표는 더 뒤처진 창고 pick

@@ -1,7 +1,11 @@
 // src/lib/services/inventory/queries.ts
 'use client';
 
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  useQuery,
+  type NetworkMode,
+} from '@tanstack/react-query';
 import { inventoryQueryKeys } from './query-keys';
 import {
   stockValuationClient,
@@ -27,6 +31,7 @@ import type {
   StockSummaryQuery,
   StockSummaryByGroupQuery,
   StockHistoryQuery,
+  StockEventsQuery,
   StocktakingSessionQuery,
   SupplierFiltersDto,
   HolderFiltersDto,
@@ -38,6 +43,12 @@ import type {
   MovementHistoryQuery,
   SuggestionActionFilter,
 } from '../../types/dto/inventory';
+
+type ReadOptions = {
+  refetchOnMount?: 'always';
+  networkMode?: NetworkMode;
+  retry?: false;
+};
 
 export const useStockValuationSummary = () => {
   return useQuery({
@@ -75,17 +86,31 @@ export const useStockSummary = (query: StockSummaryQuery = {}) => {
 };
 
 export const useStockSummaryByGroup = (
-  query: StockSummaryByGroupQuery = {}
+  query: StockSummaryByGroupQuery = {},
+  options?: { enabled?: boolean }
 ) => {
   return useQuery({
     queryKey: inventoryQueryKeys.stockSummaryByGroup(query),
     queryFn: () => stocksClient.getStockSummaryByGroup(query),
     placeholderData: keepPreviousData,
+    enabled: options?.enabled ?? true,
   });
 };
 
-export const useUnshippedOrders = (skuId: string, warehouseId: string) => {
+export const useStockSummarySuppliers = () => {
   return useQuery({
+    queryKey: inventoryQueryKeys.stockSummarySuppliers,
+    queryFn: () => stocksClient.getStockSummarySuppliers(),
+  });
+};
+
+export const useUnshippedOrders = (
+  skuId: string,
+  warehouseId: string,
+  options?: ReadOptions
+) => {
+  return useQuery({
+    ...options,
     queryKey: inventoryQueryKeys.unshippedOrders(skuId, warehouseId),
     queryFn: () => stocksClient.getUnshippedOrders(skuId, warehouseId),
     enabled: !!skuId && !!warehouseId,
@@ -113,6 +138,18 @@ export const useStockHistory = (query: StockHistoryQuery) => {
     queryKey: inventoryQueryKeys.stockHistory(query),
     queryFn: () => stocksClient.getStockHistory(query),
     enabled: !!query.skuId,
+  });
+};
+
+export const useStockEvents = (
+  query: StockEventsQuery,
+  options?: { enabled?: boolean }
+) => {
+  return useQuery({
+    queryKey: inventoryQueryKeys.stockEvents(query),
+    queryFn: () => stocksClient.getStockEvents(query),
+    placeholderData: keepPreviousData,
+    enabled: options?.enabled ?? true,
   });
 };
 
@@ -154,8 +191,9 @@ export const useSkuSearch = (searchQuery: string, page = 1, limit = 10) => {
   });
 };
 
-export const useSku = (id: string) => {
+export const useSku = (id: string, options?: ReadOptions) => {
   return useQuery({
+    ...options,
     queryKey: inventoryQueryKeys.sku(id),
     queryFn: () => skusClient.getSku(id),
     enabled: !!id,
@@ -200,6 +238,8 @@ export const useSkuGroupMembers = (id: string) => {
     queryKey: inventoryQueryKeys.skuGroupMembers(id),
     queryFn: () => skuGroupsClient.getSkuGroupMembers(id),
     enabled: !!id,
+    staleTime: 0,
+    refetchOnMount: 'always',
   });
 };
 
@@ -239,10 +279,11 @@ export const useWarehouseStockSummary = (warehouseId: string) => {
 };
 
 // 배송 프로필 관련 쿼리
-export const useDeliveryProfiles = () => {
+export const useDeliveryProfiles = (options?: { enabled?: boolean }) => {
   return useQuery({
     queryKey: inventoryQueryKeys.deliveryProfiles,
     queryFn: () => deliveryProfilesClient.list(),
+    enabled: options?.enabled ?? true,
     staleTime: 60 * 1000,
     // 다른 탭(배송 프로필 관리 화면)에서 새로 만든 프로필을 이 창이 즉시 보게 한다.
     // 전역 refetchOnWindowFocus:false 위에 이 훅만 되돌린다 — 목록이 작고 자주 안 바뀌어 비용이 싸다.
@@ -259,10 +300,14 @@ export const useExpectedArrivals = (warehouseId: string | undefined) => {
   });
 };
 
-export const useInboundReceipts = (query?: InboundReceiptsQuery) => {
+export const useInboundReceipts = (
+  query?: InboundReceiptsQuery,
+  options?: { enabled?: boolean }
+) => {
   return useQuery({
     queryKey: inventoryQueryKeys.inboundReceipts(query),
     queryFn: () => inboundClient.receipts(query),
+    enabled: options?.enabled ?? true,
   });
 };
 

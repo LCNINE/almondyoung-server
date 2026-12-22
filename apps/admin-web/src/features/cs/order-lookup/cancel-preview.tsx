@@ -1,10 +1,12 @@
 'use client';
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useReportOrderWorkStatus } from './order-work-status';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { CustomError } from '@/lib/api/customError';
 import { orderActionClient } from './order-action-client';
+import { orderActionReadinessKey } from './order-action-readiness.client';
 import {
   OrderActionPanel,
   type OrderActionOutcome,
@@ -178,6 +180,18 @@ export function CancelPreview({
     requestedQuantity >= 1 &&
     requestedQuantity <= selectedLine.quantity;
 
+  useReportOrderWorkStatus(
+    orderId,
+    'cancel',
+    !appliedStatus &&
+      (lineId !== (targetLineId ?? '') ||
+        quantity !== '1' ||
+        reason !== 'CUSTOMER_REQUEST' ||
+        reasonText.trim() !== ''),
+    Boolean(pending) || recoveryBlocked,
+    working || loading
+  );
+
   useEffect(() => {
     try {
       const stored = window.sessionStorage.getItem(
@@ -281,6 +295,9 @@ export function CancelPreview({
         setPending(null);
         setPreview(null);
         void queryClient.invalidateQueries({ queryKey: ['cs'] });
+        void queryClient.invalidateQueries({
+          queryKey: orderActionReadinessKey(orderId),
+        });
         void queryClient.invalidateQueries({ queryKey: ['sales-orders'] });
       }
     } catch {
@@ -317,8 +334,16 @@ export function CancelPreview({
       setPending(null);
       setAppliedStatus(response.data.status);
       void queryClient.invalidateQueries({ queryKey: ['cs'] });
+      void queryClient.invalidateQueries({
+        queryKey: orderActionReadinessKey(orderId),
+      });
       void queryClient.invalidateQueries({ queryKey: ['sales-orders'] });
     } catch (error) {
+      if (error instanceof CustomError && error.statusCode === 409) {
+        void queryClient.invalidateQueries({
+          queryKey: orderActionReadinessKey(orderId),
+        });
+      }
       const errorKind = applyErrorKind(error);
 
       if (errorKind === 'stale' || errorKind === 'refused') {
@@ -447,7 +472,7 @@ export function CancelPreview({
             autoComplete="off"
             className="w-full min-w-0 rounded-md border border-gray-300 bg-white p-2 text-gray-900 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
             value={lineId}
-            disabled={!!pending || working || recoveryBlocked}
+            disabled={!!targetLineId || !!pending || working || recoveryBlocked}
             onChange={(event) => {
               invalidate();
               setLineId(event.target.value);

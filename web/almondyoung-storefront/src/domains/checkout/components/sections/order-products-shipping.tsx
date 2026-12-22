@@ -5,7 +5,15 @@ import LocalizedClientLink from "@/components/shared/localized-client-link"
 import { FreeShippingProgress } from "@/domains/cart/components/free-shipping-progress"
 import { useTimeSaleForLine } from "@/components/providers/time-sale-provider"
 import { ShippingGroupNotice } from "@/domains/cart/components/shipping-group-notice"
-import { cartRequiresShipping } from "@/lib/api/medusa/shipping-method-policy"
+import {
+  findSeparateFreeGroups,
+  resolveShippingGroupCode,
+} from "@/domains/cart/utils/build-free-shipping-progress"
+import { useShippingGroups } from "@/contexts/shipping-groups-context"
+import {
+  cartRequiresShipping,
+  itemRequiresShipping,
+} from "@/lib/api/medusa/shipping-method-policy"
 import {
   DesignLineThumbnail,
   almondDesignIdOf,
@@ -39,6 +47,7 @@ export const OrderProductsSection = ({
   discountContext,
 }: OrderProductsSectionProps) => {
   const t = useTranslations("checkout.orderProducts")
+  const groups = useShippingGroups()
 
   if (!products?.length) {
     return (
@@ -57,6 +66,14 @@ export const OrderProductsSection = ({
   }
 
   const requiresShipping = cartRequiresShipping(products)
+  const separateFreeGroups = findSeparateFreeGroups(products, groups)
+
+  const separateFreeNameOf = (item: StoreCartLineItem) =>
+    itemRequiresShipping(item)
+      ? separateFreeGroups.find(
+          (group) => group.code === resolveShippingGroupCode(item)
+        )?.name
+      : undefined
 
   return (
     <section aria-labelledby="order-heading" className="mb-8">
@@ -75,6 +92,7 @@ export const OrderProductsSection = ({
               item={item}
               showDivider={i < products.length - 1}
               discountContext={discountContext}
+              separateFreeName={separateFreeNameOf(item)}
             />
           ))}
         </div>
@@ -111,10 +129,12 @@ function ProductItem({
   item,
   showDivider,
   discountContext,
+  separateFreeName,
 }: {
   item: StoreCartLineItem
   showDivider: boolean
   discountContext?: CartDiscountContext<StoreCartLineItem>
+  separateFreeName?: string
 }) {
   const t = useTranslations("checkout.orderProducts")
   const lineSale = useTimeSaleForLine(item)
@@ -161,6 +181,11 @@ function ProductItem({
         )}
         <p className="text-[13px] text-gray-900 lg:text-sm">{productTitle}</p>
         <ShippingGroupNotice item={item} className="mt-0.5" />
+        {separateFreeName && (
+          <p className="text-muted-foreground mt-0.5 text-xs whitespace-pre-line">
+            {t("separateFree", { group: separateFreeName })}
+          </p>
+        )}
       </div>
     </>
   )

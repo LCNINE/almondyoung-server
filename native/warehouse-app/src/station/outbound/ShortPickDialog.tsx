@@ -90,6 +90,23 @@ export function ShortPickDialog({
         Math.max(0, Math.min(rows.length - 1, i + (key === 'ArrowUp' ? -1 : 1)))
       );
       setFresh(true);
+    } else if (
+      step === 'reason' &&
+      !busy &&
+      !locked &&
+      (key === 'ArrowUp' || key === 'ArrowDown')
+    ) {
+      const at = SHORT_PICK_REASON_KEYS.findIndex(
+        (option) => option.reason === reason
+      );
+      const to = Math.max(
+        0,
+        Math.min(
+          SHORT_PICK_REASON_KEYS.length - 1,
+          at + (key === 'ArrowUp' ? -1 : 1)
+        )
+      );
+      setReason(SHORT_PICK_REASON_KEYS[to].reason);
     } else if (step === 'qty' && !busy && !locked && key === 'Backspace') {
       setRows((list) =>
         list.map((row, i) =>
@@ -111,13 +128,13 @@ export function ShortPickDialog({
         role="dialog"
         aria-modal="true"
         aria-label="결품"
-        className="w-[640px] space-y-4 rounded-xl bg-white p-6 shadow-xl"
+        className="w-[640px] space-y-5 rounded-2xl bg-white p-7 shadow-xl"
       >
         <h2 className="text-2xl font-bold">결품</h2>
         {step === 'qty' ? (
           <table className="w-full border-collapse text-lg">
             <thead>
-              <tr className="text-left text-[13px] font-semibold text-[#535968]">
+              <tr className="text-left text-[15px] font-bold text-[#3f3f46]">
                 <th className="py-2">상품</th>
                 <th className="w-24 py-2 text-right">남은</th>
                 <th className="w-24 py-2 text-right">결품</th>
@@ -129,17 +146,19 @@ export function ShortPickDialog({
                   key={row.shipmentLineId}
                   data-selected={String(i === selected)}
                   className={cn(
-                    'h-14 border-t border-[#E4E6EA]',
-                    i === selected && 'bg-[#FFF1C7]'
+                    'h-16',
+                    i === selected
+                      ? 'outline-2 -outline-offset-2 outline-[#18181b]'
+                      : 'border-t border-[#e4e4e7]'
                   )}
                 >
-                  <td className="font-semibold">{row.name}</td>
-                  <td className="text-right font-mono text-[#535968]">
+                  <td className="px-3 text-xl font-bold">{row.name}</td>
+                  <td className="text-right text-[#52525b] tabular-nums">
                     {row.max}
                   </td>
                   <td
                     aria-label={`${row.name} 결품`}
-                    className="text-right font-mono text-2xl font-semibold"
+                    className="px-3 text-right text-3xl font-black tabular-nums"
                   >
                     {row.qty}
                   </td>
@@ -156,8 +175,8 @@ export function ShortPickDialog({
                 className={cn(
                   'flex h-14 items-center gap-3 rounded-md border px-4 text-lg',
                   option.reason === reason
-                    ? 'border-[#1D5BD8] bg-[#E3ECFC] font-semibold'
-                    : 'border-[#D5D8DE]'
+                    ? 'border-2 border-[#18181b] font-bold'
+                    : 'border-[#d4d4d8]'
                 )}
               >
                 <Kbd>{option.key}</Kbd>
@@ -172,7 +191,7 @@ export function ShortPickDialog({
             onMouseDown={keepFocus}
             onClick={back}
             disabled={busy}
-            className="flex h-10 items-center gap-2 rounded-md border border-[#D5D8DE] bg-white pl-2 pr-3.5 text-sm font-medium"
+            className="flex h-12 items-center gap-2 rounded-[10px] border border-[#d4d4d8] bg-white px-4 text-[15px] font-bold"
           >
             <Kbd tone="light">Esc</Kbd>
             {step === 'qty' ? '닫기' : '뒤로'}
@@ -182,7 +201,7 @@ export function ShortPickDialog({
             onMouseDown={keepFocus}
             onClick={next}
             disabled={busy || total === 0}
-            className="flex h-10 items-center gap-2 rounded-md bg-[#15171C] pl-2 pr-3.5 text-sm font-semibold text-white disabled:opacity-50"
+            className="flex h-12 items-center gap-2 rounded-[10px] bg-[#18181b] px-4 text-[15px] font-bold text-white disabled:opacity-50"
           >
             <Kbd tone="light">Enter</Kbd>
             {step === 'qty' ? '다음' : '보내기'}

@@ -7,11 +7,17 @@ import { Can } from '@/components/auth/can';
 import { ALMONDYOUNG_API_BASE_URL } from '@/const';
 import CsOrderLookup, { CsOrderSearch } from '@/features/cs/order-lookup';
 import { client } from '@/lib/api/client';
+import {
+  contactReasonLabel,
+  displayContactReason,
+  type DisplayContactReason,
+} from '@/features/cs/order-lookup/contact-reason';
 
 interface RecentCsCase {
   id: string;
   status: 'open' | 'pending' | 'closed';
   subject: string;
+  contactReason: DisplayContactReason;
   createdAt: string;
 }
 
@@ -21,7 +27,9 @@ const CASE_STATUS: Record<RecentCsCase['status'], string> = {
   closed: '완료',
 };
 
-function isRecentCsCase(item: unknown): item is RecentCsCase {
+function isRecentCsCase(
+  item: unknown
+): item is Omit<RecentCsCase, 'contactReason'> & { contactReason?: unknown } {
   if (typeof item !== 'object' || item === null) return false;
   const value = item as Partial<RecentCsCase>;
 
@@ -48,7 +56,10 @@ async function recentCsCases(state: RecentCsState): Promise<RecentCsCase[]> {
     throw new Error('Invalid CS case list');
   }
 
-  return response.data;
+  return response.data.map((item) => ({
+    ...item,
+    contactReason: displayContactReason(item.contactReason),
+  }));
 }
 
 function RecentCsFeed() {
@@ -127,6 +138,9 @@ function RecentCsFeed() {
               </div>
               <p className="mt-1 break-words font-medium text-gray-900">
                 {item.subject}
+              </p>
+              <p className="mt-1 text-xs text-gray-600">
+                문의 사유: {contactReasonLabel(item.contactReason)}
               </p>
             </li>
           ))}
