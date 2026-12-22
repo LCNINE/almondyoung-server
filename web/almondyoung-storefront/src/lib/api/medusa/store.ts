@@ -98,6 +98,11 @@ function throwCouponError(error: any): never {
     e.digest = "COUPON_NOT_STARTED"
     throw e
   }
+  if (token === "SHIPPING_COUPON_STACKED") {
+    const e = new HttpApiError("SHIPPING_COUPON_STACKED", 400, "BAD_REQUEST")
+    e.digest = "SHIPPING_COUPON_STACKED"
+    throw e
+  }
   medusaError(error)
 }
 

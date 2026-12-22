@@ -14,6 +14,12 @@ export const CHECKOUT_ERROR_CODES = {
   insufficientInventory: "INSUFFICIENT_INVENTORY",
   /** 담아둔 상품(또는 옵션)이 판매중단됐다. */
   variantUnavailable: "VARIANT_UNAVAILABLE",
+  /** 적용한 쿠폰이 결제 도중 만료됐다. */
+  couponExpired: "COUPON_EXPIRED",
+  /** 적용한 쿠폰이 결제 도중 꺼지거나 지워졌다. */
+  couponInactive: "COUPON_INACTIVE",
+  /** 배송비 쿠폰이 두 장 이상 붙어 있다. */
+  shippingCouponStacked: "SHIPPING_COUPON_STACKED",
 } as const
 
 export type CheckoutErrorCode =
@@ -35,6 +41,18 @@ const PATTERNS: Array<{ test: RegExp; code: CheckoutErrorCode }> = [
   {
     test: /do not exist or belong to a product that is not published/i,
     code: CHECKOUT_ERROR_CODES.variantUnavailable,
+  },
+  {
+    test: /^COUPON_EXPIRED$/,
+    code: CHECKOUT_ERROR_CODES.couponExpired,
+  },
+  {
+    test: /^Promotion .+ is not active/i,
+    code: CHECKOUT_ERROR_CODES.couponInactive,
+  },
+  {
+    test: /^SHIPPING_COUPON_STACKED$/,
+    code: CHECKOUT_ERROR_CODES.shippingCouponStacked,
   },
 ]
 

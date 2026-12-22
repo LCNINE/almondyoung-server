@@ -251,6 +251,7 @@
       "couponNotAssigned": "This coupon is only available for customers it was issued to.",
       "couponExpired": "This coupon has expired.",
       "couponNotStarted": "This coupon is not available yet.",
+      "shippingCouponStacked": "Only one shipping discount coupon can be used.",
       "couponRemoveFailed": "Failed to remove the coupon. Please try again later.",
       "claimAndApplyFailed": "Failed to claim the coupon. Please try again later.",
       "claimSuccessApplyFailed": "Coupon claimed, but it could not be applied to the current cart. Check your coupons page to use it."
@@ -388,6 +389,9 @@
     "shippingMethodNone": "No shipping method was set. Please return to your cart and try again.",
     "insufficientInventory": "The item ran out of stock during payment, so the payment did not go through.",
     "variantUnavailable": "An item in your cart is no longer sold, so the payment did not go through.",
+    "couponExpired": "The coupon you applied has expired, so the order could not be completed. Please remove it and try again.",
+    "couponInactive": "The coupon you applied is not available right now, so the order could not be completed. Please remove it and try again.",
+    "shippingCouponStacked": "Only one shipping discount coupon can be used. Please keep just one and try again.",
     "stock": {
       "notCharged": "You were not charged and no order was created.",
       "goToCart": "Go to cart",

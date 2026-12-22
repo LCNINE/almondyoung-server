@@ -11,6 +11,7 @@ import { grantsFor, grantsGovernUsage } from '../../../modules/promotion-meta/gr
 import { consumeCouponGrantsForCart, restoreConsumedCouponGrants, type ConsumeRequest } from './consume-coupon-grants';
 import type { CouponGrantRow } from '../../../modules/promotion-meta/service';
 import { findPromotionCapViolations } from './enforce-promotion-cap';
+import { assertNoStackedShippingAdjustments } from './shipping-discount-stacking';
 import { isOverseasProduct, requiresMembershipToPurchase, type MembershipProduct } from '../../../utils/membership-filter';
 // import { getInventoryValidationFailures } from '../../../utils/validate-inventory';
 
@@ -89,6 +90,9 @@ completeCartWorkflow.hooks.validate(async ({ cart }, { container }) => {
       '쿠폰 할인 한도가 초과되었습니다. 장바구니를 새로고침한 뒤 다시 시도해주세요.',
     );
   }
+
+  // 한 배송 방법에 할인이 둘이면 주문으로 바꾸는 단계가 DB 인덱스에 걸린다 — 사유를 주고 여기서 멈춘다 (#1215).
+  await assertNoStackedShippingAdjustments(container, cart.id);
 
   // cart.email이 없고 customer_id가 있으면 customer.email로 자동 채우기
   if (!cart.email && customerId) {

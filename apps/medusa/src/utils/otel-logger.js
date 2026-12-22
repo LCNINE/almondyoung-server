@@ -1,4 +1,6 @@
-const { logs, SeverityNumber } = require('@opentelemetry/api-logs');
+// 로그 API 는 Medusa 가 쓰는 것과 같은 패키지에서 가져온다. 다른 패키지를 보면 SDK 가 등록한 프로바이더에 닿지 않아
+// 오류 없이 로그만 사라진다(OpenTelemetry SDK 3 부터 로그 API 는 `@opentelemetry/api` 에 있다).
+const { logs, SeverityNumber } = require('@medusajs/framework/opentelemetry/api');
 const { logger: defaultLogger } = require('@medusajs/framework/logger');
 
 const serviceName = process.env.OTEL_SERVICE_NAME || 'medusa';

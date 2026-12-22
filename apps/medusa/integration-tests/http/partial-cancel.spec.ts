@@ -602,7 +602,7 @@ medusaIntegrationTestRunner({
       expect(balance(await loadOrder(getContainer(), orderId))).toBe(0);
     });
 
-    it('특성(#1016 37번): 음수 크레딧 라인만 있으면 합이 0 으로 잘려 차액이 움직이지 않는다', async () => {
+    it('특성(#1016 37번): 음수 크레딧 라인만 있어도 차액이 그만큼 움직인다 (Medusa 2.24 — 전에는 합을 0 으로 잘랐다)', async () => {
       // A×3 90,000(cond 무료). 환불을 실패시켜 «수정 확정 · 환불 전»에 멈춘다 → 차액 −30,000
       const { orderId } = await placeOrder(ctx, c, wallet, { lines: [{ variant: 'A', quantity: 3 }] });
       const o = await loadOrder(getContainer(), orderId);
@@ -612,8 +612,8 @@ medusaIntegrationTestRunner({
       ).rejects.toThrow(PartialCancelRefundPending);
       expect(balance(await loadOrder(getContainer(), orderId))).toBe(-30000);
 
-      // 실측: 워크플로는 던지지 않고 라인을 저장하며 credit_line_total 은 −10,000 이 되지만,
-      // pending_difference 는 −30,000 그대로다 — calculateCreditLinesTotal 이 합 ≤ 0 을 0 으로 자른다.
+      // 실측(2.24.3): 워크플로는 던지지 않고 라인을 저장하며 credit_line_total 은 −10,000, 차액은 −20,000 이 된다.
+      // 2.13.4 는 합 ≤ 0 을 0 으로 잘라 차액이 −30,000 그대로였다.
       await createOrderCreditLinesWorkflow(getContainer()).run({
         input: { id: orderId, credit_lines: [{ amount: -10000, reference: 'partial-cancel', reference_id: 'req-37-char' }] },
       });
@@ -621,7 +621,7 @@ medusaIntegrationTestRunner({
       expect(after.credit_lines.reduce((s: number, l: any) => s + num(l.amount), 0)).toBe(-10000);
       expect(after.credit_lines.filter((l: any) => l.reference_id === 'req-37-char')).toHaveLength(1);
       expect(num(after.summary.credit_line_total)).toBe(-10000);
-      expect(balance(after)).toBe(-30000);
+      expect(balance(after)).toBe(-20000);
     });
 
     it('특성(#1016 37번): 앞선 양수 라인을 상쇄하는 음수 라인은 수정 직후에도 차액을 그만큼 줄인다', async () => {

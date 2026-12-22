@@ -51,12 +51,12 @@ const RULES: Array<{ path: RegExp; allowed: Set<string> }> = [
   { path: /^\/store\/shipping-options(\/|$)/, allowed: toSet(SHIPPING_OPTION_FIELDS) },
 ];
 
-export type FieldSelection = { fields?: string; order?: string; dropped: string[] };
+export type FieldSelection = { fields?: string; order?: string; dropped: string[]; allowed?: Set<string> };
 
 export function selectStoreFields(path: string, query: { fields?: string; order?: string }): FieldSelection {
   const allowed = RULES.find((rule) => rule.path.test(path.toLowerCase()))?.allowed;
   const dropped: string[] = [];
-  const result: FieldSelection = { dropped };
+  const result: FieldSelection = { dropped, allowed };
 
   if (query.fields !== undefined) {
     const requested = query.fields.split(',').filter((field) => field.trim() !== '');
@@ -97,6 +97,16 @@ export function storeFieldSelectionMiddleware(req: MedusaRequest, _res: MedusaRe
   for (const key of ['fields', 'order'] as const) {
     if (selection[key] === undefined) delete query[key];
     else query[key] = selection[key];
+  }
+  // 코어(2.21+)도 라우트마다 허용 목록을 두고, 거기 없는 필드를 오류 없이 뺀다. 우리 목록이 정본이므로 통과시킨 필드는
+  // 코어 목록에도 더한다(`allowFields` 미들웨어가 하는 일과 같다) — 안 그러면 화면이 쓰는 깊은 필드가 200 으로 비어 온다.
+  if (selection.fields !== undefined && selection.allowed) {
+    const allowedByCore = ((req as MedusaRequest & { allowed?: string[] }).allowed ??= []);
+    allowedByCore.push(...selection.fields.split(',').map(normalize));
+    // 🔧 문서에 없는 내부 속성에 기댄다 — docs/medusa-internal-dependencies.md «스토어 조회의 깊이 제한».
+    // 장바구니·주문 라우트는 관계 깊이를 3 으로 막는데 화면은 `*items.variant.options.option`(4)을 쓴다. 코어 라우트의 이 값은
+    // 설정으로 못 바꾼다. 여기까지 온 필드는 전부 우리 목록(정확한 경로)을 지난 것이라 깊이 제한이 더 막을 것이 없다.
+    delete (req as MedusaRequest & { storeRelationsLimit?: number }).storeRelationsLimit;
   }
   if (selection.dropped.length > 0) {
     req.scope

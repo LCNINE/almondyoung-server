@@ -1,6 +1,6 @@
 import type { Context } from '@medusajs/framework/types';
 import { InjectTransactionManager, MedusaContext, MedusaService } from '@medusajs/framework/utils';
-import type { EntityManager } from '@mikro-orm/knex';
+import type { EntityManager } from '@medusajs/framework/mikro-orm/knex';
 import PromotionMeta from './models/promotion-meta';
 import CouponEvent from './models/coupon-event';
 import CouponEventItem from './models/coupon-event-item';
