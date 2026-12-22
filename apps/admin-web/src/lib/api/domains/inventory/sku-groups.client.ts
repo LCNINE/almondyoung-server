@@ -67,8 +67,10 @@ export const skuGroupsClient = {
     return response.data;
   },
 
-  removeSkuFromGroup: async (skuId: string): Promise<void> => {
-    await client.delete(`${BASE}/members/${encodeURIComponent(skuId)}`);
+  removeSkuFromGroup: async (skuId: string, groupId: string): Promise<void> => {
+    const query = groupId ? `?groupId=${encodeURIComponent(groupId)}` : '';
+
+    await client.delete(`${BASE}/members/${encodeURIComponent(skuId)}${query}`);
   },
 
   getUngroupedSkus: async (params?: {

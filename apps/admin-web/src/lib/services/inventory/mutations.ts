@@ -9,6 +9,7 @@ import {
   lineExecutionInvalidationKeys,
 } from './line-execution-invalidation';
 import { isCustomError } from '../../api/customError';
+import { isSkuGroupMemberMoved } from './sku-group-errors';
 import { stocksClient } from '../../api/domains/inventory/stocks.client';
 import { skusClient } from '../../api/domains/inventory/skus.client';
 import { skuGroupsClient } from '../../api/domains/inventory/sku-groups.client';
@@ -540,13 +541,20 @@ useBulkAddSkusToGroup.permission = ['inventory.master.write'] as const satisfies
 
 export const useRemoveSkuFromGroup = () => {
   const queryClient = useQueryClient();
+  const refresh = (groupId: string) => {
+    queryClient.invalidateQueries({ queryKey: inventoryQueryKeys.skuGroups });
+    queryClient.invalidateQueries({ queryKey: inventoryQueryKeys.skuGroupMembers(groupId) });
+    queryClient.invalidateQueries({ queryKey: inventoryQueryKeys.skusRoot });
+  };
+
   return useMutation({
     mutationFn: ({ skuId, groupId }: { skuId: string; groupId: string }) =>
-      skuGroupsClient.removeSkuFromGroup(skuId),
-    onSuccess: (_, { groupId }) => {
-      queryClient.invalidateQueries({ queryKey: inventoryQueryKeys.skuGroups });
-      queryClient.invalidateQueries({ queryKey: inventoryQueryKeys.skuGroupMembers(groupId) });
-      queryClient.invalidateQueries({ queryKey: inventoryQueryKeys.skusRoot });
+      skuGroupsClient.removeSkuFromGroup(skuId, groupId),
+    onSuccess: (_, { groupId }) => refresh(groupId),
+    onError: (error, { groupId }) => {
+      if (isSkuGroupMemberMoved(error)) {
+        refresh(groupId);
+      }
     },
   });
 };

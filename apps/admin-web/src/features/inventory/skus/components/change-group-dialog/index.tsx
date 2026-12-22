@@ -12,7 +12,12 @@ import {
 import { Button } from '@/components/ui/button';
 import { FormField } from '@/components/common/form/form-field';
 import { FormSelect } from '@/components/common/form/form-select';
-import { useSkuGroups, useAddSkuToGroup, useRemoveSkuFromGroup } from '@/lib/services/inventory';
+import {
+  removeSkuFromGroupErrorText,
+  useAddSkuToGroup,
+  useRemoveSkuFromGroup,
+  useSkuGroups,
+} from '@/lib/services/inventory';
 import type { SkuResponseDto } from '@/lib/types/dto/inventory';
 
 type Props = {
@@ -49,9 +54,8 @@ export function ChangeGroupDialog({ sku, open, onOpenChange }: Props) {
       }
       toast.success('그룹이 변경되었습니다.');
       onOpenChange(false);
-    } catch (e: any) {
-      const msg = e?.response?.data?.message ?? e?.message ?? '그룹 변경에 실패했습니다.';
-      toast.error(msg);
+    } catch (e) {
+      toast.error(removeSkuFromGroupErrorText(e, '그룹 변경에 실패했습니다.'));
     }
   };
 

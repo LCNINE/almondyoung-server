@@ -238,6 +238,8 @@ export const useSkuGroupMembers = (id: string) => {
     queryKey: inventoryQueryKeys.skuGroupMembers(id),
     queryFn: () => skuGroupsClient.getSkuGroupMembers(id),
     enabled: !!id,
+    staleTime: 0,
+    refetchOnMount: 'always',
   });
 };
 
