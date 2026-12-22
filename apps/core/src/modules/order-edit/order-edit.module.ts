@@ -9,6 +9,7 @@ import { SharedModule } from '../inventory/shared/shared.module';
 import { OrderEditController } from './order-edit.controller';
 import { OrderEditManager } from './order-edit.manager';
 import { OrderEditOutcomeReader } from './order-edit-outcome.reader';
+import { OrderActionReadinessReader } from './order-action-readiness.reader';
 import { OrderEditService } from './order-edit.service';
 import { OrderEditTargetReader } from './order-edit-target.reader';
 import { AllocationTierEditHandler } from './handlers/allocation-tier.handler';
@@ -71,6 +72,7 @@ import { ORDER_EDIT_HANDLERS, OrderEditHandler } from './order-edit.types';
     OrderEditTargetReader,
     OrderEditManager,
     OrderEditOutcomeReader,
+    OrderActionReadinessReader,
     OrderEditService,
   ],
 })

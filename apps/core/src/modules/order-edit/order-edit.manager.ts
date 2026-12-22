@@ -11,6 +11,7 @@ import { authzSubjectOf } from '../../platform/auth/system-actor';
 import { OrderEditInProgressError, OrderEditPreviewStaleError, OrderEditRefusedError } from './order-edit.errors';
 import { orderEditToken } from './order-edit-token';
 import { OrderEditTargetReader } from './order-edit-target.reader';
+import { CLOSED_ORDER_STATUSES } from './order-edit-status';
 import {
   ApplyContext,
   DelegatedOrderEditHandler,
@@ -29,7 +30,6 @@ import {
 const COMMAND_TYPE = 'order_edit.apply';
 /** 사유 코드 없이 적용된 편집의 기록 사유 코드 */
 const DEFAULT_REASON_CODE = 'cs_edit';
-const CLOSED_ORDER_STATUSES: readonly string[] = ['cancelled', 'timeout'];
 
 export interface OrderEditApplyInput {
   salesOrderId: string;
