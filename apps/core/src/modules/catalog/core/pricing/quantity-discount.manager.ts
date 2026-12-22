@@ -65,7 +65,9 @@ export class QuantityDiscountManager {
         return null;
       }
 
-      await this.throwIfInvalid(masterId, versionId, validateQuantityDiscount(table, basis, { allowUnpriced: true }), table, trx);
+      const onSale = basis.filter((b) => b.active);
+      const violations = validateQuantityDiscount(table, onSale, { allowUnpriced: true });
+      await this.throwIfInvalid(masterId, versionId, violations, table, trx);
 
       const values = {
         enabled: table.enabled,
@@ -134,7 +136,9 @@ export class QuantityDiscountManager {
       if (!saved) return;
 
       const basis = await this.calculator.calculatePriceBasis(versionId, trx);
-      await this.throwIfInvalid(masterId, versionId, validateQuantityDiscount(saved, basis, options), saved, trx);
+      const onSale = basis.filter((b) => b.active);
+      const violations = validateQuantityDiscount(saved, onSale, options);
+      await this.throwIfInvalid(masterId, versionId, violations, saved, trx);
     }, tx);
   }
 

@@ -17,6 +17,7 @@ jest.mock('./product-audit-log', () => ({
 }));
 
 import { ProductVersionsService } from './product-versions.service';
+import { QuantityDiscountManager } from '../../pricing/quantity-discount.manager';
 import { recordProductAudit } from './product-audit-log';
 import { lockProductMasters } from './product-master-lock';
 import { lockProductAddonLinks } from '../../addons/product-addon.manager';
@@ -68,11 +69,10 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
       remapLinkedVariants: jest.fn().mockResolvedValue([]),
     };
 
-    const quantityDiscounts = {
-      copyMapping: jest.fn().mockResolvedValue(undefined),
-      deleteForVersion: jest.fn().mockResolvedValue(undefined),
-      assertCompatibleWithPrices: jest.fn().mockResolvedValue(undefined),
-    };
+    const quantityDiscounts: QuantityDiscountManager = Object.create(QuantityDiscountManager.prototype);
+    jest.spyOn(quantityDiscounts, 'copyMapping').mockResolvedValue(undefined);
+    jest.spyOn(quantityDiscounts, 'deleteForVersion').mockResolvedValue(undefined);
+    jest.spyOn(quantityDiscounts, 'assertCompatibleWithPrices').mockResolvedValue(undefined);
 
     const service = new ProductVersionsService(
       { run: (fn: any, t?: any) => (t ? fn(t) : fn(ambientTx)) } as any,
@@ -84,7 +84,7 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
       {} as any,
       productSellableQuantity as any,
       purchaseConstraints as any,
-      quantityDiscounts as any,
+      quantityDiscounts,
       productAddons as any,
     );
     jest.spyOn(service, 'compareVersions').mockResolvedValue([]);

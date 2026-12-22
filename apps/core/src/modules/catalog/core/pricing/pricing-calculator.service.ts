@@ -253,19 +253,23 @@ export class PricingCalculatorService {
   }
 
   /** 구간표 검증의 기준이 되는 옵션별 정가·멤버십가(1개 기준). */
-  async calculatePriceBasis(versionId: string, tx?: DbTransaction): Promise<VariantPriceBasis[]> {
+  async calculatePriceBasis(
+    versionId: string,
+    tx?: DbTransaction,
+  ): Promise<Array<VariantPriceBasis & { active: boolean }>> {
     return this.dbService.run(async (trx) => {
       const variants = await trx
-        .select({ variantId: productMasterVariants.variantId })
+        .select({ variantId: productMasterVariants.variantId, status: productVariants.status })
         .from(productMasterVariants)
+        .innerJoin(productVariants, eq(productMasterVariants.variantId, productVariants.id))
         .where(eq(productMasterVariants.versionId, versionId));
 
       const combinations = await this.combinationsByVariant(
         variants.map((v) => v.variantId),
         trx,
       );
-      const result: VariantPriceBasis[] = [];
-      for (const { variantId } of variants) {
+      const result: Array<VariantPriceBasis & { active: boolean }> = [];
+      for (const { variantId, status } of variants) {
         const base = await this.calculateVariantPriceByVersion(versionId, variantId, 1, 'regular', trx);
         const membership = await this.calculateVariantPriceByVersion(versionId, variantId, 1, 'membership', trx);
         result.push({
@@ -273,6 +277,7 @@ export class PricingCalculatorService {
           basePrice: base.price,
           membershipPrice: membership.price,
           combination: combinations.get(variantId) ?? '',
+          active: status === 'active',
         });
       }
       return result;
