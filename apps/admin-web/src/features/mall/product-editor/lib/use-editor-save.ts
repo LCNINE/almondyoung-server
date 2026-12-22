@@ -23,7 +23,7 @@ import { createSaveQueue, type SaveState } from './save-queue';
 
 type EditorSaveInput = Pick<
   EditorSaverInput,
-  'masterId' | 'loaded' | 'getForm' | 'updateForm' | 'dropGone'
+  'masterId' | 'loaded' | 'getForm' | 'updateForm' | 'markGone'
 > & { versionId: string };
 
 type EditorSave = {
@@ -66,7 +66,7 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
       loaded,
       getForm: () => latest.current.input.getForm(),
       updateForm: (update) => latest.current.input.updateForm(update),
-      dropGone: (keptKeys) => latest.current.input.dropGone(keptKeys),
+      markGone: () => latest.current.input.markGone(),
       accessOf: (step) => latest.current.access[step],
       api: {
         readVersion: () => products.versions.getById(masterId, versionId),

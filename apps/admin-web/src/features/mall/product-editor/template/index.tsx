@@ -115,7 +115,7 @@ export function ProductEditor({
   const { canRun, blockedReason } = usePermissionCheck();
   const publish = usePublishProductVersion();
   const deleteDraft = useDeleteDraftProductVersion();
-  const { draft, update, getForm, updateForm, dropGone } =
+  const { draft, update, getForm, updateForm, markGone } =
     useEditorDraft(loaded);
   const { state, schedule, flush, getHeld } = useEditorSave({
     masterId,
@@ -123,7 +123,7 @@ export function ProductEditor({
     loaded,
     getForm,
     updateForm,
-    dropGone,
+    markGone,
   });
   const descriptionRef = useRef<HTMLDivElement>(null);
   const tableRef = useRef<OptionTableHandle>(null);

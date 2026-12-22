@@ -6,7 +6,7 @@ import {
   toEditorForm,
   type EditorDraft,
 } from '../model/editor-draft';
-import { dropGone as dropGoneRows } from '../model/option-values';
+import { forgetGone } from '../model/option-values';
 import type { EditorForm, LoadedEditor } from './save-plan';
 
 export function useEditorDraft(loaded: LoadedEditor) {
@@ -33,14 +33,15 @@ export function useEditorDraft(loaded: LoadedEditor) {
     [update]
   );
 
-  const dropGone = useCallback(
-    (keptKeys: ReadonlySet<string>) =>
+  const markGone = useCallback(() => {
+    const sent = latest.current.gone;
+
+    return () =>
       update((current) => ({
         ...current,
-        gone: dropGoneRows(current.gone, keptKeys),
-      })),
-    [update]
-  );
+        gone: forgetGone(current.gone, sent),
+      }));
+  }, [update]);
 
-  return { draft, update, getForm, updateForm, dropGone };
+  return { draft, update, getForm, updateForm, markGone };
 }

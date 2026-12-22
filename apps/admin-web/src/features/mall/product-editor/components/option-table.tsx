@@ -195,13 +195,13 @@ export function OptionTable({
       );
     }
 
-    function pasteFrom(key: string, field: PriceField, text: string) {
+    function pasteFrom(key: string, field: PriceField, text: string): boolean {
       const pasted = readPastedPrices(text, field);
 
       if (!pasted.ok) {
         toast.error(pasted.reason);
 
-        return;
+        return false;
       }
 
       const shown = latest.current.visible;
@@ -216,6 +216,8 @@ export function OptionTable({
         `가격 ${targets.length}줄을 채웠어요.${extra > 0 ? ` 옵션보다 많은 ${extra}줄은 넣지 않았어요.` : ''}`,
         (current) => pastePrices(current, changes)
       );
+
+      return true;
     }
 
     const actions: RowActions = {

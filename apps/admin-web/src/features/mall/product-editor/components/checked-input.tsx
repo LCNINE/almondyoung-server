@@ -1,6 +1,12 @@
 'use client';
 
-import { useLayoutEffect, useRef, useState, type ComponentProps } from 'react';
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type ComponentProps,
+} from 'react';
 import { Input } from '@/components/ui/input';
 
 type Typing = { text: string | null; refused: string | null; held: boolean };
@@ -9,7 +15,7 @@ const SETTLED: Typing = { text: null, refused: null, held: false };
 
 type Props = Omit<
   ComponentProps<typeof Input>,
-  'value' | 'defaultValue' | 'onChange' | 'onFocus' | 'onBlur'
+  'value' | 'defaultValue' | 'onChange' | 'onFocus' | 'onBlur' | 'onPaste'
 > & {
   value: string;
   typingValue?: string;
@@ -17,6 +23,7 @@ type Props = Omit<
   canType?: (text: string) => boolean;
   isUnfinished?: (text: string) => boolean;
   onRefused?: (reason: string) => void;
+  onPaste?: (event: ClipboardEvent<HTMLInputElement>) => boolean;
 };
 
 export function Refusal({ children }: { children: string }) {
@@ -95,7 +102,9 @@ export function CheckedInput({
         }}
         onBlur={leave}
         onPaste={(event) => {
-          onPaste?.(event);
+          if (onPaste?.(event)) {
+            start.current = value;
+          }
 
           if (event.defaultPrevented) {
             setTyping(SETTLED);

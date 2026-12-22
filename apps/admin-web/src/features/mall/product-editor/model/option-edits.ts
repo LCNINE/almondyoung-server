@@ -8,7 +8,7 @@ import type { EditorDraft } from './editor-draft';
 import {
   bySortOrder,
   carryRowState,
-  dropGone,
+  pickGone,
   findConflict,
   moveValue,
 } from './option-values';
@@ -306,7 +306,7 @@ export function undoStructure(
     .filter((key) => !afterKeys.has(key));
   const removed = {
     rows: current.rows,
-    gone: dropGone(after.gone, new Set(removedKeys)),
+    gone: pickGone(after.gone, new Set(removedKeys)),
   };
   const conflict = findConflict(removed);
 

@@ -23,7 +23,7 @@ import {
   undoStructure,
   type Options,
 } from '../model/option-edits';
-import { carryRows, dropGone, type RowState } from '../model/option-values';
+import { carryRows, forgetGone, type RowState } from '../model/option-values';
 import { readTablePrices } from '../model/price-rules';
 import { readSaleDate, readSaleMode } from '../model/sale-mode';
 import { createEditorSaver, type EditorSaveApi } from './editor-saver';
@@ -389,8 +389,12 @@ function openEditor(server: Server, denied: SaveStep[] = []) {
     updateForm: (update) => {
       form = update(form);
     },
-    dropGone: (keptKeys) => {
-      gone = dropGone(gone, keptKeys);
+    markGone: () => {
+      const sent = gone;
+
+      return () => {
+        gone = forgetGone(gone, sent);
+      };
     },
     accessOf: (step) => (denied.includes(step) ? 'denied' : access),
   });
@@ -897,6 +901,48 @@ describe('createEditorSaver', () => {
       await editor.saver.save();
 
       expect(server.matchings.get(id)?.links).toEqual([LINK]);
+    });
+
+    it('저장하는 동안 되돌린 값은 그 뒤 더했다가 지운 종류 때문에 연결을 잃지 않는다', async () => {
+      const server = createServer();
+      server
+        .variants()
+        .forEach(({ id }) =>
+          server.matchings.set(id, { links: [LINK], policy: ALWAYS_SELLABLE })
+        );
+      const editor = openEditor(server);
+      const before = editor.editOptions((options) => options);
+      const [group] = before.groups;
+      const after = editor.editOptions((options) =>
+        removeValue(options, group.clientId, group.values[1].clientId)
+      );
+      duringResponse(server.api.updateVersion, () => {
+        editor.editOptions((options) => {
+          const undone = undoStructure(options, before, after);
+
+          if ('reason' in undone) {
+            throw new Error(undone.reason);
+          }
+
+          return undone;
+        });
+        editor.editOptions((options) => addKind(options, ''));
+      });
+      await editor.saver.save();
+      editor.editOptions(removeLast);
+      await editor.saver.save();
+
+      expect(editor.form().rows.map((row) => row.sku?.id)).toEqual([
+        'sku-1',
+        'sku-1',
+      ]);
+      expect(
+        server.sent.matchings.flat().filter((item) => item.links.length === 0)
+      ).toEqual([]);
+      expect(server.matchings.get(server.variants()[1].id)).toMatchObject({
+        links: [LINK],
+        policy: { alwaysSellableZeroStock: true },
+      });
     });
 
     it('저장된 종류 지우기를 되돌리면 연결과 판매 방식이 돌아온다', async () => {

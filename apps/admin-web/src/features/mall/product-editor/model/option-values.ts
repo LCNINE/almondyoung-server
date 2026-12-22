@@ -186,11 +186,18 @@ export function carryRows(
   return carryRowState({ rows: previous, gone: new Map() }, groups).rows;
 }
 
-export function dropGone(
+export function pickGone(
   gone: RowState['gone'],
   keptKeys: ReadonlySet<string>
 ): RowState['gone'] {
   return new Map([...gone].filter(([key]) => keptKeys.has(key)));
+}
+
+export function forgetGone(
+  gone: RowState['gone'],
+  sent: RowState['gone']
+): RowState['gone'] {
+  return new Map([...gone].filter(([key, entry]) => sent.get(key) !== entry));
 }
 
 export type RowConflict = 'links' | 'values';

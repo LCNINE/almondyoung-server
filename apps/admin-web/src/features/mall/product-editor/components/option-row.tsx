@@ -33,7 +33,7 @@ const PRICE_LABELS: Record<PriceField, string> = {
 export type RowActions = {
   edit: (key: string, change: Partial<EditorRow>) => void;
   changeSaleMode: (key: string, saleMode: SaleMode) => void;
-  paste: (key: string, field: PriceField, text: string) => void;
+  paste: (key: string, field: PriceField, text: string) => boolean;
   focusBelow: (key: string, field: PriceField) => void;
   select: (key: string, selected: boolean) => void;
   toggle: (key: string) => void;
@@ -76,13 +76,16 @@ function PriceInput({
     return null;
   }
 
-  function handlePaste(event: ClipboardEvent<HTMLInputElement>) {
+  function handlePaste(event: ClipboardEvent<HTMLInputElement>): boolean {
     const pasted = event.clipboardData.getData('text');
 
-    if (/[\t\r\n]/.test(pasted.replace(/\r?\n$/, ''))) {
-      event.preventDefault();
-      actions.paste(row.key, field, pasted);
+    if (!/[\t\r\n]/.test(pasted.replace(/\r?\n$/, ''))) {
+      return false;
     }
+
+    event.preventDefault();
+
+    return actions.paste(row.key, field, pasted);
   }
 
   return (

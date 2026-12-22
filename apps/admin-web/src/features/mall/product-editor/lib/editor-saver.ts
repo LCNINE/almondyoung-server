@@ -58,7 +58,7 @@ export type EditorSaverInput = {
   loaded: LoadedEditor;
   getForm: () => EditorForm;
   updateForm: (update: (form: EditorForm) => EditorForm) => void;
-  dropGone: (keptKeys: ReadonlySet<string>) => void;
+  markGone: () => () => void;
   accessOf: (step: SaveStep) => StepAccess;
 };
 
@@ -90,10 +90,10 @@ async function skipWhenDenied(run: Promise<void>): Promise<void> {
 }
 
 export function createEditorSaver(input: EditorSaverInput): EditorSaver {
-  const { masterId, api, loaded, getForm, updateForm, dropGone, accessOf } =
+  const { masterId, api, loaded, getForm, updateForm, markGone, accessOf } =
     input;
   let saved = createSavedState(loaded);
-  let sentOptions: EditorForm | null = null;
+  let sentOptions: { form: EditorForm; dropGone: () => void } | null = null;
   let waiting = false;
 
   function assertAccess(step: SaveStep) {
@@ -127,18 +127,18 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
       return;
     }
 
-    const form = { ...assignIds(sent, saved), basics: {} };
+    const form = { ...assignIds(sent.form, saved), basics: {} };
 
     if (!isConfirmed && planVersion(form, saved)?.optionDiff) {
       return;
     }
 
-    const keptKeys = new Set(sent.rows.map((row) => row.key));
+    const keptKeys = new Set(sent.form.rows.map((row) => row.key));
     saved = forgetReplaced(saved, keptKeys);
-    dropGone(keptKeys);
+    sent.dropGone();
   }
 
-  async function saveVersion(initial: EditorForm) {
+  async function saveVersion(initial: EditorForm, dropGone: () => void) {
     let form = initial;
 
     if (saved.versionInDoubt) {
@@ -161,7 +161,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
       const basics = { ...dto };
       delete basics.optionDiff;
 
-      sentOptions = dto.optionDiff ? form : null;
+      sentOptions = dto.optionDiff ? { form, dropGone } : null;
       saved = submitVersion(saved, dto.optionDiff ? form.groups : null);
       saved = acceptVersion(saved, await api.updateVersion(dto));
       settleOptions(true);
@@ -213,10 +213,11 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
   return {
     save: async () => {
       const form = withServerIds(getForm());
+      const dropGone = markGone();
       waiting = false;
 
       try {
-        await skipWhenDenied(saveVersion(form));
+        await skipWhenDenied(saveVersion(form, dropGone));
 
         if (saved.versionInDoubt) {
           return;

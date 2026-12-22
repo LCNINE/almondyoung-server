@@ -36,7 +36,7 @@ function setup() {
       loaded,
       getForm: draft.getForm,
       updateForm: draft.updateForm,
-      dropGone: draft.dropGone,
+      markGone: draft.markGone,
     });
 
     return { ...draft, ...save };
