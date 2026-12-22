@@ -1791,14 +1791,7 @@ export class ProductMastersService {
       const inheritableVariants = [...currentVersionVariants, ...parentVersionVariants];
 
       // 4. 기존 매핑 조회 (삭제 전에 저장)
-      const existingMappings = await tx
-        .select({ variantId: productMasterVariants.variantId })
-        .from(productMasterVariants)
-        .where(
-          and(eq(productMasterVariants.masterId, master.masterId), eq(productMasterVariants.versionId, versionId)),
-        );
-
-      const existingVariantIds = existingMappings.map((m) => m.variantId);
+      const existingVariantIds = currentVersionVariants.map((variant) => variant.variantId);
 
       // 5. 기존 매핑 삭제
       await tx
@@ -1995,9 +1988,21 @@ export class ProductMastersService {
         ),
       );
 
+    const optionValueIdsByVariant = new Map<string, string[]>();
+
+    for (const { variantId, optionValueId } of optionValues) {
+      const optionValueIds = optionValueIdsByVariant.get(variantId);
+
+      if (optionValueIds) {
+        optionValueIds.push(optionValueId);
+      } else {
+        optionValueIdsByVariant.set(variantId, [optionValueId]);
+      }
+    }
+
     return variantMappings.map(({ variantId }) => ({
       variantId,
-      optionValueIds: optionValues.filter((ov) => ov.variantId === variantId).map((ov) => ov.optionValueId),
+      optionValueIds: optionValueIdsByVariant.get(variantId) ?? [],
     }));
   }
 

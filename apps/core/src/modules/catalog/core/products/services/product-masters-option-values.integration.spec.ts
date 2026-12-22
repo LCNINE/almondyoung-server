@@ -1,8 +1,9 @@
 import { randomUUID } from 'crypto';
-import * as postgres from 'postgres';
-import { drizzle } from 'drizzle-orm/postgres-js';
+import { Test, TestingModule } from '@nestjs/testing';
 import { and, eq } from 'drizzle-orm';
-import type { DbService } from '@app/db';
+import { DbService } from '@app/db';
+import { getPublisherToken } from '@app/events';
+import { PRODUCT_STREAM } from '@packages/event-contracts';
 import { DbTransaction, OptionDiff } from '../../../catalog.types';
 import {
   catalogSchema,
@@ -15,7 +16,19 @@ import {
   variantOptionValues,
 } from '../../../schema/catalog.schema';
 import { productMatchings, productVariantSkuLinks, skus } from '../../../../inventory/schema/inventory.schema';
+import { PricingCalculatorService } from '../../pricing/pricing-calculator.service';
+import { PricingValidatorService } from '../../pricing/pricing-validator.service';
+import { QuantityDiscountManager } from '../../pricing/quantity-discount.manager';
+import { VariantPriceCacheService } from '../../pricing/variant-price-cache.service';
+import { ProductAddonManager } from '../../addons/product-addon.manager';
+import { VariantAssetLinkService } from '../../../../library/services/variant-asset-link.service';
+import { ProductSellableQuantityService } from '../../../../inventory/product-sellable-quantity/services/product-sellable-quantity.service';
+import { ProductMatchingService } from '../../../../product-matching/services/product-matching.service';
+import { ProductReadAssembler } from '../assemblers/product-read.assembler';
+import { ProjectionSnapshotAssembler } from '../assemblers/projection-snapshot.assembler';
+import { ProductVersionReadLoader } from '../loaders/product-version-read.loader';
 import { ProductMastersService } from './product-masters.service';
+import { ProductPurchaseConstraintsService } from './product-purchase-constraints.service';
 import { ProductVariantsService } from './product-variants.service';
 import { ProductVersionsService } from './product-versions.service';
 
@@ -27,46 +40,59 @@ class Rollback extends Error {}
 describeIfDb('옵션 값 변경 (실 Postgres)', () => {
   jest.setTimeout(60_000);
 
-  let sql: postgres.Sql;
+  let moduleRef: TestingModule;
   let db: DbService<PimSchema>;
   let masters: ProductMastersService;
   let versions: ProductVersionsService;
   let variants: ProductVariantsService;
 
-  beforeAll(() => {
-    sql = postgres(DATABASE_URL as string, { max: 1 });
-    const drizzleDb = drizzle(sql, { schema: catalogSchema });
-    db = {
-      db: drizzleDb,
-      run: <T>(fn: (t: DbTransaction) => Promise<T>, tx?: DbTransaction): Promise<T> =>
-        tx ? fn(tx) : drizzleDb.transaction((t) => fn(t)),
-    } as unknown as DbService<PimSchema>;
+  beforeAll(async () => {
+    if (!DATABASE_URL) {
+      throw new Error('DATABASE_URL is required');
+    }
 
-    const unused = {} as never;
-    const publisher = { enqueue: jest.fn().mockResolvedValue(undefined) } as never;
-    const assetLinks = { cloneLinksForVariant: jest.fn().mockResolvedValue(undefined) } as never;
-    const matching = { handleVariantCreated: jest.fn().mockResolvedValue(undefined) } as never;
+    db = new DbService({ connectionString: DATABASE_URL }, catalogSchema);
 
-    masters = new ProductMastersService(db, publisher, unused, unused, unused, unused, unused, matching);
-    const copier = { copyMapping: jest.fn().mockResolvedValue(undefined) } as never;
-    versions = new ProductVersionsService(
-      db,
-      publisher,
-      unused,
-      unused,
-      unused,
-      unused,
-      assetLinks,
-      unused,
-      copier,
-      copier,
-      copier,
-    );
-    variants = new ProductVariantsService(db, versions, unused, unused, assetLinks, unused);
+    const copier = { copyMapping: jest.fn().mockResolvedValue(undefined) };
+    const unused = [
+      PricingCalculatorService,
+      PricingValidatorService,
+      VariantPriceCacheService,
+      ProductSellableQuantityService,
+      ProductReadAssembler,
+      ProjectionSnapshotAssembler,
+      ProductVersionReadLoader,
+    ];
+
+    moduleRef = await Test.createTestingModule({
+      providers: [
+        ProductMastersService,
+        ProductVersionsService,
+        ProductVariantsService,
+        { provide: DbService, useValue: db },
+        {
+          provide: getPublisherToken(PRODUCT_STREAM.topic.topic),
+          useValue: { enqueue: jest.fn().mockResolvedValue(undefined) },
+        },
+        {
+          provide: VariantAssetLinkService,
+          useValue: { cloneLinksForVariant: jest.fn().mockResolvedValue(undefined) },
+        },
+        { provide: ProductMatchingService, useValue: { handleVariantCreated: jest.fn().mockResolvedValue(undefined) } },
+        { provide: ProductPurchaseConstraintsService, useValue: copier },
+        { provide: QuantityDiscountManager, useValue: copier },
+        { provide: ProductAddonManager, useValue: copier },
+        ...unused.map((provide) => ({ provide, useValue: {} })),
+      ],
+    }).compile();
+
+    masters = moduleRef.get(ProductMastersService);
+    versions = moduleRef.get(ProductVersionsService);
+    variants = moduleRef.get(ProductVariantsService);
   });
 
   afterAll(async () => {
-    await sql?.end();
+    await moduleRef?.close();
   });
 
   async function inRollbackTx(fn: (tx: DbTransaction) => Promise<void>): Promise<void> {
@@ -157,6 +183,7 @@ describeIfDb('옵션 값 변경 (실 Postgres)', () => {
         .insert(skus)
         .values({ name: '옵션 값 스펙 SKU', code: `OPTION-VALUE-${randomUUID()}` })
         .returning();
+
       const [matching] = await tx.insert(productMatchings).values({ variantId: red.variantId }).returning();
       await tx.insert(productVariantSkuLinks).values({ productMatchingId: matching.id, skuId: sku.id });
 
@@ -183,19 +210,56 @@ describeIfDb('옵션 값 변경 (실 Postgres)', () => {
     });
   });
 
+  it('leaves the parent variant untouched when an inherited value is removed from the draft', async () => {
+    await inRollbackTx(async (tx) => {
+      const parent = await seedDraft(['빨강', '파랑', '초록'], tx);
+      await tx.update(productMasterVersions).set({ status: 'active' }).where(eq(productMasterVersions.id, parent.id));
+
+      const draft = await versions.createDraftVersion(parent.id, randomUUID(), true, tx);
+      const parentBefore = await readVariants(parent.id, tx);
+      const green = parentBefore.get('초록')!;
+      const greenValueRows = await tx
+        .select()
+        .from(variantOptionValues)
+        .where(eq(variantOptionValues.variantId, green.variantId));
+
+      await change(
+        draft.id,
+        { removeValues: [{ optionGroupId: green.optionGroupId, optionValueIds: [green.optionValueId] }] },
+        tx,
+      );
+
+      const after = await readVariants(draft.id, tx);
+      expect(after.size).toBe(2);
+      expect(after.get('빨강')?.variantId).toBe(parentBefore.get('빨강')?.variantId);
+      expect(after.get('파랑')?.variantId).toBe(parentBefore.get('파랑')?.variantId);
+
+      expect(await readVariants(parent.id, tx)).toEqual(parentBefore);
+      expect(
+        await tx.select().from(variantOptionValues).where(eq(variantOptionValues.variantId, green.variantId)),
+      ).toEqual(greenValueRows);
+    });
+  });
+
   it('prefers the current draft variant over the parent one', async () => {
     await inRollbackTx(async (tx) => {
       const parent = await seedDraft(['빨강', '파랑'], tx);
       await tx.update(productMasterVersions).set({ status: 'active' }).where(eq(productMasterVersions.id, parent.id));
+
       const draft = await versions.createDraftVersion(parent.id, randomUUID(), true, tx);
       const inherited = await readVariants(draft.id, tx);
-      const { variantId: cloneId } = await variants.updateVariantInDraft(
+      const inheritedRedId = inherited.get('빨강')!.variantId;
+
+      const { variantId: cloneId, cowed } = await variants.updateVariantInDraft(
         draft.masterId,
         draft.id,
-        inherited.get('빨강')!.variantId,
+        inheritedRedId,
         { status: 'inactive' },
         tx,
       );
+
+      expect(cowed).toBe(true);
+      expect(cloneId).not.toBe(inheritedRedId);
 
       await addValue(draft.id, '초록', tx);
 
