@@ -488,3 +488,38 @@ describe('sellmate waybill shared tracking migration review', () => {
     );
   });
 });
+
+describe('label queue lines migration review', () => {
+  const timestamp = 1797829864399;
+  const hash = 'ba9dc30eee0e6de6d0361ef3e51ca0ecd5390c2b664a8fc1f0bf5a2fac2d25ed';
+  const migration = readMigrationFiles({ migrationsFolder: resolve(__dirname, '../../apps/core/drizzle') }).find(
+    (entry) => entry.folderMillis === timestamp,
+  )!;
+
+  it('allows only the new empty table and its SKU foreign key in live Core', () => {
+    expect(migration).toBeDefined();
+    expect(migration.hash).toBe(hash);
+    expect(migration.sql).toHaveLength(2);
+    expect(migration.sql[0].trim()).toMatch(/^CREATE TABLE "label_queue_lines" \(/);
+    expect(migration.sql[1].trim()).toMatch(
+      /^ALTER TABLE "label_queue_lines" ADD CONSTRAINT .* FOREIGN KEY \("sku_id"\)/,
+    );
+    expect(() => assertAdditiveMigrations([migration], liveCore)).not.toThrow();
+  });
+
+  it.each([
+    undefined,
+    { ...liveCore, stage: 'demo' },
+    { ...liveCore, deployment: 'lcnine-auth' },
+    { ...liveCore, service: 'analytics' },
+  ])('keeps other deployment targets blocked: %j', (context) => {
+    expect(() => assertAdditiveMigrations([migration], context)).toThrow('maintenance review');
+  });
+
+  it('blocks a changed hash or journal timestamp', () => {
+    expect(() => assertAdditiveMigrations([{ ...migration, hash: 'changed' }], liveCore)).toThrow('maintenance review');
+    expect(() => assertAdditiveMigrations([{ ...migration, folderMillis: timestamp + 1 }], liveCore)).toThrow(
+      'maintenance review',
+    );
+  });
+});

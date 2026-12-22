@@ -47,6 +47,13 @@ const REVIEWED_SIZE_TARGETS = [
     hash: '30f7afe0f63ea7b3fa6f657d58231f30761db8739bcacf824488a9f38ab3983f',
     relation: 'public.sellmate_waybills',
   },
+  // 인덱스 두 개를 만드는 동안 재고 이벤트 쓰기가 기다린다. 배포 전에 카탈로그 추정치로 확인한다. 행 값은 읽지 않는다.
+  {
+    step: 'idx205-stock-events-size',
+    folderMillis: 1797820515837,
+    hash: 'b2be5523b14a72cd2eec164201c01ba50a828775c316ed78d14071de9469cbaf',
+    relation: 'public.stock_events',
+  },
 ] as const;
 
 type SizeTarget = (typeof REVIEWED_SIZE_TARGETS)[number];

@@ -145,6 +145,16 @@ const reviewedDataMigrations = [
     folderMillis: 1797816653742,
     hash: '9d117331fe270bc4ab7190c73340af4230c57bf67f5166161355a963ec68a04e',
   },
+  // 빈 라벨 대기줄 표만 새로 만든다. 기존 행·컬럼·제약은 바꾸지 않고 옛 Core 는 이 표를 읽지 않는다.
+  // FK 의 ON DELETE/ON UPDATE 가 보수 정책에 걸린다. FK 추가는 skus 에 SHARE ROW EXCLUSIVE 를 잠깐 잡고,
+  // 새 표가 비어 있어 검증할 행이 없다. 운영 Core 의 이 SQL 해시만 검토한다.
+  {
+    stage: 'live',
+    deployment: 'lcnine-services',
+    service: 'core',
+    folderMillis: 1797829864399,
+    hash: 'ba9dc30eee0e6de6d0361ef3e51ca0ecd5390c2b664a8fc1f0bf5a2fac2d25ed',
+  },
 ];
 
 export class MigrationReviewRequiredError extends Error {

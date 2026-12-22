@@ -325,3 +325,41 @@ describe('idx200 sellmate waybills size', () => {
     expect(write).not.toHaveBeenCalled();
   });
 });
+
+describe('idx205 stock events size', () => {
+  const stockEventIndexes = readMigrationFiles({
+    migrationsFolder: resolve(__dirname, '../../apps/core/drizzle'),
+  }).find((entry) => entry.folderMillis === 1797820515837)!;
+
+  it('reports only the stock event table estimate for the exact pending live Core migration', async () => {
+    expect(stockEventIndexes.hash).toBe('b2be5523b14a72cd2eec164201c01ba50a828775c316ed78d14071de9469cbaf');
+    const { query, write } = capture([{ estimated_rows: '1200', total_bytes: '327680', index_bytes: '163840' }]);
+
+    await maybeReportMigrationSizes(true, liveCore, [stockEventIndexes], 1, query, write);
+
+    expect(query.mock.calls.map(([sql]) => /to_regclass\('([^']+)'\)/.exec(sql)?.[1])).toEqual(['public.stock_events']);
+    expect(write.mock.calls.map(([line]) => JSON.parse(line))).toEqual([
+      {
+        step: 'idx205-stock-events-size',
+        coreSlot: 1,
+        available: 1,
+        estimatedRows: 1200,
+        totalBytes: 327680,
+        indexBytes: 163840,
+      },
+    ]);
+  });
+
+  it.each([
+    [false, liveCore, [stockEventIndexes]],
+    [true, { ...liveCore, stage: 'demo' }, [stockEventIndexes]],
+    [true, liveCore, [{ ...stockEventIndexes, hash: 'changed' }]],
+  ] as const)('does not query outside the reviewed context: %j', async (checkOnly, context, pending) => {
+    const { query, write } = capture([]);
+
+    await maybeReportMigrationSizes(checkOnly, context, [...pending], 1, query, write);
+
+    expect(query).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+  });
+});
