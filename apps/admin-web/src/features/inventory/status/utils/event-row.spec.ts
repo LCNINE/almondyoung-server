@@ -3,6 +3,7 @@ import type { StockEventRowDto } from '@/lib/types/dto/inventory';
 import {
   cancelReason,
   eventMemo,
+  isCancellable,
   kstToday,
   rangeError,
   transitionLabel,
@@ -87,11 +88,36 @@ describe('eventMemo', () => {
   });
 });
 
+describe('isCancellable', () => {
+  it('적치·회송 기록은 이 화면에서 취소하지 않는다', () => {
+    const putaway = row({
+      type: 'move',
+      transitionType: 'MOVE',
+      reason: 'putaway_internal_move',
+    });
+    const returned = row({
+      type: 'adjust',
+      transitionType: 'ADJUST_DOWN',
+      reason: 'RETURN',
+    });
+
+    expect(isCancellable(row())).toBe(true);
+    expect(isCancellable(putaway)).toBe(false);
+    expect(isCancellable(returned)).toBe(false);
+    expect(eventMemo(putaway)).toBe('입고 화면에서 취소하는 기록이에요');
+    expect(eventMemo(returned)).toBe('입고 화면에서 취소하는 기록이에요');
+  });
+});
+
 describe('cancelReason', () => {
   it('서버가 거절한 이유를 우리말로 보인다', () => {
     expect(
       cancelReason(
-        refused(409, 'STOCK_EVENT_ALREADY_REVERSED', 'Event e-1 has already been reversed')
+        refused(
+          409,
+          'STOCK_EVENT_ALREADY_REVERSED',
+          'Event e-1 has already been reversed'
+        )
       )
     ).toBe('이미 취소된 기록이에요');
     expect(
@@ -106,17 +132,21 @@ describe('cancelReason', () => {
     expect(cancelReason(refused(403, 'FORBIDDEN', 'Forbidden'))).toBe(
       '취소할 권한이 없어요'
     );
-    expect(cancelReason(refused(400, 'Bad Request', 'Event e-1 not found'))).toBe(
-      '기록을 찾지 못했어요. 목록을 새로 불러와 확인해 주세요'
-    );
+    expect(
+      cancelReason(refused(400, 'Bad Request', 'Event e-1 not found'))
+    ).toBe('기록을 찾지 못했어요. 목록을 새로 불러와 확인해 주세요');
     expect(
       cancelReason(
-        refused(400, 'Bad Request', 'PENDING/VOIDED 이벤트는 역분개할 수 없습니다.')
+        refused(
+          400,
+          'Bad Request',
+          'PENDING/VOIDED 이벤트는 역분개할 수 없습니다.'
+        )
       )
     ).toBe('이미 상태가 바뀐 기록이라 취소할 수 없어요');
-    expect(
-      cancelReason(refused(400, 'Bad Request', 'Something else'))
-    ).toBe('서버가 거절해 취소하지 못했어요. 목록을 새로 불러와 확인해 주세요');
+    expect(cancelReason(refused(400, 'Bad Request', 'Something else'))).toBe(
+      '서버가 거절해 취소하지 못했어요. 목록을 새로 불러와 확인해 주세요'
+    );
     expect(
       cancelReason(
         refused(409, 'INBOUND_ORIGIN_STOCK_INCONSISTENT', 'inconsistent')

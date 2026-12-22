@@ -26,15 +26,13 @@ import { cn } from '@/lib/utils/ui';
 import { useStockSave } from '../../hooks/use-stock-save';
 import type { StockTarget } from '../../utils/selection';
 import {
+  isQuantityText,
   QUANTITY_CELL,
-  SCANNED_INTO_QTY,
-  scannedIntoQty,
+  quantityProblem,
   StockError,
 } from '../../utils/stock-write';
 
 const MAX_LINES = 500;
-
-const digits = (value: string) => value.replace(/[^0-9]/g, '');
 
 function rejectedText(err: unknown): string {
   const { status, message } = parseServerError(err);
@@ -77,8 +75,10 @@ export function AddToQueueDialog({
 
     const typed = rows.map(({ sku }) => copies[sku.skuId] ?? '1');
 
-    if (typed.some(scannedIntoQty)) {
-      setError(SCANNED_INTO_QTY);
+    const problem = quantityProblem(typed);
+
+    if (problem) {
+      setError(problem);
 
       return;
     }
@@ -171,19 +171,26 @@ export function AddToQueueDialog({
           className={cn(LIST_INPUT, QUANTITY_CELL)}
           inputMode="numeric"
           aria-label="전체 매수"
+          aria-invalid={!isQuantityText(all)}
           value={all}
           disabled={busy}
-          onChange={(event) => setAll(digits(event.target.value))}
+          onChange={(event) => setAll(event.target.value)}
         />
         <button
           type="button"
           className={LIST_SMALL}
           disabled={busy}
-          onClick={() =>
+          onClick={() => {
+            const problem = quantityProblem([all]);
+
+            setError(problem ?? '');
+
+            if (problem) return;
+
             setCopies(
               Object.fromEntries(rows.map(({ sku }) => [sku.skuId, all]))
-            )
-          }
+            );
+          }}
         >
           전체적용
         </button>
@@ -209,12 +216,13 @@ export function AddToQueueDialog({
                   className={cn(LIST_INPUT, QUANTITY_CELL)}
                   inputMode="numeric"
                   aria-label={`${sku.skuName} 매수`}
+                  aria-invalid={!isQuantityText(copies[sku.skuId] ?? '1')}
                   value={copies[sku.skuId] ?? '1'}
                   disabled={busy}
                   onChange={(event) =>
                     setCopies((prev) => ({
                       ...prev,
-                      [sku.skuId]: digits(event.target.value),
+                      [sku.skuId]: event.target.value,
                     }))
                   }
                 />

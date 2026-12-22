@@ -50,8 +50,18 @@ export const typeLabel = (type: StockEventType) =>
 export const transitionLabel = (type: StockTransitionType) =>
   TRANSITION_LABELS[type] ?? '기타';
 
+const OWN_CANCEL: Array<[StockTransitionType, string]> = [
+  ['MOVE', 'putaway_internal_move'],
+  ['ADJUST_DOWN', 'RETURN'],
+];
+
+export const hasOwnCancel = (row: StockEventRowDto) =>
+  OWN_CANCEL.some(
+    ([type, reason]) => row.transitionType === type && row.reason === reason
+  );
+
 export const isCancellable = (row: StockEventRowDto) =>
-  !row.cancelled && !row.isReversal;
+  !row.cancelled && !row.isReversal && !hasOwnCancel(row);
 
 export function rangeError(from: string, to: string): string {
   const days =
@@ -66,9 +76,12 @@ export function rangeError(from: string, to: string): string {
   return '';
 }
 
-export function eventMemo({ reason, cancelled, isReversal }: StockEventRowDto) {
+export function eventMemo(row: StockEventRowDto) {
+  const { reason, cancelled, isReversal } = row;
+
   if (isReversal) return reversalMemo(reason);
   if (cancelled) return reason ? `취소됨 · ${reason}` : '취소됨';
+  if (hasOwnCancel(row)) return '입고 화면에서 취소하는 기록이에요';
 
   return reason || '-';
 }

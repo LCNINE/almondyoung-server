@@ -62,7 +62,6 @@ type WithSelection<T> = BaseProps<T> & {
     selectedRowClassName?: string;
     /** 체크박스 아래에 그릴 것(행 번호 등) */
     renderUnderCheckbox?: (row: T) => React.ReactNode;
-    /** true 이면 모두 선택 체크박스를 끈다 */
     selectAllDisabled?: boolean;
 };
 

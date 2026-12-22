@@ -114,7 +114,9 @@ export function StockEvents() {
     !!confirming &&
     confirming.length === targets.length &&
     targets.every((row) => confirming.includes(row.id));
-  const operatorName = useOperatorNames(rows.map((row) => row.actorId));
+  const operatorName = useOperatorNames(
+    rows.filter((row) => !row.isReversal).map((row) => row.actorId)
+  );
   const warehouseName =
     warehouses.data?.find((item) => item.id === warehouseId)?.name ?? '-';
   const denied = !canRun(useCancelStockEvent);
@@ -197,18 +199,30 @@ export function StockEvents() {
         return 'done';
       });
 
-      save.report(done, () => {
-        setConfirming(null);
-        setPicked(new Set());
+      const missed = done.failed.length + done.skipped.length;
 
-        if (done.failed.length > 0 || done.skipped.length > 0) {
-          setResult(done);
+      if (!save.isOpen()) {
+        const text = `선택 취소: ${done.done}건을 취소했어요`;
 
-          return;
+        if (missed > 0) {
+          toast.error(`${text}. ${missed}건은 끝내지 못했어요`);
+        } else {
+          toast.success(text);
         }
 
-        toast.success(`${done.done}건을 취소했어요`);
-      });
+        return;
+      }
+
+      setConfirming(null);
+      setPicked(new Set());
+
+      if (missed > 0) {
+        setResult(done);
+
+        return;
+      }
+
+      toast.success(`${done.done}건을 취소했어요`);
     });
   };
 
@@ -262,7 +276,8 @@ export function StockEvents() {
       key: 'actorId',
       label: '작업자',
       width: 'w-[90px]',
-      render: (_, row) => operatorName(row.actorId) || '-',
+      render: (_, row) =>
+        row.isReversal ? '-' : operatorName(row.actorId) || '-',
     },
     { key: 'reason', label: '메모', render: (_, row) => eventMemo(row) },
   ];

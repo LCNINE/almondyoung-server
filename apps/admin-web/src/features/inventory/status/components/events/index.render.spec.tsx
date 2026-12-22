@@ -646,4 +646,88 @@ describe('선택 취소', () => {
     await waitFor(() => expect(pageInput.disabled).toBe(false));
     expect(pageInput.value).toBe('1');
   });
+
+  it('적치·회송 기록은 고를 수 없고 섞어 골라도 보내지 않는다', async () => {
+    load.mockResolvedValue({
+      data: [
+        row(),
+        row({
+          id: 'e-5',
+          skuName: '적치',
+          type: 'move',
+          transitionType: 'MOVE',
+          reason: 'putaway_internal_move',
+        }),
+        row({
+          id: 'e-6',
+          skuName: '회송',
+          type: 'adjust',
+          transitionType: 'ADJUST_DOWN',
+          reason: 'RETURN',
+        }),
+      ],
+      total: 3,
+    });
+    open();
+
+    await screen.findByText('핑크');
+    expect(checks().map((box) => box.hasAttribute('disabled'))).toEqual([
+      false,
+      true,
+      true,
+    ]);
+    expect(
+      screen.getAllByText('입고 화면에서 취소하는 기록이에요')
+    ).toHaveLength(2);
+
+    await userEvent.click(screen.getByRole('checkbox', { name: '모두 선택' }));
+    await press('선택 취소');
+    screen.getByText('1건을 취소할까요? 반대 기록이 남아요');
+    await press('취소하기');
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    expect(cancel.mock.calls.map(([id]) => id)).toEqual(['e-1']);
+  });
+
+  it('반대 기록 줄의 작업자는 - 로 보인다', async () => {
+    load.mockResolvedValue({
+      data: [row({ id: 'e-7', skuName: '되돌림', isReversal: true })],
+      total: 1,
+    });
+    open();
+
+    const tr = (await screen.findByText('되돌림')).closest('tr');
+    const cells = within(tr ?? document.body)
+      .getAllByRole('cell')
+      .map((cell) => cell.textContent);
+
+    expect(cells[9]).toBe('-');
+  });
+
+  it('취소 중 화면을 떠나면 토스트에 이름 없이 건수만 남긴다', async () => {
+    const first = later<void>();
+
+    cancel.mockReturnValueOnce(first.promise);
+
+    const view = open();
+
+    await pickTwo();
+    await press('선택 취소');
+    await press('취소하기');
+    await waitFor(() => expect(cancel).toHaveBeenCalledTimes(1));
+    view.unmount();
+
+    await act(async () => first.resolve(undefined));
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        '선택 취소: 1건을 취소했어요. 1건은 끝내지 못했어요'
+      )
+    );
+    expect(
+      jest
+        .mocked(toast.error)
+        .mock.calls.some(([text]) => String(text).includes('필튜브'))
+    ).toBe(false);
+  });
 });

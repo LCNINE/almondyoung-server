@@ -1830,8 +1830,7 @@ describe('인쇄대기', () => {
     const all = within(dialog).getByLabelText<HTMLInputElement>('전체 매수');
 
     await userEvent.clear(all);
-    await userEvent.type(all, '3a');
-    expect(all.value).toBe('3');
+    await userEvent.type(all, '3');
     await userEvent.click(
       within(dialog).getByRole('button', { name: '전체적용' })
     );

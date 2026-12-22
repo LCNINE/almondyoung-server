@@ -58,3 +58,41 @@ it('한 번에 500줄까지 보내고 501줄은 보내지 않는다', async () =
   ).toBe('alert');
   expect(add).toHaveBeenCalledTimes(1);
 });
+
+const open = () =>
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <AddToQueueDialog
+        rows={[
+          { group: brush, sku: sku({ skuId: 'sku-a', skuName: '옵션A' }) },
+        ]}
+        onClose={jest.fn()}
+        onDone={jest.fn()}
+        onSent={jest.fn()}
+      />
+    </QueryClientProvider>
+  );
+
+it('전체 매수 칸에 바코드가 찍히면 적용하지 않는다', () => {
+  add.mockClear();
+  open();
+  fireEvent.change(screen.getByLabelText('전체 매수'), {
+    target: { value: 'ABC00012' },
+  });
+  fireEvent.click(screen.getByText('전체적용'));
+
+  expect(screen.getByRole('alert').textContent).toContain('수량칸');
+  expect(screen.getByLabelText<HTMLInputElement>('옵션A 매수').value).toBe('1');
+});
+
+it('줄 매수 칸에 바코드가 찍히면 보내지 않는다', () => {
+  add.mockClear();
+  open();
+  fireEvent.change(screen.getByLabelText('옵션A 매수'), {
+    target: { value: 'ABC00012' },
+  });
+  fireEvent.click(screen.getByText('1줄 추가'));
+
+  expect(screen.getByRole('alert').textContent).toContain('수량칸');
+  expect(add).not.toHaveBeenCalled();
+});
