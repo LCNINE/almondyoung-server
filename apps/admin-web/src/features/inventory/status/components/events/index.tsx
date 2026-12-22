@@ -390,6 +390,7 @@ export function StockEvents() {
                 currentPage={page}
                 totalPages={lastPage}
                 onPageChange={goPage}
+                disabled={locked}
               />
             </span>
           </div>

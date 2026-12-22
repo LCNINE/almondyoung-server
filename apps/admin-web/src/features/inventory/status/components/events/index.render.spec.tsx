@@ -17,10 +17,7 @@ import { CustomError } from '@/lib/api/customError';
 import { stocksClient } from '@/lib/api/domains/inventory/stocks.client';
 import { warehousesClient } from '@/lib/api/domains/inventory/warehouses.client';
 import { inventoryQueryKeys } from '@/lib/services/inventory';
-import type {
-  StockEventRowDto,
-  WarehouseDto,
-} from '@/lib/types/dto/inventory';
+import type { StockEventRowDto, WarehouseDto } from '@/lib/types/dto/inventory';
 import { kstToday } from '../../utils/event-row';
 import { StockEvents } from './index';
 
@@ -242,9 +239,9 @@ describe('검색 상자', () => {
     open();
 
     await screen.findByText('핑크');
-    expect(
-      screen.getByLabelText('기간 시작').parentElement?.textContent
-    ).toBe('~');
+    expect(screen.getByLabelText('기간 시작').parentElement?.textContent).toBe(
+      '~'
+    );
   });
 });
 
@@ -375,7 +372,9 @@ describe('선택 취소', () => {
 
     const result = await resultOf('0건 완료');
 
-    expect(result.textContent).toContain('필튜브 · 핑크 · 이미 취소된 기록이에요');
+    expect(result.textContent).toContain(
+      '필튜브 · 핑크 · 이미 취소된 기록이에요'
+    );
     expect(result.textContent).toContain(
       '필튜브 · 블루 · 송장 발송으로 나간 기록은 여기서 취소할 수 없어요'
     );
@@ -409,7 +408,9 @@ describe('선택 취소', () => {
     const result = await resultOf('0건 완료');
 
     expect(cancel).toHaveBeenCalledTimes(1);
-    expect(result.textContent).toContain('필튜브 · 핑크 · 취소할 권한이 없어요');
+    expect(result.textContent).toContain(
+      '필튜브 · 핑크 · 취소할 권한이 없어요'
+    );
     expect(result.textContent).toContain(
       '필튜브 · 블루 · 권한이 없어 취소하지 않았어요'
     );
@@ -508,7 +509,9 @@ describe('선택 취소', () => {
     await act(async () => next.resolve({ data: rows, total: 4 }));
     await screen.findByText('핑크');
     expect(cancelButton().disabled).toBe(true);
-    expect(checks().every((box) => box.getAttribute('aria-checked') !== 'true')).toBe(true);
+    expect(
+      checks().every((box) => box.getAttribute('aria-checked') !== 'true')
+    ).toBe(true);
   });
 
   it('다시 읽기가 실패하면 옛 줄을 보이지 않는다', async () => {
@@ -531,7 +534,9 @@ describe('선택 취소', () => {
     view.rerender(ui());
 
     expect(screen.queryByText('핑크')).toBeNull();
-    expect(screen.queryByText('2건을 취소할까요? 반대 기록이 남아요')).toBeNull();
+    expect(
+      screen.queryByText('2건을 취소할까요? 반대 기록이 남아요')
+    ).toBeNull();
     expect(screen.getByText('재고를 볼 권한이 없어요')).toBeTruthy();
   });
 
@@ -584,9 +589,13 @@ describe('선택 취소', () => {
     await screen.findByText('핑크');
     mockCanRead = false;
     view.rerender(ui());
-    fireEvent.submit(screen.getByLabelText('상품명').closest('form') ?? document.body);
+    fireEvent.submit(
+      screen.getByLabelText('상품명').closest('form') ?? document.body
+    );
 
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: '검색' }).disabled).toBe(true);
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: '검색' }).disabled
+    ).toBe(true);
     expect(load).toHaveBeenCalledTimes(1);
   });
 
@@ -612,5 +621,29 @@ describe('선택 취소', () => {
 
     expect(screen.getByText('권한을 아직 확인하지 못했어요')).toBeTruthy();
     expect(screen.queryByText('재고를 볼 권한이 없어요')).toBeNull();
+  });
+
+  it('옛 목록을 보이는 동안에는 쪽 번호를 직접 넣을 수 없다', async () => {
+    const next = later<{ data: StockEventRowDto[]; total: number }>();
+
+    load.mockResolvedValue({ data: rows, total: 200 });
+    open();
+
+    await screen.findByText('핑크');
+    load.mockReturnValueOnce(next.promise);
+    await userEvent.type(screen.getByLabelText('상품명'), '필튜브{Enter}');
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+
+    const pageInput = screen.getByLabelText<HTMLInputElement>('쪽 번호');
+
+    expect(pageInput.disabled).toBe(true);
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: '다음 쪽' })
+        .disabled
+    ).toBe(true);
+
+    await act(async () => next.resolve({ data: rows, total: 3 }));
+    await waitFor(() => expect(pageInput.disabled).toBe(false));
+    expect(pageInput.value).toBe('1');
   });
 });
