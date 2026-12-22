@@ -1,0 +1,401 @@
+/** @jest-environment jsdom */
+
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
+import { toast } from 'sonner';
+import { uploadFileToFileService } from '@/lib/api/domains/files/upload.client';
+import type { EditorForm, HeldInput, LoadedEditor } from '../lib/save-plan';
+import type { SaveState } from '../lib/save-queue';
+import { loadedFixture, versionFixture } from '../lib/version.fixture';
+import { ProductEditor } from './index';
+
+const mockPush = jest.fn();
+const mockPublish = jest.fn();
+const mockFlush = jest.fn();
+const mockSchedule = jest.fn();
+let mockState: SaveState = 'idle';
+let mockHeld: HeldInput[] = [];
+let mockGetForm: () => EditorForm;
+let mockUpdateForm: (update: (form: EditorForm) => EditorForm) => void;
+
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({ push: mockPush, refresh: jest.fn() }),
+}));
+jest.mock('next/link', () => ({
+  __esModule: true,
+  default: ({ href, children }: { href: string; children: string }) => (
+    <a href={href}>{children}</a>
+  ),
+}));
+jest.mock('sonner', () => ({
+  toast: Object.assign(jest.fn(), { success: jest.fn(), error: jest.fn() }),
+}));
+jest.mock('@/hooks/use-permission', () => ({
+  useCanRun: () => ({ status: 'ready', allowed: true }),
+  usePermissionCheck: () => ({
+    canRun: () => true,
+    blockedReason: () => null,
+  }),
+}));
+jest.mock('@/lib/api/domains/files/upload.client', () => ({
+  PRODUCT_IMAGE_CONTEXT_ID: 'product-image',
+  uploadFileToFileService: jest.fn(),
+}));
+jest.mock('@/lib/utils/file-url', () => ({
+  resolvePublicFileUrl: (id: string) => `/files/${id}`,
+}));
+jest.mock('@/lib/services/products/mutations', () => ({
+  usePublishProductVersion: Object.assign(
+    () => ({ mutateAsync: mockPublish, isPending: false }),
+    { permission: ['catalog.product.write'] }
+  ),
+  useDeleteDraftProductVersion: Object.assign(
+    () => ({ mutateAsync: jest.fn(), isPending: false }),
+    { permission: ['catalog.product.write'] }
+  ),
+  useUpdateMasterVersion: Object.assign(() => ({}), {
+    permission: ['catalog.product.write'],
+  }),
+}));
+jest.mock('../lib/use-editor-save', () => ({
+  useEditorSave: (input: {
+    getForm: () => EditorForm;
+    updateForm: (update: (form: EditorForm) => EditorForm) => void;
+  }) => {
+    mockGetForm = input.getForm;
+    mockUpdateForm = input.updateForm;
+
+    return {
+      state: mockState,
+      schedule: mockSchedule,
+      flush: mockFlush,
+      getHeld: () => mockHeld,
+    };
+  },
+}));
+jest.mock('../components/category-picker', () => ({
+  CategoryPicker: () => null,
+}));
+jest.mock('../components/shipping-section', () => ({
+  ShippingSection: () => null,
+}));
+jest.mock('../components/more-settings', () => ({ MoreSettings: () => null }));
+jest.mock('../../products-detail/components/description', () => ({
+  ProductDescriptionCard: () => null,
+}));
+jest.mock(
+  '../../products-detail/components/version-lifecycle-actions/bulk-session-notice',
+  () => ({ BulkSessionNotice: () => <p>일괄 세션 안내</p> })
+);
+
+const upload = jest.mocked(uploadFileToFileService);
+
+const UPLOADED = {
+  id: '',
+  url: '',
+  fileName: '',
+  size: 1,
+  status: '',
+  isPublic: true,
+};
+
+function mount(loaded: LoadedEditor = loadedFixture()) {
+  return render(<ProductEditor loaded={loaded} />);
+}
+
+function isAction(value: unknown): value is { onClick: () => void } {
+  return typeof value === 'object' && value !== null && 'onClick' in value;
+}
+
+function photosOf(form: EditorForm) {
+  return [
+    form.basics.thumbnailFileId,
+    ...(form.basics.additionalImageFileIds ?? []),
+  ];
+}
+
+function withPhotos(count: number) {
+  return loadedFixture({
+    version: versionFixture({
+      images: Array.from({ length: count }, (_, index) => ({
+        id: `image-${index}`,
+        fileId: `p${index + 1}`,
+        isPrimary: index === 0,
+        sortOrder: index,
+      })),
+    }),
+  });
+}
+
+function withoutSku() {
+  const loaded = loadedFixture();
+  loaded.matchings?.forEach((item) => {
+    item.matching = null;
+  });
+
+  return loaded;
+}
+
+beforeAll(() => {
+  global.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+  Element.prototype.scrollIntoView = jest.fn();
+});
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockState = 'idle';
+  mockHeld = [];
+  mockFlush.mockResolvedValue(undefined);
+  mockPublish.mockResolvedValue({});
+});
+
+afterEach(cleanup);
+
+describe('판매 시작', () => {
+  it('판매가가 비면 발행하지 않고 채우러 가게 한다', () => {
+    mount(
+      loadedFixture({ rules: { basePriceRules: [], membershipPriceRules: [] } })
+    );
+    fireEvent.click(screen.getByText('판매 시작'));
+
+    expect(screen.getByText('아직 채울 곳이 있어요')).toBeTruthy();
+    expect(screen.getAllByText('채우러 가기')).toHaveLength(1);
+    expect(screen.queryByText('그래도 시작')).toBeNull();
+    expect(mockFlush).not.toHaveBeenCalled();
+    expect(mockPublish).not.toHaveBeenCalled();
+  });
+
+  it('채우러 가기를 누르면 창을 닫고 그 칸으로 간다', async () => {
+    mount(loadedFixture({ version: versionFixture({ name: '' }) }));
+    fireEvent.click(screen.getByText('판매 시작'));
+    fireEvent.click(screen.getByText('채우러 가기'));
+
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByLabelText(/상품명/))
+    );
+    expect(screen.queryByText('아직 채울 곳이 있어요')).toBeNull();
+  });
+
+  it('재고 연결만 빠지면 그래도 시작할 수 있다', async () => {
+    mount(withoutSku());
+    fireEvent.click(screen.getByText('판매 시작'));
+
+    expect(screen.getByText('이대로 시작할까요?')).toBeTruthy();
+    expect(
+      screen.getByText(
+        '재고를 연결하지 않은 옵션은 주문이 들어와도 출고할 수 없어요.'
+      )
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByText('그래도 시작'));
+
+    await waitFor(() => expect(mockPublish).toHaveBeenCalledTimes(1));
+  });
+
+  it('저장이 끝난 뒤에만 발행한다', async () => {
+    let finish: () => void = () => undefined;
+    mockFlush.mockReturnValue(
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      })
+    );
+    mount();
+    fireEvent.click(screen.getByText('판매 시작'));
+    fireEvent.click(screen.getAllByText('판매 시작')[1]);
+
+    await act(async () => Promise.resolve());
+
+    expect(mockFlush).toHaveBeenCalledTimes(1);
+    expect(mockPublish).not.toHaveBeenCalled();
+
+    await act(async () => {
+      finish();
+      await Promise.resolve();
+    });
+
+    expect(mockPublish).toHaveBeenCalledWith({
+      masterId: 'm-1',
+      versionId: 'ver-1',
+    });
+    await waitFor(() =>
+      expect(mockPush).toHaveBeenCalledWith('/mall/products-list/m-1')
+    );
+  });
+
+  it('저장이 실패하면 발행하지 않는다', async () => {
+    mockFlush.mockRejectedValue(new Error('저장 실패'));
+    mount();
+    fireEvent.click(screen.getByText('판매 시작'));
+    fireEvent.click(screen.getAllByText('판매 시작')[1]);
+
+    expect(
+      await screen.findByText('저장하지 못해서 판매를 시작하지 않았어요.')
+    ).toBeTruthy();
+    expect(mockPublish).not.toHaveBeenCalled();
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it('일괄 세션이 잠근 버전에는 판매 시작이 없다', () => {
+    mount(
+      loadedFixture({ version: versionFixture({ bulkSessionId: 'bulk-1' }) })
+    );
+
+    expect(screen.queryByText('판매 시작')).toBeNull();
+    expect(screen.getByText('일괄 세션 안내')).toBeTruthy();
+  });
+});
+
+describe('저장 표시', () => {
+  it('저장하지 못하면 알리고 다시 시도할 수 있다', () => {
+    mockState = 'error';
+    mockFlush.mockRejectedValue(new Error('저장 실패'));
+    mount();
+
+    expect(
+      screen.getByText('저장하지 못했어요. 다시 시도해 주세요.')
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByText('다시 시도'));
+
+    expect(mockFlush).toHaveBeenCalledTimes(1);
+  });
+
+  it.each<[SaveState, HeldInput[], boolean]>([
+    ['saving', [], true],
+    ['error', [], true],
+    ['idle', ['name'], true],
+    ['saved', [], false],
+  ])('%s 상태와 보류 %j 이면 떠날 때 묻는지: %s', (state, held, asks) => {
+    mockState = state;
+    mockHeld = held;
+    mount();
+
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+
+    expect(event.defaultPrevented).toBe(asks);
+  });
+
+  it('고친 값은 바로 읽을 수 있고, 번호만 채울 때는 저장을 예약하지 않는다', () => {
+    mount();
+    fireEvent.change(screen.getByLabelText(/상품명/), {
+      target: { value: '새 이름 ' },
+    });
+
+    expect(mockGetForm().basics.name).toBe('새 이름');
+    expect(mockSchedule).toHaveBeenCalledTimes(1);
+
+    act(() =>
+      mockUpdateForm((form) => ({
+        ...form,
+        rows: form.rows.map((row) => ({ ...row, variantId: 'var-9' })),
+      }))
+    );
+
+    expect(mockGetForm().rows[0].variantId).toBe('var-9');
+    expect(mockGetForm().basics.name).toBe('새 이름');
+    expect(mockSchedule).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('상품 사진', () => {
+  it('대표로를 누르면 맨 앞으로 가고 원래 대표는 추가 사진 맨 앞이 된다', () => {
+    mount();
+    fireEvent.click(screen.getAllByText('대표로')[1]);
+
+    expect(mockGetForm().basics.thumbnailFileId).toBe('p3');
+    expect(mockGetForm().basics.additionalImageFileIds).toEqual(['p1', 'p2']);
+    expect(mockSchedule).toHaveBeenCalled();
+  });
+
+  it('대표를 지우면 다음 사진이 대표가 된다', () => {
+    mount();
+    fireEvent.click(screen.getByLabelText('대표 사진 지우기'));
+
+    expect(photosOf(mockGetForm())).toEqual(['p2', 'p3']);
+  });
+
+  it('지운 사진을 되돌려도 그 사이 바뀐 것은 남는다', () => {
+    mount();
+    fireEvent.click(screen.getByLabelText('대표 사진 지우기'));
+    fireEvent.change(screen.getByLabelText(/상품명/), {
+      target: { value: '새 이름' },
+    });
+
+    const [message, options] = jest.mocked(toast).mock.calls[0];
+    const action = options?.action;
+
+    expect(message).toBe('대표 사진을 지웠어요. 다음 사진이 대표가 돼요.');
+
+    if (!isAction(action)) {
+      throw new Error('undo action is missing');
+    }
+
+    act(() => action.onClick());
+
+    expect(photosOf(mockGetForm())).toEqual(['p1', 'p2', 'p3']);
+    expect(mockGetForm().basics.name).toBe('새 이름');
+  });
+
+  it('방향키로 순서를 바꾼다', () => {
+    mount();
+    fireEvent.keyDown(screen.getByLabelText(/^2번째 사진\./), {
+      key: 'ArrowRight',
+    });
+
+    expect(photosOf(mockGetForm())).toEqual(['p1', 'p3', 'p2']);
+  });
+
+  it('사진이 6장이면 사진 추가가 없다', () => {
+    mount(withPhotos(6));
+
+    expect(screen.queryByText('사진 추가')).toBeNull();
+  });
+
+  it('6장을 넘는 사진은 올리지 않는다', async () => {
+    upload.mockImplementation((file) =>
+      Promise.resolve({ ...UPLOADED, id: file.name })
+    );
+    mount(withPhotos(5));
+    fireEvent.change(screen.getByLabelText('사진 추가'), {
+      target: { files: [new File(['1'], 'n1'), new File(['2'], 'n2')] },
+    });
+
+    await waitFor(() =>
+      expect(photosOf(mockGetForm())).toEqual([
+        'p1',
+        'p2',
+        'p3',
+        'p4',
+        'p5',
+        'n1',
+      ])
+    );
+    expect(upload).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('남은 일', () => {
+  it('빠진 곳의 수를 보여 준다', () => {
+    mount(withoutSku());
+
+    expect(screen.getByText('1가지 남았어요')).toBeTruthy();
+    expect(screen.getByText('2개 남음')).toBeTruthy();
+  });
+
+  it('다 채우면 모두 채웠다고 한다', () => {
+    mount();
+
+    expect(screen.getByText('모두 채웠어요')).toBeTruthy();
+  });
+});

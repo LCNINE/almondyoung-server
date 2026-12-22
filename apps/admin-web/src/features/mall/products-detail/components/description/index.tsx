@@ -29,9 +29,18 @@ import {
 
 type Props = { masterId: string; versionId: string | null };
 
-type ContentProps = Props & {
+type DescriptionCardProps = {
+  name: string;
+  description: string | null;
+  descriptionHtml: string | null;
+  initialInfo: ProductInfoDraft;
+  isDraft: boolean;
+  canWrite: boolean;
+  pending: boolean;
   /** 접기 시 스크롤을 되돌릴 섹션 카드 ref */
   sectionRef: RefObject<HTMLDivElement | null>;
+  onSave: (value: string, info: ProductInfoDraft) => void;
+  onClearLegacy: () => void;
 };
 
 function LegacyHtmlPreview({
@@ -71,24 +80,23 @@ function LegacyHtmlPreview({
   );
 }
 
-function ProductDetailDescriptionContent({
-  masterId,
-  versionId,
+export function ProductDescriptionCard({
+  name,
+  description,
+  descriptionHtml,
+  initialInfo,
+  isDraft,
+  canWrite,
+  pending,
   sectionRef,
-}: ContentProps) {
-  const { data } = useProductDetailSuspense(masterId, versionId);
-  const updateVersion = useUpdateMasterVersion();
+  onSave,
+  onClearLegacy,
+}: DescriptionCardProps) {
   const contentRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLDivElement>(null);
-  const canEdit =
-    data.source === 'version' &&
-    data.status === 'draft' &&
-    Boolean(data.versionId);
-  const { canRun } = usePermissionCheck();
-  const canWrite = canRun(useUpdateMasterVersion);
   const [overlayOpen, setOverlayOpen] = useState(false);
   const hasContent =
-    (data.description ?? '').trim().length > 0 || Boolean(data.descriptionHtml);
+    (description ?? '').trim().length > 0 || Boolean(descriptionHtml);
   const [open, setOpen] = useState(!hasContent);
 
   // 펼쳐진 본문은 화면에 있는데 하단 실제 접기 버튼은 화면 밖일 때만 floating 버튼을 띄운다.
@@ -108,6 +116,123 @@ function ProductDetailDescriptionContent({
     setOpen(false);
     sectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
+
+  // 카드는 항상 '저장된' 값을 읽기전용으로 보여준다.
+  const previewValue = description ?? '';
+
+  return (
+    <Collapsible open={open} onOpenChange={setOpen} className="p-4">
+      {isDraft && canWrite ? (
+        <div className="flex justify-end mb-3">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setOverlayOpen(true)}
+          >
+            <Pencil data-icon="inline-start" />
+            편집
+          </Button>
+        </div>
+      ) : null}
+
+      <CollapsibleContent
+        ref={contentRef}
+        className="flex flex-col gap-4 data-[state=closed]:hidden"
+      >
+        {!isDraft ? (
+          <div className="px-3 py-2 text-sm border rounded-md bg-muted/20 text-muted-foreground">
+            상품 상세설명은 draft version에서만 수정할 수 있습니다.
+          </div>
+        ) : null}
+
+        {previewValue.trim().length > 0 ? (
+          <ProductDescriptionMarkdown value={previewValue} />
+        ) : (
+          <div className="px-3 py-6 text-sm text-center border border-dashed rounded-md text-muted-foreground">
+            Markdown 상세설명이 비어 있습니다.
+          </div>
+        )}
+
+        {!description && descriptionHtml ? (
+          <LegacyHtmlPreview
+            html={descriptionHtml}
+            canClear={isDraft && canWrite}
+            onClear={onClearLegacy}
+            pending={pending}
+          />
+        ) : null}
+      </CollapsibleContent>
+
+      {!open && hasContent ? (
+        // 상품 상세 설명 접힌 상태 미리보기
+        <div className="relative overflow-hidden max-h-48">
+          {previewValue.trim().length > 0 ? (
+            <ProductDescriptionMarkdown value={previewValue} />
+          ) : descriptionHtml ? (
+            <div
+              className="prose-sm prose max-w-none"
+              dangerouslySetInnerHTML={{ __html: descriptionHtml }}
+            />
+          ) : null}
+          <div className="absolute inset-x-0 bottom-0 h-16 pointer-events-none bg-gradient-to-t from-background to-transparent" />
+        </div>
+      ) : null}
+
+      <div ref={triggerRef} className="mt-4">
+        <CollapsibleTrigger asChild>
+          <Button variant="outline" className="justify-center w-full gap-1">
+            {open ? '상품설명 접기' : '상품설명 더보기'}
+            <ChevronDown
+              className="transition-transform duration-200 size-4"
+              style={{ transform: open ? 'rotate(180deg)' : undefined }}
+            />
+          </Button>
+        </CollapsibleTrigger>
+      </div>
+
+      {mounted && showFloatingCollapse
+        ? createPortal(
+            <div className="fixed z-40 -translate-x-1/2 duration-200 bottom-6 left-1/2 animate-in fade-in slide-in-from-bottom-4">
+              <Button
+                variant="outline"
+                onClick={handleFloatingCollapse}
+                className="gap-1 shadow-lg"
+              >
+                <ChevronUp className="size-4" />
+                상품설명 접기
+              </Button>
+            </div>,
+            document.body
+          )
+        : null}
+
+      {isDraft && canWrite ? (
+        <ProductDescriptionFocusEditor
+          open={overlayOpen}
+          onOpenChange={setOverlayOpen}
+          initialValue={description ?? ''}
+          initialInfo={initialInfo}
+          productName={name}
+          onSave={onSave}
+          pending={pending}
+        />
+      ) : null}
+    </Collapsible>
+  );
+}
+
+function ProductDetailDescriptionContent({
+  masterId,
+  versionId,
+  sectionRef,
+}: Props & Pick<DescriptionCardProps, 'sectionRef'>) {
+  const { data } = useProductDetailSuspense(masterId, versionId);
+  const updateVersion = useUpdateMasterVersion();
+  const isDraft =
+    data.source === 'version' &&
+    data.status === 'draft' &&
+    Boolean(data.versionId);
+  const { canRun } = usePermissionCheck();
 
   const handleSave = (value: string, info: ProductInfoDraft) => {
     if (!data.versionId) return;
@@ -152,107 +277,19 @@ function ProductDetailDescriptionContent({
     );
   };
 
-  // 카드는 항상 '저장된' 값을 읽기전용으로 보여준다.
-  const previewValue = data.description ?? '';
-
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="p-4">
-      {canEdit && canWrite ? (
-        <div className="flex justify-end mb-3">
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => setOverlayOpen(true)}
-          >
-            <Pencil data-icon="inline-start" />
-            편집
-          </Button>
-        </div>
-      ) : null}
-
-      <CollapsibleContent
-        ref={contentRef}
-        className="flex flex-col gap-4 data-[state=closed]:hidden"
-      >
-        {!canEdit ? (
-          <div className="px-3 py-2 text-sm border rounded-md bg-muted/20 text-muted-foreground">
-            상품 상세설명은 draft version에서만 수정할 수 있습니다.
-          </div>
-        ) : null}
-
-        {previewValue.trim().length > 0 ? (
-          <ProductDescriptionMarkdown value={previewValue} />
-        ) : (
-          <div className="px-3 py-6 text-sm text-center border border-dashed rounded-md text-muted-foreground">
-            Markdown 상세설명이 비어 있습니다.
-          </div>
-        )}
-
-        {!data.description && data.descriptionHtml ? (
-          <LegacyHtmlPreview
-            html={data.descriptionHtml}
-            canClear={canEdit && canWrite}
-            onClear={handleClearLegacy}
-            pending={updateVersion.isPending}
-          />
-        ) : null}
-      </CollapsibleContent>
-
-      {!open && hasContent ? (
-        // 상품 상세 설명 접힌 상태 미리보기
-        <div className="relative overflow-hidden max-h-48">
-          {previewValue.trim().length > 0 ? (
-            <ProductDescriptionMarkdown value={previewValue} />
-          ) : data.descriptionHtml ? (
-            <div
-              className="prose-sm prose max-w-none"
-              dangerouslySetInnerHTML={{ __html: data.descriptionHtml }}
-            />
-          ) : null}
-          <div className="absolute inset-x-0 bottom-0 h-16 pointer-events-none bg-gradient-to-t from-background to-transparent" />
-        </div>
-      ) : null}
-
-      <div ref={triggerRef} className="mt-4">
-        <CollapsibleTrigger asChild>
-          <Button variant="outline" className="justify-center w-full gap-1">
-            {open ? '상품설명 접기' : '상품설명 더보기'}
-            <ChevronDown
-              className="transition-transform duration-200 size-4"
-              style={{ transform: open ? 'rotate(180deg)' : undefined }}
-            />
-          </Button>
-        </CollapsibleTrigger>
-      </div>
-
-      {mounted && showFloatingCollapse
-        ? createPortal(
-            <div className="fixed z-40 -translate-x-1/2 duration-200 bottom-6 left-1/2 animate-in fade-in slide-in-from-bottom-4">
-              <Button
-                variant="outline"
-                onClick={handleFloatingCollapse}
-                className="gap-1 shadow-lg"
-              >
-                <ChevronUp className="size-4" />
-                상품설명 접기
-              </Button>
-            </div>,
-            document.body
-          )
-        : null}
-
-      {canEdit && canWrite ? (
-        <ProductDescriptionFocusEditor
-          open={overlayOpen}
-          onOpenChange={setOverlayOpen}
-          initialValue={data.description ?? ''}
-          initialInfo={toProductInfoDraft(data.brand, data.productInfo)}
-          productName={data.name}
-          onSave={handleSave}
-          pending={updateVersion.isPending}
-        />
-      ) : null}
-    </Collapsible>
+    <ProductDescriptionCard
+      name={data.name}
+      description={data.description}
+      descriptionHtml={data.descriptionHtml}
+      initialInfo={toProductInfoDraft(data.brand, data.productInfo)}
+      isDraft={isDraft}
+      canWrite={canRun(useUpdateMasterVersion)}
+      pending={updateVersion.isPending}
+      sectionRef={sectionRef}
+      onSave={handleSave}
+      onClearLegacy={handleClearLegacy}
+    />
   );
 }
 

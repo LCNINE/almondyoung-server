@@ -86,8 +86,8 @@ const UNSAVED_MATCHING: SavedMatching = {
   },
 };
 
-export function toEditorBasics(version: MasterVersionDetailDto): EditorBasics {
-  const detail = {
+export function toVersionDetail(version: MasterVersionDetailDto) {
+  return {
     ...version,
     source: 'version' as const,
     versionId: version.id,
@@ -100,7 +100,10 @@ export function toEditorBasics(version: MasterVersionDetailDto): EditorBasics {
     shippingGroupCode: version.shippingGroupCode ?? null,
     productInfo: version.productInfo ?? null,
   };
+}
 
+export function toEditorBasics(version: MasterVersionDetailDto): EditorBasics {
+  const detail = toVersionDetail(version);
   const { representativeFileId, additionalImageFileIds } =
     toProductImageFormValues(detail);
 

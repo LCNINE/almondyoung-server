@@ -1,0 +1,131 @@
+'use client';
+
+import { CircleHelp } from 'lucide-react';
+import { Can } from '@/components/auth/can';
+import { ShellLink } from '@/components/layout/tenant-shell/shell-link';
+import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/spinner';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
+import {
+  useDeleteDraftProductVersion,
+  usePublishProductVersion,
+} from '@/lib/services/products/mutations';
+import type { SaveState } from '../lib/save-queue';
+
+type Props = {
+  masterId: string;
+  versionId: string;
+  name: string;
+  state: SaveState;
+  locked: boolean;
+  uploading: boolean;
+  onRetry: () => void;
+  onLater: () => void;
+  onDelete: () => void;
+  onStart: () => void;
+};
+
+function SaveStatus({ state, onRetry }: Pick<Props, 'state' | 'onRetry'>) {
+  if (state === 'error') {
+    return (
+      <span role="alert" className="flex items-center gap-2 text-destructive">
+        저장하지 못했어요. 다시 시도해 주세요.
+        <Button type="button" size="sm" variant="outline" onClick={onRetry}>
+          다시 시도
+        </Button>
+      </span>
+    );
+  }
+
+  if (state === 'saving') {
+    return (
+      <span className="flex items-center gap-1.5">
+        <Spinner size="sm" />
+        저장 중
+      </span>
+    );
+  }
+
+  return (
+    <span>
+      {state === 'saved' ? '방금 저장했어요.' : '바꾼 내용은 저절로 저장돼요.'}
+    </span>
+  );
+}
+
+export function EditorHeader({
+  masterId,
+  versionId,
+  name,
+  state,
+  locked,
+  uploading,
+  onRetry,
+  onLater,
+  onDelete,
+  onStart,
+}: Props) {
+  return (
+    <header className="shadow-card sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-white px-6 py-3">
+      <div className="min-w-0">
+        <div className="flex items-center gap-2">
+          <h1 className="truncate text-lg font-bold">
+            {name.trim() || '이름 없는 상품'}
+          </h1>
+          <span className="flex shrink-0 items-center gap-1.5 text-sm font-bold text-gray-800">
+            <span
+              aria-hidden
+              className="size-2 rounded-full border-2 border-gray-400"
+            />
+            드래프트
+          </span>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button type="button" aria-label="드래프트가 뭔가요?">
+                <CircleHelp className="size-4 text-gray-500" />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent className="max-w-64">
+              아직 팔지 않는, 쓰는 중인 상품이에요. 손님에게는 안 보여요. 판매
+              시작을 누르면 쇼핑몰에 나가요.
+            </TooltipContent>
+          </Tooltip>
+        </div>
+        <div aria-live="polite" className="mt-0.5 text-sm text-gray-500">
+          <SaveStatus state={state} onRetry={onRetry} />
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <Button asChild variant="ghost" size="sm">
+          <ShellLink
+            href={`/mall/products-list/${masterId}/versions?versionId=${versionId}`}
+          >
+            버전 보기
+          </ShellLink>
+        </Button>
+        {!locked && (
+          <Can run={useDeleteDraftProductVersion}>
+            <Button type="button" variant="ghost" size="sm" onClick={onDelete}>
+              드래프트 지우기
+            </Button>
+          </Can>
+        )}
+        <Button type="button" variant="outline" onClick={onLater}>
+          나중에 이어 쓰기
+        </Button>
+        {!locked && (
+          <Can run={usePublishProductVersion}>
+            <Button type="button" disabled={uploading} onClick={onStart}>
+              판매 시작
+            </Button>
+          </Can>
+        )}
+      </div>
+    </header>
+  );
+}

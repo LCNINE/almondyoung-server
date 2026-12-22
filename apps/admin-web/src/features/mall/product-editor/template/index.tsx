@@ -1,0 +1,349 @@
+'use client';
+
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { toast } from 'sonner';
+import { PermissionReadOnly } from '@/components/auth/permission-read-only';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { usePermissionCheck } from '@/hooks/use-permission';
+import {
+  useDeleteDraftProductVersion,
+  usePublishProductVersion,
+  useUpdateMasterVersion,
+} from '@/lib/services/products/mutations';
+import { ProductDescriptionCard } from '../../products-detail/components/description';
+import { toProductInfoDraft } from '../../products-detail/components/description/product-info-fill';
+import type { BasicInformationFormValues } from '../../products-detail/components/general/basic-information-model';
+import { BulkSessionNotice } from '../../products-detail/components/version-lifecycle-actions/bulk-session-notice';
+import {
+  formatVersionLifecycleError,
+  type VersionLifecycleError,
+} from '../../products-detail/components/version-lifecycle-actions/version-lifecycle-actions-model';
+import { CategoryPicker } from '../components/category-picker';
+import { CheckField } from '../components/check-field';
+import { EditorCard, RequiredMark } from '../components/editor-card';
+import { EditorHeader } from '../components/editor-header';
+import { LeaveDialog } from '../components/leave-dialog';
+import { MoreSettings } from '../components/more-settings';
+import { ProductPhotos } from '../components/product-photos';
+import { RemainingList } from '../components/remaining-list';
+import { ShippingSection } from '../components/shipping-section';
+import { StartDialog } from '../components/start-dialog';
+import type { LoadedEditor } from '../lib/save-plan';
+import { useEditorDraft } from '../lib/use-editor-draft';
+import { useEditorSave } from '../lib/use-editor-save';
+import { useLeaveGuard } from '../lib/use-leave-guard';
+import type { EditorDraft } from '../model/editor-draft';
+import { getRemaining, type RemainingKey } from '../model/remaining';
+
+const PRODUCT_LIST = '/mall/products-list';
+
+const FIELD_IDS: Record<RemainingKey, string> = {
+  name: 'editor-name',
+  category: 'editor-category',
+  photos: 'editor-photos',
+  price: 'editor-options',
+  stock: 'editor-options',
+  description: 'editor-description',
+};
+
+function goToField(key: RemainingKey) {
+  const field = document.getElementById(FIELD_IDS[key]);
+
+  field?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  field?.focus({ preventScroll: true });
+}
+
+export function ProductEditor({ loaded }: { loaded: LoadedEditor }) {
+  const { version } = loaded;
+  const { masterId, id: versionId } = version;
+  const router = useRouter();
+  const { canRun, blockedReason } = usePermissionCheck();
+  const publish = usePublishProductVersion();
+  const deleteDraft = useDeleteDraftProductVersion();
+  const { draft, update, getForm, updateForm } = useEditorDraft(loaded);
+  const { state, schedule, flush, getHeld } = useEditorSave({
+    masterId,
+    versionId,
+    loaded,
+    getForm,
+    updateForm,
+  });
+  const descriptionRef = useRef<HTMLDivElement>(null);
+  const [uploading, setUploading] = useState(false);
+  const [startOpen, setStartOpen] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [startError, setStartError] = useState<VersionLifecycleError | null>(
+    null
+  );
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const guard = useLeaveGuard(
+    () =>
+      uploading ||
+      state === 'saving' ||
+      state === 'error' ||
+      getHeld().length > 0
+  );
+  const { info } = draft;
+  const items = getRemaining(draft, loaded);
+  const readOnlyReason = blockedReason(useUpdateMasterVersion);
+  const readOnly = readOnlyReason !== null;
+  const categoryNames = useMemo(
+    () => new Map(version.categories.map(({ id, name }) => [id, name])),
+    [version.categories]
+  );
+
+  const edit = useCallback(
+    (change: (draft: EditorDraft) => EditorDraft) => {
+      update(change);
+      schedule();
+    },
+    [update, schedule]
+  );
+
+  const editInfo = useCallback(
+    (change: Partial<BasicInformationFormValues>) =>
+      edit((current) => ({ ...current, info: { ...current.info, ...change } })),
+    [edit]
+  );
+
+  async function retry() {
+    await flush().catch(() => undefined);
+  }
+
+  async function leaveForLater() {
+    try {
+      await flush();
+    } catch {
+      guard.ask(PRODUCT_LIST);
+
+      return;
+    }
+
+    if (uploading) {
+      guard.ask(PRODUCT_LIST);
+    } else {
+      router.push(PRODUCT_LIST);
+    }
+  }
+
+  async function start() {
+    setStarting(true);
+    setStartError(null);
+
+    try {
+      await flush();
+    } catch {
+      setStartError({
+        title: '저장하지 못해서 판매를 시작하지 않았어요.',
+        details: [],
+      });
+      setStarting(false);
+
+      return;
+    }
+
+    try {
+      await publish.mutateAsync({ masterId, versionId });
+      toast.success('판매를 시작했어요.');
+      router.push(`${PRODUCT_LIST}/${masterId}`);
+      router.refresh();
+    } catch (error) {
+      setStartError(formatVersionLifecycleError(error));
+      setStarting(false);
+    }
+  }
+
+  async function removeDraft() {
+    await flush().catch(() => undefined);
+
+    try {
+      await deleteDraft.mutateAsync({ masterId, versionId });
+      toast.success('드래프트를 지웠어요.');
+      router.push(PRODUCT_LIST);
+      router.refresh();
+    } catch (error) {
+      toast.error(formatVersionLifecycleError(error).title);
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      <EditorHeader
+        masterId={masterId}
+        versionId={versionId}
+        name={info.name}
+        state={state}
+        locked={Boolean(version.bulkSessionId)}
+        uploading={uploading}
+        onRetry={() => void retry()}
+        onLater={() => void leaveForLater()}
+        onDelete={() => setDeleteOpen(true)}
+        onStart={() => {
+          setStartError(null);
+          setStartOpen(true);
+        }}
+      />
+
+      {version.bulkSessionId && (
+        <BulkSessionNotice bulkSessionId={version.bulkSessionId} />
+      )}
+
+      <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_248px]">
+        <PermissionReadOnly run={useUpdateMasterVersion}>
+          <div className="flex min-w-0 flex-col gap-3">
+            <EditorCard title="상품 정보">
+              <ProductPhotos
+                id={FIELD_IDS.photos}
+                photos={draft.photos}
+                readOnly={readOnly}
+                onChange={(change) =>
+                  edit((current) => ({
+                    ...current,
+                    photos: change(current.photos),
+                  }))
+                }
+                onUploadingChange={setUploading}
+              />
+              <div className="flex flex-col gap-2">
+                <Label htmlFor={FIELD_IDS.name} className="gap-0">
+                  상품명
+                  <RequiredMark />
+                </Label>
+                <Input
+                  id={FIELD_IDS.name}
+                  value={info.name}
+                  onChange={(event) => editInfo({ name: event.target.value })}
+                />
+              </div>
+              <CategoryPicker
+                id={FIELD_IDS.category}
+                value={{
+                  ids: info.categoryIds,
+                  primaryId: info.primaryCategoryId,
+                }}
+                names={categoryNames}
+                readOnly={readOnly}
+                onChange={({ ids, primaryId }) =>
+                  editInfo({ categoryIds: ids, primaryCategoryId: primaryId })
+                }
+              />
+              <div className="flex max-w-md flex-col gap-2">
+                <Label htmlFor="editor-brand">브랜드</Label>
+                <Input
+                  id="editor-brand"
+                  value={info.brand}
+                  onChange={(event) => editInfo({ brand: event.target.value })}
+                />
+              </div>
+            </EditorCard>
+
+            <div id={FIELD_IDS.price} tabIndex={-1} className="outline-none">
+              <EditorCard title="옵션·가격·재고">
+                <CheckField
+                  label="디지털 상품처럼 재고를 세지 않아요"
+                  checked={info.fulfillmentKind === 'digital'}
+                  onChange={(checked) =>
+                    editInfo({
+                      fulfillmentKind: checked ? 'digital' : 'physical',
+                    })
+                  }
+                />
+              </EditorCard>
+            </div>
+
+            <div
+              id={FIELD_IDS.description}
+              ref={descriptionRef}
+              tabIndex={-1}
+              className="scroll-mt-24 outline-none"
+            >
+              <EditorCard title="상세설명">
+                <ProductDescriptionCard
+                  name={info.name}
+                  description={draft.description}
+                  descriptionHtml={draft.descriptionHtml}
+                  initialInfo={toProductInfoDraft(info.brand, info.productInfo)}
+                  isDraft
+                  canWrite={canRun(useUpdateMasterVersion)}
+                  pending={false}
+                  sectionRef={descriptionRef}
+                  onSave={(value, { brand, productInfo }) => {
+                    edit((current) => ({
+                      ...current,
+                      description: value.trim() ? value : null,
+                      info: { ...current.info, brand, productInfo },
+                    }));
+                    toast('쓴 내용을 상품에 넣었어요.');
+                  }}
+                  onClearLegacy={() =>
+                    edit((current) => ({ ...current, descriptionHtml: null }))
+                  }
+                />
+              </EditorCard>
+            </div>
+
+            <EditorCard title="배송">
+              <ShippingSection
+                info={info}
+                blockedReason={readOnlyReason}
+                onChange={editInfo}
+              />
+            </EditorCard>
+
+            <MoreSettings
+              masterId={masterId}
+              versionId={versionId}
+              info={info}
+              onChange={editInfo}
+            />
+          </div>
+        </PermissionReadOnly>
+
+        <RemainingList items={items} onGo={goToField} />
+      </div>
+
+      <StartDialog
+        open={startOpen}
+        items={items}
+        starting={starting}
+        error={startError}
+        onOpenChange={setStartOpen}
+        onGo={goToField}
+        onStart={() => void start()}
+      />
+      <LeaveDialog guard={guard} />
+      <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>드래프트를 지울까요?</AlertDialogTitle>
+            <AlertDialogDescription>
+              지금까지 쓴 내용이 모두 사라져요. 되돌릴 수 없어요.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>닫기</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-white hover:bg-destructive/90"
+              disabled={deleteDraft.isPending}
+              onClick={() => void removeDraft()}
+            >
+              지우기
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}
