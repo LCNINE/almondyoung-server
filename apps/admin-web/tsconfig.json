@@ -85,10 +85,11 @@
   "include": [
     "**/*.ts",
     "**/*.tsx",
+    ".next-attendance/types/**/*.ts",
+    ".next/dev/types/**/*.ts",
     ".next/types/**/*.ts",
     "next-env.d.ts",
-    ".next-attendance/types/**/*.ts",
-    ".next/dev/types/**/*.ts"
+    ".next-local/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

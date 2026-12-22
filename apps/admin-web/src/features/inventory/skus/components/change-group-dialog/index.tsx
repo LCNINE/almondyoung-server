@@ -11,14 +11,15 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { FormField } from '@/components/common/form/form-field';
-import { FormSelect } from '@/components/common/form/form-select';
 import {
+  isSkuGroupMemberMoved,
   removeSkuFromGroupErrorText,
   useAddSkuToGroup,
   useRemoveSkuFromGroup,
   useSkuGroups,
 } from '@/lib/services/inventory';
 import type { SkuResponseDto } from '@/lib/types/dto/inventory';
+import { GroupSelect } from '../sku-form-dialog/group-select';
 
 type Props = {
   sku: SkuResponseDto | null;
@@ -40,22 +41,26 @@ export function ChangeGroupDialog({ sku, open, onOpenChange }: Props) {
 
   if (!sku) return null;
 
-  const groupOptions = [
-    { value: '', label: '그룹 없음 (제거)' },
-    ...(groups ?? []).map((g) => ({ value: g.id, label: g.name })),
-  ];
+  const initialGroupId = sku.groupId ?? '';
+  const unchanged = selectedGroupId === initialGroupId;
 
   const handleSave = async () => {
+    if (unchanged) return;
+
     try {
       if (selectedGroupId) {
         await addMutation.mutateAsync({ groupId: selectedGroupId, skuId: sku.id });
       } else {
-        await removeMutation.mutateAsync({ skuId: sku.id, groupId: sku.groupId ?? '' });
+        await removeMutation.mutateAsync({ skuId: sku.id, groupId: initialGroupId });
       }
       toast.success('그룹이 변경되었습니다.');
       onOpenChange(false);
     } catch (e) {
       toast.error(removeSkuFromGroupErrorText(e, '그룹 변경에 실패했습니다.'));
+
+      if (isSkuGroupMemberMoved(e)) {
+        onOpenChange(false);
+      }
     }
   };
 
@@ -72,12 +77,12 @@ export function ChangeGroupDialog({ sku, open, onOpenChange }: Props) {
           <p className="text-sm text-muted-foreground mb-3">
             <span className="font-medium text-foreground">{sku.code}</span> 의 그룹을 변경합니다.
           </p>
-          <FormField label="SKU 그룹">
-            <FormSelect
+          <FormField label="SKU 그룹" htmlFor="change-group-select">
+            <GroupSelect
+              id="change-group-select"
+              groups={groups ?? []}
               value={selectedGroupId}
-              onValueChange={setSelectedGroupId}
-              options={groupOptions}
-              placeholder="그룹 선택"
+              onChange={setSelectedGroupId}
             />
           </FormField>
         </div>
@@ -86,7 +91,7 @@ export function ChangeGroupDialog({ sku, open, onOpenChange }: Props) {
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             취소
           </Button>
-          <Button onClick={handleSave} disabled={isPending}>
+          <Button onClick={handleSave} disabled={isPending || unchanged}>
             {isPending ? '저장 중…' : '저장'}
           </Button>
         </DialogFooter>
