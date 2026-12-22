@@ -8,10 +8,10 @@ import { QuantityDiscountSection } from '../../pricing-detail/components/quantit
 import { ProductDetailAddons } from '../../products-detail/components/addons';
 import {
   PRODUCT_INFO_FIELDS,
-  parseMoney,
   type BasicInformationFormValues,
 } from '../../products-detail/components/general/basic-information-model';
 import type { ReportWork } from '../../use-report-work';
+import { readMoney } from '../model/money';
 import { CheckField } from './check-field';
 
 type Flag =
@@ -75,12 +75,6 @@ function Fold({
   );
 }
 
-function isMoneyInput(value: string): boolean {
-  const text = value.trim();
-
-  return text === '' || (/^\d[\d,]*$/.test(text) && parseMoney(text) !== null);
-}
-
 function PriceField({
   id,
   label,
@@ -95,7 +89,7 @@ function PriceField({
   const [refused, setRefused] = useState(false);
 
   function handleChange(next: string) {
-    const accepted = isMoneyInput(next);
+    const accepted = readMoney(next).ok;
 
     setRefused(!accepted);
 

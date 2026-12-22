@@ -15,7 +15,10 @@ export function splitOptionInput(text: string): string[] {
   return [...new Set(values)];
 }
 
-function bySortOrder(a: { sortOrder: number }, b: { sortOrder: number }) {
+export function bySortOrder(
+  a: { sortOrder: number },
+  b: { sortOrder: number }
+) {
   return a.sortOrder - b.sortOrder;
 }
 

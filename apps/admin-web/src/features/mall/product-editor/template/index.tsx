@@ -18,9 +18,11 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { usePermissionCheck } from '@/hooks/use-permission';
 import { navigateTo } from '@/lib/navigation-guard';
+import { useBulkUpsertVariantMatching } from '@/lib/services/matching/mutations';
 import {
   useDeleteDraftProductVersion,
   usePublishProductVersion,
+  useReplaceVersionPricingRules,
   useUpdateMasterVersion,
 } from '@/lib/services/products/mutations';
 import { ProductDescriptionCard } from '../../products-detail/components/description';
@@ -44,6 +46,11 @@ import {
   DISCOUNT_ID,
   MoreSettings,
 } from '../components/more-settings';
+import { OptionGroups } from '../components/option-groups';
+import {
+  OptionTable,
+  type OptionTableHandle,
+} from '../components/option-table';
 import { ProductPhotos } from '../components/product-photos';
 import { RemainingList } from '../components/remaining-list';
 import { ShippingSection } from '../components/shipping-section';
@@ -54,7 +61,11 @@ import { useEditorSave } from '../lib/use-editor-save';
 import { useLeaveGuard } from '../lib/use-leave-guard';
 import { useUnsavedWork, type WorkKey } from '../lib/use-unsaved-work';
 import type { EditorDraft } from '../model/editor-draft';
+import type { EditorRow } from '../model/editor-row';
+import type { Options } from '../model/option-edits';
 import { getRemaining, type RemainingKey } from '../model/remaining';
+import { readPolicies } from '../model/row-edits';
+import { readPriceAccess, readStockAccess } from '../model/table-access';
 
 const PRODUCT_LIST = '/mall/products-list';
 
@@ -108,6 +119,8 @@ export function ProductEditor({
     updateForm,
   });
   const descriptionRef = useRef<HTMLDivElement>(null);
+  const tableRef = useRef<OptionTableHandle>(null);
+  const [policies] = useState(() => readPolicies(draft.rows, loaded.matchings));
   const { unsettled, getUnsettled, reporters } = useUnsavedWork();
   const uploading = unsettled.some(({ key }) => key === 'photos');
   const [startOpen, setStartOpen] = useState(false);
@@ -128,6 +141,14 @@ export function ProductEditor({
   const items = getRemaining(draft, loaded);
   const readOnlyReason = blockedReason(useUpdateMasterVersion);
   const readOnly = readOnlyReason !== null;
+  const priceAccess = readPriceAccess(
+    loaded.rules,
+    readOnly || blockedReason(useReplaceVersionPricingRules) !== null
+  );
+  const stockAccess = readStockAccess(
+    loaded.matchings,
+    readOnly || blockedReason(useBulkUpsertVariantMatching) !== null
+  );
   const categoryNames = useMemo(
     () => new Map(version.categories.map(({ id, name }) => [id, name])),
     [version.categories]
@@ -146,6 +167,30 @@ export function ProductEditor({
       edit((current) => ({ ...current, info: { ...current.info, ...change } })),
     [edit]
   );
+
+  const editOptions = useCallback(
+    (change: (options: Options) => Options) =>
+      edit((current) => {
+        const { groups, rows } = change(current);
+
+        return { ...current, groups, rows };
+      }),
+    [edit]
+  );
+
+  const editRows = useCallback(
+    (change: (rows: EditorRow[]) => EditorRow[]) =>
+      edit((current) => ({ ...current, rows: change(current.rows) })),
+    [edit]
+  );
+
+  function goTo(key: RemainingKey | WorkKey) {
+    const isCell = key === 'price' || key === 'stock';
+
+    if (!isCell || !tableRef.current?.focusEmpty(key)) {
+      goToField(key);
+    }
+  }
 
   async function retry() {
     await flush().catch(() => undefined);
@@ -294,6 +339,30 @@ export function ProductEditor({
 
             <div id={FIELD_IDS.price} tabIndex={-1} className="outline-none">
               <EditorCard title="옵션·가격·재고">
+                <OptionGroups
+                  groups={draft.groups}
+                  readOnly={readOnly}
+                  onChange={editOptions}
+                />
+                <OptionTable
+                  ref={tableRef}
+                  groups={draft.groups}
+                  rows={draft.rows}
+                  policies={policies}
+                  priceAccess={priceAccess}
+                  stockAccess={stockAccess}
+                  countsStock={info.fulfillmentKind !== 'digital'}
+                  readOnly={readOnly}
+                  onChange={editRows}
+                  onOpenPricing={() =>
+                    void goWhenSaved(() =>
+                      navigateTo(
+                        router,
+                        `/mall/pricing/${masterId}?versionId=${versionId}`
+                      )
+                    )
+                  }
+                />
                 <CheckField
                   label="디지털 상품처럼 재고를 세지 않아요"
                   checked={info.fulfillmentKind === 'digital'}
@@ -358,7 +427,7 @@ export function ProductEditor({
 
         <RemainingList
           items={items}
-          onGo={goToField}
+          onGo={goTo}
           onRecheck={() => void goWhenSaved(onReload)}
         />
       </div>
@@ -370,7 +439,7 @@ export function ProductEditor({
         starting={starting}
         error={startError}
         onOpenChange={setStartOpen}
-        onGo={goToField}
+        onGo={goTo}
         onStart={() => void start()}
       />
       <LeaveDialog guard={guard} />

@@ -31,6 +31,7 @@ const mockReport: Partial<
 const reload = jest.fn();
 let mockState: SaveState = 'idle';
 let mockHeld: HeldInput[] = [];
+let mockDenied: string[] = [];
 let mockGetForm: () => EditorForm;
 let mockUpdateForm: (update: (form: EditorForm) => EditorForm) => void;
 
@@ -54,7 +55,8 @@ jest.mock('@/hooks/use-permission', () => ({
   useCanRun: () => ({ status: 'ready', allowed: true }),
   usePermissionCheck: () => ({
     canRun: () => true,
-    blockedReason: () => null,
+    blockedReason: ({ permission }: { permission: string[] }) =>
+      mockDenied.some((key) => permission.includes(key)) ? '권한 없음' : null,
   }),
 }));
 jest.mock('@/lib/api/domains/files/upload.client', () => ({
@@ -75,6 +77,14 @@ jest.mock('@/lib/services/products/mutations', () => ({
   ),
   useUpdateMasterVersion: Object.assign(() => ({}), {
     permission: ['catalog.product.write'],
+  }),
+  useReplaceVersionPricingRules: Object.assign(() => ({}), {
+    permission: ['catalog.price.write'],
+  }),
+}));
+jest.mock('@/lib/services/matching/mutations', () => ({
+  useBulkUpsertVariantMatching: Object.assign(() => ({}), {
+    permission: ['order.matching.write'],
   }),
 }));
 jest.mock('../lib/use-editor-save', () => ({
@@ -248,6 +258,7 @@ beforeEach(() => {
   window.history.replaceState(null, '');
   mockState = 'idle';
   mockHeld = [];
+  mockDenied = [];
   scrolled = 0;
   visibleWidth = 1000;
   mockFlush.mockResolvedValue(undefined);
@@ -427,7 +438,9 @@ describe('읽지 못한 판매가', () => {
 
     expect(screen.queryByText('모두 채웠어요')).toBeNull();
     expect(screen.getByText('확인하지 못한 곳이 있어요')).toBeTruthy();
-    expect(screen.getByText('확인 못 함')).toBeTruthy();
+    expect(
+      within(screen.getByRole('navigation')).getByText('확인 못 함')
+    ).toBeTruthy();
 
     fireEvent.click(screen.getByText('다시 확인하기'));
 
@@ -729,5 +742,91 @@ describe('남은 일', () => {
     mount();
 
     expect(screen.getByText('모두 채웠어요')).toBeTruthy();
+  });
+});
+
+describe('옵션 표', () => {
+  it('판매가를 쓰면 저장을 예약한다', () => {
+    mount();
+    fireEvent.change(screen.getByLabelText('값1 판매가'), {
+      target: { value: '1500' },
+    });
+
+    expect(mockGetForm().rows[0].price).toBe(1500);
+    expect(mockSchedule).toHaveBeenCalledTimes(1);
+  });
+
+  it('옵션 이름을 고치면 표의 이름도 바뀌고 가격은 남는다', () => {
+    mount();
+    fireEvent.change(screen.getByLabelText('옵션 이름 값1'), {
+      target: { value: '레드' },
+    });
+
+    expect(screen.getByLabelText('레드 판매가')).toHaveProperty(
+      'value',
+      '1,000'
+    );
+    expect(mockSchedule).toHaveBeenCalledTimes(1);
+  });
+
+  it('가격 권한이 없으면 판매가와 멤버십가는 읽기만 한다', () => {
+    mockDenied = ['catalog.price.write'];
+    mount();
+
+    expect(screen.queryByLabelText('값1 판매가')).toBeNull();
+    expect(screen.queryByLabelText('값1 멤버십가')).toBeNull();
+    expect(screen.getByText('1,000원')).toBeTruthy();
+    expect(screen.getByLabelText('값1 판매 방식')).toBeTruthy();
+  });
+
+  it('재고 권한이 없으면 판매 방식은 읽기만 한다', () => {
+    mockDenied = ['order.matching.write'];
+    mount();
+
+    expect(screen.queryByLabelText('값1 판매 방식')).toBeNull();
+    expect(screen.getByLabelText('값1 판매가')).toBeTruthy();
+  });
+
+  it('출시 예정으로 바꾸면 서버에 있던 출시일을 쓴다', () => {
+    const loaded = loadedFixture();
+    loaded.matchings?.forEach((item) => {
+      item.stockPolicy = {
+        ...item.stockPolicy,
+        comingSoonDate: '2027-01-01',
+        restockDate: '2027-02-01',
+      };
+    });
+    mount(loaded);
+    const select = screen.getByLabelText('값1 판매 방식');
+    fireEvent.change(select, { target: { value: 'comingSoon' } });
+
+    expect(mockGetForm().rows[0].date).toBe('2027-01-01');
+
+    fireEvent.change(select, { target: { value: 'stock' } });
+
+    expect(mockGetForm().rows[0].date).toBe('2027-02-01');
+  });
+
+  it('남은 일에서 누르면 비어 있는 첫 칸으로 간다', () => {
+    const loaded = loadedFixture();
+    loaded.rules?.basePriceRules.pop();
+    mount(loaded);
+    fireEvent.click(screen.getByRole('button', { name: /^판매가/ }));
+
+    expect(document.activeElement).toBe(screen.getByLabelText('값2 판매가'));
+  });
+
+  it('가격 규칙이 있으면 저장한 뒤 가격 규칙 화면으로 간다', async () => {
+    const loaded = loadedFixture();
+    loaded.rules?.basePriceRules.forEach((rule) => {
+      rule.operationType = 'scale';
+    });
+    mount(loaded);
+    fireEvent.click(screen.getByLabelText('값1 가격 규칙에서 고치기'));
+
+    await waitFor(() =>
+      expect(mockPush).toHaveBeenCalledWith('/mall/pricing/m-1?versionId=ver-1')
+    );
+    expect(mockFlush).toHaveBeenCalledTimes(1);
   });
 });

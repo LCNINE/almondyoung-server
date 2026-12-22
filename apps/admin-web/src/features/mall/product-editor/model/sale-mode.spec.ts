@@ -1,6 +1,11 @@
 import type { StockPolicyDto } from '@/lib/types/dto/matching';
 import type { EditorRow, SaleMode } from './editor-row';
-import { readSaleDate, readSaleMode, toMatchingPolicy } from './sale-mode';
+import {
+  changeSaleMode,
+  readSaleDate,
+  readSaleMode,
+  toMatchingPolicy,
+} from './sale-mode';
 
 function row(patch: Partial<EditorRow> = {}): EditorRow {
   return {
@@ -163,5 +168,39 @@ describe('toMatchingPolicy', () => {
     expect(toMatchingPolicy(row({ discontinuing: true }), policy())).toEqual(
       policy({ discontinuing: true })
     );
+  });
+});
+
+describe('changeSaleMode', () => {
+  const original = policy({
+    comingSoonDate: '2027-01-01',
+    restockDate: '2027-02-01',
+  });
+
+  it('출시 예정으로 바꾸면 원래 출시일을 쓰고 재입고 예정일을 옮기지 않는다', () => {
+    const before = row({ date: '2027-03-03' });
+
+    expect(changeSaleMode(before, 'comingSoon', original).date).toBe(
+      '2027-01-01'
+    );
+    expect(changeSaleMode(before, 'comingSoon', policy()).date).toBeNull();
+    expect(changeSaleMode(before, 'comingSoon', undefined).date).toBeNull();
+  });
+
+  it('출시 예정에서 벗어나면 원래 재입고 예정일을 쓰고 출시일을 옮기지 않는다', () => {
+    const before = row({ saleMode: 'comingSoon', date: '2027-03-03' });
+
+    expect(changeSaleMode(before, 'stock', original).date).toBe('2027-02-01');
+    expect(changeSaleMode(before, 'soldOut', policy()).date).toBeNull();
+  });
+
+  it('날짜의 뜻이 그대로면 쓴 날짜를 지킨다', () => {
+    const before = row({ date: '2027-03-03' });
+
+    expect(changeSaleMode(before, 'soldOut', original)).toEqual({
+      ...before,
+      saleMode: 'soldOut',
+    });
+    expect(changeSaleMode(before, 'stock', original)).toBe(before);
   });
 });

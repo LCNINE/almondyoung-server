@@ -1,0 +1,387 @@
+'use client';
+
+import {
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Ref,
+} from 'react';
+import { toast } from 'sonner';
+import { PermissionReadOnlyContext } from '@/components/auth/permission-read-only-context';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
+import {
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
+import { cn } from '@/lib/utils/ui';
+import type { ProductOptionGroupFormRow } from '../../products-detail/components/options/product-options-model';
+import type { EditorRow } from '../model/editor-row';
+import {
+  readPastedPrices,
+  type PriceChange,
+  type PriceField,
+} from '../model/money';
+import {
+  fillRows,
+  pastePrices,
+  revertRows,
+  type FillValues,
+  type Policies,
+} from '../model/row-edits';
+import {
+  countFilters,
+  findHiddenKeys,
+  isPriceEmpty,
+  isStockEmpty,
+  readPhotoIds,
+  type RowFilter,
+} from '../model/row-filter';
+import { changeSaleMode } from '../model/sale-mode';
+import type { PriceAccess, StockAccess } from '../model/table-access';
+import { BulkFillBar } from './bulk-fill-bar';
+import { RequiredMark } from './editor-card';
+import { OptionRow, cellId, type RowActions } from './option-row';
+
+const FILTER_ABOVE = 10;
+
+const FILTER_LABELS: Record<RowFilter, string> = {
+  all: '전체',
+  price: '판매가 없음',
+  stock: '재고 연결 안 됨',
+  photo: '사진 없음',
+};
+
+const NOTHING: ReadonlySet<string> = new Set();
+
+type EmptyField = 'price' | 'stock';
+
+export type OptionTableHandle = {
+  focusEmpty: (field: EmptyField) => boolean;
+};
+
+type Props = {
+  ref?: Ref<OptionTableHandle>;
+  groups: ProductOptionGroupFormRow[];
+  rows: EditorRow[];
+  policies: Policies;
+  priceAccess: PriceAccess;
+  stockAccess: StockAccess;
+  countsStock: boolean;
+  readOnly: boolean;
+  onChange: (change: (rows: EditorRow[]) => EditorRow[]) => void;
+  onOpenPricing: () => void;
+};
+
+export function OptionTable({
+  ref,
+  groups,
+  rows,
+  policies,
+  priceAccess,
+  stockAccess,
+  countsStock,
+  readOnly,
+  onChange,
+  onOpenPricing,
+}: Props) {
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<RowFilter>('all');
+  const [hiddenKeys, setHiddenKeys] = useState(NOTHING);
+  const [selection, setSelection] = useState(NOTHING);
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  const [focusTarget, setFocusTarget] = useState<{ id: string } | null>(null);
+  const photoIds = useMemo(() => readPhotoIds(rows, groups), [rows, groups]);
+  const canFilter = rows.length > FILTER_ABOVE;
+  const visible = canFilter
+    ? rows.filter((row) => !hiddenKeys.has(row.key))
+    : rows;
+  const selected = rows.filter((row) => selection.has(row.key));
+  const hiddenCount = selected.filter((row) => !visible.includes(row)).length;
+  const isAllSelected =
+    visible.length > 0 && visible.every((row) => selection.has(row.key));
+  const counts = countFilters(rows, photoIds);
+  const filters: RowFilter[] = [
+    'all',
+    ...(priceAccess === 'edit' || priceAccess === 'read'
+      ? (['price'] as const)
+      : []),
+    ...(countsStock && stockAccess !== 'unknown' ? (['stock'] as const) : []),
+    'photo',
+  ];
+  const latest = useRef({ visible, policies, onOpenPricing });
+
+  useLayoutEffect(() => {
+    latest.current = { visible, policies, onOpenPricing };
+  });
+
+  useEffect(() => {
+    const cell = focusTarget && document.getElementById(focusTarget.id);
+
+    if (cell) {
+      cell.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      cell.focus({ preventScroll: true });
+    }
+  }, [focusTarget]);
+
+  function show(nextQuery: string, nextFilter: RowFilter) {
+    setQuery(nextQuery);
+    setFilter(nextFilter);
+    setHiddenKeys(findHiddenKeys(rows, photoIds, nextQuery, nextFilter));
+  }
+
+  useImperativeHandle(ref, () => ({
+    focusEmpty: (field) => {
+      const canFocus = field === 'price' ? priceAccess === 'edit' : countsStock;
+      const isEmpty = field === 'price' ? isPriceEmpty : isStockEmpty;
+      const target = rows.find(isEmpty) ?? rows[0];
+
+      if (!canFocus || !target) {
+        return false;
+      }
+
+      if (!visible.includes(target)) {
+        show('', 'all');
+      }
+
+      setFocusTarget({ id: cellId(field, target.key) });
+
+      return true;
+    },
+  }));
+
+  const { actions, editWithUndo } = useMemo(() => {
+    function editWithUndo(
+      message: string,
+      change: (rows: EditorRow[]) => EditorRow[]
+    ) {
+      let before: EditorRow[] = [];
+      let after: EditorRow[] = [];
+
+      onChange((current) => {
+        before = current;
+        after = change(current);
+
+        return after;
+      });
+      toast(message, {
+        action: {
+          label: '되돌리기',
+          onClick: () =>
+            onChange((current) => revertRows(current, before, after)),
+        },
+      });
+    }
+
+    function editRow(key: string, change: (row: EditorRow) => EditorRow) {
+      onChange((current) =>
+        current.map((row) => (row.key === key ? change(row) : row))
+      );
+    }
+
+    function pasteFrom(key: string, field: PriceField, text: string): boolean {
+      const pasted = readPastedPrices(text, field);
+
+      if (!pasted.ok) {
+        toast.error(pasted.reason);
+
+        return false;
+      }
+
+      const shown = latest.current.visible;
+      const start = shown.findIndex((row) => row.key === key);
+      const targets = shown.slice(start, start + pasted.lines.length);
+      const changes = new Map<string, PriceChange>(
+        targets.map((row, index) => [row.key, pasted.lines[index]])
+      );
+      const extra = pasted.lines.length - targets.length;
+
+      editWithUndo(
+        `가격 ${targets.length}줄을 채웠어요.${extra > 0 ? ` 옵션보다 많은 ${extra}줄은 넣지 않았어요.` : ''}`,
+        (current) => pastePrices(current, changes)
+      );
+
+      return true;
+    }
+
+    const actions: RowActions = {
+      edit: (key, change) => editRow(key, (row) => ({ ...row, ...change })),
+      changeSaleMode: (key, saleMode) =>
+        editRow(key, (row) =>
+          changeSaleMode(row, saleMode, latest.current.policies.get(key))
+        ),
+      paste: pasteFrom,
+      focusBelow: (key, field) => {
+        const shown = latest.current.visible;
+        const next = shown[shown.findIndex((row) => row.key === key) + 1];
+
+        if (next) {
+          document.getElementById(cellId(field, next.key))?.focus();
+        }
+      },
+      select: (key, isSelected) =>
+        setSelection((current) => {
+          const next = new Set(current);
+
+          if (isSelected) {
+            next.add(key);
+          } else {
+            next.delete(key);
+          }
+
+          return next;
+        }),
+      toggle: (key) => setOpenKey((current) => (current === key ? null : key)),
+      openPricing: () => latest.current.onOpenPricing(),
+    };
+
+    return { actions, editWithUndo };
+  }, [onChange]);
+
+  function selectVisible(isSelected: boolean) {
+    setSelection((current) => {
+      const next = new Set(current);
+
+      for (const { key } of visible) {
+        if (isSelected) {
+          next.add(key);
+        } else {
+          next.delete(key);
+        }
+      }
+
+      return next;
+    });
+  }
+
+  const targets = selected.length > 0 ? selected : visible;
+
+  function fill(values: FillValues) {
+    const keys = new Set(targets.map((row) => row.key));
+
+    editWithUndo(`옵션 ${keys.size}개에 넣었어요.`, (current) =>
+      fillRows(current, keys, values, policies)
+    );
+    setSelection(NOTHING);
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      {canFilter && (
+        <div className="flex flex-wrap gap-2.5">
+          <PermissionReadOnlyContext.Provider value={null}>
+            <Input
+              value={query}
+              placeholder="옵션 이름으로 찾기"
+              aria-label="옵션 이름으로 찾기"
+              autoComplete="off"
+              className="h-10 min-w-0 flex-[1_1_220px]"
+              onChange={(event) => show(event.target.value, filter)}
+            />
+          </PermissionReadOnlyContext.Provider>
+          <div className="flex overflow-x-auto rounded-md border">
+            {filters.map((key) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={filter === key}
+                className={cn(
+                  'h-[38px] shrink-0 cursor-pointer border-l px-3.5 text-sm first:border-l-0',
+                  filter === key
+                    ? 'bg-gray-700 font-semibold text-white'
+                    : 'bg-white hover:bg-gray-50'
+                )}
+                onClick={() => show(query, key)}
+              >
+                {FILTER_LABELS[key]} {counts[key]}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {!readOnly && (
+        <BulkFillBar
+          selectedCount={selected.length}
+          hiddenCount={hiddenCount}
+          targetCount={targets.length}
+          filtered={visible.length < rows.length}
+          priceAccess={priceAccess}
+          stockAccess={stockAccess}
+          onFill={fill}
+          onClear={() => setSelection(NOTHING)}
+        />
+      )}
+
+      <div
+        className={cn(
+          'overflow-x-auto rounded-md border',
+          canFilter && 'max-h-[540px] overflow-y-auto'
+        )}
+      >
+        <table className="w-full min-w-[830px] text-sm">
+          <TableHeader className="sticky top-0 z-10 bg-gray-100">
+            <TableRow className="hover:bg-gray-100">
+              <TableHead className="w-9">
+                <Checkbox
+                  aria-label="전체 선택"
+                  className="data-[state=checked]:border-[#1c84c6] data-[state=checked]:bg-[#1c84c6]"
+                  checked={isAllSelected}
+                  onCheckedChange={(next) => selectVisible(next === true)}
+                />
+              </TableHead>
+              <TableHead className="w-[21%]">옵션</TableHead>
+              <TableHead className="w-28">
+                판매가
+                <RequiredMark />
+              </TableHead>
+              <TableHead className="w-28">멤버십가</TableHead>
+              <TableHead>연결된 재고</TableHead>
+              <TableHead className="w-[186px]">판매 방식</TableHead>
+              <TableHead className="w-20" />
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {visible.length === 0 && (
+              <TableRow>
+                <TableCell
+                  colSpan={7}
+                  className="py-6 text-center text-gray-500"
+                >
+                  맞는 옵션이 없어요.
+                </TableCell>
+              </TableRow>
+            )}
+            {visible.map((row) => (
+              <OptionRow
+                key={row.key}
+                row={row}
+                photoId={photoIds.get(row.key) ?? null}
+                selected={selection.has(row.key)}
+                open={openKey === row.key}
+                priceAccess={priceAccess}
+                stockAccess={stockAccess}
+                countsStock={countsStock}
+                readOnly={readOnly}
+                actions={actions}
+              />
+            ))}
+          </TableBody>
+        </table>
+      </div>
+
+      {priceAccess === 'edit' && (
+        <p className="text-sm text-gray-500">
+          Enter를 누르면 아래 칸으로 가요. 엑셀에서 복사한 가격을 붙여넣으면
+          아래로 채워져요.
+        </p>
+      )}
+    </div>
+  );
+}

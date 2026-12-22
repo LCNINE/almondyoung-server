@@ -35,20 +35,11 @@ import { cn } from '@/lib/utils/ui';
 import { resolvePublicFileUrl } from '@/lib/utils/file-url';
 import type { ReportWork } from '../../use-report-work';
 import { PRODUCT_ADDITIONAL_IMAGE_LIMIT } from '../../products-detail/components/images/product-images-model';
+import { containsPoint } from '../lib/drag-motion';
 
 export const PHOTO_LIMIT = PRODUCT_ADDITIONAL_IMAGE_LIMIT + 1;
 
 const stayOnLine: Modifier = ({ transform }) => ({ ...transform, y: 0 });
-
-function contains(box: DOMRect | undefined, point: { x: number; y: number }) {
-  return (
-    box !== undefined &&
-    point.x >= box.left &&
-    point.x <= box.right &&
-    point.y >= box.top &&
-    point.y <= box.bottom
-  );
-}
 
 type Props = {
   id: string;
@@ -246,7 +237,7 @@ export function ProductPhotos({
     const inside =
       point &&
       [stripRef, listRef].every((ref) =>
-        contains(ref.current?.getBoundingClientRect(), point)
+        containsPoint(ref.current?.getBoundingClientRect(), point)
       );
 
     return inside ? closestCenter(args) : [];

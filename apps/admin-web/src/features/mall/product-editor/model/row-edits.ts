@@ -1,0 +1,95 @@
+import type { StockPolicyDto } from '@/lib/types/dto/matching';
+import type { LoadedEditor } from '../lib/save-plan';
+import type { EditorRow, SaleMode } from './editor-row';
+import type { PriceChange } from './money';
+import { changeSaleMode } from './sale-mode';
+
+export type FillValues = PriceChange & { saleMode?: SaleMode };
+
+export type Policies = ReadonlyMap<string, StockPolicyDto>;
+
+export function readPolicies(
+  rows: EditorRow[],
+  matchings: LoadedEditor['matchings']
+): Policies {
+  const policyByVariantId = new Map(
+    matchings?.map((item) => [item.variantId, item.stockPolicy])
+  );
+
+  return new Map(
+    rows.flatMap((row): [string, StockPolicyDto][] => {
+      const policy = row.variantId && policyByVariantId.get(row.variantId);
+
+      return policy ? [[row.key, policy]] : [];
+    })
+  );
+}
+
+export function fillRows(
+  rows: EditorRow[],
+  keys: ReadonlySet<string>,
+  { saleMode, ...prices }: FillValues,
+  policies: Policies
+): EditorRow[] {
+  return rows.map((row) => {
+    if (!keys.has(row.key)) {
+      return row;
+    }
+
+    const priced = { ...row, ...prices };
+
+    return saleMode
+      ? changeSaleMode(priced, saleMode, policies.get(row.key))
+      : priced;
+  });
+}
+
+export function pastePrices(
+  rows: EditorRow[],
+  changes: ReadonlyMap<string, PriceChange>
+): EditorRow[] {
+  return rows.map((row) => {
+    const change = changes.get(row.key);
+
+    return change ? { ...row, ...change } : row;
+  });
+}
+
+function revertRow(
+  row: EditorRow,
+  old: EditorRow,
+  edited: EditorRow
+): EditorRow {
+  const next = { ...row };
+
+  if (row.price === edited.price) {
+    next.price = old.price;
+  }
+
+  if (row.membershipPrice === edited.membershipPrice) {
+    next.membershipPrice = old.membershipPrice;
+  }
+
+  if (old.saleMode !== edited.saleMode && row.saleMode === edited.saleMode) {
+    next.saleMode = old.saleMode;
+    next.date = old.date;
+  }
+
+  return next;
+}
+
+export function revertRows(
+  rows: EditorRow[],
+  before: EditorRow[],
+  after: EditorRow[]
+): EditorRow[] {
+  const beforeByKey = new Map(before.map((row) => [row.key, row]));
+  const afterByKey = new Map(after.map((row) => [row.key, row]));
+
+  return rows.map((row) => {
+    const old = beforeByKey.get(row.key);
+    const edited = afterByKey.get(row.key);
+
+    return old && edited && old !== edited ? revertRow(row, old, edited) : row;
+  });
+}

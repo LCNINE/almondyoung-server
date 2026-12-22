@@ -26,6 +26,27 @@ export function readSaleDate(policy: StockPolicyDto): string | null {
   return date ?? null;
 }
 
+export function changeSaleMode(
+  row: EditorRow,
+  saleMode: SaleMode,
+  original: StockPolicyDto | undefined
+): EditorRow {
+  if (row.saleMode === saleMode) {
+    return row;
+  }
+
+  const wasComingSoon = row.saleMode === 'comingSoon';
+  const isComingSoon = saleMode === 'comingSoon';
+
+  if (wasComingSoon === isComingSoon) {
+    return { ...row, saleMode };
+  }
+
+  const date = isComingSoon ? original?.comingSoonDate : original?.restockDate;
+
+  return { ...row, saleMode, date: date ?? null };
+}
+
 function toSellableFlags(
   saleMode: SaleMode,
   original: StockPolicyDto
