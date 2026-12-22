@@ -1,6 +1,7 @@
 /** @jest-environment jsdom */
 
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -52,10 +53,14 @@ function Harness({ initial }: { initial: CategoryChoice }) {
       value={value}
       names={new Map()}
       readOnly={false}
-      onChange={(next) => {
-        changes.push(next);
-        setValue(next);
-      }}
+      onChange={(change) =>
+        setValue((current) => {
+          const next = change(current);
+          changes.push(next);
+
+          return next;
+        })
+      }
     />
   );
 }
@@ -119,6 +124,30 @@ describe('CategoryPicker', () => {
     );
     expect(mockCreate).toHaveBeenCalledWith({ name: '왁싱', parentId: null });
     expect(screen.getByText('왁싱')).toBeTruthy();
+  });
+
+  it('만드는 동안 고른 것과 뺀 것을 되돌리지 않는다', async () => {
+    let finish: (created: { id: string }) => void = () => undefined;
+    mockCreate.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+    );
+    open({ ids: ['gel', 'lash'], primaryId: 'gel' });
+    search('왁싱');
+    fireEvent.click(screen.getByText("'왁싱' 새로 만들기"));
+    fireEvent.click(screen.getByText('만들고 고르기'));
+    fireEvent.click(screen.getByLabelText('네일 / 젤 빼기'));
+
+    await act(async () => {
+      finish({ id: 'new' });
+      await Promise.resolve();
+    });
+
+    expect(changes.at(-1)).toEqual({
+      ids: ['lash', 'new'],
+      primaryId: 'lash',
+    });
   });
 
   it('같은 자리에 있는 이름이면 만들지 않고 고른다', async () => {

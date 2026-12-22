@@ -102,14 +102,24 @@ export function toVersionDetail(version: MasterVersionDetailDto) {
   };
 }
 
+export function readPhotos(version: MasterVersionDetailDto): string[] {
+  const { representativeFileId, additionalImageFileIds } =
+    toProductImageFormValues(toVersionDetail(version));
+  const photos = representativeFileId
+    ? [representativeFileId, ...additionalImageFileIds]
+    : additionalImageFileIds;
+
+  return [...new Set(photos)];
+}
+
 export function toEditorBasics(version: MasterVersionDetailDto): EditorBasics {
   const detail = toVersionDetail(version);
-  const { representativeFileId, additionalImageFileIds } =
-    toProductImageFormValues(detail);
+  const [thumbnailFileId = null, ...additionalImageFileIds] =
+    readPhotos(version);
 
   return {
     ...toBasicInformationUpdateDto(toBasicInformationFormValues(detail)),
-    thumbnailFileId: representativeFileId,
+    thumbnailFileId,
     additionalImageFileIds,
     description: version.description,
     descriptionHtml: version.descriptionHtml,
@@ -402,6 +412,11 @@ function planBasics(form: EditorForm, saved: SavedState): EditorBasics {
   ) {
     changed.categoryIds = form.basics.categoryIds;
     changed.primaryCategoryId = form.basics.primaryCategoryId;
+  }
+
+  if (changed.thumbnailFileId !== undefined || changed.additionalImageFileIds) {
+    changed.thumbnailFileId = form.basics.thumbnailFileId;
+    changed.additionalImageFileIds = form.basics.additionalImageFileIds;
   }
 
   return changed;

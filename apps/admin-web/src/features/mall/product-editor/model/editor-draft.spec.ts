@@ -1,4 +1,8 @@
-import { toEditorBasics } from '../lib/save-plan';
+import {
+  createSavedState,
+  planVersion,
+  toEditorBasics,
+} from '../lib/save-plan';
 import { loadedFixture, versionFixture } from '../lib/version.fixture';
 import { toEditorDraft, toEditorForm } from './editor-draft';
 
@@ -8,6 +12,31 @@ describe('toEditorDraft', () => {
     const form = toEditorForm(toEditorDraft(loaded));
 
     expect(form.basics).toEqual(toEditorBasics(loaded.version));
+  });
+
+  it.each([
+    ['대표가 없는', ['a', 'b'], -1],
+    ['같은 사진이 두 번 있는', ['a', 'b', 'a', 'b'], 0],
+  ])('%s 상품은 다른 칸을 고쳐도 사진을 보내지 않는다', (_, ids, primary) => {
+    const version = versionFixture({
+      images: ids.map((fileId, index) => ({
+        id: `image-${index}`,
+        fileId,
+        isPrimary: index === primary,
+        sortOrder: index,
+      })),
+    });
+    const loaded = loadedFixture({ version });
+    const draft = toEditorDraft(loaded);
+    const saved = createSavedState(loaded);
+    const info = { ...draft.info, name: '새 이름' };
+
+    expect(planVersion(toEditorForm({ ...draft, info }), saved)).toEqual({
+      name: '새 이름',
+    });
+    expect(
+      planVersion(toEditorForm({ ...draft, photos: ['a'] }), saved)
+    ).toEqual({ thumbnailFileId: 'a', additionalImageFileIds: [] });
   });
 
   it('품목마다 가격과 재고 연결을 옮긴다', () => {

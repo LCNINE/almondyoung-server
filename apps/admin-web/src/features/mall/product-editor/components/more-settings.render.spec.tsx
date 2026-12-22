@@ -1,0 +1,293 @@
+/** @jest-environment jsdom */
+
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
+import { useState } from 'react';
+import { toast } from 'sonner';
+import { products } from '@/lib/api/domains';
+import type { ProductAddonView } from '@/lib/types/dto/products';
+import type { WorkState } from '../../use-report-work';
+import { toEditorDraft } from '../model/editor-draft';
+import { loadedFixture, versionFixture } from '../lib/version.fixture';
+import { MoreSettings } from './more-settings';
+
+const mockVersion = versionFixture();
+
+jest.mock('sonner', () => ({
+  toast: { success: jest.fn(), error: jest.fn() },
+}));
+jest.mock('@/hooks/use-permission', () => ({
+  useCanRun: () => ({ status: 'ready', allowed: true }),
+  usePermissionCheck: () => ({ canRun: () => true }),
+}));
+jest.mock('@/lib/api/domains', () => ({
+  products: {
+    versions: { getAddons: jest.fn(), saveAddons: jest.fn() },
+    pricing: {
+      versions: {
+        getQuantityDiscount: jest.fn(),
+        saveQuantityDiscount: jest.fn(),
+      },
+    },
+  },
+}));
+jest.mock('@/lib/services/products/use-product-detail', () => ({
+  useProductDetailSuspense: () => ({
+    data: { source: 'version', status: 'draft', versionId: 'ver-1' },
+  }),
+}));
+jest.mock('@/lib/services/products/queries', () => ({
+  ...jest.requireActual<object>('@/lib/services/products/queries'),
+  useVersionDetail: () => ({ data: mockVersion }),
+  useActiveVersion: () => ({}),
+  useAddonRecommendations: () => ({}),
+}));
+jest.mock('../../pricing-detail/use-variant-price-sets', () => ({
+  useVariantPriceSets: () =>
+    mockVersion.variants.map(() => ({
+      data: { basePrice: 1000, membershipPrice: 900 },
+    })),
+}));
+jest.mock('@/features/order/input/add-window/product-picker', () => ({
+  ProductPicker: () => null,
+}));
+jest.mock('@/components/table/table-cells/product-thumbnail-cell', () => ({
+  ProductThumbnailCell: () => null,
+}));
+
+const ADDON: ProductAddonView = {
+  masterId: 'm-2',
+  variantId: 'addon-1',
+  label: null,
+  sortOrder: 0,
+  productName: '붓',
+  optionText: '',
+  price: 100,
+  sellableQuantity: 1,
+  thumbnail: null,
+  isAddonOnly: true,
+};
+
+const getDiscount = jest.mocked(products.pricing.versions.getQuantityDiscount);
+const saveDiscount = jest.mocked(
+  products.pricing.versions.saveQuantityDiscount
+);
+const getAddons = jest.mocked(products.versions.getAddons);
+const saveAddons = jest.mocked(products.versions.saveAddons);
+const work: Record<'discount' | 'addons', WorkState> = {
+  discount: 'settled',
+  addons: 'settled',
+};
+const reporters = {
+  discount: (next: WorkState) => {
+    work.discount = next;
+  },
+  addons: (next: WorkState) => {
+    work.addons = next;
+  },
+};
+
+function defer<T>() {
+  let resolve: (value: T) => void = () => undefined;
+  let reject: (error: Error) => void = () => undefined;
+  const promise = new Promise<T>((onResolve, onReject) => {
+    resolve = onResolve;
+    reject = onReject;
+  });
+
+  return { promise, resolve, reject };
+}
+
+function Harness() {
+  const [info, setInfo] = useState(toEditorDraft(loadedFixture()).info);
+
+  return (
+    <MoreSettings
+      masterId="m-1"
+      versionId="ver-1"
+      info={info}
+      reporters={reporters}
+      onChange={(change) => setInfo((current) => ({ ...current, ...change }))}
+    />
+  );
+}
+
+function openFold(title: string) {
+  const fold = screen.getByText(title).closest('details');
+
+  if (!fold) {
+    throw new Error(`${title} is missing`);
+  }
+
+  fold.open = true;
+  fireEvent(fold, new Event('toggle'));
+}
+
+beforeAll(() => {
+  global.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+});
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  work.discount = 'settled';
+  work.addons = 'settled';
+  getDiscount.mockResolvedValue({
+    id: 'qd-1',
+    enabled: true,
+    startsOn: null,
+    endsOn: null,
+    tiers: [{ minQuantity: 3, regularRateBp: 500, membershipRateBp: 500 }],
+  });
+  getAddons.mockResolvedValue([ADDON]);
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <Harness />
+    </QueryClientProvider>
+  );
+  openFold('더 설정하기');
+});
+
+afterEach(cleanup);
+
+describe('수량 할인', () => {
+  async function edit() {
+    openFold('수량 할인');
+    fireEvent.change(await screen.findByLabelText('1구간 최소 수량'), {
+      target: { value: '4' },
+    });
+  }
+
+  it('고친 것, 저장 중, 저장 끝을 차례로 알린다', async () => {
+    const save = defer<Awaited<ReturnType<typeof saveDiscount>>>();
+    const refreshed = defer<Awaited<ReturnType<typeof getDiscount>>>();
+    saveDiscount.mockReturnValue(save.promise);
+    await edit();
+
+    expect(work.discount).toBe('unsaved');
+
+    fireEvent.click(screen.getByText('저장'));
+
+    await waitFor(() => expect(work.discount).toBe('saving'));
+    expect(screen.getByLabelText('1구간 최소 수량').matches(':disabled')).toBe(
+      true
+    );
+
+    getDiscount.mockReturnValue(refreshed.promise);
+    const saved = {
+      id: 'qd-1',
+      enabled: true,
+      startsOn: null,
+      endsOn: null,
+      tiers: [{ minQuantity: 4, regularRateBp: 500, membershipRateBp: 500 }],
+    };
+    await act(async () => {
+      save.resolve(saved);
+      await Promise.resolve();
+    });
+
+    expect(work.discount).toBe('saving');
+
+    await act(async () => {
+      refreshed.resolve(saved);
+      await Promise.resolve();
+    });
+
+    await waitFor(() => expect(work.discount).toBe('settled'));
+    expect(toast.success).toHaveBeenCalledWith(
+      '수량 할인을 저장했어요. 판매를 시작하면 쇼핑몰에 반영돼요.'
+    );
+  });
+
+  it('저장하지 못하면 실패로 남는다', async () => {
+    saveDiscount.mockRejectedValue(new Error('저장 실패'));
+    await edit();
+    fireEvent.click(screen.getByText('저장'));
+
+    await waitFor(() => expect(work.discount).toBe('failed'));
+
+    fireEvent.change(screen.getByLabelText('1구간 최소 수량'), {
+      target: { value: '3' },
+    });
+
+    expect(work.discount).toBe('settled');
+  });
+});
+
+describe('추가 상품', () => {
+  async function edit() {
+    openFold('추가 상품');
+    fireEvent.change(await screen.findByLabelText('붓 표시명'), {
+      target: { value: '작은 붓' },
+    });
+  }
+
+  it('고친 것, 저장 중, 저장 끝을 차례로 알린다', async () => {
+    const save = defer<ProductAddonView[]>();
+    saveAddons.mockReturnValue(save.promise);
+    await edit();
+
+    expect(work.addons).toBe('unsaved');
+
+    fireEvent.click(screen.getByText('저장'));
+
+    await waitFor(() => expect(work.addons).toBe('saving'));
+
+    await act(async () => {
+      save.resolve([{ ...ADDON, label: '작은 붓' }]);
+      await Promise.resolve();
+    });
+
+    await waitFor(() => expect(work.addons).toBe('settled'));
+  });
+
+  it('저장하지 못하면 실패로 남는다', async () => {
+    saveAddons.mockRejectedValue(new Error('저장 실패'));
+    await edit();
+    fireEvent.click(screen.getByText('저장'));
+
+    await waitFor(() => expect(work.addons).toBe('failed'));
+  });
+});
+
+describe('공급가', () => {
+  function paste(value: string) {
+    fireEvent.change(screen.getByLabelText('공급가'), { target: { value } });
+  }
+
+  it('쉼표가 있는 금액은 그대로 받는다', () => {
+    paste('12,500');
+
+    expect(screen.getByDisplayValue('12,500')).toBeTruthy();
+  });
+
+  it.each(['12.50', '-100', '1e3', '만원', ','])(
+    '%s 는 다른 금액으로 바꾸지 않고 받지 않는다',
+    (value) => {
+      paste('700');
+      paste(value);
+
+      expect(screen.getByLabelText('공급가')).toHaveProperty('value', '700');
+      expect(screen.getByText('0 이상의 숫자만 넣어 주세요.')).toBeTruthy();
+
+      paste('');
+
+      expect(screen.getByLabelText('공급가')).toHaveProperty('value', '');
+      expect(screen.queryByText('0 이상의 숫자만 넣어 주세요.')).toBeNull();
+    }
+  );
+});

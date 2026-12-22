@@ -1,0 +1,47 @@
+'use client';
+
+import { useCallback, useMemo, useRef, useState } from 'react';
+import type { ReportWork, WorkState } from '../../use-report-work';
+
+export type WorkKey = 'photos' | 'description' | 'discount' | 'addons';
+
+export type UnsettledWork = { key: WorkKey; work: WorkState };
+
+const KEYS: WorkKey[] = ['photos', 'description', 'discount', 'addons'];
+
+const SETTLED: Record<WorkKey, WorkState> = {
+  photos: 'settled',
+  description: 'settled',
+  discount: 'settled',
+  addons: 'settled',
+};
+
+function listUnsettled(works: Record<WorkKey, WorkState>): UnsettledWork[] {
+  return KEYS.map((key) => ({ key, work: works[key] })).filter(
+    ({ work }) => work !== 'settled'
+  );
+}
+
+export function useUnsavedWork() {
+  const latest = useRef(SETTLED);
+  const [works, setWorks] = useState(SETTLED);
+
+  const reporters = useMemo((): Record<WorkKey, ReportWork> => {
+    const reporterOf =
+      (key: WorkKey): ReportWork =>
+      (work) => {
+        latest.current = { ...latest.current, [key]: work };
+        setWorks(latest.current);
+      };
+
+    return {
+      photos: reporterOf('photos'),
+      description: reporterOf('description'),
+      discount: reporterOf('discount'),
+      addons: reporterOf('addons'),
+    };
+  }, []);
+  const getUnsettled = useCallback(() => listUnsettled(latest.current), []);
+
+  return { unsettled: listUnsettled(works), getUnsettled, reporters };
+}

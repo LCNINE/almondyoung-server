@@ -22,6 +22,7 @@ import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { cn } from '@/lib/utils/ui';
 import { usePermissions } from '@/hooks/use-permission';
 import { filterMenuItems } from '@/lib/auth/screen-access';
+import { guardedNavigate, navigateTo } from '@/lib/navigation-guard';
 import { mainMenus, type MainMenu, type MenuItem } from '@/lib/utils/menu';
 import { MenuItemBadges } from './menu-item-badges';
 import { MenuItemTitle } from './menu-item-title';
@@ -196,8 +197,10 @@ export function MobileNav({
       : [];
 
   const handleNavigate = (path: string, menuId: string) => {
-    onMenuChange(menuId);
-    router.push(path);
+    guardedNavigate(() => {
+      onMenuChange(menuId);
+      navigateTo(router, path);
+    });
     setOpen(false);
   };
 

@@ -8,8 +8,10 @@ import { QuantityDiscountSection } from '../../pricing-detail/components/quantit
 import { ProductDetailAddons } from '../../products-detail/components/addons';
 import {
   PRODUCT_INFO_FIELDS,
+  parseMoney,
   type BasicInformationFormValues,
 } from '../../products-detail/components/general/basic-information-model';
+import type { ReportWork } from '../../use-report-work';
 import { CheckField } from './check-field';
 
 type Flag =
@@ -31,14 +33,20 @@ type Props = {
   masterId: string;
   versionId: string;
   info: BasicInformationFormValues;
+  reporters: Record<'discount' | 'addons', ReportWork>;
   onChange: (change: Partial<BasicInformationFormValues>) => void;
 };
 
+export const DISCOUNT_ID = 'editor-discount';
+export const ADDONS_ID = 'editor-addons';
+
 function Fold({
+  id,
   title,
   hint,
   children,
 }: {
+  id?: string;
   title: string;
   hint?: string;
   children: ReactNode;
@@ -54,7 +62,7 @@ function Fold({
         }
       }}
     >
-      <summary className="cursor-pointer px-4 py-3 text-sm font-medium">
+      <summary id={id} className="cursor-pointer px-4 py-3 text-sm font-medium">
         {title}
         {hint && (
           <span className="ml-2 text-xs font-normal text-gray-500">{hint}</span>
@@ -65,6 +73,12 @@ function Fold({
       )}
     </details>
   );
+}
+
+function isMoneyInput(value: string): boolean {
+  const text = value.trim();
+
+  return text === '' || (/^\d[\d,]*$/.test(text) && parseMoney(text) !== null);
 }
 
 function PriceField({
@@ -78,6 +92,18 @@ function PriceField({
   value: string;
   onChange: (value: string) => void;
 }) {
+  const [refused, setRefused] = useState(false);
+
+  function handleChange(next: string) {
+    const accepted = isMoneyInput(next);
+
+    setRefused(!accepted);
+
+    if (accepted) {
+      onChange(next);
+    }
+  }
+
   return (
     <div className="flex flex-col gap-2">
       <Label htmlFor={id}>{label}</Label>
@@ -86,13 +112,24 @@ function PriceField({
         inputMode="numeric"
         placeholder="원"
         value={value}
-        onChange={(event) => onChange(event.target.value.replace(/\D/g, ''))}
+        onChange={(event) => handleChange(event.target.value)}
       />
+      {refused && (
+        <p role="alert" className="text-xs text-destructive">
+          0 이상의 숫자만 넣어 주세요.
+        </p>
+      )}
     </div>
   );
 }
 
-export function MoreSettings({ masterId, versionId, info, onChange }: Props) {
+export function MoreSettings({
+  masterId,
+  versionId,
+  info,
+  reporters,
+  onChange,
+}: Props) {
   return (
     <div className="shadow-card rounded-lg bg-white">
       <Fold
@@ -183,16 +220,21 @@ export function MoreSettings({ masterId, versionId, info, onChange }: Props) {
           </div>
         </Fold>
 
-        <Fold title="수량 할인">
+        <Fold id={DISCOUNT_ID} title="수량 할인">
           <QuantityDiscountSection
             masterId={masterId}
             versionId={versionId}
             readonly={false}
+            onWorkChange={reporters.discount}
           />
         </Fold>
 
-        <Fold title="추가 상품">
-          <ProductDetailAddons masterId={masterId} versionId={versionId} />
+        <Fold id={ADDONS_ID} title="추가 상품">
+          <ProductDetailAddons
+            masterId={masterId}
+            versionId={versionId}
+            onWorkChange={reporters.addons}
+          />
         </Fold>
       </Fold>
     </div>

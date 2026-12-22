@@ -38,9 +38,10 @@ export async function loadEditor(
   masterId: string,
   versionId: string
 ): Promise<LoadedEditor | null> {
-  const versions = await products.versions.listByMaster(masterId);
+  const isEligible = async () =>
+    usesEditorScreen(await products.versions.listByMaster(masterId), versionId);
 
-  if (!usesEditorScreen(versions, versionId)) {
+  if (!(await isEligible())) {
     return null;
   }
 
@@ -48,9 +49,14 @@ export async function loadEditor(
     products.versions.getById(masterId, versionId),
     nullWhenDenied(products.pricing.versions.getRules(versionId)),
   ]);
+
+  if (version.status !== 'draft') {
+    return null;
+  }
+
   const matchings = await nullWhenDenied(
     readMatchings(version.variants.map((variant) => variant.id))
   );
 
-  return { version, rules, matchings };
+  return (await isEligible()) ? { version, rules, matchings } : null;
 }

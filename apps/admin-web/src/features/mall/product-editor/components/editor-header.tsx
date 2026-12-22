@@ -14,6 +14,7 @@ import {
   useDeleteDraftProductVersion,
   usePublishProductVersion,
 } from '@/lib/services/products/mutations';
+import type { HeldInput } from '../lib/save-plan';
 import type { SaveState } from '../lib/save-queue';
 
 type Props = {
@@ -21,6 +22,7 @@ type Props = {
   versionId: string;
   name: string;
   state: SaveState;
+  held: HeldInput[];
   locked: boolean;
   uploading: boolean;
   onRetry: () => void;
@@ -29,7 +31,18 @@ type Props = {
   onStart: () => void;
 };
 
-function SaveStatus({ state, onRetry }: Pick<Props, 'state' | 'onRetry'>) {
+const HELD_REASONS: Record<HeldInput, string> = {
+  name: '상품명이 비어 있어서 아직 저장하지 않았어요.',
+  options: '옵션에 빈칸이 있어서 아직 저장하지 않았어요.',
+  permission: '저장할 권한이 있는지 확인하고 있어요.',
+  unconfirmed: '저장됐는지 확인하지 못했어요.',
+};
+
+function SaveStatus({
+  state,
+  held,
+  onRetry,
+}: Pick<Props, 'state' | 'held' | 'onRetry'>) {
   if (state === 'error') {
     return (
       <span role="alert" className="flex items-center gap-2 text-destructive">
@@ -50,6 +63,10 @@ function SaveStatus({ state, onRetry }: Pick<Props, 'state' | 'onRetry'>) {
     );
   }
 
+  if (held.length > 0) {
+    return <span>{HELD_REASONS[held[0]]}</span>;
+  }
+
   return (
     <span>
       {state === 'saved' ? '방금 저장했어요.' : '바꾼 내용은 저절로 저장돼요.'}
@@ -62,6 +79,7 @@ export function EditorHeader({
   versionId,
   name,
   state,
+  held,
   locked,
   uploading,
   onRetry,
@@ -96,7 +114,7 @@ export function EditorHeader({
           </Tooltip>
         </div>
         <div aria-live="polite" className="mt-0.5 text-sm text-gray-500">
-          <SaveStatus state={state} onRetry={onRetry} />
+          <SaveStatus state={state} held={held} onRetry={onRetry} />
         </div>
       </div>
 

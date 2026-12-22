@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { ChevronDown, ChevronUp, Plus, Save, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -47,6 +47,8 @@ export interface QuantityDiscountPanelProps {
   isSaving: boolean;
   serverViolations: QuantityDiscountViolation[];
   onSave: (dto: UpsertQuantityDiscountDto) => void;
+  description?: string;
+  onEdit?: (dirty: boolean) => void;
 }
 
 const uniq = (list: string[]) => [...new Set(list)];
@@ -60,6 +62,8 @@ export function QuantityDiscountPanel({
   isSaving,
   serverViolations,
   onSave,
+  description = '같은 옵션을 정한 수량 이상 담으면 개당 할인합니다. 한쪽 대상만 할인하려면 다른 쪽 칸을 비워 두세요(0%). 버전을 발행해야 쇼핑몰에 반영됩니다.',
+  onEdit,
 }: QuantityDiscountPanelProps) {
   const [form, setForm] = useState<QuantityDiscountForm>(() => formFromResponse(saved));
   const [showAllOptions, setShowAllOptions] = useState(false);
@@ -81,6 +85,17 @@ export function QuantityDiscountPanel({
     [empty, payload, variants],
   );
   const problems = useMemo(() => overrideProblems(form), [form]);
+  const dirty = useMemo(
+    () =>
+      problems.length > 0 ||
+      JSON.stringify(payload) !== JSON.stringify(formToPayload(formFromResponse(saved))),
+    [problems, payload, saved],
+  );
+
+  useLayoutEffect(() => {
+    onEdit?.(dirty);
+  }, [onEdit, dirty, form]);
+
   const allViolations = editedSinceServerCheck ? violations : [...violations, ...serverViolations];
 
   const cardOf = (combination: string | undefined) =>
@@ -126,8 +141,7 @@ export function QuantityDiscountPanel({
         <div>
           <span className="text-sm font-semibold">수량 할인</span>
           <p className="text-xs text-muted-foreground">
-            같은 옵션을 정한 수량 이상 담으면 개당 할인합니다. 한쪽 대상만 할인하려면 다른 쪽 칸을 비워 두세요(0%).
-            버전을 발행해야 쇼핑몰에 반영됩니다.
+            {description}
           </p>
         </div>
         {editable && (

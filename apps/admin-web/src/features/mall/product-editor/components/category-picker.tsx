@@ -37,7 +37,7 @@ type Props = {
   value: CategoryChoice;
   names: ReadonlyMap<string, string>;
   readOnly: boolean;
-  onChange: (value: CategoryChoice) => void;
+  onChange: (change: (value: CategoryChoice) => CategoryChoice) => void;
 };
 
 function CategoryForm({
@@ -173,26 +173,30 @@ export function CategoryPicker({
     );
   }
 
-  function toggle(categoryId: string) {
+  function toggled(current: CategoryChoice, categoryId: string) {
     const treeIds = categories.map((category) => category.id);
-    const others = [...value.ids, categoryId].filter(
+    const others = [...current.ids, categoryId].filter(
       (candidate) => !treeIds.includes(candidate)
     );
-    const next = toggleCategorySelection(
-      { selectedIds: value.ids, primaryId: value.primaryId },
+    const { selectedIds, primaryId } = toggleCategorySelection(
+      { selectedIds: current.ids, primaryId: current.primaryId },
       categoryId,
       [...treeIds, ...new Set(others)]
     );
 
-    onChange({ ids: next.selectedIds, primaryId: next.primaryId });
+    return { ids: selectedIds, primaryId };
+  }
+
+  function toggle(categoryId: string) {
+    onChange((current) => toggled(current, categoryId));
   }
 
   function pickCreated(categoryId: string, name: string) {
     setCreatedNames((current) => ({ ...current, [categoryId]: name }));
 
-    if (!value.ids.includes(categoryId)) {
-      toggle(categoryId);
-    }
+    onChange((current) =>
+      current.ids.includes(categoryId) ? current : toggled(current, categoryId)
+    );
 
     setCreating(false);
     setQuery('');
@@ -235,7 +239,10 @@ export function CategoryPicker({
                       size="sm"
                       variant="ghost"
                       onClick={() =>
-                        onChange({ ids: value.ids, primaryId: categoryId })
+                        onChange((current) => ({
+                          ...current,
+                          primaryId: categoryId,
+                        }))
                       }
                     >
                       대표로

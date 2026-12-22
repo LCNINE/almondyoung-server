@@ -38,6 +38,7 @@ import {
 } from '@/lib/services/products/queries';
 import { useProductDetailSuspense } from '@/lib/services/products/use-product-detail';
 import type { ProductAddonView } from '@/lib/types/dto/products';
+import { useReportWork, type ReportWork } from '../../../use-report-work';
 import { canEditProductOptions } from '../options/product-options-model';
 import {
   addonEditState,
@@ -170,9 +171,11 @@ function AddonRowView({
 function ProductDetailAddonsContent({
   masterId,
   versionId,
+  onWorkChange,
 }: {
   masterId: string;
   versionId: string;
+  onWorkChange?: ReportWork;
 }) {
   const { data: detail } = useProductDetailSuspense(masterId, versionId);
   const addons = useVersionAddons(masterId, versionId);
@@ -197,6 +200,11 @@ function ProductDetailAddonsContent({
     saving: save.isPending,
     dirty,
   });
+
+  const unsavedWork = save.isError ? 'failed' : 'unsaved';
+  const settledWork = dirty ? unsavedWork : 'settled';
+
+  useReportWork(onWorkChange, save.isPending ? 'saving' : settledWork);
 
   useEffect(() => {
     if (addons.data && !dirty) {
@@ -395,7 +403,11 @@ function ProductDetailAddonsContent({
   );
 }
 
-export function ProductDetailAddons({ masterId, versionId }: Props) {
+export function ProductDetailAddons({
+  masterId,
+  versionId,
+  onWorkChange,
+}: Props & { onWorkChange?: ReportWork }) {
   const active = useActiveVersion(masterId, !versionId);
   const resolvedVersionId = resolveAddonVersionId(versionId, active.data?.id);
 
@@ -418,6 +430,7 @@ export function ProductDetailAddons({ masterId, versionId }: Props) {
             key={`${masterId}:${resolvedVersionId}`}
             masterId={masterId}
             versionId={resolvedVersionId}
+            onWorkChange={onWorkChange}
           />
         </Suspense>
       </CardErrorBoundary>

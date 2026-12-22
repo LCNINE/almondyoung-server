@@ -18,6 +18,7 @@ import { useInViewport } from '@/lib/hooks/use-in-viewport';
 import { usePermissionCheck } from '@/hooks/use-permission';
 import { useUpdateMasterVersion } from '@/lib/services/products/mutations';
 import { useProductDetailSuspense } from '@/lib/services/products/use-product-detail';
+import type { ReportWork } from '../../../use-report-work';
 import { ProductDescriptionFocusEditor } from './product-description-focus-editor';
 import { ProductDescriptionMarkdown } from './product-description-markdown';
 import { shouldShowFloatingCollapse } from './product-description-floating-collapse';
@@ -41,6 +42,7 @@ type DescriptionCardProps = {
   sectionRef: RefObject<HTMLDivElement | null>;
   onSave: (value: string, info: ProductInfoDraft) => void;
   onClearLegacy: () => void;
+  onWorkChange?: ReportWork;
 };
 
 function LegacyHtmlPreview({
@@ -91,6 +93,7 @@ export function ProductDescriptionCard({
   sectionRef,
   onSave,
   onClearLegacy,
+  onWorkChange,
 }: DescriptionCardProps) {
   const contentRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLDivElement>(null);
@@ -215,6 +218,7 @@ export function ProductDescriptionCard({
           productName={name}
           onSave={onSave}
           pending={pending}
+          onWorkChange={onWorkChange}
         />
       ) : null}
     </Collapsible>
@@ -235,7 +239,10 @@ function ProductDetailDescriptionContent({
   const { canRun } = usePermissionCheck();
 
   const handleSave = (value: string, info: ProductInfoDraft) => {
-    if (!data.versionId) return;
+    if (!data.versionId) {
+      return;
+    }
+
     updateVersion.mutate(
       {
         masterId,
@@ -258,7 +265,10 @@ function ProductDetailDescriptionContent({
   };
 
   const handleClearLegacy = () => {
-    if (!data.versionId) return;
+    if (!data.versionId) {
+      return;
+    }
+
     updateVersion.mutate(
       {
         masterId,

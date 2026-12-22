@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { CardErrorBoundary } from '@/components/admin-ui-experimental/common/card-error-boundary';
 import { Button } from '@/components/ui/button';
@@ -10,9 +11,18 @@ import { ProductEditor } from './index';
 
 type Props = { masterId: string; versionId: string };
 
+let openCount = 0;
+
+function nextOpen(): number {
+  openCount += 1;
+
+  return openCount;
+}
+
 function VersionScreen({ masterId, versionId }: Props) {
+  const [open, setOpen] = useState(nextOpen);
   const { data, isPending, isError, isFetching, refetch } = useQuery({
-    queryKey: ['product-editor', masterId, versionId],
+    queryKey: ['product-editor', masterId, versionId, open],
     queryFn: () => loadEditor(masterId, versionId),
     gcTime: 0,
     staleTime: Infinity,
@@ -43,7 +53,11 @@ function VersionScreen({ masterId, versionId }: Props) {
 
   return (
     <CardErrorBoundary>
-      <ProductEditor loaded={data} />
+      <ProductEditor
+        key={open}
+        loaded={data}
+        onReload={() => setOpen(nextOpen())}
+      />
     </CardErrorBoundary>
   );
 }

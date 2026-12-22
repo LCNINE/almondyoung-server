@@ -7,9 +7,12 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import { toast } from 'sonner';
 import { uploadFileToFileService } from '@/lib/api/domains/files/upload.client';
+import { guardedNavigate } from '@/lib/navigation-guard';
+import type { WorkState } from '../../use-report-work';
 import type { EditorForm, HeldInput, LoadedEditor } from '../lib/save-plan';
 import type { SaveState } from '../lib/save-queue';
 import { loadedFixture, versionFixture } from '../lib/version.fixture';
@@ -19,13 +22,24 @@ const mockPush = jest.fn();
 const mockPublish = jest.fn();
 const mockFlush = jest.fn();
 const mockSchedule = jest.fn();
+const mockReport: Partial<
+  Record<
+    'description' | 'discount' | 'addons',
+    ((work: WorkState) => void) | undefined
+  >
+> = {};
+const reload = jest.fn();
 let mockState: SaveState = 'idle';
 let mockHeld: HeldInput[] = [];
 let mockGetForm: () => EditorForm;
 let mockUpdateForm: (update: (form: EditorForm) => EditorForm) => void;
 
 jest.mock('next/navigation', () => ({
-  useRouter: () => ({ push: mockPush, refresh: jest.fn() }),
+  useRouter: () => ({
+    push: mockPush,
+    replace: mockPush,
+    refresh: jest.fn(),
+  }),
 }));
 jest.mock('next/link', () => ({
   __esModule: true,
@@ -85,9 +99,24 @@ jest.mock('../components/category-picker', () => ({
 jest.mock('../components/shipping-section', () => ({
   ShippingSection: () => null,
 }));
-jest.mock('../components/more-settings', () => ({ MoreSettings: () => null }));
+jest.mock('../components/more-settings', () => ({
+  MoreSettings: ({ reporters }: { reporters?: typeof mockReport }) => {
+    mockReport.discount = reporters?.discount;
+    mockReport.addons = reporters?.addons;
+
+    return null;
+  },
+}));
 jest.mock('../../products-detail/components/description', () => ({
-  ProductDescriptionCard: () => null,
+  ProductDescriptionCard: ({
+    onWorkChange,
+  }: {
+    onWorkChange: (work: WorkState) => void;
+  }) => {
+    mockReport.description = onWorkChange;
+
+    return null;
+  },
 }));
 jest.mock(
   '../../products-detail/components/version-lifecycle-actions/bulk-session-notice',
@@ -106,7 +135,7 @@ const UPLOADED = {
 };
 
 function mount(loaded: LoadedEditor = loadedFixture()) {
-  return render(<ProductEditor loaded={loaded} />);
+  return render(<ProductEditor loaded={loaded} onReload={reload} />);
 }
 
 function isAction(value: unknown): value is { onClick: () => void } {
@@ -133,6 +162,23 @@ function withPhotos(count: number) {
   });
 }
 
+function guarded(): boolean {
+  const event = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(event);
+
+  return event.defaultPrevented;
+}
+
+function undo(call: number) {
+  const action = jest.mocked(toast).mock.calls[call][1]?.action;
+
+  if (!isAction(action)) {
+    throw new Error('undo action is missing');
+  }
+
+  act(() => action.onClick());
+}
+
 function withoutSku() {
   const loaded = loadedFixture();
   loaded.matchings?.forEach((item) => {
@@ -142,17 +188,57 @@ function withoutSku() {
   return loaded;
 }
 
+class FakePointerEvent extends MouseEvent {
+  readonly isPrimary: boolean;
+
+  constructor(type: string, init: PointerEventInit = {}) {
+    super(type, init);
+    this.isPrimary = init.isPrimary ?? false;
+  }
+}
+
+function rect(x: number, y: number, width: number, height: number): DOMRect {
+  const box = {
+    x,
+    y,
+    width,
+    height,
+    left: x,
+    top: y,
+    right: x + width,
+    bottom: y + height,
+  };
+
+  return { ...box, toJSON: () => box };
+}
+
 beforeAll(() => {
+  Object.defineProperty(window, 'PointerEvent', { value: FakePointerEvent });
+
   global.ResizeObserver = class {
     observe() {}
     unobserve() {}
     disconnect() {}
   };
   Element.prototype.scrollIntoView = jest.fn();
+  Element.prototype.getBoundingClientRect = function () {
+    if (this instanceof HTMLUListElement) {
+      return rect(0, 0, 300, 100);
+    }
+
+    const index = this.parentElement
+      ? [...this.parentElement.children].indexOf(this)
+      : 0;
+
+    return this instanceof HTMLLIElement
+      ? rect(index * 100, 0, 100, 100)
+      : rect(0, 0, 0, 0);
+  };
 });
 
 beforeEach(() => {
   jest.clearAllMocks();
+  window.history.replaceState(null, '');
   mockState = 'idle';
   mockHeld = [];
   mockFlush.mockResolvedValue(undefined);
@@ -255,6 +341,113 @@ describe('판매 시작', () => {
   });
 });
 
+describe('따로 저장하는 곳', () => {
+  it.each<['description' | 'discount' | 'addons', string, WorkState, string]>([
+    ['description', '상세설명', 'unsaved', '저장하지 않았어요'],
+    ['discount', '수량 할인', 'saving', '저장하고 있어요'],
+    ['addons', '추가 상품', 'failed', '저장하지 못했어요'],
+  ])(
+    '%s 을 저장하기 전에는 판매를 시작하지 않고 어디인지 알려 준다',
+    async (key, label, work, text) => {
+      mount();
+      act(() => mockReport[key]?.(work));
+      fireEvent.click(screen.getByText('판매 시작'));
+
+      expect(screen.getByText('아직 저장하지 않은 곳이 있어요')).toBeTruthy();
+      expect(
+        within(screen.getByRole('alertdialog')).getByText(label)
+      ).toBeTruthy();
+      expect(screen.getByText(text)).toBeTruthy();
+      expect(screen.getByText('보러 가기')).toBeTruthy();
+      expect(screen.getAllByText('판매 시작')).toHaveLength(1);
+      expect(guarded()).toBe(true);
+
+      act(() => mockReport[key]?.('settled'));
+      fireEvent.click(screen.getAllByText('판매 시작')[1]);
+
+      await waitFor(() => expect(mockPublish).toHaveBeenCalledTimes(1));
+    }
+  );
+
+  it('보러 가기를 누르면 상세설명으로 간다', async () => {
+    mount();
+    act(() => mockReport.description?.('unsaved'));
+    fireEvent.click(screen.getByText('판매 시작'));
+    fireEvent.click(screen.getByText('보러 가기'));
+
+    await waitFor(() =>
+      expect(document.activeElement?.id).toBe('editor-description')
+    );
+  });
+
+  it('저장을 기다리는 사이에 바뀐 것이 있어도 발행하지 않는다', async () => {
+    let finish: () => void = () => undefined;
+    mockFlush.mockReturnValue(
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      })
+    );
+    mount();
+    fireEvent.click(screen.getByText('판매 시작'));
+    fireEvent.click(screen.getAllByText('판매 시작')[1]);
+    act(() => mockReport.discount?.('saving'));
+
+    await act(async () => {
+      finish();
+      await Promise.resolve();
+    });
+
+    expect(mockPublish).not.toHaveBeenCalled();
+    expect(screen.getByText('아직 저장하지 않은 곳이 있어요')).toBeTruthy();
+  });
+
+  it('나중에 이어 쓰기도 저장하지 않은 곳이 있으면 묻는다', async () => {
+    mount();
+    act(() => mockReport.addons?.('unsaved'));
+    fireEvent.click(screen.getByText('나중에 이어 쓰기'));
+
+    fireEvent.click(await screen.findByText('나가기'));
+
+    expect(mockPush).toHaveBeenCalledWith('/mall/products-list');
+  });
+});
+
+describe('읽지 못한 판매가', () => {
+  it('모두 채웠다고 하지 않고, 저장한 뒤 다시 읽게 한다', async () => {
+    mount(loadedFixture({ rules: null }));
+
+    expect(screen.queryByText('모두 채웠어요')).toBeNull();
+    expect(screen.getByText('확인하지 못한 곳이 있어요')).toBeTruthy();
+    expect(screen.getByText('확인 못 함')).toBeTruthy();
+
+    fireEvent.click(screen.getByText('다시 확인하기'));
+
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    expect(mockFlush).toHaveBeenCalledTimes(1);
+  });
+
+  it('저장하지 못하면 다시 읽기 전에 묻는다', async () => {
+    mockFlush.mockRejectedValue(new Error('저장 실패'));
+    mount(loadedFixture({ rules: null }));
+    fireEvent.click(screen.getByText('다시 확인하기'));
+
+    expect(await screen.findByText('나가기')).toBeTruthy();
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('판매를 시작할 때 0원일 수 있다고 알린다', () => {
+    mount(loadedFixture({ rules: null }));
+    fireEvent.click(screen.getByText('판매 시작'));
+
+    expect(
+      screen.getByText(
+        '판매가를 확인하지 못했어요. 비어 있으면 0원으로 팔릴 수 있어요.'
+      )
+    ).toBeTruthy();
+    expect(screen.getByText('그래도 시작')).toBeTruthy();
+  });
+});
+
 describe('저장 표시', () => {
   it('저장하지 못하면 알리고 다시 시도할 수 있다', () => {
     mockState = 'error';
@@ -280,10 +473,33 @@ describe('저장 표시', () => {
     mockHeld = held;
     mount();
 
-    const event = new Event('beforeunload', { cancelable: true });
-    window.dispatchEvent(event);
+    expect(guarded()).toBe(asks);
 
-    expect(event.defaultPrevented).toBe(asks);
+    const go = jest.fn();
+    act(() => guardedNavigate(go));
+
+    expect(go).toHaveBeenCalledTimes(asks ? 0 : 1);
+
+    if (asks) {
+      fireEvent.click(screen.getByText('계속 쓰기'));
+
+      expect(go).not.toHaveBeenCalled();
+
+      act(() => guardedNavigate(go));
+      fireEvent.click(screen.getByText('나가기'));
+
+      expect(go).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('저장을 미뤄 둔 이유를 알려 준다', () => {
+    mockHeld = ['name'];
+    mount();
+
+    expect(
+      screen.getByText('상품명이 비어 있어서 아직 저장하지 않았어요.')
+    ).toBeTruthy();
+    expect(screen.queryByText('바꾼 내용은 저절로 저장돼요.')).toBeNull();
   });
 
   it('고친 값은 바로 읽을 수 있고, 번호만 채울 때는 저장을 예약하지 않는다', () => {
@@ -332,19 +548,108 @@ describe('상품 사진', () => {
       target: { value: '새 이름' },
     });
 
-    const [message, options] = jest.mocked(toast).mock.calls[0];
-    const action = options?.action;
+    expect(jest.mocked(toast).mock.calls[0][0]).toBe(
+      '대표 사진을 지웠어요. 다음 사진이 대표가 돼요.'
+    );
 
-    expect(message).toBe('대표 사진을 지웠어요. 다음 사진이 대표가 돼요.');
-
-    if (!isAction(action)) {
-      throw new Error('undo action is missing');
-    }
-
-    act(() => action.onClick());
+    undo(0);
 
     expect(photosOf(mockGetForm())).toEqual(['p1', 'p2', 'p3']);
     expect(mockGetForm().basics.name).toBe('새 이름');
+  });
+
+  it('두 장을 지운 뒤 먼저 지운 것만 되돌리면 나중에 지운 것은 돌아오지 않는다', () => {
+    mount();
+    fireEvent.click(screen.getByLabelText('대표 사진 지우기'));
+    fireEvent.click(screen.getByLabelText('대표 사진 지우기'));
+    undo(0);
+
+    expect(photosOf(mockGetForm())).toEqual(['p1', 'p3']);
+  });
+
+  it('지운 사진을 되돌려도 그 뒤에 바꾼 순서는 남는다', () => {
+    mount(withPhotos(4));
+    fireEvent.click(screen.getByLabelText('대표 사진 지우기'));
+    fireEvent.click(screen.getAllByText('대표로')[1]);
+    undo(0);
+
+    expect(photosOf(mockGetForm())).toEqual(['p1', 'p4', 'p2', 'p3']);
+  });
+
+  it('그 사이 사진이 다 차면 되돌리지 않고 알린다', async () => {
+    upload.mockResolvedValue({ ...UPLOADED, id: 'n1' });
+    mount(withPhotos(6));
+    fireEvent.click(screen.getByLabelText('6번째 사진 지우기'));
+    fireEvent.change(screen.getByLabelText('사진 추가'), {
+      target: { files: [new File(['1'], 'n1')] },
+    });
+    await waitFor(() => expect(photosOf(mockGetForm())).toHaveLength(6));
+    undo(0);
+
+    expect(photosOf(mockGetForm())).toEqual([
+      'p1',
+      'p2',
+      'p3',
+      'p4',
+      'p5',
+      'n1',
+    ]);
+    expect(toast.error).toHaveBeenCalledWith(
+      '사진이 6장이라 되돌리지 못했어요. 한 장을 지우고 다시 넣어 주세요.'
+    );
+  });
+
+  it('올리는 동안 쓴 글과 바꾼 순서를 지킨다', async () => {
+    let finish: () => void = () => undefined;
+    upload.mockReturnValue(
+      new Promise((resolve) => {
+        finish = () => resolve({ ...UPLOADED, id: 'n1' });
+      })
+    );
+    mount();
+    fireEvent.change(screen.getByLabelText('사진 추가'), {
+      target: { files: [new File(['1'], 'n1')] },
+    });
+    fireEvent.change(screen.getByLabelText(/상품명/), {
+      target: { value: '새 이름' },
+    });
+    fireEvent.click(screen.getAllByText('대표로')[1]);
+
+    expect(guarded()).toBe(true);
+
+    await act(async () => {
+      finish();
+      await Promise.resolve();
+    });
+
+    await waitFor(() =>
+      expect(photosOf(mockGetForm())).toEqual(['p3', 'p1', 'p2', 'n1'])
+    );
+    expect(mockGetForm().basics.name).toBe('새 이름');
+    expect(guarded()).toBe(false);
+  });
+
+  it.each([
+    ['사진 줄 안에', 10, ['p3', 'p1', 'p2']],
+    ['사진 줄 밖에', 400, ['p1', 'p2', 'p3']],
+  ])('끌어서 %s 놓는다', async (_, clientY, expected) => {
+    mount();
+    const start = { clientX: 250, clientY: 50, button: 0, isPrimary: true };
+    fireEvent.pointerDown(screen.getByLabelText(/^3번째 사진\./), start);
+    await act(async () => {
+      fireEvent.pointerMove(document, { ...start, clientX: 200 });
+      await Promise.resolve();
+    });
+    await act(async () => {
+      fireEvent.pointerMove(document, { ...start, clientX: 20, clientY });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    await act(async () => {
+      fireEvent.pointerUp(document, { ...start, clientX: 20, clientY });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+
+    expect(photosOf(mockGetForm())).toEqual(expected);
   });
 
   it('방향키로 순서를 바꾼다', () => {

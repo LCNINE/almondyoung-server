@@ -4,10 +4,7 @@ import {
   toBasicInformationUpdateDto,
   type BasicInformationFormValues,
 } from '../../products-detail/components/general/basic-information-model';
-import {
-  toProductImageFormValues,
-  toProductImageUpdateDto,
-} from '../../products-detail/components/images/product-images-model';
+import { toProductImageUpdateDto } from '../../products-detail/components/images/product-images-model';
 import {
   toProductOptionsFormValues,
   type ProductOptionGroupFormRow,
@@ -15,6 +12,7 @@ import {
 import {
   assignIds,
   createSavedState,
+  readPhotos,
   toVersionDetail,
   type EditorForm,
   type LoadedEditor,
@@ -110,15 +108,10 @@ export function toEditorDraft(loaded: LoadedEditor): EditorDraft {
   const { version } = loaded;
   const detail = toVersionDetail(version);
   const { groups } = toProductOptionsFormValues(version);
-  const { representativeFileId, additionalImageFileIds } =
-    toProductImageFormValues(detail);
-  const photos = representativeFileId
-    ? [representativeFileId, ...additionalImageFileIds]
-    : additionalImageFileIds;
 
   return {
     info: toBasicInformationFormValues(detail),
-    photos: [...new Set(photos)],
+    photos: readPhotos(version),
     description: version.description,
     descriptionHtml: version.descriptionHtml,
     groups,

@@ -1,8 +1,18 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Save } from 'lucide-react';
 import type { ProductInfoSuggestion } from '@packages/product-description';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -11,6 +21,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
+import { useReportWork, type ReportWork } from '../../../use-report-work';
 import { AiDraftButton, MAX_AI_DRAFT_IMAGES } from './ai-draft-button';
 import { AiPromptDialog } from './ai-prompt-dialog';
 import { AiPromptSelect, BUILTIN_PRESET_VALUE } from './ai-prompt-select';
@@ -29,6 +40,13 @@ import {
   useAiPromptPresets,
 } from './use-ai-prompt-presets';
 
+type Confirmation = {
+  title: string;
+  text: string;
+  action: string;
+  answer: (confirmed: boolean) => void;
+};
+
 type Props = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -37,6 +55,7 @@ type Props = {
   productName?: string;
   onSave: (value: string, info: ProductInfoDraft) => void;
   pending: boolean;
+  onWorkChange?: ReportWork;
 };
 
 export function ProductDescriptionFocusEditor({
@@ -47,11 +66,13 @@ export function ProductDescriptionFocusEditor({
   productName,
   onSave,
   pending,
+  onWorkChange,
 }: Props) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [draft, setDraft] = useState(initialValue);
   const [info, setInfo] = useState(initialInfo);
   const [aiFilled, setAiFilled] = useState<ProductInfoDraftKey[]>([]);
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [presetId, setPresetId] = useState(BUILTIN_PRESET_VALUE);
   const { presets, refresh } = useAiPromptPresets(open);
 
@@ -97,16 +118,7 @@ export function ProductDescriptionFocusEditor({
     textareaRef.current?.focus();
   };
 
-  const applyAiDraft = (
-    markdown: string,
-    suggestion: ProductInfoSuggestion
-  ) => {
-    if (draft.trim().length > 0) {
-      const confirmed = window.confirm(
-        '작성 중인 내용을 AI 초안으로 덮어쓸까요? 되돌릴 수 없습니다.'
-      );
-      if (!confirmed) return;
-    }
+  const fillAiDraft = (markdown: string, suggestion: ProductInfoSuggestion) => {
     setDraft(markdown);
 
     const { next, filled } = fillEmptyProductInfo(info, suggestion);
@@ -118,17 +130,67 @@ export function ProductDescriptionFocusEditor({
     JSON.stringify(toProductInfoSaveDto(info)) !==
     JSON.stringify(toProductInfoSaveDto(initialInfo));
 
-  const handleOpenChange = (next: boolean) => {
-    // dirty 판정은 저장 매핑(공백만 → null → '')과 동일하게 정규화해서 비교한다.
-    // 그래야 공백만 입력 후 저장한 직후 닫을 때 false "미저장" 경고가 뜨지 않는다.
-    const normalizedDraft = draft.trim().length > 0 ? draft : '';
-    if (!next && (normalizedDraft !== initialValue || infoChanged)) {
-      const confirmed = window.confirm(
-        '저장하지 않은 변경이 있습니다. 편집을 닫을까요?'
-      );
-      if (!confirmed) return;
+  // dirty 판정은 저장 매핑(공백만 → null → '')과 동일하게 정규화해서 비교한다.
+  // 그래야 공백만 입력 후 저장한 직후 닫을 때 false "미저장" 경고가 뜨지 않는다.
+  const normalizedDraft = draft.trim().length > 0 ? draft : '';
+  const dirty = open && (normalizedDraft !== initialValue || infoChanged);
+
+  useReportWork(onWorkChange, dirty ? 'unsaved' : 'settled');
+
+  const latest = useRef({ open, draft, fillAiDraft });
+
+  useLayoutEffect(() => {
+    latest.current = { open, draft, fillAiDraft };
+  });
+
+  const applyAiDraft = async (
+    markdown: string,
+    suggestion: ProductInfoSuggestion
+  ) => {
+    if (!latest.current.open) {
+      return false;
     }
-    onOpenChange(next);
+
+    const confirmed =
+      latest.current.draft.trim().length === 0 ||
+      (await new Promise<boolean>((answer) =>
+        setConfirmation({
+          title: '작성 중인 내용을 AI 초안으로 덮어쓸까요?',
+          text: '되돌릴 수 없어요.',
+          action: '덮어쓰기',
+          answer,
+        })
+      ));
+
+    if (confirmed) {
+      latest.current.fillAiDraft(markdown, suggestion);
+    }
+
+    return confirmed;
+  };
+
+  const handleOpenChange = (next: boolean) => {
+    if (next || !dirty) {
+      onOpenChange(next);
+
+      return;
+    }
+
+    setConfirmation({
+      title: '저장하지 않은 변경이 있어요',
+      text: '편집을 닫으면 저장하지 않은 내용이 사라져요.',
+      action: '편집 닫기',
+      answer: (confirmed) => {
+        if (confirmed) {
+          onOpenChange(false);
+        }
+      },
+    });
+  };
+
+  const answerConfirmation = (confirmed: boolean) => {
+    setConfirmation(null);
+    confirmation?.answer(confirmed);
   };
 
   return (
@@ -218,6 +280,30 @@ export function ProductDescriptionFocusEditor({
             )}
           </div>
         </div>
+
+        <AlertDialog
+          open={confirmation !== null}
+          onOpenChange={(next) => {
+            if (!next) {
+              answerConfirmation(false);
+            }
+          }}
+        >
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{confirmation?.title}</AlertDialogTitle>
+              <AlertDialogDescription>
+                {confirmation?.text}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>취소</AlertDialogCancel>
+              <AlertDialogAction onClick={() => answerConfirmation(true)}>
+                {confirmation?.action}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </DialogContent>
     </Dialog>
   );

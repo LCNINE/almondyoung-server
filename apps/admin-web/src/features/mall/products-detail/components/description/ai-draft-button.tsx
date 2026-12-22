@@ -23,7 +23,10 @@ type Props = {
   productName?: string;
   /** 고른 양식 ID. 없으면 서버의 기본 프롬프트를 쓴다. */
   presetId?: string;
-  onGenerated: (markdown: string, suggestion: ProductInfoSuggestion) => void;
+  onGenerated: (
+    markdown: string,
+    suggestion: ProductInfoSuggestion
+  ) => Promise<boolean>;
 };
 
 export function AiDraftButton({
@@ -104,7 +107,14 @@ export function AiDraftButton({
         },
       });
 
-      onGenerated(markdown, suggestion);
+      clearInterval(ticker);
+
+      if (!(await onGenerated(markdown, suggestion))) {
+        toast.dismiss(toastId);
+
+        return;
+      }
+
       toast.success(`AI 초안을 넣었습니다. (${elapsed}초)`, {
         id: toastId,
         description: truncated

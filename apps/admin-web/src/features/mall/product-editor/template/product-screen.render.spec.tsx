@@ -1,19 +1,17 @@
 /** @jest-environment jsdom */
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { loadEditor } from '../lib/load-editor';
 import { loadedFixture } from '../lib/version.fixture';
 import { ProductScreen } from './product-screen';
 
 jest.mock('../lib/load-editor', () => ({ loadEditor: jest.fn() }));
-jest.mock('./index', () => ({ ProductEditor: () => <p>새 화면</p> }));
+jest.mock('./index', () => ({
+  ProductEditor: ({ onReload }: { onReload: () => void }) => (
+    <button onClick={onReload}>새 화면</button>
+  ),
+}));
 jest.mock('../../products-detail/template', () => ({
   __esModule: true,
   default: () => <p>지금 화면</p>,
@@ -60,8 +58,18 @@ describe('ProductScreen', () => {
     expect(await screen.findByText('새 화면')).toBeTruthy();
 
     unmount();
-    await waitFor(() => expect(client.getQueryCache().getAll()).toEqual([]));
     mount('ver-1');
+
+    expect(screen.queryByText('새 화면')).toBeNull();
+    expect(await screen.findByText('새 화면')).toBeTruthy();
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it('편집 화면이 다시 읽어 달라고 하면 새로 읽어 연다', async () => {
+    load.mockResolvedValue(loadedFixture());
+    mount('ver-1');
+
+    fireEvent.click(await screen.findByText('새 화면'));
 
     expect(screen.queryByText('새 화면')).toBeNull();
     expect(await screen.findByText('새 화면')).toBeTruthy();

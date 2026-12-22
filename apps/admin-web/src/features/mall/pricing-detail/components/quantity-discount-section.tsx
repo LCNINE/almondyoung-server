@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { PermissionReadOnly } from '@/components/auth/permission-read-only';
 import { usePermissionCheck } from '@/hooks/use-permission';
@@ -20,24 +20,49 @@ import {
   violationsForVersion,
   type RejectedQuantityDiscountSave,
 } from '../pricing-detail-model';
+import { useReportWork, type ReportWork } from '../../use-report-work';
 import { useVariantPriceSets } from '../use-variant-price-sets';
 import {
   QuantityDiscountPanel,
   type PreviewVariant,
 } from './quantity-discount-panel';
 
-type Props = { masterId: string; versionId: string; readonly: boolean };
+type Props = {
+  masterId: string;
+  versionId: string;
+  readonly: boolean;
+  onWorkChange?: ReportWork;
+};
+
+const TODAY_COPY = {
+  description: undefined,
+  removed: '수량 할인 구간표를 지웠습니다.',
+  saved: '수량 할인을 저장했습니다. 버전을 발행하면 쇼핑몰에 반영됩니다.',
+  invalid: '구간표에 맞지 않는 값이 있습니다. 표시된 행을 고쳐 주세요.',
+  loading: '수량 할인 로딩 중...',
+};
+
+const EDITOR_COPY = {
+  description:
+    '같은 옵션을 정한 수량 이상 담으면 개당 할인해요. 한쪽만 할인하려면 다른 쪽 칸을 비워 두세요(0%). 판매를 시작하면 쇼핑몰에 반영돼요.',
+  removed: '수량 할인을 지웠어요.',
+  saved: '수량 할인을 저장했어요. 판매를 시작하면 쇼핑몰에 반영돼요.',
+  invalid: '맞지 않는 값이 있어요. 표시된 줄을 고쳐 주세요.',
+  loading: '수량 할인을 불러오고 있어요.',
+};
 
 export function QuantityDiscountSection({
   masterId,
   versionId,
   readonly,
+  onWorkChange,
 }: Props) {
   const { data: version } = useVersionDetail(masterId, versionId);
-  const { data: quantityDiscount, isLoading } = useVersionQuantityDiscount(
-    masterId,
-    versionId
-  );
+  const {
+    data: quantityDiscount,
+    isLoading,
+    refetch,
+  } = useVersionQuantityDiscount(masterId, versionId);
   const variants = useMemo(
     () => toPricingVariantsFromVersion(version?.variants ?? []),
     [version?.variants]
@@ -77,25 +102,44 @@ export function QuantityDiscountSection({
     null
   );
   const { canRun } = usePermissionCheck();
+  const copy = onWorkChange ? EDITOR_COPY : TODAY_COPY;
+  const [dirty, setDirty] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [settling, setSettling] = useState(false);
+  const saving = saveQuantityDiscount.isPending || settling;
+  const handleEdit = useCallback((next: boolean) => {
+    setDirty(next);
+    setFailed(false);
+  }, []);
+  const unsavedWork = failed ? 'failed' : 'unsaved';
+  const settledWork = dirty || failed ? unsavedWork : 'settled';
+
+  useReportWork(onWorkChange, saving ? 'saving' : settledWork);
 
   const handleSave = (dto: UpsertQuantityDiscountDto) => {
     setRejected(null);
+    setFailed(false);
+    setSettling(true);
     saveQuantityDiscount.mutate(
       { masterId, versionId, dto },
       {
-        onSuccess: () =>
+        onSuccess: () => {
           toast.success(
             dto.tiers.length === 0 && dto.variantOverrides.length === 0
-              ? '수량 할인 구간표를 지웠습니다.'
-              : '수량 할인을 저장했습니다. 버전을 발행하면 쇼핑몰에 반영됩니다.'
-          ),
+              ? copy.removed
+              : copy.saved
+          );
+          void refetch({ cancelRefetch: false }).finally(() =>
+            setSettling(false)
+          );
+        },
         onError: (e: unknown) => {
           const violations = serverViolations(e);
           setRejected({ versionId, violations });
+          setFailed(true);
+          setSettling(false);
           toast.error(
-            violations.length > 0
-              ? '구간표에 맞지 않는 값이 있습니다. 표시된 행을 고쳐 주세요.'
-              : saveErrorMessage(e)
+            violations.length > 0 ? copy.invalid : saveErrorMessage(e)
           );
         },
       }
@@ -105,24 +149,31 @@ export function QuantityDiscountSection({
   if (isLoading) {
     return (
       <p className="p-6 text-center text-sm text-muted-foreground">
-        수량 할인 로딩 중...
+        {copy.loading}
       </p>
     );
   }
 
   return (
     <PermissionReadOnly run={useSaveQuantityDiscount}>
-      <QuantityDiscountPanel
-        key={versionId}
-        saved={quantityDiscount}
-        variants={previewVariants}
-        maxQuantity={version?.maxQuantity ?? null}
-        readonly={readonly}
-        canSave={canRun(useSaveQuantityDiscount)}
-        isSaving={saveQuantityDiscount.isPending}
-        serverViolations={violationsForVersion(rejected, versionId)}
-        onSave={handleSave}
-      />
+      <fieldset
+        className="contents"
+        disabled={onWorkChange !== undefined && saving}
+      >
+        <QuantityDiscountPanel
+          key={versionId}
+          saved={quantityDiscount}
+          variants={previewVariants}
+          maxQuantity={version?.maxQuantity ?? null}
+          readonly={readonly}
+          canSave={canRun(useSaveQuantityDiscount)}
+          isSaving={saveQuantityDiscount.isPending}
+          serverViolations={violationsForVersion(rejected, versionId)}
+          description={copy.description}
+          onEdit={handleEdit}
+          onSave={handleSave}
+        />
+      </fieldset>
     </PermissionReadOnly>
   );
 }

@@ -17,6 +17,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { usePermissionCheck } from '@/hooks/use-permission';
+import { navigateTo } from '@/lib/navigation-guard';
 import {
   useDeleteDraftProductVersion,
   usePublishProductVersion,
@@ -30,12 +31,19 @@ import {
   formatVersionLifecycleError,
   type VersionLifecycleError,
 } from '../../products-detail/components/version-lifecycle-actions/version-lifecycle-actions-model';
-import { CategoryPicker } from '../components/category-picker';
+import {
+  CategoryPicker,
+  type CategoryChoice,
+} from '../components/category-picker';
 import { CheckField } from '../components/check-field';
 import { EditorCard, RequiredMark } from '../components/editor-card';
 import { EditorHeader } from '../components/editor-header';
 import { LeaveDialog } from '../components/leave-dialog';
-import { MoreSettings } from '../components/more-settings';
+import {
+  ADDONS_ID,
+  DISCOUNT_ID,
+  MoreSettings,
+} from '../components/more-settings';
 import { ProductPhotos } from '../components/product-photos';
 import { RemainingList } from '../components/remaining-list';
 import { ShippingSection } from '../components/shipping-section';
@@ -44,28 +52,47 @@ import type { LoadedEditor } from '../lib/save-plan';
 import { useEditorDraft } from '../lib/use-editor-draft';
 import { useEditorSave } from '../lib/use-editor-save';
 import { useLeaveGuard } from '../lib/use-leave-guard';
+import { useUnsavedWork, type WorkKey } from '../lib/use-unsaved-work';
 import type { EditorDraft } from '../model/editor-draft';
 import { getRemaining, type RemainingKey } from '../model/remaining';
 
 const PRODUCT_LIST = '/mall/products-list';
 
-const FIELD_IDS: Record<RemainingKey, string> = {
+const FIELD_IDS: Record<RemainingKey | WorkKey, string> = {
   name: 'editor-name',
   category: 'editor-category',
   photos: 'editor-photos',
   price: 'editor-options',
   stock: 'editor-options',
   description: 'editor-description',
+  discount: DISCOUNT_ID,
+  addons: ADDONS_ID,
 };
 
-function goToField(key: RemainingKey) {
+function toCategoryChoice(info: BasicInformationFormValues): CategoryChoice {
+  return { ids: info.categoryIds, primaryId: info.primaryCategoryId };
+}
+
+function goToField(key: RemainingKey | WorkKey) {
   const field = document.getElementById(FIELD_IDS[key]);
+  let fold = field?.closest('details');
+
+  while (fold) {
+    fold.open = true;
+    fold = fold.parentElement?.closest('details');
+  }
 
   field?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   field?.focus({ preventScroll: true });
 }
 
-export function ProductEditor({ loaded }: { loaded: LoadedEditor }) {
+export function ProductEditor({
+  loaded,
+  onReload,
+}: {
+  loaded: LoadedEditor;
+  onReload: () => void;
+}) {
   const { version } = loaded;
   const { masterId, id: versionId } = version;
   const router = useRouter();
@@ -81,19 +108,21 @@ export function ProductEditor({ loaded }: { loaded: LoadedEditor }) {
     updateForm,
   });
   const descriptionRef = useRef<HTMLDivElement>(null);
-  const [uploading, setUploading] = useState(false);
+  const { unsettled, getUnsettled, reporters } = useUnsavedWork();
+  const uploading = unsettled.some(({ key }) => key === 'photos');
   const [startOpen, setStartOpen] = useState(false);
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<VersionLifecycleError | null>(
     null
   );
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const held = getHeld();
   const guard = useLeaveGuard(
-    () =>
-      uploading ||
+    unsettled.length > 0 ||
       state === 'saving' ||
       state === 'error' ||
-      getHeld().length > 0
+      held.length > 0,
+    PRODUCT_LIST
   );
   const { info } = draft;
   const items = getRemaining(draft, loaded);
@@ -122,19 +151,16 @@ export function ProductEditor({ loaded }: { loaded: LoadedEditor }) {
     await flush().catch(() => undefined);
   }
 
-  async function leaveForLater() {
-    try {
-      await flush();
-    } catch {
-      guard.ask(PRODUCT_LIST);
+  async function goWhenSaved(go: () => void) {
+    const saved = await flush().then(
+      () => true,
+      () => false
+    );
 
-      return;
-    }
-
-    if (uploading) {
-      guard.ask(PRODUCT_LIST);
+    if (saved && getUnsettled().length === 0) {
+      go();
     } else {
-      router.push(PRODUCT_LIST);
+      guard.ask(go);
     }
   }
 
@@ -154,10 +180,16 @@ export function ProductEditor({ loaded }: { loaded: LoadedEditor }) {
       return;
     }
 
+    if (getUnsettled().length > 0) {
+      setStarting(false);
+
+      return;
+    }
+
     try {
       await publish.mutateAsync({ masterId, versionId });
       toast.success('판매를 시작했어요.');
-      router.push(`${PRODUCT_LIST}/${masterId}`);
+      navigateTo(router, `${PRODUCT_LIST}/${masterId}`);
       router.refresh();
     } catch (error) {
       setStartError(formatVersionLifecycleError(error));
@@ -171,7 +203,7 @@ export function ProductEditor({ loaded }: { loaded: LoadedEditor }) {
     try {
       await deleteDraft.mutateAsync({ masterId, versionId });
       toast.success('드래프트를 지웠어요.');
-      router.push(PRODUCT_LIST);
+      navigateTo(router, PRODUCT_LIST);
       router.refresh();
     } catch (error) {
       toast.error(formatVersionLifecycleError(error).title);
@@ -185,10 +217,11 @@ export function ProductEditor({ loaded }: { loaded: LoadedEditor }) {
         versionId={versionId}
         name={info.name}
         state={state}
+        held={held}
         locked={Boolean(version.bulkSessionId)}
         uploading={uploading}
         onRetry={() => void retry()}
-        onLater={() => void leaveForLater()}
+        onLater={() => void goWhenSaved(() => navigateTo(router, PRODUCT_LIST))}
         onDelete={() => setDeleteOpen(true)}
         onStart={() => {
           setStartError(null);
@@ -197,7 +230,7 @@ export function ProductEditor({ loaded }: { loaded: LoadedEditor }) {
       />
 
       {version.bulkSessionId && (
-        <BulkSessionNotice bulkSessionId={version.bulkSessionId} />
+        <BulkSessionNotice bulkSessionId={version.bulkSessionId} inEditor />
       )}
 
       <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_248px]">
@@ -214,7 +247,7 @@ export function ProductEditor({ loaded }: { loaded: LoadedEditor }) {
                     photos: change(current.photos),
                   }))
                 }
-                onUploadingChange={setUploading}
+                onWorkChange={reporters.photos}
               />
               <div className="flex flex-col gap-2">
                 <Label htmlFor={FIELD_IDS.name} className="gap-0">
@@ -229,14 +262,24 @@ export function ProductEditor({ loaded }: { loaded: LoadedEditor }) {
               </div>
               <CategoryPicker
                 id={FIELD_IDS.category}
-                value={{
-                  ids: info.categoryIds,
-                  primaryId: info.primaryCategoryId,
-                }}
+                value={toCategoryChoice(info)}
                 names={categoryNames}
                 readOnly={readOnly}
-                onChange={({ ids, primaryId }) =>
-                  editInfo({ categoryIds: ids, primaryCategoryId: primaryId })
+                onChange={(change) =>
+                  edit((current) => {
+                    const { ids, primaryId } = change(
+                      toCategoryChoice(current.info)
+                    );
+
+                    return {
+                      ...current,
+                      info: {
+                        ...current.info,
+                        categoryIds: ids,
+                        primaryCategoryId: primaryId,
+                      },
+                    };
+                  })
                 }
               />
               <div className="flex max-w-md flex-col gap-2">
@@ -287,6 +330,7 @@ export function ProductEditor({ loaded }: { loaded: LoadedEditor }) {
                     }));
                     toast('쓴 내용을 상품에 넣었어요.');
                   }}
+                  onWorkChange={reporters.description}
                   onClearLegacy={() =>
                     edit((current) => ({ ...current, descriptionHtml: null }))
                   }
@@ -306,17 +350,23 @@ export function ProductEditor({ loaded }: { loaded: LoadedEditor }) {
               masterId={masterId}
               versionId={versionId}
               info={info}
+              reporters={reporters}
               onChange={editInfo}
             />
           </div>
         </PermissionReadOnly>
 
-        <RemainingList items={items} onGo={goToField} />
+        <RemainingList
+          items={items}
+          onGo={goToField}
+          onRecheck={() => void goWhenSaved(onReload)}
+        />
       </div>
 
       <StartDialog
         open={startOpen}
         items={items}
+        unsettled={unsettled}
         starting={starting}
         error={startError}
         onOpenChange={setStartOpen}

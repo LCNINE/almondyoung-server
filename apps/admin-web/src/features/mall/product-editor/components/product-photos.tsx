@@ -14,11 +14,12 @@ import {
   closestCenter,
   useSensor,
   useSensors,
+  type CollisionDetection,
   type DragEndEvent,
+  type Modifier,
 } from '@dnd-kit/core';
 import {
   SortableContext,
-  arrayMove,
   horizontalListSortingStrategy,
   useSortable,
 } from '@dnd-kit/sortable';
@@ -32,16 +33,19 @@ import {
 } from '@/lib/api/domains/files/upload.client';
 import { cn } from '@/lib/utils/ui';
 import { resolvePublicFileUrl } from '@/lib/utils/file-url';
+import type { ReportWork } from '../../use-report-work';
 import { PRODUCT_ADDITIONAL_IMAGE_LIMIT } from '../../products-detail/components/images/product-images-model';
 
 export const PHOTO_LIMIT = PRODUCT_ADDITIONAL_IMAGE_LIMIT + 1;
+
+const stayOnLine: Modifier = ({ transform }) => ({ ...transform, y: 0 });
 
 type Props = {
   id: string;
   photos: string[];
   readOnly: boolean;
   onChange: (update: (photos: string[]) => string[]) => void;
-  onUploadingChange: (uploading: boolean) => void;
+  onWorkChange: ReportWork;
 };
 
 type PhotoProps = {
@@ -77,7 +81,7 @@ function Photo({
       ref={setNodeRef}
       style={{ transform: CSS.Translate.toString(transform), transition }}
       className={cn(
-        'group relative shrink-0',
+        'group relative shrink-0 motion-reduce:transition-none!',
         isMain ? 'size-[148px]' : 'size-[104px]',
         isDragging && 'z-10 opacity-80'
       )}
@@ -142,21 +146,36 @@ function appendPhotos(photos: string[], added: string[]): string[] {
   return [...new Set([...photos, ...added])].slice(0, PHOTO_LIMIT);
 }
 
+function placePhoto(photos: string[], fileId: string, index: number): string[] {
+  const others = photos.filter((photo) => photo !== fileId);
+
+  return [...others.slice(0, index), fileId, ...others.slice(index)];
+}
+
+function tellOverLimit(count: number) {
+  toast(
+    `사진은 ${PHOTO_LIMIT}장까지 넣을 수 있어요. ${count}장은 넣지 않았어요.`
+  );
+}
+
 export function ProductPhotos({
   id,
   photos,
   readOnly,
   onChange,
-  onUploadingChange,
+  onWorkChange,
 }: Props) {
   const listRef = useRef<HTMLUListElement>(null);
   const movedByKey = useRef<string | null>(null);
+  const latest = useRef(photos);
   const [uploading, setUploading] = useState(false);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 10 } })
   );
 
   useLayoutEffect(() => {
+    latest.current = photos;
+
     if (movedByKey.current) {
       listRef.current
         ?.querySelector<HTMLElement>(`[data-photo="${movedByKey.current}"]`)
@@ -165,20 +184,8 @@ export function ProductPhotos({
     }
   }, [photos]);
 
-  function change(next: string[], message: string) {
-    onChange(() => next);
-    toast(message, {
-      action: {
-        label: '되돌리기',
-        onClick: () =>
-          onChange((current) =>
-            appendPhotos(
-              photos,
-              current.filter((fileId) => !next.includes(fileId))
-            )
-          ),
-      },
-    });
+  function tell(message: string, undo: () => void) {
+    toast(message, { action: { label: '되돌리기', onClick: undo } });
   }
 
   function move(from: number, to: number) {
@@ -186,22 +193,56 @@ export function ProductPhotos({
       return;
     }
 
-    change(
-      arrayMove(photos, from, to),
-      from === 0 || to === 0 ? '대표 사진을 바꿨어요.' : '사진 순서를 바꿨어요.'
+    const fileId = photos[from];
+
+    onChange((current) => placePhoto(current, fileId, to));
+    tell(
+      from === 0 || to === 0
+        ? '대표 사진을 바꿨어요.'
+        : '사진 순서를 바꿨어요.',
+      () =>
+        onChange((current) =>
+          current.includes(fileId) ? placePhoto(current, fileId, from) : current
+        )
     );
   }
 
   function remove(index: number) {
+    const fileId = photos[index];
     const mainMoves = index === 0 && photos.length > 1;
 
-    change(
-      photos.filter((_, current) => current !== index),
+    onChange((current) => current.filter((photo) => photo !== fileId));
+    tell(
       mainMoves
         ? '대표 사진을 지웠어요. 다음 사진이 대표가 돼요.'
-        : '사진을 지웠어요.'
+        : '사진을 지웠어요.',
+      () => {
+        if (latest.current.length >= PHOTO_LIMIT) {
+          toast.error(
+            `사진이 ${PHOTO_LIMIT}장이라 되돌리지 못했어요. 한 장을 지우고 다시 넣어 주세요.`
+          );
+
+          return;
+        }
+
+        onChange((current) => placePhoto(current, fileId, index));
+      }
     );
   }
+
+  const detectInStrip: CollisionDetection = (args) => {
+    const strip = listRef.current?.getBoundingClientRect();
+    const point = args.pointerCoordinates;
+    const inside =
+      strip &&
+      point &&
+      point.x >= strip.left &&
+      point.x <= strip.right &&
+      point.y >= strip.top &&
+      point.y <= strip.bottom;
+
+    return inside ? closestCenter(args) : [];
+  };
 
   function handleDragEnd({ active, over }: DragEndEvent) {
     if (over) {
@@ -232,9 +273,7 @@ export function ProductPhotos({
     event.target.value = '';
 
     if (files.length > accepted.length) {
-      toast(
-        `사진은 ${PHOTO_LIMIT}장까지 넣을 수 있어요. ${files.length - accepted.length}장은 넣지 않았어요.`
-      );
+      tellOverLimit(files.length - accepted.length);
     }
 
     if (accepted.length === 0) {
@@ -242,7 +281,7 @@ export function ProductPhotos({
     }
 
     setUploading(true);
-    onUploadingChange(true);
+    onWorkChange('saving');
 
     const results = await Promise.allSettled(
       accepted.map((file) =>
@@ -256,8 +295,14 @@ export function ProductPhotos({
       result.status === 'fulfilled' ? [result.value.id] : []
     );
 
+    const room = PHOTO_LIMIT - latest.current.length;
+
     if (added.length > 0) {
       onChange((current) => appendPhotos(current, added));
+    }
+
+    if (added.length > room) {
+      tellOverLimit(added.length - room);
     }
 
     if (added.length < accepted.length) {
@@ -267,7 +312,7 @@ export function ProductPhotos({
     }
 
     setUploading(false);
-    onUploadingChange(false);
+    onWorkChange('settled');
   }
 
   return (
@@ -281,17 +326,21 @@ export function ProductPhotos({
         </span>
       </div>
 
-      <div className="flex flex-wrap items-end gap-3">
+      <div className="flex items-end gap-3 overflow-x-auto p-1">
         <DndContext
           sensors={sensors}
-          collisionDetection={closestCenter}
+          collisionDetection={detectInStrip}
+          modifiers={[stayOnLine]}
           onDragEnd={handleDragEnd}
         >
           <SortableContext
             items={photos}
             strategy={horizontalListSortingStrategy}
           >
-            <ul ref={listRef} className="contents">
+            <ul
+              ref={listRef}
+              className="flex shrink-0 items-end gap-3 empty:hidden"
+            >
               {photos.map((fileId, index) => (
                 <Photo
                   key={fileId}
@@ -310,7 +359,7 @@ export function ProductPhotos({
         {!readOnly && photos.length < PHOTO_LIMIT && (
           <label
             className={cn(
-              'flex size-[104px] cursor-pointer flex-col items-center justify-center gap-1 rounded-md border border-dashed border-gray-300 text-sm text-gray-600 focus-within:border-[#1c84c6] hover:bg-gray-50',
+              'flex size-[104px] shrink-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-md border border-dashed border-gray-300 text-sm text-gray-600 focus-within:border-[#1c84c6] hover:bg-gray-50',
               uploading && 'pointer-events-none'
             )}
           >

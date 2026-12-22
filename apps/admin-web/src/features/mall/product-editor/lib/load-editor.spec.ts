@@ -22,20 +22,22 @@ const denied = Object.assign(new Error('denied'), {
   response: { status: 403 },
 });
 
+function node(id: string, status: 'draft' | 'active') {
+  return {
+    id,
+    masterId: 'm-1',
+    version: 1,
+    status,
+    name: '',
+    parentVersionId: null,
+    children: [],
+    createdAt: '',
+    updatedAt: '',
+  };
+}
+
 function mockTree(status: 'draft' | 'active') {
-  listByMaster.mockResolvedValue([
-    {
-      id: 'ver-1',
-      masterId: 'm-1',
-      version: 1,
-      status,
-      name: '',
-      parentVersionId: null,
-      children: [],
-      createdAt: '',
-      updatedAt: '',
-    },
-  ]);
+  listByMaster.mockResolvedValue([node('ver-1', status)]);
 }
 
 beforeEach(() => {
@@ -56,6 +58,22 @@ describe('loadEditor', () => {
 
     await expect(loadEditor('m-1', 'ver-1')).resolves.toBeNull();
     expect(getById).not.toHaveBeenCalled();
+  });
+
+  it('읽는 사이에 이 버전이 판매를 시작했으면 지금 화면을 쓴다', async () => {
+    getById.mockResolvedValue(versionFixture({ status: 'active' }));
+
+    await expect(loadEditor('m-1', 'ver-1')).resolves.toBeNull();
+  });
+
+  it('읽는 사이에 다른 버전이 판매를 시작했으면 지금 화면을 쓴다', async () => {
+    listByMaster.mockResolvedValueOnce([node('ver-1', 'draft')]);
+    listByMaster.mockResolvedValueOnce([
+      node('ver-1', 'draft'),
+      node('ver-2', 'active'),
+    ]);
+
+    await expect(loadEditor('m-1', 'ver-1')).resolves.toBeNull();
   });
 
   it('볼 권한이 없는 것은 null 로 두고, 다른 실패는 실패로 알린다', async () => {

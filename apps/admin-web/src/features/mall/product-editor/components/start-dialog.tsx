@@ -13,20 +13,45 @@ import {
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import type { VersionLifecycleError } from '../../products-detail/components/version-lifecycle-actions/version-lifecycle-actions-model';
+import type { WorkState } from '../../use-report-work';
+import type { UnsettledWork, WorkKey } from '../lib/use-unsaved-work';
 import type { RemainingItem, RemainingKey } from '../model/remaining';
+
+const WORK_LABELS: Record<WorkKey, string> = {
+  photos: '사진',
+  description: '상세설명',
+  discount: '수량 할인',
+  addons: '추가 상품',
+};
+
+const WORK_TEXTS: Record<WorkState, string> = {
+  settled: '저장했어요',
+  unsaved: '저장하지 않았어요',
+  saving: '저장하고 있어요',
+  failed: '저장하지 못했어요',
+};
 
 type Props = {
   open: boolean;
   items: RemainingItem[];
+  unsettled: UnsettledWork[];
   starting: boolean;
   error: VersionLifecycleError | null;
   onOpenChange: (open: boolean) => void;
-  onGo: (key: RemainingKey) => void;
+  onGo: (key: RemainingKey | WorkKey) => void;
   onStart: () => void;
 };
 
-function describe(missing: RemainingItem[]) {
-  if (missing.some((item) => item.required)) {
+function describe(missing: RemainingItem[], unsettled: UnsettledWork[]) {
+  if (unsettled.length > 0) {
+    return {
+      title: '아직 저장하지 않은 곳이 있어요',
+      text: '저장이 끝나야 판매를 시작할 수 있어요.',
+      action: null,
+    };
+  }
+
+  if (missing.some((item) => item.required && !item.unknown)) {
     return {
       title: '아직 채울 곳이 있어요',
       text: '아래를 채우면 판매를 시작할 수 있어요.',
@@ -42,6 +67,14 @@ function describe(missing: RemainingItem[]) {
     };
   }
 
+  if (missing.some((item) => item.key === 'price' && item.unknown)) {
+    return {
+      title: '이대로 시작할까요?',
+      text: '판매가를 확인하지 못했어요. 비어 있으면 0원으로 팔릴 수 있어요.',
+      action: '그래도 시작',
+    };
+  }
+
   return {
     title: '이대로 시작할까요?',
     text: missing.some((item) => item.key === 'stock')
@@ -54,17 +87,32 @@ function describe(missing: RemainingItem[]) {
 export function StartDialog({
   open,
   items,
+  unsettled,
   starting,
   error,
   onOpenChange,
   onGo,
   onStart,
 }: Props) {
-  const target = useRef<RemainingKey | null>(null);
-  const missing = items.filter((item) => item.missing > 0);
-  const required = missing.filter((item) => item.required);
-  const shown = required.length > 0 ? required : missing;
-  const { title, text, action } = describe(missing);
+  const target = useRef<RemainingKey | WorkKey | null>(null);
+  const missing = items.filter((item) => item.missing > 0 || item.unknown);
+  const required = missing.filter((item) => item.required && !item.unknown);
+  const { title, text, action } = describe(missing, unsettled);
+  const lines =
+    unsettled.length > 0
+      ? unsettled.map(({ key, work }) => ({
+          key,
+          label: WORK_LABELS[key],
+          note: WORK_TEXTS[work],
+          go: '보러 가기',
+        }))
+      : (required.length > 0 ? required : missing).map((item) => ({
+          key: item.key,
+          label:
+            item.missing > 1 ? `${item.label} ${item.missing}개` : item.label,
+          note: item.unknown ? '확인 못 함' : null,
+          go: item.unknown ? '보러 가기' : '채우러 가기',
+        }));
 
   return (
     <AlertDialog
@@ -89,28 +137,28 @@ export function StartDialog({
           <AlertDialogDescription>{text}</AlertDialogDescription>
         </AlertDialogHeader>
 
-        {shown.length > 0 && (
+        {lines.length > 0 && (
           <ul className="flex flex-col divide-y rounded-md border">
-            {shown.map((item) => (
+            {lines.map((line) => (
               <li
-                key={item.key}
+                key={line.key}
                 className="flex items-center justify-between gap-3 px-3 py-2 text-sm"
               >
-                <span className="font-medium">
-                  {item.label}
-                  {item.missing > 1 && ` ${item.missing}개`}
-                </span>
+                <span className="flex-1 font-medium">{line.label}</span>
+                {line.note && (
+                  <span className="text-xs text-gray-500">{line.note}</span>
+                )}
                 <Button
                   type="button"
                   size="sm"
                   variant="outline"
                   disabled={starting}
                   onClick={() => {
-                    target.current = item.key;
+                    target.current = line.key;
                     onOpenChange(false);
                   }}
                 >
-                  채우러 가기
+                  {line.go}
                 </Button>
               </li>
             ))}

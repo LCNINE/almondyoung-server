@@ -51,6 +51,16 @@ describe('getRemaining', () => {
     expect(missingOf(loaded, { rows })).toEqual({});
   });
 
+  it('읽지 못한 판매가와 재고 연결은 채웠다고 하지 않고 모른다고 한다', () => {
+    const loaded = loadedFixture({ rules: null, matchings: null });
+    const items = getRemaining(toEditorDraft(loaded), loaded);
+
+    expect(
+      items.filter((item) => item.unknown).map((item) => item.key)
+    ).toEqual(['price', 'stock']);
+    expect(missingOf(loaded)).toEqual({});
+  });
+
   it('표에서 못 고치는 가격 규칙은 규칙으로 센다', () => {
     const loaded = loadedFixture();
     const [first] = loaded.rules?.basePriceRules ?? [];

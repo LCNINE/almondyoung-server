@@ -20,6 +20,7 @@ export type RemainingItem = {
   label: string;
   required: boolean;
   missing: number;
+  unknown: boolean;
 };
 
 function countMissingPrices(
@@ -70,7 +71,7 @@ export function getRemaining(
     draft.description?.trim() || draft.descriptionHtml
   );
 
-  return [
+  const items: Omit<RemainingItem, 'unknown'>[] = [
     {
       key: 'name',
       label: '상품명',
@@ -108,4 +109,13 @@ export function getRemaining(
       missing: Number(!hasDescription),
     },
   ];
+  const unknown: Partial<Record<RemainingKey, boolean>> = {
+    price: loaded.rules === null,
+    stock: loaded.matchings === null && info.fulfillmentKind !== 'digital',
+  };
+
+  return items.map((item) => ({
+    ...item,
+    unknown: unknown[item.key] ?? false,
+  }));
 }

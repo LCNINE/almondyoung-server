@@ -2,91 +2,173 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import {
+  LEAVE_FALLBACK_MS,
+  chooseNavigation,
+  createBackGuard,
+  navigateTo,
+  registerNavigationGuard,
+  routeLinkClick,
+} from '@/lib/navigation-guard';
 
 export type LeaveGuard = {
   asking: boolean;
-  ask: (href: string) => void;
+  ask: (go: () => void) => void;
   stay: () => void;
   leave: () => void;
 };
 
-function findInAppHref(event: MouseEvent): string | null {
-  const link =
-    event.target instanceof Element
-      ? event.target.closest<HTMLAnchorElement>('a[href]')
-      : null;
-  const opensElsewhere =
-    event.button !== 0 ||
-    event.metaKey ||
-    event.ctrlKey ||
-    event.shiftKey ||
-    event.altKey;
-
-  if (!link || opensElsewhere || link.hasAttribute('download')) {
-    return null;
-  }
-
-  const url = new URL(link.href, window.location.href);
-  const samePage =
-    url.pathname === window.location.pathname &&
-    url.search === window.location.search;
-
-  if (
-    (link.target && link.target !== '_self') ||
-    url.origin !== window.location.origin ||
-    samePage
-  ) {
-    return null;
-  }
-
-  return `${url.pathname}${url.search}${url.hash}`;
-}
-
-export function useLeaveGuard(shouldWarn: () => boolean): LeaveGuard {
+export function useLeaveGuard(
+  blocked: boolean,
+  fallbackHref: string
+): LeaveGuard {
   const router = useRouter();
-  const [href, setHref] = useState<string | null>(null);
-  const latest = useRef(shouldWarn);
+  const [go, setGo] = useState<(() => void) | null>(null);
+  const latest = useRef({ blocked, router, fallbackHref });
+  const leaving = useRef(false);
+  const backGuard = useRef<ReturnType<typeof createBackGuard> | null>(null);
+  const armed = useRef(false);
+
+  function ask(next: () => void) {
+    setGo(() => next);
+  }
 
   useLayoutEffect(() => {
-    latest.current = shouldWarn;
+    latest.current = { blocked, router, fallbackHref };
   });
 
   useEffect(() => {
-    function onUnload(event: BeforeUnloadEvent) {
-      if (latest.current()) {
-        event.preventDefault();
-      }
+    const shouldAsk = () => latest.current.blocked && !leaving.current;
+    let timer: number | undefined;
+
+    function goBack() {
+      backGuard.current?.release();
+      backGuard.current?.sync(false);
+      timer = window.setTimeout(
+        () => latest.current.router.replace(latest.current.fallbackHref),
+        LEAVE_FALLBACK_MS
+      );
+      window.history.go(-2);
+    }
+
+    const guard = createBackGuard({
+      history: window.history,
+      href: () => window.location.href,
+      confirm: () => {
+        if (!shouldAsk()) {
+          return true;
+        }
+
+        ask(goBack);
+
+        return false;
+      },
+      discard: () => undefined,
+      fallback: () =>
+        latest.current.router.replace(latest.current.fallbackHref),
+      setTimer: (run, ms) => {
+        const id = window.setTimeout(run, ms);
+
+        return () => window.clearTimeout(id);
+      },
+    });
+    backGuard.current = guard;
+
+    if (chooseNavigation(window.history.state) === 'replace') {
+      armed.current = true;
+      guard.sync(true);
     }
 
     function onClick(event: MouseEvent) {
-      const target = findInAppHref(event);
+      const link =
+        event.target instanceof Element
+          ? event.target.closest<HTMLAnchorElement>('a[href]')
+          : null;
 
-      if (target && latest.current()) {
+      if (!link || event.button !== 0 || link.hasAttribute('download')) {
+        return;
+      }
+
+      const url = new URL(link.href, window.location.href);
+      const action = routeLinkClick({
+        insidePreview: false,
+        dirty: shouldAsk(),
+        sameOrigin: url.origin === window.location.origin,
+        samePage:
+          url.pathname === window.location.pathname &&
+          url.search === window.location.search,
+        modified:
+          event.metaKey || event.ctrlKey || event.shiftKey || event.altKey,
+        newTab: link.target !== '' && link.target !== '_self',
+      });
+
+      if (action === 'confirm') {
         event.preventDefault();
         event.stopPropagation();
-        setHref(target);
+        ask(() =>
+          navigateTo(
+            latest.current.router,
+            `${url.pathname}${url.search}${url.hash}`
+          )
+        );
       }
     }
 
-    window.addEventListener('beforeunload', onUnload);
+    function onUnload(event: BeforeUnloadEvent) {
+      guard.left();
+      window.clearTimeout(timer);
+
+      if (shouldAsk()) {
+        event.preventDefault();
+      }
+    }
+
+    function onPopState() {
+      window.clearTimeout(timer);
+      guard.onPopState();
+    }
+
+    const unregister = registerNavigationGuard((next) => {
+      if (shouldAsk()) {
+        ask(next);
+      } else {
+        next();
+      }
+    });
+
     document.addEventListener('click', onClick, true);
+    window.addEventListener('beforeunload', onUnload);
+    window.addEventListener('popstate', onPopState);
 
     return () => {
-      window.removeEventListener('beforeunload', onUnload);
+      unregister();
       document.removeEventListener('click', onClick, true);
+      window.removeEventListener('beforeunload', onUnload);
+      window.removeEventListener('popstate', onPopState);
+      window.clearTimeout(timer);
+      guard.dispose();
+      backGuard.current = null;
+      armed.current = false;
     };
   }, []);
 
-  return {
-    asking: href !== null,
-    ask: setHref,
-    stay: () => setHref(null),
-    leave: () => {
-      if (href) {
-        router.push(href);
-      }
+  useEffect(() => {
+    leaving.current = false;
 
-      setHref(null);
+    if (blocked && !armed.current) {
+      armed.current = true;
+      backGuard.current?.sync(true);
+    }
+  }, [blocked]);
+
+  return {
+    asking: go !== null,
+    ask,
+    stay: () => setGo(null),
+    leave: () => {
+      leaving.current = true;
+      setGo(null);
+      go?.();
     },
   };
 }
