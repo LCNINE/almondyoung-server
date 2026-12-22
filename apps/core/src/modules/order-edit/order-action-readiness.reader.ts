@@ -9,7 +9,9 @@ import { ShipmentPlanningActor } from '../fulfillment/dto/shipment-planning.dto'
 import { loadStockHoldScope } from '../fulfillment/stock-hold/stock-hold-scope';
 import { SalesOrdersService } from '../sales-order/services/sales-orders.service';
 import { OrderEditTargetReader } from './order-edit-target.reader';
+import { CLOSED_ORDER_STATUSES } from './order-edit-status';
 import {
+  holdActionReadinessOf,
   orderActionReadinessOf,
   type HoldReadiness,
   type OrderAction,
@@ -29,6 +31,7 @@ export type OrderActionReadinessResponse = {
   salesOrderId: string;
   checkedAt: string;
   actions: Record<OrderAction, ActionReadiness>;
+  shipHold: Array<{ shipmentId: string } & ActionReadiness>;
 };
 
 type LiveBox = { id: string; status: string; supplierHandoffId: string | null };
@@ -62,37 +65,40 @@ export class OrderActionReadinessReader {
       const permissions = new Set<string>();
       const subject = authzSubjectOf(actor);
       for (const key of ACTION_PERMISSIONS) {
-        if (this.checkpoints.check('order_edit.kind', subject, [key])) {
+        if (this.checkpoints.check('cs_readiness.action', subject, [key])) {
           permissions.add(key);
         }
       }
 
       const cancelable =
         base.hasLines &&
-        !['cancelled', 'timeout'].includes(base.status) &&
+        !CLOSED_ORDER_STATUSES.includes(base.status) &&
         permissions.has('order.order.edit') &&
         permissions.has('order.order.cancel')
           ? await this.hasCancelableQuantity(tx, salesOrderId, base.cancelLineIds)
           : false;
 
-      const mayInspectBoxes =
-        !['cancelled', 'timeout'].includes(base.status) &&
-        (permissions.has('fulfillment.shipment.override_recipient') || permissions.has('fulfillment.order.hold'));
-      const liveBoxes = mayInspectBoxes ? await this.targets.liveShipmentsOfOrder(tx, salesOrderId) : [];
+      const liveBoxes = CLOSED_ORDER_STATUSES.includes(base.status)
+        ? []
+        : await this.targets.liveShipmentsOfOrder(tx, salesOrderId);
       const recipientReasonCode = recipientBlockOf(liveBoxes);
 
-      const sendExtraReasonCode = !base.fulfillmentOrderId
-        ? 'SEND_EXTRA_NO_FULFILLMENT_ORDER'
-        : !base.fulfillmentWarehouseId
-          ? 'SEND_EXTRA_NOT_WAREHOUSE'
-          : undefined;
+      const sendExtraReasonCode =
+        base.fulfillmentOrderCount > 1
+          ? 'SEND_EXTRA_MULTI_FO'
+          : !base.fulfillmentOrderId
+            ? 'SEND_EXTRA_NO_FULFILLMENT_ORDER'
+            : !base.fulfillmentWarehouseId
+              ? 'SEND_EXTRA_NOT_WAREHOUSE'
+              : undefined;
 
-      const hold =
-        liveBoxes.length === 0
-          ? ({ kind: 'none' } satisfies HoldReadiness)
-          : permissions.has('fulfillment.order.hold')
-            ? await this.holdReadiness(tx, liveBoxes[0].id)
-            : ({ kind: 'hold' } satisfies HoldReadiness);
+      const shipHold: OrderActionReadinessResponse['shipHold'] = [];
+      for (const box of liveBoxes) {
+        const hold = permissions.has('fulfillment.order.hold')
+          ? await this.holdReadiness(tx, box.id)
+          : ({ kind: 'hold' } satisfies HoldReadiness);
+        shipHold.push({ shipmentId: box.id, ...holdActionReadinessOf(hold, permissions) });
+      }
 
       return {
         salesOrderId,
@@ -103,9 +109,9 @@ export class OrderActionReadinessReader {
           cancelable,
           recipientReasonCode,
           sendExtraReasonCode,
-          hold,
           permissions,
         }),
+        shipHold,
       };
     });
   }

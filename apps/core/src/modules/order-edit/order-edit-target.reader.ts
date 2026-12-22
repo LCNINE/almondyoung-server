@@ -102,6 +102,7 @@ export class OrderEditTargetReader {
     cancelLineIds: string[];
     fulfillmentOrderId: string | null;
     fulfillmentWarehouseId: string | null;
+    fulfillmentOrderCount: number;
   } | null> {
     const orders = wmsTables.salesOrders;
     const lines = wmsTables.salesOrderLines;
@@ -120,10 +121,15 @@ export class OrderEditTargetReader {
         )`,
         fulfillmentOrderId: fulfillmentOrders.id,
         fulfillmentWarehouseId: fulfillmentOrders.warehouseId,
+        fulfillmentOrderCount: sql<number>`(
+          select count(*)::int from ${fulfillmentOrders}
+          where ${fulfillmentOrders.salesOrderId} = ${orders.id}
+        )`,
       })
       .from(orders)
       .leftJoin(fulfillmentOrders, eq(fulfillmentOrders.salesOrderId, orders.id))
       .where(eq(orders.id, salesOrderId))
+      .orderBy(asc(fulfillmentOrders.id))
       .limit(1);
 
     return row ?? null;

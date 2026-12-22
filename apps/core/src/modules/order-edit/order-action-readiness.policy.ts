@@ -1,4 +1,6 @@
-export type OrderAction = 'cancel' | 'recipient' | 'line_composition' | 'send_extra' | 'ship_hold';
+import { CLOSED_ORDER_STATUSES } from './order-edit-status';
+
+export type OrderAction = 'cancel' | 'recipient' | 'line_composition' | 'send_extra';
 
 export type ActionReadiness = {
   state: 'can_start' | 'blocked' | 'hidden';
@@ -14,11 +16,10 @@ export type OrderActionFacts = {
   cancelable: boolean;
   recipientReasonCode?: string;
   sendExtraReasonCode?: string;
-  hold: HoldReadiness;
   permissions: ReadonlySet<string>;
 };
 
-const REQUIRED: Record<OrderAction, readonly string[]> = {
+const REQUIRED: Record<OrderAction | 'ship_hold', readonly string[]> = {
   cancel: ['order.order.edit', 'order.order.cancel'],
   recipient: ['order.order.edit', 'fulfillment.shipment.override_recipient'],
   line_composition: ['order.order.edit', 'order.matching.write'],
@@ -27,8 +28,8 @@ const REQUIRED: Record<OrderAction, readonly string[]> = {
 };
 
 function verdict(
-  action: OrderAction,
-  facts: OrderActionFacts,
+  action: OrderAction | 'ship_hold',
+  facts: Pick<OrderActionFacts, 'permissions'>,
   state: ActionReadiness['state'],
   reasonCode: string | null = null,
 ): ActionReadiness {
@@ -54,14 +55,8 @@ function verdict(
 }
 
 export function orderActionReadinessOf(facts: OrderActionFacts): Record<OrderAction, ActionReadiness> {
-  const closed = ['cancelled', 'timeout'].includes(facts.orderStatus);
+  const closed = CLOSED_ORDER_STATUSES.includes(facts.orderStatus);
   const editState = closed ? 'hidden' : 'can_start';
-  const holdState =
-    facts.hold.kind === 'none'
-      ? verdict('ship_hold', facts, 'hidden')
-      : facts.hold.kind === 'blocked'
-        ? verdict('ship_hold', facts, 'blocked', facts.hold.reasonCode)
-        : verdict('ship_hold', facts, 'can_start');
 
   return {
     cancel: closed
@@ -81,6 +76,13 @@ export function orderActionReadinessOf(facts: OrderActionFacts): Record<OrderAct
       !closed && facts.sendExtraReasonCode
         ? verdict('send_extra', facts, 'blocked', facts.sendExtraReasonCode)
         : verdict('send_extra', facts, editState),
-    ship_hold: holdState,
   };
+}
+
+export function holdActionReadinessOf(hold: HoldReadiness, permissions: ReadonlySet<string>): ActionReadiness {
+  const facts = { permissions };
+  if (hold.kind === 'none') return verdict('ship_hold', facts, 'hidden');
+  if (hold.kind === 'blocked') return verdict('ship_hold', facts, 'blocked', hold.reasonCode);
+
+  return verdict('ship_hold', facts, 'can_start');
 }
