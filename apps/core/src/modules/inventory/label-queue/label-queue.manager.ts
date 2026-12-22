@@ -236,6 +236,32 @@ export class LabelQueueManager {
     }, tx);
   }
 
+  private async assertSeenLines(
+    trx: DbTx,
+    pending: (LabelQueueExpectedLine & { skuId: string })[],
+    ids: string[],
+    expected: LabelQueueExpectedLine[],
+  ): Promise<void> {
+    const { skus } = wmsTables;
+    const skuIds = [...new Set(pending.map((line) => line.skuId))];
+    const rows =
+      skuIds.length === 0
+        ? []
+        : await trx
+            .select({ id: skus.id, deleted: skus.isDeleted })
+            .from(skus)
+            .where(inArray(skus.id, skuIds))
+            .orderBy(skus.id)
+            .for('share');
+    const gone = new Set(rows.filter((row) => row.deleted).map((row) => row.id));
+
+    assertExpectedLines(
+      pending.map((line) => ({ ...line, deleted: gone.has(line.skuId) })),
+      ids,
+      expected,
+    );
+  }
+
   private async receiveLines(
     trx: DbTx,
     ids: string[],
@@ -253,18 +279,12 @@ export class LabelQueueManager {
     }
 
     const pending = await trx
-      .select({
-        id: labelQueueLines.id,
-        skuId: labelQueueLines.skuId,
-        copies: labelQueueLines.copies,
-        deleted: wmsTables.skus.isDeleted,
-      })
+      .select({ id: labelQueueLines.id, skuId: labelQueueLines.skuId, copies: labelQueueLines.copies })
       .from(labelQueueLines)
-      .innerJoin(wmsTables.skus, eq(wmsTables.skus.id, labelQueueLines.skuId))
       .where(and(inArray(labelQueueLines.id, ids), eq(labelQueueLines.received, false)))
       .orderBy(labelQueueLines.id)
-      .for('update', { of: labelQueueLines });
-    assertExpectedLines(pending, ids, input.expected);
+      .for('update');
+    if (input.expected) await this.assertSeenLines(trx, pending, ids, input.expected);
     if (pending.length === 0) return { received: 0, lineIds: [] };
 
     await this.inbound.simpleInbound(

@@ -346,16 +346,39 @@ describeIfDb('LabelQueueManager.receive (DB integration, rollback-only)', () => 
       return results.filter((r) => r.status === 'rejected' && String(r.reason).includes('deadlock'));
     }
 
-    async function waitForLockWait(): Promise<void> {
+    async function waitForLockWait(table = 'label_queue_lines'): Promise<void> {
       for (let i = 0; i < 100; i += 1) {
         const rows = await observer`
           select 1 from pg_stat_activity
-          where datname = current_database() and wait_event_type = 'Lock' and query ilike '%label_queue_lines%'`;
+          where datname = current_database() and wait_event_type = 'Lock' and query ilike ${`%${table}%`}`;
         if (rows.length > 0) return;
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
       throw new Error('receive 가 잠금을 기다리지 않았다');
     }
+
+    it('화면 매수를 보낸 receive 가 기다리는 사이 옵션이 삭제되어 커밋되면 입고하지 않는다', async () => {
+      const key = randomUUID();
+      const { warehouseId, skuId } = await seedCommitted([key, `${key}:inbound`]);
+      const [pending] = await db.insert(labelQueueLines).values({ skuId, received: false, copies: 3 }).returning();
+
+      let receiving: Promise<{ received: number; lineIds: string[] }> | undefined;
+      await db.transaction(async (trx) => {
+        await trx.update(wmsTables.skus).set({ isDeleted: true }).where(eq(wmsTables.skus.id, skuId));
+        receiving = manager.receive({
+          ids: [pending.id],
+          warehouseId,
+          idempotencyKey: key,
+          expected: [{ id: pending.id, copies: 3 }],
+        });
+        receiving.catch(() => undefined);
+        await waitForLockWait('skus');
+      });
+
+      await expect(receiving).rejects.toBeInstanceOf(LabelQueueChangedError);
+      expect(await committedReceiveCount(skuId)).toBe(0);
+      expect(await committedLines(skuId)).toEqual([{ id: pending.id, received: false, copies: 3 }]);
+    });
 
     it('consume 이 인쇄대기를 쥔 동안 receive 가 오면 교착 없이 끝난다', async () => {
       const key = randomUUID();
