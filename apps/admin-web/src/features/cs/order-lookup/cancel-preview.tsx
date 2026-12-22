@@ -187,7 +187,8 @@ export function CancelPreview({
         quantity !== '1' ||
         reason !== 'CUSTOMER_REQUEST' ||
         reasonText.trim() !== ''),
-    Boolean(pending) || recoveryBlocked
+    Boolean(pending) || recoveryBlocked,
+    working || loading
   );
 
   useEffect(() => {
@@ -459,7 +460,7 @@ export function CancelPreview({
             autoComplete="off"
             className="w-full min-w-0 rounded-md border border-gray-300 bg-white p-2 text-gray-900 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
             value={lineId}
-            disabled={!!pending || working || recoveryBlocked}
+            disabled={!!targetLineId || !!pending || working || recoveryBlocked}
             onChange={(event) => {
               invalidate();
               setLineId(event.target.value);
