@@ -1723,6 +1723,20 @@ describe('인쇄대기', () => {
     }
   );
 
+  it('빈 창은 잡았는데 인쇄대기 주소를 못 열면 팝업 막힘을 알린다', async () => {
+    open();
+    await screen.findByText('필튜브');
+    jest.spyOn(window, 'focus').mockImplementation(() => {});
+    popupAt('/inventory/status')
+      .mockReturnValueOnce(window)
+      .mockReturnValueOnce(null);
+    await press(/인쇄대기 목록/);
+
+    expect(toast.error).toHaveBeenCalledWith(
+      '팝업이 막혀 인쇄대기 목록을 열지 못했어요. 브라우저에서 팝업을 허용해 주세요'
+    );
+  });
+
   it('팝업이 막히면 우리말로 알린다', async () => {
     jest.spyOn(window, 'open').mockReturnValue(null);
     open();

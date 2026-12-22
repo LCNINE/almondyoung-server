@@ -18,8 +18,12 @@ function pathOf(opened: Window): string | null {
 
 function openLabelQueueWindow() {
   const opened = window.open('', NAME, FEATURES);
+  const shown =
+    opened && pathOf(opened) !== QUEUE_PATH
+      ? window.open(QUEUE_PATH, NAME, FEATURES)
+      : opened;
 
-  if (!opened) {
+  if (!shown) {
     toast.error(
       '팝업이 막혀 인쇄대기 목록을 열지 못했어요. 브라우저에서 팝업을 허용해 주세요'
     );
@@ -27,11 +31,7 @@ function openLabelQueueWindow() {
     return;
   }
 
-  if (pathOf(opened) !== QUEUE_PATH) {
-    window.open(QUEUE_PATH, NAME, FEATURES);
-  }
-
-  opened.focus();
+  shown.focus();
 }
 
 export function LabelQueueButton() {

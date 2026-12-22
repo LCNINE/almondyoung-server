@@ -776,4 +776,67 @@ describe('LabelQueuePage', () => {
     expect(api.receive).not.toHaveBeenCalled();
     expect(await screen.findByText('인쇄대기 줄이 없어요')).toBeTruthy();
   });
+
+  it('keeps the lines held when the question opened, even if coming back reloads newer copies', async () => {
+    api.list
+      .mockResolvedValueOnce([
+        line({ id: 'a-out', skuId: '1', copies: 3, received: false }),
+      ])
+      .mockResolvedValue([
+        line({ id: 'a-out', skuId: '1', copies: 6, received: false }),
+      ]);
+    setup();
+    await screen.findByText('바코드 인쇄대기 목록 1줄');
+    pick('상품1 옵션1');
+    fireEvent.click(printButton());
+
+    const dialog = screen.getByRole('dialog');
+
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    await waitFor(() => expect(api.list).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: /^선택한 1줄 인쇄/, hidden: true })
+          .textContent
+      ).toBe('선택한 1줄 인쇄 · 6장')
+    );
+    expect(within(dialog).getByText('3장')).toBeTruthy();
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: '입고하고 인쇄' })
+    );
+
+    expect(await screen.findByText(QUEUE_CHANGED)).toBeTruthy();
+    expect(api.receive).not.toHaveBeenCalled();
+  });
+
+  it('locks copies editing while coming back reloads the list', async () => {
+    const reload = deferred<LabelQueueLine[]>();
+
+    api.list
+      .mockResolvedValueOnce([line({ id: 'a', skuId: '1', copies: 2 })])
+      .mockReturnValueOnce(reload.promise);
+    setup();
+    await screen.findByText('바코드 인쇄대기 목록 1줄');
+
+    const copies = screen.getByRole<HTMLInputElement>('textbox', {
+      name: '상품1 옵션1 매수',
+    });
+
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    await waitFor(() => expect(copies.disabled).toBe(true));
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: '장씩 전체적용' })
+        .disabled
+    ).toBe(true);
+
+    await act(async () =>
+      reload.resolve([line({ id: 'a', skuId: '1', copies: 4 })])
+    );
+    await waitFor(() => expect(copies.disabled).toBe(false));
+    expect(copies.value).toBe('4');
+  });
 });
