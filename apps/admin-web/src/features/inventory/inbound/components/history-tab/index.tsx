@@ -1,6 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { toast } from 'sonner';
 import { DataTable } from '@/components/data-table';
 import { useDataTable } from '@/hooks/use-data-table';
 import { useInboundHistoryTableColumns } from '@/hooks/table/columns/use-inbound-history-table-columns';
@@ -13,13 +15,52 @@ import { ReceiptDetailDrawer } from './receipt-detail-drawer';
 const PAGE_SIZE = 20;
 
 export function HistoryTab() {
+  const params = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
   const { searchParams } = useInboundHistoryTableQuery();
   const { data, isLoading, isFetching } = useInboundReceipts(searchParams);
 
   const rows = data?.items ?? [];
   const total = data?.total ?? 0;
   const [detailId, setDetailId] = useState<string | null>(null);
-  const detailRow = selectReceiptById(rows, detailId);
+
+  const linkedReceiptId = params.get('receiptId');
+  const linkedLineId = params.get('lineId');
+  const linkedWarehouseId = params.get('warehouseId');
+  const linkedQuery = !!linkedReceiptId && !!linkedWarehouseId;
+  const linked = useInboundReceipts(
+    {
+      warehouseId: linkedWarehouseId ?? undefined,
+      receiptId: linkedReceiptId ?? undefined,
+      status: 'all',
+      limit: 1,
+    },
+    { enabled: linkedQuery }
+  );
+  const linkedRow = linkedQuery
+    ? selectReceiptById(linked.data?.items ?? [], linkedReceiptId)
+    : null;
+  const linkedMissing =
+    !!linkedReceiptId &&
+    (!linkedQuery || linked.isError || (linked.isSuccess && !linkedRow));
+  const detailRow = linkedRow ?? selectReceiptById(rows, detailId);
+  const query = params.toString();
+
+  const clearLinked = useCallback(() => {
+    const next = new URLSearchParams(query);
+
+    next.delete('receiptId');
+    next.delete('lineId');
+    router.replace(`${pathname}?${next.toString()}`);
+  }, [query, router, pathname]);
+
+  useEffect(() => {
+    if (!linkedMissing) return;
+
+    toast.error('입고 기록을 찾지 못했어요');
+    clearLinked();
+  }, [linkedMissing, clearLinked]);
 
   const columns = useInboundHistoryTableColumns({
     onDetail: (row) => setDetailId(row.id),
@@ -48,9 +89,14 @@ export function HistoryTab() {
 
       <ReceiptDetailDrawer
         row={detailRow}
+        focusLineId={linkedRow ? linkedLineId : null}
         open={!!detailRow}
         onOpenChange={(open) => {
-          if (!open) setDetailId(null);
+          if (open) return;
+
+          setDetailId(null);
+
+          if (linkedReceiptId) clearLinked();
         }}
       />
     </>

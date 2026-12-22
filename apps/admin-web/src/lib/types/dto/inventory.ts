@@ -438,7 +438,9 @@ export interface VerifyBarcodeRequest {
 export interface InboundReceiptsQuery {
   skuId?: string;
   warehouseId?: string;
+  receiptId?: string;
   method?: InboundMethod;
+  status?: 'posted' | 'voided' | 'all';
   startDate?: string;
   endDate?: string;
   limit?: number;
@@ -478,6 +480,8 @@ export interface InboundReceiptLineDto {
   canceledQty: number;
   putawayFromOriginQty: number;
   source: 'direct' | 'purchase_order' | 'inbound_shipment';
+  skuName?: string;
+  groupName?: string | null;
   createdAt: string;
   updatedAt: string;
 }

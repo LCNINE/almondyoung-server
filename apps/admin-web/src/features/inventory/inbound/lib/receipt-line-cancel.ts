@@ -14,3 +14,12 @@ export function receiptLineCancelRoute(
 export const INBOUND_SHIPMENT_SOURCE_LABEL = '선적 입고';
 export const INBOUND_SHIPMENT_CANCEL_NOTICE =
   '선적 입고는 물류 앱의 선적 상자 화면에서 취소해요';
+
+export function receiptLineName(
+  line: Pick<InboundReceiptLineDto, 'skuName' | 'groupName'>
+): string | null {
+  if (!line.skuName) return null;
+  if (!line.groupName || line.groupName === line.skuName) return line.skuName;
+
+  return `${line.groupName} ${line.skuName}`;
+}

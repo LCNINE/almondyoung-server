@@ -1,10 +1,11 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
+import { cn } from '@/lib/utils/ui';
 import {
   useCancelInbound,
   useCancelPurchaseOrderReceiptLine,
@@ -22,6 +23,7 @@ import {
   INBOUND_SHIPMENT_CANCEL_NOTICE,
   INBOUND_SHIPMENT_SOURCE_LABEL,
   receiptLineCancelRoute,
+  receiptLineName,
 } from '../../../lib/receipt-line-cancel';
 import { MemoDialog } from '../../line-action-menu/memo-dialog';
 
@@ -43,14 +45,42 @@ type LineAction = 'putaway' | 'return' | 'cancel' | 'memo';
 
 type Props = {
   row: InboundReceiptHistoryDto | null;
+  focusLineId?: string | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 };
 
-export function ReceiptDetailDrawer({ row, open, onOpenChange }: Props) {
+export function ReceiptDetailDrawer({ row, focusLineId = null, open, onOpenChange }: Props) {
   const [activeLine, setActiveLine] = useState<InboundReceiptLineDto | null>(null);
   const [activeAction, setActiveAction] = useState<LineAction | null>(null);
+  const autoOpened = useRef<string | null>(null);
   const { canRun } = usePermissionCheck();
+
+  const canCancel = (line: InboundReceiptLineDto) => {
+    const route = receiptLineCancelRoute(line.source);
+
+    if (route === 'inbound_shipment') return false;
+
+    return canRun(route === 'purchase_order' ? useCancelPurchaseOrderReceiptLine : useCancelInbound);
+  };
+
+  const focusLine = row?.lines.find((line) => line.id === focusLineId) ?? null;
+  const focusKey = row && focusLine ? `${row.id}:${focusLine.id}` : null;
+  const focusCancellable = focusLine ? canCancel(focusLine) : false;
+
+  useEffect(() => {
+    if (!focusKey) {
+      autoOpened.current = null;
+
+      return;
+    }
+
+    if (!focusLine || !focusCancellable || autoOpened.current === focusKey) return;
+
+    autoOpened.current = focusKey;
+    setActiveLine(focusLine);
+    setActiveAction('cancel');
+  }, [focusKey, focusLine, focusCancellable]);
 
   const { data: workLogs } = useInboundWorkLogs(
     row
@@ -98,10 +128,23 @@ export function ReceiptDetailDrawer({ row, open, onOpenChange }: Props) {
                 <p className="text-sm text-muted-foreground">라인 정보 없음</p>
               ) : (
                 row.lines.map((line) => (
-                  <div key={line.id} className="rounded-md border p-3">
+                  <div
+                    key={line.id}
+                    className={cn(
+                      'rounded-md border p-3',
+                      line.id === focusLineId && 'border-2 border-[#1c84c6] bg-[#eef6fc]'
+                    )}
+                  >
                     <div className="flex items-start justify-between">
                       <div className="flex flex-col gap-0.5 text-sm">
-                        <span className="font-mono text-xs text-muted-foreground">{line.skuId.substring(0, 8)}…</span>
+                        {line.id === focusLineId && (
+                          <span className="text-xs font-semibold text-[#1c84c6]">입출고 목록에서 고른 기록</span>
+                        )}
+                        {receiptLineName(line) ? (
+                          <span className="font-bold">{receiptLineName(line)}</span>
+                        ) : (
+                          <span className="font-mono text-xs text-muted-foreground">{line.skuId.substring(0, 8)}…</span>
+                        )}
                         <span>수량: {line.quantity} | 회송: {line.returnedQty} | 취소: {line.canceledQty} | 적치: {line.putawayFromOriginQty}</span>
                         {receiptLineCancelRoute(line.source) === 'inbound_shipment' && (
                           <>
@@ -118,7 +161,7 @@ export function ReceiptDetailDrawer({ row, open, onOpenChange }: Props) {
                         {canRun(useReturnInbound) && (
                           <Button size="sm" variant="outline" onClick={() => openAction(line, 'return')}>회송</Button>
                         )}
-                        {receiptLineCancelRoute(line.source) !== 'inbound_shipment' && canRun(receiptLineCancelRoute(line.source) === 'purchase_order' ? useCancelPurchaseOrderReceiptLine : useCancelInbound) && (
+                        {canCancel(line) && (
                           <Button size="sm" variant="outline" onClick={() => openAction(line, 'cancel')}>취소</Button>
                         )}
                         {canRun(useUpdateInboundLineMemo) && (
