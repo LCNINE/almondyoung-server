@@ -279,6 +279,11 @@ describe('1. 발송 — 송장을 찍고 상품을 찍어 내보낸다', () => {
     await waitFor(() => expect(server.resets).toEqual(['s-1']), SLOW);
 
     await waitFor(() => expect(progress()).toHaveTextContent('0 / 4'), SLOW);
+    await waitFor(
+      () =>
+        expect(document.querySelector('[data-intake="open"]')).not.toBeNull(),
+      SLOW
+    );
     expect(reset).toBeEnabled();
     expect(screen.getByRole('textbox', { name: '바코드' })).toHaveFocus();
     scan('8801001');
