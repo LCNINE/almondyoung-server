@@ -6,7 +6,7 @@ import { ConsolidationService } from '../services/consolidation.service';
 import { FulfillmentWorkflowGate } from '../services/fulfillment-workflow-gate.service';
 import { ShipmentPlanningService } from '../services/shipment-planning.service';
 import { WaybillManager } from './waybill.manager';
-import { WaybillService } from './waybill.service';
+import { toView, WaybillService } from './waybill.service';
 import type { WaybillRow } from './waybill.types';
 
 const at = new Date('2026-11-12T00:00:00Z');
@@ -36,8 +36,14 @@ describe('WaybillService void 후 보류 작업 재개', () => {
   let module: TestingModule;
   let service: WaybillService;
   const manager = {
+    issueForShipment: jest.fn(),
+    abandon: jest.fn(),
+    registerManual: jest.fn(),
     void: jest.fn(),
     voidForRecall: jest.fn(),
+    reissue: jest.fn(),
+    resumeActive: jest.fn(),
+    getActiveWaybill: jest.fn(),
     findWithdrawalVoid: jest.fn(),
     returnIdleToDraft: jest.fn(),
   };
@@ -245,5 +251,53 @@ describe('WaybillService void 후 보류 작업 재개', () => {
 
     expect(consolidation.findPendingOperationIdForSource).not.toHaveBeenCalled();
     expect(planning.findPendingCancellationOperationId).not.toHaveBeenCalled();
+  });
+
+  it('같은 키의 무효 재생 응답은 첫 응답과 날짜 null까지 값이 같다', async () => {
+    const firstRow = { ...voided, nextAttemptAt: null };
+    const replayRow = JSON.parse(JSON.stringify(firstRow)) as WaybillRow;
+    consolidation.findPendingOperationIdForSource.mockResolvedValue(null);
+    planning.findPendingCancellationOperationId.mockResolvedValue(null);
+    manager.void.mockResolvedValueOnce(firstRow).mockResolvedValueOnce(replayRow);
+
+    const actor = { id: 'actor', roles: [] };
+    const first = await service.voidByOperator('wb-1', { reason: '오기' }, 'same-key', actor);
+    const replay = await service.voidByOperator('wb-1', { reason: '오기' }, 'same-key', actor);
+
+    expect(replay).toEqual(first);
+    expect(manager.returnIdleToDraft).toHaveBeenNthCalledWith(2, 'source-1', at);
+  });
+
+  it('발급·수기등록·폐기·재발급·회수용 무효의 재생 날짜를 같은 보기로 바꾼다', async () => {
+    const row = { ...voided, nextAttemptAt: at };
+    const replay = JSON.parse(JSON.stringify(row)) as WaybillRow;
+    const actor = { id: 'actor', roles: [] };
+    const opts = { carrier: 'HANJIN' as const, expectedManifestVersion: 1 };
+    manager.issueForShipment.mockResolvedValue(replay);
+    manager.registerManual.mockResolvedValue(replay);
+    manager.abandon.mockResolvedValue(replay);
+    manager.reissue.mockResolvedValue(replay);
+    manager.voidForRecall.mockResolvedValue(replay);
+    manager.resumeActive.mockResolvedValue(replay);
+    manager.getActiveWaybill.mockResolvedValue(replay);
+
+    const results = await Promise.all([
+      service.issueForShipment('source-1', opts, 'issue-key', actor),
+      service.registerManual('source-1', { ...opts, trackingNo: '1234567890' }, 'manual-key', actor),
+      service.abandon('wb-1', { reason: '폐기' }, 'abandon-key', actor),
+      service.reissue('source-1', opts, 'reissue-key', actor),
+      service.voidForRecall('source-1', { reason: '회수' }, 'recall-key', actor),
+      service.resumeActive('source-1', opts),
+      service.getActiveWaybill('source-1'),
+    ]);
+
+    for (const result of results) {
+      expect(result).toEqual(toView(row));
+      expect(result).toMatchObject({
+        issuedAt: at.toISOString(),
+        voidedAt: at.toISOString(),
+        nextAttemptAt: at.toISOString(),
+      });
+    }
   });
 });
