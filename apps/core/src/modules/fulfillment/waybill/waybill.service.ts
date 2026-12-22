@@ -8,8 +8,7 @@ import { withdrawalVoidKey } from '../services/waybill-void-keys';
 function restoreWaybillDate(value: Date | string | null | undefined): Date | null {
   if (value == null) return null;
 
-  const date = value instanceof Date ? value : new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date;
+  return value instanceof Date ? value : new Date(value);
 }
 
 export function toView(row: WaybillRow): WaybillView {

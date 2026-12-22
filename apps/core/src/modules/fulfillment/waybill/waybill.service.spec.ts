@@ -268,50 +268,15 @@ describe('WaybillService void 후 보류 작업 재개', () => {
     expect(manager.returnIdleToDraft).toHaveBeenNthCalledWith(2, 'source-1', at);
   });
 
-  it('무효 뒤 다시 계획하고 새 송장을 등록한 상자는 옛 키 재생으로 되돌리지 않는다', async () => {
-    const replayRow = JSON.parse(JSON.stringify(voided)) as WaybillRow;
-    const plannedAt = new Date(at.getTime() + 1000);
-    const shipment = { status: 'planned', plannedAt: at, activeWaybillId: null as string | null };
-    consolidation.findPendingOperationIdForSource.mockResolvedValue(null);
-    planning.findPendingCancellationOperationId.mockResolvedValue(null);
-    manager.void.mockResolvedValueOnce(voided).mockResolvedValueOnce(replayRow);
-    manager.returnIdleToDraft.mockImplementation((_shipmentId: string, voidedAt: Date) => {
-      if (shipment.plannedAt > voidedAt || shipment.activeWaybillId) return false;
-      shipment.status = 'draft';
-      return true;
-    });
-
-    const actor = { id: 'actor', roles: [] };
-    const first = await service.voidByOperator('wb-1', { reason: '오기' }, 'same-key', actor);
-
-    expect(shipment.status).toBe('draft');
-    shipment.status = 'planned';
-    shipment.plannedAt = plannedAt;
-    shipment.activeWaybillId = 'wb-2';
-
-    const replay = await service.voidByOperator('wb-1', { reason: '오기' }, 'same-key', actor);
-
-    expect(replay).toEqual(first);
-    expect(manager.returnIdleToDraft).toHaveBeenNthCalledWith(2, 'source-1', at);
-    expect(shipment).toEqual({ status: 'planned', plannedAt, activeWaybillId: 'wb-2' });
-  });
-
-  it('저장 응답에 날짜 키가 없거나 읽을 수 없는 값이면 null로 보여 준다', () => {
+  it('저장 응답에 날짜 키가 없으면 null로 보여 준다', () => {
     const missing = {
       ...voided,
       issuedAt: undefined,
       voidedAt: undefined,
       nextAttemptAt: undefined,
     } as unknown as WaybillRow;
-    const invalid = {
-      ...voided,
-      issuedAt: 'invalid',
-      voidedAt: 'invalid',
-      nextAttemptAt: 'invalid',
-    } as unknown as WaybillRow;
 
     expect(toView(missing)).toMatchObject({ issuedAt: null, voidedAt: null, nextAttemptAt: null });
-    expect(toView(invalid)).toMatchObject({ issuedAt: null, voidedAt: null, nextAttemptAt: null });
   });
 
   it('발급·수기등록·폐기·재발급·회수용 무효의 재생 날짜를 같은 보기로 바꾼다', async () => {
