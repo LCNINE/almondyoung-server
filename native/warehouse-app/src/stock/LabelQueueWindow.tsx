@@ -33,6 +33,7 @@ import {
   type LabelQueueLine,
   type LabelQueueSort,
 } from './labelQueue';
+import { SkeletonTableRows } from './Skeleton';
 import { StockWindow } from './StockWindow';
 
 const SORTS: { value: LabelQueueSort; name: string }[] = [
@@ -89,7 +90,7 @@ export function LabelQueueWindow({
   const { warehouseName: here } = useWarehouse();
   const [sort, setSort] = useState<LabelQueueSort>('created');
   const [size, setSize] = useState<SkuLabelSize>(() => readSkuLabelSize(prefs));
-  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [picked, setPicked] = useState<Set<string> | null>(null);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [allCopies, setAllCopies] = useState('1');
   const [target, setTarget] = useState(warehouseId ?? '');
@@ -111,7 +112,8 @@ export function LabelQueueWindow({
   const { run, busy } = usePrintLabels(prefs, print);
 
   const lines = queue.data ?? [];
-  const chosen = lines.filter((l) => picked.has(l.id));
+  const isPicked = (id: string) => picked === null || picked.has(id);
+  const chosen = lines.filter((l) => isPicked(l.id));
   const printable = chosen.filter((l) => !l.deleted);
   const unreceived = printable.filter((l) => !l.received);
   const sheets = printable.reduce((t, l) => t + l.copies, 0);
@@ -214,7 +216,7 @@ export function LabelQueueWindow({
 
   const toggle = (id: string) =>
     setPicked((now) => {
-      const next = new Set(now);
+      const next = new Set(now ?? lines.map((l) => l.id));
       if (next.has(id)) next.delete(id);
       else next.add(id);
 
@@ -529,7 +531,9 @@ export function LabelQueueWindow({
       setPicked(
         (now) =>
           new Set(
-            [...now].filter((id) => !ids.includes(id)).concat(res.lineIds)
+            [...(now ?? lines.map((l) => l.id))]
+              .filter((id) => !ids.includes(id))
+              .concat(res.lineIds)
           )
       );
       say(`미입고 ${count(res.received)}줄을 입고했어요`);
@@ -649,7 +653,7 @@ export function LabelQueueWindow({
           </button>
         </div>
         <div className="wbox">
-          <table>
+          <table aria-busy={queue.isLoading}>
             <thead>
               <tr>
                 <th scope="col">
@@ -676,6 +680,7 @@ export function LabelQueueWindow({
               </tr>
             </thead>
             <tbody>
+              {queue.isLoading && <SkeletonTableRows cols={8} />}
               {lines.map((line) => (
                 <tr
                   key={line.id}
@@ -685,7 +690,7 @@ export function LabelQueueWindow({
                     <input
                       type="checkbox"
                       aria-label={`${line.productName} ${line.optionName} 선택`}
-                      checked={picked.has(line.id)}
+                      checked={isPicked(line.id)}
                       onChange={() => toggle(line.id)}
                     />
                   </td>

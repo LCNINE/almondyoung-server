@@ -178,7 +178,7 @@ it('tells a signed-in account without warehouse permission to switch accounts in
       '작업 저장소나 서버 연결을 확인하지 못했어요. 연결을 확인해 주세요.'
     )
   ).toBeNull();
-  expect(screen.queryByRole('button', { name: '처리 내역 확인' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '다시 연결' })).toBeNull();
 
   fireEvent.click(screen.getByRole('button', { name: '다른 계정으로 로그인' }));
 
@@ -205,7 +205,7 @@ it('recovers from a transient IndexedDB open failure after scope succeeds', asyn
   expect(fetchMock).toHaveBeenCalledTimes(1);
   expect(screen.getByText('입고 실행').closest('[inert]')).not.toBeNull();
 
-  await userEvent.click(screen.getByRole('button', { name: '처리 내역 확인' }));
+  await userEvent.click(screen.getByRole('button', { name: '다시 연결' }));
 
   await waitFor(() =>
     expect(screen.getByText('입고 실행').closest('[inert]')).toBeNull()
@@ -215,6 +215,28 @@ it('recovers from a transient IndexedDB open failure after scope succeeds', asyn
       '작업 저장소나 서버 연결을 확인하지 못했어요. 연결을 확인해 주세요.'
     )
   ).toBeNull();
+});
+
+it('다시 연결을 눌러도 안 되면 아직 안 된다고 말한다', async () => {
+  authed = true;
+  vi.mocked(indexedDB.open)
+    .mockImplementationOnce(() => {
+      throw new Error('indexeddb unavailable');
+    })
+    .mockImplementationOnce(() => {
+      throw new Error('indexeddb unavailable');
+    });
+  renderBoundary(
+    <WorkArea kind="inbound">
+      <button>입고 실행</button>
+    </WorkArea>
+  );
+
+  const again = await screen.findByRole('button', { name: '다시 연결' });
+  expect(screen.queryByText(/아직 연결이 안 돼요/)).toBeNull();
+  await userEvent.click(again);
+
+  expect(await screen.findByText(/아직 연결이 안 돼요/)).toBeInTheDocument();
 });
 
 it('rechecks readiness on reconnect after a transient IndexedDB failure', async () => {

@@ -39,7 +39,7 @@ import { Pager } from '../core/design/Pager';
 import { RestockDialog } from './RestockDialog';
 import { StockLayout } from './StockLayout';
 import { Chevron, Menu, type MenuItem } from './StockMenus';
-import { StockRows } from './StockRows';
+import { StockRows, StockRowsSkeleton } from './StockRows';
 import { FormRow, StockWindow } from './StockWindow';
 import type {
   StockExtFilters,
@@ -643,6 +643,11 @@ export function StockListPage({
     <StockLayout
       page="list"
       io={io?.mode}
+      locked={batching}
+      onWarehouse={() => {
+        setPicked(new Set());
+        setPage(1);
+      }}
       onOpenIo={(mode) => setIo({ mode })}
       onEscape={() => {
         if (!menu) return false;
@@ -1035,6 +1040,7 @@ export function StockListPage({
           {errorMessage(groups.error)}
         </div>
       )}
+      {groups.isLoading && <StockRowsSkeleton />}
       {data && (
         <StockRows
           groups={data.data}
@@ -1076,7 +1082,7 @@ export function StockListPage({
           group={io.group}
           onClose={() => setIo(null)}
           onHistory={(group, sku) => setDialog({ kind: 'history', group, sku })}
-          onGoLog={() => void navigate({ to: '/stock/log' })}
+          onOpenQueue={() => setDialog({ kind: 'queue' })}
           prefs={prefs}
         />
       )}

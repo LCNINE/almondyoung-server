@@ -78,6 +78,28 @@ export function stockGroupsPath(q: StockGroupsQuery): string {
   return `/inventory/stocks/summary/by-group?${params}`;
 }
 
+export function eventReason(event: {
+  reason?: string | null;
+  memo?: string | null;
+}): string | null {
+  const reason = event.reason ?? null;
+  const undone = reason?.replace(/^REVERSAL of [0-9a-f-]+:?\s*/i, '');
+
+  if (undone !== undefined && undone !== reason) return undone || '취소';
+
+  if (!reason?.includes('_inbound')) return reason;
+
+  return event.memo ? `입고 · ${event.memo}` : '입고';
+}
+
+const keyWarehouse = (key: readonly unknown[] | undefined) => {
+  const query = key?.[1];
+
+  return typeof query === 'object' && query !== null && 'warehouseId' in query
+    ? query.warehouseId
+    : null;
+};
+
 export function useStockGroups(q: StockGroupsQuery | null) {
   const api = useApiClient();
 
@@ -85,7 +107,8 @@ export function useStockGroups(q: StockGroupsQuery | null) {
     queryKey: ['stock-groups', q],
     queryFn: () => api.request<StockGroupsPage>({ path: stockGroupsPath(q!) }),
     enabled: q !== null,
-    placeholderData: (previous) => previous,
+    placeholderData: (previous, query) =>
+      keyWarehouse(query?.queryKey) === q?.warehouseId ? previous : undefined,
   });
 }
 
@@ -362,7 +385,8 @@ export function useStockEvents(q: StockEventsQuery | null) {
     queryFn: q
       ? () => api.request<StockEventsPage>({ path: stockEventsPath(q) })
       : skipToken,
-    placeholderData: (previous) => previous,
+    placeholderData: (previous, query) =>
+      keyWarehouse(query?.queryKey) === q?.warehouseId ? previous : undefined,
   });
 }
 

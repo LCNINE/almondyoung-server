@@ -60,6 +60,21 @@ describe('2-⑤ 입출고 목록', () => {
     vi.useRealTimers();
   });
 
+  it('입고 기록은 내부 값 대신 입고와 작업메모를 보여 준다', async () => {
+    renderStock(
+      eventsReply([
+        event({ reason: 'simple_inbound', memo: '테스트' }),
+        event({ id: 'e-2', reason: 'simple_inbound', memo: null }),
+      ]),
+      { at: '/stock/log' }
+    );
+
+    expect(
+      await screen.findByRole('cell', { name: '입고 · 테스트' })
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/simple_inbound/)).toBeNull();
+  });
+
   it('들어오면 오늘 하루 기록을 첫 쪽부터 받는다', async () => {
     const { calls } = renderStock(eventsReply([]), { at: '/stock/log' });
 

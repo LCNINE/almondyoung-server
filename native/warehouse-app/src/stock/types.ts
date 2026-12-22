@@ -145,6 +145,7 @@ export interface StockEventRow {
   actorId: string | null;
   cancelled: boolean;
   isReversal: boolean;
+  memo?: string | null;
 }
 
 export interface StockEventsPage {

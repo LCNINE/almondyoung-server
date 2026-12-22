@@ -9,7 +9,8 @@ import {
   useSkuStockHistory,
 } from '../domains/inventory/useSkuDetail';
 import type { StockHistoryEvent } from '../domains/inventory/types';
-import { useUnshippedOrders } from './api';
+import { eventReason, useUnshippedOrders } from './api';
+import { SkeletonTableRows } from './Skeleton';
 import { FormRow, StockWindow } from './StockWindow';
 import type { StockGroup, StockSku } from './types';
 
@@ -36,15 +37,17 @@ function Table({
   cols,
   rows,
   empty,
+  loading,
 }: {
   label: string;
   cols: string[];
   rows: string[][];
   empty?: string;
+  loading?: boolean;
 }) {
   return (
     <div className="wbox">
-      <table aria-label={label}>
+      <table aria-label={label} aria-busy={loading}>
         <thead>
           <tr>
             {cols.map((c) => (
@@ -55,6 +58,7 @@ function Table({
           </tr>
         </thead>
         <tbody>
+          {loading && <SkeletonTableRows cols={cols.length} rows={3} />}
           {rows.map((cells, i) => (
             <tr key={i}>
               {cells.map((cell, k) => (
@@ -64,7 +68,7 @@ function Table({
           ))}
         </tbody>
       </table>
-      {rows.length === 0 && empty && (
+      {!loading && rows.length === 0 && empty && (
         <div className="empty" style={{ padding: 26 }}>
           {empty}
         </div>
@@ -116,7 +120,7 @@ export function OptionHistoryDialog({
         n > 0 ? '입고' : '출고',
         warehouseName ?? '-',
         transitionLabel(event.transitionType),
-        event.reason ?? '-',
+        eventReason(event) ?? '-',
         n > 0 ? count(n) : '-',
         '-',
         n < 0 ? count(-n) : '-',
@@ -206,11 +210,8 @@ export function OptionHistoryDialog({
             o.canShip ? '가능' : '불가',
             count(o.remainingQuantity),
           ])}
-          empty={
-            unshipped.isLoading
-              ? '불러오는 중이에요'
-              : '해당옵션이 매칭된 미발송 주문이 없습니다.'
-          }
+          loading={unshipped.isLoading}
+          empty="해당옵션이 매칭된 미발송 주문이 없습니다."
         />
       </div>
       <div className="wblock">
@@ -230,11 +231,8 @@ export function OptionHistoryDialog({
             '당시재고',
           ]}
           rows={moves}
-          empty={
-            history.isLoading
-              ? '불러오는 중이에요'
-              : '해당옵션은 입출고된 내역이 없습니다.'
-          }
+          loading={history.isLoading}
+          empty="해당옵션은 입출고된 내역이 없습니다."
         />
       </div>
     </StockWindow>

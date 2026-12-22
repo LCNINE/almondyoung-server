@@ -154,6 +154,7 @@ function ActiveBoundary({
   );
   const [now, setNow] = useState(Date.now());
   const [checking, setChecking] = useState(false);
+  const [retried, setRetried] = useState(false);
   const [navigator, setNavigator] = useState<WorkNavigator | null>(null);
   // 이동을 막은 화면 — 그 화면을 떠나거나 남은 작업이 바뀌면 지운다
   const [goBlockedAt, setGoBlockedAt] = useState<string | null>(null);
@@ -161,6 +162,11 @@ function ActiveBoundary({
   const ready = readiness.status === 'ready';
   const scope = ready ? readiness.scope : null;
   const problem = authed && readiness.status === 'failed';
+
+  useEffect(() => {
+    if (!problem && !checking) setRetried(false);
+  }, [problem, checking]);
+
   const denied = readiness.status === 'failed' && readiness.denied;
   const restoring = authed && !ready && !problem;
   const workerName = useCallback(
@@ -238,6 +244,11 @@ function ActiveBoundary({
                     ? '작업 저장소나 서버 연결을 확인하지 못했어요. 연결을 확인해 주세요.'
                     : state.message}
               </p>
+              {problem && !denied && retried && (
+                <p className="mt-1 text-sm text-red-700">
+                  아직 연결이 안 돼요. 잠시 뒤 다시 눌러 주세요.
+                </p>
+              )}
               {goBlocked && (
                 <p className="mt-1 text-sm text-red-700">
                   {
@@ -274,11 +285,12 @@ function ActiveBoundary({
                       try {
                         await recheck();
                       } finally {
+                        setRetried(true);
                         setChecking(false);
                       }
                     }}
                   >
-                    처리 내역 확인
+                    {problem ? '다시 연결' : '처리 내역 확인'}
                   </Button>
                   <Button
                     className="ml-2 mt-2"

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 const TOAST_MS = 2600;
 
 export interface InboundToast {
-  kind: 'saved' | 'cancelled' | 'ok' | 'warn';
+  kind: 'saved' | 'shipped' | 'cancelled' | 'ok' | 'warn';
   /** 무엇을 몇 개 — 「이쑤시개 면봉 100개입 12개」 */
   detail: string;
 }
@@ -39,6 +39,7 @@ export function inboundToastDetail(
 
 const LOOK = {
   saved: { title: '입고 완료', icon: 'bg-green-600' },
+  shipped: { title: '출고 완료', icon: 'bg-green-600' },
   cancelled: { title: '입고 취소', icon: 'bg-zinc-600' },
   ok: { title: null, icon: 'bg-green-600' },
   warn: { title: null, icon: 'bg-red-600' },
