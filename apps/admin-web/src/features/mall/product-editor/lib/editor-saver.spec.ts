@@ -19,7 +19,7 @@ import { readTablePrices } from '../model/price-rules';
 import { readSaleDate, readSaleMode } from '../model/sale-mode';
 import { createEditorSaver, type EditorSaveApi } from './editor-saver';
 import { createSaveQueue } from './save-queue';
-import type { EditorForm, SaveStep } from './save-plan';
+import type { EditorForm, SaveStep, StepAccess } from './save-plan';
 
 const DEFAULT_POLICY: StockPolicyDto = {
   preStockSellable: true,
@@ -38,6 +38,7 @@ type ServerMatching = {
 };
 
 function version(
+  name: string,
   optionGroups: ProductOptionGroup[],
   variants: ServerVariant[]
 ): MasterVersionDetailDto {
@@ -46,7 +47,7 @@ function version(
     masterId: 'm-1',
     version: 1,
     status: 'draft',
-    name: '젤',
+    name,
     description: null,
     descriptionHtml: null,
     brand: null,
@@ -97,7 +98,8 @@ function toResponse(rules: ReplacePricingRulesDto): PricingRulesResponseDto {
 function createServer(names: string[] = ['레드', '블루']) {
   let nextId = 0;
   const id = (prefix: string) => `${prefix}-${++nextId}`;
-  const groups: ProductOptionGroup[] = [];
+  let name = '젤';
+  let groups: ProductOptionGroup[] = [];
   let variants: ServerVariant[] = [];
   let rules: PricingRulesResponseDto = {
     basePriceRules: [],
@@ -163,7 +165,7 @@ function createServer(names: string[] = ['레드', '블루']) {
 
   regenerate(false);
 
-  const readVersionNow = () => version(groups, variants);
+  const readVersionNow = () => version(name, groups, variants);
   const readMatching = (variantId: string): VariantMatchingBatchItemDto => {
     const matching = matchings.get(variantId);
     const stockPolicy = matching?.policy ?? DEFAULT_POLICY;
@@ -193,9 +195,16 @@ function createServer(names: string[] = ['레드', '블루']) {
 
       return readVersionNow();
     }),
+    readRules: jest.fn(async () => {
+      calls.push('readRules');
+
+      return structuredClone(rules);
+    }),
     updateVersion: jest.fn(async (dto) => {
       calls.push('options');
       sent.version.push(structuredClone(dto));
+
+      name = dto.name ?? name;
 
       const diff = dto.optionDiff;
 
@@ -230,6 +239,10 @@ function createServer(names: string[] = ['레드', '블루']) {
           );
         }
       });
+
+      if (diff?.remove) {
+        groups = groups.filter((group) => !diff.remove?.includes(group.id));
+      }
 
       if (diff?.add || diff?.remove) {
         regenerate(false);
@@ -302,7 +315,7 @@ function createServer(names: string[] = ['레드', '블루']) {
     calls,
     sent,
     shared,
-    groups,
+    groups: () => groups,
     matchings,
     variants: () => variants,
     rules: () => rules,
@@ -311,7 +324,6 @@ function createServer(names: string[] = ['레드', '블루']) {
     },
     load: () => ({
       version: readVersionNow(),
-      basics: { name: '젤' },
       rules: structuredClone(rules),
       matchings: variants.map((variant) => readMatching(variant.id)),
     }),
@@ -357,7 +369,8 @@ function openEditor(server: Server, denied: SaveStep[] = []) {
     };
   });
 
-  let form: EditorForm = { basics: loaded.basics, groups, rows };
+  let form: EditorForm = { basics: { name: '젤' }, groups, rows };
+  let access: StepAccess = 'allowed';
   const saver = createEditorSaver({
     masterId: 'm-1',
     api: server.api,
@@ -366,12 +379,15 @@ function openEditor(server: Server, denied: SaveStep[] = []) {
     updateForm: (update) => {
       form = update(form);
     },
-    canSend: (step) => !denied.includes(step),
+    accessOf: (step) => (denied.includes(step) ? 'denied' : access),
   });
 
   return {
     saver,
     form: () => form,
+    setAccess: (next: StepAccess) => {
+      access = next;
+    },
     edit: (update: (current: EditorForm) => EditorForm) => {
       form = update(form);
     },
@@ -387,6 +403,63 @@ function openEditor(server: Server, denied: SaveStep[] = []) {
       form = withValue(form, displayName);
     },
   };
+}
+
+function loseResponse<Args extends unknown[], Result>(
+  mock: jest.MockInstance<Promise<Result>, Args>
+) {
+  const commit = mock.getMockImplementation();
+
+  mock.mockImplementationOnce(async (...args) => {
+    await commit?.(...args);
+    throw new Error('timeout');
+  });
+}
+
+function duringResponse<Args extends unknown[], Result>(
+  mock: jest.MockInstance<Promise<Result>, Args>,
+  edit: () => void
+) {
+  const commit = mock.getMockImplementation();
+
+  if (!commit) {
+    throw new Error('no implementation');
+  }
+
+  mock.mockImplementationOnce(async (...args) => {
+    const response = await commit(...args);
+    edit();
+
+    return response;
+  });
+}
+
+const ALWAYS_SELLABLE: StockPolicyDto = {
+  ...DEFAULT_POLICY,
+  preStockSellable: false,
+  alwaysSellableZeroStock: true,
+};
+
+function createSharedServer() {
+  const server = createServer();
+  const [{ id }] = server.variants();
+  server.shared.add(id);
+  server.matchings.set(id, { links: [], policy: ALWAYS_SELLABLE });
+  server.setRules({
+    basePriceRules: [
+      {
+        order: 1,
+        layer: 'base_price',
+        scopeType: 'variants',
+        scopeTargetIds: [id],
+        operationType: 'override',
+        operationValue: 1000,
+      },
+    ],
+    membershipPriceRules: [],
+  });
+
+  return server;
 }
 
 function withValue(form: EditorForm, displayName: string): EditorForm {
@@ -537,13 +610,11 @@ describe('createEditorSaver', () => {
     await expect(editor.saver.save()).rejects.toThrow('timeout');
     await editor.saver.save();
 
-    expect(server.calls.slice(0, 2)).toEqual(['options', 'read']);
+    expect(server.calls.slice(0, 3)).toEqual(['options', 'read', 'readRules']);
     expect(server.calls).not.toContain('status');
-    expect(server.groups[0].values.map((value) => value.displayName)).toEqual([
-      '레드',
-      '블루',
-      '그린',
-    ]);
+    expect(server.groups()[0].values.map((value) => value.displayName)).toEqual(
+      ['레드', '블루', '그린']
+    );
     expect(server.sent.version).toHaveLength(1);
     expect(editor.form().rows[2].variantId).toBe(server.variants()[2].id);
   });
@@ -620,8 +691,8 @@ describe('createEditorSaver', () => {
     await editor.saver.save();
 
     expect(server.sent.version[1]).toMatchObject({ name: '새 이름' });
-    expect(server.groups[0].values).toHaveLength(3);
-    expect(server.groups[0].values[2].displayName).toBe('초록');
+    expect(server.groups()[0].values).toHaveLength(3);
+    expect(server.groups()[0].values[2].displayName).toBe('초록');
     expect(server.rules().basePriceRules[0]).toMatchObject({
       operationValue: 3000,
       scopeTargetIds: [green.id],
@@ -648,10 +719,9 @@ describe('createEditorSaver', () => {
     await editor.saver.save();
     await editor.saver.save();
 
-    expect(server.groups[0].values.map((value) => value.displayName)).toEqual([
-      '레드',
-      '블루',
-    ]);
+    expect(server.groups()[0].values.map((value) => value.displayName)).toEqual(
+      ['레드', '블루']
+    );
   });
 
   it('지운 것이 저장된 뒤 되돌린 옵션 값은 다시 만든다', async () => {
@@ -670,10 +740,9 @@ describe('createEditorSaver', () => {
     editor.edit(() => before);
     await editor.saver.save();
 
-    expect(server.groups[0].values.map((value) => value.displayName)).toEqual([
-      '레드',
-      '블루',
-    ]);
+    expect(server.groups()[0].values.map((value) => value.displayName)).toEqual(
+      ['레드', '블루']
+    );
     expect(editor.form().rows[1].variantId).toBe(server.variants()[1].id);
   });
 
@@ -815,7 +884,7 @@ describe('createEditorSaver', () => {
     await editor.saver.save();
 
     expect(server.calls).toEqual(['prices']);
-    expect(editor.saver.hasHeld()).toBe(true);
+    expect(editor.saver.getHeld()).toEqual(['options']);
 
     editor.edit((form) => ({
       ...form,
@@ -829,6 +898,195 @@ describe('createEditorSaver', () => {
     await editor.saver.save();
 
     expect(server.calls).toContain('options');
-    expect(editor.saver.hasHeld()).toBe(false);
+    expect(editor.saver.getHeld()).toEqual([]);
+  });
+
+  it('판매 안 함 응답이 끊긴 뒤 가격을 지우면 서버 가격도 지운다', async () => {
+    const server = createSharedServer();
+    const editor = openEditor(server);
+    loseResponse(server.api.updateStatuses);
+    editor.editRow(0, { active: false });
+    await expect(editor.saver.save()).rejects.toThrow('timeout');
+
+    editor.editRow(0, { price: null });
+    await editor.saver.save();
+
+    expect(server.rules().basePriceRules).toEqual([]);
+    expect(editor.form().rows[0].variantId).toBe(server.variants()[0].id);
+    expect(server.api.updateStatuses).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([false, true])(
+    '옵션이 복제돼도 원래 판매 방식을 지킨다 (응답 끊김: %s)',
+    async (lost) => {
+      const server = createSharedServer();
+      const editor = openEditor(server);
+      editor.editRow(0, { active: false });
+
+      if (lost) {
+        loseResponse(server.api.updateStatuses);
+        await expect(editor.saver.save()).rejects.toThrow('timeout');
+      }
+
+      await editor.saver.save();
+
+      const cloneId = server.variants()[0].id;
+
+      expect(cloneId).toMatch(/^clone/);
+      expect(server.matchings.get(cloneId)?.policy).toEqual(ALWAYS_SELLABLE);
+    }
+  );
+
+  it('복제된 옵션의 매칭 저장이 실패해도 원래 판매 방식으로 다시 보낸다', async () => {
+    const server = createSharedServer();
+    const editor = openEditor(server);
+    editor.editRow(0, { active: false });
+    server.api.saveMatchings.mockRejectedValueOnce(new Error('fail'));
+
+    await expect(editor.saver.save()).rejects.toThrow('fail');
+    await editor.saver.save();
+
+    expect(server.matchings.get(server.variants()[0].id)?.policy).toEqual(
+      ALWAYS_SELLABLE
+    );
+  });
+
+  it('판매 안 함이 거절되면 가격과 매칭을 보내지 않고 다시 하면 이어 간다', async () => {
+    const server = createServer();
+    const editor = openEditor(server);
+    server.api.updateStatuses.mockRejectedValueOnce(new Error('fail'));
+    editor.editRow(0, { active: false, price: 1000, saleMode: 'stock' });
+
+    await expect(editor.saver.save()).rejects.toThrow('fail');
+    expect(server.calls).toEqual([]);
+
+    await editor.saver.save();
+    expect(server.calls).toEqual([
+      'read',
+      'readRules',
+      'status',
+      'prices',
+      'matching',
+    ]);
+  });
+
+  it('옵션 응답이 끊긴 뒤 이름을 바꾸면 만들어진 옵션의 이름만 고친다', async () => {
+    const server = createServer();
+    const editor = openEditor(server);
+    loseResponse(server.api.updateVersion);
+    editor.addValue('그린');
+    await expect(editor.saver.save()).rejects.toThrow('timeout');
+    const greenId = server.variants()[2].id;
+
+    editor.edit((form) => ({
+      ...form,
+      groups: form.groups.map((group) => ({
+        ...group,
+        values: group.values.map((value) =>
+          value.clientId === 'new-그린'
+            ? { ...value, displayName: '초록' }
+            : value
+        ),
+      })),
+    }));
+    await editor.saver.save();
+
+    expect(server.variants()[2].id).toBe(greenId);
+    expect(editor.form().rows[2].variantId).toBe(greenId);
+    expect(server.sent.version[1].optionDiff).toEqual({
+      modifyDisplay: [
+        expect.objectContaining({
+          values: [expect.objectContaining({ displayName: '초록' })],
+        }),
+      ],
+    });
+  });
+
+  it('응답이 끊겨도 이미 저장된 상품 정보는 다시 보내지 않는다', async () => {
+    const server = createServer();
+    const editor = openEditor(server);
+    loseResponse(server.api.updateVersion);
+    editor.edit((form) => ({ ...form, basics: { name: '새 이름' } }));
+
+    await expect(editor.saver.save()).rejects.toThrow('timeout');
+    await editor.saver.save();
+
+    expect(server.api.updateVersion).toHaveBeenCalledTimes(1);
+  });
+
+  it('되돌리기로 옛 번호가 돌아와도 보낼 것이 없는 저장에서 다시 맞춘다', async () => {
+    const server = createServer();
+    const editor = openEditor(server);
+    editor.addValue('그린');
+    const before = editor.form();
+    await editor.saver.save();
+    const { groups, rows } = editor.form();
+    editor.edit(() => before);
+
+    await editor.saver.save();
+
+    expect(server.sent.version).toHaveLength(1);
+    expect(editor.form()).toMatchObject({ groups, rows });
+  });
+
+  it.each(['updateStatuses', 'replaceRules', 'saveMatchings'] as const)(
+    '%s 응답을 기다리는 동안 고친 값은 남고 다음 저장에서 보낸다',
+    async (request) => {
+      const server = createSharedServer();
+      const editor = openEditor(server);
+      const late: Partial<EditorRow> = {
+        active: true,
+        price: 3000,
+        saleMode: 'stock',
+      };
+
+      if (request === 'updateStatuses') {
+        duringResponse(server.api.updateStatuses, () =>
+          editor.editRow(0, late)
+        );
+      } else if (request === 'replaceRules') {
+        duringResponse(server.api.replaceRules, () => editor.editRow(0, late));
+      } else {
+        duringResponse(server.api.saveMatchings, () => editor.editRow(0, late));
+      }
+
+      editor.editRow(0, { active: false, price: 2000, discontinuing: true });
+      await editor.saver.save();
+
+      expect(editor.form().rows[0]).toMatchObject(late);
+      expect(server.rules().basePriceRules[0].operationValue).toBe(2000);
+
+      await editor.saver.save();
+
+      const [variant] = server.variants();
+
+      expect(variant.active).toBe(true);
+      expect(server.rules().basePriceRules[0]).toMatchObject({
+        operationValue: 3000,
+        scopeTargetIds: [variant.id],
+      });
+      expect(server.matchings.get(variant.id)?.policy).toMatchObject({
+        preStockSellable: false,
+        alwaysSellableZeroStock: false,
+        discontinuing: true,
+      });
+    }
+  );
+
+  it('권한을 확인하지 못한 동안은 보내지 않고 남은 일로 두었다가 확인되면 보낸다', async () => {
+    const server = createServer();
+    const editor = openEditor(server);
+    editor.setAccess('unknown');
+    expect(editor.saver.getHeld()).toEqual([]);
+
+    editor.editRow(0, { price: 1000 });
+    await editor.saver.save();
+    expect(server.calls).toEqual([]);
+    expect(editor.saver.getHeld()).toEqual(['permission']);
+
+    editor.setAccess('allowed');
+    await editor.saver.save();
+    expect(server.calls).toEqual(['prices']);
+    expect(editor.saver.getHeld()).toEqual([]);
   });
 });

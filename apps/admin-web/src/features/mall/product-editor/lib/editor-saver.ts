@@ -18,16 +18,19 @@ import {
   acceptVersion,
   assignIds,
   createSavedState,
-  doubtMatchings,
-  doubtVersion,
   findHeld,
   planMatchings,
   planPrices,
   planStatuses,
   planVersion,
+  restoreSaved,
+  submitMatchings,
+  submitVersion,
   type EditorForm,
+  type HeldInput,
   type LoadedEditor,
   type SaveStep,
+  type StepAccess,
 } from './save-plan';
 
 const MATCHING_CHUNK = 100;
@@ -36,6 +39,7 @@ const MATCHING_PASSES = 2;
 
 export type EditorSaveApi = {
   readVersion(): Promise<MasterVersionDetailDto>;
+  readRules(): Promise<PricingRulesResponseDto>;
   updateVersion(dto: UpdateMasterVersionDto): Promise<MasterVersionDetailDto>;
   updateStatuses(
     updates: BulkUpdateProductVariantDto['updates']
@@ -52,7 +56,7 @@ export type EditorSaverInput = {
   loaded: LoadedEditor;
   getForm: () => EditorForm;
   updateForm: (update: (form: EditorForm) => EditorForm) => void;
-  canSend: (step: SaveStep) => boolean;
+  accessOf: (step: SaveStep) => StepAccess;
 };
 
 function chunk<T>(items: T[], size: number): T[][] {
@@ -63,13 +67,12 @@ function chunk<T>(items: T[], size: number): T[][] {
 
 type EditorSaver = {
   save: () => Promise<void>;
-  hasHeld: () => boolean;
+  getHeld: () => HeldInput[];
 };
 
 export function createEditorSaver(input: EditorSaverInput): EditorSaver {
-  const { masterId, api, loaded, getForm, updateForm, canSend } = input;
+  const { masterId, api, loaded, getForm, updateForm, accessOf } = input;
   let saved = createSavedState(loaded);
-  let held = false;
 
   function withServerIds(form: EditorForm): EditorForm {
     const current = saved;
@@ -82,7 +85,12 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     let form = initial;
 
     if (saved.versionInDoubt) {
-      saved = acceptVersion(saved, await api.readVersion(), form);
+      const [version, rules] = await Promise.all([
+        api.readVersion(),
+        saved.rules && api.readRules(),
+      ]);
+
+      saved = restoreSaved(saved, version, rules);
       form = withServerIds(form);
     }
 
@@ -92,13 +100,14 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
       const basics = { ...dto };
       delete basics.optionDiff;
 
-      saved = doubtVersion(saved, basics);
-      saved = acceptVersion(saved, await api.updateVersion(dto), form, basics);
+      saved = submitVersion(saved, form.groups);
+      saved = acceptVersion(saved, await api.updateVersion(dto));
+      saved = { ...saved, basics: { ...saved.basics, ...basics } };
       form = withServerIds(form);
     }
 
     for (const updates of chunk(planStatuses(form, saved), STATUS_CHUNK)) {
-      saved = doubtVersion(saved);
+      saved = submitVersion(saved, form.groups);
       saved = acceptStatuses(saved, updates, await api.updateStatuses(updates));
       form = withServerIds(form);
     }
@@ -123,7 +132,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
       const items = planMatchings(form, saved, masterId);
 
       for (const part of chunk(items, MATCHING_CHUNK)) {
-        saved = doubtMatchings(
+        saved = submitMatchings(
           saved,
           part.map((item) => item.variantId)
         );
@@ -139,23 +148,29 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
 
   return {
     save: async () => {
-      let form = assignIds(getForm(), saved);
+      let form = withServerIds(getForm());
 
-      if (canSend('version')) {
+      if (accessOf('version') === 'unknown') {
+        return;
+      }
+
+      if (accessOf('version') === 'allowed') {
         form = await saveVersion(form);
       }
 
-      if (canSend('prices')) {
+      if (accessOf('prices') === 'unknown') {
+        return;
+      }
+
+      if (accessOf('prices') === 'allowed') {
         await savePrices(form);
       }
 
-      if (canSend('matching')) {
+      if (accessOf('matching') === 'allowed') {
         await saveMatchings(form);
       }
-
-      held = findHeld(form, saved).length > 0;
     },
 
-    hasHeld: () => held,
+    getHeld: () => findHeld(assignIds(getForm(), saved), saved, accessOf),
   };
 }

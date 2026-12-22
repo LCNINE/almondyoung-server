@@ -36,7 +36,7 @@ export function createSaveQueue(
   function finish(result: 'saved' | 'error') {
     running = null;
 
-    if (pending) {
+    if (pending && result === 'saved') {
       startTimer();
     } else {
       setState(result);

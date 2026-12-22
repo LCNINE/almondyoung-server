@@ -7,18 +7,22 @@ import type { EditorForm } from './save-plan';
 import { useEditorSave } from './use-editor-save';
 
 let mockDenied: string[] = [];
+let mockStatus = 'ready';
 const mockUpdateVersion = jest.fn();
 const mockUpdateVariants = jest.fn();
 const mockReplaceRules = jest.fn();
 const mockSaveMatchings = jest.fn();
 
 jest.mock('@/lib/api/domains', () => ({
-  products: { versions: { getById: jest.fn() } },
+  products: {
+    versions: { getById: jest.fn() },
+    pricing: { versions: { getRules: jest.fn() } },
+  },
 }));
 
 jest.mock('@/hooks/use-permission', () => ({
   useCanRun: (...actions: { permission: readonly string[] }[]) => ({
-    status: 'ready',
+    status: mockStatus,
     allowed: !actions.some((action) =>
       action.permission.some((key) => mockDenied.includes(key))
     ),
@@ -106,13 +110,12 @@ function setup() {
       ],
     },
   };
-  const { result } = renderHook(() =>
+  const { result, rerender } = renderHook(() =>
     useEditorSave({
       masterId: 'm-1',
       versionId: 'ver-1',
       loaded: {
         version: VERSION,
-        basics: { name: '젤' },
         rules: { basePriceRules: [], membershipPriceRules: [] },
         matchings: null,
       },
@@ -123,11 +126,12 @@ function setup() {
     })
   );
 
-  return { ref, result };
+  return { ref, result, rerender };
 }
 
 beforeEach(() => {
   mockDenied = [];
+  mockStatus = 'ready';
   jest.clearAllMocks();
   mockUpdateVersion.mockResolvedValue(VERSION);
   mockReplaceRules.mockResolvedValue({
@@ -183,4 +187,29 @@ it('비운 상품명이 남아 있으면 저장했다고 하지 않고 flush 를
 
   expect(mockUpdateVersion).not.toHaveBeenCalled();
   expect(result.current.state).toBe('idle');
+  expect(result.current.getHeld()).toEqual(['name']);
 });
+
+it.each(['loading', 'error'])(
+  '권한이 %s 면 보내지 않고, 확인되면 저절로 저장한다',
+  async (status) => {
+    jest.useFakeTimers();
+    mockStatus = status;
+    const { ref, result, rerender } = setup();
+    editPrice(ref);
+    act(() => result.current.schedule());
+    await act(() => jest.advanceTimersByTimeAsync(800));
+
+    expect(mockReplaceRules).not.toHaveBeenCalled();
+    expect(result.current.state).toBe('idle');
+    expect(result.current.getHeld()).toEqual(['permission']);
+
+    mockStatus = 'ready';
+    rerender();
+    await act(() => jest.advanceTimersByTimeAsync(800));
+
+    expect(mockReplaceRules).toHaveBeenCalledTimes(1);
+    expect(result.current.state).toBe('saved');
+    jest.useRealTimers();
+  }
+);

@@ -2,6 +2,7 @@
 
 import {
   useCallback,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -17,6 +18,7 @@ import {
   useUpdateMasterVersion,
 } from '@/lib/services/products/mutations';
 import { createEditorSaver, type EditorSaverInput } from './editor-saver';
+import type { HeldInput, StepAccess } from './save-plan';
 import { createSaveQueue, type SaveState } from './save-queue';
 
 type EditorSaveInput = Pick<
@@ -28,10 +30,15 @@ type EditorSave = {
   state: SaveState;
   schedule: () => void;
   flush: () => Promise<void>;
+  getHeld: () => HeldInput[];
 };
 
-function isAllowed(state: CanState): boolean {
-  return state.status !== 'ready' || state.allowed;
+function toAccess(state: CanState): StepAccess {
+  if (state.status !== 'ready') {
+    return 'unknown';
+  }
+
+  return state.allowed ? 'allowed' : 'denied';
 }
 
 export function useEditorSave(input: EditorSaveInput): EditorSave {
@@ -39,29 +46,30 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
   const { mutateAsync: updateVariants } = useBulkUpdateDraftVariants();
   const { mutateAsync: replaceRules } = useReplaceVersionPricingRules();
   const { mutateAsync: saveMatchings } = useBulkUpsertVariantMatching();
-  const allowed = {
-    version: isAllowed(
+  const access = {
+    version: toAccess(
       useCanRun(useUpdateMasterVersion, useBulkUpdateDraftVariants)
     ),
-    prices: isAllowed(useCanRun(useReplaceVersionPricingRules)),
-    matching: isAllowed(useCanRun(useBulkUpsertVariantMatching)),
+    prices: toAccess(useCanRun(useReplaceVersionPricingRules)),
+    matching: toAccess(useCanRun(useBulkUpsertVariantMatching)),
   };
-  const latest = useRef({ input, allowed });
+  const latest = useRef({ input, access });
 
   useLayoutEffect(() => {
-    latest.current = { input, allowed };
+    latest.current = { input, access };
   });
 
-  const [{ queue, saver }] = useState(() => {
+  const [{ queue, saver, hasHeld }] = useState(() => {
     const { masterId, versionId, loaded } = input;
     const saver = createEditorSaver({
       masterId,
       loaded,
       getForm: () => latest.current.input.getForm(),
       updateForm: (update) => latest.current.input.updateForm(update),
-      canSend: (step) => latest.current.allowed[step],
+      accessOf: (step) => latest.current.access[step],
       api: {
         readVersion: () => products.versions.getById(masterId, versionId),
+        readRules: () => products.pricing.versions.getRules(versionId),
         updateVersion: (dto) => updateVersion({ masterId, versionId, dto }),
         updateStatuses: (updates) =>
           updateVariants({ masterId, versionId, dto: { updates } }),
@@ -70,23 +78,37 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
       },
     });
 
-    return { saver, queue: createSaveQueue(saver.save) };
+    let held = false;
+    const queue = createSaveQueue(async () => {
+      await saver.save();
+      held = saver.getHeld().length > 0;
+    });
+
+    return { saver, queue, hasHeld: () => held };
   });
 
   const getState = useCallback((): SaveState => {
     const state = queue.getState();
 
-    return state === 'saved' && saver.hasHeld() ? 'idle' : state;
-  }, [queue, saver]);
+    return state === 'saved' && hasHeld() ? 'idle' : state;
+  }, [queue, hasHeld]);
   const state = useSyncExternalStore(queue.subscribe, getState, getState);
 
   const flush = useCallback(async () => {
     await queue.flush();
 
-    if (saver.hasHeld()) {
-      throw new Error('아직 채우지 않은 칸이 있어요.');
+    if (saver.getHeld().length > 0) {
+      throw new Error('아직 저장하지 못한 내용이 있어요.');
     }
   }, [queue, saver]);
 
-  return { state, schedule: queue.schedule, flush };
+  const confirmed = Object.values(access).every((step) => step !== 'unknown');
+
+  useEffect(() => {
+    if (confirmed && ['saving', 'saved'].includes(queue.getState())) {
+      queue.schedule();
+    }
+  }, [confirmed, queue]);
+
+  return { state, schedule: queue.schedule, flush, getHeld: saver.getHeld };
 }

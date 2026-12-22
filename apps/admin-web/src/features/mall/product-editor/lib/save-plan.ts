@@ -18,6 +18,11 @@ import {
   toProductOptionsUpdateDto,
   type ProductOptionGroupFormRow,
 } from '../../products-detail/components/options/product-options-model';
+import {
+  toBasicInformationFormValues,
+  toBasicInformationUpdateDto,
+} from '../../products-detail/components/general/basic-information-model';
+import { toProductImageFormValues } from '../../products-detail/components/images/product-images-model';
 import type { EditorRow } from '../model/editor-row';
 import { readTablePrices, toPricingRules } from '../model/price-rules';
 import {
@@ -27,6 +32,8 @@ import {
 } from '../model/sale-mode';
 
 export type SaveStep = 'version' | 'prices' | 'matching';
+
+export type StepAccess = 'allowed' | 'denied' | 'unknown';
 
 export type EditorBasics = Omit<UpdateMasterVersionDto, 'optionDiff'>;
 
@@ -38,7 +45,6 @@ export type EditorForm = {
 
 export type LoadedEditor = {
   version: MasterVersionDetailDto;
-  basics: EditorBasics;
   rules: PricingRulesResponseDto | null;
   matchings: VariantMatchingBatchItemDto[] | null;
 };
@@ -57,11 +63,14 @@ export type SavedState = {
   matchings: ReadonlyMap<string, SavedMatching> | null;
   ids: ReadonlyMap<string, string>;
   versionInDoubt: boolean;
+  submittedGroups: ProductOptionGroupFormRow[] | null;
   rulesInDoubt: boolean;
-  matchingsInDoubt: ReadonlySet<string>;
+  matchingsToSend: ReadonlySet<string>;
 };
 
-export type HeldInput = 'name' | 'options';
+export type HeldInput = 'name' | 'options' | 'permission';
+
+const SAVE_STEPS: SaveStep[] = ['version', 'prices', 'matching'];
 
 const SINGLE_KEY = 'single';
 
@@ -77,6 +86,33 @@ const UNSAVED_MATCHING: SavedMatching = {
     discontinuing: false,
   },
 };
+
+export function toEditorBasics(version: MasterVersionDetailDto): EditorBasics {
+  const detail = {
+    ...version,
+    source: 'version' as const,
+    versionId: version.id,
+    isOverseas: version.isOverseas ?? null,
+    isAddonOnly: version.isAddonOnly ?? null,
+    hideMembershipPriceForNonMembers:
+      version.hideMembershipPriceForNonMembers ?? null,
+    isVisibleToMembersOnly: version.isVisibleToMembersOnly ?? null,
+    fulfillmentKind: version.fulfillmentKind ?? null,
+    shippingGroupCode: version.shippingGroupCode ?? null,
+    productInfo: version.productInfo ?? null,
+  };
+
+  const { representativeFileId, additionalImageFileIds } =
+    toProductImageFormValues(detail);
+
+  return {
+    ...toBasicInformationUpdateDto(toBasicInformationFormValues(detail)),
+    thumbnailFileId: representativeFileId,
+    additionalImageFileIds,
+    description: version.description,
+    descriptionHtml: version.descriptionHtml,
+  };
+}
 
 function toSavedVariants(version: MasterVersionDetailDto): SavedVariant[] {
   return version.variants.map((variant) => ({
@@ -109,15 +145,16 @@ export function createSavedState(loaded: LoadedEditor): SavedState {
   }
 
   return {
-    basics: loaded.basics,
+    basics: toEditorBasics(loaded.version),
     optionGroups: loaded.version.optionGroups,
     variants,
     rules: loaded.rules,
     matchings,
     ids: new Map(),
     versionInDoubt: false,
+    submittedGroups: null,
     rulesInDoubt: false,
-    matchingsInDoubt: new Set(),
+    matchingsToSend: new Set(),
   };
 }
 
@@ -239,20 +276,72 @@ function matchNewIds(
   });
 }
 
+function carryPolicies(
+  saved: SavedState,
+  newIds: ReadonlyMap<string, string>
+): SavedState {
+  if (!saved.matchings) {
+    return saved;
+  }
+
+  const matchings = new Map(saved.matchings);
+  const matchingsToSend = new Set(saved.matchingsToSend);
+
+  for (const [oldId, newId] of newIds) {
+    const before = saved.matchings.get(oldId);
+
+    if (before && oldId !== newId) {
+      matchings.set(newId, { links: [], policy: before.policy });
+      matchingsToSend.add(newId);
+    }
+  }
+
+  return { ...saved, matchings, matchingsToSend };
+}
+
+function findReplacedIds(
+  before: SavedVariant[],
+  after: SavedVariant[]
+): Map<string, string> {
+  const ids = new Set(after.map((variant) => variant.id));
+  const idByKey = new Map(
+    after.map((variant) => [toVariantKey(variant.valueIds), variant.id])
+  );
+
+  return new Map(
+    before
+      .filter((variant) => !ids.has(variant.id))
+      .flatMap((variant): [string, string][] => {
+        const id = idByKey.get(toVariantKey(variant.valueIds));
+
+        return id ? [[variant.id, id]] : [];
+      })
+  );
+}
+
+export function submitVersion(
+  saved: SavedState,
+  groups: ProductOptionGroupFormRow[]
+): SavedState {
+  return { ...saved, versionInDoubt: true, submittedGroups: groups };
+}
+
 export function acceptVersion(
   saved: SavedState,
-  version: MasterVersionDetailDto,
-  form: EditorForm,
-  sentBasics: EditorBasics = {}
+  version: MasterVersionDetailDto
 ): SavedState {
+  const variants = toSavedVariants(version);
   const next: SavedState = {
-    ...saved,
-    basics: { ...saved.basics, ...sentBasics },
+    ...carryPolicies(saved, findReplacedIds(saved.variants, variants)),
     optionGroups: version.optionGroups,
-    variants: toSavedVariants(version),
+    variants,
     versionInDoubt: false,
+    submittedGroups: null,
   };
-  const { groups } = assignIds(form, next);
+  const { groups } = assignIds(
+    { basics: {}, groups: saved.submittedGroups ?? [], rows: [] },
+    next
+  );
   const groupIds = matchNewIds(groups, version.optionGroups);
   const groupIdByClientId = new Map(groupIds);
   const valueIds = groups.flatMap((group) => {
@@ -265,17 +354,16 @@ export function acceptVersion(
   return { ...next, ids: new Map([...saved.ids, ...groupIds, ...valueIds]) };
 }
 
-export function doubtVersion(
+export function restoreSaved(
   saved: SavedState,
-  sentBasics: EditorBasics = {}
+  version: MasterVersionDetailDto,
+  rules: PricingRulesResponseDto | null
 ): SavedState {
-  const basics = { ...saved.basics };
-
-  for (const key in sentBasics) {
-    Reflect.deleteProperty(basics, key);
-  }
-
-  return { ...saved, basics, versionInDoubt: true };
+  return {
+    ...acceptVersion(saved, version),
+    basics: toEditorBasics(version),
+    rules,
+  };
 }
 
 function changedFields<T extends object>(
@@ -315,9 +403,7 @@ function planBasics(form: EditorForm, saved: SavedState): EditorBasics {
   return changed;
 }
 
-export function hasIncompleteOptions(
-  groups: ProductOptionGroupFormRow[]
-): boolean {
+function hasIncompleteOptions(groups: ProductOptionGroupFormRow[]): boolean {
   return groups.some(
     (group) =>
       !group.displayName.trim() ||
@@ -343,24 +429,6 @@ export function planVersion(
   }
 
   return Object.keys(dto).length > 0 ? dto : null;
-}
-
-export function findHeld(form: EditorForm, saved: SavedState): HeldInput[] {
-  const held: HeldInput[] = [];
-  const name = form.basics.name?.trim();
-
-  if (name === '' && saved.basics.name?.trim() !== '') {
-    held.push('name');
-  }
-
-  if (
-    hasIncompleteOptions(form.groups) ||
-    form.rows.some((row) => row.variantId === null)
-  ) {
-    held.push('options');
-  }
-
-  return held;
 }
 
 export function planStatuses(
@@ -399,8 +467,9 @@ export function acceptStatuses(
   }
 
   return {
-    ...saved,
+    ...carryPolicies(saved, newIds),
     versionInDoubt: false,
+    submittedGroups: null,
     variants: saved.variants.map((variant) => {
       const status = statuses.get(variant.id);
 
@@ -503,7 +572,7 @@ export function planMatchings(
     const before = matchings.get(row.variantId) ?? UNSAVED_MATCHING;
 
     if (
-      !saved.matchingsInDoubt.has(row.variantId) &&
+      !saved.matchingsToSend.has(row.variantId) &&
       matchesSaved(row, before)
     ) {
       return [];
@@ -520,13 +589,13 @@ export function planMatchings(
   });
 }
 
-export function doubtMatchings(
+export function submitMatchings(
   saved: SavedState,
   variantIds: string[]
 ): SavedState {
   return {
     ...saved,
-    matchingsInDoubt: new Set([...saved.matchingsInDoubt, ...variantIds]),
+    matchingsToSend: new Set([...saved.matchingsToSend, ...variantIds]),
   };
 }
 
@@ -535,12 +604,65 @@ export function acceptMatchings(
   items: VariantMatchingBatchItemDto[]
 ): SavedState {
   const matchings = new Map(saved.matchings);
-  const matchingsInDoubt = new Set(saved.matchingsInDoubt);
+  const matchingsToSend = new Set(saved.matchingsToSend);
 
   for (const item of items) {
     matchings.set(item.variantId, toSavedMatching(item));
-    matchingsInDoubt.delete(item.variantId);
+    matchingsToSend.delete(item.variantId);
   }
 
-  return { ...saved, matchings, matchingsInDoubt };
+  return { ...saved, matchings, matchingsToSend };
+}
+
+function hasUnsentStep(
+  form: EditorForm,
+  saved: SavedState,
+  step: SaveStep
+): boolean {
+  if (step === 'version') {
+    return (
+      planVersion(form, saved) !== null || planStatuses(form, saved).length > 0
+    );
+  }
+
+  if (step === 'prices') {
+    return planPrices(form, saved) !== null;
+  }
+
+  return planMatchings(form, saved, '').length > 0;
+}
+
+export function findHeld(
+  form: EditorForm,
+  saved: SavedState,
+  accessOf: (step: SaveStep) => StepAccess
+): HeldInput[] {
+  const held: HeldInput[] = [];
+  const name = form.basics.name?.trim();
+
+  if (name === '' && saved.basics.name?.trim() !== '') {
+    held.push('name');
+  }
+
+  if (
+    hasIncompleteOptions(form.groups) ||
+    form.rows.some((row) => row.variantId === null)
+  ) {
+    held.push('options');
+  }
+
+  const firstUnknown = SAVE_STEPS.findIndex(
+    (step) => accessOf(step) === 'unknown'
+  );
+  const waiting = firstUnknown < 0 ? [] : SAVE_STEPS.slice(firstUnknown);
+
+  if (
+    waiting.some(
+      (step) => accessOf(step) !== 'denied' && hasUnsentStep(form, saved, step)
+    )
+  ) {
+    held.push('permission');
+  }
+
+  return held;
 }

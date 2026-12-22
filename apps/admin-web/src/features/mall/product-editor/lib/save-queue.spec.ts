@@ -84,21 +84,39 @@ describe('createSaveQueue', () => {
     expect(queue.getState()).toBe('saved');
   });
 
-  it('저장이 실패하는 동안 고친 값은 이어서 저장한다', async () => {
-    const first = deferred();
-    const save = jest
-      .fn<Promise<void>, []>()
-      .mockReturnValueOnce(first.promise)
-      .mockResolvedValue(undefined);
-    const queue = createSaveQueue(save);
+  it('저장 중에 고친 값이 있어도 실패를 알리고, 다음 변경이나 flush 때 최신 값으로 저장한다', async () => {
+    let value = 'a';
+    const sent: string[] = [];
+    const runs = [deferred(), deferred()];
+    const queue = createSaveQueue(async () => {
+      sent.push(value);
+      await runs[sent.length - 1]?.promise;
+    });
 
     queue.schedule();
     await jest.advanceTimersByTimeAsync(800);
+    value = 'b';
     queue.schedule();
-    first.reject(new Error('fail'));
-    await jest.advanceTimersByTimeAsync(800);
+    runs[0].reject(new Error('fail'));
+    await settle();
+    expect(queue.getState()).toBe('error');
 
-    expect(save).toHaveBeenCalledTimes(2);
+    await jest.advanceTimersByTimeAsync(5000);
+    expect(sent).toEqual(['a']);
+    expect(queue.getState()).toBe('error');
+
+    value = 'c';
+    queue.schedule();
+    expect(queue.getState()).toBe('saving');
+    await jest.advanceTimersByTimeAsync(800);
+    expect(sent).toEqual(['a', 'c']);
+
+    value = 'd';
+    queue.schedule();
+    runs[1].reject(new Error('fail'));
+    await settle();
+    await queue.flush();
+    expect(sent).toEqual(['a', 'c', 'd']);
     expect(queue.getState()).toBe('saved');
   });
 
