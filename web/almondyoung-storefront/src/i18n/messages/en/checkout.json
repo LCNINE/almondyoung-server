@@ -302,7 +302,7 @@
       "selectMemo": "Please select a delivery memo.",
       "enterEntrancePw": "Please enter the building entrance code.",
       "noItems": "There are no items to pay for. Go back to the cart and select items.",
-      "paymentInitFailed": "Failed to initialize the payment session.",
+      "paymentInitFailed": "We couldn't start your payment. Please try again in a moment.",
       "unknownError": "An unknown error occurred",
       "enterCustomMemo": "Please enter your delivery instructions."
     },
