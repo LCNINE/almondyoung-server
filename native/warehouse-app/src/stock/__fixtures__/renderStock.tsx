@@ -108,7 +108,12 @@ export function renderStock(
   const request = vi.fn(async (call: Call) => {
     calls.push(call);
 
-    return reply(call);
+    const answer = await reply(call);
+
+    if (call.path === '/inventory/warehouses' && !Array.isArray(answer))
+      return [{ id: 'w-1', name: '부천 물류창고', location: null }];
+
+    return answer;
   });
   const client: ApiClient = {
     request: request as unknown as ApiClient['request'],

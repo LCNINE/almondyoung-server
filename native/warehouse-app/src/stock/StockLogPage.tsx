@@ -6,6 +6,7 @@ import { Select, type SelectOption } from '../core/design/Select';
 import { ConflictError } from '../core/data/httpClient';
 import { invalidateInventory } from '../core/data/invalidateInventory';
 import {
+  eventReason,
   STOCK_EVENTS_LIMIT,
   StockError,
   stockErrorText,
@@ -14,6 +15,7 @@ import {
 } from './api';
 import { runEach, targetName, type BatchResult } from './batch';
 import { BatchResultDialog } from './BatchResultDialog';
+import { SkeletonTableRows } from './Skeleton';
 import { StockLayout } from './StockLayout';
 import { StockWindow } from './StockWindow';
 import type { StockEventRow, StockEventsQuery, StockEventType } from './types';
@@ -245,7 +247,14 @@ export function StockLogPage() {
   };
 
   return (
-    <StockLayout page="log">
+    <StockLayout
+      page="log"
+      locked={cancelling}
+      onWarehouse={() => {
+        setPicked(new Set());
+        setTerms((now) => ({ ...now, page: 1 }));
+      }}
+    >
       <div className="shead">
         <h2>
           <i aria-hidden="true" />
@@ -323,7 +332,11 @@ export function StockLogPage() {
         </button>
       </div>
       <section className="card slist">
-        <table aria-label="입출고 목록">
+        <table
+          className="logtable"
+          aria-label="입출고 목록"
+          aria-busy={events.isLoading}
+        >
           <thead>
             <tr>
               <th scope="col" aria-label="선택" />
@@ -335,8 +348,11 @@ export function StockLogPage() {
             </tr>
           </thead>
           <tbody>
+            {events.isLoading && <SkeletonTableRows cols={COLS.length + 1} />}
             {rows.map((row) => {
               const state = rowState(row);
+              const reason = eventReason(row) ?? '';
+              const why = state && reason === '취소' ? '' : reason;
 
               return (
                 <tr key={row.id}>
@@ -351,17 +367,17 @@ export function StockLogPage() {
                   </td>
                   <td>{occurredText(row.occurredAt)}</td>
                   <td>{TYPE_NAMES[row.type]}</td>
-                  <td>{row.groupName ?? row.skuName}</td>
-                  <td>{row.skuName}</td>
+                  <td className="wrap">{row.groupName ?? row.skuName}</td>
+                  <td className="wrap">{row.skuName}</td>
                   <td>{warehouseName ?? '-'}</td>
                   <td>-</td>
                   <td>-</td>
                   <td>{row.quantity}</td>
                   <td>-</td>
-                  <td>
+                  <td className="wrap">
                     {state && <b>{state}</b>}
-                    {state && row.reason ? ' · ' : ''}
-                    {row.reason ?? ''}
+                    {state && why ? ' · ' : ''}
+                    {why}
                   </td>
                 </tr>
               );

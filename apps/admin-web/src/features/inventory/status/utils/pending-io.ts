@@ -13,7 +13,7 @@ export type IoRequest = {
   warehouse: Pick<WarehouseDto, 'id' | 'name'>;
   lines: IoLine[];
 } & (
-  | { mode: 'in'; body: SimpleInboundDto }
+  | { mode: 'in'; body: SimpleInboundDto; toQueue?: boolean }
   | { mode: 'out'; body: AdjustStockDto }
 );
 

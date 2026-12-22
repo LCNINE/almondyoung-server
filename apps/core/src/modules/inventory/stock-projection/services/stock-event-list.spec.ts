@@ -46,6 +46,14 @@ describe('stock-event-list', () => {
     expect(eventTypeOf('MARK_DEFECT')).toBeNull();
   });
 
+  it('treats stock taken out by hand as out, and other adjustments as adjust', () => {
+    expect(eventTypeOf('ADJUST_DOWN', '출고')).toBe('out');
+    expect(eventTypeOf('ADJUST_DOWN', '출고 · 파손')).toBe('out');
+    expect(eventTypeOf('ADJUST_DOWN', '출고 실수 정정')).toBe('adjust');
+    expect(eventTypeOf('ADJUST_DOWN', '실사 조정')).toBe('adjust');
+    expect(eventTypeOf('ADJUST_UP', '출고')).toBe('adjust');
+  });
+
   it('lists the transition types of a list type, and all mapped ones without a type', () => {
     expect(transitionsOf('adjust')).toEqual(['ADJUST_UP', 'ADJUST_DOWN', 'SCRAP']);
     expect(transitionsOf('in')).toEqual(['RECEIVE']);
@@ -165,17 +173,17 @@ describe('stock-event-list', () => {
     ]);
   });
 
-  it('carries the receipt and line that made a row, and null for other rows', () => {
+  it('carries the receipt, line and memo that made a row, and null for other rows', () => {
     const rows = toStockEventListRows(
       [sourceRow({ id: 'received', transitionType: 'RECEIVE' }), sourceRow({ id: 'shipped' })],
       WAREHOUSE,
       new Set(),
-      new Map([['received', { receiptId: 'r1', lineId: 'l1' }]]),
+      new Map([['received', { receiptId: 'r1', lineId: 'l1', memo: '테스트' }]]),
     );
 
-    expect(rows.map(({ id, receiptId, lineId }) => ({ id, receiptId, lineId }))).toEqual([
-      { id: 'received', receiptId: 'r1', lineId: 'l1' },
-      { id: 'shipped', receiptId: null, lineId: null },
+    expect(rows.map(({ id, receiptId, lineId, memo }) => ({ id, receiptId, lineId, memo }))).toEqual([
+      { id: 'received', receiptId: 'r1', lineId: 'l1', memo: '테스트' },
+      { id: 'shipped', receiptId: null, lineId: null, memo: null },
     ]);
   });
 

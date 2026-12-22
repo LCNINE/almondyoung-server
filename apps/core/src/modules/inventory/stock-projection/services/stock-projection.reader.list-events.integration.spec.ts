@@ -113,6 +113,64 @@ describeIfDb('StockProjectionReader.listWarehouseEvents (PostgreSQL, rollback-on
     });
   });
 
+  it('출고 창에서 뺀 기록은 출고로 나오고 출고로 걸러진다', async () => {
+    await inRollbackTx(async (tx) => {
+      const suffix = randomUUID();
+      const [warehouse] = await tx
+        .insert(wmsTables.warehouses)
+        .values({ name: `list-events-wh-${suffix}` })
+        .returning();
+      const [holder] = await tx
+        .insert(wmsTables.holders)
+        .values({ name: `list-events-holder-${suffix}` })
+        .returning();
+      const [sku] = await tx
+        .insert(wmsTables.skus)
+        .values({ name: 'list-events-sku', code: `LIST-EVENTS-${suffix}`, holderId: holder.id })
+        .returning();
+      const [location] = await tx
+        .insert(wmsTables.locations)
+        .values({ warehouseId: warehouse.id, code: `LIST-EVENTS-${suffix}`, locationType: 'zone' })
+        .returning();
+      await eventStore.createEvent(
+        {
+          skuId: sku.id,
+          toWarehouseId: warehouse.id,
+          toLocationId: location.id,
+          toState: 'ON_HAND',
+          transitionType: 'RECEIVE',
+          quantity: 10,
+          occurredAt: new Date(),
+        },
+        tx,
+      );
+      for (const reason of ['출고', '출고 · 파손', '실사 조정', undefined]) {
+        await eventStore.createEvent(
+          {
+            skuId: sku.id,
+            fromWarehouseId: warehouse.id,
+            fromLocationId: location.id,
+            fromState: 'ON_HAND',
+            transitionType: 'ADJUST_DOWN',
+            quantity: 1,
+            occurredAt: new Date(),
+            reason,
+          },
+          tx,
+        );
+      }
+
+      const today = formatInTimeZone(new Date(), 'Asia/Seoul', 'yyyy-MM-dd');
+      const list = (type?: 'out' | 'adjust') =>
+        reader.listWarehouseEvents({ warehouseId: warehouse.id, from: today, to: today, type, page: 1, limit: 20 }, tx);
+      const reasons = async (type: 'out' | 'adjust') => (await list(type)).data.map((row) => row.reason ?? '').sort();
+
+      expect(await reasons('out')).toEqual(['출고', '출고 · 파손']);
+      expect(await reasons('adjust')).toEqual(['', '실사 조정']);
+      expect((await list()).data.filter((row) => row.type === 'out')).toHaveLength(2);
+    });
+  });
+
   it('입고 회차 기록은 회차·줄을 싣고, 일반 취소는 거절한다', async () => {
     await inRollbackTx(async (tx) => {
       const suffix = randomUUID();
@@ -157,6 +215,7 @@ describeIfDb('StockProjectionReader.listWarehouseEvents (PostgreSQL, rollback-on
           quantity: 4,
           originLocationId: location.id,
           eventId: received.id,
+          memo: '테스트',
           source: 'purchase_order',
         })
         .returning();
@@ -167,7 +226,9 @@ describeIfDb('StockProjectionReader.listWarehouseEvents (PostgreSQL, rollback-on
         tx,
       );
 
-      expect(data).toEqual([expect.objectContaining({ id: received.id, receiptId: receipt.id, lineId: line.id })]);
+      expect(data).toEqual([
+        expect.objectContaining({ id: received.id, receiptId: receipt.id, lineId: line.id, memo: '테스트' }),
+      ]);
 
       const store = {
         findReceiptLineByEvent: (eventId: string) => eventStore.findReceiptLineByEvent(eventId, tx),

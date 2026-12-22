@@ -201,9 +201,10 @@ async function openQueue(
     printer?: boolean;
     print?: () => Promise<void>;
     title?: string;
+    keepAll?: boolean;
   } & Partial<State> = {}
 ) {
-  const { printer, print: send, title, ...over } = opts;
+  const { printer, print: send, title, keepAll, ...over } = opts;
   const prefs = stationPrefs();
   if (printer !== false) prefs.set(BARCODE_LABEL_PRINTER_KEY, 'usb:zebra');
   const print = vi.fn(send ?? (async () => {}));
@@ -220,6 +221,7 @@ async function openQueue(
     name: title ?? `인쇄대기 목록 ${state.lines.length}줄`,
   });
   await within(box).findByText(state.lines[0].optionName);
+  if (!keepAll) fireEvent.click(within(box).getByLabelText('모두 선택'));
 
   return { ...view, print, box, state };
 }
@@ -234,6 +236,18 @@ const printButton = (box: HTMLElement) =>
   within(box).getByRole('button', { name: /^선택한 \d+줄 인쇄/ });
 
 describe('바코드 인쇄대기 창', () => {
+  it('열면 모든 줄이 골라져 있고, 하나를 풀면 그 줄만 빠진다', async () => {
+    const { box } = await openQueue({ keepAll: true });
+
+    expect(within(box).getByLabelText('모두 선택')).toBeChecked();
+    expect(printButton(box)).toHaveTextContent('선택한 4줄 인쇄 · 26장');
+
+    pick(box, '화이트');
+
+    expect(within(box).getByLabelText('모두 선택')).not.toBeChecked();
+    expect(printButton(box)).toHaveTextContent('선택한 3줄 인쇄 · 16장');
+  });
+
   it('줄 4개를 보여 주고 고른 줄 수와 장수를 버튼에 적는다', async () => {
     const { box } = await openQueue();
 

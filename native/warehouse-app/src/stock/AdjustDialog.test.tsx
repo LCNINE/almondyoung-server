@@ -170,10 +170,10 @@ describe('2-④ 재고조정 창', () => {
     expect(writes(calls)).toEqual([]);
   });
 
-  it('창고는 지금 창고로 고정이다', async () => {
+  it('창고는 지금 창고 이름만 보인다', async () => {
     const { dialog } = await openAdjust();
 
-    expect(within(dialog).getByLabelText('창고')).toBeDisabled();
+    expect(within(dialog).getByText('부천 물류창고')).toBeInTheDocument();
   });
 });
 

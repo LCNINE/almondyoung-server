@@ -1,5 +1,6 @@
 import { filePublicBaseUrl } from '../app/config';
 import { publicFileUrl } from '../core/data/publicFileUrl';
+import { Bar } from './Skeleton';
 import type { StockGroup, StockSku } from './types';
 
 export const groupKey = (g: StockGroup) =>
@@ -12,6 +13,91 @@ export interface RowActions {
   io(group: StockGroup, mode: 'in' | 'out'): void;
   history(group: StockGroup, sku: StockSku): void;
   edit(group: StockGroup, sku: StockSku): void;
+}
+
+function HeadLabels() {
+  return (
+    <>
+      <div>상품정보</div>
+      <div className="so">
+        <div />
+        <div>상품옵션</div>
+        <div>위치</div>
+        <div>등급</div>
+        <div className="n">재고</div>
+        <div className="n">안정재고</div>
+        <div className="n">판매단가</div>
+        <div className="n">원가</div>
+        <div className="n">재고금액</div>
+      </div>
+      <div className="c">기능</div>
+    </>
+  );
+}
+
+const SKELETON = [
+  { name: 104, options: [130, 114] },
+  { name: 164, options: [160, 148] },
+  { name: 132, options: [134, 140] },
+  { name: 150, options: [146] },
+  { name: 118, options: [122, 108] },
+];
+
+export function StockRowsSkeleton() {
+  return (
+    <section
+      className="card slist"
+      role="status"
+      aria-label="재고 목록 불러오는 중"
+    >
+      <div className="sg sh">
+        <div className="c">
+          <input type="checkbox" aria-label="모두 선택" disabled />
+        </div>
+        <HeadLabels />
+      </div>
+      {SKELETON.map((row, i) => (
+        <div key={i} className="sg sr" aria-hidden="true">
+          <div className="c">
+            <Bar w={15} h={15} r={4} />
+          </div>
+          <div className="sinfo">
+            <Bar w={76} h={76} r={8} />
+            <div className="skcol">
+              <Bar w={row.name} h={15} />
+              <Bar w={66} h={10} />
+              <Bar w={54} h={10} />
+              <Bar w={72} h={10} />
+              <Bar w={96} h={10} />
+            </div>
+          </div>
+          <div className="sopts">
+            {row.options.map((w) => (
+              <div key={w} className="so">
+                <Bar w={15} h={15} r={4} />
+                <div className="skcol">
+                  <Bar w={w} h={14} />
+                  <Bar w={64} h={10} />
+                </div>
+                <Bar w={48} />
+                <Bar w={12} h={10} />
+                {[36, 42, 40, 36, 48].map((n, k) => (
+                  <div key={k} className="n">
+                    <Bar w={n} />
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+          <div className="sfn">
+            <Bar w={43} h={28} r={7} />
+            <Bar w={43} h={28} r={7} />
+            <Bar w={43} h={28} r={7} />
+          </div>
+        </div>
+      ))}
+    </section>
+  );
 }
 
 export function StockRows({
@@ -39,19 +125,7 @@ export function StockRows({
             onChange={(e) => onPick(ids, e.target.checked)}
           />
         </div>
-        <div>상품정보</div>
-        <div className="so">
-          <div />
-          <div>상품옵션</div>
-          <div>위치</div>
-          <div>등급</div>
-          <div className="n">재고</div>
-          <div className="n">안정재고</div>
-          <div className="n">판매단가</div>
-          <div className="n">원가</div>
-          <div className="n">재고금액</div>
-        </div>
-        <div className="c">기능</div>
+        <HeadLabels />
       </div>
       {groups.length === 0 && (
         <div className="empty" style={{ padding: '80px 0' }}>

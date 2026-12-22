@@ -807,7 +807,7 @@ describe('QuickInboundScreen', () => {
       await screen.findByText(/입고 상태를 확인하지 못했어요/)
     ).toBeInTheDocument();
     const recheck = await screen.findByRole('button', {
-      name: '처리 내역 확인',
+      name: '다시 연결',
     });
 
     down.now = false;

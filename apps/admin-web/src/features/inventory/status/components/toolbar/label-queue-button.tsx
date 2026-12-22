@@ -34,15 +34,15 @@ function openLabelQueueWindow() {
   shown.focus();
 }
 
-export function LabelQueueButton() {
+export function LabelQueueButton({
+  className = LIST_BUTTON,
+}: {
+  className?: string;
+}) {
   const queue = useLabelQueue('created');
 
   return (
-    <button
-      type="button"
-      className={LIST_BUTTON}
-      onClick={openLabelQueueWindow}
-    >
+    <button type="button" className={className} onClick={openLabelQueueWindow}>
       {queue.isError
         ? '인쇄대기 목록 (못 불러옴)'
         : queue.data

@@ -7,6 +7,11 @@ import { useApiClient } from '../core/data/ApiClientProvider';
 import { ApiError } from '../core/data/httpClient';
 import { localStoragePrefs, type DevicePrefs } from '../core/data/devicePrefs';
 import { useSimpleInbound } from '../domains/inbound/mutations';
+import {
+  inboundToastDetail,
+  SaveToast,
+  useSaveToast,
+} from '../domains/inbound/SaveToast';
 import { scanIncrement } from '../domains/inbound/packingUnit';
 import { useAdjustStock } from '../domains/inventory/useAdjustStock';
 import { useSkuByBarcode } from '../domains/inventory/useSkuByBarcode';
@@ -46,14 +51,14 @@ export function IoDialog({
   group: initial,
   onClose,
   onHistory,
-  onGoLog,
+  onOpenQueue,
   prefs = localStoragePrefs,
 }: {
   mode: 'in' | 'out';
   group?: StockGroup;
   onClose(): void;
   onHistory(group: StockGroup, sku: StockSku): void;
-  onGoLog(): void;
+  onOpenQueue(): void;
   prefs?: DevicePrefs;
 }) {
   const io = mode === 'out' ? '출고' : '입고';
@@ -65,11 +70,15 @@ export function IoDialog({
   const adjust = useAdjustStock();
   const byBarcode = useSkuByBarcode();
   const addToQueue = useAddToLabelQueue();
-  const [toQueue, setToQueue] = useState(
-    () => prefs.get(IO_LABEL_QUEUE_KEY) === '1'
+  const [queuePref, setQueuePref] = useState(() =>
+    prefs.get(IO_LABEL_QUEUE_KEY)
   );
   const [queueNote, setQueueNote] = useState('');
   const [tab, setTab] = useState<'each' | 'bar'>('each');
+  // 고른 적이 없으면 바코드가 없는 새 물건을 받는 개별입고에서만 켠다.
+  const toQueue = queuePref
+    ? queuePref === '1'
+    : mode === 'in' && tab === 'each';
   const [group, setGroup] = useState(initial);
   const [find, setFind] = useState('');
   const [asked, setAsked] = useState<string | null>(null);
@@ -77,7 +86,7 @@ export function IoDialog({
   const [memo, setMemo] = useState('');
   const [barQty, setBarQty] = useState('1');
   const [bar, setBar] = useState('');
-  const [msg, setMsg] = useState('');
+  const { toast, show } = useSaveToast();
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
@@ -112,14 +121,11 @@ export function IoDialog({
     });
   };
 
-  const fail = (text: string) => {
-    setErr(text);
-    setMsg('');
-  };
-
   const toggleQueue = (on: boolean) => {
-    prefs.set(IO_LABEL_QUEUE_KEY, on ? '1' : '0');
-    setToQueue(on);
+    const next = on ? '1' : '0';
+
+    prefs.set(IO_LABEL_QUEUE_KEY, next);
+    setQueuePref(next);
   };
 
   const queue = (done: Line[]) => {
@@ -209,9 +215,10 @@ export function IoDialog({
     }
     void qc.invalidateQueries({ queryKey: ['stock-groups'] });
     setErr('');
-    setMsg(
-      `${lines.map((l) => `${l.name} ${count(l.quantity)}개`).join(', ')} ${io}했어요`
-    );
+    show({
+      kind: mode === 'in' ? 'saved' : 'shipped',
+      detail: inboundToastDetail(lines),
+    });
   };
 
   const run = async (go: () => Promise<void>) => {
@@ -223,7 +230,7 @@ export function IoDialog({
     try {
       await go();
     } catch (e) {
-      fail(stockErrorText(e));
+      setErr(stockErrorText(e));
     } finally {
       running.current = false;
       setBusy(false);
@@ -236,9 +243,9 @@ export function IoDialog({
 
       const typed = shown.skus.filter((s) => Number(qty[s.skuId] || 0) > 0);
 
-      if (!typed.length) return fail(`${io}수량을 넣어 주세요`);
+      if (!typed.length) return setErr(`${io}수량을 넣어 주세요`);
       if (typed.some((s) => (qty[s.skuId] ?? '').length >= 8))
-        return fail(SCANNED_INTO_QTY);
+        return setErr(SCANNED_INTO_QTY);
 
       await write(
         typed.map((s) => ({
@@ -256,17 +263,19 @@ export function IoDialog({
 
     if (!code) return;
     if (running.current)
-      return fail(`앞 바코드를 처리하는 중이에요. ${code} 를 다시 찍어 주세요`);
+      return setErr(
+        `앞 바코드를 처리하는 중이에요. ${code} 를 다시 찍어 주세요`
+      );
 
     return run(async () => {
       const n = Number(barQty);
 
-      if (scannedIntoQty(barQty)) return fail(SCANNED_INTO_QTY);
-      if (!(n > 0)) return fail('수량을 넣어 주세요');
+      if (scannedIntoQty(barQty)) return setErr(SCANNED_INTO_QTY);
+      if (!(n > 0)) return setErr('수량을 넣어 주세요');
 
       const [hit] = await byBarcode.mutateAsync(code);
 
-      if (!hit) return fail(`등록되지 않은 바코드예요 ${code}`);
+      if (!hit) return setErr(`등록되지 않은 바코드예요 ${code}`);
 
       await write([
         {
@@ -351,6 +360,9 @@ export function IoDialog({
                   >
                     상품검색
                   </button>
+                  <button type="button" className="btn" onClick={onOpenQueue}>
+                    바코드 인쇄대기 목록
+                  </button>
                 </div>
               </div>
               {asked && found.data && (
@@ -389,14 +401,8 @@ export function IoDialog({
                 value={today()}
                 readOnly
               />
-              <Select
-                label="창고"
-                value={warehouseName ?? ''}
-                options={[warehouseName ?? '']}
-                onChange={() => {}}
-                disabled
-                title="지금 창고에서만 작업해요"
-              />
+              <span className="lbl">창고</span>
+              <b>{warehouseName ?? '-'}</b>
               <Select
                 label="차수"
                 value="1차"
@@ -467,6 +473,12 @@ export function IoDialog({
                     onChange={(e) => setBar(e.target.value)}
                     onKeyDown={enter(() => void scan())}
                   />
+                  {mode === 'in' && (
+                    <span className="lbl">
+                      바코드가 붙은 상품만 찍어 주세요. 없으면 개별입고로 해
+                      주세요
+                    </span>
+                  )}
                 </div>
               </div>
             </>
@@ -482,18 +494,7 @@ export function IoDialog({
             {queueNote}
           </div>
         )}
-        {msg && (
-          <div className="msg" role="status">
-            <span className="dotg" />
-            {msg}
-            <button type="button" className="btn sm" onClick={onClose}>
-              목록 보기
-            </button>
-            <button type="button" className="btn sm" onClick={onGoLog}>
-              입출고 목록 보기
-            </button>
-          </div>
-        )}
+        <SaveToast toast={toast} />
         {tab === 'each' && (
           <>
             <div className="pline">
@@ -546,7 +547,7 @@ export function IoDialog({
 
                         return (
                           <tr key={s.skuId}>
-                            <td className="code">{s.skuCode}</td>
+                            <td className="code">{s.barcodes[0] ?? '-'}</td>
                             <td className="loc">{s.shelfPosition ?? '-'}</td>
                             <td>
                               <span className="pname">{s.skuName}</span>{' '}

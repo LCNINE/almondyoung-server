@@ -1,6 +1,8 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { useWarehouse } from '../app/warehouse-context';
+import { Select } from '../core/design/Select';
+import { useWarehouses } from '../domains/warehouse/useWarehouses';
 import { useWorkerIdentity } from '../app/useWorkerIdentity';
 import './stock.css';
 
@@ -11,6 +13,8 @@ export function StockLayout({
   io,
   onOpenIo,
   onEscape,
+  onWarehouse,
+  locked = false,
   children,
 }: {
   page: 'list' | 'log';
@@ -18,10 +22,13 @@ export function StockLayout({
   onOpenIo?(mode: IoMode): void;
   /** 화면 안에서 Esc 를 먼저 쓰면 true. */
   onEscape?(): boolean;
+  onWarehouse(): void;
+  locked?: boolean;
   children: ReactNode;
 }) {
   const navigate = useNavigate();
-  const { warehouseName } = useWarehouse();
+  const { warehouseId, warehouseName, setWarehouse } = useWarehouse();
+  const warehouses = useWarehouses().data ?? [];
   const worker = useWorkerIdentity();
   const workerName = worker.status === 'ready' ? worker.identity.name : null;
   const nav = (on: boolean) => (on ? 'nav on' : 'nav');
@@ -103,12 +110,30 @@ export function StockLayout({
         </div>
       </nav>
       <main className="main">
-        <nav className="crumb" aria-label="현재 위치">
-          <span>홈</span>
-          <span>재고관리</span>
-          <span>{crumbGroup}</span>
-          <b aria-current="page">{crumbPage}</b>
-        </nav>
+        <div className="topline">
+          <nav className="crumb" aria-label="현재 위치">
+            <span>홈</span>
+            <span>재고관리</span>
+            <span>{crumbGroup}</span>
+            <b aria-current="page">{crumbPage}</b>
+          </nav>
+          <span className="lbl">창고</span>
+          <Select
+            label="창고 바꾸기"
+            value={warehouseId ?? ''}
+            placeholder={warehouseName ?? ''}
+            options={warehouses.map((w) => ({ value: w.id, name: w.name }))}
+            disabled={locked || !warehouses.length}
+            onChange={(id) => {
+              const next = warehouses.find((w) => w.id === id);
+
+              if (!next || id === warehouseId) return;
+
+              setWarehouse({ id: next.id, name: next.name });
+              onWarehouse();
+            }}
+          />
+        </div>
         {children}
       </main>
     </div>

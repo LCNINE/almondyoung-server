@@ -279,6 +279,14 @@
     font-size: 14px;
     vertical-align: middle;
   }
+  .stock-app .logtable td {
+    white-space: nowrap;
+  }
+  .stock-app .logtable td.wrap {
+    white-space: normal;
+    word-break: keep-all;
+    overflow-wrap: break-word;
+  }
   .stock-app tbody tr:nth-child(even) td {
     background: #f9f9fb;
   }
@@ -391,6 +399,17 @@
     gap: 12px;
     padding: 18px 22px 10px;
     overflow: auto;
+  }
+  .stock-app .topline {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-bottom: 12px;
+    margin-bottom: 4px;
+    border-bottom: 1px solid rgba(0, 0, 0, 0.1);
+  }
+  .stock-app .topline .crumb {
+    flex: 1;
   }
   .stock-app .crumb {
     font-size: 13px;
@@ -1189,13 +1208,11 @@
   .stock-app .main > .tools {
     padding: 6px 0 2px;
   }
-  .stock-app .main > .crumb {
+  .stock-app .topline .crumb {
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 4px 2px 16px;
-    margin-bottom: 4px;
-    border-bottom: 1px solid rgba(0, 0, 0, 0.1);
+    padding: 0 2px;
     font-size: 14px;
     line-height: 20px;
     color: #424245;
@@ -1336,5 +1353,33 @@
   }
   .stock-app img.thumb {
     object-fit: cover;
+  }
+  .stock-app .sk {
+    display: block;
+    flex: none;
+    max-width: 100%;
+    border-radius: 5px;
+    background: #e9e9ed;
+    animation: stock-sk 1.4s ease-in-out infinite;
+  }
+  .stock-app .n > .sk {
+    margin-left: auto;
+  }
+  .stock-app .skcol {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+    padding-top: 3px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .stock-app .sk {
+      animation: none;
+    }
+  }
+}
+@keyframes stock-sk {
+  50% {
+    opacity: 0.45;
   }
 }
