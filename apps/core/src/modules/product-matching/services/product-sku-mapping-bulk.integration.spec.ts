@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto';
+import { BadRequestException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
 import { eq, inArray, like } from 'drizzle-orm';
@@ -334,6 +335,51 @@ describeIfDb('ProductSkuMappingService.upsertMany (DB integration)', () => {
       });
 
       expect((await linkRows(tx, variantIds)).map((link) => link.skuId)).toEqual([sku.id, sku.id]);
+    });
+  });
+
+  it('accepts an upper case supplier id on a new sku', async () => {
+    await inRollback(async (tx) => {
+      const { tag, variantIds, items, holder } = await seed(tx, 1);
+      const [supplier] = await tx.insert(wmsTables.suppliers).values({ name: tag, isDirectDelivery: true }).returning();
+      const newSku = {
+        name: `${tag}-0`,
+        holderId: holder.id.toUpperCase(),
+        stockType: 'drop_shipped' as const,
+        supplierIds: [supplier.id.toUpperCase()],
+      };
+
+      await service.upsertMany({ items: [{ ...items[0], links: [{ newSku }] }] });
+
+      expect((await written(tx, tag, variantIds)).links).toHaveLength(1);
+    });
+  });
+
+  it('rejects empty links without a policy', async () => {
+    await inRollback(async (tx) => {
+      const { variantIds, items } = await seed(tx, 1);
+
+      await service.upsertMany({ items });
+      const before = await linkRows(tx, variantIds);
+
+      await expect(service.upsertMany({ items: [{ ...items[0], links: [] }] })).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      expect(await linkRows(tx, variantIds)).toEqual(before);
+    });
+  });
+
+  it('clears the links and returns the matching to pending for empty links with a policy', async () => {
+    await inRollback(async (tx) => {
+      const { variantIds, items } = await seed(tx, 1);
+
+      await service.upsertMany({ items });
+      const response = await service.upsertMany({
+        items: [{ ...items[0], links: [], policy: { preStockSellable: false } }],
+      });
+
+      expect(await linkRows(tx, variantIds)).toHaveLength(0);
+      expect(response.data).toMatchObject([{ matching: { status: 'pending', isResolved: false } }]);
     });
   });
 });

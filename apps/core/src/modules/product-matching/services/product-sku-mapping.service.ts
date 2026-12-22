@@ -7,6 +7,7 @@ import { wmsTables, DbTx } from '../../inventory/schema/inventory.schema';
 import { eq, inArray, sql, and, desc } from 'drizzle-orm';
 import { UpsertMatchingDto } from '../dto/upsert-matching.dto';
 import { BulkUpsertMatchingDto, BulkUpsertMatchingItemDto } from '../dto/bulk-upsert-matching.dto';
+import { CreateSkuDto } from '../../inventory/sku-catalog/dto/create-sku.dto';
 import { ProductSellableQuantityService } from '../../inventory/product-sellable-quantity/services/product-sellable-quantity.service';
 import { ProductSellableQuantityResult } from '../../inventory/product-sellable-quantity/services/product-sellable-quantity.calculator';
 import { FulfillmentOrderCreationBacklogService } from '../../fulfillment/backlog/fulfillment-order-creation-backlog.service';
@@ -381,7 +382,28 @@ export class ProductSkuMappingService {
       ...item,
       variantId: item.variantId.toLowerCase(),
       masterId: item.masterId?.toLowerCase(),
-      links: item.links.map((link) => (link.skuId ? { ...link, skuId: link.skuId.toLowerCase() } : link)),
+      links: item.links.map((link) => ({
+        ...link,
+        skuId: link.skuId?.toLowerCase(),
+        newSku: link.newSku && this.canonicaliseSkuIds(link.newSku),
+      })),
+    };
+  }
+
+  private canonicaliseSkuIds(newSku: CreateSkuDto): CreateSkuDto {
+    const lower = (id: string | undefined) => id && id.toLowerCase();
+
+    return {
+      ...newSku,
+      skuGroupId: lower(newSku.skuGroupId),
+      holderId: lower(newSku.holderId),
+      deliveryProfileId: lower(newSku.deliveryProfileId),
+      logisticsPartnerId: lower(newSku.logisticsPartnerId),
+      primaryLocationId: lower(newSku.primaryLocationId),
+      secondaryLocationId: lower(newSku.secondaryLocationId),
+      supplierIds: newSku.supplierIds?.map((id) => id.toLowerCase()),
+      categoryIds: newSku.categoryIds?.map((id) => id.toLowerCase()),
+      imageUploadIds: newSku.imageUploadIds?.map((id) => id.toLowerCase()),
     };
   }
 
@@ -504,13 +526,16 @@ export class ProductSkuMappingService {
       // 연결을 전부 지우면 «더는 매칭되지 않음»이다. matched+variant+링크 0개는 판매·출고에서 미매칭처럼 동작하면서
       // 화면엔 매칭됨으로 보여 운영자가 고칠 기회가 없다 — pending 으로 내려 매칭 작업 목록에 다시 띄운다(#1016 12번, 스펙 §5.5).
       const now = new Date();
+
       await trx
         .delete(wmsTables.productVariantSkuLinks)
         .where(eq(wmsTables.productVariantSkuLinks.productMatchingId, existing.id));
+
       await trx
         .update(wmsTables.productMatchings)
         .set({ status: 'pending', strategy: null, isResolved: false, updatedAt: now })
         .where(eq(wmsTables.productMatchings.id, existing.id));
+
       if (dto.policy !== undefined) {
         await this.upsertSalesVariantPolicy(
           trx,
@@ -546,6 +571,7 @@ export class ProductSkuMappingService {
         .where(eq(wmsTables.productMatchings.variantId, variantId))
         .returning();
       matchingId = row.id;
+
       await trx
         .delete(wmsTables.productVariantSkuLinks)
         .where(eq(wmsTables.productVariantSkuLinks.productMatchingId, matchingId));
@@ -557,6 +583,7 @@ export class ProductSkuMappingService {
     if (Array.isArray(dto.links) && dto.links.length > 0) {
       // newSku 가 있으면 여기서 이 트랜잭션 위에 SKU 가 만들어진다.
       const mappings = await this.linkResolver.resolve(dto.links, trx);
+
       await trx.insert(wmsTables.productVariantSkuLinks).values(
         mappings.map((mapping) => ({
           productMatchingId: matchingId,

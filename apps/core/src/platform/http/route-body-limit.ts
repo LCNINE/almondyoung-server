@@ -14,7 +14,6 @@ export function raiseBodyLimitForInboundShipmentUpload(app: Pick<FastifyInstance
 
 export const BULK_MATCHING_BODY_LIMIT = 2 * 1024 * 1024;
 
-/** 500개 묶음 재고 연결이 긴 이름이면 Fastify 기본 1 MiB 에 가까워진다. */
 export function raiseBodyLimitForBulkMatching(app: Pick<FastifyInstance, 'addHook'>): void {
   app.addHook('onRoute', (route) => {
     if (route.url === '/matchings/variants/bulk' && route.method === 'PUT') {
