@@ -68,6 +68,12 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
       remapLinkedVariants: jest.fn().mockResolvedValue([]),
     };
 
+    const quantityDiscounts = {
+      copyMapping: jest.fn().mockResolvedValue(undefined),
+      deleteForVersion: jest.fn().mockResolvedValue(undefined),
+      assertCompatibleWithPrices: jest.fn().mockResolvedValue(undefined),
+    };
+
     const service = new ProductVersionsService(
       { run: (fn: any, t?: any) => (t ? fn(t) : fn(ambientTx)) } as any,
       productPublisher as any,
@@ -78,7 +84,7 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
       {} as any,
       productSellableQuantity as any,
       purchaseConstraints as any,
-      { copyMapping: async () => undefined, deleteForVersion: async () => undefined, assertCompatibleWithPrices: async () => undefined } as any,
+      quantityDiscounts as any,
       productAddons as any,
     );
     jest.spyOn(service, 'compareVersions').mockResolvedValue([]);
@@ -92,6 +98,7 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
       productSellableQuantity,
       purchaseConstraints,
       productAddons,
+      quantityDiscounts,
     };
   }
 
@@ -343,6 +350,7 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
       pricingValidator,
       priceCacheService,
       productSellableQuantity,
+      quantityDiscounts,
     } = makeService();
     const order: string[] = [];
     const tx = {
@@ -415,6 +423,7 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
 
     await service.publishVersion('version-2', 'user-1', tx as any);
 
+    expect(quantityDiscounts.assertCompatibleWithPrices).toHaveBeenCalledWith('master-1', 'version-2', tx);
     expect(order).toEqual([
       'validateVariantCode',
       'validateProductCode',

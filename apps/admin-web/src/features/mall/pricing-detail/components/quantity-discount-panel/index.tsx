@@ -77,7 +77,7 @@ export function QuantityDiscountPanel({
   const payload = useMemo(() => formToPayload(form), [form]);
   const empty = isEmptyQuantityDiscount(payload);
   const violations = useMemo(
-    () => (empty ? [] : validateQuantityDiscount(payload, variants)),
+    () => (empty ? [] : validateQuantityDiscount(payload, variants, { allowUnpriced: true })),
     [empty, payload, variants],
   );
   const problems = useMemo(() => overrideProblems(form), [form]);

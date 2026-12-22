@@ -64,9 +64,9 @@ export function VersionLifecycleActions({ masterId, versionId }: Props) {
   const showPublish = actions.canPublish && canRun(usePublishProductVersion);
   const showDeleteDraft =
     actions.canDeleteDraft && canRun(useDeleteDraftProductVersion);
-  // 발행 전 «빠진 것» — 한 번 보여 준다. 규칙을 못 읽었으면 «확인 못 함»으로 보인다.
   const pricingRules = useVersionPricingRules(showPublish ? (data.versionId ?? '') : '');
   const publishGaps = getPublishGaps({
+    status: data.status,
     basePriceRuleCount: pricingRules.isSuccess
       ? pricingRules.data.basePriceRules.length
       : null,

@@ -20,6 +20,7 @@ async function makeService(statusAfterLock: 'draft' | 'active') {
           const rows = async () => {
             if ('status' in columns) {
               calls.push('readStatus');
+
               return [{ status: statusAfterLock }];
             }
 
@@ -50,6 +51,41 @@ async function makeService(statusAfterLock: 'draft' | 'active') {
 
   return { service: moduleRef.get(PricingService), calls };
 }
+
+describe('PricingService.replaceVersionRules', () => {
+  it('lets a draft keep options without a price when it rechecks the discount table', async () => {
+    const tx = {
+      select: () => ({
+        from: () => ({
+          where: () => Object.assign(Promise.resolve([]), { limit: async () => [{ status: 'draft', masterId: 'm' }] }),
+        }),
+      }),
+      delete: () => ({ where: async () => undefined }),
+      update: () => ({ set: () => ({ where: async () => undefined }) }),
+    };
+    const assertCompatibleWithPrices = jest.fn();
+    const moduleRef = await Test.createTestingModule({
+      providers: [
+        PricingService,
+        { provide: DbService, useValue: { run: (fn: (trx: unknown) => unknown) => fn(tx) } },
+        {
+          provide: PricingValidatorService,
+          useValue: { validateRuleSet: async () => ({ basePriceRules: [], membershipPriceRules: [] }) },
+        },
+        { provide: PricingCalculatorService, useValue: {} },
+        { provide: QuantityDiscountManager, useValue: { assertCompatibleWithPrices } },
+      ],
+    }).compile();
+    const service = moduleRef.get(PricingService);
+    jest.spyOn(service, 'getVersionRules').mockResolvedValue({ basePriceRules: [], membershipPriceRules: [] });
+
+    await service.replaceVersionRules('version-1', { basePriceRules: [], membershipPriceRules: [] });
+
+    expect(assertCompatibleWithPrices).toHaveBeenCalledWith('m', 'version-1', expect.anything(), {
+      allowUnpriced: true,
+    });
+  });
+});
 
 describe('PricingService.deleteVersionRules', () => {
   it('locks the product before reading the draft status and deleting', async () => {

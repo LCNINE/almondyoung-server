@@ -140,7 +140,6 @@ export function formatVersionLifecycleError(
   };
 }
 
-/** 발행 전에 보이는 «빠진 것». draft 의 판매가만 발행을 막는다(서버가 거부한다). 나머지는 확인만 받는다. */
 export type PublishGap = 'price' | 'price-unknown' | 'image';
 
 export const PUBLISH_GAP_LABELS: Record<PublishGap, string> = {
@@ -154,17 +153,25 @@ export const PUBLISH_GAP_LABELS: Record<PublishGap, string> = {
  *   판매가는 0원에서 출발해 이 규칙들로 정해지므로, 규칙이 없으면 0원이다.
  */
 export function getPublishGaps({
+  status,
   basePriceRuleCount,
   unpricedVariantCount = 0,
   images,
 }: {
+  status?: VersionLifecycleStatus;
   basePriceRuleCount: number | null;
   unpricedVariantCount?: number;
   images: readonly { isPrimary: boolean }[];
 }): PublishGap[] {
   const gaps: PublishGap[] = [];
-  if (basePriceRuleCount === null) gaps.push('price-unknown');
-  else if (basePriceRuleCount === 0 || unpricedVariantCount > 0) gaps.push('price');
+  const priceMissing = status === 'draft' ? unpricedVariantCount > 0 : basePriceRuleCount === 0;
+
+  if (basePriceRuleCount === null) {
+    gaps.push('price-unknown');
+  } else if (priceMissing) {
+    gaps.push('price');
+  }
+
   if (!images.some((image) => image.isPrimary)) gaps.push('image');
   return gaps;
 }

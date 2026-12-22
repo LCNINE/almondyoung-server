@@ -168,24 +168,41 @@ describe('판매가가 빠진 draft 와 되돌리기', () => {
   const images = [{ isPrimary: true }];
 
   it('draft 는 발행할 수 없고, 판매가를 먼저 정하라고 알린다', () => {
-    const gaps = getPublishGaps({ basePriceRuleCount: 0, images });
+    const gaps = getPublishGaps({
+      status: 'draft',
+      basePriceRuleCount: 0,
+      unpricedVariantCount: 2,
+      images,
+    });
 
     expect(isPublishBlocked('draft', gaps)).toBe(true);
     expect(getPublishGapLabel('price', 'draft')).toBe('판매가를 정해야 판매를 시작할 수 있어요.');
   });
 
   it('일부 옵션만 판매가가 없는 draft 도 판매가 빠짐이다', () => {
-    expect(getPublishGaps({ basePriceRuleCount: 1, unpricedVariantCount: 1, images })).toEqual(['price']);
+    expect(getPublishGaps({ status: 'draft', basePriceRuleCount: 1, unpricedVariantCount: 1, images })).toEqual([
+      'price',
+    ]);
   });
 
   it('이전 버전 되돌리기는 지금 문구로 그대로 발행할 수 있다', () => {
-    const gaps = getPublishGaps({ basePriceRuleCount: 0, images });
+    const gaps = getPublishGaps({ status: 'inactive', basePriceRuleCount: 0, images });
 
+    expect(gaps).toEqual(['price']);
     expect(isPublishBlocked('inactive', gaps)).toBe(false);
     expect(getPublishGapLabel('price', 'inactive')).toBe(PUBLISH_GAP_LABELS.price);
   });
 
   it('draft 라도 이미지만 빠지면 발행할 수 있다', () => {
-    expect(isPublishBlocked('draft', getPublishGaps({ basePriceRuleCount: 1, images: [] }))).toBe(false);
+    const gaps = getPublishGaps({ status: 'draft', basePriceRuleCount: 1, images: [] });
+
+    expect(isPublishBlocked('draft', gaps)).toBe(false);
+  });
+
+  it('판매 중인 옵션이 하나도 없는 draft 는 규칙이 없어도 막지 않는다', () => {
+    const gaps = getPublishGaps({ status: 'draft', basePriceRuleCount: 0, unpricedVariantCount: 0, images });
+
+    expect(gaps).toEqual([]);
+    expect(isPublishBlocked('draft', gaps)).toBe(false);
   });
 });

@@ -62,6 +62,9 @@ describe('admin preview matches the server calculation', () => {
       for (const [startsOn, endsOn] of periods) {
         const input = { tiers, startsOn, endsOn };
         expect(previewValidate(input, variants)).toEqual(validateQuantityDiscount(input, variants));
+        expect(previewValidate(input, variants, { allowUnpriced: true })).toEqual(
+          validateQuantityDiscount(input, variants, { allowUnpriced: true }),
+        );
       }
     }
   });

@@ -164,7 +164,9 @@ export class PricingService {
         .set({ updatedAt: new Date() })
         .where(eq(productMasterVersions.id, versionId));
 
-      await this.quantityDiscounts.assertCompatibleWithPrices(version.masterId, versionId, trx);
+      await this.quantityDiscounts.assertCompatibleWithPrices(version.masterId, versionId, trx, {
+        allowUnpriced: true,
+      });
 
       return this.getVersionRules(versionId, trx);
     }, tx);

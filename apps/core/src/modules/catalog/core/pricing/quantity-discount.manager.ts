@@ -65,7 +65,7 @@ export class QuantityDiscountManager {
         return null;
       }
 
-      await this.throwIfInvalid(masterId, versionId, validateQuantityDiscount(table, basis), table, trx);
+      await this.throwIfInvalid(masterId, versionId, validateQuantityDiscount(table, basis, { allowUnpriced: true }), table, trx);
 
       const values = {
         enabled: table.enabled,
@@ -123,13 +123,18 @@ export class QuantityDiscountManager {
   }
 
   /** 정가·멤버십가 규칙이 바뀐 뒤, 이미 저장된 구간표가 여전히 «회원가 ≤ 일반가» 인지 다시 본다. */
-  async assertCompatibleWithPrices(masterId: string, versionId: string, tx?: DbTransaction): Promise<void> {
+  async assertCompatibleWithPrices(
+    masterId: string,
+    versionId: string,
+    tx?: DbTransaction,
+    options: { allowUnpriced?: boolean } = {},
+  ): Promise<void> {
     await this.dbService.run(async (trx) => {
       const saved = await this.reader.findForVersion(masterId, versionId, trx);
       if (!saved) return;
 
       const basis = await this.calculator.calculatePriceBasis(versionId, trx);
-      await this.throwIfInvalid(masterId, versionId, validateQuantityDiscount(saved, basis), saved, trx);
+      await this.throwIfInvalid(masterId, versionId, validateQuantityDiscount(saved, basis, options), saved, trx);
     }, tx);
   }
 

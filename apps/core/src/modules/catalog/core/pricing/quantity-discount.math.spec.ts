@@ -63,11 +63,20 @@ describe('quantity discount math', () => {
       ]);
     });
 
-    it('skips the member price comparison only for an option without a base price yet', () => {
-      const violations = validateQuantityDiscount({ tiers: [tier(3, 20, 5)], startsOn: null, endsOn: null }, [
-        { variantId: 'unpriced', basePrice: 0, membershipPrice: 9000 },
-        { variantId: 'priced', basePrice: 10000, membershipPrice: 9000 },
-      ]);
+    const partlyPriced = [
+      { variantId: 'unpriced', basePrice: 0, membershipPrice: 9000 },
+      { variantId: 'priced', basePrice: 10000, membershipPrice: 9000 },
+    ];
+    const table = { tiers: [tier(3, 20, 5)], startsOn: null, endsOn: null };
+
+    it('compares an option that computes to 0 by default', () => {
+      const violations = validateQuantityDiscount(table, partlyPriced);
+
+      expect(violations.map((v) => v.variantId)).toEqual(['unpriced', 'priced']);
+    });
+
+    it('skips only the option without a base price when the caller allows unpriced options', () => {
+      const violations = validateQuantityDiscount(table, partlyPriced, { allowUnpriced: true });
 
       expect(violations.map((v) => v.variantId)).toEqual(['priced']);
     });

@@ -288,6 +288,18 @@ describeIfDb('수량 할인 구간표 저장 (실 Postgres)', () => {
       await expect(manager.assertCompatibleWithPrices(masterId, versionId, tx)).rejects.toThrow(BadRequestException);
     });
   });
+  it('accepts an option that computes to 0 while drafting and rejects it at publish', async () => {
+    await inRollbackTx(async (tx) => {
+      const { masterId, versionId } = await seedVersion(tx, { basePrice: 0, membershipPrice: 8000 });
+
+      await expect(manager.upsertForDraft(masterId, versionId, input([tier(3, 20, 5)]), tx)).resolves.not.toBeNull();
+      await expect(
+        manager.assertCompatibleWithPrices(masterId, versionId, tx, { allowUnpriced: true }),
+      ).resolves.toBeUndefined();
+      await expect(manager.assertCompatibleWithPrices(masterId, versionId, tx)).rejects.toThrow(BadRequestException);
+    });
+  });
+
   it('refuses a price rule change that would make the saved table charge members more', async () => {
     await inRollbackTx(async (tx) => {
       const { masterId, versionId } = await seedVersion(tx, { basePrice: 10000, membershipPrice: 8000 });
