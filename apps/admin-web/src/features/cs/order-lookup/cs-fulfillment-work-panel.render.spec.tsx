@@ -5,6 +5,7 @@ import { CsFulfillmentWorkPanel } from './cs-fulfillment-work-panel';
 const mockDetail = jest.fn();
 const mockProgress = jest.fn();
 const mockPermissions = jest.fn();
+const mockCanRecall = jest.fn();
 
 jest.mock('next/link', () => ({
   __esModule: true,
@@ -26,7 +27,7 @@ jest.mock('@/components/auth/can', () => ({
   Can: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 jest.mock('@/lib/services/orders', () => ({
-  canRecallShipment: () => false,
+  canRecallShipment: (...args: unknown[]) => mockCanRecall(...args),
   getServerDenyMessage: (_error: unknown, fallback: string) => fallback,
 }));
 jest.mock('@/lib/services/orders/queries', () => ({
@@ -38,34 +39,66 @@ jest.mock('@/features/order/fulfillments/detail/shipment-actions', () => ({
     shipment,
     requestedAction,
     onCompleted,
+    onConflict,
   }: {
     shipment: { id: string };
     requestedAction: { kind: string };
     onCompleted?: (action: string) => void;
+    onConflict?: () => void;
   }) => (
     <div role="dialog">
       {shipment.id} {requestedAction.kind} 기존 상자 창
       <button type="button" onClick={() => onCompleted?.(requestedAction.kind)}>
         작업 완료
       </button>
+      <button type="button" onClick={onConflict}>
+        409 거절
+      </button>
     </div>
   ),
 }));
 jest.mock('@/features/order/fulfillments/detail/waybill-actions', () => ({
-  WaybillActions: ({ onVoidCompleted }: { onVoidCompleted?: () => void }) => (
+  WaybillActions: ({
+    onVoidCompleted,
+    onVoidConflict,
+  }: {
+    onVoidCompleted?: () => void;
+    onVoidConflict?: () => void;
+  }) => (
     <div role="dialog">
       기존 송장 창
       <button type="button" onClick={() => onVoidCompleted?.()}>
         무효 완료
       </button>
+      <button type="button" onClick={onVoidConflict}>
+        무효 409 거절
+      </button>
     </div>
   ),
 }));
 jest.mock('@/features/order/fulfillments/detail/consolidation-sheet', () => ({
-  ConsolidationSheet: () => <div role="dialog">기존 묶음 창</div>,
+  ConsolidationSheet: ({
+    onOpenChange,
+  }: {
+    onOpenChange: (open: boolean) => void;
+  }) => (
+    <div role="dialog">
+      기존 묶음 창
+      <button type="button" onClick={() => onOpenChange(false)}>
+        묶음 창 닫기
+      </button>
+    </div>
+  ),
 }));
 jest.mock('@/features/order/one-order-direct/direct-delivery-dialog', () => ({
-  DirectDeliveryDialog: () => <div role="dialog">기존 직배송 창</div>,
+  DirectDeliveryDialog: ({ onClose }: { onClose: () => void }) => (
+    <div role="dialog">
+      기존 직배송 창
+      <button type="button" onClick={onClose}>
+        직배송 창 닫기
+      </button>
+    </div>
+  ),
 }));
 
 const box = {
@@ -81,6 +114,8 @@ beforeEach(() => {
   mockDetail.mockReset();
   mockProgress.mockReset();
   mockPermissions.mockReset();
+  mockCanRecall.mockReset();
+  mockCanRecall.mockReturnValue(false);
   mockDetail.mockReturnValue({ data: box, isPending: false, isError: false });
   mockProgress.mockReturnValue({ data: null, isSuccess: true, isError: false });
   mockPermissions.mockReturnValue({
@@ -245,4 +280,123 @@ it('분할 완료 안내는 그 요청에만 남고 새 작업에는 이어지�
 
   expect(screen.queryByText(/상자를 나눴어요/)).toBeNull();
   expect(screen.getByRole('dialog')).toBeTruthy();
+});
+
+it('분할 완료와 409 거절 뒤 주문 작업 판정을 다시 읽는다', () => {
+  const refresh = jest.fn();
+  render(
+    <CsFulfillmentWorkPanel
+      foId="fo-1"
+      orderNo="AY-1"
+      request={{ action: 'split', shipmentId: 'ship-1', requestId: 1 }}
+      onReadinessChanged={refresh}
+    />
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: '409 거절' }));
+  expect(refresh).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('button', { name: '작업 완료' }));
+  expect(refresh).toHaveBeenCalledTimes(2);
+});
+
+it('송장 무효 완료와 409 거절 뒤 수령인 판정을 다시 읽는다', () => {
+  mockDetail.mockReturnValue({
+    data: { ...box, waybills: [{ id: 'waybill-1', status: 'registered' }] },
+    isPending: false,
+    isError: false,
+  });
+  mockPermissions.mockReturnValue({
+    status: 'ready',
+    permissions: new Set([
+      'fulfillment.shipment.read',
+      'fulfillment.shipment.reopen',
+    ]),
+  });
+  const refresh = jest.fn();
+  render(
+    <CsFulfillmentWorkPanel
+      foId="fo-1"
+      orderNo="AY-1"
+      request={{ action: 'void', shipmentId: 'ship-1', requestId: 1 }}
+      onReadinessChanged={refresh}
+    />
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: '무효 409 거절' }));
+  expect(refresh).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('button', { name: '무효 완료' }));
+  expect(refresh).toHaveBeenCalledTimes(2);
+});
+
+it('직배송 창을 닫으면 주문 작업 판정을 한 번 다시 읽는다', () => {
+  mockPermissions.mockReturnValue({
+    status: 'ready',
+    permissions: new Set([
+      'fulfillment.shipment.read',
+      'fulfillment.order.write',
+    ]),
+  });
+  const refresh = jest.fn();
+  render(
+    <CsFulfillmentWorkPanel
+      foId="fo-1"
+      orderNo="AY-1"
+      request={{
+        action: 'direct_delivery',
+        shipmentId: 'ship-1',
+        requestId: 1,
+      }}
+      onReadinessChanged={refresh}
+    />
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: '직배송 창 닫기' }));
+  expect(refresh).toHaveBeenCalledTimes(1);
+});
+
+it('출고 되돌리기 완료와 409 거절 뒤 주문 작업 판정을 다시 읽는다', () => {
+  mockCanRecall.mockReturnValue(true);
+  mockPermissions.mockReturnValue({
+    status: 'ready',
+    permissions: new Set([
+      'fulfillment.shipment.read',
+      'fulfillment.dispatch.recall',
+    ]),
+  });
+  const refresh = jest.fn();
+  render(
+    <CsFulfillmentWorkPanel
+      foId="fo-1"
+      orderNo="AY-1"
+      request={{ action: 'recall', shipmentId: 'ship-1', requestId: 1 }}
+      onReadinessChanged={refresh}
+    />
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: '409 거절' }));
+  expect(refresh).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('button', { name: '작업 완료' }));
+  expect(refresh).toHaveBeenCalledTimes(2);
+});
+
+it('묶음 창을 닫으면 주문 작업 판정을 한 번 다시 읽는다', () => {
+  mockPermissions.mockReturnValue({
+    status: 'ready',
+    permissions: new Set([
+      'fulfillment.shipment.read',
+      'fulfillment.shipment.consolidate',
+    ]),
+  });
+  const refresh = jest.fn();
+  render(
+    <CsFulfillmentWorkPanel
+      foId="fo-1"
+      orderNo="AY-1"
+      request={{ action: 'consolidate', shipmentId: 'ship-1', requestId: 1 }}
+      onReadinessChanged={refresh}
+    />
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: '묶음 창 닫기' }));
+  expect(refresh).toHaveBeenCalledTimes(1);
 });

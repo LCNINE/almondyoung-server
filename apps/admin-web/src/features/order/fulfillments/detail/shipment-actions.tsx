@@ -178,6 +178,7 @@ export function ShipmentActions({
   shipment,
   requestedAction,
   onCompleted,
+  onConflict,
   dialogOnly = false,
 }: {
   shipment: ShipmentAdminDetail;
@@ -187,6 +188,7 @@ export function ShipmentActions({
     shipmentId: string;
   };
   onCompleted?: (action: 'split' | 'recall') => void;
+  onConflict?: () => void;
   dialogOnly?: boolean;
 }) {
   const { can, canRun } = usePermissionCheck();
@@ -367,6 +369,7 @@ export function ShipmentActions({
     idempotencyKey: string
   ) => {
     const { status, code } = parseServerError(error);
+    if (status === 409) onConflict?.();
     if (status !== null && status < 500) {
       // 서버가 거절했으면 처리되지 않았다 — 대기 안내를 지우고 보낸 입력으로 고칠 창을 연다
       forgetPending(idempotencyKey);

@@ -1934,6 +1934,7 @@ export default function CsOrderLookup({
                 foId={order.fulfillmentOrder.id}
                 orderNo={customerOrderNo}
                 request={openFulfillmentWork}
+                onReadinessChanged={() => void readinessQuery.refetch()}
               />
             )}
           </div>

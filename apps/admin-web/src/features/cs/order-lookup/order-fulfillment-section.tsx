@@ -339,8 +339,11 @@ function ShipmentLines({
     readiness?.state === 'ready'
       ? readiness.data.shipHold.find((item) => item.shipmentId === shipmentId)
       : undefined;
-  const holdVisible = (shipmentId: string) =>
+  const liveForHold = (status: string) =>
+    ['draft', 'planned', 'recovery_required'].includes(status);
+  const holdVisible = (shipmentId: string, status: string) =>
     readiness?.state !== 'ready' ||
+    (liveForHold(status) && holdVerdict(shipmentId) === undefined) ||
     (holdVerdict(shipmentId) !== undefined &&
       holdVerdict(shipmentId)?.state !== 'hidden');
   const holdReason = (shipmentId: string): string | null => {
@@ -353,7 +356,7 @@ function ShipmentLines({
     const verdict = holdVerdict(shipmentId);
     return verdict
       ? readinessReason(verdict)
-      : '이 상자는 지금 보류할 수 없습니다.';
+      : '작업 가능 여부를 확인하지 못했어요. 다시 확인해 주세요.';
   };
 
   return (
@@ -462,7 +465,7 @@ function ShipmentLines({
                     : undefined
                 }
               />
-              {holdVisible(s.id) && (
+              {holdVisible(s.id, s.status) && (
                 <button
                   type="button"
                   disabled={
@@ -485,9 +488,21 @@ function ShipmentLines({
                   보류하기·풀기
                 </button>
               )}
-              {holdVisible(s.id) && holdReason(s.id) && (
+              {holdVisible(s.id, s.status) && holdReason(s.id) && (
                 <span className={look.muted}>{holdReason(s.id)}</span>
               )}
+              {readiness?.state === 'ready' &&
+                liveForHold(s.status) &&
+                !holdVerdict(s.id) &&
+                onReadinessChanged && (
+                  <button
+                    type="button"
+                    className="text-xs text-primary underline"
+                    onClick={onReadinessChanged}
+                  >
+                    작업 가능 여부 다시 확인
+                  </button>
+                )}
               {['shipped', 'in_transit', 'failed', 'delivered'].includes(
                 s.status
               ) && (

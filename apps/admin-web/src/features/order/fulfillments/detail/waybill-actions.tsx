@@ -141,12 +141,14 @@ export function WaybillActions({
   voidLockedReason = null,
   requestedAction,
   onVoidCompleted,
+  onVoidConflict,
   dialogOnly = false,
 }: {
   shipment: ShipmentAdminDetail;
   voidLockedReason?: string | null;
   requestedAction?: { kind: 'void'; requestId: number; shipmentId: string };
   onVoidCompleted?: () => void;
+  onVoidConflict?: () => void;
   dialogOnly?: boolean;
 }) {
   const { canRun } = usePermissionCheck();
@@ -388,6 +390,7 @@ export function WaybillActions({
       onVoidCompleted?.();
     } catch (error) {
       const { status } = parseServerError(error);
+      if (status === 409) onVoidConflict?.();
       if (status === null || status >= 500) {
         setPendingVoid(command);
         setAction(null);
