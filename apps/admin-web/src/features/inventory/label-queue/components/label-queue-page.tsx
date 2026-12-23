@@ -8,6 +8,7 @@ import {
   labelSkipReasonText,
   type SkuLabelSize,
 } from '@packages/domain-types/inventory-label';
+import { toast } from 'sonner';
 import { Can } from '@/components/auth/can';
 import {
   Dialog,
@@ -28,19 +29,41 @@ import {
 } from '@/components/common/list-styles';
 import type {
   LabelQueueLine,
+  LabelQueueShelf,
   LabelQueueSort,
 } from '@/lib/api/domains/inventory/label-queue.client';
-import { useSkuLabelImages, useWarehouses } from '@/lib/services/inventory';
+import { usePermissionCheck } from '@/hooks/use-permission';
+import {
+  useCreateShelf,
+  useSkuLabelImages,
+  useWarehouses,
+} from '@/lib/services/inventory';
+import { ShelfField } from '@/features/inventory/status/components/dialogs/shelf-field';
+import {
+  ASK_ADMIN,
+  CHANGED_WHILE_CHECKING,
+  isUsualUnread,
+  noShelfText,
+  placedOn,
+  unknownShelfText,
+  useFindShelf,
+  USUAL_UNREAD,
+  usualShelf,
+  type Placed,
+} from '@/features/inventory/status/hooks/use-shelves';
 import { printLabelImages } from '@/features/inventory/labels/lib/print-labels';
 import {
   LABEL_QUEUE_KEY,
   queueChanged,
+  readLabelQueue,
+  receiveRefused,
   rejectedForSure,
   useConsumeQueue,
   useDeleteQueueLines,
   useLabelQueue,
   useReceiveQueue,
   useSetQueueCopies,
+  type ReceiveInput,
 } from '../hooks/use-label-queue';
 import { downloadLabelQueueExcel } from '../lib/label-queue-excel';
 
@@ -103,6 +126,44 @@ interface PrintItem {
   copies: number;
 }
 
+/** 서버는 한 항목에 200장까지만 받는다. 넘는 줄은 같은 번호로 여러 번 싣는다. */
+const inParts = <T extends object>(
+  items: PrintItem[],
+  idOf: (line: LabelQueueLine) => T
+) =>
+  items.flatMap(({ line, copies }) =>
+    Array.from({ length: Math.ceil(copies / LABEL_MAX_COPIES) }, (_, i) => ({
+      ...idOf(line),
+      copies: Math.min(copies - i * LABEL_MAX_COPIES, LABEL_MAX_COPIES),
+    }))
+  );
+
+/** 보낼 입고 한 번. 결과를 모르면 이 본문 그대로 다시 보낸다. */
+interface Receipt {
+  body: ReceiveInput;
+  lines: LabelQueueLine[];
+}
+
+const isSameLine = (now: LabelQueueLine | undefined, seen: LabelQueueLine) =>
+  now !== undefined &&
+  now.copies === seen.copies &&
+  now.received === seen.received &&
+  now.deleted === seen.deleted;
+
+const isSameUsual = (now: LabelQueueLine, seen: LabelQueueLine) =>
+  now.usualShelfId === seen.usualShelfId &&
+  now.usualShelfCode === seen.usualShelfCode &&
+  now.canRememberUsual === seen.canRememberUsual;
+
+const sentText = ([first, ...rest]: LabelQueueLine[]) =>
+  `${first.productName} ${first.optionName} ${count(first.copies)}장${rest.length ? ` 외 ${count(rest.length)}건` : ''}`;
+
+function landedText({ landed }: LabelQueueLine) {
+  if (!landed) return '-';
+
+  return landed.pending ? '입고존 · 적치 대기' : (landed.code ?? '-');
+}
+
 type PrintOutcome = 'printed' | 'failed' | 'not-removed';
 
 export function LabelQueuePage({
@@ -126,8 +187,18 @@ export function LabelQueuePage({
   const [patchedAt, setPatchedAt] = useState(0);
   const running = useRef(false);
   const unsaved = useRef(drafts);
-  const queue = useLabelQueue(sort);
+  const [placed, setPlaced] = useState<Record<string, Placed>>({});
+  const [mistake, setMistake] = useState<{ id: string } | null>(null);
+  const [unsettled, setUnsettled] = useState<Receipt | null>(null);
+  const shownMistake = useRef<{ id: string } | null>(null);
+  const table = useRef<HTMLTableElement>(null);
+  const alive = useRef(true);
+  const { canRun } = usePermissionCheck();
+  const findShelf = useFindShelf();
   const warehouses = useWarehouses();
+  const targetWarehouse = warehouses.data?.find((w) => w.id === target);
+  const listAt = targetWarehouse?.id ?? '';
+  const queue = useLabelQueue(sort, listAt, !target || !warehouses.isPending);
   const labels = useSkuLabelImages();
   const setCopies = useSetQueueCopies();
   const remove = useDeleteQueueLines();
@@ -135,6 +206,27 @@ export function LabelQueuePage({
   const receive = useReceiveQueue();
 
   useEffect(() => setSize(readSize()), []);
+
+  useEffect(() => {
+    alive.current = true;
+
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+
+  // 입고하는 동안 잠긴 칸에는 포커스가 가지 않아, 풀린 뒤에 옮긴다.
+  useEffect(() => {
+    if (working || shownMistake.current === mistake) return;
+
+    shownMistake.current = mistake;
+
+    if (mistake) {
+      table.current
+        ?.querySelector<HTMLInputElement>('[aria-invalid="true"]')
+        ?.focus();
+    }
+  }, [mistake, working]);
 
   unsaved.current = drafts;
 
@@ -184,10 +276,14 @@ export function LabelQueuePage({
   const printable = chosen.filter((l) => !l.deleted);
   const unreceived = printable.filter((l) => !l.received);
   const sheets = printable.reduce((t, l) => t + l.copies, 0);
+  // 한 줄이 혼자 상한을 넘으면 나눠 인쇄할 수밖에 없다.
+  const inTurns = printable.length === 1 && sheets > LABEL_MAX_TOTAL;
   const allPicked = lines.length > 0 && chosen.length === lines.length;
-  const targetWarehouse = warehouses.data?.find((w) => w.id === target);
-  const warehouseName = targetWarehouse?.name ?? '고른 창고';
-  const locked = working || saving || refreshing;
+  const nameOf = (id: string) =>
+    warehouses.data?.find((w) => w.id === id)?.name ?? '고른 창고';
+  const warehouseName = nameOf(target);
+  const held = working || unsettled !== null;
+  const locked = held || saving || refreshing;
   const heldUnreceived = (asking ?? []).filter((l) => !l.received);
   const outdated = queue.isError || queue.dataUpdatedAt < patchedAt;
   const stale = outdated || queue.isFetching;
@@ -307,18 +403,186 @@ export function LabelQueuePage({
       say(`${count(res.deleted)}줄을 지웠어요`);
     });
 
-  const receiveLines = async (toReceive: LabelQueueLine[]) => {
+  const place = (id: string, next: Placed) => {
+    setPlaced((now) => ({ ...now, [id]: next }));
+    setMistake((now) => (now?.id === id ? null : now));
+  };
+
+  const focusNextShelf = () => {
+    const fields = [
+      ...(table.current?.querySelectorAll<HTMLInputElement>(
+        '[data-shelf-input]'
+      ) ?? []),
+    ];
+    const at = fields.findIndex((field) => field === document.activeElement);
+
+    fields[at + 1]?.focus();
+  };
+
+  const changeTarget = (next: string) => {
+    setTarget(next);
+    setPlaced({});
+    setMistake(null);
+  };
+
+  const warn = (text: string, wrong?: { id: string }) => {
+    setError('');
+    setMsg('');
+
+    if (wrong) setMistake(wrong);
+
+    toast.error(text);
+
+    return null;
+  };
+
+  /** 줄마다 넣을 선반을 정한다. 한 줄이라도 막히면 아무것도 보내지 않는다. */
+  const prepare = async (
+    toReceive: LabelQueueLine[]
+  ): Promise<Receipt | null> => {
     if (!targetWarehouse) throw new Error('입고할 창고를 골라 주세요');
 
-    try {
-      return await receive.mutateAsync({
+    setMistake(null);
+
+    const seen: LabelQueueLine[] = [];
+    const shelves: LabelQueueShelf[] = [];
+
+    for (const line of toReceive) {
+      const { id } = line;
+      const known = lines.find((l) => l.id === id) ?? line;
+
+      if (isUsualUnread(known)) {
+        return warn(`${USUAL_UNREAD} ${ASK_ADMIN}`, { id });
+      }
+
+      const { text, shelf } = placedOn(known, placed[id]);
+      const found =
+        shelf ?? (text.trim() ? await findShelf(target, text) : null);
+
+      if (!found && text.trim()) {
+        return warn(unknownShelfText(text, canRun(useCreateShelf)), { id });
+      }
+
+      if (!found && usualShelf(known)) {
+        return warn(noShelfText(line.optionName), { id });
+      }
+
+      seen.push(known);
+
+      if (found) {
+        shelves.push({
+          id,
+          locationId: found.id,
+          ...(known.canRememberUsual && { rememberAsUsual: true }),
+        });
+      }
+    }
+
+    const list = readLabelQueue(qc, sort, listAt);
+
+    if (list?.status !== 'success') throw new Error(QUEUE_LOAD_FAILED);
+
+    if (list.fetchStatus !== 'idle') return warn(CHANGED_WHILE_CHECKING);
+
+    const now = toReceive.map((line) =>
+      list.data?.find((l) => l.id === line.id)
+    );
+
+    if (now.some((l, i) => !isSameLine(l, toReceive[i]))) {
+      throw new Error(QUEUE_CHANGED);
+    }
+
+    if (now.some((l, i) => l && !isSameUsual(l, seen[i]))) {
+      return warn(CHANGED_WHILE_CHECKING);
+    }
+
+    return {
+      body: {
         ids: toReceive.map((l) => l.id),
         warehouseId: target,
         expected: toReceive.map((l) => ({ id: l.id, copies: l.copies })),
-      });
+        ...(shelves.length > 0 && { shelves }),
+      },
+      lines: toReceive,
+    };
+  };
+
+  const send = async (receipt: Receipt) => {
+    const all = receipt.lines.length;
+    const shelved = receipt.body.shelves?.length ?? 0;
+    const again = unsettled !== null;
+
+    try {
+      const res = await receive.mutateAsync(receipt.body);
+
+      setUnsettled(null);
+      toast.success(
+        `미입고 ${count(all)}줄 입고 · 선반 ${count(shelved)}줄, 적치에 남김 ${count(all - shelved)}줄`
+      );
+
+      return { ...res, ids: receipt.body.ids };
     } catch (err) {
+      const refused = again ? receiveRefused(err) : rejectedForSure(err);
+
+      if (!refused) {
+        setUnsettled(receipt);
+
+        if (again) {
+          fail('아직 확인하지 못했어요. 잠시 뒤 다시 확인을 눌러 주세요');
+        }
+
+        return null;
+      }
+
+      setUnsettled(null);
+
       throw queueChanged(err) ? new Error(QUEUE_CHANGED) : err;
     }
+  };
+
+  const receiveLines = async (toReceive: LabelQueueLine[]) => {
+    setError('');
+    setMsg('');
+
+    const receipt = await prepare(toReceive);
+
+    return receipt && alive.current ? send(receipt) : null;
+  };
+
+  const keepPicked = (res: Awaited<ReturnType<typeof send>>) => {
+    if (!res) return;
+
+    setPicked(
+      (now) =>
+        new Set(
+          [...now].filter((id) => !res.ids.includes(id)).concat(res.lineIds)
+        )
+    );
+    setError('');
+    setMsg('');
+  };
+
+  const recheck = (receipt: Receipt) =>
+    guard(async () => keepPicked(await send(receipt)));
+
+  /** 한 줄이 상한을 넘어 일부만 인쇄했을 때 남은 장수. */
+  const remainText = ([only, ...rest]: PrintItem[], total: number) => {
+    const isPart =
+      rest.length === 0 &&
+      total === LABEL_MAX_TOTAL &&
+      only.line.copies > total;
+
+    if (!isPart) return '';
+
+    const list = readLabelQueue(qc, sort, listAt);
+
+    if (list?.status !== 'success' || list.isInvalidated) {
+      return '. 나머지는 목록에 남겨 뒀어요';
+    }
+
+    const left = list.data?.find((l) => l.id === only.line.id)?.copies;
+
+    return left ? `. ${count(left)}장은 목록에 남겨 뒀어요` : '';
   };
 
   const printItems = async (all: PrintItem[]): Promise<PrintOutcome> => {
@@ -343,7 +607,7 @@ export function LabelQueuePage({
     try {
       const batch = await labels.mutateAsync({
         size,
-        items: items.map((i) => ({ skuId: i.line.skuId, copies: i.copies })),
+        items: inParts(items, (l) => ({ skuId: l.skuId })),
       });
       const context = size === '30x10' ? 'sku-30x10' : 'sku-50x30';
 
@@ -369,9 +633,7 @@ export function LabelQueuePage({
       setPicked(new Set());
 
       try {
-        await consume.mutateAsync(
-          done.map((i) => ({ id: i.line.id, copies: i.copies }))
-        );
+        await consume.mutateAsync(inParts(done, (l) => ({ id: l.id })));
       } catch (err) {
         fail(
           rejectedForSure(err)
@@ -385,7 +647,7 @@ export function LabelQueuePage({
       say(
         skipped.size
           ? `바코드 ${count(batch.labels)}장을 인쇄 창으로 보냈어요. 바코드를 못 그린 ${count(items.length - done.length)}줄은 남겨 뒀어요. ${skippedText}`
-          : `바코드 ${count(batch.labels)}장을 인쇄 창으로 보냈어요`
+          : `바코드 ${count(batch.labels)}장을 인쇄 창으로 보냈어요${remainText(items, total)}`
       );
 
       return 'printed';
@@ -407,12 +669,7 @@ export function LabelQueuePage({
       shown.every((line) => {
         const found = now.find((l) => l.id === line.id);
 
-        return (
-          found !== undefined &&
-          found.copies === line.copies &&
-          found.received === line.received &&
-          found.deleted === line.deleted
-        );
+        return isSameLine(found, line);
       });
 
     if (!same) fail(QUEUE_CHANGED);
@@ -428,12 +685,15 @@ export function LabelQueuePage({
     });
 
   const asItems = (list: LabelQueueLine[]) =>
-    list.map((line) => ({ line, copies: line.copies }));
+    list.map((line) => ({
+      line,
+      copies: Math.min(line.copies, LABEL_MAX_TOTAL),
+    }));
 
   const startPrint = () => {
     if (!printable.length || locked || stale) return;
 
-    if (sheets > LABEL_MAX_TOTAL) return fail(overTotal(sheets));
+    if (sheets > LABEL_MAX_TOTAL && !inTurns) return fail(overTotal(sheets));
 
     if (unreceived.length) return setAsking(printable);
 
@@ -467,6 +727,9 @@ export function LabelQueuePage({
       if (!toReceive.length) return;
 
       const res = await receiveLines(toReceive);
+
+      if (!res) return;
+
       const fresh = await queue.refetch();
 
       setPicked(new Set());
@@ -535,16 +798,7 @@ export function LabelQueuePage({
     return guard(async () => {
       if (!unreceived.length) return;
 
-      const ids = unreceived.map((l) => l.id);
-      const res = await receiveLines(unreceived);
-
-      setPicked(
-        (now) =>
-          new Set(
-            [...now].filter((id) => !ids.includes(id)).concat(res.lineIds)
-          )
-      );
-      say(`미입고 ${count(res.received)}줄을 입고했어요`);
+      keepPicked(await receiveLines(unreceived));
     });
   };
 
@@ -586,7 +840,7 @@ export function LabelQueuePage({
           <select
             className={LIST_INPUT}
             value={sort}
-            disabled={saving}
+            disabled={locked}
             onChange={(e) =>
               setSort(
                 SORTS.find((s) => s.value === e.target.value)?.value ??
@@ -616,11 +870,30 @@ export function LabelQueuePage({
             disabled={!printable.length || locked || stale}
             onClick={startPrint}
           >
-            {`선택한 ${count(printable.length)}줄 인쇄 · ${count(sheets)}장`}
+            {`선택한 ${count(printable.length)}줄 인쇄 · ${count(sheets)}장${inTurns ? ` 중 ${count(LABEL_MAX_TOTAL)}장` : ''}`}
           </button>
         </Can>
       </div>
-      <p className="text-[12px] text-[#666]">{PRINT_NOTICE}</p>
+      <p className="text-[12px] text-[#666]">
+        {inTurns
+          ? `한 번에 ${count(LABEL_MAX_TOTAL)}장까지 인쇄해요. 인쇄한 장수만큼만 줄고 나머지는 목록에 남아요.`
+          : PRINT_NOTICE}
+      </p>
+      {unsettled && !working && (
+        <p
+          role="status"
+          className="flex items-center gap-2 text-[12px] font-bold text-[#333]"
+        >
+          {`${nameOf(unsettled.body.warehouseId)}에 ${sentText(unsettled.lines)}을 입고했는지 아직 확인하지 못했어요`}
+          <button
+            type="button"
+            className={LIST_SMALL}
+            onClick={() => void recheck(unsettled)}
+          >
+            다시 확인
+          </button>
+        </p>
+      )}
       {msg && (
         <p role="status" className="text-[12px] font-bold text-[#333]">
           {msg}
@@ -684,13 +957,14 @@ export function LabelQueuePage({
           </button>
         </Can>
       </div>
-      <table className={LIST_TABLE}>
+      <table ref={table} className={LIST_TABLE}>
         <thead>
           <tr>
             <th scope="col" className="w-8">
               <input
                 type="checkbox"
                 aria-label="모두 선택"
+                disabled={held}
                 checked={allPicked}
                 onChange={() =>
                   setPicked(
@@ -705,13 +979,16 @@ export function LabelQueuePage({
             <th scope="col">옵션</th>
             <th scope="col">입고여부</th>
             <th scope="col">매수</th>
+            <th scope="col" className="w-[170px]">
+              들어갈 선반
+            </th>
             <th scope="col">삭제</th>
           </tr>
         </thead>
         <tbody>
           {!queue.data && (
             <tr>
-              <td colSpan={8} className="py-6 text-center text-[#666]">
+              <td colSpan={9} className="py-6 text-center text-[#666]">
                 {queue.isError ? (
                   <span
                     role="alert"
@@ -734,7 +1011,7 @@ export function LabelQueuePage({
           )}
           {queue.data && !lines.length && (
             <tr>
-              <td colSpan={8} className="py-6 text-center text-[#666]">
+              <td colSpan={9} className="py-6 text-center text-[#666]">
                 인쇄대기 줄이 없어요
               </td>
             </tr>
@@ -748,6 +1025,7 @@ export function LabelQueuePage({
                 <input
                   type="checkbox"
                   aria-label={`${line.productName} ${line.optionName} 선택`}
+                  disabled={held}
                   checked={picked.has(line.id)}
                   onChange={() => toggle(line.id)}
                 />
@@ -785,6 +1063,30 @@ export function LabelQueuePage({
                   />
                 </Can>
               </td>
+              <td>
+                {!line.received &&
+                !line.deleted &&
+                targetWarehouse &&
+                canRun(useReceiveQueue) ? (
+                  <ShelfField
+                    key={target}
+                    sku={line}
+                    warehouseId={target}
+                    label={`${line.productName} ${line.optionName} 선반`}
+                    value={placedOn(line, placed[line.id]).shelf}
+                    text={placedOn(line, placed[line.id]).text}
+                    invalid={mistake?.id === line.id}
+                    disabled={held}
+                    onText={(text) => place(line.id, { text, shelf: null })}
+                    onPick={(shelf) =>
+                      place(line.id, { text: shelf.code, shelf })
+                    }
+                    onDone={focusNextShelf}
+                  />
+                ) : (
+                  landedText(line)
+                )}
+              </td>
               <td className="text-center">
                 <Can run={useDeleteQueueLines}>
                   <button
@@ -810,7 +1112,8 @@ export function LabelQueuePage({
               className={LIST_INPUT}
               aria-label="입고 창고"
               value={target}
-              onChange={(e) => setTarget(e.target.value)}
+              disabled={locked}
+              onChange={(e) => changeTarget(e.target.value)}
             >
               <option value="">창고 선택</option>
               {(warehouses.data ?? []).map((w) => (
@@ -830,6 +1133,10 @@ export function LabelQueuePage({
               {`미입고 ${count(unreceived.length)}줄 입고하기`}
             </button>
           </div>
+          <p className="text-[12px] text-[#666]">
+            매수만큼 입고해요. 선반이 적힌 줄은 선반으로, 비워 둔 줄은
+            입고존으로 들어가요
+          </p>
         </div>
       </Can>
       <Dialog
