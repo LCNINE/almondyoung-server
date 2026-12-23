@@ -211,6 +211,24 @@ describe('ProductSkuMappingService.applyHeldStock', () => {
     expect(fulfillmentBacklog.wakeBacklogsWaitingForVariant).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['재고 연결', { links: [{ skuId: SKU_NEW, quantity: 1 }] }],
+    ['재입고 예정일', { policy: { discontinuing: false, restockDate: '2027-03-01' } }],
+  ])('바꾸지 않고 본 값으로만 보낸 %s 도 그사이 달라졌으면 거절한다', async (_name, seen) => {
+    const { apply, writes } = setup([VARIANT_A], [storedItem(VARIANT_A, {})]);
+
+    await expect(
+      apply([
+        {
+          variantId: VARIANT_A,
+          policy: { discontinuing: false },
+          expected: { policy: { discontinuing: false }, ...seen },
+        },
+      ]),
+    ).rejects.toBeInstanceOf(HeldStockChangedError);
+    expect(writes).toEqual([]);
+  });
+
   it('재고 연결을 바꾸면 지금 판매 정책을 지키고 대기 중인 주문을 깨운다', async () => {
     const { apply, order, writes, fulfillmentBacklog } = setup(
       [VARIANT_A],
