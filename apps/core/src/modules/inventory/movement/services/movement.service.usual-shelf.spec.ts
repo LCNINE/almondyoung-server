@@ -52,26 +52,28 @@ function build(
   const locations = options.locations ?? [location(FROM), location(FROM_2), location(TO)];
   const inserts: { table: unknown; values: Record<string, unknown> }[] = [];
   const tx = {
-    query: {
-      locations: { findMany: () => Promise.resolve(locations) },
-      skus: { findMany: () => Promise.resolve((options.skuIds ?? [SKU]).map((id) => ({ id }))) },
-      stockLedgers: { findFirst: () => Promise.resolve({ qty: options.onHand ?? 10 }) },
-    },
     select: () => ({
       from: (table: unknown) => ({
         innerJoin: () => ({ where: () => Promise.resolve(options.stock ?? []) }),
-        where: () =>
-          table === wmsTables.skus
-            ? Promise.resolve(options.skuExists === false ? [] : [{ id: SKU }])
-            : {
-                orderBy: () => ({
-                  for: () => {
-                    steps.push('location');
+        where: () => {
+          if (table === wmsTables.skus) {
+            return Promise.resolve(options.skuExists === false ? [] : (options.skuIds ?? [SKU]).map((id) => ({ id })));
+          }
 
-                    return Promise.resolve(locations);
-                  },
-                }),
+          if (table === wmsTables.stockLedgers) {
+            return { limit: () => Promise.resolve([{ qty: options.onHand ?? 10 }]) };
+          }
+
+          return Object.assign(Promise.resolve(locations), {
+            orderBy: () => ({
+              for: () => {
+                steps.push('location');
+
+                return Promise.resolve(locations);
               },
+            }),
+          });
+        },
       }),
     }),
     insert: (table: unknown) => ({
@@ -82,17 +84,11 @@ function build(
       },
     }),
   };
-  const withIdempotency = jest.fn(
-    (
-      _endpoint: string,
-      _key: string,
-      _body: unknown,
-      handler: (trx: unknown) => Promise<unknown>,
-      _tx?: unknown,
-      _options?: unknown,
-    ) => handler(tx),
+  type Handler = (trx: unknown) => Promise<unknown>;
+  const withIdempotency = jest.fn<Promise<unknown>, [string, string, unknown, Handler, unknown?, unknown?]>(
+    (_endpoint, _key, _body, handler) => handler(tx),
   );
-  const createEvent = jest.fn((_event: Record<string, unknown>, _tx: unknown) => {
+  const createEvent = jest.fn<Promise<{ id: string }>, [Record<string, unknown>, unknown]>(() => {
     steps.push('event');
 
     return Promise.resolve({ id: 'event' });
@@ -338,6 +334,20 @@ describe('MovementService.changeUsualShelf', () => {
     expect(withIdempotency).not.toHaveBeenCalled();
   });
 
+  it('옮길 수량 합이 정수 칸을 넘으면 잠그기 전에 400', async () => {
+    const { service, withIdempotency } = build();
+    const moves = [
+      { fromLocationId: FROM, quantity: 2_147_483_647 },
+      { fromLocationId: FROM_2, quantity: 1 },
+    ];
+    const refused = service.changeUsualShelf(dtoOf({ moves }), ACTOR);
+
+    await expect(refused).rejects.toBeInstanceOf(BadRequestError);
+    await expect(refused).rejects.toThrow('옮길 수량이 너무 많아요. 수량을 확인해 주세요');
+    expect(withIdempotency).not.toHaveBeenCalled();
+    expect(steps).toEqual([]);
+  });
+
   it('없는 상품은 404', async () => {
     await expect(build({ skuExists: false }).service.changeUsualShelf(dtoOf(), ACTOR)).rejects.toBeInstanceOf(
       NotFoundError,
@@ -369,6 +379,28 @@ describe('MovementService.moveImmediately 공유 뒤에도 그대로', () => {
       undefined,
     );
     expect(result).toMatchObject({ job: { actorId: 'body-actor', totalQuantity: 1 }, usualShelfSkuIds: [SKU] });
+  });
+});
+
+describe('MovementService.moveImmediately 수량 합', () => {
+  it('정수 칸을 넘으면 잠그기 전에 400', async () => {
+    const { service, createEvent } = build({ onHand: 2_147_483_647 });
+    const line = { skuId: SKU, toLocationId: TO, quantity: 1_500_000_000 };
+    const refused = service.moveImmediately(
+      {
+        warehouseId: WAREHOUSE,
+        idempotencyKey: 'k',
+        lines: [
+          { ...line, fromLocationId: FROM },
+          { ...line, fromLocationId: FROM_2 },
+        ],
+      },
+      ACTOR,
+    );
+
+    await expect(refused).rejects.toBeInstanceOf(BadRequestError);
+    expect(steps).toEqual([]);
+    expect(createEvent).not.toHaveBeenCalled();
   });
 });
 

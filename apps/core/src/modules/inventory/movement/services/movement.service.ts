@@ -6,11 +6,16 @@ import { BadRequestError, ConflictError, NotFoundError } from '@app/shared';
 import { wmsTables, wmsSchema, DbTx, MovementJobLine, MovementJob } from '../../schema/inventory.schema';
 import { MoveBatchDto, MoveLineDto } from '../dto/move-batch.dto';
 import { ShelfHistoryResponseDto } from '../dto/shelf-history.dto';
-import { ChangeUsualShelfDto, ChangeUsualShelfResponseDto, UsualShelfMoveDto } from '../dto/usual-shelf.dto';
+import {
+  ChangeUsualShelfDto,
+  ChangeUsualShelfResponseDto,
+  POSTGRES_INTEGER_MAX,
+  UsualShelfMoveDto,
+} from '../dto/usual-shelf.dto';
 import { UUID_PATTERN } from '../../stock-projection/dto/stock-summary-by-group.dto';
 import { StockEventStore } from '../../core/repositories/stock-event.store';
 import { InventoryIdempotencyService } from '../../core/services/inventory-idempotency.service';
-import { and, eq, gt, ne } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, inArray, ne } from 'drizzle-orm';
 import { destinationIssue } from '../../shared/policies/location-work-policy';
 import { lockWorkLocations } from '../../shared/locks/location-work-lock';
 import { acquireStockAvailabilityLocks } from '../../shared/locks/stock-availability-lock';
@@ -34,6 +39,12 @@ interface MoveLinesResult {
   job: MovementJob;
   lines: MovementJobLine[];
   usualShelfSkuIds?: string[];
+}
+
+function assertTotalFits(lines: readonly { quantity: number }[]): void {
+  if (lines.reduce((sum, line) => sum + line.quantity, 0) > POSTGRES_INTEGER_MAX) {
+    throw new BadRequestError('옮길 수량이 너무 많아요. 수량을 확인해 주세요');
+  }
 }
 
 @Injectable()
@@ -75,16 +86,26 @@ export class MovementService {
 
     if (!input.lines?.length) throw new BadRequestException('lines required');
 
+    assertTotalFits(input.lines);
+
     // 기본 유효성: 동일 창고, 동일 로케이션 금지, 수량>0
-    const locations = await tx.query.locations.findMany({
-      where: (l, { inArray }) =>
-        inArray(l.id, [...input.lines.map((l) => l.fromLocationId), ...input.lines.map((l) => l.toLocationId)]),
-    });
+    const locations = await tx
+      .select({ id: wmsTables.locations.id, warehouseId: wmsTables.locations.warehouseId })
+      .from(wmsTables.locations)
+      .where(
+        inArray(
+          wmsTables.locations.id,
+          input.lines.flatMap((line) => [line.fromLocationId, line.toLocationId]),
+        ),
+      );
     const locMap = new Map(locations.map((l) => [l.id, l] as const));
 
     // SKU 존재 검증
     const skuIds = Array.from(new Set(input.lines.map((l) => l.skuId)));
-    const skus = await tx.query.skus.findMany({ where: (s, { inArray }) => inArray(s.id, skuIds) });
+    const skus = await tx
+      .select({ id: wmsTables.skus.id })
+      .from(wmsTables.skus)
+      .where(inArray(wmsTables.skus.id, skuIds));
     if (skus.length !== skuIds.length) {
       throw new BadRequestException('one or more skuId not found');
     }
@@ -165,14 +186,18 @@ export class MovementService {
     const lineOutputs: MovementJobLine[] = [];
     for (const [i, line] of input.lines.entries()) {
       // 음수 방지: from 그레인 수량 확인(간단 체크)
-      const fromQtyRow = await tx.query.stockLedgers.findFirst({
-        where: and(
-          eq(wmsTables.stockLedgers.skuId, line.skuId),
-          eq(wmsTables.stockLedgers.warehouseId, warehouseId),
-          eq(wmsTables.stockLedgers.locationId, line.fromLocationId),
-          eq(wmsTables.stockLedgers.stockState, 'ON_HAND'),
-        ),
-      });
+      const [fromQtyRow] = await tx
+        .select({ qty: wmsTables.stockLedgers.qty })
+        .from(wmsTables.stockLedgers)
+        .where(
+          and(
+            eq(wmsTables.stockLedgers.skuId, line.skuId),
+            eq(wmsTables.stockLedgers.warehouseId, warehouseId),
+            eq(wmsTables.stockLedgers.locationId, line.fromLocationId),
+            eq(wmsTables.stockLedgers.stockState, 'ON_HAND'),
+          ),
+        )
+        .limit(1);
       const fromQty = fromQtyRow?.qty ?? 0;
       if (fromQty < line.quantity) {
         throw new BadRequestException('insufficient quantity at from location');
@@ -258,6 +283,8 @@ export class MovementService {
     if (fromLocationIds.includes(toLocationId)) {
       throw new BadRequestError('지금 있는 선반으로는 옮길 수 없어요');
     }
+
+    assertTotalFits(moves);
 
     const endpoint = warehouseEndpoint('movement.usual-shelf', dto);
 
@@ -365,9 +392,10 @@ export class MovementService {
   }
 
   async getJobById(jobId: string) {
-    const job = await this.db.query.movementJobs.findFirst({ where: (j, { eq }) => eq(j.id, jobId) });
+    const { movementJobs, movementJobLines } = wmsTables;
+    const [job] = await this.db.select().from(movementJobs).where(eq(movementJobs.id, jobId)).limit(1);
     if (!job) throw new BadRequestException('movement job not found');
-    const lines = await this.db.query.movementJobLines.findMany({ where: (l, { eq }) => eq(l.jobId, jobId) });
+    const lines = await this.db.select().from(movementJobLines).where(eq(movementJobLines.jobId, jobId));
     return { job, lines };
   }
 
@@ -376,15 +404,19 @@ export class MovementService {
     const since = new Date();
     since.setDate(since.getDate() - days);
 
-    return this.db.query.movementWorkLogs.findMany({
-      where: (w, { and, eq, gte }) =>
+    const { movementWorkLogs } = wmsTables;
+
+    return this.db
+      .select()
+      .from(movementWorkLogs)
+      .where(
         and(
-          eq(w.type, 'MOVE'),
-          skuId ? eq(w.skuId, skuId) : undefined,
-          warehouseId ? eq(w.warehouseId, warehouseId) : undefined,
-          gte(w.timestamp, since),
+          eq(movementWorkLogs.type, 'MOVE'),
+          skuId ? eq(movementWorkLogs.skuId, skuId) : undefined,
+          warehouseId ? eq(movementWorkLogs.warehouseId, warehouseId) : undefined,
+          gte(movementWorkLogs.timestamp, since),
         ),
-      orderBy: (w, { desc }) => [desc(w.timestamp)],
-    });
+      )
+      .orderBy(desc(movementWorkLogs.timestamp));
   }
 }

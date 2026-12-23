@@ -15,7 +15,7 @@ import {
 } from 'class-validator';
 import { UUID_PATTERN } from '../../stock-projection/dto/stock-summary-by-group.dto';
 
-const POSTGRES_INTEGER_MAX = 2_147_483_647;
+export const POSTGRES_INTEGER_MAX = 2_147_483_647;
 
 export class UsualShelfMoveDto {
   @ApiProperty({ description: '지금 재고가 있는 선반 ID' })
