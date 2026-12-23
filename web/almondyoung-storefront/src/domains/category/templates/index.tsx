@@ -34,7 +34,11 @@ export function CategoryTemplate({
   brand?: string
 }) {
   const t = useTranslations("category.products")
-  const sort = normalizeCategorySort(sortBy, category?.handle)
+  const sort = normalizeCategorySort(
+    sortBy,
+    category?.metadata?.defaultSort,
+    category?.handle,
+  )
   const pageSize = normalizePageSize(limit)
 
   const hasChildren =
