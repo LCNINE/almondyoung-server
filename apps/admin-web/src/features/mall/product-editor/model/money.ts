@@ -11,6 +11,12 @@ const MONEY_FORM = /^(?:\d+|\d{1,3}(?:,\d{3})+)$/;
 
 const UNFINISHED_MONEY = /^\d{1,3}(?:,\d{3})*,\d{0,2}$/;
 
+const WON_BEFORE = /^[\u20A9\uFFE6]\s*(?=[\d,]*$)/;
+
+const WON_AFTER = /(?<=\d)\s*원$/;
+
+const UNFINISHED_WON = /(?<=\d)\s*[ㅇ우워]$/;
+
 export type PriceField = 'price' | 'membershipPrice';
 
 export type PriceChange = Partial<Record<PriceField, number>>;
@@ -35,8 +41,19 @@ const TOO_WIDE: Record<PriceField, string> = {
     '멤버십가 칸에는 한 열만 붙여넣을 수 있어요. 아무것도 넣지 않았어요.',
 };
 
-export function readMoney(input: string): Money {
+export function stripWon(input: string): string {
   const text = input.trim();
+  const amount = text.replace(WON_BEFORE, '');
+
+  return amount === text ? text.replace(WON_AFTER, '') : amount;
+}
+
+export function readMoney(input: string): Money {
+  const text = stripWon(input);
+
+  if (text === '' && input.trim() !== '') {
+    return { ok: false };
+  }
 
   if (text === '') {
     return { ok: true, value: null };
@@ -50,11 +67,19 @@ export function readMoney(input: string): Money {
 }
 
 export function canTypeMoney(input: string): boolean {
-  return /^(?:\d[\d,]*)?$/.test(input.trim());
+  const text = stripWon(input).replace(UNFINISHED_WON, '');
+
+  return /^(?:\d[\d,]*)?$/.test(text);
 }
 
 export function isUnfinishedMoney(input: string): boolean {
-  return UNFINISHED_MONEY.test(input.trim());
+  const text = stripWon(input);
+
+  return (
+    UNFINISHED_MONEY.test(text) ||
+    (UNFINISHED_WON.test(text) && canTypeMoney(text)) ||
+    (text === '' && input.trim() !== '')
+  );
 }
 
 export function readPrice(input: string): Price {

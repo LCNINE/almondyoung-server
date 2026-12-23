@@ -298,6 +298,16 @@ describe('공급가', () => {
     expect(screen.getByDisplayValue('12,500')).toBeTruthy();
   });
 
+  it('원 표시는 떼고 숫자만 넘긴다', () => {
+    paste('\u20A912,500');
+
+    expect(screen.getByLabelText('공급가')).toHaveProperty('value', '12,500');
+
+    paste('700원');
+
+    expect(screen.getByLabelText('공급가')).toHaveProperty('value', '700');
+  });
+
   it('쉼표를 쓰는 도중에는 기다리고, 틀린 채로 나가면 처음 값으로 돌아간다', () => {
     const input = screen.getByLabelText('공급가');
     paste('700');

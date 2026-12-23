@@ -29,7 +29,7 @@ export function RemainingList({ items, onGo, onRecheck }: Props) {
   return (
     <nav
       aria-label="남은 일"
-      className="shadow-card sticky top-24 rounded-lg bg-white p-4"
+      className="shadow-card sticky top-(--editor-top) rounded-lg bg-white p-4"
     >
       <p className="text-sm font-bold" aria-live="polite">
         {titleOf(left, unknown.length)}

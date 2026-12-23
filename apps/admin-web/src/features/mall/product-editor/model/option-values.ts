@@ -58,7 +58,7 @@ function emptyRow(key: string, label: string): EditorRow {
     sku: null,
     bundle: null,
     quantityPerSale: 1,
-    saleMode: 'stock',
+    saleMode: 'backorder',
     date: null,
     discontinuing: false,
     active: true,

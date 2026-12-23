@@ -591,7 +591,7 @@ describe('createEditorSaver', () => {
           variantId: green.id,
           masterId: 'm-1',
           links: [{ skuId: 'sku-green', quantity: 1 }],
-          policy: expect.objectContaining({ preStockSellable: false }),
+          policy: expect.objectContaining({ preStockSellable: true }),
         },
       ],
     ]);

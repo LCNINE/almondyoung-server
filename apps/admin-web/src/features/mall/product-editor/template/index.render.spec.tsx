@@ -804,6 +804,44 @@ describe('상품 사진', () => {
   });
 });
 
+describe('위에 붙는 머리글', () => {
+  const height = Object.getOwnPropertyDescriptor(
+    HTMLElement.prototype,
+    'offsetHeight'
+  );
+
+  afterEach(() => {
+    if (height) {
+      Object.defineProperty(HTMLElement.prototype, 'offsetHeight', height);
+    }
+  });
+
+  it('앱 상단 바 아래에 붙고, 가려지는 만큼 스크롤 자리를 비운다', () => {
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+      configurable: true,
+      get() {
+        return this instanceof HTMLElement && this.matches('header') ? 80 : 0;
+      },
+    });
+    const { unmount } = mount();
+    const header = document.querySelector('header');
+    const root = document.documentElement;
+
+    expect(header?.className).toContain('lg:top-[58px]');
+    expect(header?.className).not.toContain('top-0');
+    expect(root.style.getPropertyValue('--editor-top')).toBe('150px');
+    expect(root.style.scrollPaddingTop).toBe('var(--editor-top)');
+    expect(screen.getByLabelText('남은 일').className).toContain(
+      'top-(--editor-top)'
+    );
+
+    unmount();
+
+    expect(root.style.getPropertyValue('--editor-top')).toBe('');
+    expect(root.style.scrollPaddingTop).toBe('');
+  });
+});
+
 describe('남은 일', () => {
   it('빠진 곳의 수를 보여 준다', () => {
     mount(withoutSku());
@@ -953,34 +991,6 @@ describe('옵션 사진', () => {
     await waitFor(() => expect(guarded()).toBe(false));
   });
 
-  it('올리지 못한 사진이 남으면 판매를 시작하지 않고 그 자리로 보낸다', async () => {
-    mount();
-    const name = mockGetForm().groups[0].values[0].displayName;
-    fireEvent.click(screen.getByText('사진 여러 장 올리기'));
-    fireEvent.change(screen.getByLabelText('옵션 사진 파일'), {
-      target: {
-        files: [new File(['x'], `${name}.jpg`, { type: 'image/jpeg' })],
-      },
-    });
-    upload.mockRejectedValue(new Error('presign failed (status: 500)'));
-    fireEvent.click(screen.getByText('사진 1장 넣기'));
-    await screen.findByText('올리지 못했어요');
-    fireEvent.click(screen.getByText('닫기'));
-    fireEvent.click(screen.getByText('판매 시작'));
-
-    expect(screen.getByText('옵션 사진')).toBeTruthy();
-    expect(screen.getByText('저장하지 못했어요')).toBeTruthy();
-
-    fireEvent.click(screen.getByText('보러 가기'));
-
-    await waitFor(() =>
-      expect(document.activeElement?.textContent).toContain(
-        '옵션 사진 1장을 올리지 못했어요.'
-      )
-    );
-    expect(mockPublish).not.toHaveBeenCalled();
-  });
-});
   function holdUploads() {
     const finish: ((id: string) => void)[] = [];
     upload.mockImplementation(
@@ -1052,3 +1062,31 @@ describe('옵션 사진', () => {
     expect(toast).not.toHaveBeenCalled();
   });
 
+  it('올리지 못한 사진이 남으면 판매를 시작하지 않고 그 자리로 보낸다', async () => {
+    mount();
+    const name = mockGetForm().groups[0].values[0].displayName;
+    fireEvent.click(screen.getByText('사진 여러 장 올리기'));
+    fireEvent.change(screen.getByLabelText('옵션 사진 파일'), {
+      target: {
+        files: [new File(['x'], `${name}.jpg`, { type: 'image/jpeg' })],
+      },
+    });
+    upload.mockRejectedValue(new Error('presign failed (status: 500)'));
+    fireEvent.click(screen.getByText('사진 1장 넣기'));
+    await screen.findByText('올리지 못했어요');
+    fireEvent.click(screen.getByText('닫기'));
+    fireEvent.click(screen.getByText('판매 시작'));
+
+    expect(screen.getByText('옵션 사진')).toBeTruthy();
+    expect(screen.getByText('저장하지 못했어요')).toBeTruthy();
+
+    fireEvent.click(screen.getByText('보러 가기'));
+
+    await waitFor(() =>
+      expect(document.activeElement?.textContent).toContain(
+        '옵션 사진 1장을 올리지 못했어요.'
+      )
+    );
+    expect(mockPublish).not.toHaveBeenCalled();
+  });
+});

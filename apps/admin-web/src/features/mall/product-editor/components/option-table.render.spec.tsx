@@ -300,6 +300,30 @@ describe('가격 칸', () => {
     expect(prices()).toEqual([[null, null]]);
   });
 
+  it('원 표시가 붙은 가격을 쓰거나 붙여넣을 수 있다', () => {
+    mount(optionsOf(['가', '나']));
+    const input = screen.getByLabelText('가 판매가');
+    fireEvent.focus(input);
+
+    for (const text of ['14000ㅇ', '14000우', '14000워', '14000원']) {
+      type('가 판매가', text);
+
+      expect(input).toHaveProperty('value', text);
+      expect(screen.queryByRole('alert')).toBeNull();
+    }
+
+    fireEvent.blur(input);
+
+    expect(input).toHaveProperty('value', '14,000');
+
+    paste('가 판매가', '\u20A912,000\t10,000원\n\uFFE69,000');
+
+    expect(prices()).toEqual([
+      [12000, 10000],
+      [9000, null],
+    ]);
+  });
+
   it('쉼표를 쓰는 도중에는 기다리고, 틀린 채로 나가면 처음 가격으로 돌아간다', () => {
     mount(optionsOf(['가'], (row) => ({ ...row, price: 500 })));
     const input = screen.getByLabelText('가 판매가');
@@ -412,7 +436,7 @@ describe('가격 칸', () => {
     expect(screen.getByText('1,800원')).toBeTruthy();
     expect(screen.getByText('없음')).toBeTruthy();
     expect(screen.queryByLabelText('가 판매 방식')).toBeNull();
-    expect(screen.getByText('재고만큼만 판매')).toBeTruthy();
+    expect(screen.getByText('재고 없어도 주문 받기')).toBeTruthy();
     unmount();
 
     mount(options, { priceAccess: 'unknown', stockAccess: 'unknown' });
@@ -437,7 +461,7 @@ describe('한 번에 넣기', () => {
       [500, 300],
       [500, 300],
     ]);
-    expect(current[0].saleMode).toBe('stock');
+    expect(current[0].saleMode).toBe('backorder');
   });
 
   it('선택이 있으면 선택한 줄에만 넣는다', () => {
@@ -922,30 +946,6 @@ describe('옵션 사진', () => {
     expect(screen.getByLabelText('값3 사진 다시 자르기')).toBeTruthy();
   });
 
-  it('종류가 둘이면 사진 단추는 사진을 붙일 값의 이름을 쓴다', () => {
-    const colors = optionsOf(['빨강', '파랑']);
-    const both = addGroup(colors);
-    mount(addValues(both, both.groups[1].clientId, ['S', 'M']));
-
-    expect(screen.getAllByLabelText('빨강 사진 넣기')).toHaveLength(2);
-    expect(screen.getAllByLabelText('파랑 사진 넣기')).toHaveLength(2);
-  });
-
-  it('가격과 재고를 고칠 수 없어도 사진은 올릴 수 있다', () => {
-    mount(optionsOf(['가']), { priceAccess: 'rules', stockAccess: 'read' });
-
-    expect(screen.queryByText('판매 방식 넣기')).toBeNull();
-
-    fireEvent.click(screen.getByText('사진 여러 장 올리기'));
-
-    expect(screen.getByRole('dialog')).toBeTruthy();
-  });
-
-  it('옵션이 없거나 읽기만 할 때는 사진 단추가 없다', () => {
-    const { unmount } = mount(optionsOf([]));
-
-    expect(screen.queryByText('사진 여러 장 올리기')).toBeNull();
-    expect(screen.queryByText('사진')).toBeNull();
   it('240줄에 사진을 올리는 동안 사진이 들어간 줄만 다시 그린다', async () => {
     const finish = new Map<string, () => void>();
     mockUpload.mockImplementation(
@@ -982,6 +982,30 @@ describe('옵션 사진', () => {
     expect(drawn()).toEqual(['값7 선택', '값3 선택']);
   });
 
+  it('종류가 둘이면 사진 단추는 사진을 붙일 값의 이름을 쓴다', () => {
+    const colors = optionsOf(['빨강', '파랑']);
+    const both = addGroup(colors);
+    mount(addValues(both, both.groups[1].clientId, ['S', 'M']));
+
+    expect(screen.getAllByLabelText('빨강 사진 넣기')).toHaveLength(2);
+    expect(screen.getAllByLabelText('파랑 사진 넣기')).toHaveLength(2);
+  });
+
+  it('가격과 재고를 고칠 수 없어도 사진은 올릴 수 있다', () => {
+    mount(optionsOf(['가']), { priceAccess: 'rules', stockAccess: 'read' });
+
+    expect(screen.queryByText('판매 방식 넣기')).toBeNull();
+
+    fireEvent.click(screen.getByText('사진 여러 장 올리기'));
+
+    expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+
+  it('옵션이 없거나 읽기만 할 때는 사진 단추가 없다', () => {
+    const { unmount } = mount(optionsOf([]));
+
+    expect(screen.queryByText('사진 여러 장 올리기')).toBeNull();
+    expect(screen.queryByText('사진')).toBeNull();
 
     unmount();
     mount(withPhoto(optionsOf(['가', '나']), 0, 'f1'), { readOnly: true });

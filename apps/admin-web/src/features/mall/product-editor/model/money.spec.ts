@@ -1,4 +1,12 @@
-import { readMoney, readPastedPrices, readPrice, ZERO_HINT } from './money';
+import {
+  COMMA_HINT,
+  ZERO_HINT,
+  canTypeMoney,
+  isUnfinishedMoney,
+  readMoney,
+  readPastedPrices,
+  readPrice,
+} from './money';
 
 describe('readMoney', () => {
   it.each([
@@ -8,7 +16,20 @@ describe('readMoney', () => {
     ['12.50', { ok: false }],
     ['-100', { ok: false }],
     ['1e3', { ok: false }],
-    ['1800원', { ok: false }],
+    ['1800원', { ok: true, value: 1800 }],
+    ['14,000 원', { ok: true, value: 14000 }],
+    ['\u20A912,000', { ok: true, value: 12000 }],
+    [' \uFFE6 12,000 ', { ok: true, value: 12000 }],
+    ['\u20A91,800원', { ok: false }],
+    ['\u20A9\u20A91800', { ok: false }],
+    ['1800원원', { ok: false }],
+    ['1800\u20A9', { ok: false }],
+    ['원1800', { ok: false }],
+    ['\u20A9-100', { ok: false }],
+    ['$100', { ok: false }],
+    ['만원', { ok: false }],
+    ['\u20A9', { ok: false }],
+    ['원', { ok: false }],
     ['12,50', { ok: false }],
     ['1,,800', { ok: false }],
     ['1800,', { ok: false }],
@@ -24,6 +45,28 @@ describe('readPrice', () => {
     expect(readPrice('0')).toEqual({ ok: false, reason: ZERO_HINT });
     expect(readPrice('')).toEqual({ ok: true, value: null });
     expect(readPrice('1,800')).toEqual({ ok: true, value: 1800 });
+    expect(readPrice('\u20A90')).toEqual({ ok: false, reason: ZERO_HINT });
+    expect(readPrice('12,50원')).toEqual({ ok: false, reason: COMMA_HINT });
+  });
+});
+
+describe('쓰는 도중', () => {
+  it.each([
+    ['\u20A9', true, true],
+    ['\u20A91,', true, true],
+    ['\u20A91,800', true, false],
+    ['1800ㅇ', true, true],
+    ['1800우', true, true],
+    ['1800워', true, true],
+    ['1800원', true, false],
+    ['1800 원', true, false],
+    ['1800원1', false, false],
+    ['\u20A91800원', false, false],
+    ['원', false, false],
+    ['1800개', false, false],
+  ])('%s', (text, canType, isUnfinished) => {
+    expect(canTypeMoney(text)).toBe(canType);
+    expect(isUnfinishedMoney(text)).toBe(isUnfinished);
   });
 });
 
@@ -32,6 +75,15 @@ describe('readPastedPrices', () => {
     expect(readPastedPrices('1,000\t900\r\n2000\t\r\n', 'price')).toEqual({
       ok: true,
       lines: [{ price: 1000, membershipPrice: 900 }, { price: 2000 }],
+    });
+  });
+
+  it('원 표시가 붙은 엑셀 값을 받는다', () => {
+    expect(
+      readPastedPrices('\u20A912,000\t\uFFE610,000\n14000원\t', 'price')
+    ).toEqual({
+      ok: true,
+      lines: [{ price: 12000, membershipPrice: 10000 }, { price: 14000 }],
     });
   });
 

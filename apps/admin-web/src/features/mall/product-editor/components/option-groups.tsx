@@ -447,7 +447,7 @@ const OptionGroup = memo(function OptionGroup({
   return (
     <div
       ref={cardRef}
-      className="grid scroll-mt-24 items-start gap-4 rounded-lg border border-gray-300 p-3.5 sm:grid-cols-[150px_minmax(0,1fr)_auto]"
+      className="grid items-start gap-4 rounded-lg border border-gray-300 p-3.5 sm:grid-cols-[150px_minmax(0,1fr)_auto]"
     >
       <div className="flex flex-col gap-2">
         <Label htmlFor={nameId}>{title}</Label>

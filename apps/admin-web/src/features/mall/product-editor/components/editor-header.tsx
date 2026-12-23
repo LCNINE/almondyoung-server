@@ -1,5 +1,6 @@
 'use client';
 
+import { useLayoutEffect, useRef, type RefObject } from 'react';
 import { CircleHelp } from 'lucide-react';
 import { Can } from '@/components/auth/can';
 import { ShellLink } from '@/components/layout/tenant-shell/shell-link';
@@ -16,6 +17,9 @@ import {
 } from '@/lib/services/products/mutations';
 import type { HeldInput } from '../lib/save-plan';
 import type { SaveState } from '../lib/save-queue';
+
+const APP_BAR_HEIGHT = 58;
+const GAP = 12;
 
 type Props = {
   masterId: string;
@@ -74,6 +78,38 @@ function SaveStatus({
   );
 }
 
+function useScrollRoomBelow(header: RefObject<HTMLElement | null>) {
+  useLayoutEffect(() => {
+    const element = header.current;
+
+    if (!element) {
+      return;
+    }
+
+    const root = document.documentElement;
+    const before = root.style.scrollPaddingTop;
+
+    function measure(target: HTMLElement) {
+      const top = parseFloat(getComputedStyle(target).top) || APP_BAR_HEIGHT;
+      root.style.setProperty(
+        '--editor-top',
+        `${top + target.offsetHeight + GAP}px`
+      );
+    }
+
+    measure(element);
+    root.style.scrollPaddingTop = 'var(--editor-top)';
+    const observer = new ResizeObserver(() => measure(element));
+    observer.observe(element);
+
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty('--editor-top');
+      root.style.scrollPaddingTop = before;
+    };
+  }, [header]);
+}
+
 export function EditorHeader({
   masterId,
   versionId,
@@ -87,8 +123,14 @@ export function EditorHeader({
   onDelete,
   onStart,
 }: Props) {
+  const headerRef = useRef<HTMLElement>(null);
+  useScrollRoomBelow(headerRef);
+
   return (
-    <header className="shadow-card sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-white px-6 py-3">
+    <header
+      ref={headerRef}
+      className="shadow-card sticky top-[61px] z-20 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-white px-6 py-3 lg:top-[58px]"
+    >
       <div className="min-w-0">
         <div className="flex items-center gap-2">
           <h1 className="truncate text-lg font-bold">

@@ -101,7 +101,12 @@ function goToField(key: RemainingKey | WorkKey) {
     fold = fold.parentElement?.closest('details');
   }
 
-  field?.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
+  const isTall = (field?.offsetHeight ?? 0) > window.innerHeight / 2;
+
+  field?.scrollIntoView({
+    behavior: scrollBehavior(),
+    block: isTall ? 'start' : 'center',
+  });
   field?.focus({ preventScroll: true });
 }
 
@@ -408,7 +413,7 @@ export function ProductEditor({
               id={FIELD_IDS.description}
               ref={descriptionRef}
               tabIndex={-1}
-              className="scroll-mt-24 outline-none"
+              className="outline-none"
             >
               <EditorCard title="상세설명">
                 <ProductDescriptionCard

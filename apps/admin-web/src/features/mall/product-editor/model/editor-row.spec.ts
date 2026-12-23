@@ -35,6 +35,21 @@ describe('getRequiredGaps', () => {
     ).toEqual(['name', 'category', 'price']);
   });
 
+  it.each(['새 상품', ' 새 상품 '])(
+    '처음에 들어 있는 이름 %j 는 아직 안 쓴 것이다',
+    (name) => {
+      expect(getRequiredGaps({ ...filled, name, rows: [row()] })).toEqual([
+        'name',
+      ]);
+    }
+  );
+
+  it('처음 이름에 말을 더하면 쓴 것이다', () => {
+    expect(
+      getRequiredGaps({ ...filled, name: '새 상품 세트', rows: [row()] })
+    ).toEqual([]);
+  });
+
   it('판매 안 함 옵션의 빈 가격은 보지 않는다', () => {
     expect(
       getRequiredGaps({

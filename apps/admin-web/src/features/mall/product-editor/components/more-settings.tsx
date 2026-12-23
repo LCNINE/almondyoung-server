@@ -11,7 +11,12 @@ import {
   type BasicInformationFormValues,
 } from '../../products-detail/components/general/basic-information-model';
 import type { ReportWork } from '../../use-report-work';
-import { canTypeMoney, isUnfinishedMoney, readMoney } from '../model/money';
+import {
+  canTypeMoney,
+  isUnfinishedMoney,
+  readMoney,
+  stripWon,
+} from '../model/money';
 import { CheckField } from './check-field';
 import { CheckedInput } from './checked-input';
 
@@ -92,7 +97,7 @@ function PriceField({
       return '0 이상의 숫자만 넣어 주세요.';
     }
 
-    onChange(text);
+    onChange(stripWon(text));
 
     return null;
   }

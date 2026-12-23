@@ -80,7 +80,7 @@ describe('carryRows', () => {
         sku: null,
         bundle: null,
         quantityPerSale: 1,
-        saleMode: 'stock',
+        saleMode: 'backorder',
         date: null,
         discontinuing: false,
         active: true,
@@ -122,6 +122,31 @@ describe('carryRows', () => {
       variantId: null,
       active: true,
     });
+  });
+
+  it('서버가 만든 줄에서 이어받은 옵션과 새로 더한 옵션의 판매 방식이 같다', () => {
+    const [made] = carryRows([], []);
+    const rows = carryRows(
+      [{ ...made, variantId: 'variant-1', saleMode: 'backorder' }],
+      [group('color', 1, ['pink', 'black'])]
+    );
+    const more = carryRows(rows, [group('color', 1, ['pink', 'black', 'red'])]);
+
+    expect(more.map((row) => row.saleMode)).toEqual([
+      'backorder',
+      'backorder',
+      'backorder',
+    ]);
+  });
+
+  it('사용자가 바꾼 판매 방식은 새 옵션을 더해도 그대로다', () => {
+    const color = group('color', 1, ['pink']);
+    const previous = carryRows([], [color]).map(
+      (row): EditorRow => ({ ...row, saleMode: 'stock' })
+    );
+    const rows = carryRows(previous, [group('color', 1, ['pink', 'black'])]);
+
+    expect(rows.map((row) => row.saleMode)).toEqual(['stock', 'backorder']);
   });
 
   it('값 id 가 서버에서 생겨도 입력한 값이 남는다', () => {
