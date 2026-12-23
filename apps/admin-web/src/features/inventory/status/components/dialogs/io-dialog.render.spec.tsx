@@ -24,7 +24,7 @@ import type {
   UsualShelfDto,
 } from '@/lib/types/dto/inventory';
 import { group, locationRow, sku } from '../../utils/__fixtures__/stock';
-import { pendingIoOf, pendingIoText } from '../../utils/pending-io';
+import { getPendingIo, pendingIoText, sendIo } from '../../utils/pending-io';
 import { SCANNED_INTO_QTY } from '../../utils/stock-write';
 import { IoDialog } from './io-dialog';
 
@@ -54,16 +54,6 @@ jest.mock('sonner', () => ({
 Object.defineProperty(globalThis, 'crypto', { value: webcrypto });
 
 let mockHeld: string[] = [];
-
-let mockMe: { id: string } | undefined;
-const mockGetMe = jest.fn();
-
-jest.mock('@/lib/api/domains/users', () => ({
-  userApi: { getMe: () => mockGetMe() },
-}));
-jest.mock('@/lib/services/users', () => ({
-  useMe: () => ({ data: mockMe }),
-}));
 
 jest.mock('@/hooks/use-permission', () => ({
   usePermissionCheck: () => ({
@@ -245,8 +235,6 @@ const found = (packingUnit: number | null = null) =>
 
 beforeEach(() => {
   jest.resetAllMocks();
-  mockMe = { id: 'me' };
-  mockGetMe.mockImplementation(async () => mockMe);
   window.localStorage.clear();
   mockHeld = ['inventory.stock.operate', 'inventory.stock.adjust'];
   stock = {
@@ -273,9 +261,9 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-  const left = pendingIoOf('me').get();
+  const left = getPendingIo();
 
-  if (left) await pendingIoOf('me').send(left.request, async () => {});
+  if (left) await sendIo(left.request, async () => {});
 
   onlineManager.setOnline(true);
   cleanup();
@@ -883,7 +871,7 @@ describe('결과를 모르는 요청', () => {
       expect(toast.error).toHaveBeenCalledWith(
         `부천 물류창고 화이트 3개 출고가 반영되지 않았어요. ${why}`
       );
-      expect(pendingIoOf('me').get()).toBeNull();
+      expect(getPendingIo()).toBeNull();
       expect(onDone).not.toHaveBeenCalled();
     }
   );
@@ -940,7 +928,7 @@ describe('결과를 모르는 요청', () => {
     expect(toast.error).toHaveBeenCalledWith(
       '부천 물류창고 화이트 3개 입고가 반영되지 않았어요. 이미 거절된 요청이에요. 필요하면 새로 해 주세요'
     );
-    expect(pendingIoOf('me').get()).toBeNull();
+    expect(getPendingIo()).toBeNull();
     expect(onDone).not.toHaveBeenCalled();
   });
 
@@ -956,298 +944,6 @@ describe('결과를 모르는 요청', () => {
     await press('다시 확인');
     await confirmed('화이트 3개 입고');
     expect(leaving()).toBe(false);
-  });
-});
-
-describe('새로고침해도 남는 요청', () => {
-  const PREFIX = 'inventory-status:pendingIo:';
-  const DAY = 24 * 60 * 60_000;
-  const stored = () =>
-    Object.entries({ ...window.localStorage }).filter(([key]) =>
-      key.startsWith(PREFIX)
-    );
-  const request = (key: string, name = '화이트', skuId = 'sku-1') => ({
-    mode: 'in' as const,
-    key,
-    warehouse: { id: 'w-1', name: '부천 물류창고' },
-    lines: [{ skuId, name, quantity: 3 }],
-    body: { warehouseId: 'w-1', items: [{ skuId, quantity: 3 }] },
-    toQueue: true,
-  });
-  const leave = (
-    left: ReturnType<typeof request>,
-    { user = 'me', age = 1_000 } = {}
-  ) =>
-    window.localStorage.setItem(
-      `${PREFIX}${user}:${left.key}`,
-      JSON.stringify({ sentAt: Date.now() - age, request: left })
-    );
-  const settledInOtherTab = (key: string) =>
-    act(() => {
-      window.localStorage.removeItem(key);
-      window.dispatchEvent(
-        new StorageEvent('storage', { key, newValue: null })
-      );
-    });
-  const lose = async () => {
-    inbound.mockRejectedValueOnce(lost());
-    const view = open('in');
-    await type('화이트 입고수량', '3');
-    await press('입고하기');
-    await screen.findByText(UNSURE);
-
-    return view;
-  };
-  /** 저장된 것만 남기고 이 탭의 메모리를 비운다. */
-  const reload = async () => {
-    const left = stored();
-    const pending = pendingIoOf('me').get();
-
-    cleanup();
-
-    if (pending) await pendingIoOf('me').send(pending.request, async () => {});
-
-    left.forEach(([key, raw]) => window.localStorage.setItem(key, raw));
-  };
-  const typeAndSend = async () => {
-    await type('화이트 입고수량', '3');
-    await press('입고하기');
-  };
-
-  it('보내기 전에 적어 두고, 끝나면 지운다', async () => {
-    let during: [string, string][] = [];
-    inbound.mockImplementationOnce(async () => {
-      during = stored();
-
-      return received;
-    });
-    open('in');
-    await typeAndSend();
-
-    await waitFor(() => expect(onDone).toHaveBeenCalled());
-    const [{ idempotencyKey, ...body }] = sent();
-    expect(during).toHaveLength(1);
-    expect(during[0][0]).toBe(`${PREFIX}me:${idempotencyKey}`);
-    expect(JSON.parse(during[0][1])).toMatchObject({
-      request: { key: idempotencyKey, body },
-    });
-    expect(stored()).toEqual([]);
-  });
-
-  it('거절이 확정되면 지운다', async () => {
-    inbound.mockRejectedValueOnce(
-      new CustomError({ message: '없는 상품', statusCode: 404 })
-    );
-    open('in');
-    await typeAndSend();
-
-    await screen.findByText('없는 상품');
-    expect(stored()).toEqual([]);
-  });
-
-  it('새로고침 뒤에도 잠겨 있고, 다시 확인은 같은 키와 본문을 보낸다', async () => {
-    await lose();
-    await reload();
-    open('in', true, other);
-
-    expect(screen.getByText(UNSURE)).toBeTruthy();
-    expect(field('리무버 입고수량').disabled).toBe(true);
-    expect(leaving()).toBe(false);
-
-    await press('다시 확인');
-    await confirmed('화이트 3개 입고');
-    expect(sent()).toHaveLength(2);
-    expect(sent()[1]).toEqual(sent()[0]);
-    expect(stored()).toEqual([]);
-  });
-
-  it('되살린 입고도 확인되면 인쇄대기에 한 번 넣는다', async () => {
-    leave(request('k-1'));
-    open('in', true, other);
-    await press('다시 확인');
-
-    await waitFor(() =>
-      expect(onDone).toHaveBeenCalledWith(
-        `부천 물류창고 화이트 3개 입고가 반영됐어요${LEFT}. 인쇄대기에 3장 넣었어요`
-      )
-    );
-    expect(addToQueue.mock.calls).toEqual([
-      [[{ skuId: 'sku-1', copies: 3, received: true }]],
-    ]);
-  });
-
-  it('다른 사람의 것은 보이지도 막지도 않고 그대로 남는다', async () => {
-    leave(request('k-1'), { user: 'other' });
-    open('in');
-    expect(screen.queryByRole('button', { name: '다시 확인' })).toBeNull();
-    await typeAndSend();
-
-    await waitFor(() => expect(onDone).toHaveBeenCalled());
-    expect(stored().map(([key]) => key)).toEqual([`${PREFIX}other:k-1`]);
-  });
-
-  it.each([
-    ['계정이 바뀌었으면', async () => ({ id: 'other' }), /계정이 바뀌어/],
-    [
-      '계정을 읽지 못하면',
-      async () => {
-        throw lost();
-      },
-      /내 계정을 확인하지 못해 보내지 않았어요/,
-    ],
-  ])('다시 확인할 때 %s 보내지 않는다', async (_name, getMe, text) => {
-    leave(request('k-1'));
-    open('in');
-    mockGetMe.mockImplementation(getMe);
-    await press('다시 확인');
-
-    expect(await screen.findByText(text)).toBeTruthy();
-    expect(inbound).not.toHaveBeenCalled();
-    expect(stored()).toHaveLength(1);
-  });
-
-  it('새로 보낼 때 내 계정을 모르면 읽어 보고, 못 읽으면 보내지 않는다', async () => {
-    mockMe = undefined;
-    mockGetMe.mockRejectedValueOnce(lost());
-    open('in');
-    await typeAndSend();
-
-    expect(await alertText()).toMatch(/내 계정을 확인하지 못해 보내지/);
-    expect(inbound).not.toHaveBeenCalled();
-
-    mockGetMe.mockResolvedValue({ id: 'me' });
-    await press('입고하기');
-    await waitFor(() => expect(inbound).toHaveBeenCalledTimes(1));
-  });
-
-  it('다른 탭에서 확인되면 이 탭도 풀리고, 다시 보내지 않는다', async () => {
-    await lose();
-    settledInOtherTab(stored()[0][0]);
-
-    expect(screen.queryByText(UNSURE)).toBeNull();
-    expect(field('화이트 입고수량').disabled).toBe(false);
-    expect(leaving()).toBe(false);
-    expect(inbound).toHaveBeenCalledTimes(1);
-  });
-
-  it('계정을 읽는 사이 다른 탭에서 확인되면 다시 보내지 않는다', async () => {
-    leave(request('k-1'));
-    open('in');
-    mockGetMe.mockImplementation(async () => {
-      settledInOtherTab(`${PREFIX}me:k-1`);
-
-      return { id: 'me' };
-    });
-    await press('다시 확인');
-
-    await waitFor(() => expect(field('화이트 입고수량').disabled).toBe(false));
-    expect(inbound).not.toHaveBeenCalled();
-    expect(toast.error).not.toHaveBeenCalled();
-  });
-
-  it('다른 탭의 남은 요청은 하나씩 남아 있고, 하나를 끝내도 지우지 않는다', async () => {
-    leave(request('k-1'), { age: 2_000 });
-    leave(request('k-2', '블랙', 'sku-2'));
-    open('in');
-    await press('다시 확인');
-    await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
-
-    expect(sent().map((body) => body.idempotencyKey)).toEqual(['k-1']);
-    expect(stored().map(([key]) => key)).toEqual([`${PREFIX}me:k-2`]);
-    expect(
-      screen.getByText(
-        '부천 물류창고 입고(블랙 3개)의 결과를 확인하지 못했어요'
-      )
-    ).toBeTruthy();
-  });
-
-  it('다른 탭이 방금 남긴 것이 있으면 새로 보내지 않는다', async () => {
-    open('in');
-    await type('화이트 입고수량', '3');
-    leave(request('k-2', '블랙', 'sku-2'));
-    await press('입고하기');
-
-    await waitFor(() => expect(isOff('button', '닫기')).toBe(false));
-    expect(inbound).not.toHaveBeenCalled();
-    expect(stored().map(([key]) => key)).toEqual([`${PREFIX}me:k-2`]);
-  });
-
-  it('29일이 지난 것은 다시 보내지 않고, 내역을 확인하고 지울 수 있다', async () => {
-    leave(request('k-1'), { age: 29 * DAY });
-    open('in');
-
-    expect(screen.queryByRole('button', { name: '다시 확인' })).toBeNull();
-    expect(screen.getByText(/입출고 내역에서 반영됐는지 확인/)).toBeTruthy();
-    expect(field('화이트 입고수량').disabled).toBe(true);
-
-    await press('내역을 확인했어요, 지우기');
-    expect(field('화이트 입고수량').disabled).toBe(false);
-    expect(stored()).toEqual([]);
-    expect(inbound).not.toHaveBeenCalled();
-  });
-
-  it('다시 확인해도 처음 보낸 때는 그대로다', async () => {
-    leave(request('k-1'), { age: 5 * DAY });
-    const before = stored();
-    inbound.mockRejectedValueOnce(lost());
-    open('in');
-    await press('다시 확인');
-
-    await screen.findByText(/아직 확인하지 못했어요/);
-    expect(JSON.parse(stored()[0][1]).sentAt).toBe(
-      JSON.parse(before[0][1]).sentAt
-    );
-  });
-
-  it.each([
-    ['깨진 글자', '{'],
-    ['다른 모양', '{"sentAt":1}'],
-    [
-      '빈 줄',
-      JSON.stringify({
-        sentAt: Date.now(),
-        request: { ...request('k-1'), lines: [] },
-      }),
-    ],
-    [
-      '키가 다른 것',
-      JSON.stringify({ sentAt: Date.now(), request: request('k-9') }),
-    ],
-    [
-      '창고가 어긋난 것',
-      JSON.stringify({
-        sentAt: Date.now(),
-        request: { ...request('k-1'), warehouse: { id: 'w-2', name: '둘째' } },
-      }),
-    ],
-  ])('%s은 무시한다', async (_name, raw) => {
-    window.localStorage.setItem(`${PREFIX}me:k-1`, raw);
-    open('in');
-
-    expect(field('화이트 입고수량').disabled).toBe(false);
-    await typeAndSend();
-    await waitFor(() => expect(inbound).toHaveBeenCalledTimes(1));
-  });
-
-  it('저장할 수 없으면 이 탭의 메모리로만 막고 다시 확인한다', async () => {
-    const blocked = jest
-      .spyOn(Storage.prototype, 'setItem')
-      .mockImplementation(() => {
-        throw new Error('막힘');
-      });
-
-    try {
-      const view = await lose();
-      view.unmount();
-      open('in', true, other);
-      expect(stored()).toEqual([]);
-      expect(field('리무버 입고수량').disabled).toBe(true);
-      await press('다시 확인');
-      await confirmed('화이트 3개 입고');
-      expect(sent()[1]).toEqual(sent()[0]);
-    } finally {
-      blocked.mockRestore();
-    }
   });
 });
 
@@ -1648,23 +1344,21 @@ describe('방금 한 입출고를 또 넣을 때', () => {
   it('물은 뒤 다른 입출고가 걸려 있으면 또 입고를 누를 수 없다', async () => {
     await askByScan();
     await act(() =>
-      pendingIoOf('me')
-        .send(
-          {
-            mode: 'in',
-            key: 'k-1',
-            warehouse: { id: 'w-1', name: '부천 물류창고' },
-            lines: [{ skuId: 'sku-1', name: '화이트', quantity: 3 }],
-            body: {
-              warehouseId: 'w-1',
-              items: [{ skuId: 'sku-1', quantity: 3 }],
-            },
+      sendIo(
+        {
+          mode: 'in',
+          key: 'k-1',
+          warehouse: { id: 'w-1', name: '부천 물류창고' },
+          lines: [{ skuId: 'sku-1', name: '화이트', quantity: 3 }],
+          body: {
+            warehouseId: 'w-1',
+            items: [{ skuId: 'sku-1', quantity: 3 }],
           },
-          async () => {
-            throw lost();
-          }
-        )
-        .catch(() => {})
+        },
+        async () => {
+          throw lost();
+        }
+      ).catch(() => {})
     );
 
     expect(screen.getByText(UNSURE)).toBeTruthy();

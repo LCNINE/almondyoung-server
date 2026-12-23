@@ -49,21 +49,21 @@ import {
   usualShelf,
   type Placed,
 } from '../../hooks/use-shelves';
-import { useCurrentUser } from '../../hooks/use-current-user';
 import { useStockSave, type Progress } from '../../hooks/use-stock-save';
 import {
+  getPendingIo,
   ioName,
   leftText,
   lineText,
-  pendingIoOf,
   pendingIoText,
   receivedText,
   scannedText,
+  sendIo,
   shortLineText,
+  usePendingIo,
   type IoLine,
   type IoRequest,
 } from '../../utils/pending-io';
-import { isTooOldIo } from '../../utils/pending-io-storage';
 import { readToQueue, saveToQueue } from '../../utils/storage';
 import { recentIoTexts } from '../../utils/recent-io';
 import { dayText, numberText } from '../../utils/stock-row';
@@ -133,10 +133,7 @@ export function IoDialog({
   const saved = useRef<IoLine[]>([]);
   const ownKeys = useRef<string[]>([]);
   const codeInput = useRef<HTMLInputElement>(null);
-  const { userId, getUserId, assertSameUser } = useCurrentUser();
-  const pendingIo = pendingIoOf(userId);
-  const pending = pendingIo.usePending();
-  const tooOld = !!pending && isTooOldIo(pending.request);
+  const pending = usePendingIo();
   const [tab, setTab] = useState<'each' | 'code'>('each');
   const [skus, setSkus] = useState(group.skus);
   const [quantities, setQuantities] = useState<Record<string, string>>({});
@@ -362,12 +359,10 @@ export function IoDialog({
   };
 
   const send = async (request: IoRequest) => {
-    const sender = await getUserId();
-
     assertOpen();
 
     try {
-      await pendingIoOf(sender).send(request, post);
+      await sendIo(request, post);
     } catch (err) {
       if (keyRejected(err)) retry.done(request.body);
 
@@ -487,9 +482,9 @@ export function IoDialog({
   };
 
   const recheck = () => {
-    const unsure = pendingIo.get();
+    const unsure = getPendingIo();
 
-    if (!unsure || unsure.sending || isTooOldIo(unsure.request)) return;
+    if (!unsure || unsure.sending) return;
 
     const { request } = unsure;
     const what = shortLineText(request.lines);
@@ -500,16 +495,10 @@ export function IoDialog({
       progress.label = `${request.warehouse.name} 상품 ${ioName(request.mode)}`;
       progress.current = what;
 
-      await assertSameUser(ioName(request.mode));
-
-      const isLeft = () => pendingIo.get()?.request === request;
-
-      if (!isOpen() || !isLeft()) return;
-
       try {
-        await pendingIo.send(request, post);
+        await sendIo(request, post);
       } catch (err) {
-        if (isLeft()) {
+        if (getPendingIo()) {
           throw new StockError(
             '아직 확인하지 못했어요. 잠시 뒤 다시 확인을 눌러 주세요'
           );
@@ -708,7 +697,7 @@ export function IoDialog({
   };
 
   const answer = (yes: boolean) => {
-    if (yes && (!allowed || locked || pendingIo.get())) return;
+    if (yes && (!allowed || locked || getPendingIo())) return;
 
     setAsk(null);
     setError('');
@@ -909,37 +898,24 @@ export function IoDialog({
           <Notice tone="danger">
             <NoticeLine>{pendingIoText(pending)}</NoticeLine>
             <NoticeLine>
-              {tooOld
-                ? '보낸 지 오래돼 다시 확인할 수 없어요. 입출고 내역에서 반영됐는지 확인한 뒤 지워 주세요'
-                : '다시 확인을 누르면 같은 요청이라 두 번 반영되지 않아요'}
+              다시 확인을 누르면 같은 요청이라 두 번 반영되지 않아요
             </NoticeLine>
             <li className="pt-2">
-              {tooOld ? (
-                <button
-                  type="button"
-                  className={LIST_SMALL}
-                  disabled={busy}
-                  onClick={() => pendingIo.dismiss(pending.request)}
-                >
-                  내역을 확인했어요, 지우기
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className={LIST_SMALL}
-                  disabled={
-                    pending.sending ||
-                    !canRun(
-                      pending.request.mode === 'in'
-                        ? useSimpleInbound
-                        : useAdjustStock
-                    )
-                  }
-                  onClick={recheck}
-                >
-                  다시 확인
-                </button>
-              )}
+              <button
+                type="button"
+                className={LIST_SMALL}
+                disabled={
+                  pending.sending ||
+                  !canRun(
+                    pending.request.mode === 'in'
+                      ? useSimpleInbound
+                      : useAdjustStock
+                  )
+                }
+                onClick={recheck}
+              >
+                다시 확인
+              </button>
             </li>
           </Notice>
         </div>

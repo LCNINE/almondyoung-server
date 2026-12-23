@@ -139,12 +139,6 @@ Object.defineProperty(globalThis, 'crypto', { value: webcrypto });
 let mockAllowed = true;
 let mockHeld: string[] | null = null;
 
-jest.mock('@/lib/api/domains/users', () => ({
-  userApi: { getMe: async () => ({ id: 'me' }) },
-}));
-jest.mock('@/lib/services/users', () => ({
-  useMe: () => ({ data: { id: 'me' } }),
-}));
 jest.mock('@/hooks/use-permission', () => ({
   usePermissionCheck: () => ({
     canRun: ({ permission }: PermissionedAction) =>

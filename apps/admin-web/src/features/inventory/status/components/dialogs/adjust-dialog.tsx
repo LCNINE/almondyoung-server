@@ -23,9 +23,8 @@ import type {
   WarehouseDto,
 } from '@/lib/types/dto/inventory';
 import { cn } from '@/lib/utils/ui';
-import { ME_UNREAD, useCurrentUser } from '../../hooks/use-current-user';
 import { useStockSave } from '../../hooks/use-stock-save';
-import { pendingIoOf, pendingIoText } from '../../utils/pending-io';
+import { getPendingIo, pendingIoText } from '../../utils/pending-io';
 import { numberText } from '../../utils/stock-row';
 import {
   ADJUST_REASONS,
@@ -69,7 +68,6 @@ export function AdjustDialog({
   const { busy, error, setError, run, complete, assertOpen, markStale } =
     useStockSave(`${warehouse.name} 재고조정`);
   const retry = useRetryKeys();
-  const { userId } = useCurrentUser();
   const sent = useRef(new Map<string, Sent>());
   const changed = useRef(new Map<string, string>());
   const [skus, setSkus] = useState(group.skus);
@@ -197,23 +195,14 @@ export function AdjustDialog({
       return;
     }
 
-    if (stockRows.length > 0 && !userId) {
-      setError(ME_UNREAD);
+    const pending = getPendingIo();
 
-      return;
-    }
-
-    const pending = pendingIoOf(userId)
-      .all()
-      .find(
-        ({ request }) =>
-          request.warehouse.id === warehouse.id &&
-          request.lines.some((line) =>
-            stockRows.some(({ sku }) => sku.skuId === line.skuId)
-          )
-      );
-
-    if (pending) {
+    if (
+      pending?.request.warehouse.id === warehouse.id &&
+      pending.request.lines.some((line) =>
+        stockRows.some(({ sku }) => sku.skuId === line.skuId)
+      )
+    ) {
       setError(
         `${pendingIoText(pending)}. 입고·출고 창에서 먼저 확인해 주세요`
       );

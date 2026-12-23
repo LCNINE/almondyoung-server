@@ -17,7 +17,7 @@ import type {
   StockDetailDto,
 } from '@/lib/types/dto/inventory';
 import { group, sku } from '../../utils/__fixtures__/stock';
-import { pendingIoOf } from '../../utils/pending-io';
+import { getPendingIo, sendIo } from '../../utils/pending-io';
 import { SCANNED_INTO_QTY } from '../../utils/stock-write';
 import { AdjustDialog } from './adjust-dialog';
 
@@ -45,16 +45,6 @@ const ALL = [
   'inventory.master.write',
 ];
 let mockHeld = ALL;
-
-let mockMe: { id: string } | undefined;
-const mockGetMe = jest.fn();
-
-jest.mock('@/lib/api/domains/users', () => ({
-  userApi: { getMe: () => mockGetMe() },
-}));
-jest.mock('@/lib/services/users', () => ({
-  useMe: () => ({ data: mockMe }),
-}));
 
 jest.mock('@/hooks/use-permission', () => ({
   usePermissionCheck: () => ({
@@ -146,8 +136,6 @@ const bodies = () => adjust.mock.calls.map(([body]) => body);
 
 beforeEach(() => {
   jest.resetAllMocks();
-  mockMe = { id: 'me' };
-  mockGetMe.mockImplementation(async () => mockMe);
   mockHeld = ALL;
   stock = { 'sku-1': [on('loc-a', 6)], 'sku-2': [on('loc-b', 9)] };
   read.mockImplementation(async (skuId) => ({
@@ -587,32 +575,30 @@ describe('옵션이 여럿일 때', () => {
 
 describe('입출고 결과를 모를 때', () => {
   const lose = (warehouseId: string, skuIds = ['sku-1']) =>
-    pendingIoOf('me')
-      .send(
-        {
-          mode: 'in',
-          key: 'k-1',
-          warehouse: { id: warehouseId, name: '부천 물류창고' },
-          lines: skuIds.map((skuId) => ({
-            skuId,
-            name: skuId === 'sku-1' ? '화이트' : '블랙',
-            quantity: 3,
-          })),
-          body: {
-            warehouseId,
-            items: skuIds.map((skuId) => ({ skuId, quantity: 3 })),
-          },
+    sendIo(
+      {
+        mode: 'in',
+        key: 'k-1',
+        warehouse: { id: warehouseId, name: '부천 물류창고' },
+        lines: skuIds.map((skuId) => ({
+          skuId,
+          name: skuId === 'sku-1' ? '화이트' : '블랙',
+          quantity: 3,
+        })),
+        body: {
+          warehouseId,
+          items: skuIds.map((skuId) => ({ skuId, quantity: 3 })),
         },
-        async () => {
-          throw new Error('끊김');
-        }
-      )
-      .catch(() => {});
+      },
+      async () => {
+        throw new Error('끊김');
+      }
+    ).catch(() => {});
 
   afterEach(async () => {
-    const left = pendingIoOf('me').get();
+    const left = getPendingIo();
 
-    if (left) await pendingIoOf('me').send(left.request, async () => {});
+    if (left) await sendIo(left.request, async () => {});
   });
 
   it.each(['화이트', '블랙'])(
@@ -645,46 +631,6 @@ describe('입출고 결과를 모를 때', () => {
     await waitFor(() => expect(onDone).toHaveBeenCalled());
     expect(adjust).toHaveBeenCalledTimes(1);
   });
-});
-
-it('다른 탭이 남긴 요청이 여럿이면 둘째에 든 옵션의 재고도 조정하지 않는다', async () => {
-  const leave = (key: string, skuId: string, name: string, sentAt: number) =>
-    window.localStorage.setItem(
-      `inventory-status:pendingIo:me:${key}`,
-      JSON.stringify({
-        sentAt,
-        request: {
-          mode: 'in',
-          key,
-          warehouse: { id: 'w-1', name: '부천 물류창고' },
-          lines: [{ skuId, name, quantity: 3 }],
-          body: { warehouseId: 'w-1', items: [{ skuId, quantity: 3 }] },
-        },
-      })
-    );
-  leave('k-1', 'sku-2', '블랙', Date.now() - 2_000);
-  leave('k-2', 'sku-1', '화이트', Date.now() - 1_000);
-  open();
-  await type('화이트 현재재고변경', '4');
-  await why('파손');
-  await save();
-
-  expect(await alertText()).toBe(
-    '부천 물류창고 입고(화이트 3개)의 결과를 확인하지 못했어요. 입고·출고 창에서 먼저 확인해 주세요'
-  );
-  expect(adjust).not.toHaveBeenCalled();
-  window.localStorage.clear();
-});
-
-it('내 계정을 모르면 남은 입출고를 알 수 없어 재고를 조정하지 않는다', async () => {
-  mockMe = undefined;
-  open();
-  await type('화이트 현재재고변경', '4');
-  await why('파손');
-  await save();
-
-  expect(await alertText()).toMatch(/^내 계정을 확인하지 못해/);
-  expect(adjust).not.toHaveBeenCalled();
 });
 
 describe('안정재고', () => {
