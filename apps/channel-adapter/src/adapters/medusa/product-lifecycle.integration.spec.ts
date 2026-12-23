@@ -473,11 +473,10 @@ describeIfDb('Medusa product lifecycle Inbox (PostgreSQL)', () => {
       action: 'updated',
     });
 
-    const addPricesToPriceList = jest.fn().mockResolvedValue(undefined);
+    const syncProductMembershipPrices = jest.fn().mockResolvedValue(undefined);
     Object.assign(medusa, {
       ensurePriceList: jest.fn().mockResolvedValue('plist_new'),
-      removeProductFromPriceList: jest.fn().mockResolvedValue(undefined),
-      addPricesToPriceList,
+      syncProductMembershipPrices,
     });
     await db.insert(pimMedusaMappings).values({
       pimMasterId: masterId,
@@ -505,7 +504,7 @@ describeIfDb('Medusa product lifecycle Inbox (PostgreSQL)', () => {
     try {
       await worker['processInboxEvent'](await claim(worker, id));
 
-      expect(addPricesToPriceList).toHaveBeenCalledWith('plist_new', expect.any(Array));
+      expect(syncProductMembershipPrices).toHaveBeenCalledWith('prod_retained', 'plist_new', expect.any(Array));
       expect(await loadEvent(id)).toMatchObject({ status: 'pending', attempts: 1 });
       expect(await mappingRepo.findByPimMasterId(masterId)).toMatchObject({
         syncStatus: 'failed',

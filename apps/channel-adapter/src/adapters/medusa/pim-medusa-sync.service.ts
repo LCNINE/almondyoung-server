@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import type { TxFor } from '@app/db';
 // PIMCLIENT: Removed to enforce MSA boundary - no sync calls between internal services
 // import { PimClient } from './pim.client';
-import { MedusaClient, type QuantityDiscountSyncBody } from './medusa.client';
+import { MedusaClient, type MembershipVariantPrice, type QuantityDiscountSyncBody } from './medusa.client';
 import { PimMedusaMappingRepository } from './pim-medusa-mapping.repository';
 import { StorefrontRevalidateService } from './storefront-revalidate.service';
 import { DeferredRevalidateService } from './deferred-revalidate.service';
@@ -29,7 +29,6 @@ interface ProductLifecycleSyncOptions {
   hasUncertainPriorSync: () => Promise<boolean>;
 }
 
-type PriceListPrice = Parameters<MedusaClient['addPricesToPriceList']>[1][number];
 /** 매핑의 동기화 리스트 기록에 남기는 표시: 구간가 동기화 결과를 모른다 → 다음 동기화가 구간 라우트를 다시 부른다. */
 export const QUANTITY_DISCOUNT_SYNC_PENDING = 'quantity-discount:pending';
 
@@ -427,9 +426,6 @@ export class PimMedusaSyncService {
 
       touchedPriceListIds = new Set(existingMapping?.syncedPriceListIds ?? []);
       const syncedPriceListIds = await this.syncPriceLists(snapshot, product.id, product.variants, {
-        // 신규 생성 상품은 price list 에 항목이 있을 수 없다. remove 는 상품당 3.30초로
-        // 상품 생성(2.86초)보다 비싼 호출이라 건너뛰는 값어치가 크다.
-        skipRemove: action === 'created',
         previousListIds: existingMapping?.syncedPriceListIds ?? null,
         touched: touchedPriceListIds,
       });
@@ -679,25 +675,25 @@ export class PimMedusaSyncService {
    * 상품의 멤버십·수량 할인 가격표를 «교체»한다. 반환값은 이번에 가격을 넣은 리스트 id 이고, 매핑에 기록돼
    * 다음 동기화의 «지난번»이 된다.
    *
-   * - 멤버십가: `Membership Prices` 리스트를 여기서 직접 remove → add 한다.
+   * - 멤버십가: Medusa 멤버십가 라우트를 한 번 부른다. 새 가격을 넣은 뒤 옛 가격을 지우므로 중간에 비지 않는다.
    * - 수량 구간가: Medusa 수량 할인 모듈 라우트를 한 번 부른다. 리스트 보장·새 가격·옛 가격 삭제를 그쪽이 한
    *   워크플로로 하므로 구간 리스트는 여기서 찾거나 비우지 않는다. 구간가가 없고 지난번 기록에도 멤버십 리스트
    *   말고는 없으면 부르지 않는다.
    *
-   * previousListIds 가 null(기록 이전 상품)이면 멤버십 리스트는 이번 대상일 때만 뺀다 — 지금까지와 같은 호출이다.
+   * previousListIds 가 null(기록 이전 상품)이면 멤버십가가 있을 때만 부른다.
    */
   private async syncPriceLists(
     snapshot: PimProductSnapshot,
     medusaProductId: string,
     medusaVariants: MedusaProduct['variants'] | undefined,
-    opts: { skipRemove?: boolean; previousListIds?: string[] | null; touched?: Set<string> } = {},
+    opts: { previousListIds?: string[] | null; touched?: Set<string> } = {},
   ): Promise<string[]> {
     // 아무것도 빼지 않았으므로 지난번 기록을 그대로 돌려줘야 다음 동기화가 옛 리스트를 비운다.
     if (!medusaVariants || medusaVariants.length === 0) return opts.previousListIds ?? [];
 
     const MEMBERSHIP_GROUP_ID = process.env.MEDUSA_MEMBERSHIP_GROUP_ID;
     const previous = opts.previousListIds ?? [];
-    const membershipPrices: PriceListPrice[] = [];
+    const membershipPrices: MembershipVariantPrice[] = [];
     const tiers: QuantityDiscountSyncBody = {
       period: snapshot.quantityDiscount
         ? { starts_at: snapshot.quantityDiscount.startsAt, ends_at: snapshot.quantityDiscount.endsAt }
@@ -713,7 +709,6 @@ export class PimMedusaSyncService {
       if (variant.membershipPrice && MEMBERSHIP_GROUP_ID) {
         membershipPrices.push({
           amount: Math.round(variant.membershipPrice),
-          currency_code: 'krw',
           variant_id: medusaVariant.id,
         });
       }
@@ -745,17 +740,12 @@ export class PimMedusaSyncService {
 
     const synced: string[] = [];
     if (membershipListId) {
-      // Replace, not append: addPricesToPriceList 는 append 라 빼지 않으면 재동기화마다 행이 쌓이고 옛 최저가가
-      // 이긴다. remove→add 사이엔 잠깐 기본가로 떨어질 뿐 덜 받는 일은 없다. 신규 생성 상품은 뺄 것이 없다.
       const replaces = membershipPrices.length > 0 || previous.includes(membershipListId);
-      if (replaces) opts.touched?.add(membershipListId);
-      if (!opts.skipRemove && replaces) {
-        await this.medusaClient.removeProductFromPriceList(membershipListId, medusaProductId);
+      if (replaces) {
+        opts.touched?.add(membershipListId);
+        await this.medusaClient.syncProductMembershipPrices(medusaProductId, membershipListId, membershipPrices);
       }
-      if (membershipPrices.length > 0) {
-        await this.medusaClient.addPricesToPriceList(membershipListId, membershipPrices);
-        synced.push(membershipListId);
-      }
+      if (membershipPrices.length > 0) synced.push(membershipListId);
     }
 
     const hadTierLists = previous.some((id) => id !== membershipListId);

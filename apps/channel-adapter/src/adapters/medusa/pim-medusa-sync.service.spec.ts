@@ -201,8 +201,7 @@ describe('PimMedusaSyncService.syncFromSnapshot 의 가격표 기록', () => {
         action: 'updated',
       }),
       ensurePriceList: jest.fn(async ({ name }: { name: string }) => `plist_${name.replace(/\s+/g, '_')}`),
-      removeProductFromPriceList: jest.fn().mockResolvedValue(undefined),
-      addPricesToPriceList: jest.fn().mockResolvedValue(undefined),
+      syncProductMembershipPrices: jest.fn().mockResolvedValue(undefined),
       syncProductQuantityDiscount: jest.fn().mockRejectedValue(new Error('medusa down')),
     };
     const mappingRepo = {
@@ -373,22 +372,13 @@ describe('PimMedusaSyncService.syncPriceLists (replace semantics)', () => {
   });
 
   function createService(tierListIds: string[] = ['pl_tier']) {
-    const calls: string[] = [];
     const medusaClient = {
       ensurePriceList: jest.fn(async (payload: { name: string }) => {
         if (payload.name === 'Membership Prices') return 'plist_membership';
         return `plist_${payload.name.replace(/\s+/g, '_')}`;
       }),
-      removeProductFromPriceList: jest.fn(async () => {
-        calls.push('remove');
-      }),
-      addPricesToPriceList: jest.fn(async () => {
-        calls.push('add');
-      }),
-      syncProductQuantityDiscount: jest.fn(async () => {
-        calls.push('tiers');
-        return tierListIds;
-      }),
+      syncProductMembershipPrices: jest.fn().mockResolvedValue(undefined),
+      syncProductQuantityDiscount: jest.fn().mockResolvedValue(tierListIds),
     };
     const mappingRepo = { findByPimMasterId: jest.fn(), update: jest.fn() };
     const storefrontRevalidate = { revalidateProduct: jest.fn() };
@@ -400,24 +390,20 @@ describe('PimMedusaSyncService.syncPriceLists (replace semantics)', () => {
       deferredRevalidate as any,
       new CategoryEnsureMemoService({ get: () => undefined } as never),
     );
-    return { service, medusaClient, calls };
+    return { service, medusaClient };
   }
 
   const medusaVariants = [{ id: 'variant_m1', metadata: { pimVariantId: 'pim-var-1' } }];
-  const removedLists = (medusaClient: any) =>
-    medusaClient.removeProductFromPriceList.mock.calls.map(([listId]: [string]) => listId).sort();
 
-  it('removes the product from the membership list before adding new prices so a re-sync replaces stale duplicates', async () => {
-    const { service, medusaClient, calls } = createService();
+  it('replaces the membership prices with one Medusa call', async () => {
+    const { service, medusaClient } = createService();
     const snapshot = { variants: [{ id: 'pim-var-1', membershipPrice: 34000, tieredPrices: [] }] };
 
     await (service as any).syncPriceLists(snapshot, 'prod_1', medusaVariants);
 
-    expect(medusaClient.removeProductFromPriceList).toHaveBeenCalledWith('plist_membership', 'prod_1');
-    expect(medusaClient.addPricesToPriceList).toHaveBeenCalledWith('plist_membership', [
-      { amount: 34000, currency_code: 'krw', variant_id: 'variant_m1' },
+    expect(medusaClient.syncProductMembershipPrices.mock.calls).toEqual([
+      ['prod_1', 'plist_membership', [{ amount: 34000, variant_id: 'variant_m1' }]],
     ]);
-    expect(calls).toEqual(['remove', 'add']);
   });
 
   it('hands every tier price to the Medusa quantity discount route in one call', async () => {
@@ -474,7 +460,9 @@ describe('PimMedusaSyncService.syncPriceLists (replace semantics)', () => {
     });
 
     expect(medusaClient.syncProductQuantityDiscount).toHaveBeenCalledWith('prod_1', { period: null, general: [], membership: [] });
-    expect(removedLists(medusaClient)).toEqual(['plist_membership']);
+    expect(medusaClient.syncProductMembershipPrices.mock.calls).toEqual([
+      ['prod_1', 'plist_membership', [{ amount: 8000, variant_id: 'variant_m1' }]],
+    ]);
     expect(synced).toEqual(['plist_membership']);
   });
 
@@ -496,7 +484,9 @@ describe('PimMedusaSyncService.syncPriceLists (replace semantics)', () => {
       previousListIds: ['plist_membership', 'pl_g3'],
     });
 
-    expect(removedLists(medusaClient)).toEqual(['plist_membership']);
+    expect(medusaClient.syncProductMembershipPrices.mock.calls).toEqual([
+      ['prod_1', 'plist_membership', [{ amount: 8000, variant_id: 'variant_m1' }]],
+    ]);
   });
 
   it('removes the membership list when the membership price disappears', async () => {
@@ -507,8 +497,7 @@ describe('PimMedusaSyncService.syncPriceLists (replace semantics)', () => {
       previousListIds: ['plist_membership'],
     });
 
-    expect(removedLists(medusaClient)).toEqual(['plist_membership']);
-    expect(medusaClient.addPricesToPriceList).not.toHaveBeenCalled();
+    expect(medusaClient.syncProductMembershipPrices.mock.calls).toEqual([['prod_1', 'plist_membership', []]]);
     expect(synced).toEqual([]);
   });
 
@@ -518,7 +507,7 @@ describe('PimMedusaSyncService.syncPriceLists (replace semantics)', () => {
 
     await (service as any).syncPriceLists(snapshot, 'prod_1', medusaVariants, { previousListIds: null });
 
-    expect(medusaClient.removeProductFromPriceList).not.toHaveBeenCalled();
+    expect(medusaClient.syncProductMembershipPrices).not.toHaveBeenCalled();
   });
 
   it('keeps the recorded lists when there are no Medusa variants to price', async () => {
@@ -530,14 +519,14 @@ describe('PimMedusaSyncService.syncPriceLists (replace semantics)', () => {
     expect(synced).toEqual(['pl_g3']);
   });
 
-  it('skips the membership remove for newly created products', async () => {
-    const { service, medusaClient, calls } = createService();
-    const snapshot = { variants: [{ id: 'pim-var-1', membershipPrice: 34000, tieredPrices: [] }] };
+  it('records the membership list as touched when the membership route fails', async () => {
+    const { service, medusaClient } = createService();
+    medusaClient.syncProductMembershipPrices.mockRejectedValueOnce(new Error('boom'));
+    const touched = new Set<string>();
+    const snapshot = { variants: [{ id: 'pim-var-1', membershipPrice: 8000, tieredPrices: [] }] };
 
-    await (service as any).syncPriceLists(snapshot, 'prod_1', medusaVariants, { skipRemove: true, previousListIds: ['plist_membership'] });
-
-    expect(medusaClient.removeProductFromPriceList).not.toHaveBeenCalled();
-    expect(calls).toEqual(['add']);
+    await expect((service as any).syncPriceLists(snapshot, 'prod_1', medusaVariants, { touched })).rejects.toThrow('boom');
+    expect([...touched]).toEqual(['plist_membership']);
   });
 
   it('lets a tier route failure fail the sync after the membership list is recorded as touched', async () => {

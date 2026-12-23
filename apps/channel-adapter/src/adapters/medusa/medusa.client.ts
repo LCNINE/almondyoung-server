@@ -2337,56 +2337,28 @@ export class MedusaClient {
     (this.priceListIdByName ??= new Map()).set(name, id);
   }
 
-  async addPricesToPriceList(
-    priceListId: string,
-    prices: Array<{
-      amount: number;
-      currency_code: string;
-      variant_id: string;
-      min_quantity?: number;
-      max_quantity?: number;
-    }>,
-  ): Promise<void> {
-    try {
-      this.logger.debug(`Adding prices to list ${priceListId}`);
-      // Medusa v2 Admin API: Custom batch route - use client.fetch
-      await this.sdk.client.fetch(`/admin/price-lists/${priceListId}/prices/batch`, {
-        method: 'post',
-        body: { create: prices },
-      });
-      this.logger.log(`Added ${prices.length} prices to list ${priceListId}`);
-    } catch (error) {
-      const fetchError = error as FetchError;
-      this.logger.error(`Failed to add prices to list ${priceListId}: ${fetchError.message}`);
-      throw new Error(`Medusa addPricesToPriceList failed: ${fetchError.message}`, { cause: fetchError });
-    }
-  }
-
   /**
-   * Remove ALL of a product's prices from a price list.
-   *
-   * `addPricesToPriceList` is append-only (`{create}`), so re-syncing a product accumulates
-   * duplicate price rows for the same variant. Medusa applies the lowest matching price, so a
-   * stale-lower duplicate silently wins over the intended new value. Calling this before adding
-   * makes a re-sync a replace: the products remove route resolves the product's variants →
-   * price_sets → price_list price ids server-side and batch-deletes them (no client-side scan of
-   * the whole list, which the price-list prices endpoint offers no variant filter for).
+   * 상품 하나의 멤버십가를 Medusa 가 한 워크플로로 교체한다(새 가격을 넣은 뒤 옛 가격 삭제). 빈 배열이면 모두 뺀다.
+   * 라우트가 없는 Medusa 의 404 는 `MEDUSA_ROUTE_MISSING` 을 달아 던져, 배포가 끝날 때까지 다시 시도하게 한다.
    */
-  async removeProductFromPriceList(priceListId: string, productId: string): Promise<void> {
-    try {
-      this.logger.debug(`Removing product ${productId} prices from list ${priceListId}`);
-      // Medusa v2 Admin API: POST /admin/price-lists/:id/products {remove} deletes the product's
-      // price-list prices in one server-side batch.
-      await this.sdk.client.fetch(`/admin/price-lists/${priceListId}/products`, {
-        method: 'post',
-        body: { remove: [productId] },
-      });
-      this.logger.log(`Removed product ${productId} prices from list ${priceListId}`);
-    } catch (error) {
-      const fetchError = error as FetchError;
-      this.logger.error(`Failed to remove product ${productId} from list ${priceListId}: ${fetchError.message}`);
-      throw new Error(`Medusa removeProductFromPriceList failed: ${fetchError.message}`, { cause: fetchError });
-    }
+  async syncProductMembershipPrices(
+    productId: string,
+    priceListId: string,
+    prices: MembershipVariantPrice[],
+  ): Promise<void> {
+    const { status, body } = await this.postAdmin(
+      `/admin/membership-prices/products/${encodeURIComponent(productId)}`,
+      { price_list_id: priceListId, prices },
+    );
+    if (status >= 200 && status < 300) return;
+
+    const message = typeof body.message === 'string' ? body.message : `status ${status}`;
+    this.logger.error(`Failed to sync membership prices of product ${productId} (status=${status}): ${message}`);
+    const routeMissing = status === 404 && body.type !== 'not_found';
+    throw Object.assign(new Error(`Medusa syncProductMembershipPrices failed: ${message}`), {
+      status,
+      ...(routeMissing ? { code: MEDUSA_ROUTE_MISSING } : {}),
+    });
   }
 
   /**
@@ -2932,6 +2904,8 @@ function toLineItemReservationResult(row: Record<string, unknown>): LineItemRese
 }
 
 export type QuantityDiscountTierPrice = { variant_id: string; min_quantity: number; amount: number };
+export type MembershipVariantPrice = { variant_id: string; amount: number };
+
 export type QuantityDiscountSyncBody = {
   period: { starts_at: string | null; ends_at: string | null } | null;
   general: QuantityDiscountTierPrice[];
