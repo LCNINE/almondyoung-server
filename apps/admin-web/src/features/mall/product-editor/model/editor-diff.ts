@@ -103,6 +103,13 @@ function describeStock(
   return `${name}${quantityPerSale > 1 ? ` (1개 팔리면 ${quantityPerSale}개)` : ''}${codeOf(sku.code)}`;
 }
 
+function listSkus({ sku, bundle }: StockOf) {
+  return (
+    bundle?.map(({ skuId, name }) => ({ id: skuId, name })) ??
+    (sku ? [sku] : [])
+  );
+}
+
 export function compareStock(
   old: EditorRow,
   row: EditorRow
@@ -111,11 +118,14 @@ export function compareStock(
     return null;
   }
 
-  const isSameText = describeStock(old) === describeStock(row);
+  const oldSkus = listSkus(old);
+  const needsCode = listSkus(row).some(({ id, name }) =>
+    oldSkus.some((sku) => sku.name === name && sku.id !== id)
+  );
 
   return {
-    before: describeStock(old, isSameText),
-    after: describeStock(row, isSameText),
+    before: describeStock(old, needsCode),
+    after: describeStock(row, needsCode),
   };
 }
 
@@ -611,10 +621,16 @@ export function compareExtras(
       readDiscount(before.discount),
       readDiscount(after.discount)
     ),
-    ...compareText(
-      '멤버십 전용 구매',
-      toOnOff(before.requiresMembership),
-      toOnOff(after.requiresMembership)
-    ),
   ];
+}
+
+export function compareMembershipPurchase(
+  before: VersionExtras,
+  after: VersionExtras
+): EditorChange[] {
+  return compareText(
+    '멤버십 전용 구매',
+    toOnOff(before.requiresMembership),
+    toOnOff(after.requiresMembership)
+  );
 }

@@ -13,6 +13,8 @@ import {
 } from '../../products-detail/components/version-lifecycle-actions/version-lifecycle-actions-model';
 import {
   compareExtras,
+  compareMembershipPurchase,
+  compareStock,
   listChanges,
   type EditorChange,
   type VersionExtras,
@@ -22,7 +24,7 @@ import { findActiveId } from '../model/editor-screen';
 import { getRemaining } from '../model/remaining';
 import { VersionSuperseded } from './editor-saver';
 import { nullWhenDenied } from './load-editor';
-import type { LoadedEditor } from './save-plan';
+import type { LoadedEditor, RefusedLinks } from './save-plan';
 
 export type ApplyStep =
   | { name: 'checking' }
@@ -33,7 +35,8 @@ export type ApplyStep =
   | { name: 'confirm'; changes: EditorChange[]; notes: string[] }
   | { name: 'conflict' }
   | { name: 'unlinked' }
-  | { name: 'superseded' };
+  | { name: 'superseded' }
+  | { name: 'refused'; changes: EditorChange[] };
 
 type Outcome = 'published' | 'conflict' | 'waiting';
 
@@ -44,7 +47,7 @@ type Input = {
   getDraft: () => EditorDraft;
   flush: () => Promise<void>;
   isUnsettled: () => boolean;
-  sendHeldStock: () => Promise<void>;
+  sendHeldStock: () => Promise<RefusedLinks[]>;
   onApplied: () => void;
 };
 
@@ -195,7 +198,10 @@ export function useApply({
 
     setStep({
       name: 'confirm',
-      changes,
+      changes: [
+        ...changes,
+        ...(before && after ? compareMembershipPurchase(before, after) : []),
+      ],
       notes: [
         ...notes,
         ...(missing.some((item) => item.key === 'stock')
@@ -255,9 +261,16 @@ export function useApply({
     }
   }
 
+  function finish() {
+    setOpen(false);
+    onApplied();
+  }
+
   async function sendLinks() {
+    let refused: RefusedLinks[];
+
     try {
-      await sendHeldStock();
+      refused = await sendHeldStock();
     } catch (sendError) {
       setStep(
         sendError instanceof VersionSuperseded
@@ -268,8 +281,20 @@ export function useApply({
       return;
     }
 
-    setOpen(false);
-    onApplied();
+    if (refused.length > 0) {
+      setStep({
+        name: 'refused',
+        changes: refused.flatMap(({ row, current }) => {
+          const change = compareStock(current, row);
+
+          return change ? [{ label: row.label || '이 상품', ...change }] : [];
+        }),
+      });
+
+      return;
+    }
+
+    finish();
   }
 
   const isUnlinked = step.name === 'unlinked' || step.name === 'superseded';
@@ -304,9 +329,17 @@ export function useApply({
       void runOnce(check);
     },
     close: () => {
-      if (!running.current) {
-        setOpen(false);
+      if (running.current) {
+        return;
       }
+
+      if (step.name === 'refused') {
+        finish();
+
+        return;
+      }
+
+      setOpen(false);
     },
     confirm: () =>
       void runOnce(() =>

@@ -29,6 +29,7 @@ const mockDeleteDraft = jest.fn();
 const mockUpdateVersion = jest.fn();
 const mockReplaceRules = jest.fn();
 const mockSaveMatchings = jest.fn();
+const mockSavePolicy = jest.fn();
 const mockPush = jest.fn();
 const mockRefresh = jest.fn();
 const reopen = jest.fn();
@@ -100,6 +101,10 @@ jest.mock('@/lib/services/products/mutations', () => {
   };
 });
 jest.mock('@/lib/services/matching/mutations', () => ({
+  useUpdateVariantStockPolicy: Object.assign(
+    () => ({ mutateAsync: mockSavePolicy }),
+    { permission: ['order.matching.write'] }
+  ),
   useBulkUpsertVariantMatching: Object.assign(
     () => ({ mutateAsync: mockSaveMatchings }),
     { permission: ['order.matching.write'] }
@@ -178,21 +183,53 @@ function addDraft(id = 'ver-draft') {
   ];
 }
 
-function store({ variantId, links, policy }: BulkUpsertMatchingItemDto) {
-  const [fallback] = active.matchings ?? [];
-  const before = stored.get(variantId) ?? { ...fallback, variantId };
+function readStored(variantId: string): VariantMatchingBatchItemDto {
+  const item = stored.get(variantId);
+
+  if (item) {
+    return item;
+  }
+
+  return {
+    variantId,
+    exists: true,
+    matching: null,
+    projection: null,
+    stockPolicy: {
+      preStockSellable: true,
+      alwaysSellableZeroStock: false,
+      availabilityOverride: null,
+    },
+  };
+}
+
+function store({
+  variantId,
+  links,
+  policy,
+  keepUnlinked,
+}: BulkUpsertMatchingItemDto) {
+  const before = readStored(variantId);
+  const stockPolicy = { ...before.stockPolicy, ...policy };
+  const hasRow = before.matching || links.length > 0 || keepUnlinked;
   const item: VariantMatchingBatchItemDto = {
     ...before,
-    matching: before.matching && {
-      ...before.matching,
-      variantId,
-      links: links.map(({ skuId = 'sku-new', quantity = 1 }) => ({
-        skuId,
-        quantity,
-        skuName: '재고',
-      })),
-    },
-    stockPolicy: { ...before.stockPolicy, ...policy },
+    stockPolicy,
+    matching: hasRow
+      ? {
+          variantId,
+          status: links.length > 0 ? 'matched' : 'pending',
+          stockPolicy,
+          isGift: false,
+          links: links.map(({ skuId = 'sku-new', quantity = 1 }) => ({
+            skuId,
+            quantity,
+            skuName: '재고',
+          })),
+          createdAt: '',
+          updatedAt: '',
+        }
+      : null,
   };
   stored.set(variantId, item);
 
@@ -270,7 +307,7 @@ beforeEach(() => {
     membershipPriceRules: [],
   });
   readMatchings.mockImplementation(async (ids) => ({
-    data: ids.flatMap((id) => stored.get(id) ?? []),
+    data: ids.map(readStored),
   }));
   mockCreateDraft.mockImplementation(async () => {
     addDraft();
@@ -291,6 +328,16 @@ beforeEach(() => {
 });
 
 afterEach(cleanup);
+
+it('흉내 서버는 연결 없는 저장에 매칭을 만들지 않고, 끊었다고 하면 만든다', () => {
+  const item = { variantId: 'unknown', links: [], policy: {} };
+
+  expect(store(item).matching).toBeNull();
+  expect(store({ ...item, keepUnlinked: true }).matching).toMatchObject({
+    status: 'pending',
+    links: [],
+  });
+});
 
 describe('판매 중 상품 고치기', () => {
   it('열기만 하면 드래프트를 만들지 않고, 바뀐 것이 없으면 반영하지 않는다', async () => {
@@ -702,6 +749,60 @@ describe('쇼핑몰에 반영', () => {
     expect(mockSaveMatchings).toHaveBeenCalledTimes(2);
     expect(reopen).toHaveBeenCalledWith(null);
   });
+
+  it('그 사이 연결이 바뀌어 넣지 못한 수량은 옵션 이름과 함께 알려 주고, 확인하면 최신 내용을 연다', async () => {
+    mount();
+    fireEvent.click(screen.getByRole('button', { name: '값1 더보기' }));
+    fireEvent.change(screen.getByLabelText('1개 팔리면 빠지는 재고'), {
+      target: { value: '5' },
+    });
+    await openApply();
+    const button = await screen.findByRole('button', { name: '반영하기' });
+    store({
+      variantId: 'var-1',
+      links: [{ skuId: 'sku-newer', quantity: 1 }],
+      policy: {},
+    });
+    await act(async () => {
+      fireEvent.click(button);
+    });
+
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog.textContent).toMatch(/넣지 못한 재고 연결이 있어요/);
+    expect(dialog.textContent).toMatch(/값1/);
+    expect(dialog.textContent).toMatch(/1개 팔리면 5개/);
+    expect(mockSaveMatchings).not.toHaveBeenCalled();
+    expect(reopen).not.toHaveBeenCalled();
+
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: '최신 내용 보기' })
+    );
+    expect(reopen).toHaveBeenCalledWith(null);
+  });
+
+  it.each([true, false])(
+    '멤버십 전용 구매만 되돌아가면(%s) 반영할 것이 없다고 한다',
+    async (isOnlyChange) => {
+      versions.getById.mockImplementation(async (_masterId, id) => ({
+        ...draftVersion,
+        purchaseConstraint: {
+          requiresMembership: id === 'ver-live',
+          lifetimeQuantityLimit: null,
+        },
+      }));
+      mount({
+        version: isOnlyChange ? draftVersion : { ...draftVersion, brand: '새' },
+      });
+      await openApply();
+
+      if (isOnlyChange) {
+        expect(await screen.findByText('바뀐 내용이 없어요')).toBeTruthy();
+        expect(screen.queryByText('멤버십 전용 구매')).toBeNull();
+      } else {
+        expect(await screen.findByText('멤버십 전용 구매')).toBeTruthy();
+      }
+    }
+  );
 
   it('반영하는 동안 나가려 하면 묻고, 나간 뒤에는 다른 화면의 주소를 바꾸지 않는다', async () => {
     let finish: () => void = () => undefined;

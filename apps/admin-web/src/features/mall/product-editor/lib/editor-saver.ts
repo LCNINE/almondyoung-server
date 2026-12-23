@@ -7,6 +7,7 @@ import type {
 import type {
   BulkUpsertMatchingItemDto,
   CreateSkuInputDto,
+  UpdateVariantStockPolicyDto,
   VariantMatchingBatchItemDto,
   VariantMatchingBatchResponseDto,
 } from '@/lib/types/dto/matching';
@@ -30,7 +31,6 @@ import {
   findUnreadSkus,
   forgetReplaced,
   mergeHeldRows,
-  mergeRetriedRows,
   planHeldMatchings,
   planMatchings,
   planNewSkus,
@@ -43,11 +43,14 @@ import {
   submitSkuCreation,
   submitVersion,
   trackVariants,
+  withLinks,
   type EditorForm,
   type HeldInput,
   type LoadedEditor,
   type NewSkuRequest,
+  type RefusedLinks,
   type SaveStep,
+  type SavedState,
   type StepAccess,
 } from './save-plan';
 
@@ -59,6 +62,10 @@ export type EditorSaveApi = {
   createDraft(): Promise<void>;
   adoptDraft(): Promise<boolean>;
   isActive(): Promise<boolean>;
+  savePolicy(
+    variantId: string,
+    policy: UpdateVariantStockPolicyDto
+  ): Promise<VariantMatchingBatchItemDto>;
   createSku(sku: CreateSkuInputDto): Promise<NamedSku>;
   readVersion(): Promise<MasterVersionDetailDto>;
   readRules(): Promise<PricingRulesResponseDto>;
@@ -110,7 +117,7 @@ type EditorSaver = {
   getDraftError: () => unknown;
   isAppliedElsewhere: () => boolean;
   hasHeldStock: () => boolean;
-  sendHeldStock: () => Promise<void>;
+  sendHeldStock: () => Promise<RefusedLinks[]>;
 };
 
 export function readRefusal(error: unknown): string | null {
@@ -179,7 +186,11 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
   let draftError: Error | null = null;
   let isDraftInDoubt = false;
   let isAppliedElsewhere = false;
-  let released: EditorForm | null = null;
+  let sending: {
+    origin: { form: EditorForm; saved: SavedState };
+    form: EditorForm;
+    refused: ReadonlyMap<string, RefusedLinks>;
+  } | null = null;
 
   function assertAccess(step: SaveStep) {
     const access = accessOf(step);
@@ -527,12 +538,36 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     }
   }
 
+  async function assertActive() {
+    if (saved.published && !(await api.isActive())) {
+      throw new VersionSuperseded();
+    }
+  }
+
   async function saveMatchings(form: EditorForm): Promise<void> {
     for (let pass = 0; pass < MATCHING_PASSES; pass += 1) {
       const items = planMatchings(form, saved, masterId);
+      const isRefused = (item: BulkUpsertMatchingItemDto) =>
+        sending?.refused.has(item.variantId) ?? false;
+      const linkable = items.filter((item) => !isRefused(item));
 
-      for (const part of chunk(items, MATCHING_CHUNK)) {
+      for (const { variantId, policy } of items.filter(isRefused)) {
         assertAccess('matching');
+        await assertActive();
+        saved = submitMatchings(saved, [variantId]);
+        const response = await api.savePolicy(variantId, policy);
+        saved = acceptMatchings(saved, [response]);
+        form = {
+          ...form,
+          rows: form.rows.map((row) =>
+            row.variantId === variantId ? withLinks(row, response) : row
+          ),
+        };
+      }
+
+      for (const part of chunk(linkable, MATCHING_CHUNK)) {
+        assertAccess('matching');
+        await assertActive();
         saved = submitMatchings(
           saved,
           part.map((item) => item.variantId)
@@ -562,26 +597,32 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     }
   }
 
-  async function sendHeldStock() {
+  async function sendHeldStock(): Promise<RefusedLinks[]> {
     saved = { ...saved, published: true };
-    const isRetry = released !== null;
-    const form = released ?? assignIds(getForm(), saved);
-    const plan = isRetry ? planMatchings : planHeldMatchings;
-    const ids = plan(form, saved, masterId).map((item) => item.variantId);
+    const origin = sending?.origin ?? {
+      form: assignIds(getForm(), saved),
+      saved,
+    };
+    const items = sending
+      ? planMatchings(sending.form, saved, masterId)
+      : planHeldMatchings(origin.form, saved, masterId);
+    const ids = items.map((item) => item.variantId);
 
-    if (ids.length === 0) {
-      return;
+    if (ids.length > 0) {
+      await assertActive();
+
+      const read = await api.readMatchings(ids);
+      const last = sending && { ...sending, saved };
+      const { form, refused } = mergeHeldRows(origin, last, read);
+      const others = [...(sending?.refused ?? [])].filter(
+        ([id]) => !ids.includes(id)
+      );
+      sending = { origin, form, refused: new Map([...others, ...refused]) };
+      saved = { ...acceptMatchings(saved, read), liveIds: new Set() };
+      await saveMatchings(form);
     }
 
-    if (!(await api.isActive())) {
-      throw new VersionSuperseded();
-    }
-
-    const items = await api.readMatchings(ids);
-    const merge = isRetry ? mergeRetriedRows : mergeHeldRows;
-    released = merge(form, saved, items);
-    saved = { ...acceptMatchings(saved, items), liveIds: new Set() };
-    await saveMatchings(released);
+    return [...(sending?.refused.values() ?? [])];
   }
 
   return {

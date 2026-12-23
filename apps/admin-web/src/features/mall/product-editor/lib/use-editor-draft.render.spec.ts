@@ -46,6 +46,7 @@ jest.mock('@/lib/services/products/mutations', () => ({
   useReplaceVersionPricingRules: () => ({ mutateAsync: jest.fn() }),
 }));
 jest.mock('@/lib/services/matching/mutations', () => ({
+  useUpdateVariantStockPolicy: () => ({ mutateAsync: jest.fn() }),
   useBulkUpsertVariantMatching: () => ({ mutateAsync: mockSaveMatchings }),
 }));
 jest.mock('@/lib/api/domains/matching/matching.client', () => ({

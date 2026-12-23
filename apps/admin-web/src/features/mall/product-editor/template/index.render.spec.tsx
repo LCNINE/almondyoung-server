@@ -117,6 +117,7 @@ jest.mock('@/lib/services/products/mutations', () => ({
   }),
 }));
 jest.mock('@/lib/services/matching/mutations', () => ({
+  useUpdateVariantStockPolicy: () => ({}),
   useBulkUpsertVariantMatching: Object.assign(() => ({}), {
     permission: ['order.matching.write'],
   }),
@@ -1138,6 +1139,21 @@ describe('다른 사람의 드래프트', () => {
     ).toBeNull();
     expect(screen.queryByLabelText('값1 판매가')).toBeNull();
     expect(screen.queryByLabelText('값1 판매 방식')).toBeNull();
+  });
+
+  it('가격 규칙이 있어도 규칙 화면으로 보내지 않는다', () => {
+    const loaded = loadedFixture({
+      version: versionFixture({ draftOwnerId: 'staff-1' }),
+    });
+    loaded.rules?.basePriceRules.forEach((rule) => {
+      rule.operationType = 'scale';
+    });
+    mount(loaded);
+
+    expect(screen.queryByText('가격 규칙에서 고치기')).toBeNull();
+    expect(screen.getAllByText('가격 규칙으로 정해요').length).toBeGreaterThan(
+      0
+    );
   });
 
   it('내 드래프트는 그대로 고친다', () => {

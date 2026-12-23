@@ -93,6 +93,11 @@ function describe(step: ApplyStep, hasHeldStock: boolean) {
         title: '그 사이 다른 버전이 반영됐어요',
         text: '저장하지 못한 재고 연결과 판매 방식은 넣지 않았어요. 최신 내용을 열어 확인해 주세요.',
       };
+    case 'refused':
+      return {
+        title: '넣지 못한 재고 연결이 있어요',
+        text: '상품은 반영했어요. 그 사이 아래 옵션의 재고 연결이 바뀌어서 지금 연결을 그대로 뒀어요. 최신 내용을 열어 다시 고쳐 주세요.',
+      };
   }
 }
 
@@ -128,6 +133,21 @@ export function ApplyDialog({ apply, hasHeldStock, onOpenLatest }: Props) {
         {step.name === 'confirm' && step.changes.length > 0 && (
           <ChangeList changes={step.changes} />
         )}
+        {step.name === 'refused' && (
+          <ul
+            aria-label="넣지 못한 재고 연결"
+            tabIndex={0}
+            className="flex max-h-[45vh] flex-col divide-y overflow-y-auto rounded-md border"
+          >
+            {step.changes.map(({ label, before, after }, index) => (
+              <li key={index} className="px-3 py-2 text-sm break-words">
+                <p className="font-medium">{label}</p>
+                <p>지금 연결: {before}</p>
+                <p>넣지 못한 연결: {after}</p>
+              </li>
+            ))}
+          </ul>
+        )}
         {'notes' in step &&
           step.notes.map((note) => (
             <p key={note} className="text-sm text-gray-700">
@@ -145,12 +165,15 @@ export function ApplyDialog({ apply, hasHeldStock, onOpenLatest }: Props) {
         )}
 
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={busy}>
-            {step.name === 'confirm' ? '더 고치기' : '닫기'}
-          </AlertDialogCancel>
+          {step.name !== 'refused' && (
+            <AlertDialogCancel disabled={busy}>
+              {step.name === 'confirm' ? '더 고치기' : '닫기'}
+            </AlertDialogCancel>
+          )}
           {step.name === 'confirm' && action('반영하기', apply.confirm)}
           {(step.name === 'conflict' || step.name === 'superseded') &&
             action('최신 내용 보기', onOpenLatest)}
+          {step.name === 'refused' && action('최신 내용 보기', apply.close)}
           {step.name === 'unlinked' && action('다시 시도', apply.retryLinks)}
         </AlertDialogFooter>
       </AlertDialogContent>

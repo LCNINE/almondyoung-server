@@ -77,6 +77,7 @@ jest.mock('@/lib/services/products/mutations', () => ({
 }));
 
 jest.mock('@/lib/services/matching/mutations', () => ({
+  useUpdateVariantStockPolicy: () => ({ mutateAsync: jest.fn() }),
   useBulkUpsertVariantMatching: Object.assign(
     () => ({ mutateAsync: mockSaveMatchings }),
     { permission: ['order.matching.write'] }

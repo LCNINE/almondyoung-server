@@ -470,17 +470,21 @@ export const OptionRow = memo(function OptionRow({
           </div>
         </TableCell>
 
-        {priceAccess === 'rules' ? (
+        {priceAccess === 'rules' || priceAccess === 'rulesRead' ? (
           <TableCell colSpan={2} className={cn(dim)}>
-            <Button
-              type="button"
-              variant="outline"
-              className="w-full"
-              aria-label={`${name} 가격 규칙에서 고치기`}
-              onClick={actions.openPricing}
-            >
-              가격 규칙에서 고치기
-            </Button>
+            {priceAccess === 'rules' ? (
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full"
+                aria-label={`${name} 가격 규칙에서 고치기`}
+                onClick={actions.openPricing}
+              >
+                가격 규칙에서 고치기
+              </Button>
+            ) : (
+              <p className="text-gray-500">가격 규칙으로 정해요</p>
+            )}
           </TableCell>
         ) : (
           <>

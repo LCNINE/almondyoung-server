@@ -3,7 +3,7 @@ import { readTablePrices } from './price-rules';
 
 export type StockAccess = 'edit' | 'read' | 'unknown';
 
-export type PriceAccess = StockAccess | 'rules';
+export type PriceAccess = StockAccess | 'rules' | 'rulesRead';
 
 export function readPriceAccess(
   rules: LoadedEditor['rules'],
@@ -14,7 +14,7 @@ export function readPriceAccess(
   }
 
   if (!readTablePrices(rules, []).editable) {
-    return 'rules';
+    return blocked ? 'rulesRead' : 'rules';
   }
 
   return blocked ? 'read' : 'edit';

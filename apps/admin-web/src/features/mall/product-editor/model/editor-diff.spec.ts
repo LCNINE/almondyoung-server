@@ -1,7 +1,13 @@
 import type { PricingRulesResponseDto } from '@/lib/types/dto/products';
 import type { LoadedVersion } from '../lib/save-plan';
 import { loadedFixture, versionFixture } from '../lib/version.fixture';
-import { compareExtras, findOldRows, listChanges } from './editor-diff';
+import {
+  compareExtras,
+  compareMembershipPurchase,
+  compareStock,
+  findOldRows,
+  listChanges,
+} from './editor-diff';
 import { toEditorDraft, type EditorDraft } from './editor-draft';
 import type { EditorRow } from './editor-row';
 
@@ -137,6 +143,30 @@ describe('listChanges', () => {
         after: '재고 (1개 팔리면 2개) · 코드 B-1',
       },
     ]);
+  });
+
+  it('이름이 같은 다른 재고면 수량이 달라도 코드를 붙이고, 수량만 바뀌면 붙이지 않는다', () => {
+    const [row] = before.rows;
+    const old = {
+      ...row,
+      sku: { id: 'a', name: '재고', code: 'A-1' },
+      quantityPerSale: 2,
+    };
+
+    expect(
+      compareStock(old, {
+        ...old,
+        sku: { id: 'b', name: '재고', code: 'B-1' },
+        quantityPerSale: 3,
+      })
+    ).toEqual({
+      before: '재고 (1개 팔리면 2개) · 코드 A-1',
+      after: '재고 (1개 팔리면 3개) · 코드 B-1',
+    });
+    expect(compareStock(old, { ...old, quantityPerSale: 3 })).toEqual({
+      before: '재고 (1개 팔리면 2개)',
+      after: '재고 (1개 팔리면 3개)',
+    });
   });
 
   it('옵션 이름, 순서, 사진을 알려 준다', () => {
@@ -407,7 +437,10 @@ describe('compareExtras', () => {
     const extras = { addons: [], discount: null, requiresMembership: true };
 
     expect(
-      compareExtras(extras, { ...extras, requiresMembership: false })
+      compareMembershipPurchase(extras, {
+        ...extras,
+        requiresMembership: false,
+      })
     ).toEqual([{ label: '멤버십 전용 구매', before: '켬', after: '끔' }]);
   });
 });

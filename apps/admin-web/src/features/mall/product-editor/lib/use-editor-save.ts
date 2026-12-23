@@ -13,7 +13,10 @@ import { products } from '@/lib/api/domains';
 import type { CanState } from '@/lib/auth/permission-check';
 import { useMe } from '@/lib/services/auth/queries';
 import { useCreateSku } from '@/lib/services/inventory/mutations';
-import { useBulkUpsertVariantMatching } from '@/lib/services/matching/mutations';
+import {
+  useBulkUpsertVariantMatching,
+  useUpdateVariantStockPolicy,
+} from '@/lib/services/matching/mutations';
 import {
   useBulkUpdateDraftVariants,
   useCreateMasterDraftVersion,
@@ -29,7 +32,12 @@ import {
 } from './editor-saver';
 import { findTakenNames } from './find-skus';
 import { readMatchings } from './load-editor';
-import type { HeldInput, NewSkuRequest, StepAccess } from './save-plan';
+import type {
+  HeldInput,
+  NewSkuRequest,
+  RefusedLinks,
+  StepAccess,
+} from './save-plan';
 import { createSaveQueue, type SaveState } from './save-queue';
 
 type EditorSaveInput = Pick<
@@ -57,7 +65,7 @@ type EditorSave = {
   getDraftError: () => unknown;
   isAppliedElsewhere: () => boolean;
   hasHeldStock: () => boolean;
-  sendHeldStock: () => Promise<void>;
+  sendHeldStock: () => Promise<RefusedLinks[]>;
 };
 
 function toAccess(state: CanState): StepAccess {
@@ -75,6 +83,7 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
   const { mutateAsync: updateVariants } = useBulkUpdateDraftVariants();
   const { mutateAsync: replaceRules } = useReplaceVersionPricingRules();
   const { mutateAsync: saveMatchings } = useBulkUpsertVariantMatching();
+  const { mutateAsync: savePolicy } = useUpdateVariantStockPolicy();
   const access = {
     version: toAccess(
       useCanRun(useUpdateMasterVersion, useBulkUpdateDraftVariants)
@@ -152,6 +161,7 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
           updateVariants({ masterId, versionId, dto: { updates } }),
         replaceRules: (dto) => replaceRules({ masterId, versionId, dto }),
         saveMatchings: (items) => saveMatchings({ items }),
+        savePolicy: (variantId, data) => savePolicy({ variantId, data }),
         readMatchings,
         findTakenNames,
       },
