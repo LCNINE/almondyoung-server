@@ -1,4 +1,4 @@
-import { cashReceiptNumberError, defaultCashReceiptNumber, isValidCashReceiptNumber, resolveCashReceiptNumber } from './cms-cash-receipt';
+import { appendCashReceiptNumber, cashReceiptNumberError, defaultCashReceiptNumber, isValidCashReceiptNumber, resolveCashReceiptNumber } from './cms-cash-receipt';
 
 const base = {
   holderType: 'personal' as const,
@@ -58,5 +58,40 @@ describe('cashReceiptNumberError', () => {
   it('비어 있거나 맞는 번호면 오류가 없다', () => {
     expect(cashReceiptNumberError('', true)).toBeNull();
     expect(cashReceiptNumberError('01012345678', true)).toBeNull();
+  });
+});
+
+describe('appendCashReceiptNumber', () => {
+  it('번호를 넣으면 폼 데이터에 cashReceiptNumber 가 실린다', () => {
+    const formData = new FormData();
+
+    appendCashReceiptNumber(formData, { ...base, cashReceiptNumber: '010-9876-5432' });
+
+    expect(formData.get('cashReceiptNumber')).toBe('01098765432');
+  });
+
+  it('비우면 기본 번호가 실린다', () => {
+    const formData = new FormData();
+
+    appendCashReceiptNumber(formData, base);
+
+    expect(formData.get('cashReceiptNumber')).toBe('01012345678');
+  });
+
+  it('건드리지 않았으면 필드를 싣지 않아 저장된 설정이 그대로다', () => {
+    const formData = new FormData();
+
+    appendCashReceiptNumber(formData, base, false);
+
+    expect(formData.has('cashReceiptNumber')).toBe(false);
+  });
+
+  it('끄면 빈 문자열이 실려 저장된 번호를 지운다', () => {
+    const formData = new FormData();
+
+    appendCashReceiptNumber(formData, { ...base, cashReceipt: false });
+
+    expect(formData.has('cashReceiptNumber')).toBe(true);
+    expect(formData.get('cashReceiptNumber')).toBe('');
   });
 });

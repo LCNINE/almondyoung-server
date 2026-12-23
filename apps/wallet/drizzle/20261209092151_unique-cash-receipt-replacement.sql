@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "uq_cash_receipts_replaces_receipt_id" ON "cash_receipts" USING btree ("replaces_receipt_id");
