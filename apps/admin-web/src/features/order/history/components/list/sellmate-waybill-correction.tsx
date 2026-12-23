@@ -260,8 +260,8 @@ function CorrectionDialog({
           title={`주문 ${target.orderNo} · ${target.trackingNo}${voided ? ' (무효)' : ''}`}
         >
           <NoticeLine>
-            셀메이트 발송파일로 붙은 송장이에요. 고객 배송조회는 택배사 사건이
-            오기 전까지 «배송 상태 확인 중»으로 보여요.
+            셀메이트 발송파일로 붙은 송장이에요. 고객 주문내역에는
+            &apos;배송 중&apos;으로 보여요.
           </NoticeLine>
           <NoticeLine>
             무효·교체는 원 번호를 무효로 남기고, 옮기기는 원 주문과 받은 주문을
