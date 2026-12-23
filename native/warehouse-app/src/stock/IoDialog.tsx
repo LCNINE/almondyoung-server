@@ -96,6 +96,8 @@ type Mistake =
 const QUEUE_SENT =
   '인쇄대기에서 입고한 결과를 아직 몰라 입고하지 않았어요. 결과가 확인되면 다시 눌러 주세요';
 
+const NO_RECEIPTS: QueueReceipt[] = [];
+
 class ClosedError extends Error {}
 
 /** 찍은 바코드나 수량이 틀렸다. 이것만 버리고, 다른 까닭으로 멈춘 스캔은 남긴다. */
@@ -155,7 +157,7 @@ interface IoDialogProps {
   onClose(): void;
   onHistory(group: StockGroup, sku: StockSku): void;
   onOpenQueue(): void;
-  queueReceipt?: QueueReceipt;
+  queueReceipts?: QueueReceipt[];
   prefs?: DevicePrefs;
 }
 
@@ -181,7 +183,7 @@ function IoWindow({
   onClose,
   onHistory,
   onOpenQueue,
-  queueReceipt,
+  queueReceipts = NO_RECEIPTS,
   prefs = localStoragePrefs,
 }: IoDialogProps) {
   const io = mode === 'out' ? '출고' : '입고';
@@ -227,8 +229,10 @@ function IoWindow({
   const closed = useRef(false);
   const typedId = useRef<string>(undefined);
   const rereading = useRef(new Set<string>());
-  const latest = useRef({ qty, placed, memo, group, queueReceipt });
-  latest.current = { qty, placed, memo, group, queueReceipt };
+  const latest = useRef({ qty, placed, memo, group, queueReceipts });
+  latest.current = { qty, placed, memo, group, queueReceipts };
+  const rereadKeys = useRef(new Set<string>());
+  const sentScans = useRef(new Set<string>());
   const findShelf = useFindShelf();
   const runtime = useWorkRuntime();
 
@@ -444,15 +448,19 @@ function IoWindow({
   reread.current = rereadReceived;
 
   useEffect(() => {
-    if (
-      mode !== 'in' ||
-      queueReceipt?.state !== 'received' ||
-      queueReceipt.warehouseId !== warehouseId
-    )
-      return;
+    if (mode !== 'in' || !warehouseId) return;
 
-    const { skuIds } = queueReceipt;
+    const fresh = queueReceipts.filter(
+      (r) =>
+        r.state === 'received' &&
+        r.warehouseId === warehouseId &&
+        !rereadKeys.current.has(r.key)
+    );
+    const skuIds = [...new Set(fresh.flatMap((r) => r.skuIds))];
 
+    if (!skuIds.length) return;
+
+    for (const { key } of fresh) rereadKeys.current.add(key);
     for (const skuId of skuIds) rereading.current.add(skuId);
 
     // 앞서 찍은 바코드가 재고를 더하는 중일 수 있어 차례를 기다려 읽는다.
@@ -465,18 +473,23 @@ function IoWindow({
           .map((id) => reread.current(warehouseId, id))
       )
     );
-  }, [mode, queueReceipt, warehouseId]);
+  }, [mode, queueReceipts, warehouseId]);
 
   /** 인쇄대기 창이 보낸 입고의 결과를 아직 모르는 상품인지. */
-  const isQueueSent = (at: string, skuId: string) => {
-    const sent = latest.current.queueReceipt;
-
-    return (
-      sent?.state === 'sent' &&
-      sent.warehouseId === at &&
-      sent.skuIds.includes(skuId)
+  const isQueueSent = (at: string, skuId: string) =>
+    latest.current.queueReceipts.some(
+      (r) =>
+        r.state === 'sent' && r.warehouseId === at && r.skuIds.includes(skuId)
     );
-  };
+
+  /** 그 상품을 인쇄대기로 입고한 것이 그사이 늘었는지 본다. */
+  const queueReceivedOf = (at: string, skuId: string, all: QueueReceipt[]) =>
+    all.filter(
+      (r) =>
+        r.state === 'received' &&
+        r.warehouseId === at &&
+        r.skuIds.includes(skuId)
+    ).length;
 
   const write = async (lines: Line[]) => {
     if (!warehouseId) return;
@@ -712,6 +725,11 @@ function IoWindow({
       throw new WorkBlockedError();
   };
 
+  const isScanSent = async (id: string) =>
+    runtime
+      ? (await runtime.store.get(id)) !== null
+      : sentScans.current.has(id);
+
   /** 다시 재생된 스캔은 목록 재고에 이미 들었을 수 있어 더하지 않고 다시 읽는다. */
   const recount = async (at: string, skuId: string) => {
     const stock = await readStock(at, skuId).catch(() => null);
@@ -736,11 +754,17 @@ function IoWindow({
     inTurn(async () => {
       stopIfClosed();
 
+      const at = scanned.warehouseId;
       let { line } = scanned;
-      let replayed = line !== undefined;
+      const wasSent = line !== undefined && (await isScanSent(id));
+      let replayed = wasSent;
+      stopIfClosed();
 
-      if (!line) {
-        await stopIfEarlierPending(scanned.warehouseId, id);
+      // 보낸 적 없는 스캔은 저장된 선반이 옛것일 수 있어 다시 정한다.
+      while (!wasSent) {
+        await stopIfEarlierPending(at, id);
+        const before = latest.current.queueReceipts;
+        const old = JSON.stringify(line);
 
         try {
           line = await resolveScan(scanned);
@@ -753,20 +777,30 @@ function IoWindow({
         }
         stopIfClosed();
 
-        if (isQueueSent(scanned.warehouseId, line.skuId))
-          throw new NotSentError(QUEUE_SENT);
-
         const resolved = line;
-        line = (await keep((s) => (s.line ? s : { ...s, line: resolved })))
-          ?.line;
+        line = (
+          await keep((s) =>
+            JSON.stringify(s.line) === old ? { ...s, line: resolved } : s
+          )
+        )?.line;
         stopIfClosed();
 
         if (!line) return;
+        if (isQueueSent(at, line.skuId)) throw new NotSentError(QUEUE_SENT);
 
         replayed = line !== resolved;
+
+        if (
+          queueReceivedOf(at, line.skuId, before) ===
+          queueReceivedOf(at, line.skuId, latest.current.queueReceipts)
+        )
+          break;
       }
 
+      if (!line) return;
+
       const lines = [line];
+      sentScans.current.add(id);
 
       try {
         await inbound.mutateAsync({

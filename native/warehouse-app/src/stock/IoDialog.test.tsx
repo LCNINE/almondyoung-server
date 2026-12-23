@@ -9,6 +9,10 @@ import { onlineManager } from '@tanstack/react-query';
 import { describe, expect, it } from 'vitest';
 import { useWarehouse } from '../app/warehouse-context';
 import { ApiError, NetworkError } from '../core/data/httpClient';
+import {
+  useWorkRuntime,
+  type WorkRuntime,
+} from '../core/operations/OperationContext';
 import { createOperationStore } from '../core/operations/operationStore';
 import {
   group,
@@ -2468,6 +2472,310 @@ describe('입고 도중 바뀌는 것', () => {
       await act(() => new Promise<void>((done) => setTimeout(done, 20)));
 
       expect(reads()).toBe(before);
+    });
+  });
+
+  describe('인쇄대기 입고와 바코드로 찍은 입고가 겹치면', () => {
+    const SCANS = 'worker:scan:stock-inbound:w-1';
+    const RECEIVE = '/inventory/label-queue/receive';
+    const BLOCKED = /인쇄대기에서 입고한 결과를 아직 몰라/;
+    const Z = {
+      usualShelfId: 'loc-z',
+      usualShelfCode: 'Z-02-09',
+      canRememberUsual: false,
+    };
+    const EVENT = {
+      warehouseId: 'w-1',
+      code: '8801',
+      quantity: '1',
+      memo: '',
+      toQueue: false,
+    };
+    const LINE = { skuId: 'sku-1', name: '화이트', quantity: 1, memo: '' };
+    const queueLine = (n: number, optionName: string) => ({
+      id: `q${n}`,
+      skuId: `sku-${n}`,
+      skuCode: `C-${n}`,
+      barcode: null,
+      productName: '펜슬',
+      optionName,
+      supplierName: null,
+      received: false,
+      copies: 2,
+      deleted: false,
+      createdAt: '2026-12-21T00:00:00.000Z',
+      ...FRESH,
+      landed: null,
+    });
+    type Store = ReturnType<typeof createOperationStore>;
+    let runtime: WorkRuntime | null = null;
+
+    function TakeRuntime() {
+      runtime = useWorkRuntime();
+
+      return null;
+    }
+
+    const down = () => {
+      throw new NetworkError(new Error('timeout'));
+    };
+    const start = async (store: Store) => {
+      const state = {
+        lines: [queueLine(1, '화이트')],
+        known: new Set<string>(),
+        receive: (() => ({ received: 1, lineIds: [] })) as () => unknown,
+      };
+      const view = await open('입고', {
+        store,
+        beside: <TakeRuntime />,
+        reply: shelfReply(
+          [
+            sku({ ...FRESH, barcodes: ['8801'] }),
+            sku({ ...FRESH, skuId: 'sku-2', skuName: '블랙', skuCode: 'C-2' }),
+          ],
+          (call) => {
+            if (call.path.startsWith('/inventory/label-queue?'))
+              return { lines: state.lines };
+            if (call.path === RECEIVE) return state.receive();
+
+            const at = /^\/inventory\/stocks\/sku\/([^/]+)\/warehouse/.exec(
+              call.path
+            );
+
+            return at ? stock(state.known.has(at[1]) ? Z : FRESH) : undefined;
+          }
+        ),
+      });
+
+      return { ...view, state };
+    };
+    const openList = async (box: HTMLElement) => {
+      fireEvent.click(
+        within(box).getByRole('button', { name: '바코드 인쇄대기 목록' })
+      );
+
+      return screen.findByRole('dialog', { name: /^인쇄대기 목록 \d+줄/ });
+    };
+    const send = async (list: HTMLElement, calls: Call[]) => {
+      const before = posts(calls, RECEIVE).length;
+      const button = within(list).getByRole('button', {
+        name: '미입고 1줄 입고하기',
+      });
+      await waitFor(() => expect(button).toBeEnabled());
+      fireEvent.click(button);
+      await waitFor(() =>
+        expect(posts(calls, RECEIVE).length).toBeGreaterThan(before)
+      );
+    };
+    const closeBox = async (box: HTMLElement) => {
+      const button = within(box).getByRole('button', { name: /^닫기/ });
+      await waitFor(() => expect(button).toBeEnabled());
+      fireEvent.click(button);
+      await waitFor(() => expect(box).not.toBeInTheDocument());
+    };
+    /** 결과를 모르는 인쇄대기 입고를 남기고 두 창을 모두 닫는다 */
+    const leaveUnknown = async (view: Awaited<ReturnType<typeof start>>) => {
+      view.state.receive = down;
+      const list = await openList(view.box);
+      await send(list, view.calls);
+      await waitFor(() => expect(posts(view.calls, RECEIVE)).toHaveLength(4));
+      await closeBox(list);
+      await closeBox(view.box);
+    };
+    const reopen = async () => {
+      fireEvent.click(
+        within(screen.getByRole('region', { name: '재고 목록' })).getByRole(
+          'button',
+          { name: '입고' }
+        )
+      );
+
+      return screen.findByRole('dialog', { name: '상품 입고' });
+    };
+    const scan = (box: HTMLElement) => {
+      fireEvent.click(within(box).getByRole('tab', { name: '바코드입고' }));
+      const bar = within(box).getByLabelText('바코드 번호');
+      fireEvent.change(bar, { target: { value: '8801' } });
+      fireEvent.keyDown(bar, { key: 'Enter' });
+    };
+    const items = (calls: Call[]) => bodies(calls).map((b) => b.items);
+    const toZ = [[{ skuId: 'sku-1', quantity: 1, locationId: 'loc-z' }]];
+
+    it('되살린 스캔이 보낸 적 없으면 결과를 알 때까지 멈추고, 저장된 선반을 버리고 다시 정한다', async () => {
+      const store = createOperationStore(crypto.randomUUID());
+      const view = await start(store);
+      await leaveUnknown(view);
+      await store.draft(SCANS, () => [
+        { id: 'scan-1', data: { ...EVENT, line: LINE } },
+      ]);
+
+      const box = await reopen();
+      const again = await within(box).findByRole('button', {
+        name: '다시 확인',
+      });
+      expect(within(box).getByText(BLOCKED)).toBeInTheDocument();
+      expect(items(view.calls)).toEqual([]);
+
+      view.state.receive = () => ({ received: 1, lineIds: [] });
+      view.state.known.add('sku-1');
+      await act(() => runtime!.runner.retryPending());
+      fireEvent.click(again);
+
+      await waitFor(() => expect(items(view.calls)).toEqual(toZ));
+      expect(posts(view.calls, '/inbound/simple')[0].idempotencyKey).toBe(
+        'scan-1'
+      );
+    });
+
+    it('되살린 스캔을 이미 보냈으면 처음 본문과 키 그대로 결과를 확인한다', async () => {
+      const store = createOperationStore(crypto.randomUUID());
+      const view = await start(store);
+      await leaveUnknown(view);
+      const body = {
+        warehouseId: 'w-1',
+        items: [{ skuId: 'sku-1', quantity: 1, locationId: 'loc-d' }],
+        idempotencyKey: 'scan-1',
+        contractVersion: 2,
+      };
+      await store.begin({
+        id: 'scan-1',
+        scope: 'worker',
+        resource: '/inbound/simple:w-1',
+        method: 'POST',
+        path: '/inbound/simple',
+        bodyJson: JSON.stringify({
+          warehouseId: body.warehouseId,
+          items: body.items,
+          idempotencyKey: body.idempotencyKey,
+          contractVersion: 2,
+        }),
+        createdAt: Date.now(),
+      });
+      await store.finish('scan-1', 'uncertain');
+      await store.draft(SCANS, () => [
+        {
+          id: 'scan-1',
+          data: {
+            ...EVENT,
+            line: { ...LINE, shelf: { id: 'loc-d', code: 'D-04-12' } },
+          },
+        },
+      ]);
+
+      await reopen();
+
+      await waitFor(() =>
+        expect(posts(view.calls, '/inbound/simple')).toHaveLength(1)
+      );
+      expect(posts(view.calls, '/inbound/simple')[0].body).toEqual(body);
+    });
+
+    it.each([
+      ['보냈으면 멈추고, 결과를 안 뒤', false],
+      ['보내고 입고까지 됐으면', true],
+    ])(
+      '찍은 상품을 저장하는 사이 인쇄대기 입고를 %s 정해진 선반을 다시 읽어 넣는다',
+      async (_, settled) => {
+        const store = createOperationStore(crypto.randomUUID());
+        const saving = gate();
+        const receiving = gate();
+        let isSaving = false;
+        const slow: Store = {
+          ...store,
+          async draft<T>(id: string, update?: (previous: T | undefined) => T) {
+            const result = await store.draft<T>(id, update);
+
+            if (
+              !isSaving &&
+              JSON.stringify(result ?? null).includes('"line":')
+            ) {
+              isSaving = true;
+              await saving.wait;
+            }
+
+            return result;
+          },
+        };
+        const { calls, box, state } = await start(slow);
+        state.receive = () =>
+          receiving.wait.then(() => {
+            state.known.add('sku-1');
+
+            return { received: 1, lineIds: [] };
+          });
+        const list = await openList(box);
+        scan(box);
+        await waitFor(() => expect(isSaving).toBe(true));
+        await send(list, calls);
+        const receive = async () => {
+          await act(async () => receiving.open());
+          await within(list).findByText(/^미입고 1줄 입고 ·/);
+        };
+
+        if (settled) {
+          await receive();
+          await act(async () => saving.open());
+        } else {
+          await act(async () => saving.open());
+          const again = await within(box).findByRole('button', {
+            name: '다시 확인',
+          });
+          expect(items(calls)).toEqual([]);
+          await receive();
+          fireEvent.click(again);
+        }
+
+        await waitFor(() => expect(items(calls)).toEqual(toZ));
+      }
+    );
+
+    it('앞 입고의 결과가 뒤 입고를 보낸 다음에 와도 뒤 입고의 상품은 막힌 채로 있고, 앞 상품은 다시 읽는다', async () => {
+      const store = createOperationStore(crypto.randomUUID());
+      const { calls, box, state } = await start(store);
+      state.receive = down;
+      const first = await openList(box);
+      await send(first, calls);
+      await waitFor(() => expect(posts(calls, RECEIVE)).toHaveLength(4));
+      await waitFor(async () =>
+        expect((await store.pending('worker'))[0].status).toBe('uncertain')
+      );
+      await closeBox(first);
+
+      const second = gate();
+      state.lines = [queueLine(2, '블랙')];
+      state.receive = () =>
+        second.wait.then(() => {
+          state.known.add('sku-2');
+
+          return { received: 1, lineIds: [] };
+        });
+      const list = await openList(box);
+      await within(list).findByText('블랙');
+      state.known.add('sku-1');
+      const [{ id }] = await store.pending('worker');
+      await store.finish(id, 'confirmed', { received: 1, lineIds: [] });
+      await send(list, calls);
+      expect(within(box).getByLabelText('화이트 위치')).toHaveValue('');
+      await act(async () => void (await runtime!.runner.recheck([id])));
+
+      await waitFor(() =>
+        expect(within(box).getByLabelText('화이트 위치')).toHaveValue('Z-02-09')
+      );
+      fill(box, '블랙 입고수량', '3');
+      submit(box);
+      expect(await within(box).findByText(BLOCKED)).toBeInTheDocument();
+      expect(items(calls)).toEqual([]);
+
+      await act(async () => second.open());
+      await waitFor(() =>
+        expect(within(box).getByLabelText('블랙 위치')).toHaveValue('Z-02-09')
+      );
+      submit(box);
+      await waitFor(() =>
+        expect(items(calls)).toEqual([
+          [{ skuId: 'sku-2', quantity: 3, locationId: 'loc-z' }],
+        ])
+      );
     });
   });
 

@@ -234,7 +234,12 @@ export function StockListPage({
   } | null>(null);
   const [dialog, setDialog] = useState<StockDialog | null>(null);
   const queue = useLabelQueue('created');
-  const [queueReceipt, setQueueReceipt] = useState<QueueReceipt>();
+  const [queueReceipts, setQueueReceipts] = useState<QueueReceipt[]>([]);
+  const noteReceipt = (next: QueueReceipt) =>
+    setQueueReceipts((now) => [
+      ...now.filter((r) => r.key !== next.key),
+      ...(next.state === 'rejected' ? [] : [next]),
+    ]);
   const [msg, setMsg] = useState('');
   const [batching, setBatching] = useState(false);
   const [io, setIo] = useState<{
@@ -1084,7 +1089,7 @@ export function StockListPage({
           onClose={() => setIo(null)}
           onHistory={(group, sku) => setDialog({ kind: 'history', group, sku })}
           onOpenQueue={() => setDialog({ kind: 'queue' })}
-          queueReceipt={io.mode === 'in' ? queueReceipt : undefined}
+          queueReceipts={io.mode === 'in' ? queueReceipts : undefined}
           prefs={prefs}
         />
       )}
@@ -1123,7 +1128,7 @@ export function StockListPage({
           warehouseId={warehouseId}
           prefs={prefs}
           print={print}
-          onReceipt={setQueueReceipt}
+          onReceipt={noteReceipt}
           onClose={() => setDialog(null)}
         />
       )}

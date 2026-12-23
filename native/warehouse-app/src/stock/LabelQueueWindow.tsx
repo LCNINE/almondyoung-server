@@ -550,6 +550,7 @@ export function LabelQueueWindow({
     const left = receipt.leftSkuIds.length;
     const tell = (state: QueueReceipt['state']) =>
       onReceipt?.({
+        key: receipt.key,
         state,
         warehouseId: receipt.body.warehouseId,
         skuIds: receipt.lines.map((l) => l.skuId),
@@ -661,15 +662,28 @@ export function LabelQueueWindow({
       return 'not-removed';
     }
 
-    const left =
-      items.length === 1 && total === LABEL_MAX_TOTAL
-        ? items[0].line.copies - total
-        : 0;
+    const isPart =
+      items.length === 1 &&
+      total === LABEL_MAX_TOTAL &&
+      items[0].line.copies > total;
+    const list = readLabelQueue(qc, sort, target);
+    const isFresh =
+      list?.status === 'success' &&
+      list.fetchStatus === 'idle' &&
+      !list.isInvalidated;
+    const left = isFresh
+      ? list.data?.lines?.find((l) => l.id === items[0].line.id)?.copies
+      : undefined;
+    const leftText = isFresh
+      ? left
+        ? `. ${count(left)}장은 목록에 남겨 뒀어요`
+        : ''
+      : '. 나머지는 목록에 남겨 뒀어요';
 
     const rest = skipped.size
       ? `. 바코드를 못 그린 ${count(items.length - done.length)}줄은 남겨 뒀어요`
-      : left > 0
-        ? `. ${count(left)}장은 목록에 남겨 뒀어요`
+      : isPart
+        ? leftText
         : '';
 
     say(`바코드 ${count(result.labels)}장을 인쇄했어요${rest}`);
@@ -899,8 +913,9 @@ export function LabelQueueWindow({
           </button>
         </div>
         <div className="wnotes">
-          인쇄하면 인쇄한 줄은 목록에서 지워져요. 다시 뽑으려면 다시 넣어
-          주세요.
+          {inTurns
+            ? `한 번에 ${count(LABEL_MAX_TOTAL)}장까지 인쇄해요. 인쇄한 장수만큼만 줄고 나머지는 목록에 남아요.`
+            : '인쇄하면 인쇄한 줄은 목록에서 지워져요. 다시 뽑으려면 다시 넣어 주세요.'}
         </div>
         {offline && (
           <div className="errline" role="alert">

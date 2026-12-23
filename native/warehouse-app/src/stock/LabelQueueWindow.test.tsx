@@ -2123,6 +2123,7 @@ describe('바코드 인쇄대기 창', () => {
       bodyOf(calls, '/inventory/labels/skus').map(
         (b) => (b as { items: unknown }).items
       );
+    const PARTLY = /인쇄한 장수만큼만 줄고 나머지는 목록에 남아요/;
     const consumed = (calls: Call[]) =>
       bodyOf(calls, '/inventory/label-queue/consume').map(
         (b) => (b as { items: unknown }).items
@@ -2220,6 +2221,8 @@ describe('바코드 인쇄대기 창', () => {
       expect(printButton(box)).toHaveTextContent(
         '선택한 1줄 인쇄 · 620장 중 500장'
       );
+      expect(within(box).getByText(PARTLY)).toBeInTheDocument();
+      expect(within(box).queryByText(/목록에서 지워져요/)).toBeNull();
 
       fireEvent.click(printButton(box));
 
@@ -2245,6 +2248,42 @@ describe('바코드 인쇄대기 창', () => {
 
       await within(box).findByText('바코드 120장을 인쇄했어요');
       expect(consumed(calls)[1]).toEqual([{ id: 'q1', copies: 120 }]);
+    });
+
+    it('나눠 인쇄하는 사이 매수가 늘었으면 다시 읽은 매수를 알린다', async () => {
+      const { box, state } = await openQueue({
+        keepAll: true,
+        lines: [line({ copies: 620 })],
+        print: async () => {
+          state.lines[0].copies += 30;
+        },
+      });
+
+      fireEvent.click(printButton(box));
+
+      expect(
+        await within(box).findByText(
+          '바코드 500장을 인쇄했어요. 150장은 목록에 남겨 뒀어요'
+        )
+      ).toBeInTheDocument();
+    });
+
+    it('나눠 인쇄한 뒤 목록을 다시 못 읽으면 남은 장수를 적지 않는다', async () => {
+      const { box, state } = await openQueue({
+        keepAll: true,
+        lines: [line({ copies: 620 })],
+        print: async () => {
+          state.listFails = true;
+        },
+      });
+
+      fireEvent.click(printButton(box));
+
+      expect(
+        await within(box).findByText(
+          '바코드 500장을 인쇄했어요. 나머지는 목록에 남겨 뒀어요'
+        )
+      ).toBeInTheDocument();
     });
 
     it('500장 넘는 줄을 다른 줄과 함께 고르면 인쇄하지 않고 알린다', async () => {
