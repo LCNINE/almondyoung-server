@@ -20,6 +20,7 @@ import {
 } from '../../../schema/catalog.schema';
 import { wmsTables } from '../../../../inventory/schema/inventory.schema';
 import { HeldStockChangedError } from '../../../../product-matching/product-matching.errors';
+import { VersionDeletedError, VersionReplacedError } from './product-versions.service';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
@@ -292,23 +293,87 @@ describeIfDb('발행과 드래프트 수정의 잠금과 되돌리기 (실 Postg
     });
   });
 
-  it('재고가 움직이지 않은 재계산은 출시 예정을 지우지 않고, 재고가 들어온 재계산만 지운다', async () => {
+  it('반영된 뒤 다른 버전으로 바뀌었으면 다시 보낸 요청이 남의 되돌리기를 뒤집지 않는다', async () => {
     await inRollback(async (tx) => {
-      const { variantId, draftId } = await seed(tx, { live: false });
+      const { liveId, draftId } = await seed(tx, { live: true });
+      const request = { expectedActiveVersionId: liveId, heldStock: [] };
 
-      await versions.publishVersion(draftId, userId, undefined, {
-        heldStock: [
-          {
-            variantId,
-            policy: { availabilityOverride: 'coming_soon', comingSoonDate: '2027-01-10' },
-            expected: { policy: { availabilityOverride: null, comingSoonDate: null } },
-          },
-        ],
-      });
-      await sellable.recalculateAndPublishForVariant(variantId);
-      await sellable.recalculateAndPublishForVariant(variantId, undefined, { stockMoved: true });
+      await versions.publishVersion(draftId, userId, undefined, request);
+      await versions.publishVersion(liveId ?? '', userId);
 
+      await expect(versions.publishVersion(draftId, userId, undefined, request)).rejects.toBeInstanceOf(
+        VersionReplacedError,
+      );
+      expect(await statusOf(tx, liveId ?? '')).toBe('active');
+      expect(await statusOf(tx, draftId)).toBe('inactive');
+    });
+  });
+
+  it.each([
+    [
+      '상품',
+      (tx: Tx, ids: { masterId: string; draftId: string }) =>
+        tx.update(productMasters).set({ deletedAt: new Date() }).where(eq(productMasters.id, ids.masterId)),
+    ],
+    [
+      '버전',
+      (tx: Tx, ids: { masterId: string; draftId: string }) =>
+        tx
+          .update(productMasterVersions)
+          .set({ deletedAt: new Date() })
+          .where(eq(productMasterVersions.id, ids.draftId)),
+    ],
+  ])('지워진 %s 에 같은 요청이 다시 오면 성공으로 답하지 않는다', async (_name, remove) => {
+    await inRollback(async (tx) => {
+      const ids = await seed(tx, { live: false });
+
+      await versions.publishVersion(ids.draftId, userId, undefined, { heldStock: [] });
+      await remove(tx, ids);
+
+      await expect(versions.publishVersion(ids.draftId, userId, undefined, { heldStock: [] })).rejects.toBeInstanceOf(
+        VersionDeletedError,
+      );
+    });
+  });
+
+  it('출시 예정은 파는 창고에 첫 재고가 들어왔을 때만 지워진다', async () => {
+    await inRollback(async (tx) => {
+      const ids = await seed(tx, { live: true });
+      const { variantId, skuId } = await seedDraftOnlyStock(tx, ids);
+      const seedLocation = async (isSellable: boolean) => {
+        const [warehouse] = await tx
+          .insert(wmsTables.warehouses)
+          .values({ name: randomUUID(), type: isSellable ? 'domestic' : 'overseas', isSellable })
+          .returning();
+        const [location] = await tx
+          .insert(wmsTables.locations)
+          .values({ warehouseId: warehouse.id, code: `Z-${randomUUID().slice(0, 8)}`, locationType: 'zone' })
+          .returning();
+
+        return { warehouseId: warehouse.id, locationId: location.id };
+      };
+      const receive = async (place: { warehouseId: string; locationId: string }, qty: number) => {
+        await tx.insert(wmsTables.stockLedgers).values({ ...place, skuId, stockState: 'ON_HAND', qty });
+        await sellable.recalculateAndPublishForSku(skuId, undefined, {
+          onHandChanges: [{ skuId, warehouseId: place.warehouseId, delta: qty }],
+        });
+      };
+
+      await tx
+        .update(wmsTables.salesVariantPolicies)
+        .set({ availabilityOverride: 'coming_soon', comingSoonDate: '2027-01-10' })
+        .where(eq(wmsTables.salesVariantPolicies.variantId, variantId));
+
+      await receive(await seedLocation(false), 5);
       expect(await policyOf(tx, variantId)).toMatchObject({ availabilityOverride: 'coming_soon' });
+
+      const home = await seedLocation(true);
+      await tx.insert(wmsTables.stockLedgers).values({ ...home, skuId, stockState: 'ON_HAND', qty: 0 });
+      await sellable.recalculateAndPublishForSku(skuId);
+      expect(await policyOf(tx, variantId)).toMatchObject({ availabilityOverride: 'coming_soon' });
+
+      await receive(await seedLocation(true), 3);
+      expect(await policyOf(tx, variantId)).toMatchObject({ availabilityOverride: null, comingSoonDate: null });
     });
   });
 

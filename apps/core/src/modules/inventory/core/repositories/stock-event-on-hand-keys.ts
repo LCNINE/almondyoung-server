@@ -36,8 +36,3 @@ export function onHandChangesOf(event: OnHandSides & { quantity: number }): (Sto
       event.fromState === 'ON_HAND' && event.fromWarehouseId === key.warehouseId ? -event.quantity : event.quantity,
   }));
 }
-
-/** 그 이벤트로 어느 창고의 ON_HAND 합이 늘었는지 — 입고·반품 입고·조정 증가·다른 창고에서 옮겨 옴·차감의 역분개 */
-export function addsOnHand(event: OnHandSides & { quantity: number }): boolean {
-  return onHandChangesOf(event).some((change) => change.delta > 0);
-}
