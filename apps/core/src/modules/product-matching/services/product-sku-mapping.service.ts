@@ -105,6 +105,8 @@ export class ProductSkuMappingService {
           updatedAt: now,
         },
       });
+
+    return variantPolicyValues;
   }
 
   private toProjectionView(projection: ProductSellableQuantityResult | undefined | null) {
@@ -430,7 +432,6 @@ export class ProductSkuMappingService {
     }
   }
 
-  // 공개와 같은 상품 잠금을 잡은 뒤에 불러야 동시에 공개되는 버전까지 막는다.
   private async assertNotLive(trx: DbTx, variantIds: string[]): Promise<void> {
     if (variantIds.length === 0) {
       return;
@@ -547,19 +548,7 @@ export class ProductSkuMappingService {
           .where(eq(wmsTables.productMatchings.variantId, variantId));
       }
 
-      if (!existing && options.keepUnlinked) {
-        await trx.insert(wmsTables.productMatchings).values({
-          variantId,
-          masterId: dto.masterId ?? null,
-          status: 'pending',
-          strategy: null,
-          isResolved: false,
-          preStockSellable: dto.policy?.preStockSellable ?? true,
-          alwaysSellableZeroStock: dto.policy?.alwaysSellableZeroStock ?? false,
-        });
-      }
-
-      await this.upsertSalesVariantPolicy(
+      const flags = await this.upsertSalesVariantPolicy(
         trx,
         variantId,
         dto.policy,
@@ -569,6 +558,18 @@ export class ProductSkuMappingService {
         },
         now,
       );
+
+      if (!existing && options.keepUnlinked) {
+        await trx.insert(wmsTables.productMatchings).values({
+          variantId,
+          masterId: dto.masterId ?? null,
+          status: 'pending',
+          strategy: null,
+          isResolved: false,
+          preStockSellable: flags.preStockSellable,
+          alwaysSellableZeroStock: flags.alwaysSellableZeroStock,
+        });
+      }
 
       return { wakesBacklog: false };
     }

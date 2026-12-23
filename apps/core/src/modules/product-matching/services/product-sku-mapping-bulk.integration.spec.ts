@@ -522,4 +522,23 @@ describeIfDb('ProductSkuMappingService.upsertMany (DB integration)', () => {
       expect(response.data).toMatchObject([{ stockPolicy: { preStockSellable: false } }]);
     });
   });
+
+  it('keeps the stored sale flags of an unlinked variant when they are omitted', async () => {
+    await inRollback(async (tx) => {
+      const { variantIds, items } = await seed(tx, 1, 'draft');
+      await service.upsertMany({
+        items: [{ ...items[0], links: [], policy: { preStockSellable: false, alwaysSellableZeroStock: true } }],
+      });
+      await service.upsertMany({
+        items: [{ ...items[0], links: [], keepUnlinked: true, policy: { discontinuing: true } }],
+      });
+
+      expect(
+        await tx
+          .select()
+          .from(wmsTables.productMatchings)
+          .where(inArray(wmsTables.productMatchings.variantId, variantIds)),
+      ).toMatchObject([{ status: 'pending', preStockSellable: false, alwaysSellableZeroStock: true }]);
+    });
+  });
 });

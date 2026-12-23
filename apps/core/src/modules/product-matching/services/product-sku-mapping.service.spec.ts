@@ -1051,7 +1051,15 @@ describe('ProductSkuMappingService', () => {
 describe('ProductSkuMappingService.upsertMany', () => {
   const variantId = '11111111-1111-4111-8111-111111111111';
 
-  function setup({ live = false, matching = null }: { live?: boolean; matching?: { id: string } | null } = {}) {
+  function setup({
+    live = false,
+    matching = null,
+    policy = null,
+  }: {
+    live?: boolean;
+    matching?: { id: string } | null;
+    policy?: { preStockSellable: boolean; alwaysSellableZeroStock: boolean } | null;
+  } = {}) {
     const steps: string[] = [];
     const inserts: Array<{ table: unknown; values: unknown }> = [];
     const rows = new Map<unknown, unknown[]>([
@@ -1067,7 +1075,7 @@ describe('ProductSkuMappingService.upsertMany', () => {
       query: {
         productMatchings: { findFirst: jest.fn(async () => matching) },
         productVariantSkuLinks: { findMany: jest.fn(async () => []) },
-        salesVariantPolicies: { findFirst: jest.fn(async () => null) },
+        salesVariantPolicies: { findFirst: jest.fn(async () => policy) },
       },
       select: jest.fn(() => {
         let selected: unknown;
@@ -1159,6 +1167,21 @@ describe('ProductSkuMappingService.upsertMany', () => {
     });
     expect(inserts.find((entry) => entry.table === wmsTables.salesVariantPolicies)?.values).toMatchObject({
       preStockSellable: false,
+    });
+  });
+
+  it('takes omitted sale flags of a kept unlinked variant from its sales policy', async () => {
+    const flags = { preStockSellable: false, alwaysSellableZeroStock: true };
+    const { service, inserts } = setup({ policy: flags });
+
+    await service.upsertMany({
+      items: [{ variantId, links: [], keepUnlinked: true, policy: { discontinuing: true } }],
+    });
+
+    expect(inserts.find((entry) => entry.table === wmsTables.productMatchings)?.values).toMatchObject(flags);
+    expect(inserts.find((entry) => entry.table === wmsTables.salesVariantPolicies)?.values).toMatchObject({
+      ...flags,
+      discontinuing: true,
     });
   });
 
