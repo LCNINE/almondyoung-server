@@ -56,12 +56,39 @@ export type HeldPolicy = {
   refused: Pick<EditorRow, 'saleMode' | 'date'> | null;
 };
 
-function pick<T>(base: T, mine: T, now: T): T {
-  return now === base ? mine : now;
-}
+type FullPolicy = Required<StockPolicyDto>;
 
-function releaseOf(policy: StockPolicyDto): string | null {
-  return readSaleMode(policy) === 'comingSoon' ? readSaleDate(policy) : null;
+const HELD_UNITS: ((policy: FullPolicy) => Partial<StockPolicyDto>)[] = [
+  ({
+    availabilityOverride,
+    comingSoonDate,
+    preStockSellable,
+    alwaysSellableZeroStock,
+  }) => ({
+    availabilityOverride,
+    comingSoonDate,
+    preStockSellable,
+    alwaysSellableZeroStock,
+  }),
+  ({ restockDate, restockApproximate }) => ({
+    restockDate,
+    restockApproximate,
+  }),
+  ({ discontinuing }) => ({ discontinuing }),
+];
+
+function normalize(policy: StockPolicyDto): FullPolicy {
+  const isComingSoon = readSaleMode(policy) === 'comingSoon';
+
+  return {
+    preStockSellable: policy.preStockSellable,
+    alwaysSellableZeroStock: policy.alwaysSellableZeroStock,
+    availabilityOverride: policy.availabilityOverride ?? null,
+    comingSoonDate: isComingSoon ? (policy.comingSoonDate ?? null) : null,
+    restockDate: policy.restockDate ?? null,
+    restockApproximate: policy.restockApproximate ?? false,
+    discontinuing: policy.discontinuing ?? false,
+  };
 }
 
 export function mergeHeldPolicy(
@@ -69,42 +96,34 @@ export function mergeHeldPolicy(
   base: StockPolicyDto,
   now: StockPolicyDto
 ): HeldPolicy {
-  const isRelease = row.saleMode === 'comingSoon';
-  const dateOf = (policy: StockPolicyDto) =>
-    isRelease ? releaseOf(policy) : (policy.restockDate ?? null);
-  const saleMode = pick(readSaleMode(base), row.saleMode, readSaleMode(now));
-  const mine = pick(dateOf(base), row.date, dateOf(now));
-  const restockDate = isRelease ? (now.restockDate ?? null) : mine;
-  const release = isRelease ? mine : releaseOf(now);
-  const comingSoonDate = saleMode === 'comingSoon' ? release : null;
-  const discontinuing = pick(
-    base.discontinuing ?? false,
-    row.discontinuing,
-    now.discontinuing ?? false
-  );
-  const isModeNew = saleMode !== readSaleMode(now);
-  const isRefused =
-    (row.saleMode !== readSaleMode(base) && row.saleMode !== saleMode) ||
-    (row.date !== dateOf(base) &&
-      row.date !== (isRelease ? comingSoonDate : restockDate));
+  const [was, mine, theirs] = [
+    base,
+    { ...base, ...toMatchingPolicy(row, base) },
+    now,
+  ].map(normalize);
+  let patch: Partial<StockPolicyDto> = {};
+  let isRefused = false;
+
+  for (const unit of HELD_UNITS) {
+    const [old, edited, current] = [was, mine, theirs].map((policy) =>
+      JSON.stringify(unit(policy))
+    );
+
+    if (edited !== old && current === old) {
+      patch = { ...patch, ...unit(mine) };
+    } else if (edited !== old && edited !== current) {
+      isRefused = true;
+    }
+  }
+
+  const merged = { ...theirs, ...patch };
 
   return {
-    patch: {
-      ...(isModeNew && toSellableFlags(saleMode, now)),
-      ...((isModeNew || comingSoonDate !== releaseOf(now)) && {
-        availabilityOverride: toAvailabilityOverride(saleMode),
-        comingSoonDate,
-      }),
-      ...(restockDate !== (now.restockDate ?? null) && {
-        restockDate,
-        restockApproximate: false,
-      }),
-      ...(discontinuing !== (now.discontinuing ?? false) && { discontinuing }),
-    },
+    patch,
     current: {
-      saleMode,
-      date: saleMode === 'comingSoon' ? comingSoonDate : restockDate,
-      discontinuing,
+      saleMode: readSaleMode(merged),
+      date: readSaleDate(merged),
+      discontinuing: merged.discontinuing,
     },
     refused: isRefused ? { saleMode: row.saleMode, date: row.date } : null,
   };

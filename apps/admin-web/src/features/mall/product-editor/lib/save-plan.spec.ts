@@ -425,7 +425,12 @@ describe('compareHeld', () => {
       RELEASE,
       release('2027-02-01'),
       RELEASE,
-      { availabilityOverride: 'coming_soon', comingSoonDate: '2027-02-01' },
+      {
+        availabilityOverride: 'coming_soon',
+        comingSoonDate: '2027-02-01',
+        preStockSellable: true,
+        alwaysSellableZeroStock: false,
+      },
       null,
     ],
     [
@@ -451,6 +456,22 @@ describe('compareHeld', () => {
       POLICY,
       {},
       release('2027-02-01'),
+    ],
+    [
+      '출시 예정을 푸는 동안 출시일이 바뀌었다',
+      RELEASE,
+      { saleMode: 'backorder', date: null },
+      { ...RELEASE, comingSoonDate: '2027-03-01' },
+      {},
+      { saleMode: 'backorder', date: null },
+    ],
+    [
+      '재입고 예정일을 고치는 동안 대략 표시가 바뀌었다',
+      RESTOCK,
+      restock('2027-02-01'),
+      { ...RESTOCK, restockApproximate: true },
+      {},
+      restock('2027-02-01'),
     ],
     [
       '단종 예정을 고치지 않았다',

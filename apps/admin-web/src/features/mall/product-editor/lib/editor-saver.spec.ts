@@ -34,6 +34,7 @@ import {
 } from './editor-saver';
 import { inheritMatchings } from './load-editor';
 import { createSaveQueue } from './save-queue';
+import { writeServerPolicy } from './server-policy.fixture';
 import { toLinks } from './save-plan';
 import type {
   EditorForm,
@@ -57,21 +58,6 @@ const DEFAULT_POLICY: StockPolicyDto = {
   restockApproximate: false,
   discontinuing: false,
 };
-
-function writePolicy(
-  before: StockPolicyDto,
-  { comingSoonDate, ...change }: Partial<StockPolicyDto>
-): StockPolicyDto {
-  const isComingSoon = change.availabilityOverride === 'coming_soon';
-
-  return {
-    ...before,
-    ...change,
-    ...('availabilityOverride' in change && {
-      comingSoonDate: isComingSoon ? (comingSoonDate ?? null) : null,
-    }),
-  };
-}
 
 type ServerVariant = { id: string; valueIds: string[]; active: boolean };
 type ServerMatching = {
@@ -388,15 +374,10 @@ function createServer(names: string[] = ['레드', '블루']) {
 
       items.forEach((item) => {
         const before = readMatching(item.variantId).stockPolicy;
-        const policy = writePolicy(
+        const policy = writeServerPolicy(
+          before,
+          item.policy,
           item.links.length > 0
-            ? {
-                ...before,
-                preStockSellable: true,
-                alwaysSellableZeroStock: false,
-              }
-            : before,
-          item.policy
         );
 
         if (
@@ -430,7 +411,10 @@ function createServer(names: string[] = ['레드', '블루']) {
     savePolicy: jest.fn(async (variantId, change) => {
       calls.push('policy');
       sent.policies.push([variantId, structuredClone(change)]);
-      const policy = writePolicy(readMatching(variantId).stockPolicy, change);
+      const policy = writeServerPolicy(
+        readMatching(variantId).stockPolicy,
+        change
+      );
       const matching = matchings.get(variantId);
 
       if (matching) {

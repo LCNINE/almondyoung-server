@@ -284,14 +284,15 @@ export function useApply({
       return;
     }
 
-    if (refused.length > 0) {
-      setStep({
-        name: 'refused',
-        options: refused.map(({ row, current }) => ({
-          label: row.label || '이 상품',
-          changes: compareStockFields(current, row),
-        })),
-      });
+    const options = refused
+      .map(({ row, current }) => ({
+        label: row.label || '이 상품',
+        changes: compareStockFields(current, row),
+      }))
+      .filter(({ changes }) => changes.length > 0);
+
+    if (options.length > 0) {
+      setStep({ name: 'refused', options });
 
       return;
     }

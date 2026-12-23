@@ -13,6 +13,7 @@ import { StrictMode } from 'react';
 import { products } from '@/lib/api/domains';
 import { matchingClient } from '@/lib/api/domains/matching/matching.client';
 import { guardedNavigate, navigateTo } from '@/lib/navigation-guard';
+import { writeServerPolicy } from '../lib/server-policy.fixture';
 import type {
   BulkUpsertMatchingItemDto,
   VariantMatchingBatchItemDto,
@@ -203,14 +204,16 @@ function readStored(variantId: string): VariantMatchingBatchItemDto {
   };
 }
 
-function store({
-  variantId,
-  links,
-  policy,
-  keepUnlinked,
-}: BulkUpsertMatchingItemDto) {
+function store(
+  { variantId, links, policy, keepUnlinked }: BulkUpsertMatchingItemDto,
+  isPolicyWrite = false
+) {
   const before = readStored(variantId);
-  const stockPolicy = { ...before.stockPolicy, ...policy };
+  const stockPolicy = writeServerPolicy(
+    before.stockPolicy,
+    policy,
+    links.length > 0 && !isPolicyWrite
+  );
   const hasRow = before.matching || links.length > 0 || keepUnlinked;
   const item: VariantMatchingBatchItemDto = {
     ...before,
@@ -322,7 +325,7 @@ beforeEach(() => {
   mockPublish.mockImplementation(async ({ versionId }) => sell(versionId));
   mockSaveMatchings.mockImplementation(
     async ({ items }: { items: BulkUpsertMatchingItemDto[] }) => ({
-      data: items.map(store),
+      data: items.map((item) => store(item)),
     })
   );
   mockSavePolicy.mockImplementation(
@@ -333,11 +336,14 @@ beforeEach(() => {
       variantId: string;
       data: BulkUpsertMatchingItemDto['policy'];
     }) =>
-      store({
-        variantId,
-        links: readStored(variantId).matching?.links ?? [],
-        policy: data,
-      })
+      store(
+        {
+          variantId,
+          links: readStored(variantId).matching?.links ?? [],
+          policy: data,
+        },
+        true
+      )
   );
 });
 
@@ -796,6 +802,31 @@ describe('쇼핑몰에 반영', () => {
     fireEvent.click(
       within(dialog).getByRole('button', { name: '최신 내용 보기' })
     );
+    expect(reopen).toHaveBeenCalledWith(null);
+  });
+
+  it('그대로 둔 값이 화면에서 내 값과 같아 보이면 알리지 않고 마친다', async () => {
+    mount();
+    editSaleMode();
+    await openApply();
+    const button = await screen.findByRole('button', { name: '반영하기' });
+    store(
+      {
+        variantId: 'var-1',
+        links: [],
+        policy: {
+          availabilityOverride: 'manual_out_of_stock',
+          preStockSellable: true,
+        },
+      },
+      true
+    );
+    await act(async () => {
+      fireEvent.click(button);
+    });
+
+    expect(screen.queryByRole('list', { name: '적용하지 못한 값' })).toBeNull();
+    expect(mockSavePolicy).not.toHaveBeenCalled();
     expect(reopen).toHaveBeenCalledWith(null);
   });
 
