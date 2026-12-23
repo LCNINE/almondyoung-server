@@ -6,7 +6,8 @@ import type {
 } from '@/lib/services/products/products-detail.types';
 import type {
   BulkUpsertMatchingItemDto,
-  CreateSkuInputDto,
+  CreatedStockDto,
+  NewStockItemDto,
   VariantMatchingBatchItemDto,
   VariantMatchingBatchResponseDto,
 } from '@/lib/types/dto/matching';
@@ -15,7 +16,7 @@ import type {
   ReplacePricingRulesDto,
 } from '@/lib/types/dto/products';
 import { parseServerError } from '@/lib/api/server-error';
-import { isSameName, pickSku, type NamedSku } from '../model/match-sku';
+import { isSameName } from '../model/match-sku';
 import { readTakenNames, type TakenName } from '../model/new-sku';
 import { isUnlinked, recoverRows, type Recoveries } from '../model/stock-links';
 import { explainSkuError } from './find-skus';
@@ -60,7 +61,6 @@ const MATCHING_PASSES = 2;
 export type EditorSaveApi = {
   createDraft(): Promise<void>;
   adoptDraft(): Promise<boolean>;
-  createSku(sku: CreateSkuInputDto): Promise<NamedSku>;
   readVersion(): Promise<MasterVersionDetailDto>;
   readRules(): Promise<PricingRulesResponseDto>;
   updateVersion(dto: UpdateMasterVersionDto): Promise<MasterVersionDetailDto>;
@@ -69,13 +69,16 @@ export type EditorSaveApi = {
   ): Promise<BulkUpdateProductVariantResultDto>;
   replaceRules(dto: ReplacePricingRulesDto): Promise<PricingRulesResponseDto>;
   saveMatchings(
-    items: BulkUpsertMatchingItemDto[]
+    items: BulkUpsertMatchingItemDto[],
+    newStocks?: NewStockItemDto[]
   ): Promise<VariantMatchingBatchResponseDto>;
   readMatchings(variantIds: string[]): Promise<VariantMatchingBatchItemDto[]>;
   findTakenNames(names: string[]): Promise<TakenName[]>;
 };
 
 export type SkuFailure = { name: string; reason: string };
+
+type HeldRequest = NewStockItemDto & { rowKey: string };
 
 export type NewSkuResult =
   | { status: 'created'; count: number }
@@ -123,7 +126,9 @@ export function readRefusal(error: unknown): string | null {
     status >= 400 &&
     status < 500 &&
     status !== 408 &&
-    (!conflict || code?.startsWith('SKU_NAME_'));
+    (!conflict ||
+      code === 'SKU_CREATION_BUSY' ||
+      code?.startsWith('SKU_NAME_'));
 
   return rejected ? message : null;
 }
@@ -406,86 +411,94 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
       masterId,
       requests.filter(({ rowKey }) => !liveRows.has(rowKey))
     );
-    const isChanged = liveRequests.some(({ rowKey }) => {
+    const held = liveRequests.flatMap(({ rowKey, sku }): HeldRequest[] => {
       const row = liveRows.get(rowKey);
 
-      return !row || !isUnlinked(row);
+      return row?.variantId && isUnlinked(row)
+        ? [{ rowKey, variantId: row.variantId, newSku: sku }]
+        : [];
     });
 
-    if (!items || isChanged) {
+    if (!items || held.length !== liveRequests.length) {
       return { status: 'changed' };
     }
 
-    if (items.length > 0) {
-      const result = await createLinkedSkus(items);
-
-      if (result.status !== 'created') {
-        return result;
-      }
-    }
-
-    return createHeldSkus(liveRequests, items.length);
+    return createTogether(items, held);
   }
 
-  async function createHeldSkus(
-    requests: NewSkuRequest[],
-    linkedCount: number
-  ): Promise<NewSkuResult> {
-    const failures: SkuFailure[] = [];
-    let isCutOff = false;
+  function holdCreated(held: HeldRequest[], created: CreatedStockDto[]) {
+    const skuByRowKey = new Map(
+      held.flatMap(({ rowKey, variantId }) => {
+        const stock = created.find((entry) => entry.variantId === variantId);
 
-    for (const { rowKey, sku } of requests) {
-      if (isCutOff) {
-        failures.push({ name: sku.name, reason: '아직 만들지 않았어요.' });
-        continue;
-      }
+        return stock ? [[rowKey, stock] as const] : [];
+      })
+    );
 
-      try {
-        const created = pickSku(await api.createSku(sku));
+    updateForm((form) => ({
+      ...form,
+      rows: form.rows.map((row) => {
+        const stock = skuByRowKey.get(row.key);
 
-        updateForm((form) => ({
-          ...form,
-          rows: form.rows.map((row) =>
-            row.key === rowKey && isUnlinked(row)
-              ? { ...row, sku: created }
-              : row
-          ),
-        }));
-      } catch (error) {
-        const taken = readTakenNames(error);
-
-        if (taken.length > 0 && requests.length === 1 && linkedCount === 0) {
-          return { status: 'taken', taken };
-        }
-
-        const reason = readRefusal(error);
-        isCutOff = reason === null;
-        failures.push({
-          name: sku.name,
-          reason: reason ?? '만들어졌는지 확인하지 못했어요.',
-        });
-      }
-    }
-
-    const count = linkedCount + requests.length - failures.length;
-
-    return failures.length > 0
-      ? { status: 'partial', count, failures }
-      : { status: 'created', count };
+        return stock && isUnlinked(row)
+          ? {
+              ...row,
+              sku: {
+                id: stock.skuId,
+                name: stock.skuName,
+                code: stock.skuCode,
+              },
+            }
+          : row;
+      }),
+    }));
   }
 
-  async function createLinkedSkus(
-    items: BulkUpsertMatchingItemDto[]
+  async function findHeldAfterCut(held: HeldRequest[]): Promise<NewSkuResult> {
+    try {
+      const taken = await api.findTakenNames(
+        held.map(({ newSku }) => newSku.name)
+      );
+
+      return taken.length > 0
+        ? { status: 'taken', taken }
+        : { status: 'notCreated' };
+    } catch {
+      return { status: 'unread' };
+    }
+  }
+
+  async function createTogether(
+    items: BulkUpsertMatchingItemDto[],
+    held: HeldRequest[]
   ): Promise<NewSkuResult> {
     const variantIds = items.map((item) => item.variantId);
     const before = saved.skuCreations;
     saved = submitSkuCreation(saved, variantIds);
 
     try {
-      const { data } = await api.saveMatchings(items);
+      const { data, createdStocks } = await api.saveMatchings(
+        items,
+        held.length > 0
+          ? held.map(({ variantId, newSku }) => ({ variantId, newSku }))
+          : undefined
+      );
       acceptFound(data, acceptMatchings);
 
-      return { status: 'created', count: items.length };
+      if (held.length > 0 && !createdStocks) {
+        return {
+          status: 'partial',
+          count: items.length,
+          failures: held.map(({ newSku }) => ({
+            name: newSku.name,
+            reason: '아직 만들지 않았어요.',
+          })),
+        };
+      }
+
+      holdCreated(held, createdStocks ?? []);
+
+      return { status: 'created', count: items.length + held.length };
     } catch (error) {
       if (isLiveRefusal(error)) {
         isAppliedElsewhere = true;
@@ -507,6 +520,10 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
         return { status: 'refused', reason };
       }
 
+      if (items.length === 0) {
+        return findHeldAfterCut(held);
+      }
+
       try {
         const found = await readCreatedSkus(variantIds);
 
@@ -516,6 +533,12 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
 
         if (!hasLinks(found)) {
           return { status: 'notCreated' };
+        }
+
+        if (held.length > 0) {
+          const result = await findHeldAfterCut(held);
+
+          return result.status === 'notCreated' ? { status: 'unread' } : result;
         }
 
         const isMine = items.every(({ variantId, links: [link] }) => {

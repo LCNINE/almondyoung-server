@@ -178,4 +178,120 @@ describe('판매 중 상품', () => {
     expect(clone.matching?.links?.[0].skuId).toBe('sku-var-1');
     expect(clone.stockPolicy).toEqual(loaded.matchings?.[0].stockPolicy);
   });
+
+  describe('복제 옵션이 반영할 때 물려받을 판매 방식', () => {
+    const SOLD_OUT = {
+      ...DEFAULT_POLICY,
+      availabilityOverride: 'manual_out_of_stock' as const,
+      comingSoonDate: null,
+      restockDate: '2099-01-01',
+      restockApproximate: false,
+      discontinuing: false,
+    };
+    const BACKORDER = {
+      ...SOLD_OUT,
+      availabilityOverride: null,
+      restockDate: null,
+    };
+    const STOCK_BOUND = { ...BACKORDER, preStockSellable: false };
+    const [first, second] = active.variants;
+    const [liveMatching] = loaded.matchings ?? [];
+
+    type Served = Partial<NonNullable<typeof loaded.matchings>[number]>;
+
+    async function loadClone(clone: Served, live: Served) {
+      mockLive(
+        versionFixture({
+          id: 'ver-2',
+          variants: [{ ...first, id: 'clone-1' }, second],
+        })
+      );
+      getMatchings.mockImplementation(async (ids) => ({
+        data: ids.map((variantId) => ({
+          variantId,
+          exists: true,
+          matching: null,
+          stockPolicy: BACKORDER,
+          projection: null,
+          ...(variantId === 'clone-1' ? clone : {}),
+          ...(variantId === first.id ? live : {}),
+        })),
+      }));
+
+      const result = await loadEditor('m-1', 'ver-2');
+
+      return result?.matchings?.[0];
+    }
+
+    it('직접 저장한 기본 판매 방식은 판매 중 옵션의 품절 표시로 덮지 않는다', async () => {
+      const clone = await loadClone(
+        { hasPolicy: true, stockPolicy: BACKORDER },
+        { hasPolicy: true, stockPolicy: SOLD_OUT }
+      );
+
+      expect(clone?.stockPolicy).toEqual(BACKORDER);
+    });
+
+    it('판매 정책을 저장한 적이 없으면 판매 중 옵션의 것을 물려받는다', async () => {
+      const clone = await loadClone(
+        { hasPolicy: false, stockPolicy: BACKORDER },
+        { hasPolicy: true, stockPolicy: SOLD_OUT }
+      );
+
+      expect(clone?.stockPolicy).toEqual(SOLD_OUT);
+    });
+
+    it('판매 중 옵션에도 판매 정책이 없으면 그대로 둔다', async () => {
+      const clone = await loadClone(
+        { hasPolicy: false, stockPolicy: BACKORDER },
+        { hasPolicy: false, stockPolicy: STOCK_BOUND }
+      );
+
+      expect(clone?.stockPolicy).toEqual(BACKORDER);
+    });
+
+    it('연결이 이미 있어도 판매 정책은 따로 물려받고, 재고 없이 파는 값은 자기 연결의 것을 쓴다', async () => {
+      const clone = await loadClone(
+        {
+          hasPolicy: false,
+          matching: liveMatching.matching,
+          stockPolicy: STOCK_BOUND,
+        },
+        { hasPolicy: true, stockPolicy: SOLD_OUT }
+      );
+
+      expect(clone?.stockPolicy).toEqual({
+        ...SOLD_OUT,
+        preStockSellable: false,
+      });
+    });
+
+    it('연결을 물려받으면 재고 없이 파는 값은 그 연결의 것이고 나머지는 직접 저장한 값이다', async () => {
+      const clone = await loadClone(
+        { hasPolicy: true, stockPolicy: BACKORDER },
+        {
+          hasPolicy: true,
+          matching: liveMatching.matching,
+          stockPolicy: { ...SOLD_OUT, preStockSellable: false },
+        }
+      );
+
+      expect(clone?.matching?.variantId).toBe('clone-1');
+      expect(clone?.stockPolicy).toEqual(STOCK_BOUND);
+    });
+
+    it('서버가 행이 있는지 알려 주지 않으면 지금처럼 기본값일 때만 물려받는다', async () => {
+      const inherited = await loadClone(
+        { stockPolicy: BACKORDER },
+        { stockPolicy: SOLD_OUT }
+      );
+      const kept = await loadClone(
+        { stockPolicy: STOCK_BOUND },
+        { stockPolicy: SOLD_OUT }
+      );
+
+      expect(inherited?.stockPolicy).toEqual(SOLD_OUT);
+      expect(kept?.stockPolicy).toEqual(STOCK_BOUND);
+    });
+  });
 });

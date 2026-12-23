@@ -27,15 +27,12 @@ function writeComingSoonDate(
 
 export function writeServerPolicy(
   before: StockPolicyDto,
-  change: Partial<StockPolicyDto>,
-  hasLinks = false
+  change: Partial<StockPolicyDto>
 ): StockPolicyDto {
   return {
-    preStockSellable:
-      change.preStockSellable ?? (hasLinks || before.preStockSellable),
+    preStockSellable: change.preStockSellable ?? before.preStockSellable,
     alwaysSellableZeroStock:
-      change.alwaysSellableZeroStock ??
-      (!hasLinks && before.alwaysSellableZeroStock),
+      change.alwaysSellableZeroStock ?? before.alwaysSellableZeroStock,
     availabilityOverride: keep(
       change.availabilityOverride,
       before.availabilityOverride ?? null

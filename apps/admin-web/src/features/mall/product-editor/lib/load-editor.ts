@@ -56,6 +56,30 @@ function toCombination(
     .join('.');
 }
 
+type LoadedMatching = NonNullable<LoadedVersion['matchings']>[number];
+
+function inheritPolicy(
+  item: LoadedMatching,
+  twin: LoadedMatching
+): StockPolicyDto {
+  if (item.hasPolicy === undefined || twin.hasPolicy === undefined) {
+    return !item.matching && isDefaultPolicy(item.stockPolicy)
+      ? twin.stockPolicy
+      : item.stockPolicy;
+  }
+
+  const marks =
+    item.hasPolicy || !twin.hasPolicy ? item.stockPolicy : twin.stockPolicy;
+  const flags = !item.matching && twin.matching ? twin.stockPolicy : marks;
+  const own = item.matching ? item.stockPolicy : flags;
+
+  return {
+    ...marks,
+    preStockSellable: own.preStockSellable,
+    alwaysSellableZeroStock: own.alwaysSellableZeroStock,
+  };
+}
+
 export function inheritMatchings(
   draft: LoadedVersion,
   live: LoadedVersion
@@ -77,19 +101,16 @@ export function inheritMatchings(
     draft.matchings?.map((item) => {
       const twin = liveByDraftId.get(item.variantId);
 
-      if (item.matching || !twin || twin.variantId === item.variantId) {
+      if (!twin || twin.variantId === item.variantId) {
         return item;
       }
 
       return {
         ...item,
-        matching: twin.matching && {
-          ...twin.matching,
-          variantId: item.variantId,
-        },
-        stockPolicy: isDefaultPolicy(item.stockPolicy)
-          ? twin.stockPolicy
-          : item.stockPolicy,
+        matching:
+          item.matching ??
+          (twin.matching && { ...twin.matching, variantId: item.variantId }),
+        stockPolicy: inheritPolicy(item, twin),
       };
     }) ?? null
   );

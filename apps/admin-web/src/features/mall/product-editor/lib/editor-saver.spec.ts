@@ -1,5 +1,6 @@
 import type {
   BulkUpsertMatchingItemDto,
+  NewStockItemDto,
   HeldStockChangeDto,
   StockPolicyDto,
   VariantMatchingBatchItemDto,
@@ -151,9 +152,11 @@ function createServer(names: string[] = ['레드', '블루']) {
   let draftCount = 0;
   const calls: string[] = [];
   const created: string[] = [];
+  let supportsNewStocks = true;
   const sent = {
     version: new Array<UpdateMasterVersionDto>(),
     matchings: new Array<BulkUpsertMatchingItemDto[]>(),
+    newStocks: new Array<NewStockItemDto[]>(),
     rules: new Array<ReplacePricingRulesDto>(),
     held: new Array<HeldStockChangeDto[]>(),
   };
@@ -347,9 +350,13 @@ function createServer(names: string[] = ['레드', '블루']) {
 
       return structuredClone(rules);
     }),
-    saveMatchings: jest.fn(async (items) => {
+    saveMatchings: jest.fn(async (items, newStocks) => {
       calls.push('matching');
       sent.matchings.push(structuredClone(items));
+
+      if (newStocks) {
+        sent.newStocks.push(structuredClone(newStocks));
+      }
 
       const activeIds = new Set(active.map((variant) => variant.id));
 
@@ -372,11 +379,7 @@ function createServer(names: string[] = ['레드', '블루']) {
 
       items.forEach((item) => {
         const before = readMatching(item.variantId).stockPolicy;
-        const policy = writeServerPolicy(
-          before,
-          item.policy,
-          item.links.length > 0
-        );
+        const policy = writeServerPolicy(before, item.policy);
 
         if (
           item.links.length === 0 &&
@@ -404,7 +407,25 @@ function createServer(names: string[] = ['레드', '블루']) {
         });
       });
 
-      return { data: items.map((item) => readMatching(item.variantId)) };
+      const data = items.map((item) => readMatching(item.variantId));
+
+      if (!newStocks || !supportsNewStocks) {
+        return { data };
+      }
+
+      return {
+        data,
+        createdStocks: newStocks.map(({ variantId, newSku }) => {
+          created.push(newSku.name);
+
+          return {
+            variantId,
+            skuId: id('sku'),
+            skuName: newSku.name,
+            skuCode: `P${created.length}`,
+          };
+        }),
+      };
     }),
     createDraft: jest.fn(async () => {
       calls.push('draft');
@@ -416,12 +437,6 @@ function createServer(names: string[] = ['레드', '블루']) {
       calls.push('findDraft');
 
       return draftCount === 1;
-    }),
-    createSku: jest.fn(async ({ name }) => {
-      calls.push('sku');
-      created.push(name);
-
-      return { id: id('sku'), name };
     }),
     findTakenNames: jest.fn(async (_names) => {
       calls.push('findTakenNames');
@@ -440,6 +455,9 @@ function createServer(names: string[] = ['레드', '블루']) {
     calls,
     sent,
     created,
+    dropNewStocks: () => {
+      supportsNewStocks = false;
+    },
     shared,
     groups: () => groups,
     matchings,
@@ -491,15 +509,11 @@ function createServer(names: string[] = ['레드', '블루']) {
         if (links) {
           matchings.set(variantId, {
             links: structuredClone(links),
-            policy: writeServerPolicy(
-              before,
-              {
-                preStockSellable: before.preStockSellable,
-                alwaysSellableZeroStock: before.alwaysSellableZeroStock,
-                ...policy,
-              },
-              links.length > 0
-            ),
+            policy: writeServerPolicy(before, {
+              preStockSellable: before.preStockSellable,
+              alwaysSellableZeroStock: before.alwaysSellableZeroStock,
+              ...policy,
+            }),
           });
         } else if (matching) {
           matchings.set(variantId, {
@@ -2884,72 +2898,172 @@ describe('판매 중 상품', () => {
     expect(server.calls).toHaveLength(count);
   });
 
-  it('새 재고는 하나씩 만들고 연결은 미뤄 둔다', async () => {
+  const liveRequests = (editor: ReturnType<typeof openLive>) =>
+    editor.form().rows.map((row) => ({
+      rowKey: row.key,
+      sku: { name: `젤 [${row.label || row.key}]` },
+    }));
+  const cut = () =>
+    Object.assign(new Error('timeout'), { code: 'ECONNABORTED' });
+
+  it('판매 중 옵션의 새 재고는 한 요청으로 만들고 연결은 미뤄 둔다', async () => {
     const server = createServer();
     const editor = openLive(server);
-    const requests = editor.form().rows.map((row) => ({
-      rowKey: row.key,
-      sku: { name: `젤 [${row.label}]` },
-    }));
+    const [red, blue] = server.variants();
 
-    expect(await editor.saver.createSkus(requests)).toEqual({
+    expect(await editor.saver.createSkus(liveRequests(editor))).toEqual({
       status: 'created',
       count: 2,
     });
     await editor.saver.save();
 
     expect(server.created).toEqual(['젤 [레드]', '젤 [블루]']);
-    expect(server.sent.matchings).toEqual([]);
+    expect(server.sent.matchings).toEqual([[]]);
+    expect(server.sent.newStocks).toEqual([
+      [
+        { variantId: red.id, newSku: { name: '젤 [레드]' } },
+        { variantId: blue.id, newSku: { name: '젤 [블루]' } },
+      ],
+    ]);
     expect(editor.form().rows.map((row) => row.sku?.name)).toEqual(
       server.created
     );
+    expect(editor.form().rows.map((row) => row.sku?.code)).toEqual([
+      'P1',
+      'P2',
+    ]);
     expect(editor.saver.hasHeldStock()).toBe(true);
   });
 
-  it('일부만 만들면 만들지 못한 재고를 이름으로 알려 준다', async () => {
+  it('하나라도 거절되면 아무 재고도 표에 넣지 않고 서버 문구를 알려 준다', async () => {
     const server = createServer();
     const editor = openLive(server);
-    server.api.createSku.mockRejectedValueOnce(
+    server.api.saveMatchings.mockRejectedValueOnce(
       Object.assign(new Error('refused'), {
         response: { status: 400, data: { message: '배송 프로필이 없어요' } },
       })
     );
 
-    expect(
-      await editor.saver.createSkus(
-        editor.form().rows.map((row) => ({
-          rowKey: row.key,
-          sku: { name: `젤 [${row.label}]` },
-        }))
-      )
-    ).toEqual({
-      status: 'partial',
-      count: 1,
-      failures: [{ name: '젤 [레드]', reason: '배송 프로필이 없어요' }],
+    expect(await editor.saver.createSkus(liveRequests(editor))).toEqual({
+      status: 'refused',
+      reason: '배송 프로필이 없어요',
     });
-    expect(editor.form().rows.map((row) => row.sku?.name)).toEqual([
-      undefined,
-      '젤 [블루]',
-    ]);
+    expect(server.created).toEqual([]);
+    expect(editor.form().rows.map((row) => row.sku)).toEqual([null, null]);
+    expect(editor.saver.hasUnreadSkus()).toBe(false);
   });
 
-  it('새 옵션과 판매 중 옵션을 같이 만들면 새 옵션만 바로 연결한다', async () => {
+  it('다른 재고를 만드는 중이라는 거절은 그대로 알려 주고 다시 누를 수 있다', async () => {
+    const server = createServer();
+    const editor = openLive(server);
+    const message =
+      '다른 재고를 만드는 중이라 이번에는 만들지 않았어요. 잠시 뒤 다시 눌러 주세요.';
+    server.api.saveMatchings.mockRejectedValueOnce(
+      refuse(message, 'SKU_CREATION_BUSY')
+    );
+
+    expect(await editor.saver.createSkus(liveRequests(editor))).toEqual({
+      status: 'refused',
+      reason: message,
+    });
+    expect(server.api.readMatchings).not.toHaveBeenCalled();
+    expect(await editor.saver.createSkus(liveRequests(editor))).toEqual({
+      status: 'created',
+      count: 2,
+    });
+  });
+
+  it('새 옵션과 판매 중 옵션을 같이 만들면 한 요청으로 보내고 새 옵션만 바로 연결한다', async () => {
     const server = createServer();
     const editor = openLive(server);
     editor.addValue('그린');
     await editor.saver.save();
+    const [red, blue, green] = server.variants();
 
-    const result = await editor.saver.createSkus(
-      editor.form().rows.map((row) => ({
-        rowKey: row.key,
-        sku: { name: `젤 [${row.label || row.key}]` },
-      }))
-    );
+    const result = await editor.saver.createSkus(liveRequests(editor));
 
     expect(result).toEqual({ status: 'created', count: 3 });
+    expect(server.api.saveMatchings).toHaveBeenCalledTimes(1);
     expect(server.sent.matchings.flat().map((item) => item.variantId)).toEqual([
-      server.variants()[2].id,
+      green.id,
     ]);
-    expect(server.api.createSku).toHaveBeenCalledTimes(2);
+    expect(server.sent.newStocks.flat().map((item) => item.variantId)).toEqual([
+      red.id,
+      blue.id,
+    ]);
+    expect(editor.form().rows.map((row) => Boolean(row.sku))).toEqual([
+      true,
+      true,
+      true,
+    ]);
+  });
+
+  it('응답이 끊겼는데 재고가 만들어졌으면 다시 만들지 않고 이미 있는 재고를 고르게 한다', async () => {
+    const server = createServer();
+    const editor = openLive(server);
+    const taken = [
+      { name: '젤 [레드]', skus: [{ id: 'sku-made', name: '젤 [레드]' }] },
+    ];
+    server.api.saveMatchings.mockRejectedValueOnce(cut());
+    server.api.findTakenNames
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce(taken);
+
+    expect(await editor.saver.createSkus(liveRequests(editor))).toEqual({
+      status: 'taken',
+      taken,
+    });
+    expect(server.api.saveMatchings).toHaveBeenCalledTimes(1);
+    expect(editor.form().rows.map((row) => row.sku)).toEqual([null, null]);
+  });
+
+  it('응답이 끊겼고 재고도 없으면 다시 누르라고 알려 준다', async () => {
+    const server = createServer();
+    const editor = openLive(server);
+    server.api.saveMatchings.mockRejectedValueOnce(cut());
+
+    expect(await editor.saver.createSkus(liveRequests(editor))).toEqual({
+      status: 'notCreated',
+    });
+    expect(await editor.saver.createSkus(liveRequests(editor))).toEqual({
+      status: 'created',
+      count: 2,
+    });
+    expect(server.created).toEqual(['젤 [레드]', '젤 [블루]']);
+  });
+
+  it('응답이 끊겼고 확인도 못 하면 만들어졌는지 모른다고 알려 준다', async () => {
+    const server = createServer();
+    const editor = openLive(server);
+    server.api.saveMatchings.mockRejectedValueOnce(cut());
+    server.api.findTakenNames
+      .mockResolvedValueOnce([])
+      .mockRejectedValueOnce(cut());
+
+    expect(await editor.saver.createSkus(liveRequests(editor))).toEqual({
+      status: 'unread',
+    });
+  });
+
+  it('재고만 만들기를 모르는 서버면 새 옵션만 만들고 나머지는 이름으로 알려 준다', async () => {
+    const server = createServer();
+    const editor = openLive(server);
+    editor.addValue('그린');
+    await editor.saver.save();
+    server.dropNewStocks();
+
+    expect(await editor.saver.createSkus(liveRequests(editor))).toEqual({
+      status: 'partial',
+      count: 1,
+      failures: [
+        { name: '젤 [레드]', reason: '아직 만들지 않았어요.' },
+        { name: '젤 [블루]', reason: '아직 만들지 않았어요.' },
+      ],
+    });
+    expect(editor.form().rows.map((row) => Boolean(row.sku))).toEqual([
+      false,
+      false,
+      true,
+    ]);
   });
 });

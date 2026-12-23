@@ -256,8 +256,11 @@ export const useBulkUpsertVariantMatching = () => {
   return useMutation({
     mutationFn: (data: BulkUpsertMatchingDto) =>
       matchingClient.bulkUpsertVariantMatching(data),
-    onSettled: (_data, _error, { items }) => {
-      if (items.some((item) => item.links.some((link) => link.newSku))) {
+    onSettled: (_data, _error, { items, newStocks }) => {
+      if (
+        (newStocks?.length ?? 0) > 0 ||
+        items.some((item) => item.links.some((link) => link.newSku))
+      ) {
         queryClient.invalidateQueries({
           queryKey: inventoryQueryKeys.skusRoot,
         });

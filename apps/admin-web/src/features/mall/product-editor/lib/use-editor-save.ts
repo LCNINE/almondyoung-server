@@ -12,7 +12,6 @@ import { useCanRun } from '@/hooks/use-permission';
 import { products } from '@/lib/api/domains';
 import type { CanState } from '@/lib/auth/permission-check';
 import { useMe } from '@/lib/services/auth/queries';
-import { useCreateSku } from '@/lib/services/inventory/mutations';
 import { useBulkUpsertVariantMatching } from '@/lib/services/matching/mutations';
 import {
   useBulkUpdateDraftVariants,
@@ -77,7 +76,6 @@ function toAccess(state: CanState): StepAccess {
 
 export function useEditorSave(input: EditorSaveInput): EditorSave {
   const { mutateAsync: createDraftVersion } = useCreateMasterDraftVersion();
-  const { mutateAsync: createSku } = useCreateSku();
   const { mutateAsync: updateVersion } = useUpdateMasterVersion();
   const { mutateAsync: updateVariants } = useBulkUpdateDraftVariants();
   const { mutateAsync: replaceRules } = useReplaceVersionPricingRules();
@@ -148,14 +146,14 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
 
           return id !== null;
         },
-        createSku,
         readVersion: () => products.versions.getById(masterId, versionId),
         readRules: () => products.pricing.versions.getRules(versionId),
         updateVersion: (dto) => updateVersion({ masterId, versionId, dto }),
         updateStatuses: (updates) =>
           updateVariants({ masterId, versionId, dto: { updates } }),
         replaceRules: (dto) => replaceRules({ masterId, versionId, dto }),
-        saveMatchings: (items) => saveMatchings({ items }),
+        saveMatchings: (items, newStocks) =>
+          saveMatchings({ items, newStocks }),
         readMatchings,
         findTakenNames,
       },

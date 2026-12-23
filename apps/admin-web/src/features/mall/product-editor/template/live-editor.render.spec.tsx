@@ -206,11 +206,7 @@ function store(
   isPolicyWrite = false
 ) {
   const before = readStored(variantId);
-  const stockPolicy = writeServerPolicy(
-    before.stockPolicy,
-    policy,
-    links.length > 0 && !isPolicyWrite
-  );
+  const stockPolicy = writeServerPolicy(before.stockPolicy, policy);
   const hasRow = before.matching || links.length > 0 || keepUnlinked;
   const item: VariantMatchingBatchItemDto = {
     ...before,
