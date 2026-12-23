@@ -103,6 +103,26 @@ export class ProductMatchingService {
     return { tx, targets, before };
   }
 
+  private async syncStoredSaleFlags(
+    trx: DbTx,
+    variantId: string,
+    stockPolicy: StockPolicyDto | undefined,
+    fallback: { preStockSellable: boolean; alwaysSellableZeroStock: boolean },
+  ) {
+    if (stockPolicy?.preStockSellable === undefined && stockPolicy?.alwaysSellableZeroStock === undefined) {
+      return;
+    }
+
+    await trx
+      .update(wmsTables.salesVariantPolicies)
+      .set({
+        preStockSellable: stockPolicy.preStockSellable ?? fallback.preStockSellable,
+        alwaysSellableZeroStock: stockPolicy.alwaysSellableZeroStock ?? fallback.alwaysSellableZeroStock,
+        updatedAt: new Date(),
+      })
+      .where(eq(wmsTables.salesVariantPolicies.variantId, variantId));
+  }
+
   private async upsertSalesVariantPolicy(
     trx: DbTx,
     variantId: string,
@@ -111,6 +131,8 @@ export class ProductMatchingService {
     options: { requireAvailabilityOverride?: boolean } = {},
   ) {
     if (options.requireAvailabilityOverride && !hasSalePolicyInput(stockPolicy)) {
+      await this.syncStoredSaleFlags(trx, variantId, stockPolicy, fallback);
+
       return;
     }
 

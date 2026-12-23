@@ -204,7 +204,7 @@ describeIfDb('재입고 일정 회귀 (PostgreSQL integration)', () => {
           .from(wmsTables.salesVariantPolicies)
           .where(eq(wmsTables.salesVariantPolicies.variantId, fixture.variant.id));
 
-        expect(policy).toMatchObject({ ...stored, restockDate: '2099-01-01', restockApproximate: true });
+        expect(policy).toMatchObject({ ...stored, ...flags, restockDate: '2099-01-01', restockApproximate: true });
       });
     });
   });

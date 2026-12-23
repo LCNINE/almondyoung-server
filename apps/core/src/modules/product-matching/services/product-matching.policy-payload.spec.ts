@@ -7,6 +7,8 @@ import { ProductSellableQuantityService } from '../../inventory/product-sellable
 import { wmsTables } from '../../inventory/schema/inventory.schema';
 import { AuditService } from '../../inventory/shared/services/audit.service';
 import { ResolveLegacyIgnoredMatchingDto, ResolveMatchingDto, StockPolicyDto } from '../dto/resolve-matching.dto';
+import { NameMatchManager } from '../name-match/name-match.manager';
+import { NameMatchReader } from '../name-match/name-match.reader';
 import { createModel3dProjectionStub } from './__fixtures__/model3d-projection.stub';
 import { MatchingLinkResolver } from './matching-link-resolver';
 import { ProductMatchingService } from './product-matching.service';
@@ -40,14 +42,14 @@ const SOLD_OUT: StoredPolicy = { ...STORED, availabilityOverride: 'manual_out_of
 const COMING_SOON: StoredPolicy = { ...STORED, availabilityOverride: 'coming_soon', comingSoonDate: '2099-03-03' };
 const FLAGS = { preStockSellable: true, alwaysSellableZeroStock: false };
 
-async function createStore(initial: StoredPolicy, status: 'pending' | 'ignored') {
-  let policy: Record<string, unknown> = { ...initial };
+async function createStore(initial: StoredPolicy | null, status: 'pending' | 'ignored') {
+  let policy: Record<string, unknown> | null = initial && { ...initial };
   let matching: Record<string, unknown> = {
     id: MATCHING_ID,
     variantId: VARIANT_ID,
     status,
-    preStockSellable: initial.preStockSellable,
-    alwaysSellableZeroStock: initial.alwaysSellableZeroStock,
+    preStockSellable: initial?.preStockSellable ?? false,
+    alwaysSellableZeroStock: initial?.alwaysSellableZeroStock ?? true,
   };
 
   const rowsOf = (table: unknown): unknown[] => {
@@ -56,7 +58,7 @@ async function createStore(initial: StoredPolicy, status: 'pending' | 'ignored')
     }
 
     if (table === wmsTables.salesVariantPolicies) {
-      return [policy];
+      return policy ? [policy] : [];
     }
 
     return table === wmsTables.skus ? [{ id: SKU_ID }] : [];
@@ -69,22 +71,26 @@ async function createStore(initial: StoredPolicy, status: 'pending' | 'ignored')
         where: () => Object.assign(Promise.resolve(rowsOf(table)), { limit: async () => rowsOf(table) }),
       }),
     }),
-    update: () => ({
+    update: (table: unknown) => ({
       set: (set: Record<string, unknown>) => ({
-        where: () => ({
-          returning: async () => {
+        where: () => {
+          if (table === wmsTables.productMatchings) {
             matching = { ...matching, ...set };
+          }
 
-            return [matching];
-          },
-        }),
+          if (table === wmsTables.salesVariantPolicies && policy) {
+            policy = { ...policy, ...set };
+          }
+
+          return { returning: async () => rowsOf(table) };
+        },
       }),
     }),
     insert: () => ({
-      values: () => ({
+      values: (values: Record<string, unknown>) => ({
         onConflictDoNothing: async () => undefined,
         onConflictDoUpdate: async ({ set }: { set: Record<string, unknown> }) => {
-          policy = { ...policy, ...set };
+          policy = policy ? { ...policy, ...set } : values;
         },
       }),
     }),
@@ -93,6 +99,8 @@ async function createStore(initial: StoredPolicy, status: 'pending' | 'ignored')
   const moduleRef = await Test.createTestingModule({
     providers: [
       ProductMatchingService,
+      NameMatchManager,
+      { provide: NameMatchReader, useValue: { candidates: async () => [{ matchingId: MATCHING_ID, skuId: SKU_ID }] } },
       { provide: DbService, useValue: { db: tx, run: (fn: (trx: typeof tx) => unknown) => fn(tx) } },
       { provide: ProductSellableQuantityService, useValue: { recalculateAndPublishForVariant: jest.fn() } },
       { provide: FulfillmentOrderCreationBacklogService, useValue: { wakeBacklogsWaitingForVariant: jest.fn() } },
@@ -102,12 +110,17 @@ async function createStore(initial: StoredPolicy, status: 'pending' | 'ignored')
     ],
   }).compile();
 
-  return { service: moduleRef.get(ProductMatchingService), readPolicy: () => policy, readMatching: () => matching };
+  return {
+    service: moduleRef.get(ProductMatchingService),
+    nameMatch: moduleRef.get(NameMatchManager),
+    readPolicy: () => policy,
+    readMatching: () => matching,
+  };
 }
 
 const pipe = createGlobalValidationPipe();
 
-async function resolve(stored: StoredPolicy, body: Record<string, unknown>) {
+async function resolve(stored: StoredPolicy | null, body: Record<string, unknown>) {
   const store = await createStore(stored, 'pending');
   const dto: ResolveMatchingDto = await pipe.transform(body, { type: 'body', metatype: ResolveMatchingDto });
 
@@ -116,7 +129,7 @@ async function resolve(stored: StoredPolicy, body: Record<string, unknown>) {
   return { policy: store.readPolicy(), matching: store.readMatching() };
 }
 
-const linkSku = (stored: StoredPolicy, stockPolicy?: Record<string, unknown>) =>
+const linkSku = (stored: StoredPolicy | null, stockPolicy?: Record<string, unknown>) =>
   resolve(stored, {
     ignore: false,
     strategy: 'variant',
@@ -125,10 +138,10 @@ const linkSku = (stored: StoredPolicy, stockPolicy?: Record<string, unknown>) =>
     stockPolicy,
   });
 
-const resolveAsVoid = (stored: StoredPolicy, stockPolicy?: Record<string, unknown>) =>
+const resolveAsVoid = (stored: StoredPolicy | null, stockPolicy?: Record<string, unknown>) =>
   resolve(stored, { ignore: false, resolveAsVoid: true, strategy: 'void', isGift: false, stockPolicy });
 
-async function resolveLegacy(stored: StoredPolicy, stockPolicy?: Record<string, unknown>) {
+async function resolveLegacy(stored: StoredPolicy | null, stockPolicy?: Record<string, unknown>) {
   const store = await createStore(stored, 'ignored');
   const dto: ResolveLegacyIgnoredMatchingDto = await pipe.transform(
     { target: 'void', stockPolicy },
@@ -140,7 +153,7 @@ async function resolveLegacy(stored: StoredPolicy, stockPolicy?: Record<string, 
   return { policy: store.readPolicy(), matching: store.readMatching() };
 }
 
-async function savePolicy(stored: StoredPolicy, body: Record<string, unknown>) {
+async function savePolicy(stored: StoredPolicy | null, body: Record<string, unknown>) {
   const store = await createStore(stored, 'pending');
   const dto: StockPolicyDto = await pipe.transform(body, { type: 'body', metatype: StockPolicyDto });
 
@@ -210,4 +223,42 @@ it.each([
   ['재고 안 쓰는 상품', resolveAsVoid],
 ])('%s 저장에 판매 정책이 없으면 저장된 정책을 건드리지 않는다', async (_name, save) => {
   expect((await save(COMING_SOON)).policy).toEqual(COMING_SOON);
+});
+
+describe.each([
+  ['재고 연결', linkSku],
+  ['재고 안 쓰는 상품', resolveAsVoid],
+  ['옛 제외 매칭 정리', resolveLegacy],
+])('%s 저장에서 판매 플래그만 보내면', (_name, save) => {
+  it.each([
+    ['품절로 표시', SOLD_OUT],
+    ['출시 예정', COMING_SOON],
+  ])('%s 인 판매 정책의 플래그만 맞춘다', async (_mark, stored) => {
+    const { policy } = await save(stored, FLAGS);
+
+    expect(policy).toEqual({ ...stored, ...FLAGS, updatedAt: expect.any(Date) });
+  });
+
+  it('판매 정책이 없으면 만들지 않는다', async () => {
+    const { policy, matching } = await save(null, FLAGS);
+
+    expect(policy).toBeNull();
+    expect(matching).toMatchObject(FLAGS);
+  });
+});
+
+describe('이름으로 맞추기', () => {
+  it('판매 정책이 없으면 만들지 않는다', async () => {
+    const store = await createStore(null, 'pending');
+
+    expect(await store.nameMatch.apply()).toMatchObject({ resolved: 1, failed: [] });
+    expect(store.readPolicy()).toBeNull();
+  });
+
+  it('판매 정책이 있으면 플래그만 맞춘다', async () => {
+    const store = await createStore(COMING_SOON, 'pending');
+
+    expect(await store.nameMatch.apply()).toMatchObject({ resolved: 1, failed: [] });
+    expect(store.readPolicy()).toEqual({ ...COMING_SOON, ...FLAGS, updatedAt: expect.any(Date) });
+  });
 });
