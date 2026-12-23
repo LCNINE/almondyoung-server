@@ -4,7 +4,7 @@ import { LABEL_MAX_COPIES } from '@packages/domain-types/inventory-label';
 import { useQueryClient } from '@tanstack/react-query';
 import { useWarehouse } from '../app/warehouse-context';
 import { useApiClient } from '../core/data/ApiClientProvider';
-import { ApiError } from '../core/data/httpClient';
+import { ApiError, NetworkError } from '../core/data/httpClient';
 import { localStoragePrefs, type DevicePrefs } from '../core/data/devicePrefs';
 import { errorMessage } from '../core/data/errorMessage';
 import {
@@ -83,6 +83,8 @@ interface Scan {
   toQueue: boolean;
   /** 처음 보낼 때 정해진 상품과 선반. 다시 보내도 그대로 쓴다 */
   line?: Line;
+  /** 인쇄대기에 넣기 시작했다. 다시 재생돼도 또 넣지 않는다 */
+  labelled?: true;
 }
 
 type Mistake =
@@ -93,6 +95,14 @@ type Mistake =
 const USUAL_UNREAD = '정해진 선반을 읽지 못해 입고하지 않았어요.';
 
 class ClosedError extends Error {}
+
+/** 연결이 끊겨 입고를 보내기 전에 멈췄다. */
+class NotSentError extends StockError {}
+
+const lookupFailed = (text: string, cause: unknown) =>
+  new (cause instanceof NetworkError ? NotSentError : StockError)(
+    `${text} ${errorMessage(cause)}`
+  );
 
 const itemsOf = (lines: Line[]) =>
   lines.map((l) => ({
@@ -169,9 +179,10 @@ function IoWindow({
   const qc = useQueryClient();
   const { warehouseId, warehouseName } = useWarehouse();
   const system = useSystemLocations(warehouseId);
-  const inbound = useSimpleInbound();
+  // 끊겼을 때 조용히 멈춰 있다가 창이 닫힌 뒤 저절로 이어 보내지 않게 한다.
+  const inbound = useSimpleInbound('always');
   const adjust = useAdjustStock();
-  const byBarcode = useSkuByBarcode();
+  const byBarcode = useSkuByBarcode(mode === 'in' ? 'always' : undefined);
   const addToQueue = useAddToLabelQueue();
   const [queuePref, setQueuePref] = useState(() =>
     prefs.get(IO_LABEL_QUEUE_KEY)
@@ -204,6 +215,8 @@ function IoWindow({
   const failures = useRef<string[]>([]);
   const turn = useRef<Promise<unknown>>(Promise.resolve());
   const closed = useRef(false);
+  const typedId = useRef<string>(undefined);
+  const rereading = useRef(new Set<string>());
   const latest = useRef({ qty, placed, memo, group });
   latest.current = { qty, placed, memo, group };
   const findShelf = useFindShelf();
@@ -228,7 +241,7 @@ function IoWindow({
     return mine;
   };
 
-  /** 저장된 스캔은 결과를 모르거나 멈춘 채로 떠나도 다시 열 때 이어진다. */
+  /** 맨 앞 스캔이나 그 앞에 보낸 개별입고의 결과를 모르거나, 큐가 멈췄으면 떠나도 된다. 저장돼 있어 다시 열 때 이어진다. */
   const canLeaveScans = (): boolean =>
     runtime !== null &&
     (Boolean(scanQueue.error()) ||
@@ -236,7 +249,7 @@ function IoWindow({
         .getSnapshot()
         .some(
           (op) =>
-            op.path === '/inbound/simple' &&
+            [scanQueue.head()?.id, typedId.current].includes(op.id) &&
             (op.status === 'uncertain' || op.attempts > 1)
         ));
 
@@ -349,21 +362,20 @@ function IoWindow({
     retry.done(body);
   };
 
-  const received = (lines: Line[], oneLeft: string, on?: boolean) => {
-    for (const l of lines) counted(l.skuId, l.quantity);
-    queue(lines, on);
+  const received = (lines: Line[], oneLeft: string) => {
     void qc.invalidateQueries({ queryKey: ['stock-groups'] });
     show({ kind: 'ok', detail: inboundDetail(lines, oneLeft) });
   };
 
+  const readStock = (at: string, skuId: string) =>
+    api.request<SkuWarehouseStock>({
+      path: `/inventory/stocks/sku/${encodeURIComponent(skuId)}/warehouse/${encodeURIComponent(at)}`,
+    });
+
   const readUsual = async (at: string, skuId: string): Promise<Usual> => {
-    const stock = await api
-      .request<SkuWarehouseStock>({
-        path: `/inventory/stocks/sku/${encodeURIComponent(skuId)}/warehouse/${encodeURIComponent(at)}`,
-      })
-      .catch((e: unknown) => {
-        throw new StockError(`${USUAL_UNREAD} ${errorMessage(e)}`);
-      });
+    const stock = await readStock(at, skuId).catch((e: unknown) => {
+      throw lookupFailed(USUAL_UNREAD, e);
+    });
 
     if (isUsualUnread(stock))
       throw new StockError(`${USUAL_UNREAD} 관리자에게 문의해 주세요`);
@@ -389,9 +401,12 @@ function IoWindow({
   const rereadUsual = async (at: string, skuId: string, sent: Placed) => {
     try {
       const usual = await readUsual(at, skuId);
+      rereading.current.delete(skuId);
       patchSku(skuId, () => usual);
       dropPlaced(skuId, sent);
     } catch {
+      if (!rereading.current.has(skuId)) return;
+
       // 기억됐는지 모르는 상태로 둔다. 다음에 입고할 때 다시 읽는다.
       patchSku(skuId, () => ({
         usualShelfId: sent.shelf?.id ?? null,
@@ -482,7 +497,11 @@ function IoWindow({
     );
   };
 
-  const receiveTyped = async (typed: StockSku[], at: string) => {
+  const receiveTyped = async (
+    typed: StockSku[],
+    at: string,
+    unread: Set<string>
+  ) => {
     if (!typed.length)
       return refuse('입고수량을 넣어 주세요', { kind: 'no-qty' });
     if (typed.some((s) => scannedIntoQty(qty[s.skuId] ?? '')))
@@ -496,9 +515,10 @@ function IoWindow({
       const wrong: Mistake = { kind: 'shelf', skuId };
       let known = s;
 
-      if (isUsualUnread(s)) {
+      if (unread.has(skuId) || isUsualUnread(s)) {
         try {
           const usual = await readUsual(at, skuId);
+          rereading.current.delete(skuId);
           known = { ...s, ...usual };
           patchSku(skuId, () => usual);
         } catch (e) {
@@ -541,18 +561,24 @@ function IoWindow({
       });
     }
 
-    await sendOnce({ warehouseId: at, items: itemsOf(lines) }, (body) =>
-      inbound.mutateAsync(body)
-    );
+    await sendOnce({ warehouseId: at, items: itemsOf(lines) }, (body) => {
+      typedId.current = body.idempotencyKey;
+
+      return inbound.mutateAsync(body);
+    });
     setErr('');
     setMistake(null);
+    for (const l of lines) counted(l.skuId, l.quantity);
+    queue(lines);
     received(lines, '아직 선반에 안 넣었어요');
 
     for (const { skuId, remember, sent } of lines) {
       setQty((q) => (q[skuId] === qty[skuId] ? without(q, skuId) : q));
 
-      if (remember) void rereadUsual(at, skuId, sent);
-      else dropPlaced(skuId, sent);
+      if (remember) {
+        rereading.current.add(skuId);
+        void rereadUsual(at, skuId, sent);
+      } else dropPlaced(skuId, sent);
     }
   };
 
@@ -562,10 +588,14 @@ function IoWindow({
 
       const typed = shown.skus.filter((s) => Number(qty[s.skuId] || 0) > 0);
 
-      if (mode === 'in')
-        return warehouseId
-          ? inTurn(() => receiveTyped(typed, warehouseId))
-          : undefined;
+      if (mode === 'in') {
+        if (!warehouseId) return;
+
+        // 누른 때의 상품 정보로 입고하므로, 그때 다시 읽던 상품도 누른 때를 기준으로 잡는다.
+        const unread = new Set(rereading.current);
+
+        return inTurn(() => receiveTyped(typed, warehouseId, unread));
+      }
       if (!typed.length) return setErr(`${io}수량을 넣어 주세요`);
       if (typed.some((s) => (qty[s.skuId] ?? '').length >= 8))
         return setErr(SCANNED_INTO_QTY);
@@ -593,9 +623,7 @@ function IoWindow({
     if (!(n > 0)) throw new StockError('수량을 넣어 주세요');
 
     const [hit] = await byBarcode.mutateAsync(code).catch((e: unknown) => {
-      throw new StockError(
-        `상품을 찾지 못해 입고하지 않았어요 ${code}. ${errorMessage(e)}`
-      );
+      throw lookupFailed(`상품을 찾지 못해 입고하지 않았어요 ${code}.`, e);
     });
 
     if (!hit) throw new StockError(`등록되지 않은 바코드예요 ${code}`);
@@ -610,29 +638,53 @@ function IoWindow({
     };
   };
 
-  const receiveScan = async (
+  /** 다시 재생된 스캔은 목록 재고에 이미 들었을 수 있어 더하지 않고 다시 읽는다. */
+  const recount = async (at: string, skuId: string) => {
+    const stock = await readStock(at, skuId).catch(() => null);
+
+    if (stock)
+      patchSku(skuId, () => ({
+        onHandQuantity: stock.details
+          .filter((d) => d.stockState === 'ON_HAND')
+          .reduce((t, d) => t + d.quantity, 0),
+      }));
+  };
+
+  // 앞선 개별입고가 선반을 새로 정할 수 있어, 차례가 온 뒤에 선반을 읽는다.
+  const receiveScan = (
     scanned: Scan,
     id: string,
-    keep: (data: Scan) => Promise<void>
-  ) => {
-    stopIfClosed();
-    let { line } = scanned;
+    keep: (change: (stored: Scan) => Scan) => Promise<Scan | undefined>
+  ) =>
+    inTurn(async () => {
+      stopIfClosed();
 
-    if (!line) {
-      try {
-        line = await resolveScan(scanned);
-      } catch (e) {
+      let { line } = scanned;
+      let replayed = line !== undefined;
+
+      if (!line) {
+        try {
+          line = await resolveScan(scanned);
+        } catch (e) {
+          stopIfClosed();
+
+          if (e instanceof NotSentError) throw e;
+
+          return failScan(stockErrorText(e));
+        }
         stopIfClosed();
 
-        return failScan(stockErrorText(e));
+        const resolved = line;
+        line = (await keep((s) => (s.line ? s : { ...s, line: resolved })))
+          ?.line;
+        stopIfClosed();
+
+        if (!line) return;
+
+        replayed = line !== resolved;
       }
-      await keep({ ...scanned, line });
-    }
 
-    const lines = [line];
-
-    await inTurn(async () => {
-      stopIfClosed();
+      const lines = [line];
 
       try {
         await inbound.mutateAsync({
@@ -650,10 +702,24 @@ function IoWindow({
 
       // 닫힌 창에서 끝난 스캔은 남겨 두고, 다시 열린 창이 같은 결과를 받아 마무리한다.
       stopIfClosed();
+
+      if (scanned.toQueue) {
+        let first = false;
+        await keep((s) => {
+          first = !s.labelled;
+
+          return { ...s, labelled: true };
+        });
+
+        if (first) queue(lines, true);
+      }
+
       setErr(failures.current.join(' · '));
-      received(lines, '정해진 선반이 없어 적치에 남겼어요', scanned.toQueue);
+      received(lines, '정해진 선반이 없어 적치에 남겼어요');
+
+      if (replayed) await recount(scanned.warehouseId, line.skuId);
+      else counted(line.skuId, line.quantity);
     });
-  };
 
   const scan = () => {
     const code = bar.trim();
@@ -1038,7 +1104,9 @@ function IoWindow({
             busy={false}
             canRetry
             canExclude={
-              scanError instanceof WorkBlockedError && !scanQueue.storageError()
+              (scanError instanceof WorkBlockedError ||
+                scanError instanceof NotSentError) &&
+              !scanQueue.storageError()
             }
             onRetry={() => settleScan(scanQueue.retryHead)}
             onExclude={() => settleScan(scanQueue.rejectHead)}

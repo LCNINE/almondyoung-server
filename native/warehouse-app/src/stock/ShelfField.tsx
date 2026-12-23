@@ -161,13 +161,12 @@ export function ShelfField({
     found.find((l) => l.code === shelfText(text)) ??
     found.find((l) => l.code === parsed);
   // 검색 결과가 한 쪽을 넘으면 정확히 맞는 선반이 뒤 쪽에 있을 수 있다.
-  const beyond = useExactShelf(
-    at,
-    text,
-    settled && parsed !== null && !listed && !hasAllMatches(search.data)
-  );
-  const exact = listed ?? (settled ? beyond.data : null) ?? null;
-  const known = hasAllMatches(search.data) || beyond.data !== undefined;
+  const needsBeyond =
+    settled && parsed !== null && !listed && !hasAllMatches(search.data);
+  const beyond = useExactShelf(at, text, needsBeyond);
+  const foundBeyond = needsBeyond && beyond.isSuccess && !beyond.isFetching;
+  const exact = listed ?? (foundBeyond ? beyond.data : null);
+  const known = hasAllMatches(search.data) || foundBeyond;
   const missing = settled && !exact && known ? parsed : null;
   const spot = useShelfPlace(at, canCreate ? missing : null);
   const canMake =
@@ -197,7 +196,7 @@ export function ShelfField({
         : '선반 번호를 적거나 찍어 주세요';
 
     if (search.isError) return stockErrorText(search.error);
-    if (beyond.error) return stockErrorText(beyond.error);
+    if (needsBeyond && beyond.error) return stockErrorText(beyond.error);
     if (!settled) return '';
 
     if (!canCreate)

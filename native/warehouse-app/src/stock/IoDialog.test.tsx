@@ -5,6 +5,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react';
+import { onlineManager } from '@tanstack/react-query';
 import { describe, expect, it } from 'vitest';
 import { useWarehouse } from '../app/warehouse-context';
 import { ApiError, NetworkError } from '../core/data/httpClient';
@@ -1476,6 +1477,320 @@ describe('바코드입고의 선반', () => {
   });
 });
 
+describe('다시 재생되는 스캔', () => {
+  const SCANS = 'worker:scan:stock-inbound:w-1';
+  const OK = { id: 'r-1', lines: [{ id: 'l-1', skuId: 'sku-1', quantity: 1 }] };
+  const LINE = {
+    skuId: 'sku-1',
+    name: '화이트',
+    quantity: 1,
+    memo: '',
+    shelf: { id: 'loc-d', code: 'D-04-12' },
+  };
+  const EVENT = {
+    warehouseId: 'w-1',
+    code: '8801',
+    quantity: '1',
+    memo: '',
+    toQueue: true,
+  };
+  const usualD = (quantity = 3) => ({
+    summary: null,
+    details: [
+      {
+        locationId: 'loc-d',
+        locationCode: 'D',
+        stockState: 'ON_HAND',
+        quantity,
+      },
+    ],
+    usualShelfId: 'loc-d',
+    usualShelfCode: 'D-04-12',
+  });
+  const newStore = () => createOperationStore(crypto.randomUUID());
+  type Store = ReturnType<typeof newStore>;
+  const saved = (store: Store) =>
+    store.draft<{ id: string; data: Record<string, unknown> }[]>(SCANS);
+  const labels = (calls: Call[]) => posts(calls, '/inventory/label-queue');
+  const settle = () =>
+    act(async () => {
+      await new Promise((done) => setTimeout(done, 30));
+    });
+  const scanIn = (box: HTMLElement, code: string) => {
+    fireEvent.click(within(box).getByRole('tab', { name: '바코드입고' }));
+    const bar = within(box).getByLabelText('바코드 번호');
+    fireEvent.change(bar, { target: { value: code } });
+    fireEvent.keyDown(bar, { key: 'Enter' });
+  };
+  const beginOp = (store: Store, id: string, warehouseId: string) =>
+    store.begin({
+      id,
+      scope: 'worker',
+      resource: `/inbound/simple:${warehouseId}`,
+      method: 'POST',
+      path: '/inbound/simple',
+      bodyJson: JSON.stringify({
+        warehouseId,
+        items: [{ skuId: 'sku-1', quantity: 1, locationId: 'loc-d' }],
+        idempotencyKey: id,
+        contractVersion: 2,
+      }),
+      createdAt: Date.now(),
+    });
+
+  it.each([
+    ['넣기 전에 끊겼으면 한 번 넣고', {}, 1],
+    ['넣기 시작한 뒤에 끊겼으면 또 넣지 않고', { labelled: true }, 0],
+  ])(
+    '입고가 끝난 스캔은 인쇄대기에 %s, 재고를 또 더하지 않는다',
+    async (_, mark, times) => {
+      const store = newStore();
+      await beginOp(store, 'scan-1', 'w-1');
+      await store.finish('scan-1', 'confirmed', OK);
+      await store.draft(SCANS, () => [
+        { id: 'scan-1', data: { ...EVENT, line: LINE, ...mark } },
+      ]);
+      const { calls, box } = await open('입고', {
+        store,
+        reply: shelfReply([sku({ onHandQuantity: 8 })], (call) =>
+          call.path === STOCK ? usualD(9) : undefined
+        ),
+      });
+      fill(box, '화이트 입고수량', '5');
+      fill(box, '화이트 위치', 'z');
+
+      await waitFor(async () => expect(await saved(store)).toEqual([]));
+      await waitFor(() =>
+        expect(within(box).getAllByText('9 개').length).toBeGreaterThan(0)
+      );
+      await settle();
+      expect(posts(calls, '/inbound/simple')).toEqual([]);
+      expect(labels(calls)).toHaveLength(times);
+      expect(within(box).getByLabelText('화이트 입고수량')).toHaveValue('5');
+      expect(within(box).getByLabelText('화이트 위치')).toHaveValue('z');
+    }
+  );
+
+  it('인쇄대기에 넣기 시작했다고 저장한 뒤에 넣는다', async () => {
+    const store = newStore();
+    const prefs = stationPrefs();
+    prefs.set(IO_LABEL_QUEUE_KEY, '1');
+    const marks: unknown[] = [];
+    const { calls, box } = await open('입고', {
+      store,
+      prefs,
+      reply: shelfReply([sku()], (call) => {
+        if (call.path === STOCK) return usualD();
+        if (call.path === '/inventory/label-queue')
+          return saved(store).then((events) => {
+            marks.push(events?.length ? events[0].data.labelled : 'done');
+
+            return { added: 1 };
+          });
+
+        return undefined;
+      }),
+    });
+
+    scanIn(box, '8801');
+
+    await waitFor(() => expect(marks).toHaveLength(1));
+    expect([true, 'done']).toContain(marks[0]);
+    expect(labels(calls)).toHaveLength(1);
+  });
+
+  it('끊긴 채 찍으면 알리고 닫을 수 있으며, 연결돼도 닫힌 창은 보내지 않고 다시 열면 보낸다', async () => {
+    const store = newStore();
+    const prefs = stationPrefs();
+    const { calls, box } = await open('입고', {
+      store,
+      prefs,
+      reply: shelfReply([sku()], (call) => {
+        if (
+          !onlineManager.isOnline() &&
+          call.path.startsWith('/inventory/skus?barcode=')
+        )
+          throw new NetworkError(new Error('offline'));
+
+        return call.path === STOCK ? usualD() : undefined;
+      }),
+    });
+    try {
+      act(() => onlineManager.setOnline(false));
+      scanIn(box, '8801');
+
+      expect(
+        await within(box).findByRole('button', { name: '다시 확인' })
+      ).toBeInTheDocument();
+      expect(
+        within(box).getByText(/상품을 찾지 못해 입고하지 않았어요 8801/)
+      ).toBeInTheDocument();
+      fireEvent.keyDown(window, { key: 'Escape' });
+      await waitFor(() =>
+        expect(screen.queryByRole('dialog', { name: '상품 입고' })).toBeNull()
+      );
+      expect(await saved(store)).toHaveLength(1);
+    } finally {
+      act(() => onlineManager.setOnline(true));
+    }
+    await settle();
+    expect(posts(calls, '/inbound/simple')).toEqual([]);
+
+    fireEvent.click(
+      within(screen.getByRole('region', { name: '재고 목록' })).getByRole(
+        'button',
+        { name: '입고' }
+      )
+    );
+    await waitFor(() =>
+      expect(posts(calls, '/inbound/simple')).toHaveLength(1)
+    );
+    await waitFor(async () => expect(await saved(store)).toEqual([]));
+  });
+
+  it('상품을 찾은 뒤 입고를 보낼 때 끊겨도 닫을 수 있고 같은 키로 이어진다', async () => {
+    const store = newStore();
+    const { calls, box } = await open('입고', {
+      store,
+      reply: shelfReply([sku()], (call) => {
+        if (call.path === '/inbound/simple' && !onlineManager.isOnline())
+          throw new NetworkError(new Error('offline'));
+
+        return call.path === STOCK ? usualD() : undefined;
+      }),
+    });
+    try {
+      act(() => onlineManager.setOnline(false));
+      scanIn(box, '8801');
+      await waitFor(async () => {
+        expect(posts(calls, '/inbound/simple')).toHaveLength(4);
+        expect((await store.pending('worker'))[0]?.status).toBe('uncertain');
+      });
+      await waitFor(() => {
+        fireEvent.keyDown(window, { key: 'Escape' });
+        expect(screen.queryByRole('dialog', { name: '상품 입고' })).toBeNull();
+      });
+    } finally {
+      act(() => onlineManager.setOnline(true));
+    }
+    await settle();
+    const before = posts(calls, '/inbound/simple').length;
+
+    fireEvent.click(
+      within(screen.getByRole('region', { name: '재고 목록' })).getByRole(
+        'button',
+        { name: '입고' }
+      )
+    );
+    await waitFor(() =>
+      expect(posts(calls, '/inbound/simple')).toHaveLength(before + 1)
+    );
+    expect(
+      new Set(posts(calls, '/inbound/simple').map((c) => c.idempotencyKey)).size
+    ).toBe(1);
+  });
+
+  it('다른 창고 입고의 결과를 모르는 것은 지금 보내는 스캔을 두고 닫을 까닭이 아니다', async () => {
+    const store = newStore();
+    await beginOp(store, 'other', 'w-2');
+    await store.finish('other', 'uncertain');
+    const sending = gate();
+    const { calls, box } = await open('입고', {
+      store,
+      reply: shelfReply([sku()], (call) => {
+        if (call.path === '/inbound/simple') return sending.wait.then(() => OK);
+
+        return call.path === STOCK ? usualD() : undefined;
+      }),
+    });
+    scanIn(box, '8801');
+    await waitFor(() =>
+      expect(posts(calls, '/inbound/simple')).toHaveLength(1)
+    );
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(
+      await within(box).findByText(/찍은 바코드를 입고하는 중이에요/)
+    ).toBeInTheDocument();
+    sending.open();
+    await waitFor(async () => expect(await saved(store)).toEqual([]));
+  });
+
+  it('사라진 창의 늦은 조회가 다시 연 창이 정한 선반을 바꾸지 않는다', async () => {
+    const store = newStore();
+    const lookup = gate();
+    const old = await open('입고', {
+      store,
+      reply: shelfReply([sku()], (call) =>
+        call.path === STOCK
+          ? lookup.wait.then(() => stock({ usualShelfId: null }))
+          : undefined
+      ),
+    });
+    scanIn(old.box, '8801');
+    await waitFor(() =>
+      expect(old.calls.some((c) => c.path === STOCK)).toBe(true)
+    );
+    old.unmount();
+
+    const now = await open('입고', {
+      store,
+      reply: shelfReply([sku()], (call) => {
+        if (call.path === '/inbound/simple')
+          throw new NetworkError(new Error('timeout'));
+
+        return call.path === STOCK ? usualD() : undefined;
+      }),
+    });
+    await waitFor(() =>
+      expect(posts(now.calls, '/inbound/simple').length).toBeGreaterThan(0)
+    );
+    lookup.open();
+    await settle();
+
+    expect((await saved(store))?.[0].data.line).toMatchObject({
+      shelf: { id: 'loc-d' },
+    });
+    expect(posts(old.calls, '/inbound/simple')).toEqual([]);
+  });
+
+  it('개별입고가 선반을 정하는 중에 찍은 바코드는 그 입고가 끝난 뒤 선반을 읽는다', async () => {
+    const sending = gate();
+    let remembered = false;
+    const { calls, box } = await open('입고', {
+      reply: shelfReply([sku(FRESH)], (call) => {
+        if (call.path === '/inbound/simple')
+          return sending.wait.then(() => {
+            remembered = true;
+
+            return OK;
+          });
+        if (call.path === STOCK)
+          return stock(
+            remembered
+              ? { usualShelfId: 'loc-z', usualShelfCode: 'Z-02-09' }
+              : { usualShelfId: null }
+          );
+
+        return undefined;
+      }),
+    });
+    fill(box, '화이트 위치', 'Z-02-09');
+    fill(box, '화이트 입고수량', '1');
+    submit(box);
+    await waitFor(() => expect(bodies(calls)).toHaveLength(1));
+
+    scanIn(box, '8801');
+    await settle();
+    sending.open();
+
+    await waitFor(() => expect(bodies(calls)).toHaveLength(2));
+    expect(bodies(calls)[1].items).toEqual([
+      { skuId: 'sku-1', quantity: 1, locationId: 'loc-z' },
+    ]);
+  });
+});
+
 describe('입고 도중 바뀌는 것', () => {
   function OtherWarehouse() {
     const { setWarehouse } = useWarehouse();
@@ -1622,6 +1937,78 @@ describe('입고 도중 바뀌는 것', () => {
     expect(within(now).getByText('둘째 창고')).toBeInTheDocument();
     expect(within(now).getByText('상품명을 검색해 주세요')).toBeInTheDocument();
     expect(posts(calls, '/inbound/simple')).toEqual([]);
+  });
+
+  it('기억된 선반을 다시 읽는 동안 선반을 비우고 또 입고하면 다 읽을 때까지 기다려 판단한다', async () => {
+    const reread = gate();
+    const { calls, box } = await open('입고', {
+      reply: shelfReply([sku(FRESH)], (call) =>
+        call.path === STOCK
+          ? reread.wait.then(() =>
+              stock({ usualShelfId: 'loc-z', usualShelfCode: 'Z-02-09' })
+            )
+          : undefined
+      ),
+    });
+    fill(box, '화이트 위치', 'Z-02-09');
+    fill(box, '화이트 입고수량', '1');
+    submit(box);
+    await within(box).findByText('화이트 1개 → Z-02-09');
+
+    const shelf = fill(box, '화이트 위치', '');
+    fill(box, '화이트 입고수량', '4');
+    submit(box);
+    await act(async () => {
+      await new Promise((done) => setTimeout(done, 20));
+    });
+    expect(posts(calls, '/inbound/simple')).toHaveLength(1);
+    reread.open();
+
+    expect(await within(box).findByText(/넣을 선반을/)).toBeInTheDocument();
+    expect(posts(calls, '/inbound/simple')).toHaveLength(1);
+    expect(shelf).toHaveValue('');
+    expect(within(box).getByLabelText('화이트 입고수량')).toHaveValue('4');
+  });
+
+  it('앞 상품을 확인하는 사이 다시 읽기가 끝나도 비운 선반을 정해진 선반이 없는 것으로 보지 않는다', async () => {
+    const reread = gate();
+    const search = gate();
+    const { calls, box } = await open('입고', {
+      reply: shelfReply(
+        [sku({ skuId: 'sku-2', skuName: '블랙' }), sku(FRESH)],
+        (call) => {
+          if (call.path === STOCK)
+            return reread.wait.then(() =>
+              stock({ usualShelfId: 'loc-z', usualShelfCode: 'Z-02-09' })
+            );
+          if (call.path.includes('search=D-04-12'))
+            return search.wait.then(() => ({
+              items: SHELVES,
+              total: SHELVES.length,
+            }));
+
+          return undefined;
+        }
+      ),
+    });
+    fill(box, '화이트 위치', 'Z-02-09');
+    fill(box, '화이트 입고수량', '1');
+    submit(box);
+    await within(box).findByText('화이트 1개 → Z-02-09');
+
+    fill(box, '화이트 위치', '');
+    fill(box, '화이트 입고수량', '4');
+    fill(box, '블랙 위치', 'D-04-12');
+    fill(box, '블랙 입고수량', '1');
+    submit(box);
+    reread.open();
+    await act(async () => {
+      await new Promise((done) => setTimeout(done, 20));
+    });
+    search.open();
+
+    expect(await within(box).findByText(/넣을 선반을/)).toBeInTheDocument();
+    expect(posts(calls, '/inbound/simple')).toHaveLength(1);
   });
 
   it('기억됐는지 다시 읽지 못하면 다음 입고 때 다시 읽고, 그래도 모르면 입고하지 않는다', async () => {

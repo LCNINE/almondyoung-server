@@ -595,6 +595,37 @@ describe('위치 칸', () => {
     }
   );
 
+  it('지금 검색이 다 왔으면 전에 정확히 찾아 둔 결과를 쓰지 않는다', async () => {
+    const base = defaults();
+    let gone = false;
+    const { type } = setup({
+      reply: (call) => {
+        if (searchOf(call.path) !== 'Z-02-11') return base(call);
+        if (gone)
+          return call.path.includes('limit=100')
+            ? new Promise(() => {})
+            : { items: [], total: 0 };
+
+        const items = Array.from({ length: 20 }, (_, i) => ({
+          id: `p-${i}`,
+          code: `Z-02-11${i}`,
+        }));
+
+        return call.path.includes('limit=100')
+          ? { items: [...items, { id: 'late', code: 'Z-02-11' }], total: 21 }
+          : { items, total: 21 };
+      },
+    });
+    type('Z-02-11');
+    await waitFor(() => expect(options()[0]).toBe('Z-02-11'));
+
+    type('z');
+    gone = true;
+    type('Z-02-11');
+
+    await waitFor(() => expect(options()).toEqual(['Z-02-11 새로 만들기']));
+  });
+
   it('화살표로 고른 선반이 목록에 보이게 하고, 칸이 표 밖으로 밀리면 목록을 닫는다', async () => {
     const seen: string[] = [];
     const proto = Element.prototype as Partial<Element>;

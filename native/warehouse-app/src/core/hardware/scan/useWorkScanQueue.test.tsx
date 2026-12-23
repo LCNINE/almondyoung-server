@@ -411,7 +411,7 @@ it('처리하며 덧붙여 저장한 내용은 다시 열었을 때 같은 ID �
       useWorkScanQueue<{ code: string; shelf?: string }>(
         async (event, id, keep) => {
           seen.push({ id, shelf: event.shelf });
-          await keep({ ...event, shelf: 'Z-02-09' });
+          await keep((stored) => ({ ...stored, shelf: 'Z-02-09' }));
           throw new Error('lost');
         },
         'keep:w1'

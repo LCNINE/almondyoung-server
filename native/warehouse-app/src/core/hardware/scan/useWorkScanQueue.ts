@@ -14,8 +14,11 @@ export function useWorkScanQueue<T>(
   consume: (
     event: T,
     eventId: string,
-    /** 이 입력에 붙는 내용을 바꿔 저장한다. 다시 재생될 때 바꾼 내용이 온다 */
-    keep: (data: T) => Promise<void>
+    /**
+     * 저장된 내용을 한 번에 읽고 바꾼다. 바꾼 뒤의 내용을 돌려주고, 이미 끝난 입력이면 undefined 다.
+     * 떠난 화면과 다시 연 화면이 겹쳐도 먼저 저장한 쪽이 보인다
+     */
+    keep: (change: (stored: T) => T) => Promise<T | undefined>
   ) => Promise<void>,
   storageKey?: string,
   /** 남은 입력이 있어도 화면을 떠나도 되는가 — 저장된 입력은 다시 열 때 같은 키로 재생된다 */
@@ -32,16 +35,19 @@ export function useWorkScanQueue<T>(
   const [queue] = useState(() =>
     createWorkScanQueue<ScanRecord<T>>(async (event) => {
       if (detached.current) throw new DetachedQueueError();
-      await consumeRef.current(event.data, event.id, async (data) => {
+      await consumeRef.current(event.data, event.id, async (change) => {
+        let kept: T | undefined;
         if (runtime && storageId.current)
           await runtime.store.draft<ScanRecord<T>[]>(
             await storageId.current,
             (events) =>
               (events ?? []).map((e) =>
-                e.id === event.id ? { ...e, data } : e
+                e.id === event.id ? { ...e, data: (kept = change(e.data)) } : e
               )
           );
-        event.data = data;
+        else kept = change(event.data);
+        if (kept !== undefined) event.data = kept;
+        return kept;
       });
       if (runtime && storageId.current)
         await runtime.store.draft<ScanRecord<T>[]>(

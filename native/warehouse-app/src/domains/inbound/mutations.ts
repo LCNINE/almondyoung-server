@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import type { QueryClient } from '@tanstack/react-query';
+import type { NetworkMode, QueryClient } from '@tanstack/react-query';
 import { useApiClient } from '../../core/data/ApiClientProvider';
 import { WAITING_ORDERS_KEY } from './waitingOrders';
 import { READY_SHIPMENTS_KEY } from './readyShipments';
@@ -79,10 +79,11 @@ export function useCancelPurchaseOrderReceipt() {
 }
 
 /** POST /inbound/simple — 다건 즉시 입고. 품목에 선반이 없으면 입고기본존에 들어간다. */
-export function useSimpleInbound() {
+export function useSimpleInbound(networkMode?: NetworkMode) {
   const api = useApiClient();
   const qc = useQueryClient();
   return useMutation({
+    ...(networkMode && { networkMode }),
     mutationFn: ({ summary, ...input }: WithSummary<SimpleInboundInput>) =>
       api.request<SimpleInboundResult>({
         method: 'POST',
