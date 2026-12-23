@@ -142,6 +142,8 @@ function server(over: Partial<State> = {}) {
     if (call.path.startsWith('/inventory/stocks/summary/by-group'))
       return page([group()]);
     if (call.path.startsWith('/inventory/label-queue?')) {
+      const { usual } = state;
+
       if (state.nameListGate && call.path.includes('sort=name'))
         await state.nameListGate;
       if (state.listGate) await state.listGate;
@@ -157,7 +159,7 @@ function server(over: Partial<State> = {}) {
 
       return {
         lines: rows.map((l) => ({
-          ...(at && { ...noUsual, ...state.usual[at]?.[l.skuId] }),
+          ...(at && { ...noUsual, ...usual[at]?.[l.skuId] }),
           ...l,
         })),
       };
@@ -1571,6 +1573,113 @@ describe('바코드 인쇄대기 창', () => {
           { id: 'q5', locationId: 'loc-A-01-03' },
         ],
       });
+    });
+
+    const makeGate = () => {
+      let open = () => {};
+      const wait = new Promise<void>((done) => {
+        open = done;
+      });
+
+      return { wait, open: () => act(async () => open()) };
+    };
+    const nameReads = (calls: Call[]) =>
+      calls.filter((c) => c.path.startsWith('/inventory/label-queue?sort=name'))
+        .length;
+    const expectReceiveAtNewShelf = async (box: HTMLElement, calls: Call[]) => {
+      await waitFor(() => expect(shelf(box, '그린')).toHaveValue('A-01-03'));
+      await waitFor(() => expect(receiveButton(box)).toBeEnabled());
+      fireEvent.click(receiveButton(box));
+      await waitFor(() => expect(receives(calls)).toHaveLength(1));
+      expect(receives(calls)[0].body).toMatchObject({
+        shelves: expect.arrayContaining([
+          { id: 'q5', locationId: 'loc-A-01-03' },
+        ]),
+      });
+    };
+
+    it('처음 쓰는 정렬의 목록을 읽는 사이 풀리면, 먼저 떠난 응답은 버리고 새 응답으로만 입고한다', async () => {
+      const { box, calls, state } = await openWithOld();
+      const old = makeGate();
+      const next = makeGate();
+      typeShelf(box, '블루', 'Z-02-11');
+      fireEvent.change(within(box).getByLabelText(/블루.*매수/), {
+        target: { value: '7' },
+      });
+      pick(box, '블루');
+
+      state.nameListGate = old.wait;
+      await chooseSort(box, /상품명순/);
+      await waitFor(() => expect(nameReads(calls)).toBe(1));
+      state.nameListGate = next.wait;
+      await resolveOld();
+      await old.open();
+      await settle();
+
+      expect(nameReads(calls)).toBe(2);
+      expect(within(box).queryByText('그린')).not.toBeInTheDocument();
+      expect(within(box).queryByText(QUEUE_LOAD_FAILED)).toBeNull();
+      for (const button of within(box).queryAllByRole('button', {
+        name: /입고하기/,
+      }))
+        expect(button).toBeDisabled();
+
+      await next.open();
+      await waitFor(() => expect(shelf(box, '블루')).toHaveValue('Z-02-11'));
+      expect(within(box).getByLabelText(/블루.*매수/)).toHaveValue('7');
+      expect(within(box).getByLabelText('펜슬 블루 선택')).not.toBeChecked();
+      await expectReceiveAtNewShelf(box, calls);
+      expect(receives(calls)[0].body).toMatchObject({ ids: ['q5'] });
+    });
+
+    it('다른 정렬을 읽다 돌아온 사이 풀려도, 그 정렬로 다시 가면 먼저 떠난 응답을 쓰지 않는다', async () => {
+      const { box, calls, state } = await openWithOld();
+      const old = makeGate();
+      state.nameListGate = old.wait;
+      await chooseSort(box, /상품명순/);
+      await waitFor(() => expect(nameReads(calls)).toBe(1));
+      state.nameListGate = null;
+      await chooseSort(box, /넣은 순/);
+      await resolveOld();
+      await waitFor(() => expect(shelf(box, '그린')).toHaveValue('A-01-03'));
+
+      await chooseSort(box, /상품명순/);
+      await old.open();
+      await settle();
+
+      expect(nameReads(calls)).toBe(2);
+      await expectReceiveAtNewShelf(box, calls);
+    });
+
+    it('목록을 읽는 사이 창을 닫고 풀린 뒤 다시 열어도 먼저 떠난 응답으로 입고하지 않는다', async () => {
+      const { box: first, calls, state } = await openWithOld();
+      const close = (box: HTMLElement) =>
+        fireEvent.click(
+          within(box).getAllByRole('button', { name: '닫기' })[0]
+        );
+      const reopen = async () => {
+        fireEvent.click(
+          screen.getAllByRole('button', { name: '바코드 인쇄' })[0]
+        );
+        fireEvent.click(
+          await screen.findByRole('menuitem', { name: /^인쇄대기 목록/ })
+        );
+
+        return screen.findByRole('dialog', { name: /^인쇄대기 목록/ });
+      };
+      const old = makeGate();
+      close(first);
+      await settle();
+      state.listGate = old.wait;
+      close(await reopen());
+      state.listGate = null;
+      await resolveOld();
+
+      const box = await reopen();
+      await old.open();
+      await settle();
+
+      await expectReceiveAtNewShelf(box, calls);
     });
 
     it('풀린 뒤 목록을 다시 읽지 못하면 옛 목록으로 입고하지 않는다', async () => {

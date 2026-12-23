@@ -200,7 +200,7 @@ export function LabelQueueWindow({
   const isSent = unsettled !== null;
   const latest = useRef({ picked, placed, target, isSent, queueReceipts });
   latest.current = { picked, placed, target, isSent, queueReceipts };
-  const rereadKeys = useRef(new Set(unknownPutKeys(queueReceipts)));
+  const rereadKeys = useRef(new Set<string>());
   const { toast, show, hide } = useSaveToast();
   const canCreateShelf = useWorkPermissions().data?.createShelf === true;
   const findShelf = useFindShelf();
@@ -322,8 +322,13 @@ export function LabelQueueWindow({
     for (const key of fresh) rereadKeys.current.add(key);
 
     setPatchedAt(Date.now());
+    // 보이는 목록은 refetch 가 갈아 준다. 여기서 취소하면 인쇄 직전 확인이 옛 목록을 받는다.
+    void qc.cancelQueries({
+      queryKey: ['label-queue'],
+      predicate: (q) => q.state.data === undefined || !q.isActive(),
+    });
     void refetch();
-  }, [queueReceipts, refetch]);
+  }, [qc, queueReceipts, refetch]);
 
   useEffect(() => {
     if (!queue.data) return;
