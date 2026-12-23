@@ -1235,7 +1235,7 @@ export function LabelQueuePage({
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
           <DialogHeader>
             <DialogTitle className="text-[14px]">
-              {`미입고 ${count(heldUnreceived.length)}줄은 다 인쇄하면 목록에서 빠져요. 먼저 입고할까요?`}
+              {`미입고 ${count(heldUnreceived.length)}줄은 인쇄 후 다 나왔다고 답하면 목록에서 빠져요. 먼저 입고할까요?`}
             </DialogTitle>
             <DialogDescription>{`입고는 매수만큼, ${warehouseName}로 해요.`}</DialogDescription>
           </DialogHeader>
