@@ -184,7 +184,8 @@ export function ProductEditor({
     getDraftError,
     isAppliedElsewhere,
     hasHeldStock,
-    sendHeldStock,
+    planHeldStock,
+    settleHeldStock,
   } = useEditorSave({
     masterId,
     versionId,
@@ -228,13 +229,14 @@ export function ProductEditor({
     getDraft,
     flush,
     isUnsettled: () => getUnsettled().length > 0,
-    sendHeldStock,
+    planHeldStock,
+    settleHeldStock,
     onApplied: () => {
       toast.success('쇼핑몰에 반영했어요.');
       reopen(null);
     },
   });
-  const isApplying = apply.isUnlinked || apply.isInDoubt || apply.isPublishing;
+  const isApplying = apply.isInDoubt || apply.isPublishing;
   const guard = useLeaveGuard(
     unsettled.length > 0 ||
       state === 'saving' ||
@@ -364,10 +366,6 @@ export function ProductEditor({
   }
 
   function readProblem() {
-    if (apply.isUnlinked) {
-      return 'links';
-    }
-
     return apply.isInDoubt ? 'doubt' : null;
   }
 
@@ -397,14 +395,6 @@ export function ProductEditor({
         title: '쇼핑몰에 반영하고 있어요',
         description:
           '끝나기 전에 나가면 반영됐는지 알 수 없어요. 바꾼 재고 연결과 판매 방식은 사라질 수 있어요.',
-      };
-    }
-
-    if (apply.isUnlinked) {
-      return {
-        title: '재고 연결을 아직 저장하지 못했어요',
-        description:
-          '지금 나가면 바꾼 재고 연결과 판매 방식이 사라져요. 상품은 이미 반영했어요.',
       };
     }
 

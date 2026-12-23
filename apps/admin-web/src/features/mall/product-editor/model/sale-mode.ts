@@ -52,6 +52,7 @@ export function mergePolicy(
 
 export type HeldPolicy = {
   patch: Partial<StockPolicyDto>;
+  seen: Partial<StockPolicyDto>;
   current: Pick<EditorRow, 'saleMode' | 'date' | 'discontinuing'>;
   refused: Pick<EditorRow, 'saleMode' | 'date'> | null;
 };
@@ -102,6 +103,7 @@ export function mergeHeldPolicy(
     now,
   ].map(normalize);
   let patch: Partial<StockPolicyDto> = {};
+  let seen: Partial<StockPolicyDto> = {};
   let isRefused = false;
 
   for (const unit of HELD_UNITS) {
@@ -111,6 +113,7 @@ export function mergeHeldPolicy(
 
     if (edited !== old && current === old) {
       patch = { ...patch, ...unit(mine) };
+      seen = { ...seen, ...unit(theirs) };
     } else if (edited !== old && edited !== current) {
       isRefused = true;
     }
@@ -120,6 +123,7 @@ export function mergeHeldPolicy(
 
   return {
     patch,
+    seen,
     current: {
       saleMode: readSaleMode(merged),
       date: readSaleDate(merged),

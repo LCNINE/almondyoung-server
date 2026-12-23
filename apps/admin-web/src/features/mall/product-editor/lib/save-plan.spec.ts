@@ -565,8 +565,7 @@ describe('compareHeld', () => {
           ]),
         }),
       },
-      [serve('A', { ...RELEASE, comingSoonDate: '2027-03-01' })],
-      'm'
+      [serve('A', { ...RELEASE, comingSoonDate: '2027-03-01' })]
     );
 
     expect(
@@ -603,25 +602,37 @@ describe('compareHeld', () => {
             matchings: new Map([['var-a', { links, policy: base }]]),
           }),
         },
-        [serve(nowSku, now)],
-        'm'
+        [serve(nowSku, now)]
       );
       const hasPatch = Object.keys(patch).length > 0;
+      const isComingSoon = now.availabilityOverride === 'coming_soon';
+      const seenNow: Partial<StockPolicyDto> = {
+        preStockSellable: now.preStockSellable,
+        alwaysSellableZeroStock: now.alwaysSellableZeroStock,
+        availabilityOverride: now.availabilityOverride ?? null,
+        comingSoonDate: isComingSoon ? (now.comingSoonDate ?? null) : null,
+        restockDate: now.restockDate ?? null,
+        restockApproximate: now.restockApproximate ?? false,
+        discontinuing: now.discontinuing ?? false,
+      };
+      const seen = Object.fromEntries(
+        Object.entries(seenNow).filter(([key]) => key in patch)
+      );
 
       expect(others).toEqual([]);
-      expect(plan.item).toEqual(
-        sentSku && {
-          variantId: 'var-a',
-          masterId: 'm',
-          links: [{ skuId: sentSku, quantity: 1 }],
-          policy: {
-            preStockSellable: now.preStockSellable,
-            alwaysSellableZeroStock: now.alwaysSellableZeroStock,
-            ...patch,
-          },
-        }
+      expect(plan.change).toEqual(
+        sentSku || hasPatch
+          ? {
+              variantId: 'var-a',
+              ...(sentSku && { links: [{ skuId: sentSku, quantity: 1 }] }),
+              ...(hasPatch && { policy: patch }),
+              expected: {
+                ...(sentSku && { links: [{ skuId: nowSku, quantity: 1 }] }),
+                ...(hasPatch && { policy: seen }),
+              },
+            }
+          : null
       );
-      expect(plan.policy).toEqual(!sentSku && hasPatch ? patch : null);
 
       if (!isLinkRefused && !refusedSale) {
         expect(plan.refused).toBeNull();

@@ -1,6 +1,7 @@
 import { products } from '@/lib/api/domains';
-import { parseServerError } from '@/lib/api/server-error';
+import { parseServerError, record } from '@/lib/api/server-error';
 import type { VersionLifecycleError } from '../../products-detail/components/version-lifecycle-actions/version-lifecycle-actions-model';
+import type { EditorRow } from '../model/editor-row';
 import { findActiveId } from '../model/editor-screen';
 
 export const CONFLICT_TITLE = '다른 사람이 먼저 반영했어요';
@@ -26,4 +27,27 @@ export async function readStartConflict(
   } catch {
     return null;
   }
+}
+
+export function readChangedOptions(
+  error: unknown,
+  rows: Pick<EditorRow, 'variantId' | 'label'>[]
+): string[] | null {
+  const { code, errors } = parseServerError(error);
+
+  if (code !== 'HELD_STOCK_CHANGED') {
+    return null;
+  }
+
+  const ids = new Set(
+    (Array.isArray(errors) ? errors : []).flatMap((entry) => {
+      const variantId = record(entry)?.variantId;
+
+      return typeof variantId === 'string' ? [variantId] : [];
+    })
+  );
+
+  return rows
+    .filter((row) => row.variantId && ids.has(row.variantId))
+    .map((row) => row.label || '이 상품');
 }

@@ -13,10 +13,7 @@ import { products } from '@/lib/api/domains';
 import type { CanState } from '@/lib/auth/permission-check';
 import { useMe } from '@/lib/services/auth/queries';
 import { useCreateSku } from '@/lib/services/inventory/mutations';
-import {
-  useBulkUpsertVariantMatching,
-  useUpdateVariantStockPolicy,
-} from '@/lib/services/matching/mutations';
+import { useBulkUpsertVariantMatching } from '@/lib/services/matching/mutations';
 import {
   useBulkUpdateDraftVariants,
   useCreateMasterDraftVersion,
@@ -24,7 +21,7 @@ import {
   useUpdateMasterVersion,
 } from '@/lib/services/products/mutations';
 import type { ReportWork } from '../../use-report-work';
-import { findActiveId, findNewDraft } from '../model/editor-screen';
+import { findNewDraft } from '../model/editor-screen';
 import {
   createEditorSaver,
   type EditorSaverInput,
@@ -35,7 +32,7 @@ import { readMatchings } from './load-editor';
 import type {
   HeldInput,
   NewSkuRequest,
-  RefusedEdits,
+  HeldStockPlan,
   StepAccess,
 } from './save-plan';
 import { createSaveQueue, type SaveState } from './save-queue';
@@ -65,7 +62,8 @@ type EditorSave = {
   getDraftError: () => unknown;
   isAppliedElsewhere: () => boolean;
   hasHeldStock: () => boolean;
-  sendHeldStock: () => Promise<RefusedEdits[]>;
+  planHeldStock: () => Promise<HeldStockPlan>;
+  settleHeldStock: () => void;
 };
 
 function toAccess(state: CanState): StepAccess {
@@ -83,7 +81,6 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
   const { mutateAsync: updateVariants } = useBulkUpdateDraftVariants();
   const { mutateAsync: replaceRules } = useReplaceVersionPricingRules();
   const { mutateAsync: saveMatchings } = useBulkUpsertVariantMatching();
-  const { mutateAsync: savePolicy } = useUpdateVariantStockPolicy();
   const access = {
     version: toAccess(
       useCanRun(useUpdateMasterVersion, useBulkUpdateDraftVariants)
@@ -150,9 +147,6 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
 
           return id !== null;
         },
-        isActive: async () =>
-          findActiveId(await products.versions.listByMaster(masterId)) ===
-          versionId,
         createSku,
         readVersion: () => products.versions.getById(masterId, versionId),
         readRules: () => products.pricing.versions.getRules(versionId),
@@ -161,7 +155,6 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
           updateVariants({ masterId, versionId, dto: { updates } }),
         replaceRules: (dto) => replaceRules({ masterId, versionId, dto }),
         saveMatchings: (items) => saveMatchings({ items }),
-        savePolicy: (variantId, data) => savePolicy({ variantId, data }),
         readMatchings,
         findTakenNames,
       },
@@ -277,6 +270,7 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
     getDraftError: saver.getDraftError,
     isAppliedElsewhere: saver.isAppliedElsewhere,
     hasHeldStock: saver.hasHeldStock,
-    sendHeldStock: saver.sendHeldStock,
+    planHeldStock: saver.planHeldStock,
+    settleHeldStock: saver.settleHeldStock,
   };
 }

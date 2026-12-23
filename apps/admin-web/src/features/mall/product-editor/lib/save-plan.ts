@@ -8,6 +8,7 @@ import type {
 import type {
   BulkUpsertMatchingItemDto,
   CreateSkuInputDto,
+  HeldStockChangeDto,
   StockPolicyDto,
   VariantMatchingBatchItemDto,
 } from '@/lib/types/dto/matching';
@@ -729,15 +730,18 @@ export type HeldStock = { form: EditorForm; saved: SavedState };
 
 export type HeldPlan = {
   variantId: string;
-  item: BulkUpsertMatchingItemDto | null;
-  policy: Partial<StockPolicyDto> | null;
+  change: HeldStockChangeDto | null;
   refused: RefusedEdits | null;
+};
+
+export type HeldStockPlan = {
+  changes: HeldStockChangeDto[];
+  refused: RefusedEdits[];
 };
 
 export function compareHeld(
   { form, saved }: HeldStock,
-  items: VariantMatchingBatchItemDto[],
-  masterId: string
+  items: VariantMatchingBatchItemDto[]
 ): HeldPlan[] {
   const rows = new Map(form.rows.map((row) => [row.variantId, row]));
 
@@ -766,25 +770,23 @@ export function compareHeld(
       ...(!isUntouched && (readLinks(item) ?? NO_LINKS)),
     };
     const sendsLink = isUntouched && mineKey !== nowKey;
-    const { preStockSellable, alwaysSellableZeroStock } = now.policy;
+    const sendsPolicy = Object.keys(sale.patch).length > 0;
 
     return [
       {
         variantId,
-        item: sendsLink
-          ? {
-              variantId,
-              masterId,
-              links: toLinks(row),
-              policy: {
-                preStockSellable,
-                alwaysSellableZeroStock,
-                ...sale.patch,
-              },
-            }
-          : null,
-        policy:
-          !sendsLink && Object.keys(sale.patch).length > 0 ? sale.patch : null,
+        change:
+          sendsLink || sendsPolicy
+            ? {
+                variantId,
+                ...(sendsLink && { links: toLinks(row) }),
+                ...(sendsPolicy && { policy: sale.patch }),
+                expected: {
+                  ...(sendsLink && { links: now.links }),
+                  ...(sendsPolicy && { policy: sale.seen }),
+                },
+              }
+            : null,
         refused:
           isLinkRefused || sale.refused
             ? {

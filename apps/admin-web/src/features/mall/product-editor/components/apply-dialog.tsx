@@ -17,8 +17,6 @@ import type { Apply, ApplyStep } from '../lib/use-apply';
 import type { EditorChange } from '../model/editor-diff';
 import { OldValue } from './old-value';
 
-export const UNLINKED_TEXT = '상품은 반영했지만 재고 연결을 저장하지 못했어요.';
-
 type Props = {
   apply: Apply;
   hasHeldStock: boolean;
@@ -83,16 +81,6 @@ function describe(step: ApplyStep, hasHeldStock: boolean) {
       return {
         title: CONFLICT_TITLE,
         text: `${CONFLICT_TEXT}${hasHeldStock ? ' 최신 내용을 열면 바꾼 재고 연결과 판매 방식은 사라져요.' : ''}`,
-      };
-    case 'unlinked':
-      return {
-        title: UNLINKED_TEXT,
-        text: '바꾼 재고 연결과 판매 방식이 아직 쇼핑몰에 적용되지 않았어요.',
-      };
-    case 'superseded':
-      return {
-        title: '그 사이 다른 버전이 반영됐어요',
-        text: '저장하지 못한 재고 연결과 판매 방식은 넣지 않았어요. 최신 내용을 열어 확인해 주세요.',
       };
     case 'refused':
       return {
@@ -179,10 +167,8 @@ export function ApplyDialog({ apply, hasHeldStock, onOpenLatest }: Props) {
             </AlertDialogCancel>
           )}
           {step.name === 'confirm' && action('반영하기', apply.confirm)}
-          {(step.name === 'conflict' || step.name === 'superseded') &&
-            action('최신 내용 보기', onOpenLatest)}
+          {step.name === 'conflict' && action('최신 내용 보기', onOpenLatest)}
           {step.name === 'refused' && action('최신 내용 보기', apply.close)}
-          {step.name === 'unlinked' && action('다시 시도', apply.retryLinks)}
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

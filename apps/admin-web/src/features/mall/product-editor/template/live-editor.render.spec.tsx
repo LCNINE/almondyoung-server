@@ -30,7 +30,6 @@ const mockDeleteDraft = jest.fn();
 const mockUpdateVersion = jest.fn();
 const mockReplaceRules = jest.fn();
 const mockSaveMatchings = jest.fn();
-const mockSavePolicy = jest.fn();
 const mockPush = jest.fn();
 const mockRefresh = jest.fn();
 const reopen = jest.fn();
@@ -102,10 +101,6 @@ jest.mock('@/lib/services/products/mutations', () => {
   };
 });
 jest.mock('@/lib/services/matching/mutations', () => ({
-  useUpdateVariantStockPolicy: Object.assign(
-    () => ({ mutateAsync: mockSavePolicy }),
-    { permission: ['order.matching.write'] }
-  ),
   useBulkUpsertVariantMatching: Object.assign(
     () => ({ mutateAsync: mockSaveMatchings }),
     { permission: ['order.matching.write'] }
@@ -327,23 +322,6 @@ beforeEach(() => {
     async ({ items }: { items: BulkUpsertMatchingItemDto[] }) => ({
       data: items.map((item) => store(item)),
     })
-  );
-  mockSavePolicy.mockImplementation(
-    async ({
-      variantId,
-      data,
-    }: {
-      variantId: string;
-      data: BulkUpsertMatchingItemDto['policy'];
-    }) =>
-      store(
-        {
-          variantId,
-          links: readStored(variantId).matching?.links ?? [],
-          policy: data,
-        },
-        true
-      )
   );
 });
 
@@ -605,7 +583,6 @@ describe('판매 중 상품 고치기', () => {
     ).toBeTruthy();
     expect(screen.queryByText(/방금 저장했어요/)).toBeNull();
     expect(mockSaveMatchings).not.toHaveBeenCalled();
-    expect(mockSavePolicy).not.toHaveBeenCalled();
     expect(guarded()).toBe(true);
 
     await act(async () => {
@@ -622,13 +599,11 @@ describe('판매 중 상품 고치기', () => {
 });
 
 describe('쇼핑몰에 반영', () => {
-  it('바뀐 내용을 보여 주고, 두 번 눌러도 한 번 반영한 뒤 재고 연결을 보낸다', async () => {
+  it('바뀐 내용을 보여 주고, 두 번 눌러도 재고 연결과 판매 방식을 실어 한 번만 반영한다', async () => {
     const order: string[] = [];
     mockPublish.mockImplementation(async ({ versionId }) => {
       order.push('publish');
       sell(versionId);
-      expect(mockSaveMatchings).not.toHaveBeenCalled();
-      expect(mockSavePolicy).not.toHaveBeenCalled();
     });
     mount();
     editPrice();
@@ -649,8 +624,27 @@ describe('쇼핑몰에 반영', () => {
       masterId: 'm-1',
       versionId: 'ver-draft',
       expectedActiveVersionId: 'ver-live',
+      heldStock: [
+        {
+          variantId: 'var-1',
+          policy: {
+            preStockSellable: false,
+            alwaysSellableZeroStock: false,
+            availabilityOverride: 'manual_out_of_stock',
+            comingSoonDate: null,
+          },
+          expected: {
+            policy: {
+              preStockSellable: false,
+              alwaysSellableZeroStock: false,
+              availabilityOverride: null,
+              comingSoonDate: null,
+            },
+          },
+        },
+      ],
     });
-    expect(mockSavePolicy).toHaveBeenCalledTimes(1);
+    expect(mockSaveMatchings).not.toHaveBeenCalled();
     expect(reopen).toHaveBeenCalledWith(null);
   });
 
@@ -680,7 +674,6 @@ describe('쇼핑몰에 반영', () => {
     expect(await screen.findByText('다른 사람이 먼저 반영했어요')).toBeTruthy();
     expect(mockPublish).toHaveBeenCalledTimes(1);
     expect(mockSaveMatchings).not.toHaveBeenCalled();
-    expect(mockSavePolicy).not.toHaveBeenCalled();
     expect(screen.getByLabelText('값1 판매가')).toHaveProperty(
       'value',
       '1,500'
@@ -692,7 +685,7 @@ describe('쇼핑몰에 반영', () => {
     expect(reopen).toHaveBeenCalledWith(null);
   });
 
-  it('응답이 끊겼어도 반영됐으면 재고 연결을 이어서 보낸다', async () => {
+  it('응답이 끊겼어도 반영됐으면 다시 보내지 않고 마친다', async () => {
     mount();
     editSaleMode();
     await openApply();
@@ -704,7 +697,7 @@ describe('쇼핑몰에 반영', () => {
     await confirm();
 
     expect(mockPublish).toHaveBeenCalledTimes(1);
-    expect(mockSavePolicy).toHaveBeenCalledTimes(1);
+    expect(mockSaveMatchings).not.toHaveBeenCalled();
     expect(mockRefresh).toHaveBeenCalledWith('m-1', 'ver-draft');
     expect(reopen).toHaveBeenCalledWith(null);
   });
@@ -721,7 +714,6 @@ describe('쇼핑몰에 반영', () => {
     ).toBeTruthy();
     expect(mockPublish).toHaveBeenCalledTimes(1);
     expect(mockSaveMatchings).not.toHaveBeenCalled();
-    expect(mockSavePolicy).not.toHaveBeenCalled();
 
     await confirm();
     expect(mockPublish).toHaveBeenCalledTimes(2);
@@ -743,35 +735,52 @@ describe('쇼핑몰에 반영', () => {
     await confirm();
 
     expect(mockPublish).toHaveBeenCalledTimes(1);
-    expect(mockSavePolicy).toHaveBeenCalledTimes(1);
+    expect(reopen).toHaveBeenCalledWith(null);
   });
 
-  it('재고 연결만 실패하면 다시 시도할 때 재고 연결만 보낸다', async () => {
+  it('읽은 뒤 그 사이 바뀐 옵션이 있다고 서버가 거절하면 반영하지 않고 옵션 이름을 알려 준다', async () => {
     mount();
     editSaleMode();
     await openApply();
-    mockSavePolicy.mockRejectedValueOnce(new Error('timeout'));
+    mockPublish.mockRejectedValueOnce({
+      response: {
+        status: 409,
+        data: {
+          code: 'HELD_STOCK_CHANGED',
+          message: '그사이 재고 연결이나 판매 방식이 바뀐 옵션이 1개 있어요',
+          errors: [{ variantId: 'var-1' }],
+        },
+      },
+    });
+    await confirm();
+
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog.textContent).toMatch(
+      /그 사이 재고 연결이나 판매 방식이 바뀐 옵션이 있어서 반영하지 않았어요/
+    );
+    expect(within(dialog).getByRole('alert').textContent).toMatch(/값1/);
+    expect(reopen).not.toHaveBeenCalled();
+    expect(mockSaveMatchings).not.toHaveBeenCalled();
+
+    await confirm();
+    expect(mockPublish).toHaveBeenCalledTimes(2);
+    expect(reopen).toHaveBeenCalledWith(null);
+  });
+
+  it('재고 연결을 읽지 못하면 반영하지 않는다', async () => {
+    mount();
+    editSaleMode();
+    await openApply();
+    await screen.findByRole('button', { name: '반영하기' });
+    jest
+      .mocked(matchingClient.getVariantMatchingBatch)
+      .mockRejectedValueOnce(new Error('offline'));
     await confirm();
 
     expect(
-      await screen.findAllByText(
-        '상품은 반영했지만 재고 연결을 저장하지 못했어요.'
-      )
-    ).not.toHaveLength(0);
-    expect(guarded()).toBe(true);
-    expect(reopen).not.toHaveBeenCalled();
-
-    await act(async () => {
-      fireEvent.click(
-        within(screen.getByRole('alertdialog')).getByRole('button', {
-          name: '다시 시도',
-        })
-      );
-    });
-
-    expect(mockPublish).toHaveBeenCalledTimes(1);
-    expect(mockSavePolicy).toHaveBeenCalledTimes(2);
-    expect(reopen).toHaveBeenCalledWith(null);
+      await screen.findByText('바뀐 내용을 읽지 못했어요. 다시 눌러 주세요.')
+    ).toBeTruthy();
+    expect(mockPublish).not.toHaveBeenCalled();
   });
 
   it('그 사이 연결이 바뀌어 넣지 못한 수량은 옵션 이름과 함께 알려 주고, 확인하면 최신 내용을 연다', async () => {
@@ -796,7 +805,9 @@ describe('쇼핑몰에 반영', () => {
     expect(dialog.textContent).toMatch(/값1/);
     expect(dialog.textContent).toMatch(/1개 팔리면 5개/);
     expect(mockSaveMatchings).not.toHaveBeenCalled();
-    expect(mockSavePolicy).not.toHaveBeenCalled();
+    expect(mockPublish).toHaveBeenCalledWith(
+      expect.objectContaining({ heldStock: [] })
+    );
     expect(reopen).not.toHaveBeenCalled();
 
     fireEvent.click(
@@ -826,7 +837,9 @@ describe('쇼핑몰에 반영', () => {
     });
 
     expect(screen.queryByRole('list', { name: '적용하지 못한 값' })).toBeNull();
-    expect(mockSavePolicy).not.toHaveBeenCalled();
+    expect(mockPublish).toHaveBeenCalledWith(
+      expect.objectContaining({ heldStock: [] })
+    );
     expect(reopen).toHaveBeenCalledWith(null);
   });
 
@@ -919,31 +932,6 @@ describe('쇼핑몰에 반영', () => {
     ).toBeTruthy();
     expect(screen.getByText(/비교하지 못했어요: 가격/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: '반영하기' })).toBeNull();
-  });
-
-  it('재고 연결을 다시 보내기 전에 다른 버전이 반영됐으면 멈춘다', async () => {
-    mount();
-    editSaleMode();
-    await openApply();
-    mockSavePolicy.mockRejectedValueOnce(new Error('timeout'));
-    await confirm();
-    const dialog = await screen.findByRole('alertdialog');
-    const retry = await within(dialog).findByRole('button', {
-      name: '다시 시도',
-    });
-    sell('ver-other');
-    await act(async () => {
-      fireEvent.click(retry);
-    });
-
-    expect(
-      await screen.findByText('그 사이 다른 버전이 반영됐어요')
-    ).toBeTruthy();
-    expect(mockSavePolicy).toHaveBeenCalledTimes(1);
-    expect(reopen).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole('button', { name: '최신 내용 보기' }));
-    expect(reopen).toHaveBeenCalledWith(null);
   });
 
   it('추가 상품만 바뀌어도 바뀐 내용으로 보여 준다', async () => {

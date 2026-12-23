@@ -7,7 +7,6 @@ import type {
 import type {
   BulkUpsertMatchingItemDto,
   CreateSkuInputDto,
-  UpdateVariantStockPolicyDto,
   VariantMatchingBatchItemDto,
   VariantMatchingBatchResponseDto,
 } from '@/lib/types/dto/matching';
@@ -47,9 +46,9 @@ import {
   type HeldInput,
   type HeldPlan,
   type HeldStock,
+  type HeldStockPlan,
   type LoadedEditor,
   type NewSkuRequest,
-  type RefusedEdits,
   type SaveStep,
   type StepAccess,
 } from './save-plan';
@@ -57,16 +56,10 @@ import {
 const MATCHING_CHUNK = 100;
 const STATUS_CHUNK = 500;
 const MATCHING_PASSES = 2;
-const POLICY_WRITES = 5;
 
 export type EditorSaveApi = {
   createDraft(): Promise<void>;
   adoptDraft(): Promise<boolean>;
-  isActive(): Promise<boolean>;
-  savePolicy(
-    variantId: string,
-    policy: UpdateVariantStockPolicyDto
-  ): Promise<VariantMatchingBatchItemDto>;
   createSku(sku: CreateSkuInputDto): Promise<NamedSku>;
   readVersion(): Promise<MasterVersionDetailDto>;
   readRules(): Promise<PricingRulesResponseDto>;
@@ -118,7 +111,8 @@ type EditorSaver = {
   getDraftError: () => unknown;
   isAppliedElsewhere: () => boolean;
   hasHeldStock: () => boolean;
-  sendHeldStock: () => Promise<RefusedEdits[]>;
+  planHeldStock: () => Promise<HeldStockPlan>;
+  settleHeldStock: () => void;
 };
 
 export function readRefusal(error: unknown): string | null {
@@ -135,12 +129,6 @@ export function readRefusal(error: unknown): string | null {
 
 function hasLinks(recoveries: Recoveries): boolean {
   return [...recoveries.values()].some(({ links }) => links);
-}
-
-export class VersionSuperseded extends Error {
-  constructor() {
-    super('another version was applied');
-  }
 }
 
 function isLiveRefusal(error: unknown): boolean {
@@ -187,7 +175,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
   let draftError: Error | null = null;
   let isDraftInDoubt = false;
   let isAppliedElsewhere = false;
-  let heldStock: HeldStock | null = null;
+  let isHeldSettled = false;
 
   function assertAccess(step: SaveStep) {
     const access = accessOf(step);
@@ -570,106 +558,27 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     }
   }
 
-  async function assertStillActive(): Promise<void> {
-    if (!(await api.isActive())) {
-      throw new VersionSuperseded();
-    }
-  }
-
-  async function savePolicies(
-    plans: HeldPlan[]
-  ): Promise<VariantMatchingBatchItemDto[]> {
-    const waiting = plans.filter((plan) => plan.policy);
-    const answers: VariantMatchingBatchItemDto[] = [];
-    const failures: unknown[] = [];
-
-    async function work(): Promise<void> {
-      for (
-        let plan = waiting.shift();
-        plan?.policy && failures.length === 0;
-        plan = waiting.shift()
-      ) {
-        try {
-          answers.push(await api.savePolicy(plan.variantId, plan.policy));
-        } catch (error) {
-          failures.push(error);
-        }
-      }
-    }
-
-    if (waiting.length > 0) {
-      await assertStillActive();
-      await Promise.all(Array.from({ length: POLICY_WRITES }, work));
-    }
-
-    if (failures.length > 0) {
-      throw failures[0];
-    }
-
-    return answers;
-  }
-
-  async function sendHeld(
-    held: HeldStock,
-    ids: string[],
-    refused: Map<string, RefusedEdits>
-  ): Promise<string[]> {
-    assertAccess('matching');
-
-    const plans = compareHeld(held, await api.readMatchings(ids), masterId);
-    const items = plans.flatMap(({ item }) => item ?? []);
-    const answers: VariantMatchingBatchItemDto[] = [];
-
-    for (const plan of plans) {
-      refused.delete(plan.variantId);
-
-      if (plan.refused) {
-        refused.set(plan.variantId, plan.refused);
-      }
-    }
-
-    if (items.length > 0) {
-      await assertStillActive();
-      answers.push(...(await api.saveMatchings(items)).data);
-    }
-
-    answers.push(...(await savePolicies(plans)));
-
-    return compareHeld(held, answers, masterId).flatMap((plan) =>
-      plan.item || plan.policy ? [plan.variantId] : []
-    );
-  }
-
-  async function sendHeldStock(): Promise<RefusedEdits[]> {
-    heldStock ??= { form: assignIds(getForm(), saved), saved };
-
-    const refused = new Map<string, RefusedEdits>();
-    let ids = planHeldMatchings(heldStock.form, heldStock.saved, masterId).map(
+  async function planHeldStock(): Promise<HeldStockPlan> {
+    const held: HeldStock = { form: assignIds(getForm(), saved), saved };
+    const ids = planHeldMatchings(held.form, held.saved, masterId).map(
       (item) => item.variantId
     );
+    const plans: HeldPlan[] = [];
 
-    for (let pass = 0; pass < MATCHING_PASSES; pass += 1) {
-      const left: string[] = [];
-
-      for (const part of chunk(ids, MATCHING_CHUNK)) {
-        left.push(...(await sendHeld(heldStock, part, refused)));
-      }
-
-      ids = left;
+    for (const part of chunk(ids, STATUS_CHUNK)) {
+      assertAccess('matching');
+      plans.push(...compareHeld(held, await api.readMatchings(part)));
     }
 
-    if (ids.length > 0) {
-      throw new Error('saved matchings differ from the form');
-    }
-
-    saved = { ...saved, liveIds: new Set() };
-
-    return [...refused.values()];
+    return {
+      changes: plans.flatMap(({ change }) => change ?? []),
+      refused: plans.flatMap(({ refused }) => refused ?? []),
+    };
   }
 
   return {
     save: async () => {
-      if (heldStock) {
+      if (isHeldSettled) {
         return;
       }
 
@@ -727,9 +636,14 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     isAppliedElsewhere: () => isAppliedElsewhere,
 
     hasHeldStock: () =>
+      !isHeldSettled &&
       planHeldMatchings(assignIds(getForm(), saved), saved, masterId).length >
-      0,
+        0,
 
-    sendHeldStock,
+    planHeldStock,
+
+    settleHeldStock: () => {
+      isHeldSettled = true;
+    },
   };
 }

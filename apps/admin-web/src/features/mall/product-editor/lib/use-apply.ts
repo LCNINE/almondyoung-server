@@ -22,9 +22,9 @@ import {
 import type { EditorDraft } from '../model/editor-draft';
 import { findActiveId } from '../model/editor-screen';
 import { getRemaining } from '../model/remaining';
-import { VersionSuperseded } from './editor-saver';
+import { readChangedOptions } from './apply-refusals';
 import { nullWhenDenied } from './load-editor';
-import type { LoadedEditor, RefusedEdits } from './save-plan';
+import type { HeldStockPlan, LoadedEditor, RefusedEdits } from './save-plan';
 
 export type ApplyStep =
   | { name: 'checking' }
@@ -34,8 +34,6 @@ export type ApplyStep =
   | { name: 'unchecked'; notes: string[] }
   | { name: 'confirm'; changes: EditorChange[]; notes: string[] }
   | { name: 'conflict' }
-  | { name: 'unlinked' }
-  | { name: 'superseded' }
   | {
       name: 'refused';
       options: { label: string; changes: EditorChange[] }[];
@@ -50,7 +48,8 @@ type Input = {
   getDraft: () => EditorDraft;
   flush: () => Promise<void>;
   isUnsettled: () => boolean;
-  sendHeldStock: () => Promise<RefusedEdits[]>;
+  planHeldStock: () => Promise<HeldStockPlan>;
+  settleHeldStock: () => void;
   onApplied: () => void;
 };
 
@@ -59,6 +58,8 @@ const NOT_READ = '바뀐 내용을 읽지 못했어요. 다시 눌러 주세요.
 const NOT_PUBLISHED = '쇼핑몰에 반영되지 않았어요. 다시 눌러 주세요.';
 const IN_DOUBT =
   '쇼핑몰에 반영됐는지 확인하지 못했어요. 다시 누르면 먼저 확인할게요.';
+const HELD_CHANGED =
+  '그 사이 재고 연결이나 판매 방식이 바뀐 옵션이 있어서 반영하지 않았어요. 다시 눌러 주세요.';
 
 function toError(title: string): VersionLifecycleError {
   return { title, details: [] };
@@ -81,7 +82,16 @@ function readExtras(
   );
 }
 
-function explainRefusal(error: unknown): VersionLifecycleError {
+function explainRefusal(
+  error: unknown,
+  rows: EditorDraft['rows']
+): VersionLifecycleError {
+  const changed = readChangedOptions(error, rows);
+
+  if (changed) {
+    return { title: HELD_CHANGED, details: changed };
+  }
+
   const { status } = parseServerError(error);
   const isRefused =
     status !== null && status >= 400 && status < 500 && status !== 408;
@@ -98,7 +108,8 @@ export function useApply({
   getDraft,
   flush,
   isUnsettled,
-  sendHeldStock,
+  planHeldStock,
+  settleHeldStock,
   onApplied,
 }: Input) {
   const { masterId } = loaded.version;
@@ -113,6 +124,7 @@ export function useApply({
   const [isInDoubt, setIsInDoubt] = useState(false);
   const [isPublishing, setIsPublishing] = useState(false);
   const running = useRef(false);
+  const refused = useRef<RefusedEdits[]>([]);
 
   async function runOnce(task: () => Promise<void>) {
     if (running.current) {
@@ -245,11 +257,24 @@ export function useApply({
       }
     }
 
+    let plan: HeldStockPlan;
+
+    try {
+      plan = await planHeldStock();
+    } catch {
+      setError(toError(NOT_READ));
+
+      return null;
+    }
+
+    refused.current = plan.refused;
+
     try {
       await publish({
         masterId,
         versionId: getVersionId(),
         expectedActiveVersionId: liveId,
+        heldStock: plan.changes,
       });
 
       return 'published';
@@ -257,7 +282,7 @@ export function useApply({
       const outcome = await readOutcome();
 
       if (outcome === 'waiting') {
-        setError(explainRefusal(publishError));
+        setError(explainRefusal(publishError, getDraft().rows));
       }
 
       return outcome;
@@ -269,22 +294,10 @@ export function useApply({
     onApplied();
   }
 
-  async function sendLinks() {
-    let refused: RefusedEdits[];
+  function showApplied() {
+    settleHeldStock();
 
-    try {
-      refused = await sendHeldStock();
-    } catch (sendError) {
-      setStep(
-        sendError instanceof VersionSuperseded
-          ? { name: 'superseded' }
-          : { name: 'unlinked' }
-      );
-
-      return;
-    }
-
-    const options = refused
+    const options = refused.current
       .map(({ row, current }) => ({
         label: row.label || '이 상품',
         changes: compareStockFields(current, row),
@@ -299,8 +312,6 @@ export function useApply({
 
     finish();
   }
-
-  const isUnlinked = step.name === 'unlinked' || step.name === 'superseded';
 
   async function sendWhilePublishing(task: () => Promise<void>) {
     setIsPublishing(true);
@@ -318,13 +329,12 @@ export function useApply({
     error,
     step,
     isInDoubt,
-    isUnlinked,
     isPublishing,
     hasDraft: versionId !== liveId,
     show: () => {
       setOpen(true);
 
-      if (isInDoubt || isUnlinked) {
+      if (isInDoubt) {
         return;
       }
 
@@ -354,11 +364,10 @@ export function useApply({
           }
 
           if (outcome === 'published') {
-            await sendLinks();
+            showApplied();
           }
         })
       ),
-    retryLinks: () => void runOnce(() => sendWhilePublishing(sendLinks)),
   };
 }
 

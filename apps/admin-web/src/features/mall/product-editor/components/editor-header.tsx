@@ -18,7 +18,6 @@ import {
 import { cn } from '@/lib/utils/ui';
 import type { HeldInput } from '../lib/save-plan';
 import type { SaveState } from '../lib/save-queue';
-import { UNLINKED_TEXT } from './apply-dialog';
 
 const APP_BAR_HEIGHT = 58;
 const GAP = 12;
@@ -27,7 +26,7 @@ type LiveState = {
   hasDraft: boolean;
   hasHeldStock: boolean;
   draftError: 'refused' | 'unknown' | null;
-  problem: 'doubt' | 'links' | null;
+  problem: 'doubt' | null;
 };
 
 type Props = {
@@ -95,9 +94,7 @@ function SaveStatus({
   if (live?.problem) {
     return (
       <span role="alert" className="text-destructive">
-        {live.problem === 'links'
-          ? UNLINKED_TEXT
-          : '쇼핑몰에 반영했는지 아직 몰라요.'}
+        쇼핑몰에 반영했는지 아직 몰라요.
       </span>
     );
   }
