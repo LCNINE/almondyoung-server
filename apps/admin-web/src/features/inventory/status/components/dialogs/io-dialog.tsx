@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { onlineManager } from '@tanstack/react-query';
 import { LABEL_MAX_COPIES } from '@packages/domain-types/inventory-label';
 import { toast } from 'sonner';
@@ -21,19 +21,39 @@ import {
 import { usePermissionCheck } from '@/hooks/use-permission';
 import { skusClient } from '@/lib/api/domains/inventory/skus.client';
 import { stocksClient } from '@/lib/api/domains/inventory/stocks.client';
-import { useAdjustStock, useSimpleInbound } from '@/lib/services/inventory';
+import {
+  useAdjustStock,
+  useCreateShelf,
+  useSimpleInbound,
+} from '@/lib/services/inventory';
 import type {
   AdjustStockDto,
   StockSummaryGroupDto,
+  StockSummaryGroupSkuDto,
+  UsualShelfDto,
   WarehouseDto,
 } from '@/lib/types/dto/inventory';
 import { cn } from '@/lib/utils/ui';
+import {
+  ASK_ADMIN,
+  CHANGED_WHILE_CHECKING,
+  isUsualUnread,
+  noShelfText,
+  placedOn,
+  unknownShelfText,
+  useFindShelf,
+  USUAL_UNREAD,
+  usualShelf,
+  type Placed,
+} from '../../hooks/use-shelves';
 import { useStockSave, type Progress } from '../../hooks/use-stock-save';
 import {
   getPendingIo,
   ioName,
+  leftText,
   lineText,
   pendingIoText,
+  receivedText,
   sendIo,
   shortLineText,
   usePendingIo,
@@ -53,6 +73,7 @@ import {
   quantityProblem,
   ResultUnknownError,
   scanIncrement,
+  scannedIntoQty,
   STOCK_CHANGED,
   StockError,
   stockErrorText,
@@ -60,6 +81,12 @@ import {
   useRetryKeys,
 } from '../../utils/stock-write';
 import { LabelQueueButton } from '../toolbar/label-queue-button';
+import { ShelfField } from './shelf-field';
+import { ShelfHelp } from './shelf-help';
+
+type Mistake =
+  | { kind: 'no-quantity' | 'wrong-quantity' }
+  | { kind: 'shelf'; skuId: string };
 
 export function IoDialog({
   group,
@@ -110,6 +137,12 @@ export function IoDialog({
   const [code, setCode] = useState('');
   const [message, setMessage] = useState('');
   const [queueOn, setQueueOn] = useState(readToQueue);
+  const [placed, setPlaced] = useState<Record<string, Placed>>({});
+  const [mistake, setMistake] = useState<Mistake | null>(null);
+  const optionList = useRef<HTMLDivElement>(null);
+  const quantityInputs = useRef<Record<string, HTMLInputElement | null>>({});
+  const shownMistake = useRef<Mistake | null>(null);
+  const findShelf = useFindShelf();
   const [ask, setAsk] = useState<{ texts: string[]; go: () => void } | null>(
     null
   );
@@ -120,6 +153,130 @@ export function IoDialog({
   const waiting = !!pending && !(busy && !pending.unsure);
   const locked = busy || waiting;
   const note = memo.trim();
+
+  // 저장하는 동안 잠긴 칸에는 포커스가 가지 않아, 풀린 뒤에 옮긴다.
+  useEffect(() => {
+    if (locked || shownMistake.current === mistake) return;
+
+    shownMistake.current = mistake;
+
+    if (mistake) {
+      optionList.current
+        ?.querySelector<HTMLInputElement>('[aria-invalid="true"]')
+        ?.focus();
+    }
+  }, [mistake, locked]);
+
+  const placedOf = (sku: StockSummaryGroupSkuDto) =>
+    placedOn(sku, placed[sku.skuId]);
+
+  const place = (skuId: string, next: Placed) => {
+    setPlaced((prev) => ({ ...prev, [skuId]: next }));
+    setMistake((now) =>
+      now?.kind === 'shelf' && now.skuId === skuId ? null : now
+    );
+  };
+
+  const refuse = (text: string, wrong: Mistake) => {
+    setError('');
+    setMistake(wrong);
+    toast.error(text);
+  };
+
+  const isWrongQuantity = (text: string) => {
+    if (!isQuantityText(text)) return true;
+    if (mistake?.kind === 'wrong-quantity') return scannedIntoQty(text);
+
+    return (
+      mistake?.kind === 'no-quantity' &&
+      !Object.values(quantities).some((value) => Number(value) > 0)
+    );
+  };
+
+  const readUsual = async (skuId: string): Promise<UsualShelfDto> => {
+    const read = await stocksClient
+      .getSkuWarehouseStock(skuId, warehouse.id)
+      .catch((err: unknown) => {
+        throw new StockError(`${USUAL_UNREAD} ${stockErrorText(err)}`);
+      });
+
+    if (isUsualUnread(read)) {
+      throw new StockError(`${USUAL_UNREAD} ${ASK_ADMIN}`);
+    }
+
+    return {
+      usualShelfId: read.usualShelfId,
+      usualShelfCode: read.usualShelfCode,
+      canRememberUsual: read.canRememberUsual === true,
+    };
+  };
+
+  /** 다른 창에서 정해진 선반이 바뀌었을 수 있어 다시 읽고, 줄마다 넣을 선반을 정한다. 하나라도 막히면 null. */
+  const placeLines = async (lines: IoLine[]): Promise<IoLine[] | null> => {
+    const reads = await Promise.allSettled(
+      lines.map(({ skuId }) => readUsual(skuId))
+    );
+    const fresh = new Map<string, UsualShelfDto>();
+
+    reads.forEach((read, index) => {
+      if (read.status === 'fulfilled') {
+        fresh.set(lines[index].skuId, read.value);
+      }
+    });
+
+    assertOpen();
+    setSkus((prev) => prev.map((sku) => ({ ...sku, ...fresh.get(sku.skuId) })));
+
+    const ready: IoLine[] = [];
+
+    for (const [index, line] of lines.entries()) {
+      const { skuId } = line;
+      const wrong: Mistake = { kind: 'shelf', skuId };
+      const read = reads[index];
+
+      if (read.status === 'rejected') {
+        refuse(stockErrorText(read.reason), wrong);
+
+        return null;
+      }
+
+      const shown = skus.find((sku) => sku.skuId === skuId);
+      const { text, shelf } = placedOn(read.value, placed[skuId]);
+
+      if (!placed[skuId] && shelf?.id !== (shown && usualShelf(shown))?.id) {
+        toast.error(CHANGED_WHILE_CHECKING);
+
+        return null;
+      }
+
+      const found =
+        shelf ?? (text.trim() ? await findShelf(warehouse.id, text) : null);
+
+      assertOpen();
+
+      if (!found && text.trim()) {
+        refuse(unknownShelfText(text, canRun(useCreateShelf)), wrong);
+
+        return null;
+      }
+
+      if (!found && usualShelf(read.value)) {
+        refuse(noShelfText(line.name), wrong);
+
+        return null;
+      }
+
+      ready.push({
+        ...line,
+        ...(found && {
+          shelf: found,
+          remember: read.value.canRememberUsual === true,
+        }),
+      });
+    }
+
+    return ready;
+  };
 
   const applied = (lines: IoLine[]) => {
     setSkus((prev) =>
@@ -171,9 +328,11 @@ export function IoDialog({
   const receive = async (lines: IoLine[]) => {
     const body = {
       warehouseId: warehouse.id,
-      items: lines.map(({ skuId, quantity }) => ({
+      items: lines.map(({ skuId, quantity, shelf, remember }) => ({
         skuId,
         quantity,
+        ...(shelf && { locationId: shelf.id }),
+        ...(shelf && remember && { rememberAsUsual: true as const }),
         ...(note && { memo: note }),
       })),
     };
@@ -309,17 +468,23 @@ export function IoDialog({
           ? await enqueue(request.lines)
           : '';
 
-      onDone(`${name} 반영됐어요${queued}`);
+      const left = request.mode === 'in' ? leftText(request.lines) : '';
+
+      onDone(`${name} 반영됐어요${left}${queued}`);
     });
   };
 
-  const saveLines = (lines: IoLine[], sure: boolean) => {
+  const saveLines = (typed: IoLine[], sure: boolean) => {
     void run(async (progress) => {
       let queued = '';
 
-      progress.current = lineText(lines);
+      progress.current = lineText(typed);
 
-      if (!sure && (await asked(lines, () => saveLines(lines, true)))) return;
+      const lines = mode === 'in' ? await placeLines(typed) : typed;
+
+      if (!lines) return;
+
+      if (!sure && (await asked(lines, () => saveLines(typed, true)))) return;
 
       if (mode === 'in') {
         await receive(lines);
@@ -338,30 +503,55 @@ export function IoDialog({
         }
       }
 
-      complete(() => onDone(`${lineText(saved.current)} ${io}했어요${queued}`));
+      complete(() =>
+        onDone(
+          mode === 'in'
+            ? `${receivedText(saved.current)}${queued}`
+            : `${lineText(saved.current)} ${io}했어요${queued}`
+        )
+      );
     });
   };
 
-  const saveScanned = async (line: IoLine, progress: Progress) => {
+  const saveScanned = async (scanned: IoLine, progress: Progress) => {
+    const line = { ...scanned };
+
     if (mode === 'in') {
+      line.shelf = usualShelf(await readUsual(line.skuId)) ?? undefined;
       await receive([line]);
     } else {
       await ship(line);
     }
 
     progress.done.push(lineText([line]));
-    complete(() => setMessage(`${lineText([line])} ${io}했어요`));
+    complete(() => {
+      if (mode === 'out') {
+        setMessage(`${lineText([line])} ${io}했어요`);
+      } else {
+        setMessage(
+          line.shelf
+            ? receivedText([line])
+            : `${lineText([line])} 입고 · 정해진 선반이 없어 적치에 남겼어요`
+        );
+      }
+    });
   };
 
   const saveEach = () => {
     if (waiting || ask) return;
+
+    setMistake(null);
 
     const problem = quantityProblem(
       skus.map(({ skuId }) => quantities[skuId] ?? '')
     );
 
     if (problem) {
-      setError(problem);
+      if (mode === 'in') {
+        refuse(problem, { kind: 'wrong-quantity' });
+      } else {
+        setError(problem);
+      }
 
       return;
     }
@@ -375,7 +565,11 @@ export function IoDialog({
       .filter((line) => line.quantity > 0);
 
     if (lines.length === 0) {
-      setError(`${io}수량을 넣어 주세요`);
+      if (mode === 'in') {
+        refuse('입고수량을 넣어 주세요', { kind: 'no-quantity' });
+      } else {
+        setError('출고수량을 넣어 주세요');
+      }
 
       return;
     }
@@ -492,10 +686,126 @@ export function IoDialog({
         setAsk(null);
         setError('');
         setMessage('');
+        setMistake(null);
       }}
     >
       {label}
     </button>
+  );
+
+  const submitButton = (
+    <button
+      type="button"
+      className={LIST_BUTTON_PRIMARY}
+      disabled={locked || !!ask || !allowed || (tab === 'code' && !code.trim())}
+      onClick={submit}
+    >
+      {io}하기
+    </button>
+  );
+  const closeButton = (
+    <button
+      type="button"
+      className={LIST_BUTTON}
+      disabled={busy}
+      onClick={onClose}
+    >
+      닫기
+    </button>
+  );
+  const optionTable = (
+    <table
+      className={cn(
+        LIST_TABLE,
+        mode === 'in' && '[&_th]:sticky [&_th]:top-0 [&_th]:z-10'
+      )}
+    >
+      <thead>
+        <tr>
+          <th scope="col">바코드번호</th>
+          <th scope="col">
+            위치
+            {mode === 'in' && <ShelfHelp />}
+          </th>
+          <th scope="col">옵션이름</th>
+          {showCost && <th scope="col">원가</th>}
+          <th scope="col">현재재고</th>
+          <th scope="col">{io}수량</th>
+        </tr>
+      </thead>
+      <tbody>
+        {skus.map((sku) => {
+          const text = quantities[sku.skuId] ?? '';
+
+          return (
+            <tr key={sku.skuId}>
+              <td>{sku.barcodes.join(', ') || '-'}</td>
+              {mode === 'in' ? (
+                <td>
+                  <ShelfField
+                    sku={sku}
+                    warehouseId={warehouse.id}
+                    label={`${sku.skuName} 위치`}
+                    value={placedOf(sku).shelf}
+                    text={placedOf(sku).text}
+                    invalid={
+                      mistake?.kind === 'shelf' && mistake.skuId === sku.skuId
+                    }
+                    disabled={locked}
+                    onText={(next) => {
+                      setAsk(null);
+                      place(sku.skuId, { text: next, shelf: null });
+                    }}
+                    onPick={(shelf, chosen) => {
+                      if (chosen) setAsk(null);
+
+                      place(sku.skuId, { text: shelf.code, shelf });
+                    }}
+                    onDone={() => quantityInputs.current[sku.skuId]?.focus()}
+                  />
+                </td>
+              ) : (
+                <td>{sku.shelfPosition ?? '-'}</td>
+              )}
+              <td>{sku.skuName}</td>
+              {showCost && (
+                <td className="text-right whitespace-nowrap">
+                  {sku.unitCost === null
+                    ? '-'
+                    : `${numberText(sku.unitCost)}원`}
+                </td>
+              )}
+              <td className="text-right whitespace-nowrap">
+                {numberText(sku.onHandQuantity)} 개
+              </td>
+              <td className="text-center">
+                <input
+                  ref={(element) => {
+                    quantityInputs.current[sku.skuId] = element;
+                  }}
+                  className={cn(LIST_INPUT, QUANTITY_CELL)}
+                  inputMode="numeric"
+                  aria-label={`${sku.skuName} ${io}수량`}
+                  aria-invalid={isWrongQuantity(text)}
+                  value={text}
+                  disabled={locked}
+                  onChange={(event) => {
+                    const next = event.target.value;
+
+                    setAsk(null);
+                    setQuantities((prev) => ({
+                      ...prev,
+                      [sku.skuId]: next,
+                    }));
+                  }}
+                  onKeyDown={enter}
+                />
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
   );
 
   return (
@@ -504,27 +814,19 @@ export function IoDialog({
       onClose={onClose}
       locked={busy}
       className="sm:max-w-[860px]"
+      bodyClassName={mode === 'in' ? 'flex flex-col' : undefined}
       footer={
-        <>
-          <button
-            type="button"
-            className={LIST_BUTTON_PRIMARY}
-            disabled={
-              locked || !!ask || !allowed || (tab === 'code' && !code.trim())
-            }
-            onClick={submit}
-          >
-            {io}하기
-          </button>
-          <button
-            type="button"
-            className={LIST_BUTTON}
-            disabled={busy}
-            onClick={onClose}
-          >
-            닫기
-          </button>
-        </>
+        mode === 'in' ? (
+          <div className="relative flex w-full justify-center">
+            {submitButton}
+            <span className="absolute right-0">{closeButton}</span>
+          </div>
+        ) : (
+          <>
+            {submitButton}
+            {closeButton}
+          </>
+        )
       }
     >
       <div role="tablist" className="mb-3 flex gap-1">
@@ -691,61 +993,13 @@ export function IoDialog({
             상품명 <b>{group.groupName}</b> · 공급처명{' '}
             {group.supplierName ?? '-'}
           </p>
-          <table className={LIST_TABLE}>
-            <thead>
-              <tr>
-                <th scope="col">바코드번호</th>
-                <th scope="col">위치</th>
-                <th scope="col">옵션이름</th>
-                {showCost && <th scope="col">원가</th>}
-                <th scope="col">현재재고</th>
-                <th scope="col">{io}수량</th>
-              </tr>
-            </thead>
-            <tbody>
-              {skus.map((sku) => {
-                const text = quantities[sku.skuId] ?? '';
-
-                return (
-                  <tr key={sku.skuId}>
-                    <td>{sku.barcodes.join(', ') || '-'}</td>
-                    <td>{sku.shelfPosition ?? '-'}</td>
-                    <td>{sku.skuName}</td>
-                    {showCost && (
-                      <td className="text-right whitespace-nowrap">
-                        {sku.unitCost === null
-                          ? '-'
-                          : `${numberText(sku.unitCost)}원`}
-                      </td>
-                    )}
-                    <td className="text-right whitespace-nowrap">
-                      {numberText(sku.onHandQuantity)} 개
-                    </td>
-                    <td className="text-center">
-                      <input
-                        className={cn(LIST_INPUT, QUANTITY_CELL)}
-                        inputMode="numeric"
-                        aria-label={`${sku.skuName} ${io}수량`}
-                        aria-invalid={!isQuantityText(text)}
-                        value={text}
-                        disabled={locked}
-                        onChange={(event) => {
-                          const next = event.target.value;
-
-                          setAsk(null);
-                          setQuantities((prev) => ({
-                            ...prev,
-                            [sku.skuId]: next,
-                          }));
-                        }}
-                        onKeyDown={enter}
-                      />
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+          {mode === 'in' ? (
+            <div ref={optionList} className="min-h-[120px] overflow-auto">
+              {optionTable}
+            </div>
+          ) : (
+            optionTable
+          )}
         </>
       )}
 

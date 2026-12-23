@@ -449,6 +449,19 @@ export const useUpdateLocation = () => {
 };
 useUpdateLocation.permission = ['inventory.master.write'] as const satisfies PermissionRequirement;
 
+export const useCreateShelf = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    networkMode: 'always',
+    mutationFn: ({ warehouseId, code }: { warehouseId: string; code: string }) =>
+      locationsClient.createShelf(warehouseId, code),
+    onSettled: (_data, _error, { warehouseId }) => {
+      void queryClient.invalidateQueries({ queryKey: ['locations', warehouseId] });
+    },
+  });
+};
+useCreateShelf.permission = ['inventory.master.write'] as const satisfies PermissionRequirement;
+
 export const useAddCustomBin = () => {
   const queryClient = useQueryClient();
   return useMutation({

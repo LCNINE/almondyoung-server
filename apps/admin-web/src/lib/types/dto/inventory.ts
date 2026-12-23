@@ -42,7 +42,14 @@ export interface StockDetailDto {
   quantity: number;
 }
 
-export interface SkuWarehouseStockDto {
+/** 창고를 정해 읽은 정해진 선반. 이 칸을 모르는 서버면 비어 온다 */
+export interface UsualShelfDto {
+  usualShelfId?: string | null;
+  usualShelfCode?: string | null;
+  canRememberUsual?: boolean;
+}
+
+export interface SkuWarehouseStockDto extends UsualShelfDto {
   summary: {
     skuId: string;
     skuName: string;
@@ -374,6 +381,11 @@ export interface LocationListResponseDto {
   hasPrev: boolean;
 }
 
+export interface ShelfDto {
+  id: string;
+  code: string;
+}
+
 export interface LocationCreateResultDto {
   success: boolean;
   createdCount: number;
@@ -397,6 +409,8 @@ export interface SimpleInboundDto {
   items: Array<{
     skuId: string;
     quantity: number;
+    locationId?: string;
+    rememberAsUsual?: true;
     memo?: string;
   }>;
 }
@@ -887,7 +901,7 @@ export interface StockSummaryByGroupQuery {
   limit?: number;
 }
 
-export interface StockSummaryGroupSkuDto {
+export interface StockSummaryGroupSkuDto extends UsualShelfDto {
   skuId: string;
   skuName: string;
   skuCode: string;

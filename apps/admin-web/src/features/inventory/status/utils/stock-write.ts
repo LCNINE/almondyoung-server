@@ -71,6 +71,14 @@ export function stockErrorText(err: unknown): string {
   return text === UNKNOWN_RESULT_MESSAGE ? RESULT_UNKNOWN : text;
 }
 
+/** 서버가 말해 준 거절 이유를 그대로 보인다. */
+export function refusalText(err: unknown): string {
+  const { status, message } = parseServerError(err);
+  const refused = status !== null && [400, 404, 409].includes(status);
+
+  return refused && /[가-힣]/.test(message) ? message : stockErrorText(err);
+}
+
 const REJECTED_STATUS = [400, 404, 422];
 const REJECTED_CODES = [
   'STOCK_QUANTITY_CHANGED',

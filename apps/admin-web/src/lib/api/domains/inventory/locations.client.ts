@@ -16,6 +16,7 @@ import type {
   CreateZoneLocationRequest,
   UpdateLocationRequest,
   AddCustomBinRequest,
+  ShelfDto,
 } from '../../../types/dto/inventory';
 
 const BASE = `${ALMONDYOUNG_API_BASE_URL}/locations`;
@@ -48,6 +49,14 @@ export const locationsClient = {
 
   update: async (id: string, data: UpdateLocationRequest): Promise<LocationDto> => {
     const response = await client.put(`${BASE}/${encodeURIComponent(id)}`, data);
+    return response.data;
+  },
+
+  createShelf: async (warehouseId: string, code: string): Promise<ShelfDto> => {
+    const response = await client.post(
+      `${BASE}/warehouses/${encodeURIComponent(warehouseId)}/shelves`,
+      { code }
+    );
     return response.data;
   },
 

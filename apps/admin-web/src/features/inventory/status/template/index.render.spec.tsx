@@ -224,7 +224,7 @@ beforeEach(() => {
   jest.mocked(stocksClient.getUnshippedOrders).mockResolvedValue({ items: [] });
   jest
     .mocked(stocksClient.getSkuWarehouseStock)
-    .mockResolvedValue({ summary: null, details: [] });
+    .mockResolvedValue({ summary: null, details: [], usualShelfId: null });
   jest
     .mocked(skusClient.getSku)
     .mockImplementation(async (id) =>
@@ -1078,6 +1078,7 @@ describe('표', () => {
     const start = async () => {
       jest.mocked(stocksClient.getSkuWarehouseStock).mockResolvedValue({
         summary: null,
+        usualShelfId: null,
         details: [
           {
             locationId: 'loc-a',
@@ -1355,7 +1356,12 @@ describe('표', () => {
   });
 
   it.each([
-    ['반영되면', null, '반영됐어요. 인쇄대기에 3장 넣었어요', 'success'],
+    [
+      '반영되면',
+      null,
+      '반영됐어요 · 선반은 물류앱 적치에서 넣어요. 인쇄대기에 3장 넣었어요',
+      'success',
+    ],
     ['거절되면', 404, '반영되지 않았어요. 없는 상품', 'error'],
   ] as const)(
     '다시 확인한 입고가 %s 창을 닫고 알린 뒤 목록을 다시 불러온다',
