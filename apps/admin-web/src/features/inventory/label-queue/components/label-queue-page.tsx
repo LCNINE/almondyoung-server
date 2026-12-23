@@ -38,10 +38,8 @@ import {
   useSkuLabelImages,
   useWarehouses,
 } from '@/lib/services/inventory';
-import { userApi } from '@/lib/api/domains/users';
-import { authQueryKeys } from '@/lib/services/auth/query-keys';
-import { useMe } from '@/lib/services/users';
 import { ShelfField } from '@/features/inventory/status/components/dialogs/shelf-field';
+import { useCurrentUser } from '@/features/inventory/status/hooks/use-current-user';
 import {
   ASK_ADMIN,
   CHANGED_WHILE_CHECKING,
@@ -106,7 +104,8 @@ export const RECEIVED_PRINT_AGAIN =
 export const RECEIVED_COPIES_CHANGED =
   '입고는 끝났어요. 그 사이 인쇄대기 매수가 바뀌어 인쇄하지 않았어요. 매수를 확인하고 다시 골라 주세요';
 export const PRINT_NOTICE =
-  '인쇄하면 인쇄한 줄은 목록에서 지워져요. 다시 뽑으려면 다시 넣어 주세요.';
+  '인쇄한 뒤 다 나왔다고 답하면 목록에서 빠져요. 다시 뽑으려면 다시 넣어 주세요.';
+export const PRINT_KEPT = '목록에 그대로 뒀어요. 다시 인쇄할 수 있어요';
 
 export const overTotal = (sheets: number) =>
   `한 번에 ${count(LABEL_MAX_TOTAL)}장까지 인쇄할 수 있어요. 지금 ${count(sheets)}장이에요`;
@@ -162,7 +161,7 @@ function landedText({ landed }: LabelQueueLine) {
   return landed.pending ? '입고존 · 적치 대기' : (landed.code ?? '-');
 }
 
-type PrintOutcome = 'printed' | 'failed' | 'not-removed';
+type PrintOutcome = 'printed' | 'kept' | 'failed' | 'not-removed';
 
 export function LabelQueuePage({
   initialWarehouseId,
@@ -177,6 +176,10 @@ export function LabelQueuePage({
   const [allCopies, setAllCopies] = useState('1');
   const [target, setTarget] = useState(initialWarehouseId ?? '');
   const [asking, setAsking] = useState<LabelQueueLine[] | null>(null);
+  const [printed, setPrinted] = useState<{
+    sheets: number;
+    answer: (all: boolean) => void;
+  } | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [msg, setMsg] = useState('');
   const [error, setError] = useState('');
@@ -188,8 +191,8 @@ export function LabelQueuePage({
   const [placed, setPlaced] = useState<Record<string, Placed>>({});
   const [mistake, setMistake] = useState<{ id: string } | null>(null);
   const [wrongIds, setWrongIds] = useState<Set<string>>(new Set());
-  const { data: me } = useMe();
-  const pendingReceive = pendingReceiveOf(me?.id ?? '');
+  const { userId, assertSameUser } = useCurrentUser();
+  const pendingReceive = pendingReceiveOf(userId);
   const pending = pendingReceive.usePending();
   // 이 화면에서 보낸 입고와, 이어서 인쇄하려던 줄. 화면을 떠나면 잊어 저절로 인쇄하지 않는다.
   const asked = useRef<{ key: string; toPrint: LabelQueueLine[] | null }>(null);
@@ -463,7 +466,7 @@ export function LabelQueuePage({
   ): Promise<Receipt | null> => {
     if (!targetWarehouse) throw new Error('입고할 창고를 골라 주세요');
 
-    if (!me) {
+    if (!userId) {
       throw new Error(
         '내 계정을 확인하지 못했어요. 새로고침한 뒤 다시 눌러 주세요'
       );
@@ -626,20 +629,7 @@ export function LabelQueuePage({
     if (!left || left.sending || !canRun(useReceiveQueue)) return;
 
     void guard(async () => {
-      const now = await userApi.getMe().catch(() => {
-        throw new Error(
-          '내 계정을 확인하지 못해 보내지 않았어요. 잠시 뒤 다시 확인해 주세요'
-        );
-      });
-
-      if (now.id !== me?.id) {
-        qc.setQueryData(authQueryKeys.me(), now);
-        void qc.invalidateQueries({ queryKey: authQueryKeys.myPermissions() });
-
-        throw new Error(
-          '로그인한 계정이 바뀌어 앞 사람의 입고를 다시 확인하지 않았어요'
-        );
-      }
+      await assertSameUser('입고');
 
       if (!alive.current) return;
 
@@ -666,6 +656,18 @@ export function LabelQueuePage({
 
     return left ? `. ${count(left)}장은 목록에 남겨 뒀어요` : '';
   };
+
+  /** 인쇄 창은 취소해도 인쇄한 것과 똑같이 닫혀, 바코드가 나왔는지 사람에게 묻는다. */
+  const askPrinted = (sheets: number) =>
+    new Promise<boolean>((resolve) =>
+      setPrinted({
+        sheets,
+        answer: (all) => {
+          setPrinted(null);
+          resolve(all);
+        },
+      })
+    );
 
   const printItems = async (all: PrintItem[]): Promise<PrintOutcome> => {
     const items = all.filter((i) => !i.line.deleted && i.copies > 0);
@@ -714,6 +716,14 @@ export function LabelQueuePage({
         waitForAfterPrint: true,
         isCancelled: () => !alive.current,
       });
+
+      if (!alive.current) return 'failed';
+
+      if (!(await askPrinted(batch.labels))) {
+        say(PRINT_KEPT);
+
+        return 'kept';
+      }
 
       const done = items.filter((i) => !skipped.has(i.line.skuId));
 
@@ -841,7 +851,11 @@ export function LabelQueuePage({
       items.push({ line, copies: Math.min(wanted, LABEL_MAX_TOTAL) });
     }
 
-    if ((await printItems(items)) === 'failed')
+    const outcome = await printItems(items);
+
+    if (outcome === 'kept') setPicked(new Set(items.map((i) => i.line.id)));
+
+    if (outcome === 'failed')
       setError((e) =>
         e && e !== RECEIVED_PRINT_AGAIN
           ? `${RECEIVED_PRINT_AGAIN}. ${e}`
@@ -942,7 +956,7 @@ export function LabelQueuePage({
       </div>
       <p className="text-[12px] text-[#666]">
         {inTurns
-          ? `한 번에 ${count(LABEL_MAX_TOTAL)}장까지 인쇄해요. 인쇄한 장수만큼만 줄고 나머지는 목록에 남아요.`
+          ? `한 번에 ${count(LABEL_MAX_TOTAL)}장까지 인쇄해요. 다 나왔다고 답하면 그 장수만큼만 줄고 나머지는 목록에 남아요.`
           : PRINT_NOTICE}
       </p>
       {pending && !working && (
@@ -1221,7 +1235,7 @@ export function LabelQueuePage({
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
           <DialogHeader>
             <DialogTitle className="text-[14px]">
-              {`미입고 ${count(heldUnreceived.length)}줄은 인쇄하면 목록에서 사라져요. 먼저 입고할까요?`}
+              {`미입고 ${count(heldUnreceived.length)}줄은 다 인쇄하면 목록에서 빠져요. 먼저 입고할까요?`}
             </DialogTitle>
             <DialogDescription>{`입고는 매수만큼, ${warehouseName}로 해요.`}</DialogDescription>
           </DialogHeader>
@@ -1262,6 +1276,39 @@ export function LabelQueuePage({
                 입고하고 인쇄
               </button>
             </Can>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        open={printed !== null}
+        onOpenChange={(open) => {
+          if (!open) printed?.answer(false);
+        }}
+      >
+        <DialogContent className="sm:max-w-xl">
+          <DialogHeader>
+            <DialogTitle className="text-[14px]">
+              바코드가 다 나왔나요?
+            </DialogTitle>
+            <DialogDescription>
+              {`${count(printed?.sheets ?? 0)}장을 인쇄 창으로 보냈어요. 인쇄 창에서 취소했거나 덜 나왔으면 그대로 두세요.`}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <button
+              type="button"
+              className={LIST_BUTTON}
+              onClick={() => printed?.answer(false)}
+            >
+              아니요, 그대로 두기
+            </button>
+            <button
+              type="button"
+              className={LIST_BUTTON_PRIMARY}
+              onClick={() => printed?.answer(true)}
+            >
+              네, 목록에서 빼기
+            </button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

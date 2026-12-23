@@ -28,6 +28,7 @@ import { locationRow } from '../../status/utils/__fixtures__/stock';
 import { pendingReceiveOf } from '../lib/pending-receive';
 import {
   LabelQueuePage,
+  PRINT_KEPT,
   PRINT_NOTICE,
   QUEUE_CHANGED,
   QUEUE_LOAD_FAILED,
@@ -182,6 +183,11 @@ const pick = (name: string) =>
 const printButton = () =>
   screen.getByRole('button', { name: /^선택한 \d+줄 인쇄/ });
 
+const allPrinted = async () =>
+  userEvent.click(
+    await screen.findByRole('button', { name: '네, 목록에서 빼기' })
+  );
+
 beforeAll(() => {
   if (!globalThis.crypto.randomUUID)
     Object.defineProperty(globalThis.crypto, 'randomUUID', {
@@ -279,7 +285,7 @@ describe('LabelQueuePage', () => {
 
     expect(
       within(dialog).getByText(
-        '미입고 1줄은 인쇄하면 목록에서 사라져요. 먼저 입고할까요?'
+        '미입고 1줄은 다 인쇄하면 목록에서 빠져요. 먼저 입고할까요?'
       )
     ).toBeTruthy();
     expect(
@@ -319,6 +325,7 @@ describe('LabelQueuePage', () => {
     fireEvent.click(printButton());
     fireEvent.click(printButton());
 
+    await allPrinted();
     await waitFor(() => expect(api.consume).toHaveBeenCalled());
     expect(mockSkuImages).toHaveBeenCalledTimes(1);
     expect(mockSkuImages).toHaveBeenCalledWith({
@@ -370,6 +377,8 @@ describe('LabelQueuePage', () => {
         name: '입고 없이 인쇄',
       })
     );
+
+    await allPrinted();
 
     const alert = await screen.findByText(/목록에서 빼지 못했어요/);
 
@@ -437,6 +446,7 @@ describe('LabelQueuePage', () => {
       })
     );
 
+    await allPrinted();
     await waitFor(() => expect(api.consume).toHaveBeenCalled());
     expect(api.receive).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -625,6 +635,8 @@ describe('LabelQueuePage', () => {
     await screen.findByText('바코드 인쇄대기 목록 1줄');
     pick('상품1 옵션1');
     fireEvent.click(printButton());
+
+    await allPrinted();
 
     const alert = await screen.findByText(/뺐는지 확인하지 못했어요/);
 
@@ -1226,6 +1238,7 @@ describe('들어갈 선반', () => {
       screen.getByRole('button', { name: '입고 없이 인쇄' })
     );
 
+    await allPrinted();
     await waitFor(() => expect(api.consume).toHaveBeenCalled());
     expect(api.receive).not.toHaveBeenCalled();
   });
@@ -1479,6 +1492,7 @@ describe('들어갈 선반', () => {
       expect(print).not.toHaveBeenCalled();
       await userEvent.click(await recheckButton());
 
+      await allPrinted();
       await waitFor(() =>
         expect(api.consume).toHaveBeenCalledWith([{ id: 'in', copies: 3 }])
       );
@@ -1666,6 +1680,86 @@ describe('들어갈 선반', () => {
   });
 });
 
+describe('인쇄 창이 닫힌 뒤', () => {
+  const ask = () =>
+    screen.findByRole('dialog', { name: '바코드가 다 나왔나요?' });
+  const isPicked = (name: string) =>
+    screen.getByRole<HTMLInputElement>('checkbox', { name: `${name} 선택` })
+      .checked;
+  const openAndPrint = async () => {
+    api.list.mockResolvedValue([line({ id: 'a', skuId: '1', copies: 2 })]);
+    mockSkuImages.mockResolvedValue(batch(2));
+    setup();
+    await screen.findByText('바코드 인쇄대기 목록 1줄');
+    pick('상품1 옵션1');
+    fireEvent.click(printButton());
+    await ask();
+  };
+
+  it('다 나왔는지 답하기 전에는 빼지 않는다', async () => {
+    await openAndPrint();
+
+    expect(print).toHaveBeenCalledTimes(1);
+    expect(api.consume).not.toHaveBeenCalled();
+    await allPrinted();
+    await waitFor(() =>
+      expect(api.consume).toHaveBeenCalledWith([{ id: 'a', copies: 2 }])
+    );
+  });
+
+  it.each([
+    [
+      '아니요를 누르면',
+      () =>
+        userEvent.click(
+          screen.getByRole('button', { name: '아니요, 그대로 두기' })
+        ),
+    ],
+    ['Esc 로 닫으면', () => userEvent.keyboard('{Escape}')],
+    ['그대로 Enter 를 치면', () => userEvent.keyboard('{Enter}')],
+  ])('%s 빼지 않고 고른 줄로 다시 인쇄할 수 있다', async (_name, answer) => {
+    await openAndPrint();
+    await answer();
+
+    expect(await screen.findByText(PRINT_KEPT)).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(api.consume).not.toHaveBeenCalled();
+    expect(isPicked('상품1 옵션1')).toBe(true);
+
+    fireEvent.click(printButton());
+    await ask();
+    expect(print).toHaveBeenCalledTimes(2);
+  });
+
+  it('입고하고 인쇄한 것도 아니요면 두고, 입고된 줄이 골라져 있다', async () => {
+    const before = [
+      line({ id: 'out', skuId: '1', copies: 3, received: false }),
+    ];
+    api.list
+      .mockResolvedValueOnce(before)
+      .mockResolvedValueOnce(before)
+      .mockResolvedValue([line({ id: 'in', skuId: '1', copies: 3 })]);
+    api.receive.mockResolvedValue({ received: 1, lineIds: ['in'] });
+    mockSkuImages.mockResolvedValue(batch(3));
+    setup();
+    await screen.findByText('바코드 인쇄대기 목록 1줄');
+    pick('상품1 옵션1');
+    fireEvent.click(printButton());
+    fireEvent.click(screen.getByRole('button', { name: '입고하고 인쇄' }));
+    await ask();
+    fireEvent.click(
+      screen.getByRole('button', { name: '아니요, 그대로 두기' })
+    );
+
+    expect(await screen.findByText(PRINT_KEPT)).toBeTruthy();
+    expect(api.consume).not.toHaveBeenCalled();
+    expect(isPicked('상품1 옵션1')).toBe(true);
+    expect(
+      screen.queryByText(RECEIVED_PRINT_AGAIN, { exact: false })
+    ).toBeNull();
+  });
+});
+
 describe('한 줄이 200장을 넘으면', () => {
   const parts = (id: 'id' | 'skuId', value: string, ...copies: number[]) =>
     copies.map((n) => ({ [id]: value, copies: n }));
@@ -1698,6 +1792,7 @@ describe('한 줄이 200장을 넘으면', () => {
     expect(api.setCopies).not.toHaveBeenCalled();
 
     fireEvent.click(printButton());
+    await allPrinted();
     await waitFor(() => expect(api.consume).toHaveBeenCalled());
     expect(mockSkuImages.mock.calls[0][0].items).toEqual(
       parts('skuId', '1', 200, 20)
@@ -1726,6 +1821,7 @@ describe('한 줄이 200장을 넘으면', () => {
     fireEvent.click(printButton());
     fireEvent.click(screen.getByRole('button', { name: '입고하고 인쇄' }));
 
+    await allPrinted();
     await waitFor(() => expect(api.consume).toHaveBeenCalled());
     expect(sheetsOf()).toEqual({
       drawn: [500],
@@ -1772,6 +1868,7 @@ describe('한 줄이 200장을 넘으면', () => {
     fireEvent.click(printButton());
     fireEvent.click(screen.getByRole('button', { name: '입고하고 인쇄' }));
 
+    await allPrinted();
     await waitFor(() => expect(api.consume).toHaveBeenCalled());
     expect(api.consume).toHaveBeenCalledWith(parts('id', 'in', 200, 20));
     expect(sheetsOf()).toEqual({
@@ -1802,6 +1899,7 @@ describe('한 줄이 200장을 넘으면', () => {
         '선택한 1줄 인쇄 · 620장 중 500장'
       );
       fireEvent.click(printButton());
+      await allPrinted();
       await screen.findByText(
         '바코드 500장을 인쇄 창으로 보냈어요. 120장은 목록에 남겨 뒀어요'
       );
@@ -1819,6 +1917,7 @@ describe('한 줄이 200장을 넘으면', () => {
       }
 
       fireEvent.click(printButton());
+      await allPrinted();
       await screen.findByText('인쇄대기 줄이 없어요');
 
       const tried = failsOnce ? [500, 120, 120] : [500, 120];
