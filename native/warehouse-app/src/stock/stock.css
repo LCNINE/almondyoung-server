@@ -1382,4 +1382,152 @@
   50% {
     opacity: 0.45;
   }
+  .stock-app .ioin {
+    min-height: 240px;
+  }
+  .stock-app .ioin .scroll {
+    flex: 1;
+  }
+  .stock-app .ioin th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    box-shadow: inset 0 -0.5px 0 rgba(0, 0, 0, 0.1);
+  }
+  .stock-app .iofoot {
+    flex: none;
+    display: flex;
+    justify-content: center;
+    padding: 14px 16px;
+    border-top: 0.5px solid rgba(0, 0, 0, 0.14);
+  }
+  .stock-app .shelfcell {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+  }
+  .stock-app .shelfin {
+    width: 130px;
+    max-width: 100%;
+    height: 34px;
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .stock-app .shelfin::placeholder {
+    color: #6e6e73;
+    font-weight: 400;
+  }
+  .stock-app .shelfhint {
+    min-height: 17px;
+    font-size: 12px;
+    line-height: 1.4;
+    color: #6e6e73;
+    word-break: keep-all;
+  }
+  .stock-app .shelfhint.bad {
+    color: #d70015;
+    font-weight: 600;
+  }
+  .stock-app .field[aria-invalid='true'],
+  .stock-app .qty[aria-invalid='true'] {
+    box-shadow: inset 0 0 0 1.5px #d70015 !important;
+  }
+  .stock-app .field[aria-invalid='true']:focus,
+  .stock-app .qty[aria-invalid='true']:focus {
+    box-shadow:
+      inset 0 0 0 1.5px #d70015,
+      0 0 0 3px rgba(215, 0, 21, 0.18) !important;
+  }
+  .stock-app .shelflist,
+  .stock-app .shelfhelp {
+    z-index: 30;
+    overflow: auto;
+    background: #fff;
+    color: #1d1d1f;
+    font-weight: 400;
+    text-align: left;
+    white-space: normal;
+    word-break: keep-all;
+    box-shadow:
+      0 0 0 0.5px rgba(0, 0, 0, 0.16),
+      0 12px 32px rgba(0, 0, 0, 0.2);
+  }
+  .stock-app .shelflist {
+    padding: 6px;
+    border-radius: 10px;
+  }
+  .stock-app .shelflist ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .stock-app .shelflist li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-height: 38px;
+    padding: 0 10px;
+    border-radius: 7px;
+    font-size: 15px;
+    cursor: pointer;
+  }
+  .stock-app .shelflist li:hover {
+    background: #f2f2f4;
+  }
+  .stock-app .shelflist li[aria-selected='true'] {
+    background: #e5f0ff;
+  }
+  .stock-app .shelflist b,
+  .stock-app .shelfhelp b {
+    font-weight: 600;
+  }
+  .stock-app .shelflist .note,
+  .stock-app .shelflist .guide {
+    font-size: 13px;
+    color: #6e6e73;
+  }
+  .stock-app .shelflist .guide:not(:empty) {
+    padding: 8px 10px;
+    line-height: 1.45;
+  }
+  .stock-app .qmark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    margin: -6px 0;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    vertical-align: middle;
+  }
+  .stock-app .qmark span {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #6e6e73;
+    color: #fff;
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .stock-app .qmark:focus-visible {
+    outline: 2px solid rgba(0, 122, 255, 0.5);
+    outline-offset: 0;
+  }
+  .stock-app .shelfhelp {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 16px 18px;
+    border-radius: 12px;
+    font-size: 14px;
+    line-height: 1.5;
+  }
 }

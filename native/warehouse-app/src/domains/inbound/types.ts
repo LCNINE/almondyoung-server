@@ -89,7 +89,14 @@ export interface CancelPurchaseOrderReceiptResult {
 
 export interface SimpleInboundInput {
   warehouseId: string;
-  items: Array<{ skuId: string; quantity: number; memo?: string }>;
+  items: Array<{
+    skuId: string;
+    quantity: number;
+    /** 없으면 입고존에 들어가 적치 대기로 남는다. */
+    locationId?: string;
+    rememberAsUsual?: boolean;
+    memo?: string;
+  }>;
   idempotencyKey: string;
 }
 

@@ -7,7 +7,7 @@ import {
 } from '@tanstack/react-query';
 import { useApiClient } from '../core/data/ApiClientProvider';
 import { errorMessage } from '../core/data/errorMessage';
-import { ConflictError } from '../core/data/httpClient';
+import { ApiError, ConflictError } from '../core/data/httpClient';
 import type { SkuDetail } from '../domains/inventory/types';
 import type {
   StockDetailRow,
@@ -48,6 +48,19 @@ export function useRetryKeys() {
 
 export const stockErrorText = (err: unknown) =>
   err instanceof StockError ? err.message : errorMessage(err);
+
+const REFUSED = [400, 409];
+
+/** 서버가 우리말로 알려 준 거절 이유가 있으면 그대로, 없으면 공용 문구. */
+export function refusalText(err: unknown, statuses = REFUSED): string {
+  if (err instanceof ApiError && statuses.includes(err.status)) {
+    const said = err.serverMessage ?? err.message;
+
+    if (/[가-힣]/.test(said)) return said;
+  }
+
+  return stockErrorText(err);
+}
 
 export function stockGroupsPath(q: StockGroupsQuery): string {
   const params = new URLSearchParams({ warehouseId: q.warehouseId });

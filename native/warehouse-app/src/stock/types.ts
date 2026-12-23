@@ -74,6 +74,10 @@ export interface StockSku {
   warehouseId: string;
   warehouseName: string;
   shelfPosition: string | null;
+  /** 등록된 정해진 선반. 없으면 null 이고 code 에는 가져온 글자가 남을 수 있다. */
+  usualShelfId: string | null;
+  usualShelfCode: string | null;
+  canRememberUsual: boolean;
   currentQuantity: number;
   onHandQuantity: number;
   availableQuantity: number;

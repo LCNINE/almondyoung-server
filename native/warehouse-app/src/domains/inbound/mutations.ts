@@ -78,7 +78,7 @@ export function useCancelPurchaseOrderReceipt() {
   });
 }
 
-/** POST /inbound/simple — 다건 즉시 입고. 로케이션은 항상 입고기본존이다. */
+/** POST /inbound/simple — 다건 즉시 입고. 품목에 선반이 없으면 입고기본존에 들어간다. */
 export function useSimpleInbound() {
   const api = useApiClient();
   const qc = useQueryClient();

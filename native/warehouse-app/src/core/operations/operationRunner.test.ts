@@ -1531,3 +1531,45 @@ describe('인쇄대기 입고', () => {
     expect((await store.get('label'))?.status).toBe('confirmed');
   });
 });
+
+it('선반을 싣지 않던 앱이 남긴 입고는 저장된 본문 그대로 같은 키로 다시 보낸다', async () => {
+  const store = createOperationStore(crypto.randomUUID());
+  const bodyJson = JSON.stringify({
+    warehouseId: 'w',
+    items: [{ skuId: 's', quantity: 2 }],
+    contractVersion: 2,
+    idempotencyKey: 'old-inbound',
+  });
+  await store.begin({
+    id: 'old-inbound',
+    scope: 'actor|server',
+    resource: '/inbound/simple:w',
+    path: '/inbound/simple',
+    method: 'POST',
+    bodyJson,
+    createdAt: Date.now(),
+  });
+  await store.finish('old-inbound', 'uncertain');
+  const sent: Array<Parameters<ApiClient['request']>[0]> = [];
+  const runner = createOperationRunner({
+    api: {
+      request: async <T>(o: Parameters<ApiClient['request']>[0]) => {
+        sent.push(o);
+
+        return {
+          id: 'receipt',
+          lines: [{ id: 'line', skuId: 's', quantity: 2 }],
+        } as T;
+      },
+    },
+    store,
+    getScope: async () => 'actor|server',
+    wait: async () => {},
+  });
+
+  await runner.restore();
+  await runner.retryPending();
+
+  expect(sent).toMatchObject([{ idempotencyKey: 'old-inbound', bodyJson }]);
+  expect(await store.get('old-inbound')).toMatchObject({ status: 'confirmed' });
+});

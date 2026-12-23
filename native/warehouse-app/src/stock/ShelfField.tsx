@@ -1,0 +1,376 @@
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react';
+import { useApiClient } from '../core/data/ApiClientProvider';
+import {
+  useSkuWarehouseStock,
+  useSystemLocations,
+} from '../domains/inventory/useSkuDetail';
+import {
+  hasAllMatches,
+  useLocationSearch,
+} from '../domains/warehouse/useLocationSearch';
+import { refusalText, stockErrorText } from './api';
+import { EscapeLayer, useFloating } from './popover';
+import {
+  parseShelfCode,
+  shelfSearchTerm,
+  shelfText,
+  withParticle,
+} from './shelfCode';
+import {
+  findShelf,
+  useCreateShelf,
+  useShelfPlace,
+  usualShelf,
+  type Shelf,
+  type ShelfSku,
+} from './shelves';
+
+export type { Shelf, ShelfSku } from './shelves';
+
+const MAX_FOUND = 7;
+const LIST_SIZE = { width: 290, height: 360 };
+
+type Option =
+  | { kind: 'shelf'; key: string; shelf: Shelf; note: string }
+  | { kind: 'make'; key: string; code: string };
+
+function hintOf(
+  sku: ShelfSku,
+  value: Shelf | null,
+  text: string,
+  created: boolean
+) {
+  const usual = usualShelf(sku);
+
+  if (usual && value?.id === usual.id) return '정해진 선반';
+  if (value && created) return '새로 만든 선반';
+
+  if (usual)
+    return text.trim() ? `원래 선반 ${usual.code}` : '선반을 적어 주세요';
+
+  if (value) return sku.canRememberUsual ? '이 상품의 선반으로 기억해요' : '';
+
+  return text.trim() ? '' : '정해진 선반이 없어요. 비워 두면 적치에 남아요';
+}
+
+/** 글자를 고치면 `onText`, 등록된 선반이 정해지면 `onPick` — 부모는 `onText` 에서 고른 선반을 비운다. */
+export function ShelfField({
+  sku,
+  warehouseId,
+  label,
+  value,
+  text,
+  invalid = false,
+  canCreate,
+  onText,
+  onPick,
+  onDone,
+}: {
+  sku: ShelfSku;
+  warehouseId: string | null;
+  label: string;
+  value: Shelf | null;
+  text: string;
+  invalid?: boolean;
+  canCreate: boolean;
+  onText(text: string): void;
+  onPick(shelf: Shelf, created: boolean): void;
+  onDone(): void;
+}) {
+  const api = useApiClient();
+  const id = useId();
+  const input = useRef<HTMLInputElement>(null);
+  const latestText = useRef(text);
+  latestText.current = text;
+  const turn = useRef(0);
+  const [open, setOpen] = useState(false);
+  const [activeKey, setActiveKey] = useState<string | null>(null);
+  const [createdId, setCreatedId] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  const place = useFloating(input, open, LIST_SIZE);
+
+  useEffect(
+    () => () => {
+      turn.current += 1;
+    },
+    []
+  );
+
+  const typing = !value && text.trim() !== '';
+  const at = open ? warehouseId : null;
+  const stock = useSkuWarehouseStock(sku.skuId, at);
+  const system = useSystemLocations(at);
+  const search = useLocationSearch(
+    at,
+    typing ? shelfSearchTerm(text) : '',
+    'putaway-destination'
+  );
+  const create = useCreateShelf(warehouseId);
+
+  const usual = usualShelf(sku);
+  const inStock = new Map<string, Shelf & { quantity: number }>();
+
+  if (stock.data && system.data) {
+    const systemIds = new Set(system.data.items.map((l) => l.id));
+
+    for (const row of stock.data.details) {
+      if (row.stockState !== 'ON_HAND' || systemIds.has(row.locationId))
+        continue;
+
+      inStock.set(row.locationId, {
+        id: row.locationId,
+        code: row.locationCode,
+        quantity: (inStock.get(row.locationId)?.quantity ?? 0) + row.quantity,
+      });
+    }
+  }
+
+  const optionOf = ({ id: shelfId, code }: Shelf): Option => {
+    const quantity = inStock.get(shelfId)?.quantity ?? 0;
+
+    return {
+      kind: 'shelf',
+      key: shelfId,
+      shelf: { id: shelfId, code },
+      note:
+        shelfId === usual?.id
+          ? '정해진 선반'
+          : quantity > 0
+            ? `지금 ${quantity.toLocaleString('ko-KR')}개 있음`
+            : '',
+    };
+  };
+
+  const parsed = parseShelfCode(text);
+  const found = typing ? (search.data?.items ?? []) : [];
+  const exact =
+    found.find((l) => l.code === shelfText(text)) ??
+    found.find((l) => l.code === parsed);
+  const settled = typing && search.isSuccess && !search.isPlaceholderData;
+  const missing =
+    settled && !exact && hasAllMatches(search.data) ? parsed : null;
+  const spot = useShelfPlace(at, canCreate ? missing : null);
+  const canMake =
+    canCreate &&
+    missing !== null &&
+    spot.hasColumn &&
+    spot.hasRack !== undefined;
+
+  const options: Option[] = typing
+    ? [...(exact ? [exact] : []), ...found.filter((l) => l !== exact)]
+        .slice(0, MAX_FOUND)
+        .map(optionOf)
+    : [
+        ...(usual ? [usual] : []),
+        ...[...inStock.values()].filter(
+          (s) => s.quantity > 0 && s.id !== usual?.id
+        ),
+      ].map(optionOf);
+
+  if (canMake)
+    options.push({ kind: 'make', key: `make:${missing}`, code: missing });
+
+  const guide = () => {
+    if (!typing)
+      return options.length
+        ? '다른 선반은 번호를 적거나 찍어 주세요'
+        : '선반 번호를 적거나 찍어 주세요';
+
+    if (search.isError) return stockErrorText(search.error);
+    if (!settled) return '';
+
+    if (!canCreate)
+      return missing || !found.length
+        ? '없는 선반이에요. 관리자에게 요청해 주세요'
+        : '';
+
+    if (!missing)
+      return found.length
+        ? ''
+        : '없는 선반이에요. A-01-02처럼 끝까지 적으면 새로 만들 수 있어요';
+
+    if (spot.error) return stockErrorText(spot.error);
+
+    if (spot.hasColumn === false)
+      return `${missing.split('-')[0]}열이 없어요. 번호를 다시 확인해 주세요`;
+
+    if (spot.hasRack === false)
+      return `${withParticle(missing.split('-').slice(0, 2).join('-'), '은', '는')} 처음 쓰는 랙이에요. 번호가 맞는지 확인해 주세요`;
+
+    return '';
+  };
+  const guideText = open ? guide() : '';
+  const active = options.findIndex((o) => o.key === activeKey);
+  const hint = hintOf(sku, value, text, value?.id === createdId);
+
+  const close = () => {
+    setOpen(false);
+    setActiveKey(null);
+  };
+
+  const pick = (shelf: Shelf, created: boolean) => {
+    turn.current += 1;
+    setError('');
+    setCreatedId(created ? shelf.id : null);
+    close();
+    onPick({ id: shelf.id, code: shelf.code }, created);
+
+    if (document.activeElement === input.current) onDone();
+  };
+
+  const pickWhenFound = async (
+    asking: Promise<Shelf | null>,
+    isNew: (shelf: Shelf) => boolean,
+    errorText: (err: unknown) => string
+  ) => {
+    const mine = turn.current;
+    const asked = text;
+    const stale = () => mine !== turn.current || latestText.current !== asked;
+
+    try {
+      const shelf = await asking;
+
+      if (shelf && !stale()) pick(shelf, isNew(shelf));
+    } catch (err) {
+      if (!stale()) setError(errorText(err));
+    }
+  };
+
+  const resolve = () => {
+    if (!warehouseId) return;
+
+    void pickWhenFound(
+      findShelf(api, warehouseId, text),
+      () => false,
+      stockErrorText
+    );
+  };
+
+  const choose = (option: Option) => {
+    if (option.kind === 'shelf') return pick(option.shelf, false);
+    if (create.isPending) return;
+
+    setError('');
+    // 같은 칸이 다른 자릿수로 이미 있으면 서버가 그 선반을 돌려준다.
+    void pickWhenFound(
+      create.mutateAsync(option.code),
+      (shelf) => shelf.code === option.code,
+      refusalText
+    );
+  };
+
+  const onKeyDown = (e: ReactKeyboardEvent) => {
+    if (e.nativeEvent.isComposing) return;
+
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!open) return setOpen(true);
+
+      const step = e.key === 'ArrowDown' ? 1 : -1;
+      const from = active < 0 && step < 0 ? 0 : active;
+      const next = options.at((from + step) % options.length);
+      setActiveKey(next?.key ?? null);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+
+      if (open && options[active]) choose(options[active]);
+      else if (settled && exact) pick(exact, false);
+      else if (typing) resolve();
+      else {
+        close();
+        onDone();
+      }
+    }
+  };
+
+  return (
+    <div className="shelfcell">
+      <input
+        ref={input}
+        className="field shelfin"
+        role="combobox"
+        aria-label={label}
+        aria-autocomplete="list"
+        aria-expanded={open && options.length > 0}
+        aria-controls={open && options.length > 0 ? `${id}-list` : undefined}
+        aria-activedescendant={
+          open && active >= 0 ? `${id}-${options[active].key}` : undefined
+        }
+        aria-describedby={`${id}-hint ${id}-guide`}
+        aria-invalid={invalid || undefined}
+        autoComplete="off"
+        spellCheck={false}
+        placeholder="나중에 정하기"
+        value={text}
+        onChange={(e) => {
+          turn.current += 1;
+          setError('');
+          setActiveKey(null);
+          setOpen(true);
+          onText(e.target.value);
+        }}
+        onFocus={(e) => {
+          e.target.select();
+          setOpen(true);
+        }}
+        onClick={() => setOpen(true)}
+        onBlur={() => {
+          close();
+          if (typing && !create.isPending) resolve();
+        }}
+        onKeyDown={onKeyDown}
+      />
+      {error ? (
+        <span id={`${id}-hint`} className="shelfhint bad" role="alert">
+          {error}
+        </span>
+      ) : (
+        <span id={`${id}-hint`} className="shelfhint">
+          {hint}
+        </span>
+      )}
+      {open && (
+        <div
+          className="shelflist"
+          style={place}
+          onMouseDown={(e) => e.preventDefault()}
+        >
+          <EscapeLayer onClose={close} />
+          {options.length > 0 && (
+            <ul role="listbox" id={`${id}-list`} aria-label={`${label} 목록`}>
+              {options.map((o) => (
+                <li
+                  key={o.key}
+                  id={`${id}-${o.key}`}
+                  role="option"
+                  aria-selected={o.key === activeKey}
+                  onClick={() => choose(o)}
+                >
+                  {o.kind === 'make' ? (
+                    <span>
+                      <b>{o.code}</b> 새로 만들기
+                    </span>
+                  ) : (
+                    <>
+                      <b>{o.shelf.code}</b>
+                      <span className="note">{o.note}</span>
+                    </>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          <div id={`${id}-guide`} className="guide" role="status">
+            {guideText}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

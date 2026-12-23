@@ -1,11 +1,13 @@
 import { Select } from '../core/design/Select';
-import { useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { LABEL_MAX_COPIES } from '@packages/domain-types/inventory-label';
 import { useQueryClient } from '@tanstack/react-query';
 import { useWarehouse } from '../app/warehouse-context';
 import { useApiClient } from '../core/data/ApiClientProvider';
 import { ApiError } from '../core/data/httpClient';
 import { localStoragePrefs, type DevicePrefs } from '../core/data/devicePrefs';
+import { errorMessage } from '../core/data/errorMessage';
+import { useWorkPermissions } from '../core/operations/useWorkCapabilities';
 import { useSimpleInbound } from '../domains/inbound/mutations';
 import {
   inboundToastDetail,
@@ -21,12 +23,17 @@ import {
   SCANNED_INTO_QTY,
   StockError,
   pickAdjustLocation,
+  refusalText,
   scannedIntoQty,
   stockErrorText,
   useRetryKeys,
   useStockGroups,
 } from './api';
 import { useAddToLabelQueue } from './labelQueue';
+import { parseShelfCode, shelfText, withParticle } from './shelfCode';
+import { ShelfField } from './ShelfField';
+import { ShelfHelp } from './ShelfHelp';
+import { findShelf, usualShelf, type Shelf } from './shelves';
 import { UNSUPPORTED } from './StockMenus';
 import { groupKey } from './StockRows';
 import { useEscape } from './StockWindow';
@@ -44,6 +51,49 @@ interface Line {
   name: string;
   quantity: number;
   memo: string;
+  shelf?: Shelf;
+  remember?: boolean;
+}
+
+interface Placed {
+  text: string;
+  shelf: Shelf | null;
+}
+
+interface Scan {
+  code: string;
+  quantity: string;
+  memo: string;
+  toQueue: boolean;
+}
+
+type Mistake =
+  | { kind: 'no-qty' }
+  | { kind: 'scanned-qty' }
+  | { kind: 'shelf'; skuId: string };
+
+const USUAL_UNREAD = '정해진 선반을 읽지 못해 입고하지 않았어요.';
+
+const COLUMN_WIDTHS = {
+  in: ['13%', '19%', '19%', '7%', '12%', '9%', '12%', '9%'],
+  out: ['14%', '11%', '21%', '10%', '12%', '10%', '12%', '10%'],
+};
+
+const isRefused = (err: unknown) =>
+  err instanceof ApiError && err.outcome === 'rejected';
+
+function inboundDetail(lines: Line[], oneLeft: string) {
+  const what = inboundToastDetail(lines);
+  const left = lines.filter((l) => !l.shelf).length;
+
+  if (lines.length === 1)
+    return lines[0].shelf
+      ? `${what} → ${lines[0].shelf.code}`
+      : `${what} 입고 · ${oneLeft}`;
+
+  return left
+    ? `${what} 입고 · ${left}건은 아직 선반에 안 넣었어요`
+    : `${what} 입고`;
 }
 
 export function IoDialog({
@@ -92,8 +142,22 @@ export function IoDialog({
   const running = useRef(false);
   const retry = useRetryKeys();
   const inputs = useRef<Array<HTMLInputElement | null>>([]);
+  const permissions = useWorkPermissions();
+  const canCreateShelf = permissions.data?.createShelf === true;
+  const [placed, setPlaced] = useState<Record<string, Placed>>({});
+  const [mistake, setMistake] = useState<Mistake | null>(null);
+  const box = useRef<HTMLElement>(null);
+  const scans = useRef<Scan[]>([]);
+  const unclearShelves = useRef(new Map<string, Shelf | undefined>());
 
   useEscape(onClose);
+
+  useEffect(() => {
+    if (mistake)
+      box.current
+        ?.querySelector<HTMLInputElement>('[aria-invalid="true"]')
+        ?.focus();
+  }, [mistake]);
 
   const found = useStockGroups(
     asked && warehouseId
@@ -102,20 +166,61 @@ export function IoDialog({
   );
   const shown = group;
 
-  const applied = (skuId: string, delta: number) => {
+  const placedOf = (s: StockSku): Placed => {
+    const usual = usualShelf(s);
+
+    return placed[s.skuId] ?? { text: usual?.code ?? '', shelf: usual };
+  };
+
+  const place = (skuId: string, next: Placed) => {
+    setPlaced((p) => ({ ...p, [skuId]: next }));
+    setMistake((m) => (m?.kind === 'shelf' && m.skuId === skuId ? null : m));
+  };
+
+  const isWrongQty = (skuId: string) => {
+    const typed = qty[skuId] ?? '';
+
+    if (mistake?.kind === 'scanned-qty') return scannedIntoQty(typed);
+
+    return (
+      mistake?.kind === 'no-qty' &&
+      !Object.values(qty).some((v) => Number(v) > 0)
+    );
+  };
+
+  const refuse = (detail: string, wrong: Mistake) => {
+    setErr('');
+    setMistake(wrong);
+    show({ kind: 'warn', detail });
+  };
+
+  const applied = (skuId: string, delta: number, remembered?: Shelf) => {
     setGroup(
       (g) =>
         g && {
           ...g,
           skus: g.skus.map((x) =>
             x.skuId === skuId
-              ? { ...x, onHandQuantity: x.onHandQuantity + delta }
+              ? {
+                  ...x,
+                  onHandQuantity: x.onHandQuantity + delta,
+                  ...(remembered && {
+                    usualShelfId: remembered.id,
+                    usualShelfCode: remembered.code,
+                    canRememberUsual: false,
+                  }),
+                }
               : x
           ),
         }
     );
     setQty((q) => {
       const { [skuId]: _, ...rest } = q;
+
+      return rest;
+    });
+    setPlaced((p) => {
+      const { [skuId]: _, ...rest } = p;
 
       return rest;
     });
@@ -128,7 +233,7 @@ export function IoDialog({
     setQueuePref(next);
   };
 
-  const queue = (done: Line[]) => {
+  const queue = (done: Line[], on = toQueue) => {
     const items = done
       .filter((l) => l.quantity > 0)
       .map((l) => ({
@@ -137,7 +242,7 @@ export function IoDialog({
         received: true,
       }));
 
-    if (!toQueue || !items.length) return;
+    if (!on || !items.length) return;
 
     addToQueue
       .mutateAsync(items)
@@ -151,8 +256,7 @@ export function IoDialog({
     try {
       await send({ ...body, idempotencyKey: retry.keyFor(body) });
     } catch (err) {
-      if (err instanceof ApiError && err.outcome === 'rejected')
-        retry.done(body);
+      if (isRefused(err)) retry.done(body);
 
       throw err;
     }
@@ -160,63 +264,77 @@ export function IoDialog({
     retry.done(body);
   };
 
-  const write = async (lines: Line[]) => {
+  const receive = async (
+    lines: Line[],
+    { oneLeft, on }: { oneLeft: string; on?: boolean }
+  ) => {
     if (!warehouseId) return;
 
-    if (mode === 'in') {
-      const body = {
+    await sendOnce(
+      {
         warehouseId,
         items: lines.map((l) => ({
           skuId: l.skuId,
           quantity: l.quantity,
+          ...(l.shelf && { locationId: l.shelf.id }),
+          ...(l.shelf && l.remember && { rememberAsUsual: true }),
           ...(l.memo && { memo: l.memo }),
         })),
-      };
-      await sendOnce(body, inbound.mutateAsync);
-      for (const l of lines) applied(l.skuId, l.quantity);
-      queue(lines);
-    } else {
-      const baseId = system.data?.items.find(
-        (l) => l.systemRole === 'inbound_default'
-      )?.id;
-      const planned = [];
+      },
+      inbound.mutateAsync
+    );
+    for (const l of lines)
+      applied(l.skuId, l.quantity, l.remember ? l.shelf : undefined);
+    queue(lines, on);
+    void qc.invalidateQueries({ queryKey: ['stock-groups'] });
+    setErr('');
+    setMistake(null);
+    show({ kind: 'ok', detail: inboundDetail(lines, oneLeft) });
+  };
 
-      for (const l of lines) {
-        const stock = await api.request<SkuWarehouseStock>({
-          path: `/inventory/stocks/sku/${encodeURIComponent(l.skuId)}/warehouse/${encodeURIComponent(warehouseId)}`,
-        });
-        const onHand = stock.details
-          .filter((d) => d.stockState === 'ON_HAND')
-          .reduce((t, d) => t + d.quantity, 0);
-        const at = pickAdjustLocation(stock.details, baseId);
+  const write = async (lines: Line[]) => {
+    if (!warehouseId) return;
 
-        if (l.quantity > onHand)
-          throw new StockError(`${l.name} 재고가 ${count(onHand)}개뿐이에요`);
-        if ('error' in at) throw new StockError(`${l.name}: ${at.error}`);
-        planned.push({ l, locationId: at.locationId });
+    const baseId = system.data?.items.find(
+      (l) => l.systemRole === 'inbound_default'
+    )?.id;
+    const planned = [];
+
+    for (const l of lines) {
+      const stock = await api.request<SkuWarehouseStock>({
+        path: `/inventory/stocks/sku/${encodeURIComponent(l.skuId)}/warehouse/${encodeURIComponent(warehouseId)}`,
+      });
+      const onHand = stock.details
+        .filter((d) => d.stockState === 'ON_HAND')
+        .reduce((t, d) => t + d.quantity, 0);
+      const at = pickAdjustLocation(stock.details, baseId);
+
+      if (l.quantity > onHand)
+        throw new StockError(`${l.name} 재고가 ${count(onHand)}개뿐이에요`);
+      if ('error' in at) throw new StockError(`${l.name}: ${at.error}`);
+      planned.push({ l, locationId: at.locationId });
+    }
+
+    try {
+      for (const { l, locationId } of planned) {
+        const body = {
+          skuId: l.skuId,
+          warehouseId,
+          locationId,
+          delta: -l.quantity,
+          reason: l.memo ? `출고 · ${l.memo}` : '출고',
+        };
+        await sendOnce(body, adjust.mutateAsync);
+        applied(l.skuId, -l.quantity);
+        queue([l]);
       }
-
-      try {
-        for (const { l, locationId } of planned) {
-          const body = {
-            skuId: l.skuId,
-            warehouseId,
-            locationId,
-            delta: -l.quantity,
-            reason: l.memo ? `출고 · ${l.memo}` : '출고',
-          };
-          await sendOnce(body, adjust.mutateAsync);
-          applied(l.skuId, -l.quantity);
-          queue([l]);
-        }
-      } finally {
-        void qc.invalidateQueries({ queryKey: ['stock-groups'] });
-      }
+    } finally {
+      void qc.invalidateQueries({ queryKey: ['stock-groups'] });
     }
     void qc.invalidateQueries({ queryKey: ['stock-groups'] });
     setErr('');
     show({
-      kind: mode === 'in' ? 'saved' : 'shipped',
+      kind: 'shipped',
       detail: inboundToastDetail(lines),
     });
   };
@@ -230,11 +348,53 @@ export function IoDialog({
     try {
       await go();
     } catch (e) {
-      setErr(stockErrorText(e));
+      setErr(mode === 'in' ? refusalText(e, [400]) : stockErrorText(e));
     } finally {
       running.current = false;
       setBusy(false);
+
+      if (scans.current.length) void run(receiveScans);
     }
+  };
+
+  const receiveTyped = async (typed: StockSku[]) => {
+    if (!warehouseId) return;
+    if (!typed.length)
+      return refuse('입고수량을 넣어 주세요', { kind: 'no-qty' });
+    if (typed.some((s) => scannedIntoQty(qty[s.skuId] ?? '')))
+      return refuse(SCANNED_INTO_QTY, { kind: 'scanned-qty' });
+
+    const lines: Line[] = [];
+
+    for (const s of typed) {
+      const { skuId, skuName } = s;
+      const { text, shelf } = placedOf(s);
+      const wrong: Mistake = { kind: 'shelf', skuId };
+      const at =
+        shelf ?? (text.trim() ? await findShelf(api, warehouseId, text) : null);
+
+      if (!at && text.trim())
+        return refuse(
+          `없는 위치예요 ${parseShelfCode(text) ?? shelfText(text)} · ${canCreateShelf ? '위치 칸에서 고르거나 새로 만들어 주세요' : '관리자에게 요청해 주세요'}`,
+          wrong
+        );
+      if (!at && usualShelf(s))
+        return refuse(
+          `${withParticle(skuName, '을', '를')} 넣을 선반을 골라 주세요`,
+          wrong
+        );
+
+      lines.push({
+        skuId,
+        name: skuName,
+        quantity: Number(qty[skuId]),
+        memo: memo.trim(),
+        shelf: at ?? undefined,
+        remember: at !== null && s.canRememberUsual,
+      });
+    }
+
+    await receive(lines, { oneLeft: '아직 선반에 안 넣었어요' });
   };
 
   const save = () =>
@@ -243,6 +403,7 @@ export function IoDialog({
 
       const typed = shown.skus.filter((s) => Number(qty[s.skuId] || 0) > 0);
 
+      if (mode === 'in') return receiveTyped(typed);
       if (!typed.length) return setErr(`${io}수량을 넣어 주세요`);
       if (typed.some((s) => (qty[s.skuId] ?? '').length >= 8))
         return setErr(SCANNED_INTO_QTY);
@@ -257,11 +418,99 @@ export function IoDialog({
       );
     });
 
+  const readUsualShelf = async (skuId: string) => {
+    const stock = await api
+      .request<SkuWarehouseStock>({
+        path: `/inventory/stocks/sku/${encodeURIComponent(skuId)}/warehouse/${encodeURIComponent(warehouseId ?? '')}`,
+      })
+      .catch((e: unknown) => {
+        throw new StockError(`${USUAL_UNREAD} ${errorMessage(e)}`);
+      });
+    const { usualShelfId, usualShelfCode = null } = stock;
+
+    if (usualShelfId === undefined)
+      throw new StockError(`${USUAL_UNREAD} 관리자에게 문의해 주세요`);
+
+    return usualShelf({ usualShelfId, usualShelfCode }) ?? undefined;
+  };
+
+  const receiveScan = async (scanned: Scan) => {
+    const { code } = scanned;
+    const n = Number(scanned.quantity);
+
+    if (scannedIntoQty(scanned.quantity))
+      throw new StockError(SCANNED_INTO_QTY);
+    if (!(n > 0)) throw new StockError('수량을 넣어 주세요');
+
+    const [hit] = await byBarcode.mutateAsync(code);
+
+    if (!hit) throw new StockError(`등록되지 않은 바코드예요 ${code}`);
+
+    const line = {
+      skuId: hit.id,
+      name: hit.name,
+      quantity: n * scanIncrement(hit, code),
+      memo: scanned.memo,
+    };
+    // 결과를 모르는 입고를 다시 찍으면 그때의 선반으로 보낸다 — 본문이 달라지면 두 번 들어간다.
+    const asked = JSON.stringify([warehouseId, line]);
+    const shelf = unclearShelves.current.has(asked)
+      ? unclearShelves.current.get(asked)
+      : await readUsualShelf(hit.id);
+    unclearShelves.current.set(asked, shelf);
+
+    try {
+      await receive([{ ...line, shelf }], {
+        oneLeft: '정해진 선반이 없어 적치에 남겼어요',
+        on: scanned.toQueue,
+      });
+    } catch (e) {
+      if (isRefused(e)) unclearShelves.current.delete(asked);
+
+      throw e;
+    }
+
+    unclearShelves.current.delete(asked);
+  };
+
+  const receiveScans = async () => {
+    const failed: string[] = [];
+
+    for (let next = scans.current.shift(); next; next = scans.current.shift()) {
+      try {
+        await receiveScan(next);
+      } catch (e) {
+        failed.push(refusalText(e, [400]));
+
+        if (!(e instanceof StockError) && !isRefused(e)) {
+          const rest = scans.current.splice(0).map((s) => s.code);
+
+          if (rest.length)
+            failed.push(
+              `뒤에 찍은 ${rest.join(', ')} 는 입고하지 않았어요. 다시 찍어 주세요`
+            );
+        }
+      }
+
+      setErr(failed.join(' · '));
+    }
+  };
+
   const scan = () => {
     const code = bar.trim();
     setBar('');
 
     if (!code) return;
+    if (mode === 'in') {
+      scans.current.push({
+        code,
+        quantity: barQty,
+        memo: memo.trim(),
+        toQueue,
+      });
+
+      return run(receiveScans);
+    }
     if (running.current)
       return setErr(
         `앞 바코드를 처리하는 중이에요. ${code} 를 다시 찍어 주세요`
@@ -304,9 +553,125 @@ export function IoDialog({
 
   const tabCls = (on: boolean) => (on ? 'tab on' : 'tab');
 
+  const widths = COLUMN_WIDTHS[mode];
+  const table = shown && (
+    <table>
+      <thead>
+        <tr>
+          <th scope="col" style={{ width: widths[0] }}>
+            바코드번호
+          </th>
+          <th scope="col" style={{ width: widths[1] }}>
+            위치
+            {mode === 'in' && <ShelfHelp />}
+          </th>
+          <th scope="col" style={{ width: widths[2] }}>
+            옵션이름
+          </th>
+          <th scope="col" className="n" style={{ width: widths[3] }}>
+            원가
+          </th>
+          <th scope="col" className="n" style={{ width: widths[4] }}>
+            창고별현재재고
+          </th>
+          <th scope="col" className="n" style={{ width: widths[5] }}>
+            현재재고
+          </th>
+          <th scope="col" className="n" style={{ width: widths[6] }}>
+            {io}수량
+          </th>
+          <th scope="col" className="n" style={{ width: widths[7] }}>
+            {io} 후
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        {shown.skus.map((s, i) => {
+          const n = Number(qty[s.skuId] || 0);
+
+          return (
+            <tr key={s.skuId}>
+              <td className="code">{s.barcodes[0] ?? '-'}</td>
+              {mode === 'in' ? (
+                <td>
+                  <ShelfField
+                    sku={s}
+                    warehouseId={warehouseId}
+                    label={`${s.skuName} 위치`}
+                    value={placedOf(s).shelf}
+                    text={placedOf(s).text}
+                    invalid={
+                      mistake?.kind === 'shelf' && mistake.skuId === s.skuId
+                    }
+                    canCreate={canCreateShelf}
+                    onText={(text) => place(s.skuId, { text, shelf: null })}
+                    onPick={(shelf) =>
+                      place(s.skuId, { text: shelf.code, shelf })
+                    }
+                    onDone={() => inputs.current[i]?.focus()}
+                  />
+                </td>
+              ) : (
+                <td className="loc">{s.shelfPosition ?? '-'}</td>
+              )}
+              <td>
+                <span className="pname">{s.skuName}</span>{' '}
+                <button
+                  type="button"
+                  className="tl"
+                  onClick={() => onHistory(shown, s)}
+                >
+                  내역
+                </button>
+              </td>
+              <td className="n">-</td>
+              <td className="n">{count(s.onHandQuantity)} 개</td>
+              <td className="n">{count(s.onHandQuantity)} 개</td>
+              <td className="n">
+                <input
+                  ref={(el) => {
+                    inputs.current[i] = el;
+                  }}
+                  className="qty"
+                  inputMode="numeric"
+                  placeholder="0"
+                  aria-label={`${s.skuName} ${io}수량`}
+                  aria-invalid={isWrongQty(s.skuId) || undefined}
+                  value={qty[s.skuId] ?? ''}
+                  onChange={(e) =>
+                    setQty({
+                      ...qty,
+                      [s.skuId]: digits(e.target.value),
+                    })
+                  }
+                  onKeyDown={move(i)}
+                />
+              </td>
+              <td className="n" style={{ fontWeight: 600 }}>
+                {n ? count(s.onHandQuantity + (mode === 'out' ? -n : n)) : '-'}
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+  const submit = (
+    <button
+      type="button"
+      className="btn lg dark"
+      style={{ minWidth: 180, justifyContent: 'center' }}
+      disabled={busy}
+      onClick={() => void save()}
+    >
+      {io}하기
+    </button>
+  );
+
   return (
     <div className="dim">
       <section
+        ref={box}
         className="popbox"
         role="dialog"
         aria-modal="true"
@@ -381,6 +746,8 @@ export function IoDialog({
                           setGroup(g);
                           setAsked(null);
                           setQty({});
+                          setPlaced({});
+                          setMistake(null);
                         }}
                       >
                         {g.groupName}
@@ -509,90 +876,17 @@ export function IoDialog({
               </span>
               <span>-</span>
             </div>
-            <section className="card grow1">
-              {shown ? (
+            <section
+              className={mode === 'in' ? 'card grow1 ioin' : 'card grow1'}
+            >
+              {shown && mode === 'in' ? (
                 <>
-                  <table>
-                    <thead>
-                      <tr>
-                        <th scope="col" style={{ width: '14%' }}>
-                          바코드번호
-                        </th>
-                        <th scope="col" style={{ width: '11%' }}>
-                          위치
-                        </th>
-                        <th scope="col" style={{ width: '21%' }}>
-                          옵션이름
-                        </th>
-                        <th scope="col" className="n" style={{ width: '10%' }}>
-                          원가
-                        </th>
-                        <th scope="col" className="n" style={{ width: '12%' }}>
-                          창고별현재재고
-                        </th>
-                        <th scope="col" className="n" style={{ width: '10%' }}>
-                          현재재고
-                        </th>
-                        <th scope="col" className="n" style={{ width: '12%' }}>
-                          {io}수량
-                        </th>
-                        <th scope="col" className="n" style={{ width: '10%' }}>
-                          {io} 후
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {shown.skus.map((s, i) => {
-                        const n = Number(qty[s.skuId] || 0);
-
-                        return (
-                          <tr key={s.skuId}>
-                            <td className="code">{s.barcodes[0] ?? '-'}</td>
-                            <td className="loc">{s.shelfPosition ?? '-'}</td>
-                            <td>
-                              <span className="pname">{s.skuName}</span>{' '}
-                              <button
-                                type="button"
-                                className="tl"
-                                onClick={() => onHistory(shown, s)}
-                              >
-                                내역
-                              </button>
-                            </td>
-                            <td className="n">-</td>
-                            <td className="n">{count(s.onHandQuantity)} 개</td>
-                            <td className="n">{count(s.onHandQuantity)} 개</td>
-                            <td className="n">
-                              <input
-                                ref={(el) => {
-                                  inputs.current[i] = el;
-                                }}
-                                className="qty"
-                                inputMode="numeric"
-                                placeholder="0"
-                                aria-label={`${s.skuName} ${io}수량`}
-                                value={qty[s.skuId] ?? ''}
-                                onChange={(e) =>
-                                  setQty({
-                                    ...qty,
-                                    [s.skuId]: digits(e.target.value),
-                                  })
-                                }
-                                onKeyDown={move(i)}
-                              />
-                            </td>
-                            <td className="n" style={{ fontWeight: 600 }}>
-                              {n
-                                ? count(
-                                    s.onHandQuantity + (mode === 'out' ? -n : n)
-                                  )
-                                : '-'}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
+                  <div className="scroll">{table}</div>
+                  <div className="iofoot">{submit}</div>
+                </>
+              ) : shown ? (
+                <>
+                  {table}
                   <div
                     style={{
                       display: 'flex',
@@ -602,15 +896,7 @@ export function IoDialog({
                       padding: 20,
                     }}
                   >
-                    <button
-                      type="button"
-                      className="btn lg dark"
-                      style={{ minWidth: 180, justifyContent: 'center' }}
-                      disabled={busy}
-                      onClick={() => void save()}
-                    >
-                      {io}하기
-                    </button>
+                    {submit}
                     <span className="lbl">↑↓ 옵션 이동 · Enter {io}</span>
                   </div>
                 </>
