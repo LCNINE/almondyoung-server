@@ -2,9 +2,11 @@
 
 import Image from "next/image"
 import { useState } from "react"
-import ReactMarkdown from "react-markdown"
+import ReactMarkdown, { type Components } from "react-markdown"
 import remarkDirective from "remark-directive"
 import remarkGfm from "remark-gfm"
+import { toInlineMarkdown } from "@packages/product-description/description-layout"
+import { cn } from "@lib/utils"
 import { getThumbnailUrl } from "@/lib/utils/get-thumbnail-url"
 import { Badge } from "@/components/ui/badge"
 import { parseHashtagParagraph } from "./hashtag-paragraph"
@@ -20,62 +22,22 @@ const plugins = [
   remarkProductImageDirective(getThumbnailUrl),
 ]
 
-export function ProductDescriptionMarkdown({
-  markdown,
-  imageAltFallback,
-}: {
+type MarkdownProps = {
   markdown: string
   /** 이미지 지시자에 alt 가 없을 때 쓸 대체 텍스트 (보통 상품명) */
   imageAltFallback?: string
-}) {
+}
+
+export function ProductDescriptionMarkdown({
+  markdown,
+  imageAltFallback,
+  part = false,
+}: MarkdownProps & { part?: boolean }) {
   return (
-    <div className="pd-markdown prose max-w-none">
+    <div className={cn("pd-markdown prose max-w-none", part && "pd-part")}>
       <ReactMarkdown
         remarkPlugins={plugins}
-        components={{
-          img: ({ src, alt }) =>
-            typeof src === "string" && src ? (
-              <DescriptionImage src={src} alt={alt || imageAltFallback || ""} />
-            ) : null,
-          h2: ({ node, children }) => {
-            const text = node?.children
-              .map((c) => (c.type === "text" ? c.value : ""))
-              .join("")
-              .trim()
-
-            return (
-              <h2
-                className={text === CAUTION_HEADING ? "pd-caution" : undefined}
-              >
-                {children}
-              </h2>
-            )
-          },
-          p: ({ node, children }) => {
-            const text = node?.children.every((c) => c.type === "text")
-              ? node.children
-                  .map((c) => (c.type === "text" ? c.value : ""))
-                  .join("")
-              : ""
-            const tags = parseHashtagParagraph(text)
-
-            if (!tags) return <p>{children}</p>
-
-            return (
-              <div className="not-prose mt-6 flex flex-wrap gap-1.5">
-                {tags.map((tag) => (
-                  <Badge
-                    key={tag}
-                    variant="secondary"
-                    className="font-normal text-gray-500"
-                  >
-                    {tag}
-                  </Badge>
-                ))}
-              </div>
-            )
-          },
-        }}
+        components={createComponents(imageAltFallback)}
       >
         {markdown}
       </ReactMarkdown>
@@ -83,7 +45,74 @@ export function ProductDescriptionMarkdown({
   )
 }
 
-function DescriptionImage({ src, alt }: { src: string; alt: string }) {
+export function ProductDescriptionInline({
+  markdown,
+  imageAltFallback,
+}: MarkdownProps) {
+  return (
+    <ReactMarkdown
+      remarkPlugins={plugins}
+      components={{
+        ...createComponents(imageAltFallback),
+        h1: ({ children }) => <>{children}</>,
+        p: ({ children }) => <>{children}</>,
+      }}
+    >
+      {toInlineMarkdown(markdown)}
+    </ReactMarkdown>
+  )
+}
+
+const createComponents = (imageAltFallback?: string): Components => ({
+  img: ({ src, alt }) =>
+    typeof src === "string" && src ? (
+      <DescriptionImage src={src} alt={alt || imageAltFallback || ""} />
+    ) : null,
+  h2: ({ node, children }) => {
+    const text = node?.children
+      .map((c) => (c.type === "text" ? c.value : ""))
+      .join("")
+      .trim()
+
+    return (
+      <h2 className={text === CAUTION_HEADING ? "pd-caution" : undefined}>
+        {children}
+      </h2>
+    )
+  },
+  p: ({ node, children }) => {
+    const text = node?.children.every((c) => c.type === "text")
+      ? node.children.map((c) => (c.type === "text" ? c.value : "")).join("")
+      : ""
+    const tags = parseHashtagParagraph(text)
+
+    if (!tags) return <p>{children}</p>
+
+    return (
+      <div className="not-prose mt-6 flex flex-wrap gap-1.5">
+        {tags.map((tag) => (
+          <Badge
+            key={tag}
+            variant="secondary"
+            className="font-normal text-gray-500"
+          >
+            {tag}
+          </Badge>
+        ))}
+      </div>
+    )
+  },
+})
+
+export function DescriptionImage({
+  src,
+  alt,
+  loading = "lazy",
+}: {
+  src: string
+  alt: string
+  loading?: "lazy" | "eager"
+}) {
   const [unoptimized, setUnoptimized] = useState(false)
 
   return (
@@ -91,7 +120,7 @@ function DescriptionImage({ src, alt }: { src: string; alt: string }) {
       src={src}
       alt={alt}
       className="h-auto w-full object-contain"
-      loading="lazy"
+      loading={loading}
       width={860}
       height={860}
       sizes="(max-width: 768px) 100vw, 860px"

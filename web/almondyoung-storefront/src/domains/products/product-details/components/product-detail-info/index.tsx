@@ -7,7 +7,7 @@ import { useTranslations } from "next-intl"
 import { cn } from "@lib/utils"
 import { Button } from "@/components/ui/button"
 import { useIntersection } from "@/hooks/use-intersection"
-import { ProductDescriptionMarkdown } from "./product-description-markdown"
+import { ProductDescriptionLayout } from "./product-description-layout"
 import { shouldShowFloatingCollapse } from "./floating-collapse"
 import { optimizeDescriptionHtmlImages } from "./description-html-images"
 import { formatProductInfoText } from "./format-product-info-text"
@@ -149,7 +149,7 @@ export function ProductDetailInfo({
           {bottom === "markdown" && description ? (
             <section>
               <h4 className="sr-only">{t("detailSrTitle")}</h4>
-              <ProductDescriptionMarkdown
+              <ProductDescriptionLayout
                 markdown={description}
                 imageAltFallback={productName}
               />
