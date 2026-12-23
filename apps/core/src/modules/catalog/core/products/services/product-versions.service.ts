@@ -55,6 +55,7 @@ import { comboKey, planChannelListingReconciliation, type VariantOptionCombo } f
 import { keywordMatch } from '../../../common/keyword-match';
 import { v7 as uuidv7 } from 'uuid';
 import { deleteEntitiesIfUnmapped } from '../../version-isolation/delete-if-unmapped';
+import { removeOrphanVariantStock } from '../../version-isolation/remove-orphan-variant-stock';
 import { AuditChanges, diffFields, recordProductAudit } from './product-audit-log';
 import { lockProductMasters } from './product-master-lock';
 import { ProductSkuMappingService } from '../../../../product-matching/services/product-sku-mapping.service';
@@ -1919,6 +1920,8 @@ export class ProductVersionsService {
       },
       candidateVariantIds,
     );
+
+    await removeOrphanVariantStock(tx, candidateVariantIds);
 
     if (deletedCount > 0) {
       this.logger.log(`Cleaned up ${deletedCount} orphaned variant entities`);

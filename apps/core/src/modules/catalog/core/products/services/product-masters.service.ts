@@ -49,6 +49,7 @@ import { PricingCalculatorService } from '../../pricing/pricing-calculator.servi
 import { VariantPriceCacheService } from '../../pricing/variant-price-cache.service';
 import { v7 as uuidv7 } from 'uuid';
 import { deleteEntitiesIfUnmapped } from '../../version-isolation/delete-if-unmapped';
+import { removeOrphanVariantStock } from '../../version-isolation/remove-orphan-variant-stock';
 import { diffFields, recordProductAudit } from './product-audit-log';
 import { lockProductMasters } from './product-master-lock';
 import { DraftOwnedByOtherError, isOwnedByOther } from './draft-owner';
@@ -2052,6 +2053,7 @@ export class ProductMastersService {
     }
 
     let deletedCount = 0;
+    const deletedVariantIds: string[] = [];
 
     for (const variantId of removedVariantIds) {
       // 1. 이 variant를 참조하는 모든 버전 매핑 조회
@@ -2079,6 +2081,7 @@ export class ProductMastersService {
         // 3. Variant 엔티티 삭제
         await tx.delete(productVariants).where(eq(productVariants.id, variantId));
 
+        deletedVariantIds.push(variantId);
         deletedCount++;
         this.logger.log(
           `Deleted orphaned variant entity: ${variantId} (only referenced by current draft v${versionId})`,
@@ -2089,6 +2092,8 @@ export class ProductMastersService {
         );
       }
     }
+
+    await removeOrphanVariantStock(tx, deletedVariantIds);
 
     if (deletedCount > 0) {
       this.logger.log(

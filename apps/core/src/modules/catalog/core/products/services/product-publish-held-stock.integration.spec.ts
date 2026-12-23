@@ -373,4 +373,126 @@ describeIfDb('발행과 드래프트 수정의 잠금과 되돌리기 (실 Postg
       await expect(versions.deleteDraftVersion(ids.draftId)).rejects.toThrow('Only draft versions can be deleted');
     });
   });
+
+  async function seedDraftOnlyStock(tx: Tx, ids: { masterId: string; draftId: string }) {
+    const tag = `orphan-${randomUUID()}`;
+    const [holder] = await tx.insert(wmsTables.holders).values({ name: tag }).returning();
+    const [sku] = await tx
+      .insert(wmsTables.skus)
+      .values({ name: tag, code: randomUUID(), holderId: holder.id, stockType: 'infinite' })
+      .returning();
+    const [variant] = await tx.insert(productVariants).values({ variantName: tag }).returning();
+    const [matching] = await tx
+      .insert(wmsTables.productMatchings)
+      .values({
+        variantId: variant.id,
+        masterId: ids.masterId,
+        status: 'matched',
+        strategy: 'variant',
+        isResolved: true,
+      })
+      .returning();
+
+    await tx
+      .insert(productMasterVariants)
+      .values({ masterId: ids.masterId, versionId: ids.draftId, variantId: variant.id });
+    await tx.insert(wmsTables.productVariantSkuLinks).values({ productMatchingId: matching.id, skuId: sku.id });
+    await tx.insert(wmsTables.salesVariantPolicies).values({ variantId: variant.id });
+    await tx
+      .insert(wmsTables.productSellableQuantityProjections)
+      .values({ variantId: variant.id, reason: 'UNMATCHED', calculatedAt: new Date() });
+
+    return { variantId: variant.id, matchingId: matching.id, skuId: sku.id };
+  }
+
+  async function stockRowsOf(tx: Tx, variantId: string, skuId: string) {
+    const count = async (rows: Promise<unknown[]>) => (await rows).length;
+
+    return {
+      matchings: await count(
+        tx.select().from(wmsTables.productMatchings).where(eq(wmsTables.productMatchings.variantId, variantId)),
+      ),
+      links: await count(
+        tx.select().from(wmsTables.productVariantSkuLinks).where(eq(wmsTables.productVariantSkuLinks.skuId, skuId)),
+      ),
+      policies: await count(
+        tx.select().from(wmsTables.salesVariantPolicies).where(eq(wmsTables.salesVariantPolicies.variantId, variantId)),
+      ),
+      projections: await count(
+        tx
+          .select()
+          .from(wmsTables.productSellableQuantityProjections)
+          .where(eq(wmsTables.productSellableQuantityProjections.variantId, variantId)),
+      ),
+      skus: await count(tx.select().from(wmsTables.skus).where(eq(wmsTables.skus.id, skuId))),
+    };
+  }
+
+  it('드래프트를 지우면 그 드래프트에만 있던 옵션의 연결, 매칭, 판매 정책, 판매 가능 수량이 함께 지워지고 재고는 남는다', async () => {
+    await inRollback(async (tx) => {
+      const ids = await seed(tx, { live: true });
+      const orphan = await seedDraftOnlyStock(tx, ids);
+
+      await tx.insert(wmsTables.productMatchings).values({ variantId: ids.variantId, masterId: ids.masterId });
+      await versions.deleteDraftVersion(ids.draftId);
+
+      expect(await stockRowsOf(tx, orphan.variantId, orphan.skuId)).toEqual({
+        matchings: 0,
+        links: 0,
+        policies: 0,
+        projections: 0,
+        skus: 1,
+      });
+      expect(
+        await tx
+          .select()
+          .from(wmsTables.productMatchings)
+          .where(eq(wmsTables.productMatchings.variantId, ids.variantId)),
+      ).toHaveLength(1);
+    });
+  });
+
+  it('매칭 변경 이력이 남은 옵션은 드래프트를 지워도 재고 쪽 행을 그대로 둔다', async () => {
+    await inRollback(async (tx) => {
+      const ids = await seed(tx, { live: true });
+      const orphan = await seedDraftOnlyStock(tx, ids);
+
+      await tx.insert(wmsTables.auditLogs).values({
+        eventType: 'PRODUCT_MATCHING_RESOLVED',
+        action: 'resolve',
+        module: 'product-matching',
+        resourceType: 'product_matching',
+        resourceId: orphan.matchingId,
+      });
+      await versions.deleteDraftVersion(ids.draftId);
+
+      expect(await stockRowsOf(tx, orphan.variantId, orphan.skuId)).toEqual({
+        matchings: 1,
+        links: 1,
+        policies: 1,
+        projections: 1,
+        skus: 1,
+      });
+    });
+  });
+
+  it('드래프트를 지우다 실패하면 재고 쪽 행도 지워지지 않는다', async () => {
+    await inRollback(async (tx) => {
+      const ids = await seed(tx, { live: true });
+      const orphan = await seedDraftOnlyStock(tx, ids);
+
+      await expect(
+        tx.transaction(async (savepoint) => {
+          await versions.deleteDraftVersion(ids.draftId, savepoint);
+          throw new Rollback();
+        }),
+      ).rejects.toThrow(Rollback);
+
+      expect(await stockRowsOf(tx, orphan.variantId, orphan.skuId)).toMatchObject({
+        matchings: 1,
+        links: 1,
+        policies: 1,
+      });
+    });
+  });
 });
