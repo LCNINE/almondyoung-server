@@ -4,6 +4,7 @@ import type {
   SimpleInboundDto,
   WarehouseDto,
 } from '@/lib/types/dto/inventory';
+import { pendingIoStorage } from './pending-io-storage';
 import { createPendingRequest, type Pending } from './pending-request';
 import { numberText } from './stock-row';
 
@@ -83,11 +84,20 @@ export function pendingIoText({ request, unsure }: PendingIo): string {
     : `${what}를 보내고 있어요`;
 }
 
-export const {
-  get: getPendingIo,
-  usePending: usePendingIo,
-  send: sendIo,
-} = createPendingRequest<IoRequest>({
-  windowName: '입고·출고',
-  textOf: pendingIoText,
-});
+const createStore = (userId: string) =>
+  createPendingRequest<IoRequest>({
+    windowName: '입고·출고',
+    textOf: pendingIoText,
+    storage: userId ? pendingIoStorage(userId) : undefined,
+  });
+
+const stores = new Map<string, ReturnType<typeof createStore>>();
+
+/** 남은 입고·출고는 보낸 사람에게만 이어진다. */
+export function pendingIoOf(userId: string) {
+  const store = stores.get(userId) ?? createStore(userId);
+
+  stores.set(userId, store);
+
+  return store;
+}
