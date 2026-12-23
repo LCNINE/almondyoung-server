@@ -1,9 +1,8 @@
 import { SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
-import { productMatchings, salesVariantPolicies } from '../../../inventory/schema/inventory.schema';
 import { DbTransaction } from '../../catalog.types';
 import { productMasterVariants, productVariants } from '../../schema/catalog.schema';
-import { deleteOrphanVariants, findNeverSoldVariantIds } from './delete-orphan-variants';
+import { deleteOrphanVariants } from './delete-orphan-variants';
 
 const dialect = new PgDialect();
 const OPTION = '11111111-1111-4111-8111-111111111111';
@@ -63,51 +62,18 @@ function setup(mappings: Mapping[]) {
 }
 
 describe('어느 버전에서도 쓰지 않는 옵션 지우기', () => {
-  it('다른 상품의 버전이 쓰고 있는 옵션은 지우지 않고 재고 연결도 그대로 둔다', async () => {
+  it('다른 상품의 버전이 쓰고 있는 옵션은 지우지 않는다', async () => {
     const { tx, deleted } = setup([{ masterId: OTHER_MASTER, variantId: SHARED, status: 'draft' }]);
 
-    await expect(deleteOrphanVariants(tx, [SHARED], [SHARED])).resolves.toEqual([]);
+    await expect(deleteOrphanVariants(tx, [SHARED])).resolves.toEqual([]);
     expect(deleted).toEqual([]);
   });
 
-  it('쓰는 버전이 하나도 없으면 옵션을 지우고, 판매된 적 없는 옵션만 재고 연결과 판매 방식을 지운다', async () => {
+  it('쓰는 버전이 하나도 없으면 옵션만 지우고 재고 연결, 매칭, 판매 방식은 건드리지 않는다', async () => {
     const { tx, deleted, deletedTables } = setup([]);
 
-    await expect(deleteOrphanVariants(tx, [OPTION, SOLD, OPTION], [OPTION])).resolves.toEqual([OPTION, SOLD]);
-    expect(deleted.filter((entry) => entry.table === productVariants).map((entry) => entry.params)).toEqual([
-      [OPTION],
-      [SOLD],
-    ]);
-    expect(deletedTables()).toContain(salesVariantPolicies);
-    expect(deleted.filter((entry) => entry.table === salesVariantPolicies).map((entry) => entry.params)).toEqual([
-      [OPTION],
-    ]);
-    expect(deleted.filter((entry) => entry.table === productMatchings)).toEqual([]);
-  });
-
-  it('판매된 적 없는 옵션이 없으면 재고 쪽은 아무것도 지우지 않는다', async () => {
-    const { tx, deletedTables } = setup([]);
-
-    await deleteOrphanVariants(tx, [SOLD], []);
-
-    expect(deletedTables()).toEqual([productVariants]);
-  });
-});
-
-describe('판매된 적 없는 옵션 고르기', () => {
-  it('드래프트가 아닌 버전에 한 번이라도 들어간 옵션은 뺀다. 다른 상품의 버전도 본다', async () => {
-    const { tx } = setup([
-      { masterId: OTHER_MASTER, variantId: OPTION, status: 'draft' },
-      { masterId: OTHER_MASTER, variantId: SOLD, status: 'inactive' },
-      { masterId: OTHER_MASTER, variantId: SHARED, status: 'active' },
-    ]);
-
-    await expect(findNeverSoldVariantIds(tx, [OPTION, SOLD, SHARED, OPTION])).resolves.toEqual([OPTION]);
-  });
-
-  it('후보가 없으면 읽지 않는다', async () => {
-    const { tx } = setup([]);
-
-    await expect(findNeverSoldVariantIds(tx, [])).resolves.toEqual([]);
+    await expect(deleteOrphanVariants(tx, [OPTION, SOLD, OPTION])).resolves.toEqual([OPTION, SOLD]);
+    expect(deleted.map((entry) => entry.params)).toEqual([[OPTION], [SOLD]]);
+    expect(deletedTables()).toEqual([productVariants, productVariants]);
   });
 });
