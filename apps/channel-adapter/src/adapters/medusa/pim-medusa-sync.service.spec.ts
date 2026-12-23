@@ -252,12 +252,16 @@ describe('PimMedusaSyncService.syncFromSnapshot 의 가격표 기록', () => {
 });
 
 describe('PimMedusaSyncService.handleProductMasterDeleted', () => {
+  const deleted = { masterId: 'master-1', deletedAt: '2026-06-07T00:00:00.000Z' };
+
   function createService(mapping?: { medusaProductId?: string | null } | null) {
     const medusaClient = {
+      findProductByHandle: jest.fn().mockResolvedValue(null),
       setProductToDraft: jest.fn().mockResolvedValue(undefined),
     };
     const mappingRepo = {
       findByPimMasterId: jest.fn().mockResolvedValue(mapping ?? null),
+      upsertDraftedProduct: jest.fn().mockResolvedValue(undefined),
       update: jest.fn().mockResolvedValue(undefined),
     };
     const storefrontRevalidate = {
@@ -283,7 +287,7 @@ describe('PimMedusaSyncService.handleProductMasterDeleted', () => {
       deletedAt: '2026-06-07T00:00:00.000Z',
     });
 
-    expect(mappingRepo.findByPimMasterId).toHaveBeenCalledWith('master-1');
+    expect(mappingRepo.findByPimMasterId).toHaveBeenCalledWith('master-1', undefined);
     expect(medusaClient.setProductToDraft).toHaveBeenCalledWith('prod_1');
     expect(mappingRepo.update).toHaveBeenCalledWith(
       'master-1',
@@ -291,20 +295,70 @@ describe('PimMedusaSyncService.handleProductMasterDeleted', () => {
         lastSyncAction: 'updated',
         lastSyncedAt: expect.any(Date),
       }),
+      undefined,
     );
     expect((mappingRepo as any).delete).toBeUndefined();
   });
 
-  it('does not call Medusa when a deleted master has no retained mapping', async () => {
+  it.each([null, { medusaProductId: null }])('drafts and repairs a missing product mapping (%j)', async (mapping) => {
+    const { service, medusaClient, mappingRepo, storefrontRevalidate } = createService(mapping);
+    medusaClient.findProductByHandle.mockResolvedValue({ id: 'prod_found' });
+
+    await service.handleProductMasterDeleted(deleted);
+
+    expect(medusaClient.findProductByHandle).toHaveBeenCalledWith('master-1', { requireProductList: true });
+    expect(medusaClient.setProductToDraft).toHaveBeenCalledWith('prod_found');
+    expect(mappingRepo.upsertDraftedProduct).toHaveBeenCalledWith('master-1', 'prod_found', undefined);
+    expect(storefrontRevalidate.revalidateProduct).toHaveBeenCalledWith('master-1');
+  });
+
+  it('looks up the handle when the stored product ID returns 404', async () => {
+    const { service, medusaClient, mappingRepo } = createService({ medusaProductId: 'prod_stale' });
+    medusaClient.setProductToDraft.mockRejectedValueOnce(new Error('draft failed', { cause: { status: 404 } }));
+    medusaClient.findProductByHandle.mockResolvedValue({ id: 'prod_found' });
+
+    await service.handleProductMasterDeleted(deleted);
+
+    expect(medusaClient.setProductToDraft.mock.calls).toEqual([['prod_stale'], ['prod_found']]);
+    expect(mappingRepo.upsertDraftedProduct).toHaveBeenCalledWith('master-1', 'prod_found', undefined);
+  });
+
+  it('propagates a mapped product API failure without falling back', async () => {
+    const { service, medusaClient } = createService({ medusaProductId: 'prod_1' });
+    const error = new Error('draft failed', { cause: { status: 503 } });
+    medusaClient.setProductToDraft.mockRejectedValue(error);
+
+    await expect(service.handleProductMasterDeleted(deleted)).rejects.toBe(error);
+    expect(medusaClient.findProductByHandle).not.toHaveBeenCalled();
+  });
+
+  it('does not draft or create a mapping when the handle lookup succeeds with no product', async () => {
     const { service, medusaClient, mappingRepo } = createService(null);
 
-    await service.handleProductMasterDeleted({
-      masterId: 'master-1',
-      deletedAt: '2026-06-07T00:00:00.000Z',
-    });
+    await service.handleProductMasterDeleted(deleted);
 
-    expect(mappingRepo.update).not.toHaveBeenCalled();
+    expect(medusaClient.findProductByHandle).toHaveBeenCalledWith('master-1', { requireProductList: true });
     expect(medusaClient.setProductToDraft).not.toHaveBeenCalled();
+    expect(mappingRepo.upsertDraftedProduct).not.toHaveBeenCalled();
+  });
+
+  it('propagates a failed handle lookup so the inbox can retry', async () => {
+    const { service, medusaClient, mappingRepo } = createService(null);
+    const error = new Error('handle lookup failed', { cause: { status: 503 } });
+    medusaClient.findProductByHandle.mockRejectedValue(error);
+
+    await expect(service.handleProductMasterDeleted(deleted)).rejects.toBe(error);
+    expect(mappingRepo.upsertDraftedProduct).not.toHaveBeenCalled();
+  });
+
+  it('propagates a failed mapping upsert after Medusa has been drafted', async () => {
+    const { service, medusaClient, mappingRepo } = createService(null);
+    const error = new Error('mapping write failed');
+    medusaClient.findProductByHandle.mockResolvedValue({ id: 'prod_found' });
+    mappingRepo.upsertDraftedProduct.mockRejectedValue(error);
+
+    await expect(service.handleProductMasterDeleted(deleted)).rejects.toBe(error);
+    expect(medusaClient.setProductToDraft).toHaveBeenCalledWith('prod_found');
   });
 });
 

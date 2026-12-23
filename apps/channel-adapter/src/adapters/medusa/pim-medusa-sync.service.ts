@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import type { TxFor } from '@app/db';
 // PIMCLIENT: Removed to enforce MSA boundary - no sync calls between internal services
 // import { PimClient } from './pim.client';
 import { MedusaClient, type QuantityDiscountSyncBody } from './medusa.client';
@@ -6,8 +7,15 @@ import { PimMedusaMappingRepository } from './pim-medusa-mapping.repository';
 import { StorefrontRevalidateService } from './storefront-revalidate.service';
 import { DeferredRevalidateService } from './deferred-revalidate.service';
 import { CategoryEnsureMemoService } from './category-ensure-memo.service';
+import { SlowRetryInboxError } from './slow-retry.error';
+import { isMedusaNotFound } from './transient-error';
 import { transformPimToMedusa, validatePimSnapshot } from './transformers/pim-to-medusa.transformer';
-import type { PimActiveVersionChangedEvent, PimProductSnapshot, MedusaProduct } from '../../types';
+import type {
+  ChannelAdapterSchema,
+  PimActiveVersionChangedEvent,
+  PimProductSnapshot,
+  MedusaProduct,
+} from '../../types';
 // PIMCLIENT: Type import removed
 // import type { PimCategoryDetail } from './pim.client';
 import type {
@@ -15,6 +23,11 @@ import type {
   ProductMasterDeletedPayload,
 } from '@packages/event-contracts/streams/product.stream';
 import type { ProductSellableQuantityChangedPayload } from '@packages/event-contracts/streams/inventory.stream';
+
+interface ProductLifecycleSyncOptions {
+  tx: TxFor<ChannelAdapterSchema>;
+  hasUncertainPriorSync: () => Promise<boolean>;
+}
 
 type PriceListPrice = Parameters<MedusaClient['addPricesToPriceList']>[1][number];
 /** 매핑의 동기화 리스트 기록에 남기는 표시: 구간가 동기화 결과를 모른다 → 다음 동기화가 구간 라우트를 다시 부른다. */
@@ -317,7 +330,7 @@ export class PimMedusaSyncService {
   // 스냅샷 기반 동기화 (Phase 2 - PIM API 호출 없음)
   async syncFromSnapshot(
     snapshot: PimProductSnapshot,
-    options?: { skipCategorySync?: boolean; isBulk?: boolean },
+    options?: { skipCategorySync?: boolean; isBulk?: boolean; tx?: TxFor<ChannelAdapterSchema> },
   ): Promise<SyncResult> {
     const { masterId, versionId } = snapshot;
     const startedAt = Date.now();
@@ -398,7 +411,7 @@ export class PimMedusaSyncService {
         sales_channels: [defaultSalesChannelId],
       });
 
-      const existingMapping = await this.mappingRepo.findByPimMasterId(masterId);
+      const existingMapping = await this.mappingRepo.findByPimMasterId(masterId, options?.tx);
       const medusaProductId = existingMapping?.medusaProductId ?? undefined;
 
       const { product, action } = await this.medusaClient.upsertProduct(medusaPayload, medusaProductId);
@@ -421,14 +434,21 @@ export class PimMedusaSyncService {
         touched: touchedPriceListIds,
       });
 
-      await this.mappingRepo.recordSuccess(masterId, {
+      const syncedMapping = {
         pimVersionId: versionId,
         pimVersion: snapshot.version,
         medusaProductId: product.id,
         medusaHandle: medusaPayload.handle,
         action,
         syncedPriceListIds,
-      });
+      };
+
+      if (options?.tx) {
+        // 성공 기록이 실패해도 상품 잠금을 유지하고 처리한 가격표를 실패 기록에 남긴다.
+        await options.tx.transaction((tx) => this.mappingRepo.recordSuccess(masterId, syncedMapping, tx));
+      } else {
+        await this.mappingRepo.recordSuccess(masterId, syncedMapping);
+      }
 
       // 대량등록은 상품마다 무효화하면 전역 목록 태그를 상품 수만큼 지우게 된다.
       // 버퍼에 모았다가 주기마다 한 번만 친다. 단건은 지금까지대로 즉시 반영.
@@ -452,12 +472,16 @@ export class PimMedusaSyncService {
       this.logger.error(`Sync failed for master ${masterId}`, error.stack);
 
       try {
-        await this.mappingRepo.recordFailure(masterId, {
-          pimVersionId: versionId,
-          pimVersion: snapshot.version,
-          error: error.message,
-          ...(touchedPriceListIds ? { syncedPriceListIds: [...touchedPriceListIds] } : {}),
-        });
+        await this.mappingRepo.recordFailure(
+          masterId,
+          {
+            pimVersionId: versionId,
+            pimVersion: snapshot.version,
+            error: error.message,
+            ...(touchedPriceListIds ? { syncedPriceListIds: [...touchedPriceListIds] } : {}),
+          },
+          options?.tx,
+        );
       } catch (recordError) {
         this.logger.error('Failed to record failure', recordError);
       }
@@ -495,7 +519,10 @@ export class PimMedusaSyncService {
   }
 
   // 이벤트 기반 동기화(Kafka 컨슈머용 - unpublished는 draft로)
-  async handleActiveVersionChanged(event: PimActiveVersionChangedEvent): Promise<void> {
+  async handleActiveVersionChanged(
+    event: PimActiveVersionChangedEvent,
+    options?: ProductLifecycleSyncOptions,
+  ): Promise<void> {
     const { masterId, versionId, changeReason, snapshot } = event;
 
     this.logger.log(`📨 PIM Event: ${masterId} (${changeReason}) - versionId: ${versionId ?? 'none'}`);
@@ -514,11 +541,11 @@ export class PimMedusaSyncService {
           this.logger.error(error.message);
           throw error;
         }
-        await this.syncFromSnapshot(snapshot, { isBulk });
+        await this.syncFromSnapshot(snapshot, { isBulk, tx: options?.tx });
         break;
 
       case 'unpublished':
-        await this.draftMappedProduct(masterId, 'unpublished');
+        await this.draftMappedProduct(masterId, 'unpublished', options);
         break;
 
       default:
@@ -526,24 +553,58 @@ export class PimMedusaSyncService {
     }
   }
 
-  async handleProductMasterDeleted(event: ProductMasterDeletedPayload): Promise<void> {
+  async handleProductMasterDeleted(
+    event: ProductMasterDeletedPayload,
+    options?: ProductLifecycleSyncOptions,
+  ): Promise<void> {
     this.logger.log(`Master ${event.masterId} deleted → Setting mapped Medusa product to draft`);
-    await this.draftMappedProduct(event.masterId, 'deleted');
+    await this.draftMappedProduct(event.masterId, 'deleted', options);
   }
 
-  private async draftMappedProduct(masterId: string, reason: 'unpublished' | 'deleted'): Promise<void> {
-    const mapping = await this.mappingRepo.findByPimMasterId(masterId);
-    if (!mapping || !mapping.medusaProductId) {
-      this.logger.warn(`No mapping found for ${reason} master ${masterId}`);
-      return;
+  private async draftMappedProduct(
+    masterId: string,
+    reason: 'unpublished' | 'deleted',
+    options?: ProductLifecycleSyncOptions,
+  ): Promise<void> {
+    const tx = options?.tx;
+    const mapping = await this.mappingRepo.findByPimMasterId(masterId, tx);
+    const mappedProductId = mapping?.medusaProductId;
+    let draftedMappedProduct = false;
+
+    if (mappedProductId) {
+      try {
+        await this.medusaClient.setProductToDraft(mappedProductId);
+        draftedMappedProduct = true;
+      } catch (error) {
+        if (!isMedusaNotFound(error)) throw error;
+      }
     }
 
-    await this.medusaClient.setProductToDraft(mapping.medusaProductId);
+    if (draftedMappedProduct) {
+      await this.mappingRepo.update(
+        masterId,
+        {
+          lastSyncAction: 'updated',
+          lastSyncedAt: new Date(),
+        },
+        tx,
+      );
+    } else {
+      const product = await this.medusaClient.findProductByHandle(masterId, { requireProductList: true });
+      if (!product) {
+        if (await options?.hasUncertainPriorSync()) {
+          throw new SlowRetryInboxError(
+            `Medusa product absent for ${reason} master ${masterId}; prior publish outcome is uncertain`,
+          );
+        }
 
-    await this.mappingRepo.update(masterId, {
-      lastSyncAction: 'updated',
-      lastSyncedAt: new Date(),
-    });
+        this.logger.log(`No Medusa product found for ${reason} master ${masterId}`);
+        return;
+      }
+
+      await this.medusaClient.setProductToDraft(product.id);
+      await this.mappingRepo.upsertDraftedProduct(masterId, product.id, tx);
+    }
 
     // 판매중단/삭제로 상품이 스토어프론트에서 사라져야 하므로 캐시 무효화 (best-effort).
     // 이 경로는 드물어 항상 무효화한다 (handle = masterId).
