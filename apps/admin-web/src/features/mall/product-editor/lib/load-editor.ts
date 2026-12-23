@@ -4,7 +4,7 @@ import { parseServerError } from '@/lib/api/server-error';
 import type { StockPolicyDto } from '@/lib/types/dto/matching';
 import { chooseVersion } from '../model/editor-screen';
 import { readSaleDate, readSaleMode } from '../model/sale-mode';
-import type { LoadedEditor, LoadedVersion } from './save-plan';
+import type { LoadedEditor, LoadedMatching, LoadedVersion } from './save-plan';
 
 const MATCHING_READ_LIMIT = 500;
 
@@ -55,8 +55,6 @@ function toCombination(
     .sort()
     .join('.');
 }
-
-type LoadedMatching = NonNullable<LoadedVersion['matchings']>[number];
 
 function inheritPolicy(
   item: LoadedMatching,
@@ -111,6 +109,7 @@ export function inheritMatchings(
           item.matching ??
           (twin.matching && { ...twin.matching, variantId: item.variantId }),
         stockPolicy: inheritPolicy(item, twin),
+        ...(!item.matching && twin.matching && { isInherited: true }),
       };
     }) ?? null
   );

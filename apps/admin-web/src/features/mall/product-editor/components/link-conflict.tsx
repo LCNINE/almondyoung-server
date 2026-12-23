@@ -1,0 +1,40 @@
+import { useState } from 'react';
+import { Button } from '@/components/ui/button';
+import type { HeldChoice } from '../lib/save-plan';
+import type { ChangedOption } from '../model/editor-diff';
+import { ChangedOptions } from './changed-options';
+
+export function LinkConflict({
+  option,
+  onChoose,
+}: {
+  option: ChangedOption;
+  onChoose: (choice: HeldChoice) => void;
+}) {
+  const [choice, setChoice] = useState<HeldChoice | null>(null);
+
+  return (
+    <div role="alert" className="flex flex-col items-start gap-2">
+      <p className="font-semibold">
+        그 사이 다른 곳에서 바뀐 값이 있어서 저장하지 않았어요.
+      </p>
+      <p>고친 값은 화면에 남아 있어요. 쓸 값을 골라 주세요.</p>
+      <div className="w-full bg-white">
+        <ChangedOptions
+          options={[option]}
+          choices={new Map(choice ? [[option.key, choice]] : [])}
+          disabled={false}
+          onChoose={(_key, next) => setChoice(next)}
+        />
+      </div>
+      <Button
+        type="button"
+        size="sm"
+        disabled={!choice}
+        onClick={() => choice && onChoose(choice)}
+      >
+        고른 값으로 계속하기
+      </Button>
+    </div>
+  );
+}

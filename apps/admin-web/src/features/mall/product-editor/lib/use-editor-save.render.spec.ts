@@ -471,7 +471,7 @@ describe('새 재고', () => {
     expect(mockSaveMatchings.mock.calls[1][0].items).toEqual([
       expect.objectContaining({
         links: [{ skuId: ref.current.rows[0].sku?.id, quantity: 1 }],
-        expectUnlinked: true,
+        expectedLinks: [],
       }),
     ]);
     expect(result.current.state).toBe('saved');

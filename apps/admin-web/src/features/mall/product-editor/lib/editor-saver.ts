@@ -18,30 +18,35 @@ import { parseServerError } from '@/lib/api/server-error';
 import type { NamedSku } from '../model/match-sku';
 import { readTakenNames, type TakenName } from '../model/new-sku';
 import { isUnlinked } from '../model/stock-links';
+import { readLinkConflicts } from './apply-refusals';
 import { explainSkuError } from './find-skus';
 import {
   acceptMatchings,
   acceptReadMatchings,
-  acceptSentLinks,
   acceptStatuses,
   acceptVersion,
   assignIds,
   compareHeld,
   decideHeld,
+  decideLinks,
   createSavedState,
   findHeld,
   forgetReplaced,
   listHiddenRestocks,
+  listLinkConflicts,
+  noteLinkConflicts,
   planHeldMatchings,
   planMatchings,
   planPrices,
   planStatuses,
   planVersion,
+  refuseMatchings,
   restoreSaved,
   submitMatchings,
   submitVersion,
   trackVariants,
   type EditorForm,
+  type HeldChoice,
   type HeldChoices,
   type HiddenEdit,
   type KeptPolicies,
@@ -58,7 +63,7 @@ import {
 
 const MATCHING_CHUNK = 100;
 const STATUS_CHUNK = 500;
-const MATCHING_PASSES = 2;
+const MATCHING_PASSES = 3;
 
 export type EditorSaveApi = {
   createDraft(): Promise<void>;
@@ -114,7 +119,8 @@ type EditorSaver = {
   getDraftError: () => unknown;
   isAppliedElsewhere: () => boolean;
   isTakenOver: () => boolean;
-  isLinkedElsewhere: () => boolean;
+  getLinkConflicts: () => RefusedEdits[];
+  chooseLinks: (variantId: string, choice: HeldChoice) => void;
   hasHeldStock: () => boolean;
   listHiddenRestocks: () => HiddenEdit[];
   planHeldStock: () => Promise<HeldStockPlan>;
@@ -123,14 +129,16 @@ type EditorSaver = {
   settleHeldStock: () => void;
 };
 
+function isDefiniteRefusal(error: unknown): boolean {
+  const { status } = parseServerError(error);
+
+  return status !== null && status >= 400 && status < 500 && status !== 408;
+}
+
 export function readRefusal(error: unknown): string | null {
-  const { status, code, conflict, message } = parseServerError(error);
+  const { code, conflict, message } = parseServerError(error);
   const rejected =
-    status !== null &&
-    status >= 400 &&
-    status < 500 &&
-    status !== 408 &&
-    (!conflict || code?.startsWith('SKU_NAME_'));
+    isDefiniteRefusal(error) && (!conflict || code?.startsWith('SKU_NAME_'));
 
   return rejected ? message : null;
 }
@@ -184,7 +192,6 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     items: VariantMatchingBatchItemDto[];
   } = { refused: [], items: [] };
   let isTakenOver = false;
-  let isLinkedElsewhere = false;
 
   function stopWhenTakenOver(error: unknown): never {
     if (parseServerError(error).code === 'DRAFT_OWNED_BY_OTHER') {
@@ -435,10 +442,10 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
           }
         : { status: 'created', count: skuByRowKey.size };
     } catch (error) {
-      const { status, code, message } = parseServerError(error);
+      const { code, message } = parseServerError(error);
       const isRefused = wasUnknown
         ? code !== null && CREATION_REFUSALS.includes(code)
-        : status !== null && status >= 400 && status < 500 && status !== 408;
+        : isDefiniteRefusal(error);
 
       if (!isRefused) {
         unknownCreation = creation;
@@ -456,41 +463,48 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     }
   }
 
-  async function confirmSent(form: EditorForm) {
-    const ids = planMatchings(form, saved, masterId)
-      .map((item) => item.variantId)
-      .filter((variantId) => saved.matchingsInDoubt.has(variantId));
+  async function sendMatchings(part: BulkUpsertMatchingItemDto[]) {
+    let items = part;
 
-    for (const part of chunk(ids, STATUS_CHUNK)) {
+    while (items.length > 0) {
+      const retriedIds = new Set(saved.unansweredMatchings.keys());
+
       assertAccess('matching');
-      saved = acceptSentLinks(saved, await api.readMatchings(part));
+      saved = submitMatchings(saved, items);
+
+      try {
+        const response = await api.saveMatchings(items);
+        saved = acceptMatchings(saved, response.data);
+
+        return;
+      } catch (error) {
+        if (isDefiniteRefusal(error)) {
+          saved = refuseMatchings(saved, items, retriedIds);
+        }
+
+        const conflicts = readLinkConflicts(error);
+        const asked = new Set(conflicts.map(({ variantId }) => variantId));
+        const rest = items.filter(({ variantId }) => !asked.has(variantId));
+
+        if (rest.length === items.length) {
+          isAppliedElsewhere =
+            parseServerError(error).code === 'VARIANT_ALREADY_LIVE';
+
+          throw error;
+        }
+
+        saved = noteLinkConflicts(saved, conflicts);
+        items = rest;
+      }
     }
   }
 
   async function saveMatchings(form: EditorForm): Promise<void> {
-    await confirmSent(form);
-
     for (let pass = 0; pass < MATCHING_PASSES; pass += 1) {
       const items = planMatchings(form, saved, masterId);
 
       for (const part of chunk(items, MATCHING_CHUNK)) {
-        assertAccess('matching');
-        saved = submitMatchings(
-          saved,
-          form.rows,
-          part.map((item) => item.variantId)
-        );
-
-        try {
-          const response = await api.saveMatchings(part);
-          saved = acceptMatchings(saved, response.data);
-        } catch (error) {
-          const { code } = parseServerError(error);
-          isAppliedElsewhere = code === 'VARIANT_ALREADY_LIVE';
-          isLinkedElsewhere = code === 'VARIANT_ALREADY_LINKED';
-
-          throw error;
-        }
+        await sendMatchings(part);
       }
     }
 
@@ -565,7 +579,6 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
       const form = withServerIds(getForm());
       const dropGone = markGone();
       waiting = false;
-      isLinkedElsewhere = false;
 
       try {
         if (!(await prepareDraft(form))) {
@@ -611,7 +624,22 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     getDraftError: () => draftError,
     isAppliedElsewhere: () => isAppliedElsewhere,
     isTakenOver: () => isTakenOver,
-    isLinkedElsewhere: () => isLinkedElsewhere,
+
+    getLinkConflicts: () =>
+      listLinkConflicts({ form: assignIds(getForm(), saved), saved }),
+
+    chooseLinks: (variantId, choice) => {
+      const before = saved;
+      const decide = (form: EditorForm) =>
+        decideLinks(
+          { form: assignIds(form, before), saved: before },
+          variantId,
+          choice
+        );
+
+      saved = decide(getForm()).saved;
+      updateForm((form) => decide(form).form);
+    },
 
     hasHeldStock: () =>
       !isHeldSettled &&

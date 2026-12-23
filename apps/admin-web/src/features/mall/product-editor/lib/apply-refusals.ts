@@ -3,6 +3,7 @@ import { parseServerError, record } from '@/lib/api/server-error';
 import type { VersionLifecycleError } from '../../products-detail/components/version-lifecycle-actions/version-lifecycle-actions-model';
 import type { EditorRow } from '../model/editor-row';
 import { findActiveId } from '../model/editor-screen';
+import type { StoredLinks } from './save-plan';
 
 export const CONFLICT_TITLE = '다른 사람이 먼저 반영했어요';
 export const CONFLICT_TEXT =
@@ -52,4 +53,43 @@ export function readNamedOptions(
   return rows
     .filter((row) => row.variantId && ids.has(row.variantId))
     .map((row) => row.label || '이 상품');
+}
+
+function toStoredLink(value: unknown): StoredLinks['links'] {
+  const link = record(value);
+
+  if (typeof link?.skuId !== 'string' || typeof link.quantity !== 'number') {
+    return [];
+  }
+
+  return [
+    {
+      skuId: link.skuId,
+      quantity: link.quantity,
+      ...(typeof link.skuName === 'string' && { skuName: link.skuName }),
+      ...(typeof link.skuCode === 'string' && { skuCode: link.skuCode }),
+    },
+  ];
+}
+
+export function readLinkConflicts(error: unknown): StoredLinks[] {
+  const { code, errors } = parseServerError(error);
+
+  if (code !== 'VARIANT_LINKS_CHANGED' || !Array.isArray(errors)) {
+    return [];
+  }
+
+  return errors.flatMap((entry): StoredLinks[] => {
+    const conflict = record(entry);
+
+    return typeof conflict?.variantId === 'string' &&
+      Array.isArray(conflict.links)
+      ? [
+          {
+            variantId: conflict.variantId,
+            links: conflict.links.flatMap(toStoredLink),
+          },
+        ]
+      : [];
+  });
 }

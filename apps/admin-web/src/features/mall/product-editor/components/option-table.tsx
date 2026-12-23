@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  Fragment,
   useEffect,
   useImperativeHandle,
   useLayoutEffect,
@@ -26,9 +27,10 @@ import type { ProductOptionGroupFormRow } from '../../products-detail/components
 import { scrollBehavior } from '../lib/drag-motion';
 import type { NewSkuResult } from '../lib/editor-saver';
 import type { CreateSkusResult } from '../lib/use-editor-save';
-import type { NewSkuRequest } from '../lib/save-plan';
+import type { HeldChoice, NewSkuRequest, RefusedEdits } from '../lib/save-plan';
 import type { ReportWork } from '../../use-report-work';
 import type { ChangeOptions } from '../lib/use-photo-batch';
+import { listOptions } from '../model/editor-diff';
 import type { EditorRow } from '../model/editor-row';
 import type { NamedSku, RowScope } from '../model/match-sku';
 import {
@@ -58,10 +60,11 @@ import type { PriceAccess, StockAccess } from '../model/table-access';
 import { BulkFillBar } from './bulk-fill-bar';
 import { cellId } from './cell-id';
 import { RequiredMark } from './editor-card';
+import { LinkConflict } from './link-conflict';
 import { LinkSkusDialog } from './link-skus-dialog';
 import { NewSkuDialog, explainResult } from './new-sku-dialog';
 import { OptionPhotos, type OptionPhotosHandle } from './option-photos';
-import { OptionRow, type RowActions } from './option-row';
+import { COLUMN_COUNT, OptionRow, type RowActions } from './option-row';
 
 const FILTER_ABOVE = 10;
 
@@ -87,6 +90,11 @@ export type NewSkus = {
   recheck: () => Promise<NewSkuResult | null>;
 };
 
+export type LinkConflicts = {
+  edits: RefusedEdits[];
+  choose: (variantId: string, choice: HeldChoice) => void;
+};
+
 type StockDialog = { scope: RowScope } & (
   | { kind: 'link' }
   | { kind: 'create'; rowKey: string | null }
@@ -98,6 +106,7 @@ type Props = {
   groups: ProductOptionGroupFormRow[];
   rows: EditorRow[];
   newSkus: NewSkus;
+  linkConflicts?: LinkConflicts;
   policies: Policies;
   liveRows?: ReadonlyMap<string, EditorRow>;
   hasLivePrices?: boolean;
@@ -118,6 +127,7 @@ export function OptionTable({
   groups,
   rows,
   newSkus,
+  linkConflicts,
   policies,
   liveRows,
   hasLivePrices = false,
@@ -151,9 +161,13 @@ export function OptionTable({
   const identity = rows.map((row) => `${row.key}:${row.label}`).join('|');
   const [filteredIdentity, setFilteredIdentity] = useState(identity);
   const canFilter = rows.length > FILTER_ABOVE;
+  const conflictByKey = new Map(
+    linkConflicts?.edits.map((edit) => [edit.row.key, edit])
+  );
   const visible = canFilter
     ? rows.filter((row) => !hiddenKeys.has(row.key))
     : rows;
+  const hidden = canFilter ? rows.filter((row) => hiddenKeys.has(row.key)) : [];
   const selected = rows.filter((row) => selection.has(row.key));
   const hiddenCount = selected.filter((row) => !visible.includes(row)).length;
   const isAllSelected =
@@ -410,6 +424,29 @@ export function OptionTable({
     setStockDialog(null);
   }
 
+  function renderConflict({ key, variantId }: EditorRow) {
+    const edit = conflictByKey.get(key);
+    const [option] = edit ? listOptions([edit]) : [];
+
+    return (
+      option &&
+      variantId && (
+        <TableRow className="bg-gray-50 hover:bg-gray-50">
+          <TableCell />
+          <TableCell
+            colSpan={COLUMN_COUNT - 1}
+            className="py-3 whitespace-normal"
+          >
+            <LinkConflict
+              option={option}
+              onChoose={(choice) => linkConflicts?.choose(variantId, choice)}
+            />
+          </TableCell>
+        </TableRow>
+      )
+    );
+  }
+
   async function recheck() {
     if (rechecking) {
       return;
@@ -606,25 +643,30 @@ export function OptionTable({
                 </TableCell>
               </TableRow>
             )}
+            {hidden.map((row) => (
+              <Fragment key={row.key}>{renderConflict(row)}</Fragment>
+            ))}
             {visible.map((row) => (
-              <OptionRow
-                key={row.key}
-                row={row}
-                old={liveRows?.get(row.key)}
-                hasOldPrice={hasLivePrices}
-                bundleHref={bundleHref}
-                photoId={photos.get(row.key)?.photoId ?? null}
-                photoName={photos.get(row.key)?.name ?? null}
-                selected={selection.has(row.key)}
-                open={openKey === row.key}
-                priceAccess={priceAccess}
-                stockAccess={stockAccess}
-                countsStock={countsStock}
-                canCreateSku={canCreateSku}
-                isSkuUnknown={newSkus.unknownKeys.has(row.key)}
-                readOnly={readOnly}
-                actions={actions}
-              />
+              <Fragment key={row.key}>
+                <OptionRow
+                  row={row}
+                  old={liveRows?.get(row.key)}
+                  hasOldPrice={hasLivePrices}
+                  bundleHref={bundleHref}
+                  photoId={photos.get(row.key)?.photoId ?? null}
+                  photoName={photos.get(row.key)?.name ?? null}
+                  selected={selection.has(row.key)}
+                  open={openKey === row.key}
+                  priceAccess={priceAccess}
+                  stockAccess={stockAccess}
+                  countsStock={countsStock}
+                  canCreateSku={canCreateSku}
+                  isSkuUnknown={newSkus.unknownKeys.has(row.key)}
+                  readOnly={readOnly}
+                  actions={actions}
+                />
+                {renderConflict(row)}
+              </Fragment>
             ))}
           </TableBody>
         </table>

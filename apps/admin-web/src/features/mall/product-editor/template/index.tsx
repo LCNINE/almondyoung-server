@@ -56,7 +56,7 @@ import {
 } from '../components/category-picker';
 import { CheckField } from '../components/check-field';
 import { EditorCard, RequiredMark } from '../components/editor-card';
-import { EditorHeader } from '../components/editor-header';
+import { EditorHeader, HELD_REASONS } from '../components/editor-header';
 import { LeaveDialog } from '../components/leave-dialog';
 import {
   AppliedElsewhereNotice,
@@ -189,7 +189,8 @@ export function ProductEditor({
     getDraftError,
     isAppliedElsewhere,
     isTakenOver,
-    isLinkedElsewhere,
+    getLinkConflicts,
+    chooseLinks,
     hasHeldStock,
     listHiddenRestocks,
     planHeldStock,
@@ -240,6 +241,7 @@ export function ProductEditor({
     getVersionId: () => latestId.current,
     getDraft,
     flush,
+    explainUnsaved,
     isUnsettled: () => getUnsettled().length > 0,
     listHiddenRestocks,
     planHeldStock,
@@ -310,6 +312,12 @@ export function ProductEditor({
       isMounted.current = false;
     };
   }, []);
+
+  function explainUnsaved(): string[] {
+    return getHeld()
+      .slice(0, 1)
+      .map((reason) => HELD_REASONS[reason]);
+  }
 
   function reopen(nextId: string | null) {
     if (isMounted.current) {
@@ -441,7 +449,7 @@ export function ProductEditor({
     } catch {
       setStartError({
         title: '저장하지 못해서 판매를 시작하지 않았어요.',
-        details: [],
+        details: explainUnsaved(),
       });
       setStarting(false);
 
@@ -502,7 +510,6 @@ export function ProductEditor({
         locked={Boolean(version.bulkSessionId)}
         uploading={uploading}
         isStopped={isStopped}
-        isLinkedElsewhere={isLinkedElsewhere()}
         isViewOnly={isViewOnly}
         live={
           live && {
@@ -638,6 +645,10 @@ export function ProductEditor({
                       unknownKeys: getUnknownRows(),
                       create: createSkus,
                       recheck: recheckSkus,
+                    }}
+                    linkConflicts={{
+                      edits: getLinkConflicts(),
+                      choose: chooseLinks,
                     }}
                     policies={policies}
                     liveRows={liveRows}

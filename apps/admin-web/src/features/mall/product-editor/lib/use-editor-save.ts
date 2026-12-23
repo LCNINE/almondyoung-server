@@ -29,12 +29,14 @@ import {
 import { findTakenNames } from './find-skus';
 import { readMatchings } from './load-editor';
 import type {
+  HeldChoice,
   HeldChoices,
   HiddenEdit,
   KeptPolicies,
   HeldInput,
   NewSkuRequest,
   HeldStockPlan,
+  RefusedEdits,
   StepAccess,
 } from './save-plan';
 import { createSaveQueue, type SaveState } from './save-queue';
@@ -65,7 +67,8 @@ type EditorSave = {
   getDraftError: () => unknown;
   isAppliedElsewhere: () => boolean;
   isTakenOver: () => boolean;
-  isLinkedElsewhere: () => boolean;
+  getLinkConflicts: () => RefusedEdits[];
+  chooseLinks: (variantId: string, choice: HeldChoice) => void;
   hasHeldStock: () => boolean;
   listHiddenRestocks: () => HiddenEdit[];
   planHeldStock: () => Promise<HeldStockPlan>;
@@ -273,6 +276,14 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
     [queue, saver]
   );
 
+  const chooseLinks = useCallback(
+    (variantId: string, choice: HeldChoice) => {
+      saver.chooseLinks(variantId, choice);
+      queue.schedule();
+    },
+    [queue, saver]
+  );
+
   const confirmed = Object.values(access).every((step) => step !== 'unknown');
 
   useEffect(() => {
@@ -294,7 +305,8 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
     getDraftError: saver.getDraftError,
     isAppliedElsewhere: saver.isAppliedElsewhere,
     isTakenOver: saver.isTakenOver,
-    isLinkedElsewhere: saver.isLinkedElsewhere,
+    getLinkConflicts: saver.getLinkConflicts,
+    chooseLinks,
     hasHeldStock: saver.hasHeldStock,
     listHiddenRestocks: saver.listHiddenRestocks,
     planHeldStock: saver.planHeldStock,

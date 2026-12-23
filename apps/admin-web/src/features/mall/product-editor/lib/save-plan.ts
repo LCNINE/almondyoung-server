@@ -9,6 +9,7 @@ import type {
   BulkUpsertMatchingItemDto,
   CreateSkuInputDto,
   HeldStockChangeDto,
+  SkuMappingDto,
   StockPolicyDto,
   VariantMatchingBatchItemDto,
 } from '@/lib/types/dto/matching';
@@ -41,7 +42,12 @@ import {
   type HeldDecision,
   type PolicyField,
 } from '../model/sale-mode';
-import { isUnlinked, readLinks } from '../model/stock-links';
+import {
+  isUnlinked,
+  NO_LINKS,
+  readLinks,
+  toStockLinks,
+} from '../model/stock-links';
 
 export type SaveStep = 'version' | 'prices' | 'matching';
 
@@ -55,10 +61,14 @@ export type EditorForm = {
   rows: EditorRow[];
 };
 
+export type LoadedMatching = VariantMatchingBatchItemDto & {
+  isInherited?: boolean;
+};
+
 export type LoadedVersion = {
   version: MasterVersionDetailDto;
   rules: PricingRulesResponseDto | null;
-  matchings: VariantMatchingBatchItemDto[] | null;
+  matchings: LoadedMatching[] | null;
 };
 
 export type LoadedEditor = LoadedVersion & {
@@ -70,7 +80,11 @@ type SkuLink = { skuId: string; quantity: number };
 
 type SavedVariant = { id: string; valueIds: string[]; active: boolean };
 
-type SavedMatching = { links: SkuLink[]; policy: StockPolicyDto };
+type SavedMatching = {
+  links: SkuLink[];
+  policy: StockPolicyDto;
+  isInherited?: boolean;
+};
 
 export type SavedState = {
   basics: EditorBasics;
@@ -87,14 +101,18 @@ export type SavedState = {
   rulesInDoubt: boolean;
   matchingsToSend: ReadonlySet<string>;
   decided: ReadonlyMap<string, HeldDecision<HeldField>>;
-  matchingsInDoubt: ReadonlyMap<string, readonly string[]>;
+  unansweredMatchings: ReadonlyMap<string, BulkUpsertMatchingItemDto>;
+  linkConflicts: ReadonlyMap<string, SkuMappingDto[]>;
 };
 
-export type HeldInput = 'name' | 'options' | 'permission' | 'unconfirmed';
+export type HeldInput =
+  | 'name'
+  | 'options'
+  | 'links'
+  | 'permission'
+  | 'unconfirmed';
 
 const SINGLE_KEY = 'single';
-
-const NO_LINKS = { sku: null, bundle: null, quantityPerSale: 1 };
 
 const UNSAVED_MATCHING: SavedMatching = {
   links: [],
@@ -157,13 +175,15 @@ function toSavedVariants(version: MasterVersionDetailDto): SavedVariant[] {
   }));
 }
 
-function toSavedMatching(item: VariantMatchingBatchItemDto): SavedMatching {
+function toSkuLinks(links: SkuMappingDto[]): SkuLink[] {
+  return links.map(({ skuId, quantity }) => ({ skuId, quantity }));
+}
+
+function toSavedMatching(item: LoadedMatching): SavedMatching {
   return {
-    links: (item.matching?.links ?? []).map(({ skuId, quantity }) => ({
-      skuId,
-      quantity,
-    })),
+    links: toSkuLinks(item.matching?.links ?? []),
     policy: item.stockPolicy,
+    ...(item.isInherited && { isInherited: true }),
   };
 }
 
@@ -206,7 +226,8 @@ export function createSavedState(loaded: LoadedEditor): SavedState {
     rulesInDoubt: false,
     matchingsToSend: new Set(),
     decided: new Map(),
-    matchingsInDoubt: new Map(),
+    unansweredMatchings: new Map(),
+    linkConflicts: new Map(),
   };
 }
 
@@ -691,7 +712,7 @@ function planAllMatchings(
     if (
       !hasHiddenEdit &&
       !saved.matchingsToSend.has(row.variantId) &&
-      !saved.matchingsInDoubt.has(row.variantId) &&
+      !saved.unansweredMatchings.has(row.variantId) &&
       matchesSaved(row, before)
     ) {
       return [];
@@ -704,7 +725,7 @@ function planAllMatchings(
         links: toLinks(row),
         policy: toMatchingPolicy(row, before.policy),
         expectNotLive: true,
-        ...(before.links.length === 0 && { expectUnlinked: true }),
+        expectedLinks: before.isInherited ? [] : before.links,
         ...(isUnlinked(row) &&
           inheritingIds.has(row.variantId) && { keepUnlinked: true }),
       },
@@ -717,9 +738,15 @@ export function planMatchings(
   saved: SavedState,
   masterId: string
 ): BulkUpsertMatchingItemDto[] {
-  return planAllMatchings(form, saved, masterId).filter(
-    (item) => !saved.liveIds.has(item.variantId)
+  const asked = new Set(
+    listLinkConflicts({ form, saved }).map(({ row }) => row.variantId)
   );
+
+  return planAllMatchings(form, saved, masterId)
+    .filter(
+      ({ variantId }) => !saved.liveIds.has(variantId) && !asked.has(variantId)
+    )
+    .map((item) => saved.unansweredMatchings.get(item.variantId) ?? item);
 }
 
 export function planHeldMatchings(
@@ -940,24 +967,107 @@ export type NewSkuRequest = { rowKey: string; sku: CreateSkuInputDto };
 
 export function submitMatchings(
   saved: SavedState,
-  rows: EditorRow[],
-  variantIds: string[]
+  items: BulkUpsertMatchingItemDto[]
 ): SavedState {
-  const matchingsInDoubt = new Map(saved.matchingsInDoubt);
-  const rowById = new Map(rows.map((row) => [row.variantId, row]));
+  return {
+    ...saved,
+    unansweredMatchings: new Map([
+      ...saved.unansweredMatchings,
+      ...items.map((item) => [item.variantId, item] as const),
+    ]),
+  };
+}
 
-  for (const variantId of variantIds) {
-    const row = rowById.get(variantId);
+export function refuseMatchings(
+  saved: SavedState,
+  items: BulkUpsertMatchingItemDto[],
+  retriedIds: ReadonlySet<string>
+): SavedState {
+  const unansweredMatchings = new Map(saved.unansweredMatchings);
+  const matchingsToSend = new Set(saved.matchingsToSend);
 
-    if (row) {
-      matchingsInDoubt.set(variantId, [
-        ...(matchingsInDoubt.get(variantId) ?? []),
-        toLinksKey(toLinks(row)),
-      ]);
+  for (const { variantId } of items) {
+    unansweredMatchings.delete(variantId);
+
+    if (retriedIds.has(variantId)) {
+      matchingsToSend.add(variantId);
     }
   }
 
-  return { ...saved, matchingsInDoubt };
+  return { ...saved, unansweredMatchings, matchingsToSend };
+}
+
+export type StoredLinks = { variantId: string; links: SkuMappingDto[] };
+
+export function noteLinkConflicts(
+  saved: SavedState,
+  conflicts: StoredLinks[]
+): SavedState {
+  return {
+    ...saved,
+    linkConflicts: new Map([
+      ...saved.linkConflicts,
+      ...conflicts.map(({ variantId, links }) => [variantId, links] as const),
+    ]),
+  };
+}
+
+export function listLinkConflicts({ form, saved }: HeldStock): RefusedEdits[] {
+  return form.rows.flatMap((row): RefusedEdits[] => {
+    const stored = row.variantId && saved.linkConflicts.get(row.variantId);
+
+    if (!stored || toLinksKey(toLinks(row)) === toLinksKey(stored)) {
+      return [];
+    }
+
+    const base = saved.matchings?.get(row.variantId ?? '') ?? UNSAVED_MATCHING;
+    const policy = readRowPolicy(row, base.policy);
+
+    return [
+      {
+        fields: ['links'],
+        row,
+        current: { ...row, ...toStockLinks(stored) },
+        policy: { mine: policy, current: policy },
+      },
+    ];
+  });
+}
+
+export function decideLinks(
+  { form, saved }: HeldStock,
+  variantId: string,
+  choice: HeldChoice
+): HeldStock {
+  const stored = saved.linkConflicts.get(variantId);
+
+  if (!stored) {
+    return { form, saved };
+  }
+
+  const linkConflicts = new Map(saved.linkConflicts);
+  const { policy } = saved.matchings?.get(variantId) ?? UNSAVED_MATCHING;
+
+  linkConflicts.delete(variantId);
+
+  return {
+    form: {
+      ...form,
+      rows: form.rows.map((row) =>
+        choice === 'current' && row.variantId === variantId
+          ? { ...row, ...toStockLinks(stored) }
+          : row
+      ),
+    },
+    saved: {
+      ...saved,
+      linkConflicts,
+      matchings: new Map(saved.matchings).set(variantId, {
+        links: toSkuLinks(stored),
+        policy,
+      }),
+    },
+  };
 }
 
 export function acceptMatchings(
@@ -966,21 +1076,24 @@ export function acceptMatchings(
 ): SavedState {
   const matchings = new Map(saved.matchings);
   const matchingsToSend = new Set(saved.matchingsToSend);
-  const matchingsInDoubt = new Map(saved.matchingsInDoubt);
+  const unansweredMatchings = new Map(saved.unansweredMatchings);
+  const linkConflicts = new Map(saved.linkConflicts);
 
   for (const item of items) {
     const matching = toSavedMatching(item);
     matchings.set(item.variantId, matching);
 
     matchingsToSend.delete(item.variantId);
-    matchingsInDoubt.delete(item.variantId);
+    unansweredMatchings.delete(item.variantId);
+    linkConflicts.delete(item.variantId);
   }
 
   return {
     ...saved,
     matchings,
     matchingsToSend,
-    matchingsInDoubt,
+    unansweredMatchings,
+    linkConflicts,
   };
 }
 
@@ -992,25 +1105,6 @@ export function acceptReadMatchings(
     ...acceptMatchings(saved, items),
     matchingsToSend: saved.matchingsToSend,
   };
-}
-
-export function acceptSentLinks(
-  saved: SavedState,
-  items: VariantMatchingBatchItemDto[]
-): SavedState {
-  const matchings = new Map(saved.matchings);
-
-  for (const item of items) {
-    const { links } = toSavedMatching(item);
-    const sent = saved.matchingsInDoubt.get(item.variantId);
-
-    if (sent?.includes(toLinksKey(links))) {
-      const before = matchings.get(item.variantId) ?? UNSAVED_MATCHING;
-      matchings.set(item.variantId, { ...before, links });
-    }
-  }
-
-  return { ...saved, matchings };
 }
 
 export function findHeld(form: EditorForm, saved: SavedState): HeldInput[] {
@@ -1028,8 +1122,12 @@ export function findHeld(form: EditorForm, saved: SavedState): HeldInput[] {
     held.push('options');
   }
 
+  if (listLinkConflicts({ form, saved }).length > 0) {
+    held.push('links');
+  }
+
   const hasDoubtfulMatching = saved.variants.some((variant) =>
-    saved.matchingsInDoubt.has(variant.id)
+    saved.unansweredMatchings.has(variant.id)
   );
 
   if (saved.versionInDoubt || saved.rulesInDoubt || hasDoubtfulMatching) {

@@ -429,9 +429,28 @@ beforeEach(() => {
   });
   mockPublish.mockImplementation(async (request) => corePublish(request));
   mockSaveMatchings.mockImplementation(
-    async ({ items }: { items: BulkUpsertMatchingItemDto[] }) => ({
-      data: items.map((item) => store(item)),
-    })
+    async ({ items }: { items: BulkUpsertMatchingItemDto[] }) => {
+      const changed = items.flatMap(({ variantId, links, expectedLinks }) => {
+        const stored = readStored(variantId).matching?.links ?? [];
+        const isFree = [links, expectedLinks ?? stored].some((seen) =>
+          isApplied({
+            variantId,
+            links: seen.map(({ skuId = '', quantity = 1 }) => ({
+              skuId,
+              quantity,
+            })),
+          })
+        );
+
+        return isFree ? [] : [{ variantId, links: stored }];
+      });
+
+      if (changed.length > 0) {
+        throw refuse('VARIANT_LINKS_CHANGED', '바뀐 옵션이 있어요', changed);
+      }
+
+      return { data: items.map((item) => store(item)) };
+    }
   );
 });
 
@@ -664,32 +683,87 @@ describe('판매 중 상품 고치기', () => {
     expect(mockReplaceRules).toHaveBeenCalledTimes(sent);
   });
 
-  it('연결 없던 옵션에 다른 직원이 재고를 연결했으면 저장하지 않은 이유를 알린다', async () => {
-    addDraft();
-    const matchings = draftVersion.variants.map(({ id }) =>
-      readStored(`unlinked-${id}`)
-    );
-    const variants = draftVersion.variants.map((variant) => ({
-      ...variant,
-      id: `unlinked-${variant.id}`,
-    }));
-    mount({ version: { ...draftVersion, variants }, matchings });
-    mockSaveMatchings.mockRejectedValue(
-      Object.assign(new Error('conflict'), {
-        response: { status: 409, data: { code: 'VARIANT_ALREADY_LINKED' } },
-      })
-    );
-    editSaleMode();
+  describe('드래프트 옵션의 연결이 그 사이 다른 곳에서 바뀌었으면', () => {
+    const skuOf = (id: string) =>
+      readStored(id).matching?.links?.map((link) => link.skuName);
 
-    expect(
+    async function openConflict() {
+      addDraft();
+      const variants = draftVersion.variants.map((variant) => ({
+        ...variant,
+        id: `unlinked-${variant.id}`,
+      }));
+      const [first, second] = variants;
+      mount({
+        version: { ...draftVersion, variants },
+        matchings: variants.map(({ id }) => readStored(id)),
+      });
+      store({
+        variantId: first.id,
+        links: [{ skuId: 'theirs' }],
+        policy: {},
+      });
+      for (const label of ['값1 판매가', '값2 판매가']) {
+        fireEvent.change(screen.getByLabelText(label), {
+          target: { value: '1000' },
+        });
+      }
+
+      editSaleMode();
+      fireEvent.change(screen.getByLabelText('값2 판매 방식'), {
+        target: { value: 'soldOut' },
+      });
+
       await screen.findByText(
-        /그 사이 다른 곳에서 재고를 연결한 옵션이 있어서 저장하지 못했어요/,
+        /그 사이 다른 곳에서 바뀐 값이 있어서 저장하지 않았어요/,
         {},
         { timeout: 2000 }
-      )
-    ).toBeTruthy();
-    expect(mockSaveMatchings.mock.calls[0][0].items[0]).toMatchObject({
-      expectUnlinked: true,
+      );
+
+      return { first, second };
+    }
+
+    it('줄에서 두 연결을 보이고 나머지는 저장하며, 고르기 전에는 반영을 막는다', async () => {
+      const { first, second } = await openConflict();
+
+      expect(
+        screen.getByRole('group', { name: '값1 재고 연결' }).textContent
+      ).toMatch(/지금 값: 재고.*내가 고른 값: 연결 안 됨/);
+      expect(skuOf(first.id)).toEqual(['재고']);
+      expect(readStored(second.id).stockPolicy.availabilityOverride).toBe(
+        'manual_out_of_stock'
+      );
+      expect(screen.queryByText(/새로고침/)).toBeNull();
+      expect(guarded()).toBe(true);
+
+      await openApply();
+
+      expect(
+        within(await screen.findByRole('alertdialog')).getByText(
+          /재고 연결이 바뀐 옵션이 있어요/
+        )
+      ).toBeTruthy();
+      expect(mockPublish).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [/지금 값/, ['재고']],
+      [/내가 고른 값/, []],
+    ])('%s 을 고르면 묻기를 끝내고 그 연결로 저장한다', async (name, links) => {
+      const { first } = await openConflict();
+
+      await pick(name);
+
+      expect(screen.queryByRole('group', { name: '값1 재고 연결' })).toBeNull();
+      await waitFor(
+        () => {
+          expect(skuOf(first.id)).toEqual(links);
+          expect(readStored(first.id).stockPolicy.availabilityOverride).toBe(
+            'manual_out_of_stock'
+          );
+        },
+        { timeout: 2000 }
+      );
     });
   });
 

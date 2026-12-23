@@ -14,6 +14,9 @@ import {
   compareMembershipPurchase,
   compareHeldField,
   listChanges,
+  listOptions,
+  nameField,
+  type ChangedOption,
   type EditorChange,
   type VersionExtras,
 } from '../model/editor-diff';
@@ -23,20 +26,11 @@ import { getRemaining } from '../model/remaining';
 import { readNamedOptions } from './apply-refusals';
 import { nullWhenDenied } from './load-editor';
 import {
-  toHeldKey,
   type HeldChoices,
   type HeldStockPlan,
   type HiddenEdit,
   type LoadedEditor,
-  type RefusedEdits,
 } from './save-plan';
-
-export type ChangedOption = {
-  key: string;
-  label: string;
-  before: string;
-  after: string;
-};
 
 export type ApplyStep =
   | { name: 'checking' }
@@ -70,6 +64,7 @@ type Input = {
   getVersionId: () => string;
   getDraft: () => EditorDraft;
   flush: () => Promise<void>;
+  explainUnsaved: () => string[];
   isUnsettled: () => boolean;
   listHiddenRestocks: () => HiddenEdit[];
   planHeldStock: () => Promise<HeldStockPlan>;
@@ -139,29 +134,6 @@ function explainRefusal(
     : formatVersionLifecycleError(error);
 }
 
-function nameField(row: EditorRow, field: string): string {
-  return `${row.label || '이 상품'} ${field}`;
-}
-
-function listOptions(edits: RefusedEdits[]): ChangedOption[] {
-  return edits.flatMap(({ fields, row, current, policy }) =>
-    fields.map((field) => {
-      const { label, before, after } = compareHeldField(
-        field,
-        { row: current, policy: policy.current },
-        { row, policy: policy.mine }
-      );
-
-      return {
-        key: toHeldKey(row.variantId ?? '', field),
-        label: nameField(row, label),
-        before,
-        after,
-      };
-    })
-  );
-}
-
 function listRestocks(edits: HiddenEdit[]): EditorChange[] {
   return edits.map(({ row, mine, current }) => {
     const { label, ...change } = compareHeldField(
@@ -180,6 +152,7 @@ export function useApply({
   getVersionId,
   getDraft,
   flush,
+  explainUnsaved,
   isUnsettled,
   listHiddenRestocks,
   planHeldStock,
@@ -218,9 +191,9 @@ export function useApply({
     }
   }
 
-  function fail(title: string) {
+  function fail(title: string, details: string[] = []) {
     setStep({ name: 'failed' });
-    setError(toError(title));
+    setError({ title, details });
   }
 
   async function check() {
@@ -240,7 +213,7 @@ export function useApply({
     }
 
     if (!isSaved) {
-      fail(NOT_SAVED);
+      fail(NOT_SAVED, explainUnsaved());
 
       return;
     }

@@ -6,10 +6,12 @@ import type {
 } from '@/lib/types/dto/products';
 import type { ProductOptionGroupFormRow } from '../../products-detail/components/options/product-options-model';
 import {
+  toHeldKey,
   toLinks,
   toLinksKey,
   type HeldField,
   type LoadedVersion,
+  type RefusedEdits,
 } from '../lib/save-plan';
 import { toEditorDraft, type EditorDraft } from './editor-draft';
 import type { EditorRow } from './editor-row';
@@ -213,6 +215,36 @@ export function compareHeldField(
     before: describePolicy(field, current.policy, withFlags),
     after: describePolicy(field, mine.policy, withFlags),
   };
+}
+
+export type ChangedOption = {
+  key: string;
+  label: string;
+  before: string;
+  after: string;
+};
+
+export function nameField(row: EditorRow, field: string): string {
+  return `${row.label || '이 상품'} ${field}`;
+}
+
+export function listOptions(edits: RefusedEdits[]): ChangedOption[] {
+  return edits.flatMap(({ fields, row, current, policy }) =>
+    fields.map((field) => {
+      const { label, before, after } = compareHeldField(
+        field,
+        { row: current, policy: policy.current },
+        { row, policy: policy.mine }
+      );
+
+      return {
+        key: toHeldKey(row.variantId ?? '', field),
+        label: nameField(row, label),
+        before,
+        after,
+      };
+    })
+  );
 }
 
 function toRowId(row: EditorRow, groups: ProductOptionGroupFormRow[]): string {

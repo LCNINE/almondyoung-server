@@ -32,7 +32,7 @@ import { OldValue } from './old-value';
 import { SaleModeSelect } from './sale-mode-select';
 import { StockCell, type StockActions } from './stock-cell';
 
-const COLUMN_COUNT = 7;
+export const COLUMN_COUNT = 7;
 
 const PRICE_LABELS: Record<PriceField, string> = {
   price: '판매가',

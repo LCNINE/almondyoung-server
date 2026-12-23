@@ -584,6 +584,46 @@ describe('찾는 중에 옵션이 바뀌면', () => {
     ).toEqual(['레드', '진한 레드', '연한 레드']);
   });
 
+  it('재고 연결을 골라야 하는 줄은 거르기로 안 보여도 물어보고, 줄은 일괄 작업에 넣지 않는다', () => {
+    const options = optionsOf(count(12), (row, index) => ({
+      ...row,
+      variantId: `var-${index}`,
+    }));
+    const [row] = options.rows;
+    const policy = {
+      preStockSellable: true,
+      alwaysSellableZeroStock: false,
+      availabilityOverride: null,
+      comingSoonDate: null,
+      restockDate: null,
+      restockApproximate: false,
+      discontinuing: false,
+    };
+    const choose = jest.fn();
+    mount(options, {
+      linkConflicts: {
+        edits: [
+          {
+            fields: ['links'],
+            row,
+            current: { ...row, sku: { id: 'theirs', name: '남의 재고' } },
+            policy: { mine: policy, current: policy },
+          },
+        ],
+        choose,
+      },
+    });
+    type('옵션 이름으로 찾기', '값12');
+
+    expect(shown()).toEqual(['값12']);
+    expect(screen.getByRole('group', { name: '값1 재고 연결' })).toBeTruthy();
+
+    fireEvent.click(screen.getByLabelText('지금 값: 남의 재고'));
+    fireEvent.click(screen.getByText('고른 값으로 계속하기'));
+
+    expect(choose).toHaveBeenCalledWith('var-0', 'current');
+  });
+
   it('고른 줄의 이름이 바뀌어 안 보이면 안 보이는 옵션으로 센다', () => {
     mount(optionsOf(count(12)));
     type('옵션 이름으로 찾기', '값12');

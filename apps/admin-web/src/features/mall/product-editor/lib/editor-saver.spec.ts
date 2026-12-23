@@ -124,10 +124,10 @@ function toResponse(rules: ReplacePricingRulesDto): PricingRulesResponseDto {
   };
 }
 
-function refuse(message: string, code = 'CONFLICT') {
+function refuse(message: string, code = 'CONFLICT', errors?: unknown[]) {
   return Object.assign(new Error(message), {
     statusCode: 409,
-    response: { success: false, error: 'CONFLICT', code, message },
+    response: { success: false, error: 'CONFLICT', code, message, errors },
   });
 }
 
@@ -371,16 +371,20 @@ function createServer(names: string[] = ['레드', '블루']) {
         throw refuse('이미 판매 중인 옵션이 있어요', 'VARIANT_ALREADY_LIVE');
       }
 
-      const linked = items.some(
-        (item) =>
-          item.expectUnlinked && matchings.get(item.variantId)?.links.length
-      );
-
-      if (linked) {
-        throw refuse(
-          '이미 재고가 연결된 옵션이 있습니다',
-          'VARIANT_ALREADY_LINKED'
+      const changed = items.flatMap(({ variantId, links, expectedLinks }) => {
+        const stored = matchings.get(variantId)?.links ?? [];
+        const wanted = links.flatMap(({ skuId, quantity = 1 }) =>
+          skuId ? [{ skuId, quantity }] : []
         );
+        const isFree = [wanted, expectedLinks ?? stored].some(
+          (seen) => toLinksKey(seen) === toLinksKey(stored)
+        );
+
+        return isFree ? [] : [{ variantId, links: structuredClone(stored) }];
+      });
+
+      if (changed.length > 0) {
+        throw refuse('바뀐 옵션이 있어요', 'VARIANT_LINKS_CHANGED', changed);
       }
 
       items.forEach((item) => {
@@ -835,7 +839,7 @@ describe('createEditorSaver', () => {
           links: [{ skuId: 'sku-green', quantity: 1 }],
           policy: expect.objectContaining({ preStockSellable: true }),
           expectNotLive: true,
-          expectUnlinked: true,
+          expectedLinks: [],
         },
       ],
     ]);
@@ -1809,7 +1813,7 @@ describe('새 재고', () => {
         expect.objectContaining({
           variantId: row.variantId,
           links: [{ skuId: row.sku?.id, quantity: 1 }],
-          expectUnlinked: true,
+          expectedLinks: [],
         })
       ),
     ]);
@@ -1818,7 +1822,7 @@ describe('새 재고', () => {
     expect(server.sent.matchings).toHaveLength(2);
   });
 
-  it('만드는 동안 다른 직원이 연결했으면 덮어쓰지 않고 저장을 멈추며, 고친 값은 줄에 남는다', async () => {
+  it('만드는 동안 다른 직원이 연결했으면 덮어쓰지 않고, 고친 값은 줄에 남긴 채 고르게 한다', async () => {
     const server = createServer();
     const editor = openEditor(server);
     const [red] = server.variants();
@@ -1828,9 +1832,9 @@ describe('새 재고', () => {
       policy: DEFAULT_POLICY,
     });
 
-    await expect(editor.saver.save()).rejects.toThrow();
+    await editor.saver.save();
 
-    expect(editor.saver.isLinkedElsewhere()).toBe(true);
+    expect(editor.saver.getHeld()).toEqual(['links']);
     expect(server.matchings.get(red.id)?.links[0].skuId).toBe('theirs');
     expect(editor.form().rows[0].sku?.name).toBe('젤 [레드]');
   });
@@ -3362,79 +3366,313 @@ describe('판매 중 상품', () => {
   });
 });
 
-describe('연결 없던 줄의 저장', () => {
+describe('본 연결과 함께 보내는 저장', () => {
   const link = (skuId: string) => ({ sku: { id: skuId, name: skuId } });
 
-  function openRed() {
+  function openRed(before?: string) {
     const server = createServer();
-    const editor = openEditor(server);
-    const [red] = server.variants();
-    const linkAs = (skuId: string) =>
-      server.matchings.set(red.id, {
-        links: [{ skuId, quantity: 1 }],
+    const [red, blue] = server.variants();
+    const linkAs = (skuId: string | null, id = red.id) =>
+      server.matchings.set(id, {
+        links: skuId ? [{ skuId, skuName: skuId, quantity: 1 }] : [],
         policy: DEFAULT_POLICY,
       });
-    const stored = () =>
-      server.matchings.get(red.id)?.links.map(({ skuId }) => skuId);
 
-    return { server, editor, linkAs, stored };
+    if (before) {
+      linkAs(before);
+    }
+
+    const editor = openEditor(server);
+    const storedOf = (id: string) =>
+      server.matchings.get(id)?.links.map(({ skuId }) => skuId) ?? [];
+    const conflicts = () =>
+      editor.saver
+        .getLinkConflicts()
+        .map(({ current, row }) => [current.sku?.id, row.sku?.id]);
+
+    return {
+      server,
+      editor,
+      linkAs,
+      stored: () => storedOf(red.id),
+      storedBlue: () => storedOf(blue.id),
+      conflicts,
+      choose: (choice: HeldChoice) => editor.saver.chooseLinks(red.id, choice),
+    };
   }
 
-  it.each<[string, Partial<EditorRow>]>([
-    ['재고 연결', link('mine')],
-    ['판매 방식', { saleMode: 'soldOut' }],
+  it('읽은 연결을 본 연결로 보내고, 저장한 뒤에는 저장한 연결을 보낸다', async () => {
+    const { server, editor, stored } = openRed('old');
+    editor.editRow(0, link('mine'));
+    await editor.saver.save();
+    editor.editRow(0, { sku: null });
+    await editor.saver.save();
+
+    expect(
+      server.sent.matchings.flat().map(({ expectedLinks }) => expectedLinks)
+    ).toEqual([
+      [{ skuId: 'old', quantity: 1 }],
+      [{ skuId: 'mine', quantity: 1 }],
+    ]);
+    expect(stored()).toEqual([]);
+  });
+
+  it.each<[string, string | undefined, Partial<EditorRow>]>([
+    ['없던 연결을 만들 때', undefined, link('mine')],
+    ['연결을 바꿀 때', 'old', link('mine')],
+    ['연결을 끊을 때', 'old', { sku: null }],
+    ['판매 방식만 바꿀 때', 'old', { saleMode: 'soldOut' }],
   ])(
-    '%s: 그 사이 다른 직원이 연결했으면 덮어쓰지 않는다',
-    async (_name, edit) => {
-      const { editor, linkAs, stored } = openRed();
+    '%s 다른 직원의 연결이 먼저 들어갔으면 덮어쓰지 않고, 다시 저장해도 보내지 않는다',
+    async (_name, before, edit) => {
+      const { server, editor, linkAs, stored, conflicts } = openRed(before);
       linkAs('theirs');
       editor.editRow(0, edit);
 
-      await expect(editor.saver.save()).rejects.toThrow();
-      await expect(editor.saver.save()).rejects.toThrow();
+      await editor.saver.save();
+      await editor.saver.save();
 
-      expect(editor.saver.isLinkedElsewhere()).toBe(true);
       expect(stored()).toEqual(['theirs']);
+      expect(conflicts()).toEqual([['theirs', editor.form().rows[0].sku?.id]]);
+      expect(editor.saver.getHeld()).toEqual(['links']);
+      expect(server.sent.matchings).toHaveLength(1);
+      expect(server.api.readMatchings).not.toHaveBeenCalled();
     }
   );
 
-  it('우리 저장의 답만 끊겼으면 읽어서 확인하고, 이어서 고친 연결도 저장한다', async () => {
-    const { server, editor, stored } = openRed();
+  it('두 저장 사이에 다른 직원이 바꾼 연결도 덮어쓰지 않는다', async () => {
+    const { editor, linkAs, stored, conflicts } = openRed();
+    editor.editRow(0, link('mine'));
+    await editor.saver.save();
+    linkAs('theirs');
+    editor.editRow(0, link('next'));
+
+    await editor.saver.save();
+
+    expect(stored()).toEqual(['theirs']);
+    expect(conflicts()).toEqual([['theirs', 'next']]);
+  });
+
+  it('다른 직원이 연결을 지웠어도 알린다', async () => {
+    const { editor, linkAs, stored, conflicts } = openRed('old');
+    linkAs(null);
+    editor.editRow(0, link('mine'));
+
+    await editor.saver.save();
+
+    expect(stored()).toEqual([]);
+    expect(conflicts()).toEqual([[undefined, 'mine']]);
+  });
+
+  it.each([true, false])(
+    '답이 끊겼으면 같은 요청을 먼저 다시 보내고, 이어서 고친 연결을 저장한다 (저장됐는지: %s)',
+    async (isCommitted) => {
+      const { server, editor, stored, conflicts } = openRed('old');
+
+      if (isCommitted) {
+        loseResponse(server.api.saveMatchings);
+      } else {
+        server.api.saveMatchings.mockRejectedValueOnce(new Error('timeout'));
+      }
+
+      editor.editRow(0, link('mine'));
+      await expect(editor.saver.save()).rejects.toThrow('timeout');
+      editor.editRow(0, link('next'));
+
+      await editor.saver.save();
+
+      const [[first], [again], [last]] = server.api.saveMatchings.mock.calls;
+      expect(again).toEqual(first);
+      expect(last[0].expectedLinks).toEqual([{ skuId: 'mine', quantity: 1 }]);
+      expect(stored()).toEqual(['next']);
+      expect(conflicts()).toEqual([]);
+      expect(editor.saver.getHeld()).toEqual([]);
+      expect(server.api.readMatchings).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each<[string, Partial<EditorRow>]>([
+    ['그대로 두고', {}],
+    ['다른 재고로 고치고', link('next')],
+    ['처음 연결로 되돌리고', link('old')],
+    ['끊고', { sku: null }],
+  ])(
+    '답이 끊긴 사이 다른 직원의 연결이 들어갔으면, %s 저장해도 덮어쓰지 않는다',
+    async (_name, edit) => {
+      const { server, editor, linkAs, stored, conflicts } = openRed('old');
+      loseResponse(server.api.saveMatchings);
+      editor.editRow(0, link('mine'));
+      await expect(editor.saver.save()).rejects.toThrow('timeout');
+      linkAs('theirs');
+      editor.editRow(0, edit);
+
+      await editor.saver.save();
+
+      expect(stored()).toEqual(['theirs']);
+      expect(conflicts()).toEqual([['theirs', editor.form().rows[0].sku?.id]]);
+    }
+  );
+
+  it('다시 보낸 요청이 거절되면 같은 요청에 매달리지 않고, 되돌린 줄도 지금 값으로 저장한다', async () => {
+    const { server, editor, stored, conflicts, choose } = openRed('old');
     loseResponse(server.api.saveMatchings);
     editor.editRow(0, link('mine'));
     await expect(editor.saver.save()).rejects.toThrow('timeout');
-    editor.editRow(0, link('next'));
+    editor.editRow(0, link('old'));
+    server.api.saveMatchings.mockRejectedValueOnce({
+      statusCode: 400,
+      response: { message: '지운 재고예요' },
+    });
+    await expect(editor.saver.save()).rejects.toMatchObject({
+      statusCode: 400,
+    });
 
     await editor.saver.save();
+    expect(conflicts()).toEqual([['mine', 'old']]);
 
-    expect(stored()).toEqual(['next']);
-    expect(editor.saver.isLinkedElsewhere()).toBe(false);
+    choose('mine');
+    await editor.saver.save();
+    expect(stored()).toEqual(['old']);
     expect(editor.saver.getHeld()).toEqual([]);
   });
 
-  it('답이 끊긴 사이 다른 직원의 연결이 들어갔으면 덮어쓰지 않는다', async () => {
-    const { server, editor, linkAs, stored } = openRed();
-    server.api.saveMatchings.mockRejectedValueOnce(new Error('timeout'));
-    editor.editRow(0, link('mine'));
-    await expect(editor.saver.save()).rejects.toThrow('timeout');
+  it('한 옵션이 어긋나도 같은 저장의 나머지는 저장하고, 다른 칸도 이어서 저장한다', async () => {
+    const { server, editor, linkAs, stored, storedBlue, conflicts } = openRed();
     linkAs('theirs');
+    editor.editRow(0, link('mine'));
+    editor.editRow(1, link('blue'));
 
-    await expect(editor.saver.save()).rejects.toThrow();
+    await editor.saver.save();
 
-    expect(editor.saver.isLinkedElsewhere()).toBe(true);
+    expect(stored()).toEqual(['theirs']);
+    expect(storedBlue()).toEqual(['blue']);
+    expect(conflicts()).toEqual([['theirs', 'mine']]);
+    expect(server.sent.matchings.map((items) => items.length)).toEqual([2, 1]);
+
+    editor.editRow(0, { price: 1000 });
+    editor.editRow(1, link('blue-2'));
+    await editor.saver.save();
+
+    expect(storedBlue()).toEqual(['blue-2']);
+    expect(server.sent.rules).toHaveLength(1);
     expect(stored()).toEqual(['theirs']);
   });
 
-  it('한 번 연결한 뒤에는 바꾸거나 끊어도 저장된다', async () => {
-    const { editor, stored } = openRed();
+  it('지금 값을 고르면 그 연결이 줄에 들어오고 끝나며, 연결은 다시 보내지 않는다', async () => {
+    const { server, editor, linkAs, stored, conflicts, choose } = openRed();
+    linkAs('theirs');
     editor.editRow(0, link('mine'));
     await editor.saver.save();
-    editor.editRow(0, link('next'));
-    await editor.saver.save();
-    expect(stored()).toEqual(['next']);
 
-    editor.editRow(0, { sku: null });
+    choose('current');
     await editor.saver.save();
-    expect(stored()).toEqual([]);
+
+    expect(editor.form().rows[0].sku).toEqual({ id: 'theirs', name: 'theirs' });
+    expect(conflicts()).toEqual([]);
+    expect(editor.saver.getHeld()).toEqual([]);
+    expect(stored()).toEqual(['theirs']);
+    expect(server.sent.matchings).toHaveLength(1);
+  });
+
+  it('지금 값을 골라도 함께 고친 판매 방식은 저장한다', async () => {
+    const { server, editor, linkAs, stored, choose } = openRed();
+    linkAs('theirs');
+    editor.editRow(0, { ...link('mine'), saleMode: 'soldOut' });
+    await editor.saver.save();
+
+    choose('current');
+    await editor.saver.save();
+
+    expect(stored()).toEqual(['theirs']);
+    expect(server.policyOf(server.variants()[0].id)).toMatchObject({
+      availabilityOverride: 'manual_out_of_stock',
+    });
+  });
+
+  it('내가 고른 값을 고르면 지금 연결을 본 연결로 보내 저장한다', async () => {
+    const { server, editor, linkAs, stored, choose } = openRed();
+    linkAs('theirs');
+    editor.editRow(0, link('mine'));
+    await editor.saver.save();
+
+    choose('mine');
+    await editor.saver.save();
+
+    expect(server.sent.matchings.at(-1)?.[0].expectedLinks).toEqual([
+      { skuId: 'theirs', quantity: 1 },
+    ]);
+    expect(stored()).toEqual(['mine']);
+    expect(editor.saver.getHeld()).toEqual([]);
+  });
+
+  it.each<HeldChoice>(['mine', 'current'])(
+    '%s 을 고른 뒤 다른 직원이 또 바꾸면 다시 묻는다',
+    async (choice) => {
+      const { editor, linkAs, stored, conflicts, choose } = openRed();
+      linkAs('theirs');
+      editor.editRow(0, link('mine'));
+      await editor.saver.save();
+      choose(choice);
+      linkAs('again');
+      editor.editRow(0, { discontinuing: true });
+
+      await editor.saver.save();
+
+      expect(stored()).toEqual(['again']);
+      expect(conflicts()).toEqual([
+        ['again', choice === 'mine' ? 'mine' : 'theirs'],
+      ]);
+    }
+  );
+
+  it('줄에서 지금 연결과 같은 재고를 직접 고르면 묻지 않고 저장한다', async () => {
+    const { editor, linkAs, conflicts } = openRed();
+    linkAs('theirs');
+    editor.editRow(0, link('mine'));
+    await editor.saver.save();
+    editor.editRow(0, link('theirs'));
+
+    expect(conflicts()).toEqual([]);
+    await editor.saver.save();
+    expect(editor.saver.getHeld()).toEqual([]);
+  });
+
+  it('어긋난 옵션을 읽을 수 없는 거절은 저장 실패로 둔다', async () => {
+    const { server, editor, conflicts } = openRed();
+    server.api.saveMatchings.mockRejectedValueOnce(
+      refuse('바뀐 옵션이 있어요', 'VARIANT_LINKS_CHANGED')
+    );
+    editor.editRow(0, link('mine'));
+
+    await expect(editor.saver.save()).rejects.toThrow('바뀐 옵션이 있어요');
+    expect(conflicts()).toEqual([]);
+  });
+
+  it('판매 중 옵션에서 물려받아 보이는 연결은 아직 저장되지 않았으니 없는 것으로 보낸다', async () => {
+    const server = createServer();
+    const [red] = server.variants();
+    server.shared.add(red.id);
+    server.matchings.set(red.id, {
+      links: [{ skuId: 'old', quantity: 1 }],
+      policy: DEFAULT_POLICY,
+    });
+    const live = server.load();
+    live.version.status = 'active';
+    server.sell();
+    const first = openEditor(server, [], { ...live, live });
+    server.api.saveMatchings.mockRejectedValueOnce(new Error('timeout'));
+    first.editRow(0, { active: false });
+    await expect(first.saver.save()).rejects.toThrow('timeout');
+    const editor = reopenDraft(server, live);
+    expect(editor.form().rows[0].sku?.id).toBe('old');
+
+    editor.editRow(0, link('mine'));
+    await editor.saver.save();
+
+    expect(server.sent.matchings.at(-1)?.[0].expectedLinks).toEqual([]);
+    expect(editor.saver.getHeld()).toEqual([]);
+    expect(server.matchings.get(server.variants()[0].id)?.links).toEqual([
+      { skuId: 'mine', quantity: 1 },
+    ]);
   });
 });

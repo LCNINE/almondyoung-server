@@ -123,7 +123,8 @@ function saved(patch: Partial<SavedState> = {}): SavedState {
     rulesInDoubt: false,
     matchingsToSend: new Set(),
     decided: new Map(),
-    matchingsInDoubt: new Map(),
+    unansweredMatchings: new Map(),
+    linkConflicts: new Map(),
     ...patch,
   };
 }
@@ -277,6 +278,7 @@ describe('planMatchings', () => {
         links,
         policy: { ...POLICY, preStockSellable: false },
         expectNotLive: true,
+        expectedLinks: links,
       },
     ]);
   });
@@ -296,7 +298,7 @@ describe('planMatchings', () => {
     expect(item.policy).toEqual(policy);
   });
 
-  it('연결이 없던 줄만, 여전히 연결이 없을 때 저장하라고 보낸다', () => {
+  it('화면이 본 연결을 줄마다 함께 보낸다', () => {
     const links = [{ skuId: 's1', quantity: 1 }];
     const [linked, unlinked, unread] = planMatchings(
       form({
@@ -311,9 +313,9 @@ describe('planMatchings', () => {
       'm'
     );
 
-    expect(linked).not.toHaveProperty('expectUnlinked');
-    expect(unlinked).toMatchObject({ links: [], expectUnlinked: true });
-    expect(unread).toMatchObject({ links: [], expectUnlinked: true });
+    expect(linked).toMatchObject({ links: [], expectedLinks: links });
+    expect(unlinked).toMatchObject({ links: [], expectedLinks: [] });
+    expect(unread).toMatchObject({ links: [], expectedLinks: [] });
   });
 
   it('매칭을 읽지 못했으면 보내지 않는다', () => {
