@@ -1,6 +1,7 @@
 import { SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { BadRequestError } from '@app/shared';
+import { SimpleInboundDto } from '../inbound/dto/simple-inbound.dto';
 import {
   assertExpectedLines,
   assertExpectedShape,
@@ -138,7 +139,7 @@ describe('LabelQueueManager.receive 선반', () => {
     const withIdempotency = jest.fn(
       (_endpoint: string, _key: string, _body: unknown, handler: (tx: unknown) => Promise<unknown>) => handler(trx),
     );
-    const simpleInbound = jest.fn().mockResolvedValue({});
+    const simpleInbound = jest.fn<Promise<object>, [SimpleInboundDto]>().mockResolvedValue({});
     const manager = new LabelQueueManager(
       { run: (fn: (tx: unknown) => unknown) => fn(trx) } as never,
       {} as never,

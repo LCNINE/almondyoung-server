@@ -99,11 +99,7 @@ export async function setUsualShelf(
   return writeUsualShelf(tx, { skuId, from: sku.primaryLocationId, to: locationId, actorId });
 }
 
-/**
- * 평소 선반을 쓰는 단 하나의 길 — 값과 선반 내역을 같은 트랜잭션에서 적는다. 값이 바뀌었으면 true.
- * 내역은 창고마다 화면에 보이던 번호로 적고, 보이는 선반이 그대로인 창고에는 적지 않는다.
- * 부르는 쪽이 상품 줄을 잠그고 읽은 값을 `from` 으로 넘긴다.
- */
+/** 값과 선반 내역을 함께 적는다. 부르는 쪽이 상품 줄을 잠그고 읽은 값을 `from` 으로 넘긴다. */
 async function writeUsualShelf(
   tx: DbTx,
   input: { skuId: string; from: string | null; to: string | null; actorId: string | undefined },
@@ -264,10 +260,7 @@ export async function resolveUsualShelves(
   return resolved;
 }
 
-/**
- * 입고·적치하며 넣은 선반을 기억한다. 가져온 상품위치가 이 창고의 쓰는 선반이면 그것이 이미 정해진 선반이므로,
- * 어느 선반에 넣든 새로 적지 않는다. 기억한 상품 id 를 돌려준다.
- */
+/** 정해진 선반이 없는 상품만 넣은 선반을 기억하고, 기억한 상품 id 를 돌려준다. */
 export async function rememberInboundShelves(
   tx: DbTx,
   lines: readonly { skuId: string; locationId: string }[],

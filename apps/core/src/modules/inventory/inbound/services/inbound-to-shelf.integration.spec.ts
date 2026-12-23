@@ -26,7 +26,7 @@ describeIfDb('입고하면서 선반까지 넣기 (PostgreSQL)', () => {
   let db: Database;
 
   beforeAll(() => {
-    client = postgres(DATABASE_URL as string, { max: 1 });
+    client = postgres(DATABASE_URL!, { max: 1 });
     db = drizzle(client, { schema: wmsSchema });
   });
 
@@ -279,7 +279,8 @@ describeIfDb('입고하면서 선반까지 넣기 (PostgreSQL)', () => {
         const first = await putawayBatch(tx, lines, shelf1.id, key);
         const again = await putawayBatch(tx, lines, shelf1.id, key);
 
-        expect(first).toEqual({ success: true, usualShelfSet: true, workLogIds: expect.any(Array) });
+        expect(first).toMatchObject({ success: true, usualShelfSet: true });
+        expect(first.workLogIds).toHaveLength(3);
         expect(again).toEqual(first);
         expect(await onHand(tx, skuA.id)).toEqual({ [shelf1.id]: 6 });
         expect(await usualOf(tx, skuA.id)).toBe(shelf1.id);

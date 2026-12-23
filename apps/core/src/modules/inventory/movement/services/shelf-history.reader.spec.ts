@@ -222,7 +222,13 @@ describe('readShelfHistory', () => {
     }
 
     async function realPosition(): Promise<unknown[]> {
-      return JSON.parse(Buffer.from(await realCursor(), 'base64url').toString('utf8'));
+      const position: unknown = JSON.parse(Buffer.from(await realCursor(), 'base64url').toString('utf8'));
+
+      if (!Array.isArray(position)) {
+        throw new Error('커서가 배열이 아니다');
+      }
+
+      return Array.from<unknown>(position);
     }
 
     it.each([

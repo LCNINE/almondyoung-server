@@ -432,10 +432,7 @@ export class InboundReceiptKernel {
     return { skuId: line.skuId, warehouseId: receipt.warehouseId, workLogId: log.id };
   }
 
-  /**
-   * 같은 상품의 여러 줄을 한 번에 적치한다. 줄마다 `putaway` 만 부르면 앞 줄의 재고를 쥔 채 다음 줄을 기다려
-   * 동시 적치·취소와 교착한다 — 모든 줄(id 순) → 회차(id 순) → 재고 → 판매 옵션 → 선반을 먼저 잠근다. 줄은 겹치지 않아야 한다.
-   */
+  /** 같은 상품의 겹치지 않는 줄들을 적치한다. 교착하지 않게 줄 → 회차 → 재고 → 판매 옵션 → 선반을 먼저 다 잠근다. */
   async putawayLines(
     inputs: readonly PutawayInput[],
     tx: DbTx,

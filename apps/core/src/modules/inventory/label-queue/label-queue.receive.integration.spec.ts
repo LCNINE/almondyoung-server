@@ -367,7 +367,7 @@ describeIfDb('LabelQueueManager.receive (DB integration, rollback-only)', () => 
 
         expect(result.received).toBe(2);
         expect(await onHand(trx, skuA)).toEqual([{ code: 'Z-02-09', system: false, qty: 3 }]);
-        expect(await onHand(trx, skuB)).toEqual([{ code: expect.any(String), system: true, qty: 2 }]);
+        expect(await onHand(trx, skuB)).toMatchObject([{ system: true, qty: 2 }]);
         expect(await lineOf(trx, warehouseId, skuA)).toMatchObject({
           usualShelfId: shelfId,
           usualShelfCode: 'Z-02-09',

@@ -4,6 +4,7 @@ import { BadRequestError } from '@app/shared';
 import { PutawayBatchRequestDto, SimpleInboundDto } from '../dto/simple-inbound.dto';
 import { wmsTables } from '../../schema/inventory.schema';
 import { rememberInboundShelf, rememberInboundShelves } from '../../core/services/usual-shelf';
+import { PutawayInput, RecordArrivalInput } from '../kernel/inbound-receipt.kernel';
 import { InboundService } from './inbound.service';
 
 jest.mock('../../core/services/usual-shelf', () => ({
@@ -34,10 +35,12 @@ function build() {
   const withIdempotency = jest.fn(
     (_endpoint: string, _key: string, _body: unknown, handler: (tx: unknown) => Promise<unknown>) => handler(TX),
   );
-  const recordArrival = jest.fn().mockResolvedValue(RECEIVED);
-  const putaway = jest.fn().mockResolvedValue({ skuId: SKU_A, warehouseId: WAREHOUSE, workLogId: 'log' });
+  const recordArrival = jest.fn<Promise<object>, [RecordArrivalInput, unknown]>().mockResolvedValue(RECEIVED);
+  const putaway = jest
+    .fn<Promise<object>, [PutawayInput, unknown]>()
+    .mockResolvedValue({ skuId: SKU_A, warehouseId: WAREHOUSE, workLogId: 'log' });
   const putawayLines = jest
-    .fn()
+    .fn<Promise<object>, [PutawayInput[], unknown]>()
     .mockResolvedValue({ skuId: SKU_A, warehouseId: WAREHOUSE, workLogIds: ['log-1', 'log-2'] });
   const service = new InboundService(
     {} as never,
@@ -116,7 +119,7 @@ describe.each([
     );
 
     const { lines } = recordArrival.mock.calls[0][0];
-    expect(lines.map((line: { locationId?: string }) => line.locationId)).toEqual([SHELF, SHELF, undefined]);
+    expect(lines.map((line) => line.locationId)).toEqual([SHELF, SHELF, undefined]);
     expect(jest.mocked(rememberInboundShelves).mock.calls).toEqual([
       [TX, [{ skuId: SKU_B, locationId: SHELF }], WAREHOUSE, 'actor'],
     ]);
@@ -240,10 +243,7 @@ describe('InboundService 적치', () => {
       { sourceType: 'putaway', actorId: recorded },
     ]);
     expect(putaway.mock.calls[0][0].journalId).toBe('journal-1');
-    expect(putawayLines.mock.calls[0][0].map((line: { journalId: string }) => line.journalId)).toEqual([
-      'journal-2',
-      'journal-2',
-    ]);
+    expect(putawayLines.mock.calls[0][0].map((line) => line.journalId)).toEqual(['journal-2', 'journal-2']);
   });
 
   it('저장된 응답을 돌려주는 재시도는 저널을 만들지 않는다', async () => {
@@ -269,7 +269,7 @@ describe('InboundService 적치', () => {
       'actor',
     );
 
-    const keys: string[] = putawayLines.mock.calls[0][0].map((line: { eventKey: string }) => line.eventKey);
+    const keys = putawayLines.mock.calls[0][0].map((line) => line.eventKey);
     expect(new Set(keys).size).toBe(200);
     expect(Math.max(...keys.map((key) => key.length))).toBeLessThanOrEqual(128);
   });

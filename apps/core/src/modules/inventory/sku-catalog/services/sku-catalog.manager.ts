@@ -34,7 +34,6 @@ export class SkuCatalogManager {
       const {
         supplierIds: rawSupplierIds,
         categoryIds,
-        source,
         skuGroupId,
         imageUploadIds,
         primaryLocationId,

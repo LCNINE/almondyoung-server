@@ -80,10 +80,7 @@ function usualChanges(tx: DbTx, query: ShelfHistoryQuery, after: Position | null
     .limit(SHELF_HISTORY_PAGE_SIZE + 1);
 }
 
-/**
- * 같은 창고 안에서 정상 재고의 자리가 바뀐 이동. 되돌린 이동은 원장에서 원래 이벤트가 남고 반대 방향 이동이 하나 더 쌓이므로
- * 둘 다 실제 있었던 이동으로 보인다. 다른 창고로 떠난 재고(IN_TRANSFER)는 자리를 옮긴 것이 아니라 뺀다.
- */
+/** 같은 창고 안에서 정상 재고의 자리가 바뀐 이동. 되돌린 이동은 원래 이동과 반대 이동 둘로 보인다. */
 function moves(tx: DbTx, query: ShelfHistoryQuery, after: Position | null) {
   const events = wmsTables.stockEvents;
   const journals = wmsTables.stockJournals;

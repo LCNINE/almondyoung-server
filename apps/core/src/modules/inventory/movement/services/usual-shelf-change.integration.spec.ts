@@ -92,11 +92,9 @@ describeIfDb('정해진 선반 바꾸기와 선반 내역 (PostgreSQL)', () => {
       expect(await change(tx, dtoOf(f))).toEqual({ changed: true, movedQuantity: 0, toCode: f.target.code });
       expect(await primaryOf(tx, f.skuId)).toBe(f.target.id);
       expect(await snapshot(tx, f)).toEqual(before);
-      expect((await history(tx, f)).items).toEqual([
+      expect((await history(tx, f)).items).toMatchObject([
         {
-          id: expect.any(String),
           kind: 'usual',
-          occurredAt: expect.any(String),
           fromCode: f.origin.code,
           toCode: f.target.code,
           quantity: null,

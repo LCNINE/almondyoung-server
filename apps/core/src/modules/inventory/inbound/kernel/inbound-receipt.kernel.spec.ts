@@ -38,7 +38,9 @@ function build(locations: ReturnType<typeof shelf>[]) {
     }),
     update: () => ({ set: () => ({ where: () => ({ returning: () => Promise.resolve([{ id: 'row' }]) }) }) }),
   };
-  const receive = jest.fn().mockResolvedValue({ eventId: 'event' });
+  const receive = jest
+    .fn<Promise<{ eventId: string }>, [{ toLocationId: string }]>()
+    .mockResolvedValue({ eventId: 'event' });
   const ensureSystemLocations = jest.fn();
   const kernel = new InboundReceiptKernel(
     { receive } as never,
