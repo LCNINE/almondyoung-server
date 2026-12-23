@@ -3,16 +3,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Save } from 'lucide-react';
 import type { ProductInfoSuggestion } from '@packages/product-description';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -25,8 +15,10 @@ import { useReportWork, type ReportWork } from '../../../use-report-work';
 import { AiDraftButton, MAX_AI_DRAFT_IMAGES } from './ai-draft-button';
 import { AiPromptDialog } from './ai-prompt-dialog';
 import { AiPromptSelect, BUILTIN_PRESET_VALUE } from './ai-prompt-select';
+import { type Confirmation, ConfirmDialog } from './confirm-dialog';
 import { MarkdownImageUploadButton } from './markdown-image-upload-button';
 import { ProductDescriptionPreview } from './product-description-preview';
+import { KeywordSuggestion } from './keyword-suggestion';
 import { insertAtCursor } from './product-description-insert';
 import { ProductInfoFields } from './product-info-fields';
 import {
@@ -40,11 +32,9 @@ import {
   useAiPromptPresets,
 } from './use-ai-prompt-presets';
 
-type Confirmation = {
-  title: string;
+export type SearchKeywords = {
   text: string;
-  action: string;
-  answer: (confirmed: boolean) => void;
+  onAdd: (words: string[]) => void;
 };
 
 type Props = {
@@ -56,6 +46,7 @@ type Props = {
   onSave: (value: string, info: ProductInfoDraft) => void;
   pending: boolean;
   onWorkChange?: ReportWork;
+  searchKeywords?: SearchKeywords;
 };
 
 export function ProductDescriptionFocusEditor({
@@ -67,11 +58,14 @@ export function ProductDescriptionFocusEditor({
   onSave,
   pending,
   onWorkChange,
+  searchKeywords,
 }: Props) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [draft, setDraft] = useState(initialValue);
   const [info, setInfo] = useState(initialInfo);
   const [aiFilled, setAiFilled] = useState<ProductInfoDraftKey[]>([]);
+  const [keywords, setKeywords] = useState<string[]>([]);
+  const [isDrafting, setIsDrafting] = useState(false);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [presetId, setPresetId] = useState(BUILTIN_PRESET_VALUE);
   const { presets, refresh } = useAiPromptPresets(open);
@@ -83,6 +77,7 @@ export function ProductDescriptionFocusEditor({
     setDraft(initialValue);
     setInfo(initialInfo);
     setAiFilled([]);
+    setKeywords([]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
@@ -118,8 +113,13 @@ export function ProductDescriptionFocusEditor({
     textareaRef.current?.focus();
   };
 
-  const fillAiDraft = (markdown: string, suggestion: ProductInfoSuggestion) => {
+  const fillAiDraft = (
+    markdown: string,
+    suggestion: ProductInfoSuggestion,
+    words: string[]
+  ) => {
     setDraft(markdown);
+    setKeywords(words);
 
     const { next, filled } = fillEmptyProductInfo(info, suggestion);
     setInfo(next);
@@ -133,7 +133,8 @@ export function ProductDescriptionFocusEditor({
   // dirty 판정은 저장 매핑(공백만 → null → '')과 동일하게 정규화해서 비교한다.
   // 그래야 공백만 입력 후 저장한 직후 닫을 때 false "미저장" 경고가 뜨지 않는다.
   const normalizedDraft = draft.trim().length > 0 ? draft : '';
-  const dirty = open && (normalizedDraft !== initialValue || infoChanged);
+  const dirty =
+    open && (isDrafting || normalizedDraft !== initialValue || infoChanged);
 
   useReportWork(onWorkChange, dirty ? 'unsaved' : 'settled');
 
@@ -154,7 +155,8 @@ export function ProductDescriptionFocusEditor({
 
   const applyAiDraft = async (
     markdown: string,
-    suggestion: ProductInfoSuggestion
+    suggestion: ProductInfoSuggestion,
+    words: string[]
   ) => {
     if (!latest.current.open) {
       return false;
@@ -172,7 +174,7 @@ export function ProductDescriptionFocusEditor({
       ));
 
     if (confirmed) {
-      latest.current.fillAiDraft(markdown, suggestion);
+      latest.current.fillAiDraft(markdown, suggestion, words);
     }
 
     return confirmed;
@@ -186,8 +188,12 @@ export function ProductDescriptionFocusEditor({
     }
 
     setConfirmation({
-      title: '저장하지 않은 변경이 있어요',
-      text: '편집을 닫으면 저장하지 않은 내용이 사라져요.',
+      title: isDrafting
+        ? 'AI 초안을 만들고 있어요'
+        : '저장하지 않은 변경이 있어요',
+      text: isDrafting
+        ? '편집을 닫으면 만들던 초안과 저장하지 않은 내용이 사라져요.'
+        : '편집을 닫으면 저장하지 않은 내용이 사라져요.',
       action: '편집 닫기',
       answer: (confirmed) => {
         if (confirmed) {
@@ -211,7 +217,11 @@ export function ProductDescriptionFocusEditor({
         {/* pr-14: 우상단 기본 닫기(X) 버튼과 저장 버튼이 겹치지 않도록 여백 확보 */}
         <DialogHeader className="flex flex-row items-center justify-between gap-2 border-b px-4 py-3 pr-14 text-left">
           <DialogTitle>상품 상세설명 편집</DialogTitle>
-          <Button size="sm" disabled={pending} onClick={() => onSave(draft, info)}>
+          <Button
+            size="sm"
+            disabled={pending}
+            onClick={() => onSave(draft, info)}
+          >
             <Save data-icon="inline-start" />
             {pending ? '저장 중...' : '저장'}
           </Button>
@@ -248,8 +258,11 @@ export function ProductDescriptionFocusEditor({
                 <AiDraftButton
                   disabled={pending}
                   productName={productName}
-                  presetId={presetId === BUILTIN_PRESET_VALUE ? undefined : presetId}
+                  presetId={
+                    presetId === BUILTIN_PRESET_VALUE ? undefined : presetId
+                  }
                   onGenerated={applyAiDraft}
+                  onBusyChange={setIsDrafting}
                 />
                 <MarkdownImageUploadButton
                   disabled={pending}
@@ -259,13 +272,17 @@ export function ProductDescriptionFocusEditor({
             </div>
 
             <p className="text-xs leading-relaxed text-muted-foreground">
-              상품 이미지(제품 사진·해외 패키지·스펙표 등)를 고르면 AI 가 이미지 속 내용을
-              한국어로 옮겨 상세페이지 초안을 쓰고, 이미지도 알맞은 위치에 배치합니다.
-              고르는 순서는 상관없습니다. <b>한 번에 최대 {MAX_AI_DRAFT_IMAGES}장</b>,
-              장수가 많을수록 시간과 비용이 늘어나니 정보가 담긴 이미지 위주로 고르세요.
-              작성 방식은 <b>양식</b>으로 정해지며 <b>양식 관리</b>에서 직접 추가·수정할 수
-              있습니다.
+              사진을 고르면 AI 가 읽고 상세페이지 초안을 써요.{' '}
+              <b>고른 순서가 글의 순서가 돼요.</b> 쓰기 전에 사진마다 무엇으로
+              읽었는지 확인할 수 있어요. 한 번에 {MAX_AI_DRAFT_IMAGES}장까지
+              고를 수 있어요. 글을 쓰는 방식은 양식에서 정해요.
             </p>
+            {keywords.length > 0 ? (
+              <KeywordSuggestion
+                keywords={keywords}
+                searchKeywords={searchKeywords}
+              />
+            ) : null}
             <Textarea
               ref={textareaRef}
               value={draft}
@@ -290,29 +307,10 @@ export function ProductDescriptionFocusEditor({
           </div>
         </div>
 
-        <AlertDialog
-          open={confirmation !== null}
-          onOpenChange={(next) => {
-            if (!next) {
-              answerConfirmation(false);
-            }
-          }}
-        >
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>{confirmation?.title}</AlertDialogTitle>
-              <AlertDialogDescription>
-                {confirmation?.text}
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>취소</AlertDialogCancel>
-              <AlertDialogAction onClick={() => answerConfirmation(true)}>
-                {confirmation?.action}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+        <ConfirmDialog
+          confirmation={confirmation}
+          onAnswer={answerConfirmation}
+        />
       </DialogContent>
     </Dialog>
   );

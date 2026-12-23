@@ -11,24 +11,33 @@ import {
 import { ProductDescriptionFocusEditor } from './product-description-focus-editor';
 
 const mockApplied = jest.fn();
+const mockCopy = jest.fn();
+const onAddKeywords = jest.fn();
 let mockGenerate: () => Promise<boolean>;
 
 jest.mock('./ai-draft-button', () => ({
   MAX_AI_DRAFT_IMAGES: 30,
   AiDraftButton: ({
     onGenerated,
+    onBusyChange,
   }: {
+    onBusyChange: (isBusy: boolean) => void;
     onGenerated: (
       markdown: string,
-      suggestion: { productInfo: object }
+      suggestion: { productInfo: object },
+      keywords: string[]
     ) => Promise<boolean>;
   }) => {
-    mockGenerate = () => onGenerated('AI 초안', { productInfo: {} });
+    mockGenerate = () =>
+      onGenerated('AI 초안', { productInfo: {} }, ['브러쉬', '속눈썹']);
 
     return (
-      <button onClick={() => void mockGenerate().then(mockApplied)}>
-        초안 만들기
-      </button>
+      <>
+        <button onClick={() => void mockGenerate().then(mockApplied)}>
+          초안 만들기
+        </button>
+        <button onClick={() => onBusyChange(true)}>사진 읽기</button>
+      </>
     );
   },
 }));
@@ -53,7 +62,7 @@ const onOpenChange = jest.fn();
 const onWorkChange = jest.fn();
 const PLACEHOLDER = 'Markdown으로 상품 상세설명을 작성하세요.';
 
-function mount(initialValue = '설명') {
+function mount(initialValue = '설명', searchKeywords?: string) {
   return render(
     <ProductDescriptionFocusEditor
       open
@@ -63,6 +72,11 @@ function mount(initialValue = '설명') {
       onSave={jest.fn()}
       pending={false}
       onWorkChange={onWorkChange}
+      searchKeywords={
+        searchKeywords === undefined
+          ? undefined
+          : { text: searchKeywords, onAdd: onAddKeywords }
+      }
     />
   );
 }
@@ -165,4 +179,60 @@ it('쓴 글이 없으면 AI 초안을 바로 넣는다', async () => {
 
   expect(mockApplied).toHaveBeenCalledWith(true);
   expect(written()).toHaveProperty('value', 'AI 초안');
+});
+
+it('초안을 만드는 동안 닫으면 묻는다', () => {
+  mount();
+  fireEvent.click(screen.getByText('사진 읽기'));
+
+  expect(onWorkChange).toHaveBeenLastCalledWith('unsaved');
+
+  fireEvent.click(screen.getByText('Close'));
+
+  expect(onOpenChange).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByText('편집 닫기'));
+
+  expect(onOpenChange).toHaveBeenCalledWith(false);
+});
+
+async function generate() {
+  await act(async () => {
+    fireEvent.click(screen.getByText('초안 만들기'));
+    await Promise.resolve();
+  });
+}
+
+it('초안이 고른 검색 키워드는 누를 때만, 없는 것만 넣는다', async () => {
+  mount('', '펌, 브러쉬');
+  await generate();
+
+  expect(screen.getByText('속눈썹')).toBeTruthy();
+  expect(onAddKeywords).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByText('검색 키워드에 넣기'));
+
+  expect(onAddKeywords).toHaveBeenCalledWith(['속눈썹']);
+});
+
+it('검색 키워드가 이미 다 있으면 넣으라고 하지 않는다', async () => {
+  mount('', '속눈썹, 브러쉬');
+  await generate();
+
+  expect(screen.queryByText('검색 키워드에 넣기')).toBeNull();
+});
+
+it('검색 키워드 칸이 없는 화면에서는 복사하게 한다', async () => {
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText: mockCopy.mockResolvedValue(undefined) },
+  });
+  mount('');
+  await generate();
+  await act(async () => {
+    fireEvent.click(screen.getByText('복사하기'));
+    await Promise.resolve();
+  });
+
+  expect(mockCopy).toHaveBeenCalledWith('브러쉬, 속눈썹');
 });

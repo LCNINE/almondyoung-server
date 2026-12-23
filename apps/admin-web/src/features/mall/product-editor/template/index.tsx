@@ -40,7 +40,10 @@ import {
 } from '@/lib/services/products/mutations';
 import { ProductDescriptionCard } from '../../products-detail/components/description';
 import { toProductInfoDraft } from '../../products-detail/components/description/product-info-fill';
-import type { BasicInformationFormValues } from '../../products-detail/components/general/basic-information-model';
+import {
+  addSeoKeywords,
+  type BasicInformationFormValues,
+} from '../../products-detail/components/general/basic-information-model';
 import { BulkSessionNotice } from '../../products-detail/components/version-lifecycle-actions/bulk-session-notice';
 import {
   formatVersionLifecycleError,
@@ -667,6 +670,20 @@ export function ProductEditor({
                       toast('쓴 내용을 상품에 넣었어요.');
                     }}
                     onWorkChange={reporters.description}
+                    searchKeywords={{
+                      text: info.seoKeywordsText,
+                      onAdd: (words) =>
+                        edit((current) => ({
+                          ...current,
+                          info: {
+                            ...current.info,
+                            seoKeywordsText: addSeoKeywords(
+                              current.info.seoKeywordsText,
+                              words
+                            ),
+                          },
+                        })),
+                    }}
                     onClearLegacy={() =>
                       edit((current) => ({ ...current, descriptionHtml: null }))
                     }

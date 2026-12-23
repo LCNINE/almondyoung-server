@@ -18,6 +18,7 @@ import {
   type AiPromptPresetDto,
 } from '@/lib/api/domains/products/ai-prompts.client';
 import { BUILTIN_PRESET_VALUE } from './ai-prompt-select';
+import { type Confirmation, ConfirmDialog } from './confirm-dialog';
 import {
   DEFAULT_PRODUCT_DESCRIPTION_PROMPT,
   SOURCE_RULES,
@@ -46,6 +47,7 @@ export function AiPromptDialog({
   const [title, setTitle] = useState('');
   const [content, setContent] = useState(DEFAULT_PRODUCT_DESCRIPTION_PROMPT);
   const [saving, setSaving] = useState(false);
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
 
   const isBuiltin = editingId === BUILTIN_PRESET_VALUE;
   const isNew = editingId === NEW_PRESET_ID;
@@ -84,13 +86,24 @@ export function AiPromptDialog({
 
   /** 편집 중이던 내용이 있으면 물어보고 넘어간다. */
   const guarded = (move: () => void) => {
-    if (isDirty()) {
-      const message = isNew
-        ? '작성 중인 새 양식이 사라집니다. 그만둘까요?'
-        : '저장하지 않은 변경이 있습니다. 버릴까요?';
-      if (!window.confirm(message)) return;
+    if (!isDirty()) {
+      move();
+
+      return;
     }
-    move();
+
+    setConfirmation({
+      title: isNew
+        ? '새 양식을 그만 쓸까요?'
+        : '저장하지 않은 변경을 버릴까요?',
+      text: '쓰던 내용이 사라져요.',
+      action: '버리기',
+      answer: (confirmed) => {
+        if (confirmed) {
+          move();
+        }
+      },
+    });
   };
 
   const pickBuiltin = () => {
@@ -143,15 +156,29 @@ export function AiPromptDialog({
     }
   };
 
-  const handleDelete = async () => {
-    if (!editing) return;
-    if (!window.confirm(`'${editing.title}' 양식을 삭제할까요?`)) return;
+  const askDelete = () => {
+    if (!editing) {
+      return;
+    }
 
+    setConfirmation({
+      title: `'${editing.title}' 양식을 삭제할까요?`,
+      text: '다른 어드민도 이 양식을 쓸 수 없게 돼요.',
+      action: '양식 삭제',
+      answer: (confirmed) => {
+        if (confirmed) {
+          void handleDelete(editing);
+        }
+      },
+    });
+  };
+
+  const handleDelete = async (preset: AiPromptPresetDto) => {
     setSaving(true);
     try {
-      await aiPromptsClient.remove(editing.id);
+      await aiPromptsClient.remove(preset.id);
       onRefresh();
-      if (selectedId === editing.id) onSelect(BUILTIN_PRESET_VALUE);
+      if (selectedId === preset.id) onSelect(BUILTIN_PRESET_VALUE);
       pickBuiltin();
       toast.success('양식을 삭제했습니다.');
     } catch (err) {
@@ -317,7 +344,7 @@ export function AiPromptDialog({
                 variant="outline"
                 size="sm"
                 disabled={saving || isBuiltin || (!isNew && !canEdit)}
-                onClick={isNew ? () => guarded(pickBuiltin) : handleDelete}
+                onClick={isNew ? () => guarded(pickBuiltin) : askDelete}
               >
                 <Trash2 data-icon="inline-start" />
                 {isNew ? '작성 취소' : '삭제'}
@@ -332,6 +359,14 @@ export function AiPromptDialog({
               {saving ? '저장 중...' : isNew ? '추가' : '저장'}
             </Button>
           </div>
+
+          <ConfirmDialog
+            confirmation={confirmation}
+            onAnswer={(confirmed) => {
+              setConfirmation(null);
+              confirmation?.answer(confirmed);
+            }}
+          />
         </DialogContent>
       </Dialog>
     </>

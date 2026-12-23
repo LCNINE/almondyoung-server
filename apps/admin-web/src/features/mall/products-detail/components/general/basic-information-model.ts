@@ -176,6 +176,29 @@ export function parseSeoKeywords(value: string): string[] {
   return uniqueNonEmpty(value.split(/[,\n]/));
 }
 
+/** 검색 키워드 칸에 아직 없는 말만 고른다. */
+export function listNewSeoKeywords(text: string, words: string[]): string[] {
+  const seen = new Set(
+    parseSeoKeywords(text).map((word) => word.toLowerCase())
+  );
+
+  return uniqueNonEmpty(words).filter((word) => {
+    const key = word.toLowerCase();
+    const isNew = !seen.has(key);
+    seen.add(key);
+
+    return isNew;
+  });
+}
+
+export function addSeoKeywords(text: string, words: string[]): string {
+  const added = listNewSeoKeywords(text, words);
+
+  return added.length > 0
+    ? [...parseSeoKeywords(text), ...added].join(', ')
+    : text;
+}
+
 export function formatSelectedCategories(
   categories: ProductDetailCategory[]
 ): string {

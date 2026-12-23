@@ -1,4 +1,5 @@
 import {
+  addSeoKeywords,
   canEditBasicInformation,
   toProductInfoDto,
   flattenCategoryTree,
@@ -279,5 +280,21 @@ describe('basic information editing model', () => {
         isActive: false,
       },
     ]);
+  });
+});
+
+describe('검색 키워드에 말 더하기', () => {
+  it('이미 있는 말은 대소문자가 달라도 다시 넣지 않는다', () => {
+    expect(
+      addSeoKeywords('펌, PMU\n브러쉬', ['pmu', ' 속눈썹 ', '브러쉬', '속눈썹'])
+    ).toBe('펌, PMU, 브러쉬, 속눈썹');
+  });
+
+  it('새 말이 없으면 쓰던 글을 그대로 둔다', () => {
+    expect(addSeoKeywords('펌,\n', ['펌', ' '])).toBe('펌,\n');
+  });
+
+  it('비어 있던 칸에도 넣는다', () => {
+    expect(addSeoKeywords('', ['펌', '속눈썹'])).toBe('펌, 속눈썹');
   });
 });

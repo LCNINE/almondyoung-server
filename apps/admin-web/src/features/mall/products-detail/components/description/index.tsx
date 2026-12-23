@@ -19,7 +19,10 @@ import { usePermissionCheck } from '@/hooks/use-permission';
 import { useUpdateMasterVersion } from '@/lib/services/products/mutations';
 import { useProductDetailSuspense } from '@/lib/services/products/use-product-detail';
 import type { ReportWork } from '../../../use-report-work';
-import { ProductDescriptionFocusEditor } from './product-description-focus-editor';
+import {
+  ProductDescriptionFocusEditor,
+  type SearchKeywords,
+} from './product-description-focus-editor';
 import { ProductDescriptionMarkdown } from './product-description-markdown';
 import { ProductDescriptionPreview } from './product-description-preview';
 import { shouldShowFloatingCollapse } from './product-description-floating-collapse';
@@ -44,6 +47,7 @@ type DescriptionCardProps = {
   onSave: (value: string, info: ProductInfoDraft) => void;
   onClearLegacy: () => void;
   onWorkChange?: ReportWork;
+  searchKeywords?: SearchKeywords;
 };
 
 function LegacyHtmlPreview({
@@ -95,6 +99,7 @@ export function ProductDescriptionCard({
   onSave,
   onClearLegacy,
   onWorkChange,
+  searchKeywords,
 }: DescriptionCardProps) {
   const contentRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLDivElement>(null);
@@ -220,6 +225,7 @@ export function ProductDescriptionCard({
           onSave={onSave}
           pending={pending}
           onWorkChange={onWorkChange}
+          searchKeywords={searchKeywords}
         />
       ) : null}
     </Collapsible>
