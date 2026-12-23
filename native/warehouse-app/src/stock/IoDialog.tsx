@@ -38,6 +38,7 @@ import {
 } from './api';
 import {
   isReceiptOf,
+  QUEUE_SENT,
   useAddToLabelQueue,
   type QueueReceipt,
 } from './labelQueue';
@@ -98,9 +99,6 @@ type Mistake =
   | { kind: 'no-qty' }
   | { kind: 'scanned-qty' }
   | { kind: 'shelf'; skuId: string };
-
-const QUEUE_SENT =
-  '앞서 한 인쇄대기 입고나 적치의 결과를 아직 몰라 입고하지 않았어요. 결과가 확인되면 다시 눌러 주세요';
 
 const NO_RECEIPTS: QueueReceipt[] = [];
 

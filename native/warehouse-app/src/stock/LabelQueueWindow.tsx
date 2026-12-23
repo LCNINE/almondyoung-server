@@ -36,10 +36,12 @@ import { NETWORK_FAILURE_MESSAGE } from '../core/data/errorMessage';
 import { ApiError } from '../core/data/httpClient';
 import { StockError, refusalText, stockErrorText } from './api';
 import {
+  isReceiptOf,
   LABEL_QUEUE_RECEIVE_PATH,
   labelQueueKey,
   patchQueueCopies,
   readLabelQueue,
+  QUEUE_SENT,
   useConsumeQueue,
   useDeleteQueueLines,
   useLabelQueue,
@@ -126,6 +128,12 @@ interface Receipt {
   leftSkuIds: string[];
 }
 
+/** 풀린 적치 중 어느 상품인지 모르는 것 */
+const unknownPutKeys = (receipts: QueueReceipt[]) =>
+  receipts
+    .filter((r) => r.state === 'received' && r.skuIds === null)
+    .map((r) => r.key);
+
 const isSameLine = (now: LabelQueueLine | undefined, seen: LabelQueueLine) =>
   now !== undefined &&
   now.copies === seen.copies &&
@@ -146,11 +154,14 @@ function landedText({ landed }: LabelQueueLine) {
   return landed.pending ? '입고존 · 적치 대기' : (landed.code ?? '-');
 }
 
+const NO_RECEIPTS: QueueReceipt[] = [];
+
 export function LabelQueueWindow({
   warehouseId,
   prefs = localStoragePrefs,
   print,
   onReceipt,
+  queueReceipts = NO_RECEIPTS,
   onPutaway,
   onClose,
 }: {
@@ -158,6 +169,8 @@ export function LabelQueueWindow({
   prefs?: DevicePrefs;
   print?: PrintRaw;
   onReceipt?(receipt: QueueReceipt): void;
+  /** 이 창과 적치 창이 보낸 것의 결과. 결과를 모르는 적치가 있으면 입고하지 않는다 */
+  queueReceipts?: QueueReceipt[];
   onPutaway(warehouseId: string, skuId?: string): void;
   onClose(): void;
 }) {
@@ -185,8 +198,9 @@ export function LabelQueueWindow({
   const table = useRef<HTMLTableElement>(null);
   const closed = useRef(false);
   const isSent = unsettled !== null;
-  const latest = useRef({ picked, placed, target, isSent });
-  latest.current = { picked, placed, target, isSent };
+  const latest = useRef({ picked, placed, target, isSent, queueReceipts });
+  latest.current = { picked, placed, target, isSent, queueReceipts };
+  const rereadKeys = useRef(new Set(unknownPutKeys(queueReceipts)));
   const { toast, show, hide } = useSaveToast();
   const canCreateShelf = useWorkPermissions().data?.createShelf === true;
   const findShelf = useFindShelf();
@@ -296,6 +310,20 @@ export function LabelQueueWindow({
       document.removeEventListener('visibilitychange', onBack);
     };
   }, [refetch]);
+
+  // 상품을 모르는 적치가 풀리면 정해진 선반이 바뀌었을 수 있어, 다시 읽기 전의 목록으로 입고하지 않는다.
+  useEffect(() => {
+    const fresh = unknownPutKeys(queueReceipts).filter(
+      (key) => !rereadKeys.current.has(key)
+    );
+
+    if (!fresh.length) return;
+
+    for (const key of fresh) rereadKeys.current.add(key);
+
+    setPatchedAt(Date.now());
+    void refetch();
+  }, [queueReceipts, refetch]);
 
   useEffect(() => {
     if (!queue.data) return;
@@ -471,6 +499,15 @@ export function LabelQueueWindow({
   ): Promise<Receipt | null> => {
     if (!target) throw new StockError('입고할 창고를 골라 주세요');
 
+    if (
+      toReceive.some((l) =>
+        queueReceipts.some(
+          (r) => r.state === 'sent' && isReceiptOf(r, target, l.skuId)
+        )
+      )
+    )
+      return warn(QUEUE_SENT);
+
     const checked: Array<{ id: string; sent: Placed; known: LabelQueueLine }> =
       [];
     const shelves: NonNullable<LabelQueueReceiveBody['shelves']> = [];
@@ -481,6 +518,7 @@ export function LabelQueueWindow({
       return (
         now.picked !== picked ||
         now.target !== target ||
+        now.queueReceipts !== queueReceipts ||
         checked.some((c) => isReplaced(now.placed[c.id], c.sent))
       );
     };

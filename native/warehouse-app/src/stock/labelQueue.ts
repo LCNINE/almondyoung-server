@@ -38,6 +38,9 @@ export interface QueueReceipt {
 export const isReceiptOf = (r: QueueReceipt, at: string, skuId: string) =>
   (r.warehouseId ?? at) === at && (r.skuIds?.includes(skuId) ?? true);
 
+export const QUEUE_SENT =
+  '앞서 한 인쇄대기 입고나 적치의 결과를 아직 몰라 입고하지 않았어요. 결과가 확인되면 다시 눌러 주세요';
+
 export interface LabelQueueReceiveBody {
   ids: string[];
   warehouseId: string;

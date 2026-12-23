@@ -1151,6 +1151,7 @@ export function StockListPage({
           prefs={prefs}
           print={print}
           onReceipt={noteReceipt}
+          queueReceipts={queueReceipts}
           onPutaway={openPutaway}
           onClose={() => setDialog(null)}
         />

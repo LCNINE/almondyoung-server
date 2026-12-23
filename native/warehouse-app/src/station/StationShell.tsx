@@ -100,6 +100,7 @@ function ShellFrame({ mobile }: { mobile: boolean }) {
 
     return () => setHolds((n) => n - 1);
   }, []);
+
   const inert = holds > 0 || undefined;
 
   const barRef = useRef<HTMLDivElement>(null);

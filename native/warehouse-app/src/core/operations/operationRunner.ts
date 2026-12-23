@@ -3,7 +3,11 @@ import { forgetScanDraft } from './boxChecks';
 const SIMPLE_SCAN_PATH = /^\/shipments\/([^/]+)\/simple-outbound-scans$/;
 import { recordDiagnostic } from '../diagnostics/operationDiagnostics';
 import { ApiError, type ApiClient } from '../data/httpClient';
-import { type OperationStore, type StoredOperation } from './operationStore';
+import {
+  isTooOldToResend,
+  type OperationStore,
+  type StoredOperation,
+} from './operationStore';
 type Request = Parameters<ApiClient['request']>[0];
 const ledgerPath =
   /^(\/inbound\/(simple|putaway|cancel|putaway\/(batch|cancel))$|\/movement\/move$|\/inventory\/stocks\/adjust$|\/inventory\/label-queue\/receive$|\/purchase-orders\/[^/]+\/(receipts|inspections)$|\/purchase-orders\/receipt-lines\/[^/]+\/cancel$|\/shipments\/[^/]+\/(simple-outbound-(scans|forces|resets)|location-outbound-(starts|scans|forces))$|\/stocktaking\/(scan-product|scan-location|count-items)$|\/stocktaking\/lines\/[^/]+\/(count|reset-count)$|\/stocktaking\/sessions\/[^/]+\/complete$|\/inventory\/inbound-shipments\/[^/]+\/boxes(\/[^/]+\/receive(\/cancel)?)?$)/;
@@ -89,7 +93,7 @@ export function createOperationRunner(deps: {
     const flight = (async () => {
       if (
         input.scope !== (await deps.getScope()) ||
-        Date.now() - input.createdAt >= 29 * 86400000
+        isTooOldToResend(input, Date.now())
       )
         return;
       for (let attempt = 0; attempt < 4; attempt++) {

@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useWorkRuntime } from '../core/operations/OperationContext';
+import {
+  isTooOldToResend,
+  type StoredOperation,
+} from '../core/operations/operationStore';
 import { usePutawayPending } from '../domains/inbound/queries';
 import { seoulDate } from '../domains/inbound/receiptHistory';
 import {
@@ -20,6 +24,8 @@ const SOURCE: Record<ReceiptSource, string> = {
   inbound_shipment: '선적 상자',
 };
 const DAY_MS = 86_400_000;
+/** 켜 둔 사이 오래된 적치가 생겼는지 다시 보는 간격 */
+const LOOK_AGAIN_MS = 60_000;
 
 export interface PutawayRow {
   skuId: string;
@@ -180,14 +186,19 @@ export function useReceipts() {
     const waiting = new Set<string>();
 
     const look = () => {
+      const all = runner
+        .getSnapshot()
+        .filter((op) => op.path === PUTAWAY_BATCH_PATH);
+      const isOld = (op: StoredOperation) => isTooOldToResend(op, Date.now());
       const left = new Set(
-        runner
-          .getSnapshot()
-          .filter(
-            (op) => op.path === PUTAWAY_BATCH_PATH && !mine.current.has(op.id)
-          )
+        all
+          .filter((op) => !isOld(op) && !mine.current.has(op.id))
           .map((op) => op.id)
       );
+
+      // 너무 오래된 적치는 다시 보내지 않아 결과가 오지 않는다. 입고까지 막아 두지 않는다.
+      for (const { id } of all.filter(isOld))
+        if (mine.current.delete(id)) waiting.add(id);
 
       for (const key of left) {
         if (waiting.has(key)) continue;
@@ -203,9 +214,15 @@ export function useReceipts() {
         put({ key, state: 'received', warehouseId: null, skuIds: null });
       }
     };
-    look();
 
-    return runner.subscribe(look);
+    look();
+    const stop = runner.subscribe(look);
+    const timer = setInterval(look, LOOK_AGAIN_MS);
+
+    return () => {
+      stop();
+      clearInterval(timer);
+    };
   }, [runner, put]);
 
   return [receipts, note] as const;
