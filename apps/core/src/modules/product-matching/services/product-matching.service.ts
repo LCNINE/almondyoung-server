@@ -16,6 +16,7 @@ import { AuditContext, AuditService } from '../../inventory/shared/services/audi
 import { productMasterVersions, productVariants } from '../../catalog/schema/catalog.schema';
 import { BadRequestError } from '@app/shared';
 import { MatchingLinkResolver } from './matching-link-resolver';
+import { hasSalePolicyInput, toSalePolicyPatch } from './sale-policy-patch';
 import { lineResolvedSql, printLineSql } from '../line-composition/line-resolved.sql';
 import { selectCompositionItemViews } from '../line-composition/line-composition-views';
 import { channelOrderNoLike } from '../../sales-order/manual-order-input/channel-order-no-like';
@@ -102,10 +103,6 @@ export class ProductMatchingService {
     return { tx, targets, before };
   }
 
-  private hasAvailabilityOverride(policy: StockPolicyDto | undefined): boolean {
-    return !!policy && Object.prototype.hasOwnProperty.call(policy, 'availabilityOverride');
-  }
-
   private async upsertSalesVariantPolicy(
     trx: DbTx,
     variantId: string,
@@ -113,44 +110,24 @@ export class ProductMatchingService {
     fallback: { preStockSellable: boolean; alwaysSellableZeroStock: boolean },
     options: { requireAvailabilityOverride?: boolean } = {},
   ) {
-    const hasAvailabilityOverride = this.hasAvailabilityOverride(stockPolicy);
-    if (
-      options.requireAvailabilityOverride &&
-      !hasAvailabilityOverride &&
-      !Object.prototype.hasOwnProperty.call(stockPolicy ?? {}, 'restockDate') &&
-      !Object.prototype.hasOwnProperty.call(stockPolicy ?? {}, 'restockApproximate') &&
-      !Object.prototype.hasOwnProperty.call(stockPolicy ?? {}, 'discontinuing')
-    ) {
+    if (options.requireAvailabilityOverride && !hasSalePolicyInput(stockPolicy)) {
       return;
     }
 
+    const [storedPolicy] = await trx
+      .select({ availabilityOverride: wmsTables.salesVariantPolicies.availabilityOverride })
+      .from(wmsTables.salesVariantPolicies)
+      .where(eq(wmsTables.salesVariantPolicies.variantId, variantId))
+      .limit(1);
     const now = new Date();
-    const availabilityOverridePatch = hasAvailabilityOverride
-      ? { availabilityOverride: stockPolicy?.availabilityOverride ?? null }
-      : {};
-    // 출시예정을 끄면 날짜도 같이 비운다 — 남겨두면 다음에 다시 켤 때 옛 날짜가 되살아난다.
-    const comingSoonDatePatch = hasAvailabilityOverride
-      ? {
-          comingSoonDate:
-            stockPolicy?.availabilityOverride === 'coming_soon' ? (stockPolicy?.comingSoonDate ?? null) : null,
-        }
-      : {};
-    const restockPatch = {
-      ...(Object.prototype.hasOwnProperty.call(stockPolicy ?? {}, 'restockDate')
-        ? { restockDate: stockPolicy?.restockDate ?? null }
-        : {}),
-      ...(stockPolicy?.restockApproximate !== undefined ? { restockApproximate: stockPolicy.restockApproximate } : {}),
-      ...(stockPolicy?.discontinuing !== undefined ? { discontinuing: stockPolicy.discontinuing } : {}),
-    };
+    const salePolicyPatch = toSalePolicyPatch(stockPolicy, storedPolicy?.availabilityOverride);
 
     const variantPolicyValues = {
       variantId,
       inventoryManagement: true,
       preStockSellable: stockPolicy?.preStockSellable ?? fallback.preStockSellable,
       alwaysSellableZeroStock: stockPolicy?.alwaysSellableZeroStock ?? fallback.alwaysSellableZeroStock,
-      ...availabilityOverridePatch,
-      ...comingSoonDatePatch,
-      ...restockPatch,
+      ...salePolicyPatch,
       updatedAt: now,
     };
 
@@ -163,9 +140,7 @@ export class ProductMatchingService {
           inventoryManagement: true,
           preStockSellable: variantPolicyValues.preStockSellable,
           alwaysSellableZeroStock: variantPolicyValues.alwaysSellableZeroStock,
-          ...availabilityOverridePatch,
-          ...comingSoonDatePatch,
-          ...restockPatch,
+          ...salePolicyPatch,
           updatedAt: now,
         },
       });

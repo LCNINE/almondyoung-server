@@ -14,6 +14,7 @@ import {
 import { DbTx, wmsTables } from '../../inventory/schema/inventory.schema';
 import { InboundReceiptKernel } from '../../inventory/inbound/kernel/inbound-receipt.kernel';
 import { buildWiring, Database, inRollbackTx } from '../../inventory/inbound/services/__fixtures__/inbound-harness';
+import { ResolveMatchingDto, StockPolicyDto } from '../dto/resolve-matching.dto';
 import { UpdateVariantStockPolicyDto } from '../dto/variant-matching-batch.dto';
 import { ProductMatchingService } from './product-matching.service';
 import { ProductSkuMappingService } from './product-sku-mapping.service';
@@ -146,6 +147,65 @@ describeIfDb('재입고 일정 회귀 (PostgreSQL integration)', () => {
         .where(eq(wmsTables.salesVariantPolicies.variantId, fixture.variant.id));
 
       expect(policy).toMatchObject({ ...stored, restockDate: '2099-05-05', restockApproximate: false });
+    });
+  });
+
+  describe.each([
+    ['품절로 표시', { availabilityOverride: 'manual_out_of_stock' as const, comingSoonDate: null }],
+    ['출시 예정', { availabilityOverride: 'coming_soon' as const, comingSoonDate: '2099-03-03' }],
+  ])('판매 플래그만 보낸 매칭 저장은 %s 를 풀지 않는다', (_mark, stored) => {
+    it.each(['재고 연결', '재고 안 쓰는 상품', '판매 정책'])('%s', async (route) => {
+      await inRollbackTx(db, async (tx) => {
+        const fixture = await seed(tx);
+        const wiring = buildWiring(db);
+        const service = new ProductMatchingService(
+          wiring.dbService,
+          wiring.sellable,
+          { wakeBacklogsWaitingForVariant: () => Promise.resolve(0) } as never,
+          {} as never,
+          { resolve: (links: Array<{ skuId: string; quantity: number }>) => Promise.resolve(links) } as never,
+          createModel3dProjectionStub(),
+        );
+        const pipe = createGlobalValidationPipe();
+        const flags = { preStockSellable: true, alwaysSellableZeroStock: false };
+
+        await tx
+          .update(wmsTables.salesVariantPolicies)
+          .set(stored)
+          .where(eq(wmsTables.salesVariantPolicies.variantId, fixture.variant.id));
+
+        if (route === '판매 정책') {
+          const dto: StockPolicyDto = await pipe.transform(flags, { type: 'body', metatype: StockPolicyDto });
+
+          await service.updateStockPolicy(fixture.matching.id, dto, tx);
+        } else {
+          await tx
+            .delete(wmsTables.productVariantSkuLinks)
+            .where(eq(wmsTables.productVariantSkuLinks.productMatchingId, fixture.matching.id));
+          await tx
+            .update(wmsTables.productMatchings)
+            .set({ status: 'pending', strategy: null, isResolved: false })
+            .where(eq(wmsTables.productMatchings.id, fixture.matching.id));
+
+          const target =
+            route === '재고 연결'
+              ? { strategy: 'variant', links: [{ skuId: fixture.sku.id, quantity: 1 }] }
+              : { strategy: 'void', resolveAsVoid: true };
+          const dto: ResolveMatchingDto = await pipe.transform(
+            { ...target, ignore: false, isGift: false, stockPolicy: flags },
+            { type: 'body', metatype: ResolveMatchingDto },
+          );
+
+          await service.resolveMatchingPending(fixture.matching.id, dto, tx);
+        }
+
+        const [policy] = await tx
+          .select()
+          .from(wmsTables.salesVariantPolicies)
+          .where(eq(wmsTables.salesVariantPolicies.variantId, fixture.variant.id));
+
+        expect(policy).toMatchObject({ ...stored, restockDate: '2099-01-01', restockApproximate: true });
+      });
     });
   });
 
