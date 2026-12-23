@@ -13,7 +13,7 @@ import {
   ValidatorConstraint,
   ValidatorConstraintInterface,
 } from 'class-validator';
-import { CreateSkuDto } from '../../inventory/sku-catalog/dto/create-sku.dto';
+import { NewStockSkuDto } from '../../inventory/sku-catalog/dto/create-sku.dto';
 import { MatchingLinkInputDto } from './matching-link-input.dto';
 import { UpsertMatchingDto } from './upsert-matching.dto';
 
@@ -57,11 +57,11 @@ export class NewStockItemDto {
   @IsUUID()
   variantId: string;
 
-  @ApiProperty({ description: '새로 만들 재고. inventory.master.write 권한이 필요하다', type: CreateSkuDto })
+  @ApiProperty({ description: '새로 만들 재고. inventory.master.write 권한이 필요하다', type: NewStockSkuDto })
   @IsObject()
   @ValidateNested()
-  @Type(() => CreateSkuDto)
-  newSku: CreateSkuDto;
+  @Type(() => NewStockSkuDto)
+  newSku: NewStockSkuDto;
 }
 
 function countOf(holder: object, key: 'items' | 'newStocks'): number {
@@ -105,6 +105,7 @@ export class BulkUpsertMatchingDto {
   @IsOptional()
   @IsArray()
   @ArrayUnique((entry: NewStockItemDto | null) => String(entry?.variantId).toLowerCase())
+  @ArrayUnique((entry: NewStockItemDto | null) => (entry?.newSku?.id ? String(entry.newSku.id).toLowerCase() : entry))
   @IsObject({ each: true })
   @ValidateNested({ each: true })
   @Type(() => NewStockItemDto)

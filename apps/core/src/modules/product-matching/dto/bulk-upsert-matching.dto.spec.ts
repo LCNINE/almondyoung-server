@@ -102,6 +102,26 @@ describe('BulkUpsertMatchingDto', () => {
       await expect(validate(body)).rejects.toBeInstanceOf(BadRequestException);
     });
 
+    it('재고 번호는 newStocks 에서만 받는다. 연결 안의 새 재고에 붙은 번호는 버린다', async () => {
+      const id = randomUUID();
+      const newSku = { id, name: '새 재고', holderId: randomUUID() };
+      const dto = await validate({ items: [item({ links: [{ newSku }] })], newStocks: [stock({ newSku })] });
+
+      expect(dto).toMatchObject({ newStocks: [{ newSku: { id } }] });
+      expect(dto).not.toHaveProperty('items.0.links.0.newSku.id');
+    });
+
+    it('rejects a new stock id that is not a UUID or is repeated regardless of letter case', async () => {
+      const id = randomUUID();
+      const withId = (value: string) => stock({ newSku: { id: value, name: '새 재고', holderId: randomUUID() } });
+
+      await expect(validate({ items: [], newStocks: [withId('x')] })).rejects.toBeInstanceOf(BadRequestException);
+      await expect(validate({ items: [], newStocks: [withId(id), withId(id.toUpperCase())] })).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      await expect(validate({ items: [], newStocks: [stock(), stock()] })).resolves.toBeDefined();
+    });
+
     it('rejects a duplicate variantId regardless of letter case', async () => {
       const variantId = randomUUID();
 

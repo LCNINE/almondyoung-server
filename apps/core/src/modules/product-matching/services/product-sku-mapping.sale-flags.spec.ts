@@ -1,6 +1,6 @@
 import { SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
-import { BadRequestError } from '@app/shared';
+import { BadRequestError, ConflictError } from '@app/shared';
 import { LockWait } from '../../../platform/database/lock-wait';
 import { SkuCreationBusyError } from '../../inventory/sku-catalog/sku-catalog.errors';
 import { createGlobalValidationPipe } from '../../../platform/http/validation-pipe';
@@ -38,6 +38,7 @@ function createStore(
   initial: { matching?: Row | null; policy?: Row | null; links?: Row[]; masterId?: string; busy?: boolean } = {},
 ) {
   const executed: string[] = [];
+  const tablesRead: unknown[] = [];
   let matching: Row | null = initial.matching ?? null;
   let policy: Row | null = initial.policy ?? null;
   let links: Row[] = initial.links ?? [];
@@ -70,6 +71,7 @@ function createStore(
     const query = {
       from: (selected: unknown) => {
         table = selected;
+        tablesRead.push(selected);
 
         return query;
       },
@@ -148,20 +150,25 @@ function createStore(
   };
   const linkResolver = {
     reserveNewSkuNames: jest.fn(async (reserved: Array<{ newSku?: { name: string } }>) => {
-      steps.push(`reserve ${reserved.flatMap((link) => (link.newSku ? [link.newSku.name] : [])).join(',')}`);
-    }),
-    resolve: jest.fn(
-      async (input: Array<{ skuId?: string; quantity?: number; newSku?: { id?: string; name: string } }>) =>
-        input.map((link) => ({
-          skuId: link.skuId ?? link.newSku?.id ?? `created-${link.newSku?.name}`,
-          quantity: link.quantity ?? 1,
-        })),
-    ),
-    createStock: jest.fn(async (newSku: { name: string }) => {
-      steps.push(`create ${newSku.name}`);
+      const names = reserved.flatMap((link) => (link.newSku ? [link.newSku.name] : []));
 
-      return { skuId: `created-${newSku.name}`, skuName: newSku.name, skuCode: 'P00001' };
+      if (names.length > 0) {
+        steps.push(`reserve ${names.join(',')}`);
+      }
     }),
+    resolve: jest.fn(async (input: Array<{ skuId?: string; quantity?: number; newSku?: { name: string } }>) =>
+      input.map((link) => ({
+        skuId: link.skuId ?? `created-${link.newSku?.name}`,
+        quantity: link.quantity ?? 1,
+      })),
+    ),
+    createStocks: jest.fn(async (newStocks: Array<{ variantId: string; newSku: { name: string } }>, _tx: unknown) =>
+      newStocks.map(({ variantId, newSku }) => {
+        steps.push(`create ${newSku.name}`);
+
+        return { variantId, skuId: `created-${newSku.name}`, skuName: newSku.name, skuCode: 'P00001' };
+      }),
+    ),
   };
   const sellable = {
     recalculateAndPublishForVariant: jest.fn(async () => undefined),
@@ -193,6 +200,7 @@ function createStore(
     service,
     tx,
     executed,
+    tablesRead,
     steps,
     linkResolver,
     read: () => ({ matching, policy, links }),
@@ -335,7 +343,7 @@ describe('여러 옵션의 새 재고를 한 번에 만들기', () => {
       { variantId: LIVE_VARIANT, skuId: 'created-판매 중 옵션', skuName: '판매 중 옵션', skuCode: 'P00001' },
     ]);
     expect(store.steps.filter((step) => step !== 'write')).toEqual([
-      'reserve 새 옵션,판매 중 옵션',
+      'reserve 새 옵션',
       'create 판매 중 옵션',
       'recalculate',
       'read',
@@ -358,8 +366,24 @@ describe('여러 옵션의 새 재고를 한 번에 만들기', () => {
         { variantId: LIVE_VARIANT, skuId: 'created-판매 중 옵션', skuName: '판매 중 옵션', skuCode: 'P00001' },
       ],
     });
-    expect(store.steps).toEqual(['reserve 판매 중 옵션', 'create 판매 중 옵션', 'recalculate', 'commit']);
+    expect(store.steps).toEqual(['create 판매 중 옵션', 'recalculate', 'commit']);
+    expect(store.executed).toEqual([]);
+    expect(store.tablesRead).toEqual([]);
     expect(store.read()).toEqual({ matching: null, policy: null, links: [] });
+  });
+
+  it('번호는 소문자로 맞춰 옵션과 함께 한 번에 넘긴다', async () => {
+    const store = createStore();
+    const id = '66666666-6666-4666-8666-66666666abcd';
+
+    await upsertMany(store, {
+      items: [],
+      newStocks: [{ variantId: LIVE_VARIANT, newSku: { ...newSku('판매 중 옵션'), id: id.toUpperCase() } }],
+    });
+
+    expect(store.linkResolver.createStocks.mock.calls).toEqual([
+      [[{ variantId: LIVE_VARIANT, newSku: { ...newSku('판매 중 옵션'), id } }], store.tx],
+    ]);
   });
 
   it('새 재고가 없는 옵션은 재고 만들기 잠금보다 먼저 저장한다', async () => {
@@ -370,7 +394,7 @@ describe('여러 옵션의 새 재고를 한 번에 만들기', () => {
       newStocks: [{ variantId: LIVE_VARIANT, newSku: newSku('판매 중 옵션') }],
     });
 
-    expect(store.steps.indexOf('write')).toBeLessThan(store.steps.indexOf('reserve 판매 중 옵션'));
+    expect(store.steps.indexOf('write')).toBeLessThan(store.steps.indexOf('create 판매 중 옵션'));
   });
 
   it('newStocks 를 보내지 않으면 응답에 createdStocks 가 없다', async () => {
@@ -467,81 +491,37 @@ describe('새 재고를 만드는 요청의 잠금 기다리기', () => {
   });
 });
 
-describe('화면이 번호를 정해 보낸 새 재고 요청을 다시 받았을 때', () => {
-  const OWN = '66666666-6666-4666-8666-666666666666';
+describe('연결 없던 옵션이라고 알고 보낸 저장', () => {
   const OTHER = '77777777-7777-4777-8777-777777777777';
-  const linkedTo = (skuId: string) => ({
+  const linked = {
     ...matched(STOCK_BOUND),
-    links: [{ productMatchingId: 'matching-1', variantId: VARIANT, skuId, quantity: 1 }],
-  });
-  const creating = (newSku: Row) => ({
-    items: [
-      {
-        variantId: VARIANT,
-        masterId: MASTER,
-        links: [{ newSku: { name: '새 재고', holderId: MASTER, stockType: 'infinite', ...newSku }, quantity: 1 }],
-        policy: FIXED,
-        expectUnlinked: true,
-      },
-    ],
+    links: [{ productMatchingId: 'matching-1', variantId: VARIANT, skuId: OTHER, quantity: 1 }],
+  };
+  const save = (links: Row[]) => ({
+    items: [{ variantId: VARIANT, masterId: MASTER, links, policy: FIXED, expectUnlinked: true }],
   });
 
-  it('이미 그 번호의 재고가 이 옵션에 연결돼 있으면 아무것도 쓰지 않고 지금 값을 돌려준다', async () => {
-    const store = createStore(linkedTo(OWN));
-    const response = await upsertMany(store, creating({ id: OWN }));
+  it.each([
+    ['있는 재고 연결', [{ skuId: SKU, quantity: 1 }]],
+    ['같은 재고 연결', [{ skuId: OTHER, quantity: 1 }]],
+    ['번호가 붙은 새 재고 연결', [{ newSku: { id: OTHER, name: '새 재고', holderId: MASTER } }]],
+    ['연결 없는 판매 값', []],
+  ])('%s: 그사이 연결이 생겼으면 무엇이든 덮어쓰지 않고 거절한다', async (_name, links) => {
+    const store = createStore(linked);
+    const attempt = upsertMany(store, save(links));
 
-    expect(store.steps.filter((step) => step === 'write')).toEqual([]);
-    expect(store.linkResolver.resolve).not.toHaveBeenCalled();
-    expect(response.data).toMatchObject([
-      { variantId: VARIANT, stockPolicy: STOCK_BOUND, matching: { links: [{ skuId: OWN, quantity: 1 }] } },
-    ]);
-  });
-
-  it('아직 연결이 없으면 요청대로 만들고 연결한다. 이 옵션의 재고인지 확인하도록 옵션을 함께 넘긴다', async () => {
-    const store = createStore();
-
-    await upsertMany(store, creating({ id: OWN }));
-
-    expect(store.linkResolver.resolve).toHaveBeenCalledWith(
-      expect.anything(),
-      store.tx,
-      expect.objectContaining({ variantId: VARIANT, namesReserved: true }),
-    );
-    expect(store.read().links).toEqual([{ productMatchingId: 'matching-1', skuId: OWN, quantity: 1 }]);
-  });
-
-  it('번호는 대소문자를 가리지 않는다', async () => {
-    const store = createStore(linkedTo(OWN));
-
-    await upsertMany(store, creating({ id: OWN.toUpperCase() }));
-
-    expect(store.linkResolver.resolve).not.toHaveBeenCalled();
-  });
-
-  it('다른 재고가 연결돼 있으면 지금처럼 거절한다', async () => {
-    const store = createStore(linkedTo(OTHER));
-
-    await expect(upsertMany(store, creating({ id: OWN }))).rejects.toThrow('이미 재고가 연결된 옵션이 있습니다');
+    await expect(attempt).rejects.toBeInstanceOf(ConflictError);
+    await expect(attempt).rejects.toThrow('이미 재고가 연결된 옵션이 있습니다');
+    await attempt.catch((error: ConflictError) => expect(error.getErrorCode()).toBe('VARIANT_ALREADY_LINKED'));
     expect(store.steps).toEqual([]);
+    expect(store.read().links).toEqual(linked.links);
   });
 
-  it('번호를 보내지 않는 옛 화면은 지금처럼 동작한다: 연결돼 있으면 거절하고, 없으면 만든다', async () => {
-    const linked = createStore(linkedTo(OWN));
-    const free = createStore();
-
-    await expect(upsertMany(linked, creating({}))).rejects.toThrow('이미 재고가 연결된 옵션이 있습니다');
-    await upsertMany(free, creating({}));
-
-    expect(free.read().links).toEqual([{ productMatchingId: 'matching-1', skuId: 'created-새 재고', quantity: 1 }]);
-  });
-
-  it('판매 중 옵션의 재고만 만드는 항목도 옵션과 함께 넘겨 같은 확인을 받는다', async () => {
+  it('여전히 연결이 없으면 저장한다', async () => {
     const store = createStore();
-    const newSku = { id: OWN, name: '판매 중 옵션', holderId: MASTER, stockType: 'infinite' };
 
-    await upsertMany(store, { items: [], newStocks: [{ variantId: LIVE_VARIANT, newSku }] });
+    await upsertMany(store, save([{ skuId: SKU, quantity: 2 }]));
 
-    expect(store.linkResolver.createStock).toHaveBeenCalledWith(newSku, store.tx, LIVE_VARIANT);
-    expect(store.linkResolver.reserveNewSkuNames).toHaveBeenCalledWith([{ newSku }], store.tx, expect.any(LockWait));
+    expect(store.read().links).toEqual([{ productMatchingId: 'matching-1', skuId: SKU, quantity: 2 }]);
   });
 });

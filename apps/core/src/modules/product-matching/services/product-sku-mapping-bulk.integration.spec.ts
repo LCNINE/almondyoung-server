@@ -30,7 +30,7 @@ import {
 import { SkuCatalogManager } from '../../inventory/sku-catalog/services/sku-catalog.manager';
 import { SkuCatalogReader } from '../../inventory/sku-catalog/services/sku-catalog.reader';
 import { SkuCatalogService } from '../../inventory/sku-catalog/services/sku-catalog.service';
-import { BulkUpsertMatchingDto, BulkUpsertMatchingItemDto } from '../dto/bulk-upsert-matching.dto';
+import { BulkUpsertMatchingDto, BulkUpsertMatchingItemDto, NewStockItemDto } from '../dto/bulk-upsert-matching.dto';
 import { VariantAlreadyLiveError } from '../product-matching.errors';
 import { MatchingLinkResolver } from './matching-link-resolver';
 import { ProductSkuMappingService } from './product-sku-mapping.service';
@@ -721,155 +721,140 @@ describeIfDb('ProductSkuMappingService.upsertMany (DB integration)', () => {
     });
   });
 
-  describe('화면이 재고 번호를 정해 보낸 요청', () => {
-    async function seedMixed(tx: Tx) {
-      const draft = await seed(tx, 2, 'draft');
-      const live = await seed(tx, 2);
-      const items = draft.items.map((item) => ({
-        ...item,
-        expectUnlinked: true,
-        links: item.links.map((link) => ({ ...link, newSku: link.newSku && { ...link.newSku, id: randomUUID() } })),
-      }));
-      const newStocks = live.variantIds.map((variantId, index) => ({
+  describe('화면이 재고 번호를 정해 보낸 newStocks 요청', () => {
+    async function withCommittedStocks(
+      body: (seeded: Awaited<ReturnType<typeof seed>>, newStocks: NewStockItemDto[]) => Promise<void>,
+    ) {
+      const seeded = await dbService.db.transaction((tx) => seed(tx, 2, 'draft'));
+      const { tag, holder, profile, master, variantIds } = seeded;
+      const newStocks = variantIds.map((variantId, index) => ({
         variantId,
-        newSku: {
-          id: randomUUID(),
-          name: `${live.tag}-${index}`,
-          holderId: live.holder.id,
-          deliveryProfileId: live.profile.id,
-        },
+        newSku: { id: randomUUID(), name: `${tag}-${index}`, holderId: holder.id, deliveryProfileId: profile.id },
       }));
-      const ids = [
-        ...items.flatMap((item) => item.links.map((link) => link.newSku?.id)),
-        ...newStocks.map(({ newSku }) => newSku.id),
-      ];
 
-      return { draft, live, items, newStocks, ids };
-    }
-
-    async function stocksOf(tx: Tx, ...tags: string[]) {
-      const rows = await Promise.all(
-        tags.map((tag) =>
-          tx
+      try {
+        await body(seeded, newStocks);
+      } finally {
+        await dbService.db.transaction(async (tx) => {
+          const ownSkus = tx
             .select({ id: wmsTables.skus.id })
             .from(wmsTables.skus)
-            .where(like(wmsTables.skus.name, `${tag}-%`)),
-        ),
-      );
+            .where(eq(wmsTables.skus.holderId, holder.id));
+          const ownMatchings = tx
+            .select({ id: wmsTables.productMatchings.id })
+            .from(wmsTables.productMatchings)
+            .where(inArray(wmsTables.productMatchings.variantId, variantIds));
 
-      return rows.flat().map((row) => row.id);
+          await tx
+            .delete(wmsTables.productVariantSkuLinks)
+            .where(inArray(wmsTables.productVariantSkuLinks.productMatchingId, ownMatchings));
+          await tx.delete(wmsTables.productMatchings).where(inArray(wmsTables.productMatchings.variantId, variantIds));
+          await tx.delete(wmsTables.skuBarcodes).where(inArray(wmsTables.skuBarcodes.skuId, ownSkus));
+          await tx.delete(wmsTables.skus).where(eq(wmsTables.skus.holderId, holder.id));
+          await tx.delete(productMasters).where(eq(productMasters.id, master.id));
+          await tx.delete(productVariants).where(inArray(productVariants.id, variantIds));
+          await tx.delete(wmsTables.deliveryProfiles).where(eq(wmsTables.deliveryProfiles.id, profile.id));
+          await tx.delete(wmsTables.holders).where(eq(wmsTables.holders.id, holder.id));
+        });
+      }
     }
 
-    it('끝난 뒤 같은 요청을 다시 보내면 새로 만들지 않고 같은 재고와 연결을 돌려준다', async () => {
-      await inRollback(async (tx) => {
-        const { draft, live, items, newStocks, ids } = await seedMixed(tx);
-        const first = await service.upsertMany({ items, newStocks });
-        const links = await linkRows(tx, draft.variantIds);
-        const again = await service.upsertMany({ items, newStocks });
+    const send = (dto: BulkUpsertMatchingDto) => dbService.db.transaction((tx) => service.upsertMany(dto, tx));
+    const read = (tag: string, variantIds: string[]) => dbService.db.transaction((tx) => written(tx, tag, variantIds));
+    const outcomeOf = (attempt: Promise<unknown>) =>
+      attempt.then(
+        () => null,
+        (error: unknown) => error,
+      );
 
-        expect(again.createdStocks).toEqual(first.createdStocks);
-        expect(again.data.map((row) => row.matching?.links)).toEqual(first.data.map((row) => row.matching?.links));
-        expect((await stocksOf(tx, draft.tag, live.tag)).sort()).toEqual([...ids].sort());
-        expect(await linkRows(tx, draft.variantIds)).toEqual(links);
-        expect((await written(tx, live.tag, live.variantIds)).links).toEqual([]);
+    it('커밋된 뒤 다른 트랜잭션에서 같은 요청이 오면 같은 재고를 돌려주고, 연결은 만들지 않는다', async () => {
+      await withCommittedStocks(async ({ tag, variantIds }, newStocks) => {
+        const first = await send({ items: [], newStocks });
+        const again = await send({ items: [], newStocks });
+
+        expect(first.createdStocks?.map((stock) => stock.skuId)).toEqual(newStocks.map(({ newSku }) => newSku.id));
+        expect(again).toEqual(first);
+        expect(await read(tag, variantIds)).toMatchObject({ skus: [{}, {}], links: [], matchings: [] });
       });
     });
 
-    it('다시 보낸 요청은 그사이 다른 사람이 바꾼 판매 값을 옛 값으로 되돌리지 않는다', async () => {
-      await inRollback(async (tx) => {
-        const { draft, items, newStocks } = await seedMixed(tx);
+    it('사람이 끊은 연결은 다시 온 요청이 되살리지 않는다', async () => {
+      await withCommittedStocks(async ({ tag, master, variantIds }, newStocks) => {
+        const [variantId] = variantIds;
+        const first = await send({ items: [], newStocks });
+        const [matching] = await dbService.db
+          .insert(wmsTables.productMatchings)
+          .values({ variantId, masterId: master.id })
+          .returning();
 
-        await service.upsertMany({ items, newStocks });
-        await service.updateVariantStockPolicy(draft.variantIds[0], { preStockSellable: false });
-        const again = await service.upsertMany({ items, newStocks });
+        await dbService.db
+          .insert(wmsTables.productVariantSkuLinks)
+          .values({ productMatchingId: matching.id, skuId: newStocks[0].newSku.id ?? '', quantity: 1 });
+        await dbService.db
+          .delete(wmsTables.productVariantSkuLinks)
+          .where(eq(wmsTables.productVariantSkuLinks.productMatchingId, matching.id));
 
-        expect(again.data[0].stockPolicy.preStockSellable).toBe(false);
+        expect(await send({ items: [], newStocks })).toEqual(first);
+        expect(await read(tag, variantIds)).toMatchObject({ skus: [{}, {}], links: [], matchings: [{ variantId }] });
       });
     });
 
-    it('첫 요청이 되돌려졌으면 다시 보낸 요청이 전부 만든다', async () => {
-      await inRollback(async (tx) => {
-        const { draft, live, items, newStocks, ids } = await seedMixed(tx);
+    it('첫 요청이 커밋되기 전에 같은 요청이 오면 기다렸다가 같은 재고를 돌려준다', async () => {
+      await withCommittedStocks(async ({ tag, variantIds }, newStocks) => {
+        const { first, repeat } = await dbService.db.transaction(async (tx) => {
+          const first = await service.upsertMany({ items: [], newStocks }, tx);
+          const [{ pid }] = await tx.execute<{ pid: number }>(sql`SELECT pg_backend_pid() AS pid`);
+          const repeat = outcomeOf(send({ items: [], newStocks }).then((response) => expect(response).toEqual(first)));
+          const deadline = Date.now() + 4_000;
+          let waiting = 0;
 
-        dbService.outer = null;
+          while (waiting === 0 && Date.now() < deadline) {
+            const blocked = await dbService.db.execute(
+              sql`SELECT pid FROM pg_stat_activity WHERE ${pid}::int = ANY(pg_blocking_pids(pid))`,
+            );
+
+            waiting = blocked.length;
+            await new Promise((resolve) => setTimeout(resolve, 10));
+          }
+
+          expect(waiting).toBe(1);
+
+          return { first, repeat: { result: repeat } };
+        });
+
+        expect(first.createdStocks).toHaveLength(2);
+        expect(await repeat.result).toBeNull();
+        expect((await read(tag, variantIds)).skus).toHaveLength(2);
+      });
+    });
+
+    it('첫 요청이 되돌려졌으면 다시 온 요청이 전부 만든다', async () => {
+      await withCommittedStocks(async ({ tag, variantIds }, newStocks) => {
         await expect(
-          tx.transaction(async (savepoint) => {
-            dbService.outer = savepoint;
-            await service.upsertMany({ items, newStocks });
+          dbService.db.transaction(async (tx) => {
+            await service.upsertMany({ items: [], newStocks }, tx);
             throw new Rollback();
           }),
         ).rejects.toThrow(Rollback);
-        dbService.outer = tx;
+        expect((await read(tag, variantIds)).skus).toEqual([]);
 
-        expect(await stocksOf(tx, draft.tag, live.tag)).toEqual([]);
-
-        const again = await service.upsertMany({ items, newStocks });
+        const again = await send({ items: [], newStocks });
 
         expect(again.createdStocks?.map((stock) => stock.skuId)).toEqual(newStocks.map(({ newSku }) => newSku.id));
-        expect((await stocksOf(tx, draft.tag, live.tag)).sort()).toEqual([...ids].sort());
-        expect(await linkRows(tx, draft.variantIds)).toHaveLength(2);
       });
     });
 
-    it('첫 요청이 되돌려진 사이 다른 사람이 이름 하나를 쓰면 다시 보낸 요청은 전부 거절된다', async () => {
-      await inRollback(async (tx) => {
-        const { draft, live, items, newStocks } = await seedMixed(tx);
-        const [other] = await tx
-          .insert(wmsTables.skus)
-          .values({
-            name: newStocks[1].newSku.name,
-            code: randomUUID(),
-            holderId: live.holder.id,
-            deliveryProfileId: live.profile.id,
-          })
-          .returning();
-        const attempt = service.upsertMany({ items, newStocks });
+    it('만든 재고 하나가 지워졌거나 일부만 있는 번호면 거절하고 아무것도 만들지 않는다', async () => {
+      await withCommittedStocks(async ({ tag, variantIds }, newStocks) => {
+        await send({ items: [], newStocks: [newStocks[0]] });
+        expect(await outcomeOf(send({ items: [], newStocks }))).toBeInstanceOf(SkuIdTakenError);
 
-        await expect(attempt).rejects.toBeInstanceOf(SkuNameTakenError);
-        await expect(attempt).rejects.toMatchObject({
-          duplicates: [{ name: newStocks[1].newSku.name, skuIds: [other.id] }],
-        });
-        expect(await stocksOf(tx, draft.tag, live.tag)).toEqual([other.id]);
-        expect(await linkRows(tx, draft.variantIds)).toEqual([]);
-      });
-    });
-
-    it('다른 옵션에 연결된 재고의 번호나 지운 재고의 번호는 거절한다', async () => {
-      await inRollback(async (tx) => {
-        const { draft, items } = await seedMixed(tx);
-        const [first, second] = items;
-        const taken = first.links[0].newSku?.id;
-
-        await service.upsertMany({ items: [first] });
-
-        const reuse = {
-          ...second,
-          links: second.links.map((link) => ({ ...link, newSku: link.newSku && { ...link.newSku, id: taken } })),
-        };
-
-        await expect(service.upsertMany({ items: [reuse] })).rejects.toBeInstanceOf(SkuIdTakenError);
-
-        await service.upsertMany({ items: [{ ...first, links: [], expectUnlinked: false, policy: {} }] });
-        await tx
+        await dbService.db
           .update(wmsTables.skus)
           .set({ isDeleted: true })
-          .where(eq(wmsTables.skus.id, `${taken}`));
-
-        await expect(service.upsertMany({ items: [first] })).rejects.toBeInstanceOf(SkuIdTakenError);
-        expect(await linkRows(tx, draft.variantIds)).toEqual([]);
-      });
-    });
-
-    it('만든 재고의 연결이 그사이 끊겼으면 다시 보낸 요청이 요청대로 연결한다', async () => {
-      await inRollback(async (tx) => {
-        const { draft, items } = await seedMixed(tx);
-        const [first] = items;
-
-        await service.upsertMany({ items: [first] });
-        await service.upsertMany({ items: [{ ...first, links: [], expectUnlinked: false, policy: {} }] });
-        await service.upsertMany({ items: [first] });
-
-        expect(await linkRows(tx, [draft.variantIds[0]])).toMatchObject([{ skuId: first.links[0].newSku?.id }]);
+          .where(eq(wmsTables.skus.name, `${tag}-0`));
+        expect(await outcomeOf(send({ items: [], newStocks: [newStocks[0]] }))).toBeInstanceOf(SkuIdTakenError);
+        expect((await read(tag, variantIds)).skus).toHaveLength(1);
       });
     });
   });

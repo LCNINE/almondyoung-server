@@ -70,7 +70,7 @@ export class SkuNameRepeatedError extends ConflictError {
 
 export class SkuIdTakenError extends ConflictError {
   constructor() {
-    super('이 번호의 재고는 이미 다른 곳에서 쓰고 있어요. 새로 만들어 주세요.');
+    super('먼저 만든 재고를 그대로 찾을 수 없어요. 새로 만들어 주세요.');
   }
 
   getErrorCode(): string {

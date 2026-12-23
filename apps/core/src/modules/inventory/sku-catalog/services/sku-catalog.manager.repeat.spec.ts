@@ -9,7 +9,6 @@ const dialect = new PgDialect();
 const ID = '11111111-1111-4111-8111-111111111111';
 const OTHER_ID = '22222222-2222-4222-8222-222222222222';
 const VARIANT = '33333333-3333-4333-8333-333333333333';
-const OTHER_VARIANT = '44444444-4444-4444-8444-444444444444';
 const SUPPLIER = '55555555-5555-4555-8555-555555555555';
 
 type Row = Record<string, unknown>;
@@ -20,6 +19,7 @@ function setup(state: { skus?: Stored[]; users?: string[]; liveUsers?: string[] 
   const steps: string[] = [];
   const inserted: Array<{ table: unknown; values: Row }> = [];
   const updated: unknown[] = [];
+  const tablesRead: unknown[] = [];
   const rows = (table: unknown, joined: unknown[], params: unknown[]): Row[] => {
     if (table === wmsTables.skus) {
       return skus.filter((sku) => params.includes(sku.id) || params.includes(sku.name));
@@ -57,6 +57,7 @@ function setup(state: { skus?: Stored[]; users?: string[]; liveUsers?: string[] 
     const query = {
       from: (selected: unknown) => {
         table = selected;
+        tablesRead.push(selected);
 
         return query;
       },
@@ -117,7 +118,7 @@ function setup(state: { skus?: Stored[]; users?: string[]; liveUsers?: string[] 
   ]);
   const insertedSkus = () => inserted.filter((entry) => entry.table === wmsTables.skus).map((entry) => entry.values);
 
-  return { manager, steps, insertedSkus, updated };
+  return { manager, steps, insertedSkus, updated, tablesRead };
 }
 
 const made = (overrides: Partial<Stored> = {}): Stored => ({
@@ -127,73 +128,76 @@ const made = (overrides: Partial<Stored> = {}): Stored => ({
   isDeleted: false,
   ...overrides,
 });
-const request = { id: ID, name: '젤 [레드]', stockType: 'infinite' as const };
+const SECOND_ID = '66666666-6666-4666-8666-666666666666';
+const requests = [
+  { id: ID, name: '젤 [레드]', stockType: 'infinite' as const },
+  { id: SECOND_ID, name: '젤 [블루]', stockType: 'infinite' as const },
+];
+const second = (overrides: Partial<Stored> = {}): Stored =>
+  made({ id: SECOND_ID, name: '젤 [블루]', code: 'P00008', ...overrides });
 
 describe('화면이 번호를 정해 보낸 재고 만들기', () => {
-  it('처음 보는 번호면 그 번호로 만든다', async () => {
+  it('처음 보는 번호면 그 번호로 모두 만들고 보낸 순서대로 돌려준다', async () => {
     const { manager, insertedSkus } = setup();
 
-    await expect(manager.createBare(request)).resolves.toMatchObject({ id: ID, name: '젤 [레드]' });
-    expect(insertedSkus()).toMatchObject([{ id: ID, name: '젤 [레드]' }]);
+    await expect(manager.createStocks(requests)).resolves.toMatchObject([
+      { id: ID, name: '젤 [레드]' },
+      { id: SECOND_ID, name: '젤 [블루]' },
+    ]);
+    expect(insertedSkus()).toMatchObject([{ id: ID }, { id: SECOND_ID }]);
   });
 
-  it('이미 있는 번호면 같은 요청을 다시 보낸 것으로 보고, 새로 만들지 않고 있는 재고를 그대로 돌려준다', async () => {
-    const { manager, insertedSkus, steps } = setup({ skus: [made()] });
+  it('모두 있는 번호면 같은 요청이 다시 온 것이다. 이름이 바뀌었어도 지금 재고를 돌려주고 아무것도 쓰지 않는다', async () => {
+    const { manager, insertedSkus, steps } = setup({ skus: [second(), made({ name: '바꾼 이름' })] });
 
-    await expect(manager.createBare(request)).resolves.toEqual({ id: ID, name: '젤 [레드]', code: 'P00007' });
+    await expect(manager.createStocks(requests)).resolves.toEqual([
+      { id: ID, name: '바꾼 이름', code: 'P00007' },
+      { id: SECOND_ID, name: '젤 [블루]', code: 'P00008' },
+    ]);
     expect(insertedSkus()).toEqual([]);
-    expect(steps).toContain('lock creation');
+    expect(steps).toEqual(['limit', 'lock creation', 'limit']);
   });
 
-  it('이 옵션에 이미 연결된 재고도 그대로 돌려준다', async () => {
-    const { manager, insertedSkus } = setup({ skus: [made()], users: [VARIANT] });
+  it('다시 온 요청은 재고가 어디에 연결됐는지 보지 않는다', async () => {
+    const { manager, tablesRead } = setup({ skus: [made(), second()], users: [VARIANT] });
 
-    await expect(manager.createBare(request, undefined, { forVariantId: VARIANT })).resolves.toMatchObject({ id: ID });
-    expect(insertedSkus()).toEqual([]);
+    await expect(manager.createStocks(requests)).resolves.toHaveLength(2);
+    expect(tablesRead).not.toContain(wmsTables.productVariantSkuLinks);
   });
 
   it.each([
-    ['다른 옵션에 연결된 번호', { skus: [made()], users: [OTHER_VARIANT] }, VARIANT],
-    ['옵션 없이 다시 보냈는데 이미 연결된 번호', { skus: [made()], users: [VARIANT] }, undefined],
-    ['지운 재고의 번호', { skus: [made({ isDeleted: true })] }, VARIANT],
-  ])('%s 는 거절하고 아무것도 만들지 않는다', async (_name, state, forVariantId) => {
-    const { manager, insertedSkus } = setup(state);
-    const attempt = manager.createBare(request, undefined, { forVariantId });
+    ['지운 재고가 섞여 있으면', [made(), second({ isDeleted: true })]],
+    ['일부만 있으면', [made()]],
+  ])('%s 거절하고 아무것도 만들지 않는다', async (_name, skus) => {
+    const { manager, insertedSkus } = setup({ skus });
+    const attempt = manager.createStocks(requests);
 
     await expect(attempt).rejects.toBeInstanceOf(SkuIdTakenError);
-    await expect(attempt).rejects.toMatchObject({
-      message: '이 번호의 재고는 이미 다른 곳에서 쓰고 있어요. 새로 만들어 주세요.',
-    });
     expect(new SkuIdTakenError().getErrorCode()).toBe('SKU_ID_TAKEN');
     expect(new SkuIdTakenError().getHttpStatus()).toBe(409);
     expect(insertedSkus()).toEqual([]);
   });
 
-  it('같은 이름을 다른 번호가 쓰고 있으면 지금처럼 거절한다', async () => {
-    const { manager, insertedSkus } = setup({ skus: [made({ id: OTHER_ID })] });
-    const attempt = manager.createBare(request);
+  it('번호는 처음인데 같은 이름을 다른 재고가 쓰고 있으면 모두 거절한다', async () => {
+    const { manager, insertedSkus } = setup({ skus: [second({ id: OTHER_ID })] });
+    const attempt = manager.createStocks(requests);
 
     await expect(attempt).rejects.toBeInstanceOf(SkuNameTakenError);
-    await expect(attempt).rejects.toMatchObject({ duplicates: [{ name: '젤 [레드]', skuIds: [OTHER_ID] }] });
+    await expect(attempt).rejects.toMatchObject({ duplicates: [{ name: '젤 [블루]', skuIds: [OTHER_ID] }] });
     expect(insertedSkus()).toEqual([]);
   });
 
   it('번호를 보내지 않으면 지금처럼 같은 이름을 거절하고, 없으면 서버가 번호를 정해 만든다', async () => {
-    const taken = setup({ skus: [made()] });
-    const free = setup();
+    const stock = { name: '젤 [레드]', stockType: 'infinite' as const };
 
-    await expect(taken.manager.createBare({ name: '젤 [레드]', stockType: 'infinite' })).rejects.toBeInstanceOf(
-      SkuNameTakenError,
-    );
-    await expect(free.manager.createBare({ name: '젤 [레드]', stockType: 'infinite' })).resolves.toMatchObject({
-      id: 'generated',
-    });
+    await expect(setup({ skus: [made()] }).manager.createStocks([stock])).rejects.toBeInstanceOf(SkuNameTakenError);
+    await expect(setup().manager.createStocks([stock])).resolves.toMatchObject([{ id: 'generated' }]);
   });
 
   it('공급사 잠금도 기다림 제한을 걸고 잡는다', async () => {
     const { manager, steps } = setup();
 
-    await manager.createBare({ ...request, stockType: 'drop_shipped', supplierIds: [SUPPLIER] });
+    await manager.createBare({ name: '젤 [레드]', stockType: 'drop_shipped', supplierIds: [SUPPLIER] });
 
     expect(steps).toEqual(['limit', 'lock creation', 'limit', 'limit', 'lock supplier', 'limit']);
   });

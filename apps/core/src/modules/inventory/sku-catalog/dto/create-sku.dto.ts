@@ -19,14 +19,6 @@ export enum SkuCreationSource {
 }
 
 export class CreateSkuDto {
-  @ApiProperty({
-    description: '화면이 미리 정한 재고 ID. 같은 ID 로 다시 보내면 새로 만들지 않고 이미 만든 재고를 돌려준다',
-    required: false,
-  })
-  @IsUUID()
-  @IsOptional()
-  id?: string;
-
   @ApiProperty({ description: 'SKU 그룹 ID (지정 시 사용)', required: false })
   @IsUUID()
   @IsOptional()
@@ -251,4 +243,14 @@ export class CreateSkuDto {
   @IsString()
   @IsOptional()
   variantGroupCode?: string;
+}
+
+export class NewStockSkuDto extends CreateSkuDto {
+  @ApiProperty({
+    description: '화면이 미리 정한 재고 ID. 같은 ID 로 다시 보내면 새로 만들지 않고 이미 만든 재고를 돌려준다',
+    required: false,
+  })
+  @IsUUID()
+  @IsOptional()
+  id?: string;
 }

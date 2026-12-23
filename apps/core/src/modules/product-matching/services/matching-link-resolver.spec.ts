@@ -9,6 +9,7 @@ function makeResolver() {
   const skuCatalogService = {
     reserveNames: jest.fn().mockResolvedValue(undefined),
     create: jest.fn(),
+    createStocks: jest.fn(),
     createBare: jest.fn(async (dto: { name: string; source?: SkuCreationSource }) => {
       order.push(dto.name);
       seq += 1;
@@ -73,7 +74,7 @@ describe('MatchingLinkResolver', () => {
 
     await resolver.resolve([{ newSku: { name: 'a' } }, { skuId: EXISTING }, { newSku: { name: 'b' } }], trx);
 
-    expect(skuCatalogService.reserveNames.mock.calls).toEqual([[[{ name: 'a' }, { name: 'b' }], trx, undefined]]);
+    expect(skuCatalogService.reserveNames.mock.calls).toEqual([[['a', 'b'], trx, undefined]]);
     expect(skuCatalogService.reserveNames.mock.invocationCallOrder[0]).toBeLessThan(
       skuCatalogService.createBare.mock.invocationCallOrder[0],
     );
@@ -113,33 +114,27 @@ describe('MatchingLinkResolver', () => {
     expect(await resolver.resolve([], trx)).toEqual([]);
   });
 
-  it('연결 없이 재고만 만들 때는 전체 조회 없이 id, 이름, 코드만 돌려준다', async () => {
+  it('연결 없이 재고만 만들 때는 요청을 그대로 넘기고 옵션과 짝지어 id, 이름, 코드를 돌려준다', async () => {
     const { resolver, skuCatalogService } = makeResolver();
+    const newStocks = [
+      { variantId: 'variant-1', newSku: { id: EXISTING, name: '레드' } },
+      { variantId: 'variant-2', newSku: { name: '블루' } },
+    ];
 
-    await expect(resolver.createStock({ name: '새 재고', holderId: EXISTING }, trx)).resolves.toEqual({
-      skuId: 'created-1',
-      skuName: '새 재고',
-      skuCode: 'P00001',
-    });
-    expect(skuCatalogService.create).not.toHaveBeenCalled();
-    expect(skuCatalogService.createBare).toHaveBeenCalledWith(
-      { name: '새 재고', holderId: EXISTING, source: SkuCreationSource.AUTO_MATCHING },
+    skuCatalogService.createStocks.mockResolvedValueOnce([
+      { id: EXISTING, name: '레드', code: 'P00001' },
+      { id: 'created', name: '블루', code: 'P00002' },
+    ]);
+
+    await expect(resolver.createStocks(newStocks, trx)).resolves.toEqual([
+      { variantId: 'variant-1', skuId: EXISTING, skuName: '레드', skuCode: 'P00001' },
+      { variantId: 'variant-2', skuId: 'created', skuName: '블루', skuCode: 'P00002' },
+    ]);
+    expect(skuCatalogService.createStocks).toHaveBeenCalledTimes(1);
+    expect(skuCatalogService.createStocks).toHaveBeenCalledWith(
+      [{ id: EXISTING, name: '레드' }, { name: '블루' }],
       trx,
-      { nameReserved: true },
     );
-  });
-
-  it('화면이 정한 번호와 옵션을 재고 만들기에 그대로 넘긴다', async () => {
-    const { resolver, skuCatalogService } = makeResolver();
-    const newSku = { id: EXISTING, name: '새 재고' };
-
-    await resolver.resolve([{ newSku }], trx, { variantId: 'variant-1' });
-
-    expect(skuCatalogService.reserveNames).toHaveBeenCalledWith([newSku], trx, undefined);
-    expect(skuCatalogService.createBare).toHaveBeenCalledWith(
-      { ...newSku, source: SkuCreationSource.AUTO_MATCHING },
-      trx,
-      { nameReserved: true, forVariantId: 'variant-1' },
-    );
+    expect(skuCatalogService.createBare).not.toHaveBeenCalled();
   });
 });

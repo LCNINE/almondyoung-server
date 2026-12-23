@@ -124,9 +124,7 @@ describeIfDb('SkuCatalogManager × 같은 이름 거절 (DB integration)', () =>
     await inRollback(async (tx) => {
       const name = `이름 ${randomUUID()}`;
 
-      await expect(manager.reserveNames([{ name }, { name: ` ${name}` }], tx)).rejects.toBeInstanceOf(
-        SkuNameRepeatedError,
-      );
+      await expect(manager.reserveNames([name, ` ${name}`], tx)).rejects.toBeInstanceOf(SkuNameRepeatedError);
     });
   });
 
@@ -231,51 +229,6 @@ describeIfDb('SkuCatalogManager × 같은 이름 거절 (DB integration)', () =>
       const [row] = await tx.execute<{ value: string }>(sql`SELECT current_setting('lock_timeout') AS value`);
 
       expect(row?.value).toBe('30s');
-    });
-  });
-
-  it('같은 번호의 요청이 아직 끝나지 않았는데 다시 오면 기다렸다가 같은 재고를 돌려주고 두 번 만들지 않는다', async () => {
-    await withCommittedHolder(async (holderId) => {
-      const stock = { ...newSku(`동시 ${randomUUID()}`, holderId), id: randomUUID() };
-      const held = signal<void>();
-      const created = signal<string>();
-      const waiting = signal<number>();
-      const winner = outcomeOf(
-        dbService.db.transaction(async (tx) => {
-          const sku = await manager.createBare(stock, tx);
-
-          created.resolve(sku.id);
-          await held.promise;
-        }),
-      );
-      let repeat: Promise<unknown> = Promise.resolve();
-
-      try {
-        await Promise.race([created.promise, endedEarly(winner)]);
-
-        repeat = dbService.db.transaction(async (tx) => {
-          const [backend] = await tx.select({ pid: sql<number>`pg_backend_pid()` }).from(sql`(select 1) as one`);
-
-          waiting.resolve(backend.pid);
-
-          return manager.createBare(stock, tx);
-        });
-
-        await waitForAdvisoryWait(await waiting.promise);
-        held.resolve();
-
-        expect(await winner).toBeNull();
-        expect(await repeat).toMatchObject({ id: stock.id, name: stock.name });
-        expect(
-          await dbService.db
-            .select({ id: wmsTables.skus.id })
-            .from(wmsTables.skus)
-            .where(eq(wmsTables.skus.name, stock.name)),
-        ).toEqual([{ id: stock.id }]);
-      } finally {
-        held.resolve();
-        await Promise.allSettled([winner, repeat]);
-      }
     });
   });
 
