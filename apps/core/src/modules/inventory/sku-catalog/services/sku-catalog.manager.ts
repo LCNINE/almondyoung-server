@@ -8,6 +8,7 @@ import { UpdateSkuDto } from '../dto/update-sku.dto';
 import { AddBarcodeDto } from '../dto/add-barcode.dto';
 import { SkuResponseDto } from '../dto/sku-response.dto';
 import { SkuCatalogReader } from './sku-catalog.reader';
+import { setUsualShelf } from '../../core/services/usual-shelf';
 import { ProductSellableQuantityService } from '../../product-sellable-quantity/services/product-sellable-quantity.service';
 import { deliveryProfileViolation, type SkuProfileState } from '../sku-delivery-profile.rule';
 import { directSupplierViolation, type SkuSupplierState } from '../sku-direct-supplier.rule';
@@ -28,9 +29,17 @@ export class SkuCatalogManager {
     private readonly productSellableQuantity: ProductSellableQuantityService,
   ) {}
 
-  async create(dto: CreateSkuDto, tx?: DbTx): Promise<SkuResponseDto> {
+  async create(dto: CreateSkuDto, tx?: DbTx, actorId?: string): Promise<SkuResponseDto> {
     return this.dbService.run(async (trx) => {
-      const { supplierIds: rawSupplierIds, categoryIds, source, skuGroupId, imageUploadIds, ...skuData } = dto;
+      const {
+        supplierIds: rawSupplierIds,
+        categoryIds,
+        source,
+        skuGroupId,
+        imageUploadIds,
+        primaryLocationId,
+        ...skuData
+      } = dto;
       const supplierIds = uniqueSorted(rawSupplierIds ?? []);
       // 컬럼 DEFAULT 와 같은 기본값 — 안 보내면 physical 로 들어간다
       const stockType = skuData.stockType ?? 'physical';
@@ -52,6 +61,10 @@ export class SkuCatalogManager {
           code: await this.generateSkuCode(trx),
         })
         .returning();
+
+      if (primaryLocationId) {
+        await setUsualShelf(trx, { skuId: newSku.id, locationId: primaryLocationId, actorId });
+      }
 
       if (supplierIds.length > 0) {
         await trx
@@ -86,9 +99,16 @@ export class SkuCatalogManager {
     }, tx);
   }
 
-  async update(skuId: string, dto: UpdateSkuDto, tx?: DbTx): Promise<SkuResponseDto> {
+  async update(skuId: string, dto: UpdateSkuDto, tx?: DbTx, actorId?: string): Promise<SkuResponseDto> {
     return this.dbService.run(async (trx) => {
-      const { supplierIds: rawSupplierIds, categoryIds, skuGroupId, imageUploadIds, ...updateData } = dto;
+      const {
+        supplierIds: rawSupplierIds,
+        categoryIds,
+        skuGroupId,
+        imageUploadIds,
+        primaryLocationId,
+        ...updateData
+      } = dto;
       // undefined = 연결을 안 건드림
       const supplierIds = rawSupplierIds === undefined ? undefined : uniqueSorted(rawSupplierIds);
 
@@ -119,6 +139,10 @@ export class SkuCatalogManager {
 
       if (Object.keys(skuUpdatePayload).length > 0) {
         await trx.update(wmsTables.skus).set(skuUpdatePayload).where(eq(wmsTables.skus.id, skuId));
+      }
+
+      if (primaryLocationId !== undefined) {
+        await setUsualShelf(trx, { skuId, locationId: primaryLocationId, actorId });
       }
 
       if (stockType !== before.stockType) {

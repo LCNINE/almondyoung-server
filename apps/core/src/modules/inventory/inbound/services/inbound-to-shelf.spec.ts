@@ -81,13 +81,13 @@ describe.each([
     const { service, recordArrival, withIdempotency } = build();
     const dto = dtoOf([{ skuId: SKU_A, quantity: 1 }]);
 
-    await service[method](dto);
+    await service[method](dto, undefined, 'actor');
 
     const { lines } = recordArrival.mock.calls[0][0];
     expect(lines[0]).not.toHaveProperty('locationId');
     expect(lines[0].eventKey).toBe(`${endpoint}:k:0`);
     expect(withIdempotency.mock.calls[0][2]).toBe(dto);
-    expect(jest.mocked(rememberInboundShelves).mock.calls).toEqual([[TX, [], WAREHOUSE]]);
+    expect(jest.mocked(rememberInboundShelves).mock.calls).toEqual([[TX, [], WAREHOUSE, 'actor']]);
   });
 
   it('줄마다 선반을 넘기고, 기억하라고 한 줄만 같은 트랜잭션에서 기억한다', async () => {
@@ -99,12 +99,14 @@ describe.each([
         { skuId: SKU_A, quantity: 2, locationId: SHELF },
         { skuId: SKU_A, quantity: 3, rememberAsUsual: true },
       ]),
+      undefined,
+      'actor',
     );
 
     const { lines } = recordArrival.mock.calls[0][0];
     expect(lines.map((line: { locationId?: string }) => line.locationId)).toEqual([SHELF, SHELF, undefined]);
     expect(jest.mocked(rememberInboundShelves).mock.calls).toEqual([
-      [TX, [{ skuId: SKU_B, locationId: SHELF }], WAREHOUSE],
+      [TX, [{ skuId: SKU_B, locationId: SHELF }], WAREHOUSE, 'actor'],
     ]);
     expect(result).toBe(RECEIVED);
   });
@@ -162,11 +164,11 @@ describe('InboundService 적치', () => {
     const { service, putaway, withIdempotency } = build();
     const dto = { lineId: LINE_A, toLocationId: SHELF, quantity: 1, rememberAsUsual: true, idempotencyKey: 'k' };
 
-    const result = await service.putawayFromOrigin(dto);
+    const result = await service.putawayFromOrigin(dto, undefined, 'actor');
 
     expect(withIdempotency.mock.calls[0].slice(0, 3)).toEqual(['inbound.putaway', 'k', dto]);
     expect(putaway.mock.calls[0][0].eventKey).toBe('inbound.putaway:k');
-    expect(jest.mocked(rememberInboundShelf).mock.calls).toEqual([[TX, SKU_A, SHELF, WAREHOUSE]]);
+    expect(jest.mocked(rememberInboundShelf).mock.calls).toEqual([[TX, SKU_A, SHELF, WAREHOUSE, 'actor']]);
     expect(result).toEqual({ success: true, usualShelfSet: true, workLogId: 'log' });
   });
 
@@ -174,7 +176,7 @@ describe('InboundService 적치', () => {
     const { service, putawayLines, withIdempotency } = build();
     const dto = batch({ rememberAsUsual: true, shelfInput: 'scan' });
 
-    const result = await service.putawayBatchFromOrigin(dto);
+    const result = await service.putawayBatchFromOrigin(dto, undefined, 'actor');
 
     expect(withIdempotency.mock.calls[0].slice(0, 3)).toEqual(['inbound.putaway_batch', 'k', dto]);
     expect(putawayLines.mock.calls).toEqual([
@@ -198,7 +200,7 @@ describe('InboundService 적치', () => {
         TX,
       ],
     ]);
-    expect(jest.mocked(rememberInboundShelf).mock.calls).toEqual([[TX, SKU_A, SHELF, WAREHOUSE]]);
+    expect(jest.mocked(rememberInboundShelf).mock.calls).toEqual([[TX, SKU_A, SHELF, WAREHOUSE, 'actor']]);
     expect(result).toEqual({ success: true, usualShelfSet: true, workLogIds: ['log-1', 'log-2'] });
   });
 

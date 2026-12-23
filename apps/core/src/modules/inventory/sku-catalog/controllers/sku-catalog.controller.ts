@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { RequirePermission } from '@app/authorization';
+import { RequirePermission, User } from '@app/authorization';
+import { WarehouseActor, warehouseActorId } from '../../core/services/warehouse-operation-contract';
 import { SkuCatalogService } from '../services/sku-catalog.service';
 import { CreateSkuDto } from '../dto/create-sku.dto';
 import { UpdateSkuDto } from '../dto/update-sku.dto';
@@ -21,8 +22,8 @@ export class SkuCatalogController {
   @ApiOperation({ summary: '새 SKU 생성' })
   @ApiResponse({ status: 201, description: 'SKU가 성공적으로 생성되었습니다.', type: SkuResponseDto })
   @ApiResponse({ status: 403, description: '재고 마스터데이터 관리 권한이 없습니다.' })
-  async create(@Body() dto: CreateSkuDto): Promise<SkuResponseDto> {
-    return this.skus.create(dto);
+  async create(@Body() dto: CreateSkuDto, @User() user?: WarehouseActor): Promise<SkuResponseDto> {
+    return this.skus.create(dto, undefined, warehouseActorId(user));
   }
 
   @RequirePermission('inventory.stock.read')
@@ -95,8 +96,12 @@ export class SkuCatalogController {
   @ApiOperation({ summary: 'SKU 수정' })
   @ApiResponse({ status: 200, description: 'SKU 수정 완료', type: SkuResponseDto })
   @ApiResponse({ status: 403, description: '재고 마스터데이터 관리 권한이 없습니다.' })
-  async update(@Param('id') id: string, @Body() dto: UpdateSkuDto): Promise<SkuResponseDto> {
-    return this.skus.update(id, dto);
+  async update(
+    @Param('id') id: string,
+    @Body() dto: UpdateSkuDto,
+    @User() user?: WarehouseActor,
+  ): Promise<SkuResponseDto> {
+    return this.skus.update(id, dto, undefined, warehouseActorId(user));
   }
 
   @RequirePermission('inventory.master.write')

@@ -28,6 +28,8 @@ import { StocktakingService } from '../../stocktaking/services/stocktaking.servi
 describe('warehouse v2 HTTP authorization and DTO contract', () => {
   let app: INestApplication;
   const mutation = jest.fn<Promise<unknown>, unknown[]>().mockResolvedValue({ lineId: 'line' });
+  const changeUsualShelf = jest.fn().mockResolvedValue({ changed: true, movedQuantity: 0, toCode: 'Z-02-11' });
+  const getShelfHistory = jest.fn().mockResolvedValue({ items: [], nextCursor: null });
   const createShelf = jest.fn().mockResolvedValue({ id: 'shelf', code: 'Z-02-11' });
   beforeAll(async () => {
     const module = await Test.createTestingModule({
@@ -65,6 +67,7 @@ describe('warehouse v2 HTTP authorization and DTO contract', () => {
           mapped_master: FIRST_GRANT_ROLE_PERMISSIONS.master,
         }),
         { provide: LocationService, useValue: { createShelf } },
+        { provide: MovementService, useValue: { changeUsualShelf, getShelfHistory } },
         { provide: LocationOutboundService, useValue: { force: mutation } },
         { provide: OutboundScanRejectionManager, useValue: { record: jest.fn().mockResolvedValue(false) } },
         { provide: InventoryIdempotencyService, useValue: { withIdempotency: mutation } },
@@ -74,7 +77,6 @@ describe('warehouse v2 HTTP authorization and DTO contract', () => {
           InboundService,
           InboundPutawayReader,
           InboundReceiptStateReader,
-          MovementService,
           StocktakingService,
         ].map((provide) => ({ provide, useValue: {} })),
       ],
@@ -246,6 +248,7 @@ describe('warehouse v2 HTTP authorization and DTO contract', () => {
     '/inbound/simple',
     '/inbound/putaway/batch',
     '/movement/move',
+    '/movement/usual-shelf',
     '/stocktaking/scan-product',
     '/stocktaking/scan-location',
     '/stocktaking/count-items',
@@ -285,6 +288,64 @@ describe('warehouse v2 HTTP authorization and DTO contract', () => {
       .expect(201);
     expect(response.body).toEqual({ id: 'shelf', code: 'Z-02-11' });
     expect(createShelf).toHaveBeenCalledWith('00000000-0000-4000-8000-000000000003', { code: 'Z-02-11' });
+  });
+  const usualShelf = {
+    skuId: '00000000-0000-4000-8000-000000000002',
+    warehouseId: '00000000-0000-4000-8000-000000000003',
+    toLocationId: '00000000-0000-4000-8000-000000000004',
+    moves: [],
+    contractVersion: 2,
+    idempotencyKey: 'usual-shelf',
+  };
+  it('changes the usual shelf as the authenticated operator, never as the body actor', async () => {
+    changeUsualShelf.mockClear();
+    await request(app.getHttpServer() as Server)
+      .post('/movement/usual-shelf')
+      .set('x-test-role', 'outbound_only')
+      .send(usualShelf)
+      .expect(403);
+    await request(app.getHttpServer() as Server)
+      .post('/movement/usual-shelf')
+      .set('x-test-role', 'worker')
+      .send({ ...usualShelf, contractVersion: 1 })
+      .expect(400);
+    await request(app.getHttpServer() as Server)
+      .post('/movement/usual-shelf')
+      .set('x-test-role', 'worker')
+      .set('Idempotency-Key', 'another-operation')
+      .send(usualShelf)
+      .expect(409);
+    expect(changeUsualShelf).not.toHaveBeenCalled();
+
+    const response = await request(app.getHttpServer() as Server)
+      .post('/movement/usual-shelf')
+      .set('x-test-role', 'worker')
+      .send({ ...usualShelf, actorId: '00000000-0000-4000-8000-000000000009' })
+      .expect(201);
+    expect(response.body).toEqual({ changed: true, movedQuantity: 0, toCode: 'Z-02-11' });
+    expect(changeUsualShelf).toHaveBeenCalledWith(usualShelf, '00000000-0000-4000-8000-000000000001');
+  });
+  it('opens shelf history to stock readers and rejects an unknown kind', async () => {
+    const path = `/movement/shelf-history?skuId=${usualShelf.skuId}&warehouseId=${usualShelf.warehouseId}`;
+    await request(app.getHttpServer() as Server)
+      .get(path)
+      .expect(401);
+    await request(app.getHttpServer() as Server)
+      .get(path)
+      .set('x-test-role', 'outbound_only')
+      .expect(403);
+    await request(app.getHttpServer() as Server)
+      .get(`${path}&kind=putaway`)
+      .set('x-test-role', 'worker')
+      .expect(400);
+    expect(getShelfHistory).not.toHaveBeenCalled();
+
+    const response = await request(app.getHttpServer() as Server)
+      .get(`${path}&kind=move`)
+      .set('x-test-role', 'worker')
+      .expect(200);
+    expect(response.body).toEqual({ items: [], nextCursor: null });
+    expect(getShelfHistory).toHaveBeenCalledWith(expect.objectContaining({ skuId: usualShelf.skuId, kind: 'move' }));
   });
   it('denies anonymous current receipt state before lookup', async () => {
     await request(app.getHttpServer() as Server)

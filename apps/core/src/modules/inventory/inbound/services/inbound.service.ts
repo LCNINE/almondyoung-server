@@ -79,7 +79,7 @@ export class InboundService {
           },
           tx,
         );
-        await this.rememberShelves(dto, tx);
+        await this.rememberShelves(dto, tx, actorId);
 
         return received;
       },
@@ -110,7 +110,7 @@ export class InboundService {
           },
           tx,
         );
-        await this.rememberShelves(dto, tx);
+        await this.rememberShelves(dto, tx, actorId);
 
         return received;
       },
@@ -162,12 +162,12 @@ export class InboundService {
     }));
   }
 
-  private async rememberShelves(dto: SimpleInboundDto, tx: DbTx): Promise<void> {
+  private async rememberShelves(dto: SimpleInboundDto, tx: DbTx, actorId: string | undefined): Promise<void> {
     const lines = dto.items.flatMap(({ skuId, locationId, rememberAsUsual }) =>
       rememberAsUsual === true && locationId ? [{ skuId, locationId }] : [],
     );
 
-    await rememberInboundShelves(tx, lines, dto.warehouseId);
+    await rememberInboundShelves(tx, lines, dto.warehouseId, actorId);
   }
 
   /** 입고 전 SKU 존재 확인 — 현행 404 계약(`SKU ${id} not found`)을 유지한다. */
@@ -413,7 +413,7 @@ export class InboundService {
         );
         const usualShelfSet =
           dto.rememberAsUsual === true &&
-          (await rememberInboundShelf(tx, line.skuId, dto.toLocationId, line.warehouseId));
+          (await rememberInboundShelf(tx, line.skuId, dto.toLocationId, line.warehouseId, actorId));
         return { success: true, usualShelfSet, workLogId: line.workLogId };
       },
       tx,
@@ -450,7 +450,7 @@ export class InboundService {
           tx,
         );
         const usualShelfSet =
-          dto.rememberAsUsual === true && (await rememberInboundShelf(tx, skuId, toLocationId, warehouseId));
+          dto.rememberAsUsual === true && (await rememberInboundShelf(tx, skuId, toLocationId, warehouseId, actorId));
 
         return { success: true, usualShelfSet, workLogIds };
       },

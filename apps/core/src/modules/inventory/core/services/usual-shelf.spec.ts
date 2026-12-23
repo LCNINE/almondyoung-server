@@ -35,6 +35,7 @@ function fakeTx({ primary, position, shelves = [] }: Rows, skuIds = ['sku']) {
 
             return Object.assign(Promise.resolve(rowsOf(table)), {
               limit: () => Promise.resolve([{ id: 'chosen' }]),
+              for: () => Promise.resolve(rowsOf(table)),
             });
           },
         };
@@ -44,15 +45,14 @@ function fakeTx({ primary, position, shelves = [] }: Rows, skuIds = ['sku']) {
     }),
     update: () => ({
       set: (value: unknown) => ({
-        where: () => ({
-          returning: () => {
-            updated.push(value);
+        where: () => {
+          updated.push(value);
 
-            return Promise.resolve([{ id: 'sku' }]);
-          },
-        }),
+          return Promise.resolve();
+        },
       }),
     }),
+    insert: () => ({ values: () => Promise.resolve() }),
   } as unknown as DbTx;
 
   return { tx, wheres, updated };
@@ -153,14 +153,14 @@ describe('rememberInboundShelf', () => {
   it('가져온 선반 글자가 다른 등록된 선반이면 기억하지 않는다', async () => {
     const { tx, updated } = fakeTx({ position: 'z-2-9', shelves: [{ id: 'imported', code: 'Z-02-09' }] });
 
-    expect(await rememberInboundShelf(tx, 'sku', 'chosen', WAREHOUSE)).toBe(false);
+    expect(await rememberInboundShelf(tx, 'sku', 'chosen', WAREHOUSE, undefined)).toBe(false);
     expect(updated).toEqual([]);
   });
 
   it('가져온 선반과 같은 선반을 골라도 이미 정해진 선반이라 새로 적지 않는다', async () => {
     const { tx, updated } = fakeTx({ position: 'Z-02-09', shelves: [{ id: 'chosen', code: 'Z-02-09' }] });
 
-    expect(await rememberInboundShelf(tx, 'sku', 'chosen', WAREHOUSE)).toBe(false);
+    expect(await rememberInboundShelf(tx, 'sku', 'chosen', WAREHOUSE, undefined)).toBe(false);
     expect(updated).toEqual([]);
   });
 
@@ -170,8 +170,8 @@ describe('rememberInboundShelf', () => {
   ])('%s 고른 선반을 기억한다', async (_label, rows) => {
     const { tx, updated } = fakeTx(rows);
 
-    expect(await rememberInboundShelf(tx, 'sku', 'CHOSEN', WAREHOUSE)).toBe(true);
-    expect(updated).toEqual([{ primaryLocationId: 'CHOSEN' }]);
+    expect(await rememberInboundShelf(tx, 'sku', 'CHOSEN', WAREHOUSE, undefined)).toBe(true);
+    expect(updated).toEqual([{ primaryLocationId: 'chosen' }]);
   });
 
   it('여러 상품은 상품 순서로 적고, 정한 상품을 돌려준다', async () => {
@@ -184,6 +184,7 @@ describe('rememberInboundShelf', () => {
         { skuId: 'a', locationId: 'shelf-a' },
       ],
       WAREHOUSE,
+      undefined,
     );
 
     expect(updated).toEqual([{ primaryLocationId: 'shelf-a' }, { primaryLocationId: 'shelf-b' }]);

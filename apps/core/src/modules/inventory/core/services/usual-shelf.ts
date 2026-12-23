@@ -1,4 +1,6 @@
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { isUUID } from 'class-validator';
+import { and, eq, inArray } from 'drizzle-orm';
+import { ConflictError, NotFoundError } from '@app/shared';
 import { DbTx, wmsTables } from '../../schema/inventory.schema';
 import { normalizePositionCode } from '../../sku-field-capture/position-code';
 import { readShelfNumber } from '../shelf-code-reading';
@@ -64,6 +66,7 @@ export async function rememberUsualShelf(
   skuId: string,
   locationId: string,
   warehouseId: string,
+  actorId: string | undefined,
 ): Promise<boolean> {
   const [location] = await tx
     .select({ id: wmsTables.locations.id })
@@ -78,12 +81,117 @@ export async function rememberUsualShelf(
     )
     .limit(1);
   if (!location) return false;
-  const updated = await tx
-    .update(wmsTables.skus)
-    .set({ primaryLocationId: locationId })
-    .where(and(eq(wmsTables.skus.id, skuId), isNull(wmsTables.skus.primaryLocationId)))
-    .returning({ id: wmsTables.skus.id });
-  return updated.length > 0;
+  const sku = await lockSkuShelf(tx, skuId);
+  if (!sku || sku.primaryLocationId !== null) return false;
+
+  return setUsualShelf(tx, { skuId, locationId, actorId });
+}
+
+/**
+ * 평소 선반을 쓰는 단 하나의 길 — 값과 선반 내역을 같은 트랜잭션에서 적는다. 값이 바뀌었으면 true.
+ * 내역은 창고마다 화면에 보이던 번호로 적고, 보이는 선반이 그대로인 창고에는 적지 않는다.
+ */
+export async function setUsualShelf(
+  tx: DbTx,
+  input: { skuId: string; locationId: string | null; actorId: string | undefined },
+): Promise<boolean> {
+  const skuId = input.skuId.toLowerCase();
+  const locationId = input.locationId?.toLowerCase() ?? null;
+  const sku = await lockSkuShelf(tx, skuId);
+  if (!sku || sku.primaryLocationId === locationId) return false;
+
+  const warehouseIds = await warehousesOf(tx, [sku.primaryLocationId, locationId]);
+  const before = await shelvesByWarehouse(tx, skuId, warehouseIds);
+
+  await tx.update(wmsTables.skus).set({ primaryLocationId: locationId }).where(eq(wmsTables.skus.id, skuId));
+
+  const after = await shelvesByWarehouse(tx, skuId, warehouseIds);
+  const changes = warehouseIds.flatMap((warehouseId) => {
+    const from = before.get(warehouseId);
+    const to = after.get(warehouseId);
+
+    if (from?.id === to?.id && from?.code === to?.code) return [];
+
+    return [
+      {
+        skuId,
+        warehouseId,
+        fromLocationId: from?.id ?? null,
+        toLocationId: to?.id ?? null,
+        fromCode: from?.code ?? null,
+        toCode: to?.code ?? null,
+        actorId: isUUID(input.actorId) ? input.actorId : null,
+      },
+    ];
+  });
+
+  if (changes.length > 0) {
+    await tx.insert(wmsTables.skuShelfChanges).values(changes);
+  }
+
+  return true;
+}
+
+/** 이 창고의 정해진 선반을 바꾼다. 이미 그 선반이면 false. 선반 확인과 로케이션 잠금은 부르는 쪽이 먼저 한다. */
+export async function changeUsualShelf(
+  tx: DbTx,
+  input: { skuId: string; warehouseId: string; locationId: string; actorId: string },
+): Promise<boolean> {
+  const { skuId, warehouseId, locationId, actorId } = input;
+  const sku = await lockSkuShelf(tx, skuId);
+
+  if (!sku) {
+    throw new NotFoundError('상품을 찾을 수 없어요');
+  }
+
+  const [usualWarehouseId] = await warehousesOf(tx, [sku.primaryLocationId]);
+
+  if (usualWarehouseId !== undefined && usualWarehouseId !== warehouseId) {
+    throw new ConflictError('다른 창고에 정해진 선반이 있어요');
+  }
+
+  const usual = (await resolveUsualShelves(tx, [skuId], warehouseId)).get(skuId);
+
+  if (usual?.id === locationId) return false;
+
+  return setUsualShelf(tx, { skuId, locationId, actorId });
+}
+
+/** 이전 선반을 읽고 쓰는 사이에 다른 작업자가 끼어들지 못하게 상품 줄을 잠근다 — 재고·로케이션 잠금 뒤에 부른다. */
+async function lockSkuShelf(tx: DbTx, skuId: string): Promise<{ primaryLocationId: string | null } | undefined> {
+  const [sku] = await tx
+    .select({ primaryLocationId: wmsTables.skus.primaryLocationId })
+    .from(wmsTables.skus)
+    .where(eq(wmsTables.skus.id, skuId))
+    .for('no key update');
+
+  return sku;
+}
+
+async function warehousesOf(tx: DbTx, locationIds: readonly (string | null)[]): Promise<string[]> {
+  const ids = locationIds.filter((id) => id !== null);
+  if (ids.length === 0) return [];
+
+  const rows = await tx
+    .select({ id: wmsTables.locations.id, warehouseId: wmsTables.locations.warehouseId })
+    .from(wmsTables.locations)
+    .where(inArray(wmsTables.locations.id, ids));
+
+  return [...new Set(rows.map((row) => row.warehouseId))];
+}
+
+async function shelvesByWarehouse(
+  tx: DbTx,
+  skuId: string,
+  warehouseIds: readonly string[],
+): Promise<Map<string, ResolvedShelf | undefined>> {
+  const shelves = new Map<string, ResolvedShelf | undefined>();
+
+  for (const warehouseId of warehouseIds) {
+    shelves.set(warehouseId, (await resolveUsualShelves(tx, [skuId], warehouseId)).get(skuId));
+  }
+
+  return shelves;
 }
 
 /** 입고 창과 적치 화면이 함께 쓰는 정해진 선반 판정. */
@@ -147,6 +255,7 @@ export async function rememberInboundShelves(
   tx: DbTx,
   lines: readonly { skuId: string; locationId: string }[],
   warehouseId: string,
+  actorId: string | undefined,
 ): Promise<Set<string>> {
   const usual = await resolveUsualShelves(
     tx,
@@ -160,7 +269,7 @@ export async function rememberInboundShelves(
   for (const { skuId, locationId } of ordered) {
     const canRemember = usual.get(skuId.toLowerCase())?.canRemember === true;
 
-    if (canRemember && (await rememberUsualShelf(tx, skuId, locationId, warehouseId))) {
+    if (canRemember && (await rememberUsualShelf(tx, skuId, locationId, warehouseId, actorId))) {
       remembered.add(skuId);
     }
   }
@@ -173,8 +282,9 @@ export async function rememberInboundShelf(
   skuId: string,
   locationId: string,
   warehouseId: string,
+  actorId: string | undefined,
 ): Promise<boolean> {
-  const remembered = await rememberInboundShelves(tx, [{ skuId, locationId }], warehouseId);
+  const remembered = await rememberInboundShelves(tx, [{ skuId, locationId }], warehouseId, actorId);
 
   return remembered.size > 0;
 }

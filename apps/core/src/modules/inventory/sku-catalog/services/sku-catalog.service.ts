@@ -38,12 +38,12 @@ export class SkuCatalogService {
 
   // Manager
 
-  create(dto: CreateSkuDto, tx?: DbTx) {
-    return this.manager.create(dto, tx);
+  create(dto: CreateSkuDto, tx?: DbTx, actorId?: string) {
+    return this.manager.create(dto, tx, actorId);
   }
 
-  update(skuId: string, dto: UpdateSkuDto, tx?: DbTx) {
-    return this.manager.update(skuId, dto, tx);
+  update(skuId: string, dto: UpdateSkuDto, tx?: DbTx, actorId?: string) {
+    return this.manager.update(skuId, dto, tx, actorId);
   }
 
   delete(skuId: string, tx?: DbTx) {
