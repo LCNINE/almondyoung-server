@@ -118,7 +118,7 @@ export class InboundService {
         return received;
       },
       tx,
-      { rememberRejection: !!dto.repeatCheck },
+      dto.repeatCheck && { rememberRejection: true },
     );
   }
 
