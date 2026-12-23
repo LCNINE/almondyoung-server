@@ -67,3 +67,13 @@ export class SkuNameRepeatedError extends ConflictError {
     return 'SKU_NAME_REPEATED';
   }
 }
+
+export class SkuCreationBusyError extends ConflictError {
+  constructor() {
+    super('다른 재고를 만드는 중이라 이번에는 만들지 않았어요. 잠시 뒤 다시 눌러 주세요.');
+  }
+
+  getErrorCode(): string {
+    return 'SKU_CREATION_BUSY';
+  }
+}

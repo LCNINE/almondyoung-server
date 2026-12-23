@@ -42,6 +42,10 @@ export class SkuCatalogService {
     return this.manager.create(dto, tx, options);
   }
 
+  createBare(dto: CreateSkuDto, tx?: DbTx, options?: CreateSkuOptions) {
+    return this.manager.createBare(dto, tx, options);
+  }
+
   reserveNames(names: string[], tx: DbTx) {
     return this.manager.reserveNames(names, tx);
   }

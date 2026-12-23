@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { DbTx } from '../../inventory/schema/inventory.schema';
 import { SkuCatalogService } from '../../inventory/sku-catalog/services/sku-catalog.service';
-import { SkuCreationSource } from '../../inventory/sku-catalog/dto/create-sku.dto';
+import { CreateSkuDto, SkuCreationSource } from '../../inventory/sku-catalog/dto/create-sku.dto';
 import { MatchingLinkInputDto } from '../dto/matching-link-input.dto';
 import { SkuQuantityMapping } from '../strategies/matching-strategy.interface';
 
@@ -51,15 +51,22 @@ export class MatchingLinkResolver {
       // 구조분해로 source 를 분리해 버리고 skus 테이블에 대응 컬럼이 없어 실제로는
       // 저장되지 않는다. 감사(「매칭에서 만들어진 SKU」 카운트)가 필요해지면
       // 컬럼 추가가 선행돼야 하며, 그 전까지 이 값은 아무 효과도 없다.
-      const created = await this.skuCatalogService.create(
-        { ...link.newSku, source: SkuCreationSource.AUTO_MATCHING },
-        trx,
-        { nameReserved: true },
-      );
-      mappings.push({ skuId: created.id, quantity });
+      const created = await this.createStock(link.newSku, trx);
+
+      mappings.push({ skuId: created.skuId, quantity });
     }
 
     return mappings;
+  }
+
+  async createStock(newSku: CreateSkuDto, trx: DbTx): Promise<{ skuId: string; skuName: string; skuCode: string }> {
+    const created = await this.skuCatalogService.createBare(
+      { ...newSku, source: SkuCreationSource.AUTO_MATCHING },
+      trx,
+      { nameReserved: true },
+    );
+
+    return { skuId: created.id, skuName: created.name, skuCode: created.code };
   }
 
   private normalizeQuantity(value: number | undefined): number {

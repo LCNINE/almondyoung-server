@@ -5,8 +5,8 @@ import { DbService } from '@app/db';
 import { ConflictError } from '@app/shared';
 import { DbTx, wmsSchema, wmsTables } from '../../schema/inventory.schema';
 import { seedHolder } from '../../../fulfillment/services/__support__';
-import { SkuNameRepeatedError, SkuNameTakenError } from '../sku-catalog.errors';
-import { SkuCatalogManager } from './sku-catalog.manager';
+import { SkuCreationBusyError, SkuNameRepeatedError, SkuNameTakenError } from '../sku-catalog.errors';
+import { SKU_CREATE_LOCK_WAIT_MS, SkuCatalogManager } from './sku-catalog.manager';
 import { SkuCatalogReader } from './sku-catalog.reader';
 
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -173,6 +173,62 @@ describeIfDb('SkuCatalogManager × 같은 이름 거절 (DB integration)', () =>
         held.resolve();
         await Promise.all([winner, loser]);
       }
+    });
+  });
+
+  it('먼저 만드는 쪽이 오래 걸리면 기다리던 쪽은 아무것도 쓰지 않고 다시 할 수 있는 거절을 받는다', async () => {
+    await withCommittedHolder(async (holderId) => {
+      const names = [`동시 ${randomUUID()}`, `동시 ${randomUUID()}`];
+      const held = signal<void>();
+      const created = signal<string>();
+      const winner = outcomeOf(
+        dbService.db.transaction(async (tx) => {
+          const sku = await manager.create(newSku(names[0], holderId), tx);
+
+          created.resolve(sku.id);
+          await held.promise;
+        }),
+      );
+
+      try {
+        await Promise.race([created.promise, endedEarly(winner)]);
+
+        const startedAt = Date.now();
+        const loser = await outcomeOf(
+          dbService.db.transaction(async (tx) => {
+            await tx.execute(sql`SELECT set_config('lock_timeout', '30s', true)`);
+            await manager.create(newSku(names[1], holderId), tx);
+          }),
+        );
+
+        expect(loser).toBeInstanceOf(SkuCreationBusyError);
+        expect(Date.now() - startedAt).toBeLessThan(SKU_CREATE_LOCK_WAIT_MS + 3000);
+        held.resolve();
+        expect(await winner).toBeNull();
+        expect(
+          await dbService.db
+            .select({ name: wmsTables.skus.name })
+            .from(wmsTables.skus)
+            .where(inArray(wmsTables.skus.name, names)),
+        ).toEqual([{ name: names[0] }]);
+        await expect(
+          dbService.db.transaction((tx) => manager.create(newSku(names[1], holderId), tx)),
+        ).resolves.toMatchObject({ name: names[1] });
+      } finally {
+        held.resolve();
+        await winner;
+      }
+    });
+  });
+
+  it('잠금을 잡은 뒤에는 기다림 제한을 원래 값으로 돌린다', async () => {
+    await inRollback(async (tx, holderId) => {
+      await tx.execute(sql`SELECT set_config('lock_timeout', '30s', true)`);
+      await manager.create(newSku(`이름 ${randomUUID()}`, holderId), tx);
+
+      const [row] = await tx.execute<{ value: string }>(sql`SELECT current_setting('lock_timeout') AS value`);
+
+      expect(row?.value).toBe('30s');
     });
   });
 
