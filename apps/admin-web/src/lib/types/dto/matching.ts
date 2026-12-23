@@ -85,7 +85,7 @@ export interface ResolveMatchingDto {
   ignore?: boolean;
   resolveAsVoid?: boolean;
   strategy?: MatchingStrategy;
-  stockPolicy: StockPolicyDto;
+  stockPolicy?: StockPolicyDto;
   isGift: boolean;
 }
 
@@ -341,12 +341,21 @@ export interface VariantMatchingBatchItemDto {
   variantId: string;
   exists: boolean;
   matching: VariantMatchingDto | null;
+  hasPolicy?: boolean;
   stockPolicy: StockPolicyDto;
   projection: ProductSellableQuantityProjectionDto | null;
 }
 
+export interface CreatedStockDto {
+  variantId: string;
+  skuId: string;
+  skuName: string;
+  skuCode: string;
+}
+
 export interface VariantMatchingBatchResponseDto {
   data: VariantMatchingBatchItemDto[];
+  createdStocks?: CreatedStockDto[];
 }
 
 export type UpdateVariantStockPolicyDto = Partial<StockPolicyDto>;
@@ -380,8 +389,14 @@ export interface HeldStockChangeDto {
   expected: { links?: HeldStockLinkDto[]; policy?: Partial<StockPolicyDto> };
 }
 
+export interface NewStockItemDto {
+  variantId: string;
+  newSku: CreateSkuInputDto;
+}
+
 export interface BulkUpsertMatchingDto {
   items: BulkUpsertMatchingItemDto[];
+  newStocks?: NewStockItemDto[];
 }
 
 /** GET /matchings/masters/batch-stats 응답 단건 */
