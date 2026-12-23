@@ -36,6 +36,8 @@ const waiting = (lineId: string, skuId: string) => ({
   skuName: skuId,
   skuCode: skuId,
   pendingQty: 1,
+  originLocationId: 'zone',
+  originLocationCode: 'INBOUND',
   receivedAt: '2026-12-22T00:00:00.000Z',
 });
 
@@ -99,6 +101,11 @@ describe('첫 메뉴', () => {
       waiting('l-1', 'a'),
       waiting('l-2', 'a'),
       waiting('l-3', 'b'),
+      {
+        ...waiting('l-4', 'b'),
+        canPutaway: false,
+        putawayBlockReason: 'CANCELED',
+      },
     ]);
     const item = await screen.findByRole('button', { name: /적치/ });
 

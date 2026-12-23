@@ -1478,18 +1478,26 @@ describe('바코드 인쇄대기 창', () => {
 
   it('알림의 단추는 입고한 창고의 적치를 위에 열고, 돌아오면 인쇄대기 창이 그대로 있다', async () => {
     const { box, calls } = await twoWaiting();
+    await chooseWarehouse(box, '둘째 창고');
+    await waitFor(() => expect(receiveButton(box)).toBeEnabled());
     fireEvent.click(receiveButton(box));
-    fireEvent.click(
-      await within(box).findByRole('button', { name: '지금 선반에 넣기' })
-    );
+    const action = await within(box).findByRole('button', {
+      name: '지금 선반에 넣기',
+    });
+    await settle();
+    const before = calls.length;
+    fireEvent.click(action);
 
     const put = await screen.findByRole('dialog', { name: '적치' });
     expect(box.closest('[inert]')).not.toBeNull();
-    expect(
-      calls.some((c) =>
-        c.path.startsWith('/inbound/putaway/pending?warehouseId=w-1')
-      )
-    ).toBe(true);
+    const opened = () =>
+      calls
+        .slice(before)
+        .filter((c) => c.path.startsWith('/inbound/putaway/pending'));
+    await waitFor(() => expect(opened().length).toBeGreaterThan(0));
+    expect(opened().every((c) => /[?&]warehouseId=w-2(&|$)/.test(c.path))).toBe(
+      true
+    );
 
     fireEvent.click(
       within(put).getByRole('button', { name: /인쇄대기 목록으로/ })

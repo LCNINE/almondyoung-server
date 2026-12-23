@@ -1,13 +1,18 @@
 import {
   act,
+  cleanup,
   fireEvent,
   screen,
   waitFor,
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, NetworkError } from '../core/data/httpClient';
+import {
+  useWorkRuntime,
+  type WorkRuntime,
+} from '../core/operations/OperationContext';
 import { createOperationStore } from '../core/operations/operationStore';
 import type { PutawayPendingItem } from '../domains/inbound/types';
 import {
@@ -133,11 +138,34 @@ const row = (name: RegExp) =>
     { name }
   );
 
+/** 화이트 8개를 Z-02-09 에 넣는 본문 */
+const wholeBody = (call: Call) => ({
+  lines: [
+    { lineId: 'l-1', quantity: 5 },
+    { lineId: 'l-2', quantity: 3 },
+  ],
+  toLocationId: 'loc-Z-02-09',
+  rememberAsUsual: true,
+  idempotencyKey: call.idempotencyKey,
+});
+
 /** 칸에 찍은 것처럼 글자를 넣고 Enter 를 누른다 */
 const shoot = (input: HTMLElement, code: string) => {
   fireEvent.change(input, { target: { value: code } });
   fireEvent.keyDown(input, { key: 'Enter' });
 };
+
+function gate() {
+  let open = () => {};
+  const wait = new Promise<void>((done) => {
+    open = done;
+  });
+
+  return { wait, open: () => open() };
+}
+
+const settle = () =>
+  act(() => new Promise<void>((done) => setTimeout(done, 30)));
 
 describe('적치할 줄', () => {
   it('바코드로 30번 찍은 상품은 한 줄 30개다', () => {
@@ -281,6 +309,34 @@ describe('적치 화면', () => {
     expect(row(/블랙/)).toHaveAttribute('aria-pressed', 'true');
   });
 
+  it('넣을 수 있는 입고와 막힌 입고가 섞인 상품은 한 줄이고, 막힌 수량과 까닭을 보이고 넣을 수 있는 것만 보낸다', async () => {
+    const { calls } = renderStock(
+      server([
+        item(),
+        item({
+          lineId: 'l-bad',
+          pendingQty: 2,
+          canPutaway: false,
+          putawayBlockReason: 'ORIGIN_STOCK_INCONSISTENT',
+        }),
+      ]).reply,
+      { at: AT }
+    );
+    const input = await field();
+
+    expect(screen.getByText('선반에 안 넣은 물건 1건')).toBeInTheDocument();
+    expect(row(/화이트/)).toHaveTextContent(
+      '2개는 넣을 수 없어요. 입고 기록과 재고가 맞지 않아요'
+    );
+    expect(row(/화이트/)).toHaveTextContent('5개없음');
+
+    shoot(input, 'Z-02-09');
+    await waitFor(() => expect(sent(calls)).toHaveLength(1));
+    expect(sent(calls)[0].body).toMatchObject({
+      lines: [{ lineId: 'l-1', quantity: 5 }],
+    });
+  });
+
   it('목록이 잘리면 다음 쪽까지 읽어 합친다', async () => {
     const [a, b, c] = start();
     renderStock(
@@ -298,22 +354,110 @@ describe('적치 화면', () => {
     expect(row(/화이트/)).toHaveTextContent('8개');
   });
 
-  it('입고가 200줄을 넘는 상품은 200줄씩 나눠 넣는다', async () => {
-    const many = Array.from({ length: 201 }, (_, i) =>
-      item({ lineId: `l-${i}`, pendingQty: 1 })
+  const many = () => [
+    ...Array.from({ length: 401 }, (_, i) =>
+      item({ lineId: `m-${i}`, pendingQty: 1 })
+    ),
+    start()[2],
+  ];
+  const sizes = (calls: Call[]) =>
+    sent(calls).map((c) => (c.body as { lines: unknown[] }).lines.length);
+
+  it('입고가 200줄을 넘어도 선반을 한 번만 찍으면 묶음마다 다른 키로 끝까지 넣고 전체 수량을 알린다', async () => {
+    const last = gate();
+    let batches = 0;
+    const { calls } = renderStock(
+      server(many(), async (call) => {
+        if (call.path === BATCH && ++batches === 3) await last.wait;
+
+        return undefined;
+      }).reply,
+      { at: AT }
     );
-    const { calls } = renderStock(server(many).reply, { at: AT });
 
     shoot(await field(), 'Z-02-09');
-    await waitFor(() => expect(sent(calls)).toHaveLength(1));
-    await waitFor(() => expect(row(/화이트/)).toHaveTextContent('1개'));
-    await waitFor(async () => expect(await field()).toBeEnabled());
-    shoot(await field(), 'Z-02-09');
-    await waitFor(() => expect(sent(calls)).toHaveLength(2));
+    await waitFor(() => expect(sizes(calls)).toEqual([200, 200, 1]));
+    expect(screen.queryByText(/→ Z-02-09/)).toBeNull();
 
+    last.open();
     expect(
-      sent(calls).map((c) => (c.body as { lines: unknown[] }).lines.length)
-    ).toEqual([200, 1]);
+      await screen.findByText(
+        '펜슬 화이트 401개 → Z-02-09 · 이 상품의 선반으로 기억해요'
+      )
+    ).toBeInTheDocument();
+    expect(new Set(sent(calls).map((c) => c.idempotencyKey)).size).toBe(3);
+    expect(
+      new Set(
+        sent(calls).map(
+          (c) => (c.body as { toLocationId: string }).toLocationId
+        )
+      )
+    ).toEqual(new Set(['loc-Z-02-09']));
+    expect(row(/블랙/)).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it.each([
+    ['작업을 저장하지 않는 앱', false],
+    ['작업을 저장하는 앱', true],
+  ])(
+    '%s: 가운데 묶음의 결과를 모르면 멈추고, 다시 확인하면 같은 묶음부터 나머지를 잇는다',
+    async (_, isStored) => {
+      let down = true;
+      let batches = 0;
+      const { calls } = renderStock(
+        server(many(), (call) => {
+          if (call.path !== BATCH) return undefined;
+
+          batches += 1;
+          if (batches > 1 && down) throw new NetworkError('끊김');
+
+          return undefined;
+        }).reply,
+        {
+          at: AT,
+          store: isStored
+            ? createOperationStore(crypto.randomUUID())
+            : undefined,
+        }
+      );
+
+      shoot(await field(), 'Z-02-09');
+      const again = await screen.findByRole('button', { name: '다시 확인' });
+      await settle();
+      const stuck = sent(calls).at(-1);
+      const before = sent(calls).length;
+      expect(new Set(sent(calls).map((c) => c.idempotencyKey)).size).toBe(2);
+      expect(screen.queryByText(/→ Z-02-09/)).toBeNull();
+
+      down = false;
+      fireEvent.click(again);
+      await screen.findByText(/펜슬 화이트 401개 → Z-02-09/);
+
+      const after = sent(calls).slice(before);
+      expect(after).toHaveLength(2);
+      expect(JSON.stringify(after[0].body)).toBe(JSON.stringify(stuck?.body));
+      expect(after[0].idempotencyKey).toBe(stuck?.idempotencyKey);
+      expect((after[1].body as { lines: unknown[] }).lines).toHaveLength(1);
+    }
+  );
+
+  it('가운데 묶음이 거절되면 멈추고 남은 수량을 보인다', async () => {
+    let batches = 0;
+    const { calls } = renderStock(
+      server(many(), (call) => {
+        if (call.path !== BATCH || ++batches !== 2) return undefined;
+
+        throw new ApiError('막혔어요', 400, 'BAD_REQUEST');
+      }).reply,
+      { at: AT }
+    );
+
+    shoot(await field(), 'Z-02-09');
+    expect(await screen.findByText('막혔어요')).toBeInTheDocument();
+    await waitFor(() => expect(row(/화이트/)).toHaveTextContent('201개'));
+    expect(row(/화이트/)).toHaveAttribute('aria-pressed', 'true');
+    expect(sent(calls)).toHaveLength(2);
+    expect(screen.queryByText(/→ Z-02-09/)).toBeNull();
   });
 
   it('결과를 모르면 줄과 선반이 남고 같은 키와 내용으로 다시 보낸다', async () => {
@@ -337,7 +481,10 @@ describe('적치 화면', () => {
     fireEvent.click(again);
     await screen.findByText(/펜슬 화이트 8개 → Z-02-09/);
     expect(sent(calls)).toHaveLength(2);
-    expect(sent(calls)[1].body).toEqual(sent(calls)[0].body);
+    expect(sent(calls)[0].body).toEqual(wholeBody(sent(calls)[0]));
+    expect(JSON.stringify(sent(calls)[1].body)).toBe(
+      JSON.stringify(sent(calls)[0].body)
+    );
     expect(sent(calls)[1].idempotencyKey).toBe(sent(calls)[0].idempotencyKey);
   });
 
@@ -358,7 +505,15 @@ describe('적치 화면', () => {
     down = false;
     fireEvent.click(again);
     await screen.findByText(/펜슬 화이트 8개 → Z-02-09/);
+    expect(sent(calls).length).toBeGreaterThan(1);
+    expect(sent(calls)[0].body).toEqual({
+      ...wholeBody(sent(calls)[0]),
+      contractVersion: 2,
+    });
     expect(new Set(sent(calls).map((c) => c.idempotencyKey)).size).toBe(1);
+    expect(new Set(sent(calls).map((c) => JSON.stringify(c.body))).size).toBe(
+      1
+    );
   });
 
   it('거절되면 까닭을 보이고 줄과 선반이 남아 새 키로 다시 넣을 수 있다', async () => {
@@ -403,9 +558,170 @@ describe('적치 화면', () => {
   });
 });
 
+describe('같은 선반을 두 번 읽었을 때', () => {
+  const NOTICE =
+    '방금 넣은 선반이에요. 이 상품도 Z-02-09에 넣으려면 한 번 더 찍어 주세요';
+  const BASE = new Date('2026-12-23T03:00:00Z').getTime();
+  const passTo = (ms: number) => vi.setSystemTime(BASE + ms);
+
+  afterEach(() => void vi.useRealTimers());
+
+  const putFirst = async (over?: Reply) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    passTo(0);
+    const view = renderStock(server(start(), over).reply, { at: AT });
+    shoot(await field(), 'Z-02-09');
+    await waitFor(() =>
+      expect(row(/블랙/)).toHaveAttribute('aria-pressed', 'true')
+    );
+    await waitFor(async () => expect(await field()).toBeEnabled());
+
+    return view;
+  };
+
+  it('넘어간 뒤 3초 안에 같은 선반이 들어오면 넣지 않고 칸을 비우고 묻고, 700ms 뒤 다시 찍으면 넣는다', async () => {
+    const { calls } = await putFirst();
+
+    passTo(300);
+    shoot(await field(), 'Z-02-09');
+    expect(await screen.findByText(NOTICE)).toBeInTheDocument();
+    expect(await field()).toHaveValue('');
+
+    passTo(900);
+    shoot(await field(), 'Z-02-09');
+    await waitFor(async () => expect(await field()).toHaveValue(''));
+    await settle();
+    expect(sent(calls)).toHaveLength(1);
+
+    passTo(1100);
+    shoot(await field(), 'Z-02-09');
+    await waitFor(() => expect(sent(calls)).toHaveLength(2));
+  });
+
+  it('찾는 데 오래 걸려도 찍은 때로 센다', async () => {
+    const slow = gate();
+    let isSlow = false;
+    const { calls } = await putFirst(async (call) => {
+      if (isSlow && call.path.startsWith('/locations/')) await slow.wait;
+
+      return undefined;
+    });
+
+    isSlow = true;
+    passTo(500);
+    shoot(await field(), 'z0209');
+    passTo(9000);
+    slow.open();
+
+    expect(await screen.findByText(NOTICE)).toBeInTheDocument();
+    expect(sent(calls)).toHaveLength(1);
+  });
+
+  it('다른 선반이거나 3초가 지났으면 바로 넣는다', async () => {
+    const other = await putFirst();
+    shoot(await field(), 'A-01-03');
+    await waitFor(() => expect(sent(other.calls)).toHaveLength(2));
+
+    cleanup();
+    const late = await putFirst();
+    passTo(3000);
+    shoot(await field(), 'Z-02-09');
+    await waitFor(() => expect(sent(late.calls)).toHaveLength(2));
+  });
+
+  it('사람이 줄을 직접 고르면 묻지 않는다', async () => {
+    const { calls } = await putFirst();
+
+    fireEvent.click(row(/블랙/));
+    shoot(await field(), 'Z-02-09');
+    await waitFor(() => expect(sent(calls)).toHaveLength(2));
+  });
+
+  it('보내는 중에 들어온 두 번째 읽기는 넘어간 칸에 남지 않고 저장되지도 않는다', async () => {
+    const user = userEvent.setup();
+    const slow = gate();
+    const { calls } = renderStock(
+      server(start(), async (call) => {
+        if (call.path === BATCH) await slow.wait;
+
+        return undefined;
+      }).reply,
+      { at: AT }
+    );
+    const input = await field();
+    shoot(input, 'Z-02-09');
+    await waitFor(() => expect(sent(calls)).toHaveLength(1));
+    await waitFor(() => expect(input).toBeDisabled());
+
+    await user.keyboard('Z-02-09{Enter}');
+    slow.open();
+
+    await waitFor(() =>
+      expect(row(/블랙/)).toHaveAttribute('aria-pressed', 'true')
+    );
+    await waitFor(async () => expect(await field()).toBeEnabled());
+    await settle();
+    expect(await field()).toHaveValue('');
+    expect(sent(calls)).toHaveLength(1);
+  });
+});
+
+describe('앱을 다시 켠 뒤 남은 적치', () => {
+  it.each(['queued', 'sending'] as const)(
+    '첫 시도가 %s 로 남아도 다시 확인으로 같은 내용을 보내 푼다',
+    async (status) => {
+      const store = createOperationStore(crypto.randomUUID());
+      const bodyJson = JSON.stringify({
+        ...wholeBody({ path: BATCH, idempotencyKey: 'old' }),
+        contractVersion: 2,
+      });
+      await store.begin({
+        id: 'old',
+        scope: 'worker',
+        resource: BATCH,
+        method: 'POST',
+        path: BATCH,
+        bodyJson,
+        createdAt: Date.now(),
+        summary: '펜슬 화이트 ×8',
+      });
+      if (status === 'sending') await store.finish('old', 'sending');
+
+      let runtime: WorkRuntime | null = null;
+      const Take = () => {
+        runtime = useWorkRuntime();
+
+        return null;
+      };
+      const { calls } = renderStock(server().reply, {
+        at: AT,
+        store,
+        beside: <Take />,
+      });
+      await field();
+      // 앱은 켜질 때 저장된 작업을 읽는다. sending 은 다른 창이 맡고 있을 수 있어 그대로 남기도 한다.
+      await act(async () => {
+        await runtime?.runner.recheck([]);
+      });
+
+      expect((await store.get('old'))?.status).toBe(status);
+      fireEvent.click(await screen.findByRole('button', { name: '다시 확인' }));
+      await waitFor(() => expect(sent(calls)).toHaveLength(1));
+      expect(JSON.stringify(sent(calls)[0].body)).toBe(bodyJson);
+      await waitFor(() =>
+        expect(screen.queryByRole('button', { name: '다시 확인' })).toBeNull()
+      );
+      await waitFor(() => expect(row(/블랙/)).toBeEnabled());
+    }
+  );
+});
+
 describe('상품 입고 창에서 여는 적치', () => {
-  const openReceive = async (reply: Reply) => {
-    const view = renderStock(reply);
+  const openReceive = async (
+    reply: Reply,
+    opts?: Parameters<typeof renderStock>[1]
+  ) => {
+    const view = renderStock(reply, opts);
     await screen.findByText('화이트');
     fireEvent.click(
       within(screen.getByRole('region', { name: '재고 목록' })).getByRole(
@@ -471,5 +787,111 @@ describe('상품 입고 창에서 여는 적치', () => {
     act(() => void fireEvent.keyDown(window, { key: 'Escape' }));
     expect(screen.queryByRole('dialog', { name: '적치' })).toBeNull();
     expect(within(box).getByLabelText('화이트 입고수량')).toHaveValue('7');
+  });
+
+  it('적치 창이 떠 있으면 위 메뉴와 창고 고르기를 포함한 뒤쪽 전체가 막힌다', async () => {
+    const { box } = await openReceive(server().reply);
+    const menu = screen.getByRole('navigation', { name: '재고관리 메뉴' });
+    const picker = screen.getByLabelText('창고 바꾸기');
+
+    fireEvent.click(
+      await within(box).findByRole('button', { name: '적치 2건' })
+    );
+    const put = await screen.findByRole('dialog', { name: '적치' });
+    expect(menu.closest('[inert]')).not.toBeNull();
+    expect(picker.closest('[inert]')).not.toBeNull();
+    expect(put.closest('[inert]')).toBeNull();
+
+    fireEvent.click(within(put).getByRole('button', { name: /상품 입고로/ }));
+    expect(menu.closest('[inert]')).toBeNull();
+    expect(picker.closest('[inert]')).toBeNull();
+  });
+
+  it('결과를 모르는 적치가 있어도 전체 안내가 열린 창의 입력을 버리는 이동 단추를 내지 않고, 그 상품은 결과를 알 때까지 입고하지 않는다', async () => {
+    let down = true;
+    const { calls, box } = await openReceive(
+      server(start(), (call) => {
+        if (call.path === BATCH && down) throw new NetworkError('끊김');
+
+        return undefined;
+      }).reply,
+      { store: createOperationStore(crypto.randomUUID()), boundary: true }
+    );
+    const qty = within(box).getByLabelText('화이트 입고수량');
+    fireEvent.change(qty, { target: { value: '7' } });
+    fireEvent.click(
+      await within(box).findByRole('button', { name: '적치 2건' })
+    );
+    const put = await screen.findByRole('dialog', { name: '적치' });
+    shoot(await field(), 'Z-02-09');
+    await within(put).findByRole('button', { name: '다시 확인' });
+    await screen.findByText(/처리 여부를 확인하고 있어요/);
+    expect(screen.queryByRole('button', { name: /화면으로 가기/ })).toBeNull();
+
+    fireEvent.click(within(put).getByRole('button', { name: /상품 입고로/ }));
+    expect(screen.queryByRole('dialog', { name: '적치' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /화면으로 가기/ })).toBeNull();
+    expect(qty).toHaveValue('7');
+
+    fireEvent.click(within(box).getByRole('button', { name: '입고하기' }));
+    expect(
+      await within(box).findByText(/결과를 아직 몰라 입고하지 않았어요/)
+    ).toBeInTheDocument();
+    expect(calls.filter((c) => c.path === '/inbound/simple')).toEqual([]);
+
+    down = false;
+    fireEvent.click(screen.getByRole('button', { name: '처리 내역 확인' }));
+    await waitFor(() =>
+      expect(screen.queryByText(/처리 여부를 확인하고 있어요/)).toBeNull()
+    );
+    fireEvent.click(within(box).getByRole('button', { name: '입고하기' }));
+    await waitFor(() =>
+      expect(calls.filter((c) => c.path === '/inbound/simple')).toHaveLength(1)
+    );
+  });
+
+  it('열린 창이 없으면 전체 안내에서 적치 화면으로 갈 수 있다', async () => {
+    const store = createOperationStore(crypto.randomUUID());
+    await store.begin({
+      id: 'old',
+      scope: 'worker',
+      resource: BATCH,
+      method: 'POST',
+      path: BATCH,
+      bodyJson: '{}',
+      createdAt: Date.now(),
+    });
+    await store.finish('old', 'uncertain');
+    const { router } = renderStock(server().reply, { store, boundary: true });
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: '작업 화면으로 가기' })
+    );
+    await waitFor(() => expect(router.state.location.pathname).toBe(AT));
+  });
+
+  it('적치가 거절되면 그 상품을 다시 입고할 수 있다', async () => {
+    const { calls, box } = await openReceive(
+      server(start(), (call) => {
+        if (call.path !== BATCH) return undefined;
+
+        throw new ApiError('막혔어요', 400, 'BAD_REQUEST');
+      }).reply
+    );
+    fireEvent.click(
+      await within(box).findByRole('button', { name: '적치 2건' })
+    );
+    const put = await screen.findByRole('dialog', { name: '적치' });
+    shoot(await field(), 'Z-02-09');
+    await within(put).findByText('막혔어요');
+    fireEvent.click(within(put).getByRole('button', { name: /상품 입고로/ }));
+
+    fireEvent.change(within(box).getByLabelText('화이트 입고수량'), {
+      target: { value: '1' },
+    });
+    fireEvent.click(within(box).getByRole('button', { name: '입고하기' }));
+    await waitFor(() =>
+      expect(calls.filter((c) => c.path === '/inbound/simple')).toHaveLength(1)
+    );
   });
 });

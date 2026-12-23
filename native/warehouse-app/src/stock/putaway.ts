@@ -20,15 +20,16 @@ const SOURCE: Record<ReceiptSource, string> = {
 const DAY_MS = 86_400_000;
 
 export interface PutawayRow {
-  key: string;
   skuId: string;
   name: string;
   source: string;
+  /** 넣을 수 있는 수량. 전부 막혔으면 막힌 수량 */
   quantity: number;
   usualCode: string | null;
   canRemember: boolean;
-  /** 넣을 수 없는 까닭. null 이면 넣을 수 있다 */
-  blocked: string | null;
+  /** 넣을 수 없는 입고의 까닭과 수량 */
+  blocked: Array<{ reason: string; quantity: number }>;
+  /** 넣을 수 있는 입고. 비면 고를 수 없는 상품이다 */
   lines: Array<{ lineId: string; quantity: number }>;
 }
 
@@ -69,7 +70,10 @@ function blockedText({ putawayBlockReason }: PutawayPendingItem) {
   }
 }
 
-/** 같은 상품은 한 줄로 합친다. 넣을 수 없는 입고는 그 상품의 다른 줄로 나눈다. */
+const total = (all: Array<{ quantity: number }>) =>
+  all.reduce((t, { quantity }) => t + quantity, 0);
+
+/** 같은 상품은 한 줄로 합친다. 넣을 수 없는 입고는 그 줄 안에 까닭마다 모은다. */
 export function putawayRows(
   items: PutawayPendingItem[],
   now = new Date()
@@ -77,27 +81,46 @@ export function putawayRows(
   const groups = new Map<string, PutawayPendingItem[]>();
 
   for (const item of items) {
-    const key = isActionablePutaway(item)
-      ? item.skuId
-      : `${item.skuId}:${blockedText(item)}`;
-    groups.set(key, [...(groups.get(key) ?? []), item]);
+    const group = groups.get(item.skuId);
+
+    if (group) group.push(item);
+    else groups.set(item.skuId, [item]);
   }
 
-  return [...groups].map(([key, group]) => {
+  return [...groups].map(([skuId, group]) => {
     const latest = group.reduce((a, b) =>
       Date.parse(b.receivedAt) >= Date.parse(a.receivedAt) ? b : a
     );
+    const lines: PutawayRow['lines'] = [];
+    const reasons = new Map<string, number>();
+
+    for (const item of group) {
+      if (isActionablePutaway(item)) {
+        lines.push({ lineId: item.lineId, quantity: item.pendingQty });
+        continue;
+      }
+
+      const reason = blockedText(item);
+      reasons.set(
+        reason,
+        (reasons.get(reason) ?? 0) + Math.max(0, item.pendingQty)
+      );
+    }
+
+    const blocked = [...reasons].map(([reason, quantity]) => ({
+      reason,
+      quantity,
+    }));
 
     return {
-      key,
-      skuId: latest.skuId,
+      skuId,
       name: nameOf(latest),
       source: sourceText(latest, now),
-      quantity: group.reduce((t, i) => t + Math.max(0, i.pendingQty), 0),
+      quantity: total(lines.length ? lines : blocked),
       usualCode: latest.usualLocationCode ?? null,
       canRemember: latest.canRememberUsual === true,
-      blocked: key === latest.skuId ? null : blockedText(latest),
-      lines: group.map((i) => ({ lineId: i.lineId, quantity: i.pendingQty })),
+      blocked,
+      lines,
     };
   });
 }

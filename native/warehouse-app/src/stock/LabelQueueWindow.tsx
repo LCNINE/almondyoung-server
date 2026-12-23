@@ -150,7 +150,6 @@ export function LabelQueueWindow({
   warehouseId,
   prefs = localStoragePrefs,
   print,
-  covered = false,
   onReceipt,
   onPutaway,
   onClose,
@@ -158,8 +157,6 @@ export function LabelQueueWindow({
   warehouseId: string | null;
   prefs?: DevicePrefs;
   print?: PrintRaw;
-  /** 적치 창이 위에 떠 있다 */
-  covered?: boolean;
   onReceipt?(receipt: QueueReceipt): void;
   onPutaway(warehouseId: string, skuId?: string): void;
   onClose(): void;
@@ -895,7 +892,7 @@ export function LabelQueueWindow({
             onOpen={() => openPutaway(target)}
           />
         }
-        covered={asking !== null || covered}
+        covered={asking !== null}
         onClose={close}
         error={error}
         footer={

@@ -36,23 +36,59 @@ const count = (n: number) => n.toLocaleString('ko-KR');
 const NOTHING_PLACED: Placed = { text: '', shelf: null };
 const STILL_SENDING = '선반에 넣는 중이에요. 끝나면 닫아 주세요';
 
-/** 보낸 적치 한 번. 결과를 모르면 이 본문과 키 그대로 다시 보낸다 */
-interface Sent {
+/** 방금 넣은 선반을 스캐너가 또 읽은 것으로 보는 시간 */
+const REPEAT_MS = 3000;
+/** 안내 뒤 이만큼 지나야 일부러 다시 찍은 것으로 본다 */
+const CONFIRM_MS = 700;
+
+interface Part {
   key: string;
-  row: PutawayRow;
-  shelf: Shelf;
-  quantity: number;
-  body: {
-    lines: PutawayRow['lines'];
-    toLocationId: string;
-    rememberAsUsual?: true;
-  };
+  lines: PutawayRow['lines'];
 }
 
-const summaryOf = ({ row, quantity }: Sent) =>
-  workSummary([{ name: row.name, quantity }]);
+/** 선반 한 번에 보낸 적치. 결과를 모르면 멈춘 묶음(at)을 같은 본문과 키로 다시 보내고 나머지를 잇는다 */
+interface Sent {
+  row: PutawayRow;
+  shelf: Shelf;
+  parts: Part[];
+  at: number;
+  isRemembered: boolean;
+}
 
-const isOpen = (row: PutawayRow) => row.blocked === null;
+/** 저절로 다음 상품으로 넘어가기 직전에 넣은 선반 */
+interface JustPut {
+  shelfId: string;
+  at: number;
+  askedAt?: number;
+}
+
+function partsOf(lines: PutawayRow['lines']): Part[] {
+  const parts: Part[] = [];
+
+  for (let i = 0; i < lines.length; i += PUTAWAY_MAX_LINES)
+    parts.push({
+      key: crypto.randomUUID(),
+      lines: lines.slice(i, i + PUTAWAY_MAX_LINES),
+    });
+
+  return parts;
+}
+
+const summaryOf = ({ row, parts, at }: Sent) =>
+  workSummary([
+    {
+      name: row.name,
+      quantity: parts[at].lines.reduce((t, l) => t + l.quantity, 0),
+    },
+  ]);
+
+const isOpen = (row: PutawayRow) => row.lines.length > 0;
+
+function blockedNote({ reason, quantity }: PutawayRow['blocked'][number]) {
+  return quantity > 0
+    ? `${count(quantity)}개는 넣을 수 없어요. ${reason}`
+    : reason;
+}
 
 function hintOf(row: PutawayRow, shelf: Shelf | null) {
   if (shelf) return `Enter 를 누르면 ${shelf.code} 에 넣어요`;
@@ -81,6 +117,8 @@ export function PutawayView({
   const [done, setDone] = useState<ReadonlyMap<string, number>>(new Map());
   const list = usePutawayRows(warehouseId, done);
   const { rows } = list;
+  const latestRows = useRef(rows);
+  latestRows.current = rows;
   const batch = usePutawayBatch();
   const runtime = useWorkRuntime();
   const runner = runtime?.runner;
@@ -93,6 +131,9 @@ export function PutawayView({
   const [unsettled, setUnsettled] = useState<Sent | null>(null);
   const [before] = useState(() => document.activeElement);
   const running = useRef(false);
+  const mine = useRef(new Set<string>());
+  const justPut = useRef<JustPut | null>(null);
+  const enteredAt = useRef(0);
   const closed = useRef(false);
   const field = useRef<HTMLDivElement>(null);
   const { toast, show } = useSaveToast();
@@ -101,14 +142,16 @@ export function PutawayView({
     (onChange: () => void) => runner?.subscribe(onChange) ?? (() => {}),
     [runner]
   );
-  /** 앞서 열었던 화면이 남긴 것도 본다 */
+  /** 앞서 열었던 화면이 남긴 것도 본다. 그것은 첫 시도에서 멈춰 있어도 이 화면이 풀어야 한다 */
   const waiting = useSyncExternalStore(subscribe, () =>
     runner
       ?.getSnapshot()
       .find(
         (op) =>
           op.path === PUTAWAY_BATCH_PATH &&
-          (op.status === 'uncertain' || op.attempts > 1)
+          (op.status === 'uncertain' ||
+            op.attempts > 1 ||
+            !mine.current.has(op.id))
       )
   );
   const unknown = waiting
@@ -128,22 +171,19 @@ export function PutawayView({
   }, [before]);
 
   // 목록이 다시 읽혀 순서가 바뀌어도 찍으려던 상품이 바뀌지 않게 고른 상품을 붙잡아 둔다.
-  const first = rows?.find(isOpen)?.key;
+  const first = rows?.find(isOpen)?.skuId;
 
   useEffect(() => {
     if (chosen === null && first) setChosen(first);
   }, [chosen, first]);
 
-  const current = rows?.find((r) => r.key === chosen && isOpen(r));
+  const current = rows?.find((r) => r.skuId === chosen && isOpen(r));
   const usualStock = useSkuWarehouseStock(
     current?.skuId ?? '',
     current ? warehouseId : null
   );
-  const lines = current?.lines.slice(0, PUTAWAY_MAX_LINES) ?? [];
-  const quantity = lines.reduce((t, l) => t + l.quantity, 0);
-
-  const choose = (key: string | null) => {
-    setChosen(key);
+  const choose = (next: string | null) => {
+    setChosen(next);
     setPlaced(NOTHING_PLACED);
     setIsWrong(false);
   };
@@ -151,60 +191,88 @@ export function PutawayView({
   const pickRow = (row: PutawayRow) => {
     if (running.current || locked) return;
 
+    justPut.current = null;
     setError('');
-    if (row.key !== chosen) choose(row.key);
+
+    if (row.skuId !== chosen) choose(row.skuId);
     else field.current?.querySelector('input')?.focus();
   };
 
-  const send = async (sent: Sent) => {
+  const sendPart = async (sent: Sent) => {
+    const { key, lines } = sent.parts[sent.at];
+    const tell = (state: QueueReceipt['state']) =>
+      warehouseId &&
+      onReceipt?.({ key, state, warehouseId, skuIds: [sent.row.skuId] });
+
+    mine.current.add(key);
+    setUnsettled(sent);
+    tell('sent');
+
+    try {
+      const res = await batch.mutateAsync({
+        lines,
+        toLocationId: sent.shelf.id,
+        ...(sent.row.canRemember && { rememberAsUsual: true }),
+        idempotencyKey: key,
+        summary: summaryOf(sent),
+      });
+      tell('received');
+
+      return res;
+    } catch (err) {
+      // 작업을 기록하는 앱은 결과를 모르면 끝내지 않고 기다린다. 실패로 끝났으면 보내지 못했거나 거절된 것이다.
+      if (runner || (err instanceof ApiError && err.outcome === 'rejected')) {
+        setUnsettled(null);
+        tell('rejected');
+      }
+
+      throw err;
+    }
+  };
+
+  const goNext = (sent: Sent, isRemembered: boolean) => {
+    const all = latestRows.current ?? [];
+    const at = all.findIndex((r) => r.skuId === sent.row.skuId);
+    const others = [...all.slice(at + 1), ...all.slice(0, Math.max(at, 0))];
+
+    justPut.current = { shelfId: sent.shelf.id, at: Date.now() };
+    choose(others.find(isOpen)?.skuId ?? null);
+    show({
+      kind: 'ok',
+      detail: `${sent.row.name} ${count(sent.row.quantity)}개 → ${sent.shelf.code}${isRemembered ? ' · 이 상품의 선반으로 기억해요' : ''}`,
+    });
+  };
+
+  const send = async (first: Sent) => {
     if (running.current) return;
 
     running.current = true;
     setSending(true);
-    setUnsettled(sent);
     setError('');
 
     try {
-      const res = await batch.mutateAsync({
-        ...sent.body,
-        idempotencyKey: sent.key,
-        summary: summaryOf(sent),
-      });
-      setUnsettled(null);
-      if (warehouseId)
-        onReceipt?.({
-          key: sent.key,
-          state: 'received',
-          warehouseId,
-          skuIds: [sent.row.skuId],
+      let { isRemembered } = first;
+
+      for (let at = first.at; at < first.parts.length; at += 1) {
+        const res = await sendPart({ ...first, at, isRemembered });
+
+        // 닫힌 화면은 나머지를 몰래 넣지 않는다. 다시 열면 남은 줄로 보인다.
+        if (closed.current) return;
+
+        isRemembered ||= res.usualShelfSet;
+        setDone((now) => {
+          const next = new Map(now);
+
+          for (const { lineId } of first.parts[at].lines)
+            next.set(lineId, res.receivedAt);
+
+          return next;
         });
+      }
 
-      if (closed.current) return;
-
-      setDone((now) => {
-        const next = new Map(now);
-        for (const { lineId } of sent.body.lines)
-          next.set(lineId, res.receivedAt);
-
-        return next;
-      });
-
-      const at = rows?.findIndex((r) => r.key === sent.row.key) ?? -1;
-      const others = [
-        ...(rows?.slice(at + 1) ?? []),
-        ...(rows?.slice(0, Math.max(at, 0)) ?? []),
-      ];
-      const hasRest = sent.row.lines.length > sent.body.lines.length;
-      choose(hasRest ? sent.row.key : (others.find(isOpen)?.key ?? null));
-      show({
-        kind: 'ok',
-        detail: `${sent.row.name} ${count(sent.quantity)}개 → ${sent.shelf.code}${res.usualShelfSet ? ' · 이 상품의 선반으로 기억해요' : ''}`,
-      });
+      setUnsettled(null);
+      goNext(first, isRemembered);
     } catch (err) {
-      // 작업을 기록하는 앱은 결과를 모르면 끝내지 않고 기다린다. 실패로 끝났으면 보내지 못했거나 거절된 것이다.
-      if (runner || (err instanceof ApiError && err.outcome === 'rejected'))
-        setUnsettled(null);
-
       setError(
         err instanceof WorkBlockedError
           ? err.message
@@ -216,28 +284,61 @@ export function PutawayView({
     }
   };
 
-  const put = (shelf: Shelf) => {
-    if (!current || locked) return;
+  /** 다음 상품으로 넘어온 줄 모르고 스캐너가 같은 선반을 또 읽었을 수 있는지 */
+  const isRepeated = (shelf: Shelf) => {
+    const last = justPut.current;
 
+    if (last?.shelfId !== shelf.id) return false;
+
+    if (last.askedAt !== undefined)
+      return enteredAt.current - last.askedAt < CONFIRM_MS;
+
+    if (enteredAt.current - last.at >= REPEAT_MS) return false;
+
+    last.askedAt = Date.now();
+    show({
+      kind: 'warn',
+      detail: `방금 넣은 선반이에요. 이 상품도 ${shelf.code}에 넣으려면 한 번 더 찍어 주세요`,
+    });
+
+    return true;
+  };
+
+  const put = (shelf: Shelf) => {
+    if (!current || locked || running.current) return;
+
+    if (isRepeated(shelf)) return setPlaced(NOTHING_PLACED);
+
+    justPut.current = null;
     void send({
-      key: crypto.randomUUID(),
       row: current,
       shelf,
-      quantity,
-      body: {
-        lines,
-        toLocationId: shelf.id,
-        ...(current.canRemember && { rememberAsUsual: true }),
-      },
+      parts: partsOf(current.lines),
+      at: 0,
+      isRemembered: false,
     });
   };
 
+  const recheckStored = async (id: string) => {
+    try {
+      const [op] = (await runner?.recheck([id])) ?? [];
+
+      if (op?.status === 'rejected' && !mine.current.has(id))
+        setError('앞서 보낸 적치는 반영되지 않았어요. 다시 넣어 주세요');
+      else if (op && op.status !== 'confirmed' && op.status !== 'rejected')
+        show({
+          kind: 'warn',
+          detail: '아직 확인하지 못했어요. 잠시 뒤 다시 눌러 주세요',
+        });
+
+      await list.refetch();
+    } catch (err) {
+      setError(stockErrorText(err));
+    }
+  };
+
   const recheck = () => {
-    if (waiting)
-      return void runner
-        ?.recheck([waiting.id])
-        .then(() => list.refetch())
-        .catch((err: unknown) => setError(stockErrorText(err)));
+    if (waiting) return void recheckStored(waiting.id);
 
     if (unsettled) void send(unsettled);
   };
@@ -254,6 +355,11 @@ export function PutawayView({
       field.current?.querySelector('input')?.focus();
     }, [show])
   );
+
+  /** 선반을 찾는 데 걸린 시간은 빼고, 찍거나 누른 때로 센다 */
+  const noteEntered = () => {
+    enteredAt.current = Date.now();
+  };
 
   const exit = back ?? { label: '처음 화면', run: onHome };
 
@@ -321,7 +427,11 @@ export function PutawayView({
                 <>
                   <span className="pname1">
                     {row.name}
-                    {row.blocked && <small>{row.blocked}</small>}
+                    {row.blocked.map((b) => (
+                      <small key={b.reason}>
+                        {isOpen(row) ? blockedNote(b) : b.reason}
+                      </small>
+                    ))}
                   </span>
                   <span className="psrc">{row.source}</span>
                   <span className="pqty">{count(row.quantity)}개</span>
@@ -331,16 +441,16 @@ export function PutawayView({
                 </>
               );
 
-              return row.blocked ? (
-                <div key={row.key} className="putrow off">
+              return !isOpen(row) ? (
+                <div key={row.skuId} className="putrow off">
                   {cells}
                 </div>
               ) : (
                 <button
-                  key={row.key}
+                  key={row.skuId}
                   type="button"
                   className="putrow"
-                  aria-pressed={row.key === current?.key}
+                  aria-pressed={row.skuId === current?.skuId}
                   disabled={locked}
                   onClick={() => pickRow(row)}
                 >
@@ -364,7 +474,7 @@ export function PutawayView({
                 <div>
                   <span>넣을 수량</span>
                   <b>
-                    {count(quantity)}
+                    {count(current.quantity)}
                     <small> 개</small>
                   </b>
                 </div>
@@ -375,14 +485,13 @@ export function PutawayView({
                   </b>
                 </div>
               </div>
-              {current.lines.length > lines.length && (
-                <div className="putsub">
-                  {`입고 ${count(PUTAWAY_MAX_LINES)}건씩 나눠 넣어요. 나머지는 이어서 넣어 주세요`}
-                </div>
-              )}
-              <div ref={field}>
+              <div
+                ref={field}
+                onKeyDownCapture={noteEntered}
+                onMouseDownCapture={noteEntered}
+              >
                 <ShelfField
-                  key={current.key}
+                  key={current.skuId}
                   sku={{
                     skuId: current.skuId,
                     usualShelfId: usualStock.data?.usualShelfId ?? null,
@@ -406,6 +515,7 @@ export function PutawayView({
                   onPick={(shelf, _created, entered) => {
                     setPlaced({ text: shelf.code, shelf });
                     setIsWrong(false);
+
                     if (entered) put(shelf);
                   }}
                   onMissing={(text) => {
@@ -415,8 +525,8 @@ export function PutawayView({
                       detail: unknownShelfText(text, canCreate),
                     });
                   }}
-                  onDone={() => {
-                    if (placed.shelf) put(placed.shelf);
+                  onDone={(picked) => {
+                    if (!picked && placed.shelf) put(placed.shelf);
                   }}
                 />
               </div>

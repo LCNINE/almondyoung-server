@@ -2,6 +2,7 @@ import { Select } from '../core/design/Select';
 import { useEffect, useState, type KeyboardEvent } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { useQueryClient } from '@tanstack/react-query';
+import { useHoldScreen } from '../core/operations/workArea';
 import { useWarehouse } from '../app/warehouse-context';
 import { localStoragePrefs, type DevicePrefs } from '../core/data/devicePrefs';
 import { errorMessage } from '../core/data/errorMessage';
@@ -254,6 +255,8 @@ export function StockListPage({
   } | null>(null);
   const openPutaway = (at: string, skuId?: string) =>
     setPutaway({ warehouseId: at, skuId });
+
+  useHoldScreen(io !== null || dialog !== null || putaway !== null);
 
   const qc = useQueryClient();
   const updateSku = useUpdateSku();
@@ -663,6 +666,20 @@ export function StockListPage({
         setPage(1);
       }}
       onOpenIo={(mode) => setIo({ mode })}
+      overlay={
+        putaway && (
+          <PutawayView
+            warehouseId={putaway.warehouseId}
+            skuId={putaway.skuId}
+            back={{
+              label:
+                dialog?.kind === 'queue' ? '인쇄대기 목록으로' : '상품 입고로',
+              run: () => setPutaway(null),
+            }}
+            onReceipt={noteReceipt}
+          />
+        )
+      }
       onEscape={() => {
         if (!menu) return false;
 
@@ -1098,7 +1115,6 @@ export function StockListPage({
           onHistory={(group, sku) => setDialog({ kind: 'history', group, sku })}
           onOpenQueue={() => setDialog({ kind: 'queue' })}
           onPutaway={openPutaway}
-          covered={putaway !== null}
           queueReceipts={io.mode === 'in' ? queueReceipts : undefined}
           prefs={prefs}
         />
@@ -1138,7 +1154,6 @@ export function StockListPage({
           warehouseId={warehouseId}
           prefs={prefs}
           print={print}
-          covered={putaway !== null}
           onReceipt={noteReceipt}
           onPutaway={openPutaway}
           onClose={() => setDialog(null)}
@@ -1304,18 +1319,6 @@ export function StockListPage({
             </FormRow>
           </div>
         </StockWindow>
-      )}
-      {putaway && (
-        <PutawayView
-          warehouseId={putaway.warehouseId}
-          skuId={putaway.skuId}
-          back={{
-            label:
-              dialog?.kind === 'queue' ? '인쇄대기 목록으로' : '상품 입고로',
-            run: () => setPutaway(null),
-          }}
-          onReceipt={noteReceipt}
-        />
       )}
     </StockLayout>
   );

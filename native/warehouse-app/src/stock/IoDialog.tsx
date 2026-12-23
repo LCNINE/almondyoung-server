@@ -96,7 +96,7 @@ type Mistake =
   | { kind: 'shelf'; skuId: string };
 
 const QUEUE_SENT =
-  '인쇄대기에서 입고한 결과를 아직 몰라 입고하지 않았어요. 결과가 확인되면 다시 눌러 주세요';
+  '앞서 한 인쇄대기 입고나 적치의 결과를 아직 몰라 입고하지 않았어요. 결과가 확인되면 다시 눌러 주세요';
 
 const NO_RECEIPTS: QueueReceipt[] = [];
 
@@ -160,8 +160,6 @@ interface IoDialogProps {
   onHistory(group: StockGroup, sku: StockSku): void;
   onOpenQueue(): void;
   onPutaway(warehouseId: string, skuId?: string): void;
-  /** 적치 창이 위에 떠 있다 */
-  covered?: boolean;
   queueReceipts?: QueueReceipt[];
   prefs?: DevicePrefs;
 }
@@ -189,7 +187,6 @@ function IoWindow({
   onHistory,
   onOpenQueue,
   onPutaway,
-  covered = false,
   queueReceipts = NO_RECEIPTS,
   prefs = localStoragePrefs,
 }: IoDialogProps) {
@@ -1049,7 +1046,7 @@ function IoWindow({
   );
 
   return (
-    <div className="dim" inert={covered || undefined}>
+    <div className="dim">
       <section
         ref={box}
         className="popbox"

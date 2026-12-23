@@ -5,6 +5,7 @@ import 'fake-indexeddb/auto';
 import { render } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
+  Outlet,
   RouterProvider,
   createMemoryHistory,
   createRootRoute,
@@ -25,6 +26,10 @@ import type { ApiClient } from '../../core/data/httpClient';
 import { OperationContext } from '../../core/operations/OperationContext';
 import { createOperationRunner } from '../../core/operations/operationRunner';
 import type { OperationStore } from '../../core/operations/operationStore';
+import {
+  WorkBoundary,
+  WorkNavigationBridge,
+} from '../../core/operations/WorkBoundary';
 import { ScanProvider } from '../../core/hardware/scan/ScanProvider';
 import { StockListPage } from '../StockListPage';
 import type { StockGroup, StockSku } from '../types';
@@ -113,6 +118,8 @@ export function renderStock(
     /** 주면 실제 앱처럼 작업을 저장하며 보낸다 */
     store?: OperationStore;
     beside?: ReactNode;
+    /** 남은 작업을 알리는 전체 안내까지 띄운다. store 와 함께 준다 */
+    boundary?: boolean;
   } = {}
 ) {
   const calls: Call[] = [];
@@ -143,7 +150,14 @@ export function renderStock(
         }),
       }
     : null;
-  const root = createRootRoute();
+  const root = createRootRoute({
+    component: () => (
+      <>
+        {opts.boundary && <WorkNavigationBridge station />}
+        <Outlet />
+      </>
+    ),
+  });
   const router = createRouter({
     routeTree: root.addChildren([
       createRoute({
@@ -186,7 +200,13 @@ export function renderStock(
             <WarehouseProvider prefs={prefs}>
               {opts.beside}
               <ScanProvider>
-                <RouterProvider router={router as never} />
+                {opts.boundary ? (
+                  <WorkBoundary>
+                    <RouterProvider router={router as never} />
+                  </WorkBoundary>
+                ) : (
+                  <RouterProvider router={router as never} />
+                )}
               </ScanProvider>
             </WarehouseProvider>
           </OperationContext.Provider>

@@ -99,7 +99,8 @@ export function ShelfField({
   onPick(shelf: Shelf, created: boolean, entered: boolean): void;
   /** Enter 를 눌렀는데 등록된 선반이 없다 */
   onMissing?(text: string): void;
-  onDone(): void;
+  /** `picked` 는 방금 `onPick` 으로 선반이 정해졌다는 뜻이다 */
+  onDone(picked: boolean): void;
 }) {
   const findShelf = useFindShelf();
   const id = useId();
@@ -266,7 +267,7 @@ export function ShelfField({
     close();
     onPick({ id: shelf.id, code: shelf.code }, created, entered);
 
-    if (document.activeElement === input.current) onDone();
+    if (document.activeElement === input.current) onDone(true);
   };
 
   const pickWhenFound = async (
@@ -283,6 +284,7 @@ export function ShelfField({
       const shelf = await asking;
 
       if (stale()) return;
+
       if (shelf) return pick(shelf, isNew(shelf), entered);
 
       if (entered && onMissing) {
@@ -343,7 +345,7 @@ export function ShelfField({
       else if (typing) resolve(true);
       else {
         close();
-        onDone();
+        onDone(false);
       }
     }
   };

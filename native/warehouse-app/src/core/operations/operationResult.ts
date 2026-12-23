@@ -1,3 +1,19 @@
+/** 보낸 줄마다 하나씩, 빈 값과 겹치는 값이 없어야 한다. */
+function isWorkLogIds(ids: unknown, requestBody: unknown): boolean {
+  const lines =
+    requestBody && typeof requestBody === 'object' && 'lines' in requestBody
+      ? requestBody.lines
+      : undefined;
+
+  return (
+    Array.isArray(ids) &&
+    Array.isArray(lines) &&
+    ids.length === lines.length &&
+    new Set(ids).size === ids.length &&
+    ids.every((id) => typeof id === 'string' && id.trim() !== '')
+  );
+}
+
 /** Check fields used to display confirmed quantities before settling a durable write. */
 export function validateOperationResult(
   path: string,
@@ -32,8 +48,7 @@ export function validateOperationResult(
       object &&
       row.success === true &&
       typeof row.usualShelfSet === 'boolean' &&
-      Array.isArray(row.workLogIds) &&
-      row.workLogIds.every((id) => typeof id === 'string');
+      isWorkLogIds(row.workLogIds, requestBody);
   else if (path === '/inbound/cancel' || path === '/inbound/putaway/cancel')
     valid = object && row.success === true;
   else if (/^\/purchase-orders\/receipt-lines\/[^/]+\/cancel$/.test(path))

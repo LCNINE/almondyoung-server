@@ -26,7 +26,7 @@ export interface LabelQueueLine extends ShelfSku {
   landed?: { code: string | null; pending: boolean } | null;
 }
 
-/** 인쇄대기 창이 보낸 입고 하나. sent 인 동안은 그 상품의 선반과 재고를 믿을 수 없다. */
+/** 인쇄대기 창이 보낸 입고나 적치 창이 보낸 묶음 하나. sent 인 동안은 그 상품의 선반과 재고를 믿을 수 없다. */
 export interface QueueReceipt {
   key: string;
   state: 'sent' | 'received' | 'rejected';

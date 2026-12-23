@@ -56,16 +56,40 @@ it('취소 성공은 출처별 결과 필드를 확인한다', () => {
     })
   ).not.toThrow();
 });
-it('묶음 적치 결과는 선반을 기억했는지와 적치 기록이 있어야 한다', () => {
-  const path = '/inbound/putaway/batch';
-  expect(() => validateOperationResult(path, { success: true })).toThrow();
+const BATCH_LINES = {
+  lines: [
+    { lineId: 'l-1', quantity: 5 },
+    { lineId: 'l-2', quantity: 3 },
+  ],
+};
+const BATCH_OK = {
+  success: true,
+  usualShelfSet: false,
+  workLogIds: ['log-1', 'log-2'],
+};
+it('묶음 적치 결과는 보낸 줄마다 적치 기록이 하나씩 있어야 한다', () => {
   expect(() =>
-    validateOperationResult(path, {
-      success: true,
-      usualShelfSet: false,
-      workLogIds: ['log-1'],
-    })
+    validateOperationResult('/inbound/putaway/batch', BATCH_OK, BATCH_LINES)
   ).not.toThrow();
+});
+it.each([
+  ['success 가 없음', { success: undefined }],
+  ['success 가 false', { success: false }],
+  ['usualShelfSet 이 없음', { usualShelfSet: undefined }],
+  ['workLogIds 가 없음', { workLogIds: undefined }],
+  ['기록이 적음', { workLogIds: ['log-1'] }],
+  ['기록이 많음', { workLogIds: ['log-1', 'log-2', 'log-3'] }],
+  ['빈 기록 번호', { workLogIds: ['log-1', ' '] }],
+  ['같은 기록 번호', { workLogIds: ['log-1', 'log-1'] }],
+  ['글자가 아닌 기록 번호', { workLogIds: ['log-1', 2] }],
+])('묶음 적치 결과에서 %s 이면 확정하지 않는다', (_, over) => {
+  expect(() =>
+    validateOperationResult(
+      '/inbound/putaway/batch',
+      { ...BATCH_OK, ...over },
+      BATCH_LINES
+    )
+  ).toThrow();
 });
 it('위치 출고 결과는 위치 식별자와 수량 관계가 있어야 한다', () => {
   const path = '/shipments/s/location-outbound-scans';

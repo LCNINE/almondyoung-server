@@ -1,4 +1,4 @@
-import { createContext, useContext } from 'react';
+import { createContext, useContext, useEffect } from 'react';
 import type { StoredOperation } from './operationStore';
 import { isBoxCheck, shipmentOf } from './boxChecks';
 import { workNameOf, type PendingWorkPath } from './pendingWork';
@@ -19,6 +19,8 @@ export interface WorkAreaState {
   recheck(): Promise<void>;
   /** 라우터 안의 다리만 쓴다 — 경계가 아닌 값(테스트 등)에는 없어도 된다 */
   registerNavigator?(navigator: WorkNavigator | null): void;
+  /** 돌려준 함수를 부를 때까지 남은 작업 안내가 다른 화면으로 가는 단추를 내지 않는다 */
+  holdScreen?(): () => void;
 }
 
 export const AreaContext = createContext<WorkAreaState>({
@@ -28,6 +30,13 @@ export const AreaContext = createContext<WorkAreaState>({
   restoring: false,
   recheck: async () => {},
 });
+
+/** 떠나면 입력이 사라지는 창이 열린 동안 남은 작업 안내의 이동 단추를 숨긴다 */
+export function useHoldScreen(on: boolean) {
+  const { holdScreen } = useContext(AreaContext);
+
+  useEffect(() => (on ? holdScreen?.() : undefined), [on, holdScreen]);
+}
 
 /**
  * 이 계정에 남은 «결과를 아직 확인하지 못한 작업»과 경계 패널의 「처리 내역 확인」.

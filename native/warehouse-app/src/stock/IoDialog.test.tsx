@@ -2346,7 +2346,7 @@ describe('입고 도중 바뀌는 것', () => {
   });
 
   describe('인쇄대기 창에서 보낸 입고의 결과를 아직 모르면', () => {
-    const BLOCKED = /인쇄대기에서 입고한 결과를 아직 몰라/;
+    const BLOCKED = /결과를 아직 몰라 입고하지 않았어요/;
     const late = async (
       mode: '입고' | '출고',
       opts: { settled?: () => unknown } = {}
@@ -2511,7 +2511,7 @@ describe('입고 도중 바뀌는 것', () => {
   describe('인쇄대기 입고와 바코드로 찍은 입고가 겹치면', () => {
     const SCANS = 'worker:scan:stock-inbound:w-1';
     const RECEIVE = '/inventory/label-queue/receive';
-    const BLOCKED = /인쇄대기에서 입고한 결과를 아직 몰라/;
+    const BLOCKED = /결과를 아직 몰라 입고하지 않았어요/;
     const Z = {
       usualShelfId: 'loc-z',
       usualShelfCode: 'Z-02-09',
