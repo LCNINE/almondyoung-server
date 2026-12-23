@@ -1876,6 +1876,42 @@ describe('BulkSessionJobManager.runPublishSlice', () => {
     expect(itemUpdates[0].updatedAt).toBeInstanceOf(Date);
   });
 
+  it('정책만 바꾸는 행은 상품을 잠근 뒤 판매 중 버전을 읽고, 옵션을 모두 정렬해 잠근 뒤에 첫 정책을 쓴다', async () => {
+    const { manager, versions, skuMapping, ops, trx } = makeHarness({
+      bulkItems: [
+        policyItemRow(
+          { 'variant:c1.availabilityOverride': '품절', 'variant:c2.availabilityOverride': '품절' },
+          [
+            { combination: 'c1', availabilityOverride: '품절' },
+            { combination: 'c2', availabilityOverride: '품절' },
+          ],
+          { draftVersionId: null, masterId: 'm1' },
+        ),
+      ],
+      comboMap: new Map([
+        ['c1', 'v-b'],
+        ['c2', 'v-a'],
+      ]),
+    });
+    versions.getActiveVersion.mockImplementationOnce(() => {
+      ops.push({ kind: 'call', fn: 'getActiveVersion' });
+
+      return Promise.resolve({ id: 'v-base' });
+    });
+
+    await manager.runPublishSlice(PUBLISHING);
+
+    const masterLock = ops.findIndex((op) => op.kind === 'select' && op.table === 'masters' && op.forUpdate);
+    const activeRead = ops.findIndex((op) => op.fn === 'getActiveVersion');
+    const firstWrite = Math.min(...skuMapping.updateVariantStockPolicy.mock.invocationCallOrder);
+
+    expect(masterLock).toBeGreaterThan(-1);
+    expect(activeRead).toBeGreaterThan(masterLock);
+    expect(trx.execute.mock.calls.map(([statement]) => renderQuery(statement).params)).toEqual([['v-a'], ['v-b']]);
+    expect(skuMapping.updateVariantStockPolicy).toHaveBeenCalledTimes(2);
+    expect(firstWrite).toBeGreaterThan(Math.max(...trx.execute.mock.invocationCallOrder));
+  });
+
   it('draft 가 있는 행은 발행 뒤에 정책을 적용한다', async () => {
     const { manager, skuMapping, ops } = makeHarness({
       bulkItems: [
