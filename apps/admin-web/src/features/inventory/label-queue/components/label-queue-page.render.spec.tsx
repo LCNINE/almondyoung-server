@@ -29,7 +29,7 @@ import { pendingReceiveOf } from '../lib/pending-receive';
 import {
   LabelQueuePage,
   PRINT_KEPT,
-  PRINT_KEPT_MERGED,
+  PRINT_KEPT_CHANGED,
   PRINT_NOTICE,
   QUEUE_CHANGED,
   QUEUE_LOAD_FAILED,
@@ -1784,7 +1784,7 @@ describe('인쇄 창이 닫힌 뒤', () => {
       screen.getByRole('button', { name: '아니요, 그대로 두기' })
     );
 
-    expect(await screen.findByText(PRINT_KEPT_MERGED)).toBeTruthy();
+    expect(await screen.findByText(PRINT_KEPT_CHANGED)).toBeTruthy();
     expect(api.consume).not.toHaveBeenCalled();
     expect(isPicked('상품1 옵션1')).toBe(false);
     expect(isPicked('상품2 옵션2')).toBe(true);

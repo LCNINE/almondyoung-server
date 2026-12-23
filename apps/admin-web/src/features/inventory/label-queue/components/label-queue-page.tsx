@@ -108,8 +108,8 @@ export const RECEIVED_COPIES_CHANGED =
 export const PRINT_NOTICE =
   '인쇄한 뒤 다 나왔다고 답하면 목록에서 빠져요. 다시 뽑으려면 다시 넣어 주세요.';
 export const PRINT_KEPT = '목록에 그대로 뒀어요. 다시 인쇄할 수 있어요';
-export const PRINT_KEPT_MERGED =
-  '목록에 그대로 뒀어요. 같은 상품 줄이 합쳐져 매수가 바뀐 줄은 고르지 않았어요. 매수를 확인하고 다시 골라 주세요';
+export const PRINT_KEPT_CHANGED =
+  '목록에 그대로 뒀어요. 그 사이 매수가 바뀐 줄은 고르지 않았어요. 매수를 확인하고 다시 골라 주세요';
 
 export const overTotal = (sheets: number) =>
   `한 번에 ${count(LABEL_MAX_TOTAL)}장까지 인쇄할 수 있어요. 지금 ${count(sheets)}장이에요`;
@@ -876,7 +876,7 @@ export function LabelQueuePage({
     if (outcome === 'kept') {
       setPicked(unchanged);
 
-      if (unchanged.size < items.length) say(PRINT_KEPT_MERGED);
+      if (unchanged.size < items.length) say(PRINT_KEPT_CHANGED);
     }
 
     if (outcome === 'failed')
