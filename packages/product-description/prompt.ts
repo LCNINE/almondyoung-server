@@ -1,3 +1,5 @@
+import { SECTION_TITLES } from './description-layout';
+
 /**
  * 상품 상세설명 AI 초안 프롬프트.
  *
@@ -72,10 +74,10 @@ export const DEFAULT_PRODUCT_DESCRIPTION_PROMPT = `당신은 한국 뷰티/미�
 ## 사용 방법
 1. {단계별}
 
-## 사용 시 주의사항
+## ${SECTION_TITLES.caution}
 - {주의사항}
 
-## 자주 묻는 질문
+## ${SECTION_TITLES.questions}
 **Q. {질문}**
 A. {답변}
 

@@ -1,5 +1,5 @@
 import { finishDraft } from './compose-output';
-import { findFoldedHeadings, toDescriptionBlocks } from './description-layout';
+import { toDescriptionBlocks } from './description-layout';
 import { createProductImageDirective } from './directive';
 import type { ImageKind } from './draft';
 import type { DraftPhoto } from './draft-source';
@@ -20,8 +20,9 @@ const sourcesOf = (entries: Record<string, number[]>) =>
 const finish = (written: string, photos: DraftPhoto[] = [], sources: Record<string, number[]> = {}) =>
   finishDraft(written, { photos, sources: sourcesOf(sources) });
 
+const KNOWN = { 'src-1': [], 'src-2': [], 'src-3': [], 'src-4': [] };
+
 const blocksOf = (markdown: string) => toDescriptionBlocks(markdown, parseMarkdown);
-const foldedIn = (markdown: string) => findFoldedHeadings(parseMarkdown(markdown).children ?? []);
 const kindsOf = (markdown: string) => blocksOf(markdown).map(({ kind }) => kind);
 
 describe('finishDraft', () => {
@@ -69,7 +70,9 @@ describe('finishDraft', () => {
 
   it.each([
     '[[src-1]]',
-    '[[ src-1 , SRC-3 ]]',
+    '[[src-1,src-99]]',
+    '[[src-99, src-1]]',
+    '[[ src-1 , src-3 ]]',
     '\\[\\[src-1\\]\\]',
     '[[src-1,\nsrc-2]]',
     '[[src-1\n]]',
@@ -90,13 +93,13 @@ describe('finishDraft', () => {
     '[src-1]]',
     'src-1, src-2',
   ])('어떤 표시도 글에 남기지 않는다: %p', (marker) => {
-    expect(finish(`# 제목\n\n글이에요.\n${marker}`).markdown).toBe('# 제목\n\n글이에요.');
+    expect(finish(`# 제목\n\n글이에요.\n${marker}`, [], KNOWN).markdown).toBe('# 제목\n\n글이에요.');
 
     if (/^(\\?\[|src)/.test(marker)) {
-      expect(finish(`# 제목\n\n글이에요. ${marker}`).markdown).toBe('# 제목\n\n글이에요.');
+      expect(finish(`# 제목\n\n글이에요. ${marker}`, [], KNOWN).markdown).toBe('# 제목\n\n글이에요.');
     }
 
-    expect(finish(`# 제목\n\n글이에요.\n${marker}`, [photo(1)], { 'src-1': [1] }).markdown).toBe(
+    expect(finish(`# 제목\n\n글이에요.\n${marker}`, [photo(1)], { ...KNOWN, 'src-1': [1] }).markdown).toBe(
       `# 제목\n\n글이에요.\n\n${img(1)}`,
     );
   });
@@ -110,14 +113,17 @@ describe('finishDraft', () => {
     ['[[src-1\nB12 함유', 'B12 함유'],
     ['하나 [[src-1], [src-2] 둘', '하나 둘'],
     ['하나 [[src-1\n\n[링크](https://a.example)', '하나\n\n[링크](https://a.example)'],
-    ['[[src-1, [링크](https://a.example)', ' [링크](https://a.example)'.trim()],
+    ['[[src-1, [링크](https://a.example)', '[링크](https://a.example)'],
     ['[설명서 [[src-1]]](https://a.example)', '[설명서](https://a.example)'],
     ['[가벼움 [src-1]]', '[가벼움]'],
+    ['[[[src-1]] 설명](https://a.example)', '[설명](https://a.example)'],
+    ['[src-1, 설명서]', '[설명서]'],
+    ['[[src-1] 글', '글'],
     ['가볍고 [[src-1]] 튼튼해요 [src-2]. 좋아요[[src-1]], 네.', '가볍고 튼튼해요. 좋아요, 네.'],
     ['1. [[src-1]]대요.', '1. 대요.'],
     ['| 가 [src-1] | 나 |', '| 가 | 나 |'],
   ])('표시에 딸린 괄호와 쉼표만 빼고 글은 남긴다: %p', (text, expected) => {
-    expect(finish(text).markdown).toBe(expected);
+    expect(finish(text, [], KNOWN).markdown).toBe(expected);
   });
 
   it.each([
@@ -128,6 +134,13 @@ describe('finishDraft', () => {
     '끝에 있는 [C1]',
     'https://a.example/src-1.png',
     'src-1a 와 my-src-1',
+    '[SRC-100] 과 [SRC-1]',
+    'https://a.example/?sku=SRC-100',
+    'https://a.example/?sku=src-1',
+    '[src-100] 과 [[src-100]] 과 src-100',
+    '[S\n다음 줄',
+    '[s\n다음 줄',
+    '사이즈 [S',
   ])('다른 괄호와 글자는 건드리지 않는다: %p', (text) => {
     expect(finish(text, [], { 'src-1': [] }).markdown).toBe(text);
   });
@@ -214,7 +227,7 @@ describe('finishDraft', () => {
       );
       const blocks = blocksOf(markdown);
 
-      expect(markdown).toContain(lines('글', '', img(2), img(3), img(4), '', img(1, '핑크'), '', heading));
+      expect(markdown).toContain(lines('글', '', img(2), img(3), img(4), img(1, '핑크'), '', heading));
       expect(kindsOf(markdown)).toEqual(['hero', 'feature', 'folded', 'folded']);
       expect(blocks[0]).toMatchObject({ image: null });
     },
@@ -222,24 +235,48 @@ describe('finishDraft', () => {
 
   it.each([
     ['## 사용 시 [주의](https://example.com)사항', '- 하나'],
+    ['## [사용 시 주의사항](https://example.com/a_(b))', '- 하나'],
+    ['## 사용 시 주의사항', '### 보관\n그늘에 둬요.'],
     ['## 자주 묻는 질문', '**Q. 되나요?**\nA. 네.'],
-  ])('그림 틀이 접는 구역이면 사진을 그 앞에 둔다: %p', (heading, body) => {
-    const { markdown } = finish(lines('# 제목', '', '글', '', heading, body, '[[src-6]]'), [photo(1), photo(2)], {
-      'src-6': [1],
-    });
+    ['## 자주 묻는 질문', 'Q. 되나요?\nA. 네.'],
+    ['## 자주 묻는 [질문](https://example.com/a_(b))', '되나요? 네.'],
+  ])('주의사항과 질문 구역이 근거로 든 사진은 그 구역 바로 앞에 둔다: %p %p', (heading, body) => {
+    const { markdown } = finish(
+      lines('# 제목', '', '### 특징', '글', '', heading, body, '[[src-6]]'),
+      [photo(1), photo(2)],
+      { 'src-6': [1] },
+    );
 
-    expect(foldedIn(lines('# 제목', '', heading, body))).toHaveLength(1);
-    expect(markdown).toBe(lines('# 제목', '', '글', '', img(1), img(2), '', heading, body));
+    expect(markdown).toBe(lines('# 제목', '', '### 특징', '글', '', img(1), '', img(2), '', heading, body));
+    expect(kindsOf(markdown)).toContain('folded');
+    expect(JSON.stringify(blocksOf(markdown).filter(({ kind }) => kind === 'folded'))).not.toContain(fileIdOf(1));
   });
 
-  it.each([
-    ['### 주의사항 확인 방법', '글'],
-    ['## 자주 묻는 질문', '### 보관\n**Q. 되나요?**'],
-  ])('그림 틀이 접지 않는 구역의 사진은 그 자리에 둔다: %p', (heading, body) => {
-    const text = lines('# 제목', '', heading, body);
+  it('질문 구역이 특징으로 나뉘어 있어도 사진은 구역 앞에 둔다', () => {
+    const text = lines('## 자주 묻는 질문', '### 보관', '**Q. 되나요?**');
+    const { markdown } = finish(lines('# 제목', '', text, '[[src-6]]'), [photo(1)], { 'src-6': [1] });
+
+    expect(markdown).toBe(lines('# 제목', '', img(1), '', text));
+  });
+
+  it('두 구역 사이에 다른 구역이 있으면 저마다 제 구역 앞에 둔다', () => {
+    const caution = lines('## 사용 시 주의사항', '- 하나');
+    const question = lines('## 자주 묻는 질문', '되나요? 네.');
+    const { markdown } = finish(
+      lines('# 제목', '', '글', '', caution, '[[src-6]]', '', '## 특징', '글', '', question, '[[src-7]]'),
+      [photo(1), photo(2)],
+      { 'src-6': [2], 'src-7': [1] },
+    );
+
+    expect(markdown).toBe(
+      lines('# 제목', '', '글', '', img(2), '', caution, '', '## 특징', '글', '', img(1), '', question),
+    );
+  });
+
+  it('제목이 비슷할 뿐인 구역의 사진은 그 자리에 둔다', () => {
+    const text = lines('# 제목', '', '### 주의사항 확인 방법', '글');
     const { markdown } = finish(lines(text, '[[src-6]]'), [photo(1)], { 'src-6': [1] });
 
-    expect(foldedIn(text)).toEqual([]);
     expect(markdown).toBe(lines(text, '', img(1)));
   });
 
@@ -291,7 +328,7 @@ describe('finishDraft', () => {
     `::prod[[src-1]]uct-image{fileId="${fileIdOf(9)}"}`,
     `${img(1)}\n${img(1)}`,
   ])('모델이 쓴 사진은 모두 지우고, 확인한 사진만 한 번씩 넣는다: %p', (written) => {
-    expect(finish(lines('# 제목', '', '글', '', written, '', '끝'), [photo(1)]).markdown).toBe(
+    expect(finish(lines('# 제목', '', '글', '', written, '', '끝'), [photo(1)], KNOWN).markdown).toBe(
       lines('# 제목', '', '글', '', '끝', '', img(1)),
     );
   });
@@ -310,6 +347,21 @@ describe('finishDraft', () => {
     expect(finish(lines('# 제목', '', '글', written)).markdown).toBe(lines('# 제목', '', '글', kept).trim());
   });
 
+  it.each([
+    '::product-image{',
+    '::product-image{fileId="x"',
+    '::product-image{fileId="x" ',
+    '::product-image{fileId="x" alt=',
+    '::product-image{fileId="x" alt="가"',
+    '글 ::product-image{fileId="x"',
+  ])('깨진 사진 표시 다음 줄의 제목을 남긴다: %p', (broken) => {
+    const kept = broken.startsWith('글') ? '글\n' : '';
+
+    for (const next of ['## 다음 구역', '## size} 고르기', '- 하나']) {
+      expect(finish(`# 제목\n\n${broken}\n${next}\n글`).markdown).toBe(`# 제목\n\n${kept}${next}\n글`);
+    }
+  });
+
   it('글에 적힌 fileId 때문에 사진이 빠지지 않는다', () => {
     const text = `파일은 fileId="${fileIdOf(1)}" 예요.`;
 
@@ -317,7 +369,11 @@ describe('finishDraft', () => {
   });
 
   it('해시태그 줄을 빼서 검색 키워드로 돌려준다', () => {
-    const { markdown, keywords } = finish(lines('# 제목', '', '글', '#브러쉬 #속눈썹, #브러쉬', '#펌 [[src-1]]'));
+    const { markdown, keywords } = finish(
+      lines('# 제목', '', '글', '#브러쉬 #속눈썹, #브러쉬', '#펌 [[src-1]]'),
+      [],
+      KNOWN,
+    );
 
     expect(markdown).toBe('# 제목\n\n글');
     expect(keywords).toEqual(['브러쉬', '속눈썹', '펌']);
