@@ -43,8 +43,20 @@ export class ProductSkuMappingService {
     private readonly modelProjection: ProductModel3dProjection,
   ) {}
 
-  private hasAvailabilityOverride(policy: StockPolicyPatch): boolean {
-    return !!policy && Object.prototype.hasOwnProperty.call(policy, 'availabilityOverride');
+  private comingSoonDatePatch(policy: StockPolicyPatch, storedOverride: string | null | undefined) {
+    const override = policy?.availabilityOverride;
+    const nextOverride = override === undefined ? storedOverride : override;
+
+    // 출시예정을 끄면 날짜도 같이 비운다 — 남겨두면 다시 켤 때 옛 날짜가 되살아난다.
+    if (nextOverride !== 'coming_soon') {
+      return override === undefined ? {} : { comingSoonDate: null };
+    }
+
+    if (policy?.comingSoonDate !== undefined) {
+      return { comingSoonDate: policy.comingSoonDate };
+    }
+
+    return storedOverride === 'coming_soon' ? {} : { comingSoonDate: null };
   }
 
   private async upsertSalesVariantPolicy(
@@ -56,24 +68,15 @@ export class ProductSkuMappingService {
     options: { preserveExistingUnspecified?: boolean } = {},
   ) {
     const preserveExistingUnspecified = options.preserveExistingUnspecified ?? true;
-    const existingPolicy = preserveExistingUnspecified
-      ? await trx.query.salesVariantPolicies.findFirst({
-          where: (p, { eq }) => eq(p.variantId, variantId),
-        })
-      : null;
-    const availabilityOverridePatch = this.hasAvailabilityOverride(policy)
-      ? { availabilityOverride: policy?.availabilityOverride ?? null }
-      : {};
-    // 출시예정을 끄면 날짜도 같이 비운다 — 남겨두면 다시 켤 때 옛 날짜가 되살아난다.
-    const comingSoonDatePatch = this.hasAvailabilityOverride(policy)
-      ? {
-          comingSoonDate: policy?.availabilityOverride === 'coming_soon' ? (policy?.comingSoonDate ?? null) : null,
-        }
-      : {};
+    const storedPolicy = await trx.query.salesVariantPolicies.findFirst({
+      where: (p, { eq }) => eq(p.variantId, variantId),
+    });
+    const existingPolicy = preserveExistingUnspecified ? storedPolicy : null;
+    const availabilityOverridePatch =
+      policy?.availabilityOverride !== undefined ? { availabilityOverride: policy.availabilityOverride } : {};
+    const comingSoonDatePatch = this.comingSoonDatePatch(policy, storedPolicy?.availabilityOverride);
     const restockPatch = {
-      ...(Object.prototype.hasOwnProperty.call(policy ?? {}, 'restockDate')
-        ? { restockDate: policy?.restockDate ?? null }
-        : {}),
+      ...(policy?.restockDate !== undefined ? { restockDate: policy.restockDate } : {}),
       ...(policy?.restockApproximate !== undefined ? { restockApproximate: policy.restockApproximate } : {}),
       ...(policy?.discontinuing !== undefined ? { discontinuing: policy.discontinuing } : {}),
     };

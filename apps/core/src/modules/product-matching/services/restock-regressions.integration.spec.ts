@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm';
 import * as postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { mergedSchema } from '../../../platform/database/merged-schema';
+import { createGlobalValidationPipe } from '../../../platform/http/validation-pipe';
 import {
   productMasters,
   productMasterVersions,
@@ -13,6 +14,7 @@ import {
 import { DbTx, wmsTables } from '../../inventory/schema/inventory.schema';
 import { InboundReceiptKernel } from '../../inventory/inbound/kernel/inbound-receipt.kernel';
 import { buildWiring, Database, inRollbackTx } from '../../inventory/inbound/services/__fixtures__/inbound-harness';
+import { UpdateVariantStockPolicyDto } from '../dto/variant-matching-batch.dto';
 import { ProductMatchingService } from './product-matching.service';
 import { ProductSkuMappingService } from './product-sku-mapping.service';
 
@@ -108,6 +110,42 @@ describeIfDb('재입고 일정 회귀 (PostgreSQL integration)', () => {
         .where(eq(wmsTables.salesVariantPolicies.variantId, fixture.variant.id));
 
       expect(policy).toMatchObject({ restockDate: '2099-01-01', restockApproximate: true });
+    });
+  });
+
+  it.each([
+    ['품절로 표시', { availabilityOverride: 'manual_out_of_stock' as const, comingSoonDate: null }],
+    ['출시 예정', { availabilityOverride: 'coming_soon' as const, comingSoonDate: '2099-03-03' }],
+  ])('검증 파이프를 지난 재입고일 저장은 %s 를 풀지 않는다', async (_name, stored) => {
+    await inRollbackTx(db, async (tx) => {
+      const fixture = await seed(tx);
+      const wiring = buildWiring(db);
+      const mappings = new ProductSkuMappingService(
+        wiring.dbService as never,
+        wiring.sellable,
+        { wakeBacklogsWaitingForVariant: () => Promise.resolve(0) } as never,
+        { resolve: (links: Array<{ skuId: string; quantity: number }>) => Promise.resolve(links) } as never,
+        createModel3dProjectionStub(),
+      );
+
+      await tx
+        .update(wmsTables.salesVariantPolicies)
+        .set(stored)
+        .where(eq(wmsTables.salesVariantPolicies.variantId, fixture.variant.id));
+
+      const dto: UpdateVariantStockPolicyDto = await createGlobalValidationPipe().transform(
+        { restockDate: '2099-05-05', restockApproximate: false },
+        { type: 'body', metatype: UpdateVariantStockPolicyDto },
+      );
+
+      await mappings.updateVariantStockPolicy(fixture.variant.id, dto, tx);
+
+      const [policy] = await tx
+        .select()
+        .from(wmsTables.salesVariantPolicies)
+        .where(eq(wmsTables.salesVariantPolicies.variantId, fixture.variant.id));
+
+      expect(policy).toMatchObject({ ...stored, restockDate: '2099-05-05', restockApproximate: false });
     });
   });
 
