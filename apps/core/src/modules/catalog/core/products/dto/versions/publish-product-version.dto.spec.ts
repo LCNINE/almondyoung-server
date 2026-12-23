@@ -33,4 +33,39 @@ describe('PublishProductVersionDto', () => {
     expect(none.expectedActiveVersionId).toBeNull();
     expect(missing.expectedActiveVersionId).toBeUndefined();
   });
+
+  it('함께 적용할 재고 연결과 판매 방식을 받는다', async () => {
+    const variantId = '019ff088-3f26-74ae-a6b2-b8180bc5a22b';
+    const skuId = '019ff088-3f26-74ae-a6b2-b8180bc5a22c';
+    const dto = plainToInstance(PublishProductVersionDto, {
+      heldStock: [
+        {
+          variantId,
+          links: [{ skuId, quantity: 2 }],
+          policy: { availabilityOverride: 'coming_soon', comingSoonDate: '2027-01-10' },
+          expected: { links: [], policy: { availabilityOverride: null, comingSoonDate: null } },
+        },
+      ],
+    });
+
+    expect(await validate(dto)).toEqual([]);
+  });
+
+  it.each([
+    ['본 값이 없는 항목', [{ variantId: '019ff088-3f26-74ae-a6b2-b8180bc5a22b', policy: { discontinuing: true } }]],
+    [
+      '재고를 새로 만들라는 연결',
+      [{ variantId: '019ff088-3f26-74ae-a6b2-b8180bc5a22b', links: [{ newSku: { name: 'x' } }], expected: {} }],
+    ],
+    [
+      '같은 옵션이 두 번',
+      [
+        { variantId: '019ff088-3f26-74ae-a6b2-b8180bc5a22b', policy: { discontinuing: true }, expected: {} },
+        { variantId: '019FF088-3F26-74AE-A6B2-B8180BC5A22B', policy: { discontinuing: true }, expected: {} },
+      ],
+    ],
+    ['500개를 넘는 목록', Array.from({ length: 501 }, () => ({}))],
+  ])('%s 은 거절한다', async (_name, heldStock) => {
+    expect((await validate(plainToInstance(PublishProductVersionDto, { heldStock }))).length).toBeGreaterThan(0);
+  });
 });

@@ -9,6 +9,7 @@ import {
   Body,
   BadRequestException,
   ForbiddenException,
+  UseGuards,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiParam, ApiBody } from '@nestjs/swagger';
 import { User, RequirePermission } from '@app/authorization';
@@ -23,6 +24,7 @@ import {
 } from '../dto/versions';
 import { UpdateProductMasterDto, UpdateProductVariantDto, UpdateVariantBulkDto } from '../dto';
 import { ProductVersionMapper } from '../mappers/product-version.mapper';
+import { HeldStockPermissionGuard } from '../../../../product-matching/guards/held-stock-permission.guard';
 
 @ApiTags('Product Versions With Master')
 @Controller('masters/:masterId/versions')
@@ -195,6 +197,7 @@ export class ProductMasterVersionsController {
 
   @RequirePermission('catalog.product.write')
   @Patch(':versionId/publish')
+  @UseGuards(HeldStockPermissionGuard)
   @ApiOperation({
     summary: '버전 Publish',
     description:

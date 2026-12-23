@@ -31,6 +31,7 @@ import { ProductMastersService } from './product-masters.service';
 import { ProductPurchaseConstraintsService } from './product-purchase-constraints.service';
 import { ProductVariantsService } from './product-variants.service';
 import { ProductVersionsService } from './product-versions.service';
+import { ProductSkuMappingService } from '../../../../product-matching/services/product-sku-mapping.service';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
@@ -62,6 +63,7 @@ describeIfDb('옵션 값 변경 (실 Postgres)', () => {
       ProductReadAssembler,
       ProjectionSnapshotAssembler,
       ProductVersionReadLoader,
+      ProductSkuMappingService,
     ];
 
     moduleRef = await Test.createTestingModule({

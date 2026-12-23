@@ -1,6 +1,6 @@
 import { lockProductVariants } from '../../inventory/product-sellable-quantity/services/product-variant-lock';
 import { Injectable, BadRequestException, Logger, NotFoundException } from '@nestjs/common';
-import { ConflictError, NotFoundError } from '@app/shared';
+import { BadRequestError, ConflictError, NotFoundError } from '@app/shared';
 import { AnyTx, DbService, InjectTypedDb, TxFor } from '@app/db';
 import { MergedSchema } from '../../../platform/database/merged-schema';
 import { wmsTables, DbTx } from '../../inventory/schema/inventory.schema';
@@ -11,7 +11,9 @@ import { CreateSkuDto } from '../../inventory/sku-catalog/dto/create-sku.dto';
 import { ProductSellableQuantityService } from '../../inventory/product-sellable-quantity/services/product-sellable-quantity.service';
 import { ProductSellableQuantityResult } from '../../inventory/product-sellable-quantity/services/product-sellable-quantity.calculator';
 import { FulfillmentOrderCreationBacklogService } from '../../fulfillment/backlog/fulfillment-order-creation-backlog.service';
-import { VariantAlreadyLiveError } from '../product-matching.errors';
+import { HeldStockChangedError, VariantAlreadyLiveError } from '../product-matching.errors';
+import { HeldStockChangeDto, HeldStockLinkDto } from '../dto/held-stock-change.dto';
+import { assertHeldStockChange, hasHeldStockChanged, StoredStock } from './held-stock-check';
 import { MatchingLinkResolver } from './matching-link-resolver';
 import { toSalePolicyPatch } from './sale-policy-patch';
 import { productMasterVariants, productMasterVersions, productVariants } from '../../catalog/schema/catalog.schema';
@@ -22,6 +24,22 @@ import {
   VariantMatchingBatchItemDto,
   VariantMatchingBatchResponseDto,
 } from '../dto/variant-matching-batch.dto';
+
+function readStoredLinks(links: unknown): HeldStockLinkDto[] {
+  if (!Array.isArray(links)) {
+    return [];
+  }
+
+  return links.flatMap((link: unknown): HeldStockLinkDto[] => {
+    if (!link || typeof link !== 'object' || !('skuId' in link) || !('quantity' in link)) {
+      return [];
+    }
+
+    const { skuId, quantity } = link;
+
+    return typeof skuId === 'string' && typeof quantity === 'number' ? [{ skuId, quantity }] : [];
+  });
+}
 
 type StockPolicyPatch = UpsertMatchingDto['policy'] | UpdateVariantStockPolicyDto | undefined;
 
@@ -300,7 +318,7 @@ export class ProductSkuMappingService {
     );
   }
 
-  private async lockForMatching(trx: DbTx, links: UpsertMatchingDto['links'], variantIds: string[]) {
+  private async lockLinkedSkus(trx: DbTx, links: UpsertMatchingDto['links']) {
     const catalogTx = trx as unknown as DbTransaction;
     const linkedSkuIds = [...new Set(links.flatMap((link) => (link.skuId ? [link.skuId] : [])))].sort();
 
@@ -308,6 +326,11 @@ export class ProductSkuMappingService {
       await this.modelProjection.lockSkus(catalogTx, linkedSkuIds);
     }
 
+    return catalogTx;
+  }
+
+  private async lockForMatching(trx: DbTx, links: UpsertMatchingDto['links'], variantIds: string[]) {
+    const catalogTx = await this.lockLinkedSkus(trx, links);
     const modelTargets = await this.modelProjection.lockVariantTargets(catalogTx, variantIds);
 
     await lockProductVariants(trx, variantIds);
@@ -364,6 +387,126 @@ export class ProductSkuMappingService {
       },
       tx as MergedTx | undefined,
     );
+  }
+
+  async lockHeldStockSkus(changes: HeldStockChangeDto[], tx?: AnyTx): Promise<void> {
+    await this.dbService.run(
+      async (trx) => {
+        await this.lockLinkedSkus(
+          trx,
+          changes.flatMap((change) => this.canonicaliseHeld(change).links ?? []),
+        );
+      },
+      tx as MergedTx | undefined,
+    );
+  }
+
+  async applyHeldStock(versionId: string, changes: HeldStockChangeDto[], tx?: AnyTx): Promise<void> {
+    await this.dbService.run(
+      async (trx) => {
+        const items = changes.map((change) => this.canonicaliseHeld(change));
+
+        items.forEach(assertHeldStockChange);
+
+        const variantIds = items.map((item) => item.variantId);
+
+        await this.lockForMatching(
+          trx,
+          items.flatMap((item) => item.links ?? []),
+          variantIds,
+        );
+
+        const masterId = await this.findMasterOfVersionVariants(trx, versionId, variantIds);
+        const { data } = await this.getVariantMatchingBatch(variantIds, trx);
+        const storedByVariantId = new Map(data.map((item) => [item.variantId, this.toStoredStock(item)]));
+        const read = (variantId: string): StoredStock => {
+          const stored = storedByVariantId.get(variantId);
+
+          if (!stored) {
+            throw new NotFoundError(`Variant not found: ${variantId}`);
+          }
+
+          return stored;
+        };
+        const changed = items.filter((item) => hasHeldStockChanged(item, read(item.variantId)));
+
+        if (changed.length > 0) {
+          throw new HeldStockChangedError(changed.map((item) => item.variantId));
+        }
+
+        for (const item of items) {
+          const wakesBacklog = await this.saveHeldStock(trx, masterId, item, read(item.variantId));
+
+          if (wakesBacklog) {
+            await this.fulfillmentBacklog.wakeBacklogsWaitingForVariant(item.variantId, trx);
+          }
+        }
+      },
+      tx as MergedTx | undefined,
+    );
+  }
+
+  private canonicaliseHeld(change: HeldStockChangeDto): HeldStockChangeDto {
+    return {
+      ...change,
+      variantId: change.variantId.toLowerCase(),
+      links: change.links?.map((link) => ({ ...link, skuId: link.skuId.toLowerCase() })),
+    };
+  }
+
+  private toStoredStock(item: VariantMatchingBatchItemDto): StoredStock {
+    return {
+      links: readStoredLinks(item.matching?.links),
+      policy: item.stockPolicy,
+    };
+  }
+
+  private async findMasterOfVersionVariants(trx: DbTx, versionId: string, variantIds: string[]): Promise<string> {
+    const rows = await trx
+      .select({ variantId: productMasterVariants.variantId, masterId: productMasterVariants.masterId })
+      .from(productMasterVariants)
+      .where(and(eq(productMasterVariants.versionId, versionId), inArray(productMasterVariants.variantId, variantIds)));
+    const found = new Set(rows.map((row) => row.variantId));
+    const missing = variantIds.filter((variantId) => !found.has(variantId));
+    const [first] = rows;
+
+    if (missing.length > 0 || !first) {
+      throw new BadRequestError(`발행할 버전에 없는 옵션입니다: ${missing.join(', ')}`);
+    }
+
+    return first.masterId;
+  }
+
+  private async saveHeldStock(
+    trx: DbTx,
+    masterId: string,
+    item: HeldStockChangeDto,
+    stored: StoredStock,
+  ): Promise<boolean> {
+    const { variantId, links, policy } = item;
+
+    if (links === undefined || (links.length === 0 && stored.links.length === 0)) {
+      if (policy) {
+        await this.savePolicy(trx, variantId, policy);
+      }
+
+      return false;
+    }
+
+    const { wakesBacklog } = await this.saveMatching(trx, variantId, {
+      masterId,
+      links,
+      policy:
+        links.length > 0
+          ? {
+              preStockSellable: stored.policy.preStockSellable,
+              alwaysSellableZeroStock: stored.policy.alwaysSellableZeroStock,
+              ...policy,
+            }
+          : policy,
+    });
+
+    return wakesBacklog;
   }
 
   private canonicaliseIds(item: BulkUpsertMatchingItemDto): BulkUpsertMatchingItemDto {
@@ -656,42 +799,45 @@ export class ProductSkuMappingService {
         }
 
         await lockProductVariants(trx, [variantId]);
-
-        const existing = await trx.query.productMatchings.findFirst({
-          where: (m, { eq }) => eq(m.variantId, variantId),
-        });
-        const now = new Date();
-        const matchingPolicyPatch = {
-          ...(policy.preStockSellable !== undefined ? { preStockSellable: policy.preStockSellable } : {}),
-          ...(policy.alwaysSellableZeroStock !== undefined
-            ? { alwaysSellableZeroStock: policy.alwaysSellableZeroStock }
-            : {}),
-          updatedAt: now,
-        };
-
-        if (existing && Object.keys(matchingPolicyPatch).length > 1) {
-          await trx
-            .update(wmsTables.productMatchings)
-            .set(matchingPolicyPatch)
-            .where(eq(wmsTables.productMatchings.variantId, variantId));
-        }
-
-        await this.upsertSalesVariantPolicy(
-          trx,
-          variantId,
-          policy,
-          {
-            preStockSellable: existing?.preStockSellable ?? true,
-            alwaysSellableZeroStock: existing?.alwaysSellableZeroStock ?? false,
-          },
-          now,
-        );
+        await this.savePolicy(trx, variantId, policy);
 
         await this.productSellableQuantity.recalculateAndPublishForVariant(variantId, trx);
         const response = await this.getVariantMatchingBatch([variantId], trx);
         return response.data[0];
       },
       tx as MergedTx | undefined,
+    );
+  }
+
+  private async savePolicy(trx: DbTx, variantId: string, policy: StockPolicyPatch): Promise<void> {
+    const existing = await trx.query.productMatchings.findFirst({
+      where: (m, { eq }) => eq(m.variantId, variantId),
+    });
+    const now = new Date();
+    const matchingPolicyPatch = {
+      ...(policy?.preStockSellable !== undefined ? { preStockSellable: policy.preStockSellable } : {}),
+      ...(policy?.alwaysSellableZeroStock !== undefined
+        ? { alwaysSellableZeroStock: policy.alwaysSellableZeroStock }
+        : {}),
+      updatedAt: now,
+    };
+
+    if (existing && Object.keys(matchingPolicyPatch).length > 1) {
+      await trx
+        .update(wmsTables.productMatchings)
+        .set(matchingPolicyPatch)
+        .where(eq(wmsTables.productMatchings.variantId, variantId));
+    }
+
+    await this.upsertSalesVariantPolicy(
+      trx,
+      variantId,
+      policy,
+      {
+        preStockSellable: existing?.preStockSellable ?? true,
+        alwaysSellableZeroStock: existing?.alwaysSellableZeroStock ?? false,
+      },
+      now,
     );
   }
 

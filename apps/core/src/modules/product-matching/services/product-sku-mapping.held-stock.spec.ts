@@ -1,0 +1,257 @@
+import { BadRequestError } from '@app/shared';
+import { productMasterVariants } from '../../catalog/schema/catalog.schema';
+import { ProductModel3dProjection } from '../../catalog/core/products/services/product-model3d-projection';
+import { wmsTables } from '../../inventory/schema/inventory.schema';
+import { HeldStockChangeDto } from '../dto/held-stock-change.dto';
+import { VariantMatchingBatchItemDto } from '../dto/variant-matching-batch.dto';
+import { HeldStockChangedError } from '../product-matching.errors';
+import { ProductSkuMappingService } from './product-sku-mapping.service';
+
+const VERSION = '99999999-9999-4999-8999-999999999999';
+const MASTER = '88888888-8888-4888-8888-888888888888';
+const VARIANT_A = '11111111-1111-4111-8111-111111111111';
+const VARIANT_B = '22222222-2222-4222-8222-222222222222';
+const SKU_OLD = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const SKU_NEW = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+
+type Write = { kind: 'insert' | 'update' | 'delete'; table: unknown; values?: unknown };
+
+function storedItem(variantId: string, overrides: Partial<VariantMatchingBatchItemDto['stockPolicy']> = {}) {
+  const stockPolicy = {
+    preStockSellable: false,
+    alwaysSellableZeroStock: false,
+    availabilityOverride: null,
+    comingSoonDate: null,
+    restockDate: null,
+    restockApproximate: false,
+    discontinuing: false,
+    ...overrides,
+  };
+
+  return {
+    variantId,
+    exists: true,
+    matching: {
+      id: `matching-${variantId}`,
+      variantId,
+      masterId: MASTER,
+      skuGroupId: null,
+      status: 'matched',
+      priority: 'normal',
+      strategy: 'variant',
+      isResolved: true,
+      preStockSellable: stockPolicy.preStockSellable,
+      alwaysSellableZeroStock: stockPolicy.alwaysSellableZeroStock,
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+      stockPolicy,
+      links: [{ skuId: SKU_OLD, quantity: 1 }],
+    },
+    stockPolicy,
+    projection: null,
+  };
+}
+
+function setup(versionVariantIds: string[], stored: ReturnType<typeof storedItem>[]) {
+  const order: string[] = [];
+  const writes: Write[] = [];
+  const matchingRow = (variantId: string) => ({
+    id: `matching-${variantId}`,
+    variantId,
+    masterId: MASTER,
+    preStockSellable: false,
+    alwaysSellableZeroStock: false,
+  });
+  let lastVariantId = '';
+  const tx = {
+    execute: jest.fn(async () => {
+      order.push('lockVariant');
+
+      return [];
+    }),
+    select: jest.fn(() => ({
+      from: (table: unknown) => ({
+        where: async () =>
+          table === productMasterVariants
+            ? versionVariantIds.map((variantId) => ({ variantId, masterId: MASTER }))
+            : [],
+      }),
+    })),
+    query: {
+      productMatchings: {
+        findFirst: jest.fn(async () => matchingRow(lastVariantId)),
+      },
+      salesVariantPolicies: { findFirst: jest.fn(async () => null) },
+      productVariantSkuLinks: {
+        findMany: jest.fn(async () => [
+          { productMatchingId: `matching-${lastVariantId}`, skuId: SKU_OLD, quantity: 1 },
+        ]),
+      },
+    },
+    insert: jest.fn((table: unknown) => ({
+      values: (values: unknown) => {
+        writes.push({ kind: 'insert', table, values });
+
+        return { onConflictDoUpdate: async () => undefined, returning: async () => [] };
+      },
+    })),
+    update: jest.fn((table: unknown) => ({
+      set: (values: unknown) => {
+        writes.push({ kind: 'update', table, values });
+
+        return {
+          where: () =>
+            Object.assign(Promise.resolve([]), { returning: async () => [{ id: `matching-${lastVariantId}` }] }),
+        };
+      },
+    })),
+    delete: jest.fn((table: unknown) => ({
+      where: async () => {
+        writes.push({ kind: 'delete', table });
+      },
+    })),
+  };
+  const projection: Pick<ProductModel3dProjection, 'lockSkus' | 'lockVariantTargets' | 'capture' | 'refresh'> = {
+    lockSkus: async () => {
+      order.push('lockSkus');
+    },
+    lockVariantTargets: async () => {
+      order.push('lockMaster');
+
+      return [];
+    },
+    capture: async () => new Map(),
+    refresh: jest.fn(async () => undefined),
+  };
+  const productSellableQuantity = {
+    recalculateAndPublishForVariant: jest.fn(),
+    recalculateAndPublishForVariants: jest.fn(),
+    getByVariantIds: jest.fn(async () => []),
+  };
+  const fulfillmentBacklog = { wakeBacklogsWaitingForVariant: jest.fn(async () => 0) };
+  const linkResolver = {
+    resolve: jest.fn(async (links: { skuId: string; quantity: number }[]) => links),
+    reserveNewSkuNames: jest.fn(),
+  };
+  const dbService = {
+    run: jest.fn((fn: (trx: unknown) => unknown, outer?: unknown) => fn(outer ?? tx)),
+  };
+  const service: ProductSkuMappingService = Reflect.construct(ProductSkuMappingService, [
+    dbService,
+    productSellableQuantity,
+    fulfillmentBacklog,
+    linkResolver,
+    projection,
+  ]);
+
+  jest.spyOn(service, 'getVariantMatchingBatch').mockResolvedValue({ data: stored });
+
+  const apply = (changes: HeldStockChangeDto[]) => {
+    lastVariantId = changes[0]?.variantId ?? '';
+
+    return service.applyHeldStock(VERSION, changes);
+  };
+
+  return { apply, order, writes, productSellableQuantity, fulfillmentBacklog, projection };
+}
+
+describe('ProductSkuMappingService.applyHeldStock', () => {
+  it('그사이 바뀐 옵션이 있으면 아무것도 쓰지 않고 옵션을 모두 담아 한 번 거절한다', async () => {
+    const { apply, writes } = setup(
+      [VARIANT_A, VARIANT_B],
+      [storedItem(VARIANT_A, { availabilityOverride: 'coming_soon' }), storedItem(VARIANT_B, { discontinuing: true })],
+    );
+
+    const result = apply([
+      {
+        variantId: VARIANT_A,
+        policy: { availabilityOverride: 'manual_out_of_stock' },
+        expected: { policy: { availabilityOverride: null } },
+      },
+      { variantId: VARIANT_B, policy: { discontinuing: true }, expected: { policy: { discontinuing: false } } },
+    ]);
+
+    await expect(result).rejects.toBeInstanceOf(HeldStockChangedError);
+    await expect(result).rejects.toMatchObject({ variantIds: [VARIANT_A, VARIANT_B] });
+    expect(writes).toEqual([]);
+  });
+
+  it('발행할 버전에 없는 옵션은 거절한다', async () => {
+    const { apply, writes } = setup([VARIANT_A], [storedItem(VARIANT_B)]);
+
+    await expect(
+      apply([
+        { variantId: VARIANT_B, policy: { discontinuing: true }, expected: { policy: { discontinuing: false } } },
+      ]),
+    ).rejects.toBeInstanceOf(BadRequestError);
+    expect(writes).toEqual([]);
+  });
+
+  it('재고, 상품, 옵션 순서로 잠그고 판매 방식만 바꾼다. 재계산과 최종 이벤트는 발행이 한다', async () => {
+    const { apply, order, writes, productSellableQuantity, fulfillmentBacklog, projection } = setup(
+      [VARIANT_A],
+      [storedItem(VARIANT_A)],
+    );
+
+    await apply([
+      {
+        variantId: VARIANT_A.toUpperCase(),
+        policy: { availabilityOverride: 'manual_out_of_stock', comingSoonDate: null },
+        expected: { policy: { availabilityOverride: null, comingSoonDate: null } },
+      },
+    ]);
+
+    expect(order).toEqual(['lockMaster', 'lockVariant']);
+    expect(writes).toEqual([
+      {
+        kind: 'insert',
+        table: wmsTables.salesVariantPolicies,
+        values: expect.objectContaining({
+          variantId: VARIANT_A,
+          availabilityOverride: 'manual_out_of_stock',
+          preStockSellable: false,
+        }),
+      },
+    ]);
+    expect(productSellableQuantity.recalculateAndPublishForVariant).not.toHaveBeenCalled();
+    expect(productSellableQuantity.recalculateAndPublishForVariants).not.toHaveBeenCalled();
+    expect(projection.refresh).not.toHaveBeenCalled();
+    expect(fulfillmentBacklog.wakeBacklogsWaitingForVariant).not.toHaveBeenCalled();
+  });
+
+  it('재고 연결을 바꾸면 지금 판매 정책을 지키고 대기 중인 주문을 깨운다', async () => {
+    const { apply, order, writes, fulfillmentBacklog } = setup(
+      [VARIANT_A],
+      [storedItem(VARIANT_A, { preStockSellable: false })],
+    );
+
+    await apply([
+      {
+        variantId: VARIANT_A,
+        links: [{ skuId: SKU_NEW, quantity: 2 }],
+        expected: { links: [{ skuId: SKU_OLD, quantity: 1 }] },
+      },
+    ]);
+
+    expect(order).toEqual(['lockSkus', 'lockMaster', 'lockVariant']);
+    expect(writes).toEqual([
+      {
+        kind: 'update',
+        table: wmsTables.productMatchings,
+        values: expect.objectContaining({ masterId: MASTER, status: 'matched', preStockSellable: false }),
+      },
+      { kind: 'delete', table: wmsTables.productVariantSkuLinks },
+      {
+        kind: 'insert',
+        table: wmsTables.productVariantSkuLinks,
+        values: [{ productMatchingId: `matching-${VARIANT_A}`, skuId: SKU_NEW, quantity: 2 }],
+      },
+      {
+        kind: 'insert',
+        table: wmsTables.salesVariantPolicies,
+        values: expect.objectContaining({ variantId: VARIANT_A, preStockSellable: false }),
+      },
+    ]);
+    expect(fulfillmentBacklog.wakeBacklogsWaitingForVariant).toHaveBeenCalledWith(VARIANT_A, expect.anything());
+  });
+});

@@ -3,9 +3,11 @@ import { Test } from '@nestjs/testing';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { ConflictError } from '@app/shared';
 import { SkuNameRepeatedError, SkuNameTakenError } from '../../modules/inventory/sku-catalog/sku-catalog.errors';
+import { HeldStockChangedError } from '../../modules/product-matching/product-matching.errors';
 import { createGlobalExceptionFilters } from './exception-filters';
 
 const SKU_ID = '44444444-4444-4444-8444-444444444444';
+const OTHER_ID = '55555555-5555-4555-8555-555555555555';
 
 @Controller()
 class ThrowingController {
@@ -25,6 +27,11 @@ class ThrowingController {
   @Get('repeated')
   repeated() {
     throw new SkuNameRepeatedError('젤 컬러');
+  }
+
+  @Get('held')
+  held() {
+    throw new HeldStockChangedError([SKU_ID, OTHER_ID]);
   }
 
   @Get('linked')
@@ -89,6 +96,19 @@ describe('createGlobalExceptionFilters', () => {
         error: 'SKU_NAME_REPEATED',
         code: 'SKU_NAME_REPEATED',
         message: '새로 만들 재고에 같은 이름이 두 번 있어요: 젤 컬러',
+      },
+    });
+  });
+
+  it('그사이 바뀐 옵션이 있으면 한 번의 409 로 옵션을 모두 알려 준다', async () => {
+    expect(await get('/held')).toEqual({
+      status: 409,
+      body: {
+        success: false,
+        error: 'HELD_STOCK_CHANGED',
+        code: 'HELD_STOCK_CHANGED',
+        message: '그사이 재고 연결이나 판매 방식이 바뀐 옵션이 2개 있어요',
+        errors: [{ variantId: SKU_ID }, { variantId: OTHER_ID }],
       },
     });
   });

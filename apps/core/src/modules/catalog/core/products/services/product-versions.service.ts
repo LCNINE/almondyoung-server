@@ -1,4 +1,4 @@
-import { Injectable, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, BadRequestException, Inject, forwardRef } from '@nestjs/common';
 import { DbService, InjectDb } from '@app/db';
 import { NotFoundError, ConflictError } from '@app/shared';
 import { InjectPublisher, PublisherFor } from '@app/events';
@@ -57,6 +57,8 @@ import { v7 as uuidv7 } from 'uuid';
 import { deleteEntitiesIfUnmapped } from '../../version-isolation/delete-if-unmapped';
 import { AuditChanges, diffFields, recordProductAudit } from './product-audit-log';
 import { lockProductMasters } from './product-master-lock';
+import { ProductSkuMappingService } from '../../../../product-matching/services/product-sku-mapping.service';
+import { HeldStockChangeDto } from '../../../../product-matching/dto/held-stock-change.dto';
 
 /**
  * publish 를 유발한 작업의 성격. 임포트 워커와 단건 UI 가 같은 `publishVersion` 을
@@ -66,6 +68,7 @@ export interface PublishVersionOptions {
   expectedActiveVersionId?: string | null;
   origin?: ProductPublishOrigin;
   importSessionId?: string;
+  heldStock?: HeldStockChangeDto[];
 }
 
 @Injectable()
@@ -85,6 +88,8 @@ export class ProductVersionsService {
     private readonly purchaseConstraints: ProductPurchaseConstraintsService,
     private readonly quantityDiscounts: QuantityDiscountManager,
     private readonly productAddons: ProductAddonManager,
+    @Inject(forwardRef(() => ProductSkuMappingService))
+    private readonly skuMapping: ProductSkuMappingService,
   ) {}
 
   async getVersionTree(masterId: string, tx?: DbTransaction): Promise<VersionTreeNode[]> {
@@ -292,6 +297,12 @@ export class ProductVersionsService {
     return this.db.run(async (tx) => {
       // 모든 게시가 이 잠금으로 줄을 선다. 상품 잠금보다 먼저 잡아야 추가 상품 연결 옮기기와 교착하지 않는다
       await lockProductAddonLinks(tx);
+      const heldStock = options?.heldStock ?? [];
+
+      if (heldStock.length > 0) {
+        await this.skuMapping.lockHeldStockSkus(heldStock, tx);
+      }
+
       const initial = await this.getVersionById(versionId, tx);
       await lockProductMasters(tx, [initial.masterId]);
 
@@ -370,6 +381,10 @@ export class ProductVersionsService {
       // 새 active 의 매칭되지 않은 variant 에 대해 이전 active 의 같은 옵션 조합 variant 로부터
       // matching+links 를 인계 (inventory 모듈 직접 접근 — docs/adr/0004 참조)
       await this._reconcileMatchingsAfterPublish(version.id, previousActiveVersion?.id ?? null, tx);
+
+      if (heldStock.length > 0) {
+        await this.skuMapping.applyHeldStock(version.id, heldStock, tx);
+      }
 
       // Library 의 variant↔asset 매칭도 같은 패턴으로 인계 (옵션 조합 일치 시)
       await this._reconcileAssetLinksAfterPublish(version.id, previousActiveVersion?.id ?? null, tx);

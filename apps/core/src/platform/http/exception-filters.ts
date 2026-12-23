@@ -1,6 +1,7 @@
 import { ArgumentsHost, Catch, ConflictException, ExceptionFilter } from '@nestjs/common';
 import { GlobalExceptionFilter } from '@app/shared';
 import { SkuNameTakenError } from '../../modules/inventory/sku-catalog/sku-catalog.errors';
+import { HeldStockChangedError } from '../../modules/product-matching/product-matching.errors';
 
 @Catch(SkuNameTakenError)
 export class SkuNameTakenFilter extends GlobalExceptionFilter {
@@ -15,6 +16,19 @@ export class SkuNameTakenFilter extends GlobalExceptionFilter {
   }
 }
 
+@Catch(HeldStockChangedError)
+export class HeldStockChangedFilter extends GlobalExceptionFilter {
+  catch(exception: HeldStockChangedError, host: ArgumentsHost) {
+    const response = new ConflictException({
+      code: exception.getErrorCode(),
+      message: exception.message,
+      errors: exception.variantIds.map((variantId) => ({ variantId })),
+    });
+
+    return super.catch(response, host);
+  }
+}
+
 export function createGlobalExceptionFilters(): ExceptionFilter[] {
-  return [new GlobalExceptionFilter(), new SkuNameTakenFilter()];
+  return [new GlobalExceptionFilter(), new SkuNameTakenFilter(), new HeldStockChangedFilter()];
 }
