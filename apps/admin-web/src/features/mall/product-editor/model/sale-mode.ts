@@ -32,23 +32,18 @@ export function mergePolicy(
   row: EditorRow,
   before: StockPolicyDto,
   after: StockPolicyDto
-): Pick<EditorRow, 'saleMode' | 'date' | 'restockDate' | 'discontinuing'> {
-  const isDateMine = row.date !== dateFor(before, row.saleMode);
-  const myDate = isDateMine ? row.date : undefined;
-  const wasComingSoon = row.saleMode === 'comingSoon';
-  const myReleaseDate = wasComingSoon ? myDate : undefined;
-  const myRestockDate = wasComingSoon ? row.restockDate : myDate;
+): Pick<EditorRow, 'saleMode' | 'date' | 'discontinuing'> {
   const saleMode =
     row.saleMode === readSaleMode(before) ? readSaleMode(after) : row.saleMode;
-  const isComingSoon = saleMode === 'comingSoon';
-  const myShownDate = isComingSoon ? myReleaseDate : myRestockDate;
+  const isSameKind =
+    (row.saleMode === 'comingSoon') === (saleMode === 'comingSoon');
+  const isDateMine = isSameKind && row.date !== dateFor(before, row.saleMode);
   const isDiscontinuingMine =
     row.discontinuing !== (before.discontinuing ?? false);
 
   return {
     saleMode,
-    date: myShownDate === undefined ? dateFor(after, saleMode) : myShownDate,
-    restockDate: isComingSoon ? myRestockDate : undefined,
+    date: isDateMine ? row.date : dateFor(after, saleMode),
     discontinuing: isDiscontinuingMine
       ? row.discontinuing
       : (after.discontinuing ?? false),
@@ -69,10 +64,6 @@ export function changeSaleMode(
 
   if (wasComingSoon === isComingSoon) {
     return { ...row, saleMode };
-  }
-
-  if (!isComingSoon && row.restockDate !== undefined) {
-    return { ...row, saleMode, date: row.restockDate, restockDate: undefined };
   }
 
   const date = isComingSoon ? original?.comingSoonDate : original?.restockDate;
@@ -112,24 +103,19 @@ function toDates(
   const originalRestockDate = original.restockDate ?? null;
   const originalApproximate = original.restockApproximate ?? false;
 
-  function toRestock(restockDate: string | null) {
-    return {
-      restockDate,
-      restockApproximate:
-        restockDate === originalRestockDate && originalApproximate,
-    };
-  }
-
   if (row.saleMode === 'comingSoon') {
     return {
       comingSoonDate: row.date,
-      ...toRestock(
-        row.restockDate === undefined ? originalRestockDate : row.restockDate
-      ),
+      restockDate: originalRestockDate,
+      restockApproximate: originalApproximate,
     };
   }
 
-  return { comingSoonDate: null, ...toRestock(row.date) };
+  return {
+    comingSoonDate: null,
+    restockDate: row.date,
+    restockApproximate: row.date === originalRestockDate && originalApproximate,
+  };
 }
 
 function toAvailabilityOverride(

@@ -1677,6 +1677,35 @@ describe('새 재고', () => {
     ]);
   });
 
+  it('다시 읽으니 출시 예정이 됐으면 고친 재입고 예정일은 버리고 보내지 않는다', async () => {
+    const server = createServer();
+    const editor = openEditor(server);
+    loseResponse(server.api.saveMatchings);
+    server.api.readMatchings.mockRejectedValueOnce(new Error('offline'));
+    await editor.saver.createSkus(requestsOf(editor));
+    const { id } = server.variants()[1];
+    const release = {
+      availabilityOverride: 'coming_soon' as const,
+      comingSoonDate: '2027-06-01',
+      restockDate: '2027-03-01',
+    };
+    const matching = server.matchings.get(id);
+
+    if (matching) {
+      matching.policy = { ...matching.policy, ...release };
+    }
+
+    editor.editRow(1, { date: '2027-05-05' });
+    await editor.saver.save();
+
+    expect(editor.form().rows[1]).toMatchObject({
+      saleMode: 'comingSoon',
+      date: '2027-06-01',
+    });
+    expect(server.sent.matchings).toHaveLength(1);
+    expect(server.matchings.get(id)?.policy).toMatchObject(release);
+  });
+
   it('다른 곳에서 먼저 연결했으면 만들지 않고 그 연결을 읽어 온다', async () => {
     const server = createServer();
     const editor = openEditor(server);

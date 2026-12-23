@@ -72,7 +72,6 @@ function inheritRow(row: EditorRow, source: EditorRow): EditorRow {
     membershipPrice: source.membershipPrice,
     saleMode: source.saleMode,
     date: source.date,
-    restockDate: source.restockDate,
     discontinuing: source.discontinuing,
     active: source.active,
   };

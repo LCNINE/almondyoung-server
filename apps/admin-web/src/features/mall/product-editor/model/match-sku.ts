@@ -177,13 +177,18 @@ export function matchTaken(
   options: NamedOptions,
   taken: ReadonlyMap<string, NamedSku[]>
 ): RowMatch {
-  const candidatesByKey = readCandidates(options, [...taken.values()].flat());
+  const skus = new Map([...taken.values()].flat().map((sku) => [sku.id, sku]));
+  const candidatesByKey = readCandidates(options, [...skus.values()]);
 
-  return claimSkus(
-    options.rows,
-    new Set(taken.keys()),
-    new Map([...candidatesByKey, ...taken])
-  );
+  for (const [key, refused] of taken) {
+    const candidates = [...(candidatesByKey.get(key) ?? []), ...refused];
+
+    candidatesByKey.set(key, [
+      ...new Map(candidates.map((sku) => [sku.id, sku])).values(),
+    ]);
+  }
+
+  return claimSkus(options.rows, new Set(taken.keys()), candidatesByKey);
 }
 
 export function matchRows(

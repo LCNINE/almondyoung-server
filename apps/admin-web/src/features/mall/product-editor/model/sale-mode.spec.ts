@@ -233,32 +233,12 @@ describe('mergePolicy', () => {
     });
   });
 
-  it('재입고 예정일만 고쳤으면 서버의 출시 예정을 받고, 고친 날짜도 함께 보낸다', () => {
+  it('재입고 예정일만 고쳤는데 서버가 출시 예정이 됐으면 서버 값을 받고 아무것도 지우지 않는다', () => {
     const edited = { ...load(before), date: '2027-03-03' };
     const merged = { ...edited, ...mergePolicy(edited, before, after) };
 
-    expect(merged).toMatchObject({
-      saleMode: 'comingSoon',
-      date: '2027-06-01',
-      restockDate: '2027-03-03',
-    });
-    expect(toMatchingPolicy(merged, after)).toMatchObject({
-      availabilityOverride: 'coming_soon',
-      comingSoonDate: '2027-06-01',
-      restockDate: '2027-03-03',
-    });
-    expect(changeSaleMode(merged, 'stock', after)).toMatchObject({
-      saleMode: 'stock',
-      date: '2027-03-03',
-      restockDate: undefined,
-    });
-  });
-
-  it('지운 재입고 예정일도 출시 예정을 받은 뒤에 지운 채로 보낸다', () => {
-    const edited = { ...load(before), date: null };
-    const merged = { ...edited, ...mergePolicy(edited, before, after) };
-
-    expect(toMatchingPolicy(merged, after).restockDate).toBeNull();
+    expect(merged).toEqual(load(after));
+    expect(toMatchingPolicy(merged, after)).toEqual(after);
   });
 
   it('출시일만 고쳤는데 서버가 출시 예정을 풀었으면 서버의 방식을 받는다', () => {
@@ -268,15 +248,6 @@ describe('mergePolicy', () => {
       saleMode: 'stock',
       date: '2027-01-01',
       discontinuing: false,
-    });
-  });
-
-  it('맡아 둔 재입고 예정일은 출시 예정이 풀리면 다시 보인다', () => {
-    const kept = { ...load(after), restockDate: '2027-03-03' };
-
-    expect(mergePolicy(kept, after, before)).toMatchObject({
-      saleMode: 'stock',
-      date: '2027-03-03',
     });
   });
 });

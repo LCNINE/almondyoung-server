@@ -11,7 +11,6 @@ export type EditorRow = {
   quantityPerSale: number;
   saleMode: SaleMode;
   date: string | null;
-  restockDate?: string | null;
   discontinuing: boolean;
   active: boolean;
 };

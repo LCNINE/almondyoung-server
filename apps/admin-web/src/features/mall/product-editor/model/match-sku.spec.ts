@@ -3,6 +3,7 @@ import {
   findSkuCandidates,
   isSameName,
   matchRows,
+  matchTaken,
   normalizeName,
   toSkuName,
 } from './match-sku';
@@ -199,6 +200,32 @@ it('고른 줄만 세되, 다른 줄과 겹치는지는 표 전체로 본다', (
   expect(match.single.size).toBe(0);
   expect(match.unclear).toEqual([rows[1]]);
   expect(match.none).toEqual([]);
+});
+
+it('이름이 겹친 두 줄이 서로의 재고와도 맞으면 둘 다 정하지 않는다', () => {
+  const { groups, rows } = optionsOf([['A B', 'AB']]);
+  const match = matchTaken(
+    { productName: PRODUCT, groups, rows },
+    new Map([
+      [rows[0].key, [sku('젤 컬러 10ml [A B]')]],
+      [rows[1].key, [sku('젤 컬러 10ml [AB]')]],
+    ])
+  );
+
+  expect(match.single.size).toBe(0);
+  expect(match.unclear).toEqual(rows);
+});
+
+it('이름을 고쳐 옵션과 맞지 않아도 겹친 재고는 그 줄의 후보다', () => {
+  const { groups, rows } = optionsOf([['레드', '블루']]);
+  const other = sku('고친 이름');
+
+  expect([
+    ...matchTaken(
+      { productName: PRODUCT, groups, rows },
+      new Map([[rows[0].key, [other]]])
+    ).single,
+  ]).toEqual([[rows[0].key, other]]);
 });
 
 it('새 재고 이름은 상품명 뒤 대괄호에 옵션을 넣고, 다시 찾을 수 있다', () => {
