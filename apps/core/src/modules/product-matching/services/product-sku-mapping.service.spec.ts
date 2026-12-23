@@ -1,3 +1,4 @@
+import { LockWait } from '../../../platform/database/lock-wait';
 import { createModel3dProjectionStub } from './__fixtures__/model3d-projection.stub';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { productMasterVariants, productVariants } from '../../catalog/schema/catalog.schema';
@@ -656,7 +657,7 @@ describe('ProductSkuMappingService', () => {
     expect(linkResolver.resolve).toHaveBeenCalledWith(
       [{ skuId: existingSku, quantity: 2 }, { newSku: { name: 'S / 검정' } }],
       tx,
-      {},
+      { wait: expect.any(LockWait) },
     );
 
     // 리졸버가 돌려준 매핑이 그대로 링크로 들어간다

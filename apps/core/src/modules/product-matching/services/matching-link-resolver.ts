@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import { LockWait } from '../../../platform/database/lock-wait';
 import { DbTx } from '../../inventory/schema/inventory.schema';
 import { SkuCatalogService } from '../../inventory/sku-catalog/services/sku-catalog.service';
 import { CreateSkuDto, SkuCreationSource } from '../../inventory/sku-catalog/dto/create-sku.dto';
@@ -14,23 +15,23 @@ import { SkuQuantityMapping } from '../strategies/matching-strategy.interface';
 export class MatchingLinkResolver {
   constructor(private readonly skuCatalogService: SkuCatalogService) {}
 
-  async reserveNewSkuNames(links: MatchingLinkInputDto[], trx: DbTx): Promise<void> {
+  async reserveNewSkuNames(links: MatchingLinkInputDto[], trx: DbTx, wait?: LockWait): Promise<void> {
     const names = links.flatMap((link) => (link.newSku && !link.skuId ? [link.newSku.name] : []));
 
     if (names.length > 0) {
-      await this.skuCatalogService.reserveNames(names, trx);
+      await this.skuCatalogService.reserveNames(names, trx, wait);
     }
   }
 
   async resolve(
     links: MatchingLinkInputDto[],
     trx: DbTx,
-    options: { namesReserved?: boolean } = {},
+    options: { namesReserved?: boolean; wait?: LockWait } = {},
   ): Promise<SkuQuantityMapping[]> {
     const mappings: SkuQuantityMapping[] = [];
 
     if (!options.namesReserved) {
-      await this.reserveNewSkuNames(links, trx);
+      await this.reserveNewSkuNames(links, trx, options.wait);
     }
 
     // 순차 생성이어야 한다. SkuCatalogManager.generateSkuCode 가 max(code) 를 읽어

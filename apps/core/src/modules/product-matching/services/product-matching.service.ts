@@ -15,6 +15,8 @@ import { FulfillmentOrderCreationBacklogService } from '../../fulfillment/backlo
 import { AuditContext, AuditService } from '../../inventory/shared/services/audit.service';
 import { productMasterVersions, productVariants } from '../../catalog/schema/catalog.schema';
 import { BadRequestError } from '@app/shared';
+import { LockWait } from '../../../platform/database/lock-wait';
+import { newSkuCreationWait } from '../../inventory/sku-catalog/services/sku-catalog.manager';
 import { MatchingLinkResolver } from './matching-link-resolver';
 import { hasSalePolicyInput, toSalePolicyPatch } from './sale-policy-patch';
 import { isFixedSaleFlagPair, keepSaleFlags, withoutSaleFlags } from './stock-only-save';
@@ -90,15 +92,17 @@ export class ProductMatchingService {
     this.strategies.set('variant', new VariantMatchingStrategy(dbService));
   }
 
-  private async captureModelProjection(trx: DbTx, variantIds: string[], skuIds: string[] = []) {
+  private async captureModelProjection(trx: DbTx, variantIds: string[], skuIds: string[] = [], wait?: LockWait) {
     const tx = trx as unknown as DbTransaction;
     const ids = [...new Set(skuIds)].sort();
+    const lockSkus = () => this.modelProjection.lockSkus(tx, ids);
+    const lockMasters = () => this.modelProjection.lockVariantTargets(tx, variantIds);
 
     if (ids.length > 0) {
-      await this.modelProjection.lockSkus(tx, ids);
+      await (wait ? wait.take(lockSkus) : lockSkus());
     }
 
-    const targets = await this.modelProjection.lockVariantTargets(tx, variantIds);
+    const targets = await (wait ? wait.take(lockMasters) : lockMasters());
     const before = await this.modelProjection.capture(tx, targets);
 
     return { tx, targets, before };
@@ -1135,15 +1139,17 @@ export class ProductMatchingService {
           : skuMappings?.length
             ? skuMappings.map((mapping) => mapping.skuId)
             : (skuIds ?? []);
-        const modelState = await this.captureModelProjection(trx, [productMatching.variantId], modelSkuIds);
+        const wait = links?.some((link) => link.newSku) ? newSkuCreationWait(trx) : undefined;
+        const modelState = await this.captureModelProjection(trx, [productMatching.variantId], modelSkuIds, wait);
 
-        await lockProductVariants(trx, [productMatching.variantId]);
+        await lockProductVariants(trx, [productMatching.variantId], wait);
+        await wait?.release();
 
         let mappings: SkuQuantityMapping[];
 
         if (links && links.length > 0) {
           // newSku 가 있으면 여기서 이 트랜잭션 위에 SKU 가 만들어진다.
-          mappings = await this.linkResolver.resolve(links, trx);
+          mappings = await this.linkResolver.resolve(links, trx, { wait });
         } else if (skuMappings && skuMappings.length > 0) {
           mappings = skuMappings.map((mapping) => ({
             skuId: mapping.skuId,
@@ -1180,7 +1186,7 @@ export class ProductMatchingService {
           .where(eq(wmsTables.productMatchings.id, matchingId))
           .limit(1);
         const chosenPolicy =
-          stockPolicy && isFixedSaleFlagPair(stockPolicy) ? withoutSaleFlags(stockPolicy) : stockPolicy;
+          stockPolicy && hasLinks && isFixedSaleFlagPair(stockPolicy) ? withoutSaleFlags(stockPolicy) : stockPolicy;
         const finalStockPolicy = keepSaleFlags(chosenPolicy, stored);
 
         const [updatedMatching] = await trx

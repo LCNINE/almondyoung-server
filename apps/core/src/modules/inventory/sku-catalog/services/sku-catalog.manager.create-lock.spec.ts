@@ -13,12 +13,12 @@ class LockTimeout extends Error {
 }
 
 function setup(lock: 'granted' | 'busy' | 'broken') {
-  const statements: Array<{ text: string; params: unknown[]; inSavepoint: boolean }> = [];
+  const statements: Array<{ text: string; params: unknown[] }> = [];
   const writes: unknown[] = [];
-  const run = (inSavepoint: boolean) => async (statement: SQL) => {
+  const execute = async (statement: SQL) => {
     const { sql: text, params } = dialect.sqlToQuery(statement);
 
-    statements.push({ text, params, inSavepoint });
+    statements.push({ text, params });
 
     if (text.includes('pg_advisory_xact_lock') && lock === 'busy') {
       throw new Error('Failed query', { cause: new LockTimeout('canceling statement due to lock timeout') });
@@ -41,9 +41,7 @@ function setup(lock: 'granted' | 'busy' | 'broken') {
     return query;
   };
   const tx = {
-    execute: run(false),
-    transaction: async (body: (savepoint: { execute: ReturnType<typeof run> }) => Promise<void>) =>
-      body({ execute: run(true) }),
+    execute,
     select: reading,
     insert: (table: unknown) => ({
       values: (values: unknown) => {
@@ -73,15 +71,11 @@ describe('재고 만들기 공용 잠금 기다리기', () => {
     const { manager, statements, writes } = setup('granted');
 
     await expect(manager.createBare(newSku)).resolves.toEqual({ id: 'sku-1', name: '새 재고', code: 'P00001' });
-    expect(statements.map(({ text, params, inSavepoint }) => ({ text, params, inSavepoint }))).toEqual([
-      { text: "SELECT current_setting('lock_timeout') AS value", params: [], inSavepoint: false },
-      {
-        text: "SELECT set_config('lock_timeout', $1, true)",
-        params: [String(SKU_CREATE_LOCK_WAIT_MS)],
-        inSavepoint: true,
-      },
-      { text: "SELECT pg_advisory_xact_lock(hashtext('sku-catalog:create'))", params: [], inSavepoint: true },
-      { text: "SELECT set_config('lock_timeout', $1, true)", params: ['30s'], inSavepoint: false },
+    expect(statements).toEqual([
+      { text: "SELECT current_setting('lock_timeout') AS value", params: [] },
+      { text: "SELECT set_config('lock_timeout', $1, true)", params: [String(SKU_CREATE_LOCK_WAIT_MS)] },
+      { text: "SELECT pg_advisory_xact_lock(hashtext('sku-catalog:create'))", params: [] },
+      { text: "SELECT set_config('lock_timeout', $1, true)", params: ['30s'] },
     ]);
     expect(writes).toContain(wmsTables.skus);
   });

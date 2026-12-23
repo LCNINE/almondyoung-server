@@ -255,6 +255,35 @@ describe('재고 연결만 저장하면 지금 판매 값을 그대로 둔다', 
     expect(matching).toMatchObject(FLAGS);
   });
 
+  it('옛 방식으로 재고 번호만 보내면서 같은 두 값을 보낸 요청은 보낸 값을 그대로 쓴다', async () => {
+    const { policy, matching } = await resolve(COMING_SOON, {
+      ignore: false,
+      strategy: 'variant',
+      skuMappings: [{ skuId: SKU_ID, quantity: 1 }],
+      isGift: false,
+      stockPolicy: FLAGS,
+    });
+
+    expect(matching).toMatchObject(FLAGS);
+    expect(policy).toMatchObject({ ...COMING_SOON, ...FLAGS });
+  });
+
+  it('값을 하나만 보내면 그 값만 바꾸고, 보내지 않은 값은 채우지 않고 지금 값을 둔다', async () => {
+    const { matching } = await linkSku(COMING_SOON, { preStockSellable: true });
+
+    expect(matching).toMatchObject({ preStockSellable: true, alwaysSellableZeroStock: true });
+  });
+
+  it('요청을 읽을 때 보내지 않은 판매 값을 채우지 않는다', async () => {
+    const dto: StockPolicyDto = await pipe.transform(
+      { discontinuing: true },
+      { type: 'body', metatype: StockPolicyDto },
+    );
+
+    expect(dto.preStockSellable).toBeUndefined();
+    expect(dto.alwaysSellableZeroStock).toBeUndefined();
+  });
+
   it('재고만큼만 팔기로 고른 값은 그대로 받는다', async () => {
     const flags = { preStockSellable: false, alwaysSellableZeroStock: false };
     const { matching } = await linkSku(COMING_SOON, flags);

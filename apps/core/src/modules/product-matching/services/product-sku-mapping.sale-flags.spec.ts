@@ -1,4 +1,8 @@
+import { SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { BadRequestError } from '@app/shared';
+import { LockWait } from '../../../platform/database/lock-wait';
+import { SkuCreationBusyError } from '../../inventory/sku-catalog/sku-catalog.errors';
 import { createGlobalValidationPipe } from '../../../platform/http/validation-pipe';
 import { productMasterVariants, productVariants } from '../../catalog/schema/catalog.schema';
 import { ProductModel3dProjection } from '../../catalog/core/products/services/product-model3d-projection';
@@ -28,7 +32,12 @@ function rowsOrLimit(rows: Row[]) {
   return Object.assign(Promise.resolve(rows), { limit: async () => rows });
 }
 
-function createStore(initial: { matching?: Row | null; policy?: Row | null; links?: Row[]; masterId?: string } = {}) {
+const dialect = new PgDialect();
+
+function createStore(
+  initial: { matching?: Row | null; policy?: Row | null; links?: Row[]; masterId?: string; busy?: boolean } = {},
+) {
+  const executed: string[] = [];
   let matching: Row | null = initial.matching ?? null;
   let policy: Row | null = initial.policy ?? null;
   let links: Row[] = initial.links ?? [];
@@ -72,7 +81,17 @@ function createStore(initial: { matching?: Row | null; policy?: Row | null; link
     return query;
   };
   const tx = {
-    execute: async () => [],
+    execute: async (statement: SQL) => {
+      const { sql: text } = dialect.sqlToQuery(statement);
+
+      executed.push(text);
+
+      if (initial.busy && text.includes('pg_advisory_xact_lock')) {
+        throw new Error('Failed query', { cause: { code: '55P03' } });
+      }
+
+      return text.includes('current_setting') ? [{ value: '0' }] : [];
+    },
     query: {
       productMatchings: { findFirst: async () => matching },
       salesVariantPolicies: { findFirst: async () => policy },
@@ -168,6 +187,8 @@ function createStore(initial: { matching?: Row | null; policy?: Row | null; link
 
   return {
     service,
+    tx,
+    executed,
     steps,
     linkResolver,
     read: () => ({ matching, policy, links }),
@@ -292,7 +313,7 @@ describe('판매 정책 행이 있는지', () => {
 describe('여러 옵션의 새 재고를 한 번에 만들기', () => {
   const newSku = (name: string) => ({ name, holderId: MASTER, stockType: 'infinite' });
 
-  it('연결할 옵션과 재고만 만들 옵션을 한 트랜잭션에서 만들고 응답은 끝난 뒤에 읽는다', async () => {
+  it('연결할 옵션과 재고만 만들 옵션을 한 트랜잭션에서 만들고 응답도 그 트랜잭션 안에서 읽는다', async () => {
     const store = createStore();
     const read = jest.spyOn(store.service, 'getVariantMatchingBatch').mockImplementation(async () => {
       store.steps.push('read');
@@ -311,10 +332,10 @@ describe('여러 옵션의 새 재고를 한 번에 만들기', () => {
       'reserve 새 옵션,판매 중 옵션',
       'create 판매 중 옵션',
       'recalculate',
-      'commit',
       'read',
+      'commit',
     ]);
-    expect(read).toHaveBeenCalledWith([VARIANT], undefined);
+    expect(read).toHaveBeenCalledWith([VARIANT], store.tx);
     expect(store.read().links).toEqual([{ productMatchingId: 'matching-1', skuId: 'created-새 옵션', quantity: 1 }]);
   });
 
@@ -364,5 +385,78 @@ describe('여러 옵션의 새 재고를 한 번에 만들기', () => {
     await expect(attempt).rejects.toThrow(`상품에 없는 옵션입니다: ${VARIANT}`);
     expect(store.steps).toEqual([]);
     expect(store.linkResolver.reserveNewSkuNames).not.toHaveBeenCalled();
+  });
+});
+
+describe('저장한 값으로 답하기', () => {
+  it('한 옵션 저장의 응답도 끝나기 전에 같은 트랜잭션에서 읽는다', async () => {
+    const store = createStore(matched(STOCK_BOUND));
+    const read = jest.spyOn(store.service, 'getByVariant').mockImplementation(async () => {
+      store.steps.push('read');
+
+      return null;
+    });
+
+    await upsert(store, { links: [{ skuId: SKU, quantity: 2 }], policy: {} });
+
+    expect(store.steps.filter((step) => step !== 'write')).toEqual(['read', 'commit']);
+    expect(read).toHaveBeenCalledWith(VARIANT, store.tx);
+  });
+
+  it('여러 옵션 저장은 이 요청이 쓴 연결과 판매 값을 돌려준다', async () => {
+    const store = createStore();
+    const response = await upsertMany(store, {
+      items: [{ variantId: VARIANT, masterId: MASTER, links: [{ skuId: SKU, quantity: 4 }], policy: STOCK_BOUND }],
+    });
+
+    expect(response.data).toMatchObject([
+      { variantId: VARIANT, stockPolicy: STOCK_BOUND, matching: { links: [{ skuId: SKU, quantity: 4 }] } },
+    ]);
+  });
+});
+
+describe('새 재고를 만드는 요청의 잠금 기다리기', () => {
+  const creating = {
+    items: [
+      {
+        variantId: VARIANT,
+        masterId: MASTER,
+        links: [{ skuId: SKU, quantity: 1 }, { newSku: { name: '새 재고', holderId: MASTER, stockType: 'infinite' } }],
+        policy: FIXED,
+      },
+    ],
+  };
+  const SET = "SELECT set_config('lock_timeout', $1, true)";
+  const LOCK = 'SELECT pg_advisory_xact_lock(hashtext($1))';
+
+  it('옵션 잠금 앞에서 기다림 제한을 걸고, 잠근 뒤 원래 값으로 돌리며, 같은 제한을 재고 만들기 잠금에 넘긴다', async () => {
+    const store = createStore();
+
+    await upsertMany(store, creating);
+
+    expect(store.executed).toEqual(["SELECT current_setting('lock_timeout') AS value", SET, LOCK, SET]);
+    expect(store.linkResolver.reserveNewSkuNames).toHaveBeenCalledWith(
+      expect.anything(),
+      store.tx,
+      expect.any(LockWait),
+    );
+  });
+
+  it('제때 잠그지 못하면 아무것도 쓰지 않고 다시 누르라는 거절을 준다', async () => {
+    const store = createStore({ busy: true });
+
+    await expect(upsertMany(store, creating)).rejects.toBeInstanceOf(SkuCreationBusyError);
+    expect(store.steps).toEqual([]);
+  });
+
+  it('새 재고가 없는 저장은 기다림 제한을 걸지 않는다', async () => {
+    const store = createStore();
+
+    await upsertMany(store, {
+      items: [{ variantId: VARIANT, masterId: MASTER, links: [{ skuId: SKU, quantity: 1 }], policy: FIXED }],
+    });
+
+    expect(store.executed).toEqual([LOCK]);
+    expect(store.linkResolver.reserveNewSkuNames).toHaveBeenCalledWith(expect.anything(), store.tx, undefined);
   });
 });

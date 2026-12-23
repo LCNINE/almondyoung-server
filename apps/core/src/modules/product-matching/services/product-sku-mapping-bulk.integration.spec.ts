@@ -21,7 +21,11 @@ import { outboxPublisherFor } from '../../fulfillment/outbox/__support__/outbox-
 import { FulfillmentWorkflowGate } from '../../fulfillment/services/fulfillment-workflow-gate.service';
 import { ProductSellableQuantityService } from '../../inventory/product-sellable-quantity/services/product-sellable-quantity.service';
 import { wmsTables } from '../../inventory/schema/inventory.schema';
-import { SkuNameRepeatedError, SkuNameTakenError } from '../../inventory/sku-catalog/sku-catalog.errors';
+import {
+  SkuCreationBusyError,
+  SkuNameRepeatedError,
+  SkuNameTakenError,
+} from '../../inventory/sku-catalog/sku-catalog.errors';
 import { SkuCatalogManager } from '../../inventory/sku-catalog/services/sku-catalog.manager';
 import { SkuCatalogReader } from '../../inventory/sku-catalog/services/sku-catalog.reader';
 import { SkuCatalogService } from '../../inventory/sku-catalog/services/sku-catalog.service';
@@ -664,6 +668,55 @@ describeIfDb('ProductSkuMappingService.upsertMany (DB integration)', () => {
 
       await expect(attempt).rejects.toThrow('상품에 없는 옵션입니다');
       expect(await written(tx, own.tag, own.variantIds)).toEqual({ skus: [], links: [], matchings: [] });
+    });
+  });
+
+  it('새 재고를 만드는 저장은 옵션 잠금을 5초 남짓만 기다리고, 아무것도 쓰지 않은 채 다시 누르라고 거절한다', async () => {
+    await inRollback(async (tx) => {
+      const { tag, variantIds, items } = await seed(tx, 1, 'draft');
+      let release: () => void = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let locked: () => void = () => {};
+      const isLocked = new Promise<void>((resolve) => {
+        locked = resolve;
+      });
+      const holder = dbService.db.transaction(async (other) => {
+        await other.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${variantIds[0]}))`);
+        locked();
+        await held;
+      });
+
+      try {
+        await isLocked;
+
+        const startedAt = Date.now();
+
+        await expect(service.upsertMany({ items })).rejects.toBeInstanceOf(SkuCreationBusyError);
+        expect(Date.now() - startedAt).toBeLessThan(8000);
+        expect(await written(tx, tag, variantIds)).toEqual({ skus: [], links: [], matchings: [] });
+      } finally {
+        release();
+        await holder;
+      }
+
+      await expect(service.upsertMany({ items })).resolves.toMatchObject({ data: [{ variantId: variantIds[0] }] });
+    });
+  });
+
+  it('응답은 이 요청이 쓴 값이다', async () => {
+    await inRollback(async (tx) => {
+      const seeded = await seed(tx, 1, 'draft');
+      const [existing] = await seedSkus(tx, seeded, 1);
+      const policy = { preStockSellable: false, alwaysSellableZeroStock: false };
+      const response = await service.upsertMany({
+        items: [{ ...seeded.items[0], links: [{ skuId: existing.id, quantity: 3 }], policy }],
+      });
+
+      expect(response.data).toMatchObject([
+        { stockPolicy: policy, matching: { links: [{ skuId: existing.id, quantity: 3 }] } },
+      ]);
     });
   });
 });

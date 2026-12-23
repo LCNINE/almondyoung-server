@@ -2,7 +2,9 @@ import { lockProductVariants } from '../../inventory/product-sellable-quantity/s
 import { Injectable, BadRequestException, Logger, NotFoundException } from '@nestjs/common';
 import { BadRequestError, ConflictError, NotFoundError } from '@app/shared';
 import { AnyTx, DbService, InjectTypedDb, TxFor } from '@app/db';
+import { LockWait } from '../../../platform/database/lock-wait';
 import { MergedSchema } from '../../../platform/database/merged-schema';
+import { newSkuCreationWait } from '../../inventory/sku-catalog/services/sku-catalog.manager';
 import { wmsTables, DbTx } from '../../inventory/schema/inventory.schema';
 import { eq, inArray, isNull, sql, and, desc } from 'drizzle-orm';
 import { UpsertMatchingDto } from '../dto/upsert-matching.dto';
@@ -324,25 +326,32 @@ export class ProductSkuMappingService {
     );
   }
 
-  private async lockLinkedSkus(trx: DbTx, links: UpsertMatchingDto['links']) {
+  private async lockLinkedSkus(trx: DbTx, links: UpsertMatchingDto['links'], wait?: LockWait) {
     const catalogTx = trx as unknown as DbTransaction;
     const linkedSkuIds = [...new Set(links.flatMap((link) => (link.skuId ? [link.skuId] : [])))].sort();
 
     if (linkedSkuIds.length > 0) {
-      await this.modelProjection.lockSkus(catalogTx, linkedSkuIds);
+      const lock = () => this.modelProjection.lockSkus(catalogTx, linkedSkuIds);
+
+      await (wait ? wait.take(lock) : lock());
     }
 
     return catalogTx;
   }
 
-  private async lockForMatching(trx: DbTx, links: UpsertMatchingDto['links'], variantIds: string[]) {
-    const catalogTx = await this.lockLinkedSkus(trx, links);
-    const modelTargets =
-      variantIds.length > 0 ? await this.modelProjection.lockVariantTargets(catalogTx, variantIds) : [];
+  private async lockForMatching(trx: DbTx, links: UpsertMatchingDto['links'], variantIds: string[], wait?: LockWait) {
+    const catalogTx = await this.lockLinkedSkus(trx, links, wait);
+    const lockMasters = () => this.modelProjection.lockVariantTargets(catalogTx, variantIds);
+    const modelTargets = variantIds.length === 0 ? [] : await (wait ? wait.take(lockMasters) : lockMasters());
 
-    await lockProductVariants(trx, variantIds);
+    await lockProductVariants(trx, variantIds, wait);
+    await wait?.release();
 
     return { catalogTx, modelTargets };
+  }
+
+  private waitForCreation(trx: DbTx, links: UpsertMatchingDto['links'], newStockCount = 0): LockWait | undefined {
+    return newStockCount > 0 || links.some((link) => link.newSku) ? newSkuCreationWait(trx) : undefined;
   }
 
   async upsertMany(
@@ -350,7 +359,7 @@ export class ProductSkuMappingService {
     tx?: AnyTx,
     editorId?: string,
   ): Promise<VariantMatchingBatchResponseDto> {
-    const saved = await this.dbService.run(
+    return this.dbService.run(
       async (trx) => {
         const items = dto.items.map((item) => this.canonicaliseIds(item));
         const newStocks = (dto.newStocks ?? []).map((entry) => this.canonicaliseNewStock(entry));
@@ -359,7 +368,8 @@ export class ProductSkuMappingService {
 
         const variantIds = items.map((item) => item.variantId);
         const links = items.flatMap((item) => item.links);
-        const { catalogTx, modelTargets } = await this.lockForMatching(trx, links, variantIds);
+        const wait = this.waitForCreation(trx, links, newStocks.length);
+        const { catalogTx, modelTargets } = await this.lockForMatching(trx, links, variantIds, wait);
 
         await this.assertVariantsExist(trx, [...variantIds, ...newStocks.map((entry) => entry.variantId)]);
         await this.assertVariantsOfMaster(trx, items);
@@ -391,7 +401,11 @@ export class ProductSkuMappingService {
           await save(item);
         }
 
-        await this.linkResolver.reserveNewSkuNames([...links, ...newStocks.map(({ newSku }) => ({ newSku }))], trx);
+        await this.linkResolver.reserveNewSkuNames(
+          [...links, ...newStocks.map(({ newSku }) => ({ newSku }))],
+          trx,
+          wait,
+        );
 
         for (const item of items.filter(createsStock)) {
           await save(item);
@@ -411,13 +425,12 @@ export class ProductSkuMappingService {
 
         await this.modelProjection.refresh(catalogTx, modelTargets, previousModels);
 
-        return { variantIds, createdStocks };
+        const { data } = await this.getVariantMatchingBatch(variantIds, trx);
+
+        return dto.newStocks === undefined ? { data } : { data, createdStocks };
       },
       tx as MergedTx | undefined,
     );
-    const { data } = await this.getVariantMatchingBatch(saved.variantIds, tx);
-
-    return dto.newStocks === undefined ? { data } : { data, createdStocks: saved.createdStocks };
   }
 
   async lockHeldStockSkus(changes: HeldStockChangeDto[], tx: DbTransaction): Promise<void> {
@@ -646,16 +659,18 @@ export class ProductSkuMappingService {
   }
 
   async upsert(variantId: string, dto: UpsertMatchingDto, tx?: AnyTx) {
-    await this.dbService.run(
+    return this.dbService.run(
       async (trx) => {
         this.assertSavable(variantId, dto);
 
-        const { catalogTx, modelTargets } = await this.lockForMatching(trx, dto.links ?? [], [variantId]);
+        const wait = this.waitForCreation(trx, dto.links ?? []);
+        const { catalogTx, modelTargets } = await this.lockForMatching(trx, dto.links ?? [], [variantId], wait);
         const previousModels = await this.modelProjection.capture(catalogTx, modelTargets);
         const { wakesBacklog } = await this.saveMatching(
           trx,
           variantId,
           isStockOnlyUpsert(dto) ? { ...dto, policy: {} } : dto,
+          { wait },
         );
 
         await this.productSellableQuantity.recalculateAndPublishForVariant(variantId, trx);
@@ -665,11 +680,11 @@ export class ProductSkuMappingService {
         }
 
         await this.modelProjection.refresh(catalogTx, modelTargets, previousModels);
+
+        return this.getByVariant(variantId, trx);
       },
       tx as MergedTx | undefined,
     );
-
-    return this.getByVariant(variantId, tx);
   }
 
   private assertSavable(variantId: string, dto: UpsertMatchingDto): void {
@@ -688,7 +703,7 @@ export class ProductSkuMappingService {
     trx: DbTx,
     variantId: string,
     dto: UpsertMatchingDto,
-    options: { namesReserved?: boolean; keepUnlinked?: boolean } = {},
+    options: { namesReserved?: boolean; keepUnlinked?: boolean; wait?: LockWait } = {},
   ) {
     const hasLinks = Array.isArray(dto.links) && dto.links.length > 0;
 

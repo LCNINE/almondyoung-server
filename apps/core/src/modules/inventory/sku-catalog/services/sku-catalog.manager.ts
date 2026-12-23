@@ -22,7 +22,7 @@ import {
   SkuSupplierNotFoundError,
 } from '../sku-catalog.errors';
 import { skuNameKey, skuNameKeyColumn } from '../sku-name-key';
-import { pgErrorCode } from '../../../catalog/core/interior-tours/pg-error-code';
+import { LockWait } from '../../../../platform/database/lock-wait';
 
 export interface CreateSkuOptions {
   nameReserved?: boolean;
@@ -37,7 +37,9 @@ export interface CreatedSku {
 
 export const SKU_CREATE_LOCK_WAIT_MS = 5000;
 
-const PG_LOCK_NOT_AVAILABLE = '55P03';
+export function newSkuCreationWait(tx: Pick<DbTx, 'execute'>): LockWait {
+  return new LockWait(tx, SKU_CREATE_LOCK_WAIT_MS, () => new SkuCreationBusyError());
+}
 
 @Injectable()
 export class SkuCatalogManager {
@@ -128,7 +130,7 @@ export class SkuCatalogManager {
     }, tx);
   }
 
-  async reserveNames(names: string[], tx: DbTx): Promise<void> {
+  async reserveNames(names: string[], tx: DbTx, wait?: LockWait): Promise<void> {
     if (names.length === 0) {
       return;
     }
@@ -145,7 +147,7 @@ export class SkuCatalogManager {
       nameByKey.set(key, name);
     }
 
-    await this.takeCreateLock(tx);
+    await this.takeCreateLock(tx, wait ?? newSkuCreationWait(tx));
 
     const existing = await tx
       .select({ id: wmsTables.skus.id, name: wmsTables.skus.name })
@@ -173,23 +175,9 @@ export class SkuCatalogManager {
     }
   }
 
-  private async takeCreateLock(tx: DbTx): Promise<void> {
-    const [before] = await tx.execute<{ value: string }>(sql`SELECT current_setting('lock_timeout') AS value`);
-
-    try {
-      await tx.transaction(async (savepoint) => {
-        await savepoint.execute(sql`SELECT set_config('lock_timeout', ${String(SKU_CREATE_LOCK_WAIT_MS)}, true)`);
-        await savepoint.execute(sql`SELECT pg_advisory_xact_lock(hashtext('sku-catalog:create'))`);
-      });
-    } catch (error) {
-      if (pgErrorCode(error) === PG_LOCK_NOT_AVAILABLE) {
-        throw new SkuCreationBusyError();
-      }
-
-      throw error;
-    }
-
-    await tx.execute(sql`SELECT set_config('lock_timeout', ${before?.value ?? '0'}, true)`);
+  private async takeCreateLock(tx: DbTx, wait: LockWait): Promise<void> {
+    await wait.take(() => tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('sku-catalog:create'))`));
+    await wait.release();
   }
 
   async update(skuId: string, dto: UpdateSkuDto, tx?: DbTx, actorId?: string): Promise<SkuResponseDto> {
