@@ -5,12 +5,18 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import { useWarehouse } from '../app/warehouse-context';
 import { useApiClient } from '../core/data/ApiClientProvider';
 import { ApiError } from '../core/data/httpClient';
+import { preventScanEnterActivation } from '../core/hardware/scan/hidScanBoundary';
 import { useScanner } from '../core/hardware/scan/useScanner';
 import { useWorkRuntime } from '../core/operations/OperationContext';
+import { validateOperationResult } from '../core/operations/operationResult';
+import { storedRejection } from '../core/operations/operationRunner';
+import { isTooOldToResend } from '../core/operations/operationStore';
 import { pendingWorkSummary } from '../core/operations/pendingWork';
 import { useWorkPermissions } from '../core/operations/useWorkCapabilities';
+import { workStatus } from '../core/operations/workStatus';
 import { stockErrorText } from './api';
 import type { QueueReceipt } from './labelQueue';
 import { shelfText } from './shelfCode';
@@ -35,6 +41,8 @@ import {
 const NOTHING_PLACED: Placed = { text: '', shelf: null };
 /** 고른 Enter 를 스캐너가 한 번 더 보낸 것으로 보는 시간 */
 const SAME_ENTER_MS = 300;
+/** 서버가 한 번에 받는 옮길 자리 수 */
+const MAX_MOVES = 200;
 
 const count = (n: number) => n.toLocaleString('ko-KR');
 
@@ -45,14 +53,13 @@ interface Sent {
 }
 
 function isShelfChanged(value: unknown): value is ShelfChanged {
-  return (
-    !!value &&
-    typeof value === 'object' &&
-    'toCode' in value &&
-    'movedQuantity' in value &&
-    typeof value.toCode === 'string' &&
-    typeof value.movedQuantity === 'number'
-  );
+  try {
+    validateOperationResult(USUAL_SHELF_PATH, value);
+
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function ShelfChangeDialog({
@@ -119,6 +126,12 @@ export function ShelfChangeDialog({
       ? unsettled.summary
       : null;
   const locked = busy || unknown !== null;
+  const tooOld = waiting !== undefined && isTooOldToResend(waiting, Date.now());
+  const { warehouseId: appWarehouseId } = useWarehouse();
+  const [openedFor] = useState({ skuId, appWarehouseId });
+  const isMoved = useRef(false);
+  isMoved.current =
+    openedFor.skuId !== skuId || openedFor.appWarehouseId !== appWarehouseId;
 
   useEffect(() => {
     closed.current = false;
@@ -170,11 +183,16 @@ export function ShelfChangeDialog({
   };
 
   const finish = (result: unknown) => {
-    const moved = isShelfChanged(result) ? result.movedQuantity : 0;
-    const code = isShelfChanged(result) ? ` → ${result.toCode}` : '';
+    if (!isShelfChanged(result)) return onDone(`${skuName} 정해진 선반 변경`);
+
+    const { changed, movedQuantity, toCode } = result;
+    const moved = `${count(movedQuantity)}개`;
+
+    if (!changed && movedQuantity > 0)
+      return onDone(`${skuName} ${moved} → ${toCode}`);
 
     onDone(
-      `${skuName} 정해진 선반 변경${code}${moved > 0 ? ` · ${count(moved)}개 옮김` : ''}`
+      `${skuName} 정해진 선반 변경 → ${toCode}${movedQuantity > 0 ? ` · ${moved} 옮김` : ''}`
     );
   };
 
@@ -261,7 +279,17 @@ export function ShelfChangeDialog({
       if (target.id === now.usual?.id && !moves.length)
         return refuse('이미 정해진 선반이에요');
 
+      if (moves.length > MAX_MOVES)
+        return setError(
+          `한 번에 ${MAX_MOVES}곳까지 옮길 수 있어요. 지금은 ${moves.length}곳이라 보내지 않았어요`
+        );
+
       if (closed.current) return;
+
+      if (isMoved.current)
+        return setError(
+          '작업 창고나 상품이 바뀌어 보내지 않았어요. 창을 닫고 다시 열어 주세요'
+        );
 
       await send({
         key: crypto.randomUUID(),
@@ -282,7 +310,7 @@ export function ShelfChangeDialog({
 
       if (op?.status === 'confirmed') finish(op.result);
       else if (op?.status === 'rejected')
-        setError('앞서 보낸 선반 변경은 반영되지 않았어요. 다시 해 주세요');
+        setError(shelfChangeError(storedRejection(op)));
       else setError('아직 확인하지 못했어요. 잠시 뒤 다시 눌러 주세요');
     } catch (err) {
       setError(stockErrorText(err));
@@ -335,6 +363,7 @@ export function ShelfChangeDialog({
             type="button"
             className="btn dark"
             disabled={!seen || reading || locked}
+            onKeyDown={(e) => preventScanEnterActivation(e.nativeEvent)}
             onClick={submit}
           >
             변경하기
@@ -352,15 +381,19 @@ export function ShelfChangeDialog({
     >
       {unknown && (
         <div className="putnote" role="status">
-          {`${unknown} 선반 변경 결과를 아직 확인하지 못했어요`}
-          <button
-            type="button"
-            className="btn sm"
-            disabled={checking}
-            onClick={recheck}
-          >
-            다시 확인
-          </button>
+          {tooOld
+            ? workStatus([waiting], Date.now()).message
+            : `${unknown} 선반 변경 결과를 아직 확인하지 못했어요`}
+          {!tooOld && (
+            <button
+              type="button"
+              className="btn sm"
+              disabled={checking}
+              onClick={recheck}
+            >
+              다시 확인
+            </button>
+          )}
         </div>
       )}
       {readError && (
@@ -410,6 +443,15 @@ export function ShelfChangeDialog({
               label="새 선반"
               placeholder="예: A-01-02"
               hint={hint}
+              places={
+                seen
+                  ? movableTo(seen, null).map((p) => ({
+                      id: p.locationId,
+                      code: p.name,
+                      quantity: p.quantity,
+                    }))
+                  : []
+              }
               emptyGuide="선반 바코드를 찍거나 번호를 적어 주세요"
               value={to}
               text={placed.text}

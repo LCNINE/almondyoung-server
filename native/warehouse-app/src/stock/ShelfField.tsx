@@ -76,6 +76,7 @@ export function ShelfField({
   placeholder = '나중에 정하기',
   hint: ownHint,
   emptyGuide,
+  places,
   autoFocus = false,
   onText,
   onPick,
@@ -95,6 +96,8 @@ export function ShelfField({
   hint?: string;
   /** 주면 빈칸일 때 목록 아래 글을 이 글로 바꾼다 */
   emptyGuide?: string;
+  /** 주면 재고를 따로 읽지 않고 이 선반들을 재고가 있는 후보로 쓴다 */
+  places?: Array<Shelf & { quantity: number }>;
   /** 목록은 펴지 않고 포커스만 둔다 */
   autoFocus?: boolean;
   onText(text: string): void;
@@ -139,8 +142,8 @@ export function ShelfField({
 
   const typing = !value && text.trim() !== '';
   const at = open ? warehouseId : null;
-  const stock = useSkuWarehouseStock(sku.skuId, at);
-  const system = useSystemLocations(at);
+  const stock = useSkuWarehouseStock(sku.skuId, places ? null : at);
+  const system = useSystemLocations(places ? null : at);
   const search = useLocationSearch(
     at,
     typing ? shelfSearchTerm(text) : '',
@@ -149,9 +152,9 @@ export function ShelfField({
   const create = useCreateShelf(warehouseId);
 
   const usual = usualShelf(sku);
-  const inStock = new Map<string, Shelf & { quantity: number }>();
+  const inStock = new Map(places?.map((p) => [p.id, p]));
 
-  if (stock.data && system.data) {
+  if (!places && stock.data && system.data) {
     const systemIds = new Set(system.data.items.map((l) => l.id));
 
     for (const row of stock.data.details) {

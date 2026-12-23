@@ -89,6 +89,7 @@ export function ShelfHistoryDialog({
               key={kind}
               type="button"
               className="btn"
+              autoFocus={kind === KINDS[0].kind}
               aria-pressed={kind === shown.kind}
               onClick={() => restart(kind)}
             >
@@ -106,7 +107,7 @@ export function ShelfHistoryDialog({
         </div>
       )}
       <div className="wbox shelflog">
-        {items?.length === 0 ? (
+        {items?.length === 0 && !history.isError ? (
           <div className="none">
             {KINDS.find((k) => k.kind === shown.kind)?.empty}
           </div>
@@ -126,7 +127,7 @@ export function ShelfHistoryDialog({
               </tr>
             </thead>
             <tbody>
-              {!items && history.isFetching && (
+              {!items?.length && history.isFetching && (
                 <SkeletonTableRows cols={COLS.length} />
               )}
               {items?.map((item) => (

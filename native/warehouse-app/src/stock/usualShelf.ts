@@ -255,12 +255,12 @@ export function useShelfHistory(query: {
     queryKey: ['shelf-history', query],
     staleTime: 0,
     gcTime: 0,
-    initialPageParam: null as string | null,
+    initialPageParam: '',
     getNextPageParam: (last: { nextCursor: string | null }) => last.nextCursor,
     queryFn: async ({ pageParam }) => {
       const params = new URLSearchParams({ skuId, warehouseId, kind });
 
-      if (pageParam !== null) params.set('cursor', pageParam);
+      if (pageParam) params.set('cursor', pageParam);
 
       const page = await api.request<{
         items: ShelfHistoryItem[];

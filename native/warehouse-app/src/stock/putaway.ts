@@ -220,8 +220,9 @@ export function useReceipts() {
       );
 
       // 너무 오래된 작업은 다시 보내지 않아 결과가 오지 않는다. 입고까지 막아 두지 않는다.
-      for (const op of all.filter(isOld))
+      for (const op of all.filter(isOld)) {
         if (mine.current.delete(op.id)) waiting.set(op.id, targetOf(op));
+      }
 
       for (const [key, target] of left) {
         if (waiting.has(key)) continue;

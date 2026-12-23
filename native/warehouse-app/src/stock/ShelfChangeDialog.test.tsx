@@ -6,8 +6,11 @@ import {
   waitFor,
   within,
 } from '@testing-library/react';
+import { QueryClient } from '@tanstack/react-query';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
+import { useWarehouse } from '../app/warehouse-context';
+import { StationShell } from '../station/StationShell';
 import { ApiError, ConflictError, NetworkError } from '../core/data/httpClient';
 import {
   createOperationStore,
@@ -21,10 +24,14 @@ import {
   type Call,
   type Reply,
 } from './__fixtures__/renderStock';
+import type { ShelfChangeBody } from './usualShelf';
 
 const PATH = '/movement/usual-shelf';
 const SHELVES = ['Z-02-09', 'B-01-03', 'A-04-02'];
 const idOf = (code: string) => `loc-${code}`;
+
+const isChange = (body: unknown): body is ShelfChangeBody =>
+  !!body && typeof body === 'object' && 'moves' in body;
 
 interface Place {
   code: string;
@@ -101,13 +108,12 @@ function server(over: { usual?: string | null; places?: Place[] } = {}) {
       return { items, total: items.length };
     }
     if (call.path === PATH) {
-      const body = call.body as {
-        toLocationId: string;
-        moves: { quantity: number }[];
-      };
+      const { body } = call;
+
+      if (!isChange(body)) throw new Error('본문이 선반 변경이 아니에요');
 
       return {
-        changed: true,
+        changed: idOf(state.usual ?? '') !== body.toLocationId,
         movedQuantity: body.moves.reduce((t, m) => t + m.quantity, 0),
         toCode: body.toLocationId.replace('loc-', ''),
       };
@@ -280,13 +286,23 @@ describe('선반 변경 창', () => {
   });
 
   it('물건까지 옮기고 창을 닫은 뒤 알리며, 적던 옵션명은 남는다', async () => {
-    const { calls, state, edit, box, input } = await open();
+    const { state, reply } = server();
+    const { calls, edit } = await openEdit(reply);
     type(within(edit).getByLabelText('옵션명'), '새 이름');
-    await pick(box, input, 'Z-02-09');
-    state.before = (call) => {
-      if (call.path === PATH) state.usual = 'Z-02-09';
+    await openChange(edit);
+    act(() => void fireEvent.keyDown(window, { key: 'Escape' }));
+    expect(screen.queryByRole('dialog', { name: '선반 변경' })).toBeNull();
+    expect(within(edit).getByLabelText('옵션명')).toHaveValue('새 이름');
 
-      return undefined;
+    const { box, input } = await openChange(edit);
+    await waitFor(() => expect(input).toBeEnabled());
+    await pick(box, input, 'Z-02-09');
+    state.before = async (call) => {
+      if (call.path !== PATH) return undefined;
+
+      state.usual = 'Z-02-09';
+
+      return { changed: true, movedQuantity: 1320, toCode: 'Z-02-09' };
     };
     press(box);
 
@@ -322,10 +338,9 @@ describe('선반 변경 창', () => {
   it('성공하면 목록과 상품과 인쇄대기를 다시 읽는다', async () => {
     const { calls, box, input } = await open();
     await pick(box, input, 'Z-02-09');
-    await settle();
-    const before = calls.length;
     press(box);
     await screen.findByText(/정해진 선반 변경 →/);
+    const after = () => calls.slice(calls.findIndex((c) => c.path === PATH));
 
     for (const path of [
       '/inventory/stocks/summary/by-group',
@@ -335,9 +350,19 @@ describe('선반 변경 창', () => {
     ])
       await waitFor(() =>
         expect(
-          calls.slice(before).filter((c) => c.path.startsWith(path)).length
+          after().filter((c) => c.path.startsWith(path)).length
         ).toBeGreaterThan(0)
       );
+  });
+
+  it('이미 정해진 선반으로 물건만 옮기면 옮긴 것만 알린다', async () => {
+    const { box, input } = await open();
+    await pick(box, input, 'A-04-02');
+    press(box);
+
+    expect(
+      await screen.findByText('화이트 1,200개 → A-04-02')
+    ).toBeInTheDocument();
   });
 
   it('체크를 끄면 물건은 두고 정해진 선반만 바꾼다', async () => {
@@ -476,7 +501,127 @@ describe('선반 변경 창', () => {
   });
 });
 
+describe('창 밖을 막기', () => {
+  it('세 창이 떠 있는 동안 뒤쪽 메뉴와 창고 고르기와 목록이 막히고, 닫으면 풀린다', async () => {
+    const { reply } = server();
+    renderStock(reply, { shell: <StationShell sink={null} /> });
+    const button = await screen.findByRole('button', { name: '수정' });
+    const behind = [
+      button,
+      screen.getByRole('navigation', { name: '재고관리 메뉴' }),
+      screen.getByRole('button', { name: '창고 바꾸기' }),
+      screen.getByRole('navigation', { name: '작업' }),
+    ];
+    const isHeld = () => behind.map((el) => el.closest('[inert]') !== null);
+    const held = behind.map(() => true);
+    act(() => button.focus());
+    fireEvent.click(button);
+    const edit = await screen.findByRole('dialog', { name: '옵션 수정' });
+    expect(isHeld()).toEqual(held);
+    expect(edit.closest('[inert]')).toBeNull();
+
+    const { box } = await openChange(edit);
+    expect(isHeld()).toEqual(held);
+    expect(box.closest('[inert]')).toBeNull();
+    fireEvent.click(within(box).getByRole('button', { name: '닫기' }));
+
+    fireEvent.click(within(edit).getByRole('button', { name: '선반 내역' }));
+    const history = await screen.findByRole('dialog', { name: '선반 내역' });
+    expect(isHeld()).toEqual(held);
+    expect(history.closest('[inert]')).toBeNull();
+    expect(history).toContainElement(
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null
+    );
+
+    fireEvent.click(within(history).getByRole('button', { name: '닫기' }));
+    fireEvent.click(within(edit).getByRole('button', { name: '닫기' }));
+    expect(isHeld()).toEqual(held.map(() => false));
+    expect(button).toHaveFocus();
+  });
+
+  it('작업 창고가 창을 연 때와 달라졌으면 보내지 않는다', async () => {
+    let change = () => {};
+    const Take = () => {
+      const { setWarehouse } = useWarehouse();
+      change = () => setWarehouse({ id: 'w-2', name: '둘째 창고' });
+
+      return null;
+    };
+    const { calls, box, input } = await open({}, { beside: <Take /> });
+    await pick(box, input, 'Z-02-09');
+    act(() => change());
+    press(box);
+
+    expect(
+      await within(box).findByText(
+        '작업 창고나 상품이 바뀌어 보내지 않았어요. 창을 닫고 다시 열어 주세요'
+      )
+    ).toBeInTheDocument();
+    expect(sent(calls)).toEqual([]);
+  });
+
+  it('끊긴 바코드 끝의 Enter 로는 바꾸지 않고, 사람이 누른 Space 로는 바꾼다', async () => {
+    const { calls, box, input } = await open();
+    await pick(box, input, 'Z-02-09');
+    act(() => within(box).getByRole('button', { name: '변경하기' }).focus());
+    const user = userEvent.setup();
+    await user.keyboard('B-01-0');
+    await act(() => new Promise<void>((done) => setTimeout(done, 80)));
+    await user.keyboard('3{Enter}');
+    await settle();
+    expect(sent(calls)).toEqual([]);
+
+    await user.keyboard(' ');
+    await screen.findByText(/정해진 선반 변경 → Z-02-09/);
+  });
+});
+
 describe('보내기 직전 확인', () => {
+  it('목록의 후보도 표와 같은 새 재고를 쓴다', async () => {
+    const { state, reply } = server();
+    const { edit } = await openEdit(reply, {
+      queryClient: new QueryClient({
+        defaultOptions: { queries: { retry: false, staleTime: 10_000 } },
+      }),
+    });
+    await within(edit).findByText('A-04-02');
+    state.places = [
+      { code: 'A-04-02', quantity: 90 },
+      { code: 'Z-02-09', quantity: 7 },
+      { code: 'INBOUND', quantity: 5 },
+    ];
+    const { box, input } = await openChange(edit);
+    await waitFor(() => expect(rows(box)).toHaveLength(3));
+    fireEvent.click(input);
+    await settle();
+
+    expect(
+      within(box)
+        .getAllByRole('option')
+        .map((o) => o.textContent)
+    ).toEqual(['A-04-02정해진 선반', 'Z-02-09지금 7개 있음']);
+  });
+
+  it('옮길 자리가 200곳을 넘으면 보내지 않고 알린다', async () => {
+    const { calls, box, input } = await open({
+      places: Array.from({ length: 201 }, (_, i) => ({
+        code: `Q-${i}`,
+        quantity: 1,
+      })),
+    });
+    await pick(box, input, 'Z-02-09');
+    press(box);
+
+    expect(
+      await within(box).findByText(
+        '한 번에 200곳까지 옮길 수 있어요. 지금은 201곳이라 보내지 않았어요'
+      )
+    ).toBeInTheDocument();
+    expect(sent(calls)).toEqual([]);
+  });
+
   it('연 뒤 수량이 바뀌었으면 보내지 않고 바뀐 수량을 보이며, 다시 누르면 그 수량으로 보낸다', async () => {
     const { calls, state, box, input } = await open();
     await pick(box, input, 'Z-02-09');
@@ -712,8 +857,13 @@ describe('결과를 모를 때', () => {
 
   const isBlocked = /앞서 한 선반 변경의 결과를 아직 몰라 입고하지 않았어요/;
 
+  const RECEIVED = {
+    id: 'r',
+    lines: [{ id: 'l', skuId: 'sku-1', quantity: 7 }],
+  };
+
   /** 앱을 껐다 켠 것처럼 저장된 작업만 남기고 다시 띄운다 */
-  const restart = async (skuId = 'sku-1') => {
+  const restart = async (skuId = 'sku-1', createdAt = Date.now()) => {
     const store = createOperationStore(crypto.randomUUID());
     await store.begin({
       id: 'old',
@@ -729,14 +879,18 @@ describe('결과를 모를 때', () => {
         contractVersion: 2,
         idempotencyKey: 'old',
       }),
-      createdAt: Date.now(),
+      createdAt,
       summary: '화이트 → Z-02-09',
     });
     await store.finish('old', 'uncertain');
     const { state, reply } = server();
     state.before = (call) => {
-      if (call.path === PATH) state.usual = 'Z-02-09';
-      if (call.path === '/inbound/simple') return { id: 'r', lines: [] };
+      if (call.path === PATH) {
+        state.usual = 'Z-02-09';
+
+        return { changed: true, movedQuantity: 0, toCode: 'Z-02-09' };
+      }
+      if (call.path === '/inbound/simple') return RECEIVED;
 
       return undefined;
     };
@@ -756,6 +910,48 @@ describe('결과를 모를 때', () => {
     fireEvent.click(within(box).getByRole('button', { name: '다시 확인' }));
     await screen.findByText('화이트 정해진 선반 변경 → Z-02-09');
     expect(sent(calls).map((c) => c.idempotencyKey)).toEqual(['old']);
+  });
+
+  it('다시 확인한 변경이 거절됐으면 서버가 알려 준 까닭을 보인다', async () => {
+    const { state, reply, opts } = await restart();
+    const { edit } = await openEdit(reply, opts);
+    const { box } = await openChange(edit);
+    state.before = (call) => {
+      if (call.path === PATH)
+        throw new ConflictError('다른 창고에 정해진 선반이 있어요', 'Conflict');
+    };
+    fireEvent.click(
+      await within(box).findByRole('button', { name: '다시 확인' })
+    );
+
+    expect(
+      await within(box).findByText('다른 창고에 정해진 선반이 있어요')
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        within(box).getByRole('button', { name: '변경하기' })
+      ).toBeEnabled()
+    );
+  });
+
+  it('29일이 지난 변경은 다시 확인을 권하지 않고 관리자에게 안내한다', async () => {
+    const { reply, opts } = await restart(
+      'sku-1',
+      Date.now() - 30 * 86_400_000
+    );
+    const { calls, edit } = await openEdit(reply, opts);
+    const { box } = await openChange(edit);
+
+    expect(
+      await within(box).findByText(
+        '오래된 작업이 있어요: 선반 변경 1건(화이트 → Z-02-09). 관리자와 처리 내역을 확인해 주세요.'
+      )
+    ).toBeInTheDocument();
+    expect(within(box).queryByRole('button', { name: '다시 확인' })).toBeNull();
+    expect(
+      within(box).getByRole('button', { name: '변경하기' })
+    ).toBeDisabled();
+    expect(sent(calls)).toEqual([]);
   });
 
   const receive = async (reply: Reply, opts: object) => {
@@ -792,15 +988,23 @@ describe('결과를 모를 때', () => {
     );
     await settle();
     go();
-    await waitFor(() => expect(received()).toHaveLength(1));
-    expect(JSON.stringify(received()[0].body)).toContain('loc-Z-02-09');
+    expect(
+      await within(box).findByText('화이트 7개 → Z-02-09')
+    ).toBeInTheDocument();
+    expect(received()).toHaveLength(1);
+    expect(received()[0].body).toMatchObject({
+      items: [{ skuId: 'sku-1', quantity: 7, locationId: 'loc-Z-02-09' }],
+    });
   });
 
   it('다른 상품의 선반 변경은 입고를 막지 않는다', async () => {
     const { reply, opts } = await restart('sku-9');
-    const { go, received } = await receive(reply, opts);
+    const { box, go, received } = await receive(reply, opts);
     await screen.findByText(/선반 변경 1건/);
     go();
-    await waitFor(() => expect(received()).toHaveLength(1));
+    expect(
+      await within(box).findByText('화이트 7개 → D-04-12')
+    ).toBeInTheDocument();
+    expect(received()).toHaveLength(1);
   });
 });

@@ -667,7 +667,7 @@ export function StockListPage({
       }}
       onOpenIo={(mode) => setIo({ mode })}
       overlay={
-        putaway && (
+        putaway ? (
           <PutawayView
             warehouseId={putaway.warehouseId}
             skuId={putaway.skuId}
@@ -678,7 +678,19 @@ export function StockListPage({
             }}
             onReceipt={noteReceipt}
           />
-        )
+        ) : dialog?.kind === 'edit' ? (
+          <SkuEditDialog
+            key={dialog.skuId}
+            skuId={dialog.skuId}
+            groupName={dialog.groupName}
+            onReceipt={noteReceipt}
+            onClose={() => setDialog(null)}
+            onDone={(text) => {
+              setDialog(null);
+              setMsg(text);
+            }}
+          />
+        ) : null
       }
       onEscape={() => {
         if (!menu) return false;
@@ -1246,18 +1258,6 @@ export function StockListPage({
               groupName: dialog.group.groupName,
             })
           }
-        />
-      )}
-      {dialog?.kind === 'edit' && (
-        <SkuEditDialog
-          skuId={dialog.skuId}
-          groupName={dialog.groupName}
-          onReceipt={noteReceipt}
-          onClose={() => setDialog(null)}
-          onDone={(text) => {
-            setDialog(null);
-            setMsg(text);
-          }}
         />
       )}
       {saving?.confirm && (

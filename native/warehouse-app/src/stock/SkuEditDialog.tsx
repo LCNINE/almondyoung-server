@@ -14,7 +14,7 @@ import {
 import type { QueueReceipt } from './labelQueue';
 import { ShelfChangeDialog } from './ShelfChangeDialog';
 import { ShelfHistoryDialog } from './ShelfHistoryDialog';
-import { FormRow, StockWindow } from './StockWindow';
+import { FormRow, StockWindow, useFocusBack } from './StockWindow';
 import { useUsualShelf } from './usualShelf';
 
 export function SkuEditDialog({
@@ -50,6 +50,7 @@ export function SkuEditDialog({
   } | null>(null);
   const { toast, show } = useSaveToast();
   const running = useRef(false);
+  useFocusBack();
 
   const current = detail.data;
   const ready =

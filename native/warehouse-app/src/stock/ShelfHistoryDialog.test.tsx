@@ -5,8 +5,10 @@ import {
   waitFor,
   within,
 } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
-import { ApiError } from '../core/data/httpClient';
+import { Outlet } from '@tanstack/react-router';
+import { describe, expect, it, vi } from 'vitest';
+import { ApiError, type ApiClient } from '../core/data/httpClient';
+import { StaffNamesClientProvider } from '../domains/inbound/staffNames';
 import {
   group,
   page,
@@ -39,7 +41,10 @@ const reads = (calls: Call[]) =>
     .filter((c) => c.path.startsWith('/movement/shelf-history?'))
     .map(queryOf);
 
-async function open(answer: (query: Record<string, string>) => unknown) {
+async function open(
+  answer: (query: Record<string, string>) => unknown,
+  opts: Parameters<typeof renderStock>[1] = {}
+) {
   const view = renderStock((call) => {
     if (call.path.startsWith('/inventory/stocks/summary/by-group'))
       return page([group()]);
@@ -49,7 +54,7 @@ async function open(answer: (query: Record<string, string>) => unknown) {
       return answer(queryOf(call));
 
     return {};
-  });
+  }, opts);
   fireEvent.click(await screen.findByRole('button', { name: '수정' }));
   const edit = await screen.findByRole('dialog', { name: '옵션 수정' });
   await waitFor(() =>
@@ -136,6 +141,90 @@ describe('선반 내역 창', () => {
       ['move', undefined],
       ['all', undefined],
     ]);
+  });
+
+  it('작업자는 이름으로 보이고, 이름을 모르면 - 로 보인다', async () => {
+    const staff: ApiClient = {
+      request: vi
+        .fn()
+        .mockResolvedValue({ data: [{ id: 'w-kim', name: '김작업' }] }),
+    };
+    const { box } = await open(
+      () => ({
+        items: [
+          item({ id: 'h-1', actorId: 'w-kim' }),
+          item({ id: 'h-2', actorId: 'w-gone' }),
+        ],
+        nextCursor: null,
+      }),
+      {
+        session: {
+          bootstrap: async () => {},
+          isAuthenticated: () => true,
+          getAccessToken: async () => 'tok',
+          login: async () => {},
+          logout: async () => {},
+          subscribe: () => () => {},
+          identity: async () => ({ id: 'me', name: '나' }),
+        },
+        shell: (
+          <StaffNamesClientProvider client={staff}>
+            <Outlet />
+          </StaffNamesClientProvider>
+        ),
+      }
+    );
+
+    expect(await within(box).findByText('김작업')).toBeInTheDocument();
+    expect(cells(box).map((c) => c[5])).toEqual(['김작업', '-']);
+  });
+
+  it('다음 쪽을 읽는 사이 종류를 바꾸면 늦게 온 쪽을 섞지 않는다', async () => {
+    let release = () => {};
+    const slow = new Promise<void>((done) => {
+      release = done;
+    });
+    const { calls, box } = await open(async ({ kind, cursor }) => {
+      if (kind === 'usual') return { items: [usual], nextCursor: null };
+      if (!cursor) return { items: [item()], nextCursor: 'next' };
+
+      await slow;
+
+      return {
+        items: [item({ id: 'h-2', toCode: 'B-01-01' })],
+        nextCursor: null,
+      };
+    });
+    fireEvent.click(
+      await within(box).findByRole('button', { name: '더 보기' })
+    );
+    await waitFor(() => expect(reads(calls)).toHaveLength(2));
+    fireEvent.click(button(box, '정해진 선반 변경'));
+    await within(box).findByText('없음');
+    await act(async () => release());
+
+    expect(cells(box)).toHaveLength(1);
+    expect(within(box).queryByText('B-01-01')).toBeNull();
+  });
+
+  it('빈 목록을 다시 읽다 실패하면 빈 문구 없이 실패만 알린다', async () => {
+    let down = false;
+    const { box, queryClient } = await open(() => {
+      if (down) throw new Error('down');
+
+      return { items: [], nextCursor: null };
+    });
+    await within(box).findByText('아직 선반이 바뀐 적이 없어요');
+    down = true;
+    await act(
+      async () =>
+        void (await queryClient.invalidateQueries({
+          queryKey: ['shelf-history'],
+        }))
+    );
+
+    expect(await within(box).findByRole('alert')).toBeInTheDocument();
+    expect(within(box).queryByText(/적이 없어요/)).toBeNull();
   });
 
   it('종류마다 빈 문구가 다르다', async () => {
