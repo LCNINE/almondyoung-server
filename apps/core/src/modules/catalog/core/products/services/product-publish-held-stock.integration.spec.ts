@@ -252,6 +252,68 @@ describeIfDb('발행과 드래프트 수정의 잠금과 되돌리기 (실 Postg
     });
   });
 
+  it('같은 요청을 다시 보내면 이미 반영된 것을 확인하고 성공으로 답하며, 다시 쓰지 않는다', async () => {
+    await inRollback(async (tx) => {
+      const { variantId, liveId, draftId } = await seed(tx, { live: true });
+      const request = {
+        expectedActiveVersionId: liveId,
+        heldStock: [
+          {
+            variantId,
+            policy: { discontinuing: true },
+            expected: { policy: { discontinuing: false } },
+          },
+        ],
+      };
+
+      await versions.publishVersion(draftId, userId, undefined, request);
+      const before = await policyOf(tx, variantId);
+
+      await expect(versions.publishVersion(draftId, userId, undefined, request)).resolves.toBeUndefined();
+
+      expect(await policyOf(tx, variantId)).toEqual(before);
+      expect(await statusOf(tx, draftId)).toBe('active');
+    });
+  });
+
+  it('다른 요청이 같은 드래프트를 먼저 반영해 내 값이 빠졌으면 다시 보낸 요청은 그 옵션을 담아 409 로 답한다', async () => {
+    await inRollback(async (tx) => {
+      const { variantId, liveId, draftId } = await seed(tx, { live: true });
+
+      await versions.publishVersion(draftId, userId, undefined, { expectedActiveVersionId: liveId, heldStock: [] });
+
+      await expect(
+        versions.publishVersion(draftId, userId, undefined, {
+          expectedActiveVersionId: liveId,
+          heldStock: [{ variantId, policy: { discontinuing: true }, expected: { policy: { discontinuing: false } } }],
+        }),
+      ).rejects.toMatchObject({ variantIds: [variantId] });
+      await expect(versions.publishVersion(draftId, userId, undefined, {})).rejects.toThrow(
+        'Only draft or inactive versions can be published',
+      );
+    });
+  });
+
+  it('재고가 움직이지 않은 재계산은 출시 예정을 지우지 않고, 재고가 들어온 재계산만 지운다', async () => {
+    await inRollback(async (tx) => {
+      const { variantId, draftId } = await seed(tx, { live: false });
+
+      await versions.publishVersion(draftId, userId, undefined, {
+        heldStock: [
+          {
+            variantId,
+            policy: { availabilityOverride: 'coming_soon', comingSoonDate: '2027-01-10' },
+            expected: { policy: { availabilityOverride: null, comingSoonDate: null } },
+          },
+        ],
+      });
+      await sellable.recalculateAndPublishForVariant(variantId);
+      await sellable.recalculateAndPublishForVariant(variantId, undefined, { stockMoved: true });
+
+      expect(await policyOf(tx, variantId)).toMatchObject({ availabilityOverride: 'coming_soon' });
+    });
+  });
+
   it('판매 중인 버전이 없어야 한다고 보냈는데 이미 판매 중이면 발행하지 않는다', async () => {
     await inRollback(async (tx) => {
       const { liveId, draftId } = await seed(tx, { live: true });

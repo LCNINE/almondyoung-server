@@ -61,11 +61,33 @@ import { lockProductMasters } from './product-master-lock';
 import { lockProductVariants } from '../../../../inventory/product-sellable-quantity/services/product-variant-lock';
 import { ProductSkuMappingService } from '../../../../product-matching/services/product-sku-mapping.service';
 import { HeldStockChangeDto } from '../../../../product-matching/dto/held-stock-change.dto';
+import { HeldStockNotAppliedError } from '../../../../product-matching/product-matching.errors';
 
 /**
  * publish 를 유발한 작업의 성격. 임포트 워커와 단건 UI 가 같은 `publishVersion` 을
  * 부르므로 출처는 호출부가 넘겨야 한다 — 넘기지 않으면 payload 에 키가 생기지 않는다.
  */
+export class ActiveVersionChangedError extends ConflictError {
+  constructor() {
+    super('활성 버전이 변경되어 발행하지 않았습니다. 최신 상품을 다시 확인해 주세요.');
+  }
+
+  getErrorCode(): string {
+    return 'ACTIVE_VERSION_CHANGED';
+  }
+}
+
+function assertHeldStockInVersion(heldStock: HeldStockChangeDto[], versionVariantIds: string[]): void {
+  const inVersion = new Set(versionVariantIds);
+  const outside = heldStock
+    .map((change) => change.variantId.toLowerCase())
+    .filter((variantId) => !inVersion.has(variantId));
+
+  if (outside.length > 0) {
+    throw new BadRequestError(`발행할 버전에 없는 옵션입니다: ${outside.join(', ')}`);
+  }
+}
+
 export interface PublishVersionOptions {
   expectedActiveVersionId?: string | null;
   origin?: ProductPublishOrigin;
@@ -311,6 +333,12 @@ export class ProductVersionsService {
       // 잠금을 기다리는 동안 다른 요청이 이 버전을 공개했을 수 있으므로 상태를 다시 읽는다.
       const version = await this.getVersionById(versionId, tx);
 
+      if (version.status === 'active' && options?.heldStock !== undefined) {
+        await this.assertHeldStockApplied(version, heldStock, tx);
+
+        return;
+      }
+
       // 일괄 세션이 소유한 draft 는 세션이 일괄로 발행한다 — 여기서 한 건씩 나가면 세션의
       // 진행 상태와 실제 카탈로그가 갈린다(스펙 §3.3). 세션 취소가 이 값을 NULL 로 되돌린다.
       if (version.bulkSessionId) {
@@ -329,7 +357,7 @@ export class ProductVersionsService {
           .for('update');
 
         if ((active?.id ?? null) !== options.expectedActiveVersionId) {
-          throw new ConflictError('활성 버전이 변경되어 발행하지 않았습니다. 최신 상품을 다시 확인해 주세요.');
+          throw new ActiveVersionChangedError();
         }
       }
 
@@ -344,13 +372,16 @@ export class ProductVersionsService {
         this.logger.debug(`No previous active version for ${version.masterId}`);
       }
 
-      await lockProductVariants(tx, [
-        ...(await this.getVersionVariants(version.masterId, version.id, tx)),
-        ...(previousActiveVersion
-          ? await this.getVersionVariants(previousActiveVersion.masterId, previousActiveVersion.id, tx)
-          : []),
-        ...heldStock.map((change) => change.variantId),
-      ]);
+      const versionVariantIds = await this._versionVariantIds(version.id, tx);
+
+      assertHeldStockInVersion(heldStock, versionVariantIds);
+
+      const affectedVariantIds = [
+        ...versionVariantIds,
+        ...(previousActiveVersion ? await this._versionVariantIds(previousActiveVersion.id, tx) : []),
+      ];
+
+      await lockProductVariants(tx, affectedVariantIds);
 
       // 품번코드가 비어 있으면 발번한다 — 검증보다 먼저 채워야 중복 검사가 새 코드까지 본다.
       if (!version.productCode) {
@@ -393,7 +424,7 @@ export class ProductVersionsService {
       await this._reconcileMatchingsAfterPublish(version.id, previousActiveVersion?.id ?? null, tx);
 
       if (heldStock.length > 0) {
-        await this.skuMapping.applyHeldStock(version.id, heldStock, tx);
+        await this.skuMapping.applyHeldStock(version.masterId, heldStock, tx);
       }
 
       // Library 의 variant↔asset 매칭도 같은 패턴으로 인계 (옵션 조합 일치 시)
@@ -419,13 +450,7 @@ export class ProductVersionsService {
       await this._emitActiveVersionChangedEvent(version, previousActiveVersion, changeReason, tx, options);
       await this._remapAddonLinksAfterPublish(version.masterId, version.id, previousActiveVersion?.id ?? null, tx);
 
-      const variantIdsToRecalculate = [
-        ...(await this.getVersionVariants(version.masterId, version.id, tx)),
-        ...(previousActiveVersion
-          ? await this.getVersionVariants(previousActiveVersion.masterId, previousActiveVersion.id, tx)
-          : []),
-      ];
-      await this.productSellableQuantity.recalculateAndPublishForVariants(variantIdsToRecalculate, tx);
+      await this.productSellableQuantity.recalculateAndPublishForVariants(affectedVariantIds, tx);
 
       await recordProductAudit(tx, {
         masterId: version.masterId,
@@ -978,10 +1003,30 @@ export class ProductVersionsService {
     }
   }
 
-  private async _getVersionVariantsWithOptionValues(
-    versionId: string,
+  private async assertHeldStockApplied(
+    version: ProductMasterVersion,
+    heldStock: HeldStockChangeDto[],
     tx: DbTransaction,
-  ): Promise<VariantOptionCombo[]> {
+  ): Promise<void> {
+    if (heldStock.length === 0) {
+      return;
+    }
+
+    assertHeldStockInVersion(heldStock, await this._versionVariantIds(version.id, tx));
+
+    await lockProductVariants(
+      tx,
+      heldStock.map((change) => change.variantId),
+    );
+
+    const missing = await this.skuMapping.findUnappliedHeldStock(heldStock, tx);
+
+    if (missing.length > 0) {
+      throw new HeldStockNotAppliedError(missing);
+    }
+  }
+
+  private async _versionVariantIds(versionId: string, tx: DbTransaction): Promise<string[]> {
     // DISTINCT 필수 — unique 는 (masterId, variantId, versionId) 라 같은 (variantId, versionId)
     // 가 두 masterId 로 매달릴 수 있다. 중복이 들어오면 조합 맵이 "모호" 로 오판한다.
     const rows = await tx
@@ -989,10 +1034,14 @@ export class ProductVersionsService {
       .from(productMasterVariants)
       .where(eq(productMasterVariants.versionId, versionId));
 
-    return this._attachOptionValues(
-      rows.map((r) => r.variantId),
-      tx,
-    );
+    return rows.map((row) => row.variantId);
+  }
+
+  private async _getVersionVariantsWithOptionValues(
+    versionId: string,
+    tx: DbTransaction,
+  ): Promise<VariantOptionCombo[]> {
+    return this._attachOptionValues(await this._versionVariantIds(versionId, tx), tx);
   }
 
   /**

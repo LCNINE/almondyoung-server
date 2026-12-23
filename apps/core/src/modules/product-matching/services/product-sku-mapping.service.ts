@@ -15,7 +15,7 @@ import { ProductSellableQuantityResult } from '../../inventory/product-sellable-
 import { FulfillmentOrderCreationBacklogService } from '../../fulfillment/backlog/fulfillment-order-creation-backlog.service';
 import { HeldStockChangedError, VariantAlreadyLiveError } from '../product-matching.errors';
 import { HeldStockChangeDto, HeldStockLinkDto } from '../dto/held-stock-change.dto';
-import { assertHeldStockChange, hasHeldStockChanged, StoredStock } from './held-stock-check';
+import { assertHeldStockChange, hasHeldStockChanged, isHeldStockApplied, StoredStock } from './held-stock-check';
 import { MatchingLinkResolver } from './matching-link-resolver';
 import { toSalePolicyPatch } from './sale-policy-patch';
 import { isStockOnlyUpsert, keepSaleFlags } from './stock-only-save';
@@ -443,33 +443,10 @@ export class ProductSkuMappingService {
     }
   }
 
-  async applyHeldStock(versionId: string, changes: HeldStockChangeDto[], tx?: AnyTx): Promise<void> {
+  async applyHeldStock(masterId: string, changes: HeldStockChangeDto[], tx: AnyTx): Promise<void> {
     await this.dbService.run(
       async (trx) => {
-        const items = changes.map((change) => this.canonicaliseHeld(change));
-
-        items.forEach(assertHeldStockChange);
-
-        const variantIds = items.map((item) => item.variantId);
-
-        await this.lockForMatching(
-          trx,
-          items.flatMap((item) => item.links ?? []),
-          variantIds,
-        );
-
-        const masterId = await this.findMasterOfVersionVariants(trx, versionId, variantIds);
-        const { data } = await this.getVariantMatchingBatch(variantIds, trx);
-        const storedByVariantId = new Map(data.map((item) => [item.variantId, this.toStoredStock(item)]));
-        const read = (variantId: string): StoredStock => {
-          const stored = storedByVariantId.get(variantId);
-
-          if (!stored) {
-            throw new NotFoundError(`Variant not found: ${variantId}`);
-          }
-
-          return stored;
-        };
+        const { items, read } = await this.readHeldStock(trx, changes);
         const changed = items.filter((item) => hasHeldStockChanged(item, read(item.variantId)));
 
         if (changed.length > 0) {
@@ -488,6 +465,40 @@ export class ProductSkuMappingService {
     );
   }
 
+  async findUnappliedHeldStock(changes: HeldStockChangeDto[], tx: AnyTx): Promise<string[]> {
+    return this.dbService.run(
+      async (trx) => {
+        const { items, read } = await this.readHeldStock(trx, changes);
+
+        return items.filter((item) => !isHeldStockApplied(item, read(item.variantId))).map((item) => item.variantId);
+      },
+      tx as MergedTx | undefined,
+    );
+  }
+
+  private async readHeldStock(trx: DbTx, changes: HeldStockChangeDto[]) {
+    const items = changes.map((change) => this.canonicaliseHeld(change));
+
+    items.forEach(assertHeldStockChange);
+
+    const { data } = await this.getVariantMatchingBatch(
+      items.map((item) => item.variantId),
+      trx,
+    );
+    const storedByVariantId = new Map(data.map((item) => [item.variantId, this.toStoredStock(item)]));
+    const read = (variantId: string): StoredStock => {
+      const stored = storedByVariantId.get(variantId);
+
+      if (!stored) {
+        throw new NotFoundError(`Variant not found: ${variantId}`);
+      }
+
+      return stored;
+    };
+
+    return { items, read };
+  }
+
   private canonicaliseHeld(change: HeldStockChangeDto): HeldStockChangeDto {
     return {
       ...change,
@@ -501,22 +512,6 @@ export class ProductSkuMappingService {
       links: readStoredLinks(item.matching?.links),
       policy: item.stockPolicy,
     };
-  }
-
-  private async findMasterOfVersionVariants(trx: DbTx, versionId: string, variantIds: string[]): Promise<string> {
-    const rows = await trx
-      .select({ variantId: productMasterVariants.variantId, masterId: productMasterVariants.masterId })
-      .from(productMasterVariants)
-      .where(and(eq(productMasterVariants.versionId, versionId), inArray(productMasterVariants.variantId, variantIds)));
-    const found = new Set(rows.map((row) => row.variantId));
-    const missing = variantIds.filter((variantId) => !found.has(variantId));
-    const [first] = rows;
-
-    if (missing.length > 0 || !first) {
-      throw new BadRequestError(`발행할 버전에 없는 옵션입니다: ${missing.join(', ')}`);
-    }
-
-    return first.masterId;
   }
 
   private async saveHeldStock(

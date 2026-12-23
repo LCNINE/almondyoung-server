@@ -3,7 +3,10 @@ import { Test } from '@nestjs/testing';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { ConflictError } from '@app/shared';
 import { SkuNameRepeatedError, SkuNameTakenError } from '../../modules/inventory/sku-catalog/sku-catalog.errors';
-import { HeldStockChangedError } from '../../modules/product-matching/product-matching.errors';
+import {
+  HeldStockChangedError,
+  HeldStockNotAppliedError,
+} from '../../modules/product-matching/product-matching.errors';
 import { createGlobalExceptionFilters } from './exception-filters';
 
 const SKU_ID = '44444444-4444-4444-8444-444444444444';
@@ -32,6 +35,11 @@ class ThrowingController {
   @Get('held')
   held() {
     throw new HeldStockChangedError([SKU_ID, OTHER_ID]);
+  }
+
+  @Get('unapplied')
+  unapplied() {
+    throw new HeldStockNotAppliedError([OTHER_ID]);
   }
 
   @Get('linked')
@@ -110,6 +118,13 @@ describe('createGlobalExceptionFilters', () => {
         message: '그사이 재고 연결이나 판매 방식이 바뀐 옵션이 2개 있어요',
         errors: [{ variantId: SKU_ID }, { variantId: OTHER_ID }],
       },
+    });
+  });
+
+  it('반영됐지만 들어가지 않은 옵션도 같은 모양으로 알려 준다', async () => {
+    expect(await get('/unapplied')).toMatchObject({
+      status: 409,
+      body: { code: 'HELD_STOCK_NOT_APPLIED', errors: [{ variantId: OTHER_ID }] },
     });
   });
 

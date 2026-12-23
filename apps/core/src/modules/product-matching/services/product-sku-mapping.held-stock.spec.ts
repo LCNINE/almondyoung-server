@@ -1,4 +1,3 @@
-import { BadRequestError } from '@app/shared';
 import { createGlobalValidationPipe } from '../../../platform/http/validation-pipe';
 import { PublishProductVersionDto } from '../../catalog/core/products/dto/versions/publish-product-version.dto';
 import { productMasterVariants } from '../../catalog/schema/catalog.schema';
@@ -9,7 +8,6 @@ import { VariantMatchingBatchItemDto } from '../dto/variant-matching-batch.dto';
 import { HeldStockChangedError } from '../product-matching.errors';
 import { ProductSkuMappingService } from './product-sku-mapping.service';
 
-const VERSION = '99999999-9999-4999-8999-999999999999';
 const MASTER = '88888888-8888-4888-8888-888888888888';
 const VARIANT_A = '11111111-1111-4111-8111-111111111111';
 const VARIANT_B = '22222222-2222-4222-8222-222222222222';
@@ -151,10 +149,12 @@ function setup(versionVariantIds: string[], stored: ReturnType<typeof storedItem
   const apply = (changes: HeldStockChangeDto[]) => {
     lastVariantId = changes[0]?.variantId ?? '';
 
-    return service.applyHeldStock(VERSION, changes);
+    return service.applyHeldStock(MASTER, changes, Object.assign(Object.create(null), tx));
   };
+  const findUnapplied = (changes: HeldStockChangeDto[]) =>
+    service.findUnappliedHeldStock(changes, Object.assign(Object.create(null), tx));
 
-  return { apply, order, writes, productSellableQuantity, fulfillmentBacklog, projection };
+  return { apply, findUnapplied, order, writes, productSellableQuantity, fulfillmentBacklog, projection };
 }
 
 describe('ProductSkuMappingService.applyHeldStock', () => {
@@ -178,18 +178,7 @@ describe('ProductSkuMappingService.applyHeldStock', () => {
     expect(writes).toEqual([]);
   });
 
-  it('발행할 버전에 없는 옵션은 거절한다', async () => {
-    const { apply, writes } = setup([VARIANT_A], [storedItem(VARIANT_B)]);
-
-    await expect(
-      apply([
-        { variantId: VARIANT_B, policy: { discontinuing: true }, expected: { policy: { discontinuing: false } } },
-      ]),
-    ).rejects.toBeInstanceOf(BadRequestError);
-    expect(writes).toEqual([]);
-  });
-
-  it('재고, 상품, 옵션 순서로 잠그고 판매 방식만 바꾼다. 재계산과 최종 이벤트는 발행이 한다', async () => {
+  it('잠금은 발행이 이미 잡았으므로 더 잡지 않고 판매 방식만 바꾼다. 재계산과 최종 이벤트도 발행이 한다', async () => {
     const { apply, order, writes, productSellableQuantity, fulfillmentBacklog, projection } = setup(
       [VARIANT_A],
       [storedItem(VARIANT_A)],
@@ -203,7 +192,7 @@ describe('ProductSkuMappingService.applyHeldStock', () => {
       },
     ]);
 
-    expect(order).toEqual(['lockMaster', 'lockVariant']);
+    expect(order).toEqual([]);
     expect(writes).toEqual([
       {
         kind: 'insert',
@@ -235,7 +224,7 @@ describe('ProductSkuMappingService.applyHeldStock', () => {
       },
     ]);
 
-    expect(order).toEqual(['lockSkus', 'lockMaster', 'lockVariant']);
+    expect(order).toEqual([]);
     expect(writes).toEqual([
       {
         kind: 'update',
@@ -255,6 +244,50 @@ describe('ProductSkuMappingService.applyHeldStock', () => {
       },
     ]);
     expect(fulfillmentBacklog.wakeBacklogsWaitingForVariant).toHaveBeenCalledWith(VARIANT_A, expect.anything());
+  });
+});
+
+describe('ProductSkuMappingService.findUnappliedHeldStock', () => {
+  const soldOut = {
+    variantId: VARIANT_A,
+    policy: { availabilityOverride: 'manual_out_of_stock' as const },
+    expected: { policy: { availabilityOverride: null } },
+  };
+  const relink = {
+    variantId: VARIANT_B,
+    links: [{ skuId: SKU_NEW, quantity: 2 }],
+    expected: { links: [{ skuId: SKU_OLD, quantity: 1 }] },
+  };
+
+  it('보낸 값이 모두 저장돼 있으면 빠진 옵션이 없다', async () => {
+    const applied = storedItem(VARIANT_B);
+    applied.matching.links = [{ skuId: SKU_NEW, quantity: 2 }];
+    const { findUnapplied, writes, order } = setup(
+      [VARIANT_A, VARIANT_B],
+      [storedItem(VARIANT_A, { availabilityOverride: 'manual_out_of_stock' }), applied],
+    );
+
+    await expect(findUnapplied([soldOut, relink])).resolves.toEqual([]);
+    expect(writes).toEqual([]);
+    expect(order).toEqual([]);
+  });
+
+  it('저장된 값이 보낸 값과 다른 옵션만 돌려준다. 화면이 본 예전 값은 따지지 않는다', async () => {
+    const { findUnapplied } = setup(
+      [VARIANT_A, VARIANT_B],
+      [storedItem(VARIANT_A, { availabilityOverride: 'manual_out_of_stock' }), storedItem(VARIANT_B)],
+    );
+
+    await expect(findUnapplied([soldOut, relink])).resolves.toEqual([VARIANT_B]);
+  });
+
+  it('보내지 않은 칸은 달라도 빠진 것으로 보지 않는다', async () => {
+    const { findUnapplied } = setup(
+      [VARIANT_A],
+      [storedItem(VARIANT_A, { availabilityOverride: 'manual_out_of_stock', discontinuing: true })],
+    );
+
+    await expect(findUnapplied([soldOut])).resolves.toEqual([]);
   });
 });
 

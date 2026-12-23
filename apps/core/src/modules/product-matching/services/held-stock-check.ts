@@ -86,3 +86,7 @@ export function hasHeldStockChanged(change: HeldStockChangeDto, stored: StoredSt
 
   return POLICY_KEYS.some((key) => seen[key] !== undefined && seen[key] !== now[key]);
 }
+
+export function isHeldStockApplied(change: HeldStockChangeDto, stored: StoredStock): boolean {
+  return !hasHeldStockChanged({ ...change, expected: { links: change.links, policy: change.policy } }, stored);
+}

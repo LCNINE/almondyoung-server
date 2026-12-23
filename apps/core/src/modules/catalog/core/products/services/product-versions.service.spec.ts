@@ -77,6 +77,7 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
 
     const skuMappingService: ProductSkuMappingService = Object.create(ProductSkuMappingService.prototype);
     const skuMapping = {
+      service: skuMappingService,
       lockHeldStockSkus: jest.spyOn(skuMappingService, 'lockHeldStockSkus').mockResolvedValue(undefined),
       applyHeldStock: jest.spyOn(skuMappingService, 'applyHeldStock').mockResolvedValue(undefined),
     };
@@ -102,6 +103,7 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
     );
     jest.spyOn(service, 'compareVersions').mockResolvedValue([]);
     jest.spyOn(service, 'getVersionVariants').mockResolvedValue([]);
+    Reflect.set(service, '_versionVariantIds', jest.fn().mockResolvedValue([]));
 
     return {
       service,
@@ -118,9 +120,10 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
   }
 
   describe('발행과 함께 적용하는 재고 연결과 판매 방식', () => {
+    const HELD = '11111111-1111-4111-8111-111111111111';
     const heldStock = [
       {
-        variantId: '11111111-1111-4111-8111-111111111111',
+        variantId: HELD,
         policy: { availabilityOverride: 'manual_out_of_stock' as const },
         expected: { policy: { availabilityOverride: null } },
       },
@@ -147,7 +150,8 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
         .mockResolvedValue(Object.assign(Object.create(null), { id: 'draft', masterId: 'master', status: 'draft' }));
       jest.spyOn(service, 'getActiveVersion').mockRejectedValue(new Error('none'));
       jest.spyOn(service, 'validateProductCodeUniqueness').mockResolvedValue(undefined);
-      jest.spyOn(service, 'getVersionVariants').mockResolvedValue(['variant']);
+      const optionsOf = jest.fn(async (versionId: string) => (versionId === 'live' ? ['old', HELD] : [HELD, 'new']));
+      Reflect.set(service, '_versionVariantIds', optionsOf);
       Reflect.set(service, '_reconcileMatchingsAfterPublish', step('reconcileMatchings'));
       Reflect.set(service, '_reconcileAssetLinksAfterPublish', jest.fn());
       Reflect.set(service, '_reconcileChannelListingsAfterPublish', jest.fn());
@@ -173,28 +177,30 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
       jest.mocked(lockProductVariants).mockReset().mockResolvedValue(undefined);
     });
 
-    it('지금 판매 중인 옵션, 새 버전의 옵션, 함께 보낸 옵션을 첫 쓰기 전에 한 번에 잠근다', async () => {
-      const { service, publish, order } = prepare();
+    it('잠그는 옵션과 다시 계산하는 옵션을 같은 조회로 정하고, 첫 쓰기 전에 한 번만 잠근다', async () => {
+      const { service, publish, order, productSellableQuantity } = prepare();
       jest
         .spyOn(service, 'getActiveVersion')
         .mockResolvedValue(Object.assign(Object.create(null), { id: 'live', masterId: 'master', status: 'active' }));
-      jest
-        .spyOn(service, 'getVersionVariants')
-        .mockImplementation(async (_masterId, versionId) =>
-          versionId === 'live' ? ['old', 'shared'] : ['shared', 'new'],
-        );
 
       await publish({ heldStock });
 
-      expect(jest.mocked(lockProductVariants).mock.calls[0][1]).toEqual([
-        'shared',
-        'new',
-        'old',
-        'shared',
-        '11111111-1111-4111-8111-111111111111',
-      ]);
+      const locked = jest.mocked(lockProductVariants).mock.calls[0][1];
+
+      expect(locked).toEqual([HELD, 'new', 'old', HELD]);
+      expect(productSellableQuantity.recalculateAndPublishForVariants.mock.calls[0][0]).toBe(locked);
       expect(order.slice(0, 5)).toEqual(['lockAddonLinks', 'lockHeldSkus', 'lockMaster', 'lockOptions', 'firstCheck']);
       expect(order.filter((name) => name === 'lockOptions')).toHaveLength(1);
+    });
+
+    it('함께 보낸 옵션이 이 버전에 없으면 옵션을 잠그기 전에 거절한다', async () => {
+      const { publish, skuMapping } = prepare();
+      const stray = [{ ...heldStock[0], variantId: '99999999-9999-4999-8999-999999999999' }];
+
+      await expect(publish({ heldStock: stray })).rejects.toThrow('발행할 버전에 없는 옵션입니다');
+
+      expect(lockProductVariants).not.toHaveBeenCalled();
+      expect(skuMapping.applyHeldStock).not.toHaveBeenCalled();
     });
 
     it('재고, 상품 순서로 잠그고 가용 수량 계산과 최종 이벤트보다 먼저 적용한다', async () => {
@@ -213,7 +219,7 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
         'assembleSnapshot',
         'recalculate',
       ]);
-      expect(skuMapping.applyHeldStock).toHaveBeenCalledWith('draft', heldStock, expect.anything());
+      expect(skuMapping.applyHeldStock).toHaveBeenCalledWith('master', heldStock, expect.anything());
     });
 
     it('적용이 거절되면 최종 이벤트도 가용 수량 계산도 하지 않는다', async () => {
@@ -251,6 +257,65 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
 
       expect(productSellableQuantity.recalculateAndPublishForVariants.mock.calls[0]).toHaveLength(2);
     });
+
+    describe('이미 판매 중인 버전에 같은 요청이 다시 오면', () => {
+      function prepareActive(missing: string[]) {
+        const prepared = prepare();
+        const { service, skuMapping } = prepared;
+
+        jest
+          .spyOn(service, 'getVersionById')
+          .mockResolvedValue(Object.assign(Object.create(null), { id: 'draft', masterId: 'master', status: 'active' }));
+        const findUnapplied = jest.spyOn(skuMapping.service, 'findUnappliedHeldStock').mockResolvedValue(missing);
+
+        return { ...prepared, findUnapplied };
+      }
+
+      it('함께 보낸 값이 모두 들어가 있으면 아무것도 쓰지 않고 성공으로 답한다', async () => {
+        const { publish, order, findUnapplied, productPublisher, productSellableQuantity } = prepareActive([]);
+
+        await expect(publish({ heldStock, expectedActiveVersionId: 'live' })).resolves.toBeUndefined();
+
+        expect(order).toEqual(['lockAddonLinks', 'lockHeldSkus', 'lockMaster', 'lockOptions']);
+        expect(findUnapplied).toHaveBeenCalledWith(heldStock, expect.anything());
+        expect(productPublisher.enqueue).not.toHaveBeenCalled();
+        expect(productSellableQuantity.recalculateAndPublishForVariants).not.toHaveBeenCalled();
+      });
+
+      it('함께 보낸 값이 비어 있어도 성공으로 답한다', async () => {
+        const { publish, findUnapplied } = prepareActive([]);
+
+        await expect(publish({ heldStock: [] })).resolves.toBeUndefined();
+        expect(findUnapplied).not.toHaveBeenCalled();
+      });
+
+      it('들어가지 않은 옵션이 있으면 그 옵션을 담아 409 로 답한다', async () => {
+        const { publish } = prepareActive([HELD]);
+        const result = publish({ heldStock });
+
+        await expect(result).rejects.toMatchObject({ variantIds: [HELD] });
+        await expect(result.catch((error: { getErrorCode(): string }) => error.getErrorCode())).resolves.toBe(
+          'HELD_STOCK_NOT_APPLIED',
+        );
+      });
+
+      it('이 버전에 없는 옵션을 보냈으면 거절한다', async () => {
+        const { publish } = prepareActive([]);
+        const stray = [{ ...heldStock[0], variantId: '99999999-9999-4999-8999-999999999999' }];
+
+        await expect(publish({ heldStock: stray })).rejects.toThrow('발행할 버전에 없는 옵션입니다');
+      });
+
+      it('재고 연결 칸을 보내지 않는 예전 화면은 지금처럼 거절한다', async () => {
+        const { publish, findUnapplied } = prepareActive([]);
+
+        await expect(publish({ expectedActiveVersionId: 'live' })).rejects.toThrow(
+          'Only draft or inactive versions can be published',
+        );
+        await expect(publish()).rejects.toThrow('Only draft or inactive versions can be published');
+        expect(findUnapplied).not.toHaveBeenCalled();
+      });
+    });
   });
 
   describe('판매 중인 버전이 없어야 한다는 조건', () => {
@@ -280,7 +345,12 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
     it('null 을 보냈는데 그사이 판매 중인 버전이 생겼으면 409 로 거절한다', async () => {
       const { publish, tx } = prepare([{ id: 'published-meanwhile' }]);
 
-      await expect(publish({ expectedActiveVersionId: null })).rejects.toThrow('활성 버전이 변경');
+      const result = publish({ expectedActiveVersionId: null });
+
+      await expect(result).rejects.toThrow('활성 버전이 변경');
+      await expect(result.catch((error: { getErrorCode(): string }) => error.getErrorCode())).resolves.toBe(
+        'ACTIVE_VERSION_CHANGED',
+      );
       expect(tx.update).not.toHaveBeenCalled();
     });
 
