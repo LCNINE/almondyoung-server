@@ -20,10 +20,7 @@ describe('generateJwtTokenForAuthIdentity', () => {
     });
   });
 
-  it('관리자 토큰에는 로그인 방식을 넣지 않는다 — 연장은 역할을 다시 확인하지 않는다', () => {
-    const payload = payloadFor('user', 'my-auth');
-
-    expect(payload.actor_id).toBe('user_1');
-    expect(payload).not.toHaveProperty('auth_provider');
+  it('관리자 토큰에도 로그인 방식을 넣어 연장할 수 있게 한다', () => {
+    expect(payloadFor('user', 'my-auth')).toMatchObject({ actor_id: 'user_1', auth_provider: 'my-auth' });
   });
 });

@@ -4,7 +4,7 @@ import { validateAndTransformBody, validateAndTransformQuery } from '@medusajs/f
 import { StorePurchaseSatisfactionWrite } from './store/orders/[id]/purchase-satisfaction/validators';
 import { StoreAddLineItem } from './store/carts/[id]/add-line-item/validators';
 import { adminRouteMiddlewares } from './admin/middlewares';
-import { fillLegacyAuthProvider } from './auth/fill-legacy-auth-provider';
+import { prepareTokenRefresh } from './auth/prepare-token-refresh';
 import { defaultReturnWriteMiddlewares } from './reject-default-return-writes';
 import { listTransformQueryConfig as ordersListQueryConfig } from './store/orders-list/query-config';
 import { StoreGetOrdersListParams } from './store/orders-list/validators';
@@ -67,7 +67,7 @@ export default defineMiddlewares({
     {
       matcher: '/auth/token/refresh',
       method: 'POST',
-      middlewares: [fillLegacyAuthProvider],
+      middlewares: [prepareTokenRefresh],
     },
     ...adminRouteMiddlewares,
     // 기본 반품·교환·클레임·사유 쓰기 라우트 차단(K8). 우리 반품 라우트는 다른 경로에 둔다.

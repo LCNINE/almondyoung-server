@@ -142,19 +142,28 @@ medusaIntegrationTestRunner({
       });
     });
 
-    it('관리자 토큰은 연장하지 않는다 — 역할을 다시 확인하려면 다시 로그인해야 한다', async () => {
+    const adminTokenFor = async (appMetadata: Record<string, unknown>, claims: Record<string, unknown> = {}) => {
       const container = getContainer();
       const identity = await container.resolve(Modules.AUTH).createAuthIdentities({
-        app_metadata: { user_id: 'user_1' },
+        app_metadata: appMetadata,
         provider_identities: [{ provider: 'my-auth', entity_id: 'admin@example.com' }],
       });
       const { http } = container.resolve(ContainerRegistrationKeys.CONFIG_MODULE).projectConfig;
-      const adminToken = jwt.sign(
-        { actor_id: 'user_1', actor_type: 'user', auth_identity_id: identity.id },
+      return jwt.sign(
+        { actor_id: 'user_1', actor_type: 'user', auth_identity_id: identity.id, ...claims },
         http.jwtSecret as string,
       );
+    };
 
-      const res = await refresh(adminToken);
+    it('관리자 토큰도 연장된다', async () => {
+      const res = await refresh(await adminTokenFor({ user_id: 'user_1' }));
+
+      expect(res.status).toBe(200);
+      expect(payloadOf(res.data.token)).toMatchObject({ actor_id: 'user_1', auth_provider: 'my-auth' });
+    });
+
+    it('저장된 관리자 id 가 없으면 id 가 빈 토큰으로 바꾸지 않고 거절한다', async () => {
+      const res = await refresh(await adminTokenFor({}, { auth_provider: 'my-auth' }));
 
       expect(res.status).toBe(401);
     });

@@ -34,9 +34,8 @@ export function generateJwtTokenForAuthIdentity(
       actor_id: entityId ?? '',
       actor_type: actorType,
       auth_identity_id: authIdentity?.id ?? '',
-      // 코어의 /auth/token/refresh 는 이 값이 없는 토큰을 401 로 거절한다. 연장은 역할을 다시 확인하지 않으므로
-      // 관리자 토큰에는 넣지 않는다 — 만료되면 다시 로그인하면서 역할을 확인한다.
-      ...(actorType === 'customer' && authProvider ? { auth_provider: authProvider } : {}),
+      // 코어의 /auth/token/refresh 는 이 값이 없는 토큰을 401 로 거절한다.
+      ...(authProvider ? { auth_provider: authProvider } : {}),
       app_metadata: {
         [entityIdKey]: entityId,
       },
