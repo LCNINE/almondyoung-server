@@ -9,6 +9,8 @@ import type { NamedSku } from './match-sku';
 
 export const NEW_SKU_LIMIT = 500;
 
+const NAME_LIMIT = 255;
+
 export type StockType = NonNullable<CreateSkuInputDto['stockType']>;
 
 export const STOCK_TYPES: { value: StockType; label: string; hint: string }[] =
@@ -81,6 +83,10 @@ export function findNewSkuGap(
 ): string | null {
   if (names.some((name) => !name.trim())) {
     return '재고 이름을 써 주세요.';
+  }
+
+  if (names.some((name) => name.trim().length > NAME_LIMIT)) {
+    return `재고 이름은 ${NAME_LIMIT}자까지 쓸 수 있어요.`;
   }
 
   if (deliveryProfileMissing({ ...values, original: null })) {
