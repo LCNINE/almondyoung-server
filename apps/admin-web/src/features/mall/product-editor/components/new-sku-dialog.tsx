@@ -52,12 +52,8 @@ type Target = { rowKey: string; name: string };
 
 type TakenTarget = Target & { skus: NamedSku[] };
 
-const CLOSING: ReadonlySet<CreateSkusResult['status']> = new Set([
-  'conflict',
-  'changed',
-  'linked',
-  'unread',
-]);
+const UNKNOWN =
+  '재고가 만들어졌는지 아직 알 수 없어요. 다시 확인을 눌러 주세요.';
 
 type Actions = {
   onCreate: (requests: NewSkuRequest[]) => Promise<CreateSkusResult>;
@@ -95,20 +91,12 @@ function explainResult(
 
       return `${result.count > 0 ? `${describeCreated(result.count)} ` : ''}만들지 못한 재고가 ${result.failures.length}개 있어요.\n${names}`;
     }
-    case 'conflict':
-      return '그 사이 재고가 연결된 옵션이 있어서 이번에는 만들지 않았어요. 표에 지금 연결을 넣었어요.';
     case 'changed':
       return '그 사이 옵션이 바뀌어서 만들지 않았어요. 표를 확인해 주세요.';
-    case 'unread':
-      return '새 재고가 만들어졌는지 확인하지 못했어요. 표 위에서 다시 확인해 주세요.';
-    case 'uncertain':
-      return '새 재고가 만들어졌는지 확인하지 못했어요. 다시 눌러 주세요.';
-    case 'linked':
-      return '새로 만들었는지 확실하지 않아서 지금 연결을 표에 넣었어요. 연결된 재고를 확인해 주세요.';
+    case 'unknown':
+      return UNKNOWN;
     case 'unchecked':
       return `이름이 같은 재고가 있는지 확인하지 못해서 만들지 않았어요. ${result.reason}`;
-    case 'notCreated':
-      return '재고를 만들지 못했어요. 다시 눌러 주세요.';
     case 'refused':
       return `재고를 만들지 못했어요. ${result.reason}`;
     case 'notSaved':
@@ -195,6 +183,7 @@ function NewSkuForm({
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const [unknown, setUnknown] = useState(false);
   const takenByKey = new Map(taken.map(({ rowKey, skus }) => [rowKey, skus]));
   const targets = single
     ? initial.map((target) => ({ ...target, name }))
@@ -244,10 +233,12 @@ function NewSkuForm({
 
     const message = explainResult(result, isLive);
 
+    setUnknown(result.status === 'unknown');
+
     if (result.status === 'created') {
       toast.success(message);
       onClose();
-    } else if (CLOSING.has(result.status)) {
+    } else if (result.status === 'changed') {
       toast.error(message);
       onClose();
     } else {
@@ -338,7 +329,7 @@ function NewSkuForm({
             id={nameId}
             value={name}
             autoComplete="off"
-            disabled={sending}
+            disabled={sending || unknown}
             onChange={(event) => rename(event.target.value)}
           />
         </div>
@@ -453,7 +444,9 @@ function NewSkuForm({
         {count > 0 && (
           <Button type="submit" disabled={sending || stale}>
             {sending && <Spinner size="sm" />}
-            {single ? '만들고 연결하기' : `${count}개 만들고 연결하기`}
+            {unknown && '다시 확인'}
+            {!unknown &&
+              (single ? '만들고 연결하기' : `${count}개 만들고 연결하기`)}
           </Button>
         )}
       </DialogFooter>

@@ -1,5 +1,6 @@
 /** @jest-environment jsdom */
 
+import { randomUUID } from 'node:crypto';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import type { BulkUpsertMatchingItemDto } from '@/lib/types/dto/matching';
 import {
@@ -10,6 +11,11 @@ import {
 import { useEditorDraft } from './use-editor-draft';
 import { useEditorSave } from './use-editor-save';
 import { loadedFixture, versionFixture } from './version.fixture';
+
+Object.defineProperty(globalThis.crypto, 'randomUUID', {
+  configurable: true,
+  value: randomUUID,
+});
 
 const mockUpdateVersion = jest.fn<Promise<unknown>, [unknown]>();
 const mockSaveMatchings = jest.fn();
@@ -199,12 +205,11 @@ describe('만드는 중인 재고', () => {
     const { result } = setup(unlinked());
     const { rows, groups } = result.current.draft;
     mockSaveMatchings.mockRejectedValueOnce(new Error('timeout'));
-    mockReadMatchings.mockRejectedValueOnce(new Error('offline'));
 
     await act(async () => {
       expect(
         await result.current.createSkus(requestFor(rows[1].key))
-      ).toMatchObject({ status: 'unread' });
+      ).toMatchObject({ status: 'unknown' });
     });
 
     const before: Options = result.current.draft;
@@ -217,7 +222,7 @@ describe('만드는 중인 재고', () => {
 
     const full = versionFixture();
     const [group] = full.optionGroups;
-    mockReadMatchings.mockResolvedValueOnce({ data: [linkedItem('var-2')] });
+    mockSaveMatchings.mockResolvedValueOnce({ data: [linkedItem('var-2')] });
     mockUpdateVersion.mockResolvedValueOnce({
       ...full,
       optionGroups: [{ ...group, values: group.values.slice(0, 1) }],

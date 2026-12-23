@@ -91,7 +91,6 @@ const RULES: PricingRulesResponseDto = {
 
 function saved(patch: Partial<SavedState> = {}): SavedState {
   return {
-    skuCreations: new Map(),
     liveIds: new Set(),
     linkedKeys: new Set(),
     basics: { name: '젤', categoryIds: ['c1'], primaryCategoryId: 'c1' },

@@ -305,34 +305,26 @@ it('같은 이름이 있는지 확인하지 못했으면 이유를 알리고 창
   expect(onClose).not.toHaveBeenCalled();
 });
 
-it('다른 재고가 연결돼 있었으면 만들었다고 하지 않는다', async () => {
-  onCreate.mockResolvedValue({ status: 'linked' });
-  mount(optionsOf(['레드']));
-  pickProfile();
-  await submit();
-
-  expect(toast.success).not.toHaveBeenCalled();
-  expect(jest.mocked(toast.error).mock.calls[0][0]).toContain(
-    '지금 연결을 표에 넣었어요'
-  );
-});
-
-it('만들어졌는지 확인하지 못하면 창을 닫지 않고, 다시 누르면 다시 보낸다', async () => {
+it('결과를 모르면 창을 닫지 않고 이름을 잠그며, 다시 확인이 같은 줄로 다시 보낸다', async () => {
   onCreate
-    .mockResolvedValueOnce({ status: 'uncertain' })
-    .mockResolvedValueOnce({ status: 'linked' });
+    .mockResolvedValueOnce({ status: 'unknown' })
+    .mockResolvedValueOnce({ status: 'created', count: 1 });
   mount(optionsOf(['레드']));
   pickProfile();
   await submit();
 
   expect(screen.getByRole('alert').textContent).toContain(
-    '새 재고가 만들어졌는지 확인하지 못했어요. 다시 눌러 주세요.'
+    '재고가 만들어졌는지 아직 알 수 없어요. 다시 확인을 눌러 주세요.'
   );
+  expect(screen.getByLabelText(/재고 이름/)).toHaveProperty('disabled', true);
   expect(onClose).not.toHaveBeenCalled();
+  expect(toast.success).not.toHaveBeenCalled();
 
-  await submit();
+  await submit('다시 확인');
 
   expect(onCreate).toHaveBeenCalledTimes(2);
+  expect(onCreate.mock.calls[1]).toEqual(onCreate.mock.calls[0]);
+  expect(toast.success).toHaveBeenCalledTimes(1);
   expect(onClose).toHaveBeenCalledTimes(1);
 });
 
@@ -354,10 +346,10 @@ it('보내는 동안 다시 누르거나 닫을 수 없다', async () => {
   expect(onCreate).toHaveBeenCalledTimes(1);
   expect(onClose).not.toHaveBeenCalled();
 
-  await act(async () => finish({ status: 'unread' }));
+  await act(async () => finish({ status: 'changed' }));
 
   expect(toast.error).toHaveBeenCalledWith(
-    '새 재고가 만들어졌는지 확인하지 못했어요. 표 위에서 다시 확인해 주세요.'
+    '그 사이 옵션이 바뀌어서 만들지 않았어요. 표를 확인해 주세요.'
   );
   expect(onClose).toHaveBeenCalledTimes(1);
 });

@@ -1,6 +1,7 @@
 /**
  * @jest-environment jsdom
  */
+import { randomUUID } from 'node:crypto';
 import { act, renderHook } from '@testing-library/react';
 import { products } from '@/lib/api/domains';
 import type { MasterVersionDetailDto } from '@/lib/services/products/products-detail.types';
@@ -8,6 +9,11 @@ import type { MasterVersionDto } from '@/lib/types/dto/products';
 import { recoverRows } from '../model/stock-links';
 import type { EditorForm, LoadedEditor } from './save-plan';
 import { useEditorSave } from './use-editor-save';
+
+Object.defineProperty(globalThis.crypto, 'randomUUID', {
+  configurable: true,
+  value: randomUUID,
+});
 
 let mockDenied: string[] = [];
 let mockStatus = 'ready';
@@ -445,25 +451,29 @@ describe('새 재고', () => {
     expect(seen).toEqual(['settled']);
   });
 
-  it('확인하지 못한 재고는 다시 확인하면 풀린다', async () => {
+  it('결과를 모르는 재고는 다시 확인이 같은 요청을 보내 풀린다', async () => {
     const { ref, result } = setup([matching(null)]);
     mockSaveMatchings.mockRejectedValueOnce(new Error('timeout'));
-    mockReadMatchings.mockRejectedValueOnce(new Error('offline'));
 
     await act(async () => {
       expect(await result.current.createSkus(request)).toEqual({
-        status: 'unread',
+        status: 'unknown',
       });
     });
     expect(reportNewSkus).toHaveBeenLastCalledWith('failed');
+    expect(ref.current.rows[0].sku).toBeNull();
 
-    mockReadMatchings.mockResolvedValue({ data: [matching('sku-1')] });
+    mockSaveMatchings.mockResolvedValue({ data: [matching('sku-1')] });
     await act(async () => {
       expect(await result.current.recheckSkus()).toBe(true);
     });
 
     expect(reportNewSkus).toHaveBeenLastCalledWith('settled');
     expect(ref.current.rows[0].sku?.id).toBe('sku-1');
-    expect(mockSaveMatchings).toHaveBeenCalledTimes(1);
+    expect(mockSaveMatchings).toHaveBeenCalledTimes(2);
+    expect(mockSaveMatchings.mock.calls[1]).toEqual(
+      mockSaveMatchings.mock.calls[0]
+    );
+    expect(mockReadMatchings).not.toHaveBeenCalled();
   });
 });

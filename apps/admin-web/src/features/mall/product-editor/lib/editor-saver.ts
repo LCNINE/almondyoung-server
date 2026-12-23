@@ -15,9 +15,9 @@ import type {
   ReplacePricingRulesDto,
 } from '@/lib/types/dto/products';
 import { parseServerError } from '@/lib/api/server-error';
-import { isSameName, pickSku, type NamedSku } from '../model/match-sku';
+import type { NamedSku } from '../model/match-sku';
 import { readTakenNames, type TakenName } from '../model/new-sku';
-import { isUnlinked, recoverRows, type Recoveries } from '../model/stock-links';
+import { isUnlinked, type Recoveries } from '../model/stock-links';
 import { explainSkuError } from './find-skus';
 import {
   acceptMatchings,
@@ -28,7 +28,6 @@ import {
   compareHeld,
   createSavedState,
   findHeld,
-  findUnreadSkus,
   forgetReplaced,
   planHeldMatchings,
   planMatchings,
@@ -39,7 +38,6 @@ import {
   readRecoveries,
   restoreSaved,
   submitMatchings,
-  submitSkuCreation,
   submitVersion,
   trackVariants,
   type EditorForm,
@@ -80,18 +78,12 @@ export type SkuFailure = { name: string; reason: string };
 
 type HeldRequest = NewStockItemDto & { rowKey: string };
 
+type Creation = { items: BulkUpsertMatchingItemDto[]; held: HeldRequest[] };
+
 export type NewSkuResult =
   | { status: 'created'; count: number }
   | { status: 'partial'; count: number; failures: SkuFailure[] }
-  | {
-      status:
-        | 'conflict'
-        | 'changed'
-        | 'linked'
-        | 'notCreated'
-        | 'unread'
-        | 'uncertain';
-    }
+  | { status: 'changed' | 'unknown' }
   | { status: 'taken'; taken: TakenName[] }
   | { status: 'refused' | 'unchecked'; reason: string };
 
@@ -135,15 +127,9 @@ export function readRefusal(error: unknown): string | null {
     status >= 400 &&
     status < 500 &&
     status !== 408 &&
-    (!conflict ||
-      code === 'SKU_CREATION_BUSY' ||
-      code?.startsWith('SKU_NAME_'));
+    (!conflict || code?.startsWith('SKU_NAME_'));
 
   return rejected ? message : null;
-}
-
-function hasLinks(recoveries: Recoveries): boolean {
-  return [...recoveries.values()].some(({ links }) => links);
 }
 
 function isLiveRefusal(error: unknown): boolean {
@@ -190,7 +176,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
   let draftError: Error | null = null;
   let isDraftInDoubt = false;
   let isAppliedElsewhere = false;
-  let uncertainHeld: HeldRequest[] = [];
+  let unknownCreation: Creation | null = null;
   let isHeldSettled = false;
   let isTakenOver = false;
 
@@ -342,51 +328,10 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     saved = { ...saved, rules: response, rulesInDoubt: false };
   }
 
-  function acceptFound(
-    items: VariantMatchingBatchItemDto[],
-    accept: typeof acceptMatchings
-  ): Recoveries {
+  function acceptCreated(items: VariantMatchingBatchItemDto[]) {
     const recoveries = readRecoveries(saved, items);
-    saved = accept(saved, items);
+    saved = acceptMatchings(saved, items);
     recover(recoveries);
-
-    return recoveries;
-  }
-
-  async function readCreatedSkus(variantIds: string[]): Promise<Recoveries> {
-    return acceptFound(
-      await api.readMatchings(variantIds),
-      acceptReadMatchings
-    );
-  }
-
-  async function settleUnreadSkus() {
-    const unread = findUnreadSkus(saved);
-
-    if (unread.length > 0) {
-      await readCreatedSkus(unread);
-    }
-
-    await settleUncertainHeld();
-  }
-
-  async function findLateLinks(
-    items: BulkUpsertMatchingItemDto[],
-    error: unknown
-  ): Promise<Recoveries> {
-    const guarded = items.filter((item) => item.expectUnlinked);
-
-    if (guarded.length === 0 || !parseServerError(error).conflict) {
-      throw error;
-    }
-
-    const found = await readCreatedSkus(guarded.map((item) => item.variantId));
-
-    if (!hasLinks(found)) {
-      throw error;
-    }
-
-    return found;
   }
 
   async function createSkus(requests: NewSkuRequest[]): Promise<NewSkuResult> {
@@ -398,14 +343,8 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
       return { status: 'refused', reason: '재고를 연결할 권한이 없어요.' };
     }
 
-    if (uncertainHeld.length > 0) {
-      try {
-        if (await settleUncertainHeld()) {
-          return { status: 'linked' };
-        }
-      } catch {
-        return { status: 'uncertain' };
-      }
+    if (unknownCreation) {
+      return sendCreation(unknownCreation);
     }
 
     try {
@@ -426,12 +365,18 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
         .filter((row) => row.variantId && saved.liveIds.has(row.variantId))
         .map((row) => [row.key, row])
     );
-    const liveRequests = requests.filter(({ rowKey }) => liveRows.has(rowKey));
+    const identified = requests.map(({ rowKey, sku }) => ({
+      rowKey,
+      sku: { ...sku, id: crypto.randomUUID() },
+    }));
+    const liveRequests = identified.filter(({ rowKey }) =>
+      liveRows.has(rowKey)
+    );
     const items = planNewSkus(
       form,
       saved,
       masterId,
-      requests.filter(({ rowKey }) => !liveRows.has(rowKey))
+      identified.filter(({ rowKey }) => !liveRows.has(rowKey))
     );
     const held = liveRequests.flatMap(({ rowKey, sku }): HeldRequest[] => {
       const row = liveRows.get(rowKey);
@@ -445,7 +390,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
       return { status: 'changed' };
     }
 
-    return createTogether(items, held);
+    return sendCreation({ items, held });
   }
 
   function holdCreated(
@@ -470,63 +415,9 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     }));
   }
 
-  function rememberUncertain(held: HeldRequest[]) {
-    const rowKeys = new Set(held.map(({ rowKey }) => rowKey));
-
-    uncertainHeld = [
-      ...uncertainHeld.filter(({ rowKey }) => !rowKeys.has(rowKey)),
-      ...held,
-    ];
-  }
-
-  async function settleUncertainHeld(): Promise<boolean> {
-    if (uncertainHeld.length === 0) {
-      return false;
-    }
-
-    const held = uncertainHeld;
-    const taken = await api.findTakenNames(
-      held.map(({ newSku }) => newSku.name)
-    );
-    const found = new Map(
-      held.flatMap(({ variantId, newSku }) => {
-        const same = taken.find(({ name }) => isSameName(name, newSku.name));
-
-        return same?.skus.length === 1
-          ? [[variantId, pickSku(same.skus[0])] as const]
-          : [];
-      })
-    );
-
-    holdCreated(held, found);
-    uncertainHeld = uncertainHeld.filter((entry) => !held.includes(entry));
-
-    return found.size > 0;
-  }
-
-  async function findHeldAfterCut(held: HeldRequest[]): Promise<NewSkuResult> {
-    try {
-      const taken = await api.findTakenNames(
-        held.map(({ newSku }) => newSku.name)
-      );
-
-      return taken.length > 0
-        ? { status: 'taken', taken }
-        : { status: 'notCreated' };
-    } catch {
-      rememberUncertain(held);
-
-      return { status: 'uncertain' };
-    }
-  }
-
-  async function createTogether(
-    items: BulkUpsertMatchingItemDto[],
-    held: HeldRequest[]
-  ): Promise<NewSkuResult> {
-    const variantIds = items.map((item) => item.variantId);
-    const before = saved.skuCreations;
-    saved = submitSkuCreation(saved, variantIds);
+  async function sendCreation(creation: Creation): Promise<NewSkuResult> {
+    const { items, held } = creation;
+    const wasUnknown = unknownCreation !== null;
 
     try {
       const { data, createdStocks } = await api.saveMatchings(
@@ -535,7 +426,8 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
           ? held.map(({ variantId, newSku }) => ({ variantId, newSku }))
           : undefined
       );
-      acceptFound(data, acceptMatchings);
+      unknownCreation = null;
+      acceptCreated(data);
 
       if (held.length > 0 && !createdStocks) {
         return {
@@ -560,70 +452,29 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
 
       return { status: 'created', count: items.length + held.length };
     } catch (error) {
+      const { status, code, message } = parseServerError(error);
+      const isRefused =
+        status !== null && status >= 400 && status < 500 && status !== 408;
+
+      if (!isRefused || (wasUnknown && code === 'SKU_CREATION_BUSY')) {
+        unknownCreation = creation;
+
+        return { status: 'unknown' };
+      }
+
+      unknownCreation = null;
+
       if (isLiveRefusal(error)) {
         isAppliedElsewhere = true;
-        saved = { ...saved, skuCreations: before };
 
         return APPLIED_ELSEWHERE;
       }
 
-      const reason = readRefusal(error);
+      const taken = readTakenNames(error);
 
-      if (reason !== null) {
-        saved = { ...saved, skuCreations: before };
-        const taken = readTakenNames(error);
-
-        if (taken.length > 0) {
-          return { status: 'taken', taken };
-        }
-
-        return { status: 'refused', reason };
-      }
-
-      if (items.length === 0) {
-        return findHeldAfterCut(held);
-      }
-
-      try {
-        const found = await readCreatedSkus(variantIds);
-
-        if (parseServerError(error).conflict && hasLinks(found)) {
-          return { status: 'conflict' };
-        }
-
-        if (!hasLinks(found)) {
-          return { status: 'notCreated' };
-        }
-
-        if (held.length > 0) {
-          const result = await findHeldAfterCut(held);
-
-          return result.status === 'notCreated'
-            ? {
-                status: 'partial',
-                count: items.length,
-                failures: held.map(({ newSku }) => ({
-                  name: newSku.name,
-                  reason: '아직 만들지 않았어요.',
-                })),
-              }
-            : result;
-        }
-
-        const isMine = items.every(({ variantId, links: [link] }) => {
-          const name = found.get(variantId)?.links?.sku?.name;
-
-          return name && isSameName(name, link.newSku?.name ?? '');
-        });
-
-        return isMine
-          ? { status: 'created', count: items.length }
-          : { status: 'linked' };
-      } catch {
-        rememberUncertain(held);
-
-        return { status: 'unread' };
-      }
+      return taken.length > 0
+        ? { status: 'taken', taken }
+        : { status: 'refused', reason: message };
     }
   }
 
@@ -647,12 +498,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
             throw error;
           }
 
-          const found = await findLateLinks(part, error);
-
-          return saveMatchings({
-            ...form,
-            rows: recoverRows(form.rows, found),
-          });
+          throw error;
         }
       }
     }
@@ -726,7 +572,12 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
         throw new Error('another person writes this draft now');
       }
 
-      await settleUnreadSkus();
+      if (
+        unknownCreation &&
+        (await sendCreation(unknownCreation)).status === 'unknown'
+      ) {
+        throw new Error('new stock is not confirmed yet');
+      }
 
       const form = withServerIds(getForm());
       const dropGone = markGone();
@@ -761,8 +612,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     },
 
     createSkus,
-    hasUnreadSkus: () =>
-      findUnreadSkus(saved).length > 0 || uncertainHeld.length > 0,
+    hasUnreadSkus: () => unknownCreation !== null,
 
     requireDraft: () => {
       needsDraft = true;
