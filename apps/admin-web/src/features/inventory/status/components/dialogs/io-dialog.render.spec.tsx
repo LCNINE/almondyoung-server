@@ -1367,7 +1367,8 @@ describe('방금 한 입출고를 또 넣을 때', () => {
     expect(isOff('button', '또 입고')).toBe(true);
   });
 
-  const loseThenRefuse = async () => {
+  it('다시 확인한 것이 거절되면 또 보내기를 묻지 않고, 반영되지 않은 것과 방금 있던 기록을 알리고 닫는다', async () => {
+    mockHeld = [...mockHeld, 'inventory.stock.read'];
     inbound.mockRejectedValueOnce(lost());
     const view = open('in');
     await type('화이트 입고수량', '3');
@@ -1375,46 +1376,53 @@ describe('방금 한 입출고를 또 넣을 때', () => {
     await screen.findByText(UNSURE);
     view.unmount();
     inbound.mockRejectedValueOnce(repeated(past()));
-    stock['sku-7'] = [];
     open('out', true, other);
     await press('다시 확인');
-    await screen.findByText(IN_ASK);
-  };
 
-  it('다시 확인한 것이 거절되면 그 요청으로 묻고, 또 입고하면 새 키로 보내고 인쇄대기까지 넣는다', async () => {
-    mockHeld = [...mockHeld, 'inventory.stock.read'];
-    await loseThenRefuse();
-    expect(sent()[1]).toEqual(sent()[0]);
-    expect(getPendingIo()).toBeNull();
-    expect(onClose).not.toHaveBeenCalled();
-    expect(addToQueue).not.toHaveBeenCalled();
-
-    await press('또 입고');
-    await waitFor(() =>
-      expect(onDone).toHaveBeenCalledWith(
-        `부천 물류창고 화이트 3개 입고가 반영됐어요${LEFT}. 인쇄대기에 3장 넣었어요`
-      )
+    await refused(
+      '부천 물류창고 화이트 3개 입고가 반영되지 않았어요. 3분 전에 화이트 3개가 입고됐어요.'
     );
-    expect(sent()[2]).toEqual({
-      ...sent()[0],
-      repeatCheck: { knownEventIds: ['e-1'] },
-      idempotencyKey: expect.any(String),
-    });
-    expect(sent()[2].idempotencyKey).not.toBe(sent()[0].idempotencyKey);
-    expect(adjust).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(getPendingIo()).toBeNull();
+    expect(sent()).toHaveLength(2);
+    expect(sent()[1]).toEqual(sent()[0]);
+    expect(screen.queryByText(IN_ASK)).toBeNull();
+    expect(screen.queryByRole('button', { name: '또 입고' })).toBeNull();
+    expect(addToQueue).not.toHaveBeenCalled();
+    expect(onDone).not.toHaveBeenCalled();
   });
 
-  it('또 입고한 것도 결과를 모르면 새 키로만 다시 확인한다', async () => {
-    await loseThenRefuse();
+  it('다시 확인한 것이 거절된 뒤 같은 입고를 다시 누르면 새 키로 보낸다', async () => {
     inbound.mockRejectedValueOnce(lost());
-    await press('또 입고');
+    open('in');
+    await type('화이트 입고수량', '3');
+    await press('입고하기');
     await screen.findByText(UNSURE);
+    inbound.mockRejectedValueOnce(repeated(past()));
     await press('다시 확인');
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
 
-    await confirmed('화이트 3개 입고');
-    expect(sent()).toHaveLength(4);
-    expect(sent()[3]).toEqual(sent()[2]);
-    expect(sent()[2].idempotencyKey).not.toBe(sent()[0].idempotencyKey);
+    await press('입고하기');
+    await waitFor(() => expect(inbound).toHaveBeenCalledTimes(3));
+    const [firstKey, recheckKey, nextKey] = sent().map(
+      ({ idempotencyKey }) => idempotencyKey
+    );
+
+    expect(recheckKey).toBe(firstKey);
+    expect(nextKey).not.toBe(firstKey);
+  });
+
+  it('물은 뒤 바코드 인쇄대기 추가를 바꾸면 물음이 사라진다', async () => {
+    mockHeld = [...mockHeld, 'inventory.stock.read'];
+    inbound.mockRejectedValueOnce(repeated(past()));
+    await tryIn();
+    await screen.findByText(IN_ASK);
+
+    await userEvent.click(
+      screen.getByRole('checkbox', { name: '바코드 인쇄대기 추가' })
+    );
+    expect(screen.queryByText(IN_ASK)).toBeNull();
+    expect(inbound).toHaveBeenCalledTimes(1);
   });
 });
 

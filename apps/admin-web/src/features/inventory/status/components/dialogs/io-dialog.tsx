@@ -157,7 +157,6 @@ export function IoDialog({
   const shownMistake = useRef<Mistake | null>(null);
   const findShelf = useFindShelf();
   const [ask, setAsk] = useState<{
-    mode: IoRequest['mode'];
     texts: string[];
     go: () => void;
   } | null>(null);
@@ -498,11 +497,7 @@ export function IoDialog({
   };
 
   /** 서버가 최근 같은 기록을 찾아 거절했으면 묻는다. 또 하겠다고 하면 그 기록은 아는 것으로 보고 go 를 부른다. */
-  const askRepeat = (
-    err: unknown,
-    { mode, lines }: Pick<IoRequest, 'mode' | 'lines'>,
-    go: (eventIds: string[]) => void
-  ) => {
+  const askRepeat = (err: unknown, lines: IoLine[], go: () => void) => {
     const hits = repeatHitsOf(err);
     const texts = repeatTexts(hits, lines, mode);
 
@@ -510,28 +505,14 @@ export function IoDialog({
 
     setCode('');
     setAsk({
-      mode,
       texts,
       go: () => {
         knownEvents.current.push(...hits);
-        go(hits.map(({ eventId }) => eventId));
+        go();
       },
     });
 
     return true;
-  };
-
-  /** 새 키를 쓴다 — 거절된 키는 서버가 기억한다. */
-  const again = (request: IoRequest, eventIds: string[]): IoRequest => {
-    const key = crypto.randomUUID();
-    const repeatCheck = repeatCheckOf([
-      ...(request.body.repeatCheck?.knownEventIds ?? []),
-      ...eventIds,
-    ]);
-
-    return request.mode === 'in'
-      ? { ...request, key, body: { ...request.body, repeatCheck } }
-      : { ...request, key, body: { ...request.body, repeatCheck } };
   };
 
   const settle = (request: IoRequest) => {
@@ -552,11 +533,14 @@ export function IoDialog({
           );
         }
 
-        if (askRepeat(err, request, (ids) => settle(again(request, ids)))) {
-          return;
-        }
+        if (keyRejected(err)) retry.done(request.body);
 
-        const why = stockErrorText(err);
+        const repeats = repeatTexts(
+          repeatHitsOf(err),
+          request.lines,
+          request.mode
+        ).join(' ');
+        const why = repeats || stockErrorText(err);
 
         toast.error(
           `${name} 반영되지 않았어요. ${why === STOCK_CHANGED ? '그 사이 재고가 바뀌었어요' : why}`
@@ -606,7 +590,7 @@ export function IoDialog({
         try {
           await receive(lines);
         } catch (err) {
-          if (askRepeat(err, { mode, lines }, () => saveLines(typed))) return;
+          if (askRepeat(err, lines, () => saveLines(typed))) return;
 
           throw err;
         }
@@ -627,9 +611,7 @@ export function IoDialog({
           } catch (err) {
             const left = lines.slice(index);
 
-            if (
-              askRepeat(err, { mode, lines: [line] }, () => saveLines(left))
-            ) {
+            if (askRepeat(err, [line], () => saveLines(left))) {
               if (index > 0) {
                 setMessage(`${progress.done.join(', ')} ${io}했어요`);
               }
@@ -671,7 +653,7 @@ export function IoDialog({
           await saveScanned(scanned, progress);
         });
 
-      if (askRepeat(err, { mode, lines: [line] }, go)) return;
+      if (askRepeat(err, [line], go)) return;
 
       throw err;
     }
@@ -784,7 +766,7 @@ export function IoDialog({
 
   const answer = (yes: boolean) => {
     if (!ask) return;
-    if (yes && (!canSend(ask.mode) || locked || getPendingIo())) return;
+    if (yes && (!allowed || locked || getPendingIo())) return;
 
     setAsk(null);
     setError('');
@@ -1008,18 +990,18 @@ export function IoDialog({
               <NoticeLine key={index}>
                 {index < ask.texts.length - 1
                   ? text
-                  : `${text} 또 ${ioName(ask.mode)}할까요?`}
+                  : `${text} 또 ${io}할까요?`}
               </NoticeLine>
             ))}
             <li className="flex gap-1 pt-2">
               <button
                 type="button"
                 className={LIST_SMALL}
-                disabled={!canSend(ask.mode) || locked}
+                disabled={!allowed || locked}
                 onClick={() => answer(true)}
                 onKeyDown={notByEnter}
               >
-                또 {ioName(ask.mode)}
+                또 {io}
               </button>
               <button
                 type="button"
@@ -1053,6 +1035,7 @@ export function IoDialog({
                       onChange={(event) => {
                         const next = event.target.checked;
 
+                        setAsk(null);
                         setQueueOn(next);
                         saveToQueue(next);
                       }}

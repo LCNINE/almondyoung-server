@@ -108,6 +108,8 @@ export const RECEIVED_COPIES_CHANGED =
 export const PRINT_NOTICE =
   '인쇄한 뒤 다 나왔다고 답하면 목록에서 빠져요. 다시 뽑으려면 다시 넣어 주세요.';
 export const PRINT_KEPT = '목록에 그대로 뒀어요. 다시 인쇄할 수 있어요';
+export const PRINT_KEPT_MERGED =
+  '목록에 그대로 뒀어요. 같은 상품 줄이 합쳐져 매수가 바뀐 줄은 고르지 않았어요. 매수를 확인하고 다시 골라 주세요';
 
 export const overTotal = (sheets: number) =>
   `한 번에 ${count(LABEL_MAX_TOTAL)}장까지 인쇄할 수 있어요. 지금 ${count(sheets)}장이에요`;
@@ -846,6 +848,7 @@ export function LabelQueuePage({
     const receiving = new Set(toReceive.map((l) => l.skuId));
     const handled = new Set<string>();
     const items: PrintItem[] = [];
+    const unchanged = new Set<string>();
 
     for (const { id, skuId, copies } of held) {
       const merged = receiving.has(skuId);
@@ -863,12 +866,18 @@ export function LabelQueuePage({
         return fail(RECEIVED_COPIES_CHANGED);
       }
 
+      if (line.copies === wanted) unchanged.add(line.id);
+
       items.push({ line, copies: Math.min(wanted, LABEL_MAX_TOTAL) });
     }
 
     const outcome = await printItems(items);
 
-    if (outcome === 'kept') setPicked(new Set(items.map((i) => i.line.id)));
+    if (outcome === 'kept') {
+      setPicked(unchanged);
+
+      if (unchanged.size < items.length) say(PRINT_KEPT_MERGED);
+    }
 
     if (outcome === 'failed')
       setError((e) =>

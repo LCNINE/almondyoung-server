@@ -29,6 +29,7 @@ import { pendingReceiveOf } from '../lib/pending-receive';
 import {
   LabelQueuePage,
   PRINT_KEPT,
+  PRINT_KEPT_MERGED,
   PRINT_NOTICE,
   QUEUE_CHANGED,
   QUEUE_LOAD_FAILED,
@@ -1757,6 +1758,36 @@ describe('인쇄 창이 닫힌 뒤', () => {
     expect(
       screen.queryByText(RECEIVED_PRINT_AGAIN, { exact: false })
     ).toBeNull();
+  });
+
+  it('입고하고 인쇄한 것이 아니요인데 합쳐져 매수가 늘어난 줄은 고르지 않고 알린다', async () => {
+    const before = [
+      line({ id: 'out', skuId: '1', copies: 3, received: false }),
+      line({ id: 'b', skuId: '2', copies: 2 }),
+    ];
+    api.list
+      .mockResolvedValueOnce(before)
+      .mockResolvedValueOnce(before)
+      .mockResolvedValue([
+        line({ id: 'in', skuId: '1', copies: 8 }),
+        line({ id: 'b', skuId: '2', copies: 2 }),
+      ]);
+    api.receive.mockResolvedValue({ received: 1, lineIds: ['in'] });
+    mockSkuImages.mockResolvedValue(batch(5));
+    setup();
+    await screen.findByText('바코드 인쇄대기 목록 2줄');
+    fireEvent.click(screen.getByRole('checkbox', { name: '모두 선택' }));
+    fireEvent.click(printButton());
+    fireEvent.click(screen.getByRole('button', { name: '입고하고 인쇄' }));
+    await ask();
+    fireEvent.click(
+      screen.getByRole('button', { name: '아니요, 그대로 두기' })
+    );
+
+    expect(await screen.findByText(PRINT_KEPT_MERGED)).toBeTruthy();
+    expect(api.consume).not.toHaveBeenCalled();
+    expect(isPicked('상품1 옵션1')).toBe(false);
+    expect(isPicked('상품2 옵션2')).toBe(true);
   });
 });
 
