@@ -36,6 +36,7 @@ export class CreateSkuDto {
   @ApiProperty({ description: 'SKU 이름' })
   @IsString()
   @IsNotEmpty()
+  @MaxLength(255)
   name: string;
 
   @ApiProperty({
