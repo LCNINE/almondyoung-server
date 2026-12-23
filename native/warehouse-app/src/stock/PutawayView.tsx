@@ -209,7 +209,13 @@ export function PutawayView({
     const { key, lines } = sent.parts[sent.at];
     const tell = (state: QueueReceipt['state']) =>
       warehouseId &&
-      onReceipt?.({ key, state, warehouseId, skuIds: [sent.row.skuId] });
+      onReceipt?.({
+        key,
+        state,
+        warehouseId,
+        skuIds: [sent.row.skuId],
+        isPutaway: true,
+      });
 
     mine.current.add(key);
     setUnsettled(sent);

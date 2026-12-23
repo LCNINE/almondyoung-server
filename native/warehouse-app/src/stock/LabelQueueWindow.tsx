@@ -127,11 +127,13 @@ interface Receipt {
   leftSkuIds: string[];
 }
 
-/** 풀린 적치 중 어느 상품인지 모르는 것과 끝난 선반 변경 */
-const unknownPutKeys = (receipts: QueueReceipt[]) =>
+/** 끝난 적치와 선반 변경. 이 창이 보낸 입고는 스스로 목록을 다시 읽어 넣지 않는다 */
+const shelfSetKeys = (receipts: QueueReceipt[]) =>
   receipts
     .filter(
-      (r) => r.state === 'received' && (r.skuIds === null || r.isShelfChange)
+      (r) =>
+        r.state === 'received' &&
+        (r.skuIds === null || r.isShelfChange || r.isPutaway)
     )
     .map((r) => r.key);
 
@@ -312,9 +314,9 @@ export function LabelQueueWindow({
     };
   }, [refetch]);
 
-  // 상품을 모르는 적치나 선반 변경이 풀리면 정해진 선반이 바뀌었을 수 있어, 다시 읽기 전의 목록으로 입고하지 않는다.
+  // 적치나 선반 변경이 끝나면 정해진 선반이 바뀌었을 수 있어, 다시 읽기 전의 목록으로 입고하지 않는다.
   useEffect(() => {
-    const fresh = unknownPutKeys(queueReceipts).filter(
+    const fresh = shelfSetKeys(queueReceipts).filter(
       (key) => !rereadKeys.current.has(key)
     );
 

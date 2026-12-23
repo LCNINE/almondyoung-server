@@ -28,6 +28,7 @@ import {
   stationPrefs,
   type Call,
 } from './__fixtures__/renderStock';
+import type { PutawayPendingItem } from '../domains/inbound/types';
 import type { LabelQueueLine } from './labelQueue';
 import {
   QUEUE_CHANGED,
@@ -93,6 +94,8 @@ interface State {
   createShelf: boolean;
   /** 적치가 반영되면 w-1 에서 새로 정해지는 선반 */
   usualAfterPutaway: State['usual'][string];
+  /** 적치에 남은 줄 */
+  pending: PutawayPendingItem[];
 }
 
 const noUsual = {
@@ -134,6 +137,7 @@ function server(over: Partial<State> = {}) {
     shelfGate: null,
     createShelf: false,
     usualAfterPutaway: {},
+    pending: [],
     ...over,
   };
 
@@ -201,6 +205,13 @@ function server(over: Partial<State> = {}) {
 
       return { format: 'zpl', data: '^XA^XZ', labels, skipped };
     }
+    if (call.path.startsWith('/inbound/putaway/pending'))
+      return {
+        items: state.pending,
+        total: state.pending.length,
+        nextCursor: null,
+        truncated: false,
+      };
     if (call.path === PUTAWAY_BATCH_PATH || call.path === USUAL_SHELF_PATH) {
       state.usual = {
         ...state.usual,
@@ -1524,6 +1535,75 @@ describe('바코드 인쇄대기 창', () => {
     expect(box).toBeInTheDocument();
   });
 
+  it('목록을 처음 읽는 사이 이 화면의 적치로 선반이 정해지면, 먼저 떠난 응답으로 입고하지 않는다', async () => {
+    let open = () => {};
+    const old = new Promise<void>((done) => {
+      open = done;
+    });
+    const { box, calls, state } = await openQueue({
+      keepAll: true,
+      lines: [
+        waiting({ id: 'q5', skuId: 'sku-5', optionName: '그린' }),
+        waiting({ id: 'q6', skuId: 'sku-6', optionName: '퍼플' }),
+      ],
+      usualAfterPutaway: { 'sku-5': usualAt('A-01-03') },
+      pending: [
+        {
+          lineId: 'l-1',
+          source: 'direct',
+          skuId: 'sku-5',
+          skuName: '펜슬 그린',
+          skuCode: 'C-5',
+          pendingQty: 2,
+          originLocationId: 'zone',
+          originLocationCode: 'INBOUND',
+          receivedAt: '2026-12-23T00:00:00.000Z',
+          imageFileIds: [],
+          usualLocationCode: null,
+          canRememberUsual: true,
+          barcode: '8805',
+          canPutaway: true,
+          putawayBlockReason: null,
+        },
+      ],
+    });
+    pick(box, '그린');
+    fireEvent.click(receiveButton(box));
+    const action = await within(box).findByRole('button', {
+      name: '지금 선반에 넣기',
+    });
+    await waitFor(() =>
+      expect(within(box).getByRole('button', { name: '정렬' })).toBeEnabled()
+    );
+
+    const nameReads = () =>
+      calls.filter((c) => c.path.startsWith('/inventory/label-queue?sort=name'))
+        .length;
+    state.nameListGate = old;
+    fireEvent.click(within(box).getByRole('button', { name: '정렬' }));
+    fireEvent.click(await screen.findByRole('option', { name: /상품명순/ }));
+    await waitFor(() => expect(nameReads()).toBe(1));
+    state.nameListGate = null;
+
+    fireEvent.click(action);
+    const put = await screen.findByRole('dialog', { name: '적치' });
+    fireEvent.click(await within(put).findByRole('button', { name: /그린/ }));
+    const input = await within(put).findByRole('combobox', {
+      name: '넣을 선반',
+    });
+    fireEvent.change(input, { target: { value: 'A-01-03' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await within(put).findByText(/펜슬 그린 2개 → A-01-03/);
+    fireEvent.click(
+      within(put).getByRole('button', { name: /인쇄대기 목록으로/ })
+    );
+    await act(async () => open());
+    await settle();
+
+    await waitFor(() => expect(shelf(box, '그린')).toHaveValue('A-01-03'));
+    expect(nameReads()).toBe(2);
+  });
+
   describe('앱을 다시 켠 뒤 남은 적치가 있을 때', () => {
     const WAITING = /결과를 아직 몰라 입고하지 않았어요/;
 
@@ -1591,7 +1671,14 @@ describe('바코드 인쇄대기 창', () => {
           resource: `usual-shelf:w-1:${skuId}`,
           method: 'POST',
           path: USUAL_SHELF_PATH,
-          bodyJson: JSON.stringify({ skuId, warehouseId: 'w-1', moves: [] }),
+          bodyJson: JSON.stringify({
+            skuId,
+            warehouseId: 'w-1',
+            toLocationId: 'loc-A-01-03',
+            moves: [{ fromLocationId: 'loc-Z-02-11', quantity: 3 }],
+            contractVersion: 2,
+            idempotencyKey: 'old',
+          }),
           createdAt: Date.now(),
         });
         await store.finish('old', 'uncertain');

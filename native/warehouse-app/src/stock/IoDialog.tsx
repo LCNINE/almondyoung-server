@@ -236,6 +236,7 @@ function IoWindow({
   const closed = useRef(false);
   const typedId = useRef<string>(undefined);
   const rereading = useRef(new Set<string>());
+  const readCounts = useRef(new Map<string, number>());
   const latest = useRef({ qty, placed, memo, group, queueReceipts });
   latest.current = { qty, placed, memo, group, queueReceipts };
   const rereadKeys = useRef(new Set<string>());
@@ -428,13 +429,29 @@ function IoWindow({
       return same ? without(p, skuId) : p;
     });
 
+  /** 상품과 창고마다 읽기를 센다. 돌려준 함수는 그 뒤에 떠난 읽기가 없으면 true. */
+  const startRead = (at: string, skuId: string) => {
+    const key = `${at} ${skuId}`;
+    const mine = (readCounts.current.get(key) ?? 0) + 1;
+    readCounts.current.set(key, mine);
+
+    return () => readCounts.current.get(key) === mine;
+  };
+
   const rereadUsual = async (at: string, skuId: string, sent: Placed) => {
+    const isLatest = startRead(at, skuId);
+
     try {
       const usual = await readUsual(at, skuId);
-      rereading.current.delete(skuId);
-      patchSku(skuId, () => usual);
+
+      if (isLatest()) {
+        rereading.current.delete(skuId);
+        patchSku(skuId, () => usual);
+      }
+
       dropPlaced(skuId, sent);
     } catch {
+      if (!isLatest()) return dropPlaced(skuId, sent);
       if (!rereading.current.has(skuId)) return;
 
       // 기억됐는지 모르는 상태로 둔다. 다음에 입고할 때 다시 읽는다.
@@ -447,9 +464,12 @@ function IoWindow({
 
   /** 인쇄대기 창이 입고한 상품. 다 읽을 때까지는 정해진 선반을 모르는 것으로 둔다. */
   const rereadReceived = async (at: string, skuId: string) => {
+    const isLatest = startRead(at, skuId);
+
     try {
       const stock = await readStock(at, skuId);
 
+      if (!isLatest()) return;
       if (isUsualUnread(stock)) throw new Error(USUAL_UNREAD);
 
       patchSku(skuId, () => ({
@@ -460,12 +480,16 @@ function IoWindow({
       }));
       rereading.current.delete(skuId);
     } catch {
+      if (!isLatest()) return;
+
       patchSku(skuId, () => ({ usualShelfId: '', usualShelfCode: null }));
     }
   };
 
   const reread = useRef(rereadReceived);
   reread.current = rereadReceived;
+  const bumpRead = useRef(startRead);
+  bumpRead.current = startRead;
 
   useEffect(() => {
     if (mode !== 'in' || !warehouseId) return;
@@ -485,7 +509,11 @@ function IoWindow({
     if (!skuIds.length) return;
 
     for (const r of fresh) rereadKeys.current.add(idOf(r));
-    for (const skuId of skuIds) rereading.current.add(skuId);
+    for (const skuId of skuIds) {
+      rereading.current.add(skuId);
+      // 차례를 기다리는 사이 먼저 떠난 읽기가 끝나도 옛 선반을 쓰지 않는다.
+      bumpRead.current(warehouseId, skuId);
+    }
 
     // 앞서 찍은 바코드가 재고를 더하는 중일 수 있어 차례를 기다려 읽는다.
     void inTurn(() =>

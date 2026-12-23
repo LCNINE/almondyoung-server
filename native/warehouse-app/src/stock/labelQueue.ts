@@ -35,6 +35,8 @@ export interface QueueReceipt {
   skuIds: string[] | null;
   /** 정해진 선반을 바꾼 것. 인쇄대기 목록을 저절로 다시 읽지 않아 창이 직접 읽어야 한다 */
   isShelfChange?: true;
+  /** 이 화면의 적치로 선반에 넣은 것 */
+  isPutaway?: true;
 }
 
 export const isReceiptOf = (r: QueueReceipt, at: string, skuId: string) =>

@@ -2241,9 +2241,11 @@ describe('입고 도중 바뀌는 것', () => {
         name: '인쇄대기 목록 1줄',
       });
       fill(list, '펜슬 화이트 선반', shelf);
-      fireEvent.click(
-        within(list).getByRole('button', { name: '미입고 1줄 입고하기' })
-      );
+      const go = within(list).getByRole('button', {
+        name: '미입고 1줄 입고하기',
+      });
+      await waitFor(() => expect(go).toBeEnabled());
+      fireEvent.click(go);
       await within(list).findByText(/^미입고 1줄 입고 · 선반 1줄/);
       expect(posts(calls, '/inventory/label-queue/receive')).toHaveLength(1);
       await waitFor(() =>
@@ -2302,6 +2304,64 @@ describe('입고 도중 바뀌는 것', () => {
         { skuId: 'sku-1', quantity: 4, locationId: 'loc-z' },
       ]);
     });
+
+    const settleReads = () =>
+      act(() => new Promise<void>((done) => setTimeout(done, 30)));
+
+    it.each([
+      ['성공해도', false],
+      ['실패해도', true],
+    ])(
+      '먼저 떠난 선반 읽기가 나중에 %s 새로 읽은 선반을 덮지 않는다',
+      async (_, fails) => {
+        const slow = gate();
+        let isSlow = false;
+        let isChanged = false;
+        const { calls, box } = await open('입고', {
+          reply: withQueue(async () => {
+            if (isChanged)
+              return stock({
+                usualShelfId: 'loc-z',
+                usualShelfCode: 'Z-02-09',
+                canRememberUsual: false,
+              });
+
+            if (!isSlow) return stock(FRESH);
+
+            await slow.wait;
+
+            if (fails) throw new Error('GET → 500');
+
+            return stock({
+              usualShelfId: 'loc-d',
+              usualShelfCode: 'D-04-12',
+              canRememberUsual: false,
+            });
+          }),
+        });
+        fill(box, '화이트 위치', 'D-04-12');
+        fireEvent.blur(within(box).getByLabelText('화이트 위치'));
+        await settleReads();
+        isSlow = true;
+        fill(box, '화이트 입고수량', '1');
+        submit(box);
+        await within(box).findByText(/화이트 1개 → D-04-12/);
+        await settleReads();
+        isChanged = true;
+        await receiveFromQueue(box, calls, 'Z-02-09');
+        await settleReads();
+
+        await act(async () => slow.open());
+        await waitFor(() =>
+          expect(within(box).getByLabelText('화이트 위치')).toHaveValue(
+            'Z-02-09'
+          )
+        );
+        fill(box, '화이트 입고수량', '4');
+        submit(box);
+        await within(box).findByText('화이트 4개 → Z-02-09');
+      }
+    );
 
     it('직접 적은 선반은 그대로 둔다', async () => {
       received = false;
