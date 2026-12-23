@@ -32,7 +32,7 @@ type MergedTx = TxFor<MergedSchema>;
 
 export type SoldOutState = 'none' | 'partial' | 'all';
 
-export type OnHandChange = StockKeyRef & { delta: number };
+export type OnHandChange = StockKeyRef & { delta: number; transferredFrom?: string };
 
 export interface RecalculateOptions {
   onHandChanges?: OnHandChange[];
@@ -411,7 +411,7 @@ export class ProductSellableQuantityService {
         // 입고로 실재고가 붙는 순간 출시예정 플래그를 걷는다 (ADR-0028). 남겨두면 두 가지가 샌다 —
         // 선판매·항상판매가 계속 눌린 채로 있고, 나중에 진짜 품절됐을 때 "곧 출시 예정"이 되살아난다.
         // void 매칭은 실재고가 없어 여기 걸리지 않으므로 관리자가 직접 체크를 풀어야 한다.
-        if (await this.hasReceivedFirstStock(variantId, options.onHandChanges ?? [], trx)) {
+        if (projection.masterId && (await this.hasReceivedFirstStock(variantId, options.onHandChanges ?? [], trx))) {
           await trx
             .update(wmsTables.salesVariantPolicies)
             .set({
@@ -533,7 +533,9 @@ export class ProductSellableQuantityService {
     const addedBySku = new Map<string, number>();
 
     for (const change of linkedChanges) {
-      if (sellableIds.has(change.warehouseId)) {
+      const wasSellable = change.transferredFrom !== undefined && sellableIds.has(change.transferredFrom);
+
+      if (sellableIds.has(change.warehouseId) && !wasSellable) {
         addedBySku.set(change.skuId, (addedBySku.get(change.skuId) ?? 0) + change.delta);
       }
     }

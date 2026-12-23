@@ -2,7 +2,7 @@ import { DbService } from '@app/db';
 import { MergedSchema } from '../../../../platform/database/merged-schema';
 import { INVENTORY_STREAM } from '@packages/event-contracts/streams';
 import type { PublisherFor } from '@app/events';
-import { ProductSellableQuantityService } from './product-sellable-quantity.service';
+import { OnHandChange, ProductSellableQuantityService } from './product-sellable-quantity.service';
 import { wmsTables } from '../../schema/inventory.schema';
 import { ProductSellableQuantityResult } from './product-sellable-quantity.calculator';
 
@@ -350,7 +350,7 @@ describe('ProductSellableQuantityService.recalculateAndPublishForVariant', () =>
           : Object.entries(input.onHand).map(([skuId, onHand]) => ({ skuId, onHand }));
       };
       const select = jest.fn(() => ({ from: (table: unknown) => makeSelectBuilder(rowsOf(table)) }));
-      const recalculate = (onHandChanges?: ReturnType<typeof added>[]) =>
+      const recalculate = (onHandChanges?: OnHandChange[]) =>
         service.recalculateAndPublishForVariant(
           projection.variantId,
           Object.assign(tx, { select }),
@@ -436,6 +436,30 @@ describe('ProductSellableQuantityService.recalculateAndPublishForVariant', () =>
       await recalculate(changes);
 
       expect(cleared).toEqual([]);
+    });
+
+    it('판매 중인 버전에 없는 옵션은 첫 재고가 들어와도 지우지 않는다', async () => {
+      const { recalculate, cleared, select } = prepareReceipt({
+        onHand: { [SKU]: 3 },
+        current: { ...comingSoon, masterId: null, versionId: null, reason: 'NOT_ACTIVE_VERSION' },
+      });
+
+      await recalculate([added(3)]);
+
+      expect(cleared).toEqual([]);
+      expect(select).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['다른 파는 창고에서 떠난 재고가 도착하면 지우지 않는다', HOME_2, []],
+      ['떠난 이동을 되돌려 제자리로 오면 지우지 않는다', HOME, []],
+      ['팔지 않는 창고에서 떠난 재고가 도착하면 지운다', ABROAD, CLEARED],
+    ])('이동 중이던 재고: %s', async (_name, transferredFrom, expected) => {
+      const { recalculate, cleared } = prepareReceipt({ onHand: { [SKU]: 3 } });
+
+      await recalculate([{ ...added(3), transferredFrom }]);
+
+      expect(cleared).toEqual(expected);
     });
 
     it('팔지 않는 창고에서 파는 창고로 옮겨 오면 들어온 것이다', async () => {

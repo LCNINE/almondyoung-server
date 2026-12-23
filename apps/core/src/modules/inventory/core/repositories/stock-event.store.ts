@@ -16,7 +16,7 @@ import { assertReservationInvariant } from '../../shared/locks/reservation-invar
 import { BatchControlledStockGuard, BatchSessionDispatchAuthorization } from '../services/batch-controlled-stock.guard';
 import { warehouseIdOf } from '../../../fulfillment/shipment/shipment-owner';
 import { StockAllocationPort, StockKeyRef } from '../../shared/ports/stock-allocation.port';
-import { onHandChangesOf, onHandKeysOf, OnHandSides } from './stock-event-on-hand-keys';
+import { onHandChangesOf, onHandKeysOf, OnHandSides, recalculationChangesOf } from './stock-event-on-hand-keys';
 
 // TransitionType alias for strong typing
 type TransitionType = (typeof wmsTables.stockEvents.$inferInsert)['transitionType'];
@@ -185,7 +185,7 @@ export class StockEventStore {
       if (!input.deferSellableProjection) {
         await this.settleAllocation(event, trx);
         await this.productSellableQuantity.recalculateAndPublishForSku(event.skuId, trx, {
-          onHandChanges: onHandChangesOf(event),
+          onHandChanges: recalculationChangesOf(event),
         });
       }
 
@@ -805,7 +805,7 @@ export class StockEventStore {
 
       await this.settleAllocation(rev, trx);
       await this.productSellableQuantity.recalculateAndPublishForSku(rev.skuId, trx, {
-        onHandChanges: onHandChangesOf(rev),
+        onHandChanges: recalculationChangesOf(rev),
       });
 
       this.logger.log(`Reversed event#${eventId} with new event#${rev.id} (${reverseType})`);

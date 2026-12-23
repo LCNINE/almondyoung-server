@@ -336,10 +336,20 @@ describeIfDb('발행과 드래프트 수정의 잠금과 되돌리기 (실 Postg
     });
   });
 
-  it('출시 예정은 파는 창고에 첫 재고가 들어왔을 때만 지워진다', async () => {
+  it.each([
+    ['판매 중인 버전에 든 옵션은', '지워진다', true],
+    ['드래프트에만 든 옵션은', '지워지지 않는다', false],
+  ])('%s 파는 창고에 첫 재고가 들어왔을 때 출시 예정이 %s', async (_option, _result, isOnSale) => {
     await inRollback(async (tx) => {
       const ids = await seed(tx, { live: true });
       const { variantId, skuId } = await seedDraftOnlyStock(tx, ids);
+
+      if (isOnSale) {
+        await tx
+          .insert(productMasterVariants)
+          .values({ masterId: ids.masterId, versionId: ids.liveId ?? '', variantId });
+      }
+
       const seedLocation = async (isSellable: boolean) => {
         const [warehouse] = await tx
           .insert(wmsTables.warehouses)
@@ -373,7 +383,11 @@ describeIfDb('발행과 드래프트 수정의 잠금과 되돌리기 (실 Postg
       expect(await policyOf(tx, variantId)).toMatchObject({ availabilityOverride: 'coming_soon' });
 
       await receive(await seedLocation(true), 3);
-      expect(await policyOf(tx, variantId)).toMatchObject({ availabilityOverride: null, comingSoonDate: null });
+      expect(await policyOf(tx, variantId)).toMatchObject(
+        isOnSale
+          ? { availabilityOverride: null, comingSoonDate: null }
+          : { availabilityOverride: 'coming_soon', comingSoonDate: '2027-01-10' },
+      );
     });
   });
 
