@@ -92,7 +92,11 @@ medusaIntegrationTestRunner({
     };
 
     const refresh = (token: string) =>
-      api.post('/auth/token/refresh', {}, { headers: { authorization: `Bearer ${token}` }, validateStatus: () => true });
+      api.post(
+        '/auth/token/refresh',
+        {},
+        { headers: { authorization: `Bearer ${token}` }, validateStatus: () => true },
+      );
 
     const createCustomer = (token: string) =>
       api.post(
@@ -110,7 +114,7 @@ medusaIntegrationTestRunner({
 
     it('처음 로그인한 고객은 고객을 만든 뒤 고객 id 가 든 토큰을 받는다', async () => {
       const token = await login();
-      expect(payloadOf(token).actor_id).toBe('');
+      expect(payloadOf(token)).toMatchObject({ actor_id: '', auth_provider: PROVIDER });
       const created = await createCustomer(token);
 
       const res = await refresh(token);
@@ -136,6 +140,23 @@ medusaIntegrationTestRunner({
         actor_id: created.data.customer.id,
         auth_provider: PROVIDER,
       });
+    });
+
+    it('관리자 토큰은 연장하지 않는다 — 역할을 다시 확인하려면 다시 로그인해야 한다', async () => {
+      const container = getContainer();
+      const identity = await container.resolve(Modules.AUTH).createAuthIdentities({
+        app_metadata: { user_id: 'user_1' },
+        provider_identities: [{ provider: 'my-auth', entity_id: 'admin@example.com' }],
+      });
+      const { http } = container.resolve(ContainerRegistrationKeys.CONFIG_MODULE).projectConfig;
+      const adminToken = jwt.sign(
+        { actor_id: 'user_1', actor_type: 'user', auth_identity_id: identity.id },
+        http.jwtSecret as string,
+      );
+
+      const res = await refresh(adminToken);
+
+      expect(res.status).toBe(401);
     });
 
     it('로그인 방식이 둘 이상이면 옛 토큰의 방식을 짐작하지 않고 거절한다', async () => {
