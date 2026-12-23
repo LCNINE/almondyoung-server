@@ -36,7 +36,7 @@ import {
   useRetryKeys,
   useStockGroups,
 } from './api';
-import { useAddToLabelQueue, type QueueReceived } from './labelQueue';
+import { useAddToLabelQueue, type QueueReceipt } from './labelQueue';
 import { ShelfField } from './ShelfField';
 import { ShelfHelp } from './ShelfHelp';
 import {
@@ -92,6 +92,9 @@ type Mistake =
   | { kind: 'no-qty' }
   | { kind: 'scanned-qty' }
   | { kind: 'shelf'; skuId: string };
+
+const QUEUE_SENT =
+  '인쇄대기에서 입고한 결과를 아직 몰라 입고하지 않았어요. 결과가 확인되면 다시 눌러 주세요';
 
 class ClosedError extends Error {}
 
@@ -152,7 +155,7 @@ interface IoDialogProps {
   onClose(): void;
   onHistory(group: StockGroup, sku: StockSku): void;
   onOpenQueue(): void;
-  queueReceived?: QueueReceived;
+  queueReceipt?: QueueReceipt;
   prefs?: DevicePrefs;
 }
 
@@ -178,7 +181,7 @@ function IoWindow({
   onClose,
   onHistory,
   onOpenQueue,
-  queueReceived,
+  queueReceipt,
   prefs = localStoragePrefs,
 }: IoDialogProps) {
   const io = mode === 'out' ? '출고' : '입고';
@@ -224,8 +227,8 @@ function IoWindow({
   const closed = useRef(false);
   const typedId = useRef<string>(undefined);
   const rereading = useRef(new Set<string>());
-  const latest = useRef({ qty, placed, memo, group });
-  latest.current = { qty, placed, memo, group };
+  const latest = useRef({ qty, placed, memo, group, queueReceipt });
+  latest.current = { qty, placed, memo, group, queueReceipt };
   const findShelf = useFindShelf();
   const runtime = useWorkRuntime();
 
@@ -423,15 +426,13 @@ function IoWindow({
     try {
       const stock = await readStock(at, skuId);
 
-      if (mode === 'in' && isUsualUnread(stock)) throw new Error(USUAL_UNREAD);
+      if (isUsualUnread(stock)) throw new Error(USUAL_UNREAD);
 
       patchSku(skuId, () => ({
         onHandQuantity: onHandOf(stock),
-        ...(mode === 'in' && {
-          usualShelfId: stock.usualShelfId ?? null,
-          usualShelfCode: stock.usualShelfCode ?? null,
-          canRememberUsual: stock.canRememberUsual === true,
-        }),
+        usualShelfId: stock.usualShelfId ?? null,
+        usualShelfCode: stock.usualShelfCode ?? null,
+        canRememberUsual: stock.canRememberUsual === true,
       }));
       rereading.current.delete(skuId);
     } catch {
@@ -443,9 +444,14 @@ function IoWindow({
   reread.current = rereadReceived;
 
   useEffect(() => {
-    if (!warehouseId || queueReceived?.warehouseId !== warehouseId) return;
+    if (
+      mode !== 'in' ||
+      queueReceipt?.state !== 'received' ||
+      queueReceipt.warehouseId !== warehouseId
+    )
+      return;
 
-    const { skuIds } = queueReceived;
+    const { skuIds } = queueReceipt;
 
     for (const skuId of skuIds) rereading.current.add(skuId);
 
@@ -459,7 +465,18 @@ function IoWindow({
           .map((id) => reread.current(warehouseId, id))
       )
     );
-  }, [queueReceived, warehouseId]);
+  }, [mode, queueReceipt, warehouseId]);
+
+  /** 인쇄대기 창이 보낸 입고의 결과를 아직 모르는 상품인지. */
+  const isQueueSent = (at: string, skuId: string) => {
+    const sent = latest.current.queueReceipt;
+
+    return (
+      sent?.state === 'sent' &&
+      sent.warehouseId === at &&
+      sent.skuIds.includes(skuId)
+    );
+  };
 
   const write = async (lines: Line[]) => {
     if (!warehouseId) return;
@@ -545,6 +562,10 @@ function IoWindow({
     if (typed.some((s) => scannedIntoQty(qty[s.skuId] ?? '')))
       return refuse(SCANNED_INTO_QTY, { kind: 'scanned-qty' });
 
+    const isWaiting = () => typed.some((s) => isQueueSent(at, s.skuId));
+
+    if (isWaiting()) return show({ kind: 'warn', detail: QUEUE_SENT });
+
     const note = memo.trim();
     const lines: Array<Line & { sent: Placed }> = [];
 
@@ -588,6 +609,10 @@ function IoWindow({
         sent,
       });
     }
+
+    if (isWaiting()) return show({ kind: 'warn', detail: QUEUE_SENT });
+    if (lines.some((l) => rereading.current.has(l.skuId)))
+      return show({ kind: 'warn', detail: CHANGED_WHILE_CHECKING });
 
     await sendOnce({ warehouseId: at, items: itemsOf(lines) }, (body) => {
       typedId.current = body.idempotencyKey;
@@ -660,6 +685,8 @@ function IoWindow({
     });
 
     if (!hit) throw new WrongScanError(`등록되지 않은 바코드예요 ${code}`);
+    if (isQueueSent(scanned.warehouseId, hit.id))
+      throw new NotSentError(QUEUE_SENT);
 
     return {
       skuId: hit.id,
@@ -725,6 +752,9 @@ function IoWindow({
           throw e;
         }
         stopIfClosed();
+
+        if (isQueueSent(scanned.warehouseId, line.skuId))
+          throw new NotSentError(QUEUE_SENT);
 
         const resolved = line;
         line = (await keep((s) => (s.line ? s : { ...s, line: resolved })))

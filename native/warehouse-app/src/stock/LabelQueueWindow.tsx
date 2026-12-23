@@ -47,7 +47,7 @@ import {
   type LabelQueueLine,
   type LabelQueueReceiveBody,
   type LabelQueueSort,
-  type QueueReceived,
+  type QueueReceipt,
 } from './labelQueue';
 import { ShelfField } from './ShelfField';
 import {
@@ -123,6 +123,9 @@ const isSameUsual = (now: LabelQueueLine, seen: LabelQueueLine) =>
   now.usualShelfCode === seen.usualShelfCode &&
   now.canRememberUsual === seen.canRememberUsual;
 
+const sentText = ([first, ...rest]: LabelQueueLine[]) =>
+  `${first.productName} ${first.optionName} ${count(first.copies)}장${rest.length ? ` 외 ${count(rest.length)}건` : ''}`;
+
 function landedText({ landed }: LabelQueueLine) {
   if (!landed) return '-';
 
@@ -133,13 +136,13 @@ export function LabelQueueWindow({
   warehouseId,
   prefs = localStoragePrefs,
   print,
-  onReceived,
+  onReceipt,
   onClose,
 }: {
   warehouseId: string | null;
   prefs?: DevicePrefs;
   print?: PrintRaw;
-  onReceived?(received: QueueReceived): void;
+  onReceipt?(receipt: QueueReceipt): void;
   onClose(): void;
 }) {
   const api = useApiClient();
@@ -506,15 +509,14 @@ export function LabelQueueWindow({
     if (list.fetchStatus !== 'idle' || isEdited())
       return warn(CHANGED_WHILE_CHECKING);
 
-    const isChanged = toReceive.some((line, i) => {
-      const now = list.data?.lines?.find((l) => l.id === line.id);
+    const now = toReceive.map((line) =>
+      list.data?.lines?.find((l) => l.id === line.id)
+    );
 
-      return (
-        !now || !isSameLine(now, line) || !isSameUsual(now, checked[i].known)
-      );
-    });
-
-    if (isChanged) throw new StockError(QUEUE_CHANGED);
+    if (now.some((l, i) => !isSameLine(l, toReceive[i])))
+      throw new StockError(QUEUE_CHANGED);
+    if (now.some((l, i) => l && !isSameUsual(l, checked[i].known)))
+      return warn(CHANGED_WHILE_CHECKING);
 
     return {
       key: crypto.randomUUID(),
@@ -532,7 +534,15 @@ export function LabelQueueWindow({
   const send = async (receipt: Receipt) => {
     const all = receipt.lines.length;
     const left = receipt.leftSkuIds.length;
+    const tell = (state: QueueReceipt['state']) =>
+      onReceipt?.({
+        state,
+        warehouseId: receipt.body.warehouseId,
+        skuIds: receipt.lines.map((l) => l.skuId),
+      });
+
     setUnsettled(receipt);
+    tell('sent');
 
     try {
       const res = await receive.mutateAsync({
@@ -546,10 +556,7 @@ export function LabelQueueWindow({
         ),
       });
       setUnsettled(null);
-      onReceived?.({
-        warehouseId: receipt.body.warehouseId,
-        skuIds: receipt.lines.map((l) => l.skuId),
-      });
+      tell('received');
 
       if (closed.current) return null;
 
@@ -561,8 +568,10 @@ export function LabelQueueWindow({
       return { ...res, receipt };
     } catch (err) {
       // 작업을 기록하는 앱은 결과를 모르면 끝내지 않고 기다린다. 실패로 끝났으면 보내지 못했거나 거절된 것이다.
-      if (runner || (err instanceof ApiError && err.outcome === 'rejected'))
+      if (runner || (err instanceof ApiError && err.outcome === 'rejected')) {
         setUnsettled(null);
+        tell('rejected');
+      }
 
       if (err instanceof WorkBlockedError) throw err;
 
@@ -598,12 +607,14 @@ export function LabelQueueWindow({
       return 'failed';
     }
 
-    const result = await run(() =>
-      fetchSkuLabels(api, {
+    const result = await run(async () => {
+      const batch = await fetchSkuLabels(api, {
         size,
         items: items.map((i) => ({ skuId: i.line.skuId, copies: i.copies })),
-      })
-    );
+      });
+
+      return closed.current ? { ...batch, data: '' } : batch;
+    });
 
     if (result.kind !== 'sent') {
       if (result.kind === 'no-printer') fail(NO_LABEL_PRINTER_MESSAGE);
@@ -671,7 +682,7 @@ export function LabelQueueWindow({
 
   const printShown = (shown: LabelQueueLine[]) =>
     guard(async () => {
-      if (!(await sameAsShown(shown))) return;
+      if (!(await sameAsShown(shown)) || closed.current) return;
 
       await printItems(asItems(shown));
     });
@@ -880,7 +891,7 @@ export function LabelQueueWindow({
             role="status"
             style={{ display: 'flex', alignItems: 'center', gap: 8 }}
           >
-            {`${nameOf(unknown.body.warehouseId)}에 미입고 ${count(unknown.lines.length)}줄을 입고했는지 아직 확인하지 못했어요`}
+            {`${nameOf(unknown.body.warehouseId)}에 ${sentText(unknown.lines)}을 입고했는지 아직 확인하지 못했어요`}
             <button
               type="button"
               className="btn sm"

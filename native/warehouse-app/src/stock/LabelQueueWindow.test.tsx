@@ -34,6 +34,7 @@ import {
   QUEUE_LOAD_FAILED,
   RECEIVED_PRINT_AGAIN,
 } from './LabelQueueWindow';
+import { CHANGED_WHILE_CHECKING } from './shelves';
 
 const line = (over: Partial<LabelQueueLine>): LabelQueueLine => ({
   id: 'q1',
@@ -1606,7 +1607,9 @@ describe('바코드 인쇄대기 창', () => {
     fireEvent.click(receiveButton(box));
     const again = await recheck(box);
     expect(
-      within(box).getByText(/부천 물류창고에 미입고 2줄을 입고했는지/)
+      within(box).getByText(
+        /^부천 물류창고에 펜슬 블루 2장 외 1건을 입고했는지/
+      )
     ).toBeInTheDocument();
     expect(shelf(box, '블루')).toBeDisabled();
     expect(within(box).getByLabelText('펜슬 블루 선택')).toBeDisabled();
@@ -1623,7 +1626,20 @@ describe('바코드 인쇄대기 창', () => {
       expect(within(box).getByLabelText('펜슬 그린 매수')).toHaveValue('9')
     );
     expect(receives(calls)).toHaveLength(1);
-    state.lines[1].copies = 3;
+    state.lines = [line({})];
+    comeBack();
+    await waitFor(() =>
+      expect(within(box).queryByLabelText('펜슬 블루 선택')).toBeNull()
+    );
+    expect(
+      within(box).getByText(
+        /^부천 물류창고에 펜슬 블루 2장 외 1건을 입고했는지/
+      )
+    ).toBeInTheDocument();
+    state.lines = [
+      waiting({ id: 'q4', skuId: 'sku-4', optionName: '블루' }),
+      waiting({ id: 'q5', skuId: 'sku-5', optionName: '그린', copies: 3 }),
+    ];
     fireEvent.click(again);
 
     await within(box).findByText('미입고 2줄 입고 · 선반 1줄, 적치에 남김 1줄');
@@ -1711,6 +1727,28 @@ describe('바코드 인쇄대기 창', () => {
     );
     await act(async () => open());
 
+    expect(
+      await within(box).findByText(CHANGED_WHILE_CHECKING)
+    ).toBeInTheDocument();
+    expect(within(box).queryByText(QUEUE_CHANGED)).toBeNull();
+    expect(receives(calls)).toEqual([]);
+  });
+
+  it('선반을 확인하는 사이 매수가 바뀐 목록이 오면 매수가 바뀌었다고 하고 보내지 않는다', async () => {
+    const { box, calls, state, queryClient } = await twoWaiting();
+    let open = () => {};
+    state.shelfGate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    typeShelf(box, '그린', 'Z-02-11');
+    fireEvent.click(receiveButton(box));
+
+    state.lines[0].copies = 7;
+    await act(() =>
+      queryClient.invalidateQueries({ queryKey: ['label-queue'] })
+    );
+    await act(async () => open());
+
     expect(await within(box).findByText(QUEUE_CHANGED)).toBeInTheDocument();
     expect(receives(calls)).toEqual([]);
   });
@@ -1772,6 +1810,34 @@ describe('바코드 인쇄대기 창', () => {
     } finally {
       act(() => onlineManager.setOnline(true));
     }
+  });
+
+  it('인쇄 직전 확인이 끊겨 멈춘 채 창을 닫으면, 다시 이어져도 인쇄도 목록 빼기도 하지 않는다', async () => {
+    const { box, calls, print } = await openQueue();
+    pick(box, '화이트');
+    const before = lists(calls);
+    onlineManager.setOnline(false);
+
+    try {
+      fireEvent.click(printButton(box));
+      await within(box).findByText(
+        '서버에 연결하지 못했어요. 네트워크를 확인해 주세요.'
+      );
+      fireEvent.click(within(box).getByRole('button', { name: '닫기' }));
+      expect(
+        screen.queryByRole('dialog', { name: /인쇄대기 목록/ })
+      ).toBeNull();
+    } finally {
+      act(() => onlineManager.setOnline(true));
+    }
+
+    await waitFor(() => expect(lists(calls)).toBeGreaterThan(before));
+    await settle();
+    await settle();
+
+    expect(print).not.toHaveBeenCalled();
+    expect(bodyOf(calls, '/inventory/labels/skus')).toEqual([]);
+    expect(bodyOf(calls, '/inventory/label-queue/consume')).toEqual([]);
   });
 
   it('창이 목록을 다시 읽으면 메뉴의 줄 수도 맞는다', async () => {
