@@ -52,6 +52,20 @@ describe("toV1CardItem", () => {
   })
 })
 
+describe("toV1CardItem 타임세일 판정 값", () => {
+  it("가격을 만든 옵션과 가격표를 싣는다", () => {
+    const p = product("a", 1200)
+    p.variants![0].calculated_price!.calculated_price = {
+      price_list_id: "list",
+    } as never
+
+    expect(toV1CardItem(p, true)?.pricedVariant).toEqual({
+      id: "v-a",
+      priceListId: "list",
+    })
+  })
+})
+
 describe("pickBiggestMemberSavings", () => {
   it("멤버십가로 아끼는 돈이 큰 순서로 고르고 멤버십가 없는 상품은 뺀다", () => {
     const items = [
