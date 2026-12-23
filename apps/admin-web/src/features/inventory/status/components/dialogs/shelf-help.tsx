@@ -17,7 +17,7 @@ export function ShelfHelp() {
         </button>
       </PopoverTrigger>
       <PopoverContent
-        role="note"
+        aria-label="위치 도움말"
         align="start"
         className="flex w-[340px] flex-col gap-1.5 bg-white text-left text-[12px] leading-[1.5] break-keep text-[#333]"
       >

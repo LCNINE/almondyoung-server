@@ -26,6 +26,8 @@ export const ALREADY_REJECTED =
 export const MEMO_MAX = 200;
 export const QUANTITY_CELL =
   'w-[90px] text-right aria-invalid:border-[#a94442] aria-invalid:bg-[#f2dede]';
+export const INVALID_CELL =
+  'aria-invalid:border-[#d70015] aria-invalid:bg-white aria-invalid:ring-1 aria-invalid:ring-[#d70015]';
 
 export const ADJUST_REASONS = [
   '실사 조정',

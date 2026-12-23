@@ -34,6 +34,10 @@ export function placedOn(
   return typed ?? { text: usual?.code ?? '', shelf: usual };
 }
 
+/** 고른 선반이 있거나, 정해진 선반이 없어 비워도 되는 칸이면 맞다. */
+export const isPlacedRight = (sku: UsualShelfDto, { text, shelf }: Placed) =>
+  shelf !== null || (!text.trim() && sku.usualShelfId === null);
+
 export const USUAL_UNREAD = '정해진 선반을 읽지 못해 입고하지 않았어요.';
 export const ASK_ADMIN = '관리자에게 문의해 주세요';
 export const CHANGED_WHILE_CHECKING =

@@ -37,6 +37,7 @@ import { cn } from '@/lib/utils/ui';
 import {
   ASK_ADMIN,
   CHANGED_WHILE_CHECKING,
+  isPlacedRight,
   isUsualUnread,
   noShelfText,
   placedOn,
@@ -54,6 +55,7 @@ import {
   lineText,
   pendingIoText,
   receivedText,
+  scannedText,
   sendIo,
   shortLineText,
   usePendingIo,
@@ -64,6 +66,7 @@ import { readToQueue, saveToQueue } from '../../utils/storage';
 import { recentIoTexts } from '../../utils/recent-io';
 import { dayText, numberText } from '../../utils/stock-row';
 import {
+  INVALID_CELL,
   isQuantityText,
   keyRejected,
   MEMO_MAX,
@@ -86,7 +89,7 @@ import { ShelfHelp } from './shelf-help';
 
 type Mistake =
   | { kind: 'no-quantity' | 'wrong-quantity' }
-  | { kind: 'shelf'; skuId: string };
+  | { kind: 'shelf'; skuId: string; unread?: true };
 
 export function IoDialog({
   group,
@@ -172,6 +175,9 @@ export function IoDialog({
 
   const place = (skuId: string, next: Placed) => {
     setPlaced((prev) => ({ ...prev, [skuId]: next }));
+
+    if (!next.shelf) return;
+
     setMistake((now) =>
       now?.kind === 'shelf' && now.skuId === skuId ? null : now
     );
@@ -181,6 +187,14 @@ export function IoDialog({
     setError('');
     setMistake(wrong);
     toast.error(text);
+  };
+
+  /** 서버에서 읽지 못한 것은 사라지지 않게 창 안에 남긴다. */
+  const refuseUnread = (err: unknown, wrong: Mistake) => {
+    setMistake(wrong);
+    setError(stockErrorText(err));
+
+    return null;
   };
 
   const isWrongQuantity = (text: string) => {
@@ -235,9 +249,7 @@ export function IoDialog({
       const read = reads[index];
 
       if (read.status === 'rejected') {
-        refuse(stockErrorText(read.reason), wrong);
-
-        return null;
+        return refuseUnread(read.reason, { ...wrong, unread: true });
       }
 
       const shown = skus.find((sku) => sku.skuId === skuId);
@@ -249,8 +261,15 @@ export function IoDialog({
         return null;
       }
 
-      const found =
-        shelf ?? (text.trim() ? await findShelf(warehouse.id, text) : null);
+      let found = shelf;
+
+      try {
+        if (!found && text.trim()) found = await findShelf(warehouse.id, text);
+      } catch (err) {
+        assertOpen();
+
+        return refuseUnread(err, wrong);
+      }
 
       assertOpen();
 
@@ -301,7 +320,7 @@ export function IoDialog({
     }
   };
 
-  const post = (request: IoRequest) => {
+  const post = async (request: IoRequest): Promise<unknown> => {
     markStale();
 
     return request.mode === 'in'
@@ -344,6 +363,7 @@ export function IoDialog({
       lines,
       body,
       toQueue: canQueue && tab === 'each' && queueOn,
+      scanned: tab === 'code',
     });
   };
 
@@ -463,6 +483,12 @@ export function IoDialog({
         return;
       }
 
+      if (request.mode === 'in' && request.scanned) {
+        onDone(scannedText(request.lines));
+
+        return;
+      }
+
       const queued =
         request.mode === 'in' && request.toQueue
           ? await enqueue(request.lines)
@@ -528,11 +554,7 @@ export function IoDialog({
       if (mode === 'out') {
         setMessage(`${lineText([line])} ${io}했어요`);
       } else {
-        setMessage(
-          line.shelf
-            ? receivedText([line])
-            : `${lineText([line])} 입고 · 정해진 선반이 없어 적치에 남겼어요`
-        );
+        toast.success(scannedText([line]));
       }
     });
   };
@@ -749,7 +771,9 @@ export function IoDialog({
                     value={placedOf(sku).shelf}
                     text={placedOf(sku).text}
                     invalid={
-                      mistake?.kind === 'shelf' && mistake.skuId === sku.skuId
+                      mistake?.kind === 'shelf' &&
+                      mistake.skuId === sku.skuId &&
+                      (mistake.unread || !isPlacedRight(sku, placedOf(sku)))
                     }
                     disabled={locked}
                     onText={(next) => {
@@ -783,7 +807,11 @@ export function IoDialog({
                   ref={(element) => {
                     quantityInputs.current[sku.skuId] = element;
                   }}
-                  className={cn(LIST_INPUT, QUANTITY_CELL)}
+                  className={cn(
+                    LIST_INPUT,
+                    QUANTITY_CELL,
+                    mode === 'in' && INVALID_CELL
+                  )}
                   inputMode="numeric"
                   aria-label={`${sku.skuName} ${io}수량`}
                   aria-invalid={isWrongQuantity(text)}
@@ -950,7 +978,12 @@ export function IoDialog({
                 <th scope="row">{io}수량</th>
                 <td>
                   <input
-                    className={cn(LIST_INPUT, QUANTITY_CELL, 'mr-2')}
+                    className={cn(
+                      LIST_INPUT,
+                      QUANTITY_CELL,
+                      mode === 'in' && INVALID_CELL,
+                      'mr-2'
+                    )}
                     inputMode="numeric"
                     aria-label="수량"
                     aria-invalid={!isQuantityText(codeQuantity)}

@@ -7,10 +7,12 @@ export function createPendingRequest<R>({
   windowName,
   textOf,
   keepUnsure = false,
+  isUnsure = maybeApplied,
 }: {
   windowName: string;
   textOf: (pending: Pending<R>) => string;
   keepUnsure?: boolean;
+  isUnsure?: (err: unknown, wasUnsure: boolean) => boolean;
 }) {
   let pending: Pending<R> | null = null;
   const listeners = new Set<() => void>();
@@ -40,7 +42,10 @@ export function createPendingRequest<R>({
 
   const usePending = () => useSyncExternalStore(subscribe, get, () => null);
 
-  const send = async (request: R, post: (request: R) => Promise<unknown>) => {
+  const send = async <T>(
+    request: R,
+    post: (request: R) => Promise<T>
+  ): Promise<T> => {
     if (pending && (pending.sending || pending.request !== request)) {
       throw new StockError(textOf(pending));
     }
@@ -49,10 +54,12 @@ export function createPendingRequest<R>({
 
     set({ request, sending: true, unsure });
 
+    let result: T;
+
     try {
-      await post(request);
+      result = await post(request);
     } catch (err) {
-      if (maybeApplied(err, unsure)) {
+      if (isUnsure(err, unsure)) {
         set({ request, sending: false, unsure: true });
 
         throw new ResultUnknownError(windowName);
@@ -66,6 +73,8 @@ export function createPendingRequest<R>({
     }
 
     set(null);
+
+    return result;
   };
 
   return { get, usePending, send };

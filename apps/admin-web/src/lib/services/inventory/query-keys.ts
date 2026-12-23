@@ -119,6 +119,7 @@ export const inventoryQueryKeys = {
   // 로케이션 관련
   locations: (warehouseId: string, filters?: LocationFiltersDto) =>
     ['locations', warehouseId, filters] as const,
+  labelQueue: ['label-queue'] as const,
   shelfExact: (warehouseId: string, code: string) =>
     ['locations', warehouseId, 'exact', code] as const,
   location: (id: string) => ['locations', 'detail', id] as const,

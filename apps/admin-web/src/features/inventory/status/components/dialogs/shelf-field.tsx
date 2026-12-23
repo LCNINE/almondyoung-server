@@ -36,7 +36,11 @@ import {
   withParticle,
 } from '../../utils/shelf-code';
 import { numberText } from '../../utils/stock-row';
-import { refusalText, stockErrorText } from '../../utils/stock-write';
+import {
+  INVALID_CELL,
+  refusalText,
+  stockErrorText,
+} from '../../utils/stock-write';
 
 const MAX_FOUND = 7;
 const NO_PROBLEM = { owner: '', said: '' };
@@ -353,7 +357,8 @@ export function ShelfField({
             data-shelf-input
             className={cn(
               LIST_INPUT,
-              'w-[130px] max-w-full font-bold placeholder:font-normal placeholder:text-[#777] aria-invalid:border-[#d70015] aria-invalid:ring-1 aria-invalid:ring-[#d70015]'
+              INVALID_CELL,
+              'w-[130px] max-w-full font-bold placeholder:font-normal placeholder:text-[#777]'
             )}
             role="combobox"
             aria-label={label}
@@ -365,7 +370,9 @@ export function ShelfField({
                 ? `${id}-${options[active].key}`
                 : undefined
             }
-            aria-describedby={`${id}-hint`}
+            aria-describedby={
+              guideText ? `${id}-hint ${id}-guide` : `${id}-hint`
+            }
             aria-invalid={invalid || undefined}
             disabled={disabled}
             autoComplete="off"
@@ -451,6 +458,7 @@ export function ShelfField({
           </ul>
         )}
         <p
+          id={`${id}-guide`}
           role="status"
           className="px-2.5 py-2 text-[12px] leading-[1.45] break-keep text-[#666] empty:hidden"
         >

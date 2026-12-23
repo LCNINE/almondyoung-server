@@ -30,6 +30,9 @@ jest.mock('@/hooks/use-permission', () => ({
 
 type ShelfSku = UsualShelfDto & { skuId: string };
 type Call = { method: string; path: string; body?: unknown };
+
+const codeOf = (body: unknown) =>
+  typeof body === 'object' && body && 'code' in body ? String(body.code) : '';
 type Reply = (call: Call) => unknown;
 
 beforeAll(() => {
@@ -46,7 +49,25 @@ beforeAll(() => {
   jest.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(700);
 });
 
-afterEach(cleanup);
+const scrollIntoView = Object.getOwnPropertyDescriptor(
+  Element.prototype,
+  'scrollIntoView'
+);
+
+afterEach(() => {
+  cleanup();
+
+  if (scrollIntoView) {
+    Object.defineProperty(Element.prototype, 'scrollIntoView', scrollIntoView);
+  } else {
+    Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+  }
+});
+
+afterAll(() => {
+  jest.restoreAllMocks();
+  Reflect.deleteProperty(globalThis, 'ResizeObserver');
+});
 
 const REGISTERED = [
   'A-01-02',
@@ -91,7 +112,7 @@ const defaults =
       return [{ columnName: 'A' }, { columnName: 'Z' }];
     if (call.path.includes('/racks')) return [{ rackNumber: 2 }];
     if (call.path.endsWith('/shelves')) {
-      const { code } = call.body as { code: string };
+      const code = codeOf(call.body);
 
       return { id: idOf(code), code };
     }
@@ -660,9 +681,7 @@ describe('위치 칸', () => {
 
   it('화살표로 고른 선반이 목록에 보이게 한다', async () => {
     const seen: string[] = [];
-    const proto = Element.prototype as Partial<Element>;
-    const before = proto.scrollIntoView;
-    proto.scrollIntoView = function (this: Element) {
+    Element.prototype.scrollIntoView = function (this: Element) {
       seen.push(this.textContent ?? '');
     };
     const { input, press } = setup();
@@ -672,7 +691,22 @@ describe('위치 칸', () => {
     press('ArrowDown');
 
     expect(seen).toEqual(['Z-02-09정해진 선반', 'A-01-02지금 12개 있음']);
-    proto.scrollIntoView = before;
+  });
+
+  it('목록 아래 안내도 칸의 설명으로 읽힌다', async () => {
+    const { input, type } = setup();
+    type('q0101');
+    const guide = await screen.findByText(
+      'Q열이 없어요. 번호를 다시 확인해 주세요'
+    );
+    const described = () =>
+      input.getAttribute('aria-describedby')?.split(' ') ?? [];
+
+    expect(described()).toContain(guide.id);
+    expect(described()).toHaveLength(2);
+
+    act(() => screen.getByRole('button', { name: '다른 곳' }).focus());
+    expect(described()).toHaveLength(1);
   });
 
   it('선반 id 는 있는데 번호가 없으면 없다고 하지 않고 읽지 못했다고 한다', () => {

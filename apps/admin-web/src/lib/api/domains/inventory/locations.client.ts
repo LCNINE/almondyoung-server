@@ -57,6 +57,7 @@ export const locationsClient = {
       `${BASE}/warehouses/${encodeURIComponent(warehouseId)}/shelves`,
       { code }
     );
+
     return response.data;
   },
 

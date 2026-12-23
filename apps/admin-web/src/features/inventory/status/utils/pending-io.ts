@@ -20,7 +20,12 @@ export type IoRequest = {
   warehouse: Pick<WarehouseDto, 'id' | 'name'>;
   lines: IoLine[];
 } & (
-  | { mode: 'in'; body: SimpleInboundDto; toQueue?: boolean }
+  | {
+      mode: 'in';
+      body: SimpleInboundDto;
+      toQueue?: boolean;
+      scanned?: boolean;
+    }
   | { mode: 'out'; body: AdjustStockDto }
 );
 
@@ -62,6 +67,12 @@ export function receivedText(lines: IoLine[]): string {
   return lines[0].shelf
     ? shortLineText(lines)
     : `${lineText(lines)} 입고${leftText(lines)}`;
+}
+
+export function scannedText([line]: IoLine[]): string {
+  return line.shelf
+    ? shortLineText([line])
+    : `${lineText([line])} 입고 · 정해진 선반이 없어 적치에 남겼어요`;
 }
 
 export function pendingIoText({ request, unsure }: PendingIo): string {
