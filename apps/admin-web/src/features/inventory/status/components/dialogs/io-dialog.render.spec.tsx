@@ -1651,6 +1651,41 @@ describe('입고하면서 선반까지 넣기', () => {
     );
   });
 
+  it('다시 눌렀을 때 확인하는 동안에도, 수량이나 다른 칸이 틀려도 앞서 틀린 칸의 표시는 남는다', async () => {
+    const red = (name: string) => shelfOf(name).getAttribute('aria-invalid');
+    open('in');
+    await type('화이트 입고수량', '3');
+    await typeShelf('화이트', 'q0101');
+    await press('입고하기');
+    await stopped('화이트');
+
+    await type('화이트 입고수량', '0');
+    await press('입고하기');
+    await refused('입고수량을 넣어 주세요');
+    await waitFor(() =>
+      expect(document.activeElement).toBe(field('화이트 입고수량'))
+    );
+    expect(red('화이트')).toBe('true');
+
+    await userEvent.clear(field('화이트 입고수량'));
+    await type('블랙 입고수량', '1');
+    await typeShelf('블랙', 'q0202');
+    await press('입고하기');
+    await stopped('블랙');
+    expect(red('화이트')).toBe('true');
+
+    let answer = () => {};
+    jest.mocked(stocksClient.getSkuWarehouseStock).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answer = () => resolve({ summary: null, details: [], ...NO_USUAL });
+        })
+    );
+    await press('입고하기');
+    expect(red('블랙')).toBe('true');
+    await act(async () => answer());
+  });
+
   it('정해진 선반이 없는 상품은 틀린 번호를 지우기만 해도 표시가 풀린다', async () => {
     open('in');
     await type('화이트 입고수량', '3');

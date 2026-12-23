@@ -12,14 +12,15 @@ import { receiveRefused, rejectedForSure } from '../hooks/use-label-queue';
 export interface Receipt {
   body: LabelQueueReceiveRequest;
   lines: LabelQueueLine[];
+  warehouseName: string;
 }
 
 const count = (n: number) => n.toLocaleString('ko-KR');
 
-export function pendingReceiveText(
-  { request: { lines }, unsure }: Pending<Receipt>,
-  warehouseName: string
-): string {
+export function pendingReceiveText({
+  request: { lines, warehouseName },
+  unsure,
+}: Pending<Receipt>): string {
   const [first, ...rest] = lines;
   const what = `${first.productName} ${first.optionName} ${count(first.copies)}장${rest.length ? ` 외 ${count(rest.length)}건` : ''}`;
 
@@ -31,7 +32,7 @@ export function pendingReceiveText(
 const createStore = () =>
   createPendingRequest<Receipt>({
     windowName: '인쇄대기',
-    textOf: (pending) => pendingReceiveText(pending, '고른 창고'),
+    textOf: pendingReceiveText,
     isUnsure: (err, wasUnsure) =>
       wasUnsure ? !receiveRefused(err) : !rejectedForSure(err),
   });

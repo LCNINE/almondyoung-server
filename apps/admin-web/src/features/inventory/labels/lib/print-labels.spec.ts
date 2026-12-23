@@ -1,6 +1,10 @@
 /** @jest-environment jsdom */
 
-import { PRINT_WINDOW_NOT_OPENED, printLabelImages } from './print-labels';
+import {
+  PRINT_CANCELLED,
+  PRINT_WINDOW_NOT_OPENED,
+  printLabelImages,
+} from './print-labels';
 
 const IMAGE = { widthMm: 50, heightMm: 30, copies: 1, png: 'iVBORw0KGgo=' };
 
@@ -66,6 +70,28 @@ it('fails when print() throws', async () => {
     printLabelImages([IMAGE], { waitForAfterPrint: true, waitMs: 1000 })
   ).rejects.toThrow(PRINT_WINDOW_NOT_OPENED);
 });
+
+it.each([[true], [false]])(
+  'does not open the print window once cancelled while drawing (wait %s)',
+  async (waitForAfterPrint) => {
+    const printed = jest.fn();
+    let cancelled = false;
+
+    onPrint(printed);
+
+    const printing = printLabelImages([IMAGE], {
+      waitForAfterPrint,
+      waitMs: 1000,
+      isCancelled: () => cancelled,
+    });
+
+    cancelled = true;
+
+    await expect(printing).rejects.toThrow(PRINT_CANCELLED);
+    expect(printed).not.toHaveBeenCalled();
+    expect(document.querySelector('iframe')).toBeNull();
+  }
+);
 
 it('returns right after print() when not asked to wait', async () => {
   const printed = jest.fn();

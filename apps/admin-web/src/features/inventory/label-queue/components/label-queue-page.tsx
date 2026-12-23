@@ -100,6 +100,8 @@ export const QUEUE_CHANGED =
   '인쇄대기 매수가 바뀌었어요. 목록을 다시 확인해 주세요';
 export const RECEIVED_PRINT_AGAIN =
   '입고는 끝났어요. 목록을 다시 확인하고 인쇄를 다시 눌러 주세요';
+export const RECEIVED_COPIES_CHANGED =
+  '입고는 끝났어요. 그 사이 인쇄대기 매수가 바뀌어 인쇄하지 않았어요. 매수를 확인하고 다시 골라 주세요';
 export const PRINT_NOTICE =
   '인쇄하면 인쇄한 줄은 목록에서 지워져요. 다시 뽑으려면 다시 넣어 주세요.';
 
@@ -186,6 +188,7 @@ export function LabelQueuePage({
   const unsaved = useRef(drafts);
   const [placed, setPlaced] = useState<Record<string, Placed>>({});
   const [mistake, setMistake] = useState<{ id: string } | null>(null);
+  const [wrongIds, setWrongIds] = useState<Set<string>>(new Set());
   const { data: me } = useMe();
   const pendingReceive = pendingReceiveOf(me?.id ?? '');
   const pending = pendingReceive.usePending();
@@ -224,7 +227,9 @@ export function LabelQueuePage({
 
     if (mistake) {
       table.current
-        ?.querySelector<HTMLInputElement>('[aria-invalid="true"]')
+        ?.querySelector<HTMLInputElement>(
+          `[data-line="${mistake.id}"] [aria-invalid="true"]`
+        )
         ?.focus();
     }
   }, [mistake, working]);
@@ -280,9 +285,7 @@ export function LabelQueuePage({
   // 한 줄이 혼자 상한을 넘으면 나눠 인쇄할 수밖에 없다.
   const inTurns = printable.length === 1 && sheets > LABEL_MAX_TOTAL;
   const allPicked = lines.length > 0 && chosen.length === lines.length;
-  const nameOf = (id: string) =>
-    warehouses.data?.find((w) => w.id === id)?.name ?? '고른 창고';
-  const warehouseName = nameOf(target);
+  const warehouseName = targetWarehouse?.name ?? '고른 창고';
   const held = working || pending !== null;
   const locked = held || saving || refreshing;
   const heldUnreceived = (asking ?? []).filter((l) => !l.received);
@@ -404,12 +407,18 @@ export function LabelQueuePage({
       say(`${count(res.deleted)}줄을 지웠어요`);
     });
 
+  const markWrong = (wrong: { id: string }) => {
+    setMistake(wrong);
+    setWrongIds((now) => new Set(now).add(wrong.id));
+  };
+
+  const markRight = (id: string) =>
+    setWrongIds((now) => new Set([...now].filter((wrong) => wrong !== id)));
+
   const place = (id: string, next: Placed) => {
     setPlaced((now) => ({ ...now, [id]: next }));
 
-    if (!next.shelf) return;
-
-    setMistake((now) => (now?.id === id ? null : now));
+    if (next.shelf) markRight(id);
   };
 
   const focusNextShelf = () => {
@@ -427,13 +436,14 @@ export function LabelQueuePage({
     setTarget(next);
     setPlaced({});
     setMistake(null);
+    setWrongIds(new Set());
   };
 
   const warn = (text: string, wrong?: { id: string }) => {
     setError('');
     setMsg('');
 
-    if (wrong) setMistake(wrong);
+    if (wrong) markWrong(wrong);
 
     toast.error(text);
 
@@ -442,7 +452,7 @@ export function LabelQueuePage({
 
   /** 서버에서 읽지 못한 것은 사라지지 않게 화면에 남긴다. */
   const warnUnread = (err: unknown, wrong: { id: string }) => {
-    setMistake(wrong);
+    markWrong(wrong);
     fail(err);
 
     return null;
@@ -460,19 +470,18 @@ export function LabelQueuePage({
       );
     }
 
-    setMistake(null);
-
     const checked: { line: LabelQueueLine; sent: Placed }[] = [];
 
     for (const line of toReceive) {
-      const known = lines.find((l) => l.id === line.id) ?? line;
-      const { text, shelf } = placedOn(known, placed[line.id]);
+      const { text, shelf } = placedOn(line, placed[line.id]);
 
       try {
         const found =
           shelf ?? (text.trim() ? await findShelf(target, text) : null);
 
-        checked.push({ line: known, sent: { text, shelf: found } });
+        if (found) markRight(line.id);
+
+        checked.push({ line, sent: { text, shelf: found } });
       } catch (err) {
         return warnUnread(err, { id: line.id });
       }
@@ -493,7 +502,7 @@ export function LabelQueuePage({
       return warnUnread(`${USUAL_UNREAD} ${ASK_ADMIN}`, { id: unread.id });
     }
 
-    if (fresh.some((l, i) => l && !isSameUsual(l, checked[i].line))) {
+    if (fresh.some((l, i) => l && !isSameUsual(l, toReceive[i]))) {
       return warn(CHANGED_WHILE_CHECKING);
     }
 
@@ -526,6 +535,7 @@ export function LabelQueuePage({
         idempotencyKey: crypto.randomUUID(),
       },
       lines: toReceive,
+      warehouseName: targetWarehouse.name,
     };
   };
 
@@ -540,14 +550,16 @@ export function LabelQueuePage({
       );
 
       toast.success(
-        `미입고 ${count(all)}줄 입고 · 선반 ${count(shelved)}줄, 적치에 남김 ${count(all - shelved)}줄`
+        `${again ? `${receipt.warehouseName}에 ` : ''}미입고 ${count(all)}줄 입고 · 선반 ${count(shelved)}줄, 적치에 남김 ${count(all - shelved)}줄`
       );
 
       return res;
     } catch (err) {
       if (pendingReceive.get()) {
         if (again) {
-          fail('아직 확인하지 못했어요. 잠시 뒤 다시 확인을 눌러 주세요');
+          fail(
+            `${receipt.warehouseName} 입고를 아직 확인하지 못했어요. 잠시 뒤 다시 확인을 눌러 주세요`
+          );
         }
 
         return null;
@@ -555,9 +567,11 @@ export function LabelQueuePage({
 
       const why = queueChanged(err) ? QUEUE_CHANGED : errorText(err);
 
-      if (!alive.current) toast.error(`입고하지 못했어요. ${why}`);
+      const refused = `${receipt.warehouseName}에 입고하지 못했어요. ${why}`;
 
-      throw new Error(why);
+      if (!alive.current) toast.error(refused);
+
+      throw new Error(again ? refused : why);
     }
   };
 
@@ -678,7 +692,10 @@ export function LabelQueuePage({
         return 'failed';
       }
 
-      await printLabelImages(batch.images, { waitForAfterPrint: true });
+      await printLabelImages(batch.images, {
+        waitForAfterPrint: true,
+        isCancelled: () => !alive.current,
+      });
 
       const done = items.filter((i) => !skipped.has(i.line.skuId));
 
@@ -786,49 +803,27 @@ export function LabelQueuePage({
     const receiving = new Set(toReceive.map((l) => l.skuId));
     const handled = new Set<string>();
     const items: PrintItem[] = [];
-    let uncovered = false;
 
-    const keep = (chosenLine: LabelQueueLine) => {
-      const line = now.find((l) => l.id === chosenLine.id);
+    for (const { id, skuId, copies } of held) {
+      const merged = receiving.has(skuId);
 
-      if (line)
-        items.push({
-          line,
-          copies: Math.min(chosenLine.copies, line.copies),
-        });
-      else uncovered = true;
-    };
-
-    for (const chosenLine of held) {
-      const { skuId } = chosenLine;
-
-      if (!receiving.has(skuId)) {
-        keep(chosenLine);
-        continue;
-      }
-
-      if (handled.has(skuId)) continue;
+      if (merged && handled.has(skuId)) continue;
 
       handled.add(skuId);
 
-      const line = returned.find((l) => l.skuId === skuId);
+      const line = merged
+        ? returned.find((l) => l.skuId === skuId)
+        : now.find((l) => l.id === id);
+      const wanted = merged ? (want.get(skuId) ?? 0) : copies;
 
-      if (line) {
-        items.push({
-          line,
-          copies: Math.min(want.get(skuId) ?? 0, line.copies),
-        });
-        continue;
+      if (!line || line.deleted || line.copies < wanted) {
+        return fail(RECEIVED_COPIES_CHANGED);
       }
 
-      uncovered = true;
+      items.push({ line, copies: Math.min(wanted, LABEL_MAX_TOTAL) });
     }
 
-    if (!items.length) return fail(RECEIVED_PRINT_AGAIN);
-
-    const printed = await printItems(items);
-
-    if (uncovered || printed === 'failed')
+    if ((await printItems(items)) === 'failed')
       setError((e) =>
         e && e !== RECEIVED_PRINT_AGAIN
           ? `${RECEIVED_PRINT_AGAIN}. ${e}`
@@ -937,10 +932,7 @@ export function LabelQueuePage({
           role="status"
           className="flex items-center gap-2 text-[12px] font-bold text-[#333]"
         >
-          {pendingReceiveText(
-            pending,
-            nameOf(pending.request.body.warehouseId)
-          )}
+          {pendingReceiveText(pending)}
           {pending.unsure && canRun(useReceiveQueue) && (
             <button
               type="button"
@@ -1078,6 +1070,7 @@ export function LabelQueuePage({
           {lines.map((line) => (
             <tr
               key={line.id}
+              data-line={line.id}
               className={line.deleted ? 'text-[#999]' : undefined}
             >
               <td className="text-center">
@@ -1135,7 +1128,7 @@ export function LabelQueuePage({
                     value={placedOn(line, placed[line.id]).shelf}
                     text={placedOn(line, placed[line.id]).text}
                     invalid={
-                      mistake?.id === line.id &&
+                      wrongIds.has(line.id) &&
                       !isPlacedRight(line, placedOn(line, placed[line.id]))
                     }
                     disabled={held}

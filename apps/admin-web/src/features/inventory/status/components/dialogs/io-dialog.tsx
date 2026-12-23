@@ -142,6 +142,9 @@ export function IoDialog({
   const [queueOn, setQueueOn] = useState(readToQueue);
   const [placed, setPlaced] = useState<Record<string, Placed>>({});
   const [mistake, setMistake] = useState<Mistake | null>(null);
+  const [wrongShelves, setWrongShelves] = useState<
+    Record<string, { unread?: true }>
+  >({});
   const optionList = useRef<HTMLDivElement>(null);
   const quantityInputs = useRef<Record<string, HTMLInputElement | null>>({});
   const shownMistake = useRef<Mistake | null>(null);
@@ -165,7 +168,11 @@ export function IoDialog({
 
     if (mistake) {
       optionList.current
-        ?.querySelector<HTMLInputElement>('[aria-invalid="true"]')
+        ?.querySelector<HTMLInputElement>(
+          mistake.kind === 'shelf'
+            ? `[data-sku="${mistake.skuId}"] [data-shelf-input][aria-invalid="true"]`
+            : '[aria-invalid="true"]:not([data-shelf-input])'
+        )
         ?.focus();
     }
   }, [mistake, locked]);
@@ -173,25 +180,35 @@ export function IoDialog({
   const placedOf = (sku: StockSummaryGroupSkuDto) =>
     placedOn(sku, placed[sku.skuId]);
 
+  const markWrong = (wrong: Mistake) => {
+    setMistake(wrong);
+
+    if (wrong.kind !== 'shelf') return;
+
+    setWrongShelves((now) => ({
+      ...now,
+      [wrong.skuId]: { unread: wrong.unread },
+    }));
+  };
+
+  const markRight = (skuId: string) =>
+    setWrongShelves(({ [skuId]: _, ...rest }) => rest);
+
   const place = (skuId: string, next: Placed) => {
     setPlaced((prev) => ({ ...prev, [skuId]: next }));
 
-    if (!next.shelf) return;
-
-    setMistake((now) =>
-      now?.kind === 'shelf' && now.skuId === skuId ? null : now
-    );
+    if (next.shelf) markRight(skuId);
   };
 
   const refuse = (text: string, wrong: Mistake) => {
     setError('');
-    setMistake(wrong);
+    markWrong(wrong);
     toast.error(text);
   };
 
   /** 서버에서 읽지 못한 것은 사라지지 않게 창 안에 남긴다. */
   const refuseUnread = (err: unknown, wrong: Mistake) => {
-    setMistake(wrong);
+    markWrong(wrong);
     setError(stockErrorText(err));
 
     return null;
@@ -234,7 +251,11 @@ export function IoDialog({
 
     reads.forEach((read, index) => {
       if (read.status === 'fulfilled') {
-        fresh.set(lines[index].skuId, read.value);
+        const { skuId } = lines[index];
+
+        fresh.set(skuId, read.value);
+
+        if (wrongShelves[skuId]?.unread) markRight(skuId);
       }
     });
 
@@ -285,6 +306,7 @@ export function IoDialog({
         return null;
       }
 
+      markRight(skuId);
       ready.push({
         ...line,
         ...(found && {
@@ -562,8 +584,6 @@ export function IoDialog({
   const saveEach = () => {
     if (waiting || ask) return;
 
-    setMistake(null);
-
     const problem = quantityProblem(
       skus.map(({ skuId }) => quantities[skuId] ?? '')
     );
@@ -596,6 +616,7 @@ export function IoDialog({
       return;
     }
 
+    setMistake(null);
     setMessage('');
     saveLines(lines, false);
   };
@@ -760,7 +781,7 @@ export function IoDialog({
           const text = quantities[sku.skuId] ?? '';
 
           return (
-            <tr key={sku.skuId}>
+            <tr key={sku.skuId} data-sku={sku.skuId}>
               <td>{sku.barcodes.join(', ') || '-'}</td>
               {mode === 'in' ? (
                 <td>
@@ -771,9 +792,9 @@ export function IoDialog({
                     value={placedOf(sku).shelf}
                     text={placedOf(sku).text}
                     invalid={
-                      mistake?.kind === 'shelf' &&
-                      mistake.skuId === sku.skuId &&
-                      (mistake.unread || !isPlacedRight(sku, placedOf(sku)))
+                      !!wrongShelves[sku.skuId] &&
+                      (wrongShelves[sku.skuId].unread ||
+                        !isPlacedRight(sku, placedOf(sku)))
                     }
                     disabled={locked}
                     onText={(next) => {

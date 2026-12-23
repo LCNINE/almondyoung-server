@@ -31,6 +31,7 @@ import {
   PRINT_NOTICE,
   QUEUE_CHANGED,
   QUEUE_LOAD_FAILED,
+  RECEIVED_COPIES_CHANGED,
   RECEIVED_PRINT_AGAIN,
 } from './label-queue-page';
 
@@ -71,6 +72,7 @@ jest.mock('@/hooks/use-permission', () => ({
   }),
 }));
 let mockMe: { id: string } | undefined;
+let mockWarehouses: { id: string; name: string }[] = [];
 
 jest.mock('@/lib/services/users', () => ({
   useMe: () => ({ data: mockMe }),
@@ -79,12 +81,7 @@ jest.mock('@/lib/services/inventory', () => ({
   ...jest.requireActual<typeof import('@/lib/services/inventory')>(
     '@/lib/services/inventory'
   ),
-  useWarehouses: () => ({
-    data: [
-      { id: 'w1', name: '부천 창고' },
-      { id: 'w2', name: '둘째 창고' },
-    ],
-  }),
+  useWarehouses: () => ({ data: mockWarehouses }),
   useSkuLabelImages: () => ({ mutateAsync: mockSkuImages }),
 }));
 jest.mock('@/features/inventory/labels/lib/print-labels', () => ({
@@ -197,6 +194,10 @@ beforeEach(() => {
   print.mockResolvedValue(undefined);
   mockHeld = ['inventory.stock.read', 'inventory.stock.operate'];
   mockMe = { id: 'me' };
+  mockWarehouses = [
+    { id: 'w1', name: '부천 창고' },
+    { id: 'w2', name: '둘째 창고' },
+  ];
   jest
     .mocked(locationsClient.list)
     .mockImplementation(async (_warehouseId, filters) =>
@@ -321,7 +322,10 @@ describe('LabelQueuePage', () => {
         { skuId: '2', copies: 3 },
       ],
     });
-    expect(print).toHaveBeenCalledWith([IMAGE], { waitForAfterPrint: true });
+    expect(print).toHaveBeenCalledWith([IMAGE], {
+      waitForAfterPrint: true,
+      isCancelled: expect.any(Function),
+    });
     expect(order).toEqual(['print', 'consume']);
     expect(api.consume).toHaveBeenCalledWith([{ id: 'a', copies: 2 }]);
     expect(
@@ -451,7 +455,7 @@ describe('LabelQueuePage', () => {
     ).toBeNull();
   });
 
-  it('does not print an unreceived sku the returned ids do not cover and asks to print again', async () => {
+  it('prints nothing when the returned ids do not cover a picked sku and asks to pick again', async () => {
     const before = [
       line({ id: 'a-out', skuId: '1', copies: 3, received: false }),
       line({ id: 'b', skuId: '2', copies: 2 }),
@@ -474,12 +478,9 @@ describe('LabelQueuePage', () => {
       })
     );
 
-    expect(await screen.findByText(RECEIVED_PRINT_AGAIN)).toBeTruthy();
-    expect(mockSkuImages).toHaveBeenCalledWith({
-      size: '50x30',
-      items: [{ skuId: '2', copies: 2 }],
-    });
-    expect(api.consume).toHaveBeenCalledWith([{ id: 'b', copies: 2 }]);
+    expect(await screen.findByText(RECEIVED_COPIES_CHANGED)).toBeTruthy();
+    expect(mockSkuImages).not.toHaveBeenCalled();
+    expect(api.consume).not.toHaveBeenCalled();
   });
 
   it('shows the print-again notice together with a print error after receiving', async () => {
@@ -530,7 +531,7 @@ describe('LabelQueuePage', () => {
     fireEvent.click(receiveButton);
     fireEvent.click(receiveButton);
     fireEvent.click(await screen.findByRole('button', { name: '다시 확인' }));
-    await screen.findByText('거절');
+    await screen.findByText('부천 창고에 입고하지 못했어요. 거절');
     fireEvent.click(receiveButton);
     await waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith(
@@ -1275,7 +1276,7 @@ describe('들어갈 선반', () => {
     );
     await userEvent.click(screen.getByRole('button', { name: '다시 확인' }));
     await screen.findByText(
-      '아직 확인하지 못했어요. 잠시 뒤 다시 확인을 눌러 주세요'
+      '부천 창고 입고를 아직 확인하지 못했어요. 잠시 뒤 다시 확인을 눌러 주세요'
     );
     await userEvent.click(screen.getByRole('button', { name: '다시 확인' }));
 
@@ -1338,6 +1339,51 @@ describe('들어갈 선반', () => {
       ]);
     }
   );
+
+  it('확인 창이 떠 있는 동안 목록이 갱신돼 정해진 선반이 바뀌면 보내지 않는다', async () => {
+    await openTwo([fresh]);
+    await userEvent.click(printButton());
+    api.list.mockResolvedValue([{ ...fresh, ...USUAL }]);
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    await waitFor(() => expect(api.list).toHaveBeenCalledTimes(2));
+    const go = () => screen.getByRole('button', { name: '입고하고 인쇄' });
+    await waitFor(() => expect(go().hasAttribute('disabled')).toBe(false));
+    await userEvent.click(go());
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(CHANGED));
+    expect(api.receive).not.toHaveBeenCalled();
+    expect(shelfOf(2).value).toBe('Z-02-09');
+  });
+
+  it('다시 눌렀을 때 목록을 읽지 못하거나 다른 칸이 틀려도 앞서 틀린 칸의 표시는 남는다', async () => {
+    const other = line({ id: 'o', skuId: '3', received: false });
+    const red = (n: number) => shelfOf(n).getAttribute('aria-invalid');
+    await openTwo([fresh, other]);
+    await typeShelf(2, 'q0101');
+    await receiveAll();
+    await stopped(2);
+
+    api.list.mockRejectedValueOnce(new Error('끊김'));
+    await receiveAll();
+    await screen.findByText(QUEUE_LOAD_FAILED);
+    expect(red(2)).toBe('true');
+
+    await typeShelf(3, 'a0102');
+    jest
+      .mocked(locationsClient.list)
+      .mockImplementation(async (_warehouseId, filters) => {
+        if (filters?.search === 'A0102' || filters?.search === 'A-01-02') {
+          throw new Error('끊김');
+        }
+
+        return shelves('none');
+      });
+    await receiveAll();
+    await waitFor(() => expect(document.activeElement).toBe(shelfOf(3)));
+    expect([red(2), red(3)]).toEqual(['true', 'true']);
+  });
 
   it('보내기 직전에 목록을 읽지 못하면 보내지 않고, 다시 누르면 보낸다', async () => {
     await openTwo([fresh]);
@@ -1436,6 +1482,35 @@ describe('들어갈 선반', () => {
       ]);
       const [first, second] = api.receive.mock.calls;
       expect(second).toEqual(first);
+    });
+
+    it('그 사이 매수가 줄었으면 인쇄하지 않고 다시 고르게 한다', async () => {
+      await merged();
+      api.list.mockResolvedValue([line({ id: 'in', skuId: '2', copies: 2 })]);
+      await userEvent.click(await recheckButton());
+
+      expect(await screen.findByText(RECEIVED_COPIES_CHANGED)).toBeTruthy();
+      expect(toast.success).toHaveBeenCalled();
+      expect(mockSkuImages).not.toHaveBeenCalled();
+      expect(api.consume).not.toHaveBeenCalled();
+      expect(printButton().textContent).toBe('선택한 0줄 인쇄 · 0장');
+    });
+
+    it('그 창고가 목록에서 사라져도 보낸 창고의 이름으로 알린다', async () => {
+      await merged();
+      cleanup();
+      mockWarehouses = [{ id: 'w2', name: '둘째 창고' }];
+      setup('w2');
+
+      expect((await screen.findByText(UNSURE)).textContent).toContain(
+        '부천 창고에 상품2 옵션2 3장을'
+      );
+      await userEvent.click(await recheckButton());
+      await waitFor(() =>
+        expect(toast.success).toHaveBeenCalledWith(
+          '부천 창고에 미입고 1줄 입고 · 선반 0줄, 적치에 남김 1줄'
+        )
+      );
     });
 
     it('화면을 떠났다 돌아오면 남아 있고, 확인돼도 인쇄하거나 줄을 고르지 않는다', async () => {
@@ -1537,7 +1612,11 @@ describe('들어갈 선반', () => {
       await receiveAll();
       await userEvent.click(await recheckButton());
 
-      expect(await screen.findByText(QUEUE_CHANGED)).toBeTruthy();
+      expect(
+        await screen.findByText(
+          `부천 창고에 입고하지 못했어요. ${QUEUE_CHANGED}`
+        )
+      ).toBeTruthy();
       expect(screen.queryByText(UNSURE)).toBeNull();
       await receiveAll();
       await waitFor(() => expect(api.receive).toHaveBeenCalledTimes(3));
@@ -1597,6 +1676,51 @@ describe('한 줄이 200장을 넘으면', () => {
       printed: [220],
       consumed: [220],
     });
+  });
+
+  it('미입고 620장을 입고하고 인쇄하면 500장을 먼저 인쇄한다', async () => {
+    const before = [
+      line({ id: 'out', skuId: '1', copies: 620, received: false }),
+    ];
+    api.list
+      .mockResolvedValueOnce(before)
+      .mockResolvedValueOnce(before)
+      .mockResolvedValue([line({ id: 'in', skuId: '1', copies: 620 })]);
+    api.receive.mockResolvedValue({ received: 1, lineIds: ['in'] });
+    draws();
+    setup();
+    await screen.findByText('바코드 인쇄대기 목록 1줄');
+    pick('상품1 옵션1');
+    fireEvent.click(printButton());
+    fireEvent.click(screen.getByRole('button', { name: '입고하고 인쇄' }));
+
+    await waitFor(() => expect(api.consume).toHaveBeenCalled());
+    expect(sheetsOf()).toEqual({
+      drawn: [500],
+      printed: [500],
+      consumed: [500],
+    });
+  });
+
+  it('인쇄할 그림을 푸는 사이 화면을 떠나면 인쇄 창을 열지 않게 하고 매수를 빼지 않는다', async () => {
+    const opening = deferred<void>();
+    let isCancelled = () => false;
+    draws();
+    await openOne(2);
+    print.mockImplementation(async (_images, options) => {
+      isCancelled = options?.isCancelled ?? isCancelled;
+      await opening.promise;
+
+      if (isCancelled()) throw new Error('멈춤');
+    });
+    fireEvent.click(printButton());
+    await waitFor(() => expect(print).toHaveBeenCalled());
+    expect(isCancelled()).toBe(false);
+
+    cleanup();
+    expect(isCancelled()).toBe(true);
+    await act(async () => opening.resolve());
+    expect(api.consume).not.toHaveBeenCalled();
   });
 
   it('입고됨 190장에 30장을 입고하고 인쇄하면 220장을 나눠 인쇄한다', async () => {
