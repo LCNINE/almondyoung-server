@@ -11,6 +11,7 @@ import {
   FormSelect,
   FormLayout,
 } from '@/components/common';
+import { parseServerError } from '@/lib/api/server-error';
 import { OrderLineDto } from '@/lib/types/dto/orders';
 import type { MatchingLinkInputDto } from '@/lib/types/dto/matching';
 import {
@@ -44,6 +45,7 @@ import {
   setPickedQuantity,
   type PickedSku,
 } from '../../../line-composition/picked-skus';
+import { formatSkuName } from '../../../../mall/product-editor/model/new-sku';
 import { SearchDialog } from './SearchDialog';
 import { usePermissionCheck } from '@/hooks/use-permission';
 import {
@@ -209,12 +211,6 @@ export function InventoryMatchingDialog({
   useEffect(() => {
     if (!line || (!variant && !master)) return;
 
-    // optionKey 값들을 조합해 옵션 라벨 생성 (e.g. { 색상: "레드", 사이즈: "L" } → "레드 / L")
-    const optionLabel =
-      variant?.optionKey && Object.keys(variant.optionKey).length > 0
-        ? Object.values(variant.optionKey).join(' / ')
-        : null;
-
     const masterName = master?.name || null;
 
     // 사입상품명 = 마스터명 (옵션 제외 상품 기본명)
@@ -224,9 +220,13 @@ export function InventoryMatchingDialog({
       setSkuSearch(masterName);
     }
 
-    // 옵션 첫 번째 행 = 옵션 라벨 (없으면 마스터명)
-    const firstRowName = optionLabel || masterName || '';
-    if (firstRowName) {
+    // 옵션 첫 번째 행 = 마스터명 [옵션] (e.g. "젤 컬러 [레드 / L]")
+    if (masterName) {
+      const firstRowName = formatSkuName(
+        masterName,
+        Object.values(variant?.optionKey ?? {})
+      );
+
       setOptionRows((prev) => {
         const next = [...prev];
         if (next[0]) next[0] = { ...next[0], name: firstRowName };
@@ -389,7 +389,14 @@ export function InventoryMatchingDialog({
       onClose();
     } catch (e) {
       console.error('상품등록/매칭 저장 실패:', e);
-      toast.error('상품등록/매칭 저장에 실패했습니다. 다시 시도해주세요.');
+      const { status, message } = parseServerError(e);
+      const refused = status !== null && status >= 400 && status < 500;
+
+      toast.error(
+        refused
+          ? message
+          : '상품등록/매칭 저장에 실패했습니다. 다시 시도해주세요.'
+      );
     }
   };
 
