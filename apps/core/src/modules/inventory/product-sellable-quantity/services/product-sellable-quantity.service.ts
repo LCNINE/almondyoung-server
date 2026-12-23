@@ -31,6 +31,10 @@ type MergedTx = TxFor<MergedSchema>;
 
 export type SoldOutState = 'none' | 'partial' | 'all';
 
+export interface RecalculateOptions {
+  keepSaleMarks?: boolean;
+}
+
 // 목록의 품절 배지로 집계할 '실제 품절' 사유. 설정 미완(매칭없음 등)/판매기간/비활성은 제외.
 // 품절 판정 사유의 단일 정의 — 재고 통계(stock-valuation)도 이 목록을 쓴다.
 export const SOLD_OUT_REASONS = new Set(['MANUAL_OUT_OF_STOCK', 'INSUFFICIENT_COMPONENT_STOCK']);
@@ -381,6 +385,7 @@ export class ProductSellableQuantityService {
   async recalculateAndPublishForVariant(
     variantId: string,
     tx?: AnyTx,
+    options: RecalculateOptions = {},
   ): Promise<{ projection: ProductSellableQuantityResult | null; published: boolean }> {
     return this.dbService.run(
       async (trx) => {
@@ -400,7 +405,10 @@ export class ProductSellableQuantityService {
           where: eq(wmsTables.productSellableQuantityProjections.variantId, variantId),
         });
 
-        if (previous && previous.stockBoundQuantity <= 0 && projection.stockBoundQuantity > 0) {
+        const hasGainedStock =
+          !options.keepSaleMarks && !!previous && previous.stockBoundQuantity <= 0 && projection.stockBoundQuantity > 0;
+
+        if (hasGainedStock) {
           await trx
             .update(wmsTables.salesVariantPolicies)
             .set({ restockDate: null, restockApproximate: false, updatedAt: new Date() })
@@ -410,7 +418,7 @@ export class ProductSellableQuantityService {
         // 입고로 실재고가 붙는 순간 출시예정 플래그를 걷는다 (ADR-0028). 남겨두면 두 가지가 샌다 —
         // 선판매·항상판매가 계속 눌린 채로 있고, 나중에 진짜 품절됐을 때 "곧 출시 예정"이 되살아난다.
         // void 매칭은 실재고가 없어 여기 걸리지 않으므로 관리자가 직접 체크를 풀어야 한다.
-        if (projection.availabilityOverride === 'coming_soon' && projection.stockBoundQuantity > 0) {
+        if (hasGainedStock && projection.availabilityOverride === 'coming_soon') {
           await trx
             .update(wmsTables.salesVariantPolicies)
             .set({ availabilityOverride: null, comingSoonDate: null, updatedAt: new Date() })
@@ -494,6 +502,7 @@ export class ProductSellableQuantityService {
   async recalculateAndPublishForVariants(
     variantIds: string[],
     tx?: AnyTx,
+    options: RecalculateOptions = {},
   ): Promise<Array<{ projection: ProductSellableQuantityResult | null; published: boolean }>> {
     const uniqueVariantIds = [...new Set(variantIds.filter(Boolean))].sort((a, b) => a.localeCompare(b));
 
@@ -505,7 +514,7 @@ export class ProductSellableQuantityService {
       async (trx) => {
         const results: Array<{ projection: ProductSellableQuantityResult | null; published: boolean }> = [];
         for (const variantId of uniqueVariantIds) {
-          results.push(await this.recalculateAndPublishForVariant(variantId, trx));
+          results.push(await this.recalculateAndPublishForVariant(variantId, trx, options));
         }
         return results;
       },

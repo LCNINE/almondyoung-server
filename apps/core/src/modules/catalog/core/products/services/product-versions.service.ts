@@ -400,7 +400,9 @@ export class ProductVersionsService {
           ? await this.getVersionVariants(previousActiveVersion.masterId, previousActiveVersion.id, tx)
           : []),
       ];
-      await this.productSellableQuantity.recalculateAndPublishForVariants(variantIdsToRecalculate, tx);
+      await this.productSellableQuantity.recalculateAndPublishForVariants(variantIdsToRecalculate, tx, {
+        keepSaleMarks: true,
+      });
 
       await recordProductAudit(tx, {
         masterId: version.masterId,

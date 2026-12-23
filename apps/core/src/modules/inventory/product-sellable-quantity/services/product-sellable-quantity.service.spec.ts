@@ -288,6 +288,87 @@ describe('ProductSellableQuantityService.recalculateAndPublishForVariant', () =>
     expect(outbox.enqueue.mock.calls[0][0].payload).toMatchObject({ inboundDate: null, inboundApproximate: false });
   });
 
+  describe('판매 표시를 지우는 때', () => {
+    const comingSoon: ProductSellableQuantityResult = {
+      ...projection,
+      sellableQuantity: 0,
+      stockBoundQuantity: 5,
+      isSellable: false,
+      reason: 'COMING_SOON',
+      availabilityOverride: 'coming_soon',
+      comingSoonDate: '2027-01-10',
+    };
+    const emptyBefore: PreviousProjection = {
+      masterId: null,
+      versionId: null,
+      matchingId: projection.matchingId,
+      sellableQuantity: 0,
+      stockBoundQuantity: 0,
+      isSellable: false,
+      reason: 'NOT_ACTIVE_VERSION',
+    };
+
+    function makePolicyTx(previous: PreviousProjection) {
+      const { tx, inserted } = makeTx(previous);
+      const cleared: Array<Record<string, unknown>> = [];
+      const update = jest.fn(() => ({
+        set: (values: Record<string, unknown>) => {
+          cleared.push(values);
+
+          return { where: jest.fn().mockResolvedValue(undefined) };
+        },
+      }));
+
+      return { tx: Object.assign(tx, { update }), inserted, cleared };
+    }
+
+    it('판매 시작으로 재고가 보이게 된 옵션은 출시 예정과 재입고일을 지우지 않는다', async () => {
+      const { service, getByVariantId } = makeService(makeOutbox());
+      getByVariantId.mockResolvedValue(comingSoon);
+      const { tx, inserted, cleared } = makePolicyTx(emptyBefore);
+
+      const result = await service.recalculateAndPublishForVariant(projection.variantId, tx, { keepSaleMarks: true });
+
+      expect(cleared).toEqual([]);
+      expect(result.projection).toMatchObject({ reason: 'COMING_SOON', isSellable: false });
+      expect(inserted[0]).toMatchObject({ reason: 'COMING_SOON', stockBoundQuantity: 5, comingSoonDate: '2027-01-10' });
+    });
+
+    it('판매 시작 뒤 재고가 그대로면 다음 재계산도 출시 예정을 지우지 않는다', async () => {
+      const { service, getByVariantId } = makeService(makeOutbox());
+      getByVariantId.mockResolvedValue(comingSoon);
+      const { tx, cleared } = makePolicyTx({ ...comingSoon, restockCalculatedAt: new Date() });
+
+      await service.recalculateAndPublishForVariant(projection.variantId, tx);
+
+      expect(cleared).toEqual([]);
+    });
+
+    it('입고로 재고가 없다가 생기면 출시 예정과 재입고일을 지운다', async () => {
+      const { service, getByVariantId } = makeService(makeOutbox());
+      getByVariantId.mockResolvedValueOnce(comingSoon).mockResolvedValueOnce(projection);
+      const { tx, cleared } = makePolicyTx({ ...comingSoon, stockBoundQuantity: 0 });
+
+      const result = await service.recalculateAndPublishForVariant(projection.variantId, tx);
+
+      expect(cleared).toEqual([
+        expect.objectContaining({ restockDate: null, restockApproximate: false }),
+        expect.objectContaining({ availabilityOverride: null, comingSoonDate: null }),
+      ]);
+      expect(result.projection).toMatchObject({ reason: 'SELLABLE' });
+    });
+
+    it('여러 옵션 재계산에도 판매 표시를 두라는 값을 넘긴다', async () => {
+      const { service, getByVariantId } = makeService(makeOutbox());
+      getByVariantId.mockResolvedValue(comingSoon);
+      const { tx, cleared } = makePolicyTx(emptyBefore);
+
+      await service.recalculateAndPublishForVariants([projection.variantId], tx, { keepSaleMarks: true });
+
+      expect(cleared).toEqual([]);
+    });
+  });
+
   it('여러 variant 재계산은 advisory lock 순서를 안정화하기 위해 정렬하고 중복 제거한다', async () => {
     const outbox = makeOutbox();
     const { service, getByVariantId } = makeService(outbox);

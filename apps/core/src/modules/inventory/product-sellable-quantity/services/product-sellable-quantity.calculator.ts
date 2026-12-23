@@ -175,10 +175,14 @@ export function calculateProductSellableQuantity(
   const components = componentResults(input.components);
   const stockBoundQuantity = Math.min(...components.map((component) => component.componentSellableQuantity));
 
+  if (comingSoon) {
+    return { ...zero('COMING_SOON', components), stockBoundQuantity };
+  }
+
   // 항상 판매는 재고량과 무관하다 — 재고가 남아 있다고 stock-gated(SELLABLE) 로 내보내면
   // Medusa 가 manage_inventory=true 로 잡고 예약분을 차감해, "재고는 있는데 전량 예약" 구간에서
   // 품절로 노출된다. 재고 유무보다 먼저 판정해야 플래그가 의도대로 동작한다.
-  if (input.matching.alwaysSellableZeroStock && !comingSoon) {
+  if (input.matching.alwaysSellableZeroStock) {
     return {
       ...base,
       sellableQuantity: unboundedQuantity,
@@ -200,7 +204,7 @@ export function calculateProductSellableQuantity(
     };
   }
 
-  if (input.matching.preStockSellable && !comingSoon) {
+  if (input.matching.preStockSellable) {
     return {
       ...base,
       sellableQuantity: unboundedQuantity,
@@ -218,7 +222,7 @@ export function calculateProductSellableQuantity(
     isSellable: false,
     // 같은 0이어도 사유를 갈라둔다 — 스토어프론트 문구("곧 출시 예정" vs "품절")와
     // 로그 판독이 이 reason 에 걸린다.
-    reason: comingSoon ? 'COMING_SOON' : 'INSUFFICIENT_COMPONENT_STOCK',
+    reason: 'INSUFFICIENT_COMPONENT_STOCK',
     components,
   };
 }

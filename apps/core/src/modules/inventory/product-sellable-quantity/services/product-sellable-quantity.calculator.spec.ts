@@ -372,12 +372,33 @@ describe('calculateProductSellableQuantity', () => {
       expect(result.comingSoonDate).toBe('2026-08-10');
     });
 
-    it('재고가 붙으면 플래그가 남아 있어도 그대로 판매된다', () => {
+    it('재고가 있어도 출시 예정 표시가 남아 있으면 팔지 않고 실재고만 알려 준다', () => {
       const result = calculateProductSellableQuantity(makeInput({ availabilityOverride: 'coming_soon' }), { now });
 
-      expect(result.sellableQuantity).toBe(10);
-      expect(result.isSellable).toBe(true);
-      expect(result.reason).toBe('SELLABLE');
+      expect(result.sellableQuantity).toBe(0);
+      expect(result.isSellable).toBe(false);
+      expect(result.reason).toBe('COMING_SOON');
+      expect(result.stockBoundQuantity).toBe(10);
+    });
+
+    it('재고가 있는 출시 예정은 항상 판매로도 열리지 않는다', () => {
+      const result = calculateProductSellableQuantity(
+        makeInput({
+          availabilityOverride: 'coming_soon',
+          matching: {
+            id: 'matching-1',
+            status: 'matched',
+            strategy: 'variant',
+            preStockSellable: true,
+            alwaysSellableZeroStock: true,
+          },
+        }),
+        { now },
+      );
+
+      expect(result.isSellable).toBe(false);
+      expect(result.reason).toBe('COMING_SOON');
+      expect(result.stockBoundQuantity).toBe(10);
     });
 
     it('선판매를 이긴다 — 재고 0 이면 팔리지 않는다', () => {
