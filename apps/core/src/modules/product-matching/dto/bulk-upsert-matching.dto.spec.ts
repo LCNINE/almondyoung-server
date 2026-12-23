@@ -66,4 +66,48 @@ describe('BulkUpsertMatchingDto', () => {
       validate({ items: [item({ variantId }), item({ variantId: variantId.toUpperCase() })] }),
     ).rejects.toBeInstanceOf(BadRequestException);
   });
+
+  describe('newStocks', () => {
+    const stock = (overrides: Record<string, unknown> = {}) => ({
+      variantId: randomUUID(),
+      newSku: { name: '새 재고', holderId: randomUUID() },
+      ...overrides,
+    });
+
+    it('accepts stock-only entries without items and keeps them', async () => {
+      const first = stock();
+
+      await expect(validate({ items: [], newStocks: [first] })).resolves.toMatchObject({ newStocks: [first] });
+      await expect(validate({ items: [item()], newStocks: [stock()] })).resolves.toBeDefined();
+    });
+
+    it('accepts 500 entries across both lists', async () => {
+      const body = {
+        items: Array.from({ length: 200 }, () => item()),
+        newStocks: Array.from({ length: 300 }, () => stock()),
+      };
+
+      await expect(validate(body)).resolves.toBeDefined();
+    });
+
+    it.each([
+      ['501 entries across both lists', { items: [item()], newStocks: Array.from({ length: 500 }, () => stock()) }],
+      ['both lists empty', { items: [], newStocks: [] }],
+      ['missing items', { newStocks: [stock()] }],
+      ['a non UUID variantId', { items: [], newStocks: [stock({ variantId: 'x' })] }],
+      ['a missing newSku', { items: [], newStocks: [stock({ newSku: undefined })] }],
+      ['an invalid newSku', { items: [], newStocks: [stock({ newSku: { name: '' } })] }],
+      ['a null entry', { items: [], newStocks: [null] }],
+    ])('rejects %s', async (_name, body) => {
+      await expect(validate(body)).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('rejects a duplicate variantId regardless of letter case', async () => {
+      const variantId = randomUUID();
+
+      await expect(
+        validate({ items: [], newStocks: [stock({ variantId }), stock({ variantId: variantId.toUpperCase() })] }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+  });
 });

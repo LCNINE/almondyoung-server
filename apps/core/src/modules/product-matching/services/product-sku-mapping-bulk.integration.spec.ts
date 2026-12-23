@@ -541,4 +541,129 @@ describeIfDb('ProductSkuMappingService.upsertMany (DB integration)', () => {
       ).toMatchObject([{ status: 'pending', preStockSellable: false, alwaysSellableZeroStock: true }]);
     });
   });
+
+  async function flagRows(tx: Tx, variantIds: string[]) {
+    const [matching] = await tx
+      .select({
+        preStockSellable: wmsTables.productMatchings.preStockSellable,
+        alwaysSellableZeroStock: wmsTables.productMatchings.alwaysSellableZeroStock,
+      })
+      .from(wmsTables.productMatchings)
+      .where(inArray(wmsTables.productMatchings.variantId, variantIds));
+    const [policy] = await tx
+      .select({
+        preStockSellable: wmsTables.salesVariantPolicies.preStockSellable,
+        alwaysSellableZeroStock: wmsTables.salesVariantPolicies.alwaysSellableZeroStock,
+      })
+      .from(wmsTables.salesVariantPolicies)
+      .where(inArray(wmsTables.salesVariantPolicies.variantId, variantIds));
+
+    return { matching, policy };
+  }
+
+  it('연결을 지우며 판매 값을 함께 보내면 응답과 매칭, 판매 정책 행이 모두 그 값이다', async () => {
+    await inRollback(async (tx) => {
+      const { variantIds, items } = await seed(tx, 1);
+      const cleared = { preStockSellable: false, alwaysSellableZeroStock: false };
+
+      await service.upsertMany({ items: [{ ...items[0], policy: { preStockSellable: true } }] });
+      const response = await service.upsertMany({
+        items: [{ ...items[0], links: [], policy: { preStockSellable: false } }],
+      });
+
+      expect(response.data).toMatchObject([{ stockPolicy: cleared, hasPolicy: true }]);
+      expect(await flagRows(tx, variantIds)).toEqual({ matching: cleared, policy: cleared });
+    });
+  });
+
+  it('재고 구성만 다시 저장하면 재고만큼만 팔기로 둔 값이 그대로다', async () => {
+    await inRollback(async (tx) => {
+      const seeded = await seed(tx, 1);
+      const [existing] = await seedSkus(tx, seeded, 1);
+      const stockBound = { preStockSellable: false, alwaysSellableZeroStock: false };
+
+      await service.upsertMany({ items: [{ ...seeded.items[0], policy: stockBound }] });
+      await service.upsert(seeded.variantIds[0], {
+        links: [{ skuId: existing.id, quantity: 2 }],
+        policy: { preStockSellable: true, alwaysSellableZeroStock: false },
+      });
+
+      expect(await linkRows(tx, seeded.variantIds)).toMatchObject([{ skuId: existing.id, quantity: 2 }]);
+      expect(await flagRows(tx, seeded.variantIds)).toEqual({ matching: stockBound, policy: stockBound });
+    });
+  });
+
+  it('새 옵션은 연결하고 판매 중 옵션은 재고만 만든다. 한 요청, 한 트랜잭션이다', async () => {
+    await inRollback(async (tx) => {
+      const draft = await seed(tx, 2, 'draft');
+      const live = await seed(tx, 2);
+      const newStocks = live.items.map(({ variantId, links: [link] }) => ({
+        variantId,
+        newSku: { name: `${link.newSku?.name}`, holderId: live.holder.id, deliveryProfileId: live.profile.id },
+      }));
+      const response = await service.upsertMany({ items: draft.items, newStocks });
+
+      expect(response.data.map((row) => row.variantId)).toEqual(draft.variantIds);
+      expect(response.createdStocks?.map((stock) => stock.variantId)).toEqual(live.variantIds);
+      expect(response.createdStocks?.map((stock) => stock.skuName)).toEqual(newStocks.map(({ newSku }) => newSku.name));
+      expect((await written(tx, draft.tag, draft.variantIds)).links).toHaveLength(2);
+      expect(await written(tx, live.tag, live.variantIds)).toMatchObject({
+        skus: [{}, {}],
+        links: [],
+        matchings: [],
+      });
+    });
+  });
+
+  it('판매 중 옵션의 마지막 재고 이름이 이미 있으면 새 옵션의 재고와 연결까지 모두 되돌린다', async () => {
+    await inRollback(async (tx) => {
+      const draft = await seed(tx, 2, 'draft');
+      const live = await seed(tx, 2);
+      const [existing] = await seedSkus(tx, live, 1);
+      const newStocks = live.variantIds.map((variantId, index) => ({
+        variantId,
+        newSku: {
+          name: index === 1 ? existing.name : `${live.tag}-${index}`,
+          holderId: live.holder.id,
+          deliveryProfileId: live.profile.id,
+        },
+      }));
+
+      await expect(service.upsertMany({ items: draft.items, newStocks })).rejects.toBeInstanceOf(SkuNameTakenError);
+
+      expect(await written(tx, draft.tag, draft.variantIds)).toEqual({ skus: [], links: [], matchings: [] });
+      expect((await written(tx, live.tag, live.variantIds)).skus).toEqual([{ code: existing.code }]);
+    });
+  });
+
+  it('같은 요청을 다시 보내면 두 번째 재고를 만들지 않고 이미 있는 재고를 알려 준다', async () => {
+    await inRollback(async (tx) => {
+      const live = await seed(tx, 1);
+      const newStocks = [
+        {
+          variantId: live.variantIds[0],
+          newSku: { name: `${live.tag}-0`, holderId: live.holder.id, deliveryProfileId: live.profile.id },
+        },
+      ];
+      const first = await service.upsertMany({ items: [], newStocks });
+      const again = service.upsertMany({ items: [], newStocks });
+
+      await expect(again).rejects.toBeInstanceOf(SkuNameTakenError);
+      await expect(again).rejects.toMatchObject({
+        duplicates: [{ name: `${live.tag}-0`, skuIds: [first.createdStocks?.[0].skuId] }],
+      });
+      expect((await written(tx, live.tag, live.variantIds)).skus).toHaveLength(1);
+    });
+  });
+
+  it('다른 상품의 옵션을 적은 저장은 거절하고 아무것도 쓰지 않는다', async () => {
+    await inRollback(async (tx) => {
+      const own = await seed(tx, 1, 'draft');
+      const other = await seed(tx, 1, 'draft');
+      const attempt = service.upsertMany({ items: [{ ...own.items[0], masterId: other.master.id }] });
+
+      await expect(attempt).rejects.toThrow('상품에 없는 옵션입니다');
+      expect(await written(tx, own.tag, own.variantIds)).toEqual({ skus: [], links: [], matchings: [] });
+    });
+  });
 });

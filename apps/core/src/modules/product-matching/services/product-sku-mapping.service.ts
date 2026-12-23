@@ -6,7 +6,7 @@ import { MergedSchema } from '../../../platform/database/merged-schema';
 import { wmsTables, DbTx } from '../../inventory/schema/inventory.schema';
 import { eq, inArray, isNull, sql, and, desc } from 'drizzle-orm';
 import { UpsertMatchingDto } from '../dto/upsert-matching.dto';
-import { BulkUpsertMatchingDto, BulkUpsertMatchingItemDto } from '../dto/bulk-upsert-matching.dto';
+import { BulkUpsertMatchingDto, BulkUpsertMatchingItemDto, NewStockItemDto } from '../dto/bulk-upsert-matching.dto';
 import { CreateSkuDto } from '../../inventory/sku-catalog/dto/create-sku.dto';
 import { ProductSellableQuantityService } from '../../inventory/product-sellable-quantity/services/product-sellable-quantity.service';
 import { ProductSellableQuantityResult } from '../../inventory/product-sellable-quantity/services/product-sellable-quantity.calculator';
@@ -16,10 +16,12 @@ import { HeldStockChangeDto, HeldStockLinkDto } from '../dto/held-stock-change.d
 import { assertHeldStockChange, hasHeldStockChanged, StoredStock } from './held-stock-check';
 import { MatchingLinkResolver } from './matching-link-resolver';
 import { toSalePolicyPatch } from './sale-policy-patch';
+import { isStockOnlyUpsert, keepSaleFlags } from './stock-only-save';
 import { productMasterVariants, productMasterVersions, productVariants } from '../../catalog/schema/catalog.schema';
 import { DbTransaction } from '../../catalog/catalog.types';
 import { ProductModel3dProjection } from '../../catalog/core/products/services/product-model3d-projection';
 import {
+  CreatedStockDto,
   UpdateVariantStockPolicyDto,
   VariantMatchingBatchItemDto,
   VariantMatchingBatchResponseDto,
@@ -144,6 +146,7 @@ export class ProductSkuMappingService {
               variantId,
               exists: false,
               matching: null,
+              hasPolicy: false,
               stockPolicy: {
                 preStockSellable: true,
                 alwaysSellableZeroStock: false,
@@ -243,6 +246,7 @@ export class ProductSkuMappingService {
               variantId,
               exists: false,
               matching: null,
+              hasPolicy: policy !== undefined,
               stockPolicy,
               projection: null,
             };
@@ -265,6 +269,7 @@ export class ProductSkuMappingService {
                   })),
                 }
               : null,
+            hasPolicy: policy !== undefined,
             stockPolicy,
             projection: this.toProjectionView(projectionByVariantId.get(variantId)),
           };
@@ -331,7 +336,8 @@ export class ProductSkuMappingService {
 
   private async lockForMatching(trx: DbTx, links: UpsertMatchingDto['links'], variantIds: string[]) {
     const catalogTx = await this.lockLinkedSkus(trx, links);
-    const modelTargets = await this.modelProjection.lockVariantTargets(catalogTx, variantIds);
+    const modelTargets =
+      variantIds.length > 0 ? await this.modelProjection.lockVariantTargets(catalogTx, variantIds) : [];
 
     await lockProductVariants(trx, variantIds);
 
@@ -339,9 +345,10 @@ export class ProductSkuMappingService {
   }
 
   async upsertMany(dto: BulkUpsertMatchingDto, tx?: AnyTx): Promise<VariantMatchingBatchResponseDto> {
-    return this.dbService.run(
+    const saved = await this.dbService.run(
       async (trx) => {
         const items = dto.items.map((item) => this.canonicaliseIds(item));
+        const newStocks = (dto.newStocks ?? []).map((entry) => this.canonicaliseNewStock(entry));
 
         items.forEach((item) => this.assertSavable(item.variantId, item));
 
@@ -349,7 +356,8 @@ export class ProductSkuMappingService {
         const links = items.flatMap((item) => item.links);
         const { catalogTx, modelTargets } = await this.lockForMatching(trx, links, variantIds);
 
-        await this.assertVariantsExist(trx, variantIds);
+        await this.assertVariantsExist(trx, [...variantIds, ...newStocks.map((entry) => entry.variantId)]);
+        await this.assertVariantsOfMaster(trx, items);
         await this.assertNotLive(
           trx,
           items.filter((item) => item.expectNotLive).map((item) => item.variantId),
@@ -359,12 +367,9 @@ export class ProductSkuMappingService {
           items.filter((item) => item.expectUnlinked).map((item) => item.variantId),
         );
 
-        await this.linkResolver.reserveNewSkuNames(links, trx);
-
         const previousModels = await this.modelProjection.capture(catalogTx, modelTargets);
         const wakingVariantIds: string[] = [];
-
-        for (const item of items) {
+        const save = async (item: BulkUpsertMatchingItemDto) => {
           const { wakesBacklog } = await this.saveMatching(trx, item.variantId, item, {
             namesReserved: true,
             keepUnlinked: item.keepUnlinked,
@@ -373,6 +378,23 @@ export class ProductSkuMappingService {
           if (wakesBacklog) {
             wakingVariantIds.push(item.variantId);
           }
+        };
+        const createsStock = (item: BulkUpsertMatchingItemDto) => item.links.some((link) => link.newSku);
+
+        for (const item of items.filter((item) => !createsStock(item))) {
+          await save(item);
+        }
+
+        await this.linkResolver.reserveNewSkuNames([...links, ...newStocks.map(({ newSku }) => ({ newSku }))], trx);
+
+        for (const item of items.filter(createsStock)) {
+          await save(item);
+        }
+
+        const createdStocks: CreatedStockDto[] = [];
+
+        for (const { variantId, newSku } of newStocks) {
+          createdStocks.push({ variantId, ...(await this.linkResolver.createStock(newSku, trx)) });
         }
 
         await this.productSellableQuantity.recalculateAndPublishForVariants(variantIds, trx);
@@ -383,10 +405,13 @@ export class ProductSkuMappingService {
 
         await this.modelProjection.refresh(catalogTx, modelTargets, previousModels);
 
-        return this.getVariantMatchingBatch(variantIds, trx);
+        return { variantIds, createdStocks };
       },
       tx as MergedTx | undefined,
     );
+    const { data } = await this.getVariantMatchingBatch(saved.variantIds, tx);
+
+    return dto.newStocks === undefined ? { data } : { data, createdStocks: saved.createdStocks };
   }
 
   async lockHeldStockSkus(changes: HeldStockChangeDto[], tx?: AnyTx): Promise<void> {
@@ -522,6 +547,10 @@ export class ProductSkuMappingService {
     };
   }
 
+  private canonicaliseNewStock(entry: NewStockItemDto): NewStockItemDto {
+    return { variantId: entry.variantId.toLowerCase(), newSku: this.canonicaliseSkuIds(entry.newSku) };
+  }
+
   private canonicaliseSkuIds(newSku: CreateSkuDto): CreateSkuDto {
     const lower = (id: string | undefined) => id && id.toLowerCase();
 
@@ -540,6 +569,10 @@ export class ProductSkuMappingService {
   }
 
   private async assertVariantsExist(trx: DbTx, variantIds: string[]): Promise<void> {
+    if (variantIds.length === 0) {
+      return;
+    }
+
     const variants = await trx
       .select({ id: productVariants.id })
       .from(productVariants)
@@ -549,6 +582,30 @@ export class ProductSkuMappingService {
 
     if (missing.length > 0) {
       throw new NotFoundError(`Variant not found: ${missing.join(', ')}`);
+    }
+  }
+
+  private async assertVariantsOfMaster(trx: DbTx, items: BulkUpsertMatchingItemDto[]): Promise<void> {
+    const claimed = items.flatMap(({ variantId, masterId }) => (masterId ? [{ variantId, masterId }] : []));
+
+    if (claimed.length === 0) {
+      return;
+    }
+
+    const rows = await trx
+      .selectDistinct({ variantId: productMasterVariants.variantId, masterId: productMasterVariants.masterId })
+      .from(productMasterVariants)
+      .where(
+        inArray(
+          productMasterVariants.variantId,
+          claimed.map(({ variantId }) => variantId),
+        ),
+      );
+    const owned = new Set(rows.map((row) => `${row.variantId}:${row.masterId}`));
+    const foreign = claimed.filter(({ variantId, masterId }) => !owned.has(`${variantId}:${masterId}`));
+
+    if (foreign.length > 0) {
+      throw new BadRequestError(`상품에 없는 옵션입니다: ${foreign.map(({ variantId }) => variantId).join(', ')}`);
     }
   }
 
@@ -596,13 +653,17 @@ export class ProductSkuMappingService {
   }
 
   async upsert(variantId: string, dto: UpsertMatchingDto, tx?: AnyTx) {
-    return this.dbService.run(
+    await this.dbService.run(
       async (trx) => {
         this.assertSavable(variantId, dto);
 
         const { catalogTx, modelTargets } = await this.lockForMatching(trx, dto.links ?? [], [variantId]);
         const previousModels = await this.modelProjection.capture(catalogTx, modelTargets);
-        const { wakesBacklog } = await this.saveMatching(trx, variantId, dto);
+        const { wakesBacklog } = await this.saveMatching(
+          trx,
+          variantId,
+          isStockOnlyUpsert(dto) ? { ...dto, policy: {} } : dto,
+        );
 
         await this.productSellableQuantity.recalculateAndPublishForVariant(variantId, trx);
 
@@ -611,11 +672,11 @@ export class ProductSkuMappingService {
         }
 
         await this.modelProjection.refresh(catalogTx, modelTargets, previousModels);
-
-        return this.getByVariant(variantId, trx);
       },
       tx as MergedTx | undefined,
     );
+
+    return this.getByVariant(variantId, tx);
   }
 
   private assertSavable(variantId: string, dto: UpsertMatchingDto): void {
@@ -703,27 +764,30 @@ export class ProductSkuMappingService {
         .delete(wmsTables.productVariantSkuLinks)
         .where(eq(wmsTables.productVariantSkuLinks.productMatchingId, existing.id));
 
+      const flags = keepSaleFlags(dto.policy, existing);
+
       await trx
         .update(wmsTables.productMatchings)
-        .set({ status: 'pending', strategy: null, isResolved: false, updatedAt: now })
+        .set({ status: 'pending', strategy: null, isResolved: false, ...flags, updatedAt: now })
         .where(eq(wmsTables.productMatchings.id, existing.id));
 
       if (dto.policy !== undefined) {
-        await this.upsertSalesVariantPolicy(
-          trx,
-          variantId,
-          dto.policy,
-          {
-            preStockSellable: existing.preStockSellable,
-            alwaysSellableZeroStock: existing.alwaysSellableZeroStock,
-          },
-          now,
-        );
+        await this.upsertSalesVariantPolicy(trx, variantId, { ...dto.policy, ...flags }, flags, now);
       }
 
       return { wakesBacklog: false };
     }
 
+    const [storedPolicy] = existing
+      ? []
+      : await trx
+          .select({
+            preStockSellable: wmsTables.salesVariantPolicies.preStockSellable,
+            alwaysSellableZeroStock: wmsTables.salesVariantPolicies.alwaysSellableZeroStock,
+          })
+          .from(wmsTables.salesVariantPolicies)
+          .where(eq(wmsTables.salesVariantPolicies.variantId, variantId))
+          .limit(1);
     const base = {
       variantId: variantId,
       masterId: dto.masterId ?? existing?.masterId ?? null,
@@ -731,8 +795,7 @@ export class ProductSkuMappingService {
       priority: 'normal' as const,
       strategy: 'variant' as const,
       isResolved: true,
-      preStockSellable: dto.policy?.preStockSellable ?? true,
-      alwaysSellableZeroStock: dto.policy?.alwaysSellableZeroStock ?? false,
+      ...keepSaleFlags(dto.policy, existing, storedPolicy),
     };
 
     let matchingId: string;

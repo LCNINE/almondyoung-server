@@ -210,15 +210,11 @@ describe('판매 정책 저장에서 빠진 칸', () => {
 
   it.each([
     ['판매 플래그를 하나만 보내면', { preStockSellable: true }, { preStockSellable: true }],
-    ['정책을 비워 보내면', {}, { preStockSellable: true }],
-  ])('재고 연결 저장: %s 빠진 플래그는 기본값, 나머지 칸은 그대로 둔다', async (_name, policy, flags) => {
+    ['정책을 비워 보내면', {}, {}],
+  ])('재고 연결 저장: %s 빠진 플래그와 나머지 칸은 저장된 값 그대로 둔다', async (_name, policy, flags) => {
     const body = { links: [{ skuId: SKU_ID, quantity: 1 }], policy };
 
-    expect(await saveMatching(COMING_SOON, body)).toMatchObject({
-      ...COMING_SOON,
-      ...flags,
-      alwaysSellableZeroStock: false,
-    });
+    expect(await saveMatching(COMING_SOON, body)).toMatchObject({ ...COMING_SOON, ...flags });
   });
 
   it('재고 연결 저장도 null 로 보낸 칸은 지운다', async () => {

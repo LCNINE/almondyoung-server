@@ -17,6 +17,7 @@ import { productMasterVersions, productVariants } from '../../catalog/schema/cat
 import { BadRequestError } from '@app/shared';
 import { MatchingLinkResolver } from './matching-link-resolver';
 import { hasSalePolicyInput, toSalePolicyPatch } from './sale-policy-patch';
+import { isFixedSaleFlagPair, keepSaleFlags, withoutSaleFlags } from './stock-only-save';
 import { lineResolvedSql, printLineSql } from '../line-composition/line-resolved.sql';
 import { selectCompositionItemViews } from '../line-composition/line-composition-views';
 import { channelOrderNoLike } from '../../sales-order/manual-order-input/channel-order-no-like';
@@ -1170,10 +1171,17 @@ export class ProductMatchingService {
 
         await matchingStrategy.create(context, mappings, trx);
 
-        const finalStockPolicy = {
-          preStockSellable: stockPolicy?.preStockSellable ?? true,
-          alwaysSellableZeroStock: stockPolicy?.alwaysSellableZeroStock ?? false,
-        };
+        const [stored] = await trx
+          .select({
+            preStockSellable: wmsTables.productMatchings.preStockSellable,
+            alwaysSellableZeroStock: wmsTables.productMatchings.alwaysSellableZeroStock,
+          })
+          .from(wmsTables.productMatchings)
+          .where(eq(wmsTables.productMatchings.id, matchingId))
+          .limit(1);
+        const chosenPolicy =
+          stockPolicy && isFixedSaleFlagPair(stockPolicy) ? withoutSaleFlags(stockPolicy) : stockPolicy;
+        const finalStockPolicy = keepSaleFlags(chosenPolicy, stored);
 
         const [updatedMatching] = await trx
           .update(wmsTables.productMatchings)
@@ -1191,7 +1199,7 @@ export class ProductMatchingService {
           `Product matching ${matchingId} resolved as 'matched' with ${strategy} strategy. ` +
             `SKUs: ${mappings.length}, Stock Policy: ${JSON.stringify(finalStockPolicy)}`,
         );
-        await this.upsertSalesVariantPolicy(trx, productMatching.variantId, stockPolicy, finalStockPolicy);
+        await this.upsertSalesVariantPolicy(trx, productMatching.variantId, chosenPolicy, finalStockPolicy);
         await this.productSellableQuantity.recalculateAndPublishForVariant(productMatching.variantId, trx);
         await this.fulfillmentBacklog.wakeBacklogsWaitingForVariant(productMatching.variantId, trx);
         await this.modelProjection.refresh(modelState.tx, modelState.targets, modelState.before);

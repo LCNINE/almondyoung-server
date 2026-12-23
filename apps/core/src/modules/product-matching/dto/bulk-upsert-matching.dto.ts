@@ -1,18 +1,23 @@
 import { ApiProperty, OmitType } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
-  ArrayMaxSize,
-  ArrayMinSize,
   ArrayUnique,
   IsArray,
   IsBoolean,
   IsObject,
   IsOptional,
   IsUUID,
+  Validate,
   ValidateNested,
+  ValidationArguments,
+  ValidatorConstraint,
+  ValidatorConstraintInterface,
 } from 'class-validator';
+import { CreateSkuDto } from '../../inventory/sku-catalog/dto/create-sku.dto';
 import { MatchingLinkInputDto } from './matching-link-input.dto';
 import { UpsertMatchingDto } from './upsert-matching.dto';
+
+const BULK_MATCHING_LIMIT = 500;
 
 export class BulkUpsertMatchingItemDto extends OmitType(UpsertMatchingDto, ['links'] as const) {
   @ApiProperty({
@@ -47,14 +52,61 @@ export class BulkUpsertMatchingItemDto extends OmitType(UpsertMatchingDto, ['lin
   keepUnlinked?: boolean;
 }
 
+export class NewStockItemDto {
+  @ApiProperty({ description: '만든 재고를 돌려받을 때 짝지을 variant ID. 연결하지 않는다' })
+  @IsUUID()
+  variantId: string;
+
+  @ApiProperty({ description: '새로 만들 재고. inventory.master.write 권한이 필요하다', type: CreateSkuDto })
+  @IsObject()
+  @ValidateNested()
+  @Type(() => CreateSkuDto)
+  newSku: CreateSkuDto;
+}
+
+function countOf(holder: object, key: 'items' | 'newStocks'): number {
+  const value: unknown = Reflect.get(holder, key);
+
+  return Array.isArray(value) ? value.length : 0;
+}
+
+@ValidatorConstraint({ name: 'bulkMatchingSize', async: false })
+export class BulkMatchingSizeConstraint implements ValidatorConstraintInterface {
+  validate(_value: unknown, args: ValidationArguments): boolean {
+    const total = countOf(args.object, 'items') + countOf(args.object, 'newStocks');
+
+    return total >= 1 && total <= BULK_MATCHING_LIMIT;
+  }
+
+  defaultMessage(): string {
+    return `items 와 newStocks 는 합쳐서 1개 이상 ${BULK_MATCHING_LIMIT}개 이하여야 합니다.`;
+  }
+}
+
 export class BulkUpsertMatchingDto {
-  @ApiProperty({ type: [BulkUpsertMatchingItemDto], minItems: 1, maxItems: 500 })
+  @ApiProperty({
+    type: [BulkUpsertMatchingItemDto],
+    description: 'newStocks 와 합쳐 1개 이상 500개 이하',
+    maxItems: BULK_MATCHING_LIMIT,
+  })
   @IsArray()
-  @ArrayMinSize(1)
-  @ArrayMaxSize(500)
+  @Validate(BulkMatchingSizeConstraint)
   @ArrayUnique((item: BulkUpsertMatchingItemDto | null) => String(item?.variantId).toLowerCase())
   @IsObject({ each: true })
   @ValidateNested({ each: true })
   @Type(() => BulkUpsertMatchingItemDto)
   items: BulkUpsertMatchingItemDto[];
+
+  @ApiProperty({
+    type: [NewStockItemDto],
+    description: '연결하지 않고 재고만 만든다. items 와 한 트랜잭션이고 만든 재고는 응답의 createdStocks 로 돌려준다',
+    required: false,
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique((entry: NewStockItemDto | null) => String(entry?.variantId).toLowerCase())
+  @IsObject({ each: true })
+  @ValidateNested({ each: true })
+  @Type(() => NewStockItemDto)
+  newStocks?: NewStockItemDto[];
 }

@@ -42,6 +42,10 @@ const STORED: StoredPolicy = {
 const SOLD_OUT: StoredPolicy = { ...STORED, availabilityOverride: 'manual_out_of_stock' };
 const COMING_SOON: StoredPolicy = { ...STORED, availabilityOverride: 'coming_soon', comingSoonDate: '2099-03-03' };
 const FLAGS = { preStockSellable: true, alwaysSellableZeroStock: false };
+const STORED_FLAGS = {
+  preStockSellable: STORED.preStockSellable,
+  alwaysSellableZeroStock: STORED.alwaysSellableZeroStock,
+};
 
 async function createStore(initial: StoredPolicy | null, status: 'pending' | 'ignored') {
   let policy: Record<string, unknown> | null = initial && { ...initial };
@@ -164,11 +168,11 @@ async function savePolicy(stored: StoredPolicy | null, body: Record<string, unkn
 }
 
 describe.each([
-  ['재고 연결', linkSku],
-  ['재고 안 쓰는 상품', resolveAsVoid],
-  ['옛 제외 매칭 정리', resolveLegacy],
-  ['판매 정책', savePolicy],
-])('%s 저장에서 빠진 칸', (_name, save) => {
+  ['재고 연결', linkSku, STORED_FLAGS],
+  ['재고 안 쓰는 상품', resolveAsVoid, FLAGS],
+  ['옛 제외 매칭 정리', resolveLegacy, FLAGS],
+  ['판매 정책', savePolicy, FLAGS],
+])('%s 저장에서 빠진 칸', (_name, save, kept) => {
   it.each([
     ['품절로 표시', SOLD_OUT],
     ['출시 예정', COMING_SOON],
@@ -182,7 +186,7 @@ describe.each([
       restockApproximate: stored.restockApproximate,
       discontinuing: stored.discontinuing,
     });
-    expect(matching).toMatchObject(FLAGS);
+    expect(matching).toMatchObject(kept);
   });
 
   it('null 로 보낸 칸은 지운다', async () => {
@@ -219,18 +223,47 @@ describe.each([
   });
 });
 
-it.each([
-  ['재고 연결', linkSku],
-  ['재고 안 쓰는 상품', resolveAsVoid],
-])('%s 저장에 판매 정책이 없으면 매칭만 기본값으로 돌리고 저장된 정책은 건드리지 않는다', async (_name, save) => {
-  const { policy, matching } = await save(COMING_SOON);
+it('재고 안 쓰는 상품 저장에 판매 정책이 없으면 매칭만 기본값으로 돌리고 저장된 정책은 건드리지 않는다', async () => {
+  const { policy, matching } = await resolveAsVoid(COMING_SOON);
 
   expect(policy).toEqual(COMING_SOON);
   expect(matching).toMatchObject(FLAGS);
 });
 
+describe('재고 연결만 저장하면 지금 판매 값을 그대로 둔다', () => {
+  it.each([
+    ['판매 정책을 보내지 않으면', undefined],
+    ['주문 화면이 늘 보내던 고정 값만 보내면', FLAGS],
+  ])('%s 매칭과 판매 정책이 모두 그대로다', async (_name, stockPolicy) => {
+    const { policy, matching } = await linkSku(COMING_SOON, stockPolicy);
+
+    expect(policy).toEqual(COMING_SOON);
+    expect(matching).toMatchObject({ status: 'matched', strategy: 'variant', ...STORED_FLAGS });
+  });
+
+  it('판매 정책 행이 없으면 만들지 않고 매칭 값만 그대로 둔다', async () => {
+    const { policy, matching } = await linkSku(null, FLAGS);
+
+    expect(policy).toBeNull();
+    expect(matching).toMatchObject({ preStockSellable: false, alwaysSellableZeroStock: true });
+  });
+
+  it('다른 판매 값을 함께 보내면 사람이 고른 것으로 보고 받은 값을 쓴다', async () => {
+    const { policy, matching } = await linkSku(COMING_SOON, { ...FLAGS, discontinuing: false });
+
+    expect(policy).toMatchObject({ ...COMING_SOON, ...FLAGS, discontinuing: false });
+    expect(matching).toMatchObject(FLAGS);
+  });
+
+  it('재고만큼만 팔기로 고른 값은 그대로 받는다', async () => {
+    const flags = { preStockSellable: false, alwaysSellableZeroStock: false };
+    const { matching } = await linkSku(COMING_SOON, flags);
+
+    expect(matching).toMatchObject(flags);
+  });
+});
+
 describe.each([
-  ['재고 연결', linkSku],
   ['재고 안 쓰는 상품', resolveAsVoid],
   ['옛 제외 매칭 정리', resolveLegacy],
   ['판매 정책', savePolicy],
@@ -283,10 +316,11 @@ describe('이름으로 맞추기', () => {
     expect(store.readPolicy()).toBeNull();
   });
 
-  it('판매 정책이 있으면 플래그만 맞춘다', async () => {
+  it('판매 정책이 있어도 판매 값은 그대로 둔다', async () => {
     const store = await createStore(COMING_SOON, 'pending');
 
     expect(await store.nameMatch.apply()).toMatchObject({ resolved: 1, failed: [] });
-    expect(store.readPolicy()).toEqual({ ...COMING_SOON, ...FLAGS, updatedAt: expect.any(Date) });
+    expect(store.readPolicy()).toEqual(COMING_SOON);
+    expect(store.readMatching()).toMatchObject({ status: 'matched', ...STORED_FLAGS });
   });
 });

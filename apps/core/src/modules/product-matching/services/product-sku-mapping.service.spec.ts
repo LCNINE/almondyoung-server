@@ -1077,6 +1077,9 @@ describe('ProductSkuMappingService.upsertMany', () => {
         productVariantSkuLinks: { findMany: jest.fn(async () => []) },
         salesVariantPolicies: { findFirst: jest.fn(async () => policy) },
       },
+      selectDistinct: jest.fn(() => ({
+        from: () => ({ where: async () => [{ variantId, masterId: 'm-1' }] }),
+      })),
       select: jest.fn(() => {
         let selected: unknown;
         const query = {

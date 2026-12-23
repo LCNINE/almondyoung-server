@@ -24,11 +24,15 @@ export function bodyRequestsNewSku(body: unknown): boolean {
     return true;
   }
 
-  if (!body || typeof body !== 'object' || !('items' in body) || !Array.isArray(body.items)) {
+  if (!body || typeof body !== 'object') {
     return false;
   }
 
-  return body.items.some(linksRequestNewSku);
+  if ('newStocks' in body && Array.isArray(body.newStocks) && body.newStocks.length > 0) {
+    return true;
+  }
+
+  return 'items' in body && Array.isArray(body.items) && body.items.some(linksRequestNewSku);
 }
 
 /**

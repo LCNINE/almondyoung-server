@@ -38,6 +38,12 @@ describe('bodyRequestsNewSku', () => {
   it('is true when any link carries newSku', () => {
     expect(bodyRequestsNewSku(NEW_SKU_BODY)).toBe(true);
   });
+
+  it('is true when the bulk body creates stock without linking it', () => {
+    expect(bodyRequestsNewSku({ items: [], newStocks: [{ variantId: 'v', newSku: { name: 'x' } }] })).toBe(true);
+    expect(bodyRequestsNewSku({ items: [{ links: [{ skuId: 'a' }] }], newStocks: [] })).toBe(false);
+    expect(bodyRequestsNewSku({ items: [{ links: [{ skuId: 'a' }] }], newStocks: 'x' })).toBe(false);
+  });
 });
 
 describe('NewSkuPermissionGuard', () => {
@@ -71,6 +77,14 @@ describe('NewSkuPermissionGuard', () => {
   it('requires inventory.master.write when any bulk item has newSku', () => {
     const guard = new NewSkuPermissionGuard(createCheckpointsForTesting(MATCHING_ROLES));
     const body = { items: [{ links: [{ skuId: 'a' }] }, { links: [{ newSku: { name: 'x' } }] }] };
+
+    expect(() => guard.canActivate(contextFor(body, { roles: ['matcher'] }))).toThrow(NEW_SKU_DENIED);
+    expect(guard.canActivate(contextFor(body, { roles: ['matcher2'] }))).toBe(true);
+  });
+
+  it('requires inventory.master.write when the bulk body only creates stock', () => {
+    const guard = new NewSkuPermissionGuard(createCheckpointsForTesting(MATCHING_ROLES));
+    const body = { items: [], newStocks: [{ variantId: 'v', newSku: { name: 'x' } }] };
 
     expect(() => guard.canActivate(contextFor(body, { roles: ['matcher'] }))).toThrow(NEW_SKU_DENIED);
     expect(guard.canActivate(contextFor(body, { roles: ['matcher2'] }))).toBe(true);
