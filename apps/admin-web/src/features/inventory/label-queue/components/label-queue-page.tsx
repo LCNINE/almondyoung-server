@@ -38,10 +38,12 @@ import {
   useSkuLabelImages,
   useWarehouses,
 } from '@/lib/services/inventory';
+import { useMe } from '@/lib/services/users';
 import { ShelfField } from '@/features/inventory/status/components/dialogs/shelf-field';
 import {
   ASK_ADMIN,
   CHANGED_WHILE_CHECKING,
+  isPlacedRight,
   isUsualUnread,
   noShelfText,
   placedOn,
@@ -55,16 +57,20 @@ import { printLabelImages } from '@/features/inventory/labels/lib/print-labels';
 import {
   LABEL_QUEUE_KEY,
   queueChanged,
+  fetchLabelQueue,
   readLabelQueue,
-  receiveRefused,
   rejectedForSure,
   useConsumeQueue,
   useDeleteQueueLines,
   useLabelQueue,
   useReceiveQueue,
   useSetQueueCopies,
-  type ReceiveInput,
 } from '../hooks/use-label-queue';
+import {
+  pendingReceiveOf,
+  pendingReceiveText,
+  type Receipt,
+} from '../lib/pending-receive';
 import { downloadLabelQueueExcel } from '../lib/label-queue-excel';
 
 const SORTS: { value: LabelQueueSort; text: string }[] = [
@@ -138,12 +144,6 @@ const inParts = <T extends object>(
     }))
   );
 
-/** 보낼 입고 한 번. 결과를 모르면 이 본문 그대로 다시 보낸다. */
-interface Receipt {
-  body: ReceiveInput;
-  lines: LabelQueueLine[];
-}
-
 const isSameLine = (now: LabelQueueLine | undefined, seen: LabelQueueLine) =>
   now !== undefined &&
   now.copies === seen.copies &&
@@ -154,9 +154,6 @@ const isSameUsual = (now: LabelQueueLine, seen: LabelQueueLine) =>
   now.usualShelfId === seen.usualShelfId &&
   now.usualShelfCode === seen.usualShelfCode &&
   now.canRememberUsual === seen.canRememberUsual;
-
-const sentText = ([first, ...rest]: LabelQueueLine[]) =>
-  `${first.productName} ${first.optionName} ${count(first.copies)}장${rest.length ? ` 외 ${count(rest.length)}건` : ''}`;
 
 function landedText({ landed }: LabelQueueLine) {
   if (!landed) return '-';
@@ -189,7 +186,11 @@ export function LabelQueuePage({
   const unsaved = useRef(drafts);
   const [placed, setPlaced] = useState<Record<string, Placed>>({});
   const [mistake, setMistake] = useState<{ id: string } | null>(null);
-  const [unsettled, setUnsettled] = useState<Receipt | null>(null);
+  const { data: me } = useMe();
+  const pendingReceive = pendingReceiveOf(me?.id ?? '');
+  const pending = pendingReceive.usePending();
+  // 이 화면에서 보낸 입고와, 이어서 인쇄하려던 줄. 화면을 떠나면 잊어 저절로 인쇄하지 않는다.
+  const asked = useRef<{ key: string; toPrint: LabelQueueLine[] | null }>(null);
   const shownMistake = useRef<{ id: string } | null>(null);
   const table = useRef<HTMLTableElement>(null);
   const alive = useRef(true);
@@ -282,7 +283,7 @@ export function LabelQueuePage({
   const nameOf = (id: string) =>
     warehouses.data?.find((w) => w.id === id)?.name ?? '고른 창고';
   const warehouseName = nameOf(target);
-  const held = working || unsettled !== null;
+  const held = working || pending !== null;
   const locked = held || saving || refreshing;
   const heldUnreceived = (asking ?? []).filter((l) => !l.received);
   const outdated = queue.isError || queue.dataUpdatedAt < patchedAt;
@@ -405,6 +406,9 @@ export function LabelQueuePage({
 
   const place = (id: string, next: Placed) => {
     setPlaced((now) => ({ ...now, [id]: next }));
+
+    if (!next.shelf) return;
+
     setMistake((now) => (now?.id === id ? null : now));
   };
 
@@ -436,64 +440,81 @@ export function LabelQueuePage({
     return null;
   };
 
-  /** 줄마다 넣을 선반을 정한다. 한 줄이라도 막히면 아무것도 보내지 않는다. */
+  /** 서버에서 읽지 못한 것은 사라지지 않게 화면에 남긴다. */
+  const warnUnread = (err: unknown, wrong: { id: string }) => {
+    setMistake(wrong);
+    fail(err);
+
+    return null;
+  };
+
+  /** 줄마다 넣을 선반을 정하고, 보내기 직전에 서버의 목록과 견준다. 한 줄이라도 막히면 아무것도 보내지 않는다. */
   const prepare = async (
     toReceive: LabelQueueLine[]
   ): Promise<Receipt | null> => {
     if (!targetWarehouse) throw new Error('입고할 창고를 골라 주세요');
 
+    if (!me) {
+      throw new Error(
+        '내 계정을 확인하지 못했어요. 새로고침한 뒤 다시 눌러 주세요'
+      );
+    }
+
     setMistake(null);
 
-    const seen: LabelQueueLine[] = [];
-    const shelves: LabelQueueShelf[] = [];
+    const checked: { line: LabelQueueLine; sent: Placed }[] = [];
 
     for (const line of toReceive) {
-      const { id } = line;
-      const known = lines.find((l) => l.id === id) ?? line;
+      const known = lines.find((l) => l.id === line.id) ?? line;
+      const { text, shelf } = placedOn(known, placed[line.id]);
 
-      if (isUsualUnread(known)) {
-        return warn(`${USUAL_UNREAD} ${ASK_ADMIN}`, { id });
-      }
+      try {
+        const found =
+          shelf ?? (text.trim() ? await findShelf(target, text) : null);
 
-      const { text, shelf } = placedOn(known, placed[id]);
-      const found =
-        shelf ?? (text.trim() ? await findShelf(target, text) : null);
-
-      if (!found && text.trim()) {
-        return warn(unknownShelfText(text, canRun(useCreateShelf)), { id });
-      }
-
-      if (!found && usualShelf(known)) {
-        return warn(noShelfText(line.optionName), { id });
-      }
-
-      seen.push(known);
-
-      if (found) {
-        shelves.push({
-          id,
-          locationId: found.id,
-          ...(known.canRememberUsual && { rememberAsUsual: true }),
-        });
+        checked.push({ line: known, sent: { text, shelf: found } });
+      } catch (err) {
+        return warnUnread(err, { id: line.id });
       }
     }
 
-    const list = readLabelQueue(qc, sort, listAt);
+    const now = await fetchLabelQueue(qc, sort, listAt).catch(() => {
+      throw new Error(QUEUE_LOAD_FAILED);
+    });
+    const fresh = toReceive.map((line) => now.find((l) => l.id === line.id));
 
-    if (list?.status !== 'success') throw new Error(QUEUE_LOAD_FAILED);
-
-    if (list.fetchStatus !== 'idle') return warn(CHANGED_WHILE_CHECKING);
-
-    const now = toReceive.map((line) =>
-      list.data?.find((l) => l.id === line.id)
-    );
-
-    if (now.some((l, i) => !isSameLine(l, toReceive[i]))) {
+    if (fresh.some((l, i) => !isSameLine(l, toReceive[i]))) {
       throw new Error(QUEUE_CHANGED);
     }
 
-    if (now.some((l, i) => l && !isSameUsual(l, seen[i]))) {
+    const unread = fresh.find((l) => l && isUsualUnread(l));
+
+    if (unread) {
+      return warnUnread(`${USUAL_UNREAD} ${ASK_ADMIN}`, { id: unread.id });
+    }
+
+    if (fresh.some((l, i) => l && !isSameUsual(l, checked[i].line))) {
       return warn(CHANGED_WHILE_CHECKING);
+    }
+
+    const shelves: LabelQueueShelf[] = [];
+
+    for (const { line, sent } of checked) {
+      const { id } = line;
+
+      if (sent.shelf) {
+        shelves.push({
+          id,
+          locationId: sent.shelf.id,
+          ...(line.canRememberUsual && { rememberAsUsual: true }),
+        });
+      } else if (sent.text.trim()) {
+        return warn(unknownShelfText(sent.text, canRun(useCreateShelf)), {
+          id,
+        });
+      } else if (usualShelf(line)) {
+        return warn(noShelfText(line.optionName), { id });
+      }
     }
 
     return {
@@ -502,6 +523,7 @@ export function LabelQueuePage({
         warehouseId: target,
         expected: toReceive.map((l) => ({ id: l.id, copies: l.copies })),
         ...(shelves.length > 0 && { shelves }),
+        idempotencyKey: crypto.randomUUID(),
       },
       lines: toReceive,
     };
@@ -510,23 +532,20 @@ export function LabelQueuePage({
   const send = async (receipt: Receipt) => {
     const all = receipt.lines.length;
     const shelved = receipt.body.shelves?.length ?? 0;
-    const again = unsettled !== null;
+    const again = pendingReceive.get() !== null;
 
     try {
-      const res = await receive.mutateAsync(receipt.body);
+      const res = await pendingReceive.send(receipt, ({ body }) =>
+        receive.mutateAsync(body)
+      );
 
-      setUnsettled(null);
       toast.success(
         `미입고 ${count(all)}줄 입고 · 선반 ${count(shelved)}줄, 적치에 남김 ${count(all - shelved)}줄`
       );
 
-      return { ...res, ids: receipt.body.ids };
+      return res;
     } catch (err) {
-      const refused = again ? receiveRefused(err) : rejectedForSure(err);
-
-      if (!refused) {
-        setUnsettled(receipt);
-
+      if (pendingReceive.get()) {
         if (again) {
           fail('아직 확인하지 못했어요. 잠시 뒤 다시 확인을 눌러 주세요');
         }
@@ -534,36 +553,67 @@ export function LabelQueuePage({
         return null;
       }
 
-      setUnsettled(null);
+      const why = queueChanged(err) ? QUEUE_CHANGED : errorText(err);
 
-      throw queueChanged(err) ? new Error(QUEUE_CHANGED) : err;
+      if (!alive.current) toast.error(`입고하지 못했어요. ${why}`);
+
+      throw new Error(why);
     }
   };
 
-  const receiveLines = async (toReceive: LabelQueueLine[]) => {
-    setError('');
-    setMsg('');
+  /** 보낸 입고가 확인되면 하려던 일을 한 번만 잇는다. */
+  const settle = async (receipt: Receipt) => {
+    const res = await send(receipt);
 
-    const receipt = await prepare(toReceive);
+    if (!res || !alive.current) return;
 
-    return receipt && alive.current ? send(receipt) : null;
-  };
+    const mine =
+      asked.current?.key === receipt.body.idempotencyKey ? asked.current : null;
 
-  const keepPicked = (res: Awaited<ReturnType<typeof send>>) => {
-    if (!res) return;
+    asked.current = null;
+
+    if (mine?.toPrint) {
+      await printReceived(mine.toPrint, receipt.lines, res.lineIds);
+
+      return;
+    }
+
+    const { ids } = receipt.body;
 
     setPicked(
       (now) =>
         new Set(
-          [...now].filter((id) => !res.ids.includes(id)).concat(res.lineIds)
+          [...now]
+            .filter((id) => !ids.includes(id))
+            .concat(mine ? res.lineIds : [])
         )
     );
     setError('');
     setMsg('');
   };
 
-  const recheck = (receipt: Receipt) =>
-    guard(async () => keepPicked(await send(receipt)));
+  const receiveLines = async (
+    toReceive: LabelQueueLine[],
+    toPrint: LabelQueueLine[] | null
+  ) => {
+    setError('');
+    setMsg('');
+
+    const receipt = await prepare(toReceive);
+
+    if (!receipt || !alive.current) return;
+
+    asked.current = { key: receipt.body.idempotencyKey, toPrint };
+    await settle(receipt);
+  };
+
+  const recheck = () => {
+    const left = pendingReceive.get();
+
+    if (!left || left.sending || !canRun(useReceiveQueue)) return;
+
+    void guard(() => settle(left.request));
+  };
 
   /** 한 줄이 상한을 넘어 일부만 인쇄했을 때 남은 장수. */
   const remainText = ([only, ...rest]: PrintItem[], total: number) => {
@@ -610,6 +660,8 @@ export function LabelQueuePage({
         items: inParts(items, (l) => ({ skuId: l.skuId })),
       });
       const context = size === '30x10' ? 'sku-30x10' : 'sku-50x30';
+
+      if (!alive.current) return 'failed';
 
       skipped = new Set(batch.skipped.map((s) => s.ref));
       skippedText = batch.skipped
@@ -679,7 +731,7 @@ export function LabelQueuePage({
 
   const printShown = (shown: LabelQueueLine[]) =>
     guard(async () => {
-      if (!(await sameAsShown(shown))) return;
+      if (!(await sameAsShown(shown)) || !alive.current) return;
 
       await printItems(asItems(shown));
     });
@@ -710,96 +762,97 @@ export function LabelQueuePage({
     void printShown(held);
   };
 
-  const receiveThenPrint = () => {
-    const held = asking ?? [];
-
-    setAsking(null);
-
-    if (stale) return;
-
-    const toReceive = held.filter((l) => !l.received);
+  /** 합쳐진 줄에 다른 매수가 더 있어도 고른 매수만 인쇄한다. */
+  const printReceived = async (
+    held: LabelQueueLine[],
+    toReceive: LabelQueueLine[],
+    lineIds: string[]
+  ) => {
     const want = new Map<string, number>();
 
     for (const line of held)
       want.set(line.skuId, (want.get(line.skuId) ?? 0) + line.copies);
 
-    void guard(async () => {
-      if (!toReceive.length) return;
+    const fresh = await queue.refetch();
 
-      const res = await receiveLines(toReceive);
+    if (!alive.current) return;
 
-      if (!res) return;
+    setPicked(new Set());
 
-      const fresh = await queue.refetch();
+    if (fresh.isError || !fresh.data) return fail(RECEIVED_PRINT_AGAIN);
 
-      setPicked(new Set());
+    const now = fresh.data;
+    const returned = now.filter((l) => lineIds.includes(l.id));
+    const receiving = new Set(toReceive.map((l) => l.skuId));
+    const handled = new Set<string>();
+    const items: PrintItem[] = [];
+    let uncovered = false;
 
-      if (fresh.isError || !fresh.data) return fail(RECEIVED_PRINT_AGAIN);
+    const keep = (chosenLine: LabelQueueLine) => {
+      const line = now.find((l) => l.id === chosenLine.id);
 
-      const now = fresh.data;
-      const returned = now.filter((l) => res.lineIds.includes(l.id));
-      const receiving = new Set(toReceive.map((l) => l.skuId));
-      const handled = new Set<string>();
-      const items: PrintItem[] = [];
-      let uncovered = false;
+      if (line)
+        items.push({
+          line,
+          copies: Math.min(chosenLine.copies, line.copies),
+        });
+      else uncovered = true;
+    };
 
-      const keep = (chosenLine: LabelQueueLine) => {
-        const line = now.find((l) => l.id === chosenLine.id);
+    for (const chosenLine of held) {
+      const { skuId } = chosenLine;
 
-        if (line)
-          items.push({
-            line,
-            copies: Math.min(chosenLine.copies, line.copies),
-          });
-        else uncovered = true;
-      };
-
-      for (const chosenLine of held) {
-        const { skuId } = chosenLine;
-
-        if (!receiving.has(skuId)) {
-          keep(chosenLine);
-          continue;
-        }
-
-        if (handled.has(skuId)) continue;
-
-        handled.add(skuId);
-
-        const line = returned.find((l) => l.skuId === skuId);
-
-        if (line) {
-          items.push({
-            line,
-            copies: Math.min(want.get(skuId) ?? 0, line.copies),
-          });
-          continue;
-        }
-
-        uncovered = true;
+      if (!receiving.has(skuId)) {
+        keep(chosenLine);
+        continue;
       }
 
-      if (!items.length) return fail(RECEIVED_PRINT_AGAIN);
+      if (handled.has(skuId)) continue;
 
-      const printed = await printItems(items);
+      handled.add(skuId);
 
-      if (uncovered || printed === 'failed')
-        setError((e) =>
-          e && e !== RECEIVED_PRINT_AGAIN
-            ? `${RECEIVED_PRINT_AGAIN}. ${e}`
-            : RECEIVED_PRINT_AGAIN
-        );
-    });
+      const line = returned.find((l) => l.skuId === skuId);
+
+      if (line) {
+        items.push({
+          line,
+          copies: Math.min(want.get(skuId) ?? 0, line.copies),
+        });
+        continue;
+      }
+
+      uncovered = true;
+    }
+
+    if (!items.length) return fail(RECEIVED_PRINT_AGAIN);
+
+    const printed = await printItems(items);
+
+    if (uncovered || printed === 'failed')
+      setError((e) =>
+        e && e !== RECEIVED_PRINT_AGAIN
+          ? `${RECEIVED_PRINT_AGAIN}. ${e}`
+          : RECEIVED_PRINT_AGAIN
+      );
+  };
+
+  const receiveThenPrint = () => {
+    const held = asking ?? [];
+    const toReceive = held.filter((l) => !l.received);
+
+    setAsking(null);
+
+    if (stale || !toReceive.length) return;
+
+    void guard(() => receiveLines(toReceive, held));
   };
 
   const receiveOnly = () => {
     if (stale) return;
 
-    return guard(async () => {
-      if (!unreceived.length) return;
+    if (!unreceived.length) return;
 
-      keepPicked(await receiveLines(unreceived));
-    });
+    return guard(() => receiveLines(unreceived, null));
   };
 
   const downloadExcel = () => {
@@ -879,19 +932,25 @@ export function LabelQueuePage({
           ? `한 번에 ${count(LABEL_MAX_TOTAL)}장까지 인쇄해요. 인쇄한 장수만큼만 줄고 나머지는 목록에 남아요.`
           : PRINT_NOTICE}
       </p>
-      {unsettled && !working && (
+      {pending && !working && (
         <p
           role="status"
           className="flex items-center gap-2 text-[12px] font-bold text-[#333]"
         >
-          {`${nameOf(unsettled.body.warehouseId)}에 ${sentText(unsettled.lines)}을 입고했는지 아직 확인하지 못했어요`}
-          <button
-            type="button"
-            className={LIST_SMALL}
-            onClick={() => void recheck(unsettled)}
-          >
-            다시 확인
-          </button>
+          {pendingReceiveText(
+            pending,
+            nameOf(pending.request.body.warehouseId)
+          )}
+          {pending.unsure && canRun(useReceiveQueue) && (
+            <button
+              type="button"
+              className={LIST_SMALL}
+              disabled={pending.sending}
+              onClick={recheck}
+            >
+              다시 확인
+            </button>
+          )}
         </p>
       )}
       {msg && (
@@ -1075,7 +1134,10 @@ export function LabelQueuePage({
                     label={`${line.productName} ${line.optionName} 선반`}
                     value={placedOn(line, placed[line.id]).shelf}
                     text={placedOn(line, placed[line.id]).text}
-                    invalid={mistake?.id === line.id}
+                    invalid={
+                      mistake?.id === line.id &&
+                      !isPlacedRight(line, placedOn(line, placed[line.id]))
+                    }
                     disabled={held}
                     onText={(text) => place(line.id, { text, shelf: null })}
                     onPick={(shelf) =>

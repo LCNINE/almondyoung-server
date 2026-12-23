@@ -58,6 +58,7 @@ export const labelQueueClient = {
   list: async (sort: LabelQueueSort, warehouseId?: string): Promise<LabelQueueLine[]> => {
     const params = new URLSearchParams({ sort, ...(warehouseId && { warehouseId }) });
     const response = await client.get(`${BASE}?${params}`);
+
     return response.data?.lines ?? [];
   },
 

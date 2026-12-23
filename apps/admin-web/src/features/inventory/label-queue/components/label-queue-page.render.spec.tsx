@@ -3,8 +3,10 @@
 import { randomUUID } from 'node:crypto';
 import {
   act,
+  cleanup,
   fireEvent,
   render,
+  renderHook,
   screen,
   waitFor,
   within,
@@ -20,8 +22,10 @@ import {
 } from '@/lib/api/domains/inventory/label-queue.client';
 import { locationsClient } from '@/lib/api/domains/inventory/locations.client';
 import type { PermissionedAction } from '@/lib/auth/mutation-permission';
+import { useCreateShelf } from '@/lib/services/inventory';
 import { printLabelImages } from '@/features/inventory/labels/lib/print-labels';
 import { locationRow } from '../../status/utils/__fixtures__/stock';
+import { pendingReceiveOf } from '../lib/pending-receive';
 import {
   LabelQueuePage,
   PRINT_NOTICE,
@@ -65,6 +69,11 @@ jest.mock('@/hooks/use-permission', () => ({
         >('@/lib/auth/mutation-permission')
         .requirementMet(new Set(mockHeld), permission),
   }),
+}));
+let mockMe: { id: string } | undefined;
+
+jest.mock('@/lib/services/users', () => ({
+  useMe: () => ({ data: mockMe }),
 }));
 jest.mock('@/lib/services/inventory', () => ({
   ...jest.requireActual<typeof import('@/lib/services/inventory')>(
@@ -121,6 +130,16 @@ const batch = (labels: number, skipped: { ref: string }[] = []) => ({
   })),
 });
 
+/** 받은 항목마다 그 장수의 그림을 하나씩 그린다. */
+const drawItems = ({
+  items,
+}: {
+  items: { skuId: string; copies: number }[];
+}) => ({
+  ...batch(items.reduce((sum, item) => sum + item.copies, 0)),
+  images: items.map(({ copies }) => ({ ...IMAGE, copies })),
+});
+
 const shelves = (search: string) => {
   const items = ['A-01-02', 'Z-02-09', 'Z-02-10']
     .filter((code) => code.includes(search))
@@ -146,18 +165,14 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-function setup(initialWarehouseId = 'w1') {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+let queryClient: QueryClient;
 
+function setup(initialWarehouseId = 'w1') {
   render(
-    <QueryClientProvider client={client}>
+    <QueryClientProvider client={queryClient}>
       <LabelQueuePage initialWarehouseId={initialWarehouseId} />
     </QueryClientProvider>
   );
-
-  return client;
 }
 
 const pick = (name: string) =>
@@ -174,15 +189,30 @@ beforeAll(() => {
 
 beforeEach(() => {
   jest.resetAllMocks();
+  queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   window.localStorage.clear();
   api.consume.mockResolvedValue({ consumed: 1, removed: 1 });
   print.mockResolvedValue(undefined);
   mockHeld = ['inventory.stock.read', 'inventory.stock.operate'];
+  mockMe = { id: 'me' };
   jest
     .mocked(locationsClient.list)
     .mockImplementation(async (_warehouseId, filters) =>
       shelves(filters?.isSystem === false ? (filters.search ?? '') : 'none')
     );
+});
+
+afterEach(async () => {
+  for (const user of ['me', 'other']) {
+    const store = pendingReceiveOf(user);
+    const left = store.get();
+
+    if (left) await store.send(left.request, async () => {});
+  }
+
+  cleanup();
 });
 
 const changed = () =>
@@ -377,7 +407,7 @@ describe('LabelQueuePage', () => {
       line({ id: 'b', skuId: '2', copies: 2 }),
     ];
 
-    api.list.mockResolvedValueOnce(before);
+    api.list.mockResolvedValueOnce(before).mockResolvedValueOnce(before);
     api.list.mockResolvedValue([
       line({ id: 'a-in', skuId: '1', copies: 8 }),
       line({ id: 'b', skuId: '2', copies: 2 }),
@@ -427,7 +457,7 @@ describe('LabelQueuePage', () => {
       line({ id: 'b', skuId: '2', copies: 2 }),
     ];
 
-    api.list.mockResolvedValueOnce(before);
+    api.list.mockResolvedValueOnce(before).mockResolvedValueOnce(before);
     api.list.mockResolvedValue([
       line({ id: 'a-in', skuId: '1', copies: 3 }),
       line({ id: 'b', skuId: '2', copies: 2 }),
@@ -457,7 +487,7 @@ describe('LabelQueuePage', () => {
       line({ id: 'a-out', skuId: '1', copies: 3, received: false }),
     ];
 
-    api.list.mockResolvedValueOnce(before);
+    api.list.mockResolvedValueOnce(before).mockResolvedValueOnce(before);
     api.list.mockResolvedValue([line({ id: 'a-in', skuId: '1', copies: 3 })]);
     api.receive.mockResolvedValue({ received: 1, lineIds: ['a-in'] });
     mockSkuImages.mockRejectedValue(new Error('라벨을 만들지 못했어요'));
@@ -837,6 +867,9 @@ describe('LabelQueuePage', () => {
       .mockResolvedValueOnce([
         line({ id: 'a-out', skuId: '1', copies: 3, received: false }),
       ])
+      .mockResolvedValueOnce([
+        line({ id: 'a-out', skuId: '1', copies: 3, received: false }),
+      ])
       .mockResolvedValue([
         line({ id: 'a-out', skuId: '1', copies: 4, received: false }),
       ]);
@@ -863,6 +896,9 @@ describe('LabelQueuePage', () => {
 
   it('stops receiving when the picked line is gone', async () => {
     api.list
+      .mockResolvedValueOnce([
+        line({ id: 'a-out', skuId: '1', copies: 3, received: false }),
+      ])
       .mockResolvedValueOnce([
         line({ id: 'a-out', skuId: '1', copies: 3, received: false }),
       ])
@@ -953,6 +989,9 @@ describe('LabelQueuePage', () => {
       .mockResolvedValueOnce([
         line({ id: 'a-out', skuId: '1', copies: 3, received: false }),
       ])
+      .mockResolvedValueOnce([
+        line({ id: 'a-out', skuId: '1', copies: 3, received: false }),
+      ])
       .mockReturnValueOnce(reload.promise);
     api.receive.mockRejectedValue(changed());
     setup();
@@ -1008,11 +1047,9 @@ describe('들어갈 선반', () => {
   const openTwo = async (lines = [known, fresh]) => {
     api.list.mockResolvedValue(lines);
     api.receive.mockResolvedValue({ received: 2, lineIds: ['k-in', 'n-in'] });
-    const client = setup();
+    setup();
     await screen.findByText(`바코드 인쇄대기 목록 ${lines.length}줄`);
     fireEvent.click(screen.getByRole('checkbox', { name: '모두 선택' }));
-
-    return client;
   };
   const lost = () => new CustomError({ message: '끊김', statusCode: 500 });
 
@@ -1108,44 +1145,69 @@ describe('들어갈 선반', () => {
     }
   );
 
+  const stopped = async (n: number) => {
+    await waitFor(() => expect(document.activeElement).toBe(shelfOf(n)));
+    expect(shelfOf(n).getAttribute('aria-invalid')).toBe('true');
+    expect(api.receive).not.toHaveBeenCalled();
+  };
+
   it.each([
     [false, '없는 위치예요 Q-01-01 · 관리자에게 요청해 주세요'],
     [true, '없는 위치예요 Q-01-01 · 위치 칸에서 고르거나 새로 만들어 주세요'],
-  ])('없는 선반이면 보내지 않는다 (만들 권한 %s)', async (can, said) => {
-    if (can) mockHeld.push('inventory.master.write');
+  ])(
+    '없는 선반이면 보내지 않고 그 칸으로 간다 (만들 권한 %s)',
+    async (can, said) => {
+      if (can) mockHeld.push('inventory.master.write');
 
+      await openTwo([fresh]);
+      await typeShelf(2, 'q0101');
+      await receiveAll();
+
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith(said));
+      await stopped(2);
+    }
+  );
+
+  it('틀린 칸의 표시는 맞는 선반을 고를 때까지 남는다', async () => {
     await openTwo([fresh]);
     await typeShelf(2, 'q0101');
     await receiveAll();
+    await stopped(2);
 
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(said));
-    expect(api.receive).not.toHaveBeenCalled();
+    await typeShelf(2, 'A-01');
+    expect(shelfOf(2).getAttribute('aria-invalid')).toBe('true');
+    await typeShelf(2, 'A-01-02{Enter}');
+    await waitFor(() =>
+      expect(shelfOf(2).getAttribute('aria-invalid')).toBeNull()
+    );
   });
 
-  it('선반을 찾지 못하는 상태면 없는 위치라고 하지 않는다', async () => {
+  it('선반을 찾지 못하는 상태면 없는 위치라고 하지 않고 그 칸으로 간다', async () => {
     await openTwo([fresh]);
     jest.mocked(locationsClient.list).mockRejectedValue(new Error('끊김'));
     await typeShelf(2, 'a0102');
     await receiveAll();
 
-    expect((await screen.findAllByText('끊김')).length).toBeGreaterThan(0);
+    await stopped(2);
+    expect(screen.getAllByRole('alert').map((e) => e.textContent)).toContain(
+      '끊김'
+    );
     expect(toast.error).not.toHaveBeenCalled();
-    expect(api.receive).not.toHaveBeenCalled();
+    expect(shelfOf(2).value).toBe('a0102');
   });
 
   it.each([
     [{ usualShelfId: undefined, usualShelfCode: undefined }],
     [{ usualShelfId: 'x', usualShelfCode: null }],
-  ])('정해진 선반을 읽지 못한 줄이면 막는다 %j', async (over) => {
+  ])('정해진 선반을 읽지 못한 줄이면 막고 화면에 남긴다 %j', async (over) => {
     await openTwo([line({ id: 'n', skuId: '2', received: false, ...over })]);
     await receiveAll();
 
-    await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith(
-        '정해진 선반을 읽지 못해 입고하지 않았어요. 관리자에게 문의해 주세요'
-      )
+    await stopped(2);
+    expect(screen.getByRole('alert').textContent).toBe(
+      '정해진 선반을 읽지 못해 입고하지 않았어요. 관리자에게 문의해 주세요'
     );
-    expect(api.receive).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
   });
 
   it('입고 없이 인쇄는 비운 선반을 보지 않는다', async () => {
@@ -1203,7 +1265,10 @@ describe('들어갈 선반', () => {
       screen.getByRole<HTMLSelectElement>('combobox', { name: '입고 창고' })
         .disabled
     ).toBe(true);
-    expect((printButton() as HTMLButtonElement).disabled).toBe(true);
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: /^선택한/ })
+        .disabled
+    ).toBe(true);
 
     api.receive.mockRejectedValueOnce(
       new CustomError({ message: '권한 없음', statusCode: 403 })
@@ -1236,63 +1301,250 @@ describe('들어갈 선반', () => {
     expect(shelfOf(2).disabled).toBe(false);
   });
 
-  it.each([
-    ['정해진 선반이 바뀐', { ...USUAL }, true],
-    ['매수가 바뀐', { copies: 9 }, false],
-  ])(
-    '선반을 확인하는 사이 %s 목록이 오면 보내지 않는다',
-    async (_, over, usual) => {
-      const client = await openTwo([fresh]);
-      const search = deferred<ReturnType<typeof shelves>>();
-      await typeShelf(2, 'a0102');
-      jest.mocked(locationsClient.list).mockReturnValue(search.promise);
-      await receiveAll();
-      act(() => {
-        client.setQueryData(
-          ['label-queue', 'created', 'w1'],
-          [{ ...fresh, ...over }]
-        );
-      });
-      await act(async () => search.resolve(shelves('A-01-02')));
+  const CHANGED =
+    '확인하는 사이 내용이 바뀌어 입고하지 않았어요. 다시 눌러 주세요';
+  const receiveAndPrint = async () => {
+    await userEvent.click(printButton());
+    await userEvent.click(
+      screen.getByRole('button', { name: '입고하고 인쇄' })
+    );
+  };
 
-      if (usual) {
-        await waitFor(() =>
-          expect(toast.error).toHaveBeenCalledWith(
-            expect.stringContaining('확인하는 사이 내용이 바뀌어')
-          )
-        );
-      } else {
-        expect(await screen.findByText(QUEUE_CHANGED)).toBeTruthy();
-      }
+  it.each([
+    ['입고하기', receiveAll],
+    ['입고하고 인쇄', receiveAndPrint],
+  ])(
+    '%s: 서버의 정해진 선반이 그 사이 바뀌었으면 보내지 않고, 다시 누르면 새 선반으로 보낸다',
+    async (_name, go) => {
+      const other = line({ id: 'o', skuId: '3', received: false });
+      mockSkuImages.mockImplementation(async (body) => drawItems(body));
+      await openTwo([fresh, other]);
+      await typeShelf(3, 'A-01-02{Enter}');
+      api.list.mockResolvedValue([{ ...fresh, ...USUAL }, other]);
+      await go();
+
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith(CHANGED));
       expect(api.receive).not.toHaveBeenCalled();
+      expect(mockSkuImages).not.toHaveBeenCalled();
+      await waitFor(() => expect(shelfOf(2).value).toBe('Z-02-09'));
+      expect(shelfOf(3).value).toBe('A-01-02');
+      expect(printButton().textContent).toBe('선택한 2줄 인쇄 · 5장');
+
+      await go();
+      await waitFor(() => expect(api.receive).toHaveBeenCalledTimes(1));
+      expect(bodies()[0].shelves).toEqual([
+        { id: 'n', locationId: 'id-Z-02-09' },
+        { id: 'o', locationId: 'id-A-01-02', rememberAsUsual: true },
+      ]);
     }
   );
 
-  it('입고하기 전에 떠난 다른 정렬의 목록 응답이 늦게 와도 그 목록을 쓰지 않는다', async () => {
+  it('보내기 직전에 목록을 읽지 못하면 보내지 않고, 다시 누르면 보낸다', async () => {
     await openTwo([fresh]);
-    const early = deferred<LabelQueueLine[]>();
-    const sortBy = (value: string) =>
-      fireEvent.change(screen.getByRole('combobox', { name: /정렬/ }), {
-        target: { value },
-      });
-    api.list.mockReturnValueOnce(early.promise);
-    sortBy('name');
-    sortBy('created');
-    await waitFor(() =>
-      expect(
-        screen.getByRole<HTMLButtonElement>('button', {
-          name: '미입고 1줄 입고하기',
-        }).disabled
-      ).toBe(false)
-    );
-    api.list.mockResolvedValue([{ ...fresh, ...USUAL }]);
+    api.list.mockRejectedValueOnce(new Error('끊김'));
     await receiveAll();
-    await waitFor(() => expect(toast.success).toHaveBeenCalled());
 
-    sortBy('name');
+    expect(await screen.findByText(QUEUE_LOAD_FAILED)).toBeTruthy();
+    expect(api.receive).not.toHaveBeenCalled();
+
+    await receiveAll();
+    await waitFor(() => expect(api.receive).toHaveBeenCalledTimes(1));
+  });
+
+  it('선반을 확인하는 사이 매수가 바뀌었으면 보내지 않는다', async () => {
+    await openTwo([fresh]);
+    api.list.mockResolvedValue([{ ...fresh, copies: 9 }]);
+    await receiveAll();
+
+    expect(await screen.findByText(QUEUE_CHANGED)).toBeTruthy();
+    expect(api.receive).not.toHaveBeenCalled();
+  });
+
+  it('먼저 나가 있던 목록 응답을 새로 읽은 것으로 치지 않는다', async () => {
+    await openTwo([fresh]);
+    const search = deferred<ReturnType<typeof shelves>>();
+    const early = deferred<LabelQueueLine[]>();
+    await typeShelf(2, 'a0102');
+    jest.mocked(locationsClient.list).mockReturnValue(search.promise);
+    await receiveAll();
+    api.list
+      .mockReturnValueOnce(early.promise)
+      .mockResolvedValue([{ ...fresh, ...USUAL }]);
+    act(
+      () => void queryClient.invalidateQueries({ queryKey: ['label-queue'] })
+    );
+    await waitFor(() => expect(api.list).toHaveBeenCalledTimes(2));
+    await act(async () => search.resolve(shelves('A-01-02')));
     await act(async () => early.resolve([fresh]));
 
-    await waitFor(() => expect(shelfOf(2).value).toBe('Z-02-09'));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(CHANGED));
+    expect(api.receive).not.toHaveBeenCalled();
+    await waitFor(() => expect(api.list).toHaveBeenCalledTimes(3));
+  });
+
+  it('선반을 새로 만들면 인쇄대기 목록도 다시 읽는다', async () => {
+    const { result } = renderHook(() => useCreateShelf(), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={queryClient}>
+          {children}
+        </QueryClientProvider>
+      ),
+    });
+    await openTwo([fresh]);
+    const before = api.list.mock.calls.length;
+    jest
+      .mocked(locationsClient.createShelf)
+      .mockResolvedValue({ id: 'new', code: 'Z-02-11' });
+    await act(async () => {
+      await result.current.mutateAsync({ warehouseId: 'w1', code: 'Z-02-11' });
+    });
+
+    await waitFor(() =>
+      expect(api.list.mock.calls.length).toBeGreaterThan(before)
+    );
+  });
+
+  describe('결과를 모르는 입고', () => {
+    const UNSURE = /입고했는지 아직 확인하지 못했어요/;
+    const recheckButton = () =>
+      screen.findByRole('button', { name: '다시 확인' });
+    /** 입고됨 5장에 미입고 3장을 더해 8장이 되는 상품. */
+    const merged = async () => {
+      mockSkuImages.mockImplementation(async (body) => drawItems(body));
+      await openTwo([line({ id: 'in', skuId: '2', copies: 5 }), fresh]);
+      fireEvent.click(
+        screen.getAllByRole('checkbox', { name: '상품2 옵션2 선택' })[0]
+      );
+      api.receive.mockRejectedValueOnce(lost());
+      await receiveAndPrint();
+      await screen.findByText(UNSURE);
+      api.list.mockResolvedValue([line({ id: 'in', skuId: '2', copies: 8 })]);
+      api.receive.mockResolvedValue({ received: 1, lineIds: ['in'] });
+    };
+
+    it('입고하고 인쇄였으면 확인된 뒤 고른 매수만 한 번 인쇄한다', async () => {
+      await merged();
+      expect(print).not.toHaveBeenCalled();
+      await userEvent.click(await recheckButton());
+
+      await waitFor(() =>
+        expect(api.consume).toHaveBeenCalledWith([{ id: 'in', copies: 3 }])
+      );
+      expect(print).toHaveBeenCalledTimes(1);
+      expect(mockSkuImages.mock.calls.map(([body]) => body.items)).toEqual([
+        [{ skuId: '2', copies: 3 }],
+      ]);
+      const [first, second] = api.receive.mock.calls;
+      expect(second).toEqual(first);
+    });
+
+    it('화면을 떠났다 돌아오면 남아 있고, 확인돼도 인쇄하거나 줄을 고르지 않는다', async () => {
+      await merged();
+      cleanup();
+      setup('w2');
+
+      expect((await screen.findByText(UNSURE)).textContent).toContain(
+        '부천 창고에 상품2 옵션2 3장을'
+      );
+      expect(printButton().hasAttribute('disabled')).toBe(true);
+      await userEvent.click(await recheckButton());
+
+      await waitFor(() => expect(toast.success).toHaveBeenCalled());
+      const [first, second] = api.receive.mock.calls;
+      expect(second).toEqual(first);
+      expect(second[0].warehouseId).toBe('w1');
+      await waitFor(() => expect(screen.queryByText(UNSURE)).toBeNull());
+      expect(print).not.toHaveBeenCalled();
+      expect(mockSkuImages).not.toHaveBeenCalled();
+      expect(printButton().textContent).toBe('선택한 0줄 인쇄 · 0장');
+    });
+
+    it('보내는 중에 떠나면 돌아온 화면은 잠겨 있고, 늦게 성공해도 인쇄하지 않는다', async () => {
+      const sending =
+        deferred<Awaited<ReturnType<typeof labelQueueClient.receive>>>();
+      mockSkuImages.mockImplementation(async (body) => drawItems(body));
+      await openTwo([fresh]);
+      api.receive.mockReturnValue(sending.promise);
+      await receiveAndPrint();
+      await waitFor(() => expect(api.receive).toHaveBeenCalledTimes(1));
+      cleanup();
+      setup();
+      await screen.findByText('바코드 인쇄대기 목록 1줄');
+
+      expect(screen.getByText(/입고를 보내고 있어요/)).toBeTruthy();
+      expect(shelfOf(2).disabled).toBe(true);
+      await act(async () => sending.resolve({ received: 1, lineIds: ['n'] }));
+
+      await waitFor(() => expect(shelfOf(2).disabled).toBe(false));
+      expect(mockSkuImages).not.toHaveBeenCalled();
+      expect(print).not.toHaveBeenCalled();
+    });
+
+    it('다른 사용자에게는 보이지도 막지도 않고, 본인이 돌아오면 남아 있다', async () => {
+      await merged();
+      cleanup();
+      mockMe = { id: 'other' };
+      setup();
+      await screen.findByText('바코드 인쇄대기 목록 1줄');
+      expect(screen.queryByText(UNSURE)).toBeNull();
+      expect(
+        screen.getByRole<HTMLSelectElement>('combobox', { name: '입고 창고' })
+          .disabled
+      ).toBe(false);
+      cleanup();
+
+      mockMe = { id: 'me' };
+      setup();
+      expect(await screen.findByText(UNSURE)).toBeTruthy();
+    });
+
+    it('누구인지 모르면 입고를 보내지 않는다', async () => {
+      mockMe = undefined;
+      await openTwo([fresh]);
+      await receiveAll();
+
+      expect(
+        await screen.findByText(
+          '내 계정을 확인하지 못했어요. 새로고침한 뒤 다시 눌러 주세요'
+        )
+      ).toBeTruthy();
+      expect(api.receive).not.toHaveBeenCalled();
+    });
+
+    it('권한이 사라지면 다시 확인할 수 없고, 권한이 돌아오면 같은 요청으로 확인한다', async () => {
+      await merged();
+      cleanup();
+      mockHeld = ['inventory.stock.read'];
+      setup();
+
+      expect(await screen.findByText(UNSURE)).toBeTruthy();
+      expect(screen.queryByRole('button', { name: '다시 확인' })).toBeNull();
+      cleanup();
+
+      mockHeld = ['inventory.stock.read', 'inventory.stock.operate'];
+      setup();
+      await userEvent.click(await recheckButton());
+      await waitFor(() => expect(toast.success).toHaveBeenCalled());
+      const [first, second] = api.receive.mock.calls;
+      expect(second).toEqual(first);
+    });
+
+    it('다시 확인한 답이 목록이 바뀌었다는 거절이면 남은 요청을 풀고 새 키로 보내게 한다', async () => {
+      await openTwo([fresh]);
+      api.receive
+        .mockRejectedValueOnce(lost())
+        .mockRejectedValueOnce(changed());
+      await receiveAll();
+      await userEvent.click(await recheckButton());
+
+      expect(await screen.findByText(QUEUE_CHANGED)).toBeTruthy();
+      expect(screen.queryByText(UNSURE)).toBeNull();
+      await receiveAll();
+      await waitFor(() => expect(api.receive).toHaveBeenCalledTimes(3));
+      const keys = api.receive.mock.calls.map(([b]) => b.idempotencyKey);
+      expect(keys[1]).toBe(keys[0]);
+      expect(keys[2]).not.toBe(keys[0]);
+    });
   });
 
   it('입고 권한이 없으면 선반 칸이 없다', async () => {
@@ -1306,6 +1558,16 @@ describe('들어갈 선반', () => {
 describe('한 줄이 200장을 넘으면', () => {
   const parts = (id: 'id' | 'skuId', value: string, ...copies: number[]) =>
     copies.map((n) => ({ [id]: value, copies: n }));
+  const sum = (items: readonly { copies: number }[]) =>
+    items.reduce((total, item) => total + item.copies, 0);
+  /** 번마다 그려 달라고 한 장수, 인쇄 창에 넘긴 장수, 목록에서 뺀 장수. */
+  const sheetsOf = () => ({
+    drawn: mockSkuImages.mock.calls.map(([body]) => sum(body.items)),
+    printed: print.mock.calls.map(([images]) => sum(images)),
+    consumed: api.consume.mock.calls.map(([items]) => sum(items)),
+  });
+  const draws = () =>
+    mockSkuImages.mockImplementation(async (body) => drawItems(body));
   const openOne = async (copies: number) => {
     api.list.mockResolvedValue([line({ id: 'a', skuId: '1', copies })]);
     setup();
@@ -1314,7 +1576,7 @@ describe('한 줄이 200장을 넘으면', () => {
   };
 
   it('나눠 모두 인쇄하고 같은 줄에서 나눠 뺀다', async () => {
-    mockSkuImages.mockResolvedValue(batch(220));
+    draws();
     await openOne(220);
 
     const copies = screen.getByRole<HTMLInputElement>('textbox', {
@@ -1330,17 +1592,24 @@ describe('한 줄이 200장을 넘으면', () => {
       parts('skuId', '1', 200, 20)
     );
     expect(api.consume).toHaveBeenCalledWith(parts('id', 'a', 200, 20));
+    expect(sheetsOf()).toEqual({
+      drawn: [220],
+      printed: [220],
+      consumed: [220],
+    });
   });
 
   it('입고됨 190장에 30장을 입고하고 인쇄하면 220장을 나눠 인쇄한다', async () => {
+    const before = [
+      line({ id: 'in', skuId: '1', copies: 190 }),
+      line({ id: 'out', skuId: '1', copies: 30, received: false }),
+    ];
     api.list
-      .mockResolvedValueOnce([
-        line({ id: 'in', skuId: '1', copies: 190 }),
-        line({ id: 'out', skuId: '1', copies: 30, received: false }),
-      ])
+      .mockResolvedValueOnce(before)
+      .mockResolvedValueOnce(before)
       .mockResolvedValue([line({ id: 'in', skuId: '1', copies: 220 })]);
     api.receive.mockResolvedValue({ received: 1, lineIds: ['in'] });
-    mockSkuImages.mockResolvedValue(batch(220));
+    draws();
     setup();
     await screen.findByText('바코드 인쇄대기 목록 2줄');
     fireEvent.click(screen.getByRole('checkbox', { name: '모두 선택' }));
@@ -1349,25 +1618,59 @@ describe('한 줄이 200장을 넘으면', () => {
 
     await waitFor(() => expect(api.consume).toHaveBeenCalled());
     expect(api.consume).toHaveBeenCalledWith(parts('id', 'in', 200, 20));
+    expect(sheetsOf()).toEqual({
+      drawn: [220],
+      printed: [220],
+      consumed: [220],
+    });
   });
 
-  it('한 줄만 골랐는데 500장을 넘으면 500장을 먼저 인쇄하고 나머지는 남긴다', async () => {
-    mockSkuImages.mockResolvedValue(batch(500));
-    await openOne(620);
-    api.consume.mockImplementation(async () => {
-      api.list.mockResolvedValue([line({ id: 'a', skuId: '1', copies: 120 })]);
+  it.each([
+    ['바로 되면', false],
+    ['한 번 실패하면', true],
+  ])(
+    '한 줄이 620장이면 500장을 먼저 인쇄하고, 이어서 누른 120장이 %s 그 120장만 다시 인쇄한다',
+    async (_name, failsOnce) => {
+      let left = 620;
+      const now = () => [line({ id: 'a', skuId: '1', copies: left })];
+      draws();
+      await openOne(620);
+      api.list.mockImplementation(async () => (left > 0 ? now() : []));
+      api.consume.mockImplementation(async (items) => {
+        left -= sum(items);
 
-      return { consumed: 500, removed: 0 };
-    });
+        return { consumed: sum(items), removed: left > 0 ? 0 : 1 };
+      });
 
-    expect(printButton().textContent).toBe('선택한 1줄 인쇄 · 620장 중 500장');
-    fireEvent.click(printButton());
-
-    expect(
+      expect(printButton().textContent).toBe(
+        '선택한 1줄 인쇄 · 620장 중 500장'
+      );
+      fireEvent.click(printButton());
       await screen.findByText(
         '바코드 500장을 인쇄 창으로 보냈어요. 120장은 목록에 남겨 뒀어요'
-      )
-    ).toBeTruthy();
-    expect(api.consume).toHaveBeenCalledWith(parts('id', 'a', 200, 200, 100));
-  });
+      );
+      expect(api.consume).toHaveBeenCalledWith(parts('id', 'a', 200, 200, 100));
+
+      pick('상품1 옵션1');
+      expect(printButton().textContent).toBe('선택한 1줄 인쇄 · 120장');
+
+      if (failsOnce) {
+        print.mockRejectedValueOnce(new Error('인쇄 창이 막혔어요'));
+        fireEvent.click(printButton());
+        await screen.findByText('인쇄 창이 막혔어요');
+        expect(api.consume).toHaveBeenCalledTimes(1);
+        expect(printButton().textContent).toBe('선택한 1줄 인쇄 · 120장');
+      }
+
+      fireEvent.click(printButton());
+      await screen.findByText('인쇄대기 줄이 없어요');
+
+      const tried = failsOnce ? [500, 120, 120] : [500, 120];
+      expect(sheetsOf()).toEqual({
+        drawn: tried,
+        printed: tried,
+        consumed: [500, 120],
+      });
+    }
+  );
 });

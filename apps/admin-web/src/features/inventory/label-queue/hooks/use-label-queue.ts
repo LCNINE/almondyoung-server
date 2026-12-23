@@ -1,6 +1,5 @@
 'use client';
 
-import { useRef } from 'react';
 import {
   useMutation,
   useQuery,
@@ -11,15 +10,14 @@ import { isCustomError } from '@/lib/api/customError';
 import {
   labelQueueClient,
   type LabelQueueAddItem,
-  type LabelQueueExpectedLine,
-  type LabelQueueShelf,
   type LabelQueueLine,
+  type LabelQueueReceiveRequest,
   type LabelQueueSort,
 } from '@/lib/api/domains/inventory/label-queue.client';
 import { inventoryQueryKeys } from '@/lib/services/inventory/query-keys';
 import type { PermissionRequirement } from '@/lib/auth/mutation-permission';
 
-export const LABEL_QUEUE_KEY = ['label-queue'] as const;
+export const LABEL_QUEUE_KEY = inventoryQueryKeys.labelQueue;
 
 export const labelQueueKey = (sort: LabelQueueSort, warehouseId = '') =>
   [...LABEL_QUEUE_KEY, sort, warehouseId] as const;
@@ -36,6 +34,22 @@ export const readLabelQueue = (
   sort: LabelQueueSort,
   warehouseId: string
 ) => qc.getQueryState<LabelQueueLine[]>(labelQueueKey(sort, warehouseId));
+
+/** 앞서 떠난 읽기는 버리고, 지금 서버에 있는 목록을 읽어 화면에도 보인다. */
+export const fetchLabelQueue = async (
+  qc: QueryClient,
+  sort: LabelQueueSort,
+  warehouseId: string
+) => {
+  await qc.cancelQueries({ queryKey: LABEL_QUEUE_KEY });
+
+  const lines = await labelQueueClient.list(sort, warehouseId || undefined);
+
+  await qc.cancelQueries({ queryKey: LABEL_QUEUE_KEY });
+  qc.setQueryData(labelQueueKey(sort, warehouseId), lines);
+
+  return lines;
+};
 
 export const useLabelQueue = (
   sort: LabelQueueSort,
@@ -141,12 +155,7 @@ export function rejectedForSure(error: unknown): boolean {
 export const receiveRefused = (error: unknown) =>
   rejectedForSure(error) && !(isCustomError(error) && error.statusCode === 403);
 
-export interface ReceiveInput {
-  ids: string[];
-  warehouseId: string;
-  expected?: LabelQueueExpectedLine[];
-  shelves?: LabelQueueShelf[];
-}
+type ReceiveInput = Omit<LabelQueueReceiveRequest, 'idempotencyKey'>;
 
 export const normalizeReceiveInput = (input: ReceiveInput): ReceiveInput => ({
   ids: [...new Set(input.ids.map((id) => id.toLowerCase()))].sort(),
@@ -163,47 +172,19 @@ export const normalizeReceiveInput = (input: ReceiveInput): ReceiveInput => ({
   }),
 });
 
-const receiveSignature = (input: ReceiveInput) => {
-  const normal = normalizeReceiveInput(input);
-
-  return JSON.stringify([
-    normal.warehouseId,
-    normal.ids,
-    normal.expected,
-    normal.shelves,
-  ]);
-};
-
 export const useReceiveQueue = () => {
   const qc = useQueryClient();
-  const keys = useRef(new Map<string, string>());
-
-  const keyFor = (input: ReceiveInput) => {
-    const signature = receiveSignature(input);
-    const kept = keys.current.get(signature);
-
-    if (kept) return kept;
-
-    const fresh = crypto.randomUUID();
-    keys.current.set(signature, fresh);
-
-    return fresh;
-  };
 
   return useMutation({
     networkMode: 'always',
-    mutationFn: (input: ReceiveInput) =>
+    mutationFn: ({ idempotencyKey, ...input }: LabelQueueReceiveRequest) =>
       labelQueueClient.receive({
         ...normalizeReceiveInput(input),
-        idempotencyKey: keyFor(input),
+        idempotencyKey,
       }),
-    onSuccess: (_data, input) => {
-      keys.current.delete(receiveSignature(input));
+    onSuccess: () => {
       void qc.invalidateQueries({ queryKey: inventoryQueryKeys.stocks });
       void qc.invalidateQueries({ queryKey: inventoryQueryKeys.inbounds });
-    },
-    onError: (error, input) => {
-      if (receiveRefused(error)) keys.current.delete(receiveSignature(input));
     },
     onSettled: () => refreshQueue(qc),
   });
