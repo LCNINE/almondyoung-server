@@ -4,13 +4,15 @@ import {
   createPriceListPricesWorkflow,
   releaseLockStep,
   removePriceListPricesWorkflow,
+  updatePriceListPricesWorkflow,
 } from '@medusajs/medusa/core-flows';
 import { MEMBERSHIP_PRICE_CURRENCY } from './rules';
 import { prepareMembershipPriceSyncStep, type MembershipPriceSyncInput } from './steps';
 
 /**
- * 한 상품의 멤버십가 교체. 새 가격을 넣은 뒤 옛 가격을 지워서, 중간에 끊겨도 멤버십가가 비지 않는다.
- * 스텝이 실패하면 앞 스텝이 보상으로 되감긴다. 같은 상품의 동시 교체는 같은 옛 행을 읽어 가격이 겹치므로 잠근다.
+ * 한 상품의 멤버십가 교체. 이미 있는 행은 지우지 않고 금액만 고쳐서, 어느 단계에서 실패하거나 보상이 돌아도
+ * 멤버십가가 비지 않는다. 지우는 것은 중복 행과 멤버십가가 사라진 옵션의 행뿐이다.
+ * 첫 가격을 동시에 넣으면 행이 겹치므로 잠근다.
  */
 export const syncProductMembershipPriceWorkflow = createWorkflow(
   'sync-product-membership-price',
@@ -20,19 +22,19 @@ export const syncProductMembershipPriceWorkflow = createWorkflow(
 
     const plan = prepareMembershipPriceSyncStep(input);
 
+    const writes = transform({ input, plan }, ({ input, plan }) => {
+      const toList = <T extends object>(prices: T[]) =>
+        prices.length === 0
+          ? []
+          : [{ id: input.price_list_id, prices: prices.map((p) => ({ ...p, currency_code: MEMBERSHIP_PRICE_CURRENCY })) }];
+
+      return { create: toList(plan.pricesToCreate), update: toList(plan.pricesToUpdate) };
+    });
+    updatePriceListPricesWorkflow.runAsStep({
+      input: { data: transform({ writes }, ({ writes }) => writes.update) },
+    });
     createPriceListPricesWorkflow.runAsStep({
-      input: {
-        data: transform({ input, plan }, ({ input, plan }) =>
-          plan.pricesToCreate.length === 0
-            ? []
-            : [
-                {
-                  id: input.price_list_id,
-                  prices: plan.pricesToCreate.map((p) => ({ ...p, currency_code: MEMBERSHIP_PRICE_CURRENCY })),
-                },
-              ],
-        ),
-      },
+      input: { data: transform({ writes }, ({ writes }) => writes.create) },
     });
     removePriceListPricesWorkflow.runAsStep({
       input: { ids: transform({ plan }, ({ plan }) => plan.priceIdsToDelete) },
@@ -43,6 +45,7 @@ export const syncProductMembershipPriceWorkflow = createWorkflow(
     return new WorkflowResponse(
       transform({ plan }, ({ plan }) => ({
         created: plan.pricesToCreate.length,
+        updated: plan.pricesToUpdate.length,
         deleted: plan.priceIdsToDelete.length,
       })),
     );

@@ -8,35 +8,47 @@ export type CurrentMembershipPrice = MembershipPriceInput & {
   currency_code: string;
   min_quantity: number | null;
   max_quantity: number | null;
+  rules_count: number;
 };
 
 export type MembershipPriceSyncPlan = {
   pricesToCreate: MembershipPriceInput[];
+  pricesToUpdate: Array<MembershipPriceInput & { id: string }>;
   priceIdsToDelete: string[];
 };
 
-/** 이미 맞는 행은 옵션마다 하나만 남기고, 나머지는 지운다. 남길 행이 없는 옵션만 새로 넣는다. */
+/** 원화이고 수량·개별 조건이 없는 행만 상시 멤버십가다. */
+const isAlwaysOn = (row: CurrentMembershipPrice) =>
+  row.currency_code === MEMBERSHIP_PRICE_CURRENCY &&
+  row.min_quantity === null &&
+  row.max_quantity === null &&
+  row.rules_count === 0;
+
+/** 옵션마다 한 행을 남겨 금액만 고친다. 남길 행이 없으면 새로 넣고, 남기지 않은 행은 지운다. */
 export function planMembershipPriceSync(
   desired: MembershipPriceInput[],
   current: CurrentMembershipPrice[],
 ): MembershipPriceSyncPlan {
-  const amountByVariant = new Map(desired.map((p) => [p.variant_id, p.amount]));
+  const pricesToCreate: MembershipPriceSyncPlan['pricesToCreate'] = [];
+  const pricesToUpdate: MembershipPriceSyncPlan['pricesToUpdate'] = [];
   const kept = new Set<string>();
-  const priceIdsToDelete: string[] = [];
 
-  for (const row of current) {
-    const matches =
-      row.currency_code === MEMBERSHIP_PRICE_CURRENCY &&
-      row.min_quantity === null &&
-      row.max_quantity === null &&
-      row.amount === amountByVariant.get(row.variant_id);
+  for (const price of desired) {
+    const rows = current.filter((row) => row.variant_id === price.variant_id && isAlwaysOn(row));
+    const keep = rows.find((row) => row.amount === price.amount) ?? rows[0];
 
-    if (matches && !kept.has(row.variant_id)) {
-      kept.add(row.variant_id);
-    } else {
-      priceIdsToDelete.push(row.id);
+    if (!keep) {
+      pricesToCreate.push(price);
+      continue;
     }
+
+    kept.add(keep.id);
+    if (keep.amount !== price.amount) pricesToUpdate.push({ id: keep.id, ...price });
   }
 
-  return { pricesToCreate: desired.filter((p) => !kept.has(p.variant_id)), priceIdsToDelete };
+  return {
+    pricesToCreate,
+    pricesToUpdate,
+    priceIdsToDelete: current.filter((row) => !kept.has(row.id)).map((row) => row.id),
+  };
 }

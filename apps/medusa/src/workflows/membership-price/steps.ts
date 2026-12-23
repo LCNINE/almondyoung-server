@@ -8,7 +8,7 @@ export type MembershipPriceSyncInput = {
   prices: MembershipPriceInput[];
 };
 
-/** 현재 가격을 DB 에서 직접 읽고 계획을 세운다. 지울 id 는 여기서 읽은 것뿐이라 이번에 넣는 가격은 지워지지 않는다. */
+/** 현재 가격을 DB 에서 직접 읽고 계획을 세운다. */
 export const prepareMembershipPriceSyncStep = createStep(
   'prepare-membership-price-sync',
   async (input: MembershipPriceSyncInput, { container }) => {
@@ -16,7 +16,7 @@ export const prepareMembershipPriceSyncStep = createStep(
     const [{ rows: variants }, { rows: prices }] = await Promise.all([
       knex.raw(`select id from product_variant where product_id = ? and deleted_at is null`, [input.product_id]),
       knex.raw(
-        `select pr.id, pv.id as variant_id, pr.amount, pr.currency_code, pr.min_quantity, pr.max_quantity
+        `select pr.id, pv.id as variant_id, pr.amount, pr.currency_code, pr.min_quantity, pr.max_quantity, pr.rules_count
            from price pr
            join product_variant_price_set pvps on pvps.price_set_id = pr.price_set_id and pvps.deleted_at is null
            join product_variant pv on pv.id = pvps.variant_id and pv.deleted_at is null
@@ -44,6 +44,7 @@ export const prepareMembershipPriceSyncStep = createStep(
       currency_code: String(r.currency_code),
       min_quantity: toNumber(r.min_quantity),
       max_quantity: toNumber(r.max_quantity),
+      rules_count: Number(r.rules_count ?? 0),
     }));
 
     return new StepResponse<MembershipPriceSyncPlan>(planMembershipPriceSync(input.prices, current));

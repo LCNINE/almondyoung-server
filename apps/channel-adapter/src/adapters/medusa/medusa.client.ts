@@ -15,7 +15,7 @@ import type { ProductSellableQuantityChangedPayload } from '@packages/event-cont
 import type { ChannelCancelRefundMode } from '@packages/event-contracts/streams';
 import { LIFECYCLE_PAYMENT_STATUSES, PAYMENT_ACCEPTED_STATUSES } from './medusa-order-status';
 import { recordAutoIssueOutcome, recordAutoIssueFailure } from '../../observability/coupon-issue.metrics';
-import { MEDUSA_INCOMPLETE_RESPONSE, MEDUSA_ROUTE_MISSING } from './transient-error';
+import { MEDUSA_INCOMPLETE_RESPONSE, MEDUSA_LOCK_BUSY, MEDUSA_ROUTE_MISSING } from './transient-error';
 
 type CoreShippingProjectionStatus = 'partially_shipped' | 'shipped' | 'partially_delivered' | 'delivered' | 'recalled';
 
@@ -2338,7 +2338,7 @@ export class MedusaClient {
   }
 
   /**
-   * 상품 하나의 멤버십가를 Medusa 가 한 워크플로로 교체한다(새 가격을 넣은 뒤 옛 가격 삭제). 빈 배열이면 모두 뺀다.
+   * 상품 하나의 멤버십가를 Medusa 가 한 워크플로로 교체한다(이미 있는 가격은 금액만 고친다). 빈 배열이면 모두 뺀다.
    * 라우트가 없는 Medusa 의 404 는 `MEDUSA_ROUTE_MISSING` 을 달아 던져, 배포가 끝날 때까지 다시 시도하게 한다.
    */
   async syncProductMembershipPrices(
@@ -2355,9 +2355,10 @@ export class MedusaClient {
     const message = typeof body.message === 'string' ? body.message : `status ${status}`;
     this.logger.error(`Failed to sync membership prices of product ${productId} (status=${status}): ${message}`);
     const routeMissing = status === 404 && body.type !== 'not_found';
+    const code = routeMissing ? MEDUSA_ROUTE_MISSING : status === 409 ? MEDUSA_LOCK_BUSY : undefined;
     throw Object.assign(new Error(`Medusa syncProductMembershipPrices failed: ${message}`), {
       status,
-      ...(routeMissing ? { code: MEDUSA_ROUTE_MISSING } : {}),
+      ...(code ? { code } : {}),
     });
   }
 

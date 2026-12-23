@@ -66,7 +66,7 @@ medusaIntegrationTestRunner({
         expect(await amounts()).toEqual([800, 900]);
 
         const res = await sync(product, [['빨강', 700], ['파랑', 800]]);
-        expect(res.data).toEqual({ created: 1, deleted: 1 });
+        expect(res.data).toEqual({ created: 0, updated: 1, deleted: 0 });
         expect(await amounts()).toEqual([700, 800]);
 
         await sync(product, []);
@@ -76,31 +76,52 @@ medusaIntegrationTestRunner({
       it('같은 값을 다시 보내면 행을 건드리지 않는다', async () => {
         await sync(product, [['빨강', 900]]);
         const before = await listPrices();
-        expect((await sync(product, [['빨강', 900]])).data).toEqual({ created: 0, deleted: 0 });
+        expect((await sync(product, [['빨강', 900]])).data).toEqual({ created: 0, updated: 0, deleted: 0 });
         expect(await listPrices()).toEqual(before);
       });
 
-      it('새 가격을 넣다가 실패하면 옛 가격이 그대로 남는다', async () => {
+      /** 실제로 DB 를 바꾼 뒤 던져, 커밋은 됐는데 실패로 보이는 상황을 만든다. */
+      const failAfter = async (method: string, run: () => Promise<any>) => {
+        const pricing = getContainer().resolve(Modules.PRICING) as any;
+        const original = pricing[method].bind(pricing);
+        const spy = jest.spyOn(pricing, method).mockImplementationOnce(async (...args: any[]) => {
+          await original(...args);
+          throw new Error('injected');
+        });
+        try {
+          const res = await run();
+          expect(spy).toHaveBeenCalled();
+          return res;
+        } finally {
+          spy.mockRestore();
+        }
+      };
+      /** 옛 방식이 남긴 중복 행을 만든다. */
+      const addDuplicate = (color: string, amount: number) =>
+        api.post(
+          `/admin/price-lists/${listId}/prices/batch`,
+          { create: [{ variant_id: variantId(product, color), amount, currency_code: 'krw' }] },
+          c.adminHeaders,
+        );
+
+      it('금액을 고친 직후 실패해도 멤버십가가 남고, 다시 보내면 맞춰진다', async () => {
         await sync(product, [['빨강', 900]]);
-        const spy = jest
-          .spyOn(getContainer().resolve(Modules.PRICING) as any, 'addPriceListPrices')
-          .mockRejectedValueOnce(new Error('injected'));
-        const res = await sync(product, [['빨강', 700]]);
-        expect(spy).toHaveBeenCalledTimes(1);
-        spy.mockRestore();
+        const res = await failAfter('updatePriceListPrices', () => sync(product, [['빨강', 700]]));
         expect(res.status).toBe(500);
-        expect(await amounts()).toEqual([900]);
+        expect(await amounts()).toHaveLength(1);
+
+        expect((await sync(product, [['빨강', 700]])).status).toBe(200);
+        expect(await amounts()).toEqual([700]);
       });
 
-      it('옛 가격을 지우다가 실패하면 새 가격을 되감고, 다시 보내면 맞춰진다', async () => {
+      it('중복 행을 지운 직후 실패해도 멤버십가가 남고, 다시 보내면 하나로 맞춰진다', async () => {
         await sync(product, [['빨강', 900]]);
-        const spy = jest
-          .spyOn(getContainer().resolve(Modules.PRICING) as any, 'softDeletePrices')
-          .mockRejectedValueOnce(new Error('injected'));
-        const res = await sync(product, [['빨강', 700]]);
-        spy.mockRestore();
+        await addDuplicate('빨강', 600);
+        expect(await amounts()).toEqual([600, 900]);
+
+        const res = await failAfter('softDeletePrices', () => sync(product, [['빨강', 700]]));
         expect(res.status).toBe(500);
-        expect(await amounts()).toEqual([900]);
+        expect((await amounts()).length).toBeGreaterThan(0);
 
         expect((await sync(product, [['빨강', 700]])).status).toBe(200);
         expect(await amounts()).toEqual([700]);

@@ -7,6 +7,7 @@ const current = (id: string, variant_id: string, amount: number, extra: Partial<
   currency_code: 'krw',
   min_quantity: null,
   max_quantity: null,
+  rules_count: 0,
   ...extra,
 });
 
@@ -14,11 +15,12 @@ describe('planMembershipPriceSync', () => {
   it('값이 같으면 아무것도 쓰지 않는다', () => {
     expect(planMembershipPriceSync([{ variant_id: 'v1', amount: 90 }], [current('p1', 'v1', 90)])).toEqual({
       pricesToCreate: [],
+      pricesToUpdate: [],
       priceIdsToDelete: [],
     });
   });
 
-  it('바뀐 옵션만 새로 넣고 그 옵션의 옛 행을 지운다', () => {
+  it('바뀐 옵션은 행을 지우지 않고 금액만 고친다', () => {
     expect(
       planMembershipPriceSync(
         [
@@ -27,16 +29,22 @@ describe('planMembershipPriceSync', () => {
         ],
         [current('p1', 'v1', 90), current('p2', 'v2', 100)],
       ),
-    ).toEqual({ pricesToCreate: [{ variant_id: 'v1', amount: 80 }], priceIdsToDelete: ['p1'] });
+    ).toEqual({
+      pricesToCreate: [],
+      pricesToUpdate: [{ id: 'p1', variant_id: 'v1', amount: 80 }],
+      priceIdsToDelete: [],
+    });
   });
 
   it('비어 있던 상품에는 넣기만 하고, 멤버십가가 사라지면 지우기만 한다', () => {
     expect(planMembershipPriceSync([{ variant_id: 'v1', amount: 90 }], [])).toEqual({
       pricesToCreate: [{ variant_id: 'v1', amount: 90 }],
+      pricesToUpdate: [],
       priceIdsToDelete: [],
     });
     expect(planMembershipPriceSync([], [current('p1', 'v1', 90)])).toEqual({
       pricesToCreate: [],
+      pricesToUpdate: [],
       priceIdsToDelete: ['p1'],
     });
   });
@@ -47,15 +55,31 @@ describe('planMembershipPriceSync', () => {
         [{ variant_id: 'v1', amount: 90 }],
         [current('p1', 'v1', 90), current('p2', 'v1', 90), current('p3', 'v1', 70)],
       ),
-    ).toEqual({ pricesToCreate: [], priceIdsToDelete: ['p2', 'p3'] });
+    ).toEqual({ pricesToCreate: [], pricesToUpdate: [], priceIdsToDelete: ['p2', 'p3'] });
   });
 
-  it('금액이 같아도 통화나 수량 조건이 다르면 바꾼다', () => {
+  it('중복 행이 모두 옛 금액이면 하나만 고치고 나머지를 지운다', () => {
     expect(
       planMembershipPriceSync(
         [{ variant_id: 'v1', amount: 90 }],
-        [current('p1', 'v1', 90, { min_quantity: 3 }), current('p2', 'v1', 90, { currency_code: 'usd' })],
+        [current('p1', 'v1', 80), current('p2', 'v1', 70)],
       ),
-    ).toEqual({ pricesToCreate: [{ variant_id: 'v1', amount: 90 }], priceIdsToDelete: ['p1', 'p2'] });
+    ).toEqual({
+      pricesToCreate: [],
+      pricesToUpdate: [{ id: 'p1', variant_id: 'v1', amount: 90 }],
+      priceIdsToDelete: ['p2'],
+    });
+  });
+
+  it.each([
+    ['수량 조건', { min_quantity: 3 }],
+    ['다른 통화', { currency_code: 'usd' }],
+    ['개별 조건', { rules_count: 1 }],
+  ])('금액이 같아도 %s 이 붙은 행은 상시 멤버십가로 치지 않는다', (_name, extra) => {
+    expect(planMembershipPriceSync([{ variant_id: 'v1', amount: 90 }], [current('p1', 'v1', 90, extra)])).toEqual({
+      pricesToCreate: [{ variant_id: 'v1', amount: 90 }],
+      pricesToUpdate: [],
+      priceIdsToDelete: ['p1'],
+    });
   });
 });

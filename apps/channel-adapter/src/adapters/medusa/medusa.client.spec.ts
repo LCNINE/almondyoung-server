@@ -959,7 +959,7 @@ describe('MedusaClient.syncProductMembershipPrices', () => {
   }
 
   it('replaces the membership prices with one request', async () => {
-    const { client, postAdmin } = makeClient({ status: 200, body: { created: 1, deleted: 1 } });
+    const { client, postAdmin } = makeClient({ status: 200, body: { created: 0, updated: 1, deleted: 0 } });
     const prices = [{ variant_id: 'variant_1', amount: 90 }];
 
     await client.syncProductMembershipPrices('prod_1', 'plist_1', prices);
@@ -974,6 +974,7 @@ describe('MedusaClient.syncProductMembershipPrices', () => {
   it.each([
     ['a gateway timeout', { status: 504, body: {} }, true],
     ['a route the running Medusa does not have yet', { status: 404, body: {} }, true],
+    ['another request holding the product lock', { status: 409, body: { type: 'conflict' } }, true],
     ['a rejected body', { status: 400, body: { type: 'invalid_data', message: 'bad' } }, false],
   ])('throws on %s', async (_name, response, transient) => {
     const { client } = makeClient(response);
