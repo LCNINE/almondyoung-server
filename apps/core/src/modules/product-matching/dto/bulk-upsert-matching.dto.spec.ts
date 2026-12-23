@@ -15,7 +15,12 @@ function item(overrides: Record<string, unknown> = {}) {
 
 describe('BulkUpsertMatchingDto', () => {
   it('accepts 1 to 500 items and keeps the item fields', async () => {
-    const first = item({ expectUnlinked: true, expectNotLive: true, keepUnlinked: true, masterId: randomUUID() });
+    const first = item({
+      expectedLinks: [{ skuId: randomUUID(), quantity: 2 }],
+      expectNotLive: true,
+      keepUnlinked: true,
+      masterId: randomUUID(),
+    });
 
     await expect(validate({ items: [first] })).resolves.toMatchObject({ items: [first] });
     await expect(validate({ items: Array.from({ length: 500 }, () => item()) })).resolves.toBeDefined();
@@ -33,7 +38,10 @@ describe('BulkUpsertMatchingDto', () => {
     ['an array item', { items: [[]] }],
     ['a missing variantId', { items: [item({ variantId: undefined })] }],
     ['a non UUID variantId', { items: [item({ variantId: 'x' })] }],
-    ['a non boolean expectUnlinked', { items: [item({ expectUnlinked: 'yes' })] }],
+    ['expectedLinks that are not a list', { items: [item({ expectedLinks: true })] }],
+    ['an expected link without a quantity', { items: [item({ expectedLinks: [{ skuId: randomUUID() }] })] }],
+    ['an expected link without a stock', { items: [item({ expectedLinks: [{ quantity: 1 }] })] }],
+    ['a null expected link', { items: [item({ expectedLinks: [null] })] }],
     ['a non boolean expectNotLive', { items: [item({ expectNotLive: 'yes' })] }],
     ['a non boolean keepUnlinked', { items: [item({ keepUnlinked: 'yes' })] }],
     ['an invalid nested newSku', { items: [item({ links: [{ newSku: { name: '' } }] })] }],
@@ -57,6 +65,13 @@ describe('BulkUpsertMatchingDto', () => {
 
   it('keeps an explicit empty links array', async () => {
     await expect(validate({ items: [item({ links: [] })] })).resolves.toMatchObject({ items: [{ links: [] }] });
+  });
+
+  it('keeps empty expected links and leaves omitted ones out', async () => {
+    const dto = await validate({ items: [item({ expectedLinks: [] }), item()] });
+
+    expect(dto.items[0].expectedLinks).toEqual([]);
+    expect(dto.items[1].expectedLinks).toBeUndefined();
   });
 
   it('rejects a duplicate variantId regardless of letter case', async () => {

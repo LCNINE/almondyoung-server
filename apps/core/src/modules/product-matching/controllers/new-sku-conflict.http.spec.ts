@@ -3,6 +3,7 @@ import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify
 import { createGlobalExceptionFilters } from '../../../platform/http/exception-filters';
 import { createGlobalValidationPipe } from '../../../platform/http/validation-pipe';
 import { SkuNameRepeatedError, SkuNameTakenError } from '../../inventory/sku-catalog/sku-catalog.errors';
+import { VariantLinksChangedError } from '../product-matching.errors';
 import { NewSkuPermissionGuard } from '../guards/new-sku-permission.guard';
 import { NameMatchService } from '../name-match/name-match.service';
 import { ProductMatchingService } from '../services/product-matching.service';
@@ -77,6 +78,21 @@ describe('새 재고 이름 거절 (HTTP)', () => {
       expect(status).toBe(409);
       expect(body).toMatchObject({ code: 'SKU_NAME_REPEATED' });
       expect(body).not.toHaveProperty('errors');
+    });
+
+    it('그사이 연결이 바뀌었으면 409 와 옵션마다 지금 연결을 내려준다', async () => {
+      const variants = [
+        { variantId: ID, links: [{ skuId: SKU_ID, skuName: NAME, skuCode: 'P00001', quantity: 2 }] },
+        { variantId: SKU_ID, links: [] },
+      ];
+      const { status, body } = await send(new VariantLinksChangedError(variants));
+
+      expect(status).toBe(409);
+      expect(body).toMatchObject({
+        code: 'VARIANT_LINKS_CHANGED',
+        message: '그사이 재고 연결이 바뀐 옵션이 2개 있어요',
+        errors: variants,
+      });
     });
 
     it('다른 오류는 하던 대로 바꾼다', async () => {

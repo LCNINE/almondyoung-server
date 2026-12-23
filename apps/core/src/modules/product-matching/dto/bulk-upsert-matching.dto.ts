@@ -1,6 +1,7 @@
 import { ApiProperty, OmitType } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   ArrayUnique,
   IsArray,
   IsBoolean,
@@ -14,6 +15,7 @@ import {
   ValidatorConstraintInterface,
 } from 'class-validator';
 import { NewStockSkuDto } from '../../inventory/sku-catalog/dto/create-sku.dto';
+import { HeldStockLinkDto } from './held-stock-change.dto';
 import { MatchingLinkInputDto } from './matching-link-input.dto';
 import { UpsertMatchingDto } from './upsert-matching.dto';
 
@@ -33,10 +35,18 @@ export class BulkUpsertMatchingItemDto extends OmitType(UpsertMatchingDto, ['lin
   @IsUUID()
   variantId: string;
 
-  @ApiProperty({ description: 'true 면 이미 재고가 연결된 옵션일 때 409', required: false })
+  @ApiProperty({
+    description:
+      '화면이 마지막으로 읽은 재고 연결. 지금 연결이 이것과도 links 와도 다르면 409 와 지금 연결을 돌려주고 아무것도 저장하지 않는다. 생략하면 확인하지 않는다',
+    type: [HeldStockLinkDto],
+    required: false,
+  })
   @IsOptional()
-  @IsBoolean()
-  expectUnlinked?: boolean;
+  @IsArray()
+  @ArrayMaxSize(100)
+  @ValidateNested({ each: true })
+  @Type(() => HeldStockLinkDto)
+  expectedLinks?: HeldStockLinkDto[];
 
   @ApiProperty({ description: 'true 면 이미 판매 중인 버전에 들어간 옵션일 때 409', required: false })
   @IsOptional()

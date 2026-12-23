@@ -1,6 +1,6 @@
 import { SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
-import { BadRequestError, ConflictError } from '@app/shared';
+import { BadRequestError } from '@app/shared';
 import { LockWait } from '../../../platform/database/lock-wait';
 import { SkuCreationBusyError } from '../../inventory/sku-catalog/sku-catalog.errors';
 import { createGlobalValidationPipe } from '../../../platform/http/validation-pipe';
@@ -9,6 +9,7 @@ import { ProductModel3dProjection } from '../../catalog/core/products/services/p
 import { wmsTables } from '../../inventory/schema/inventory.schema';
 import { BulkUpsertMatchingDto } from '../dto/bulk-upsert-matching.dto';
 import { UpsertMatchingDto } from '../dto/upsert-matching.dto';
+import { VariantLinksChangedError } from '../product-matching.errors';
 import { ProductSkuMappingService } from './product-sku-mapping.service';
 
 const VARIANT = '11111111-1111-4111-8111-111111111111';
@@ -64,7 +65,7 @@ function createStore(
       return policy ? [policy] : [];
     }
 
-    return table === wmsTables.productVariantSkuLinks ? links : [];
+    return table === wmsTables.productVariantSkuLinks ? links.map((link) => ({ variantId: VARIANT, ...link })) : [];
   };
   const reading = () => {
     let table: unknown;
@@ -491,37 +492,102 @@ describe('새 재고를 만드는 요청의 잠금 기다리기', () => {
   });
 });
 
-describe('연결 없던 옵션이라고 알고 보낸 저장', () => {
+describe('화면이 본 연결을 함께 보낸 저장', () => {
   const OTHER = '77777777-7777-4777-8777-777777777777';
-  const linked = {
-    ...matched(STOCK_BOUND),
-    links: [{ productMatchingId: 'matching-1', variantId: VARIANT, skuId: OTHER, quantity: 1 }],
-  };
-  const save = (links: Row[]) => ({
-    items: [{ variantId: VARIANT, masterId: MASTER, links, policy: FIXED, expectUnlinked: true }],
+  const THIRD = '88888888-8888-4888-8888-888888888888';
+  const linkOf = (skuId: string, quantity = 1) => ({ skuId, quantity });
+  const rowsOf = (links: Row[]) => links.map((link) => ({ productMatchingId: 'matching-1', ...link }));
+  const storeWith = (links: Row[]) => createStore({ ...matched(STOCK_BOUND), links: rowsOf(links) });
+  const save = (links: Row[], expectedLinks?: Row[]) => ({
+    items: [{ variantId: VARIANT, masterId: MASTER, links, policy: FIXED, ...(expectedLinks && { expectedLinks }) }],
   });
 
-  it.each([
-    ['있는 재고 연결', [{ skuId: SKU, quantity: 1 }]],
-    ['같은 재고 연결', [{ skuId: OTHER, quantity: 1 }]],
-    ['번호가 붙은 새 재고 연결', [{ newSku: { id: OTHER, name: '새 재고', holderId: MASTER } }]],
-    ['연결 없는 판매 값', []],
-  ])('%s: 그사이 연결이 생겼으면 무엇이든 덮어쓰지 않고 거절한다', async (_name, links) => {
-    const store = createStore(linked);
-    const attempt = upsertMany(store, save(links));
+  it('화면이 본 연결 그대로면 저장한다', async () => {
+    const store = storeWith([linkOf(OTHER)]);
 
-    await expect(attempt).rejects.toBeInstanceOf(ConflictError);
-    await expect(attempt).rejects.toThrow('이미 재고가 연결된 옵션이 있습니다');
-    await attempt.catch((error: ConflictError) => expect(error.getErrorCode()).toBe('VARIANT_ALREADY_LINKED'));
-    expect(store.steps).toEqual([]);
-    expect(store.read().links).toEqual(linked.links);
+    await upsertMany(store, save([linkOf(SKU, 2)], [linkOf(OTHER)]));
+
+    expect(store.read().links).toEqual(rowsOf([linkOf(SKU, 2)]));
   });
 
-  it('여전히 연결이 없으면 저장한다', async () => {
+  it('연결이 없던 옵션이고 지금도 없으면 저장한다', async () => {
     const store = createStore();
 
-    await upsertMany(store, save([{ skuId: SKU, quantity: 2 }]));
+    await upsertMany(store, save([linkOf(SKU)], []));
 
-    expect(store.read().links).toEqual([{ productMatchingId: 'matching-1', skuId: SKU, quantity: 2 }]);
+    expect(store.read().links).toEqual(rowsOf([linkOf(SKU)]));
+  });
+
+  it.each<[string, Row[], Row[]]>([
+    ['다른 연결로 바꾸기', [linkOf(SKU)], [linkOf(OTHER)]],
+    ['연결이 없다고 보고 연결하기', [linkOf(SKU)], []],
+    ['연결 지우기', [], [linkOf(OTHER)]],
+    ['수량만 바뀐 연결', [linkOf(SKU)], [linkOf(THIRD, 2)]],
+    ['바꾸지 않은 연결', [linkOf(OTHER)], [linkOf(OTHER)]],
+    ['새 재고 연결', [{ newSku: { name: '새 재고', holderId: MASTER } }], [linkOf(OTHER)]],
+  ])('%s: 그사이 다른 연결이 들어왔으면 지금 연결을 알리고 아무것도 쓰지 않는다', async (_name, links, seen) => {
+    const store = storeWith([linkOf(THIRD, 3)]);
+    const attempt = upsertMany(store, save(links, seen));
+
+    await expect(attempt).rejects.toBeInstanceOf(VariantLinksChangedError);
+    await expect(attempt).rejects.toMatchObject({
+      variants: [{ variantId: VARIANT, links: [{ skuId: THIRD, quantity: 3 }] }],
+    });
+    expect(store.steps).toEqual([]);
+    expect(store.read().links).toEqual(rowsOf([linkOf(THIRD, 3)]));
+  });
+
+  it('그사이 연결이 지워졌으면 빈 연결을 알리고 거절한다', async () => {
+    const store = storeWith([]);
+
+    await expect(upsertMany(store, save([linkOf(SKU)], [linkOf(OTHER)]))).rejects.toMatchObject({
+      variants: [{ variantId: VARIANT, links: [] }],
+    });
+    expect(store.steps).toEqual([]);
+  });
+
+  it.each<[string, Row[], Row[]]>([
+    ['연결', [linkOf(SKU), linkOf(OTHER, 2)], [linkOf(THIRD)]],
+    ['연결 지우기', [], [linkOf(OTHER)]],
+  ])('%s: 커밋된 요청이 그대로 다시 오면 받아들인다', async (_name, links, seen) => {
+    const store = storeWith(seen);
+
+    await upsertMany(store, save(links, seen));
+    await upsertMany(store, save(links, seen));
+
+    expect(store.read().links).toEqual(rowsOf(links));
+  });
+
+  it('순서와 글자 크기가 달라도 같은 연결로 본다', async () => {
+    const store = storeWith([linkOf(OTHER, 2), linkOf(THIRD)]);
+    const ID = 'abcdefab-cdef-4bcd-8bcd-abcdefabcdef';
+
+    await upsertMany(store, save([linkOf(ID)], [linkOf(THIRD), linkOf(OTHER, 2)]));
+    await upsertMany(store, save([linkOf(SKU)], [linkOf(ID.toUpperCase())]));
+
+    expect(store.read().links).toEqual(rowsOf([linkOf(SKU)]));
+  });
+
+  it('본 연결을 보내지 않는 요청은 하던 대로 저장한다', async () => {
+    const store = storeWith([linkOf(THIRD)]);
+
+    await upsertMany(store, save([linkOf(SKU)]));
+
+    expect(store.read().links).toEqual(rowsOf([linkOf(SKU)]));
+  });
+});
+
+describe('같은 새 이름을 연결과 새 재고 양쪽에 적은 요청', () => {
+  it('아무것도 쓰기 전에 400 으로 거절한다', async () => {
+    const store = createStore();
+    const attempt = upsertMany(store, {
+      items: [{ variantId: VARIANT, links: [{ newSku: { name: '누드핑크', holderId: MASTER } }], policy: FIXED }],
+      newStocks: [{ variantId: LIVE_VARIANT, newSku: { name: ' 누드핑크 '.normalize('NFD'), holderId: MASTER } }],
+    });
+
+    await expect(attempt).rejects.toBeInstanceOf(BadRequestError);
+    await expect(attempt).rejects.toThrow('같은 이름의 새 재고');
+    expect(store.steps).toEqual([]);
+    expect(store.executed).toEqual([]);
   });
 });

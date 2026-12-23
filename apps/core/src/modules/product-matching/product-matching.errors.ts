@@ -1,5 +1,10 @@
 import { ConflictError } from '@app/shared';
 
+export interface StoredVariantLinks {
+  variantId: string;
+  links: { skuId: string; skuName?: string; skuCode?: string; quantity: number }[];
+}
+
 export class VariantAlreadyLiveError extends ConflictError {
   constructor() {
     super('이미 판매 중인 옵션이 있어요');
@@ -10,13 +15,13 @@ export class VariantAlreadyLiveError extends ConflictError {
   }
 }
 
-export class VariantAlreadyLinkedError extends ConflictError {
-  constructor() {
-    super('이미 재고가 연결된 옵션이 있습니다');
+export class VariantLinksChangedError extends ConflictError {
+  constructor(readonly variants: StoredVariantLinks[]) {
+    super(`그사이 재고 연결이 바뀐 옵션이 ${variants.length}개 있어요`);
   }
 
   getErrorCode(): string {
-    return 'VARIANT_ALREADY_LINKED';
+    return 'VARIANT_LINKS_CHANGED';
   }
 }
 

@@ -4,7 +4,7 @@ import { Test } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
 import { eq, inArray, like, sql } from 'drizzle-orm';
 import { DbService, TxFor } from '@app/db';
-import { ConflictError, NotFoundError } from '@app/shared';
+import { BadRequestError, NotFoundError } from '@app/shared';
 import { INVENTORY_STREAM } from '@packages/event-contracts/streams';
 import { mergedSchema, MergedSchema } from '../../../platform/database/merged-schema';
 import {
@@ -31,7 +31,7 @@ import { SkuCatalogManager } from '../../inventory/sku-catalog/services/sku-cata
 import { SkuCatalogReader } from '../../inventory/sku-catalog/services/sku-catalog.reader';
 import { SkuCatalogService } from '../../inventory/sku-catalog/services/sku-catalog.service';
 import { BulkUpsertMatchingDto, BulkUpsertMatchingItemDto, NewStockItemDto } from '../dto/bulk-upsert-matching.dto';
-import { VariantAlreadyLiveError } from '../product-matching.errors';
+import { VariantAlreadyLiveError, VariantLinksChangedError } from '../product-matching.errors';
 import { MatchingLinkResolver } from './matching-link-resolver';
 import { ProductSkuMappingService } from './product-sku-mapping.service';
 
@@ -281,21 +281,56 @@ describeIfDb('ProductSkuMappingService.upsertMany (DB integration)', () => {
     });
   });
 
-  it('returns 409 and creates nothing when an expectUnlinked variant is already linked', async () => {
+  it('화면이 본 연결과 다른 옵션이 하나라도 있으면 그 옵션의 지금 연결을 알리고 아무것도 쓰지 않는다', async () => {
     await inRollback(async (tx) => {
-      const { tag, variantIds, items } = await seed(tx, 2);
-      const dto: BulkUpsertMatchingDto = { items: items.map((item) => ({ ...item, expectUnlinked: true })) };
+      const seeded = await seed(tx, 2);
+      const { tag, variantIds, items } = seeded;
+      const [theirs, mine] = await seedSkus(tx, seeded, 2);
 
-      await service.upsertMany(dto);
+      await service.upsertMany({ items: [{ ...items[0], links: [{ skuId: theirs.id, quantity: 2 }] }] });
 
       const before = await linkRows(tx, variantIds);
-      const second = service.upsertMany(dto);
+      const attempt = service.upsertMany({
+        items: [
+          { ...items[0], links: [{ skuId: mine.id }], expectedLinks: [] },
+          { ...items[1], expectedLinks: [] },
+        ],
+      });
 
-      await expect(second).rejects.toBeInstanceOf(ConflictError);
-      await expect(second).rejects.toThrow('이미 재고가 연결된 옵션이 있습니다');
-      expect((await written(tx, tag, variantIds)).skus).toHaveLength(2);
-      expect(before).toHaveLength(2);
+      await expect(attempt).rejects.toBeInstanceOf(VariantLinksChangedError);
+      await expect(attempt).rejects.toMatchObject({
+        variants: [
+          {
+            variantId: variantIds[0],
+            links: [{ skuId: theirs.id, skuName: theirs.name, skuCode: theirs.code, quantity: 2 }],
+          },
+        ],
+      });
       expect(await linkRows(tx, variantIds)).toEqual(before);
+      expect((await written(tx, tag, variantIds)).skus).toHaveLength(2);
+    });
+  });
+
+  it('본 연결을 보내면 지우기도 확인하고, 보내지 않으면 하던 대로 저장한다', async () => {
+    await inRollback(async (tx) => {
+      const seeded = await seed(tx, 1);
+      const { variantIds, items } = seeded;
+      const [theirs, seen] = await seedSkus(tx, seeded, 2);
+      const clear = { ...items[0], links: [], policy: { preStockSellable: false } };
+      const linked = async () => (await linkRows(tx, variantIds)).map(({ skuId }) => skuId);
+
+      await service.upsertMany({ items: [{ ...items[0], links: [{ skuId: theirs.id }] }] });
+
+      await expect(
+        service.upsertMany({ items: [{ ...clear, expectedLinks: [{ skuId: seen.id, quantity: 1 }] }] }),
+      ).rejects.toBeInstanceOf(VariantLinksChangedError);
+      expect(await linked()).toEqual([theirs.id]);
+
+      await service.upsertMany({ items: [{ ...items[0], links: [{ skuId: seen.id }] }] });
+      expect(await linked()).toEqual([seen.id]);
+
+      await service.upsertMany({ items: [{ ...clear, expectedLinks: [{ skuId: seen.id, quantity: 1 }] }] });
+      expect(await linked()).toEqual([]);
     });
   });
 
@@ -304,7 +339,7 @@ describeIfDb('ProductSkuMappingService.upsertMany (DB integration)', () => {
       const { tag, variantIds, items } = await seed(tx, 1);
 
       await tx.insert(wmsTables.productMatchings).values({ variantId: variantIds[0] });
-      await service.upsertMany({ items: [{ ...items[0], expectUnlinked: true }] });
+      await service.upsertMany({ items: [{ ...items[0], expectedLinks: [] }] });
 
       expect((await written(tx, tag, variantIds)).links).toHaveLength(1);
     });
@@ -359,7 +394,7 @@ describeIfDb('ProductSkuMappingService.upsertMany (DB integration)', () => {
       const { tag, variantIds, items } = await seed(tx, 1);
 
       const response = await service.upsertMany({
-        items: [{ ...items[0], variantId: variantIds[0].toUpperCase(), expectUnlinked: true }],
+        items: [{ ...items[0], variantId: variantIds[0].toUpperCase(), expectedLinks: [] }],
       });
 
       expect(response.data).toMatchObject([{ variantId: variantIds[0], exists: true }]);
@@ -749,6 +784,12 @@ describeIfDb('ProductSkuMappingService.upsertMany (DB integration)', () => {
             .delete(wmsTables.productVariantSkuLinks)
             .where(inArray(wmsTables.productVariantSkuLinks.productMatchingId, ownMatchings));
           await tx.delete(wmsTables.productMatchings).where(inArray(wmsTables.productMatchings.variantId, variantIds));
+          await tx
+            .delete(wmsTables.salesVariantPolicies)
+            .where(inArray(wmsTables.salesVariantPolicies.variantId, variantIds));
+          await tx
+            .delete(wmsTables.productSellableQuantityProjections)
+            .where(inArray(wmsTables.productSellableQuantityProjections.variantId, variantIds));
           await tx.delete(wmsTables.skuBarcodes).where(inArray(wmsTables.skuBarcodes.skuId, ownSkus));
           await tx.delete(wmsTables.skus).where(eq(wmsTables.skus.holderId, holder.id));
           await tx.delete(productMasters).where(eq(productMasters.id, master.id));
@@ -855,6 +896,36 @@ describeIfDb('ProductSkuMappingService.upsertMany (DB integration)', () => {
           .where(eq(wmsTables.skus.name, `${tag}-0`));
         expect(await outcomeOf(send({ items: [], newStocks: [newStocks[0]] }))).toBeInstanceOf(SkuIdTakenError);
         expect((await read(tag, variantIds)).skus).toHaveLength(1);
+      });
+    });
+
+    it('연결 저장이 커밋된 뒤 같은 요청이 다시 오면 받아들이고, 그 사이 남이 바꿨으면 거절한다', async () => {
+      await withCommittedStocks(async ({ master, variantIds }, newStocks) => {
+        const [variantId] = variantIds;
+        const [mine, theirs] = newStocks.map(({ newSku }) => newSku.id ?? '');
+        const save = (skuId: string, expectedLinks?: { skuId: string; quantity: number }[]) =>
+          send({ items: [{ variantId, masterId: master.id, links: [{ skuId, quantity: 1 }], expectedLinks }] });
+        const linked = async () =>
+          (await dbService.db.transaction((tx) => linkRows(tx, variantIds))).map(({ skuId }) => skuId);
+
+        await send({ items: [], newStocks });
+        await save(mine, []);
+        await save(mine, []);
+        expect(await linked()).toEqual([mine]);
+
+        await save(theirs);
+        expect(await outcomeOf(save(mine, []))).toBeInstanceOf(VariantLinksChangedError);
+        expect(await linked()).toEqual([theirs]);
+
+        await save(mine, [{ skuId: theirs, quantity: 1 }]);
+        expect(await linked()).toEqual([mine]);
+      });
+    });
+
+    it('같은 새 이름이 연결과 newStocks 에 함께 있으면 아무것도 만들지 않는다', async () => {
+      await withCommittedStocks(async ({ tag, variantIds, items }, newStocks) => {
+        expect(await outcomeOf(send({ items: [items[0]], newStocks: [newStocks[0]] }))).toBeInstanceOf(BadRequestError);
+        expect(await read(tag, variantIds)).toEqual({ skus: [], links: [], matchings: [] });
       });
     });
   });

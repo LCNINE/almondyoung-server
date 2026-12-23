@@ -17,7 +17,7 @@ const POLICY_KEYS = [
   'discontinuing',
 ] as const;
 
-function linksKey(links: HeldStockLinkDto[]): string {
+export function linksKey(links: HeldStockLinkDto[]): string {
   return links
     .map((link) => `${link.skuId.toLowerCase()}:${link.quantity}`)
     .sort()

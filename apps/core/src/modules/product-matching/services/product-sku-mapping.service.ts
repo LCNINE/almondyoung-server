@@ -4,6 +4,7 @@ import { BadRequestError, NotFoundError } from '@app/shared';
 import { AnyTx, DbService, InjectTypedDb, TxFor } from '@app/db';
 import { LockWait } from '../../../platform/database/lock-wait';
 import { MergedSchema } from '../../../platform/database/merged-schema';
+import { skuNameKey } from '../../inventory/sku-catalog/sku-name-key';
 import { newSkuCreationWait } from '../../inventory/sku-catalog/services/sku-catalog.manager';
 import { wmsTables, DbTx } from '../../inventory/schema/inventory.schema';
 import { eq, inArray, isNull, sql, and, desc } from 'drizzle-orm';
@@ -13,9 +14,20 @@ import { CreateSkuDto } from '../../inventory/sku-catalog/dto/create-sku.dto';
 import { ProductSellableQuantityService } from '../../inventory/product-sellable-quantity/services/product-sellable-quantity.service';
 import { ProductSellableQuantityResult } from '../../inventory/product-sellable-quantity/services/product-sellable-quantity.calculator';
 import { FulfillmentOrderCreationBacklogService } from '../../fulfillment/backlog/fulfillment-order-creation-backlog.service';
-import { HeldStockChangedError, VariantAlreadyLinkedError, VariantAlreadyLiveError } from '../product-matching.errors';
+import {
+  HeldStockChangedError,
+  StoredVariantLinks,
+  VariantAlreadyLiveError,
+  VariantLinksChangedError,
+} from '../product-matching.errors';
 import { HeldStockChangeDto, HeldStockLinkDto } from '../dto/held-stock-change.dto';
-import { assertHeldStockChange, hasHeldStockChanged, isHeldStockApplied, StoredStock } from './held-stock-check';
+import {
+  assertHeldStockChange,
+  hasHeldStockChanged,
+  isHeldStockApplied,
+  linksKey,
+  StoredStock,
+} from './held-stock-check';
 import { MatchingLinkResolver } from './matching-link-resolver';
 import { toSalePolicyPatch } from './sale-policy-patch';
 import { isStockOnlyUpsert, keepSaleFlags } from './stock-only-save';
@@ -367,6 +379,9 @@ export class ProductSkuMappingService {
 
         const variantIds = items.map((item) => item.variantId);
         const links = items.flatMap((item) => item.links);
+
+        this.assertNewNamesApart(links, newStocks);
+
         const wait = this.waitForCreation(trx, links);
         const { catalogTx, modelTargets } = await this.lockForMatching(trx, links, variantIds, wait);
 
@@ -377,10 +392,7 @@ export class ProductSkuMappingService {
           trx,
           items.filter((item) => item.expectNotLive).map((item) => item.variantId),
         );
-        await this.assertUnlinked(
-          trx,
-          items.filter((item) => item.expectUnlinked).map((item) => item.variantId),
-        );
+        await this.assertLinksAsExpected(trx, items);
 
         const previousModels = await this.modelProjection.capture(catalogTx, modelTargets);
         const wakingVariantIds: string[] = [];
@@ -622,23 +634,64 @@ export class ProductSkuMappingService {
     }
   }
 
-  private async assertUnlinked(trx: DbTx, variantIds: string[]): Promise<void> {
-    if (variantIds.length === 0) {
+  private assertNewNamesApart(links: UpsertMatchingDto['links'], newStocks: NewStockItemDto[]): void {
+    const linkedNames = new Set(links.flatMap((link) => (link.newSku ? [skuNameKey(link.newSku.name)] : [])));
+    const shared = newStocks.find(({ newSku }) => linkedNames.has(skuNameKey(newSku.name)));
+
+    if (shared) {
+      throw new BadRequestError(`한 요청에 같은 이름의 새 재고가 두 번 있습니다: ${shared.newSku.name}`);
+    }
+  }
+
+  private async assertLinksAsExpected(trx: DbTx, items: BulkUpsertMatchingItemDto[]): Promise<void> {
+    const checked = items.flatMap(({ variantId, links, expectedLinks }) =>
+      expectedLinks ? [{ variantId, links, expectedLinks }] : [],
+    );
+
+    if (checked.length === 0) {
       return;
     }
 
-    const [linked] = await trx
-      .select({ variantId: wmsTables.productMatchings.variantId })
+    const rows = await trx
+      .select({
+        variantId: wmsTables.productMatchings.variantId,
+        skuId: wmsTables.productVariantSkuLinks.skuId,
+        quantity: wmsTables.productVariantSkuLinks.quantity,
+        skuName: wmsTables.skus.name,
+        skuCode: wmsTables.skus.code,
+      })
       .from(wmsTables.productVariantSkuLinks)
       .innerJoin(
         wmsTables.productMatchings,
         eq(wmsTables.productMatchings.id, wmsTables.productVariantSkuLinks.productMatchingId),
       )
-      .where(inArray(wmsTables.productMatchings.variantId, variantIds))
-      .limit(1);
+      .leftJoin(wmsTables.skus, eq(wmsTables.skus.id, wmsTables.productVariantSkuLinks.skuId))
+      .where(
+        inArray(
+          wmsTables.productMatchings.variantId,
+          checked.map(({ variantId }) => variantId),
+        ),
+      );
+    const storedByVariantId = new Map<string, StoredVariantLinks['links']>();
 
-    if (linked) {
-      throw new VariantAlreadyLinkedError();
+    for (const { variantId, skuId, quantity, skuName, skuCode } of rows) {
+      const links = storedByVariantId.get(variantId) ?? [];
+
+      links.push({ skuId, skuName: skuName ?? undefined, skuCode: skuCode ?? undefined, quantity });
+      storedByVariantId.set(variantId, links);
+    }
+
+    const changed = checked.flatMap(({ variantId, links, expectedLinks }): StoredVariantLinks[] => {
+      const stored = storedByVariantId.get(variantId) ?? [];
+      const wanted = links.flatMap(({ skuId, quantity }) => (skuId ? [{ skuId, quantity: quantity ?? 1 }] : []));
+      const storedKey = linksKey(stored);
+      const isSaved = wanted.length === links.length && linksKey(wanted) === storedKey;
+
+      return isSaved || linksKey(expectedLinks) === storedKey ? [] : [{ variantId, links: stored }];
+    });
+
+    if (changed.length > 0) {
+      throw new VariantLinksChangedError(changed);
     }
   }
 
