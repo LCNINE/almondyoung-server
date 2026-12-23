@@ -289,19 +289,6 @@ export const useVariantsByMasterVersionSuspense = (
 };
 
 /**
- * 제품 변형 상세 조회
- */
-export const useVariant = (id: string) => {
-  return useQuery({
-    queryKey: productQueryKeys.variant(id),
-    queryFn: () => products.variants.get(id),
-    enabled: !!id,
-    staleTime: 30 * 1000,
-    gcTime: 5 * 60 * 1000,
-  });
-};
-
-/**
  * Variant 일괄 조회 (PIM batch endpoint)
  * 매칭 페이지 등에서 N+1 방지용
  */

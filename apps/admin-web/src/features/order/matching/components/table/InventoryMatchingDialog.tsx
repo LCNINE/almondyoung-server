@@ -25,7 +25,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { useVariant, useMaster } from '@/lib/services/products';
+import { useVariantsBatch } from '@/lib/services/products';
 import {
   useSuppliers,
   useCreateSupplier,
@@ -170,8 +170,11 @@ export function InventoryMatchingDialog({
   const { canRun } = usePermissionCheck();
 
   // 판매 상품 정보 조회
-  const { data: variant } = useVariant(line?.variantId || '');
-  const { data: master } = useMaster(variant?.masterId || '');
+  const { data: variants } = useVariantsBatch(
+    line?.variantId ? [line.variantId] : [],
+    true
+  );
+  const variant = line ? variants?.get(line.variantId) : undefined;
 
   /** Effect 1 — line이 바뀔 때 전체 리셋 (line 기반 기본값) */
   useEffect(() => {
@@ -209,31 +212,24 @@ export function InventoryMatchingDialog({
 
   /** Effect 2 — PIM 데이터 로드 완료 시 프리필 업데이트 */
   useEffect(() => {
-    if (!line || (!variant && !master)) return;
+    if (!line || !variant) return;
 
-    const masterName = master?.name || null;
+    const { masterName, optionLabel } = variant;
+    const baseName = line.productName || '';
+    const skuName = formatSkuName(masterName, optionLabel?.split(', ') ?? []);
 
-    // 사입상품명 = 마스터명 (옵션 제외 상품 기본명)
-    if (masterName) {
-      setBusinessProductName(masterName);
-      // 수동 탭 검색: 마스터명으로 (옵션 포함 전체명보다 마스터명이 더 넓은 검색)
-      setSkuSearch(masterName);
+    function fill(current: string) {
+      return current === baseName ? masterName : current;
     }
 
-    // 옵션 첫 번째 행 = 마스터명 [옵션] (e.g. "젤 컬러 [레드 / L]")
-    if (masterName) {
-      const firstRowName = formatSkuName(
-        masterName,
-        Object.values(variant?.optionKey ?? {})
-      );
-
-      setOptionRows((prev) => {
-        const next = [...prev];
-        if (next[0]) next[0] = { ...next[0], name: firstRowName };
-        return next;
-      });
-    }
-  }, [variant?.id, master?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+    setBusinessProductName(fill);
+    setSkuSearch(fill);
+    setOptionRows(([first, ...others]) =>
+      first?.name === baseName
+        ? [{ ...first, name: skuName }, ...others]
+        : [first, ...others]
+    );
+  }, [line?.id, variant?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const isSaving =
     resolveMatching.isPending ||
@@ -241,16 +237,9 @@ export function InventoryMatchingDialog({
     changeMatchingStrategy.isPending;
 
   // 수동 탭 판매 상품 카드용 표시명
-  const sellingProductName = master?.name || line?.productName || '상품명 없음';
-  // optionKey → 사람이 읽기 좋은 라벨
-  const sellingProductOption =
-    variant?.optionKey && Object.keys(variant.optionKey).length > 0
-      ? Object.entries(variant.optionKey)
-          .map(([k, v]) => `${k}: ${v}`)
-          .join(', ')
-      : variant?.name && master?.name && variant.name !== master.name
-        ? variant.name.replace(master.name, '').replace(/^[\s\-]+/, '')
-        : '';
+  const sellingProductName =
+    variant?.masterName || line?.productName || '상품명 없음';
+  const sellingProductOption = variant?.optionLabel ?? '';
 
   /** 수동 매칭 - SKU 추가 */
   const handleAddSku = (sku: { id: string; name: string }) => {
