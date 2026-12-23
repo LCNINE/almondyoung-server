@@ -40,6 +40,8 @@ const LEGACY_HTML: Record<string, string> = {
     '<div class="pd-markdown prose max-w-none"><img src="https://files.test/018f70fb-8a0f-7d44-9f1b-4d6f563a0001" alt="상품명" loading="lazy"/>\n<p><strong>Q. 되나요?</strong>\nA. 네.</p>\n\n<h1>뒤에 오는 제목</h1></div>',
   "밑줄로 쓴 제목":
     '<div class="pd-markdown prose max-w-none"><h1>제목이에요</h1>\n<h2>소개</h2>\n<p>글이에요.</p>\n<h3>특징</h3>\n<ul>\n<li>하나</li>\n</ul></div>',
+  "밑줄로 쓴 해시태그 제목":
+    '<div class="pd-markdown prose max-w-none"><h1>#제목이에요</h1>\n<h2>소개</h2>\n<p>글이에요.</p></div>',
 }
 
 const render = (markdown: string) =>
