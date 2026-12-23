@@ -285,7 +285,7 @@ describe('LabelQueuePage', () => {
 
     expect(
       within(dialog).getByText(
-        '미입고 1줄은 다 인쇄하면 목록에서 빠져요. 먼저 입고할까요?'
+        '미입고 1줄은 인쇄 후 다 나왔다고 답하면 목록에서 빠져요. 먼저 입고할까요?'
       )
     ).toBeTruthy();
     expect(

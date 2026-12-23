@@ -38,8 +38,10 @@ import {
   useSkuLabelImages,
   useWarehouses,
 } from '@/lib/services/inventory';
+import { userApi } from '@/lib/api/domains/users';
+import { authQueryKeys } from '@/lib/services/auth/query-keys';
+import { useMe } from '@/lib/services/users';
 import { ShelfField } from '@/features/inventory/status/components/dialogs/shelf-field';
-import { useCurrentUser } from '@/features/inventory/status/hooks/use-current-user';
 import {
   ASK_ADMIN,
   CHANGED_WHILE_CHECKING,
@@ -191,8 +193,8 @@ export function LabelQueuePage({
   const [placed, setPlaced] = useState<Record<string, Placed>>({});
   const [mistake, setMistake] = useState<{ id: string } | null>(null);
   const [wrongIds, setWrongIds] = useState<Set<string>>(new Set());
-  const { userId, assertSameUser } = useCurrentUser();
-  const pendingReceive = pendingReceiveOf(userId);
+  const { data: me } = useMe();
+  const pendingReceive = pendingReceiveOf(me?.id ?? '');
   const pending = pendingReceive.usePending();
   // 이 화면에서 보낸 입고와, 이어서 인쇄하려던 줄. 화면을 떠나면 잊어 저절로 인쇄하지 않는다.
   const asked = useRef<{ key: string; toPrint: LabelQueueLine[] | null }>(null);
@@ -466,7 +468,7 @@ export function LabelQueuePage({
   ): Promise<Receipt | null> => {
     if (!targetWarehouse) throw new Error('입고할 창고를 골라 주세요');
 
-    if (!userId) {
+    if (!me) {
       throw new Error(
         '내 계정을 확인하지 못했어요. 새로고침한 뒤 다시 눌러 주세요'
       );
@@ -629,7 +631,20 @@ export function LabelQueuePage({
     if (!left || left.sending || !canRun(useReceiveQueue)) return;
 
     void guard(async () => {
-      await assertSameUser('입고');
+      const now = await userApi.getMe().catch(() => {
+        throw new Error(
+          '내 계정을 확인하지 못해 보내지 않았어요. 잠시 뒤 다시 확인해 주세요'
+        );
+      });
+
+      if (now.id !== me?.id) {
+        qc.setQueryData(authQueryKeys.me(), now);
+        void qc.invalidateQueries({ queryKey: authQueryKeys.myPermissions() });
+
+        throw new Error(
+          '로그인한 계정이 바뀌어 앞 사람의 입고를 다시 확인하지 않았어요'
+        );
+      }
 
       if (!alive.current) return;
 
