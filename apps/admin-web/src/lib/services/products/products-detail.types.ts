@@ -196,6 +196,7 @@ export type MasterVersionDetailDto = {
   updatedAt: string;
   categories: ProductDetailCategory[];
   images: ProductImage[];
+  tagValues?: { id: string }[];
   optionGroups: ProductOptionGroup[];
   variants: Array<{
     id: string;

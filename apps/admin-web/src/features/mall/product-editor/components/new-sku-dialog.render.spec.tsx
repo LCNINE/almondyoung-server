@@ -476,3 +476,24 @@ describe('한 번에 만들기', () => {
     expect(screen.queryByRole('button', { name: /만들고/ })).toBeNull();
   });
 });
+
+it('일부만 만들었으면 창을 닫지 않고 만들지 못한 재고를 모두 알려 준다', async () => {
+  onCreate.mockResolvedValue({
+    status: 'partial',
+    count: 1,
+    failures: [
+      { name: '젤 [레드]', reason: '이유 가' },
+      { name: '젤 [블루]', reason: '이유 나' },
+    ],
+  });
+  mount(optionsOf(['레드']));
+  pickProfile();
+  await submit();
+
+  expect(
+    screen.getByText(
+      /새 재고 1개를 만들고 연결했어요[^]*젤 \[레드\]: 이유 가[^]*젤 \[블루\]: 이유 나/
+    )
+  ).toBeTruthy();
+  expect(onClose).not.toHaveBeenCalled();
+});

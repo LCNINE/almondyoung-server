@@ -79,6 +79,13 @@ function explainResult(
   switch (result.status) {
     case 'created':
       return `새 재고 ${result.count}개를 만들고 연결했어요.`;
+    case 'partial': {
+      const names = result.failures
+        .map(({ name, reason }) => `${name}: ${reason}`)
+        .join('\n');
+
+      return `${result.count > 0 ? `새 재고 ${result.count}개를 만들고 연결했어요. ` : ''}만들지 못한 재고가 ${result.failures.length}개 있어요.\n${names}`;
+    }
     case 'conflict':
       return '그 사이 재고가 연결된 옵션이 있어서 이번에는 만들지 않았어요. 표에 지금 연결을 넣었어요.';
     case 'changed':
@@ -414,7 +421,10 @@ function NewSkuForm({
         </>
       )}
       {error && (
-        <p role="alert" className="text-sm text-destructive">
+        <p
+          role="alert"
+          className="text-sm text-destructive whitespace-pre-line"
+        >
           {error}
         </p>
       )}

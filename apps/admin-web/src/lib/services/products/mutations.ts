@@ -673,10 +673,13 @@ export const usePublishProductVersion = () => {
     mutationFn: ({
       masterId,
       versionId,
+      expectedActiveVersionId,
     }: {
       masterId: string;
       versionId: string;
-    }) => products.versions.publish(masterId, versionId),
+      expectedActiveVersionId?: string;
+    }) =>
+      products.versions.publish(masterId, versionId, expectedActiveVersionId),
     onSuccess: (_, variables) => {
       invalidateProductVersionLifecycleQueries(
         queryClient,

@@ -6,6 +6,7 @@ import type {
 } from '@/lib/services/products/products-detail.types';
 import type {
   BulkUpsertMatchingItemDto,
+  CreateSkuInputDto,
   VariantMatchingBatchItemDto,
   VariantMatchingBatchResponseDto,
 } from '@/lib/types/dto/matching';
@@ -14,9 +15,9 @@ import type {
   ReplacePricingRulesDto,
 } from '@/lib/types/dto/products';
 import { parseServerError } from '@/lib/api/server-error';
-import { isSameName } from '../model/match-sku';
+import { isSameName, type NamedSku } from '../model/match-sku';
 import { readTakenNames, type TakenName } from '../model/new-sku';
-import { recoverRows, type Recoveries } from '../model/stock-links';
+import { isUnlinked, recoverRows, type Recoveries } from '../model/stock-links';
 import { explainSkuError } from './find-skus';
 import {
   acceptMatchings,
@@ -26,8 +27,11 @@ import {
   assignIds,
   createSavedState,
   findHeld,
+  findUnlinkedIds,
   findUnreadSkus,
   forgetReplaced,
+  mergeHeldRows,
+  planHeldMatchings,
   planMatchings,
   planNewSkus,
   planPrices,
@@ -52,6 +56,8 @@ const STATUS_CHUNK = 500;
 const MATCHING_PASSES = 2;
 
 export type EditorSaveApi = {
+  createDraft(): Promise<void>;
+  createSku(sku: CreateSkuInputDto): Promise<NamedSku>;
   readVersion(): Promise<MasterVersionDetailDto>;
   readRules(): Promise<PricingRulesResponseDto>;
   updateVersion(dto: UpdateMasterVersionDto): Promise<MasterVersionDetailDto>;
@@ -66,8 +72,11 @@ export type EditorSaveApi = {
   findTakenNames(names: string[]): Promise<TakenName[]>;
 };
 
+export type SkuFailure = { name: string; reason: string };
+
 export type NewSkuResult =
   | { status: 'created'; count: number }
+  | { status: 'partial'; count: number; failures: SkuFailure[] }
   | { status: 'conflict' | 'changed' | 'linked' | 'notCreated' | 'unread' }
   | { status: 'taken'; taken: TakenName[] }
   | { status: 'refused' | 'unchecked'; reason: string };
@@ -94,6 +103,11 @@ type EditorSaver = {
   getHeld: () => HeldInput[];
   createSkus: (requests: NewSkuRequest[]) => Promise<NewSkuResult>;
   hasUnreadSkus: () => boolean;
+  requireDraft: () => void;
+  allowDraft: () => void;
+  getDraftError: () => unknown;
+  hasHeldStock: () => boolean;
+  sendHeldStock: () => Promise<void>;
 };
 
 function readRefusal(error: unknown): string | null {
@@ -142,6 +156,10 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
   let saved = createSavedState(loaded);
   let sentOptions: { form: EditorForm; dropGone: () => void } | null = null;
   let waiting = false;
+  let hasDraft = loaded.version.status === 'draft';
+  let needsDraft = false;
+  let draftError: unknown = null;
+  let released: EditorForm | null = null;
 
   function assertAccess(step: SaveStep) {
     const access = accessOf(step);
@@ -183,6 +201,44 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     const keptKeys = new Set(sent.form.rows.map((row) => row.key));
     saved = forgetReplaced(saved, keptKeys);
     sent.dropGone();
+  }
+
+  function hasEdits(form: EditorForm): boolean {
+    return (
+      planVersion(form, saved) !== null ||
+      planStatuses(form, saved).length > 0 ||
+      planPrices(form, saved) !== null ||
+      planMatchings(form, saved, masterId).length > 0 ||
+      planHeldMatchings(form, saved, masterId).length > 0
+    );
+  }
+
+  async function prepareDraft(form: EditorForm): Promise<boolean> {
+    if (hasDraft) {
+      return true;
+    }
+
+    if (accessOf('version') === 'denied' || !(needsDraft || hasEdits(form))) {
+      return false;
+    }
+
+    assertAccess('version');
+
+    if (draftError) {
+      throw draftError;
+    }
+
+    try {
+      await api.createDraft();
+    } catch (error) {
+      draftError = error;
+      throw error;
+    }
+
+    hasDraft = true;
+    saved = submitVersion(saved, null);
+
+    return true;
   }
 
   async function saveVersion(initial: EditorForm, dropGone: () => void) {
@@ -300,12 +356,89 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     }
 
     const form = withServerIds(getForm());
-    const items = planNewSkus(form, saved, masterId, requests);
+    const liveRows = new Map(
+      form.rows
+        .filter((row) => row.variantId && saved.liveIds.has(row.variantId))
+        .map((row) => [row.key, row])
+    );
+    const liveRequests = requests.filter(({ rowKey }) => liveRows.has(rowKey));
+    const items = planNewSkus(
+      form,
+      saved,
+      masterId,
+      requests.filter(({ rowKey }) => !liveRows.has(rowKey))
+    );
+    const isChanged = liveRequests.some(({ rowKey }) => {
+      const row = liveRows.get(rowKey);
 
-    if (!items) {
+      return !row || !isUnlinked(row);
+    });
+
+    if (!items || isChanged) {
       return { status: 'changed' };
     }
 
+    if (items.length > 0) {
+      const result = await createLinkedSkus(items);
+
+      if (result.status !== 'created') {
+        return result;
+      }
+    }
+
+    return createHeldSkus(liveRequests, items.length);
+  }
+
+  async function createHeldSkus(
+    requests: NewSkuRequest[],
+    linkedCount: number
+  ): Promise<NewSkuResult> {
+    const failures: SkuFailure[] = [];
+    let isCutOff = false;
+
+    for (const { rowKey, sku } of requests) {
+      if (isCutOff) {
+        failures.push({ name: sku.name, reason: '아직 만들지 않았어요.' });
+        continue;
+      }
+
+      try {
+        const { id, name } = await api.createSku(sku);
+
+        updateForm((form) => ({
+          ...form,
+          rows: form.rows.map((row) =>
+            row.key === rowKey && isUnlinked(row)
+              ? { ...row, sku: { id, name } }
+              : row
+          ),
+        }));
+      } catch (error) {
+        const taken = readTakenNames(error);
+
+        if (taken.length > 0 && requests.length === 1 && linkedCount === 0) {
+          return { status: 'taken', taken };
+        }
+
+        const reason = readRefusal(error);
+        isCutOff = reason === null;
+        failures.push({
+          name: sku.name,
+          reason: reason ?? '만들어졌는지 확인하지 못했어요.',
+        });
+      }
+    }
+
+    const count = linkedCount + requests.length - failures.length;
+
+    return failures.length > 0
+      ? { status: 'partial', count, failures }
+      : { status: 'created', count };
+  }
+
+  async function createLinkedSkus(
+    items: BulkUpsertMatchingItemDto[]
+  ): Promise<NewSkuResult> {
     const variantIds = items.map((item) => item.variantId);
     const before = saved.skuCreations;
     saved = submitSkuCreation(saved, variantIds);
@@ -385,8 +518,29 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     }
   }
 
+  async function releaseHeld(): Promise<EditorForm> {
+    const form = assignIds(getForm(), saved);
+    const ids = [
+      ...planHeldMatchings(form, saved, masterId).map((item) => item.variantId),
+      ...findUnlinkedIds(form, saved),
+    ];
+    const items = ids.length > 0 ? await api.readMatchings(ids) : [];
+    const merged = mergeHeldRows(form, saved, items);
+
+    saved = {
+      ...acceptReadMatchings(saved, items),
+      liveIds: new Set(),
+    };
+
+    return merged;
+  }
+
   return {
     save: async () => {
+      if (released) {
+        return;
+      }
+
       await settleUnreadSkus();
 
       const form = withServerIds(getForm());
@@ -394,6 +548,10 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
       waiting = false;
 
       try {
+        if (!(await prepareDraft(form))) {
+          return;
+        }
+
         await skipWhenDenied(saveVersion(form, dropGone));
 
         if (saved.versionInDoubt) {
@@ -419,5 +577,25 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
 
     createSkus,
     hasUnreadSkus: () => findUnreadSkus(saved).length > 0,
+
+    requireDraft: () => {
+      needsDraft = true;
+      draftError = null;
+    },
+
+    allowDraft: () => {
+      draftError = null;
+    },
+
+    getDraftError: () => draftError,
+
+    hasHeldStock: () =>
+      planHeldMatchings(assignIds(getForm(), saved), saved, masterId).length >
+      0,
+
+    sendHeldStock: async () => {
+      released ??= await releaseHeld();
+      await saveMatchings(released);
+    },
   };
 }

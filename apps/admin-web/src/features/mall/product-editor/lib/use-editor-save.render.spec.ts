@@ -2,6 +2,7 @@
  * @jest-environment jsdom
  */
 import { act, renderHook } from '@testing-library/react';
+import { products } from '@/lib/api/domains';
 import type { MasterVersionDetailDto } from '@/lib/services/products/products-detail.types';
 import { recoverRows } from '../model/stock-links';
 import type { EditorForm, LoadedEditor } from './save-plan';
@@ -13,6 +14,9 @@ const mockUpdateVersion = jest.fn();
 const mockUpdateVariants = jest.fn();
 const mockReplaceRules = jest.fn();
 const mockSaveMatchings = jest.fn();
+const mockCreateDraft = jest.fn();
+const mockCreateSku = jest.fn();
+const onDraft = jest.fn();
 const mockReadMatchings = jest.fn();
 const reportNewSkus = jest.fn();
 
@@ -47,7 +51,12 @@ jest.mock('@/hooks/use-permission', () => ({
   }),
 }));
 
+jest.mock('@/lib/services/inventory/mutations', () => ({
+  useCreateSku: () => ({ mutateAsync: mockCreateSku }),
+}));
+
 jest.mock('@/lib/services/products/mutations', () => ({
+  useCreateMasterDraftVersion: () => ({ mutateAsync: mockCreateDraft }),
   useUpdateMasterVersion: Object.assign(
     () => ({ mutateAsync: mockUpdateVersion }),
     { permission: ['catalog.product.write'] }
@@ -105,7 +114,16 @@ const VERSION: MasterVersionDetailDto = {
   ],
 };
 
-function setup(loadedMatchings: LoadedEditor['matchings'] = null) {
+function setup(
+  loadedMatchings: LoadedEditor['matchings'] = null,
+  isLive = false
+) {
+  const loaded = {
+    version: isLive ? { ...VERSION, status: 'active' as const } : VERSION,
+    rules: { basePriceRules: [], membershipPriceRules: [] },
+    matchings: loadedMatchings,
+  };
+
   const ref: { current: EditorForm } = {
     current: {
       basics: { name: '젤' },
@@ -132,11 +150,8 @@ function setup(loadedMatchings: LoadedEditor['matchings'] = null) {
     useEditorSave({
       masterId: 'm-1',
       versionId: 'ver-1',
-      loaded: {
-        version: VERSION,
-        rules: { basePriceRules: [], membershipPriceRules: [] },
-        matchings: loadedMatchings,
-      },
+      loaded: isLive ? { ...loaded, live: loaded } : loaded,
+      onDraft,
       getForm: () => ref.current,
       markGone: () => () => undefined,
       recover: (found) => {
@@ -259,6 +274,45 @@ it('응답이 끊긴 이름을 권한을 모르는 동안 되돌려도 저장했
   expect(result.current.state).toBe('idle');
   await expect(result.current.flush()).rejects.toThrow();
   jest.useRealTimers();
+});
+
+describe('판매 중 상품', () => {
+  it('처음 고치면 드래프트를 만들고 그 뒤로는 거기에 저장한다', async () => {
+    mockCreateDraft.mockResolvedValue({ id: 'ver-2' });
+    jest.mocked(products.versions.getById).mockResolvedValue(VERSION);
+    jest
+      .mocked(products.pricing.versions.getRules)
+      .mockResolvedValue({ basePriceRules: [], membershipPriceRules: [] });
+    const { ref, result } = setup(null, true);
+    editPrice(ref);
+
+    act(() => result.current.schedule());
+    await act(() => result.current.flush());
+
+    expect(mockCreateDraft.mock.calls).toEqual([
+      [
+        {
+          masterId: 'm-1',
+          dto: { parentVersionId: 'ver-1', copyMappings: true },
+        },
+      ],
+    ]);
+    expect(onDraft).toHaveBeenCalledWith('ver-2');
+    expect(products.versions.getById).toHaveBeenCalledWith('m-1', 'ver-2');
+    expect(mockReplaceRules).toHaveBeenCalledWith(
+      expect.objectContaining({ versionId: 'ver-2' })
+    );
+  });
+
+  it('드래프트가 필요한 일은 고친 것이 없어도 드래프트를 만든다', async () => {
+    mockCreateDraft.mockResolvedValue({ id: 'ver-2' });
+    jest.mocked(products.versions.getById).mockResolvedValue(VERSION);
+    const { result } = setup(null, true);
+
+    await act(() => result.current.createDraft());
+
+    expect(mockCreateDraft).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('새 재고', () => {

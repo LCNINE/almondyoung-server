@@ -11,9 +11,11 @@ import {
 import { useCanRun } from '@/hooks/use-permission';
 import { products } from '@/lib/api/domains';
 import type { CanState } from '@/lib/auth/permission-check';
+import { useCreateSku } from '@/lib/services/inventory/mutations';
 import { useBulkUpsertVariantMatching } from '@/lib/services/matching/mutations';
 import {
   useBulkUpdateDraftVariants,
+  useCreateMasterDraftVersion,
   useReplaceVersionPricingRules,
   useUpdateMasterVersion,
 } from '@/lib/services/products/mutations';
@@ -31,7 +33,11 @@ import { createSaveQueue, type SaveState } from './save-queue';
 type EditorSaveInput = Pick<
   EditorSaverInput,
   'masterId' | 'loaded' | 'getForm' | 'updateForm' | 'markGone' | 'recover'
-> & { versionId: string; reportNewSkus: ReportWork };
+> & {
+  versionId: string;
+  reportNewSkus: ReportWork;
+  onDraft?: (versionId: string) => void;
+};
 
 export type CreateSkusResult =
   | NewSkuResult
@@ -44,6 +50,11 @@ type EditorSave = {
   getHeld: () => HeldInput[];
   createSkus: (requests: NewSkuRequest[]) => Promise<CreateSkusResult>;
   recheckSkus: () => Promise<boolean>;
+  retry: () => Promise<void>;
+  createDraft: () => Promise<void>;
+  getDraftError: () => unknown;
+  hasHeldStock: () => boolean;
+  sendHeldStock: () => Promise<void>;
 };
 
 function toAccess(state: CanState): StepAccess {
@@ -55,6 +66,8 @@ function toAccess(state: CanState): StepAccess {
 }
 
 export function useEditorSave(input: EditorSaveInput): EditorSave {
+  const { mutateAsync: createDraftVersion } = useCreateMasterDraftVersion();
+  const { mutateAsync: createSku } = useCreateSku();
   const { mutateAsync: updateVersion } = useUpdateMasterVersion();
   const { mutateAsync: updateVariants } = useBulkUpdateDraftVariants();
   const { mutateAsync: replaceRules } = useReplaceVersionPricingRules();
@@ -73,7 +86,8 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
   });
 
   const [{ queue, saver, hasHeld, createSkus }] = useState(() => {
-    const { masterId, versionId, loaded } = input;
+    const { masterId, loaded } = input;
+    let { versionId } = input;
     const saver = createEditorSaver({
       masterId,
       loaded,
@@ -83,6 +97,20 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
       recover: (found) => latest.current.input.recover(found),
       accessOf: (step) => latest.current.access[step],
       api: {
+        createDraft: async () => {
+          const { id } = await createDraftVersion({
+            masterId,
+            dto: { parentVersionId: loaded.version.id, copyMappings: true },
+          });
+
+          if (!id) {
+            throw new Error('created draft has no id');
+          }
+
+          versionId = id;
+          latest.current.input.onDraft?.(id);
+        },
+        createSku,
         readVersion: () => products.versions.getById(masterId, versionId),
         readRules: () => products.pricing.versions.getRules(versionId),
         updateVersion: (dto) => updateVersion({ masterId, versionId, dto }),
@@ -121,17 +149,25 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
       latest.current.input.reportNewSkus('saving');
 
       try {
-        return await queue.runAlone(async () => {
-          const [reason] = saver.getHeld();
+        const result = await queue.runAlone(
+          async (): Promise<CreateSkusResult> => {
+            const [reason] = saver.getHeld();
 
-          try {
-            return reason
-              ? { status: 'notSaved', held: reason }
-              : await saver.createSkus(requests);
-          } finally {
-            reportNewSkus();
+            try {
+              return reason
+                ? { status: 'notSaved', held: reason }
+                : await saver.createSkus(requests);
+            } finally {
+              reportNewSkus();
+            }
           }
-        });
+        );
+
+        if (saver.hasHeldStock()) {
+          queue.schedule();
+        }
+
+        return result;
       } catch {
         reportNewSkus();
 
@@ -164,6 +200,19 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
     return !saver.hasUnreadSkus();
   }, [queue, saver]);
 
+  const retry = useCallback(() => {
+    saver.allowDraft();
+
+    return flush();
+  }, [flush, saver]);
+
+  const createDraft = useCallback(() => {
+    saver.requireDraft();
+    queue.schedule();
+
+    return flush();
+  }, [flush, queue, saver]);
+
   const confirmed = Object.values(access).every((step) => step !== 'unknown');
 
   useEffect(() => {
@@ -179,5 +228,10 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
     getHeld: saver.getHeld,
     createSkus,
     recheckSkus,
+    retry,
+    createDraft,
+    getDraftError: saver.getDraftError,
+    hasHeldStock: saver.hasHeldStock,
+    sendHeldStock: saver.sendHeldStock,
   };
 }

@@ -33,7 +33,11 @@ jest.mock('@/lib/api/domains', () => ({
 jest.mock('@/hooks/use-permission', () => ({
   useCanRun: () => ({ status: 'ready', allowed: true }),
 }));
+jest.mock('@/lib/services/inventory/mutations', () => ({
+  useCreateSku: () => ({ mutateAsync: jest.fn() }),
+}));
 jest.mock('@/lib/services/products/mutations', () => ({
+  useCreateMasterDraftVersion: () => ({ mutateAsync: jest.fn() }),
   useUpdateMasterVersion: () => ({ mutateAsync: mockUpdateVersion }),
   useBulkUpdateDraftVariants: () => ({ mutateAsync: jest.fn() }),
   useReplaceVersionPricingRules: () => ({ mutateAsync: jest.fn() }),

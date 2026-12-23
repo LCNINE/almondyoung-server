@@ -65,9 +65,16 @@ export const versionsClient = {
 
   publish: async (
     masterId: string,
-    versionId: string
-  ): Promise<PublishProductVersionResultDto> =>
-    (await client.patch(`${base(masterId)}/${versionId}/publish`)).data,
+    versionId: string,
+    expectedActiveVersionId?: string
+  ): Promise<PublishProductVersionResultDto> => {
+    const url = `${base(masterId)}/${versionId}/publish`;
+    const { data } = await (expectedActiveVersionId
+      ? client.patch(url, { expectedActiveVersionId })
+      : client.patch(url));
+
+    return data;
+  },
 
   deleteDraft: async (
     masterId: string,

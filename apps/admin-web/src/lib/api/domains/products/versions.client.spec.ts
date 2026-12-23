@@ -86,6 +86,15 @@ describe('versionsClient lifecycle actions', () => {
     );
   });
 
+  it('비교한 판매 중 버전을 함께 보내 그 사이 바뀌었으면 발행을 막는다', async () => {
+    await versionsClient.publish('master-1', 'version-1', 'active-1');
+
+    expect(client.patch).toHaveBeenCalledWith(
+      expect.stringContaining('/masters/master-1/versions/version-1/publish'),
+      { expectedActiveVersionId: 'active-1' }
+    );
+  });
+
   it('deletes a draft version through the Core draft delete endpoint', async () => {
     await versionsClient.deleteDraft('master-1', 'version-1');
 
