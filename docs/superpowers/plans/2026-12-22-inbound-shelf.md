@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: superpowers:subagent-driven-development. 태스크마다 구현 → Codex 리뷰(읽기 전용) → 반영 → 커밋.
 
-**Goal:** 개별입고·바코드입고·인쇄대기 창 입고가 같은 규칙으로 선반까지 한 번에 넣는다. 정해진 선반이 없는 상품은 선반을 비워 두고 입고존에 남길 수 있다. 물류앱과 관리자 웹이 같은 규칙을 쓴다.
+**Goal:** 개별입고·바코드입고·인쇄대기 창 입고가 같은 규칙으로 선반까지 한 번에 넣는다. 정해진 선반이 없는 상품은 선반을 비워 두고 입고존에 남길 수 있다. 물류앱과 관리자 웹이 같은 규칙을 쓴다. 남긴 물건은 물류앱 `3. 적치` 화면에서 넣는다.
 
 **Architecture:** core 의 `POST /inbound/simple` 품목마다 `locationId` 를 받아 그 선반에 바로 RECEIVE 한다(입고존을 거치지 않으므로 적치 대기가 생기지 않는다). 재고 현황 응답에 정해진 선반을 따로 내려주고, 선반 한 칸을 만드는 API 를 하나 둔다. 화면은 위치 칸을 콤보박스로 바꾼다.
 
@@ -25,7 +25,11 @@
 7. 위치 칸의 빈 자리 글씨는 `나중에 정하기`. 칸 밑 작은 글씨: 정해진 선반 그대로면 `정해진 선반`, 다른 선반이면 `원래 선반 Z-02-09`, 정해진 선반이 있는데 비웠으면 `선반을 적어 주세요`, 정해진 선반이 없고 골랐으면 `이 상품의 선반으로 기억해요`(서버가 기억할 수 있는 상품일 때만, `canRememberUsual`), 정해진 선반이 없고 비었으면 `정해진 선반이 없어요. 비워 두면 적치에 남아요`, 방금 만든 선반이면 `새로 만든 선반`.
 8. 정해진 선반이 이미 있으면 다른 선반에 넣어도 바뀌지 않는다. 없던 상품만 처음 넣은 선반을 기억한다.
 9. 정해진 선반이 있는 상품은 선반이 필수다(비우면 11번 문구로 막는다). 정해진 선반이 없는 상품은 비워 둘 수 있고, 비우면 입고존에 들어가 적치 대기로 남는다. 고르면 그 선반에 넣고 기억한다. 개별입고·바코드입고·인쇄대기 입고가 모두 같다. 막는 것은 화면이고, 서버는 선반 없는 입고를 지금처럼 입고존에 받는다.
-10. 성공 알림은 지금 쓰는 알림(토스트) 그대로, 동작했을 때만 잠깐 뜬다 — 한 옵션 `STEP 1 연화제 10개 → Z-02-09`, 선반 없이 한 옵션 `<상품> 5개 입고 · 선반은 3번 적치에서 넣어요`(관리자 웹은 번호 메뉴가 없으므로 `선반은 물류앱 적치에서 넣어요`), 여러 옵션 `STEP 1 연화제 외 1건 입고`.
+10. 성공 알림은 지금 쓰는 알림(토스트) 그대로, 동작했을 때만 잠깐 뜬다.
+    - 한 옵션 `STEP 1 연화제 10개 → Z-02-09`, 여러 옵션 `STEP 1 연화제 외 1건 입고`.
+    - 선반 없이 한 옵션 `<상품> 5개 입고 · 아직 선반에 안 넣었어요`, 여러 옵션 가운데 남은 것이 있으면 `… 외 1건 입고 · 1건은 아직 선반에 안 넣었어요`.
+    - 물류앱은 입고존에 남긴 입고(개별·바코드·인쇄대기)의 알림에 `지금 선반에 넣기` 단추를 붙이고 8초 띄운다. 단추에 포커스를 옮기지 않는다(스캐너 Enter 로 눌리면 안 된다). 누르면 적치 화면이 그 상품을 고른 채 열린다. 나머지 알림 시간은 그대로.
+    - 관리자 웹은 적치 화면이 없으므로 단추 없이 `<상품> 5개 입고 · 선반은 물류앱 적치에서 넣어요`.
 11. 입력 오류는 표 위 빨간 글 대신 경고 알림 + 해당 칸 빨간 테두리 + 그 칸으로 포커스. 테두리는 고칠 때까지 남는다.
     - `입고수량을 넣어 주세요`(모든 수량 칸), `<옵션>을 넣을 선반을 골라 주세요`, `없는 위치예요 <코드> · 위치 칸에서 고르거나 새로 만들어 주세요` / 권한이 없으면 `없는 위치예요 <코드> · 관리자에게 요청해 주세요`(그 옵션의 위치 칸).
     - 서버 실패 문구는 지금처럼 화면에 남긴다(2.6초 뒤 사라지면 결과를 못 본다).
@@ -40,7 +44,14 @@
     - 매수만큼 입고한다. 알림 `미입고 2줄 입고 · 선반 1줄, 적치에 남김 1줄`.
     - 입고된 줄에는 들어간 곳을 보인다: 선반 번호 또는 `입고존 · 적치 대기`. DB 에 새로 저장하지 않고, 고른 창고에서 그 상품이 가장 최근에 입고된 줄로 읽는다. 적치가 끝났거나 입고 기록이 없으면 `-`.
 15. 시안의 `찍어 보기` 단추는 스캐너 대신이라 만들지 않는다.
-16. 이번 범위가 아닌 것: 출고 창(화면과 요청 본문이 지금 그대로), 물류앱 첫 화면 `3. 적치` 와 적치 목록 화면, 발주 입고, 선적 상자 입고.
+16. 물류앱 `3. 적치` 화면(시안 `Main.dc.html` 의 isPut)
+    - 첫 화면 `3 적치` 를 켠다. 설명은 남은 것이 있으면 `선반에 안 넣은 물건을 넣어요`, 없으면 `선반에 안 넣은 물건이 없어요`, 오른쪽에 `N건`. 4번 반품 설명은 `아직 준비 중이에요`.
+    - 왼쪽 목록: 상품, 들어온 곳, 남은 수량, 정해진 선반(없으면 `없음`). **같은 상품은 한 줄로 합친다**(바코드로 30번 찍어도 한 줄 30개). 들어온 곳은 `상품 입고 · 어제` / `발주 입고 · …` / `선적 상자 · …`(서버가 개별·바코드·인쇄대기를 구분해 두지 않는다), 섞이면 가장 최근 것.
+    - 오른쪽: 상품, 넣을 수량(남은 전부), 정해진 선반, `선반 바코드를 찍어 주세요` 칸(1~6 과 같은 콤보박스, 포커스). 선반이 정해지면 바로 넣고 `<상품> 8개 → C-05-02`(기억했으면 ` · 이 상품의 선반으로 기억해요`)를 알린 뒤 다음 줄을 고른다. 안내는 `처음 넣은 선반을 이 상품의 선반으로 기억해요` / `다른 선반에 넣어도 정해진 선반은 그대로예요`.
+    - 비면 `선반에 넣을 물건이 없어요`. 넣을 수 없는 줄(서버의 `canPutaway: false`)은 고를 수 없고 이유를 보인다. 목록이 잘리면 다음 쪽까지 읽는다.
+    - 상품 입고 창과 인쇄대기 창 오른쪽 위에 `적치 N건` 단추. 거기서 열면 창 위에 겹쳐 열어 하던 입력이 남고, `상품 입고로` / `인쇄대기 목록으로` 로 돌아간다. 첫 화면에서 열면 `처음 화면`(Esc)만 있다.
+17. `바코드 인쇄대기 추가` 체크박스와 그 처음 상태(물류앱 개별 켜짐, 바코드 꺼짐, 바꾸면 기억)는 지금 그대로 둔다.
+18. 이번 범위가 아닌 것: 출고 창(화면과 요청 본문이 지금 그대로), 옛 `/putaway` 화면, 발주 입고, 선적 상자 입고, 적치 수량 나누기, 새 적치 화면에서의 적치 취소.
 
 ## Global Constraints
 
@@ -51,7 +62,6 @@
 - `locationId` 가 없는 `/inbound/simple` 과 `shelves` 가 없는 `/inventory/label-queue/receive` 요청의 동작·멱등 해시·이벤트 키는 지금과 같아야 한다(배포된 앱이 계속 쓴다).
 - 테스트는 바꾼 스펙 파일만, `--maxWorkers=2`. 전체 스위트·로컬 서버·도커를 띄우지 않는다. DB 통합 스펙은 작성만 하고 실행하지 못했다고 보고한다.
 - 배포 순서: core → 관리자 웹 → 물류앱. 옛 core 는 `locationId`·`shelves` 를 버리고 입고존에 넣는다.
-- 물류앱 첫 화면 `3. 적치` 는 지금 꺼져 있다. `3번 적치에서 넣어요` 문구가 맞으려면 적치 화면이 이 변경과 같은 물류앱 판이나 그 전에 나가야 한다.
 
 ## Review Focus
 
@@ -92,6 +102,7 @@
 
 **Files:**
 - Modify: `apps/core/src/modules/inventory/core/services/usual-shelf.ts`, `stock-projection/dto/stock-summary-by-group.dto.ts`, `stock-projection/services/{stock-projection.reader,group-stock-summaries}.ts`
+- Modify: `inbound/dto/putaway-pending.dto.ts`, `inbound/services/{inbound-putaway.reader,inbound.service}.ts`, 적치 DTO·컨트롤러
 - Modify: `apps/core/src/modules/inventory/label-queue/label-queue.{dto,controller,service,manager,reader}.ts`
 - Test: 위 파일의 유닛 스펙, `label-queue/label-queue.receive.integration.spec.ts`
 
@@ -100,9 +111,13 @@
 - `GET /inventory/label-queue?sort=&warehouseId=` — `warehouseId`(선택)를 주면 줄마다 `usualShelfId`, `usualShelfCode`, `canRememberUsual`, 입고됨 줄의 `landed: { code: string | null, pending: boolean } | null`. 안 주면 지금 응답 그대로.
 - `LabelQueueReceiveDto.shelves?: { id: uuid; locationId: uuid; rememberAsUsual?: boolean }[]` — `ids` 에 없는 id 나 겹친 id 는 400. `simpleInbound` 품목의 `locationId`·`rememberAsUsual` 로 넘겨 같은 검사와 기억 규칙을 쓴다. `shelves` 가 있을 때만 id 순으로 정렬해 멱등 본문에 넣는다. 응답은 그대로.
 
-- [ ] Step 1: 실패하는 유닛 스펙 — id 판정(정확 일치·0 채우기·미등록 글자·다른 창고·중지), `shelves` 모양 검사, `shelves` 없는 요청의 해시와 `simpleInbound` 인자가 그대로.
+- `GET /inbound/putaway/pending` 의 줄마다 `productName`(상품 묶음 이름, 없으면 SKU 이름) 추가. `usualLocationCode`·`canRememberUsual` 도 위와 같은 판정으로 맞춰 입고 창과 적치 화면이 같은 선반을 보이게 한다.
+- `POST /inbound/putaway/batch` `{ lines: { lineId, quantity }[](1~200), toLocationId, shelfInput?, rememberAsUsual?, idempotencyKey, contractVersion? }` → `{ success, usualShelfSet, workLogIds }`. 기존 `/inbound/putaway` 와 같은 권한·검사·커널을 쓰고 전부 넣거나 전부 안 넣는다. 줄은 id 순으로 잠그고, 한 요청의 줄은 모두 같은 상품·같은 창고여야 한다(아니면 400). 겹친 줄은 400.
+- 적치에서 기억할 때도 가져온 위치가 등록된 선반이면 덮지 않는다(`rememberInboundShelf` 와 같은 규칙).
+
+- [ ] Step 1: 실패하는 유닛 스펙 — id 판정(정확 일치·0 채우기·미등록 글자·다른 창고·중지), `shelves` 모양 검사, `shelves` 없는 요청의 해시와 `simpleInbound` 인자가 그대로, 묶음 적치의 모양 검사와 줄마다 다른 이벤트 키.
 - [ ] Step 2: 구현.
-- [ ] Step 3: 통합 스펙 작성 — 두 줄 가운데 한 줄만 선반이면 하나는 선반, 하나는 입고존·적치 대기 / 잘못된 선반이면 줄과 원장이 그대로 / `landed` 네 경우(선반, 적치 대기, 적치 끝, 기록 없음).
+- [ ] Step 3: 통합 스펙 작성 — 두 줄 가운데 한 줄만 선반이면 하나는 선반, 하나는 입고존·적치 대기 / 잘못된 선반이면 줄과 원장이 그대로 / `landed` 네 경우(선반, 적치 대기, 적치 끝, 기록 없음) / 묶음 적치에서 한 줄이 틀리면 모두 그대로.
 - [ ] Step 4: 바꾼 유닛 스펙과 타입 검사 통과. 커밋.
 
 ### Task 3: 물류앱 — 위치 칸 콤보박스와 입고 창
@@ -133,7 +148,18 @@
 - [ ] Step 1: 실패 스펙 — Spec 14 각 줄, 결과를 모를 때 다시 보내는 본문에 `shelves` 가 그대로 남음, 창고를 바꾸면 적던 선반이 비워짐.
 - [ ] Step 2: 구현. 바꾼 스펙과 `npx tsc -b` 통과. 커밋.
 
-### Task 5: 관리자 웹 — 같은 입고 창과 인쇄대기 창
+### Task 5: 물류앱 — 적치 화면
+
+**Files:**
+- Create: `native/warehouse-app/src/stock/PutawayView.tsx`(+`.test.tsx`)
+- Modify: `ship/ShipHome.tsx`, `app/routeTree.tsx`(새 경로 `/stock/putaway`), `stock/{IoDialog,LabelQueueWindow}.tsx`, `domains/inbound/{queries,types,SaveToast}`, `core/operations/{pendingWork,operationResult}.ts`
+
+**Consumes:** Task 2 의 pending·묶음 적치 API, Task 3 의 `ShelfField`. Spec 10 의 단추와 16.
+
+- [ ] Step 1: 실패 스펙 — Spec 16 각 줄, 단추를 누르면 그 상품이 골라짐, 돌아오면 입고 창 입력이 남음, 스캐너 Enter 가 알림 단추를 누르지 않음, 실패하면 줄과 선반이 남고 같은 키로 다시 보냄.
+- [ ] Step 2: 구현. 바꾼 스펙과 `npx tsc -b` 통과. 커밋.
+
+### Task 6: 관리자 웹 — 같은 입고 창과 인쇄대기 창
 
 **Files:**
 - Create: `apps/admin-web/src/features/inventory/status/components/dialogs/shelf-field.tsx`(+`.render.spec.tsx`), `status/utils/shelf-code.ts`(+`.spec.ts`)
@@ -148,7 +174,7 @@
 - [ ] Step 2: 구현. 결과 확인 중(`pending`)과 또 입고할까요? 흐름이 선반을 잃지 않게 `IoLine` 에 선반을 싣고, 성공 문구에 선반을 붙인다.
 - [ ] Step 3: `npm run test:admin-web -- --maxWorkers=2 <바꾼 스펙>` 와 `mutation-guard.gate.spec.ts` 통과. 커밋.
 
-### Task 6: 마지막 확인
+### Task 7: 마지막 확인
 
 - [ ] 루트 `npm run type-check`, 물류앱 `npx tsc -b`, 관리자 웹 타입 검사 각각 한 번.
 - [ ] core 통합 스펙 실행(로컬 postgres 필요 — 사용자 확인 뒤).
