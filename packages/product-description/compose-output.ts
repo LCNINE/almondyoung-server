@@ -1,29 +1,62 @@
 import { createProductImageDirective } from './directive';
-import { type DraftPhoto, type DraftSource, isShowableFile } from './draft-source';
+import type { DraftPhoto, DraftSource } from './draft-source';
 import { parseHashtagParagraph } from './hashtag-paragraph';
 
 const HASHTAG_LINE = /^#[^\s#]\S*(\s+#[^\s#]\S*)*\s*$/;
 const FOLDED_HEADING = /자주 묻는 질문|주의사항|FAQ/i;
 const MARKER = /[ \t]*(?:\\?\[){2,}([^[\]\n]*)\](?:\\?\])+/g;
-const BROKEN_MARKER = /[ \t]*(?:\\?\[){2,}[ \tA-Za-z0-9,]*\]?[ \t]*$/gm;
-const SINGLE_MARKER = /^[ \t]*\[([FUC]\d+(?:[ \t]*,[ \t]*[FUC]\d+)*)\][ \t]*$/gm;
-const IMAGE_DIRECTIVE = /[ \t]*:{1,3}product-image(?:\[[^\]\n]*\])?(?:\{(?:"[^"\n]*"|'[^'\n]*'|[^}"'\n])*\})?/g;
+const OPENED_MARKER = /(?:\\?\[){2,}/g;
+const MARKER_TOKEN = /^(?:\\?[[\]]|[A-Za-z]{1,2}\d+(?![A-Za-z\d])|[A-Za-z]$|[ \t]*\n?[ \t]*,|[ \t]+|\n(?![ \t]*\n))/;
+const SINGLE_MARKER = /\\?\[([FUC]\d+(?:[ \t]*,[ \t]*[FUC]\d+)*)(?:\\?\])+/g;
+const PHOTO_CONTAINER = /^[ \t]*:{3,}product-image[^\n]*\n([\s\S]*?)^[ \t]*:{3,}[ \t]*$/gm;
+const PHOTO_NAME = String.raw`[ \t]*\\?:{1,}product-image(?:\[[^\]\n]*\])?`;
+const ATTRIBUTE = String.raw`[\w:.#-]+(?:\s*=\s*(?:"[^"\n]*"|'[^'\n]*'|[^\s"'}]+))?`;
+const PHOTO_DIRECTIVE = new RegExp(
+  `${PHOTO_NAME}(?:${[
+    String.raw`\{\s*(?:${ATTRIBUTE}(?:\s+|(?=\})))*\}`,
+    String.raw`\{(?:"[^"\n]*"|'[^'\n]*'|[^}"'\n])*\}`,
+    String.raw`\{\s*(?:fileId|alt)=[^\n]*`,
+  ].join('|')})?`,
+  'g',
+);
 const EMPTY_LINE = /^[\s>*_~#+-]*(?:\d+[.)])?\s*$/;
 const BULLET = /^[-*+]\s/;
 const NUMBERED = /^\d+[.)]\s/;
 const INDENTED = /^(?: {2,}|\t)/;
+const NOT_A_PARAGRAPH = /^(?: {4}| {0,3}(?:[>|]|[-*+]\s|\d+[.)]\s|#{1,6}\s|([-*_=])[ \t]*(?:\1[ \t]*)*$))/;
 const MAX_NAME = 20;
 
 type Marker = { ids: string[]; line: number };
+type Heading = { level: number; text: string };
 
 const isBlank = (line: string | undefined) => (line ?? '').trim() === '';
 
-function headingLevel(line: string): number {
-  return /^(#{1,6})\s/.exec(line)?.[1].length ?? 0;
+function readHeading(lines: string[], at: number): Heading | null {
+  const line = lines[at] ?? '';
+  const [, marks, title] = /^ {0,3}(#{1,6})(?:[ \t]+(.*))?$/.exec(line) ?? [];
+
+  if (marks) {
+    return { level: marks.length, text: (title ?? '').replace(/[ \t]+#+[ \t]*$/, '') };
+  }
+
+  const [, underline] = /^ {0,3}(=+|-+)[ \t]*$/.exec(lines[at + 1] ?? '') ?? [];
+  const startsHere = isBlank(lines[at - 1]) || /^ {0,3}#{1,6}\s/.test(lines[at - 1]);
+
+  return underline && startsHere && !isBlank(line) && !NOT_A_PARAGRAPH.test(line)
+    ? { level: underline.startsWith('=') ? 1 : 2, text: line }
+    : null;
 }
 
-function findIndexFrom(lines: string[], start: number, matches: (line: string) => boolean): number {
-  const found = lines.findIndex((line, index) => index >= start && matches(line));
+const isHeading = (lines: string[], at: number) => readHeading(lines, at) !== null;
+
+function isFoldedHeading(lines: string[], at: number): boolean {
+  const heading = readHeading(lines, at);
+
+  return heading !== null && heading.level > 1 && FOLDED_HEADING.test(heading.text.replace(/[*_~`\\]/g, ''));
+}
+
+function findIndexFrom(lines: string[], start: number, matches: (line: string, index: number) => boolean): number {
+  const found = lines.findIndex((line, index) => index >= start && matches(line, index));
 
   return found === -1 ? lines.length : found;
 }
@@ -60,7 +93,7 @@ function appendDirectives(markdown: string, directives: string[]): string {
   }
 
   const lines = markdown.split('\n');
-  const folded = lines.findIndex((line) => headingLevel(line) > 1 && FOLDED_HEADING.test(line));
+  const folded = lines.findIndex((_, index) => isFoldedHeading(lines, index));
 
   if (folded !== -1) {
     return insertAt(lines, new Map([[folded, directives]])).join('\n');
@@ -77,36 +110,93 @@ function appendDirectives(markdown: string, directives: string[]): string {
   return insertAt(lines, new Map([[end, directives]])).join('\n');
 }
 
-function usedFileIds(markdown: string): Set<string> {
-  return new Set([...markdown.matchAll(/\bfileId="([^"]+)"/g)].map(([, fileId]) => fileId));
+function dropPhotos(text: string): string {
+  return text.replace(PHOTO_CONTAINER, '$1').replace(PHOTO_DIRECTIVE, '');
 }
 
-/** 본문에 한 번도 안 쓰인 사진을 고른 순서대로 접히는 구역 앞에 덧붙인다. */
-export function appendUnusedImages(markdown: string, fileIds: string[]): string {
-  const used = usedFileIds(markdown);
-  const missing = [...new Set(fileIds)].filter((fileId) => !used.has(fileId));
+function readOpenedMarker(text: string, start: number): { ids: string[]; end: number } {
+  const ids: string[] = [];
+  let depth = 0;
+  let end = start;
+  let at = start;
 
-  return appendDirectives(
-    markdown,
-    missing.map((fileId) => createProductImageDirective({ fileId, alt: '' })),
-  );
+  while (at < text.length) {
+    const [token] = MARKER_TOKEN.exec(text.slice(at)) ?? [''];
+
+    if (token === '') {
+      break;
+    }
+
+    at += token.length;
+
+    if (token.endsWith('[')) {
+      depth += 1;
+    } else if (token.endsWith(']')) {
+      depth -= 1;
+      end = at;
+    } else if (/[A-Za-z,]/.test(token)) {
+      end = at;
+    }
+
+    if (/\d/.test(token)) {
+      ids.push(token);
+    }
+
+    if (depth === 0) {
+      const [closing] = /^(?:\\?\])*/.exec(text.slice(at)) ?? [''];
+
+      return { ids, end: at + closing.length };
+    }
+  }
+
+  const [opening] = /^(?:\\?\[)+/.exec(text.slice(start)) ?? [''];
+
+  return { ids, end: Math.max(end, start + opening.length) };
 }
 
-function dropBrokenPhotos(markdown: string): string {
-  return markdown.replace(IMAGE_DIRECTIVE, (directive) => {
-    const [, double, single, bare] = /\bfileId=(?:"([^"]*)"|'([^']*)'|([^\s"'}]+))/.exec(directive) ?? [];
+function closeMarkers(text: string): string {
+  let closed = '';
+  let at = 0;
 
-    return isShowableFile(double ?? single ?? bare ?? '') ? directive : '';
-  });
+  for (const { index } of text.matchAll(OPENED_MARKER)) {
+    if (index === undefined || index < at) {
+      continue;
+    }
+
+    const [whole] = /^(?:\\?\[){2,}[^[\]\n]*\](?:\\?\])+/.exec(text.slice(index)) ?? [];
+    const { ids, end } = readOpenedMarker(text, index);
+
+    closed += text.slice(at, index) + (whole ?? `[[${ids.join(',')}]]`);
+    at = whole ? index + whole.length : end;
+  }
+
+  return closed + text.slice(at);
 }
 
-function toPlainMarkers(markdown: string): string {
-  return markdown
-    .replace(/\[\[[\sA-Za-z0-9,]*\]\]/g, (marker) => marker.replace(/\s+/g, ' '))
-    .replace(SINGLE_MARKER, '[[$1]]')
-    .replace(BROKEN_MARKER, '')
-    .replace(/\\?\[\s*$/, '')
-    .replace(/\n[ \t]*\n(?:[ \t]*\n)+/g, '\n\n');
+function closeSingleMarkers(text: string, known: Set<string>): string {
+  let closed = text;
+
+  for (const match of [...text.matchAll(SINGLE_MARKER)].reverse()) {
+    const start = match.index ?? 0;
+    const before = closed.slice(0, start);
+    const after = closed.slice(start + match[0].length);
+    const isAtEnd = /^[*_]*[ \t]*(?:[.!?。|]|\[\[|\n|$)/.test(after) || /[.!?。][*_]*[ \t]*$/.test(before);
+    const isKnown = match[1].split(',').some((id) => known.has(id.trim()));
+
+    if (isKnown && isAtEnd && !/^[([:]/.test(after.replace(/^\[\[/, ''))) {
+      closed = `${before}[[${match[1]}]]${after}`;
+    }
+  }
+
+  return closed;
+}
+
+function toPlainMarkers(markdown: string, known: Set<string>): string {
+  return closeSingleMarkers(closeMarkers(markdown), known).replace(/\\?\[\s*$/, '');
+}
+
+function dropMarks(text: string, known: Set<string>): string {
+  return dropPhotos(toPlainMarkers(text, known).replace(MARKER, ''));
 }
 
 function takeHashtags(markdown: string): { lines: string[]; keywords: string[] } {
@@ -150,13 +240,16 @@ function takeMarkers(source: string[]): { lines: string[]; markers: Marker[] } {
 
   for (const line of source) {
     const ids: string[] = [];
-    const text = line.replace(MARKER, (_, names: string) => {
+    const unmarked = line.replace(MARKER, (_, names: string) => {
       ids.push(...[...names.matchAll(/[A-Za-z]+\d+/g)].map(([id]) => id.toUpperCase()));
 
       return '';
     });
+    const text = dropPhotos(unmarked);
+    const isLeftover = text !== line && EMPTY_LINE.test(text);
+    const isRepeatedBlank = isBlank(text) && isBlank(lines[lines.length - 1]);
 
-    if (text === line || !EMPTY_LINE.test(text)) {
+    if (!isLeftover && !isRepeatedBlank) {
       lines.push(text);
     }
 
@@ -174,17 +267,16 @@ function takeMarkers(source: string[]): { lines: string[]; markers: Marker[] } {
   return { lines, markers };
 }
 
-/** 표시가 있던 글이 끝나는 자리. 목록과 표와 문단은 가운데를 끊지 않고, 번호 단계는 단계마다 끊는다. */
 function endOfText(lines: string[], at: number): number {
-  if (headingLevel(lines[at]) > 0) {
-    return findIndexFrom(lines, at + 1, (line) => headingLevel(line) > 0);
+  if (isHeading(lines, at)) {
+    return findIndexFrom(lines, at + 1, (_, index) => isHeading(lines, index));
   }
 
   let start = at;
 
   while (
     start > 0 &&
-    headingLevel(lines[start - 1]) === 0 &&
+    !isHeading(lines, start - 1) &&
     (!isBlank(lines[start - 1]) || INDENTED.test(lines[start]) || isBlank(lines[start]))
   ) {
     start -= 1;
@@ -196,7 +288,7 @@ function endOfText(lines: string[], at: number): number {
     const next = findIndexFrom(lines, end, (line) => !isBlank(line));
     const line = lines[next];
 
-    if (line === undefined || headingLevel(line) > 0 || NUMBERED.test(line)) {
+    if (line === undefined || isHeading(lines, next) || NUMBERED.test(line)) {
       break;
     }
 
@@ -219,12 +311,12 @@ function isInFoldedSection(lines: string[], at: number): boolean {
   let level = Infinity;
 
   for (let index = at; index >= 0; index -= 1) {
-    const current = headingLevel(lines[index]);
+    const current = readHeading(lines, index)?.level ?? 0;
 
     if (current > 1 && current < level) {
       level = current;
 
-      if (FOLDED_HEADING.test(lines[index])) {
+      if (isFoldedHeading(lines, index)) {
         return true;
       }
     }
@@ -235,77 +327,84 @@ function isInFoldedSection(lines: string[], at: number): boolean {
 
 function endOfOpening(lines: string[]): number | null {
   const first = findIndexFrom(lines, 0, (line) => !isBlank(line));
-  const hasTitle = headingLevel(lines[first] ?? '') === 1;
-  const quote = hasTitle ? findIndexFrom(lines, first + 1, (line) => !isBlank(line)) : first;
+  const hasTitle = readHeading(lines, first)?.level === 1;
+  const isUnderlined = hasTitle && !lines[first].trim().startsWith('#');
+  const afterTitle = first + (isUnderlined ? 2 : 1);
+  const quote = hasTitle ? findIndexFrom(lines, afterTitle, (line) => !isBlank(line)) : first;
 
   if (lines[quote]?.startsWith('>')) {
     return findIndexFrom(lines, quote, (line) => !line.startsWith('>'));
   }
 
-  return hasTitle ? first + 1 : null;
+  return hasTitle ? afterTitle : null;
 }
 
-function toDirective({ fileId, kind, content }: DraftPhoto): string {
-  const isName = content.length <= MAX_NAME && !/[\n.!?]/.test(content);
+function toDirective({ fileId, kind, content }: DraftPhoto, known: Set<string>): string {
+  const name = dropMarks(content, known)
+    .replace(/[[\]{}<>]/g, '')
+    .trim();
+  const isName = name.length <= MAX_NAME && !/[\n.!?]/.test(name);
 
-  return createProductImageDirective({ fileId, alt: kind === '옵션색상' && isName ? content : '' });
+  return createProductImageDirective({ fileId, alt: kind === '옵션색상' && isName ? name : '' });
 }
 
-/**
- * 모델이 쓴 글을 상품에 넣을 글로 다듬는다. 근거 표시는 사진으로 바꾸거나 지우고,
- * 해시태그 줄은 키워드로 빼고, 근거로 쓰이지 않은 사진도 모두 한 번씩 넣는다.
- */
 export function finishDraft(
   written: string,
   { photos, sources }: Pick<DraftSource, 'photos' | 'sources'>,
 ): { markdown: string; keywords: string[] } {
-  const cleaned = toPlainMarkers(dropBrokenPhotos(written.replace(/\r\n?/g, '\n').replace(/<!--[\s\S]*?-->/g, '')));
-  const { lines: untagged, keywords } = takeHashtags(cleaned);
+  const known = new Set(sources.keys());
+  const text = dropPhotos(written.replace(/\r\n?/g, '\n').replace(/<!--[\s\S]*?-->/g, ''));
+  const { lines: untagged, keywords } = takeHashtags(toPlainMarkers(text, known));
   const { lines, markers } = takeMarkers(untagged);
 
   if (lines.every(isBlank)) {
     return { markdown: '', keywords };
   }
 
-  const used = usedFileIds(lines.join('\n'));
-  const waiting = new Map(photos.filter(({ fileId }) => !used.has(fileId)).map((photo) => [photo.fileId, photo]));
+  const waiting = new Map(photos.map((photo) => [photo.fileId, photo]));
   const places = new Map<number, DraftPhoto[]>();
 
   const rank = ({ kind }: DraftPhoto) => (kind === '옵션색상' ? 1 : 0);
-  const inOrder = (list: DraftPhoto[]) =>
+  const inOrder = (list: Iterable<DraftPhoto>) =>
     [...list].sort((left, right) => rank(left) - rank(right) || left.order - right.order);
-  const place = (line: number, chosen: DraftPhoto[]) => {
-    chosen.forEach(({ fileId }) => waiting.delete(fileId));
-    places.set(line, [...(places.get(line) ?? []), ...chosen]);
-  };
+  const citedBy = ({ ids }: Marker) => new Set(ids.flatMap((id) => sources.get(id) ?? []));
+  const cited = markers.filter(({ line }) => line >= 0);
+  const isFolded = ({ line }: Marker) => isInFoldedSection(lines, line);
 
-  for (const { ids, line } of markers.filter((marker) => marker.line >= 0)) {
-    const cited = new Set(ids.flatMap((id) => sources.get(id) ?? []));
-    const chosen = [...waiting.values()].filter(({ fileId }) => cited.has(fileId));
-    const others = chosen.filter((photo) => rank(photo) === 0);
-    const takesColors = others.length < chosen.length && !isInFoldedSection(lines, line);
-    const colors = takesColors ? [...waiting.values()].filter((photo) => rank(photo) === 1) : [];
+  for (const marker of cited.filter((candidate) => !isFolded(candidate))) {
+    const fileIds = citedBy(marker);
+    const chosen = [...waiting.values()].filter(({ fileId }) => fileIds.has(fileId));
+    const hasColor = chosen.some((photo) => rank(photo) === 1);
+    const taken = [...waiting.values()].filter((photo) => (rank(photo) === 1 ? hasColor : chosen.includes(photo)));
 
-    if (others.length + colors.length > 0) {
-      place(endOfText(lines, line), [...others, ...colors]);
+    if (taken.length > 0) {
+      const line = endOfText(lines, marker.line);
+
+      taken.forEach(({ fileId }) => waiting.delete(fileId));
+      places.set(line, [...(places.get(line) ?? []), ...taken]);
     }
   }
 
+  const foldedOnly = new Set(cited.filter(isFolded).flatMap((marker) => [...citedBy(marker)]));
   const opening = endOfOpening(lines);
-  const [main] = inOrder([...waiting.values()]).filter(({ kind }) => kind === '제품컷');
-  const directives = new Map([...places].map(([line, chosen]) => [line, inOrder(chosen).map(toDirective)]));
+  const main = inOrder(waiting.values()).find(({ fileId, kind }) => kind === '제품컷' && !foldedOnly.has(fileId));
+  const draw = (photo: DraftPhoto) => toDirective(photo, known);
+  const directives = new Map([...places].map(([line, chosen]) => [line, inOrder(chosen).map(draw)]));
 
   if (main && opening !== null) {
     waiting.delete(main.fileId);
-    directives.set(opening, [toDirective(main), ...(directives.get(opening) ?? [])]);
+    directives.set(opening, [draw(main), ...(directives.get(opening) ?? [])]);
   }
 
-  const rest = inOrder([...waiting.values()]);
+  const rest = inOrder(waiting.values());
   const placed = insertAt(lines, directives).join('\n').trim();
-  const appended = appendUnusedImages(
-    placed,
-    rest.filter((photo) => rank(photo) === 0).map(({ fileId }) => fileId),
-  );
+  const others = rest.filter((photo) => rank(photo) === 0).map(draw);
+  const colors = rest.filter((photo) => rank(photo) === 1).map(draw);
+  const own = new Set(photos.map(draw));
+  const markdown = appendDirectives(appendDirectives(placed, others), colors)
+    .split('\n')
+    .map((line) => (own.delete(line) ? line : dropMarks(line, known)))
+    .join('\n');
 
-  return { markdown: appendDirectives(appended, rest.filter((photo) => rank(photo) === 1).map(toDirective)), keywords };
+  return { markdown, keywords };
 }

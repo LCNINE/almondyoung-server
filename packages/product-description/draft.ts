@@ -164,7 +164,6 @@ export function toText(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-/** 모델의 답을 믿지 않고 읽는다. 요청한 사진은 답에 없어도 하나씩 남긴다. */
 export function readExtraction(
   raw: unknown,
   photos: { fileId: string; order: number }[],
@@ -190,21 +189,14 @@ export function readExtraction(
 
   function toSources(numbers: unknown): string[] {
     const said = new Set<unknown>(Array.isArray(numbers) ? numbers : []);
-    const sources = new Set(images.filter(({ order }) => said.has(order + 1)).map(({ fileId }) => fileId));
 
-    for (const { fileId, duplicateOf } of [...images].reverse()) {
-      if (duplicateOf && sources.has(fileId)) {
-        sources.add(duplicateOf);
-      }
-    }
-
-    return images.filter(({ fileId }) => sources.has(fileId)).map(({ fileId }) => fileId);
+    return images.filter(({ order }) => said.has(order + 1)).map(({ fileId }) => fileId);
   }
 
   function toSourcedTexts(value: unknown): SourcedText[] {
     return toRecords(value)
       .map((item) => ({ text: toText(item.text), sourceFileIds: toSources(item.photos) }))
-      .filter(({ text }) => text !== '');
+      .filter(({ text, sourceFileIds }) => text !== '' && sourceFileIds.length > 0);
   }
 
   const facts = { ...EMPTY_FACTS };
@@ -336,7 +328,6 @@ function keepImages(result: ExtractResult, leftOut: number[], kept: Set<string>)
   };
 }
 
-/** 뺀 사진은 합치기 전에 뺀다. 합친 뒤에 빼면 남은 사진이 말한 상품정보까지 사라진다. */
 export function mergeKeptResults(results: ExtractResult[], leftOut: number[]): ExtractResult {
   const kept = new Set(
     results.flatMap(({ images }) => images.filter(({ order }) => !leftOut.includes(order)).map(({ fileId }) => fileId)),
@@ -345,9 +336,43 @@ export function mergeKeptResults(results: ExtractResult[], leftOut: number[]): E
   return mergeExtractResults(results.map((result) => keepImages(result, leftOut, kept)));
 }
 
-/** 다른 상품으로 보이는 사진과 같은 사진의 순서. 남는 사진이 없으면 아무것도 빼지 않는다. */
 export function suggestLeftOut(images: ExtractedImage[]): number[] {
-  const leftOut = images.filter(({ sameProduct, duplicateOf }) => !sameProduct || duplicateOf !== null);
+  return images
+    .filter(({ sameProduct, duplicateOf }) => !sameProduct || duplicateOf !== null)
+    .map(({ order }) => order);
+}
 
-  return leftOut.length < images.length ? leftOut.map(({ order }) => order) : [];
+function isListOf(value: unknown, matches: (item: unknown) => boolean): boolean {
+  return Array.isArray(value) && value.every(matches);
+}
+
+const isString = (value: unknown) => typeof value === 'string';
+
+const isSourcedText = (value: unknown) =>
+  isRecord(value) && isString(value.text) && isListOf(value.sourceFileIds, isString);
+
+const isExtractedImage = (value: unknown) =>
+  isRecord(value) &&
+  isString(value.fileId) &&
+  typeof value.order === 'number' &&
+  IMAGE_KINDS.some((kind) => kind === value.kind) &&
+  isString(value.content) &&
+  typeof value.sameProduct === 'boolean' &&
+  (value.duplicateOf === null || isString(value.duplicateOf));
+
+export function isExtractResult(value: unknown): value is ExtractResult {
+  if (!isRecord(value)) {
+    return false;
+  }
+
+  const { images, facts, factSources, features, usageSteps, cautions } = value;
+
+  return (
+    isListOf(images, isExtractedImage) &&
+    isRecord(facts) &&
+    FACT_KEYS.every((key) => isString(facts[key])) &&
+    isRecord(factSources) &&
+    Object.values(factSources).every((sources) => isListOf(sources, isString)) &&
+    [features, usageSteps, cautions].every((texts) => isListOf(texts, isSourcedText))
+  );
 }

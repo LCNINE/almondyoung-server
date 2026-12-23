@@ -5,6 +5,7 @@ import type { SkillContext } from '../types';
 const extractCalls: string[][] = [];
 const extractOptions: { productName?: string; startOrder?: number }[] = [];
 let wrongProduct: string[] = [];
+let brokenAnswer = false;
 let inFlight = 0;
 let peakInFlight = 0;
 
@@ -50,7 +51,7 @@ jest.mock('../../product-description/services/extract', () => ({
       usageSteps: [],
       cautions: [],
     };
-    return Response.json({ result });
+    return Response.json(brokenAnswer ? { ok: true } : { result });
   },
 }));
 
@@ -81,6 +82,7 @@ describe('write_product_description 이미지 청킹', () => {
     extractCalls.length = 0;
     extractOptions.length = 0;
     wrongProduct = [];
+    brokenAnswer = false;
     composedImages = 0;
     inFlight = 0;
     peakInFlight = 0;
@@ -152,5 +154,34 @@ describe('write_product_description 이미지 청킹', () => {
 
     expect(composedImages).toBe(2);
     expect(result).toMatchObject({ leftOutPhotos: [] });
+  });
+
+  it('모두 쓰라고 하면 같은 사진도 다른 상품 사진도 빼지 않는다', async () => {
+    wrongProduct = ['a'];
+
+    const result = await writeDescription.execute(
+      { fileIds: ['a', 'b', 'c'], productName: '브러쉬', keepAllPhotos: true },
+      ctx,
+    );
+
+    expect(extractOptions[0].productName).toBe('브러쉬');
+    expect(composedImages).toBe(3);
+    expect(composedFeatures).toContain('a 특징');
+    expect(result).toMatchObject({ leftOutPhotos: [] });
+  });
+
+  it('빼 둔 사진을 되살리는 방법을 도구와 지시문이 똑같이 말한다', () => {
+    expect(writeDescription.definition.input_schema.properties).toHaveProperty('keepAllPhotos.type', 'boolean');
+    expect(productCatalogSkill.instructions).toContain('keepAllPhotos');
+    expect(productCatalogSkill.instructions).not.toContain('상품명 없이 다시');
+  });
+
+  it('읽은 결과가 기대한 모양이 아니면 실패로 알린다', async () => {
+    brokenAnswer = true;
+
+    expect(await writeDescription.execute({ fileIds: ['a'] }, ctx)).toMatchObject({
+      error: '상세 정보 추출 결과를 읽지 못했다',
+    });
+    expect(composedImages).toBe(0);
   });
 });

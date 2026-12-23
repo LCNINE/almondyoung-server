@@ -1,4 +1,4 @@
-import { type ExtractedImage, mergeKeptResults } from '@packages/product-description';
+import { type ExtractedImage, isRecord, mergeKeptResults, toText } from '@packages/product-description';
 import { composeProductDescription } from '../services/compose';
 import { fakeAnthropic, fileIdOf } from './anthropic.fixture';
 
@@ -37,6 +37,12 @@ const RESULT = {
   cautions: [],
 };
 
+async function writtenIn(response: Response): Promise<string> {
+  const body: unknown = await response.json();
+
+  return isRecord(body) ? toText(body.markdown) : '';
+}
+
 function placesIn(markdown: string): string[] {
   return [...markdown.matchAll(/fileId="([^"]+)"/g)].map(([, fileId]) => fileId);
 }
@@ -52,7 +58,7 @@ describe('composeProductDescription', () => {
     const { client, sent } = fakeAnthropic('# 제목\n\n### 색\n글\n[[F2]]\n\n### 무게\n글\n[[F1]]');
     const response = await composeProductDescription(client, { result: mergeKeptResults([RESULT], [3]) });
     const request = JSON.stringify(sent[0]);
-    const { markdown } = await response.json();
+    const markdown = await writtenIn(response);
 
     expect(request).toContain('사진 1 내용');
     expect(request).not.toContain('사진 3 내용');
@@ -68,7 +74,7 @@ describe('composeProductDescription', () => {
     const response = await composeProductDescription(client, { result: RESULT });
 
     expect(JSON.stringify(sent[0])).toContain('남의 특징');
-    expect(placesIn((await response.json()).markdown).sort()).toEqual([1, 2, 3, 4].map(fileIdOf));
+    expect(placesIn(await writtenIn(response)).sort()).toEqual([1, 2, 3, 4].map(fileIdOf));
   });
 
   it('해시태그를 본문에서 빼서 검색 키워드로 돌려준다', async () => {
@@ -98,7 +104,7 @@ describe('composeProductDescription', () => {
     });
 
     expect(sent[0].messages[0].content[0].text).toMatch(/가벼움.*흔든다.*냉장/);
-    expect(placesIn((await response.json()).markdown)).toEqual([2, 1].map(fileIdOf));
+    expect(placesIn(await writtenIn(response))).toEqual([2, 1].map(fileIdOf));
   });
 
   it('사진이 없으면 400, 글이 없으면 502 다', async () => {

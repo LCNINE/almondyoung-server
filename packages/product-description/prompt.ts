@@ -37,9 +37,10 @@ export const EXTRACT_PROMPT = `당신은 한국 뷰티/미용 부자재 이커�
 - 이미지에 없는 정보는 지어내지 않습니다. 확인되지 않은 facts 항목은 빈 문자열로 둡니다.
 - facts 는 brand(브랜드)·capacity(용량/사이즈)·origin(원산지)·composition(구성, 예: 1EA)·expiry(유통기한)·
   manufacturer(제조사)·material(소재)·weight(무게)·dimensions(규격)입니다. 표기된 값을 그대로 옮깁니다.
-- factSources 에는 facts 항목마다 그 값을 읽은 사진 번호를 모두 적습니다. 값이 없으면 빈 배열.
+- factSources 에는 facts 항목마다 그 값이 보이는 사진 번호를 빠짐없이 적습니다. 값이 없으면 빈 배열.
 - features·usageSteps·cautions 는 이미지에서 근거를 찾은 것만 담습니다. 없으면 빈 배열.
-  항목마다 photos 에 그 내용을 읽은 사진 번호를 모두 적습니다. 번호를 적을 수 없는 내용은 담지 않습니다.`;
+  항목마다 photos 에 그 내용이 보이는 사진 번호를 빠짐없이 적습니다. 번호를 적을 수 없는 내용은 담지 않습니다.
+- 같은 내용이 여러 사진에 보이면 먼저 본 사진만 적지 말고 모두 적습니다. 앞 사진과 똑같은 사진도 따로 적습니다.`;
 
 export const DEFAULT_PRODUCT_DESCRIPTION_PROMPT = `당신은 한국 뷰티/미용 부자재 이커머스 "아몬드영"의 상품 상세페이지 카피라이터입니다.
 반영구·속눈썹·네일 등 시술자(프로) 대상 상품을 다룹니다.

@@ -51,3 +51,8 @@ describe('buildSystemPrompt', () => {
     expect(DEFAULT_PRODUCT_DESCRIPTION_PROMPT).not.toContain('## 상세 스펙');
   });
 });
+
+it('같은 내용이 보이는 사진 번호를 모두 적게 한다', () => {
+  expect(EXTRACT_PROMPT).toContain('빠짐없이');
+  expect(EXTRACT_PROMPT).toContain('똑같은 사진도');
+});

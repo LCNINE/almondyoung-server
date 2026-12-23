@@ -19,7 +19,7 @@ export type DraftSource = {
   sources: Map<string, string[]>;
 };
 
-export function isShowableFile(fileId: string): boolean {
+function isShowableFile(fileId: string): boolean {
   return parseProductImageDirective({ name: PRODUCT_IMAGE_DIRECTIVE_NAME, attributes: { fileId } }).ok;
 }
 
@@ -42,7 +42,6 @@ function readPhotos(value: unknown): DraftPhoto[] {
     });
 }
 
-/** 추출 결과를 작성 단계에 넘길 모양으로 바꾼다. 옛 화면은 문장을 글자로만 보낸다. */
 export function toDraftSource(result: unknown): DraftSource {
   const { images, facts, features, usageSteps, cautions } = isRecord(result) ? result : {};
   const photos = readPhotos(images);

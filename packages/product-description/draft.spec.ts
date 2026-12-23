@@ -1,4 +1,5 @@
 import {
+  isExtractResult,
   type ExtractResult,
   type ExtractedFacts,
   type ExtractedImage,
@@ -246,8 +247,31 @@ describe('suggestLeftOut', () => {
     expect(suggestLeftOut(images)).toEqual([1, 2]);
   });
 
-  it('남는 사진이 없으면 아무것도 빼지 않는다', () => {
-    expect(suggestLeftOut([image(0, { sameProduct: false })])).toEqual([]);
+  it('모두 다른 상품으로 보여도 모두 고른다', () => {
+    expect(suggestLeftOut([image(0, { sameProduct: false })])).toEqual([0]);
+  });
+});
+
+describe('isExtractResult', () => {
+  const good = result({ images: [image(0)], factSources: { brand: ['f0'] }, features: [from('가벼움', 0)] });
+
+  it('기대한 모양만 받는다', () => {
+    expect(isExtractResult(good)).toBe(true);
+    expect(isExtractResult(readExtraction(null, [{ fileId: 'f0', order: 0 }], false))).toBe(true);
+  });
+
+  it.each([
+    null,
+    '<html>',
+    {},
+    toLegacyExtractResult(good),
+    { ...good, images: [{ ...image(0), order: '0' }] },
+    { ...good, images: [{ ...image(0), kind: '모르는 것' }] },
+    { ...good, facts: {} },
+    { ...good, factSources: { brand: 'f0' } },
+    { ...good, features: ['가벼움'] },
+  ])('다른 모양은 받지 않는다: %j', (value) => {
+    expect(isExtractResult(value)).toBe(false);
   });
 });
 
@@ -298,17 +322,25 @@ describe('readExtraction', () => {
       factSources: { brand: [11, 50] },
     });
 
-    expect(features).toEqual([from('가벼움', 8, 9), { text: '모름', sourceFileIds: [] }]);
+    expect(features).toEqual([from('가벼움', 8, 9)]);
     expect(factSources).toEqual({ brand: ['f10'] });
   });
 
-  it('같은 사진에서 읽은 문장은 앞 사진도 출처로 둔다', () => {
-    const { features } = read({
+  it('같은 사진에서 읽은 글은 모델이 말한 사진만 출처로 둔다', () => {
+    const extraction = read({
       images: [said(11, { duplicateOf: 10 }), said(10, { duplicateOf: 9 })],
-      features: [{ text: '가벼움', photos: [11] }],
+      facts: { origin: '중국', brand: 'A' },
+      factSources: { origin: [11], brand: [9, 11] },
+      features: [
+        { text: '뺀 사진에만 있는 말', photos: [11] },
+        { text: '둘 다 보이는 말', photos: [9, 11] },
+      ],
     });
+    const kept = mergeKeptResults([extraction], suggestLeftOut(extraction.images));
 
-    expect(features).toEqual([from('가벼움', 8, 9, 10)]);
+    expect(extraction.features).toEqual([from('뺀 사진에만 있는 말', 10), from('둘 다 보이는 말', 8, 10)]);
+    expect(kept.features).toEqual([from('둘 다 보이는 말', 8)]);
+    expect(kept.facts).toEqual({ ...NO_FACTS, brand: 'A' });
   });
 
   it('상품명이 없으면 다른 상품이라고 하지 않는다', () => {

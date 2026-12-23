@@ -3,7 +3,8 @@ import { ValidationPipe } from '@nestjs/common';
 import { ExtractFactsDto } from '../dto/extract-facts.dto';
 
 const pipe = new ValidationPipe({ whitelist: true, transform: true });
-const read = (body: object) => pipe.transform(body, { type: 'body', metatype: ExtractFactsDto });
+const read = (body: object): Promise<ExtractFactsDto> =>
+  pipe.transform(body, { type: 'body', metatype: ExtractFactsDto });
 
 describe('ExtractFactsDto', () => {
   it('상품명과 순서를 받고, 모르는 칸은 버린다', async () => {

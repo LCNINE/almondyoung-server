@@ -3,6 +3,17 @@ import { fakeAnthropic, fileIdOf } from './anthropic.fixture';
 
 const PNG = Buffer.from('89504e470d0a1a0a00000000', 'hex');
 const FACTS = { brand: 'A', origin: '미국' };
+const ALL_FACTS = {
+  brand: 'A',
+  origin: '미국',
+  capacity: '',
+  composition: '',
+  expiry: '',
+  manufacturer: '',
+  material: '',
+  weight: '',
+  dimensions: '',
+};
 const ANSWER = {
   images: [
     { photo: 9, kind: '제품컷', content: '병', sameProduct: true, duplicateOf: 0 },
@@ -66,12 +77,9 @@ describe('extractProductFacts', () => {
             duplicateOf: fileIdOf(1),
           },
         ],
-        facts: expect.objectContaining({ brand: 'A', origin: '미국', weight: '' }),
+        facts: ALL_FACTS,
         factSources: { brand: [fileIdOf(1)] },
-        features: [
-          { text: '가벼움', sourceFileIds: [fileIdOf(1)] },
-          { text: '모름', sourceFileIds: [] },
-        ],
+        features: [{ text: '가벼움', sourceFileIds: [fileIdOf(1)] }],
         usageSteps: [],
         cautions: [],
       },
@@ -87,21 +95,26 @@ describe('extractProductFacts', () => {
       ],
     };
     const { client, sent } = fakeAnthropic(JSON.stringify(answer));
-    const { result } = await (await extractProductFacts(client, [fileIdOf(1)], {})).json();
+    const response = await extractProductFacts(client, [fileIdOf(1)], {});
 
     expect(sent[0].messages[0].content[0].text).toBe('사진 1:');
-    expect(result.images).toEqual([{ fileId: fileIdOf(1), kind: '기타', content: '' }]);
-    expect(result.features).toEqual(['가벼움', '모름']);
-    expect(result).not.toHaveProperty('factSources');
+    expect(await response.json()).toEqual({
+      result: {
+        images: [{ fileId: fileIdOf(1), kind: '기타', content: '' }],
+        facts: ALL_FACTS,
+        features: ['가벼움'],
+        usageSteps: [],
+        cautions: [],
+      },
+    });
   });
 
   it('한 번에 온 같은 파일은 한 번만 읽는다', async () => {
     const { client, sent } = fakeAnthropic(JSON.stringify(ANSWER));
     const response = await extractProductFacts(client, [fileIdOf(1), fileIdOf(1), fileIdOf(2)], { startOrder: 0 });
-    const { result } = await response.json();
 
     expect(sent[0].messages[0].content.filter(({ type }) => type === 'image')).toHaveLength(2);
-    expect(result.images.map(({ order }: { order: number }) => order)).toEqual([0, 2]);
+    expect(await response.json()).toMatchObject({ result: { images: [{ order: 0 }, { order: 2 }] } });
   });
 
   it.each(['{"images": [', '[]', 'null'])('읽을 수 없는 답이면 502 다: %p', async (answer) => {

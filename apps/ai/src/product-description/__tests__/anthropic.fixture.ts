@@ -1,8 +1,21 @@
 import Anthropic from '@anthropic-ai/sdk';
+import { isRecord, toRecords, toText } from '@packages/product-description';
 
-type SentContent = { type: string; text?: string };
+type SentContent = { type: string; text: string };
 
 export type SentRequest = { system: string; messages: { content: SentContent[] }[] };
+
+function readRequest(body: unknown): SentRequest {
+  const parsed: unknown = JSON.parse(toText(body));
+  const { system, messages } = isRecord(parsed) ? parsed : {};
+
+  return {
+    system: JSON.stringify(system),
+    messages: toRecords(messages).map(({ content }) => ({
+      content: toRecords(content).map(({ type, text }) => ({ type: toText(type), text: toText(text) })),
+    })),
+  };
+}
 
 export function fakeAnthropic(answer: string, stopReason = 'end_turn') {
   const sent: SentRequest[] = [];
@@ -10,7 +23,7 @@ export function fakeAnthropic(answer: string, stopReason = 'end_turn') {
     apiKey: 'test',
     maxRetries: 0,
     fetch: (_url, init) => {
-      sent.push(JSON.parse(String(init?.body)));
+      sent.push(readRequest(init?.body));
 
       return Promise.resolve(
         Response.json({
