@@ -1,4 +1,7 @@
 jest.mock('./product-master-lock', () => ({ lockProductMasters: jest.fn().mockResolvedValue(undefined) }));
+jest.mock('../../../../inventory/product-sellable-quantity/services/product-variant-lock', () => ({
+  lockProductVariants: jest.fn().mockResolvedValue(undefined),
+}));
 jest.mock('../../addons/product-addon.manager', () => ({
   ...jest.requireActual<typeof import('../../addons/product-addon.manager')>('../../addons/product-addon.manager'),
   lockProductAddonLinks: jest.fn().mockResolvedValue(undefined),
@@ -21,6 +24,8 @@ import { ProductVersionsService } from './product-versions.service';
 import { QuantityDiscountManager } from '../../pricing/quantity-discount.manager';
 import { recordProductAudit } from './product-audit-log';
 import { lockProductMasters } from './product-master-lock';
+import { lockProductVariants } from '../../../../inventory/product-sellable-quantity/services/product-variant-lock';
+import { ProductSkuMappingService } from '../../../../product-matching/services/product-sku-mapping.service';
 import { lockProductAddonLinks } from '../../addons/product-addon.manager';
 import {
   planChannelListingReconciliation,
@@ -70,9 +75,10 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
       remapLinkedVariants: jest.fn().mockResolvedValue([]),
     };
 
+    const skuMappingService: ProductSkuMappingService = Object.create(ProductSkuMappingService.prototype);
     const skuMapping = {
-      lockHeldStockSkus: jest.fn().mockResolvedValue(undefined),
-      applyHeldStock: jest.fn().mockResolvedValue(undefined),
+      lockHeldStockSkus: jest.spyOn(skuMappingService, 'lockHeldStockSkus').mockResolvedValue(undefined),
+      applyHeldStock: jest.spyOn(skuMappingService, 'applyHeldStock').mockResolvedValue(undefined),
     };
 
     const quantityDiscounts: QuantityDiscountManager = Object.create(QuantityDiscountManager.prototype);
@@ -92,9 +98,10 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
       purchaseConstraints as any,
       quantityDiscounts,
       productAddons as any,
-      skuMapping as any,
+      skuMappingService,
     );
     jest.spyOn(service, 'compareVersions').mockResolvedValue([]);
+    jest.spyOn(service, 'getVersionVariants').mockResolvedValue([]);
 
     return {
       service,
@@ -131,6 +138,8 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
 
       jest.mocked(lockProductAddonLinks).mockImplementation(step('lockAddonLinks'));
       jest.mocked(lockProductMasters).mockImplementation(step('lockMaster'));
+      jest.mocked(lockProductVariants).mockImplementation(step('lockOptions'));
+      Reflect.set(service, '_validateVariantCodeUniqueness', step('firstCheck'));
       skuMapping.lockHeldStockSkus.mockImplementation(step('lockHeldSkus'));
       skuMapping.applyHeldStock.mockImplementation(step('applyHeldStock'));
       jest
@@ -139,7 +148,6 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
       jest.spyOn(service, 'getActiveVersion').mockRejectedValue(new Error('none'));
       jest.spyOn(service, 'validateProductCodeUniqueness').mockResolvedValue(undefined);
       jest.spyOn(service, 'getVersionVariants').mockResolvedValue(['variant']);
-      Reflect.set(service, '_validateVariantCodeUniqueness', jest.fn());
       Reflect.set(service, '_reconcileMatchingsAfterPublish', step('reconcileMatchings'));
       Reflect.set(service, '_reconcileAssetLinksAfterPublish', jest.fn());
       Reflect.set(service, '_reconcileChannelListingsAfterPublish', jest.fn());
@@ -162,6 +170,31 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
     afterEach(() => {
       jest.mocked(lockProductAddonLinks).mockReset().mockResolvedValue(undefined);
       jest.mocked(lockProductMasters).mockReset().mockResolvedValue(undefined);
+      jest.mocked(lockProductVariants).mockReset().mockResolvedValue(undefined);
+    });
+
+    it('지금 판매 중인 옵션, 새 버전의 옵션, 함께 보낸 옵션을 첫 쓰기 전에 한 번에 잠근다', async () => {
+      const { service, publish, order } = prepare();
+      jest
+        .spyOn(service, 'getActiveVersion')
+        .mockResolvedValue(Object.assign(Object.create(null), { id: 'live', masterId: 'master', status: 'active' }));
+      jest
+        .spyOn(service, 'getVersionVariants')
+        .mockImplementation(async (_masterId, versionId) =>
+          versionId === 'live' ? ['old', 'shared'] : ['shared', 'new'],
+        );
+
+      await publish({ heldStock });
+
+      expect(jest.mocked(lockProductVariants).mock.calls[0][1]).toEqual([
+        'shared',
+        'new',
+        'old',
+        'shared',
+        '11111111-1111-4111-8111-111111111111',
+      ]);
+      expect(order.slice(0, 5)).toEqual(['lockAddonLinks', 'lockHeldSkus', 'lockMaster', 'lockOptions', 'firstCheck']);
+      expect(order.filter((name) => name === 'lockOptions')).toHaveLength(1);
     });
 
     it('재고, 상품 순서로 잠그고 가용 수량 계산과 최종 이벤트보다 먼저 적용한다', async () => {
@@ -173,6 +206,8 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
         'lockAddonLinks',
         'lockHeldSkus',
         'lockMaster',
+        'lockOptions',
+        'firstCheck',
         'reconcileMatchings',
         'applyHeldStock',
         'assembleSnapshot',
@@ -196,7 +231,15 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
 
       await publish();
 
-      expect(order).toEqual(['lockAddonLinks', 'lockMaster', 'reconcileMatchings', 'assembleSnapshot', 'recalculate']);
+      expect(order).toEqual([
+        'lockAddonLinks',
+        'lockMaster',
+        'lockOptions',
+        'firstCheck',
+        'reconcileMatchings',
+        'assembleSnapshot',
+        'recalculate',
+      ]);
       expect(skuMapping.lockHeldStockSkus).not.toHaveBeenCalled();
       expect(skuMapping.applyHeldStock).not.toHaveBeenCalled();
     });
@@ -1201,7 +1244,7 @@ describe('ProductVersionsService copy mappings', () => {
       {} as any,
       { copyMapping: async () => undefined, deleteForVersion: async () => undefined, assertCompatibleWithPrices: async () => undefined } as any,
       { assertValid: async () => undefined, remapLinkedVariants: async () => [] } as any,
-      {} as any,
+      Object.create(ProductSkuMappingService.prototype),
     );
   }
 
@@ -1285,7 +1328,7 @@ describe('ProductVersionsService productCode publish validation', () => {
       {} as any, // purchaseConstraints
       { copyMapping: async () => undefined, deleteForVersion: async () => undefined, assertCompatibleWithPrices: async () => undefined } as any,
       { assertValid: async () => undefined, remapLinkedVariants: async () => [] } as any,
-      {} as any,
+      Object.create(ProductSkuMappingService.prototype),
     );
   }
 
@@ -1332,7 +1375,7 @@ describe('ProductVersionsService digital asset-link publish guard', () => {
       {} as any, // purchaseConstraints
       { copyMapping: async () => undefined, deleteForVersion: async () => undefined, assertCompatibleWithPrices: async () => undefined } as any,
       { assertValid: async () => undefined, remapLinkedVariants: async () => [] } as any,
-      {} as any,
+      Object.create(ProductSkuMappingService.prototype),
     );
   }
 
@@ -1420,7 +1463,7 @@ describe('ProductVersionsService deleteDraftVersion purchase constraint cleanup'
       {} as any,
       { copyMapping: async () => undefined, deleteForVersion: async () => undefined, assertCompatibleWithPrices: async () => undefined } as any,
       { assertValid: async () => undefined, remapLinkedVariants: async () => [] } as any,
-      {} as any,
+      Object.create(ProductSkuMappingService.prototype),
     );
   }
 
@@ -1621,7 +1664,7 @@ describe('ProductVersionsService.getMyDraftVersions', () => {
       {} as any, // purchaseConstraints
       { copyMapping: async () => undefined, deleteForVersion: async () => undefined, assertCompatibleWithPrices: async () => undefined } as any,
       { assertValid: async () => undefined, remapLinkedVariants: async () => [] } as any,
-      {} as any,
+      Object.create(ProductSkuMappingService.prototype),
     );
   }
 

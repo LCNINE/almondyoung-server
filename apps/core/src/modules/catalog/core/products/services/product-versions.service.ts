@@ -58,6 +58,7 @@ import { deleteEntitiesIfUnmapped } from '../../version-isolation/delete-if-unma
 import { removeOrphanVariantStock } from '../../version-isolation/remove-orphan-variant-stock';
 import { AuditChanges, diffFields, recordProductAudit } from './product-audit-log';
 import { lockProductMasters } from './product-master-lock';
+import { lockProductVariants } from '../../../../inventory/product-sellable-quantity/services/product-variant-lock';
 import { ProductSkuMappingService } from '../../../../product-matching/services/product-sku-mapping.service';
 import { HeldStockChangeDto } from '../../../../product-matching/dto/held-stock-change.dto';
 
@@ -342,6 +343,14 @@ export class ProductVersionsService {
       } catch (e) {
         this.logger.debug(`No previous active version for ${version.masterId}`);
       }
+
+      await lockProductVariants(tx, [
+        ...(await this.getVersionVariants(version.masterId, version.id, tx)),
+        ...(previousActiveVersion
+          ? await this.getVersionVariants(previousActiveVersion.masterId, previousActiveVersion.id, tx)
+          : []),
+        ...heldStock.map((change) => change.variantId),
+      ]);
 
       // 품번코드가 비어 있으면 발번한다 — 검증보다 먼저 채워야 중복 검사가 새 코드까지 본다.
       if (!version.productCode) {
