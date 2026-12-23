@@ -190,6 +190,7 @@ export function ProductEditor({
     isTakenOver,
     hasHeldStock,
     planHeldStock,
+    chooseHeldStock,
     reportRefusal,
     settleHeldStock,
   } = useEditorSave({
@@ -237,13 +238,15 @@ export function ProductEditor({
     flush,
     isUnsettled: () => getUnsettled().length > 0,
     planHeldStock,
+    chooseHeldStock,
     settleHeldStock,
     onApplied: () => {
       toast.success('쇼핑몰에 반영했어요.');
       reopen(null);
     },
   });
-  const isApplying = apply.isInDoubt || apply.isPartial || apply.isPublishing;
+  const isApplying =
+    apply.isInDoubt || apply.ended !== null || apply.isPublishing;
   const guard = useLeaveGuard(
     unsettled.length > 0 ||
       state === 'saving' ||
@@ -373,11 +376,7 @@ export function ProductEditor({
   }
 
   function readProblem() {
-    if (apply.isPartial) {
-      return 'partial';
-    }
-
-    return apply.isInDoubt ? 'doubt' : null;
+    return apply.ended ?? (apply.isInDoubt ? 'doubt' : null);
   }
 
   async function goWhenSaved(go: () => void) {

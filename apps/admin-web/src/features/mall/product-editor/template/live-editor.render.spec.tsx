@@ -284,7 +284,11 @@ function refuse(code: string, message: string, errors?: unknown[]) {
   });
 }
 
-function isApplied({ variantId, links, policy = {} }: HeldStockChangeDto) {
+function isApplied({
+  variantId,
+  links,
+  policy = {},
+}: Omit<HeldStockChangeDto, 'expected'>) {
   const stored = readStored(variantId);
   const toKey = (list: { skuId: string; quantity: number }[]) =>
     list.map(({ skuId, quantity }) => `${skuId}:${quantity}`).join();
@@ -293,9 +297,9 @@ function isApplied({ variantId, links, policy = {} }: HeldStockChangeDto) {
     (!links || toKey(links) === toKey(stored.matching?.links ?? [])) &&
     Object.entries(policy).every(
       ([key, value]) =>
-        Object.entries(stored.stockPolicy).find(
+        (Object.entries(stored.stockPolicy).find(
           ([name]) => name === key
-        )?.[1] === value
+        )?.[1] ?? null) === value
     )
   );
 }
@@ -310,6 +314,18 @@ function corePublish({
   heldStock?: HeldStockChangeDto[];
 }) {
   const activeId = tree.find((version) => version.status === 'active')?.id;
+  const status = tree.find((version) => version.id === versionId)?.status;
+
+  if (!status) {
+    throw refuse('VERSION_DELETED', '삭제된 상품이라 반영하지 않았습니다.');
+  }
+
+  if (status === 'inactive') {
+    throw refuse(
+      'VERSION_REPLACED',
+      '반영된 뒤 다른 버전으로 바뀌어 다시 반영하지 않았습니다.'
+    );
+  }
 
   if (activeId === versionId) {
     const missing = heldStock.filter((change) => !isApplied(change));
@@ -332,8 +348,30 @@ function corePublish({
     );
   }
 
+  const changed = heldStock.filter(
+    ({ variantId, expected }) => !isApplied({ variantId, ...expected })
+  );
+
+  if (changed.length > 0) {
+    throw refuse(
+      'HELD_STOCK_CHANGED',
+      '그사이 바뀐 옵션이 있어요',
+      changed.map(({ variantId: id }) => ({ variantId: id }))
+    );
+  }
+
   applyHeld(heldStock);
   sell(versionId);
+}
+
+async function pick(name: RegExp) {
+  const next = screen.getByRole('button', { name: '고른 값으로 계속하기' });
+
+  expect(next).toHaveProperty('disabled', true);
+  fireEvent.click(screen.getByRole('radio', { name }));
+  await act(async () => {
+    fireEvent.click(next);
+  });
 }
 
 async function confirm(times = 1, name = '반영하기') {
@@ -918,6 +956,75 @@ describe('쇼핑몰에 반영', () => {
       expect(toast.success).not.toHaveBeenCalled();
     });
 
+    it.each([400, 401, 403, 404, 409, 429, 500])(
+      '다시 확인한 답이 반영에 대한 것이 아니면(%s) 계속 모른다고 하고 같은 요청으로 다시 확인하게 한다',
+      async (status) => {
+        const dialog = await loseAnswer(true);
+        mockPublish.mockRejectedValueOnce(
+          Object.assign(new Error('refused'), {
+            response: { status, data: { message: '지금은 할 수 없습니다' } },
+          })
+        );
+        await confirm(1, '다시 확인');
+
+        expect(
+          dialog.getByText(
+            '쇼핑몰에 반영됐는지 아직 알 수 없어요. 다시 확인을 눌러 주세요.'
+          )
+        ).toBeTruthy();
+        expect(screen.getByLabelText('값1 판매 방식')).toHaveProperty(
+          'value',
+          'soldOut'
+        );
+        expect(guarded()).toBe(true);
+
+        await confirm(1, '다시 확인');
+
+        expect(mockPublish.mock.calls[2][0]).toEqual(
+          mockPublish.mock.calls[0][0]
+        );
+        expect(reopen).toHaveBeenCalledWith(null);
+      }
+    );
+
+    it.each([
+      [
+        '반영된 뒤 다른 버전으로 바뀌었어요',
+        () => {
+          sell('ver-live');
+        },
+      ],
+      [
+        '반영하려던 내용이 삭제됐어요',
+        () => {
+          tree = tree.filter((version) => version.id !== 'ver-draft');
+        },
+      ],
+    ])(
+      '%s: 다시 반영하지 않고 고친 값을 둔 채 최신 내용을 열게 한다',
+      async (title, change) => {
+        const dialog = await loseAnswer(true);
+        change();
+        await confirm(1, '다시 확인');
+
+        expect(dialog.getByText(title)).toBeTruthy();
+        expect(dialog.queryByRole('button', { name: '다시 확인' })).toBeNull();
+        expect(tree.find((version) => version.status === 'active')?.id).toBe(
+          title.startsWith('반영된') ? 'ver-live' : undefined
+        );
+        expect(screen.getByLabelText('값1 판매 방식')).toHaveProperty(
+          'value',
+          'soldOut'
+        );
+        expect(guarded()).toBe(true);
+        expect(toast.success).not.toHaveBeenCalled();
+
+        fireEvent.click(dialog.getByRole('button', { name: '최신 내용 보기' }));
+
+        expect(reopen).toHaveBeenCalledWith(null);
+      }
+    );
+
     it('그사이 다른 버전이 반영됐으면 다시 확인할 때 먼저 반영했다고 알려 준다', async () => {
       await loseAnswer(false);
       sell('ver-other');
@@ -994,6 +1101,49 @@ describe('쇼핑몰에 반영', () => {
     expect(reopen).toHaveBeenCalledWith(null);
   });
 
+  it('보내는 사이 바뀌어 서버가 거절하면 고친 값을 두고 바로 두 값을 보여 준다', async () => {
+    mount();
+    editSaleMode();
+    await openApply();
+    mockPublish.mockImplementationOnce(async (request) => {
+      store(
+        {
+          variantId: 'var-1',
+          links: [{ skuId: 'sku-var-1', quantity: 2 }],
+          policy: {
+            availabilityOverride: 'coming_soon',
+            comingSoonDate: '2027-01-01',
+          },
+        },
+        true
+      );
+
+      return corePublish(request);
+    });
+    await confirm();
+
+    const dialog = await screen.findByRole('alertdialog');
+    expect(
+      within(dialog).getByRole('radio', { name: /지금 값.*출시 예정/ })
+    ).toHaveProperty('checked', false);
+    expect(
+      within(dialog).getByRole('radio', { name: /내가 고른 값.*품절로 표시/ })
+    ).toHaveProperty('checked', false);
+    expect(screen.getByLabelText('값1 판매 방식')).toHaveProperty(
+      'value',
+      'soldOut'
+    );
+
+    await pick(/내가 고른 값/);
+    await confirm();
+
+    expect(mockPublish).toHaveBeenCalledTimes(2);
+    expect(readStored('var-1').stockPolicy.availabilityOverride).toBe(
+      'manual_out_of_stock'
+    );
+    expect(reopen).toHaveBeenCalledWith(null);
+  });
+
   it('재고 연결을 읽지 못하면 반영하지 않는다', async () => {
     mount();
     editSaleMode();
@@ -1010,41 +1160,62 @@ describe('쇼핑몰에 반영', () => {
     expect(mockPublish).not.toHaveBeenCalled();
   });
 
-  it('그 사이 연결이 바뀌었으면 반영하지 않고 옵션 이름과 지금 값을 알려 주며, 화면을 그 값으로 바꿔 다시 고르게 한다', async () => {
-    mount();
-    fireEvent.click(screen.getByRole('button', { name: '값1 더보기' }));
-    fireEvent.change(screen.getByLabelText('1개 팔리면 빠지는 재고'), {
-      target: { value: '5' },
-    });
-    await openApply();
-    const button = await screen.findByRole('button', { name: '반영하기' });
-    store({
-      variantId: 'var-1',
-      links: [{ skuId: 'sku-newer', quantity: 1 }],
-      policy: {},
-    });
-    await act(async () => {
-      fireEvent.click(button);
-    });
+  it.each([
+    ['내 값', /내가 고른 값/, '5', { skuId: 'sku-var-1', quantity: 5 }],
+    ['지금 값', /지금 값/, '1', { skuId: 'sku-newer', quantity: 1 }],
+  ])(
+    '그 사이 연결이 바뀌었으면 고친 값을 둔 채 두 값을 보여 주고, %s 을 고르면 그 값으로 반영한다',
+    async (_name, choice, quantity, link) => {
+      mount();
+      fireEvent.click(screen.getByRole('button', { name: '값1 더보기' }));
+      fireEvent.change(screen.getByLabelText('1개 팔리면 빠지는 재고'), {
+        target: { value: '5' },
+      });
+      await openApply();
+      const button = await screen.findByRole('button', { name: '반영하기' });
+      store({
+        variantId: 'var-1',
+        links: [{ skuId: 'sku-newer', quantity: 1 }],
+        policy: {},
+      });
+      await act(async () => {
+        fireEvent.click(button);
+      });
 
-    const dialog = await screen.findByRole('alertdialog');
-    expect(dialog.textContent).toMatch(
-      /그 사이 다른 곳에서 바뀐 값이 있어서 반영하지 않았어요/
-    );
-    expect(dialog.textContent).toMatch(/값1/);
-    expect(dialog.textContent).toMatch(/내가 고른 값.*1개 팔리면 5개/);
-    expect(mockSaveMatchings).not.toHaveBeenCalled();
-    expect(mockPublish).not.toHaveBeenCalled();
-    expect(reopen).not.toHaveBeenCalled();
+      const dialog = await screen.findByRole('alertdialog');
+      expect(dialog.textContent).toMatch(
+        /그 사이 다른 곳에서 바뀐 값이 있어서 반영하지 않았어요/
+      );
+      expect(dialog.textContent).toMatch(/값1/);
+      expect(dialog.textContent).toMatch(/내가 고른 값.*1개 팔리면 5개/);
+      expect(mockSaveMatchings).not.toHaveBeenCalled();
+      expect(mockPublish).not.toHaveBeenCalled();
+      expect(reopen).not.toHaveBeenCalled();
 
-    fireEvent.click(within(dialog).getByRole('button', { name: '닫기' }));
-    fireEvent.blur(screen.getByLabelText('1개 팔리면 빠지는 재고'));
+      fireEvent.click(within(dialog).getByRole('button', { name: '닫기' }));
+      fireEvent.blur(screen.getByLabelText('1개 팔리면 빠지는 재고'));
 
-    expect(screen.getByLabelText('1개 팔리면 빠지는 재고')).toHaveProperty(
-      'value',
-      '1'
-    );
-  });
+      expect(screen.getByLabelText('1개 팔리면 빠지는 재고')).toHaveProperty(
+        'value',
+        '5'
+      );
+      expect(guarded()).toBe(true);
+
+      await openApply();
+      await confirm();
+      await pick(choice);
+
+      expect(screen.getByLabelText('1개 팔리면 빠지는 재고')).toHaveProperty(
+        'value',
+        quantity
+      );
+
+      await confirm();
+
+      expect(readStored('var-1').matching?.links).toMatchObject([link]);
+      expect(reopen).toHaveBeenCalledWith(null);
+    }
+  );
 
   it('그대로 둔 값이 화면에서 내 값과 같아 보이면 알리지 않고 마친다', async () => {
     mount();
@@ -1100,7 +1271,7 @@ describe('쇼핑몰에 반영', () => {
     const [item, ...others] = within(list).getAllByRole('listitem');
     expect(others).toEqual([]);
     expect(item.textContent).toMatch(
-      /^값1재고 연결.*1개 팔리면 5개.*판매 방식.*출시 예정 \(2027-01-01\).*품절로 표시$/
+      /^값1지금 값재고 연결.*판매 방식: 출시 예정 \(2027-01-01\)내가 고른 값재고 연결.*1개 팔리면 5개.*판매 방식: 품절로 표시$/
     );
   });
 

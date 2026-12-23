@@ -21,7 +21,18 @@ import type { EditorDraft } from '../model/editor-draft';
 import { getRemaining } from '../model/remaining';
 import { readNamedOptions } from './apply-refusals';
 import { nullWhenDenied } from './load-editor';
-import type { HeldStockPlan, LoadedEditor, RefusedEdits } from './save-plan';
+import type {
+  HeldChoice,
+  HeldStockPlan,
+  LoadedEditor,
+  RefusedEdits,
+} from './save-plan';
+
+export type ChangedOption = {
+  variantId: string;
+  label: string;
+  changes: EditorChange[];
+};
 
 export type ApplyStep =
   | { name: 'checking' }
@@ -31,17 +42,23 @@ export type ApplyStep =
   | { name: 'unchecked'; notes: string[] }
   | { name: 'confirm'; changes: EditorChange[]; notes: string[] }
   | { name: 'conflict' }
-  | { name: 'changed'; options: { label: string; changes: EditorChange[] }[] }
-  | {
-      name: 'refused';
-      options: { label: string; changes: EditorChange[] }[];
-    };
+  | { name: 'changed'; options: ChangedOption[] }
+  | { name: 'replaced' | 'deleted' }
+  | { name: 'refused'; labels: string[] };
 
-type Outcome = 'published' | 'conflict' | 'waiting' | 'partial';
+export type ApplyEnd = 'partial' | 'replaced' | 'deleted';
+
+type Outcome = 'published' | 'conflict' | 'waiting' | ApplyEnd;
 
 type PublishRequest = { versionId: string; heldStock: HeldStockChangeDto[] };
 
-const PLAN_ATTEMPTS = 2;
+const PUBLISH_CODES = [
+  'ACTIVE_VERSION_CHANGED',
+  'HELD_STOCK_CHANGED',
+  'HELD_STOCK_NOT_APPLIED',
+  'VERSION_REPLACED',
+  'VERSION_DELETED',
+];
 
 type Input = {
   loaded: LoadedEditor;
@@ -51,6 +68,7 @@ type Input = {
   flush: () => Promise<void>;
   isUnsettled: () => boolean;
   planHeldStock: () => Promise<HeldStockPlan>;
+  chooseHeldStock: (choices: ReadonlyMap<string, HeldChoice>) => void;
   settleHeldStock: () => void;
   onApplied: () => void;
 };
@@ -89,6 +107,19 @@ function isRefused(error: unknown): boolean {
   return status !== null && status >= 400 && status < 500 && status !== 408;
 }
 
+function isPublishAnswer(error: unknown): boolean {
+  const { status, code } = parseServerError(error);
+
+  return status === 409 && code !== null && PUBLISH_CODES.includes(code);
+}
+
+function explainDoubt(error: unknown): VersionLifecycleError {
+  return {
+    title: IN_DOUBT,
+    details: isRefused(error) ? [formatVersionLifecycleError(error).title] : [],
+  };
+}
+
 function explainRefusal(
   error: unknown,
   rows: EditorDraft['rows']
@@ -111,6 +142,7 @@ export function useApply({
   flush,
   isUnsettled,
   planHeldStock,
+  chooseHeldStock,
   settleHeldStock,
   onApplied,
 }: Input) {
@@ -123,7 +155,7 @@ export function useApply({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<VersionLifecycleError | null>(null);
   const [isInDoubt, setIsInDoubt] = useState(false);
-  const [isPartial, setIsPartial] = useState(false);
+  const [ended, setEnded] = useState<ApplyEnd | null>(null);
   const pending = useRef<PublishRequest | null>(null);
   const [isPublishing, setIsPublishing] = useState(false);
   const running = useRef(false);
@@ -228,41 +260,32 @@ export function useApply({
     });
   }
 
-  function listOptions(edits: RefusedEdits[]) {
+  function listOptions(edits: RefusedEdits[]): ChangedOption[] {
     return edits
       .map(({ row, current }) => ({
+        variantId: row.variantId ?? '',
         label: row.label || '이 상품',
         changes: compareStockFields(current, row),
       }))
       .filter(({ changes }) => changes.length > 0);
   }
 
-  async function planRequest(): Promise<PublishRequest | null> {
-    for (let attempt = 0; attempt < PLAN_ATTEMPTS; attempt += 1) {
-      let plan: HeldStockPlan;
+  async function planRequest(): Promise<PublishRequest | 'changed' | null> {
+    const plan = await planHeldStock().catch(() => null);
 
-      try {
-        plan = await planHeldStock();
-      } catch {
-        break;
-      }
-
-      if (plan.refused.length === 0) {
-        return { versionId: getVersionId(), heldStock: plan.changes };
-      }
-
-      const changed = listOptions(plan.refused);
-
-      if (changed.length > 0) {
-        setStep({ name: 'changed', options: changed });
-
-        return null;
-      }
+    if (!plan) {
+      return null;
     }
 
-    setError(toError(NOT_READ));
+    const options = listOptions(plan.refused);
 
-    return null;
+    if (options.length > 0) {
+      setStep({ name: 'changed', options });
+
+      return 'changed';
+    }
+
+    return { versionId: getVersionId(), heldStock: plan.changes };
   }
 
   async function send(request: PublishRequest): Promise<Outcome | null> {
@@ -274,10 +297,14 @@ export function useApply({
         heldStock: request.heldStock,
       });
     } catch (publishError) {
-      if (!isRefused(publishError)) {
+      const isAnswered = pending.current
+        ? isPublishAnswer(publishError)
+        : isRefused(publishError);
+
+      if (!isAnswered) {
         pending.current = request;
         setIsInDoubt(true);
-        setError(toError(IN_DOUBT));
+        setError(explainDoubt(publishError));
 
         return null;
       }
@@ -294,7 +321,7 @@ export function useApply({
     return 'published';
   }
 
-  function readRefusal(publishError: unknown): Outcome {
+  async function readRefusal(publishError: unknown): Promise<Outcome> {
     const { code } = parseServerError(publishError);
     const { rows } = getDraft();
 
@@ -303,19 +330,26 @@ export function useApply({
     }
 
     if (code === 'HELD_STOCK_NOT_APPLIED') {
-      setIsPartial(true);
+      setEnded('partial');
       setStep({
         name: 'refused',
-        options: (readNamedOptions(publishError, rows) ?? []).map((label) => ({
-          label,
-          changes: [],
-        })),
+        labels: readNamedOptions(publishError, rows) ?? [],
       });
 
       return 'partial';
     }
 
-    setError(explainRefusal(publishError, rows));
+    if (code === 'VERSION_REPLACED' || code === 'VERSION_DELETED') {
+      const end = code === 'VERSION_REPLACED' ? 'replaced' : 'deleted';
+      setEnded(end);
+      setStep({ name: end });
+
+      return end;
+    }
+
+    if (code !== 'HELD_STOCK_CHANGED' || (await planRequest()) !== 'changed') {
+      setError(explainRefusal(publishError, rows));
+    }
 
     return 'waiting';
   }
@@ -323,7 +357,11 @@ export function useApply({
   async function publishOnce(): Promise<Outcome | null> {
     const request = pending.current ?? (await planRequest());
 
-    return request && send(request);
+    if (request === null) {
+      setError(toError(NOT_READ));
+    }
+
+    return request && request !== 'changed' ? send(request) : null;
   }
 
   function showApplied() {
@@ -348,13 +386,13 @@ export function useApply({
     error,
     step,
     isInDoubt,
-    isPartial,
+    ended,
     isPublishing,
     hasDraft: versionId !== liveId,
     show: () => {
       setOpen(true);
 
-      if (isInDoubt || isPartial) {
+      if (isInDoubt || ended) {
         return;
       }
 
@@ -368,6 +406,12 @@ export function useApply({
 
       setOpen(false);
     },
+    choose: (choices: ReadonlyMap<string, HeldChoice>) =>
+      void runOnce(async () => {
+        chooseHeldStock(choices);
+        setStep({ name: 'checking' });
+        await check();
+      }),
     confirm: () =>
       void runOnce(() =>
         sendWhilePublishing(async () => {

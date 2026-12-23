@@ -104,12 +104,17 @@ export function mergeHeldPolicy(
   ].map(normalize);
   let patch: Partial<StockPolicyDto> = {};
   let seen: Partial<StockPolicyDto> = {};
+  let own = theirs;
   let isRefused = false;
 
   for (const unit of HELD_UNITS) {
     const [old, edited, current] = [was, mine, theirs].map((policy) =>
       JSON.stringify(unit(policy))
     );
+
+    if (edited !== old) {
+      own = { ...own, ...unit(mine) };
+    }
 
     if (edited !== old && current === old) {
       patch = { ...patch, ...unit(mine) };
@@ -129,7 +134,9 @@ export function mergeHeldPolicy(
       date: readSaleDate(merged),
       discontinuing: merged.discontinuing,
     },
-    refused: isRefused ? { saleMode: row.saleMode, date: row.date } : null,
+    refused: isRefused
+      ? { saleMode: readSaleMode(own), date: readSaleDate(own) }
+      : null,
   };
 }
 

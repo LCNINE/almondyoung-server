@@ -17,6 +17,7 @@ import {
 } from '@/lib/services/products/mutations';
 import { cn } from '@/lib/utils/ui';
 import type { HeldInput } from '../lib/save-plan';
+import type { ApplyEnd } from '../lib/use-apply';
 import type { SaveState } from '../lib/save-queue';
 
 const APP_BAR_HEIGHT = 58;
@@ -26,7 +27,7 @@ type LiveState = {
   hasDraft: boolean;
   hasHeldStock: boolean;
   draftError: 'refused' | 'unknown' | null;
-  problem: 'doubt' | 'partial' | null;
+  problem: 'doubt' | ApplyEnd | null;
 };
 
 type Props = {
@@ -51,6 +52,25 @@ export const HELD_REASONS: Record<HeldInput, string> = {
   options: '옵션에 빈칸이 있어서 아직 저장하지 않았어요.',
   permission: '저장할 권한이 있는지 확인하고 있어요.',
   unconfirmed: '저장됐는지 확인하지 못했어요.',
+};
+
+const PROBLEMS: Record<'doubt' | ApplyEnd, { text: string; button: string }> = {
+  doubt: {
+    text: '쇼핑몰에 반영했는지 아직 몰라요.',
+    button: '이어서 반영하기',
+  },
+  partial: {
+    text: '쇼핑몰에 들어가지 않은 값이 있어요.',
+    button: '적용되지 않은 값 보기',
+  },
+  replaced: {
+    text: '반영된 뒤 다른 버전으로 바뀌었어요.',
+    button: '최신 내용 확인하기',
+  },
+  deleted: {
+    text: '반영하려던 내용이 삭제됐어요.',
+    button: '최신 내용 확인하기',
+  },
 };
 
 function explainFailure(live: LiveState | undefined): string {
@@ -94,9 +114,7 @@ function SaveStatus({
   if (live?.problem) {
     return (
       <span role="alert" className="text-destructive">
-        {live.problem === 'partial'
-          ? '쇼핑몰에 들어가지 않은 값이 있어요.'
-          : '쇼핑몰에 반영했는지 아직 몰라요.'}
+        {PROBLEMS[live.problem].text}
       </span>
     );
   }
@@ -165,11 +183,7 @@ function readStartLabel(live: LiveState | undefined): string {
     return '판매 시작';
   }
 
-  if (live.problem === 'partial') {
-    return '적용되지 않은 값 보기';
-  }
-
-  return live.problem ? '이어서 반영하기' : '쇼핑몰에 반영';
+  return live.problem ? PROBLEMS[live.problem].button : '쇼핑몰에 반영';
 }
 
 export function EditorHeader({

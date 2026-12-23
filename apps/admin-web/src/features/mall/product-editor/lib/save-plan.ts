@@ -720,6 +720,8 @@ export function planHeldMatchings(
 
 export type RefusedEdits = { row: EditorRow; current: EditorRow };
 
+export type HeldChoice = 'mine' | 'current';
+
 export type HeldStock = { form: EditorForm; saved: SavedState };
 
 export type HeldPlan = {

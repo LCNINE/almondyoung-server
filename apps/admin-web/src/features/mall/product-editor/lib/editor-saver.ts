@@ -41,6 +41,7 @@ import {
   submitVersion,
   trackVariants,
   type EditorForm,
+  type HeldChoice,
   type HeldInput,
   type HeldPlan,
   type HeldStock,
@@ -116,6 +117,7 @@ type EditorSaver = {
   isTakenOver: () => boolean;
   hasHeldStock: () => boolean;
   planHeldStock: () => Promise<HeldStockPlan>;
+  chooseHeldStock: (choices: ReadonlyMap<string, HeldChoice>) => void;
   noteRefusal: (error: unknown) => boolean;
   settleHeldStock: () => void;
 };
@@ -178,6 +180,10 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
   let isAppliedElsewhere = false;
   let unknownCreation: Creation | null = null;
   let isHeldSettled = false;
+  let conflicts: {
+    refused: RefusedEdits[];
+    items: VariantMatchingBatchItemDto[];
+  } = { refused: [], items: [] };
   let isTakenOver = false;
 
   function stopWhenTakenOver(error: unknown): never {
@@ -526,21 +532,38 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     return { plans: compareHeld(held, items), items };
   }
 
-  function showServerValues(
-    refused: RefusedEdits[],
-    items: VariantMatchingBatchItemDto[]
-  ) {
-    const shown = new Map(
-      refused.map(({ current }) => [current.variantId, current])
+  function chooseHeldStock(choices: ReadonlyMap<string, HeldChoice>) {
+    const chosen = new Map(
+      conflicts.refused.flatMap(({ row, current }) => {
+        const choice = row.variantId && choices.get(row.variantId);
+
+        return choice
+          ? [[row.variantId, choice === 'mine' ? row : current] as const]
+          : [];
+      })
     );
 
     saved = acceptReadMatchings(
       saved,
-      items.filter((item) => shown.has(item.variantId))
+      conflicts.items.filter((item) => chosen.has(item.variantId))
     );
     updateForm((form) => ({
       ...form,
-      rows: form.rows.map((row) => shown.get(row.variantId) ?? row),
+      rows: form.rows.map((row) => {
+        const value = chosen.get(row.variantId);
+
+        return value
+          ? {
+              ...row,
+              sku: value.sku,
+              bundle: value.bundle,
+              quantityPerSale: value.quantityPerSale,
+              saleMode: value.saleMode,
+              date: value.date,
+              discontinuing: value.discontinuing,
+            }
+          : row;
+      }),
     }));
   }
 
@@ -548,9 +571,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     const { plans, items } = await readHeldPlans();
     const refused = plans.flatMap((plan) => plan.refused ?? []);
 
-    if (refused.length > 0) {
-      showServerValues(refused, items);
-    }
+    conflicts = { refused, items };
 
     return {
       changes: plans.flatMap(({ change }) => change ?? []),
@@ -633,6 +654,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
         0,
 
     planHeldStock,
+    chooseHeldStock,
 
     noteRefusal: (error: unknown) => {
       if (parseServerError(error).code === 'DRAFT_OWNED_BY_OTHER') {
