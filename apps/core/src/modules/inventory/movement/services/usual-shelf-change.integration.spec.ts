@@ -311,7 +311,11 @@ describeIfDb('정해진 선반 바꾸기와 선반 내역 (PostgreSQL)', () => {
   it('시스템 자리는 등록된 이름으로 보인다', async () => {
     await inRollbackTx(database.db, async (tx) => {
       const f = await fixture(tx);
-      const named = await shelfOf(tx, f.warehouseId, { isSystem: true, displayName: '반품 기본존' });
+      const named = await shelfOf(tx, f.warehouseId, {
+        isSystem: true,
+        systemRole: 'return_default',
+        displayName: '반품 기본존',
+      });
       await wiringFor(tx).movement.moveImmediately({
         warehouseId: f.warehouseId,
         idempotencyKey: randomUUID(),
