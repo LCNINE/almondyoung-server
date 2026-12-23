@@ -1,6 +1,17 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, OmitType } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsInt, IsObject, IsOptional, IsUUID, Min, ValidateNested } from 'class-validator';
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsDateString,
+  IsInt,
+  IsObject,
+  IsOptional,
+  IsUUID,
+  Matches,
+  Min,
+  ValidateNested,
+} from 'class-validator';
 import { MatchingPolicyDto } from './upsert-matching.dto';
 
 export class HeldStockLinkDto {
@@ -14,6 +25,19 @@ export class HeldStockLinkDto {
   quantity: number;
 }
 
+export class HeldStockPolicyDto extends OmitType(MatchingPolicyDto, ['comingSoonDate'] as const) {
+  @ApiProperty({
+    description: '출시 예정과 함께 보내는 날짜 (YYYY-MM-DD). 출시 예정이 아니면 400',
+    required: false,
+    nullable: true,
+    example: '2027-01-10',
+  })
+  @IsOptional()
+  @IsDateString({ strict: true })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  comingSoonDate?: string | null;
+}
+
 export class HeldStockExpectedDto {
   @ApiProperty({ description: '화면이 마지막으로 읽은 재고 연결', type: [HeldStockLinkDto], required: false })
   @IsOptional()
@@ -23,11 +47,11 @@ export class HeldStockExpectedDto {
   @Type(() => HeldStockLinkDto)
   links?: HeldStockLinkDto[];
 
-  @ApiProperty({ description: '화면이 마지막으로 읽은 판매 정책 값', type: MatchingPolicyDto, required: false })
+  @ApiProperty({ description: '화면이 마지막으로 읽은 판매 정책 값', type: HeldStockPolicyDto, required: false })
   @IsOptional()
   @ValidateNested()
-  @Type(() => MatchingPolicyDto)
-  policy?: MatchingPolicyDto;
+  @Type(() => HeldStockPolicyDto)
+  policy?: HeldStockPolicyDto;
 }
 
 export class HeldStockChangeDto {
@@ -47,11 +71,11 @@ export class HeldStockChangeDto {
   @Type(() => HeldStockLinkDto)
   links?: HeldStockLinkDto[];
 
-  @ApiProperty({ description: '바꿀 판매 정책 값', type: MatchingPolicyDto, required: false })
+  @ApiProperty({ description: '바꿀 판매 정책 값', type: HeldStockPolicyDto, required: false })
   @IsOptional()
   @ValidateNested()
-  @Type(() => MatchingPolicyDto)
-  policy?: MatchingPolicyDto;
+  @Type(() => HeldStockPolicyDto)
+  policy?: HeldStockPolicyDto;
 
   @ApiProperty({
     description: '바꾸는 값마다 화면이 마지막으로 읽은 값. 지금 값과 다르면 409',

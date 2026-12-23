@@ -61,6 +61,7 @@ import { lockProductMasters } from './product-master-lock';
 import { lockProductVariants } from '../../../../inventory/product-sellable-quantity/services/product-variant-lock';
 import { ProductSkuMappingService } from '../../../../product-matching/services/product-sku-mapping.service';
 import { HeldStockChangeDto } from '../../../../product-matching/dto/held-stock-change.dto';
+import { assertHeldStockChange } from '../../../../product-matching/services/held-stock-check';
 import { HeldStockNotAppliedError } from '../../../../product-matching/product-matching.errors';
 
 /**
@@ -74,6 +75,26 @@ export class ActiveVersionChangedError extends ConflictError {
 
   getErrorCode(): string {
     return 'ACTIVE_VERSION_CHANGED';
+  }
+}
+
+export class VersionReplacedError extends ConflictError {
+  constructor() {
+    super('반영된 뒤 다른 버전으로 바뀌어 다시 반영하지 않았습니다.');
+  }
+
+  getErrorCode(): string {
+    return 'VERSION_REPLACED';
+  }
+}
+
+export class VersionDeletedError extends ConflictError {
+  constructor() {
+    super('삭제된 상품이라 반영하지 않았습니다.');
+  }
+
+  getErrorCode(): string {
+    return 'VERSION_DELETED';
   }
 }
 
@@ -319,24 +340,38 @@ export class ProductVersionsService {
     options?: PublishVersionOptions,
   ): Promise<void> {
     return this.db.run(async (tx) => {
-      // 모든 게시가 이 잠금으로 줄을 선다. 상품 잠금보다 먼저 잡아야 추가 상품 연결 옮기기와 교착하지 않는다
-      await lockProductAddonLinks(tx);
       const heldStock = options?.heldStock ?? [];
 
-      if (heldStock.length > 0) {
+      heldStock.forEach(assertHeldStockChange);
+
+      // 모든 게시가 이 잠금으로 줄을 선다. 상품 잠금보다 먼저 잡아야 추가 상품 연결 옮기기와 교착하지 않는다
+      await lockProductAddonLinks(tx);
+
+      const readVersion = () =>
+        options?.heldStock === undefined ? this.getVersionById(versionId, tx) : this.readHeldVersion(versionId, tx);
+      const initial = await readVersion();
+
+      if (heldStock.length > 0 && initial.status === 'draft') {
         await this.skuMapping.lockHeldStockSkus(heldStock, tx);
       }
 
-      const initial = await this.getVersionById(versionId, tx);
       await lockProductMasters(tx, [initial.masterId]);
 
       // 잠금을 기다리는 동안 다른 요청이 이 버전을 공개했을 수 있으므로 상태를 다시 읽는다.
-      const version = await this.getVersionById(versionId, tx);
+      const version = await readVersion();
 
-      if (version.status === 'active' && options?.heldStock !== undefined) {
-        await this.assertHeldStockApplied(version, heldStock, tx);
+      if (options?.heldStock !== undefined) {
+        await this.assertMasterNotDeleted(version.masterId, tx);
 
-        return;
+        if (version.status === 'active') {
+          await this.assertHeldStockApplied(version, heldStock, tx);
+
+          return;
+        }
+
+        if (version.status !== 'draft' || initial.status !== 'draft') {
+          throw new VersionReplacedError();
+        }
       }
 
       // 일괄 세션이 소유한 draft 는 세션이 일괄로 발행한다 — 여기서 한 건씩 나가면 세션의
@@ -1000,6 +1035,29 @@ export class ProductVersionsService {
       this.logger.log(
         `Channel listing reconciliation: repointed ${repointed} listing(s) on master ${masterId} to version ${newVersionId}`,
       );
+    }
+  }
+
+  private async readHeldVersion(versionId: string, tx: DbTransaction): Promise<ProductMasterVersion> {
+    const version = await this.getVersionById(versionId, tx).catch((error: unknown) => {
+      throw error instanceof NotFoundException ? new VersionDeletedError() : error;
+    });
+
+    if (version.deletedAt) {
+      throw new VersionDeletedError();
+    }
+
+    return version;
+  }
+
+  private async assertMasterNotDeleted(masterId: string, tx: DbTransaction): Promise<void> {
+    const [master] = await tx
+      .select({ deletedAt: productMasters.deletedAt })
+      .from(productMasters)
+      .where(eq(productMasters.id, masterId));
+
+    if (!master || master.deletedAt) {
+      throw new VersionDeletedError();
     }
   }
 

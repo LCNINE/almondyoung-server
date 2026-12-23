@@ -19,7 +19,8 @@ jest.mock('./product-audit-log', () => ({
   recordProductAudit: jest.fn().mockResolvedValue(undefined),
 }));
 
-import { ConflictError } from '@app/shared';
+import { NotFoundException } from '@nestjs/common';
+import { BadRequestError, ConflictError } from '@app/shared';
 import { ProductVersionsService } from './product-versions.service';
 import { QuantityDiscountManager } from '../../pricing/quantity-discount.manager';
 import { recordProductAudit } from './product-audit-log';
@@ -133,7 +134,9 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
       const made = makeService();
       const { service, skuMapping, productSellableQuantity, productPublisher, projectionSnapshotAssembler } = made;
       const order: string[] = [];
+      const deletion: { deletedAt: Date | null } = { deletedAt: null };
       const tx = {
+        select: jest.fn(() => ({ from: () => ({ where: async () => [deletion] }) })),
         execute: jest.fn().mockResolvedValue([{ next: 10001 }]),
         update: jest.fn(() => ({ set: jest.fn(() => ({ where: jest.fn().mockResolvedValue(undefined) })) })),
       };
@@ -168,7 +171,7 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
       const publish = (options?: Parameters<typeof service.publishVersion>[3]) =>
         service.publishVersion('draft', 'user', Object.assign(Object.create(null), tx), options);
 
-      return { ...made, order, publish, productPublisher };
+      return { ...made, order, publish, productPublisher, tx, deletion };
     }
 
     afterEach(() => {
@@ -258,14 +261,98 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
       expect(productSellableQuantity.recalculateAndPublishForVariants.mock.calls[0]).toHaveLength(2);
     });
 
+    it.each([
+      ['출시 예정 없이 출시일만 보내면', { availabilityOverride: null, comingSoonDate: '2027-01-10' }],
+      ['바꿀 값이 없으면', {}],
+    ])('%s 아무것도 잠그거나 쓰기 전에 거절한다', async (_name, policy) => {
+      const { publish, order, tx } = prepare();
+      const expected = { policy: { availabilityOverride: null, comingSoonDate: null } };
+
+      await expect(publish({ heldStock: [{ variantId: HELD, policy, expected }] })).rejects.toBeInstanceOf(
+        BadRequestError,
+      );
+
+      expect(order).toEqual([]);
+      expect(tx.update).not.toHaveBeenCalled();
+    });
+
+    const versionOf = (values: Record<string, unknown>) =>
+      Object.assign(Object.create(null), { id: 'draft', masterId: 'master', ...values });
+    const codeOf = (result: Promise<unknown>) =>
+      result.then(
+        () => 'published',
+        (error: { getErrorCode(): string }) => error.getErrorCode(),
+      );
+
+    it.each([[heldStock], [[]]])(
+      '반영된 뒤 내려간 버전에 같은 요청이 다시 오면 되돌리지 않고 거절한다',
+      async (held) => {
+        const { service, publish, order, tx, productPublisher } = prepare();
+        jest.spyOn(service, 'getVersionById').mockResolvedValue(versionOf({ status: 'inactive' }));
+
+        await expect(codeOf(publish({ heldStock: held, expectedActiveVersionId: 'live' }))).resolves.toBe(
+          'VERSION_REPLACED',
+        );
+
+        expect(order).toEqual(['lockAddonLinks', 'lockMaster']);
+        expect(tx.update).not.toHaveBeenCalled();
+        expect(productPublisher.enqueue).not.toHaveBeenCalled();
+      },
+    );
+
+    it('재고 연결 칸을 보내지 않는 되돌리기는 지금처럼 내려간 버전을 반영한다', async () => {
+      const { service, publish, productPublisher } = prepare();
+      jest.spyOn(service, 'getVersionById').mockResolvedValue(versionOf({ status: 'inactive' }));
+
+      await publish();
+
+      expect(productPublisher.enqueue).toHaveBeenCalledTimes(1);
+    });
+
+    it('첫 읽기에는 드래프트였어도 상품 잠금 뒤에 다시 읽은 상태로 정한다', async () => {
+      const { service, publish, order, tx } = prepare();
+      jest
+        .spyOn(service, 'getVersionById')
+        .mockResolvedValueOnce(versionOf({ status: 'draft' }))
+        .mockResolvedValue(versionOf({ status: 'inactive' }));
+
+      await expect(codeOf(publish({ heldStock }))).resolves.toBe('VERSION_REPLACED');
+
+      expect(order).toEqual(['lockAddonLinks', 'lockHeldSkus', 'lockMaster']);
+      expect(tx.update).not.toHaveBeenCalled();
+    });
+
+    it.each(['draft', 'active', 'inactive'])(
+      '지워진 상품이나 버전이면 상태가 %s 여도 성공으로 답하지 않는다',
+      async (status) => {
+        const { service, publish, deletion, tx } = prepare();
+        const read = jest.spyOn(service, 'getVersionById');
+
+        read.mockResolvedValue(versionOf({ status, deletedAt: new Date() }));
+        await expect(codeOf(publish({ heldStock: [] }))).resolves.toBe('VERSION_DELETED');
+
+        read.mockResolvedValue(versionOf({ status, deletedAt: null }));
+        deletion.deletedAt = new Date();
+        await expect(codeOf(publish({ heldStock: [] }))).resolves.toBe('VERSION_DELETED');
+
+        expect(tx.update).not.toHaveBeenCalled();
+      },
+    );
+
+    it('버전이 아예 없어졌으면 같은 이름으로 거절하고, 재고 연결 칸이 없는 요청에는 지금처럼 답한다', async () => {
+      const { service, publish } = prepare();
+      jest.spyOn(service, 'getVersionById').mockRejectedValue(new NotFoundException('Version draft not found'));
+
+      await expect(codeOf(publish({ heldStock }))).resolves.toBe('VERSION_DELETED');
+      await expect(publish()).rejects.toBeInstanceOf(NotFoundException);
+    });
+
     describe('이미 판매 중인 버전에 같은 요청이 다시 오면', () => {
       function prepareActive(missing: string[]) {
         const prepared = prepare();
         const { service, skuMapping } = prepared;
 
-        jest
-          .spyOn(service, 'getVersionById')
-          .mockResolvedValue(Object.assign(Object.create(null), { id: 'draft', masterId: 'master', status: 'active' }));
+        jest.spyOn(service, 'getVersionById').mockResolvedValue(versionOf({ status: 'active' }));
         const findUnapplied = jest.spyOn(skuMapping.service, 'findUnappliedHeldStock').mockResolvedValue(missing);
 
         return { ...prepared, findUnapplied };
@@ -276,7 +363,7 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
 
         await expect(publish({ heldStock, expectedActiveVersionId: 'live' })).resolves.toBeUndefined();
 
-        expect(order).toEqual(['lockAddonLinks', 'lockHeldSkus', 'lockMaster', 'lockOptions']);
+        expect(order).toEqual(['lockAddonLinks', 'lockMaster', 'lockOptions']);
         expect(findUnapplied).toHaveBeenCalledWith(heldStock, expect.anything());
         expect(productPublisher.enqueue).not.toHaveBeenCalled();
         expect(productSellableQuantity.recalculateAndPublishForVariants).not.toHaveBeenCalled();
@@ -297,6 +384,13 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
         await expect(result.catch((error: { getErrorCode(): string }) => error.getErrorCode())).resolves.toBe(
           'HELD_STOCK_NOT_APPLIED',
         );
+      });
+
+      it('보낸 재고가 그사이 지워졌어도 재고를 찾지 못했다고 하지 않고 들어가지 않은 옵션을 알려 준다', async () => {
+        const { publish, skuMapping } = prepareActive([HELD]);
+        skuMapping.lockHeldStockSkus.mockRejectedValue(new Error('SKU not found'));
+
+        await expect(codeOf(publish({ heldStock }))).resolves.toBe('HELD_STOCK_NOT_APPLIED');
       });
 
       it('이 버전에 없는 옵션을 보냈으면 거절한다', async () => {
@@ -988,7 +1082,15 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
   it('publish fails when a linked product gained addons after linking', async () => {
     const { service, productAddons } = makeService();
     const addons = [{ masterId: 'master-2', variantId: 'variant-2', label: null, sortOrder: 0 }];
-    const version = { id: 'version-addons', masterId: 'master-1', status: 'draft', name: 'With Addons', productCode: 'AY-1', bulkSessionId: null, addons };
+    const version = {
+      id: 'version-addons',
+      masterId: 'master-1',
+      status: 'draft',
+      name: 'With Addons',
+      productCode: 'AY-1',
+      bulkSessionId: null,
+      addons,
+    };
     const tx = { execute: jest.fn(), update: jest.fn() };
     jest.spyOn(service as any, 'getVersionById').mockResolvedValue(version);
     jest.spyOn(service as any, 'getActiveVersion').mockResolvedValue(null);
@@ -1041,7 +1143,9 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
       .mockImplementation(async (masterId: string) => (masterId === 'master-c' ? (activeOfC as any) : null));
     const emit = jest.spyOn(service as any, '_emitActiveVersionChangedEvent').mockResolvedValue(undefined);
 
-    await expect((service as any)._remapAddonLinksAfterPublish('master-b', 'b-new', 'b-prev', tx)).resolves.toBeUndefined();
+    await expect(
+      (service as any)._remapAddonLinksAfterPublish('master-b', 'b-new', 'b-prev', tx),
+    ).resolves.toBeUndefined();
 
     expect(emit).toHaveBeenCalledTimes(1);
     expect(emit).toHaveBeenCalledWith(activeOfC, null, 'published', tx);
@@ -1077,7 +1181,15 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
   it('takes the addon link lock before the product lock on every publish', async () => {
     for (const addons of [[{ masterId: 'master-2', variantId: 'variant-2', label: null, sortOrder: 0 }], []]) {
       const { service, productAddons } = makeService();
-      const version = { id: 'v-lock', masterId: 'master-1', status: 'draft', name: 'Lock', productCode: 'AY-1', bulkSessionId: null, addons };
+      const version = {
+        id: 'v-lock',
+        masterId: 'master-1',
+        status: 'draft',
+        name: 'Lock',
+        productCode: 'AY-1',
+        bulkSessionId: null,
+        addons,
+      };
       const tx = { execute: jest.fn(), update: jest.fn() };
       jest.mocked(lockProductAddonLinks).mockClear();
       jest.mocked(lockProductMasters).mockClear();
@@ -1308,7 +1420,11 @@ describe('ProductVersionsService copy mappings', () => {
       {} as any,
       {} as any,
       {} as any,
-      { copyMapping: async () => undefined, deleteForVersion: async () => undefined, assertCompatibleWithPrices: async () => undefined } as any,
+      {
+        copyMapping: async () => undefined,
+        deleteForVersion: async () => undefined,
+        assertCompatibleWithPrices: async () => undefined,
+      } as any,
       { assertValid: async () => undefined, remapLinkedVariants: async () => [] } as any,
       Object.create(ProductSkuMappingService.prototype),
     );
@@ -1392,7 +1508,11 @@ describe('ProductVersionsService productCode publish validation', () => {
       {} as any,
       {} as any,
       {} as any, // purchaseConstraints
-      { copyMapping: async () => undefined, deleteForVersion: async () => undefined, assertCompatibleWithPrices: async () => undefined } as any,
+      {
+        copyMapping: async () => undefined,
+        deleteForVersion: async () => undefined,
+        assertCompatibleWithPrices: async () => undefined,
+      } as any,
       { assertValid: async () => undefined, remapLinkedVariants: async () => [] } as any,
       Object.create(ProductSkuMappingService.prototype),
     );
@@ -1439,7 +1559,11 @@ describe('ProductVersionsService digital asset-link publish guard', () => {
       variantAssetLinkService,
       {} as any,
       {} as any, // purchaseConstraints
-      { copyMapping: async () => undefined, deleteForVersion: async () => undefined, assertCompatibleWithPrices: async () => undefined } as any,
+      {
+        copyMapping: async () => undefined,
+        deleteForVersion: async () => undefined,
+        assertCompatibleWithPrices: async () => undefined,
+      } as any,
       { assertValid: async () => undefined, remapLinkedVariants: async () => [] } as any,
       Object.create(ProductSkuMappingService.prototype),
     );
@@ -1527,7 +1651,11 @@ describe('ProductVersionsService deleteDraftVersion purchase constraint cleanup'
       {} as any,
       {} as any,
       {} as any,
-      { copyMapping: async () => undefined, deleteForVersion: async () => undefined, assertCompatibleWithPrices: async () => undefined } as any,
+      {
+        copyMapping: async () => undefined,
+        deleteForVersion: async () => undefined,
+        assertCompatibleWithPrices: async () => undefined,
+      } as any,
       { assertValid: async () => undefined, remapLinkedVariants: async () => [] } as any,
       Object.create(ProductSkuMappingService.prototype),
     );
@@ -1728,7 +1856,11 @@ describe('ProductVersionsService.getMyDraftVersions', () => {
       {} as any,
       {} as any,
       {} as any, // purchaseConstraints
-      { copyMapping: async () => undefined, deleteForVersion: async () => undefined, assertCompatibleWithPrices: async () => undefined } as any,
+      {
+        copyMapping: async () => undefined,
+        deleteForVersion: async () => undefined,
+        assertCompatibleWithPrices: async () => undefined,
+      } as any,
       { assertValid: async () => undefined, remapLinkedVariants: async () => [] } as any,
       Object.create(ProductSkuMappingService.prototype),
     );

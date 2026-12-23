@@ -478,24 +478,19 @@ export class ProductSkuMappingService {
   }
 
   async findUnappliedHeldStock(changes: HeldStockChangeDto[], tx: AnyTx): Promise<string[]> {
-    return this.dbService.run(
-      async (trx) => {
-        const { items, read } = await this.readHeldStock(trx, changes);
+    const { items, read } = await this.readHeldStock(tx, changes);
 
-        return items.filter((item) => !isHeldStockApplied(item, read(item.variantId))).map((item) => item.variantId);
-      },
-      tx as MergedTx | undefined,
-    );
+    return items.filter((item) => !isHeldStockApplied(item, read(item.variantId))).map((item) => item.variantId);
   }
 
-  private async readHeldStock(trx: DbTx, changes: HeldStockChangeDto[]) {
+  private async readHeldStock(tx: AnyTx, changes: HeldStockChangeDto[]) {
     const items = changes.map((change) => this.canonicaliseHeld(change));
 
     items.forEach(assertHeldStockChange);
 
     const { data } = await this.getVariantMatchingBatch(
       items.map((item) => item.variantId),
-      trx,
+      tx,
     );
     const storedByVariantId = new Map(data.map((item) => [item.variantId, this.toStoredStock(item)]));
     const read = (variantId: string): StoredStock => {

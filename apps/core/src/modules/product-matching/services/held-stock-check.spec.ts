@@ -1,6 +1,6 @@
 import { BadRequestError } from '@app/shared';
 import { HeldStockChangeDto } from '../dto/held-stock-change.dto';
-import { assertHeldStockChange, hasHeldStockChanged, StoredStock } from './held-stock-check';
+import { assertHeldStockChange, hasHeldStockChanged, isHeldStockApplied, StoredStock } from './held-stock-check';
 
 const VARIANT = '11111111-1111-4111-8111-111111111111';
 const SKU_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -53,6 +53,44 @@ describe('assertHeldStockChange', () => {
         }),
       ),
     ).not.toThrow();
+  });
+});
+
+describe('출시 예정 없는 출시일', () => {
+  const NOT_SOON = { availabilityOverride: null, comingSoonDate: null };
+  const SOON = { availabilityOverride: 'coming_soon' as const, comingSoonDate: '2027-01-10' };
+
+  it.each([
+    ['다른 판매 방식과 함께', { availabilityOverride: null, comingSoonDate: '2027-01-10' }, NOT_SOON],
+    ['판매 방식 없이, 화면도 출시 예정이 아닐 때', { comingSoonDate: '2027-01-10' }, NOT_SOON],
+    ['판매 방식 없이, 화면이 본 판매 방식도 없이', { comingSoonDate: '2027-01-10' }, { comingSoonDate: null }],
+    ['본 값에만', SOON, { availabilityOverride: null, comingSoonDate: '2026-01-01' }],
+  ])('%s 보내면 거절한다', (_name, policy, expected) => {
+    expect(() => assertHeldStockChange(change({ policy, expected: { policy: expected } }))).toThrow(BadRequestError);
+  });
+
+  it.each([
+    ['출시 예정과 함께', SOON, NOT_SOON],
+    ['화면이 출시 예정으로 본 옵션의 날짜만', { comingSoonDate: '2027-02-01' }, SOON],
+    ['출시 예정을 풀며 날짜를 비워', NOT_SOON, SOON],
+  ])('%s 보내면 받는다', (_name, policy, expected) => {
+    expect(() => assertHeldStockChange(change({ policy, expected: { policy: expected } }))).not.toThrow();
+  });
+});
+
+describe('isHeldStockApplied', () => {
+  it('출시일만 보냈는데 그사이 출시 예정이 풀렸으면 들어간 것으로 보지 않는다', () => {
+    const sent = change({
+      policy: { comingSoonDate: '2027-02-01' },
+      expected: { policy: { availabilityOverride: 'coming_soon', comingSoonDate: '2027-01-10' } },
+    });
+    const soon: StoredStock = {
+      ...stored,
+      policy: { ...stored.policy, availabilityOverride: 'coming_soon', comingSoonDate: '2027-02-01' },
+    };
+
+    expect(isHeldStockApplied(sent, soon)).toBe(true);
+    expect(isHeldStockApplied(sent, stored)).toBe(false);
   });
 });
 

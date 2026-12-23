@@ -4,6 +4,7 @@ import { productMasterVariants } from '../../catalog/schema/catalog.schema';
 import { ProductModel3dProjection } from '../../catalog/core/products/services/product-model3d-projection';
 import { wmsTables } from '../../inventory/schema/inventory.schema';
 import { HeldStockChangeDto } from '../dto/held-stock-change.dto';
+import { UpsertMatchingDto } from '../dto/upsert-matching.dto';
 import { VariantMatchingBatchItemDto } from '../dto/variant-matching-batch.dto';
 import { HeldStockChangedError } from '../product-matching.errors';
 import { ProductSkuMappingService } from './product-sku-mapping.service';
@@ -292,6 +293,38 @@ describe('ProductSkuMappingService.findUnappliedHeldStock', () => {
 });
 
 describe('실제 검증 파이프를 거친 요청', () => {
+  const pass = (body: unknown, metatype: typeof PublishProductVersionDto | typeof UpsertMatchingDto) =>
+    createGlobalValidationPipe().transform(body, { type: 'body', metatype });
+  const withDate = (comingSoonDate: string, side: 'policy' | 'expected') => {
+    const soon = { availabilityOverride: 'coming_soon', comingSoonDate };
+    const kept = { availabilityOverride: 'coming_soon', comingSoonDate: '2027-01-10' };
+
+    return {
+      heldStock: [
+        {
+          variantId: VARIANT_A,
+          policy: side === 'policy' ? soon : kept,
+          expected: { policy: side === 'expected' ? soon : kept },
+        },
+      ],
+    };
+  };
+
+  it.each(['2027-01-10T00:00:00.000Z', '2027-01', '20270110', '2027-02-30'])(
+    '출시일이 하루를 가리키는 날짜가 아니면(%s) 거절한다',
+    async (date) => {
+      await expect(pass(withDate(date, 'policy'), PublishProductVersionDto)).rejects.toMatchObject({ status: 400 });
+      await expect(pass(withDate(date, 'expected'), PublishProductVersionDto)).rejects.toMatchObject({ status: 400 });
+    },
+  );
+
+  it('출시일이 YYYY-MM-DD 면 받고, 다른 저장 경로는 지금 받는 값을 그대로 받는다', async () => {
+    await expect(pass(withDate('2027-02-28', 'policy'), PublishProductVersionDto)).resolves.toBeDefined();
+    await expect(
+      pass({ links: [], policy: { comingSoonDate: '2027-01-10T00:00:00.000Z' } }, UpsertMatchingDto),
+    ).resolves.toBeDefined();
+  });
+
   it('재고 연결과 단종 예정만 보내면, 빠진 판매 값이 undefined 로 와도 저장된 값을 지킨다', async () => {
     const body = {
       heldStock: [
