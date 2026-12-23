@@ -91,6 +91,20 @@ describe('matchPhoto', () => {
     expect(matchPhoto('핑크 블랙.jpg', values, PRODUCT)).toBeNull();
   });
 
+  it.each([
+    ['누드핑크.jpg', ['누드핑크', '001 누드핑크'], null],
+    ['001 누드핑크.jpg', ['누드핑크', '001 누드핑크'], '001 누드핑크'],
+    ['핑크_누드핑크.jpg', ['핑크', '누드핑크'], null],
+    ['누드핑크_핑크.jpg', ['핑크', '누드핑크'], null],
+    ['누드핑크.jpg', ['핑크', '누드핑크'], '누드핑크'],
+    ['누드핑크.jpg', ['누드', '핑크'], null],
+    ['젤 리무버.jpg', ['젤 리무버', '블랙'], '젤 리무버'],
+    ['1.jpg', ['1', '1 레드'], null],
+    ['1.5.jpg', ['1.5', '5'], '1.5'],
+  ])('%s, 옵션 %j', (fileName, names, expected) => {
+    expect(matchPhoto(fileName, valuesOf(...names), '젤')).toBe(expected);
+  });
+
   it('짧은 영문과 숫자는 다른 말의 일부와 맞지 않는다', () => {
     const sizes = valuesOf('M', 'XL', '2XL', '5mm', '1.5mm');
 

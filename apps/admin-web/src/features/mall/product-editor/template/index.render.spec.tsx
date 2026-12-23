@@ -9,6 +9,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react';
+import { useEffect } from 'react';
 import { toast } from 'sonner';
 import { uploadFileToFileService } from '@/lib/api/domains/files/upload.client';
 import { guardedNavigate } from '@/lib/navigation-guard';
@@ -67,14 +68,30 @@ jest.mock('@/hooks/use-permission', () => ({
 }));
 jest.mock('@/lib/api/domains/files/upload.client', () => ({
   PRODUCT_IMAGE_CONTEXT_ID: 'product-image',
+  UploadRejectedError: class extends Error {},
   uploadFileToFileService: jest.fn(),
 }));
 jest.mock('@/lib/utils/file-url', () => ({
-  resolvePublicFileUrl: (id: string) => `/files/${id}`,
+  resolvePublicFileUrl: (id: string | null) => (id ? `/files/${id}` : null),
 }));
 jest.mock('@/lib/utils/image-crop', () => ({
   loadImage: async () => ({ naturalWidth: 100, naturalHeight: 100 }),
   cropImageToArea: async (file: File) => file,
+}));
+jest.mock('react-easy-crop', () => ({
+  __esModule: true,
+  default: function Cropper({
+    onCropComplete,
+  }: {
+    onCropComplete: (area: object, pixels: object) => void;
+  }) {
+    useEffect(() => {
+      const area = { x: 0, y: 0, width: 100, height: 100 };
+      onCropComplete(area, area);
+    }, [onCropComplete]);
+
+    return null;
+  },
 }));
 jest.mock('@/lib/services/products/mutations', () => ({
   usePublishProductVersion: Object.assign(
@@ -964,3 +981,74 @@ describe('옵션 사진', () => {
     expect(mockPublish).not.toHaveBeenCalled();
   });
 });
+  function holdUploads() {
+    const finish: ((id: string) => void)[] = [];
+    upload.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish.push((id) => resolve({ ...UPLOADED, id }));
+        })
+    );
+
+    return finish;
+  }
+
+  it('여러 장을 올리는 중에 화면을 떠나면 늦게 온 결과를 넣지 않고 더 올리지 않는다', async () => {
+    const values = Array.from({ length: 6 }, (_, index) => ({
+      id: `v-${index + 1}`,
+      optionGroupId: 'g-1',
+      displayName: `값${index + 1}`,
+      sortOrder: index + 1,
+    }));
+    const finish = holdUploads();
+    const { unmount } = mount(
+      loadedFixture({
+        version: versionFixture({
+          optionGroups: [
+            { id: 'g-1', displayName: '색상', sortOrder: 1, values },
+          ],
+        }),
+      })
+    );
+    fireEvent.click(screen.getByText('사진 여러 장 올리기'));
+    fireEvent.change(screen.getByLabelText('옵션 사진 파일'), {
+      target: {
+        files: values.map(
+          ({ displayName }) =>
+            new File(['x'], `${displayName}.jpg`, { type: 'image/jpeg' })
+        ),
+      },
+    });
+    fireEvent.click(screen.getByText('사진 6장 넣기'));
+    await waitFor(() => expect(finish).toHaveLength(4));
+    unmount();
+    await act(async () => finish.forEach((resolve) => resolve('late')));
+
+    expect(upload).toHaveBeenCalledTimes(4);
+    expect(
+      mockGetForm().groups[0].values.some((value) => value.imageFileId)
+    ).toBe(false);
+    expect(mockSchedule).not.toHaveBeenCalled();
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it('한 장을 자르는 중에 화면을 떠나면 늦게 온 결과를 넣지 않는다', async () => {
+    const finish = holdUploads();
+    const { unmount } = mount();
+    fireEvent.click(screen.getByLabelText('값1 사진 넣기'));
+    fireEvent.change(screen.getByLabelText('옵션 사진 한 장'), {
+      target: { files: [new File(['x'], 'a.jpg', { type: 'image/jpeg' })] },
+    });
+
+    expect(guarded()).toBe(true);
+
+    fireEvent.click(await screen.findByText('이대로 넣기'));
+    await waitFor(() => expect(finish).toHaveLength(1));
+    unmount();
+    await act(async () => finish[0]('late'));
+
+    expect(mockGetForm().groups[0].values[0].imageFileId).toBeFalsy();
+    expect(mockSchedule).not.toHaveBeenCalled();
+    expect(toast).not.toHaveBeenCalled();
+  });
+

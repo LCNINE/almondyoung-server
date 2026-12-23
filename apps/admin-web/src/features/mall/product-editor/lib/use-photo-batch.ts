@@ -8,6 +8,7 @@ import {
   useState,
 } from 'react';
 import { toast } from 'sonner';
+import { UploadRejectedError } from '@/lib/api/domains/files/upload.client';
 import type { ProductOptionGroupFormRow } from '../../products-detail/components/options/product-options-model';
 import {
   fillInOrder,
@@ -23,11 +24,22 @@ import {
   undoPhotos,
   type PhotoChange,
 } from '../model/option-photos';
-import { UNREADABLE, refuseFile, uploadOptionPhoto } from './option-photo-file';
+import {
+  REJECTED,
+  UNREADABLE,
+  refuseFile,
+  uploadOptionPhoto,
+} from './option-photo-file';
 
 const UPLOADS_AT_ONCE = 4;
 
-export type ChosenPhoto = PhotoItem & { url: string; failed: boolean };
+type Confirmed = { valueId: string; photoId: string | null };
+
+export type ChosenPhoto = PhotoItem & {
+  url: string;
+  failed: boolean;
+  confirmed: Confirmed | null;
+};
 
 export type RefusedPhoto = { id: string; name: string; reason: string };
 
@@ -35,8 +47,30 @@ export type PhotoBatch = {
   groupId: string;
   items: ChosenPhoto[];
   refused: RefusedPhoto[];
-  progress: { done: number; total: number } | null;
+  progress: { done: number; failed: number; total: number } | null;
 };
+
+export function describeProgress({
+  done,
+  failed,
+  total,
+}: NonNullable<PhotoBatch['progress']>): string {
+  const text = `사진 ${total}장 중 ${done}장을 올렸어요`;
+
+  return failed > 0 ? `${text}. ${failed}장은 못 올렸어요.` : `${text}.`;
+}
+
+export function countChanged(
+  items: ChosenPhoto[],
+  groups: ProductOptionGroupFormRow[]
+): number {
+  return items.filter(
+    ({ valueId, confirmed }) =>
+      valueId !== null &&
+      confirmed?.valueId === valueId &&
+      (findValue(groups, valueId)?.imageFileId ?? null) !== confirmed.photoId
+  ).length;
+}
 
 export type ChangeOptions = (change: (options: Options) => Options) => void;
 
@@ -84,6 +118,26 @@ function withLivePlaces(
   };
 }
 
+function withRefused(
+  batch: PhotoBatch,
+  photoId: string,
+  reason: string
+): PhotoBatch {
+  const item = batch.items.find(({ id }) => id === photoId);
+
+  if (!item) {
+    return batch;
+  }
+
+  const name = item.file.name.normalize('NFC');
+
+  return {
+    ...batch,
+    items: batch.items.filter(({ id }) => id !== photoId),
+    refused: [...batch.refused, { id: photoId, name, reason }],
+  };
+}
+
 function addChange(changes: PhotoChange[], photo: PhotoChange): PhotoChange[] {
   const earlier = changes.find(
     ({ valueId, after }) => valueId === photo.valueId && after === photo.before
@@ -112,6 +166,7 @@ export function usePhotoBatch({
   const latest = useRef(batch);
   const latestInput = useRef({ groups, onChange, onUploaded });
   const applied = useRef<PhotoChange[]>([]);
+  const refusedLate = useRef(0);
   const mounted = useRef(false);
   const nextId = useRef(1);
 
@@ -150,6 +205,17 @@ export function usePhotoBatch({
     };
   }, []);
 
+  function place(items: ChosenPhoto[], group: ProductOptionGroupFormRow) {
+    return placePhotos(
+      items,
+      group.values.map((value) => ({
+        id: value.clientId,
+        name: value.displayName,
+      })),
+      productName
+    );
+  }
+
   function choose(files: File[], groupId: string) {
     const group = groups.find((item) => item.clientId === groupId);
 
@@ -172,61 +238,58 @@ export function usePhotoBatch({
           file,
           valueId: null,
           failed: false,
+          confirmed: null,
           url: URL.createObjectURL(file),
         });
       }
     }
 
     applied.current = [];
+    refusedLate.current = 0;
     write({
       groupId,
       refused,
       progress: null,
-      items: placePhotos(
-        items,
-        group.values.map((value) => ({
-          id: value.clientId,
-          name: value.displayName,
-        })),
-        productName
-      ),
+      items: place(items, group),
     });
+  }
+
+  function changeGroup(groupId: string) {
+    const group = groups.find((item) => item.clientId === groupId);
+
+    if (group) {
+      change((current) => ({
+        ...current,
+        groupId,
+        items: place(
+          current.items.map((item) => ({
+            ...item,
+            failed: false,
+            confirmed: null,
+          })),
+          group
+        ),
+      }));
+    }
   }
 
   function move(photoId: string, valueId: string | null) {
     change((current) => ({
       ...current,
-      items: movePhoto(current.items, photoId, valueId),
+      items: movePhoto(withLivePlaces(current, groups).items, photoId, valueId),
     }));
   }
 
   function fill(emptyValueIds: string[]) {
     change((current) => ({
       ...current,
-      items: fillInOrder(current.items, emptyValueIds),
+      items: fillInOrder(withLivePlaces(current, groups).items, emptyValueIds),
     }));
   }
 
   const refuse = useCallback(
     (photoId: string) =>
-      change((current) => {
-        const item = current.items.find(({ id }) => id === photoId);
-
-        return item
-          ? {
-              ...current,
-              items: current.items.filter(({ id }) => id !== photoId),
-              refused: [
-                ...current.refused,
-                {
-                  id: photoId,
-                  name: item.file.name.normalize('NFC'),
-                  reason: UNREADABLE,
-                },
-              ],
-            }
-          : current;
-      }),
+      change((current) => withRefused(current, photoId, UNREADABLE)),
     [change]
   );
 
@@ -239,20 +302,21 @@ export function usePhotoBatch({
   function finish(round: {
     applied: number;
     skipped: number;
-    unreadable: number;
+    refused: number;
   }) {
     const failed =
       latest.current?.items.filter((item) => item.failed).length ?? 0;
     const notes = [
       round.skipped > 0 &&
         `${round.skipped}장은 그 사이 옵션이 지워지거나 사진이 바뀌어서 넣지 않았어요.`,
-      round.unreadable > 0 &&
-        `${round.unreadable}장은 열 수 없어서 넣지 않았어요.`,
+      round.refused > 0 && `${round.refused}장은 넣지 못했어요.`,
     ].filter(Boolean);
 
     if (failed > 0) {
       change((current) => ({ ...current, progress: null }));
       toast.error(`사진 ${failed}장을 올리지 못했어요. 다시 넣어 주세요.`);
+    } else if (refusedLate.current > 0) {
+      change((current) => ({ ...current, items: [], progress: null }));
     } else {
       write(null);
     }
@@ -294,12 +358,22 @@ export function usePhotoBatch({
       return false;
     }
 
-    const round = { applied: 0, skipped: 0, unreadable: 0 };
+    const round = { applied: 0, skipped: 0, refused: 0 };
 
     write({
       ...live,
-      items: live.items.map((item) => ({ ...item, failed: false })),
-      progress: { done: 0, total: waiting.length },
+      items: live.items.map((item) => {
+        const sent = waiting.find((other) => other.item.id === item.id);
+
+        return {
+          ...item,
+          failed: false,
+          confirmed: sent
+            ? { valueId: sent.valueId, photoId: sent.before }
+            : null,
+        };
+      }),
+      progress: { done: 0, failed: 0, total: waiting.length },
     });
 
     function apply(photo: PhotoChange) {
@@ -321,34 +395,56 @@ export function usePhotoBatch({
     }
 
     async function send({ item, valueId, before }: (typeof waiting)[number]) {
-      const result = await uploadOptionPhoto(item.file).then(
-        (fileId) => ({ failed: false, fileId }),
-        () => ({ failed: true, fileId: null })
+      const { fileId, reason } = await uploadOptionPhoto(item.file).then(
+        (id) => ({ fileId: id, reason: id ? null : UNREADABLE }),
+        (error: unknown) => ({
+          fileId: null,
+          reason: error instanceof UploadRejectedError ? REJECTED : null,
+        })
       );
 
       if (!mounted.current) {
         return;
       }
 
-      if (result.fileId) {
-        latestInput.current.onUploaded(result.fileId, item.file);
-        apply({ valueId, before, after: result.fileId });
-      } else if (!result.failed) {
-        round.unreadable += 1;
+      if (fileId) {
+        latestInput.current.onUploaded(fileId, item.file);
+        apply({ valueId, before, after: fileId });
+        change((current) => ({
+          ...current,
+          items: current.items.filter((other) => other.id !== item.id),
+          progress: current.progress && {
+            ...current.progress,
+            done: current.progress.done + 1,
+          },
+        }));
+
+        return;
       }
 
-      change((current) => ({
-        ...current,
-        items: result.failed
-          ? current.items.map((other) =>
-              other.id === item.id ? { ...other, failed: true } : other
-            )
-          : current.items.filter((other) => other.id !== item.id),
-        progress: current.progress && {
-          ...current.progress,
-          done: current.progress.done + 1,
-        },
-      }));
+      if (reason) {
+        round.refused += 1;
+        refusedLate.current += 1;
+      }
+
+      change((current) => {
+        const next = reason
+          ? withRefused(current, item.id, reason)
+          : {
+              ...current,
+              items: current.items.map((other) =>
+                other.id === item.id ? { ...other, failed: true } : other
+              ),
+            };
+
+        return {
+          ...next,
+          progress: next.progress && {
+            ...next.progress,
+            failed: next.progress.failed + 1,
+          },
+        };
+      });
     }
 
     async function work() {
@@ -373,6 +469,7 @@ export function usePhotoBatch({
   return {
     batch: batch && withLivePlaces(batch, groups),
     choose,
+    changeGroup,
     move,
     fill,
     refuse,

@@ -16,7 +16,11 @@ import {
 import { Slider } from '@/components/ui/slider';
 import { uploadFileToFileService } from '@/lib/api/domains/files/upload.client';
 import { fetchWithRefresh } from '@/lib/api/fetch-with-refresh';
-import { cropImageToArea, type CropArea } from '@/lib/utils/image-crop';
+import {
+  cropImageToArea,
+  type CropArea,
+  type CropOptions,
+} from '@/lib/utils/image-crop';
 
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 3;
@@ -36,7 +40,7 @@ type Props = {
   aspect?: number;
   description?: string;
   confirmLabel?: string;
-  maxSide?: number;
+  cropOptions?: CropOptions;
   onPickOther?: () => void;
 };
 
@@ -49,7 +53,7 @@ export function CropDialog({
   aspect = DEFAULT_ASPECT,
   description = DEFAULT_DESCRIPTION,
   confirmLabel = '이대로 자르기',
-  maxSide,
+  cropOptions,
   onPickOther,
 }: Props) {
   const [source, setSource] = useState<{ url: string; file: File } | null>(null);
@@ -126,7 +130,7 @@ export function CropDialog({
 
     setBusy(true);
     try {
-      const cropped = await cropImageToArea(source.file, area, { maxSide });
+      const cropped = await cropImageToArea(source.file, area, cropOptions);
       const { id } = await uploadFileToFileService(cropped, {
         contextId,
         isPublic: true,

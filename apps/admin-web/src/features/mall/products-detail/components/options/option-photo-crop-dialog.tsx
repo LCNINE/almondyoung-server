@@ -3,6 +3,7 @@
 import type { ComponentProps } from 'react';
 import { CropDialog } from '@/components/common/image-gallery-field/crop-dialog';
 import { PRODUCT_IMAGE_CONTEXT_ID } from '@/lib/api/domains/files/upload.client';
+import { OPTION_PHOTO_CROP } from './option-photo-crop';
 
 type Props = Pick<
   ComponentProps<typeof CropDialog>,
@@ -18,7 +19,7 @@ export function OptionPhotoCropDialog({ name, ...props }: Props) {
       {...props}
       contextId={PRODUCT_IMAGE_CONTEXT_ID}
       aspect={1}
-      maxSide={1000}
+      cropOptions={OPTION_PHOTO_CROP}
       confirmLabel="이대로 넣기"
       description={name ? `${name} 사진이에요. ${guide}` : guide}
     />

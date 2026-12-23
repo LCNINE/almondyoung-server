@@ -1,11 +1,9 @@
 'use client';
 
-import type { PointerEvent, ReactNode } from 'react';
+import type { KeyboardEvent, PointerEvent, ReactNode } from 'react';
 import { useDraggable, useDroppable } from '@dnd-kit/core';
 import { cn } from '@/lib/utils/ui';
 import type { ChosenPhoto } from '../lib/use-photo-batch';
-
-export type Shift = { x: number; y: number };
 
 type TileProps = {
   name: string;
@@ -14,7 +12,7 @@ type TileProps = {
   savedUrl?: string | null;
   picked: boolean;
   over: boolean;
-  shift: Shift | null;
+  away: boolean;
   disabled: boolean;
   onPress: () => void;
   onBroken: (photoId: string) => void;
@@ -50,16 +48,19 @@ export function PhotoTile({
   savedUrl,
   picked,
   over,
-  shift,
+  away,
   disabled,
   onPress,
   onBroken,
   children,
 }: TileProps) {
-  const { listeners, setNodeRef, isDragging } = useDraggable({
-    id: item?.id ?? `empty-${spotId}`,
-    disabled: disabled || !item,
-  });
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, isDragging } =
+    useDraggable({
+      id: item?.id ?? `empty-${spotId}`,
+      disabled: disabled || !item,
+      attributes: { roleDescription: '옮길 수 있는 사진' },
+    });
+  const canDrag = !disabled && item !== undefined;
   const url = item?.url ?? savedUrl;
 
   function handlePointerDown(event: PointerEvent<HTMLButtonElement>) {
@@ -68,10 +69,29 @@ export function PhotoTile({
     }
   }
 
+  function handleKeyUp(event: KeyboardEvent<HTMLButtonElement>) {
+    if (canDrag && event.code === 'Space') {
+      event.preventDefault();
+    }
+  }
+
+  function readLabel(): string {
+    if (!item) {
+      return `${name}, ${savedUrl ? '지금 사진' : '사진 없음'}`;
+    }
+
+    const label = `${name}, ${item.file.name.normalize('NFC')}`;
+
+    return savedUrl ? `${label}, 지금 사진이 바뀌어요` : label;
+  }
+
   return (
     <button
+      ref={setActivatorNodeRef}
       type="button"
-      aria-label={`${name}, ${item ? item.file.name.normalize('NFC') : savedUrl ? '지금 사진' : '사진 없음'}`}
+      {...(canDrag && attributes)}
+      data-photo-tile={item?.id}
+      aria-label={readLabel()}
       aria-pressed={picked}
       aria-disabled={disabled}
       className={cn(
@@ -81,22 +101,18 @@ export function PhotoTile({
         (picked || over) && 'bg-[#f1f7fb] outline-[#1c84c6]'
       )}
       onPointerDown={handlePointerDown}
+      onKeyDown={(event) => listeners?.onKeyDown(event)}
+      onKeyUp={handleKeyUp}
       onClick={() => !disabled && onPress()}
     >
       <span
         ref={setNodeRef}
         data-photo-spot={spotId}
-        style={{
-          transform: shift
-            ? `translate(${shift.x}px, ${shift.y}px)`
-            : undefined,
-        }}
         className={cn(
           'grid aspect-square place-items-center overflow-hidden rounded-md border bg-white text-sm text-gray-500',
           !url && 'border-dashed border-gray-400',
           isDragging && 'opacity-35',
-          shift &&
-            'relative z-10 transition-transform duration-200 ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:transition-none'
+          away && '[&_img]:invisible'
         )}
       >
         {url ? (

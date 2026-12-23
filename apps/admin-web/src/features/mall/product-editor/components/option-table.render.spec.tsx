@@ -34,6 +34,7 @@ import { OptionTable, type OptionTableHandle } from './option-table';
 
 const mockRendered = jest.fn();
 const mockSearch = jest.fn();
+const mockUpload = jest.fn();
 
 jest.mock('@/lib/api/domains/inventory/skus.client', () => ({
   skusClient: { searchAdvanced: (query: unknown) => mockSearch(query) },
@@ -41,6 +42,15 @@ jest.mock('@/lib/api/domains/inventory/skus.client', () => ({
 
 jest.mock('@/lib/api/domains/inventory/delivery-profiles.client', () => ({
   deliveryProfilesClient: { list: async () => [] },
+}));
+jest.mock('@/lib/api/domains/files/upload.client', () => ({
+  PRODUCT_IMAGE_CONTEXT_ID: 'product-image',
+  UploadRejectedError: class extends Error {},
+  uploadFileToFileService: (file: File) => mockUpload(file),
+}));
+jest.mock('@/lib/utils/image-crop', () => ({
+  loadImage: async () => ({ naturalWidth: 100, naturalHeight: 100 }),
+  cropImageToArea: async (file: File) => file,
 }));
 jest.mock('sonner', () => ({
   toast: Object.assign(jest.fn(), { error: jest.fn() }),
@@ -85,6 +95,8 @@ let table: RefObject<OptionTableHandle | null>;
 
 beforeAll(() => {
   Element.prototype.scrollIntoView = jest.fn();
+  URL.createObjectURL = () => 'blob:1';
+  URL.revokeObjectURL = jest.fn();
   global.ResizeObserver = class {
     observe() {}
     unobserve() {}
@@ -934,6 +946,42 @@ describe('옵션 사진', () => {
 
     expect(screen.queryByText('사진 여러 장 올리기')).toBeNull();
     expect(screen.queryByText('사진')).toBeNull();
+  it('240줄에 사진을 올리는 동안 사진이 들어간 줄만 다시 그린다', async () => {
+    const finish = new Map<string, () => void>();
+    mockUpload.mockImplementation(
+      (file: File) =>
+        new Promise((resolve) => {
+          finish.set(file.name, () => resolve({ id: `f-${file.name}` }));
+        })
+    );
+    mount(optionsOf(count(240)));
+    fireEvent.click(screen.getByText('사진 여러 장 올리기'));
+    fireEvent.change(screen.getByLabelText('옵션 사진 파일'), {
+      target: {
+        files: ['값3.jpg', '값7.jpg'].map(
+          (name) => new File(['x'], name, { type: 'image/jpeg' })
+        ),
+      },
+    });
+    mockRendered.mockClear();
+    fireEvent.click(screen.getByText('사진 2장 넣기'));
+    await waitFor(() => expect(finish.size).toBe(2));
+    const drawn = () =>
+      mockRendered.mock.calls
+        .map(([label]) => label)
+        .filter((label) => label !== '전체 선택');
+
+    expect(drawn()).toEqual([]);
+
+    await act(async () => finish.get('값7.jpg')?.());
+
+    expect(drawn()).toEqual(['값7 선택']);
+
+    await act(async () => finish.get('값3.jpg')?.());
+
+    expect(drawn()).toEqual(['값7 선택', '값3 선택']);
+  });
+
 
     unmount();
     mount(withPhoto(optionsOf(['가', '나']), 0, 'f1'), { readOnly: true });

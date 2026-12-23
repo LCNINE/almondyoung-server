@@ -2,6 +2,7 @@
 
 import {
   useCallback,
+  useEffect,
   useImperativeHandle,
   useRef,
   useState,
@@ -26,6 +27,8 @@ import {
 } from '../lib/option-photo-file';
 import {
   changePhotosWithUndo,
+  countChanged,
+  describeProgress,
   usePhotoBatch,
   type ChangeOptions,
 } from '../lib/use-photo-batch';
@@ -72,19 +75,36 @@ export function OptionPhotos({
   const [open, setOpen] = useState(false);
   const [groupId, setGroupId] = useState<string | null>(null);
   const [crop, setCrop] = useState<Crop | null>(null);
+  const [isReading, setIsReading] = useState(false);
+  const mounted = useRef(false);
+  const lastReading = useRef(0);
   const closeCrop = useCallback(() => setCrop(null), []);
-  const { batch, choose, move, fill, refuse, discard, upload } = usePhotoBatch({
-    groups,
-    productName,
-    onChange,
-    onUploaded: (fileId, file) => originals.current.set(fileId, file),
-  });
+  const { batch, choose, changeGroup, move, fill, refuse, discard, upload } =
+    usePhotoBatch({
+      groups,
+      productName,
+      onChange,
+      onUploaded: (fileId, file) => originals.current.set(fileId, file),
+    });
+  const usableGroups = listPhotoGroups(groups);
   const group = pickPhotoGroup(
     groups,
     batch?.groupId ?? groupId ?? chosenGroupId
   );
+  const isGroupGone =
+    batch !== null &&
+    !usableGroups.some(({ clientId }) => clientId === batch.groupId);
+  const isDialogOpen = open && group !== undefined;
   const failed = batch?.items.filter((item) => item.failed).length ?? 0;
   const progress = batch?.progress ?? null;
+
+  useEffect(() => {
+    mounted.current = true;
+
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   function readWork(): WorkState {
     if (progress) {
@@ -95,14 +115,24 @@ export function OptionPhotos({
       return 'failed';
     }
 
-    return batch || crop ? 'unsaved' : 'settled';
+    const hasPhotos = batch !== null && batch.items.length > 0;
+
+    return hasPhotos || crop || isReading ? 'unsaved' : 'settled';
   }
 
   useReportWork(onWorkChange, readWork());
 
   function describeLeft(): string {
     if (progress) {
-      return `옵션 사진 ${progress.total}장 중 ${progress.done}장을 올렸어요.`;
+      return `옵션 ${describeProgress(progress)}`;
+    }
+
+    if (batch?.items.length === 0) {
+      return `넣지 못한 옵션 사진이 ${batch.refused.length}장 있어요.`;
+    }
+
+    if (isGroupGone) {
+      return '사진을 넣을 옵션이 없어졌어요.';
     }
 
     return failed > 0
@@ -113,6 +143,14 @@ export function OptionPhotos({
   async function uploadAll() {
     if (await upload()) {
       setOpen(false);
+    }
+  }
+
+  function retry() {
+    if (batch && countChanged(batch.items, groups) > 0) {
+      setOpen(true);
+    } else {
+      void uploadAll();
     }
   }
 
@@ -172,8 +210,16 @@ export function OptionPhotos({
       return;
     }
 
+    const reading = (lastReading.current += 1);
+    setIsReading(true);
     const reason =
       refuseFile(file) ?? ((await readCenterSquare(file)) ? null : UNREADABLE);
+
+    if (!mounted.current || reading !== lastReading.current) {
+      return;
+    }
+
+    setIsReading(false);
 
     if (reason) {
       toast.error(reason);
@@ -183,7 +229,7 @@ export function OptionPhotos({
   }
 
   function finishCrop(photoId: string) {
-    if (!crop) {
+    if (!crop || !mounted.current) {
       return;
     }
 
@@ -205,7 +251,7 @@ export function OptionPhotos({
 
   return (
     <>
-      {!open && batch && (
+      {!isDialogOpen && batch && (
         <div
           id={OPTION_PHOTOS_ID}
           tabIndex={-1}
@@ -214,14 +260,16 @@ export function OptionPhotos({
         >
           {progress && <Spinner size="sm" />}
           <p className="font-semibold">{describeLeft()}</p>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={() => setOpen(true)}
-          >
-            보기
-          </Button>
+          {group && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setOpen(true)}
+            >
+              보기
+            </Button>
+          )}
           {!progress && (
             <>
               {failed > 0 && (
@@ -229,13 +277,13 @@ export function OptionPhotos({
                   type="button"
                   size="sm"
                   variant="outline"
-                  onClick={() => void uploadAll()}
+                  onClick={retry}
                 >
                   다시 넣기
                 </Button>
               )}
               <Button type="button" size="sm" variant="ghost" onClick={discard}>
-                그만두기
+                {batch.items.length === 0 ? '닫기' : '그만두기'}
               </Button>
             </>
           )}
@@ -254,11 +302,13 @@ export function OptionPhotos({
       {group && (
         <OptionPhotosDialog
           open={open}
-          groups={listPhotoGroups(groups)}
+          groups={usableGroups}
           group={group}
           batch={batch}
+          isGroupGone={isGroupGone}
           onGroupChange={setGroupId}
           onChoose={(files) => choose(files, group.clientId)}
+          onNewGroup={changeGroup}
           onMove={move}
           onFill={fill}
           onBroken={refuse}

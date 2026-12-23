@@ -70,13 +70,9 @@ function toNumber(digits: string): string {
   return digits.replace(/^0+(?=\d)/, '');
 }
 
-type Matcher = {
-  id: string;
-  exact: RegExp;
-  parts: RegExp[];
-  text: string;
-  number: string | null;
-};
+type Matcher = { id: string; patterns: RegExp[]; number: string | null };
+
+type Span = { matcher: Matcher; start: number; end: number };
 
 function toMatcher({ id, name }: NamedValue): Matcher[] {
   const words = toWords(name);
@@ -86,20 +82,16 @@ function toMatcher({ id, name }: NamedValue): Matcher[] {
     return [];
   }
 
-  const text = words.replace(/^\d+ /, '');
-  const patterns = [full, toPattern(text)].filter(
-    (pattern) => pattern !== null
-  );
+  const text = toPattern(words.replace(/^\d+ /, ''));
+  const sources = /^[\d. ]+$/.test(words) ? [`^${full}$`] : [full, text];
   const leading = /^(\d+)(?!\d|\.\d)/.exec(words);
 
   return [
     {
       id,
-      exact: new RegExp(`^${full}$`),
-      parts: /^[\d. ]+$/.test(words)
-        ? []
-        : patterns.map((pattern) => new RegExp(pattern)),
-      text: text.replace(/ /g, ''),
+      patterns: sources.flatMap((source) =>
+        source ? [new RegExp(source, 'g')] : []
+      ),
       number: leading ? toNumber(leading[1]) : null,
     },
   ];
@@ -111,17 +103,32 @@ function readNumber(words: string): string | null {
   return found ? toNumber(found[1]) : null;
 }
 
-function findNamed(matchers: Matcher[], words: string): Matcher[] {
-  const named = matchers.filter(({ parts }) =>
-    parts.some((part) => part.test(words))
+function findSpans(matchers: Matcher[], words: string): Span[] {
+  return matchers.flatMap((matcher) =>
+    matcher.patterns.flatMap((pattern) =>
+      [...words.matchAll(pattern)].map(({ index, 0: found }) => ({
+        matcher,
+        start: index,
+        end: index + found.length,
+      }))
+    )
+  );
+}
+
+function isInside(inner: Span, outer: Span): boolean {
+  return (
+    outer.start <= inner.start &&
+    inner.end <= outer.end &&
+    outer.end - outer.start > inner.end - inner.start
+  );
+}
+
+function findNamed(spans: Span[]): Matcher[] {
+  const outermost = spans.filter(
+    (span) => !spans.some((other) => isInside(span, other))
   );
 
-  return named.filter(
-    ({ text }) =>
-      !named.some(
-        (other) => other.text.length > text.length && other.text.includes(text)
-      )
-  );
+  return [...new Set(outermost.map(({ matcher }) => matcher))];
 }
 
 function onlyId(matchers: Matcher[]): string | null {
@@ -138,19 +145,18 @@ export function createPhotoMatcher(
 
   return (fileName) => {
     const words = toWords(fileName.replace(/\.[a-z][a-z0-9]*$/i, ''));
-    const rest = productPattern
-      ? toWords(words.replace(productPattern, ' '))
-      : words;
-    const exact = matchers.filter((matcher) =>
-      [words, rest].some((text) => matcher.exact.test(text))
+    const spans = findSpans(matchers, words);
+    const isWholeName = spans.some(
+      ({ start, end }) => start === 0 && end === words.length
     );
-
-    if (exact.length > 0 && !/^\d+$/.test(rest)) {
-      return onlyId(exact);
-    }
-
+    const rest =
+      productPattern && !isWholeName
+        ? toWords(words.replace(productPattern, ' '))
+        : words;
     const number = readNumber(rest);
-    const named = findNamed(matchers, rest);
+    const named = /^\d+$/.test(rest)
+      ? []
+      : findNamed(rest === words ? spans : findSpans(matchers, rest));
     const numbered =
       number === null
         ? []

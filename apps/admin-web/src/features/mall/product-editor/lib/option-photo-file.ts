@@ -7,10 +7,11 @@ import {
   loadImage,
   type CropArea,
 } from '@/lib/utils/image-crop';
+import { OPTION_PHOTO_CROP } from '../../products-detail/components/options/option-photo-crop';
 
 export const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
-export const PHOTO_SIDE = 1000;
 export const UNREADABLE = '열 수 없는 사진이에요.';
+export const REJECTED = '서버가 받지 않는 사진이에요.';
 
 const MAX_MEGABYTES = 50;
 
@@ -68,7 +69,7 @@ export async function uploadOptionPhoto(file: File): Promise<string | null> {
     return null;
   }
 
-  const cropped = await cropImageToArea(file, area, { maxSide: PHOTO_SIDE });
+  const cropped = await cropImageToArea(file, area, OPTION_PHOTO_CROP);
   const { id } = await uploadFileToFileService(cropped, {
     contextId: PRODUCT_IMAGE_CONTEXT_ID,
     isPublic: true,

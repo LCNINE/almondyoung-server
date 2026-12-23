@@ -28,19 +28,19 @@ import type {
   ProductOptionValueFormRow,
 } from '../../products-detail/components/options/product-options-model';
 import { PHOTO_TYPES } from '../lib/option-photo-file';
-import type { PhotoBatch } from '../lib/use-photo-batch';
+import { describeProgress, type PhotoBatch } from '../lib/use-photo-batch';
 import { sortedValues } from '../model/option-edits';
 import { PhotoArranger } from './photo-arranger';
-
-const NAMES_SHOWN = 3;
 
 type Props = {
   open: boolean;
   groups: ProductOptionGroupFormRow[];
   group: ProductOptionGroupFormRow;
   batch: PhotoBatch | null;
+  isGroupGone: boolean;
   onGroupChange: (groupId: string) => void;
   onChoose: (files: File[]) => void;
+  onNewGroup: (groupId: string) => void;
   onMove: (photoId: string, valueId: string | null) => void;
   onFill: (emptyValueIds: string[]) => void;
   onBroken: (photoId: string) => void;
@@ -49,6 +49,43 @@ type Props = {
   onClose: () => void;
 };
 
+function KindSelect({
+  groups,
+  value,
+  emptyLabel,
+  onChange,
+}: {
+  groups: ProductOptionGroupFormRow[];
+  value: string;
+  emptyLabel?: string;
+  onChange: (groupId: string) => void;
+}) {
+  const id = useId();
+
+  return (
+    <div className="flex flex-col gap-2">
+      <Label htmlFor={id}>어느 옵션에 넣을까요?</Label>
+      <select
+        id={id}
+        value={value}
+        className="h-10 w-full cursor-pointer rounded-md border border-input bg-white px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        onChange={(event) => onChange(event.target.value)}
+      >
+        {emptyLabel && (
+          <option value="" disabled>
+            {emptyLabel}
+          </option>
+        )}
+        {groups.map((item) => (
+          <option key={item.clientId} value={item.clientId}>
+            {item.displayName.trim() || '이름 없음'}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
 function ChooseStep({
   groups,
   group,
@@ -56,7 +93,6 @@ function ChooseStep({
   onChoose,
   onClose,
 }: Pick<Props, 'groups' | 'group' | 'onGroupChange' | 'onChoose' | 'onClose'>) {
-  const kindId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const [isOver, setIsOver] = useState(false);
   const [first] = sortedValues(group);
@@ -79,21 +115,11 @@ function ChooseStep({
       </DialogHeader>
 
       {groups.length > 1 && (
-        <div className="flex flex-col gap-2">
-          <Label htmlFor={kindId}>어느 옵션에 넣을까요?</Label>
-          <select
-            id={kindId}
-            value={group.clientId}
-            className="h-10 w-full cursor-pointer rounded-md border border-input bg-white px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
-            onChange={(event) => onGroupChange(event.target.value)}
-          >
-            {groups.map((item) => (
-              <option key={item.clientId} value={item.clientId}>
-                {item.displayName.trim() || '이름 없음'}
-              </option>
-            ))}
-          </select>
-        </div>
+        <KindSelect
+          groups={groups}
+          value={group.clientId}
+          onChange={onGroupChange}
+        />
       )}
 
       <div
@@ -143,12 +169,47 @@ function ChooseStep({
 }
 
 function listNames(values: ProductOptionValueFormRow[]): string {
-  const names = values
-    .slice(0, NAMES_SHOWN)
-    .map((value) => value.displayName.trim());
-  const more = values.length - names.length;
+  return values
+    .map((value) => value.displayName.trim() || '이름 없는 값')
+    .join(', ');
+}
 
-  return `${names.join(', ')}${more > 0 ? ` 외 ${more}개` : ''}`;
+function NewGroupStep({
+  groups,
+  onNewGroup,
+  onDiscard,
+}: Pick<Props, 'groups' | 'onNewGroup' | 'onDiscard'>) {
+  const [chosenId, setChosenId] = useState('');
+  const isChosen = groups.some(({ clientId }) => clientId === chosenId);
+
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>사진을 넣을 옵션이 없어졌어요</DialogTitle>
+        <DialogDescription>
+          다른 옵션을 고르면 파일 이름으로 자리를 다시 찾아요.
+        </DialogDescription>
+      </DialogHeader>
+      <KindSelect
+        groups={groups}
+        value={isChosen ? chosenId : ''}
+        emptyLabel="골라 주세요"
+        onChange={setChosenId}
+      />
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onDiscard}>
+          그만두기
+        </Button>
+        <Button
+          type="button"
+          disabled={!isChosen}
+          onClick={() => onNewGroup(chosenId)}
+        >
+          이 옵션에 넣기
+        </Button>
+      </DialogFooter>
+    </>
+  );
 }
 
 export function OptionPhotosDialog({
@@ -156,8 +217,10 @@ export function OptionPhotosDialog({
   groups,
   group,
   batch: latestBatch,
+  isGroupGone,
   onGroupChange,
   onChoose,
+  onNewGroup,
   onMove,
   onFill,
   onBroken,
@@ -196,7 +259,11 @@ export function OptionPhotosDialog({
 
   function readTitle(): string {
     if (progress) {
-      return `사진 ${progress.total}장 중 ${progress.done}장을 올렸어요`;
+      return describeProgress(progress);
+    }
+
+    if (batch?.items.length === 0) {
+      return `넣지 못한 사진이 ${batch.refused.length}장 있어요`;
     }
 
     if (failed > 0) {
@@ -211,6 +278,10 @@ export function OptionPhotosDialog({
       return '창을 닫아도 계속 올려요. 이 상품 화면은 열어 두세요.';
     }
 
+    if (batch?.items.length === 0) {
+      return '이유를 확인하고 다른 사진으로 다시 골라 주세요.';
+    }
+
     if (failed > 0) {
       return '올라간 사진은 넣었어요. 남은 사진만 다시 넣을 수 있어요.';
     }
@@ -221,7 +292,10 @@ export function OptionPhotosDialog({
   return (
     <Dialog open={open} onOpenChange={(next) => !next && requestClose()}>
       <DialogContent
-        className={cn(batch && 'sm:max-w-[680px]')}
+        className={cn(
+          'top-[5svh] flex max-h-[90svh] translate-y-0 flex-col overflow-y-auto',
+          batch && !isGroupGone && 'sm:max-w-[680px]'
+        )}
         onEscapeKeyDown={(event) => {
           if (isDragging.current) {
             event.preventDefault();
@@ -231,18 +305,18 @@ export function OptionPhotosDialog({
           }
         }}
       >
-        {batch ? (
+        {batch && isGroupGone && !progress && batch.items.length > 0 ? (
+          <NewGroupStep
+            groups={groups}
+            onNewGroup={onNewGroup}
+            onDiscard={onDiscard}
+          />
+        ) : batch ? (
           <>
             <DialogHeader>
               <DialogTitle aria-live="polite">{readTitle()}</DialogTitle>
               <DialogDescription>{readGuide()}</DialogDescription>
             </DialogHeader>
-            {!progress && replaced.length > 0 && (
-              <p className="text-sm">
-                이미 사진이 있던 옵션 {replaced.length}개는 새 사진으로
-                바뀌어요. {listNames(replaced)}
-              </p>
-            )}
             <PhotoArranger
               batch={batch}
               values={values}
@@ -260,23 +334,33 @@ export function OptionPhotosDialog({
                 아직 안 넣은 사진 {loose}장은 빼고 넣어요.
               </p>
             )}
+            {!progress && replaced.length > 0 && (
+              <p className="max-h-16 shrink-0 overflow-y-auto text-sm break-words">
+                이미 사진이 있던 옵션 {replaced.length}개는 새 사진으로
+                바뀌어요. {listNames(replaced)}
+              </p>
+            )}
             <DialogFooter>
               <Button type="button" variant="outline" onClick={requestClose}>
-                {progress || failed > 0 ? '닫기' : '취소'}
+                {progress || failed > 0 || batch.items.length === 0
+                  ? '닫기'
+                  : '취소'}
               </Button>
-              <Button
-                type="button"
-                disabled={progress !== null || placed.length === 0}
-                onClick={() => {
-                  setPickedId(null);
-                  onUpload();
-                }}
-              >
-                {progress && <Spinner size="sm" />}
-                {progress
-                  ? '올리는 중'
-                  : `사진 ${placed.length}장 ${failed > 0 ? '다시 ' : ''}넣기`}
-              </Button>
+              {batch.items.length > 0 && (
+                <Button
+                  type="button"
+                  disabled={progress !== null || placed.length === 0}
+                  onClick={() => {
+                    setPickedId(null);
+                    onUpload();
+                  }}
+                >
+                  {progress && <Spinner size="sm" />}
+                  {progress
+                    ? '올리는 중'
+                    : `사진 ${placed.length}장 ${failed > 0 ? '다시 ' : ''}넣기`}
+                </Button>
+              )}
             </DialogFooter>
           </>
         ) : (

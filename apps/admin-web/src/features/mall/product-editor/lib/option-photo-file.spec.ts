@@ -90,7 +90,7 @@ it('최대 1000px 로 잘라 상품 사진으로 올린다', async () => {
   expect(cropImageToArea).toHaveBeenCalledWith(
     file,
     { x: 500, y: 0, width: 2000, height: 2000 },
-    { maxSide: 1000 }
+    { maxSide: 1000, background: '#ffffff', isStrict: true }
   );
   expect(uploadFileToFileService).toHaveBeenCalledWith(cropped, {
     contextId: 'product-image',

@@ -12,6 +12,7 @@ import {
   type CollisionDetection,
   type DropAnimation,
   type KeyboardCoordinateGetter,
+  type KeyboardSensorOptions,
   type MeasuringConfiguration,
   type ScreenReaderInstructions,
   type UniqueIdentifier,
@@ -204,13 +205,20 @@ const stepThroughItems: KeyboardCoordinateGetter = (event, { context }) => {
   return box && { x: box.left, y: box.top };
 };
 
-export function useDragSensors() {
+type KeyboardOptions = Pick<
+  KeyboardSensorOptions,
+  'coordinateGetter' | 'keyboardCodes'
+>;
+
+const STEP_KEYS: KeyboardOptions = { coordinateGetter: stepThroughItems };
+
+export function useDragSensors(keyboard = STEP_KEYS) {
   return useSensors(
     useSensor(PointerSensor, {
       activationConstraint: { distance: DRAG_DISTANCE },
     }),
     useSensor(KeyboardSensor, {
-      coordinateGetter: stepThroughItems,
+      ...keyboard,
       scrollBehavior: scrollBehavior(),
     })
   );

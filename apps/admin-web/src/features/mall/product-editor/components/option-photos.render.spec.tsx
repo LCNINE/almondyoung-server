@@ -14,6 +14,7 @@ import { createRef, useCallback, useState, type RefObject } from 'react';
 import { toast } from 'sonner';
 import {
   uploadFileToFileService,
+  UploadRejectedError,
   type FileUploadResponse,
 } from '@/lib/api/domains/files/upload.client';
 import { undoToast } from '../lib/undo-toast.fixture';
@@ -21,19 +22,23 @@ import {
   NO_OPTIONS,
   addGroup,
   addValues,
+  removeGroup,
   removeValue,
+  renameValue,
   type Options,
 } from '../model/option-edits';
 import { setPhoto } from '../model/option-photos';
 import { OptionPhotos, type OptionPhotosHandle } from './option-photos';
 
 const mockUnreadable = new Set<string>();
+let mockFinishCrop: (id: string) => void;
 
 jest.mock('sonner', () => ({
   toast: Object.assign(jest.fn(), { error: jest.fn() }),
 }));
 jest.mock('@/lib/api/domains/files/upload.client', () => ({
   PRODUCT_IMAGE_CONTEXT_ID: 'product-image',
+  UploadRejectedError: class extends Error {},
   uploadFileToFileService: jest.fn(),
 }));
 jest.mock('@/lib/utils/file-url', () => ({
@@ -54,15 +59,18 @@ jest.mock('@/components/common/image-gallery-field/crop-dialog', () => ({
     file?: File | null;
     fileId?: string | null;
     aspect: number;
-    maxSide: number;
+    cropOptions: { maxSide?: number };
     onClose: () => void;
     onCropped: (id: string) => void;
     onPickOther?: () => void;
-  }) =>
-    props.file || props.fileId ? (
+  }) => {
+    mockFinishCrop = props.onCropped;
+
+    return props.file || props.fileId ? (
       <div data-testid="crop">
         <p>
-          {props.file?.name ?? props.fileId} {props.aspect} {props.maxSide}
+          {props.file?.name ?? props.fileId} {props.aspect}{' '}
+          {props.cropOptions.maxSide}
         </p>
         <button
           onClick={() => {
@@ -74,7 +82,8 @@ jest.mock('@/components/common/image-gallery-field/crop-dialog', () => ({
         </button>
         <button onClick={props.onPickOther}>다른 사진</button>
       </div>
-    ) : null,
+    ) : null;
+  },
 }));
 
 const TILE = 100;
@@ -86,8 +95,12 @@ const revoked = jest.fn();
 let current: Options;
 let changeOptions: (change: (options: Options) => Options) => void;
 let photos: RefObject<OptionPhotosHandle | null>;
-let pending: Map<string, { resolve: (id: string) => void; reject: () => void }>;
+let pending: Map<
+  string,
+  { resolve: (id: string) => void; reject: (error?: Error) => void }
+>;
 let gridScroll = 0;
+let columns = 10;
 
 class FakePointerEvent extends MouseEvent {
   readonly isPrimary: boolean;
@@ -132,6 +145,17 @@ beforeAll(() => {
       return rect(0, 0, 1000, 150);
     }
 
+    if (this instanceof HTMLElement && this.style.position === 'fixed') {
+      const [left, top, width, height] = [
+        this.style.left,
+        this.style.top,
+        this.style.width,
+        this.style.height,
+      ].map(parseFloat);
+
+      return rect(left, top, width, height);
+    }
+
     const tile = this.closest('li');
     const list = tile?.parentElement;
 
@@ -142,7 +166,12 @@ beforeAll(() => {
     const index = [...list.children].indexOf(tile);
 
     return list.matches('[data-photo-grid]')
-      ? rect(index * TILE, GRID_TOP - gridScroll, TILE - 10, TILE)
+      ? rect(
+          (index % columns) * TILE,
+          GRID_TOP - gridScroll + Math.floor(index / columns) * TILE,
+          TILE - 10,
+          TILE
+        )
       : rect(index * TILE, 30, TILE - 10, TILE);
   };
   let count = 0;
@@ -154,6 +183,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockUnreadable.clear();
   gridScroll = 0;
+  columns = 10;
   pending = new Map();
   upload.mockImplementation(
     (file) =>
@@ -168,7 +198,8 @@ beforeEach(() => {
               status: 'active',
               isPublic: true,
             }),
-          reject: () => reject(new Error('presign failed (status: 500)')),
+          reject: (error = new Error('presign failed (status: 500)')) =>
+            reject(error),
         });
       })
   );
@@ -279,7 +310,7 @@ async function put(label: RegExp = /^사진 \d+장 (다시 )?넣기$/) {
   });
 }
 
-async function settle(name: string, id: string | null) {
+async function settle(name: string, id: string | null, error?: Error) {
   await waitFor(() => expect(pending.has(name)).toBe(true));
   await act(async () => {
     const request = pending.get(name);
@@ -288,7 +319,7 @@ async function settle(name: string, id: string | null) {
     if (id) {
       request?.resolve(id);
     } else {
-      request?.reject();
+      request?.reject(error);
     }
   });
 }
@@ -320,6 +351,20 @@ async function drag(
 async function drop() {
   fireEvent.pointerUp(document);
   await wait();
+}
+
+async function press(code: string) {
+  fireEvent.keyDown(document.activeElement ?? document, {
+    key: code === 'Space' ? ' ' : code,
+    code,
+  });
+  await wait();
+}
+
+function removeKind(index: number) {
+  changeOptions((options) =>
+    removeGroup(options, options.groups[index].clientId)
+  );
 }
 
 describe('사진 고르기', () => {
@@ -426,7 +471,7 @@ describe('사진 옮기기', () => {
 
     expect(tile('가, 가.jpg').getAttribute('aria-pressed')).toBe('false');
 
-    await user.keyboard(' ');
+    await user.keyboard('{Enter}');
     tile('나, 사진 없음').focus();
     await user.keyboard('{Enter}');
 
@@ -447,16 +492,100 @@ describe('사진 옮기기', () => {
     mount(optionsOf(['가', '나', '다']));
     choose('가.jpg', '나.jpg');
     await drag('가, 가.jpg', [50, 250], [150, 250]);
-    const target = document.querySelector<HTMLElement>(
-      `[data-photo-spot="${idOf('나')}"]`
+    const displaced = document.querySelector<HTMLElement>(
+      '[data-photo-displaced]'
     );
 
-    expect(target?.style.transform).toBe('translate(-100px, 0px)');
+    expect(displaced?.style.left).toBe('100px');
+    expect(displaced?.style.getPropertyValue('--shift-x')).toBe('-100px');
+    expect(displaced?.style.getPropertyValue('--shift-y')).toBe('0px');
 
     await drop();
 
-    expect(target?.style.transform).toBe('');
+    expect(document.querySelector('[data-photo-displaced]')).toBeNull();
     expect(slots()).toEqual(['가, 나.jpg', '나, 가.jpg', '다, 사진 없음']);
+  });
+
+  it('안 넣은 사진을 끌어 오면 있던 사진은 스크롤 칸 밖에 그려져 잘리지 않는다', async () => {
+    mount(optionsOf(['가', '나']));
+    choose('가.jpg', 'IMG_1.jpg');
+    await drag('IMG_1.jpg, IMG_1.jpg', [50, 80], [50, 250]);
+    const displaced = document.querySelector<HTMLElement>(
+      '[data-photo-displaced]'
+    );
+
+    expect(displaced?.closest('ul, [role="dialog"]')).toBeNull();
+    expect(displaced?.style.top).toBe('200px');
+    expect(displaced?.style.getPropertyValue('--shift-y')).toBe('-170px');
+
+    await drop();
+
+    expect(slots()).toEqual(['가, IMG_1.jpg', '나, 사진 없음']);
+  });
+
+  it('스페이스로 잡아 방향키로 옮기고 다시 스페이스로 놓는다', async () => {
+    columns = 2;
+    mount(optionsOf(['가', '나', '다', '라']));
+    choose('가.jpg', '나.jpg');
+    tile('가, 가.jpg').focus();
+    await press('Space');
+    await press('ArrowRight');
+    await press('Space');
+
+    expect(slots().slice(0, 2)).toEqual(['가, 나.jpg', '나, 가.jpg']);
+    expect(document.activeElement).toBe(tile('나, 가.jpg'));
+
+    await press('Space');
+    await press('ArrowDown');
+    await press('ArrowLeft');
+    await press('Space');
+
+    expect(slots()).toEqual([
+      '가, 나.jpg',
+      '나, 사진 없음',
+      '다, 가.jpg',
+      '라, 사진 없음',
+    ]);
+
+    await press('Space');
+    await press('ArrowUp');
+    await press('ArrowUp');
+    await press('Space');
+
+    expect(slots()[2]).toBe('다, 사진 없음');
+    expect(document.activeElement).toBe(tile('가.jpg, 가.jpg'));
+
+    await press('Space');
+    await press('ArrowDown');
+    await press('ArrowRight');
+    await press('Enter');
+
+    expect(slots()[1]).toBe('나, 가.jpg');
+    expect(screen.getByText(/스페이스 키를 누르면 잡아요/)).toBeTruthy();
+  });
+
+  it('안 넣은 사진을 잡았다 그대로 놓으면 옮기지 않는다', async () => {
+    mount(optionsOf(['가', '나']));
+    choose('IMG_1.jpg');
+    tile('IMG_1.jpg, IMG_1.jpg').focus();
+    await press('Space');
+    await press('Space');
+
+    expect(slots()).toEqual(['가, 사진 없음', '나, 사진 없음']);
+  });
+
+  it('키보드로 끄는 중에 Esc 를 누르면 원래대로이고 창은 닫히지 않는다', async () => {
+    mount(optionsOf(['가', '나']));
+    choose('가.jpg');
+    tile('가, 가.jpg').focus();
+    await press('Space');
+    await press('ArrowRight');
+    await press('Escape');
+
+    expect(slots()).toEqual(['가, 가.jpg', '나, 사진 없음']);
+    expect(document.activeElement).toBe(tile('가, 가.jpg'));
+    expect(screen.queryByText('고른 사진을 넣지 않고 닫을까요?')).toBeNull();
+    expect(screen.getByRole('dialog')).toBeTruthy();
   });
 
   it('안 넣은 사진 자리에 놓으면 빠진다', async () => {
@@ -533,6 +662,11 @@ describe('사진 넣기', () => {
     expect(
       screen.getByText(/이미 사진이 있던 옵션 1개는 새 사진으로/).textContent
     ).toContain('가');
+    expect(
+      tile('가, 가.jpg, 지금 사진이 바뀌어요').querySelector(
+        'img[src="/files/old"]'
+      )
+    ).toBeTruthy();
 
     await put();
     await settle('가.jpg', 'f-가');
@@ -546,6 +680,159 @@ describe('사진 넣기', () => {
     expect(jest.mocked(toast).mock.lastCall?.[0]).toBe(
       '옵션 1개는 그 사이 사진이 바뀌거나 지워져서 그대로 두었어요.'
     );
+  });
+
+  it('바뀔 옵션이 많아도 이름을 모두 보여 준다', () => {
+    const names = ['가', '나', '다', '라', '마'];
+    mount(
+      names.reduce(
+        (options, name) => withPhoto(options, name, `old-${name}`),
+        optionsOf(names)
+      )
+    );
+    choose(...names.map((name) => `${name}.jpg`));
+
+    expect(
+      screen.getByText(/이미 사진이 있던 옵션 5개는/).textContent
+    ).toContain('가, 나, 다, 라, 마');
+  });
+
+  it('창을 닫은 사이 바꾼 사진은 다시 넣기로 말없이 바꾸지 않는다', async () => {
+    mount(optionsOf(['가', '나']));
+    choose('가.jpg');
+    await put();
+    fireEvent.click(screen.getByText('닫기'));
+    await settle('가.jpg', null);
+    changeOptions((options) =>
+      setPhoto(options, { valueId: idOf('가'), before: null, after: 'mine' })
+    );
+    upload.mockClear();
+    await act(async () => {
+      fireEvent.click(screen.getByText('다시 넣기'));
+    });
+
+    expect(upload).not.toHaveBeenCalled();
+    expect(saved().가).toBe('mine');
+    expect(
+      screen.getByText(/이미 사진이 있던 옵션 1개는 새 사진으로/)
+    ).toBeTruthy();
+
+    await put(/^사진 1장 다시 넣기$/);
+    await settle('가.jpg', 'f-가');
+
+    expect(saved().가).toBe('f-가');
+
+    undoToast();
+
+    expect(saved().가).toBe('mine');
+  });
+
+  it('올리는 사이 옵션 이름을 바꿔도 그 옵션에 넣는다', async () => {
+    mount(optionsOf(['가', '나']));
+    choose('가.jpg');
+    await put();
+    fireEvent.click(screen.getByText('닫기'));
+    changeOptions((options) =>
+      renameValue(options, options.groups[0].clientId, idOf('가'), '빨강')
+    );
+    await settle('가.jpg', 'f-가');
+
+    expect(saved()).toEqual({ 빨강: 'f-가', 나: null });
+  });
+
+  it('마지막 옵션 종류를 지워도 남은 사진을 그만둘 수 있다', async () => {
+    mount(optionsOf(['가']));
+    choose('가.jpg');
+    await put();
+    fireEvent.click(screen.getByText('닫기'));
+    await settle('가.jpg', null);
+    removeKind(0);
+
+    expect(screen.queryByText('보기')).toBeNull();
+    expect(screen.queryByText('다시 넣기')).toBeNull();
+    expect(screen.getByText(/사진을 넣을 옵션이 없어졌어요/)).toBeTruthy();
+
+    fireEvent.click(screen.getByText('그만두기'));
+
+    expect(work).toHaveBeenLastCalledWith('settled');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('사진을 넣던 종류를 지우면 다른 종류를 고른 뒤에 넣는다', async () => {
+    mount(optionsOf(['가', '나'], ['가', 'S']));
+    act(() => photos.current?.open());
+    fireEvent.change(screen.getByLabelText('옵션 사진 파일'), {
+      target: { files: [imageOf('가.jpg')] },
+    });
+    await put();
+    fireEvent.click(screen.getByText('닫기'));
+    await settle('가.jpg', null);
+    removeKind(0);
+
+    expect(screen.queryByText('다시 넣기')).toBeNull();
+
+    fireEvent.click(screen.getByText('보기'));
+
+    expect(screen.getByText('사진을 넣을 옵션이 없어졌어요')).toBeTruthy();
+    expect(screen.queryByRole('list', { name: '옵션' })).toBeNull();
+    expect(screen.getByText('이 옵션에 넣기')).toHaveProperty('disabled', true);
+
+    fireEvent.change(screen.getByLabelText('어느 옵션에 넣을까요?'), {
+      target: { value: current.groups[0].clientId },
+    });
+    fireEvent.click(screen.getByText('이 옵션에 넣기'));
+
+    expect(slots()).toEqual(['가, 가.jpg', 'S, 사진 없음']);
+
+    await put();
+    await settle('가.jpg', 'f-가');
+
+    expect(saved()).toEqual({ 가: 'f-가', S: null });
+  });
+
+  it('올리는 중에는 올린 장수와 못 올린 장수를 따로 말한다', async () => {
+    mount(optionsOf(['가', '나', '다']));
+    choose('가.jpg', '나.jpg', '다.jpg');
+    await put();
+    await settle('가.jpg', null);
+
+    expect(
+      screen.getByText('사진 3장 중 0장을 올렸어요. 1장은 못 올렸어요.')
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByText('닫기'));
+    await settle('나.jpg', 'f-나');
+
+    expect(
+      screen.getByText('옵션 사진 3장 중 1장을 올렸어요. 1장은 못 올렸어요.')
+    ).toBeTruthy();
+  });
+
+  it('서버가 거절한 사진은 다시 넣게 하지 않고 이름과 이유를 남긴다', async () => {
+    mount(optionsOf(['가', '나']));
+    choose('가.jpg', '나.jpg');
+    await put();
+    await settle('가.jpg', null, new UploadRejectedError('너무 커요'));
+    await settle('나.jpg', null);
+
+    expect(
+      screen.getByText('서버가 받지 않는 사진이에요.').parentElement
+        ?.textContent
+    ).toContain('가.jpg');
+    expect(screen.getByText('사진 1장 다시 넣기')).toBeTruthy();
+    expect(work).toHaveBeenLastCalledWith('failed');
+
+    await put(/^사진 1장 다시 넣기$/);
+    await settle('나.jpg', 'f-나');
+
+    expect(work).toHaveBeenLastCalledWith('settled');
+    expect(screen.getByText('넣지 못한 사진이 1장 있어요')).toBeTruthy();
+    expect(screen.queryByText(/넣기$/)).toBeNull();
+
+    fireEvent.click(screen.getByText('닫기'));
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('한 장이 실패해도 나머지는 남고, 다시 넣으면 실패한 장만 올린다', async () => {
@@ -654,8 +941,11 @@ describe('사진 넣기', () => {
 
     expect(saved()).toEqual({ 가: 'f-가', 나: null });
     expect(jest.mocked(toast).mock.lastCall?.[0]).toBe(
-      '옵션 1개에 사진을 넣었어요. 1장은 열 수 없어서 넣지 않았어요.'
+      '옵션 1개에 사진을 넣었어요. 1장은 넣지 못했어요.'
     );
+    expect(
+      screen.getByText('열 수 없는 사진이에요.').parentElement?.textContent
+    ).toContain('나.jpg');
   });
 });
 
@@ -694,6 +984,44 @@ describe('한 장씩', () => {
     await pickOne('b.jpg');
 
     expect(screen.getByText('b.jpg 1 1000')).toBeTruthy();
+  });
+
+  it('파일을 고른 순간부터 끝나지 않은 일로 보고, 떠난 뒤에 온 결과는 넣지 않는다', async () => {
+    const { unmount } = mount(optionsOf(['가']));
+    act(() => photos.current?.edit(idOf('가')));
+    fireEvent.change(screen.getByLabelText('옵션 사진 한 장'), {
+      target: { files: [imageOf('a.jpg')] },
+    });
+
+    expect(work).toHaveBeenLastCalledWith('unsaved');
+    expect(screen.queryByTestId('crop')).toBeNull();
+
+    await act(async () => undefined);
+
+    expect(screen.getByTestId('crop')).toBeTruthy();
+
+    unmount();
+    mockFinishCrop('late');
+
+    expect(saved()).toEqual({ 가: null });
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it('열 수 없는 한 장은 알리고 끝난 일로 돌아간다', async () => {
+    mount(optionsOf(['가']));
+    const create = URL.createObjectURL;
+    URL.createObjectURL = (source) => {
+      const url = create(source);
+      mockUnreadable.add(url);
+
+      return url;
+    };
+    act(() => photos.current?.edit(idOf('가')));
+    await pickOne('a.jpg');
+    URL.createObjectURL = create;
+
+    expect(toast.error).toHaveBeenCalledWith('열 수 없는 사진이에요.');
+    expect(work).toHaveBeenLastCalledWith('settled');
   });
 
   it('지우고 되돌려도 그 사이 넣은 사진은 남는다', () => {
