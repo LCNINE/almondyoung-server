@@ -409,6 +409,9 @@ describe('적치 화면', () => {
     async (_, isStored) => {
       let down = true;
       let batches = 0;
+      const store = isStored
+        ? createOperationStore(crypto.randomUUID())
+        : undefined;
       const { calls } = renderStock(
         server(many(), (call) => {
           if (call.path !== BATCH) return undefined;
@@ -418,17 +421,18 @@ describe('적치 화면', () => {
 
           return undefined;
         }).reply,
-        {
-          at: AT,
-          store: isStored
-            ? createOperationStore(crypto.randomUUID())
-            : undefined,
-        }
+        { at: AT, store }
       );
 
       shoot(await field(), 'Z-02-09');
       const again = await screen.findByRole('button', { name: '다시 확인' });
-      await settle();
+      if (store)
+        await waitFor(async () =>
+          expect(await store.pending('worker')).toMatchObject([
+            { attempts: 4, leaseExpiresAt: 0 },
+          ])
+        );
+      else await settle();
       const stuck = sent(calls).at(-1);
       const before = sent(calls).length;
       expect(new Set(sent(calls).map((c) => c.idempotencyKey)).size).toBe(2);

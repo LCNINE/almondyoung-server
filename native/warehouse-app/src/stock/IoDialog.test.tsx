@@ -2544,7 +2544,7 @@ describe('입고 도중 바뀌는 것', () => {
       expect(posts(calls, '/inbound/simple')).toEqual([]);
 
       await act(async () => waiting.open());
-      await within(list).findByText(/^미입고 1줄 입고/);
+      await within(list).findByText(/^미입고 1줄 입고 ·/);
       fireEvent.click(again);
 
       await waitFor(() =>
@@ -2561,7 +2561,7 @@ describe('입고 도중 바뀌는 것', () => {
       const before = reads();
       await send();
       await act(async () => waiting.open());
-      await within(list).findByText(/^미입고 1줄 입고/);
+      await within(list).findByText(/^미입고 1줄 입고 ·/);
       await act(() => new Promise<void>((done) => setTimeout(done, 20)));
 
       expect(reads()).toBe(before);

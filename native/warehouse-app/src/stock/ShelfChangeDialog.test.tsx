@@ -797,6 +797,12 @@ describe('결과를 모를 때', () => {
     await pick(view.box, view.input, 'Z-02-09');
     press(view.box);
     await within(view.box).findByText(/결과를 아직 확인하지 못했어요/);
+    // 자동으로 다시 보내는 중에 누르면 이미 실패한 마지막 요청의 결과를 받을 수 있다.
+    await waitFor(async () =>
+      expect(await store.pending('worker')).toMatchObject([
+        { attempts: 4, leaseExpiresAt: 0 },
+      ])
+    );
 
     return { ...view, net };
   };
