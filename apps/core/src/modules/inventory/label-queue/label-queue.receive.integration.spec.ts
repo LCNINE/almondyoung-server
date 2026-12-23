@@ -421,6 +421,30 @@ describeIfDb('LabelQueueManager.receive (DB integration, rollback-only)', () => 
         expect(await landed()).toBeNull();
       });
     });
+
+    it('가장 최근 입고의 자리가 다른 창고 것이면, 그 코드도 더 옛 입고도 보이지 않고 비운다', async () => {
+      await inRollbackTx(db, async (trx) => {
+        const warehouseId = await seedWarehouse(trx);
+        const shelfId = await seedShelf(trx, warehouseId, 'Z-02-09');
+        const foreign = await seedShelf(trx, await seedWarehouse(trx), 'FAR');
+        const skuId = await seedSku(trx);
+        await seedLine(trx, skuId, true, 2);
+        const lineIds: string[] = [];
+        for (let i = 0; i < 2; i += 1) {
+          const { lines } = await makeInboundService(db).simpleInbound(
+            { warehouseId, items: [{ skuId, quantity: 1, locationId: shelfId }], idempotencyKey: randomUUID() },
+            trx,
+          );
+          lineIds.push(lines[0].id);
+        }
+        await trx
+          .update(wmsTables.inboundReceiptLines)
+          .set({ originLocationId: foreign })
+          .where(eq(wmsTables.inboundReceiptLines.id, lineIds[1]));
+
+        expect((await lineOf(trx, warehouseId, skuId))?.landed).toBeNull();
+      });
+    });
   });
 
   describe('동시 실행 (실제 커밋)', () => {

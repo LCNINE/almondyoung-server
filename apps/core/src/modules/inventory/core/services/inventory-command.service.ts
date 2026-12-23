@@ -755,6 +755,7 @@ export class InventoryCommandService {
       idempotencyKey?: string;
       reason?: string;
       journalId?: string;
+      requireNewEvent?: true;
     },
     tx?: DbTx,
   ) {
@@ -775,6 +776,7 @@ export class InventoryCommandService {
           occurredAt: input.occurredAt ?? new Date(),
           idempotencyKey: input.idempotencyKey,
           reason: input.reason,
+          requireNewEvent: input.requireNewEvent,
         },
         trx,
       );

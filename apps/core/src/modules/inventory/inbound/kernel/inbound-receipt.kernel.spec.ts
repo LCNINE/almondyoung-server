@@ -1,9 +1,10 @@
 import { SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
-import { BadRequestError } from '@app/shared';
+import { BadRequestError, ConflictError, NotFoundError } from '@app/shared';
 import { wmsTables } from '../../schema/inventory.schema';
 import { lockWorkLocations } from '../../shared/locks/location-work-lock';
 import { acquireStockAvailabilityLocks } from '../../shared/locks/stock-availability-lock';
+import { lockProductVariantsForSkus } from '../../product-sellable-quantity/services/product-variant-lock';
 import { InboundReceiptKernel, RecordArrivalInput } from './inbound-receipt.kernel';
 
 jest.mock('../../shared/locks/location-work-lock', () => ({ lockWorkLocations: jest.fn() }));
@@ -130,54 +131,148 @@ describe('InboundReceiptKernel.recordArrival 줄별 선반', () => {
   });
 });
 
-describe('InboundReceiptKernel.putawayLines', () => {
-  function buildBatch(lines: { id: string; skuId: string; receiptId: string }[], warehouses: Record<string, string>) {
+/** 잠금이 잡히는 차례를 `steps` 에 적는다. */
+function recordLocks(steps: string[], locations: ReturnType<typeof shelf>[] = []) {
+  jest
+    .mocked(acquireStockAvailabilityLocks)
+    .mockReset()
+    .mockImplementation(() => {
+      steps.push('stock');
+
+      return Promise.resolve();
+    });
+  jest
+    .mocked(lockProductVariantsForSkus)
+    .mockReset()
+    .mockImplementation((_tx, skuIds) => {
+      steps.push(`variants ${skuIds.join(',')}`);
+
+      return Promise.resolve();
+    });
+  jest
+    .mocked(lockWorkLocations)
+    .mockReset()
+    .mockImplementation((_tx, ids) => {
+      steps.push(`locations ${[...new Set(ids)].join(',')}`);
+
+      return Promise.resolve(new Map(locations.map((row) => [row.id, row])) as never);
+    });
+}
+
+describe('InboundReceiptKernel.putaway', () => {
+  it('재고, 판매 옵션, 선반 순으로 잠그고, 새 이동 이벤트일 때만 넣게 한다', async () => {
     const steps: string[] = [];
-    const wheres: string[] = [];
+    recordLocks(steps, [shelf('zone', { isSystem: true }), shelf('shelf')]);
+    const line = {
+      id: 'line',
+      receiptId: 'receipt',
+      skuId: 'sku',
+      originLocationId: 'zone',
+      eventId: 'receive',
+      quantity: 3,
+      putawayFromOriginQty: 0,
+      returnedQty: 0,
+      canceledQty: 0,
+    };
+    const rowsOf = (table: unknown): unknown[] => {
+      if (table === wmsTables.inboundReceiptLines) return [line];
+      if (table === wmsTables.inboundReceipts) return [{ id: 'receipt', warehouseId: 'warehouse', status: 'posted' }];
+
+      return [{ transitionType: 'RECEIVE' }];
+    };
+    const insert = jest.fn(() => ({ values: () => ({ returning: () => Promise.resolve([{ id: 'log' }]) }) }));
+    const tx = {
+      select: () => ({
+        from: (table: unknown) => {
+          const query = { limit: () => query, for: () => Promise.resolve(rowsOf(table)) };
+
+          return { where: () => Object.assign(Promise.resolve(rowsOf(table)), query) };
+        },
+      }),
+      update: () => ({ set: () => ({ where: () => Promise.resolve() }) }),
+      insert,
+    };
+    const availability = { onHandQty: 3, inboundPendingQty: 3, batchControlledQty: 0 };
+    const moveInternal = jest.fn().mockResolvedValue({ eventId: 'move' });
+    const kernel = new InboundReceiptKernel(
+      { moveInternal } as never,
+      {} as never,
+      {} as never,
+      { getAvailability: jest.fn().mockResolvedValue(availability) } as never,
+    );
+    const input = { receiptLineId: 'line', toLocationId: 'shelf', quantity: 3, eventKey: 'k' };
+
+    await kernel.putaway(input, tx as never);
+
+    expect(steps).toEqual(['stock', 'variants sku', 'locations zone,shelf']);
+    expect(moveInternal).toHaveBeenCalledWith(
+      expect.objectContaining({ idempotencyKey: 'k', requireNewEvent: true }),
+      tx,
+    );
+
+    insert.mockClear();
+    moveInternal.mockRejectedValue(new ConflictError('이미 쓴 키'));
+    await expect(kernel.putaway(input, tx as never)).rejects.toBeInstanceOf(ConflictError);
+    expect(insert).not.toHaveBeenCalled();
+  });
+});
+
+interface BatchLine {
+  id: string;
+  skuId: string;
+  receiptId: string;
+}
+
+describe('InboundReceiptKernel.putawayLines', () => {
+  /** `found` 는 잠그기 전에 읽은 줄, `locked` 는 잠근 뒤의 줄이다. */
+  function buildBatch(found: BatchLine[], warehouses: Record<string, string>, locked = found) {
+    const steps: string[] = [];
+    recordLocks(steps);
+    const render = (value: SQL) => new PgDialect().sqlToQuery(value);
     const tx = {
       select: () => ({
         from: (table: unknown) => {
           const isLines = table === wmsTables.inboundReceiptLines;
+          let id = '';
+          let order = '';
           const query = {
             where: (where: SQL) => {
-              wheres.push(...new PgDialect().sqlToQuery(where).params.map(String));
+              id = String(render(where).params.at(-1));
 
               return query;
             },
-            orderBy: () => query,
+            orderBy: (...columns: SQL[]) => {
+              order = columns.map((column) => render(column).sql).join(', ');
+
+              return query;
+            },
             limit: () => query,
             for: (strength: string) => {
-              const id = wheres.at(-1) ?? '';
-              steps.push(isLines ? `lines ${strength}` : `receipt ${id} ${strength}`);
+              steps.push(isLines ? `lines ${strength} order by ${order}` : `receipt ${id} ${strength}`);
 
               return Promise.resolve(
                 isLines
-                  ? lines.map((line) => ({ originLocationId: 'zone', ...line }))
+                  ? locked.map((line) => ({ originLocationId: 'zone', ...line }))
                   : [{ id, warehouseId: warehouses[id] }],
               );
             },
           };
 
-          return query;
+          return {
+            ...query,
+            innerJoin: () => ({
+              where: () => {
+                steps.push('read');
+
+                return Promise.resolve(
+                  found.map((line) => ({ skuId: line.skuId, warehouseId: warehouses[line.receiptId] })),
+                );
+              },
+            }),
+          };
         },
       }),
     };
-    jest
-      .mocked(acquireStockAvailabilityLocks)
-      .mockReset()
-      .mockImplementation(() => {
-        steps.push('stock');
-
-        return Promise.resolve();
-      });
-    jest
-      .mocked(lockWorkLocations)
-      .mockReset()
-      .mockImplementation((_tx, ids) => {
-        steps.push(`locations ${[...new Set(ids)].join(',')}`);
-
-        return Promise.resolve(new Map());
-      });
     const kernel = new InboundReceiptKernel({} as never, {} as never, {} as never, {} as never);
     const putaway = jest.spyOn(kernel, 'putaway').mockImplementation((input) => {
       steps.push(`putaway ${input.receiptLineId}`);
@@ -193,12 +288,15 @@ describe('InboundReceiptKernel.putawayLines', () => {
     return { run, steps, putaway };
   }
 
-  it('모든 줄, 회차(id 순), 재고, 선반을 차례로 잠근 뒤에 한 줄씩 넣는다', async () => {
+  const LOCK_LINES = 'lines update order by "inbound_receipt_lines"."id" asc';
+  const first: BatchLine = { id: 'a', skuId: 'sku', receiptId: 'r1' };
+
+  it('모든 줄(id 순), 회차(id 순), 재고, 판매 옵션, 선반을 차례로 잠근 뒤에 한 줄씩 넣는다', async () => {
     const { run, steps } = buildBatch(
       [
-        { id: 'a', skuId: 'sku', receiptId: 'r2' },
-        { id: 'b', skuId: 'sku', receiptId: 'r1' },
         { id: 'c', skuId: 'sku', receiptId: 'r2' },
+        { id: 'b', skuId: 'sku', receiptId: 'r1' },
+        { id: 'a', skuId: 'sku', receiptId: 'r2' },
       ],
       { r1: 'warehouse', r2: 'warehouse' },
     );
@@ -206,10 +304,12 @@ describe('InboundReceiptKernel.putawayLines', () => {
     const result = await run(['c', 'a', 'b']);
 
     expect(steps).toEqual([
-      'lines update',
+      'read',
+      LOCK_LINES,
       'receipt r1 no key update',
       'receipt r2 no key update',
       'stock',
+      'variants sku',
       'locations zone,shelf',
       'putaway c',
       'putaway a',
@@ -218,21 +318,33 @@ describe('InboundReceiptKernel.putawayLines', () => {
     expect(result).toEqual({ skuId: 'sku', warehouseId: 'warehouse', workLogIds: ['log-c', 'log-a', 'log-b'] });
   });
 
-  it.each([
-    ['상품이 섞이면', [{ id: 'b', skuId: 'other', receiptId: 'r1' }], { r1: 'warehouse' }],
-    ['창고가 섞이면', [{ id: 'b', skuId: 'sku', receiptId: 'r2' }], { r1: 'warehouse', r2: 'elsewhere' }],
-  ])('%s 재고를 잠그기 전에 400', async (_label, extra, warehouses) => {
-    const { run, steps, putaway } = buildBatch([{ id: 'a', skuId: 'sku', receiptId: 'r1' }, ...extra], warehouses);
+  it.each<[string, BatchLine[], Record<string, string>, object]>([
+    [
+      '상품이 섞이면 400',
+      [first, { id: 'b', skuId: 'other', receiptId: 'r1' }],
+      { r1: 'warehouse' },
+      new BadRequestError('같은 상품만 한 번에 적치할 수 있어요'),
+    ],
+    [
+      '창고가 섞이면 400',
+      [first, { id: 'b', skuId: 'sku', receiptId: 'r2' }],
+      { r1: 'warehouse', r2: 'elsewhere' },
+      new BadRequestError('같은 창고에 들어온 물건만 한 번에 적치할 수 있어요'),
+    ],
+    ['없는 줄이 있으면 404', [first], { r1: 'warehouse' }, new NotFoundError('입고 줄을 찾을 수 없어요')],
+  ])('%s — 줄을 잠그기 전에 거절하고, 잠근 뒤에도 다시 본다', async (_label, lines, warehouses, error) => {
+    const before = buildBatch(lines, warehouses);
 
-    await expect(run(['a', 'b'])).rejects.toBeInstanceOf(BadRequestError);
-    expect(steps).not.toContain('stock');
-    expect(putaway).not.toHaveBeenCalled();
-  });
+    await expect(before.run(['a', 'b'])).rejects.toEqual(error);
+    expect(before.steps).toEqual(['read']);
+    expect(before.putaway).not.toHaveBeenCalled();
 
-  it('없는 줄이 있으면 한 줄도 넣지 않고 404', async () => {
-    const { run, putaway } = buildBatch([{ id: 'a', skuId: 'sku', receiptId: 'r1' }], { r1: 'warehouse' });
+    const valid = [first, { id: 'b', skuId: 'sku', receiptId: 'r1' }];
+    const after = buildBatch(valid, warehouses, lines);
 
-    await expect(run(['a', 'b'])).rejects.toMatchObject({ status: 404 });
-    expect(putaway).not.toHaveBeenCalled();
+    await expect(after.run(['a', 'b'])).rejects.toEqual(error);
+    expect(after.steps).toContain(LOCK_LINES);
+    expect(after.steps).not.toContain('stock');
+    expect(after.putaway).not.toHaveBeenCalled();
   });
 });

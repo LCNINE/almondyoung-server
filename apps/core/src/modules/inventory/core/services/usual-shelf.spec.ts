@@ -157,10 +157,16 @@ describe('rememberInboundShelf', () => {
     expect(updated).toEqual([]);
   });
 
+  it('가져온 선반과 같은 선반을 골라도 이미 정해진 선반이라 새로 적지 않는다', async () => {
+    const { tx, updated } = fakeTx({ position: 'Z-02-09', shelves: [{ id: 'chosen', code: 'Z-02-09' }] });
+
+    expect(await rememberInboundShelf(tx, 'sku', 'chosen', WAREHOUSE)).toBe(false);
+    expect(updated).toEqual([]);
+  });
+
   it.each<[string, Rows]>([
     ['가져온 글자가 없으면', {}],
     ['가져온 글자가 등록된 선반이 아니면', { position: '옛 창고' }],
-    ['가져온 선반이 고른 선반이면', { position: 'Z-02-09', shelves: [{ id: 'chosen', code: 'Z-02-09' }] }],
   ])('%s 고른 선반을 기억한다', async (_label, rows) => {
     const { tx, updated } = fakeTx(rows);
 

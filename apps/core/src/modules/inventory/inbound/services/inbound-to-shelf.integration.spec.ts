@@ -2,7 +2,7 @@ import { randomUUID } from 'crypto';
 import * as postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { and, eq } from 'drizzle-orm';
-import { BadRequestError, ConflictError } from '@app/shared';
+import { BadRequestError, ConflictError, NotFoundError } from '@app/shared';
 import { DbTx, wmsSchema, wmsTables } from '../../schema/inventory.schema';
 import {
   buildWiring,
@@ -148,7 +148,7 @@ describeIfDb('입고하면서 선반까지 넣기 (PostgreSQL)', () => {
     });
   });
 
-  it('가져온 선반 글자가 등록된 선반이면 그 선반에 넣을 때만 기억하고, 아니면 넣은 선반을 기억한다', async () => {
+  it('가져온 선반 글자가 등록된 선반이면 이미 정해진 것이라 새로 적지 않고, 아니면 넣은 선반을 기억한다', async () => {
     await inRollbackTx(db, async (tx) => {
       const { warehouse, skuA, skuB, shelf1, shelf2 } = await seed(tx);
       await tx.insert(wmsTables.skuShelfPositions).values([
@@ -161,7 +161,7 @@ describeIfDb('입고하면서 선반까지 넣기 (PostgreSQL)', () => {
       await receiveAt(skuA.id, shelf2.id);
       expect(await usualOf(tx, skuA.id)).toBeNull();
       await receiveAt(skuA.id, shelf1.id);
-      expect(await usualOf(tx, skuA.id)).toBe(shelf1.id);
+      expect(await usualOf(tx, skuA.id)).toBeNull();
 
       await receiveAt(skuB.id, shelf2.id);
       expect(await usualOf(tx, skuB.id)).toBe(shelf2.id);
@@ -290,29 +290,92 @@ describeIfDb('입고하면서 선반까지 넣기 (PostgreSQL)', () => {
       });
     });
 
-    it('한 줄이라도 틀리면 모두 그대로 둔다', async () => {
+    /** 거절된 묶음이 남기면 안 되는 것들. */
+    async function traces(tx: DbTx, skuId: string, key: string) {
+      const events = await tx
+        .select({ id: wmsTables.stockEvents.id })
+        .from(wmsTables.stockEvents)
+        .where(eq(wmsTables.stockEvents.skuId, skuId))
+        .orderBy(wmsTables.stockEvents.id);
+      const logs = await tx
+        .select({ id: wmsTables.inboundWorkLogs.id })
+        .from(wmsTables.inboundWorkLogs)
+        .where(and(eq(wmsTables.inboundWorkLogs.skuId, skuId), eq(wmsTables.inboundWorkLogs.type, 'PUTAWAY')));
+      const requests = await tx
+        .select({ id: wmsTables.inventoryIdempotencyRequests.id })
+        .from(wmsTables.inventoryIdempotencyRequests)
+        .where(eq(wmsTables.inventoryIdempotencyRequests.key, key));
+      const counters = await tx
+        .select({ id: wmsTables.inboundReceiptLines.id, putaway: wmsTables.inboundReceiptLines.putawayFromOriginQty })
+        .from(wmsTables.inboundReceiptLines)
+        .where(eq(wmsTables.inboundReceiptLines.skuId, skuId))
+        .orderBy(wmsTables.inboundReceiptLines.id);
+
+      return { events, logs, requests, counters, onHand: await onHand(tx, skuId), usual: await usualOf(tx, skuId) };
+    }
+
+    it('상품이나 창고가 섞이거나 없는 줄이 있으면 모두 그대로 둔다', async () => {
       await inRollbackTx(db, async (tx) => {
-        const { warehouse, otherWarehouse, skuA, skuB, shelf1, location } = await seed(tx);
-        const [good, over] = await receiveMany(tx, warehouse.id, skuA.id, [2, 3]);
+        const { warehouse, otherWarehouse, skuA, skuB, shelf1 } = await seed(tx);
+        const [good] = await receiveMany(tx, warehouse.id, skuA.id, [2]);
         const [otherSku] = await receiveMany(tx, warehouse.id, skuB.id, [1]);
         const [otherPlace] = await receiveMany(tx, otherWarehouse.id, skuA.id, [1]);
-        const zone = await location.getSystemLocationByRole(warehouse.id, 'inbound_default', tx);
-        const wrong = [{ ...over, quantity: 4 }, otherSku, otherPlace, { lineId: randomUUID(), quantity: 1 }];
+        const wrong: [{ lineId: string; quantity: number }, Error][] = [
+          [otherSku, new BadRequestError('같은 상품만 한 번에 적치할 수 있어요')],
+          [otherPlace, new BadRequestError('같은 창고에 들어온 물건만 한 번에 적치할 수 있어요')],
+          [{ lineId: randomUUID(), quantity: 1 }, new NotFoundError('입고 줄을 찾을 수 없어요')],
+        ];
 
-        for (const line of wrong) {
+        for (const [line, error] of wrong) {
+          const key = randomUUID();
+          const before = await traces(tx, skuA.id, key);
+
           await expect(
-            tx.transaction((savepoint) => putawayBatch(savepoint, [good, line], shelf1.id)),
-          ).rejects.toThrow();
+            tx.transaction((savepoint) => putawayBatch(savepoint, [good, line], shelf1.id, key)),
+          ).rejects.toEqual(error);
+          expect(await traces(tx, skuA.id, key)).toEqual(before);
         }
+      });
+    });
 
-        expect(await onHand(tx, skuA.id)).toMatchObject({ [zone.id]: 5 });
-        expect(await onHand(tx, skuA.id)).not.toHaveProperty(shelf1.id);
-        expect(await usualOf(tx, skuA.id)).toBeNull();
-        const pending = await makeInboundPutawayReader(db).listPending(
-          { warehouseId: warehouse.id, skuIds: [skuA.id] },
-          tx,
-        );
-        expect(pending.items.map((item) => item.pendingQty).sort()).toEqual([2, 3]);
+    it('뒤쪽 줄의 수량이 넘치면 먼저 넣은 줄까지 되돌린다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const { warehouse, skuA, shelf1 } = await seed(tx);
+        const [good, over] = await receiveMany(tx, warehouse.id, skuA.id, [2, 3]);
+        const key = randomUUID();
+        const before = await traces(tx, skuA.id, key);
+
+        await expect(
+          tx.transaction((savepoint) => putawayBatch(savepoint, [good, { ...over, quantity: 4 }], shelf1.id, key)),
+        ).rejects.toThrow('quantity exceeds origin available');
+
+        expect(before).toMatchObject({ logs: [], requests: [], usual: null });
+        expect(await traces(tx, skuA.id, key)).toEqual(before);
+      });
+    });
+
+    it('둘째 줄의 이벤트 키가 이미 쓰였으면 409 이고 첫 줄까지 되돌린다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const { warehouse, skuA, shelf1 } = await seed(tx);
+        const lines = await receiveMany(tx, warehouse.id, skuA.id, [2, 3]);
+        const key = randomUUID();
+        // 요청 기록은 30일 뒤 지워지고 이벤트는 남은 상황 — 옛 이벤트가 둘째 줄의 키를 쥐고 있다.
+        const [old] = await tx
+          .select({ id: wmsTables.stockEvents.id })
+          .from(wmsTables.stockEvents)
+          .where(eq(wmsTables.stockEvents.skuId, skuA.id))
+          .limit(1);
+        await tx
+          .update(wmsTables.stockEvents)
+          .set({ idempotencyKey: `inbound.putaway_batch:${key}:1` })
+          .where(eq(wmsTables.stockEvents.id, old.id));
+        const before = await traces(tx, skuA.id, key);
+
+        await expect(
+          tx.transaction((savepoint) => putawayBatch(savepoint, lines, shelf1.id, key)),
+        ).rejects.toBeInstanceOf(ConflictError);
+
+        expect(await traces(tx, skuA.id, key)).toEqual(before);
       });
     });
   });

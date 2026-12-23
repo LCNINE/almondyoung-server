@@ -98,9 +98,13 @@ describe('인쇄대기 DTO', () => {
 
   it('목록의 창고는 uuid 만 받고, 안 보내도 된다', async () => {
     await rejection({ warehouseId: '부천' }, LabelQueueListQueryDto);
-    await expect(pipe.transform({ warehouseId: ID }, meta(LabelQueueListQueryDto))).resolves.toMatchObject({
-      warehouseId: ID,
-    });
+
+    // 두 번째는 version·variant 자리가 없는 옛 창고 id 다.
+    for (const warehouseId of [ID, '00000000-0000-0000-0000-000000000001']) {
+      await expect(pipe.transform({ warehouseId }, meta(LabelQueueListQueryDto))).resolves.toMatchObject({
+        warehouseId,
+      });
+    }
   });
 
   it('입고는 줄마다 고른 선반을 받고, 안 보내면 칸을 만들지 않는다', async () => {

@@ -141,7 +141,7 @@ export async function resolveUsualShelves(
 
 /**
  * 입고·적치하며 넣은 선반을 기억한다. 가져온 상품위치가 이 창고의 쓰는 선반이면 그것이 이미 정해진 선반이므로,
- * 다른 선반에 넣었을 때는 기억하지 않는다. 기억한 상품 id 를 돌려준다.
+ * 어느 선반에 넣든 새로 적지 않는다. 기억한 상품 id 를 돌려준다.
  */
 export async function rememberInboundShelves(
   tx: DbTx,
@@ -158,10 +158,9 @@ export async function rememberInboundShelves(
   const ordered = [...lines].sort((a, b) => a.skuId.localeCompare(b.skuId));
 
   for (const { skuId, locationId } of ordered) {
-    const shelf = usual.get(skuId.toLowerCase());
-    const allowed = shelf?.canRemember === true || shelf?.id === locationId.toLowerCase();
+    const canRemember = usual.get(skuId.toLowerCase())?.canRemember === true;
 
-    if (allowed && (await rememberUsualShelf(tx, skuId, locationId, warehouseId))) {
+    if (canRemember && (await rememberUsualShelf(tx, skuId, locationId, warehouseId))) {
       remembered.add(skuId);
     }
   }

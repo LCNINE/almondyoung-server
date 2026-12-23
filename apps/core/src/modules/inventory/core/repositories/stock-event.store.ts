@@ -1,5 +1,6 @@
 import { Injectable, Logger, BadRequestException, ConflictException } from '@nestjs/common';
 import { InjectTypedDb } from '@app/db/decorators';
+import { ConflictError } from '@app/shared';
 import { wmsSchema, wmsTables, DbTx } from '../../schema/inventory.schema';
 import { DbService } from '@app/db';
 import { and, or, eq, lte, gte, isNull, inArray, ne } from 'drizzle-orm';
@@ -78,6 +79,8 @@ type CreateEventInput = {
    * 표시가 있으면 이벤트 머리의 상자 잠금(어림 읽기 + 묶음 잠금)을 건너뛴다. 같은 트랜잭션이어야 하므로 `tx` 없이는 던진다.
    */
   allocationBoxesLockedByCaller?: true;
+  /** 이미 쓴 멱등 키면 옛 이벤트를 돌려주지 않고 409 — 카운터·기록을 함께 쓰는 쪽이 재고 이동 없이 커밋하지 않게 한다. */
+  requireNewEvent?: true;
 };
 
 @Injectable()
@@ -134,6 +137,10 @@ export class StockEventStore {
         .returning();
 
       if (!event) {
+        if (input.requireNewEvent) {
+          throw new ConflictError('이미 처리한 요청이에요. 새로 고친 뒤 다시 해 주세요');
+        }
+
         this.logger.debug(`Idempotent createEvent skipped: ${input.idempotencyKey}`);
         if (input.idempotencyKey) {
           const existing = await trx.query.stockEvents.findFirst({

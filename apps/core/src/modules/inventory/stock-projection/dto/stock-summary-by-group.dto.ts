@@ -7,7 +7,7 @@ import { stockTypeEnum } from '../../schema/inventory.schema';
 type StockType = (typeof stockTypeEnum.enumValues)[number];
 
 // 기본 창고 UUID도 허용한다 — IsUUID는 version/variant 니블이 없는 기존 ID를 거부한다.
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const STOCK_QUEUES = [
   'unshipped',
   'shortage',

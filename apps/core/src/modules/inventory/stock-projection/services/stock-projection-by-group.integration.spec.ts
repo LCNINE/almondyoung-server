@@ -1277,7 +1277,7 @@ describeIfDb('stock summary by group (DB integration, rollback-only)', () => {
       ]);
       await tx.insert(wmsTables.skuShelfPositions).values({ skuId: standalone.id, positionCode: 'z-2-9' });
 
-      const { data } = await listGroups({}, tx);
+      const { data } = await listGroups({ search: standalone.code }, tx);
       const usual = data
         .flatMap((group) => group.skus)
         .filter((sku) => sku.skuId === standalone.id)

@@ -335,6 +335,7 @@ export class InboundReceiptKernel {
     const originLocationId = this.requireOrigin(line);
 
     await acquireStockAvailabilityLocks(tx, [{ skuId: line.skuId, warehouseId: receipt.warehouseId }]);
+    await lockProductVariantsForSkus(tx, [line.skuId]);
     const locations = await lockWorkLocations(tx, [originLocationId, input.toLocationId]);
     const dest = locations.get(input.toLocationId);
     // Preserve the putaway API's historical precedence before the shared policy's
@@ -405,6 +406,7 @@ export class InboundReceiptKernel {
         quantity: input.quantity,
         reason: 'putaway_internal_move',
         idempotencyKey: input.eventKey,
+        requireNewEvent: true,
       },
       tx,
     );
@@ -430,40 +432,42 @@ export class InboundReceiptKernel {
 
   /**
    * 같은 상품의 여러 줄을 한 번에 적치한다. 줄마다 `putaway` 만 부르면 앞 줄의 재고를 쥔 채 다음 줄을 기다려
-   * 동시 적치·취소와 교착한다 — 모든 줄(id 순) → 회차(id 순) → 재고 → 선반을 먼저 잠근다. 줄은 겹치지 않아야 한다.
+   * 동시 적치·취소와 교착한다 — 모든 줄(id 순) → 회차(id 순) → 재고 → 판매 옵션 → 선반을 먼저 잠근다. 줄은 겹치지 않아야 한다.
    */
   async putawayLines(
     inputs: readonly PutawayInput[],
     tx: DbTx,
   ): Promise<{ skuId: string; warehouseId: string; workLogIds: string[] }> {
+    const targets = inArray(
+      wmsTables.inboundReceiptLines.id,
+      inputs.map((input) => input.receiptLineId),
+    );
+    const found = await tx
+      .select({ skuId: wmsTables.inboundReceiptLines.skuId, warehouseId: wmsTables.inboundReceipts.warehouseId })
+      .from(wmsTables.inboundReceiptLines)
+      .innerJoin(wmsTables.inboundReceipts, eq(wmsTables.inboundReceipts.id, wmsTables.inboundReceiptLines.receiptId))
+      .where(targets);
+    this.assertAllFound(found, inputs);
+    this.requireSameSku(found);
+    this.requireSameWarehouse(found);
+
     const lines = await tx
       .select()
       .from(wmsTables.inboundReceiptLines)
-      .where(
-        inArray(
-          wmsTables.inboundReceiptLines.id,
-          inputs.map((input) => input.receiptLineId),
-        ),
-      )
+      .where(targets)
       .orderBy(asc(wmsTables.inboundReceiptLines.id))
       .for('update');
-    if (lines.length === 0 || lines.length !== inputs.length) throw new NotFoundException('inbound line not found');
+    this.assertAllFound(lines, inputs);
+    const skuId = this.requireSameSku(lines);
 
-    const skuId = lines[0].skuId;
-    if (lines.some((line) => line.skuId !== skuId)) {
-      throw new BadRequestError('같은 상품만 한 번에 적치할 수 있어요');
-    }
-
-    const warehouseIds = new Set<string>();
+    const receipts: InboundReceipt[] = [];
     for (const receiptId of [...new Set(lines.map((line) => line.receiptId))].sort()) {
-      warehouseIds.add((await this.loadReceipt(receiptId, tx)).warehouseId);
+      receipts.push(await this.loadReceipt(receiptId, tx));
     }
-    const [warehouseId] = warehouseIds;
-    if (warehouseIds.size !== 1) {
-      throw new BadRequestError('같은 창고에 들어온 물건만 한 번에 적치할 수 있어요');
-    }
+    const warehouseId = this.requireSameWarehouse(receipts);
 
     await acquireStockAvailabilityLocks(tx, [{ skuId, warehouseId }]);
+    await lockProductVariantsForSkus(tx, [skuId]);
     await lockWorkLocations(tx, [
       ...lines.map((line) => this.requireOrigin(line)),
       ...inputs.map((input) => input.toLocationId),
@@ -475,6 +479,30 @@ export class InboundReceiptKernel {
     }
 
     return { skuId, warehouseId, workLogIds };
+  }
+
+  private assertAllFound(rows: readonly unknown[], inputs: readonly PutawayInput[]): void {
+    if (rows.length === 0 || rows.length !== inputs.length) {
+      throw new NotFoundError('입고 줄을 찾을 수 없어요');
+    }
+  }
+
+  private requireSameSku(rows: readonly { skuId: string }[]): string {
+    const [skuId, ...others] = new Set(rows.map((row) => row.skuId));
+    if (others.length > 0) {
+      throw new BadRequestError('같은 상품만 한 번에 적치할 수 있어요');
+    }
+
+    return skuId;
+  }
+
+  private requireSameWarehouse(rows: readonly { warehouseId: string }[]): string {
+    const [warehouseId, ...others] = new Set(rows.map((row) => row.warehouseId));
+    if (others.length > 0) {
+      throw new BadRequestError('같은 창고에 들어온 물건만 한 번에 적치할 수 있어요');
+    }
+
+    return warehouseId;
   }
 
   /** 오늘(KST) 한 적치를 통째로 되돌린다 — 선반의 물건을 입고존으로 다시 옮기고 적치 대기로 돌린다. */

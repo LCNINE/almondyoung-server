@@ -159,7 +159,7 @@ describeIfDb('평소 선반 — 적치하며 비어 있을 때만 정한다 (Pos
     });
   });
 
-  it('가져온 위치가 등록된 선반이면 적치 화면도 그 선반을 보이고, 다른 선반에 적치해도 기억하지 않는다', async () => {
+  it('가져온 위치가 등록된 선반이면 적치 화면도 그 선반을 보이고, 어느 선반에 적치해도 새로 적지 않는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const { warehouse, sku } = await seedInbound(tx);
       const usual = await zone(tx, warehouse.id, { code: 'Z-02-09' });
@@ -186,8 +186,8 @@ describeIfDb('평소 선반 — 적치하며 비어 있을 때만 정한다 (Pos
 
       expect((await putaway(other.id)).usualShelfSet).toBe(false);
       expect(await primaryOf(tx, sku.id)).toBeNull();
-      expect((await putaway(usual.id)).usualShelfSet).toBe(true);
-      expect(await primaryOf(tx, sku.id)).toBe(usual.id);
+      expect((await putaway(usual.id)).usualShelfSet).toBe(false);
+      expect(await primaryOf(tx, sku.id)).toBeNull();
     });
   });
 

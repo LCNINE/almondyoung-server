@@ -80,7 +80,13 @@ export class LabelQueueReader {
       })
       .from(inboundReceiptLines)
       .innerJoin(inboundReceipts, eq(inboundReceipts.id, inboundReceiptLines.receiptId))
-      .leftJoin(locations, eq(locations.id, inboundReceiptLines.originLocationId))
+      .leftJoin(
+        locations,
+        and(
+          eq(locations.id, inboundReceiptLines.originLocationId),
+          eq(locations.warehouseId, inboundReceipts.warehouseId),
+        ),
+      )
       .where(
         and(
           inArray(inboundReceiptLines.skuId, skuIds),

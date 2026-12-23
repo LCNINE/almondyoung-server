@@ -23,6 +23,7 @@ import {
 } from 'class-validator';
 import { LABEL_COPIES_MESSAGE } from '../labels/inventory-labels.batch';
 import { WarehouseOperationVersionDto } from '../core/services/warehouse-operation-contract';
+import { UUID_PATTERN } from '../stock-projection/dto/stock-summary-by-group.dto';
 
 export const LABEL_QUEUE_SORTS = ['created', 'name', 'supplier'] as const;
 export type LabelQueueSort = (typeof LABEL_QUEUE_SORTS)[number];
@@ -46,7 +47,7 @@ export class LabelQueueListQueryDto {
 
   @ApiPropertyOptional({ description: '주면 줄마다 이 창고의 정해진 선반과 들어간 곳을 함께 싣는다' })
   @IsOptional()
-  @IsUUID()
+  @Matches(UUID_PATTERN)
   warehouseId?: string;
 }
 
