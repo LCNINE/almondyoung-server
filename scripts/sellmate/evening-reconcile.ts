@@ -65,7 +65,7 @@ import {
   resolveMedusaOrderIds,
   resolveSalesOrders,
   setRunUploadFile,
-  singleRealLocation,
+  shelfForIncrease,
   updateRunItemClose,
   upsertStates,
 } from './reconcile/reconcile-store';
@@ -526,9 +526,13 @@ export async function runApply(d: Deps, stock: StockInput, apply: boolean): Prom
     if (cmp.toFreeze.length) d.log(`   제외 목록에 새로 들어가 상태를 얼린 품목 ${cmp.toFreeze.length}`);
 
     const touched: string[] = [];
+    let toShelf = 0;
+    let toReceiving = 0;
     for (const p of planned) {
       if (p.plan.delta === 0) continue;
-      const upLocationId = p.plan.delta > 0 ? ((await singleRealLocation(tx, p.pair.skuId)) ?? undefined) : undefined;
+      const upLocationId = p.plan.delta > 0 ? ((await shelfForIncrease(tx, p.pair.skuId)) ?? undefined) : undefined;
+      if (upLocationId) toShelf++;
+      else if (p.plan.delta > 0) toReceiving++;
       await applyStockDelta(tx, {
         skuId: p.pair.skuId,
         delta: p.plan.delta,
@@ -539,6 +543,7 @@ export async function runApply(d: Deps, stock: StockInput, apply: boolean): Prom
       });
       touched.push(p.pair.skuId);
     }
+    d.log(`   늘어난 품목: 선반 ${toShelf} · 입고기본존 ${toReceiving}`);
 
     await replacePairs(tx, pairs, []);
     const runId = await insertRun(tx, {
