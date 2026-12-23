@@ -1266,6 +1266,33 @@ describeIfDb('stock summary by group (DB integration, rollback-only)', () => {
     });
   });
 
+  it('reads an imported label as a registered shelf of each warehouse on its own', async () => {
+    await inRollbackTx(async (tx) => {
+      const { warehouse, otherWarehouse, standalone } = await seed(tx);
+      const [here] = await shelves(tx, warehouse.id, 'Z-02', ['09']);
+      const [there] = await shelves(tx, otherWarehouse.id, 'A', ['00']);
+      await tx.insert(wmsTables.stockLedgers).values([
+        { skuId: standalone.id, warehouseId: warehouse.id, locationId: here.id, stockState: 'ON_HAND', qty: 1 },
+        { skuId: standalone.id, warehouseId: otherWarehouse.id, locationId: there.id, stockState: 'ON_HAND', qty: 1 },
+      ]);
+      await tx.insert(wmsTables.skuShelfPositions).values({ skuId: standalone.id, positionCode: 'z-2-9' });
+
+      const { data } = await listGroups({}, tx);
+      const usual = data
+        .flatMap((group) => group.skus)
+        .filter((sku) => sku.skuId === standalone.id)
+        .map((sku) => [sku.warehouseId, sku.usualShelfId, sku.usualShelfCode, sku.canRememberUsual]);
+
+      expect(usual).toHaveLength(2);
+      expect(usual).toEqual(
+        expect.arrayContaining([
+          [warehouse.id, here.id, 'Z-02-09', false],
+          [otherWarehouse.id, null, 'z-2-9', true],
+        ]),
+      );
+    });
+  });
+
   it('shows the usual shelf of this warehouse before the imported label, apart from the shelf holding stock', async () => {
     await inRollbackTx(async (tx) => {
       const { warehouse, otherWarehouse, standalone } = await seed(tx);

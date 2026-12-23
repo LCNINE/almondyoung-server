@@ -12,7 +12,7 @@ import {
 import { PutawayPendingItemDto, PutawayPendingListDto, TodayPutawayListDto } from '../dto/putaway-pending.dto';
 import { readSkuImageFileIds } from '../../sku-catalog/services/sku-image-files';
 import { readPrimaryBarcodes } from '../../sku-catalog/services/sku-primary-barcode';
-import { readUsualShelves, UsualShelf } from '../../core/services/usual-shelf';
+import { ResolvedShelf, resolveUsualShelves } from '../../core/services/usual-shelf';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -73,16 +73,21 @@ type PendingItemBase = Omit<
 export function withSkuFacts(
   items: readonly PendingItemBase[],
   imageFileIdsBySku: ReadonlyMap<string, string[]>,
-  usualBySku: ReadonlyMap<string, UsualShelf>,
+  usualBySku: ReadonlyMap<string, ResolvedShelf>,
   barcodeBySku: ReadonlyMap<string, string>,
 ): PutawayPendingItemDto[] {
-  return items.map((item) => ({
-    ...item,
-    imageFileIds: imageFileIdsBySku.get(item.skuId) ?? [],
-    usualLocationCode: usualBySku.get(item.skuId)?.usualLocationCode ?? null,
-    canRememberUsual: usualBySku.get(item.skuId)?.canRememberUsual ?? false,
-    barcode: barcodeBySku.get(item.skuId) ?? null,
-  }));
+  return items.map((item) => {
+    const usual = usualBySku.get(item.skuId);
+
+    return {
+      ...item,
+      imageFileIds: imageFileIdsBySku.get(item.skuId) ?? [],
+      // 등록되지 않은 글자는 넣을 수 있는 선반이 아니므로 정해진 선반이 없는 것으로 보인다.
+      usualLocationCode: usual?.id ? usual.code : null,
+      canRememberUsual: usual?.canRemember ?? false,
+      barcode: barcodeBySku.get(item.skuId) ?? null,
+    };
+  });
 }
 
 /**
@@ -201,7 +206,7 @@ export class InboundPutawayReader {
       const last = limited[limited.length - 1];
       const pageSkuIds = limited.map((row) => row.skuId);
       const imageFileIdsBySku = await readSkuImageFileIds(trx, pageSkuIds);
-      const usualBySku = await readUsualShelves(trx, pageSkuIds, warehouseId);
+      const usualBySku = await resolveUsualShelves(trx, pageSkuIds, warehouseId);
       const barcodeBySku = await readPrimaryBarcodes(trx, pageSkuIds);
 
       return {
@@ -221,6 +226,7 @@ export class InboundPutawayReader {
               canPutaway,
               putawayBlockReason,
               skuId: row.skuId,
+              productName: row.groupName ?? row.skuName,
               skuName: row.skuName,
               skuCode: row.skuCode,
               pendingQty: Number(row.pendingQty),

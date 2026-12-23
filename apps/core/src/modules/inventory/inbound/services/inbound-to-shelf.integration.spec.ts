@@ -245,6 +245,78 @@ describeIfDb('입고하면서 선반까지 넣기 (PostgreSQL)', () => {
     });
   });
 
+  describe('묶음 적치', () => {
+    const putawayBatch = (
+      tx: DbTx,
+      lines: { lineId: string; quantity: number }[],
+      toLocationId: string,
+      idempotencyKey = randomUUID(),
+    ) =>
+      makeInboundService(db).putawayBatchFromOrigin(
+        { lines, toLocationId, shelfInput: 'scan', rememberAsUsual: true, idempotencyKey },
+        tx,
+      );
+
+    async function receiveMany(tx: DbTx, warehouseId: string, skuId: string, quantities: number[]) {
+      const lines: { lineId: string; quantity: number }[] = [];
+      for (const quantity of quantities) {
+        const received = await receive(tx, warehouseId, [{ skuId, quantity }]);
+        lines.push({ lineId: received.lines[0].id, quantity });
+      }
+
+      return lines;
+    }
+
+    it('여러 회차의 같은 상품을 한 선반에 넣고 기억하며, 같은 키로 다시 보내면 더 넣지 않는다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const { warehouse, skuA, shelf1 } = await seed(tx);
+        const lines = await receiveMany(tx, warehouse.id, skuA.id, [1, 2, 3]);
+        const key = randomUUID();
+
+        const first = await putawayBatch(tx, lines, shelf1.id, key);
+        const again = await putawayBatch(tx, lines, shelf1.id, key);
+
+        expect(first).toEqual({ success: true, usualShelfSet: true, workLogIds: expect.any(Array) });
+        expect(again).toEqual(first);
+        expect(await onHand(tx, skuA.id)).toEqual({ [shelf1.id]: 6 });
+        expect(await usualOf(tx, skuA.id)).toBe(shelf1.id);
+
+        const logs = await tx
+          .select({ id: wmsTables.inboundWorkLogs.id, lineId: wmsTables.inboundWorkLogs.lineId })
+          .from(wmsTables.inboundWorkLogs)
+          .where(and(eq(wmsTables.inboundWorkLogs.skuId, skuA.id), eq(wmsTables.inboundWorkLogs.type, 'PUTAWAY')));
+        const lineByLog = new Map(logs.map((log) => [log.id, log.lineId]));
+        expect(first.workLogIds.map((id) => lineByLog.get(id))).toEqual(lines.map((line) => line.lineId));
+      });
+    });
+
+    it('한 줄이라도 틀리면 모두 그대로 둔다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const { warehouse, otherWarehouse, skuA, skuB, shelf1, location } = await seed(tx);
+        const [good, over] = await receiveMany(tx, warehouse.id, skuA.id, [2, 3]);
+        const [otherSku] = await receiveMany(tx, warehouse.id, skuB.id, [1]);
+        const [otherPlace] = await receiveMany(tx, otherWarehouse.id, skuA.id, [1]);
+        const zone = await location.getSystemLocationByRole(warehouse.id, 'inbound_default', tx);
+        const wrong = [{ ...over, quantity: 4 }, otherSku, otherPlace, { lineId: randomUUID(), quantity: 1 }];
+
+        for (const line of wrong) {
+          await expect(
+            tx.transaction((savepoint) => putawayBatch(savepoint, [good, line], shelf1.id)),
+          ).rejects.toThrow();
+        }
+
+        expect(await onHand(tx, skuA.id)).toMatchObject({ [zone.id]: 5 });
+        expect(await onHand(tx, skuA.id)).not.toHaveProperty(shelf1.id);
+        expect(await usualOf(tx, skuA.id)).toBeNull();
+        const pending = await makeInboundPutawayReader(db).listPending(
+          { warehouseId: warehouse.id, skuIds: [skuA.id] },
+          tx,
+        );
+        expect(pending.items.map((item) => item.pendingQty).sort()).toEqual([2, 3]);
+      });
+    });
+  });
+
   it('랙이 없으면 랙까지 만들고, 같은 번호를 다시 만들면 같은 선반을 돌려준다', async () => {
     await inRollbackTx(db, async (tx) => {
       const { warehouse, column, location } = await seed(tx);

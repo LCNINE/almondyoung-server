@@ -1,3 +1,5 @@
+import { SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { BadRequestError } from '@app/shared';
 import { wmsTables } from '../../schema/inventory.schema';
 import { lockWorkLocations } from '../../shared/locks/location-work-lock';
@@ -125,5 +127,112 @@ describe('InboundReceiptKernel.recordArrival 줄별 선반', () => {
     );
     expect(receive).not.toHaveBeenCalled();
     expect(valuesOf(wmsTables.inboundReceipts)).toEqual([]);
+  });
+});
+
+describe('InboundReceiptKernel.putawayLines', () => {
+  function buildBatch(lines: { id: string; skuId: string; receiptId: string }[], warehouses: Record<string, string>) {
+    const steps: string[] = [];
+    const wheres: string[] = [];
+    const tx = {
+      select: () => ({
+        from: (table: unknown) => {
+          const isLines = table === wmsTables.inboundReceiptLines;
+          const query = {
+            where: (where: SQL) => {
+              wheres.push(...new PgDialect().sqlToQuery(where).params.map(String));
+
+              return query;
+            },
+            orderBy: () => query,
+            limit: () => query,
+            for: (strength: string) => {
+              const id = wheres.at(-1) ?? '';
+              steps.push(isLines ? `lines ${strength}` : `receipt ${id} ${strength}`);
+
+              return Promise.resolve(
+                isLines
+                  ? lines.map((line) => ({ originLocationId: 'zone', ...line }))
+                  : [{ id, warehouseId: warehouses[id] }],
+              );
+            },
+          };
+
+          return query;
+        },
+      }),
+    };
+    jest
+      .mocked(acquireStockAvailabilityLocks)
+      .mockReset()
+      .mockImplementation(() => {
+        steps.push('stock');
+
+        return Promise.resolve();
+      });
+    jest
+      .mocked(lockWorkLocations)
+      .mockReset()
+      .mockImplementation((_tx, ids) => {
+        steps.push(`locations ${[...new Set(ids)].join(',')}`);
+
+        return Promise.resolve(new Map());
+      });
+    const kernel = new InboundReceiptKernel({} as never, {} as never, {} as never, {} as never);
+    const putaway = jest.spyOn(kernel, 'putaway').mockImplementation((input) => {
+      steps.push(`putaway ${input.receiptLineId}`);
+
+      return Promise.resolve({ skuId: 'sku', warehouseId: 'warehouse', workLogId: `log-${input.receiptLineId}` });
+    });
+    const run = (ids: string[]) =>
+      kernel.putawayLines(
+        ids.map((receiptLineId) => ({ receiptLineId, toLocationId: 'shelf', quantity: 1, eventKey: receiptLineId })),
+        tx as never,
+      );
+
+    return { run, steps, putaway };
+  }
+
+  it('모든 줄, 회차(id 순), 재고, 선반을 차례로 잠근 뒤에 한 줄씩 넣는다', async () => {
+    const { run, steps } = buildBatch(
+      [
+        { id: 'a', skuId: 'sku', receiptId: 'r2' },
+        { id: 'b', skuId: 'sku', receiptId: 'r1' },
+        { id: 'c', skuId: 'sku', receiptId: 'r2' },
+      ],
+      { r1: 'warehouse', r2: 'warehouse' },
+    );
+
+    const result = await run(['c', 'a', 'b']);
+
+    expect(steps).toEqual([
+      'lines update',
+      'receipt r1 no key update',
+      'receipt r2 no key update',
+      'stock',
+      'locations zone,shelf',
+      'putaway c',
+      'putaway a',
+      'putaway b',
+    ]);
+    expect(result).toEqual({ skuId: 'sku', warehouseId: 'warehouse', workLogIds: ['log-c', 'log-a', 'log-b'] });
+  });
+
+  it.each([
+    ['상품이 섞이면', [{ id: 'b', skuId: 'other', receiptId: 'r1' }], { r1: 'warehouse' }],
+    ['창고가 섞이면', [{ id: 'b', skuId: 'sku', receiptId: 'r2' }], { r1: 'warehouse', r2: 'elsewhere' }],
+  ])('%s 재고를 잠그기 전에 400', async (_label, extra, warehouses) => {
+    const { run, steps, putaway } = buildBatch([{ id: 'a', skuId: 'sku', receiptId: 'r1' }, ...extra], warehouses);
+
+    await expect(run(['a', 'b'])).rejects.toBeInstanceOf(BadRequestError);
+    expect(steps).not.toContain('stock');
+    expect(putaway).not.toHaveBeenCalled();
+  });
+
+  it('없는 줄이 있으면 한 줄도 넣지 않고 404', async () => {
+    const { run, putaway } = buildBatch([{ id: 'a', skuId: 'sku', receiptId: 'r1' }], { r1: 'warehouse' });
+
+    await expect(run(['a', 'b'])).rejects.toMatchObject({ status: 404 });
+    expect(putaway).not.toHaveBeenCalled();
   });
 });

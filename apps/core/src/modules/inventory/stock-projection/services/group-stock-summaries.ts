@@ -1,6 +1,7 @@
 import { StockSummaryGroupDto, StockSummaryGroupSkuDto } from '../dto/stock-summary-by-group.dto';
 import { IncomingStock, skuWarehouseKey } from './incoming-stock';
 import { physicalQuantity } from './physical-quantity';
+import { ResolvedShelf, UsualShelfFields, usualShelfFields } from '../../core/services/usual-shelf';
 
 export interface GroupStockSummaryRow extends Omit<
   StockSummaryGroupSkuDto,
@@ -13,6 +14,7 @@ export interface GroupStockSummaryRow extends Omit<
   | 'unitPrice'
   | 'unitCost'
   | keyof IncomingStock
+  | keyof UsualShelfFields
 > {
   groupId: string | null;
   groupName: string;
@@ -29,6 +31,7 @@ export interface GroupStockDetails {
   unitCostBySku?: ReadonlyMap<string, number | null>;
   supplierNameByGroup?: ReadonlyMap<string, string>;
   incomingBySkuWarehouse?: ReadonlyMap<string, IncomingStock>;
+  usualShelfBySkuWarehouse?: ReadonlyMap<string, ResolvedShelf>;
 }
 
 /** DB에서 정렬·페이지 처리한 행의 순서를 유지한다. */
@@ -83,7 +86,7 @@ export function groupStockSummaries(
       warehouseId: row.warehouseId,
       warehouseName: row.warehouseName,
       shelfPosition: row.shelfPosition,
-      usualShelfCode: row.usualShelfCode,
+      ...usualShelfFields(details.usualShelfBySkuWarehouse?.get(skuWarehouseKey(row.skuId, row.warehouseId))),
       variantIds: variantIdsBySku.get(row.skuId) ?? [],
       stockType: row.stockType,
       barcodes: barcodesBySku.get(row.skuId) ?? [],

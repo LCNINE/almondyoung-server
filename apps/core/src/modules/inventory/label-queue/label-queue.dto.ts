@@ -43,6 +43,11 @@ export class LabelQueueListQueryDto {
   @IsOptional()
   @IsIn(LABEL_QUEUE_SORTS)
   sort?: LabelQueueSort;
+
+  @ApiPropertyOptional({ description: '주면 줄마다 이 창고의 정해진 선반과 들어간 곳을 함께 싣는다' })
+  @IsOptional()
+  @IsUUID()
+  warehouseId?: string;
 }
 
 export class LabelQueueAddItemDto {
@@ -131,6 +136,21 @@ export class LabelQueueExpectedLineDto {
   copies!: number;
 }
 
+export class LabelQueueReceiveShelfDto {
+  @ApiProperty({ description: '선반을 고른 줄 id. ids 에 있어야 한다' })
+  @IsUUID('all')
+  id!: string;
+
+  @ApiProperty({ description: '넣을 선반 로케이션 ID — 입고 창고의 사용 중인 일반 로케이션' })
+  @IsUUID()
+  locationId!: string;
+
+  @ApiPropertyOptional({ description: '상품의 정해진 선반이 없으면 이 선반으로 정한다' })
+  @IsOptional()
+  @IsBoolean()
+  rememberAsUsual?: boolean;
+}
+
 export class LabelQueueReceiveDto extends WarehouseOperationVersionDto {
   @ApiProperty({ type: [String], description: '입고할 줄 id. 미입고 줄만 입고한다' })
   @IsArray()
@@ -161,6 +181,26 @@ export class LabelQueueReceiveDto extends WarehouseOperationVersionDto {
   @ValidateNested({ each: true })
   @Type(() => LabelQueueExpectedLineDto)
   expected?: LabelQueueExpectedLineDto[];
+
+  @ApiPropertyOptional({
+    type: [LabelQueueReceiveShelfDto],
+    description: '줄마다 넣을 선반. 보내지 않은 줄은 입고기본존으로 들어가 적치 대기로 남는다',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(LABEL_QUEUE_MAX_ITEMS)
+  @IsObject({ each: true })
+  @ValidateNested({ each: true })
+  @Type(() => LabelQueueReceiveShelfDto)
+  shelves?: LabelQueueReceiveShelfDto[];
+}
+
+export class LabelQueueLandedDto {
+  @ApiProperty({ type: String, nullable: true, description: '들어간 선반 코드. 적치 대기면 null' })
+  code!: string | null;
+
+  @ApiProperty({ description: '입고존에 남아 적치를 기다린다' })
+  pending!: boolean;
 }
 
 export class LabelQueueLineDto {
@@ -196,6 +236,31 @@ export class LabelQueueLineDto {
 
   @ApiProperty()
   createdAt!: string;
+
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    description: '정해진 선반 로케이션 ID — 등록된 쓰는 선반일 때만. warehouseId 를 줬을 때만 싣는다',
+  })
+  usualShelfId?: string | null;
+
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    description: '정해진 선반 코드, usualShelfId 가 null 이면 가져온 글자. warehouseId 를 줬을 때만 싣는다',
+  })
+  usualShelfCode?: string | null;
+
+  @ApiPropertyOptional({ description: '고른 선반을 서버가 기억할 수 있다. warehouseId 를 줬을 때만 싣는다' })
+  canRememberUsual?: boolean;
+
+  @ApiPropertyOptional({
+    type: LabelQueueLandedDto,
+    nullable: true,
+    description:
+      '입고됨 줄의 상품이 이 창고에 가장 최근에 들어간 곳. 적치가 끝났거나 입고 기록이 없거나 미입고 줄이면 null. warehouseId 를 줬을 때만 싣는다',
+  })
+  landed?: LabelQueueLandedDto | null;
 }
 
 export class LabelQueueListDto {

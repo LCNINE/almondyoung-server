@@ -27,7 +27,6 @@ import { NotFoundError } from '@app/shared';
 import { InjectTypedDb, DbService } from '@app/db';
 import { wmsTables, wmsSchema, DbTx } from '../../schema/inventory.schema';
 import { StockEventStore } from '../../core/repositories/stock-event.store';
-import { readUsualShelfCode, usualShelf, usualShelfCodeSql, usualShelfOn } from '../../core/services/usual-shelf';
 import { GetStockQueryDto } from '../dto/get-stock-query.dto';
 import { GetStockSummaryListQueryDto, StockSummaryListItemDto } from '../dto/stock-summary-list.dto';
 import { CurrentStockDto } from '../dto/current-stock.dto';
@@ -71,7 +70,12 @@ import {
 import { remainingUnshippedQuantity, unshippedDemandPredicate } from './unshipped-demand';
 import { unshippedOrders } from './unshipped-orders';
 import { UnshippedOrdersResponseDto } from '../dto/unshipped-orders.dto';
-import { readUsualShelves } from '../../core/services/usual-shelf';
+import {
+  readUsualShelves,
+  ResolvedShelf,
+  resolveUsualShelves,
+  usualShelfFields,
+} from '../../core/services/usual-shelf';
 import { StockEventListQueryDto, StockEventListResponseDto } from '../dto/stock-event-list.dto';
 import {
   MANUAL_OUT_REASON,
@@ -383,7 +387,6 @@ export class StockProjectionReader {
             shelfPosition: sql<string | null>`coalesce(${ledgerShelves.code}, ${skuShelfPositions.positionCode})`.as(
               'shelf_position',
             ),
-            usualShelfCode: usualShelfCodeSql.as('usual_shelf_code'),
             stockType: skus.stockType,
             onHandQty: v.onHandQty,
             defectiveQty: v.defectiveQty,
@@ -408,7 +411,6 @@ export class StockProjectionReader {
           .innerJoin(skus, eq(skus.id, v.skuId))
           .leftJoin(skuGroups, eq(skuGroups.id, skus.groupId))
           .leftJoin(skuShelfPositions, eq(skuShelfPositions.skuId, v.skuId))
-          .leftJoin(usualShelf, usualShelfOn(v.warehouseId))
           .leftJoin(ledgerShelves, and(eq(ledgerShelves.skuId, v.skuId), eq(ledgerShelves.warehouseId, v.warehouseId)))
           .leftJoin(replenishmentSkuOverrides, eq(replenishmentSkuOverrides.skuId, v.skuId))
           .leftJoin(unshipped, and(eq(unshipped.skuId, v.skuId), eq(unshipped.warehouseId, v.warehouseId)))
@@ -671,6 +673,7 @@ export class StockProjectionReader {
             unitCostBySku: new Map(unitCosts.map((cost) => [cost.skuId, cost.unitCost])),
             supplierNameByGroup: new Map(groupSuppliers.map((supplier) => [supplier.groupKey, supplier.name])),
             incomingBySkuWarehouse,
+            usualShelfBySkuWarehouse: await this.usualShelvesByWarehouse(trx, pageSkuRows),
           },
         ),
         total: countResult?.total ?? 0,
@@ -995,6 +998,23 @@ export class StockProjectionReader {
     };
   }
 
+  private async usualShelvesByWarehouse(
+    trx: DbTx,
+    rows: readonly { skuId: string; warehouseId: string }[],
+  ): Promise<Map<string, ResolvedShelf>> {
+    const shelves = new Map<string, ResolvedShelf>();
+
+    for (const warehouseId of new Set(rows.map((row) => row.warehouseId))) {
+      const skuIds = rows.filter((row) => row.warehouseId === warehouseId).map((row) => row.skuId);
+
+      for (const [skuId, shelf] of await resolveUsualShelves(trx, skuIds, warehouseId)) {
+        shelves.set(skuWarehouseKey(skuId, warehouseId), shelf);
+      }
+    }
+
+    return shelves;
+  }
+
   async getBySkuAndWarehouse(skuId: string, warehouseId: string, tx?: DbTx) {
     const summary = await this.dbService.run(async (trx) => {
       const [row] = await trx
@@ -1022,7 +1042,7 @@ export class StockProjectionReader {
       tx,
     );
 
-    const usualShelfCode = await this.dbService.run((trx) => readUsualShelfCode(trx, skuId, warehouseId), tx);
+    const usualShelves = await this.dbService.run((trx) => resolveUsualShelves(trx, [skuId], warehouseId), tx);
 
     return {
       summary: summary
@@ -1039,7 +1059,7 @@ export class StockProjectionReader {
           }
         : null,
       details,
-      usualShelfCode,
+      ...usualShelfFields(usualShelves.get(skuId.toLowerCase())),
     };
   }
 

@@ -9,15 +9,7 @@ import {
 import { ReceiptLineState } from '../dto/inbound-receipt-state.dto';
 import { InboundReservationRelease } from '../kernel/inbound-reservation-release.port';
 import { receiptActionPolicy, ReceiptPolicyFacts } from './inbound-receipt-policy';
-import { usualShelfOf } from '../../core/services/usual-shelf';
-
-interface PrimaryLocationRow {
-  primaryLocationId: string | null;
-  primaryCode: string | null;
-  primaryWarehouseId: string | null;
-  primaryIsActive: boolean | null;
-  primaryIsSystem: boolean | null;
-}
+import { resolveUsualShelves } from '../../core/services/usual-shelf';
 
 export interface ReceiptFactsRow extends Omit<
   ReceiptLineState,
@@ -143,29 +135,19 @@ export class InboundReceiptStateReader {
 
   async getLineState(params: { lineId: string; warehouseId: string }, tx?: DbTx): Promise<ReceiptLineState> {
     return this.dbService.run(async (trx) => {
-      // 평소 선반은 같은 문장에 붙인다 — 상태 조회는 한 번의 쿼리로 끝난다.
       const rows = (await trx.execute(
-        sql`WITH ${receiptFactsCtes(sql`irl.id = ${params.lineId}::uuid`)}
-          SELECT facts.*, s.primary_location_id AS "primaryLocationId", pl.code AS "primaryCode",
-            pl.warehouse_id AS "primaryWarehouseId", pl.is_active AS "primaryIsActive", pl.is_system AS "primaryIsSystem"
-          FROM facts
-          LEFT JOIN skus s ON s.id = facts."skuId"
-          LEFT JOIN locations pl ON pl.id = s.primary_location_id`,
-      )) as unknown as Array<ReceiptFactsRow & PrimaryLocationRow>;
+        sql`WITH ${receiptFactsCtes(sql`irl.id = ${params.lineId}::uuid`)} SELECT * FROM facts`,
+      )) as unknown as ReceiptFactsRow[];
       const row = rows[0];
       if (!row) throw new NotFoundException('inbound line not found');
       if (row.warehouseId.toLowerCase() !== params.warehouseId.toLowerCase())
         throw new ForbiddenException('warehouse mismatch');
-      const usual = usualShelfOf(
-        {
-          primaryLocationId: row.primaryLocationId,
-          code: row.primaryCode,
-          warehouseId: row.primaryWarehouseId,
-          isActive: row.primaryIsActive,
-          isSystem: row.primaryIsSystem,
-        },
-        row.warehouseId,
-      );
+      const shelf = (await resolveUsualShelves(trx, [row.skuId], row.warehouseId)).get(row.skuId);
+      const usual = {
+        usualLocationId: shelf?.id ?? null,
+        usualLocationCode: shelf?.id ? shelf.code : null,
+        canRememberUsual: shelf?.canRemember ?? false,
+      };
       const state = receiptStateFromFacts(row);
       const cancelReservations = state.canCancel
         ? await this.reservations.preview(

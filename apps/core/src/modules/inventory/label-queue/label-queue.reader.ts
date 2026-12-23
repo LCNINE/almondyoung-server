@@ -1,9 +1,29 @@
 import { Injectable } from '@nestjs/common';
-import { asc, desc, eq, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, lt, sql, type SQL } from 'drizzle-orm';
 import { InjectTypedDb, DbService } from '@app/db';
 import { wmsTables, wmsSchema, DbTx } from '../schema/inventory.schema';
 import { labelQueueLines } from './label-queue.schema';
-import type { LabelQueueLineDto, LabelQueueSort } from './label-queue.dto';
+import type { LabelQueueLandedDto, LabelQueueLineDto, LabelQueueSort } from './label-queue.dto';
+import { resolveUsualShelves, usualShelfFields } from '../core/services/usual-shelf';
+
+interface LandedRow {
+  code: string | null;
+  isSystem: boolean | null;
+  quantity: number;
+  putawayQty: number;
+  returnedQty: number;
+  canceledQty: number;
+}
+
+export function landedOf(row: LandedRow | undefined): LabelQueueLandedDto | null {
+  if (!row || row.code === null) return null;
+
+  const remaining = row.quantity - row.putawayQty - row.returnedQty - row.canceledQty;
+
+  if (remaining <= 0) return null;
+
+  return row.isSystem ? { code: null, pending: true } : { code: row.code, pending: false };
+}
 
 @Injectable()
 export class LabelQueueReader {
@@ -13,12 +33,70 @@ export class LabelQueueReader {
     return this.dbService.run((trx) => this.select(trx, sort), tx);
   }
 
+  /** 줄마다 이 창고의 정해진 선반을 붙이고, 입고됨 줄에는 들어간 곳을 붙인다. */
+  async listForWarehouse(sort: LabelQueueSort, warehouseId: string, tx?: DbTx): Promise<LabelQueueLineDto[]> {
+    return this.dbService.run(async (trx) => {
+      const lines = await this.select(trx, sort);
+      const usual = await resolveUsualShelves(
+        trx,
+        lines.map((line) => line.skuId),
+        warehouseId,
+      );
+      const landed = await this.readLatestReceipts(
+        trx,
+        lines.filter((line) => line.received).map((line) => line.skuId),
+        warehouseId,
+      );
+
+      return lines.map((line) => ({
+        ...line,
+        ...usualShelfFields(usual.get(line.skuId)),
+        landed: line.received ? landedOf(landed.get(line.skuId)) : null,
+      }));
+    }, tx);
+  }
+
   async get(id: string, tx?: DbTx): Promise<LabelQueueLineDto | undefined> {
     return this.dbService.run(async (trx) => {
       const [line] = await this.select(trx, 'created', eq(labelQueueLines.id, id));
 
       return line;
     }, tx);
+  }
+
+  private async readLatestReceipts(trx: DbTx, skuIds: string[], warehouseId: string): Promise<Map<string, LandedRow>> {
+    if (skuIds.length === 0) return new Map();
+
+    const { inboundReceiptLines, inboundReceipts, locations } = wmsTables;
+    const rows = await trx
+      .selectDistinctOn([inboundReceiptLines.skuId], {
+        skuId: inboundReceiptLines.skuId,
+        code: locations.code,
+        isSystem: locations.isSystem,
+        quantity: inboundReceiptLines.quantity,
+        putawayQty: inboundReceiptLines.putawayFromOriginQty,
+        returnedQty: inboundReceiptLines.returnedQty,
+        canceledQty: inboundReceiptLines.canceledQty,
+      })
+      .from(inboundReceiptLines)
+      .innerJoin(inboundReceipts, eq(inboundReceipts.id, inboundReceiptLines.receiptId))
+      .leftJoin(locations, eq(locations.id, inboundReceiptLines.originLocationId))
+      .where(
+        and(
+          inArray(inboundReceiptLines.skuId, skuIds),
+          eq(inboundReceipts.warehouseId, warehouseId),
+          eq(inboundReceipts.status, 'posted'),
+          lt(inboundReceiptLines.canceledQty, inboundReceiptLines.quantity),
+        ),
+      )
+      .orderBy(
+        inboundReceiptLines.skuId,
+        desc(inboundReceipts.occurredAt),
+        desc(inboundReceiptLines.createdAt),
+        desc(inboundReceiptLines.id),
+      );
+
+    return new Map(rows.map((row) => [row.skuId, row]));
   }
 
   private async select(trx: DbTx, sort: LabelQueueSort, where?: SQL): Promise<LabelQueueLineDto[]> {

@@ -3,12 +3,20 @@ import { Injectable, NotFoundException, BadRequestException } from '@nestjs/comm
 import { InjectTypedDb } from '@app/db/decorators';
 import { wmsTables, wmsSchema, DbTx } from '../../schema/inventory.schema';
 import { DbService } from '@app/db';
+import { BadRequestError } from '@app/shared';
 import { and, eq, sql, gte, lt, lte, desc, inArray } from 'drizzle-orm';
 import { SkuCatalogService } from '../../sku-catalog/services/sku-catalog.service';
 import { StockEventStore } from '../../core/repositories/stock-event.store';
 import { InventoryIdempotencyService } from '../../core/services/inventory-idempotency.service';
 import { SimpleInboundDto, IndividualInboundDto, UpdateInboundLineMemoDto } from '../dto/simple-inbound.dto';
-import { CancelInboundDto, CancelPutawayDto, PutawayRequestDto, ReturnInboundDto } from '../dto/simple-inbound.dto';
+import {
+  CancelInboundDto,
+  CancelPutawayDto,
+  PutawayBatchRequestDto,
+  PutawayBatchResponseDto,
+  PutawayRequestDto,
+  ReturnInboundDto,
+} from '../dto/simple-inbound.dto';
 import { ArrivalLineInput, InboundReceiptKernel } from '../kernel/inbound-receipt.kernel';
 import { InboundReceiptHistoryResponseDto } from '../dto/inbound-response.dto';
 import { InboundReceiptLineMapper, InboundReceiptMapper } from '../mappers/inbound.mapper';
@@ -18,7 +26,7 @@ import { toHistoryCancelBlockReason } from './inbound-receipt-policy';
 import { getTableColumns } from 'drizzle-orm';
 import { InboundReceipt } from '../../schema/inventory.schema';
 import { ReplayableDates } from '../../shared/mappers/stored-date';
-import { rememberInboundShelf, rememberUsualShelf } from '../../core/services/usual-shelf';
+import { rememberInboundShelf, rememberInboundShelves } from '../../core/services/usual-shelf';
 
 @Injectable()
 export class InboundService {
@@ -155,14 +163,11 @@ export class InboundService {
   }
 
   private async rememberShelves(dto: SimpleInboundDto, tx: DbTx): Promise<void> {
-    // 여러 창고의 입고가 같은 상품들을 반대 순서로 잠그지 않게 상품 순서로 적는다.
-    const items = [...dto.items].sort((a, b) => a.skuId.localeCompare(b.skuId));
+    const lines = dto.items.flatMap(({ skuId, locationId, rememberAsUsual }) =>
+      rememberAsUsual === true && locationId ? [{ skuId, locationId }] : [],
+    );
 
-    for (const item of items) {
-      if (item.rememberAsUsual === true && item.locationId) {
-        await rememberInboundShelf(tx, item.skuId, item.locationId, dto.warehouseId);
-      }
-    }
+    await rememberInboundShelves(tx, lines, dto.warehouseId);
   }
 
   /** 입고 전 SKU 존재 확인 — 현행 404 계약(`SKU ${id} not found`)을 유지한다. */
@@ -408,8 +413,46 @@ export class InboundService {
         );
         const usualShelfSet =
           dto.rememberAsUsual === true &&
-          (await rememberUsualShelf(tx, line.skuId, dto.toLocationId, line.warehouseId));
+          (await rememberInboundShelf(tx, line.skuId, dto.toLocationId, line.warehouseId));
         return { success: true, usualShelfSet, workLogId: line.workLogId };
+      },
+      tx,
+    );
+  }
+
+  // 묶음 적치: 같은 상품의 여러 라인을 한 선반으로 — 전부 넣거나 전부 안 넣는다
+  async putawayBatchFromOrigin(
+    dto: PutawayBatchRequestDto,
+    tx?: DbTx,
+    actorId?: string,
+  ): Promise<PutawayBatchResponseDto> {
+    if (new Set(dto.lines.map((line) => line.lineId.toLowerCase())).size !== dto.lines.length) {
+      throw new BadRequestError('같은 입고 줄을 두 번 보낼 수 없어요');
+    }
+
+    const endpoint = warehouseEndpoint('inbound.putaway_batch', dto);
+    const toLocationId = dto.toLocationId.toLowerCase();
+
+    return this.idempotency.withIdempotency(
+      endpoint,
+      dto.idempotencyKey,
+      warehouseRequest(dto, actorId),
+      async (tx) => {
+        const { skuId, warehouseId, workLogIds } = await this.receiptKernel.putawayLines(
+          dto.lines.map((line, i) => ({
+            receiptLineId: line.lineId.toLowerCase(),
+            toLocationId,
+            quantity: line.quantity,
+            shelfInput: dto.shelfInput,
+            // 원장 키 칸이 128자라 줄 id 대신 순번을 붙인다 — 본문이 같아야 재생되므로 순번도 같다.
+            eventKey: `${endpoint}:${dto.idempotencyKey}:${i}`,
+          })),
+          tx,
+        );
+        const usualShelfSet =
+          dto.rememberAsUsual === true && (await rememberInboundShelf(tx, skuId, toLocationId, warehouseId));
+
+        return { success: true, usualShelfSet, workLogIds };
       },
       tx,
     );

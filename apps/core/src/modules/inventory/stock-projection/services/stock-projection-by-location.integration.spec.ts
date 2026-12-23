@@ -112,16 +112,26 @@ describeIfDb('stock projection by-location (DB integration, rollback-only)', () 
       const setUsual = (primaryLocationId: string) =>
         tx.update(wmsTables.skus).set({ primaryLocationId }).where(eq(wmsTables.skus.id, sku.id));
 
-      expect(await read()).toEqual({ summary: null, details: [], usualShelfCode: null });
+      expect(await read()).toEqual({
+        summary: null,
+        details: [],
+        usualShelfId: null,
+        usualShelfCode: null,
+        canRememberUsual: true,
+      });
 
       await tx.insert(wmsTables.skuShelfPositions).values({ skuId: sku.id, positionCode: 'OLD-1' });
-      expect((await read()).usualShelfCode).toBe('OLD-1');
+      expect(await read()).toMatchObject({ usualShelfId: null, usualShelfCode: 'OLD-1', canRememberUsual: true });
 
       await setUsual(locA.id);
-      expect((await read()).usualShelfCode).toBe(locA.code);
+      expect(await read()).toMatchObject({
+        usualShelfId: locA.id,
+        usualShelfCode: locA.code,
+        canRememberUsual: false,
+      });
 
       await setUsual(other.locA.id);
-      expect((await read()).usualShelfCode).toBe('OLD-1');
+      expect(await read()).toMatchObject({ usualShelfId: null, usualShelfCode: 'OLD-1', canRememberUsual: false });
     });
   });
 

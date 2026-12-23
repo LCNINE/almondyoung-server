@@ -23,8 +23,12 @@ export class LabelQueueService {
     private readonly manager: LabelQueueManager,
   ) {}
 
-  async list(sort: LabelQueueSort, tx?: DbTx): Promise<LabelQueueListDto> {
-    return { lines: await this.reader.list(sort, tx) };
+  async list(sort: LabelQueueSort, warehouseId?: string, tx?: DbTx): Promise<LabelQueueListDto> {
+    const lines = warehouseId
+      ? await this.reader.listForWarehouse(sort, warehouseId, tx)
+      : await this.reader.list(sort, tx);
+
+    return { lines };
   }
 
   add(dto: LabelQueueAddDto, tx?: DbTx): Promise<LabelQueueAddResultDto> {

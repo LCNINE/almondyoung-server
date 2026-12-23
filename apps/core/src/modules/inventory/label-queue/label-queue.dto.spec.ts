@@ -7,6 +7,7 @@ import {
   LabelQueueConsumeDto,
   LabelQueueDeleteDto,
   LabelQueueListQueryDto,
+  LabelQueueReceiveDto,
   LabelQueueSetCopiesDto,
 } from './label-queue.dto';
 
@@ -94,4 +95,30 @@ describe('인쇄대기 DTO', () => {
       await rejection({ items: [item] }, LabelQueueConsumeDto);
     },
   );
+
+  it('목록의 창고는 uuid 만 받고, 안 보내도 된다', async () => {
+    await rejection({ warehouseId: '부천' }, LabelQueueListQueryDto);
+    await expect(pipe.transform({ warehouseId: ID }, meta(LabelQueueListQueryDto))).resolves.toMatchObject({
+      warehouseId: ID,
+    });
+  });
+
+  it('입고는 줄마다 고른 선반을 받고, 안 보내면 칸을 만들지 않는다', async () => {
+    const body = { ids: [ID], warehouseId: ID, idempotencyKey: 'k' };
+    const shelves = [{ id: ID, locationId: ID, rememberAsUsual: true }];
+
+    await expect(pipe.transform({ ...body, shelves }, meta(LabelQueueReceiveDto))).resolves.toMatchObject({ shelves });
+    expect(JSON.stringify(await pipe.transform(body, meta(LabelQueueReceiveDto)))).not.toContain('shelves');
+  });
+
+  it.each([
+    [{ id: 'line', locationId: ID }],
+    [{ id: ID, locationId: 'Z-02-09' }],
+    [{ id: ID }],
+    [{ id: ID, locationId: ID, rememberAsUsual: 'yes' }],
+    [[]],
+    [null],
+  ])('입고 선반 %j 는 거절한다', async (shelf) => {
+    await rejection({ ids: [ID], warehouseId: ID, idempotencyKey: 'k', shelves: [shelf] }, LabelQueueReceiveDto);
+  });
 });

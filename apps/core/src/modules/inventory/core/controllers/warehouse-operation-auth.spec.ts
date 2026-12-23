@@ -244,6 +244,7 @@ describe('warehouse v2 HTTP authorization and DTO contract', () => {
   it.each([
     '/inventory/stocks/adjust',
     '/inbound/simple',
+    '/inbound/putaway/batch',
     '/movement/move',
     '/stocktaking/scan-product',
     '/stocktaking/scan-location',

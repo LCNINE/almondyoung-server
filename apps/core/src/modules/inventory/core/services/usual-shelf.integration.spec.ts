@@ -159,6 +159,38 @@ describeIfDb('평소 선반 — 적치하며 비어 있을 때만 정한다 (Pos
     });
   });
 
+  it('가져온 위치가 등록된 선반이면 적치 화면도 그 선반을 보이고, 다른 선반에 적치해도 기억하지 않는다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { warehouse, sku } = await seedInbound(tx);
+      const usual = await zone(tx, warehouse.id, { code: 'Z-02-09' });
+      const other = await zone(tx, warehouse.id);
+      await tx.insert(wmsTables.skuShelfPositions).values({ skuId: sku.id, positionCode: 'z-2-9' });
+      const line = await receive(tx, warehouse.id, sku.id, 2);
+      const putaway = (toLocationId: string) =>
+        makeInboundService(db).putawayFromOrigin(
+          { lineId: line, toLocationId, quantity: 1, rememberAsUsual: true, idempotencyKey: randomUUID() },
+          tx,
+        );
+
+      const { items } = await makeInboundPutawayReader(db).listPending({ warehouseId: warehouse.id }, tx);
+      expect(items[0]).toMatchObject({
+        productName: sku.name,
+        usualLocationCode: 'Z-02-09',
+        canRememberUsual: false,
+      });
+      expect(await stateOf(tx, line, warehouse.id)).toMatchObject({
+        usualLocationId: usual.id,
+        usualLocationCode: 'Z-02-09',
+        canRememberUsual: false,
+      });
+
+      expect((await putaway(other.id)).usualShelfSet).toBe(false);
+      expect(await primaryOf(tx, sku.id)).toBeNull();
+      expect((await putaway(usual.id)).usualShelfSet).toBe(true);
+      expect(await primaryOf(tx, sku.id)).toBe(usual.id);
+    });
+  });
+
   it('입고 적치: 켜지 않으면 정하지 않고, 이미 정해진 선반은 다른 곳에 넣어도 바꾸지 않는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const { warehouse, sku } = await seedInbound(tx);

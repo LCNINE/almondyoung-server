@@ -33,6 +33,13 @@ export interface LabelQueueReceiveInput {
   idempotencyKey: string;
   contractVersion?: number;
   expected?: LabelQueueExpectedLine[];
+  shelves?: LabelQueueReceiveShelf[];
+}
+
+export interface LabelQueueReceiveShelf {
+  id: string;
+  locationId: string;
+  rememberAsUsual?: boolean;
 }
 
 export const LABEL_QUEUE_CHANGED_MESSAGE = '인쇄대기 매수가 바뀌었어요. 목록을 다시 확인해 주세요';
@@ -56,6 +63,17 @@ export function assertExpectedShape(ids: string[], expected: LabelQueueExpectedL
   const same = seen.size === expected.length && seen.size === ids.length && ids.every((id) => seen.has(id));
 
   if (!same) throw new BadRequestError(LABEL_QUEUE_EXPECTED_MESSAGE);
+}
+
+export const LABEL_QUEUE_SHELVES_MESSAGE = '선반(shelves)은 입고할 줄(ids)마다 한 번까지만 보낼 수 있습니다.';
+
+export function assertShelvesShape(ids: string[], shelves: LabelQueueReceiveShelf[] | undefined): void {
+  if (!shelves) return;
+
+  const chosen = new Set(shelves.map((shelf) => shelf.id.toLowerCase()));
+  const valid = chosen.size === shelves.length && [...chosen].every((id) => ids.includes(id));
+
+  if (!valid) throw new BadRequestError(LABEL_QUEUE_SHELVES_MESSAGE);
 }
 
 export function assertExpectedLines(
@@ -220,6 +238,8 @@ export class LabelQueueManager {
   ): Promise<{ received: number; lineIds: string[] }> {
     const ids = [...new Set(input.ids.map((id) => id.toLowerCase()))].sort();
     assertExpectedShape(ids, input.expected);
+    assertShelvesShape(ids, input.shelves);
+    const shelves = input.shelves && normalizeShelves(input.shelves);
     if (ids.length === 0) return { received: 0, lineIds: [] };
 
     return this.dbService.run(async (trx) => {
@@ -227,10 +247,13 @@ export class LabelQueueManager {
       return this.idempotency.withIdempotency(
         warehouseEndpoint('label-queue.receive', input),
         input.idempotencyKey,
-        input.expected
-          ? { warehouseId: input.warehouseId.toLowerCase(), ids, expected: normalizeExpected(input.expected) }
-          : { warehouseId: input.warehouseId.toLowerCase(), ids },
-        (inner) => this.receiveLines(inner, ids, input, actorId),
+        {
+          warehouseId: input.warehouseId.toLowerCase(),
+          ids,
+          ...(input.expected ? { expected: normalizeExpected(input.expected) } : {}),
+          ...(shelves ? { shelves } : {}),
+        },
+        (inner) => this.receiveLines(inner, ids, input, shelves ?? [], actorId),
         trx,
       );
     }, tx);
@@ -265,6 +288,7 @@ export class LabelQueueManager {
     trx: DbTx,
     ids: string[],
     input: LabelQueueReceiveInput,
+    shelves: Required<LabelQueueReceiveShelf>[],
     actorId: string | undefined,
   ): Promise<{ received: number; lineIds: string[] }> {
     const { warehouses } = wmsTables;
@@ -286,6 +310,10 @@ export class LabelQueueManager {
     if (input.expected) await this.assertSeenLines(trx, pending, ids, input.expected);
     if (pending.length === 0) return { received: 0, lineIds: [] };
 
+    const shelfByLine = new Map(
+      shelves.map(({ id, locationId, rememberAsUsual }) => [id, { locationId, rememberAsUsual }]),
+    );
+
     await this.inbound.simpleInbound(
       {
         warehouseId: input.warehouseId,
@@ -295,6 +323,7 @@ export class LabelQueueManager {
           skuId: line.skuId,
           quantity: line.copies,
           memo: LABEL_QUEUE_RECEIVE_MEMO,
+          ...shelfByLine.get(line.id),
         })),
       },
       trx,
@@ -325,5 +354,15 @@ export class LabelQueueManager {
 function normalizeExpected(expected: LabelQueueExpectedLine[]): LabelQueueExpectedLine[] {
   return expected
     .map((line) => ({ id: line.id.toLowerCase(), copies: line.copies }))
+    .sort((a, b) => a.id.localeCompare(b.id));
+}
+
+function normalizeShelves(shelves: LabelQueueReceiveShelf[]): Required<LabelQueueReceiveShelf>[] {
+  return shelves
+    .map((shelf) => ({
+      id: shelf.id.toLowerCase(),
+      locationId: shelf.locationId.toLowerCase(),
+      rememberAsUsual: shelf.rememberAsUsual === true,
+    }))
     .sort((a, b) => a.id.localeCompare(b.id));
 }

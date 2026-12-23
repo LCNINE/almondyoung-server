@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { BadRequestError, ConflictError, NotFoundError } from '@app/shared';
 import { DbTx, wmsTables } from '../../schema/inventory.schema';
 import type { InboundReceipt, InboundReceiptLine } from '../../schema/inventory.schema';
@@ -426,6 +426,55 @@ export class InboundReceiptKernel {
       .returning({ id: wmsTables.inboundWorkLogs.id });
 
     return { skuId: line.skuId, warehouseId: receipt.warehouseId, workLogId: log.id };
+  }
+
+  /**
+   * 같은 상품의 여러 줄을 한 번에 적치한다. 줄마다 `putaway` 만 부르면 앞 줄의 재고를 쥔 채 다음 줄을 기다려
+   * 동시 적치·취소와 교착한다 — 모든 줄(id 순) → 회차(id 순) → 재고 → 선반을 먼저 잠근다. 줄은 겹치지 않아야 한다.
+   */
+  async putawayLines(
+    inputs: readonly PutawayInput[],
+    tx: DbTx,
+  ): Promise<{ skuId: string; warehouseId: string; workLogIds: string[] }> {
+    const lines = await tx
+      .select()
+      .from(wmsTables.inboundReceiptLines)
+      .where(
+        inArray(
+          wmsTables.inboundReceiptLines.id,
+          inputs.map((input) => input.receiptLineId),
+        ),
+      )
+      .orderBy(asc(wmsTables.inboundReceiptLines.id))
+      .for('update');
+    if (lines.length === 0 || lines.length !== inputs.length) throw new NotFoundException('inbound line not found');
+
+    const skuId = lines[0].skuId;
+    if (lines.some((line) => line.skuId !== skuId)) {
+      throw new BadRequestError('같은 상품만 한 번에 적치할 수 있어요');
+    }
+
+    const warehouseIds = new Set<string>();
+    for (const receiptId of [...new Set(lines.map((line) => line.receiptId))].sort()) {
+      warehouseIds.add((await this.loadReceipt(receiptId, tx)).warehouseId);
+    }
+    const [warehouseId] = warehouseIds;
+    if (warehouseIds.size !== 1) {
+      throw new BadRequestError('같은 창고에 들어온 물건만 한 번에 적치할 수 있어요');
+    }
+
+    await acquireStockAvailabilityLocks(tx, [{ skuId, warehouseId }]);
+    await lockWorkLocations(tx, [
+      ...lines.map((line) => this.requireOrigin(line)),
+      ...inputs.map((input) => input.toLocationId),
+    ]);
+
+    const workLogIds: string[] = [];
+    for (const input of inputs) {
+      workLogIds.push((await this.putaway(input, tx)).workLogId);
+    }
+
+    return { skuId, warehouseId, workLogIds };
   }
 
   /** 오늘(KST) 한 적치를 통째로 되돌린다 — 선반의 물건을 입고존으로 다시 옮기고 적치 대기로 돌린다. */

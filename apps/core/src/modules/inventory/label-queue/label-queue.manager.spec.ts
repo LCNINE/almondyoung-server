@@ -1,5 +1,12 @@
 import { BadRequestError } from '@app/shared';
-import { assertExpectedLines, assertExpectedShape, LabelQueueChangedError } from './label-queue.manager';
+import {
+  assertExpectedLines,
+  assertExpectedShape,
+  assertShelvesShape,
+  LabelQueueChangedError,
+  LabelQueueManager,
+  LabelQueueReceiveInput,
+} from './label-queue.manager';
 
 const A = 'aaaaaaaa-1111-4111-8111-111111111111';
 const B = '22222222-2222-4222-8222-222222222222';
@@ -81,5 +88,108 @@ describe('assertExpectedShape', () => {
     ['입고 대상인데 빠진 id', [{ id: A, copies: 3 }]],
   ])('%s 오면 400 으로 거절한다', (_name, expected) => {
     expect(() => assertExpectedShape([A, B], expected)).toThrow(BadRequestError);
+  });
+});
+
+describe('assertShelvesShape', () => {
+  it('일부 줄만 선반을 골라도, 선반을 보내지 않아도 통과한다', () => {
+    expect(() => assertShelvesShape([A, B], [{ id: A.toUpperCase(), locationId: C }])).not.toThrow();
+    expect(() => assertShelvesShape([A, B], undefined)).not.toThrow();
+  });
+
+  it.each([
+    ['ids 에 없는 id', [{ id: C, locationId: C }]],
+    [
+      '같은 id 가 두 번',
+      [
+        { id: A, locationId: C },
+        { id: A.toUpperCase(), locationId: C },
+      ],
+    ],
+  ])('%s 오면 400 으로 거절한다', (_name, shelves) => {
+    expect(() => assertShelvesShape([A, B], shelves)).toThrow(BadRequestError);
+  });
+});
+
+describe('LabelQueueManager.receive 선반', () => {
+  const WAREHOUSE = '44444444-4444-4444-8444-444444444444';
+  const SHELF = '55555555-5555-4555-8555-555555555555';
+
+  async function receive(input: Partial<LabelQueueReceiveInput>) {
+    const lines = [
+      { id: B, skuId: 'sku-b', copies: 5 },
+      { id: A, skuId: 'sku-a', copies: 3 },
+    ];
+    const query = {
+      where: () => query,
+      limit: () => Promise.resolve([{ id: WAREHOUSE }]),
+      orderBy: () => Object.assign(Promise.resolve([]), { for: () => Promise.resolve(lines) }),
+    };
+    const trx = {
+      execute: jest.fn(),
+      select: () => ({ from: () => query }),
+      insert: () => ({
+        values: () => ({ onConflictDoUpdate: () => ({ returning: () => Promise.resolve([{ id: 'moved' }]) }) }),
+      }),
+      delete: () => ({ where: () => Promise.resolve() }),
+    };
+    const withIdempotency = jest.fn(
+      (_endpoint: string, _key: string, _body: unknown, handler: (tx: unknown) => Promise<unknown>) => handler(trx),
+    );
+    const simpleInbound = jest.fn().mockResolvedValue({});
+    const manager = new LabelQueueManager(
+      { run: (fn: (tx: unknown) => unknown) => fn(trx) } as never,
+      {} as never,
+      { simpleInbound } as never,
+      { withIdempotency } as never,
+    );
+
+    const result = await manager.receive({ ids: [B, A], warehouseId: WAREHOUSE, idempotencyKey: 'k', ...input });
+
+    return { result, body: withIdempotency.mock.calls[0][2], inbound: simpleInbound.mock.calls[0][0] };
+  }
+
+  it('선반을 안 보낸 요청은 멱등 본문과 입고 인자가 지금과 같다', async () => {
+    const { body, inbound } = await receive({});
+
+    expect(JSON.stringify(body)).toBe(JSON.stringify({ warehouseId: WAREHOUSE, ids: [B, A].sort() }));
+    expect(JSON.stringify(inbound.items)).toBe(
+      JSON.stringify([
+        { skuId: 'sku-b', quantity: 5, memo: '인쇄대기에서 입고' },
+        { skuId: 'sku-a', quantity: 3, memo: '인쇄대기에서 입고' },
+      ]),
+    );
+    expect(inbound.idempotencyKey).toBe('k:inbound');
+
+    const seenBody = (await receive({ expected: seen })).body;
+    expect(JSON.stringify(seenBody)).toBe(
+      JSON.stringify({ warehouseId: WAREHOUSE, ids: [B, A].sort(), expected: seen }),
+    );
+  });
+
+  it('고른 선반은 그 줄에만 붙이고, 멱등 본문에는 id 순으로 넣는다', async () => {
+    const { body, inbound, result } = await receive({
+      shelves: [
+        { id: A.toUpperCase(), locationId: SHELF.toUpperCase(), rememberAsUsual: true },
+        { id: B, locationId: SHELF },
+      ],
+    });
+
+    expect(body).toEqual({
+      warehouseId: WAREHOUSE,
+      ids: [B, A],
+      shelves: [
+        { id: B, locationId: SHELF, rememberAsUsual: false },
+        { id: A, locationId: SHELF, rememberAsUsual: true },
+      ],
+    });
+    expect(inbound.items).toEqual([
+      { skuId: 'sku-b', quantity: 5, memo: '인쇄대기에서 입고', locationId: SHELF, rememberAsUsual: false },
+      { skuId: 'sku-a', quantity: 3, memo: '인쇄대기에서 입고', locationId: SHELF, rememberAsUsual: true },
+    ]);
+    expect(result).toEqual({ received: 2, lineIds: ['moved', 'moved'] });
+
+    const one = await receive({ shelves: [{ id: A, locationId: SHELF }] });
+    expect(Object.keys(one.inbound.items[0])).toEqual(['skuId', 'quantity', 'memo']);
   });
 });

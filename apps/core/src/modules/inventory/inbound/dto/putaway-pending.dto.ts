@@ -17,6 +17,9 @@ export class PutawayPendingItemDto {
   @ApiProperty({ description: 'SKU ID' })
   skuId: string;
 
+  @ApiProperty({ description: '상품 묶음 이름. 묶음이 없으면 SKU 이름', example: '무선마우스' })
+  productName: string;
+
   @ApiProperty({ description: 'SKU 이름', example: '무선마우스 블랙' })
   skuName: string;
 
@@ -43,7 +46,8 @@ export class PutawayPendingItemDto {
   imageFileIds?: string[];
 
   @ApiProperty({
-    description: '이 창고의 평소 선반 코드. 없으면 null, 옛 서버는 보내지 않는다',
+    description:
+      '이 창고의 정해진 선반 코드 — 쓰는 평소 선반, 없으면 등록된 선반으로 읽히는 가져온 상품위치. 없으면 null, 옛 서버는 보내지 않는다',
     type: String,
     nullable: true,
     required: false,
