@@ -16,9 +16,11 @@ import {
   reply,
 } from './ai-draft.fixture';
 import { AiDraftButton } from './ai-draft-button';
+import type { PhotoPrint } from './same-photos';
 
 const mockFetch = jest.fn<Promise<DraftReply>, [string, string, AbortSignal]>();
 const mockShrink = jest.fn<Promise<File>, [File]>();
+const mockPrints = jest.fn<Promise<PhotoPrint[]>, [File[], AbortSignal]>();
 const mockUpload = jest.fn<
   Promise<{ id: string }>,
   [File, { signal?: AbortSignal }]
@@ -34,6 +36,10 @@ jest.mock('@/lib/api/domains/files/upload.client', () => ({
   PRODUCT_DESCRIPTION_IMAGE_CONTEXT_ID: 'description',
   uploadFileToFileService: (file: File, options: { signal?: AbortSignal }) =>
     mockUpload(file, options),
+}));
+jest.mock('./read-photo-prints', () => ({
+  readPhotoPrints: (files: File[], signal: AbortSignal) =>
+    mockPrints(files, signal),
 }));
 jest.mock('./shrink-image', () => ({
   shrinkImageForAi: (file: File) => mockShrink(file),
@@ -75,6 +81,14 @@ function choose(count: number) {
   fireEvent.change(input, { target: { files } });
 }
 
+const printOf = (index: number, size = index): PhotoPrint => ({
+  size,
+  hash: `${size}`,
+  width: 1,
+  height: 1,
+  cells: null,
+});
+
 async function pick(count: number) {
   choose(count);
   await screen.findByText(/^사진 \d+장을 읽었어요/);
@@ -93,6 +107,9 @@ let view: ReturnType<typeof render>;
 beforeEach(() => {
   jest.clearAllMocks();
   onGenerated.mockResolvedValue(true);
+  mockPrints.mockImplementation((files) =>
+    Promise.resolve(files.map((_, index) => printOf(index)))
+  );
   mockShrink.mockImplementation((file) => Promise.resolve(file));
   mockUpload.mockImplementation((file) => Promise.resolve({ id: file.name }));
   answer((sent, path) =>
@@ -300,4 +317,52 @@ it('글이 없는 답이면 사진 확인으로 돌아와 다시 쓸 수 있다'
   expect(await screen.findByText('AI 초안 생성에 실패했습니다.')).toBeTruthy();
   expect(writeButton()).toHaveProperty('disabled', false);
   expect(onGenerated).not.toHaveBeenCalled();
+});
+
+it('다른 묶음에 있는 같은 사진도 미리 빼고, 누르면 다시 넣는다', async () => {
+  answer((sent, path) =>
+    path === 'compose'
+      ? reply({ markdown: '# 글' })
+      : reply({ result: readingOf(sent) })
+  );
+  mockPrints.mockImplementation((files) =>
+    Promise.resolve(files.map((_, index) => printOf(index, index % 10)))
+  );
+  await pick(11);
+
+  const repeated = tile(/11\. 제품컷/);
+
+  expect(mockUpload).toHaveBeenCalledTimes(11);
+  expect(repeated.textContent).toContain('1번과 같은 사진이에요');
+  expect(repeated.getAttribute('aria-pressed')).toBe('false');
+
+  fireEvent.click(repeated);
+  fireEvent.click(writeButton());
+
+  await waitFor(() => expect(writtenOrders()[0]).toHaveLength(11));
+});
+
+it('같은 사진을 찾는 동안 화면을 떠나면 멈추고 올리지 않는다', async () => {
+  mockPrints.mockImplementation(
+    (_, signal) =>
+      new Promise((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(new Error('aborted')));
+      })
+  );
+  choose(1);
+  await waitFor(() => expect(mockPrints).toHaveBeenCalled());
+  view.unmount();
+  await act(async () => {
+    await Promise.resolve();
+  });
+
+  expect(mockPrints.mock.calls[0][1].aborted).toBe(true);
+  expect(mockUpload).not.toHaveBeenCalled();
+});
+
+it('같은 사진을 찾지 못하는 오류가 나도 초안은 만든다', async () => {
+  mockPrints.mockRejectedValue(new Error('no canvas'));
+  await pick(1);
+
+  expect(mockUpload).toHaveBeenCalledTimes(1);
 });

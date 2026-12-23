@@ -155,16 +155,41 @@ function listResults(chunks: DraftChunk[]): ExtractResult[] {
   );
 }
 
-export function listDraftPhotos(chunks: DraftChunk[]): DraftPhotoReading[] {
-  return mergeExtractResults(listResults(chunks)).images.map((image) => ({
-    ...image,
-    isRead: chunks.some(
-      ({ result, fileIds, startOrder }) =>
-        result !== null &&
-        image.order >= startOrder &&
-        image.order < startOrder + fileIds.length
-    ),
-  }));
+function findFirst(
+  photo: ExtractedImage,
+  photos: ExtractedImage[],
+  repeats: Map<number, number>
+): ExtractedImage {
+  const repeated = repeats.get(photo.order);
+  const earlier = photos.find(({ fileId, order }) =>
+    repeated === undefined ? fileId === photo.duplicateOf : order === repeated
+  );
+
+  return earlier && earlier.order < photo.order
+    ? findFirst(earlier, photos, repeats)
+    : photo;
+}
+
+export function listDraftPhotos(
+  chunks: DraftChunk[],
+  repeats: Map<number, number> = new Map()
+): DraftPhotoReading[] {
+  const { images } = mergeExtractResults(listResults(chunks));
+
+  return images.map((image) => {
+    const first = findFirst(image, images, repeats);
+
+    return {
+      ...image,
+      duplicateOf: first === image ? null : first.fileId,
+      isRead: chunks.some(
+        ({ result, fileIds, startOrder }) =>
+          result !== null &&
+          image.order >= startOrder &&
+          image.order < startOrder + fileIds.length
+      ),
+    };
+  });
 }
 
 export async function writeAiDraft(

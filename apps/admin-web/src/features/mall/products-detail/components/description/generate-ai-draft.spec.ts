@@ -223,3 +223,21 @@ it('사진을 확인하지 않는 화면은 읽지 못하면 쓰지 않는다', 
   );
   expect(mockFetch).toHaveBeenCalledTimes(1);
 });
+
+it('다른 묶음에 있는 같은 사진을 맨 앞 사진으로 이어 준다', async () => {
+  answer((sent) =>
+    reply({
+      result: readingOf(
+        sent,
+        sent.startOrder === 0 ? [{}, { duplicateOf: 'f0' }] : []
+      ),
+    })
+  );
+
+  const chunks = await readDraftPhotos(splitDraftPhotos(ids(12)), { signal });
+  const photos = listDraftPhotos(chunks, new Map([[11, 1]]));
+
+  expect(photos[11].duplicateOf).toBe('f0');
+  expect(photos[1].duplicateOf).toBe('f0');
+  expect(photos[10].duplicateOf).toBeNull();
+});

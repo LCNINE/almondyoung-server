@@ -20,6 +20,8 @@ import {
   splitDraftPhotos,
   writeAiDraft,
 } from './generate-ai-draft';
+import { readPhotoPrints } from './read-photo-prints';
+import { findSamePhotos } from './same-photos';
 import { shrinkImageForAi } from './shrink-image';
 
 /**
@@ -32,6 +34,7 @@ const TOAST_ID = 'ai-product-description';
 
 type Phase =
   | 'idle'
+  | 'comparing'
   | 'uploading'
   | 'reading'
   | 'reviewing'
@@ -40,6 +43,7 @@ type Phase =
 
 const LABELS: Record<Phase, string> = {
   idle: '이미지로 상세페이지 생성',
+  comparing: '같은 사진 찾는 중...',
   uploading: '이미지 업로드 중...',
   reading: '이미지 분석 중...',
   reviewing: '사진 확인 중...',
@@ -71,11 +75,12 @@ export function AiDraftButton({
   const running = useRef<AbortController | null>(null);
   const [phase, setPhase] = useState<Phase>('idle');
   const [chunks, setChunks] = useState<DraftChunk[]>([]);
+  const [repeats, setRepeats] = useState<Map<number, number>>(new Map());
   const [toggled, setToggled] = useState<Map<number, boolean>>(new Map());
   const [writeError, setWriteError] = useState<string>();
 
   const isBusy = phase !== 'idle';
-  const photos = listDraftPhotos(chunks);
+  const photos = listDraftPhotos(chunks, repeats);
   const suggested = suggestLeftOut(photos);
   const leftOut = photos
     .map(({ order }) => order)
@@ -102,6 +107,7 @@ export function AiDraftButton({
     running.current = null;
     setPhase('idle');
     setChunks([]);
+    setRepeats(new Map());
     setToggled(new Map());
     setWriteError(undefined);
   };
@@ -114,7 +120,7 @@ export function AiDraftButton({
     // 분석이 오래 걸려 버튼 라벨만으로는 멈춘 건지 도는 건지 알 수 없다.
     // 경과 초와 현재 단계를 갱신하는 로딩 토스트로 진행 중임을 계속 보여준다.
     let elapsed = 0;
-    let heading = `이미지 ${files.length}장 업로드 중...`;
+    let heading = '같은 사진이 있는지 보고 있어요.';
 
     const render = () => {
       if (!signal.aborted) {
@@ -129,10 +135,21 @@ export function AiDraftButton({
       render();
     }, 1000);
 
-    setPhase('uploading');
+    setPhase('comparing');
     render();
 
     try {
+      const prints = await readPhotoPrints(files, signal).catch(() => []);
+
+      if (signal.aborted) {
+        return;
+      }
+
+      setRepeats(findSamePhotos(prints));
+      setPhase('uploading');
+      heading = `이미지 ${files.length}장 업로드 중...`;
+      render();
+
       // Claude 는 8000px 를 넘는 이미지를 거부한다. 상세 이미지는 세로로 길어 흔히
       // 넘으므로 업로드 전에 줄인다 (자세한 배경은 shrink-image.ts).
       const uploads = await Promise.all(

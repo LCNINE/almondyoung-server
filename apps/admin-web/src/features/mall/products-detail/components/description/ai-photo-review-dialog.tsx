@@ -27,21 +27,19 @@ type Props = {
   onCancel: () => void;
 };
 
-function describeReason(
-  { isRead, sameProduct, duplicateOf }: DraftPhotoReading,
+function listReasons(
+  { isRead, sameProduct, duplicateOf, order }: DraftPhotoReading,
   photos: DraftPhotoReading[]
-): string | null {
-  if (!isRead) {
-    return '읽지 못했어요';
-  }
+): string[] {
+  const original = photos.find(
+    (photo) => photo.fileId === duplicateOf && photo.order < order
+  );
 
-  if (!sameProduct) {
-    return '다른 상품으로 보여요';
-  }
-
-  const original = photos.find(({ fileId }) => fileId === duplicateOf);
-
-  return original ? `${original.order + 1}번과 같은 사진이에요` : null;
+  return [
+    isRead ? '' : '읽지 못했어요',
+    original ? `${original.order + 1}번과 같은 사진이에요` : '',
+    sameProduct ? '' : '다른 상품으로 보여요',
+  ].filter(Boolean);
 }
 
 export function AiPhotoReviewDialog({
@@ -105,7 +103,7 @@ export function AiPhotoReviewDialog({
           {photos.map((photo) => {
             const { fileId, order, kind, content, isRead } = photo;
             const isKept = !leftOut.includes(order);
-            const reason = describeReason(photo, photos);
+            const reasons = listReasons(photo, photos);
 
             return (
               <li key={order}>
@@ -135,9 +133,11 @@ export function AiPhotoReviewDialog({
                       {isKept ? '넣어요' : '뺐어요'}
                     </span>
                   </span>
-                  {reason ? (
-                    <span className="font-medium text-gray-900">{reason}</span>
-                  ) : null}
+                  {reasons.map((reason) => (
+                    <span key={reason} className="font-medium text-gray-900">
+                      {reason}
+                    </span>
+                  ))}
                   {content ? (
                     <span className="line-clamp-3 text-gray-600">
                       {content}
