@@ -49,6 +49,7 @@ export class HeldStockExpectedDto {
 
   @ApiProperty({ description: '화면이 마지막으로 읽은 판매 정책 값', type: HeldStockPolicyDto, required: false })
   @IsOptional()
+  @IsObject()
   @ValidateNested()
   @Type(() => HeldStockPolicyDto)
   policy?: HeldStockPolicyDto;
@@ -73,6 +74,7 @@ export class HeldStockChangeDto {
 
   @ApiProperty({ description: '바꿀 판매 정책 값', type: HeldStockPolicyDto, required: false })
   @IsOptional()
+  @IsObject()
   @ValidateNested()
   @Type(() => HeldStockPolicyDto)
   policy?: HeldStockPolicyDto;

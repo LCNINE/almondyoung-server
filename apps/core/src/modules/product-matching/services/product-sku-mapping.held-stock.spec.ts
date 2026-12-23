@@ -318,6 +318,25 @@ describe('실제 검증 파이프를 거친 요청', () => {
     },
   );
 
+  it.each([
+    ['policy', []],
+    ['policy', [{ discontinuing: true }]],
+    ['policy', 'discontinuing'],
+    ['expected', []],
+    ['expected', [{ discontinuing: false }]],
+    ['expected', 'discontinuing'],
+  ])('판매 정책이 객체가 아니면 거절한다: %s %j', async (side, value) => {
+    const links = [{ skuId: SKU_NEW, quantity: 1 }];
+    const change = {
+      variantId: VARIANT_A,
+      links,
+      ...(side === 'policy' && { policy: value }),
+      expected: { links, ...(side === 'expected' && { policy: value }) },
+    };
+
+    await expect(pass({ heldStock: [change] }, PublishProductVersionDto)).rejects.toMatchObject({ status: 400 });
+  });
+
   it('출시일이 YYYY-MM-DD 면 받고, 다른 저장 경로는 지금 받는 값을 그대로 받는다', async () => {
     await expect(pass(withDate('2027-02-28', 'policy'), PublishProductVersionDto)).resolves.toBeDefined();
     await expect(
