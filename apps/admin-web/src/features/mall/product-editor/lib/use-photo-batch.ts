@@ -8,7 +8,7 @@ import {
   useState,
 } from 'react';
 import { toast } from 'sonner';
-import { UploadRejectedError } from '@/lib/api/domains/files/upload.client';
+import { isUploadRejection } from '@/lib/api/domains/files/upload.client';
 import type { ProductOptionGroupFormRow } from '../../products-detail/components/options/product-options-model';
 import {
   fillInOrder,
@@ -33,13 +33,7 @@ import {
 
 const UPLOADS_AT_ONCE = 4;
 
-type Confirmed = { valueId: string; photoId: string | null };
-
-export type ChosenPhoto = PhotoItem & {
-  url: string;
-  failed: boolean;
-  confirmed: Confirmed | null;
-};
+export type ChosenPhoto = PhotoItem & { url: string; failed: boolean };
 
 export type RefusedPhoto = { id: string; name: string; reason: string };
 
@@ -60,16 +54,14 @@ export function describeProgress({
   return failed > 0 ? `${text}. ${failed}장은 못 올렸어요.` : `${text}.`;
 }
 
-export function countChanged(
+export function replacesPhoto(
   items: ChosenPhoto[],
   groups: ProductOptionGroupFormRow[]
-): number {
-  return items.filter(
-    ({ valueId, confirmed }) =>
-      valueId !== null &&
-      confirmed?.valueId === valueId &&
-      (findValue(groups, valueId)?.imageFileId ?? null) !== confirmed.photoId
-  ).length;
+): boolean {
+  return items.some(
+    ({ valueId }) =>
+      valueId !== null && Boolean(findValue(groups, valueId)?.imageFileId)
+  );
 }
 
 export type ChangeOptions = (change: (options: Options) => Options) => void;
@@ -166,7 +158,6 @@ export function usePhotoBatch({
   const latest = useRef(batch);
   const latestInput = useRef({ groups, onChange, onUploaded });
   const applied = useRef<PhotoChange[]>([]);
-  const refusedLate = useRef(0);
   const mounted = useRef(false);
   const nextId = useRef(1);
 
@@ -238,14 +229,12 @@ export function usePhotoBatch({
           file,
           valueId: null,
           failed: false,
-          confirmed: null,
           url: URL.createObjectURL(file),
         });
       }
     }
 
     applied.current = [];
-    refusedLate.current = 0;
     write({
       groupId,
       refused,
@@ -262,11 +251,7 @@ export function usePhotoBatch({
         ...current,
         groupId,
         items: place(
-          current.items.map((item) => ({
-            ...item,
-            failed: false,
-            confirmed: null,
-          })),
+          current.items.map((item) => ({ ...item, failed: false })),
           group
         ),
       }));
@@ -315,7 +300,7 @@ export function usePhotoBatch({
     if (failed > 0) {
       change((current) => ({ ...current, progress: null }));
       toast.error(`사진 ${failed}장을 올리지 못했어요. 다시 넣어 주세요.`);
-    } else if (refusedLate.current > 0) {
+    } else if (latest.current?.refused.length) {
       change((current) => ({ ...current, items: [], progress: null }));
     } else {
       write(null);
@@ -362,17 +347,7 @@ export function usePhotoBatch({
 
     write({
       ...live,
-      items: live.items.map((item) => {
-        const sent = waiting.find((other) => other.item.id === item.id);
-
-        return {
-          ...item,
-          failed: false,
-          confirmed: sent
-            ? { valueId: sent.valueId, photoId: sent.before }
-            : null,
-        };
-      }),
+      items: live.items.map((item) => ({ ...item, failed: false })),
       progress: { done: 0, failed: 0, total: waiting.length },
     });
 
@@ -399,7 +374,7 @@ export function usePhotoBatch({
         (id) => ({ fileId: id, reason: id ? null : UNREADABLE }),
         (error: unknown) => ({
           fileId: null,
-          reason: error instanceof UploadRejectedError ? REJECTED : null,
+          reason: isUploadRejection(error) ? REJECTED : null,
         })
       );
 
@@ -424,7 +399,6 @@ export function usePhotoBatch({
 
       if (reason) {
         round.refused += 1;
-        refusedLate.current += 1;
       }
 
       change((current) => {

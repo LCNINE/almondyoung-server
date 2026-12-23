@@ -69,6 +69,14 @@ export function PhotoTile({
     }
   }
 
+  function handleKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
+    if (canDrag && event.code === 'Space') {
+      event.currentTarget.scrollIntoView({ block: 'nearest' });
+    }
+
+    listeners?.onKeyDown(event);
+  }
+
   function handleKeyUp(event: KeyboardEvent<HTMLButtonElement>) {
     if (canDrag && event.code === 'Space') {
       event.preventDefault();
@@ -101,7 +109,7 @@ export function PhotoTile({
         (picked || over) && 'bg-[#f1f7fb] outline-[#1c84c6]'
       )}
       onPointerDown={handlePointerDown}
-      onKeyDown={(event) => listeners?.onKeyDown(event)}
+      onKeyDown={handleKeyDown}
       onKeyUp={handleKeyUp}
       onClick={() => !disabled && onPress()}
     >

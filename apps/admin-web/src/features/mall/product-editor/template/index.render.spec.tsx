@@ -68,7 +68,7 @@ jest.mock('@/hooks/use-permission', () => ({
 }));
 jest.mock('@/lib/api/domains/files/upload.client', () => ({
   PRODUCT_IMAGE_CONTEXT_ID: 'product-image',
-  UploadRejectedError: class extends Error {},
+  isUploadRejection: () => false,
   uploadFileToFileService: jest.fn(),
 }));
 jest.mock('@/lib/utils/file-url', () => ({

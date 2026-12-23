@@ -114,33 +114,38 @@ function ChooseStep({
         </DialogDescription>
       </DialogHeader>
 
-      {groups.length > 1 && (
-        <KindSelect
-          groups={groups}
-          value={group.clientId}
-          onChange={onGroupChange}
-        />
-      )}
-
       <div
-        data-photo-drop
-        className={cn(
-          'flex flex-col gap-2 rounded-lg border border-dashed border-gray-400 p-3.5 text-sm',
-          isOver && 'border-[#1c84c6] bg-[#f1f7fb]'
-        )}
-        onDragOver={(event) => {
-          event.preventDefault();
-          setIsOver(true);
-        }}
-        onDragLeave={() => setIsOver(false)}
-        onDrop={handleDrop}
+        data-dialog-body
+        className="-mx-1 flex min-h-0 flex-col gap-4 overflow-y-auto px-1 py-0.5"
       >
-        <p className="text-gray-500">사진을 여기에 끌어다 놓아도 돼요.</p>
-        {first && (
-          <p className="rounded-md bg-gray-100 px-3.5 py-3 font-semibold break-words">
-            {number ?? first.displayName}.jpg → {first.displayName}
-          </p>
+        {groups.length > 1 && (
+          <KindSelect
+            groups={groups}
+            value={group.clientId}
+            onChange={onGroupChange}
+          />
         )}
+
+        <div
+          data-photo-drop
+          className={cn(
+            'flex shrink-0 flex-col gap-2 rounded-lg border border-dashed border-gray-400 p-3.5 text-sm',
+            isOver && 'border-[#1c84c6] bg-[#f1f7fb]'
+          )}
+          onDragOver={(event) => {
+            event.preventDefault();
+            setIsOver(true);
+          }}
+          onDragLeave={() => setIsOver(false)}
+          onDrop={handleDrop}
+        >
+          <p className="text-gray-500">사진을 여기에 끌어다 놓아도 돼요.</p>
+          {first && (
+            <p className="rounded-md bg-gray-100 px-3.5 py-3 font-semibold break-words">
+              {number ?? first.displayName}.jpg → {first.displayName}
+            </p>
+          )}
+        </div>
       </div>
 
       <input

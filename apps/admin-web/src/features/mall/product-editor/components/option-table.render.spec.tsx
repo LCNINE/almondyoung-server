@@ -45,7 +45,7 @@ jest.mock('@/lib/api/domains/inventory/delivery-profiles.client', () => ({
 }));
 jest.mock('@/lib/api/domains/files/upload.client', () => ({
   PRODUCT_IMAGE_CONTEXT_ID: 'product-image',
-  UploadRejectedError: class extends Error {},
+  isUploadRejection: () => false,
   uploadFileToFileService: (file: File) => mockUpload(file),
 }));
 jest.mock('@/lib/utils/image-crop', () => ({

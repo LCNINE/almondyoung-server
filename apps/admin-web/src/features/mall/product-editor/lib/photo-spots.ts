@@ -31,7 +31,7 @@ export const detectSpot: CollisionDetection = (args) => {
   });
 };
 
-type Spot = { id: string; box: ClientRect };
+type Spot = { id: string; box: ClientRect; node: HTMLElement | null };
 
 function findInRow(spots: Spot[], top: number, x: number): Spot | undefined {
   return spots
@@ -105,10 +105,10 @@ export const stepThroughSpots: KeyboardCoordinateGetter = (
 
   event.preventDefault();
 
-  const spots = droppableContainers.getEnabled().flatMap(({ id }) => {
+  const spots = droppableContainers.getEnabled().flatMap(({ id, node }) => {
     const box = droppableRects.get(id);
 
-    return box ? [{ id: `${id}`, box }] : [];
+    return box ? [{ id: `${id}`, box, node: node.current }] : [];
   });
   const next = findNext(
     event.code,
@@ -121,6 +121,7 @@ export const stepThroughSpots: KeyboardCoordinateGetter = (
     return;
   }
 
+  next.node?.scrollIntoView({ block: 'nearest' });
   const center = centerOf(next.box);
 
   return {

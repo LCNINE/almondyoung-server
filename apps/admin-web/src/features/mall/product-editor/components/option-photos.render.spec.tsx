@@ -14,7 +14,6 @@ import { createRef, useCallback, useState, type RefObject } from 'react';
 import { toast } from 'sonner';
 import {
   uploadFileToFileService,
-  UploadRejectedError,
   type FileUploadResponse,
 } from '@/lib/api/domains/files/upload.client';
 import { undoToast } from '../lib/undo-toast.fixture';
@@ -38,7 +37,8 @@ jest.mock('sonner', () => ({
 }));
 jest.mock('@/lib/api/domains/files/upload.client', () => ({
   PRODUCT_IMAGE_CONTEXT_ID: 'product-image',
-  UploadRejectedError: class extends Error {},
+  isUploadRejection: (error: unknown) =>
+    error instanceof Error && error.message === 'rejected',
   uploadFileToFileService: jest.fn(),
 }));
 jest.mock('@/lib/utils/file-url', () => ({
@@ -168,7 +168,10 @@ beforeAll(() => {
     return list.matches('[data-photo-grid]')
       ? rect(
           (index % columns) * TILE,
-          GRID_TOP - gridScroll + Math.floor(index / columns) * TILE,
+          GRID_TOP -
+            gridScroll -
+            list.scrollTop +
+            Math.floor(index / columns) * TILE,
           TILE - 10,
           TILE
         )
@@ -422,6 +425,20 @@ describe('사진 고르기', () => {
     expect(screen.getByText('사진 1장 넣기')).toHaveProperty('disabled', false);
   });
 
+  it('고르는 단계에서도 버튼은 스크롤되는 곳 밖에 있다', () => {
+    mount(optionsOf(['가'], ['S']));
+    act(() => photos.current?.open());
+    const body = document.querySelector('[data-dialog-body]');
+
+    expect(body?.className).toContain('min-h-0');
+    expect(body?.className).toContain('overflow-y-auto');
+    expect(body?.querySelector('[data-photo-drop]')).toBeTruthy();
+    expect(body?.contains(screen.getByLabelText('어느 옵션에 넣을까요?'))).toBe(
+      true
+    );
+    expect(body?.contains(screen.getByText('사진 고르기'))).toBe(false);
+  });
+
   it('사진을 창에 끌어다 놓아도 된다', () => {
     mount(optionsOf(['가']));
     act(() => photos.current?.open());
@@ -562,6 +579,61 @@ describe('사진 옮기기', () => {
 
     expect(slots()[1]).toBe('나, 가.jpg');
     expect(screen.getByText(/스페이스 키를 누르면 잡아요/)).toBeTruthy();
+  });
+
+  describe('칸이 스크롤된 채로 키보드로 옮기면', () => {
+    const style = document.createElement('style');
+    style.textContent = '[data-photo-grid] { overflow-y: auto; }';
+
+    beforeEach(() => {
+      columns = 2;
+      document.head.append(style);
+      jest
+        .spyOn(Element.prototype, 'scrollIntoView')
+        .mockImplementation(function (this: Element) {
+          const grid = this.closest('[data-photo-grid]');
+
+          if (grid) {
+            const { top, bottom } = this.getBoundingClientRect();
+            const hiddenAbove = Math.max(GRID_TOP - top, 0);
+            const hiddenBelow = Math.max(bottom - GRID_TOP - GRID_HEIGHT, 0);
+            grid.scrollTop += hiddenBelow - hiddenAbove;
+          }
+        });
+    });
+
+    afterEach(() => {
+      style.remove();
+      Element.prototype.scrollIntoView = jest.fn();
+    });
+
+    function scrollGrid() {
+      screen.getByRole('list', { name: '옵션' }).scrollTop = 150;
+    }
+
+    it('안 넣은 사진에서 내려오면 가려진 첫 줄을 보이게 하고 거기에 놓는다', async () => {
+      mount(optionsOf(['가', '나', '다', '라']));
+      choose('IMG_1.jpg');
+      scrollGrid();
+      tile('IMG_1.jpg, IMG_1.jpg').focus();
+      await press('Space');
+      await press('ArrowDown');
+      await press('Space');
+
+      expect(slots()[0]).toBe('가, IMG_1.jpg');
+    });
+
+    it('위로 가면 안 넣은 사진이 아니라 가려진 윗줄로 간다', async () => {
+      mount(optionsOf(['가', '나', '다', '라']));
+      choose('다.jpg');
+      scrollGrid();
+      tile('다, 다.jpg').focus();
+      await press('Space');
+      await press('ArrowUp');
+      await press('Space');
+
+      expect(slots()[0]).toBe('가, 다.jpg');
+    });
   });
 
   it('안 넣은 사진을 잡았다 그대로 놓으면 옮기지 않는다', async () => {
@@ -727,6 +799,41 @@ describe('사진 넣기', () => {
     expect(saved().가).toBe('mine');
   });
 
+  it('실패한 사진을 다른 옵션으로 옮긴 뒤 그 옵션 사진을 바꾸면 다시 묻는다', async () => {
+    mount(optionsOf(['가', '나']));
+    choose('가.jpg');
+    await put();
+    await settle('가.jpg', null);
+    fireEvent.click(tile('가, 가.jpg'));
+    fireEvent.click(tile('나, 사진 없음'));
+    fireEvent.click(screen.getByText('닫기'));
+    changeOptions((options) =>
+      setPhoto(options, { valueId: idOf('나'), before: null, after: 'mine' })
+    );
+    upload.mockClear();
+    await act(async () => {
+      fireEvent.click(screen.getByText('다시 넣기'));
+    });
+
+    expect(upload).not.toHaveBeenCalled();
+    expect(saved()).toEqual({ 가: null, 나: 'mine' });
+    expect(tile('나, 가.jpg, 지금 사진이 바뀌어요')).toBeTruthy();
+  });
+
+  it('미리보기에서 열리지 않은 파일의 이름과 이유는 나머지를 올린 뒤에도 남는다', async () => {
+    mount(optionsOf(['가', '나']));
+    choose('가.jpg', '나.jpg');
+    fireEvent.error(tile('나, 나.jpg').querySelector('img') ?? document);
+    await put();
+    await settle('가.jpg', 'f-가');
+
+    expect(saved().가).toBe('f-가');
+    expect(
+      screen.getByText('열 수 없는 사진이에요.').parentElement?.textContent
+    ).toContain('나.jpg');
+    expect(work).toHaveBeenLastCalledWith('settled');
+  });
+
   it('올리는 사이 옵션 이름을 바꿔도 그 옵션에 넣는다', async () => {
     mount(optionsOf(['가', '나']));
     choose('가.jpg');
@@ -812,7 +919,7 @@ describe('사진 넣기', () => {
     mount(optionsOf(['가', '나']));
     choose('가.jpg', '나.jpg');
     await put();
-    await settle('가.jpg', null, new UploadRejectedError('너무 커요'));
+    await settle('가.jpg', null, new Error('rejected'));
     await settle('나.jpg', null);
 
     expect(

@@ -103,10 +103,22 @@ function readNumber(words: string): string | null {
   return found ? toNumber(found[1]) : null;
 }
 
+function findAll(pattern: RegExp, words: string): RegExpExecArray[] {
+  const all: RegExpExecArray[] = [];
+  pattern.lastIndex = 0;
+
+  for (let found = pattern.exec(words); found; found = pattern.exec(words)) {
+    all.push(found);
+    pattern.lastIndex = found.index + 1;
+  }
+
+  return all;
+}
+
 function findSpans(matchers: Matcher[], words: string): Span[] {
   return matchers.flatMap((matcher) =>
     matcher.patterns.flatMap((pattern) =>
-      [...words.matchAll(pattern)].map(({ index, 0: found }) => ({
+      findAll(pattern, words).map(({ index, 0: found }) => ({
         matcher,
         start: index,
         end: index + found.length,

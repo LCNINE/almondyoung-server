@@ -27,8 +27,8 @@ import {
 } from '../lib/option-photo-file';
 import {
   changePhotosWithUndo,
-  countChanged,
   describeProgress,
+  replacesPhoto,
   usePhotoBatch,
   type ChangeOptions,
 } from '../lib/use-photo-batch';
@@ -147,7 +147,7 @@ export function OptionPhotos({
   }
 
   function retry() {
-    if (batch && countChanged(batch.items, groups) > 0) {
+    if (batch && replacesPhoto(batch.items, groups)) {
       setOpen(true);
     } else {
       void uploadAll();

@@ -84,6 +84,14 @@ export class UploadRejectedError extends Error {
   name = 'UploadRejectedError';
 }
 
+class ProxyRejectedError extends Error {}
+
+const REJECTED_STATUSES = [400, 403, 413, 415];
+
+export function isUploadRejection(error: unknown): boolean {
+  return error instanceof UploadRejectedError || error instanceof ProxyRejectedError;
+}
+
 async function readServerErrorMessage(res: Response): Promise<string | null> {
   try {
     const body = (await res.json()) as { message?: string | string[] };
@@ -186,7 +194,9 @@ async function uploadViaProxy(
   });
 
   if (!res.ok) {
-    throw new Error(`파일 업로드에 실패했습니다. (status: ${res.status})`);
+    const message = `파일 업로드에 실패했습니다. (status: ${res.status})`;
+
+    throw REJECTED_STATUSES.includes(res.status) ? new ProxyRejectedError(message) : new Error(message);
   }
 
   return (await res.json()) as FileUploadResponse;
