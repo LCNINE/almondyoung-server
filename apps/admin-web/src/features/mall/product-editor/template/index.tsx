@@ -58,7 +58,11 @@ import { CheckField } from '../components/check-field';
 import { EditorCard, RequiredMark } from '../components/editor-card';
 import { EditorHeader } from '../components/editor-header';
 import { LeaveDialog } from '../components/leave-dialog';
-import { AppliedElsewhereNotice, LiveNotice } from '../components/live-notice';
+import {
+  AppliedElsewhereNotice,
+  LiveNotice,
+  TakenOverNotice,
+} from '../components/live-notice';
 import {
   ADDONS_ID,
   DISCOUNT_ID,
@@ -183,6 +187,7 @@ export function ProductEditor({
     createDraft,
     getDraftError,
     isAppliedElsewhere,
+    isTakenOver,
     hasHeldStock,
     planHeldStock,
     settleHeldStock,
@@ -216,10 +221,11 @@ export function ProductEditor({
   const [deleteOpen, setDeleteOpen] = useState(false);
   const { data: me } = useMe();
   const viewOnlyReason = isOthersDraft(version, me?.id)
-    ? '다른 사람이 쓰는 드래프트라서 볼 수만 있어요.'
+    ? '다른 직원이 작성하던 상품이라서 볼 수만 있어요.'
     : null;
   const isViewOnly = viewOnlyReason !== null;
-  const isStopped = isAppliedElsewhere();
+  const isTaken = isTakenOver();
+  const isStopped = isAppliedElsewhere() || isTaken;
   const held = getHeld();
   const isStockHeld = hasHeldStock();
   const apply = useApply({
@@ -508,11 +514,21 @@ export function ProductEditor({
         }}
       />
 
-      {isStopped && (
+      {isTaken && (
+        <TakenOverNotice
+          masterId={masterId}
+          versionId={versionId}
+          onTaken={() => reopen(versionId)}
+        />
+      )}
+
+      {isStopped && !isTaken && (
         <AppliedElsewhereNotice onOpenLatest={() => reopen(null)} />
       )}
 
-      {version.id === versionId && !isStopped && <LiveNotice {...loaded} />}
+      {version.id === versionId && !isStopped && (
+        <LiveNotice {...loaded} onTaken={() => reopen(versionId)} />
+      )}
 
       {version.bulkSessionId && (
         <BulkSessionNotice bulkSessionId={version.bulkSessionId} inEditor />

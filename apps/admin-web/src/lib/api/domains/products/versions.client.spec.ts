@@ -4,6 +4,7 @@ import { client } from '../../client';
 jest.mock('../../client', () => ({
   client: {
     get: jest.fn(),
+    post: jest.fn(),
     put: jest.fn(),
     patch: jest.fn(),
     delete: jest.fn(),
@@ -130,6 +131,27 @@ describe('versionsClient lifecycle actions', () => {
     ).toEqual([
       { expectedActiveVersionId: 'active-1', heldStock },
       { expectedActiveVersionId: 'active-1' },
+    ]);
+  });
+
+  it('화면에서 본 작성자를 보내 다른 직원의 드래프트를 이어받는다', async () => {
+    jest
+      .mocked(client.post)
+      .mockResolvedValue({ data: { id: 'version-1', draftOwnerId: 'me' } });
+
+    await expect(
+      versionsClient.takeOver('master-1', 'version-1', 'staff-1')
+    ).resolves.toEqual({ id: 'version-1', draftOwnerId: 'me' });
+    await versionsClient.takeOver('master-1', 'version-1', null);
+
+    expect(jest.mocked(client.post).mock.calls).toEqual([
+      [
+        expect.stringContaining(
+          '/masters/master-1/versions/version-1/take-over'
+        ),
+        { expectedOwnerId: 'staff-1' },
+      ],
+      [expect.any(String), { expectedOwnerId: null }],
     ]);
   });
 

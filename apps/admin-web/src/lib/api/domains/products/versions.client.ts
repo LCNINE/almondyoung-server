@@ -88,6 +88,17 @@ export const versionsClient = {
     return data;
   },
 
+  takeOver: async (
+    masterId: string,
+    versionId: string,
+    expectedOwnerId: string | null
+  ): Promise<{ id: string; draftOwnerId: string }> =>
+    (
+      await client.post(`${base(masterId)}/${versionId}/take-over`, {
+        expectedOwnerId,
+      })
+    ).data,
+
   deleteDraft: async (
     masterId: string,
     versionId: string

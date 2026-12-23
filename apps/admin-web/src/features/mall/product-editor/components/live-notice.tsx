@@ -5,7 +5,9 @@ import { useMe } from '@/lib/services/auth/queries';
 import { useStaffNames } from '@/lib/services/users/queries';
 import type { LoadedEditor } from '../lib/save-plan';
 import { toVersionPath } from '../lib/version-address';
-import { isOthersDraft } from '../model/editor-screen';
+import { products } from '@/lib/api/domains';
+import { findOwnerId, isOthersDraft } from '../model/editor-screen';
+import { TakeOver } from './take-over';
 
 const NOTICE = 'shadow-card rounded-lg bg-white px-6 py-4 text-sm';
 
@@ -34,7 +36,40 @@ export function AppliedElsewhereNotice({
   );
 }
 
-export function LiveNotice({ version, live, drafts = [] }: LoadedEditor) {
+export function TakenOverNotice({
+  masterId,
+  versionId,
+  onTaken,
+}: {
+  masterId: string;
+  versionId: string;
+  onTaken: () => void;
+}) {
+  return (
+    <div role="alert" className={NOTICE}>
+      <p className="font-semibold">다른 직원이 이어서 작성하고 있어요.</p>
+      <p className="mt-1 text-gray-600">
+        저장을 멈췄어요. 저장하지 못한 내용은 이 화면에만 있어요.
+      </p>
+      <TakeOver
+        masterId={masterId}
+        versionId={versionId}
+        readOwnerId={async () =>
+          findOwnerId(await products.versions.listByMaster(masterId), versionId)
+        }
+        losesEdits
+        onTaken={onTaken}
+      />
+    </div>
+  );
+}
+
+export function LiveNotice({
+  version,
+  live,
+  drafts = [],
+  onTaken,
+}: LoadedEditor & { onTaken: () => void }) {
   const { data: me, isError } = useMe();
   const owners = [version, ...drafts].flatMap((draft) =>
     isOthersDraft(draft, me?.id) && draft.draftOwnerId
@@ -49,12 +84,21 @@ export function LiveNotice({ version, live, drafts = [] }: LoadedEditor) {
   };
 
   if (me && isOthersDraft(version, me.id)) {
+    const ownerName = names?.get(version.draftOwnerId ?? '');
+
     return (
       <div role="status" className={NOTICE}>
-        <p className="font-semibold">
-          {nameOf(version.draftOwnerId)}이 쓰는 드래프트예요.
+        <p className="font-semibold">다른 직원이 작성하던 상품입니다</p>
+        <p className="mt-1 text-gray-600">
+          {ownerName && `${ownerName} 님이 작성하고 있었어요. `}
+          여기서는 볼 수만 있어요.
         </p>
-        <p className="mt-1 text-gray-600">여기서는 볼 수만 있어요.</p>
+        <TakeOver
+          masterId={version.masterId}
+          versionId={version.id}
+          readOwnerId={async () => version.draftOwnerId ?? null}
+          onTaken={onTaken}
+        />
       </div>
     );
   }

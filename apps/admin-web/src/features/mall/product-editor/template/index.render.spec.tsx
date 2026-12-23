@@ -22,6 +22,7 @@ import { ProductEditor } from './index';
 
 const mockPush = jest.fn();
 const mockPublish = jest.fn();
+const mockTakeOver = jest.fn();
 const mockFlush = jest.fn();
 const mockSchedule = jest.fn();
 const mockReport: Partial<
@@ -109,6 +110,10 @@ jest.mock('@/lib/services/products/mutations', () => ({
     () => ({ mutateAsync: jest.fn(), isPending: false }),
     { permission: ['catalog.product.write'] }
   ),
+  useTakeOverDraftVersion: Object.assign(
+    () => ({ mutateAsync: mockTakeOver, isPending: false }),
+    { permission: ['catalog.product.write'] }
+  ),
   useUpdateMasterVersion: Object.assign(() => ({}), {
     permission: ['catalog.product.write'],
   }),
@@ -144,6 +149,7 @@ jest.mock('../lib/use-editor-save', () => ({
       getHeld: () => mockHeld,
       retry: mockFlush,
       getDraftError: () => null,
+      isTakenOver: () => false,
       hasHeldStock: () => false,
       isAppliedElsewhere: () => false,
     };
@@ -1127,12 +1133,92 @@ it('판매를 시작하는 동안 나갔으면 다른 화면으로 보내지 않
 });
 
 describe('다른 사람의 드래프트', () => {
+  it('이어서 작성하기를 누르면 묻고, 본 작성자를 보내 이어받은 뒤 다시 불러온다', async () => {
+    const onReopen = jest.fn();
+    mockTakeOver.mockResolvedValue({ id: 'ver-1', draftOwnerId: 'me' });
+    render(
+      <ProductEditor
+        loaded={loadedFixture({
+          version: versionFixture({ draftOwnerId: 'staff-1' }),
+        })}
+        onReopen={onReopen}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '이어서 작성하기' }));
+    const dialog = await screen.findByRole('alertdialog');
+
+    expect(
+      within(dialog).getByText(
+        '다른 직원이 작성하던 상품입니다. 이어서 작성할까요?'
+      )
+    ).toBeTruthy();
+    expect(dialog.textContent).toMatch(/그 직원은 볼 수만 있어요/);
+    expect(mockTakeOver).not.toHaveBeenCalled();
+
+    await act(async () => {
+      fireEvent.click(
+        within(dialog).getByRole('button', { name: '이어서 작성하기' })
+      );
+    });
+
+    expect(mockTakeOver).toHaveBeenCalledWith({
+      masterId: 'm-1',
+      versionId: 'ver-1',
+      expectedOwnerId: 'staff-1',
+    });
+    expect(onReopen).toHaveBeenCalledWith('ver-1');
+  });
+
+  it('그사이 다른 직원이 이어받아 거절되면 서버 문구를 보여 주고 다시 불러오지 않는다', async () => {
+    const onReopen = jest.fn();
+    mockTakeOver.mockRejectedValue({
+      response: {
+        status: 409,
+        data: {
+          message:
+            '그사이 다른 직원이 이어받았습니다. 다시 열어 확인해 주세요.',
+        },
+      },
+    });
+    render(
+      <ProductEditor
+        loaded={loadedFixture({
+          version: versionFixture({ draftOwnerId: 'staff-1' }),
+        })}
+        onReopen={onReopen}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '이어서 작성하기' }));
+    const dialog = await screen.findByRole('alertdialog');
+    await act(async () => {
+      fireEvent.click(
+        within(dialog).getByRole('button', { name: '이어서 작성하기' })
+      );
+    });
+
+    expect(
+      await within(dialog).findByText(/그사이 다른 직원이 이어받았습니다/)
+    ).toBeTruthy();
+    expect(onReopen).not.toHaveBeenCalled();
+  });
+
+  it('내 드래프트에는 이어서 작성하기가 없다', () => {
+    mount(loadedFixture({ version: versionFixture({ draftOwnerId: 'me' }) }));
+
+    expect(
+      screen.queryByRole('button', { name: '이어서 작성하기' })
+    ).toBeNull();
+  });
+
   it('이름을 알려 주고 볼 수만 있게 연다', () => {
     mount(
       loadedFixture({ version: versionFixture({ draftOwnerId: 'staff-1' }) })
     );
 
-    expect(screen.getByText('김직원 님이 쓰는 드래프트예요.')).toBeTruthy();
+    expect(screen.getByText('다른 직원이 작성하던 상품입니다')).toBeTruthy();
+    expect(screen.getByText(/김직원 님이 작성하고 있었어요/)).toBeTruthy();
     expect(screen.getByLabelText(/^상품명/)).toHaveProperty('readOnly', true);
     expect(screen.queryByRole('button', { name: '판매 시작' })).toBeNull();
     expect(

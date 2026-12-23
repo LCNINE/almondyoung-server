@@ -1,5 +1,5 @@
 import type { MasterVersionDto } from '@/lib/types/dto/products';
-import { chooseVersion, findNewDraft } from './editor-screen';
+import { chooseVersion, findNewDraft, findOwnerId } from './editor-screen';
 
 function version(
   id: string,
@@ -81,5 +81,20 @@ describe('findNewDraft', () => {
     expect(find({ ...created, parentVersionId: 'b' })).toBeNull();
     expect(find(created, { ...created, id: 'new-2' })).toBeNull();
     expect(find()).toBeNull();
+  });
+});
+
+describe('findOwnerId', () => {
+  it('하위 버전까지 찾아 지금 작성자를 알려 주고, 없으면 null 이다', () => {
+    const tree = [
+      version('a', 'active', [
+        { ...version('d', 'draft'), draftOwnerId: 'staff-1' },
+        version('e', 'draft'),
+      ]),
+    ];
+
+    expect(findOwnerId(tree, 'd')).toBe('staff-1');
+    expect(findOwnerId(tree, 'e')).toBeNull();
+    expect(findOwnerId(tree, 'gone')).toBeNull();
   });
 });

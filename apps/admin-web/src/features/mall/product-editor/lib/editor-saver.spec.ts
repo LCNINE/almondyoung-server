@@ -2345,6 +2345,44 @@ describe('판매 중 상품', () => {
     ]);
   });
 
+  describe('다른 직원이 이어받아 저장이 거절되면', () => {
+    const taken = () =>
+      Object.assign(new Error('다른 직원이 작성하던 상품입니다.'), {
+        statusCode: 403,
+        response: { code: 'DRAFT_OWNED_BY_OTHER', message: '거절' },
+      });
+
+    it('쓴 내용은 두고, 그 뒤로는 저절로 아무것도 보내지 않는다', async () => {
+      const server = createServer();
+      const editor = openEditor(server);
+      server.api.replaceRules.mockRejectedValueOnce(taken());
+      editor.editRow(0, { price: 1000 });
+
+      await expect(editor.saver.save()).rejects.toThrow();
+      expect(editor.saver.isTakenOver()).toBe(true);
+
+      const count = server.calls.length;
+      editor.editRow(0, { price: 2000 });
+      await expect(editor.saver.save()).rejects.toThrow();
+
+      expect(server.calls).toHaveLength(count);
+      expect(editor.form().rows[0].price).toBe(2000);
+    });
+
+    it('다른 이유의 거절은 이어받은 것으로 보지 않는다', async () => {
+      const server = createServer();
+      const editor = openEditor(server);
+      server.api.replaceRules.mockRejectedValueOnce(new Error('timeout'));
+      editor.editRow(0, { price: 1000 });
+
+      await expect(editor.saver.save()).rejects.toThrow('timeout');
+      expect(editor.saver.isTakenOver()).toBe(false);
+
+      await editor.saver.save();
+      expect(server.rules().basePriceRules[0].operationValue).toBe(1000);
+    });
+  });
+
   describe('드래프트를 다른 곳에서 먼저 반영하면', () => {
     it('바꾼 재고를 저장하지 않고, 그 뒤로는 아무것도 보내지 않는다', async () => {
       const server = createLiveServer();

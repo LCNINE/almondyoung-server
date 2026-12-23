@@ -726,6 +726,30 @@ export const useDeleteDraftProductVersion = () => {
 };
 useDeleteDraftProductVersion.permission = ['catalog.product.write'] as const satisfies PermissionRequirement;
 
+export const useTakeOverDraftVersion = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      masterId,
+      versionId,
+      expectedOwnerId,
+    }: {
+      masterId: string;
+      versionId: string;
+      expectedOwnerId: string | null;
+    }) => products.versions.takeOver(masterId, versionId, expectedOwnerId),
+    onSuccess: (_, variables) => {
+      invalidateProductVersionLifecycleQueries(
+        queryClient,
+        variables.masterId,
+        variables.versionId
+      );
+    },
+  });
+};
+useTakeOverDraftVersion.permission = ['catalog.product.write'] as const satisfies PermissionRequirement;
+
 export const useUpdateDraftVariant = () => {
   const queryClient = useQueryClient();
 

@@ -61,6 +61,7 @@ type EditorSave = {
   createDraft: () => Promise<void>;
   getDraftError: () => unknown;
   isAppliedElsewhere: () => boolean;
+  isTakenOver: () => boolean;
   hasHeldStock: () => boolean;
   planHeldStock: () => Promise<HeldStockPlan>;
   settleHeldStock: () => void;
@@ -269,6 +270,7 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
     createDraft,
     getDraftError: saver.getDraftError,
     isAppliedElsewhere: saver.isAppliedElsewhere,
+    isTakenOver: saver.isTakenOver,
     hasHeldStock: saver.hasHeldStock,
     planHeldStock: saver.planHeldStock,
     settleHeldStock: saver.settleHeldStock,

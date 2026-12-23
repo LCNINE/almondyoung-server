@@ -27,6 +27,7 @@ import { ProductEditor } from './index';
 const mockPublish = jest.fn();
 const mockCreateDraft = jest.fn();
 const mockDeleteDraft = jest.fn();
+const mockTakeOver = jest.fn();
 const mockUpdateVersion = jest.fn();
 const mockReplaceRules = jest.fn();
 const mockSaveMatchings = jest.fn();
@@ -95,6 +96,7 @@ jest.mock('@/lib/services/products/mutations', () => {
     usePublishProductVersion: mutation(() => mockPublish),
     useCreateMasterDraftVersion: mutation(() => mockCreateDraft),
     useDeleteDraftProductVersion: mutation(() => mockDeleteDraft),
+    useTakeOverDraftVersion: mutation(() => mockTakeOver),
     useUpdateMasterVersion: mutation(() => mockUpdateVersion),
     useBulkUpdateDraftVariants: mutation(() => jest.fn()),
     useReplaceVersionPricingRules: mutation(() => mockReplaceRules),
@@ -488,6 +490,62 @@ describe('판매 중 상품 고치기', () => {
     ]);
     expect(screen.getByText(/김직원 님이 쓰는 중/)).toBeTruthy();
     expect(screen.getByText(/다른 사람이 쓰는 중/)).toBeTruthy();
+  });
+
+  it('쓰던 드래프트를 다른 직원이 이어받았으면 저장을 멈추고, 쓴 값을 둔 채 다시 이어받게 한다', async () => {
+    addDraft();
+    mount({ version: draftVersion });
+    mockReplaceRules.mockRejectedValue(
+      Object.assign(new Error('forbidden'), {
+        response: {
+          status: 403,
+          data: { code: 'DRAFT_OWNED_BY_OTHER', message: '거절' },
+        },
+      })
+    );
+    editPrice('1700');
+
+    expect(
+      await screen.findByText(
+        '다른 직원이 이어서 작성하고 있어요.',
+        {},
+        { timeout: 2000 }
+      )
+    ).toBeTruthy();
+    expect(screen.getByLabelText('값1 판매가')).toHaveProperty(
+      'value',
+      '1,700'
+    );
+
+    const sent = mockReplaceRules.mock.calls.length;
+    editPrice('1800');
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 1200)));
+    expect(mockReplaceRules).toHaveBeenCalledTimes(sent);
+
+    tree = tree.map((version) =>
+      version.id === 'ver-draft'
+        ? { ...version, draftOwnerId: 'staff-1' }
+        : version
+    );
+    mockTakeOver.mockResolvedValue({ id: 'ver-draft', draftOwnerId: 'me' });
+    fireEvent.click(screen.getByRole('button', { name: '이어서 작성하기' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog.textContent).toMatch(
+      /저장하지 못한 내용은 사라지고, 저장된 내용을 다시 불러와요/
+    );
+    await act(async () => {
+      fireEvent.click(
+        within(dialog).getByRole('button', { name: '이어서 작성하기' })
+      );
+    });
+
+    expect(mockTakeOver).toHaveBeenCalledWith({
+      masterId: 'm-1',
+      versionId: 'ver-draft',
+      expectedOwnerId: 'staff-1',
+    });
+    expect(reopen).toHaveBeenCalledWith('ver-draft');
+    expect(mockReplaceRules).toHaveBeenCalledTimes(sent);
   });
 
   it('드래프트를 다른 곳에서 먼저 반영했으면 저장을 멈추고 최신 내용을 열게 한다', async () => {

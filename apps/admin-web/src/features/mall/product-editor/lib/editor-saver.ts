@@ -110,6 +110,7 @@ type EditorSaver = {
   allowDraft: () => void;
   getDraftError: () => unknown;
   isAppliedElsewhere: () => boolean;
+  isTakenOver: () => boolean;
   hasHeldStock: () => boolean;
   planHeldStock: () => Promise<HeldStockPlan>;
   settleHeldStock: () => void;
@@ -176,6 +177,15 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
   let isDraftInDoubt = false;
   let isAppliedElsewhere = false;
   let isHeldSettled = false;
+  let isTakenOver = false;
+
+  function stopWhenTakenOver(error: unknown): never {
+    if (parseServerError(error).code === 'DRAFT_OWNED_BY_OTHER') {
+      isTakenOver = true;
+    }
+
+    throw error;
+  }
 
   function assertAccess(step: SaveStep) {
     const access = accessOf(step);
@@ -586,6 +596,10 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
         throw new Error('the draft was applied elsewhere');
       }
 
+      if (isTakenOver) {
+        throw new Error('another person writes this draft now');
+      }
+
       await settleUnreadSkus();
 
       const form = withServerIds(getForm());
@@ -607,7 +621,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
         await skipWhenDenied(saveMatchings(assignIds(form, saved)));
       } catch (error) {
         if (!(error instanceof AccessBlocked)) {
-          throw error;
+          stopWhenTakenOver(error);
         }
 
         waiting = true;
@@ -634,6 +648,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
 
     getDraftError: () => draftError,
     isAppliedElsewhere: () => isAppliedElsewhere,
+    isTakenOver: () => isTakenOver,
 
     hasHeldStock: () =>
       !isHeldSettled &&

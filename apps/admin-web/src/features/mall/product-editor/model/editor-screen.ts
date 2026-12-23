@@ -58,6 +58,16 @@ export function findNewDraft(
   return created.length === 1 ? created[0].id : null;
 }
 
+export function findOwnerId(
+  versions: MasterVersionDto[],
+  versionId: string
+): string | null {
+  return (
+    flatten(versions).find((version) => version.id === versionId)
+      ?.draftOwnerId ?? null
+  );
+}
+
 export function isOthersDraft(
   version: Pick<MasterVersionDto, 'status' | 'draftOwnerId'>,
   userId: string | undefined
