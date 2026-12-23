@@ -6,6 +6,7 @@ import type { InboundReceipt, InboundReceiptLine } from '../../schema/inventory.
 import { InventoryCommandService } from '../../core/services/inventory-command.service';
 import { LocationService } from '../../core/services/location.service';
 import { StockEventStore } from '../../core/repositories/stock-event.store';
+import { assertNoRecentSameStockChange } from '../../core/services/repeat-stock-change';
 import { destinationIssue } from '../../shared/policies/location-work-policy';
 import { lockWorkLocations } from '../../shared/locks/location-work-lock';
 import { acquireStockAvailabilityLocks } from '../../shared/locks/stock-availability-lock';
@@ -45,6 +46,8 @@ export type RecordArrivalInput = ArrivalOrigin & {
   /** 원장 이벤트와 작업 로그의 reason. */
   reason: string;
   lines: ArrivalLineInput[];
+  /** 넘기면 최근 같은 입고가 있을 때 거절한다. */
+  repeatCheck?: { knownEventIds: string[] };
 };
 
 export interface RecordArrivalResult {
@@ -126,6 +129,16 @@ export class InboundReceiptKernel {
         warehouseId: input.warehouseId,
       })),
     );
+
+    if (input.repeatCheck) {
+      await assertNoRecentSameStockChange(tx, {
+        direction: 'in',
+        warehouseId: input.warehouseId,
+        lines: input.lines,
+        knownEventIds: input.repeatCheck.knownEventIds,
+      });
+    }
+
     // SKU별 재계산이 잠금을 누적하기 전에 전체 품목을 같은 순서로 선점한다.
     await lockProductVariantsForSkus(
       tx,

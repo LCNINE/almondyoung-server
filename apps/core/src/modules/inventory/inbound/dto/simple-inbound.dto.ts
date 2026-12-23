@@ -18,6 +18,7 @@ import {
   ArrayMaxSize,
 } from 'class-validator';
 import { Type } from 'class-transformer';
+import { RepeatCheckDto } from '../../core/dto/inventory/repeat-check.dto';
 import type { PutawayShelfInput } from '../kernel/inbound-receipt.kernel';
 
 const PUTAWAY_SHELF_INPUTS = ['scan', 'typed', 'picked'] as const;
@@ -73,6 +74,17 @@ export class SimpleInboundDto extends WarehouseOperationVersionDto {
   @IsNotEmpty()
   @MaxLength(90)
   idempotencyKey: string;
+
+  @ApiPropertyOptional({
+    description:
+      '보내면 최근 60분 안에 같은 창고·상품·수량의 다른 입고가 있을 때 반영하지 않고 409 RECENT_SAME_STOCK_CHANGE',
+    type: RepeatCheckDto,
+  })
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => RepeatCheckDto)
+  repeatCheck?: RepeatCheckDto;
 }
 
 export class IndividualInboundDto extends WarehouseOperationVersionDto {

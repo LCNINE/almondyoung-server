@@ -77,6 +77,7 @@ export class InboundService {
             warehouseId: dto.warehouseId,
             reason: 'simple_inbound',
             lines: this.arrivalLines(dto, warehouseEndpoint('inbound.simple', dto)),
+            ...(dto.repeatCheck && { repeatCheck: dto.repeatCheck }),
           },
           tx,
         );
@@ -108,6 +109,7 @@ export class InboundService {
             warehouseId: dto.warehouseId,
             reason: 'simple_inbound_fullscan',
             lines: this.arrivalLines(dto, warehouseEndpoint('inbound.simple-fullscan', dto)),
+            ...(dto.repeatCheck && { repeatCheck: dto.repeatCheck }),
           },
           tx,
         );

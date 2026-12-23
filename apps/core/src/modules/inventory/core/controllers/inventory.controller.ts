@@ -36,6 +36,7 @@ export class InventoryController {
     @Headers('idempotency-key') headerKey?: string,
   ) {
     const actorId = warehouseOperationContext(adjustDto, user, headerKey);
+    const repeat = adjustDto.repeatCheck && { repeatCheck: adjustDto.repeatCheck };
     if (actorId) {
       if (!Number.isSafeInteger(adjustDto.delta) || adjustDto.delta === 0)
         throw new BadRequestException('수량이 올바르지 않아요.');
@@ -53,7 +54,9 @@ export class InventoryController {
         adjustDto.idempotencyKey!,
         warehouseRequest(adjustDto, actorId),
         (tx) =>
-          adjustDto.delta > 0 ? this.commandService.adjustUp(input, tx) : this.commandService.adjustDown(input, tx),
+          adjustDto.delta > 0
+            ? this.commandService.adjustUp(input, tx)
+            : this.commandService.adjustDown({ ...input, ...repeat }, tx),
         undefined,
         { rememberRejection: true },
       );
@@ -70,7 +73,9 @@ export class InventoryController {
       expectedQuantity: adjustDto.expectedQuantity,
     };
     const adjust = (tx?: DbTx) =>
-      adjustDto.delta > 0 ? this.commandService.adjustUp(input, tx) : this.commandService.adjustDown(input, tx);
+      adjustDto.delta > 0
+        ? this.commandService.adjustUp(input, tx)
+        : this.commandService.adjustDown({ ...input, ...repeat }, tx);
 
     return adjustDto.idempotencyKey ? this.idempotency.withStockEventKey(adjustDto.idempotencyKey, adjust) : adjust();
   }

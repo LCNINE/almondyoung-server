@@ -13,6 +13,7 @@ import {
 import { BatchControlledStockGuard, BatchSessionDispatchAuthorization } from './batch-controlled-stock.guard';
 import { warehouseIdOf } from '../../../fulfillment/shipment/shipment-owner';
 import { StockKeyRef } from '../../shared/ports/stock-allocation.port';
+import { assertNoRecentSameStockChange } from './repeat-stock-change';
 
 export interface ReturnStockInput {
   skuId: string;
@@ -615,6 +616,7 @@ export class InventoryCommandService {
       reason?: string;
       bypassReservationGuard?: boolean; // 실사·파손 등 물리적 사실만 true
       expectedQuantity?: number;
+      repeatCheck?: { knownEventIds: string[] };
     },
     tx?: DbTx,
   ) {
@@ -637,6 +639,15 @@ export class InventoryCommandService {
       if (input.idempotencyKey) {
         const existingId = await this.findEventIdByIdempotencyKey(trx, input.idempotencyKey);
         if (existingId) return { eventId: existingId };
+      }
+
+      if (input.repeatCheck) {
+        await assertNoRecentSameStockChange(trx, {
+          direction: 'out',
+          warehouseId: input.warehouseId,
+          lines: [{ skuId: input.skuId, quantity: input.quantity }],
+          knownEventIds: input.repeatCheck.knownEventIds,
+        });
       }
 
       // 1. SKU 정보 조회

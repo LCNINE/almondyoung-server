@@ -5,10 +5,12 @@ import { wmsTables } from '../../schema/inventory.schema';
 import { lockWorkLocations } from '../../shared/locks/location-work-lock';
 import { acquireStockAvailabilityLocks } from '../../shared/locks/stock-availability-lock';
 import { lockProductVariantsForSkus } from '../../product-sellable-quantity/services/product-variant-lock';
+import { assertNoRecentSameStockChange } from '../../core/services/repeat-stock-change';
 import { InboundReceiptKernel, RecordArrivalInput } from './inbound-receipt.kernel';
 
 jest.mock('../../shared/locks/location-work-lock', () => ({ lockWorkLocations: jest.fn() }));
 jest.mock('../../shared/locks/stock-availability-lock', () => ({ acquireStockAvailabilityLocks: jest.fn() }));
+jest.mock('../../core/services/repeat-stock-change', () => ({ assertNoRecentSameStockChange: jest.fn() }));
 jest.mock('../../product-sellable-quantity/services/product-variant-lock', () => ({
   lockProductVariantsForSkus: jest.fn(),
 }));
@@ -48,7 +50,7 @@ function build(locations: ReturnType<typeof shelf>[]) {
     { lockAllocationBoxes: jest.fn() } as never,
     {} as never,
   );
-  const record = (locationIds: (string | undefined)[]) =>
+  const record = (locationIds: (string | undefined)[], extra: Pick<RecordArrivalInput, 'repeatCheck'> = {}) =>
     kernel.recordArrival(
       {
         source: 'direct',
@@ -61,12 +63,13 @@ function build(locations: ReturnType<typeof shelf>[]) {
           eventKey: `k:${i}`,
           ...(locationId ? { locationId } : {}),
         })),
+        ...extra,
       } satisfies RecordArrivalInput,
       tx as never,
     );
   const valuesOf = (table: unknown) => inserted.filter((row) => row.table === table).map((row) => row.value);
 
-  return { record, receive, ensureSystemLocations, valuesOf };
+  return { record, receive, ensureSystemLocations, valuesOf, inserted };
 }
 
 describe('InboundReceiptKernel.recordArrival 줄별 선반', () => {
@@ -130,6 +133,35 @@ describe('InboundReceiptKernel.recordArrival 줄별 선반', () => {
     );
     expect(receive).not.toHaveBeenCalled();
     expect(valuesOf(wmsTables.inboundReceipts)).toEqual([]);
+  });
+});
+
+describe('InboundReceiptKernel.recordArrival 되풀이 확인', () => {
+  beforeEach(() => jest.mocked(assertNoRecentSameStockChange).mockReset());
+
+  it('안 넘기면 확인하지 않는다', async () => {
+    await build([]).record([undefined]);
+
+    expect(assertNoRecentSameStockChange).not.toHaveBeenCalled();
+  });
+
+  it('재고를 잠근 뒤 확인하고, 거절되면 아무것도 쓰지 않는다', async () => {
+    jest.mocked(assertNoRecentSameStockChange).mockRejectedValue(new ConflictError('되풀이'));
+    const { record, receive, inserted } = build([]);
+
+    await expect(record([undefined], { repeatCheck: { knownEventIds: ['known'] } })).rejects.toThrow('되풀이');
+
+    expect(jest.mocked(acquireStockAvailabilityLocks).mock.invocationCallOrder.at(-1)).toBeLessThan(
+      jest.mocked(assertNoRecentSameStockChange).mock.invocationCallOrder[0],
+    );
+    expect(jest.mocked(assertNoRecentSameStockChange).mock.calls[0][1]).toMatchObject({
+      direction: 'in',
+      warehouseId: 'warehouse',
+      lines: [{ skuId: 'sku-0', quantity: 1 }],
+      knownEventIds: ['known'],
+    });
+    expect(receive).not.toHaveBeenCalled();
+    expect(inserted).toEqual([]);
   });
 });
 
