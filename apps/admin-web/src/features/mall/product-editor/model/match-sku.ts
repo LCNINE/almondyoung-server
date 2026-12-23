@@ -105,7 +105,7 @@ export type RowMatch = {
   none: EditorRow[];
 };
 
-export function claimSkus(
+function claimSkus(
   rows: EditorRow[],
   scope: ReadonlySet<string>,
   candidatesByKey: ReadonlyMap<string, NamedSku[]>
@@ -149,21 +149,17 @@ export function claimSkus(
   return { single, unclear, none };
 }
 
-export function matchRows(
-  {
-    productName,
-    groups,
-    rows,
-    scope = new Set(rows.map((row) => row.key)),
-  }: {
-    productName: string;
-    groups: ProductOptionGroupFormRow[];
-    rows: EditorRow[];
-    scope?: ReadonlySet<string>;
-  },
+export type NamedOptions = {
+  productName: string;
+  groups: ProductOptionGroupFormRow[];
+  rows: EditorRow[];
+};
+
+function readCandidates(
+  { productName, groups, rows }: NamedOptions,
   skus: NamedSku[]
-): RowMatch {
-  const candidatesByKey = new Map(
+): Map<string, NamedSku[]> {
+  return new Map(
     rows.map((row) => {
       const ids = new Set(
         findSkuCandidates(
@@ -175,10 +171,35 @@ export function matchRows(
       return [row.key, skus.filter((sku) => ids.has(sku.id))];
     })
   );
+}
 
+export function matchTaken(
+  options: NamedOptions,
+  taken: ReadonlyMap<string, NamedSku[]>
+): RowMatch {
+  const candidatesByKey = readCandidates(options, [...taken.values()].flat());
+
+  return claimSkus(
+    options.rows,
+    new Set(taken.keys()),
+    new Map([...candidatesByKey, ...taken])
+  );
+}
+
+export function matchRows(
+  {
+    scope,
+    ...options
+  }: NamedOptions & {
+    scope?: ReadonlySet<string>;
+  },
+  skus: NamedSku[]
+): RowMatch {
   const activeKeys = new Set(
-    rows.filter((row) => row.active && scope.has(row.key)).map((row) => row.key)
+    options.rows
+      .filter((row) => row.active && (!scope || scope.has(row.key)))
+      .map((row) => row.key)
   );
 
-  return claimSkus(rows, activeKeys, candidatesByKey);
+  return claimSkus(options.rows, activeKeys, readCandidates(options, skus));
 }

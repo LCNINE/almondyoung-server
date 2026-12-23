@@ -116,6 +116,16 @@ describe('서버처럼 이름 일부를 글자 그대로 찾을 때', () => {
     ).toEqual(accepted);
   });
 
+  it('글자 하나의 가운데를 잘라 찾지 않는다', async () => {
+    serve('젤 [😀]');
+
+    expect(await findTakenNames(['젤 [😀]', '젤 [😁]'])).toHaveLength(1);
+    expect(search.mock.calls[0][0].q).toBe('젤 [');
+
+    await readSkusByName(`${'가'.repeat(199)}😀`);
+    expect(search.mock.lastCall[0].q).toBe('가'.repeat(199));
+  });
+
   it('이미 있는 이름만 그 재고와 함께 준다', async () => {
     serve('젤 [레드]', '젤 [레드] 구포장', '젤 [레드] ', '젤 [블루]');
 
@@ -143,7 +153,7 @@ it('검색을 모르는 서버의 목록은 결과로 쓰지 않는다', async (
 });
 
 it('권한이 없으면 없다고 알린다', () => {
-  expect(explainSkuError({ response: { status: 403 } })).toBe(
+  expect(explainSkuError({ statusCode: 403, message: '', response: {} })).toBe(
     '재고를 볼 권한이 없어서 찾지 못했어요.'
   );
 });

@@ -38,6 +38,9 @@ jest.mock('@/lib/api/domains/inventory/skus.client', () => ({
   skusClient: { searchAdvanced: (query: unknown) => mockSearch(query) },
 }));
 
+jest.mock('@/lib/api/domains/inventory/delivery-profiles.client', () => ({
+  deliveryProfilesClient: { list: async () => [] },
+}));
 jest.mock('sonner', () => ({
   toast: Object.assign(jest.fn(), { error: jest.fn() }),
 }));
@@ -724,7 +727,7 @@ describe('재고 연결', () => {
   });
 
   it('찾을 권한이 없으면 없다고 하지 않고 권한을 알린다', async () => {
-    mockSearch.mockRejectedValue({ response: { status: 403 } });
+    mockSearch.mockRejectedValue({ statusCode: 403, message: '' });
     mount(optionsOf(['가']));
     fireEvent.click(screen.getByLabelText('가 재고 고르기'));
 
@@ -830,6 +833,34 @@ describe('재고 연결', () => {
     );
     expect(current[1].sku?.name).toBe('젤 [값2]');
     expect(current[2].sku).toBeNull();
+  });
+
+  it('한 줄만 연결하면 골라 둔 줄이 풀리지 않는다', async () => {
+    newSkus.create.mockResolvedValue({
+      status: 'taken',
+      taken: [{ name: '젤 [값1]', skus: [{ id: 's1', name: '젤 [값1]' }] }],
+    });
+    found();
+    mount(optionsOf(count(3)));
+    fireEvent.click(screen.getByLabelText('값2 선택'));
+    fireEvent.click(screen.getByLabelText('값1 재고 고르기'));
+    fireEvent.click(
+      await screen.findByRole('button', { name: '새 재고로 만들기' })
+    );
+    fireEvent.click(await screen.findByRole('radio', { name: /^무제한/ }));
+
+    for (const name of [
+      '만들고 연결하기',
+      '이 재고에 연결하기',
+      '1개 연결하기',
+    ]) {
+      fireEvent.click(await screen.findByRole('button', { name }));
+    }
+
+    expect(current[0].sku?.id).toBe('s1');
+    expect(screen.getByLabelText<HTMLInputElement>('값2 선택').checked).toBe(
+      true
+    );
   });
 
   it('재고를 다시 읽다 실패하면 연결하기를 막는다', async () => {

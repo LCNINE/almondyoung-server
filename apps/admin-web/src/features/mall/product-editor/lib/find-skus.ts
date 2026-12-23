@@ -12,7 +12,12 @@ export const SKU_QUERY_LIMIT = 200;
 export class SkuSearchUnsupported extends Error {}
 
 export function toSkuQuery(text: string): string {
-  return text.normalize('NFC').trim().slice(0, SKU_QUERY_LIMIT).trim();
+  return text
+    .normalize('NFC')
+    .trim()
+    .slice(0, SKU_QUERY_LIMIT)
+    .replace(/[\uD800-\uDBFF]$/, '')
+    .trim();
 }
 
 async function readPages(q: string): Promise<SkuResponseDto[] | null> {

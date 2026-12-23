@@ -23,10 +23,11 @@ import type { NewSkuRequest } from '../lib/save-plan';
 import type { CreateSkusResult } from '../lib/use-editor-save';
 import type { EditorRow } from '../model/editor-row';
 import {
-  claimSkus,
   isSameName,
   matchRows,
+  matchTaken,
   toSkuName,
+  type NamedOptions,
   type NamedSku,
   type RowMatch,
   type RowScope,
@@ -141,6 +142,8 @@ function TakenNotice({
 }
 
 function NewSkuForm({
+  productName,
+  groups,
   rows,
   initial,
   single,
@@ -150,19 +153,19 @@ function NewSkuForm({
   onLink,
   onClose,
   onSending,
-}: Actions & {
-  rows: EditorRow[];
-  initial: Target[];
-  single: boolean;
-  stale?: boolean;
-  note?: ReactNode;
-  onSending: (sending: boolean) => void;
-}) {
+}: Actions &
+  NamedOptions & {
+    initial: Target[];
+    single: boolean;
+    stale?: boolean;
+    note?: ReactNode;
+    onSending: (sending: boolean) => void;
+  }) {
   const nameId = useId();
   const typeName = useId();
   const profileId = useId();
   const supplierId = useId();
-  const [targets, setTargets] = useState(initial);
+  const [name, setName] = useState(initial[0]?.name ?? '');
   const [values, setValues] = useState<NewSkuValues>({
     stockType: 'physical',
     deliveryProfileId: '',
@@ -172,9 +175,12 @@ function NewSkuForm({
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
-  const count = targets.length;
   const takenByKey = new Map(taken.map(({ rowKey, skus }) => [rowKey, skus]));
-  const match = claimSkus(rows, new Set(takenByKey.keys()), takenByKey);
+  const targets = single
+    ? initial.map((target) => ({ ...target, name }))
+    : initial.filter(({ rowKey }) => !takenByKey.has(rowKey));
+  const count = targets.length;
+  const match = matchTaken({ productName, groups, rows }, takenByKey);
   const waitingKeys = new Set([
     ...match.single.keys(),
     ...match.unclear.map((row) => row.key),
@@ -187,7 +193,7 @@ function NewSkuForm({
   }
 
   function rename(name: string) {
-    setTargets(([target]) => [{ ...target, name }]);
+    setName(name);
     setTaken([]);
     setError(null);
   }
@@ -198,14 +204,8 @@ function NewSkuForm({
 
       return same ? [{ ...target, skus: same.skus }] : [];
     });
-    const foundKeys = new Set(found.map(({ rowKey }) => rowKey));
 
-    if (single) {
-      setTaken(found);
-    } else {
-      setTaken((current) => [...current, ...found]);
-      setTargets(targets.filter(({ rowKey }) => !foundKeys.has(rowKey)));
-    }
+    setTaken((current) => (single ? found : [...current, ...found]));
   }
 
   async function create() {
@@ -282,6 +282,27 @@ function NewSkuForm({
     );
   }
 
+  if (count === 0 && waiting.length === 0 && !sending) {
+    return (
+      <Notice onClose={onClose}>
+        <p>새로 만들 재고가 없어요.</p>
+        {note}
+      </Notice>
+    );
+  }
+
+  if (count > NEW_SKU_LIMIT) {
+    return (
+      <Notice onClose={onClose}>
+        <p role="alert">
+          만들 재고가 {count}개예요. 한 번에 {NEW_SKU_LIMIT}개까지 만들 수
+          있어요.
+        </p>
+        {note}
+      </Notice>
+    );
+  }
+
   return (
     <form
       className="flex flex-col gap-4"
@@ -295,7 +316,7 @@ function NewSkuForm({
           </Label>
           <Input
             id={nameId}
-            value={targets[0].name}
+            value={name}
             autoComplete="off"
             disabled={sending}
             onChange={(event) => rename(event.target.value)}
@@ -449,20 +470,14 @@ function BulkForm({
   stale: boolean;
   onSending: (sending: boolean) => void;
 }) {
-  const [{ none, similar, off }] = useState(() => {
-    const { none, single, unclear } = matchRows(
-      { productName, groups, rows, scope: scope.keys },
-      skus
-    );
-
-    return {
-      none,
-      similar: single.size + unclear.length,
-      off: rows.filter(
-        (row) => scope.keys.has(row.key) && !row.active && isUnlinked(row)
-      ).length,
-    };
-  });
+  const { none, single, unclear } = matchRows(
+    { productName, groups, rows, scope: scope.keys },
+    skus
+  );
+  const similar = single.size + unclear.length;
+  const off = rows.filter(
+    (row) => scope.keys.has(row.key) && !row.active && isUnlinked(row)
+  ).length;
   const note = (similar > 0 || off > 0) && (
     <div className="text-sm text-gray-500">
       {similar > 0 && <p>이름이 같은 재고가 있는 옵션 {similar}개는 뺐어요.</p>}
@@ -470,30 +485,11 @@ function BulkForm({
     </div>
   );
 
-  if (none.length === 0) {
-    return (
-      <Notice onClose={actions.onClose}>
-        <p>새로 만들 재고가 없어요.</p>
-        {note}
-      </Notice>
-    );
-  }
-
-  if (none.length > NEW_SKU_LIMIT) {
-    return (
-      <Notice onClose={actions.onClose}>
-        <p role="alert">
-          만들 재고가 {none.length}개예요. 한 번에 {NEW_SKU_LIMIT}개까지 만들 수
-          있어요.
-        </p>
-        {note}
-      </Notice>
-    );
-  }
-
   return (
     <NewSkuForm
       {...actions}
+      productName={productName}
+      groups={groups}
       rows={rows}
       single={false}
       stale={stale}

@@ -1,6 +1,7 @@
 /** @jest-environment jsdom */
 
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
+import type { BulkUpsertMatchingItemDto } from '@/lib/types/dto/matching';
 import {
   removeValue,
   undoStructure,
@@ -274,11 +275,19 @@ describe('만드는 중인 재고', () => {
         finish = () => resolve({ data: [linkedItem('var-1')] });
       })
     );
-    mockSaveMatchings.mockResolvedValue({ data: [linkedItem('var-1')] });
+    mockSaveMatchings.mockImplementation(
+      async ({ items }: { items: BulkUpsertMatchingItemDto[] }) => ({
+        data: items.map(({ variantId, policy }) => {
+          const item = linkedItem(variantId);
+
+          return { ...item, stockPolicy: { ...item.stockPolicy, ...policy } };
+        }),
+      })
+    );
 
     await act(async () => {
       const job = result.current.createSkus(requestFor(key));
-      await Promise.resolve();
+      await waitFor(() => expect(mockSaveMatchings).toHaveBeenCalledTimes(1));
       result.current.update((draft) => ({
         ...draft,
         rows: draft.rows.map((row) =>
@@ -286,7 +295,7 @@ describe('만드는 중인 재고', () => {
         ),
       }));
       result.current.schedule();
-      const flushed = result.current.flush().catch(() => undefined);
+      const flushed = result.current.flush();
       finish();
       await job;
       await flushed;

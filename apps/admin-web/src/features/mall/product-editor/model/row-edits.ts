@@ -86,6 +86,7 @@ function revertRow(
 
     if (!sameKind || row.date === edited.date) {
       next.date = old.date;
+      next.restockDate = old.restockDate;
     }
   }
 

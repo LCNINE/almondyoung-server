@@ -31,13 +31,19 @@ jest.mock('@/lib/services/inventory', () => ({
     isError: false,
   }),
   useSuppliers: () => ({
-    data: { data: [{ id: 'supplier-1', name: '입점사 가' }] },
+    data: {
+      data: [
+        {
+          id: 'supplier-1',
+          name: '입점사 가',
+          purchaseSettings: { isDirectDelivery: true },
+        },
+        { id: 'supplier-2', name: '일반 공급사', purchaseSettings: null },
+      ],
+    },
     isLoading: false,
     isError: false,
   }),
-}));
-jest.mock('@/lib/utils/direct-delivery-suppliers', () => ({
-  directDeliverySuppliers: (list?: unknown[]) => list ?? [],
 }));
 
 const onCreate = jest.fn();
@@ -235,6 +241,18 @@ describe('이미 같은 이름의 재고가 있을 때', () => {
     ).toBeNull();
   });
 
+  it('다른 옵션도 맞는 재고면 어느 옵션의 것인지 정하지 않는다', async () => {
+    onCreate.mockResolvedValue(taken(['젤 [AB]', ['s1']]));
+    mount(optionsOf(['AB', 'A B']));
+    pickProfile();
+    await submit();
+
+    expect(screen.getByText(/표에서 직접 골라 주세요/)).toBeTruthy();
+    expect(
+      screen.queryByRole('button', { name: /재고.*연결하기$/ })
+    ).toBeNull();
+  });
+
   it('판매 안 함인 옵션도 이미 있는 이름을 알려 준다', async () => {
     onCreate.mockResolvedValue(taken(['젤 [레드]', ['s1']]));
     mount(optionsOf(['레드'], (row) => ({ ...row, active: false })));
@@ -387,6 +405,33 @@ describe('한 번에 만들기', () => {
 
     expect(await screen.findByText('만들 재고 2개')).toBeTruthy();
     expect(screen.getByText(/^지금 보이는 옵션 2개 중/)).toBeTruthy();
+  });
+
+  it('다시 찾아 새로 맞는 재고가 나오면 만들 목록에서 빼고 고른 값은 둔다', async () => {
+    mount(optionsOf(['레드', '블루']), false);
+    await screen.findByText('만들 재고 2개');
+    pickProfile();
+    mockSearch.mockRejectedValue(new Error('offline'));
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: inventoryQueryKeys.skusRoot });
+    });
+    const retry = await screen.findByRole('button', { name: '다시 찾기' });
+
+    found('젤 [레드]');
+    fireEvent.click(retry);
+
+    expect(await screen.findByText('만들 재고 1개')).toBeTruthy();
+    expect(
+      screen.getByText('이름이 같은 재고가 있는 옵션 1개는 뺐어요.')
+    ).toBeTruthy();
+    expect(screen.getByDisplayValue('기본 배송')).toBeTruthy();
+
+    await submit('1개 만들고 연결하기');
+    expect(
+      onCreate.mock.calls[0][0].map(
+        ({ sku }: { sku: { name: string } }) => sku.name
+      )
+    ).toEqual(['젤 [블루]']);
   });
 
   it('재고를 다시 읽다 실패하면 고른 값은 두고 만들기를 막는다', async () => {

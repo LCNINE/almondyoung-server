@@ -626,6 +626,8 @@ function matchesSaved(row: EditorRow, saved: SavedMatching): boolean {
     toLinksKey(toLinks(row)) === toLinksKey(saved.links) &&
     row.saleMode === readSaleMode(saved.policy) &&
     row.date === readSaleDate(saved.policy) &&
+    (row.restockDate === undefined ||
+      row.restockDate === (saved.policy.restockDate ?? null)) &&
     row.discontinuing === (saved.policy.discontinuing ?? false)
   );
 }

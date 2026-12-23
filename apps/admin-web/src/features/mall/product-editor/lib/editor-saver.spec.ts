@@ -314,7 +314,15 @@ function createServer(names: string[] = ['레드', '블루']) {
       );
 
       if (linked) {
-        throw Object.assign(new Error('linked'), { response: { status: 409 } });
+        throw Object.assign(new Error('이미 재고가 연결된 옵션이 있습니다'), {
+          statusCode: 409,
+          response: {
+            success: false,
+            error: 'CONFLICT',
+            code: 'CONFLICT',
+            message: '이미 재고가 연결된 옵션이 있습니다',
+          },
+        });
       }
 
       items.forEach((item) =>
@@ -1692,7 +1700,8 @@ describe('새 재고', () => {
     const server = createServer();
     const editor = openEditor(server);
     server.api.saveMatchings.mockRejectedValueOnce({
-      response: { status: 403, data: { message: '권한이 없어요' } },
+      statusCode: 403,
+      response: { success: false, message: '권한이 없어요' },
     });
 
     expect(await editor.saver.createSkus(requestsOf(editor))).toEqual({
@@ -1729,7 +1738,8 @@ describe('새 재고', () => {
     const server = createServer();
     const editor = openEditor(server);
     server.api.findTakenNames.mockRejectedValueOnce({
-      response: { status: 403 },
+      statusCode: 403,
+      message: '',
     });
 
     expect(await editor.saver.createSkus(requestsOf(editor))).toEqual({

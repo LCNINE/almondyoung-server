@@ -31,7 +31,7 @@ export function DirectSupplierSelect({
     <p className="m-0 text-[#c00]">
       직배 공급사가 없습니다 —{' '}
       <ShellLink href="/inventory/suppliers" className="underline">
-        공급사 화면에서 ‘직배’로 등록하세요
+        공급사 화면에서 직배로 등록하세요
       </ShellLink>
       .
     </p>

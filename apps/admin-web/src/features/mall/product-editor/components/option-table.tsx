@@ -347,7 +347,10 @@ export function OptionTable({
     editWithUndo(`재고 ${skus.size}개를 연결했어요.`, (current) =>
       linkSkus(current, skus)
     );
-    setSelection(NOTHING);
+
+    if (stockDialog?.kind !== 'create' || !stockDialog.rowKey) {
+      setSelection(NOTHING);
+    }
   }
 
   function closeStockDialog() {
