@@ -234,6 +234,17 @@ it('조금씩 다른 사진을 이어서 한 묶음으로 만들지 않는다', 
   ]);
 });
 
+it('묶음의 첫 사진이 아닌 앞 사진과 파일이 같아도 같은 묶음에 넣는다', () => {
+  const file = { size: 10, hash: 'a' };
+
+  expect(
+    found(flat(100), { ...flat(108), ...file }, { ...flat(200), ...file })
+  ).toEqual([
+    [1, 0],
+    [2, 0],
+  ]);
+});
+
 it('열 장 떨어진 같은 사진도 찾는다', () => {
   const others = Array.from({ length: 9 }, (_, index) =>
     print(recolored(comb, -12 * (index + 1)))

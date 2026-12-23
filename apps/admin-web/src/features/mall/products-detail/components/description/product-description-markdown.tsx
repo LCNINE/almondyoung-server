@@ -6,6 +6,7 @@ import remarkGfm from 'remark-gfm';
 import {
   parseProductImageDirective,
   PRODUCT_IMAGE_DIRECTIVE_NAME,
+  SECTION_TITLES,
   toInlineMarkdown,
 } from '@packages/product-description';
 import { ProductDescriptionImage } from './product-description-image';
@@ -14,8 +15,6 @@ import {
   productDescriptionUrlTransform,
 } from './product-description-rendering';
 import '../../../../../../../../web/almondyoung-storefront/src/domains/products/product-details/components/product-detail-info/product-description-markdown.css';
-
-const CAUTION_HEADING = '사용 시 주의사항';
 
 type MutableNode = {
   type?: string;
@@ -100,7 +99,9 @@ const components: Components = {
       .trim();
 
     return (
-      <h2 className={text === CAUTION_HEADING ? 'pd-caution' : undefined}>
+      <h2
+        className={text === SECTION_TITLES.caution ? 'pd-caution' : undefined}
+      >
         {children}
       </h2>
     );

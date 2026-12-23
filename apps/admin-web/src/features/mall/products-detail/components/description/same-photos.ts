@@ -89,9 +89,13 @@ export function findSamePhotos(prints: PhotoPrint[]): Map<number, number> {
   const firsts: number[] = [];
 
   prints.forEach((print, index) => {
-    const first = firsts.find(
-      (at) => isSameFile(prints[at], print) || isSamePicture(prints[at], print)
-    );
+    const sameFile = prints
+      .slice(0, index)
+      .findIndex((other) => isSameFile(other, print));
+    const first =
+      sameFile === -1
+        ? firsts.find((at) => isSamePicture(prints[at], print))
+        : (same.get(sameFile) ?? sameFile);
 
     if (first === undefined) {
       firsts.push(index);
