@@ -1,4 +1,5 @@
 import type { DescriptionNode } from '../description-layout';
+import { parseHashtagParagraph } from '../hashtag-paragraph';
 
 const KEPT_TAGS = ['h1', 'h2', 'h3', 'h4', 'strong', 'em', 'del', 'a', 'code', 'li', 'blockquote', 'td', 'th'];
 
@@ -49,15 +50,17 @@ export function toHtml(node: DescriptionNode): string {
 
 const FOLD_START = '<fold>';
 const FOLD_END = '</fold>';
+const LAST_PARAGRAPH = /<p>([^<]*)<\/p>\s*(?:<\/div>)*$/;
+const LAST_BADGES = /<div class="not-prose[^>]*>((?:<span>[^<]*<\/span>)+)<\/div>\s*(?:<\/div>)*$/;
 
 export function comparePreservation(original: string, layout: string): { expected: string[]; actual: string[] } {
   const actual = readTokens(layout);
   const folds = foldsOf(actual);
-  const { sections, hashtags } = toSections(readTokens(original));
+  const { body, hashtags } = splitHashtags(original);
   const kept: string[] = [];
   const folded: string[] = [];
 
-  for (const section of sections) {
+  for (const section of toSections(readTokens(body))) {
     if (folds[0]?.join('\n') === section.join('\n')) {
       folds.shift();
       folded.push(FOLD_START, ...section, FOLD_END);
@@ -66,7 +69,7 @@ export function comparePreservation(original: string, layout: string): { expecte
     }
   }
 
-  return { expected: [...kept, ...folded, ...hashtags], actual };
+  return { expected: [...kept, ...folded, ...readTokens(hashtags)], actual };
 }
 
 function readTokens(html: string): string[] {
@@ -99,16 +102,20 @@ function foldsOf(tokens: string[]): string[][] {
   );
 }
 
-function toSections(tokens: string[]): { sections: string[][]; hashtags: string[] } {
-  let end = tokens.length;
+function splitHashtags(html: string): { body: string; hashtags: string } {
+  const last = LAST_BADGES.exec(html) ?? LAST_PARAGRAPH.exec(html);
 
-  while (end > 0 && /^#[^#]/.test(tokens[end - 1])) {
-    end -= 1;
+  if (!last || !parseHashtagParagraph(last[1].replace(/<[^>]+>/g, ' '))) {
+    return { body: html, hashtags: '' };
   }
 
+  return { body: html.slice(0, last.index), hashtags: last[0] };
+}
+
+function toSections(tokens: string[]): string[][] {
   const sections: string[][] = [[]];
 
-  for (const token of tokens.slice(0, end)) {
+  for (const token of tokens) {
     if (['<h1>', '<h2>'].includes(token)) {
       sections.push([]);
     }
@@ -116,7 +123,7 @@ function toSections(tokens: string[]): { sections: string[][]; hashtags: string[
     sections[sections.length - 1].push(token);
   }
 
-  return { sections, hashtags: tokens.slice(end) };
+  return sections;
 }
 
 function escapeHtml(value: string): string {

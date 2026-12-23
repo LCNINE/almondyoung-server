@@ -38,6 +38,18 @@ describe('comparePreservation', () => {
     expect(actual).not.toEqual(expected);
   });
 
+  it('마지막 문단의 # 글자가 접은 구역 뒤로 가면 다르다', () => {
+    const markdown = '# T\n## A\none\n## B\n### color\ntwo #42';
+    const html = toHtml(parse(markdown));
+    const kept = '<h1>T</h1><h2>B</h2><h3>color</h3>';
+    const fold = '<details><h2>A</h2>one</details>';
+    const right = comparePreservation(html, `${kept}<p>two #42</p>${fold}`);
+    const wrong = comparePreservation(html, `${kept}<p>two</p>${fold}<p>#42</p>`);
+
+    expect(right.actual).toEqual(right.expected);
+    expect(wrong.actual).not.toEqual(wrong.expected);
+  });
+
   it('전각 공백이 사라지면 다르다', () => {
     const { expected, actual } = comparePreservation('<p>\u3000글</p>', '<p>글</p>');
 
@@ -273,6 +285,16 @@ describe('toDescriptionBlocks', () => {
           { title: '**색**', text: '검정\u3000' },
         ],
       });
+    });
+
+    it('공백이 아주 길게 이어져도 금방 나눈다', () => {
+      const spaces = ' '.repeat(100_000);
+      const started = Date.now();
+      const [hero, points] = layout(`# 앞${spaces}뒤 **끝**`, '## 점', `- **가** 나${spaces}다`);
+
+      expect(hero).toMatchObject({ title: `앞${spaces}뒤`, emphasis: '끝' });
+      expect(points).toMatchObject({ items: [{ title: '**가**', text: `나${spaces}다` }] });
+      expect(Date.now() - started).toBeLessThan(1000);
     });
 
     it('100번 겹친 인용도 금방 나눈다', () => {

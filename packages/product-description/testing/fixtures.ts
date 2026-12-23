@@ -95,6 +95,35 @@ ${photo(3)}
 `,
   },
   {
+    name: '질문 바로 아래 줄이 해시태그인 글',
+    kinds: ['hero', 'plain', 'plain', 'folded'],
+    markdown: `# T
+
+## FAQ
+**Q. Tags?**
+#a\u3000#b #c
+
+## 태그
+**Q. 태그?**
+#a<b> #b #c
+
+## 뒤
+글 #42
+`,
+  },
+  {
+    name: '인용과 목록 안에 해시태그가 있는 글',
+    kinds: ['hero', 'plain', 'folded'],
+    markdown: `# T
+> #a\u3000#b #c
+
+## 목록
+- #a\u3000#b #c
+
+- 글
+`,
+  },
+  {
     name: '글과 사진이 번갈아 나오는 글',
     kinds: ['hero', 'feature', 'steps'],
     markdown: `# **가벼운** 브러쉬

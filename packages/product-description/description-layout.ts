@@ -50,7 +50,6 @@ export function toDescriptionBlocks(markdown: string, parse: Parse): Description
   try {
     return split(markdown.replace(/\r\n?/g, '\n'), parse) ?? [{ kind: 'plain', markdown }];
   } catch {
-    // 나누다가 실패해도 상품 페이지는 원래 글로 보여 준다
     return [{ kind: 'plain', markdown }];
   }
 }
@@ -221,7 +220,14 @@ class DescriptionLayout {
     const list = nodes[0];
     const items = list.children ?? [];
 
-    if (nodes.length !== 1 || !isFlatList(list) || list.ordered || items.length > MAX_POINTS || items.some(isTask)) {
+    if (
+      nodes.length !== 1 ||
+      !isFlatList(list) ||
+      list.ordered ||
+      items.length > MAX_POINTS ||
+      items.some(isTask) ||
+      contains(list, isHashtags)
+    ) {
       return null;
     }
 
@@ -291,7 +297,7 @@ class DescriptionLayout {
     const end = endOf(following[following.length - 1] ?? node);
     const answer = this.source.slice(endOf(node) - own.length, end);
 
-    this.verify([answer], [{ type: 'paragraph', children: rest }, ...following]);
+    this.verify([answer], [{ type: 'paragraph', children: rest }, ...following], false, [node, ...following]);
 
     return { question, answer };
   }
@@ -307,7 +313,11 @@ class DescriptionLayout {
 
     const [paragraph] = node.children;
 
-    return paragraph.type === 'paragraph' && !hasPhoto(paragraph) ? this.inner(node) : null;
+    if (paragraph.type !== 'paragraph' || hasPhoto(paragraph) || isHashtags(paragraph)) {
+      return null;
+    }
+
+    return this.inner(node);
   }
 
   private splitTitle(heading: DescriptionNode): { title: string; emphasis: string | null } {
@@ -316,11 +326,11 @@ class DescriptionLayout {
     const whole = this.inner(heading);
     const before = this.source.slice(startOf(children[0]), startOf(last));
 
-    if (last?.type !== 'strong' || whole.includes('\n') || !/[^ \t\n][ \t\n]+$/.test(before)) {
+    const title = trimEnd(before);
+
+    if (last?.type !== 'strong' || whole.includes('\n') || title === '' || title === before) {
       return { title: whole, emphasis: null };
     }
-
-    const title = trimEnd(before);
 
     this.verify([toInlineMarkdown(title)], children.slice(0, -1), true);
 
@@ -391,7 +401,7 @@ class DescriptionLayout {
     return markdown;
   }
 
-  private verify(pieces: string[], expected: DescriptionNode[], inline = false) {
+  private verify(pieces: string[], expected: DescriptionNode[], inline = false, original = expected) {
     const parsed = pieces.flatMap((piece) => {
       const nodes = this.parse(piece).children ?? [];
 
@@ -406,7 +416,7 @@ class DescriptionLayout {
       return nodes[0].children ?? [];
     });
 
-    if (signatureOf(parsed) !== signatureOf(expected)) {
+    if (signatureOf(parsed) !== signatureOf(expected) || countHashtags(parsed) !== countHashtags(original)) {
       throw new PieceMismatch();
     }
   }
@@ -442,7 +452,13 @@ function toComparable(nodes: DescriptionNode[]): ComparableNode[] {
 }
 
 function trimEnd(text: string): string {
-  return text.replace(/[ \t\n]+$/, '');
+  let end = text.length;
+
+  while (end > 0 && ' \t\n'.includes(text[end - 1])) {
+    end -= 1;
+  }
+
+  return text.slice(0, end);
 }
 
 function startOf(node: DescriptionNode | undefined): number {
@@ -502,11 +518,17 @@ function isEvidence(node: DescriptionNode): boolean {
 }
 
 function isHashtags(node: DescriptionNode): boolean {
+  const children = (node.children ?? []).filter(({ name }) => name !== PRODUCT_IMAGE_DIRECTIVE_NAME);
+
   return (
     node.type === 'paragraph' &&
-    (node.children ?? []).every((child) => child.type === 'text') &&
-    parseHashtagParagraph(textOf(node)) !== null
+    children.every(({ type }) => type === 'text' || type === 'html') &&
+    parseHashtagParagraph(children.map(textOf).join('')) !== null
   );
+}
+
+function countHashtags(nodes: DescriptionNode[]): number {
+  return nodes.reduce((count, node) => count + (isHashtags(node) ? 1 : countHashtags(node.children ?? [])), 0);
 }
 
 function hasPhoto(node: DescriptionNode): boolean {
