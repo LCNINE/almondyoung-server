@@ -2363,6 +2363,66 @@ describe('입고 도중 바뀌는 것', () => {
       }
     );
 
+    it.each([
+      ['성공해도', false],
+      ['실패해도', true],
+    ])(
+      '먼저 떠난 선반 읽기가 나중에 %s 그 뒤에 같은 선반을 다시 적은 것은 남긴다',
+      async (_, fails) => {
+        const slow = gate();
+        let isSlow = false;
+        let isChanged = false;
+        const { calls, box } = await open('입고', {
+          reply: withQueue(async () => {
+            if (isChanged)
+              return stock({
+                usualShelfId: 'loc-z',
+                usualShelfCode: 'Z-02-09',
+                canRememberUsual: false,
+              });
+
+            if (!isSlow) return stock(FRESH);
+
+            await slow.wait;
+
+            if (fails) throw new Error('GET → 500');
+
+            return stock({
+              usualShelfId: 'loc-d',
+              usualShelfCode: 'D-04-12',
+              canRememberUsual: false,
+            });
+          }),
+        });
+        fill(box, '화이트 위치', 'D-04-12');
+        fireEvent.blur(within(box).getByLabelText('화이트 위치'));
+        await settleReads();
+        isSlow = true;
+        fill(box, '화이트 입고수량', '1');
+        submit(box);
+        await within(box).findByText(/화이트 1개 → D-04-12/);
+        await settleReads();
+        isChanged = true;
+        await receiveFromQueue(box, calls, 'Z-02-09');
+        await settleReads();
+        fill(box, '화이트 위치', '');
+        fill(box, '화이트 위치', 'D-04-12');
+        fireEvent.blur(within(box).getByLabelText('화이트 위치'));
+        await within(box).findByText('원래 선반 Z-02-09');
+        await settleReads();
+
+        await act(async () => slow.open());
+        await settleReads();
+
+        expect(within(box).getByLabelText('화이트 위치')).toHaveValue(
+          'D-04-12'
+        );
+        fill(box, '화이트 입고수량', '4');
+        submit(box);
+        await within(box).findByText('화이트 4개 → D-04-12');
+      }
+    );
+
     it('직접 적은 선반은 그대로 둔다', async () => {
       received = false;
       const { calls, box } = await open('입고', {
@@ -2409,54 +2469,70 @@ describe('입고 도중 바뀌는 것', () => {
     const BLOCKED = /결과를 아직 몰라 입고하지 않았어요/;
     const late = async (
       mode: '입고' | '출고',
-      opts: { settled?: () => unknown } = {}
+      opts: {
+        settled?: () => unknown;
+        skus?: StockSku[];
+        firstRead?: () => unknown;
+        onRead?: () => void;
+      } = {}
     ) => {
       const waiting = gate();
+      let firstRead = opts.firstRead;
       const state = { received: false };
       const view = await open(mode, {
         store: createOperationStore(crypto.randomUUID()),
-        reply: shelfReply([sku({ ...FRESH, barcodes: ['8801'] })], (call) => {
-          if (call.path.startsWith('/inventory/label-queue?'))
-            return {
-              lines: [
-                {
-                  id: 'q1',
-                  skuId: 'sku-1',
-                  skuCode: 'C-1',
-                  barcode: null,
-                  productName: '펜슬',
-                  optionName: '화이트',
-                  supplierName: null,
-                  received: false,
-                  copies: 2,
-                  deleted: false,
-                  createdAt: '2026-12-21T00:00:00.000Z',
-                  ...FRESH,
-                  landed: null,
-                },
-              ],
-            };
-          if (call.path === '/inventory/label-queue/receive') {
-            return waiting.wait.then(() => {
-              const answer = opts.settled?.();
-              state.received = true;
+        reply: shelfReply(
+          opts.skus ?? [sku({ ...FRESH, barcodes: ['8801'] })],
+          (call) => {
+            if (call.path.startsWith('/inventory/label-queue?'))
+              return {
+                lines: [
+                  {
+                    id: 'q1',
+                    skuId: 'sku-1',
+                    skuCode: 'C-1',
+                    barcode: null,
+                    productName: '펜슬',
+                    optionName: '화이트',
+                    supplierName: null,
+                    received: false,
+                    copies: 2,
+                    deleted: false,
+                    createdAt: '2026-12-21T00:00:00.000Z',
+                    ...FRESH,
+                    landed: null,
+                  },
+                ],
+              };
+            if (call.path === '/inventory/label-queue/receive') {
+              return waiting.wait.then(() => {
+                const answer = opts.settled?.();
+                state.received = true;
 
-              return answer ?? { received: 1, lineIds: ['q1'] };
-            });
+                return answer ?? { received: 1, lineIds: ['q1'] };
+              });
+            }
+            if (call.path === STOCK) {
+              const first = firstRead;
+              firstRead = undefined;
+              opts.onRead?.();
+
+              if (first) return first();
+
+              return stock(
+                state.received
+                  ? {
+                      usualShelfId: 'loc-z',
+                      usualShelfCode: 'Z-02-09',
+                      canRememberUsual: false,
+                    }
+                  : FRESH
+              );
+            }
+
+            return undefined;
           }
-          if (call.path === STOCK)
-            return stock(
-              state.received
-                ? {
-                    usualShelfId: 'loc-z',
-                    usualShelfCode: 'Z-02-09',
-                    canRememberUsual: false,
-                  }
-                : FRESH
-            );
-
-          return undefined;
-        }),
+        ),
       });
       fireEvent.click(
         within(view.box).getByRole('button', { name: '바코드 인쇄대기 목록' })
@@ -2499,6 +2575,48 @@ describe('입고 도중 바뀌는 것', () => {
         [{ skuId: 'sku-1', quantity: 4, locationId: 'loc-z' }],
       ]);
     });
+
+    it.each([
+      ['성공해도', false],
+      ['실패해도', true],
+    ])(
+      '입고하려고 선반을 읽는 사이 정해진 선반이 바뀌면 옛 읽기가 %s 입고하지 않고, 다시 누르면 새 선반에 넣는다',
+      async (_, fails) => {
+        const slow = gate();
+        let reads = 0;
+        const { calls, box, list, waiting, send } = await late('입고', {
+          skus: [sku({ usualShelfId: undefined })],
+          firstRead: async () => {
+            await slow.wait;
+
+            if (fails) throw new Error('GET → 500');
+
+            return stock(FRESH);
+          },
+          onRead: () => (reads += 1),
+        });
+        fill(box, '화이트 입고수량', '4');
+        submit(box);
+        await waitFor(() => expect(reads).toBe(1));
+        await send();
+        await act(async () => waiting.open());
+        await within(list).findByText(/^미입고 1줄 입고 ·/);
+
+        await act(async () => slow.open());
+
+        expect(
+          await within(box).findByText(/확인하는 사이 내용이 바뀌어/)
+        ).toBeInTheDocument();
+        expect(posts(calls, '/inbound/simple')).toEqual([]);
+        await waitFor(() =>
+          expect(within(box).getByLabelText('화이트 위치')).toHaveValue(
+            'Z-02-09'
+          )
+        );
+        submit(box);
+        await within(box).findByText('화이트 4개 → Z-02-09');
+      }
+    );
 
     it('거절되면 풀려서 바로 입고할 수 있고, 적은 선반은 남는다', async () => {
       const { calls, box, list, waiting, send } = await late('입고', {

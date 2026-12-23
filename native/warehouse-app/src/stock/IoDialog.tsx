@@ -240,6 +240,7 @@ function IoWindow({
   const latest = useRef({ qty, placed, memo, group, queueReceipts });
   latest.current = { qty, placed, memo, group, queueReceipts };
   const rereadKeys = useRef(new Set<string>());
+  const entries = useRef(new Map<string, number>());
   const sentScans = useRef(new Set<string>());
   const findShelf = useFindShelf();
   const runtime = useWorkRuntime();
@@ -306,7 +307,12 @@ function IoWindow({
 
   const placedOf = (s: StockSku) => placedOn(s, placed[s.skuId]);
 
-  const place = (skuId: string, next: Placed) => {
+  const entryOf = (skuId: string) => entries.current.get(skuId) ?? 0;
+
+  /** `isSameEntry` 는 적어 둔 번호의 선반이 칸을 떠난 뒤 찾아진 것이라 새로 적은 것으로 세지 않는다. */
+  const place = (skuId: string, next: Placed, isSameEntry = false) => {
+    if (!isSameEntry) entries.current.set(skuId, entryOf(skuId) + 1);
+
     setPlaced((p) => ({ ...p, [skuId]: next }));
     setMistake((m) => (m?.kind === 'shelf' && m.skuId === skuId ? null : m));
   };
@@ -418,16 +424,10 @@ function IoWindow({
     };
   };
 
-  /** 그사이 새로 적은 선반은 남기고, 보낸 선반만 지운다. */
-  const dropPlaced = (skuId: string, sent: Placed) =>
-    setPlaced((p) => {
-      const now = p[skuId];
-      const same = now?.shelf
-        ? now.shelf.id === sent.shelf?.id
-        : now?.text === sent.text;
-
-      return same ? without(p, skuId) : p;
-    });
+  /** 보낸 뒤에 적거나 고른 선반은 같은 선반이어도 남긴다. */
+  const dropPlaced = (skuId: string, sentEntry: number) => {
+    if (entryOf(skuId) === sentEntry) setPlaced((p) => without(p, skuId));
+  };
 
   /** 상품과 창고마다 읽기를 센다. 돌려준 함수는 그 뒤에 떠난 읽기가 없으면 true. */
   const startRead = (at: string, skuId: string) => {
@@ -438,7 +438,12 @@ function IoWindow({
     return () => readCounts.current.get(key) === mine;
   };
 
-  const rereadUsual = async (at: string, skuId: string, sent: Placed) => {
+  const rereadUsual = async (
+    at: string,
+    skuId: string,
+    sent: Placed,
+    sentEntry: number
+  ) => {
     const isLatest = startRead(at, skuId);
 
     try {
@@ -449,9 +454,9 @@ function IoWindow({
         patchSku(skuId, () => usual);
       }
 
-      dropPlaced(skuId, sent);
+      dropPlaced(skuId, sentEntry);
     } catch {
-      if (!isLatest()) return dropPlaced(skuId, sent);
+      if (!isLatest()) return dropPlaced(skuId, sentEntry);
       if (!rereading.current.has(skuId)) return;
 
       // 기억됐는지 모르는 상태로 둔다. 다음에 입고할 때 다시 읽는다.
@@ -634,12 +639,21 @@ function IoWindow({
       let known = s;
 
       if (unread.has(skuId) || isUsualUnread(s)) {
+        const isLatest = startRead(at, skuId);
+
         try {
           const usual = await readUsual(at, skuId);
+
+          if (!isLatest())
+            return show({ kind: 'warn', detail: CHANGED_WHILE_CHECKING });
+
           rereading.current.delete(skuId);
           known = { ...s, ...usual };
           patchSku(skuId, () => usual);
         } catch (e) {
+          if (!isLatest())
+            return show({ kind: 'warn', detail: CHANGED_WHILE_CHECKING });
+
           return refuse(stockErrorText(e), wrong);
         }
       }
@@ -675,6 +689,8 @@ function IoWindow({
     if (lines.some((l) => rereading.current.has(l.skuId)))
       return show({ kind: 'warn', detail: CHANGED_WHILE_CHECKING });
 
+    const sentEntries = new Map(skuIds.map((id) => [id, entryOf(id)]));
+
     await sendOnce({ warehouseId: at, items: itemsOf(lines) }, (body) => {
       typedId.current = body.idempotencyKey;
 
@@ -687,12 +703,13 @@ function IoWindow({
     received(at, lines, '아직 선반에 안 넣었어요');
 
     for (const { skuId, remember, sent } of lines) {
+      const sentEntry = sentEntries.get(skuId) ?? 0;
       setQty((q) => (q[skuId] === qty[skuId] ? without(q, skuId) : q));
 
       if (remember) {
         rereading.current.add(skuId);
-        void rereadUsual(at, skuId, sent);
-      } else dropPlaced(skuId, sent);
+        void rereadUsual(at, skuId, sent, sentEntry);
+      } else dropPlaced(skuId, sentEntry);
     }
   };
 
@@ -1018,8 +1035,12 @@ function IoWindow({
                     }
                     canCreate={canCreateShelf}
                     onText={(text) => place(s.skuId, { text, shelf: null })}
-                    onPick={(shelf) =>
-                      place(s.skuId, { text: shelf.code, shelf })
+                    onPick={(shelf, _created, enteredAt) =>
+                      place(
+                        s.skuId,
+                        { text: shelf.code, shelf },
+                        enteredAt === null
+                      )
                     }
                     onDone={() => inputs.current[i]?.focus()}
                   />
