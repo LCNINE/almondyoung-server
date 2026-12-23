@@ -55,7 +55,7 @@ import { comboKey, planChannelListingReconciliation, type VariantOptionCombo } f
 import { keywordMatch } from '../../../common/keyword-match';
 import { v7 as uuidv7 } from 'uuid';
 import { deleteEntitiesIfUnmapped } from '../../version-isolation/delete-if-unmapped';
-import { removeOrphanVariantStock } from '../../version-isolation/remove-orphan-variant-stock';
+import { deleteOrphanVariants, findNeverSoldVariantIds } from '../../version-isolation/delete-orphan-variants';
 import { AuditChanges, diffFields, recordProductAudit } from './product-audit-log';
 import { lockProductMasters } from './product-master-lock';
 import { lockProductVariants } from '../../../../inventory/product-sellable-quantity/services/product-variant-lock';
@@ -1802,6 +1802,7 @@ export class ProductVersionsService {
         );
 
       const variantIds = variantMappings.map((m) => m.variantId);
+      const neverSoldVariantIds = await findNeverSoldVariantIds(tx, variantIds);
 
       // 2. Display 정보 삭제
       await tx
@@ -1888,7 +1889,7 @@ export class ProductVersionsService {
 
       // 5. 고아 variant 정리
       if (variantIds.length > 0) {
-        await this._cleanupOrphanedVariantsAfterDeletion(version.masterId, variantIds, tx);
+        await this._cleanupOrphanedVariantsAfterDeletion(variantIds, neverSoldVariantIds, tx);
       }
 
       // 6. 고아 pricing rules 정리
@@ -1915,25 +1916,14 @@ export class ProductVersionsService {
    * Draft 버전 삭제 후 고아 variant 정리
    */
   private async _cleanupOrphanedVariantsAfterDeletion(
-    masterId: string,
     candidateVariantIds: string[],
+    neverSoldVariantIds: string[],
     tx: DbTransaction,
   ): Promise<void> {
-    const deletedCount = await deleteEntitiesIfUnmapped(
-      tx,
-      {
-        entityTable: productVariants,
-        entityIdColumn: productVariants.id,
-        junctionTable: productMasterVariants,
-        junctionFkColumn: productMasterVariants.variantId,
-      },
-      candidateVariantIds,
-    );
+    const deleted = await deleteOrphanVariants(tx, candidateVariantIds, neverSoldVariantIds);
 
-    await removeOrphanVariantStock(tx, candidateVariantIds);
-
-    if (deletedCount > 0) {
-      this.logger.log(`Cleaned up ${deletedCount} orphaned variant entities`);
+    if (deleted.length > 0) {
+      this.logger.log(`Cleaned up ${deleted.length} orphaned variant entities`);
     }
   }
 

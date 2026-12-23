@@ -12,6 +12,8 @@ import {
   salesOrderLines,
   salesVariantPolicies,
 } from '../../../inventory/schema/inventory.schema';
+import { productVariantDigitalAssetLinks } from '../../../library/schema/library.schema';
+import { printProductSpecs } from '../../../print-order/schema/print-order.schema';
 import { DbTransaction } from '../../catalog.types';
 import { productMasterVariants, productVariants } from '../../schema/catalog.schema';
 
@@ -46,6 +48,14 @@ async function findUsedVariantIds(
     .selectDistinct({ variantId: productSkuMappingItems.variantId })
     .from(productSkuMappingItems)
     .where(inArray(productSkuMappingItems.variantId, variantIds));
+  const assetLinks = await tx
+    .selectDistinct({ variantId: productVariantDigitalAssetLinks.variantId })
+    .from(productVariantDigitalAssetLinks)
+    .where(inArray(productVariantDigitalAssetLinks.variantId, variantIds));
+  const printSpecs = await tx
+    .select({ variantId: printProductSpecs.variantId })
+    .from(printProductSpecs)
+    .where(inArray(printProductSpecs.variantId, variantIds));
   const backlogs = await tx
     .select({ waitingVariantIds: fulfillmentOrderCreationBacklogs.waitingVariantIds })
     .from(fulfillmentOrderCreationBacklogs)
@@ -76,9 +86,16 @@ async function findUsedVariantIds(
 
   return new Set(
     [
-      ...[...entities, ...versions, ...orderLines, ...fulfillmentItems, ...manualMatches, ...legacyMappings].map(
-        (row) => row.variantId,
-      ),
+      ...[
+        ...entities,
+        ...versions,
+        ...orderLines,
+        ...fulfillmentItems,
+        ...manualMatches,
+        ...legacyMappings,
+        ...assetLinks,
+        ...printSpecs,
+      ].map((row) => row.variantId),
       ...waitingIds,
       ...history.map((row) => variantIdByMatchingId.get(row.matchingId ?? '')),
     ].flatMap((variantId) => (variantId ? [variantId] : [])),

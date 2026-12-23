@@ -49,7 +49,7 @@ import { PricingCalculatorService } from '../../pricing/pricing-calculator.servi
 import { VariantPriceCacheService } from '../../pricing/variant-price-cache.service';
 import { v7 as uuidv7 } from 'uuid';
 import { deleteEntitiesIfUnmapped } from '../../version-isolation/delete-if-unmapped';
-import { removeOrphanVariantStock } from '../../version-isolation/remove-orphan-variant-stock';
+import { deleteOrphanVariants, findNeverSoldVariantIds } from '../../version-isolation/delete-orphan-variants';
 import { diffFields, recordProductAudit } from './product-audit-log';
 import { lockProductMasters } from './product-master-lock';
 import { DraftOwnedByOtherError, isOwnedByOther } from './draft-owner';
@@ -1755,6 +1755,7 @@ export class ProductMastersService {
         );
 
       const existingVariantIds = existingMappings.map((m) => m.variantId);
+      const neverSoldVariantIds = await findNeverSoldVariantIds(tx, existingVariantIds);
 
       // 2. 기존 매핑 모두 삭제
       await tx
@@ -1780,7 +1781,7 @@ export class ProductMastersService {
       const removedVariantIds = existingVariantIds.filter((id) => !newVariantIds.includes(id));
 
       if (removedVariantIds.length > 0) {
-        await this._cleanupOrphanedVariants(master.masterId, versionId, removedVariantIds, tx);
+        await this._cleanupOrphanedVariants(removedVariantIds, neverSoldVariantIds, tx);
       }
 
       this.logger.log(
@@ -1813,6 +1814,7 @@ export class ProductMastersService {
 
       // 4. 기존 매핑 조회 (삭제 전에 저장)
       const existingVariantIds = currentVersionVariants.map((variant) => variant.variantId);
+      const neverSoldVariantIds = await findNeverSoldVariantIds(tx, existingVariantIds);
 
       // 5. 기존 매핑 삭제
       await tx
@@ -1879,7 +1881,7 @@ export class ProductMastersService {
       const removedVariantIds = existingVariantIds.filter((id) => !newVariantIds.includes(id));
 
       if (removedVariantIds.length > 0) {
-        await this._cleanupOrphanedVariants(master.masterId, versionId, removedVariantIds, tx);
+        await this._cleanupOrphanedVariants(removedVariantIds, neverSoldVariantIds, tx);
       }
 
       this.logger.log(
@@ -2053,61 +2055,15 @@ export class ProductMastersService {
    * - Active/inactive 버전이 참조하거나, 여러 버전이 참조하면 삭제 불가
    */
   private async _cleanupOrphanedVariants(
-    masterId: string,
-    versionId: string,
     removedVariantIds: string[],
+    neverSoldVariantIds: string[],
     tx: DbTransaction,
   ): Promise<void> {
-    if (removedVariantIds.length === 0) {
-      return;
-    }
+    const deleted = await deleteOrphanVariants(tx, removedVariantIds, neverSoldVariantIds);
 
-    let deletedCount = 0;
-    const deletedVariantIds: string[] = [];
-
-    for (const variantId of removedVariantIds) {
-      // 1. 이 variant를 참조하는 모든 버전 매핑 조회
-      const allMappings = await tx
-        .select({
-          versionId: productMasterVariants.versionId,
-          status: productMasterVersions.status,
-        })
-        .from(productMasterVariants)
-        .innerJoin(
-          productMasterVersions,
-          and(
-            eq(productMasterVariants.masterId, productMasterVersions.masterId),
-            eq(productMasterVariants.versionId, productMasterVersions.id),
-          ),
-        )
-        .where(and(eq(productMasterVariants.masterId, masterId), eq(productMasterVariants.variantId, variantId)));
-
-      // 2. 삭제 조건 검증
-      const canDelete =
-        allMappings.length === 0 ||
-        (allMappings.length === 1 && allMappings[0].status === 'draft' && allMappings[0].versionId === versionId);
-
-      if (canDelete) {
-        // 3. Variant 엔티티 삭제
-        await tx.delete(productVariants).where(eq(productVariants.id, variantId));
-
-        deletedVariantIds.push(variantId);
-        deletedCount++;
-        this.logger.log(
-          `Deleted orphaned variant entity: ${variantId} (only referenced by current draft v${versionId})`,
-        );
-      } else {
-        this.logger.debug(
-          `Kept variant entity: ${variantId} (referenced by ${allMappings.length} version(s): ${allMappings.map((m) => `v${m.versionId}(${m.status})`).join(', ')})`,
-        );
-      }
-    }
-
-    await removeOrphanVariantStock(tx, deletedVariantIds);
-
-    if (deletedCount > 0) {
+    if (deleted.length > 0) {
       this.logger.log(
-        `Cleaned up ${deletedCount} orphaned variant entities out of ${removedVariantIds.length} candidates`,
+        `Cleaned up ${deleted.length} orphaned variant entities out of ${removedVariantIds.length} candidates`,
       );
     }
   }

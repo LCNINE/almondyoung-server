@@ -11,6 +11,8 @@ import {
   salesVariantPolicies,
   skus,
 } from '../../../inventory/schema/inventory.schema';
+import { productVariantDigitalAssetLinks } from '../../../library/schema/library.schema';
+import { printProductSpecs } from '../../../print-order/schema/print-order.schema';
 import { DbTransaction } from '../../catalog.types';
 import { productMasterVariants, productVariants } from '../../schema/catalog.schema';
 import { removeOrphanVariantStock } from './remove-orphan-variant-stock';
@@ -94,6 +96,8 @@ describe('드래프트에만 있던 옵션의 재고 연결 치우기', () => {
       fulfillmentOrderItems,
       manualOrderProductMatches,
       productSkuMappingItems,
+      productVariantDigitalAssetLinks,
+      printProductSpecs,
       fulfillmentOrderCreationBacklogs,
       auditLogs,
     ]);
@@ -106,6 +110,8 @@ describe('드래프트에만 있던 옵션의 재고 연결 치우기', () => {
     ['출고 줄이 가리키면', fulfillmentOrderItems, [{ variantId: DRAFT_ONLY }]],
     ['수기 주문 상품 맞춤이 가리키면', manualOrderProductMatches, [{ variantId: DRAFT_ONLY }]],
     ['옛 재고 매핑이 가리키면', productSkuMappingItems, [{ variantId: DRAFT_ONLY }]],
+    ['다운로드 자산이 연결돼 있으면', productVariantDigitalAssetLinks, [{ variantId: DRAFT_ONLY }]],
+    ['인쇄 사양이 있으면', printProductSpecs, [{ variantId: DRAFT_ONLY }]],
     ['출고를 기다리는 주문이 있으면', fulfillmentOrderCreationBacklogs, [{ waitingVariantIds: [DRAFT_ONLY] }]],
     ['매칭 변경 이력이 있으면', auditLogs, [{ matchingId: MATCHING }]],
   ])('%s 그 옵션은 그대로 둔다', async (_name, table, found) => {
