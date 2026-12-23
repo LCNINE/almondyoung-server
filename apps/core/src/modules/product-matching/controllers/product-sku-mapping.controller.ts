@@ -23,7 +23,7 @@ import {
   VariantMatchingBatchResponseDto,
 } from '../dto/variant-matching-batch.dto';
 import { NewSkuPermissionGuard } from '../guards/new-sku-permission.guard';
-import { RequirePermission } from '@app/authorization';
+import { RequirePermission, User } from '@app/authorization';
 
 @ApiTags('Product Matchings')
 @Controller('matchings')
@@ -73,8 +73,8 @@ export class ProductSkuMappingController {
   })
   @ApiBody({ type: BulkUpsertMatchingDto })
   @ApiResponse({ status: 200, type: VariantMatchingBatchResponseDto })
-  async upsertMany(@Body() dto: BulkUpsertMatchingDto) {
-    return this.service.upsertMany(dto);
+  async upsertMany(@Body() dto: BulkUpsertMatchingDto, @User() user: { userId: string }) {
+    return this.service.upsertMany(dto, undefined, user.userId);
   }
 
   @RequirePermission('order.order.read')

@@ -19,6 +19,7 @@ import { toSalePolicyPatch } from './sale-policy-patch';
 import { isStockOnlyUpsert, keepSaleFlags } from './stock-only-save';
 import { productMasterVariants, productMasterVersions, productVariants } from '../../catalog/schema/catalog.schema';
 import { DbTransaction } from '../../catalog/catalog.types';
+import { assertDraftOnlyVariantsEditor } from '../../catalog/core/products/services/draft-owner';
 import { ProductModel3dProjection } from '../../catalog/core/products/services/product-model3d-projection';
 import {
   CreatedStockDto,
@@ -344,7 +345,11 @@ export class ProductSkuMappingService {
     return { catalogTx, modelTargets };
   }
 
-  async upsertMany(dto: BulkUpsertMatchingDto, tx?: AnyTx): Promise<VariantMatchingBatchResponseDto> {
+  async upsertMany(
+    dto: BulkUpsertMatchingDto,
+    tx?: AnyTx,
+    editorId?: string,
+  ): Promise<VariantMatchingBatchResponseDto> {
     const saved = await this.dbService.run(
       async (trx) => {
         const items = dto.items.map((item) => this.canonicaliseIds(item));
@@ -358,6 +363,7 @@ export class ProductSkuMappingService {
 
         await this.assertVariantsExist(trx, [...variantIds, ...newStocks.map((entry) => entry.variantId)]);
         await this.assertVariantsOfMaster(trx, items);
+        await assertDraftOnlyVariantsEditor(trx, variantIds, editorId);
         await this.assertNotLive(
           trx,
           items.filter((item) => item.expectNotLive).map((item) => item.variantId),
@@ -414,16 +420,14 @@ export class ProductSkuMappingService {
     return dto.newStocks === undefined ? { data } : { data, createdStocks: saved.createdStocks };
   }
 
-  async lockHeldStockSkus(changes: HeldStockChangeDto[], tx?: AnyTx): Promise<void> {
-    await this.dbService.run(
-      async (trx) => {
-        await this.lockLinkedSkus(
-          trx,
-          changes.flatMap((change) => this.canonicaliseHeld(change).links ?? []),
-        );
-      },
-      tx as MergedTx | undefined,
-    );
+  async lockHeldStockSkus(changes: HeldStockChangeDto[], tx: DbTransaction): Promise<void> {
+    const skuIds = [
+      ...new Set(changes.flatMap((change) => (change.links ?? []).map((link) => link.skuId.toLowerCase()))),
+    ].sort();
+
+    if (skuIds.length > 0) {
+      await this.modelProjection.lockSkus(tx, skuIds);
+    }
   }
 
   async applyHeldStock(versionId: string, changes: HeldStockChangeDto[], tx?: AnyTx): Promise<void> {
@@ -518,18 +522,7 @@ export class ProductSkuMappingService {
       return false;
     }
 
-    const { wakesBacklog } = await this.saveMatching(trx, variantId, {
-      masterId,
-      links,
-      policy:
-        links.length > 0
-          ? {
-              preStockSellable: stored.policy.preStockSellable,
-              alwaysSellableZeroStock: stored.policy.alwaysSellableZeroStock,
-              ...policy,
-            }
-          : policy,
-    });
+    const { wakesBacklog } = await this.saveMatching(trx, variantId, { masterId, links, policy });
 
     return wakesBacklog;
   }

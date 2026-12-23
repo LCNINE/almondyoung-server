@@ -400,6 +400,37 @@ describe('ProductMastersService.createMaster ownership', () => {
   });
 });
 
+describe('ProductMastersService.hardDelete 잠금', () => {
+  it('상품 잠금을 잡은 뒤 버전을 다시 읽고, 그사이 지워졌으면 아무것도 지우지 않는다', async () => {
+    const service: ProductMastersService = Reflect.construct(ProductMastersService, [
+      { run: (fn: (trx: unknown) => unknown, outer: unknown) => fn(outer) },
+    ]);
+    const order: string[] = [];
+    const reads = [[{ masterId: 'm1' }], []];
+    const tx = {
+      select: jest.fn(() => ({
+        from: () => ({
+          where: async () => {
+            order.push('read');
+
+            return reads.shift() ?? [];
+          },
+        }),
+      })),
+      delete: jest.fn(),
+    };
+    jest.mocked(lockProductMasters).mockImplementationOnce(async () => void order.push('lockMaster'));
+
+    await expect(service.hardDelete('v1', 'user', Object.assign(Object.create(null), tx))).rejects.toThrow(
+      'Product with ID v1 not found',
+    );
+
+    expect(order).toEqual(['read', 'lockMaster', 'read']);
+    expect(lockProductMasters).toHaveBeenCalledWith(expect.anything(), ['m1']);
+    expect(tx.delete).not.toHaveBeenCalled();
+  });
+});
+
 describe('ProductMastersService.updateVersion 잠금', () => {
   it('발행과 같은 상품 잠금을 잡은 뒤 상태를 다시 읽고, 그사이 발행됐으면 기존 문구로 거절한다', async () => {
     const service: ProductMastersService = Reflect.construct(ProductMastersService, [

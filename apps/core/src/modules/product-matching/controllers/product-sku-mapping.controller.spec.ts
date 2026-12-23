@@ -52,6 +52,7 @@ describe('ProductSkuMappingController', () => {
       .compile();
     const controller = moduleRef.get(ProductSkuMappingController);
 
-    await expect(controller.upsertMany({ items: [] })).rejects.toBe(error);
+    await expect(controller.upsertMany({ items: [] }, { userId: 'me' })).rejects.toBe(error);
+    expect(service.upsertMany).toHaveBeenCalledWith({ items: [] }, undefined, 'me');
   });
 });

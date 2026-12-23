@@ -1,4 +1,13 @@
-import { assertDraftEditor, DraftOwnedByOtherError, isOwnedByOther } from './draft-owner';
+jest.mock('./product-master-lock', () => ({ lockProductMasters: jest.fn().mockResolvedValue(undefined) }));
+
+import {
+  assertDraftEditor,
+  assertDraftOnlyVariantsEditor,
+  DraftOwnedByOtherError,
+  isOwnedByOther,
+  lockMastersOfVariants,
+} from './draft-owner';
+import { lockProductMasters } from './product-master-lock';
 
 function txWith(rows: { draftOwnerId: string | null }[]) {
   const select = jest.fn(() => ({ from: () => ({ where: () => ({ limit: async () => rows }) }) }));
@@ -40,5 +49,74 @@ describe('assertDraftEditor', () => {
 
     await expect(assertDraftEditor(tx, 'version', undefined)).resolves.toBeUndefined();
     expect(tx.select).not.toHaveBeenCalled();
+  });
+});
+
+describe('assertDraftOnlyVariantsEditor', () => {
+  type Row = { variantId: string; status: string; draftOwnerId: string | null };
+
+  function txWithVersions(rows: Row[]) {
+    const select = jest.fn(() => ({ from: () => ({ innerJoin: () => ({ where: async () => rows }) }) }));
+
+    return { select };
+  }
+
+  it('다른 직원의 드래프트에만 있는 옵션이면 거절한다', async () => {
+    const tx = txWithVersions([{ variantId: 'draft-only', status: 'draft', draftOwnerId: 'owner' }]);
+
+    await expect(assertDraftOnlyVariantsEditor(tx, ['draft-only'], 'former')).rejects.toBeInstanceOf(
+      DraftOwnedByOtherError,
+    );
+  });
+
+  it('판매 중이거나 지난 버전에도 있는 옵션은 따지지 않는다', async () => {
+    const tx = txWithVersions([
+      { variantId: 'shared', status: 'draft', draftOwnerId: 'owner' },
+      { variantId: 'shared', status: 'active', draftOwnerId: null },
+      { variantId: 'old', status: 'inactive', draftOwnerId: null },
+    ]);
+
+    await expect(assertDraftOnlyVariantsEditor(tx, ['shared', 'old'], 'former')).resolves.toBeUndefined();
+  });
+
+  it('내 드래프트나 작성자 없는 드래프트에 있으면 통과한다', async () => {
+    const tx = txWithVersions([
+      { variantId: 'mine', status: 'draft', draftOwnerId: 'me' },
+      { variantId: 'free', status: 'draft', draftOwnerId: null },
+      { variantId: 'both', status: 'draft', draftOwnerId: 'owner' },
+      { variantId: 'both', status: 'draft', draftOwnerId: 'me' },
+    ]);
+
+    await expect(assertDraftOnlyVariantsEditor(tx, ['mine', 'free', 'both'], 'me')).resolves.toBeUndefined();
+  });
+
+  it('여러 옵션 가운데 하나라도 남의 드래프트에만 있으면 전부 거절한다', async () => {
+    const tx = txWithVersions([
+      { variantId: 'mine', status: 'draft', draftOwnerId: 'me' },
+      { variantId: 'theirs', status: 'draft', draftOwnerId: 'owner' },
+    ]);
+
+    await expect(assertDraftOnlyVariantsEditor(tx, ['mine', 'theirs'], 'me')).rejects.toBeInstanceOf(
+      DraftOwnedByOtherError,
+    );
+  });
+
+  it('요청한 사람을 모르는 작업은 읽지도 않는다', async () => {
+    const tx = txWithVersions([{ variantId: 'draft-only', status: 'draft', draftOwnerId: 'owner' }]);
+
+    await expect(assertDraftOnlyVariantsEditor(tx, ['draft-only'], undefined)).resolves.toBeUndefined();
+    expect(tx.select).not.toHaveBeenCalled();
+  });
+});
+
+describe('lockMastersOfVariants', () => {
+  it('옵션이 든 상품을 모두 찾아 잠근다', async () => {
+    const tx = {
+      select: jest.fn(() => ({ from: () => ({ where: async () => [{ masterId: 'm1' }, { masterId: 'm1' }] }) })),
+    };
+
+    await lockMastersOfVariants(tx, ['variant']);
+
+    expect(lockProductMasters).toHaveBeenCalledWith(tx, ['m1', 'm1']);
   });
 });

@@ -358,6 +358,55 @@ describeIfDb('발행과 드래프트 수정의 잠금과 되돌리기 (실 Postg
     });
   });
 
+  it('영구 삭제도 상품 행 잠금을 잡는다', async () => {
+    await inRollback(async (tx) => {
+      const ids = await seed(tx, { live: false });
+
+      expect(await isMasterLocked(tx, ids.masterId)).toBe(false);
+
+      await masters.hardDelete(ids.draftId, userId);
+
+      expect(await isMasterLocked(tx, ids.masterId)).toBe(true);
+    });
+  });
+
+  it('예전 작성자는 다른 직원의 드래프트에만 있는 옵션의 재고 연결을 묶음 저장으로 바꾸지 못한다', async () => {
+    await inRollback(async (tx) => {
+      const ids = await seed(tx, { live: false });
+      const former = randomUUID();
+      const { ProductSkuMappingService } =
+        await import('../../../../product-matching/services/product-sku-mapping.service');
+      const mappings = moduleRef.get(ProductSkuMappingService, { strict: false });
+      const dto = { items: [{ variantId: ids.variantId, links: [], policy: { discontinuing: true } }] };
+
+      await expect(mappings.upsertMany(dto, undefined, former)).rejects.toMatchObject({
+        message: expect.stringContaining('다른 직원이 작성하던 상품입니다'),
+      });
+      expect(await policyOf(tx, ids.variantId)).toBeNull();
+
+      await mappings.upsertMany(dto, undefined, userId);
+
+      expect(await policyOf(tx, ids.variantId)).toMatchObject({ discontinuing: true });
+    });
+  });
+
+  it('판매 중인 옵션은 누가 바꿔도 작성자를 따지지 않는다', async () => {
+    await inRollback(async (tx) => {
+      const ids = await seed(tx, { live: true });
+      const { ProductSkuMappingService } =
+        await import('../../../../product-matching/services/product-sku-mapping.service');
+      const mappings = moduleRef.get(ProductSkuMappingService, { strict: false });
+
+      await mappings.upsertMany(
+        { items: [{ variantId: ids.variantId, links: [], policy: { discontinuing: true } }] },
+        undefined,
+        randomUUID(),
+      );
+
+      expect(await policyOf(tx, ids.variantId)).toMatchObject({ discontinuing: true });
+    });
+  });
+
   it('발행된 뒤에 도착한 드래프트 수정은 기존 문구로 거절된다', async () => {
     await inRollback(async (tx) => {
       const ids = await seed(tx, { live: false });

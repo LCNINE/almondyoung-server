@@ -1,4 +1,6 @@
 import { BadRequestError } from '@app/shared';
+import { createGlobalValidationPipe } from '../../../platform/http/validation-pipe';
+import { PublishProductVersionDto } from '../../catalog/core/products/dto/versions/publish-product-version.dto';
 import { productMasterVariants } from '../../catalog/schema/catalog.schema';
 import { ProductModel3dProjection } from '../../catalog/core/products/services/product-model3d-projection';
 import { wmsTables } from '../../inventory/schema/inventory.schema';
@@ -253,5 +255,37 @@ describe('ProductSkuMappingService.applyHeldStock', () => {
       },
     ]);
     expect(fulfillmentBacklog.wakeBacklogsWaitingForVariant).toHaveBeenCalledWith(VARIANT_A, expect.anything());
+  });
+});
+
+describe('실제 검증 파이프를 거친 요청', () => {
+  it('재고 연결과 단종 예정만 보내면, 빠진 판매 값이 undefined 로 와도 저장된 값을 지킨다', async () => {
+    const body = {
+      heldStock: [
+        {
+          variantId: VARIANT_A,
+          links: [{ skuId: SKU_NEW, quantity: 1 }],
+          policy: { discontinuing: true },
+          expected: { links: [{ skuId: SKU_OLD, quantity: 1 }], policy: { discontinuing: false } },
+        },
+      ],
+    };
+    const dto: PublishProductVersionDto = await createGlobalValidationPipe().transform(body, {
+      type: 'body',
+      metatype: PublishProductVersionDto,
+    });
+    const { apply, writes } = setup([VARIANT_A], [storedItem(VARIANT_A, { preStockSellable: false })]);
+
+    await apply(dto.heldStock ?? []);
+
+    expect(writes.find((write) => write.table === wmsTables.productMatchings)?.values).toMatchObject({
+      preStockSellable: false,
+      alwaysSellableZeroStock: false,
+    });
+    expect(writes.find((write) => write.table === wmsTables.salesVariantPolicies)?.values).toMatchObject({
+      preStockSellable: false,
+      alwaysSellableZeroStock: false,
+      discontinuing: true,
+    });
   });
 });

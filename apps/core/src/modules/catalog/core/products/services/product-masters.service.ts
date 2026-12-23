@@ -1476,7 +1476,17 @@ export class ProductMastersService {
    */
   async hardDelete(id: string, userId: string, tx?: DbTransaction): Promise<{ deleted: boolean }> {
     return await this.db.run(async (tx) => {
-      // Check if product exists
+      const [initial] = await tx
+        .select({ masterId: productMasterVersions.masterId })
+        .from(productMasterVersions)
+        .where(eq(productMasterVersions.id, id));
+
+      if (!initial) {
+        throw new NotFoundException(`Product with ID ${id} not found`);
+      }
+
+      await lockProductMasters(tx, [initial.masterId]);
+
       const [product] = await tx.select().from(productMasterVersions).where(eq(productMasterVersions.id, id));
 
       if (!product) {
