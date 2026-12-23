@@ -194,6 +194,45 @@ describe('PricingValidatorService.assertPublishablePrices', () => {
     await expect(service.assertPublishablePrices('version-1', tx)).resolves.toBeUndefined();
   });
 
+  describe('최종 판매가가 0원 이하인 옵션', () => {
+    const offset = (operationValue: number) => ({
+      ...allVariantsRule,
+      id: 'rule-offset',
+      order: 2,
+      operationType: 'offset',
+      operationValue,
+    });
+    const base = { ...allVariantsRule, id: 'rule-base', order: 1, operationValue: 1800 };
+
+    it('덮어쓴 가격에서 같은 금액을 빼 0원이 되면 거절한다', async () => {
+      const { service, tx } = await makeService({
+        variantIds: [VARIANT_A, VARIANT_B],
+        savedRules: [base, offset(-1800)],
+      });
+
+      const result = service.assertPublishablePrices('version-1', tx);
+
+      await expect(result).rejects.toThrow(BadRequestError);
+      await expect(result).rejects.toThrow('판매가가 0원 이하인 옵션이 2개 있습니다');
+    });
+
+    it('빼고도 남는 금액이 있으면 통과한다', async () => {
+      const { service, tx } = await makeService({ variantIds: [VARIANT_A], savedRules: [base, offset(-1700)] });
+
+      await expect(service.assertPublishablePrices('version-1', tx)).resolves.toBeUndefined();
+    });
+
+    it('판매 안 함 옵션은 0원이어도 보지 않는다', async () => {
+      const { service, tx } = await makeService({
+        variantIds: [VARIANT_A, VARIANT_B],
+        inactiveVariantIds: [VARIANT_A, VARIANT_B],
+        savedRules: [base, offset(-1800)],
+      });
+
+      await expect(service.assertPublishablePrices('version-1', tx)).resolves.toBeUndefined();
+    });
+  });
+
   it('with_option 룰의 옵션값을 가진 variant 가 없으면 거절한다', async () => {
     const { service, tx } = await makeService({ variantIds: [VARIANT_A, VARIANT_B], savedRules: [withOptionRule] });
 

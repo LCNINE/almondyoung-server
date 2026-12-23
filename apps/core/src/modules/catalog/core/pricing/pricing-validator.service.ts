@@ -232,6 +232,8 @@ export class PricingValidatorService {
     const { basePriceRules } = await this.calculatorService.getRulesForVersion(versionId, 'base_price', tx);
 
     let unpriced = 0;
+    let free = 0;
+
     for (const variant of variants.filter((v) => v.status === 'active')) {
       const matches = await Promise.all(
         basePriceRules.map((rule) => this.calculatorService.matchesScope(variant.id, rule, tx)),
@@ -239,11 +241,25 @@ export class PricingValidatorService {
 
       if (!matches.some(Boolean)) {
         unpriced += 1;
+        continue;
+      }
+
+      const price = basePriceRules.reduce(
+        (current, rule, index) => (matches[index] ? this.calculatorService.applyRule(current, rule) : current),
+        0,
+      );
+
+      if (price <= 0) {
+        free += 1;
       }
     }
 
     if (unpriced > 0) {
       throw new BadRequestError(`판매가가 없는 옵션이 ${unpriced}개 있습니다`);
+    }
+
+    if (free > 0) {
+      throw new BadRequestError(`판매가가 0원 이하인 옵션이 ${free}개 있습니다`);
     }
   }
 
