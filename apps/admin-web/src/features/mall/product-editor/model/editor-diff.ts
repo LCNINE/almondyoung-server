@@ -1,15 +1,22 @@
 import type { QuantityDiscountDto } from '@/lib/pricing/quantity-discount';
+import type { StockPolicyDto } from '@/lib/types/dto/matching';
 import type {
   PricingRulesResponseDto,
   ProductAddonView,
 } from '@/lib/types/dto/products';
 import type { ProductOptionGroupFormRow } from '../../products-detail/components/options/product-options-model';
-import { toLinks, toLinksKey, type LoadedVersion } from '../lib/save-plan';
+import {
+  toLinks,
+  toLinksKey,
+  type HeldField,
+  type LoadedVersion,
+} from '../lib/save-plan';
 import { toEditorDraft, type EditorDraft } from './editor-draft';
 import type { EditorRow } from './editor-row';
 import { readRowPhotos } from './option-photos';
 import { bySortOrder } from './option-values';
 import { calculatePrices, readTablePrices } from './price-rules';
+import { hasPolicyChange, readSale } from './sale-mode';
 import { labelOfSaleMode } from './sale-mode-labels';
 
 export type EditorChange = {
@@ -136,6 +143,76 @@ export function describeSaleMode({
   const label = labelOfSaleMode(saleMode);
 
   return date ? `${label} (${date})` : label;
+}
+
+type HeldValue = { row: EditorRow; policy: StockPolicyDto };
+
+const HELD_LABELS: Record<HeldField, string> = {
+  links: '재고 연결',
+  sale: '판매 방식',
+  restock: '재입고 예정일',
+  discontinuing: '단종 예정 표시',
+};
+
+function describePolicy(
+  field: HeldField,
+  policy: StockPolicyDto,
+  withFlags: boolean
+): string {
+  const { restockDate, restockApproximate, discontinuing } = policy;
+
+  if (field === 'discontinuing') {
+    return toOnOff(discontinuing ?? false);
+  }
+
+  if (field === 'restock') {
+    return `${restockDate ?? '없음'}${restockApproximate ? ' (대략적인 일정)' : ''}`;
+  }
+
+  const { saleMode, date } = readSale(policy);
+  const label = describeSaleMode({
+    saleMode,
+    date: saleMode === 'comingSoon' ? date : null,
+  });
+
+  return withFlags
+    ? `${label} (선판매 ${toOnOff(policy.preStockSellable)}, 항상 판매 ${toOnOff(policy.alwaysSellableZeroStock)})`
+    : label;
+}
+
+export function compareHeldField(
+  field: HeldField,
+  current: HeldValue,
+  mine: HeldValue
+): { label: string; before: string; after: string } {
+  const label = HELD_LABELS[field];
+
+  if (field === 'links') {
+    const [before, after] = [current.row, mine.row].map((row) =>
+      describeStock(row)
+    );
+    const stock = compareStock(current.row, mine.row) ?? { before, after };
+
+    return stock.before === stock.after
+      ? {
+          label,
+          before: `${before} · ${toLinksKey(toLinks(current.row))}`,
+          after: `${after} · ${toLinksKey(toLinks(mine.row))}`,
+        }
+      : { label, ...stock };
+  }
+
+  const [now, own] = [readSale(current.policy), readSale(mine.policy)];
+  const withFlags =
+    now.saleMode === own.saleMode &&
+    (now.saleMode !== 'comingSoon' || now.date === own.date) &&
+    hasPolicyChange(current.policy, mine.policy, 'sale');
+
+  return {
+    label,
+    before: describePolicy(field, current.policy, withFlags),
+    after: describePolicy(field, mine.policy, withFlags),
+  };
 }
 
 function toRowId(row: EditorRow, groups: ProductOptionGroupFormRow[]): string {
@@ -398,10 +475,7 @@ function compareRules(
   );
 }
 
-export function compareStockFields(
-  old: EditorRow,
-  row: EditorRow
-): EditorChange[] {
+function compareStockFields(old: EditorRow, row: EditorRow): EditorChange[] {
   const stock = compareStock(old, row);
 
   return [

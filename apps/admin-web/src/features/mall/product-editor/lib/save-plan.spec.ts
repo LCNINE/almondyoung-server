@@ -7,7 +7,7 @@ import type {
   VariantMatchingBatchItemDto,
 } from '@/lib/types/dto/matching';
 import type { EditorRow } from '../model/editor-row';
-import { compareStockFields } from '../model/editor-diff';
+import { compareHeldField } from '../model/editor-diff';
 import { readSaleDate, readSaleMode } from '../model/sale-mode';
 import {
   assignIds,
@@ -18,6 +18,8 @@ import {
   planStatuses,
   planVersion,
   type EditorForm,
+  type HeldField,
+  type RefusedEdits,
   type SavedState,
 } from './save-plan';
 
@@ -120,6 +122,7 @@ function saved(patch: Partial<SavedState> = {}): SavedState {
     submittedGroups: null,
     rulesInDoubt: false,
     matchingsToSend: new Set(),
+    decided: new Map(),
     matchingsInDoubt: new Map(),
     ...patch,
   };
@@ -549,6 +552,16 @@ describe('compareHeld', () => {
     date: readSaleDate(policy),
   });
 
+  const describe = (
+    { row: mine, current, policy }: RefusedEdits,
+    field: HeldField
+  ) =>
+    compareHeldField(
+      field,
+      { row: current, policy: policy.current },
+      { row: mine, policy: policy.mine }
+    );
+
   function serve(skuId: string, policy: StockPolicyDto) {
     const item: VariantMatchingBatchItemDto = {
       variantId: 'var-a',
@@ -587,15 +600,37 @@ describe('compareHeld', () => {
       [serve('A', { ...RELEASE, comingSoonDate: '2027-03-01' })]
     );
 
-    expect(
-      plan.refused && compareStockFields(plan.refused.current, plan.refused.row)
-    ).toEqual([
+    expect(plan.refused?.fields).toEqual(['sale']);
+    expect(plan.refused && describe(plan.refused, 'sale')).toEqual({
+      label: '판매 방식',
+      before: '출시 예정 (2027-03-01)',
+      after: '출시 예정 (2027-01-01)',
+    });
+  });
+
+  it('이름도 코드도 없는 재고끼리 바뀌어도 두 재고를 구별해 알려 준다', () => {
+    const item = serve('C', POLICY);
+    item.matching?.links?.forEach((link) => {
+      link.skuName = '';
+    });
+    const [plan] = compareHeld(
       {
-        label: '판매 방식',
-        before: '출시 예정 (2027-03-01)',
-        after: '출시 예정 (2027-01-01)',
+        form: form({ rows: [row('a', { sku: { id: 'B', name: '' } })] }),
+        saved: saved({
+          matchings: new Map([
+            ['var-a', { links: [{ skuId: 'A', quantity: 1 }], policy: POLICY }],
+          ]),
+        }),
       },
-    ]);
+      [item]
+    );
+
+    expect(plan.refused?.fields).toEqual(['links']);
+    expect(plan.refused && describe(plan.refused, 'links')).toEqual({
+      label: '재고 연결',
+      before: '이름 없는 재고 · C:1',
+      after: '이름 없는 재고 · B:1',
+    });
   });
 
   const CASES = LINKS.flatMap((link) =>

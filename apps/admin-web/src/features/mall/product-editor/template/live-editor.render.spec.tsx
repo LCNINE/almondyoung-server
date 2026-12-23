@@ -18,6 +18,7 @@ import { writeServerPolicy } from '../lib/server-policy.fixture';
 import type {
   BulkUpsertMatchingItemDto,
   HeldStockChangeDto,
+  StockPolicyDto,
   VariantMatchingBatchItemDto,
 } from '@/lib/types/dto/matching';
 import type { MasterVersionDto } from '@/lib/types/dto/products';
@@ -1246,34 +1247,310 @@ describe('쇼핑몰에 반영', () => {
     }
   );
 
-  it('그대로 둔 값이 화면에서 내 값과 같아 보이면 알리지 않고 마친다', async () => {
-    mount();
-    editSaleMode();
-    await openApply();
-    const button = await screen.findByRole('button', { name: '반영하기' });
-    store(
+  describe('저장된 값마다 그 사이 바뀐 것을 알린다', () => {
+    const PLAIN: StockPolicyDto = {
+      preStockSellable: false,
+      alwaysSellableZeroStock: false,
+      availabilityOverride: null,
+      comingSoonDate: null,
+      restockDate: null,
+      restockApproximate: false,
+      discontinuing: false,
+    };
+    const SOON: Partial<StockPolicyDto> = {
+      availabilityOverride: 'coming_soon',
+      comingSoonDate: '2027-01-10',
+    };
+    const LINKS = [{ skuId: 'sku-var-1', quantity: 2 }];
+    const setDate = (date: string) =>
+      fireEvent.change(screen.getByLabelText(/^(출시일|재입고 예정일)$/), {
+        target: { value: date },
+      });
+    const setMode = (value: string) =>
+      fireEvent.change(screen.getByLabelText('값1 판매 방식'), {
+        target: { value },
+      });
+    const setQuantity = (value: string) =>
+      fireEvent.change(screen.getByLabelText('1개 팔리면 빠지는 재고'), {
+        target: { value },
+      });
+
+    function change(policy: Partial<StockPolicyDto>, links = LINKS) {
+      store({ variantId: 'var-1', links, policy });
+      store({ variantId: 'var-1', links, policy }, true);
+    }
+
+    function open(policy: Partial<StockPolicyDto>) {
+      change({ ...PLAIN, ...policy });
+      const matchings = active.matchings?.map((item) =>
+        readStored(item.variantId)
+      );
+      mount({ matchings, live: { ...active, matchings: matchings ?? null } });
+      fireEvent.click(screen.getByRole('button', { name: '값1 더보기' }));
+    }
+
+    async function tryToApply() {
+      const button = await screen.findByRole('button', { name: '반영하기' });
+      await act(async () => {
+        fireEvent.click(button);
+      });
+    }
+
+    type FieldCase = {
+      field: string;
+      name: string;
+      base?: Partial<StockPolicyDto>;
+      edit: () => void;
+      theirs: Partial<StockPolicyDto>;
+      links?: typeof LINKS;
+      mine: string;
+      current: string;
+      saved: Partial<StockPolicyDto>;
+    };
+
+    const FIELDS: FieldCase[] = [
       {
-        variantId: 'var-1',
-        links: [],
-        policy: {
-          availabilityOverride: 'manual_out_of_stock',
-          preStockSellable: true,
+        field: 'restockDate',
+        name: '재입고 예정일',
+        edit: () => setDate('2027-02-01'),
+        theirs: { ...SOON, restockDate: '2027-03-01' },
+        mine: '2027-02-01',
+        current: '2027-03-01',
+        saved: { ...SOON, restockDate: '2027-02-01' },
+      },
+      {
+        field: 'restockApproximate',
+        name: '재입고 예정일',
+        base: { restockDate: '2027-01-01' },
+        edit: () => setDate('2027-02-01'),
+        theirs: { ...SOON, restockApproximate: true },
+        mine: '2027-02-01',
+        current: '2027-01-01 (대략적인 일정)',
+        saved: {
+          ...SOON,
+          restockDate: '2027-02-01',
+          restockApproximate: false,
         },
       },
-      true
+      {
+        field: 'alwaysSellableZeroStock',
+        name: '판매 방식',
+        edit: () => setMode('backorder'),
+        theirs: { preStockSellable: true, alwaysSellableZeroStock: true },
+        mine: '재고 없어도 주문 받기 (선판매 켬, 항상 판매 끔)',
+        current: '재고 없어도 주문 받기 (선판매 켬, 항상 판매 켬)',
+        saved: { preStockSellable: true, alwaysSellableZeroStock: false },
+      },
+      {
+        field: 'preStockSellable',
+        name: '판매 방식',
+        edit: () => setMode('backorder'),
+        theirs: { preStockSellable: false, alwaysSellableZeroStock: true },
+        mine: '재고 없어도 주문 받기 (선판매 켬, 항상 판매 끔)',
+        current: '재고 없어도 주문 받기 (선판매 끔, 항상 판매 켬)',
+        saved: { preStockSellable: true, alwaysSellableZeroStock: false },
+      },
+      {
+        field: 'availabilityOverride',
+        name: '판매 방식',
+        edit: () => setMode('soldOut'),
+        theirs: SOON,
+        mine: '품절로 표시',
+        current: '출시 예정 (2027-01-10)',
+        saved: { availabilityOverride: 'manual_out_of_stock' },
+      },
+      {
+        field: 'comingSoonDate',
+        name: '판매 방식',
+        base: SOON,
+        edit: () => setDate('2027-02-01'),
+        theirs: { ...SOON, comingSoonDate: '2027-03-01' },
+        mine: '출시 예정 (2027-02-01)',
+        current: '출시 예정 (2027-03-01)',
+        saved: { ...SOON, comingSoonDate: '2027-02-01' },
+      },
+      {
+        field: 'quantity',
+        name: '재고 연결',
+        edit: () => setQuantity('5'),
+        theirs: {},
+        links: [{ skuId: 'sku-var-1', quantity: 3 }],
+        mine: '재고 (1개 팔리면 5개)',
+        current: '재고 (1개 팔리면 3개)',
+        saved: {},
+      },
+    ];
+
+    async function conflict({ base = {}, edit, theirs, links }: FieldCase) {
+      open(base);
+      edit();
+      fireEvent.click(screen.getByLabelText('단종 예정 표시'));
+      await openApply();
+      await screen.findByRole('button', { name: '반영하기' });
+      change(theirs, links);
+      await tryToApply();
+    }
+
+    it.each(FIELDS)(
+      '$field: 이름과 두 값을 보여 주고, 내 값을 고르면 다른 고친 값과 함께 넣는다',
+      async (item) => {
+        await conflict(item);
+
+        const list = screen.getByRole('list', { name: '적용하지 못한 값' });
+        expect(within(list).getAllByRole('listitem')).toHaveLength(1);
+        expect(list.textContent).toBe(
+          `값1 ${item.name}지금 값: ${item.current}내가 고른 값: ${item.mine}`
+        );
+        expect(mockPublish).not.toHaveBeenCalled();
+
+        await pick(/내가 고른 값/);
+        await confirm();
+
+        expect(readStored('var-1').stockPolicy).toMatchObject({
+          ...item.saved,
+          discontinuing: true,
+        });
+        expect(reopen).toHaveBeenCalledWith(null);
+      }
     );
-    await act(async () => {
-      fireEvent.click(button);
+
+    it.each(FIELDS)(
+      '$field: 지금 값을 고르면 다른 고친 값만 넣는다',
+      async (item) => {
+        await conflict(item);
+        const { stockPolicy, matching } = readStored('var-1');
+
+        await pick(/지금 값/);
+        await confirm();
+
+        expect(readStored('var-1').stockPolicy).toEqual({
+          ...stockPolicy,
+          discontinuing: true,
+        });
+        expect(readStored('var-1').matching?.links).toEqual(matching?.links);
+        expect(reopen).toHaveBeenCalledWith(null);
+      }
+    );
+
+    it.each(FIELDS)(
+      '$field: 지금 값을 고른 뒤 또 바뀌면 다시 묻고 반영하지 않는다',
+      async (item) => {
+        await conflict(item);
+        await pick(/지금 값/);
+        await screen.findByRole('button', { name: '반영하기' });
+        change(
+          {
+            ...PLAIN,
+            availabilityOverride: 'coming_soon',
+            comingSoonDate: '2027-06-06',
+            restockDate: '2027-07-07',
+            alwaysSellableZeroStock: true,
+          },
+          [{ skuId: 'sku-var-1', quantity: 9 }]
+        );
+        await tryToApply();
+
+        const list = screen.getByRole('list', { name: '적용하지 못한 값' });
+        expect(list.textContent).toMatch(
+          new RegExp(`^값1 ${item.name}지금 값: `)
+        );
+        expect(mockPublish).not.toHaveBeenCalled();
+        expect(reopen).not.toHaveBeenCalled();
+      }
+    );
+
+    it.each([
+      ['내 값', /내가 고른 값/, '2027-02-01'],
+      ['지금 값', /지금 값/, '2027-03-01'],
+    ])(
+      '%s 을 고른 뒤 판매 방식을 바꿔도 고른 재입고 예정일이 나온다',
+      async (_name, choice, date) => {
+        await conflict(FIELDS[0]);
+        await pick(choice);
+        fireEvent.click(screen.getByRole('button', { name: '더 고치기' }));
+        setMode('stock');
+
+        expect(screen.getByLabelText('재입고 예정일')).toHaveProperty(
+          'value',
+          date
+        );
+      }
+    );
+
+    it('두 값이 바뀌었으면 따로 고르고, 고른 대로 넣는다', async () => {
+      open({ ...SOON, restockDate: '2027-01-01' });
+      setMode('soldOut');
+      setDate('2027-02-01');
+      await openApply();
+      await screen.findByRole('button', { name: '반영하기' });
+      change({ comingSoonDate: '2027-03-03', restockDate: '2027-03-01' });
+      await tryToApply();
+
+      const next = screen.getByRole('button', { name: '고른 값으로 계속하기' });
+      const choose = (group: string, name: RegExp) =>
+        fireEvent.click(
+          within(screen.getByRole('group', { name: group })).getByRole(
+            'radio',
+            { name }
+          )
+        );
+      choose('값1 판매 방식', /지금 값/);
+      expect(next).toHaveProperty('disabled', true);
+      choose('값1 재입고 예정일', /내가 고른 값/);
+      await act(async () => {
+        fireEvent.click(next);
+      });
+
+      expect(await screen.findByText('값1 재입고 예정일')).toBeTruthy();
+      await confirm();
+
+      expect(readStored('var-1').stockPolicy).toMatchObject({
+        availabilityOverride: 'coming_soon',
+        comingSoonDate: '2027-03-03',
+        restockDate: '2027-02-01',
+      });
+      expect(reopen).toHaveBeenCalledWith(null);
     });
 
-    expect(screen.queryByRole('list', { name: '적용하지 못한 값' })).toBeNull();
-    expect(mockPublish).toHaveBeenCalledWith(
-      expect.objectContaining({ heldStock: [] })
-    );
-    expect(reopen).toHaveBeenCalledWith(null);
+    it('남은 내 값이 화면의 행에 보이지 않아도 바뀐 내용으로 알리고 넣는다', async () => {
+      open({ ...SOON, restockDate: '2027-01-01' });
+      setMode('stock');
+      setDate('2027-02-01');
+      await openApply();
+      await screen.findByRole('button', { name: '반영하기' });
+      change({ alwaysSellableZeroStock: true, restockDate: '2027-03-01' });
+      await tryToApply();
+      fireEvent.click(
+        within(screen.getByRole('group', { name: '값1 판매 방식' })).getByRole(
+          'radio',
+          { name: /지금 값/ }
+        )
+      );
+      fireEvent.click(
+        within(
+          screen.getByRole('group', { name: '값1 재입고 예정일' })
+        ).getByRole('radio', { name: /내가 고른 값/ })
+      );
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole('button', { name: '고른 값으로 계속하기' })
+        );
+      });
+
+      const changes = await screen.findByRole('list', { name: '바뀐 내용' });
+      expect(changes.textContent).toMatch(/값1 재입고 예정일2027-02-01/);
+      expect(guarded()).toBe(true);
+      await confirm();
+
+      expect(readStored('var-1').stockPolicy).toMatchObject({
+        ...SOON,
+        alwaysSellableZeroStock: true,
+        restockDate: '2027-02-01',
+      });
+    });
   });
 
-  it('한 옵션의 연결과 판매 방식을 모두 적용하지 못하면 옵션 하나에 함께 알려 준다', async () => {
+  it('한 옵션의 연결과 판매 방식을 모두 적용하지 못하면 값마다 따로 알려 준다', async () => {
     mount();
     editSaleMode();
     fireEvent.click(screen.getByRole('button', { name: '값1 더보기' }));
@@ -1297,11 +1574,13 @@ describe('쇼핑몰에 반영', () => {
     const list = await screen.findByRole('list', {
       name: '적용하지 못한 값',
     });
-    const [item, ...others] = within(list).getAllByRole('listitem');
-    expect(others).toEqual([]);
-    expect(item.textContent).toMatch(
-      /^값1지금 값재고 연결.*판매 방식: 출시 예정 \(2027-01-01\)내가 고른 값재고 연결.*1개 팔리면 5개.*판매 방식: 품절로 표시$/
-    );
+    const items = within(list).getAllByRole('listitem');
+    expect(items.map((item) => item.textContent)).toEqual([
+      expect.stringMatching(
+        /^값1 재고 연결지금 값: .*내가 고른 값: .*1개 팔리면 5개/
+      ),
+      '값1 판매 방식지금 값: 출시 예정 (2027-01-01)내가 고른 값: 품절로 표시',
+    ]);
   });
 
   it.each([true, false])(

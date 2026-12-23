@@ -26,17 +26,28 @@ export function readSaleDate(policy: StockPolicyDto): string | null {
   return date ?? null;
 }
 
+export type PolicyField = 'sale' | 'restock' | 'discontinuing';
+
+export type FullPolicy = Required<StockPolicyDto>;
+
+export type HeldDecision<Field extends string> = {
+  policy: FullPolicy;
+  fields: ReadonlySet<Field>;
+};
+
 export type HeldPolicy = {
   patch: Partial<StockPolicyDto>;
   seen: Partial<StockPolicyDto>;
-  current: Pick<EditorRow, 'saleMode' | 'date' | 'discontinuing'>;
-  refused: Pick<EditorRow, 'saleMode' | 'date'> | null;
+  merged: FullPolicy;
+  mine: FullPolicy;
+  current: FullPolicy;
+  refused: PolicyField[];
 };
 
-type FullPolicy = Required<StockPolicyDto>;
+type ReadPolicy = (policy: FullPolicy) => Partial<StockPolicyDto>;
 
-const HELD_UNITS: ((policy: FullPolicy) => Partial<StockPolicyDto>)[] = [
-  ({
+const POLICY_UNITS: Record<PolicyField, ReadPolicy> = {
+  sale: ({
     availabilityOverride,
     comingSoonDate,
     preStockSellable,
@@ -47,12 +58,14 @@ const HELD_UNITS: ((policy: FullPolicy) => Partial<StockPolicyDto>)[] = [
     preStockSellable,
     alwaysSellableZeroStock,
   }),
-  ({ restockDate, restockApproximate }) => ({
+  restock: ({ restockDate, restockApproximate }) => ({
     restockDate,
     restockApproximate,
   }),
-  ({ discontinuing }) => ({ discontinuing }),
-];
+  discontinuing: ({ discontinuing }) => ({ discontinuing }),
+};
+
+const POLICY_FIELDS: PolicyField[] = ['sale', 'restock', 'discontinuing'];
 
 function normalize(policy: StockPolicyDto): FullPolicy {
   const isComingSoon = readSaleMode(policy) === 'comingSoon';
@@ -68,51 +81,92 @@ function normalize(policy: StockPolicyDto): FullPolicy {
   };
 }
 
+export function readSale(
+  policy: StockPolicyDto
+): Pick<EditorRow, 'saleMode' | 'date' | 'discontinuing'> {
+  return {
+    saleMode: readSaleMode(policy),
+    date: readSaleDate(policy),
+    discontinuing: policy.discontinuing ?? false,
+  };
+}
+
+export function readRowPolicy(
+  row: EditorRow,
+  kept: StockPolicyDto
+): FullPolicy {
+  return normalize({ ...kept, ...toMatchingPolicy(row, kept) });
+}
+
+export function hasPolicyChange(
+  old: StockPolicyDto,
+  policy: StockPolicyDto,
+  field?: PolicyField
+): boolean {
+  const fields = field ? [field] : POLICY_FIELDS;
+
+  return fields.some((name) => {
+    const [before, after] = [old, policy].map((value) =>
+      JSON.stringify(POLICY_UNITS[name](normalize(value)))
+    );
+
+    return before !== after;
+  });
+}
+
+export function takePolicyFields(
+  policy: FullPolicy,
+  from: FullPolicy,
+  fields: PolicyField[]
+): FullPolicy {
+  return fields.reduce(
+    (taken, field) => ({ ...taken, ...POLICY_UNITS[field](from) }),
+    policy
+  );
+}
+
 export function mergeHeldPolicy(
   row: EditorRow,
   base: StockPolicyDto,
-  now: StockPolicyDto
+  now: StockPolicyDto,
+  decision?: HeldDecision<string>
 ): HeldPolicy {
-  const [was, mine, theirs] = [
-    base,
-    { ...base, ...toMatchingPolicy(row, base) },
-    now,
-  ].map(normalize);
+  const was = normalize(base);
+  const current = normalize(now);
+  const edited = readRowPolicy(row, decision?.policy ?? base);
+  const refused: PolicyField[] = [];
+  let mine = current;
   let patch: Partial<StockPolicyDto> = {};
   let seen: Partial<StockPolicyDto> = {};
-  let own = theirs;
-  let isRefused = false;
 
-  for (const unit of HELD_UNITS) {
-    const [old, edited, current] = [was, mine, theirs].map((policy) =>
-      JSON.stringify(unit(policy))
-    );
+  for (const field of POLICY_FIELDS) {
+    const isDecided = decision?.fields.has(field) ?? false;
+    const isEdited = isDecided || hasPolicyChange(was, edited, field);
+    const isPending = isEdited && hasPolicyChange(current, edited, field);
+    const isRefused = isPending && hasPolicyChange(was, current, field);
 
-    if (edited !== old) {
-      own = { ...own, ...unit(mine) };
+    if (isEdited) {
+      mine = takePolicyFields(mine, edited, [field]);
     }
 
-    if (edited !== old && current === old) {
-      patch = { ...patch, ...unit(mine) };
-      seen = { ...seen, ...unit(theirs) };
-    } else if (edited !== old && edited !== current) {
-      isRefused = true;
+    if (isRefused) {
+      refused.push(field);
+    } else if (isPending) {
+      patch = { ...patch, ...POLICY_UNITS[field](edited) };
+    }
+
+    if (isDecided || (isPending && !isRefused)) {
+      seen = { ...seen, ...POLICY_UNITS[field](current) };
     }
   }
-
-  const merged = { ...theirs, ...patch };
 
   return {
     patch,
     seen,
-    current: {
-      saleMode: readSaleMode(merged),
-      date: readSaleDate(merged),
-      discontinuing: merged.discontinuing,
-    },
-    refused: isRefused
-      ? { saleMode: readSaleMode(own), date: readSaleDate(own) }
-      : null,
+    merged: { ...current, ...patch },
+    mine,
+    current,
+    refused,
   };
 }
 

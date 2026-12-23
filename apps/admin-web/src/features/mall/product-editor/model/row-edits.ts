@@ -1,5 +1,5 @@
 import type { StockPolicyDto } from '@/lib/types/dto/matching';
-import type { LoadedEditor } from '../lib/save-plan';
+import type { KeptPolicies, LoadedEditor } from '../lib/save-plan';
 import type { EditorRow, SaleMode } from './editor-row';
 import type { NamedSku } from './match-sku';
 import type { PriceChange } from './money';
@@ -10,6 +10,21 @@ import { isUnlinked, withSku } from './stock-links';
 export type FillValues = PriceChange & { saleMode?: SaleMode };
 
 export type Policies = ReadonlyMap<string, StockPolicyDto>;
+
+export function keepPolicies(
+  policies: Policies,
+  rows: EditorRow[],
+  kept: KeptPolicies
+): Policies {
+  return new Map([
+    ...policies,
+    ...rows.flatMap((row): [string, StockPolicyDto][] => {
+      const policy = row.variantId && kept.get(row.variantId);
+
+      return policy ? [[row.key, policy]] : [];
+    }),
+  ]);
+}
 
 export function readPolicies(
   rows: EditorRow[],

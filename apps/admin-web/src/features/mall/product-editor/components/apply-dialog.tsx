@@ -13,7 +13,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { CONFLICT_TEXT, CONFLICT_TITLE } from '../lib/apply-refusals';
-import type { HeldChoice } from '../lib/save-plan';
+import type { HeldChoice, HeldChoices } from '../lib/save-plan';
 import type { Apply, ApplyStep, ChangedOption } from '../lib/use-apply';
 import type { EditorChange } from '../model/editor-diff';
 import { OldValue } from './old-value';
@@ -47,9 +47,7 @@ function ChangeList({ changes }: { changes: EditorChange[] }) {
   );
 }
 
-type Choices = ReadonlyMap<string, HeldChoice>;
-
-const NO_CHOICES: Choices = new Map();
+const NO_CHOICES: HeldChoices = new Map();
 
 const SIDES = [
   { choice: 'current', name: '지금 값', field: 'before' },
@@ -63,35 +61,30 @@ function ChangedOptions({
   onChoose,
 }: {
   options: ChangedOption[];
-  choices: Choices;
+  choices: HeldChoices;
   disabled: boolean;
-  onChoose: (variantId: string, choice: HeldChoice) => void;
+  onChoose: (key: string, choice: HeldChoice) => void;
 }) {
   return (
     <ul
       aria-label="적용하지 못한 값"
       className="flex max-h-[45vh] flex-col divide-y overflow-y-auto rounded-md border"
     >
-      {options.map(({ variantId, label, changes }) => (
-        <li key={variantId} className="px-3 py-2 text-sm break-words">
+      {options.map(({ key, label, ...values }) => (
+        <li key={key} className="px-3 py-2 text-sm break-words">
           <fieldset disabled={disabled} className="flex flex-col gap-2">
             <legend className="mb-1 font-medium">{label}</legend>
             {SIDES.map(({ choice, name, field }) => (
               <label key={choice} className="flex items-start gap-2">
                 <input
                   type="radio"
-                  name={`held-${variantId}`}
+                  name={`held-${key}`}
                   className="mt-0.5 size-4 shrink-0 accent-[#1c84c6]"
-                  checked={choices.get(variantId) === choice}
-                  onChange={() => onChoose(variantId, choice)}
+                  checked={choices.get(key) === choice}
+                  onChange={() => onChoose(key, choice)}
                 />
                 <span className="min-w-0">
-                  {name}
-                  {changes.map((change) => (
-                    <span key={change.label} className="block text-gray-600">
-                      {change.label}: {change[field]}
-                    </span>
-                  ))}
+                  {name}: {values[field]}
                 </span>
               </label>
             ))}
@@ -141,7 +134,7 @@ function describe(step: ApplyStep, hasHeldStock: boolean) {
     case 'changed':
       return {
         title: '그 사이 다른 곳에서 바뀐 값이 있어서 반영하지 않았어요',
-        text: '쇼핑몰은 그대로예요. 고친 값도 화면에 남아 있어요. 옵션마다 쓸 값을 골라 주세요.',
+        text: '쇼핑몰은 그대로예요. 고친 값도 화면에 남아 있어요. 쓸 값을 하나씩 골라 주세요.',
       };
     case 'replaced':
       return {
@@ -204,10 +197,10 @@ export function ApplyDialog({ apply, hasHeldStock, onOpenLatest }: Props) {
             options={step.options}
             choices={choices}
             disabled={busy}
-            onChoose={(variantId, choice) =>
+            onChoose={(key, choice) =>
               setPicked({
                 step,
-                choices: new Map(choices).set(variantId, choice),
+                choices: new Map(choices).set(key, choice),
               })
             }
           />

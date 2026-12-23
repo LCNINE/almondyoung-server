@@ -33,7 +33,7 @@ import { createEditorSaver, type EditorSaveApi } from './editor-saver';
 import { inheritMatchings } from './load-editor';
 import { createSaveQueue } from './save-queue';
 import { writeServerPolicy } from './server-policy.fixture';
-import { toLinks, toLinksKey } from './save-plan';
+import { toHeldKey, toLinks, toLinksKey } from './save-plan';
 import { readNamedOptions } from './apply-refusals';
 import type {
   EditorForm,
@@ -590,7 +590,13 @@ function choose(
   choice: HeldChoice
 ) {
   editor.saver.chooseHeldStock(
-    new Map(refused.map(({ row }) => [row.variantId ?? '', choice]))
+    new Map(
+      refused.flatMap(({ row, fields }) =>
+        fields.map(
+          (field) => [toHeldKey(row.variantId ?? '', field), choice] as const
+        )
+      )
+    )
   );
 }
 
@@ -2887,7 +2893,15 @@ describe('판매 중 상품', () => {
             {
               variantId: id,
               links: [{ skuId: 'sku-mine', quantity: 1 }],
-              expected: { links: [{ skuId: 'sku-0', quantity: 1 }] },
+              expected: {
+                links: [{ skuId: 'sku-0', quantity: 1 }],
+                policy: {
+                  preStockSellable: true,
+                  alwaysSellableZeroStock: false,
+                  availabilityOverride: 'manual_out_of_stock',
+                  comingSoonDate: null,
+                },
+              },
             },
           ],
         ]);
@@ -2982,6 +2996,154 @@ describe('판매 중 상품', () => {
         changeElsewhere({ ...SOLD_OUT, restockDate: '2027-03-01' });
 
         expect(await apply(editor, server)).toEqual([]);
+      });
+    });
+
+    describe('지금 값을 고른 뒤', () => {
+      const SOON: StockPolicyDto = {
+        ...DEFAULT_POLICY,
+        availabilityOverride: 'coming_soon',
+        comingSoonDate: '2027-01-10',
+        restockDate: '2027-03-01',
+      };
+      const LINKS = [{ skuId: 'sku-0', quantity: 1 }];
+
+      async function chooseCurrent(
+        change: Partial<EditorRow>,
+        theirs: ServerMatching
+      ) {
+        const server = createLiveServer();
+        const editor = openLive(server);
+        const [{ id }] = server.variants();
+        editor.editRow(0, change);
+        await editor.saver.save();
+        server.matchings.set(id, theirs);
+        choose(editor, await apply(editor, server), 'current');
+
+        return { server, editor, id };
+      }
+
+      const CHOSEN: [
+        string,
+        Partial<EditorRow>,
+        ServerMatching,
+        HeldStockChangeDto['expected'],
+      ][] = [
+        [
+          '재고 연결',
+          { sku: { id: 'sku-mine', name: '내 재고' } },
+          { links: OTHER, policy: DEFAULT_POLICY },
+          { links: OTHER, policy: { discontinuing: false } },
+        ],
+        [
+          '수량',
+          { quantityPerSale: 3 },
+          { links: [{ skuId: 'sku-0', quantity: 7 }], policy: DEFAULT_POLICY },
+          {
+            links: [{ skuId: 'sku-0', quantity: 7 }],
+            policy: { discontinuing: false },
+          },
+        ],
+        [
+          '재입고 예정일',
+          { date: '2027-02-01' },
+          { links: LINKS, policy: SOON },
+          {
+            policy: {
+              restockDate: '2027-03-01',
+              restockApproximate: false,
+              discontinuing: false,
+            },
+          },
+        ],
+        [
+          '판매 방식',
+          { saleMode: 'soldOut' },
+          { links: LINKS, policy: SOON },
+          {
+            policy: {
+              availabilityOverride: 'coming_soon',
+              comingSoonDate: '2027-01-10',
+              preStockSellable: true,
+              alwaysSellableZeroStock: false,
+              discontinuing: false,
+            },
+          },
+        ],
+      ];
+
+      it.each(CHOSEN)(
+        '%s 고른 값을 본 값으로 함께 보낸다',
+        async (_name, change, theirs, expected) => {
+          const { server, editor, id } = await chooseCurrent(change, theirs);
+
+          expect(await apply(editor, server)).toEqual([]);
+          expect(server.sent.held).toEqual([
+            [{ variantId: id, policy: { discontinuing: false }, expected }],
+          ]);
+          expect(server.matchings.get(id)).toEqual(theirs);
+        }
+      );
+
+      it.each(CHOSEN)(
+        '%s 보내는 사이 또 바뀌면 서버가 거절하고 다시 묻는다',
+        async (_name, change, theirs) => {
+          const { server, editor, id } = await chooseCurrent(change, theirs);
+          const plan = await editor.saver.planHeldStock();
+          expect(plan.refused).toEqual([]);
+          const newest = {
+            links: [{ skuId: 'sku-newest', quantity: 9 }],
+            policy: {
+              ...SOON,
+              comingSoonDate: '2027-06-06',
+              restockDate: '2027-07-07',
+            },
+          };
+          server.matchings.set(id, newest);
+
+          expect(() => server.publish(plan.changes)).toThrow();
+          expect(await apply(editor, server)).toHaveLength(1);
+          expect(server.matchings.get(id)).toEqual(newest);
+        }
+      );
+
+      it('다른 값을 더 고치면 고른 값은 두고 그 값만 바꾼다', async () => {
+        const { server, editor, id } = await chooseCurrent(
+          { date: '2027-02-01' },
+          { links: LINKS, policy: SOON }
+        );
+        editor.editRow(0, { discontinuing: true });
+        await editor.saver.save();
+
+        expect(await apply(editor, server)).toEqual([]);
+        expect(server.policyOf(id)).toEqual({ ...SOON, discontinuing: true });
+      });
+
+      it('화면에 보이지 않는 내 재입고 예정일을 고르면 남은 것으로 알린다', async () => {
+        const server = createLiveServer();
+        const editor = openLive(server);
+        const [{ id }] = server.variants();
+        editor.editRow(0, { date: '2027-02-01' });
+        await editor.saver.save();
+        server.matchings.set(id, { links: LINKS, policy: SOON });
+        choose(editor, await apply(editor, server), 'mine');
+
+        expect(editor.form().rows[0]).toMatchObject({
+          saleMode: 'comingSoon',
+          date: '2027-01-10',
+        });
+        expect(editor.saver.hasHeldStock()).toBe(true);
+        expect(editor.saver.listHiddenRestocks()).toMatchObject([
+          {
+            mine: { restockDate: '2027-02-01' },
+            current: { restockDate: '2027-03-01' },
+          },
+        ]);
+        expect(await apply(editor, server)).toEqual([]);
+        expect(server.policyOf(id)).toEqual({
+          ...SOON,
+          restockDate: '2027-02-01',
+        });
       });
     });
 

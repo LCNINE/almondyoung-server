@@ -29,7 +29,9 @@ import {
 import { findTakenNames } from './find-skus';
 import { readMatchings } from './load-editor';
 import type {
-  HeldChoice,
+  HeldChoices,
+  HiddenEdit,
+  KeptPolicies,
   HeldInput,
   NewSkuRequest,
   HeldStockPlan,
@@ -65,8 +67,9 @@ type EditorSave = {
   isTakenOver: () => boolean;
   isLinkedElsewhere: () => boolean;
   hasHeldStock: () => boolean;
+  listHiddenRestocks: () => HiddenEdit[];
   planHeldStock: () => Promise<HeldStockPlan>;
-  chooseHeldStock: (choices: ReadonlyMap<string, HeldChoice>) => void;
+  chooseHeldStock: (choices: HeldChoices) => KeptPolicies;
   reportRefusal: (error: unknown) => void;
   settleHeldStock: () => void;
 };
@@ -293,6 +296,7 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
     isTakenOver: saver.isTakenOver,
     isLinkedElsewhere: saver.isLinkedElsewhere,
     hasHeldStock: saver.hasHeldStock,
+    listHiddenRestocks: saver.listHiddenRestocks,
     planHeldStock: saver.planHeldStock,
     chooseHeldStock: saver.chooseHeldStock,
     reportRefusal,

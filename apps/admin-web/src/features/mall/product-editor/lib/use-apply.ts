@@ -12,26 +12,30 @@ import {
 import {
   compareExtras,
   compareMembershipPurchase,
-  compareStockFields,
+  compareHeldField,
   listChanges,
   type EditorChange,
   type VersionExtras,
 } from '../model/editor-diff';
 import type { EditorDraft } from '../model/editor-draft';
+import type { EditorRow } from '../model/editor-row';
 import { getRemaining } from '../model/remaining';
 import { readNamedOptions } from './apply-refusals';
 import { nullWhenDenied } from './load-editor';
-import type {
-  HeldChoice,
-  HeldStockPlan,
-  LoadedEditor,
-  RefusedEdits,
+import {
+  toHeldKey,
+  type HeldChoices,
+  type HeldStockPlan,
+  type HiddenEdit,
+  type LoadedEditor,
+  type RefusedEdits,
 } from './save-plan';
 
 export type ChangedOption = {
-  variantId: string;
+  key: string;
   label: string;
-  changes: EditorChange[];
+  before: string;
+  after: string;
 };
 
 export type ApplyStep =
@@ -67,8 +71,9 @@ type Input = {
   getDraft: () => EditorDraft;
   flush: () => Promise<void>;
   isUnsettled: () => boolean;
+  listHiddenRestocks: () => HiddenEdit[];
   planHeldStock: () => Promise<HeldStockPlan>;
-  chooseHeldStock: (choices: ReadonlyMap<string, HeldChoice>) => void;
+  chooseHeldStock: (choices: HeldChoices) => void;
   settleHeldStock: () => void;
   onApplied: () => void;
 };
@@ -134,6 +139,41 @@ function explainRefusal(
     : formatVersionLifecycleError(error);
 }
 
+function nameField(row: EditorRow, field: string): string {
+  return `${row.label || '이 상품'} ${field}`;
+}
+
+function listOptions(edits: RefusedEdits[]): ChangedOption[] {
+  return edits.flatMap(({ fields, row, current, policy }) =>
+    fields.map((field) => {
+      const { label, before, after } = compareHeldField(
+        field,
+        { row: current, policy: policy.current },
+        { row, policy: policy.mine }
+      );
+
+      return {
+        key: toHeldKey(row.variantId ?? '', field),
+        label: nameField(row, label),
+        before,
+        after,
+      };
+    })
+  );
+}
+
+function listRestocks(edits: HiddenEdit[]): EditorChange[] {
+  return edits.map(({ row, mine, current }) => {
+    const { label, ...change } = compareHeldField(
+      'restock',
+      { row, policy: current },
+      { row, policy: mine }
+    );
+
+    return { label: nameField(row, label), ...change };
+  });
+}
+
 export function useApply({
   loaded,
   versionId,
@@ -141,6 +181,7 @@ export function useApply({
   getDraft,
   flush,
   isUnsettled,
+  listHiddenRestocks,
   planHeldStock,
   chooseHeldStock,
   settleHeldStock,
@@ -234,6 +275,7 @@ export function useApply({
     );
     const changes = [
       ...listChanges(live, loaded, draft),
+      ...listRestocks(listHiddenRestocks()),
       ...(before && after ? compareExtras(before, after) : []),
     ];
 
@@ -258,16 +300,6 @@ export function useApply({
           : []),
       ],
     });
-  }
-
-  function listOptions(edits: RefusedEdits[]): ChangedOption[] {
-    return edits
-      .map(({ row, current }) => ({
-        variantId: row.variantId ?? '',
-        label: row.label || '이 상품',
-        changes: compareStockFields(current, row),
-      }))
-      .filter(({ changes }) => changes.length > 0);
   }
 
   async function planRequest(): Promise<PublishRequest | 'changed' | null> {
@@ -406,7 +438,7 @@ export function useApply({
 
       setOpen(false);
     },
-    choose: (choices: ReadonlyMap<string, HeldChoice>) =>
+    choose: (choices: HeldChoices) =>
       void runOnce(async () => {
         chooseHeldStock(choices);
         setStep({ name: 'checking' });
