@@ -18,36 +18,12 @@ export function readSaleMode(policy: StockPolicyDto): SaleMode {
 }
 
 export function readSaleDate(policy: StockPolicyDto): string | null {
-  return dateFor(policy, readSaleMode(policy));
-}
-
-function dateFor(policy: StockPolicyDto, saleMode: SaleMode): string | null {
   const date =
-    saleMode === 'comingSoon' ? policy.comingSoonDate : policy.restockDate;
+    readSaleMode(policy) === 'comingSoon'
+      ? policy.comingSoonDate
+      : policy.restockDate;
 
   return date ?? null;
-}
-
-export function mergePolicy(
-  row: EditorRow,
-  before: StockPolicyDto,
-  after: StockPolicyDto
-): Pick<EditorRow, 'saleMode' | 'date' | 'discontinuing'> {
-  const saleMode =
-    row.saleMode === readSaleMode(before) ? readSaleMode(after) : row.saleMode;
-  const isSameKind =
-    (row.saleMode === 'comingSoon') === (saleMode === 'comingSoon');
-  const isDateMine = isSameKind && row.date !== dateFor(before, row.saleMode);
-  const isDiscontinuingMine =
-    row.discontinuing !== (before.discontinuing ?? false);
-
-  return {
-    saleMode,
-    date: isDateMine ? row.date : dateFor(after, saleMode),
-    discontinuing: isDiscontinuingMine
-      ? row.discontinuing
-      : (after.discontinuing ?? false),
-  };
 }
 
 export type HeldPolicy = {

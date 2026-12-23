@@ -24,6 +24,7 @@ import {
 import { cn } from '@/lib/utils/ui';
 import type { ProductOptionGroupFormRow } from '../../products-detail/components/options/product-options-model';
 import { scrollBehavior } from '../lib/drag-motion';
+import type { NewSkuResult } from '../lib/editor-saver';
 import type { CreateSkusResult } from '../lib/use-editor-save';
 import type { NewSkuRequest } from '../lib/save-plan';
 import type { ReportWork } from '../../use-report-work';
@@ -58,7 +59,7 @@ import { BulkFillBar } from './bulk-fill-bar';
 import { cellId } from './cell-id';
 import { RequiredMark } from './editor-card';
 import { LinkSkusDialog } from './link-skus-dialog';
-import { NewSkuDialog } from './new-sku-dialog';
+import { NewSkuDialog, explainResult } from './new-sku-dialog';
 import { OptionPhotos, type OptionPhotosHandle } from './option-photos';
 import { OptionRow, type RowActions } from './option-row';
 
@@ -81,9 +82,9 @@ export type OptionTableHandle = {
 
 export type NewSkus = {
   allowed: boolean;
-  unread: boolean;
+  unknownKeys: ReadonlySet<string>;
   create: (requests: NewSkuRequest[]) => Promise<CreateSkusResult>;
-  recheck: () => Promise<boolean>;
+  recheck: () => Promise<NewSkuResult | null>;
 };
 
 type StockDialog = { scope: RowScope } & (
@@ -139,7 +140,8 @@ export function OptionTable({
   const [focusTarget, setFocusTarget] = useState<{ id: string } | null>(null);
   const [stockDialog, setStockDialog] = useState<StockDialog | null>(null);
   const [rechecking, setRechecking] = useState(false);
-  const canCreateSku = newSkus.allowed && !newSkus.unread;
+  const isSkuUnknown = newSkus.unknownKeys.size > 0;
+  const canCreateSku = newSkus.allowed && !isSkuUnknown;
   const photosRef = useRef<OptionPhotosHandle>(null);
   const [photoGroupId, setPhotoGroupId] = useState<string | null>(null);
   const photos = useMemo(
@@ -171,6 +173,7 @@ export function OptionTable({
     policies,
     productName,
     onOpenPricing,
+    recheck,
   });
 
   useLayoutEffect(() => {
@@ -180,6 +183,7 @@ export function OptionTable({
       policies,
       productName,
       onOpenPricing,
+      recheck,
     };
   });
 
@@ -318,6 +322,7 @@ export function OptionTable({
           rowKey,
           scope: { keys: new Set([rowKey]), text: '이 옵션' },
         }),
+      recheckSkus: () => void latest.current.recheck(),
       readProductName: () => latest.current.productName,
       editPhoto: (key) => {
         const photo = latest.current.photos.get(key);
@@ -406,14 +411,30 @@ export function OptionTable({
   }
 
   async function recheck() {
+    if (rechecking) {
+      return;
+    }
+
     setRechecking(true);
-    const settled = await newSkus.recheck();
+    const result = await newSkus.recheck();
     setRechecking(false);
 
-    if (settled) {
-      toast('확인했어요. 만들어진 재고는 표에 연결했어요.');
-    } else {
+    if (!result) {
+      return;
+    }
+
+    if (result.status === 'unknown') {
       toast.error('아직 확인하지 못했어요. 잠시 뒤 다시 눌러 주세요.');
+
+      return;
+    }
+
+    const message = explainResult(result, liveRows !== undefined);
+
+    if (result.status === 'created') {
+      toast.success(message);
+    } else {
+      toast.error(message);
     }
   }
 
@@ -520,7 +541,7 @@ export function OptionTable({
         />
       )}
 
-      {newSkus.unread && (
+      {isSkuUnknown && (
         <div
           role="alert"
           className="flex flex-wrap items-center gap-3 rounded-md border px-3.5 py-2.5 text-sm"
@@ -600,6 +621,7 @@ export function OptionTable({
                 stockAccess={stockAccess}
                 countsStock={countsStock}
                 canCreateSku={canCreateSku}
+                isSkuUnknown={newSkus.unknownKeys.has(row.key)}
                 readOnly={readOnly}
                 actions={actions}
               />

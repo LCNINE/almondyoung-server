@@ -39,7 +39,7 @@ import { createSaveQueue, type SaveState } from './save-queue';
 
 type EditorSaveInput = Pick<
   EditorSaverInput,
-  'masterId' | 'loaded' | 'getForm' | 'updateForm' | 'markGone' | 'recover'
+  'masterId' | 'loaded' | 'getForm' | 'updateForm' | 'markGone'
 > & {
   versionId: string;
   reportNewSkus: ReportWork;
@@ -56,12 +56,14 @@ type EditorSave = {
   flush: () => Promise<void>;
   getHeld: () => HeldInput[];
   createSkus: (requests: NewSkuRequest[]) => Promise<CreateSkusResult>;
-  recheckSkus: () => Promise<boolean>;
+  recheckSkus: () => Promise<NewSkuResult | null>;
+  getUnknownRows: () => ReadonlySet<string>;
   retry: () => Promise<void>;
   createDraft: () => Promise<void>;
   getDraftError: () => unknown;
   isAppliedElsewhere: () => boolean;
   isTakenOver: () => boolean;
+  isLinkedElsewhere: () => boolean;
   hasHeldStock: () => boolean;
   planHeldStock: () => Promise<HeldStockPlan>;
   chooseHeldStock: (choices: ReadonlyMap<string, HeldChoice>) => void;
@@ -97,7 +99,7 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
     latest.current = { input, access, userId: me?.id };
   });
 
-  const [{ queue, saver, hasHeld, createSkus }] = useState(() => {
+  const [{ queue, saver, hasHeld, createSkus, recheckSkus }] = useState(() => {
     const { masterId, loaded } = input;
     let { versionId } = input;
 
@@ -112,7 +114,6 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
       getForm: () => latest.current.input.getForm(),
       updateForm: (update) => latest.current.input.updateForm(update),
       markGone: () => latest.current.input.markGone(),
-      recover: (found) => latest.current.input.recover(found),
       accessOf: (step) => latest.current.access[step],
       api: {
         createDraft: async () => {
@@ -163,50 +164,65 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
     });
 
     let held = false;
-    let unread = false;
 
     function reportNewSkus() {
-      unread = saver.hasUnreadSkus();
       held = saver.getHeld().length > 0;
-      latest.current.input.reportNewSkus(unread ? 'failed' : 'settled');
+      latest.current.input.reportNewSkus(
+        saver.getUnknownRows().size > 0 ? 'failed' : 'settled'
+      );
     }
 
     const queue = createSaveQueue(async () => {
-      try {
-        await saver.save();
-        held = saver.getHeld().length > 0;
-      } finally {
-        if (unread && !saver.hasUnreadSkus()) {
-          reportNewSkus();
-        }
-      }
+      await saver.save();
+      held = saver.getHeld().length > 0;
     });
+
+    async function saveLinks<T extends NewSkuResult | null>(
+      creating: Promise<T>
+    ): Promise<T> {
+      const result = await creating;
+
+      if (result?.status === 'created' || result?.status === 'partial') {
+        queue.schedule();
+      }
+
+      return result;
+    }
+
+    async function recheckSkus(): Promise<NewSkuResult | null> {
+      latest.current.input.reportNewSkus('saving');
+
+      try {
+        return await saveLinks(saver.recheckSkus());
+      } finally {
+        reportNewSkus();
+      }
+    }
 
     async function createSkus(
       requests: NewSkuRequest[]
     ): Promise<CreateSkusResult> {
+      const known =
+        saver.getUnknownRows().size > 0 ? await recheckSkus() : null;
+
+      if (known) {
+        return known;
+      }
+
       latest.current.input.reportNewSkus('saving');
 
       try {
-        const result = await queue.runAlone(
-          async (): Promise<CreateSkusResult> => {
-            const [reason] = saver.getHeld();
+        return await queue.runAlone(async (): Promise<CreateSkusResult> => {
+          const [reason] = saver.getHeld();
 
-            try {
-              return reason
-                ? { status: 'notSaved', held: reason }
-                : await saver.createSkus(requests);
-            } finally {
-              reportNewSkus();
-            }
+          try {
+            return reason
+              ? { status: 'notSaved', held: reason }
+              : await saveLinks(saver.createSkus(requests));
+          } finally {
+            reportNewSkus();
           }
-        );
-
-        if (saver.hasHeldStock() || saver.isAppliedElsewhere()) {
-          queue.schedule();
-        }
-
-        return result;
+        });
       } catch {
         reportNewSkus();
 
@@ -214,7 +230,7 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
       }
     }
 
-    return { saver, queue, hasHeld: () => held, createSkus };
+    return { saver, queue, hasHeld: () => held, createSkus, recheckSkus };
   });
 
   const getState = useCallback((): SaveState => {
@@ -230,13 +246,6 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
     if (saver.getHeld().length > 0) {
       throw new Error('아직 저장하지 못한 내용이 있어요.');
     }
-  }, [queue, saver]);
-
-  const recheckSkus = useCallback(async () => {
-    queue.schedule();
-    await queue.flush().catch(() => undefined);
-
-    return !saver.hasUnreadSkus();
   }, [queue, saver]);
 
   const retry = useCallback(() => {
@@ -276,11 +285,13 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
     getHeld: saver.getHeld,
     createSkus,
     recheckSkus,
+    getUnknownRows: saver.getUnknownRows,
     retry,
     createDraft,
     getDraftError: saver.getDraftError,
     isAppliedElsewhere: saver.isAppliedElsewhere,
     isTakenOver: saver.isTakenOver,
+    isLinkedElsewhere: saver.isLinkedElsewhere,
     hasHeldStock: saver.hasHeldStock,
     planHeldStock: saver.planHeldStock,
     chooseHeldStock: saver.chooseHeldStock,

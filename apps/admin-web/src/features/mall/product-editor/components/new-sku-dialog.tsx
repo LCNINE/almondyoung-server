@@ -72,8 +72,8 @@ type Props = Actions & {
 
 const LINK_LATER = '연결은 쇼핑몰에 반영할 때 시작돼요.';
 
-function explainResult(
-  result: Exclude<CreateSkusResult, { status: 'taken' }>,
+export function explainResult(
+  result: CreateSkusResult,
   isLive: boolean
 ): string {
   const describeCreated = (count: number) =>
@@ -84,13 +84,10 @@ function explainResult(
   switch (result.status) {
     case 'created':
       return describeCreated(result.count);
-    case 'partial': {
-      const names = result.failures
-        .map(({ name, reason }) => `${name}: ${reason}`)
-        .join('\n');
-
-      return `${result.count > 0 ? `${describeCreated(result.count)} ` : ''}만들지 못한 재고가 ${result.failures.length}개 있어요.\n${names}`;
-    }
+    case 'partial':
+      return `${result.count > 0 ? `${describeCreated(result.count)} ` : ''}만들었는지 확인하지 못한 재고가 ${result.missing.length}개 있어요.\n${result.missing.join('\n')}`;
+    case 'taken':
+      return '이미 같은 이름의 재고가 있어서 만들지 않았어요.';
     case 'changed':
       return '그 사이 옵션이 바뀌어서 만들지 않았어요. 표를 확인해 주세요.';
     case 'unknown':
@@ -117,10 +114,12 @@ function describeNames(names: string[]): string {
 function TakenNotice({
   names,
   match: { single, unclear },
+  disabled,
   onLink,
 }: {
   names: string[];
   match: RowMatch;
+  disabled: boolean;
   onLink: () => void;
 }) {
   return (
@@ -137,7 +136,13 @@ function TakenNotice({
         </p>
       )}
       {single.size > 0 && (
-        <Button type="button" size="sm" variant="outline" onClick={onLink}>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={disabled}
+          onClick={onLink}
+        >
           {single.size > 1
             ? `이 재고 ${single.size}개에 연결하기`
             : '이 재고에 연결하기'}
@@ -183,11 +188,16 @@ function NewSkuForm({
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
-  const [unknown, setUnknown] = useState(false);
+  const [sent, setSent] = useState<Target[] | null>(null);
+  const locked = sent !== null;
+  const unknown = locked && !sending;
+  const blocked = sending || (stale && !locked);
   const takenByKey = new Map(taken.map(({ rowKey, skus }) => [rowKey, skus]));
-  const targets = single
-    ? initial.map((target) => ({ ...target, name }))
-    : initial.filter(({ rowKey }) => !takenByKey.has(rowKey));
+  const targets =
+    sent ??
+    (single
+      ? initial.map((target) => ({ ...target, name }))
+      : initial.filter(({ rowKey }) => !takenByKey.has(rowKey)));
   const count = targets.length;
   const match = matchTaken({ productName, groups, rows }, takenByKey);
   const waitingKeys = new Set([
@@ -225,6 +235,10 @@ function NewSkuForm({
       }))
     );
 
+    if (result.status !== 'unknown') {
+      setSent(null);
+    }
+
     if (result.status === 'taken') {
       acceptTaken(result.taken);
 
@@ -232,8 +246,6 @@ function NewSkuForm({
     }
 
     const message = explainResult(result, isLive);
-
-    setUnknown(result.status === 'unknown');
 
     if (result.status === 'created') {
       toast.success(message);
@@ -250,7 +262,7 @@ function NewSkuForm({
     event.preventDefault();
     event.stopPropagation();
 
-    if (sending || stale) {
+    if (blocked) {
       return;
     }
 
@@ -264,6 +276,7 @@ function NewSkuForm({
       return;
     }
 
+    setSent(targets);
     setSending(true);
     onSending(true);
     await create();
@@ -329,7 +342,7 @@ function NewSkuForm({
             id={nameId}
             value={name}
             autoComplete="off"
-            disabled={sending || unknown}
+            disabled={locked}
             onChange={(event) => rename(event.target.value)}
           />
         </div>
@@ -352,13 +365,14 @@ function NewSkuForm({
         <TakenNotice
           names={waiting.map(({ name }) => name)}
           match={match}
+          disabled={locked}
           onLink={() => setConfirming(true)}
         />
       )}
       {note}
       {count > 0 && (
         <>
-          <fieldset disabled={sending} className="flex flex-col gap-2">
+          <fieldset disabled={locked} className="flex flex-col gap-2">
             <legend className="mb-2 text-sm font-medium">
               재고 유형
               <RequiredMark />
@@ -385,7 +399,7 @@ function NewSkuForm({
               ))}
             </div>
           </fieldset>
-          <fieldset disabled={sending} className="contents">
+          <fieldset disabled={locked} className="contents">
             {requiresDeliveryProfile(values.stockType) && (
               <div className="flex flex-col gap-2">
                 <Label htmlFor={profileId} className="gap-0">
@@ -442,7 +456,7 @@ function NewSkuForm({
           {count > 0 ? '취소' : '닫기'}
         </Button>
         {count > 0 && (
-          <Button type="submit" disabled={sending || stale}>
+          <Button type="submit" disabled={blocked}>
             {sending && <Spinner size="sm" />}
             {unknown && '다시 확인'}
             {!unknown &&

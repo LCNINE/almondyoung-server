@@ -34,7 +34,7 @@ import {
   readSaleMode,
   toMatchingPolicy,
 } from '../model/sale-mode';
-import { isUnlinked, readLinks, type Recoveries } from '../model/stock-links';
+import { isUnlinked, readLinks } from '../model/stock-links';
 
 export type SaveStep = 'version' | 'prices' | 'matching';
 
@@ -79,7 +79,7 @@ export type SavedState = {
   submittedGroups: ProductOptionGroupFormRow[] | null;
   rulesInDoubt: boolean;
   matchingsToSend: ReadonlySet<string>;
-  matchingsInDoubt: ReadonlySet<string>;
+  matchingsInDoubt: ReadonlyMap<string, readonly string[]>;
 };
 
 export type HeldInput = 'name' | 'options' | 'permission' | 'unconfirmed';
@@ -197,7 +197,7 @@ export function createSavedState(loaded: LoadedEditor): SavedState {
     submittedGroups: null,
     rulesInDoubt: false,
     matchingsToSend: new Set(),
-    matchingsInDoubt: new Set(),
+    matchingsInDoubt: new Map(),
   };
 }
 
@@ -691,6 +691,7 @@ function planAllMatchings(
         links: toLinks(row),
         policy: toMatchingPolicy(row, before.policy),
         expectNotLive: true,
+        ...(before.links.length === 0 && { expectUnlinked: true }),
         ...(isUnlinked(row) &&
           inheritingIds.has(row.variantId) && { keepUnlinked: true }),
       },
@@ -801,48 +802,26 @@ export function compareHeld(
 
 export type NewSkuRequest = { rowKey: string; sku: CreateSkuInputDto };
 
-export function planNewSkus(
-  form: EditorForm,
-  saved: SavedState,
-  masterId: string,
-  requests: NewSkuRequest[]
-): BulkUpsertMatchingItemDto[] | null {
-  const rowByKey = new Map(form.rows.map((row) => [row.key, row]));
-
-  const items = requests.flatMap(
-    ({ rowKey, sku }): BulkUpsertMatchingItemDto[] => {
-      const row = rowByKey.get(rowKey);
-
-      if (!row?.variantId || !isUnlinked(row)) {
-        return [];
-      }
-
-      const before = saved.matchings?.get(row.variantId) ?? UNSAVED_MATCHING;
-
-      return [
-        {
-          variantId: row.variantId,
-          masterId,
-          links: [{ newSku: sku, quantity: row.quantityPerSale }],
-          policy: toMatchingPolicy(row, before.policy),
-          expectNotLive: true,
-          expectUnlinked: true,
-        },
-      ];
-    }
-  );
-
-  return items.length === requests.length ? items : null;
-}
-
 export function submitMatchings(
   saved: SavedState,
+  rows: EditorRow[],
   variantIds: string[]
 ): SavedState {
-  return {
-    ...saved,
-    matchingsInDoubt: new Set([...saved.matchingsInDoubt, ...variantIds]),
-  };
+  const matchingsInDoubt = new Map(saved.matchingsInDoubt);
+  const rowById = new Map(rows.map((row) => [row.variantId, row]));
+
+  for (const variantId of variantIds) {
+    const row = rowById.get(variantId);
+
+    if (row) {
+      matchingsInDoubt.set(variantId, [
+        ...(matchingsInDoubt.get(variantId) ?? []),
+        toLinksKey(toLinks(row)),
+      ]);
+    }
+  }
+
+  return { ...saved, matchingsInDoubt };
 }
 
 export function acceptMatchings(
@@ -851,7 +830,7 @@ export function acceptMatchings(
 ): SavedState {
   const matchings = new Map(saved.matchings);
   const matchingsToSend = new Set(saved.matchingsToSend);
-  const matchingsInDoubt = new Set(saved.matchingsInDoubt);
+  const matchingsInDoubt = new Map(saved.matchingsInDoubt);
 
   for (const item of items) {
     const matching = toSavedMatching(item);
@@ -869,23 +848,6 @@ export function acceptMatchings(
   };
 }
 
-export function readRecoveries(
-  saved: SavedState,
-  items: VariantMatchingBatchItemDto[]
-): Recoveries {
-  return new Map(
-    items.map((item) => {
-      const { policy } =
-        saved.matchings?.get(item.variantId) ?? UNSAVED_MATCHING;
-
-      return [
-        item.variantId,
-        { links: readLinks(item), before: policy, policy: item.stockPolicy },
-      ];
-    })
-  );
-}
-
 export function acceptReadMatchings(
   saved: SavedState,
   items: VariantMatchingBatchItemDto[]
@@ -894,6 +856,25 @@ export function acceptReadMatchings(
     ...acceptMatchings(saved, items),
     matchingsToSend: saved.matchingsToSend,
   };
+}
+
+export function acceptSentLinks(
+  saved: SavedState,
+  items: VariantMatchingBatchItemDto[]
+): SavedState {
+  const matchings = new Map(saved.matchings);
+
+  for (const item of items) {
+    const { links } = toSavedMatching(item);
+    const sent = saved.matchingsInDoubt.get(item.variantId);
+
+    if (sent?.includes(toLinksKey(links))) {
+      const before = matchings.get(item.variantId) ?? UNSAVED_MATCHING;
+      matchings.set(item.variantId, { ...before, links });
+    }
+  }
+
+  return { ...saved, matchings };
 }
 
 export function findHeld(form: EditorForm, saved: SavedState): HeldInput[] {

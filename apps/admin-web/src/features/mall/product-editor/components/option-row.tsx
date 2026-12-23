@@ -30,8 +30,7 @@ import { CheckField } from './check-field';
 import { CheckedInput, Refusal } from './checked-input';
 import { OldValue } from './old-value';
 import { SaleModeSelect } from './sale-mode-select';
-import type { SkuPickerActions } from './sku-picker';
-import { StockCell } from './stock-cell';
+import { StockCell, type StockActions } from './stock-cell';
 
 const COLUMN_COUNT = 7;
 
@@ -40,7 +39,7 @@ const PRICE_LABELS: Record<PriceField, string> = {
   membershipPrice: '멤버십가',
 };
 
-export type RowActions = SkuPickerActions & {
+export type RowActions = StockActions & {
   edit: (key: string, change: Partial<EditorRow>) => void;
   changeSaleMode: (key: string, saleMode: SaleMode) => void;
   paste: (key: string, field: PriceField, text: string) => boolean;
@@ -65,6 +64,7 @@ type Props = {
   stockAccess: StockAccess;
   countsStock: boolean;
   canCreateSku: boolean;
+  isSkuUnknown: boolean;
   readOnly: boolean;
   actions: RowActions;
 };
@@ -425,6 +425,7 @@ export const OptionRow = memo(function OptionRow({
   stockAccess,
   countsStock,
   canCreateSku,
+  isSkuUnknown,
   readOnly,
   actions,
 }: Props) {
@@ -518,6 +519,7 @@ export const OptionRow = memo(function OptionRow({
             access={stockAccess}
             countsStock={countsStock}
             canCreate={canCreateSku}
+            isUnknown={isSkuUnknown}
             bundleHref={bundleHref}
             actions={actions}
           />

@@ -29,7 +29,6 @@ import {
 import { carryRows, forgetGone, type RowState } from '../model/option-values';
 import { readTablePrices } from '../model/price-rules';
 import { readSaleDate, readSaleMode } from '../model/sale-mode';
-import { recoverRows } from '../model/stock-links';
 import { createEditorSaver, type EditorSaveApi } from './editor-saver';
 import { inheritMatchings } from './load-editor';
 import { createSaveQueue } from './save-queue';
@@ -372,31 +371,19 @@ function createServer(names: string[] = ['레드', '블루']) {
         throw refuse('이미 판매 중인 옵션이 있어요', 'VARIANT_ALREADY_LIVE');
       }
 
-      const isMade = (item: BulkUpsertMatchingItemDto) =>
-        item.links.length > 0 &&
-        item.links.every(
-          (link) =>
-            link.newSku?.id &&
-            matchings
-              .get(item.variantId)
-              ?.links.some(({ skuId }) => skuId === link.newSku?.id)
-        );
       const linked = items.some(
         (item) =>
-          item.expectUnlinked &&
-          !isMade(item) &&
-          matchings.get(item.variantId)?.links.length
+          item.expectUnlinked && matchings.get(item.variantId)?.links.length
       );
 
       if (linked) {
-        throw refuse('이미 재고가 연결된 옵션이 있습니다');
+        throw refuse(
+          '이미 재고가 연결된 옵션이 있습니다',
+          'VARIANT_ALREADY_LINKED'
+        );
       }
 
       items.forEach((item) => {
-        if (isMade(item)) {
-          return;
-        }
-
         const before = readMatching(item.variantId).stockPolicy;
         const policy = writeServerPolicy(before, item.policy);
 
@@ -417,7 +404,7 @@ function createServer(names: string[] = ['레드', '블루']) {
             }
 
             return {
-              skuId: link.skuId ?? link.newSku?.id ?? id('sku'),
+              skuId: link.skuId ?? id('sku'),
               ...(link.newSku && { skuName: link.newSku.name }),
               quantity: link.quantity ?? 1,
             };
@@ -432,25 +419,26 @@ function createServer(names: string[] = ['레드', '블루']) {
         return { data };
       }
 
+      const made = newStocks.filter(({ newSku }) => stocks.has(newSku.id));
+
+      if (made.length > 0 && made.length < newStocks.length) {
+        throw refuse('일부만 있어요', 'SKU_ID_TAKEN');
+      }
+
       return {
         data,
         createdStocks: newStocks.map(({ variantId, newSku }) => {
-          const made = stocks.get(newSku.id ?? '');
-
-          if (made) {
-            return made;
-          }
-
-          created.push(newSku.name);
-
-          const stock = {
+          const stock = stocks.get(newSku.id) ?? {
             variantId,
-            skuId: newSku.id ?? id('sku'),
+            skuId: newSku.id,
             skuName: newSku.name,
-            skuCode: `P${created.length}`,
+            skuCode: `P${stocks.size + 1}`,
           };
 
-          stocks.set(stock.skuId, stock);
+          if (!stocks.has(newSku.id)) {
+            created.push(newSku.name);
+            stocks.set(newSku.id, stock);
+          }
 
           return stock;
         }),
@@ -678,9 +666,6 @@ function openEditor(
     updateForm: (update) => {
       form = update(form);
     },
-    recover: (found) => {
-      form = { ...form, rows: recoverRows(form.rows, found) };
-    },
     markGone: () => {
       const sent = gone;
 
@@ -844,6 +829,7 @@ describe('createEditorSaver', () => {
           links: [{ skuId: 'sku-green', quantity: 1 }],
           policy: expect.objectContaining({ preStockSellable: true }),
           expectNotLive: true,
+          expectUnlinked: true,
         },
       ],
     ]);
@@ -1785,69 +1771,94 @@ describe('새 재고', () => {
     });
   }
 
-  it('한 요청으로 만들고, 표와 저장 기준에 함께 넣어 다시 보내지 않는다', async () => {
+  it('만들기는 재고만 만드는 요청 하나로 보내고, 연결은 다음 저장이 보낸다', async () => {
     const server = createServer();
     const editor = openEditor(server);
-    editor.editRow(0, { saleMode: 'comingSoon', date: '2027-01-01' });
-    await editor.saver.save();
-    server.sent.matchings.length = 0;
 
     expect(await editor.saver.createSkus(requestsOf(editor))).toEqual({
       status: 'created',
       count: 2,
     });
-    expect(server.sent.matchings).toEqual([
-      [
-        expect.objectContaining({
-          variantId: server.variants()[0].id,
-          links: [
-            {
-              newSku: {
-                id: expect.stringMatching(/^[0-9a-f-]{36}$/),
-                name: '젤 [레드]',
-                stockType: 'infinite',
-              },
-              quantity: 1,
-            },
-          ],
-          expectUnlinked: true,
-          policy: expect.objectContaining({
-            availabilityOverride: 'coming_soon',
-            comingSoonDate: '2027-01-01',
-          }),
-        }),
-        expect.objectContaining({ expectUnlinked: true }),
-      ],
+    expect(server.sent.matchings).toEqual([[]]);
+    expect(server.sent.newStocks).toEqual([
+      server.variants().map(({ id }, index) => ({
+        variantId: id,
+        newSku: {
+          id: expect.stringMatching(/^[0-9a-f-]{36}$/),
+          name: ['젤 [레드]', '젤 [블루]'][index],
+          stockType: 'infinite',
+        },
+      })),
     ]);
-    expect(editor.form().rows.map((row) => row.sku?.name)).toEqual([
-      '젤 [레드]',
-      '젤 [블루]',
+    expect(server.matchings.size).toBe(0);
+    expect(editor.form().rows.map((row) => row.sku)).toEqual([
+      expect.objectContaining({ name: '젤 [레드]', code: 'P1' }),
+      expect.objectContaining({ name: '젤 [블루]', code: 'P2' }),
     ]);
 
     await editor.saver.save();
 
-    expect(server.sent.matchings).toHaveLength(1);
+    expect(server.sent.matchings.slice(1)).toEqual([
+      editor.form().rows.map((row) =>
+        expect.objectContaining({
+          variantId: row.variantId,
+          links: [{ skuId: row.sku?.id, quantity: 1 }],
+          expectUnlinked: true,
+        })
+      ),
+    ]);
+
+    await editor.saver.save();
+    expect(server.sent.matchings).toHaveLength(2);
   });
 
-  it('만드는 동안 고친 판매 방식은 새 연결과 함께 저장한다', async () => {
+  it('만드는 동안 다른 직원이 연결했으면 덮어쓰지 않고 저장을 멈추며, 고친 값은 줄에 남는다', async () => {
     const server = createServer();
     const editor = openEditor(server);
-    duringResponse(server.api.saveMatchings, () =>
-      editor.editRow(0, { discontinuing: true })
-    );
+    const [red] = server.variants();
     await editor.saver.createSkus(requestsOf(editor));
-    await editor.saver.save();
+    server.matchings.set(red.id, {
+      links: [{ skuId: 'theirs', quantity: 1 }],
+      policy: DEFAULT_POLICY,
+    });
 
-    expect(server.sent.matchings[1]).toEqual([
-      expect.objectContaining({
-        links: [{ skuId: editor.form().rows[0].sku?.id, quantity: 1 }],
-        policy: expect.objectContaining({ discontinuing: true }),
-      }),
+    await expect(editor.saver.save()).rejects.toThrow();
+
+    expect(editor.saver.isLinkedElsewhere()).toBe(true);
+    expect(server.matchings.get(red.id)?.links[0].skuId).toBe('theirs');
+    expect(editor.form().rows[0].sku?.name).toBe('젤 [레드]');
+  });
+
+  it('만든 재고가 부탁한 것보다 적으면 만들었다고 하지 않고, 답에 있는 번호만 세고 넣는다', async () => {
+    const server = createServer();
+    const editor = openEditor(server);
+    server.api.saveMatchings.mockImplementationOnce(
+      async (_items, newStocks) => ({
+        data: [],
+        createdStocks: (newStocks ?? []).map(
+          ({ variantId, newSku }, index) => ({
+            variantId,
+            skuId: index === 0 ? newSku.id : 'other',
+            skuName: newSku.name,
+            skuCode: 'P1',
+          })
+        ),
+      })
+    );
+
+    expect(await editor.saver.createSkus(requestsOf(editor))).toEqual({
+      status: 'partial',
+      count: 1,
+      missing: ['젤 [블루]'],
+    });
+    expect(editor.form().rows.map((row) => Boolean(row.sku))).toEqual([
+      true,
+      false,
     ]);
   });
 
   describe('응답이 끊기면', () => {
-    it('결과를 모른다고 하고 표에 넣지 않는다. 다시 확인은 같은 번호의 같은 요청을 보내고, 답에 있는 재고만 넣는다', async () => {
+    async function loseCreation() {
       const server = createServer();
       const editor = openEditor(server);
       loseResponse(server.api.saveMatchings);
@@ -1855,21 +1866,35 @@ describe('새 재고', () => {
       expect(await editor.saver.createSkus(requestsOf(editor))).toEqual({
         status: 'unknown',
       });
-      expect(editor.saver.hasUnreadSkus()).toBe(true);
-      expect(editor.form().rows.map((row) => row.sku)).toEqual([null, null]);
 
-      expect(await editor.saver.createSkus([])).toEqual({
+      return { server, editor };
+    }
+
+    it('모르는 줄을 알려 주고, 다시 확인은 같은 번호의 같은 요청을 보내 답에 있는 재고를 넣는다', async () => {
+      const { server, editor } = await loseCreation();
+      const { rows } = editor.form();
+
+      expect(editor.saver.getUnknownRows()).toEqual(
+        new Set(rows.map((row) => row.key))
+      );
+      expect(rows.map((row) => row.sku)).toEqual([null, null]);
+
+      expect(await editor.saver.recheckSkus()).toEqual({
         status: 'created',
         count: 2,
       });
-      expect(server.sent.matchings[1]).toEqual(server.sent.matchings[0]);
+      expect(server.sent.newStocks[1]).toEqual(server.sent.newStocks[0]);
+      expect(
+        new Set(server.sent.newStocks[0].map(({ newSku }) => newSku.id)).size
+      ).toBe(2);
       expect(server.created).toEqual(['젤 [레드]', '젤 [블루]']);
       expect(server.api.findTakenNames).toHaveBeenCalledTimes(1);
       expect(server.api.readMatchings).not.toHaveBeenCalled();
       expect(editor.form().rows.map((row) => row.sku?.name)).toEqual(
         server.created
       );
-      expect(editor.saver.hasUnreadSkus()).toBe(false);
+      expect(editor.saver.getUnknownRows().size).toBe(0);
+      expect(await editor.saver.recheckSkus()).toBeNull();
     });
 
     it('첫 요청이 저장되지 않았으면 다시 확인이 그때 만든다', async () => {
@@ -1877,36 +1902,17 @@ describe('새 재고', () => {
       const editor = openEditor(server);
       server.api.saveMatchings.mockRejectedValueOnce(new Error('timeout'));
 
-      expect(await editor.saver.createSkus(requestsOf(editor))).toEqual({
-        status: 'unknown',
-      });
+      await editor.saver.createSkus(requestsOf(editor));
       expect(server.created).toEqual([]);
-      expect(await editor.saver.createSkus(requestsOf(editor))).toEqual({
+      expect(await editor.saver.recheckSkus()).toEqual({
         status: 'created',
         count: 2,
       });
       expect(server.created).toEqual(['젤 [레드]', '젤 [블루]']);
     });
 
-    it('재고마다 다른 번호를 붙이고, 다시 보낼 때 번호를 바꾸지 않는다', async () => {
-      const server = createServer();
-      const editor = openEditor(server);
-      server.api.saveMatchings.mockRejectedValueOnce(new Error('timeout'));
-      await editor.saver.createSkus(requestsOf(editor));
-      await editor.saver.createSkus(requestsOf(editor));
-      const ids = server.api.saveMatchings.mock.calls.map(([items]) =>
-        items.map((item) => item.links[0].newSku?.id)
-      );
-
-      expect(new Set(ids[0]).size).toBe(2);
-      expect(ids[1]).toEqual(ids[0]);
-    });
-
-    it('다시 확인했을 때 그 사이 다른 사람이 같은 이름을 썼으면 그 재고를 알려 주고 모르는 상태를 끝낸다', async () => {
-      const server = createServer();
-      const editor = openEditor(server);
-      server.api.saveMatchings.mockRejectedValueOnce(new Error('timeout'));
-      await editor.saver.createSkus(requestsOf(editor));
+    it('이름이 이미 쓰인다는 답이면 그 재고를 알려 주고 모르는 상태를 끝낸다', async () => {
+      const { server, editor } = await loseCreation();
       server.api.saveMatchings.mockRejectedValueOnce(
         Object.assign(new Error('taken'), {
           statusCode: 409,
@@ -1918,53 +1924,72 @@ describe('새 재고', () => {
         })
       );
 
-      expect(await editor.saver.createSkus(requestsOf(editor))).toEqual({
+      expect(await editor.saver.recheckSkus()).toEqual({
         status: 'taken',
         taken: [{ name: '젤 [레드]', skus: [{ id: 's1', name: '젤 [레드]' }] }],
       });
-      expect(editor.saver.hasUnreadSkus()).toBe(false);
+      expect(editor.saver.getUnknownRows().size).toBe(0);
       expect(editor.form().rows.map((row) => row.sku)).toEqual([null, null]);
     });
 
-    it('다시 확인이 또 끊기거나 다른 재고를 만드는 중이라 거절되면 계속 모르는 상태다', async () => {
-      const server = createServer();
-      const editor = openEditor(server);
-      loseResponse(server.api.saveMatchings);
-      await editor.saver.createSkus(requestsOf(editor));
-      server.api.saveMatchings
-        .mockRejectedValueOnce(new Error('timeout'))
-        .mockRejectedValueOnce(refuse('바빠요', 'SKU_CREATION_BUSY'));
+    it.each([
+      [409, 'SKU_ID_TAKEN'],
+      [409, 'SKU_NAME_REPEATED'],
+      [400, 'SKU_DELIVERY_PROFILE_NOT_FOUND'],
+    ])(
+      '만들기에 대한 답 %s %s 이면 이유를 주고 모르는 상태를 끝낸다',
+      async (statusCode, code) => {
+        const { server, editor } = await loseCreation();
+        server.api.saveMatchings.mockRejectedValueOnce({
+          statusCode,
+          response: { code, message: '거절' },
+        });
 
-      expect(await editor.saver.createSkus([])).toEqual({ status: 'unknown' });
-      expect(await editor.saver.createSkus([])).toEqual({ status: 'unknown' });
-      expect(editor.saver.hasUnreadSkus()).toBe(true);
-      expect(await editor.saver.createSkus([])).toEqual({
-        status: 'created',
-        count: 2,
-      });
-      expect(server.created).toEqual(['젤 [레드]', '젤 [블루]']);
-    });
+        expect(await editor.saver.recheckSkus()).toEqual({
+          status: 'refused',
+          reason: '거절',
+        });
+        expect(editor.saver.getUnknownRows().size).toBe(0);
+      }
+    );
 
-    it('모르는 동안에는 저장이 같은 요청부터 다시 보내고, 여전히 모르면 다른 것을 저장하지 않는다', async () => {
-      const server = createServer();
-      const editor = openEditor(server);
-      loseResponse(server.api.saveMatchings);
-      await editor.saver.createSkus(requestsOf(editor));
-      server.api.saveMatchings.mockRejectedValueOnce(new Error('timeout'));
-      editor.editRow(0, { price: 5000 });
+    it.each([
+      [401, 'UNAUTHORIZED'],
+      [403, 'FORBIDDEN'],
+      [404, 'NOT_FOUND'],
+      [409, 'SKU_CREATION_BUSY'],
+      [429, 'TOO_MANY_REQUESTS'],
+      [500, 'INTERNAL'],
+      [503, 'SERVICE_UNAVAILABLE'],
+    ])(
+      '만들기에 대한 답이 아닌 %s %s 이면 요청과 번호를 그대로 둔다',
+      async (statusCode, code) => {
+        const { server, editor } = await loseCreation();
+        server.api.saveMatchings.mockRejectedValueOnce({
+          statusCode,
+          response: { code, message: '거절' },
+        });
+
+        expect(await editor.saver.recheckSkus()).toEqual({ status: 'unknown' });
+        expect(editor.saver.getUnknownRows().size).toBe(2);
+        expect(await editor.saver.recheckSkus()).toEqual({
+          status: 'created',
+          count: 2,
+        });
+        expect(server.created).toHaveLength(2);
+      }
+    );
+
+    it('모르는 동안 저장은 만들기를 다시 보내지 않고 나머지를 저장한다', async () => {
+      const { server, editor } = await loseCreation();
       const count = server.sent.rules.length;
-
-      await expect(editor.saver.save()).rejects.toThrow(
-        'new stock is not confirmed yet'
-      );
-      expect(server.sent.rules).toHaveLength(count);
+      editor.editRow(0, { price: 5000 });
 
       await editor.saver.save();
 
-      expect(editor.form().rows.every((row) => row.sku)).toBe(true);
-      expect(server.created).toHaveLength(2);
+      expect(server.sent.newStocks).toHaveLength(1);
       expect(server.sent.rules).toHaveLength(count + 1);
-      expect(editor.saver.hasUnreadSkus()).toBe(false);
+      expect(editor.saver.getUnknownRows().size).toBe(2);
     });
   });
 
@@ -1980,7 +2005,7 @@ describe('새 재고', () => {
       status: 'refused',
       reason: '권한이 없어요',
     });
-    expect(server.api.readMatchings).not.toHaveBeenCalled();
+    expect(editor.saver.getUnknownRows().size).toBe(0);
     expect(editor.saver.getHeld()).toEqual([]);
   });
 
@@ -2048,7 +2073,7 @@ describe('새 재고', () => {
       ],
     });
     expect(server.api.readMatchings).not.toHaveBeenCalled();
-    expect(editor.saver.hasUnreadSkus()).toBe(false);
+    expect(editor.saver.getUnknownRows().size).toBe(0);
   });
 
   it('한 요청에 같은 이름이 두 번이면 서버의 이유를 그대로 준다', async () => {
@@ -2425,24 +2450,20 @@ describe('판매 중 상품', () => {
       expect(server.calls).toHaveLength(count);
     });
 
-    it('새 재고도 만들지 않는다', async () => {
+    it('그 뒤로는 새 재고도 만들지 않는다', async () => {
       const server = createServer();
       const editor = openEditor(server);
       server.publish();
       const [{ key }] = editor.form().rows;
-      const request = [{ rowKey: key, sku: { name: '젤 [레드]' } }];
-
-      expect(await editor.saver.createSkus(request)).toMatchObject({
-        status: 'refused',
-      });
-      expect(server.created).toEqual([]);
-      expect(editor.saver.isAppliedElsewhere()).toBe(true);
-      expect(editor.saver.hasUnreadSkus()).toBe(false);
+      editor.editRow(0, { saleMode: 'soldOut' });
+      await expect(editor.saver.save()).rejects.toThrow();
 
       const count = server.calls.length;
-      expect(await editor.saver.createSkus(request)).toMatchObject({
-        status: 'refused',
-      });
+      expect(
+        await editor.saver.createSkus([
+          { rowKey: key, sku: { name: '젤 [레드]' } },
+        ])
+      ).toMatchObject({ status: 'refused' });
       expect(server.calls).toHaveLength(count);
     });
   });
@@ -3046,8 +3067,6 @@ describe('판매 중 상품', () => {
       rowKey: row.key,
       sku: { name: `젤 [${row.label || row.key}]` },
     }));
-  const cut = () =>
-    Object.assign(new Error('timeout'), { code: 'ECONNABORTED' });
 
   it('판매 중 옵션의 새 재고는 한 요청으로 만들고 연결은 미뤄 둔다', async () => {
     const server = createServer();
@@ -3099,7 +3118,7 @@ describe('판매 중 상품', () => {
     });
     expect(server.created).toEqual([]);
     expect(editor.form().rows.map((row) => row.sku)).toEqual([null, null]);
-    expect(editor.saver.hasUnreadSkus()).toBe(false);
+    expect(editor.saver.getUnknownRows().size).toBe(0);
   });
 
   it('다른 재고를 만드는 중이라는 거절은 그대로 알려 주고 다시 누를 수 있다', async () => {
@@ -3122,29 +3141,25 @@ describe('판매 중 상품', () => {
     });
   });
 
-  it('새 옵션과 판매 중 옵션을 같이 만들면 한 요청으로 보내고 새 옵션만 바로 연결한다', async () => {
+  it('새 옵션과 판매 중 옵션을 같이 만들어도 한 요청이고, 저장은 새 옵션의 연결만 보낸다', async () => {
     const server = createServer();
     const editor = openLive(server);
     editor.addValue('그린');
     await editor.saver.save();
-    const [red, blue, green] = server.variants();
+    const green = server.variants()[2];
 
-    const result = await editor.saver.createSkus(liveRequests(editor));
-
-    expect(result).toEqual({ status: 'created', count: 3 });
+    expect(await editor.saver.createSkus(liveRequests(editor))).toEqual({
+      status: 'created',
+      count: 3,
+    });
     expect(server.api.saveMatchings).toHaveBeenCalledTimes(1);
-    expect(server.sent.matchings.flat().map((item) => item.variantId)).toEqual([
-      green.id,
-    ]);
-    expect(server.sent.newStocks.flat().map((item) => item.variantId)).toEqual([
-      red.id,
-      blue.id,
-    ]);
-    expect(editor.form().rows.map((row) => Boolean(row.sku))).toEqual([
-      true,
-      true,
-      true,
-    ]);
+    expect(server.sent.newStocks.flat()).toHaveLength(3);
+    expect(server.matchings.size).toBe(0);
+
+    await editor.saver.save();
+
+    expect([...server.matchings.keys()]).toEqual([green.id]);
+    expect(editor.saver.hasHeldStock()).toBe(true);
   });
 
   it('응답이 끊기면 판매 중 옵션의 재고도 이름으로 찾지 않고, 다시 확인한 답에 있는 재고만 줄에 넣는다', async () => {
@@ -3158,7 +3173,7 @@ describe('판매 중 상품', () => {
     expect(editor.form().rows.map((row) => row.sku)).toEqual([null, null]);
     expect(server.api.findTakenNames).toHaveBeenCalledTimes(1);
 
-    expect(await editor.saver.createSkus(liveRequests(editor))).toEqual({
+    expect(await editor.saver.recheckSkus()).toEqual({
       status: 'created',
       count: 2,
     });
@@ -3171,56 +3186,93 @@ describe('판매 중 상품', () => {
     expect(editor.saver.hasHeldStock()).toBe(true);
   });
 
-  it('새 옵션과 판매 중 옵션을 함께 보낸 요청도 끊기면 통째로 다시 보낸다', async () => {
+  it('재고만 만들기를 모르는 서버면 만들었다고 하지 않는다', async () => {
     const server = createServer();
     const editor = openLive(server);
-    editor.addValue('그린');
-    await editor.saver.save();
-    server.sent.matchings.length = 0;
-    loseResponse(server.api.saveMatchings);
-
-    expect(await editor.saver.createSkus(liveRequests(editor))).toEqual({
-      status: 'unknown',
-    });
-    expect(editor.form().rows.map((row) => Boolean(row.sku))).toEqual([
-      false,
-      false,
-      false,
-    ]);
-
-    expect(await editor.saver.createSkus([])).toEqual({
-      status: 'created',
-      count: 3,
-    });
-    expect(server.sent.matchings[1]).toEqual(server.sent.matchings[0]);
-    expect(server.sent.newStocks[1]).toEqual(server.sent.newStocks[0]);
-    expect(server.created).toHaveLength(3);
-    expect(editor.form().rows.map((row) => Boolean(row.sku))).toEqual([
-      true,
-      true,
-      true,
-    ]);
-  });
-
-  it('재고만 만들기를 모르는 서버면 새 옵션만 만들고 나머지는 이름으로 알려 준다', async () => {
-    const server = createServer();
-    const editor = openLive(server);
-    editor.addValue('그린');
-    await editor.saver.save();
     server.dropNewStocks();
 
     expect(await editor.saver.createSkus(liveRequests(editor))).toEqual({
       status: 'partial',
-      count: 1,
-      failures: [
-        { name: '젤 [레드]', reason: '아직 만들지 않았어요.' },
-        { name: '젤 [블루]', reason: '아직 만들지 않았어요.' },
-      ],
+      count: 0,
+      missing: ['젤 [레드]', '젤 [블루]'],
     });
-    expect(editor.form().rows.map((row) => Boolean(row.sku))).toEqual([
-      false,
-      false,
-      true,
-    ]);
+    expect(editor.form().rows.map((row) => row.sku)).toEqual([null, null]);
+  });
+});
+
+describe('연결 없던 줄의 저장', () => {
+  const link = (skuId: string) => ({ sku: { id: skuId, name: skuId } });
+
+  function openRed() {
+    const server = createServer();
+    const editor = openEditor(server);
+    const [red] = server.variants();
+    const linkAs = (skuId: string) =>
+      server.matchings.set(red.id, {
+        links: [{ skuId, quantity: 1 }],
+        policy: DEFAULT_POLICY,
+      });
+    const stored = () =>
+      server.matchings.get(red.id)?.links.map(({ skuId }) => skuId);
+
+    return { server, editor, linkAs, stored };
+  }
+
+  it.each<[string, Partial<EditorRow>]>([
+    ['재고 연결', link('mine')],
+    ['판매 방식', { saleMode: 'soldOut' }],
+  ])(
+    '%s: 그 사이 다른 직원이 연결했으면 덮어쓰지 않는다',
+    async (_name, edit) => {
+      const { editor, linkAs, stored } = openRed();
+      linkAs('theirs');
+      editor.editRow(0, edit);
+
+      await expect(editor.saver.save()).rejects.toThrow();
+      await expect(editor.saver.save()).rejects.toThrow();
+
+      expect(editor.saver.isLinkedElsewhere()).toBe(true);
+      expect(stored()).toEqual(['theirs']);
+    }
+  );
+
+  it('우리 저장의 답만 끊겼으면 읽어서 확인하고, 이어서 고친 연결도 저장한다', async () => {
+    const { server, editor, stored } = openRed();
+    loseResponse(server.api.saveMatchings);
+    editor.editRow(0, link('mine'));
+    await expect(editor.saver.save()).rejects.toThrow('timeout');
+    editor.editRow(0, link('next'));
+
+    await editor.saver.save();
+
+    expect(stored()).toEqual(['next']);
+    expect(editor.saver.isLinkedElsewhere()).toBe(false);
+    expect(editor.saver.getHeld()).toEqual([]);
+  });
+
+  it('답이 끊긴 사이 다른 직원의 연결이 들어갔으면 덮어쓰지 않는다', async () => {
+    const { server, editor, linkAs, stored } = openRed();
+    server.api.saveMatchings.mockRejectedValueOnce(new Error('timeout'));
+    editor.editRow(0, link('mine'));
+    await expect(editor.saver.save()).rejects.toThrow('timeout');
+    linkAs('theirs');
+
+    await expect(editor.saver.save()).rejects.toThrow();
+
+    expect(editor.saver.isLinkedElsewhere()).toBe(true);
+    expect(stored()).toEqual(['theirs']);
+  });
+
+  it('한 번 연결한 뒤에는 바꾸거나 끊어도 저장된다', async () => {
+    const { editor, stored } = openRed();
+    editor.editRow(0, link('mine'));
+    await editor.saver.save();
+    editor.editRow(0, link('next'));
+    await editor.saver.save();
+    expect(stored()).toEqual(['next']);
+
+    editor.editRow(0, { sku: null });
+    await editor.saver.save();
+    expect(stored()).toEqual([]);
   });
 });

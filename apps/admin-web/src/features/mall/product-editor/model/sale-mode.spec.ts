@@ -2,7 +2,6 @@ import type { StockPolicyDto } from '@/lib/types/dto/matching';
 import type { EditorRow, SaleMode } from './editor-row';
 import {
   changeSaleMode,
-  mergePolicy,
   readSaleDate,
   readSaleMode,
   toMatchingPolicy,
@@ -203,51 +202,5 @@ describe('changeSaleMode', () => {
       saleMode: 'soldOut',
     });
     expect(changeSaleMode(before, 'stock', original)).toBe(before);
-  });
-});
-
-describe('mergePolicy', () => {
-  const before = policy({ restockDate: '2027-01-01' });
-  const after = policy({
-    availabilityOverride: 'coming_soon',
-    comingSoonDate: '2027-06-01',
-    restockDate: '2027-02-02',
-    discontinuing: true,
-  });
-
-  it('고친 것이 없으면 서버 값을 모두 받는다', () => {
-    expect(mergePolicy(load(before), before, after)).toEqual({
-      saleMode: 'comingSoon',
-      date: '2027-06-01',
-      discontinuing: true,
-    });
-  });
-
-  it('판매 방식을 고쳤으면 그대로 두고, 날짜는 그 방식의 서버 날짜를 받는다', () => {
-    const edited = { ...load(before), saleMode: 'soldOut' as const };
-
-    expect(mergePolicy(edited, before, after)).toEqual({
-      saleMode: 'soldOut',
-      date: '2027-02-02',
-      discontinuing: true,
-    });
-  });
-
-  it('재입고 예정일만 고쳤는데 서버가 출시 예정이 됐으면 서버 값을 받고 아무것도 지우지 않는다', () => {
-    const edited = { ...load(before), date: '2027-03-03' };
-    const merged = { ...edited, ...mergePolicy(edited, before, after) };
-
-    expect(merged).toEqual(load(after));
-    expect(toMatchingPolicy(merged, after)).toEqual(after);
-  });
-
-  it('출시일만 고쳤는데 서버가 출시 예정을 풀었으면 서버의 방식을 받는다', () => {
-    const edited = { ...load(after), date: '2027-07-07' };
-
-    expect(mergePolicy(edited, after, before)).toEqual({
-      saleMode: 'stock',
-      date: '2027-01-01',
-      discontinuing: false,
-    });
   });
 });

@@ -305,27 +305,90 @@ it('같은 이름이 있는지 확인하지 못했으면 이유를 알리고 창
   expect(onClose).not.toHaveBeenCalled();
 });
 
-it('결과를 모르면 창을 닫지 않고 이름을 잠그며, 다시 확인이 같은 줄로 다시 보낸다', async () => {
-  onCreate
-    .mockResolvedValueOnce({ status: 'unknown' })
-    .mockResolvedValueOnce({ status: 'created', count: 1 });
-  mount(optionsOf(['레드']));
-  pickProfile();
-  await submit();
+describe('결과를 모르면', () => {
+  function lockedFields() {
+    return [
+      screen.getByLabelText(/재고 이름/),
+      screen.getByRole('radio', { name: /^무제한/ }),
+      screen.getByLabelText(/^배송 프로필/),
+    ].map((field) => field.matches(':disabled'));
+  }
 
-  expect(screen.getByRole('alert').textContent).toContain(
-    '재고가 만들어졌는지 아직 알 수 없어요. 다시 확인을 눌러 주세요.'
+  it('창을 닫지 않고 모든 칸을 잠그며, 다시 확인이 같은 줄로 다시 보낸다', async () => {
+    onCreate
+      .mockResolvedValueOnce({ status: 'unknown' })
+      .mockResolvedValueOnce({ status: 'created', count: 1 });
+    mount(optionsOf(['레드']));
+    pickProfile();
+    await submit();
+
+    expect(screen.getByRole('alert').textContent).toContain(
+      '재고가 만들어졌는지 아직 알 수 없어요. 다시 확인을 눌러 주세요.'
+    );
+    expect(lockedFields()).toEqual([true, true, true]);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
+
+    await submit('다시 확인');
+
+    expect(onCreate).toHaveBeenCalledTimes(2);
+    expect(onCreate.mock.calls[1]).toEqual(onCreate.mock.calls[0]);
+    expect(toast.success).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { status: 'refused', reason: '공급사가 없어요.' },
+    { status: 'taken', taken: [{ name: '젤 [레드]', skus: [] }] },
+  ])('$status 로 끝나면 모든 칸을 함께 푼다', async (result) => {
+    onCreate
+      .mockResolvedValueOnce({ status: 'unknown' })
+      .mockResolvedValueOnce(result);
+    mount(optionsOf(['레드']));
+    pickProfile();
+    await submit();
+    await submit('다시 확인');
+
+    expect(lockedFields()).toEqual([false, false, false]);
+    expect(
+      screen.getByRole('button', { name: '만들고 연결하기' })
+    ).toBeTruthy();
+  });
+
+  it.each([
+    [
+      '만든 재고가 찾아져도',
+      () => found('젤 [레드]', '젤 [블루]'),
+      '이름이 같은 재고가 있는 옵션 2개는 뺐어요.',
+    ],
+    [
+      '다시 찾기가 실패해도',
+      () => mockSearch.mockRejectedValue(new Error('offline')),
+      '다시 찾기',
+    ],
+  ])(
+    '한 번에 만들기는 %s 목록과 다시 확인 단추를 둔다',
+    async (_name, search, sign) => {
+      onCreate.mockResolvedValue({ status: 'unknown' });
+      mount(optionsOf(['레드', '블루']), false);
+      await screen.findByText('만들 재고 2개');
+      pickProfile();
+      await submit('2개 만들고 연결하기');
+
+      search();
+      await act(async () => {
+        await client.invalidateQueries({
+          queryKey: inventoryQueryKeys.skusRoot,
+        });
+      });
+      await screen.findByText(sign);
+
+      expect(screen.getByText('만들 재고 2개')).toBeTruthy();
+      await submit('다시 확인');
+      expect(onCreate).toHaveBeenCalledTimes(2);
+      expect(onCreate.mock.calls[1]).toEqual(onCreate.mock.calls[0]);
+    }
   );
-  expect(screen.getByLabelText(/재고 이름/)).toHaveProperty('disabled', true);
-  expect(onClose).not.toHaveBeenCalled();
-  expect(toast.success).not.toHaveBeenCalled();
-
-  await submit('다시 확인');
-
-  expect(onCreate).toHaveBeenCalledTimes(2);
-  expect(onCreate.mock.calls[1]).toEqual(onCreate.mock.calls[0]);
-  expect(toast.success).toHaveBeenCalledTimes(1);
-  expect(onClose).toHaveBeenCalledTimes(1);
 });
 
 it('보내는 동안 다시 누르거나 닫을 수 없다', async () => {
@@ -488,14 +551,11 @@ describe('한 번에 만들기', () => {
   });
 });
 
-it('일부만 만들었으면 창을 닫지 않고 만들지 못한 재고를 모두 알려 준다', async () => {
+it('일부만 만들었으면 창을 닫지 않고 확인되지 않은 재고를 모두 알려 준다', async () => {
   onCreate.mockResolvedValue({
     status: 'partial',
     count: 1,
-    failures: [
-      { name: '젤 [레드]', reason: '이유 가' },
-      { name: '젤 [블루]', reason: '이유 나' },
-    ],
+    missing: ['젤 [레드]', '젤 [블루]'],
   });
   mount(optionsOf(['레드']));
   pickProfile();
@@ -503,9 +563,10 @@ it('일부만 만들었으면 창을 닫지 않고 만들지 못한 재고를 �
 
   expect(
     screen.getByText(
-      /새 재고 1개를 만들고 연결했어요[^]*젤 \[레드\]: 이유 가[^]*젤 \[블루\]: 이유 나/
+      /새 재고 1개를 만들고 연결했어요[^]*2개[^]*젤 \[레드\][^]*젤 \[블루\]/
     )
   ).toBeTruthy();
+  expect(toast.success).not.toHaveBeenCalled();
   expect(onClose).not.toHaveBeenCalled();
 });
 

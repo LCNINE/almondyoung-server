@@ -120,7 +120,7 @@ function saved(patch: Partial<SavedState> = {}): SavedState {
     submittedGroups: null,
     rulesInDoubt: false,
     matchingsToSend: new Set(),
-    matchingsInDoubt: new Set(),
+    matchingsInDoubt: new Map(),
     ...patch,
   };
 }
@@ -291,6 +291,26 @@ describe('planMatchings', () => {
     );
 
     expect(item.policy).toEqual(policy);
+  });
+
+  it('연결이 없던 줄만, 여전히 연결이 없을 때 저장하라고 보낸다', () => {
+    const links = [{ skuId: 's1', quantity: 1 }];
+    const [linked, unlinked, unread] = planMatchings(
+      form({
+        rows: ['a', 'b', 'c'].map((key) => row(key, { saleMode: 'soldOut' })),
+      }),
+      saved({
+        matchings: new Map([
+          ['var-a', { links, policy: POLICY }],
+          ['var-b', { links: [], policy: POLICY }],
+        ]),
+      }),
+      'm'
+    );
+
+    expect(linked).not.toHaveProperty('expectUnlinked');
+    expect(unlinked).toMatchObject({ links: [], expectUnlinked: true });
+    expect(unread).toMatchObject({ links: [], expectUnlinked: true });
   });
 
   it('매칭을 읽지 못했으면 보내지 않는다', () => {

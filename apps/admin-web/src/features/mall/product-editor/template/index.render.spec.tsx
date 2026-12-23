@@ -36,6 +36,7 @@ let mockState: SaveState = 'idle';
 let mockHeld: HeldInput[] = [];
 let mockDenied: string[] = [];
 let mockReportNewSkus: (work: WorkState) => void;
+let mockUnknownRows: ReadonlySet<string> = new Set();
 let mockGetForm: () => EditorForm;
 let mockUpdateForm: (update: (form: EditorForm) => EditorForm) => void;
 
@@ -150,6 +151,8 @@ jest.mock('../lib/use-editor-save', () => ({
       retry: mockFlush,
       getDraftError: () => null,
       isTakenOver: () => false,
+      isLinkedElsewhere: () => false,
+      getUnknownRows: () => mockUnknownRows,
       hasHeldStock: () => false,
       isAppliedElsewhere: () => false,
     };
@@ -294,6 +297,7 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
+  mockUnknownRows = new Set();
   jest.clearAllMocks();
   window.history.replaceState(null, '');
   mockState = 'idle';
@@ -933,6 +937,7 @@ describe('옵션 표', () => {
   it('새 재고가 만들어졌는지 모르면 판매 시작과 나가기를 막는다', () => {
     mount(withoutSku());
     expect(guarded()).toBe(false);
+    mockUnknownRows = new Set(['existing-v-1']);
     act(() => mockReportNewSkus('failed'));
 
     expect(guarded()).toBe(true);

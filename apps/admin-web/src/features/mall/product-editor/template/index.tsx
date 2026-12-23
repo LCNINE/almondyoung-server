@@ -173,7 +173,7 @@ export function ProductEditor({
   const { canRun, blockedReason } = usePermissionCheck();
   const publish = usePublishProductVersion();
   const deleteDraft = useDeleteDraftProductVersion();
-  const { draft, update, getDraft, getForm, updateForm, markGone, recover } =
+  const { draft, update, getDraft, getForm, updateForm, markGone } =
     useEditorDraft(loaded);
   const { unsettled, getUnsettled, reporters } = useUnsavedWork();
   const {
@@ -183,11 +183,13 @@ export function ProductEditor({
     getHeld,
     createSkus,
     recheckSkus,
+    getUnknownRows,
     retry,
     createDraft,
     getDraftError,
     isAppliedElsewhere,
     isTakenOver,
+    isLinkedElsewhere,
     hasHeldStock,
     planHeldStock,
     chooseHeldStock,
@@ -200,7 +202,6 @@ export function ProductEditor({
     getForm,
     updateForm,
     markGone,
-    recover,
     reportNewSkus: reporters.stock,
     onDraft: (id) => {
       latestId.current = id;
@@ -494,6 +495,7 @@ export function ProductEditor({
         locked={Boolean(version.bulkSessionId)}
         uploading={uploading}
         isStopped={isStopped}
+        isLinkedElsewhere={isLinkedElsewhere()}
         isViewOnly={isViewOnly}
         live={
           live && {
@@ -626,9 +628,7 @@ export function ProductEditor({
                           useBulkUpsertVariantMatching,
                           useCreateSku
                         ) === null,
-                      unread: unsettled.some(
-                        ({ key, work }) => key === 'stock' && work === 'failed'
-                      ),
+                      unknownKeys: getUnknownRows(),
                       create: createSkus,
                       recheck: recheckSkus,
                     }}

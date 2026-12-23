@@ -53,7 +53,7 @@ jest.mock('@/lib/utils/image-crop', () => ({
   cropImageToArea: async (file: File) => file,
 }));
 jest.mock('sonner', () => ({
-  toast: Object.assign(jest.fn(), { error: jest.fn() }),
+  toast: Object.assign(jest.fn(), { success: jest.fn(), error: jest.fn() }),
 }));
 jest.mock('@/lib/utils/file-url', () => ({
   resolvePublicFileUrl: (id: string | null) => (id ? `/files/${id}` : null),
@@ -83,7 +83,7 @@ const openPricing = jest.fn();
 const recheck = jest.fn();
 const newSkus = {
   allowed: true,
-  unread: false,
+  unknownKeys: new Set<string>(),
   create: jest.fn(),
   recheck,
 };
@@ -845,18 +845,53 @@ describe('재고 연결', () => {
     ).toBeNull();
   });
 
-  it('만들어졌는지 모르면 만들기를 막고 다시 확인하게 한다', async () => {
-    recheck.mockResolvedValue(true);
-    mount(optionsOf(['가']), { newSkus: { ...newSkus, unread: true } });
+  describe('만들어졌는지 모르면', () => {
+    function mountUnknown() {
+      const options = optionsOf(['가', '나']);
 
-    expect(
-      screen.queryByRole('button', { name: '없는 재고 만들기' })
-    ).toBeNull();
+      mount(options, {
+        newSkus: { ...newSkus, unknownKeys: new Set([options.rows[0].key]) },
+      });
+    }
 
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: '다시 확인하기' }));
+    async function press(name: string) {
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name }));
+      });
+    }
+
+    it('만들기를 막고, 그 줄에 모른다고 알리며 줄에서도 다시 확인하게 한다', async () => {
+      recheck.mockResolvedValue({ status: 'created', count: 1 });
+      mountUnknown();
+
+      expect(
+        screen.queryByRole('button', { name: '없는 재고 만들기' })
+      ).toBeNull();
+      expect(
+        screen.getAllByText('재고가 만들어졌는지 아직 몰라요.')
+      ).toHaveLength(1);
+
+      await press('가 다시 확인');
+      expect(recheck).toHaveBeenCalledTimes(1);
+      expect(toast.success).toHaveBeenCalledWith(
+        '새 재고 1개를 만들고 연결했어요.'
+      );
     });
-    expect(recheck).toHaveBeenCalledTimes(1);
+
+    it.each([
+      [{ status: 'unknown' }, /아직 확인하지 못했어요/],
+      [{ status: 'refused', reason: '지운 재고예요.' }, /지운 재고예요/],
+      [{ status: 'taken', taken: [] }, /이미 같은 이름의 재고가 있어서/],
+      [{ status: 'partial', count: 0, missing: ['젤'] }, /젤/],
+    ])('다시 확인의 답이 %j 이면 그대로 알린다', async (result, message) => {
+      recheck.mockResolvedValue(result);
+      mountUnknown();
+
+      await press('다시 확인하기');
+
+      expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(message));
+      expect(toast.success).not.toHaveBeenCalled();
+    });
   });
 
   it('모두 연결했으면 한 번에 하는 단추가 없다', () => {

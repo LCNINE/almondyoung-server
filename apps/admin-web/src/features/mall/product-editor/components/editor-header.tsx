@@ -39,6 +39,7 @@ type Props = {
   locked: boolean;
   uploading: boolean;
   isStopped: boolean;
+  isLinkedElsewhere: boolean;
   isViewOnly: boolean;
   live?: LiveState;
   onRetry: () => void;
@@ -73,7 +74,14 @@ const PROBLEMS: Record<'doubt' | ApplyEnd, { text: string; button: string }> = {
   },
 };
 
-function explainFailure(live: LiveState | undefined): string {
+function explainFailure(
+  live: LiveState | undefined,
+  isLinkedElsewhere: boolean
+): string {
+  if (isLinkedElsewhere) {
+    return '그 사이 다른 곳에서 재고를 연결한 옵션이 있어서 저장하지 못했어요. 새로고침하면 지금 연결을 볼 수 있어요.';
+  }
+
   switch (live?.draftError) {
     case 'refused':
       return '드래프트를 만들지 못해서 저장하지 않았어요.';
@@ -104,9 +112,13 @@ function SaveStatus({
   state,
   held,
   isStopped,
+  isLinkedElsewhere,
   live,
   onRetry,
-}: Pick<Props, 'state' | 'held' | 'isStopped' | 'live' | 'onRetry'>) {
+}: Pick<
+  Props,
+  'state' | 'held' | 'isStopped' | 'isLinkedElsewhere' | 'live' | 'onRetry'
+>) {
   if (isStopped) {
     return <span className="text-destructive">저장을 멈췄어요.</span>;
   }
@@ -122,7 +134,7 @@ function SaveStatus({
   if (state === 'error') {
     return (
       <span role="alert" className="flex items-center gap-2 text-destructive">
-        {explainFailure(live)}
+        {explainFailure(live, isLinkedElsewhere)}
         <Button type="button" size="sm" variant="outline" onClick={onRetry}>
           다시 시도
         </Button>
@@ -195,6 +207,7 @@ export function EditorHeader({
   locked,
   uploading,
   isStopped,
+  isLinkedElsewhere,
   isViewOnly,
   live,
   onRetry,
@@ -252,6 +265,7 @@ export function EditorHeader({
               state={state}
               held={held}
               isStopped={isStopped}
+              isLinkedElsewhere={isLinkedElsewhere}
               live={live}
               onRetry={onRetry}
             />

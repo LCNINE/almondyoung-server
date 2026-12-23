@@ -17,11 +17,12 @@ import type {
 import { parseServerError } from '@/lib/api/server-error';
 import type { NamedSku } from '../model/match-sku';
 import { readTakenNames, type TakenName } from '../model/new-sku';
-import { isUnlinked, type Recoveries } from '../model/stock-links';
+import { isUnlinked } from '../model/stock-links';
 import { explainSkuError } from './find-skus';
 import {
   acceptMatchings,
   acceptReadMatchings,
+  acceptSentLinks,
   acceptStatuses,
   acceptVersion,
   assignIds,
@@ -31,11 +32,9 @@ import {
   forgetReplaced,
   planHeldMatchings,
   planMatchings,
-  planNewSkus,
   planPrices,
   planStatuses,
   planVersion,
-  readRecoveries,
   restoreSaved,
   submitMatchings,
   submitVersion,
@@ -75,15 +74,11 @@ export type EditorSaveApi = {
   findTakenNames(names: string[]): Promise<TakenName[]>;
 };
 
-export type SkuFailure = { name: string; reason: string };
-
-type HeldRequest = NewStockItemDto & { rowKey: string };
-
-type Creation = { items: BulkUpsertMatchingItemDto[]; held: HeldRequest[] };
+type Creation = (NewStockItemDto & { rowKey: string })[];
 
 export type NewSkuResult =
   | { status: 'created'; count: number }
-  | { status: 'partial'; count: number; failures: SkuFailure[] }
+  | { status: 'partial'; count: number; missing: string[] }
   | { status: 'changed' | 'unknown' }
   | { status: 'taken'; taken: TakenName[] }
   | { status: 'refused' | 'unchecked'; reason: string };
@@ -95,7 +90,6 @@ export type EditorSaverInput = {
   getForm: () => EditorForm;
   updateForm: (update: (form: EditorForm) => EditorForm) => void;
   markGone: () => () => void;
-  recover: (recoveries: Recoveries) => void;
   accessOf: (step: SaveStep) => StepAccess;
 };
 
@@ -109,12 +103,14 @@ type EditorSaver = {
   save: () => Promise<void>;
   getHeld: () => HeldInput[];
   createSkus: (requests: NewSkuRequest[]) => Promise<NewSkuResult>;
-  hasUnreadSkus: () => boolean;
+  recheckSkus: () => Promise<NewSkuResult | null>;
+  getUnknownRows: () => ReadonlySet<string>;
   requireDraft: () => void;
   allowDraft: () => void;
   getDraftError: () => unknown;
   isAppliedElsewhere: () => boolean;
   isTakenOver: () => boolean;
+  isLinkedElsewhere: () => boolean;
   hasHeldStock: () => boolean;
   planHeldStock: () => Promise<HeldStockPlan>;
   chooseHeldStock: (choices: ReadonlyMap<string, HeldChoice>) => void;
@@ -134,9 +130,15 @@ export function readRefusal(error: unknown): string | null {
   return rejected ? message : null;
 }
 
-function isLiveRefusal(error: unknown): boolean {
-  return parseServerError(error).code === 'VARIANT_ALREADY_LIVE';
-}
+const CREATION_REFUSALS = [
+  'SKU_NAME_TAKEN',
+  'SKU_NAME_REPEATED',
+  'SKU_ID_TAKEN',
+  'SKU_DELIVERY_PROFILE_REQUIRED',
+  'SKU_DELIVERY_PROFILE_NOT_FOUND',
+  'SKU_DIRECT_SUPPLIER_REQUIRED',
+  'SKU_SUPPLIER_NOT_FOUND',
+];
 
 const APPLIED_ELSEWHERE: NewSkuResult = {
   status: 'refused',
@@ -160,16 +162,8 @@ async function skipWhenDenied(run: Promise<void>): Promise<void> {
 }
 
 export function createEditorSaver(input: EditorSaverInput): EditorSaver {
-  const {
-    masterId,
-    api,
-    loaded,
-    getForm,
-    updateForm,
-    markGone,
-    recover,
-    accessOf,
-  } = input;
+  const { masterId, api, loaded, getForm, updateForm, markGone, accessOf } =
+    input;
   let saved = createSavedState(loaded);
   let sentOptions: { form: EditorForm; dropGone: () => void } | null = null;
   let waiting = false;
@@ -185,6 +179,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     items: VariantMatchingBatchItemDto[];
   } = { refused: [], items: [] };
   let isTakenOver = false;
+  let isLinkedElsewhere = false;
 
   function stopWhenTakenOver(error: unknown): never {
     if (parseServerError(error).code === 'DRAFT_OWNED_BY_OTHER') {
@@ -334,12 +329,6 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     saved = { ...saved, rules: response, rulesInDoubt: false };
   }
 
-  function acceptCreated(items: VariantMatchingBatchItemDto[]) {
-    const recoveries = readRecoveries(saved, items);
-    saved = acceptMatchings(saved, items);
-    recover(recoveries);
-  }
-
   async function createSkus(requests: NewSkuRequest[]): Promise<NewSkuResult> {
     if (isAppliedElsewhere) {
       return APPLIED_ELSEWHERE;
@@ -347,10 +336,6 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
 
     if (accessOf('matching') !== 'allowed') {
       return { status: 'refused', reason: '재고를 연결할 권한이 없어요.' };
-    }
-
-    if (unknownCreation) {
-      return sendCreation(unknownCreation);
     }
 
     try {
@@ -366,51 +351,33 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     }
 
     const form = withServerIds(getForm());
-    const liveRows = new Map(
-      form.rows
-        .filter((row) => row.variantId && saved.liveIds.has(row.variantId))
-        .map((row) => [row.key, row])
-    );
-    const identified = requests.map(({ rowKey, sku }) => ({
-      rowKey,
-      sku: { ...sku, id: crypto.randomUUID() },
-    }));
-    const liveRequests = identified.filter(({ rowKey }) =>
-      liveRows.has(rowKey)
-    );
-    const items = planNewSkus(
-      form,
-      saved,
-      masterId,
-      identified.filter(({ rowKey }) => !liveRows.has(rowKey))
-    );
-    const held = liveRequests.flatMap(({ rowKey, sku }): HeldRequest[] => {
-      const row = liveRows.get(rowKey);
+    const rowByKey = new Map(form.rows.map((row) => [row.key, row]));
+    const creation = requests.flatMap(({ rowKey, sku }): Creation => {
+      const row = rowByKey.get(rowKey);
 
       return row?.variantId && isUnlinked(row)
-        ? [{ rowKey, variantId: row.variantId, newSku: sku }]
+        ? [
+            {
+              rowKey,
+              variantId: row.variantId,
+              newSku: { ...sku, id: crypto.randomUUID() },
+            },
+          ]
         : [];
     });
 
-    if (!items || held.length !== liveRequests.length) {
+    if (creation.length !== requests.length) {
       return { status: 'changed' };
     }
 
-    return sendCreation({ items, held });
+    return sendCreation(creation);
   }
 
-  function holdCreated(
-    held: HeldRequest[],
-    skuByVariantId: ReadonlyMap<string, NamedSku>
-  ) {
-    const skuByRowKey = new Map(
-      held.flatMap(({ rowKey, variantId }) => {
-        const sku = skuByVariantId.get(variantId);
+  async function recheckSkus(): Promise<NewSkuResult | null> {
+    return unknownCreation && sendCreation(unknownCreation);
+  }
 
-        return sku ? [[rowKey, sku] as const] : [];
-      })
-    );
-
+  function linkCreated(skuByRowKey: ReadonlyMap<string, NamedSku>) {
     updateForm((form) => ({
       ...form,
       rows: form.rows.map((row) => {
@@ -422,59 +389,59 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
   }
 
   async function sendCreation(creation: Creation): Promise<NewSkuResult> {
-    const { items, held } = creation;
     const wasUnknown = unknownCreation !== null;
 
     try {
-      const { data, createdStocks } = await api.saveMatchings(
-        items,
-        held.length > 0
-          ? held.map(({ variantId, newSku }) => ({ variantId, newSku }))
-          : undefined
+      const { createdStocks = [] } = await api.saveMatchings(
+        [],
+        creation.map(({ variantId, newSku }) => ({ variantId, newSku }))
       );
+      const stockById = new Map(
+        createdStocks.map((stock) => [stock.skuId, stock])
+      );
+      const skuByRowKey = new Map(
+        creation.flatMap(({ rowKey, newSku }) => {
+          const stock = stockById.get(newSku.id);
+
+          return stock
+            ? [
+                [
+                  rowKey,
+                  {
+                    id: stock.skuId,
+                    name: stock.skuName,
+                    code: stock.skuCode,
+                  },
+                ] as const,
+              ]
+            : [];
+        })
+      );
+      const missing = creation.filter(({ rowKey }) => !skuByRowKey.has(rowKey));
+
       unknownCreation = null;
-      acceptCreated(data);
+      linkCreated(skuByRowKey);
 
-      if (held.length > 0 && !createdStocks) {
-        return {
-          status: 'partial',
-          count: items.length,
-          failures: held.map(({ newSku }) => ({
-            name: newSku.name,
-            reason: '아직 만들지 않았어요.',
-          })),
-        };
-      }
-
-      holdCreated(
-        held,
-        new Map(
-          (createdStocks ?? []).map((stock) => [
-            stock.variantId,
-            { id: stock.skuId, name: stock.skuName, code: stock.skuCode },
-          ])
-        )
-      );
-
-      return { status: 'created', count: items.length + held.length };
+      return missing.length > 0
+        ? {
+            status: 'partial',
+            count: skuByRowKey.size,
+            missing: missing.map(({ newSku }) => newSku.name),
+          }
+        : { status: 'created', count: skuByRowKey.size };
     } catch (error) {
       const { status, code, message } = parseServerError(error);
-      const isRefused =
-        status !== null && status >= 400 && status < 500 && status !== 408;
+      const isRefused = wasUnknown
+        ? code !== null && CREATION_REFUSALS.includes(code)
+        : status !== null && status >= 400 && status < 500 && status !== 408;
 
-      if (!isRefused || (wasUnknown && code === 'SKU_CREATION_BUSY')) {
+      if (!isRefused) {
         unknownCreation = creation;
 
         return { status: 'unknown' };
       }
 
       unknownCreation = null;
-
-      if (isLiveRefusal(error)) {
-        isAppliedElsewhere = true;
-
-        return APPLIED_ELSEWHERE;
-      }
 
       const taken = readTakenNames(error);
 
@@ -484,7 +451,20 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     }
   }
 
+  async function confirmSent(form: EditorForm) {
+    const ids = planMatchings(form, saved, masterId)
+      .map((item) => item.variantId)
+      .filter((variantId) => saved.matchingsInDoubt.has(variantId));
+
+    for (const part of chunk(ids, STATUS_CHUNK)) {
+      assertAccess('matching');
+      saved = acceptSentLinks(saved, await api.readMatchings(part));
+    }
+  }
+
   async function saveMatchings(form: EditorForm): Promise<void> {
+    await confirmSent(form);
+
     for (let pass = 0; pass < MATCHING_PASSES; pass += 1) {
       const items = planMatchings(form, saved, masterId);
 
@@ -492,6 +472,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
         assertAccess('matching');
         saved = submitMatchings(
           saved,
+          form.rows,
           part.map((item) => item.variantId)
         );
 
@@ -499,10 +480,9 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
           const response = await api.saveMatchings(part);
           saved = acceptMatchings(saved, response.data);
         } catch (error) {
-          if (isLiveRefusal(error)) {
-            isAppliedElsewhere = true;
-            throw error;
-          }
+          const { code } = parseServerError(error);
+          isAppliedElsewhere = code === 'VARIANT_ALREADY_LIVE';
+          isLinkedElsewhere = code === 'VARIANT_ALREADY_LINKED';
 
           throw error;
         }
@@ -593,16 +573,10 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
         throw new Error('another person writes this draft now');
       }
 
-      if (
-        unknownCreation &&
-        (await sendCreation(unknownCreation)).status === 'unknown'
-      ) {
-        throw new Error('new stock is not confirmed yet');
-      }
-
       const form = withServerIds(getForm());
       const dropGone = markGone();
       waiting = false;
+      isLinkedElsewhere = false;
 
       try {
         if (!(await prepareDraft(form))) {
@@ -633,7 +607,8 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     },
 
     createSkus,
-    hasUnreadSkus: () => unknownCreation !== null,
+    recheckSkus,
+    getUnknownRows: () => new Set(unknownCreation?.map(({ rowKey }) => rowKey)),
 
     requireDraft: () => {
       needsDraft = true;
@@ -647,6 +622,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     getDraftError: () => draftError,
     isAppliedElsewhere: () => isAppliedElsewhere,
     isTakenOver: () => isTakenOver,
+    isLinkedElsewhere: () => isLinkedElsewhere,
 
     hasHeldStock: () =>
       !isHeldSettled &&

@@ -49,7 +49,6 @@ export interface SkuMappingDto {
 
 /** core 의 CreateSkuDto 중 매칭 화면이 채우는 부분집합 */
 export interface CreateSkuInputDto {
-  id?: string;
   name: string;
   stockType?: 'physical' | 'infinite' | 'drop_shipped' | 'consignment';
   holderId?: string;
@@ -392,7 +391,7 @@ export interface HeldStockChangeDto {
 
 export interface NewStockItemDto {
   variantId: string;
-  newSku: CreateSkuInputDto;
+  newSku: CreateSkuInputDto & { id: string };
 }
 
 export interface BulkUpsertMatchingDto {

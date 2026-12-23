@@ -663,6 +663,35 @@ describe('판매 중 상품 고치기', () => {
     expect(mockReplaceRules).toHaveBeenCalledTimes(sent);
   });
 
+  it('연결 없던 옵션에 다른 직원이 재고를 연결했으면 저장하지 않은 이유를 알린다', async () => {
+    addDraft();
+    const matchings = draftVersion.variants.map(({ id }) =>
+      readStored(`unlinked-${id}`)
+    );
+    const variants = draftVersion.variants.map((variant) => ({
+      ...variant,
+      id: `unlinked-${variant.id}`,
+    }));
+    mount({ version: { ...draftVersion, variants }, matchings });
+    mockSaveMatchings.mockRejectedValue(
+      Object.assign(new Error('conflict'), {
+        response: { status: 409, data: { code: 'VARIANT_ALREADY_LINKED' } },
+      })
+    );
+    editSaleMode();
+
+    expect(
+      await screen.findByText(
+        /그 사이 다른 곳에서 재고를 연결한 옵션이 있어서 저장하지 못했어요/,
+        {},
+        { timeout: 2000 }
+      )
+    ).toBeTruthy();
+    expect(mockSaveMatchings.mock.calls[0][0].items[0]).toMatchObject({
+      expectUnlinked: true,
+    });
+  });
+
   it('드래프트를 다른 곳에서 먼저 반영했으면 저장을 멈추고 최신 내용을 열게 한다', async () => {
     const [first, second] = draftVersion.variants;
     const [item, other] = active.matchings ?? [];

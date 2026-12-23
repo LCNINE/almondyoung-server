@@ -2,11 +2,10 @@
  * @jest-environment jsdom
  */
 import { randomUUID } from 'node:crypto';
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { products } from '@/lib/api/domains';
 import type { MasterVersionDetailDto } from '@/lib/services/products/products-detail.types';
 import type { MasterVersionDto } from '@/lib/types/dto/products';
-import { recoverRows } from '../model/stock-links';
 import type { EditorForm, LoadedEditor } from './save-plan';
 import { useEditorSave } from './use-editor-save';
 
@@ -166,12 +165,6 @@ function setup(
       onDraft,
       getForm: () => ref.current,
       markGone: () => () => undefined,
-      recover: (found) => {
-        ref.current = {
-          ...ref.current,
-          rows: recoverRows(ref.current.rows, found),
-        };
-      },
       reportNewSkus,
       updateForm: (update) => {
         ref.current = update(ref.current);
@@ -425,14 +418,39 @@ describe('새 재고', () => {
     expect(reportNewSkus.mock.calls).toEqual([['saving'], ['settled']]);
   });
 
-  it('만드는 동안 판매 시작이 기다리고, 끝나면 결과를 본다', async () => {
-    const { result } = setup([matching(null)]);
+  type Sent = {
+    items: unknown[];
+    newStocks?: { variantId: string; newSku: { id: string; name: string } }[];
+  };
+
+  function answer({ items, newStocks }: Sent) {
+    if (!newStocks) {
+      return { data: items.map(() => matching('made')) };
+    }
+
+    return {
+      data: [],
+      createdStocks: newStocks.map(({ variantId, newSku }) => ({
+        variantId,
+        skuId: newSku.id,
+        skuName: newSku.name,
+        skuCode: 'P1',
+      })),
+    };
+  }
+
+  it('만드는 동안 판매 시작이 기다리고, 만든 재고의 연결까지 저장한 뒤 끝난다', async () => {
+    const { ref, result } = setup([matching(null)]);
     let finish: () => void = () => undefined;
-    mockSaveMatchings.mockReturnValueOnce(
-      new Promise((resolve) => {
-        finish = () => resolve({ data: [matching('sku-1')] });
-      })
+    mockSaveMatchings.mockImplementationOnce(
+      (dto: Sent) =>
+        new Promise((resolve) => {
+          finish = () => resolve(answer(dto));
+        })
     );
+    mockSaveMatchings.mockImplementationOnce(async () => ({
+      data: [matching(ref.current.rows[0].sku?.id ?? null)],
+    }));
     const seen: unknown[] = [];
 
     await act(async () => {
@@ -442,6 +460,7 @@ describe('새 재고', () => {
         .flush()
         .then(() => seen.push(reportNewSkus.mock.lastCall?.[0]));
       await Promise.resolve();
+      await waitFor(() => expect(mockSaveMatchings).toHaveBeenCalled());
       expect(seen).toEqual([]);
       finish();
       await job;
@@ -449,9 +468,16 @@ describe('새 재고', () => {
     });
 
     expect(seen).toEqual(['settled']);
+    expect(mockSaveMatchings.mock.calls[1][0].items).toEqual([
+      expect.objectContaining({
+        links: [{ skuId: ref.current.rows[0].sku?.id, quantity: 1 }],
+        expectUnlinked: true,
+      }),
+    ]);
+    expect(result.current.state).toBe('saved');
   });
 
-  it('결과를 모르는 재고는 다시 확인이 같은 요청을 보내 풀린다', async () => {
+  it('결과를 모르는 재고는 다른 저장이 막혀 있어도 다시 확인이 같은 요청을 보내 풀린다', async () => {
     const { ref, result } = setup([matching(null)]);
     mockSaveMatchings.mockRejectedValueOnce(new Error('timeout'));
 
@@ -461,19 +487,45 @@ describe('새 재고', () => {
       });
     });
     expect(reportNewSkus).toHaveBeenLastCalledWith('failed');
-    expect(ref.current.rows[0].sku).toBeNull();
+    expect([...result.current.getUnknownRows()]).toEqual(['single']);
 
-    mockSaveMatchings.mockResolvedValue({ data: [matching('sku-1')] });
+    mockReplaceRules.mockRejectedValue(new Error('offline'));
+    editPrice(ref);
+    act(() => result.current.schedule());
+    await act(() => result.current.flush().catch(() => undefined));
+    expect(result.current.state).toBe('error');
+    expect(mockSaveMatchings).toHaveBeenCalledTimes(1);
+
+    mockSaveMatchings.mockImplementation(async (dto: Sent) => answer(dto));
     await act(async () => {
-      expect(await result.current.recheckSkus()).toBe(true);
+      expect(await result.current.recheckSkus()).toEqual({
+        status: 'created',
+        count: 1,
+      });
     });
 
-    expect(reportNewSkus).toHaveBeenLastCalledWith('settled');
-    expect(ref.current.rows[0].sku?.id).toBe('sku-1');
-    expect(mockSaveMatchings).toHaveBeenCalledTimes(2);
     expect(mockSaveMatchings.mock.calls[1]).toEqual(
       mockSaveMatchings.mock.calls[0]
     );
-    expect(mockReadMatchings).not.toHaveBeenCalled();
+    expect(reportNewSkus).toHaveBeenLastCalledWith('settled');
+    expect(ref.current.rows[0].sku?.name).toBe('젤');
+  });
+
+  it('모르는 동안 만들기를 다시 부르면 새로 만들지 않고 같은 요청을 확인한다', async () => {
+    const { result } = setup([matching(null)]);
+    mockSaveMatchings.mockRejectedValueOnce(new Error('timeout'));
+    await act(() => result.current.createSkus(request));
+    mockSaveMatchings.mockImplementation(async (dto: Sent) => answer(dto));
+
+    await act(async () => {
+      expect(await result.current.createSkus(request)).toEqual({
+        status: 'created',
+        count: 1,
+      });
+    });
+
+    expect(mockSaveMatchings.mock.calls[1]).toEqual(
+      mockSaveMatchings.mock.calls[0]
+    );
   });
 });

@@ -1,10 +1,13 @@
 'use client';
 
 import { ShellLink } from '@/components/layout/tenant-shell/shell-link';
+import { Button } from '@/components/ui/button';
 import type { EditorRow } from '../model/editor-row';
 import type { StockAccess } from '../model/table-access';
 import { cellId } from './cell-id';
 import { SkuPicker, type SkuPickerActions } from './sku-picker';
+
+export type StockActions = SkuPickerActions & { recheckSkus: () => void };
 
 type Props = {
   row: EditorRow;
@@ -12,8 +15,9 @@ type Props = {
   access: StockAccess;
   countsStock: boolean;
   canCreate: boolean;
+  isUnknown: boolean;
   bundleHref?: string;
-  actions: SkuPickerActions;
+  actions: StockActions;
 };
 
 function StockText({
@@ -63,9 +67,38 @@ function StockText({
 }
 
 export function StockCell(props: Props) {
-  const { row, name, access, countsStock, canCreate, bundleHref, actions } =
-    props;
+  const {
+    row,
+    name,
+    access,
+    countsStock,
+    canCreate,
+    isUnknown,
+    bundleHref,
+    actions,
+  } = props;
   const id = cellId('stock', row.key);
+
+  if (isUnknown) {
+    return (
+      <div
+        id={id}
+        tabIndex={-1}
+        className="flex flex-col items-start gap-1.5 rounded-md focus:outline-2 focus:outline-[#1c84c6]"
+      >
+        <p>재고가 만들어졌는지 아직 몰라요.</p>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          aria-label={`${name} 다시 확인`}
+          onClick={actions.recheckSkus}
+        >
+          다시 확인
+        </Button>
+      </div>
+    );
+  }
 
   if (countsStock && access === 'edit' && !row.bundle) {
     return (
