@@ -568,6 +568,12 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     }
   }
 
+  async function assertStillActive(): Promise<void> {
+    if (!(await api.isActive())) {
+      throw new VersionSuperseded();
+    }
+  }
+
   async function sendHeld(
     held: HeldStock,
     ids: string[],
@@ -575,13 +581,10 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
   ): Promise<string[]> {
     assertAccess('matching');
 
-    if (!(await api.isActive())) {
-      throw new VersionSuperseded();
-    }
-
     const plans = compareHeld(held, await api.readMatchings(ids), masterId);
-    const linkable: BulkUpsertMatchingItemDto[] = [];
-    const policyOnly: BulkUpsertMatchingItemDto[] = [];
+    const items = plans.flatMap(({ item }) => item ?? []);
+    const answers: VariantMatchingBatchItemDto[] = [];
+    const left: string[] = [];
 
     for (const plan of plans) {
       refused.delete(plan.variantId);
@@ -589,28 +592,26 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
       if (plan.refused) {
         refused.set(plan.variantId, plan.refused);
       }
-
-      if (plan.item) {
-        (plan.isPolicyOnly ? policyOnly : linkable).push(plan.item);
-      }
     }
 
-    const answers =
-      linkable.length > 0 ? (await api.saveMatchings(linkable)).data : [];
-    const left: string[] = [];
+    if (items.length > 0) {
+      await assertStillActive();
+      answers.push(...(await api.saveMatchings(items)).data);
+    }
 
-    for (const { variantId, policy } of policyOnly) {
-      if (ids.length > 1) {
+    for (const { variantId, policy } of plans) {
+      if (policy && ids.length > 1) {
         left.push(...(await sendHeld(held, [variantId], refused)));
-      } else {
+      } else if (policy) {
+        await assertStillActive();
         answers.push(await api.savePolicy(variantId, policy));
       }
     }
 
     return [
       ...left,
-      ...compareHeld(held, answers, masterId).flatMap(({ variantId, item }) =>
-        item ? [variantId] : []
+      ...compareHeld(held, answers, masterId).flatMap((plan) =>
+        plan.item || plan.policy ? [plan.variantId] : []
       ),
     ];
   }

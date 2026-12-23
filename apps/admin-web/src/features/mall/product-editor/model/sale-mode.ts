@@ -50,6 +50,66 @@ export function mergePolicy(
   };
 }
 
+export type HeldPolicy = {
+  patch: Partial<StockPolicyDto>;
+  current: Pick<EditorRow, 'saleMode' | 'date' | 'discontinuing'>;
+  refused: Pick<EditorRow, 'saleMode' | 'date'> | null;
+};
+
+function pick<T>(base: T, mine: T, now: T): T {
+  return now === base ? mine : now;
+}
+
+function releaseOf(policy: StockPolicyDto): string | null {
+  return readSaleMode(policy) === 'comingSoon' ? readSaleDate(policy) : null;
+}
+
+export function mergeHeldPolicy(
+  row: EditorRow,
+  base: StockPolicyDto,
+  now: StockPolicyDto
+): HeldPolicy {
+  const isRelease = row.saleMode === 'comingSoon';
+  const dateOf = (policy: StockPolicyDto) =>
+    isRelease ? releaseOf(policy) : (policy.restockDate ?? null);
+  const saleMode = pick(readSaleMode(base), row.saleMode, readSaleMode(now));
+  const mine = pick(dateOf(base), row.date, dateOf(now));
+  const restockDate = isRelease ? (now.restockDate ?? null) : mine;
+  const release = isRelease ? mine : releaseOf(now);
+  const comingSoonDate = saleMode === 'comingSoon' ? release : null;
+  const discontinuing = pick(
+    base.discontinuing ?? false,
+    row.discontinuing,
+    now.discontinuing ?? false
+  );
+  const isModeNew = saleMode !== readSaleMode(now);
+  const isRefused =
+    (row.saleMode !== readSaleMode(base) && row.saleMode !== saleMode) ||
+    (row.date !== dateOf(base) &&
+      row.date !== (isRelease ? comingSoonDate : restockDate));
+
+  return {
+    patch: {
+      ...(isModeNew && toSellableFlags(saleMode, now)),
+      ...((isModeNew || comingSoonDate !== releaseOf(now)) && {
+        availabilityOverride: toAvailabilityOverride(saleMode),
+        comingSoonDate,
+      }),
+      ...(restockDate !== (now.restockDate ?? null) && {
+        restockDate,
+        restockApproximate: false,
+      }),
+      ...(discontinuing !== (now.discontinuing ?? false) && { discontinuing }),
+    },
+    current: {
+      saleMode,
+      date: saleMode === 'comingSoon' ? comingSoonDate : restockDate,
+      discontinuing,
+    },
+    refused: isRefused ? { saleMode: row.saleMode, date: row.date } : null,
+  };
+}
+
 export function changeSaleMode(
   row: EditorRow,
   saleMode: SaleMode,

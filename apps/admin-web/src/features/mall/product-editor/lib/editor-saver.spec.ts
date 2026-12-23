@@ -58,6 +58,21 @@ const DEFAULT_POLICY: StockPolicyDto = {
   discontinuing: false,
 };
 
+function writePolicy(
+  before: StockPolicyDto,
+  { comingSoonDate, ...change }: Partial<StockPolicyDto>
+): StockPolicyDto {
+  const isComingSoon = change.availabilityOverride === 'coming_soon';
+
+  return {
+    ...before,
+    ...change,
+    ...('availabilityOverride' in change && {
+      comingSoonDate: isComingSoon ? (comingSoonDate ?? null) : null,
+    }),
+  };
+}
+
 type ServerVariant = { id: string; valueIds: string[]; active: boolean };
 type ServerMatching = {
   links: { skuId: string; skuName?: string; quantity: number }[];
@@ -156,6 +171,7 @@ function createServer(names: string[] = ['레드', '블루']) {
     version: new Array<UpdateMasterVersionDto>(),
     matchings: new Array<BulkUpsertMatchingItemDto[]>(),
     rules: new Array<ReplacePricingRulesDto>(),
+    policies: new Array<[string, Partial<StockPolicyDto>]>(),
   };
 
   const regenerate = (keep: boolean) => {
@@ -371,7 +387,17 @@ function createServer(names: string[] = ['레드', '블루']) {
       }
 
       items.forEach((item) => {
-        const policy = { ...DEFAULT_POLICY, ...item.policy };
+        const before = readMatching(item.variantId).stockPolicy;
+        const policy = writePolicy(
+          item.links.length > 0
+            ? {
+                ...before,
+                preStockSellable: true,
+                alwaysSellableZeroStock: false,
+              }
+            : before,
+          item.policy
+        );
 
         if (
           item.links.length === 0 &&
@@ -403,7 +429,8 @@ function createServer(names: string[] = ['레드', '블루']) {
     }),
     savePolicy: jest.fn(async (variantId, change) => {
       calls.push('policy');
-      const policy = { ...readMatching(variantId).stockPolicy, ...change };
+      sent.policies.push([variantId, structuredClone(change)]);
+      const policy = writePolicy(readMatching(variantId).stockPolicy, change);
       const matching = matchings.get(variantId);
 
       if (matching) {
@@ -2149,9 +2176,15 @@ describe('판매 중 상품', () => {
       server.publish();
       await editor.saver.sendHeldStock();
 
-      expect(server.sent.matchings).toEqual([
-        [expect.objectContaining({ variantId: server.variants()[0].id })],
-      ]);
+      const [{ id }] = server.variants();
+      const isLink = 'sku' in change || 'quantityPerSale' in change;
+
+      expect(
+        server.sent.matchings.flat().map((item) => item.variantId)
+      ).toEqual(isLink ? [id] : []);
+      expect(server.sent.policies.map(([variantId]) => variantId)).toEqual(
+        isLink ? [] : [id]
+      );
       expect(editor.saver.hasHeldStock()).toBe(false);
     }
   );
@@ -2359,7 +2392,9 @@ describe('판매 중 상품', () => {
       await editor.saver.sendHeldStock();
 
       expect(server.api.saveMatchings).toHaveBeenCalledTimes(1);
-      expect(server.api.savePolicy).not.toHaveBeenCalled();
+      expect(server.sent.policies.map(([variantId]) => variantId)).toEqual([
+        ids[1],
+      ]);
       expect(server.matchings.get(ids[0])).toMatchObject({
         links: [{ skuId: 'sku-newer', quantity: 4 }],
         policy: { discontinuing: true },
@@ -2526,11 +2561,112 @@ describe('판매 중 상품', () => {
       server.api.savePolicy.mockRejectedValueOnce(new Error('timeout'));
       await expect(editor.saver.sendHeldStock()).rejects.toThrow('timeout');
 
-      expect(await editor.saver.sendHeldStock()).toHaveLength(1);
+      const refused = await editor.saver.sendHeldStock();
+
+      expect(refused).toMatchObject([
+        {
+          row: { label: '레드', sku: { id: 'sku-mine' } },
+          current: { label: '레드', sku: { id: 'sku-newer' } },
+        },
+      ]);
+      expect(toLinks(refused[0].current)).toEqual(OTHER);
+      expect(toLinks(refused[0].row)).toEqual([
+        { skuId: 'sku-mine', quantity: 1 },
+      ]);
       expect(server.matchings.get(id)).toMatchObject({
         links: OTHER,
         policy: { availabilityOverride: 'manual_out_of_stock' },
       });
+    });
+
+    it('재고 연결이 이미 내 값이면 남은 판매 방식만 따로 보낸다', async () => {
+      const server = createLiveServer();
+      const editor = openLive(server);
+      const [{ id }] = server.variants();
+      editor.editRow(0, {
+        sku: { id: 'sku-mine', name: '내 재고' },
+        saleMode: 'soldOut',
+      });
+      await editor.saver.save();
+      server.publish();
+      server.matchings.set(id, {
+        links: [{ skuId: 'sku-mine', quantity: 1 }],
+        policy: DEFAULT_POLICY,
+      });
+
+      expect(await editor.saver.sendHeldStock()).toEqual([]);
+      expect(server.api.saveMatchings).not.toHaveBeenCalled();
+      expect(server.sent.policies).toEqual([
+        [
+          id,
+          {
+            preStockSellable: true,
+            alwaysSellableZeroStock: false,
+            availabilityOverride: 'manual_out_of_stock',
+            comingSoonDate: null,
+          },
+        ],
+      ]);
+    });
+
+    it('출시 예정을 푸는 동안 바뀐 재입고 예정일은 서버 값을 둔다', async () => {
+      const server = createLiveServer();
+      const [{ id }] = server.variants();
+      const links = [{ skuId: 'sku-0', quantity: 1 }];
+      const hidden: StockPolicyDto = {
+        ...DEFAULT_POLICY,
+        availabilityOverride: 'coming_soon',
+        comingSoonDate: '2027-01-01',
+        restockDate: '2027-02-01',
+        restockApproximate: true,
+      };
+      server.matchings.set(id, { links, policy: hidden });
+      const editor = openLive(server);
+      editor.editRow(0, { saleMode: 'stock', date: '2027-02-01' });
+      await editor.saver.save();
+      server.publish();
+      server.matchings.set(id, {
+        links,
+        policy: { ...hidden, restockDate: '2027-05-05' },
+      });
+
+      expect(await editor.saver.sendHeldStock()).toEqual([]);
+      expect(server.policyOf(id)).toEqual({
+        ...DEFAULT_POLICY,
+        preStockSellable: false,
+        restockDate: '2027-05-05',
+        restockApproximate: true,
+      });
+    });
+
+    it.each(HELD_EDITS)(
+      '%s 변경을 보내려고 읽는 동안 다른 버전이 반영되면 보내지 않는다',
+      async (_name, change) => {
+        const server = createLiveServer();
+        const editor = openLive(server);
+        editor.editRow(0, change);
+        await editor.saver.save();
+        server.publish();
+        duringResponse(server.api.readMatchings, server.publishOther);
+
+        await expect(editor.saver.sendHeldStock()).rejects.toThrow(
+          VersionSuperseded
+        );
+        expect(server.api.saveMatchings).not.toHaveBeenCalled();
+        expect(server.api.savePolicy).not.toHaveBeenCalled();
+      }
+    );
+
+    it('재고 연결을 저장하는 동안 다른 버전이 반영되면 남은 판매 방식을 보내지 않는다', async () => {
+      const { server, editor } = holdTwo();
+      await editor.saver.save();
+      server.publish();
+      duringResponse(server.api.saveMatchings, server.publishOther);
+
+      await expect(editor.saver.sendHeldStock()).rejects.toThrow(
+        VersionSuperseded
+      );
+      expect(server.api.savePolicy).not.toHaveBeenCalled();
     });
 
     it('저장됐는데 응답만 끊긴 것은 다시 보내지 않는다', async () => {
@@ -2651,7 +2787,7 @@ describe('판매 중 상품', () => {
         '응답이 끊긴 뒤 바뀐 %s 값도 두고 알려 준다',
         async (_name, mine, theirs, current) => {
           const { server, editor, id, changeElsewhere } = await hold(mine);
-          server.api.saveMatchings.mockRejectedValueOnce(new Error('timeout'));
+          server.api.savePolicy.mockRejectedValueOnce(new Error('timeout'));
           await expect(editor.saver.sendHeldStock()).rejects.toThrow('timeout');
           changeElsewhere(theirs);
 
@@ -2710,7 +2846,7 @@ describe('판매 중 상품', () => {
       editor
         .form()
         .rows.forEach((_, index) =>
-          editor.editRow(index, { discontinuing: true })
+          editor.editRow(index, { sku: { id: 'sku-mine', name: '내 재고' } })
         );
       await editor.saver.save();
       server.publish();
@@ -2761,7 +2897,7 @@ describe('판매 중 상품', () => {
       policy: DEFAULT_POLICY,
     });
 
-    server.api.saveMatchings.mockRejectedValueOnce(new Error('timeout'));
+    server.api.savePolicy.mockRejectedValueOnce(new Error('timeout'));
     server.publish();
     await expect(editor.saver.sendHeldStock()).rejects.toThrow('timeout');
     await editor.saver.sendHeldStock();

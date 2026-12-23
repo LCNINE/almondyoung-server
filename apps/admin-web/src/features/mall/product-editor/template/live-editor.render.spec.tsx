@@ -325,6 +325,20 @@ beforeEach(() => {
       data: items.map(store),
     })
   );
+  mockSavePolicy.mockImplementation(
+    async ({
+      variantId,
+      data,
+    }: {
+      variantId: string;
+      data: BulkUpsertMatchingItemDto['policy'];
+    }) =>
+      store({
+        variantId,
+        links: readStored(variantId).matching?.links ?? [],
+        policy: data,
+      })
+  );
 });
 
 afterEach(cleanup);
@@ -585,6 +599,7 @@ describe('판매 중 상품 고치기', () => {
     ).toBeTruthy();
     expect(screen.queryByText(/방금 저장했어요/)).toBeNull();
     expect(mockSaveMatchings).not.toHaveBeenCalled();
+    expect(mockSavePolicy).not.toHaveBeenCalled();
     expect(guarded()).toBe(true);
 
     await act(async () => {
@@ -607,6 +622,7 @@ describe('쇼핑몰에 반영', () => {
       order.push('publish');
       sell(versionId);
       expect(mockSaveMatchings).not.toHaveBeenCalled();
+      expect(mockSavePolicy).not.toHaveBeenCalled();
     });
     mount();
     editPrice();
@@ -628,7 +644,7 @@ describe('쇼핑몰에 반영', () => {
       versionId: 'ver-draft',
       expectedActiveVersionId: 'ver-live',
     });
-    expect(mockSaveMatchings).toHaveBeenCalledTimes(1);
+    expect(mockSavePolicy).toHaveBeenCalledTimes(1);
     expect(reopen).toHaveBeenCalledWith(null);
   });
 
@@ -658,6 +674,7 @@ describe('쇼핑몰에 반영', () => {
     expect(await screen.findByText('다른 사람이 먼저 반영했어요')).toBeTruthy();
     expect(mockPublish).toHaveBeenCalledTimes(1);
     expect(mockSaveMatchings).not.toHaveBeenCalled();
+    expect(mockSavePolicy).not.toHaveBeenCalled();
     expect(screen.getByLabelText('값1 판매가')).toHaveProperty(
       'value',
       '1,500'
@@ -681,7 +698,7 @@ describe('쇼핑몰에 반영', () => {
     await confirm();
 
     expect(mockPublish).toHaveBeenCalledTimes(1);
-    expect(mockSaveMatchings).toHaveBeenCalledTimes(1);
+    expect(mockSavePolicy).toHaveBeenCalledTimes(1);
     expect(mockRefresh).toHaveBeenCalledWith('m-1', 'ver-draft');
     expect(reopen).toHaveBeenCalledWith(null);
   });
@@ -698,6 +715,7 @@ describe('쇼핑몰에 반영', () => {
     ).toBeTruthy();
     expect(mockPublish).toHaveBeenCalledTimes(1);
     expect(mockSaveMatchings).not.toHaveBeenCalled();
+    expect(mockSavePolicy).not.toHaveBeenCalled();
 
     await confirm();
     expect(mockPublish).toHaveBeenCalledTimes(2);
@@ -719,14 +737,14 @@ describe('쇼핑몰에 반영', () => {
     await confirm();
 
     expect(mockPublish).toHaveBeenCalledTimes(1);
-    expect(mockSaveMatchings).toHaveBeenCalledTimes(1);
+    expect(mockSavePolicy).toHaveBeenCalledTimes(1);
   });
 
   it('재고 연결만 실패하면 다시 시도할 때 재고 연결만 보낸다', async () => {
     mount();
     editSaleMode();
     await openApply();
-    mockSaveMatchings.mockRejectedValueOnce(new Error('timeout'));
+    mockSavePolicy.mockRejectedValueOnce(new Error('timeout'));
     await confirm();
 
     expect(
@@ -746,7 +764,7 @@ describe('쇼핑몰에 반영', () => {
     });
 
     expect(mockPublish).toHaveBeenCalledTimes(1);
-    expect(mockSaveMatchings).toHaveBeenCalledTimes(2);
+    expect(mockSavePolicy).toHaveBeenCalledTimes(2);
     expect(reopen).toHaveBeenCalledWith(null);
   });
 
@@ -772,6 +790,7 @@ describe('쇼핑몰에 반영', () => {
     expect(dialog.textContent).toMatch(/값1/);
     expect(dialog.textContent).toMatch(/1개 팔리면 5개/);
     expect(mockSaveMatchings).not.toHaveBeenCalled();
+    expect(mockSavePolicy).not.toHaveBeenCalled();
     expect(reopen).not.toHaveBeenCalled();
 
     fireEvent.click(
@@ -875,7 +894,7 @@ describe('쇼핑몰에 반영', () => {
     mount();
     editSaleMode();
     await openApply();
-    mockSaveMatchings.mockRejectedValueOnce(new Error('timeout'));
+    mockSavePolicy.mockRejectedValueOnce(new Error('timeout'));
     await confirm();
     const dialog = await screen.findByRole('alertdialog');
     const retry = await within(dialog).findByRole('button', {
@@ -889,7 +908,7 @@ describe('쇼핑몰에 반영', () => {
     expect(
       await screen.findByText('그 사이 다른 버전이 반영됐어요')
     ).toBeTruthy();
-    expect(mockSaveMatchings).toHaveBeenCalledTimes(1);
+    expect(mockSavePolicy).toHaveBeenCalledTimes(1);
     expect(reopen).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: '최신 내용 보기' }));

@@ -28,7 +28,7 @@ import { toProductImageFormValues } from '../../products-detail/components/image
 import type { EditorRow } from '../model/editor-row';
 import { readTablePrices, toPricingRules } from '../model/price-rules';
 import {
-  mergePolicy,
+  mergeHeldPolicy,
   readSaleDate,
   readSaleMode,
   toMatchingPolicy,
@@ -730,19 +730,9 @@ export type HeldStock = { form: EditorForm; saved: SavedState };
 export type HeldPlan = {
   variantId: string;
   item: BulkUpsertMatchingItemDto | null;
-  isPolicyOnly: boolean;
+  policy: Partial<StockPolicyDto> | null;
   refused: RefusedEdits | null;
 };
-
-function readRow(row: EditorRow, item: VariantMatchingBatchItemDto): EditorRow {
-  return {
-    ...row,
-    ...(readLinks(item) ?? NO_LINKS),
-    saleMode: readSaleMode(item.stockPolicy),
-    date: readSaleDate(item.stockPolicy),
-    discontinuing: item.stockPolicy.discontinuing ?? false,
-  };
-}
 
 export function compareHeld(
   { form, saved }: HeldStock,
@@ -761,55 +751,50 @@ export function compareHeld(
 
     const base = saved.matchings?.get(variantId) ?? UNSAVED_MATCHING;
     const now = toSavedMatching(item);
-    const current = readRow(row, item);
     const [baseKey, mineKey, nowKey] = [
       base.links,
       toLinks(row),
       now.links,
     ].map(toLinksKey);
     const isUntouched = nowKey === baseKey;
-    const { sku, bundle, quantityPerSale } = isUntouched ? row : current;
-    const next: EditorRow = {
-      ...row,
-      ...mergePolicy(current, base.policy, {
-        ...base.policy,
-        ...toMatchingPolicy(row, base.policy),
-      }),
-      sku,
-      bundle,
-      quantityPerSale,
-    };
     const isLinkRefused =
       !isUntouched && mineKey !== baseKey && mineKey !== nowKey;
-    const isSaleRefused =
-      (row.saleMode !== readSaleMode(base.policy) &&
-        row.saleMode !== next.saleMode) ||
-      (row.date !== readSaleDate(base.policy) && row.date !== next.date);
-    const refusedRow: EditorRow = {
-      ...next,
-      ...(isLinkRefused && {
-        sku: row.sku,
-        bundle: row.bundle,
-        quantityPerSale: row.quantityPerSale,
-      }),
-      ...(isSaleRefused && { saleMode: row.saleMode, date: row.date }),
+    const sale = mergeHeldPolicy(row, base.policy, now.policy);
+    const current: EditorRow = {
+      ...row,
+      ...sale.current,
+      ...(!isUntouched && (readLinks(item) ?? NO_LINKS)),
     };
+    const sendsLink = isUntouched && mineKey !== nowKey;
+    const { preStockSellable, alwaysSellableZeroStock } = now.policy;
 
     return [
       {
         variantId,
-        item: matchesSaved(next, now)
-          ? null
-          : {
+        item: sendsLink
+          ? {
               variantId,
               masterId,
-              links: toLinks(next),
-              policy: toMatchingPolicy(next, now.policy),
-            },
-        isPolicyOnly: isLinkRefused,
+              links: toLinks(row),
+              policy: {
+                preStockSellable,
+                alwaysSellableZeroStock,
+                ...sale.patch,
+              },
+            }
+          : null,
+        policy:
+          !sendsLink && Object.keys(sale.patch).length > 0 ? sale.patch : null,
         refused:
-          isLinkRefused || isSaleRefused
-            ? { row: refusedRow, current: next }
+          isLinkRefused || sale.refused
+            ? {
+                row: {
+                  ...(isLinkRefused ? row : current),
+                  ...sale.current,
+                  ...sale.refused,
+                },
+                current,
+              }
             : null,
       },
     ];
