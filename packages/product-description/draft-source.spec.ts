@@ -30,13 +30,13 @@ describe('toDraftSource', () => {
       ],
       facts: { brand: 'A' },
       features: [
-        { id: 'F1', text: '첫째' },
-        { id: 'F2', text: '둘째' },
+        { id: 'src-1', text: '첫째' },
+        { id: 'src-2', text: '둘째' },
       ],
-      usageSteps: [{ id: 'U1', text: '흔든다' }],
-      cautions: [{ id: 'C1', text: '냉장' }],
+      usageSteps: [{ id: 'src-3', text: '흔든다' }],
+      cautions: [{ id: 'src-4', text: '냉장' }],
     });
-    expect(sources.get('F1')).toEqual([fileIdOf(1), fileIdOf(2)]);
+    expect(sources.get('src-1')).toEqual([fileIdOf(1), fileIdOf(2)]);
     expect(JSON.stringify(analysis)).not.toContain(fileIdOf(1));
   });
 
@@ -46,7 +46,7 @@ describe('toDraftSource', () => {
       features: [from('남의 사진', 9), from('섞임', 9, 1), { text: '없음', sourceFileIds: [] }],
     });
 
-    expect(analysis.features).toEqual([{ id: 'F1', text: '섞임' }]);
+    expect(analysis.features).toEqual([{ id: 'src-1', text: '섞임' }]);
   });
 
   it('옛 화면이 보낸 글자뿐인 문장과 순서 없는 사진을 받는다', () => {
@@ -62,8 +62,8 @@ describe('toDraftSource', () => {
       [fileIdOf(2), 0, '기타'],
       [fileIdOf(1), 1, '기타'],
     ]);
-    expect(analysis.features).toEqual([{ id: 'F1', text: '가벼움' }]);
-    expect(analysis.usageSteps).toEqual([{ id: 'U1', text: '흔든다' }]);
+    expect(analysis.features).toEqual([{ id: 'src-1', text: '가벼움' }]);
+    expect(analysis.usageSteps).toEqual([{ id: 'src-2', text: '흔든다' }]);
   });
 
   it('같은 파일은 한 번만, 사진 표시로 쓸 수 없는 파일은 글에만 쓴다', () => {

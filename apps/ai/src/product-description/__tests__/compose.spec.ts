@@ -55,7 +55,7 @@ afterEach(() => jest.restoreAllMocks());
 
 describe('composeProductDescription', () => {
   it('뺀 사진과 그 사진만 출처인 문장을 보내지 않고 글에도 넣지 않는다', async () => {
-    const { client, sent } = fakeAnthropic('# 제목\n\n### 색\n글\n[[F2]]\n\n### 무게\n글\n[[F1]]');
+    const { client, sent } = fakeAnthropic('# 제목\n\n### 색\n글\n[[src-2]]\n\n### 무게\n글\n[[src-1]]');
     const response = await composeProductDescription(client, { result: mergeKeptResults([RESULT], [3]) });
     const request = JSON.stringify(sent[0]);
     const markdown = await writtenIn(response);
@@ -89,7 +89,7 @@ describe('composeProductDescription', () => {
   });
 
   it('옛 화면의 요청을 그대로 받는다', async () => {
-    const { client, sent } = fakeAnthropic('# 제목\n\n글\n[[F1]]');
+    const { client, sent } = fakeAnthropic('# 제목\n\n글\n[[src-1]]');
     const response = await composeProductDescription(client, {
       result: {
         images: [

@@ -1,4 +1,4 @@
-import { type DescriptionBlock, toDescriptionBlocks, toInlineMarkdown } from './description-layout';
+import { type DescriptionBlock, findFoldedHeadings, toDescriptionBlocks, toInlineMarkdown } from './description-layout';
 import { parseMarkdown as parse } from './testing/parse-markdown';
 import { comparePreservation, toHtml } from './testing/preservation';
 import { LAYOUT_FIXTURES, photo, UNCHANGED_FIXTURES } from './testing/fixtures';
@@ -442,5 +442,19 @@ describe('toInlineMarkdown', () => {
 
   it('여러 줄 글은 그대로 둔다', () => {
     expect(toInlineMarkdown('가\n나')).toBe('가\n나');
+  });
+});
+
+describe('findFoldedHeadings', () => {
+  const folded = (...lines: string[]) => findFoldedHeadings(parse(lines.join('\n')).children ?? []);
+
+  it('주의사항과 질문 구역의 제목 자리를 알려 준다', () => {
+    expect(folded(TITLE, '## 가', '글', '## 사용 시 [주의](https://example.com)사항', '- 하나')).toEqual([3]);
+    expect(folded(TITLE, '## 질문', '**Q. 하나?**', '네', '## 나', '글')).toEqual([1]);
+  });
+
+  it('작은 제목이나 특징으로 나눈 구역은 접지 않는다', () => {
+    expect(folded(TITLE, '### 주의사항 확인 방법', '글')).toEqual([]);
+    expect(folded(TITLE, '## 질문', '### 하나', '**Q. 하나?**')).toEqual([]);
   });
 });

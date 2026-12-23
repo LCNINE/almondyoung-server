@@ -27,7 +27,7 @@ describe('buildSystemPrompt', () => {
   });
 
   it('규칙이 구역마다 근거 번호를 적게 하고, 사진은 넣지 못하게 한다', () => {
-    expect(SOURCE_RULES).toContain('[[F1,F3]]');
+    expect(SOURCE_RULES).toContain('[[src-1,src-3]]');
     expect(SOURCE_RULES).toContain('사진을 직접 넣지 않습니다');
   });
 

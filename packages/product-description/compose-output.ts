@@ -1,22 +1,26 @@
+import { type DescriptionNode, findFoldedHeadings } from './description-layout';
 import { createProductImageDirective } from './directive';
 import type { DraftPhoto, DraftSource } from './draft-source';
 import { parseHashtagParagraph } from './hashtag-paragraph';
 
 const HASHTAG_LINE = /^#[^\s#]\S*(\s+#[^\s#]\S*)*\s*$/;
-const FOLDED_HEADING = /자주 묻는 질문|주의사항|FAQ/i;
-const MARKER = /[ \t]*(?:\\?\[){2,}([^[\]\n]*)\](?:\\?\])+/g;
-const OPENED_MARKER = /(?:\\?\[){2,}/g;
-const MARKER_TOKEN = /^(?:\\?[[\]]|[A-Za-z]{1,2}\d+(?![A-Za-z\d])|[A-Za-z]$|[ \t]*\n?[ \t]*,|[ \t]+|\n(?![ \t]*\n))/;
-const SINGLE_MARKER = /\\?\[([FUC]\d+(?:[ \t]*,[ \t]*[FUC]\d+)*)(?:\\?\])+/g;
-const PHOTO_CONTAINER = /^[ \t]*:{3,}product-image[^\n]*\n([\s\S]*?)^[ \t]*:{3,}[ \t]*$/gm;
-const PHOTO_NAME = String.raw`[ \t]*\\?:{1,}product-image(?:\[[^\]\n]*\])?`;
+const ID = String.raw`src-\d+(?![\w/-]|\.\w)`;
+const MARK = String.raw`\[\[src-\d+(?:,src-\d+)*\]\]`;
+const NEXT = String.raw`(?=([^\s.,!?。|)\]*_~]?))`;
+const MARKER = new RegExp(String.raw`([ \t]*)${MARK}(?:[ \t]*${MARK})*${NEXT}`, 'g');
+const MARK_START = new RegExp(String.raw`(?:\\?\[[ \t]*)*${ID}`, 'gi');
+const MARK_TOKEN = new RegExp(String.raw`${ID}|\\?[[\]]|[ \t]+|,|\n(?![ \t]*\n)`, 'iy');
+const CUT_START = /(?:\\?\[)+[ \t]*(?:s|sr|src|src-)?\s*$/i;
+const CUT_ID = /^(?:s|sr|src|src-)\s*$/i;
+const PHOTO_CONTAINER = /^[ \t]*:{3,}(product-image[^\n]*\n[\s\S]*?)^[ \t]*:{3,}[ \t]*$/gm;
 const ATTRIBUTE = String.raw`[\w:.#-]+(?:\s*=\s*(?:"[^"\n]*"|'[^'\n]*'|[^\s"'}]+))?`;
+const PHOTO_VALUE = String.raw`(?:fileId|alt)\s*=\s*(?:"[^"{\n]*"|'[^'{\n]*')\s*`;
 const PHOTO_DIRECTIVE = new RegExp(
-  `${PHOTO_NAME}(?:${[
+  String.raw`([ \t]*)\\?:+product-image(?:\[[^\]\n]*\])?(?:${[
     String.raw`\{\s*(?:${ATTRIBUTE}(?:\s+|(?=\})))*\}`,
-    String.raw`\{(?:"[^"\n]*"|'[^'\n]*'|[^}"'\n])*\}`,
-    String.raw`\{\s*(?:fileId|alt)=[^\n]*`,
-  ].join('|')})?`,
+    String.raw`\{[^{}\n]*\}`,
+    String.raw`\{\s*(?:${PHOTO_VALUE})*(?:fileId\s*=\s*["']?[\w-]*|alt\s*=\s*["']?)?`,
+  ].join('|')})?${NEXT}`,
   'g',
 );
 const EMPTY_LINE = /^[\s>*_~#+-]*(?:\d+[.)])?\s*$/;
@@ -49,10 +53,26 @@ function readHeading(lines: string[], at: number): Heading | null {
 
 const isHeading = (lines: string[], at: number) => readHeading(lines, at) !== null;
 
-function isFoldedHeading(lines: string[], at: number): boolean {
+function toNode(lines: string[], at: number): DescriptionNode {
   const heading = readHeading(lines, at);
 
-  return heading !== null && heading.level > 1 && FOLDED_HEADING.test(heading.text.replace(/[*_~`\\]/g, ''));
+  if (heading) {
+    const value = heading.text.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_~`\\]/g, '');
+
+    return { type: 'heading', depth: heading.level, children: [{ type: 'text', value }] };
+  }
+
+  const startsHere = isBlank(lines[at - 1]) || isHeading(lines, at - 1);
+  const [, , value] = (startsHere && /^ {0,3}(\*\*|__)(.+?)\1(?:\\|[ \t]*)$/.exec(lines[at])) || [];
+
+  return {
+    type: 'paragraph',
+    children: value ? [{ type: 'strong', children: [{ type: 'text', value }] }] : [],
+  };
+}
+
+function findFolded(lines: string[]): number[] {
+  return findFoldedHeadings(lines.map((_, index) => toNode(lines, index)));
 }
 
 function findIndexFrom(lines: string[], start: number, matches: (line: string, index: number) => boolean): number {
@@ -93,9 +113,9 @@ function appendDirectives(markdown: string, directives: string[]): string {
   }
 
   const lines = markdown.split('\n');
-  const folded = lines.findIndex((_, index) => isFoldedHeading(lines, index));
+  const [folded] = findFolded(lines);
 
-  if (folded !== -1) {
+  if (folded !== undefined) {
     return insertAt(lines, new Map([[folded, directives]])).join('\n');
   }
 
@@ -110,93 +130,74 @@ function appendDirectives(markdown: string, directives: string[]): string {
   return insertAt(lines, new Map([[end, directives]])).join('\n');
 }
 
-function dropPhotos(text: string): string {
-  return text.replace(PHOTO_CONTAINER, '$1').replace(PHOTO_DIRECTIVE, '');
+function remove(text: string, pattern: RegExp): string {
+  return text.replace(pattern, (_, blank: string, next: string) => (next ? blank : ''));
 }
 
-function readOpenedMarker(text: string, start: number): { ids: string[]; end: number } {
+function dropPhotos(text: string): string {
+  return remove(text.replace(PHOTO_CONTAINER, '::$1'), PHOTO_DIRECTIVE);
+}
+
+function readMark(text: string, start: number): { ids: string[]; end: number } {
+  const isBare = !/[\\[]/.test(text[start]);
+  const token = new RegExp(MARK_TOKEN);
   const ids: string[] = [];
   let depth = 0;
   let end = start;
-  let at = start;
+  token.lastIndex = start;
 
-  while (at < text.length) {
-    const [token] = MARKER_TOKEN.exec(text.slice(at)) ?? [''];
+  for (let found = token.exec(text); found; found = token.exec(text)) {
+    const [part] = found;
+    const isClosing = part.endsWith(']');
 
-    if (token === '') {
+    if ((isBare && part.endsWith('[')) || (isClosing && depth === 0)) {
       break;
     }
 
-    at += token.length;
-
-    if (token.endsWith('[')) {
+    if (part.endsWith('[')) {
       depth += 1;
-    } else if (token.endsWith(']')) {
+    } else if (isClosing) {
       depth -= 1;
-      end = at;
-    } else if (/[A-Za-z,]/.test(token)) {
-      end = at;
+    } else if (/\d/.test(part)) {
+      ids.push(part.toLowerCase());
     }
 
-    if (/\d/.test(token)) {
-      ids.push(token);
+    if (isClosing || /\d/.test(part) || (part === ',' && depth > 0)) {
+      end = token.lastIndex;
     }
 
-    if (depth === 0) {
-      const [closing] = /^(?:\\?\])*/.exec(text.slice(at)) ?? [''];
+    if (isClosing && depth === 0) {
+      const line = text.slice(text.lastIndexOf('\n', start) + 1, start);
+      const isInBrackets = line.replace(/\[[^[\]]*\]/g, '').includes('[');
+      const [extra] = /^(?:\\?\])*/.exec(text.slice(end)) ?? [''];
 
-      return { ids, end: at + closing.length };
+      return { ids, end: isInBrackets ? end : end + extra.length };
     }
   }
 
-  const [opening] = /^(?:\\?\[)+/.exec(text.slice(start)) ?? [''];
-
-  return { ids, end: Math.max(end, start + opening.length) };
+  return { ids, end: depth > 0 && CUT_ID.test(text.slice(end).trim()) ? text.length : end };
 }
 
-function closeMarkers(text: string): string {
-  let closed = '';
+function toPlainMarks(text: string): string {
+  let plain = '';
   let at = 0;
 
-  for (const { index } of text.matchAll(OPENED_MARKER)) {
-    if (index === undefined || index < at) {
-      continue;
-    }
+  for (const { 0: opened, index = 0 } of text.matchAll(MARK_START)) {
+    const isPartOfWord = /^s/i.test(opened) && /[\w/.-]/.test(text[index - 1] ?? '');
 
-    const [whole] = /^(?:\\?\[){2,}[^[\]\n]*\](?:\\?\])+/.exec(text.slice(index)) ?? [];
-    const { ids, end } = readOpenedMarker(text, index);
+    if (index >= at && !isPartOfWord) {
+      const { ids, end } = readMark(text, index);
 
-    closed += text.slice(at, index) + (whole ?? `[[${ids.join(',')}]]`);
-    at = whole ? index + whole.length : end;
-  }
-
-  return closed + text.slice(at);
-}
-
-function closeSingleMarkers(text: string, known: Set<string>): string {
-  let closed = text;
-
-  for (const match of [...text.matchAll(SINGLE_MARKER)].reverse()) {
-    const start = match.index ?? 0;
-    const before = closed.slice(0, start);
-    const after = closed.slice(start + match[0].length);
-    const isAtEnd = /^[*_]*[ \t]*(?:[.!?。|]|\[\[|\n|$)/.test(after) || /[.!?。][*_]*[ \t]*$/.test(before);
-    const isKnown = match[1].split(',').some((id) => known.has(id.trim()));
-
-    if (isKnown && isAtEnd && !/^[([:]/.test(after.replace(/^\[\[/, ''))) {
-      closed = `${before}[[${match[1]}]]${after}`;
+      plain += `${text.slice(at, index)}[[${ids.join(',')}]]`;
+      at = end;
     }
   }
 
-  return closed;
+  return (plain + text.slice(at)).replace(CUT_START, '');
 }
 
-function toPlainMarkers(markdown: string, known: Set<string>): string {
-  return closeSingleMarkers(closeMarkers(markdown), known).replace(/\\?\[\s*$/, '');
-}
-
-function dropMarks(text: string, known: Set<string>): string {
-  return dropPhotos(toPlainMarkers(text, known).replace(MARKER, ''));
+function dropMarks(text: string): string {
+  return dropPhotos(remove(toPlainMarks(text), MARKER));
 }
 
 function takeHashtags(markdown: string): { lines: string[]; keywords: string[] } {
@@ -239,13 +240,8 @@ function takeMarkers(source: string[]): { lines: string[]; markers: Marker[] } {
   const markers: Marker[] = [];
 
   for (const line of source) {
-    const ids: string[] = [];
-    const unmarked = line.replace(MARKER, (_, names: string) => {
-      ids.push(...[...names.matchAll(/[A-Za-z]+\d+/g)].map(([id]) => id.toUpperCase()));
-
-      return '';
-    });
-    const text = dropPhotos(unmarked);
+    const ids = [...line.matchAll(MARKER)].flatMap(([mark]) => [...mark.matchAll(/src-\d+/g)].map(([id]) => id));
+    const text = dropPhotos(remove(line, MARKER));
     const isLeftover = text !== line && EMPTY_LINE.test(text);
     const isRepeatedBlank = isBlank(text) && isBlank(lines[lines.length - 1]);
 
@@ -307,22 +303,14 @@ function endOfText(lines: string[], at: number): number {
   return end;
 }
 
-function isInFoldedSection(lines: string[], at: number): boolean {
-  let level = Infinity;
+function isInFoldedSection(lines: string[], folded: number[], at: number): boolean {
+  let start = at;
 
-  for (let index = at; index >= 0; index -= 1) {
-    const current = readHeading(lines, index)?.level ?? 0;
-
-    if (current > 1 && current < level) {
-      level = current;
-
-      if (isFoldedHeading(lines, index)) {
-        return true;
-      }
-    }
+  while (start >= 0 && (readHeading(lines, start)?.level ?? Infinity) > 2) {
+    start -= 1;
   }
 
-  return false;
+  return folded.includes(start);
 }
 
 function endOfOpening(lines: string[]): number | null {
@@ -339,8 +327,8 @@ function endOfOpening(lines: string[]): number | null {
   return hasTitle ? afterTitle : null;
 }
 
-function toDirective({ fileId, kind, content }: DraftPhoto, known: Set<string>): string {
-  const name = dropMarks(content, known)
+function toDirective({ fileId, kind, content }: DraftPhoto): string {
+  const name = dropMarks(content)
     .replace(/[[\]{}<>]/g, '')
     .trim();
   const isName = name.length <= MAX_NAME && !/[\n.!?]/.test(name);
@@ -352,9 +340,8 @@ export function finishDraft(
   written: string,
   { photos, sources }: Pick<DraftSource, 'photos' | 'sources'>,
 ): { markdown: string; keywords: string[] } {
-  const known = new Set(sources.keys());
   const text = dropPhotos(written.replace(/\r\n?/g, '\n').replace(/<!--[\s\S]*?-->/g, ''));
-  const { lines: untagged, keywords } = takeHashtags(toPlainMarkers(text, known));
+  const { lines: untagged, keywords } = takeHashtags(toPlainMarks(text));
   const { lines, markers } = takeMarkers(untagged);
 
   if (lines.every(isBlank)) {
@@ -369,7 +356,8 @@ export function finishDraft(
     [...list].sort((left, right) => rank(left) - rank(right) || left.order - right.order);
   const citedBy = ({ ids }: Marker) => new Set(ids.flatMap((id) => sources.get(id) ?? []));
   const cited = markers.filter(({ line }) => line >= 0);
-  const isFolded = ({ line }: Marker) => isInFoldedSection(lines, line);
+  const folded = findFolded(lines);
+  const isFolded = ({ line }: Marker) => isInFoldedSection(lines, folded, line);
 
   for (const marker of cited.filter((candidate) => !isFolded(candidate))) {
     const fileIds = citedBy(marker);
@@ -388,22 +376,21 @@ export function finishDraft(
   const foldedOnly = new Set(cited.filter(isFolded).flatMap((marker) => [...citedBy(marker)]));
   const opening = endOfOpening(lines);
   const main = inOrder(waiting.values()).find(({ fileId, kind }) => kind === '제품컷' && !foldedOnly.has(fileId));
-  const draw = (photo: DraftPhoto) => toDirective(photo, known);
-  const directives = new Map([...places].map(([line, chosen]) => [line, inOrder(chosen).map(draw)]));
+  const directives = new Map([...places].map(([line, chosen]) => [line, inOrder(chosen).map(toDirective)]));
 
   if (main && opening !== null) {
     waiting.delete(main.fileId);
-    directives.set(opening, [draw(main), ...(directives.get(opening) ?? [])]);
+    directives.set(opening, [toDirective(main), ...(directives.get(opening) ?? [])]);
   }
 
   const rest = inOrder(waiting.values());
   const placed = insertAt(lines, directives).join('\n').trim();
-  const others = rest.filter((photo) => rank(photo) === 0).map(draw);
-  const colors = rest.filter((photo) => rank(photo) === 1).map(draw);
-  const own = new Set(photos.map(draw));
+  const others = rest.filter((photo) => rank(photo) === 0).map(toDirective);
+  const colors = rest.filter((photo) => rank(photo) === 1).map(toDirective);
+  const own = new Set(photos.map(toDirective));
   const markdown = appendDirectives(appendDirectives(placed, others), colors)
     .split('\n')
-    .map((line) => (own.delete(line) ? line : dropMarks(line, known)))
+    .map((line) => (own.delete(line) ? line : dropMarks(line)))
     .join('\n');
 
   return { markdown, keywords };

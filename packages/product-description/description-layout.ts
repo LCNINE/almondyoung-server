@@ -73,6 +73,14 @@ function split(source: string, parse: Parse): DescriptionBlock[] | null {
   return new DescriptionLayout(source, parse).build(title, nodes.slice(1));
 }
 
+export function findFoldedHeadings(nodes: DescriptionNode[]): number[] {
+  return toSections(nodes).flatMap(({ heading, nodes: own }) => {
+    const hasQuestions = own.some(opensQuestion) && !own.some((node) => isHeading(node, 3));
+
+    return heading && (isCaution(heading) || (isHeading(heading, 2) && hasQuestions)) ? [nodes.indexOf(heading)] : [];
+  });
+}
+
 export function toInlineMarkdown(text: string): string {
   return text.includes('\n') ? text : `# ${text} #`;
 }
@@ -141,7 +149,7 @@ class DescriptionLayout {
 
     const title = this.inner(heading);
 
-    if (textOf(heading).trim() === CAUTION_HEADING) {
+    if (isCaution(heading)) {
       return [this.fold(title, nodes)];
     }
 
@@ -286,12 +294,7 @@ class DescriptionLayout {
   private isQuestion(node: DescriptionNode): boolean {
     const strong = node.children?.[0];
 
-    return (
-      node.type === 'paragraph' &&
-      strong?.type === 'strong' &&
-      textOf(strong).startsWith('Q.') &&
-      /^(\\|[ \t]*)(\r?\n|$)/.test(this.source.slice(endOf(strong), endOf(node)))
-    );
+    return opensQuestion(node) && /^(\\|[ \t]*)(\r?\n|$)/.test(this.source.slice(endOf(strong), endOf(node)));
   }
 
   private question(node: DescriptionNode, following: DescriptionNode[]): DescriptionQuestion {
@@ -507,6 +510,14 @@ function toSections(nodes: DescriptionNode[]): Section[] {
 
 function isHeading(node: DescriptionNode | undefined, depth: number): node is DescriptionNode {
   return node?.type === 'heading' && node.depth === depth;
+}
+
+function isCaution(heading: DescriptionNode): boolean {
+  return isHeading(heading, 2) && textOf(heading).trim() === CAUTION_HEADING;
+}
+
+function opensQuestion({ type, children = [] }: DescriptionNode): boolean {
+  return type === 'paragraph' && children[0]?.type === 'strong' && textOf(children[0]).startsWith('Q.');
 }
 
 function isTask(item: DescriptionNode): boolean {

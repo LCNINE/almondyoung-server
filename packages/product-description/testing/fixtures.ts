@@ -80,21 +80,21 @@ export const COMPOSED_DRAFT: {
 각도를 바꿔 잡아요.
 
 *헤드 길이: 2.5cm*
-[[F2]]
+[[src-2]]
 
 ### 네 가지 **색**
 작업대에서 바로 구분돼요.
-[[F3]]
+[[src-3]]
 
 ## 사용 방법
 1. 가볍게 대 주세요.
-[[U1]]
+[[src-4]]
 2. 천천히 빗어 주세요.
-[[U2]]
+[[src-5]]
 
 ## 사용 시 주의사항
 - 눈에 닿지 않게 써 주세요.
-[[C1]]
+[[src-6]]
 
 #브러쉬 #속눈썹 #펌`,
   photos: [
@@ -107,12 +107,12 @@ export const COMPOSED_DRAFT: {
     draftPhoto(7, '기타', '포장 상자가 놓여 있어요.'),
   ],
   sources: new Map([
-    ['F1', []],
-    ['F2', [`${DRAFT_FILE}2`]],
-    ['F3', [`${DRAFT_FILE}3`]],
-    ['U1', [`${DRAFT_FILE}6`]],
-    ['U2', [`${DRAFT_FILE}6`]],
-    ['C1', []],
+    ['src-1', []],
+    ['src-2', [`${DRAFT_FILE}2`]],
+    ['src-3', [`${DRAFT_FILE}3`]],
+    ['src-4', [`${DRAFT_FILE}6`]],
+    ['src-5', [`${DRAFT_FILE}6`]],
+    ['src-6', []],
   ]),
   markdown: `# 솔모 없이, **결을 한 올씩**
 

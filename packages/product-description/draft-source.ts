@@ -63,7 +63,7 @@ export function toDraftSource(result: unknown): DraftSource {
     return fileIds.length > 0 ? { text: toText(item.text), fileIds } : null;
   }
 
-  function number(letter: string, value: unknown, inPhotoOrder = false): NumberedText[] {
+  function number(value: unknown, inPhotoOrder = false): NumberedText[] {
     const texts = (Array.isArray(value) ? value : []).flatMap((item) => {
       const read = readText(item);
 
@@ -76,8 +76,8 @@ export function toDraftSource(result: unknown): DraftSource {
       texts.sort((left, right) => firstOrder(left.fileIds) - firstOrder(right.fileIds));
     }
 
-    return texts.map(({ text, fileIds }, index) => {
-      const id = `${letter}${index + 1}`;
+    return texts.map(({ text, fileIds }) => {
+      const id = `src-${sources.size + 1}`;
       sources.set(id, fileIds);
 
       return { id, text };
@@ -98,9 +98,9 @@ export function toDraftSource(result: unknown): DraftSource {
     analysis: {
       images: photos.map(({ kind, content }) => ({ kind, content })),
       facts: knownFacts,
-      features: number('F', features, true),
-      usageSteps: number('U', usageSteps),
-      cautions: number('C', cautions),
+      features: number(features, true),
+      usageSteps: number(usageSteps),
+      cautions: number(cautions),
     },
     photos: photos.filter(({ fileId }) => isShowableFile(fileId)),
     sources,
