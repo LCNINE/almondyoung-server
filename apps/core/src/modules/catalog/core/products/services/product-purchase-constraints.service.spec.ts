@@ -1,3 +1,4 @@
+jest.mock('./product-master-lock', () => ({ lockProductMasters: jest.fn().mockResolvedValue(undefined) }));
 import { BadRequestException } from '@nestjs/common';
 import {
   productMasterPurchaseConstraints,
@@ -5,6 +6,7 @@ import {
   productPurchaseConstraints,
 } from '../../../schema/catalog.schema';
 import { ProductPurchaseConstraintsService } from './product-purchase-constraints.service';
+import { lockProductMasters } from './product-master-lock';
 
 describe('ProductPurchaseConstraintsService decision helpers', () => {
   function makeService() {
@@ -284,6 +286,27 @@ describe('ProductPurchaseConstraintsService upsert/delete behavior', () => {
       })),
     };
   }
+
+  it('드래프트의 구매 제한을 바꾸거나 지울 때 발행과 같은 상품 잠금을 먼저 잡는다', async () => {
+    const service = makeService();
+    const tx = makeStatefulTx({
+      versions: [{ id: 'published-version-id', masterId: 'master-id', status: 'active' }],
+    });
+    const input = { requiresMembership: true, lifetimeQuantityLimit: 5 };
+    jest.mocked(lockProductMasters).mockClear();
+
+    await expect(
+      service.upsertForDraft('master-id', 'published-version-id', input, Object.assign(Object.create(null), tx)),
+    ).rejects.toThrow('Purchase constraints can only be modified on draft versions');
+    await expect(
+      service.deleteForDraft('master-id', 'published-version-id', Object.assign(Object.create(null), tx)),
+    ).rejects.toThrow('Purchase constraints can only be modified on draft versions');
+
+    expect(jest.mocked(lockProductMasters).mock.calls.map(([, masterIds]) => masterIds)).toEqual([
+      ['master-id'],
+      ['master-id'],
+    ]);
+  });
 
   it('creates a new constraint row and mapping when the draft version has no mapping', async () => {
     const service = makeService();

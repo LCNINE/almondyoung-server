@@ -1,3 +1,4 @@
+jest.mock('./product-master-lock', () => ({ lockProductMasters: jest.fn().mockResolvedValue(undefined) }));
 jest.mock(
   '@packages/event-contracts',
   () => ({
@@ -12,6 +13,7 @@ jest.mock('./product-audit-log', () => ({
 
 import { ProductMastersService } from './product-masters.service';
 import { diffFields, recordProductAudit } from './product-audit-log';
+import { lockProductMasters } from './product-master-lock';
 import {
   productMasterPurchaseConstraints,
   productMasters,
@@ -395,6 +397,27 @@ describe('ProductMastersService.createMaster ownership', () => {
     };
 
     await expect(service.createMaster('user-123', tx)).resolves.toMatchObject({ status: 'draft' });
+  });
+});
+
+describe('ProductMastersService.updateVersion 잠금', () => {
+  it('발행과 같은 상품 잠금을 잡은 뒤 상태를 다시 읽고, 그사이 발행됐으면 기존 문구로 거절한다', async () => {
+    const service: ProductMastersService = Reflect.construct(ProductMastersService, [
+      { run: (fn: (trx: unknown) => unknown, outer: unknown) => fn(outer) },
+    ]);
+    const tx = { update: jest.fn() };
+    const read = jest
+      .spyOn(service, 'getVersionById')
+      .mockResolvedValueOnce(Object.assign(Object.create(null), { id: 'v1', masterId: 'm1', status: 'draft' }))
+      .mockResolvedValueOnce(Object.assign(Object.create(null), { id: 'v1', masterId: 'm1', status: 'active' }));
+
+    await expect(
+      service.updateVersion('v1', { name: 'B' }, 'user-1', Object.assign(Object.create(null), tx)),
+    ).rejects.toThrow('Only draft versions can be modified');
+
+    expect(lockProductMasters).toHaveBeenCalledWith(expect.anything(), ['m1']);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(tx.update).not.toHaveBeenCalled();
   });
 });
 

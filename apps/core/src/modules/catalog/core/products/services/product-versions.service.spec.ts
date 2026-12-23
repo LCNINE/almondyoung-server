@@ -102,6 +102,23 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
     };
   }
 
+  it('드래프트 삭제는 상품 잠금을 잡은 뒤 상태를 다시 읽는다', async () => {
+    const { service } = makeService();
+    const read = jest
+      .spyOn(service, 'getVersionById')
+      .mockResolvedValueOnce(Object.assign(Object.create(null), { id: 'draft', masterId: 'master', status: 'draft' }))
+      .mockResolvedValueOnce(Object.assign(Object.create(null), { id: 'draft', masterId: 'master', status: 'active' }));
+    const tx = { select: jest.fn(), delete: jest.fn() };
+
+    await expect(service.deleteDraftVersion('draft', Object.assign(Object.create(null), tx))).rejects.toThrow(
+      'Only draft versions can be deleted',
+    );
+
+    expect(lockProductMasters).toHaveBeenCalledWith(expect.anything(), ['master']);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(tx.delete).not.toHaveBeenCalled();
+  });
+
   it('rechecks the target version after the shared master lock before lifecycle writes', async () => {
     const { service } = makeService();
     const version = { id: 'version', masterId: 'master', status: 'draft' };

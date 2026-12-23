@@ -1715,6 +1715,10 @@ export class ProductVersionsService {
    */
   async deleteDraftVersion(versionId: string, tx?: DbTransaction): Promise<void> {
     return this.db.run(async (tx) => {
+      const initial = await this.getVersionById(versionId, tx);
+
+      await lockProductMasters(tx, [initial.masterId]);
+
       const version = await this.getVersionById(versionId, tx);
 
       if (version.status !== 'draft') {

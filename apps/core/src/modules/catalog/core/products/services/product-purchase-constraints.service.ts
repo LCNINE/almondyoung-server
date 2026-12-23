@@ -11,6 +11,7 @@ import {
 } from '../../../schema/catalog.schema';
 import { UpsertPurchaseConstraintDto } from '../dto/purchase-constraints';
 import { deleteEntitiesIfUnmapped } from '../../version-isolation/delete-if-unmapped';
+import { lockProductMasters } from './product-master-lock';
 
 type PurchaseConstraintMapping = {
   id: string;
@@ -245,6 +246,8 @@ export class ProductPurchaseConstraintsService {
   }
 
   private async assertDraftVersion(masterId: string, versionId: string, tx: DbTransaction): Promise<ProductVersionRef> {
+    await lockProductMasters(tx, [masterId]);
+
     const version = await this.assertVersionBelongsToMaster(masterId, versionId, tx);
     if (version.status !== 'draft') {
       throw new BadRequestException('Purchase constraints can only be modified on draft versions');

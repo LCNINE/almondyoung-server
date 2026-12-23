@@ -959,6 +959,10 @@ export class ProductMastersService {
     }
 
     return this.db.run(async (tx) => {
+      const initial = await this.getVersionById(versionId, {}, tx);
+
+      await lockProductMasters(tx, [initial.masterId]);
+
       const existingVersion = await this.getVersionById(versionId, {}, tx);
 
       if (existingVersion.status !== 'draft') {

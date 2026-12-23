@@ -26,6 +26,7 @@ import { VariantPriceCacheService } from '../../pricing/variant-price-cache.serv
 import { PricingCalculatorService } from '../../pricing/pricing-calculator.service';
 import { VariantAssetLinkService } from '../../../../library/services/variant-asset-link.service';
 import { ProductVersionReadLoader } from '../loaders/product-version-read.loader';
+import { lockProductMasters } from './product-master-lock';
 
 type VariantDetailKeysParam = { variantId: string; versionId: string } | { variantId: string; masterId: string };
 
@@ -276,6 +277,8 @@ export class ProductVariantsService {
     }
 
     return this.db.run(async (trx) => {
+      await lockProductMasters(trx, [masterId]);
+
       const version = await this.productVersionsService.getVersionById(versionId, trx);
       if (version.masterId !== masterId) {
         throw new BadRequestException(`Version ${versionId} does not belong to master ${masterId}`);
@@ -344,6 +347,8 @@ export class ProductVariantsService {
     }
 
     return this.db.run(async (trx) => {
+      await lockProductMasters(trx, [masterId]);
+
       const results: Array<{ originalId: string; variantId: string; cowed: boolean }> = [];
       for (const update of updates) {
         const { id, ...data } = update;
