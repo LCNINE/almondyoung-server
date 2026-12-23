@@ -15,7 +15,7 @@ import { useWorkRuntime } from './OperationContext';
 import { workStatus } from './workStatus';
 import { Button } from '../design/Button';
 import { useWorkReadiness } from './useWorkReadiness';
-import { AreaContext, type WorkNavigator } from './workArea';
+import { AreaContext, isShelfChange, type WorkNavigator } from './workArea';
 import { isBoxCheck, shipmentOf, useBoxChecksHosted } from './boxChecks';
 import { BoxChecks } from './BoxCheckList';
 import { useDeviceWorkReport } from './deviceWorkReport';
@@ -42,10 +42,12 @@ export function useWorkAreaBlocked(
   const state = useContext(AreaContext);
   if (state.problem || state.restoring) return true;
   const box = shipmentId ?? (scanAllowance && shipmentOf(scanAllowance.path));
-  const operations = state.operations.filter((op) =>
-    box
-      ? shipmentOf(op.path) === box || (!boxOnly && !shipmentOf(op.path))
-      : !isBoxCheck(op)
+  const operations = state.operations.filter(
+    (op) =>
+      !isShelfChange(op) &&
+      (box
+        ? shipmentOf(op.path) === box || (!boxOnly && !shipmentOf(op.path))
+        : !isBoxCheck(op))
   );
   if (scanAllowance && operations.length) {
     return !operations.every((op) => {

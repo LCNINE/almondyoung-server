@@ -23,6 +23,10 @@ export interface WorkAreaState {
   holdScreen?(): () => void;
 }
 
+/** 선반 변경은 그 상품의 입고만 막는다. 이동이나 출고 박스 같은 다른 일은 막지 않는다 */
+export const isShelfChange = ({ path }: Pick<StoredOperation, 'path'>) =>
+  path === '/movement/usual-shelf';
+
 export const AreaContext = createContext<WorkAreaState>({
   operations: [],
   scope: null,
@@ -58,7 +62,7 @@ export function useUnresolvedWork() {
 export function otherWorkName(operations: StoredOperation[]): string | null {
   const names = new Set(
     operations
-      .filter((op) => shipmentOf(op.path) === null)
+      .filter((op) => shipmentOf(op.path) === null && !isShelfChange(op))
       .map((op) => workNameOf(op.path))
   );
   if (names.size === 0) return null;

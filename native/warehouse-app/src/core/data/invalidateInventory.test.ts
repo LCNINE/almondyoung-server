@@ -13,4 +13,18 @@ describe('invalidateInventory', () => {
 
     expect(keys).toContainEqual(['stock-events']);
   });
+
+  it('재고 현황 목록과 상품 상세도 비운다', () => {
+    const client = new QueryClient();
+    client.setQueryData(['stock-groups', 'w-1'], {});
+    client.setQueryData(['sku-detail', 'sku-1'], {});
+
+    invalidateInventory(client);
+
+    for (const key of [
+      ['stock-groups', 'w-1'],
+      ['sku-detail', 'sku-1'],
+    ])
+      expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+  });
 });

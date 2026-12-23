@@ -1625,13 +1625,15 @@ it('결과를 모르는 선반 변경은 그 상품만 막고, 같은 키와 본
     getScope: async () => 'a',
     wait: async () => {},
     api: {
-      request: async <T>(o: Parameters<ApiClient['request']>[0]) => {
-        sent.push({ id: o.idempotencyKey, body: o.bodyJson });
+      request: vi
+        .fn()
+        .mockImplementation(async (o: Parameters<ApiClient['request']>[0]) => {
+          sent.push({ id: o.idempotencyKey, body: o.bodyJson });
 
-        if (down && o.bodyJson?.includes('sku-1')) throw new Error('끊김');
+          if (down && o.bodyJson?.includes('sku-1')) throw new Error('끊김');
 
-        return { changed: true, movedQuantity: 0, toCode: 'Z-02-09' } as T;
-      },
+          return { changed: true, movedQuantity: 0, toCode: 'Z-02-09' };
+        }),
     },
   });
   const change = (skuId: string, idempotencyKey: string) =>
