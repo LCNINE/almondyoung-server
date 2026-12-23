@@ -158,12 +158,14 @@ function ActiveBoundary({
   const [navigator, setNavigator] = useState<WorkNavigator | null>(null);
   // 이동을 막은 화면 — 그 화면을 떠나거나 남은 작업이 바뀌면 지운다
   const [goBlockedAt, setGoBlockedAt] = useState<string | null>(null);
+
   const [holds, setHolds] = useState(0);
   const holdScreen = useCallback(() => {
     setHolds((n) => n + 1);
 
     return () => setHolds((n) => n - 1);
   }, []);
+
   const { state: readiness, recheck } = useWorkReadiness(runtime, authed);
   const ready = readiness.status === 'ready';
   const scope = ready ? readiness.scope : null;

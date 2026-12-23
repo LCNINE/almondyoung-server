@@ -30,9 +30,13 @@ export interface LabelQueueLine extends ShelfSku {
 export interface QueueReceipt {
   key: string;
   state: 'sent' | 'received' | 'rejected';
-  warehouseId: string;
-  skuIds: string[];
+  /** 앱을 다시 켜기 전에 보낸 적치는 창고와 상품을 몰라 null 이고, 모든 상품에 걸린 것으로 본다 */
+  warehouseId: string | null;
+  skuIds: string[] | null;
 }
+
+export const isReceiptOf = (r: QueueReceipt, at: string, skuId: string) =>
+  (r.warehouseId ?? at) === at && (r.skuIds?.includes(skuId) ?? true);
 
 export interface LabelQueueReceiveBody {
   ids: string[];

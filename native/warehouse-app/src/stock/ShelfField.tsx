@@ -95,12 +95,12 @@ export function ShelfField({
   /** 목록은 펴지 않고 포커스만 둔다 */
   autoFocus?: boolean;
   onText(text: string): void;
-  /** `entered` 는 Enter 나 목록에서 골랐다는 뜻이다. 칸을 떠나며 찾아진 것은 false */
-  onPick(shelf: Shelf, created: boolean, entered: boolean): void;
+  /** `enteredAt` 은 Enter 를 누르거나 목록에서 고른 때다. 칸을 떠나며 찾아진 것은 null */
+  onPick(shelf: Shelf, created: boolean, enteredAt: number | null): void;
   /** Enter 를 눌렀는데 등록된 선반이 없다 */
   onMissing?(text: string): void;
   /** `picked` 는 방금 `onPick` 으로 선반이 정해졌다는 뜻이다 */
-  onDone(picked: boolean): void;
+  onDone(picked: boolean, enteredAt: number): void;
 }) {
   const findShelf = useFindShelf();
   const id = useId();
@@ -260,21 +260,22 @@ export function ShelfField({
     list.current?.children[active]?.scrollIntoView?.({ block: 'nearest' });
   }, [active]);
 
-  const pick = (shelf: Shelf, created: boolean, entered = true) => {
+  const pick = (shelf: Shelf, created: boolean, enteredAt: number | null) => {
     turn.current += 1;
     setProblem(NO_PROBLEM);
     setCreatedId(created ? shelf.id : null);
     close();
-    onPick({ id: shelf.id, code: shelf.code }, created, entered);
+    onPick({ id: shelf.id, code: shelf.code }, created, enteredAt);
 
-    if (document.activeElement === input.current) onDone(true);
+    if (document.activeElement === input.current)
+      onDone(true, enteredAt ?? Date.now());
   };
 
   const pickWhenFound = async (
     asking: Promise<Shelf | null>,
     isNew: (shelf: Shelf) => boolean,
     errorText: (err: unknown) => string,
-    entered = true
+    enteredAt: number | null
   ) => {
     const at = turn.current;
     const mine = owner;
@@ -285,9 +286,9 @@ export function ShelfField({
 
       if (stale()) return;
 
-      if (shelf) return pick(shelf, isNew(shelf), entered);
+      if (shelf) return pick(shelf, isNew(shelf), enteredAt);
 
-      if (entered && onMissing) {
+      if (enteredAt !== null && onMissing) {
         onMissing(text);
         input.current?.select();
       }
@@ -296,22 +297,22 @@ export function ShelfField({
     }
   };
 
-  const resolve = (entered: boolean) => {
+  const resolve = (enteredAt: number | null) => {
     if (!warehouseId) return;
 
     // 칸을 떠나며 찾던 것이 뒤에 누른 Enter 를 대신하지 않게 한다.
-    if (entered) turn.current += 1;
+    if (enteredAt !== null) turn.current += 1;
 
     void pickWhenFound(
       findShelf(warehouseId, text),
       () => false,
       stockErrorText,
-      entered
+      enteredAt
     );
   };
 
-  const choose = (option: Option) => {
-    if (option.kind === 'shelf') return pick(option.shelf, false);
+  const choose = (option: Option, enteredAt: number) => {
+    if (option.kind === 'shelf') return pick(option.shelf, false, enteredAt);
     if (making.current) return;
 
     setProblem(NO_PROBLEM);
@@ -320,7 +321,8 @@ export function ShelfField({
     void pickWhenFound(
       create.mutateAsync(option.code),
       (shelf) => shelf.code === option.code,
-      refusalText
+      refusalText,
+      enteredAt
     ).finally(() => {
       making.current = false;
     });
@@ -340,12 +342,14 @@ export function ShelfField({
     } else if (e.key === 'Enter') {
       e.preventDefault();
 
-      if (open && options[active]) choose(options[active]);
-      else if (settled && exact) pick(exact, false);
-      else if (typing) resolve(true);
+      const enteredAt = Date.now();
+
+      if (open && options[active]) choose(options[active], enteredAt);
+      else if (settled && exact) pick(exact, false, enteredAt);
+      else if (typing) resolve(enteredAt);
       else {
         close();
-        onDone(false);
+        onDone(false, enteredAt);
       }
     }
   };
@@ -384,7 +388,7 @@ export function ShelfField({
         onClick={() => setOpen(true)}
         onBlur={() => {
           close();
-          if (typing && !making.current) resolve(false);
+          if (typing && !making.current) resolve(null);
         }}
         onKeyDown={onKeyDown}
       />
@@ -417,7 +421,7 @@ export function ShelfField({
                   id={`${id}-${o.key}`}
                   role="option"
                   aria-selected={o.key === activeKey}
-                  onClick={() => choose(o)}
+                  onClick={() => choose(o, Date.now())}
                 >
                   {o.kind === 'make' ? (
                     <span>

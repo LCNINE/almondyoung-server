@@ -34,7 +34,8 @@ import { SkuEditDialog } from './SkuEditDialog';
 import { LabelSettingWindow, PrintDialog } from './PrintDialog';
 import { AddToQueueDialog } from './AddToQueueDialog';
 import { LabelQueueWindow } from './LabelQueueWindow';
-import { useLabelQueue, type QueueReceipt } from './labelQueue';
+import { useLabelQueue } from './labelQueue';
+import { useReceipts } from './putaway';
 import type { PrintRaw } from '../core/hardware/print/labelPrinter';
 import { Pager } from '../core/design/Pager';
 import { RestockDialog } from './RestockDialog';
@@ -236,12 +237,7 @@ export function StockListPage({
   } | null>(null);
   const [dialog, setDialog] = useState<StockDialog | null>(null);
   const queue = useLabelQueue('created');
-  const [queueReceipts, setQueueReceipts] = useState<QueueReceipt[]>([]);
-  const noteReceipt = (next: QueueReceipt) =>
-    setQueueReceipts((now) => [
-      ...now.filter((r) => r.key !== next.key),
-      ...(next.state === 'rejected' ? [] : [next]),
-    ]);
+  const [queueReceipts, noteReceipt] = useReceipts();
   const [msg, setMsg] = useState('');
   const [batching, setBatching] = useState(false);
   const [io, setIo] = useState<{

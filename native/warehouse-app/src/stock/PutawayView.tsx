@@ -74,13 +74,14 @@ function partsOf(lines: PutawayRow['lines']): Part[] {
   return parts;
 }
 
+const totalOf = (parts: Part[]) =>
+  parts.flatMap((p) => p.lines).reduce((t, l) => t + l.quantity, 0);
+
 const summaryOf = ({ row, parts, at }: Sent) =>
-  workSummary([
-    {
-      name: row.name,
-      quantity: parts[at].lines.reduce((t, l) => t + l.quantity, 0),
-    },
-  ]);
+  workSummary([{ name: row.name, quantity: totalOf([parts[at]]) }]);
+
+const movedText = (left: number) =>
+  `작업 창고가 바뀌어 멈췄어요. 남은 수량은 ${count(left)}개예요. 적치를 닫고 다시 열어 주세요`;
 
 const isOpen = (row: PutawayRow) => row.lines.length > 0;
 
@@ -119,6 +120,12 @@ export function PutawayView({
   const { rows } = list;
   const latestRows = useRef(rows);
   latestRows.current = rows;
+
+  const { warehouseId: appWarehouseId } = useWarehouse();
+  const [openedIn] = useState(appWarehouseId);
+  const isMoved = useRef(false);
+  isMoved.current = appWarehouseId !== openedIn;
+
   const batch = usePutawayBatch();
   const runtime = useWorkRuntime();
   const runner = runtime?.runner;
@@ -133,7 +140,6 @@ export function PutawayView({
   const running = useRef(false);
   const mine = useRef(new Set<string>());
   const justPut = useRef<JustPut | null>(null);
-  const enteredAt = useRef(0);
   const closed = useRef(false);
   const field = useRef<HTMLDivElement>(null);
   const { toast, show } = useSaveToast();
@@ -182,6 +188,7 @@ export function PutawayView({
     current?.skuId ?? '',
     current ? warehouseId : null
   );
+
   const choose = (next: string | null) => {
     setChosen(next);
     setPlaced(NOTHING_PLACED);
@@ -254,6 +261,12 @@ export function PutawayView({
       let { isRemembered } = first;
 
       for (let at = first.at; at < first.parts.length; at += 1) {
+        if (at > first.at && isMoved.current) {
+          setUnsettled(null);
+
+          return setError(movedText(totalOf(first.parts.slice(at))));
+        }
+
         const res = await sendPart({ ...first, at, isRemembered });
 
         // 닫힌 화면은 나머지를 몰래 넣지 않는다. 다시 열면 남은 줄로 보인다.
@@ -285,15 +298,21 @@ export function PutawayView({
   };
 
   /** 다음 상품으로 넘어온 줄 모르고 스캐너가 같은 선반을 또 읽었을 수 있는지 */
-  const isRepeated = (shelf: Shelf) => {
+  const isRepeated = (shelf: Shelf, enteredAt: number) => {
     const last = justPut.current;
 
-    if (last?.shelfId !== shelf.id) return false;
+    if (!last) return false;
+
+    if (last.shelfId !== shelf.id) {
+      last.askedAt = undefined;
+
+      return false;
+    }
 
     if (last.askedAt !== undefined)
-      return enteredAt.current - last.askedAt < CONFIRM_MS;
+      return enteredAt - last.askedAt < CONFIRM_MS;
 
-    if (enteredAt.current - last.at >= REPEAT_MS) return false;
+    if (enteredAt - last.at >= REPEAT_MS) return false;
 
     last.askedAt = Date.now();
     show({
@@ -304,12 +323,14 @@ export function PutawayView({
     return true;
   };
 
-  const put = (shelf: Shelf) => {
+  /** `enteredAt` 은 선반을 찍거나 누른 때다. 선반을 찾는 데 걸린 시간은 세지 않는다 */
+  const put = (shelf: Shelf, enteredAt: number) => {
     if (!current || locked || running.current) return;
 
-    if (isRepeated(shelf)) return setPlaced(NOTHING_PLACED);
+    if (isMoved.current) return setError(movedText(current.quantity));
 
-    justPut.current = null;
+    if (isRepeated(shelf, enteredAt)) return setPlaced(NOTHING_PLACED);
+
     void send({
       row: current,
       shelf,
@@ -355,11 +376,6 @@ export function PutawayView({
       field.current?.querySelector('input')?.focus();
     }, [show])
   );
-
-  /** 선반을 찾는 데 걸린 시간은 빼고, 찍거나 누른 때로 센다 */
-  const noteEntered = () => {
-    enteredAt.current = Date.now();
-  };
 
   const exit = back ?? { label: '처음 화면', run: onHome };
 
@@ -485,11 +501,7 @@ export function PutawayView({
                   </b>
                 </div>
               </div>
-              <div
-                ref={field}
-                onKeyDownCapture={noteEntered}
-                onMouseDownCapture={noteEntered}
-              >
+              <div ref={field}>
                 <ShelfField
                   key={current.skuId}
                   sku={{
@@ -512,11 +524,11 @@ export function PutawayView({
                     setPlaced({ text, shelf: null });
                     setIsWrong(false);
                   }}
-                  onPick={(shelf, _created, entered) => {
+                  onPick={(shelf, _created, enteredAt) => {
                     setPlaced({ text: shelf.code, shelf });
                     setIsWrong(false);
 
-                    if (entered) put(shelf);
+                    if (enteredAt !== null) put(shelf, enteredAt);
                   }}
                   onMissing={(text) => {
                     setIsWrong(true);
@@ -525,8 +537,8 @@ export function PutawayView({
                       detail: unknownShelfText(text, canCreate),
                     });
                   }}
-                  onDone={(picked) => {
-                    if (!picked && placed.shelf) put(placed.shelf);
+                  onDone={(picked, enteredAt) => {
+                    if (!picked && placed.shelf) put(placed.shelf, enteredAt);
                   }}
                 />
               </div>

@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { useWarehouse } from '../app/warehouse-context';
 import { Select } from '../core/design/Select';
+import { useHoldShell } from '../core/design/shellChrome';
 import { useWarehouses } from '../domains/warehouse/useWarehouses';
 import { useWorkerIdentity } from '../app/useWorkerIdentity';
 import './stock.css';
@@ -44,6 +45,8 @@ export function StockLayout({
         : page === 'list'
           ? '재고 현황 목록'
           : '입출고 목록';
+
+  useHoldShell(Boolean(overlay));
 
   const escapeRef = useRef(onEscape);
   escapeRef.current = onEscape;

@@ -120,6 +120,8 @@ export function renderStock(
     beside?: ReactNode;
     /** 남은 작업을 알리는 전체 안내까지 띄운다. store 와 함께 준다 */
     boundary?: boolean;
+    /** 주면 라우터 안에서 화면 대신 이것을 그린다. 겉 화면을 함께 띄울 때 쓴다 */
+    shell?: ReactNode;
   } = {}
 ) {
   const calls: Call[] = [];
@@ -154,7 +156,7 @@ export function renderStock(
     component: () => (
       <>
         {opts.boundary && <WorkNavigationBridge station />}
-        <Outlet />
+        {opts.shell ?? <Outlet />}
       </>
     ),
   });

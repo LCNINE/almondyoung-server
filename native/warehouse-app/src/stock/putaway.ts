@@ -1,4 +1,5 @@
-import { useEffect } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useWorkRuntime } from '../core/operations/OperationContext';
 import { usePutawayPending } from '../domains/inbound/queries';
 import { seoulDate } from '../domains/inbound/receiptHistory';
 import {
@@ -6,6 +7,7 @@ import {
   type PutawayPendingItem,
   type ReceiptSource,
 } from '../domains/inbound/types';
+import type { QueueReceipt } from './labelQueue';
 
 export const PUT_NOW = '지금 선반에 넣기';
 export const PUTAWAY_BATCH_PATH = '/inbound/putaway/batch';
@@ -147,4 +149,64 @@ export function usePutawayRows(
       : null;
 
   return { rows, error: pending.error, isFetching, refetch: pending.refetch };
+}
+
+/** 이 화면의 창들이 보낸 입고와 적치의 결과. 이 화면이 보내지 않은 적치도 저장된 작업에서 찾아 함께 알린다 */
+export function useReceipts() {
+  const runner = useWorkRuntime()?.runner;
+  const [receipts, setReceipts] = useState<QueueReceipt[]>([]);
+  const mine = useRef(new Set<string>());
+
+  const put = useCallback(
+    (next: QueueReceipt) =>
+      setReceipts((now) => [
+        ...now.filter((r) => r.key !== next.key),
+        ...(next.state === 'rejected' ? [] : [next]),
+      ]),
+    []
+  );
+
+  const note = useCallback(
+    (next: QueueReceipt) => {
+      mine.current.add(next.key);
+      put(next);
+    },
+    [put]
+  );
+
+  useEffect(() => {
+    if (!runner) return;
+
+    const waiting = new Set<string>();
+
+    const look = () => {
+      const left = new Set(
+        runner
+          .getSnapshot()
+          .filter(
+            (op) => op.path === PUTAWAY_BATCH_PATH && !mine.current.has(op.id)
+          )
+          .map((op) => op.id)
+      );
+
+      for (const key of left) {
+        if (waiting.has(key)) continue;
+
+        waiting.add(key);
+        put({ key, state: 'sent', warehouseId: null, skuIds: null });
+      }
+
+      for (const key of waiting) {
+        if (left.has(key)) continue;
+
+        waiting.delete(key);
+        put({ key, state: 'received', warehouseId: null, skuIds: null });
+      }
+    };
+    look();
+
+    return runner.subscribe(look);
+  }, [runner, put]);
+
+  return [receipts, note] as const;
 }

@@ -36,7 +36,11 @@ import {
   useRetryKeys,
   useStockGroups,
 } from './api';
-import { useAddToLabelQueue, type QueueReceipt } from './labelQueue';
+import {
+  isReceiptOf,
+  useAddToLabelQueue,
+  type QueueReceipt,
+} from './labelQueue';
 import { PUT_NOW } from './putaway';
 import { PutawayButton } from './PutawayView';
 import { ShelfField } from './ShelfField';
@@ -210,6 +214,7 @@ function IoWindow({
     ? queuePref === '1'
     : mode === 'in' && tab === 'each';
   const [group, setGroup] = useState(initial);
+  const [picks, setPicks] = useState(0);
   const [find, setFind] = useState('');
   const [asked, setAsked] = useState<string | null>(null);
   const [qty, setQty] = useState<Record<string, string>>({});
@@ -467,17 +472,20 @@ function IoWindow({
   useEffect(() => {
     if (mode !== 'in' || !warehouseId) return;
 
+    // 상품을 모르는 적치는 그 전에 찾아 둔 상품을 나중에 골라도 다시 읽게 고를 때마다 센다.
+    const idOf = (r: QueueReceipt) => (r.skuIds ? r.key : `${r.key} ${picks}`);
+    const inBox = latest.current.group?.skus.map((s) => s.skuId) ?? [];
     const fresh = queueReceipts.filter(
       (r) =>
         r.state === 'received' &&
-        r.warehouseId === warehouseId &&
-        !rereadKeys.current.has(r.key)
+        (r.warehouseId ?? warehouseId) === warehouseId &&
+        !rereadKeys.current.has(idOf(r))
     );
-    const skuIds = [...new Set(fresh.flatMap((r) => r.skuIds))];
+    const skuIds = [...new Set(fresh.flatMap((r) => r.skuIds ?? inBox))];
 
     if (!skuIds.length) return;
 
-    for (const { key } of fresh) rereadKeys.current.add(key);
+    for (const r of fresh) rereadKeys.current.add(idOf(r));
     for (const skuId of skuIds) rereading.current.add(skuId);
 
     // 앞서 찍은 바코드가 재고를 더하는 중일 수 있어 차례를 기다려 읽는다.
@@ -490,23 +498,18 @@ function IoWindow({
           .map((id) => reread.current(warehouseId, id))
       )
     );
-  }, [mode, queueReceipts, warehouseId]);
+  }, [mode, queueReceipts, warehouseId, picks]);
 
   /** 인쇄대기 창이 보낸 입고의 결과를 아직 모르는 상품인지. */
   const isQueueSent = (at: string, skuId: string) =>
     latest.current.queueReceipts.some(
-      (r) =>
-        r.state === 'sent' && r.warehouseId === at && r.skuIds.includes(skuId)
+      (r) => r.state === 'sent' && isReceiptOf(r, at, skuId)
     );
 
   /** 그 상품을 인쇄대기로 입고한 것이 그사이 늘었는지 본다. */
   const queueReceivedOf = (at: string, skuId: string, all: QueueReceipt[]) =>
-    all.filter(
-      (r) =>
-        r.state === 'received' &&
-        r.warehouseId === at &&
-        r.skuIds.includes(skuId)
-    ).length;
+    all.filter((r) => r.state === 'received' && isReceiptOf(r, at, skuId))
+      .length;
 
   const write = async (lines: Line[]) => {
     if (!warehouseId) return;
@@ -1129,6 +1132,7 @@ function IoWindow({
                         className="btn sm"
                         onClick={() => {
                           setGroup(g);
+                          setPicks((n) => n + 1);
                           setAsked(null);
                           setQty({});
                           setPlaced({});
