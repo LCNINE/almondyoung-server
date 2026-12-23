@@ -387,3 +387,48 @@ it('결과 모름이 남아도 뒤 입력이 아직 저장되지 않았으면 �
   expect(leave.defaultPrevented).toBe(true);
   await act(async () => holdSave());
 });
+
+it('처리하며 덧붙여 저장한 내용은 다시 열었을 때 같은 ID 로 돌아온다', async () => {
+  const store = createOperationStore(crypto.randomUUID());
+  const getScope = async () => 'worker';
+  const runtime = {
+    store,
+    getScope,
+    runner: createOperationRunner({
+      store,
+      getScope,
+      api: { request: vi.fn() },
+    }),
+  };
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <OperationContext.Provider value={runtime}>
+      {children}
+    </OperationContext.Provider>
+  );
+  const seen: { id: string; shelf?: string }[] = [];
+  const first = renderHook(
+    () =>
+      useWorkScanQueue<{ code: string; shelf?: string }>(
+        async (event, id, keep) => {
+          seen.push({ id, shelf: event.shelf });
+          await keep({ ...event, shelf: 'Z-02-09' });
+          throw new Error('lost');
+        },
+        'keep:w1'
+      ),
+    { wrapper }
+  );
+  act(() => first.result.current.enqueue({ code: 'A' }));
+  await waitFor(() => expect(first.result.current.error()).toBeTruthy());
+  first.unmount();
+
+  renderHook(
+    () =>
+      useWorkScanQueue<{ code: string; shelf?: string }>(async (event, id) => {
+        seen.push({ id, shelf: event.shelf });
+      }, 'keep:w1'),
+    { wrapper }
+  );
+  await waitFor(() => expect(seen).toHaveLength(2));
+  expect(seen[1]).toEqual({ id: seen[0].id, shelf: 'Z-02-09' });
+});

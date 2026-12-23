@@ -16,9 +16,17 @@ export interface ShelfSku {
   canRememberUsual: boolean;
 }
 
-export const usualShelf = (
-  sku: Pick<ShelfSku, 'usualShelfId' | 'usualShelfCode'>
-): Shelf | null =>
+type UsualFields = {
+  usualShelfId?: string | null;
+  usualShelfCode?: string | null;
+};
+
+/** id 가 null 이면 없는 것이고, id 는 있는데 번호가 비었으면 다 읽지 못한 것이다. */
+export const isUsualUnread = ({ usualShelfId, usualShelfCode }: UsualFields) =>
+  usualShelfId === undefined ||
+  (usualShelfId !== null && !usualShelfCode?.trim());
+
+export const usualShelf = (sku: UsualFields): Shelf | null =>
   sku.usualShelfId && sku.usualShelfCode
     ? { id: sku.usualShelfId, code: sku.usualShelfCode }
     : null;
@@ -36,6 +44,40 @@ export async function findShelf(
   if (asTyped || !parsed || parsed === typed) return asTyped;
 
   return findShelfByCode(api, warehouseId, parsed);
+}
+
+const exactShelfQuery = (
+  api: ApiClient,
+  warehouseId: string | null,
+  text: string
+) => ({
+  queryKey: ['shelf-exact', warehouseId, shelfText(text)],
+  queryFn: () =>
+    warehouseId ? findShelf(api, warehouseId, text) : Promise.resolve(null),
+  networkMode: 'always' as const,
+  staleTime: 0,
+});
+
+/** 같은 글자를 찾는 중이면 그 요청을 함께 기다린다 — 칸을 떠날 때와 저장할 때가 겹친다. */
+export function useFindShelf() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+
+  return (warehouseId: string, text: string) =>
+    qc.fetchQuery(exactShelfQuery(api, warehouseId, text));
+}
+
+export function useExactShelf(
+  warehouseId: string | null,
+  text: string,
+  enabled: boolean
+) {
+  const api = useApiClient();
+
+  return useQuery({
+    ...exactShelfQuery(api, warehouseId, text),
+    enabled: enabled && warehouseId !== null,
+  });
 }
 
 /** 없는 번호를 만들 수 있는 자리인지 — 열은 있어야 하고 랙은 처음이어도 된다. */
@@ -80,6 +122,7 @@ export function useCreateShelf(warehouseId: string | null) {
     onSettled: () => {
       for (const key of [
         'location-search',
+        'shelf-exact',
         'shelf-racks',
         'racks',
         'rack-locations',

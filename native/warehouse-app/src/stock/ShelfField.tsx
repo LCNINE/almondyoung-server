@@ -5,7 +5,6 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
-import { useApiClient } from '../core/data/ApiClientProvider';
 import {
   useSkuWarehouseStock,
   useSystemLocations,
@@ -23,8 +22,10 @@ import {
   withParticle,
 } from './shelfCode';
 import {
-  findShelf,
+  isUsualUnread,
   useCreateShelf,
+  useExactShelf,
+  useFindShelf,
   useShelfPlace,
   usualShelf,
   type Shelf,
@@ -34,6 +35,7 @@ import {
 export type { Shelf, ShelfSku } from './shelves';
 
 const MAX_FOUND = 7;
+const NO_PROBLEM = { owner: '', said: '' };
 const LIST_SIZE = { width: 290, height: 360 };
 
 type Option =
@@ -46,6 +48,8 @@ function hintOf(
   text: string,
   created: boolean
 ) {
+  if (isUsualUnread(sku)) return '정해진 선반을 읽지 못했어요';
+
   const usual = usualShelf(sku);
 
   if (usual && value?.id === usual.id) return '정해진 선반';
@@ -83,17 +87,20 @@ export function ShelfField({
   onPick(shelf: Shelf, created: boolean): void;
   onDone(): void;
 }) {
-  const api = useApiClient();
+  const findShelf = useFindShelf();
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
-  const latestText = useRef(text);
-  latestText.current = text;
+  const list = useRef<HTMLUListElement>(null);
+  const owner = JSON.stringify([warehouseId, sku.skuId, text]);
+  const latestOwner = useRef(owner);
+  latestOwner.current = owner;
+  const making = useRef(false);
   const turn = useRef(0);
   const [open, setOpen] = useState(false);
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [createdId, setCreatedId] = useState<string | null>(null);
-  const [error, setError] = useState('');
-  const place = useFloating(input, open, LIST_SIZE);
+  const [problem, setProblem] = useState(NO_PROBLEM);
+  const error = problem.owner === owner ? problem.said : '';
 
   useEffect(
     () => () => {
@@ -148,13 +155,20 @@ export function ShelfField({
   };
 
   const parsed = parseShelfCode(text);
-  const found = typing ? (search.data?.items ?? []) : [];
-  const exact =
+  const settled = typing && search.isSuccess && !search.isPlaceholderData;
+  const found: Shelf[] = settled ? search.data.items : [];
+  const listed =
     found.find((l) => l.code === shelfText(text)) ??
     found.find((l) => l.code === parsed);
-  const settled = typing && search.isSuccess && !search.isPlaceholderData;
-  const missing =
-    settled && !exact && hasAllMatches(search.data) ? parsed : null;
+  // 검색 결과가 한 쪽을 넘으면 정확히 맞는 선반이 뒤 쪽에 있을 수 있다.
+  const beyond = useExactShelf(
+    at,
+    text,
+    settled && parsed !== null && !listed && !hasAllMatches(search.data)
+  );
+  const exact = listed ?? (settled ? beyond.data : null) ?? null;
+  const known = hasAllMatches(search.data) || beyond.data !== undefined;
+  const missing = settled && !exact && known ? parsed : null;
   const spot = useShelfPlace(at, canCreate ? missing : null);
   const canMake =
     canCreate &&
@@ -163,7 +177,7 @@ export function ShelfField({
     spot.hasRack !== undefined;
 
   const options: Option[] = typing
-    ? [...(exact ? [exact] : []), ...found.filter((l) => l !== exact)]
+    ? [...(exact ? [exact] : []), ...found.filter((l) => l.id !== exact?.id)]
         .slice(0, MAX_FOUND)
         .map(optionOf)
     : [
@@ -183,6 +197,7 @@ export function ShelfField({
         : '선반 번호를 적거나 찍어 주세요';
 
     if (search.isError) return stockErrorText(search.error);
+    if (beyond.error) return stockErrorText(beyond.error);
     if (!settled) return '';
 
     if (!canCreate)
@@ -213,10 +228,17 @@ export function ShelfField({
     setOpen(false);
     setActiveKey(null);
   };
+  const place = useFloating(input, open, LIST_SIZE, close);
+
+  useEffect(() => {
+    if (active < 0) return;
+
+    list.current?.children[active]?.scrollIntoView?.({ block: 'nearest' });
+  }, [active]);
 
   const pick = (shelf: Shelf, created: boolean) => {
     turn.current += 1;
-    setError('');
+    setProblem(NO_PROBLEM);
     setCreatedId(created ? shelf.id : null);
     close();
     onPick({ id: shelf.id, code: shelf.code }, created);
@@ -229,16 +251,16 @@ export function ShelfField({
     isNew: (shelf: Shelf) => boolean,
     errorText: (err: unknown) => string
   ) => {
-    const mine = turn.current;
-    const asked = text;
-    const stale = () => mine !== turn.current || latestText.current !== asked;
+    const at = turn.current;
+    const mine = owner;
+    const stale = () => at !== turn.current || latestOwner.current !== mine;
 
     try {
       const shelf = await asking;
 
       if (shelf && !stale()) pick(shelf, isNew(shelf));
     } catch (err) {
-      if (!stale()) setError(errorText(err));
+      if (!stale()) setProblem({ owner: mine, said: errorText(err) });
     }
   };
 
@@ -246,7 +268,7 @@ export function ShelfField({
     if (!warehouseId) return;
 
     void pickWhenFound(
-      findShelf(api, warehouseId, text),
+      findShelf(warehouseId, text),
       () => false,
       stockErrorText
     );
@@ -254,15 +276,18 @@ export function ShelfField({
 
   const choose = (option: Option) => {
     if (option.kind === 'shelf') return pick(option.shelf, false);
-    if (create.isPending) return;
+    if (making.current) return;
 
-    setError('');
+    setProblem(NO_PROBLEM);
     // 같은 칸이 다른 자릿수로 이미 있으면 서버가 그 선반을 돌려준다.
+    making.current = true;
     void pickWhenFound(
       create.mutateAsync(option.code),
       (shelf) => shelf.code === option.code,
       refusalText
-    );
+    ).finally(() => {
+      making.current = false;
+    });
   };
 
   const onKeyDown = (e: ReactKeyboardEvent) => {
@@ -310,7 +335,7 @@ export function ShelfField({
         value={text}
         onChange={(e) => {
           turn.current += 1;
-          setError('');
+          setProblem(NO_PROBLEM);
           setActiveKey(null);
           setOpen(true);
           onText(e.target.value);
@@ -322,7 +347,7 @@ export function ShelfField({
         onClick={() => setOpen(true)}
         onBlur={() => {
           close();
-          if (typing && !create.isPending) resolve();
+          if (typing && !making.current) resolve();
         }}
         onKeyDown={onKeyDown}
       />
@@ -335,15 +360,20 @@ export function ShelfField({
           {hint}
         </span>
       )}
-      {open && (
+      {open && <EscapeLayer onClose={close} />}
+      {open && (options.length > 0 || guideText) && (
         <div
           className="shelflist"
           style={place}
           onMouseDown={(e) => e.preventDefault()}
         >
-          <EscapeLayer onClose={close} />
           {options.length > 0 && (
-            <ul role="listbox" id={`${id}-list`} aria-label={`${label} 목록`}>
+            <ul
+              ref={list}
+              role="listbox"
+              id={`${id}-list`}
+              aria-label={`${label} 목록`}
+            >
               {options.map((o) => (
                 <li
                   key={o.key}

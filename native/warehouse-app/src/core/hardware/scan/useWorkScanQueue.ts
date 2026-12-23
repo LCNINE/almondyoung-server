@@ -11,7 +11,12 @@ export const SCAN_STORAGE_MESSAGE =
   '스캔을 저장하지 못했어요. 이 화면을 유지한 채 저장 공간을 확보하고 다시 확인해 주세요. 상품은 다시 찍지 마세요.';
 /** Store every accepted physical input before consuming it; reuse its ID on restart. */
 export function useWorkScanQueue<T>(
-  consume: (event: T, eventId: string) => Promise<void>,
+  consume: (
+    event: T,
+    eventId: string,
+    /** 이 입력에 붙는 내용을 바꿔 저장한다. 다시 재생될 때 바꾼 내용이 온다 */
+    keep: (data: T) => Promise<void>
+  ) => Promise<void>,
   storageKey?: string,
   /** 남은 입력이 있어도 화면을 떠나도 되는가 — 저장된 입력은 다시 열 때 같은 키로 재생된다 */
   canLeave?: () => boolean
@@ -27,7 +32,17 @@ export function useWorkScanQueue<T>(
   const [queue] = useState(() =>
     createWorkScanQueue<ScanRecord<T>>(async (event) => {
       if (detached.current) throw new DetachedQueueError();
-      await consumeRef.current(event.data, event.id);
+      await consumeRef.current(event.data, event.id, async (data) => {
+        if (runtime && storageId.current)
+          await runtime.store.draft<ScanRecord<T>[]>(
+            await storageId.current,
+            (events) =>
+              (events ?? []).map((e) =>
+                e.id === event.id ? { ...e, data } : e
+              )
+          );
+        event.data = data;
+      });
       if (runtime && storageId.current)
         await runtime.store.draft<ScanRecord<T>[]>(
           await storageId.current,

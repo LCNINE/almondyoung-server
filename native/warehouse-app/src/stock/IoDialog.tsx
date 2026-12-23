@@ -7,6 +7,12 @@ import { useApiClient } from '../core/data/ApiClientProvider';
 import { ApiError } from '../core/data/httpClient';
 import { localStoragePrefs, type DevicePrefs } from '../core/data/devicePrefs';
 import { errorMessage } from '../core/data/errorMessage';
+import {
+  SCAN_STORAGE_MESSAGE,
+  useWorkScanQueue,
+} from '../core/hardware/scan/useWorkScanQueue';
+import { useWorkRuntime } from '../core/operations/OperationContext';
+import { WorkBlockedError } from '../core/operations/operationStore';
 import { useWorkPermissions } from '../core/operations/useWorkCapabilities';
 import { useSimpleInbound } from '../domains/inbound/mutations';
 import {
@@ -14,6 +20,7 @@ import {
   SaveToast,
   useSaveToast,
 } from '../domains/inbound/SaveToast';
+import { ReceiveScanRecovery } from '../domains/inbound/ReceiveScanRecovery';
 import { scanIncrement } from '../domains/inbound/packingUnit';
 import { useAdjustStock } from '../domains/inventory/useAdjustStock';
 import { useSkuByBarcode } from '../domains/inventory/useSkuByBarcode';
@@ -33,7 +40,13 @@ import { useAddToLabelQueue } from './labelQueue';
 import { parseShelfCode, shelfText, withParticle } from './shelfCode';
 import { ShelfField } from './ShelfField';
 import { ShelfHelp } from './ShelfHelp';
-import { findShelf, usualShelf, type Shelf } from './shelves';
+import {
+  isUsualUnread,
+  useFindShelf,
+  usualShelf,
+  type Shelf,
+  type ShelfSku,
+} from './shelves';
 import { UNSUPPORTED } from './StockMenus';
 import { groupKey } from './StockRows';
 import { useEscape } from './StockWindow';
@@ -60,11 +73,16 @@ interface Placed {
   shelf: Shelf | null;
 }
 
+type Usual = Omit<ShelfSku, 'skuId'>;
+
 interface Scan {
+  warehouseId: string;
   code: string;
   quantity: string;
   memo: string;
   toQueue: boolean;
+  /** 처음 보낼 때 정해진 상품과 선반. 다시 보내도 그대로 쓴다 */
+  line?: Line;
 }
 
 type Mistake =
@@ -73,6 +91,23 @@ type Mistake =
   | { kind: 'shelf'; skuId: string };
 
 const USUAL_UNREAD = '정해진 선반을 읽지 못해 입고하지 않았어요.';
+
+class ClosedError extends Error {}
+
+const itemsOf = (lines: Line[]) =>
+  lines.map((l) => ({
+    skuId: l.skuId,
+    quantity: l.quantity,
+    ...(l.shelf && { locationId: l.shelf.id }),
+    ...(l.shelf && l.remember && { rememberAsUsual: true }),
+    ...(l.memo && { memo: l.memo }),
+  }));
+
+const without = <T,>(all: Record<string, T>, skuId: string) => {
+  const { [skuId]: _, ...rest } = all;
+
+  return rest;
+};
 
 const COLUMN_WIDTHS = {
   in: ['13%', '19%', '19%', '7%', '12%', '9%', '12%', '9%'],
@@ -96,21 +131,39 @@ function inboundDetail(lines: Line[], oneLeft: string) {
     : `${what} 입고`;
 }
 
-export function IoDialog({
-  mode,
-  group: initial,
-  onClose,
-  onHistory,
-  onOpenQueue,
-  prefs = localStoragePrefs,
-}: {
+interface IoDialogProps {
   mode: 'in' | 'out';
   group?: StockGroup;
   onClose(): void;
   onHistory(group: StockGroup, sku: StockSku): void;
   onOpenQueue(): void;
   prefs?: DevicePrefs;
-}) {
+}
+
+export function IoDialog(props: IoDialogProps) {
+  const { warehouseId } = useWarehouse();
+  const [openedAt] = useState(warehouseId);
+
+  if (props.mode === 'out') return <IoWindow {...props} />;
+
+  // 창고가 바뀌면 처음부터 다시 연다. 받아 온 상품의 재고와 선반은 앞 창고 것이다.
+  return (
+    <IoWindow
+      key={warehouseId}
+      {...props}
+      group={warehouseId === openedAt ? props.group : undefined}
+    />
+  );
+}
+
+function IoWindow({
+  mode,
+  group: initial,
+  onClose,
+  onHistory,
+  onOpenQueue,
+  prefs = localStoragePrefs,
+}: IoDialogProps) {
   const io = mode === 'out' ? '출고' : '입고';
   const api = useApiClient();
   const qc = useQueryClient();
@@ -142,15 +195,65 @@ export function IoDialog({
   const running = useRef(false);
   const retry = useRetryKeys();
   const inputs = useRef<Array<HTMLInputElement | null>>([]);
-  const permissions = useWorkPermissions();
+  const permissions = useWorkPermissions(mode === 'in');
   const canCreateShelf = permissions.data?.createShelf === true;
   const [placed, setPlaced] = useState<Record<string, Placed>>({});
   const [mistake, setMistake] = useState<Mistake | null>(null);
   const box = useRef<HTMLElement>(null);
-  const scans = useRef<Scan[]>([]);
-  const unclearShelves = useRef(new Map<string, Shelf | undefined>());
+  const barInput = useRef<HTMLInputElement>(null);
+  const failures = useRef<string[]>([]);
+  const turn = useRef<Promise<unknown>>(Promise.resolve());
+  const closed = useRef(false);
+  const latest = useRef({ qty, placed, memo, group });
+  latest.current = { qty, placed, memo, group };
+  const findShelf = useFindShelf();
+  const runtime = useWorkRuntime();
 
-  useEscape(onClose);
+  useEffect(() => {
+    closed.current = false;
+
+    return () => {
+      closed.current = true;
+    };
+  }, []);
+
+  const stopIfClosed = () => {
+    if (closed.current) throw new ClosedError();
+  };
+
+  const inTurn = <T,>(go: () => Promise<T>) => {
+    const mine = turn.current.then(go);
+    turn.current = mine.catch(() => {});
+
+    return mine;
+  };
+
+  /** 저장된 스캔은 결과를 모르거나 멈춘 채로 떠나도 다시 열 때 이어진다. */
+  const canLeaveScans = (): boolean =>
+    runtime !== null &&
+    (Boolean(scanQueue.error()) ||
+      runtime.runner
+        .getSnapshot()
+        .some(
+          (op) =>
+            op.path === '/inbound/simple' &&
+            (op.status === 'uncertain' || op.attempts > 1)
+        ));
+
+  const scanQueue = useWorkScanQueue<Scan>(
+    (event, id, keep) => receiveScan(event, id, keep),
+    mode === 'in' && warehouseId ? `stock-inbound:${warehouseId}` : undefined,
+    canLeaveScans
+  );
+
+  const close = () => {
+    if (scanQueue.size() > 0 && (scanQueue.unsaved() || !canLeaveScans()))
+      return setErr('찍은 바코드를 입고하는 중이에요. 끝나면 닫아 주세요');
+
+    onClose();
+  };
+
+  useEscape(close);
 
   useEffect(() => {
     if (mistake)
@@ -194,37 +297,19 @@ export function IoDialog({
     show({ kind: 'warn', detail });
   };
 
-  const applied = (skuId: string, delta: number, remembered?: Shelf) => {
+  const patchSku = (skuId: string, next: (s: StockSku) => Partial<StockSku>) =>
     setGroup(
       (g) =>
         g && {
           ...g,
           skus: g.skus.map((x) =>
-            x.skuId === skuId
-              ? {
-                  ...x,
-                  onHandQuantity: x.onHandQuantity + delta,
-                  ...(remembered && {
-                    usualShelfId: remembered.id,
-                    usualShelfCode: remembered.code,
-                    canRememberUsual: false,
-                  }),
-                }
-              : x
+            x.skuId === skuId ? { ...x, ...next(x) } : x
           ),
         }
     );
-    setQty((q) => {
-      const { [skuId]: _, ...rest } = q;
 
-      return rest;
-    });
-    setPlaced((p) => {
-      const { [skuId]: _, ...rest } = p;
-
-      return rest;
-    });
-  };
+  const counted = (skuId: string, delta: number) =>
+    patchSku(skuId, (s) => ({ onHandQuantity: s.onHandQuantity + delta }));
 
   const toggleQueue = (on: boolean) => {
     const next = on ? '1' : '0';
@@ -264,32 +349,55 @@ export function IoDialog({
     retry.done(body);
   };
 
-  const receive = async (
-    lines: Line[],
-    { oneLeft, on }: { oneLeft: string; on?: boolean }
-  ) => {
-    if (!warehouseId) return;
-
-    await sendOnce(
-      {
-        warehouseId,
-        items: lines.map((l) => ({
-          skuId: l.skuId,
-          quantity: l.quantity,
-          ...(l.shelf && { locationId: l.shelf.id }),
-          ...(l.shelf && l.remember && { rememberAsUsual: true }),
-          ...(l.memo && { memo: l.memo }),
-        })),
-      },
-      inbound.mutateAsync
-    );
-    for (const l of lines)
-      applied(l.skuId, l.quantity, l.remember ? l.shelf : undefined);
+  const received = (lines: Line[], oneLeft: string, on?: boolean) => {
+    for (const l of lines) counted(l.skuId, l.quantity);
     queue(lines, on);
     void qc.invalidateQueries({ queryKey: ['stock-groups'] });
-    setErr('');
-    setMistake(null);
     show({ kind: 'ok', detail: inboundDetail(lines, oneLeft) });
+  };
+
+  const readUsual = async (at: string, skuId: string): Promise<Usual> => {
+    const stock = await api
+      .request<SkuWarehouseStock>({
+        path: `/inventory/stocks/sku/${encodeURIComponent(skuId)}/warehouse/${encodeURIComponent(at)}`,
+      })
+      .catch((e: unknown) => {
+        throw new StockError(`${USUAL_UNREAD} ${errorMessage(e)}`);
+      });
+
+    if (isUsualUnread(stock))
+      throw new StockError(`${USUAL_UNREAD} 관리자에게 문의해 주세요`);
+
+    return {
+      usualShelfId: stock.usualShelfId ?? null,
+      usualShelfCode: stock.usualShelfCode ?? null,
+      canRememberUsual: stock.canRememberUsual === true,
+    };
+  };
+
+  /** 그사이 새로 적은 선반은 남기고, 보낸 선반만 지운다. */
+  const dropPlaced = (skuId: string, sent: Placed) =>
+    setPlaced((p) => {
+      const now = p[skuId];
+      const same = now?.shelf
+        ? now.shelf.id === sent.shelf?.id
+        : now?.text === sent.text;
+
+      return same ? without(p, skuId) : p;
+    });
+
+  const rereadUsual = async (at: string, skuId: string, sent: Placed) => {
+    try {
+      const usual = await readUsual(at, skuId);
+      patchSku(skuId, () => usual);
+      dropPlaced(skuId, sent);
+    } catch {
+      // 기억됐는지 모르는 상태로 둔다. 다음에 입고할 때 다시 읽는다.
+      patchSku(skuId, () => ({
+        usualShelfId: sent.shelf?.id ?? null,
+        usualShelfCode: null,
+      }));
+    }
   };
 
   const write = async (lines: Line[]) => {
@@ -325,7 +433,8 @@ export function IoDialog({
           reason: l.memo ? `출고 · ${l.memo}` : '출고',
         };
         await sendOnce(body, adjust.mutateAsync);
-        applied(l.skuId, -l.quantity);
+        counted(l.skuId, -l.quantity);
+        setQty((q) => without(q, l.skuId));
         queue([l]);
       }
     } finally {
@@ -352,33 +461,70 @@ export function IoDialog({
     } finally {
       running.current = false;
       setBusy(false);
-
-      if (scans.current.length) void run(receiveScans);
     }
   };
 
-  const receiveTyped = async (typed: StockSku[]) => {
-    if (!warehouseId) return;
+  /** 확인을 시작한 뒤 작업자가 고쳤는지. 적은 번호가 찾은 선반으로 바뀐 것은 고친 것이 아니다. */
+  const isEdited = (lines: Array<{ skuId: string; sent: Placed }>) => {
+    const now = latest.current;
+
+    return (
+      now.qty !== qty ||
+      now.memo !== memo ||
+      (now.group && groupKey(now.group)) !== (shown && groupKey(shown)) ||
+      lines.some(({ skuId, sent }) => {
+        const place = now.placed[skuId];
+
+        return place?.shelf
+          ? place.shelf.id !== sent.shelf?.id
+          : place !== undefined && place.text !== sent.text;
+      })
+    );
+  };
+
+  const receiveTyped = async (typed: StockSku[], at: string) => {
     if (!typed.length)
       return refuse('입고수량을 넣어 주세요', { kind: 'no-qty' });
     if (typed.some((s) => scannedIntoQty(qty[s.skuId] ?? '')))
       return refuse(SCANNED_INTO_QTY, { kind: 'scanned-qty' });
 
-    const lines: Line[] = [];
+    const note = memo.trim();
+    const lines: Array<Line & { sent: Placed }> = [];
 
     for (const s of typed) {
       const { skuId, skuName } = s;
-      const { text, shelf } = placedOf(s);
       const wrong: Mistake = { kind: 'shelf', skuId };
-      const at =
-        shelf ?? (text.trim() ? await findShelf(api, warehouseId, text) : null);
+      let known = s;
 
-      if (!at && text.trim())
+      if (isUsualUnread(s)) {
+        try {
+          const usual = await readUsual(at, skuId);
+          known = { ...s, ...usual };
+          patchSku(skuId, () => usual);
+        } catch (e) {
+          return refuse(stockErrorText(e), wrong);
+        }
+      }
+
+      const { text, shelf } = placedOf(known);
+      const found = shelf ?? (text.trim() ? await findShelf(at, text) : null);
+      const sent = { text, shelf: found };
+
+      stopIfClosed();
+
+      if (isEdited([...lines, { skuId, sent }]))
+        return show({
+          kind: 'warn',
+          detail:
+            '확인하는 사이 내용이 바뀌어 입고하지 않았어요. 다시 눌러 주세요',
+        });
+
+      if (!found && text.trim())
         return refuse(
           `없는 위치예요 ${parseShelfCode(text) ?? shelfText(text)} · ${canCreateShelf ? '위치 칸에서 고르거나 새로 만들어 주세요' : '관리자에게 요청해 주세요'}`,
           wrong
         );
-      if (!at && usualShelf(s))
+      if (!found && usualShelf(known))
         return refuse(
           `${withParticle(skuName, '을', '를')} 넣을 선반을 골라 주세요`,
           wrong
@@ -388,13 +534,26 @@ export function IoDialog({
         skuId,
         name: skuName,
         quantity: Number(qty[skuId]),
-        memo: memo.trim(),
-        shelf: at ?? undefined,
-        remember: at !== null && s.canRememberUsual,
+        memo: note,
+        shelf: found ?? undefined,
+        remember: found !== null && known.canRememberUsual,
+        sent,
       });
     }
 
-    await receive(lines, { oneLeft: '아직 선반에 안 넣었어요' });
+    await sendOnce({ warehouseId: at, items: itemsOf(lines) }, (body) =>
+      inbound.mutateAsync(body)
+    );
+    setErr('');
+    setMistake(null);
+    received(lines, '아직 선반에 안 넣었어요');
+
+    for (const { skuId, remember, sent } of lines) {
+      setQty((q) => (q[skuId] === qty[skuId] ? without(q, skuId) : q));
+
+      if (remember) void rereadUsual(at, skuId, sent);
+      else dropPlaced(skuId, sent);
+    }
   };
 
   const save = () =>
@@ -403,7 +562,10 @@ export function IoDialog({
 
       const typed = shown.skus.filter((s) => Number(qty[s.skuId] || 0) > 0);
 
-      if (mode === 'in') return receiveTyped(typed);
+      if (mode === 'in')
+        return warehouseId
+          ? inTurn(() => receiveTyped(typed, warehouseId))
+          : undefined;
       if (!typed.length) return setErr(`${io}수량을 넣어 주세요`);
       if (typed.some((s) => (qty[s.skuId] ?? '').length >= 8))
         return setErr(SCANNED_INTO_QTY);
@@ -418,82 +580,79 @@ export function IoDialog({
       );
     });
 
-  const readUsualShelf = async (skuId: string) => {
-    const stock = await api
-      .request<SkuWarehouseStock>({
-        path: `/inventory/stocks/sku/${encodeURIComponent(skuId)}/warehouse/${encodeURIComponent(warehouseId ?? '')}`,
-      })
-      .catch((e: unknown) => {
-        throw new StockError(`${USUAL_UNREAD} ${errorMessage(e)}`);
-      });
-    const { usualShelfId, usualShelfCode = null } = stock;
-
-    if (usualShelfId === undefined)
-      throw new StockError(`${USUAL_UNREAD} 관리자에게 문의해 주세요`);
-
-    return usualShelf({ usualShelfId, usualShelfCode }) ?? undefined;
+  const failScan = (text: string) => {
+    failures.current.push(text);
+    setErr(failures.current.join(' · '));
   };
 
-  const receiveScan = async (scanned: Scan) => {
-    const { code } = scanned;
-    const n = Number(scanned.quantity);
+  const resolveScan = async (scanned: Scan): Promise<Line> => {
+    const { code, quantity, memo: note } = scanned;
+    const n = Number(quantity);
 
-    if (scannedIntoQty(scanned.quantity))
-      throw new StockError(SCANNED_INTO_QTY);
+    if (scannedIntoQty(quantity)) throw new StockError(SCANNED_INTO_QTY);
     if (!(n > 0)) throw new StockError('수량을 넣어 주세요');
 
-    const [hit] = await byBarcode.mutateAsync(code);
+    const [hit] = await byBarcode.mutateAsync(code).catch((e: unknown) => {
+      throw new StockError(
+        `상품을 찾지 못해 입고하지 않았어요 ${code}. ${errorMessage(e)}`
+      );
+    });
 
     if (!hit) throw new StockError(`등록되지 않은 바코드예요 ${code}`);
 
-    const line = {
+    return {
       skuId: hit.id,
       name: hit.name,
       quantity: n * scanIncrement(hit, code),
-      memo: scanned.memo,
+      memo: note,
+      shelf:
+        usualShelf(await readUsual(scanned.warehouseId, hit.id)) ?? undefined,
     };
-    // 결과를 모르는 입고를 다시 찍으면 그때의 선반으로 보낸다 — 본문이 달라지면 두 번 들어간다.
-    const asked = JSON.stringify([warehouseId, line]);
-    const shelf = unclearShelves.current.has(asked)
-      ? unclearShelves.current.get(asked)
-      : await readUsualShelf(hit.id);
-    unclearShelves.current.set(asked, shelf);
-
-    try {
-      await receive([{ ...line, shelf }], {
-        oneLeft: '정해진 선반이 없어 적치에 남겼어요',
-        on: scanned.toQueue,
-      });
-    } catch (e) {
-      if (isRefused(e)) unclearShelves.current.delete(asked);
-
-      throw e;
-    }
-
-    unclearShelves.current.delete(asked);
   };
 
-  const receiveScans = async () => {
-    const failed: string[] = [];
+  const receiveScan = async (
+    scanned: Scan,
+    id: string,
+    keep: (data: Scan) => Promise<void>
+  ) => {
+    stopIfClosed();
+    let { line } = scanned;
 
-    for (let next = scans.current.shift(); next; next = scans.current.shift()) {
+    if (!line) {
       try {
-        await receiveScan(next);
+        line = await resolveScan(scanned);
       } catch (e) {
-        failed.push(refusalText(e, [400]));
+        stopIfClosed();
 
-        if (!(e instanceof StockError) && !isRefused(e)) {
-          const rest = scans.current.splice(0).map((s) => s.code);
+        return failScan(stockErrorText(e));
+      }
+      await keep({ ...scanned, line });
+    }
 
-          if (rest.length)
-            failed.push(
-              `뒤에 찍은 ${rest.join(', ')} 는 입고하지 않았어요. 다시 찍어 주세요`
-            );
-        }
+    const lines = [line];
+
+    await inTurn(async () => {
+      stopIfClosed();
+
+      try {
+        await inbound.mutateAsync({
+          warehouseId: scanned.warehouseId,
+          items: itemsOf(lines),
+          idempotencyKey: id,
+        });
+      } catch (e) {
+        if (!isRefused(e)) throw e;
+
+        stopIfClosed();
+
+        return failScan(refusalText(e, [400]));
       }
 
-      setErr(failed.join(' · '));
-    }
+      // 닫힌 창에서 끝난 스캔은 남겨 두고, 다시 열린 창이 같은 결과를 받아 마무리한다.
+      stopIfClosed();
+      setErr(failures.current.join(' · '));
+      received(lines, '정해진 선반이 없어 적치에 남겼어요', scanned.toQueue);
+    });
   };
 
   const scan = () => {
@@ -502,14 +661,18 @@ export function IoDialog({
 
     if (!code) return;
     if (mode === 'in') {
-      scans.current.push({
+      if (!warehouseId) return;
+      if (scanQueue.size() === 0) failures.current = [];
+
+      setQueueNote('');
+
+      return scanQueue.enqueue({
+        warehouseId,
         code,
         quantity: barQty,
         memo: memo.trim(),
         toQueue,
       });
-
-      return run(receiveScans);
     }
     if (running.current)
       return setErr(
@@ -549,6 +712,12 @@ export function IoDialog({
       e.preventDefault();
       inputs.current[i + (e.key === 'ArrowDown' ? 1 : -1)]?.focus();
     } else enter(() => void save())(e);
+  };
+
+  const scanError = scanQueue.error();
+  const settleScan = (go: () => Promise<void>) => {
+    void go().catch(() => {});
+    barInput.current?.focus();
   };
 
   const tabCls = (on: boolean) => (on ? 'tab on' : 'tab');
@@ -679,7 +848,7 @@ export function IoDialog({
       >
         <div className="pophead">
           <h2>상품 {io}</h2>
-          <button type="button" className="btn" onClick={onClose}>
+          <button type="button" className="btn" onClick={close}>
             닫기 <span className="kbd">Esc</span>
           </button>
         </div>
@@ -836,6 +1005,7 @@ export function IoDialog({
                     aria-label="바코드 번호"
                     placeholder="상품 바코드를 찍어 주세요"
                     autoFocus
+                    ref={barInput}
                     value={bar}
                     onChange={(e) => setBar(e.target.value)}
                     onKeyDown={enter(() => void scan())}
@@ -855,6 +1025,24 @@ export function IoDialog({
           <div className="errline" role="alert">
             {err}
           </div>
+        )}
+        {scanError !== undefined && (
+          <ReceiveScanRecovery
+            message={
+              scanQueue.storageError()
+                ? SCAN_STORAGE_MESSAGE
+                : scanError instanceof WorkBlockedError
+                  ? scanError.message
+                  : stockErrorText(scanError)
+            }
+            busy={false}
+            canRetry
+            canExclude={
+              scanError instanceof WorkBlockedError && !scanQueue.storageError()
+            }
+            onRetry={() => settleScan(scanQueue.retryHead)}
+            onExclude={() => settleScan(scanQueue.rejectHead)}
+          />
         )}
         {queueNote && (
           <div className="errline" role="alert">

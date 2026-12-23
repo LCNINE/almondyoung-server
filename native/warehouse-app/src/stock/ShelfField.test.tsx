@@ -112,13 +112,14 @@ function setup({
         : null;
     const [value, setValue] = useState<Shelf | null>(usual);
     const [text, setText] = useState(usual?.code ?? '');
+    const [warehouseId, setWarehouseId] = useState('w-1');
     useEscape(onEscape);
 
     return (
       <>
         <ShelfField
           sku={sku}
-          warehouseId="w-1"
+          warehouseId={warehouseId}
           label="화이트 위치"
           value={value}
           text={text}
@@ -136,6 +137,9 @@ function setup({
           onDone={onDone}
         />
         <button type="button">다른 곳</button>
+        <button type="button" onClick={() => setWarehouseId('w-2')}>
+          창고 바꾸기
+        </button>
       </>
     );
   }
@@ -470,5 +474,163 @@ describe('위치 칸', () => {
 
     expect(input).toBeInvalid();
     expect(within(document.body).queryByRole('listbox')).toBeNull();
+  });
+
+  function gated(slow: (call: Call) => boolean, base = defaults()) {
+    let release = () => {};
+    const gate = new Promise<void>((done) => {
+      release = done;
+    });
+    const reply: Reply = async (call) => {
+      if (slow(call)) await gate;
+
+      return base(call);
+    };
+
+    return { reply, release: () => release() };
+  }
+  const settle = () =>
+    act(async () => {
+      await new Promise((done) => setTimeout(done, 20));
+    });
+
+  it('새 글자의 검색이 오기 전에는 앞 검색의 선반을 키보드로도 마우스로도 고를 수 없다', async () => {
+    const { reply, release } = gated((c) => searchOf(c.path) === 'Z-01-02');
+    const { type, press, onPick } = setup({ reply });
+    type('z02');
+    await waitFor(() => expect(options()).toHaveLength(7));
+
+    type('Z-01-02');
+    expect(screen.queryAllByRole('option')).toEqual([]);
+    press('ArrowDown');
+    press('Enter');
+    await settle();
+    expect(onPick).not.toHaveBeenCalled();
+
+    release();
+    await waitFor(() =>
+      expect(onPick).toHaveBeenCalledWith(
+        { id: idOf('Z-01-02'), code: 'Z-01-02' },
+        false
+      )
+    );
+  });
+
+  it('새로 만들기를 연달아 눌러도 한 번만 만든다', async () => {
+    const { type, press, created, onPick } = setup();
+    type('z0211');
+    await screen.findByRole('option', { name: 'Z-02-11 새로 만들기' });
+
+    press('ArrowDown');
+    act(() => {
+      press('Enter');
+      press('Enter');
+    });
+
+    await waitFor(() => expect(onPick).toHaveBeenCalledTimes(1));
+    expect(created()).toHaveLength(1);
+  });
+
+  it('없는 번호를 적고 떠나기만 하면 만들지 않는다', async () => {
+    const { type, press, created } = setup();
+    type('z0211');
+    await screen.findByRole('option', { name: 'Z-02-11 새로 만들기' });
+    press('ArrowDown');
+    act(() => screen.getByRole('button', { name: '다른 곳' }).focus());
+    await settle();
+
+    expect(created()).toEqual([]);
+  });
+
+  it('찾는 동안 창고가 바뀌면 앞 창고의 선반을 고르지 않는다', async () => {
+    const { reply, release } = gated((c) => c.path.includes('search='));
+    const { type, press, onPick } = setup({ reply });
+    type('Z-01-02');
+    press('Enter');
+    fireEvent.click(screen.getByRole('button', { name: '창고 바꾸기' }));
+    release();
+    await settle();
+
+    expect(onPick).not.toHaveBeenCalled();
+  });
+
+  it.each([[true], [false]])(
+    '비슷한 선반이 한 쪽을 넘으면 정확히 찾은 뒤에 새로 만들기를 정한다 (이미 있음 %s)',
+    async (registered) => {
+      const base = defaults();
+      const { reply, release } = gated(
+        (c) => c.path.includes('limit=100'),
+        (call) => {
+          if (searchOf(call.path) !== 'Z-02-11') return base(call);
+
+          const items = Array.from({ length: 20 }, (_, i) => ({
+            id: `p-${i}`,
+            code: `Z-02-11${i}`,
+          }));
+
+          return call.path.includes('limit=100')
+            ? {
+                items: registered
+                  ? [...items, { id: 'late', code: 'Z-02-11' }]
+                  : items,
+                total: 21,
+              }
+            : { items, total: 21 };
+        }
+      );
+      const { type } = setup({ reply });
+      const make = () =>
+        screen.queryByRole('option', { name: 'Z-02-11 새로 만들기' });
+      type('Z-02-11');
+      await waitFor(() => expect(options()).toHaveLength(7));
+      expect(make()).toBeNull();
+
+      release();
+      await waitFor(() =>
+        registered
+          ? expect(options()[0]).toBe('Z-02-11')
+          : expect(make()).toBeInTheDocument()
+      );
+      if (registered) expect(make()).toBeNull();
+    }
+  );
+
+  it('화살표로 고른 선반이 목록에 보이게 하고, 칸이 표 밖으로 밀리면 목록을 닫는다', async () => {
+    const seen: string[] = [];
+    const proto = Element.prototype as Partial<Element>;
+    const before = proto.scrollIntoView;
+    proto.scrollIntoView = function (this: Element) {
+      seen.push(this.textContent ?? '');
+    };
+    const { input, press } = setup();
+    act(() => input.focus());
+    await waitFor(() => expect(options()).toHaveLength(2));
+    press('ArrowDown');
+    press('ArrowDown');
+    expect(seen).toEqual(['Z-02-09정해진 선반', 'A-01-02지금 12개 있음']);
+    proto.scrollIntoView = before;
+
+    const frame = document.body;
+    frame.style.overflowY = 'auto';
+    vi.spyOn(frame, 'getBoundingClientRect').mockReturnValue(
+      new DOMRect(0, 100, 500, 200)
+    );
+    const at = vi
+      .spyOn(input, 'getBoundingClientRect')
+      .mockReturnValue(new DOMRect(0, 120, 100, 20));
+    fireEvent.scroll(frame);
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+
+    at.mockReturnValue(new DOMRect(0, 20, 100, 20));
+    fireEvent.scroll(frame);
+    expect(screen.queryByRole('listbox')).toBeNull();
+    frame.style.overflowY = '';
+    vi.restoreAllMocks();
+  });
+
+  it('선반 id 는 있는데 번호가 없으면 없다고 하지 않고 읽지 못했다고 한다', () => {
+    setup({ sku: { ...known, usualShelfCode: null } });
+
+    expect(screen.getByText('정해진 선반을 읽지 못했어요')).toBeInTheDocument();
   });
 });

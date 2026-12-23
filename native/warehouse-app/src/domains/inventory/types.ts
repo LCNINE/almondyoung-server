@@ -104,4 +104,5 @@ export interface SkuWarehouseStock {
   /** 등록된 정해진 선반. 없으면 null, 옛 서버는 보내지 않는다. */
   usualShelfId?: string | null;
   usualShelfCode?: string | null;
+  canRememberUsual?: boolean;
 }

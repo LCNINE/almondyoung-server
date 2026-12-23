@@ -7,7 +7,7 @@ export function ShelfHelp() {
   const id = useId();
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLSpanElement>(null);
-  const place = useFloating(wrap, open, SIZE);
+  const place = useFloating(wrap, open, SIZE, () => setOpen(false));
 
   useEffect(() => {
     if (!open) return;

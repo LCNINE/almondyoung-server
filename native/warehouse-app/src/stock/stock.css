@@ -1377,11 +1377,6 @@
       animation: none;
     }
   }
-}
-@keyframes stock-sk {
-  50% {
-    opacity: 0.45;
-  }
   .stock-app .ioin {
     min-height: 240px;
   }
@@ -1529,5 +1524,11 @@
     border-radius: 12px;
     font-size: 14px;
     line-height: 1.5;
+  }
+}
+
+@keyframes stock-sk {
+  50% {
+    opacity: 0.45;
   }
 }

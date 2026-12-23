@@ -10,6 +10,7 @@ import {
   createRoute,
   createRouter,
 } from '@tanstack/react-router';
+import type { ReactNode } from 'react';
 import { vi } from 'vitest';
 import { SessionProvider } from '../../app/session-context';
 import { WarehouseProvider } from '../../app/warehouse-context';
@@ -20,6 +21,9 @@ import {
   type DevicePrefs,
 } from '../../core/data/devicePrefs';
 import type { ApiClient } from '../../core/data/httpClient';
+import { OperationContext } from '../../core/operations/OperationContext';
+import { createOperationRunner } from '../../core/operations/operationRunner';
+import type { OperationStore } from '../../core/operations/operationStore';
 import { ScanProvider } from '../../core/hardware/scan/ScanProvider';
 import { StockListPage } from '../StockListPage';
 import type { StockGroup, StockSku } from '../types';
@@ -49,8 +53,8 @@ export const sku = (over: Partial<StockSku> = {}): StockSku => ({
   warehouseId: 'w-1',
   warehouseName: '부천 물류창고',
   shelfPosition: 'C-03-11',
-  usualShelfId: 'loc-c',
-  usualShelfCode: 'C-03-11',
+  usualShelfId: 'loc-d',
+  usualShelfCode: 'D-04-12',
   canRememberUsual: false,
   currentQuantity: 3,
   onHandQuantity: 3,
@@ -105,6 +109,9 @@ export function renderStock(
     print?: PrintRaw;
     session?: Session;
     queryClient?: QueryClient;
+    /** 주면 실제 앱처럼 작업을 저장하며 보낸다 */
+    store?: OperationStore;
+    beside?: ReactNode;
   } = {}
 ) {
   const calls: Call[] = [];
@@ -122,6 +129,19 @@ export function renderStock(
     request: request as unknown as ApiClient['request'],
   };
   const prefs = opts.prefs ?? stationPrefs();
+  const getScope = async () => 'worker';
+  const runtime = opts.store
+    ? {
+        store: opts.store,
+        getScope,
+        runner: createOperationRunner({
+          api: client,
+          store: opts.store,
+          getScope,
+          wait: async () => {},
+        }),
+      }
+    : null;
   const root = createRootRoute();
   const router = createRouter({
     routeTree: root.addChildren([
@@ -155,12 +175,15 @@ export function renderStock(
   const { unmount } = render(
     <SessionProvider session={opts.session ?? defaultSession}>
       <QueryClientProvider client={queryClient}>
-        <ApiClientProvider client={client}>
-          <WarehouseProvider prefs={prefs}>
-            <ScanProvider>
-              <RouterProvider router={router as never} />
-            </ScanProvider>
-          </WarehouseProvider>
+        <ApiClientProvider client={runtime?.runner ?? client}>
+          <OperationContext.Provider value={runtime}>
+            <WarehouseProvider prefs={prefs}>
+              {opts.beside}
+              <ScanProvider>
+                <RouterProvider router={router as never} />
+              </ScanProvider>
+            </WarehouseProvider>
+          </OperationContext.Provider>
         </ApiClientProvider>
       </QueryClientProvider>
     </SessionProvider>
