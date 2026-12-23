@@ -50,7 +50,12 @@ export function KeywordSuggestion({ keywords, searchKeywords }: Props) {
           검색 키워드에 넣기
         </Button>
       ) : (
-        <Button type="button" variant="outline" size="sm" onClick={copy}>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => void copy()}
+        >
           복사하기
         </Button>
       )}

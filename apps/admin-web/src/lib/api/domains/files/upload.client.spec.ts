@@ -113,6 +113,29 @@ describe('uploadFileToFileService', () => {
     expect(mockedFetch).not.toHaveBeenCalled();
   });
 
+  it('올리다 멈추면 프록시로 다시 올리지 않는다', async () => {
+    const controller = new AbortController();
+    mockedFetchWithRefresh.mockResolvedValue(jsonResponse(200, presignBody));
+    mockedFetch.mockImplementation(() => {
+      controller.abort();
+
+      return Promise.reject(new Error('aborted'));
+    });
+
+    await expect(
+      uploadFileToFileService(smallFile(), {
+        contextId: 'banner-image',
+        signal: controller.signal,
+      })
+    ).rejects.toThrow('aborted');
+
+    expect(mockedFetchWithRefresh).toHaveBeenCalledTimes(1);
+    expect(mockedFetch).toHaveBeenCalledWith(
+      presignBody.uploadUrl,
+      expect.objectContaining({ signal: controller.signal })
+    );
+  });
+
   it('직접 PUT 이 실패해도 프록시 상한 이내면 프록시 업로드로 폴백한다', async () => {
     mockedFetchWithRefresh.mockImplementation(async (url: string) =>
       url.endsWith('/files/upload/presign')

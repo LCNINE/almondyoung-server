@@ -73,6 +73,7 @@ type UploadFileOptions = {
    * 그대로 나간다.
    */
   compress?: CompressOptions | false;
+  signal?: AbortSignal;
 };
 
 /**
@@ -117,7 +118,7 @@ type PresignResponse = {
 
 async function uploadDirect(
   file: File,
-  { contextId, isPublic, metadata }: Omit<UploadFileOptions, 'compress'>
+  { contextId, isPublic, metadata, signal }: Omit<UploadFileOptions, 'compress'>
 ): Promise<FileUploadResponse> {
   const presignRes = await fetchWithRefresh('/api/proxy/file/files/upload/presign', {
     method: 'POST',
@@ -131,6 +132,7 @@ async function uploadDirect(
       ...(isPublic !== undefined ? { isPublic } : {}),
       ...(metadata !== undefined ? { metadata } : {}),
     }),
+    signal,
   });
 
   if (!presignRes.ok) {
@@ -150,6 +152,7 @@ async function uploadDirect(
     method: 'PUT',
     headers: presign.headers,
     body: file,
+    signal,
   });
 
   if (!putRes.ok) {
@@ -161,6 +164,7 @@ async function uploadDirect(
     headers: { 'Content-Type': 'application/json' },
     credentials: 'include',
     body: JSON.stringify({ fileId: presign.fileId }),
+    signal,
   });
 
   if (!confirmRes.ok) {
@@ -175,7 +179,7 @@ async function uploadDirect(
 
 async function uploadViaProxy(
   file: File,
-  { contextId, isPublic, metadata }: Omit<UploadFileOptions, 'compress'>
+  { contextId, isPublic, metadata, signal }: Omit<UploadFileOptions, 'compress'>
 ): Promise<FileUploadResponse> {
   const formData = new FormData();
   formData.append('file', file);
@@ -191,6 +195,7 @@ async function uploadViaProxy(
     method: 'POST',
     body: formData, // Content-Type(multipart boundary)은 브라우저가 자동 설정 — 직접 지정 금지
     credentials: 'include', // 인증 쿠키 → forward.ts 가 file-service 로 전달
+    signal,
   });
 
   if (!res.ok) {
@@ -204,7 +209,7 @@ async function uploadViaProxy(
 
 export async function uploadFileToFileService(
   file: File,
-  { contextId, isPublic, metadata, compress }: UploadFileOptions
+  { contextId, isPublic, metadata, compress, signal }: UploadFileOptions
 ): Promise<FileUploadResponse> {
   let toUpload = file;
   if (compress !== false) {
@@ -212,9 +217,9 @@ export async function uploadFileToFileService(
   }
 
   try {
-    return await uploadDirect(toUpload, { contextId, isPublic, metadata });
+    return await uploadDirect(toUpload, { contextId, isPublic, metadata, signal });
   } catch (e) {
-    if (e instanceof UploadRejectedError) {
+    if (e instanceof UploadRejectedError || signal?.aborted) {
       throw e;
     }
 
@@ -229,7 +234,7 @@ export async function uploadFileToFileService(
       );
     }
 
-    return uploadViaProxy(toUpload, { contextId, isPublic, metadata });
+    return uploadViaProxy(toUpload, { contextId, isPublic, metadata, signal });
   }
 }
 

@@ -8,22 +8,35 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react';
+import {
+  type DraftReply,
+  type SentDraft,
+  readingOf,
+  readSent,
+  reply,
+} from './ai-draft.fixture';
 import { AiDraftButton } from './ai-draft-button';
 
-const mockFetch = jest.fn();
+const mockFetch = jest.fn<Promise<DraftReply>, [string, string, AbortSignal]>();
+const mockShrink = jest.fn<Promise<File>, [File]>();
+const mockUpload = jest.fn<
+  Promise<{ id: string }>,
+  [File, { signal?: AbortSignal }]
+>();
 
 jest.mock('@/lib/api/fetch-with-refresh', () => ({
   fetchWithRefresh: (
     url: string,
     init: { body: string; signal: AbortSignal }
-  ) => mockFetch(url.split('/').pop(), JSON.parse(init.body), init.signal),
+  ) => mockFetch(url.split('/').pop() ?? '', init.body, init.signal),
 }));
 jest.mock('@/lib/api/domains/files/upload.client', () => ({
   PRODUCT_DESCRIPTION_IMAGE_CONTEXT_ID: 'description',
-  uploadFileToFileService: (file: File) => Promise.resolve({ id: file.name }),
+  uploadFileToFileService: (file: File, options: { signal?: AbortSignal }) =>
+    mockUpload(file, options),
 }));
 jest.mock('./shrink-image', () => ({
-  shrinkImageForAi: (file: File) => Promise.resolve(file),
+  shrinkImageForAi: (file: File) => mockShrink(file),
 }));
 jest.mock('@/lib/utils/file-url', () => ({
   resolvePublicFileUrl: (id: string) => `/files/${id}`,
@@ -40,35 +53,13 @@ jest.mock('sonner', () => ({
 const onGenerated = jest.fn();
 const onBusyChange = jest.fn();
 
-type Body = { fileIds: string[]; startOrder: number };
+function answer(respond: (sent: SentDraft, path: string) => DraftReply) {
+  mockFetch.mockImplementation((path, body) =>
+    Promise.resolve(respond(readSent(body), path))
+  );
+}
 
-const reply = (body: object, status = 200) => ({
-  ok: status < 400,
-  status,
-  json: () => Promise.resolve(body),
-});
-
-const read = ({ fileIds, startOrder }: Body, over: object[] = []) =>
-  reply({
-    result: {
-      images: fileIds.map((fileId, index) => ({
-        fileId,
-        order: startOrder + index,
-        kind: '제품컷',
-        content: `${fileId} 내용`,
-        sameProduct: true,
-        duplicateOf: null,
-        ...over[index],
-      })),
-      facts: {},
-      factSources: {},
-      features: [],
-      usageSteps: [],
-      cautions: [],
-    },
-  });
-
-async function pick(count: number) {
+function choose(count: number) {
   const { container } = view;
   const input = container.querySelector('input');
 
@@ -81,10 +72,11 @@ async function pick(count: number) {
     (_, index) => new File(['x'], `f${index}`)
   );
 
-  await act(async () => {
-    fireEvent.change(input, { target: { files } });
-    await Promise.resolve();
-  });
+  fireEvent.change(input, { target: { files } });
+}
+
+async function pick(count: number) {
+  choose(count);
   await screen.findByText(/^사진 \d+장을 읽었어요/);
 }
 
@@ -94,26 +86,26 @@ const writeButton = () =>
 const writtenOrders = () =>
   mockFetch.mock.calls
     .filter(([path]) => path === 'compose')
-    .map(([, body]) =>
-      body.result.images.map(({ order }: { order: number }) => order)
-    );
+    .map(([, body]) => readSent(body).images.map(({ order }) => order));
 
 let view: ReturnType<typeof render>;
 
 beforeEach(() => {
   jest.clearAllMocks();
   onGenerated.mockResolvedValue(true);
-  mockFetch.mockImplementation((path: string, body: Body) =>
-    Promise.resolve(
-      path === 'compose'
-        ? reply({ markdown: '# 글', keywords: ['브러쉬'] })
-        : read(body, [
+  mockShrink.mockImplementation((file) => Promise.resolve(file));
+  mockUpload.mockImplementation((file) => Promise.resolve({ id: file.name }));
+  answer((sent, path) =>
+    path === 'compose'
+      ? reply({ markdown: '# 글', keywords: ['브러쉬'] })
+      : reply({
+          result: readingOf(sent, [
             {},
             { sameProduct: false },
             { duplicateOf: 'f0' },
             { kind: '옵션색상', content: '핑크' },
-          ])
-    )
+          ]),
+        })
   );
   view = render(
     <AiDraftButton
@@ -186,10 +178,10 @@ it('취소하면 먼저 묻고, 그만두면 글을 쓰지 않는다', async () 
 
 it('못 읽은 사진만 다시 읽고, 누른 것은 그대로 둔다', async () => {
   let isBroken = true;
-  mockFetch.mockImplementation((_path: string, body: Body) =>
-    Promise.resolve(
-      isBroken && body.startOrder === 8 ? reply({}, 500) : read(body)
-    )
+  answer((sent) =>
+    isBroken && sent.startOrder === 8
+      ? reply({}, 500)
+      : reply({ result: readingOf(sent) })
   );
   await pick(9);
 
@@ -232,15 +224,13 @@ it('글쓰기가 안 되면 사진을 다시 읽지 않고 다시 쓴다', async
 it('쓰는 동안 화면을 떠나면 요청을 끊고 글을 넣지 않는다', async () => {
   await pick(1);
   let signal: AbortSignal | undefined;
-  mockFetch.mockImplementation(
-    (_path: string, _body: Body, sent: AbortSignal) => {
-      signal = sent;
+  mockFetch.mockImplementation((_path, _body, sent) => {
+    signal = sent;
 
-      return new Promise((_resolve, reject) => {
-        sent.addEventListener('abort', () => reject(new Error('aborted')));
-      });
-    }
-  );
+    return new Promise((_resolve, reject) => {
+      sent.addEventListener('abort', () => reject(new Error('aborted')));
+    });
+  });
   fireEvent.click(writeButton());
   await waitFor(() => expect(signal).toBeDefined());
   view.unmount();
@@ -249,5 +239,65 @@ it('쓰는 동안 화면을 떠나면 요청을 끊고 글을 넣지 않는다',
   await act(async () => {
     await Promise.resolve();
   });
+  expect(onGenerated).not.toHaveBeenCalled();
+});
+
+it('사진을 줄이는 동안 화면을 떠나면 올리지 않는다', async () => {
+  let shrunk: (file: File) => void = () => undefined;
+  mockShrink.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        shrunk = resolve;
+      })
+  );
+  choose(1);
+  await waitFor(() => expect(mockShrink).toHaveBeenCalled());
+  view.unmount();
+  await act(async () => {
+    shrunk(new File(['x'], 'f0'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+
+  expect(mockUpload).not.toHaveBeenCalled();
+});
+
+it('올리는 동안 화면을 떠나면 올리던 것도 멈춘다', async () => {
+  mockUpload.mockImplementation(() => new Promise(() => undefined));
+  choose(1);
+  await waitFor(() => expect(mockUpload).toHaveBeenCalled());
+  const signal = mockUpload.mock.calls[0][1].signal;
+
+  expect(signal?.aborted).toBe(false);
+  view.unmount();
+  expect(signal?.aborted).toBe(true);
+});
+
+it('모두 다른 상품으로 보이면 모두 빼 두고, 고를 때까지 쓰지 않는다', async () => {
+  const wrong = { sameProduct: false };
+  answer((sent, path) =>
+    path === 'compose'
+      ? reply({ markdown: '# 글' })
+      : reply({ result: readingOf(sent, [wrong, wrong]) })
+  );
+  await pick(2);
+
+  expect(screen.queryAllByRole('button', { pressed: true })).toEqual([]);
+  expect(writeButton()).toHaveProperty('disabled', true);
+
+  fireEvent.click(tile(/2\. 제품컷/));
+  fireEvent.click(writeButton());
+
+  await waitFor(() => expect(writtenOrders()).toEqual([[1]]));
+});
+
+it('글이 없는 답이면 사진 확인으로 돌아와 다시 쓸 수 있다', async () => {
+  answer((sent, path) =>
+    path === 'compose' ? reply({}) : reply({ result: readingOf(sent) })
+  );
+  await pick(1);
+  fireEvent.click(writeButton());
+
+  expect(await screen.findByText('AI 초안 생성에 실패했습니다.')).toBeTruthy();
+  expect(writeButton()).toHaveProperty('disabled', false);
   expect(onGenerated).not.toHaveBeenCalled();
 });

@@ -5,13 +5,15 @@ import {
   IMAGES_PER_CHUNK,
   type ProductInfoSuggestion,
   chunkFileIds,
+  isExtractResult,
+  isRecord,
   mergeExtractResults,
   mergeKeptResults,
   readExtraction,
   toProductInfoSuggestion,
+  toText,
 } from '@packages/product-description';
 
-/** 한 번에 읽는 사진 묶음. 읽지 못했으면 result 가 null 이다. */
 export type DraftChunk = {
   startOrder: number;
   fileIds: string[];
@@ -28,12 +30,15 @@ export type AiDraft = {
   suggestion: ProductInfoSuggestion;
 };
 
-async function postJson<T>(
+const READ_FAILED = '이미지 분석에 실패했습니다.';
+const WRITE_FAILED = 'AI 초안 생성에 실패했습니다.';
+
+async function postJson(
   url: string,
   body: unknown,
   signal: AbortSignal,
   fallback: string
-): Promise<T> {
+): Promise<Record<string, unknown>> {
   const res = await fetchWithRefresh(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -41,13 +46,29 @@ async function postJson<T>(
     body: JSON.stringify(body),
     signal,
   });
-  const json: T & { message?: string } = await res.json().catch(() => ({}));
+  const json: unknown = await res.json().catch(() => null);
+  const answer = isRecord(json) ? json : {};
 
   if (!res.ok) {
-    throw new Error(json.message ?? `${fallback} (status: ${res.status})`);
+    throw new Error(
+      toText(answer.message) || `${fallback} (status: ${res.status})`
+    );
   }
 
-  return json;
+  return answer;
+}
+
+function isReadingOf(
+  { images }: ExtractResult,
+  { fileIds, startOrder }: DraftChunk
+): boolean {
+  return (
+    images.length === fileIds.length &&
+    images.every(
+      ({ fileId, order }, index) =>
+        fileId === fileIds[index] && order === startOrder + index
+    )
+  );
 }
 
 export function splitDraftPhotos(fileIds: string[]): DraftChunk[] {
@@ -88,12 +109,17 @@ export async function readDraftPhotos(
       const { fileIds, startOrder } = chunk;
 
       try {
-        const { result } = await postJson<{ result: ExtractResult }>(
+        const { result } = await postJson(
           '/api/proxy/ai/product-description/extract',
           { fileIds, productName, startOrder },
           signal,
-          '이미지 분석에 실패했습니다.'
+          READ_FAILED
         );
+
+        if (!isExtractResult(result) || !isReadingOf(result, chunk)) {
+          throw new Error(READ_FAILED);
+        }
+
         done += 1;
         onProgress?.(done, total);
 
@@ -107,8 +133,7 @@ export async function readDraftPhotos(
           startOrder,
           fileIds,
           result: null,
-          error:
-            err instanceof Error ? err.message : '이미지 분석에 실패했습니다.',
+          error: err instanceof Error ? err.message : READ_FAILED,
         };
       }
     })
@@ -131,13 +156,14 @@ function listResults(chunks: DraftChunk[]): ExtractResult[] {
 }
 
 export function listDraftPhotos(chunks: DraftChunk[]): DraftPhotoReading[] {
-  const unread = new Set(
-    chunks.flatMap(({ result, fileIds }) => (result ? [] : fileIds))
-  );
-
   return mergeExtractResults(listResults(chunks)).images.map((image) => ({
     ...image,
-    isRead: !unread.has(image.fileId),
+    isRead: chunks.some(
+      ({ result, fileIds, startOrder }) =>
+        result !== null &&
+        image.order >= startOrder &&
+        image.order < startOrder + fileIds.length
+    ),
   }));
 }
 
@@ -157,30 +183,27 @@ export async function writeAiDraft(
   }
 ): Promise<AiDraft> {
   const result = mergeKeptResults(listResults(chunks), leftOut);
-  const { markdown, truncated, keywords } = await postJson<{
-    markdown?: string;
-    truncated?: boolean;
-    keywords?: string[];
-  }>(
+  const { markdown, truncated, keywords } = await postJson(
     '/api/proxy/ai/product-description/compose',
     { result, productName, presetId, hint },
     signal,
-    'AI 초안 생성에 실패했습니다.'
+    WRITE_FAILED
   );
 
-  if (!markdown) {
-    throw new Error('AI 초안 생성에 실패했습니다.');
+  if (typeof markdown !== 'string' || !markdown.trim()) {
+    throw new Error(WRITE_FAILED);
   }
 
   return {
     markdown,
-    truncated: truncated ?? false,
-    keywords: keywords ?? [],
+    truncated: truncated === true,
+    keywords: Array.isArray(keywords)
+      ? keywords.map(toText).filter(Boolean)
+      : [],
     suggestion: toProductInfoSuggestion(result),
   };
 }
 
-/** 사진을 확인하지 않고 한 번에 쓴다. 한 묶음이라도 읽지 못하면 쓰지 않는다. */
 export async function generateAiDraft({
   fileIds,
   productName,

@@ -37,6 +37,7 @@ jest.mock('./ai-draft-button', () => ({
           초안 만들기
         </button>
         <button onClick={() => onBusyChange(true)}>사진 읽기</button>
+        <button onClick={() => onBusyChange(false)}>사진 확인 끝</button>
       </>
     );
   },
@@ -79,6 +80,26 @@ function mount(initialValue = '설명', searchKeywords?: string) {
       }
     />
   );
+}
+
+function mountAlone() {
+  return render(
+    <ProductDescriptionFocusEditor
+      open
+      onOpenChange={onOpenChange}
+      initialValue="설명"
+      initialInfo={{ brand: '', productInfo: {} }}
+      onSave={jest.fn()}
+      pending={false}
+    />
+  );
+}
+
+function isTabHeld(): boolean {
+  const event = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(event);
+
+  return event.defaultPrevented;
 }
 
 function write(value: string) {
@@ -235,4 +256,27 @@ it('검색 키워드 칸이 없는 화면에서는 복사하게 한다', async (
   });
 
   expect(mockCopy).toHaveBeenCalledWith('브러쉬, 속눈썹');
+});
+
+it('할 일을 알릴 곳이 없는 화면에서는 초안을 만드는 동안 탭을 닫을 때 묻는다', () => {
+  const { unmount } = mountAlone();
+
+  expect(isTabHeld()).toBe(false);
+
+  fireEvent.click(screen.getByText('사진 읽기'));
+  expect(isTabHeld()).toBe(true);
+
+  fireEvent.click(screen.getByText('사진 확인 끝'));
+  expect(isTabHeld()).toBe(false);
+
+  fireEvent.click(screen.getByText('사진 읽기'));
+  unmount();
+  expect(isTabHeld()).toBe(false);
+});
+
+it('할 일을 알릴 곳이 있으면 탭 닫기는 그쪽에 맡긴다', () => {
+  mount();
+  fireEvent.click(screen.getByText('사진 읽기'));
+
+  expect(isTabHeld()).toBe(false);
 });

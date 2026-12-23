@@ -136,14 +136,21 @@ export function AiDraftButton({
       // Claude 는 8000px 를 넘는 이미지를 거부한다. 상세 이미지는 세로로 길어 흔히
       // 넘으므로 업로드 전에 줄인다 (자세한 배경은 shrink-image.ts).
       const uploads = await Promise.all(
-        files.map(async (file) =>
+        files.map(async (file) => {
+          const shrunk = await shrinkImageForAi(file);
+
+          if (signal.aborted) {
+            throw new Error('aborted');
+          }
+
           // AI 입력용으로 이미 줄였으므로 webp 재변환을 태우지 않는다.
-          uploadFileToFileService(await shrinkImageForAi(file), {
+          return uploadFileToFileService(shrunk, {
             contextId: PRODUCT_DESCRIPTION_IMAGE_CONTEXT_ID,
             isPublic: true,
             compress: false,
-          })
-        )
+            signal,
+          });
+        })
       );
 
       if (signal.aborted) {

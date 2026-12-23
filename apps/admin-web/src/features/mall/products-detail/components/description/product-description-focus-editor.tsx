@@ -138,6 +138,19 @@ export function ProductDescriptionFocusEditor({
 
   useReportWork(onWorkChange, dirty ? 'unsaved' : 'settled');
 
+  const holdsTab = open && isDrafting && !onWorkChange;
+
+  useEffect(() => {
+    if (!holdsTab) {
+      return;
+    }
+
+    const hold = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', hold);
+
+    return () => window.removeEventListener('beforeunload', hold);
+  }, [holdsTab]);
+
   const latest = useRef({ open, draft, confirmation, fillAiDraft });
 
   useLayoutEffect(() => {
