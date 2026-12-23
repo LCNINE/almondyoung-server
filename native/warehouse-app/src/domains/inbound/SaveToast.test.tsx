@@ -1,4 +1,10 @@
-import { act, render, renderHook, screen } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+} from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   inboundToastDetail,
@@ -52,6 +58,31 @@ describe('SaveToast', () => {
 
     act(() => vi.advanceTimersByTime(1));
     expect(result.current.toast).toBeNull();
+  });
+
+  it('단추가 있으면 8초 보이고, 단추는 Tab 으로 닿지 않는다', () => {
+    const run = vi.fn();
+    const left: InboundToast = {
+      kind: 'ok',
+      detail: '면봉 12개',
+      action: { label: '지금 선반에 넣기', run },
+    };
+    const { result } = renderHook(() => useSaveToast());
+    act(() => result.current.show(left));
+    act(() => vi.advanceTimersByTime(7999));
+    expect(result.current.toast).toEqual(left);
+    act(() => vi.advanceTimersByTime(1));
+    expect(result.current.toast).toBeNull();
+
+    render(<SaveToast toast={left} />);
+    const button = screen.getByRole('button', { name: '지금 선반에 넣기' });
+    expect(button).not.toHaveFocus();
+    expect(button).toHaveAttribute('tabindex', '-1');
+    // 막혀 있어야 눌러도 단추로 커서가 옮겨 가지 않는다.
+    expect(fireEvent.mouseDown(button)).toBe(false);
+
+    fireEvent.click(button);
+    expect(run).toHaveBeenCalledOnce();
   });
 
   it('다시 보이면 타이머가 새로 시작된다', () => {

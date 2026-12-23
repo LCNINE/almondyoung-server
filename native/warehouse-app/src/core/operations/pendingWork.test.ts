@@ -75,6 +75,7 @@ describe('describePendingWork', () => {
       describePendingWork([op(path, body)])?.screen;
     expect(screenOf('/inbound/putaway', { quantity: 1 })).toBe('/putaway');
     expect(screenOf('/inbound/putaway/cancel')).toBe('/putaway');
+    expect(screenOf('/inbound/putaway/batch')).toBe('/stock/putaway');
     expect(screenOf('/movement/move')).toBe('/movement');
     expect(screenOf('/inbound/cancel')).toBe('/inbound/history');
     expect(

@@ -74,6 +74,7 @@ function useFocusTrap(box: RefObject<HTMLElement | null>, on: boolean) {
 
 export function StockWindow({
   title,
+  action,
   size = 'w2',
   notes,
   error,
@@ -84,6 +85,8 @@ export function StockWindow({
   children,
 }: {
   title: string;
+  /** 제목 줄 오른쪽 단추 */
+  action?: ReactNode;
   size?: 'w1' | 'w2' | 'w3';
   notes?: string[];
   error?: string;
@@ -109,7 +112,14 @@ export function StockWindow({
         aria-modal="true"
         aria-label={title}
       >
-        <h2 className="wtitle">{title}</h2>
+        {action ? (
+          <div className="whead">
+            <h2 className="wtitle">{title}</h2>
+            {action}
+          </div>
+        ) : (
+          <h2 className="wtitle">{title}</h2>
+        )}
         <div className="wbody">
           {notes && (
             <div className="wnotes">

@@ -27,6 +27,13 @@ export function validateOperationResult(
       integer(row.received) &&
       Array.isArray(row.lineIds) &&
       row.lineIds.every((id) => typeof id === 'string');
+  else if (path === '/inbound/putaway/batch')
+    valid =
+      object &&
+      row.success === true &&
+      typeof row.usualShelfSet === 'boolean' &&
+      Array.isArray(row.workLogIds) &&
+      row.workLogIds.every((id) => typeof id === 'string');
   else if (path === '/inbound/cancel' || path === '/inbound/putaway/cancel')
     valid = object && row.success === true;
   else if (/^\/purchase-orders\/receipt-lines\/[^/]+\/cancel$/.test(path))

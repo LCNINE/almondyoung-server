@@ -1,3 +1,4 @@
+import { PutawayPage } from '../PutawayView';
 import { StockLogPage } from '../StockLogPage';
 import type { PrintRaw } from '../../core/hardware/print/labelPrinter';
 import 'fake-indexeddb/auto';
@@ -159,6 +160,11 @@ export function renderStock(
         getParentRoute: () => root,
         path: '/stock/log',
         component: () => <StockLogPage />,
+      }),
+      createRoute({
+        getParentRoute: () => root,
+        path: '/stock/putaway',
+        component: () => <PutawayPage />,
       }),
     ]),
     history: createMemoryHistory({ initialEntries: [opts.at ?? '/stock'] }),

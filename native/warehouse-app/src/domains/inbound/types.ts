@@ -124,6 +124,20 @@ export interface PutawayInput {
   idempotencyKey: string;
 }
 
+/** 같은 상품의 여러 입고 줄을 한 선반에 넣는다. 다시 보낼 때는 줄 순서까지 같아야 한다. */
+export interface PutawayBatchInput {
+  lines: Array<{ lineId: string; quantity: number }>;
+  toLocationId: string;
+  rememberAsUsual?: boolean;
+  idempotencyKey: string;
+}
+
+export interface PutawayBatchResult {
+  success: boolean;
+  usualShelfSet: boolean;
+  workLogIds: string[];
+}
+
 export type ShelfInput = 'scan' | 'typed' | 'picked';
 
 /** GET /inbound/putaway/today 의 한 줄 */
@@ -179,6 +193,8 @@ export interface PutawayPendingItem {
   putawayBlockReason: ReceiptActionBlockReason | null;
   lineId: string;
   skuId: string;
+  /** 옛 서버는 보내지 않는다. */
+  productName?: string;
   skuName: string;
   skuCode: string;
   pendingQty: number;

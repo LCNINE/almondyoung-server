@@ -1772,6 +1772,39 @@ describe('다시 재생되는 스캔', () => {
     ]);
   });
 
+  it('선반을 정하는 사이 다른 앱이 같은 스캔을 보냈으면 저장된 내용 그대로 다시 보낸다', async () => {
+    const store = newStore();
+    await store.draft(SCANS, () => [
+      { id: 'scan-1', data: { ...EVENT, line: LINE } },
+    ]);
+    let isFirst = true;
+    const { calls, box } = await open('입고', {
+      store,
+      reply: shelfReply([sku()], (call) => {
+        if (call.path !== STOCK) return undefined;
+
+        const answer = stock({
+          usualShelfId: 'loc-z',
+          usualShelfCode: 'Z-02-09',
+        });
+
+        if (!isFirst) return answer;
+
+        isFirst = false;
+
+        return beginOp(store, 'scan-1', 'w-1')
+          .then(() => store.finish('scan-1', 'confirmed', OK))
+          .then(() => answer);
+      }),
+    });
+
+    expect(
+      await within(box).findByText('화이트 1개 → D-04-12')
+    ).toBeInTheDocument();
+    await waitFor(async () => expect(await saved(store)).toEqual([]));
+    expect(posts(calls, '/inbound/simple')).toEqual([]);
+  });
+
   it('다시 재생된 스캔의 재고를 읽지 못하면 더하지 않고 알린다', async () => {
     const store = newStore();
     await beginOp(store, 'scan-1', 'w-1');
@@ -1790,7 +1823,7 @@ describe('다시 재생되는 스캔', () => {
 
     expect(
       await within(box).findByText(
-        '입고는 됐어요. 현재재고는 창을 다시 열면 맞아요'
+        '화이트 1개 → D-04-12 · 현재재고를 확인하지 못했어요'
       )
     ).toBeInTheDocument();
     expect(within(box).getAllByText('8 개').length).toBeGreaterThan(0);

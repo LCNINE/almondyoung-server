@@ -37,6 +37,7 @@ import { useLabelQueue, type QueueReceipt } from './labelQueue';
 import type { PrintRaw } from '../core/hardware/print/labelPrinter';
 import { Pager } from '../core/design/Pager';
 import { RestockDialog } from './RestockDialog';
+import { PutawayView } from './PutawayView';
 import { StockLayout } from './StockLayout';
 import { Chevron, Menu, type MenuItem } from './StockMenus';
 import { StockRows, StockRowsSkeleton } from './StockRows';
@@ -246,6 +247,13 @@ export function StockListPage({
     mode: 'in' | 'out';
     group?: StockGroup;
   } | null>(() => (initialIo ? { mode: initialIo } : null));
+
+  const [putaway, setPutaway] = useState<{
+    warehouseId: string;
+    skuId?: string;
+  } | null>(null);
+  const openPutaway = (at: string, skuId?: string) =>
+    setPutaway({ warehouseId: at, skuId });
 
   const qc = useQueryClient();
   const updateSku = useUpdateSku();
@@ -1089,6 +1097,8 @@ export function StockListPage({
           onClose={() => setIo(null)}
           onHistory={(group, sku) => setDialog({ kind: 'history', group, sku })}
           onOpenQueue={() => setDialog({ kind: 'queue' })}
+          onPutaway={openPutaway}
+          covered={putaway !== null}
           queueReceipts={io.mode === 'in' ? queueReceipts : undefined}
           prefs={prefs}
         />
@@ -1128,7 +1138,9 @@ export function StockListPage({
           warehouseId={warehouseId}
           prefs={prefs}
           print={print}
+          covered={putaway !== null}
           onReceipt={noteReceipt}
+          onPutaway={openPutaway}
           onClose={() => setDialog(null)}
         />
       )}
@@ -1292,6 +1304,18 @@ export function StockListPage({
             </FormRow>
           </div>
         </StockWindow>
+      )}
+      {putaway && (
+        <PutawayView
+          warehouseId={putaway.warehouseId}
+          skuId={putaway.skuId}
+          back={{
+            label:
+              dialog?.kind === 'queue' ? '인쇄대기 목록으로' : '상품 입고로',
+            run: () => setPutaway(null),
+          }}
+          onReceipt={noteReceipt}
+        />
       )}
     </StockLayout>
   );

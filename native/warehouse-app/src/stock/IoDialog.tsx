@@ -37,6 +37,8 @@ import {
   useStockGroups,
 } from './api';
 import { useAddToLabelQueue, type QueueReceipt } from './labelQueue';
+import { PUT_NOW } from './putaway';
+import { PutawayButton } from './PutawayView';
 import { ShelfField } from './ShelfField';
 import { ShelfHelp } from './ShelfHelp';
 import {
@@ -157,6 +159,9 @@ interface IoDialogProps {
   onClose(): void;
   onHistory(group: StockGroup, sku: StockSku): void;
   onOpenQueue(): void;
+  onPutaway(warehouseId: string, skuId?: string): void;
+  /** 적치 창이 위에 떠 있다 */
+  covered?: boolean;
   queueReceipts?: QueueReceipt[];
   prefs?: DevicePrefs;
 }
@@ -183,6 +188,8 @@ function IoWindow({
   onClose,
   onHistory,
   onOpenQueue,
+  onPutaway,
+  covered = false,
   queueReceipts = NO_RECEIPTS,
   prefs = localStoragePrefs,
 }: IoDialogProps) {
@@ -212,7 +219,7 @@ function IoWindow({
   const [memo, setMemo] = useState('');
   const [barQty, setBarQty] = useState('1');
   const [bar, setBar] = useState('');
-  const { toast, show } = useSaveToast();
+  const { toast, show, hide } = useSaveToast();
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
@@ -372,9 +379,22 @@ function IoWindow({
     retry.done(body);
   };
 
-  const received = (lines: Line[], oneLeft: string) => {
+  const openPutaway = (at: string, skuId?: string) => {
+    hide();
+    onPutaway(at, skuId);
+  };
+
+  const received = (at: string, lines: Line[], oneLeft: string, note = '') => {
+    const left = lines.find((l) => !l.shelf);
+
     void qc.invalidateQueries({ queryKey: ['stock-groups'] });
-    show({ kind: 'ok', detail: inboundDetail(lines, oneLeft) });
+    show({
+      kind: 'ok',
+      detail: `${inboundDetail(lines, oneLeft)}${note}`,
+      ...(left && {
+        action: { label: PUT_NOW, run: () => openPutaway(at, left.skuId) },
+      }),
+    });
   };
 
   const readStock = (at: string, skuId: string) =>
@@ -636,7 +656,7 @@ function IoWindow({
     setMistake(null);
     for (const l of lines) counted(l.skuId, l.quantity);
     queue(lines);
-    received(lines, '아직 선반에 안 넣었어요');
+    received(at, lines, '아직 선반에 안 넣었어요');
 
     for (const { skuId, remember, sent } of lines) {
       setQty((q) => (q[skuId] === qty[skuId] ? without(q, skuId) : q));
@@ -734,15 +754,13 @@ function IoWindow({
   const recount = async (at: string, skuId: string) => {
     const stock = await readStock(at, skuId).catch(() => null);
 
-    if (!stock)
-      return show({
-        kind: 'warn',
-        detail: '입고는 됐어요. 현재재고는 창을 다시 열면 맞아요',
-      });
+    if (!stock) return false;
 
     patchSku(skuId, () => ({
       onHandQuantity: onHandOf(stock),
     }));
+
+    return true;
   };
 
   // 앞선 개별입고가 선반을 새로 정할 수 있어, 차례가 온 뒤에 선반을 읽는다.
@@ -778,14 +796,22 @@ function IoWindow({
         stopIfClosed();
 
         const resolved = line;
+        // 그사이 다른 앱이 같은 스캔을 보냈으면 저장된 내용 그대로 다시 보낸다.
+        const isSentElsewhere = await isScanSent(id);
         line = (
           await keep((s) =>
-            JSON.stringify(s.line) === old ? { ...s, line: resolved } : s
+            !isSentElsewhere && JSON.stringify(s.line) === old
+              ? { ...s, line: resolved }
+              : s
           )
         )?.line;
         stopIfClosed();
 
         if (!line) return;
+        if (isSentElsewhere) {
+          replayed = true;
+          break;
+        }
         if (isQueueSent(at, line.skuId)) throw new NotSentError(QUEUE_SENT);
 
         replayed = line !== resolved;
@@ -832,10 +858,12 @@ function IoWindow({
       }
 
       setErr(failures.current.join(' · '));
-      received(lines, '정해진 선반이 없어 적치에 남겼어요');
+      const oneLeft = '정해진 선반이 없어 적치에 남겼어요';
+      received(at, lines, oneLeft);
 
-      if (replayed) await recount(scanned.warehouseId, line.skuId);
-      else counted(line.skuId, line.quantity);
+      if (!replayed) counted(line.skuId, line.quantity);
+      else if (!(await recount(at, line.skuId)))
+        received(at, lines, oneLeft, ' · 현재재고를 확인하지 못했어요');
     });
 
   const scan = () => {
@@ -1021,7 +1049,7 @@ function IoWindow({
   );
 
   return (
-    <div className="dim">
+    <div className="dim" inert={covered || undefined}>
       <section
         ref={box}
         className="popbox"
@@ -1031,9 +1059,17 @@ function IoWindow({
       >
         <div className="pophead">
           <h2>상품 {io}</h2>
-          <button type="button" className="btn" onClick={close}>
-            닫기 <span className="kbd">Esc</span>
-          </button>
+          <div className="headbtns">
+            {mode === 'in' && (
+              <PutawayButton
+                warehouseId={warehouseId}
+                onOpen={() => warehouseId && openPutaway(warehouseId)}
+              />
+            )}
+            <button type="button" className="btn" onClick={close}>
+              닫기 <span className="kbd">Esc</span>
+            </button>
+          </div>
         </div>
         <div className="tabs" role="tablist">
           <button

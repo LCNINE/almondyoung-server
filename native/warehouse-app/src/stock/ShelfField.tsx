@@ -73,8 +73,12 @@ export function ShelfField({
   invalid = false,
   disabled = false,
   canCreate,
+  placeholder = '나중에 정하기',
+  hint: ownHint,
+  autoFocus = false,
   onText,
   onPick,
+  onMissing,
   onDone,
 }: {
   sku: ShelfSku;
@@ -85,8 +89,16 @@ export function ShelfField({
   invalid?: boolean;
   disabled?: boolean;
   canCreate: boolean;
+  placeholder?: string;
+  /** 주면 칸 밑 글씨를 이 글로 바꾼다 */
+  hint?: string;
+  /** 목록은 펴지 않고 포커스만 둔다 */
+  autoFocus?: boolean;
   onText(text: string): void;
-  onPick(shelf: Shelf, created: boolean): void;
+  /** `entered` 는 Enter 나 목록에서 골랐다는 뜻이다. 칸을 떠나며 찾아진 것은 false */
+  onPick(shelf: Shelf, created: boolean, entered: boolean): void;
+  /** Enter 를 눌렀는데 등록된 선반이 없다 */
+  onMissing?(text: string): void;
   onDone(): void;
 }) {
   const findShelf = useFindShelf();
@@ -97,6 +109,7 @@ export function ShelfField({
   const latestOwner = useRef(owner);
   latestOwner.current = owner;
   const making = useRef(false);
+  const quiet = useRef(false);
   const turn = useRef(0);
   const [opened, setOpen] = useState(false);
   const open = opened && !disabled;
@@ -111,6 +124,14 @@ export function ShelfField({
     },
     []
   );
+
+  useEffect(() => {
+    if (!autoFocus) return;
+
+    quiet.current = true;
+    input.current?.focus();
+    quiet.current = false;
+  }, [autoFocus]);
 
   const typing = !value && text.trim() !== '';
   const at = open ? warehouseId : null;
@@ -224,7 +245,7 @@ export function ShelfField({
   };
   const guideText = open ? guide() : '';
   const active = options.findIndex((o) => o.key === activeKey);
-  const hint = hintOf(sku, value, text, value?.id === createdId);
+  const hint = ownHint ?? hintOf(sku, value, text, value?.id === createdId);
 
   const close = () => {
     setOpen(false);
@@ -238,12 +259,12 @@ export function ShelfField({
     list.current?.children[active]?.scrollIntoView?.({ block: 'nearest' });
   }, [active]);
 
-  const pick = (shelf: Shelf, created: boolean) => {
+  const pick = (shelf: Shelf, created: boolean, entered = true) => {
     turn.current += 1;
     setProblem(NO_PROBLEM);
     setCreatedId(created ? shelf.id : null);
     close();
-    onPick({ id: shelf.id, code: shelf.code }, created);
+    onPick({ id: shelf.id, code: shelf.code }, created, entered);
 
     if (document.activeElement === input.current) onDone();
   };
@@ -251,7 +272,8 @@ export function ShelfField({
   const pickWhenFound = async (
     asking: Promise<Shelf | null>,
     isNew: (shelf: Shelf) => boolean,
-    errorText: (err: unknown) => string
+    errorText: (err: unknown) => string,
+    entered = true
   ) => {
     const at = turn.current;
     const mine = owner;
@@ -260,19 +282,29 @@ export function ShelfField({
     try {
       const shelf = await asking;
 
-      if (shelf && !stale()) pick(shelf, isNew(shelf));
+      if (stale()) return;
+      if (shelf) return pick(shelf, isNew(shelf), entered);
+
+      if (entered && onMissing) {
+        onMissing(text);
+        input.current?.select();
+      }
     } catch (err) {
       if (!stale()) setProblem({ owner: mine, said: errorText(err) });
     }
   };
 
-  const resolve = () => {
+  const resolve = (entered: boolean) => {
     if (!warehouseId) return;
+
+    // 칸을 떠나며 찾던 것이 뒤에 누른 Enter 를 대신하지 않게 한다.
+    if (entered) turn.current += 1;
 
     void pickWhenFound(
       findShelf(warehouseId, text),
       () => false,
-      stockErrorText
+      stockErrorText,
+      entered
     );
   };
 
@@ -308,7 +340,7 @@ export function ShelfField({
 
       if (open && options[active]) choose(options[active]);
       else if (settled && exact) pick(exact, false);
-      else if (typing) resolve();
+      else if (typing) resolve(true);
       else {
         close();
         onDone();
@@ -334,7 +366,7 @@ export function ShelfField({
         disabled={disabled}
         autoComplete="off"
         spellCheck={false}
-        placeholder="나중에 정하기"
+        placeholder={placeholder}
         value={text}
         onChange={(e) => {
           turn.current += 1;
@@ -345,12 +377,12 @@ export function ShelfField({
         }}
         onFocus={(e) => {
           e.target.select();
-          setOpen(true);
+          if (!quiet.current) setOpen(true);
         }}
         onClick={() => setOpen(true)}
         onBlur={() => {
           close();
-          if (typing && !making.current) resolve();
+          if (typing && !making.current) resolve(false);
         }}
         onKeyDown={onKeyDown}
       />

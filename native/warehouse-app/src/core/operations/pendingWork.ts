@@ -8,6 +8,7 @@ export type PendingWorkPath =
   | '/inbound/boxes'
   | `/inbound/purchase-orders/${string}`
   | '/putaway'
+  | '/stock/putaway'
   | '/movement'
   | '/inventory'
   | '/stocktaking'
@@ -50,8 +51,11 @@ const KINDS: WorkKind[] = [
     name: '적치·이동',
     dontRepeat: '같은 상품을 다시 옮기지 마세요.',
     match: starts('/inbound/putaway', '/movement/'),
-    screen: (path) =>
-      path.startsWith('/movement/') ? '/movement' : '/putaway',
+    screen: (path) => {
+      if (path === '/inbound/putaway/batch') return '/stock/putaway';
+
+      return path.startsWith('/movement/') ? '/movement' : '/putaway';
+    },
   },
   {
     name: '입고',

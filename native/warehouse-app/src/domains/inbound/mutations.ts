@@ -8,6 +8,8 @@ import type {
   CancelInboundInput,
   CancelPurchaseOrderReceiptInput,
   CancelPurchaseOrderReceiptResult,
+  PutawayBatchInput,
+  PutawayBatchResult,
   PutawayInput,
   CancelPutawayInput,
   InspectPurchaseOrderInput,
@@ -117,6 +119,34 @@ export function usePutaway() {
       return { ...result, receivedAt: Date.now() };
     },
     onSettled: () => invalidateAfterLedgerWrite(qc),
+  });
+}
+
+/** POST /inbound/putaway/batch — 같은 상품의 입고 줄들을 한 선반에 모두 넣거나 모두 안 넣는다. */
+export function usePutawayBatch() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    networkMode: 'always',
+    mutationFn: async ({
+      summary,
+      ...input
+    }: WithSummary<PutawayBatchInput>) => {
+      const result = await api.request<PutawayBatchResult>({
+        method: 'POST',
+        path: '/inbound/putaway/batch',
+        body: input,
+        idempotencyKey: input.idempotencyKey,
+        summary,
+      });
+
+      return { ...result, receivedAt: Date.now() };
+    },
+    onSettled: () => {
+      invalidateAfterLedgerWrite(qc);
+      void qc.invalidateQueries({ queryKey: ['stock-groups'] });
+      void qc.invalidateQueries({ queryKey: ['label-queue'] });
+    },
   });
 }
 

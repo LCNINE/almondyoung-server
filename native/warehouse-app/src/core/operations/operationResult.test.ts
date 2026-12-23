@@ -56,6 +56,17 @@ it('취소 성공은 출처별 결과 필드를 확인한다', () => {
     })
   ).not.toThrow();
 });
+it('묶음 적치 결과는 선반을 기억했는지와 적치 기록이 있어야 한다', () => {
+  const path = '/inbound/putaway/batch';
+  expect(() => validateOperationResult(path, { success: true })).toThrow();
+  expect(() =>
+    validateOperationResult(path, {
+      success: true,
+      usualShelfSet: false,
+      workLogIds: ['log-1'],
+    })
+  ).not.toThrow();
+});
 it('위치 출고 결과는 위치 식별자와 수량 관계가 있어야 한다', () => {
   const path = '/shipments/s/location-outbound-scans';
   const value = {

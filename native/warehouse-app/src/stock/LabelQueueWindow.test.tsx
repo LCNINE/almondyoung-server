@@ -1463,6 +1463,9 @@ describe('바코드 인쇄대기 창', () => {
         '미입고 2줄 입고 · 선반 1줄, 적치에 남김 1줄'
       )
     ).toBeInTheDocument();
+    expect(
+      within(box).getByRole('button', { name: '지금 선반에 넣기' })
+    ).toBeInTheDocument();
     expect(receives(calls)).toHaveLength(1);
     expect(receives(calls)[0].body).toMatchObject({
       ids: ['q4', 'q5'],
@@ -1471,6 +1474,29 @@ describe('바코드 인쇄대기 창', () => {
     expect(
       (receives(calls)[0].body as { shelves: object[] }).shelves[0]
     ).not.toHaveProperty('rememberAsUsual');
+  });
+
+  it('알림의 단추는 입고한 창고의 적치를 위에 열고, 돌아오면 인쇄대기 창이 그대로 있다', async () => {
+    const { box, calls } = await twoWaiting();
+    fireEvent.click(receiveButton(box));
+    fireEvent.click(
+      await within(box).findByRole('button', { name: '지금 선반에 넣기' })
+    );
+
+    const put = await screen.findByRole('dialog', { name: '적치' });
+    expect(box.closest('[inert]')).not.toBeNull();
+    expect(
+      calls.some((c) =>
+        c.path.startsWith('/inbound/putaway/pending?warehouseId=w-1')
+      )
+    ).toBe(true);
+
+    fireEvent.click(
+      within(put).getByRole('button', { name: /인쇄대기 목록으로/ })
+    );
+    expect(screen.queryByRole('dialog', { name: '적치' })).toBeNull();
+    expect(box.closest('[inert]')).toBeNull();
+    expect(box).toBeInTheDocument();
   });
 
   it('선반을 고른 줄이 없으면 shelves 를 싣지 않는다', async () => {
@@ -1489,6 +1515,9 @@ describe('바코드 인쇄대기 창', () => {
     fireEvent.click(receiveButton(box));
 
     await within(box).findByText('미입고 2줄 입고 · 선반 2줄, 적치에 남김 0줄');
+    expect(
+      within(box).queryByRole('button', { name: '지금 선반에 넣기' })
+    ).toBeNull();
     expect(receives(calls)[0].body).toMatchObject({
       shelves: [
         { id: 'q4', locationId: 'loc-Z-02-09' },

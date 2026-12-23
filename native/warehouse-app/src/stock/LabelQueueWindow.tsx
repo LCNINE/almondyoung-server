@@ -49,6 +49,8 @@ import {
   type LabelQueueSort,
   type QueueReceipt,
 } from './labelQueue';
+import { PUT_NOW } from './putaway';
+import { PutawayButton } from './PutawayView';
 import { ShelfField } from './ShelfField';
 import {
   CHANGED_WHILE_CHECKING,
@@ -148,13 +150,18 @@ export function LabelQueueWindow({
   warehouseId,
   prefs = localStoragePrefs,
   print,
+  covered = false,
   onReceipt,
+  onPutaway,
   onClose,
 }: {
   warehouseId: string | null;
   prefs?: DevicePrefs;
   print?: PrintRaw;
+  /** 적치 창이 위에 떠 있다 */
+  covered?: boolean;
   onReceipt?(receipt: QueueReceipt): void;
+  onPutaway(warehouseId: string, skuId?: string): void;
   onClose(): void;
 }) {
   const api = useApiClient();
@@ -183,7 +190,7 @@ export function LabelQueueWindow({
   const isSent = unsettled !== null;
   const latest = useRef({ picked, placed, target, isSent });
   latest.current = { picked, placed, target, isSent };
-  const { toast, show } = useSaveToast();
+  const { toast, show, hide } = useSaveToast();
   const canCreateShelf = useWorkPermissions().data?.createShelf === true;
   const findShelf = useFindShelf();
   const runtime = useWorkRuntime();
@@ -545,6 +552,11 @@ export function LabelQueueWindow({
     };
   };
 
+  const openPutaway = (at: string, skuId?: string) => {
+    hide();
+    onPutaway(at, skuId);
+  };
+
   const send = async (receipt: Receipt) => {
     const all = receipt.lines.length;
     const left = receipt.leftSkuIds.length;
@@ -578,6 +590,13 @@ export function LabelQueueWindow({
       show({
         kind: 'ok',
         detail: `미입고 ${count(all)}줄 입고 · 선반 ${count(all - left)}줄, 적치에 남김 ${count(left)}줄`,
+        ...(left > 0 && {
+          action: {
+            label: PUT_NOW,
+            run: () =>
+              openPutaway(receipt.body.warehouseId, receipt.leftSkuIds[0]),
+          },
+        }),
       });
 
       return { ...res, receipt };
@@ -870,7 +889,13 @@ export function LabelQueueWindow({
             : '인쇄대기 목록'
         }
         size="w3"
-        covered={asking !== null}
+        action={
+          <PutawayButton
+            warehouseId={target || null}
+            onOpen={() => openPutaway(target)}
+          />
+        }
+        covered={asking !== null || covered}
         onClose={close}
         error={error}
         footer={
