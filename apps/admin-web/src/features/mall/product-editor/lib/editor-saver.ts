@@ -45,6 +45,7 @@ import {
   trackVariants,
   type EditorForm,
   type HeldInput,
+  type HeldPlan,
   type HeldStock,
   type LoadedEditor,
   type NewSkuRequest,
@@ -56,6 +57,7 @@ import {
 const MATCHING_CHUNK = 100;
 const STATUS_CHUNK = 500;
 const MATCHING_PASSES = 2;
+const POLICY_WRITES = 5;
 
 export type EditorSaveApi = {
   createDraft(): Promise<void>;
@@ -574,6 +576,39 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     }
   }
 
+  async function savePolicies(
+    plans: HeldPlan[]
+  ): Promise<VariantMatchingBatchItemDto[]> {
+    const waiting = plans.filter((plan) => plan.policy);
+    const answers: VariantMatchingBatchItemDto[] = [];
+    const failures: unknown[] = [];
+
+    async function work(): Promise<void> {
+      for (
+        let plan = waiting.shift();
+        plan?.policy && failures.length === 0;
+        plan = waiting.shift()
+      ) {
+        try {
+          answers.push(await api.savePolicy(plan.variantId, plan.policy));
+        } catch (error) {
+          failures.push(error);
+        }
+      }
+    }
+
+    if (waiting.length > 0) {
+      await assertStillActive();
+      await Promise.all(Array.from({ length: POLICY_WRITES }, work));
+    }
+
+    if (failures.length > 0) {
+      throw failures[0];
+    }
+
+    return answers;
+  }
+
   async function sendHeld(
     held: HeldStock,
     ids: string[],
@@ -584,7 +619,6 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     const plans = compareHeld(held, await api.readMatchings(ids), masterId);
     const items = plans.flatMap(({ item }) => item ?? []);
     const answers: VariantMatchingBatchItemDto[] = [];
-    const left: string[] = [];
 
     for (const plan of plans) {
       refused.delete(plan.variantId);
@@ -599,21 +633,11 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
       answers.push(...(await api.saveMatchings(items)).data);
     }
 
-    for (const { variantId, policy } of plans) {
-      if (policy && ids.length > 1) {
-        left.push(...(await sendHeld(held, [variantId], refused)));
-      } else if (policy) {
-        await assertStillActive();
-        answers.push(await api.savePolicy(variantId, policy));
-      }
-    }
+    answers.push(...(await savePolicies(plans)));
 
-    return [
-      ...left,
-      ...compareHeld(held, answers, masterId).flatMap((plan) =>
-        plan.item || plan.policy ? [plan.variantId] : []
-      ),
-    ];
+    return compareHeld(held, answers, masterId).flatMap((plan) =>
+      plan.item || plan.policy ? [plan.variantId] : []
+    );
   }
 
   async function sendHeldStock(): Promise<RefusedEdits[]> {

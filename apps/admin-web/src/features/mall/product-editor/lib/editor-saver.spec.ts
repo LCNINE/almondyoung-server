@@ -2872,6 +2872,75 @@ describe('판매 중 상품', () => {
       expect(server.api.saveMatchings).toHaveBeenCalledTimes(1);
     });
 
+    describe('판매 방식만 바꾼 옵션이 100개면', () => {
+      async function holdHundred() {
+        const server = createServer(
+          Array.from({ length: 100 }, (_, index) => `값${index}`)
+        );
+        const editor = openLive(server);
+        editor
+          .form()
+          .rows.forEach((_, index) =>
+            editor.editRow(index, { saleMode: 'soldOut' })
+          );
+        await editor.saver.save();
+        server.publish();
+        const commit = server.api.savePolicy.getMockImplementation();
+        const flight = { now: 0, most: 0, started: 0, failAt: 0 };
+
+        server.api.savePolicy.mockImplementation(async (...args) => {
+          flight.started += 1;
+          const isFailing = flight.started === flight.failAt;
+          flight.now += 1;
+          flight.most = Math.max(flight.most, flight.now);
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          flight.now -= 1;
+
+          if (isFailing || !commit) {
+            throw new Error('timeout');
+          }
+
+          return commit(...args);
+        });
+
+        return { server, editor, flight, start: server.calls.length };
+      }
+
+      it('한 번 읽고 한 번 확인한 뒤 다섯 개씩 보낸다', async () => {
+        const { server, editor, flight, start } = await holdHundred();
+
+        expect(await editor.saver.sendHeldStock()).toEqual([]);
+
+        const calls = server.calls.slice(start);
+        expect(calls.filter((call) => call === 'readMatchings')).toHaveLength(
+          1
+        );
+        expect(calls.filter((call) => call === 'readActive')).toHaveLength(1);
+        expect(server.sent.policies).toHaveLength(100);
+        expect(flight.most).toBe(5);
+        expect(server.api.saveMatchings).not.toHaveBeenCalled();
+      });
+
+      it('중간에 하나가 실패하면 보내던 것만 마치고, 다시 하면 빠진 것만 보낸다', async () => {
+        const { server, editor, flight } = await holdHundred();
+        flight.failAt = 7;
+
+        await expect(editor.saver.sendHeldStock()).rejects.toThrow('timeout');
+
+        const sentFirst = server.sent.policies.length;
+        expect(flight.now).toBe(0);
+        expect(flight.started).toBeLessThanOrEqual(11);
+        expect(sentFirst).toBe(flight.started - 1);
+
+        expect(await editor.saver.sendHeldStock()).toEqual([]);
+
+        const ids = server.sent.policies.map(([variantId]) => variantId);
+        expect(ids).toHaveLength(100);
+        expect(new Set(ids).size).toBe(100);
+        expect(flight.started).toBe(101);
+      });
+    });
+
     it('보낼 것이 없으면 아무것도 읽지 않는다', async () => {
       const server = createLiveServer();
       const editor = openLive(server);
