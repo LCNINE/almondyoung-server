@@ -60,19 +60,24 @@ export function comparePreservation(original: string, layout: string): { expecte
   const actual = readTokens(layout);
   const folds = foldsOf(actual);
   const { body, hashtags } = splitHashtags(original);
+  const tags = readTokens(hashtags);
+  const moved = tags.length > 0 && actual.slice(actual.lastIndexOf(FOLD_END) + 1).join('\n') === tags.join('\n');
+  const sections = toSections(readTokens(moved ? body : original));
   const kept: string[] = [];
   const folded: string[] = [];
 
-  for (const section of toSections(readTokens(body))) {
-    if (folds[0]?.join('\n') === section.join('\n')) {
+  sections.forEach((section, index) => {
+    const holdsTags = !moved && tags.length > 0 && index === sections.length - 1;
+
+    if (!holdsTags && folds[0]?.join('\n') === section.join('\n')) {
       folds.shift();
       folded.push(FOLD_START, ...section, FOLD_END);
     } else {
       kept.push(...section);
     }
-  }
+  });
 
-  return { expected: [...kept, ...folded, ...readTokens(hashtags)], actual };
+  return { expected: [...kept, ...folded, ...(moved ? tags : [])], actual };
 }
 
 function readTokens(html: string): string[] {

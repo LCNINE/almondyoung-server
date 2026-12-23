@@ -136,6 +136,44 @@ two
 #a #b #c :product-image{fileId="018f70fb-8a0f-7d44-9f1b-4d6f563a0001"}`,
   },
   {
+    name: '마지막 해시태그 문단에 깨진 사진이 있는 글',
+    kinds: ['hero', 'plain', 'folded'],
+    markdown: `# T
+## A
+one
+## B
+### color
+two
+
+#a #b #c :product-image{fileId="x"}`,
+  },
+  {
+    name: '질문의 답에 깨진 사진이 있는 글',
+    kinds: ['hero', 'plain', 'folded'],
+    markdown: `# T
+
+## 질문
+**Q. 되나요?**
+A. 네 :product-image{fileId="x"} 돼요
+
+## 뒤
+글
+`,
+  },
+  {
+    name: '해시태그 줄 바로 뒤에 깨진 사진이 있는 글',
+    kinds: ['hero', 'plain', 'folded'],
+    markdown: `# T
+## A
+one
+## B
+two
+
+#a #b #c
+
+::product-image{fileId="x"}`,
+  },
+  {
     name: '붙여 쓴 목록의 해시태그와 작은따옴표가 있는 해시태그 줄',
     kinds: ['hero', 'points', 'folded', 'plain'],
     markdown: `# T

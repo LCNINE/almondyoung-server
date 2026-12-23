@@ -64,6 +64,7 @@ function split(source: string, parse: Parse): DescriptionBlock[] | null {
     !title.children?.length ||
     !/^#([ \t\n]|$)/.test(source.slice(startOf(title), endOf(title))) ||
     source.startsWith('\uFEFF') ||
+    hasBrokenPhoto(title) ||
     nodes.some((node) => contains(node, ({ type }) => REFERENCE_TYPES.includes(type)))
   ) {
     return null;
@@ -90,9 +91,15 @@ class DescriptionLayout {
     const image = photoOf(afterQuote[0]);
     const content = image ? afterQuote.slice(1) : afterQuote;
 
-    const last = content.length > 0 ? content[content.length - 1] : undefined;
-    const hashtags = last && isHashtags(last) ? last : null;
-    const sections = toSections(hashtags ? content.slice(0, -1) : content);
+    const sections = toSections(content);
+    const final = sections[sections.length - 1];
+    const last = final.nodes[final.nodes.length - 1];
+    const hashtags = last && isHashtags(last) && !wholeOf(final).some(hasBrokenPhoto) ? last : null;
+
+    if (hashtags) {
+      final.nodes.pop();
+    }
+
     const blocks = sections.flatMap((section) => this.sectionOrWhole(section));
 
     return [
@@ -104,16 +111,20 @@ class DescriptionLayout {
   }
 
   private sectionOrWhole(section: Section): DescriptionBlock[] {
+    const whole = wholeOf(section);
+
     try {
+      if (whole.some(hasBrokenPhoto)) {
+        throw new PieceMismatch();
+      }
+
       return this.sectionBlocks(section);
     } catch (error) {
       if (!(error instanceof PieceMismatch)) {
         throw error;
       }
 
-      const nodes = section.heading ? [section.heading, ...section.nodes] : section.nodes;
-
-      return [{ kind: 'plain', markdown: this.blocks(nodes) }];
+      return [{ kind: 'plain', markdown: this.blocks(whole) }];
     }
   }
 
@@ -519,7 +530,7 @@ function isEvidence(node: DescriptionNode): boolean {
 }
 
 function isHashtags(node: DescriptionNode): boolean {
-  const children = (node.children ?? []).filter((child) => !isBrokenPhoto(child));
+  const children = node.children ?? [];
 
   return (
     node.type === 'paragraph' &&
@@ -528,8 +539,15 @@ function isHashtags(node: DescriptionNode): boolean {
   );
 }
 
-function isBrokenPhoto(node: DescriptionNode): boolean {
-  return node.name === PRODUCT_IMAGE_DIRECTIVE_NAME && !parseProductImageDirective(node).ok;
+function hasBrokenPhoto(node: DescriptionNode): boolean {
+  return contains(
+    node,
+    (inner) => inner.name === PRODUCT_IMAGE_DIRECTIVE_NAME && !parseProductImageDirective(inner).ok,
+  );
+}
+
+function wholeOf({ heading, nodes }: Section): DescriptionNode[] {
+  return heading ? [heading, ...nodes] : nodes;
 }
 
 function countHashtags(nodes: DescriptionNode[]): number {

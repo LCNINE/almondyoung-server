@@ -50,6 +50,17 @@ describe('comparePreservation', () => {
     expect(wrong.actual).not.toEqual(wrong.expected);
   });
 
+  it('해시태그 줄이 제 구역에 그대로 있으면 같고, 접은 구역 안에 있으면 다르다', () => {
+    const inPlace = comparePreservation(original, `${title}<h2>나</h2><p>글 나</p>${hashtags}${first}`);
+    const inFold = comparePreservation(
+      original,
+      `${title}${first}<details><summary><h2>나</h2></summary><p>글 나</p>${hashtags}</details>`,
+    );
+
+    expect(inPlace.actual).toEqual(inPlace.expected);
+    expect(inFold.actual).not.toEqual(inFold.expected);
+  });
+
   it('작은따옴표가 있는 해시태그 줄도 마지막 해시태그 줄로 본다', () => {
     const badges = '<div class="not-prose mt-6"><span>#men&#x27;s</span><span>#b</span><span>#c</span></div>';
     const { expected, actual } = comparePreservation(
@@ -262,7 +273,6 @@ describe('toDescriptionBlocks', () => {
       ['인용', '> 인용'],
       ['코드', '```\n코드\n```'],
       ['겹친 목록', '- 가\n  - 나'],
-      ['잘못된 사진', '::product-image{fileId="x"}'],
     ])('feature 가 담지 못하는 %s 는 제자리에 그대로 둔다', (_, body) => {
       expect(layout(TITLE, '### 헤드', body, '', '### 길이', '글').slice(1)).toEqual([
         { kind: 'plain', markdown: `### 헤드\n${body}` },
@@ -344,12 +354,32 @@ describe('toDescriptionBlocks', () => {
       ]);
     });
 
-    it('마지막 문단의 깨진 사진은 그려지지 않아 해시태그 줄로 옮긴다', () => {
-      const last = '#a #b #c :product-image{fileId="x"}';
-
-      expect(layout('# T', '## A', 'one', '', last).slice(1)).toEqual([
+    it.each([
+      ['해시태그 줄 안', '#a #b #c :product-image{fileId="x"}'],
+      ['해시태그 줄 뒤', '#a #b #c\n\n::product-image{fileId="x"}'],
+      ['해시태그 줄 앞', 'A. 네 :product-image\n\n#a #b #c'],
+    ])('깨진 사진이 있는 구역은 해시태그 줄까지 제자리에 그대로 둔다: %s', (_, end) => {
+      expect(layout('# T', '## A', 'one', '## B', '### color', 'two', '', end).slice(1)).toEqual([
+        { kind: 'plain', markdown: `## B\n### color\ntwo\n\n${end}` },
         { kind: 'folded', heading: 'A', markdown: 'one', questions: [] },
-        { kind: 'plain', markdown: last },
+      ]);
+    });
+
+    it('깨진 사진이 제목에 있으면 글 전체를, 소개에 있으면 소개를 그대로 둔다', () => {
+      expect(kinds(layout('# T :product-image{fileId="x"}', '## A', 'one'))).toEqual(['plain']);
+      expect(layout('# T', '> 소개 :product-image', '', '## A', 'one')).toEqual([
+        { kind: 'hero', title: 'T', emphasis: null, hook: null, image: null },
+        { kind: 'plain', markdown: '> 소개 :product-image' },
+        { kind: 'folded', heading: 'A', markdown: 'one', questions: [] },
+      ]);
+    });
+
+    it('깨진 사진이 있는 특징은 구역 전체를 제자리에 그대로 둔다', () => {
+      const section = ['### 헤드', '::product-image{fileId="x"}', '', '### 길이', '글'];
+
+      expect(layout(TITLE, ...section, '', '## 뒤', '글').slice(1)).toEqual([
+        { kind: 'plain', markdown: section.join('\n') },
+        { kind: 'folded', heading: '뒤', markdown: '글', questions: [] },
       ]);
     });
 
