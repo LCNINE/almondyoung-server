@@ -1,0 +1,103 @@
+import type { EditorDraft } from './editor-draft';
+import { toNameKey, type NamedSku } from './match-sku';
+import { addGroup, addValues, renameGroup } from './option-edits';
+import { withSku } from './stock-links';
+
+const GROUP_NAME = '옵션';
+const NAME_WITH_OPTION = /^(.*\S)\s*\[([^[\]]*)\]\s*$/;
+
+export type EditorSeed = { name: string; skus: NamedSku[]; values: string[] };
+
+export type StockSeed =
+  | { seed: EditorSeed; repeated: [] }
+  | { seed: null; repeated: string[] };
+
+function findRepeated(names: string[]): string[] {
+  const seen = new Set<string>();
+  const repeated = new Set<string>();
+
+  for (const name of names) {
+    const key = toNameKey(name);
+
+    if (seen.has(key)) {
+      repeated.add(key);
+    }
+
+    seen.add(key);
+  }
+
+  return [...repeated];
+}
+
+function readOptions(
+  names: string[]
+): { product: string; values: string[] } | null {
+  const parts = names.map((name) => {
+    const [, product = '', option = ''] = name.match(NAME_WITH_OPTION) ?? [];
+
+    return { product: product.trim(), option: option.trim() };
+  });
+  const [{ product }] = parts;
+  const values = parts.map(({ option }) => option);
+  const isShared =
+    product !== '' &&
+    parts.every((part) => toNameKey(part.product) === toNameKey(product));
+
+  return isShared && values.every(Boolean) && findRepeated(values).length === 0
+    ? { product, values }
+    : null;
+}
+
+export function readStockSeed(skus: NamedSku[]): StockSeed {
+  const names = skus.map((sku) => sku.name.trim());
+  const repeated = findRepeated(names);
+
+  if (repeated.length > 0) {
+    return { seed: null, repeated };
+  }
+
+  if (skus.length < 2) {
+    return { seed: { name: names[0] ?? '', skus, values: [] }, repeated: [] };
+  }
+
+  const options = readOptions(names);
+
+  return {
+    seed: {
+      name: options?.product ?? '',
+      skus,
+      values: options?.values ?? names,
+    },
+    repeated: [],
+  };
+}
+
+export function applySeed(draft: EditorDraft, seed: EditorSeed): EditorDraft {
+  const named = { ...draft, info: { ...draft.info, name: seed.name } };
+
+  if (seed.skus.length === 0) {
+    return named;
+  }
+
+  if (seed.values.length === 0) {
+    return {
+      ...named,
+      rows: draft.rows.map((row) => withSku(row, seed.skus[0])),
+    };
+  }
+
+  const added = addGroup(draft);
+  const groupId = added.groups[added.groups.length - 1].clientId;
+  const { groups, rows, gone } = addValues(
+    renameGroup(added, groupId, GROUP_NAME),
+    groupId,
+    seed.values
+  );
+
+  return {
+    ...named,
+    groups,
+    gone,
+    rows: rows.map((row, index) => withSku(row, seed.skus[index] ?? null)),
+  };
+}

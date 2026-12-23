@@ -12,7 +12,17 @@ import {
 } from '@/components/ui/alert-dialog';
 import type { LeaveGuard } from '../lib/use-leave-guard';
 
-export function LeaveDialog({ guard }: { guard: LeaveGuard }) {
+type Props = {
+  guard: LeaveGuard;
+  title?: string;
+  description?: string;
+};
+
+export function LeaveDialog({
+  guard,
+  title = '아직 저장하지 못한 내용이 있어요',
+  description = '지금 나가면 방금 쓴 내용이 사라질 수 있어요.',
+}: Props) {
   return (
     <AlertDialog
       open={guard.asking}
@@ -24,10 +34,8 @@ export function LeaveDialog({ guard }: { guard: LeaveGuard }) {
     >
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>아직 저장하지 못한 내용이 있어요</AlertDialogTitle>
-          <AlertDialogDescription>
-            지금 나가면 방금 쓴 내용이 사라질 수 있어요.
-          </AlertDialogDescription>
+          <AlertDialogTitle>{title}</AlertDialogTitle>
+          <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>계속 쓰기</AlertDialogCancel>

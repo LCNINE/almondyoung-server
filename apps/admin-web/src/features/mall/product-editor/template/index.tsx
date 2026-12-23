@@ -60,6 +60,7 @@ import { StartDialog } from '../components/start-dialog';
 import { scrollBehavior } from '../lib/drag-motion';
 import type { LoadedEditor } from '../lib/save-plan';
 import { useEditorDraft } from '../lib/use-editor-draft';
+import { useEditorSeed } from '../lib/use-editor-seed';
 import { useEditorSave } from '../lib/use-editor-save';
 import { useLeaveGuard } from '../lib/use-leave-guard';
 import { useUnsavedWork, type WorkKey } from '../lib/use-unsaved-work';
@@ -179,6 +180,8 @@ export function ProductEditor({
     },
     [update, schedule]
   );
+
+  const nameRef = useEditorSeed(versionId, edit);
 
   const editInfo = useCallback(
     (change: Partial<BasicInformationFormValues>) =>
@@ -318,6 +321,7 @@ export function ProductEditor({
                   <RequiredMark />
                 </Label>
                 <Input
+                  ref={nameRef}
                   id={FIELD_IDS.name}
                   value={info.name}
                   onChange={(event) => editInfo({ name: event.target.value })}

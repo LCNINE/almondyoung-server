@@ -6,7 +6,10 @@ import { CardErrorBoundary } from '@/components/admin-ui-experimental/common/car
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import ProductsDetailTemplate from '../../products-detail/template';
+import { LeaveDialog } from '../components/leave-dialog';
 import { loadEditor } from '../lib/load-editor';
+import { hasSeed, takeSeed } from '../lib/seed-store';
+import { useLeaveGuard } from '../lib/use-leave-guard';
 import { ProductEditor } from './index';
 
 type Props = { masterId: string; versionId: string };
@@ -19,8 +22,25 @@ function nextOpen(): number {
   return openCount;
 }
 
+function UnopenedSeed({ versionId }: { versionId: string }) {
+  const guard = useLeaveGuard(hasSeed(versionId), '/mall/products-list');
+
+  return (
+    <LeaveDialog
+      guard={{
+        ...guard,
+        leave: () => {
+          takeSeed(versionId);
+          guard.leave();
+        },
+      }}
+    />
+  );
+}
+
 function VersionScreen({ masterId, versionId }: Props) {
   const [open, setOpen] = useState(nextOpen);
+  const [isSeeded] = useState(() => hasSeed(versionId));
   const { data, isPending, isError, isFetching, refetch } = useQuery({
     queryKey: ['product-editor', masterId, versionId, open],
     queryFn: () => loadEditor(masterId, versionId),
@@ -32,6 +52,7 @@ function VersionScreen({ masterId, versionId }: Props) {
     return (
       <div className="flex justify-center p-10">
         <Spinner />
+        {isSeeded && <UnopenedSeed versionId={versionId} />}
       </div>
     );
   }
@@ -43,6 +64,7 @@ function VersionScreen({ masterId, versionId }: Props) {
         <Button variant="outline" onClick={() => void refetch()}>
           다시 시도
         </Button>
+        {isSeeded && <UnopenedSeed versionId={versionId} />}
       </div>
     );
   }

@@ -127,12 +127,16 @@ export const useMastersSummary = (query: MastersQuery = {}) => {
 /**
  * 내 작성중(임시저장) 상품 목록 조회
  */
-export const useMyDrafts = (query: MyDraftsQuery = {}) => {
+export const useMyDrafts = (
+  query: MyDraftsQuery = {},
+  options: { refetchOnMount?: 'always' } = {}
+) => {
   return useQuery({
     queryKey: productQueryKeys.myDrafts(query),
     queryFn: () => products.versions.listMyDrafts(query),
     staleTime: 30 * 1000,
     gcTime: 5 * 60 * 1000,
+    ...options,
   });
 };
 

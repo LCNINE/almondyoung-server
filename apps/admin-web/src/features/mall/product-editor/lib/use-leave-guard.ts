@@ -17,6 +17,7 @@ export type LeaveGuard = {
   ask: (go: () => void) => void;
   stay: () => void;
   leave: () => void;
+  pass: (go: () => void) => void;
 };
 
 export function useLeaveGuard(
@@ -160,6 +161,19 @@ export function useLeaveGuard(
     }
   }, [blocked]);
 
+  function pass(next: () => void) {
+    leaving.current = true;
+
+    if (chooseNavigation(window.history.state) === 'push') {
+      next();
+
+      return;
+    }
+
+    window.addEventListener('popstate', () => next(), { once: true });
+    backGuard.current?.sync(false);
+  }
+
   return {
     asking: go !== null,
     ask,
@@ -169,5 +183,6 @@ export function useLeaveGuard(
       setGo(null);
       go?.();
     },
+    pass,
   };
 }

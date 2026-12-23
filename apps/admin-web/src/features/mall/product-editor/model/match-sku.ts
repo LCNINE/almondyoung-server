@@ -13,7 +13,7 @@ export function normalizeName(name: string): string {
     .replace(/[\s[\]()/·]/g, '');
 }
 
-function toNameKey(name: string): string {
+export function toNameKey(name: string): string {
   return name.normalize('NFC').trim();
 }
 

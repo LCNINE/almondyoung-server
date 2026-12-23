@@ -9,19 +9,10 @@ import {
   PopoverTrigger,
 } from '@/components/ui/popover';
 import { useDebounced } from '@/hooks/use-debounced';
-import { useSkuList } from '@/lib/services/inventory';
-import type { SkuResponseDto } from '@/lib/types/dto/inventory';
 import { cn } from '@/lib/utils/ui';
-import { skuSearchIgnored } from '../../../inventory/skus/lib/sku-search';
-import {
-  SKU_QUERY_LIMIT,
-  SkuSearchUnsupported,
-  explainSkuError,
-  toSkuQuery,
-} from '../lib/find-skus';
+import { SKU_QUERY_LIMIT, toSkuQuery } from '../lib/find-skus';
 import type { EditorRow } from '../model/editor-row';
-
-const SHOWN = 20;
+import { SkuLine, SkuResults } from './sku-results';
 
 export type SkuPickerActions = {
   linkSku: (key: string, sku: EditorRow['sku']) => void;
@@ -36,90 +27,6 @@ type Props = {
   canCreate: boolean;
   actions: SkuPickerActions;
 };
-
-function describeStock({ stockType, currentStock }: SkuResponseDto): string {
-  if (stockType === 'infinite') {
-    return '수량을 세지 않아요';
-  }
-
-  if (stockType === 'drop_shipped') {
-    return '입점사가 보내요';
-  }
-
-  return typeof currentStock === 'number'
-    ? `지금 ${currentStock.toLocaleString('ko-KR')}개`
-    : '';
-}
-
-function SkuResults({
-  q,
-  currentId,
-  onPick,
-}: {
-  q: string;
-  currentId: string | undefined;
-  onPick: (sku: SkuResponseDto) => void;
-}) {
-  const { data, error, isLoading } = useSkuList({ q, limit: SHOWN, offset: 0 });
-  const problem =
-    error ?? (skuSearchIgnored(q, data) ? new SkuSearchUnsupported() : null);
-
-  if (problem) {
-    return (
-      <p role="alert" className="p-3 text-sm text-destructive">
-        {explainSkuError(problem)}
-      </p>
-    );
-  }
-
-  if (isLoading || !data) {
-    return (
-      <p role="status" className="p-3 text-sm text-gray-500">
-        재고를 찾고 있어요.
-      </p>
-    );
-  }
-
-  if (data.items.length === 0) {
-    return (
-      <p role="status" className="p-3 text-sm text-gray-500">
-        맞는 재고가 없어요. 이름을 짧게 써 보세요.
-      </p>
-    );
-  }
-
-  return (
-    <>
-      <ul aria-label="찾은 재고" className="max-h-56 overflow-y-auto p-1">
-        {data.items.map((sku) => (
-          <li key={sku.id}>
-            <button
-              type="button"
-              aria-pressed={sku.id === currentId}
-              className="flex w-full cursor-pointer items-center justify-between gap-3 rounded px-2 py-1.5 text-left text-sm hover:bg-gray-50 aria-pressed:font-semibold"
-              onClick={() => onPick(sku)}
-            >
-              <span className="min-w-0 break-words">
-                {sku.name}
-                <span className="block text-xs font-normal text-gray-500">
-                  {sku.code}
-                </span>
-              </span>
-              <span className="shrink-0 text-xs font-normal text-gray-500">
-                {describeStock(sku)}
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
-      {data.total > data.items.length && (
-        <p className="px-3 pb-2 text-xs text-gray-500">
-          {data.total}개 중 {data.items.length}개만 보여요. 이름을 더 써 주세요.
-        </p>
-      )}
-    </>
-  );
-}
 
 function PickerBody({
   row,
@@ -151,11 +58,24 @@ function PickerBody({
         />
       </div>
       {q ? (
-        <SkuResults
-          q={q}
-          currentId={row.sku?.id}
-          onPick={(sku) => pick({ id: sku.id, name: sku.name })}
-        />
+        <SkuResults q={q}>
+          {(skus) => (
+            <ul aria-label="찾은 재고" className="max-h-56 overflow-y-auto p-1">
+              {skus.map((sku) => (
+                <li key={sku.id}>
+                  <button
+                    type="button"
+                    aria-pressed={sku.id === row.sku?.id}
+                    className="flex w-full cursor-pointer items-center justify-between gap-3 rounded px-2 py-1.5 text-left text-sm hover:bg-gray-50 aria-pressed:font-semibold"
+                    onClick={() => pick({ id: sku.id, name: sku.name })}
+                  >
+                    <SkuLine sku={sku} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </SkuResults>
       ) : (
         <p className="p-3 text-sm text-gray-500">찾을 이름을 써 주세요.</p>
       )}
