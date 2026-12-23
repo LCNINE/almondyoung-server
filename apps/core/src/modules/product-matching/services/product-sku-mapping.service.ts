@@ -4,15 +4,16 @@ import { ConflictError, NotFoundError } from '@app/shared';
 import { AnyTx, DbService, InjectTypedDb, TxFor } from '@app/db';
 import { MergedSchema } from '../../../platform/database/merged-schema';
 import { wmsTables, DbTx } from '../../inventory/schema/inventory.schema';
-import { eq, inArray, sql, and, desc } from 'drizzle-orm';
+import { eq, inArray, isNull, sql, and, desc } from 'drizzle-orm';
 import { UpsertMatchingDto } from '../dto/upsert-matching.dto';
 import { BulkUpsertMatchingDto, BulkUpsertMatchingItemDto } from '../dto/bulk-upsert-matching.dto';
 import { CreateSkuDto } from '../../inventory/sku-catalog/dto/create-sku.dto';
 import { ProductSellableQuantityService } from '../../inventory/product-sellable-quantity/services/product-sellable-quantity.service';
 import { ProductSellableQuantityResult } from '../../inventory/product-sellable-quantity/services/product-sellable-quantity.calculator';
 import { FulfillmentOrderCreationBacklogService } from '../../fulfillment/backlog/fulfillment-order-creation-backlog.service';
+import { VariantAlreadyLiveError } from '../product-matching.errors';
 import { MatchingLinkResolver } from './matching-link-resolver';
-import { productVariants } from '../../catalog/schema/catalog.schema';
+import { productMasterVariants, productMasterVersions, productVariants } from '../../catalog/schema/catalog.schema';
 import { DbTransaction } from '../../catalog/catalog.types';
 import { ProductModel3dProjection } from '../../catalog/core/products/services/product-model3d-projection';
 import {
@@ -347,6 +348,10 @@ export class ProductSkuMappingService {
         const { catalogTx, modelTargets } = await this.lockForMatching(trx, links, variantIds);
 
         await this.assertVariantsExist(trx, variantIds);
+        await this.assertNotLive(
+          trx,
+          items.filter((item) => item.expectNotLive).map((item) => item.variantId),
+        );
         await this.assertUnlinked(
           trx,
           items.filter((item) => item.expectUnlinked).map((item) => item.variantId),
@@ -358,7 +363,10 @@ export class ProductSkuMappingService {
         const wakingVariantIds: string[] = [];
 
         for (const item of items) {
-          const { wakesBacklog } = await this.saveMatching(trx, item.variantId, item, { namesReserved: true });
+          const { wakesBacklog } = await this.saveMatching(trx, item.variantId, item, {
+            namesReserved: true,
+            keepUnlinked: item.keepUnlinked,
+          });
 
           if (wakesBacklog) {
             wakingVariantIds.push(item.variantId);
@@ -422,6 +430,30 @@ export class ProductSkuMappingService {
     }
   }
 
+  // 공개와 같은 상품 잠금을 잡은 뒤에 불러야 동시에 공개되는 버전까지 막는다.
+  private async assertNotLive(trx: DbTx, variantIds: string[]): Promise<void> {
+    if (variantIds.length === 0) {
+      return;
+    }
+
+    const [live] = await trx
+      .select({ variantId: productMasterVariants.variantId })
+      .from(productMasterVariants)
+      .innerJoin(productMasterVersions, eq(productMasterVersions.id, productMasterVariants.versionId))
+      .where(
+        and(
+          inArray(productMasterVariants.variantId, variantIds),
+          eq(productMasterVersions.status, 'active'),
+          isNull(productMasterVersions.deletedAt),
+        ),
+      )
+      .limit(1);
+
+    if (live) {
+      throw new VariantAlreadyLiveError();
+    }
+  }
+
   private async assertUnlinked(trx: DbTx, variantIds: string[]): Promise<void> {
     if (variantIds.length === 0) {
       return;
@@ -481,7 +513,7 @@ export class ProductSkuMappingService {
     trx: DbTx,
     variantId: string,
     dto: UpsertMatchingDto,
-    options: { namesReserved?: boolean } = {},
+    options: { namesReserved?: boolean; keepUnlinked?: boolean } = {},
   ) {
     const hasLinks = Array.isArray(dto.links) && dto.links.length > 0;
 
@@ -513,6 +545,18 @@ export class ProductSkuMappingService {
           .update(wmsTables.productMatchings)
           .set(matchingPolicyPatch)
           .where(eq(wmsTables.productMatchings.variantId, variantId));
+      }
+
+      if (!existing && options.keepUnlinked) {
+        await trx.insert(wmsTables.productMatchings).values({
+          variantId,
+          masterId: dto.masterId ?? null,
+          status: 'pending',
+          strategy: null,
+          isResolved: false,
+          preStockSellable: dto.policy?.preStockSellable ?? true,
+          alwaysSellableZeroStock: dto.policy?.alwaysSellableZeroStock ?? false,
+        });
       }
 
       await this.upsertSalesVariantPolicy(

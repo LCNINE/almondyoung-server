@@ -32,6 +32,19 @@ export class BulkUpsertMatchingItemDto extends OmitType(UpsertMatchingDto, ['lin
   @IsOptional()
   @IsBoolean()
   expectUnlinked?: boolean;
+
+  @ApiProperty({ description: 'true 면 이미 판매 중인 버전에 들어간 옵션일 때 409', required: false })
+  @IsOptional()
+  @IsBoolean()
+  expectNotLive?: boolean;
+
+  @ApiProperty({
+    description: 'true 면 links 가 비었고 매칭이 없을 때 연결 없는 매칭을 만들어 이전 버전의 연결을 물려받지 않게 한다',
+    required: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  keepUnlinked?: boolean;
 }
 
 export class BulkUpsertMatchingDto {

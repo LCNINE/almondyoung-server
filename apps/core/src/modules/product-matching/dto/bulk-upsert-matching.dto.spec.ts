@@ -15,7 +15,7 @@ function item(overrides: Record<string, unknown> = {}) {
 
 describe('BulkUpsertMatchingDto', () => {
   it('accepts 1 to 500 items and keeps the item fields', async () => {
-    const first = item({ expectUnlinked: true, masterId: randomUUID() });
+    const first = item({ expectUnlinked: true, expectNotLive: true, keepUnlinked: true, masterId: randomUUID() });
 
     await expect(validate({ items: [first] })).resolves.toMatchObject({ items: [first] });
     await expect(validate({ items: Array.from({ length: 500 }, () => item()) })).resolves.toBeDefined();
@@ -34,6 +34,8 @@ describe('BulkUpsertMatchingDto', () => {
     ['a missing variantId', { items: [item({ variantId: undefined })] }],
     ['a non UUID variantId', { items: [item({ variantId: 'x' })] }],
     ['a non boolean expectUnlinked', { items: [item({ expectUnlinked: 'yes' })] }],
+    ['a non boolean expectNotLive', { items: [item({ expectNotLive: 'yes' })] }],
+    ['a non boolean keepUnlinked', { items: [item({ keepUnlinked: 'yes' })] }],
     ['an invalid nested newSku', { items: [item({ links: [{ newSku: { name: '' } }] })] }],
     ['a link without skuId or newSku', { items: [item({ links: [{ quantity: 1 }] })] }],
   ])('rejects %s', async (_name, body) => {

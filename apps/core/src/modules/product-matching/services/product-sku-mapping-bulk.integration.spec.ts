@@ -2,7 +2,7 @@ import { randomUUID } from 'crypto';
 import { BadRequestException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
-import { eq, inArray, like } from 'drizzle-orm';
+import { eq, inArray, like, sql } from 'drizzle-orm';
 import { DbService, TxFor } from '@app/db';
 import { ConflictError, NotFoundError } from '@app/shared';
 import { INVENTORY_STREAM } from '@packages/event-contracts/streams';
@@ -14,6 +14,7 @@ import {
   productVariants,
 } from '../../catalog/schema/catalog.schema';
 import { ProductModel3dLoader } from '../../catalog/core/products/loaders/product-model3d.loader';
+import { lockProductMasters } from '../../catalog/core/products/services/product-master-lock';
 import { ProductModel3dProjection } from '../../catalog/core/products/services/product-model3d-projection';
 import { FulfillmentOrderCreationBacklogService } from '../../fulfillment/backlog/fulfillment-order-creation-backlog.service';
 import { outboxPublisherFor } from '../../fulfillment/outbox/__support__/outbox-publisher.factory';
@@ -25,6 +26,7 @@ import { SkuCatalogManager } from '../../inventory/sku-catalog/services/sku-cata
 import { SkuCatalogReader } from '../../inventory/sku-catalog/services/sku-catalog.reader';
 import { SkuCatalogService } from '../../inventory/sku-catalog/services/sku-catalog.service';
 import { BulkUpsertMatchingDto, BulkUpsertMatchingItemDto } from '../dto/bulk-upsert-matching.dto';
+import { VariantAlreadyLiveError } from '../product-matching.errors';
 import { MatchingLinkResolver } from './matching-link-resolver';
 import { ProductSkuMappingService } from './product-sku-mapping.service';
 
@@ -108,7 +110,7 @@ describeIfDb('ProductSkuMappingService.upsertMany (DB integration)', () => {
     ).rejects.toThrow(Rollback);
   }
 
-  async function seed(tx: Tx, count: number) {
+  async function seed(tx: Tx, count: number, status: 'active' | 'draft' = 'active') {
     const tag = `bulk-${randomUUID()}`;
     const [holder] = await tx.insert(wmsTables.holders).values({ name: tag }).returning();
     const [profile] = await tx
@@ -116,10 +118,7 @@ describeIfDb('ProductSkuMappingService.upsertMany (DB integration)', () => {
       .values({ name: tag, sourceType: 'in_house', supportedFulfillmentModes: ['in_house'] })
       .returning();
     const [master] = await tx.insert(productMasters).values({}).returning();
-    const [version] = await tx
-      .insert(productMasterVersions)
-      .values({ masterId: master.id, status: 'active' })
-      .returning();
+    const [version] = await tx.insert(productMasterVersions).values({ masterId: master.id, status }).returning();
     const variants = await tx
       .insert(productVariants)
       .values(Array.from({ length: count }, (_, index) => ({ variantName: `${tag}-${index}` })))
@@ -141,7 +140,7 @@ describeIfDb('ProductSkuMappingService.upsertMany (DB integration)', () => {
       ],
     }));
 
-    return { tag, holder, profile, master, variantIds, items };
+    return { tag, holder, profile, master, version, variantIds, items };
   }
 
   async function written(tx: Tx, tag: string, variantIds: string[]) {
@@ -422,6 +421,105 @@ describeIfDb('ProductSkuMappingService.upsertMany (DB integration)', () => {
 
       expect(await linkRows(tx, variantIds)).toHaveLength(0);
       expect(response.data).toMatchObject([{ matching: { status: 'pending', isResolved: false } }]);
+    });
+  });
+
+  it('refuses an expectNotLive variant in an active version and writes nothing', async () => {
+    await inRollback(async (tx) => {
+      const { tag, variantIds, items } = await seed(tx, 2);
+
+      await expect(
+        service.upsertMany({ items: items.map((item) => ({ ...item, expectNotLive: true })) }),
+      ).rejects.toBeInstanceOf(VariantAlreadyLiveError);
+
+      const { skus, links, matchings } = await written(tx, tag, variantIds);
+
+      expect(skus).toHaveLength(0);
+      expect(links).toHaveLength(0);
+      expect(matchings).toHaveLength(0);
+    });
+  });
+
+  it('saves an expectNotLive variant that is only in a draft', async () => {
+    await inRollback(async (tx) => {
+      const { tag, variantIds, items } = await seed(tx, 1, 'draft');
+
+      await service.upsertMany({ items: [{ ...items[0], expectNotLive: true }] });
+
+      expect((await written(tx, tag, variantIds)).links).toHaveLength(1);
+    });
+  });
+
+  it('refuses an expectNotLive variant when its draft is published at the same moment', async () => {
+    const seeded = await dbService.db.transaction((tx) => seed(tx, 1, 'draft'));
+    const { tag, holder, profile, master, version, variantIds, items } = seeded;
+
+    try {
+      const attempt = await dbService.db.transaction(async (publish) => {
+        await lockProductMasters(publish, [master.id]);
+
+        const [{ pid }] = await publish.execute<{ pid: number }>(sql`SELECT pg_backend_pid() AS pid`);
+        const save = dbService.db
+          .transaction((tx) => service.upsertMany({ items: [{ ...items[0], expectNotLive: true }] }, tx))
+          .then(
+            () => null,
+            (error: unknown) => error,
+          );
+        const deadline = Date.now() + 5_000;
+        let waiting = 0;
+
+        while (waiting === 0 && Date.now() < deadline) {
+          const blocked = await dbService.db.execute(
+            sql`SELECT pid FROM pg_stat_activity WHERE ${pid}::int = ANY(pg_blocking_pids(pid))`,
+          );
+
+          waiting = blocked.length;
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+
+        expect(waiting).toBe(1);
+
+        await publish
+          .update(productMasterVersions)
+          .set({ status: 'active' })
+          .where(eq(productMasterVersions.id, version.id));
+
+        return { save };
+      });
+
+      expect(await attempt.save).toBeInstanceOf(VariantAlreadyLiveError);
+
+      await dbService.db.transaction(async (tx) => {
+        const { skus, matchings } = await written(tx, tag, variantIds);
+
+        expect(skus).toHaveLength(0);
+        expect(matchings).toHaveLength(0);
+      });
+    } finally {
+      await dbService.db.delete(productMasters).where(eq(productMasters.id, master.id));
+      await dbService.db.delete(productVariants).where(inArray(productVariants.id, variantIds));
+      await dbService.db.delete(wmsTables.deliveryProfiles).where(eq(wmsTables.deliveryProfiles.id, profile.id));
+      await dbService.db.delete(wmsTables.holders).where(eq(wmsTables.holders.id, holder.id));
+    }
+  });
+
+  it('keeps an unlinked variant unlinked with an empty pending matching', async () => {
+    await inRollback(async (tx) => {
+      const { variantIds, items, master } = await seed(tx, 1, 'draft');
+      const response = await service.upsertMany({
+        items: [{ ...items[0], links: [], keepUnlinked: true, policy: { preStockSellable: false } }],
+      });
+
+      expect(await linkRows(tx, variantIds)).toHaveLength(0);
+      expect(
+        await tx
+          .select()
+          .from(wmsTables.productMatchings)
+          .where(inArray(wmsTables.productMatchings.variantId, variantIds)),
+      ).toMatchObject([
+        { masterId: master.id, status: 'pending', strategy: null, isResolved: false, preStockSellable: false },
+      ]);
+      expect(response.data).toMatchObject([{ stockPolicy: { preStockSellable: false } }]);
     });
   });
 });
