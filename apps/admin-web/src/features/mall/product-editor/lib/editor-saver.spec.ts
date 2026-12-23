@@ -34,7 +34,7 @@ import { inheritMatchings } from './load-editor';
 import { createSaveQueue } from './save-queue';
 import { writeServerPolicy } from './server-policy.fixture';
 import { toLinks, toLinksKey } from './save-plan';
-import { readChangedOptions } from './apply-refusals';
+import { readNamedOptions } from './apply-refusals';
 import type {
   EditorForm,
   LoadedEditor,
@@ -2512,7 +2512,7 @@ describe('판매 중 상품', () => {
         refusal = error;
       }
 
-      expect(readChangedOptions(refusal, editor.form().rows)).toEqual(['레드']);
+      expect(readNamedOptions(refusal, editor.form().rows)).toEqual(['레드']);
       expect([...server.matchings]).toEqual(before);
       expect(server.isLive()).toBe(false);
       expect(editor.saver.hasHeldStock()).toBe(true);
@@ -2914,32 +2914,6 @@ describe('판매 중 상품', () => {
               server.policyOf(id).availabilityOverride === 'manual_out_of_stock'
           )
       ).toBe(true);
-    });
-
-    it('응답이 끊긴 뒤 확인하면 들어가지 않은 옵션과 다른 가격을 알려 준다', async () => {
-      const { server, editor, ids } = holdTwo();
-      editor.editRow(0, { price: 1000 });
-      await editor.saver.save();
-      const plan = await editor.saver.planHeldStock();
-      server.publish(plan.changes.slice(0, 1));
-
-      const partly = await editor.saver.findUnapplied();
-
-      expect(partly.hasOtherPrices).toBe(false);
-      expect(partly.options).toMatchObject([
-        { row: { saleMode: 'soldOut' }, current: { saleMode: 'backorder' } },
-      ]);
-
-      server.publish(plan.changes.slice(1));
-      server.setRules({ basePriceRules: [], membershipPriceRules: [] });
-
-      expect(await editor.saver.findUnapplied()).toEqual({
-        options: [],
-        hasOtherPrices: true,
-      });
-      expect(server.policyOf(ids[1]).availabilityOverride).toBe(
-        'manual_out_of_stock'
-      );
     });
 
     it('보낼 것이 없으면 아무것도 읽지 않는다', async () => {

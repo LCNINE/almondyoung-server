@@ -3,10 +3,8 @@
 import { useRef, useState } from 'react';
 import { products } from '@/lib/api/domains';
 import { parseServerError } from '@/lib/api/server-error';
-import {
-  usePublishProductVersion,
-  useRefreshProductVersion,
-} from '@/lib/services/products/mutations';
+import { usePublishProductVersion } from '@/lib/services/products/mutations';
+import type { HeldStockChangeDto } from '@/lib/types/dto/matching';
 import {
   formatVersionLifecycleError,
   type VersionLifecycleError,
@@ -20,11 +18,9 @@ import {
   type VersionExtras,
 } from '../model/editor-diff';
 import type { EditorDraft } from '../model/editor-draft';
-import { findActiveId } from '../model/editor-screen';
 import { getRemaining } from '../model/remaining';
-import { readChangedOptions } from './apply-refusals';
+import { readNamedOptions } from './apply-refusals';
 import { nullWhenDenied } from './load-editor';
-import type { Unapplied } from './editor-saver';
 import type { HeldStockPlan, LoadedEditor, RefusedEdits } from './save-plan';
 
 export type ApplyStep =
@@ -43,6 +39,10 @@ export type ApplyStep =
 
 type Outcome = 'published' | 'conflict' | 'waiting' | 'partial';
 
+type PublishRequest = { versionId: string; heldStock: HeldStockChangeDto[] };
+
+const PLAN_ATTEMPTS = 2;
+
 type Input = {
   loaded: LoadedEditor;
   versionId: string;
@@ -51,21 +51,14 @@ type Input = {
   flush: () => Promise<void>;
   isUnsettled: () => boolean;
   planHeldStock: () => Promise<HeldStockPlan>;
-  findUnapplied: () => Promise<Unapplied>;
   settleHeldStock: () => void;
   onApplied: () => void;
 };
 
 const NOT_SAVED = '저장하지 못해서 반영하지 않았어요. 다시 눌러 주세요.';
 const NOT_READ = '바뀐 내용을 읽지 못했어요. 다시 눌러 주세요.';
-const NOT_PUBLISHED = '쇼핑몰에 반영되지 않았어요. 다시 눌러 주세요.';
 const IN_DOUBT =
-  '쇼핑몰에 반영됐는지 확인하지 못했어요. 다시 누르면 먼저 확인할게요.';
-const OTHER_PRICES: EditorChange = {
-  label: '판매가',
-  before: '쇼핑몰에 반영된 가격이 이 화면과 달라요',
-  after: '이 화면의 가격',
-};
+  '쇼핑몰에 반영됐는지 아직 알 수 없어요. 다시 확인을 눌러 주세요.';
 const HELD_CHANGED =
   '그 사이 재고 연결이나 판매 방식이 바뀐 옵션이 있어서 반영하지 않았어요. 다시 눌러 주세요.';
 
@@ -100,7 +93,10 @@ function explainRefusal(
   error: unknown,
   rows: EditorDraft['rows']
 ): VersionLifecycleError {
-  const changed = readChangedOptions(error, rows);
+  const changed =
+    parseServerError(error).code === 'HELD_STOCK_CHANGED'
+      ? readNamedOptions(error, rows)
+      : null;
 
   return changed
     ? { title: HELD_CHANGED, details: changed }
@@ -115,7 +111,6 @@ export function useApply({
   flush,
   isUnsettled,
   planHeldStock,
-  findUnapplied,
   settleHeldStock,
   onApplied,
 }: Input) {
@@ -123,12 +118,13 @@ export function useApply({
   const live = loaded.live ?? loaded;
   const liveId = live.version.id;
   const { mutateAsync: publish } = usePublishProductVersion();
-  const refresh = useRefreshProductVersion();
   const [step, setStep] = useState<ApplyStep>({ name: 'checking' });
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<VersionLifecycleError | null>(null);
   const [isInDoubt, setIsInDoubt] = useState(false);
+  const [isPartial, setIsPartial] = useState(false);
+  const pending = useRef<PublishRequest | null>(null);
   const [isPublishing, setIsPublishing] = useState(false);
   const running = useRef(false);
 
@@ -241,131 +237,99 @@ export function useApply({
       .filter(({ changes }) => changes.length > 0);
   }
 
-  async function readActiveId(): Promise<string | null> {
-    return findActiveId(await products.versions.listByMaster(masterId));
-  }
+  async function planRequest(): Promise<PublishRequest | null> {
+    for (let attempt = 0; attempt < PLAN_ATTEMPTS; attempt += 1) {
+      let plan: HeldStockPlan;
 
-  async function checkLostAnswer(): Promise<Outcome | null> {
-    try {
-      const activeId = await readActiveId();
-
-      if (activeId === liveId) {
-        setIsInDoubt(false);
-
-        return 'waiting';
-      }
-
-      if (activeId !== getVersionId()) {
-        setIsInDoubt(false);
-
-        return 'conflict';
-      }
-
-      const { options, hasOtherPrices } = await findUnapplied();
-      const unapplied = [
-        ...listOptions(options),
-        ...(hasOtherPrices ? [{ label: '가격', changes: [OTHER_PRICES] }] : []),
-      ];
-
-      setIsInDoubt(false);
-      refresh(masterId, activeId);
-
-      if (unapplied.length === 0) {
-        return 'published';
-      }
-
-      setStep({ name: 'refused', options: unapplied });
-
-      return 'partial';
-    } catch {
-      setIsInDoubt(true);
-      setError(toError(IN_DOUBT));
-
-      return null;
-    }
-  }
-
-  async function readRefusal(publishError: unknown): Promise<Outcome> {
-    const activeId = await readActiveId().catch(() => liveId);
-
-    if (activeId !== liveId) {
-      return 'conflict';
-    }
-
-    setError(explainRefusal(publishError, getDraft().rows));
-
-    return 'waiting';
-  }
-
-  async function publishOnce(): Promise<Outcome | null> {
-    if (isInDoubt) {
-      const outcome = await checkLostAnswer();
-
-      if (outcome !== 'waiting') {
-        return outcome;
-      }
-    }
-
-    let plan: HeldStockPlan;
-
-    try {
-      plan = await planHeldStock();
-    } catch {
-      setError(toError(NOT_READ));
-
-      return null;
-    }
-
-    const changed = listOptions(plan.refused);
-
-    if (changed.length > 0) {
-      setStep({ name: 'changed', options: changed });
-
-      return null;
-    }
-
-    if (plan.refused.length > 0) {
       try {
         plan = await planHeldStock();
       } catch {
-        setError(toError(NOT_READ));
+        break;
+      }
+
+      if (plan.refused.length === 0) {
+        return { versionId: getVersionId(), heldStock: plan.changes };
+      }
+
+      const changed = listOptions(plan.refused);
+
+      if (changed.length > 0) {
+        setStep({ name: 'changed', options: changed });
 
         return null;
       }
     }
 
+    setError(toError(NOT_READ));
+
+    return null;
+  }
+
+  async function send(request: PublishRequest): Promise<Outcome | null> {
     try {
       await publish({
         masterId,
-        versionId: getVersionId(),
+        versionId: request.versionId,
         expectedActiveVersionId: liveId,
-        heldStock: plan.changes,
+        heldStock: request.heldStock,
       });
-
-      return 'published';
     } catch (publishError) {
-      if (isRefused(publishError)) {
-        return readRefusal(publishError);
+      if (!isRefused(publishError)) {
+        pending.current = request;
+        setIsInDoubt(true);
+        setError(toError(IN_DOUBT));
+
+        return null;
       }
 
-      const outcome = await checkLostAnswer();
+      pending.current = null;
+      setIsInDoubt(false);
 
-      if (outcome === 'waiting') {
-        setError(toError(NOT_PUBLISHED));
-      }
-
-      return outcome;
+      return readRefusal(publishError);
     }
+
+    pending.current = null;
+    setIsInDoubt(false);
+
+    return 'published';
   }
 
-  function finish() {
-    setOpen(false);
-    onApplied();
+  function readRefusal(publishError: unknown): Outcome {
+    const { code } = parseServerError(publishError);
+    const { rows } = getDraft();
+
+    if (code === 'ACTIVE_VERSION_CHANGED') {
+      return 'conflict';
+    }
+
+    if (code === 'HELD_STOCK_NOT_APPLIED') {
+      setIsPartial(true);
+      setStep({
+        name: 'refused',
+        options: (readNamedOptions(publishError, rows) ?? []).map((label) => ({
+          label,
+          changes: [],
+        })),
+      });
+
+      return 'partial';
+    }
+
+    setError(explainRefusal(publishError, rows));
+
+    return 'waiting';
+  }
+
+  async function publishOnce(): Promise<Outcome | null> {
+    const request = pending.current ?? (await planRequest());
+
+    return request && send(request);
   }
 
   function showApplied() {
     settleHeldStock();
-    finish();
+    setOpen(false);
+    onApplied();
   }
 
   async function sendWhilePublishing(task: () => Promise<void>) {
@@ -384,12 +348,13 @@ export function useApply({
     error,
     step,
     isInDoubt,
+    isPartial,
     isPublishing,
     hasDraft: versionId !== liveId,
     show: () => {
       setOpen(true);
 
-      if (isInDoubt) {
+      if (isInDoubt || isPartial) {
         return;
       }
 
@@ -398,12 +363,6 @@ export function useApply({
     },
     close: () => {
       if (running.current) {
-        return;
-      }
-
-      if (step.name === 'refused') {
-        finish();
-
         return;
       }
 

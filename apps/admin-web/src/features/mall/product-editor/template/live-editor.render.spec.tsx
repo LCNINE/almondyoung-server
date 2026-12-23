@@ -10,6 +10,7 @@ import {
   within,
 } from '@testing-library/react';
 import { StrictMode } from 'react';
+import { toast } from 'sonner';
 import { products } from '@/lib/api/domains';
 import { matchingClient } from '@/lib/api/domains/matching/matching.client';
 import { guardedNavigate, navigateTo } from '@/lib/navigation-guard';
@@ -277,8 +278,66 @@ function applyHeld(heldStock: HeldStockChangeDto[] = []) {
   );
 }
 
-async function confirm(times = 1) {
-  const button = await screen.findByRole('button', { name: '반영하기' });
+function refuse(code: string, message: string, errors?: unknown[]) {
+  return Object.assign(new Error(message), {
+    response: { status: 409, data: { code, message, errors } },
+  });
+}
+
+function isApplied({ variantId, links, policy = {} }: HeldStockChangeDto) {
+  const stored = readStored(variantId);
+  const toKey = (list: { skuId: string; quantity: number }[]) =>
+    list.map(({ skuId, quantity }) => `${skuId}:${quantity}`).join();
+
+  return (
+    (!links || toKey(links) === toKey(stored.matching?.links ?? [])) &&
+    Object.entries(policy).every(
+      ([key, value]) =>
+        Object.entries(stored.stockPolicy).find(
+          ([name]) => name === key
+        )?.[1] === value
+    )
+  );
+}
+
+function corePublish({
+  versionId,
+  expectedActiveVersionId,
+  heldStock = [],
+}: {
+  versionId: string;
+  expectedActiveVersionId?: string | null;
+  heldStock?: HeldStockChangeDto[];
+}) {
+  const activeId = tree.find((version) => version.status === 'active')?.id;
+
+  if (activeId === versionId) {
+    const missing = heldStock.filter((change) => !isApplied(change));
+
+    if (missing.length > 0) {
+      throw refuse(
+        'HELD_STOCK_NOT_APPLIED',
+        '들어가지 않은 옵션이 있어요',
+        missing.map(({ variantId: id }) => ({ variantId: id }))
+      );
+    }
+
+    return;
+  }
+
+  if (activeId !== expectedActiveVersionId) {
+    throw refuse(
+      'ACTIVE_VERSION_CHANGED',
+      '활성 버전이 변경되어 발행하지 않았습니다.'
+    );
+  }
+
+  applyHeld(heldStock);
+  sell(versionId);
+}
+
+async function confirm(times = 1, name = '반영하기') {
+  const button = await screen.findByRole('button', { name });
   await act(async () => {
     for (let count = 0; count < times; count += 1) {
       fireEvent.click(button);
@@ -329,10 +388,7 @@ beforeEach(() => {
     basePriceRules: [],
     membershipPriceRules: [],
   });
-  mockPublish.mockImplementation(async ({ versionId, heldStock }) => {
-    applyHeld(heldStock);
-    sell(versionId);
-  });
+  mockPublish.mockImplementation(async (request) => corePublish(request));
   mockSaveMatchings.mockImplementation(
     async ({ items }: { items: BulkUpsertMatchingItemDto[] }) => ({
       data: items.map((item) => store(item)),
@@ -680,10 +736,9 @@ describe('판매 중 상품 고치기', () => {
 describe('쇼핑몰에 반영', () => {
   it('바뀐 내용을 보여 주고, 두 번 눌러도 재고 연결과 판매 방식을 실어 한 번만 반영한다', async () => {
     const order: string[] = [];
-    mockPublish.mockImplementation(async ({ versionId, heldStock }) => {
+    mockPublish.mockImplementation(async (request) => {
       order.push('publish');
-      applyHeld(heldStock);
-      sell(versionId);
+      corePublish(request);
     });
     mount();
     editPrice();
@@ -745,9 +800,6 @@ describe('쇼핑몰에 반영', () => {
     editPrice();
     await openApply();
     await screen.findByText('1가지를 쇼핑몰에 반영할까요?');
-    mockPublish.mockRejectedValue(
-      Object.assign(new Error('conflict'), { response: { status: 409 } })
-    );
     sell('ver-other');
     await confirm();
 
@@ -765,70 +817,134 @@ describe('쇼핑몰에 반영', () => {
     expect(reopen).toHaveBeenCalledWith(null);
   });
 
-  it('응답이 끊겼어도 반영됐으면 다시 보내지 않고 마친다', async () => {
+  describe('응답이 끊기면', () => {
+    async function loseAnswer(commit: boolean) {
+      mount();
+      editSaleMode();
+      await openApply();
+      await screen.findByText('1가지를 쇼핑몰에 반영할까요?');
+      mockPublish.mockImplementationOnce(async (request) => {
+        if (commit) {
+          corePublish(request);
+        }
+
+        throw new Error('timeout');
+      });
+      await confirm();
+
+      return within(await screen.findByRole('alertdialog'));
+    }
+
+    it.each([true, false])(
+      '반영됐든 아니든(%s) 스스로 됐다거나 안 됐다고 하지 않고, 아직 모른다며 다시 확인하게 한다',
+      async (commit) => {
+        const dialog = await loseAnswer(commit);
+
+        expect(
+          dialog.getByText(
+            '쇼핑몰에 반영됐는지 아직 알 수 없어요. 다시 확인을 눌러 주세요.'
+          )
+        ).toBeTruthy();
+        expect(dialog.getByRole('button', { name: '다시 확인' })).toBeTruthy();
+        expect(dialog.queryByRole('button', { name: '반영하기' })).toBeNull();
+        expect(mockPublish).toHaveBeenCalledTimes(1);
+        expect(versions.listByMaster).not.toHaveBeenCalled();
+        expect(reopen).not.toHaveBeenCalled();
+        expect(guarded()).toBe(true);
+      }
+    );
+
+    it.each([true, false])(
+      '다시 확인은 같은 요청을 한 번 더 보내고, 서버의 답대로 마친다(%s)',
+      async (commit) => {
+        await loseAnswer(commit);
+        await confirm(1, '다시 확인');
+
+        expect(mockPublish).toHaveBeenCalledTimes(2);
+        expect(mockPublish.mock.calls[1][0]).toEqual(
+          mockPublish.mock.calls[0][0]
+        );
+        expect(readStored('var-1').stockPolicy.availabilityOverride).toBe(
+          'manual_out_of_stock'
+        );
+        expect(reopen).toHaveBeenCalledWith(null);
+      }
+    );
+
+    it('다시 확인해도 답이 없으면 계속 모른다고 한다', async () => {
+      const dialog = await loseAnswer(true);
+      mockPublish.mockRejectedValueOnce(new Error('timeout'));
+      await confirm(1, '다시 확인');
+
+      expect(dialog.getByRole('button', { name: '다시 확인' })).toBeTruthy();
+      expect(reopen).not.toHaveBeenCalled();
+    });
+
+    it('그사이 다른 사람이 같은 드래프트를 반영해 내 판매 방식이 빠졌으면, 마쳤다고 하지 않고 고친 값을 화면에 남긴다', async () => {
+      const dialog = await loseAnswer(false);
+      sell('ver-draft');
+      await confirm(1, '다시 확인');
+
+      expect(dialog.getByText('적용되지 않은 값이 있어요')).toBeTruthy();
+      expect(
+        dialog.getByRole('list', { name: '적용하지 못한 값' }).textContent
+      ).toMatch(/값1/);
+      expect(toast.success).not.toHaveBeenCalled();
+      expect(reopen).not.toHaveBeenCalled();
+
+      fireEvent.click(dialog.getByRole('button', { name: '닫기' }));
+
+      expect(reopen).not.toHaveBeenCalled();
+      expect(toast.success).not.toHaveBeenCalled();
+      expect(screen.getByLabelText('값1 판매 방식')).toHaveProperty(
+        'value',
+        'soldOut'
+      );
+      expect(guarded()).toBe(true);
+      expect(
+        screen.getByText('쇼핑몰에 들어가지 않은 값이 있어요.')
+      ).toBeTruthy();
+
+      fireEvent.click(
+        screen.getByRole('button', { name: '적용되지 않은 값 보기' })
+      );
+      fireEvent.click(
+        within(await screen.findByRole('alertdialog')).getByRole('button', {
+          name: '최신 내용 보기',
+        })
+      );
+
+      expect(reopen).toHaveBeenCalledWith(null);
+      expect(toast.success).not.toHaveBeenCalled();
+    });
+
+    it('그사이 다른 버전이 반영됐으면 다시 확인할 때 먼저 반영했다고 알려 준다', async () => {
+      await loseAnswer(false);
+      sell('ver-other');
+      await confirm(1, '다시 확인');
+
+      expect(
+        await screen.findByText('다른 사람이 먼저 반영했어요')
+      ).toBeTruthy();
+    });
+  });
+
+  it('다른 사람이 같은 드래프트를 먼저 반영했으면 내 요청을 성공으로 보지 않고 빠진 값을 알려 준다', async () => {
     mount();
     editSaleMode();
     await openApply();
     await screen.findByText('1가지를 쇼핑몰에 반영할까요?');
-    mockPublish.mockImplementation(async ({ heldStock }) => {
-      applyHeld(heldStock);
-      sell('ver-draft');
-      throw new Error('timeout');
-    });
+    sell('ver-draft');
     await confirm();
 
-    expect(mockPublish).toHaveBeenCalledTimes(1);
-    expect(mockSaveMatchings).not.toHaveBeenCalled();
-    expect(mockRefresh).toHaveBeenCalledWith('m-1', 'ver-draft');
-    expect(reopen).toHaveBeenCalledWith(null);
-  });
-
-  it('응답이 끊긴 사이 다른 사람이 같은 드래프트를 반영해 내 판매 방식이 빠졌으면, 마쳤다고 하지 않고 빠진 옵션을 알려 준다', async () => {
-    mount();
-    editSaleMode();
-    await openApply();
-    mockPublish.mockImplementation(async () => {
-      sell('ver-draft');
-      throw new Error('timeout');
-    });
-    await confirm();
-
-    const dialog = await screen.findByRole('alertdialog');
-    expect(dialog.textContent).toMatch(/적용되지 않은 값이 있어요/);
-    expect(dialog.textContent).toMatch(/값1/);
-    expect(dialog.textContent).toMatch(/품절로 표시/);
-    expect(reopen).not.toHaveBeenCalled();
-    expect(guarded()).toBe(true);
-
-    fireEvent.click(
-      within(dialog).getByRole('button', { name: '최신 내용 보기' })
-    );
-    expect(reopen).toHaveBeenCalledWith(null);
-  });
-
-  it('다른 사람이 같은 드래프트를 먼저 반영해 내 요청이 거절됐으면, 버전이 판매 중이어도 성공으로 보지 않는다', async () => {
-    mount();
-    editSaleMode();
-    await openApply();
-    mockPublish.mockImplementation(async () => {
-      sell('ver-draft');
-      throw Object.assign(new Error('refused'), {
-        response: {
-          status: 400,
-          data: { message: 'Only draft or inactive versions can be published' },
-        },
-      });
-    });
-    await confirm();
-
-    expect(await screen.findByText('다른 사람이 먼저 반영했어요')).toBeTruthy();
+    expect(await screen.findByText('적용되지 않은 값이 있어요')).toBeTruthy();
     expect(mockPublish).toHaveBeenCalledTimes(1);
     expect(reopen).not.toHaveBeenCalled();
     expect(readStored('var-1').stockPolicy.availabilityOverride).toBeNull();
     expect(guarded()).toBe(true);
   });
 
-  it('거절됐고 판매 중인 버전도 그대로면 서버가 알려 준 이유를 보여 준다', async () => {
+  it('거절되면 서버가 알려 준 이유를 보여 준다', async () => {
     mount();
     editSaleMode();
     await openApply();
@@ -846,43 +962,7 @@ describe('쇼핑몰에 반영', () => {
       await screen.findByText('판매가가 0원 이하인 옵션이 1개 있습니다')
     ).toBeTruthy();
     expect(reopen).not.toHaveBeenCalled();
-  });
-
-  it('응답이 끊기고 반영되지 않았으면 알려 주고 저절로 다시 보내지 않는다', async () => {
-    mount();
-    editSaleMode();
-    await openApply();
-    mockPublish.mockRejectedValueOnce(new Error('timeout'));
-    await confirm();
-
-    expect(
-      await screen.findByText('쇼핑몰에 반영되지 않았어요. 다시 눌러 주세요.')
-    ).toBeTruthy();
-    expect(mockPublish).toHaveBeenCalledTimes(1);
-    expect(mockSaveMatchings).not.toHaveBeenCalled();
-
-    await confirm();
-    expect(mockPublish).toHaveBeenCalledTimes(2);
-    expect(reopen).toHaveBeenCalledWith(null);
-  });
-
-  it('반영됐는지도 읽지 못했으면 다음에 누를 때 먼저 읽고 정한다', async () => {
-    mount();
-    editSaleMode();
-    await openApply();
-    mockPublish.mockRejectedValueOnce(new Error('timeout'));
-    versions.listByMaster.mockRejectedValueOnce(new Error('offline'));
-    await confirm();
-    expect(
-      await screen.findByText(/반영됐는지 확인하지 못했어요/)
-    ).toBeTruthy();
-
-    applyHeld(mockPublish.mock.calls[0][0].heldStock);
-    sell('ver-draft');
-    await confirm();
-
-    expect(mockPublish).toHaveBeenCalledTimes(1);
-    expect(reopen).toHaveBeenCalledWith(null);
+    expect(versions.listByMaster).not.toHaveBeenCalled();
   });
 
   it('읽은 뒤 그 사이 바뀐 옵션이 있다고 서버가 거절하면 반영하지 않고 옵션 이름을 알려 준다', async () => {

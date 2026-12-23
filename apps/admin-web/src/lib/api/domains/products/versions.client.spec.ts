@@ -108,7 +108,7 @@ describe('versionsClient lifecycle actions', () => {
     });
   });
 
-  it('미뤄 둔 재고 연결과 판매 방식을 같은 요청에 싣고, 없으면 싣지 않는다', async () => {
+  it('미뤄 둔 재고 연결과 판매 방식을 같은 요청에 싣고, 빈 목록도 그대로 보내 다시 보낼 수 있는 요청임을 알린다', async () => {
     const heldStock = [
       {
         variantId: 'variant-1',
@@ -130,7 +130,7 @@ describe('versionsClient lifecycle actions', () => {
       jest.mocked(client.patch).mock.calls.map(([, body]) => body)
     ).toEqual([
       { expectedActiveVersionId: 'active-1', heldStock },
-      { expectedActiveVersionId: 'active-1' },
+      { expectedActiveVersionId: 'active-1', heldStock: [] },
     ]);
   });
 
@@ -173,11 +173,24 @@ describe('versionsClient.listMyDrafts', () => {
   });
 
   it('lists my drafts through the versions/my-drafts endpoint with query params', async () => {
-    await versionsClient.listMyDrafts({ page: 2, q: '가방', sort: 'updatedAt', order: 'desc' });
+    await versionsClient.listMyDrafts({
+      page: 2,
+      q: '가방',
+      sort: 'updatedAt',
+      order: 'desc',
+    });
 
     expect(client.get).toHaveBeenCalledWith(
       expect.stringContaining('/versions/my-drafts'),
-      { params: { page: 2, limit: undefined, q: '가방', sort: 'updatedAt', order: 'desc' } },
+      {
+        params: {
+          page: 2,
+          limit: undefined,
+          q: '가방',
+          sort: 'updatedAt',
+          order: 'desc',
+        },
+      }
     );
   });
 });

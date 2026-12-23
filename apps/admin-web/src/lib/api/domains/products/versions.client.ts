@@ -79,7 +79,7 @@ export const versionsClient = {
       ...(options.expectedActiveVersionId !== undefined && {
         expectedActiveVersionId: options.expectedActiveVersionId,
       }),
-      ...(options.heldStock?.length && { heldStock: options.heldStock }),
+      ...(options.heldStock !== undefined && { heldStock: options.heldStock }),
     };
     const { data } = await (Object.keys(body).length > 0
       ? client.patch(url, body)

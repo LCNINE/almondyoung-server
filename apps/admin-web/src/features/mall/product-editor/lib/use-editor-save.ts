@@ -25,7 +25,6 @@ import {
   createEditorSaver,
   type EditorSaverInput,
   type NewSkuResult,
-  type Unapplied,
 } from './editor-saver';
 import { findTakenNames } from './find-skus';
 import { readMatchings } from './load-editor';
@@ -64,7 +63,6 @@ type EditorSave = {
   isTakenOver: () => boolean;
   hasHeldStock: () => boolean;
   planHeldStock: () => Promise<HeldStockPlan>;
-  findUnapplied: () => Promise<Unapplied>;
   reportRefusal: (error: unknown) => void;
   settleHeldStock: () => void;
 };
@@ -283,7 +281,6 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
     isTakenOver: saver.isTakenOver,
     hasHeldStock: saver.hasHeldStock,
     planHeldStock: saver.planHeldStock,
-    findUnapplied: saver.findUnapplied,
     reportRefusal,
     settleHeldStock: saver.settleHeldStock,
   };

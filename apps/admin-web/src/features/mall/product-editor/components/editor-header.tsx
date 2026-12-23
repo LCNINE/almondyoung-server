@@ -26,7 +26,7 @@ type LiveState = {
   hasDraft: boolean;
   hasHeldStock: boolean;
   draftError: 'refused' | 'unknown' | null;
-  problem: 'doubt' | null;
+  problem: 'doubt' | 'partial' | null;
 };
 
 type Props = {
@@ -94,7 +94,9 @@ function SaveStatus({
   if (live?.problem) {
     return (
       <span role="alert" className="text-destructive">
-        쇼핑몰에 반영했는지 아직 몰라요.
+        {live.problem === 'partial'
+          ? '쇼핑몰에 들어가지 않은 값이 있어요.'
+          : '쇼핑몰에 반영했는지 아직 몰라요.'}
       </span>
     );
   }
@@ -161,6 +163,10 @@ function useScrollRoomBelow(header: RefObject<HTMLElement | null>) {
 function readStartLabel(live: LiveState | undefined): string {
   if (!live) {
     return '판매 시작';
+  }
+
+  if (live.problem === 'partial') {
+    return '적용되지 않은 값 보기';
   }
 
   return live.problem ? '이어서 반영하기' : '쇼핑몰에 반영';

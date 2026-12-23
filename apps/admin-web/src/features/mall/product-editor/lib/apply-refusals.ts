@@ -29,13 +29,15 @@ export async function readStartConflict(
   }
 }
 
-export function readChangedOptions(
+const NAMING_CODES = ['HELD_STOCK_CHANGED', 'HELD_STOCK_NOT_APPLIED'];
+
+export function readNamedOptions(
   error: unknown,
   rows: Pick<EditorRow, 'variantId' | 'label'>[]
 ): string[] | null {
   const { code, errors } = parseServerError(error);
 
-  if (code !== 'HELD_STOCK_CHANGED') {
+  if (!code || !NAMING_CODES.includes(code)) {
     return null;
   }
 

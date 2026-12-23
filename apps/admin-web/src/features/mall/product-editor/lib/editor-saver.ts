@@ -76,8 +76,6 @@ export type EditorSaveApi = {
   findTakenNames(names: string[]): Promise<TakenName[]>;
 };
 
-export type Unapplied = { options: RefusedEdits[]; hasOtherPrices: boolean };
-
 export type SkuFailure = { name: string; reason: string };
 
 type HeldRequest = NewStockItemDto & { rowKey: string };
@@ -126,7 +124,6 @@ type EditorSaver = {
   isTakenOver: () => boolean;
   hasHeldStock: () => boolean;
   planHeldStock: () => Promise<HeldStockPlan>;
-  findUnapplied: () => Promise<Unapplied>;
   noteRefusal: (error: unknown) => boolean;
   settleHeldStock: () => void;
 };
@@ -715,20 +712,6 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     };
   }
 
-  async function findUnapplied(): Promise<Unapplied> {
-    const { plans } = await readHeldPlans();
-    const rules = saved.rules && (await api.readRules());
-
-    return {
-      options: plans
-        .filter((plan) => plan.change || plan.refused)
-        .map(({ row, server }) => ({ row, current: server })),
-      hasOtherPrices:
-        rules !== null &&
-        planPrices(assignIds(getForm(), saved), { ...saved, rules }) !== null,
-    };
-  }
-
   return {
     save: async () => {
       if (isHeldSettled) {
@@ -800,7 +783,6 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
         0,
 
     planHeldStock,
-    findUnapplied,
 
     noteRefusal: (error: unknown) => {
       if (parseServerError(error).code === 'DRAFT_OWNED_BY_OTHER') {

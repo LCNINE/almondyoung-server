@@ -90,7 +90,7 @@ function describe(step: ApplyStep, hasHeldStock: boolean) {
     case 'refused':
       return {
         title: '적용되지 않은 값이 있어요',
-        text: '상품은 반영됐지만 아래 값은 쇼핑몰에 들어가지 않았어요. 최신 내용을 열어 다시 고쳐 주세요.',
+        text: '상품은 반영됐지만 아래 옵션의 재고 연결이나 판매 방식은 쇼핑몰에 들어가지 않았어요. 고친 내용은 이 화면에 남아 있어요. 최신 내용을 열면 사라져요.',
       };
   }
 }
@@ -169,14 +169,13 @@ export function ApplyDialog({ apply, hasHeldStock, onOpenLatest }: Props) {
         )}
 
         <AlertDialogFooter>
-          {step.name !== 'refused' && (
-            <AlertDialogCancel disabled={busy}>
-              {step.name === 'confirm' ? '더 고치기' : '닫기'}
-            </AlertDialogCancel>
-          )}
-          {step.name === 'confirm' && action('반영하기', apply.confirm)}
+          <AlertDialogCancel disabled={busy}>
+            {step.name === 'confirm' ? '더 고치기' : '닫기'}
+          </AlertDialogCancel>
+          {step.name === 'confirm' &&
+            action(apply.isInDoubt ? '다시 확인' : '반영하기', apply.confirm)}
           {step.name === 'conflict' && action('최신 내용 보기', onOpenLatest)}
-          {step.name === 'refused' && action('최신 내용 보기', apply.close)}
+          {step.name === 'refused' && action('최신 내용 보기', onOpenLatest)}
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
