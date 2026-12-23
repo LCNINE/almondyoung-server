@@ -774,7 +774,7 @@ describe('ProductMatchingService links input', () => {
     expect(linkResolver.resolve).toHaveBeenCalledWith(
       [{ skuId: EXISTING_SKU, quantity: 2 }, { newSku: { name: 'S / 검정' } }],
       tx,
-      { wait: expect.any(LockWait) },
+      { wait: expect.any(LockWait), variantId: matching.variantId },
     );
     expect(tx.inserts[0]).toMatchObject({ productMatchingId: matching.id, skuId: EXISTING_SKU, quantity: 2 });
     expect(tx.inserts[1]).toMatchObject({ productMatchingId: matching.id, skuId: 'created-2', quantity: 1 });
@@ -797,7 +797,7 @@ describe('ProductMatchingService links input', () => {
     expect(linkResolver.resolve).toHaveBeenCalledWith(
       [{ skuId: EXISTING_SKU, quantity: 2 }, { newSku: { name: 'S / 검정' } }],
       innerTx,
-      { wait: expect.any(LockWait) },
+      { wait: expect.any(LockWait), variantId: matching.variantId },
     );
     expect(innerTx.inserts[0]).toMatchObject({ productMatchingId: matching.id, skuId: EXISTING_SKU, quantity: 2 });
     expect(innerTx.inserts[1]).toMatchObject({ productMatchingId: matching.id, skuId: 'created-2', quantity: 1 });

@@ -378,17 +378,29 @@ export class ProductSkuMappingService {
           trx,
           items.filter((item) => item.expectNotLive).map((item) => item.variantId),
         );
-        await this.assertUnlinked(
-          trx,
-          items.filter((item) => item.expectUnlinked).map((item) => item.variantId),
+        const linkedSkuIds = await this.readLinkedSkuIds(trx, variantIds);
+        const isMadeAlready = (item: BulkUpsertMatchingItemDto) => {
+          const ownIds = this.ownStockIds(item);
+
+          return ownIds.length > 0 && ownIds.every((id) => linkedSkuIds.get(item.variantId)?.has(id));
+        };
+
+        this.assertUnlinked(
+          items.filter((item) => item.expectUnlinked),
+          linkedSkuIds,
         );
 
         const previousModels = await this.modelProjection.capture(catalogTx, modelTargets);
         const wakingVariantIds: string[] = [];
         const save = async (item: BulkUpsertMatchingItemDto) => {
+          if (isMadeAlready(item)) {
+            return;
+          }
+
           const { wakesBacklog } = await this.saveMatching(trx, item.variantId, item, {
             namesReserved: true,
             keepUnlinked: item.keepUnlinked,
+            variantId: item.variantId,
           });
 
           if (wakesBacklog) {
@@ -414,7 +426,7 @@ export class ProductSkuMappingService {
         const createdStocks: CreatedStockDto[] = [];
 
         for (const { variantId, newSku } of newStocks) {
-          createdStocks.push({ variantId, ...(await this.linkResolver.createStock(newSku, trx)) });
+          createdStocks.push({ variantId, ...(await this.linkResolver.createStock(newSku, trx, variantId)) });
         }
 
         await this.productSellableQuantity.recalculateAndPublishForVariants(variantIds, trx);
@@ -557,6 +569,7 @@ export class ProductSkuMappingService {
 
     return {
       ...newSku,
+      id: lower(newSku.id),
       skuGroupId: lower(newSku.skuGroupId),
       holderId: lower(newSku.holderId),
       deliveryProfileId: lower(newSku.deliveryProfileId),
@@ -633,22 +646,44 @@ export class ProductSkuMappingService {
     }
   }
 
-  private async assertUnlinked(trx: DbTx, variantIds: string[]): Promise<void> {
+  private ownStockIds(item: BulkUpsertMatchingItemDto): string[] {
+    const created = item.links.filter((link) => link.newSku);
+    const ids = created.flatMap((link) => (link.newSku?.id ? [link.newSku.id] : []));
+
+    return ids.length === created.length ? ids : [];
+  }
+
+  private async readLinkedSkuIds(trx: DbTx, variantIds: string[]): Promise<Map<string, Set<string>>> {
+    const linked = new Map<string, Set<string>>();
+
     if (variantIds.length === 0) {
-      return;
+      return linked;
     }
 
-    const [linked] = await trx
-      .select({ variantId: wmsTables.productMatchings.variantId })
+    const rows = await trx
+      .select({ variantId: wmsTables.productMatchings.variantId, skuId: wmsTables.productVariantSkuLinks.skuId })
       .from(wmsTables.productVariantSkuLinks)
       .innerJoin(
         wmsTables.productMatchings,
         eq(wmsTables.productMatchings.id, wmsTables.productVariantSkuLinks.productMatchingId),
       )
-      .where(inArray(wmsTables.productMatchings.variantId, variantIds))
-      .limit(1);
+      .where(inArray(wmsTables.productMatchings.variantId, variantIds));
 
-    if (linked) {
+    for (const row of rows) {
+      linked.set(row.variantId, (linked.get(row.variantId) ?? new Set<string>()).add(row.skuId));
+    }
+
+    return linked;
+  }
+
+  private assertUnlinked(items: BulkUpsertMatchingItemDto[], linkedSkuIds: Map<string, Set<string>>): void {
+    const isLinkedElsewhere = (item: BulkUpsertMatchingItemDto) => {
+      const ownIds = this.ownStockIds(item);
+
+      return [...(linkedSkuIds.get(item.variantId) ?? [])].some((skuId) => !ownIds.includes(skuId));
+    };
+
+    if (items.some(isLinkedElsewhere)) {
       throw new ConflictError('이미 재고가 연결된 옵션이 있습니다');
     }
   }
@@ -665,7 +700,7 @@ export class ProductSkuMappingService {
           trx,
           variantId,
           isStockOnlyUpsert(dto) ? { ...dto, policy: {} } : dto,
-          { wait },
+          { wait, variantId },
         );
 
         await this.productSellableQuantity.recalculateAndPublishForVariant(variantId, trx);
@@ -698,7 +733,7 @@ export class ProductSkuMappingService {
     trx: DbTx,
     variantId: string,
     dto: UpsertMatchingDto,
-    options: { namesReserved?: boolean; keepUnlinked?: boolean; wait?: LockWait } = {},
+    options: { namesReserved?: boolean; keepUnlinked?: boolean; wait?: LockWait; variantId?: string } = {},
   ) {
     const hasLinks = Array.isArray(dto.links) && dto.links.length > 0;
 

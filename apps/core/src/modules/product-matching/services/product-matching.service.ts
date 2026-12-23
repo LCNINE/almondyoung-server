@@ -1149,7 +1149,7 @@ export class ProductMatchingService {
 
         if (links && links.length > 0) {
           // newSku 가 있으면 여기서 이 트랜잭션 위에 SKU 가 만들어진다.
-          mappings = await this.linkResolver.resolve(links, trx, { wait });
+          mappings = await this.linkResolver.resolve(links, trx, { wait, variantId: productMatching.variantId });
         } else if (skuMappings && skuMappings.length > 0) {
           mappings = skuMappings.map((mapping) => ({
             skuId: mapping.skuId,

@@ -68,6 +68,16 @@ export class SkuNameRepeatedError extends ConflictError {
   }
 }
 
+export class SkuIdTakenError extends ConflictError {
+  constructor() {
+    super('이 번호의 재고는 이미 다른 곳에서 쓰고 있어요. 새로 만들어 주세요.');
+  }
+
+  getErrorCode(): string {
+    return 'SKU_ID_TAKEN';
+  }
+}
+
 export class SkuCreationBusyError extends ConflictError {
   constructor() {
     super('다른 재고를 만드는 중이라 이번에는 만들지 않았어요. 잠시 뒤 다시 눌러 주세요.');

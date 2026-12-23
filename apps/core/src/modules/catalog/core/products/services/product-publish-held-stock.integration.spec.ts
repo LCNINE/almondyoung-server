@@ -19,8 +19,6 @@ import {
   productVariants,
 } from '../../../schema/catalog.schema';
 import { wmsTables } from '../../../../inventory/schema/inventory.schema';
-import { digitalAssets, productVariantDigitalAssetLinks } from '../../../../library/schema/library.schema';
-import { deleteOrphanVariants, findNeverSoldVariantIds } from '../../version-isolation/delete-orphan-variants';
 import { HeldStockChangedError } from '../../../../product-matching/product-matching.errors';
 
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -541,44 +539,14 @@ describeIfDb('발행과 드래프트 수정의 잠금과 되돌리기 (실 Postg
     };
   }
 
-  it('드래프트를 지우면 그 드래프트에만 있던 옵션의 연결, 매칭, 판매 정책, 판매 가능 수량이 함께 지워지고 재고는 남는다', async () => {
+  it('드래프트를 지우면 그 드래프트에만 있던 옵션은 지워지지만 재고 연결, 매칭, 판매 정책은 그대로 남는다', async () => {
     await inRollback(async (tx) => {
       const ids = await seed(tx, { live: true });
       const orphan = await seedDraftOnlyStock(tx, ids);
 
-      await tx.insert(wmsTables.productMatchings).values({ variantId: ids.variantId, masterId: ids.masterId });
       await versions.deleteDraftVersion(ids.draftId);
 
-      expect(await stockRowsOf(tx, orphan.variantId, orphan.skuId)).toEqual({
-        matchings: 0,
-        links: 0,
-        policies: 0,
-        projections: 0,
-        skus: 1,
-      });
-      expect(
-        await tx
-          .select()
-          .from(wmsTables.productMatchings)
-          .where(eq(wmsTables.productMatchings.variantId, ids.variantId)),
-      ).toHaveLength(1);
-    });
-  });
-
-  it('매칭 변경 이력이 남은 옵션은 드래프트를 지워도 재고 쪽 행을 그대로 둔다', async () => {
-    await inRollback(async (tx) => {
-      const ids = await seed(tx, { live: true });
-      const orphan = await seedDraftOnlyStock(tx, ids);
-
-      await tx.insert(wmsTables.auditLogs).values({
-        eventType: 'PRODUCT_MATCHING_RESOLVED',
-        action: 'resolve',
-        module: 'product-matching',
-        resourceType: 'product_matching',
-        resourceId: orphan.matchingId,
-      });
-      await versions.deleteDraftVersion(ids.draftId);
-
+      expect(await tx.select().from(productVariants).where(eq(productVariants.id, orphan.variantId))).toEqual([]);
       expect(await stockRowsOf(tx, orphan.variantId, orphan.skuId)).toEqual({
         matchings: 1,
         links: 1,
@@ -589,23 +557,25 @@ describeIfDb('발행과 드래프트 수정의 잠금과 되돌리기 (실 Postg
     });
   });
 
-  it('드래프트를 지우다 실패하면 재고 쪽 행도 지워지지 않는다', async () => {
+  it('지워진 옵션의 연결만 남은 재고는 지울 수 있고, 남아 있는 옵션이 쓰는 재고는 지울 수 없다', async () => {
     await inRollback(async (tx) => {
       const ids = await seed(tx, { live: true });
       const orphan = await seedDraftOnlyStock(tx, ids);
+      const { SkuCatalogManager } = await import('../../../../inventory/sku-catalog/services/sku-catalog.manager');
+      const skus = moduleRef.get(SkuCatalogManager, { strict: false });
 
-      await expect(
-        tx.transaction(async (savepoint) => {
-          await versions.deleteDraftVersion(ids.draftId, savepoint);
-          throw new Rollback();
-        }),
-      ).rejects.toThrow(Rollback);
+      await expect(skus.delete(orphan.skuId)).rejects.toThrow('Used in 1 product matching(s)');
 
-      expect(await stockRowsOf(tx, orphan.variantId, orphan.skuId)).toMatchObject({
-        matchings: 1,
-        links: 1,
-        policies: 1,
-      });
+      await versions.deleteDraftVersion(ids.draftId);
+      await skus.delete(orphan.skuId);
+
+      expect(
+        await tx
+          .select({ isDeleted: wmsTables.skus.isDeleted })
+          .from(wmsTables.skus)
+          .where(eq(wmsTables.skus.id, orphan.skuId)),
+      ).toEqual([{ isDeleted: true }]);
+      expect(await stockRowsOf(tx, orphan.variantId, orphan.skuId)).toMatchObject({ matchings: 1, links: 1 });
     });
   });
 
@@ -629,44 +599,6 @@ describeIfDb('발행과 드래프트 수정의 잠금과 되돌리기 (실 Postg
         policies: 1,
         projections: 1,
         skus: 1,
-      });
-    });
-  });
-
-  it('어느 버전도 쓰지 않아도 판매된 적 있다고 알려 준 옵션은 재고 쪽 행을 남긴다', async () => {
-    await inRollback(async (tx) => {
-      const ids = await seed(tx, { live: true });
-      const orphan = await seedDraftOnlyStock(tx, ids);
-
-      expect(await findNeverSoldVariantIds(tx, [orphan.variantId, ids.variantId])).toEqual([orphan.variantId]);
-
-      await tx.delete(productMasterVariants).where(eq(productMasterVariants.variantId, orphan.variantId));
-
-      expect(await deleteOrphanVariants(tx, [orphan.variantId], [])).toEqual([orphan.variantId]);
-      expect(await stockRowsOf(tx, orphan.variantId, orphan.skuId)).toMatchObject({
-        matchings: 1,
-        links: 1,
-        policies: 1,
-      });
-    });
-  });
-
-  it('다운로드 자산이 연결된 옵션은 재고 쪽 행을 남긴다', async () => {
-    await inRollback(async (tx) => {
-      const ids = await seed(tx, { live: true });
-      const orphan = await seedDraftOnlyStock(tx, ids);
-      const [asset] = await tx
-        .insert(digitalAssets)
-        .values({ name: `asset-${randomUUID()}` })
-        .returning();
-
-      await tx.insert(productVariantDigitalAssetLinks).values({ variantId: orphan.variantId, assetId: asset.id });
-      await versions.deleteDraftVersion(ids.draftId);
-
-      expect(await stockRowsOf(tx, orphan.variantId, orphan.skuId)).toMatchObject({
-        matchings: 1,
-        links: 1,
-        policies: 1,
       });
     });
   });

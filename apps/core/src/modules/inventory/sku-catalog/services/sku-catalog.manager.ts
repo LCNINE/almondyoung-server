@@ -17,17 +17,23 @@ import {
   SkuDeliveryProfileRequiredError,
   SkuDirectSupplierRequiredError,
   SkuCreationBusyError,
+  SkuIdTakenError,
   SkuNameRepeatedError,
   SkuNameTakenError,
   SkuSupplierNotFoundError,
 } from '../sku-catalog.errors';
 import { skuNameKey, skuNameKeyColumn } from '../sku-name-key';
 import { LockWait } from '../../../../platform/database/lock-wait';
+import { productVariants } from '../../../catalog/schema/catalog.schema';
 
 export interface CreateSkuOptions {
   nameReserved?: boolean;
   actorId?: string;
+  wait?: LockWait;
+  forVariantId?: string;
 }
+
+export type NewStockName = Pick<CreateSkuDto, 'name' | 'id'>;
 
 export interface CreatedSku {
   id: string;
@@ -60,7 +66,13 @@ export class SkuCatalogManager {
   async createBare(dto: CreateSkuDto, tx?: DbTx, options: CreateSkuOptions = {}): Promise<CreatedSku> {
     return this.dbService.run(async (trx) => {
       if (!options.nameReserved) {
-        await this.reserveNames([dto.name], trx);
+        await this.reserveNames([dto], trx, options.wait);
+      }
+
+      const made = dto.id ? await this.findMadeStock(trx, dto.id, options.forVariantId) : null;
+
+      if (made) {
+        return made;
       }
 
       const {
@@ -72,6 +84,8 @@ export class SkuCatalogManager {
         ...skuData
       } = dto;
       const supplierIds = uniqueSorted(rawSupplierIds ?? []);
+      const directSupplierIds = await this.lockDirectSuppliers(trx, supplierIds);
+
       // 컬럼 DEFAULT 와 같은 기본값 — 안 보내면 physical 로 들어간다
       const stockType = skuData.stockType ?? 'physical';
 
@@ -81,7 +95,7 @@ export class SkuCatalogManager {
       });
       this.assertDirectSupplier(skuData.name, null, {
         stockType,
-        directSupplierIds: await this.directSupplierIdsOf(trx, supplierIds),
+        directSupplierIds,
       });
 
       const [newSku] = await trx
@@ -130,21 +144,21 @@ export class SkuCatalogManager {
     }, tx);
   }
 
-  async reserveNames(names: string[], tx: DbTx, wait?: LockWait): Promise<void> {
-    if (names.length === 0) {
+  async reserveNames(stocks: NewStockName[], tx: DbTx, wait?: LockWait): Promise<void> {
+    if (stocks.length === 0) {
       return;
     }
 
-    const nameByKey = new Map<string, string>();
+    const stockByKey = new Map<string, NewStockName>();
 
-    for (const name of names) {
-      const key = skuNameKey(name);
+    for (const stock of stocks) {
+      const key = skuNameKey(stock.name);
 
-      if (nameByKey.has(key)) {
-        throw new SkuNameRepeatedError(name);
+      if (stockByKey.has(key)) {
+        throw new SkuNameRepeatedError(stock.name);
       }
 
-      nameByKey.set(key, name);
+      stockByKey.set(key, stock);
     }
 
     await this.takeCreateLock(tx, wait ?? newSkuCreationWait(tx));
@@ -152,7 +166,7 @@ export class SkuCatalogManager {
     const existing = await tx
       .select({ id: wmsTables.skus.id, name: wmsTables.skus.name })
       .from(wmsTables.skus)
-      .where(and(eq(wmsTables.skus.isDeleted, false), inArray(skuNameKeyColumn, [...nameByKey.keys()])))
+      .where(and(eq(wmsTables.skus.isDeleted, false), inArray(skuNameKeyColumn, [...stockByKey.keys()])))
       .orderBy(wmsTables.skus.code);
     const skuIdsByKey = new Map<string, string[]>();
 
@@ -164,15 +178,60 @@ export class SkuCatalogManager {
       skuIdsByKey.set(key, skuIds);
     }
 
-    const duplicates = [...nameByKey].flatMap(([key, name]) => {
-      const skuIds = skuIdsByKey.get(key);
+    const duplicates = [...stockByKey].flatMap(([key, { name, id }]) => {
+      const skuIds = (skuIdsByKey.get(key) ?? []).filter((skuId) => skuId !== id?.toLowerCase());
 
-      return skuIds ? [{ name, skuIds }] : [];
+      return skuIds.length > 0 ? [{ name, skuIds }] : [];
     });
 
     if (duplicates.length > 0) {
       throw new SkuNameTakenError(duplicates);
     }
+  }
+
+  private async lockDirectSuppliers(trx: DbTx, supplierIds: readonly string[]): Promise<string[]> {
+    if (supplierIds.length === 0) {
+      return [];
+    }
+
+    const wait = newSkuCreationWait(trx);
+    const directSupplierIds = await wait.take(() => this.directSupplierIdsOf(trx, supplierIds));
+
+    await wait.release();
+
+    return directSupplierIds;
+  }
+
+  private async findMadeStock(trx: DbTx, id: string, forVariantId: string | undefined): Promise<CreatedSku | null> {
+    const [made] = await trx
+      .select({
+        id: wmsTables.skus.id,
+        name: wmsTables.skus.name,
+        code: wmsTables.skus.code,
+        isDeleted: wmsTables.skus.isDeleted,
+      })
+      .from(wmsTables.skus)
+      .where(eq(wmsTables.skus.id, id))
+      .limit(1);
+
+    if (!made) {
+      return null;
+    }
+
+    const users = await trx
+      .select({ variantId: wmsTables.productMatchings.variantId })
+      .from(wmsTables.productVariantSkuLinks)
+      .innerJoin(
+        wmsTables.productMatchings,
+        eq(wmsTables.productMatchings.id, wmsTables.productVariantSkuLinks.productMatchingId),
+      )
+      .where(eq(wmsTables.productVariantSkuLinks.skuId, id));
+
+    if (made.isDeleted || users.some((user) => user.variantId !== forVariantId)) {
+      throw new SkuIdTakenError();
+    }
+
+    return { id: made.id, name: made.name, code: made.code };
   }
 
   private async takeCreateLock(tx: DbTx, wait: LockWait): Promise<void> {
@@ -292,6 +351,11 @@ export class SkuCatalogManager {
       const matchings = await trx
         .select({ productMatchingId: wmsTables.productVariantSkuLinks.productMatchingId })
         .from(wmsTables.productVariantSkuLinks)
+        .innerJoin(
+          wmsTables.productMatchings,
+          eq(wmsTables.productMatchings.id, wmsTables.productVariantSkuLinks.productMatchingId),
+        )
+        .innerJoin(productVariants, eq(productVariants.id, wmsTables.productMatchings.variantId))
         .where(eq(wmsTables.productVariantSkuLinks.skuId, skuId));
 
       if (matchings.length > 0) {

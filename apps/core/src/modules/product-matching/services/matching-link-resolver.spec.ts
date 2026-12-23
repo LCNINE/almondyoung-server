@@ -73,7 +73,7 @@ describe('MatchingLinkResolver', () => {
 
     await resolver.resolve([{ newSku: { name: 'a' } }, { skuId: EXISTING }, { newSku: { name: 'b' } }], trx);
 
-    expect(skuCatalogService.reserveNames.mock.calls).toEqual([[['a', 'b'], trx]]);
+    expect(skuCatalogService.reserveNames.mock.calls).toEqual([[[{ name: 'a' }, { name: 'b' }], trx, undefined]]);
     expect(skuCatalogService.reserveNames.mock.invocationCallOrder[0]).toBeLessThan(
       skuCatalogService.createBare.mock.invocationCallOrder[0],
     );
@@ -126,6 +126,20 @@ describe('MatchingLinkResolver', () => {
       { name: '새 재고', holderId: EXISTING, source: SkuCreationSource.AUTO_MATCHING },
       trx,
       { nameReserved: true },
+    );
+  });
+
+  it('화면이 정한 번호와 옵션을 재고 만들기에 그대로 넘긴다', async () => {
+    const { resolver, skuCatalogService } = makeResolver();
+    const newSku = { id: EXISTING, name: '새 재고' };
+
+    await resolver.resolve([{ newSku }], trx, { variantId: 'variant-1' });
+
+    expect(skuCatalogService.reserveNames).toHaveBeenCalledWith([newSku], trx, undefined);
+    expect(skuCatalogService.createBare).toHaveBeenCalledWith(
+      { ...newSku, source: SkuCreationSource.AUTO_MATCHING },
+      trx,
+      { nameReserved: true, forVariantId: 'variant-1' },
     );
   });
 });

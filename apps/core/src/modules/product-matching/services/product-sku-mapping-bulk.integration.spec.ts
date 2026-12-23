@@ -23,6 +23,7 @@ import { ProductSellableQuantityService } from '../../inventory/product-sellable
 import { wmsTables } from '../../inventory/schema/inventory.schema';
 import {
   SkuCreationBusyError,
+  SkuIdTakenError,
   SkuNameRepeatedError,
   SkuNameTakenError,
 } from '../../inventory/sku-catalog/sku-catalog.errors';
@@ -717,6 +718,159 @@ describeIfDb('ProductSkuMappingService.upsertMany (DB integration)', () => {
       expect(response.data).toMatchObject([
         { stockPolicy: policy, matching: { links: [{ skuId: existing.id, quantity: 3 }] } },
       ]);
+    });
+  });
+
+  describe('화면이 재고 번호를 정해 보낸 요청', () => {
+    async function seedMixed(tx: Tx) {
+      const draft = await seed(tx, 2, 'draft');
+      const live = await seed(tx, 2);
+      const items = draft.items.map((item) => ({
+        ...item,
+        expectUnlinked: true,
+        links: item.links.map((link) => ({ ...link, newSku: link.newSku && { ...link.newSku, id: randomUUID() } })),
+      }));
+      const newStocks = live.variantIds.map((variantId, index) => ({
+        variantId,
+        newSku: {
+          id: randomUUID(),
+          name: `${live.tag}-${index}`,
+          holderId: live.holder.id,
+          deliveryProfileId: live.profile.id,
+        },
+      }));
+      const ids = [
+        ...items.flatMap((item) => item.links.map((link) => link.newSku?.id)),
+        ...newStocks.map(({ newSku }) => newSku.id),
+      ];
+
+      return { draft, live, items, newStocks, ids };
+    }
+
+    async function stocksOf(tx: Tx, ...tags: string[]) {
+      const rows = await Promise.all(
+        tags.map((tag) =>
+          tx
+            .select({ id: wmsTables.skus.id })
+            .from(wmsTables.skus)
+            .where(like(wmsTables.skus.name, `${tag}-%`)),
+        ),
+      );
+
+      return rows.flat().map((row) => row.id);
+    }
+
+    it('끝난 뒤 같은 요청을 다시 보내면 새로 만들지 않고 같은 재고와 연결을 돌려준다', async () => {
+      await inRollback(async (tx) => {
+        const { draft, live, items, newStocks, ids } = await seedMixed(tx);
+        const first = await service.upsertMany({ items, newStocks });
+        const links = await linkRows(tx, draft.variantIds);
+        const again = await service.upsertMany({ items, newStocks });
+
+        expect(again.createdStocks).toEqual(first.createdStocks);
+        expect(again.data.map((row) => row.matching?.links)).toEqual(first.data.map((row) => row.matching?.links));
+        expect((await stocksOf(tx, draft.tag, live.tag)).sort()).toEqual([...ids].sort());
+        expect(await linkRows(tx, draft.variantIds)).toEqual(links);
+        expect((await written(tx, live.tag, live.variantIds)).links).toEqual([]);
+      });
+    });
+
+    it('다시 보낸 요청은 그사이 다른 사람이 바꾼 판매 값을 옛 값으로 되돌리지 않는다', async () => {
+      await inRollback(async (tx) => {
+        const { draft, items, newStocks } = await seedMixed(tx);
+
+        await service.upsertMany({ items, newStocks });
+        await service.updateVariantStockPolicy(draft.variantIds[0], { preStockSellable: false });
+        const again = await service.upsertMany({ items, newStocks });
+
+        expect(again.data[0].stockPolicy.preStockSellable).toBe(false);
+      });
+    });
+
+    it('첫 요청이 되돌려졌으면 다시 보낸 요청이 전부 만든다', async () => {
+      await inRollback(async (tx) => {
+        const { draft, live, items, newStocks, ids } = await seedMixed(tx);
+
+        dbService.outer = null;
+        await expect(
+          tx.transaction(async (savepoint) => {
+            dbService.outer = savepoint;
+            await service.upsertMany({ items, newStocks });
+            throw new Rollback();
+          }),
+        ).rejects.toThrow(Rollback);
+        dbService.outer = tx;
+
+        expect(await stocksOf(tx, draft.tag, live.tag)).toEqual([]);
+
+        const again = await service.upsertMany({ items, newStocks });
+
+        expect(again.createdStocks?.map((stock) => stock.skuId)).toEqual(newStocks.map(({ newSku }) => newSku.id));
+        expect((await stocksOf(tx, draft.tag, live.tag)).sort()).toEqual([...ids].sort());
+        expect(await linkRows(tx, draft.variantIds)).toHaveLength(2);
+      });
+    });
+
+    it('첫 요청이 되돌려진 사이 다른 사람이 이름 하나를 쓰면 다시 보낸 요청은 전부 거절된다', async () => {
+      await inRollback(async (tx) => {
+        const { draft, live, items, newStocks } = await seedMixed(tx);
+        const [other] = await tx
+          .insert(wmsTables.skus)
+          .values({
+            name: newStocks[1].newSku.name,
+            code: randomUUID(),
+            holderId: live.holder.id,
+            deliveryProfileId: live.profile.id,
+          })
+          .returning();
+        const attempt = service.upsertMany({ items, newStocks });
+
+        await expect(attempt).rejects.toBeInstanceOf(SkuNameTakenError);
+        await expect(attempt).rejects.toMatchObject({
+          duplicates: [{ name: newStocks[1].newSku.name, skuIds: [other.id] }],
+        });
+        expect(await stocksOf(tx, draft.tag, live.tag)).toEqual([other.id]);
+        expect(await linkRows(tx, draft.variantIds)).toEqual([]);
+      });
+    });
+
+    it('다른 옵션에 연결된 재고의 번호나 지운 재고의 번호는 거절한다', async () => {
+      await inRollback(async (tx) => {
+        const { draft, items } = await seedMixed(tx);
+        const [first, second] = items;
+        const taken = first.links[0].newSku?.id;
+
+        await service.upsertMany({ items: [first] });
+
+        const reuse = {
+          ...second,
+          links: second.links.map((link) => ({ ...link, newSku: link.newSku && { ...link.newSku, id: taken } })),
+        };
+
+        await expect(service.upsertMany({ items: [reuse] })).rejects.toBeInstanceOf(SkuIdTakenError);
+
+        await service.upsertMany({ items: [{ ...first, links: [], expectUnlinked: false, policy: {} }] });
+        await tx
+          .update(wmsTables.skus)
+          .set({ isDeleted: true })
+          .where(eq(wmsTables.skus.id, `${taken}`));
+
+        await expect(service.upsertMany({ items: [first] })).rejects.toBeInstanceOf(SkuIdTakenError);
+        expect(await linkRows(tx, draft.variantIds)).toEqual([]);
+      });
+    });
+
+    it('만든 재고의 연결이 그사이 끊겼으면 다시 보낸 요청이 요청대로 연결한다', async () => {
+      await inRollback(async (tx) => {
+        const { draft, items } = await seedMixed(tx);
+        const [first] = items;
+
+        await service.upsertMany({ items: [first] });
+        await service.upsertMany({ items: [{ ...first, links: [], expectUnlinked: false, policy: {} }] });
+        await service.upsertMany({ items: [first] });
+
+        expect(await linkRows(tx, [draft.variantIds[0]])).toMatchObject([{ skuId: first.links[0].newSku?.id }]);
+      });
     });
   });
 });
