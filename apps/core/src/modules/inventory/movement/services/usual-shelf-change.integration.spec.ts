@@ -68,6 +68,8 @@ describeIfDb('정해진 선반 바꾸기와 선반 내역 (PostgreSQL)', () => {
   const change = (tx: DbTx, dto: ChangeUsualShelfDto, actorId = ACTOR) =>
     wiringFor(tx).movement.changeUsualShelf(dto, actorId);
 
+  const anyText: unknown = expect.any(String);
+
   const history = (tx: DbTx, f: Fixture, extra: Partial<ShelfHistoryQuery> = {}) =>
     wiringFor(tx).movement.getShelfHistory({ skuId: f.skuId, warehouseId: f.warehouseId, kind: 'all', ...extra }, tx);
 
@@ -92,9 +94,11 @@ describeIfDb('정해진 선반 바꾸기와 선반 내역 (PostgreSQL)', () => {
       expect(await change(tx, dtoOf(f))).toEqual({ changed: true, movedQuantity: 0, toCode: f.target.code });
       expect(await primaryOf(tx, f.skuId)).toBe(f.target.id);
       expect(await snapshot(tx, f)).toEqual(before);
-      expect((await history(tx, f)).items).toMatchObject([
+      expect((await history(tx, f)).items).toEqual([
         {
+          id: anyText,
           kind: 'usual',
+          occurredAt: anyText,
           fromCode: f.origin.code,
           toCode: f.target.code,
           quantity: null,

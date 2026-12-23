@@ -1,5 +1,5 @@
 {
-  "id": "04aa2f17-9270-484d-aff9-c5ce27691d17",
+  "id": "c8ea7dde-85e5-4e8d-b1e4-b1e764667dab",
   "prevId": "26aa8b97-ec9d-4405-b12d-333ac0f6db67",
   "version": "7",
   "dialect": "postgresql",
@@ -12594,6 +12594,22 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_inbound_work_event": {
+          "name": "idx_inbound_work_event",
+          "columns": [
+            {
+              "expression": "event_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"inbound_work_logs\".\"event_id\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}

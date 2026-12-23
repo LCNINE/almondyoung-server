@@ -329,6 +329,8 @@ describeIfDb('LabelQueueManager.receive (DB integration, rollback-only)', () => 
       return shelf.id;
     }
 
+    const anyText: unknown = expect.any(String);
+
     async function onHand(trx: DbTx, skuId: string) {
       return trx
         .select({
@@ -367,7 +369,7 @@ describeIfDb('LabelQueueManager.receive (DB integration, rollback-only)', () => 
 
         expect(result.received).toBe(2);
         expect(await onHand(trx, skuA)).toEqual([{ code: 'Z-02-09', system: false, qty: 3 }]);
-        expect(await onHand(trx, skuB)).toMatchObject([{ system: true, qty: 2 }]);
+        expect(await onHand(trx, skuB)).toEqual([{ code: anyText, system: true, qty: 2 }]);
         expect(await lineOf(trx, warehouseId, skuA)).toMatchObject({
           usualShelfId: shelfId,
           usualShelfCode: 'Z-02-09',

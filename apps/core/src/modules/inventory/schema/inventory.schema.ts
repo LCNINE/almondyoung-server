@@ -3727,6 +3727,9 @@ export const inboundWorkLogs = pgTable(
   },
   (t) => ({
     idxInboundWorkTime: index('idx_inbound_work_time').on(t.timestamp),
+    idxInboundWorkEvent: index('idx_inbound_work_event')
+      .on(t.eventId)
+      .where(sql`${t.eventId} IS NOT NULL`),
     idxInboundWorkCancelEvent: index('idx_inbound_work_cancel_event')
       .on(t.cancelEventId)
       .where(sql`${t.cancelEventId} IS NOT NULL`),

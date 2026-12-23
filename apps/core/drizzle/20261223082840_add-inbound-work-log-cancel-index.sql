@@ -1,1 +1,0 @@
-CREATE INDEX "idx_inbound_work_cancel_event" ON "inbound_work_logs" USING btree ("cancel_event_id") WHERE "inbound_work_logs"."cancel_event_id" IS NOT NULL;
