@@ -1690,6 +1690,145 @@ describe('다시 재생되는 스캔', () => {
     ).toBe(1);
   });
 
+  it.each([
+    ['로그인 갱신이 안 되면', () => new Error('token refresh failed')],
+    ['로그인이 끝났으면', () => new ApiError('GET → 401', 401)],
+    ['서버 오류면', () => new ApiError('GET → 500', 500)],
+  ])('상품을 찾을 때 %s 스캔을 버리지 않는다', async (_, failure) => {
+    const store = newStore();
+    let broken = true;
+    const { calls, box } = await open('입고', {
+      store,
+      reply: shelfReply([sku()], (call) => {
+        if (broken && call.path.startsWith('/inventory/skus?barcode='))
+          throw failure();
+
+        return call.path === STOCK ? usualD() : undefined;
+      }),
+    });
+    scanIn(box, '8801');
+    const again = await within(box).findByRole('button', { name: '다시 확인' });
+    expect(await saved(store)).toHaveLength(1);
+
+    broken = false;
+    fireEvent.click(again);
+    await waitFor(() =>
+      expect(posts(calls, '/inbound/simple')).toHaveLength(1)
+    );
+    await waitFor(async () => expect(await saved(store)).toEqual([]));
+  });
+
+  it('바코드가 틀렸다는 답이면 알리고 버린 뒤 다음 스캔을 이어 간다', async () => {
+    const store = newStore();
+    const { calls, box } = await open('입고', {
+      store,
+      reply: shelfReply([sku()], (call) => {
+        if (call.path.startsWith('/inventory/skus?barcode=777'))
+          throw new ApiError('GET → 400', 400, 'BAD_REQUEST');
+
+        return call.path === STOCK ? usualD() : undefined;
+      }),
+    });
+    scanIn(box, '777');
+    scanIn(box, '8801');
+
+    expect(
+      await within(box).findByText(/상품을 찾지 못해 입고하지 않았어요 777/)
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(posts(calls, '/inbound/simple')).toHaveLength(1)
+    );
+    expect(within(box).queryByRole('button', { name: '다시 확인' })).toBeNull();
+  });
+
+  it('다시 열었을 때 앞선 입고의 결과를 모르면 선반을 정하지 않고 기다린다', async () => {
+    const store = newStore();
+    await beginOp(store, 'typed', 'w-1');
+    await store.finish('typed', 'uncertain');
+    await store.draft(SCANS, () => [{ id: 'scan-1', data: EVENT }]);
+    let usual: Partial<StockSku> = { usualShelfId: null };
+    const { calls, box } = await open('입고', {
+      store,
+      reply: shelfReply([sku(FRESH)], (call) =>
+        call.path === STOCK ? stock(usual) : undefined
+      ),
+    });
+
+    const again = await within(box).findByRole('button', { name: '다시 확인' });
+    expect((await saved(store))?.[0].data.line).toBeUndefined();
+    expect(posts(calls, '/inbound/simple')).toEqual([]);
+
+    await store.finish('typed', 'confirmed', OK);
+    usual = { usualShelfId: 'loc-z', usualShelfCode: 'Z-02-09' };
+    fireEvent.click(again);
+
+    await waitFor(() => expect(bodies(calls)).toHaveLength(1));
+    expect(bodies(calls)[0].items).toEqual([
+      { skuId: 'sku-1', quantity: 1, locationId: 'loc-z' },
+    ]);
+  });
+
+  it('다시 재생된 스캔의 재고를 읽지 못하면 더하지 않고 알린다', async () => {
+    const store = newStore();
+    await beginOp(store, 'scan-1', 'w-1');
+    await store.finish('scan-1', 'confirmed', OK);
+    await store.draft(SCANS, () => [
+      { id: 'scan-1', data: { ...EVENT, line: LINE } },
+    ]);
+    const { box } = await open('입고', {
+      store,
+      reply: shelfReply([sku({ onHandQuantity: 8 })], (call) => {
+        if (call.path === STOCK) throw new Error('GET → 500');
+
+        return undefined;
+      }),
+    });
+
+    expect(
+      await within(box).findByText(
+        '입고는 됐어요. 현재재고는 창을 다시 열면 맞아요'
+      )
+    ).toBeInTheDocument();
+    expect(within(box).getAllByText('8 개').length).toBeGreaterThan(0);
+    expect(within(box).queryByText('9 개')).toBeNull();
+  });
+
+  it('인쇄대기에 넣기 시작했다고 저장하는 사이 창이 사라지면 넣지 않는다', async () => {
+    const store = newStore();
+    await beginOp(store, 'scan-1', 'w-1');
+    await store.finish('scan-1', 'confirmed', OK);
+    await store.draft(SCANS, () => [
+      { id: 'scan-1', data: { ...EVENT, line: LINE } },
+    ]);
+    const claimed = gate();
+    let claiming = false;
+    const { draft } = store;
+    const slow: Store = {
+      ...store,
+      async draft<T>(id: string, update?: (previous: T | undefined) => T) {
+        const result = await draft<T>(id, update);
+
+        if (JSON.stringify(result ?? null).includes('"labelled":true')) {
+          claiming = true;
+          await claimed.wait;
+        }
+
+        return result;
+      },
+    };
+    const { calls, unmount } = await open('입고', {
+      store: slow,
+      reply: shelfReply([sku()]),
+    });
+    await waitFor(() => expect(claiming).toBe(true));
+    unmount();
+    claimed.open();
+    await settle();
+
+    expect(labels(calls)).toEqual([]);
+    expect((await saved(store))?.[0].data.labelled).toBe(true);
+  });
+
   it('다른 창고 입고의 결과를 모르는 것은 지금 보내는 스캔을 두고 닫을 까닭이 아니다', async () => {
     const store = newStore();
     await beginOp(store, 'other', 'w-2');

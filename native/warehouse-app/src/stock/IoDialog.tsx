@@ -4,7 +4,7 @@ import { LABEL_MAX_COPIES } from '@packages/domain-types/inventory-label';
 import { useQueryClient } from '@tanstack/react-query';
 import { useWarehouse } from '../app/warehouse-context';
 import { useApiClient } from '../core/data/ApiClientProvider';
-import { ApiError, NetworkError } from '../core/data/httpClient';
+import { ApiError } from '../core/data/httpClient';
 import { localStoragePrefs, type DevicePrefs } from '../core/data/devicePrefs';
 import { errorMessage } from '../core/data/errorMessage';
 import {
@@ -96,13 +96,11 @@ const USUAL_UNREAD = '정해진 선반을 읽지 못해 입고하지 않았어�
 
 class ClosedError extends Error {}
 
-/** 연결이 끊겨 입고를 보내기 전에 멈췄다. */
-class NotSentError extends StockError {}
+/** 찍은 바코드나 수량이 틀렸다. 이것만 버리고, 다른 까닭으로 멈춘 스캔은 남긴다. */
+class WrongScanError extends StockError {}
 
-const lookupFailed = (text: string, cause: unknown) =>
-  new (cause instanceof NetworkError ? NotSentError : StockError)(
-    `${text} ${errorMessage(cause)}`
-  );
+/** 입고를 보내기 전에 멈췄다. */
+class NotSentError extends StockError {}
 
 const itemsOf = (lines: Line[]) =>
   lines.map((l) => ({
@@ -123,6 +121,9 @@ const COLUMN_WIDTHS = {
   in: ['13%', '19%', '19%', '7%', '12%', '9%', '12%', '9%'],
   out: ['14%', '11%', '21%', '10%', '12%', '10%', '12%', '10%'],
 };
+
+/** 바코드 조회에서 이 바코드가 틀렸다는 답. */
+const WRONG = [400, 404, 409];
 
 const isRefused = (err: unknown) =>
   err instanceof ApiError && err.outcome === 'rejected';
@@ -374,11 +375,11 @@ function IoWindow({
 
   const readUsual = async (at: string, skuId: string): Promise<Usual> => {
     const stock = await readStock(at, skuId).catch((e: unknown) => {
-      throw lookupFailed(USUAL_UNREAD, e);
+      throw new NotSentError(`${USUAL_UNREAD} ${errorMessage(e)}`);
     });
 
     if (isUsualUnread(stock))
-      throw new StockError(`${USUAL_UNREAD} 관리자에게 문의해 주세요`);
+      throw new NotSentError(`${USUAL_UNREAD} 관리자에게 문의해 주세요`);
 
     return {
       usualShelfId: stock.usualShelfId ?? null,
@@ -619,14 +620,19 @@ function IoWindow({
     const { code, quantity, memo: note } = scanned;
     const n = Number(quantity);
 
-    if (scannedIntoQty(quantity)) throw new StockError(SCANNED_INTO_QTY);
-    if (!(n > 0)) throw new StockError('수량을 넣어 주세요');
+    if (scannedIntoQty(quantity)) throw new WrongScanError(SCANNED_INTO_QTY);
+    if (!(n > 0)) throw new WrongScanError('수량을 넣어 주세요');
 
     const [hit] = await byBarcode.mutateAsync(code).catch((e: unknown) => {
-      throw lookupFailed(`상품을 찾지 못해 입고하지 않았어요 ${code}.`, e);
+      const text = `상품을 찾지 못해 입고하지 않았어요 ${code}.`;
+
+      if (isRefused(e) && e instanceof ApiError && WRONG.includes(e.status))
+        throw new WrongScanError(`${text} ${refusalText(e)}`);
+
+      throw new NotSentError(`${text} ${errorMessage(e)}`);
     });
 
-    if (!hit) throw new StockError(`등록되지 않은 바코드예요 ${code}`);
+    if (!hit) throw new WrongScanError(`등록되지 않은 바코드예요 ${code}`);
 
     return {
       skuId: hit.id,
@@ -638,16 +644,35 @@ function IoWindow({
     };
   };
 
+  /** 앞서 보낸 입고가 선반을 새로 정할 수 있다. 그 결과를 알기 전에는 선반을 읽지 않는다. */
+  const stopIfEarlierPending = async (at: string, id: string) => {
+    if (!runtime) return;
+
+    const pending = await runtime.store.pending(await runtime.getScope());
+
+    if (
+      pending.some(
+        (op) => op.id !== id && op.resource === `/inbound/simple:${at}`
+      )
+    )
+      throw new WorkBlockedError();
+  };
+
   /** 다시 재생된 스캔은 목록 재고에 이미 들었을 수 있어 더하지 않고 다시 읽는다. */
   const recount = async (at: string, skuId: string) => {
     const stock = await readStock(at, skuId).catch(() => null);
 
-    if (stock)
-      patchSku(skuId, () => ({
-        onHandQuantity: stock.details
-          .filter((d) => d.stockState === 'ON_HAND')
-          .reduce((t, d) => t + d.quantity, 0),
-      }));
+    if (!stock)
+      return show({
+        kind: 'warn',
+        detail: '입고는 됐어요. 현재재고는 창을 다시 열면 맞아요',
+      });
+
+    patchSku(skuId, () => ({
+      onHandQuantity: stock.details
+        .filter((d) => d.stockState === 'ON_HAND')
+        .reduce((t, d) => t + d.quantity, 0),
+    }));
   };
 
   // 앞선 개별입고가 선반을 새로 정할 수 있어, 차례가 온 뒤에 선반을 읽는다.
@@ -663,14 +688,16 @@ function IoWindow({
       let replayed = line !== undefined;
 
       if (!line) {
+        await stopIfEarlierPending(scanned.warehouseId, id);
+
         try {
           line = await resolveScan(scanned);
         } catch (e) {
           stopIfClosed();
 
-          if (e instanceof NotSentError) throw e;
+          if (e instanceof WrongScanError) return failScan(e.message);
 
-          return failScan(stockErrorText(e));
+          throw e;
         }
         stopIfClosed();
 
@@ -710,6 +737,7 @@ function IoWindow({
 
           return { ...s, labelled: true };
         });
+        stopIfClosed();
 
         if (first) queue(lines, true);
       }
