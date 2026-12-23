@@ -72,14 +72,8 @@ type Props = Actions & {
 
 const LINK_LATER = '연결은 쇼핑몰에 반영할 때 시작돼요.';
 
-export function explainResult(
-  result: CreateSkusResult,
-  isLive: boolean
-): string {
-  const describeCreated = (count: number) =>
-    isLive
-      ? `새 재고 ${count}개를 만들었어요. ${LINK_LATER}`
-      : `새 재고 ${count}개를 만들고 연결했어요.`;
+export function explainResult(result: CreateSkusResult): string {
+  const describeCreated = (count: number) => `새 재고 ${count}개를 만들었어요.`;
 
   switch (result.status) {
     case 'created':
@@ -159,7 +153,6 @@ function NewSkuForm({
   initial,
   single,
   stale = false,
-  isLive = false,
   note,
   onCreate,
   onLink,
@@ -170,7 +163,6 @@ function NewSkuForm({
     initial: Target[];
     single: boolean;
     stale?: boolean;
-    isLive?: boolean;
     note?: ReactNode;
     onSending: (sending: boolean) => void;
   }) {
@@ -245,7 +237,7 @@ function NewSkuForm({
       return;
     }
 
-    const message = explainResult(result, isLive);
+    const message = explainResult(result);
 
     if (result.status === 'created') {
       toast.success(message);

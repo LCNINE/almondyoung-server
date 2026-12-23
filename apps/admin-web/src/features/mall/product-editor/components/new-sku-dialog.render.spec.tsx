@@ -563,14 +563,14 @@ it('일부만 만들었으면 창을 닫지 않고 확인되지 않은 재고를
 
   expect(
     screen.getByText(
-      /새 재고 1개를 만들고 연결했어요[^]*2개[^]*젤 \[레드\][^]*젤 \[블루\]/
+      /새 재고 1개를 만들었어요\.[^]*2개[^]*젤 \[레드\][^]*젤 \[블루\]/
     )
   ).toBeTruthy();
   expect(toast.success).not.toHaveBeenCalled();
   expect(onClose).not.toHaveBeenCalled();
 });
 
-it('판매 중 상품이면 연결은 반영할 때 시작된다고 알려 준다', async () => {
+it('판매 중 상품이면 연결은 반영할 때 시작된다고 먼저 알리고, 만든 뒤에는 만들었다고만 한다', async () => {
   const options = optionsOf(['레드']);
   client = new QueryClient();
   render(
@@ -592,7 +592,5 @@ it('판매 중 상품이면 연결은 반영할 때 시작된다고 알려 준�
   pickProfile();
   await submit();
 
-  expect(toast.success).toHaveBeenCalledWith(
-    '새 재고 1개를 만들었어요. 연결은 쇼핑몰에 반영할 때 시작돼요.'
-  );
+  expect(toast.success).toHaveBeenCalledWith('새 재고 1개를 만들었어요.');
 });

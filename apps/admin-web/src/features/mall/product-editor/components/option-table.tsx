@@ -429,7 +429,7 @@ export function OptionTable({
       return;
     }
 
-    const message = explainResult(result, liveRows !== undefined);
+    const message = explainResult(result);
 
     if (result.status === 'created') {
       toast.success(message);

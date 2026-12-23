@@ -873,9 +873,7 @@ describe('재고 연결', () => {
 
       await press('가 다시 확인');
       expect(recheck).toHaveBeenCalledTimes(1);
-      expect(toast.success).toHaveBeenCalledWith(
-        '새 재고 1개를 만들고 연결했어요.'
-      );
+      expect(toast.success).toHaveBeenCalledWith('새 재고 1개를 만들었어요.');
     });
 
     it.each([
