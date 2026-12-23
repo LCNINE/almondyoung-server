@@ -104,6 +104,12 @@ const usualAt = (code: string, id = `loc-${code}`) => ({
 });
 const SHELVES = ['Z-02-09', 'Z-02-11', 'A-01-03'];
 
+/** 서버는 한 항목 200장, 라벨은 한 요청 500장까지만 받는다. 같은 상품이나 줄은 여러 번 와도 된다. */
+const assertCopies = (items: { copies: number }[]) => {
+  if (items.some((i) => i.copies < 1 || i.copies > 200))
+    throw new ApiError('copies must not be greater than 200', 400);
+};
+
 function server(over: Partial<State> = {}) {
   const state: State = {
     lines: start(),
@@ -175,6 +181,10 @@ function server(over: Partial<State> = {}) {
       ];
     if (call.path === '/inventory/labels/skus') {
       const items = body.items as { skuId: string; copies: number }[];
+      assertCopies(items);
+      if (items.reduce((t, i) => t + i.copies, 0) > 500)
+        throw new ApiError('too many labels', 400);
+
       const skipped = state.skipped.filter((s) =>
         items.some((i) => i.skuId === s.ref)
       );
@@ -236,7 +246,42 @@ function server(over: Partial<State> = {}) {
     if (call.path === '/inventory/label-queue/consume') {
       if (state.consumeFails) throw new Error('consume down');
 
-      return { consumed: 1, removed: 0 };
+      const items = body.items as { id: string; copies: number }[];
+      assertCopies(items);
+      const before = state.lines.length;
+
+      for (const { id, copies } of items)
+        state.lines = state.lines
+          .map((l) => (l.id === id ? { ...l, copies: l.copies - copies } : l))
+          .filter((l) => l.copies > 0);
+
+      return {
+        consumed: new Set(items.map((i) => i.id)).size,
+        removed: before - state.lines.length,
+      };
+    }
+    if (call.path === '/inventory/label-queue') {
+      const items = body.items as {
+        skuId: string;
+        copies: number;
+        received: boolean;
+      }[];
+
+      for (const { skuId, copies, received } of items) {
+        const into = state.lines.find(
+          (l) => l.skuId === skuId && l.received === received
+        );
+
+        if (into)
+          into.copies = Math.max(
+            into.copies,
+            Math.min(into.copies + copies, 200)
+          );
+        else
+          state.lines.push(line({ id: `${skuId}-a`, skuId, copies, received }));
+      }
+
+      return { added: items.length };
     }
     if (call.path === '/inventory/label-queue/delete') return { deleted: 1 };
     if (call.method === 'PATCH') {
@@ -497,7 +542,7 @@ describe('바코드 인쇄대기 창', () => {
     expect(bodyOf(calls, '/inventory/labels/skus')[0]).toMatchObject({
       items: [{ skuId: 'sku-1', copies: 2 }],
     });
-    expect(state.lines.find((l) => l.id === 'q1')?.copies).toBe(12);
+    expect(state.lines.find((l) => l.id === 'q1')?.copies).toBe(10);
   });
 
   it('같은 옵션의 입고됨·미입고 줄을 모두 고르면 둘을 더한 매수만 인쇄한다', async () => {
@@ -2072,6 +2117,153 @@ describe('바코드 인쇄대기 창', () => {
       expect(receives(calls)).toEqual([]);
     }
   );
+
+  describe('한 줄이 200장을 넘으면', () => {
+    const labels = (calls: Call[]) =>
+      bodyOf(calls, '/inventory/labels/skus').map(
+        (b) => (b as { items: unknown }).items
+      );
+    const consumed = (calls: Call[]) =>
+      bodyOf(calls, '/inventory/label-queue/consume').map(
+        (b) => (b as { items: unknown }).items
+      );
+
+    it('입고됨 190장에 30장을 입고하고 인쇄하면 220장을 나눠 모두 인쇄하고 목록에서 뺀다', async () => {
+      const { box, calls, print, state } = await openQueue({
+        keepAll: true,
+        lines: [
+          line({ copies: 190 }),
+          waiting({
+            id: 'q2',
+            skuId: 'sku-1',
+            optionName: '화이트 새것',
+            copies: 30,
+          }),
+        ],
+      });
+
+      fireEvent.click(printButton(box));
+      fireEvent.click(
+        await screen.findByRole('button', { name: '입고하고 인쇄' })
+      );
+
+      expect(
+        await within(box).findByText('바코드 220장을 인쇄했어요')
+      ).toBeInTheDocument();
+      expect(labels(calls)).toEqual([
+        [
+          { skuId: 'sku-1', copies: 200 },
+          { skuId: 'sku-1', copies: 20 },
+        ],
+      ]);
+      expect(consumed(calls)).toEqual([
+        [
+          { id: 'q1', copies: 200 },
+          { id: 'q1', copies: 20 },
+        ],
+      ]);
+      expect(print).toHaveBeenCalledTimes(1);
+      expect(state.lines).toEqual([]);
+    });
+
+    it('그대로 보이고, 고치지 않고 매수 칸을 지나가면 저장하지도 막지도 않는다', async () => {
+      const { box, calls } = await openQueue({
+        keepAll: true,
+        lines: [line({ copies: 220 })],
+      });
+      const input = within(box).getByLabelText('펜슬 화이트 매수');
+      expect(input).toHaveValue('220');
+      expect(printButton(box)).toHaveTextContent('선택한 1줄 인쇄 · 220장');
+
+      fireEvent.focus(input);
+      fireEvent.blur(input);
+      fireEvent.change(input, { target: { value: '22' } });
+      fireEvent.change(input, { target: { value: '220' } });
+      fireEvent.blur(input);
+
+      expect(within(box).queryByRole('alert')).toBeNull();
+      expect(calls.filter((c) => c.method === 'PATCH')).toEqual([]);
+
+      fireEvent.change(input, { target: { value: '219' } });
+      fireEvent.blur(input);
+
+      expect(await within(box).findByRole('alert')).toHaveTextContent(
+        '매수는 1~200장으로 넣어 주세요'
+      );
+      expect(input).toHaveValue('220');
+      expect(calls.filter((c) => c.method === 'PATCH')).toEqual([]);
+    });
+
+    it('바코드를 못 그린 줄은 나눠 보냈어도 한 줄로 센다', async () => {
+      const { box, calls } = await openQueue({
+        keepAll: true,
+        lines: [
+          line({ copies: 220 }),
+          line({ id: 'q2', skuId: 'sku-2', optionName: '블랙', copies: 8 }),
+        ],
+        skipped: [{ ref: 'sku-1', code: 'C-1', reason: 'NO_BARCODE' }],
+      });
+
+      fireEvent.click(printButton(box));
+
+      await within(box).findByText(
+        '바코드 8장을 인쇄했어요. 바코드를 못 그린 1줄은 남겨 뒀어요'
+      );
+      expect(consumed(calls)).toEqual([[{ id: 'q2', copies: 8 }]]);
+    });
+
+    it('한 줄만 골랐는데 500장을 넘으면 500장을 먼저 인쇄하고 나머지는 남긴다', async () => {
+      const { box, calls } = await openQueue({
+        keepAll: true,
+        lines: [line({ copies: 620 })],
+      });
+      expect(printButton(box)).toHaveTextContent(
+        '선택한 1줄 인쇄 · 620장 중 500장'
+      );
+
+      fireEvent.click(printButton(box));
+
+      await within(box).findByText(
+        '바코드 500장을 인쇄했어요. 120장은 목록에 남겨 뒀어요'
+      );
+      expect(labels(calls)).toEqual([
+        [
+          { skuId: 'sku-1', copies: 200 },
+          { skuId: 'sku-1', copies: 200 },
+          { skuId: 'sku-1', copies: 100 },
+        ],
+      ]);
+      await waitFor(() =>
+        expect(within(box).getByLabelText('펜슬 화이트 매수')).toHaveValue(
+          '120'
+        )
+      );
+
+      pick(box, '화이트');
+      await waitFor(() => expect(printButton(box)).toBeEnabled());
+      fireEvent.click(printButton(box));
+
+      await within(box).findByText('바코드 120장을 인쇄했어요');
+      expect(consumed(calls)[1]).toEqual([{ id: 'q1', copies: 120 }]);
+    });
+
+    it('500장 넘는 줄을 다른 줄과 함께 고르면 인쇄하지 않고 알린다', async () => {
+      const { box, calls } = await openQueue({
+        keepAll: true,
+        lines: [
+          line({ copies: 620 }),
+          line({ id: 'q2', skuId: 'sku-2', optionName: '블랙', copies: 8 }),
+        ],
+      });
+
+      fireEvent.click(printButton(box));
+
+      expect(await within(box).findByRole('alert')).toHaveTextContent(
+        '한 번에 500장까지 인쇄할 수 있어요. 지금 628장이에요'
+      );
+      expect(labels(calls)).toEqual([]);
+    });
+  });
 
   describe('인쇄 확인 창이 떠 있는 동안', () => {
     const openAsk = async () => {

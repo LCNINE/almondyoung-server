@@ -103,6 +103,18 @@ interface PrintItem {
   copies: number;
 }
 
+/** 서버는 한 항목에 200장까지만 받는다. 넘는 줄은 같은 번호로 여러 번 싣는다. */
+const inParts = <T extends object>(
+  items: PrintItem[],
+  idOf: (line: LabelQueueLine) => T
+) =>
+  items.flatMap(({ line, copies }) =>
+    Array.from({ length: Math.ceil(copies / LABEL_MAX_COPIES) }, (_, i) => ({
+      ...idOf(line),
+      copies: Math.min(copies - i * LABEL_MAX_COPIES, LABEL_MAX_COPIES),
+    }))
+  );
+
 /** 보낼 입고 한 번. 결과를 모르면 이 본문과 키 그대로 다시 보낸다 */
 interface Receipt {
   key: string;
@@ -189,6 +201,8 @@ export function LabelQueueWindow({
   const printable = chosen.filter((l) => !l.deleted);
   const unreceived = printable.filter((l) => !l.received);
   const sheets = printable.reduce((t, l) => t + l.copies, 0);
+  // 한 줄이 혼자 상한을 넘으면 나눠 인쇄할 수밖에 없다.
+  const inTurns = printable.length === 1 && sheets > LABEL_MAX_TOTAL;
   const allPicked = lines.length > 0 && chosen.length === lines.length;
   const nameOf = (id: string) =>
     warehouses.data?.find((w) => w.id === id)?.name ??
@@ -610,7 +624,7 @@ export function LabelQueueWindow({
     const result = await run(async () => {
       const batch = await fetchSkuLabels(api, {
         size,
-        items: items.map((i) => ({ skuId: i.line.skuId, copies: i.copies })),
+        items: inParts(items, (l) => ({ skuId: l.skuId })),
       });
 
       return closed.current ? { ...batch, data: '' } : batch;
@@ -631,9 +645,7 @@ export function LabelQueueWindow({
 
     try {
       if (done.length)
-        await consume.mutateAsync(
-          done.map((i) => ({ id: i.line.id, copies: i.copies }))
-        );
+        await consume.mutateAsync(inParts(done, (l) => ({ id: l.id })));
     } catch {
       fail(
         printedNotRemoved(
@@ -649,17 +661,27 @@ export function LabelQueueWindow({
       return 'not-removed';
     }
 
-    say(
-      skipped.size
-        ? `바코드 ${count(result.labels)}장을 인쇄했어요. 바코드를 못 그린 ${count(items.length - done.length)}줄은 남겨 뒀어요`
-        : `바코드 ${count(result.labels)}장을 인쇄했어요`
-    );
+    const left =
+      items.length === 1 && total === LABEL_MAX_TOTAL
+        ? items[0].line.copies - total
+        : 0;
+
+    const rest = skipped.size
+      ? `. 바코드를 못 그린 ${count(items.length - done.length)}줄은 남겨 뒀어요`
+      : left > 0
+        ? `. ${count(left)}장은 목록에 남겨 뒀어요`
+        : '';
+
+    say(`바코드 ${count(result.labels)}장을 인쇄했어요${rest}`);
 
     return 'printed';
   };
 
   const asItems = (list: LabelQueueLine[]) =>
-    list.map((line) => ({ line, copies: line.copies }));
+    list.map((line) => ({
+      line,
+      copies: Math.min(line.copies, LABEL_MAX_TOTAL),
+    }));
 
   const sameAsShown = async (shown: LabelQueueLine[]) => {
     const fresh = await refetch();
@@ -689,7 +711,7 @@ export function LabelQueueWindow({
 
   const startPrint = () => {
     if (!printable.length || frozen || stale) return;
-    if (sheets > LABEL_MAX_TOTAL) return fail(overTotal(sheets));
+    if (sheets > LABEL_MAX_TOTAL && !inTurns) return fail(overTotal(sheets));
     if (unreceived.length) return setAsking(printable);
 
     void printShown(printable);
@@ -873,7 +895,7 @@ export function LabelQueueWindow({
             disabled={!printable.length || frozen || stale}
             onClick={startPrint}
           >
-            {`선택한 ${count(printable.length)}줄 인쇄 · ${count(sheets)}장`}
+            {`선택한 ${count(printable.length)}줄 인쇄 · ${count(sheets)}장${inTurns ? ` 중 ${count(LABEL_MAX_TOTAL)}장` : ''}`}
           </button>
         </div>
         <div className="wnotes">
