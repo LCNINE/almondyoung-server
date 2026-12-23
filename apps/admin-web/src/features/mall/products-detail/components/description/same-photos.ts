@@ -1,5 +1,7 @@
 export const CELLS_PER_SIDE = 64;
 export const MAX_CELL_DIFFERENCE = 8;
+export const MAX_COLOR_DIFFERENCE = 4;
+const COLOR_BLOCK = 2;
 const MAX_RATIO_DIFFERENCE = 0.02;
 
 export type PhotoPrint = {
@@ -35,35 +37,66 @@ function isSameFile(left: PhotoPrint, right: PhotoPrint): boolean {
   );
 }
 
+function hasOtherColor(changes: number[]): boolean {
+  for (let row = 0; row < CELLS_PER_SIDE; row += COLOR_BLOCK) {
+    for (let column = 0; column < CELLS_PER_SIDE; column += COLOR_BLOCK) {
+      const sums = [0, 0, 0];
+
+      for (let index = 0; index < COLOR_BLOCK ** 2; index += 1) {
+        const y = row + Math.floor(index / COLOR_BLOCK);
+        const x = column + (index % COLOR_BLOCK);
+
+        for (let channel = 0; channel < 3; channel += 1) {
+          sums[channel] += changes[(y * CELLS_PER_SIDE + x) * 3 + channel];
+        }
+      }
+
+      const shift = (Math.max(...sums) - Math.min(...sums)) / COLOR_BLOCK ** 2;
+
+      if (shift > MAX_COLOR_DIFFERENCE) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
+
 function isSamePicture(left: PhotoPrint, right: PhotoPrint): boolean {
+  const { cells: leftCells } = left;
   const { cells } = right;
 
-  if (!left.cells || !cells) {
+  if (!leftCells || !cells) {
     return false;
   }
 
   const ratio = (left.width * right.height) / (left.height * right.width);
 
+  if (Math.abs(ratio - 1) > MAX_RATIO_DIFFERENCE) {
+    return false;
+  }
+
+  const changes = leftCells.map((value, index) => value - cells[index]);
+
   return (
-    Math.abs(ratio - 1) <= MAX_RATIO_DIFFERENCE &&
-    left.cells.every(
-      (value, index) => Math.abs(value - cells[index]) <= MAX_CELL_DIFFERENCE
-    )
+    changes.every((change) => Math.abs(change) <= MAX_CELL_DIFFERENCE) &&
+    !hasOtherColor(changes)
   );
 }
 
 export function findSamePhotos(prints: PhotoPrint[]): Map<number, number> {
   const same = new Map<number, number>();
+  const firsts: number[] = [];
 
   prints.forEach((print, index) => {
-    const earlier = prints
-      .slice(0, index)
-      .findIndex(
-        (other) => isSameFile(other, print) || isSamePicture(other, print)
-      );
+    const first = firsts.find(
+      (at) => isSameFile(prints[at], print) || isSamePicture(prints[at], print)
+    );
 
-    if (earlier !== -1) {
-      same.set(index, same.get(earlier) ?? earlier);
+    if (first === undefined) {
+      firsts.push(index);
+    } else {
+      same.set(index, first);
     }
   });
 

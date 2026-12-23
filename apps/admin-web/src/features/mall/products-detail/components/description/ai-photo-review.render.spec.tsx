@@ -126,6 +126,7 @@ beforeEach(() => {
   );
   view = render(
     <AiDraftButton
+      isOpen
       productName="브러쉬"
       onGenerated={onGenerated}
       onBusyChange={onBusyChange}

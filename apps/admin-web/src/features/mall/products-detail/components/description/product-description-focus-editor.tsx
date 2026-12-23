@@ -269,6 +269,7 @@ export function ProductDescriptionFocusEditor({
                   onSelect={selectPreset}
                 />
                 <AiDraftButton
+                  isOpen={open}
                   disabled={pending}
                   productName={productName}
                   presetId={

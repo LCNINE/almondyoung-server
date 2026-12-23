@@ -1,6 +1,7 @@
 import {
   CELLS_PER_SIDE,
   MAX_CELL_DIFFERENCE,
+  MAX_COLOR_DIFFERENCE,
   type PhotoPrint,
   findSamePhotos,
   toCells,
@@ -119,6 +120,8 @@ function print(
   };
 }
 
+const plain = (color: Color): PhotoPrint => print(() => color);
+
 const flat = (value: number): PhotoPrint => ({
   ...print(bottle),
   cells: Array.from({ length: CELLS_PER_SIDE ** 2 * 3 }, () => value),
@@ -178,9 +181,12 @@ it('다시 저장해 거칠어진 같은 사진을 찾는다', () => {
   ]);
 });
 
-it.each([12, 40, -60])('색만 다른 옵션 사진은 다른 사진이다: %p', (change) => {
-  expect(found(print(bottle), print(recolored(bottle, change)))).toEqual([]);
-});
+it.each([6, 12, 40, -60])(
+  '색만 다른 옵션 사진은 다른 사진이다: %p',
+  (change) => {
+    expect(found(print(bottle), print(recolored(bottle, change)))).toEqual([]);
+  }
+);
 
 it('작은 글자만 달라도 다른 사진이다', () => {
   expect(
@@ -208,10 +214,21 @@ it('차이가 기준까지면 같고, 기준을 넘으면 다르다', () => {
   expect(found(flat(100), flat(101 + MAX_CELL_DIFFERENCE))).toEqual([]);
 });
 
-it('셋이 이어지면 모두 첫 사진을 가리킨다', () => {
-  const step = MAX_CELL_DIFFERENCE;
+it('밝기가 비슷해도 색이 한쪽으로 다르면 다른 사진이다', () => {
+  const step = MAX_COLOR_DIFFERENCE;
 
-  expect(found(flat(100), flat(100 + step), flat(100 + step * 2))).toEqual([
+  expect(found(plain([128, 120, 120]), plain([120, 128, 128]))).toEqual([]);
+  expect(found(plain([120, 120, 120]), plain([120 + step, 120, 120]))).toEqual([
+    [1, 0],
+  ]);
+  expect(found(plain([120, 120, 120]), plain([121 + step, 120, 120]))).toEqual(
+    []
+  );
+});
+
+it('조금씩 다른 사진을 이어서 한 묶음으로 만들지 않는다', () => {
+  expect(found(flat(100), flat(108), flat(116))).toEqual([[1, 0]]);
+  expect(found(flat(108), flat(100), flat(116))).toEqual([
     [1, 0],
     [2, 0],
   ]);

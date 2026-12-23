@@ -58,16 +58,27 @@ async function postJson(
   return answer;
 }
 
-function isReadingOf(
-  { images }: ExtractResult,
+function fillRepeated(
+  images: ExtractedImage[],
   { fileIds, startOrder }: DraftChunk
-): boolean {
+): ExtractedImage[] | null {
+  const isOfChunk = images.every(
+    ({ fileId, order }) => fileIds[order - startOrder] === fileId
+  );
+  const filled = fileIds.flatMap((fileId, index) => {
+    const order = startOrder + index;
+    const first = images.find((image) => image.fileId === fileId);
+    const own = images.find((image) => image.order === order);
+
+    return own ?? (first ? { ...first, order, duplicateOf: fileId } : []);
+  });
+
+  return isOfChunk && filled.length === fileIds.length ? filled : null;
+}
+
+function isStrings(value: unknown): value is string[] {
   return (
-    images.length === fileIds.length &&
-    images.every(
-      ({ fileId, order }, index) =>
-        fileId === fileIds[index] && order === startOrder + index
-    )
+    Array.isArray(value) && value.every((item) => typeof item === 'string')
   );
 }
 
@@ -116,14 +127,18 @@ export async function readDraftPhotos(
           READ_FAILED
         );
 
-        if (!isExtractResult(result) || !isReadingOf(result, chunk)) {
+        const images = isExtractResult(result)
+          ? fillRepeated(result.images, chunk)
+          : null;
+
+        if (!isExtractResult(result) || !images) {
           throw new Error(READ_FAILED);
         }
 
         done += 1;
         onProgress?.(done, total);
 
-        return { startOrder, fileIds, result };
+        return { startOrder, fileIds, result: { ...result, images } };
       } catch (err) {
         if (signal.aborted) {
           throw err;
@@ -215,16 +230,19 @@ export async function writeAiDraft(
     WRITE_FAILED
   );
 
-  if (typeof markdown !== 'string' || !markdown.trim()) {
+  if (
+    typeof markdown !== 'string' ||
+    !markdown.trim() ||
+    (truncated !== undefined && typeof truncated !== 'boolean') ||
+    (keywords !== undefined && !isStrings(keywords))
+  ) {
     throw new Error(WRITE_FAILED);
   }
 
   return {
     markdown,
-    truncated: truncated === true,
-    keywords: Array.isArray(keywords)
-      ? keywords.map(toText).filter(Boolean)
-      : [],
+    truncated: truncated ?? false,
+    keywords: keywords ?? [],
     suggestion: toProductInfoSuggestion(result),
   };
 }

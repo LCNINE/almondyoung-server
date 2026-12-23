@@ -8,13 +8,22 @@ const close = jest.fn();
 
 function fileOf(text: string): File {
   const file = new File([text], 'x');
+  const bytes = Uint8Array.from(text, (letter) => letter.charCodeAt(0));
 
   Object.defineProperty(file, 'arrayBuffer', {
-    value: () => Promise.resolve(new ArrayBuffer(text.length)),
+    value: () => Promise.resolve(bytes.buffer),
+  });
+  Object.defineProperty(file, 'slice', {
+    value: (start: number, end: number) => ({
+      arrayBuffer: () => Promise.resolve(bytes.slice(start, end).buffer),
+    }),
   });
 
   return file;
 }
+
+const webpOf = (chunk: string, flags: number) =>
+  `RIFF0000WEBP${chunk}0000${String.fromCharCode(flags)}`;
 
 function setCrypto(subtle: unknown) {
   Object.defineProperty(globalThis, 'crypto', {
@@ -82,4 +91,59 @@ it('한 장씩 풀고, 그만두면 남은 사진을 풀지 않는다', async ()
     readPhotoPrints(['a', 'bc', 'def'].map(fileOf), signal)
   ).rejects.toThrow('aborted');
   expect(decode).toHaveBeenCalledTimes(1);
+});
+
+it('움직이는 사진은 그림으로 비교하지 않고 파일로만 비교한다', async () => {
+  const prints = await readPhotoPrints(
+    [
+      'GIF89a',
+      'GIF87a',
+      webpOf('VP8X', 0x12),
+      webpOf('VP8X', 0x10),
+      webpOf('VP8 ', 0x02),
+    ].map(fileOf),
+    signal
+  );
+
+  expect(prints.map(({ width }) => width)).toEqual([0, 0, 0, 20, 20]);
+  expect(prints[0].hash).toBe('01ab');
+  expect(decode).toHaveBeenCalledTimes(2);
+});
+
+it('해시를 내는 동안 그만두면 사진을 풀지 않는다', async () => {
+  digest.mockImplementation(() => {
+    controller.abort();
+
+    return Promise.resolve(new Uint8Array([1]).buffer);
+  });
+
+  await expect(
+    readPhotoPrints(['ab', 'cd'].map(fileOf), signal)
+  ).rejects.toThrow('aborted');
+  expect(decode).not.toHaveBeenCalled();
+});
+
+it('사진을 푸는 동안 그만두면 그리지 않고 푼 사진을 닫는다', async () => {
+  const draw = jest.spyOn(HTMLCanvasElement.prototype, 'getContext');
+  decode.mockImplementation(() => {
+    controller.abort();
+
+    return Promise.resolve({ width: 20, height: 10 });
+  });
+
+  await expect(readPhotoPrints([fileOf('ab')], signal)).rejects.toThrow(
+    'aborted'
+  );
+  expect(draw).not.toHaveBeenCalled();
+  expect(close).toHaveBeenCalledTimes(1);
+});
+
+it('사진과 사진 사이에 화면이 움직일 틈을 준다', async () => {
+  let decodedAtTurn = 0;
+  setTimeout(() => {
+    decodedAtTurn = decode.mock.calls.length;
+  }, 0);
+  await readPhotoPrints(['a', 'bc', 'def', 'ghij'].map(fileOf), signal);
+
+  expect([1, 2, 3]).toContain(decodedAtTurn);
 });

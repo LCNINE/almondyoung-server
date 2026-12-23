@@ -118,17 +118,23 @@ it.each([
   expect(chunk.error).toBeTruthy();
 });
 
-it.each([{}, '<html>', { markdown: 3 }, { markdown: ' ' }, null])(
-  '200 이어도 글이 없으면 글쓰기 실패로 친다: %j',
-  async (body) => {
-    answer((sent, path) => (path === 'compose' ? reply(body) : readAll(sent)));
-    const chunks = await readDraftPhotos(splitDraftPhotos(ids(1)), { signal });
+it.each([
+  {},
+  '<html>',
+  { markdown: 3 },
+  { markdown: ' ' },
+  null,
+  { markdown: '# 글', truncated: 'true' },
+  { markdown: '# 글', keywords: 42 },
+  { markdown: '# 글', keywords: ['브러쉬', 3] },
+])('200 이어도 답의 모양이 다르면 글쓰기 실패로 친다: %j', async (body) => {
+  answer((sent, path) => (path === 'compose' ? reply(body) : readAll(sent)));
+  const chunks = await readDraftPhotos(splitDraftPhotos(ids(1)), { signal });
 
-    await expect(writeAiDraft(chunks, [], { signal })).rejects.toThrow(
-      'AI 초안 생성에 실패했습니다.'
-    );
-  }
-);
+  await expect(writeAiDraft(chunks, [], { signal })).rejects.toThrow(
+    'AI 초안 생성에 실패했습니다.'
+  );
+});
 
 it('같은 파일이 두 묶음에 있어도 읽었는지를 순서로 가린다', async () => {
   answer((sent) => (sent.startOrder === 0 ? reply({}, 500) : readAll(sent)));
@@ -158,7 +164,7 @@ it('그만두면 못 읽은 것으로 치지 않고 멈춘다', async () => {
 it('뺀 사진과 그 사진만 출처인 내용을 보내지 않고, 상품정보로도 권하지 않는다', async () => {
   const chunks = await readDraftPhotos(splitDraftPhotos(ids(3)), { signal });
   answer(() =>
-    reply({ markdown: '# 글', truncated: false, keywords: ['브러쉬', 3] })
+    reply({ markdown: '# 글', truncated: false, keywords: ['브러쉬'] })
   );
 
   const draft = await writeAiDraft(chunks, [0], {
@@ -240,4 +246,47 @@ it('다른 묶음에 있는 같은 사진을 맨 앞 사진으로 이어 준다'
   expect(photos[11].duplicateOf).toBe('f0');
   expect(photos[1].duplicateOf).toBe('f0');
   expect(photos[10].duplicateOf).toBeNull();
+});
+
+it('없어도 되는 칸이 빠진 답은 그대로 쓴다', async () => {
+  answer((sent, path) =>
+    path === 'compose' ? reply({ markdown: '# 글' }) : readAll(sent)
+  );
+  const chunks = await readDraftPhotos(splitDraftPhotos(ids(1)), { signal });
+
+  await expect(writeAiDraft(chunks, [], { signal })).resolves.toMatchObject({
+    markdown: '# 글',
+    truncated: false,
+    keywords: [],
+  });
+});
+
+it('한 묶음에 같은 파일이 두 번 있으면 한 번만 온 답으로 두 자리를 채운다', async () => {
+  const whole = readingOf({ fileIds: ['f0', 'f0', 'f1'], startOrder: 0 });
+  answer(() =>
+    reply({
+      result: {
+        ...whole,
+        images: whole.images.filter(({ order }) => order !== 1),
+      },
+    })
+  );
+
+  const chunks = await readDraftPhotos(splitDraftPhotos(['f0', 'f0', 'f1']), {
+    signal,
+  });
+
+  expect(chunks[0].error).toBeUndefined();
+  expect(
+    listDraftPhotos(chunks).map(({ order, fileId, duplicateOf, isRead }) => [
+      order,
+      fileId,
+      duplicateOf,
+      isRead,
+    ])
+  ).toEqual([
+    [0, 'f0', null, true],
+    [1, 'f0', 'f0', true],
+    [2, 'f1', null, true],
+  ]);
 });

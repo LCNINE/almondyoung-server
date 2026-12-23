@@ -52,6 +52,7 @@ const LABELS: Record<Phase, string> = {
 };
 
 type Props = {
+  isOpen: boolean;
   disabled?: boolean;
   productName?: string;
   /** 고른 양식 ID. 없으면 서버의 기본 프롬프트를 쓴다. */
@@ -65,6 +66,7 @@ type Props = {
 };
 
 export function AiDraftButton({
+  isOpen,
   disabled,
   productName,
   presetId,
@@ -92,16 +94,6 @@ export function AiDraftButton({
     return () => onBusyChange(false);
   }, [isBusy, onBusyChange]);
 
-  useEffect(
-    () => () => {
-      if (running.current) {
-        running.current.abort();
-        toast.dismiss(TOAST_ID);
-      }
-    },
-    []
-  );
-
   const finish = () => {
     running.current?.abort();
     running.current = null;
@@ -111,6 +103,16 @@ export function AiDraftButton({
     setToggled(new Map());
     setWriteError(undefined);
   };
+
+  useEffect(
+    () => () => {
+      if (running.current) {
+        finish();
+        toast.dismiss(TOAST_ID);
+      }
+    },
+    [isOpen]
+  );
 
   const uploadAndRead = async (files: File[]) => {
     const controller = new AbortController();
