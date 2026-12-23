@@ -317,6 +317,25 @@ it('다른 재고가 연결돼 있었으면 만들었다고 하지 않는다', a
   );
 });
 
+it('만들어졌는지 확인하지 못하면 창을 닫지 않고, 다시 누르면 다시 보낸다', async () => {
+  onCreate
+    .mockResolvedValueOnce({ status: 'uncertain' })
+    .mockResolvedValueOnce({ status: 'linked' });
+  mount(optionsOf(['레드']));
+  pickProfile();
+  await submit();
+
+  expect(screen.getByRole('alert').textContent).toContain(
+    '새 재고가 만들어졌는지 확인하지 못했어요. 다시 눌러 주세요.'
+  );
+  expect(onClose).not.toHaveBeenCalled();
+
+  await submit();
+
+  expect(onCreate).toHaveBeenCalledTimes(2);
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
 it('보내는 동안 다시 누르거나 닫을 수 없다', async () => {
   let finish: (result: CreateSkusResult) => void = () => undefined;
   onCreate.mockReturnValue(

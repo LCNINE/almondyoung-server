@@ -101,6 +101,8 @@ function explainResult(
       return '그 사이 옵션이 바뀌어서 만들지 않았어요. 표를 확인해 주세요.';
     case 'unread':
       return '새 재고가 만들어졌는지 확인하지 못했어요. 표 위에서 다시 확인해 주세요.';
+    case 'uncertain':
+      return '새 재고가 만들어졌는지 확인하지 못했어요. 다시 눌러 주세요.';
     case 'linked':
       return '새로 만들었는지 확실하지 않아서 지금 연결을 표에 넣었어요. 연결된 재고를 확인해 주세요.';
     case 'unchecked':

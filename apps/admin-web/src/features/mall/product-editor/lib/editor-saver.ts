@@ -6,7 +6,6 @@ import type {
 } from '@/lib/services/products/products-detail.types';
 import type {
   BulkUpsertMatchingItemDto,
-  CreatedStockDto,
   NewStockItemDto,
   VariantMatchingBatchItemDto,
   VariantMatchingBatchResponseDto,
@@ -16,7 +15,7 @@ import type {
   ReplacePricingRulesDto,
 } from '@/lib/types/dto/products';
 import { parseServerError } from '@/lib/api/server-error';
-import { isSameName } from '../model/match-sku';
+import { isSameName, pickSku, type NamedSku } from '../model/match-sku';
 import { readTakenNames, type TakenName } from '../model/new-sku';
 import { isUnlinked, recoverRows, type Recoveries } from '../model/stock-links';
 import { explainSkuError } from './find-skus';
@@ -86,7 +85,15 @@ type HeldRequest = NewStockItemDto & { rowKey: string };
 export type NewSkuResult =
   | { status: 'created'; count: number }
   | { status: 'partial'; count: number; failures: SkuFailure[] }
-  | { status: 'conflict' | 'changed' | 'linked' | 'notCreated' | 'unread' }
+  | {
+      status:
+        | 'conflict'
+        | 'changed'
+        | 'linked'
+        | 'notCreated'
+        | 'unread'
+        | 'uncertain';
+    }
   | { status: 'taken'; taken: TakenName[] }
   | { status: 'refused' | 'unchecked'; reason: string };
 
@@ -186,6 +193,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
   let draftError: Error | null = null;
   let isDraftInDoubt = false;
   let isAppliedElsewhere = false;
+  let uncertainHeld: HeldRequest[] = [];
   let isHeldSettled = false;
   let isTakenOver = false;
 
@@ -361,6 +369,8 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     if (unread.length > 0) {
       await readCreatedSkus(unread);
     }
+
+    await settleUncertainHeld();
   }
 
   async function findLateLinks(
@@ -389,6 +399,16 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
 
     if (accessOf('matching') !== 'allowed') {
       return { status: 'refused', reason: '재고를 연결할 권한이 없어요.' };
+    }
+
+    if (uncertainHeld.length > 0) {
+      try {
+        if (await settleUncertainHeld()) {
+          return { status: 'linked' };
+        }
+      } catch {
+        return { status: 'uncertain' };
+      }
     }
 
     try {
@@ -431,32 +451,60 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     return createTogether(items, held);
   }
 
-  function holdCreated(held: HeldRequest[], created: CreatedStockDto[]) {
+  function holdCreated(
+    held: HeldRequest[],
+    skuByVariantId: ReadonlyMap<string, NamedSku>
+  ) {
     const skuByRowKey = new Map(
       held.flatMap(({ rowKey, variantId }) => {
-        const stock = created.find((entry) => entry.variantId === variantId);
+        const sku = skuByVariantId.get(variantId);
 
-        return stock ? [[rowKey, stock] as const] : [];
+        return sku ? [[rowKey, sku] as const] : [];
       })
     );
 
     updateForm((form) => ({
       ...form,
       rows: form.rows.map((row) => {
-        const stock = skuByRowKey.get(row.key);
+        const sku = skuByRowKey.get(row.key);
 
-        return stock && isUnlinked(row)
-          ? {
-              ...row,
-              sku: {
-                id: stock.skuId,
-                name: stock.skuName,
-                code: stock.skuCode,
-              },
-            }
-          : row;
+        return sku && isUnlinked(row) ? { ...row, sku } : row;
       }),
     }));
+  }
+
+  function rememberUncertain(held: HeldRequest[]) {
+    const rowKeys = new Set(held.map(({ rowKey }) => rowKey));
+
+    uncertainHeld = [
+      ...uncertainHeld.filter(({ rowKey }) => !rowKeys.has(rowKey)),
+      ...held,
+    ];
+  }
+
+  async function settleUncertainHeld(): Promise<boolean> {
+    if (uncertainHeld.length === 0) {
+      return false;
+    }
+
+    const held = uncertainHeld;
+    const taken = await api.findTakenNames(
+      held.map(({ newSku }) => newSku.name)
+    );
+    const found = new Map(
+      held.flatMap(({ variantId, newSku }) => {
+        const same = taken.find(({ name }) => isSameName(name, newSku.name));
+
+        return same?.skus.length === 1
+          ? [[variantId, pickSku(same.skus[0])] as const]
+          : [];
+      })
+    );
+
+    holdCreated(held, found);
+    uncertainHeld = uncertainHeld.filter((entry) => !held.includes(entry));
+
+    return found.size > 0;
   }
 
   async function findHeldAfterCut(held: HeldRequest[]): Promise<NewSkuResult> {
@@ -469,7 +517,9 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
         ? { status: 'taken', taken }
         : { status: 'notCreated' };
     } catch {
-      return { status: 'unread' };
+      rememberUncertain(held);
+
+      return { status: 'uncertain' };
     }
   }
 
@@ -501,7 +551,15 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
         };
       }
 
-      holdCreated(held, createdStocks ?? []);
+      holdCreated(
+        held,
+        new Map(
+          (createdStocks ?? []).map((stock) => [
+            stock.variantId,
+            { id: stock.skuId, name: stock.skuName, code: stock.skuCode },
+          ])
+        )
+      );
 
       return { status: 'created', count: items.length + held.length };
     } catch (error) {
@@ -543,7 +601,16 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
         if (held.length > 0) {
           const result = await findHeldAfterCut(held);
 
-          return result.status === 'notCreated' ? { status: 'unread' } : result;
+          return result.status === 'notCreated'
+            ? {
+                status: 'partial',
+                count: items.length,
+                failures: held.map(({ newSku }) => ({
+                  name: newSku.name,
+                  reason: '아직 만들지 않았어요.',
+                })),
+              }
+            : result;
         }
 
         const isMine = items.every(({ variantId, links: [link] }) => {
@@ -556,6 +623,8 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
           ? { status: 'created', count: items.length }
           : { status: 'linked' };
       } catch {
+        rememberUncertain(held);
+
         return { status: 'unread' };
       }
     }
@@ -709,7 +778,8 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     },
 
     createSkus,
-    hasUnreadSkus: () => findUnreadSkus(saved).length > 0,
+    hasUnreadSkus: () =>
+      findUnreadSkus(saved).length > 0 || uncertainHeld.length > 0,
 
     requireDraft: () => {
       needsDraft = true;
