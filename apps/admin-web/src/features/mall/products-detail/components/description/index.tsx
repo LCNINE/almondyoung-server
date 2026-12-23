@@ -21,6 +21,7 @@ import { useProductDetailSuspense } from '@/lib/services/products/use-product-de
 import type { ReportWork } from '../../../use-report-work';
 import { ProductDescriptionFocusEditor } from './product-description-focus-editor';
 import { ProductDescriptionMarkdown } from './product-description-markdown';
+import { ProductDescriptionPreview } from './product-description-preview';
 import { shouldShowFloatingCollapse } from './product-description-floating-collapse';
 import {
   type ProductInfoDraft,
@@ -149,7 +150,7 @@ export function ProductDescriptionCard({
         ) : null}
 
         {previewValue.trim().length > 0 ? (
-          <ProductDescriptionMarkdown value={previewValue} />
+          <ProductDescriptionPreview value={previewValue} />
         ) : (
           <div className="px-3 py-6 text-sm text-center border border-dashed rounded-md text-muted-foreground">
             Markdown 상세설명이 비어 있습니다.

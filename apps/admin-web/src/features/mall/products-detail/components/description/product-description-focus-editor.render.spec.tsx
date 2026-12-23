@@ -44,8 +44,8 @@ jest.mock('./use-ai-prompt-presets', () => ({
 jest.mock('./markdown-image-upload-button', () => ({
   MarkdownImageUploadButton: () => null,
 }));
-jest.mock('./product-description-markdown', () => ({
-  ProductDescriptionMarkdown: () => null,
+jest.mock('./product-description-preview', () => ({
+  ProductDescriptionPreview: () => null,
 }));
 jest.mock('./product-info-fields', () => ({ ProductInfoFields: () => null }));
 

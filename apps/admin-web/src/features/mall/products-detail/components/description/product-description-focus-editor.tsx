@@ -26,7 +26,7 @@ import { AiDraftButton, MAX_AI_DRAFT_IMAGES } from './ai-draft-button';
 import { AiPromptDialog } from './ai-prompt-dialog';
 import { AiPromptSelect, BUILTIN_PRESET_VALUE } from './ai-prompt-select';
 import { MarkdownImageUploadButton } from './markdown-image-upload-button';
-import { ProductDescriptionMarkdown } from './product-description-markdown';
+import { ProductDescriptionPreview } from './product-description-preview';
 import { insertAtCursor } from './product-description-insert';
 import { ProductInfoFields } from './product-info-fields';
 import {
@@ -281,7 +281,7 @@ export function ProductDescriptionFocusEditor({
               미리보기
             </div>
             {draft.trim().length > 0 ? (
-              <ProductDescriptionMarkdown value={draft} />
+              <ProductDescriptionPreview value={draft} />
             ) : (
               <div className="py-6 text-center text-sm text-muted-foreground">
                 작성한 내용이 여기에 표시됩니다.
