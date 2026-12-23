@@ -1457,6 +1457,13 @@
       "when": 1798005041008,
       "tag": "20261223055041_add-sku-shelf-changes",
       "breakpoints": true
+    },
+    {
+      "idx": 208,
+      "version": "7",
+      "when": 1798014520327,
+      "tag": "20261223082840_add-inbound-work-log-cancel-index",
+      "breakpoints": true
     }
   ]
 }
