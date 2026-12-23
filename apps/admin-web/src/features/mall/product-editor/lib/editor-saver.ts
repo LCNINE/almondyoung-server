@@ -26,11 +26,11 @@ import {
   acceptStatuses,
   acceptVersion,
   assignIds,
+  compareHeld,
   createSavedState,
   findHeld,
   findUnreadSkus,
   forgetReplaced,
-  mergeHeldRows,
   planHeldMatchings,
   planMatchings,
   planNewSkus,
@@ -43,14 +43,13 @@ import {
   submitSkuCreation,
   submitVersion,
   trackVariants,
-  withLinks,
   type EditorForm,
   type HeldInput,
+  type HeldStock,
   type LoadedEditor,
   type NewSkuRequest,
   type RefusedLinks,
   type SaveStep,
-  type SavedState,
   type StepAccess,
 } from './save-plan';
 
@@ -186,11 +185,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
   let draftError: Error | null = null;
   let isDraftInDoubt = false;
   let isAppliedElsewhere = false;
-  let sending: {
-    origin: { form: EditorForm; saved: SavedState };
-    form: EditorForm;
-    refused: ReadonlyMap<string, RefusedLinks>;
-  } | null = null;
+  let heldStock: HeldStock | null = null;
 
   function assertAccess(step: SaveStep) {
     const access = accessOf(step);
@@ -538,36 +533,12 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     }
   }
 
-  async function assertActive() {
-    if (saved.published && !(await api.isActive())) {
-      throw new VersionSuperseded();
-    }
-  }
-
   async function saveMatchings(form: EditorForm): Promise<void> {
     for (let pass = 0; pass < MATCHING_PASSES; pass += 1) {
       const items = planMatchings(form, saved, masterId);
-      const isRefused = (item: BulkUpsertMatchingItemDto) =>
-        sending?.refused.has(item.variantId) ?? false;
-      const linkable = items.filter((item) => !isRefused(item));
 
-      for (const { variantId, policy } of items.filter(isRefused)) {
+      for (const part of chunk(items, MATCHING_CHUNK)) {
         assertAccess('matching');
-        await assertActive();
-        saved = submitMatchings(saved, [variantId]);
-        const response = await api.savePolicy(variantId, policy);
-        saved = acceptMatchings(saved, [response]);
-        form = {
-          ...form,
-          rows: form.rows.map((row) =>
-            row.variantId === variantId ? withLinks(row, response) : row
-          ),
-        };
-      }
-
-      for (const part of chunk(linkable, MATCHING_CHUNK)) {
-        assertAccess('matching');
-        await assertActive();
         saved = submitMatchings(
           saved,
           part.map((item) => item.variantId)
@@ -597,37 +568,83 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     }
   }
 
-  async function sendHeldStock(): Promise<RefusedLinks[]> {
-    saved = { ...saved, published: true };
-    const origin = sending?.origin ?? {
-      form: assignIds(getForm(), saved),
-      saved,
-    };
-    const items = sending
-      ? planMatchings(sending.form, saved, masterId)
-      : planHeldMatchings(origin.form, saved, masterId);
-    const ids = items.map((item) => item.variantId);
+  async function sendHeld(
+    held: HeldStock,
+    ids: string[],
+    refused: Map<string, RefusedLinks>
+  ): Promise<string[]> {
+    assertAccess('matching');
 
-    if (ids.length > 0) {
-      await assertActive();
-
-      const read = await api.readMatchings(ids);
-      const last = sending && { ...sending, saved };
-      const { form, refused } = mergeHeldRows(origin, last, read);
-      const others = [...(sending?.refused ?? [])].filter(
-        ([id]) => !ids.includes(id)
-      );
-      sending = { origin, form, refused: new Map([...others, ...refused]) };
-      saved = { ...acceptMatchings(saved, read), liveIds: new Set() };
-      await saveMatchings(form);
+    if (!(await api.isActive())) {
+      throw new VersionSuperseded();
     }
 
-    return [...(sending?.refused.values() ?? [])];
+    const plans = compareHeld(held, await api.readMatchings(ids), masterId);
+    const linkable: BulkUpsertMatchingItemDto[] = [];
+    const policyOnly: BulkUpsertMatchingItemDto[] = [];
+
+    for (const plan of plans) {
+      refused.delete(plan.variantId);
+
+      if (plan.refused) {
+        refused.set(plan.variantId, plan.refused);
+      }
+
+      if (plan.item) {
+        (plan.refused ? policyOnly : linkable).push(plan.item);
+      }
+    }
+
+    const answers =
+      linkable.length > 0 ? (await api.saveMatchings(linkable)).data : [];
+    const left: string[] = [];
+
+    for (const { variantId, policy } of policyOnly) {
+      if (ids.length > 1) {
+        left.push(...(await sendHeld(held, [variantId], refused)));
+      } else {
+        answers.push(await api.savePolicy(variantId, policy));
+      }
+    }
+
+    return [
+      ...left,
+      ...compareHeld(held, answers, masterId).flatMap(({ variantId, item }) =>
+        item ? [variantId] : []
+      ),
+    ];
+  }
+
+  async function sendHeldStock(): Promise<RefusedLinks[]> {
+    heldStock ??= { form: assignIds(getForm(), saved), saved };
+
+    const refused = new Map<string, RefusedLinks>();
+    let ids = planHeldMatchings(heldStock.form, heldStock.saved, masterId).map(
+      (item) => item.variantId
+    );
+
+    for (let pass = 0; pass < MATCHING_PASSES; pass += 1) {
+      const left: string[] = [];
+
+      for (const part of chunk(ids, MATCHING_CHUNK)) {
+        left.push(...(await sendHeld(heldStock, part, refused)));
+      }
+
+      ids = left;
+    }
+
+    if (ids.length > 0) {
+      throw new Error('saved matchings differ from the form');
+    }
+
+    saved = { ...saved, liveIds: new Set() };
+
+    return [...refused.values()];
   }
 
   return {
     save: async () => {
-      if (saved.published) {
+      if (heldStock) {
         return;
       }
 

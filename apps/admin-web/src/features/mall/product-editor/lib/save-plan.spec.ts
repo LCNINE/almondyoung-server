@@ -88,7 +88,6 @@ function saved(patch: Partial<SavedState> = {}): SavedState {
     skuCreations: new Map(),
     liveIds: new Set(),
     linkedKeys: new Set(),
-    published: false,
     basics: { name: '젤', categoryIds: ['c1'], primaryCategoryId: 'c1' },
     optionGroups: [
       {

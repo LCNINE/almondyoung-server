@@ -2482,30 +2482,112 @@ describe('판매 중 상품', () => {
         expect(server.api.savePolicy).toHaveBeenCalledTimes(1);
       });
 
-      it('같은 재고의 수량만 바뀌었으면 내 수량을 넣는다', async () => {
+      it('같은 재고의 수량만 바뀌었어도 덮어쓰지 않고 알려 준다', async () => {
         const { server, editor, id, relink } = await holdQuantity();
         relink([{ skuId: 'sku-0', quantity: 7 }]);
 
-        expect(await editor.saver.sendHeldStock()).toEqual([]);
+        expect(await editor.saver.sendHeldStock()).toHaveLength(1);
         expect(server.matchings.get(id)?.links).toEqual([
-          { skuId: 'sku-0', quantity: 3 },
+          { skuId: 'sku-0', quantity: 7 },
         ]);
       });
     });
 
-    it('재고를 바꿨으면 그 사이 바뀐 연결 대신 내 재고를 넣는다', async () => {
+    const OTHER = [{ skuId: 'sku-newer', quantity: 1 }];
+
+    it('재고를 바꿨어도 그 사이 바뀐 연결은 두고 알려 준다', async () => {
       const { server, editor, ids } = holdTwo();
       await editor.saver.save();
       server.publish();
-      server.matchings.set(ids[0], {
-        links: [{ skuId: 'sku-newer', quantity: 1 }],
-        policy: DEFAULT_POLICY,
+      server.matchings.set(ids[0], { links: OTHER, policy: DEFAULT_POLICY });
+
+      expect(await editor.saver.sendHeldStock()).toMatchObject([
+        {
+          row: { sku: { id: 'sku-mine' } },
+          current: { sku: { id: 'sku-newer' } },
+        },
+      ]);
+      expect(server.matchings.get(ids[0])?.links).toEqual(OTHER);
+    });
+
+    it('응답이 두 번 끊겨도 그 사이 바뀐 연결을 덮지 않고 계속 알려 준다', async () => {
+      const server = createLiveServer();
+      const editor = openLive(server);
+      const [{ id }] = server.variants();
+      editor.editRow(0, {
+        sku: { id: 'sku-mine', name: '내 재고' },
+        saleMode: 'soldOut',
       });
+      await editor.saver.save();
+      server.publish();
+      server.api.saveMatchings.mockRejectedValueOnce(new Error('timeout'));
+      await expect(editor.saver.sendHeldStock()).rejects.toThrow('timeout');
+      server.matchings.set(id, { links: OTHER, policy: DEFAULT_POLICY });
+      server.api.savePolicy.mockRejectedValueOnce(new Error('timeout'));
+      await expect(editor.saver.sendHeldStock()).rejects.toThrow('timeout');
+
+      expect(await editor.saver.sendHeldStock()).toHaveLength(1);
+      expect(server.matchings.get(id)).toMatchObject({
+        links: OTHER,
+        policy: { availabilityOverride: 'manual_out_of_stock' },
+      });
+    });
+
+    it('저장됐는데 응답만 끊긴 것은 다시 보내지 않는다', async () => {
+      const { server, editor, ids } = holdTwo();
+      await editor.saver.save();
+      server.publish();
+      loseResponse(server.api.saveMatchings);
+      await expect(editor.saver.sendHeldStock()).rejects.toThrow('timeout');
 
       expect(await editor.saver.sendHeldStock()).toEqual([]);
+      expect(server.api.saveMatchings).toHaveBeenCalledTimes(1);
       expect(server.matchings.get(ids[0])?.links).toEqual([
         { skuId: 'sku-mine', quantity: 1 },
       ]);
+    });
+
+    it('앞 묶음을 저장하는 동안 바뀐 연결도 덮지 않는다', async () => {
+      const server = createServer(
+        Array.from({ length: 101 }, (_, index) => `값${index}`)
+      );
+      const editor = openLive(server);
+      editor
+        .form()
+        .rows.forEach((_, index) =>
+          editor.editRow(index, { sku: { id: 'sku-mine', name: '내 재고' } })
+        );
+      await editor.saver.save();
+      server.publish();
+      const last = server.variants()[100].id;
+      duringResponse(server.api.saveMatchings, () =>
+        server.matchings.set(last, { links: OTHER, policy: DEFAULT_POLICY })
+      );
+
+      expect(await editor.saver.sendHeldStock()).toHaveLength(1);
+      expect(server.matchings.get(last)?.links).toEqual(OTHER);
+      expect(server.api.saveMatchings).toHaveBeenCalledTimes(1);
+    });
+
+    it('판매 방식도 그 사이 바뀐 값은 두고 나머지 고친 값만 넣는다', async () => {
+      const server = createLiveServer();
+      const editor = openLive(server);
+      const [{ id }] = server.variants();
+      editor.editRow(0, { saleMode: 'soldOut', discontinuing: true });
+      await editor.saver.save();
+      server.publish();
+      server.matchings.set(id, {
+        links: [{ skuId: 'sku-0', quantity: 1 }],
+        policy: { ...DEFAULT_POLICY, preStockSellable: false },
+      });
+
+      await editor.saver.sendHeldStock();
+
+      expect(server.matchings.get(id)?.policy).toMatchObject({
+        availabilityOverride: null,
+        preStockSellable: false,
+        discontinuing: true,
+      });
     });
 
     it('묶음마다 보내기 전에 판매 중인 버전을 다시 확인한다', async () => {

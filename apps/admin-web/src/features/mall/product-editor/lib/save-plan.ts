@@ -72,7 +72,6 @@ export type SavedState = {
   variants: SavedVariant[];
   liveIds: ReadonlySet<string>;
   linkedKeys: ReadonlySet<string>;
-  published: boolean;
   rules: PricingRulesResponseDto | null;
   matchings: ReadonlyMap<string, SavedMatching> | null;
   ids: ReadonlyMap<string, string>;
@@ -192,7 +191,6 @@ export function createSavedState(loaded: LoadedEditor): SavedState {
           toVariantKey(variant.optionValues.map((value) => value.id))
         )
     ),
-    published: false,
     rules: loaded.rules,
     matchings,
     ids: new Map(),
@@ -695,9 +693,8 @@ function planAllMatchings(
         masterId,
         links: toLinks(row),
         policy: toMatchingPolicy(row, before.policy),
-        ...(!saved.published && { expectNotLive: true }),
-        ...(!saved.published &&
-          isUnlinked(row) &&
+        expectNotLive: true,
+        ...(isUnlinked(row) &&
           inheritingIds.has(row.variantId) && { keepUnlinked: true }),
         ...(saved.skuCreations.has(row.variantId) &&
           before.links.length === 0 && { expectUnlinked: true }),
@@ -728,102 +725,76 @@ export function planHeldMatchings(
 
 export type RefusedLinks = { row: EditorRow; current: EditorRow };
 
-type HeldSource = { form: EditorForm; saved: SavedState };
+export type HeldStock = { form: EditorForm; saved: SavedState };
 
-type LastAttempt = HeldSource & {
-  refused: ReadonlyMap<string, RefusedLinks>;
+export type HeldPlan = {
+  variantId: string;
+  item: BulkUpsertMatchingItemDto | null;
+  refused: RefusedLinks | null;
 };
 
-function chooseLinks(
-  mine: SkuLink[],
-  base: SkuLink[],
-  current: SkuLink[],
-  readBeforeSend: SkuLink[] | null
-): 'mine' | 'current' | 'refused' {
-  const mineKey = toLinksKey(mine);
-  const currentKey = toLinksKey(current);
-
-  if (mineKey === toLinksKey(base) || mineKey === currentKey) {
-    return 'current';
-  }
-
-  if (readBeforeSend && currentKey !== toLinksKey(readBeforeSend)) {
-    return 'refused';
-  }
-
-  const isSameSku = (links: SkuLink[]) =>
-    links.length === 1 && links[0].skuId === base[0]?.skuId;
-  const isQuantityOnly = base.length === 1 && isSameSku(mine);
-
-  return isQuantityOnly && !isSameSku(current) ? 'refused' : 'mine';
-}
-
-function mergeSentPolicy(
-  row: EditorRow,
-  sent: StockPolicyDto,
-  current: StockPolicyDto
-) {
-  const currentRow: EditorRow = {
+function readRow(row: EditorRow, item: VariantMatchingBatchItemDto): EditorRow {
+  return {
     ...row,
-    saleMode: readSaleMode(current),
-    date: readSaleDate(current),
-    discontinuing: current.discontinuing ?? false,
+    ...(readLinks(item) ?? NO_LINKS),
+    saleMode: readSaleMode(item.stockPolicy),
+    date: readSaleDate(item.stockPolicy),
+    discontinuing: item.stockPolicy.discontinuing ?? false,
   };
-
-  return mergePolicy(currentRow, sent, {
-    ...sent,
-    ...toMatchingPolicy(row, sent),
-  });
 }
 
-export function withLinks(
-  row: EditorRow,
-  item: VariantMatchingBatchItemDto
-): EditorRow {
-  return { ...row, ...(readLinks(item) ?? NO_LINKS) };
-}
+export function compareHeld(
+  { form, saved }: HeldStock,
+  items: VariantMatchingBatchItemDto[],
+  masterId: string
+): HeldPlan[] {
+  const rows = new Map(form.rows.map((row) => [row.variantId, row]));
 
-export function mergeHeldRows(
-  origin: HeldSource,
-  last: LastAttempt | null,
-  items: VariantMatchingBatchItemDto[]
-): { form: EditorForm; refused: Map<string, RefusedLinks> } {
-  const itemById = new Map(items.map((item) => [item.variantId, item]));
-  const lastRows = new Map(last?.form.rows.map((row) => [row.variantId, row]));
-  const refused = new Map<string, RefusedLinks>();
+  return items.flatMap((item): HeldPlan[] => {
+    const { variantId } = item;
+    const row = rows.get(variantId);
 
-  const rows = origin.form.rows.flatMap((row): EditorRow[] => {
-    const item = row.variantId ? itemById.get(row.variantId) : undefined;
-
-    if (!item) {
+    if (!row) {
       return [];
     }
 
-    const id = item.variantId;
-    const base = origin.saved.matchings?.get(id) ?? UNSAVED_MATCHING;
-    const isInDoubt = last?.saved.matchingsInDoubt.has(id) ?? false;
-    const sentFrom = last?.saved.matchings?.get(id) ?? UNSAVED_MATCHING;
-    const lastRow = lastRows.get(id);
-    const policy =
-      isInDoubt && lastRow
-        ? mergeSentPolicy(lastRow, sentFrom.policy, item.stockPolicy)
-        : mergePolicy(row, base.policy, item.stockPolicy);
-    const current = withLinks({ ...row, ...policy }, item);
-    const choice = chooseLinks(
-      toLinks(row),
+    const base = saved.matchings?.get(variantId) ?? UNSAVED_MATCHING;
+    const now = toSavedMatching(item);
+    const current = readRow(row, item);
+    const [baseKey, mineKey, nowKey] = [
       base.links,
-      toLinks(current),
-      isInDoubt && !last?.refused.has(id) ? sentFrom.links : null
-    );
+      toLinks(row),
+      now.links,
+    ].map(toLinksKey);
+    const isUntouched = nowKey === baseKey;
+    const { sku, bundle, quantityPerSale } = isUntouched ? row : current;
+    const next: EditorRow = {
+      ...row,
+      ...mergePolicy(current, base.policy, {
+        ...base.policy,
+        ...toMatchingPolicy(row, base.policy),
+      }),
+      sku,
+      bundle,
+      quantityPerSale,
+    };
+    const isRefused = !isUntouched && mineKey !== baseKey && mineKey !== nowKey;
 
-    if (choice === 'refused') {
-      refused.set(id, { row, current });
-    }
-
-    return [choice === 'mine' ? { ...row, ...policy } : current];
+    return [
+      {
+        variantId,
+        item: matchesSaved(next, now)
+          ? null
+          : {
+              variantId,
+              masterId,
+              links: toLinks(next),
+              policy: toMatchingPolicy(next, now.policy),
+            },
+        refused: isRefused ? { row, current } : null,
+      },
+    ];
   });
-
-  return { form: { ...origin.form, rows }, refused };
 }
 
 export type NewSkuRequest = { rowKey: string; sku: CreateSkuInputDto };
