@@ -765,6 +765,23 @@ describe('재고 연결', () => {
     expect(current[0].sku).toBeNull();
   });
 
+  it('찾을 이름이 없으면 재고를 부르지 않고, 쓰면 찾는다', async () => {
+    found('젤 [가]');
+    mount(optionsOf(['가']), { productName: '' });
+    fireEvent.click(screen.getByLabelText('가 재고 고르기'));
+
+    expect(await screen.findByText('찾을 이름을 써 주세요.')).toBeTruthy();
+    expect(mockSearch).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText('재고 이름이나 코드로 찾기'), {
+      target: { value: '젤' },
+    });
+    expect(
+      await screen.findByRole('button', { name: /^젤 \[가\]/ })
+    ).toBeTruthy();
+    expect(mockSearch).toHaveBeenCalledTimes(1);
+  });
+
   it('찾을 권한이 없으면 없다고 하지 않고 권한을 알린다', async () => {
     mockSearch.mockRejectedValue({ statusCode: 403, message: '' });
     mount(optionsOf(['가']));

@@ -945,6 +945,24 @@ describe('재고에서 고르기', () => {
     expect(await screen.findByText('고른 재고 4개')).toBeTruthy();
   });
 
+  it('찾는 말을 바꾼 직후에는 앞서 찾은 재고를 모두 고를 수 없다', async () => {
+    mount();
+    const search = screen.getByLabelText('재고 이름이나 코드로 찾기');
+    type(search, '젤');
+    const all =
+      await screen.findByText<HTMLButtonElement>('찾은 4개 모두 고르기');
+
+    type(search, '글루');
+    fireEvent.click(all);
+    expect(await screen.findByRole('checkbox', { name: /B1/ })).toBeTruthy();
+    expect(screen.queryByText(/^고른 재고/)).toBeNull();
+
+    type(search, '젤 ');
+    const again =
+      await screen.findByText<HTMLButtonElement>('찾은 4개 모두 고르기');
+    expect(again.disabled).toBe(false);
+  });
+
   it('이름이 같은 재고는 어느 것인지 알려 주고 만들지 않는다', async () => {
     mount();
     await pick('A1', 'A4');

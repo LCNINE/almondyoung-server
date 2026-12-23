@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type ComponentProps } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -28,6 +28,13 @@ type Props = {
   actions: SkuPickerActions;
 };
 
+function NamedSkus({
+  q,
+  children,
+}: { q: string } & Pick<ComponentProps<typeof SkuResults>, 'children'>) {
+  return <SkuResults results={useSkuResults(q)}>{children}</SkuResults>;
+}
+
 function PickerBody({
   row,
   name,
@@ -37,7 +44,6 @@ function PickerBody({
 }: Omit<Props, 'id'> & { onClose: () => void }) {
   const [text, setText] = useState('');
   const q = toSkuQuery(useDebounced(text, 300) || actions.readProductName());
-  const results = useSkuResults(q);
 
   function pick(sku: EditorRow['sku']) {
     actions.linkSku(row.key, sku);
@@ -59,7 +65,7 @@ function PickerBody({
         />
       </div>
       {q ? (
-        <SkuResults results={results}>
+        <NamedSkus q={q}>
           {(skus) => (
             <ul aria-label="찾은 재고" className="max-h-56 overflow-y-auto p-1">
               {skus.map((sku) => (
@@ -76,7 +82,7 @@ function PickerBody({
               ))}
             </ul>
           )}
-        </SkuResults>
+        </NamedSkus>
       ) : (
         <p className="p-3 text-sm text-gray-500">찾을 이름을 써 주세요.</p>
       )}

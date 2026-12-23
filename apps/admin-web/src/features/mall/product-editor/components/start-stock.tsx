@@ -129,7 +129,7 @@ export function StartStock({ start, picks, onPicksChange }: Props) {
                       type="button"
                       size="sm"
                       variant="outline"
-                      disabled={isPickingAll}
+                      disabled={isPickingAll || toSkuQuery(text) !== q}
                       onClick={() => void pickAll()}
                     >
                       {isPickingAll && <Spinner size="sm" />}
