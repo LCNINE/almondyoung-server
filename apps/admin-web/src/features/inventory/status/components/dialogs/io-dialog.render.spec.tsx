@@ -1686,6 +1686,36 @@ describe('입고하면서 선반까지 넣기', () => {
     await act(async () => answer());
   });
 
+  it('틀린 칸의 정해진 선반을 읽지 못했다가 읽혀도, 적은 선반을 확인하기 전에는 표시가 남는다', async () => {
+    const red = () => shelfOf('블랙').getAttribute('aria-invalid');
+    open('in');
+    await type('화이트 입고수량', '3');
+    await type('블랙 입고수량', '1');
+    await typeShelf('블랙', 'q0202');
+    await press('입고하기');
+    await stopped('블랙');
+
+    const read = jest.mocked(stocksClient.getSkuWarehouseStock);
+    const works = read.getMockImplementation();
+    read.mockImplementation(async (skuId) => {
+      if (skuId === 'sku-2') throw new Error('끊김');
+
+      return { summary: null, details: [], ...NO_USUAL };
+    });
+    await press('입고하기');
+    await screen.findByText(/정해진 선반을 읽지 못해/);
+    expect(red()).toBe('true');
+
+    read.mockImplementation(works);
+    await typeShelf('화이트', 'q0101');
+    await press('입고하기');
+    await stopped('화이트');
+    expect(red()).toBe('true');
+
+    await typeShelf('블랙', '');
+    expect(red()).toBeNull();
+  });
+
   it('정해진 선반이 없는 상품은 틀린 번호를 지우기만 해도 표시가 풀린다', async () => {
     open('in');
     await type('화이트 입고수량', '3');

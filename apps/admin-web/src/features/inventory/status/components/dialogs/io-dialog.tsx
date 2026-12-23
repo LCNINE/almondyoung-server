@@ -255,7 +255,13 @@ export function IoDialog({
 
         fresh.set(skuId, read.value);
 
-        if (wrongShelves[skuId]?.unread) markRight(skuId);
+        if (!wrongShelves[skuId]?.unread) return;
+
+        if (isPlacedRight(read.value, placedOn(read.value, placed[skuId]))) {
+          markRight(skuId);
+        } else {
+          setWrongShelves((now) => ({ ...now, [skuId]: {} }));
+        }
       }
     });
 
