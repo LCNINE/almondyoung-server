@@ -1,3 +1,5 @@
+import { SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { BadRequestError } from '@app/shared';
 import {
   assertExpectedLines,
@@ -191,5 +193,90 @@ describe('LabelQueueManager.receive 선반', () => {
 
     const one = await receive({ shelves: [{ id: A, locationId: SHELF }] });
     expect(Object.keys(one.inbound.items[0])).toEqual(['skuId', 'quantity', 'memo']);
+  });
+});
+
+describe('LabelQueueManager 매수 합치기', () => {
+  const COPIES = '"label_queue_lines"."copies"';
+
+  /** 저장된 줄 `line` 이 있을 때 manager 를 부르고, 충돌 때 쓰는 매수 식과 직접 고친 매수를 모은다. */
+  function build(line: { id: string; skuId?: string; copies: number }) {
+    const merges: { sql: string; params: unknown[] }[] = [];
+    const written: number[] = [];
+    const deleted = jest.fn();
+    const rows = [line];
+    const query = {
+      where: () => query,
+      limit: () => Promise.resolve(rows),
+      orderBy: () => ({ for: () => Promise.resolve(rows) }),
+      then: (resolve: (value: unknown) => void) => resolve(rows),
+    };
+    const trx = {
+      execute: jest.fn(),
+      select: () => ({ from: () => query }),
+      insert: () => ({
+        values: () => ({
+          onConflictDoUpdate: ({ set }: { set: { copies: SQL } }) => {
+            merges.push(new PgDialect().sqlToQuery(set.copies));
+
+            return { returning: () => Promise.resolve([{ id: 'merged' }]) };
+          },
+        }),
+      }),
+      update: () => ({
+        set: ({ copies }: { copies: number }) => {
+          written.push(copies);
+
+          return { where: () => Promise.resolve() };
+        },
+      }),
+      delete: () => {
+        deleted();
+
+        return { where: () => Promise.resolve() };
+      },
+    };
+    const manager = new LabelQueueManager(
+      { run: (fn: (tx: unknown) => unknown) => fn(trx) } as never,
+      {} as never,
+      { simpleInbound: jest.fn().mockResolvedValue({}) } as never,
+      { withIdempotency: (_e: string, _k: string, _b: unknown, run: (tx: unknown) => unknown) => run(trx) } as never,
+    );
+
+    return { manager, merges, written, deleted };
+  }
+
+  it('입고는 입고됨 줄에 자르지 않고 모두 더한다', async () => {
+    const { manager, merges } = build({ id: A, skuId: B, copies: 30 });
+
+    await manager.receive({ ids: [A], warehouseId: C, idempotencyKey: 'k' });
+
+    expect(merges).toEqual([expect.objectContaining({ sql: `${COPIES} + excluded.copies`, params: [] })]);
+  });
+
+  it('쌓기는 200 에서 멈추되, 이미 200 을 넘은 줄을 줄이지 않는다', async () => {
+    const { manager, merges } = build({ id: B, copies: 220 });
+
+    await manager.add([{ skuId: B, copies: 10, received: true }]);
+
+    expect(merges).toEqual([
+      expect.objectContaining({
+        sql: `greatest(${COPIES}, least(${COPIES} + excluded.copies, $1))`,
+        params: [200],
+      }),
+    ]);
+  });
+
+  it('200 을 넘은 줄은 같은 id 를 나눠 보내 한 번에 비운다', async () => {
+    const { manager, written, deleted } = build({ id: A, copies: 220 });
+
+    expect(
+      await manager.consume([
+        { id: A, copies: 200 },
+        { id: A.toUpperCase(), copies: 20 },
+      ]),
+    ).toEqual({ consumed: 1, removed: 1 });
+    expect(deleted).toHaveBeenCalledTimes(1);
+    expect(written).toEqual([]);
   });
 });

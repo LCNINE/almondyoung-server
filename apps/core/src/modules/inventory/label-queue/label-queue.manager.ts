@@ -140,7 +140,7 @@ export class LabelQueueManager {
         .onConflictDoUpdate({
           target: [labelQueueLines.skuId, labelQueueLines.received],
           set: {
-            copies: sql`least(${labelQueueLines.copies} + excluded.copies, ${LABEL_MAX_COPIES})`,
+            copies: sql`greatest(${labelQueueLines.copies}, least(${labelQueueLines.copies} + excluded.copies, ${LABEL_MAX_COPIES}))`,
             updatedAt: sql`now()`,
           },
         })
@@ -338,7 +338,8 @@ export class LabelQueueManager {
         .onConflictDoUpdate({
           target: [labelQueueLines.skuId, labelQueueLines.received],
           set: {
-            copies: sql`least(${labelQueueLines.copies} + excluded.copies, ${LABEL_MAX_COPIES})`,
+            // 이미 입고한 매수라 상한으로 자르면 그만큼 인쇄되지 않는다.
+            copies: sql`${labelQueueLines.copies} + excluded.copies`,
             updatedAt: sql`now()`,
           },
         })

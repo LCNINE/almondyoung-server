@@ -39,6 +39,15 @@ describe('인쇄대기 DTO', () => {
     await rejection({ items: [{ id: ID, copies }] }, LabelQueueConsumeDto);
   });
 
+  it('consume 은 같은 줄을 상한 이하로 나눠 여러 번 받는다', async () => {
+    const items = [
+      { id: ID, copies: LABEL_MAX_COPIES },
+      { id: ID, copies: 20 },
+    ];
+
+    await expect(pipe.transform({ items }, meta(LabelQueueConsumeDto))).resolves.toMatchObject({ items });
+  });
+
   it('매수 상한은 받는다', async () => {
     const dto = (await pipe.transform(
       { copies: LABEL_MAX_COPIES },
