@@ -12,6 +12,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiQuery, ApiBody, ApiResponse } from '@nestjs/swagger';
+import { ApplicationException } from '@app/shared';
 import { ProductSkuMappingService } from '../services/product-sku-mapping.service';
 import { UpsertMatchingDto } from '../dto/upsert-matching.dto';
 import { BulkUpsertMatchingDto } from '../dto/bulk-upsert-matching.dto';
@@ -93,6 +94,10 @@ export class ProductSkuMappingController {
     try {
       return await this.service.upsert(variantId, dto);
     } catch (e: any) {
+      if (e instanceof ApplicationException) {
+        throw e;
+      }
+
       const msg = (e?.message ?? '').toLowerCase();
       if (msg.match(/already|invalid|failed|required|exceed/)) throw new BadRequestException(e.message);
       throw new InternalServerErrorException(e.message);

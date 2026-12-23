@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import * as postgres from 'postgres';
 import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { DbService } from '@app/db';
@@ -16,6 +17,8 @@ import { SkuDeliveryProfileNotFoundError, SkuDeliveryProfileRequiredError } from
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
 const MISSING_PROFILE = '99999999-9999-4999-8999-999999999999';
+
+const uniqueName = (label: string) => `${label}-${randomUUID()}`;
 
 describeIfDb('SkuCatalogManager × 배송 프로필 필수 (DB integration)', () => {
   jest.setTimeout(120_000);
@@ -68,7 +71,7 @@ describeIfDb('SkuCatalogManager × 배송 프로필 필수 (DB integration)', ()
     // 라이브 옛 SKU 모양: physical 인데 프로필 없음 (규칙 이전에 만들어진 행)
     const [row] = await trx
       .insert(wmsTables.skus)
-      .values({ name: 'legacy', code: `IT-LEGACY-${Date.now()}`, holderId, stockType: 'physical' })
+      .values({ name: uniqueName('legacy'), code: `IT-LEGACY-${Date.now()}`, holderId, stockType: 'physical' })
       .returning();
     return row.id;
   }
@@ -76,7 +79,7 @@ describeIfDb('SkuCatalogManager × 배송 프로필 필수 (DB integration)', ()
   it('physical SKU 를 프로필 없이 만들면 SKU_DELIVERY_PROFILE_REQUIRED', async () => {
     await inRollbackTx(db, async (trx) => {
       const { holderId } = await seedHolder(trx);
-      await expect(build(trx).manager.create({ name: 'p', holderId }, trx)).rejects.toBeInstanceOf(
+      await expect(build(trx).manager.create({ name: uniqueName('p'), holderId }, trx)).rejects.toBeInstanceOf(
         SkuDeliveryProfileRequiredError,
       );
     });
@@ -86,7 +89,10 @@ describeIfDb('SkuCatalogManager × 배송 프로필 필수 (DB integration)', ()
     await inRollbackTx(db, async (trx) => {
       const { holderId } = await seedHolder(trx);
       const profileId = await seedProfile(trx);
-      const sku = await build(trx).manager.create({ name: 'p', holderId, deliveryProfileId: profileId }, trx);
+      const sku = await build(trx).manager.create(
+        { name: uniqueName('p'), holderId, deliveryProfileId: profileId },
+        trx,
+      );
       expect(sku.deliveryProfileId).toBe(profileId);
     });
   });
@@ -95,7 +101,10 @@ describeIfDb('SkuCatalogManager × 배송 프로필 필수 (DB integration)', ()
     await inRollbackTx(db, async (trx) => {
       const { holderId } = await seedHolder(trx);
       const supplierIds = [await seedDirectSupplier(trx)];
-      const sku = await build(trx).manager.create({ name: 'd', holderId, stockType: 'drop_shipped', supplierIds }, trx);
+      const sku = await build(trx).manager.create(
+        { name: uniqueName('d'), holderId, stockType: 'drop_shipped', supplierIds },
+        trx,
+      );
       expect(sku.deliveryProfileId ?? null).toBeNull();
     });
   });
@@ -104,7 +113,7 @@ describeIfDb('SkuCatalogManager × 배송 프로필 필수 (DB integration)', ()
     await inRollbackTx(db, async (trx) => {
       const { holderId } = await seedHolder(trx);
       await expect(
-        build(trx).manager.create({ name: 'p', holderId, deliveryProfileId: MISSING_PROFILE }, trx),
+        build(trx).manager.create({ name: uniqueName('p'), holderId, deliveryProfileId: MISSING_PROFILE }, trx),
       ).rejects.toBeInstanceOf(SkuDeliveryProfileNotFoundError);
     });
   });
@@ -123,7 +132,7 @@ describeIfDb('SkuCatalogManager × 배송 프로필 필수 (DB integration)', ()
       const { holderId } = await seedHolder(trx);
       const profileId = await seedProfile(trx);
       const { manager } = build(trx);
-      const sku = await manager.create({ name: 'p', holderId, deliveryProfileId: profileId }, trx);
+      const sku = await manager.create({ name: uniqueName('p'), holderId, deliveryProfileId: profileId }, trx);
       // UpdateSkuDto 타입은 string 뿐이지만 HTTP 로는 null(지움)이 들어온다 — 그 런타임 입력을 재현하는 캐스트
       await expect(
         manager.update(sku.id, { deliveryProfileId: null as unknown as string }, trx),
@@ -137,7 +146,10 @@ describeIfDb('SkuCatalogManager × 배송 프로필 필수 (DB integration)', ()
       const profileId = await seedProfile(trx);
       const { manager } = build(trx);
       const supplierIds = [await seedDirectSupplier(trx)];
-      const sku = await manager.create({ name: 'd', holderId, stockType: 'drop_shipped', supplierIds }, trx);
+      const sku = await manager.create(
+        { name: uniqueName('d'), holderId, stockType: 'drop_shipped', supplierIds },
+        trx,
+      );
       await expect(manager.update(sku.id, { stockType: 'physical' }, trx)).rejects.toBeInstanceOf(
         SkuDeliveryProfileRequiredError,
       );
@@ -160,7 +172,7 @@ describeIfDb('SkuCatalogManager × 배송 프로필 필수 (DB integration)', ()
     await inRollbackTx(db, async (trx) => {
       const { holderId } = await seedHolder(trx);
       const resolver = new MatchingLinkResolver(build(trx).service);
-      await expect(resolver.resolve([{ newSku: { name: 'm', holderId } }], trx)).rejects.toBeInstanceOf(
+      await expect(resolver.resolve([{ newSku: { name: uniqueName('m'), holderId } }], trx)).rejects.toBeInstanceOf(
         SkuDeliveryProfileRequiredError,
       );
     });

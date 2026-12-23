@@ -17,6 +17,8 @@ const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
 const MISSING_SUPPLIER = '99999999-9999-4999-8999-999999999999';
 
+const uniqueName = (label: string) => `${label}-${randomUUID()}`;
+
 describeIfDb('SkuCatalogManager × 직배 공급사 하나 (DB integration)', () => {
   jest.setTimeout(120_000);
   let client: postgres.Sql;
@@ -63,7 +65,12 @@ describeIfDb('SkuCatalogManager × 직배 공급사 하나 (DB integration)', ()
   async function seedLegacyDropSku(trx: DbTx, holderId: string): Promise<string> {
     const [row] = await trx
       .insert(wmsTables.skus)
-      .values({ name: 'legacy-drop', code: `IT-LDROP-${randomUUID()}`, holderId, stockType: 'drop_shipped' })
+      .values({
+        name: uniqueName('legacy-drop'),
+        code: `IT-LDROP-${randomUUID()}`,
+        holderId,
+        stockType: 'drop_shipped',
+      })
       .returning();
     return row.id;
   }
@@ -71,9 +78,9 @@ describeIfDb('SkuCatalogManager × 직배 공급사 하나 (DB integration)', ()
   it('직배 SKU 를 직배 공급사 없이 만들면 SKU_DIRECT_SUPPLIER_REQUIRED', async () => {
     await inRollbackTx(db, async (trx) => {
       const { holderId } = await seedHolder(trx);
-      await expect(manager(trx).create({ name: 'd', holderId, stockType: 'drop_shipped' }, trx)).rejects.toBeInstanceOf(
-        SkuDirectSupplierRequiredError,
-      );
+      await expect(
+        manager(trx).create({ name: uniqueName('d'), holderId, stockType: 'drop_shipped' }, trx),
+      ).rejects.toBeInstanceOf(SkuDirectSupplierRequiredError);
     });
   });
 
@@ -83,10 +90,10 @@ describeIfDb('SkuCatalogManager × 직배 공급사 하나 (DB integration)', ()
       const direct = await seedSupplier(trx, true);
       const plain = await seedSupplier(trx, false);
       await expect(
-        manager(trx).create({ name: 'd', holderId, stockType: 'drop_shipped', supplierIds: [plain] }, trx),
+        manager(trx).create({ name: uniqueName('d'), holderId, stockType: 'drop_shipped', supplierIds: [plain] }, trx),
       ).rejects.toBeInstanceOf(SkuDirectSupplierRequiredError);
       const sku = await manager(trx).create(
-        { name: 'd', holderId, stockType: 'drop_shipped', supplierIds: [direct, plain] },
+        { name: uniqueName('d'), holderId, stockType: 'drop_shipped', supplierIds: [direct, plain] },
         trx,
       );
       expect(await linksOf(trx, sku.id)).toEqual([direct, plain].sort());
@@ -99,7 +106,7 @@ describeIfDb('SkuCatalogManager × 직배 공급사 하나 (DB integration)', ()
       const a = await seedSupplier(trx, true);
       const b = await seedSupplier(trx, true);
       await expect(
-        manager(trx).create({ name: 'd', holderId, stockType: 'drop_shipped', supplierIds: [a, b] }, trx),
+        manager(trx).create({ name: uniqueName('d'), holderId, stockType: 'drop_shipped', supplierIds: [a, b] }, trx),
       ).rejects.toBeInstanceOf(SkuDirectSupplierRequiredError);
     });
   });
@@ -108,7 +115,7 @@ describeIfDb('SkuCatalogManager × 직배 공급사 하나 (DB integration)', ()
     await inRollbackTx(db, async (trx) => {
       const { holderId } = await seedHolder(trx);
       const error = await manager(trx)
-        .create({ name: 'd', holderId, stockType: 'drop_shipped', supplierIds: [MISSING_SUPPLIER] }, trx)
+        .create({ name: uniqueName('d'), holderId, stockType: 'drop_shipped', supplierIds: [MISSING_SUPPLIER] }, trx)
         .catch((e: unknown) => e);
       expect(error).toBeInstanceOf(SkuSupplierNotFoundError);
       expect((error as SkuSupplierNotFoundError).getHttpStatus()).toBe(400);
@@ -120,7 +127,7 @@ describeIfDb('SkuCatalogManager × 직배 공급사 하나 (DB integration)', ()
       const { holderId } = await seedHolder(trx);
       const a = await seedSupplier(trx, true);
       const sku = await manager(trx).create(
-        { name: 'd', holderId, stockType: 'drop_shipped', supplierIds: [a, a] },
+        { name: uniqueName('d'), holderId, stockType: 'drop_shipped', supplierIds: [a, a] },
         trx,
       );
       expect(await linksOf(trx, sku.id)).toEqual([a]);
@@ -142,7 +149,7 @@ describeIfDb('SkuCatalogManager × 직배 공급사 하나 (DB integration)', ()
       const direct = await seedSupplier(trx, true);
       const [bare] = await trx
         .insert(wmsTables.skus)
-        .values({ name: 'p', code: `IT-P-${randomUUID()}`, holderId, stockType: 'physical' })
+        .values({ name: uniqueName('p'), code: `IT-P-${randomUUID()}`, holderId, stockType: 'physical' })
         .returning();
       await expect(manager(trx).update(bare.id, { stockType: 'drop_shipped' }, trx)).rejects.toBeInstanceOf(
         SkuDirectSupplierRequiredError,
@@ -159,7 +166,7 @@ describeIfDb('SkuCatalogManager × 직배 공급사 하나 (DB integration)', ()
       const direct = await seedSupplier(trx, true);
       const [bare] = await trx
         .insert(wmsTables.skus)
-        .values({ name: 'p', code: `IT-P-${randomUUID()}`, holderId, stockType: 'physical' })
+        .values({ name: uniqueName('p'), code: `IT-P-${randomUUID()}`, holderId, stockType: 'physical' })
         .returning();
       await trx.insert(wmsTables.skuSuppliers).values({ skuId: bare.id, supplierId: direct });
 
@@ -177,7 +184,7 @@ describeIfDb('SkuCatalogManager × 직배 공급사 하나 (DB integration)', ()
       const { holderId } = await seedHolder(trx);
       const direct = await seedSupplier(trx, true);
       const sku = await manager(trx).create(
-        { name: 'd', holderId, stockType: 'drop_shipped', supplierIds: [direct] },
+        { name: uniqueName('d'), holderId, stockType: 'drop_shipped', supplierIds: [direct] },
         trx,
       );
       await expect(manager(trx).update(sku.id, { supplierIds: [] }, trx)).rejects.toBeInstanceOf(

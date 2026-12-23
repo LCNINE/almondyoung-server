@@ -4,6 +4,7 @@ import { eq, inArray, sql } from 'drizzle-orm';
 import { DbService } from '@app/db';
 import { ConflictError } from '@app/shared';
 import { DbTx, wmsSchema, wmsTables } from '../../schema/inventory.schema';
+import { seedHolder } from '../../../fulfillment/services/__support__';
 import { SkuNameRepeatedError, SkuNameTakenError } from '../sku-catalog.errors';
 import { SkuCatalogManager } from './sku-catalog.manager';
 import { SkuCatalogReader } from './sku-catalog.reader';
@@ -18,7 +19,6 @@ describeIfDb('SkuCatalogManager × 같은 이름 거절 (DB integration)', () =>
 
   let dbService: DbService<typeof wmsSchema>;
   let manager: SkuCatalogManager;
-  let holderId: string;
 
   beforeAll(async () => {
     dbService = new DbService({ connectionString: DATABASE_URL ?? '' }, wmsSchema);
@@ -28,34 +28,25 @@ describeIfDb('SkuCatalogManager × 같은 이름 거절 (DB integration)', () =>
       .compile();
 
     manager = moduleRef.get(SkuCatalogManager);
-
-    const [holder] = await dbService.db
-      .insert(wmsTables.holders)
-      .values({ name: `it-${randomUUID()}` })
-      .returning();
-
-    holderId = holder.id;
   });
 
   afterAll(async () => {
-    await dbService.db.delete(wmsTables.holders).where(eq(wmsTables.holders.id, holderId));
     await dbService.onApplicationShutdown();
   });
 
-  async function inRollback(body: (tx: DbTx) => Promise<void>): Promise<void> {
+  async function inRollback(body: (tx: DbTx, holderId: string) => Promise<void>): Promise<void> {
     await expect(
       dbService.db.transaction(async (tx) => {
-        await body(tx);
+        const { holderId } = await seedHolder(tx);
+
+        await body(tx, holderId);
         throw new Rollback();
       }),
     ).rejects.toThrow(Rollback);
   }
 
   async function takenBy(attempt: Promise<unknown>) {
-    const error: unknown = await attempt.then(
-      () => null,
-      (reason: unknown) => reason,
-    );
+    const error = await outcomeOf(attempt);
 
     expect(error).toBeInstanceOf(SkuNameTakenError);
     expect(error).toBeInstanceOf(ConflictError);
@@ -63,15 +54,15 @@ describeIfDb('SkuCatalogManager × 같은 이름 거절 (DB integration)', () =>
     return error instanceof SkuNameTakenError ? error : null;
   }
 
-  function newSku(name: string) {
+  function newSku(name: string, holderId: string) {
     return { name, holderId, stockType: 'infinite' as const };
   }
 
   it('같은 이름을 다시 만들면 이름과 이미 있는 재고를 알려 준다', async () => {
-    await inRollback(async (tx) => {
+    await inRollback(async (tx, holderId) => {
       const name = `이름 ${randomUUID()}`;
-      const first = await manager.create(newSku(name), tx);
-      const error = await takenBy(manager.create(newSku(name), tx));
+      const first = await manager.create(newSku(name, holderId), tx);
+      const error = await takenBy(manager.create(newSku(name, holderId), tx));
 
       expect(error?.message).toBe(`이미 같은 이름의 재고가 있어요: ${name}`);
       expect(error?.duplicates).toEqual([{ name, skuIds: [first.id] }]);
@@ -79,7 +70,7 @@ describeIfDb('SkuCatalogManager × 같은 이름 거절 (DB integration)', () =>
   });
 
   it('이미 있던 중복은 전부 알려 준다', async () => {
-    await inRollback(async (tx) => {
+    await inRollback(async (tx, holderId) => {
       const name = `이름 ${randomUUID()}`;
       const rows = await tx
         .insert(wmsTables.skus)
@@ -88,30 +79,30 @@ describeIfDb('SkuCatalogManager × 같은 이름 거절 (DB integration)', () =>
           { name, holderId, code: `IT-B-${randomUUID()}` },
         ])
         .returning();
-      const error = await takenBy(manager.create(newSku(name), tx));
+      const error = await takenBy(manager.create(newSku(name, holderId), tx));
 
       expect(error?.duplicates).toEqual([{ name, skuIds: rows.map((row) => row.id) }]);
     });
   });
 
   it('지운 재고의 이름은 다시 쓸 수 있다', async () => {
-    await inRollback(async (tx) => {
+    await inRollback(async (tx, holderId) => {
       const name = `이름 ${randomUUID()}`;
-      const first = await manager.create(newSku(name), tx);
+      const first = await manager.create(newSku(name, holderId), tx);
 
       await tx.update(wmsTables.skus).set({ isDeleted: true }).where(eq(wmsTables.skus.id, first.id));
 
-      await expect(manager.create(newSku(name), tx)).resolves.toMatchObject({ name });
+      await expect(manager.create(newSku(name, holderId), tx)).resolves.toMatchObject({ name });
     });
   });
 
   it('앞뒤 공백과 자모 분해만 다르면 같은 이름이다', async () => {
-    await inRollback(async (tx) => {
+    await inRollback(async (tx, holderId) => {
       const name = `누드핑크 ${randomUUID()}`;
-      const stored = await manager.create(newSku(`\u3000 ${name.normalize('NFD')}\t\u00a0`), tx);
+      const stored = await manager.create(newSku(`\u3000 ${name.normalize('NFD')}\t\u00a0`, holderId), tx);
 
       for (const variant of [name, `  ${name}\n`, name.normalize('NFD')]) {
-        const error = await takenBy(manager.create(newSku(variant), tx));
+        const error = await takenBy(manager.create(newSku(variant, holderId), tx));
 
         expect(error?.duplicates[0].skuIds).toEqual([stored.id]);
       }
@@ -119,13 +110,13 @@ describeIfDb('SkuCatalogManager × 같은 이름 거절 (DB integration)', () =>
   });
 
   it('대소문자와 가운데 공백이 다르면 다른 이름이다', async () => {
-    await inRollback(async (tx) => {
+    await inRollback(async (tx, holderId) => {
       const tag = randomUUID();
 
-      await manager.create(newSku(`Gel ${tag}`), tx);
+      await manager.create(newSku(`Gel ${tag}`, holderId), tx);
 
-      await expect(manager.create(newSku(`gel ${tag}`), tx)).resolves.toBeDefined();
-      await expect(manager.create(newSku(`Gel  ${tag}`), tx)).resolves.toBeDefined();
+      await expect(manager.create(newSku(`gel ${tag}`, holderId), tx)).resolves.toBeDefined();
+      await expect(manager.create(newSku(`Gel  ${tag}`, holderId), tx)).resolves.toBeDefined();
     });
   });
 
@@ -138,71 +129,104 @@ describeIfDb('SkuCatalogManager × 같은 이름 거절 (DB integration)', () =>
   });
 
   it('동시에 만들면 하나만 만들어지고 나머지는 그 재고를 안내받는다', async () => {
-    const name = `동시 ${randomUUID()}`;
-    let release = () => {};
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    let created: (id: string) => void = () => {};
-    const firstId = new Promise<string>((resolve) => {
-      created = resolve;
-    });
+    await withCommittedHolder(async (holderId) => {
+      const name = `동시 ${randomUUID()}`;
+      const held = signal<void>();
+      const created = signal<string>();
+      const waiting = signal<number>();
 
-    const winner = dbService.db.transaction(async (tx) => {
-      const sku = await manager.create(newSku(name), tx);
-
-      created(sku.id);
-      await held;
-    });
-
-    try {
-      const id = await Promise.race([
-        firstId,
-        winner.then(() => {
-          throw new Error('winner finished early');
-        }),
-      ]);
-      let loserPid: (pid: number) => void = () => {};
-      const pidOfLoser = new Promise<number>((resolve) => {
-        loserPid = resolve;
-      });
-      const loser = takenBy(
+      const winner = outcomeOf(
         dbService.db.transaction(async (tx) => {
-          const [backend] = await tx.select({ pid: sql<number>`pg_backend_pid()` }).from(sql`(select 1) as one`);
+          const sku = await manager.create(newSku(name, holderId), tx);
 
-          loserPid(backend.pid);
-          await manager.create(newSku(name), tx);
+          created.resolve(sku.id);
+          await held.promise;
         }),
       );
+      let loser: Promise<unknown> = Promise.resolve();
 
-      await waitForAdvisoryWait(await pidOfLoser);
-      release();
-      await winner;
+      try {
+        const id = await Promise.race([created.promise, endedEarly(winner)]);
 
-      expect((await loser)?.duplicates).toEqual([{ name, skuIds: [id] }]);
-      expect(
-        await dbService.db.select({ id: wmsTables.skus.id }).from(wmsTables.skus).where(eq(wmsTables.skus.name, name)),
-      ).toEqual([{ id }]);
-    } finally {
-      release();
-      await winner.catch(() => undefined);
-      await removeByName(name);
-    }
+        loser = outcomeOf(
+          dbService.db.transaction(async (tx) => {
+            const [backend] = await tx.select({ pid: sql<number>`pg_backend_pid()` }).from(sql`(select 1) as one`);
+
+            waiting.resolve(backend.pid);
+            await manager.create(newSku(name, holderId), tx);
+          }),
+        );
+
+        await waitForAdvisoryWait(await Promise.race([waiting.promise, endedEarly(loser)]));
+        held.resolve();
+
+        expect(await winner).toBeNull();
+        expect(await loser).toBeInstanceOf(SkuNameTakenError);
+        expect(await loser).toMatchObject({ duplicates: [{ name, skuIds: [id] }] });
+        expect(
+          await dbService.db
+            .select({ id: wmsTables.skus.id })
+            .from(wmsTables.skus)
+            .where(eq(wmsTables.skus.name, name)),
+        ).toEqual([{ id }]);
+      } finally {
+        held.resolve();
+        await Promise.all([winner, loser]);
+      }
+    });
   });
 
   it('이름이 달라도 동시에 만들면 코드가 겹치지 않고 둘 다 만들어진다', async () => {
-    const names = [`동시 ${randomUUID()}`, `동시 ${randomUUID()}`];
+    await withCommittedHolder(async (holderId) => {
+      const names = [`동시 ${randomUUID()}`, `동시 ${randomUUID()}`];
+      const results = await Promise.allSettled(
+        names.map((name) => dbService.db.transaction((tx) => manager.create(newSku(name, holderId), tx))),
+      );
+      const codes = results.map((result) => (result.status === 'fulfilled' ? result.value.code : null));
+
+      expect(codes).not.toContain(null);
+      expect(new Set(codes).size).toBe(2);
+    });
+  });
+
+  async function withCommittedHolder(body: (holderId: string) => Promise<void>): Promise<void> {
+    const { holderId } = await dbService.db.transaction((tx) => seedHolder(tx));
 
     try {
-      const skus = await Promise.all(
-        names.map((name) => dbService.db.transaction((tx) => manager.create(newSku(name), tx))),
-      );
-
-      expect(new Set(skus.map((sku) => sku.code)).size).toBe(2);
+      await body(holderId);
     } finally {
-      await Promise.all(names.map(removeByName));
+      await dbService.db.transaction(async (tx) => {
+        const ownSkus = tx
+          .select({ id: wmsTables.skus.id })
+          .from(wmsTables.skus)
+          .where(eq(wmsTables.skus.holderId, holderId));
+
+        await tx.delete(wmsTables.skuBarcodes).where(inArray(wmsTables.skuBarcodes.skuId, ownSkus));
+        await tx.delete(wmsTables.skus).where(eq(wmsTables.skus.holderId, holderId));
+        await tx.delete(wmsTables.holders).where(eq(wmsTables.holders.id, holderId));
+      });
     }
-  });
+  }
+
+  function signal<T>() {
+    let resolve: (value: T) => void = () => {};
+    const promise = new Promise<T>((fulfil) => {
+      resolve = fulfil;
+    });
+
+    return { promise, resolve };
+  }
+
+  function outcomeOf(attempt: Promise<unknown>): Promise<unknown> {
+    return attempt.then(
+      () => null,
+      (reason: unknown) => reason,
+    );
+  }
+
+  async function endedEarly(attempt: Promise<unknown>): Promise<never> {
+    throw new Error(`transaction ended early: ${String(await attempt)}`);
+  }
 
   async function waitForAdvisoryWait(pid: number): Promise<void> {
     for (let attempt = 0; attempt < 200; attempt += 1) {
@@ -219,20 +243,5 @@ describeIfDb('SkuCatalogManager × 같은 이름 거절 (DB integration)', () =>
     }
 
     throw new Error('second create did not wait for the first');
-  }
-
-  async function removeByName(name: string): Promise<void> {
-    const rows = await dbService.db
-      .select({ id: wmsTables.skus.id })
-      .from(wmsTables.skus)
-      .where(eq(wmsTables.skus.name, name));
-    const ids = rows.map((row) => row.id);
-
-    if (ids.length === 0) {
-      return;
-    }
-
-    await dbService.db.delete(wmsTables.skuBarcodes).where(inArray(wmsTables.skuBarcodes.skuId, ids));
-    await dbService.db.delete(wmsTables.skus).where(inArray(wmsTables.skus.id, ids));
   }
 });

@@ -134,10 +134,20 @@ export class SkuCatalogManager {
       .from(wmsTables.skus)
       .where(and(eq(wmsTables.skus.isDeleted, false), inArray(skuNameKeyColumn, [...nameByKey.keys()])))
       .orderBy(wmsTables.skus.code);
-    const duplicates = [...nameByKey].flatMap(([key, name]) => {
-      const skuIds = existing.filter((sku) => skuNameKey(sku.name) === key).map((sku) => sku.id);
+    const skuIdsByKey = new Map<string, string[]>();
 
-      return skuIds.length > 0 ? [{ name, skuIds }] : [];
+    for (const sku of existing) {
+      const key = skuNameKey(sku.name);
+      const skuIds = skuIdsByKey.get(key) ?? [];
+
+      skuIds.push(sku.id);
+      skuIdsByKey.set(key, skuIds);
+    }
+
+    const duplicates = [...nameByKey].flatMap(([key, name]) => {
+      const skuIds = skuIdsByKey.get(key);
+
+      return skuIds ? [{ name, skuIds }] : [];
     });
 
     if (duplicates.length > 0) {
