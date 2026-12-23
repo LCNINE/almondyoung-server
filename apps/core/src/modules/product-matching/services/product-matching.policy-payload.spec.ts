@@ -19,6 +19,7 @@ const SKU_ID = '33333333-3333-4333-8333-333333333333';
 
 type StoredPolicy = {
   variantId: string;
+  inventoryManagement?: boolean;
   preStockSellable: boolean;
   alwaysSellableZeroStock: boolean;
   availabilityOverride: 'manual_out_of_stock' | 'coming_soon' | null;
@@ -221,22 +222,27 @@ describe.each([
 it.each([
   ['재고 연결', linkSku],
   ['재고 안 쓰는 상품', resolveAsVoid],
-])('%s 저장에 판매 정책이 없으면 저장된 정책을 건드리지 않는다', async (_name, save) => {
-  expect((await save(COMING_SOON)).policy).toEqual(COMING_SOON);
+])('%s 저장에 판매 정책이 없으면 매칭만 기본값으로 돌리고 저장된 정책은 건드리지 않는다', async (_name, save) => {
+  const { policy, matching } = await save(COMING_SOON);
+
+  expect(policy).toEqual(COMING_SOON);
+  expect(matching).toMatchObject(FLAGS);
 });
 
 describe.each([
   ['재고 연결', linkSku],
   ['재고 안 쓰는 상품', resolveAsVoid],
   ['옛 제외 매칭 정리', resolveLegacy],
+  ['판매 정책', savePolicy],
 ])('%s 저장에서 판매 플래그만 보내면', (_name, save) => {
   it.each([
     ['품절로 표시', SOLD_OUT],
     ['출시 예정', COMING_SOON],
   ])('%s 인 판매 정책의 플래그만 맞춘다', async (_mark, stored) => {
-    const { policy } = await save(stored, FLAGS);
+    const { policy, matching } = await save({ ...stored, inventoryManagement: false }, FLAGS);
 
-    expect(policy).toEqual({ ...stored, ...FLAGS, updatedAt: expect.any(Date) });
+    expect(policy).toEqual({ ...stored, ...FLAGS, inventoryManagement: false, updatedAt: expect.any(Date) });
+    expect(matching).toMatchObject(FLAGS);
   });
 
   it('판매 정책이 없으면 만들지 않는다', async () => {
@@ -244,6 +250,28 @@ describe.each([
 
     expect(policy).toBeNull();
     expect(matching).toMatchObject(FLAGS);
+  });
+});
+
+it.each([
+  ['품절로 표시', SOLD_OUT],
+  ['출시 예정', COMING_SOON],
+])('옛 제외 매칭 정리: 목록에서 받은 정책을 그대로 보내면 %s 와 날짜는 그대로 둔다', async (_mark, stored) => {
+  const { policy, matching } = await resolveLegacy(stored, {
+    preStockSellable: stored.preStockSellable,
+    alwaysSellableZeroStock: stored.alwaysSellableZeroStock,
+    availabilityOverride: stored.availabilityOverride,
+    restockDate: stored.restockDate,
+    restockApproximate: stored.restockApproximate,
+    discontinuing: stored.discontinuing,
+  });
+
+  expect(policy).toMatchObject(stored);
+  expect(matching).toMatchObject({
+    status: 'matched',
+    strategy: 'void',
+    preStockSellable: stored.preStockSellable,
+    alwaysSellableZeroStock: stored.alwaysSellableZeroStock,
   });
 });
 

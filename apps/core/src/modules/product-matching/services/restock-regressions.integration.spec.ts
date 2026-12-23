@@ -1,5 +1,7 @@
 import { createModel3dProjectionStub } from './__fixtures__/model3d-projection.stub';
 import { randomUUID } from 'crypto';
+import { DbService } from '@app/db';
+import { Test } from '@nestjs/testing';
 import { eq } from 'drizzle-orm';
 import * as postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
@@ -11,11 +13,16 @@ import {
   productMasterVariants,
   productVariants,
 } from '../../catalog/schema/catalog.schema';
+import { ProductModel3dProjection } from '../../catalog/core/products/services/product-model3d-projection';
+import { FulfillmentOrderCreationBacklogService } from '../../fulfillment/backlog/fulfillment-order-creation-backlog.service';
+import { ProductSellableQuantityService } from '../../inventory/product-sellable-quantity/services/product-sellable-quantity.service';
 import { DbTx, wmsTables } from '../../inventory/schema/inventory.schema';
+import { AuditService } from '../../inventory/shared/services/audit.service';
 import { InboundReceiptKernel } from '../../inventory/inbound/kernel/inbound-receipt.kernel';
 import { buildWiring, Database, inRollbackTx } from '../../inventory/inbound/services/__fixtures__/inbound-harness';
 import { ResolveMatchingDto, StockPolicyDto } from '../dto/resolve-matching.dto';
 import { UpdateVariantStockPolicyDto } from '../dto/variant-matching-batch.dto';
+import { MatchingLinkResolver } from './matching-link-resolver';
 import { ProductMatchingService } from './product-matching.service';
 import { ProductSkuMappingService } from './product-sku-mapping.service';
 
@@ -158,14 +165,21 @@ describeIfDb('재입고 일정 회귀 (PostgreSQL integration)', () => {
       await inRollbackTx(db, async (tx) => {
         const fixture = await seed(tx);
         const wiring = buildWiring(db);
-        const service = new ProductMatchingService(
-          wiring.dbService,
-          wiring.sellable,
-          { wakeBacklogsWaitingForVariant: () => Promise.resolve(0) } as never,
-          {} as never,
-          { resolve: (links: Array<{ skuId: string; quantity: number }>) => Promise.resolve(links) } as never,
-          createModel3dProjectionStub(),
-        );
+        const moduleRef = await Test.createTestingModule({
+          providers: [
+            ProductMatchingService,
+            { provide: DbService, useValue: wiring.dbService },
+            { provide: ProductSellableQuantityService, useValue: wiring.sellable },
+            {
+              provide: FulfillmentOrderCreationBacklogService,
+              useValue: { wakeBacklogsWaitingForVariant: async () => 0 },
+            },
+            { provide: AuditService, useValue: { log: async () => undefined } },
+            { provide: MatchingLinkResolver, useValue: { resolve: async (links: unknown[]) => links } },
+            { provide: ProductModel3dProjection, useValue: createModel3dProjectionStub() },
+          ],
+        }).compile();
+        const service = moduleRef.get(ProductMatchingService);
         const pipe = createGlobalValidationPipe();
         const flags = { preStockSellable: true, alwaysSellableZeroStock: false };
 
@@ -204,7 +218,13 @@ describeIfDb('재입고 일정 회귀 (PostgreSQL integration)', () => {
           .from(wmsTables.salesVariantPolicies)
           .where(eq(wmsTables.salesVariantPolicies.variantId, fixture.variant.id));
 
-        expect(policy).toMatchObject({ ...stored, ...flags, restockDate: '2099-01-01', restockApproximate: true });
+        expect(policy).toMatchObject({
+          ...stored,
+          ...flags,
+          inventoryManagement: false,
+          restockDate: '2099-01-01',
+          restockApproximate: true,
+        });
       });
     });
   });

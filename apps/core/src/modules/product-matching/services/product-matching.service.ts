@@ -128,9 +128,8 @@ export class ProductMatchingService {
     variantId: string,
     stockPolicy: StockPolicyDto | undefined,
     fallback: { preStockSellable: boolean; alwaysSellableZeroStock: boolean },
-    options: { requireAvailabilityOverride?: boolean } = {},
   ) {
-    if (options.requireAvailabilityOverride && !hasSalePolicyInput(stockPolicy)) {
+    if (!hasSalePolicyInput(stockPolicy)) {
       await this.syncStoredSaleFlags(trx, variantId, stockPolicy, fallback);
 
       return;
@@ -1192,9 +1191,7 @@ export class ProductMatchingService {
           `Product matching ${matchingId} resolved as 'matched' with ${strategy} strategy. ` +
             `SKUs: ${mappings.length}, Stock Policy: ${JSON.stringify(finalStockPolicy)}`,
         );
-        await this.upsertSalesVariantPolicy(trx, productMatching.variantId, stockPolicy, finalStockPolicy, {
-          requireAvailabilityOverride: true,
-        });
+        await this.upsertSalesVariantPolicy(trx, productMatching.variantId, stockPolicy, finalStockPolicy);
         await this.productSellableQuantity.recalculateAndPublishForVariant(productMatching.variantId, trx);
         await this.fulfillmentBacklog.wakeBacklogsWaitingForVariant(productMatching.variantId, trx);
         await this.modelProjection.refresh(modelState.tx, modelState.targets, modelState.before);
@@ -1233,9 +1230,7 @@ export class ProductMatchingService {
         `Product matching ${matchingId} resolved as 'matched' with void strategy. ` +
           `Stock Policy: ${JSON.stringify(finalStockPolicy)}`,
       );
-      await this.upsertSalesVariantPolicy(trx, variantId, stockPolicy, finalStockPolicy, {
-        requireAvailabilityOverride: true,
-      });
+      await this.upsertSalesVariantPolicy(trx, variantId, stockPolicy, finalStockPolicy);
       await this.productSellableQuantity.recalculateAndPublishForVariant(variantId, trx);
       await this.modelProjection.refresh(modelState.tx, modelState.targets, modelState.before);
       await this.fulfillmentBacklog.wakeBacklogsWaitingForVariant(variantId, trx);
@@ -1308,16 +1303,10 @@ export class ProductMatchingService {
         .returning();
 
       if (dto.target === 'void') {
-        await this.upsertSalesVariantPolicy(
-          trx,
-          productMatching.variantId,
-          dto.stockPolicy,
-          {
-            preStockSellable: updatedMatching.preStockSellable,
-            alwaysSellableZeroStock: updatedMatching.alwaysSellableZeroStock,
-          },
-          { requireAvailabilityOverride: true },
-        );
+        await this.upsertSalesVariantPolicy(trx, productMatching.variantId, dto.stockPolicy, {
+          preStockSellable: updatedMatching.preStockSellable,
+          alwaysSellableZeroStock: updatedMatching.alwaysSellableZeroStock,
+        });
       }
 
       await this.auditService.log(
@@ -1607,16 +1596,10 @@ export class ProductMatchingService {
         return [updatedMatching];
       }
 
-      await this.upsertSalesVariantPolicy(
-        trx,
-        updatedMatching.variantId,
-        stockPolicy,
-        {
-          preStockSellable: updatedMatching.preStockSellable,
-          alwaysSellableZeroStock: updatedMatching.alwaysSellableZeroStock,
-        },
-        {},
-      );
+      await this.upsertSalesVariantPolicy(trx, updatedMatching.variantId, stockPolicy, {
+        preStockSellable: updatedMatching.preStockSellable,
+        alwaysSellableZeroStock: updatedMatching.alwaysSellableZeroStock,
+      });
 
       await this.productSellableQuantity.recalculateAndPublishForVariant(updatedMatching.variantId, trx);
 
