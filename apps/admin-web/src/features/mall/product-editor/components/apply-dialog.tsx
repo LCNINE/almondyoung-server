@@ -82,10 +82,15 @@ function describe(step: ApplyStep, hasHeldStock: boolean) {
         title: CONFLICT_TITLE,
         text: `${CONFLICT_TEXT}${hasHeldStock ? ' 최신 내용을 열면 바꾼 재고 연결과 판매 방식은 사라져요.' : ''}`,
       };
+    case 'changed':
+      return {
+        title: '그 사이 다른 곳에서 바뀐 값이 있어서 반영하지 않았어요',
+        text: '쇼핑몰은 그대로예요. 아래 옵션은 지금 값으로 바꿔 뒀어요. 확인하고 다시 골라 주세요.',
+      };
     case 'refused':
       return {
-        title: '적용하지 못한 값이 있어요',
-        text: '상품은 반영했어요. 그 사이 다른 곳에서 바꾼 값은 그대로 뒀어요. 최신 내용을 열어 다시 고쳐 주세요.',
+        title: '적용되지 않은 값이 있어요',
+        text: '상품은 반영됐지만 아래 값은 쇼핑몰에 들어가지 않았어요. 최신 내용을 열어 다시 고쳐 주세요.',
       };
   }
 }
@@ -122,7 +127,7 @@ export function ApplyDialog({ apply, hasHeldStock, onOpenLatest }: Props) {
         {step.name === 'confirm' && step.changes.length > 0 && (
           <ChangeList changes={step.changes} />
         )}
-        {step.name === 'refused' && (
+        {(step.name === 'refused' || step.name === 'changed') && (
           <ul
             aria-label="적용하지 못한 값"
             tabIndex={0}
@@ -136,7 +141,10 @@ export function ApplyDialog({ apply, hasHeldStock, onOpenLatest }: Props) {
                     <p>{change.label}</p>
                     <p className="text-gray-600">지금 값: {change.before}</p>
                     <p className="text-gray-600">
-                      적용하지 못한 값: {change.after}
+                      {step.name === 'changed'
+                        ? '내가 고른 값'
+                        : '적용하지 못한 값'}
+                      : {change.after}
                     </p>
                   </div>
                 ))}

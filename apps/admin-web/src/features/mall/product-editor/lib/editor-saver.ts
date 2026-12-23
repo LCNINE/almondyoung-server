@@ -48,6 +48,7 @@ import {
   type HeldPlan,
   type HeldStock,
   type HeldStockPlan,
+  type RefusedEdits,
   type LoadedEditor,
   type NewSkuRequest,
   type SaveStep,
@@ -75,6 +76,8 @@ export type EditorSaveApi = {
   readMatchings(variantIds: string[]): Promise<VariantMatchingBatchItemDto[]>;
   findTakenNames(names: string[]): Promise<TakenName[]>;
 };
+
+export type Unapplied = { options: RefusedEdits[]; hasOtherPrices: boolean };
 
 export type SkuFailure = { name: string; reason: string };
 
@@ -116,6 +119,8 @@ type EditorSaver = {
   isTakenOver: () => boolean;
   hasHeldStock: () => boolean;
   planHeldStock: () => Promise<HeldStockPlan>;
+  findUnapplied: () => Promise<Unapplied>;
+  noteRefusal: (error: unknown) => boolean;
   settleHeldStock: () => void;
 };
 
@@ -591,21 +596,67 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     }
   }
 
-  async function planHeldStock(): Promise<HeldStockPlan> {
+  async function readHeldPlans(): Promise<{
+    plans: HeldPlan[];
+    items: VariantMatchingBatchItemDto[];
+  }> {
     const held: HeldStock = { form: assignIds(getForm(), saved), saved };
     const ids = planHeldMatchings(held.form, held.saved, masterId).map(
       (item) => item.variantId
     );
-    const plans: HeldPlan[] = [];
+    const items: VariantMatchingBatchItemDto[] = [];
 
     for (const part of chunk(ids, STATUS_CHUNK)) {
       assertAccess('matching');
-      plans.push(...compareHeld(held, await api.readMatchings(part)));
+      items.push(...(await api.readMatchings(part)));
+    }
+
+    return { plans: compareHeld(held, items), items };
+  }
+
+  function showServerValues(
+    refused: RefusedEdits[],
+    items: VariantMatchingBatchItemDto[]
+  ) {
+    const shown = new Map(
+      refused.map(({ current }) => [current.variantId, current])
+    );
+
+    saved = acceptReadMatchings(
+      saved,
+      items.filter((item) => shown.has(item.variantId))
+    );
+    updateForm((form) => ({
+      ...form,
+      rows: form.rows.map((row) => shown.get(row.variantId) ?? row),
+    }));
+  }
+
+  async function planHeldStock(): Promise<HeldStockPlan> {
+    const { plans, items } = await readHeldPlans();
+    const refused = plans.flatMap((plan) => plan.refused ?? []);
+
+    if (refused.length > 0) {
+      showServerValues(refused, items);
     }
 
     return {
       changes: plans.flatMap(({ change }) => change ?? []),
-      refused: plans.flatMap(({ refused }) => refused ?? []),
+      refused,
+    };
+  }
+
+  async function findUnapplied(): Promise<Unapplied> {
+    const { plans } = await readHeldPlans();
+    const rules = saved.rules && (await api.readRules());
+
+    return {
+      options: plans
+        .filter((plan) => plan.change || plan.refused)
+        .map(({ row, server }) => ({ row, current: server })),
+      hasOtherPrices:
+        rules !== null &&
+        planPrices(assignIds(getForm(), saved), { ...saved, rules }) !== null,
     };
   }
 
@@ -679,6 +730,15 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
         0,
 
     planHeldStock,
+    findUnapplied,
+
+    noteRefusal: (error: unknown) => {
+      if (parseServerError(error).code === 'DRAFT_OWNED_BY_OTHER') {
+        isTakenOver = true;
+      }
+
+      return isTakenOver;
+    },
 
     settleHeldStock: () => {
       isHeldSettled = true;

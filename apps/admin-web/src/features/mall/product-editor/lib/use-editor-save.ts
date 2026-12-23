@@ -25,6 +25,7 @@ import {
   createEditorSaver,
   type EditorSaverInput,
   type NewSkuResult,
+  type Unapplied,
 } from './editor-saver';
 import { findTakenNames } from './find-skus';
 import { readMatchings } from './load-editor';
@@ -63,6 +64,8 @@ type EditorSave = {
   isTakenOver: () => boolean;
   hasHeldStock: () => boolean;
   planHeldStock: () => Promise<HeldStockPlan>;
+  findUnapplied: () => Promise<Unapplied>;
+  reportRefusal: (error: unknown) => void;
   settleHeldStock: () => void;
 };
 
@@ -249,6 +252,15 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
     return flush();
   }, [flush, queue, saver]);
 
+  const reportRefusal = useCallback(
+    (error: unknown) => {
+      if (saver.noteRefusal(error)) {
+        queue.schedule();
+      }
+    },
+    [queue, saver]
+  );
+
   const confirmed = Object.values(access).every((step) => step !== 'unknown');
 
   useEffect(() => {
@@ -271,6 +283,8 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
     isTakenOver: saver.isTakenOver,
     hasHeldStock: saver.hasHeldStock,
     planHeldStock: saver.planHeldStock,
+    findUnapplied: saver.findUnapplied,
+    reportRefusal,
     settleHeldStock: saver.settleHeldStock,
   };
 }

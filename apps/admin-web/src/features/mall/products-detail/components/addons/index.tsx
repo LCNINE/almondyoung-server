@@ -172,10 +172,12 @@ function ProductDetailAddonsContent({
   masterId,
   versionId,
   onWorkChange,
+  onRefused,
 }: {
   masterId: string;
   versionId: string;
   onWorkChange?: ReportWork;
+  onRefused?: (error: unknown) => void;
 }) {
   const { data: detail } = useProductDetailSuspense(masterId, versionId);
   const addons = useVersionAddons(masterId, versionId);
@@ -286,6 +288,7 @@ function ProductDetailAddonsContent({
           toast.success('선택 옵션을 저장했습니다.');
         },
         onError: (error) => {
+          onRefused?.(error);
           toast.error(
             error instanceof Error
               ? error.message
@@ -407,7 +410,11 @@ export function ProductDetailAddons({
   masterId,
   versionId,
   onWorkChange,
-}: Props & { onWorkChange?: ReportWork }) {
+  onRefused,
+}: Props & {
+  onWorkChange?: ReportWork;
+  onRefused?: (error: unknown) => void;
+}) {
   const active = useActiveVersion(masterId, !versionId);
   const resolvedVersionId = resolveAddonVersionId(versionId, active.data?.id);
 
@@ -431,6 +438,7 @@ export function ProductDetailAddons({
             masterId={masterId}
             versionId={resolvedVersionId}
             onWorkChange={onWorkChange}
+            onRefused={onRefused}
           />
         </Suspense>
       </CardErrorBoundary>

@@ -557,6 +557,10 @@ type Server = ReturnType<typeof createServer>;
 async function apply(editor: ReturnType<typeof openEditor>, server: Server) {
   const plan = await editor.saver.planHeldStock();
 
+  if (plan.refused.length > 0) {
+    return plan.refused;
+  }
+
   server.publish(plan.changes);
   editor.saver.settleHeldStock();
 
@@ -2383,6 +2387,19 @@ describe('판매 중 상품', () => {
       expect(editor.form().rows[0].price).toBe(2000);
     });
 
+    it('추가 상품이나 수량 할인 저장이 같은 이유로 거절됐다고 들어도 저장을 멈춘다', async () => {
+      const server = createServer();
+      const editor = openEditor(server);
+
+      expect(editor.saver.noteRefusal(new Error('timeout'))).toBe(false);
+      expect(editor.saver.noteRefusal(taken())).toBe(true);
+
+      const count = server.calls.length;
+      editor.editRow(0, { price: 2000 });
+      await expect(editor.saver.save()).rejects.toThrow();
+      expect(server.calls).toHaveLength(count);
+    });
+
     it('다른 이유의 거절은 이어받은 것으로 보지 않는다', async () => {
       const server = createServer();
       const editor = openEditor(server);
@@ -2514,6 +2531,9 @@ describe('판매 중 상품', () => {
       const refused = await apply(editor, server);
 
       expect(refused).toMatchObject([{ row: { sku: { id: 'sku-mine' } } }]);
+      expect(server.sent.held).toEqual([]);
+      expect(editor.form().rows[0].sku?.id).toBe('sku-newer');
+      expect(await apply(editor, server)).toEqual([]);
       expect(server.matchings.get(ids[0])?.links).toEqual([
         { skuId: 'sku-newer', quantity: 4 },
       ]);
@@ -2556,31 +2576,40 @@ describe('판매 중 상품', () => {
           const refused = await apply(editor, server);
 
           expect(server.matchings.get(id)?.links).toEqual(links);
-          expect(server.sent.held).toEqual([[]]);
+          expect(server.sent.held).toEqual([]);
+          expect(server.isLive()).toBe(false);
           expect(refused).toMatchObject([
             { row: { label: '레드', quantityPerSale: 3 } },
           ]);
           expect(toLinks(refused[0].current)).toEqual(links);
+          expect(toLinks(editor.form().rows[0])).toEqual(links);
+          expect(editor.saver.hasHeldStock()).toBe(false);
         }
       );
 
-      it.each(NEWER)('%s 두어도 판매 방식은 저장한다', async (_name, links) => {
-        const { server, editor, id, relink } = await holdQuantity({
-          saleMode: 'soldOut',
-        });
-        relink(links);
+      it.each(NEWER)(
+        '%s 둔 것을 알린 뒤 다시 반영하면 판매 방식만 보낸다',
+        async (_name, links) => {
+          const { server, editor, id, relink } = await holdQuantity({
+            saleMode: 'soldOut',
+          });
+          relink(links);
 
-        const refused = await apply(editor, server);
+          const refused = await apply(editor, server);
 
-        expect(server.matchings.get(id)).toMatchObject({
-          links,
-          policy: { availabilityOverride: 'manual_out_of_stock' },
-        });
-        expect(server.sent.held.flat().map((held) => 'links' in held)).toEqual([
-          false,
-        ]);
-        expect(refused).toHaveLength(1);
-      });
+          expect(server.sent.held).toEqual([]);
+          expect(server.policyOf(id).availabilityOverride).toBeNull();
+          expect(await apply(editor, server)).toEqual([]);
+          expect(server.matchings.get(id)).toMatchObject({
+            links,
+            policy: { availabilityOverride: 'manual_out_of_stock' },
+          });
+          expect(
+            server.sent.held.flat().map((held) => 'links' in held)
+          ).toEqual([false]);
+          expect(refused).toHaveLength(1);
+        }
+      );
 
       it('같은 재고의 수량만 바뀌었어도 덮어쓰지 않고 알려 준다', async () => {
         const { server, editor, id, relink } = await holdQuantity();
@@ -2714,6 +2743,8 @@ describe('판매 중 상품', () => {
         policy: { ...DEFAULT_POLICY, preStockSellable: false },
       });
 
+      expect(await apply(editor, server)).toHaveLength(1);
+      expect(server.sent.held).toEqual([]);
       await apply(editor, server);
 
       expect(server.matchings.get(id)?.policy).toMatchObject({
@@ -2779,7 +2810,7 @@ describe('판매 중 상품', () => {
         }
       );
 
-      it('판매 방식만 두고 내 재고 연결은 저장한다', async () => {
+      it('판매 방식이 그 사이 바뀌었으면 아무것도 반영하지 않고 서버 값을 보여 주며, 다시 반영하면 내 재고 연결만 보낸다', async () => {
         const { server, editor, id, changeElsewhere } = await hold({
           sku: { id: 'sku-mine', name: '내 재고' },
           saleMode: 'comingSoon',
@@ -2789,11 +2820,47 @@ describe('판매 중 상품', () => {
         const [refused, ...others] = await apply(editor, server);
 
         expect(others).toEqual([]);
+        expect(toLinks(refused.row)).toEqual(toLinks(refused.current));
+        expect(server.sent.held).toEqual([]);
+        expect(server.isLive()).toBe(false);
+        expect(server.matchings.get(id)?.links).toEqual([
+          { skuId: 'sku-0', quantity: 1 },
+        ]);
+        expect(editor.form().rows[0]).toMatchObject({
+          saleMode: 'soldOut',
+          sku: { id: 'sku-mine' },
+        });
+        expect(editor.saver.hasHeldStock()).toBe(true);
+
+        expect(await apply(editor, server)).toEqual([]);
+        expect(server.sent.held).toEqual([
+          [
+            {
+              variantId: id,
+              links: [{ skuId: 'sku-mine', quantity: 1 }],
+              expected: { links: [{ skuId: 'sku-0', quantity: 1 }] },
+            },
+          ],
+        ]);
         expect(server.matchings.get(id)).toMatchObject({
           links: [{ skuId: 'sku-mine' }],
           policy: SOLD_OUT,
         });
-        expect(toLinks(refused.row)).toEqual(toLinks(refused.current));
+      });
+
+      it('다시 고르면 고른 값을 서버 값 위에 보낸다', async () => {
+        const { server, editor, id, changeElsewhere } = await hold({
+          saleMode: 'comingSoon',
+        });
+        changeElsewhere(SOLD_OUT);
+        await apply(editor, server);
+        editor.editRow(0, { saleMode: 'comingSoon', date: '2027-01-01' });
+
+        expect(await apply(editor, server)).toEqual([]);
+        expect(server.policyOf(id)).toMatchObject({
+          availabilityOverride: 'coming_soon',
+          comingSoonDate: '2027-01-01',
+        });
       });
 
       it('재고 연결과 판매 방식을 모두 두면 옵션을 한 번만 알려 준다', async () => {
@@ -2847,6 +2914,32 @@ describe('판매 중 상품', () => {
               server.policyOf(id).availabilityOverride === 'manual_out_of_stock'
           )
       ).toBe(true);
+    });
+
+    it('응답이 끊긴 뒤 확인하면 들어가지 않은 옵션과 다른 가격을 알려 준다', async () => {
+      const { server, editor, ids } = holdTwo();
+      editor.editRow(0, { price: 1000 });
+      await editor.saver.save();
+      const plan = await editor.saver.planHeldStock();
+      server.publish(plan.changes.slice(0, 1));
+
+      const partly = await editor.saver.findUnapplied();
+
+      expect(partly.hasOtherPrices).toBe(false);
+      expect(partly.options).toMatchObject([
+        { row: { saleMode: 'soldOut' }, current: { saleMode: 'backorder' } },
+      ]);
+
+      server.publish(plan.changes.slice(1));
+      server.setRules({ basePriceRules: [], membershipPriceRules: [] });
+
+      expect(await editor.saver.findUnapplied()).toEqual({
+        options: [],
+        hasOtherPrices: true,
+      });
+      expect(server.policyOf(ids[1]).availabilityOverride).toBe(
+        'manual_out_of_stock'
+      );
     });
 
     it('보낼 것이 없으면 아무것도 읽지 않는다', async () => {

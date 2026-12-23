@@ -16,6 +16,7 @@ import { guardedNavigate, navigateTo } from '@/lib/navigation-guard';
 import { writeServerPolicy } from '../lib/server-policy.fixture';
 import type {
   BulkUpsertMatchingItemDto,
+  HeldStockChangeDto,
   VariantMatchingBatchItemDto,
 } from '@/lib/types/dto/matching';
 import type { MasterVersionDto } from '@/lib/types/dto/products';
@@ -263,6 +264,19 @@ async function openApply() {
   });
 }
 
+function applyHeld(heldStock: HeldStockChangeDto[] = []) {
+  heldStock.forEach(({ variantId, links, policy = {} }) =>
+    store(
+      {
+        variantId,
+        links: links ?? readStored(variantId).matching?.links ?? [],
+        policy,
+      },
+      links === undefined
+    )
+  );
+}
+
 async function confirm(times = 1) {
   const button = await screen.findByRole('button', { name: '반영하기' });
   await act(async () => {
@@ -315,7 +329,10 @@ beforeEach(() => {
     basePriceRules: [],
     membershipPriceRules: [],
   });
-  mockPublish.mockImplementation(async ({ versionId }) => sell(versionId));
+  mockPublish.mockImplementation(async ({ versionId, heldStock }) => {
+    applyHeld(heldStock);
+    sell(versionId);
+  });
   mockSaveMatchings.mockImplementation(
     async ({ items }: { items: BulkUpsertMatchingItemDto[] }) => ({
       data: items.map((item) => store(item)),
@@ -529,6 +546,14 @@ describe('판매 중 상품 고치기', () => {
     expect(dialog.textContent).toMatch(
       /저장하지 못한 내용은 사라지고, 저장된 내용을 다시 불러와요/
     );
+    await waitFor(() =>
+      expect(dialog.textContent).toMatch(/김직원 님이 작성하고 있었어요/)
+    );
+    tree = tree.map((version) =>
+      version.id === 'ver-draft'
+        ? { ...version, draftOwnerId: 'third' }
+        : version
+    );
     await act(async () => {
       fireEvent.click(
         within(dialog).getByRole('button', { name: '이어서 작성하기' })
@@ -655,8 +680,9 @@ describe('판매 중 상품 고치기', () => {
 describe('쇼핑몰에 반영', () => {
   it('바뀐 내용을 보여 주고, 두 번 눌러도 재고 연결과 판매 방식을 실어 한 번만 반영한다', async () => {
     const order: string[] = [];
-    mockPublish.mockImplementation(async ({ versionId }) => {
+    mockPublish.mockImplementation(async ({ versionId, heldStock }) => {
       order.push('publish');
+      applyHeld(heldStock);
       sell(versionId);
     });
     mount();
@@ -744,7 +770,8 @@ describe('쇼핑몰에 반영', () => {
     editSaleMode();
     await openApply();
     await screen.findByText('1가지를 쇼핑몰에 반영할까요?');
-    mockPublish.mockImplementation(async () => {
+    mockPublish.mockImplementation(async ({ heldStock }) => {
+      applyHeld(heldStock);
       sell('ver-draft');
       throw new Error('timeout');
     });
@@ -754,6 +781,71 @@ describe('쇼핑몰에 반영', () => {
     expect(mockSaveMatchings).not.toHaveBeenCalled();
     expect(mockRefresh).toHaveBeenCalledWith('m-1', 'ver-draft');
     expect(reopen).toHaveBeenCalledWith(null);
+  });
+
+  it('응답이 끊긴 사이 다른 사람이 같은 드래프트를 반영해 내 판매 방식이 빠졌으면, 마쳤다고 하지 않고 빠진 옵션을 알려 준다', async () => {
+    mount();
+    editSaleMode();
+    await openApply();
+    mockPublish.mockImplementation(async () => {
+      sell('ver-draft');
+      throw new Error('timeout');
+    });
+    await confirm();
+
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog.textContent).toMatch(/적용되지 않은 값이 있어요/);
+    expect(dialog.textContent).toMatch(/값1/);
+    expect(dialog.textContent).toMatch(/품절로 표시/);
+    expect(reopen).not.toHaveBeenCalled();
+    expect(guarded()).toBe(true);
+
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: '최신 내용 보기' })
+    );
+    expect(reopen).toHaveBeenCalledWith(null);
+  });
+
+  it('다른 사람이 같은 드래프트를 먼저 반영해 내 요청이 거절됐으면, 버전이 판매 중이어도 성공으로 보지 않는다', async () => {
+    mount();
+    editSaleMode();
+    await openApply();
+    mockPublish.mockImplementation(async () => {
+      sell('ver-draft');
+      throw Object.assign(new Error('refused'), {
+        response: {
+          status: 400,
+          data: { message: 'Only draft or inactive versions can be published' },
+        },
+      });
+    });
+    await confirm();
+
+    expect(await screen.findByText('다른 사람이 먼저 반영했어요')).toBeTruthy();
+    expect(mockPublish).toHaveBeenCalledTimes(1);
+    expect(reopen).not.toHaveBeenCalled();
+    expect(readStored('var-1').stockPolicy.availabilityOverride).toBeNull();
+    expect(guarded()).toBe(true);
+  });
+
+  it('거절됐고 판매 중인 버전도 그대로면 서버가 알려 준 이유를 보여 준다', async () => {
+    mount();
+    editSaleMode();
+    await openApply();
+    mockPublish.mockRejectedValueOnce(
+      Object.assign(new Error('refused'), {
+        response: {
+          status: 400,
+          data: { message: '판매가가 0원 이하인 옵션이 1개 있습니다' },
+        },
+      })
+    );
+    await confirm();
+
+    expect(
+      await screen.findByText('판매가가 0원 이하인 옵션이 1개 있습니다')
+    ).toBeTruthy();
+    expect(reopen).not.toHaveBeenCalled();
   });
 
   it('응답이 끊기고 반영되지 않았으면 알려 주고 저절로 다시 보내지 않는다', async () => {
@@ -785,6 +877,7 @@ describe('쇼핑몰에 반영', () => {
       await screen.findByText(/반영됐는지 확인하지 못했어요/)
     ).toBeTruthy();
 
+    applyHeld(mockPublish.mock.calls[0][0].heldStock);
     sell('ver-draft');
     await confirm();
 
@@ -837,7 +930,7 @@ describe('쇼핑몰에 반영', () => {
     expect(mockPublish).not.toHaveBeenCalled();
   });
 
-  it('그 사이 연결이 바뀌어 넣지 못한 수량은 옵션 이름과 함께 알려 주고, 확인하면 최신 내용을 연다', async () => {
+  it('그 사이 연결이 바뀌었으면 반영하지 않고 옵션 이름과 지금 값을 알려 주며, 화면을 그 값으로 바꿔 다시 고르게 한다', async () => {
     mount();
     fireEvent.click(screen.getByRole('button', { name: '값1 더보기' }));
     fireEvent.change(screen.getByLabelText('1개 팔리면 빠지는 재고'), {
@@ -855,19 +948,22 @@ describe('쇼핑몰에 반영', () => {
     });
 
     const dialog = await screen.findByRole('alertdialog');
-    expect(dialog.textContent).toMatch(/적용하지 못한 값이 있어요/);
-    expect(dialog.textContent).toMatch(/값1/);
-    expect(dialog.textContent).toMatch(/1개 팔리면 5개/);
-    expect(mockSaveMatchings).not.toHaveBeenCalled();
-    expect(mockPublish).toHaveBeenCalledWith(
-      expect.objectContaining({ heldStock: [] })
+    expect(dialog.textContent).toMatch(
+      /그 사이 다른 곳에서 바뀐 값이 있어서 반영하지 않았어요/
     );
+    expect(dialog.textContent).toMatch(/값1/);
+    expect(dialog.textContent).toMatch(/내가 고른 값.*1개 팔리면 5개/);
+    expect(mockSaveMatchings).not.toHaveBeenCalled();
+    expect(mockPublish).not.toHaveBeenCalled();
     expect(reopen).not.toHaveBeenCalled();
 
-    fireEvent.click(
-      within(dialog).getByRole('button', { name: '최신 내용 보기' })
+    fireEvent.click(within(dialog).getByRole('button', { name: '닫기' }));
+    fireEvent.blur(screen.getByLabelText('1개 팔리면 빠지는 재고'));
+
+    expect(screen.getByLabelText('1개 팔리면 빠지는 재고')).toHaveProperty(
+      'value',
+      '1'
     );
-    expect(reopen).toHaveBeenCalledWith(null);
   });
 
   it('그대로 둔 값이 화면에서 내 값과 같아 보이면 알리지 않고 마친다', async () => {

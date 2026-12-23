@@ -100,6 +100,8 @@ const reporters = {
   },
 };
 
+const onRefused = jest.fn();
+
 function defer<T>() {
   let resolve: (value: T) => void = () => undefined;
   let reject: (error: Error) => void = () => undefined;
@@ -120,6 +122,7 @@ function Harness() {
       versionId="ver-1"
       info={info}
       reporters={reporters}
+      onRefused={onRefused}
       onChange={(change) => setInfo((current) => ({ ...current, ...change }))}
     />
   );
@@ -225,6 +228,9 @@ describe('수량 할인', () => {
     fireEvent.click(screen.getByText('저장'));
 
     await waitFor(() => expect(work.discount).toBe('failed'));
+    expect(onRefused).toHaveBeenCalledWith(
+      expect.objectContaining({ message: '저장 실패' })
+    );
 
     fireEvent.change(screen.getByLabelText('1구간 최소 수량'), {
       target: { value: '3' },
@@ -290,6 +296,9 @@ describe('추가 상품', () => {
     fireEvent.click(screen.getByText('저장'));
 
     await waitFor(() => expect(work.addons).toBe('failed'));
+    expect(onRefused).toHaveBeenCalledWith(
+      expect.objectContaining({ message: '저장 실패' })
+    );
   });
 });
 

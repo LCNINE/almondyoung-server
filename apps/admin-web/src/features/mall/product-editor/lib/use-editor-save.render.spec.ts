@@ -211,6 +211,28 @@ it('바뀐 가격을 이 버전에 저장하고 상태를 알려 준다', async 
   expect(mockUpdateVersion).not.toHaveBeenCalled();
 });
 
+it('추가 상품이나 수량 할인이 다른 직원 것이라 거절됐다고 알리면 저장을 멈추고 그 뒤로 보내지 않는다', async () => {
+  const { ref, result } = setup();
+  const taken = Object.assign(new Error('forbidden'), {
+    response: { status: 403, data: { code: 'DRAFT_OWNED_BY_OTHER' } },
+  });
+
+  act(() => result.current.reportRefusal(new Error('timeout')));
+  expect(result.current.isTakenOver()).toBe(false);
+
+  act(() => result.current.reportRefusal(taken));
+  await act(() => result.current.flush().catch(() => undefined));
+
+  expect(result.current.isTakenOver()).toBe(true);
+  expect(result.current.state).toBe('error');
+
+  editPrice(ref);
+  act(() => result.current.schedule());
+  await act(() => result.current.flush().catch(() => undefined));
+
+  expect(mockReplaceRules).not.toHaveBeenCalled();
+});
+
 it('가격 권한이 없으면 가격을 보내지 않고 저장은 성공한다', async () => {
   mockDenied = ['catalog.price.write'];
   const { ref, result } = setup();

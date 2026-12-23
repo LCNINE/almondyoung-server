@@ -32,6 +32,7 @@ type Props = {
   versionId: string;
   readonly: boolean;
   onWorkChange?: ReportWork;
+  onRefused?: (error: unknown) => void;
 };
 
 const TODAY_COPY = {
@@ -58,6 +59,7 @@ export function QuantityDiscountSection({
   versionId,
   readonly,
   onWorkChange,
+  onRefused,
 }: Props) {
   const { data: version } = useVersionDetail(masterId, versionId);
   const {
@@ -145,6 +147,7 @@ export function QuantityDiscountSection({
           setRejected({ versionId, violations });
           setFailed(true);
           setSettling(false);
+          onRefused?.(e);
           toast.error(
             violations.length > 0
               ? copy.invalid

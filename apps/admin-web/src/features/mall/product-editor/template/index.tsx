@@ -190,6 +190,8 @@ export function ProductEditor({
     isTakenOver,
     hasHeldStock,
     planHeldStock,
+    findUnapplied,
+    reportRefusal,
     settleHeldStock,
   } = useEditorSave({
     masterId,
@@ -236,6 +238,7 @@ export function ProductEditor({
     flush,
     isUnsettled: () => getUnsettled().length > 0,
     planHeldStock,
+    findUnapplied,
     settleHeldStock,
     onApplied: () => {
       toast.success('쇼핑몰에 반영했어요.');
@@ -725,6 +728,7 @@ export function ProductEditor({
                     ? undefined
                     : () => void createDraft().catch(() => undefined)
                 }
+                onRefused={reportRefusal}
                 onChange={editInfo}
               />
             </div>

@@ -46,6 +46,7 @@ type Props = {
   live?: MasterVersionDetailDto;
   isViewOnly?: boolean;
   onPrepare?: () => void;
+  onRefused?: (error: unknown) => void;
   onChange: (change: Partial<BasicInformationFormValues>) => void;
 };
 
@@ -145,6 +146,7 @@ export function MoreSettings({
   live,
   isViewOnly = false,
   onPrepare,
+  onRefused,
   onChange,
 }: Props) {
   return (
@@ -252,6 +254,7 @@ export function MoreSettings({
             versionId={versionId}
             readonly={onPrepare !== undefined || isViewOnly}
             onWorkChange={reporters.discount}
+            onRefused={onRefused}
           />
         </Fold>
 
@@ -262,6 +265,7 @@ export function MoreSettings({
               masterId={masterId}
               versionId={versionId}
               onWorkChange={reporters.addons}
+              onRefused={onRefused}
             />
           </fieldset>
         </Fold>

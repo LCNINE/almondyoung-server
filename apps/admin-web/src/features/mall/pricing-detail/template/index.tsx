@@ -129,7 +129,7 @@ export default function PricingDetailTemplate({ masterId }: Props) {
       { masterId, versionId: selectedVersionId },
       {
         onSuccess: () => toast.success('가격 룰이 삭제되었습니다.'),
-        onError: () => toast.error('삭제에 실패했습니다.'),
+        onError: (e: unknown) => toast.error(saveErrorMessage(e, '삭제에 실패했습니다.')),
       },
     );
   };

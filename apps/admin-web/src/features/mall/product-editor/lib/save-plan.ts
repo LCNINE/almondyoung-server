@@ -732,6 +732,8 @@ export type HeldPlan = {
   variantId: string;
   change: HeldStockChangeDto | null;
   refused: RefusedEdits | null;
+  row: EditorRow;
+  server: EditorRow;
 };
 
 export type HeldStockPlan = {
@@ -775,6 +777,14 @@ export function compareHeld(
     return [
       {
         variantId,
+        row,
+        server: {
+          ...row,
+          saleMode: readSaleMode(now.policy),
+          date: readSaleDate(now.policy),
+          discontinuing: now.policy.discontinuing ?? false,
+          ...(readLinks(item) ?? NO_LINKS),
+        },
         change:
           sendsLink || sendsPolicy
             ? {

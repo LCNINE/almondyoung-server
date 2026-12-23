@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { parseServerError } from '@/lib/api/server-error';
 import { useTakeOverDraftVersion } from '@/lib/services/products/mutations';
+import { useStaffNames } from '@/lib/services/users/queries';
 
 export const TAKE_OVER_LABEL = '이어서 작성하기';
 
@@ -38,15 +39,34 @@ export function TakeOver({
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [owner, setOwner] = useState<{ id: string | null } | null>(null);
+  const { data: names } = useStaffNames(owner?.id ? [owner.id] : []);
+  const ownerName = names?.get(owner?.id ?? '');
+
+  async function show() {
+    setError(null);
+    setOwner(null);
+    setOpen(true);
+
+    try {
+      setOwner({ id: await readOwnerId() });
+    } catch {
+      setError(
+        '지금 누가 작성하는지 확인하지 못했어요. 닫고 다시 눌러 주세요.'
+      );
+    }
+  }
 
   async function confirm() {
+    if (!owner) {
+      return;
+    }
+
     setBusy(true);
     setError(null);
 
     try {
-      const expectedOwnerId = await readOwnerId();
-
-      await takeOver({ masterId, versionId, expectedOwnerId });
+      await takeOver({ masterId, versionId, expectedOwnerId: owner.id });
       toast.success('이제 이어서 작성할 수 있어요.');
       setOpen(false);
       onTaken();
@@ -67,10 +87,7 @@ export function TakeOver({
         size="sm"
         variant="outline"
         className="mt-2"
-        onClick={() => {
-          setError(null);
-          setOpen(true);
-        }}
+        onClick={() => void show()}
       >
         {TAKE_OVER_LABEL}
       </Button>
@@ -89,6 +106,7 @@ export function TakeOver({
               다른 직원이 작성하던 상품입니다. 이어서 작성할까요?
             </AlertDialogTitle>
             <AlertDialogDescription>
+              {ownerName && `${ownerName} 님이 작성하고 있었어요. `}
               이어서 작성하면 그 직원은 볼 수만 있어요.
               {losesEdits &&
                 ' 이 화면에서 저장하지 못한 내용은 사라지고, 저장된 내용을 다시 불러와요.'}
@@ -105,7 +123,7 @@ export function TakeOver({
             <AlertDialogCancel disabled={busy}>닫기</AlertDialogCancel>
             <Button
               type="button"
-              disabled={busy}
+              disabled={busy || !owner}
               onClick={() => void confirm()}
             >
               {busy && <Spinner size="sm" />}
