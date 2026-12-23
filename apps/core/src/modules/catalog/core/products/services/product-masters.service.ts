@@ -1477,7 +1477,7 @@ export class ProductMastersService {
   async hardDelete(id: string, userId: string, tx?: DbTransaction): Promise<{ deleted: boolean }> {
     return await this.db.run(async (tx) => {
       const [initial] = await tx
-        .select({ masterId: productMasterVersions.masterId })
+        .select({ masterId: productMasterVersions.masterId, status: productMasterVersions.status })
         .from(productMasterVersions)
         .where(eq(productMasterVersions.id, id));
 
@@ -1491,6 +1491,10 @@ export class ProductMastersService {
 
       if (!product) {
         throw new NotFoundException(`Product with ID ${id} not found`);
+      }
+
+      if (product.status !== initial.status) {
+        throw new ConflictError('그사이 버전의 상태가 바뀌어 지우지 않았습니다. 다시 확인해 주세요.');
       }
 
       await recordProductAudit(tx, { masterId: product.masterId, versionId: id, action: 'hard_deleted', userId });

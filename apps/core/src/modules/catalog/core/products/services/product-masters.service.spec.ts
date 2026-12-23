@@ -429,6 +429,28 @@ describe('ProductMastersService.hardDelete 잠금', () => {
     expect(lockProductMasters).toHaveBeenCalledWith(expect.anything(), ['m1']);
     expect(tx.delete).not.toHaveBeenCalled();
   });
+
+  it('잠금을 기다리는 사이 상태가 바뀌었으면(판매 시작 등) 지우지 않고 409 로 답한다', async () => {
+    const service: ProductMastersService = Reflect.construct(ProductMastersService, [
+      { run: (fn: (trx: unknown) => unknown, outer: unknown) => fn(outer) },
+    ]);
+    const reads = [[{ masterId: 'm1', status: 'draft' }], [{ id: 'v1', masterId: 'm1', status: 'active' }]];
+    const tx = {
+      select: jest.fn(() => ({ from: () => ({ where: async () => reads.shift() ?? [] }) })),
+      delete: jest.fn(),
+      insert: jest.fn(),
+    };
+
+    await expect(service.hardDelete('v1', 'user', Object.assign(Object.create(null), tx))).rejects.toThrow(
+      '그사이 버전의 상태가 바뀌어 지우지 않았습니다',
+    );
+
+    expect(tx.delete).not.toHaveBeenCalled();
+    expect(recordProductAudit).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ action: 'hard_deleted', versionId: 'v1' }),
+    );
+  });
 });
 
 describe('ProductMastersService.updateVersion 잠금', () => {
