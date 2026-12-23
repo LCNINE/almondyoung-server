@@ -128,6 +128,11 @@ jobs:
         working-directory: apps/medusa
         run: npm run test:integration:modules
 
-      - name: HTTP integration tests
+      # 스펙 파일이 한 프로세스에서 차례로 돌며 힙이 쌓인다. 둘로 나눠 두 번째 묶음은 새 프로세스에서 시작한다.
+      - name: HTTP integration tests (1/2)
         working-directory: apps/medusa
-        run: npm run test:integration:http
+        run: npm run test:integration:http -- --shard=1/2
+
+      - name: HTTP integration tests (2/2)
+        working-directory: apps/medusa
+        run: npm run test:integration:http -- --shard=2/2

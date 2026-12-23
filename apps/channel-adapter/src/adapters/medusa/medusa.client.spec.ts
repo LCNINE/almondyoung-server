@@ -949,30 +949,40 @@ describe('MedusaClient product sellable inventory projection', () => {
   });
 });
 
-describe('MedusaClient.removeProductFromPriceList', () => {
-  const logger = {
-    log: jest.fn(),
-    warn: jest.fn(),
-    debug: jest.fn(),
-    error: jest.fn(),
-  };
+describe('MedusaClient.syncProductMembershipPrices', () => {
+  function makeClient(response: { status: number; body: unknown }) {
+    const client = Object.create(MedusaClient.prototype) as MedusaClient;
+    const postAdmin = jest.fn().mockResolvedValue(response);
+    (client as any).postAdmin = postAdmin;
+    (client as any).logger = { log: jest.fn(), warn: jest.fn(), debug: jest.fn(), error: jest.fn() };
+    return { client, postAdmin };
+  }
 
-  beforeEach(() => {
-    jest.clearAllMocks();
+  it('replaces the membership prices with one request', async () => {
+    const { client, postAdmin } = makeClient({ status: 200, body: { created: 0, updated: 1, deleted: 0 } });
+    const prices = [{ variant_id: 'variant_1', amount: 90 }];
+
+    await client.syncProductMembershipPrices('prod_1', 'plist_1', prices);
+
+    expect(postAdmin).toHaveBeenCalledTimes(1);
+    expect(postAdmin).toHaveBeenCalledWith('/admin/membership-prices/products/prod_1', {
+      price_list_id: 'plist_1',
+      prices,
+    });
   });
 
-  it("clears all of a product's prices in a price list via the products remove route so re-sync replaces instead of appends", async () => {
-    const fetch = jest.fn().mockResolvedValue({ price_list: { id: 'plist_1' } });
-    const client = Object.create(MedusaClient.prototype) as MedusaClient;
-    (client as any).sdk = { client: { fetch } };
-    (client as any).logger = logger;
+  it.each([
+    ['a gateway timeout', { status: 504, body: {} }, true],
+    ['a route the running Medusa does not have yet', { status: 404, body: {} }, true],
+    ['another request holding the product lock', { status: 409, body: { type: 'conflict' } }, true],
+    ['a rejected body', { status: 400, body: { type: 'invalid_data', message: 'bad' } }, false],
+  ])('throws on %s', async (_name, response, transient) => {
+    const { client } = makeClient(response);
 
-    await client.removeProductFromPriceList('plist_1', 'prod_123');
+    const error = await client.syncProductMembershipPrices('prod_1', 'plist_1', []).catch((e) => e);
 
-    expect(fetch).toHaveBeenCalledWith('/admin/price-lists/plist_1/products', {
-      method: 'post',
-      body: { remove: ['prod_123'] },
-    });
+    expect(error).toBeInstanceOf(Error);
+    expect(isTransientMedusaError(error)).toBe(transient);
   });
 });
 
