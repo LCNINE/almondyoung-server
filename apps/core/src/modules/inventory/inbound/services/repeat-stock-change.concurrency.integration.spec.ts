@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto';
-import { eq } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { makeDb } from '../../../fulfillment/services/__support__';
 import { DbTx, wmsTables } from '../../schema/inventory.schema';
 import { inRollbackTx, makeInboundService, makeInventoryCommandService } from './__fixtures__/inbound-harness';
@@ -39,7 +39,53 @@ describeIfDb('되풀이된 입고·출고 막기 (PostgreSQL)', () => {
       .values({ name: 'repeat-sku', code: `REPEAT-${suffix}`, holderId: holder.id })
       .returning();
 
-    return { warehouseId: warehouse.id, skuId: sku.id };
+    return { warehouseId: warehouse.id, skuId: sku.id, holderId: holder.id };
+  }
+
+  async function cleanup(at: Awaited<ReturnType<typeof seed>>, keys: string[]) {
+    await first.db.transaction(async (tx) => {
+      const events = await eventsOf(tx, at.skuId);
+      const receipts = await tx
+        .select({ id: wmsTables.inboundReceipts.id, journalId: wmsTables.inboundReceipts.journalId })
+        .from(wmsTables.inboundReceipts)
+        .where(eq(wmsTables.inboundReceipts.warehouseId, at.warehouseId));
+      const receiptIds = receipts.map(({ id }) => id);
+      const journalIds = [...receipts, ...events].flatMap(({ journalId }) => (journalId ? [journalId] : []));
+
+      await tx.delete(wmsTables.inboundWorkLogs).where(eq(wmsTables.inboundWorkLogs.warehouseId, at.warehouseId));
+      await tx
+        .delete(wmsTables.inboundReceiptLines)
+        .where(inArray(wmsTables.inboundReceiptLines.receiptId, receiptIds));
+      await tx.delete(wmsTables.inboundReceipts).where(inArray(wmsTables.inboundReceipts.id, receiptIds));
+      await tx.delete(wmsTables.stockLedgers).where(eq(wmsTables.stockLedgers.skuId, at.skuId));
+      await tx.delete(wmsTables.stockEvents).where(eq(wmsTables.stockEvents.skuId, at.skuId));
+      await tx.delete(wmsTables.stockJournals).where(inArray(wmsTables.stockJournals.id, journalIds));
+      await tx
+        .delete(wmsTables.inventoryIdempotencyRequests)
+        .where(inArray(wmsTables.inventoryIdempotencyRequests.key, keys));
+      await tx
+        .delete(wmsTables.abandonedOperationKeys)
+        .where(inArray(wmsTables.abandonedOperationKeys.operationKey, keys));
+      await tx.delete(wmsTables.locations).where(eq(wmsTables.locations.warehouseId, at.warehouseId));
+      await tx.delete(wmsTables.skus).where(eq(wmsTables.skus.id, at.skuId));
+      await tx.delete(wmsTables.holders).where(eq(wmsTables.holders.id, at.holderId));
+      await tx.delete(wmsTables.warehouses).where(eq(wmsTables.warehouses.id, at.warehouseId));
+    });
+  }
+
+  async function waitUntilLockBlocked(tx: DbTx, pid: number) {
+    for (let attempt = 0; attempt <= 400; attempt += 1) {
+      const [row] = await tx.execute<{ blocked: boolean }>(sql`
+        SELECT pg_backend_pid() = ANY(pg_blocking_pids(${pid}))
+          AND EXISTS (SELECT 1 FROM pg_locks WHERE pid = ${pid} AND locktype = 'advisory' AND NOT granted) AS blocked
+      `);
+
+      if (row.blocked) return;
+
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+
+    throw new Error('second receipt did not wait for the stock lock');
   }
 
   const bodyOf = (at: { warehouseId: string; skuId: string }, quantity = 3, knownEventIds: string[] = []) => ({
@@ -51,33 +97,52 @@ describeIfDb('되풀이된 입고·출고 막기 (PostgreSQL)', () => {
   const eventsOf = (tx: DbTx, skuId: string) =>
     tx.select().from(wmsTables.stockEvents).where(eq(wmsTables.stockEvents.skuId, skuId));
 
-  it('두 연결이 같은 상품을 다른 키로 동시에 입고하면 하나만 반영된다', async () => {
+  it('같은 상품을 다른 키로 동시에 입고하면 뒤 요청은 재고 잠금에서 기다렸다가 거절된다', async () => {
     const at = await first.db.transaction((tx) => seed(tx));
+    const [earlier, repeated] = [bodyOf(at), bodyOf(at)];
+    let later: Promise<unknown> | undefined;
 
-    const results = await Promise.allSettled([
-      makeInboundService(first.db).simpleInbound(bodyOf(at)),
-      makeInboundService(second.db).simpleInbound(bodyOf(at)),
-    ]);
-    const events = await first.db.transaction((tx) => eventsOf(tx, at.skuId));
+    try {
+      const [peer] = await second.sql<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
 
-    expect(results.map((result) => result.status).sort()).toEqual(['fulfilled', 'rejected']);
-    expect(results.find((result) => result.status === 'rejected')?.reason).toMatchObject({
-      ...REFUSED,
-      details: { recentSameStockChanges: [{ eventId: events[0].id, skuId: at.skuId, quantity: 3 }] },
-    });
-    expect(events).toHaveLength(1);
+      await first.db.transaction(async (tx) => {
+        await makeInboundService(first.db).simpleInbound(earlier, tx);
+        later = makeInboundService(second.db).simpleInbound(repeated);
+        later.catch(() => undefined);
+        await waitUntilLockBlocked(tx, peer.pid);
+      });
+
+      const refusal: unknown = await later?.then(
+        () => null,
+        (err: unknown) => err,
+      );
+      const events = await first.db.transaction((tx) => eventsOf(tx, at.skuId));
+
+      expect(events).toHaveLength(1);
+      expect(refusal).toMatchObject({
+        ...REFUSED,
+        details: { recentSameStockChanges: [{ eventId: events[0].id, skuId: at.skuId, quantity: 3 }] },
+      });
+    } finally {
+      await later?.catch(() => undefined);
+      await cleanup(at, [earlier.idempotencyKey, repeated.idempotencyKey]);
+    }
   });
 
   it('한 번 거절한 요청은 다시 와도 반영하지 않고, 반영한 요청은 저장한 응답을 돌려준다', async () => {
     const at = await first.db.transaction((tx) => seed(tx));
     const service = makeInboundService(first.db);
-    const applied = bodyOf(at);
-    const repeated = bodyOf(at);
-    const { receipt } = await service.simpleInbound(applied);
+    const [applied, repeated] = [bodyOf(at), bodyOf(at)];
 
-    await expect(service.simpleInbound(repeated)).rejects.toMatchObject(REFUSED);
-    await expect(service.simpleInbound(repeated)).rejects.toMatchObject({ name: 'OperationAbandonedError' });
-    expect((await service.simpleInbound(applied)).receipt.id).toBe(receipt.id);
+    try {
+      const { receipt } = await service.simpleInbound(applied);
+
+      await expect(service.simpleInbound(repeated)).rejects.toMatchObject(REFUSED);
+      await expect(service.simpleInbound(repeated)).rejects.toMatchObject({ name: 'OperationAbandonedError' });
+      expect((await service.simpleInbound(applied)).receipt.id).toBe(receipt.id);
+    } finally {
+      await cleanup(at, [applied.idempotencyKey, repeated.idempotencyKey]);
+    }
   });
 
   it('아는 기록, 다른 수량, 다른 창고, 취소한 입고, 60분이 지난 입고는 막지 않는다', async () => {

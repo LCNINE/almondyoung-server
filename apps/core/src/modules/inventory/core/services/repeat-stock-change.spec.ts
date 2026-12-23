@@ -317,6 +317,25 @@ describe('InboundService 되풀이 확인', () => {
     expect(recordArrival).toHaveBeenNthCalledWith(2, expect.not.objectContaining({ repeatCheck }), {});
   });
 
+  it('전수조사 입고는 되풀이 확인을 부탁한 요청만 거절을 기억한다', async () => {
+    const withIdempotency = jest.fn().mockResolvedValue({});
+    const service = serviceWith({ withIdempotency }, jest.fn());
+    const sentWith = (rememberRejection: boolean): [unknown, ...unknown[]] => [
+      expect.any(String),
+      dto.idempotencyKey,
+      expect.anything(),
+      expect.any(Function),
+      undefined,
+      { rememberRejection },
+    ];
+
+    await service.simpleInboundFullscan(dto);
+    await service.simpleInboundFullscan({ ...dto, repeatCheck: undefined });
+
+    expect(withIdempotency).toHaveBeenNthCalledWith(1, ...sentWith(true));
+    expect(withIdempotency).toHaveBeenNthCalledWith(2, ...sentWith(false));
+  });
+
   it('이미 반영한 키면 되풀이를 보기 전에 저장한 응답을 돌려준다', async () => {
     const stored = { requestHash: computeRequestHash(dto), response: { receipt: { id: 'r-1' }, lines: [] } };
     const trx = {
