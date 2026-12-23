@@ -1,6 +1,6 @@
 import { permissionNames } from '../auth/permissionNames';
 import { deniedByPermission, isBoxCheck } from './boxChecks';
-import type { StoredOperation } from './operationStore';
+import { isTooOldToResend, type StoredOperation } from './operationStore';
 import { describePendingWork, type PendingWorkPath } from './pendingWork';
 
 export interface WorkStatus {
@@ -11,7 +11,7 @@ export interface WorkStatus {
 }
 
 export function workStatus(all: StoredOperation[], now: number): WorkStatus {
-  const old = all.filter((o) => now - o.createdAt >= 29 * 86400000);
+  const old = all.filter((o) => isTooOldToResend(o, now));
   if (old.length) {
     const pending = describePendingWork(old);
     return {

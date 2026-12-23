@@ -112,22 +112,25 @@ describeIfDb('LabelQueueManager (DB integration, rollback-only)', () => {
       });
     });
 
-    it('합이 상한을 넘으면 상한으로 자른다', async () => {
+    it.each([
+      [true, LABEL_MAX_COPIES + 12],
+      [false, LABEL_MAX_COPIES],
+    ])('합이 상한을 넘으면 입고됨 줄은 모두 남기고 미입고 줄은 상한으로 자른다 (입고 %p)', async (received, copies) => {
       await inRollbackTx(db, async (trx) => {
         const { manager } = wire();
         const skuId = await seedSku(trx);
 
         await manager.add(
           [
-            { skuId, copies: LABEL_MAX_COPIES, received: true },
-            { skuId, copies: 5, received: true },
+            { skuId, copies: LABEL_MAX_COPIES, received },
+            { skuId, copies: 5, received },
           ],
           trx,
         );
-        await manager.add([{ skuId, copies: 7, received: true }], trx);
+        await manager.add([{ skuId, copies: 7, received }], trx);
 
         const [line] = await linesOf(trx, skuId);
-        expect(line.copies).toBe(LABEL_MAX_COPIES);
+        expect(line.copies).toBe(copies);
       });
     });
 

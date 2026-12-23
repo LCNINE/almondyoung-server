@@ -2,6 +2,7 @@ import { Select } from '../core/design/Select';
 import { useEffect, useState, type KeyboardEvent } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { useQueryClient } from '@tanstack/react-query';
+import { useHoldScreen } from '../core/operations/workArea';
 import { useWarehouse } from '../app/warehouse-context';
 import { localStoragePrefs, type DevicePrefs } from '../core/data/devicePrefs';
 import { errorMessage } from '../core/data/errorMessage';
@@ -34,9 +35,11 @@ import { LabelSettingWindow, PrintDialog } from './PrintDialog';
 import { AddToQueueDialog } from './AddToQueueDialog';
 import { LabelQueueWindow } from './LabelQueueWindow';
 import { useLabelQueue } from './labelQueue';
+import { useReceipts } from './putaway';
 import type { PrintRaw } from '../core/hardware/print/labelPrinter';
 import { Pager } from '../core/design/Pager';
 import { RestockDialog } from './RestockDialog';
+import { PutawayView } from './PutawayView';
 import { StockLayout } from './StockLayout';
 import { Chevron, Menu, type MenuItem } from './StockMenus';
 import { StockRows, StockRowsSkeleton } from './StockRows';
@@ -193,7 +196,7 @@ interface ProductPlan {
 export type StockDialog =
   | { kind: 'adjust'; group: StockGroup }
   | { kind: 'history'; group: StockGroup; sku: StockSku }
-  | { kind: 'edit'; skuId: string }
+  | { kind: 'edit'; skuId: string; groupName: string }
   | { kind: 'print' }
   | { kind: 'queue-add' }
   | { kind: 'queue' }
@@ -234,12 +237,22 @@ export function StockListPage({
   } | null>(null);
   const [dialog, setDialog] = useState<StockDialog | null>(null);
   const queue = useLabelQueue('created');
+  const [queueReceipts, noteReceipt] = useReceipts();
   const [msg, setMsg] = useState('');
   const [batching, setBatching] = useState(false);
   const [io, setIo] = useState<{
     mode: 'in' | 'out';
     group?: StockGroup;
   } | null>(() => (initialIo ? { mode: initialIo } : null));
+
+  const [putaway, setPutaway] = useState<{
+    warehouseId: string;
+    skuId?: string;
+  } | null>(null);
+  const openPutaway = (at: string, skuId?: string) =>
+    setPutaway({ warehouseId: at, skuId });
+
+  useHoldScreen(io !== null || dialog !== null || putaway !== null);
 
   const qc = useQueryClient();
   const updateSku = useUpdateSku();
@@ -635,8 +648,12 @@ export function StockListPage({
     io: (group: StockGroup, mode: 'in' | 'out') => setIo({ mode, group }),
     history: (group: StockGroup, sku: StockSku) =>
       setDialog({ kind: 'history', group, sku }),
-    edit: (_group: StockGroup, sku: StockSku) =>
-      setDialog({ kind: 'edit', skuId: sku.skuId }),
+    edit: (group: StockGroup, sku: StockSku) =>
+      setDialog({
+        kind: 'edit',
+        skuId: sku.skuId,
+        groupName: group.groupName,
+      }),
   };
 
   return (
@@ -649,6 +666,32 @@ export function StockListPage({
         setPage(1);
       }}
       onOpenIo={(mode) => setIo({ mode })}
+      overlay={
+        putaway ? (
+          <PutawayView
+            warehouseId={putaway.warehouseId}
+            skuId={putaway.skuId}
+            back={{
+              label:
+                dialog?.kind === 'queue' ? '인쇄대기 목록으로' : '상품 입고로',
+              run: () => setPutaway(null),
+            }}
+            onReceipt={noteReceipt}
+          />
+        ) : dialog?.kind === 'edit' ? (
+          <SkuEditDialog
+            key={dialog.skuId}
+            skuId={dialog.skuId}
+            groupName={dialog.groupName}
+            onReceipt={noteReceipt}
+            onClose={() => setDialog(null)}
+            onDone={(text) => {
+              setDialog(null);
+              setMsg(text);
+            }}
+          />
+        ) : null
+      }
       onEscape={() => {
         if (!menu) return false;
 
@@ -1083,6 +1126,9 @@ export function StockListPage({
           onClose={() => setIo(null)}
           onHistory={(group, sku) => setDialog({ kind: 'history', group, sku })}
           onOpenQueue={() => setDialog({ kind: 'queue' })}
+          onPutaway={openPutaway}
+          covered={dialog?.kind === 'queue'}
+          queueReceipts={io.mode === 'in' ? queueReceipts : undefined}
           prefs={prefs}
         />
       )}
@@ -1121,6 +1167,9 @@ export function StockListPage({
           warehouseId={warehouseId}
           prefs={prefs}
           print={print}
+          onReceipt={noteReceipt}
+          queueReceipts={queueReceipts}
+          onPutaway={openPutaway}
           onClose={() => setDialog(null)}
         />
       )}
@@ -1203,17 +1252,13 @@ export function StockListPage({
           group={dialog.group}
           sku={dialog.sku}
           onClose={() => setDialog(null)}
-          onEdit={() => setDialog({ kind: 'edit', skuId: dialog.sku.skuId })}
-        />
-      )}
-      {dialog?.kind === 'edit' && (
-        <SkuEditDialog
-          skuId={dialog.skuId}
-          onClose={() => setDialog(null)}
-          onDone={(text) => {
-            setDialog(null);
-            setMsg(text);
-          }}
+          onEdit={() =>
+            setDialog({
+              kind: 'edit',
+              skuId: dialog.sku.skuId,
+              groupName: dialog.group.groupName,
+            })
+          }
         />
       )}
       {saving?.confirm && (

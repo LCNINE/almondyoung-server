@@ -11,6 +11,7 @@ import type {
   SkuTotalStockDto,
   SkuWarehouseStockDto,
   AdjustStockDto,
+  AdjustStockResponseDto,
   StockHistoryDto,
   StockQuery,
   StockSummaryQuery,
@@ -97,11 +98,15 @@ export const stocksClient = {
     return response.data;
   },
 
-  adjustStock: async (data: AdjustStockDto): Promise<void> => {
-    await client.post(
+  adjustStock: async (
+    data: AdjustStockDto
+  ): Promise<AdjustStockResponseDto> => {
+    const response = await client.post(
       `${ALMONDYOUNG_API_BASE_URL}/inventory/stocks/adjust`,
       data
     );
+
+    return response.data;
   },
 
   getStockHistory: async (

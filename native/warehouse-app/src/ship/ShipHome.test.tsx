@@ -1,5 +1,6 @@
 import 'fake-indexeddb/auto';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   RouterProvider,
   createMemoryHistory,
@@ -11,8 +12,10 @@ import { describe, expect, it } from 'vitest';
 import { SessionProvider } from '../app/session-context';
 import { WarehouseProvider } from '../app/warehouse-context';
 import type { Session } from '../core/auth/session';
-import { createMemoryPrefs } from '../core/data/devicePrefs';
+import { ApiClientProvider } from '../core/data/ApiClientProvider';
+import type { ApiClient } from '../core/data/httpClient';
 import { ScanProvider } from '../core/hardware/scan/ScanProvider';
+import { stationPrefs } from '../stock/__fixtures__/renderStock';
 import { ShipHome } from './ShipHome';
 
 const session: Session = {
@@ -24,7 +27,28 @@ const session: Session = {
   subscribe: () => () => {},
 };
 
-function setup() {
+const waiting = (lineId: string, skuId: string) => ({
+  source: 'direct',
+  canPutaway: true,
+  putawayBlockReason: null,
+  lineId,
+  skuId,
+  skuName: skuId,
+  skuCode: skuId,
+  pendingQty: 1,
+  originLocationId: 'zone',
+  originLocationCode: 'INBOUND',
+  receivedAt: '2026-12-22T00:00:00.000Z',
+});
+
+function setup(items: unknown[] = []) {
+  const request = async () => ({
+    items,
+    total: items.length,
+    nextCursor: null,
+    truncated: false,
+  });
+  const client = { request: request as unknown as ApiClient['request'] };
   const root = createRootRoute();
   const router = createRouter({
     routeTree: root.addChildren([
@@ -38,16 +62,25 @@ function setup() {
         path: '/stock',
         component: () => <p>재고 화면</p>,
       }),
+      createRoute({
+        getParentRoute: () => root,
+        path: '/stock/putaway',
+        component: () => <p>적치 화면</p>,
+      }),
     ]),
     history: createMemoryHistory({ initialEntries: ['/'] }),
   });
   render(
     <SessionProvider session={session}>
-      <WarehouseProvider prefs={createMemoryPrefs()}>
-        <ScanProvider>
-          <RouterProvider router={router as never} />
-        </ScanProvider>
-      </WarehouseProvider>
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiClientProvider client={client}>
+          <WarehouseProvider prefs={stationPrefs()}>
+            <ScanProvider>
+              <RouterProvider router={router as never} />
+            </ScanProvider>
+          </WarehouseProvider>
+        </ApiClientProvider>
+      </QueryClientProvider>
     </SessionProvider>
   );
 
@@ -61,5 +94,39 @@ describe('첫 메뉴', () => {
     fireEvent.click(await screen.findByRole('button', { name: /입고/ }));
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/stock'));
+  });
+
+  it('3. 적치는 선반에 안 넣은 상품 수를 보이고 적치 화면으로 간다', async () => {
+    const router = setup([
+      waiting('l-1', 'a'),
+      waiting('l-2', 'a'),
+      waiting('l-3', 'b'),
+      {
+        ...waiting('l-4', 'b'),
+        canPutaway: false,
+        putawayBlockReason: 'CANCELED',
+      },
+    ]);
+    const item = await screen.findByRole('button', { name: /적치/ });
+
+    await waitFor(() => expect(item).toHaveTextContent('2건'));
+    expect(item).toHaveTextContent('선반에 안 넣은 물건을 넣어요');
+
+    fireEvent.click(item);
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe('/stock/putaway')
+    );
+  });
+
+  it('남은 것이 없으면 그렇게 알리고, 반품은 아직 준비 중이라고 한다', async () => {
+    setup();
+
+    expect(
+      await screen.findByText('선반에 안 넣은 물건이 없어요')
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /적치/ })).toHaveTextContent(
+      '0건'
+    );
+    expect(screen.getByText('아직 준비 중이에요')).toBeInTheDocument();
   });
 });

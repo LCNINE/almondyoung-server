@@ -42,7 +42,14 @@ export interface StockDetailDto {
   quantity: number;
 }
 
-export interface SkuWarehouseStockDto {
+/** 창고를 정해 읽은 정해진 선반. 이 칸을 모르는 서버면 비어 온다 */
+export interface UsualShelfDto {
+  usualShelfId?: string | null;
+  usualShelfCode?: string | null;
+  canRememberUsual?: boolean;
+}
+
+export interface SkuWarehouseStockDto extends UsualShelfDto {
   summary: {
     skuId: string;
     skuName: string;
@@ -374,6 +381,11 @@ export interface LocationListResponseDto {
   hasPrev: boolean;
 }
 
+export interface ShelfDto {
+  id: string;
+  code: string;
+}
+
 export interface LocationCreateResultDto {
   success: boolean;
   createdCount: number;
@@ -391,12 +403,20 @@ export type InboundMethod =
 export type InboundWorkLogType = 'INBOUND' | 'PUTAWAY' | 'RETURN' | 'CANCEL';
 export type InboundReceiptStatus = 'posted' | 'draft' | 'cancelled' | 'voided';
 
+/** 보내면 서버가 최근 같은 입고·출고를 찾아 409 로 거절한다. */
+export interface RepeatCheckDto {
+  knownEventIds: string[];
+}
+
 // 요청 DTOs
 export interface SimpleInboundDto {
+  repeatCheck?: RepeatCheckDto;
   warehouseId: string;
   items: Array<{
     skuId: string;
     quantity: number;
+    locationId?: string;
+    rememberAsUsual?: true;
     memo?: string;
   }>;
 }
@@ -681,7 +701,12 @@ export interface AdjustStockDto {
   delta: number; // 변경할 수량(양수=가산, 음수=감산)
   reason: string;
   expectedQuantity?: number;
+  repeatCheck?: RepeatCheckDto;
   idempotencyKey?: string;
+}
+
+export interface AdjustStockResponseDto {
+  eventId: string | null;
 }
 
 // core stock_events raw row (GET /inventory/stocks/history)
@@ -887,7 +912,7 @@ export interface StockSummaryByGroupQuery {
   limit?: number;
 }
 
-export interface StockSummaryGroupSkuDto {
+export interface StockSummaryGroupSkuDto extends UsualShelfDto {
   skuId: string;
   skuName: string;
   skuCode: string;

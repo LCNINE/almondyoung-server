@@ -33,6 +33,14 @@ export interface StoredOperation extends OperationInput {
   scannedSkuName?: string;
   serverMessage?: string;
 }
+/** 이만큼 지난 작업은 다시 보내지 않고, 관리자와 처리 내역을 확인하게 한다 */
+const RESEND_LIMIT_MS = 29 * 86_400_000;
+
+export const isTooOldToResend = (
+  { createdAt }: Pick<OperationInput, 'createdAt'>,
+  now: number
+) => now - createdAt >= RESEND_LIMIT_MS;
+
 const unresolved = (o: StoredOperation) =>
   !['confirmed', 'rejected'].includes(o.status);
 

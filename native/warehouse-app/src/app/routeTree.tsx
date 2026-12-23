@@ -41,6 +41,7 @@ import { CustomerReturnsRoute } from './routes/CustomerReturnsRoute';
 import { InboundBoxesRoute } from './routes/InboundBoxesRoute';
 import { CommandSheetScreen } from '../station/CommandSheetScreen';
 import { ShipScreen } from '../ship/ShipScreen';
+import { PutawayPage } from '../stock/PutawayView';
 import { StockLogPage } from '../stock/StockLogPage';
 import { StockListPage } from '../stock/StockListPage';
 import type { ShipmentByWaybill } from '../domains/outbound/types';
@@ -271,6 +272,11 @@ const stockLogRoute = createRoute({
   path: '/stock/log',
   component: () => <StockLogPage />,
 });
+const stockPutawayRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: '/stock/putaway',
+  component: () => <PutawayPage />,
+});
 const outboundWithdrawRoute = createRoute({
   getParentRoute: () => authedRoute,
   path: '/outbound/withdraw/$shipmentId',
@@ -331,6 +337,7 @@ export const routeTree = rootRoute.addChildren([
     shipRoute,
     stockRoute,
     stockLogRoute,
+    stockPutawayRoute,
     customerReturnsRoute,
     settingsRoute,
     commandSheetRoute,

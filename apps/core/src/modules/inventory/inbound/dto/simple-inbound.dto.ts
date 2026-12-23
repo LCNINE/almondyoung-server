@@ -12,11 +12,17 @@ import {
   MaxLength,
   IsBoolean,
   IsIn,
+  IsInt,
+  IsObject,
+  ArrayMinSize,
+  ArrayMaxSize,
 } from 'class-validator';
 import { Type } from 'class-transformer';
+import { RepeatCheckDto } from '../../core/dto/inventory/repeat-check.dto';
 import type { PutawayShelfInput } from '../kernel/inbound-receipt.kernel';
 
 const PUTAWAY_SHELF_INPUTS = ['scan', 'typed', 'picked'] as const;
+const PUTAWAY_BATCH_MAX_LINES = 200;
 
 export class SimpleInboundItemDto {
   @ApiProperty({ description: 'SKU ID' })
@@ -32,6 +38,23 @@ export class SimpleInboundItemDto {
   @ApiProperty({ description: '입고 메모', required: false })
   @IsOptional()
   memo?: string;
+
+  @ApiProperty({
+    description: '넣을 선반 로케이션 ID — 같은 창고의 사용 중인 일반 로케이션. 비우면 입고기본존',
+    required: false,
+  })
+  @IsOptional()
+  @IsUUID()
+  locationId?: string;
+
+  @ApiProperty({
+    description:
+      '상품의 평소 선반이 비어 있으면 이 줄의 선반으로 정한다. 이미 정해져 있거나 locationId 가 없으면 바꾸지 않는다.',
+    required: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  rememberAsUsual?: boolean;
 }
 
 export class SimpleInboundDto extends WarehouseOperationVersionDto {
@@ -51,6 +74,17 @@ export class SimpleInboundDto extends WarehouseOperationVersionDto {
   @IsNotEmpty()
   @MaxLength(90)
   idempotencyKey: string;
+
+  @ApiPropertyOptional({
+    description:
+      '보내면 최근 60분 안에 같은 창고·상품·수량의 다른 입고가 있을 때 반영하지 않고 409 RECENT_SAME_STOCK_CHANGE',
+    type: RepeatCheckDto,
+  })
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => RepeatCheckDto)
+  repeatCheck?: RepeatCheckDto;
 }
 
 export class IndividualInboundDto extends WarehouseOperationVersionDto {
@@ -137,6 +171,71 @@ export class PutawayRequestDto extends WarehouseOperationVersionDto {
   @IsNotEmpty()
   @MaxLength(90)
   idempotencyKey: string;
+}
+
+export class PutawayBatchLineDto {
+  @ApiProperty({ description: '입고 라인 ID' })
+  @IsUUID()
+  lineId: string;
+
+  @ApiProperty({ description: '이동 수량', minimum: 1 })
+  @IsInt()
+  @Min(1)
+  quantity: number;
+}
+
+export class PutawayBatchRequestDto extends WarehouseOperationVersionDto {
+  @ApiProperty({
+    type: [PutawayBatchLineDto],
+    description: '함께 넣을 입고 라인 — 모두 같은 상품·같은 창고여야 하고 같은 라인을 두 번 보낼 수 없다',
+    minItems: 1,
+    maxItems: PUTAWAY_BATCH_MAX_LINES,
+  })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(PUTAWAY_BATCH_MAX_LINES)
+  @IsObject({ each: true })
+  @ValidateNested({ each: true })
+  @Type(() => PutawayBatchLineDto)
+  lines: PutawayBatchLineDto[];
+
+  @ApiProperty({ description: '목적지 로케이션 ID' })
+  @IsUUID()
+  toLocationId: string;
+
+  @ApiProperty({
+    description: '상품의 정해진 선반이 없으면 이 목적지로 정한다. 이미 정해져 있으면 바꾸지 않는다.',
+    required: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  rememberAsUsual?: boolean;
+
+  @ApiProperty({
+    description: '선반을 어떻게 골랐는지 — 찍음·입력·목록에서 고름',
+    enum: PUTAWAY_SHELF_INPUTS,
+    required: false,
+  })
+  @IsOptional()
+  @IsIn([...PUTAWAY_SHELF_INPUTS])
+  shelfInput?: PutawayShelfInput;
+
+  @ApiProperty({ description: '요청 멱등 키 — 클라이언트 생성 UUID, 같은 작업의 재시도는 같은 값 재사용' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(90)
+  idempotencyKey: string;
+}
+
+export class PutawayBatchResponseDto {
+  @ApiProperty({ example: true })
+  success: boolean;
+
+  @ApiProperty({ description: '이번 적치로 정해진 선반을 정했다' })
+  usualShelfSet: boolean;
+
+  @ApiProperty({ type: [String], description: '적치 기록 ID — 요청한 lines 순서. 적치 취소에 쓴다' })
+  workLogIds: string[];
 }
 
 export class CancelPutawayDto extends WarehouseOperationVersionDto {

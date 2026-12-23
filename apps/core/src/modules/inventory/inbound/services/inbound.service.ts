@@ -3,13 +3,21 @@ import { Injectable, NotFoundException, BadRequestException } from '@nestjs/comm
 import { InjectTypedDb } from '@app/db/decorators';
 import { wmsTables, wmsSchema, DbTx } from '../../schema/inventory.schema';
 import { DbService } from '@app/db';
+import { BadRequestError } from '@app/shared';
 import { and, eq, sql, gte, lt, lte, desc, inArray } from 'drizzle-orm';
 import { SkuCatalogService } from '../../sku-catalog/services/sku-catalog.service';
 import { StockEventStore } from '../../core/repositories/stock-event.store';
 import { InventoryIdempotencyService } from '../../core/services/inventory-idempotency.service';
 import { SimpleInboundDto, IndividualInboundDto, UpdateInboundLineMemoDto } from '../dto/simple-inbound.dto';
-import { CancelInboundDto, CancelPutawayDto, PutawayRequestDto, ReturnInboundDto } from '../dto/simple-inbound.dto';
-import { InboundReceiptKernel } from '../kernel/inbound-receipt.kernel';
+import {
+  CancelInboundDto,
+  CancelPutawayDto,
+  PutawayBatchRequestDto,
+  PutawayBatchResponseDto,
+  PutawayRequestDto,
+  ReturnInboundDto,
+} from '../dto/simple-inbound.dto';
+import { ArrivalLineInput, InboundReceiptKernel } from '../kernel/inbound-receipt.kernel';
 import { InboundReceiptHistoryResponseDto } from '../dto/inbound-response.dto';
 import { InboundReceiptLineMapper, InboundReceiptMapper } from '../mappers/inbound.mapper';
 import type { InboundReceiptMethod, InboundReceiptStatusFilter } from '../dto/inbound-receipts-query.dto';
@@ -18,7 +26,8 @@ import { toHistoryCancelBlockReason } from './inbound-receipt-policy';
 import { getTableColumns } from 'drizzle-orm';
 import { InboundReceipt } from '../../schema/inventory.schema';
 import { ReplayableDates } from '../../shared/mappers/stored-date';
-import { rememberUsualShelf } from '../../core/services/usual-shelf';
+import { UUID_PATTERN } from '../../stock-projection/dto/stock-summary-by-group.dto';
+import { rememberInboundShelf, rememberInboundShelves } from '../../core/services/usual-shelf';
 
 @Injectable()
 export class InboundService {
@@ -60,22 +69,21 @@ export class InboundService {
           dto.items.map((item) => item.skuId),
           tx,
         );
-        return this.receiptKernel.recordArrival(
+        const received = await this.receiptKernel.recordArrival(
           {
             source: 'direct',
             actorId,
             method: 'simple',
             warehouseId: dto.warehouseId,
             reason: 'simple_inbound',
-            lines: dto.items.map((item, i) => ({
-              skuId: item.skuId,
-              quantity: item.quantity,
-              memo: item.memo,
-              eventKey: `${warehouseEndpoint('inbound.simple', dto)}:${dto.idempotencyKey}:${i}`,
-            })),
+            lines: this.arrivalLines(dto, warehouseEndpoint('inbound.simple', dto)),
+            ...(dto.repeatCheck && { repeatCheck: dto.repeatCheck }),
           },
           tx,
         );
+        await this.rememberShelves(dto, tx, actorId);
+
+        return received;
       },
       tx,
       { rememberRejection: true },
@@ -93,24 +101,24 @@ export class InboundService {
           dto.items.map((item) => item.skuId),
           tx,
         );
-        return this.receiptKernel.recordArrival(
+        const received = await this.receiptKernel.recordArrival(
           {
             source: 'direct',
             actorId,
             method: 'simple_fullscan',
             warehouseId: dto.warehouseId,
             reason: 'simple_inbound_fullscan',
-            lines: dto.items.map((item, i) => ({
-              skuId: item.skuId,
-              quantity: item.quantity,
-              memo: item.memo,
-              eventKey: `${warehouseEndpoint('inbound.simple-fullscan', dto)}:${dto.idempotencyKey}:${i}`,
-            })),
+            lines: this.arrivalLines(dto, warehouseEndpoint('inbound.simple-fullscan', dto)),
+            ...(dto.repeatCheck && { repeatCheck: dto.repeatCheck }),
           },
           tx,
         );
+        await this.rememberShelves(dto, tx, actorId);
+
+        return received;
       },
       tx,
+      dto.repeatCheck && { rememberRejection: true },
     );
   }
 
@@ -146,6 +154,24 @@ export class InboundService {
       },
       tx,
     );
+  }
+
+  private arrivalLines(dto: SimpleInboundDto, endpoint: string): ArrivalLineInput[] {
+    return dto.items.map((item, i) => ({
+      skuId: item.skuId,
+      quantity: item.quantity,
+      memo: item.memo,
+      eventKey: `${endpoint}:${dto.idempotencyKey}:${i}`,
+      ...(item.locationId ? { locationId: item.locationId } : {}),
+    }));
+  }
+
+  private async rememberShelves(dto: SimpleInboundDto, tx: DbTx, actorId: string | undefined): Promise<void> {
+    const lines = dto.items.flatMap(({ skuId, locationId, rememberAsUsual }) =>
+      rememberAsUsual === true && locationId ? [{ skuId, locationId }] : [],
+    );
+
+    await rememberInboundShelves(tx, lines, dto.warehouseId, actorId);
   }
 
   /** 입고 전 SKU 존재 확인 — 현행 404 계약(`SKU ${id} not found`)을 유지한다. */
@@ -335,7 +361,9 @@ export class InboundService {
         occurredAt: wmsTables.inboundReceipts.occurredAt,
         method: wmsTables.inboundReceipts.method,
         warehouseId: wmsTables.inboundReceipts.warehouseId,
-        locationId: wmsTables.inboundReceipts.locationId,
+        locationId: sql<
+          string | null
+        >`coalesce(${wmsTables.inboundReceiptLines.originLocationId}, ${wmsTables.inboundReceipts.locationId})`,
         skuId: wmsTables.inboundReceiptLines.skuId,
         qtyReceived: wmsTables.inboundReceiptLines.quantity,
         qtyReturned: wmsTables.inboundReceiptLines.returnedQty,
@@ -377,6 +405,7 @@ export class InboundService {
       dto.idempotencyKey,
       warehouseRequest(dto, actorId),
       async (tx) => {
+        const journalId = await this.createPutawayJournal(tx, actorId);
         const line = await this.receiptKernel.putaway(
           {
             receiptLineId: dto.lineId,
@@ -384,16 +413,66 @@ export class InboundService {
             quantity: dto.quantity,
             shelfInput: dto.shelfInput,
             eventKey: `${warehouseEndpoint('inbound.putaway', dto)}:${dto.idempotencyKey}`,
+            journalId,
           },
           tx,
         );
         const usualShelfSet =
           dto.rememberAsUsual === true &&
-          (await rememberUsualShelf(tx, line.skuId, dto.toLocationId, line.warehouseId));
+          (await rememberInboundShelf(tx, line.skuId, dto.toLocationId, line.warehouseId, actorId));
         return { success: true, usualShelfSet, workLogId: line.workLogId };
       },
       tx,
     );
+  }
+
+  // 묶음 적치: 같은 상품의 여러 라인을 한 선반으로 — 전부 넣거나 전부 안 넣는다
+  async putawayBatchFromOrigin(
+    dto: PutawayBatchRequestDto,
+    tx?: DbTx,
+    actorId?: string,
+  ): Promise<PutawayBatchResponseDto> {
+    if (new Set(dto.lines.map((line) => line.lineId.toLowerCase())).size !== dto.lines.length) {
+      throw new BadRequestError('같은 입고 줄을 두 번 보낼 수 없어요');
+    }
+
+    const endpoint = warehouseEndpoint('inbound.putaway_batch', dto);
+    const toLocationId = dto.toLocationId.toLowerCase();
+
+    return this.idempotency.withIdempotency(
+      endpoint,
+      dto.idempotencyKey,
+      warehouseRequest(dto, actorId),
+      async (tx) => {
+        const journalId = await this.createPutawayJournal(tx, actorId);
+        const { skuId, warehouseId, workLogIds } = await this.receiptKernel.putawayLines(
+          dto.lines.map((line, i) => ({
+            receiptLineId: line.lineId.toLowerCase(),
+            toLocationId,
+            quantity: line.quantity,
+            shelfInput: dto.shelfInput,
+            // 원장 키 칸이 128자라 줄 id 대신 순번을 붙인다 — 본문이 같아야 재생되므로 순번도 같다.
+            eventKey: `${endpoint}:${dto.idempotencyKey}:${i}`,
+            journalId,
+          })),
+          tx,
+        );
+        const usualShelfSet =
+          dto.rememberAsUsual === true && (await rememberInboundShelf(tx, skuId, toLocationId, warehouseId, actorId));
+
+        return { success: true, usualShelfSet, workLogIds };
+      },
+      tx,
+    );
+  }
+
+  private async createPutawayJournal(tx: DbTx, actorId: string | undefined): Promise<string> {
+    const [journal] = await tx
+      .insert(wmsTables.stockJournals)
+      .values({ sourceType: 'putaway', actorId: actorId && UUID_PATTERN.test(actorId) ? actorId : null })
+      .returning();
+
+    return journal.id;
   }
 
   // 적치 취소

@@ -983,6 +983,9 @@
     overflow: hidden;
     box-shadow: 0 20px 60px rgba(0, 0, 0, 0.28);
   }
+  .stock-app .win:focus {
+    outline: none;
+  }
   .stock-app .w1 {
     width: 420px;
   }
@@ -1377,7 +1380,419 @@
       animation: none;
     }
   }
+  .stock-app .ioin {
+    min-height: 240px;
+  }
+  .stock-app .ioin .scroll {
+    flex: 1;
+  }
+  .stock-app .ioin th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    box-shadow: inset 0 -0.5px 0 rgba(0, 0, 0, 0.1);
+  }
+  .stock-app .iofoot {
+    flex: none;
+    display: flex;
+    justify-content: center;
+    padding: 14px 16px;
+    border-top: 0.5px solid rgba(0, 0, 0, 0.14);
+  }
+  .stock-app th.qshelf {
+    width: 176px;
+  }
+  .stock-app .shelfcell {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+  }
+  .stock-app .shelfin {
+    width: 130px;
+    max-width: 100%;
+    height: 34px;
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .stock-app .shelfin::placeholder {
+    color: #6e6e73;
+    font-weight: 400;
+  }
+  .stock-app .shelfhint {
+    min-height: 17px;
+    font-size: 12px;
+    line-height: 1.4;
+    color: #6e6e73;
+    word-break: keep-all;
+  }
+  .stock-app .shelfhint.bad {
+    color: #d70015;
+    font-weight: 600;
+  }
+  .stock-app .field[aria-invalid='true'],
+  .stock-app .qty[aria-invalid='true'] {
+    box-shadow: inset 0 0 0 1.5px #d70015 !important;
+  }
+  .stock-app .field[aria-invalid='true']:focus,
+  .stock-app .qty[aria-invalid='true']:focus {
+    box-shadow:
+      inset 0 0 0 1.5px #d70015,
+      0 0 0 3px rgba(215, 0, 21, 0.18) !important;
+  }
+  .stock-app .shelflist,
+  .stock-app .shelfhelp {
+    z-index: 30;
+    overflow: auto;
+    background: #fff;
+    color: #1d1d1f;
+    font-weight: 400;
+    text-align: left;
+    white-space: normal;
+    word-break: keep-all;
+    box-shadow:
+      0 0 0 0.5px rgba(0, 0, 0, 0.16),
+      0 12px 32px rgba(0, 0, 0, 0.2);
+  }
+  .stock-app .shelflist {
+    padding: 6px;
+    border-radius: 10px;
+  }
+  .stock-app .shelflist ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .stock-app .shelflist li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-height: 38px;
+    padding: 0 10px;
+    border-radius: 7px;
+    font-size: 15px;
+    cursor: pointer;
+  }
+  .stock-app .shelflist li:hover {
+    background: #f2f2f4;
+  }
+  .stock-app .shelflist li[aria-selected='true'] {
+    background: #e5f0ff;
+  }
+  .stock-app .shelflist b,
+  .stock-app .shelfhelp b {
+    font-weight: 600;
+  }
+  .stock-app .shelflist .note,
+  .stock-app .shelflist .guide {
+    font-size: 13px;
+    color: #6e6e73;
+  }
+  .stock-app .shelflist .guide:not(:empty) {
+    padding: 8px 10px;
+    line-height: 1.45;
+  }
+  .stock-app .qmark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    margin: -6px 0;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    vertical-align: middle;
+  }
+  .stock-app .qmark span {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #6e6e73;
+    color: #fff;
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .stock-app .qmark:focus-visible {
+    outline: 2px solid rgba(0, 122, 255, 0.5);
+    outline-offset: 0;
+  }
+  .stock-app .shelfhelp {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 16px 18px;
+    border-radius: 12px;
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  .stock-app .headbtns {
+    display: flex;
+    gap: 8px;
+  }
+  .stock-app .whead {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-right: 22px;
+  }
+  .stock-app .whead .btn {
+    margin-top: 6px;
+  }
+  .stock-app .puthead > div {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+  }
+  .stock-app .puthead h2 {
+    font-size: 22px;
+    font-weight: 700;
+  }
+  .stock-app .puthead > div span {
+    font-size: 15px;
+    color: #6e6e73;
+  }
+  .stock-app .putnote {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 15px;
+  }
+  .stock-app .putbody {
+    display: flex;
+    flex: 1;
+    gap: 14px;
+    min-height: 0;
+  }
+  .stock-app .putlist {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .stock-app .puthd,
+  .stock-app .putrow {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    padding: 8px 14px;
+    border: 0;
+    border-bottom: 0.5px solid rgba(0, 0, 0, 0.08);
+    background: transparent;
+    text-align: left;
+  }
+  .stock-app .puthd {
+    min-height: 38px;
+    font-size: 13px;
+    color: #6e6e73;
+  }
+  .stock-app .putrow {
+    min-height: 56px;
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .stock-app button.putrow:hover:not(:disabled) {
+    background: #f2f2f4;
+  }
+  .stock-app button.putrow[aria-pressed='true'] {
+    background: #e8f1ff;
+  }
+  .stock-app button.putrow:focus-visible {
+    outline: 2px solid rgba(0, 122, 255, 0.35);
+    outline-offset: -2px;
+  }
+  .stock-app .putrow.off,
+  .stock-app .putrow .none,
+  .stock-app .puttiles .none {
+    color: #6e6e73;
+  }
+  .stock-app .pname1 {
+    flex: 1;
+    min-width: 0;
+  }
+  .stock-app .pname1 small {
+    display: block;
+    font-size: 13px;
+    font-weight: 400;
+  }
+  .stock-app .psrc {
+    flex: none;
+    width: 190px;
+    font-weight: 400;
+  }
+  .stock-app .putrow .psrc {
+    font-size: 14px;
+    color: #48484a;
+  }
+  .stock-app .pqty {
+    flex: none;
+    width: 90px;
+    text-align: right;
+  }
+  .stock-app .pusual {
+    flex: none;
+    width: 130px;
+    padding-left: 24px;
+  }
+  .stock-app .putempty {
+    padding: 60px 40px;
+    font-size: 17px;
+    font-weight: 600;
+    text-align: center;
+  }
+  .stock-app .putside {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: 14px;
+    align-self: flex-start;
+    width: 340px;
+    padding: 20px;
+  }
+  .stock-app .putside h3 {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 700;
+  }
+  .stock-app .putsub {
+    font-size: 13px;
+    line-height: 1.5;
+    color: #6e6e73;
+  }
+  .stock-app .puttiles {
+    display: flex;
+    gap: 10px;
+  }
+  .stock-app .puttiles > div {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    padding: 12px 14px;
+    border-radius: 10px;
+    background: #f5f5f7;
+  }
+  .stock-app .puttiles span {
+    font-size: 13px;
+    color: #6e6e73;
+  }
+  .stock-app .puttiles b {
+    font-size: 24px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .stock-app .puttiles small {
+    font-size: 15px;
+    font-weight: 500;
+  }
+  .stock-app .putside .shelfcell {
+    align-items: stretch;
+  }
+  .stock-app .putside .shelfin {
+    width: 100%;
+    height: 48px;
+    border-radius: 9px;
+    font-size: 16px;
+  }
+  .stock-app .putside .shelfhint {
+    font-size: 13px;
+  }
+  .stock-app .wedit {
+    width: 460px;
+  }
+  .stock-app .shelfbtn {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    justify-content: space-between;
+    min-width: 0;
+    height: 32px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 7px;
+    background: #fff;
+    box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.24);
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .stock-app .shelfbtn svg {
+    flex: none;
+    stroke: #6e6e73;
+  }
+  .stock-app .shelfbtn:not(:disabled):hover {
+    background: #f2f2f4;
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.3);
+  }
+  .stock-app .shelfbtn:not(:disabled):hover svg {
+    stroke: #1d1d1f;
+  }
+  .stock-app .shelfbtn:focus-visible {
+    outline: 2px solid rgba(0, 122, 255, 0.35);
+    outline-offset: 0;
+  }
+  .stock-app .shelftext {
+    flex: 1;
+    font-weight: 600;
+  }
+  .stock-app .shelfnew .shelfin {
+    width: 180px;
+    height: 32px;
+  }
+  .stock-app .shelfnew .shelfin::placeholder {
+    color: #8e8e93;
+  }
+  .stock-app .shelfnew .shelfhint {
+    font-size: 13px;
+  }
+  .stock-app .wlog {
+    width: 860px;
+    height: 540px;
+  }
+  .stock-app .wlog .wbody {
+    overflow: hidden;
+  }
+  .stock-app .shelflog {
+    flex: 1;
+    min-height: 0;
+  }
+  .stock-app .shelflog td {
+    white-space: nowrap;
+  }
+  .stock-app .shelfloghead {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 15px;
+  }
+  .stock-app .shelfloghead b,
+  .stock-app .shelflog td b {
+    font-weight: 600;
+  }
+  .stock-app .shelfloghead .btn[aria-pressed='true'] {
+    box-shadow: 0 0 0 1.5px #0a6cff;
+    font-weight: 600;
+  }
+  .stock-app .shelflog .none {
+    padding: 64px 20px;
+    font-size: 15px;
+    text-align: center;
+  }
+  .stock-app .shelflog .more {
+    display: flex;
+    justify-content: center;
+    padding: 12px;
+  }
 }
+
 @keyframes stock-sk {
   50% {
     opacity: 0.45;

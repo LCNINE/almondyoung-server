@@ -7,6 +7,7 @@ import {
   LabelQueueConsumeDto,
   LabelQueueDeleteDto,
   LabelQueueListQueryDto,
+  LabelQueueReceiveDto,
   LabelQueueSetCopiesDto,
 } from './label-queue.dto';
 
@@ -36,6 +37,15 @@ describe('인쇄대기 DTO', () => {
 
   it.each([0, 1.5, LABEL_MAX_COPIES + 1])('매수 %p 는 consume 에서 거절한다', async (copies) => {
     await rejection({ items: [{ id: ID, copies }] }, LabelQueueConsumeDto);
+  });
+
+  it('consume 은 같은 줄을 상한 이하로 나눠 여러 번 받는다', async () => {
+    const items = [
+      { id: ID, copies: LABEL_MAX_COPIES },
+      { id: ID, copies: 20 },
+    ];
+
+    await expect(pipe.transform({ items }, meta(LabelQueueConsumeDto))).resolves.toMatchObject({ items });
   });
 
   it('매수 상한은 받는다', async () => {
@@ -94,4 +104,34 @@ describe('인쇄대기 DTO', () => {
       await rejection({ items: [item] }, LabelQueueConsumeDto);
     },
   );
+
+  it('목록의 창고는 uuid 만 받고, 안 보내도 된다', async () => {
+    await rejection({ warehouseId: '부천' }, LabelQueueListQueryDto);
+
+    // 두 번째는 version·variant 자리가 없는 옛 창고 id 다.
+    for (const warehouseId of [ID, '00000000-0000-0000-0000-000000000001']) {
+      await expect(pipe.transform({ warehouseId }, meta(LabelQueueListQueryDto))).resolves.toMatchObject({
+        warehouseId,
+      });
+    }
+  });
+
+  it('입고는 줄마다 고른 선반을 받고, 안 보내면 칸을 만들지 않는다', async () => {
+    const body = { ids: [ID], warehouseId: ID, idempotencyKey: 'k' };
+    const shelves = [{ id: ID, locationId: ID, rememberAsUsual: true }];
+
+    await expect(pipe.transform({ ...body, shelves }, meta(LabelQueueReceiveDto))).resolves.toMatchObject({ shelves });
+    expect(JSON.stringify(await pipe.transform(body, meta(LabelQueueReceiveDto)))).not.toContain('shelves');
+  });
+
+  it.each([
+    [{ id: 'line', locationId: ID }],
+    [{ id: ID, locationId: 'Z-02-09' }],
+    [{ id: ID }],
+    [{ id: ID, locationId: ID, rememberAsUsual: 'yes' }],
+    [[]],
+    [null],
+  ])('입고 선반 %j 는 거절한다', async (shelf) => {
+    await rejection({ ids: [ID], warehouseId: ID, idempotencyKey: 'k', shelves: [shelf] }, LabelQueueReceiveDto);
+  });
 });

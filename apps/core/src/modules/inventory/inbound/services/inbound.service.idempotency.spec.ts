@@ -19,6 +19,11 @@ const CASES: Array<{ method: keyof InboundService; endpoint: string; dto: Record
   },
   { method: 'individualInbound', endpoint: 'inbound.individual', dto: { idempotencyKey: 'k' } },
   { method: 'putawayFromOrigin', endpoint: 'inbound.putaway', dto: { idempotencyKey: 'k' } },
+  {
+    method: 'putawayBatchFromOrigin',
+    endpoint: 'inbound.putaway_batch',
+    dto: { lines: [], toLocationId: 'l', idempotencyKey: 'k' },
+  },
   { method: 'returnInbound', endpoint: 'inbound.return', dto: { idempotencyKey: 'k' } },
   { method: 'cancelInbound', endpoint: 'inbound.cancel', dto: { idempotencyKey: 'k' } },
 ];

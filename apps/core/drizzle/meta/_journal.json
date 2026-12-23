@@ -1450,6 +1450,20 @@
       "when": 1797829864399,
       "tag": "20261221051104_add-label-queue-lines",
       "breakpoints": true
+    },
+    {
+      "idx": 207,
+      "version": "7",
+      "when": 1798005041008,
+      "tag": "20261223055041_add-sku-shelf-changes",
+      "breakpoints": true
+    },
+    {
+      "idx": 208,
+      "version": "7",
+      "when": 1798015768387,
+      "tag": "20261223084928_add-inbound-work-log-event-indexes",
+      "breakpoints": true
     }
   ]
 }

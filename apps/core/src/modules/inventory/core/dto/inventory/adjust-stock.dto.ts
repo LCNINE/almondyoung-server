@@ -1,6 +1,19 @@
-import { IsUUID, IsNotEmpty, IsInt, Min, Max, NotEquals, IsString, IsOptional, MaxLength } from 'class-validator';
+import {
+  IsUUID,
+  IsNotEmpty,
+  IsInt,
+  Min,
+  Max,
+  NotEquals,
+  IsString,
+  IsObject,
+  IsOptional,
+  ValidateNested,
+} from 'class-validator';
+import { Type } from 'class-transformer';
 import { WarehouseOperationDto } from '../../services/warehouse-operation-contract';
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { RepeatCheckDto } from './repeat-check.dto';
 
 export class AdjustStockDto extends WarehouseOperationDto {
   @ApiProperty({ description: 'SKU ID' })
@@ -40,4 +53,15 @@ export class AdjustStockDto extends WarehouseOperationDto {
   @Min(0)
   @Max(Number.MAX_SAFE_INTEGER)
   expectedQuantity?: number;
+
+  @ApiPropertyOptional({
+    description:
+      '보내면 감산일 때, 최근 60분 안에 같은 창고·상품·수량의 다른 출고가 있으면 반영하지 않고 409 RECENT_SAME_STOCK_CHANGE',
+    type: RepeatCheckDto,
+  })
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => RepeatCheckDto)
+  repeatCheck?: RepeatCheckDto;
 }

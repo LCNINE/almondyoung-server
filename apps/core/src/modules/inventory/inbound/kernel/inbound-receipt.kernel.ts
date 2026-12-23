@@ -1,11 +1,12 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { BadRequestError, ConflictError, NotFoundError } from '@app/shared';
 import { DbTx, wmsTables } from '../../schema/inventory.schema';
 import type { InboundReceipt, InboundReceiptLine } from '../../schema/inventory.schema';
 import { InventoryCommandService } from '../../core/services/inventory-command.service';
 import { LocationService } from '../../core/services/location.service';
 import { StockEventStore } from '../../core/repositories/stock-event.store';
+import { assertNoRecentSameStockChange } from '../../core/services/repeat-stock-change';
 import { destinationIssue } from '../../shared/policies/location-work-policy';
 import { lockWorkLocations } from '../../shared/locks/location-work-lock';
 import { acquireStockAvailabilityLocks } from '../../shared/locks/stock-availability-lock';
@@ -31,6 +32,8 @@ export interface ArrivalLineInput {
   skuId: string;
   quantity: number;
   memo?: string;
+  /** 이 줄을 넣을 선반. 비우면 회차의 `locationId` 를 따른다. */
+  locationId?: string;
   /** 원장 이벤트 멱등 키. 호출자가 현행 문자열을 그대로 넘긴다 — 커널은 가공하지 않는다. */
   eventKey: string;
 }
@@ -43,6 +46,8 @@ export type RecordArrivalInput = ArrivalOrigin & {
   /** 원장 이벤트와 작업 로그의 reason. */
   reason: string;
   lines: ArrivalLineInput[];
+  /** 넘기면 최근 같은 입고가 있을 때 거절한다. */
+  repeatCheck?: { knownEventIds: string[] };
 };
 
 export interface RecordArrivalResult {
@@ -63,6 +68,7 @@ export interface PutawayInput {
   quantity: number;
   eventKey: string;
   shelfInput?: PutawayShelfInput;
+  journalId?: string;
 }
 
 export type PutawayShelfInput = 'scan' | 'typed' | 'picked';
@@ -123,13 +129,30 @@ export class InboundReceiptKernel {
         warehouseId: input.warehouseId,
       })),
     );
+
+    if (input.repeatCheck) {
+      await assertNoRecentSameStockChange(tx, {
+        direction: 'in',
+        warehouseId: input.warehouseId,
+        lines: input.lines,
+        knownEventIds: input.repeatCheck.knownEventIds,
+      });
+    }
+
     // SKU별 재계산이 잠금을 누적하기 전에 전체 품목을 같은 순서로 선점한다.
     await lockProductVariantsForSkus(
       tx,
       input.lines.map((line) => line.skuId),
     );
 
-    const locationId = await this.resolveLocation(input.warehouseId, input.locationId ?? null, tx);
+    const shelfIds = await this.lockLineShelves(input, tx);
+    const needsDefault = shelfIds.length === 0 || shelfIds.includes(null);
+    const defaultLocationId = needsDefault
+      ? await this.resolveLocation(input.warehouseId, input.locationId ?? null, tx)
+      : null;
+    const originIds = shelfIds.map((id) => id ?? defaultLocationId);
+    const distinctOrigins = new Set(originIds);
+    const receiptLocationId = distinctOrigins.size > 1 ? null : (originIds[0] ?? defaultLocationId);
     const method = input.source === 'direct' ? input.method : 'planned';
 
     const [journal] = await tx
@@ -142,7 +165,7 @@ export class InboundReceiptKernel {
       .values({
         method,
         warehouseId: input.warehouseId,
-        locationId,
+        locationId: receiptLocationId,
         occurredAt: new Date(),
         status: 'posted',
         totalQuantity: 0,
@@ -152,12 +175,12 @@ export class InboundReceiptKernel {
 
     const lines: InboundReceiptLine[] = [];
     let totalQuantity = 0;
-    for (const item of input.lines) {
+    for (const [i, item] of input.lines.entries()) {
       const { eventId } = await this.command.receive(
         {
           skuId: item.skuId,
           toWarehouseId: input.warehouseId,
-          toLocationId: locationId,
+          toLocationId: originIds[i],
           quantity: item.quantity,
           occurredAt: new Date(),
           reason: input.reason,
@@ -176,7 +199,7 @@ export class InboundReceiptKernel {
           receiptId: receipt.id,
           skuId: item.skuId,
           quantity: item.quantity,
-          originLocationId: locationId,
+          originLocationId: originIds[i],
           eventId: eventId ?? null,
           memo: item.memo,
           source: input.source,
@@ -197,7 +220,7 @@ export class InboundReceiptKernel {
       type: 'INBOUND',
       receiptId: receipt.id,
       warehouseId: input.warehouseId,
-      toLocationId: locationId,
+      toLocationId: receiptLocationId,
       quantity: totalQuantity,
       method,
       reason: input.reason,
@@ -326,6 +349,7 @@ export class InboundReceiptKernel {
     const originLocationId = this.requireOrigin(line);
 
     await acquireStockAvailabilityLocks(tx, [{ skuId: line.skuId, warehouseId: receipt.warehouseId }]);
+    await lockProductVariantsForSkus(tx, [line.skuId]);
     const locations = await lockWorkLocations(tx, [originLocationId, input.toLocationId]);
     const dest = locations.get(input.toLocationId);
     // Preserve the putaway API's historical precedence before the shared policy's
@@ -395,7 +419,9 @@ export class InboundReceiptKernel {
         toLocationId: input.toLocationId,
         quantity: input.quantity,
         reason: 'putaway_internal_move',
+        journalId: input.journalId,
         idempotencyKey: input.eventKey,
+        requireNewEvent: true,
       },
       tx,
     );
@@ -417,6 +443,78 @@ export class InboundReceiptKernel {
       .returning({ id: wmsTables.inboundWorkLogs.id });
 
     return { skuId: line.skuId, warehouseId: receipt.warehouseId, workLogId: log.id };
+  }
+
+  /** 같은 상품의 겹치지 않는 줄들을 적치한다. 교착하지 않게 줄 → 회차 → 재고 → 판매 옵션 → 선반을 먼저 다 잠근다. */
+  async putawayLines(
+    inputs: readonly PutawayInput[],
+    tx: DbTx,
+  ): Promise<{ skuId: string; warehouseId: string; workLogIds: string[] }> {
+    const targets = inArray(
+      wmsTables.inboundReceiptLines.id,
+      inputs.map((input) => input.receiptLineId),
+    );
+    const found = await tx
+      .select({ skuId: wmsTables.inboundReceiptLines.skuId, warehouseId: wmsTables.inboundReceipts.warehouseId })
+      .from(wmsTables.inboundReceiptLines)
+      .innerJoin(wmsTables.inboundReceipts, eq(wmsTables.inboundReceipts.id, wmsTables.inboundReceiptLines.receiptId))
+      .where(targets);
+    this.assertAllFound(found, inputs);
+    this.requireSameSku(found);
+    this.requireSameWarehouse(found);
+
+    const lines = await tx
+      .select()
+      .from(wmsTables.inboundReceiptLines)
+      .where(targets)
+      .orderBy(asc(wmsTables.inboundReceiptLines.id))
+      .for('update');
+    this.assertAllFound(lines, inputs);
+    const skuId = this.requireSameSku(lines);
+
+    const receipts: InboundReceipt[] = [];
+    for (const receiptId of [...new Set(lines.map((line) => line.receiptId))].sort()) {
+      receipts.push(await this.loadReceipt(receiptId, tx));
+    }
+    const warehouseId = this.requireSameWarehouse(receipts);
+
+    await acquireStockAvailabilityLocks(tx, [{ skuId, warehouseId }]);
+    await lockProductVariantsForSkus(tx, [skuId]);
+    await lockWorkLocations(tx, [
+      ...lines.map((line) => this.requireOrigin(line)),
+      ...inputs.map((input) => input.toLocationId),
+    ]);
+
+    const workLogIds: string[] = [];
+    for (const input of inputs) {
+      workLogIds.push((await this.putaway(input, tx)).workLogId);
+    }
+
+    return { skuId, warehouseId, workLogIds };
+  }
+
+  private assertAllFound(rows: readonly unknown[], inputs: readonly PutawayInput[]): void {
+    if (rows.length === 0 || rows.length !== inputs.length) {
+      throw new NotFoundError('입고 줄을 찾을 수 없어요');
+    }
+  }
+
+  private requireSameSku(rows: readonly { skuId: string }[]): string {
+    const [skuId, ...others] = new Set(rows.map((row) => row.skuId));
+    if (others.length > 0) {
+      throw new BadRequestError('같은 상품만 한 번에 적치할 수 있어요');
+    }
+
+    return skuId;
+  }
+
+  private requireSameWarehouse(rows: readonly { warehouseId: string }[]): string {
+    const [warehouseId, ...others] = new Set(rows.map((row) => row.warehouseId));
+    if (others.length > 0) {
+      throw new BadRequestError('같은 창고에 들어온 물건만 한 번에 적치할 수 있어요');
+    }
+
+    return warehouseId;
   }
 
   /** 오늘(KST) 한 적치를 통째로 되돌린다 — 선반의 물건을 입고존으로 다시 옮기고 적치 대기로 돌린다. */
@@ -536,6 +634,28 @@ export class InboundReceiptKernel {
       reason: input.reason,
       eventId: event?.id ?? null,
     });
+  }
+
+  /** 줄마다 고른 선반을 잠그고 확인한다. 선반이 없는 줄은 null. 재고 잠금 뒤에 부른다. */
+  private async lockLineShelves(input: RecordArrivalInput, tx: DbTx): Promise<(string | null)[]> {
+    const requested = input.lines.map((line) => line.locationId?.toLowerCase() ?? null);
+    const locations = await lockWorkLocations(
+      tx,
+      requested.filter((id) => id !== null),
+    );
+
+    for (const id of requested) {
+      if (id === null) continue;
+
+      const shelf = locations.get(id);
+      const usable = shelf?.warehouseId === input.warehouseId.toLowerCase() && shelf.isActive && !shelf.isSystem;
+
+      if (!usable) {
+        throw new BadRequestError('이 선반에는 넣을 수 없어요. 선반을 다시 골라 주세요');
+      }
+    }
+
+    return requested;
   }
 
   private async resolveLocation(warehouseId: string, locationId: string | null, tx: DbTx): Promise<string> {

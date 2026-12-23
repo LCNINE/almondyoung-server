@@ -70,6 +70,28 @@ describe('groupStockSummaries', () => {
     });
   });
 
+  it('keeps the usual shelf apart from the shelf that holds stock', () => {
+    const rows = [
+      row({ shelfPosition: 'A-01-01' }),
+      row({ warehouseId: 'warehouse-2', shelfPosition: 'A-01-01' }),
+      row({ skuId: 'sku-2', shelfPosition: 'A-01-01' }),
+    ];
+    const [group] = groupStockSummaries(rows, new Map(), new Map(), new Map(), {
+      usualShelfBySkuWarehouse: new Map([
+        [skuWarehouseKey('sku-1', 'warehouse-1'), { id: 'shelf', code: 'Z-02-09', canRemember: false }],
+        [skuWarehouseKey('sku-1', 'warehouse-2'), { id: null, code: '옛 창고', canRemember: true }],
+      ]),
+    });
+
+    expect(
+      group.skus.map((sku) => [sku.shelfPosition, sku.usualShelfId, sku.usualShelfCode, sku.canRememberUsual]),
+    ).toEqual([
+      ['A-01-01', 'shelf', 'Z-02-09', false],
+      ['A-01-01', null, '옛 창고', true],
+      ['A-01-01', null, null, false],
+    ]);
+  });
+
   it.each([
     { safetyStock: null, availableQuantity: -1, belowSafetyStock: false },
     { safetyStock: 0, availableQuantity: 0, belowSafetyStock: false },

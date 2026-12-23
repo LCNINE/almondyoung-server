@@ -15,6 +15,7 @@ describe('WarehouseWorkContextController permission preview', () => {
       stationForceDispatch: true,
       shortPick: true,
       inboundShipmentOperate: false,
+      createShelf: false,
     });
   });
 
@@ -29,6 +30,7 @@ describe('WarehouseWorkContextController permission preview', () => {
       stationForceDispatch: true,
       shortPick: true,
       inboundShipmentOperate: false,
+      createShelf: false,
     });
   });
 
@@ -41,6 +43,7 @@ describe('WarehouseWorkContextController permission preview', () => {
       stationForceDispatch: false,
       shortPick: false,
       inboundShipmentOperate: false,
+      createShelf: false,
     });
   });
 });
@@ -57,6 +60,7 @@ describe('stock adjustment permission preview', () => {
       stationForceDispatch: false,
       shortPick: false,
       inboundShipmentOperate: false,
+      createShelf: false,
     });
   });
 });
@@ -71,5 +75,16 @@ describe('inbound shipment box permission preview', () => {
       true,
     );
     expect(controller.workContext({ userId: 'w-2', roles: ['reader'] }).permissions.inboundShipmentOperate).toBe(false);
+  });
+});
+
+describe('shelf creation permission preview', () => {
+  it('createShelf follows inventory.master.write', () => {
+    const controller = new WarehouseWorkContextController(
+      createCheckpointsForTesting({ manager: ['inventory.master.write'], operator: ['inventory.stock.operate'] }),
+    );
+
+    expect(controller.workContext({ userId: 'w-1', roles: ['manager'] }).permissions.createShelf).toBe(true);
+    expect(controller.workContext({ userId: 'w-2', roles: ['operator'] }).permissions.createShelf).toBe(false);
   });
 });

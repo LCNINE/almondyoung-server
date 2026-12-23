@@ -89,7 +89,14 @@ export interface CancelPurchaseOrderReceiptResult {
 
 export interface SimpleInboundInput {
   warehouseId: string;
-  items: Array<{ skuId: string; quantity: number; memo?: string }>;
+  items: Array<{
+    skuId: string;
+    quantity: number;
+    /** 없으면 입고존에 들어가 적치 대기로 남는다. */
+    locationId?: string;
+    rememberAsUsual?: boolean;
+    memo?: string;
+  }>;
   idempotencyKey: string;
 }
 
@@ -115,6 +122,20 @@ export interface PutawayInput {
   /** 선반을 어떻게 골랐는지 — 찍음·입력·목록에서 고름. 옛 서버는 무시한다. */
   shelfInput?: ShelfInput;
   idempotencyKey: string;
+}
+
+/** 같은 상품의 여러 입고 줄을 한 선반에 넣는다. 다시 보낼 때는 줄 순서까지 같아야 한다. */
+export interface PutawayBatchInput {
+  lines: Array<{ lineId: string; quantity: number }>;
+  toLocationId: string;
+  rememberAsUsual?: boolean;
+  idempotencyKey: string;
+}
+
+export interface PutawayBatchResult {
+  success: boolean;
+  usualShelfSet: boolean;
+  workLogIds: string[];
 }
 
 export type ShelfInput = 'scan' | 'typed' | 'picked';
@@ -172,6 +193,8 @@ export interface PutawayPendingItem {
   putawayBlockReason: ReceiptActionBlockReason | null;
   lineId: string;
   skuId: string;
+  /** 옛 서버는 보내지 않는다. */
+  productName?: string;
   skuName: string;
   skuCode: string;
   pendingQty: number;

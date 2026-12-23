@@ -47,7 +47,7 @@ const databaseUrl =
     const w = wireLogistics(db);
     const projection = new StockProjectionService(
       new StockProjectionReader(db, w.eventStore),
-      new StockProjectionManager(w.eventStore),
+      new StockProjectionManager(db, w.eventStore),
       new InboundPipelineReader(db, transfer, po),
       new ExpectedArrivalsReader(po, db),
       db,

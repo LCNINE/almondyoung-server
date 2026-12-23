@@ -1,34 +1,75 @@
 'use client';
 
-import { useRef } from 'react';
 import {
   useMutation,
   useQuery,
   useQueryClient,
   type QueryClient,
 } from '@tanstack/react-query';
+import { LABEL_MAX_COPIES } from '@packages/domain-types/inventory-label';
 import { isCustomError } from '@/lib/api/customError';
 import {
   labelQueueClient,
   type LabelQueueAddItem,
-  type LabelQueueExpectedLine,
+  type LabelQueueLine,
+  type LabelQueueReceiveRequest,
   type LabelQueueSort,
 } from '@/lib/api/domains/inventory/label-queue.client';
 import { inventoryQueryKeys } from '@/lib/services/inventory/query-keys';
 import type { PermissionRequirement } from '@/lib/auth/mutation-permission';
 
-export const LABEL_QUEUE_KEY = ['label-queue'] as const;
+/** 서버가 한 번에 받는 줄 수 */
+const MAX_ITEMS = 500;
 
-export const labelQueueKey = (sort: LabelQueueSort) =>
-  [...LABEL_QUEUE_KEY, sort] as const;
+/** 서버는 한 항목에 200장까지만 받는다. 넘으면 나눠 싣는다. */
+export const copiesInParts = (copies: number) =>
+  Array.from({ length: Math.ceil(copies / LABEL_MAX_COPIES) }, (_, i) =>
+    Math.min(copies - i * LABEL_MAX_COPIES, LABEL_MAX_COPIES)
+  );
 
-const refreshQueue = (qc: QueryClient) =>
-  qc.invalidateQueries({ queryKey: LABEL_QUEUE_KEY });
+export const LABEL_QUEUE_KEY = inventoryQueryKeys.labelQueue;
 
-export const useLabelQueue = (sort: LabelQueueSort) =>
+export const labelQueueKey = (sort: LabelQueueSort, warehouseId = '') =>
+  [...LABEL_QUEUE_KEY, sort, warehouseId] as const;
+
+/** 먼저 떠난 목록 응답은 버리고 새로 읽는다. */
+const refreshQueue = async (qc: QueryClient) => {
+  await qc.cancelQueries({ queryKey: LABEL_QUEUE_KEY });
+  await qc.invalidateQueries({ queryKey: LABEL_QUEUE_KEY });
+};
+
+/** 화면이 다시 그려지기 전이라도 지금 가진 목록을 그대로 읽는다. */
+export const readLabelQueue = (
+  qc: QueryClient,
+  sort: LabelQueueSort,
+  warehouseId: string
+) => qc.getQueryState<LabelQueueLine[]>(labelQueueKey(sort, warehouseId));
+
+/** 앞서 떠난 읽기는 버리고, 지금 서버에 있는 목록을 읽어 화면에도 보인다. */
+export const fetchLabelQueue = async (
+  qc: QueryClient,
+  sort: LabelQueueSort,
+  warehouseId: string
+) => {
+  await qc.cancelQueries({ queryKey: LABEL_QUEUE_KEY });
+
+  const lines = await labelQueueClient.list(sort, warehouseId || undefined);
+
+  await qc.cancelQueries({ queryKey: LABEL_QUEUE_KEY });
+  qc.setQueryData(labelQueueKey(sort, warehouseId), lines);
+
+  return lines;
+};
+
+export const useLabelQueue = (
+  sort: LabelQueueSort,
+  warehouseId = '',
+  enabled = true
+) =>
   useQuery({
-    queryKey: labelQueueKey(sort),
-    queryFn: () => labelQueueClient.list(sort),
+    queryKey: labelQueueKey(sort, warehouseId),
+    queryFn: () => labelQueueClient.list(sort, warehouseId || undefined),
+    enabled,
     staleTime: 0,
     retry: false,
   });
@@ -36,7 +77,10 @@ export const useLabelQueue = (sort: LabelQueueSort) =>
 export const useAddToLabelQueue = () => {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (items: LabelQueueAddItem[]) => labelQueueClient.add(items),
+    mutationFn: async (items: LabelQueueAddItem[]) => {
+      for (let i = 0; i < items.length; i += MAX_ITEMS)
+        await labelQueueClient.add(items.slice(i, i + MAX_ITEMS));
+    },
     onSuccess: () => refreshQueue(qc),
   });
 };
@@ -120,11 +164,11 @@ export function rejectedForSure(error: unknown): boolean {
   return code !== undefined && REJECTED_CONFLICT_CODES.includes(code);
 }
 
-export interface ReceiveInput {
-  ids: string[];
-  warehouseId: string;
-  expected?: LabelQueueExpectedLine[];
-}
+/** 권한이 없다는 답은 앞서 보낸 같은 요청이 반영됐는지 알려 주지 않는다. */
+export const receiveRefused = (error: unknown) =>
+  rejectedForSure(error) && !(isCustomError(error) && error.statusCode === 403);
+
+type ReceiveInput = Omit<LabelQueueReceiveRequest, 'idempotencyKey'>;
 
 export const normalizeReceiveInput = (input: ReceiveInput): ReceiveInput => ({
   ids: [...new Set(input.ids.map((id) => id.toLowerCase()))].sort(),
@@ -134,43 +178,26 @@ export const normalizeReceiveInput = (input: ReceiveInput): ReceiveInput => ({
       .map((line) => ({ id: line.id.toLowerCase(), copies: line.copies }))
       .sort((a, b) => a.id.localeCompare(b.id)),
   }),
+  ...(input.shelves && {
+    shelves: input.shelves
+      .map((shelf) => ({ ...shelf, id: shelf.id.toLowerCase() }))
+      .sort((a, b) => a.id.localeCompare(b.id)),
+  }),
 });
-
-const receiveSignature = (input: ReceiveInput) => {
-  const normal = normalizeReceiveInput(input);
-
-  return JSON.stringify([normal.warehouseId, normal.ids, normal.expected]);
-};
 
 export const useReceiveQueue = () => {
   const qc = useQueryClient();
-  const keys = useRef(new Map<string, string>());
-
-  const keyFor = (input: ReceiveInput) => {
-    const signature = receiveSignature(input);
-    const kept = keys.current.get(signature);
-
-    if (kept) return kept;
-
-    const fresh = crypto.randomUUID();
-    keys.current.set(signature, fresh);
-
-    return fresh;
-  };
 
   return useMutation({
-    mutationFn: (input: ReceiveInput) =>
+    networkMode: 'always',
+    mutationFn: ({ idempotencyKey, ...input }: LabelQueueReceiveRequest) =>
       labelQueueClient.receive({
         ...normalizeReceiveInput(input),
-        idempotencyKey: keyFor(input),
+        idempotencyKey,
       }),
-    onSuccess: (_data, input) => {
-      keys.current.delete(receiveSignature(input));
+    onSuccess: () => {
       void qc.invalidateQueries({ queryKey: inventoryQueryKeys.stocks });
       void qc.invalidateQueries({ queryKey: inventoryQueryKeys.inbounds });
-    },
-    onError: (error, input) => {
-      if (rejectedForSure(error)) keys.current.delete(receiveSignature(input));
     },
     onSettled: () => refreshQueue(qc),
   });

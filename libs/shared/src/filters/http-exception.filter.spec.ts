@@ -127,6 +127,46 @@ describe('line box details allowlist (#1063)', () => {
   });
 });
 
+describe('recent same stock change details', () => {
+  class RecentSame extends ConflictError {
+    getErrorCode() {
+      return 'RECENT_SAME_STOCK_CHANGE';
+    }
+  }
+
+  const hit = { eventId: 'e-1', skuId: 's-1', quantity: 3, occurredAt: '2026-12-23T02:57:00.000Z' };
+  const bodyOf = (rows: unknown) => {
+    let body: unknown;
+    const reply = {
+      status: () => reply,
+      send: (value: unknown) => {
+        body = value;
+      },
+    };
+    const host = {
+      switchToHttp: () => ({ getResponse: () => reply, getRequest: () => ({ method: 'POST', url: '/inbound' }) }),
+    } as ArgumentsHost;
+    new GlobalExceptionFilter().catch(
+      new RecentSame('같은 입고', { recentSameStockChanges: rows as (typeof hit)[] }),
+      host,
+    );
+
+    return body;
+  };
+
+  it('정해진 칸만 내보낸다', () => {
+    expect(bodyOf([{ ...hit, secret: 'hidden' }])).toMatchObject({
+      code: 'RECENT_SAME_STOCK_CHANGE',
+      details: { recentSameStockChanges: [hit] },
+    });
+    expect(JSON.stringify(bodyOf([{ ...hit, secret: 'hidden' }]))).not.toContain('"secret"');
+  });
+
+  it.each([['e-1'], [[{ ...hit, quantity: '3' }]], [[null]]])('모양이 다르면 버린다', (rows) => {
+    expect(bodyOf(rows)).not.toHaveProperty('details');
+  });
+});
+
 describe('required permissions on a permission denial', () => {
   function render(exception: unknown) {
     let body: unknown;

@@ -4,13 +4,14 @@ import { useNavigate } from '@tanstack/react-router';
 import { useWarehouse } from '../app/warehouse-context';
 import { useWorkerIdentity } from '../app/useWorkerIdentity';
 import { useHumanKeys } from '../core/hardware/scan/useScanner';
+import { usePutawayRows } from '../stock/putaway';
 import './ship.css';
 
 interface MenuItem {
   num: string;
   name: string;
   desc: string;
-  to?: '/ship' | '/stock';
+  to?: '/ship' | '/stock' | '/stock/putaway';
 }
 
 const MENU: MenuItem[] = [
@@ -26,15 +27,21 @@ const MENU: MenuItem[] = [
     desc: '재고를 찾아 입고·출고·조정해요',
     to: '/stock',
   },
-  { num: '3', name: '적치', desc: '아직 셀메이트에서 해요' },
-  { num: '4', name: '반품', desc: '아직 셀메이트에서 해요' },
+  {
+    num: '3',
+    name: '적치',
+    desc: '선반에 안 넣은 물건을 넣어요',
+    to: '/stock/putaway',
+  },
+  { num: '4', name: '반품', desc: '아직 준비 중이에요' },
 ];
 
 const ENABLED = MENU.filter((item) => item.to);
 
 export function ShipHome() {
   const navigate = useNavigate();
-  const { warehouseName } = useWarehouse();
+  const { warehouseId, warehouseName } = useWarehouse();
+  const waiting = usePutawayRows(warehouseId).rows?.length;
   const worker = useWorkerIdentity();
   const [selected, setSelected] = useState(0);
   const selectedRef = useRef(selected);
@@ -76,6 +83,11 @@ export function ShipHome() {
         <nav aria-label="메뉴" className="flex flex-col gap-3">
           {MENU.map((item) => {
             const active = item.to !== undefined && ENABLED[selected] === item;
+            const isPutaway = item.to === '/stock/putaway';
+            const desc =
+              isPutaway && waiting === 0
+                ? '선반에 안 넣은 물건이 없어요'
+                : item.desc;
 
             return item.to ? (
               <button
@@ -96,10 +108,16 @@ export function ShipHome() {
                   <span className="block text-[22px] font-semibold">
                     {item.name}
                   </span>
-                  <span className="text-[15px] text-[#86868b]">
-                    {item.desc}
-                  </span>
+                  <span className="text-[15px] text-[#86868b]">{desc}</span>
                 </span>
+                {isPutaway && waiting !== undefined && (
+                  <span className="text-[15px] text-[#86868b]">
+                    <b className="text-[26px] text-[#1d1d1f]">
+                      {waiting.toLocaleString('ko-KR')}
+                    </b>
+                    건
+                  </span>
+                )}
                 <span className="text-[11px] font-medium text-[#86868b]">
                   Enter
                 </span>

@@ -7,6 +7,7 @@ import { ProductSellableQuantityService } from '../../product-sellable-quantity/
 import { DbTx, wmsSchema, wmsTables } from '../../schema/inventory.schema';
 import { StockEventStore } from '../../core/repositories/stock-event.store';
 import { DeferredStockAllocation } from '../../shared/ports/stock-allocation.port';
+import { ambientDbService } from '../../../fulfillment/services/__support__/simple-outbound-wiring';
 import { StockProjectionReader } from './stock-projection.reader';
 import { StockProjectionManager } from './stock-projection.manager';
 
@@ -230,14 +231,9 @@ describeIfDb('StockProjectionReader.listWarehouseEvents (PostgreSQL, rollback-on
         expect.objectContaining({ id: received.id, receiptId: receipt.id, lineId: line.id, memo: '테스트' }),
       ]);
 
-      const store = {
-        findReceiptLineByEvent: (eventId: string) => eventStore.findReceiptLineByEvent(eventId, tx),
-        reverseEvent: (eventId: string, reason?: string) => eventStore.reverseEvent(eventId, reason, tx),
-      } as unknown as StockEventStore;
-
-      await expect(new StockProjectionManager(store).cancelEvent(received.id, 'test')).rejects.toThrow(
-        '입고 기록은 입고 화면에서 취소해 주세요',
-      );
+      await expect(
+        new StockProjectionManager(ambientDbService(tx), eventStore).cancelEvent(received.id, 'test', tx),
+      ).rejects.toThrow('입고 기록은 입고 화면에서 취소해 주세요');
     });
   });
 });

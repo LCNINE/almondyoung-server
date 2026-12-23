@@ -837,6 +837,31 @@ export const skuShelfPositions = pgTable(
   }),
 );
 
+export const skuShelfChanges = pgTable(
+  'sku_shelf_changes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    skuId: uuid('sku_id')
+      .notNull()
+      .references(() => skus.id, { onDelete: 'cascade' }),
+    warehouseId: uuid('warehouse_id')
+      .notNull()
+      .references(() => warehouses.id, { onDelete: 'cascade' }),
+    fromLocationId: uuid('from_location_id').references(() => locations.id, { onDelete: 'set null' }),
+    toLocationId: uuid('to_location_id').references(() => locations.id, { onDelete: 'set null' }),
+    fromCode: varchar('from_code', { length: 64 }),
+    toCode: varchar('to_code', { length: 64 }),
+    actorId: uuid('actor_id'),
+    // now() 는 트랜잭션이 시작한 때라, 잠금을 기다린 뒤 적은 기록이 앞선 기록보다 이른 시각이 될 수 있다.
+    occurredAt: timestamp('occurred_at', { withTimezone: true })
+      .notNull()
+      .default(sql`clock_timestamp()`),
+  },
+  (t) => ({
+    ixSkuWarehouseTime: index('ix_sku_shelf_changes_sku_warehouse_time').on(t.skuId, t.warehouseId, t.occurredAt),
+  }),
+);
+
 // ===== 셀메이트 저녁 맞추기 (#1304) =====
 // #1304 저녁 맞추기 전용 상태 테이블 — 앱 코드는 읽지 않는다. scripts/sellmate 가 raw SQL 로만 쓴다.
 
@@ -3702,6 +3727,12 @@ export const inboundWorkLogs = pgTable(
   },
   (t) => ({
     idxInboundWorkTime: index('idx_inbound_work_time').on(t.timestamp),
+    idxInboundWorkEvent: index('idx_inbound_work_event')
+      .on(t.eventId)
+      .where(sql`${t.eventId} IS NOT NULL`),
+    idxInboundWorkCancelEvent: index('idx_inbound_work_cancel_event')
+      .on(t.cancelEventId)
+      .where(sql`${t.cancelEventId} IS NOT NULL`),
   }),
 );
 
@@ -5079,6 +5110,7 @@ export const wmsTables = {
   skuSuppliers,
   skuBarcodes,
   skuShelfPositions,
+  skuShelfChanges,
   sellmateItemPairs,
   sellmateReconcileRuns,
   sellmateReconcileItems,

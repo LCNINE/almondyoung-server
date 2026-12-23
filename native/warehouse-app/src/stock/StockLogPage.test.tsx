@@ -75,6 +75,36 @@ describe('2-⑤ 입출고 목록', () => {
     expect(screen.queryByText(/simple_inbound/)).toBeNull();
   });
 
+  it('적치와 회송 기록은 고를 수 없고 어디서 취소하는지 알린다', async () => {
+    renderStock(
+      eventsReply([
+        event({
+          type: 'move',
+          transitionType: 'MOVE',
+          reason: 'putaway_internal_move',
+        }),
+        event({
+          id: 'e-2',
+          type: 'adjust',
+          transitionType: 'ADJUST_DOWN',
+          reason: 'RETURN',
+        }),
+        event({ id: 'e-3', type: 'move', transitionType: 'MOVE' }),
+      ]),
+      { at: '/stock/log' }
+    );
+
+    expect(
+      await screen.findAllByRole('cell', {
+        name: '입고 화면에서 취소하는 기록이에요',
+      })
+    ).toHaveLength(2);
+    const [putaway, returned, moved] = screen.getAllByRole('checkbox');
+    expect(putaway).toBeDisabled();
+    expect(returned).toBeDisabled();
+    expect(moved).toBeEnabled();
+  });
+
   it('들어오면 오늘 하루 기록을 첫 쪽부터 받는다', async () => {
     const { calls } = renderStock(eventsReply([]), { at: '/stock/log' });
 

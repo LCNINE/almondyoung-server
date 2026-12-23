@@ -15,7 +15,12 @@ import { useWorkRuntime } from './OperationContext';
 import { workStatus } from './workStatus';
 import { Button } from '../design/Button';
 import { useWorkReadiness } from './useWorkReadiness';
-import { AreaContext, type WorkNavigator } from './workArea';
+import {
+  AreaContext,
+  isApartFromBox,
+  isShelfChange,
+  type WorkNavigator,
+} from './workArea';
 import { isBoxCheck, shipmentOf, useBoxChecksHosted } from './boxChecks';
 import { BoxChecks } from './BoxCheckList';
 import { useDeviceWorkReport } from './deviceWorkReport';
@@ -42,10 +47,13 @@ export function useWorkAreaBlocked(
   const state = useContext(AreaContext);
   if (state.problem || state.restoring) return true;
   const box = shipmentId ?? (scanAllowance && shipmentOf(scanAllowance.path));
-  const operations = state.operations.filter((op) =>
-    box
-      ? shipmentOf(op.path) === box || (!boxOnly && !shipmentOf(op.path))
-      : !isBoxCheck(op)
+  const operations = state.operations.filter(
+    (op) =>
+      !isShelfChange(op) &&
+      (box
+        ? shipmentOf(op.path) === box ||
+          (!boxOnly && !shipmentOf(op.path) && !isApartFromBox(op))
+        : !isBoxCheck(op))
   );
   if (scanAllowance && operations.length) {
     return !operations.every((op) => {
@@ -158,6 +166,14 @@ function ActiveBoundary({
   const [navigator, setNavigator] = useState<WorkNavigator | null>(null);
   // 이동을 막은 화면 — 그 화면을 떠나거나 남은 작업이 바뀌면 지운다
   const [goBlockedAt, setGoBlockedAt] = useState<string | null>(null);
+
+  const [holds, setHolds] = useState(0);
+  const holdScreen = useCallback(() => {
+    setHolds((n) => n + 1);
+
+    return () => setHolds((n) => n - 1);
+  }, []);
+
   const { state: readiness, recheck } = useWorkReadiness(runtime, authed);
   const ready = readiness.status === 'ready';
   const scope = ready ? readiness.scope : null;
@@ -203,7 +219,9 @@ function ActiveBoundary({
   const hosted = useBoxChecksHosted();
   const screen = !problem && state.screen;
   const go =
-    screen && navigator && !within(navigator.pathname, screen) ? screen : null;
+    screen && navigator && holds === 0 && !within(navigator.pathname, screen)
+      ? screen
+      : null;
   const goBlocked =
     go !== null && goBlockedAt === `${navigator?.pathname} ${go}`;
   return (
@@ -215,6 +233,7 @@ function ActiveBoundary({
         restoring: authed && restoring,
         recheck,
         registerNavigator: setNavigator,
+        holdScreen,
       }}
     >
       {children}

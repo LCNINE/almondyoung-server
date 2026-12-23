@@ -7,7 +7,7 @@ import { stockTypeEnum } from '../../schema/inventory.schema';
 type StockType = (typeof stockTypeEnum.enumValues)[number];
 
 // 기본 창고 UUID도 허용한다 — IsUUID는 version/variant 니블이 없는 기존 ID를 거부한다.
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const STOCK_QUEUES = [
   'unshipped',
   'shortage',
@@ -190,6 +190,25 @@ export class StockSummaryGroupSkuDto {
     description: '이 창고에 ON_HAND 재고가 있는 선반(standard) 코드 중 첫 번째, 없으면 가져온 상품위치',
   })
   shelfPosition: string | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description:
+      '정해진 선반 코드 — 이 창고의 사용 중인 평소 선반, 없으면 가져온 상품위치. 재고가 있는 선반과 다를 수 있다',
+  })
+  usualShelfCode: string | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description:
+      '정해진 선반 로케이션 ID — 이 창고의 등록된 쓰는 선반일 때만. null 이면 usualShelfCode 는 가져온 글자다',
+  })
+  usualShelfId: string | null;
+
+  @ApiProperty({ description: '정해진 선반이 없어, 입고하며 고른 선반을 서버가 기억할 수 있다' })
+  canRememberUsual: boolean;
 
   @ApiProperty({ type: [String], description: '연결된 판매 옵션(variant) ID — 없으면 빈 배열' })
   variantIds: string[];

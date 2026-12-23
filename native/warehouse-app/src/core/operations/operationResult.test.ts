@@ -56,6 +56,41 @@ it('취소 성공은 출처별 결과 필드를 확인한다', () => {
     })
   ).not.toThrow();
 });
+const BATCH_LINES = {
+  lines: [
+    { lineId: 'l-1', quantity: 5 },
+    { lineId: 'l-2', quantity: 3 },
+  ],
+};
+const BATCH_OK = {
+  success: true,
+  usualShelfSet: false,
+  workLogIds: ['log-1', 'log-2'],
+};
+it('묶음 적치 결과는 보낸 줄마다 적치 기록이 하나씩 있어야 한다', () => {
+  expect(() =>
+    validateOperationResult('/inbound/putaway/batch', BATCH_OK, BATCH_LINES)
+  ).not.toThrow();
+});
+it.each([
+  ['success 가 없음', { success: undefined }],
+  ['success 가 false', { success: false }],
+  ['usualShelfSet 이 없음', { usualShelfSet: undefined }],
+  ['workLogIds 가 없음', { workLogIds: undefined }],
+  ['기록이 적음', { workLogIds: ['log-1'] }],
+  ['기록이 많음', { workLogIds: ['log-1', 'log-2', 'log-3'] }],
+  ['빈 기록 번호', { workLogIds: ['log-1', ' '] }],
+  ['같은 기록 번호', { workLogIds: ['log-1', 'log-1'] }],
+  ['글자가 아닌 기록 번호', { workLogIds: ['log-1', 2] }],
+])('묶음 적치 결과에서 %s 이면 확정하지 않는다', (_, over) => {
+  expect(() =>
+    validateOperationResult(
+      '/inbound/putaway/batch',
+      { ...BATCH_OK, ...over },
+      BATCH_LINES
+    )
+  ).toThrow();
+});
 it('위치 출고 결과는 위치 식별자와 수량 관계가 있어야 한다', () => {
   const path = '/shipments/s/location-outbound-scans';
   const value = {
@@ -152,4 +187,19 @@ it('인쇄대기 입고의 손상된 응답을 확인 완료로 만들지 않는
       lineIds: ['l'],
     })
   ).not.toThrow();
+});
+
+it('선반 변경 결과는 바뀌었는지, 옮긴 수량, 새 선반 번호가 있어야 한다', () => {
+  const path = '/movement/usual-shelf';
+  const result = { changed: true, movedQuantity: 0, toCode: 'Z-02-09' };
+
+  expect(() => validateOperationResult(path, result)).not.toThrow();
+
+  for (const broken of [
+    {},
+    { ...result, changed: undefined },
+    { ...result, movedQuantity: -1 },
+    { ...result, toCode: ' ' },
+  ])
+    expect(() => validateOperationResult(path, broken)).toThrow();
 });

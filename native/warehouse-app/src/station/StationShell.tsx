@@ -16,7 +16,10 @@ import { Wrench } from 'lucide-react';
 import { useWarehouse } from '../app/warehouse-context';
 import { useWorkerIdentity } from '../app/useWorkerIdentity';
 import { cn } from '../core/design/cn';
-import { ShellChromeContext } from '../core/design/shellChrome';
+import {
+  ShellChromeContext,
+  ShellHoldContext,
+} from '../core/design/shellChrome';
 import { useDeveloperMode } from '../core/diagnostics/DeveloperModeProvider';
 import {
   useCommandScans,
@@ -89,6 +92,17 @@ function ShellFrame({ mobile }: { mobile: boolean }) {
   const trouble = useStationTrouble();
   const [panel, setPanel] = useState<BarPanelKey | null>(null);
   const closePanel = useCallback(() => setPanel(null), []);
+
+  const [holds, setHolds] = useState(0);
+  const holdShell = useCallback(() => {
+    setHolds((n) => n + 1);
+    setPanel(null);
+
+    return () => setHolds((n) => n - 1);
+  }, []);
+
+  const inert = holds > 0 || undefined;
+
   const barRef = useRef<HTMLDivElement>(null);
   const [barHeight, setBarHeight] = useState(64);
 
@@ -176,12 +190,14 @@ function ShellFrame({ mobile }: { mobile: boolean }) {
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-[#eceef1] text-[#18181b] print:h-auto print:overflow-visible print:bg-white">
       {mobile && (
-        <MobileTopRow
-          warehouseName={warehouseName}
-          attention={counts.attention?.length ?? null}
-          open={panel}
-          onToggle={(next) => setPanel((now) => (now === next ? null : next))}
-        />
+        <div className="contents" inert={inert}>
+          <MobileTopRow
+            warehouseName={warehouseName}
+            attention={counts.attention?.length ?? null}
+            open={panel}
+            onToggle={(next) => setPanel((now) => (now === next ? null : next))}
+          />
+        </div>
       )}
       <main
         className={cn(
@@ -189,52 +205,60 @@ function ShellFrame({ mobile }: { mobile: boolean }) {
           mobile ? 'px-4 pt-3 pb-4' : 'px-6 pt-5 pb-4'
         )}
       >
-        <Outlet />
+        <ShellHoldContext.Provider value={holdShell}>
+          <Outlet />
+        </ShellHoldContext.Provider>
       </main>
-      <FunctionKeyBar />
-      {panel === 'attention' && (
-        <BarPanel
-          label="먼저 볼 것"
-          bottom={barHeight + 12}
-          onClose={closePanel}
-        >
-          <AttentionPanel items={counts.attention} onGo={closePanel} />
-        </BarPanel>
-      )}
-      {panel === 'more' && (
-        <BarPanel label="더 보기" bottom={barHeight + 12} onClose={closePanel}>
-          <MorePanel onGo={closePanel} />
-        </BarPanel>
-      )}
-      {panel === 'settings' && (
-        <BarPanel label="설정" bottom={barHeight + 12} onClose={closePanel}>
-          <SettingsPanel onGo={closePanel} />
-          {developer.enabled && (
-            <Link
-              to="/diagnostics"
-              onClick={closePanel}
-              className="mt-3 flex items-center gap-2 text-sm text-[#3f3f46]"
-            >
-              <Wrench className="h-4 w-4" aria-hidden />
-              개발자 진단
-            </Link>
-          )}
-        </BarPanel>
-      )}
-      {mobile ? (
-        <MobileTabBar barRef={barRef} counts={counts} />
-      ) : (
-        <BottomBar
-          barRef={barRef}
-          counts={counts}
-          open={panel}
-          onToggle={(next) => setPanel((now) => (now === next ? null : next))}
-          warehouseName={warehouseName}
-          workerName={workerName}
-          trouble={trouble}
-          notice={<BoxChecks compact keys />}
-        />
-      )}
+      <div className="contents" inert={inert}>
+        <FunctionKeyBar />
+        {panel === 'attention' && (
+          <BarPanel
+            label="먼저 볼 것"
+            bottom={barHeight + 12}
+            onClose={closePanel}
+          >
+            <AttentionPanel items={counts.attention} onGo={closePanel} />
+          </BarPanel>
+        )}
+        {panel === 'more' && (
+          <BarPanel
+            label="더 보기"
+            bottom={barHeight + 12}
+            onClose={closePanel}
+          >
+            <MorePanel onGo={closePanel} />
+          </BarPanel>
+        )}
+        {panel === 'settings' && (
+          <BarPanel label="설정" bottom={barHeight + 12} onClose={closePanel}>
+            <SettingsPanel onGo={closePanel} />
+            {developer.enabled && (
+              <Link
+                to="/diagnostics"
+                onClick={closePanel}
+                className="mt-3 flex items-center gap-2 text-sm text-[#3f3f46]"
+              >
+                <Wrench className="h-4 w-4" aria-hidden />
+                개발자 진단
+              </Link>
+            )}
+          </BarPanel>
+        )}
+        {mobile ? (
+          <MobileTabBar barRef={barRef} counts={counts} />
+        ) : (
+          <BottomBar
+            barRef={barRef}
+            counts={counts}
+            open={panel}
+            onToggle={(next) => setPanel((now) => (now === next ? null : next))}
+            warehouseName={warehouseName}
+            workerName={workerName}
+            trouble={trouble}
+            notice={<BoxChecks compact keys />}
+          />
+        )}
+      </div>
       {flash !== null && !(flash === 'complete' && pathname === '/ship') && (
         <div
           aria-hidden

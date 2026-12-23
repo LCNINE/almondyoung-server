@@ -28,7 +28,7 @@ export class LabelQueueController {
   @ApiOperation({ summary: '바코드 인쇄대기 목록' })
   @ApiResponse({ status: 200, type: LabelQueueListDto })
   list(@Query() query: LabelQueueListQueryDto): Promise<LabelQueueListDto> {
-    return this.service.list(query.sort ?? 'created');
+    return this.service.list(query.sort ?? 'created', query.warehouseId);
   }
 
   @RequirePermission('inventory.stock.read')

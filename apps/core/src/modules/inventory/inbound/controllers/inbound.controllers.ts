@@ -10,6 +10,8 @@ import { InboundPutawayReader } from '../services/inbound-putaway.reader';
 import {
   SimpleInboundDto,
   IndividualInboundDto,
+  PutawayBatchRequestDto,
+  PutawayBatchResponseDto,
   PutawayRequestDto,
   ReturnInboundDto,
   CancelInboundDto,
@@ -291,6 +293,21 @@ export class InboundController {
   ) {
     const actorId = warehouseOperationContext(dto, user, headerKey);
     return this.inboundService.putawayFromOrigin(dto, undefined, actorId);
+  }
+
+  @RequirePermission('inventory.stock.operate')
+  @Post('putaway/batch')
+  @ApiOperation({ summary: '묶음 적치: 같은 상품의 여러 입고 라인을 한 선반으로 — 전부 넣거나 전부 안 넣는다' })
+  @ApiResponse({ status: 201, type: PutawayBatchResponseDto })
+  @ApiResponse({ status: 400, description: '겹친 라인 · 다른 상품이나 창고가 섞임 · 남은 수량 초과' })
+  @ApiResponse({ status: 403, description: '재고 현장 작업 권한이 없습니다.' })
+  async putawayBatch(
+    @Body() dto: PutawayBatchRequestDto,
+    @User() user?: WarehouseActor,
+    @Headers('idempotency-key') headerKey?: string,
+  ): Promise<PutawayBatchResponseDto> {
+    const actorId = warehouseOperationContext(dto, user, headerKey);
+    return this.inboundService.putawayBatchFromOrigin(dto, undefined, actorId);
   }
 
   @RequirePermission('inventory.stock.operate')

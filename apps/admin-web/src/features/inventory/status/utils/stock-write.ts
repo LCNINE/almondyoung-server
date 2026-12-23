@@ -23,9 +23,12 @@ export const STOCK_CHANGED =
   '그 사이 재고가 바뀌었어요. 창을 닫고 다시 열어 주세요';
 export const ALREADY_REJECTED =
   '이미 거절된 요청이에요. 필요하면 새로 해 주세요';
+export const REPEATED = 'RECENT_SAME_STOCK_CHANGE';
 export const MEMO_MAX = 200;
 export const QUANTITY_CELL =
   'w-[90px] text-right aria-invalid:border-[#a94442] aria-invalid:bg-[#f2dede]';
+export const INVALID_CELL =
+  'aria-invalid:border-[#d70015] aria-invalid:bg-white aria-invalid:ring-1 aria-invalid:ring-[#d70015]';
 
 export const ADJUST_REASONS = [
   '실사 조정',
@@ -52,9 +55,10 @@ export function adjustReasonText(reason: string, memo: string): string {
 export function stockErrorText(err: unknown): string {
   if (err instanceof StockError) return err.message;
 
-  const { code } = parseServerError(err);
+  const { code, message } = parseServerError(err);
 
   if (code === 'STOCK_QUANTITY_CHANGED') return STOCK_CHANGED;
+  if (code === REPEATED) return message;
   if (code === 'OPERATION_ABANDONED') return ALREADY_REJECTED;
   if (code === 'INBOUND_ORIGIN_STOCK_PROTECTED') {
     return '아직 적치하지 않은 입고 수량은 줄일 수 없어요. 먼저 적치해 주세요';
@@ -71,10 +75,19 @@ export function stockErrorText(err: unknown): string {
   return text === UNKNOWN_RESULT_MESSAGE ? RESULT_UNKNOWN : text;
 }
 
+/** 서버가 말해 준 거절 이유를 그대로 보인다. */
+export function refusalText(err: unknown): string {
+  const { status, message } = parseServerError(err);
+  const refused = status !== null && [400, 404, 409].includes(status);
+
+  return refused && /[가-힣]/.test(message) ? message : stockErrorText(err);
+}
+
 const REJECTED_STATUS = [400, 404, 422];
 const REJECTED_CODES = [
   'STOCK_QUANTITY_CHANGED',
   'OPERATION_ABANDONED',
+  REPEATED,
   'BATCH_CONTROLLED_STOCK',
   'INBOUND_ORIGIN_STOCK_PROTECTED',
   'INBOUND_ORIGIN_STOCK_INCONSISTENT',

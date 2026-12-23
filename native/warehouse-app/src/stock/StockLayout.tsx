@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { useWarehouse } from '../app/warehouse-context';
 import { Select } from '../core/design/Select';
+import { useHoldShell } from '../core/design/shellChrome';
 import { useWarehouses } from '../domains/warehouse/useWarehouses';
 import { useWorkerIdentity } from '../app/useWorkerIdentity';
 import './stock.css';
@@ -15,6 +16,7 @@ export function StockLayout({
   onEscape,
   onWarehouse,
   locked = false,
+  overlay,
   children,
 }: {
   page: 'list' | 'log';
@@ -24,6 +26,8 @@ export function StockLayout({
   onEscape?(): boolean;
   onWarehouse(): void;
   locked?: boolean;
+  /** 화면 전체를 덮는 창. 있는 동안 메뉴와 본문을 막는다 */
+  overlay?: ReactNode;
   children: ReactNode;
 }) {
   const navigate = useNavigate();
@@ -41,6 +45,8 @@ export function StockLayout({
         : page === 'list'
           ? '재고 현황 목록'
           : '입출고 목록';
+
+  useHoldShell(Boolean(overlay));
 
   const escapeRef = useRef(onEscape);
   escapeRef.current = onEscape;
@@ -64,7 +70,11 @@ export function StockLayout({
 
   return (
     <div className="stock-app">
-      <nav className="side" aria-label="재고관리 메뉴">
+      <nav
+        className="side"
+        aria-label="재고관리 메뉴"
+        inert={Boolean(overlay) || undefined}
+      >
         <button
           type="button"
           className="btn ghost"
@@ -109,7 +119,7 @@ export function StockLayout({
           {[warehouseName, workerName].filter(Boolean).join(' · ')}
         </div>
       </nav>
-      <main className="main">
+      <main className="main" inert={Boolean(overlay) || undefined}>
         <div className="topline">
           <nav className="crumb" aria-label="현재 위치">
             <span>홈</span>
@@ -136,6 +146,7 @@ export function StockLayout({
         </div>
         {children}
       </main>
+      {overlay}
     </div>
   );
 }

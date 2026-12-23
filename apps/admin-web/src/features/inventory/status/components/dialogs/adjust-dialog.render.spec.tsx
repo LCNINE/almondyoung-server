@@ -58,6 +58,7 @@ jest.mock('@/hooks/use-permission', () => ({
 }));
 
 const adjust = jest.mocked(stocksClient.adjustStock);
+const adjusted = { eventId: 'e-1' };
 const read = jest.mocked(stocksClient.getSkuWarehouseStock);
 const rules = jest.mocked(replenishmentClient.rules.getSkuOverrides);
 const putRule = jest.mocked(replenishmentClient.rules.putSkuOverride);
@@ -142,7 +143,7 @@ beforeEach(() => {
     summary: null,
     details: stock[skuId],
   }));
-  adjust.mockResolvedValue(undefined);
+  adjust.mockResolvedValue(adjusted);
   rules.mockResolvedValue({ items: [rule()] });
   putRule.mockResolvedValue(rule());
 });
@@ -319,6 +320,8 @@ describe('다시 저장', () => {
   it('반영된 첫째는 건너뛰고 둘째는 같은 키로 다시 보낸다', async () => {
     adjust.mockImplementationOnce(async () => {
       stock['sku-1'] = [on('loc-a', 4)];
+
+      return adjusted;
     });
     adjust.mockRejectedValueOnce(lost());
     open();
@@ -543,6 +546,8 @@ describe('옵션이 여럿일 때', () => {
   it('앞 옵션을 저장하는 사이 뒤 옵션 재고가 바뀌면 뒤 옵션은 보내지 않는다', async () => {
     adjust.mockImplementationOnce(async () => {
       stock['sku-2'] = [on('loc-b', 8)];
+
+      return adjusted;
     });
     open();
     await type('화이트 현재재고변경', '4');
@@ -557,6 +562,8 @@ describe('옵션이 여럿일 때', () => {
   it('앞 옵션을 저장하는 사이 뒤 옵션이 옮겨지면 새 위치로 보낸다', async () => {
     adjust.mockImplementationOnce(async () => {
       stock['sku-2'] = [on('loc-z', 9)];
+
+      return adjusted;
     });
     open();
     await type('화이트 현재재고변경', '4');
@@ -758,7 +765,7 @@ describe('막기', () => {
   it('저장하는 동안 닫거나 다시 저장할 수 없다', async () => {
     let finish = () => {};
     adjust.mockImplementation(
-      () => new Promise<void>((resolve) => (finish = resolve))
+      () => new Promise((resolve) => (finish = () => resolve(adjusted)))
     );
     open();
     await type('화이트 현재재고변경', '4');
@@ -784,7 +791,7 @@ describe('막기', () => {
   it('저장하다 창이 사라지면 끝난 것과 저장하지 않은 것을 창고 이름과 함께 알린다', async () => {
     let finish = () => {};
     adjust.mockImplementation(
-      () => new Promise<void>((resolve) => (finish = resolve))
+      () => new Promise((resolve) => (finish = () => resolve(adjusted)))
     );
     const view = open();
     await type('화이트 현재재고변경', '4');
@@ -808,7 +815,7 @@ describe('막기', () => {
   it('창이 사라진 뒤 끝난 저장도 알린다', async () => {
     let finish = () => {};
     adjust.mockImplementation(
-      () => new Promise<void>((resolve) => (finish = resolve))
+      () => new Promise((resolve) => (finish = () => resolve(adjusted)))
     );
     const view = open();
     await type('화이트 현재재고변경', '4');

@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import type { QueryClient } from '@tanstack/react-query';
+import type { NetworkMode, QueryClient } from '@tanstack/react-query';
 import { useApiClient } from '../../core/data/ApiClientProvider';
 import { WAITING_ORDERS_KEY } from './waitingOrders';
 import { READY_SHIPMENTS_KEY } from './readyShipments';
@@ -8,6 +8,8 @@ import type {
   CancelInboundInput,
   CancelPurchaseOrderReceiptInput,
   CancelPurchaseOrderReceiptResult,
+  PutawayBatchInput,
+  PutawayBatchResult,
   PutawayInput,
   CancelPutawayInput,
   InspectPurchaseOrderInput,
@@ -78,11 +80,12 @@ export function useCancelPurchaseOrderReceipt() {
   });
 }
 
-/** POST /inbound/simple — 다건 즉시 입고. 로케이션은 항상 입고기본존이다. */
-export function useSimpleInbound() {
+/** POST /inbound/simple — 다건 즉시 입고. 품목에 선반이 없으면 입고기본존에 들어간다. */
+export function useSimpleInbound(networkMode?: NetworkMode) {
   const api = useApiClient();
   const qc = useQueryClient();
   return useMutation({
+    ...(networkMode && { networkMode }),
     mutationFn: ({ summary, ...input }: WithSummary<SimpleInboundInput>) =>
       api.request<SimpleInboundResult>({
         method: 'POST',
@@ -116,6 +119,34 @@ export function usePutaway() {
       return { ...result, receivedAt: Date.now() };
     },
     onSettled: () => invalidateAfterLedgerWrite(qc),
+  });
+}
+
+/** POST /inbound/putaway/batch — 같은 상품의 입고 줄들을 한 선반에 모두 넣거나 모두 안 넣는다. */
+export function usePutawayBatch() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    networkMode: 'always',
+    mutationFn: async ({
+      summary,
+      ...input
+    }: WithSummary<PutawayBatchInput>) => {
+      const result = await api.request<PutawayBatchResult>({
+        method: 'POST',
+        path: '/inbound/putaway/batch',
+        body: input,
+        idempotencyKey: input.idempotencyKey,
+        summary,
+      });
+
+      return { ...result, receivedAt: Date.now() };
+    },
+    onSettled: () => {
+      invalidateAfterLedgerWrite(qc);
+      void qc.invalidateQueries({ queryKey: ['stock-groups'] });
+      void qc.invalidateQueries({ queryKey: ['label-queue'] });
+    },
   });
 }
 

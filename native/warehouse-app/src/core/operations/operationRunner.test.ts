@@ -358,6 +358,8 @@ for (const path of [
   '/stocktaking/count-items',
   '/purchase-orders/po-1/inspections',
   '/inbound/putaway/cancel',
+  '/inbound/putaway/batch',
+  '/movement/usual-shelf',
 ]) {
   it(`${path} 저장 실패 시 HTTP 요청을 보내지 않는다`, async () => {
     const store = createOperationStore(crypto.randomUUID());
@@ -1529,5 +1531,141 @@ describe('인쇄대기 입고', () => {
       idempotencyKey: 'label',
     });
     expect((await store.get('label'))?.status).toBe('confirmed');
+  });
+});
+
+it('선반을 싣지 않던 앱이 남긴 입고는 저장된 본문 그대로 같은 키로 다시 보낸다', async () => {
+  const store = createOperationStore(crypto.randomUUID());
+  const bodyJson = JSON.stringify({
+    warehouseId: 'w',
+    items: [{ skuId: 's', quantity: 2 }],
+    contractVersion: 2,
+    idempotencyKey: 'old-inbound',
+  });
+  await store.begin({
+    id: 'old-inbound',
+    scope: 'actor|server',
+    resource: '/inbound/simple:w',
+    path: '/inbound/simple',
+    method: 'POST',
+    bodyJson,
+    createdAt: Date.now(),
+  });
+  await store.finish('old-inbound', 'uncertain');
+  const sent: Array<Parameters<ApiClient['request']>[0]> = [];
+  const runner = createOperationRunner({
+    api: {
+      request: async <T>(o: Parameters<ApiClient['request']>[0]) => {
+        sent.push(o);
+
+        return {
+          id: 'receipt',
+          lines: [{ id: 'line', skuId: 's', quantity: 2 }],
+        } as T;
+      },
+    },
+    store,
+    getScope: async () => 'actor|server',
+    wait: async () => {},
+  });
+
+  await runner.restore();
+  await runner.retryPending();
+
+  expect(sent).toMatchObject([{ idempotencyKey: 'old-inbound', bodyJson }]);
+  expect(await store.get('old-inbound')).toMatchObject({ status: 'confirmed' });
+});
+
+it('선반을 싣지 않던 앱이 남긴 인쇄대기 입고는 저장된 본문 그대로 같은 키로 다시 보낸다', async () => {
+  const store = createOperationStore(crypto.randomUUID());
+  const bodyJson = JSON.stringify({
+    ids: ['q4'],
+    warehouseId: 'w',
+    expected: [{ id: 'q4', copies: 2 }],
+    idempotencyKey: 'old-label',
+    contractVersion: 2,
+  });
+  await store.begin({
+    id: 'old-label',
+    scope: 'actor|server',
+    resource: '/inventory/label-queue/receive:w',
+    path: '/inventory/label-queue/receive',
+    method: 'POST',
+    bodyJson,
+    createdAt: Date.now(),
+  });
+  await store.finish('old-label', 'uncertain');
+  const sent: Array<Parameters<ApiClient['request']>[0]> = [];
+  const runner = createOperationRunner({
+    api: {
+      request: async <T>(o: Parameters<ApiClient['request']>[0]) => {
+        sent.push(o);
+
+        return { received: 1, lineIds: ['q1'] } as T;
+      },
+    },
+    store,
+    getScope: async () => 'actor|server',
+    wait: async () => {},
+  });
+
+  await runner.restore();
+  await runner.retryPending();
+
+  expect(sent).toMatchObject([{ idempotencyKey: 'old-label', bodyJson }]);
+  expect(await store.get('old-label')).toMatchObject({ status: 'confirmed' });
+});
+
+it('결과를 모르는 선반 변경은 그 상품만 막고, 같은 키와 본문으로 다시 보낸다', async () => {
+  const store = createOperationStore(crypto.randomUUID());
+  const sent: Array<{ id?: string; body?: string }> = [];
+  let down = true;
+  const runner = createOperationRunner({
+    store,
+    getScope: async () => 'a',
+    wait: async () => {},
+    api: {
+      request: vi
+        .fn()
+        .mockImplementation(async (o: Parameters<ApiClient['request']>[0]) => {
+          sent.push({ id: o.idempotencyKey, body: o.bodyJson });
+
+          if (down && o.bodyJson?.includes('sku-1')) throw new Error('끊김');
+
+          return { changed: true, movedQuantity: 0, toCode: 'Z-02-09' };
+        }),
+    },
+  });
+  const change = (skuId: string, idempotencyKey: string) =>
+    runner.request({
+      method: 'POST',
+      path: '/movement/usual-shelf',
+      body: { skuId, warehouseId: 'w-1', toLocationId: 'l', moves: [] },
+      idempotencyKey,
+    });
+  const first = change('sku-1', 'k-1');
+  await vi.waitFor(async () =>
+    expect((await store.get('k-1'))?.status).toBe('uncertain')
+  );
+
+  await expect(change('sku-1', 'k-2')).rejects.toThrow(
+    '처리 여부를 먼저 확인해 주세요.'
+  );
+  await expect(change('sku-2', 'k-3')).resolves.toMatchObject({
+    toCode: 'Z-02-09',
+  });
+
+  await vi.waitFor(() =>
+    expect(sent.filter((s) => s.id === 'k-1')).toHaveLength(4)
+  );
+  down = false;
+  await runner.recheck(['k-1']);
+  await expect(first).resolves.toMatchObject({ changed: true });
+
+  const mine = sent.filter((s) => s.id === 'k-1');
+  expect(new Set(mine.map((s) => s.body)).size).toBe(1);
+  expect(JSON.parse(mine[0].body ?? '')).toMatchObject({
+    contractVersion: 2,
+    moves: [],
   });
 });
