@@ -20,6 +20,7 @@ import type { RemainingItem, RemainingKey } from '../model/remaining';
 const WORK_LABELS: Record<WorkKey, string> = {
   photos: '사진',
   options: '옵션 값',
+  optionPhotos: '옵션 사진',
   stock: '새 재고',
   description: '상세설명',
   discount: '수량 할인',

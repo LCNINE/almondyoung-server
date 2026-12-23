@@ -27,6 +27,7 @@ type Props = {
   stockAccess: StockAccess;
   onFill: (values: FillValues) => void;
   onClear: () => void;
+  photoAction: ReactNode;
   children?: ReactNode;
 };
 
@@ -154,6 +155,7 @@ export function BulkFillBar({
   stockAccess,
   onFill,
   onClear,
+  photoAction,
   children,
 }: Props) {
   const [open, setOpen] = useState(false);
@@ -161,29 +163,35 @@ export function BulkFillBar({
   const canStock = stockAccess === 'edit';
   const title = canPrice ? '가격·판매 방식 넣기' : '판매 방식 넣기';
 
-  if (!canPrice && !canStock) {
+  const canFill = canPrice || canStock;
+  const isSelecting = selectedCount > 0;
+
+  if (!canFill && !photoAction) {
     return null;
   }
 
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-md bg-gray-100 px-3.5 py-2.5">
       <p className="text-sm font-bold" aria-live="polite">
-        {selectedCount > 0 ? `${selectedCount}개 선택함` : '한 번에 채우기'}
+        {isSelecting ? `${selectedCount}개 선택함` : '한 번에 채우기'}
       </p>
-      <Button
-        type="button"
-        size="sm"
-        variant="outline"
-        disabled={targetCount === 0}
-        onClick={() => setOpen(true)}
-      >
-        {canStock ? title : '가격 넣기'}
-      </Button>
-      {selectedCount > 0 && (
+      {canFill && (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={targetCount === 0}
+          onClick={() => setOpen(true)}
+        >
+          {canStock ? title : '가격 넣기'}
+        </Button>
+      )}
+      {isSelecting && (
         <Button type="button" size="sm" variant="ghost" onClick={onClear}>
           선택 풀기
         </Button>
       )}
+      {!isSelecting && photoAction}
       {children}
 
       <Dialog open={open} onOpenChange={setOpen}>

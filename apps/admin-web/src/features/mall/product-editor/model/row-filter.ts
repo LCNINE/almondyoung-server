@@ -1,9 +1,9 @@
-import type { ProductOptionGroupFormRow } from '../../products-detail/components/options/product-options-model';
 import type { EditorRow } from './editor-row';
+import type { RowPhoto } from './option-photos';
 
 export type RowFilter = 'all' | 'price' | 'stock' | 'photo';
 
-export type PhotoIds = ReadonlyMap<string, string>;
+export type RowPhotos = ReadonlyMap<string, RowPhoto>;
 
 export function isPriceEmpty(row: EditorRow): boolean {
   return row.active && (row.price === null || row.price <= 0);
@@ -13,33 +13,9 @@ export function isStockEmpty(row: EditorRow): boolean {
   return row.active && !row.sku && !row.bundle;
 }
 
-export function readPhotoIds(
-  rows: EditorRow[],
-  groups: ProductOptionGroupFormRow[]
-): PhotoIds {
-  const photoByValue = new Map(
-    groups.flatMap((group) =>
-      group.values.flatMap((value): [string, string][] =>
-        value.imageFileId ? [[value.clientId, value.imageFileId]] : []
-      )
-    )
-  );
-
-  return new Map(
-    rows.flatMap((row): [string, string][] => {
-      const photoId = row.key
-        .split('.')
-        .map((valueId) => photoByValue.get(valueId))
-        .find(Boolean);
-
-      return photoId ? [[row.key, photoId]] : [];
-    })
-  );
-}
-
 function matchesFilter(
   row: EditorRow,
-  photoIds: PhotoIds,
+  photos: RowPhotos,
   filter: RowFilter
 ): boolean {
   switch (filter) {
@@ -48,7 +24,7 @@ function matchesFilter(
     case 'stock':
       return isStockEmpty(row);
     case 'photo':
-      return !photoIds.has(row.key);
+      return !photos.get(row.key)?.photoId;
     default:
       return true;
   }
@@ -63,7 +39,7 @@ function toSearchText(text: string): string {
 
 export function findHiddenKeys(
   rows: EditorRow[],
-  photoIds: PhotoIds,
+  photos: RowPhotos,
   query: string,
   filter: RowFilter
 ): ReadonlySet<string> {
@@ -74,7 +50,7 @@ export function findHiddenKeys(
       .filter(
         (row) =>
           !toSearchText(row.label).includes(text) ||
-          !matchesFilter(row, photoIds, filter)
+          !matchesFilter(row, photos, filter)
       )
       .map((row) => row.key)
   );
@@ -82,10 +58,10 @@ export function findHiddenKeys(
 
 export function countFilters(
   rows: EditorRow[],
-  photoIds: PhotoIds
+  photos: RowPhotos
 ): Record<RowFilter, number> {
   const count = (filter: RowFilter) =>
-    rows.filter((row) => matchesFilter(row, photoIds, filter)).length;
+    rows.filter((row) => matchesFilter(row, photos, filter)).length;
 
   return {
     all: rows.length,

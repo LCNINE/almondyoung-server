@@ -6,6 +6,7 @@ import type { ReportWork, WorkState } from '../../use-report-work';
 export type WorkKey =
   | 'photos'
   | 'options'
+  | 'optionPhotos'
   | 'stock'
   | 'description'
   | 'discount'
@@ -16,6 +17,7 @@ export type UnsettledWork = { key: WorkKey; work: WorkState };
 const KEYS: WorkKey[] = [
   'photos',
   'options',
+  'optionPhotos',
   'stock',
   'description',
   'discount',
@@ -25,6 +27,7 @@ const KEYS: WorkKey[] = [
 const SETTLED: Record<WorkKey, WorkState> = {
   photos: 'settled',
   options: 'settled',
+  optionPhotos: 'settled',
   stock: 'settled',
   description: 'settled',
   discount: 'settled',
@@ -52,6 +55,7 @@ export function useUnsavedWork() {
     return {
       photos: reporterOf('photos'),
       options: reporterOf('options'),
+      optionPhotos: reporterOf('optionPhotos'),
       stock: reporterOf('stock'),
       description: reporterOf('description'),
       discount: reporterOf('discount'),

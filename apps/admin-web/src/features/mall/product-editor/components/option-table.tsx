@@ -26,6 +26,8 @@ import type { ProductOptionGroupFormRow } from '../../products-detail/components
 import { scrollBehavior } from '../lib/drag-motion';
 import type { CreateSkusResult } from '../lib/use-editor-save';
 import type { NewSkuRequest } from '../lib/save-plan';
+import type { ReportWork } from '../../use-report-work';
+import type { ChangeOptions } from '../lib/use-photo-batch';
 import type { EditorRow } from '../model/editor-row';
 import type { NamedSku, RowScope } from '../model/match-sku';
 import {
@@ -46,9 +48,9 @@ import {
   findHiddenKeys,
   isPriceEmpty,
   isStockEmpty,
-  readPhotoIds,
   type RowFilter,
 } from '../model/row-filter';
+import { listPhotoGroups, readRowPhotos } from '../model/option-photos';
 import { changeSaleMode } from '../model/sale-mode';
 import { isUnlinked, withSku } from '../model/stock-links';
 import type { PriceAccess, StockAccess } from '../model/table-access';
@@ -57,6 +59,7 @@ import { cellId } from './cell-id';
 import { RequiredMark } from './editor-card';
 import { LinkSkusDialog } from './link-skus-dialog';
 import { NewSkuDialog } from './new-sku-dialog';
+import { OptionPhotos, type OptionPhotosHandle } from './option-photos';
 import { OptionRow, type RowActions } from './option-row';
 
 const FILTER_ABOVE = 10;
@@ -100,6 +103,8 @@ type Props = {
   countsStock: boolean;
   readOnly: boolean;
   onChange: (change: (rows: EditorRow[]) => EditorRow[]) => void;
+  onOptionsChange: ChangeOptions;
+  onPhotoWorkChange: ReportWork;
   onOpenPricing: () => void;
 };
 
@@ -115,6 +120,8 @@ export function OptionTable({
   countsStock,
   readOnly,
   onChange,
+  onOptionsChange,
+  onPhotoWorkChange,
   onOpenPricing,
 }: Props) {
   const [query, setQuery] = useState('');
@@ -127,7 +134,12 @@ export function OptionTable({
   const [stockDialog, setStockDialog] = useState<StockDialog | null>(null);
   const [rechecking, setRechecking] = useState(false);
   const canCreateSku = newSkus.allowed && !newSkus.unread;
-  const photoIds = useMemo(() => readPhotoIds(rows, groups), [rows, groups]);
+  const photosRef = useRef<OptionPhotosHandle>(null);
+  const [photoGroupId, setPhotoGroupId] = useState<string | null>(null);
+  const photos = useMemo(
+    () => readRowPhotos(rows, groups, photoGroupId),
+    [rows, groups, photoGroupId]
+  );
   const identity = rows.map((row) => `${row.key}:${row.label}`).join('|');
   const [filteredIdentity, setFilteredIdentity] = useState(identity);
   const canFilter = rows.length > FILTER_ABOVE;
@@ -138,7 +150,7 @@ export function OptionTable({
   const hiddenCount = selected.filter((row) => !visible.includes(row)).length;
   const isAllSelected =
     visible.length > 0 && visible.every((row) => selection.has(row.key));
-  const counts = countFilters(rows, photoIds);
+  const counts = countFilters(rows, photos);
   const filters: RowFilter[] = [
     'all',
     ...(priceAccess === 'edit' || priceAccess === 'read'
@@ -147,10 +159,22 @@ export function OptionTable({
     ...(countsStock && stockAccess !== 'unknown' ? (['stock'] as const) : []),
     'photo',
   ];
-  const latest = useRef({ visible, policies, productName, onOpenPricing });
+  const latest = useRef({
+    visible,
+    photos,
+    policies,
+    productName,
+    onOpenPricing,
+  });
 
   useLayoutEffect(() => {
-    latest.current = { visible, policies, productName, onOpenPricing };
+    latest.current = {
+      visible,
+      photos,
+      policies,
+      productName,
+      onOpenPricing,
+    };
   });
 
   useEffect(() => {
@@ -165,11 +189,11 @@ export function OptionTable({
   function show(nextQuery: string, nextFilter: RowFilter) {
     setQuery(nextQuery);
     setFilter(nextFilter);
-    setHiddenKeys(findHiddenKeys(rows, photoIds, nextQuery, nextFilter));
+    setHiddenKeys(findHiddenKeys(rows, photos, nextQuery, nextFilter));
   }
 
   if (identity !== filteredIdentity) {
-    const hidden = findHiddenKeys(rows, photoIds, query, filter);
+    const hidden = findHiddenKeys(rows, photos, query, filter);
     setFilteredIdentity(identity);
     setHiddenKeys(new Set([...hidden].filter((key) => key !== typingKey)));
   }
@@ -289,6 +313,20 @@ export function OptionTable({
           scope: { keys: new Set([rowKey]), text: '이 옵션' },
         }),
       readProductName: () => latest.current.productName,
+      editPhoto: (key) => {
+        const photo = latest.current.photos.get(key);
+
+        if (photo) {
+          photosRef.current?.edit(photo.valueId);
+        }
+      },
+      removePhoto: (key) => {
+        const photo = latest.current.photos.get(key);
+
+        if (photo) {
+          photosRef.current?.remove(photo.valueId);
+        }
+      },
       openPricing: () => latest.current.onOpenPricing(),
     };
 
@@ -418,6 +456,18 @@ export function OptionTable({
           stockAccess={stockAccess}
           onFill={fill}
           onClear={() => setSelection(NOTHING)}
+          photoAction={
+            listPhotoGroups(groups).length > 0 && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => photosRef.current?.open()}
+              >
+                사진 여러 장 올리기
+              </Button>
+            )
+          }
         >
           {canLinkMany && (
             <>
@@ -450,6 +500,18 @@ export function OptionTable({
             </>
           )}
         </BulkFillBar>
+      )}
+
+      {!readOnly && (
+        <OptionPhotos
+          ref={photosRef}
+          productName={productName}
+          groups={groups}
+          chosenGroupId={photoGroupId}
+          onChange={onOptionsChange}
+          onGroupChosen={setPhotoGroupId}
+          onWorkChange={onPhotoWorkChange}
+        />
       )}
 
       {newSkus.unread && (
@@ -521,7 +583,8 @@ export function OptionTable({
               <OptionRow
                 key={row.key}
                 row={row}
-                photoId={photoIds.get(row.key) ?? null}
+                photoId={photos.get(row.key)?.photoId ?? null}
+                photoName={photos.get(row.key)?.name ?? null}
                 selected={selection.has(row.key)}
                 open={openKey === row.key}
                 priceAccess={priceAccess}

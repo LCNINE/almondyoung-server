@@ -39,12 +39,15 @@ export type RowActions = SkuPickerActions & {
   focusBelow: (key: string, field: PriceField) => void;
   select: (key: string, selected: boolean) => void;
   toggle: (key: string) => void;
+  editPhoto: (key: string) => void;
+  removePhoto: (key: string) => void;
   openPricing: () => void;
 };
 
 type Props = {
   row: EditorRow;
   photoId: string | null;
+  photoName: string | null;
   selected: boolean;
   open: boolean;
   priceAccess: PriceAccess;
@@ -207,15 +210,65 @@ function QuantityField({
   );
 }
 
+function PhotoCell({
+  row,
+  photoId,
+  photoName,
+  readOnly,
+  actions,
+}: Pick<Props, 'row' | 'photoId' | 'photoName' | 'readOnly' | 'actions'>) {
+  const url = resolvePublicFileUrl(photoId);
+  const image = url && (
+    <Image
+      src={url}
+      alt=""
+      width={40}
+      height={40}
+      className="size-full object-cover"
+      unoptimized
+    />
+  );
+
+  if (photoName === null || (readOnly && !image)) {
+    return null;
+  }
+
+  if (readOnly) {
+    return (
+      <span className="size-10 shrink-0 overflow-hidden rounded-md border">
+        {image}
+      </span>
+    );
+  }
+
+  const label = `${photoName} 사진 ${image ? '다시 자르기' : '넣기'}`;
+
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      className={cn(
+        'size-10 shrink-0 cursor-pointer overflow-hidden rounded-md border bg-white text-[13px] text-gray-500 hover:border-[#1c84c6] hover:text-gray-900',
+        !image && 'border-dashed border-gray-400'
+      )}
+      onClick={() => actions.editPhoto(row.key)}
+    >
+      {image || '사진'}
+    </button>
+  );
+}
+
 function RowDetails({
   row,
+  photoId,
   stockAccess,
   countsStock,
   readOnly,
   actions,
 }: Pick<
   Props,
-  'row' | 'stockAccess' | 'countsStock' | 'readOnly' | 'actions'
+  'row' | 'photoId' | 'stockAccess' | 'countsStock' | 'readOnly' | 'actions'
 >) {
   const dateId = useId();
   const dateLabel = row.saleMode === 'comingSoon' ? '출시일' : '재입고 예정일';
@@ -276,6 +329,16 @@ function RowDetails({
             {row.active ? '이 옵션 판매 안 함' : '다시 판매하기'}
           </Button>
         )}
+        {!readOnly && photoId && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => actions.removePhoto(row.key)}
+          >
+            사진 지우기
+          </Button>
+        )}
       </div>
     </div>
   );
@@ -309,6 +372,7 @@ function SaleModeCell({
 export const OptionRow = memo(function OptionRow({
   row,
   photoId,
+  photoName,
   selected,
   open,
   priceAccess,
@@ -319,7 +383,6 @@ export const OptionRow = memo(function OptionRow({
   actions,
 }: Props) {
   const name = row.label || '옵션 없음';
-  const photoUrl = photoId ? resolvePublicFileUrl(photoId) : null;
   const dim = !row.active && 'opacity-45';
 
   return (
@@ -338,16 +401,13 @@ export const OptionRow = memo(function OptionRow({
         </TableCell>
         <TableCell className={cn('whitespace-normal', dim)}>
           <div className="flex items-center gap-2.5">
-            {photoUrl && (
-              <Image
-                src={photoUrl}
-                alt=""
-                width={40}
-                height={40}
-                className="size-10 shrink-0 rounded-md border object-cover"
-                unoptimized
-              />
-            )}
+            <PhotoCell
+              row={row}
+              photoId={photoId}
+              photoName={photoName}
+              readOnly={readOnly}
+              actions={actions}
+            />
             <div className="min-w-0 break-words">
               <p className="font-semibold">{name}</p>
               {!row.active && <p className="text-gray-500">판매 안 함</p>}
@@ -428,6 +488,7 @@ export const OptionRow = memo(function OptionRow({
           <TableCell colSpan={COLUMN_COUNT - 1} className="py-3">
             <RowDetails
               row={row}
+              photoId={photoId}
               stockAccess={stockAccess}
               countsStock={countsStock}
               readOnly={readOnly}

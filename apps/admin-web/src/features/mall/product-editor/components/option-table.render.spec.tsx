@@ -29,6 +29,7 @@ import {
   renameValue,
   type Options,
 } from '../model/option-edits';
+import { setPhoto } from '../model/option-photos';
 import { OptionTable, type OptionTableHandle } from './option-table';
 
 const mockRendered = jest.fn();
@@ -45,7 +46,7 @@ jest.mock('sonner', () => ({
   toast: Object.assign(jest.fn(), { error: jest.fn() }),
 }));
 jest.mock('@/lib/utils/file-url', () => ({
-  resolvePublicFileUrl: (id: string) => `/files/${id}`,
+  resolvePublicFileUrl: (id: string | null) => (id ? `/files/${id}` : null),
 }));
 jest.mock('@/components/ui/checkbox', () => ({
   Checkbox: (props: {
@@ -146,6 +147,8 @@ function Harness({
       countsStock
       readOnly={false}
       onChange={change}
+      onOptionsChange={editOptions}
+      onPhotoWorkChange={jest.fn()}
       onOpenPricing={openPricing}
       {...props}
     />
@@ -875,5 +878,68 @@ describe('재고 연결', () => {
 
     await waitFor(() => expect(button.hasAttribute('disabled')).toBe(true));
     expect(screen.getByRole('button', { name: '다시 찾기' })).toBeTruthy();
+  });
+});
+
+describe('옵션 사진', () => {
+  function withPhoto(options: Options, index: number, after: string) {
+    return setPhoto(options, {
+      valueId: options.groups[0].values[index].clientId,
+      before: null,
+      after,
+    });
+  }
+
+  it('더보기에서 지우면 그 줄만 다시 그리고 되돌릴 수 있다', () => {
+    mount(withPhoto(optionsOf(count(20)), 2, 'f3'));
+    fireEvent.click(screen.getByLabelText('값3 더보기'));
+    mockRendered.mockClear();
+    fireEvent.click(screen.getByText('사진 지우기'));
+
+    expect(screen.getByLabelText('값3 사진 넣기')).toBeTruthy();
+    expect(screen.queryByText('사진 지우기')).toBeNull();
+    expect(
+      mockRendered.mock.calls
+        .map(([label]) => label)
+        .filter((label) => label !== '전체 선택')
+    ).toEqual(['값3 선택']);
+    expect(jest.mocked(toast).mock.lastCall?.[0]).toBe('값3 사진을 지웠어요.');
+
+    undoToast();
+
+    expect(screen.getByLabelText('값3 사진 다시 자르기')).toBeTruthy();
+  });
+
+  it('종류가 둘이면 사진 단추는 사진을 붙일 값의 이름을 쓴다', () => {
+    const colors = optionsOf(['빨강', '파랑']);
+    const both = addGroup(colors);
+    mount(addValues(both, both.groups[1].clientId, ['S', 'M']));
+
+    expect(screen.getAllByLabelText('빨강 사진 넣기')).toHaveLength(2);
+    expect(screen.getAllByLabelText('파랑 사진 넣기')).toHaveLength(2);
+  });
+
+  it('가격과 재고를 고칠 수 없어도 사진은 올릴 수 있다', () => {
+    mount(optionsOf(['가']), { priceAccess: 'rules', stockAccess: 'read' });
+
+    expect(screen.queryByText('판매 방식 넣기')).toBeNull();
+
+    fireEvent.click(screen.getByText('사진 여러 장 올리기'));
+
+    expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+
+  it('옵션이 없거나 읽기만 할 때는 사진 단추가 없다', () => {
+    const { unmount } = mount(optionsOf([]));
+
+    expect(screen.queryByText('사진 여러 장 올리기')).toBeNull();
+    expect(screen.queryByText('사진')).toBeNull();
+
+    unmount();
+    mount(withPhoto(optionsOf(['가', '나']), 0, 'f1'), { readOnly: true });
+
+    expect(screen.queryByText('사진 여러 장 올리기')).toBeNull();
+    expect(screen.queryByLabelText(/사진 (넣기|다시 자르기)$/)).toBeNull();
+    expect(document.querySelectorAll('tbody img')).toHaveLength(1);
   });
 });

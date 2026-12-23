@@ -72,6 +72,10 @@ jest.mock('@/lib/api/domains/files/upload.client', () => ({
 jest.mock('@/lib/utils/file-url', () => ({
   resolvePublicFileUrl: (id: string) => `/files/${id}`,
 }));
+jest.mock('@/lib/utils/image-crop', () => ({
+  loadImage: async () => ({ naturalWidth: 100, naturalHeight: 100 }),
+  cropImageToArea: async (file: File) => file,
+}));
 jest.mock('@/lib/services/products/mutations', () => ({
   usePublishProductVersion: Object.assign(
     () => ({ mutateAsync: mockPublish, isPending: false }),
@@ -225,6 +229,8 @@ let scrolled = 0;
 let visibleWidth = 1000;
 
 beforeAll(() => {
+  URL.createObjectURL = () => 'blob:1';
+  URL.revokeObjectURL = jest.fn();
   Object.defineProperty(window, 'PointerEvent', { value: FakePointerEvent });
 
   global.ResizeObserver = class {
@@ -903,5 +909,58 @@ describe('옵션 표', () => {
       expect(mockPush).toHaveBeenCalledWith('/mall/pricing/m-1?versionId=ver-1')
     );
     expect(mockFlush).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('옵션 사진', () => {
+  it('고른 사진은 넣기 전까지 저장하지 않은 것으로 보고, 넣으면 저장한다', async () => {
+    mount();
+    const name = mockGetForm().groups[0].values[0].displayName;
+    fireEvent.click(screen.getByText('사진 여러 장 올리기'));
+    fireEvent.change(screen.getByLabelText('옵션 사진 파일'), {
+      target: {
+        files: [new File(['x'], `${name}.jpg`, { type: 'image/jpeg' })],
+      },
+    });
+
+    expect(guarded()).toBe(true);
+    expect(mockSchedule).not.toHaveBeenCalled();
+
+    upload.mockResolvedValue({ ...UPLOADED, id: 'option-photo' });
+    fireEvent.click(screen.getByText('사진 1장 넣기'));
+
+    await waitFor(() =>
+      expect(mockGetForm().groups[0].values[0].imageFileId).toBe('option-photo')
+    );
+    expect(mockSchedule).toHaveBeenCalled();
+    await waitFor(() => expect(guarded()).toBe(false));
+  });
+
+  it('올리지 못한 사진이 남으면 판매를 시작하지 않고 그 자리로 보낸다', async () => {
+    mount();
+    const name = mockGetForm().groups[0].values[0].displayName;
+    fireEvent.click(screen.getByText('사진 여러 장 올리기'));
+    fireEvent.change(screen.getByLabelText('옵션 사진 파일'), {
+      target: {
+        files: [new File(['x'], `${name}.jpg`, { type: 'image/jpeg' })],
+      },
+    });
+    upload.mockRejectedValue(new Error('presign failed (status: 500)'));
+    fireEvent.click(screen.getByText('사진 1장 넣기'));
+    await screen.findByText('올리지 못했어요');
+    fireEvent.click(screen.getByText('닫기'));
+    fireEvent.click(screen.getByText('판매 시작'));
+
+    expect(screen.getByText('옵션 사진')).toBeTruthy();
+    expect(screen.getByText('저장하지 못했어요')).toBeTruthy();
+
+    fireEvent.click(screen.getByText('보러 가기'));
+
+    await waitFor(() =>
+      expect(document.activeElement?.textContent).toContain(
+        '옵션 사진 1장을 올리지 못했어요.'
+      )
+    );
+    expect(mockPublish).not.toHaveBeenCalled();
   });
 });

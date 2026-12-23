@@ -48,6 +48,7 @@ import {
   MoreSettings,
 } from '../components/more-settings';
 import { OptionGroups, UNADDED_ID } from '../components/option-groups';
+import { OPTION_PHOTOS_ID } from '../components/option-photos';
 import {
   OptionTable,
   type OptionTableHandle,
@@ -76,6 +77,7 @@ const FIELD_IDS: Record<RemainingKey | WorkKey, string> = {
   category: 'editor-category',
   photos: 'editor-photos',
   options: UNADDED_ID,
+  optionPhotos: OPTION_PHOTOS_ID,
   price: 'editor-options',
   stock: 'editor-options',
   description: 'editor-description',
@@ -379,6 +381,8 @@ export function ProductEditor({
                   countsStock={info.fulfillmentKind !== 'digital'}
                   readOnly={readOnly}
                   onChange={editRows}
+                  onOptionsChange={editOptions}
+                  onPhotoWorkChange={reporters.optionPhotos}
                   onOpenPricing={() =>
                     void goWhenSaved(() =>
                       navigateTo(

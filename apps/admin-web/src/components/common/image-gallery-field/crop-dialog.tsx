@@ -37,6 +37,7 @@ type Props = {
   description?: string;
   confirmLabel?: string;
   maxSide?: number;
+  onPickOther?: () => void;
 };
 
 export function CropDialog({
@@ -49,6 +50,7 @@ export function CropDialog({
   description = DEFAULT_DESCRIPTION,
   confirmLabel = '이대로 자르기',
   maxSide,
+  onPickOther,
 }: Props) {
   const [source, setSource] = useState<{ url: string; file: File } | null>(null);
   const [crop, setCrop] = useState({ x: 0, y: 0 });
@@ -190,6 +192,16 @@ export function CropDialog({
         </div>
 
         <DialogFooter>
+          {onPickOther && (
+            <Button
+              variant="outline"
+              className="sm:mr-auto"
+              onClick={onPickOther}
+              disabled={busy}
+            >
+              다른 사진
+            </Button>
+          )}
           <Button variant="outline" onClick={onClose} disabled={busy}>
             취소
           </Button>
