@@ -1,7 +1,8 @@
 import {
   DEFAULT_PRODUCT_DESCRIPTION_PROMPT,
-  IMAGE_DIRECTIVE_RULES,
+  EXTRACT_PROMPT,
   NO_SPEC_TABLE_RULE,
+  SOURCE_RULES,
   buildSystemPrompt,
 } from './prompt';
 
@@ -10,24 +11,35 @@ describe('buildSystemPrompt', () => {
     expect(buildSystemPrompt('커스텀 프롬프트').startsWith('커스텀 프롬프트')).toBe(true);
   });
 
-  // 이 규칙이 빠지면 이미지가 한 장도 본문에 안 들어간다 — 편집 내용과 무관하게 항상 붙어야 한다.
+  // 이 규칙이 빠지면 사진이 글과 떨어져 뒤에 모인다 — 편집 내용과 무관하게 항상 붙어야 한다.
   it('어드민이 이미지 규칙을 지운 프롬프트를 저장해도 규칙이 붙는다', () => {
-    expect(buildSystemPrompt('이미지 얘기는 한 줄도 없는 프롬프트')).toContain(IMAGE_DIRECTIVE_RULES);
+    expect(buildSystemPrompt('이미지 얘기는 한 줄도 없는 프롬프트')).toContain(SOURCE_RULES);
   });
 
   it('빈 프롬프트여도 규칙은 붙는다', () => {
-    expect(buildSystemPrompt('   ')).toContain(IMAGE_DIRECTIVE_RULES);
+    expect(buildSystemPrompt('   ')).toContain(SOURCE_RULES);
   });
 
   it('기본 프롬프트에도 규칙이 붙는다', () => {
     const result = buildSystemPrompt(DEFAULT_PRODUCT_DESCRIPTION_PROMPT);
-    expect(result).toContain(IMAGE_DIRECTIVE_RULES);
+    expect(result).toContain(SOURCE_RULES);
     expect(result).toContain('아몬드영');
   });
 
-  // 규칙 본문에 directive 이름이 남아있는지 — 리팩터링 중 실수로 문구가 바뀌면 잡힌다.
-  it('규칙이 product-image directive 를 지시한다', () => {
-    expect(IMAGE_DIRECTIVE_RULES).toContain('directive');
+  it('규칙이 구역마다 근거 번호를 적게 하고, 사진은 넣지 못하게 한다', () => {
+    expect(SOURCE_RULES).toContain('[[F1,F3]]');
+    expect(SOURCE_RULES).toContain('사진을 직접 넣지 않습니다');
+  });
+
+  it.each([EXTRACT_PROMPT, DEFAULT_PRODUCT_DESCRIPTION_PROMPT, SOURCE_RULES])(
+    '고른 순서를 무시하라는 문장이 없다 (%#)',
+    (prompt) => {
+      expect(prompt).not.toMatch(/순서는 정렬된 것이 아닙니다|순서가 아니라|대표 이미지라는 뜻이 아닙니다/);
+    },
+  );
+
+  it('기본 양식은 해시태그를 본문에 쓰게 하지 않는다', () => {
+    expect(DEFAULT_PRODUCT_DESCRIPTION_PROMPT).not.toContain('해시태그');
   });
 
   // 스펙은 상품정보 칸이 정본이다. 양식 관리에서 만든 양식이 스펙 표를 시켜도 본문엔 쓰지 않게 한다.

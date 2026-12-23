@@ -3,6 +3,8 @@ import { productCatalogSkill } from '../product-catalog/skill';
 import type { SkillContext } from '../types';
 
 const extractCalls: string[][] = [];
+const extractOptions: { productName?: string; startOrder?: number }[] = [];
+let wrongProduct: string[] = [];
 let inFlight = 0;
 let peakInFlight = 0;
 
@@ -11,15 +13,27 @@ jest.mock('../../product-description/services/anthropic', () => ({
 }));
 
 jest.mock('../../product-description/services/extract', () => ({
-  extractProductFacts: async (_client: unknown, fileIds: string[]) => {
+  extractProductFacts: async (
+    _client: unknown,
+    fileIds: string[],
+    options: { productName?: string; startOrder?: number },
+  ) => {
     extractCalls.push(fileIds);
+    extractOptions.push(options);
     inFlight += 1;
     peakInFlight = Math.max(peakInFlight, inFlight);
     // 다음 마이크로태스크까지 붙잡아 둬야 동시 실행 수가 측정된다.
     await new Promise((resolve) => setTimeout(resolve, 5));
     inFlight -= 1;
     const result: ExtractResult = {
-      images: fileIds.map((fileId) => ({ fileId, kind: '제품컷' as const, content: fileId })),
+      images: fileIds.map((fileId, index) => ({
+        fileId,
+        order: (options.startOrder ?? 0) + index,
+        kind: '제품컷',
+        content: `${fileId} 병`,
+        sameProduct: !wrongProduct.includes(fileId),
+        duplicateOf: null,
+      })),
       facts: {
         brand: '',
         capacity: '',
@@ -31,7 +45,8 @@ jest.mock('../../product-description/services/extract', () => ({
         weight: '',
         dimensions: '',
       },
-      features: [],
+      factSources: {},
+      features: fileIds.map((fileId) => ({ text: `${fileId} 특징`, sourceFileIds: [fileId] })),
       usageSteps: [],
       cautions: [],
     };
@@ -40,11 +55,13 @@ jest.mock('../../product-description/services/extract', () => ({
 }));
 
 let composedImages = 0;
+let composedFeatures: string[] = [];
 
 jest.mock('../../product-description/services/compose', () => ({
   composeProductDescription: (_client: unknown, request: { result: ExtractResult }) => {
     composedImages = request.result.images.length;
-    return Promise.resolve(Response.json({ markdown: '# 본문' }));
+    composedFeatures = request.result.features.map(({ text }) => text);
+    return Promise.resolve(Response.json({ markdown: '# 본문', keywords: ['브러쉬'] }));
   },
 }));
 
@@ -62,6 +79,8 @@ const ctx: SkillContext = {
 describe('write_product_description 이미지 청킹', () => {
   beforeEach(() => {
     extractCalls.length = 0;
+    extractOptions.length = 0;
+    wrongProduct = [];
     composedImages = 0;
     inFlight = 0;
     peakInFlight = 0;
@@ -94,5 +113,44 @@ describe('write_product_description 이미지 청킹', () => {
     expect(extractCalls).toHaveLength(13);
     expect(peakInFlight).toBeLessThanOrEqual(3);
     expect(composedImages).toBe(100);
+  });
+
+  it('청크마다 상품명과 이어지는 순서를 넘긴다', async () => {
+    const fileIds = Array.from({ length: 10 }, (_, i) => `f${i}`);
+
+    const result = await writeDescription.execute({ fileIds, productName: '브러쉬' }, ctx);
+
+    expect(extractOptions).toEqual([
+      { productName: '브러쉬', startOrder: 0 },
+      { productName: '브러쉬', startOrder: 8 },
+    ]);
+    expect(result).toMatchObject({ keywords: ['브러쉬'], leftOutPhotos: [] });
+  });
+
+  it('다른 상품 사진과 같은 사진을 빼고, 뺀 사진을 알려 준다', async () => {
+    wrongProduct = ['f1'];
+    const fileIds = ['f0', 'f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7', 'f0'];
+
+    const result = await writeDescription.execute({ fileIds, productName: '브러쉬' }, ctx);
+
+    expect(composedImages).toBe(7);
+    expect(composedFeatures).not.toContain('f1 특징');
+    expect(composedFeatures).toContain('f0 특징');
+    expect(result).toMatchObject({
+      ok: true,
+      leftOutPhotos: [
+        { photo: 2, fileId: 'f1', readAs: 'f1 병', reason: '다른 상품으로 보임' },
+        { photo: 9, fileId: 'f0', readAs: 'f0 병', reason: '앞 사진과 같은 사진' },
+      ],
+    });
+  });
+
+  it('빼면 남는 사진이 없을 때는 모두 쓴다', async () => {
+    wrongProduct = ['a', 'b'];
+
+    const result = await writeDescription.execute({ fileIds: ['a', 'b'], productName: '브러쉬' }, ctx);
+
+    expect(composedImages).toBe(2);
+    expect(result).toMatchObject({ leftOutPhotos: [] });
   });
 });

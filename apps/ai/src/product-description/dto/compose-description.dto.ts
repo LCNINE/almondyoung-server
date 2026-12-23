@@ -1,15 +1,15 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsObject, IsOptional, IsString, MaxLength } from 'class-validator';
-import type { ExtractResult } from '@packages/product-description';
+import type { ExtractResult, LegacyExtractResult } from '@packages/product-description';
 
 export class ComposeDescriptionDto {
   @ApiProperty({
-    description: '추출 단계가 돌려준 결과. 여러 청크를 합친 것이다.',
+    description: '추출 단계가 돌려준 결과. 여러 청크를 합친 것이다. 출처 없이 글자로만 된 문장도 받는다.',
     type: 'object',
     additionalProperties: true,
   })
   @IsObject()
-  result: ExtractResult;
+  result: ExtractResult | LegacyExtractResult;
 
   @ApiPropertyOptional({ description: '상품명' })
   @IsOptional()

@@ -1,10 +1,11 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import {
   DEFAULT_PRODUCT_DESCRIPTION_PROMPT,
-  appendUnusedImages,
   buildSystemPrompt,
-  createProductImageDirective,
+  finishDraft,
+  toDraftSource,
   type ExtractResult,
+  type LegacyExtractResult,
 } from '@packages/product-description';
 import { MODEL, logUsage, toAnthropicErrorResponse } from './anthropic';
 import { urlEnv } from '../../platform/env';
@@ -26,7 +27,7 @@ export type ComposeCallContext = {
 };
 
 export type ComposeRequest = {
-  result: ExtractResult;
+  result: ExtractResult | LegacyExtractResult;
   productName?: string;
   hint?: string;
   /** 고른 양식 ID. 없거나 못 찾으면 코드 기본 프롬프트를 쓴다. */
@@ -70,24 +71,11 @@ export async function composeProductDescription(
   ctx: ComposeCallContext = {},
 ): Promise<Response> {
   const { authHeaders = {}, signal } = ctx;
-  const result = body.result;
-  if (!result || !Array.isArray(result.images) || result.images.length === 0) {
+  const { analysis, photos, sources } = toDraftSource(body.result);
+
+  if (analysis.images.length === 0) {
     return Response.json({ message: '이미지 분석 결과가 없습니다.' }, { status: 400 });
   }
-
-  // directive 는 서버가 만든다 — 클라이언트가 보낸 문자열을 그대로 본문에 넣으면
-  // 어떤 fileId 든 상세설명에 심을 수 있다.
-  const analysis = {
-    images: result.images.map((image) => ({
-      kind: image.kind,
-      content: image.content,
-      directive: createProductImageDirective({ fileId: image.fileId, alt: '' }),
-    })),
-    facts: result.facts,
-    features: result.features,
-    usageSteps: result.usageSteps,
-    cautions: result.cautions,
-  };
 
   const context = [
     body.productName ? `상품명: ${body.productName}` : null,
@@ -116,7 +104,7 @@ export async function composeProductDescription(
                 text: [
                   context,
                   '이미지 분석 결과:',
-                  JSON.stringify(analysis, null, 2),
+                  JSON.stringify(analysis),
                   '위 분석 결과로 상세페이지를 작성해주세요.',
                 ]
                   .filter(Boolean)
@@ -129,7 +117,7 @@ export async function composeProductDescription(
       { signal },
     );
 
-    logUsage('compose', message.usage, { images: result.images.length });
+    logUsage('compose', message.usage, { images: analysis.images.length });
 
     if (message.stop_reason === 'refusal') {
       return Response.json(
@@ -140,26 +128,20 @@ export async function composeProductDescription(
       );
     }
 
-    // 확인 필요 같은 메모 주석은 프롬프트로 막아도 남을 수 있어 지운다 — 어드민이 그대로 저장하면 본문에 남는다.
     const written = message.content
       .filter((block) => block.type === 'text')
       .map((block) => block.text)
-      .join('\n')
-      .replace(/<!--[\s\S]*?-->/g, '')
-      .trim();
+      .join('\n');
+    const { markdown, keywords } = finishDraft(written, { photos, sources });
 
-    if (!written) {
+    if (!markdown) {
       return Response.json({ message: '생성된 내용이 없습니다.' }, { status: 502 });
     }
-
-    const markdown = appendUnusedImages(
-      written,
-      result.images.map((image) => image.fileId),
-    );
 
     return Response.json({
       markdown,
       truncated: message.stop_reason === 'max_tokens',
+      keywords,
     });
   } catch (err) {
     const mapped = toAnthropicErrorResponse(err);

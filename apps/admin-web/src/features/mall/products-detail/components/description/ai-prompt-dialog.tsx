@@ -20,7 +20,7 @@ import {
 import { BUILTIN_PRESET_VALUE } from './ai-prompt-select';
 import {
   DEFAULT_PRODUCT_DESCRIPTION_PROMPT,
-  IMAGE_DIRECTIVE_RULES,
+  SOURCE_RULES,
 } from '@packages/product-description';
 
 type Props = {
@@ -291,7 +291,7 @@ export function AiPromptDialog({
                   불가)
                 </div>
                 <pre className="overflow-auto text-xs whitespace-pre-wrap max-h-20 text-muted-foreground">
-                  {IMAGE_DIRECTIVE_RULES}
+                  {SOURCE_RULES}
                 </pre>
               </div>
             </div>

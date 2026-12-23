@@ -1,5 +1,6 @@
 import type { DescriptionBlock } from '../description-layout';
 import { createProductImageDirective } from '../directive';
+import type { DraftPhoto } from '../draft-source';
 
 export const photo = (n: number, alt = `사진 ${n}`) =>
   createProductImageDirective({ fileId: `018f70fb-8a0f-7d44-9f1b-4d6f563a000${n}`, alt });
@@ -48,8 +49,113 @@ type Kind = DescriptionBlock['kind'];
 
 const DRAFT_KINDS: Kind[] = ['hero', 'points', 'section', 'feature', 'feature', 'folded', 'folded', 'folded', 'plain'];
 
+const DRAFT_FILE = '018f70fb-8a0f-7d44-9f1b-4d6f563a000';
+
+const taken = (n: number, alt = '') => createProductImageDirective({ fileId: `${DRAFT_FILE}${n}`, alt });
+
+const draftPhoto = (n: number, kind: DraftPhoto['kind'], content: string): DraftPhoto => ({
+  fileId: `${DRAFT_FILE}${n}`,
+  order: n,
+  kind,
+  content,
+});
+
+export const COMPOSED_DRAFT: {
+  written: string;
+  photos: DraftPhoto[];
+  sources: Map<string, string[]>;
+  markdown: string;
+  kinds: Kind[];
+} = {
+  written: `# 솔모 없이, **결을 한 올씩**
+
+> 엉킨 가닥을 정리하는 브러쉬
+
+## 이런 점이 좋아요
+- **솔모가 없어요** 빠질 걱정이 없어요.
+- **구부러져요** 눈꼬리까지 닿아요.
+
+## 제품 특징
+### 구부리는 **헤드**
+각도를 바꿔 잡아요.
+
+*헤드 길이: 2.5cm*
+[[F2]]
+
+### 네 가지 **색**
+작업대에서 바로 구분돼요.
+[[F3]]
+
+## 사용 방법
+1. 가볍게 대 주세요.
+[[U1]]
+2. 천천히 빗어 주세요.
+[[U2]]
+
+## 사용 시 주의사항
+- 눈에 닿지 않게 써 주세요.
+[[C1]]
+
+#브러쉬 #속눈썹 #펌`,
+  photos: [
+    draftPhoto(1, '제품컷', '브러쉬를 펼친 모습이에요.'),
+    draftPhoto(2, '스펙표', '헤드 길이 2.5cm'),
+    draftPhoto(3, '옵션색상', '핑크'),
+    draftPhoto(4, '옵션색상', '블랙'),
+    draftPhoto(5, '옵션색상', '화이트'),
+    draftPhoto(6, '사용예시', '브러쉬를 대는 모습이에요.'),
+    draftPhoto(7, '기타', '포장 상자가 놓여 있어요.'),
+  ],
+  sources: new Map([
+    ['F1', []],
+    ['F2', [`${DRAFT_FILE}2`]],
+    ['F3', [`${DRAFT_FILE}3`]],
+    ['U1', [`${DRAFT_FILE}6`]],
+    ['U2', [`${DRAFT_FILE}6`]],
+    ['C1', []],
+  ]),
+  markdown: `# 솔모 없이, **결을 한 올씩**
+
+> 엉킨 가닥을 정리하는 브러쉬
+
+${taken(1)}
+
+## 이런 점이 좋아요
+- **솔모가 없어요** 빠질 걱정이 없어요.
+- **구부러져요** 눈꼬리까지 닿아요.
+
+## 제품 특징
+### 구부리는 **헤드**
+각도를 바꿔 잡아요.
+
+*헤드 길이: 2.5cm*
+
+${taken(2)}
+
+### 네 가지 **색**
+작업대에서 바로 구분돼요.
+
+${taken(3, '핑크')}
+${taken(4, '블랙')}
+${taken(5, '화이트')}
+
+## 사용 방법
+1. 가볍게 대 주세요.
+
+${taken(6)}
+
+2. 천천히 빗어 주세요.
+
+${taken(7)}
+
+## 사용 시 주의사항
+- 눈에 닿지 않게 써 주세요.`,
+  kinds: ['hero', 'points', 'section', 'feature', 'feature', 'steps', 'folded'],
+};
+
 export const LAYOUT_FIXTURES: { name: string; kinds: Kind[]; markdown: string }[] = [
   { name: 'AI 초안', kinds: DRAFT_KINDS, markdown: draft },
+  { name: '사진 자리를 코드가 정한 AI 초안', kinds: COMPOSED_DRAFT.kinds, markdown: COMPOSED_DRAFT.markdown },
   { name: '줄 끝이 CRLF 인 글', kinds: DRAFT_KINDS, markdown: draft.replace(/\n/g, '\r\n') },
   { name: '줄 끝이 CR 인 글', kinds: DRAFT_KINDS, markdown: draft.replace(/\n/g, '\r') },
   {

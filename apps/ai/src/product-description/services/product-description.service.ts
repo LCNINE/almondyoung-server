@@ -19,8 +19,8 @@ export type CallContext = {
  */
 @Injectable()
 export class ProductDescriptionService {
-  extract(dto: ExtractFactsDto, ctx: CallContext): Promise<Response> {
-    return extractProductFacts(getAnthropicClient(), dto.fileIds, ctx.signal);
+  extract({ fileIds, productName, startOrder }: ExtractFactsDto, ctx: CallContext): Promise<Response> {
+    return extractProductFacts(getAnthropicClient(), fileIds, { productName, startOrder }, ctx.signal);
   }
 
   compose(dto: ComposeDescriptionDto, ctx: CallContext): Promise<Response> {

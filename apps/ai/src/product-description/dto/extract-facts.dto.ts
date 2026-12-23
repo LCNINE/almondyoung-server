@@ -1,5 +1,5 @@
-import { ApiProperty } from '@nestjs/swagger';
-import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsString } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsInt, IsOptional, IsString, MaxLength, Min } from 'class-validator';
 import { IMAGES_PER_CHUNK } from '@packages/product-description';
 
 export class ExtractFactsDto {
@@ -15,4 +15,18 @@ export class ExtractFactsDto {
   })
   @IsString({ each: true })
   fileIds: string[];
+
+  @ApiPropertyOptional({ description: '상품명. 있으면 이 상품의 사진인지도 함께 본다.' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  productName?: string;
+
+  @ApiPropertyOptional({
+    description: '첫 사진의 순서(0부터). 있으면 문장마다 출처 사진을 함께 돌려준다. 없으면 문장을 글자로만 돌려준다.',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  startOrder?: number;
 }
