@@ -1,8 +1,8 @@
-import { isUUID } from 'class-validator';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { ConflictError, NotFoundError } from '@app/shared';
 import { DbTx, wmsTables } from '../../schema/inventory.schema';
 import { normalizePositionCode } from '../../sku-field-capture/position-code';
+import { UUID_PATTERN } from '../../stock-projection/dto/stock-summary-by-group.dto';
 import { readShelfNumber } from '../shelf-code-reading';
 
 export interface UsualShelf {
@@ -81,26 +81,38 @@ export async function rememberUsualShelf(
     )
     .limit(1);
   if (!location) return false;
-  const sku = await lockSkuShelf(tx, skuId);
-  if (!sku || sku.primaryLocationId !== null) return false;
+  const sku = await lockSkuShelf(tx, skuId, { onlyUnset: true });
+  if (!sku) return false;
 
-  return setUsualShelf(tx, { skuId, locationId, actorId });
+  return writeUsualShelf(tx, { skuId, from: null, to: locationId, actorId });
+}
+
+/** 상품 줄을 잠그고 평소 선반을 적는다. 값이 바뀌었으면 true. */
+export async function setUsualShelf(
+  tx: DbTx,
+  input: { skuId: string; locationId: string | null; actorId: string | undefined },
+): Promise<boolean> {
+  const { skuId, locationId, actorId } = input;
+  const sku = await lockSkuShelf(tx, skuId);
+  if (!sku) return false;
+
+  return writeUsualShelf(tx, { skuId, from: sku.primaryLocationId, to: locationId, actorId });
 }
 
 /**
  * 평소 선반을 쓰는 단 하나의 길 — 값과 선반 내역을 같은 트랜잭션에서 적는다. 값이 바뀌었으면 true.
  * 내역은 창고마다 화면에 보이던 번호로 적고, 보이는 선반이 그대로인 창고에는 적지 않는다.
+ * 부르는 쪽이 상품 줄을 잠그고 읽은 값을 `from` 으로 넘긴다.
  */
-export async function setUsualShelf(
+async function writeUsualShelf(
   tx: DbTx,
-  input: { skuId: string; locationId: string | null; actorId: string | undefined },
+  input: { skuId: string; from: string | null; to: string | null; actorId: string | undefined },
 ): Promise<boolean> {
   const skuId = input.skuId.toLowerCase();
-  const locationId = input.locationId?.toLowerCase() ?? null;
-  const sku = await lockSkuShelf(tx, skuId);
-  if (!sku || sku.primaryLocationId === locationId) return false;
+  const locationId = input.to?.toLowerCase() ?? null;
+  if (input.from === locationId) return false;
 
-  const warehouseIds = await warehousesOf(tx, [sku.primaryLocationId, locationId]);
+  const warehouseIds = await warehousesOf(tx, [input.from, locationId]);
   const before = await shelvesByWarehouse(tx, skuId, warehouseIds);
 
   await tx.update(wmsTables.skus).set({ primaryLocationId: locationId }).where(eq(wmsTables.skus.id, skuId));
@@ -120,7 +132,7 @@ export async function setUsualShelf(
         toLocationId: to?.id ?? null,
         fromCode: from?.code ?? null,
         toCode: to?.code ?? null,
-        actorId: isUUID(input.actorId) ? input.actorId : null,
+        actorId: input.actorId && UUID_PATTERN.test(input.actorId) ? input.actorId : null,
       },
     ];
   });
@@ -140,7 +152,7 @@ export async function changeUsualShelf(
   const { skuId, warehouseId, locationId, actorId } = input;
   const sku = await lockSkuShelf(tx, skuId);
 
-  if (!sku) {
+  if (!sku || sku.isDeleted) {
     throw new NotFoundError('상품을 찾을 수 없어요');
   }
 
@@ -154,15 +166,20 @@ export async function changeUsualShelf(
 
   if (usual?.id === locationId) return false;
 
-  return setUsualShelf(tx, { skuId, locationId, actorId });
+  return writeUsualShelf(tx, { skuId, from: sku.primaryLocationId, to: locationId, actorId });
 }
 
 /** 이전 선반을 읽고 쓰는 사이에 다른 작업자가 끼어들지 못하게 상품 줄을 잠근다 — 재고·로케이션 잠금 뒤에 부른다. */
-async function lockSkuShelf(tx: DbTx, skuId: string): Promise<{ primaryLocationId: string | null } | undefined> {
+async function lockSkuShelf(
+  tx: DbTx,
+  skuId: string,
+  options: { onlyUnset?: true } = {},
+): Promise<{ primaryLocationId: string | null; isDeleted: boolean } | undefined> {
+  const { skus } = wmsTables;
   const [sku] = await tx
-    .select({ primaryLocationId: wmsTables.skus.primaryLocationId })
-    .from(wmsTables.skus)
-    .where(eq(wmsTables.skus.id, skuId))
+    .select({ primaryLocationId: skus.primaryLocationId, isDeleted: skus.isDeleted })
+    .from(skus)
+    .where(and(eq(skus.id, skuId), options.onlyUnset ? isNull(skus.primaryLocationId) : undefined))
     .for('no key update');
 
   return sku;

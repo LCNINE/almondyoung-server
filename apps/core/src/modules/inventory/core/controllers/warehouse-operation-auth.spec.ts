@@ -62,6 +62,8 @@ describe('warehouse v2 HTTP authorization and DTO contract', () => {
             'fulfillment.dispatch.force',
           ],
           custom_force: ['inventory.stock.read', 'inventory.stock.operate', 'fulfillment.dispatch.force'],
+          stock_read_only: ['inventory.stock.read'],
+          stock_operate_only: ['inventory.stock.operate'],
           outbound_only: ['fulfillment.shipment.read', 'fulfillment.warehouse.operate'],
           no_warehouse: ['catalog.product.read'],
           mapped_master: FIRST_GRANT_ROLE_PERMISSIONS.master,
@@ -92,7 +94,11 @@ describe('warehouse v2 HTTP authorization and DTO contract', () => {
     await app.init();
   });
   afterAll(() => app.close());
-  beforeEach(() => mutation.mockClear());
+  beforeEach(() => {
+    mutation.mockClear();
+    changeUsualShelf.mockClear();
+    getShelfHistory.mockClear();
+  });
 
   it('exposes authenticated identity to an operator', async () => {
     const response = await request(app.getHttpServer() as Server)
@@ -258,6 +264,7 @@ describe('warehouse v2 HTTP authorization and DTO contract', () => {
       .send({ contractVersion: 2 })
       .expect(401);
     expect(mutation).not.toHaveBeenCalled();
+    expect(changeUsualShelf).not.toHaveBeenCalled();
   });
   it('denies a worker without the adjust permission before payload validation/replay', async () => {
     await request(app.getHttpServer() as Server)
@@ -298,7 +305,6 @@ describe('warehouse v2 HTTP authorization and DTO contract', () => {
     idempotencyKey: 'usual-shelf',
   };
   it('changes the usual shelf as the authenticated operator, never as the body actor', async () => {
-    changeUsualShelf.mockClear();
     await request(app.getHttpServer() as Server)
       .post('/movement/usual-shelf')
       .set('x-test-role', 'outbound_only')
@@ -324,6 +330,42 @@ describe('warehouse v2 HTTP authorization and DTO contract', () => {
       .expect(201);
     expect(response.body).toEqual({ changed: true, movedQuantity: 0, toCode: 'Z-02-11' });
     expect(changeUsualShelf).toHaveBeenCalledWith(usualShelf, '00000000-0000-4000-8000-000000000001');
+  });
+  it('separates changing the usual shelf from reading its history', async () => {
+    const path = `/movement/shelf-history?skuId=${usualShelf.skuId}&warehouseId=${usualShelf.warehouseId}`;
+    const change = (role: string) =>
+      request(app.getHttpServer() as Server)
+        .post('/movement/usual-shelf')
+        .set('x-test-role', role)
+        .send(usualShelf);
+    const read = (role: string) =>
+      request(app.getHttpServer() as Server)
+        .get(path)
+        .set('x-test-role', role);
+
+    await change('stock_read_only').expect(403);
+    await read('stock_operate_only').expect(403);
+    expect(changeUsualShelf).not.toHaveBeenCalled();
+    expect(getShelfHistory).not.toHaveBeenCalled();
+
+    await change('stock_operate_only').expect(201);
+    await read('stock_read_only').expect(200);
+    expect(changeUsualShelf).toHaveBeenCalledTimes(1);
+    expect(getShelfHistory).toHaveBeenCalledTimes(1);
+  });
+  it('accepts a warehouse id from before versioned uuids and refuses a nested moves array', async () => {
+    const send = (extra: object) =>
+      request(app.getHttpServer() as Server)
+        .post('/movement/usual-shelf')
+        .set('x-test-role', 'worker')
+        .send({ ...usualShelf, ...extra });
+    const warehouseId = '00000000-0000-0000-0000-000000000001';
+
+    await send({ moves: [[]] }).expect(400);
+    expect(changeUsualShelf).not.toHaveBeenCalled();
+
+    await send({ warehouseId }).expect(201);
+    expect(changeUsualShelf).toHaveBeenCalledWith({ ...usualShelf, warehouseId }, expect.any(String));
   });
   it('opens shelf history to stock readers and rejects an unknown kind', async () => {
     const path = `/movement/shelf-history?skuId=${usualShelf.skuId}&warehouseId=${usualShelf.warehouseId}`;

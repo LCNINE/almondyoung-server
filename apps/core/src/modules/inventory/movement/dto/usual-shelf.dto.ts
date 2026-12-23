@@ -5,20 +5,21 @@ import {
   Equals,
   IsArray,
   IsInt,
+  IsObject,
   IsString,
-  IsUUID,
   Matches,
   Max,
   MaxLength,
   Min,
   ValidateNested,
 } from 'class-validator';
+import { UUID_PATTERN } from '../../stock-projection/dto/stock-summary-by-group.dto';
 
 const POSTGRES_INTEGER_MAX = 2_147_483_647;
 
 export class UsualShelfMoveDto {
   @ApiProperty({ description: '지금 재고가 있는 선반 ID' })
-  @IsUUID()
+  @Matches(UUID_PATTERN)
   fromLocationId: string;
 
   @ApiProperty({ description: '새 선반으로 옮길 수량', minimum: 1 })
@@ -40,20 +41,21 @@ export class ChangeUsualShelfDto {
   idempotencyKey: string;
 
   @ApiProperty({ description: 'SKU ID' })
-  @IsUUID()
+  @Matches(UUID_PATTERN)
   skuId: string;
 
   @ApiProperty({ description: '창고 ID' })
-  @IsUUID()
+  @Matches(UUID_PATTERN)
   warehouseId: string;
 
   @ApiProperty({ description: '새 선반 ID' })
-  @IsUUID()
+  @Matches(UUID_PATTERN)
   toLocationId: string;
 
   @ApiProperty({ type: [UsualShelfMoveDto], description: '함께 옮길 재고. 비우면 정해진 선반만 바꾼다.' })
   @IsArray()
   @ArrayMaxSize(200)
+  @IsObject({ each: true })
   @ValidateNested({ each: true })
   @Type(() => UsualShelfMoveDto)
   moves: UsualShelfMoveDto[];

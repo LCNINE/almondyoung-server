@@ -25,12 +25,13 @@ jest.mock('../../product-sellable-quantity/services/product-variant-lock', () =>
   }),
 }));
 
-const SKU = '11111111-1111-4111-8111-111111111111';
-const WAREHOUSE = '22222222-2222-4222-8222-222222222222';
-const OTHER_WAREHOUSE = '22222222-2222-4222-8222-222222222223';
-const FROM = '33333333-3333-4333-8333-333333333333';
-const FROM_2 = '33333333-3333-4333-8333-333333333334';
-const TO = '44444444-4444-4444-8444-444444444444';
+const SKU = 'abcdef11-1111-4111-8111-111111111111';
+const SKU_2 = '0bcdef11-1111-4111-8111-111111111111';
+const WAREHOUSE = 'abcdef22-2222-4222-8222-222222222222';
+const OTHER_WAREHOUSE = 'abcdef22-2222-4222-8222-222222222223';
+const FROM = 'abcdef33-3333-4333-8333-333333333333';
+const FROM_2 = 'abcdef33-3333-4333-8333-333333333334';
+const TO = 'abcdef44-4444-4444-8444-444444444444';
 const ACTOR = '55555555-5555-4555-8555-555555555555';
 
 const location = (id: string, extra: object = {}) => ({
@@ -42,13 +43,13 @@ const location = (id: string, extra: object = {}) => ({
   ...extra,
 });
 
-function build(options: { locations?: object[]; onHand?: number; skuExists?: boolean } = {}) {
+function build(options: { locations?: object[]; onHand?: number; skuExists?: boolean; skuIds?: string[] } = {}) {
   const locations = options.locations ?? [location(FROM), location(FROM_2), location(TO)];
   const inserts: { table: unknown; values: Record<string, unknown> }[] = [];
   const tx = {
     query: {
       locations: { findMany: () => Promise.resolve(locations) },
-      skus: { findMany: () => Promise.resolve([{ id: SKU }]) },
+      skus: { findMany: () => Promise.resolve((options.skuIds ?? [SKU]).map((id) => ({ id }))) },
       stockLedgers: { findFirst: () => Promise.resolve({ qty: options.onHand ?? 10 }) },
     },
     select: () => ({
@@ -76,7 +77,14 @@ function build(options: { locations?: object[]; onHand?: number; skuExists?: boo
     }),
   };
   const withIdempotency = jest.fn(
-    (_endpoint: string, _key: string, _body: unknown, handler: (trx: unknown) => Promise<unknown>) => handler(tx),
+    (
+      _endpoint: string,
+      _key: string,
+      _body: unknown,
+      handler: (trx: unknown) => Promise<unknown>,
+      _tx?: unknown,
+      _options?: unknown,
+    ) => handler(tx),
   );
   const createEvent = jest.fn((_event: Record<string, unknown>, _tx: unknown) => {
     steps.push('event');
@@ -147,8 +155,7 @@ describe('MovementService.changeUsualShelf', () => {
       changed: true,
       movedQuantity: 5,
     });
-    expect(steps.slice(0, 3)).toEqual(['stock', 'variant', 'location']);
-    expect(steps.slice(-3)).toEqual(['event', 'event', 'sku']);
+    expect(steps).toEqual(['stock', 'variant', 'location', 'stock', 'location', 'event', 'event', 'sku']);
     expect(createEvent.mock.calls.map(([event]) => event)).toEqual([
       expect.objectContaining({
         fromLocationId: FROM,
@@ -162,6 +169,51 @@ describe('MovementService.changeUsualShelf', () => {
     ]);
     expect(inserts.find(({ table }) => table === wmsTables.stockJournals)?.values).toMatchObject({ actorId: ACTOR });
     expect(inserts.filter(({ table }) => table === wmsTables.movementWorkLogs)).toHaveLength(2);
+  });
+
+  it('거절한 키는 기억하게 하고, 받은 트랜잭션을 그대로 넘긴다', async () => {
+    const { service, tx, withIdempotency } = build();
+
+    await service.changeUsualShelf(dtoOf(), ACTOR, tx as never);
+
+    expect(withIdempotency.mock.calls[0].slice(4)).toEqual([tx, { rememberRejection: true }]);
+  });
+
+  it('uuid 가 아닌 작업자는 요청 지문에만 남고 저널과 작업 기록에는 비운다', async () => {
+    const { service, withIdempotency, inserts } = build();
+
+    await service.changeUsualShelf(dtoOf({ moves: twoMoves }), 'service-account');
+
+    expect(withIdempotency.mock.calls[0][2]).toMatchObject({ actorId: 'service-account' });
+
+    for (const recorded of [wmsTables.stockJournals, wmsTables.movementJobs]) {
+      const row = inserts.find(({ table }) => table === recorded);
+
+      expect(row).toBeDefined();
+      expect(row?.values.actorId).toBeUndefined();
+    }
+  });
+
+  it('id 의 대소문자가 달라도 같은 상품·창고·선반이다', async () => {
+    const { service, tx, createEvent } = build();
+
+    await service.changeUsualShelf(
+      dtoOf({
+        skuId: SKU.toUpperCase(),
+        warehouseId: WAREHOUSE.toUpperCase(),
+        toLocationId: TO.toUpperCase(),
+        moves: [{ fromLocationId: FROM.toUpperCase(), quantity: 1 }],
+      }),
+      ACTOR,
+    );
+
+    expect(createEvent.mock.calls[0][0]).toMatchObject({ skuId: SKU, fromLocationId: FROM, toLocationId: TO });
+    expect(jest.mocked(changeUsualShelf)).toHaveBeenCalledWith(tx, {
+      skuId: SKU,
+      warehouseId: WAREHOUSE,
+      locationId: TO,
+      actorId: ACTOR,
+    });
   });
 
   it('이미 그 선반이어도 물건이 있으면 물건만 옮긴다', async () => {
@@ -280,6 +332,39 @@ describe('MovementService.moveImmediately 공유 뒤에도 그대로', () => {
   });
 });
 
+describe('MovementService.moveImmediately 여러 상품 기억', () => {
+  const line = (skuId: string, toLocationId: string, rememberAsUsual = true) => ({
+    skuId,
+    fromLocationId: FROM,
+    toLocationId,
+    quantity: 1,
+    rememberAsUsual,
+  });
+
+  it('모두 옮긴 뒤 상품 id 순으로 기억하고, 응답은 보낸 줄 순서다', async () => {
+    const { service, createEvent } = build({ skuIds: [SKU, SKU_2] });
+    jest.mocked(rememberUsualShelf).mockImplementation((_tx, skuId, locationId) => {
+      steps.push(`remember ${skuId} ${locationId}`);
+
+      return Promise.resolve(locationId === TO);
+    });
+
+    const result = await service.moveImmediately(
+      {
+        warehouseId: WAREHOUSE,
+        idempotencyKey: 'k',
+        lines: [line(SKU, FROM_2), line(SKU, TO), line(SKU_2, TO), line(SKU_2, FROM_2, false)],
+      },
+      ACTOR,
+    );
+
+    expect(createEvent).toHaveBeenCalledTimes(4);
+    expect(steps.slice(-3)).toEqual([`remember ${SKU_2} ${TO}`, `remember ${SKU} ${FROM_2}`, `remember ${SKU} ${TO}`]);
+    expect(result.usualShelfSkuIds).toEqual([SKU, SKU_2]);
+    expect(result.lines.map((row) => row.skuId)).toEqual([SKU, SKU, SKU_2, SKU_2]);
+  });
+});
+
 describe('ChangeUsualShelfDto', () => {
   const errorsOf = (extra: object) => validateSync(plainToInstance(ChangeUsualShelfDto, { ...dtoOf(), ...extra }));
 
@@ -287,6 +372,21 @@ describe('ChangeUsualShelfDto', () => {
     expect(errorsOf({})).toHaveLength(0);
     expect(errorsOf({ moves: twoMoves })).toHaveLength(0);
   });
+
+  it('버전 자리가 없는 옛 id 도 받는다', () => {
+    const old = '00000000-0000-0000-0000-000000000001';
+
+    expect(
+      errorsOf({ skuId: old, warehouseId: old, toLocationId: old, moves: [{ fromLocationId: old, quantity: 1 }] }),
+    ).toHaveLength(0);
+  });
+
+  it.each([[[[]]], [[twoMoves]], [[null]], [['x']], [[twoMoves[0], []]]])(
+    '옮길 물건이 객체가 아니면 거절한다: %j',
+    (moves) => {
+      expect(errorsOf({ moves })).toHaveLength(1);
+    },
+  );
 
   it.each([
     ['0', 0],

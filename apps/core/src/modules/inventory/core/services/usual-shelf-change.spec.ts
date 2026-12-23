@@ -26,7 +26,7 @@ const LOCATIONS = [
 ];
 
 /** 상품 한 줄과 로케이션 몇 개만 기억하는 가짜 DB. 로케이션은 조건에 든 id·코드로 찾는다. */
-function fakeDb(start: { primary?: string | null; position?: string; missing?: boolean }) {
+function fakeDb(start: { primary?: string | null; position?: string; missing?: boolean; deleted?: boolean }) {
   const state = { primary: start.primary ?? null };
   const steps: string[] = [];
   const inserted: Record<string, unknown>[] = [];
@@ -34,13 +34,15 @@ function fakeDb(start: { primary?: string | null; position?: string; missing?: b
   const read = (table: unknown, where: SQL): object[] => {
     if (table === wmsTables.skus) {
       const location = LOCATIONS.find(({ id }) => id === state.primary);
+      const onlyUnset = new PgDialect().sqlToQuery(where).sql.includes('"primary_location_id" is null');
 
-      return start.missing
+      return start.missing || (onlyUnset && state.primary !== null)
         ? []
         : [
             {
               skuId: 'sku',
               primaryLocationId: state.primary,
+              isDeleted: start.deleted ?? false,
               code: location?.code ?? null,
               warehouseId: location?.warehouseId ?? null,
               isActive: location?.isActive ?? null,
@@ -68,12 +70,15 @@ function fakeDb(start: { primary?: string | null; position?: string; missing?: b
         const query = {
           leftJoin: () => query,
           where: (where: SQL) => {
-            const rows = Promise.resolve(read(table, where));
+            const found = read(table, where);
+            const rows = Promise.resolve(found);
 
             return Object.assign(rows, {
               limit: () => rows,
               for: (strength: string) => {
-                steps.push(`lock ${strength}`);
+                if (found.length > 0) {
+                  steps.push(`lock ${strength}`);
+                }
 
                 return rows;
               },
@@ -117,8 +122,7 @@ describe('changeUsualShelf', () => {
 
     expect(await change(tx, 'b')).toBe(true);
     expect(state.primary).toBe('b');
-    expect(steps[0]).toBe('lock no key update');
-    expect(steps.slice(-2)).toEqual(['update', 'record']);
+    expect(steps).toEqual(['lock no key update', 'update', 'record']);
     expect(inserted).toEqual([
       {
         skuId: 'sku',
@@ -173,13 +177,22 @@ describe('changeUsualShelf', () => {
   it('없는 상품은 404', async () => {
     await expect(change(fakeDb({ missing: true }).tx, 'b')).rejects.toBeInstanceOf(NotFoundError);
   });
+
+  it('지워진 상품은 잠근 뒤 404', async () => {
+    const { tx, state, steps } = fakeDb({ primary: 'a', deleted: true });
+
+    await expect(change(tx, 'b')).rejects.toBeInstanceOf(NotFoundError);
+    expect(steps).toEqual(['lock no key update']);
+    expect(state.primary).toBe('a');
+  });
 });
 
 describe('rememberUsualShelf', () => {
-  it('처음 기억한 선반도 이전 선반 없음으로 적는다', async () => {
-    const { tx, inserted } = fakeDb({});
+  it('처음 기억한 선반도 이전 선반 없음으로 적고, 상품 줄은 한 번만 잠근다', async () => {
+    const { tx, steps, inserted } = fakeDb({});
 
     expect(await rememberUsualShelf(tx, 'sku', 'b', WAREHOUSE, ACTOR)).toBe(true);
+    expect(steps).toEqual(['lock no key update', 'update', 'record']);
     expect(inserted).toEqual([
       expect.objectContaining({ fromLocationId: null, fromCode: null, toLocationId: 'b', actorId: ACTOR }),
     ]);
@@ -200,10 +213,11 @@ describe('rememberUsualShelf', () => {
     expect(state.primary).toBeNull();
   });
 
-  it('이미 정해져 있으면 덮지도 적지도 않는다', async () => {
-    const { tx, state, inserted } = fakeDb({ primary: 'a' });
+  it('이미 정해져 있으면 잠그지도 덮지도 적지도 않는다', async () => {
+    const { tx, state, steps, inserted } = fakeDb({ primary: 'a' });
 
     expect(await rememberUsualShelf(tx, 'sku', 'b', WAREHOUSE, ACTOR)).toBe(false);
+    expect(steps).toEqual([]);
     expect(state.primary).toBe('a');
     expect(inserted).toEqual([]);
   });

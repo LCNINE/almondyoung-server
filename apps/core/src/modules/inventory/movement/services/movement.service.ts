@@ -7,6 +7,7 @@ import { wmsTables, wmsSchema, DbTx, MovementJobLine, MovementJob } from '../../
 import { MoveBatchDto, MoveLineDto } from '../dto/move-batch.dto';
 import { ShelfHistoryResponseDto } from '../dto/shelf-history.dto';
 import { ChangeUsualShelfDto, ChangeUsualShelfResponseDto } from '../dto/usual-shelf.dto';
+import { UUID_PATTERN } from '../../stock-projection/dto/stock-summary-by-group.dto';
 import { StockEventStore } from '../../core/repositories/stock-event.store';
 import { InventoryIdempotencyService } from '../../core/services/inventory-idempotency.service';
 import { and, eq } from 'drizzle-orm';
@@ -158,8 +159,6 @@ export class MovementService {
       .returning();
 
     const lineOutputs: MovementJobLine[] = [];
-    const usualShelfSkuIds: string[] = [];
-
     for (const [i, line] of input.lines.entries()) {
       // 음수 방지: from 그레인 수량 확인(간단 체크)
       const fromQtyRow = await tx.query.stockLedgers.findFirst({
@@ -222,22 +221,29 @@ export class MovementService {
       });
 
       lineOutputs.push(jobLine);
-      if (
-        line.rememberAsUsual === true &&
-        (await rememberUsualShelf(tx, line.skuId, line.toLocationId, warehouseId, input.rememberActorId))
-      )
-        usualShelfSkuIds.push(line.skuId);
+    }
+
+    const remembered = new Set<MoveLineDto>();
+    // 여러 상품을 반대 순서로 보낸 두 이동이 상품 줄에서 교착하지 않게 상품 id 순으로 적는다.
+    const toRemember = input.lines
+      .filter((line) => line.rememberAsUsual === true)
+      .sort((a, b) => a.skuId.localeCompare(b.skuId));
+
+    for (const line of toRemember) {
+      if (await rememberUsualShelf(tx, line.skuId, line.toLocationId, warehouseId, input.rememberActorId)) {
+        remembered.add(line);
+      }
     }
 
     return {
       job,
       lines: lineOutputs,
-      usualShelfSkuIds,
+      usualShelfSkuIds: input.lines.filter((line) => remembered.has(line)).map((line) => line.skuId),
     };
   }
 
   /** 이 창고에서의 정해진 선반을 바꾸고, 고른 재고를 같은 트랜잭션에서 새 선반으로 옮긴다. */
-  async changeUsualShelf(dto: ChangeUsualShelfDto, actorId: string): Promise<ChangeUsualShelfResponseDto> {
+  async changeUsualShelf(dto: ChangeUsualShelfDto, actorId: string, tx?: DbTx): Promise<ChangeUsualShelfResponseDto> {
     const skuId = dto.skuId.toLowerCase();
     const warehouseId = dto.warehouseId.toLowerCase();
     const toLocationId = dto.toLocationId.toLowerCase();
@@ -258,28 +264,27 @@ export class MovementService {
       endpoint,
       dto.idempotencyKey,
       warehouseRequest(dto, actorId),
-      async (tx) => {
-        await this.assertSkuExists(tx, skuId);
+      async (trx) => {
+        await this.assertSkuExists(trx, skuId);
 
         if (moves.length > 0) {
-          await acquireStockAvailabilityLocks(tx, [{ skuId, warehouseId }]);
-          await lockProductVariantsForSkus(tx, [skuId]);
+          await acquireStockAvailabilityLocks(trx, [{ skuId, warehouseId }]);
+          await lockProductVariantsForSkus(trx, [skuId]);
         }
 
-        const toCode = await this.lockShelvesToChange(tx, { warehouseId, toLocationId, fromLocationIds });
+        const toCode = await this.lockShelvesToChange(trx, { warehouseId, toLocationId, fromLocationIds });
 
         if (moves.length > 0) {
-          await this.moveLines(tx, {
+          await this.moveLines(trx, {
             warehouseId,
             lines: moves.map((move) => ({ ...move, skuId, toLocationId })),
-            actorId,
-            rememberActorId: actorId,
+            actorId: UUID_PATTERN.test(actorId) ? actorId : undefined,
             eventKeyPrefix: `${endpoint}:${dto.idempotencyKey}`,
             requireNewEvent: true,
           });
         }
 
-        const changed = await changeUsualShelf(tx, { skuId, warehouseId, locationId: toLocationId, actorId });
+        const changed = await changeUsualShelf(trx, { skuId, warehouseId, locationId: toLocationId, actorId });
 
         if (!changed && moves.length === 0) {
           throw new ConflictError('이미 정해진 선반이에요');
@@ -287,6 +292,8 @@ export class MovementService {
 
         return { changed, movedQuantity: moves.reduce((sum, move) => sum + move.quantity, 0), toCode };
       },
+      tx,
+      { rememberRejection: true },
     );
   }
 
