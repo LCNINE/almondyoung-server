@@ -88,11 +88,13 @@ function setup({
   reply = defaults(),
   canCreate = true,
   invalid,
+  emptyGuide,
 }: {
   sku?: ShelfSku;
   reply?: Reply;
   canCreate?: boolean;
   invalid?: boolean;
+  emptyGuide?: string;
 } = {}) {
   const calls: Call[] = [];
   const onPick = vi.fn<(shelf: Shelf, created: boolean) => void>();
@@ -125,6 +127,7 @@ function setup({
           text={text}
           invalid={invalid}
           canCreate={canCreate}
+          emptyGuide={emptyGuide}
           onText={(next) => {
             setText(next);
             setValue(null);
@@ -467,6 +470,32 @@ describe('위치 칸', () => {
 
     await waitFor(() => expect(onPick).toHaveBeenCalled());
     expect(screen.queryByText('이 상품의 선반으로 기억해요')).toBeNull();
+  });
+
+  it('빈칸 목록 아래 글을 바꿔 줄 수 있고, 글자를 적으면 원래 안내가 나온다', async () => {
+    const { input, type } = setup({ emptyGuide: '번호를 찍어 주세요' });
+
+    fireEvent.change(input, { target: { value: '' } });
+    expect(await screen.findByText('번호를 찍어 주세요')).toBeInTheDocument();
+    expect(
+      screen.queryByText('다른 선반은 번호를 적거나 찍어 주세요')
+    ).toBeNull();
+
+    type('Q-01-01');
+    expect(
+      await screen.findByText('Q열이 없어요. 번호를 다시 확인해 주세요')
+    ).toBeInTheDocument();
+  });
+
+  it('Enter 로 끝낼 때 목록이 펴져 있었는지 알려 준다', () => {
+    const { input, press, onDone } = setup();
+
+    act(() => input.focus());
+    press('Enter');
+    expect(onDone).toHaveBeenLastCalledWith(false, expect.any(Number), true);
+
+    press('Enter');
+    expect(onDone).toHaveBeenLastCalledWith(false, expect.any(Number), false);
   });
 
   it('틀린 칸이면 보조 기기에도 알린다', () => {

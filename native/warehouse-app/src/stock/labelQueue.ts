@@ -33,6 +33,8 @@ export interface QueueReceipt {
   /** 앱을 다시 켜기 전에 보낸 적치는 창고와 상품을 몰라 null 이고, 모든 상품에 걸린 것으로 본다 */
   warehouseId: string | null;
   skuIds: string[] | null;
+  /** 정해진 선반을 바꾼 것. 인쇄대기 목록을 저절로 다시 읽지 않아 창이 직접 읽어야 한다 */
+  isShelfChange?: true;
 }
 
 export const isReceiptOf = (r: QueueReceipt, at: string, skuId: string) =>
@@ -40,6 +42,24 @@ export const isReceiptOf = (r: QueueReceipt, at: string, skuId: string) =>
 
 export const QUEUE_SENT =
   '앞서 한 인쇄대기 입고나 적치의 결과를 아직 몰라 입고하지 않았어요. 결과가 확인되면 다시 눌러 주세요';
+
+export const SHELF_CHANGE_SENT =
+  '앞서 한 선반 변경의 결과를 아직 몰라 입고하지 않았어요. 결과가 확인되면 다시 눌러 주세요';
+
+/** 결과를 아직 몰라 그 상품을 입고할 수 없으면 알릴 글 */
+export function blockedBySent(
+  receipts: QueueReceipt[],
+  at: string,
+  skuIds: string[]
+): string | null {
+  const blocking = receipts.find(
+    (r) => r.state === 'sent' && skuIds.some((id) => isReceiptOf(r, at, id))
+  );
+
+  if (!blocking) return null;
+
+  return blocking.isShelfChange ? SHELF_CHANGE_SENT : QUEUE_SENT;
+}
 
 export interface LabelQueueReceiveBody {
   ids: string[];

@@ -36,12 +36,11 @@ import { NETWORK_FAILURE_MESSAGE } from '../core/data/errorMessage';
 import { ApiError } from '../core/data/httpClient';
 import { StockError, refusalText, stockErrorText } from './api';
 import {
-  isReceiptOf,
+  blockedBySent,
   LABEL_QUEUE_RECEIVE_PATH,
   labelQueueKey,
   patchQueueCopies,
   readLabelQueue,
-  QUEUE_SENT,
   useConsumeQueue,
   useDeleteQueueLines,
   useLabelQueue,
@@ -128,10 +127,12 @@ interface Receipt {
   leftSkuIds: string[];
 }
 
-/** 풀린 적치 중 어느 상품인지 모르는 것 */
+/** 풀린 적치 중 어느 상품인지 모르는 것과 끝난 선반 변경 */
 const unknownPutKeys = (receipts: QueueReceipt[]) =>
   receipts
-    .filter((r) => r.state === 'received' && r.skuIds === null)
+    .filter(
+      (r) => r.state === 'received' && (r.skuIds === null || r.isShelfChange)
+    )
     .map((r) => r.key);
 
 const isSameLine = (now: LabelQueueLine | undefined, seen: LabelQueueLine) =>
@@ -311,7 +312,7 @@ export function LabelQueueWindow({
     };
   }, [refetch]);
 
-  // 상품을 모르는 적치가 풀리면 정해진 선반이 바뀌었을 수 있어, 다시 읽기 전의 목록으로 입고하지 않는다.
+  // 상품을 모르는 적치나 선반 변경이 풀리면 정해진 선반이 바뀌었을 수 있어, 다시 읽기 전의 목록으로 입고하지 않는다.
   useEffect(() => {
     const fresh = unknownPutKeys(queueReceipts).filter(
       (key) => !rereadKeys.current.has(key)
@@ -504,14 +505,13 @@ export function LabelQueueWindow({
   ): Promise<Receipt | null> => {
     if (!target) throw new StockError('입고할 창고를 골라 주세요');
 
-    if (
-      toReceive.some((l) =>
-        queueReceipts.some(
-          (r) => r.state === 'sent' && isReceiptOf(r, target, l.skuId)
-        )
-      )
-    )
-      return warn(QUEUE_SENT);
+    const blocked = blockedBySent(
+      queueReceipts,
+      target,
+      toReceive.map((l) => l.skuId)
+    );
+
+    if (blocked) return warn(blocked);
 
     const checked: Array<{ id: string; sent: Placed; known: LabelQueueLine }> =
       [];

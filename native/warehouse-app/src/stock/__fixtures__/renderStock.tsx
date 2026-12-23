@@ -23,7 +23,10 @@ import {
   type DevicePrefs,
 } from '../../core/data/devicePrefs';
 import type { ApiClient } from '../../core/data/httpClient';
-import { OperationContext } from '../../core/operations/OperationContext';
+import {
+  OperationContext,
+  type WorkPermissions,
+} from '../../core/operations/OperationContext';
 import { createOperationRunner } from '../../core/operations/operationRunner';
 import type { OperationStore } from '../../core/operations/operationStore';
 import {
@@ -117,6 +120,8 @@ export function renderStock(
     queryClient?: QueryClient;
     /** 주면 실제 앱처럼 작업을 저장하며 보낸다 */
     store?: OperationStore;
+    /** store 와 함께 줄 때의 권한 */
+    permissions?: WorkPermissions;
     beside?: ReactNode;
     /** 남은 작업을 알리는 전체 안내까지 띄운다. store 와 함께 준다 */
     boundary?: boolean;
@@ -144,6 +149,7 @@ export function renderStock(
     ? {
         store: opts.store,
         getScope,
+        getPermissions: async () => opts.permissions ?? {},
         runner: createOperationRunner({
           api: client,
           store: opts.store,

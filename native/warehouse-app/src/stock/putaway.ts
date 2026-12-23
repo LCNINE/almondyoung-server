@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useWorkRuntime } from '../core/operations/OperationContext';
 import {
   isTooOldToResend,
@@ -12,6 +13,11 @@ import {
   type ReceiptSource,
 } from '../domains/inbound/types';
 import type { QueueReceipt } from './labelQueue';
+import {
+  rereadAfterShelfChange,
+  shelfChangeOf,
+  USUAL_SHELF_PATH,
+} from './usualShelf';
 
 export const PUT_NOW = '지금 선반에 넣기';
 export const PUTAWAY_BATCH_PATH = '/inbound/putaway/batch';
@@ -157,9 +163,24 @@ export function usePutawayRows(
   return { rows, error: pending.error, isFetching, refetch: pending.refetch };
 }
 
-/** 이 화면의 창들이 보낸 입고와 적치의 결과. 이 화면이 보내지 않은 적치도 저장된 작업에서 찾아 함께 알린다 */
+type Target = Omit<QueueReceipt, 'key' | 'state'>;
+
+function targetOf(op: StoredOperation): Target {
+  if (op.path !== USUAL_SHELF_PATH) return { warehouseId: null, skuIds: null };
+
+  const change = shelfChangeOf(op);
+
+  return {
+    warehouseId: change?.warehouseId ?? null,
+    skuIds: change && [change.skuId],
+    isShelfChange: true,
+  };
+}
+
+/** 이 화면의 창들이 보낸 입고·적치·선반 변경의 결과. 이 화면이 보내지 않은 적치와 선반 변경도 저장된 작업에서 찾아 함께 알린다 */
 export function useReceipts() {
   const runner = useWorkRuntime()?.runner;
+  const qc = useQueryClient();
   const [receipts, setReceipts] = useState<QueueReceipt[]>([]);
   const mine = useRef(new Set<string>());
 
@@ -183,35 +204,38 @@ export function useReceipts() {
   useEffect(() => {
     if (!runner) return;
 
-    const waiting = new Set<string>();
+    const waiting = new Map<string, Target>();
 
     const look = () => {
       const all = runner
         .getSnapshot()
-        .filter((op) => op.path === PUTAWAY_BATCH_PATH);
+        .filter((op) =>
+          [PUTAWAY_BATCH_PATH, USUAL_SHELF_PATH].includes(op.path)
+        );
       const isOld = (op: StoredOperation) => isTooOldToResend(op, Date.now());
-      const left = new Set(
+      const left = new Map(
         all
           .filter((op) => !isOld(op) && !mine.current.has(op.id))
-          .map((op) => op.id)
+          .map((op) => [op.id, targetOf(op)])
       );
 
-      // 너무 오래된 적치는 다시 보내지 않아 결과가 오지 않는다. 입고까지 막아 두지 않는다.
-      for (const { id } of all.filter(isOld))
-        if (mine.current.delete(id)) waiting.add(id);
+      // 너무 오래된 작업은 다시 보내지 않아 결과가 오지 않는다. 입고까지 막아 두지 않는다.
+      for (const op of all.filter(isOld))
+        if (mine.current.delete(op.id)) waiting.set(op.id, targetOf(op));
 
-      for (const key of left) {
+      for (const [key, target] of left) {
         if (waiting.has(key)) continue;
 
-        waiting.add(key);
-        put({ key, state: 'sent', warehouseId: null, skuIds: null });
+        waiting.set(key, target);
+        put({ key, state: 'sent', ...target });
       }
 
-      for (const key of waiting) {
+      for (const [key, target] of waiting) {
         if (left.has(key)) continue;
 
         waiting.delete(key);
-        put({ key, state: 'received', warehouseId: null, skuIds: null });
+        if (target.isShelfChange) rereadAfterShelfChange(qc);
+        put({ key, state: 'received', ...target });
       }
     };
 
@@ -223,7 +247,7 @@ export function useReceipts() {
       stop();
       clearInterval(timer);
     };
-  }, [runner, put]);
+  }, [runner, qc, put]);
 
   return [receipts, note] as const;
 }

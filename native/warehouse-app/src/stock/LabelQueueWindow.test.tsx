@@ -35,6 +35,7 @@ import {
   RECEIVED_PRINT_AGAIN,
 } from './LabelQueueWindow';
 import { PUTAWAY_BATCH_PATH } from './putaway';
+import { USUAL_SHELF_PATH } from './usualShelf';
 import { CHANGED_WHILE_CHECKING } from './shelves';
 
 const line = (over: Partial<LabelQueueLine>): LabelQueueLine => ({
@@ -200,13 +201,15 @@ function server(over: Partial<State> = {}) {
 
       return { format: 'zpl', data: '^XA^XZ', labels, skipped };
     }
-    if (call.path === PUTAWAY_BATCH_PATH) {
+    if (call.path === PUTAWAY_BATCH_PATH || call.path === USUAL_SHELF_PATH) {
       state.usual = {
         ...state.usual,
         'w-1': { ...state.usual['w-1'], ...state.usualAfterPutaway },
       };
 
-      return { success: true, usualShelfSet: true, workLogIds: ['log-1'] };
+      return call.path === USUAL_SHELF_PATH
+        ? { changed: true, movedQuantity: 0, toCode: 'A-01-03' }
+        : { success: true, usualShelfSet: true, workLogIds: ['log-1'] };
     }
     if (call.path === '/inventory/label-queue/receive') {
       const error = state.receiveErrors.shift();
@@ -1574,6 +1577,54 @@ describe('바코드 인쇄대기 창', () => {
         ],
       });
     });
+
+    it.each([
+      ['sku-5', true],
+      ['sku-9', false],
+    ])(
+      '결과를 모르는 선반 변경은 그 상품만 막고, 풀리면 새 선반으로 입고한다 (%s)',
+      async (skuId, isBlocked) => {
+        const store = createOperationStore(crypto.randomUUID());
+        await store.begin({
+          id: 'old',
+          scope: 'worker',
+          resource: `usual-shelf:w-1:${skuId}`,
+          method: 'POST',
+          path: USUAL_SHELF_PATH,
+          bodyJson: JSON.stringify({ skuId, warehouseId: 'w-1', moves: [] }),
+          createdAt: Date.now(),
+        });
+        await store.finish('old', 'uncertain');
+        const { box, calls } = await twoWaiting({
+          store,
+          usualAfterPutaway: { 'sku-5': usualAt('A-01-03') },
+        });
+        await act(async () => void (await runtime?.runner.recheck([])));
+        fireEvent.click(receiveButton(box));
+
+        if (!isBlocked) {
+          await waitFor(() => expect(receives(calls)).toHaveLength(1));
+
+          return;
+        }
+
+        await within(box).findByText(
+          /앞서 한 선반 변경의 결과를 아직 몰라 입고하지 않았어요/
+        );
+        expect(receives(calls)).toEqual([]);
+
+        await resolveOld();
+        await waitFor(() => expect(shelf(box, '그린')).toHaveValue('A-01-03'));
+        await waitFor(() => expect(receiveButton(box)).toBeEnabled());
+        fireEvent.click(receiveButton(box));
+        await waitFor(() => expect(receives(calls)).toHaveLength(1));
+        expect(receives(calls)[0].body).toMatchObject({
+          shelves: expect.arrayContaining([
+            { id: 'q5', locationId: 'loc-A-01-03' },
+          ]),
+        });
+      }
+    );
 
     const makeGate = () => {
       let open = () => {};

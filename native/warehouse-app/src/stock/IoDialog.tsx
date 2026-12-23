@@ -37,8 +37,8 @@ import {
   useStockGroups,
 } from './api';
 import {
+  blockedBySent,
   isReceiptOf,
-  QUEUE_SENT,
   useAddToLabelQueue,
   type QueueReceipt,
 } from './labelQueue';
@@ -470,8 +470,9 @@ function IoWindow({
   useEffect(() => {
     if (mode !== 'in' || !warehouseId) return;
 
-    // 상품을 모르는 적치는 그 전에 찾아 둔 상품을 나중에 골라도 다시 읽게 고를 때마다 센다.
-    const idOf = (r: QueueReceipt) => (r.skuIds ? r.key : `${r.key} ${picks}`);
+    // 상품을 모르는 적치와 선반 변경은 그 전에 찾아 둔 상품을 나중에 골라도 다시 읽게 고를 때마다 센다.
+    const idOf = (r: QueueReceipt) =>
+      r.skuIds && !r.isShelfChange ? r.key : `${r.key} ${picks}`;
     const inBox = latest.current.group?.skus.map((s) => s.skuId) ?? [];
     const fresh = queueReceipts.filter(
       (r) =>
@@ -498,11 +499,9 @@ function IoWindow({
     );
   }, [mode, queueReceipts, warehouseId, picks]);
 
-  /** 인쇄대기 창이 보낸 입고의 결과를 아직 모르는 상품인지. */
-  const isQueueSent = (at: string, skuId: string) =>
-    latest.current.queueReceipts.some(
-      (r) => r.state === 'sent' && isReceiptOf(r, at, skuId)
-    );
+  /** 다른 창이 보낸 것의 결과를 아직 몰라 입고할 수 없으면 알릴 글. */
+  const blockedOf = (at: string, skuIds: string[]) =>
+    blockedBySent(latest.current.queueReceipts, at, skuIds);
 
   /** 그 상품을 인쇄대기로 입고한 것이 그사이 늘었는지 본다. */
   const queueReceivedOf = (at: string, skuId: string, all: QueueReceipt[]) =>
@@ -593,9 +592,10 @@ function IoWindow({
     if (typed.some((s) => scannedIntoQty(qty[s.skuId] ?? '')))
       return refuse(SCANNED_INTO_QTY, { kind: 'scanned-qty' });
 
-    const isWaiting = () => typed.some((s) => isQueueSent(at, s.skuId));
+    const skuIds = typed.map((s) => s.skuId);
+    const blocked = blockedOf(at, skuIds);
 
-    if (isWaiting()) return show({ kind: 'warn', detail: QUEUE_SENT });
+    if (blocked) return show({ kind: 'warn', detail: blocked });
 
     const note = memo.trim();
     const lines: Array<Line & { sent: Placed }> = [];
@@ -641,7 +641,9 @@ function IoWindow({
       });
     }
 
-    if (isWaiting()) return show({ kind: 'warn', detail: QUEUE_SENT });
+    const blockedNow = blockedOf(at, skuIds);
+
+    if (blockedNow) return show({ kind: 'warn', detail: blockedNow });
     if (lines.some((l) => rereading.current.has(l.skuId)))
       return show({ kind: 'warn', detail: CHANGED_WHILE_CHECKING });
 
@@ -716,8 +718,10 @@ function IoWindow({
     });
 
     if (!hit) throw new WrongScanError(`등록되지 않은 바코드예요 ${code}`);
-    if (isQueueSent(scanned.warehouseId, hit.id))
-      throw new NotSentError(QUEUE_SENT);
+
+    const blocked = blockedOf(scanned.warehouseId, [hit.id]);
+
+    if (blocked) throw new NotSentError(blocked);
 
     return {
       skuId: hit.id,
@@ -810,7 +814,10 @@ function IoWindow({
           replayed = true;
           break;
         }
-        if (isQueueSent(at, line.skuId)) throw new NotSentError(QUEUE_SENT);
+
+        const blocked = blockedOf(at, [line.skuId]);
+
+        if (blocked) throw new NotSentError(blocked);
 
         replayed = line !== resolved;
 

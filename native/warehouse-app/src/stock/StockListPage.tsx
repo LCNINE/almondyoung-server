@@ -196,7 +196,7 @@ interface ProductPlan {
 export type StockDialog =
   | { kind: 'adjust'; group: StockGroup }
   | { kind: 'history'; group: StockGroup; sku: StockSku }
-  | { kind: 'edit'; skuId: string }
+  | { kind: 'edit'; skuId: string; groupName: string }
   | { kind: 'print' }
   | { kind: 'queue-add' }
   | { kind: 'queue' }
@@ -648,8 +648,12 @@ export function StockListPage({
     io: (group: StockGroup, mode: 'in' | 'out') => setIo({ mode, group }),
     history: (group: StockGroup, sku: StockSku) =>
       setDialog({ kind: 'history', group, sku }),
-    edit: (_group: StockGroup, sku: StockSku) =>
-      setDialog({ kind: 'edit', skuId: sku.skuId }),
+    edit: (group: StockGroup, sku: StockSku) =>
+      setDialog({
+        kind: 'edit',
+        skuId: sku.skuId,
+        groupName: group.groupName,
+      }),
   };
 
   return (
@@ -1235,12 +1239,20 @@ export function StockListPage({
           group={dialog.group}
           sku={dialog.sku}
           onClose={() => setDialog(null)}
-          onEdit={() => setDialog({ kind: 'edit', skuId: dialog.sku.skuId })}
+          onEdit={() =>
+            setDialog({
+              kind: 'edit',
+              skuId: dialog.sku.skuId,
+              groupName: dialog.group.groupName,
+            })
+          }
         />
       )}
       {dialog?.kind === 'edit' && (
         <SkuEditDialog
           skuId={dialog.skuId}
+          groupName={dialog.groupName}
+          onReceipt={noteReceipt}
           onClose={() => setDialog(null)}
           onDone={(text) => {
             setDialog(null);

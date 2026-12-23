@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -29,11 +30,14 @@ function watch(operations: StoredOperation[]) {
     runner: { getSnapshot: () => operations, subscribe: () => () => {} },
   } as unknown as WorkRuntime;
 
+  const client = new QueryClient();
   const { result } = renderHook(() => useReceipts(), {
     wrapper: ({ children }: { children: ReactNode }) => (
-      <OperationContext.Provider value={runtime}>
-        {children}
-      </OperationContext.Provider>
+      <QueryClientProvider client={client}>
+        <OperationContext.Provider value={runtime}>
+          {children}
+        </OperationContext.Provider>
+      </QueryClientProvider>
     ),
   });
 

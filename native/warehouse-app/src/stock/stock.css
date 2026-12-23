@@ -1703,6 +1703,94 @@
   .stock-app .putside .shelfhint {
     font-size: 13px;
   }
+  .stock-app .wedit {
+    width: 460px;
+  }
+  .stock-app .shelfbtn {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    justify-content: space-between;
+    min-width: 0;
+    height: 32px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 7px;
+    background: #fff;
+    box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.24);
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .stock-app .shelfbtn svg {
+    flex: none;
+    stroke: #6e6e73;
+  }
+  .stock-app .shelfbtn:not(:disabled):hover {
+    background: #f2f2f4;
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.3);
+  }
+  .stock-app .shelfbtn:not(:disabled):hover svg {
+    stroke: #1d1d1f;
+  }
+  .stock-app .shelfbtn:focus-visible {
+    outline: 2px solid rgba(0, 122, 255, 0.35);
+    outline-offset: 0;
+  }
+  .stock-app .shelftext {
+    flex: 1;
+    font-weight: 600;
+  }
+  .stock-app .shelfnew .shelfin {
+    width: 180px;
+    height: 32px;
+  }
+  .stock-app .shelfnew .shelfin::placeholder {
+    color: #8e8e93;
+  }
+  .stock-app .shelfnew .shelfhint {
+    font-size: 13px;
+  }
+  .stock-app .wlog {
+    width: 860px;
+    height: 540px;
+  }
+  .stock-app .wlog .wbody {
+    overflow: hidden;
+  }
+  .stock-app .shelflog {
+    flex: 1;
+    min-height: 0;
+  }
+  .stock-app .shelflog td {
+    white-space: nowrap;
+  }
+  .stock-app .shelfloghead {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 15px;
+  }
+  .stock-app .shelfloghead b,
+  .stock-app .shelflog td b {
+    font-weight: 600;
+  }
+  .stock-app .shelfloghead .btn[aria-pressed='true'] {
+    box-shadow: 0 0 0 1.5px #0a6cff;
+    font-weight: 600;
+  }
+  .stock-app .shelflog .none {
+    padding: 64px 20px;
+    font-size: 15px;
+    text-align: center;
+  }
+  .stock-app .shelflog .more {
+    display: flex;
+    justify-content: center;
+    padding: 12px;
+  }
 }
 
 @keyframes stock-sk {

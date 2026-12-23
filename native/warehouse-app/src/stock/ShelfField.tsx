@@ -75,6 +75,7 @@ export function ShelfField({
   canCreate,
   placeholder = '나중에 정하기',
   hint: ownHint,
+  emptyGuide,
   autoFocus = false,
   onText,
   onPick,
@@ -92,6 +93,8 @@ export function ShelfField({
   placeholder?: string;
   /** 주면 칸 밑 글씨를 이 글로 바꾼다 */
   hint?: string;
+  /** 주면 빈칸일 때 목록 아래 글을 이 글로 바꾼다 */
+  emptyGuide?: string;
   /** 목록은 펴지 않고 포커스만 둔다 */
   autoFocus?: boolean;
   onText(text: string): void;
@@ -99,8 +102,8 @@ export function ShelfField({
   onPick(shelf: Shelf, created: boolean, enteredAt: number | null): void;
   /** Enter 를 눌렀는데 등록된 선반이 없다 */
   onMissing?(text: string): void;
-  /** `picked` 는 방금 `onPick` 으로 선반이 정해졌다는 뜻이다 */
-  onDone(picked: boolean, enteredAt: number): void;
+  /** `picked` 는 방금 `onPick` 으로 선반이 정해졌다는 뜻이고, `wasOpen` 은 목록이 펴진 채 Enter 를 눌렀다는 뜻이다 */
+  onDone(picked: boolean, enteredAt: number, wasOpen: boolean): void;
 }) {
   const findShelf = useFindShelf();
   const id = useId();
@@ -216,9 +219,12 @@ export function ShelfField({
 
   const guide = () => {
     if (!typing)
-      return options.length
-        ? '다른 선반은 번호를 적거나 찍어 주세요'
-        : '선반 번호를 적거나 찍어 주세요';
+      return (
+        emptyGuide ??
+        (options.length
+          ? '다른 선반은 번호를 적거나 찍어 주세요'
+          : '선반 번호를 적거나 찍어 주세요')
+      );
 
     if (search.isError) return stockErrorText(search.error);
     if (needsBeyond && beyond.error) return stockErrorText(beyond.error);
@@ -268,7 +274,7 @@ export function ShelfField({
     onPick({ id: shelf.id, code: shelf.code }, created, enteredAt);
 
     if (document.activeElement === input.current)
-      onDone(true, enteredAt ?? Date.now());
+      onDone(true, enteredAt ?? Date.now(), open);
   };
 
   const pickWhenFound = async (
@@ -349,7 +355,7 @@ export function ShelfField({
       else if (typing) resolve(enteredAt);
       else {
         close();
-        onDone(false, enteredAt);
+        onDone(false, enteredAt, open);
       }
     }
   };

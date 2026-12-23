@@ -39,6 +39,18 @@ export function useEscape(onClose: () => void) {
   }, []);
 }
 
+/** 창이 닫히면 열기 전에 있던 자리로 포커스를 돌린다. */
+export function useFocusBack() {
+  const [before] = useState(() => document.activeElement);
+
+  useEffect(
+    () => () => {
+      if (before instanceof HTMLElement) before.focus();
+    },
+    [before]
+  );
+}
+
 /** 켜면 포커스를 창 안에 가두고, 닫히면 있던 자리로 돌린다. 스캐너의 Enter 는 어디에 있든 삼킨다. */
 function useFocusTrap(box: RefObject<HTMLElement | null>, on: boolean) {
   const [before] = useState(() => document.activeElement);
@@ -87,7 +99,7 @@ export function StockWindow({
   title: string;
   /** 제목 줄 오른쪽 단추 */
   action?: ReactNode;
-  size?: 'w1' | 'w2' | 'w3';
+  size?: 'w1' | 'w2' | 'w3' | 'wedit' | 'wlog';
   notes?: string[];
   error?: string;
   footer: ReactNode;
