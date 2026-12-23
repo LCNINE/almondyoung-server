@@ -7,6 +7,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
 } from '@testing-library/react';
 import { toast } from 'sonner';
 import { inventoryQueryKeys } from '@/lib/services/inventory/query-keys';
@@ -62,7 +63,15 @@ function optionsOf(
   return { groups: options.groups, rows: options.rows.map(patch) };
 }
 
-function mount(options: ReturnType<typeof optionsOf>, single = true) {
+function scopeOf(rows: EditorRow[], text = '전체 옵션') {
+  return { keys: new Set(rows.map((row) => row.key)), text };
+}
+
+function mount(
+  options: ReturnType<typeof optionsOf>,
+  single = true,
+  scope = scopeOf(options.rows)
+) {
   client = new QueryClient();
 
   return render(
@@ -70,6 +79,7 @@ function mount(options: ReturnType<typeof optionsOf>, single = true) {
       <NewSkuDialog
         {...options}
         rowKey={single ? options.rows[0].key : null}
+        scope={scope}
         productName="젤"
         onCreate={onCreate}
         onLink={onLink}
@@ -163,32 +173,129 @@ it('직배는 입점사를 묻고, 무제한은 둘 다 묻지 않는다', async
   });
 });
 
-it('같은 이름의 재고가 있으면 만들지 않고 그 재고에 연결하게 한다', async () => {
-  found('젤 [레드]', '젤 [레드] 구포장');
-  const options = optionsOf(['레드']);
-  mount(options);
-  pickProfile();
-  await submit();
+describe('이미 같은 이름의 재고가 있을 때', () => {
+  function taken(...entries: [name: string, ids: string[]][]) {
+    return {
+      status: 'taken',
+      taken: entries.map(([name, ids]) => ({
+        name,
+        skus: ids.map((id) => ({ id, name })),
+      })),
+    };
+  }
 
-  expect(onCreate).not.toHaveBeenCalled();
-  expect(screen.getByText('이름이 같은 재고가 이미 있어요.')).toBeTruthy();
+  it('그 이름을 보여 주고, 확인을 거쳐 그 재고에 연결한다', async () => {
+    onCreate.mockResolvedValue(taken(['젤 [레드]', ['s1']]));
+    const options = optionsOf(['레드']);
+    mount(options);
+    pickProfile();
+    await submit();
 
-  await submit('이 재고에 연결하기');
+    const notice = screen.getByRole('alert');
+    expect(notice.textContent).toContain('이미 같은 이름의 재고가 있어요');
+    expect(notice.textContent).toContain('젤 [레드]');
 
-  const [[linked]] = onLink.mock.calls;
-  expect(linked.get(options.rows[0].key)?.id).toBe('젤 [레드]');
-  expect(onClose).toHaveBeenCalledTimes(1);
+    await submit('이 재고에 연결하기');
+    expect(onLink).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-link]')?.textContent).toBe(
+      '레드젤 [레드]'
+    );
+
+    await submit('1개 연결하기');
+    expect([...onLink.mock.calls[0][0]]).toEqual([
+      [options.rows[0].key, { id: 's1', name: '젤 [레드]' }],
+    ]);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('같은 이름이 여럿이거나 다른 옵션이 쓰는 재고면 직접 고르게 한다', async () => {
+    onCreate.mockResolvedValue(taken(['젤 [레드]', ['s1', 's2']]));
+    const { unmount } = mount(optionsOf(['레드']));
+    pickProfile();
+    await submit();
+
+    expect(screen.getByText(/표에서 직접 골라 주세요/)).toBeTruthy();
+    expect(
+      screen.queryByRole('button', { name: /재고.*연결하기$/ })
+    ).toBeNull();
+    unmount();
+
+    onCreate.mockResolvedValue(taken(['젤 [레드]', ['s1']]));
+    mount(
+      optionsOf(['레드', '블루'], (row, index) =>
+        index === 1 ? { ...row, sku: { id: 's1', name: '젤 [레드]' } } : row
+      )
+    );
+    pickProfile();
+    await submit();
+
+    expect(screen.getByText(/표에서 직접 골라 주세요/)).toBeTruthy();
+    expect(
+      screen.queryByRole('button', { name: /재고.*연결하기$/ })
+    ).toBeNull();
+  });
+
+  it('판매 안 함인 옵션도 이미 있는 이름을 알려 준다', async () => {
+    onCreate.mockResolvedValue(taken(['젤 [레드]', ['s1']]));
+    mount(optionsOf(['레드'], (row) => ({ ...row, active: false })));
+    pickProfile();
+    await submit();
+
+    expect(
+      screen.getByRole('button', { name: '이 재고에 연결하기' })
+    ).toBeTruthy();
+  });
+
+  it('여러 개 중 일부만 있으면 있는 것은 연결하고 나머지는 이어서 만든다', async () => {
+    onCreate.mockResolvedValueOnce(
+      taken(['젤 [레드]', ['s1']], ['젤 [블루]', ['s2', 's3']])
+    );
+    const options = optionsOf(['레드', '블루', '그린']);
+    mount(options, false);
+    await screen.findByText('만들 재고 3개');
+    pickProfile();
+    await submit('3개 만들고 연결하기');
+
+    expect(screen.getByText('만들 재고 1개')).toBeTruthy();
+    await submit('이 재고에 연결하기');
+    await submit('1개 연결하기');
+
+    expect([...onLink.mock.calls[0][0].keys()]).toEqual([options.rows[0].key]);
+    expect(onClose).not.toHaveBeenCalled();
+
+    await submit('1개 만들고 연결하기');
+    expect(
+      onCreate.mock.calls[1][0].map(
+        ({ sku }: { sku: { name: string } }) => sku.name
+      )
+    ).toEqual(['젤 [그린]']);
+  });
 });
 
-it('같은 이름이 있는지 확인하지 못하면 만들지 않는다', async () => {
-  mockSearch.mockRejectedValue({ response: { status: 403 } });
+it('같은 이름이 있는지 확인하지 못했으면 이유를 알리고 창을 둔다', async () => {
+  onCreate.mockResolvedValue({
+    status: 'unchecked',
+    reason: '재고를 볼 권한이 없어서 찾지 못했어요.',
+  });
   mount(optionsOf(['레드']));
   pickProfile();
   await submit();
 
-  expect(onCreate).not.toHaveBeenCalled();
   expect(screen.getByRole('alert').textContent).toContain(
     '재고를 볼 권한이 없어서 찾지 못했어요.'
+  );
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+it('다른 재고가 연결돼 있었으면 만들었다고 하지 않는다', async () => {
+  onCreate.mockResolvedValue({ status: 'linked' });
+  mount(optionsOf(['레드']));
+  pickProfile();
+  await submit();
+
+  expect(toast.success).not.toHaveBeenCalled();
+  expect(jest.mocked(toast.error).mock.calls[0][0]).toContain(
+    '지금 연결을 표에 넣었어요'
   );
 });
 
@@ -270,20 +377,34 @@ describe('한 번에 만들기', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it('찾은 뒤 새로 생긴 재고가 있으면 그 옵션은 만들지 않는다', async () => {
-    const options = optionsOf(['레드', '블루']);
-    mount(options, false);
-    await screen.findByText('만들 재고 2개');
-    found('젤 [블루]');
+  it('고른 범위만 세고 몇 개인지 알린다', async () => {
+    const options = optionsOf(['레드', '블루', '그린']);
+    mount(
+      options,
+      false,
+      scopeOf(options.rows.slice(0, 2), '지금 보이는 옵션 2개')
+    );
+
+    expect(await screen.findByText('만들 재고 2개')).toBeTruthy();
+    expect(screen.getByText(/^지금 보이는 옵션 2개 중/)).toBeTruthy();
+  });
+
+  it('재고를 다시 읽다 실패하면 고른 값은 두고 만들기를 막는다', async () => {
+    mount(optionsOf(['레드']), false);
+    await screen.findByText('만들 재고 1개');
     pickProfile();
-    await submit('2개 만들고 연결하기');
+    mockSearch.mockRejectedValue(new Error('offline'));
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: inventoryQueryKeys.skusRoot });
+    });
 
-    expect(onCreate).not.toHaveBeenCalled();
-    await submit('있는 재고 1개에 연결하기');
+    const button = screen.getByRole('button', { name: '1개 만들고 연결하기' });
+    await waitFor(() => expect(button.hasAttribute('disabled')).toBe(true));
+    expect(screen.getByDisplayValue('기본 배송')).toBeTruthy();
 
-    expect([...onLink.mock.calls[0][0].keys()]).toEqual([options.rows[1].key]);
-    await submit('1개 만들고 연결하기');
-    expect(onCreate.mock.calls[0][0]).toHaveLength(1);
+    found();
+    await submit('다시 찾기');
+    await waitFor(() => expect(button.hasAttribute('disabled')).toBe(false));
   });
 
   it('500개를 넘으면 보내지 않고 알린다', async () => {

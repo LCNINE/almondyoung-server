@@ -1,5 +1,6 @@
 import type { ProductOptionGroupFormRow } from '../../products-detail/components/options/product-options-model';
 import type { EditorRow } from './editor-row';
+import { formatSkuName } from './new-sku';
 import { bySortOrder } from './option-values';
 import { isUnlinked } from './stock-links';
 
@@ -12,20 +13,16 @@ export function normalizeName(name: string): string {
     .replace(/[\s[\]()/·]/g, '');
 }
 
-function tidyName(name: string): string {
-  return name.normalize('NFC').trim().replace(/\s+/g, ' ');
+function toNameKey(name: string): string {
+  return name.normalize('NFC').trim();
 }
 
 export function isSameName(a: string, b: string): boolean {
-  return tidyName(a) === tidyName(b);
-}
-
-function numbersOf(name: string): string {
-  return (name.match(/\d+/g) ?? []).join(' ');
+  return toNameKey(a) === toNameKey(b);
 }
 
 function isSameProduct(a: string, b: string): boolean {
-  return normalizeName(a) === normalizeName(b) && numbersOf(a) === numbersOf(b);
+  return toNameKey(a).toLowerCase() === toNameKey(b).toLowerCase();
 }
 
 function toOptionKey(texts: string[]): string {
@@ -36,6 +33,8 @@ function toOptionKey(texts: string[]): string {
     .sort()
     .join('|');
 }
+
+const BRACKET_GROUPS = /^(?:\s*\[[^[\]]*\])+\s*$/;
 
 function matchesName(
   name: string,
@@ -49,18 +48,22 @@ function matchesName(
   const optionKey = toOptionKey(optionNames);
   const brackets = [...name.matchAll(/\[/g)].map((match) => match.index);
 
-  return brackets.some(
-    (index) =>
+  return brackets.some((index) => {
+    const options = name.slice(index);
+
+    return (
+      BRACKET_GROUPS.test(options) &&
       isSameProduct(name.slice(0, index), productName) &&
-      toOptionKey([name.slice(index)]) === optionKey
-  );
+      toOptionKey([options]) === optionKey
+    );
+  });
 }
 
 export function findSkuCandidates(
   input: { productName: string; optionNames: string[] },
   skus: NamedSku[]
 ): string[] {
-  if (!normalizeName(input.productName)) {
+  if (!input.productName.trim()) {
     return [];
   }
 
@@ -91,11 +94,10 @@ export function toSkuName(
   row: EditorRow,
   groups: ProductOptionGroupFormRow[]
 ): string {
-  const optionNames = readOptionNames(row, groups);
-  const name = productName.trim();
-
-  return optionNames.length > 0 ? `${name} [${optionNames.join(' / ')}]` : name;
+  return formatSkuName(productName, readOptionNames(row, groups));
 }
+
+export type RowScope = { keys: ReadonlySet<string>; text: string };
 
 export type RowMatch = {
   single: ReadonlyMap<string, NamedSku>;
@@ -103,31 +105,14 @@ export type RowMatch = {
   none: EditorRow[];
 };
 
-export function matchRows(
-  {
-    productName,
-    groups,
-    rows,
-  }: {
-    productName: string;
-    groups: ProductOptionGroupFormRow[];
-    rows: EditorRow[];
-  },
-  skus: NamedSku[]
+export function claimSkus(
+  rows: EditorRow[],
+  scope: ReadonlySet<string>,
+  candidatesByKey: ReadonlyMap<string, NamedSku[]>
 ): RowMatch {
-  const skuById = new Map(skus.map(({ id, name }) => [id, { id, name }]));
-  const candidatesByKey = new Map(
-    rows.map((row) => [
-      row.key,
-      findSkuCandidates(
-        { productName, optionNames: readOptionNames(row, groups) },
-        skus
-      ),
-    ])
-  );
   const claims = new Map<string, number>();
 
-  for (const id of [...candidatesByKey.values()].flat()) {
+  for (const { id } of [...candidatesByKey.values()].flat()) {
     claims.set(id, (claims.get(id) ?? 0) + 1);
   }
 
@@ -142,12 +127,11 @@ export function matchRows(
   const none: EditorRow[] = [];
 
   for (const row of rows) {
-    if (!row.active || !isUnlinked(row)) {
+    if (!scope.has(row.key) || !isUnlinked(row)) {
       continue;
     }
 
-    const [first, ...others] = candidatesByKey.get(row.key) ?? [];
-    const sku = first && skuById.get(first);
+    const [sku, ...others] = candidatesByKey.get(row.key) ?? [];
 
     if (!sku) {
       none.push(row);
@@ -156,11 +140,45 @@ export function matchRows(
       claims.get(sku.id) === 1 &&
       !usedIds.has(sku.id)
     ) {
-      single.set(row.key, sku);
+      single.set(row.key, { id: sku.id, name: sku.name });
     } else {
       unclear.push(row);
     }
   }
 
   return { single, unclear, none };
+}
+
+export function matchRows(
+  {
+    productName,
+    groups,
+    rows,
+    scope = new Set(rows.map((row) => row.key)),
+  }: {
+    productName: string;
+    groups: ProductOptionGroupFormRow[];
+    rows: EditorRow[];
+    scope?: ReadonlySet<string>;
+  },
+  skus: NamedSku[]
+): RowMatch {
+  const candidatesByKey = new Map(
+    rows.map((row) => {
+      const ids = new Set(
+        findSkuCandidates(
+          { productName, optionNames: readOptionNames(row, groups) },
+          skus
+        )
+      );
+
+      return [row.key, skus.filter((sku) => ids.has(sku.id))];
+    })
+  );
+
+  const activeKeys = new Set(
+    rows.filter((row) => row.active && scope.has(row.key)).map((row) => row.key)
+  );
+
+  return claimSkus(rows, activeKeys, candidatesByKey);
 }

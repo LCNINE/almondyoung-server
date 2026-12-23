@@ -14,7 +14,10 @@ import type {
   ReplacePricingRulesDto,
 } from '@/lib/types/dto/products';
 import { parseServerError } from '@/lib/api/server-error';
+import { isSameName } from '../model/match-sku';
+import { readTakenNames, type TakenName } from '../model/new-sku';
 import { recoverRows, type Recoveries } from '../model/stock-links';
+import { explainSkuError } from './find-skus';
 import {
   acceptMatchings,
   acceptReadMatchings,
@@ -60,12 +63,14 @@ export type EditorSaveApi = {
     items: BulkUpsertMatchingItemDto[]
   ): Promise<VariantMatchingBatchResponseDto>;
   readMatchings(variantIds: string[]): Promise<VariantMatchingBatchItemDto[]>;
+  findTakenNames(names: string[]): Promise<TakenName[]>;
 };
 
 export type NewSkuResult =
   | { status: 'created'; count: number }
-  | { status: 'conflict' | 'changed' | 'notCreated' | 'unread' }
-  | { status: 'refused'; reason: string };
+  | { status: 'conflict' | 'changed' | 'linked' | 'notCreated' | 'unread' }
+  | { status: 'taken'; taken: TakenName[] }
+  | { status: 'refused' | 'unchecked'; reason: string };
 
 export type EditorSaverInput = {
   masterId: string;
@@ -92,13 +97,13 @@ type EditorSaver = {
 };
 
 function readRefusal(error: unknown): string | null {
-  const { status, conflict, message } = parseServerError(error);
+  const { status, code, conflict, message } = parseServerError(error);
   const rejected =
     status !== null &&
     status >= 400 &&
     status < 500 &&
     status !== 408 &&
-    !conflict;
+    (!conflict || code?.startsWith('SKU_NAME_'));
 
   return rejected ? message : null;
 }
@@ -282,6 +287,18 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
       return { status: 'refused', reason: '재고를 연결할 권한이 없어요.' };
     }
 
+    try {
+      const taken = await api.findTakenNames(
+        requests.map(({ sku }) => sku.name)
+      );
+
+      if (taken.length > 0) {
+        return { status: 'taken', taken };
+      }
+    } catch (error) {
+      return { status: 'unchecked', reason: explainSkuError(error) };
+    }
+
     const form = withServerIds(getForm());
     const items = planNewSkus(form, saved, masterId, requests);
 
@@ -303,6 +320,11 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
 
       if (reason !== null) {
         saved = { ...saved, skuCreations: before };
+        const taken = readTakenNames(error);
+
+        if (taken.length > 0) {
+          return { status: 'taken', taken };
+        }
 
         return { status: 'refused', reason };
       }
@@ -314,9 +336,19 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
           return { status: 'conflict' };
         }
 
-        return variantIds.every((id) => found.get(id)?.links)
+        if (!hasLinks(found)) {
+          return { status: 'notCreated' };
+        }
+
+        const isMine = items.every(({ variantId, links: [link] }) => {
+          const name = found.get(variantId)?.links?.sku?.name;
+
+          return name && isSameName(name, link.newSku?.name ?? '');
+        });
+
+        return isMine
           ? { status: 'created', count: items.length }
-          : { status: 'notCreated' };
+          : { status: 'linked' };
       } catch {
         return { status: 'unread' };
       }

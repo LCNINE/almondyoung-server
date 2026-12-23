@@ -6,6 +6,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
 } from '@testing-library/react';
 import {
   createRef,
@@ -795,16 +796,53 @@ describe('재고 연결', () => {
     expect(recheck).toHaveBeenCalledTimes(1);
   });
 
-  it('모두 연결했거나 고른 줄이 있으면 한 번에 하는 단추가 없다', () => {
+  it('모두 연결했으면 한 번에 하는 단추가 없다', () => {
     const linked = { id: 's', name: '재고' };
-    const { unmount } = mount(
-      optionsOf(['가'], (row) => ({ ...row, sku: linked }))
-    );
-    expect(screen.queryByText('이름이 같은 재고 연결하기')).toBeNull();
-    unmount();
+    mount(optionsOf(['가'], (row) => ({ ...row, sku: linked })));
 
-    mount(optionsOf(['가']));
-    fireEvent.click(screen.getByLabelText('가 선택'));
     expect(screen.queryByText('이름이 같은 재고 연결하기')).toBeNull();
+  });
+
+  it('걸러 보는 중에는 보이는 줄만, 고른 줄이 있으면 고른 줄만 연결한다', async () => {
+    found(...count(12).map((name) => `젤 [${name}]`));
+    mount(optionsOf(count(12)));
+    type('옵션 이름으로 찾기', '값1');
+    fireEvent.click(screen.getByText('이름이 같은 재고 연결하기'));
+
+    expect(await screen.findByText(/^지금 보이는 옵션 4개/)).toBeTruthy();
+    fireEvent.click(
+      await screen.findByRole('button', { name: '4개 연결하기' })
+    );
+    expect(current.filter((row) => row.sku).map((row) => row.label)).toEqual([
+      '값1',
+      '값10',
+      '값11',
+      '값12',
+    ]);
+
+    type('옵션 이름으로 찾기', '');
+    fireEvent.click(screen.getByLabelText('값2 선택'));
+    fireEvent.click(screen.getByText('이름이 같은 재고 연결하기'));
+
+    expect(await screen.findByText(/^선택한 옵션 1개/)).toBeTruthy();
+    fireEvent.click(
+      await screen.findByRole('button', { name: '1개 연결하기' })
+    );
+    expect(current[1].sku?.name).toBe('젤 [값2]');
+    expect(current[2].sku).toBeNull();
+  });
+
+  it('재고를 다시 읽다 실패하면 연결하기를 막는다', async () => {
+    found('젤 [가]');
+    mount(optionsOf(['가']));
+    fireEvent.click(screen.getByText('이름이 같은 재고 연결하기'));
+    const button = await screen.findByRole('button', { name: '1개 연결하기' });
+    mockSearch.mockRejectedValue(new Error('offline'));
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+
+    await waitFor(() => expect(button.hasAttribute('disabled')).toBe(true));
+    expect(screen.getByRole('button', { name: '다시 찾기' })).toBeTruthy();
   });
 });

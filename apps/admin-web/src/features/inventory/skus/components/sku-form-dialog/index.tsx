@@ -1,8 +1,6 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
-import { ChevronDown } from 'lucide-react';
 import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { ShellLink } from '@/components/layout/tenant-shell/shell-link';
@@ -10,7 +8,6 @@ import {
   useCreateSku,
   useUpdateSku,
   useSkuGroups,
-  useDeliveryProfiles,
   useSuppliers,
 } from '@/lib/services/inventory';
 import { useSku } from '@/lib/services/inventory';
@@ -22,13 +19,14 @@ import {
   LABEL_CELL,
   MUTED,
   PRIMARY_BUTTON,
-  SELECT_ARROW,
-  SELECT_CHIP,
   SMALL_BUTTON,
   VALUE_CELL,
 } from '@/features/order/matching/components/mockup-styles';
 import { BarcodeListSection } from '../barcode-list-section';
+import { DeliveryProfileSelect } from './delivery-profile-select';
+import { DirectSupplierSelect } from './direct-supplier-select';
 import { GroupSelect } from './group-select';
+import { CREATE_LINK } from './select-styles';
 import {
   deliveryProfileMissing,
   requiresDeliveryProfile,
@@ -49,13 +47,6 @@ const DIRECT_SUPPLIER_REQUIRED = '직배 SKU 는 직배 입점사가 필요합�
 
 const INPUT =
   'h-[30px] w-full rounded-[3px] border border-[#bbb] px-2 text-[13px] placeholder:text-[#999]';
-
-const SELECT = cn(SELECT_CHIP, 'h-[30px] text-[13px]');
-
-const CREATE_LINK = cn(
-  SMALL_BUTTON,
-  'inline-flex h-[30px] shrink-0 items-center no-underline'
-);
 
 function hasBatchim(word: string): boolean {
   const code = word.charCodeAt(word.length - 1) - 0xac00;
@@ -128,16 +119,10 @@ export function SkuFormDialog({ open, sku, onOpenChange }: Props) {
   const createMutation = useCreateSku();
   const updateMutation = useUpdateSku();
   const { data: groups } = useSkuGroups();
-  const {
-    data: profiles = [],
-    isLoading: profilesLoading,
-    isError: profilesError,
-  } = useDeliveryProfiles();
-  const {
-    data: directSuppliers,
-    isLoading: directSuppliersLoading,
-    isError: directSuppliersError,
-  } = useSuppliers({ isDirectDelivery: true, limit: 100 });
+  const { data: directSuppliers } = useSuppliers({
+    isDirectDelivery: true,
+    limit: 100,
+  });
   // 목록에 들었다고 직배가 아니다 — 파라미터를 모르는 core 는 전부를 준다(행의 플래그로 판정)
   const directList = directDeliverySuppliers(directSuppliers?.data);
   const directSupplierIds = new Set(directList.map((s) => s.id));
@@ -356,58 +341,12 @@ export function SkuFormDialog({ open, sku, onOpenChange }: Props) {
                   {requiresDeliveryProfile(form.stockType) && required}
                 </th>
                 <td className={VALUE_CELL}>
-                  {profilesLoading ? (
-                    <p className={cn(MUTED, 'm-0')}>불러오는 중…</p>
-                  ) : profilesError ? (
-                    <p className="m-0 text-[#c00]">
-                      배송 프로필을 불러오지 못했습니다.
-                    </p>
-                  ) : profiles.length === 0 ? (
-                    <p className="m-0 text-[#c00]">
-                      배송 프로필이 없습니다 —{' '}
-                      <Link
-                        href="/inventory/delivery-profiles"
-                        className="underline"
-                      >
-                        먼저 등록하세요
-                      </Link>
-                      .
-                    </p>
-                  ) : (
-                    <div className="flex items-center gap-1.5">
-                      <span className="relative flex min-w-0 flex-1">
-                        <select
-                          id="sku-form-delivery-profile"
-                          className={SELECT}
-                          value={form.deliveryProfileId}
-                          onChange={(e) =>
-                            set('deliveryProfileId')(e.target.value)
-                          }
-                        >
-                          <option value="">
-                            {isEdit ? '선택 안 함' : '선택하세요'}
-                          </option>
-                          {profiles.map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {p.name}
-                            </option>
-                          ))}
-                        </select>
-                        <ChevronDown
-                          aria-hidden="true"
-                          className={SELECT_ARROW}
-                        />
-                      </span>
-                      <ShellLink
-                        href="/inventory/delivery-profiles"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className={CREATE_LINK}
-                      >
-                        배송 프로필 만들기
-                      </ShellLink>
-                    </div>
-                  )}
+                  <DeliveryProfileSelect
+                    id="sku-form-delivery-profile"
+                    value={form.deliveryProfileId}
+                    emptyLabel={isEdit ? '선택 안 함' : '선택하세요'}
+                    onChange={set('deliveryProfileId')}
+                  />
                 </td>
               </tr>
               {form.stockType === 'drop_shipped' && (
@@ -419,48 +358,12 @@ export function SkuFormDialog({ open, sku, onOpenChange }: Props) {
                     {required}
                   </th>
                   <td className={VALUE_CELL}>
-                    {directSuppliersLoading ? (
-                      <p className={cn(MUTED, 'm-0')}>불러오는 중…</p>
-                    ) : directSuppliersError ? (
-                      <p className="m-0 text-[#c00]">
-                        직배 입점사를 불러오지 못했습니다.
-                      </p>
-                    ) : directList.length === 0 ? (
-                      <p className="m-0 text-[#c00]">
-                        직배 공급사가 없습니다 —{' '}
-                        <ShellLink
-                          href="/inventory/suppliers"
-                          className="underline"
-                        >
-                          공급사 화면에서 ‘직배’로 등록하세요
-                        </ShellLink>
-                        .
-                      </p>
-                    ) : (
-                      <span className="relative flex w-full">
-                        <select
-                          id="sku-form-direct-supplier"
-                          className={SELECT}
-                          value={form.directSupplierId}
-                          onChange={(e) =>
-                            set('directSupplierId')(e.target.value)
-                          }
-                        >
-                          <option value="">
-                            {isEdit ? '선택 안 함' : '선택하세요'}
-                          </option>
-                          {directList.map((s) => (
-                            <option key={s.id} value={s.id}>
-                              {s.name}
-                            </option>
-                          ))}
-                        </select>
-                        <ChevronDown
-                          aria-hidden="true"
-                          className={SELECT_ARROW}
-                        />
-                      </span>
-                    )}
+                    <DirectSupplierSelect
+                      id="sku-form-direct-supplier"
+                      value={form.directSupplierId}
+                      emptyLabel={isEdit ? '선택 안 함' : '선택하세요'}
+                      onChange={set('directSupplierId')}
+                    />
                   </td>
                 </tr>
               )}

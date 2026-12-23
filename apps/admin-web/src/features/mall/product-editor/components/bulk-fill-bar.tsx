@@ -20,9 +20,9 @@ import { SaleModeSelect } from './sale-mode-select';
 
 type Props = {
   selectedCount: number;
-  hiddenCount: number;
   targetCount: number;
-  filtered: boolean;
+  scopeText: string;
+  hiddenText: string;
   priceAccess: PriceAccess;
   stockAccess: StockAccess;
   onFill: (values: FillValues) => void;
@@ -147,9 +147,9 @@ function FillForm({
 
 export function BulkFillBar({
   selectedCount,
-  hiddenCount,
   targetCount,
-  filtered,
+  scopeText,
+  hiddenText,
   priceAccess,
   stockAccess,
   onFill,
@@ -160,14 +160,6 @@ export function BulkFillBar({
   const canPrice = priceAccess === 'edit';
   const canStock = stockAccess === 'edit';
   const title = canPrice ? '가격·판매 방식 넣기' : '판매 방식 넣기';
-
-  function describeScope(): string {
-    if (selectedCount > 0) {
-      return '선택한';
-    }
-
-    return filtered ? '지금 보이는' : '전체';
-  }
 
   if (!canPrice && !canStock) {
     return null;
@@ -199,10 +191,8 @@ export function BulkFillBar({
           <DialogHeader>
             <DialogTitle>한 번에 넣기</DialogTitle>
             <DialogDescription>
-              {describeScope()} 옵션 {targetCount}개에 같은 값을 넣어요. 비워 둔
-              칸은 바뀌지 않아요.
-              {hiddenCount > 0 &&
-                ` 지금 안 보이는 옵션 ${hiddenCount}개도 들어 있어요.`}
+              {scopeText}에 같은 값을 넣어요. 비워 둔 칸은 바뀌지 않아요.
+              {hiddenText}
             </DialogDescription>
           </DialogHeader>
           <FillForm

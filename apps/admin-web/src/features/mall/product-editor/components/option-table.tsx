@@ -27,7 +27,7 @@ import { scrollBehavior } from '../lib/drag-motion';
 import type { CreateSkusResult } from '../lib/use-editor-save';
 import type { NewSkuRequest } from '../lib/save-plan';
 import type { EditorRow } from '../model/editor-row';
-import type { NamedSku } from '../model/match-sku';
+import type { NamedSku, RowScope } from '../model/match-sku';
 import {
   readPastedPrices,
   type PriceChange,
@@ -83,7 +83,10 @@ export type NewSkus = {
   recheck: () => Promise<boolean>;
 };
 
-type StockDialog = { kind: 'link' } | { kind: 'create'; rowKey: string | null };
+type StockDialog = { scope: RowScope } & (
+  | { kind: 'link' }
+  | { kind: 'create'; rowKey: string | null }
+);
 
 type Props = {
   ref?: Ref<OptionTableHandle>;
@@ -124,10 +127,6 @@ export function OptionTable({
   const [stockDialog, setStockDialog] = useState<StockDialog | null>(null);
   const [rechecking, setRechecking] = useState(false);
   const canCreateSku = newSkus.allowed && !newSkus.unread;
-  const canLinkMany =
-    stockAccess === 'edit' &&
-    countsStock &&
-    rows.some((row) => row.active && isUnlinked(row));
   const photoIds = useMemo(() => readPhotoIds(rows, groups), [rows, groups]);
   const identity = rows.map((row) => `${row.key}:${row.label}`).join('|');
   const [filteredIdentity, setFilteredIdentity] = useState(identity);
@@ -283,7 +282,12 @@ export function OptionTable({
           (current) =>
             current.map((row) => (row.key === key ? withSku(row, sku) : row))
         ),
-      createSku: (rowKey) => setStockDialog({ kind: 'create', rowKey }),
+      createSku: (rowKey) =>
+        setStockDialog({
+          kind: 'create',
+          rowKey,
+          scope: { keys: new Set([rowKey]), text: '이 옵션' },
+        }),
       readProductName: () => latest.current.productName,
       openPricing: () => latest.current.onOpenPricing(),
     };
@@ -308,6 +312,27 @@ export function OptionTable({
   }
 
   const targets = selected.length > 0 ? selected : visible;
+  const scopeText = `${describeScope()} 옵션 ${targets.length}개`;
+  const hiddenText =
+    hiddenCount > 0
+      ? ` 지금 안 보이는 옵션 ${hiddenCount}개도 들어 있어요.`
+      : '';
+  const canLinkMany =
+    stockAccess === 'edit' &&
+    countsStock &&
+    targets.some((row) => row.active && isUnlinked(row));
+
+  function describeScope(): string {
+    if (selected.length > 0) {
+      return '선택한';
+    }
+
+    return visible.length < rows.length ? '지금 보이는' : '전체';
+  }
+
+  function readScope(): RowScope {
+    return { keys: new Set(targets.map((row) => row.key)), text: scopeText };
+  }
 
   function fill(values: FillValues) {
     const keys = new Set(targets.map((row) => row.key));
@@ -322,6 +347,7 @@ export function OptionTable({
     editWithUndo(`재고 ${skus.size}개를 연결했어요.`, (current) =>
       linkSkus(current, skus)
     );
+    setSelection(NOTHING);
   }
 
   function closeStockDialog() {
@@ -382,21 +408,23 @@ export function OptionTable({
       {!readOnly && (
         <BulkFillBar
           selectedCount={selected.length}
-          hiddenCount={hiddenCount}
           targetCount={targets.length}
-          filtered={visible.length < rows.length}
+          scopeText={scopeText}
+          hiddenText={hiddenText}
           priceAccess={priceAccess}
           stockAccess={stockAccess}
           onFill={fill}
           onClear={() => setSelection(NOTHING)}
         >
-          {canLinkMany && selected.length === 0 && (
+          {canLinkMany && (
             <>
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
-                onClick={() => setStockDialog({ kind: 'link' })}
+                onClick={() =>
+                  setStockDialog({ kind: 'link', scope: readScope() })
+                }
               >
                 이름이 같은 재고 연결하기
               </Button>
@@ -406,7 +434,11 @@ export function OptionTable({
                   size="sm"
                   variant="outline"
                   onClick={() =>
-                    setStockDialog({ kind: 'create', rowKey: null })
+                    setStockDialog({
+                      kind: 'create',
+                      rowKey: null,
+                      scope: readScope(),
+                    })
                   }
                 >
                   없는 재고 만들기
@@ -510,6 +542,7 @@ export function OptionTable({
 
       {stockDialog?.kind === 'link' && (
         <LinkSkusDialog
+          scope={stockDialog.scope}
           productName={productName}
           groups={groups}
           rows={rows}
@@ -520,6 +553,7 @@ export function OptionTable({
       {stockDialog?.kind === 'create' && (
         <NewSkuDialog
           rowKey={stockDialog.rowKey}
+          scope={stockDialog.scope}
           productName={productName}
           groups={groups}
           rows={rows}

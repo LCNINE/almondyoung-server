@@ -336,6 +336,11 @@ function createServer(names: string[] = ['레드', '블루']) {
 
       return { data: items.map((item) => readMatching(item.variantId)) };
     }),
+    findTakenNames: jest.fn(async (_names) => {
+      calls.push('findTakenNames');
+
+      return [];
+    }),
     readMatchings: jest.fn(async (variantIds) => {
       calls.push('readMatchings');
 
@@ -1696,6 +1701,104 @@ describe('새 재고', () => {
     });
     expect(server.api.readMatchings).not.toHaveBeenCalled();
     expect(editor.saver.getHeld()).toEqual([]);
+  });
+
+  it('이름은 밀린 저장 뒤, 보내기 바로 전에 확인하고 있으면 보내지 않는다', async () => {
+    const server = createServer();
+    const editor = openEditor(server);
+    const taken = [
+      { name: '젤 [레드]', skus: [{ id: 's', name: '젤 [레드]' }] },
+    ];
+    server.api.findTakenNames.mockResolvedValueOnce(taken);
+
+    expect(await editor.saver.createSkus(requestsOf(editor))).toEqual({
+      status: 'taken',
+      taken,
+    });
+    expect(server.api.findTakenNames).toHaveBeenCalledWith([
+      '젤 [레드]',
+      '젤 [블루]',
+    ]);
+    expect(server.sent.matchings).toEqual([]);
+
+    await editor.saver.createSkus(requestsOf(editor));
+    expect(server.calls.slice(-2)).toEqual(['findTakenNames', 'matching']);
+  });
+
+  it('이름을 확인하지 못하면 보내지 않는다', async () => {
+    const server = createServer();
+    const editor = openEditor(server);
+    server.api.findTakenNames.mockRejectedValueOnce({
+      response: { status: 403 },
+    });
+
+    expect(await editor.saver.createSkus(requestsOf(editor))).toEqual({
+      status: 'unchecked',
+      reason: '재고를 볼 권한이 없어서 찾지 못했어요.',
+    });
+    expect(server.sent.matchings).toEqual([]);
+  });
+
+  it('서버가 같은 이름이라 거절하면 다시 읽지 않고 그 재고를 알려 준다', async () => {
+    const server = createServer();
+    const editor = openEditor(server);
+    server.api.saveMatchings.mockRejectedValueOnce(
+      Object.assign(new Error('taken'), {
+        statusCode: 409,
+        response: {
+          code: 'SKU_NAME_TAKEN',
+          message: '이미 같은 이름의 재고가 있어요: 젤 [레드]',
+          errors: [{ name: '젤 [레드]', skuIds: ['s1', 's2'] }],
+        },
+      })
+    );
+
+    expect(await editor.saver.createSkus(requestsOf(editor))).toEqual({
+      status: 'taken',
+      taken: [
+        {
+          name: '젤 [레드]',
+          skus: [
+            { id: 's1', name: '젤 [레드]' },
+            { id: 's2', name: '젤 [레드]' },
+          ],
+        },
+      ],
+    });
+    expect(server.api.readMatchings).not.toHaveBeenCalled();
+    expect(editor.saver.hasUnreadSkus()).toBe(false);
+  });
+
+  it('한 요청에 같은 이름이 두 번이면 서버의 이유를 그대로 준다', async () => {
+    const server = createServer();
+    const editor = openEditor(server);
+    server.api.saveMatchings.mockRejectedValueOnce({
+      statusCode: 409,
+      response: { code: 'SKU_NAME_REPEATED', message: '같은 이름이 두 번' },
+    });
+
+    expect(await editor.saver.createSkus(requestsOf(editor))).toEqual({
+      status: 'refused',
+      reason: '같은 이름이 두 번',
+    });
+    expect(server.api.readMatchings).not.toHaveBeenCalled();
+  });
+
+  it('응답이 끊긴 뒤 다른 재고가 연결돼 있으면 만들었다고 하지 않는다', async () => {
+    const server = createServer();
+    const editor = openEditor(server);
+    server.api.saveMatchings.mockRejectedValueOnce(new Error('timeout'));
+    server.variants().forEach(({ id }) =>
+      server.matchings.set(id, {
+        links: [{ skuId: 'other', skuName: '다른 재고', quantity: 1 }],
+        policy: DEFAULT_POLICY,
+      })
+    );
+
+    expect(await editor.saver.createSkus(requestsOf(editor))).toEqual({
+      status: 'linked',
+    });
+    expect(editor.form().rows[0].sku?.name).toBe('다른 재고');
   });
 
   it('그 사이 연결했거나 사라진 줄이 있으면 보내지 않는다', async () => {

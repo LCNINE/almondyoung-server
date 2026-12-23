@@ -1,12 +1,6 @@
 'use client';
 
-import {
-  useId,
-  useState,
-  type ComponentProps,
-  type FormEvent,
-  type ReactNode,
-} from 'react';
+import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
@@ -20,20 +14,22 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
-import { useDeliveryProfiles, useSuppliers } from '@/lib/services/inventory';
 import type { SkuResponseDto } from '@/lib/types/dto/inventory';
-import { directDeliverySuppliers } from '@/lib/utils/direct-delivery-suppliers';
+import { DeliveryProfileSelect } from '../../../inventory/skus/components/sku-form-dialog/delivery-profile-select';
+import { DirectSupplierSelect } from '../../../inventory/skus/components/sku-form-dialog/direct-supplier-select';
 import { requiresDeliveryProfile } from '../../../inventory/skus/lib/delivery-profile-requirement';
 import type { ProductOptionGroupFormRow } from '../../products-detail/components/options/product-options-model';
-import { explainSkuError, readSkusByName } from '../lib/find-skus';
 import type { NewSkuRequest } from '../lib/save-plan';
 import type { CreateSkusResult } from '../lib/use-editor-save';
 import type { EditorRow } from '../model/editor-row';
 import {
+  claimSkus,
   isSameName,
   matchRows,
   toSkuName,
   type NamedSku,
+  type RowMatch,
+  type RowScope,
 } from '../model/match-sku';
 import {
   NEW_SKU_LIMIT,
@@ -41,17 +37,26 @@ import {
   findNewSkuGap,
   toNewSku,
   type NewSkuValues,
+  type TakenName,
 } from '../model/new-sku';
 import { isUnlinked } from '../model/stock-links';
 import { RequiredMark } from './editor-card';
 import { HELD_REASONS } from './editor-header';
+import { LinkConfirm } from './link-confirm';
 import { StockLookup } from './stock-lookup';
 
 const SHOWN = 3;
 
 type Target = { rowKey: string; name: string };
 
-type Duplicate = Target & { skus: SkuResponseDto[] };
+type TakenTarget = Target & { skus: NamedSku[] };
+
+const CLOSING: ReadonlySet<CreateSkusResult['status']> = new Set([
+  'conflict',
+  'changed',
+  'linked',
+  'unread',
+]);
 
 type Actions = {
   onCreate: (requests: NewSkuRequest[]) => Promise<CreateSkusResult>;
@@ -61,12 +66,15 @@ type Actions = {
 
 type Props = Actions & {
   rowKey: string | null;
+  scope: RowScope;
   productName: string;
   groups: ProductOptionGroupFormRow[];
   rows: EditorRow[];
 };
 
-function explainResult(result: CreateSkusResult): string {
+function explainResult(
+  result: Exclude<CreateSkusResult, { status: 'taken' }>
+): string {
   switch (result.status) {
     case 'created':
       return `새 재고 ${result.count}개를 만들고 연결했어요.`;
@@ -76,6 +84,10 @@ function explainResult(result: CreateSkusResult): string {
       return '그 사이 옵션이 바뀌어서 만들지 않았어요. 표를 확인해 주세요.';
     case 'unread':
       return '새 재고가 만들어졌는지 확인하지 못했어요. 표 위에서 다시 확인해 주세요.';
+    case 'linked':
+      return '새로 만들었는지 확실하지 않아서 지금 연결을 표에 넣었어요. 연결된 재고를 확인해 주세요.';
+    case 'unchecked':
+      return `이름이 같은 재고가 있는지 확인하지 못해서 만들지 않았어요. ${result.reason}`;
     case 'notCreated':
       return '재고를 만들지 못했어요. 다시 눌러 주세요.';
     case 'refused':
@@ -89,158 +101,39 @@ function explainResult(result: CreateSkusResult): string {
   }
 }
 
-function Choice({
-  label,
-  empty,
-  options,
-  loading,
-  failed,
-  ...props
-}: Omit<ComponentProps<'select'>, 'id'> & {
-  label: string;
-  empty: string;
-  options: { id: string; name: string }[];
-  loading: boolean;
-  failed: boolean;
-}) {
-  const id = useId();
+function describeNames(names: string[]): string {
+  const others = names.length - SHOWN;
 
-  function describe(): string | null {
-    if (loading) {
-      return '불러오고 있어요.';
-    }
-
-    if (failed) {
-      return `${label} 목록을 불러오지 못했어요.`;
-    }
-
-    return options.length === 0 ? empty : null;
-  }
-
-  const status = describe();
-
-  return (
-    <div className="flex flex-col gap-2">
-      <Label htmlFor={id} className="gap-0">
-        {label}
-        <RequiredMark />
-      </Label>
-      <select
-        id={id}
-        className="h-9 w-full cursor-pointer rounded-md border border-input bg-white px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
-        {...props}
-      >
-        <option value="">골라 주세요</option>
-        {options.map((option) => (
-          <option key={option.id} value={option.id}>
-            {option.name}
-          </option>
-        ))}
-      </select>
-      {status && <p className="text-sm text-gray-500">{status}</p>}
-    </div>
-  );
+  return `${names.slice(0, SHOWN).join(', ')}${others > 0 ? ` 외 ${others}개` : ''}`;
 }
 
-function ProfileChoice(props: { value: string; onPick: (id: string) => void }) {
-  const { data, isLoading, isError } = useDeliveryProfiles();
-
-  return (
-    <Choice
-      label="배송 프로필"
-      empty="배송 프로필이 없어요. 재고관리에서 먼저 만들어 주세요."
-      options={data ?? []}
-      loading={isLoading}
-      failed={isError}
-      value={props.value}
-      onChange={(event) => props.onPick(event.target.value)}
-    />
-  );
-}
-
-function SupplierChoice(props: {
-  value: string;
-  onPick: (id: string) => void;
-}) {
-  const { data, isLoading, isError } = useSuppliers({
-    isDirectDelivery: true,
-    limit: 100,
-  });
-
-  return (
-    <Choice
-      label="직배 입점사"
-      empty="직배 입점사가 없어요. 공급사 화면에서 먼저 등록해 주세요."
-      options={directDeliverySuppliers(data?.data)}
-      loading={isLoading}
-      failed={isError}
-      value={props.value}
-      onChange={(event) => props.onPick(event.target.value)}
-    />
-  );
-}
-
-function DuplicateNotice({
-  duplicates,
-  single,
+function TakenNotice({
+  names,
+  match: { single, unclear },
   onLink,
 }: {
-  duplicates: Duplicate[];
-  single: boolean;
-  onLink: (skus: ReadonlyMap<string, NamedSku>) => void;
+  names: string[];
+  match: RowMatch;
+  onLink: () => void;
 }) {
-  const [first] = duplicates;
-  const linkable = duplicates.filter(({ skus }) => skus.length === 1);
-
-  if (single) {
-    return (
-      <div role="alert" className="rounded-md bg-gray-100 p-3 text-sm">
-        <p className="font-semibold">이름이 같은 재고가 이미 있어요.</p>
-        <ul className="mt-2 flex flex-col gap-2">
-          {first.skus.map((sku) => (
-            <li key={sku.id} className="flex items-center gap-3">
-              <span className="min-w-0 flex-1 break-words">
-                {sku.name}
-                <span className="block text-xs text-gray-500">{sku.code}</span>
-              </span>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => onLink(new Map([[first.rowKey, sku]]))}
-              >
-                이 재고에 연결하기
-              </Button>
-            </li>
-          ))}
-        </ul>
-      </div>
-    );
-  }
-
   return (
     <div
       role="alert"
       className="flex flex-col items-start gap-2 rounded-md bg-gray-100 p-3 text-sm"
     >
-      <p>
-        <span className="font-semibold">
-          이름이 같은 재고가 이미 있는 옵션이 {duplicates.length}개예요.
-        </span>{' '}
-        이 옵션은 새로 만들지 않아요.
-      </p>
-      {linkable.length > 0 && (
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          onClick={() =>
-            onLink(
-              new Map(linkable.map(({ rowKey, skus: [sku] }) => [rowKey, sku]))
-            )
-          }
-        >
-          있는 재고 {linkable.length}개에 연결하기
+      <p className="font-semibold">이미 같은 이름의 재고가 있어요.</p>
+      <p className="break-words">{describeNames(names)}</p>
+      {unclear.length > 0 && (
+        <p>
+          {unclear.length}개는 어느 재고인지 하나로 정할 수 없어요. 표에서 직접
+          골라 주세요.
+        </p>
+      )}
+      {single.size > 0 && (
+        <Button type="button" size="sm" variant="outline" onClick={onLink}>
+          {single.size > 1
+            ? `이 재고 ${single.size}개에 연결하기`
+            : '이 재고에 연결하기'}
         </Button>
       )}
     </div>
@@ -248,33 +141,45 @@ function DuplicateNotice({
 }
 
 function NewSkuForm({
+  rows,
   initial,
   single,
-  searchName,
+  stale = false,
   note,
   onCreate,
   onLink,
   onClose,
   onSending,
 }: Actions & {
+  rows: EditorRow[];
   initial: Target[];
   single: boolean;
-  searchName: string;
+  stale?: boolean;
   note?: ReactNode;
   onSending: (sending: boolean) => void;
 }) {
   const nameId = useId();
   const typeName = useId();
+  const profileId = useId();
+  const supplierId = useId();
   const [targets, setTargets] = useState(initial);
   const [values, setValues] = useState<NewSkuValues>({
     stockType: 'physical',
     deliveryProfileId: '',
     directSupplierId: '',
   });
-  const [duplicates, setDuplicates] = useState<Duplicate[]>([]);
+  const [taken, setTaken] = useState<TakenTarget[]>([]);
+  const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const count = targets.length;
+  const takenByKey = new Map(taken.map(({ rowKey, skus }) => [rowKey, skus]));
+  const match = claimSkus(rows, new Set(takenByKey.keys()), takenByKey);
+  const waitingKeys = new Set([
+    ...match.single.keys(),
+    ...match.unclear.map((row) => row.key),
+  ]);
+  const waiting = taken.filter(({ rowKey }) => waitingKeys.has(rowKey));
 
   function change(next: Partial<NewSkuValues>) {
     setValues((current) => ({ ...current, ...next }));
@@ -283,56 +188,46 @@ function NewSkuForm({
 
   function rename(name: string) {
     setTargets(([target]) => [{ ...target, name }]);
-    setDuplicates([]);
+    setTaken([]);
     setError(null);
   }
 
-  async function findDuplicates(): Promise<Duplicate[]> {
-    const skus = await readSkusByName(single ? targets[0].name : searchName);
+  function acceptTaken(names: TakenName[]) {
+    const found = targets.flatMap((target): TakenTarget[] => {
+      const same = names.find(({ name }) => isSameName(name, target.name));
 
-    return targets.flatMap((target) => {
-      const same = skus.filter((sku) => isSameName(sku.name, target.name));
-
-      return same.length > 0 ? [{ ...target, skus: same }] : [];
+      return same ? [{ ...target, skus: same.skus }] : [];
     });
+    const foundKeys = new Set(found.map(({ rowKey }) => rowKey));
+
+    if (single) {
+      setTaken(found);
+    } else {
+      setTaken((current) => [...current, ...found]);
+      setTargets(targets.filter(({ rowKey }) => !foundKeys.has(rowKey)));
+    }
   }
 
   async function create() {
-    let found: Duplicate[];
-
-    try {
-      found = await findDuplicates();
-    } catch (reason) {
-      setError(
-        `이름이 같은 재고가 있는지 확인하지 못해서 만들지 않았어요. ${explainSkuError(reason)}`
-      );
-
-      return;
-    }
-
-    if (found.length > 0) {
-      const taken = new Set(found.map(({ rowKey }) => rowKey));
-      setDuplicates(found);
-
-      if (!single) {
-        setTargets(targets.filter(({ rowKey }) => !taken.has(rowKey)));
-      }
-
-      return;
-    }
-
     const result = await onCreate(
       targets.map(({ rowKey, name }) => ({
         rowKey,
         sku: toNewSku(name, values),
       }))
     );
+
+    if (result.status === 'taken') {
+      acceptTaken(result.taken);
+
+      return;
+    }
+
     const message = explainResult(result);
 
     if (result.status === 'created') {
       toast.success(message);
       onClose();
-    } else if (['conflict', 'changed', 'unread'].includes(result.status)) {
+    } else if (CLOSING.has(result.status)) {
       toast.error(message);
       onClose();
     } else {
@@ -344,7 +239,7 @@ function NewSkuForm({
     event.preventDefault();
     event.stopPropagation();
 
-    if (sending) {
+    if (sending || stale) {
       return;
     }
 
@@ -367,12 +262,24 @@ function NewSkuForm({
 
   function link(skus: ReadonlyMap<string, NamedSku>) {
     onLink(skus);
+    setConfirming(false);
 
-    if (single || count === 0) {
+    if (single || (count === 0 && match.unclear.length === 0)) {
       onClose();
-    } else {
-      setDuplicates([]);
     }
+  }
+
+  if (confirming) {
+    return (
+      <LinkConfirm
+        rows={rows}
+        skus={match.single}
+        backLabel="뒤로"
+        disabled={stale}
+        onLink={link}
+        onBack={() => setConfirming(false)}
+      />
+    );
   }
 
   return (
@@ -409,11 +316,11 @@ function NewSkuForm({
           </div>
         )
       )}
-      {duplicates.length > 0 && (
-        <DuplicateNotice
-          duplicates={duplicates}
-          single={single}
-          onLink={link}
+      {waiting.length > 0 && (
+        <TakenNotice
+          names={waiting.map(({ name }) => name)}
+          match={match}
+          onLink={() => setConfirming(true)}
         />
       )}
       {note}
@@ -448,16 +355,34 @@ function NewSkuForm({
           </fieldset>
           <fieldset disabled={sending} className="contents">
             {requiresDeliveryProfile(values.stockType) && (
-              <ProfileChoice
-                value={values.deliveryProfileId}
-                onPick={(deliveryProfileId) => change({ deliveryProfileId })}
-              />
+              <div className="flex flex-col gap-2">
+                <Label htmlFor={profileId} className="gap-0">
+                  배송 프로필
+                  <RequiredMark />
+                </Label>
+                <DeliveryProfileSelect
+                  id={profileId}
+                  value={values.deliveryProfileId}
+                  emptyLabel="선택하세요"
+                  onChange={(deliveryProfileId) =>
+                    change({ deliveryProfileId })
+                  }
+                />
+              </div>
             )}
             {values.stockType === 'drop_shipped' && (
-              <SupplierChoice
-                value={values.directSupplierId}
-                onPick={(directSupplierId) => change({ directSupplierId })}
-              />
+              <div className="flex flex-col gap-2">
+                <Label htmlFor={supplierId} className="gap-0">
+                  직배 입점사
+                  <RequiredMark />
+                </Label>
+                <DirectSupplierSelect
+                  id={supplierId}
+                  value={values.directSupplierId}
+                  emptyLabel="선택하세요"
+                  onChange={(directSupplierId) => change({ directSupplierId })}
+                />
+              </div>
             )}
           </fieldset>
           {requiresDeliveryProfile(values.stockType) && (
@@ -482,7 +407,7 @@ function NewSkuForm({
           {count > 0 ? '취소' : '닫기'}
         </Button>
         {count > 0 && (
-          <Button type="submit" disabled={sending}>
+          <Button type="submit" disabled={sending || stale}>
             {sending && <Spinner size="sm" />}
             {single ? '만들고 연결하기' : `${count}개 만들고 연결하기`}
           </Button>
@@ -515,22 +440,27 @@ function BulkForm({
   productName,
   groups,
   rows,
+  scope,
   skus,
+  stale,
   ...actions
 }: Omit<Props, 'rowKey'> & {
   skus: SkuResponseDto[];
+  stale: boolean;
   onSending: (sending: boolean) => void;
 }) {
   const [{ none, similar, off }] = useState(() => {
     const { none, single, unclear } = matchRows(
-      { productName, groups, rows },
+      { productName, groups, rows, scope: scope.keys },
       skus
     );
 
     return {
       none,
       similar: single.size + unclear.length,
-      off: rows.filter((row) => !row.active && isUnlinked(row)).length,
+      off: rows.filter(
+        (row) => scope.keys.has(row.key) && !row.active && isUnlinked(row)
+      ).length,
     };
   });
   const note = (similar > 0 || off > 0) && (
@@ -564,8 +494,9 @@ function BulkForm({
   return (
     <NewSkuForm
       {...actions}
+      rows={rows}
       single={false}
-      searchName={productName}
+      stale={stale}
       initial={none.map((row) => ({
         rowKey: row.key,
         name: toSkuName(productName, row, groups),
@@ -576,7 +507,7 @@ function BulkForm({
 }
 
 export function NewSkuDialog({ rowKey, ...props }: Props) {
-  const { productName, groups, rows, onClose } = props;
+  const { scope, productName, groups, rows, onClose } = props;
   const [sending, setSending] = useState(false);
   const [row] = useState(() => rows.find(({ key }) => key === rowKey));
 
@@ -600,14 +531,13 @@ export function NewSkuDialog({ rowKey, ...props }: Props) {
           <DialogDescription>
             {row
               ? `${row.label || '이 상품'}에 연결할 재고예요. 만든 재고는 되돌리기로 없앨 수 없어요.`
-              : '재고가 없는 옵션마다 하나씩 만들고 연결해요. 만든 재고는 되돌리기로 없앨 수 없어요.'}
+              : `${scope.text} 중 재고가 없는 옵션마다 하나씩 만들고 연결해요. 만든 재고는 되돌리기로 없앨 수 없어요.`}
           </DialogDescription>
         </DialogHeader>
         {row ? (
           <NewSkuForm
             {...props}
             single
-            searchName={productName}
             initial={[
               { rowKey: row.key, name: toSkuName(productName, row, groups) },
             ]}
@@ -615,8 +545,13 @@ export function NewSkuDialog({ rowKey, ...props }: Props) {
           />
         ) : (
           <StockLookup productName={productName}>
-            {(skus) => (
-              <BulkForm {...props} skus={skus} onSending={setSending} />
+            {(skus, stale) => (
+              <BulkForm
+                {...props}
+                skus={skus}
+                stale={stale}
+                onSending={setSending}
+              />
             )}
           </StockLookup>
         )}

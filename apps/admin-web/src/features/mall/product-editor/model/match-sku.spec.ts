@@ -56,7 +56,7 @@ describe('findSkuCandidates', () => {
   it('대괄호 안이 옵션 이름과 모두 같으면 순서와 나누는 글자가 달라도 맞는다', () => {
     const skus = [
       sku('젤 컬러 10ml [레드 / M]', 'a'),
-      sku('젤컬러 10ML [m, 레드]', 'b'),
+      sku('젤 컬러 10ML [m, 레드]', 'b'),
       sku('젤 컬러 10ml [레드] [M]', 'c'),
       sku('젤 컬러 10ml [레드 / XM]', 'd'),
       sku('젤 컬러 10ml [레드]', 'e'),
@@ -77,11 +77,30 @@ describe('findSkuCandidates', () => {
     ['브러쉬', '브러쉬 50개입 [핑크]'],
     ['젤 10ml', '젤 100ml [핑크]'],
     ['팁 1/2인치', '팁 12인치 [핑크]'],
+    ['젤 컬러', '젤컬러 [핑크]'],
+    ['젤 컬러', '젤 (컬러) [핑크]'],
   ])('%s 상품은 %s 재고와 맞지 않는다', (productName, name) => {
     expect(
       findSkuCandidates({ productName, optionNames: ['핑크'] }, [sku(name)])
     ).toEqual([]);
   });
+
+  it.each([
+    '젤 [레드] M',
+    '젤 [레드',
+    '젤 레드] [M]',
+    '젤 [레드] / [M]',
+    '젤 [[레드] [M]]',
+  ])(
+    '%s 는 괄호가 온전하지 않거나 괄호 밖에 글자가 있어 맞지 않는다',
+    (name) => {
+      for (const optionNames of [['레드'], ['레드', 'M']]) {
+        expect(
+          findSkuCandidates({ productName: '젤', optionNames }, [sku(name)])
+        ).toEqual([]);
+      }
+    }
+  );
 
   it('1호는 11호와 맞지 않는다', () => {
     const skus = [sku('붓 [11호]'), sku('붓 [1호]')];
@@ -117,7 +136,7 @@ describe('matchRows', () => {
     const match = matchRows({ productName: PRODUCT, groups, rows }, [
       sku('젤 컬러 10ml [레드]'),
       sku('젤 컬러 10ml [블루]', 'b1'),
-      sku('젤컬러 10ml [블루]', 'b2'),
+      sku('젤 컬러 10ML [블루]', 'b2'),
     ]);
 
     expect([...match.single]).toEqual([
@@ -165,6 +184,23 @@ describe('matchRows', () => {
   });
 });
 
+it('고른 줄만 세되, 다른 줄과 겹치는지는 표 전체로 본다', () => {
+  const { groups, rows } = optionsOf([['A B', 'AB', '레드']]);
+  const match = matchRows(
+    {
+      productName: PRODUCT,
+      groups,
+      rows,
+      scope: new Set([rows[1].key]),
+    },
+    [sku('젤 컬러 10ml [AB]')]
+  );
+
+  expect(match.single.size).toBe(0);
+  expect(match.unclear).toEqual([rows[1]]);
+  expect(match.none).toEqual([]);
+});
+
 it('새 재고 이름은 상품명 뒤 대괄호에 옵션을 넣고, 다시 찾을 수 있다', () => {
   const { groups, rows } = optionsOf([['레드'], ['M']]);
   const name = toSkuName(` ${PRODUCT} `, rows[0], groups);
@@ -173,8 +209,7 @@ it('새 재고 이름은 상품명 뒤 대괄호에 옵션을 넣고, 다시 찾
   expect(
     matchRows({ productName: PRODUCT, groups, rows }, [sku(name)]).single.size
   ).toBe(1);
-  expect(isSameName(name, '젤 컬러 10ml  [레드 / M]'.normalize('NFD'))).toBe(
-    true
-  );
+  expect(isSameName(name, ` ${name}`.normalize('NFD'))).toBe(true);
+  expect(isSameName(name, '젤 컬러 10ml  [레드 / M]')).toBe(false);
   expect(isSameName(name, '젤 컬러 10ml [레드 M]')).toBe(false);
 });

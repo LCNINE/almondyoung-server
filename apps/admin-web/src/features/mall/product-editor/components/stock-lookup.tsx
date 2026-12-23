@@ -12,7 +12,7 @@ export function StockLookup({
   children,
 }: {
   productName: string;
-  children: (skus: SkuResponseDto[]) => ReactNode;
+  children: (skus: SkuResponseDto[], stale: boolean) => ReactNode;
 }) {
   const { data, error, isFetching, refetch } = useProductSkus(productName);
 
@@ -20,30 +20,38 @@ export function StockLookup({
     return <p className="text-sm">상품명을 먼저 써 주세요.</p>;
   }
 
-  if (data) {
-    return children(data);
-  }
-
-  if (isFetching) {
-    return (
-      <div role="status" className="flex items-center gap-2 text-sm">
-        <Spinner size="sm" />
-        재고를 찾고 있어요.
-      </div>
-    );
-  }
-
-  return (
+  const problem = error && (
     <div role="alert" className="flex flex-col items-start gap-3 text-sm">
       <p className="text-destructive">{explainSkuError(error)}</p>
       <Button
         type="button"
         size="sm"
         variant="outline"
+        disabled={isFetching}
         onClick={() => void refetch()}
       >
         다시 찾기
       </Button>
+    </div>
+  );
+
+  if (data) {
+    return (
+      <>
+        {children(data, Boolean(error))}
+        {problem}
+      </>
+    );
+  }
+
+  if (problem && !isFetching) {
+    return problem;
+  }
+
+  return (
+    <div role="status" className="flex items-center gap-2 text-sm">
+      <Spinner size="sm" />
+      재고를 찾고 있어요.
     </div>
   );
 }

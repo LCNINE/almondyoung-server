@@ -1,9 +1,11 @@
+import { parseServerError, record } from '@/lib/api/server-error';
 import type { CreateSkuInputDto } from '@/lib/types/dto/matching';
 import {
   deliveryProfileMissing,
   requiresDeliveryProfile,
 } from '../../../inventory/skus/lib/delivery-profile-requirement';
 import { directSupplierMissing } from '../../../inventory/skus/lib/direct-supplier-requirement';
+import type { NamedSku } from './match-sku';
 
 export const NEW_SKU_LIMIT = 500;
 
@@ -28,6 +30,44 @@ export const STOCK_TYPES: { value: StockType; label: string; hint: string }[] =
     },
     { value: 'infinite', label: '무제한', hint: '수량을 세지 않아요.' },
   ];
+
+export type TakenName = { name: string; skus: NamedSku[] };
+
+export function formatSkuName(
+  productName: string,
+  optionNames: string[]
+): string {
+  const name = productName.trim();
+
+  return optionNames.length > 0 ? `${name} [${optionNames.join(' / ')}]` : name;
+}
+
+export function readTakenNames(error: unknown): TakenName[] {
+  const { code, errors } = parseServerError(error);
+
+  if (code !== 'SKU_NAME_TAKEN' || !Array.isArray(errors)) {
+    return [];
+  }
+
+  return errors.flatMap((entry): TakenName[] => {
+    const taken = record(entry);
+    const name = taken?.name;
+    const ids = taken?.skuIds;
+
+    if (typeof name !== 'string' || !Array.isArray(ids)) {
+      return [];
+    }
+
+    return [
+      {
+        name,
+        skus: ids
+          .filter((id): id is string => typeof id === 'string')
+          .map((id) => ({ id, name })),
+      },
+    ];
+  });
+}
 
 export type NewSkuValues = {
   stockType: StockType;

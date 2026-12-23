@@ -2,6 +2,8 @@ import { skusClient } from '@/lib/api/domains/inventory/skus.client';
 import { parseServerError } from '@/lib/api/server-error';
 import type { SkuResponseDto } from '@/lib/types/dto/inventory';
 import { skuSearchIgnored } from '../../../inventory/skus/lib/sku-search';
+import { isSameName } from '../model/match-sku';
+import type { TakenName } from '../model/new-sku';
 
 const PAGE_SIZE = 200;
 
@@ -13,15 +15,11 @@ export function toSkuQuery(text: string): string {
   return text.normalize('NFC').trim().slice(0, SKU_QUERY_LIMIT).trim();
 }
 
-export async function readSkusByName(name: string): Promise<SkuResponseDto[]> {
-  const q = toSkuQuery(name);
+async function readPages(q: string): Promise<SkuResponseDto[] | null> {
   const skus = new Map<string, SkuResponseDto>();
+  let total: number | null = null;
 
-  if (!q) {
-    return [];
-  }
-
-  for (let offset = 0; ; offset += PAGE_SIZE) {
+  for (let offset = 0; total === null || offset < total; offset += PAGE_SIZE) {
     const page = await skusClient.searchAdvanced({
       q,
       limit: PAGE_SIZE,
@@ -34,18 +32,60 @@ export async function readSkusByName(name: string): Promise<SkuResponseDto[]> {
       throw new SkuSearchUnsupported();
     }
 
+    if (total !== null && page.total !== total) {
+      return null;
+    }
+
+    total = page.total;
+
     for (const sku of page.items) {
       skus.set(sku.id, sku);
     }
-
-    if (offset + PAGE_SIZE >= page.total) {
-      if (skus.size < page.total) {
-        throw new Error('sku list changed while reading');
-      }
-
-      return [...skus.values()];
-    }
   }
+
+  return skus.size === total ? [...skus.values()] : null;
+}
+
+export async function readSkusByName(name: string): Promise<SkuResponseDto[]> {
+  const q = toSkuQuery(name);
+
+  if (!q) {
+    return [];
+  }
+
+  const skus = (await readPages(q)) ?? (await readPages(q));
+
+  if (!skus) {
+    throw new Error('sku list changed while reading');
+  }
+
+  return skus;
+}
+
+function commonStart(names: string[]): string {
+  return names.reduce((start, name) => {
+    let length = 0;
+
+    while (length < start.length && start[length] === name[length]) {
+      length += 1;
+    }
+
+    return start.slice(0, length);
+  });
+}
+
+export async function findTakenNames(names: string[]): Promise<TakenName[]> {
+  const skus = await readSkusByName(
+    commonStart(names.map((name) => name.normalize('NFC').trim()))
+  );
+
+  return names.flatMap((name) => {
+    const same = skus.filter((sku) => isSameName(sku.name, name));
+
+    return same.length > 0
+      ? [{ name, skus: same.map(({ id, name }) => ({ id, name })) }]
+      : [];
+  });
 }
 
 export function explainSkuError(error: unknown): string {

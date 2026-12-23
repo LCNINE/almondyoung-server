@@ -23,6 +23,7 @@ import {
   type EditorSaverInput,
   type NewSkuResult,
 } from './editor-saver';
+import { findTakenNames } from './find-skus';
 import { readMatchings } from './load-editor';
 import type { HeldInput, NewSkuRequest, StepAccess } from './save-plan';
 import { createSaveQueue, type SaveState } from './save-queue';
@@ -90,6 +91,7 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
         replaceRules: (dto) => replaceRules({ masterId, versionId, dto }),
         saveMatchings: (items) => saveMatchings({ items }),
         readMatchings,
+        findTakenNames,
       },
     });
 

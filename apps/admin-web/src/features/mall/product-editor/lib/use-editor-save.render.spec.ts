@@ -16,6 +16,15 @@ const mockSaveMatchings = jest.fn();
 const mockReadMatchings = jest.fn();
 const reportNewSkus = jest.fn();
 
+jest.mock('@/lib/api/domains/inventory/skus.client', () => ({
+  skusClient: {
+    searchAdvanced: async ({ q }: { q: string }) => ({
+      items: [],
+      total: 0,
+      q,
+    }),
+  },
+}));
 jest.mock('@/lib/api/domains', () => ({
   products: {
     versions: { getById: jest.fn() },
