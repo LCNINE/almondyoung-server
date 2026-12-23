@@ -71,6 +71,7 @@ export function ShelfField({
   value,
   text,
   invalid = false,
+  disabled = false,
   canCreate,
   onText,
   onPick,
@@ -82,6 +83,7 @@ export function ShelfField({
   value: Shelf | null;
   text: string;
   invalid?: boolean;
+  disabled?: boolean;
   canCreate: boolean;
   onText(text: string): void;
   onPick(shelf: Shelf, created: boolean): void;
@@ -96,7 +98,8 @@ export function ShelfField({
   latestOwner.current = owner;
   const making = useRef(false);
   const turn = useRef(0);
-  const [open, setOpen] = useState(false);
+  const [opened, setOpen] = useState(false);
+  const open = opened && !disabled;
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [createdId, setCreatedId] = useState<string | null>(null);
   const [problem, setProblem] = useState(NO_PROBLEM);
@@ -328,6 +331,7 @@ export function ShelfField({
         }
         aria-describedby={`${id}-hint ${id}-guide`}
         aria-invalid={invalid || undefined}
+        disabled={disabled}
         autoComplete="off"
         spellCheck={false}
         placeholder="나중에 정하기"

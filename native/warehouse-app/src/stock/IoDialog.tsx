@@ -36,7 +36,7 @@ import {
   useRetryKeys,
   useStockGroups,
 } from './api';
-import { useAddToLabelQueue } from './labelQueue';
+import { useAddToLabelQueue, type QueueReceived } from './labelQueue';
 import { ShelfField } from './ShelfField';
 import { ShelfHelp } from './ShelfHelp';
 import {
@@ -110,6 +110,11 @@ const itemsOf = (lines: Line[]) =>
     ...(l.memo && { memo: l.memo }),
   }));
 
+const onHandOf = ({ details }: SkuWarehouseStock) =>
+  details
+    .filter((d) => d.stockState === 'ON_HAND')
+    .reduce((t, d) => t + d.quantity, 0);
+
 const without = <T,>(all: Record<string, T>, skuId: string) => {
   const { [skuId]: _, ...rest } = all;
 
@@ -147,6 +152,7 @@ interface IoDialogProps {
   onClose(): void;
   onHistory(group: StockGroup, sku: StockSku): void;
   onOpenQueue(): void;
+  queueReceived?: QueueReceived;
   prefs?: DevicePrefs;
 }
 
@@ -172,6 +178,7 @@ function IoWindow({
   onClose,
   onHistory,
   onOpenQueue,
+  queueReceived,
   prefs = localStoragePrefs,
 }: IoDialogProps) {
   const io = mode === 'out' ? '출고' : '입고';
@@ -411,6 +418,49 @@ function IoWindow({
     }
   };
 
+  /** 인쇄대기 창이 입고한 상품. 다 읽을 때까지는 정해진 선반을 모르는 것으로 둔다. */
+  const rereadReceived = async (at: string, skuId: string) => {
+    try {
+      const stock = await readStock(at, skuId);
+
+      if (mode === 'in' && isUsualUnread(stock)) throw new Error(USUAL_UNREAD);
+
+      patchSku(skuId, () => ({
+        onHandQuantity: onHandOf(stock),
+        ...(mode === 'in' && {
+          usualShelfId: stock.usualShelfId ?? null,
+          usualShelfCode: stock.usualShelfCode ?? null,
+          canRememberUsual: stock.canRememberUsual === true,
+        }),
+      }));
+      rereading.current.delete(skuId);
+    } catch {
+      patchSku(skuId, () => ({ usualShelfId: '', usualShelfCode: null }));
+    }
+  };
+
+  const reread = useRef(rereadReceived);
+  reread.current = rereadReceived;
+
+  useEffect(() => {
+    if (!warehouseId || queueReceived?.warehouseId !== warehouseId) return;
+
+    const { skuIds } = queueReceived;
+
+    for (const skuId of skuIds) rereading.current.add(skuId);
+
+    // 앞서 찍은 바코드가 재고를 더하는 중일 수 있어 차례를 기다려 읽는다.
+    void inTurn(() =>
+      Promise.all(
+        skuIds
+          .filter((id) =>
+            latest.current.group?.skus.some((s) => s.skuId === id)
+          )
+          .map((id) => reread.current(warehouseId, id))
+      )
+    );
+  }, [queueReceived, warehouseId]);
+
   const write = async (lines: Line[]) => {
     if (!warehouseId) return;
 
@@ -423,9 +473,7 @@ function IoWindow({
       const stock = await api.request<SkuWarehouseStock>({
         path: `/inventory/stocks/sku/${encodeURIComponent(l.skuId)}/warehouse/${encodeURIComponent(warehouseId)}`,
       });
-      const onHand = stock.details
-        .filter((d) => d.stockState === 'ON_HAND')
-        .reduce((t, d) => t + d.quantity, 0);
+      const onHand = onHandOf(stock);
       const at = pickAdjustLocation(stock.details, baseId);
 
       if (l.quantity > onHand)
@@ -648,9 +696,7 @@ function IoWindow({
       });
 
     patchSku(skuId, () => ({
-      onHandQuantity: stock.details
-        .filter((d) => d.stockState === 'ON_HAND')
-        .reduce((t, d) => t + d.quantity, 0),
+      onHandQuantity: onHandOf(stock),
     }));
   };
 

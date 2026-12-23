@@ -33,7 +33,7 @@ import { SkuEditDialog } from './SkuEditDialog';
 import { LabelSettingWindow, PrintDialog } from './PrintDialog';
 import { AddToQueueDialog } from './AddToQueueDialog';
 import { LabelQueueWindow } from './LabelQueueWindow';
-import { useLabelQueue } from './labelQueue';
+import { useLabelQueue, type QueueReceived } from './labelQueue';
 import type { PrintRaw } from '../core/hardware/print/labelPrinter';
 import { Pager } from '../core/design/Pager';
 import { RestockDialog } from './RestockDialog';
@@ -234,6 +234,7 @@ export function StockListPage({
   } | null>(null);
   const [dialog, setDialog] = useState<StockDialog | null>(null);
   const queue = useLabelQueue('created');
+  const [queueReceived, setQueueReceived] = useState<QueueReceived>();
   const [msg, setMsg] = useState('');
   const [batching, setBatching] = useState(false);
   const [io, setIo] = useState<{
@@ -1083,6 +1084,7 @@ export function StockListPage({
           onClose={() => setIo(null)}
           onHistory={(group, sku) => setDialog({ kind: 'history', group, sku })}
           onOpenQueue={() => setDialog({ kind: 'queue' })}
+          queueReceived={queueReceived}
           prefs={prefs}
         />
       )}
@@ -1121,6 +1123,7 @@ export function StockListPage({
           warehouseId={warehouseId}
           prefs={prefs}
           print={print}
+          onReceived={setQueueReceived}
           onClose={() => setDialog(null)}
         />
       )}

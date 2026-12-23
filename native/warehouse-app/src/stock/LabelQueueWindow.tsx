@@ -32,10 +32,14 @@ import { WorkBlockedError } from '../core/operations/operationStore';
 import { workSummary } from '../core/operations/pendingWork';
 import { useWorkPermissions } from '../core/operations/useWorkCapabilities';
 import { SaveToast, useSaveToast } from '../domains/inbound/SaveToast';
+import { NETWORK_FAILURE_MESSAGE } from '../core/data/errorMessage';
 import { ApiError } from '../core/data/httpClient';
 import { StockError, refusalText, stockErrorText } from './api';
 import {
+  LABEL_QUEUE_RECEIVE_PATH,
+  labelQueueKey,
   patchQueueCopies,
+  readLabelQueue,
   useConsumeQueue,
   useDeleteQueueLines,
   useLabelQueue,
@@ -43,6 +47,7 @@ import {
   type LabelQueueLine,
   type LabelQueueReceiveBody,
   type LabelQueueSort,
+  type QueueReceived,
 } from './labelQueue';
 import { ShelfField } from './ShelfField';
 import {
@@ -107,8 +112,16 @@ interface Receipt {
   leftSkuIds: string[];
 }
 
-const expectedOf = (lines: LabelQueueLine[]) =>
-  lines.map((l) => ({ id: l.id, copies: l.copies }));
+const isSameLine = (now: LabelQueueLine | undefined, seen: LabelQueueLine) =>
+  now !== undefined &&
+  now.copies === seen.copies &&
+  now.received === seen.received &&
+  now.deleted === seen.deleted;
+
+const isSameUsual = (now: LabelQueueLine, seen: LabelQueueLine) =>
+  now.usualShelfId === seen.usualShelfId &&
+  now.usualShelfCode === seen.usualShelfCode &&
+  now.canRememberUsual === seen.canRememberUsual;
 
 function landedText({ landed }: LabelQueueLine) {
   if (!landed) return '-';
@@ -120,11 +133,13 @@ export function LabelQueueWindow({
   warehouseId,
   prefs = localStoragePrefs,
   print,
+  onReceived,
   onClose,
 }: {
   warehouseId: string | null;
   prefs?: DevicePrefs;
   print?: PrintRaw;
+  onReceived?(received: QueueReceived): void;
   onClose(): void;
 }) {
   const api = useApiClient();
@@ -149,14 +164,15 @@ export function LabelQueueWindow({
   const [mistake, setMistake] = useState<{ id: string } | null>(null);
   const [unsettled, setUnsettled] = useState<Receipt | null>(null);
   const table = useRef<HTMLTableElement>(null);
-  const copiesInputs = useRef(new Map<string, HTMLInputElement>());
   const closed = useRef(false);
-  const latest = useRef({ picked, placed });
-  latest.current = { picked, placed };
+  const isSent = unsettled !== null;
+  const latest = useRef({ picked, placed, target, isSent });
+  latest.current = { picked, placed, target, isSent };
   const { toast, show } = useSaveToast();
   const canCreateShelf = useWorkPermissions().data?.createShelf === true;
   const findShelf = useFindShelf();
-  const runner = useWorkRuntime()?.runner;
+  const runtime = useWorkRuntime();
+  const runner = runtime?.runner;
   const queue = useLabelQueue(sort, target);
   const warehouses = useWarehouses();
   const remove = useDeleteQueueLines();
@@ -171,12 +187,14 @@ export function LabelQueueWindow({
   const unreceived = printable.filter((l) => !l.received);
   const sheets = printable.reduce((t, l) => t + l.copies, 0);
   const allPicked = lines.length > 0 && chosen.length === lines.length;
-  const warehouseName =
-    warehouses.data?.find((w) => w.id === target)?.name ??
-    (target === warehouseId ? here : null) ??
+  const nameOf = (id: string) =>
+    warehouses.data?.find((w) => w.id === id)?.name ??
+    (id === warehouseId ? here : null) ??
     '고른 창고';
   const pending = working || busy;
   const locked = pending || saving || refreshing;
+  const frozen = locked || isSent;
+  const offline = queue.fetchStatus === 'paused';
   const { refetch } = queue;
   const subscribe = useCallback(
     (onChange: () => void) => runner?.subscribe(onChange) ?? (() => {}),
@@ -194,6 +212,10 @@ export function LabelQueueWindow({
             (op.status === 'uncertain' || op.attempts > 1)
         ) ?? false
   );
+  const unknown = canLeave || !working ? unsettled : null;
+  // 연결을 기다리는 목록 읽기는 두고 떠나도 된다.
+  const canClose =
+    !locked || canLeave || (offline && !busy && !saving && !isSent);
 
   unsaved.current = drafts;
 
@@ -204,6 +226,21 @@ export function LabelQueueWindow({
       closed.current = true;
     };
   }, []);
+
+  const refreshCount = useCallback(
+    () =>
+      void qc.invalidateQueries({
+        queryKey: labelQueueKey('created'),
+        exact: true,
+      }),
+    [qc]
+  );
+
+  useEffect(() => {
+    if (target && queue.dataUpdatedAt) refreshCount();
+  }, [target, queue.dataUpdatedAt, refreshCount]);
+
+  useEffect(() => refreshCount, [refreshCount]);
 
   useEffect(() => {
     if (mistake)
@@ -251,7 +288,7 @@ export function LabelQueueWindow({
     );
   }, [queue.data]);
   const outdated = queue.isError || queue.dataUpdatedAt < patchedAt;
-  const stale = outdated || queue.isFetching;
+  const stale = outdated || queue.fetchStatus !== 'idle';
 
   const say = (text: string) => {
     setMsg(text);
@@ -259,7 +296,13 @@ export function LabelQueueWindow({
   };
 
   const fail = (err: unknown) => {
-    setError(typeof err === 'string' ? err : stockErrorText(err));
+    setError(
+      typeof err === 'string'
+        ? err
+        : err instanceof WorkBlockedError
+          ? err.message
+          : stockErrorText(err)
+    );
     setMsg('');
   };
 
@@ -369,8 +412,19 @@ export function LabelQueueWindow({
     });
 
   const place = (id: string, next: Placed) => {
+    if (latest.current.isSent) return;
+
     setPlaced((now) => ({ ...now, [id]: next }));
     setMistake((now) => (now?.id === id ? null : now));
+  };
+
+  const focusNextShelf = () => {
+    const fields = [
+      ...(table.current?.querySelectorAll<HTMLInputElement>('.shelfin') ?? []),
+    ];
+    const at = fields.findIndex((el) => el === document.activeElement);
+
+    fields[at + 1]?.focus();
   };
 
   const changeTarget = (next: string) => {
@@ -396,9 +450,19 @@ export function LabelQueueWindow({
   ): Promise<Receipt | null> => {
     if (!target) throw new StockError('입고할 창고를 골라 주세요');
 
-    const checked: Array<{ id: string; sent: Placed }> = [];
+    const checked: Array<{ id: string; sent: Placed; known: LabelQueueLine }> =
+      [];
     const shelves: NonNullable<LabelQueueReceiveBody['shelves']> = [];
     const leftSkuIds: string[] = [];
+    const isEdited = () => {
+      const now = latest.current;
+
+      return (
+        now.picked !== picked ||
+        now.target !== target ||
+        checked.some((c) => isReplaced(now.placed[c.id], c.sent))
+      );
+    };
 
     for (const line of toReceive) {
       const { id } = line;
@@ -410,15 +474,9 @@ export function LabelQueueWindow({
       const { text, shelf } = placedOn(known, placed[id]);
       const found =
         shelf ?? (text.trim() ? await findShelf(target, text) : null);
-      checked.push({ id, sent: { text, shelf: found } });
+      checked.push({ id, sent: { text, shelf: found }, known });
 
-      const now = latest.current;
-
-      if (
-        now.picked !== picked ||
-        checked.some((c) => isReplaced(now.placed[c.id], c.sent))
-      )
-        return warn(CHANGED_WHILE_CHECKING);
+      if (isEdited()) return warn(CHANGED_WHILE_CHECKING);
 
       if (!found && text.trim())
         return warn(unknownShelfText(text, canCreateShelf), { id });
@@ -434,12 +492,36 @@ export function LabelQueueWindow({
       else leftSkuIds.push(line.skuId);
     }
 
+    // 목록은 모든 창고가 함께 써서, 다른 창고로 보낸 입고라도 결과를 모르면 기다린다.
+    if (runtime) {
+      const waiting = await runtime.store.pending(await runtime.getScope());
+
+      if (waiting.some((op) => op.path === LABEL_QUEUE_RECEIVE_PATH))
+        throw new WorkBlockedError();
+    }
+
+    const list = readLabelQueue(qc, sort, target);
+
+    if (list?.status !== 'success') throw new StockError(QUEUE_LOAD_FAILED);
+    if (list.fetchStatus !== 'idle' || isEdited())
+      return warn(CHANGED_WHILE_CHECKING);
+
+    const isChanged = toReceive.some((line, i) => {
+      const now = list.data?.lines?.find((l) => l.id === line.id);
+
+      return (
+        !now || !isSameLine(now, line) || !isSameUsual(now, checked[i].known)
+      );
+    });
+
+    if (isChanged) throw new StockError(QUEUE_CHANGED);
+
     return {
       key: crypto.randomUUID(),
       body: {
         ids: toReceive.map((l) => l.id),
         warehouseId: target,
-        expected: expectedOf(toReceive),
+        expected: toReceive.map((l) => ({ id: l.id, copies: l.copies })),
         ...(shelves.length > 0 && { shelves }),
       },
       lines: toReceive,
@@ -447,12 +529,7 @@ export function LabelQueueWindow({
     };
   };
 
-  /** 결과를 모르는 입고가 있으면 새로 만들지 않고 그것부터 다시 보낸다. */
-  const receiveLines = async (toReceive: LabelQueueLine[]) => {
-    const receipt = unsettled ?? (await prepare(toReceive));
-
-    if (!receipt || closed.current) return null;
-
+  const send = async (receipt: Receipt) => {
     const all = receipt.lines.length;
     const left = receipt.leftSkuIds.length;
     setUnsettled(receipt);
@@ -469,6 +546,10 @@ export function LabelQueueWindow({
         ),
       });
       setUnsettled(null);
+      onReceived?.({
+        warehouseId: receipt.body.warehouseId,
+        skuIds: receipt.lines.map((l) => l.skuId),
+      });
 
       if (closed.current) return null;
 
@@ -479,13 +560,11 @@ export function LabelQueueWindow({
 
       return { ...res, receipt };
     } catch (err) {
-      if (err instanceof WorkBlockedError) {
+      // 작업을 기록하는 앱은 결과를 모르면 끝내지 않고 기다린다. 실패로 끝났으면 보내지 못했거나 거절된 것이다.
+      if (runner || (err instanceof ApiError && err.outcome === 'rejected'))
         setUnsettled(null);
-        throw new StockError(err.message);
-      }
 
-      if (err instanceof ApiError && err.outcome === 'rejected')
-        setUnsettled(null);
+      if (err instanceof WorkBlockedError) throw err;
 
       if (err instanceof ApiError && err.code === 'LABEL_QUEUE_CHANGED') {
         await refetch();
@@ -494,6 +573,12 @@ export function LabelQueueWindow({
 
       throw new StockError(refusalText(err, [400]));
     }
+  };
+
+  const receiveLines = async (toReceive: LabelQueueLine[]) => {
+    const receipt = await prepare(toReceive);
+
+    return receipt && !closed.current ? send(receipt) : null;
   };
 
   const printItems = async (
@@ -576,12 +661,7 @@ export function LabelQueueWindow({
       shown.every((line) => {
         const found = now.find((l) => l.id === line.id);
 
-        return (
-          found !== undefined &&
-          found.copies === line.copies &&
-          found.received === line.received &&
-          found.deleted === line.deleted
-        );
+        return isSameLine(found, line);
       });
 
     if (!same) fail(QUEUE_CHANGED);
@@ -597,7 +677,7 @@ export function LabelQueueWindow({
     });
 
   const startPrint = () => {
-    if (!printable.length || locked || stale) return;
+    if (!printable.length || frozen || stale) return;
     if (sheets > LABEL_MAX_TOTAL) return fail(overTotal(sheets));
     if (unreceived.length) return setAsking(printable);
 
@@ -634,11 +714,7 @@ export function LabelQueueWindow({
 
       if (closed.current) return;
 
-      const { expected } = res.receipt.body;
-      const isAsked =
-        JSON.stringify(expected) === JSON.stringify(expectedOf(toReceive));
-
-      if (fresh.isError || !fresh.data || !isAsked) {
+      if (fresh.isError || !fresh.data) {
         setPicked(new Set());
 
         return fail(RECEIVED_PRINT_AGAIN);
@@ -707,29 +783,35 @@ export function LabelQueueWindow({
     });
   };
 
+  const keepPicked = (res: Awaited<ReturnType<typeof send>>) => {
+    if (!res) return;
+
+    const { ids } = res.receipt.body;
+    setPicked(
+      (now) =>
+        new Set(
+          [...(now ?? lines.map((l) => l.id))]
+            .filter((id) => !ids.includes(id))
+            .concat(res.lineIds)
+        )
+    );
+    setError('');
+    setMsg('');
+  };
+
   const receiveOnly = () =>
     guard(async () => {
-      if (!unreceived.length && !unsettled) return;
-
-      const res = await receiveLines(unreceived);
-
-      if (!res) return;
-
-      const { ids } = res.receipt.body;
-      setPicked(
-        (now) =>
-          new Set(
-            [...(now ?? lines.map((l) => l.id))]
-              .filter((id) => !ids.includes(id))
-              .concat(res.lineIds)
-          )
-      );
-      setError('');
-      setMsg('');
+      if (unreceived.length) keepPicked(await receiveLines(unreceived));
     });
 
+  const recheck = (receipt: Receipt) => {
+    if (runner) return void runner.recheck([receipt.key]).catch(fail);
+
+    void guard(async () => keepPicked(await send(receipt)));
+  };
+
   const close = () => {
-    if (!locked || canLeave) onClose();
+    if (canClose) onClose();
   };
 
   return (
@@ -741,13 +823,14 @@ export function LabelQueueWindow({
             : '인쇄대기 목록'
         }
         size="w3"
+        covered={asking !== null}
         onClose={close}
         error={error}
         footer={
           <button
             type="button"
             className="btn"
-            disabled={locked && !canLeave}
+            disabled={!canClose}
             onClick={close}
           >
             닫기
@@ -769,14 +852,14 @@ export function LabelQueueWindow({
             label="정렬"
             value={sort}
             options={SORTS}
-            disabled={saving}
+            disabled={frozen}
             onChange={setSort}
           />
           <span style={{ flex: 1 }} />
           <button
             type="button"
             className="btn dark"
-            disabled={!printable.length || locked || stale}
+            disabled={!printable.length || frozen || stale}
             onClick={startPrint}
           >
             {`선택한 ${count(printable.length)}줄 인쇄 · ${count(sheets)}장`}
@@ -786,7 +869,28 @@ export function LabelQueueWindow({
           인쇄하면 인쇄한 줄은 목록에서 지워져요. 다시 뽑으려면 다시 넣어
           주세요.
         </div>
-        {outdated && !saving && !queue.isFetching && (
+        {offline && (
+          <div className="errline" role="alert">
+            {NETWORK_FAILURE_MESSAGE}
+          </div>
+        )}
+        {unknown && (
+          <div
+            className="wtext"
+            role="status"
+            style={{ display: 'flex', alignItems: 'center', gap: 8 }}
+          >
+            {`${nameOf(unknown.body.warehouseId)}에 미입고 ${count(unknown.lines.length)}줄을 입고했는지 아직 확인하지 못했어요`}
+            <button
+              type="button"
+              className="btn sm"
+              onClick={() => recheck(unknown)}
+            >
+              다시 확인
+            </button>
+          </div>
+        )}
+        {outdated && !saving && queue.fetchStatus === 'idle' && (
           <div
             className="errline"
             role="alert"
@@ -812,7 +916,7 @@ export function LabelQueueWindow({
           <button
             type="button"
             className="btn sm"
-            disabled={!chosen.length || locked}
+            disabled={!chosen.length || frozen}
             onClick={() => void deleteLines({ ids: chosen.map((l) => l.id) })}
           >
             선택삭제
@@ -820,7 +924,7 @@ export function LabelQueueWindow({
           <button
             type="button"
             className="btn sm redline"
-            disabled={!lines.length || locked}
+            disabled={!lines.length || frozen}
             onClick={() => void deleteLines({ all: true })}
           >
             전체삭제
@@ -836,7 +940,7 @@ export function LabelQueueWindow({
           <button
             type="button"
             className="btn sm"
-            disabled={!lines.length || locked}
+            disabled={!lines.length || frozen}
             onClick={applyAll}
           >
             장씩 전체적용
@@ -850,6 +954,7 @@ export function LabelQueueWindow({
                   <input
                     type="checkbox"
                     aria-label="모두 선택"
+                    disabled={isSent}
                     checked={allPicked}
                     onChange={() =>
                       setPicked(
@@ -883,6 +988,7 @@ export function LabelQueueWindow({
                     <input
                       type="checkbox"
                       aria-label={`${line.productName} ${line.optionName} 선택`}
+                      disabled={isSent}
                       checked={isPicked(line.id)}
                       onChange={() => toggle(line.id)}
                     />
@@ -899,14 +1005,10 @@ export function LabelQueueWindow({
                   <td>{line.received ? '입고됨' : '미입고'}</td>
                   <td className="n">
                     <input
-                      ref={(el) => {
-                        if (el) copiesInputs.current.set(line.id, el);
-                        else copiesInputs.current.delete(line.id);
-                      }}
                       className="qty"
                       inputMode="numeric"
                       aria-label={`${line.productName} ${line.optionName} 매수`}
-                      disabled={locked}
+                      disabled={frozen}
                       value={drafts[line.id] ?? String(line.copies)}
                       onChange={(e) =>
                         setDrafts({
@@ -929,14 +1031,13 @@ export function LabelQueueWindow({
                         value={placedOn(line, placed[line.id]).shelf}
                         text={placedOn(line, placed[line.id]).text}
                         invalid={mistake?.id === line.id}
+                        disabled={isSent}
                         canCreate={canCreateShelf}
                         onText={(text) => place(line.id, { text, shelf: null })}
                         onPick={(shelf) =>
                           place(line.id, { text: shelf.code, shelf })
                         }
-                        onDone={() =>
-                          copiesInputs.current.get(line.id)?.focus()
-                        }
+                        onDone={focusNextShelf}
                       />
                     )}
                   </td>
@@ -945,7 +1046,7 @@ export function LabelQueueWindow({
                       type="button"
                       className="btn sm"
                       aria-label={`${line.productName} ${line.optionName} 삭제`}
-                      disabled={locked}
+                      disabled={frozen}
                       onClick={() => void deleteLines({ ids: [line.id] })}
                     >
                       삭제
@@ -967,16 +1068,13 @@ export function LabelQueueWindow({
                 name: w.name,
               }))}
               placeholder="창고 선택"
-              disabled={locked}
+              disabled={frozen}
               onChange={changeTarget}
             />
             <button
               type="button"
               className="btn"
-              disabled={
-                locked ||
-                (!unsettled && (!unreceived.length || !target || stale))
-              }
+              disabled={!unreceived.length || !target || frozen || stale}
               onClick={() => void receiveOnly()}
             >
               {`미입고 ${count(unreceived.length)}줄 입고하기`}
@@ -992,6 +1090,7 @@ export function LabelQueueWindow({
         <StockWindow
           title={`미입고 ${count(asking.filter((l) => !l.received).length)}줄은 인쇄하면 목록에서 사라져요. 먼저 입고할까요?`}
           size="w2"
+          confirm
           onClose={() => setAsking(null)}
           footer={
             <>
@@ -1036,7 +1135,7 @@ export function LabelQueueWindow({
               </tbody>
             </table>
           </div>
-          <div className="wtext">{`입고는 매수만큼, ${warehouseName}로 해요.`}</div>
+          <div className="wtext">{`입고는 매수만큼, ${nameOf(target)}로 해요.`}</div>
         </StockWindow>
       )}
     </>

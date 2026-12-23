@@ -967,7 +967,7 @@ describe('입고하면서 선반까지 넣기', () => {
     expect(within(box).queryByRole('alert')).toBeNull();
     expect(white).toBeInvalid();
     expect(black).toBeInvalid();
-    expect(white).toHaveFocus();
+    await waitFor(() => expect(white).toHaveFocus());
 
     fireEvent.change(white, { target: { value: '0' } });
     expect(white).toBeInvalid();
@@ -2174,6 +2174,138 @@ describe('입고 도중 바뀌는 것', () => {
     ).toBeInTheDocument();
     expect(within(box).getByLabelText('화이트 위치')).toBeInvalid();
     expect(posts(calls, '/inbound/simple')).toHaveLength(1);
+  });
+
+  describe('인쇄대기 창에서 같은 상품을 입고하면', () => {
+    const queued = {
+      id: 'q1',
+      skuId: 'sku-1',
+      skuCode: 'C-1',
+      barcode: null,
+      productName: '펜슬',
+      optionName: '화이트',
+      supplierName: null,
+      received: false,
+      copies: 2,
+      deleted: false,
+      createdAt: '2026-12-21T00:00:00.000Z',
+      ...FRESH,
+      landed: null,
+    };
+    const receiveFromQueue = async (
+      box: HTMLElement,
+      calls: Call[],
+      shelf: string
+    ) => {
+      fireEvent.click(
+        within(box).getByRole('button', { name: '바코드 인쇄대기 목록' })
+      );
+      const list = await screen.findByRole('dialog', {
+        name: '인쇄대기 목록 1줄',
+      });
+      fill(list, '펜슬 화이트 선반', shelf);
+      fireEvent.click(
+        within(list).getByRole('button', { name: '미입고 1줄 입고하기' })
+      );
+      await within(list).findByText(/^미입고 1줄 입고 · 선반 1줄/);
+      expect(posts(calls, '/inventory/label-queue/receive')).toHaveLength(1);
+      await waitFor(() =>
+        expect(within(list).getByRole('button', { name: '닫기' })).toBeEnabled()
+      );
+      fireEvent.click(within(list).getByRole('button', { name: '닫기' }));
+    };
+    const withQueue = (readStock: () => unknown) =>
+      shelfReply([sku(FRESH)], (call) => {
+        if (call.path.startsWith('/inventory/label-queue?'))
+          return { lines: [queued] };
+        if (call.path === '/inventory/label-queue/receive')
+          return { received: 1, lineIds: ['q1'] };
+        if (call.path === STOCK) return readStock();
+
+        return undefined;
+      });
+    let received = false;
+    const readStock = () =>
+      received
+        ? {
+            ...stock({
+              usualShelfId: 'loc-z',
+              usualShelfCode: 'Z-02-09',
+              canRememberUsual: false,
+            }),
+            details: [
+              {
+                locationId: 'loc-z',
+                locationCode: 'Z-02-09',
+                stockState: 'ON_HAND',
+                quantity: 5,
+              },
+            ],
+          }
+        : stock(FRESH);
+
+    it('정해진 선반과 재고를 다시 읽고, 넣던 수량으로 그 선반에 입고한다', async () => {
+      received = false;
+      const { calls, box } = await open('입고', {
+        reply: withQueue(readStock),
+      });
+      fill(box, '화이트 입고수량', '4');
+      received = true;
+      await receiveFromQueue(box, calls, 'Z-02-09');
+
+      await waitFor(() =>
+        expect(within(box).getByLabelText('화이트 위치')).toHaveValue('Z-02-09')
+      );
+      expect(within(box).getAllByText('5 개').length).toBeGreaterThan(0);
+      expect(within(box).getByLabelText('화이트 입고수량')).toHaveValue('4');
+      submit(box);
+
+      await within(box).findByText('화이트 4개 → Z-02-09');
+      expect(bodies(calls)[0].items).toEqual([
+        { skuId: 'sku-1', quantity: 4, locationId: 'loc-z' },
+      ]);
+    });
+
+    it('직접 적은 선반은 그대로 둔다', async () => {
+      received = false;
+      const { calls, box } = await open('입고', {
+        reply: withQueue(readStock),
+      });
+      fill(box, '화이트 위치', 'D-04-12');
+      received = true;
+      await receiveFromQueue(box, calls, 'Z-02-09');
+
+      expect(
+        await within(box).findByText('원래 선반 Z-02-09')
+      ).toBeInTheDocument();
+      expect(within(box).getByLabelText('화이트 위치')).toHaveValue('D-04-12');
+    });
+
+    it('다시 읽지 못하면 알리고 입고하지 않는다', async () => {
+      received = false;
+      const { calls, box } = await open('입고', {
+        reply: withQueue(() => {
+          if (received) throw new Error('GET → 500');
+
+          return readStock();
+        }),
+      });
+      fill(box, '화이트 입고수량', '4');
+      received = true;
+      await receiveFromQueue(box, calls, 'Z-02-09');
+
+      expect(
+        await within(box).findByText('정해진 선반을 읽지 못했어요')
+      ).toBeInTheDocument();
+      submit(box);
+      expect(
+        await within(box).findByText(
+          /정해진 선반을 읽지 못해 입고하지 않았어요/
+        )
+      ).toBeInTheDocument();
+      expect(posts(calls, '/inbound/simple')).toEqual([]);
+      expect(within(box).getByLabelText('화이트 입고수량')).toHaveValue('4');
+    });
   });
 
   it('출고 창은 선반 만들기 권한을 읽지 않는다', async () => {

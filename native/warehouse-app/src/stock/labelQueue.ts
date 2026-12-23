@@ -3,6 +3,7 @@ import {
   useQuery,
   useQueryClient,
   type NetworkMode,
+  type QueryClient,
 } from '@tanstack/react-query';
 import { useApiClient } from '../core/data/ApiClientProvider';
 import type { ApiClient } from '../core/data/httpClient';
@@ -25,6 +26,12 @@ export interface LabelQueueLine extends ShelfSku {
   landed?: { code: string | null; pending: boolean } | null;
 }
 
+/** 인쇄대기 창에서 방금 입고된 상품. */
+export interface QueueReceived {
+  warehouseId: string;
+  skuIds: string[];
+}
+
 export interface LabelQueueReceiveBody {
   ids: string[];
   warehouseId: string;
@@ -35,6 +42,23 @@ export interface LabelQueueReceiveBody {
 const PATH = '/inventory/label-queue';
 export const LABEL_QUEUE_RECEIVE_PATH = `${PATH}/receive`;
 
+interface LabelQueueList {
+  lines?: LabelQueueLine[];
+}
+
+export const labelQueueKey = (sort: LabelQueueSort, warehouseId = '') => [
+  'label-queue',
+  sort,
+  warehouseId,
+];
+
+/** 화면이 다시 그려지기 전이라도 지금 가진 목록을 그대로 읽는다. */
+export const readLabelQueue = (
+  qc: QueryClient,
+  sort: LabelQueueSort,
+  warehouseId: string
+) => qc.getQueryState<LabelQueueList>(labelQueueKey(sort, warehouseId));
+
 export function useLabelQueue(sort: LabelQueueSort, warehouseId = '') {
   const api = useApiClient();
   const params = new URLSearchParams({
@@ -43,10 +67,10 @@ export function useLabelQueue(sort: LabelQueueSort, warehouseId = '') {
   });
 
   return useQuery({
-    queryKey: ['label-queue', sort, warehouseId],
+    queryKey: labelQueueKey(sort, warehouseId),
     staleTime: 0,
     queryFn: () =>
-      api.request<{ lines?: LabelQueueLine[] }>({
+      api.request<LabelQueueList>({
         path: `${PATH}?${params}`,
       }),
     select: (res) => res.lines ?? [],

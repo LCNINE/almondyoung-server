@@ -5,6 +5,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { onlineManager } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -16,6 +17,10 @@ import {
   createOperationStore,
   type OperationStore,
 } from '../core/operations/operationStore';
+import {
+  useWorkRuntime,
+  type WorkRuntime,
+} from '../core/operations/OperationContext';
 import {
   group,
   page,
@@ -135,8 +140,12 @@ function server(over: Partial<State> = {}) {
         'warehouseId'
       );
 
+      const rows = call.path.includes('sort=name')
+        ? [...state.lines].reverse()
+        : state.lines;
+
       return {
-        lines: state.lines.map((l) => ({
+        lines: rows.map((l) => ({
           ...(at && { ...noUsual, ...state.usual[at]?.[l.skuId] }),
           ...l,
         })),
@@ -249,6 +258,14 @@ function server(over: Partial<State> = {}) {
   return { state, reply };
 }
 
+let runtime: WorkRuntime | null = null;
+
+function TakeRuntime() {
+  runtime = useWorkRuntime();
+
+  return null;
+}
+
 async function openQueue(
   opts: {
     printer?: boolean;
@@ -263,7 +280,12 @@ async function openQueue(
   if (printer !== false) prefs.set(BARCODE_LABEL_PRINTER_KEY, 'usb:zebra');
   const print = vi.fn(send ?? (async () => {}));
   const { state, reply } = server(over);
-  const view = renderStock(reply, { prefs, print, store });
+  const view = renderStock(reply, {
+    prefs,
+    print,
+    store,
+    beside: <TakeRuntime />,
+  });
   await screen.findByText('프로 엣지 반영구 디자인 펜슬');
   fireEvent.click(screen.getAllByRole('button', { name: '바코드 인쇄' })[0]);
   fireEvent.click(
@@ -850,9 +872,7 @@ describe('바코드 인쇄대기 창', () => {
     expect(await within(box).findByRole('alert')).toHaveTextContent(
       QUEUE_CHANGED
     );
-    expect(bodyOf(calls, '/inventory/label-queue/receive')).toEqual([
-      expect.objectContaining({ expected: [{ id: 'q4', copies: 2 }] }),
-    ]);
+    expect(bodyOf(calls, '/inventory/label-queue/receive')).toEqual([]);
     expect(bodyOf(calls, '/inventory/labels/skus')).toHaveLength(0);
   });
 
@@ -928,7 +948,7 @@ describe('바코드 인쇄대기 창', () => {
     expect(first.idempotencyKey).not.toBe(second.idempotencyKey);
   });
 
-  it('입고 결과를 모르면 다음에 누를 때 같은 요청 키로 다시 보낸다', async () => {
+  it('입고 결과를 모르면 다시 확인을 누를 때 같은 요청 키로 다시 보낸다', async () => {
     const { box, calls } = await openQueue({
       receiveErrors: [new NetworkError(new Error('timeout'))],
     });
@@ -939,8 +959,9 @@ describe('바코드 인쇄대기 창', () => {
 
     fireEvent.click(button);
     expect(await within(box).findByRole('alert')).toBeInTheDocument();
-    await waitFor(() => expect(button).toBeEnabled());
-    fireEvent.click(button);
+    await within(box).findByRole('button', { name: '다시 확인' });
+    expect(button).toBeDisabled();
+    fireEvent.click(within(box).getByRole('button', { name: '다시 확인' }));
 
     await waitFor(() =>
       expect(
@@ -1170,7 +1191,11 @@ describe('바코드 인쇄대기 창', () => {
   });
 
   const lists = (calls: Call[]) =>
-    calls.filter((c) => c.path.startsWith('/inventory/label-queue?')).length;
+    calls.filter(
+      (c) =>
+        c.path.startsWith('/inventory/label-queue?') &&
+        c.path.includes('warehouseId=')
+    ).length;
   const comeBack = () =>
     act(() => {
       window.dispatchEvent(new Event('focus'));
@@ -1426,16 +1451,39 @@ describe('바코드 인쇄대기 창', () => {
     });
   });
 
-  it('선반을 찍고 Enter 를 누르면 그 줄의 매수 칸으로 간다', async () => {
-    const { box } = await twoWaiting();
-    act(() => shelf(box, '그린').focus());
-    typeShelf(box, '그린', 'Z-02-11');
+  it('선반을 이어 찍으면 다음 미입고 줄의 선반 칸으로 가고, 마지막 줄에서는 머물며 매수를 건드리지 않는다', async () => {
+    const { box, calls } = await openQueue({
+      keepAll: true,
+      lines: [
+        waiting({ id: 'q4', skuId: 'sku-4', optionName: '블루' }),
+        line({}),
+        waiting({
+          id: 'q6',
+          skuId: 'sku-6',
+          optionName: '퍼플',
+          deleted: true,
+        }),
+        waiting({ id: 'q5', skuId: 'sku-5', optionName: '그린', copies: 3 }),
+      ],
+    });
+    const scan = (value: string) => {
+      const at = document.activeElement!;
+      fireEvent.change(at, { target: { value } });
+      fireEvent.keyDown(at, { key: 'Enter' });
+    };
+    act(() => shelf(box, '블루').focus());
 
-    fireEvent.keyDown(shelf(box, '그린'), { key: 'Enter' });
+    scan('Z-02-09');
+    await waitFor(() => expect(shelf(box, '그린')).toHaveFocus());
+    scan('A-01-03');
+    await waitFor(() => expect(within(box).queryByRole('listbox')).toBeNull());
+    await settle();
 
-    await waitFor(() =>
-      expect(within(box).getByLabelText('펜슬 그린 매수')).toHaveFocus()
-    );
+    expect(shelf(box, '그린')).toHaveFocus();
+    expect(shelf(box, '블루')).toHaveValue('Z-02-09');
+    expect(shelf(box, '그린')).toHaveValue('A-01-03');
+    expect(within(box).getByLabelText('펜슬 그린 매수')).toHaveValue('3');
+    expect(calls.filter((c) => c.method === 'PATCH')).toEqual([]);
   });
 
   const begin = {
@@ -1547,80 +1595,198 @@ describe('바코드 인쇄대기 창', () => {
     expect(receives(calls)).toHaveLength(1);
   });
 
-  it('결과를 모르면 그사이 선반과 매수와 창고가 바뀌어도 처음 본문과 키로 다시 보낸다', async () => {
+  const recheck = (box: HTMLElement) =>
+    within(box).findByRole('button', { name: '다시 확인' });
+
+  it('결과를 모르면 창고와 줄 수를 보이고 입력을 잠그며, 다시 확인을 눌러야 처음 본문과 키로 다시 보낸다', async () => {
     const { box, calls, state } = await twoWaiting({
       receiveErrors: [new NetworkError(new Error('timeout'))],
     });
 
     fireEvent.click(receiveButton(box));
-    expect(await within(box).findByRole('alert')).toBeInTheDocument();
-    await waitFor(() => expect(receiveButton(box)).toBeEnabled());
+    const again = await recheck(box);
+    expect(
+      within(box).getByText(/부천 물류창고에 미입고 2줄을 입고했는지/)
+    ).toBeInTheDocument();
+    expect(shelf(box, '블루')).toBeDisabled();
+    expect(within(box).getByLabelText('펜슬 블루 선택')).toBeDisabled();
+    expect(within(box).getByLabelText('모두 선택')).toBeDisabled();
+    expect(
+      within(box).getByRole('button', { name: '입고 창고' })
+    ).toBeDisabled();
+    expect(receiveButton(box)).toBeDisabled();
+    expect(printButton(box)).toBeDisabled();
 
-    typeShelf(box, '그린', 'Z-02-11');
-    typeShelf(box, '블루', '');
     state.lines[1].copies = 9;
-    act(() => {
-      window.dispatchEvent(new Event('focus'));
-    });
+    comeBack();
     await waitFor(() =>
       expect(within(box).getByLabelText('펜슬 그린 매수')).toHaveValue('9')
     );
-    await chooseWarehouse(box, '둘째 창고');
-    await waitFor(() => expect(receiveButton(box)).toBeEnabled());
-    fireEvent.click(receiveButton(box));
+    expect(receives(calls)).toHaveLength(1);
+    state.lines[1].copies = 3;
+    fireEvent.click(again);
 
-    await waitFor(() => expect(receives(calls)).toHaveLength(2));
+    await within(box).findByText('미입고 2줄 입고 · 선반 1줄, 적치에 남김 1줄');
     const [first, second] = receives(calls);
     expect(second.body).toEqual(first.body);
     expect(second.idempotencyKey).toBe(first.idempotencyKey);
     expect(first.body).toMatchObject({
       warehouseId: 'w-1',
-      expected: [
-        { id: 'q4', copies: 2 },
-        { id: 'q5', copies: 3 },
-      ],
       shelves: [{ id: 'q4', locationId: 'loc-Z-02-09' }],
     });
+    expect(bodyOf(calls, '/inventory/labels/skus')).toEqual([]);
+    expect(within(box).queryByRole('button', { name: '다시 확인' })).toBeNull();
   });
 
-  it('결과를 모르는 줄이 목록에서 사라져도 다시 보내 결과를 확인할 수 있다', async () => {
+  it('결과를 모르는 줄이 목록에서 사라져도 다시 확인할 수 있다', async () => {
     const { box, calls, state } = await twoWaiting({
       receiveErrors: [new NetworkError(new Error('timeout'))],
     });
 
     fireEvent.click(receiveButton(box));
-    await within(box).findByRole('alert');
+    await recheck(box);
     state.lines = [line({})];
-    act(() => {
-      window.dispatchEvent(new Event('focus'));
-    });
+    comeBack();
     await waitFor(() =>
       expect(within(box).queryByLabelText('펜슬 블루 선택')).toBeNull()
     );
-
-    await waitFor(() => expect(receiveButton(box)).toBeEnabled());
-    fireEvent.click(receiveButton(box));
+    fireEvent.click(await recheck(box));
 
     await waitFor(() => expect(receives(calls)).toHaveLength(2));
     expect(receives(calls)[1].body).toEqual(receives(calls)[0].body);
   });
 
-  it('앞서 모르던 입고와 다른 줄로 입고하고 인쇄를 누르면 앞 입고만 맞추고 인쇄하지 않는다', async () => {
-    const { box, calls } = await twoWaiting({
-      receiveErrors: [new NetworkError(new Error('timeout'))],
-    });
-    fireEvent.click(receiveButton(box));
-    await within(box).findByRole('alert');
-    await waitFor(() => expect(printButton(box)).toBeEnabled());
-    pick(box, '그린');
+  it.each(['getScope', 'begin'] as const)(
+    '%s 가 실패해 기록도 전송도 안 된 입고는 버리고, 창고를 바꾸면 새로 입고한다',
+    async (broken) => {
+      const store = createOperationStore(crypto.randomUUID());
+      const { box, calls } = await twoWaiting({ store });
+      await settle();
+      const failed =
+        broken === 'begin'
+          ? vi.spyOn(store, 'begin').mockRejectedValueOnce(new Error('down'))
+          : vi
+              .spyOn(runtime!, 'getScope')
+              .mockRejectedValueOnce(new Error('down'));
 
-    await receiveAndPrint(box);
+      fireEvent.click(receiveButton(box));
+      await within(box).findByRole('alert');
+      expect(failed).toHaveBeenCalled();
+      expect(
+        within(box).queryByRole('button', { name: '다시 확인' })
+      ).toBeNull();
+      expect(receives(calls)).toEqual([]);
+
+      await chooseWarehouse(box, '둘째 창고');
+      await waitFor(() => expect(receiveButton(box)).toBeEnabled());
+      fireEvent.click(receiveButton(box));
+
+      await within(box).findByText(
+        '미입고 2줄 입고 · 선반 0줄, 적치에 남김 2줄'
+      );
+      expect(receives(calls)).toHaveLength(1);
+      expect(receives(calls)[0].body).toMatchObject({ warehouseId: 'w-2' });
+      expect(bodyOf(calls, '/inventory/labels/skus')).toEqual([]);
+    }
+  );
+
+  it('선반을 확인하는 사이 정해진 선반이 바뀐 목록이 오면 보내지 않는다', async () => {
+    const { box, calls, state, queryClient } = await twoWaiting();
+    let open = () => {};
+    state.shelfGate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    typeShelf(box, '그린', 'Z-02-11');
+    fireEvent.click(receiveButton(box));
+    expect(within(box).getByRole('button', { name: '정렬' })).toBeDisabled();
+
+    state.usual = {
+      'w-1': {
+        'sku-4': usualAt('Z-02-09'),
+        'sku-5': usualAt('A-01-03'),
+      },
+    };
+    await act(() =>
+      queryClient.invalidateQueries({ queryKey: ['label-queue'] })
+    );
+    await act(async () => open());
+
+    expect(await within(box).findByText(QUEUE_CHANGED)).toBeInTheDocument();
+    expect(receives(calls)).toEqual([]);
+  });
+
+  it.each(['읽는 중이면', '읽지 못했으면'])(
+    '선반을 확인하는 사이 목록을 다시 %s 보내지 않는다',
+    async (how) => {
+      const { box, calls, state, queryClient } = await twoWaiting();
+      let open = () => {};
+      let list = () => {};
+      state.shelfGate = new Promise<void>((resolve) => {
+        open = resolve;
+      });
+      typeShelf(box, '그린', 'Z-02-11');
+      fireEvent.click(receiveButton(box));
+
+      if (how === '읽는 중이면')
+        state.listGate = new Promise<void>((resolve) => {
+          list = resolve;
+        });
+      else state.listFails = true;
+
+      const reading = queryClient.invalidateQueries({
+        queryKey: ['label-queue'],
+      });
+      await settle();
+      await act(async () => open());
+      await settle();
+
+      expect(receives(calls)).toEqual([]);
+      state.listGate = null;
+      await act(async () => {
+        list();
+        await reading;
+      });
+      expect(receives(calls)).toEqual([]);
+    }
+  );
+
+  it('끊긴 채 목록을 다시 읽으려다 멈추면 입고하지 않고 연결 안내를 보이며 창은 닫힌다', async () => {
+    const { box, calls } = await twoWaiting();
+    onlineManager.setOnline(false);
+
+    try {
+      comeBack();
+      expect(
+        await within(box).findByText(
+          '서버에 연결하지 못했어요. 네트워크를 확인해 주세요.'
+        )
+      ).toBeInTheDocument();
+      expect(receiveButton(box)).toBeDisabled();
+      expect(printButton(box)).toBeDisabled();
+      expect(receives(calls)).toEqual([]);
+
+      fireEvent.click(within(box).getByRole('button', { name: '닫기' }));
+      expect(
+        screen.queryByRole('dialog', { name: /인쇄대기 목록/ })
+      ).toBeNull();
+    } finally {
+      act(() => onlineManager.setOnline(true));
+    }
+  });
+
+  it('창이 목록을 다시 읽으면 메뉴의 줄 수도 맞는다', async () => {
+    const { box, state } = await twoWaiting();
+    state.lines = [state.lines[0]];
+    comeBack();
+    await waitFor(() =>
+      expect(within(box).queryByLabelText('펜슬 그린 선택')).toBeNull()
+    );
+    fireEvent.click(within(box).getByRole('button', { name: '닫기' }));
+    fireEvent.click(screen.getAllByRole('button', { name: '바코드 인쇄' })[0]);
 
     expect(
-      await within(box).findByText(RECEIVED_PRINT_AGAIN)
+      await screen.findByRole('menuitem', { name: '인쇄대기 목록 1' })
     ).toBeInTheDocument();
-    expect(receives(calls)[1].body).toEqual(receives(calls)[0].body);
-    expect(bodyOf(calls, '/inventory/labels/skus')).toEqual([]);
   });
 
   it('창고를 바꾸면 적던 선반을 비우고 그 창고의 정해진 선반을 읽는다', async () => {
@@ -1664,8 +1830,8 @@ describe('바코드 인쇄대기 창', () => {
     expect(shelf(box, '그린')).toHaveValue('');
   });
 
-  it('적은 선반은 고르기·풀기·다른 줄 삭제·다시 읽기·정렬에도 그 줄에 남는다', async () => {
-    const { box, state } = await twoWaiting();
+  it('적은 선반은 고르기·풀기·다른 줄 삭제·다시 읽기·정렬에도 그 줄에 남아 그 줄로 보낸다', async () => {
+    const { box, calls, state } = await twoWaiting();
     typeShelf(box, '그린', 'Z-02-11');
 
     pick(box, '그린');
@@ -1677,14 +1843,32 @@ describe('바코드 인쇄대기 창', () => {
     fireEvent.click(
       within(box).getByRole('button', { name: '펜슬 블루 삭제' })
     );
-
     await waitFor(() => expect(shelf(box, '퍼플')).toHaveValue(''));
-    expect(shelf(box, '그린')).toHaveValue('Z-02-11');
+    const order = () =>
+      within(box)
+        .getAllByRole('combobox')
+        .map((el) => el.getAttribute('aria-label'));
+    expect(order()).toEqual(['펜슬 퍼플 선반', '펜슬 그린 선반']);
 
-    fireEvent.click(within(box).getByRole('button', { name: '정렬' }));
-    fireEvent.click(await screen.findByRole('option', { name: /상품명순/ }));
-    await waitFor(() => expect(shelf(box, '그린')).toHaveValue('Z-02-11'));
+    await chooseSort(box, /상품명순/);
+    await waitFor(() =>
+      expect(order()).toEqual(['펜슬 그린 선반', '펜슬 퍼플 선반'])
+    );
+    expect(shelf(box, '그린')).toHaveValue('Z-02-11');
     expect(shelf(box, '퍼플')).toHaveValue('');
+    typeShelf(box, '퍼플', 'A-01-03');
+
+    fireEvent.click(within(box).getByLabelText('모두 선택'));
+    await waitFor(() => expect(receiveButton(box)).toBeEnabled());
+    fireEvent.click(receiveButton(box));
+    await waitFor(() => expect(receives(calls)).toHaveLength(1));
+    expect(receives(calls)[0].body).toMatchObject({
+      ids: ['q5', 'q9'],
+      shelves: [
+        { id: 'q5', locationId: 'loc-Z-02-11' },
+        { id: 'q9', locationId: 'loc-A-01-03' },
+      ],
+    });
   });
 
   it('선반을 확인하는 사이 다른 선반으로 고치면 보내지 않고 다시 눌러 달라고 한다', async () => {
@@ -1756,59 +1940,158 @@ describe('바코드 인쇄대기 창', () => {
     expect(box).toBeInTheDocument();
   });
 
-  it('결과를 모르는 채 창을 닫을 수 있고, 나중에 입고가 확인돼도 닫힌 창은 인쇄하지 않는다', async () => {
+  it('결과를 모르는 채 창을 닫을 수 있고, 다시 보내 입고가 확인돼도 닫힌 창은 인쇄하지 않는다', async () => {
     const down = () => new NetworkError(new Error('timeout'));
     const store = createOperationStore(crypto.randomUUID());
     const { box, calls, print, state } = await twoWaiting({
       store,
       receiveErrors: [down(), down(), down(), down()],
     });
-    onlineManager.setOnline(false);
 
-    try {
-      await receiveAndPrint(box);
-      await waitFor(() => expect(receives(calls)).toHaveLength(4));
-      const close = within(box).getByRole('button', { name: '닫기' });
-      await waitFor(() => expect(close).toBeEnabled());
-      fireEvent.click(close);
-      expect(
-        screen.queryByRole('dialog', { name: /인쇄대기 목록/ })
-      ).toBeNull();
-    } finally {
-      onlineManager.setOnline(true);
-    }
+    await receiveAndPrint(box);
+    await waitFor(() => expect(receives(calls)).toHaveLength(4));
+    const close = within(box).getByRole('button', { name: '닫기' });
+    await waitFor(() => expect(close).toBeEnabled());
+    fireEvent.click(close);
+    expect(screen.queryByRole('dialog', { name: /인쇄대기 목록/ })).toBeNull();
 
-    const [op] = await store.pending('worker');
-    expect(JSON.parse(op.bodyJson)).toMatchObject({
-      shelves: [{ id: 'q4', locationId: 'loc-Z-02-09' }],
-    });
-    await store.finish(op.id, 'confirmed', { received: 2, lineIds: ['r'] });
-    state.lines = [];
-    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 1200)));
+    await act(() => runtime!.runner.retryPending());
+    await settle();
 
+    expect(receives(calls)).toHaveLength(5);
+    expect(await store.pending('worker')).toEqual([]);
+    expect(state.lines.map((l) => l.received)).toEqual([true, true]);
     expect(print).not.toHaveBeenCalled();
     expect(bodyOf(calls, '/inventory/labels/skus')).toEqual([]);
   });
 
-  it('다른 인쇄대기 입고의 결과를 모르면 새로 보내지 않고 먼저 확인해 달라고 한다', async () => {
-    const store = createOperationStore(crypto.randomUUID());
-    await store.begin({
-      id: 'old',
-      scope: 'worker',
-      resource: `${RECEIVE}:w-1`,
-      path: RECEIVE,
-      method: 'POST',
-      bodyJson: JSON.stringify({ ids: ['q4'], warehouseId: 'w-1' }),
-      createdAt: Date.now(),
+  it('창이 열려 있으면 다시 확인으로 결과를 맞추고 누른 대로 인쇄까지 한다', async () => {
+    const down = () => new NetworkError(new Error('timeout'));
+    const { box, calls, print } = await twoWaiting({
+      store: createOperationStore(crypto.randomUUID()),
+      receiveErrors: [down(), down(), down(), down()],
     });
-    await store.finish('old', 'uncertain');
-    const { box, calls } = await twoWaiting({ store });
 
-    fireEvent.click(receiveButton(box));
+    await receiveAndPrint(box);
+    await waitFor(() => expect(receives(calls)).toHaveLength(4));
+    expect(shelf(box, '블루')).toBeDisabled();
+    fireEvent.click(await recheck(box));
 
-    expect(await within(box).findByRole('alert')).toHaveTextContent(
-      '처리 여부를 먼저 확인해 주세요.'
-    );
-    expect(receives(calls)).toEqual([]);
+    await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
+    expect(receives(calls)).toHaveLength(5);
+    expect(new Set(receives(calls).map((c) => c.idempotencyKey)).size).toBe(1);
+  });
+
+  it.each(['w-1', 'w-2'])(
+    '%s 의 다른 인쇄대기 입고 결과를 모르면 새로 보내지 않고 먼저 확인해 달라고 한다',
+    async (at) => {
+      const store = createOperationStore(crypto.randomUUID());
+      await store.begin({
+        id: 'old',
+        scope: 'worker',
+        resource: `${RECEIVE}:${at}`,
+        path: RECEIVE,
+        method: 'POST',
+        bodyJson: JSON.stringify({ ids: ['q4'], warehouseId: at }),
+        createdAt: Date.now(),
+      });
+      await store.finish('old', 'uncertain');
+      const { box, calls } = await twoWaiting({ store });
+
+      fireEvent.click(receiveButton(box));
+
+      expect(await within(box).findByRole('alert')).toHaveTextContent(
+        '처리 여부를 먼저 확인해 주세요.'
+      );
+      expect(receives(calls)).toEqual([]);
+    }
+  );
+
+  describe('인쇄 확인 창이 떠 있는 동안', () => {
+    const openAsk = async () => {
+      const view = await twoWaiting();
+      act(() => printButton(view.box).focus());
+      fireEvent.click(printButton(view.box));
+      const ask = await screen.findByRole('dialog', {
+        name: /먼저 입고할까요/,
+      });
+
+      return { ...view, ask };
+    };
+    const press = (key: string, shiftKey = false) =>
+      fireEvent.keyDown(document.activeElement ?? document.body, {
+        key,
+        shiftKey,
+      });
+
+    it('뒤 창은 못 만지게 하고 확인 창에 포커스를 두며, 취소하면 있던 자리로 돌아간다', async () => {
+      const { box, ask } = await openAsk();
+
+      expect(ask).toHaveFocus();
+      expect(box.closest('[inert]')).not.toBeNull();
+      expect(ask.closest('[inert]')).toBeNull();
+
+      fireEvent.click(within(ask).getByRole('button', { name: '취소' }));
+
+      await waitFor(() => expect(printButton(box)).toHaveFocus());
+      expect(box.closest('[inert]')).toBeNull();
+    });
+
+    it('Esc 로 닫아도 있던 자리로 돌아가고 뒤 창은 남는다', async () => {
+      const { box } = await openAsk();
+
+      press('Escape');
+
+      await waitFor(() => expect(printButton(box)).toHaveFocus());
+      expect(
+        screen.queryByRole('dialog', { name: /먼저 입고할까요/ })
+      ).toBeNull();
+      expect(box).toBeInTheDocument();
+    });
+
+    it('Tab 은 확인 창 안에서만 돌고, 포커스가 밖에 있어도 안으로 들어온다', async () => {
+      const { ask } = await openAsk();
+      const button = (name: string) =>
+        within(ask).getByRole('button', { name });
+      await waitFor(() => expect(button('입고하고 인쇄')).toBeEnabled());
+
+      press('Tab');
+      expect(button('취소')).toHaveFocus();
+      press('Tab');
+      press('Tab');
+      expect(button('입고하고 인쇄')).toHaveFocus();
+      press('Tab');
+      expect(button('취소')).toHaveFocus();
+      press('Tab', true);
+      expect(button('입고하고 인쇄')).toHaveFocus();
+
+      act(() => button('입고하고 인쇄').blur());
+      expect(document.body).toHaveFocus();
+      press('Tab', true);
+      expect(button('입고하고 인쇄')).toHaveFocus();
+    });
+
+    it('스캐너가 보낸 글자와 Enter 는 입고도 인쇄도 시키지 않는다', async () => {
+      const { box, ask, calls } = await openAsk();
+      const user = userEvent.setup();
+      await waitFor(() =>
+        expect(
+          within(ask).getByRole('button', { name: '입고하고 인쇄' })
+        ).toBeEnabled()
+      );
+
+      await user.keyboard('Z-01-05{Enter}');
+      act(() =>
+        within(ask).getByRole('button', { name: '입고하고 인쇄' }).focus()
+      );
+      await user.keyboard('{Enter}');
+      await settle();
+
+      expect(ask).toBeInTheDocument();
+      expect(receives(calls)).toEqual([]);
+      expect(bodyOf(calls, '/inventory/labels/skus')).toEqual([]);
+      expect(shelf(box, '그린')).toHaveValue('');
+      expect(within(box).getByLabelText('펜슬 그린 매수')).toHaveValue('3');
+    });
   });
 });
