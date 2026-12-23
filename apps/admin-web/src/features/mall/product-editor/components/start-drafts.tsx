@@ -32,40 +32,34 @@ function DraftList() {
   }
 
   if (data.data.length === 0) {
-    return <p className="text-sm text-gray-500">쓰던 상품이 없어요.</p>;
+    return (
+      <p role="status" className="text-sm text-gray-500">
+        쓰던 상품이 없어요.
+      </p>
+    );
   }
 
   return (
-    <>
-      <ul
-        aria-label="쓰던 상품"
-        className="-mt-2 divide-y rounded-md border text-sm"
-      >
-        {data.data.map(({ masterId, versionId, name, updatedAt }) => (
-          <li key={versionId}>
-            <ShellLink
-              href={buildDraftEditPath(masterId, versionId)}
-              className="flex items-center justify-between gap-3 px-3 py-2.5 hover:bg-gray-50"
-            >
-              <span className="min-w-0 break-words">
-                {name.trim() || '이름 없는 상품'}
-              </span>
-              <span className="shrink-0 text-xs text-gray-500">
-                <DateCell value={updatedAt} withTime />
-              </span>
-            </ShellLink>
-          </li>
-        ))}
-      </ul>
-      {data.total > data.data.length && (
-        <ShellLink
-          href="/mall/my-drafts"
-          className="self-start text-sm font-medium underline underline-offset-4"
-        >
-          작성중인 상품 {data.total}개 모두 보기
-        </ShellLink>
-      )}
-    </>
+    <ul
+      aria-label="쓰던 상품"
+      className="-mt-2 divide-y rounded-md border text-sm"
+    >
+      {data.data.map(({ masterId, versionId, name, updatedAt }) => (
+        <li key={versionId}>
+          <ShellLink
+            href={buildDraftEditPath(masterId, versionId)}
+            className="flex items-center justify-between gap-3 px-3 py-2.5 hover:bg-gray-50"
+          >
+            <span className="min-w-0 break-words">
+              {name.trim() || '이름 없는 상품'}
+            </span>
+            <span className="shrink-0 text-xs text-gray-500">
+              <DateCell value={updatedAt} withTime />
+            </span>
+          </ShellLink>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -73,6 +67,12 @@ export function StartDrafts() {
   return (
     <EditorCard title="쓰던 상품 이어 쓰기">
       <DraftList />
+      <ShellLink
+        href="/mall/my-drafts"
+        className="self-start text-sm font-medium underline underline-offset-4"
+      >
+        작성중인 상품 모두 보기
+      </ShellLink>
     </EditorCard>
   );
 }

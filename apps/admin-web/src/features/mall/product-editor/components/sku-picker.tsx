@@ -12,7 +12,7 @@ import { useDebounced } from '@/hooks/use-debounced';
 import { cn } from '@/lib/utils/ui';
 import { SKU_QUERY_LIMIT, toSkuQuery } from '../lib/find-skus';
 import type { EditorRow } from '../model/editor-row';
-import { SkuLine, SkuResults } from './sku-results';
+import { SkuLine, SkuResults, useSkuResults } from './sku-results';
 
 export type SkuPickerActions = {
   linkSku: (key: string, sku: EditorRow['sku']) => void;
@@ -37,6 +37,7 @@ function PickerBody({
 }: Omit<Props, 'id'> & { onClose: () => void }) {
   const [text, setText] = useState('');
   const q = toSkuQuery(useDebounced(text, 300) || actions.readProductName());
+  const results = useSkuResults(q);
 
   function pick(sku: EditorRow['sku']) {
     actions.linkSku(row.key, sku);
@@ -58,7 +59,7 @@ function PickerBody({
         />
       </div>
       {q ? (
-        <SkuResults q={q}>
+        <SkuResults results={results}>
           {(skus) => (
             <ul aria-label="찾은 재고" className="max-h-56 overflow-y-auto p-1">
               {skus.map((sku) => (

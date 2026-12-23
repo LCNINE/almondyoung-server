@@ -21,10 +21,7 @@ function MasterResults({ q, start }: { q: string; start: StartDraft }) {
     limit: SHOWN,
     page: 1,
   });
-  const isBusy =
-    start.creating.status === 'running' ||
-    start.isCopying ||
-    start.copying.status === 'done';
+  const isBusy = start.creating.status === 'running' || start.isLocked;
 
   if (isError) {
     return (
@@ -133,7 +130,7 @@ export function StartCopy({
         type="button"
         variant="outline"
         className="self-start"
-        disabled={start.isCopying}
+        disabled={start.isLocked}
         onClick={onBack}
       >
         뒤로

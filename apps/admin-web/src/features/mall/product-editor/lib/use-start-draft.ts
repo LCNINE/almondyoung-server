@@ -9,7 +9,7 @@ import {
 } from '@/lib/services/products/mutations';
 import { buildDraftEditPath } from '../../my-drafts/lib/draft-edit-path';
 import type { EditorSeed } from '../model/start-seed';
-import { putSeed } from './seed-store';
+import { putSeed, takeSeed } from './seed-store';
 import { useLeaveGuard } from './use-leave-guard';
 
 type Draft = { id: string; masterId: string };
@@ -43,6 +43,7 @@ export function useStartDraft(hasWork: boolean) {
     create: IDLE,
     copy: IDLE,
   });
+  const [isLocked, setIsLocked] = useState(false);
   const isCopying = phases.copy.status === 'running';
   const guard = useLeaveGuard(hasWork || isCopying, '/mall/products-list');
   const latest = useRef({ guard, router });
@@ -50,6 +51,7 @@ export function useStartDraft(hasWork: boolean) {
   const hasTried = useRef(false);
   const draft = useRef<Draft | null>(null);
   const goal = useRef<(() => EditorSeed | null) | null>(null);
+  const isPassing = useRef(false);
   const openedId = useRef<string | null>(null);
   const isLeaving = useRef(false);
 
@@ -57,32 +59,46 @@ export function useStartDraft(hasWork: boolean) {
     latest.current = { guard, router };
   });
 
-  function tryOpen() {
-    const target = draft.current;
-    const readSeed = goal.current;
-
-    if (
-      !target ||
-      !readSeed ||
+  function readMove() {
+    const isHeld =
       running.current ||
-      openedId.current ||
+      openedId.current !== null ||
       isLeaving.current ||
-      latest.current.guard.asking
-    ) {
+      latest.current.guard.asking;
+
+    return !isHeld && draft.current && goal.current
+      ? { target: draft.current, readSeed: goal.current }
+      : null;
+  }
+
+  function tryOpen() {
+    if (isPassing.current || !readMove()) {
       return;
     }
 
-    openedId.current = target.id;
+    isPassing.current = true;
     latest.current.guard.pass(() => {
+      isPassing.current = false;
+      const move = readMove();
+
+      if (!move) {
+        return false;
+      }
+
+      const { target, readSeed } = move;
       const seed = readSeed();
 
       if (seed) {
         putSeed(target.id, seed);
       }
 
+      openedId.current = target.id;
+      setIsLocked(true);
       latest.current.router.replace(
         buildDraftEditPath(target.masterId, target.id)
       );
+
+      return true;
     });
   }
 
@@ -112,6 +128,7 @@ export function useStartDraft(hasWork: boolean) {
     } catch (error) {
       goal.current = null;
       running.current = false;
+      setIsLocked(false);
       settle({ status: 'failed', error: explainFailure(work, error) });
     }
   }
@@ -123,14 +140,25 @@ export function useStartDraft(hasWork: boolean) {
     }
   }
 
+  function openWith(readSeed: () => EditorSeed) {
+    goal.current = readSeed;
+    tryOpen();
+  }
+
   return {
     creating: phases.create,
     copying: phases.copy,
     isCopying,
+    isLocked,
     guard: {
       ...guard,
       leave: () => {
         isLeaving.current = true;
+
+        if (openedId.current) {
+          takeSeed(openedId.current);
+        }
+
         guard.leave();
       },
     },
@@ -145,18 +173,21 @@ export function useStartDraft(hasWork: boolean) {
         return;
       }
 
+      setIsLocked(true);
       goal.current = () => null;
       void run('copy', () => copyMaster(source));
     },
-    openWith: (readSeed: () => EditorSeed) => {
-      goal.current = readSeed;
-      tryOpen();
+    confirm: (seed: EditorSeed) => {
+      setIsLocked(true);
+      create();
+      openWith(() => seed);
     },
+    openWith,
     hold: () => {
       goal.current = null;
     },
     keep: (seed: EditorSeed) => {
-      if (openedId.current) {
+      if (openedId.current && !isLeaving.current) {
         putSeed(openedId.current, seed);
       }
     },

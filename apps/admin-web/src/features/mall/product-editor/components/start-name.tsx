@@ -23,7 +23,7 @@ export function StartName({ start, name, onNameChange, onBack }: Props) {
   const { status, error } = start.creating;
   const latest = useRef({ name, openWith: start.openWith });
   const isComposing = useRef(false);
-  const enterWhileComposing = useRef(false);
+  const pauseAfterComposing = useRef(PAUSE_MS);
   const waiting = useRef<ReturnType<typeof setTimeout>>(undefined);
   const isBlank = name.trim() === '';
 
@@ -72,7 +72,7 @@ export function StartName({ start, name, onNameChange, onBack }: Props) {
     }
 
     if (event.nativeEvent.isComposing) {
-      enterWhileComposing.current = true;
+      pauseAfterComposing.current = 0;
 
       return;
     }
@@ -98,17 +98,19 @@ export function StartName({ start, name, onNameChange, onBack }: Props) {
           onKeyDown={handleKeyDown}
           onCompositionStart={() => {
             isComposing.current = true;
-            enterWhileComposing.current = false;
+            pauseAfterComposing.current = PAUSE_MS;
             hold();
           }}
           onCompositionEnd={() => {
             isComposing.current = false;
-            openAfter(enterWhileComposing.current ? 0 : PAUSE_MS);
-            enterWhileComposing.current = false;
+            openAfter(pauseAfterComposing.current);
           }}
           onBlur={() => {
-            isComposing.current = false;
-            openAfter(LEAVE_FIELD_MS);
+            if (!isComposing.current) {
+              openAfter(LEAVE_FIELD_MS);
+            } else if (pauseAfterComposing.current > 0) {
+              pauseAfterComposing.current = LEAVE_FIELD_MS;
+            }
           }}
         />
         <div
@@ -137,7 +139,7 @@ export function StartName({ start, name, onNameChange, onBack }: Props) {
           </Button>
         </div>
       )}
-      {(isBlank || status === 'failed') && (
+      {(isBlank || status === 'failed') && !start.isLocked && (
         <Button
           type="button"
           variant="outline"

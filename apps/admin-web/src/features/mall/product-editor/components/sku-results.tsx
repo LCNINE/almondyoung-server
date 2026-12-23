@@ -42,16 +42,8 @@ export function SkuLine({ sku }: { sku: SkuResponseDto }) {
   );
 }
 
-export function SkuResults({
-  q,
-  byCode = false,
-  children,
-}: {
-  q: string;
-  byCode?: boolean;
-  children: (skus: SkuResponseDto[], total: number) => ReactNode;
-}) {
-  const { data, error, isLoading, isFetching, refetch } = useSkuList({
+export function useSkuResults(q: string, byCode = false) {
+  const { data, error, isFetching, refetch } = useSkuList({
     ...(q && { q }),
     ...(byCode && { sortBy: 'code', sortOrder: 'asc' }),
     limit: SHOWN,
@@ -60,6 +52,16 @@ export function SkuResults({
   const problem =
     error ?? (skuSearchIgnored(q, data) ? new SkuSearchUnsupported() : null);
 
+  return { q, data, problem, isFetching, refetch };
+}
+
+export function SkuResults({
+  results: { q, data, problem, isFetching, refetch },
+  children,
+}: {
+  results: ReturnType<typeof useSkuResults>;
+  children: (skus: SkuResponseDto[], total: number) => ReactNode;
+}) {
   if (problem) {
     return (
       <div role="alert" className="flex flex-col items-start gap-2 p-3 text-sm">
@@ -77,7 +79,7 @@ export function SkuResults({
     );
   }
 
-  if (isLoading || !data) {
+  if (!data) {
     return (
       <p role="status" className="p-3 text-sm text-gray-500">
         재고를 찾고 있어요.

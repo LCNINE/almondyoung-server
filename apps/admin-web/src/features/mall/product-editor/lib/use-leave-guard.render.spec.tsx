@@ -21,7 +21,13 @@ jest.mock('next/navigation', () => ({
 
 const TITLE = '아직 저장하지 못한 내용이 있어요';
 
-function Page({ blocked }: { blocked: boolean }) {
+function Page({
+  blocked,
+  onPass,
+}: {
+  blocked: boolean;
+  onPass?: () => boolean;
+}) {
   const guard = useLeaveGuard(blocked, '/list');
 
   return (
@@ -30,6 +36,7 @@ function Page({ blocked }: { blocked: boolean }) {
       <a href="/orders" target="_blank">
         새 창
       </a>
+      <button onClick={() => onPass && guard.pass(onPass)}>바로 옮기기</button>
       <LeaveDialog guard={guard} />
     </>
   );
@@ -140,6 +147,45 @@ describe('useLeaveGuard', () => {
     fireEvent.click(screen.getByText('나가기'));
 
     await waitFor(() => expect(window.location.pathname).toBe('/before'));
+  });
+
+  it('바로 옮기는 동안에도 창 닫기와 다른 이동은 막는다', async () => {
+    const onPass = jest.fn(() => true);
+    render(<Page blocked onPass={onPass} />);
+    fireEvent.click(screen.getByText('바로 옮기기'));
+
+    expect(unload()).toBe(true);
+    await waitFor(() => expect(onPass).toHaveBeenCalledTimes(1));
+    expect(unload()).toBe(true);
+    expect(screen.queryByText(TITLE)).toBeNull();
+
+    fireEvent.click(screen.getByText('주문'));
+    expect(screen.getByText(TITLE)).toBeTruthy();
+  });
+
+  it('바로 옮기려다 그만두면 뒤로 가기를 다시 막는다', async () => {
+    const onPass = jest.fn(() => false);
+    render(<Page blocked onPass={onPass} />);
+    fireEvent.click(screen.getByText('바로 옮기기'));
+    await waitFor(() => expect(onPass).toHaveBeenCalledTimes(1));
+    await goBack();
+
+    expect(screen.getByText(TITLE)).toBeTruthy();
+    expect(window.location.pathname).toBe('/editor');
+  });
+
+  it('화면이 사라지면 기다리던 이동을 하지 않는다', async () => {
+    const onPass = jest.fn(() => true);
+    const { unmount } = render(<Page blocked onPass={onPass} />);
+    const moved = new Promise((resolve) =>
+      window.addEventListener('popstate', resolve, { once: true })
+    );
+    fireEvent.click(screen.getByText('바로 옮기기'));
+    unmount();
+    await moved;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(onPass).not.toHaveBeenCalled();
   });
 
   it('저장이 끝난 뒤에는 뒤로 가기 한 번에 묻지 않고 나간다', async () => {

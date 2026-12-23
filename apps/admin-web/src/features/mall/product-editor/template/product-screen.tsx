@@ -8,7 +8,7 @@ import { Spinner } from '@/components/ui/spinner';
 import ProductsDetailTemplate from '../../products-detail/template';
 import { LeaveDialog } from '../components/leave-dialog';
 import { loadEditor } from '../lib/load-editor';
-import { hasSeed, takeSeed } from '../lib/seed-store';
+import { readSeed, takeSeed } from '../lib/seed-store';
 import { useLeaveGuard } from '../lib/use-leave-guard';
 import { ProductEditor } from './index';
 
@@ -23,7 +23,10 @@ function nextOpen(): number {
 }
 
 function UnopenedSeed({ versionId }: { versionId: string }) {
-  const guard = useLeaveGuard(hasSeed(versionId), '/mall/products-list');
+  const guard = useLeaveGuard(
+    readSeed(versionId) !== null,
+    '/mall/products-list'
+  );
 
   return (
     <LeaveDialog
@@ -40,7 +43,7 @@ function UnopenedSeed({ versionId }: { versionId: string }) {
 
 function VersionScreen({ masterId, versionId }: Props) {
   const [open, setOpen] = useState(nextOpen);
-  const [isSeeded] = useState(() => hasSeed(versionId));
+  const [isSeeded] = useState(() => readSeed(versionId) !== null);
   const { data, isPending, isError, isFetching, refetch } = useQuery({
     queryKey: ['product-editor', masterId, versionId, open],
     queryFn: () => loadEditor(masterId, versionId),
@@ -71,6 +74,25 @@ function VersionScreen({ masterId, versionId }: Props) {
 
   if (!data) {
     return <ProductsDetailTemplate masterId={masterId} versionId={versionId} />;
+  }
+
+  if (!data.matchings && readSeed(versionId)?.skus.length) {
+    return (
+      <div className="flex flex-col items-center gap-3 p-10 text-center text-sm">
+        <div role="alert">
+          <p>재고 연결을 볼 권한이 없어서 고른 재고를 연결하지 못했어요.</p>
+          <p>고른 재고는 그대로 있어요. 권한을 받은 뒤 다시 시도해 주세요.</p>
+        </div>
+        <Button
+          variant="outline"
+          disabled={isFetching}
+          onClick={() => void refetch()}
+        >
+          다시 시도
+        </Button>
+        <UnopenedSeed versionId={versionId} />
+      </div>
+    );
   }
 
   return (

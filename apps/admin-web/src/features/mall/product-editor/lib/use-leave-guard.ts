@@ -17,7 +17,7 @@ export type LeaveGuard = {
   ask: (go: () => void) => void;
   stay: () => void;
   leave: () => void;
-  pass: (go: () => void) => void;
+  pass: (go: () => boolean) => void;
 };
 
 export function useLeaveGuard(
@@ -30,6 +30,7 @@ export function useLeaveGuard(
   const leaving = useRef(false);
   const backGuard = useRef<ReturnType<typeof createBackGuard> | null>(null);
   const armed = useRef(false);
+  const passing = useRef<(() => void) | null>(null);
 
   function ask(next: () => void) {
     setGo(() => next);
@@ -145,6 +146,12 @@ export function useLeaveGuard(
       document.removeEventListener('click', onClick, true);
       window.removeEventListener('beforeunload', onUnload);
       window.removeEventListener('popstate', onPopState);
+
+      if (passing.current) {
+        window.removeEventListener('popstate', passing.current);
+        passing.current = null;
+      }
+
       window.clearTimeout(timer);
       guard.dispose();
       backGuard.current = null;
@@ -161,16 +168,21 @@ export function useLeaveGuard(
     }
   }, [blocked]);
 
-  function pass(next: () => void) {
-    leaving.current = true;
-
+  function pass(next: () => boolean) {
     if (chooseNavigation(window.history.state) === 'push') {
       next();
 
       return;
     }
 
-    window.addEventListener('popstate', () => next(), { once: true });
+    passing.current = () => {
+      passing.current = null;
+
+      if (!next()) {
+        backGuard.current?.sync(true);
+      }
+    };
+    window.addEventListener('popstate', passing.current, { once: true });
     backGuard.current?.sync(false);
   }
 

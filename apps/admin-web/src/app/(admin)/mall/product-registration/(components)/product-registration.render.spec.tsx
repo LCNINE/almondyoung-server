@@ -60,6 +60,8 @@ const mockPush = jest.fn();
 let mockHeld: string[] = WRITER;
 let mockVersion: MasterVersionDetailDto;
 let mockLoadError: Error | null = null;
+let mockMatchingError: Error | null = null;
+let route: Promise<unknown> | null = null;
 let lastVersion = 0;
 const mockSentVersions: UpdateMasterVersionDto[] = [];
 const mockSentMatchings: BulkUpsertMatchingItemDto[] = [];
@@ -159,15 +161,21 @@ jest.mock('@/lib/api/domains/inventory/skus.client', () => ({
 }));
 jest.mock('@/lib/api/domains/matching/matching.client', () => ({
   matchingClient: {
-    getVariantMatchingBatch: async (ids: string[]) => ({
-      data: ids.map((variantId) => ({
-        variantId,
-        exists: false,
-        matching: null,
-        stockPolicy: POLICY,
-        projection: null,
-      })),
-    }),
+    getVariantMatchingBatch: async (ids: string[]) => {
+      if (mockMatchingError) {
+        throw mockMatchingError;
+      }
+
+      return {
+        data: ids.map((variantId) => ({
+          variantId,
+          exists: false,
+          matching: null,
+          stockPolicy: POLICY,
+          projection: null,
+        })),
+      };
+    },
   },
 }));
 jest.mock('@/lib/api/domains/matching', () => ({
@@ -231,7 +239,13 @@ let client: QueryClient;
 
 function App() {
   const [path, setPath] = useState('/mall/product-registration');
-  mockReplace.mockImplementation(setPath);
+  mockReplace.mockImplementation((next: string) => {
+    if (route) {
+      void route.then(() => setPath(next));
+    } else {
+      setPath(next);
+    }
+  });
   const [, masterId, versionId] =
     path.match(/products-list\/(.+)\?versionId=(.+)$/) ?? [];
 
@@ -269,6 +283,30 @@ function hold(mock: jest.Mock) {
   );
 
   return settle;
+}
+
+function holdRoute() {
+  let open = (_value: unknown): void => undefined;
+  route = new Promise((resolve) => {
+    open = resolve;
+  });
+
+  return () => act(async () => open(null));
+}
+
+function holdBack() {
+  const back = window.history.back.bind(window.history);
+  const spy = jest
+    .spyOn(window.history, 'back')
+    .mockImplementation(() => undefined);
+
+  return {
+    spy,
+    release: () => {
+      spy.mockRestore();
+      back();
+    },
+  };
 }
 
 function wait(ms: number) {
@@ -322,6 +360,8 @@ beforeEach(() => {
   window.history.replaceState(null, '', '/mall/product-registration');
   mockHeld = WRITER;
   mockLoadError = null;
+  mockMatchingError = null;
+  route = null;
   DRAFT.id = `ver-${++lastVersion}`;
   mockSentVersions.length = 0;
   mockSentMatchings.length = 0;
@@ -385,6 +425,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  jest.restoreAllMocks();
   cleanup();
   client.clear();
 });
@@ -480,6 +521,60 @@ describe('재고 없이 새로 쓰기', () => {
     fireEvent.compositionEnd(field);
 
     expect((await editorName()).value).toBe('젤');
+  });
+
+  it('조합하는 채로 칸을 벗어나면 조합이 끝난 뒤에 옮긴다', async () => {
+    mount();
+    const field = startBlank();
+    fireEvent.compositionStart(field);
+    type(field, '저');
+    fireEvent.blur(field);
+    await wait(400);
+    expect(mockReplace).not.toHaveBeenCalled();
+
+    type(field, '젤');
+    fireEvent.compositionEnd(field);
+    expect((await editorName()).value).toBe('젤');
+  });
+
+  it('옮기기 직전에 조합을 시작하면 멈췄다가 다 쓴 이름으로 옮긴다', async () => {
+    const back = holdBack();
+    mount();
+    const field = startBlank();
+    type(field, '젤');
+    fireEvent.keyDown(field, { key: 'Enter' });
+    await waitFor(() => expect(back.spy).toHaveBeenCalledTimes(1));
+
+    fireEvent.compositionStart(field);
+    type(field, '젤ㄴ');
+    back.release();
+    await wait(1300);
+    expect(mockReplace).not.toHaveBeenCalled();
+    expect(unload()).toBe(true);
+
+    type(field, '젤네');
+    fireEvent.compositionEnd(field);
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect((await editorName()).value).toBe('젤네');
+    expect(mockCreate).toHaveBeenCalledTimes(1);
+  });
+
+  it('편집 화면이 열리기 전까지 창 닫기를 막고, 그동안 쓴 글자도 가져간다', async () => {
+    const openRoute = holdRoute();
+    mount();
+    const field = startBlank();
+    type(field, '젤');
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(unload()).toBe(true);
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledTimes(1));
+    expect(unload()).toBe(true);
+
+    type(field, '');
+    expect(screen.queryByText('뒤로')).toBeNull();
+    type(field, '젤 네일');
+    await openRoute();
+    expect((await editorName()).value).toBe('젤 네일');
+    expect(mockReplace).toHaveBeenCalledTimes(1);
   });
 
   it('썼다가 모두 지우면 옮기지 않고, 다시 쓰면 같은 상품을 쓴다', async () => {
@@ -672,6 +767,112 @@ describe('재고에서 고르기', () => {
     ]);
   });
 
+  it('상품을 만들고 옮길 때까지 다른 길로 바꿀 수 없다', async () => {
+    const created = hold(mockCreate);
+    const openRoute = holdRoute();
+    mount();
+    await pick('A1', 'A2', 'A3');
+    fireEvent.click(screen.getByText('3개로 상품 만들기'));
+    fireEvent.click(screen.getByText('재고 없이 새로 쓰기'));
+    fireEvent.click(screen.getByText('비슷한 상품 복사하기'));
+    expect(screen.getByText('재고에서 고르기')).toBeTruthy();
+
+    await act(async () => created.resolve(DRAFT));
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByText('재고 없이 새로 쓰기'));
+    expect(screen.getByText('재고에서 고르기')).toBeTruthy();
+    expect(unload()).toBe(true);
+
+    await openRoute();
+    await waitFor(() => expect(mockSentMatchings).toHaveLength(3), {
+      timeout: 3000,
+    });
+  });
+
+  it('만들지 못하면 다른 길로 바꿀 수 있다', async () => {
+    mockCreate.mockRejectedValueOnce(new Error('timeout'));
+    mount();
+    await pick('A1');
+    fireEvent.click(screen.getByText('1개로 상품 만들기'));
+    await screen.findByRole('alert');
+
+    expect(startBlank()).toBeTruthy();
+  });
+
+  it('재고를 다시 읽지 못하면 고른 재고로 만들 수 없고, 다시 찾으면 만들 수 있다', async () => {
+    mount();
+    await pick('A1');
+    mockSearch.mockRejectedValue(new Error('network'));
+    await act(() => client.invalidateQueries());
+
+    const button = screen.getByText<HTMLButtonElement>('1개로 상품 만들기');
+    await waitFor(() => expect(button.disabled).toBe(true));
+    expect(screen.getByText('고른 재고 1개')).toBeTruthy();
+
+    mockSearch.mockResolvedValue({
+      items: SKUS,
+      total: 5,
+      limit: 20,
+      offset: 0,
+    });
+    fireEvent.click(screen.getByText('다시 찾기'));
+    await waitFor(() => expect(button.disabled).toBe(false));
+  });
+
+  it.each([
+    [
+      '고른 재고를 빼면',
+      () => fireEvent.click(screen.getByText('모두 빼기')),
+      0,
+    ],
+    [
+      '찾는 말을 바꾸면',
+      () => type(screen.getByLabelText('재고 이름이나 코드로 찾기'), '글루'),
+      1,
+    ],
+  ])(
+    '모두 고르는 동안 %s 늦게 온 재고를 넣지 않는다',
+    async (_, change, left) => {
+      mount();
+      await pick('A1');
+      type(screen.getByLabelText('재고 이름이나 코드로 찾기'), '젤');
+      const all = await screen.findByText('찾은 4개 모두 고르기');
+      const found = hold(mockSearch);
+      fireEvent.click(all);
+      change();
+      const items = SKUS.slice(0, 4);
+      await act(async () =>
+        found.resolve({ items, total: 4, limit: 200, offset: 0, q: '젤' })
+      );
+      await wait(50);
+
+      expect(screen.queryByText('고른 재고 4개')).toBeNull();
+      expect(screen.queryAllByLabelText(/ 빼기$/)).toHaveLength(left);
+    }
+  );
+
+  it('재고 연결을 읽을 수 없으면 고른 재고를 지키고, 다시 읽으면 연결한다', async () => {
+    mockMatchingError = Object.assign(new Error('권한이 없습니다'), {
+      statusCode: 403,
+      response: { statusCode: 403, message: '권한이 없습니다' },
+    });
+    mount();
+    await pick('A1', 'A2');
+    fireEvent.click(screen.getByText('2개로 상품 만들기'));
+
+    const retry = await screen.findByText('다시 시도');
+    expect(screen.getByText(/고른 재고는 그대로 있어요/)).toBeTruthy();
+    expect(document.querySelector('#editor-name')).toBeNull();
+    expect(unload()).toBe(true);
+
+    mockMatchingError = null;
+    fireEvent.click(retry);
+    expect((await editorName()).value).toBe('젤');
+    await waitFor(() => expect(mockSentMatchings).toHaveLength(2), {
+      timeout: 3000,
+    });
+  });
+
   it('하나면 옵션 없이 재고 이름으로 시작한다', async () => {
     mount();
     await pick('B1');
@@ -732,7 +933,7 @@ describe('재고에서 고르기', () => {
     await pick('B1');
 
     expect(screen.getByText('고른 재고 3개')).toBeTruthy();
-    fireEvent.click(screen.getByLabelText('젤 [블랙] 빼기'));
+    fireEvent.click(screen.getByLabelText('젤 [블랙] (A2) 빼기'));
     expect(screen.getByText('고른 재고 2개')).toBeTruthy();
   });
 
@@ -823,6 +1024,25 @@ describe('복사하기와 이어 쓰기', () => {
     expect(mockCreate).not.toHaveBeenCalled();
   });
 
+  it('복사한 상품을 열 때까지 뒤로 갈 수 없다', async () => {
+    const openRoute = holdRoute();
+    mockCopy.mockResolvedValue({ id: 'ver-10', masterId: 'm-10', name: '' });
+    mockMasters.mockResolvedValue({
+      data: [MASTER],
+      total: 1,
+      page: 1,
+      limit: 20,
+    });
+    mount();
+    fireEvent.click(screen.getByText('비슷한 상품 복사하기'));
+    fireEvent.click(await screen.findByLabelText('비슷한 젤 복사하기'));
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledTimes(1));
+
+    expect(screen.getByText<HTMLButtonElement>('뒤로').disabled).toBe(true);
+    await openRoute();
+    expect(await screen.findByText(/versionId=ver-10/)).toBeTruthy();
+  });
+
   it('복사하지 못하면 알려 주고 다시 누를 수 있다', async () => {
     mockCopy.mockRejectedValueOnce(new Error('복사할 버전이 없어요'));
     mockCopy.mockResolvedValueOnce({
@@ -871,6 +1091,12 @@ describe('복사하기와 이어 쓰기', () => {
     expect(link.closest('a')?.getAttribute('href')).toBe(
       '/mall/products-list/m-7?versionId=ver-7'
     );
+    expect(
+      screen
+        .getByText(/모두 보기/)
+        .closest('a')
+        ?.getAttribute('href')
+    ).toBe('/mall/my-drafts');
     expect(mockDrafts).toHaveBeenCalledWith(
       expect.objectContaining({ sort: 'updatedAt', order: 'desc' })
     );
@@ -882,6 +1108,7 @@ describe('복사하기와 이어 쓰기', () => {
 
     fireEvent.click(await screen.findByText('다시 불러오기'));
     expect(await screen.findByText('쓰던 상품이 없어요.')).toBeTruthy();
+    expect(screen.getByText(/모두 보기/)).toBeTruthy();
     expect(screen.getByText('재고 없이 새로 쓰기')).toBeTruthy();
   });
 });

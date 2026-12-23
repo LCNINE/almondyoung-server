@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -18,62 +18,84 @@ import type { StartDraft } from '../lib/use-start-draft';
 import type { NamedSku } from '../model/match-sku';
 import { readStockSeed } from '../model/start-seed';
 import { EditorCard } from './editor-card';
-import { SkuLine, SkuResults } from './sku-results';
+import { SkuLine, SkuResults, useSkuResults } from './sku-results';
 
 const PICK_ALL_LIMIT = 500;
 
+export type StockPick = NamedSku & { code: string };
+
 type Props = {
   start: StartDraft;
-  picks: NamedSku[];
-  onPicksChange: (change: (picks: NamedSku[]) => NamedSku[]) => void;
+  picks: StockPick[];
+  onPicksChange: (change: (picks: StockPick[]) => StockPick[]) => void;
 };
 
-function addPicks(picks: NamedSku[], added: NamedSku[]): NamedSku[] {
+function addPicks(picks: StockPick[], added: StockPick[]): StockPick[] {
   const ids = new Set(picks.map((sku) => sku.id));
 
   return [
     ...picks,
     ...added
       .filter((sku) => !ids.has(sku.id))
-      .map(({ id, name }) => ({ id, name })),
+      .map(({ id, name, code }) => ({ id, name, code })),
   ];
 }
 
 export function StartStock({ start, picks, onPicksChange }: Props) {
   const [text, setText] = useState('');
   const [isPickingAll, setIsPickingAll] = useState(false);
-  const [isConfirmed, setIsConfirmed] = useState(false);
-  const { status, error } = start.creating;
+  const bulkPick = useRef(0);
+  const { error } = start.creating;
   const q = toSkuQuery(useDebounced(text, 300));
+  const results = useSkuResults(q, q !== '');
+  const isStale = !results.data || results.problem !== null;
   const pickedIds = new Set(picks.map((sku) => sku.id));
-  const { seed, repeated } = readStockSeed(picks);
-  const isBusy = isConfirmed && status !== 'failed';
+  const { seed, repeated } = readStockSeed(
+    picks.map(({ id, name }) => ({ id, name }))
+  );
+  const isBusy = start.isLocked;
+
+  useEffect(
+    () => () => {
+      bulkPick.current += 1;
+    },
+    []
+  );
+
+  function dropBulkPick() {
+    bulkPick.current += 1;
+    setIsPickingAll(false);
+  }
 
   function drop(id: string) {
+    dropBulkPick();
     onPicksChange((current) => current.filter((sku) => sku.id !== id));
   }
 
   async function pickAll() {
+    const turn = bulkPick.current + 1;
+    bulkPick.current = turn;
     setIsPickingAll(true);
 
     try {
       const found = await readSkusByName(q);
-      onPicksChange((current) => addPicks(current, found));
+
+      if (turn === bulkPick.current) {
+        onPicksChange((current) => addPicks(current, found));
+        setIsPickingAll(false);
+      }
     } catch (cause) {
-      toast.error(explainSkuError(cause));
-    } finally {
-      setIsPickingAll(false);
+      if (turn === bulkPick.current) {
+        toast.error(explainSkuError(cause));
+        setIsPickingAll(false);
+      }
     }
   }
 
   function confirm() {
-    if (!seed || picks.length === 0) {
-      return;
+    if (seed && picks.length > 0) {
+      start.confirm(seed);
     }
-
-    setIsConfirmed(true);
-    start.create();
-    start.openWith(() => seed);
   }
 
   return (
@@ -92,10 +114,13 @@ export function StartStock({ start, picks, onPicksChange }: Props) {
           autoComplete="off"
           maxLength={SKU_QUERY_LIMIT}
           value={text}
-          onChange={(event) => setText(event.target.value)}
+          onChange={(event) => {
+            dropBulkPick();
+            setText(event.target.value);
+          }}
         />
         <div className="rounded-md border">
-          <SkuResults q={q} byCode={q !== ''}>
+          <SkuResults results={results}>
             {(skus, total) => (
               <>
                 {q && total > 1 && total <= PICK_ALL_LIMIT && (
@@ -149,7 +174,10 @@ export function StartStock({ start, picks, onPicksChange }: Props) {
                 type="button"
                 size="sm"
                 variant="ghost"
-                onClick={() => onPicksChange(() => [])}
+                onClick={() => {
+                  dropBulkPick();
+                  onPicksChange(() => []);
+                }}
               >
                 모두 빼기
               </Button>
@@ -163,13 +191,18 @@ export function StartStock({ start, picks, onPicksChange }: Props) {
                   key={sku.id}
                   className="flex items-center justify-between gap-3 py-1 pr-1 pl-3 text-sm"
                 >
-                  <span className="min-w-0 break-words">{sku.name}</span>
+                  <span className="min-w-0 break-words">
+                    {sku.name}
+                    <span className="block text-xs text-gray-500">
+                      {sku.code}
+                    </span>
+                  </span>
                   <Button
                     type="button"
                     size="icon"
                     variant="ghost"
                     className="size-8"
-                    aria-label={`${sku.name} 빼기`}
+                    aria-label={`${sku.name} (${sku.code}) 빼기`}
                     onClick={() => drop(sku.id)}
                   >
                     <X />
@@ -193,7 +226,9 @@ export function StartStock({ start, picks, onPicksChange }: Props) {
         <Button
           type="button"
           className="self-end"
-          disabled={!seed || picks.length === 0 || isPickingAll || isBusy}
+          disabled={
+            !seed || picks.length === 0 || isStale || isPickingAll || isBusy
+          }
           onClick={confirm}
         >
           {isBusy && <Spinner size="sm" />}

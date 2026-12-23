@@ -12,9 +12,8 @@ import { LeaveDialog } from '../components/leave-dialog';
 import { StartCopy } from '../components/start-copy';
 import { StartDrafts } from '../components/start-drafts';
 import { StartName } from '../components/start-name';
-import { StartStock } from '../components/start-stock';
+import { StartStock, type StockPick } from '../components/start-stock';
 import { useStartDraft } from '../lib/use-start-draft';
-import type { NamedSku } from '../model/match-sku';
 
 type View = 'home' | 'name' | 'copy';
 
@@ -27,7 +26,7 @@ export function StartScreen() {
   const [view, setView] = useState<View>('home');
   const [leftView, setLeftView] = useState<View | null>(null);
   const [name, setName] = useState('');
-  const [picks, setPicks] = useState<NamedSku[]>([]);
+  const [picks, setPicks] = useState<StockPick[]>([]);
   const start = useStartDraft(name.trim() !== '' || picks.length > 0);
 
   function goHome() {
@@ -66,6 +65,7 @@ export function StartScreen() {
               <Button
                 type="button"
                 variant="outline"
+                disabled={start.isLocked}
                 autoFocus={leftView === 'name'}
                 onClick={() => setView('name')}
               >
@@ -76,6 +76,7 @@ export function StartScreen() {
               <Button
                 type="button"
                 variant="outline"
+                disabled={start.isLocked}
                 autoFocus={leftView === 'copy'}
                 onClick={() => setView('copy')}
               >
