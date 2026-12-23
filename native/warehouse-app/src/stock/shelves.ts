@@ -44,6 +44,11 @@ export function placedOn(sku: UsualFields, typed: Placed | undefined): Placed {
   return typed ?? { text: usual?.code ?? '', shelf: usual };
 }
 
+/** 그대로 입고해도 되는 칸인지. 비워 둘 수 있는 것은 정해진 선반이 없을 때뿐이다. */
+export const isPlacedRight = (sku: UsualFields, { text, shelf }: Placed) =>
+  !isUsualUnread(sku) &&
+  (shelf !== null || (!text.trim() && sku.usualShelfId === null));
+
 /** 확인을 시작한 뒤 고쳤는지. 적은 번호가 찾은 선반으로 바뀐 것은 고친 것이 아니다. */
 export const isReplaced = (now: Placed | undefined, sent: Placed) =>
   now?.shelf
@@ -137,11 +142,14 @@ export function useShelfPlace(warehouseId: string | null, code: string | null) {
   };
 }
 
+export const CREATE_SHELF = 'create-shelf';
+
 export function useCreateShelf(warehouseId: string | null) {
   const api = useApiClient();
   const qc = useQueryClient();
 
   return useMutation({
+    mutationKey: [CREATE_SHELF, warehouseId],
     mutationFn: (code: string) =>
       api.request<Shelf>({
         method: 'POST',
@@ -156,6 +164,10 @@ export function useCreateShelf(warehouseId: string | null) {
         'racks',
         'rack-locations',
         'warehouse-shelves',
+        // 글자로만 적혀 있던 선반이 등록돼, 다른 상품의 정해진 선반이 될 수 있다.
+        'stock-groups',
+        'sku-warehouse-stock',
+        'putaway-pending',
       ])
         void qc.invalidateQueries({ queryKey: [key] });
     },

@@ -37,6 +37,7 @@ import { ApiError } from '../core/data/httpClient';
 import { StockError, refusalText, stockErrorText } from './api';
 import {
   blockedBySent,
+  copiesInParts,
   LABEL_QUEUE_RECEIVE_PATH,
   labelQueueKey,
   patchQueueCopies,
@@ -50,11 +51,13 @@ import {
   type LabelQueueSort,
   type QueueReceipt,
 } from './labelQueue';
-import { PUT_NOW } from './putaway';
+import { isInboundOf, PUT_NOW } from './putaway';
 import { PutawayButton } from './PutawayView';
 import { ShelfField } from './ShelfField';
 import {
   CHANGED_WHILE_CHECKING,
+  CREATE_SHELF,
+  isPlacedRight,
   isReplaced,
   isUsualUnread,
   noShelfText,
@@ -66,7 +69,7 @@ import {
   type Placed,
 } from './shelves';
 import { SkeletonTableRows } from './Skeleton';
-import { StockWindow } from './StockWindow';
+import { StockWindow, useFocusBack } from './StockWindow';
 
 const SORTS: { value: LabelQueueSort; name: string }[] = [
   { value: 'created', name: '넣은 순' },
@@ -84,20 +87,23 @@ export const QUEUE_CHANGED =
   '인쇄대기 매수가 바뀌었어요. 목록을 다시 확인해 주세요';
 export const RECEIVED_PRINT_AGAIN =
   '입고는 끝났어요. 목록을 다시 확인하고 인쇄를 다시 눌러 주세요';
-export const printedNotRemoved = (
-  items: {
-    productName: string;
-    optionName: string;
-    received: boolean;
-    copies: number;
-  }[]
-) =>
-  `바코드는 인쇄됐는데 목록에서 빼지 못했어요. 아래 줄의 매수를 인쇄한 장수만큼 줄여 주세요. ${items
+export const RECEIVED_COPIES_CHANGED =
+  '입고는 끝났어요. 그 사이 인쇄대기 매수가 바뀌어 인쇄하지 않았어요. 매수를 확인하고 다시 골라 주세요';
+
+const printedList = (items: PrintItem[]) =>
+  items
     .map(
-      (i) =>
-        `${i.productName} · ${i.optionName} (${i.received ? '입고됨' : '미입고'}) ${count(i.copies)}장`
+      ({ line, copies }) =>
+        `${line.productName} · ${line.optionName} (${line.received ? '입고됨' : '미입고'}) ${count(copies)}장`
     )
-    .join(', ')}`;
+    .join(', ');
+
+const printedNotRemoved = (items: PrintItem[]) =>
+  `바코드는 인쇄했는데 목록에서 빼지 못했어요. 아래 줄의 매수를 인쇄한 장수만큼 줄여 주세요. ${printedList(items)}`;
+
+const printedRemoveUnknown = (items: PrintItem[]) =>
+  `바코드는 인쇄했는데 목록에서 뺐는지 확인하지 못했어요. 목록을 다시 불러와 먼저 확인하고, 아직 줄지 않은 줄만 인쇄한 장수만큼 줄여 주세요. ${printedList(items)}`;
+
 const overTotal = (sheets: number) =>
   `한 번에 ${count(LABEL_MAX_TOTAL)}장까지 인쇄할 수 있어요. 지금 ${count(sheets)}장이에요`;
 
@@ -106,16 +112,12 @@ interface PrintItem {
   copies: number;
 }
 
-/** 서버는 한 항목에 200장까지만 받는다. 넘는 줄은 같은 번호로 여러 번 싣는다. */
 const inParts = <T extends object>(
   items: PrintItem[],
   idOf: (line: LabelQueueLine) => T
 ) =>
   items.flatMap(({ line, copies }) =>
-    Array.from({ length: Math.ceil(copies / LABEL_MAX_COPIES) }, (_, i) => ({
-      ...idOf(line),
-      copies: Math.min(copies - i * LABEL_MAX_COPIES, LABEL_MAX_COPIES),
-    }))
+    copiesInParts(copies).map((part) => ({ ...idOf(line), copies: part }))
   );
 
 /** 보낼 입고 한 번. 결과를 모르면 이 본문과 키 그대로 다시 보낸다 */
@@ -197,6 +199,7 @@ export function LabelQueueWindow({
   const unsaved = useRef(drafts);
   const [placed, setPlaced] = useState<Record<string, Placed>>({});
   const [mistake, setMistake] = useState<{ id: string } | null>(null);
+  const [wrongIds, setWrongIds] = useState<ReadonlySet<string>>(new Set());
   const [unsettled, setUnsettled] = useState<Receipt | null>(null);
   const table = useRef<HTMLTableElement>(null);
   const closed = useRef(false);
@@ -215,6 +218,7 @@ export function LabelQueueWindow({
   const consume = useConsumeQueue();
   const receive = useReceiveQueue();
   const { run, busy } = usePrintLabels(prefs, print);
+  useFocusBack();
 
   const lines = queue.data ?? [];
   const isPicked = (id: string) => picked === null || picked.has(id);
@@ -283,7 +287,9 @@ export function LabelQueueWindow({
   useEffect(() => {
     if (mistake)
       table.current
-        ?.querySelector<HTMLInputElement>('[aria-invalid="true"]')
+        ?.querySelector<HTMLInputElement>(
+          `[data-line="${mistake.id}"] .shelfin`
+        )
         ?.focus();
   }, [mistake]);
 
@@ -468,11 +474,14 @@ export function LabelQueueWindow({
       say(`${count(res.deleted)}줄을 지웠어요`);
     });
 
+  const markRight = (id: string) =>
+    setWrongIds((now) => new Set([...now].filter((wrong) => wrong !== id)));
+
   const place = (id: string, next: Placed) => {
     if (latest.current.isSent) return;
 
     setPlaced((now) => ({ ...now, [id]: next }));
-    setMistake((now) => (now?.id === id ? null : now));
+    if (next.shelf) markRight(id);
   };
 
   const focusNextShelf = () => {
@@ -490,12 +499,16 @@ export function LabelQueueWindow({
     setTarget(next);
     setPlaced({});
     setMistake(null);
+    setWrongIds(new Set());
   };
 
   const warn = (detail: string, wrong?: { id: string }) => {
     setError('');
     setMsg('');
-    if (wrong) setMistake(wrong);
+    if (wrong) {
+      setMistake(wrong);
+      setWrongIds((now) => new Set(now).add(wrong.id));
+    }
     show({ kind: 'warn', detail });
 
     return null;
@@ -543,6 +556,7 @@ export function LabelQueueWindow({
       checked.push({ id, sent: { text, shelf: found }, known });
 
       if (isEdited()) return warn(CHANGED_WHILE_CHECKING);
+      if (found) markRight(id);
 
       if (!found && text.trim())
         return warn(unknownShelfText(text, canCreateShelf), { id });
@@ -562,14 +576,28 @@ export function LabelQueueWindow({
     if (runtime) {
       const waiting = await runtime.store.pending(await runtime.getScope());
 
-      if (waiting.some((op) => op.path === LABEL_QUEUE_RECEIVE_PATH))
+      if (
+        waiting.some(
+          (op) =>
+            op.path === LABEL_QUEUE_RECEIVE_PATH ||
+            isInboundOf(
+              op,
+              target,
+              toReceive.map((l) => l.skuId)
+            )
+        )
+      )
         throw new WorkBlockedError();
     }
 
     const list = readLabelQueue(qc, sort, target);
 
     if (list?.status !== 'success') throw new StockError(QUEUE_LOAD_FAILED);
-    if (list.fetchStatus !== 'idle' || isEdited())
+    if (
+      list.fetchStatus !== 'idle' ||
+      isEdited() ||
+      qc.isMutating({ mutationKey: [CREATE_SHELF] }) > 0
+    )
       return warn(CHANGED_WHILE_CHECKING);
 
     const now = toReceive.map((line) =>
@@ -708,17 +736,10 @@ export function LabelQueueWindow({
     try {
       if (done.length)
         await consume.mutateAsync(inParts(done, (l) => ({ id: l.id })));
-    } catch {
-      fail(
-        printedNotRemoved(
-          done.map((i) => ({
-            productName: i.line.productName,
-            optionName: i.line.optionName,
-            received: i.line.received,
-            copies: i.copies,
-          }))
-        )
-      );
+    } catch (err) {
+      const isRefused = err instanceof ApiError && err.outcome === 'rejected';
+      fail(isRefused ? printedNotRemoved(done) : printedRemoveUnknown(done));
+      void refetch();
 
       return 'not-removed';
     }
@@ -838,11 +859,7 @@ export function LabelQueueWindow({
       const keep = (chosenLine: LabelQueueLine) => {
         const line = now.find((l) => l.id === chosenLine.id);
 
-        if (line)
-          items.push({
-            line,
-            copies: Math.min(chosenLine.copies, line.copies),
-          });
+        if (line) items.push({ line, copies: chosenLine.copies });
         else uncovered = true;
       };
 
@@ -859,10 +876,7 @@ export function LabelQueueWindow({
         const line = returned.find((l) => l.skuId === skuId);
 
         if (line) {
-          items.push({
-            line,
-            copies: Math.min(want.get(skuId) ?? 0, line.copies),
-          });
+          items.push({ line, copies: want.get(skuId) ?? 0 });
           continue;
         }
 
@@ -873,6 +887,8 @@ export function LabelQueueWindow({
       setPicked(new Set());
 
       if (!items.length) return fail(RECEIVED_PRINT_AGAIN);
+      if (items.some((i) => !i.line.deleted && i.line.copies < i.copies))
+        return fail(RECEIVED_COPIES_CHANGED);
 
       let printed: 'printed' | 'failed' | 'not-removed' = 'failed';
 
@@ -1097,6 +1113,7 @@ export function LabelQueueWindow({
               {lines.map((line) => (
                 <tr
                   key={line.id}
+                  data-line={line.id}
                   className={line.deleted ? 'muted' : undefined}
                 >
                   <td>
@@ -1145,7 +1162,10 @@ export function LabelQueueWindow({
                         label={`${line.productName} ${line.optionName} 선반`}
                         value={placedOn(line, placed[line.id]).shelf}
                         text={placedOn(line, placed[line.id]).text}
-                        invalid={mistake?.id === line.id}
+                        invalid={
+                          wrongIds.has(line.id) &&
+                          !isPlacedRight(line, placedOn(line, placed[line.id]))
+                        }
                         disabled={isSent}
                         canCreate={canCreateShelf}
                         onText={(text) => place(line.id, { text, shelf: null })}

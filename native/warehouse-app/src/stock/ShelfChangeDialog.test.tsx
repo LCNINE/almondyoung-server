@@ -736,6 +736,13 @@ describe('거절', () => {
       new ConflictError('다른 창고에 정해진 선반이 있어요', 'Conflict'),
       '다른 창고에 정해진 선반이 있어요',
     ],
+    [
+      new ConflictError(
+        '수량이 달라졌어요. 현재 수량을 확인하고 다시 해 주세요',
+        'CONFLICT'
+      ),
+      '수량이 달라졌어요. 현재 수량을 확인하고 다시 해 주세요',
+    ],
     [new ApiError('POST → 404', 404, 'Not Found'), '상품을 찾을 수 없어요'],
     [
       new ApiError(

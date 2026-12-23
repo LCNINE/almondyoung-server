@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { rereadFresh } from '../core/data/invalidateInventory';
 import { useWorkRuntime } from '../core/operations/OperationContext';
 import {
   isTooOldToResend,
@@ -11,8 +12,10 @@ import {
   isActionablePutaway,
   type PutawayPendingItem,
   type ReceiptSource,
+  type SimpleInboundInput,
 } from '../domains/inbound/types';
-import type { QueueReceipt } from './labelQueue';
+import { LABEL_QUEUE_RECEIVE_PATH, type QueueReceipt } from './labelQueue';
+import { CREATE_SHELF } from './shelves';
 import {
   rereadAfterShelfChange,
   shelfChangeOf,
@@ -21,6 +24,7 @@ import {
 
 export const PUT_NOW = '지금 선반에 넣기';
 export const PUTAWAY_BATCH_PATH = '/inbound/putaway/batch';
+const SIMPLE_INBOUND_PATH = '/inbound/simple';
 /** 서버가 한 번에 받는 입고 줄 수 */
 export const PUTAWAY_MAX_LINES = 200;
 
@@ -165,7 +169,37 @@ export function usePutawayRows(
 
 type Target = Omit<QueueReceipt, 'key' | 'state'>;
 
+function warehouseOf({ bodyJson }: StoredOperation): string | null {
+  try {
+    const body: { warehouseId?: string } | null = JSON.parse(bodyJson);
+
+    return body?.warehouseId ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** 결과를 모르는 상품 입고가 이 상품들을 입고한 것인지. 선반을 새로 정했을 수 있다 */
+export function isInboundOf(op: StoredOperation, at: string, skuIds: string[]) {
+  if (op.path !== SIMPLE_INBOUND_PATH || isTooOldToResend(op, Date.now()))
+    return false;
+
+  try {
+    const body: SimpleInboundInput = JSON.parse(op.bodyJson);
+
+    return (
+      body.warehouseId === at &&
+      body.items.some((item) => skuIds.includes(item.skuId))
+    );
+  } catch {
+    return true;
+  }
+}
+
 function targetOf(op: StoredOperation): Target {
+  if (op.path === LABEL_QUEUE_RECEIVE_PATH)
+    return { warehouseId: warehouseOf(op), skuIds: null };
+
   if (op.path !== USUAL_SHELF_PATH) return { warehouseId: null, skuIds: null };
 
   const change = shelfChangeOf(op);
@@ -177,7 +211,7 @@ function targetOf(op: StoredOperation): Target {
   };
 }
 
-/** 이 화면의 창들이 보낸 입고·적치·선반 변경의 결과. 이 화면이 보내지 않은 적치와 선반 변경도 저장된 작업에서 찾아 함께 알린다 */
+/** 이 화면의 창들이 보낸 입고·적치·선반 변경의 결과. 이 화면이 보내지 않은 것도 저장된 작업에서 찾아 함께 알린다 */
 export function useReceipts() {
   const runner = useWorkRuntime()?.runner;
   const qc = useQueryClient();
@@ -201,42 +235,80 @@ export function useReceipts() {
     [put]
   );
 
+  // 선반을 새로 만들면 글자로만 적혀 있던 다른 상품의 정해진 선반이 생길 수 있다.
+  useEffect(
+    () =>
+      qc.getMutationCache().subscribe((event) => {
+        if (event.type !== 'updated') return;
+        if (!['success', 'error'].includes(event.action.type)) return;
+
+        const { mutationId, options } = event.mutation;
+        const [name, at] = options.mutationKey ?? [];
+
+        if (name !== CREATE_SHELF) return;
+
+        put({
+          key: `${CREATE_SHELF} ${mutationId}`,
+          state: 'received',
+          warehouseId: typeof at === 'string' ? at : null,
+          skuIds: null,
+        });
+      }),
+    [qc, put]
+  );
+
   useEffect(() => {
     if (!runner) return;
 
-    const waiting = new Map<string, Target>();
+    const waiting = new Map<string, StoredOperation>();
 
     const look = () => {
       const all = runner
         .getSnapshot()
         .filter((op) =>
-          [PUTAWAY_BATCH_PATH, USUAL_SHELF_PATH].includes(op.path)
+          [
+            PUTAWAY_BATCH_PATH,
+            USUAL_SHELF_PATH,
+            LABEL_QUEUE_RECEIVE_PATH,
+            SIMPLE_INBOUND_PATH,
+          ].includes(op.path)
         );
       const isOld = (op: StoredOperation) => isTooOldToResend(op, Date.now());
       const left = new Map(
         all
           .filter((op) => !isOld(op) && !mine.current.has(op.id))
-          .map((op) => [op.id, targetOf(op)])
+          .map((op) => [op.id, op])
       );
 
       // 너무 오래된 작업은 다시 보내지 않아 결과가 오지 않는다. 입고까지 막아 두지 않는다.
       for (const op of all.filter(isOld)) {
-        if (mine.current.delete(op.id)) waiting.set(op.id, targetOf(op));
+        if (mine.current.delete(op.id)) waiting.set(op.id, op);
       }
 
-      for (const [key, target] of left) {
+      for (const [key, op] of left) {
         if (waiting.has(key)) continue;
 
-        waiting.set(key, target);
-        put({ key, state: 'sent', ...target });
+        waiting.set(key, op);
+        // 상품 입고는 상품 입고 창이 스스로 다시 확인하므로 여기서 막지 않는다.
+        if (op.path !== SIMPLE_INBOUND_PATH)
+          put({ key, state: 'sent', ...targetOf(op) });
       }
 
-      for (const [key, target] of waiting) {
+      for (const [key, op] of waiting) {
         if (left.has(key)) continue;
 
         waiting.delete(key);
-        if (target.isShelfChange) rereadAfterShelfChange(qc);
-        put({ key, state: 'received', ...target });
+
+        if (op.path === SIMPLE_INBOUND_PATH) {
+          void rereadFresh(qc, 'label-queue');
+          continue;
+        }
+
+        if (op.path === USUAL_SHELF_PATH) rereadAfterShelfChange(qc);
+        if (op.path === LABEL_QUEUE_RECEIVE_PATH)
+          rereadAfterShelfChange(qc, ['label-queue']);
+
+        put({ key, state: 'received', ...targetOf(op) });
       }
     };
 

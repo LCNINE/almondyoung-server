@@ -15,7 +15,12 @@ import { useWorkRuntime } from './OperationContext';
 import { workStatus } from './workStatus';
 import { Button } from '../design/Button';
 import { useWorkReadiness } from './useWorkReadiness';
-import { AreaContext, isShelfChange, type WorkNavigator } from './workArea';
+import {
+  AreaContext,
+  isApartFromBox,
+  isShelfChange,
+  type WorkNavigator,
+} from './workArea';
 import { isBoxCheck, shipmentOf, useBoxChecksHosted } from './boxChecks';
 import { BoxChecks } from './BoxCheckList';
 import { useDeviceWorkReport } from './deviceWorkReport';
@@ -46,7 +51,8 @@ export function useWorkAreaBlocked(
     (op) =>
       !isShelfChange(op) &&
       (box
-        ? shipmentOf(op.path) === box || (!boxOnly && !shipmentOf(op.path))
+        ? shipmentOf(op.path) === box ||
+          (!boxOnly && !shipmentOf(op.path) && !isApartFromBox(op))
         : !isBoxCheck(op))
   );
   if (scanAllowance && operations.length) {

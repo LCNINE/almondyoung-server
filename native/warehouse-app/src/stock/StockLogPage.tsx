@@ -117,6 +117,17 @@ function cancelReason(err: unknown): string {
   return stockErrorText(err);
 }
 
+const OWN_CANCEL: Array<[string, string]> = [
+  ['MOVE', 'putaway_internal_move'],
+  ['ADJUST_DOWN', 'RETURN'],
+];
+
+/** 적치와 회송은 입고 화면에서만 취소한다 */
+const hasOwnCancel = (row: StockEventRow) =>
+  OWN_CANCEL.some(
+    ([type, reason]) => row.transitionType === type && row.reason === reason
+  );
+
 const rowState = (row: StockEventRow) => {
   if (row.cancelled) {
     return '취소됨';
@@ -351,7 +362,11 @@ export function StockLogPage() {
             {events.isLoading && <SkeletonTableRows cols={COLS.length + 1} />}
             {rows.map((row) => {
               const state = rowState(row);
-              const reason = eventReason(row) ?? '';
+              const isOwn = hasOwnCancel(row);
+              const reason =
+                isOwn && !state
+                  ? '입고 화면에서 취소하는 기록이에요'
+                  : (eventReason(row) ?? '');
               const why = state && reason === '취소' ? '' : reason;
 
               return (
@@ -360,7 +375,7 @@ export function StockLogPage() {
                     <input
                       type="checkbox"
                       aria-label={`${rowName(row)} 선택`}
-                      disabled={state !== '' || cancelling || loading}
+                      disabled={state !== '' || isOwn || cancelling || loading}
                       checked={picked.has(row.id)}
                       onChange={(e) => toggle(row.id, e.target.checked)}
                     />

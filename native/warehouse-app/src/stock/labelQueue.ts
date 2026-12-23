@@ -5,6 +5,7 @@ import {
   type NetworkMode,
   type QueryClient,
 } from '@tanstack/react-query';
+import { LABEL_MAX_COPIES } from '@packages/domain-types/inventory-label';
 import { useApiClient } from '../core/data/ApiClientProvider';
 import type { ApiClient } from '../core/data/httpClient';
 import type { ShelfSku } from './shelves';
@@ -30,7 +31,7 @@ export interface LabelQueueLine extends ShelfSku {
 export interface QueueReceipt {
   key: string;
   state: 'sent' | 'received' | 'rejected';
-  /** 앱을 다시 켜기 전에 보낸 적치는 창고와 상품을 몰라 null 이고, 모든 상품에 걸린 것으로 본다 */
+  /** 앱을 다시 켜기 전에 보낸 적치는 창고와 상품을, 인쇄대기 입고는 상품을 몰라 null 이고, 모두에 걸린 것으로 본다 */
   warehouseId: string | null;
   skuIds: string[] | null;
   /** 정해진 선반을 바꾼 것. 인쇄대기 목록을 저절로 다시 읽지 않아 창이 직접 읽어야 한다 */
@@ -72,6 +73,14 @@ export interface LabelQueueReceiveBody {
 
 const PATH = '/inventory/label-queue';
 export const LABEL_QUEUE_RECEIVE_PATH = `${PATH}/receive`;
+/** 서버가 한 번에 받는 줄 수 */
+const MAX_ITEMS = 500;
+
+/** 서버는 한 항목에 200장까지만 받는다. 넘으면 나눠 싣는다. */
+export const copiesInParts = (copies: number) =>
+  Array.from({ length: Math.ceil(copies / LABEL_MAX_COPIES) }, (_, i) =>
+    Math.min(copies - i * LABEL_MAX_COPIES, LABEL_MAX_COPIES)
+  );
 
 interface LabelQueueList {
   lines?: LabelQueueLine[];
@@ -131,12 +140,14 @@ export function useAddToLabelQueue() {
   const api = useApiClient();
 
   return useQueueMutation(
-    (items: { skuId: string; copies: number; received: boolean }[]) =>
-      api.request<{ added: number }>({
-        method: 'POST',
-        path: PATH,
-        body: { items },
-      })
+    async (items: { skuId: string; copies: number; received: boolean }[]) => {
+      for (let i = 0; i < items.length; i += MAX_ITEMS)
+        await api.request<{ added: number }>({
+          method: 'POST',
+          path: PATH,
+          body: { items: items.slice(i, i + MAX_ITEMS) },
+        });
+    }
   );
 }
 

@@ -1,6 +1,5 @@
 import { Select } from '../core/design/Select';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { LABEL_MAX_COPIES } from '@packages/domain-types/inventory-label';
 import { useQueryClient } from '@tanstack/react-query';
 import { useWarehouse } from '../app/warehouse-context';
 import { useApiClient } from '../core/data/ApiClientProvider';
@@ -38,6 +37,7 @@ import {
 } from './api';
 import {
   blockedBySent,
+  copiesInParts,
   isReceiptOf,
   useAddToLabelQueue,
   type QueueReceipt,
@@ -48,6 +48,8 @@ import { ShelfField } from './ShelfField';
 import { ShelfHelp } from './ShelfHelp';
 import {
   CHANGED_WHILE_CHECKING,
+  CREATE_SHELF,
+  isPlacedRight,
   isReplaced,
   isUsualUnread,
   noShelfText,
@@ -98,7 +100,7 @@ interface Scan {
 type Mistake =
   | { kind: 'no-qty' }
   | { kind: 'scanned-qty' }
-  | { kind: 'shelf'; skuId: string };
+  | { kind: 'shelf'; skuId: string; unread?: true };
 
 const NO_RECEIPTS: QueueReceipt[] = [];
 
@@ -162,6 +164,8 @@ interface IoDialogProps {
   onHistory(group: StockGroup, sku: StockSku): void;
   onOpenQueue(): void;
   onPutaway(warehouseId: string, skuId?: string): void;
+  /** 인쇄대기 창이 위에 떠 있어 만질 수 없다 */
+  covered?: boolean;
   queueReceipts?: QueueReceipt[];
   prefs?: DevicePrefs;
 }
@@ -189,6 +193,7 @@ function IoWindow({
   onHistory,
   onOpenQueue,
   onPutaway,
+  covered = false,
   queueReceipts = NO_RECEIPTS,
   prefs = localStoragePrefs,
 }: IoDialogProps) {
@@ -229,6 +234,9 @@ function IoWindow({
   const canCreateShelf = permissions.data?.createShelf === true;
   const [placed, setPlaced] = useState<Record<string, Placed>>({});
   const [mistake, setMistake] = useState<Mistake | null>(null);
+  const [wrongShelves, setWrongShelves] = useState<
+    Record<string, { unread?: true }>
+  >({});
   const box = useRef<HTMLElement>(null);
   const barInput = useRef<HTMLInputElement>(null);
   const failures = useRef<string[]>([]);
@@ -294,7 +302,11 @@ function IoWindow({
   useEffect(() => {
     if (mistake)
       box.current
-        ?.querySelector<HTMLInputElement>('[aria-invalid="true"]')
+        ?.querySelector<HTMLInputElement>(
+          mistake.kind === 'shelf'
+            ? `[data-sku="${mistake.skuId}"] .shelfin`
+            : '.qty[aria-invalid="true"]'
+        )
         ?.focus();
   }, [mistake]);
 
@@ -309,12 +321,30 @@ function IoWindow({
 
   const entryOf = (skuId: string) => entries.current.get(skuId) ?? 0;
 
+  const markRight = (skuId: string) =>
+    setWrongShelves((now) => without(now, skuId));
+
+  /** 선반을 읽었으면 읽지 못한 표시만 지우고, 칸이 맞는지는 적힌 것으로 정한다. */
+  const markRead = (skuId: string) =>
+    setWrongShelves((now) =>
+      now[skuId]?.unread ? { ...now, [skuId]: {} } : now
+    );
+
+  const isWrongShelf = (s: StockSku) => {
+    const wrong = wrongShelves[s.skuId];
+
+    return (
+      wrong !== undefined &&
+      (wrong.unread === true || !isPlacedRight(s, placedOf(s)))
+    );
+  };
+
   /** `isSameEntry` 는 적어 둔 번호의 선반이 칸을 떠난 뒤 찾아진 것이라 새로 적은 것으로 세지 않는다. */
   const place = (skuId: string, next: Placed, isSameEntry = false) => {
     if (!isSameEntry) entries.current.set(skuId, entryOf(skuId) + 1);
 
     setPlaced((p) => ({ ...p, [skuId]: next }));
-    setMistake((m) => (m?.kind === 'shelf' && m.skuId === skuId ? null : m));
+    if (next.shelf) markRight(skuId);
   };
 
   const isWrongQty = (skuId: string) => {
@@ -331,6 +361,11 @@ function IoWindow({
   const refuse = (detail: string, wrong: Mistake) => {
     setErr('');
     setMistake(wrong);
+    if (wrong.kind === 'shelf')
+      setWrongShelves((now) => ({
+        ...now,
+        [wrong.skuId]: { unread: wrong.unread },
+      }));
     show({ kind: 'warn', detail });
   };
 
@@ -353,16 +388,20 @@ function IoWindow({
 
     prefs.set(IO_LABEL_QUEUE_KEY, next);
     setQueuePref(next);
+    // 체크 칸에 포커스가 남으면 다음에 찍은 바코드를 잃는다.
+    if (tab === 'bar') barInput.current?.focus();
   };
 
   const queue = (done: Line[], on = toQueue) => {
     const items = done
       .filter((l) => l.quantity > 0)
-      .map((l) => ({
-        skuId: l.skuId,
-        copies: Math.min(l.quantity, LABEL_MAX_COPIES),
-        received: true,
-      }));
+      .flatMap((l) =>
+        copiesInParts(l.quantity).map((copies) => ({
+          skuId: l.skuId,
+          copies,
+          received: true,
+        }))
+      );
 
     if (!on || !items.length) return;
 
@@ -452,6 +491,7 @@ function IoWindow({
       if (isLatest()) {
         rereading.current.delete(skuId);
         patchSku(skuId, () => usual);
+        markRead(skuId);
       }
 
       dropPlaced(skuId, sentEntry);
@@ -484,6 +524,7 @@ function IoWindow({
         canRememberUsual: stock.canRememberUsual === true,
       }));
       rereading.current.delete(skuId);
+      markRead(skuId);
     } catch {
       if (!isLatest()) return;
 
@@ -650,11 +691,12 @@ function IoWindow({
           rereading.current.delete(skuId);
           known = { ...s, ...usual };
           patchSku(skuId, () => usual);
+          markRead(skuId);
         } catch (e) {
           if (!isLatest())
             return show({ kind: 'warn', detail: CHANGED_WHILE_CHECKING });
 
-          return refuse(stockErrorText(e), wrong);
+          return refuse(stockErrorText(e), { ...wrong, unread: true });
         }
       }
 
@@ -672,6 +714,7 @@ function IoWindow({
       if (!found && usualShelf(known))
         return refuse(noShelfText(skuName), wrong);
 
+      markRight(skuId);
       lines.push({
         skuId,
         name: skuName,
@@ -686,7 +729,10 @@ function IoWindow({
     const blockedNow = blockedOf(at, skuIds);
 
     if (blockedNow) return show({ kind: 'warn', detail: blockedNow });
-    if (lines.some((l) => rereading.current.has(l.skuId)))
+    if (
+      lines.some((l) => rereading.current.has(l.skuId)) ||
+      qc.isMutating({ mutationKey: [CREATE_SHELF] }) > 0
+    )
       return show({ kind: 'warn', detail: CHANGED_WHILE_CHECKING });
 
     const sentEntries = new Map(skuIds.map((id) => [id, entryOf(id)]));
@@ -1020,7 +1066,7 @@ function IoWindow({
           const n = Number(qty[s.skuId] || 0);
 
           return (
-            <tr key={s.skuId}>
+            <tr key={s.skuId} data-sku={s.skuId}>
               <td className="code">{s.barcodes[0] ?? '-'}</td>
               {mode === 'in' ? (
                 <td>
@@ -1030,9 +1076,7 @@ function IoWindow({
                     label={`${s.skuName} 위치`}
                     value={placedOf(s).shelf}
                     text={placedOf(s).text}
-                    invalid={
-                      mistake?.kind === 'shelf' && mistake.skuId === s.skuId
-                    }
+                    invalid={isWrongShelf(s)}
                     canCreate={canCreateShelf}
                     onText={(text) => place(s.skuId, { text, shelf: null })}
                     onPick={(shelf, _created, enteredAt) =>
@@ -1103,7 +1147,7 @@ function IoWindow({
   );
 
   return (
-    <div className="dim">
+    <div className="dim" inert={covered || undefined}>
       <section
         ref={box}
         className="popbox"
@@ -1191,6 +1235,7 @@ function IoWindow({
                           setQty({});
                           setPlaced({});
                           setMistake(null);
+                          setWrongShelves({});
                         }}
                       >
                         {g.groupName}

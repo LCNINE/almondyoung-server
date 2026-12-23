@@ -33,6 +33,7 @@ import type { LabelQueueLine } from './labelQueue';
 import {
   QUEUE_CHANGED,
   QUEUE_LOAD_FAILED,
+  RECEIVED_COPIES_CHANGED,
   RECEIVED_PRINT_AGAIN,
 } from './LabelQueueWindow';
 import { PUTAWAY_BATCH_PATH } from './putaway';
@@ -78,7 +79,9 @@ interface State {
   skipped: Skip[];
   listFails: boolean;
   listFailsAfterReceive: boolean;
-  consumeFails: boolean;
+  consumeFails: boolean | Error;
+  /** 입고하는 사이 다른 곳에서 한 장 줄어드는 줄 */
+  shrinkOnReceive: string[];
   patchFails: Set<string>;
   patchGate: Promise<void> | null;
   listFailsAfterPatch: boolean;
@@ -124,6 +127,7 @@ function server(over: Partial<State> = {}) {
     listFails: false,
     listFailsAfterReceive: false,
     consumeFails: false,
+    shrinkOnReceive: [],
     patchFails: new Set(),
     patchGate: null,
     listFailsAfterPatch: false,
@@ -184,6 +188,16 @@ function server(over: Partial<State> = {}) {
       );
 
       return { items, total: items.length };
+    }
+    if (call.path.endsWith('/columns')) return [{ columnName: 'Q' }];
+    if (call.path.includes('/racks?')) return [];
+    if (call.path.endsWith('/shelves')) {
+      state.usual = {
+        ...state.usual,
+        'w-1': { ...state.usual['w-1'], ...state.usualAfterPutaway },
+      };
+
+      return { id: 'loc-Q-01-01', code: 'Q-01-01' };
     }
     if (call.path === '/inventory/warehouses')
       return [
@@ -266,13 +280,18 @@ function server(over: Partial<State> = {}) {
 
       for (const row of state.lines)
         if (state.deleteOnReceive.includes(row.id)) row.deleted = true;
+      for (const row of state.lines)
+        if (state.shrinkOnReceive.includes(row.id)) row.copies -= 1;
 
       return state.receiveReturnsNoIds
         ? { received: 0, lineIds: [] }
         : { received: lineIds.length, lineIds };
     }
     if (call.path === '/inventory/label-queue/consume') {
-      if (state.consumeFails) throw new Error('consume down');
+      if (state.consumeFails)
+        throw state.consumeFails === true
+          ? new Error('consume down')
+          : state.consumeFails;
 
       const items = body.items as { id: string; copies: number }[];
       assertCopies(items);
@@ -704,11 +723,24 @@ describe('바코드 인쇄대기 창', () => {
     fireEvent.click(printButton(box));
 
     expect(await within(box).findByRole('alert')).toHaveTextContent(
-      '바코드는 인쇄됐는데 목록에서 빼지 못했어요. 아래 줄의 매수를 인쇄한 장수만큼 줄여 주세요. 펜슬 · 화이트 (입고됨) 10장'
+      '바코드는 인쇄했는데 목록에서 뺐는지 확인하지 못했어요. 목록을 다시 불러와 먼저 확인하고, 아직 줄지 않은 줄만 인쇄한 장수만큼 줄여 주세요. 펜슬 · 화이트 (입고됨) 10장'
     );
     expect(within(box).getByRole('alert')).not.toHaveTextContent('지워');
     expect(bodyOf(calls, '/inventory/label-queue/consume')).toHaveLength(1);
     expect(printButton(box)).toHaveAccessibleName('선택한 0줄 인쇄 · 0장');
+  });
+
+  it('목록 빼기를 서버가 거절했으면 빼지 못했다고 알린다', async () => {
+    const { box } = await openQueue({
+      consumeFails: new ApiError('거절', 400, 'Bad Request'),
+    });
+    pick(box, '화이트');
+
+    fireEvent.click(printButton(box));
+
+    expect(await within(box).findByRole('alert')).toHaveTextContent(
+      '바코드는 인쇄했는데 목록에서 빼지 못했어요. 아래 줄의 매수를 인쇄한 장수만큼 줄여 주세요. 펜슬 · 화이트 (입고됨) 10장'
+    );
   });
 
   it('인쇄하는 동안은 창을 닫을 수 없다', async () => {
@@ -907,6 +939,24 @@ describe('바코드 인쇄대기 창', () => {
       await within(box).findByText(RECEIVED_PRINT_AGAIN)
     ).toBeInTheDocument();
   });
+
+  it.each(['q2', 'q4r'])(
+    '입고 뒤 고른 매수보다 줄어든 줄이 있으면 아무것도 인쇄하지 않는다 (%s)',
+    async (id) => {
+      const { box, calls } = await openQueue({ shrinkOnReceive: [id] });
+      pick(box, '블랙');
+      pick(box, '블루');
+
+      await receiveAndPrint(box);
+
+      expect(await within(box).findByRole('alert')).toHaveTextContent(
+        RECEIVED_COPIES_CHANGED
+      );
+      expect(bodyOf(calls, '/inventory/label-queue/receive')).toHaveLength(1);
+      expect(bodyOf(calls, '/inventory/labels/skus')).toEqual([]);
+      expect(printButton(box)).toHaveAccessibleName('선택한 0줄 인쇄 · 0장');
+    }
+  );
 
   it('입고 뒤 다시 읽은 목록에서 지운 옵션이 된 줄은 인쇄하지 않는다', async () => {
     const { box, calls } = await openQueue({ deleteOnReceive: ['q2'] });
@@ -1196,7 +1246,7 @@ describe('바코드 인쇄대기 창', () => {
     );
     await waitFor(() =>
       expect(within(box).getByRole('alert')).toHaveTextContent(
-        '바코드는 인쇄됐는데 목록에서 빼지 못했어요. 아래 줄의 매수를 인쇄한 장수만큼 줄여 주세요. 펜슬 · 화이트 (입고됨) 10장, 펜슬 · 블루 (입고됨) 2장'
+        '바코드는 인쇄했는데 목록에서 뺐는지 확인하지 못했어요. 목록을 다시 불러와 먼저 확인하고, 아직 줄지 않은 줄만 인쇄한 장수만큼 줄여 주세요. 펜슬 · 화이트 (입고됨) 10장, 펜슬 · 블루 (입고됨) 2장'
       )
     );
     expect(within(box).getByRole('alert')).not.toHaveTextContent(
@@ -1976,7 +2026,12 @@ describe('바코드 인쇄대기 창', () => {
       expect(bodyOf(calls, '/inventory/labels/skus')).toEqual([]);
 
       typeShelf(box, '블루', 'Z');
-      expect(shelf(box, '블루')).not.toHaveAttribute('aria-invalid');
+      expect(shelf(box, '블루')).toHaveAttribute('aria-invalid', 'true');
+      typeShelf(box, '블루', 'Z-02-11');
+      fireEvent.keyDown(shelf(box, '블루'), { key: 'Enter' });
+      await waitFor(() =>
+        expect(shelf(box, '블루')).not.toHaveAttribute('aria-invalid')
+      );
     }
   );
 
@@ -1997,6 +2052,79 @@ describe('바코드 인쇄대기 창', () => {
       expect(receives(calls)).toEqual([]);
     }
   );
+
+  it('다른 줄에서 틀려도 앞서 틀린 줄의 표시는 고칠 때까지 남고, 비워도 되는 줄은 비우면 지워진다', async () => {
+    const { box } = await twoWaiting();
+    await settle();
+    typeShelf(box, '그린', 'q0101');
+    fireEvent.click(receiveButton(box));
+    await waitFor(() => expect(shelf(box, '그린')).toBeInvalid());
+
+    typeShelf(box, '블루', '');
+    fireEvent.click(receiveButton(box));
+    await waitFor(() => expect(shelf(box, '블루')).toHaveFocus());
+    expect(shelf(box, '블루')).toBeInvalid();
+    expect(shelf(box, '그린')).toBeInvalid();
+
+    typeShelf(box, '그린', '');
+    expect(shelf(box, '그린')).not.toBeInvalid();
+    expect(shelf(box, '블루')).toBeInvalid();
+  });
+
+  it('선반을 새로 만들면 다른 줄의 정해진 선반을 다시 읽고, 적은 것은 남긴 채 새 선반으로 입고한다', async () => {
+    const { box, calls } = await twoWaiting({
+      createShelf: true,
+      usualAfterPutaway: { 'sku-5': usualAt('Q-01-01') },
+    });
+    await settle();
+    typeShelf(box, '블루', 'q0101');
+    fireEvent.click(
+      await within(box).findByRole('option', { name: 'Q-01-01 새로 만들기' })
+    );
+
+    await waitFor(() => expect(shelf(box, '그린')).toHaveValue('Q-01-01'));
+    expect(shelf(box, '블루')).toHaveValue('Q-01-01');
+
+    await waitFor(() => expect(receiveButton(box)).toBeEnabled());
+    fireEvent.click(receiveButton(box));
+    await waitFor(() => expect(receives(calls)).toHaveLength(1));
+    expect(receives(calls)[0].body).toMatchObject({
+      shelves: [
+        { id: 'q4', locationId: 'loc-Q-01-01' },
+        { id: 'q5', locationId: 'loc-Q-01-01' },
+      ],
+    });
+  });
+
+  it.each([
+    ['같은 상품이면 기다린다', 'sku-5', 0],
+    ['다른 상품이면 막지 않는다', 'sku-9', 1],
+  ])('결과를 모르는 상품 입고가 있을 때 %s', async (_, skuId, sentCount) => {
+    const store = createOperationStore(crypto.randomUUID());
+    await store.begin({
+      id: 'typed',
+      scope: 'worker',
+      resource: '/inbound/simple:w-1',
+      path: '/inbound/simple',
+      method: 'POST',
+      bodyJson: JSON.stringify({
+        warehouseId: 'w-1',
+        items: [{ skuId, quantity: 1 }],
+      }),
+      createdAt: Date.now(),
+    });
+    await store.finish('typed', 'uncertain');
+    const { box, calls } = await twoWaiting({ store });
+
+    fireEvent.click(receiveButton(box));
+
+    if (!sentCount)
+      expect(await within(box).findByRole('alert')).toHaveTextContent(
+        '처리 여부를 먼저 확인해 주세요.'
+      );
+    await settle();
+    expect(receives(calls)).toHaveLength(sentCount);
+  });
 
   it('정해진 선반을 읽지 못한 줄이 있으면 입고존에 넣지 않고 막는다', async () => {
     const { box, calls } = await twoWaiting({

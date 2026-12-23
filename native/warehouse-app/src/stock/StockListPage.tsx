@@ -1127,6 +1127,7 @@ export function StockListPage({
           onHistory={(group, sku) => setDialog({ kind: 'history', group, sku })}
           onOpenQueue={() => setDialog({ kind: 'queue' })}
           onPutaway={openPutaway}
+          covered={dialog?.kind === 'queue'}
           queueReceipts={io.mode === 'in' ? queueReceipts : undefined}
           prefs={prefs}
         />

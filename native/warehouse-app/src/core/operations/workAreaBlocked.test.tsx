@@ -23,6 +23,7 @@ const watch = (paths: string[]) =>
       box: useWorkAreaBlocked('outbound', {
         path: '/shipments/s-1/simple-outbound-scans',
       }),
+      inbound: useWorkAreaBlocked('inbound'),
       name: useOtherWorkName(),
     }),
     {
@@ -46,6 +47,16 @@ it('결과를 모르는 선반 변경은 이동과 출고 박스 스캔을 막�
   expect(watch(['/movement/usual-shelf'])).toEqual({
     move: false,
     box: false,
+    inbound: false,
+    name: null,
+  });
+});
+
+it('결과를 모르는 묶음 적치는 입고만 막고 출고 박스 스캔은 막지 않는다', () => {
+  expect(watch(['/inbound/putaway/batch'])).toEqual({
+    move: false,
+    box: false,
+    inbound: true,
     name: null,
   });
 });
@@ -54,11 +65,13 @@ it('다른 남은 작업은 그대로 막고, 막은 작업의 이름만 알린�
   expect(watch(['/movement/usual-shelf', '/movement/move'])).toEqual({
     move: true,
     box: true,
+    inbound: false,
     name: '적치·이동',
   });
   expect(watch(['/movement/usual-shelf', '/inbound/simple'])).toEqual({
     move: false,
     box: true,
+    inbound: true,
     name: '입고',
   });
 });
