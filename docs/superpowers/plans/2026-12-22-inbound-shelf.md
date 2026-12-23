@@ -57,15 +57,31 @@
     - 관리자 웹도 같다. 출고 창의 배치는 바꾸지 않는다.
 19. 이번 범위가 아닌 것: 출고 창(화면과 요청 본문이 지금 그대로), 옛 `/putaway` 화면, 발주 입고, 선적 상자 입고, 적치 수량 나누기, 새 적치 화면에서의 적치 취소.
 
+20. 선반 변경 (물류앱 `옵션 수정` 창)
+    - `옵션명` 아래 `정해진 선반` 줄. 선반 번호(없으면 `없음`)가 테두리 있는 칸 모양의 단추이고 오른쪽 끝에 연필 그림이 있다. 올리면 배경이 연한 회색, 테두리와 연필이 조금 진해진다(파란색 아님). 옆에 `선반 내역` 단추.
+    - 누르면 `선반 변경` 창(w2). 안내 `정해진 선반을 새 선반으로 바꿔요` / `다음부터 입고할 때 새 선반이 미리 채워져요`. 줄: `옵션명`, `정해진 선반`, `새 선반`.
+    - `새 선반` 은 `ShelfField` 를 그대로 쓴다. 빈칸 글씨 `예: A-01-02`(얇고 연한 회색), 비었을 때 목록 아래 글 `선반 바코드를 찍거나 번호를 적어 주세요`, 칸 밑 글은 입고용 문구 대신 고르면 `새로 정할 선반이에요`, 지금 선반이면 `지금 정해진 선반이에요`.
+    - 체크 `지금 있는 물건도 새 선반으로 옮기기`(처음부터 켜짐, 옮길 물건이 없으면 숨김). 표는 `현재 위치`·`현재 수량`·`옮길 수량`. 켜면 다른 선반의 정상 재고를 전부 옮긴다. 끄면 정해진 선반만 바뀐다. 재고가 없으면 `재고가 없어서 정해진 선반만 바꿔요`.
+    - 입고존 같은 시스템 자리의 재고는 여기서 옮기지 않는다(적치 대기 줄이 어긋난다). 표에는 보이고 옮길 수량 칸에 `적치에서 넣어요`.
+    - `변경하기`. 비면 `새 선반을 넣어 주세요`, 없으면 `없는 선반이에요 <적은 글자>`, 지금 선반이고 옮길 것도 없으면 `이미 정해진 선반이에요`. 성공하면 창을 닫고 수정 창으로 돌아와 `<옵션> 정해진 선반 변경 → <선반>`(옮겼으면 ` · N개 옮김`).
+    - 물건 옮기기와 선반 바꾸기는 한 번에 되거나 둘 다 안 된다. 결과를 모르면 같은 키와 본문으로 다시 확인한다. 권한은 `inventory.stock.operate`, 없으면 단추가 아니라 글자로 보인다.
+    - 다른 창고의 선반이 정해져 있는 상품은 바꾸지 않는다: 409 `다른 창고에 정해진 선반이 있어요`.
+21. 선반 내역 (물류앱)
+    - `선반 내역` 창. 상품명·옵션명, 고르기 단추 `전체`·`정해진 선반 변경`·`물건 옮김`, 표 `일시`·`내용`·`이전 선반`·`바뀐 선반`·`옮긴 수량`·`작업자`. 최근 것부터. 더 있으면 `더 보기`.
+    - `물건 옮김` 은 이미 있는 이동 기록(같은 창고 안 MOVE)을 읽는다. `정해진 선반 변경` 은 새 표에 남긴 것만 보이므로 배포 뒤의 것부터 나온다. 선반을 처음 기억한 것도 남긴다(이전 선반 `없음`).
+    - 작업자 이름은 앱에 이미 있는 이름 조회(`domains/inbound/staffNames.tsx`)를 쓴다. 기록에 작업자가 없으면 `-`.
+    - 빈 문구 `아직 선반이 바뀐 적이 없어요` / `정해진 선반이 바뀐 적이 없어요` / `선반을 옮긴 적이 없어요`.
+    - 내역이 있는 `옵션 내역` 창은 바꾸지 않는다. 관리자 웹에는 넣지 않는다.
+
 ## Global Constraints
 
 - 공개 레포다. 코드·주석·커밋·문서에 외부 주문관리 프로그램 이름, 테넌트 값, 이슈 번호를 적지 않는다. 커밋에 공동저자 줄을 넣지 않는다.
 - 새 주석은 꼭 필요한 로직 한 줄만. 특수 인용부호 금지. 있는 주석은 지우지 않는다.
 - 논리 단위 사이와 return 앞에 빈 줄. 한 줄 for-if 금지. 화면 문구는 위 Spec 글자 그대로.
-- core: 서비스는 `@app/shared` 도메인 예외, 트랜잭션은 `this.dbService.run(cb, tx)`, `any`/`as` 금지, 인벤토리 새 쿼리는 `db.query.*` 금지. DB 스키마 변경 없음(마이그레이션 없음).
+- core: 서비스는 `@app/shared` 도메인 예외, 트랜잭션은 `this.dbService.run(cb, tx)`, `any`/`as` 금지, 인벤토리 새 쿼리는 `db.query.*` 금지. DB 스키마 변경은 Task 8 의 새 표 하나뿐이다(추가만).
 - `locationId` 가 없는 `/inbound/simple` 과 `shelves` 가 없는 `/inventory/label-queue/receive` 요청의 동작·멱등 해시·이벤트 키는 지금과 같아야 한다(배포된 앱이 계속 쓴다).
 - 테스트는 바꾼 스펙 파일만, `--maxWorkers=2`. 전체 스위트·로컬 서버·도커를 띄우지 않는다. DB 통합 스펙은 작성만 하고 실행하지 못했다고 보고한다.
-- 배포 순서: core → 관리자 웹 → 물류앱. 옛 core 는 `locationId`·`shelves` 를 버리고 입고존에 넣는다.
+- 배포 순서: core DB 마이그레이션 → core → 관리자 웹 → 물류앱. 새 core 는 입고·적치하며 선반을 기억할 때 새 표에 적으므로 마이그레이션이 먼저다. 옛 core 는 `locationId`·`shelves` 를 버리고 입고존에 넣는다.
 
 ## Review Focus
 
@@ -178,7 +194,33 @@
 - [ ] Step 2: 구현. 결과 확인 중(`pending`)과 또 입고할까요? 흐름이 선반을 잃지 않게 `IoLine` 에 선반을 싣고, 성공 문구에 선반을 붙인다.
 - [ ] Step 3: `npm run test:admin-web -- --maxWorkers=2 <바꾼 스펙>` 와 `mutation-guard.gate.spec.ts` 통과. 커밋.
 
-### Task 7: 마지막 확인
+### Task 8: core — 정해진 선반 바꾸기와 선반 내역
+
+**Files:**
+- Modify: `apps/core/src/modules/inventory/schema/inventory.schema.ts`, `core/services/usual-shelf.ts`, `movement/{controllers,services,dto}`, `inbound/services/inbound.service.ts`(기억할 때 작업자 넘김)
+- Create: `apps/core/drizzle/<timestamp>_add-sku-shelf-changes.sql`(`npm run db:generate:core -- --name add-sku-shelf-changes`, DB 접속 없음. 적용하지 않는다)
+
+**Produces:**
+- 표 `sku_shelf_changes`: `id`, `sku_id`(cascade), `warehouse_id`, `from_location_id`·`to_location_id`(set null), `from_code`·`to_code`(그때 번호를 남김), `actor_id` null 가능, `occurred_at`. 색인 `(sku_id, warehouse_id, occurred_at)`.
+- `POST /movement/usual-shelf` `{skuId, warehouseId, toLocationId, moves: [{fromLocationId, quantity}], idempotencyKey, contractVersion: 2}` → `{changed: boolean, movedQuantity: number, toCode: string}`. 권한 `inventory.stock.operate`. `moves` 는 비어도 된다.
+- `GET /movement/shelf-history?skuId=&warehouseId=&kind=all|usual|move&cursor=` → `{items: [{id, kind, occurredAt, fromCode, toCode, quantity: number|null, actorId: string|null}], nextCursor: string|null}`. 한 쪽 50건. 권한 `inventory.stock.read`.
+
+- [ ] Step 1: 실패 스펙 — 선반만 바꿈 / 물건과 함께 옮김 / 수량이 모자라면 선반도 안 바뀜 / 같은 키 재시도는 한 번만 / 다른 창고·중지·시스템 도착 선반은 400 / 시스템 자리에서 옮기기는 400 / 다른 창고에 정해져 있으면 409 / 가져온 상품위치만 있던 상품은 그 번호가 `fromCode` / 처음 기억한 선반도 기록 / 내역은 두 종류를 시각순으로 섞고 쪽을 넘겨도 빠지거나 겹치지 않음.
+- [ ] Step 2: 구현. 이동은 `moveImmediately` 의 안쪽을 같은 트랜잭션으로 함께 쓴다(기존 `/movement/move` 의 응답·멱등 해시·이벤트 키는 그대로). 잠금 순서는 재고 → 상품변형 → 로케이션.
+- [ ] Step 3: 생성된 SQL 이 추가만 있는지 읽는다. 유닛 스펙·`route-classification.spec.ts` 통과, 통합 스펙은 작성만. 스키마·SQL·meta 를 한 커밋에.
+
+### Task 9: 물류앱 — 선반 변경과 선반 내역
+
+**Files:**
+- Create: `native/warehouse-app/src/stock/{ShelfChangeDialog,ShelfHistoryDialog}.tsx`(+`.test.tsx`)
+- Modify: `stock/{SkuEditDialog,StockListPage,ShelfField}.tsx`, `stock/stock.css`, `core/operations/{pendingWork,operationResult,operationRunner}.ts`
+
+**Consumes:** Task 8 의 두 API, `ShelfField`, `staffNames`.
+
+- [ ] Step 1: 실패 스펙 — Spec 20·21 각 줄, Esc 는 맨 위 창만 닫음, 수정 창에 적던 옵션명이 남음, 결과를 모르면 같은 본문으로 다시 확인, 권한이 없으면 단추 없음.
+- [ ] Step 2: 구현. 바꾼 스펙과 `npx tsc -b` 통과. 커밋.
+
+### Task 7: 마지막 확인 (Task 8·9 뒤)
 
 - [ ] 루트 `npm run type-check`, 물류앱 `npx tsc -b`, 관리자 웹 타입 검사 각각 한 번.
 - [ ] core 통합 스펙 실행(로컬 postgres 필요 — 사용자 확인 뒤).
