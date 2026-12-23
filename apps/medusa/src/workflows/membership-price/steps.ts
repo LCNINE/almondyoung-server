@@ -44,7 +44,7 @@ export const prepareMembershipPriceSyncStep = createStep(
       currency_code: String(r.currency_code),
       min_quantity: toNumber(r.min_quantity),
       max_quantity: toNumber(r.max_quantity),
-      rules_count: Number(r.rules_count ?? 0),
+      rules_count: toNumber(r.rules_count),
     }));
 
     return new StepResponse<MembershipPriceSyncPlan>(planMembershipPriceSync(input.prices, current));

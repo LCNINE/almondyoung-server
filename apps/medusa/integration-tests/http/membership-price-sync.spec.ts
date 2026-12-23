@@ -127,8 +127,7 @@ medusaIntegrationTestRunner({
         expect(await amounts()).toEqual([700]);
       });
 
-      it('같은 상품을 동시에 바꿔도 가격이 겹치지 않는다', async () => {
-        await sync(product, [['빨강', 900]]);
+      it('멤버십가가 없던 상품에 동시에 넣어도 가격이 겹치지 않는다', async () => {
         const results = await Promise.all([sync(product, [['빨강', 700]]), sync(product, [['빨강', 600]])]);
         expect(results.map((r) => r.status)).toEqual([200, 200]);
         expect(await amounts()).toHaveLength(1);

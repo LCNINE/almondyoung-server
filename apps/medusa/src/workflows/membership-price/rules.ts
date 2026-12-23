@@ -8,7 +8,7 @@ export type CurrentMembershipPrice = MembershipPriceInput & {
   currency_code: string;
   min_quantity: number | null;
   max_quantity: number | null;
-  rules_count: number;
+  rules_count: number | null;
 };
 
 export type MembershipPriceSyncPlan = {
@@ -24,7 +24,10 @@ const isAlwaysOn = (row: CurrentMembershipPrice) =>
   row.max_quantity === null &&
   row.rules_count === 0;
 
-/** 옵션마다 한 행을 남겨 금액만 고친다. 남길 행이 없으면 새로 넣고, 남기지 않은 행은 지운다. */
+/**
+ * 옵션마다 한 행을 남겨 금액만 고친다. 남길 행이 없으면 새로 넣고, 남기지 않은 행은 지운다.
+ * current 는 오래된 순이고 남길 행은 금액과 상관없이 맨 앞이다. 요청마다 다른 행을 남기면 겹친 두 요청이 서로의 행을 지운다.
+ */
 export function planMembershipPriceSync(
   desired: MembershipPriceInput[],
   current: CurrentMembershipPrice[],
@@ -34,8 +37,7 @@ export function planMembershipPriceSync(
   const kept = new Set<string>();
 
   for (const price of desired) {
-    const rows = current.filter((row) => row.variant_id === price.variant_id && isAlwaysOn(row));
-    const keep = rows.find((row) => row.amount === price.amount) ?? rows[0];
+    const keep = current.find((row) => row.variant_id === price.variant_id && isAlwaysOn(row));
 
     if (!keep) {
       pricesToCreate.push(price);

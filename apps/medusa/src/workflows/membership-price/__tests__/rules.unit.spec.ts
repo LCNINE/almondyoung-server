@@ -71,10 +71,18 @@ describe('planMembershipPriceSync', () => {
     });
   });
 
+  it('남기는 행은 원하는 금액과 상관없이 같다', () => {
+    const rows = [current('p1', 'v1', 700), current('p2', 'v1', 900)];
+    for (const amount of [700, 900]) {
+      expect(planMembershipPriceSync([{ variant_id: 'v1', amount }], rows).priceIdsToDelete).toEqual(['p2']);
+    }
+  });
+
   it.each([
     ['수량 조건', { min_quantity: 3 }],
     ['다른 통화', { currency_code: 'usd' }],
     ['개별 조건', { rules_count: 1 }],
+    ['비어 있는 조건 수', { rules_count: null }],
   ])('금액이 같아도 %s 이 붙은 행은 상시 멤버십가로 치지 않는다', (_name, extra) => {
     expect(planMembershipPriceSync([{ variant_id: 'v1', amount: 90 }], [current('p1', 'v1', 90, extra)])).toEqual({
       pricesToCreate: [{ variant_id: 'v1', amount: 90 }],
