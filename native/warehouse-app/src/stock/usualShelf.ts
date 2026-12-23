@@ -7,7 +7,10 @@ import {
 } from '@tanstack/react-query';
 import { useApiClient } from '../core/data/ApiClientProvider';
 import { ApiError, type ApiClient } from '../core/data/httpClient';
-import { invalidateInventory } from '../core/data/invalidateInventory';
+import {
+  invalidateInventory,
+  rereadFresh,
+} from '../core/data/invalidateInventory';
 import {
   WorkBlockedError,
   type StoredOperation,
@@ -154,20 +157,11 @@ export function shelfChangeOf({
   return null;
 }
 
-const SHELF_KEYS = ['stock-groups', 'sku-detail', 'shelf-history'];
-
 /** 정해진 선반과 재고 자리가 바뀐 뒤 화면들이 다시 읽게 한다. */
 export function rereadAfterShelfChange(qc: QueryClient, also: string[] = []) {
   invalidateInventory(qc);
 
-  for (const key of [...SHELF_KEYS, ...also]) {
-    // 자료가 아직 없는 요청은 무효로 해도 이어 쓰므로, 먼저 떠난 응답이 남지 않게 취소한다.
-    void qc.cancelQueries({
-      queryKey: [key],
-      predicate: (q) => q.state.data === undefined,
-    });
-    void qc.invalidateQueries({ queryKey: [key] });
-  }
+  for (const key of ['shelf-history', ...also]) void rereadFresh(qc, key);
 }
 
 const usualKey = (skuId: string, warehouseId: string | null) => [
