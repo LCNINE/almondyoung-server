@@ -188,3 +188,18 @@ it('인쇄대기 입고의 손상된 응답을 확인 완료로 만들지 않는
     })
   ).not.toThrow();
 });
+
+it('선반 변경 결과는 바뀌었는지, 옮긴 수량, 새 선반 번호가 있어야 한다', () => {
+  const path = '/movement/usual-shelf';
+  const result = { changed: true, movedQuantity: 0, toCode: 'Z-02-09' };
+
+  expect(() => validateOperationResult(path, result)).not.toThrow();
+
+  for (const broken of [
+    {},
+    { ...result, changed: undefined },
+    { ...result, movedQuantity: -1 },
+    { ...result, toCode: ' ' },
+  ])
+    expect(() => validateOperationResult(path, broken)).toThrow();
+});

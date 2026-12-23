@@ -49,6 +49,13 @@ export function validateOperationResult(
       row.success === true &&
       typeof row.usualShelfSet === 'boolean' &&
       isWorkLogIds(row.workLogIds, requestBody);
+  else if (path === '/movement/usual-shelf')
+    valid =
+      object &&
+      typeof row.changed === 'boolean' &&
+      integer(row.movedQuantity) &&
+      typeof row.toCode === 'string' &&
+      row.toCode.trim() !== '';
   else if (path === '/inbound/cancel' || path === '/inbound/putaway/cancel')
     valid = object && row.success === true;
   else if (/^\/purchase-orders\/receipt-lines\/[^/]+\/cancel$/.test(path))

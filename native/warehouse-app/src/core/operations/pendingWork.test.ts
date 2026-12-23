@@ -77,6 +77,7 @@ describe('describePendingWork', () => {
     expect(screenOf('/inbound/putaway/cancel')).toBe('/putaway');
     expect(screenOf('/inbound/putaway/batch')).toBe('/stock/putaway');
     expect(screenOf('/movement/move')).toBe('/movement');
+    expect(screenOf('/movement/usual-shelf')).toBe('/stock');
     expect(screenOf('/inbound/cancel')).toBe('/inbound/history');
     expect(
       screenOf('/inventory/inbound-shipments/s-1/boxes/b-1/receive/cancel')
@@ -123,6 +124,22 @@ describe('describePendingWork', () => {
       what: '입고 2건(데모 상품 11 ×1 외 1건)·실사 1건(위치 A-01)',
       dontRepeat: '같은 작업을 다시 하지 마세요.',
       screen: '/inbound/quick',
+    });
+  });
+
+  it('선반 변경은 이동이 아니라 선반을 다시 바꾸지 말라고 한다', () => {
+    expect(
+      describePendingWork([
+        op(
+          '/movement/usual-shelf',
+          { skuId: 'sku-1', moves: [] },
+          { summary: '화이트 → Z-02-09' }
+        ),
+      ])
+    ).toEqual({
+      what: '선반 변경 1건(화이트 → Z-02-09)',
+      dontRepeat: '이 상품의 선반을 다시 바꾸지 마세요.',
+      screen: '/stock',
     });
   });
 

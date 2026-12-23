@@ -359,6 +359,7 @@ for (const path of [
   '/purchase-orders/po-1/inspections',
   '/inbound/putaway/cancel',
   '/inbound/putaway/batch',
+  '/movement/usual-shelf',
 ]) {
   it(`${path} 저장 실패 시 HTTP 요청을 보내지 않는다`, async () => {
     const store = createOperationStore(crypto.randomUUID());
@@ -1613,4 +1614,56 @@ it('선반을 싣지 않던 앱이 남긴 인쇄대기 입고는 저장된 본�
 
   expect(sent).toMatchObject([{ idempotencyKey: 'old-label', bodyJson }]);
   expect(await store.get('old-label')).toMatchObject({ status: 'confirmed' });
+});
+
+it('결과를 모르는 선반 변경은 그 상품만 막고, 같은 키와 본문으로 다시 보낸다', async () => {
+  const store = createOperationStore(crypto.randomUUID());
+  const sent: Array<{ id?: string; body?: string }> = [];
+  let down = true;
+  const runner = createOperationRunner({
+    store,
+    getScope: async () => 'a',
+    wait: async () => {},
+    api: {
+      request: async <T>(o: Parameters<ApiClient['request']>[0]) => {
+        sent.push({ id: o.idempotencyKey, body: o.bodyJson });
+
+        if (down && o.bodyJson?.includes('sku-1')) throw new Error('끊김');
+
+        return { changed: true, movedQuantity: 0, toCode: 'Z-02-09' } as T;
+      },
+    },
+  });
+  const change = (skuId: string, idempotencyKey: string) =>
+    runner.request({
+      method: 'POST',
+      path: '/movement/usual-shelf',
+      body: { skuId, warehouseId: 'w-1', toLocationId: 'l', moves: [] },
+      idempotencyKey,
+    });
+  const first = change('sku-1', 'k-1');
+  await vi.waitFor(async () =>
+    expect((await store.get('k-1'))?.status).toBe('uncertain')
+  );
+
+  await expect(change('sku-1', 'k-2')).rejects.toThrow(
+    '처리 여부를 먼저 확인해 주세요.'
+  );
+  await expect(change('sku-2', 'k-3')).resolves.toMatchObject({
+    toCode: 'Z-02-09',
+  });
+
+  await vi.waitFor(() =>
+    expect(sent.filter((s) => s.id === 'k-1')).toHaveLength(4)
+  );
+  down = false;
+  await runner.recheck(['k-1']);
+  await expect(first).resolves.toMatchObject({ changed: true });
+
+  const mine = sent.filter((s) => s.id === 'k-1');
+  expect(new Set(mine.map((s) => s.body)).size).toBe(1);
+  expect(JSON.parse(mine[0].body ?? '')).toMatchObject({
+    contractVersion: 2,
+    moves: [],
+  });
 });

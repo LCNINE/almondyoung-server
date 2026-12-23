@@ -10,7 +10,7 @@ import {
 } from './operationStore';
 type Request = Parameters<ApiClient['request']>[0];
 const ledgerPath =
-  /^(\/inbound\/(simple|putaway|cancel|putaway\/(batch|cancel))$|\/movement\/move$|\/inventory\/stocks\/adjust$|\/inventory\/label-queue\/receive$|\/purchase-orders\/[^/]+\/(receipts|inspections)$|\/purchase-orders\/receipt-lines\/[^/]+\/cancel$|\/shipments\/[^/]+\/(simple-outbound-(scans|forces|resets)|location-outbound-(starts|scans|forces))$|\/stocktaking\/(scan-product|scan-location|count-items)$|\/stocktaking\/lines\/[^/]+\/(count|reset-count)$|\/stocktaking\/sessions\/[^/]+\/complete$|\/inventory\/inbound-shipments\/[^/]+\/boxes(\/[^/]+\/receive(\/cancel)?)?$)/;
+  /^(\/inbound\/(simple|putaway|cancel|putaway\/(batch|cancel))$|\/movement\/(move|usual-shelf)$|\/inventory\/stocks\/adjust$|\/inventory\/label-queue\/receive$|\/purchase-orders\/[^/]+\/(receipts|inspections)$|\/purchase-orders\/receipt-lines\/[^/]+\/cancel$|\/shipments\/[^/]+\/(simple-outbound-(scans|forces|resets)|location-outbound-(starts|scans|forces))$|\/stocktaking\/(scan-product|scan-location|count-items)$|\/stocktaking\/lines\/[^/]+\/(count|reset-count)$|\/stocktaking\/sessions\/[^/]+\/complete$|\/inventory\/inbound-shipments\/[^/]+\/boxes(\/[^/]+\/receive(\/cancel)?)?$)/;
 function resource(path: string, body: Record<string, unknown>) {
   const shipmentBox =
     /^\/inventory\/inbound-shipments\/([^/]+)\/boxes\/([^/]+)\//.exec(path);
@@ -26,6 +26,8 @@ function resource(path: string, body: Record<string, unknown>) {
   if (path.startsWith('/purchase-orders/'))
     return path.split('/').slice(0, 3).join('/');
   if (path === '/inbound/putaway/batch') return path;
+  if (path === '/movement/usual-shelf')
+    return `usual-shelf:${body.warehouseId}:${body.skuId}`;
   if (body.lineId) return `receipt:${body.lineId}`;
   if (body.workLogId) return `putaway-log:${body.workLogId}`;
   if (path.endsWith('/adjust'))
