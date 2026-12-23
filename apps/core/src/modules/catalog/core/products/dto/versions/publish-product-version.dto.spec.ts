@@ -24,4 +24,13 @@ describe('PublishProductVersionDto', () => {
       (await validate(plainToInstance(PublishProductVersionDto, { expectedActiveVersionId: 'invalid' }))).length,
     ).toBeGreaterThan(0);
   });
+
+  it('판매 중인 버전이 없다는 뜻의 null 은 받고, 빠진 값과 구분된다', async () => {
+    const none = plainToInstance(PublishProductVersionDto, { expectedActiveVersionId: null });
+    const missing = plainToInstance(PublishProductVersionDto, {});
+
+    expect(await validate(none)).toEqual([]);
+    expect(none.expectedActiveVersionId).toBeNull();
+    expect(missing.expectedActiveVersionId).toBeUndefined();
+  });
 });

@@ -102,6 +102,52 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
     };
   }
 
+  describe('판매 중인 버전이 없어야 한다는 조건', () => {
+    function prepare(activeRows: { id: string }[]) {
+      const { service } = makeService();
+      const lock = jest.fn().mockResolvedValue(activeRows);
+      const tx = { select: jest.fn(() => ({ from: () => ({ where: () => ({ for: lock }) }) })), update: jest.fn() };
+
+      jest
+        .spyOn(service, 'getVersionById')
+        .mockResolvedValue(
+          Object.assign(Object.create(null), { id: 'draft', masterId: 'master', status: 'draft', productCode: 'AY-1' }),
+        );
+      jest.spyOn(service, 'getActiveVersion').mockRejectedValue(new Error('stop after the check'));
+      Reflect.set(
+        service,
+        '_validateVariantCodeUniqueness',
+        jest.fn().mockRejectedValue(new Error('passed the check')),
+      );
+
+      const publish = (options?: Parameters<typeof service.publishVersion>[3]) =>
+        service.publishVersion('draft', 'user', Object.assign(Object.create(null), tx), options);
+
+      return { publish, tx, lock };
+    }
+
+    it('null 을 보냈는데 그사이 판매 중인 버전이 생겼으면 409 로 거절한다', async () => {
+      const { publish, tx } = prepare([{ id: 'published-meanwhile' }]);
+
+      await expect(publish({ expectedActiveVersionId: null })).rejects.toThrow('활성 버전이 변경');
+      expect(tx.update).not.toHaveBeenCalled();
+    });
+
+    it('null 을 보냈고 판매 중인 버전이 없으면 통과한다', async () => {
+      const { publish, lock } = prepare([]);
+
+      await expect(publish({ expectedActiveVersionId: null })).rejects.toThrow('passed the check');
+      expect(lock).toHaveBeenCalledWith('update');
+    });
+
+    it('값을 보내지 않으면 검사하지 않는다', async () => {
+      const { publish, tx } = prepare([{ id: 'published-meanwhile' }]);
+
+      await expect(publish({ expectedActiveVersionId: undefined })).rejects.toThrow('passed the check');
+      expect(tx.select).not.toHaveBeenCalled();
+    });
+  });
+
   it('드래프트 삭제는 상품 잠금을 잡은 뒤 상태를 다시 읽는다', async () => {
     const { service } = makeService();
     const read = jest
