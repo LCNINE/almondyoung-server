@@ -1,8 +1,9 @@
 "use client"
 
-import { useMemo } from "react"
+import { type ReactElement, useMemo } from "react"
 import {
   type DescriptionBlock,
+  type DescriptionContent,
   toDescriptionBlocks,
 } from "@packages/product-description/description-layout"
 import type { ProductImageReference } from "@packages/product-description/directive"
@@ -52,18 +53,11 @@ function Block({
 }: {
   block: DescriptionBlock
   imageAltFallback?: string
-}) {
+}): ReactElement {
   switch (block.kind) {
     case "hero":
       return (
         <header className="pd-hero">
-          {block.image ? (
-            <Photos
-              images={[block.image]}
-              imageAltFallback={imageAltFallback}
-              loading="eager"
-            />
-          ) : null}
           <h1>
             <Title title={block.title} emphasis={block.emphasis} />
           </h1>
@@ -72,6 +66,13 @@ function Block({
               <ProductDescriptionInline markdown={block.hook} />
             </blockquote>
           )}
+          {block.image ? (
+            <Photos
+              images={[block.image]}
+              imageAltFallback={imageAltFallback}
+              loading="eager"
+            />
+          ) : null}
         </header>
       )
     case "section":
@@ -113,34 +114,20 @@ function Block({
           <h3>
             <Title title={block.title} emphasis={block.emphasis} />
           </h3>
-          {block.body.map((markdown, index) => (
-            <ProductDescriptionMarkdown
-              key={index}
-              markdown={markdown}
-              imageAltFallback={imageAltFallback}
-              part
-            />
-          ))}
-          {block.evidence === null ? null : (
-            <p className="pd-evidence">
-              <ProductDescriptionInline markdown={block.evidence} />
-            </p>
-          )}
-          <Photos images={block.images} imageAltFallback={imageAltFallback} />
+          <Content
+            content={block.content}
+            imageAltFallback={imageAltFallback}
+          />
         </section>
       )
     case "steps":
       return (
-        <section>
+        <section className="pd-steps">
           <Heading value={block.heading} />
-          <ol role="list" className="pd-steps">
-            {block.steps.map((step, index) => (
-              <li key={index}>
-                <ProductDescriptionInline markdown={step} />
-              </li>
-            ))}
-          </ol>
-          <Photos images={block.images} imageAltFallback={imageAltFallback} />
+          <Content
+            content={block.content}
+            imageAltFallback={imageAltFallback}
+          />
         </section>
       )
     case "gallery":
@@ -189,6 +176,51 @@ function Block({
   }
 }
 
+function Content({
+  content,
+  imageAltFallback,
+}: {
+  content: DescriptionContent[]
+  imageAltFallback?: string
+}) {
+  return (
+    <>
+      {content.map((piece, index) => (
+        <Piece key={index} piece={piece} imageAltFallback={imageAltFallback} />
+      ))}
+    </>
+  )
+}
+
+function Piece({
+  piece,
+  imageAltFallback,
+}: {
+  piece: DescriptionContent
+  imageAltFallback?: string
+}): ReactElement {
+  switch (piece.kind) {
+    case "text":
+      return (
+        <ProductDescriptionMarkdown
+          markdown={piece.markdown}
+          imageAltFallback={imageAltFallback}
+          part
+        />
+      )
+    case "evidence":
+      return (
+        <p className="pd-evidence">
+          <ProductDescriptionInline markdown={piece.markdown} />
+        </p>
+      )
+    case "photos":
+      return (
+        <Photos images={piece.images} imageAltFallback={imageAltFallback} />
+      )
+  }
+}
+
 function Heading({ value }: { value: string }) {
   return (
     <h2 className="pd-heading">
@@ -210,7 +242,7 @@ function Title({
       {emphasis === null ? null : (
         <>
           {" "}
-          <strong className="pd-emphasis">
+          <strong>
             <ProductDescriptionInline markdown={emphasis} />
           </strong>
         </>
@@ -228,10 +260,6 @@ function Photos({
   imageAltFallback?: string
   loading?: "lazy" | "eager"
 }) {
-  if (images.length === 0) {
-    return null
-  }
-
   const gallery = images.length >= GALLERY_PHOTOS
 
   return (

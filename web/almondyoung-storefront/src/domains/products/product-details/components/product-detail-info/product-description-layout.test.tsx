@@ -14,11 +14,33 @@ vi.mock("next/image", () => ({
   }) => createElement("img", { src, alt, loading }),
 }))
 
+vi.mock("@/components/ui/badge", () => ({
+  Badge: ({ children }: { children: string }) =>
+    createElement("span", null, children),
+}))
+vi.mock("@/lib/utils/get-thumbnail-url", () => ({
+  getThumbnailUrl: (fileId: string) => `https://files.test/${fileId}`,
+}))
+
+import {
+  LAYOUT_FIXTURES,
+  photo,
+  UNCHANGED_FIXTURES,
+} from "@packages/product-description/testing/fixtures"
+import { comparePreservation } from "@packages/product-description/testing/preservation"
 import { ProductDescriptionLayout } from "./product-description-layout"
 import { ProductDescriptionMarkdown } from "./product-description-markdown"
 
-const photo = (n: number, alt: string) =>
-  `::product-image{fileId="018f70fb-8a0f-7d44-9f1b-4d6f563a000${n}" alt="${alt}"}`
+const LEGACY_HTML: Record<string, string> = {
+  "제목 없이 시작하는 글":
+    '<div class="pd-markdown prose max-w-none"><p>안녕하세요.</p>\n<h2>소개</h2>\n<ul>\n<li>하나</li>\n<li>둘</li>\n</ul>\n<h2 class="pd-caution">사용 시 주의사항</h2>\n<ul>\n<li>셋</li>\n</ul></div>',
+  "표와 해시태그":
+    '<div class="pd-markdown prose max-w-none"><h2>규격</h2>\n<table><thead><tr><th>가</th><th>나</th></tr></thead><tbody><tr><td>다</td><td>라</td></tr></tbody></table>\n<p><a href="https://a.example">링크</a> &lt;b&gt;굵게&lt;/b&gt;</p>\n<div class="not-prose mt-6 flex flex-wrap gap-1.5"><span>#가</span><span>#나</span><span>#다</span></div></div>',
+  "사진과 질문과 깨진 사진":
+    '<div class="pd-markdown prose max-w-none"><img src="https://files.test/018f70fb-8a0f-7d44-9f1b-4d6f563a0001" alt="상품명" loading="lazy"/>\n<p><strong>Q. 되나요?</strong>\nA. 네.</p>\n\n<h1>뒤에 오는 제목</h1></div>',
+  "밑줄로 쓴 제목":
+    '<div class="pd-markdown prose max-w-none"><h1>제목이에요</h1>\n<h2>소개</h2>\n<p>글이에요.</p>\n<h3>특징</h3>\n<ul>\n<li>하나</li>\n</ul></div>',
+}
 
 const render = (markdown: string) =>
   renderToStaticMarkup(
@@ -60,7 +82,7 @@ describe("product description layout", () => {
 
     expect(html).toContain("가볍게 대 주세요.")
     expect(html).toContain("눈에 닿지 않게 써 주세요.")
-    expect(html).toContain("<span>Q. 구부려도 되나요?</span>")
+    expect(html).toContain("<strong>Q. 구부려도 되나요?</strong>")
     expect(html).toContain("A. 네, 돼요.")
     expect(html).not.toMatch(/<details[^>]* open/)
   })
@@ -68,9 +90,7 @@ describe("product description layout", () => {
   it("keeps heading levels and inline marks", () => {
     const html = render(DESCRIPTION)
 
-    expect(html).toContain(
-      '<h1>솔모 없이 <strong class="pd-emphasis">한 올씩</strong></h1>'
-    )
+    expect(html).toContain("<h1>솔모 없이 <strong>한 올씩</strong></h1>")
     expect(html).toContain("<summary><h2>사용 방법</h2></summary>")
     expect(html).toContain('<a href="https://example.com">가벼워요</a>')
   })
@@ -92,22 +112,24 @@ describe("product description layout", () => {
     )
   })
 
-  it.each([
-    "안녕하세요.\n\n## 소개\n- 하나\n\n## 사용 시 주의사항\n- 둘",
-    "## 규격\n| 가 | 나 |\n| --- | --- |\n| 다 | 라 |\n\n#가 #나 #다",
-    `${photo(1, "")}\n\n**Q. 되나요?**\nA. 네.\n\n::product-image{fileId="x"}`,
-  ])("renders text without a title exactly as before", (markdown) => {
-    const html = render(markdown)
+  it.each(UNCHANGED_FIXTURES)("draws as before: $name", (fixture) => {
+    expect(render(fixture.markdown)).toBe(LEGACY_HTML[fixture.name])
+  })
 
-    expect(html).toBe(
-      renderToStaticMarkup(
+  it.each(LAYOUT_FIXTURES)(
+    "moves only folded sections and keeps everything: $name",
+    ({ markdown }) => {
+      const current = renderToStaticMarkup(
         createElement(ProductDescriptionMarkdown, {
           markdown,
           imageAltFallback: "상품명",
         })
       )
-    )
-    expect(html).toMatch(/^<div class="pd-markdown prose max-w-none">/)
-    expect(html).not.toContain("pd-part")
-  })
+      const html = render(markdown)
+      const { expected, actual } = comparePreservation(current, html)
+
+      expect(html).toContain('<div class="pd-layout">')
+      expect(actual).toEqual(expected)
+    }
+  )
 })
