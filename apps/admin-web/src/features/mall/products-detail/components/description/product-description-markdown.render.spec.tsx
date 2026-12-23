@@ -1,47 +1,46 @@
 /** @jest-environment jsdom */
 
-import { execFileSync as mockExecFileSync } from 'node:child_process';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { createProductImageDirective } from '@packages/product-description';
+import { toInlineMarkdown } from '@packages/product-description';
+import {
+  LAYOUT_FIXTURES,
+  photo,
+  UNCHANGED_FIXTURES,
+} from '@packages/product-description/testing/fixtures';
+import { parseMarkdown } from '@packages/product-description/testing/parse-markdown';
+import {
+  comparePreservation,
+  toHtml,
+} from '@packages/product-description/testing/preservation';
 import { ProductDescriptionLayout } from './product-description-layout';
 import { ProductDescriptionPreview } from './product-description-preview';
 
-const mockParseScript = `
-import { readFileSync } from 'node:fs';
-import { unified } from 'unified';
-import remarkParse from 'remark-parse';
-import remarkGfm from 'remark-gfm';
-import remarkDirective from 'remark-directive';
-const processor = unified().use(remarkParse).use(remarkGfm).use(remarkDirective);
-process.stdout.write(JSON.stringify(processor.parse(readFileSync(0, 'utf8'))));
-`;
+const mockParse = (markdown: string) => parseMarkdown(markdown);
+const mockHtml = (markdown: string) => toHtml(parseMarkdown(markdown));
+const mockInlineHtml = (markdown: string) =>
+  (parseMarkdown(toInlineMarkdown(markdown)).children?.[0].children ?? [])
+    .map(toHtml)
+    .join('');
 
 jest.mock('./parse-product-description', () => ({
-  parseProductDescription: (markdown: string) =>
-    JSON.parse(
-      mockExecFileSync(
-        process.execPath,
-        ['--input-type=module', '-e', mockParseScript],
-        {
-          cwd: 'apps/admin-web',
-          input: markdown,
-          encoding: 'utf8',
-        }
-      )
-    ),
+  parseProductDescription: (markdown: string) => mockParse(markdown),
 }));
 jest.mock('./product-description-markdown', () => ({
   ProductDescriptionMarkdown: ({ value }: { value: string }) => (
-    <div className="pd-markdown">{value}</div>
+    <div
+      className="pd-markdown"
+      dangerouslySetInnerHTML={{ __html: mockHtml(value) }}
+    />
   ),
-  ProductDescriptionInline: ({ value }: { value: string }) => <>{value}</>,
+  ProductDescriptionInline: ({ value }: { value: string }) => (
+    <span dangerouslySetInnerHTML={{ __html: mockInlineHtml(value) }} />
+  ),
 }));
-
-const photo = (n: number, alt: string) =>
-  createProductImageDirective({
-    fileId: `018f70fb-8a0f-7d44-9f1b-4d6f563a000${n}`,
-    alt,
-  });
+jest.mock('./product-description-image', () => ({
+  ProductDescriptionImage: ({ fileId }: { fileId: string }) => (
+    <img src={fileId} alt="" />
+  ),
+}));
 
 const DESCRIPTION = [
   '# 솔모 없이 **한 올씩**',
@@ -112,16 +111,30 @@ it('사진 모음은 alt 가 있을 때만 이름을 보여 준다', () => {
   ).toEqual(['핑크', '블랙']);
 });
 
-it('# 제목으로 시작하지 않는 글은 지금 모습 그대로 그린다', () => {
-  const { container } = render(
-    <ProductDescriptionLayout value={'## 소개\n글'} />
-  );
+it.each(UNCHANGED_FIXTURES)(
+  '$name: 지금 모습 그대로 그린다',
+  ({ markdown }) => {
+    const { container } = render(<ProductDescriptionLayout value={markdown} />);
+    const current = document.createElement('div');
+    current.innerHTML = `<div class="pd-markdown">${mockHtml(markdown)}</div>`;
 
-  expect(layoutOf(container)).toBeNull();
-  expect(container.querySelector('.pd-markdown')?.textContent).toBe(
-    '## 소개\n글'
-  );
-});
+    expect(container.innerHTML).toBe(current.innerHTML);
+  }
+);
+
+it.each(LAYOUT_FIXTURES)(
+  '$name: 접은 구역만 아래로 가고 글, 링크, 사진, 강조가 그대로 남는다',
+  ({ markdown }) => {
+    const { container } = render(<ProductDescriptionLayout value={markdown} />);
+    const { expected, actual } = comparePreservation(
+      mockHtml(markdown),
+      container.innerHTML
+    );
+
+    expect(layoutOf(container)).not.toBeNull();
+    expect(actual).toEqual(expected);
+  }
+);
 
 it('미리보기는 지금 모습으로 시작하고 눌러서 바꾼다', () => {
   const { container } = render(

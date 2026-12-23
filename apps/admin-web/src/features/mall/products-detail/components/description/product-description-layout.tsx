@@ -1,8 +1,9 @@
 'use client';
 
-import { useMemo } from 'react';
+import { type ReactElement, useMemo } from 'react';
 import {
   type DescriptionBlock,
+  type DescriptionContent,
   type ProductImageReference,
   toDescriptionBlocks,
 } from '@packages/product-description';
@@ -34,12 +35,11 @@ export function ProductDescriptionLayout({ value }: { value: string }) {
   );
 }
 
-function Block({ block }: { block: DescriptionBlock }) {
+function Block({ block }: { block: DescriptionBlock }): ReactElement {
   switch (block.kind) {
     case 'hero':
       return (
         <header className="pd-hero">
-          {block.image ? <Photos images={[block.image]} /> : null}
           <h1>
             <Title title={block.title} emphasis={block.emphasis} />
           </h1>
@@ -48,6 +48,7 @@ function Block({ block }: { block: DescriptionBlock }) {
               <ProductDescriptionInline value={block.hook} />
             </blockquote>
           )}
+          {block.image ? <Photos images={[block.image]} /> : null}
         </header>
       );
     case 'section':
@@ -85,29 +86,14 @@ function Block({ block }: { block: DescriptionBlock }) {
           <h3>
             <Title title={block.title} emphasis={block.emphasis} />
           </h3>
-          {block.body.map((markdown, index) => (
-            <ProductDescriptionMarkdown key={index} value={markdown} part />
-          ))}
-          {block.evidence === null ? null : (
-            <p className="pd-evidence">
-              <ProductDescriptionInline value={block.evidence} />
-            </p>
-          )}
-          <Photos images={block.images} />
+          <Content content={block.content} />
         </section>
       );
     case 'steps':
       return (
-        <section>
+        <section className="pd-steps">
           <Heading value={block.heading} />
-          <ol role="list" className="pd-steps">
-            {block.steps.map((step, index) => (
-              <li key={index}>
-                <ProductDescriptionInline value={step} />
-              </li>
-            ))}
-          </ol>
-          <Photos images={block.images} />
+          <Content content={block.content} />
         </section>
       );
     case 'gallery':
@@ -140,6 +126,31 @@ function Block({ block }: { block: DescriptionBlock }) {
   }
 }
 
+function Content({ content }: { content: DescriptionContent[] }) {
+  return (
+    <>
+      {content.map((piece, index) => (
+        <Piece key={index} piece={piece} />
+      ))}
+    </>
+  );
+}
+
+function Piece({ piece }: { piece: DescriptionContent }): ReactElement {
+  switch (piece.kind) {
+    case 'text':
+      return <ProductDescriptionMarkdown value={piece.markdown} part />;
+    case 'evidence':
+      return (
+        <p className="pd-evidence">
+          <ProductDescriptionInline value={piece.markdown} />
+        </p>
+      );
+    case 'photos':
+      return <Photos images={piece.images} />;
+  }
+}
+
 function Heading({ value }: { value: string }) {
   return (
     <h2 className="pd-heading">
@@ -161,7 +172,7 @@ function Title({
       {emphasis === null ? null : (
         <>
           {' '}
-          <strong className="pd-emphasis">
+          <strong>
             <ProductDescriptionInline value={emphasis} />
           </strong>
         </>
@@ -171,10 +182,6 @@ function Title({
 }
 
 function Photos({ images }: { images: ProductImageReference[] }) {
-  if (images.length === 0) {
-    return null;
-  }
-
   const gallery = images.length >= GALLERY_PHOTOS;
 
   return (

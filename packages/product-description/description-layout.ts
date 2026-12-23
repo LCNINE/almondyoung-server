@@ -5,6 +5,7 @@ export type DescriptionNode = {
   type: string;
   name?: string;
   value?: string;
+  url?: string;
   depth?: number;
   ordered?: boolean | null;
   start?: number | null;
@@ -13,6 +14,11 @@ export type DescriptionNode = {
   children?: DescriptionNode[];
   position?: { start: { offset?: number }; end: { offset?: number } };
 };
+
+export type DescriptionContent =
+  | { kind: 'text'; markdown: string }
+  | { kind: 'evidence'; markdown: string }
+  | { kind: 'photos'; images: ProductImageReference[] };
 
 export type DescriptionQuestion = { question: string; answer: string };
 
@@ -26,53 +32,66 @@ export type DescriptionBlock =
     }
   | { kind: 'section'; heading: string; markdown: string }
   | { kind: 'points'; heading: string; items: { title: string; text: string }[] }
-  | {
-      kind: 'feature';
-      title: string;
-      emphasis: string | null;
-      body: string[];
-      evidence: string | null;
-      images: ProductImageReference[];
-    }
-  | { kind: 'steps'; heading: string; steps: string[]; images: ProductImageReference[] }
+  | { kind: 'feature'; title: string; emphasis: string | null; content: DescriptionContent[] }
+  | { kind: 'steps'; heading: string; content: DescriptionContent[] }
   | { kind: 'gallery'; images: ProductImageReference[] }
   | { kind: 'folded'; heading: string; markdown: string; questions: DescriptionQuestion[] }
   | { kind: 'plain'; markdown: string };
 
-type FeatureBlock = Extract<DescriptionBlock, { kind: 'feature' }>;
+type Parse = (markdown: string) => DescriptionNode;
 type Section = { heading: DescriptionNode | null; nodes: DescriptionNode[] };
 
 const CAUTION_HEADING = '사용 시 주의사항';
 const MAX_POINTS = 5;
 const MIN_GALLERY_PHOTOS = 3;
 const REFERENCE_TYPES = ['definition', 'footnoteDefinition'];
-const LIST_MARKER = /^([-+*]|\d+[.)])(\s|$)/;
 
-export function toDescriptionBlocks(
-  markdown: string,
-  parse: (markdown: string) => DescriptionNode,
-): DescriptionBlock[] {
+export function toDescriptionBlocks(markdown: string, parse: Parse): DescriptionBlock[] {
   const nodes = parse(markdown).children ?? [];
   const title = nodes[0];
+  const whole: DescriptionBlock[] = [{ kind: 'plain', markdown }];
 
   if (
     !isHeading(title, 1) ||
     !title.children?.length ||
+    markdown[startOf(title)] !== '#' ||
     markdown.startsWith('\uFEFF') ||
     nodes.some((node) => contains(node, ({ type }) => REFERENCE_TYPES.includes(type)))
   ) {
-    return [{ kind: 'plain', markdown }];
+    return whole;
   }
 
-  return new DescriptionLayout(markdown).build(title, nodes.slice(1));
+  const layout = new DescriptionLayout(markdown, parse);
+
+  return unlessMismatch(
+    () => layout.build(title, nodes.slice(1)),
+    () => whole,
+  );
 }
 
 export function toInlineMarkdown(text: string): string {
   return text.includes('\n') ? text : `# ${text} #`;
 }
 
+class PieceMismatch extends Error {}
+
+function unlessMismatch<T>(build: () => T, fallback: () => T): T {
+  try {
+    return build();
+  } catch (error) {
+    if (error instanceof PieceMismatch) {
+      return fallback();
+    }
+
+    throw error;
+  }
+}
+
 class DescriptionLayout {
-  constructor(private readonly source: string) {}
+  constructor(
+    private readonly source: string,
+    private readonly parse: Parse,
+  ) {}
 
   build(title: DescriptionNode, rest: DescriptionNode[]): DescriptionBlock[] {
     const quote = this.hookOf(rest[0]);
@@ -83,7 +102,12 @@ class DescriptionLayout {
     const last = content.length > 0 ? content[content.length - 1] : undefined;
     const hashtags = last && isHashtags(last) ? last : null;
     const sections = toSections(hashtags ? content.slice(0, -1) : content);
-    const blocks = sections.flatMap((section) => this.sectionBlocks(section));
+    const blocks = sections.flatMap((section) =>
+      unlessMismatch(
+        () => this.sectionBlocks(section),
+        () => this.plain(section.heading ? [section.heading, ...section.nodes] : section.nodes),
+      ),
+    );
 
     return [
       { kind: 'hero', ...this.splitTitle(title), hook: quote, image },
@@ -153,46 +177,40 @@ class DescriptionLayout {
     ];
   }
 
-  private feature(heading: DescriptionNode, nodes: DescriptionNode[]): FeatureBlock | null {
-    const texts = nodes.filter((node) => !photoOf(node));
-    const switches = nodes.filter((node, index) => index > 0 && !photoOf(node) !== !photoOf(nodes[index - 1]));
+  private feature(heading: DescriptionNode, nodes: DescriptionNode[]): DescriptionBlock | null {
+    const content = this.content(nodes);
 
-    if (!heading.children?.length || switches.length > 1 || !texts.every(isPlainText)) {
-      return null;
-    }
-
-    const last = texts.length > 0 ? texts[texts.length - 1] : undefined;
-    const evidence =
-      last && last.children?.length === 1 && last.children[0].type === 'emphasis' ? last.children[0] : null;
-
-    return {
-      kind: 'feature',
-      ...this.splitTitle(heading),
-      body: (evidence ? texts.slice(0, -1) : texts).map((node) => this.blocks([node])),
-      evidence: evidence ? this.inner(evidence) : null,
-      images: photosOf(nodes),
-    };
+    return heading.children?.length && content ? { kind: 'feature', ...this.splitTitle(heading), content } : null;
   }
 
   private steps(heading: string, nodes: DescriptionNode[]): DescriptionBlock | null {
-    const images = photosOf(nodes);
-    const others = nodes.filter((node) => !photoOf(node));
-    const list = others[0];
+    const numbered = nodes.some((node) => node.type === 'list' && node.ordered && !node.children?.some(isTask));
+    const content = numbered && nodes.some(hasPhoto) ? this.content(nodes) : null;
 
-    if (images.length === 0 || others.length !== 1 || !isFlatList(list) || !list.ordered || (list.start ?? 1) !== 1) {
+    return content ? { kind: 'steps', heading, content } : null;
+  }
+
+  private content(nodes: DescriptionNode[]): DescriptionContent[] | null {
+    if (!nodes.every((node) => photoOf(node) || isPlainText(node))) {
       return null;
     }
 
-    if (list.children?.some(isTask)) {
-      return null;
+    const content: DescriptionContent[] = [];
+
+    for (const node of nodes) {
+      const image = photoOf(node);
+      const last = content[content.length - 1];
+
+      if (image && last?.kind === 'photos') {
+        last.images.push(image);
+      } else if (image) {
+        content.push({ kind: 'photos', images: [image] });
+      } else {
+        content.push({ kind: isEvidence(node) ? 'evidence' : 'text', markdown: this.blocks([node]) });
+      }
     }
 
-    return {
-      kind: 'steps',
-      heading,
-      steps: (list.children ?? []).map((item) => this.inner(item)),
-      images,
-    };
+    return content;
   }
 
   private points(heading: string, nodes: DescriptionNode[]): DescriptionBlock | null {
@@ -207,26 +225,27 @@ class DescriptionLayout {
   }
 
   private point(item: DescriptionNode): { title: string; text: string } {
-    const whole = this.inner(item);
-    const strong = item.children?.[0].children?.[0];
+    const whole = { title: this.inner(item), text: '' };
+    const paragraph = item.children?.[0];
+    const strong = paragraph?.children?.[0];
 
-    if (whole.includes('\n') || strong?.type !== 'strong') {
-      return { title: whole, text: '' };
+    if (whole.title.includes('\n') || strong?.type !== 'strong') {
+      return whole;
     }
 
-    const rest = this.source.slice(endOf(strong), endOf(item.children?.[0]));
+    const rest = this.source.slice(endOf(strong), endOf(paragraph));
+    const [separator] = /^(\s*[:：])?(\s+|$)/.exec(rest) ?? [];
 
-    if (/^\s*[:：]/.test(rest)) {
-      const colon = rest.search(/[:：]/) + 1;
-
-      return { title: this.source.slice(startOf(strong), endOf(strong) + colon), text: rest.slice(colon).trim() };
+    if (separator === undefined) {
+      return whole;
     }
 
-    if (rest !== '' && !/^\s/.test(rest)) {
-      return { title: whole, text: '' };
-    }
+    const title = this.source.slice(startOf(strong), endOf(strong)) + separator.trimEnd();
+    const text = rest.slice(separator.length).trimEnd();
 
-    return { title: this.inner(strong), text: rest.trim() };
+    this.verify([toInlineMarkdown(title), toInlineMarkdown(text)], paragraph?.children ?? [], true);
+
+    return { title, text };
   }
 
   private fold(heading: string, nodes: DescriptionNode[]): DescriptionBlock {
@@ -245,45 +264,46 @@ class DescriptionLayout {
   private isQuestion(node: DescriptionNode): boolean {
     const strong = node.children?.[0];
 
-    if (node.type !== 'paragraph' || strong?.type !== 'strong' || !textOf(strong).startsWith('Q.')) {
-      return false;
-    }
-
-    const rest = this.source.slice(endOf(strong), endOf(node));
-
     return (
-      !this.inner(strong).includes('\n') &&
-      /^(\\|[ \t]*)(\r?\n|$)/.test(rest) &&
-      !LIST_MARKER.test(this.afterBreak(node).trimStart())
+      node.type === 'paragraph' &&
+      strong?.type === 'strong' &&
+      textOf(strong).startsWith('Q.') &&
+      /^(\\|[ \t]*)(\r?\n|$)/.test(this.source.slice(endOf(strong), endOf(node)))
     );
   }
 
   private question(node: DescriptionNode, following: DescriptionNode[]): DescriptionQuestion {
-    const strong = node.children?.[0];
-    const own = this.afterBreak(node).trimStart();
-    const start = own === '' ? blockStart(this.source, following[0]) : endOf(node) - own.length;
-    const end = endOf(following.length > 0 ? following[following.length - 1] : node);
+    const [strong, ...afterStrong] = node.children ?? [];
+    const rest = afterStrong[0]?.type === 'break' ? afterStrong.slice(1) : afterStrong;
+    const question = this.source.slice(startOf(strong), endOf(strong));
 
-    return {
-      question: strong ? this.inner(strong) : '',
-      answer: own === '' && following.length === 0 ? '' : this.source.slice(start, end),
-    };
-  }
+    this.verify([toInlineMarkdown(question)], [strong], true);
 
-  private afterBreak(node: DescriptionNode): string {
-    return this.source.slice(endOf(node.children?.[0]), endOf(node)).replace(/^\\(?=\r?\n)/, '');
+    if (rest.length === 0) {
+      return { question, answer: this.blocks(following) };
+    }
+
+    const own = this.source.slice(startOf(rest[0]), endOf(node)).trimStart();
+    const end = endOf(following[following.length - 1] ?? node);
+    const answer = this.source.slice(endOf(node) - own.length, end);
+
+    this.verify([answer], [{ type: 'paragraph', children: rest }, ...following]);
+
+    return { question, answer };
   }
 
   private hookOf(node: DescriptionNode | undefined): string | null {
-    const paragraph = node?.children?.[0];
-
-    if (node?.type !== 'blockquote' || node.children?.length !== 1 || !paragraph || !isPlainText(paragraph)) {
+    if (
+      node?.type !== 'blockquote' ||
+      node.children?.length !== 1 ||
+      this.source.slice(startOf(node), endOf(node)).includes('\n')
+    ) {
       return null;
     }
 
-    const hook = this.inner(node);
+    const [paragraph] = node.children;
 
-    return paragraph.type === 'paragraph' && !hook.includes('\n') ? hook : null;
+    return paragraph.type === 'paragraph' && !hasPhoto(paragraph) ? this.inner(node) : null;
   }
 
   private splitTitle(heading: DescriptionNode): { title: string; emphasis: string | null } {
@@ -296,7 +316,11 @@ class DescriptionLayout {
       return { title: whole, emphasis: null };
     }
 
-    return { title: before.trimEnd(), emphasis: this.inner(last) };
+    const title = before.trimEnd();
+
+    this.verify([toInlineMarkdown(title)], children.slice(0, -1), true);
+
+    return { title, emphasis: this.inner(last) };
   }
 
   private plain(nodes: DescriptionNode[]): DescriptionBlock[] {
@@ -337,16 +361,70 @@ class DescriptionLayout {
   }
 
   private inner(node: DescriptionNode): string {
-    const children = node.children ?? [];
+    const children =
+      node.type === 'listItem' || node.type === 'blockquote' ? node.children?.[0].children : node.children;
 
-    return children.length === 0 ? '' : this.source.slice(startOf(children[0]), endOf(children[children.length - 1]));
+    if (!children?.length) {
+      return '';
+    }
+
+    const inner = this.source.slice(startOf(children[0]), endOf(children[children.length - 1]));
+
+    this.verify([toInlineMarkdown(inner)], children, true);
+
+    return inner;
   }
 
   private blocks(nodes: DescriptionNode[]): string {
-    return nodes.length === 0
-      ? ''
-      : this.source.slice(blockStart(this.source, nodes[0]), endOf(nodes[nodes.length - 1]));
+    if (nodes.length === 0) {
+      return '';
+    }
+
+    const markdown = this.source.slice(blockStart(this.source, nodes[0]), endOf(nodes[nodes.length - 1]));
+
+    this.verify([markdown], nodes);
+
+    return markdown;
   }
+
+  private verify(pieces: string[], expected: DescriptionNode[], inline = false) {
+    const parsed = pieces.flatMap((piece) => {
+      const nodes = this.parse(piece).children ?? [];
+
+      if (!inline) {
+        return nodes;
+      }
+
+      if (nodes.length !== 1 || !['heading', 'paragraph'].includes(nodes[0].type)) {
+        throw new PieceMismatch();
+      }
+
+      return nodes[0].children ?? [];
+    });
+
+    if (signatureOf(parsed) !== signatureOf(expected)) {
+      throw new PieceMismatch();
+    }
+  }
+}
+
+function signatureOf(nodes: DescriptionNode[]): string {
+  const merged: { type: string; [key: string]: unknown }[] = [];
+
+  for (const { position, children, ...rest } of nodes) {
+    const text = rest.type === 'text' ? (rest.value ?? '').replace(/\s+/g, '') : null;
+    const last = merged[merged.length - 1];
+
+    if (text === null) {
+      merged.push({ ...rest, children: children ? signatureOf(children) : null });
+    } else if (last?.type === 'text') {
+      last.value = `${last.value}${text}`;
+    } else if (text !== '') {
+      merged.push({ type: 'text', value: text });
+    }
+  }
+
+  return JSON.stringify(merged);
 }
 
 function startOf(node: DescriptionNode | undefined): number {
@@ -399,6 +477,10 @@ function isFlatList(node: DescriptionNode): boolean {
 
 function isPlainText(node: DescriptionNode): boolean {
   return (node.type === 'paragraph' && !hasPhoto(node)) || isFlatList(node);
+}
+
+function isEvidence(node: DescriptionNode): boolean {
+  return node.type === 'paragraph' && node.children?.length === 1 && node.children[0].type === 'emphasis';
 }
 
 function isHashtags(node: DescriptionNode): boolean {

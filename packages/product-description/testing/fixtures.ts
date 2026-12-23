@@ -1,0 +1,195 @@
+import { createProductImageDirective } from '../directive';
+
+export const photo = (n: number, alt = `사진 ${n}`) =>
+  createProductImageDirective({ fileId: `018f70fb-8a0f-7d44-9f1b-4d6f563a000${n}`, alt });
+
+const draft = `# 솔모 없이, **결을 한 올씩**
+
+> 엉킨 가닥을 [정리](https://example.com/hook)하는 *브러쉬*
+
+${photo(1)}
+
+## 이런 분께 추천해요
+- 재시술이 잦았던 분
+- **작업**이 오래 걸리던 분
+- **소재**: 스테인리스
+- **[가벼워요](https://example.com/point)** 오래 써도 편해요
+
+## 제품 특징
+### 솔모 없는 **헤드**
+원하는 부분의 결을 정돈해요. [자세히](https://example.com/a)
+
+*헤드 소재: 스테인리스*
+
+${photo(2)}
+
+### 한 손에 잡히는 9.8cm
+잡기 좋은 길이예요.
+
+## 사용 방법
+1. 가볍게 대 주세요.
+2. **천천히** 빗어 주세요.
+
+## 사용 시 주의사항
+- 눈에 닿지 않게 써 주세요.
+
+## 자주 묻는 질문
+**Q. 구부려도 되나요?**
+A. 네, *돼요*.
+
+**Q. 몇 개인가요?**
+A. 50개예요.
+
+#브러쉬 #속눈썹 #펌
+`;
+
+export const LAYOUT_FIXTURES: { name: string; markdown: string }[] = [
+  { name: 'AI 초안', markdown: draft },
+  { name: '줄 끝이 CRLF 인 글', markdown: draft.replace(/\n/g, '\r\n') },
+  {
+    name: '글과 사진이 번갈아 나오는 글',
+    markdown: `# **가벼운** 브러쉬
+
+### 헤드
+${photo(1)}
+
+앞글
+
+*근거*
+
+${photo(2)}
+
+뒷글
+
+- 하나
+- 둘
+
+${photo(3)}
+${photo(4)}
+${photo(5)}
+
+## 사용 방법
+${photo(6)}
+
+먼저 읽어 주세요.
+
+1. 대요.
+
+${photo(7)}
+
+2. 빗어요.
+
+${photo(8)}
+`,
+  },
+  {
+    name: '사진이 글보다 먼저 나오는 글',
+    markdown: `# 브러쉬
+
+### 헤드
+${photo(1)}
+
+뒤에 오는 글
+
+## 사용 방법
+${photo(2)}
+
+1. 대요.
+2. 빗어요.
+
+${photo(3)}
+${photo(4)}
+`,
+  },
+  {
+    name: '잘라 내면 다르게 읽히는 질문',
+    markdown: `# 제목
+
+## 질문
+**Q. Instructions?**
+[manual]: https://example.com
+
+## 번호
+**Q. 둘?**
+2. 둘째 답
+
+## 표
+**Q. 표?**
+| 가
+- 나
+
+## 그다음
+글
+`,
+  },
+  {
+    name: '표와 인용과 겹친 목록이 있는 글',
+    markdown: `# 색소 1 # 2
+
+첫 문단 [링크](https://example.com) 와 \`코드\`
+
+## 규격
+| 항목 | 값 |
+| --- | --- |
+| 용량 | 10ml |
+
+## 함께 써요
+- [글루](https://example.com/b)
+- 핀셋
+  - 곡선
+
+${photo(3)}
+
+> 인용이에요
+
+### 표가 있는 특징
+| 가 | 나 |
+| --- | --- |
+| 다 | 라 |
+
+### 4. 메일은 a@example.com
+www.example.com 을 봐 주세요.
+
+## 순서
+3. 셋째
+4. 넷째
+
+${photo(6)}
+
+# 두 번째 큰 제목
+<b>태그</b> 와 ~~지운 글~~
+
+## 빈 구역
+
+## 질문
+머리말
+
+**Q. 같은 줄** - 답
+
+**Q. 하나?**
+
+  - 네
+  - 그래요
+`,
+  },
+];
+
+export const UNCHANGED_FIXTURES: { name: string; markdown: string }[] = [
+  {
+    name: '제목 없이 시작하는 글',
+    markdown: '안녕하세요.\n\n## 소개\n- 하나\n- 둘\n\n## 사용 시 주의사항\n- 셋',
+  },
+  {
+    name: '표와 해시태그',
+    markdown:
+      '## 규격\n| 가 | 나 |\n| --- | --- |\n| 다 | 라 |\n\n[링크](https://a.example) <b>굵게</b>\n\n#가 #나 #다',
+  },
+  {
+    name: '사진과 질문과 깨진 사진',
+    markdown: `${photo(1, '')}\n\n**Q. 되나요?**\nA. 네.\n\n::product-image{fileId="x"}\n\n# 뒤에 오는 제목`,
+  },
+  {
+    name: '밑줄로 쓴 제목',
+    markdown: '제목이에요\n===\n\n## 소개\n글이에요.\n\n### 특징\n- 하나',
+  },
+];
