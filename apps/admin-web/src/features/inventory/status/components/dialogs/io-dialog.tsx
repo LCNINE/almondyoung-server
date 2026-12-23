@@ -65,7 +65,12 @@ import {
   type IoRequest,
 } from '../../utils/pending-io';
 import { readToQueue, saveToQueue } from '../../utils/storage';
-import { recentIoTexts } from '../../utils/recent-io';
+import {
+  repeatCheckOf,
+  repeatHitsOf,
+  repeatTexts,
+  type CreatedEvent,
+} from '../../utils/repeat-check';
 import { dayText, numberText } from '../../utils/stock-row';
 import {
   INVALID_CELL,
@@ -131,7 +136,7 @@ export function IoDialog({
   } = useStockSave(`${warehouse.name} 상품 ${io}`);
   const retry = useRetryKeys();
   const saved = useRef<IoLine[]>([]);
-  const ownKeys = useRef<string[]>([]);
+  const knownEvents = useRef<CreatedEvent[]>([]);
   const codeInput = useRef<HTMLInputElement>(null);
   const pending = usePendingIo();
   const [tab, setTab] = useState<'each' | 'code'>('each');
@@ -151,11 +156,15 @@ export function IoDialog({
   const quantityInputs = useRef<Record<string, HTMLInputElement | null>>({});
   const shownMistake = useRef<Mistake | null>(null);
   const findShelf = useFindShelf();
-  const [ask, setAsk] = useState<{ texts: string[]; go: () => void } | null>(
-    null
-  );
+  const [ask, setAsk] = useState<{
+    mode: IoRequest['mode'];
+    texts: string[];
+    go: () => void;
+  } | null>(null);
 
-  const allowed = canRun(mode === 'in' ? useSimpleInbound : useAdjustStock);
+  const canSend = (what: IoRequest['mode']) =>
+    canRun(what === 'in' ? useSimpleInbound : useAdjustStock);
+  const allowed = canSend(mode);
 
   const canQueue = mode === 'in' && canRun(useAddToLabelQueue);
   const waiting = !!pending && !(busy && !pending.unsure);
@@ -350,26 +359,47 @@ export function IoDialog({
     }
   };
 
-  const post = async (request: IoRequest): Promise<unknown> => {
+  const post = async (request: IoRequest): Promise<CreatedEvent[]> => {
     markStale();
 
-    return request.mode === 'in'
-      ? inbound.mutateAsync({ ...request.body, idempotencyKey: request.key })
-      : adjust.mutateAsync({ ...request.body, idempotencyKey: request.key });
+    if (request.mode === 'in') {
+      const { lines } = await inbound.mutateAsync({
+        ...request.body,
+        idempotencyKey: request.key,
+      });
+
+      return lines;
+    }
+
+    const { eventId } = await adjust.mutateAsync({
+      ...request.body,
+      idempotencyKey: request.key,
+    });
+
+    return [{ skuId: request.body.skuId, eventId }];
   };
+
+  const repeatCheckFor = (skuIds: string[]) =>
+    repeatCheckOf(
+      knownEvents.current.flatMap(({ skuId, eventId }) =>
+        eventId && skuIds.includes(skuId) ? [eventId] : []
+      )
+    );
 
   const send = async (request: IoRequest) => {
     assertOpen();
 
+    let created: CreatedEvent[];
+
     try {
-      await sendIo(request, post);
+      created = await sendIo(request, post);
     } catch (err) {
       if (keyRejected(err)) retry.done(request.body);
 
       throw err;
     }
 
-    ownKeys.current.push(request.key);
+    knownEvents.current.push(...created);
     retry.done(request.body);
     applied(request.lines);
   };
@@ -384,6 +414,7 @@ export function IoDialog({
         ...(shelf && remember && { rememberAsUsual: true as const }),
         ...(note && { memo: note }),
       })),
+      repeatCheck: repeatCheckFor(lines.map(({ skuId }) => skuId)),
     };
 
     await send({
@@ -450,6 +481,7 @@ export function IoDialog({
       delta: -line.quantity,
       expectedQuantity: onHand,
       reason: note ? `출고 · ${note}` : '출고',
+      repeatCheck: repeatCheckFor([line.skuId]),
     };
   };
 
@@ -465,28 +497,44 @@ export function IoDialog({
     });
   };
 
-  const asked = async (lines: IoLine[], go: () => void) => {
-    const texts = await recentIoTexts(lines, {
-      mode,
-      warehouseId: warehouse.id,
-      ownKeys: ownKeys.current,
-    });
+  /** 서버가 최근 같은 기록을 찾아 거절했으면 묻는다. 또 하겠다고 하면 그 기록은 아는 것으로 보고 go 를 부른다. */
+  const askRepeat = (
+    err: unknown,
+    { mode, lines }: Pick<IoRequest, 'mode' | 'lines'>,
+    go: (eventIds: string[]) => void
+  ) => {
+    const hits = repeatHitsOf(err);
+    const texts = repeatTexts(hits, lines, mode);
 
-    if (texts.length === 0) return false;
+    if (!isOpen() || texts.length === 0) return false;
 
-    assertOpen();
     setCode('');
-    setAsk({ texts, go });
+    setAsk({
+      mode,
+      texts,
+      go: () => {
+        knownEvents.current.push(...hits);
+        go(hits.map(({ eventId }) => eventId));
+      },
+    });
 
     return true;
   };
 
-  const recheck = () => {
-    const unsure = getPendingIo();
+  /** 새 키를 쓴다 — 거절된 키는 서버가 기억한다. */
+  const again = (request: IoRequest, eventIds: string[]): IoRequest => {
+    const key = crypto.randomUUID();
+    const repeatCheck = repeatCheckOf([
+      ...(request.body.repeatCheck?.knownEventIds ?? []),
+      ...eventIds,
+    ]);
 
-    if (!unsure || unsure.sending) return;
+    return request.mode === 'in'
+      ? { ...request, key, body: { ...request.body, repeatCheck } }
+      : { ...request, key, body: { ...request.body, repeatCheck } };
+  };
 
-    const { request } = unsure;
+  const settle = (request: IoRequest) => {
     const what = shortLineText(request.lines);
     const name = `${request.warehouse.name} ${what} ${ioName(request.mode)}가`;
 
@@ -502,6 +550,10 @@ export function IoDialog({
           throw new StockError(
             '아직 확인하지 못했어요. 잠시 뒤 다시 확인을 눌러 주세요'
           );
+        }
+
+        if (askRepeat(err, request, (ids) => settle(again(request, ids)))) {
+          return;
         }
 
         const why = stockErrorText(err);
@@ -532,7 +584,15 @@ export function IoDialog({
     });
   };
 
-  const saveLines = (typed: IoLine[], sure: boolean) => {
+  const recheck = () => {
+    const unsure = getPendingIo();
+
+    if (!unsure || unsure.sending) return;
+
+    settle(unsure.request);
+  };
+
+  const saveLines = (typed: IoLine[]) => {
     void run(async (progress) => {
       let queued = '';
 
@@ -542,10 +602,15 @@ export function IoDialog({
 
       if (!lines) return;
 
-      if (!sure && (await asked(lines, () => saveLines(typed, true)))) return;
-
       if (mode === 'in') {
-        await receive(lines);
+        try {
+          await receive(lines);
+        } catch (err) {
+          if (askRepeat(err, { mode, lines }, () => saveLines(typed))) return;
+
+          throw err;
+        }
+
         progress.done.push(lineText(lines));
 
         if (canQueue && queueOn) queued = await enqueue(lines);
@@ -556,7 +621,25 @@ export function IoDialog({
 
         for (const [index, line] of lines.entries()) {
           progress.current = lineText(lines.slice(index));
-          await ship(line);
+
+          try {
+            await ship(line);
+          } catch (err) {
+            const left = lines.slice(index);
+
+            if (
+              askRepeat(err, { mode, lines: [line] }, () => saveLines(left))
+            ) {
+              if (index > 0) {
+                setMessage(`${progress.done.join(', ')} ${io}했어요`);
+              }
+
+              return;
+            }
+
+            throw err;
+          }
+
           progress.done.push(lineText([line]));
         }
       }
@@ -574,11 +657,23 @@ export function IoDialog({
   const saveScanned = async (scanned: IoLine, progress: Progress) => {
     const line = { ...scanned };
 
-    if (mode === 'in') {
-      line.shelf = usualShelf(await readUsual(line.skuId)) ?? undefined;
-      await receive([line]);
-    } else {
-      await ship(line);
+    try {
+      if (mode === 'in') {
+        line.shelf = usualShelf(await readUsual(line.skuId)) ?? undefined;
+        await receive([line]);
+      } else {
+        await ship(line);
+      }
+    } catch (err) {
+      const go = () =>
+        void run(async (progress) => {
+          progress.current = lineText([scanned]);
+          await saveScanned(scanned, progress);
+        });
+
+      if (askRepeat(err, { mode, lines: [line] }, go)) return;
+
+      throw err;
     }
 
     progress.done.push(lineText([line]));
@@ -628,7 +723,7 @@ export function IoDialog({
 
     setMistake(null);
     setMessage('');
-    saveLines(lines, false);
+    saveLines(lines);
   };
 
   const scan = () => {
@@ -683,27 +778,19 @@ export function IoDialog({
       };
 
       progress.current = lineText([line]);
-
-      const go = () =>
-        void run(async (progress) => {
-          progress.current = lineText([line]);
-          await saveScanned(line, progress);
-        });
-
-      if (await asked([line], go)) return;
-
       await saveScanned(line, progress);
     });
   };
 
   const answer = (yes: boolean) => {
-    if (yes && (!allowed || locked || getPendingIo())) return;
+    if (!ask) return;
+    if (yes && (!canSend(ask.mode) || locked || getPendingIo())) return;
 
     setAsk(null);
     setError('');
     codeInput.current?.focus();
 
-    if (yes) ask?.go();
+    if (yes) ask.go();
   };
 
   const notByEnter = (event: KeyboardEvent) => {
@@ -904,14 +991,7 @@ export function IoDialog({
               <button
                 type="button"
                 className={LIST_SMALL}
-                disabled={
-                  pending.sending ||
-                  !canRun(
-                    pending.request.mode === 'in'
-                      ? useSimpleInbound
-                      : useAdjustStock
-                  )
-                }
+                disabled={pending.sending || !canSend(pending.request.mode)}
                 onClick={recheck}
               >
                 다시 확인
@@ -928,18 +1008,18 @@ export function IoDialog({
               <NoticeLine key={index}>
                 {index < ask.texts.length - 1
                   ? text
-                  : `${text} 또 ${io}할까요?`}
+                  : `${text} 또 ${ioName(ask.mode)}할까요?`}
               </NoticeLine>
             ))}
             <li className="flex gap-1 pt-2">
               <button
                 type="button"
                 className={LIST_SMALL}
-                disabled={!allowed || locked}
+                disabled={!canSend(ask.mode) || locked}
                 onClick={() => answer(true)}
                 onKeyDown={notByEnter}
               >
-                또 {io}
+                또 {ioName(ask.mode)}
               </button>
               <button
                 type="button"

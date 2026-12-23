@@ -204,6 +204,20 @@ const field = (name: string) => screen.getByLabelText<HTMLInputElement>(name);
 const press = (name: string | RegExp) =>
   userEvent.click(screen.getByRole('button', { name }));
 
+const simpleReceived: Awaited<ReturnType<typeof inboundClient.simple>> = {
+  id: 'r-1',
+  method: 'simple',
+  warehouseId: W2,
+  locationId: null,
+  occurredAt: '',
+  status: 'posted',
+  totalQuantity: 3,
+  journalId: null,
+  createdAt: '',
+  updatedAt: '',
+  lines: [],
+};
+
 beforeEach(() => {
   jest.clearAllMocks();
   mockAllowed = true;
@@ -1114,8 +1128,8 @@ describe('표', () => {
     };
 
     beforeEach(() => {
-      adjust.mockReset();
-      simple.mockReset();
+      adjust.mockReset().mockResolvedValue({ eventId: 'e-1' });
+      simple.mockReset().mockResolvedValue(simpleReceived);
       putRule.mockReset();
     });
 
@@ -1165,7 +1179,7 @@ describe('표', () => {
     it('저장 중 창이 닫혀도', async () => {
       let finish = () => {};
       adjust.mockReturnValueOnce(
-        new Promise((resolve) => (finish = () => resolve(undefined)))
+        new Promise((resolve) => (finish = () => resolve({ eventId: 'e-1' })))
       );
       await start();
       await press('케이스 땅콩 브러쉬 조정');
@@ -1203,44 +1217,49 @@ describe('표', () => {
     });
 
     const askAgain = async () => {
-      const time = new Date(Date.now() - 60_000).toISOString();
-      jest.mocked(stocksClient.getStockHistory).mockResolvedValue([
-        {
-          id: 'e-1',
-          skuId: 'sku-1',
-          transitionType: 'RECEIVE',
-          toWarehouseId: W2,
-          toState: 'ON_HAND',
-          quantity: 3,
-          occurredAt: time,
-          recordedAt: time,
-          eventStatus: 'POSTED',
-        },
-      ]);
+      simple.mockRejectedValueOnce(
+        new CustomError({
+          message: '되풀이',
+          statusCode: 409,
+          response: {
+            code: 'RECENT_SAME_STOCK_CHANGE',
+            details: {
+              recentSameStockChanges: [
+                {
+                  eventId: 'e-1',
+                  skuId: 'sku-1',
+                  quantity: 3,
+                  occurredAt: new Date(Date.now() - 60_000).toISOString(),
+                },
+              ],
+            },
+          },
+        })
+      );
       await start();
       await press('케이스 땅콩 브러쉬 입고');
       await userEvent.type(field('필튜브 입고수량'), '3');
       await press('입고하기');
       await screen.findByText(/또 입고할까요/);
-      await settle();
-      expect(load).not.toHaveBeenCalled();
     };
 
     it('물음을 거쳐 또 입고해도', async () => {
       await askAgain();
+      await readOnce();
+      load.mockClear();
+      suppliers.mockClear();
       await press('또 입고');
-      await waitFor(() => expect(simple).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(simple).toHaveBeenCalledTimes(2));
 
       await readOnce();
     });
 
-    it('물음에서 취소하면 읽지 않고', async () => {
+    it('물음에서 취소해도', async () => {
       await askAgain();
       await press('취소');
-      await settle();
 
-      expect(simple).not.toHaveBeenCalled();
-      expect(load).not.toHaveBeenCalled();
+      await readOnce();
+      expect(simple).toHaveBeenCalledTimes(1);
     });
 
     it('등록되지 않은 바코드면 읽지 않고', async () => {
@@ -1367,7 +1386,7 @@ describe('표', () => {
     '다시 확인한 입고가 %s 창을 닫고 알린 뒤 목록을 다시 불러온다',
     async (_name, statusCode, text, tone) => {
       const simple = jest.mocked(inboundClient.simple);
-      simple.mockReset();
+      simple.mockReset().mockResolvedValue(simpleReceived);
       simple.mockRejectedValueOnce(new Error('끊김'));
       open();
       await screen.findByText('필튜브');

@@ -18,13 +18,10 @@ import { skusClient } from '@/lib/api/domains/inventory/skus.client';
 import { stocksClient } from '@/lib/api/domains/inventory/stocks.client';
 import { UNKNOWN_RESULT_MESSAGE } from '@/lib/api/transport-message';
 import type { PermissionedAction } from '@/lib/auth/mutation-permission';
-import type {
-  StockDetailDto,
-  StockHistoryDto,
-  UsualShelfDto,
-} from '@/lib/types/dto/inventory';
+import type { StockDetailDto, UsualShelfDto } from '@/lib/types/dto/inventory';
 import { group, locationRow, sku } from '../../utils/__fixtures__/stock';
 import { getPendingIo, pendingIoText, sendIo } from '../../utils/pending-io';
+import type { RepeatHit } from '../../utils/repeat-check';
 import { SCANNED_INTO_QTY } from '../../utils/stock-write';
 import { IoDialog } from './io-dialog';
 
@@ -32,7 +29,6 @@ jest.mock('@/lib/api/domains/inventory/stocks.client', () => ({
   stocksClient: {
     adjustStock: jest.fn(),
     getSkuWarehouseStock: jest.fn(),
-    getStockHistory: jest.fn(),
   },
 }));
 jest.mock('@/lib/api/domains/inventory/inbound.client', () => ({
@@ -68,7 +64,6 @@ jest.mock('@/hooks/use-permission', () => ({
 
 const inbound = jest.mocked(inboundClient.simple);
 const adjust = jest.mocked(stocksClient.adjustStock);
-const history = jest.mocked(stocksClient.getStockHistory);
 const addToQueue = jest.mocked(labelQueueClient.add);
 const getSkus = jest.mocked(skusClient.getSkus);
 
@@ -92,6 +87,22 @@ const received: Awaited<ReturnType<typeof inboundClient.simple>> = {
   createdAt: '',
   updatedAt: '',
   lines: [],
+};
+
+const receivedLine: (typeof received.lines)[number] = {
+  id: 'l-1',
+  receiptId: 'r-1',
+  skuId: 'sku-1',
+  quantity: 1,
+  originLocationId: null,
+  eventId: 'e-in',
+  memo: null,
+  returnedQty: 0,
+  canceledQty: 0,
+  putawayFromOriginQty: 0,
+  source: 'direct',
+  createdAt: '',
+  updatedAt: '',
 };
 
 const two = group({
@@ -205,6 +216,24 @@ const leaving = () => {
 
   return event.defaultPrevented;
 };
+const minutesAgo = (minutes: number) =>
+  new Date(Date.now() - minutes * 60_000).toISOString();
+const past = (over: Partial<RepeatHit> = {}): RepeatHit => ({
+  eventId: 'e-1',
+  skuId: 'sku-1',
+  quantity: 3,
+  occurredAt: minutesAgo(3.5),
+  ...over,
+});
+const repeated = (...hits: RepeatHit[]) =>
+  new CustomError({
+    message: '한 시간 안에 같은 상품이 같은 수량으로 입고됐어요',
+    statusCode: 409,
+    response: {
+      code: 'RECENT_SAME_STOCK_CHANGE',
+      details: { recentSameStockChanges: hits },
+    },
+  });
 const sent = () => inbound.mock.calls.map(([body]) => body);
 const adjusted = () => adjust.mock.calls.map(([body]) => body);
 
@@ -255,9 +284,8 @@ beforeEach(() => {
       details: stock[skuId],
       ...(usual[skuId] ?? NO_USUAL),
     }));
-  history.mockResolvedValue([]);
   inbound.mockResolvedValue(received);
-  adjust.mockResolvedValue(undefined);
+  adjust.mockResolvedValue({ eventId: 'e-out' });
 });
 
 afterEach(async () => {
@@ -401,6 +429,7 @@ describe('개별입고', () => {
       {
         warehouseId: 'w-1',
         items: [{ skuId: 'sku-1', quantity: 3 }],
+        repeatCheck: { knownEventIds: [] },
         idempotencyKey: expect.any(String),
       },
     ]);
@@ -525,6 +554,7 @@ describe('개별출고', () => {
         delta: -3,
         expectedQuantity: 5,
         reason: '출고',
+        repeatCheck: { knownEventIds: [] },
         idempotencyKey: expect.any(String),
       },
     ]);
@@ -728,7 +758,7 @@ describe('결과를 모르는 요청', () => {
 
   it('출고는 둘째에서 끊기면 셋째를 보내지 않는다', async () => {
     stock['sku-3'] = [on('loc-c', 9)];
-    adjust.mockResolvedValueOnce(undefined);
+    adjust.mockResolvedValueOnce({ eventId: 'e-out' });
     adjust.mockRejectedValueOnce(lost());
     const ids = () => adjusted().map((body) => body.skuId);
 
@@ -974,92 +1004,97 @@ it('미확정 안내는 옵션이 많으면 첫 옵션과 나머지 수만 적�
 });
 
 describe('방금 한 입출고를 또 넣을 때', () => {
-  const minutesAgo = (minutes: number) =>
-    new Date(Date.now() - minutes * 60_000).toISOString();
-  const past = (over: Partial<StockHistoryDto> = {}): StockHistoryDto => ({
-    id: 'e-1',
-    skuId: 'sku-1',
-    toWarehouseId: 'w-1',
-    fromWarehouseId: null,
-    transitionType: 'RECEIVE',
-    quantity: 3,
-    occurredAt: minutesAgo(3.5),
-    recordedAt: minutesAgo(3.5),
-    eventStatus: 'POSTED',
-    reversalOfEventId: null,
-    voidedByEventId: null,
-    reason: 'simple_inbound',
-    idempotencyKey: 'inbound.simple:someone:0',
-    ...over,
-  });
-  const shipped = (over: Partial<StockHistoryDto> = {}) =>
-    past({
-      toWarehouseId: null,
-      fromWarehouseId: 'w-1',
-      transitionType: 'ADJUST_DOWN',
-      reason: '출고 · 샘플',
-      idempotencyKey: 'someone',
-      ...over,
-    });
   const IN_ASK = '3분 전에 화이트 3개가 입고됐어요. 또 입고할까요?';
   const tryIn = async () => {
     open('in');
     await type('화이트 입고수량', '3');
     await press('입고하기');
   };
+  const known = (bodies: { repeatCheck?: { knownEventIds: string[] } }[]) =>
+    bodies.map((body) => body.repeatCheck?.knownEventIds);
+  const newKeys = () => {
+    const keys = [...sent(), ...adjusted()].map((body) => body.idempotencyKey);
 
-  it('입고는 먼저 묻고 또 입고를 눌러야 보낸다', async () => {
-    history.mockResolvedValue([past()]);
+    expect(new Set(keys).size).toBe(keys.length);
+  };
+
+  it('서버가 거절하면 묻고, 또 입고를 누르면 그 기록을 아는 것으로 새 키로 보낸다', async () => {
+    inbound.mockRejectedValueOnce(repeated(past()));
     await tryIn();
 
     expect(await screen.findByText(IN_ASK)).toBeTruthy();
-    expect(inbound).not.toHaveBeenCalled();
-    expect(history).toHaveBeenCalledTimes(1);
-    const [query] = history.mock.calls[0];
-    expect(query).toMatchObject({ skuId: 'sku-1', warehouseId: 'w-1' });
-    expect(Date.now() - Date.parse(query.startDate ?? '')).toBeLessThan(
-      10.5 * 60_000
-    );
+    expect(onDone).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(getPendingIo()).toBeNull();
+    expect(field('화이트 입고수량').value).toBe('3');
+    expect(screen.getAllByText('5 개')).toHaveLength(1);
 
     await press('또 입고');
     await waitFor(() =>
       expect(onDone).toHaveBeenCalledWith(`화이트 3개 입고${LEFT}`)
     );
-    expect(sent()).toEqual([
-      {
-        warehouseId: 'w-1',
-        items: [{ skuId: 'sku-1', quantity: 3 }],
-        idempotencyKey: expect.any(String),
-      },
-    ]);
-    expect(history).toHaveBeenCalledTimes(1);
+    expect(sent()[1].items).toEqual([{ skuId: 'sku-1', quantity: 3 }]);
+    expect(known(sent())).toEqual([[], ['e-1']]);
+    newKeys();
   });
 
   it('출고는 또 출고를 누른 뒤 재고를 새로 읽어 보낸다', async () => {
-    history.mockResolvedValue([shipped()]);
+    adjust.mockRejectedValueOnce(repeated(past()));
     open('out');
     await type('화이트 출고수량', '3');
     await press('출고하기');
     await screen.findByText('3분 전에 화이트 3개가 출고됐어요. 또 출고할까요?');
-    expect(adjust).not.toHaveBeenCalled();
 
     stock['sku-1'] = [on('loc-z', 4)];
     await press('또 출고');
     await waitFor(() => expect(onDone).toHaveBeenCalled());
-    expect(adjusted()).toEqual([
-      expect.objectContaining({
-        locationId: 'loc-z',
-        delta: -3,
-        expectedQuantity: 4,
-      }),
+    expect(adjusted()[1]).toMatchObject({
+      locationId: 'loc-z',
+      delta: -3,
+      expectedQuantity: 4,
+      repeatCheck: { knownEventIds: ['e-1'] },
+    });
+    newKeys();
+  });
+
+  it('출고 둘째 줄에서 물으면 끝난 첫 줄은 다시 보내지 않는다', async () => {
+    adjust.mockResolvedValueOnce({ eventId: 'e-own' });
+    adjust.mockRejectedValueOnce(repeated(past({ skuId: 'sku-2' })));
+    open('out');
+    await type('화이트 출고수량', '1');
+    await type('블랙 출고수량', '3');
+    await press('출고하기');
+
+    await screen.findByText('3분 전에 블랙 3개가 출고됐어요. 또 출고할까요?');
+    expect(screen.getByRole('status').textContent).toBe(
+      '화이트 1개 출고했어요'
+    );
+    expect(field('화이트 출고수량').value).toBe('');
+
+    await press('또 출고');
+    await waitFor(() =>
+      expect(onDone).toHaveBeenCalledWith('화이트 1개, 블랙 3개 출고했어요')
+    );
+    expect(adjusted().map((body) => body.skuId)).toEqual([
+      'sku-1',
+      'sku-2',
+      'sku-2',
     ]);
+    expect(known(adjusted())).toEqual([[], [], ['e-1']]);
   });
 
   it('여럿이면 옵션마다 한 줄이고 가장 최근 것을 적는다', async () => {
-    history.mockImplementation(async ({ skuId }) =>
-      skuId === 'sku-1'
-        ? [past({ id: 'old', occurredAt: minutesAgo(8.5) }), past()]
-        : [past({ skuId, quantity: 2, occurredAt: minutesAgo(0.2) })]
+    inbound.mockRejectedValueOnce(
+      repeated(
+        past({ eventId: 'old', occurredAt: minutesAgo(58.5) }),
+        past(),
+        past({
+          eventId: 'e-2',
+          skuId: 'sku-2',
+          quantity: 2,
+          occurredAt: minutesAgo(0.2),
+        })
+      )
     );
     open('in');
     await type('화이트 입고수량', '3');
@@ -1074,178 +1109,147 @@ describe('방금 한 입출고를 또 넣을 때', () => {
     ).toBeTruthy();
     await press('또 입고');
     await waitFor(() => expect(onDone).toHaveBeenCalled());
-    expect(sent()).toHaveLength(1);
-    expect(sent()[0].items).toHaveLength(2);
+    expect(sent()[1].items).toHaveLength(2);
+    expect(known(sent())[1]).toEqual(['old', 'e-1', 'e-2']);
   });
 
-  it('취소하면 보내지 않고 입력은 남는다', async () => {
-    history.mockResolvedValue([past()]);
+  it('취소하면 보내지 않고 입력은 남으며, 다시 누르면 또 묻는다', async () => {
+    inbound.mockRejectedValueOnce(repeated(past()));
+    inbound.mockRejectedValueOnce(repeated(past()));
     await tryIn();
     await screen.findByText(IN_ASK);
     await press('취소');
 
     expect(screen.queryByText(IN_ASK)).toBeNull();
     expect(field('화이트 입고수량').value).toBe('3');
-    expect(inbound).not.toHaveBeenCalled();
+    expect(inbound).toHaveBeenCalledTimes(1);
+
+    await press('입고하기');
+    await screen.findByText(IN_ASK);
+    expect(known(sent())).toEqual([[], []]);
+    newKeys();
   });
 
   it.each([
-    ['화이트 입고수량', '3'],
+    ['화이트 입고수량', '4'],
     ['블랙 입고수량', '1'],
     ['작업메모', '추가분'],
-  ])(
-    '물은 뒤 %s 을 바꾸면 물음이 사라지고 다시 확인한다',
-    async (name, value) => {
-      history.mockImplementation(async ({ skuId }) =>
-        skuId === 'sku-1' ? [past()] : []
-      );
-      await tryIn();
-      await screen.findByText(IN_ASK);
-      const before = history.mock.calls.length;
-
-      await type(name, value);
-      expect(screen.queryByText(IN_ASK)).toBeNull();
-      await press('입고하기');
-      await screen.findByText(IN_ASK);
-      expect(history.mock.calls.length).toBeGreaterThan(before);
-      expect(inbound).not.toHaveBeenCalled();
-    }
-  );
-
-  it.each([
-    ['11분 전', [past({ occurredAt: minutesAgo(11) })]],
-    ['다른 창고', [past({ toWarehouseId: 'w-2' })]],
-    ['다른 수량', [past({ quantity: 4 })]],
-    ['반대 방향', [shipped()]],
-    ['재고조정', [past({ transitionType: 'ADJUST_UP', reason: '재고조정' })]],
-    ['이동', [past({ transitionType: 'MOVE', fromWarehouseId: 'w-1' })]],
-    [
-      '취소된 기록과 그 반대 기록',
-      [
-        past(),
-        shipped({ id: 'e-2', reversalOfEventId: 'e-1', reason: 'REVERSAL' }),
-      ],
-    ],
-  ])('입고할 때 %s 은 묻지 않는다', async (_name, rows) => {
-    history.mockResolvedValue(rows);
+  ])('물은 뒤 %s 을 바꾸면 물음이 사라진다', async (name, value) => {
+    inbound.mockRejectedValueOnce(repeated(past()));
     await tryIn();
+    await screen.findByText(IN_ASK);
 
-    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    await type(name, value);
+    expect(screen.queryByText(IN_ASK)).toBeNull();
     expect(inbound).toHaveBeenCalledTimes(1);
   });
 
-  it.each([
-    ['재고조정', [shipped({ reason: '재고조정 · 분실' })]],
-    ['주문 출고', [shipped({ transitionType: 'SHIP', reason: null })]],
-    ['다른 창고', [shipped({ fromWarehouseId: 'w-2' })]],
-    ['입고', [past()]],
-    [
-      '취소된 출고',
-      [
-        shipped(),
-        past({
-          id: 'e-2',
-          transitionType: 'ADJUST_UP',
-          reversalOfEventId: 'e-1',
-        }),
-      ],
-    ],
-  ])('출고할 때 %s 은 묻지 않는다', async (_name, rows) => {
-    history.mockResolvedValue(rows);
-    open('out');
-    await type('화이트 출고수량', '3');
-    await press('출고하기');
-
-    await waitFor(() => expect(onDone).toHaveBeenCalled());
-    expect(adjust).toHaveBeenCalledTimes(1);
-  });
-
-  it('기록을 못 읽은 옵션은 빼고 읽은 옵션만 묻는다', async () => {
-    history.mockImplementation(async ({ skuId }) => {
-      if (skuId === 'sku-2') throw new Error('끊김');
-
-      return [past()];
-    });
-    open('in');
-    await type('화이트 입고수량', '3');
-    await type('블랙 입고수량', '2');
-    await press('입고하기');
-
-    expect(await screen.findByText(IN_ASK)).toBeTruthy();
-  });
-
-  it('기록을 못 읽으면 바로 보낸다', async () => {
-    history.mockRejectedValue(new Error('끊김'));
+  it('기록을 읽을 수 없는 거절이면 이유를 보이고 반영한 것으로 세지 않는다', async () => {
+    inbound.mockRejectedValueOnce(repeated());
     await tryIn();
 
-    await waitFor(() => expect(onDone).toHaveBeenCalled());
-    expect(history).toHaveBeenCalledTimes(1);
-    expect(inbound).toHaveBeenCalledTimes(1);
+    expect(await alertText()).toBe(
+      '한 시간 안에 같은 상품이 같은 수량으로 입고됐어요'
+    );
+    expect(onDone).not.toHaveBeenCalled();
   });
 
-  it('기록이 3초 안에 안 오면 바로 보낸다', async () => {
-    history.mockImplementation(() => new Promise(() => {}));
-    await tryIn();
-    await waitFor(() => expect(history).toHaveBeenCalledTimes(1));
-    expect(inbound).not.toHaveBeenCalled();
-
-    await waitFor(() => expect(inbound).toHaveBeenCalledTimes(1), {
-      timeout: 3_500,
-    });
-  });
-
-  it('기록을 읽는 사이 창이 사라지면 보내지 않는다', async () => {
-    let finish = () => {};
-    history.mockImplementation(
+  it('거절되는 사이 창이 사라졌으면 이유를 알린다', async () => {
+    let refuse = () => {};
+    inbound.mockImplementationOnce(
       () =>
-        new Promise((resolve) => {
-          finish = () => resolve([past()]);
+        new Promise((_resolve, reject) => {
+          refuse = () => reject(repeated(past()));
         })
     );
     const view = open('in');
     await type('화이트 입고수량', '3');
     await press('입고하기');
-    await waitFor(() => expect(history).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(inbound).toHaveBeenCalledTimes(1));
     view.unmount();
-    finish();
+    refuse();
 
-    await waitFor(() => expect(toast.error).toHaveBeenCalled());
-    expect(inbound).not.toHaveBeenCalled();
+    await refused(
+      '부천 물류창고 상품 입고: 화이트 3개: 한 시간 안에 같은 상품이 같은 수량으로 입고됐어요'
+    );
+    expect(toast.success).not.toHaveBeenCalled();
   });
 
-  it('이 창에서 연속으로 찍은 것은 묻지 않는다', async () => {
-    found();
-    history.mockImplementation(async () =>
-      sent().map((body, i) =>
-        past({
-          id: `e-${i}`,
-          skuId: 'sku-9',
-          quantity: 1,
-          occurredAt: minutesAgo(0),
-          idempotencyKey: `inbound.simple:${body.idempotencyKey}:0`,
-        })
-      )
-    );
-    open('in');
+  /** 서버처럼 아는 기록이 아닌 같은 입고가 있으면 거절한다. */
+  const serve = () => {
+    const events: RepeatHit[] = [];
+
+    inbound.mockImplementation(async ({ items, repeatCheck }) => {
+      const hits = events.filter(
+        (event) =>
+          !repeatCheck?.knownEventIds.includes(event.eventId) &&
+          items.some(
+            ({ skuId, quantity }) =>
+              skuId === event.skuId && quantity === event.quantity
+          )
+      );
+
+      if (hits.length > 0) throw repeated(...hits);
+
+      const lines = items.map(({ skuId, quantity }) => {
+        const eventId = `own-${events.length}`;
+
+        events.push({ eventId, skuId, quantity, occurredAt: minutesAgo(0) });
+
+        return { ...receivedLine, skuId, quantity, eventId };
+      });
+
+      return { ...received, lines };
+    });
+
+    return events;
+  };
+  const scanPen = async () => {
     await tab('바코드입고');
     await type('바코드 번호', '8801{Enter}');
+  };
+
+  it('이 창에서 연속으로 찍은 것은 묻지 않고, 창을 새로 열면 묻는다', async () => {
+    found();
+    const events = serve();
+    const view = open('in');
+    await scanPen();
     await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
     await type('바코드 번호', '8801{Enter}');
-
-    await waitFor(() => expect(inbound).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(2));
     expect(screen.queryByRole('button', { name: '또 입고' })).toBeNull();
-    expect(history).toHaveBeenCalledTimes(2);
+    expect(known(sent())).toEqual([[], ['own-0']]);
+
+    view.unmount();
+    open('in');
+    await scanPen();
+    await screen.findByText('방금 펜슬 1개가 입고됐어요. 또 입고할까요?');
+    expect(events).toHaveLength(2);
+  });
+
+  it('한 번 또 입고한 기록은 다음에 찍을 때 묻지 않는다', async () => {
+    found();
+    serve().push(past({ skuId: 'sku-9', quantity: 1 }));
+    open('in');
+    await scanPen();
+    await screen.findByText(PEN_ASK('입고'));
+    await press('또 입고');
+    await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+
+    await type('바코드 번호', '8801{Enter}');
+    await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(2));
+    expect(known(sent())).toEqual([[], ['e-1'], ['e-1', 'own-1']]);
   });
 
   const PEN_ASK = (io: string) =>
     `3분 전에 펜슬 1개가 ${io}됐어요. 또 ${io}할까요?`;
   const askByScan = async (mode: 'in' | 'out' = 'in') => {
     const io = mode === 'in' ? '입고' : '출고';
-    const row = { skuId: 'sku-9', quantity: 1 };
 
     found();
-    history.mockResolvedValue([mode === 'in' ? past(row) : shipped(row)]);
+    (mode === 'in' ? inbound : adjust).mockRejectedValueOnce(
+      repeated(past({ skuId: 'sku-9', quantity: 1 }))
+    );
     open(mode);
     await tab(`바코드${io}`);
     await type('바코드 번호', '8801{Enter}');
@@ -1266,14 +1270,13 @@ describe('방금 한 입출고를 또 넣을 때', () => {
       )
     ).toBeTruthy();
     expect(screen.getByText(PEN_ASK('입고'))).toBeTruthy();
-    expect(inbound).not.toHaveBeenCalled();
+    expect(inbound).toHaveBeenCalledTimes(1);
     expect(getSkus).toHaveBeenCalledTimes(1);
 
     await press('또 입고');
     await told('펜슬 1개 입고 · 정해진 선반이 없어 적치에 남겼어요');
-    expect(sent().map((body) => body.items)).toEqual([
-      [{ skuId: 'sku-9', quantity: 1 }],
-    ]);
+    expect(sent()[1].items).toEqual([{ skuId: 'sku-9', quantity: 1 }]);
+    expect(sent()).toHaveLength(2);
   });
 
   it.each(['또 입고', '취소'])(
@@ -1290,21 +1293,21 @@ describe('방금 한 입출고를 또 넣을 때', () => {
     }
   );
 
-  it('기록을 읽는 사이 찍다 만 글자는 다음 바코드에 섞이지 않는다', async () => {
+  it('보내는 사이 찍다 만 글자는 다음 바코드에 섞이지 않는다', async () => {
     found();
-    let finish = () => {};
-    history.mockImplementation(
+    let refuse = () => {};
+    inbound.mockImplementationOnce(
       () =>
-        new Promise((resolve) => {
-          finish = () => resolve([past({ skuId: 'sku-9', quantity: 1 })]);
+        new Promise((_resolve, reject) => {
+          refuse = () =>
+            reject(repeated(past({ skuId: 'sku-9', quantity: 1 })));
         })
     );
     open('in');
-    await tab('바코드입고');
-    await type('바코드 번호', '8801{Enter}');
-    await waitFor(() => expect(history).toHaveBeenCalledTimes(1));
+    await scanPen();
+    await waitFor(() => expect(inbound).toHaveBeenCalledTimes(1));
     await userEvent.keyboard('77');
-    await act(async () => finish());
+    await act(async () => refuse());
     await screen.findByText(PEN_ASK('입고'));
     await userEvent.keyboard('02');
     await press('취소');
@@ -1320,7 +1323,7 @@ describe('방금 한 입출고를 또 넣을 때', () => {
       await userEvent.keyboard('7702{Enter}');
 
       expect(screen.getByText(PEN_ASK('입고'))).toBeTruthy();
-      expect(inbound).not.toHaveBeenCalled();
+      expect(inbound).toHaveBeenCalledTimes(1);
     }
   );
 
@@ -1336,8 +1339,7 @@ describe('방금 한 입출고를 또 넣을 때', () => {
 
       expect(isOff('button', name)).toBe(true);
       await press(name);
-      expect(inbound).not.toHaveBeenCalled();
-      expect(adjust).not.toHaveBeenCalled();
+      expect(mode === 'in' ? inbound : adjust).toHaveBeenCalledTimes(1);
     }
   );
 
@@ -1365,15 +1367,54 @@ describe('방금 한 입출고를 또 넣을 때', () => {
     expect(isOff('button', '또 입고')).toBe(true);
   });
 
-  it('다시 확인할 때는 묻지 않는다', async () => {
+  const loseThenRefuse = async () => {
     inbound.mockRejectedValueOnce(lost());
-    await tryIn();
+    const view = open('in');
+    await type('화이트 입고수량', '3');
+    await press('입고하기');
     await screen.findByText(UNSURE);
-    history.mockResolvedValue([past()]);
+    view.unmount();
+    inbound.mockRejectedValueOnce(repeated(past()));
+    stock['sku-7'] = [];
+    open('out', true, other);
+    await press('다시 확인');
+    await screen.findByText(IN_ASK);
+  };
+
+  it('다시 확인한 것이 거절되면 그 요청으로 묻고, 또 입고하면 새 키로 보내고 인쇄대기까지 넣는다', async () => {
+    mockHeld = [...mockHeld, 'inventory.stock.read'];
+    await loseThenRefuse();
+    expect(sent()[1]).toEqual(sent()[0]);
+    expect(getPendingIo()).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(addToQueue).not.toHaveBeenCalled();
+
+    await press('또 입고');
+    await waitFor(() =>
+      expect(onDone).toHaveBeenCalledWith(
+        `부천 물류창고 화이트 3개 입고가 반영됐어요${LEFT}. 인쇄대기에 3장 넣었어요`
+      )
+    );
+    expect(sent()[2]).toEqual({
+      ...sent()[0],
+      repeatCheck: { knownEventIds: ['e-1'] },
+      idempotencyKey: expect.any(String),
+    });
+    expect(sent()[2].idempotencyKey).not.toBe(sent()[0].idempotencyKey);
+    expect(adjust).not.toHaveBeenCalled();
+  });
+
+  it('또 입고한 것도 결과를 모르면 새 키로만 다시 확인한다', async () => {
+    await loseThenRefuse();
+    inbound.mockRejectedValueOnce(lost());
+    await press('또 입고');
+    await screen.findByText(UNSURE);
     await press('다시 확인');
 
     await confirmed('화이트 3개 입고');
-    expect(history).toHaveBeenCalledTimes(1);
+    expect(sent()).toHaveLength(4);
+    expect(sent()[3]).toEqual(sent()[2]);
+    expect(sent()[2].idempotencyKey).not.toBe(sent()[0].idempotencyKey);
   });
 });
 
@@ -1381,6 +1422,8 @@ describe('저장하는 사이', () => {
   it('뒤 옵션 재고가 줄면 뒤 옵션은 빼지 않는다', async () => {
     adjust.mockImplementationOnce(async () => {
       stock['sku-2'] = [on('loc-b', 1)];
+
+      return { eventId: 'e-out' };
     });
     open('out');
     await type('화이트 출고수량', '3');
@@ -1394,6 +1437,8 @@ describe('저장하는 사이', () => {
   it('뒤 옵션이 옮겨지면 새 위치와 수량으로 뺀다', async () => {
     adjust.mockImplementationOnce(async () => {
       stock['sku-2'] = [on('loc-z', 7)];
+
+      return { eventId: 'e-out' };
     });
     open('out');
     await type('화이트 출고수량', '3');
@@ -1475,6 +1520,7 @@ describe('바코드', () => {
       {
         warehouseId: 'w-1',
         items: [{ skuId: 'sku-9', quantity: 40 }],
+        repeatCheck: { knownEventIds: [] },
         idempotencyKey: expect.any(String),
       },
     ]);
@@ -1925,20 +1971,7 @@ describe('입고하면서 선반까지 넣기', () => {
   });
 
   it('또 입고할지 묻는 사이 정해진 선반이 바뀌면 옛 선반으로 보내지 않는다', async () => {
-    const at = new Date(Date.now() - 200_000).toISOString();
-    history.mockResolvedValue([
-      {
-        id: 'e-1',
-        skuId: 'sku-1',
-        toWarehouseId: 'w-1',
-        transitionType: 'RECEIVE',
-        quantity: 3,
-        occurredAt: at,
-        recordedAt: at,
-        eventStatus: 'POSTED',
-        reason: 'simple_inbound',
-      },
-    ]);
+    inbound.mockRejectedValueOnce(repeated(past()));
     open('in');
     await type('화이트 입고수량', '3');
     await press('입고하기');
@@ -1949,7 +1982,7 @@ describe('입고하면서 선반까지 넣기', () => {
     await refused(
       '확인하는 사이 내용이 바뀌어 입고하지 않았어요. 다시 눌러 주세요'
     );
-    expect(inbound).not.toHaveBeenCalled();
+    expect(inbound).toHaveBeenCalledTimes(1);
   });
 
   it('바코드입고는 정해진 선반으로 바로 넣는다', async () => {
