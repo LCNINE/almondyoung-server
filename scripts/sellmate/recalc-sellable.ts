@@ -9,8 +9,6 @@ import { INVENTORY_STREAM } from '@packages/event-contracts/streams';
  * 그대로 호출한다 — 프로젝션 upsert + outbox enqueue 까지 앱과 동일 경로.
  * 발행(outbox → Kafka)은 live core 앱의 outbox 디스패처가 처리하므로 여기선 DB 만 쓴다.
  *
- * 손으로 돌리면 출시 예정·재입고일은 지우지 않는다. 재고가 들어왔는지는 원장을 바꾼 쪽만 알기 때문이다.
- *
  * idempotent: 프로젝션이 이전과 같으면 publish 를 건너뛴다(서비스 내장 로직).
  * evening-reconcile.ts 는 커밋 뒤 `recalcSellableForSkus` 로 원장이 바뀐 SKU 만 같은 경로로 다시 계산한다.
  *
@@ -95,10 +93,7 @@ async function recalcVariants(
   console.log('   (발행분은 live core outbox 디스패처가 Kafka 로 전송)');
 }
 
-/**
- * 주어진 SKU 에 연결된 variant 를 재계산한다(dryRun 이면 목록만). 돌려주는 값은 대상 variant 수.
- * 출시 예정·재입고일은 `onHandChanges` 로 넘긴 증가분이 첫 재고일 때만 지워진다 — 안 넘기면 지우지 않는다.
- */
+/** 주어진 SKU 에 연결된 variant 를 재계산한다(dryRun 이면 목록만). 돌려주는 값은 대상 variant 수 */
 export async function recalcSellableForSkus(
   databaseUrl: string,
   skuIds: readonly string[],
