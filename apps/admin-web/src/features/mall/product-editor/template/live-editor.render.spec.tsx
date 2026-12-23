@@ -1,0 +1,564 @@
+/** @jest-environment jsdom */
+
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
+import { StrictMode } from 'react';
+import { products } from '@/lib/api/domains';
+import { matchingClient } from '@/lib/api/domains/matching/matching.client';
+import { navigateTo } from '@/lib/navigation-guard';
+import type { MasterVersionDto } from '@/lib/types/dto/products';
+import type { LoadedEditor, LoadedVersion } from '../lib/save-plan';
+import { showVersion } from '../lib/version-address';
+import { loadedFixture, versionFixture } from '../lib/version.fixture';
+import { ProductEditor } from './index';
+
+const mockPublish = jest.fn();
+const mockCreateDraft = jest.fn();
+const mockDeleteDraft = jest.fn();
+const mockUpdateVersion = jest.fn();
+const mockReplaceRules = jest.fn();
+const mockSaveMatchings = jest.fn();
+const mockPush = jest.fn();
+const reopen = jest.fn();
+
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({
+    push: mockPush,
+    replace: mockPush,
+    refresh: jest.fn(),
+  }),
+}));
+jest.mock('next/link', () => ({
+  __esModule: true,
+  default: ({ href, children }: { href: string; children: string }) => (
+    <a href={href}>{children}</a>
+  ),
+}));
+jest.mock('sonner', () => ({
+  toast: Object.assign(jest.fn(), { success: jest.fn(), error: jest.fn() }),
+}));
+jest.mock('@/hooks/use-permission', () => ({
+  useCanRun: () => ({ status: 'ready', allowed: true }),
+  usePermissionCheck: () => ({
+    canRun: () => true,
+    blockedReason: () => null,
+  }),
+}));
+jest.mock('@/lib/utils/file-url', () => ({
+  resolvePublicFileUrl: (id: string | null) => (id ? `/files/${id}` : null),
+}));
+jest.mock('@/lib/api/domains', () => ({
+  products: {
+    versions: {
+      listByMaster: jest.fn(),
+      getById: jest.fn(),
+      getAddons: jest.fn(),
+    },
+    pricing: {
+      versions: { getRules: jest.fn(), getQuantityDiscount: jest.fn() },
+    },
+  },
+}));
+jest.mock('@/lib/api/domains/matching/matching.client', () => ({
+  matchingClient: { getVariantMatchingBatch: jest.fn() },
+}));
+jest.mock('@/lib/api/domains/inventory/skus.client', () => ({
+  skusClient: { searchAdvanced: jest.fn() },
+}));
+jest.mock('@/lib/services/products/mutations', () => {
+  const mutation = (run: () => jest.Mock) =>
+    Object.assign(() => ({ mutateAsync: run(), isPending: false }), {
+      permission: ['catalog.product.write'],
+    });
+
+  return {
+    usePublishProductVersion: mutation(() => mockPublish),
+    useCreateMasterDraftVersion: mutation(() => mockCreateDraft),
+    useDeleteDraftProductVersion: mutation(() => mockDeleteDraft),
+    useUpdateMasterVersion: mutation(() => mockUpdateVersion),
+    useBulkUpdateDraftVariants: mutation(() => jest.fn()),
+    useReplaceVersionPricingRules: mutation(() => mockReplaceRules),
+  };
+});
+jest.mock('@/lib/services/matching/mutations', () => ({
+  useBulkUpsertVariantMatching: Object.assign(
+    () => ({ mutateAsync: mockSaveMatchings }),
+    { permission: ['order.matching.write'] }
+  ),
+}));
+jest.mock('@/lib/services/inventory/mutations', () => ({
+  useCreateSku: Object.assign(() => ({ mutateAsync: jest.fn() }), {
+    permission: ['inventory.master.write'],
+  }),
+}));
+jest.mock('../components/category-picker', () => ({
+  CategoryPicker: () => null,
+}));
+jest.mock('../components/shipping-section', () => ({
+  ShippingSection: () => null,
+}));
+jest.mock('../components/more-settings', () => ({
+  MoreSettings: () => null,
+}));
+jest.mock('../../products-detail/components/description', () => ({
+  ProductDescriptionCard: () => null,
+}));
+
+const versions = jest.mocked(products.versions);
+const pricing = jest.mocked(products.pricing.versions);
+const readMatchings = jest.mocked(matchingClient.getVariantMatchingBatch);
+const active: LoadedVersion = loadedFixture({
+  version: versionFixture({ id: 'ver-live', status: 'active' }),
+});
+const draftVersion = versionFixture({
+  id: 'ver-draft',
+  parentVersionId: 'ver-live',
+});
+
+function node(
+  id: string,
+  status: MasterVersionDto['status']
+): MasterVersionDto {
+  return {
+    id,
+    masterId: 'm-1',
+    version: 1,
+    status,
+    name: '젤 네일',
+    parentVersionId: null,
+    children: [],
+    createdAt: '',
+    updatedAt: '2026-12-20T00:00:00.000Z',
+  };
+}
+
+function sell(id: string) {
+  versions.listByMaster.mockResolvedValue([node(id, 'active')]);
+}
+
+function mount(loaded: Partial<LoadedEditor> = {}) {
+  return render(
+    <StrictMode>
+      <ProductEditor
+        loaded={{ ...active, live: active, drafts: [], ...loaded }}
+        onReopen={reopen}
+        onDraft={(id) => showVersion('m-1', id)}
+      />
+    </StrictMode>
+  );
+}
+
+function editPrice(value = '1500') {
+  const input = screen.getByLabelText('값1 판매가');
+  fireEvent.focus(input);
+  fireEvent.change(input, { target: { value } });
+  fireEvent.blur(input);
+}
+
+function editSaleMode() {
+  fireEvent.change(screen.getByLabelText('값1 판매 방식'), {
+    target: { value: 'soldOut' },
+  });
+}
+
+async function openApply() {
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: '쇼핑몰에 반영' }));
+  });
+}
+
+async function confirm(times = 1) {
+  const button = await screen.findByRole('button', { name: '반영하기' });
+  await act(async () => {
+    for (let count = 0; count < times; count += 1) {
+      fireEvent.click(button);
+    }
+  });
+}
+
+function guarded(): boolean {
+  const event = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(event);
+
+  return event.defaultPrevented;
+}
+
+beforeAll(() => {
+  global.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+  Element.prototype.scrollIntoView = jest.fn();
+});
+
+beforeEach(() => {
+  jest.resetAllMocks();
+  window.history.replaceState(null, '', '/mall/products-list/m-1');
+  sell('ver-live');
+  versions.getById.mockResolvedValue(draftVersion);
+  versions.getAddons.mockResolvedValue([]);
+  pricing.getQuantityDiscount.mockResolvedValue(null);
+  pricing.getRules.mockResolvedValue({
+    basePriceRules: active.rules?.basePriceRules ?? [],
+    membershipPriceRules: [],
+  });
+  readMatchings.mockResolvedValue({ data: active.matchings ?? [] });
+  mockCreateDraft.mockResolvedValue({ id: 'ver-draft' });
+  mockUpdateVersion.mockResolvedValue(draftVersion);
+  mockReplaceRules.mockResolvedValue({
+    basePriceRules: [],
+    membershipPriceRules: [],
+  });
+  mockPublish.mockResolvedValue({});
+  mockSaveMatchings.mockImplementation(
+    async ({ items }: { items: { variantId: string; policy: object }[] }) => ({
+      data: items.map(({ variantId, policy }) => {
+        const item = active.matchings?.find(
+          (matching) => matching.variantId === variantId
+        );
+
+        return { ...item, stockPolicy: { ...item?.stockPolicy, ...policy } };
+      }),
+    })
+  );
+});
+
+afterEach(cleanup);
+
+describe('판매 중 상품 고치기', () => {
+  it('열기만 하면 드래프트를 만들지 않고, 바뀐 것이 없으면 반영하지 않는다', async () => {
+    mount();
+    expect(screen.getByText('판매 중')).toBeTruthy();
+    expect(screen.getByText('쇼핑몰에 보이는 내용 그대로예요.')).toBeTruthy();
+    expect(screen.queryByText('판매 시작')).toBeNull();
+
+    await openApply();
+
+    expect(await screen.findByText('바뀐 내용이 없어요')).toBeTruthy();
+    expect(screen.queryByText('반영하기')).toBeNull();
+    expect(mockCreateDraft).not.toHaveBeenCalled();
+    expect(mockPublish).not.toHaveBeenCalled();
+  });
+
+  it('처음 고치면 드래프트를 하나 만들고 주소만 바꾼다', async () => {
+    mount();
+    const input = screen.getByLabelText('값1 판매가');
+    editPrice();
+    editPrice('1600');
+
+    await waitFor(
+      () => expect(window.location.search).toBe('?versionId=ver-draft'),
+      { timeout: 2000 }
+    );
+    expect(mockCreateDraft).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText('값1 판매가')).toBe(input);
+    expect(reopen).not.toHaveBeenCalled();
+    expect(
+      await screen.findByText(
+        '바꾼 내용은 드래프트에 저장했어요. 쇼핑몰에는 아직 안 보여요.'
+      )
+    ).toBeTruthy();
+  });
+
+  it('새 값 아래에 판매 중인 옛 값을 보여 준다', async () => {
+    mount();
+    editPrice();
+    editSaleMode();
+
+    const olds = screen.getAllByText('이전 값').map((label) => ({
+      text: label.parentElement?.textContent,
+      isStruck: label.parentElement?.querySelector('s') !== null,
+    }));
+
+    expect(olds).toEqual([
+      { text: '이전 값 1,000원', isStruck: true },
+      { text: '이전 값 재고만큼만 판매', isStruck: true },
+    ]);
+    await waitFor(() => expect(mockReplaceRules).toHaveBeenCalled(), {
+      timeout: 2000,
+    });
+  });
+
+  it('드래프트를 만들지 못하면 쓴 값을 두고 다시 시도하게 한다', async () => {
+    mockCreateDraft.mockRejectedValueOnce(new Error('timeout'));
+    mount();
+    editPrice();
+    const retry = await screen.findByText('다시 시도', {}, { timeout: 2000 });
+    expect(screen.getByText(/드래프트를 만들었는지 확인하지/)).toBeTruthy();
+    expect(guarded()).toBe(true);
+
+    await act(async () => {
+      fireEvent.click(retry);
+    });
+
+    expect(mockCreateDraft).toHaveBeenCalledTimes(2);
+    expect(mockReplaceRules).toHaveBeenCalledWith(
+      expect.objectContaining({ versionId: 'ver-draft' })
+    );
+  });
+
+  it('쓰던 드래프트가 있으면 알려 주고 이어 쓰는 곳으로 보낸다', () => {
+    mount({ drafts: [node('ver-old', 'draft')] });
+
+    expect(
+      screen.getByRole('link', { name: /이어 쓰기/ }).getAttribute('href')
+    ).toBe('/mall/products-list/m-1?versionId=ver-old');
+  });
+
+  it('드래프트를 쓰는 동안 다른 버전이 판매됐으면 열 때 알려 준다', () => {
+    const { unmount } = mount({ version: draftVersion });
+    expect(screen.queryByText(/쇼핑몰 내용이 바뀌었어요/)).toBeNull();
+    unmount();
+
+    mount({ version: { ...draftVersion, parentVersionId: 'ver-before' } });
+    expect(screen.getByText(/쇼핑몰 내용이 바뀌었어요/)).toBeTruthy();
+  });
+
+  it('바꾼 내용을 취소하면 드래프트를 지우고 판매 중 버전을 다시 연다', async () => {
+    mockDeleteDraft.mockResolvedValue({});
+    mount({ version: draftVersion });
+    fireEvent.click(screen.getByRole('button', { name: '바꾼 내용 취소' }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '모두 취소하기' }));
+    });
+
+    expect(mockDeleteDraft).toHaveBeenCalledWith({
+      masterId: 'm-1',
+      versionId: 'ver-draft',
+    });
+    expect(reopen).toHaveBeenCalledWith(null);
+  });
+
+  it('미뤄 둔 판매 방식이 있으면 나갈 때 무엇이 사라지는지 묻는다', async () => {
+    mount();
+    editSaleMode();
+    expect(
+      await screen.findByText(
+        /재고 연결과 판매 방식은 쇼핑몰에 반영할 때 저장돼요/,
+        {},
+        { timeout: 2000 }
+      )
+    ).toBeTruthy();
+    expect(screen.queryByText(/방금 저장했어요/)).toBeNull();
+    expect(mockSaveMatchings).not.toHaveBeenCalled();
+    expect(guarded()).toBe(true);
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '나중에 이어 쓰기' }));
+    });
+
+    expect(
+      screen.getByText(
+        '지금 나가면 바꾼 재고 연결과 판매 방식이 사라져요. 나머지는 드래프트에 남아요.'
+      )
+    ).toBeTruthy();
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+});
+
+describe('쇼핑몰에 반영', () => {
+  it('바뀐 내용을 보여 주고, 두 번 눌러도 한 번 반영한 뒤 재고 연결을 보낸다', async () => {
+    const order: string[] = [];
+    mockPublish.mockImplementation(async () => {
+      order.push('publish');
+      expect(mockSaveMatchings).not.toHaveBeenCalled();
+    });
+    mount();
+    editPrice();
+    editSaleMode();
+    await openApply();
+
+    const dialog = await screen.findByRole('alertdialog');
+    expect(
+      within(dialog).getByText('2가지를 쇼핑몰에 반영할까요?')
+    ).toBeTruthy();
+    expect(within(dialog).getByText('값1 판매가')).toBeTruthy();
+    expect(within(dialog).getByText('값1 판매 방식')).toBeTruthy();
+
+    await confirm(2);
+
+    expect(order).toEqual(['publish']);
+    expect(mockPublish).toHaveBeenCalledWith({
+      masterId: 'm-1',
+      versionId: 'ver-draft',
+      expectedActiveVersionId: 'ver-live',
+    });
+    expect(mockSaveMatchings).toHaveBeenCalledTimes(1);
+    expect(reopen).toHaveBeenCalledWith(null);
+  });
+
+  it('꼭 채울 곳이 비면 반영하지 않는다', async () => {
+    mount();
+    editPrice('');
+    await openApply();
+
+    expect(await screen.findByText('아직 채울 곳이 있어요')).toBeTruthy();
+    expect(
+      screen.getByText('아래를 채우면 쇼핑몰에 반영할 수 있어요.')
+    ).toBeTruthy();
+    expect(mockPublish).not.toHaveBeenCalled();
+  });
+
+  it('다른 사람이 먼저 반영했으면 덮어쓰지 않고 고친 내용을 남긴다', async () => {
+    mount();
+    editPrice();
+    await openApply();
+    await screen.findByText('1가지를 쇼핑몰에 반영할까요?');
+    mockPublish.mockRejectedValue(
+      Object.assign(new Error('conflict'), { response: { status: 409 } })
+    );
+    sell('ver-other');
+    await confirm();
+
+    expect(await screen.findByText('다른 사람이 먼저 반영했어요')).toBeTruthy();
+    expect(mockPublish).toHaveBeenCalledTimes(1);
+    expect(mockSaveMatchings).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('값1 판매가')).toHaveProperty(
+      'value',
+      '1,500'
+    );
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '최신 내용 보기' }));
+    });
+    expect(reopen).toHaveBeenCalledWith(null);
+  });
+
+  it('응답이 끊겼어도 반영됐으면 재고 연결을 이어서 보낸다', async () => {
+    mount();
+    editSaleMode();
+    await openApply();
+    await screen.findByText('1가지를 쇼핑몰에 반영할까요?');
+    mockPublish.mockImplementation(async () => {
+      sell('ver-draft');
+      throw new Error('timeout');
+    });
+    await confirm();
+
+    expect(mockPublish).toHaveBeenCalledTimes(1);
+    expect(mockSaveMatchings).toHaveBeenCalledTimes(1);
+    expect(reopen).toHaveBeenCalledWith(null);
+  });
+
+  it('응답이 끊기고 반영되지 않았으면 알려 주고 저절로 다시 보내지 않는다', async () => {
+    mount();
+    editSaleMode();
+    await openApply();
+    mockPublish.mockRejectedValueOnce(new Error('timeout'));
+    await confirm();
+
+    expect(
+      await screen.findByText('쇼핑몰에 반영되지 않았어요. 다시 눌러 주세요.')
+    ).toBeTruthy();
+    expect(mockPublish).toHaveBeenCalledTimes(1);
+    expect(mockSaveMatchings).not.toHaveBeenCalled();
+
+    await confirm();
+    expect(mockPublish).toHaveBeenCalledTimes(2);
+    expect(reopen).toHaveBeenCalledWith(null);
+  });
+
+  it('반영됐는지도 읽지 못했으면 다음에 누를 때 먼저 읽고 정한다', async () => {
+    mount();
+    editSaleMode();
+    await openApply();
+    mockPublish.mockRejectedValueOnce(new Error('timeout'));
+    versions.listByMaster.mockRejectedValueOnce(new Error('offline'));
+    await confirm();
+    expect(
+      await screen.findByText(/반영됐는지 확인하지 못했어요/)
+    ).toBeTruthy();
+
+    sell('ver-draft');
+    await confirm();
+
+    expect(mockPublish).toHaveBeenCalledTimes(1);
+    expect(mockSaveMatchings).toHaveBeenCalledTimes(1);
+  });
+
+  it('재고 연결만 실패하면 다시 시도할 때 재고 연결만 보낸다', async () => {
+    mount();
+    editSaleMode();
+    await openApply();
+    mockSaveMatchings.mockRejectedValueOnce(new Error('timeout'));
+    await confirm();
+
+    expect(
+      await screen.findAllByText(
+        '상품은 반영했지만 재고 연결을 저장하지 못했어요.'
+      )
+    ).not.toHaveLength(0);
+    expect(guarded()).toBe(true);
+    expect(reopen).not.toHaveBeenCalled();
+
+    await act(async () => {
+      fireEvent.click(
+        within(screen.getByRole('alertdialog')).getByRole('button', {
+          name: '다시 시도',
+        })
+      );
+    });
+
+    expect(mockPublish).toHaveBeenCalledTimes(1);
+    expect(mockSaveMatchings).toHaveBeenCalledTimes(2);
+    expect(reopen).toHaveBeenCalledWith(null);
+  });
+
+  it('추가 상품만 바뀌어도 바뀐 내용으로 보여 준다', async () => {
+    versions.getAddons.mockImplementation(async (_masterId, versionId) =>
+      versionId === 'ver-draft'
+        ? [
+            {
+              masterId: 'm-2',
+              variantId: 'addon-1',
+              label: null,
+              sortOrder: 0,
+              productName: '붓',
+              optionText: '',
+              price: 100,
+              sellableQuantity: 1,
+              thumbnail: null,
+              isAddonOnly: true,
+            },
+          ]
+        : []
+    );
+    mount({ version: draftVersion });
+    await openApply();
+
+    expect(await screen.findByText('추가 상품')).toBeTruthy();
+  });
+});
+
+it('저장을 기다리지 않고 나간 뒤에는 다른 화면의 주소를 바꾸지 않는다', async () => {
+  const { unmount } = mount();
+  editPrice();
+  unmount();
+  window.history.replaceState(null, '', '/other');
+
+  await waitFor(() => expect(mockReplaceRules).toHaveBeenCalled(), {
+    timeout: 2000,
+  });
+  expect(window.location.pathname).toBe('/other');
+});
+
+it('주소를 바꿔도 뒤로 가기를 막는 항목은 남는다', async () => {
+  mount();
+  editPrice();
+  await waitFor(
+    () => expect(window.location.search).toBe('?versionId=ver-draft'),
+    { timeout: 2000 }
+  );
+
+  navigateTo({ push: mockPush, replace: reopen }, '/other');
+
+  expect(reopen).toHaveBeenCalledWith('/other');
+});

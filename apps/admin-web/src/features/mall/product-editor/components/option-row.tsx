@@ -1,7 +1,13 @@
 'use client';
 
 import Image from 'next/image';
-import { memo, useId, useState, type ClipboardEvent } from 'react';
+import {
+  memo,
+  useId,
+  useState,
+  type ClipboardEvent,
+  type ComponentProps,
+} from 'react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
@@ -9,6 +15,8 @@ import { Label } from '@/components/ui/label';
 import { TableCell, TableRow } from '@/components/ui/table';
 import { resolvePublicFileUrl } from '@/lib/utils/file-url';
 import { cn } from '@/lib/utils/ui';
+import { toLinks, toLinksKey } from '../lib/save-plan';
+import { describeSaleMode, describeStock, toWon } from '../model/editor-diff';
 import type { EditorRow, SaleMode } from '../model/editor-row';
 import {
   canTypeMoney,
@@ -21,6 +29,7 @@ import type { PriceAccess, StockAccess } from '../model/table-access';
 import { cellId } from './cell-id';
 import { CheckField } from './check-field';
 import { CheckedInput, Refusal } from './checked-input';
+import { OldValue } from './old-value';
 import { SaleModeSelect } from './sale-mode-select';
 import type { SkuPickerActions } from './sku-picker';
 import { StockCell } from './stock-cell';
@@ -46,6 +55,8 @@ export type RowActions = SkuPickerActions & {
 
 type Props = {
   row: EditorRow;
+  old?: EditorRow;
+  hasOldPrice: boolean;
   photoId: string | null;
   photoName: string | null;
   selected: boolean;
@@ -114,7 +125,7 @@ function PriceInput({
   );
 }
 
-function PriceCell({
+function PriceValue({
   access,
   ...props
 }: Pick<Props, 'row' | 'actions'> & {
@@ -136,6 +147,24 @@ function PriceCell({
     <p className={cn('text-right', value === null && 'text-gray-500')}>
       {value === null ? '없음' : `${value.toLocaleString('ko-KR')}원`}
     </p>
+  );
+}
+
+function PriceCell({
+  old,
+  ...props
+}: ComponentProps<typeof PriceValue> & { old: EditorRow | undefined }) {
+  const { row, field } = props;
+
+  return (
+    <>
+      <PriceValue {...props} />
+      {old && old[field] !== row[field] && (
+        <div className="mt-1 text-right">
+          <OldValue>{toWon(old[field])}</OldValue>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -371,6 +400,8 @@ function SaleModeCell({
 
 export const OptionRow = memo(function OptionRow({
   row,
+  old,
+  hasOldPrice,
   photoId,
   photoName,
   selected,
@@ -384,6 +415,8 @@ export const OptionRow = memo(function OptionRow({
 }: Props) {
   const name = row.label || '옵션 없음';
   const dim = !row.active && 'opacity-45';
+  const oldPrices = hasOldPrice ? old : undefined;
+  const oldStock = countsStock && stockAccess !== 'unknown' ? old : undefined;
 
   return (
     <>
@@ -410,6 +443,9 @@ export const OptionRow = memo(function OptionRow({
             />
             <div className="min-w-0 break-words">
               <p className="font-semibold">{name}</p>
+              {old && old.label !== row.label && (
+                <OldValue>{old.label || '옵션 없음'}</OldValue>
+              )}
               {!row.active && <p className="text-gray-500">판매 안 함</p>}
             </div>
           </div>
@@ -432,6 +468,7 @@ export const OptionRow = memo(function OptionRow({
             <TableCell className={cn(dim)}>
               <PriceCell
                 row={row}
+                old={oldPrices}
                 name={name}
                 field="price"
                 access={priceAccess}
@@ -441,6 +478,7 @@ export const OptionRow = memo(function OptionRow({
             <TableCell className={cn(dim)}>
               <PriceCell
                 row={row}
+                old={oldPrices}
                 name={name}
                 field="membershipPrice"
                 access={priceAccess}
@@ -459,6 +497,10 @@ export const OptionRow = memo(function OptionRow({
             canCreate={canCreateSku}
             actions={actions}
           />
+          {oldStock &&
+            toLinksKey(toLinks(oldStock)) !== toLinksKey(toLinks(row)) && (
+              <OldValue>{describeStock(oldStock)}</OldValue>
+            )}
         </TableCell>
         <TableCell className={cn(dim)}>
           <SaleModeCell
@@ -467,6 +509,9 @@ export const OptionRow = memo(function OptionRow({
             access={stockAccess}
             actions={actions}
           />
+          {oldStock && describeSaleMode(oldStock) !== describeSaleMode(row) && (
+            <OldValue>{describeSaleMode(oldStock)}</OldValue>
+          )}
         </TableCell>
         <TableCell>
           <Button

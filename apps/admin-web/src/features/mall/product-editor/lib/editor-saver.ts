@@ -110,7 +110,7 @@ type EditorSaver = {
   sendHeldStock: () => Promise<void>;
 };
 
-function readRefusal(error: unknown): string | null {
+export function readRefusal(error: unknown): string | null {
   const { status, code, conflict, message } = parseServerError(error);
   const rejected =
     status !== null &&
@@ -158,7 +158,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
   let waiting = false;
   let hasDraft = loaded.version.status === 'draft';
   let needsDraft = false;
-  let draftError: unknown = null;
+  let draftError: Error | null = null;
   let released: EditorForm | null = null;
 
   function assertAccess(step: SaveStep) {
@@ -231,8 +231,11 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     try {
       await api.createDraft();
     } catch (error) {
-      draftError = error;
-      throw error;
+      draftError =
+        error instanceof Error
+          ? error
+          : new Error('draft was not created', { cause: error });
+      throw draftError;
     }
 
     hasDraft = true;

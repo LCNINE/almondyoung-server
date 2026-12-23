@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { PermissionReadOnly } from '@/components/auth/permission-read-only';
@@ -34,6 +34,7 @@ import {
   formatVersionLifecycleError,
   type VersionLifecycleError,
 } from '../../products-detail/components/version-lifecycle-actions/version-lifecycle-actions-model';
+import { ApplyDialog } from '../components/apply-dialog';
 import {
   CategoryPicker,
   type CategoryChoice,
@@ -42,11 +43,13 @@ import { CheckField } from '../components/check-field';
 import { EditorCard, RequiredMark } from '../components/editor-card';
 import { EditorHeader } from '../components/editor-header';
 import { LeaveDialog } from '../components/leave-dialog';
+import { LiveNotice } from '../components/live-notice';
 import {
   ADDONS_ID,
   DISCOUNT_ID,
   MoreSettings,
 } from '../components/more-settings';
+import { OldValue } from '../components/old-value';
 import { OptionGroups, UNADDED_ID } from '../components/option-groups';
 import { OPTION_PHOTOS_ID } from '../components/option-photos';
 import {
@@ -58,13 +61,16 @@ import { RemainingList } from '../components/remaining-list';
 import { ShippingSection } from '../components/shipping-section';
 import { StartDialog } from '../components/start-dialog';
 import { scrollBehavior } from '../lib/drag-motion';
+import { readRefusal } from '../lib/editor-saver';
 import type { LoadedEditor } from '../lib/save-plan';
+import { useApply } from '../lib/use-apply';
 import { useEditorDraft } from '../lib/use-editor-draft';
 import { useEditorSeed } from '../lib/use-editor-seed';
 import { useEditorSave } from '../lib/use-editor-save';
 import { useLeaveGuard } from '../lib/use-leave-guard';
 import { useUnsavedWork, type WorkKey } from '../lib/use-unsaved-work';
-import type { EditorDraft } from '../model/editor-draft';
+import { findOldRows, hasTablePrices } from '../model/editor-diff';
+import { toEditorDraft, type EditorDraft } from '../model/editor-draft';
 import type { EditorRow } from '../model/editor-row';
 import type { Options } from '../model/option-edits';
 import { getRemaining, type RemainingKey } from '../model/remaining';
@@ -113,31 +119,56 @@ function goToField(key: RemainingKey | WorkKey) {
 
 export function ProductEditor({
   loaded,
-  onReload,
+  onReopen,
+  onDraft,
 }: {
   loaded: LoadedEditor;
-  onReload: () => void;
+  onReopen: (versionId: string | null) => void;
+  onDraft?: (versionId: string) => void;
 }) {
-  const { version } = loaded;
-  const { masterId, id: versionId } = version;
+  const { version, live } = loaded;
+  const { masterId } = version;
+  const [versionId, setVersionId] = useState(version.id);
+  const latestId = useRef(version.id);
+  const isMounted = useRef(false);
+  const hasDraft = versionId !== live?.version.id;
   const router = useRouter();
   const { canRun, blockedReason } = usePermissionCheck();
   const publish = usePublishProductVersion();
   const deleteDraft = useDeleteDraftProductVersion();
-  const { draft, update, getForm, updateForm, markGone, recover } =
+  const { draft, update, getDraft, getForm, updateForm, markGone, recover } =
     useEditorDraft(loaded);
   const { unsettled, getUnsettled, reporters } = useUnsavedWork();
-  const { state, schedule, flush, getHeld, createSkus, recheckSkus } =
-    useEditorSave({
-      masterId,
-      versionId,
-      loaded,
-      getForm,
-      updateForm,
-      markGone,
-      recover,
-      reportNewSkus: reporters.stock,
-    });
+  const {
+    state,
+    schedule,
+    flush,
+    getHeld,
+    createSkus,
+    recheckSkus,
+    retry,
+    createDraft,
+    getDraftError,
+    hasHeldStock,
+    sendHeldStock,
+  } = useEditorSave({
+    masterId,
+    versionId,
+    loaded,
+    getForm,
+    updateForm,
+    markGone,
+    recover,
+    reportNewSkus: reporters.stock,
+    onDraft: (id) => {
+      latestId.current = id;
+
+      if (isMounted.current) {
+        setVersionId(id);
+        onDraft?.(id);
+      }
+    },
+  });
   const descriptionRef = useRef<HTMLDivElement>(null);
   const tableRef = useRef<OptionTableHandle>(null);
   const [policies] = useState(() => readPolicies(draft.rows, loaded.matchings));
@@ -149,11 +180,28 @@ export function ProductEditor({
   );
   const [deleteOpen, setDeleteOpen] = useState(false);
   const held = getHeld();
+  const isStockHeld = hasHeldStock();
+  const apply = useApply({
+    loaded,
+    versionId,
+    getVersionId: () => latestId.current,
+    getDraft,
+    flush,
+    isUnsettled: () => getUnsettled().length > 0,
+    sendHeldStock,
+    onApplied: () => {
+      toast.success('쇼핑몰에 반영했어요.');
+      onReopen(null);
+    },
+  });
+  const isApplying = apply.isUnlinked || apply.isInDoubt;
   const guard = useLeaveGuard(
     unsettled.length > 0 ||
       state === 'saving' ||
       state === 'error' ||
-      held.length > 0,
+      held.length > 0 ||
+      isStockHeld ||
+      isApplying,
     PRODUCT_LIST
   );
   const { info } = draft;
@@ -173,6 +221,18 @@ export function ProductEditor({
     [version.categories]
   );
 
+  const before = useMemo(() => (live ? toEditorDraft(live) : null), [live]);
+  const liveRows = useMemo(
+    () =>
+      before
+        ? findOldRows(before, { rows: draft.rows, groups: draft.groups })
+        : undefined,
+    [before, draft.rows, draft.groups]
+  );
+  const hasLivePrices = [live?.rules, loaded.rules].every(
+    (rules) => rules && hasTablePrices(rules)
+  );
+
   const edit = useCallback(
     (change: (draft: EditorDraft) => EditorDraft) => {
       update(change);
@@ -181,7 +241,15 @@ export function ProductEditor({
     [update, schedule]
   );
 
-  const nameRef = useEditorSeed(versionId, edit);
+  useEffect(() => {
+    isMounted.current = true;
+
+    return () => {
+      isMounted.current = false;
+    };
+  }, []);
+
+  const nameRef = useEditorSeed(version.id, edit);
 
   const editInfo = useCallback(
     (change: Partial<BasicInformationFormValues>) =>
@@ -213,8 +281,39 @@ export function ProductEditor({
     }
   }
 
-  async function retry() {
-    await flush().catch(() => undefined);
+  async function openPricing() {
+    if (!hasDraft) {
+      await createDraft().catch(() => undefined);
+    }
+
+    if (latestId.current === live?.version.id) {
+      return;
+    }
+
+    await goWhenSaved(() =>
+      navigateTo(
+        router,
+        `/mall/pricing/${masterId}?versionId=${latestId.current}`
+      )
+    );
+  }
+
+  function readDraftError() {
+    const error = getDraftError();
+
+    if (!error) {
+      return null;
+    }
+
+    return readRefusal(error) ? 'refused' : 'unknown';
+  }
+
+  function readProblem() {
+    if (apply.isUnlinked) {
+      return 'links';
+    }
+
+    return apply.isInDoubt ? 'doubt' : null;
   }
 
   async function goWhenSaved(go: () => void) {
@@ -223,11 +322,34 @@ export function ProductEditor({
       () => false
     );
 
-    if (saved && getUnsettled().length === 0) {
+    if (saved && getUnsettled().length === 0 && !hasHeldStock()) {
       go();
     } else {
       guard.ask(go);
     }
+  }
+
+  function readLeaveCopy() {
+    if (apply.isUnlinked) {
+      return {
+        title: '재고 연결을 아직 저장하지 못했어요',
+        description:
+          '지금 나가면 바꾼 재고 연결과 판매 방식이 사라져요. 상품은 이미 반영했어요.',
+      };
+    }
+
+    const isRestSaved =
+      unsettled.length === 0 && state !== 'error' && held.length === 0;
+
+    if (!isStockHeld) {
+      return {};
+    }
+
+    return {
+      description: isRestSaved
+        ? '지금 나가면 바꾼 재고 연결과 판매 방식이 사라져요. 나머지는 드래프트에 남아요.'
+        : '지금 나가면 바꾼 재고 연결과 판매 방식, 아직 저장하지 못한 내용이 사라져요.',
+    };
   }
 
   async function start() {
@@ -268,6 +390,14 @@ export function ProductEditor({
 
     try {
       await deleteDraft.mutateAsync({ masterId, versionId });
+
+      if (live) {
+        toast.success('바꾼 내용을 취소했어요.');
+        onReopen(null);
+
+        return;
+      }
+
       toast.success('드래프트를 지웠어요.');
       navigateTo(router, PRODUCT_LIST);
       router.refresh();
@@ -286,20 +416,39 @@ export function ProductEditor({
         held={held}
         locked={Boolean(version.bulkSessionId)}
         uploading={uploading}
-        onRetry={() => void retry()}
+        live={
+          live && {
+            hasDraft,
+            hasHeldStock: isStockHeld,
+            draftError: readDraftError(),
+            problem: readProblem(),
+          }
+        }
+        onRetry={() => void retry().catch(() => undefined)}
         onLater={() => void goWhenSaved(() => navigateTo(router, PRODUCT_LIST))}
         onDelete={() => setDeleteOpen(true)}
         onStart={() => {
+          if (live) {
+            apply.show();
+
+            return;
+          }
+
           setStartError(null);
           setStartOpen(true);
         }}
       />
 
+      {version.id === versionId && <LiveNotice {...loaded} />}
+
       {version.bulkSessionId && (
         <BulkSessionNotice bulkSessionId={version.bulkSessionId} inEditor />
       )}
 
-      <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_248px]">
+      <div
+        inert={isApplying}
+        className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_248px]"
+      >
         <PermissionReadOnly run={useUpdateMasterVersion}>
           <div className="flex min-w-0 flex-col gap-3">
             <EditorCard title="상품 정보">
@@ -326,6 +475,9 @@ export function ProductEditor({
                   value={info.name}
                   onChange={(event) => editInfo({ name: event.target.value })}
                 />
+                {before && before.info.name.trim() !== info.name.trim() && (
+                  <OldValue>{before.info.name}</OldValue>
+                )}
               </div>
               <CategoryPicker
                 id={FIELD_IDS.category}
@@ -385,6 +537,8 @@ export function ProductEditor({
                     recheck: recheckSkus,
                   }}
                   policies={policies}
+                  liveRows={liveRows}
+                  hasLivePrices={hasLivePrices}
                   priceAccess={priceAccess}
                   stockAccess={stockAccess}
                   countsStock={info.fulfillmentKind !== 'digital'}
@@ -392,14 +546,7 @@ export function ProductEditor({
                   onChange={editRows}
                   onOptionsChange={editOptions}
                   onPhotoWorkChange={reporters.optionPhotos}
-                  onOpenPricing={() =>
-                    void goWhenSaved(() =>
-                      navigateTo(
-                        router,
-                        `/mall/pricing/${masterId}?versionId=${versionId}`
-                      )
-                    )
-                  }
+                  onOpenPricing={() => void openPricing()}
                 />
                 <CheckField
                   label="디지털 상품처럼 재고를 세지 않아요"
@@ -458,6 +605,12 @@ export function ProductEditor({
               versionId={versionId}
               info={info}
               reporters={reporters}
+              isLive={live !== undefined}
+              onPrepare={
+                hasDraft
+                  ? undefined
+                  : () => void createDraft().catch(() => undefined)
+              }
               onChange={editInfo}
             />
           </div>
@@ -466,27 +619,41 @@ export function ProductEditor({
         <RemainingList
           items={items}
           onGo={goTo}
-          onRecheck={() => void goWhenSaved(onReload)}
+          onRecheck={() =>
+            void goWhenSaved(() => onReopen(hasDraft ? versionId : null))
+          }
         />
       </div>
 
       <StartDialog
-        open={startOpen}
+        open={live ? apply.open && apply.step.name === 'blocked' : startOpen}
+        isLive={live !== undefined}
         items={items}
         unsettled={unsettled}
-        starting={starting}
+        starting={starting || apply.busy}
         error={startError}
-        onOpenChange={setStartOpen}
+        onOpenChange={live ? apply.close : setStartOpen}
         onGo={goTo}
         onStart={() => void start()}
       />
-      <LeaveDialog guard={guard} />
+      {live && (
+        <ApplyDialog
+          apply={apply}
+          hasHeldStock={isStockHeld}
+          onOpenLatest={() => onReopen(null)}
+        />
+      )}
+      <LeaveDialog guard={guard} {...readLeaveCopy()} />
       <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>드래프트를 지울까요?</AlertDialogTitle>
+            <AlertDialogTitle>
+              {live ? '바꾼 내용을 모두 취소할까요?' : '드래프트를 지울까요?'}
+            </AlertDialogTitle>
             <AlertDialogDescription>
-              지금까지 쓴 내용이 모두 사라져요. 되돌릴 수 없어요.
+              {live
+                ? '쇼핑몰에 보이는 내용으로 돌아가요. 되돌릴 수 없어요.'
+                : '지금까지 쓴 내용이 모두 사라져요. 되돌릴 수 없어요.'}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -496,7 +663,7 @@ export function ProductEditor({
               disabled={deleteDraft.isPending}
               onClick={() => void removeDraft()}
             >
-              지우기
+              {live ? '모두 취소하기' : '지우기'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

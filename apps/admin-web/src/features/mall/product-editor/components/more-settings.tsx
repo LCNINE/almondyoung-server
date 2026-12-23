@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -40,6 +41,8 @@ type Props = {
   versionId: string;
   info: BasicInformationFormValues;
   reporters: Record<'discount' | 'addons', ReportWork>;
+  isLive?: boolean;
+  onPrepare?: () => void;
   onChange: (change: Partial<BasicInformationFormValues>) => void;
 };
 
@@ -118,18 +121,37 @@ function PriceField({
   );
 }
 
+function PrepareNotice({ onPrepare }: { onPrepare: () => void }) {
+  return (
+    <div className="flex flex-wrap items-center gap-3 text-sm">
+      <p className="text-gray-600">
+        판매 중인 내용이에요. 고치려면 드래프트를 만들어야 해요.
+      </p>
+      <Button type="button" size="sm" variant="outline" onClick={onPrepare}>
+        드래프트 만들고 고치기
+      </Button>
+    </div>
+  );
+}
+
 export function MoreSettings({
   masterId,
   versionId,
   info,
   reporters,
+  isLive = false,
+  onPrepare,
   onChange,
 }: Props) {
   return (
     <div className="shadow-card rounded-lg bg-white">
       <Fold
         title="더 설정하기"
-        hint="필요할 때만 쓰세요. 비워 둬도 판매를 시작할 수 있어요."
+        hint={
+          isLive
+            ? '필요할 때만 쓰세요.'
+            : '필요할 때만 쓰세요. 비워 둬도 판매를 시작할 수 있어요.'
+        }
       >
         <fieldset className="flex flex-col gap-3">
           <legend className="mb-3 text-sm font-medium">판매 대상</legend>
@@ -216,15 +238,17 @@ export function MoreSettings({
         </Fold>
 
         <Fold id={DISCOUNT_ID} title="수량 할인">
+          {onPrepare && <PrepareNotice onPrepare={onPrepare} />}
           <QuantityDiscountSection
             masterId={masterId}
             versionId={versionId}
-            readonly={false}
+            readonly={onPrepare !== undefined}
             onWorkChange={reporters.discount}
           />
         </Fold>
 
         <Fold id={ADDONS_ID} title="추가 상품">
+          {onPrepare && <PrepareNotice onPrepare={onPrepare} />}
           <ProductDetailAddons
             masterId={masterId}
             versionId={versionId}

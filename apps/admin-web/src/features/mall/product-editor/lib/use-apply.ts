@@ -1,0 +1,290 @@
+'use client';
+
+import { useRef, useState } from 'react';
+import { products } from '@/lib/api/domains';
+import { parseServerError } from '@/lib/api/server-error';
+import { usePublishProductVersion } from '@/lib/services/products/mutations';
+import {
+  formatVersionLifecycleError,
+  type VersionLifecycleError,
+} from '../../products-detail/components/version-lifecycle-actions/version-lifecycle-actions-model';
+import {
+  compareExtras,
+  listChanges,
+  type EditorChange,
+  type VersionExtras,
+} from '../model/editor-diff';
+import type { EditorDraft } from '../model/editor-draft';
+import { findActiveId } from '../model/editor-screen';
+import { getRemaining } from '../model/remaining';
+import { nullWhenDenied } from './load-editor';
+import type { LoadedEditor } from './save-plan';
+
+export type ApplyStep =
+  | { name: 'checking' }
+  | { name: 'blocked' }
+  | { name: 'failed' }
+  | { name: 'same' }
+  | { name: 'confirm'; changes: EditorChange[]; notes: string[] }
+  | { name: 'conflict' }
+  | { name: 'unlinked' };
+
+type Outcome = 'published' | 'conflict' | 'waiting';
+
+type Input = {
+  loaded: LoadedEditor;
+  versionId: string;
+  getVersionId: () => string;
+  getDraft: () => EditorDraft;
+  flush: () => Promise<void>;
+  isUnsettled: () => boolean;
+  sendHeldStock: () => Promise<void>;
+  onApplied: () => void;
+};
+
+const NOT_SAVED = '저장하지 못해서 반영하지 않았어요. 다시 눌러 주세요.';
+const NOT_READ = '바뀐 내용을 읽지 못했어요. 다시 눌러 주세요.';
+const NOT_PUBLISHED = '쇼핑몰에 반영되지 않았어요. 다시 눌러 주세요.';
+const IN_DOUBT =
+  '쇼핑몰에 반영됐는지 확인하지 못했어요. 다시 누르면 먼저 확인할게요.';
+
+function toError(title: string): VersionLifecycleError {
+  return { title, details: [] };
+}
+
+function readExtras(
+  masterId: string,
+  versionId: string
+): Promise<VersionExtras | null> {
+  return nullWhenDenied(
+    Promise.all([
+      products.versions.getAddons(masterId, versionId),
+      products.pricing.versions.getQuantityDiscount(masterId, versionId),
+    ]).then(([addons, discount]) => ({ addons, discount }))
+  );
+}
+
+function explainRefusal(error: unknown): VersionLifecycleError {
+  const { status } = parseServerError(error);
+  const isRefused =
+    status !== null && status >= 400 && status < 500 && status !== 408;
+
+  return isRefused
+    ? formatVersionLifecycleError(error)
+    : toError(NOT_PUBLISHED);
+}
+
+export function useApply({
+  loaded,
+  versionId,
+  getVersionId,
+  getDraft,
+  flush,
+  isUnsettled,
+  sendHeldStock,
+  onApplied,
+}: Input) {
+  const { masterId } = loaded.version;
+  const live = loaded.live ?? loaded;
+  const liveId = live.version.id;
+  const { mutateAsync: publish } = usePublishProductVersion();
+  const [step, setStep] = useState<ApplyStep>({ name: 'checking' });
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<VersionLifecycleError | null>(null);
+  const [isInDoubt, setIsInDoubt] = useState(false);
+  const running = useRef(false);
+
+  async function runOnce(task: () => Promise<void>) {
+    if (running.current) {
+      return;
+    }
+
+    running.current = true;
+    setBusy(true);
+    setError(null);
+
+    try {
+      await task();
+    } finally {
+      running.current = false;
+      setBusy(false);
+    }
+  }
+
+  function fail(title: string) {
+    setStep({ name: 'failed' });
+    setError(toError(title));
+  }
+
+  async function check() {
+    const isSaved = await flush().then(
+      () => true,
+      () => false
+    );
+    const draft = getDraft();
+    const missing = getRemaining(draft, loaded).filter(
+      (item) => item.missing > 0 && !item.unknown
+    );
+
+    if (isUnsettled() || missing.some((item) => item.required)) {
+      setStep({ name: 'blocked' });
+
+      return;
+    }
+
+    if (!isSaved) {
+      fail(NOT_SAVED);
+
+      return;
+    }
+
+    if (getVersionId() === liveId) {
+      setStep({ name: 'same' });
+
+      return;
+    }
+
+    let extras: (VersionExtras | null)[];
+
+    try {
+      extras = await Promise.all([
+        readExtras(masterId, liveId),
+        readExtras(masterId, getVersionId()),
+      ]);
+    } catch {
+      fail(NOT_READ);
+
+      return;
+    }
+
+    const [before, after] = extras;
+    const unread = [
+      live.rules && loaded.rules ? null : '가격',
+      live.matchings && loaded.matchings ? null : '재고 연결과 판매 방식',
+      before && after ? null : '추가 상품과 수량 할인',
+    ].filter((name) => name !== null);
+    const changes = [
+      ...listChanges(live, loaded, draft),
+      ...(before && after ? compareExtras(before, after) : []),
+    ];
+
+    if (changes.length === 0 && unread.length === 0) {
+      setStep({ name: 'same' });
+
+      return;
+    }
+
+    setStep({
+      name: 'confirm',
+      changes,
+      notes: [
+        ...unread.map((name) => `볼 권한이 없어서 비교하지 못했어요: ${name}`),
+        ...(missing.some((item) => item.key === 'stock')
+          ? ['재고를 연결하지 않은 옵션은 주문이 들어와도 출고할 수 없어요.']
+          : []),
+      ],
+    });
+  }
+
+  async function readOutcome(): Promise<Outcome | null> {
+    try {
+      const activeId = findActiveId(
+        await products.versions.listByMaster(masterId)
+      );
+      setIsInDoubt(false);
+
+      if (activeId === getVersionId()) {
+        return 'published';
+      }
+
+      return activeId === liveId ? 'waiting' : 'conflict';
+    } catch {
+      setIsInDoubt(true);
+      setError(toError(IN_DOUBT));
+
+      return null;
+    }
+  }
+
+  async function publishOnce(): Promise<Outcome | null> {
+    if (isInDoubt) {
+      const outcome = await readOutcome();
+
+      if (outcome !== 'waiting') {
+        return outcome;
+      }
+    }
+
+    try {
+      await publish({
+        masterId,
+        versionId: getVersionId(),
+        expectedActiveVersionId: liveId,
+      });
+
+      return 'published';
+    } catch (publishError) {
+      const outcome = await readOutcome();
+
+      if (outcome === 'waiting') {
+        setError(explainRefusal(publishError));
+      }
+
+      return outcome;
+    }
+  }
+
+  async function sendLinks() {
+    try {
+      await sendHeldStock();
+    } catch {
+      setStep({ name: 'unlinked' });
+
+      return;
+    }
+
+    setOpen(false);
+    onApplied();
+  }
+
+  return {
+    open,
+    busy,
+    error,
+    step,
+    isInDoubt,
+    isUnlinked: step.name === 'unlinked',
+    hasDraft: versionId !== liveId,
+    show: () => {
+      setOpen(true);
+
+      if (isInDoubt || step.name === 'unlinked') {
+        return;
+      }
+
+      setStep({ name: 'checking' });
+      void runOnce(check);
+    },
+    close: () => {
+      if (!running.current) {
+        setOpen(false);
+      }
+    },
+    confirm: () =>
+      void runOnce(async () => {
+        const outcome = await publishOnce();
+
+        if (outcome === 'conflict') {
+          setStep({ name: 'conflict' });
+        }
+
+        if (outcome === 'published') {
+          await sendLinks();
+        }
+      }),
+    retryLinks: () => void runOnce(sendLinks),
+  };
+}
+
+export type Apply = ReturnType<typeof useApply>;

@@ -72,6 +72,7 @@ jest.mock('next/navigation', () => ({
     push: mockPush,
     refresh: jest.fn(),
   }),
+  useSearchParams: () => new URLSearchParams(window.location.search),
 }));
 jest.mock('next/link', () => ({
   __esModule: true,
@@ -240,21 +241,25 @@ let client: QueryClient;
 function App() {
   const [path, setPath] = useState('/mall/product-registration');
   mockReplace.mockImplementation((next: string) => {
-    if (route) {
-      void route.then(() => setPath(next));
-    } else {
+    function open() {
+      window.history.replaceState(null, '', next);
       setPath(next);
     }
+
+    if (route) {
+      void route.then(open);
+    } else {
+      open();
+    }
   });
-  const [, masterId, versionId] =
-    path.match(/products-list\/(.+)\?versionId=(.+)$/) ?? [];
+  const [, masterId] = path.match(/products-list\/(.+)\?versionId=/) ?? [];
 
   if (!masterId) {
     return <ProductRegistrationClient />;
   }
 
   return masterId === 'm-1' ? (
-    <ProductScreen masterId={masterId} versionId={versionId} />
+    <ProductScreen masterId={masterId} />
   ) : (
     <p>{path}</p>
   );
@@ -637,7 +642,7 @@ describe('재고 없이 새로 쓰기', () => {
     client.clear();
     render(
       <QueryClientProvider client={client}>
-        <ProductScreen masterId="m-1" versionId={DRAFT.id} />
+        <ProductScreen masterId="m-1" />
       </QueryClientProvider>
     );
     expect((await editorName()).value).toBe('글루');

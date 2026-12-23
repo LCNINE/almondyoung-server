@@ -98,6 +98,8 @@ type Props = {
   rows: EditorRow[];
   newSkus: NewSkus;
   policies: Policies;
+  liveRows?: ReadonlyMap<string, EditorRow>;
+  hasLivePrices?: boolean;
   priceAccess: PriceAccess;
   stockAccess: StockAccess;
   countsStock: boolean;
@@ -115,6 +117,8 @@ export function OptionTable({
   rows,
   newSkus,
   policies,
+  liveRows,
+  hasLivePrices = false,
   priceAccess,
   stockAccess,
   countsStock,
@@ -583,6 +587,8 @@ export function OptionTable({
               <OptionRow
                 key={row.key}
                 row={row}
+                old={liveRows?.get(row.key)}
+                hasOldPrice={hasLivePrices}
                 photoId={photos.get(row.key)?.photoId ?? null}
                 photoName={photos.get(row.key)?.name ?? null}
                 selected={selection.has(row.key)}

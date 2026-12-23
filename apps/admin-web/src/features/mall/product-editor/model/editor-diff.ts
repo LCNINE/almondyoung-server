@@ -64,7 +64,7 @@ function toOnOff(isOn: boolean): string {
   return isOn ? '켬' : '끔';
 }
 
-function toWon(price: number | null): string {
+export function toWon(price: number | null): string {
   return price ? `${price.toLocaleString('ko-KR')}원` : '없음';
 }
 
@@ -119,13 +119,15 @@ function toRowId(row: EditorRow, groups: ProductOptionGroupFormRow[]): string {
     .join('.');
 }
 
-function indexRows({ rows, groups }: EditorDraft): Map<string, EditorRow> {
+type RowsOf = Pick<EditorDraft, 'rows' | 'groups'>;
+
+function indexRows({ rows, groups }: RowsOf): Map<string, EditorRow> {
   return new Map(rows.map((row) => [toRowId(row, groups), row]));
 }
 
 export function findOldRows(
-  before: EditorDraft,
-  after: EditorDraft
+  before: RowsOf,
+  after: RowsOf
 ): ReadonlyMap<string, EditorRow> {
   const oldRows = indexRows(before);
 
@@ -297,7 +299,7 @@ function normalizeRules(
   );
 }
 
-function hasTablePrices(rules: PricingRulesResponseDto): boolean {
+export function hasTablePrices(rules: PricingRulesResponseDto): boolean {
   return readTablePrices(rules, []).editable;
 }
 
@@ -449,9 +451,9 @@ function readDiscount(discount: QuantityDiscountDto | null) {
     discount.startsOn,
     discount.endsOn,
     toTiers(discount.tiers),
-    overrides
-      .map(({ combination, tiers }) => [combination, toTiers(tiers)])
-      .sort(([a], [b]) => `${a}`.localeCompare(`${b}`)),
+    [...overrides]
+      .sort((a, b) => a.combination.localeCompare(b.combination))
+      .map(({ combination, tiers }) => [combination, toTiers(tiers)]),
   ];
 }
 

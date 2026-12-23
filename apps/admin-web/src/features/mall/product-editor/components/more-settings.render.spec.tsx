@@ -209,7 +209,7 @@ describe('수량 할인', () => {
 
     await waitFor(() => expect(work.discount).toBe('settled'));
     expect(toast.success).toHaveBeenCalledWith(
-      '수량 할인을 저장했어요. 판매를 시작하면 쇼핑몰에 반영돼요.'
+      '수량 할인을 저장했어요. 쇼핑몰에는 아직 안 보여요.'
     );
   });
 
@@ -345,4 +345,30 @@ describe('공급가', () => {
       expect(screen.queryByText('0 이상의 숫자만 넣어 주세요.')).toBeNull();
     }
   );
+});
+
+it('드래프트가 없는 판매 중 상품은 보여 주기만 하고, 누르면 드래프트를 만든다', async () => {
+  cleanup();
+  const onPrepare = jest.fn();
+  getDiscount.mockResolvedValue(null);
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MoreSettings
+        masterId="m-1"
+        versionId="ver-1"
+        info={toEditorDraft(loadedFixture()).info}
+        reporters={reporters}
+        isLive
+        onPrepare={onPrepare}
+        onChange={jest.fn()}
+      />
+    </QueryClientProvider>
+  );
+  openFold('더 설정하기');
+  openFold('수량 할인');
+
+  fireEvent.click(await screen.findByText('드래프트 만들고 고치기'));
+
+  expect(onPrepare).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText('저장')).toBeNull();
 });

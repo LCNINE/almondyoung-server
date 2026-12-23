@@ -58,6 +58,7 @@ export function useEditorDraft(loaded: LoadedEditor) {
     setDraft(latest.current);
   }, []);
 
+  const getDraft = useCallback(() => latest.current, []);
   const getForm = useCallback(() => toEditorForm(latest.current), []);
 
   const updateForm = useCallback(
@@ -108,5 +109,5 @@ export function useEditorDraft(loaded: LoadedEditor) {
     [update]
   );
 
-  return { draft, update, getForm, updateForm, markGone, recover };
+  return { draft, update, getDraft, getForm, updateForm, markGone, recover };
 }

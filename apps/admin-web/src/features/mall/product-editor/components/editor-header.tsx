@@ -15,11 +15,20 @@ import {
   useDeleteDraftProductVersion,
   usePublishProductVersion,
 } from '@/lib/services/products/mutations';
+import { cn } from '@/lib/utils/ui';
 import type { HeldInput } from '../lib/save-plan';
 import type { SaveState } from '../lib/save-queue';
+import { UNLINKED_TEXT } from './apply-dialog';
 
 const APP_BAR_HEIGHT = 58;
 const GAP = 12;
+
+type LiveState = {
+  hasDraft: boolean;
+  hasHeldStock: boolean;
+  draftError: 'refused' | 'unknown' | null;
+  problem: 'doubt' | 'links' | null;
+};
 
 type Props = {
   masterId: string;
@@ -29,6 +38,7 @@ type Props = {
   held: HeldInput[];
   locked: boolean;
   uploading: boolean;
+  live?: LiveState;
   onRetry: () => void;
   onLater: () => void;
   onDelete: () => void;
@@ -42,15 +52,53 @@ export const HELD_REASONS: Record<HeldInput, string> = {
   unconfirmed: '저장됐는지 확인하지 못했어요.',
 };
 
+function explainFailure(live: LiveState | undefined): string {
+  switch (live?.draftError) {
+    case 'refused':
+      return '드래프트를 만들지 못해서 저장하지 않았어요.';
+    case 'unknown':
+      return '드래프트를 만들었는지 확인하지 못했어요. 다시 시도하면 하나 더 생길 수 있어요.';
+    default:
+      return '저장하지 못했어요. 다시 시도해 주세요.';
+  }
+}
+
+function explainSaved(state: SaveState, live: LiveState | undefined): string {
+  if (!live) {
+    return state === 'saved'
+      ? '방금 저장했어요.'
+      : '바꾼 내용은 저절로 저장돼요.';
+  }
+
+  if (live.hasHeldStock) {
+    return `바꾼 재고 연결과 판매 방식은 쇼핑몰에 반영할 때 저장돼요.${live.hasDraft ? ' 나머지는 드래프트에 저장했어요.' : ''}`;
+  }
+
+  return live.hasDraft
+    ? '바꾼 내용은 드래프트에 저장했어요. 쇼핑몰에는 아직 안 보여요.'
+    : '쇼핑몰에 보이는 내용 그대로예요.';
+}
+
 function SaveStatus({
   state,
   held,
+  live,
   onRetry,
-}: Pick<Props, 'state' | 'held' | 'onRetry'>) {
+}: Pick<Props, 'state' | 'held' | 'live' | 'onRetry'>) {
+  if (live?.problem) {
+    return (
+      <span role="alert" className="text-destructive">
+        {live.problem === 'links'
+          ? UNLINKED_TEXT
+          : '쇼핑몰에 반영했는지 아직 몰라요.'}
+      </span>
+    );
+  }
+
   if (state === 'error') {
     return (
       <span role="alert" className="flex items-center gap-2 text-destructive">
-        저장하지 못했어요. 다시 시도해 주세요.
+        {explainFailure(live)}
         <Button type="button" size="sm" variant="outline" onClick={onRetry}>
           다시 시도
         </Button>
@@ -71,11 +119,7 @@ function SaveStatus({
     return <span>{HELD_REASONS[held[0]]}</span>;
   }
 
-  return (
-    <span>
-      {state === 'saved' ? '방금 저장했어요.' : '바꾼 내용은 저절로 저장돼요.'}
-    </span>
-  );
+  return <span>{explainSaved(state, live)}</span>;
 }
 
 function useScrollRoomBelow(header: RefObject<HTMLElement | null>) {
@@ -110,6 +154,14 @@ function useScrollRoomBelow(header: RefObject<HTMLElement | null>) {
   }, [header]);
 }
 
+function readStartLabel(live: LiveState | undefined): string {
+  if (!live) {
+    return '판매 시작';
+  }
+
+  return live.problem ? '이어서 반영하기' : '쇼핑몰에 반영';
+}
+
 export function EditorHeader({
   masterId,
   versionId,
@@ -118,6 +170,7 @@ export function EditorHeader({
   held,
   locked,
   uploading,
+  live,
   onRetry,
   onLater,
   onDelete,
@@ -125,6 +178,8 @@ export function EditorHeader({
 }: Props) {
   const headerRef = useRef<HTMLElement>(null);
   useScrollRoomBelow(headerRef);
+  const hasDraft = !live || (live.hasDraft && !live.problem);
+  const startLabel = readStartLabel(live);
 
   return (
     <header
@@ -139,24 +194,31 @@ export function EditorHeader({
           <span className="flex shrink-0 items-center gap-1.5 text-sm font-bold text-gray-800">
             <span
               aria-hidden
-              className="size-2 rounded-full border-2 border-gray-400"
+              className={cn(
+                'size-2 rounded-full',
+                live ? 'bg-green-600' : 'border-2 border-gray-400'
+              )}
             />
-            드래프트
+            {live ? '판매 중' : '드래프트'}
           </span>
           <Tooltip>
             <TooltipTrigger asChild>
-              <button type="button" aria-label="드래프트가 뭔가요?">
+              <button
+                type="button"
+                aria-label={live ? '판매 중이 뭔가요?' : '드래프트가 뭔가요?'}
+              >
                 <CircleHelp className="size-4 text-gray-500" />
               </button>
             </TooltipTrigger>
             <TooltipContent className="max-w-64">
-              아직 팔지 않는, 쓰는 중인 상품이에요. 손님에게는 안 보여요. 판매
-              시작을 누르면 쇼핑몰에 나가요.
+              {live
+                ? '쇼핑몰에서 팔고 있는 상품이에요. 여기서 고쳐도 쇼핑몰은 바로 바뀌지 않아요. 쇼핑몰에 반영을 눌러야 바뀌어요.'
+                : '아직 팔지 않는, 쓰는 중인 상품이에요. 손님에게는 안 보여요. 판매 시작을 누르면 쇼핑몰에 나가요.'}
             </TooltipContent>
           </Tooltip>
         </div>
         <div aria-live="polite" className="mt-0.5 text-sm text-gray-500">
-          <SaveStatus state={state} held={held} onRetry={onRetry} />
+          <SaveStatus state={state} held={held} live={live} onRetry={onRetry} />
         </div>
       </div>
 
@@ -168,20 +230,22 @@ export function EditorHeader({
             버전 보기
           </ShellLink>
         </Button>
-        {!locked && (
+        {hasDraft && !locked && (
           <Can run={useDeleteDraftProductVersion}>
             <Button type="button" variant="ghost" size="sm" onClick={onDelete}>
-              드래프트 지우기
+              {live ? '바꾼 내용 취소' : '드래프트 지우기'}
             </Button>
           </Can>
         )}
-        <Button type="button" variant="outline" onClick={onLater}>
-          나중에 이어 쓰기
-        </Button>
+        {hasDraft && (
+          <Button type="button" variant="outline" onClick={onLater}>
+            나중에 이어 쓰기
+          </Button>
+        )}
         {!locked && (
           <Can run={usePublishProductVersion}>
             <Button type="button" disabled={uploading} onClick={onStart}>
-              판매 시작
+              {startLabel}
             </Button>
           </Can>
         )}

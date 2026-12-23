@@ -2,14 +2,29 @@
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { SENTINEL_KEY } from '@/lib/navigation-guard';
 import { loadEditor } from '../lib/load-editor';
+import { toVersionPath } from '../lib/version-address';
 import { loadedFixture } from '../lib/version.fixture';
 import { ProductScreen } from './product-screen';
 
 jest.mock('../lib/load-editor', () => ({ loadEditor: jest.fn() }));
+jest.mock('next/navigation', () => ({
+  useSearchParams: () => new URLSearchParams(window.location.search),
+}));
 jest.mock('./index', () => ({
-  ProductEditor: ({ onReload }: { onReload: () => void }) => (
-    <button onClick={onReload}>새 화면</button>
+  ProductEditor: ({
+    onReopen,
+    onDraft,
+  }: {
+    onReopen: (versionId: string | null) => void;
+    onDraft: (versionId: string) => void;
+  }) => (
+    <>
+      <button onClick={() => onReopen('ver-1')}>새 화면</button>
+      <button onClick={() => onReopen(null)}>판매 중 버전 열기</button>
+      <button onClick={() => onDraft('ver-2')}>드래프트 만들기</button>
+    </>
   ),
 }));
 jest.mock('../../products-detail/template', () => ({
@@ -20,12 +35,18 @@ jest.mock('../../products-detail/template', () => ({
 const load = jest.mocked(loadEditor);
 let client: QueryClient;
 
-function mount(versionId: string | null) {
-  return render(
+function app() {
+  return (
     <QueryClientProvider client={client}>
-      <ProductScreen masterId="m-1" versionId={versionId} />
+      <ProductScreen masterId="m-1" />
     </QueryClientProvider>
   );
+}
+
+function mount(versionId: string | null) {
+  window.history.replaceState(null, '', toVersionPath('m-1', versionId));
+
+  return render(app());
 }
 
 beforeEach(() => {
@@ -36,11 +57,64 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('ProductScreen', () => {
-  it('버전을 고르지 않으면 지금 화면을 바로 보여 준다', () => {
+  it('버전을 고르지 않으면 판매 중 버전을 읽어 연다', async () => {
+    load.mockResolvedValue(loadedFixture());
     mount(null);
 
-    expect(screen.getByText('지금 화면')).toBeTruthy();
-    expect(load).not.toHaveBeenCalled();
+    expect(await screen.findByText('새 화면')).toBeTruthy();
+    expect(load).toHaveBeenCalledWith('m-1', null);
+  });
+
+  it('드래프트가 생기면 다시 읽지 않고 주소만 바꾼다', async () => {
+    load.mockResolvedValue(loadedFixture());
+    const { rerender } = mount(null);
+    const editor = await screen.findByText('새 화면');
+
+    fireEvent.click(screen.getByText('드래프트 만들기'));
+    rerender(app());
+
+    expect(window.location.search).toBe('?versionId=ver-2');
+    expect(screen.getByText('새 화면')).toBe(editor);
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it('뒤로 가기를 막는 동안 옛 주소로 돌아가도 편집 화면을 버리지 않는다', async () => {
+    load.mockResolvedValue(loadedFixture());
+    const { rerender } = mount(null);
+    const editor = await screen.findByText('새 화면');
+    fireEvent.click(screen.getByText('드래프트 만들기'));
+    window.history.replaceState(
+      { [SENTINEL_KEY]: true },
+      '',
+      toVersionPath('m-1', null)
+    );
+    rerender(app());
+
+    expect(window.location.search).toBe('?versionId=ver-2');
+    expect(screen.getByText('새 화면')).toBe(editor);
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it('다른 드래프트로 가는 링크를 누르면 그 버전을 연다', async () => {
+    load.mockResolvedValue(loadedFixture());
+    const { rerender } = mount(null);
+    await screen.findByText('새 화면');
+
+    window.history.pushState(null, '', toVersionPath('m-1', 'ver-3'));
+    rerender(app());
+
+    expect(await screen.findByText('새 화면')).toBeTruthy();
+    expect(load).toHaveBeenLastCalledWith('m-1', 'ver-3');
+  });
+
+  it('반영한 뒤에는 주소를 비우고 판매 중 버전을 새로 연다', async () => {
+    load.mockResolvedValue(loadedFixture());
+    mount('ver-1');
+    fireEvent.click(await screen.findByText('판매 중 버전 열기'));
+
+    expect(await screen.findByText('새 화면')).toBeTruthy();
+    expect(window.location.search).toBe('');
+    expect(load).toHaveBeenLastCalledWith('m-1', null);
   });
 
   it('새 화면을 쓰지 않는 버전이면 지금 화면을 보여 준다', async () => {

@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { CardErrorBoundary } from '@/components/admin-ui-experimental/common/card-error-boundary';
 import { Button } from '@/components/ui/button';
@@ -10,9 +11,21 @@ import { LeaveDialog } from '../components/leave-dialog';
 import { loadEditor } from '../lib/load-editor';
 import { readSeed, takeSeed } from '../lib/seed-store';
 import { useLeaveGuard } from '../lib/use-leave-guard';
+import {
+  isGuardedEntry,
+  showVersion,
+  toVersionPath,
+} from '../lib/version-address';
 import { ProductEditor } from './index';
 
-type Props = { masterId: string; versionId: string };
+type Place = { target: string | null; shown: string | null; open: number };
+
+type Props = {
+  masterId: string;
+  place: Place;
+  onReopen: (versionId: string | null) => void;
+  onDraft: (versionId: string) => void;
+};
 
 let openCount = 0;
 
@@ -41,12 +54,13 @@ function UnopenedSeed({ versionId }: { versionId: string }) {
   );
 }
 
-function VersionScreen({ masterId, versionId }: Props) {
-  const [open, setOpen] = useState(nextOpen);
+function VersionScreen({ masterId, place, onReopen, onDraft }: Props) {
+  const { target, open } = place;
+  const versionId = target ?? '';
   const [isSeeded] = useState(() => readSeed(versionId) !== null);
   const { data, isPending, isError, isFetching, refetch } = useQuery({
-    queryKey: ['product-editor', masterId, versionId, open],
-    queryFn: () => loadEditor(masterId, versionId),
+    queryKey: ['product-editor', masterId, target, open],
+    queryFn: () => loadEditor(masterId, target),
     gcTime: 0,
     staleTime: Infinity,
   });
@@ -73,7 +87,7 @@ function VersionScreen({ masterId, versionId }: Props) {
   }
 
   if (!data) {
-    return <ProductsDetailTemplate masterId={masterId} versionId={versionId} />;
+    return <ProductsDetailTemplate masterId={masterId} versionId={target} />;
   }
 
   if (!data.matchings && readSeed(versionId)?.skus.length) {
@@ -97,31 +111,52 @@ function VersionScreen({ masterId, versionId }: Props) {
 
   return (
     <CardErrorBoundary>
-      <ProductEditor
-        key={open}
-        loaded={data}
-        onReload={() => setOpen(nextOpen())}
-      />
+      <ProductEditor loaded={data} onReopen={onReopen} onDraft={onDraft} />
     </CardErrorBoundary>
   );
 }
 
-export function ProductScreen({
-  masterId,
-  versionId,
-}: {
-  masterId: string;
-  versionId: string | null;
-}) {
-  if (!versionId) {
-    return <ProductsDetailTemplate masterId={masterId} versionId={null} />;
-  }
+function openAt(versionId: string | null): Place {
+  return { target: versionId, shown: versionId, open: nextOpen() };
+}
+
+function MasterScreen({ masterId }: { masterId: string }) {
+  const address = useSearchParams().get('versionId');
+  const [place, setPlace] = useState(() => openAt(address));
+  const { shown } = place;
+
+  useEffect(() => {
+    const { pathname, search } = window.location;
+    const current = new URLSearchParams(search).get('versionId');
+
+    if (pathname !== toVersionPath(masterId, null) || current === shown) {
+      return;
+    }
+
+    if (isGuardedEntry()) {
+      showVersion(masterId, shown);
+    } else {
+      setPlace(openAt(current));
+    }
+  }, [address, masterId, shown]);
 
   return (
     <VersionScreen
-      key={`${masterId}/${versionId}`}
+      key={place.open}
       masterId={masterId}
-      versionId={versionId}
+      place={place}
+      onReopen={(versionId) => {
+        showVersion(masterId, versionId);
+        setPlace(openAt(versionId));
+      }}
+      onDraft={(versionId) => {
+        showVersion(masterId, versionId);
+        setPlace((current) => ({ ...current, shown: versionId }));
+      }}
     />
   );
+}
+
+export function ProductScreen({ masterId }: { masterId: string }) {
+  return <MasterScreen key={masterId} masterId={masterId} />;
 }

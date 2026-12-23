@@ -134,6 +134,9 @@ jest.mock('../lib/use-editor-save', () => ({
       schedule: mockSchedule,
       flush: mockFlush,
       getHeld: () => mockHeld,
+      retry: mockFlush,
+      getDraftError: () => null,
+      hasHeldStock: () => false,
     };
   },
 }));
@@ -179,7 +182,7 @@ const UPLOADED = {
 };
 
 function mount(loaded: LoadedEditor = loadedFixture()) {
-  return render(<ProductEditor loaded={loaded} onReload={reload} />);
+  return render(<ProductEditor loaded={loaded} onReopen={reload} />);
 }
 
 function photosOf(form: EditorForm) {

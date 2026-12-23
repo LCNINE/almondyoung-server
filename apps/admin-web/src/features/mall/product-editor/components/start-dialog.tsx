@@ -52,16 +52,23 @@ type Props = {
   unsettled: UnsettledWork[];
   starting: boolean;
   error: VersionLifecycleError | null;
+  isLive?: boolean;
   onOpenChange: (open: boolean) => void;
   onGo: (key: RemainingKey | WorkKey) => void;
   onStart: () => void;
 };
 
-function describe(missing: RemainingItem[], unsettled: UnsettledWork[]) {
+function describe(
+  missing: RemainingItem[],
+  unsettled: UnsettledWork[],
+  isLive: boolean
+) {
+  const goal = isLive ? '쇼핑몰에 반영할' : '판매를 시작할';
+
   if (unsettled.length > 0) {
     return {
       title: '아직 저장하지 않은 곳이 있어요',
-      text: '저장이 끝나야 판매를 시작할 수 있어요.',
+      text: `저장이 끝나야 ${goal} 수 있어요.`,
       action: null,
     };
   }
@@ -69,7 +76,15 @@ function describe(missing: RemainingItem[], unsettled: UnsettledWork[]) {
   if (missing.some((item) => item.required && !item.unknown)) {
     return {
       title: '아직 채울 곳이 있어요',
-      text: '아래를 채우면 판매를 시작할 수 있어요.',
+      text: `아래를 채우면 ${goal} 수 있어요.`,
+      action: null,
+    };
+  }
+
+  if (isLive) {
+    return {
+      title: '이제 반영할 수 있어요',
+      text: '창을 닫고 쇼핑몰에 반영을 다시 눌러 주세요.',
       action: null,
     };
   }
@@ -105,6 +120,7 @@ export function StartDialog({
   unsettled,
   starting,
   error,
+  isLive = false,
   onOpenChange,
   onGo,
   onStart,
@@ -112,7 +128,7 @@ export function StartDialog({
   const target = useRef<RemainingKey | WorkKey | null>(null);
   const missing = items.filter((item) => item.missing > 0 || item.unknown);
   const required = missing.filter((item) => item.required && !item.unknown);
-  const { title, text, action } = describe(missing, unsettled);
+  const { title, text, action } = describe(missing, unsettled, isLive);
   const lines =
     unsettled.length > 0
       ? unsettled.map(({ key, work }) => ({
