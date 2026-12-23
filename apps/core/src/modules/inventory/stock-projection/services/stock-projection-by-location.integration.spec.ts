@@ -113,7 +113,7 @@ describeIfDb('stock projection by-location (DB integration, rollback-only)', () 
         tx.update(wmsTables.skus).set({ primaryLocationId }).where(eq(wmsTables.skus.id, sku.id));
 
       expect(await read()).toEqual({
-        summary: null,
+        summary: expect.objectContaining({ currentQuantity: 0, availableQuantity: 0 }),
         details: [],
         usualShelfId: null,
         usualShelfCode: null,

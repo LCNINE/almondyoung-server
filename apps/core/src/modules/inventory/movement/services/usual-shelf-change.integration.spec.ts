@@ -206,7 +206,7 @@ describeIfDb('정해진 선반 바꾸기와 선반 내역 (PostgreSQL)', () => {
       const dto = dtoOf(f, { moves: [{ fromLocationId: f.locationId, quantity: 6 }] });
 
       await expect(change(tx, dto)).rejects.toMatchObject({ status: 400 });
-      await receiveStock(f.wiring.command, tx, { ...f, quantity: 5 });
+      await receiveStock(f.wiring.command, tx, { ...f, quantity: 1 });
       const restocked = await snapshot(tx, f);
 
       await expect(change(tx, dto)).rejects.toThrow('이미 거절된 요청이에요. 필요하면 새로 해 주세요.');
