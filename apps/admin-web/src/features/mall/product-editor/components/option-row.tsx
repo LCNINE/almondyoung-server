@@ -15,8 +15,7 @@ import { Label } from '@/components/ui/label';
 import { TableCell, TableRow } from '@/components/ui/table';
 import { resolvePublicFileUrl } from '@/lib/utils/file-url';
 import { cn } from '@/lib/utils/ui';
-import { toLinks, toLinksKey } from '../lib/save-plan';
-import { describeSaleMode, describeStock, toWon } from '../model/editor-diff';
+import { compareStock, describeSaleMode, toWon } from '../model/editor-diff';
 import type { EditorRow, SaleMode } from '../model/editor-row';
 import {
   canTypeMoney,
@@ -57,6 +56,7 @@ type Props = {
   row: EditorRow;
   old?: EditorRow;
   hasOldPrice: boolean;
+  bundleHref?: string;
   photoId: string | null;
   photoName: string | null;
   selected: boolean;
@@ -290,6 +290,7 @@ function PhotoCell({
 
 function RowDetails({
   row,
+  old,
   photoId,
   stockAccess,
   countsStock,
@@ -297,7 +298,13 @@ function RowDetails({
   actions,
 }: Pick<
   Props,
-  'row' | 'photoId' | 'stockAccess' | 'countsStock' | 'readOnly' | 'actions'
+  | 'row'
+  | 'old'
+  | 'photoId'
+  | 'stockAccess'
+  | 'countsStock'
+  | 'readOnly'
+  | 'actions'
 >) {
   const dateId = useId();
   const dateLabel = row.saleMode === 'comingSoon' ? '출시일' : '재입고 예정일';
@@ -348,6 +355,13 @@ function RowDetails({
             }
           />
         )}
+        {stockAccess !== 'unknown' &&
+          old &&
+          old.discontinuing !== row.discontinuing && (
+            <OldValue>
+              {old.discontinuing ? '단종 예정' : '단종 예정 아님'}
+            </OldValue>
+          )}
         {!readOnly && (
           <Button
             type="button"
@@ -402,6 +416,7 @@ export const OptionRow = memo(function OptionRow({
   row,
   old,
   hasOldPrice,
+  bundleHref,
   photoId,
   photoName,
   selected,
@@ -417,6 +432,7 @@ export const OptionRow = memo(function OptionRow({
   const dim = !row.active && 'opacity-45';
   const oldPrices = hasOldPrice ? old : undefined;
   const oldStock = countsStock && stockAccess !== 'unknown' ? old : undefined;
+  const stockChange = oldStock && compareStock(oldStock, row);
 
   return (
     <>
@@ -447,6 +463,9 @@ export const OptionRow = memo(function OptionRow({
                 <OldValue>{old.label || '옵션 없음'}</OldValue>
               )}
               {!row.active && <p className="text-gray-500">판매 안 함</p>}
+              {old && old.active !== row.active && (
+                <OldValue>{old.active ? '판매' : '판매 안 함'}</OldValue>
+              )}
             </div>
           </div>
         </TableCell>
@@ -495,12 +514,10 @@ export const OptionRow = memo(function OptionRow({
             access={stockAccess}
             countsStock={countsStock}
             canCreate={canCreateSku}
+            bundleHref={bundleHref}
             actions={actions}
           />
-          {oldStock &&
-            toLinksKey(toLinks(oldStock)) !== toLinksKey(toLinks(row)) && (
-              <OldValue>{describeStock(oldStock)}</OldValue>
-            )}
+          {stockChange && <OldValue>{stockChange.before}</OldValue>}
         </TableCell>
         <TableCell className={cn(dim)}>
           <SaleModeCell
@@ -533,6 +550,7 @@ export const OptionRow = memo(function OptionRow({
           <TableCell colSpan={COLUMN_COUNT - 1} className="py-3">
             <RowDetails
               row={row}
+              old={old}
               photoId={photoId}
               stockAccess={stockAccess}
               countsStock={countsStock}

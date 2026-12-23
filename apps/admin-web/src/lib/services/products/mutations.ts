@@ -611,6 +611,13 @@ function invalidateProductVersionLifecycleQueries(
   });
 }
 
+export const useRefreshProductVersion = () => {
+  const queryClient = useQueryClient();
+
+  return (masterId: string, versionId: string) =>
+    invalidateProductVersionLifecycleQueries(queryClient, masterId, versionId);
+};
+
 export const useCreateMasterDraftVersion = () => {
   const queryClient = useQueryClient();
   return useMutation({

@@ -23,12 +23,18 @@ const mockVersion = versionFixture();
 jest.mock('sonner', () => ({
   toast: { success: jest.fn(), error: jest.fn() },
 }));
+let mockReason: string | null = null;
+
 jest.mock('@/hooks/use-permission', () => ({
   useCanRun: () => ({ status: 'ready', allowed: true }),
-  usePermissionCheck: () => ({ canRun: () => true }),
+  usePermissionCheck: () => ({
+    canRun: () => true,
+    blockedReason: () => mockReason,
+  }),
 }));
 jest.mock('@/lib/api/domains', () => ({
   products: {
+    masters: { updateRequiresMembership: jest.fn() },
     versions: { getAddons: jest.fn(), saveAddons: jest.fn() },
     pricing: {
       versions: {
@@ -358,7 +364,7 @@ it('드래프트가 없는 판매 중 상품은 보여 주기만 하고, 누르�
         versionId="ver-1"
         info={toEditorDraft(loadedFixture()).info}
         reporters={reporters}
-        isLive
+        live={versionFixture({ status: 'active' })}
         onPrepare={onPrepare}
         onChange={jest.fn()}
       />
@@ -371,4 +377,85 @@ it('드래프트가 없는 판매 중 상품은 보여 주기만 하고, 누르�
 
   expect(onPrepare).toHaveBeenCalledTimes(1);
   expect(screen.queryByText('저장')).toBeNull();
+});
+
+describe('멤버십 전용 구매', () => {
+  const save = jest.mocked(products.masters.updateRequiresMembership);
+  const LABEL = '멤버십 전용 구매';
+
+  function mountLive() {
+    cleanup();
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MoreSettings
+          masterId="m-1"
+          versionId="ver-1"
+          info={toEditorDraft(loadedFixture()).info}
+          reporters={reporters}
+          live={versionFixture({ status: 'active' })}
+          onChange={onChange}
+        />
+      </QueryClientProvider>
+    );
+    openFold('더 설정하기');
+  }
+
+  const onChange = jest.fn();
+
+  beforeEach(() => {
+    mockReason = null;
+  });
+
+  it('팔지 않는 상품에는 없다', () => {
+    expect(screen.queryByLabelText(LABEL)).toBeNull();
+  });
+
+  it('바로 적용된다고 묻고, 확인해야 바꾼다', async () => {
+    save.mockResolvedValue(undefined);
+    mountLive();
+    fireEvent.click(screen.getByLabelText(LABEL));
+
+    expect(screen.getByRole('alertdialog').textContent).toMatch(
+      /바로 적용돼요.*품절로 보여요/
+    );
+    expect(save).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: '취소' }));
+    expect(save).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByLabelText(LABEL));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '바로 켜기' }));
+    });
+
+    expect(save).toHaveBeenCalledWith('m-1', true);
+    expect(onChange).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(screen.getByLabelText(LABEL).getAttribute('aria-checked')).toBe(
+        'true'
+      )
+    );
+  });
+
+  it('바꾸지 못하면 원래대로 두고 알려 준다', async () => {
+    save.mockRejectedValue(new Error('fail'));
+    mountLive();
+    fireEvent.click(screen.getByLabelText(LABEL));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '바로 켜기' }));
+    });
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    expect(screen.getByLabelText(LABEL).getAttribute('aria-checked')).toBe(
+      'false'
+    );
+  });
+
+  it('권한이 없으면 묻지 않는다', () => {
+    mockReason = '권한 없음';
+    mountLive();
+    fireEvent.click(screen.getByLabelText(LABEL));
+
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
 });

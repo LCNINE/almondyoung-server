@@ -35,6 +35,7 @@ export function readLinks({
       bundle: links.map((link) => ({
         skuId: link.skuId,
         name: link.skuName ?? '',
+        ...(link.skuCode && { code: link.skuCode }),
         quantity: link.quantity,
       })),
       quantityPerSale: 1,
@@ -42,7 +43,11 @@ export function readLinks({
   }
 
   return {
-    sku: { id: first.skuId, name: first.skuName ?? '' },
+    sku: {
+      id: first.skuId,
+      name: first.skuName ?? '',
+      ...(first.skuCode && { code: first.skuCode }),
+    },
     bundle: null,
     quantityPerSale: first.quantity,
   };

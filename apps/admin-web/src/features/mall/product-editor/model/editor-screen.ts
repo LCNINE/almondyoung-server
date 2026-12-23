@@ -38,3 +38,33 @@ export function chooseVersion(
 
   return { target, active, drafts };
 }
+
+export function findNewDraft(
+  versions: MasterVersionDto[],
+  {
+    knownIds,
+    userId,
+    parentId,
+  }: { knownIds: string[]; userId: string; parentId: string }
+): string | null {
+  const created = flatten(versions).filter(
+    (version) =>
+      version.status === 'draft' &&
+      version.draftOwnerId === userId &&
+      version.parentVersionId === parentId &&
+      !knownIds.includes(version.id)
+  );
+
+  return created.length === 1 ? created[0].id : null;
+}
+
+export function isOthersDraft(
+  version: Pick<MasterVersionDto, 'status' | 'draftOwnerId'>,
+  userId: string | undefined
+): boolean {
+  return (
+    version.status === 'draft' &&
+    Boolean(version.draftOwnerId) &&
+    version.draftOwnerId !== userId
+  );
+}

@@ -65,6 +65,11 @@ function describe(step: ApplyStep, hasHeldStock: boolean) {
         title: '바뀐 내용이 없어요',
         text: '쇼핑몰에 보이는 내용과 같아요.',
       };
+    case 'unchecked':
+      return {
+        title: '바뀐 내용을 확인하지 못했어요',
+        text: '무엇이 바뀌는지 알 수 없어서 반영하지 않았어요.',
+      };
     case 'confirm':
       return {
         title:
@@ -82,6 +87,11 @@ function describe(step: ApplyStep, hasHeldStock: boolean) {
       return {
         title: UNLINKED_TEXT,
         text: '바꾼 재고 연결과 판매 방식이 아직 쇼핑몰에 적용되지 않았어요.',
+      };
+    case 'superseded':
+      return {
+        title: '그 사이 다른 버전이 반영됐어요',
+        text: '저장하지 못한 재고 연결과 판매 방식은 넣지 않았어요. 최신 내용을 열어 확인해 주세요.',
       };
   }
 }
@@ -118,7 +128,7 @@ export function ApplyDialog({ apply, hasHeldStock, onOpenLatest }: Props) {
         {step.name === 'confirm' && step.changes.length > 0 && (
           <ChangeList changes={step.changes} />
         )}
-        {step.name === 'confirm' &&
+        {'notes' in step &&
           step.notes.map((note) => (
             <p key={note} className="text-sm text-gray-700">
               {note}
@@ -139,7 +149,8 @@ export function ApplyDialog({ apply, hasHeldStock, onOpenLatest }: Props) {
             {step.name === 'confirm' ? '더 고치기' : '닫기'}
           </AlertDialogCancel>
           {step.name === 'confirm' && action('반영하기', apply.confirm)}
-          {step.name === 'conflict' && action('최신 내용 보기', onOpenLatest)}
+          {(step.name === 'conflict' || step.name === 'superseded') &&
+            action('최신 내용 보기', onOpenLatest)}
           {step.name === 'unlinked' && action('다시 시도', apply.retryLinks)}
         </AlertDialogFooter>
       </AlertDialogContent>

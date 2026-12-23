@@ -100,6 +100,7 @@ type Props = {
   policies: Policies;
   liveRows?: ReadonlyMap<string, EditorRow>;
   hasLivePrices?: boolean;
+  bundleHref?: string;
   priceAccess: PriceAccess;
   stockAccess: StockAccess;
   countsStock: boolean;
@@ -119,6 +120,7 @@ export function OptionTable({
   policies,
   liveRows,
   hasLivePrices = false,
+  bundleHref,
   priceAccess,
   stockAccess,
   countsStock,
@@ -589,6 +591,7 @@ export function OptionTable({
                 row={row}
                 old={liveRows?.get(row.key)}
                 hasOldPrice={hasLivePrices}
+                bundleHref={bundleHref}
                 photoId={photos.get(row.key)?.photoId ?? null}
                 photoName={photos.get(row.key)?.name ?? null}
                 selected={selection.has(row.key)}
@@ -624,6 +627,7 @@ export function OptionTable({
       )}
       {stockDialog?.kind === 'create' && (
         <NewSkuDialog
+          isLive={liveRows !== undefined}
           rowKey={stockDialog.rowKey}
           scope={stockDialog.scope}
           productName={productName}

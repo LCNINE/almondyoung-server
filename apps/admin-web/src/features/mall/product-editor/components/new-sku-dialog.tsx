@@ -66,6 +66,7 @@ type Actions = {
 };
 
 type Props = Actions & {
+  isLive?: boolean;
   rowKey: string | null;
   scope: RowScope;
   productName: string;
@@ -73,18 +74,26 @@ type Props = Actions & {
   rows: EditorRow[];
 };
 
+const LINK_LATER = '연결은 쇼핑몰에 반영할 때 시작돼요.';
+
 function explainResult(
-  result: Exclude<CreateSkusResult, { status: 'taken' }>
+  result: Exclude<CreateSkusResult, { status: 'taken' }>,
+  isLive: boolean
 ): string {
+  const describeCreated = (count: number) =>
+    isLive
+      ? `새 재고 ${count}개를 만들었어요. ${LINK_LATER}`
+      : `새 재고 ${count}개를 만들고 연결했어요.`;
+
   switch (result.status) {
     case 'created':
-      return `새 재고 ${result.count}개를 만들고 연결했어요.`;
+      return describeCreated(result.count);
     case 'partial': {
       const names = result.failures
         .map(({ name, reason }) => `${name}: ${reason}`)
         .join('\n');
 
-      return `${result.count > 0 ? `새 재고 ${result.count}개를 만들고 연결했어요. ` : ''}만들지 못한 재고가 ${result.failures.length}개 있어요.\n${names}`;
+      return `${result.count > 0 ? `${describeCreated(result.count)} ` : ''}만들지 못한 재고가 ${result.failures.length}개 있어요.\n${names}`;
     }
     case 'conflict':
       return '그 사이 재고가 연결된 옵션이 있어서 이번에는 만들지 않았어요. 표에 지금 연결을 넣었어요.';
@@ -155,6 +164,7 @@ function NewSkuForm({
   initial,
   single,
   stale = false,
+  isLive = false,
   note,
   onCreate,
   onLink,
@@ -165,6 +175,7 @@ function NewSkuForm({
     initial: Target[];
     single: boolean;
     stale?: boolean;
+    isLive?: boolean;
     note?: ReactNode;
     onSending: (sending: boolean) => void;
   }) {
@@ -229,7 +240,7 @@ function NewSkuForm({
       return;
     }
 
-    const message = explainResult(result);
+    const message = explainResult(result, isLive);
 
     if (result.status === 'created') {
       toast.success(message);
@@ -513,7 +524,7 @@ function BulkForm({
 }
 
 export function NewSkuDialog({ rowKey, ...props }: Props) {
-  const { scope, productName, groups, rows, onClose } = props;
+  const { scope, productName, groups, rows, isLive, onClose } = props;
   const [sending, setSending] = useState(false);
   const [row] = useState(() => rows.find(({ key }) => key === rowKey));
 
@@ -538,6 +549,7 @@ export function NewSkuDialog({ rowKey, ...props }: Props) {
             {row
               ? `${row.label || '이 상품'}에 연결할 재고예요. 만든 재고는 되돌리기로 없앨 수 없어요.`
               : `${scope.text} 중 재고가 없는 옵션마다 하나씩 만들고 연결해요. 만든 재고는 되돌리기로 없앨 수 없어요.`}
+            {isLive && ` ${LINK_LATER}`}
           </DialogDescription>
         </DialogHeader>
         {row ? (

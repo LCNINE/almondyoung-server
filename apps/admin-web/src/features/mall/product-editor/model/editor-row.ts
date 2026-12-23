@@ -6,8 +6,10 @@ export type EditorRow = {
   label: string;
   price: number | null;
   membershipPrice: number | null;
-  sku: { id: string; name: string } | null;
-  bundle: { skuId: string; name: string; quantity: number }[] | null;
+  sku: { id: string; name: string; code?: string } | null;
+  bundle:
+    | { skuId: string; name: string; code?: string; quantity: number }[]
+    | null;
   quantityPerSale: number;
   saleMode: SaleMode;
   date: string | null;

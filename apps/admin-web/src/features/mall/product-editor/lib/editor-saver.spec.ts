@@ -27,14 +27,25 @@ import { carryRows, forgetGone, type RowState } from '../model/option-values';
 import { readTablePrices } from '../model/price-rules';
 import { readSaleDate, readSaleMode } from '../model/sale-mode';
 import { recoverRows } from '../model/stock-links';
-import { createEditorSaver, type EditorSaveApi } from './editor-saver';
+import {
+  VersionSuperseded,
+  createEditorSaver,
+  type EditorSaveApi,
+} from './editor-saver';
+import { inheritMatchings } from './load-editor';
 import { createSaveQueue } from './save-queue';
 import type {
   EditorForm,
   LoadedEditor,
+  LoadedVersion,
   SaveStep,
   StepAccess,
 } from './save-plan';
+
+jest.mock('@/lib/api/domains', () => ({ products: {} }));
+jest.mock('@/lib/api/domains/matching/matching.client', () => ({
+  matchingClient: {},
+}));
 
 const DEFAULT_POLICY: StockPolicyDto = {
   preStockSellable: true,
@@ -110,6 +121,17 @@ function toResponse(rules: ReplacePricingRulesDto): PricingRulesResponseDto {
   };
 }
 
+function refuse(message: string, code = 'CONFLICT') {
+  return Object.assign(new Error(message), {
+    statusCode: 409,
+    response: { success: false, error: 'CONFLICT', code, message },
+  });
+}
+
+function toKey({ valueIds }: ServerVariant): string {
+  return [...valueIds].sort().join();
+}
+
 function createServer(names: string[] = ['레드', '블루']) {
   let nextId = 0;
   const id = (prefix: string) => `${prefix}-${++nextId}`;
@@ -121,8 +143,12 @@ function createServer(names: string[] = ['레드', '블루']) {
     membershipPriceRules: [],
   };
   const matchings = new Map<string, ServerMatching>();
+  const policies = new Map<string, StockPolicyDto>();
   const shared = new Set<string>();
   let isEditable = true;
+  let active: ServerVariant[] = [];
+  let isLive = false;
+  let draftCount = 0;
   const calls: string[] = [];
   const created: string[] = [];
   const sent = {
@@ -185,7 +211,8 @@ function createServer(names: string[] = ['레드', '블루']) {
   const readVersionNow = () => version(name, groups, variants);
   const readMatching = (variantId: string): VariantMatchingBatchItemDto => {
     const matching = matchings.get(variantId);
-    const stockPolicy = matching?.policy ?? DEFAULT_POLICY;
+    const stockPolicy =
+      matching?.policy ?? policies.get(variantId) ?? DEFAULT_POLICY;
 
     return {
       variantId,
@@ -195,7 +222,7 @@ function createServer(names: string[] = ['레드', '블루']) {
       matching: matching
         ? {
             variantId,
-            status: 'matched',
+            status: matching.links.length > 0 ? 'matched' : 'pending',
             stockPolicy,
             isGift: false,
             links: matching.links,
@@ -318,24 +345,38 @@ function createServer(names: string[] = ['레드', '블루']) {
       calls.push('matching');
       sent.matchings.push(structuredClone(items));
 
+      const activeIds = new Set(active.map((variant) => variant.id));
+
+      if (
+        items.some(
+          (item) => item.expectNotLive && activeIds.has(item.variantId)
+        )
+      ) {
+        throw refuse('이미 판매 중인 옵션이 있어요', 'VARIANT_ALREADY_LIVE');
+      }
+
       const linked = items.some(
         (item) =>
           item.expectUnlinked && matchings.get(item.variantId)?.links.length
       );
 
       if (linked) {
-        throw Object.assign(new Error('이미 재고가 연결된 옵션이 있습니다'), {
-          statusCode: 409,
-          response: {
-            success: false,
-            error: 'CONFLICT',
-            code: 'CONFLICT',
-            message: '이미 재고가 연결된 옵션이 있습니다',
-          },
-        });
+        throw refuse('이미 재고가 연결된 옵션이 있습니다');
       }
 
-      items.forEach((item) =>
+      items.forEach((item) => {
+        const policy = { ...DEFAULT_POLICY, ...item.policy };
+
+        if (
+          item.links.length === 0 &&
+          !matchings.has(item.variantId) &&
+          !item.keepUnlinked
+        ) {
+          policies.set(item.variantId, policy);
+
+          return;
+        }
+
         matchings.set(item.variantId, {
           links: item.links.map((link) => {
             if (link.newSku) {
@@ -348,16 +389,27 @@ function createServer(names: string[] = ['레드', '블루']) {
               quantity: link.quantity ?? 1,
             };
           }),
-          policy: { ...DEFAULT_POLICY, ...item.policy },
-        })
-      );
+          policy,
+        });
+      });
 
       return { data: items.map((item) => readMatching(item.variantId)) };
     }),
     createDraft: jest.fn(async () => {
       calls.push('draft');
       isEditable = true;
+      draftCount += 1;
       variants.forEach((variant) => shared.add(variant.id));
+    }),
+    adoptDraft: jest.fn(async () => {
+      calls.push('findDraft');
+
+      return draftCount === 1;
+    }),
+    isActive: jest.fn(async () => {
+      calls.push('readActive');
+
+      return isLive;
     }),
     createSku: jest.fn(async ({ name }) => {
       calls.push('sku');
@@ -392,7 +444,30 @@ function createServer(names: string[] = ['레드', '블루']) {
     },
     sell: () => {
       isEditable = false;
+      active = structuredClone(variants);
     },
+    publish: () => {
+      const twinIds = new Map(active.map((twin) => [toKey(twin), twin.id]));
+
+      variants.forEach((variant) => {
+        const twin = matchings.get(twinIds.get(toKey(variant)) ?? '');
+
+        if (twin && !matchings.has(variant.id)) {
+          matchings.set(variant.id, {
+            links: structuredClone(twin.links),
+            policy: policies.get(variant.id) ?? twin.policy,
+          });
+        }
+      });
+      isEditable = false;
+      isLive = true;
+      active = structuredClone(variants);
+    },
+    publishOther: () => {
+      isLive = false;
+    },
+    draftCount: () => draftCount,
+    policyOf: (variantId: string) => readMatching(variantId).stockPolicy,
     load: () => ({
       version: readVersionNow(),
       rules: structuredClone(rules),
@@ -409,6 +484,16 @@ function openLive(server: Server) {
   active.version.status = 'active';
 
   return openEditor(server, [], { ...active, live: active });
+}
+
+function reopenDraft(server: Server, live: LoadedVersion) {
+  const draft = server.load();
+
+  return openEditor(server, [], {
+    ...draft,
+    matchings: inheritMatchings(draft, live) ?? [],
+    live,
+  });
 }
 
 function openEditor(
@@ -628,6 +713,7 @@ describe('createEditorSaver', () => {
           masterId: 'm-1',
           links: [{ skuId: 'sku-green', quantity: 1 }],
           policy: expect.objectContaining({ preStockSellable: true }),
+          expectNotLive: true,
         },
       ],
     ]);
@@ -1228,7 +1314,7 @@ describe('createEditorSaver', () => {
     await editor.saver.save();
 
     expect(server.api.saveMatchings).toHaveBeenCalledTimes(2);
-    expect(server.matchings.get(id)?.policy.preStockSellable).toBe(false);
+    expect(server.policyOf(id).preStockSellable).toBe(false);
   });
 
   it('이름이 빈 옵션이 있으면 옵션만 미루고 나머지는 저장한다', async () => {
@@ -1289,7 +1375,7 @@ describe('createEditorSaver', () => {
       const cloneId = server.variants()[0].id;
 
       expect(cloneId).toMatch(/^clone/);
-      expect(server.matchings.get(cloneId)?.policy).toEqual(ALWAYS_SELLABLE);
+      expect(server.policyOf(cloneId)).toEqual(ALWAYS_SELLABLE);
     }
   );
 
@@ -1302,9 +1388,7 @@ describe('createEditorSaver', () => {
     await expect(editor.saver.save()).rejects.toThrow('fail');
     await editor.saver.save();
 
-    expect(server.matchings.get(server.variants()[0].id)?.policy).toEqual(
-      ALWAYS_SELLABLE
-    );
+    expect(server.policyOf(server.variants()[0].id)).toEqual(ALWAYS_SELLABLE);
   });
 
   it('판매 안 함이 거절되면 가격과 매칭을 보내지 않고 다시 하면 이어 간다', async () => {
@@ -1421,7 +1505,7 @@ describe('createEditorSaver', () => {
         operationValue: 3000,
         scopeTargetIds: [variant.id],
       });
-      expect(server.matchings.get(variant.id)?.policy).toMatchObject({
+      expect(server.policyOf(variant.id)).toMatchObject({
         preStockSellable: false,
         alwaysSellableZeroStock: false,
         discontinuing: true,
@@ -1524,9 +1608,9 @@ describe('createEditorSaver', () => {
       expect(editor.saver.getHeld()).toEqual([]);
       expect(server.load().version.name).toBe('젤');
       expect(server.rules().basePriceRules).toEqual([]);
-      expect(
-        server.matchings.get(server.variants()[0].id)?.policy.discontinuing
-      ).not.toBe(true);
+      expect(server.policyOf(server.variants()[0].id).discontinuing).not.toBe(
+        true
+      );
     }
   );
 });
@@ -1961,9 +2045,28 @@ describe('판매 중 상품', () => {
     editor.saver.allowDraft();
     await queue.flush();
 
-    expect(server.api.createDraft).toHaveBeenCalledTimes(2);
+    expect(server.api.createDraft).toHaveBeenCalledTimes(1);
+    expect(server.draftCount()).toBe(1);
     expect(editor.saver.getDraftError()).toBeNull();
     expect(server.rules().basePriceRules[0].operationValue).toBe(2000);
+  });
+
+  it('만들어진 드래프트가 없으면 새로 만들고, 확인하지 못하면 만들지 않는다', async () => {
+    const server = createLiveServer();
+    const editor = openLive(server);
+    server.api.createDraft.mockRejectedValueOnce(new Error('timeout'));
+    editor.editRow(0, { price: 1000 });
+    await expect(editor.saver.save()).rejects.toThrow('timeout');
+
+    server.api.adoptDraft.mockRejectedValueOnce(new Error('offline'));
+    editor.saver.allowDraft();
+    await expect(editor.saver.save()).rejects.toThrow('offline');
+    expect(server.api.createDraft).toHaveBeenCalledTimes(1);
+
+    editor.saver.allowDraft();
+    await editor.saver.save();
+    expect(server.api.createDraft).toHaveBeenCalledTimes(2);
+    expect(server.draftCount()).toBe(1);
   });
 
   it('드래프트를 만든 뒤 읽기에 실패하면 읽기만 다시 한다', async () => {
@@ -1994,6 +2097,7 @@ describe('판매 중 상품', () => {
       expect(editor.saver.hasHeldStock()).toBe(true);
       expect(editor.saver.getHeld()).toEqual([]);
 
+      server.publish();
       await editor.saver.sendHeldStock();
 
       expect(server.sent.matchings).toEqual([
@@ -2012,6 +2116,7 @@ describe('판매 중 상품', () => {
     await editor.saver.save();
     expect(server.matchings.get(id)?.links).toHaveLength(1);
 
+    server.publish();
     await editor.saver.sendHeldStock();
     expect(server.matchings.get(id)?.links).toEqual([]);
   });
@@ -2052,20 +2157,237 @@ describe('판매 중 상품', () => {
     expect(editor.saver.hasHeldStock()).toBe(false);
   });
 
-  it('반영이 이전 연결을 물려줘도 끊어 둔 연결은 끊는다', async () => {
+  describe('복제된 옵션의 연결을 끊으면', () => {
+    async function unlinkClone() {
+      const server = createLiveServer();
+      const live = server.load();
+      live.version.status = 'active';
+      const editor = openLive(server);
+      editor.editRow(0, { active: false, sku: null });
+      await editor.saver.save();
+
+      return { server, live, editor, id: server.variants()[0].id };
+    }
+
+    it('끊었다고 알려 저장하고, 반영해도 이전 연결을 물려받지 않는다', async () => {
+      const { server, editor, id } = await unlinkClone();
+
+      expect(server.sent.matchings.flat()).toEqual([
+        expect.objectContaining({
+          variantId: id,
+          links: [],
+          keepUnlinked: true,
+        }),
+      ]);
+
+      server.publish();
+      await editor.saver.sendHeldStock();
+
+      expect(server.matchings.get(id)?.links).toEqual([]);
+      expect(server.sent.matchings).toHaveLength(1);
+    });
+
+    it('다시 열어도 끊긴 채로 보인다', async () => {
+      const { server, live } = await unlinkClone();
+      const editor = reopenDraft(server, live);
+
+      expect(editor.form().rows.map((row) => row.sku?.id)).toEqual([
+        undefined,
+        'sku-1',
+      ]);
+      await editor.saver.save();
+      expect(server.sent.matchings).toHaveLength(1);
+    });
+
+    it('물려받은 연결을 다시 연 화면에서 끊어도 남는다', async () => {
+      const server = createLiveServer();
+      const live = server.load();
+      live.version.status = 'active';
+      const first = openLive(server);
+      server.api.saveMatchings.mockRejectedValueOnce(new Error('timeout'));
+      first.editRow(0, { active: false });
+      await expect(first.saver.save()).rejects.toThrow('timeout');
+
+      const editor = reopenDraft(server, live);
+      expect(editor.form().rows[0].sku?.id).toBe('sku-0');
+      editor.editRow(0, { sku: null });
+      await editor.saver.save();
+      server.publish();
+
+      expect(server.matchings.get(server.variants()[0].id)?.links).toEqual([]);
+    });
+  });
+
+  it('처음부터 연결이 없던 옵션은 끊었다고 하지 않고, 다른 사람이 이은 연결을 둔다', async () => {
     const server = createLiveServer();
+    const [{ id }] = server.variants();
+    server.matchings.delete(id);
     const editor = openLive(server);
-    editor.editRow(0, { active: false, sku: null });
+    editor.editRow(0, { active: false, saleMode: 'soldOut' });
+    editor.editRow(1, { discontinuing: true });
     await editor.saver.save();
-    const [{ id: cloneId }] = server.variants();
-    server.matchings.set(cloneId, {
-      links: [{ skuId: 'sku-0', quantity: 1 }],
+    server.matchings.set(id, {
+      links: [{ skuId: 'sku-other', quantity: 1 }],
       policy: DEFAULT_POLICY,
     });
 
+    server.publish();
     await editor.saver.sendHeldStock();
 
-    expect(server.matchings.get(cloneId)?.links).toEqual([]);
+    expect(server.sent.matchings[0][0].keepUnlinked).toBeUndefined();
+    expect(server.matchings.get(server.variants()[0].id)?.links).toEqual([
+      { skuId: 'sku-other', quantity: 1 },
+    ]);
+  });
+
+  describe('드래프트를 다른 곳에서 먼저 반영하면', () => {
+    it('바꾼 재고를 저장하지 않고, 그 뒤로는 아무것도 보내지 않는다', async () => {
+      const server = createLiveServer();
+      const editor = openLive(server);
+      editor.addValue('그린');
+      editor.editRow(2, { sku: { id: 'sku-green', name: '그린' } });
+      await editor.saver.save();
+      const green = server.variants()[2].id;
+      expect(server.sent.matchings.flat()[0].expectNotLive).toBe(true);
+
+      server.publish();
+      editor.editRow(2, { sku: { id: 'sku-new', name: '새 재고' } });
+      await expect(editor.saver.save()).rejects.toThrow();
+
+      expect(editor.saver.isAppliedElsewhere()).toBe(true);
+      expect(server.matchings.get(green)?.links[0].skuId).toBe('sku-green');
+      expect(editor.form().rows[2].sku?.id).toBe('sku-new');
+
+      const count = server.calls.length;
+      editor.editRow(0, { price: 5000 });
+      await expect(editor.saver.save()).rejects.toThrow();
+      expect(server.calls).toHaveLength(count);
+    });
+
+    it('새 재고도 만들지 않는다', async () => {
+      const server = createServer();
+      const editor = openEditor(server);
+      server.publish();
+      const [{ key }] = editor.form().rows;
+      const request = [{ rowKey: key, sku: { name: '젤 [레드]' } }];
+
+      expect(await editor.saver.createSkus(request)).toMatchObject({
+        status: 'refused',
+      });
+      expect(server.created).toEqual([]);
+      expect(editor.saver.isAppliedElsewhere()).toBe(true);
+      expect(editor.saver.hasUnreadSkus()).toBe(false);
+
+      const count = server.calls.length;
+      expect(await editor.saver.createSkus(request)).toMatchObject({
+        status: 'refused',
+      });
+      expect(server.calls).toHaveLength(count);
+    });
+  });
+
+  describe('반영한 뒤 재고 연결을 다시 보낼 때', () => {
+    function holdTwo() {
+      const server = createLiveServer();
+      const editor = openLive(server);
+      editor.editRow(0, { sku: { id: 'sku-mine', name: '내 재고' } });
+      editor.editRow(1, { saleMode: 'soldOut' });
+
+      return { server, editor, ids: server.variants().map(({ id }) => id) };
+    }
+
+    it('이미 저장된 것은 건너뛰고 그 뒤 다른 사람이 바꾼 값을 되돌리지 않는다', async () => {
+      const { server, editor, ids } = holdTwo();
+      await editor.saver.save();
+      server.publish();
+      loseResponse(server.api.saveMatchings);
+      await expect(editor.saver.sendHeldStock()).rejects.toThrow('timeout');
+      server.matchings.set(ids[0], {
+        links: [{ skuId: 'sku-newer', quantity: 4 }],
+        policy: { ...DEFAULT_POLICY, discontinuing: true },
+      });
+
+      await editor.saver.sendHeldStock();
+
+      expect(server.api.saveMatchings).toHaveBeenCalledTimes(1);
+      expect(server.matchings.get(ids[0])).toMatchObject({
+        links: [{ skuId: 'sku-newer', quantity: 4 }],
+        policy: { discontinuing: true },
+      });
+    });
+
+    it('저장되지 않은 것은 내가 바꾼 값만 보내고 다른 값은 새로 읽은 대로 둔다', async () => {
+      const { server, editor, ids } = holdTwo();
+      await editor.saver.save();
+      server.publish();
+      server.api.saveMatchings.mockRejectedValueOnce(new Error('timeout'));
+      await expect(editor.saver.sendHeldStock()).rejects.toThrow('timeout');
+      server.matchings.set(ids[0], {
+        links: [{ skuId: 'sku-0', quantity: 1 }],
+        policy: { ...DEFAULT_POLICY, restockDate: '2027-03-01' },
+      });
+      server.matchings.set(ids[1], {
+        links: [{ skuId: 'sku-newer', quantity: 1 }],
+        policy: DEFAULT_POLICY,
+      });
+
+      await editor.saver.sendHeldStock();
+
+      expect(server.matchings.get(ids[0])).toMatchObject({
+        links: [{ skuId: 'sku-mine' }],
+        policy: { restockDate: '2027-03-01' },
+      });
+      expect(server.matchings.get(ids[1])).toMatchObject({
+        links: [{ skuId: 'sku-newer' }],
+        policy: { availabilityOverride: 'manual_out_of_stock' },
+      });
+    });
+
+    it('수량만 바꿨으면 다른 사람이 바꾼 재고는 그대로 두고 수량만 넣는다', async () => {
+      const server = createLiveServer();
+      const editor = openLive(server);
+      const [{ id }] = server.variants();
+      editor.editRow(0, { quantityPerSale: 3 });
+      await editor.saver.save();
+      server.matchings.set(id, {
+        links: [{ skuId: 'sku-newer', quantity: 1 }],
+        policy: DEFAULT_POLICY,
+      });
+      server.publish();
+
+      await editor.saver.sendHeldStock();
+
+      expect(server.matchings.get(id)?.links).toEqual([
+        { skuId: 'sku-newer', quantity: 3 },
+      ]);
+    });
+
+    it('반영한 버전이 더는 판매 중이 아니면 멈춘다', async () => {
+      const { server, editor } = holdTwo();
+      await editor.saver.save();
+      server.publish();
+      server.api.saveMatchings.mockRejectedValueOnce(new Error('timeout'));
+      await expect(editor.saver.sendHeldStock()).rejects.toThrow('timeout');
+      server.publishOther();
+
+      await expect(editor.saver.sendHeldStock()).rejects.toThrow(
+        VersionSuperseded
+      );
+      expect(server.api.saveMatchings).toHaveBeenCalledTimes(1);
+    });
+
+    it('보낼 것이 없으면 아무것도 읽지 않는다', async () => {
+      const server = createLiveServer();
+      const editor = openLive(server);
+      editor.editRow(0, { price: 1000 });
+      await editor.saver.save();
+      server.publish();
+      const count = server.calls.length;
+
+      await editor.saver.sendHeldStock();
+
+      expect(server.calls).toHaveLength(count);
+    });
   });
 
   it('미뤄 둔 동안 다른 곳에서 바뀐 값은 내가 고치지 않았으면 그대로 둔다', async () => {
@@ -2080,6 +2402,7 @@ describe('판매 중 상품', () => {
     });
 
     server.api.saveMatchings.mockRejectedValueOnce(new Error('timeout'));
+    server.publish();
     await expect(editor.saver.sendHeldStock()).rejects.toThrow('timeout');
     await editor.saver.sendHeldStock();
 
@@ -2094,6 +2417,7 @@ describe('판매 중 상품', () => {
     const editor = openLive(server);
     editor.editRow(0, { price: 1000 });
     await editor.saver.save();
+    server.publish();
     await editor.saver.sendHeldStock();
     const count = server.calls.length;
     editor.editRow(0, { price: 2000 });

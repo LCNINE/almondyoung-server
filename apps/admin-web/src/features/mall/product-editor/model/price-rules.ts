@@ -114,3 +114,51 @@ export function toPricingRules(
     ),
   };
 }
+
+function applyRules(
+  start: number,
+  rules: Rule[],
+  variantId: string,
+  valueIds: string[]
+): number {
+  return sortByOrder(rules).reduce((price, rule) => {
+    const targets = rule.scopeTargetIds ?? [];
+    const matches =
+      rule.scopeType === 'all_variants' ||
+      (rule.scopeType === 'variants'
+        ? targets.includes(variantId)
+        : targets.some((id) => valueIds.includes(id)));
+
+    if (!matches) {
+      return price;
+    }
+
+    switch (rule.operationType) {
+      case 'offset':
+        return price + rule.operationValue;
+      case 'scale':
+        return Math.ceil((price * (1000 + rule.operationValue)) / 1000);
+      case 'override':
+        return rule.operationValue;
+    }
+  }, start);
+}
+
+export function calculatePrices(
+  { basePriceRules, membershipPriceRules }: Rules,
+  variantId: string,
+  valueIds: string[]
+): { price: number; membershipPrice: number } {
+  const price = applyRules(0, basePriceRules, variantId, valueIds);
+  const membershipPrice = applyRules(
+    price,
+    membershipPriceRules,
+    variantId,
+    valueIds
+  );
+
+  return {
+    price: Math.max(0, price),
+    membershipPrice: Math.max(0, membershipPrice),
+  };
+}

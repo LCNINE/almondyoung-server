@@ -15,6 +15,9 @@ const mockUpdateVersion = jest.fn<Promise<unknown>, [unknown]>();
 const mockSaveMatchings = jest.fn();
 const mockReadMatchings = jest.fn();
 
+jest.mock('@/lib/services/auth/queries', () => ({
+  useMe: () => ({ data: { id: 'me' } }),
+}));
 jest.mock('@/lib/api/domains/inventory/skus.client', () => ({
   skusClient: {
     searchAdvanced: async ({ q }: { q: string }) => ({

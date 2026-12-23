@@ -91,10 +91,52 @@ describe('listChanges', () => {
     ]);
   });
 
-  it('이름은 같고 다른 재고면 바뀐 재고로 본다', () => {
-    const after = withRow(0, { sku: { id: 'other', name: '재고' } });
+  it('이름은 같고 다른 재고면 코드를 붙여 알려 준다', () => {
+    const linked = {
+      ...before,
+      rows: before.rows.map((row) => ({
+        ...row,
+        sku: { id: 'sku-var-1', name: '재고', code: 'A-1' },
+      })),
+    };
+    const other = { id: 'other', name: '재고', code: 'B-1' };
+    const active: LoadedVersion = {
+      ...live,
+      matchings:
+        live.matchings?.map((item) => ({
+          ...item,
+          matching: item.matching && {
+            ...item.matching,
+            links: [
+              {
+                skuId: 'sku-var-1',
+                skuName: '재고',
+                skuCode: 'A-1',
+                quantity: 2,
+              },
+            ],
+          },
+        })) ?? null,
+    };
 
-    expect(changesOf(after)).toHaveLength(1);
+    expect(
+      changesOf(
+        {
+          ...linked,
+          rows: linked.rows.map((row, index) =>
+            index === 0 ? { ...row, sku: other } : row
+          ),
+        },
+        {},
+        active
+      )
+    ).toEqual([
+      {
+        label: '값1 재고 연결',
+        before: '재고 (1개 팔리면 2개) · 코드 A-1',
+        after: '재고 (1개 팔리면 2개) · 코드 B-1',
+      },
+    ]);
   });
 
   it('옵션 이름, 순서, 사진을 알려 준다', () => {
@@ -112,7 +154,7 @@ describe('listChanges', () => {
       { label: '핑크 사진', before: null, after: null },
     ]);
     expect(changesOf(reordered)).toEqual([
-      { label: '옵션 순서', before: null, after: null },
+      { label: '색상 순서', before: '값1, 값2', after: '값2, 값1' },
     ]);
   });
 
@@ -121,17 +163,38 @@ describe('listChanges', () => {
     const after: EditorDraft = {
       ...withValues(([value]) => [
         value,
-        { ...value, clientId: 'new-1', id: null, displayName: '그린' },
+        {
+          ...value,
+          clientId: 'new-1',
+          id: null,
+          displayName: '그린',
+          imageFileId: 'photo-1',
+        },
       ]),
       rows: [
         first,
-        { ...second, key: 'new-1', variantId: null, label: '그린' },
+        {
+          ...second,
+          key: 'new-1',
+          variantId: null,
+          label: '그린',
+          price: 3000,
+          membershipPrice: 2500,
+          saleMode: 'comingSoon',
+          date: '2027-01-01',
+          active: false,
+        },
       ],
     };
 
     expect(changesOf(after)).toEqual([
       { label: '옵션 삭제', before: '값2', after: null },
-      { label: '옵션 추가', before: null, after: '그린' },
+      {
+        label: '그린 옵션 추가',
+        before: null,
+        after:
+          '판매가 3,000원 · 멤버십가 2,500원 · 재고 연결 재고 (1개 팔리면 2개) · 판매 방식 출시 예정 (2027-01-01) · 사진 있음 · 판매 안 함',
+      },
     ]);
   });
 
@@ -184,43 +247,100 @@ describe('listChanges', () => {
       tagValues: [{ id: 'tag-1' }],
     });
 
-    expect(changesOf(before, { version }).map(({ label }) => label)).toEqual([
-      '구매 제한',
-      '태그',
+    expect(changesOf(before, { version })).toEqual([
+      { label: '최대 구매 수량', before: '없음', after: '3' },
+      { label: '태그', before: null, after: null },
     ]);
   });
 
-  it('표로 못 고치는 가격 규칙은 한 줄로 알려 준다', () => {
+  it('화면에 없는 나머지 값도 옛 값과 새 값을 준다', () => {
+    const version = versionFixture({
+      productType: 'set',
+      productCode: 'P-2',
+      alternativeName: '다른 이름',
+      material: '유리',
+      salesClassification: '판매',
+      purchaseClassification: '매입',
+      shippingMethodId: 'method-1',
+      ageRestriction: 19,
+      minQuantity: 2,
+      salesStartDate: '2027-01-01',
+      salesEndDate: '2027-02-01',
+    });
+
+    expect(changesOf(before, { version })).toEqual([
+      { label: '최소 구매 수량', before: '없음', after: '2' },
+      { label: '상품 종류', before: '없음', after: 'set' },
+      { label: '상품 코드', before: '없음', after: 'P-2' },
+      { label: '다른 상품명', before: '없음', after: '다른 이름' },
+      { label: '소재', before: '없음', after: '유리' },
+      { label: '판매 분류', before: '없음', after: '판매' },
+      { label: '매입 분류', before: '없음', after: '매입' },
+      { label: '구매 나이 제한', before: '없음', after: '19' },
+      { label: '판매 시작일', before: '없음', after: '2027-01-01' },
+      { label: '판매 종료일', before: '없음', after: '2027-02-01' },
+      { label: '배송 방법', before: null, after: null },
+    ]);
+  });
+
+  it('표로 못 고치는 가격 규칙은 옵션마다 바뀐 값까지 알려 준다', () => {
     const rules = (operationValue: number): PricingRulesResponseDto => ({
       basePriceRules: [
         {
-          id: `rule-${operationValue}`,
+          id: 'base',
           layer: 'base_price',
           scopeType: 'all_variants',
           scopeTargetIds: null,
-          operationType: 'scale',
+          operationType: 'override',
+          operationValue: 1000,
+          order: 1,
+          createdAt: '',
+          updatedAt: '',
+        },
+        {
+          id: `rule-${operationValue}`,
+          layer: 'base_price',
+          scopeType: 'with_option',
+          scopeTargetIds: ['v-1'],
+          operationType: 'offset',
           operationValue,
+          order: 2,
+          createdAt: '',
+          updatedAt: '',
+        },
+      ],
+      membershipPriceRules: [
+        {
+          id: 'member',
+          layer: 'membership_price',
+          scopeType: 'all_variants',
+          scopeTargetIds: null,
+          operationType: 'scale',
+          operationValue: -100,
           order: 1,
           createdAt: '',
           updatedAt: '',
         },
       ],
-      membershipPriceRules: [],
     });
     const active = { ...live, rules: rules(10) };
 
     expect(changesOf(before, { rules: rules(20) }, active)).toEqual([
       { label: '가격 규칙', before: null, after: null },
+      { label: '값1 판매가', before: '1,010원', after: '1,020원' },
+      { label: '값1 멤버십가', before: '909원', after: '918원' },
     ]);
     expect(
       changesOf(
         before,
         {
           rules: {
-            basePriceRules: [
-              { ...rules(10).basePriceRules[0], id: 'copied', order: 5 },
-            ],
-            membershipPriceRules: [],
+            ...rules(10),
+            basePriceRules: rules(10).basePriceRules.map((rule) => ({
+              ...rule,
+              id: `copied-${rule.id}`,
+              order: rule.order + 5,
+            })),
           },
         },
         active
@@ -267,18 +387,27 @@ describe('compareExtras', () => {
   };
 
   it('추가 상품과 수량 할인이 바뀌었는지 본다', () => {
-    const extras = { addons: [addon], discount };
+    const extras = { addons: [addon], discount, requiresMembership: false };
 
     expect(
       compareExtras(extras, {
+        ...extras,
         addons: [{ ...addon, sellableQuantity: 1 }],
         discount: { ...discount, id: 'd-2', variantOverrides: [] },
       })
     ).toEqual([]);
     expect(
-      compareExtras(extras, { addons: [], discount: null }).map(
+      compareExtras(extras, { ...extras, addons: [], discount: null }).map(
         ({ label }) => label
       )
     ).toEqual(['추가 상품', '수량 할인']);
+  });
+
+  it('드래프트의 멤버십 전용 구매가 지금 쇼핑몰과 다르면 알려 준다', () => {
+    const extras = { addons: [], discount: null, requiresMembership: true };
+
+    expect(
+      compareExtras(extras, { ...extras, requiresMembership: false })
+    ).toEqual([{ label: '멤버십 전용 구매', before: '켬', after: '끔' }]);
   });
 });

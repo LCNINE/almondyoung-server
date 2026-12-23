@@ -11,6 +11,7 @@ import {
 import { useCanRun } from '@/hooks/use-permission';
 import { products } from '@/lib/api/domains';
 import type { CanState } from '@/lib/auth/permission-check';
+import { useMe } from '@/lib/services/auth/queries';
 import { useCreateSku } from '@/lib/services/inventory/mutations';
 import { useBulkUpsertVariantMatching } from '@/lib/services/matching/mutations';
 import {
@@ -20,6 +21,7 @@ import {
   useUpdateMasterVersion,
 } from '@/lib/services/products/mutations';
 import type { ReportWork } from '../../use-report-work';
+import { findActiveId, findNewDraft } from '../model/editor-screen';
 import {
   createEditorSaver,
   type EditorSaverInput,
@@ -53,6 +55,7 @@ type EditorSave = {
   retry: () => Promise<void>;
   createDraft: () => Promise<void>;
   getDraftError: () => unknown;
+  isAppliedElsewhere: () => boolean;
   hasHeldStock: () => boolean;
   sendHeldStock: () => Promise<void>;
 };
@@ -79,15 +82,22 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
     prices: toAccess(useCanRun(useReplaceVersionPricingRules)),
     matching: toAccess(useCanRun(useBulkUpsertVariantMatching)),
   };
-  const latest = useRef({ input, access });
+  const { data: me } = useMe();
+  const latest = useRef({ input, access, userId: me?.id });
 
   useLayoutEffect(() => {
-    latest.current = { input, access };
+    latest.current = { input, access, userId: me?.id };
   });
 
   const [{ queue, saver, hasHeld, createSkus }] = useState(() => {
     const { masterId, loaded } = input;
     let { versionId } = input;
+
+    function openDraft(id: string) {
+      versionId = id;
+      latest.current.input.onDraft?.(id);
+    }
+
     const saver = createEditorSaver({
       masterId,
       loaded,
@@ -107,9 +117,33 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
             throw new Error('created draft has no id');
           }
 
-          versionId = id;
-          latest.current.input.onDraft?.(id);
+          openDraft(id);
         },
+        adoptDraft: async () => {
+          const { userId } = latest.current;
+
+          if (!userId) {
+            throw new Error('the draft owner is unknown');
+          }
+
+          const id = findNewDraft(
+            await products.versions.listByMaster(masterId),
+            {
+              knownIds: loaded.drafts?.map((draft) => draft.id) ?? [],
+              userId,
+              parentId: loaded.version.id,
+            }
+          );
+
+          if (id) {
+            openDraft(id);
+          }
+
+          return id !== null;
+        },
+        isActive: async () =>
+          findActiveId(await products.versions.listByMaster(masterId)) ===
+          versionId,
         createSku,
         readVersion: () => products.versions.getById(masterId, versionId),
         readRules: () => products.pricing.versions.getRules(versionId),
@@ -163,7 +197,7 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
           }
         );
 
-        if (saver.hasHeldStock()) {
+        if (saver.hasHeldStock() || saver.isAppliedElsewhere()) {
           queue.schedule();
         }
 
@@ -231,6 +265,7 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
     retry,
     createDraft,
     getDraftError: saver.getDraftError,
+    isAppliedElsewhere: saver.isAppliedElsewhere,
     hasHeldStock: saver.hasHeldStock,
     sendHeldStock: saver.sendHeldStock,
   };

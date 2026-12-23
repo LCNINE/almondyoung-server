@@ -38,6 +38,8 @@ type Props = {
   held: HeldInput[];
   locked: boolean;
   uploading: boolean;
+  isStopped: boolean;
+  isViewOnly: boolean;
   live?: LiveState;
   onRetry: () => void;
   onLater: () => void;
@@ -57,7 +59,7 @@ function explainFailure(live: LiveState | undefined): string {
     case 'refused':
       return '드래프트를 만들지 못해서 저장하지 않았어요.';
     case 'unknown':
-      return '드래프트를 만들었는지 확인하지 못했어요. 다시 시도하면 하나 더 생길 수 있어요.';
+      return '드래프트를 만들었는지 확인하지 못했어요. 다시 시도하면 먼저 확인할게요.';
     default:
       return '저장하지 못했어요. 다시 시도해 주세요.';
   }
@@ -82,9 +84,14 @@ function explainSaved(state: SaveState, live: LiveState | undefined): string {
 function SaveStatus({
   state,
   held,
+  isStopped,
   live,
   onRetry,
-}: Pick<Props, 'state' | 'held' | 'live' | 'onRetry'>) {
+}: Pick<Props, 'state' | 'held' | 'isStopped' | 'live' | 'onRetry'>) {
+  if (isStopped) {
+    return <span className="text-destructive">저장을 멈췄어요.</span>;
+  }
+
   if (live?.problem) {
     return (
       <span role="alert" className="text-destructive">
@@ -170,6 +177,8 @@ export function EditorHeader({
   held,
   locked,
   uploading,
+  isStopped,
+  isViewOnly,
   live,
   onRetry,
   onLater,
@@ -178,7 +187,8 @@ export function EditorHeader({
 }: Props) {
   const headerRef = useRef<HTMLElement>(null);
   useScrollRoomBelow(headerRef);
-  const hasDraft = !live || (live.hasDraft && !live.problem);
+  const hasDraft = !isViewOnly && (!live || (live.hasDraft && !live.problem));
+  const canStart = !locked && !isStopped && !isViewOnly;
   const startLabel = readStartLabel(live);
 
   return (
@@ -218,7 +228,17 @@ export function EditorHeader({
           </Tooltip>
         </div>
         <div aria-live="polite" className="mt-0.5 text-sm text-gray-500">
-          <SaveStatus state={state} held={held} live={live} onRetry={onRetry} />
+          {isViewOnly ? (
+            <span>볼 수만 있어요.</span>
+          ) : (
+            <SaveStatus
+              state={state}
+              held={held}
+              isStopped={isStopped}
+              live={live}
+              onRetry={onRetry}
+            />
+          )}
         </div>
       </div>
 
@@ -230,7 +250,7 @@ export function EditorHeader({
             버전 보기
           </ShellLink>
         </Button>
-        {hasDraft && !locked && (
+        {hasDraft && !locked && !isStopped && (
           <Can run={useDeleteDraftProductVersion}>
             <Button type="button" variant="ghost" size="sm" onClick={onDelete}>
               {live ? '바꾼 내용 취소' : '드래프트 지우기'}
@@ -242,7 +262,7 @@ export function EditorHeader({
             나중에 이어 쓰기
           </Button>
         )}
-        {!locked && (
+        {canStart && (
           <Can run={usePublishProductVersion}>
             <Button type="button" disabled={uploading} onClick={onStart}>
               {startLabel}

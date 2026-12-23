@@ -364,6 +364,8 @@ export interface BulkUpsertMatchingItemDto {
   policy: Partial<StockPolicyDto>;
   masterId?: string | null;
   expectUnlinked?: boolean;
+  expectNotLive?: boolean;
+  keepUnlinked?: boolean;
 }
 
 export interface BulkUpsertMatchingDto {

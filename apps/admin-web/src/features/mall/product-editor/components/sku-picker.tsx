@@ -12,6 +12,7 @@ import { useDebounced } from '@/hooks/use-debounced';
 import { cn } from '@/lib/utils/ui';
 import { SKU_QUERY_LIMIT, toSkuQuery } from '../lib/find-skus';
 import type { EditorRow } from '../model/editor-row';
+import { pickSku } from '../model/match-sku';
 import { SkuLine, SkuResults, useSkuResults } from './sku-results';
 
 export type SkuPickerActions = {
@@ -74,7 +75,7 @@ function PickerBody({
                     type="button"
                     aria-pressed={sku.id === row.sku?.id}
                     className="flex w-full cursor-pointer items-center justify-between gap-3 rounded px-2 py-1.5 text-left text-sm hover:bg-gray-50 aria-pressed:font-semibold"
-                    onClick={() => pick({ id: sku.id, name: sku.name })}
+                    onClick={() => pick(pickSku(sku))}
                   >
                     <SkuLine sku={sku} />
                   </button>

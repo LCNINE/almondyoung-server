@@ -15,7 +15,7 @@ import type {
   ReplacePricingRulesDto,
 } from '@/lib/types/dto/products';
 import { parseServerError } from '@/lib/api/server-error';
-import { isSameName, type NamedSku } from '../model/match-sku';
+import { isSameName, pickSku, type NamedSku } from '../model/match-sku';
 import { readTakenNames, type TakenName } from '../model/new-sku';
 import { isUnlinked, recoverRows, type Recoveries } from '../model/stock-links';
 import { explainSkuError } from './find-skus';
@@ -27,10 +27,10 @@ import {
   assignIds,
   createSavedState,
   findHeld,
-  findUnlinkedIds,
   findUnreadSkus,
   forgetReplaced,
   mergeHeldRows,
+  mergeRetriedRows,
   planHeldMatchings,
   planMatchings,
   planNewSkus,
@@ -57,6 +57,8 @@ const MATCHING_PASSES = 2;
 
 export type EditorSaveApi = {
   createDraft(): Promise<void>;
+  adoptDraft(): Promise<boolean>;
+  isActive(): Promise<boolean>;
   createSku(sku: CreateSkuInputDto): Promise<NamedSku>;
   readVersion(): Promise<MasterVersionDetailDto>;
   readRules(): Promise<PricingRulesResponseDto>;
@@ -106,6 +108,7 @@ type EditorSaver = {
   requireDraft: () => void;
   allowDraft: () => void;
   getDraftError: () => unknown;
+  isAppliedElsewhere: () => boolean;
   hasHeldStock: () => boolean;
   sendHeldStock: () => Promise<void>;
 };
@@ -125,6 +128,21 @@ export function readRefusal(error: unknown): string | null {
 function hasLinks(recoveries: Recoveries): boolean {
   return [...recoveries.values()].some(({ links }) => links);
 }
+
+export class VersionSuperseded extends Error {
+  constructor() {
+    super('another version was applied');
+  }
+}
+
+function isLiveRefusal(error: unknown): boolean {
+  return parseServerError(error).code === 'VARIANT_ALREADY_LIVE';
+}
+
+const APPLIED_ELSEWHERE: NewSkuResult = {
+  status: 'refused',
+  reason: '다른 곳에서 먼저 반영한 상품이에요.',
+};
 
 class AccessBlocked extends Error {
   constructor(readonly access: StepAccess) {
@@ -159,6 +177,8 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
   let hasDraft = loaded.version.status === 'draft';
   let needsDraft = false;
   let draftError: Error | null = null;
+  let isDraftInDoubt = false;
+  let isAppliedElsewhere = false;
   let released: EditorForm | null = null;
 
   function assertAccess(step: SaveStep) {
@@ -229,7 +249,12 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     }
 
     try {
-      await api.createDraft();
+      const isAdopted = isDraftInDoubt && (await api.adoptDraft());
+
+      if (!isAdopted) {
+        isDraftInDoubt = true;
+        await api.createDraft();
+      }
     } catch (error) {
       draftError =
         error instanceof Error
@@ -342,6 +367,10 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
   }
 
   async function createSkus(requests: NewSkuRequest[]): Promise<NewSkuResult> {
+    if (isAppliedElsewhere) {
+      return APPLIED_ELSEWHERE;
+    }
+
     if (accessOf('matching') !== 'allowed') {
       return { status: 'refused', reason: '재고를 연결할 권한이 없어요.' };
     }
@@ -406,13 +435,13 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
       }
 
       try {
-        const { id, name } = await api.createSku(sku);
+        const created = pickSku(await api.createSku(sku));
 
         updateForm((form) => ({
           ...form,
           rows: form.rows.map((row) =>
             row.key === rowKey && isUnlinked(row)
-              ? { ...row, sku: { id, name } }
+              ? { ...row, sku: created }
               : row
           ),
         }));
@@ -452,6 +481,13 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
 
       return { status: 'created', count: items.length };
     } catch (error) {
+      if (isLiveRefusal(error)) {
+        isAppliedElsewhere = true;
+        saved = { ...saved, skuCreations: before };
+
+        return APPLIED_ELSEWHERE;
+      }
+
       const reason = readRefusal(error);
 
       if (reason !== null) {
@@ -506,6 +542,11 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
           const response = await api.saveMatchings(part);
           saved = acceptMatchings(saved, response.data);
         } catch (error) {
+          if (isLiveRefusal(error)) {
+            isAppliedElsewhere = true;
+            throw error;
+          }
+
           const found = await findLateLinks(part, error);
 
           return saveMatchings({
@@ -521,27 +562,36 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     }
   }
 
-  async function releaseHeld(): Promise<EditorForm> {
-    const form = assignIds(getForm(), saved);
-    const ids = [
-      ...planHeldMatchings(form, saved, masterId).map((item) => item.variantId),
-      ...findUnlinkedIds(form, saved),
-    ];
-    const items = ids.length > 0 ? await api.readMatchings(ids) : [];
-    const merged = mergeHeldRows(form, saved, items);
+  async function sendHeldStock() {
+    saved = { ...saved, published: true };
+    const isRetry = released !== null;
+    const form = released ?? assignIds(getForm(), saved);
+    const plan = isRetry ? planMatchings : planHeldMatchings;
+    const ids = plan(form, saved, masterId).map((item) => item.variantId);
 
-    saved = {
-      ...acceptReadMatchings(saved, items),
-      liveIds: new Set(),
-    };
+    if (ids.length === 0) {
+      return;
+    }
 
-    return merged;
+    if (!(await api.isActive())) {
+      throw new VersionSuperseded();
+    }
+
+    const items = await api.readMatchings(ids);
+    const merge = isRetry ? mergeRetriedRows : mergeHeldRows;
+    released = merge(form, saved, items);
+    saved = { ...acceptMatchings(saved, items), liveIds: new Set() };
+    await saveMatchings(released);
   }
 
   return {
     save: async () => {
-      if (released) {
+      if (saved.published) {
         return;
+      }
+
+      if (isAppliedElsewhere) {
+        throw new Error('the draft was applied elsewhere');
       }
 
       await settleUnreadSkus();
@@ -591,14 +641,12 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     },
 
     getDraftError: () => draftError,
+    isAppliedElsewhere: () => isAppliedElsewhere,
 
     hasHeldStock: () =>
       planHeldMatchings(assignIds(getForm(), saved), saved, masterId).length >
       0,
 
-    sendHeldStock: async () => {
-      released ??= await releaseHeld();
-      await saveMatchings(released);
-    },
+    sendHeldStock,
   };
 }

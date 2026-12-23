@@ -497,3 +497,30 @@ it('일부만 만들었으면 창을 닫지 않고 만들지 못한 재고를 �
   ).toBeTruthy();
   expect(onClose).not.toHaveBeenCalled();
 });
+
+it('판매 중 상품이면 연결은 반영할 때 시작된다고 알려 준다', async () => {
+  const options = optionsOf(['레드']);
+  client = new QueryClient();
+  render(
+    <QueryClientProvider client={client}>
+      <NewSkuDialog
+        {...options}
+        isLive
+        rowKey={options.rows[0].key}
+        scope={scopeOf(options.rows)}
+        productName="젤"
+        onCreate={onCreate}
+        onLink={onLink}
+        onClose={onClose}
+      />
+    </QueryClientProvider>
+  );
+  expect(screen.getByText(/연결은 쇼핑몰에 반영할 때 시작돼요/)).toBeTruthy();
+
+  pickProfile();
+  await submit();
+
+  expect(toast.success).toHaveBeenCalledWith(
+    '새 재고 1개를 만들었어요. 연결은 쇼핑몰에 반영할 때 시작돼요.'
+  );
+});

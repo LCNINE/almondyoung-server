@@ -11,6 +11,7 @@ import {
   PRODUCT_INFO_FIELDS,
   type BasicInformationFormValues,
 } from '../../products-detail/components/general/basic-information-model';
+import type { MasterVersionDetailDto } from '@/lib/services/products/products-detail.types';
 import type { ReportWork } from '../../use-report-work';
 import {
   canTypeMoney,
@@ -20,6 +21,7 @@ import {
 } from '../model/money';
 import { CheckField } from './check-field';
 import { CheckedInput } from './checked-input';
+import { MembershipPurchase } from './membership-purchase';
 
 type Flag =
   | 'isWholesaleOnly'
@@ -41,7 +43,8 @@ type Props = {
   versionId: string;
   info: BasicInformationFormValues;
   reporters: Record<'discount' | 'addons', ReportWork>;
-  isLive?: boolean;
+  live?: MasterVersionDetailDto;
+  isViewOnly?: boolean;
   onPrepare?: () => void;
   onChange: (change: Partial<BasicInformationFormValues>) => void;
 };
@@ -139,7 +142,8 @@ export function MoreSettings({
   versionId,
   info,
   reporters,
-  isLive = false,
+  live,
+  isViewOnly = false,
   onPrepare,
   onChange,
 }: Props) {
@@ -148,7 +152,7 @@ export function MoreSettings({
       <Fold
         title="더 설정하기"
         hint={
-          isLive
+          live
             ? '필요할 때만 쓰세요.'
             : '필요할 때만 쓰세요. 비워 둬도 판매를 시작할 수 있어요.'
         }
@@ -166,6 +170,10 @@ export function MoreSettings({
             ))}
           </div>
         </fieldset>
+
+        {live && (
+          <MembershipPurchase live={live} hasDraft={versionId !== live.id} />
+        )}
 
         <div className="grid max-w-md grid-cols-2 gap-4">
           <PriceField
@@ -242,18 +250,20 @@ export function MoreSettings({
           <QuantityDiscountSection
             masterId={masterId}
             versionId={versionId}
-            readonly={onPrepare !== undefined}
+            readonly={onPrepare !== undefined || isViewOnly}
             onWorkChange={reporters.discount}
           />
         </Fold>
 
         <Fold id={ADDONS_ID} title="추가 상품">
           {onPrepare && <PrepareNotice onPrepare={onPrepare} />}
-          <ProductDetailAddons
-            masterId={masterId}
-            versionId={versionId}
-            onWorkChange={reporters.addons}
-          />
+          <fieldset disabled={isViewOnly} className="min-w-0">
+            <ProductDetailAddons
+              masterId={masterId}
+              versionId={versionId}
+              onWorkChange={reporters.addons}
+            />
+          </fieldset>
         </Fold>
       </Fold>
     </div>

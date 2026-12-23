@@ -87,6 +87,8 @@ function saved(patch: Partial<SavedState> = {}): SavedState {
   return {
     skuCreations: new Map(),
     liveIds: new Set(),
+    linkedKeys: new Set(),
+    published: false,
     basics: { name: '젤', categoryIds: ['c1'], primaryCategoryId: 'c1' },
     optionGroups: [
       {
@@ -267,6 +269,7 @@ describe('planMatchings', () => {
         masterId: 'm',
         links,
         policy: { ...POLICY, preStockSellable: false },
+        expectNotLive: true,
       },
     ]);
   });

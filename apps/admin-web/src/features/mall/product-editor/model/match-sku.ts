@@ -4,7 +4,11 @@ import { formatSkuName } from './new-sku';
 import { bySortOrder } from './option-values';
 import { isUnlinked } from './stock-links';
 
-export type NamedSku = { id: string; name: string };
+export type NamedSku = { id: string; name: string; code?: string };
+
+export function pickSku({ id, name, code }: NamedSku): NamedSku {
+  return code ? { id, name, code } : { id, name };
+}
 
 export function normalizeName(name: string): string {
   return name
@@ -140,7 +144,7 @@ function claimSkus(
       claims.get(sku.id) === 1 &&
       !usedIds.has(sku.id)
     ) {
-      single.set(row.key, { id: sku.id, name: sku.name });
+      single.set(row.key, pickSku(sku));
     } else {
       unclear.push(row);
     }

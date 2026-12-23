@@ -7,8 +7,9 @@ import type { ProductOptionGroupFormRow } from '../../products-detail/components
 import { toLinks, toLinksKey, type LoadedVersion } from '../lib/save-plan';
 import { toEditorDraft, type EditorDraft } from './editor-draft';
 import type { EditorRow } from './editor-row';
+import { readRowPhotos } from './option-photos';
 import { bySortOrder } from './option-values';
-import { readTablePrices } from './price-rules';
+import { calculatePrices, readTablePrices } from './price-rules';
 import { labelOfSaleMode } from './sale-mode-labels';
 
 export type EditorChange = {
@@ -20,6 +21,7 @@ export type EditorChange = {
 export type VersionExtras = {
   addons: ProductAddonView[];
   discount: QuantityDiscountDto | null;
+  requiresMembership: boolean;
 };
 
 type Info = EditorDraft['info'];
@@ -74,14 +76,21 @@ function sortEntries(values: Info['productInfo']) {
     .sort(([a], [b]) => a.localeCompare(b));
 }
 
-export function describeStock({
-  sku,
-  bundle,
-  quantityPerSale,
-}: Pick<EditorRow, 'sku' | 'bundle' | 'quantityPerSale'>): string {
+type StockOf = Pick<EditorRow, 'sku' | 'bundle' | 'quantityPerSale'>;
+
+function describeStock(
+  { sku, bundle, quantityPerSale }: StockOf,
+  withCode = false
+): string {
+  const codeOf = (code?: string) =>
+    withCode ? ` · 코드 ${code ?? '모름'}` : '';
+
   if (bundle) {
     return bundle
-      .map(({ name, quantity }) => `${name || '이름 없는 재고'} ${quantity}개`)
+      .map(
+        ({ name, code, quantity }) =>
+          `${name || '이름 없는 재고'} ${quantity}개${codeOf(code)}`
+      )
       .join(', ');
   }
 
@@ -91,9 +100,23 @@ export function describeStock({
 
   const name = sku.name || '이름 없는 재고';
 
-  return quantityPerSale > 1
-    ? `${name} (1개 팔리면 ${quantityPerSale}개)`
-    : name;
+  return `${name}${quantityPerSale > 1 ? ` (1개 팔리면 ${quantityPerSale}개)` : ''}${codeOf(sku.code)}`;
+}
+
+export function compareStock(
+  old: EditorRow,
+  row: EditorRow
+): { before: string; after: string } | null {
+  if (toLinksKey(toLinks(old)) === toLinksKey(toLinks(row))) {
+    return null;
+  }
+
+  const isSameText = describeStock(old) === describeStock(row);
+
+  return {
+    before: describeStock(old, isSameText),
+    after: describeStock(row, isSameText),
+  };
 }
 
 export function describeSaleMode({
@@ -187,11 +210,42 @@ function readCategories({ categoryIds, primaryCategoryId }: Info) {
   ];
 }
 
-function readLimits({ version }: LoadedVersion) {
+const VERSION_FIELDS = [
+  ['maxQuantity', '최대 구매 수량'],
+  ['minQuantity', '최소 구매 수량'],
+  ['productType', '상품 종류'],
+  ['productCode', '상품 코드'],
+  ['alternativeName', '다른 상품명'],
+  ['material', '소재'],
+  ['salesClassification', '판매 분류'],
+  ['purchaseClassification', '매입 분류'],
+  ['ageRestriction', '구매 나이 제한'],
+  ['salesStartDate', '판매 시작일'],
+  ['salesEndDate', '판매 종료일'],
+] as const;
+
+function toText(value: string | number | null | undefined): string {
+  return `${value ?? ''}` || '없음';
+}
+
+function compareVersionFields(
+  { version: before }: LoadedVersion,
+  { version: after }: LoadedVersion
+): EditorChange[] {
   return [
-    version.maxQuantity ?? null,
-    version.purchaseConstraint?.requiresMembership ?? false,
-    version.purchaseConstraint?.lifetimeQuantityLimit ?? null,
+    ...VERSION_FIELDS.flatMap(([key, label]) =>
+      compareText(label, toText(before[key]), toText(after[key]))
+    ),
+    ...markChanged(
+      '배송 방법',
+      before.shippingMethodId ?? null,
+      after.shippingMethodId ?? null
+    ),
+    ...compareText(
+      '한 사람이 살 수 있는 수량',
+      toText(before.purchaseConstraint?.lifetimeQuantityLimit),
+      toText(after.purchaseConstraint?.lifetimeQuantityLimit)
+    ),
   ];
 }
 
@@ -209,8 +263,21 @@ function readOrder(items: Named[], others: Named[]) {
     .flatMap(({ id }) => (id && ids.has(id) ? [id] : []));
 }
 
-function isReordered(before: Named[], after: Named[]): boolean {
-  return !isSame(readOrder(before, after), readOrder(after, before));
+function listNames(items: Named[]): string {
+  return [...items]
+    .sort(bySortOrder)
+    .map(({ displayName }) => displayName)
+    .join(', ');
+}
+
+function compareOrder(
+  label: string,
+  before: Named[],
+  after: Named[]
+): EditorChange[] {
+  return isSame(readOrder(before, after), readOrder(after, before))
+    ? []
+    : [{ label, before: listNames(before), after: listNames(after) }];
 }
 
 function compareGroups(
@@ -219,7 +286,6 @@ function compareGroups(
 ): EditorChange[] {
   const oldById = new Map(before.map((group) => [group.id, group]));
   const ids = new Set(after.map((group) => group.id));
-  let isMoved = isReordered(before, after);
 
   const removed = before
     .filter((group) => !ids.has(group.id))
@@ -239,7 +305,6 @@ function compareGroups(
     }
 
     const oldValues = new Map(old.values.map((value) => [value.id, value]));
-    isMoved ||= isReordered(old.values, group.values);
 
     return [
       ...compareText('옵션 종류 이름', old.displayName, group.displayName),
@@ -261,13 +326,14 @@ function compareGroups(
             ]
           : [];
       }),
+      ...compareOrder(`${group.displayName} 순서`, old.values, group.values),
     ];
   });
 
   return [
     ...removed,
     ...changes,
-    ...(isMoved ? [{ label: '옵션 순서', before: null, after: null }] : []),
+    ...compareOrder('옵션 종류 순서', before, after),
   ];
 }
 
@@ -328,7 +394,7 @@ function compareRow(
   shown: { prices: boolean; stock: boolean }
 ): EditorChange[] {
   const labelOf = (field: string) => `${row.label} ${field}`.trim();
-  const isSameStock = toLinksKey(toLinks(old)) === toLinksKey(toLinks(row));
+  const stock = compareStock(old, row);
 
   return [
     ...(shown.prices
@@ -343,15 +409,7 @@ function compareRow(
       : []),
     ...(shown.stock
       ? [
-          ...(isSameStock
-            ? []
-            : [
-                {
-                  label: labelOf('재고 연결'),
-                  before: describeStock(old),
-                  after: describeStock(row),
-                },
-              ]),
+          ...(stock ? [{ label: labelOf('재고 연결'), ...stock }] : []),
           ...compareText(
             labelOf('판매 방식'),
             describeSaleMode(old),
@@ -372,13 +430,33 @@ function compareRow(
   ];
 }
 
+type Shown = { prices: boolean; stock: boolean };
+
+function describeRow(row: EditorRow, shown: Shown, hasPhoto: boolean): string {
+  return [
+    ...(shown.prices
+      ? [`판매가 ${toWon(row.price)}`, `멤버십가 ${toWon(row.membershipPrice)}`]
+      : []),
+    ...(shown.stock
+      ? [
+          `재고 연결 ${describeStock(row)}`,
+          `판매 방식 ${describeSaleMode(row)}`,
+          ...(row.discontinuing ? ['단종 예정'] : []),
+        ]
+      : []),
+    hasPhoto ? '사진 있음' : '사진 없음',
+    row.active ? '판매' : '판매 안 함',
+  ].join(' · ');
+}
+
 function compareRows(
-  before: EditorDraft,
-  after: EditorDraft,
-  shown: { prices: boolean; stock: boolean }
+  before: RowsOf,
+  after: RowsOf,
+  shown: Shown
 ): EditorChange[] {
   const oldRows = findOldRows(before, after);
   const kept = new Set(oldRows.values());
+  const photos = readRowPhotos(after.rows, after.groups, null);
 
   return [
     ...before.rows
@@ -390,18 +468,60 @@ function compareRows(
       })),
     ...after.rows.flatMap((row): EditorChange[] => {
       const old = oldRows.get(row.key);
+      const hasPhoto = Boolean(photos.get(row.key)?.photoId);
 
       return old
         ? compareRow(old, row, shown)
         : [
             {
-              label: '옵션 추가',
+              label: `${row.label} 옵션 추가`.trim(),
               before: null,
-              after: row.label || '옵션 없음',
+              after: describeRow(row, shown, hasPhoto),
             },
           ];
     }),
   ];
+}
+
+function withRulePrices(
+  { rows, groups }: RowsOf,
+  { version, rules }: LoadedVersion
+): RowsOf {
+  if (!rules) {
+    return { rows, groups };
+  }
+
+  const isTable = hasTablePrices(rules);
+  const variantIds = new Map(
+    version.variants.map((variant) => [
+      variant.optionValues
+        .map((value) => value.id)
+        .sort()
+        .join('.'),
+      variant.id,
+    ])
+  );
+
+  return {
+    groups,
+    rows: rows.map((row) => {
+      if (isTable) {
+        return { ...row, membershipPrice: row.membershipPrice ?? row.price };
+      }
+
+      const id = toRowId(row, groups);
+      const combination = id === 'single' ? '' : id;
+
+      return {
+        ...row,
+        ...calculatePrices(
+          rules,
+          variantIds.get(combination) ?? '',
+          combination.split('.')
+        ),
+      };
+    }),
+  };
 }
 
 export function listChanges(
@@ -410,10 +530,11 @@ export function listChanges(
   after: EditorDraft
 ): EditorChange[] {
   const before = toEditorDraft(active);
+  const isTable = [active.rules, loaded.rules].every(
+    (rules) => rules && hasTablePrices(rules)
+  );
   const shown = {
-    prices: [active.rules, loaded.rules].every(
-      (rules) => rules && hasTablePrices(rules)
-    ),
+    prices: active.rules !== null && loaded.rules !== null,
     stock: active.matchings !== null && loaded.matchings !== null,
   };
 
@@ -431,11 +552,15 @@ export function listChanges(
       [before.description, before.descriptionHtml],
       [after.description, after.descriptionHtml]
     ),
-    ...markChanged('구매 제한', readLimits(active), readLimits(loaded)),
+    ...compareVersionFields(active, loaded),
     ...markChanged('태그', readTags(active), readTags(loaded)),
     ...compareGroups(before.groups, after.groups),
     ...compareRules(active, loaded),
-    ...compareRows(before, after, shown),
+    ...compareRows(
+      isTable ? before : withRulePrices(before, active),
+      isTable ? after : withRulePrices(after, loaded),
+      shown
+    ),
   ];
 }
 
@@ -485,6 +610,11 @@ export function compareExtras(
       '수량 할인',
       readDiscount(before.discount),
       readDiscount(after.discount)
+    ),
+    ...compareText(
+      '멤버십 전용 구매',
+      toOnOff(before.requiresMembership),
+      toOnOff(after.requiresMembership)
     ),
   ];
 }

@@ -754,7 +754,11 @@ describe('재고 연결', () => {
     fireEvent.click(await screen.findByRole('button', { name: /^젤 \[가\]/ }));
 
     expect(mockSearch).toHaveBeenCalledWith({ q: '젤', limit: 20, offset: 0 });
-    expect(current[0].sku).toEqual({ id: '젤 [가]', name: '젤 [가]' });
+    expect(current[0].sku).toEqual({
+      id: '젤 [가]',
+      name: '젤 [가]',
+      code: 'C-젤 [가]',
+    });
     undoToast();
     expect(current[0].sku).toBeNull();
 
@@ -1031,4 +1035,23 @@ describe('옵션 사진', () => {
     expect(screen.queryByLabelText(/사진 (넣기|다시 자르기)$/)).toBeNull();
     expect(document.querySelectorAll('tbody img')).toHaveLength(1);
   });
+});
+
+it('판매 중인 묶음 재고는 바꿀 수 있는 화면으로 보낸다', () => {
+  const bundle = [
+    { skuId: 'a', name: '가', quantity: 1 },
+    { skuId: 'b', name: '나', quantity: 2 },
+  ];
+  mount(
+    optionsOf(['가', '나'], (row, index) =>
+      index === 0 ? { ...row, bundle } : row
+    ),
+    { bundleHref: '/matching/products?search=x' }
+  );
+
+  expect(
+    screen
+      .getAllByRole('link', { name: '상품 매칭에서 바꾸기' })
+      .map((link) => link.getAttribute('href'))
+  ).toEqual(['/matching/products?search=x']);
 });

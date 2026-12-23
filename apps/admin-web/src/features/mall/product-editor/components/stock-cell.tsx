@@ -1,5 +1,6 @@
 'use client';
 
+import { ShellLink } from '@/components/layout/tenant-shell/shell-link';
 import type { EditorRow } from '../model/editor-row';
 import type { StockAccess } from '../model/table-access';
 import { cellId } from './cell-id';
@@ -11,6 +12,7 @@ type Props = {
   access: StockAccess;
   countsStock: boolean;
   canCreate: boolean;
+  bundleHref?: string;
   actions: SkuPickerActions;
 };
 
@@ -61,7 +63,8 @@ function StockText({
 }
 
 export function StockCell(props: Props) {
-  const { row, name, access, countsStock, canCreate, actions } = props;
+  const { row, name, access, countsStock, canCreate, bundleHref, actions } =
+    props;
   const id = cellId('stock', row.key);
 
   if (countsStock && access === 'edit' && !row.bundle) {
@@ -83,6 +86,14 @@ export function StockCell(props: Props) {
       className="rounded-md focus:outline-2 focus:outline-[#1c84c6]"
     >
       <StockText row={row} access={access} countsStock={countsStock} />
+      {countsStock && access === 'edit' && bundleHref && (
+        <ShellLink
+          href={bundleHref}
+          className="text-xs underline underline-offset-4"
+        >
+          상품 매칭에서 바꾸기
+        </ShellLink>
+      )}
     </div>
   );
 }

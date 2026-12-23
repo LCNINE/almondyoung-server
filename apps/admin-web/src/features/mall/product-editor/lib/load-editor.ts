@@ -56,7 +56,7 @@ function toCombination(
     .join('.');
 }
 
-function inheritMatchings(
+export function inheritMatchings(
   draft: LoadedVersion,
   live: LoadedVersion
 ): LoadedVersion['matchings'] {

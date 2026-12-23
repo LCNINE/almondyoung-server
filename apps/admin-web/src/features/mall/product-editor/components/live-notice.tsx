@@ -1,11 +1,75 @@
+import { Button } from '@/components/ui/button';
 import { ShellLink } from '@/components/layout/tenant-shell/shell-link';
 import { formatDateTime } from '@/lib/utils/date';
+import { useMe } from '@/lib/services/auth/queries';
+import { useStaffNames } from '@/lib/services/users/queries';
 import type { LoadedEditor } from '../lib/save-plan';
 import { toVersionPath } from '../lib/version-address';
+import { isOthersDraft } from '../model/editor-screen';
 
 const NOTICE = 'shadow-card rounded-lg bg-white px-6 py-4 text-sm';
 
-export function LiveNotice({ version, live, drafts }: LoadedEditor) {
+export function AppliedElsewhereNotice({
+  onOpenLatest,
+}: {
+  onOpenLatest: () => void;
+}) {
+  return (
+    <div role="alert" className={NOTICE}>
+      <p className="font-semibold">다른 곳에서 먼저 반영했어요.</p>
+      <p className="mt-1 text-gray-600">
+        그 내용을 덮어쓰지 않으려고 저장을 멈췄어요. 저장하지 못한 내용은 이
+        화면에만 있어요. 최신 내용을 열면 사라져요.
+      </p>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        className="mt-2"
+        onClick={onOpenLatest}
+      >
+        최신 내용 보기
+      </Button>
+    </div>
+  );
+}
+
+export function LiveNotice({ version, live, drafts = [] }: LoadedEditor) {
+  const { data: me, isError } = useMe();
+  const owners = [version, ...drafts].flatMap((draft) =>
+    isOthersDraft(draft, me?.id) && draft.draftOwnerId
+      ? [draft.draftOwnerId]
+      : []
+  );
+  const { data: names } = useStaffNames(owners);
+  const nameOf = (ownerId: string | null | undefined) => {
+    const name = names?.get(ownerId ?? '');
+
+    return name ? `${name} 님` : '다른 사람';
+  };
+
+  if (me && isOthersDraft(version, me.id)) {
+    return (
+      <div role="status" className={NOTICE}>
+        <p className="font-semibold">
+          {nameOf(version.draftOwnerId)}이 쓰는 드래프트예요.
+        </p>
+        <p className="mt-1 text-gray-600">여기서는 볼 수만 있어요.</p>
+      </div>
+    );
+  }
+
+  if (isError && isOthersDraft(version, undefined)) {
+    return (
+      <div role="status" className={NOTICE}>
+        <p className="font-semibold">
+          내 드래프트인지 확인하지 못해서 볼 수만 있어요.
+        </p>
+        <p className="mt-1 text-gray-600">새로고침한 뒤 다시 열어 주세요.</p>
+      </div>
+    );
+  }
+
   if (!live) {
     return null;
   }
@@ -24,9 +88,12 @@ export function LiveNotice({ version, live, drafts }: LoadedEditor) {
     );
   }
 
-  if (!drafts?.length) {
+  if (drafts.length === 0) {
     return null;
   }
+
+  const mine = drafts.filter((draft) => !isOthersDraft(draft, me?.id));
+  const others = drafts.filter((draft) => isOthersDraft(draft, me?.id));
 
   return (
     <div role="status" className={NOTICE}>
@@ -35,14 +102,19 @@ export function LiveNotice({ version, live, drafts }: LoadedEditor) {
         여기서 새로 고치면 드래프트가 하나 더 생겨요.
       </p>
       <ul className="mt-2 flex flex-col gap-1">
-        {drafts.map((draft) => (
+        {[...mine, ...others].map((draft) => (
           <li key={draft.id}>
             <ShellLink
               href={toVersionPath(version.masterId, draft.id)}
               className="font-medium underline underline-offset-4"
             >
-              {`${draft.name || '이름 없는 상품'} 이어 쓰기 (${formatDateTime(draft.updatedAt)})`}
+              {`${draft.name || '이름 없는 상품'} ${others.includes(draft) ? '보기' : '이어 쓰기'} (${formatDateTime(draft.updatedAt)})`}
             </ShellLink>
+            {others.includes(draft) && (
+              <span className="text-gray-600">
+                {` ${nameOf(draft.draftOwnerId)}이 쓰는 중`}
+              </span>
+            )}
           </li>
         ))}
       </ul>

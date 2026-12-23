@@ -93,7 +93,14 @@ jest.mock('react-easy-crop', () => ({
     return null;
   },
 }));
+jest.mock('@/lib/services/auth/queries', () => ({
+  useMe: () => ({ data: { id: 'me' } }),
+}));
+jest.mock('@/lib/services/users/queries', () => ({
+  useStaffNames: () => ({ data: new Map([['staff-1', '김직원']]) }),
+}));
 jest.mock('@/lib/services/products/mutations', () => ({
+  useRefreshProductVersion: () => jest.fn(),
   usePublishProductVersion: Object.assign(
     () => ({ mutateAsync: mockPublish, isPending: false }),
     { permission: ['catalog.product.write'] }
@@ -137,6 +144,7 @@ jest.mock('../lib/use-editor-save', () => ({
       retry: mockFlush,
       getDraftError: () => null,
       hasHeldStock: () => false,
+      isAppliedElsewhere: () => false,
     };
   },
 }));
@@ -1091,5 +1099,51 @@ describe('옵션 사진', () => {
       )
     );
     expect(mockPublish).not.toHaveBeenCalled();
+  });
+});
+
+it('판매를 시작하는 동안 나갔으면 다른 화면으로 보내지 않는다', async () => {
+  let finish: () => void = () => undefined;
+  mockPublish.mockImplementation(
+    () =>
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      })
+  );
+  const { unmount } = mount();
+  fireEvent.click(screen.getByText('판매 시작'));
+  await act(async () => {
+    fireEvent.click(screen.getAllByText('판매 시작')[1]);
+  });
+  expect(mockPublish).toHaveBeenCalled();
+  expect(guarded()).toBe(true);
+  unmount();
+
+  await act(async () => finish());
+
+  expect(mockPush).not.toHaveBeenCalled();
+});
+
+describe('다른 사람의 드래프트', () => {
+  it('이름을 알려 주고 볼 수만 있게 연다', () => {
+    mount(
+      loadedFixture({ version: versionFixture({ draftOwnerId: 'staff-1' }) })
+    );
+
+    expect(screen.getByText('김직원 님이 쓰는 드래프트예요.')).toBeTruthy();
+    expect(screen.getByLabelText(/^상품명/)).toHaveProperty('readOnly', true);
+    expect(screen.queryByRole('button', { name: '판매 시작' })).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: '드래프트 지우기' })
+    ).toBeNull();
+    expect(screen.queryByLabelText('값1 판매가')).toBeNull();
+    expect(screen.queryByLabelText('값1 판매 방식')).toBeNull();
+  });
+
+  it('내 드래프트는 그대로 고친다', () => {
+    mount(loadedFixture({ version: versionFixture({ draftOwnerId: 'me' }) }));
+
+    expect(screen.getByLabelText('값1 판매가')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '판매 시작' })).toBeTruthy();
   });
 });

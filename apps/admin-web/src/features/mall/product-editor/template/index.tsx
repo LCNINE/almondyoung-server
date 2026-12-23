@@ -1,9 +1,20 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { PermissionReadOnly } from '@/components/auth/permission-read-only';
+import {
+  PermissionReadOnlyContext,
+  usePermissionReadOnly,
+} from '@/components/auth/permission-read-only-context';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -18,6 +29,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { usePermissionCheck } from '@/hooks/use-permission';
 import { navigateTo } from '@/lib/navigation-guard';
+import { useMe } from '@/lib/services/auth/queries';
 import { useCreateSku } from '@/lib/services/inventory/mutations';
 import { useBulkUpsertVariantMatching } from '@/lib/services/matching/mutations';
 import {
@@ -43,7 +55,7 @@ import { CheckField } from '../components/check-field';
 import { EditorCard, RequiredMark } from '../components/editor-card';
 import { EditorHeader } from '../components/editor-header';
 import { LeaveDialog } from '../components/leave-dialog';
-import { LiveNotice } from '../components/live-notice';
+import { AppliedElsewhereNotice, LiveNotice } from '../components/live-notice';
 import {
   ADDONS_ID,
   DISCOUNT_ID,
@@ -72,6 +84,7 @@ import { useUnsavedWork, type WorkKey } from '../lib/use-unsaved-work';
 import { findOldRows, hasTablePrices } from '../model/editor-diff';
 import { toEditorDraft, type EditorDraft } from '../model/editor-draft';
 import type { EditorRow } from '../model/editor-row';
+import { isOthersDraft } from '../model/editor-screen';
 import type { Options } from '../model/option-edits';
 import { getRemaining, type RemainingKey } from '../model/remaining';
 import { readPolicies } from '../model/row-edits';
@@ -94,6 +107,22 @@ const FIELD_IDS: Record<RemainingKey | WorkKey, string> = {
 
 function toCategoryChoice(info: BasicInformationFormValues): CategoryChoice {
   return { ids: info.categoryIds, primaryId: info.primaryCategoryId };
+}
+
+function ViewOnly({
+  reason,
+  children,
+}: {
+  reason: string | null;
+  children: ReactNode;
+}) {
+  const inherited = usePermissionReadOnly();
+
+  return (
+    <PermissionReadOnlyContext.Provider value={reason ?? inherited}>
+      {children}
+    </PermissionReadOnlyContext.Provider>
+  );
 }
 
 function goToField(key: RemainingKey | WorkKey) {
@@ -149,6 +178,7 @@ export function ProductEditor({
     retry,
     createDraft,
     getDraftError,
+    isAppliedElsewhere,
     hasHeldStock,
     sendHeldStock,
   } = useEditorSave({
@@ -179,6 +209,12 @@ export function ProductEditor({
     null
   );
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const { data: me } = useMe();
+  const viewOnlyReason = isOthersDraft(version, me?.id)
+    ? '다른 사람이 쓰는 드래프트라서 볼 수만 있어요.'
+    : null;
+  const isViewOnly = viewOnlyReason !== null;
+  const isStopped = isAppliedElsewhere();
   const held = getHeld();
   const isStockHeld = hasHeldStock();
   const apply = useApply({
@@ -191,22 +227,24 @@ export function ProductEditor({
     sendHeldStock,
     onApplied: () => {
       toast.success('쇼핑몰에 반영했어요.');
-      onReopen(null);
+      reopen(null);
     },
   });
-  const isApplying = apply.isUnlinked || apply.isInDoubt;
+  const isApplying = apply.isUnlinked || apply.isInDoubt || apply.isPublishing;
   const guard = useLeaveGuard(
     unsettled.length > 0 ||
       state === 'saving' ||
       state === 'error' ||
       held.length > 0 ||
       isStockHeld ||
-      isApplying,
+      isApplying ||
+      starting,
     PRODUCT_LIST
   );
   const { info } = draft;
   const items = getRemaining(draft, loaded);
-  const readOnlyReason = blockedReason(useUpdateMasterVersion);
+  const readOnlyReason =
+    viewOnlyReason ?? blockedReason(useUpdateMasterVersion);
   const readOnly = readOnlyReason !== null;
   const priceAccess = readPriceAccess(
     loaded.rules,
@@ -248,6 +286,19 @@ export function ProductEditor({
       isMounted.current = false;
     };
   }, []);
+
+  function reopen(nextId: string | null) {
+    if (isMounted.current) {
+      onReopen(nextId);
+    }
+  }
+
+  function goToPath(path: string) {
+    if (isMounted.current) {
+      navigateTo(router, path);
+      router.refresh();
+    }
+  }
 
   const nameRef = useEditorSeed(version.id, edit);
 
@@ -330,6 +381,21 @@ export function ProductEditor({
   }
 
   function readLeaveCopy() {
+    if (starting) {
+      return {
+        title: '판매를 시작하고 있어요',
+        description: '끝나기 전에 나가면 시작됐는지 알 수 없어요.',
+      };
+    }
+
+    if (apply.isPublishing) {
+      return {
+        title: '쇼핑몰에 반영하고 있어요',
+        description:
+          '끝나기 전에 나가면 반영됐는지 알 수 없어요. 바꾼 재고 연결과 판매 방식은 사라질 수 있어요.',
+      };
+    }
+
     if (apply.isUnlinked) {
       return {
         title: '재고 연결을 아직 저장하지 못했어요',
@@ -339,7 +405,9 @@ export function ProductEditor({
     }
 
     const isRestSaved =
-      unsettled.length === 0 && state !== 'error' && held.length === 0;
+      unsettled.length === 0 &&
+      !['error', 'saving'].includes(state) &&
+      held.length === 0;
 
     if (!isStockHeld) {
       return {};
@@ -377,8 +445,7 @@ export function ProductEditor({
     try {
       await publish.mutateAsync({ masterId, versionId });
       toast.success('판매를 시작했어요.');
-      navigateTo(router, `${PRODUCT_LIST}/${masterId}`);
-      router.refresh();
+      goToPath(`${PRODUCT_LIST}/${masterId}`);
     } catch (error) {
       setStartError(formatVersionLifecycleError(error));
       setStarting(false);
@@ -393,14 +460,13 @@ export function ProductEditor({
 
       if (live) {
         toast.success('바꾼 내용을 취소했어요.');
-        onReopen(null);
+        reopen(null);
 
         return;
       }
 
       toast.success('드래프트를 지웠어요.');
-      navigateTo(router, PRODUCT_LIST);
-      router.refresh();
+      goToPath(PRODUCT_LIST);
     } catch (error) {
       toast.error(formatVersionLifecycleError(error).title);
     }
@@ -416,6 +482,8 @@ export function ProductEditor({
         held={held}
         locked={Boolean(version.bulkSessionId)}
         uploading={uploading}
+        isStopped={isStopped}
+        isViewOnly={isViewOnly}
         live={
           live && {
             hasDraft,
@@ -439,7 +507,11 @@ export function ProductEditor({
         }}
       />
 
-      {version.id === versionId && <LiveNotice {...loaded} />}
+      {isStopped && (
+        <AppliedElsewhereNotice onOpenLatest={() => reopen(null)} />
+      )}
+
+      {version.id === versionId && !isStopped && <LiveNotice {...loaded} />}
 
       {version.bulkSessionId && (
         <BulkSessionNotice bulkSessionId={version.bulkSessionId} inEditor />
@@ -450,177 +522,193 @@ export function ProductEditor({
         className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_248px]"
       >
         <PermissionReadOnly run={useUpdateMasterVersion}>
-          <div className="flex min-w-0 flex-col gap-3">
-            <EditorCard title="상품 정보">
-              <ProductPhotos
-                id={FIELD_IDS.photos}
-                photos={draft.photos}
-                readOnly={readOnly}
-                onChange={(change) =>
-                  edit((current) => ({
-                    ...current,
-                    photos: change(current.photos),
-                  }))
-                }
-                onWorkChange={reporters.photos}
-              />
-              <div className="flex flex-col gap-2">
-                <Label htmlFor={FIELD_IDS.name} className="gap-0">
-                  상품명
-                  <RequiredMark />
-                </Label>
-                <Input
-                  ref={nameRef}
-                  id={FIELD_IDS.name}
-                  value={info.name}
-                  onChange={(event) => editInfo({ name: event.target.value })}
-                />
-                {before && before.info.name.trim() !== info.name.trim() && (
-                  <OldValue>{before.info.name}</OldValue>
-                )}
-              </div>
-              <CategoryPicker
-                id={FIELD_IDS.category}
-                value={toCategoryChoice(info)}
-                names={categoryNames}
-                readOnly={readOnly}
-                onChange={(change) =>
-                  edit((current) => {
-                    const { ids, primaryId } = change(
-                      toCategoryChoice(current.info)
-                    );
-
-                    return {
+          <ViewOnly reason={viewOnlyReason}>
+            <div className="flex min-w-0 flex-col gap-3">
+              <EditorCard title="상품 정보">
+                <ProductPhotos
+                  id={FIELD_IDS.photos}
+                  photos={draft.photos}
+                  readOnly={readOnly}
+                  onChange={(change) =>
+                    edit((current) => ({
                       ...current,
-                      info: {
-                        ...current.info,
-                        categoryIds: ids,
-                        primaryCategoryId: primaryId,
-                      },
-                    };
-                  })
-                }
-              />
-              <div className="flex max-w-md flex-col gap-2">
-                <Label htmlFor="editor-brand">브랜드</Label>
-                <Input
-                  id="editor-brand"
-                  value={info.brand}
-                  onChange={(event) => editInfo({ brand: event.target.value })}
+                      photos: change(current.photos),
+                    }))
+                  }
+                  onWorkChange={reporters.photos}
                 />
-              </div>
-            </EditorCard>
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor={FIELD_IDS.name} className="gap-0">
+                    상품명
+                    <RequiredMark />
+                  </Label>
+                  <Input
+                    ref={nameRef}
+                    id={FIELD_IDS.name}
+                    value={info.name}
+                    onChange={(event) => editInfo({ name: event.target.value })}
+                  />
+                  {before && before.info.name.trim() !== info.name.trim() && (
+                    <OldValue>{before.info.name}</OldValue>
+                  )}
+                </div>
+                <CategoryPicker
+                  id={FIELD_IDS.category}
+                  value={toCategoryChoice(info)}
+                  names={categoryNames}
+                  readOnly={readOnly}
+                  onChange={(change) =>
+                    edit((current) => {
+                      const { ids, primaryId } = change(
+                        toCategoryChoice(current.info)
+                      );
 
-            <div id={FIELD_IDS.price} tabIndex={-1} className="outline-none">
-              <EditorCard title="옵션·가격·재고">
-                <OptionGroups
-                  groups={draft.groups}
-                  readOnly={readOnly}
-                  onChange={editOptions}
-                  onWorkChange={reporters.options}
-                />
-                <OptionTable
-                  ref={tableRef}
-                  productName={info.name}
-                  groups={draft.groups}
-                  rows={draft.rows}
-                  newSkus={{
-                    allowed:
-                      blockedReason(
-                        useBulkUpsertVariantMatching,
-                        useCreateSku
-                      ) === null,
-                    unread: unsettled.some(
-                      ({ key, work }) => key === 'stock' && work === 'failed'
-                    ),
-                    create: createSkus,
-                    recheck: recheckSkus,
-                  }}
-                  policies={policies}
-                  liveRows={liveRows}
-                  hasLivePrices={hasLivePrices}
-                  priceAccess={priceAccess}
-                  stockAccess={stockAccess}
-                  countsStock={info.fulfillmentKind !== 'digital'}
-                  readOnly={readOnly}
-                  onChange={editRows}
-                  onOptionsChange={editOptions}
-                  onPhotoWorkChange={reporters.optionPhotos}
-                  onOpenPricing={() => void openPricing()}
-                />
-                <CheckField
-                  label="디지털 상품처럼 재고를 세지 않아요"
-                  checked={info.fulfillmentKind === 'digital'}
-                  onChange={(checked) =>
-                    editInfo({
-                      fulfillmentKind: checked ? 'digital' : 'physical',
+                      return {
+                        ...current,
+                        info: {
+                          ...current.info,
+                          categoryIds: ids,
+                          primaryCategoryId: primaryId,
+                        },
+                      };
                     })
                   }
                 />
+                <div className="flex max-w-md flex-col gap-2">
+                  <Label htmlFor="editor-brand">브랜드</Label>
+                  <Input
+                    id="editor-brand"
+                    value={info.brand}
+                    onChange={(event) =>
+                      editInfo({ brand: event.target.value })
+                    }
+                  />
+                </div>
               </EditorCard>
-            </div>
 
-            <div
-              id={FIELD_IDS.description}
-              ref={descriptionRef}
-              tabIndex={-1}
-              className="outline-none"
-            >
-              <EditorCard title="상세설명">
-                <ProductDescriptionCard
-                  name={info.name}
-                  description={draft.description}
-                  descriptionHtml={draft.descriptionHtml}
-                  initialInfo={toProductInfoDraft(info.brand, info.productInfo)}
-                  isDraft
-                  canWrite={canRun(useUpdateMasterVersion)}
-                  pending={false}
-                  sectionRef={descriptionRef}
-                  onSave={(value, { brand, productInfo }) => {
-                    edit((current) => ({
-                      ...current,
-                      description: value.trim() ? value : null,
-                      info: { ...current.info, brand, productInfo },
-                    }));
-                    toast('쓴 내용을 상품에 넣었어요.');
-                  }}
-                  onWorkChange={reporters.description}
-                  onClearLegacy={() =>
-                    edit((current) => ({ ...current, descriptionHtml: null }))
-                  }
+              <div id={FIELD_IDS.price} tabIndex={-1} className="outline-none">
+                <EditorCard title="옵션·가격·재고">
+                  <OptionGroups
+                    groups={draft.groups}
+                    readOnly={readOnly}
+                    onChange={editOptions}
+                    onWorkChange={reporters.options}
+                  />
+                  <OptionTable
+                    ref={tableRef}
+                    productName={info.name}
+                    groups={draft.groups}
+                    rows={draft.rows}
+                    newSkus={{
+                      allowed:
+                        blockedReason(
+                          useBulkUpsertVariantMatching,
+                          useCreateSku
+                        ) === null,
+                      unread: unsettled.some(
+                        ({ key, work }) => key === 'stock' && work === 'failed'
+                      ),
+                      create: createSkus,
+                      recheck: recheckSkus,
+                    }}
+                    policies={policies}
+                    liveRows={liveRows}
+                    hasLivePrices={hasLivePrices}
+                    bundleHref={
+                      live &&
+                      `/matching/products?search=${encodeURIComponent(live.version.name)}`
+                    }
+                    priceAccess={priceAccess}
+                    stockAccess={stockAccess}
+                    countsStock={info.fulfillmentKind !== 'digital'}
+                    readOnly={readOnly}
+                    onChange={editRows}
+                    onOptionsChange={editOptions}
+                    onPhotoWorkChange={reporters.optionPhotos}
+                    onOpenPricing={() => void openPricing()}
+                  />
+                  <CheckField
+                    label="디지털 상품처럼 재고를 세지 않아요"
+                    checked={info.fulfillmentKind === 'digital'}
+                    onChange={(checked) =>
+                      editInfo({
+                        fulfillmentKind: checked ? 'digital' : 'physical',
+                      })
+                    }
+                  />
+                </EditorCard>
+              </div>
+
+              <div
+                id={FIELD_IDS.description}
+                ref={descriptionRef}
+                tabIndex={-1}
+                className="outline-none"
+              >
+                <EditorCard title="상세설명">
+                  <ProductDescriptionCard
+                    name={info.name}
+                    description={draft.description}
+                    descriptionHtml={draft.descriptionHtml}
+                    initialInfo={toProductInfoDraft(
+                      info.brand,
+                      info.productInfo
+                    )}
+                    isDraft
+                    canWrite={!isViewOnly && canRun(useUpdateMasterVersion)}
+                    pending={false}
+                    sectionRef={descriptionRef}
+                    onSave={(value, { brand, productInfo }) => {
+                      edit((current) => ({
+                        ...current,
+                        description: value.trim() ? value : null,
+                        info: { ...current.info, brand, productInfo },
+                      }));
+                      toast('쓴 내용을 상품에 넣었어요.');
+                    }}
+                    onWorkChange={reporters.description}
+                    onClearLegacy={() =>
+                      edit((current) => ({ ...current, descriptionHtml: null }))
+                    }
+                  />
+                </EditorCard>
+              </div>
+
+              <EditorCard title="배송">
+                <ShippingSection
+                  info={info}
+                  blockedReason={readOnlyReason}
+                  onChange={editInfo}
                 />
               </EditorCard>
-            </div>
 
-            <EditorCard title="배송">
-              <ShippingSection
+              <MoreSettings
+                masterId={masterId}
+                versionId={versionId}
                 info={info}
-                blockedReason={readOnlyReason}
+                reporters={reporters}
+                live={live?.version}
+                isViewOnly={isViewOnly}
+                onPrepare={
+                  hasDraft
+                    ? undefined
+                    : () => void createDraft().catch(() => undefined)
+                }
                 onChange={editInfo}
               />
-            </EditorCard>
-
-            <MoreSettings
-              masterId={masterId}
-              versionId={versionId}
-              info={info}
-              reporters={reporters}
-              isLive={live !== undefined}
-              onPrepare={
-                hasDraft
-                  ? undefined
-                  : () => void createDraft().catch(() => undefined)
-              }
-              onChange={editInfo}
-            />
-          </div>
+            </div>
+          </ViewOnly>
         </PermissionReadOnly>
 
         <RemainingList
           items={items}
           onGo={goTo}
           onRecheck={() =>
-            void goWhenSaved(() => onReopen(hasDraft ? versionId : null))
+            void goWhenSaved(() =>
+              reopen(
+                latestId.current === live?.version.id ? null : latestId.current
+              )
+            )
           }
         />
       </div>
@@ -640,7 +728,7 @@ export function ProductEditor({
         <ApplyDialog
           apply={apply}
           hasHeldStock={isStockHeld}
-          onOpenLatest={() => onReopen(null)}
+          onOpenLatest={() => reopen(null)}
         />
       )}
       <LeaveDialog guard={guard} {...readLeaveCopy()} />

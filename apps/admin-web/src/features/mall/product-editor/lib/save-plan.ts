@@ -76,6 +76,8 @@ export type SavedState = {
   optionGroups: ProductOptionGroup[];
   variants: SavedVariant[];
   liveIds: ReadonlySet<string>;
+  linkedKeys: ReadonlySet<string>;
+  published: boolean;
   rules: PricingRulesResponseDto | null;
   matchings: ReadonlyMap<string, SavedMatching> | null;
   ids: ReadonlyMap<string, string>;
@@ -167,6 +169,11 @@ function toSavedMatching(item: VariantMatchingBatchItemDto): SavedMatching {
 
 export function createSavedState(loaded: LoadedEditor): SavedState {
   const liveVariants = loaded.live?.version.variants ?? [];
+  const linkedIds = new Set(
+    loaded.live?.matchings
+      ?.filter((item) => item.matching?.links?.length)
+      .map((item) => item.variantId)
+  );
   const variants = toSavedVariants(loaded.version);
   const matchings =
     loaded.matchings &&
@@ -183,6 +190,14 @@ export function createSavedState(loaded: LoadedEditor): SavedState {
     optionGroups: loaded.version.optionGroups,
     variants,
     liveIds: new Set(liveVariants.map((variant) => variant.id)),
+    linkedKeys: new Set(
+      liveVariants
+        .filter((variant) => linkedIds.has(variant.id))
+        .map((variant) =>
+          toVariantKey(variant.optionValues.map((value) => value.id))
+        )
+    ),
+    published: false,
     rules: loaded.rules,
     matchings,
     ids: new Map(),
@@ -658,6 +673,12 @@ function planAllMatchings(
     return [];
   }
 
+  const inheritingIds = new Set(
+    saved.variants
+      .filter((variant) => saved.linkedKeys.has(toVariantKey(variant.valueIds)))
+      .map((variant) => variant.id)
+  );
+
   return form.rows.flatMap((row): BulkUpsertMatchingItemDto[] => {
     if (!row.variantId) {
       return [];
@@ -679,6 +700,10 @@ function planAllMatchings(
         masterId,
         links: toLinks(row),
         policy: toMatchingPolicy(row, before.policy),
+        ...(!saved.published && { expectNotLive: true }),
+        ...(!saved.published &&
+          isUnlinked(row) &&
+          inheritingIds.has(row.variantId) && { keepUnlinked: true }),
         ...(saved.skuCreations.has(row.variantId) &&
           before.links.length === 0 && { expectUnlinked: true }),
       },
@@ -706,15 +731,42 @@ export function planHeldMatchings(
   );
 }
 
-export function findUnlinkedIds(form: EditorForm, saved: SavedState): string[] {
-  return form.rows.flatMap((row) =>
-    saved.matchings &&
-    row.variantId &&
-    !saved.liveIds.has(row.variantId) &&
-    isUnlinked(row)
-      ? [row.variantId]
-      : []
-  );
+function mergeLinks(
+  row: EditorRow,
+  before: SkuLink[],
+  item: VariantMatchingBatchItemDto
+): StockLinks {
+  const current = readLinks(item) ?? NO_LINKS;
+  const { sku, bundle, quantityPerSale } = row;
+
+  if (toLinksKey(toLinks(row)) === toLinksKey(before)) {
+    return current;
+  }
+
+  const [old] = before;
+  const isQuantityOnly =
+    before.length === 1 && sku?.id === old.skuId && current.sku !== null;
+
+  return isQuantityOnly
+    ? { ...current, quantityPerSale }
+    : { sku, bundle, quantityPerSale };
+}
+
+function mergeRows(
+  form: EditorForm,
+  items: VariantMatchingBatchItemDto[],
+  merge: (row: EditorRow, item: VariantMatchingBatchItemDto) => EditorRow
+): EditorForm {
+  const itemById = new Map(items.map((item) => [item.variantId, item]));
+
+  return {
+    ...form,
+    rows: form.rows.flatMap((row) => {
+      const item = row.variantId ? itemById.get(row.variantId) : undefined;
+
+      return item ? [merge(row, item)] : [];
+    }),
+  };
 }
 
 export function mergeHeldRows(
@@ -722,32 +774,46 @@ export function mergeHeldRows(
   saved: SavedState,
   items: VariantMatchingBatchItemDto[]
 ): EditorForm {
-  const itemById = new Map(items.map((item) => [item.variantId, item]));
-
-  const rows = form.rows.flatMap((row): EditorRow[] => {
-    const item = row.variantId ? itemById.get(row.variantId) : undefined;
-
-    if (!item) {
-      return [];
-    }
-
-    if (!saved.liveIds.has(item.variantId)) {
-      return [row];
-    }
-
+  return mergeRows(form, items, (row, item) => {
     const before = saved.matchings?.get(item.variantId) ?? UNSAVED_MATCHING;
-    const isMine = toLinksKey(toLinks(row)) !== toLinksKey(before.links);
 
-    return [
-      {
-        ...row,
-        ...mergePolicy(row, before.policy, item.stockPolicy),
-        ...(!isMine && (readLinks(item) ?? NO_LINKS)),
-      },
-    ];
+    return {
+      ...row,
+      ...mergePolicy(row, before.policy, item.stockPolicy),
+      ...mergeLinks(row, before.links, item),
+    };
   });
+}
 
-  return { ...form, rows };
+export function mergeRetriedRows(
+  form: EditorForm,
+  saved: SavedState,
+  items: VariantMatchingBatchItemDto[]
+): EditorForm {
+  return mergeRows(form, items, (row, item) => {
+    const before = saved.matchings?.get(item.variantId) ?? UNSAVED_MATCHING;
+    const current: EditorRow = {
+      ...row,
+      ...(readLinks(item) ?? NO_LINKS),
+      saleMode: readSaleMode(item.stockPolicy),
+      date: readSaleDate(item.stockPolicy),
+      discontinuing: item.stockPolicy.discontinuing ?? false,
+    };
+    const isUntouched =
+      toLinksKey(toLinks(current)) === toLinksKey(before.links);
+    const { sku, bundle, quantityPerSale } = isUntouched ? row : current;
+
+    return {
+      ...current,
+      ...mergePolicy(current, before.policy, {
+        ...before.policy,
+        ...toMatchingPolicy(row, before.policy),
+      }),
+      sku,
+      bundle,
+      quantityPerSale,
+    };
+  });
 }
 
 export type NewSkuRequest = { rowKey: string; sku: CreateSkuInputDto };
@@ -776,6 +842,7 @@ export function planNewSkus(
           masterId,
           links: [{ newSku: sku, quantity: row.quantityPerSale }],
           policy: toMatchingPolicy(row, before.policy),
+          expectNotLive: true,
           expectUnlinked: true,
         },
       ];

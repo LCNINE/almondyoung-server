@@ -1,5 +1,5 @@
 import type { MasterVersionDto } from '@/lib/types/dto/products';
-import { chooseVersion } from './editor-screen';
+import { chooseVersion, findNewDraft } from './editor-screen';
 
 function version(
   id: string,
@@ -59,5 +59,27 @@ describe('chooseVersion', () => {
 
     expect(chooseVersion(tree, 'i')).toBeNull();
     expect(chooseVersion(tree, 'other')).toBeNull();
+  });
+});
+
+describe('findNewDraft', () => {
+  const created = {
+    ...version('new', 'draft'),
+    draftOwnerId: 'me',
+    parentVersionId: 'a',
+  };
+  const input = { knownIds: ['old'], userId: 'me', parentId: 'a' };
+  const find = (...drafts: MasterVersionDto[]) =>
+    findNewDraft([version('a', 'active', drafts)], input);
+
+  it('전에 없던 내 드래프트가 하나면 그 드래프트를 준다', () => {
+    expect(find(created, { ...created, id: 'old' })).toBe('new');
+  });
+
+  it('남의 것, 다른 버전에서 만든 것, 여러 개면 주지 않는다', () => {
+    expect(find({ ...created, draftOwnerId: 'other' })).toBeNull();
+    expect(find({ ...created, parentVersionId: 'b' })).toBeNull();
+    expect(find(created, { ...created, id: 'new-2' })).toBeNull();
+    expect(find()).toBeNull();
   });
 });

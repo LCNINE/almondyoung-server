@@ -4,6 +4,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { products } from '@/lib/api/domains';
 import type { MasterVersionDetailDto } from '@/lib/services/products/products-detail.types';
+import type { MasterVersionDto } from '@/lib/types/dto/products';
 import { recoverRows } from '../model/stock-links';
 import type { EditorForm, LoadedEditor } from './save-plan';
 import { useEditorSave } from './use-editor-save';
@@ -31,7 +32,7 @@ jest.mock('@/lib/api/domains/inventory/skus.client', () => ({
 }));
 jest.mock('@/lib/api/domains', () => ({
   products: {
-    versions: { getById: jest.fn() },
+    versions: { getById: jest.fn(), listByMaster: jest.fn() },
     pricing: { versions: { getRules: jest.fn() } },
   },
 }));
@@ -49,6 +50,10 @@ jest.mock('@/hooks/use-permission', () => ({
       action.permission.some((key) => mockDenied.includes(key))
     ),
   }),
+}));
+
+jest.mock('@/lib/services/auth/queries', () => ({
+  useMe: () => ({ data: { id: 'me' } }),
 }));
 
 jest.mock('@/lib/services/inventory/mutations', () => ({
@@ -299,6 +304,38 @@ describe('판매 중 상품', () => {
     ]);
     expect(onDraft).toHaveBeenCalledWith('ver-2');
     expect(products.versions.getById).toHaveBeenCalledWith('m-1', 'ver-2');
+    expect(mockReplaceRules).toHaveBeenCalledWith(
+      expect.objectContaining({ versionId: 'ver-2' })
+    );
+  });
+
+  it('만들었다는 응답만 끊겼으면 다시 시도할 때 만들어진 드래프트를 쓴다', async () => {
+    const created: MasterVersionDto = {
+      id: 'ver-2',
+      masterId: 'm-1',
+      version: 2,
+      status: 'draft',
+      name: '젤',
+      parentVersionId: 'ver-1',
+      draftOwnerId: 'me',
+      children: [],
+      createdAt: '',
+      updatedAt: '',
+    };
+    mockCreateDraft.mockRejectedValueOnce(new Error('timeout'));
+    jest.mocked(products.versions.listByMaster).mockResolvedValue([created]);
+    jest.mocked(products.versions.getById).mockResolvedValue(VERSION);
+    const { ref, result } = setup(null, true);
+    editPrice(ref);
+    act(() => result.current.schedule());
+    await act(async () => {
+      await expect(result.current.flush()).rejects.toThrow('timeout');
+    });
+
+    await act(() => result.current.retry());
+
+    expect(mockCreateDraft).toHaveBeenCalledTimes(1);
+    expect(onDraft).toHaveBeenCalledWith('ver-2');
     expect(mockReplaceRules).toHaveBeenCalledWith(
       expect.objectContaining({ versionId: 'ver-2' })
     );

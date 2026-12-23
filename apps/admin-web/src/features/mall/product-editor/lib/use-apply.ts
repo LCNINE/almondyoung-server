@@ -3,7 +3,10 @@
 import { useRef, useState } from 'react';
 import { products } from '@/lib/api/domains';
 import { parseServerError } from '@/lib/api/server-error';
-import { usePublishProductVersion } from '@/lib/services/products/mutations';
+import {
+  usePublishProductVersion,
+  useRefreshProductVersion,
+} from '@/lib/services/products/mutations';
 import {
   formatVersionLifecycleError,
   type VersionLifecycleError,
@@ -17,6 +20,7 @@ import {
 import type { EditorDraft } from '../model/editor-draft';
 import { findActiveId } from '../model/editor-screen';
 import { getRemaining } from '../model/remaining';
+import { VersionSuperseded } from './editor-saver';
 import { nullWhenDenied } from './load-editor';
 import type { LoadedEditor } from './save-plan';
 
@@ -25,9 +29,11 @@ export type ApplyStep =
   | { name: 'blocked' }
   | { name: 'failed' }
   | { name: 'same' }
+  | { name: 'unchecked'; notes: string[] }
   | { name: 'confirm'; changes: EditorChange[]; notes: string[] }
   | { name: 'conflict' }
-  | { name: 'unlinked' };
+  | { name: 'unlinked' }
+  | { name: 'superseded' };
 
 type Outcome = 'published' | 'conflict' | 'waiting';
 
@@ -60,7 +66,12 @@ function readExtras(
     Promise.all([
       products.versions.getAddons(masterId, versionId),
       products.pricing.versions.getQuantityDiscount(masterId, versionId),
-    ]).then(([addons, discount]) => ({ addons, discount }))
+      products.versions.getById(masterId, versionId),
+    ]).then(([addons, discount, { purchaseConstraint }]) => ({
+      addons,
+      discount,
+      requiresMembership: purchaseConstraint?.requiresMembership ?? false,
+    }))
   );
 }
 
@@ -88,11 +99,13 @@ export function useApply({
   const live = loaded.live ?? loaded;
   const liveId = live.version.id;
   const { mutateAsync: publish } = usePublishProductVersion();
+  const refresh = useRefreshProductVersion();
   const [step, setStep] = useState<ApplyStep>({ name: 'checking' });
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<VersionLifecycleError | null>(null);
   const [isInDoubt, setIsInDoubt] = useState(false);
+  const [isPublishing, setIsPublishing] = useState(false);
   const running = useRef(false);
 
   async function runOnce(task: () => Promise<void>) {
@@ -162,15 +175,20 @@ export function useApply({
     const unread = [
       live.rules && loaded.rules ? null : '가격',
       live.matchings && loaded.matchings ? null : '재고 연결과 판매 방식',
-      before && after ? null : '추가 상품과 수량 할인',
+      before && after ? null : '추가 상품, 수량 할인, 멤버십 전용 구매',
     ].filter((name) => name !== null);
+    const notes = unread.map(
+      (name) => `볼 권한이 없어서 비교하지 못했어요: ${name}`
+    );
     const changes = [
       ...listChanges(live, loaded, draft),
       ...(before && after ? compareExtras(before, after) : []),
     ];
 
-    if (changes.length === 0 && unread.length === 0) {
-      setStep({ name: 'same' });
+    if (changes.length === 0) {
+      setStep(
+        notes.length > 0 ? { name: 'unchecked', notes } : { name: 'same' }
+      );
 
       return;
     }
@@ -179,7 +197,7 @@ export function useApply({
       name: 'confirm',
       changes,
       notes: [
-        ...unread.map((name) => `볼 권한이 없어서 비교하지 못했어요: ${name}`),
+        ...notes,
         ...(missing.some((item) => item.key === 'stock')
           ? ['재고를 연결하지 않은 옵션은 주문이 들어와도 출고할 수 없어요.']
           : []),
@@ -195,6 +213,8 @@ export function useApply({
       setIsInDoubt(false);
 
       if (activeId === getVersionId()) {
+        refresh(masterId, activeId);
+
         return 'published';
       }
 
@@ -238,8 +258,12 @@ export function useApply({
   async function sendLinks() {
     try {
       await sendHeldStock();
-    } catch {
-      setStep({ name: 'unlinked' });
+    } catch (sendError) {
+      setStep(
+        sendError instanceof VersionSuperseded
+          ? { name: 'superseded' }
+          : { name: 'unlinked' }
+      );
 
       return;
     }
@@ -248,18 +272,31 @@ export function useApply({
     onApplied();
   }
 
+  const isUnlinked = step.name === 'unlinked' || step.name === 'superseded';
+
+  async function sendWhilePublishing(task: () => Promise<void>) {
+    setIsPublishing(true);
+
+    try {
+      await task();
+    } finally {
+      setIsPublishing(false);
+    }
+  }
+
   return {
     open,
     busy,
     error,
     step,
     isInDoubt,
-    isUnlinked: step.name === 'unlinked',
+    isUnlinked,
+    isPublishing,
     hasDraft: versionId !== liveId,
     show: () => {
       setOpen(true);
 
-      if (isInDoubt || step.name === 'unlinked') {
+      if (isInDoubt || isUnlinked) {
         return;
       }
 
@@ -272,18 +309,20 @@ export function useApply({
       }
     },
     confirm: () =>
-      void runOnce(async () => {
-        const outcome = await publishOnce();
+      void runOnce(() =>
+        sendWhilePublishing(async () => {
+          const outcome = await publishOnce();
 
-        if (outcome === 'conflict') {
-          setStep({ name: 'conflict' });
-        }
+          if (outcome === 'conflict') {
+            setStep({ name: 'conflict' });
+          }
 
-        if (outcome === 'published') {
-          await sendLinks();
-        }
-      }),
-    retryLinks: () => void runOnce(sendLinks),
+          if (outcome === 'published') {
+            await sendLinks();
+          }
+        })
+      ),
+    retryLinks: () => void runOnce(() => sendWhilePublishing(sendLinks)),
   };
 }
 
