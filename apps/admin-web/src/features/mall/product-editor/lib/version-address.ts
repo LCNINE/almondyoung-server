@@ -1,14 +1,13 @@
 import { SENTINEL_KEY, chooseNavigation } from '@/lib/navigation-guard';
-
-const PRODUCT_LIST = '/mall/products-list';
+import { buildDraftEditPath } from '../../my-drafts/lib/draft-edit-path';
 
 export function toVersionPath(
   masterId: string,
   versionId: string | null
 ): string {
-  const path = `${PRODUCT_LIST}/${masterId}`;
-
-  return versionId ? `${path}?versionId=${versionId}` : path;
+  return versionId
+    ? buildDraftEditPath(masterId, versionId)
+    : `/mall/products-list/${masterId}`;
 }
 
 export function isGuardedEntry(): boolean {
