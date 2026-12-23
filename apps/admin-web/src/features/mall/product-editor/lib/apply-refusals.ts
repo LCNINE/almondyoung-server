@@ -1,0 +1,29 @@
+import { products } from '@/lib/api/domains';
+import { parseServerError } from '@/lib/api/server-error';
+import type { VersionLifecycleError } from '../../products-detail/components/version-lifecycle-actions/version-lifecycle-actions-model';
+import { findActiveId } from '../model/editor-screen';
+
+export const CONFLICT_TITLE = '다른 사람이 먼저 반영했어요';
+export const CONFLICT_TEXT =
+  '그 내용을 덮어쓰지 않으려고 반영하지 않았어요. 고친 내용은 드래프트에 남아 있어요.';
+
+export async function readStartConflict(
+  masterId: string,
+  error: unknown
+): Promise<VersionLifecycleError | null> {
+  if (!parseServerError(error).conflict) {
+    return null;
+  }
+
+  try {
+    const activeId = findActiveId(
+      await products.versions.listByMaster(masterId)
+    );
+
+    return activeId
+      ? { title: CONFLICT_TITLE, details: [CONFLICT_TEXT] }
+      : null;
+  } catch {
+    return null;
+  }
+}

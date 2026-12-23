@@ -368,6 +368,18 @@ export interface BulkUpsertMatchingItemDto {
   keepUnlinked?: boolean;
 }
 
+export interface HeldStockLinkDto {
+  skuId: string;
+  quantity: number;
+}
+
+export interface HeldStockChangeDto {
+  variantId: string;
+  links?: HeldStockLinkDto[];
+  policy?: Partial<StockPolicyDto>;
+  expected: { links?: HeldStockLinkDto[]; policy?: Partial<StockPolicyDto> };
+}
+
 export interface BulkUpsertMatchingDto {
   items: BulkUpsertMatchingItemDto[];
 }

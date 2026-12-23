@@ -63,6 +63,7 @@ import type {
 } from '@/lib/types/dto/print-catalog';
 import type { PermissionRequirement } from '@/lib/auth/mutation-permission';
 import type { SaveProductAddonsDto } from '@/lib/types/dto/products';
+import type { HeldStockChangeDto } from '@/lib/types/dto/matching';
 import type { UpsertQuantityDiscountDto } from '@/lib/pricing/quantity-discount';
 
 // ===== 카테고리 관련 뮤테이션 =====
@@ -681,12 +682,17 @@ export const usePublishProductVersion = () => {
       masterId,
       versionId,
       expectedActiveVersionId,
+      heldStock,
     }: {
       masterId: string;
       versionId: string;
-      expectedActiveVersionId?: string;
+      expectedActiveVersionId?: string | null;
+      heldStock?: HeldStockChangeDto[];
     }) =>
-      products.versions.publish(masterId, versionId, expectedActiveVersionId),
+      products.versions.publish(masterId, versionId, {
+        expectedActiveVersionId,
+        heldStock,
+      }),
     onSuccess: (_, variables) => {
       invalidateProductVersionLifecycleQueries(
         queryClient,

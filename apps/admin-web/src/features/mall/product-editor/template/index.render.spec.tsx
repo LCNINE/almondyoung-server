@@ -366,6 +366,7 @@ describe('판매 시작', () => {
     expect(mockPublish).toHaveBeenCalledWith({
       masterId: 'm-1',
       versionId: 'ver-1',
+      expectedActiveVersionId: null,
     });
     await waitFor(() =>
       expect(mockPush).toHaveBeenCalledWith('/mall/products-list/m-1')

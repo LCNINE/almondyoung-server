@@ -77,6 +77,7 @@ import { ShippingSection } from '../components/shipping-section';
 import { StartDialog } from '../components/start-dialog';
 import { scrollBehavior } from '../lib/drag-motion';
 import { readRefusal } from '../lib/editor-saver';
+import { readStartConflict } from '../lib/apply-refusals';
 import type { LoadedEditor } from '../lib/save-plan';
 import { useApply } from '../lib/use-apply';
 import { useEditorDraft } from '../lib/use-editor-draft';
@@ -446,11 +447,18 @@ export function ProductEditor({
     }
 
     try {
-      await publish.mutateAsync({ masterId, versionId });
+      await publish.mutateAsync({
+        masterId,
+        versionId,
+        expectedActiveVersionId: null,
+      });
       toast.success('판매를 시작했어요.');
       goToPath(`${PRODUCT_LIST}/${masterId}`);
     } catch (error) {
-      setStartError(formatVersionLifecycleError(error));
+      setStartError(
+        (await readStartConflict(masterId, error)) ??
+          formatVersionLifecycleError(error)
+      );
       setStarting(false);
     }
   }

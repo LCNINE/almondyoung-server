@@ -21,6 +21,12 @@ import type {
   UpdateProductVariantResultDto,
   UpdateMasterVersionDto,
 } from '@/lib/services/products/products-detail.types';
+import type { HeldStockChangeDto } from '@/lib/types/dto/matching';
+
+export type PublishVersionOptions = {
+  expectedActiveVersionId?: string | null;
+  heldStock?: HeldStockChangeDto[];
+};
 
 const base = (masterId: string) =>
   `${ALMONDYOUNG_API_BASE_URL}/masters/${masterId}/versions`;
@@ -66,11 +72,17 @@ export const versionsClient = {
   publish: async (
     masterId: string,
     versionId: string,
-    expectedActiveVersionId?: string
+    options: PublishVersionOptions = {}
   ): Promise<PublishProductVersionResultDto> => {
     const url = `${base(masterId)}/${versionId}/publish`;
-    const { data } = await (expectedActiveVersionId
-      ? client.patch(url, { expectedActiveVersionId })
+    const body = {
+      ...(options.expectedActiveVersionId !== undefined && {
+        expectedActiveVersionId: options.expectedActiveVersionId,
+      }),
+      ...(options.heldStock?.length && { heldStock: options.heldStock }),
+    };
+    const { data } = await (Object.keys(body).length > 0
+      ? client.patch(url, body)
       : client.patch(url));
 
     return data;
