@@ -70,7 +70,7 @@ async function recalcVariants(svc: ProductSellableQuantityService, variantIds: r
   const startedAt = Date.now();
   for (let i = 0; i < variantIds.length; i += CHUNK) {
     const batch = variantIds.slice(i, i + CHUNK);
-    const results = await svc.recalculateAndPublishForVariants(batch);
+    const results = await svc.recalculateAndPublishForVariants(batch, undefined, { stockMoved: true });
     published += results.filter((r) => r.published).length;
     missing += results.filter((r) => r.projection === null).length;
     done += results.length;

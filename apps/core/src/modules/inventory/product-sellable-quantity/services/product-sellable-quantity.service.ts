@@ -31,10 +31,8 @@ type MergedTx = TxFor<MergedSchema>;
 
 export type SoldOutState = 'none' | 'partial' | 'all';
 
-const DATE_HIDDEN_REASONS: ReadonlySet<string> = new Set(['SALES_NOT_STARTED', 'SALES_ENDED']);
-
 export interface RecalculateOptions {
-  keepSaleMarks?: boolean;
+  stockMoved?: boolean;
 }
 
 // 목록의 품절 배지로 집계할 '실제 품절' 사유. 설정 미완(매칭없음 등)/판매기간/비활성은 제외.
@@ -408,11 +406,7 @@ export class ProductSellableQuantityService {
         });
 
         const hasGainedStock =
-          !options.keepSaleMarks &&
-          !!previous &&
-          previous.stockBoundQuantity <= 0 &&
-          projection.stockBoundQuantity > 0 &&
-          !(DATE_HIDDEN_REASONS.has(previous.reason) && !DATE_HIDDEN_REASONS.has(projection.reason));
+          options.stockMoved === true && (previous?.stockBoundQuantity ?? 0) <= 0 && projection.stockBoundQuantity > 0;
 
         if (hasGainedStock) {
           await trx
@@ -548,13 +542,14 @@ export class ProductSellableQuantityService {
     );
   }
 
-  async recalculateAndPublishForSku(skuId: string, tx?: AnyTx) {
-    return this.recalculateAndPublishForSkus([skuId], tx);
+  async recalculateAndPublishForSku(skuId: string, tx?: AnyTx, options: RecalculateOptions = {}) {
+    return this.recalculateAndPublishForSkus([skuId], tx, options);
   }
 
   async recalculateAndPublishForSkus(
     skuIds: string[],
     tx?: AnyTx,
+    options: RecalculateOptions = {},
   ): Promise<Array<{ projection: ProductSellableQuantityResult | null; published: boolean }>> {
     const uniqueSkuIds = [...new Set(skuIds.filter(Boolean))];
     if (uniqueSkuIds.length === 0) return [];
@@ -573,6 +568,7 @@ export class ProductSellableQuantityService {
         return this.recalculateAndPublishForVariants(
           rows.map((row) => row.variantId),
           trx,
+          options,
         );
       },
       tx as MergedTx | undefined,

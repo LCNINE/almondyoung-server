@@ -244,16 +244,12 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
       expect(skuMapping.applyHeldStock).not.toHaveBeenCalled();
     });
 
-    it('발행은 입고가 아니므로 판매 표시를 두고 다시 계산한다', async () => {
+    it('발행은 재고가 움직인 일이 아니므로 그런 표시 없이 다시 계산한다', async () => {
       const { publish, productSellableQuantity } = prepare();
 
       await publish();
 
-      expect(productSellableQuantity.recalculateAndPublishForVariants).toHaveBeenCalledWith(
-        ['variant'],
-        expect.anything(),
-        { keepSaleMarks: true },
-      );
+      expect(productSellableQuantity.recalculateAndPublishForVariants.mock.calls[0]).toHaveLength(2);
     });
   });
 
