@@ -202,11 +202,11 @@ describe('InboundReceiptKernel.putaway', () => {
     );
     const input = { receiptLineId: 'line', toLocationId: 'shelf', quantity: 3, eventKey: 'k' };
 
-    await kernel.putaway(input, tx as never);
+    await kernel.putaway({ ...input, journalId: 'journal' }, tx as never);
 
     expect(steps).toEqual(['stock', 'variants sku', 'locations zone,shelf']);
     expect(moveInternal).toHaveBeenCalledWith(
-      expect.objectContaining({ idempotencyKey: 'k', requireNewEvent: true }),
+      expect.objectContaining({ idempotencyKey: 'k', requireNewEvent: true, journalId: 'journal' }),
       tx,
     );
 

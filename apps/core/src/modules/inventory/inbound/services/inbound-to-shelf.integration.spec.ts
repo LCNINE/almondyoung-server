@@ -1,9 +1,10 @@
 import { randomUUID } from 'crypto';
 import * as postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { BadRequestError, ConflictError, NotFoundError } from '@app/shared';
 import { DbTx, wmsSchema, wmsTables } from '../../schema/inventory.schema';
+import { readShelfHistory } from '../../movement/services/shelf-history.reader';
 import {
   buildWiring,
   Database,
@@ -251,10 +252,12 @@ describeIfDb('입고하면서 선반까지 넣기 (PostgreSQL)', () => {
       lines: { lineId: string; quantity: number }[],
       toLocationId: string,
       idempotencyKey = randomUUID(),
+      actorId?: string,
     ) =>
       makeInboundService(db).putawayBatchFromOrigin(
         { lines, toLocationId, shelfInput: 'scan', rememberAsUsual: true, idempotencyKey },
         tx,
+        actorId,
       );
 
     async function receiveMany(tx: DbTx, warehouseId: string, skuId: string, quantities: number[]) {
@@ -287,6 +290,46 @@ describeIfDb('입고하면서 선반까지 넣기 (PostgreSQL)', () => {
           .where(and(eq(wmsTables.inboundWorkLogs.skuId, skuA.id), eq(wmsTables.inboundWorkLogs.type, 'PUTAWAY')));
         const lineByLog = new Map(logs.map((log) => [log.id, log.lineId]));
         expect(first.workLogIds.map((id) => lineByLog.get(id))).toEqual(lines.map((line) => line.lineId));
+      });
+    });
+
+    it('한 줄·묶음 적치의 작업자가 요청마다 저널 하나로 남고, 취소는 취소한 사람이 보인다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const { warehouse, skuA, shelf1 } = await seed(tx);
+        const [single, ...rest] = await receiveMany(tx, warehouse.id, skuA.id, [1, 2, 3]);
+        const [singleWorker, batchWorker, canceler] = [randomUUID(), randomUUID(), randomUUID()];
+        const service = makeInboundService(db);
+        const dto = { ...single, toLocationId: shelf1.id, idempotencyKey: randomUUID() };
+        const key = randomUUID();
+
+        const { workLogId } = await service.putawayFromOrigin(dto, tx, singleWorker);
+        await service.putawayFromOrigin(dto, tx, singleWorker);
+        await putawayBatch(tx, rest, shelf1.id, key, batchWorker);
+        await putawayBatch(tx, rest, shelf1.id, key, batchWorker);
+        await service.cancelPutaway({ workLogId, idempotencyKey: randomUUID() }, tx, canceler);
+
+        const journals = await tx
+          .select({ sourceType: wmsTables.stockJournals.sourceType, actorId: wmsTables.stockJournals.actorId })
+          .from(wmsTables.stockJournals)
+          .where(inArray(wmsTables.stockJournals.actorId, [singleWorker, batchWorker, canceler]));
+        expect(journals).toHaveLength(2);
+        expect(journals).toEqual(
+          expect.arrayContaining([
+            { sourceType: 'putaway', actorId: singleWorker },
+            { sourceType: 'putaway', actorId: batchWorker },
+          ]),
+        );
+
+        const { items } = await readShelfHistory(tx, { skuId: skuA.id, warehouseId: warehouse.id, kind: 'move' });
+        const actors = items.map(({ fromCode, quantity, actorId }) => `${fromCode} ${quantity} ${actorId}`);
+        expect(actors.sort()).toEqual(
+          [
+            `입고존 1 ${singleWorker}`,
+            `입고존 2 ${batchWorker}`,
+            `입고존 3 ${batchWorker}`,
+            `${shelf1.code} 1 ${canceler}`,
+          ].sort(),
+        );
       });
     });
 
@@ -344,12 +387,18 @@ describeIfDb('입고하면서 선반까지 넣기 (PostgreSQL)', () => {
         const [good, over] = await receiveMany(tx, warehouse.id, skuA.id, [2, 3]);
         const key = randomUUID();
         const before = await traces(tx, skuA.id, key);
+        const worker = randomUUID();
 
         await expect(
-          tx.transaction((savepoint) => putawayBatch(savepoint, [good, { ...over, quantity: 4 }], shelf1.id, key)),
+          tx.transaction((savepoint) =>
+            putawayBatch(savepoint, [good, { ...over, quantity: 4 }], shelf1.id, key, worker),
+          ),
         ).rejects.toThrow('quantity exceeds origin available');
 
         expect(before).toMatchObject({ logs: [], requests: [], usual: null });
+        expect(
+          await tx.select().from(wmsTables.stockJournals).where(eq(wmsTables.stockJournals.actorId, worker)),
+        ).toEqual([]);
         expect(await traces(tx, skuA.id, key)).toEqual(before);
       });
     });

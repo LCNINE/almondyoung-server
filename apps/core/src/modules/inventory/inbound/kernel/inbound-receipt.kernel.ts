@@ -65,6 +65,7 @@ export interface PutawayInput {
   quantity: number;
   eventKey: string;
   shelfInput?: PutawayShelfInput;
+  journalId?: string;
 }
 
 export type PutawayShelfInput = 'scan' | 'typed' | 'picked';
@@ -405,6 +406,7 @@ export class InboundReceiptKernel {
         toLocationId: input.toLocationId,
         quantity: input.quantity,
         reason: 'putaway_internal_move',
+        journalId: input.journalId,
         idempotencyKey: input.eventKey,
         requireNewEvent: true,
       },

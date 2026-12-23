@@ -2,6 +2,7 @@ import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
 import { BadRequestError } from '@app/shared';
 import { PutawayBatchRequestDto, SimpleInboundDto } from '../dto/simple-inbound.dto';
+import { wmsTables } from '../../schema/inventory.schema';
 import { rememberInboundShelf, rememberInboundShelves } from '../../core/services/usual-shelf';
 import { InboundService } from './inbound.service';
 
@@ -15,7 +16,18 @@ const WAREHOUSE = '11111111-1111-4111-8111-111111111111';
 const SKU_A = '22222222-2222-4222-8222-222222222222';
 const SKU_B = '33333333-3333-4333-8333-333333333333';
 const SHELF = '44444444-4444-4444-8444-444444444444';
-const TX = { tx: true };
+const ACTOR = 'abcdef55-5555-4555-8555-555555555555';
+const journals: Record<string, unknown>[] = [];
+const TX = {
+  insert: (table: unknown) => ({
+    values: (values: Record<string, unknown>) => {
+      expect(table).toBe(wmsTables.stockJournals);
+      journals.push(values);
+
+      return { returning: () => Promise.resolve([{ id: `journal-${journals.length}` }]) };
+    },
+  }),
+};
 const RECEIVED = { receipt: { id: 'receipt' }, lines: [] };
 
 function build() {
@@ -158,7 +170,10 @@ describe('InboundService 적치', () => {
     ...extra,
   });
 
-  beforeEach(() => jest.mocked(rememberInboundShelf).mockClear());
+  beforeEach(() => {
+    jest.mocked(rememberInboundShelf).mockClear();
+    journals.length = 0;
+  });
 
   it('한 줄 적치는 기존 이벤트 키와 응답 그대로이고, 가져온 선반을 덮지 않는 규칙으로 기억한다', async () => {
     const { service, putaway, withIdempotency } = build();
@@ -188,6 +203,7 @@ describe('InboundService 적치', () => {
             quantity: 2,
             shelfInput: 'scan',
             eventKey: 'inbound.putaway_batch:k:0',
+            journalId: 'journal-1',
           },
           {
             receiptLineId: LINE_A,
@@ -195,6 +211,7 @@ describe('InboundService 적치', () => {
             quantity: 1,
             shelfInput: 'scan',
             eventKey: 'inbound.putaway_batch:k:1',
+            journalId: 'journal-1',
           },
         ],
         TX,
@@ -202,6 +219,41 @@ describe('InboundService 적치', () => {
     ]);
     expect(jest.mocked(rememberInboundShelf).mock.calls).toEqual([[TX, SKU_A, SHELF, WAREHOUSE, 'actor']]);
     expect(result).toEqual({ success: true, usualShelfSet: true, workLogIds: ['log-1', 'log-2'] });
+  });
+
+  it.each([
+    ['uuid 인 작업자', ACTOR, ACTOR],
+    ['uuid 가 아닌 작업자', 'service-account', null],
+    ['작업자를 모르는 옛 요청', undefined, null],
+  ])('%s: 한 줄이든 묶음이든 요청마다 저널 하나를 만들어 모든 줄에 넘긴다', async (_label, actorId, recorded) => {
+    const { service, putaway, putawayLines } = build();
+
+    await service.putawayFromOrigin(
+      { lineId: LINE_A, toLocationId: SHELF, quantity: 1, idempotencyKey: 'k' },
+      undefined,
+      actorId,
+    );
+    await service.putawayBatchFromOrigin(batch(), undefined, actorId);
+
+    expect(journals).toEqual([
+      { sourceType: 'putaway', actorId: recorded },
+      { sourceType: 'putaway', actorId: recorded },
+    ]);
+    expect(putaway.mock.calls[0][0].journalId).toBe('journal-1');
+    expect(putawayLines.mock.calls[0][0].map((line: { journalId: string }) => line.journalId)).toEqual([
+      'journal-2',
+      'journal-2',
+    ]);
+  });
+
+  it('저장된 응답을 돌려주는 재시도는 저널을 만들지 않는다', async () => {
+    const { service, withIdempotency } = build();
+    withIdempotency.mockResolvedValue({ success: true });
+
+    await service.putawayFromOrigin({ lineId: LINE_A, toLocationId: SHELF, quantity: 1, idempotencyKey: 'k' });
+    await service.putawayBatchFromOrigin(batch());
+
+    expect(journals).toEqual([]);
   });
 
   it('가장 긴 멱등 키와 200줄에서도 이벤트 키가 원장 칸(128자)에 들어간다', async () => {

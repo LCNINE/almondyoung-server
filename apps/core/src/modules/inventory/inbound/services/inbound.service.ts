@@ -26,6 +26,7 @@ import { toHistoryCancelBlockReason } from './inbound-receipt-policy';
 import { getTableColumns } from 'drizzle-orm';
 import { InboundReceipt } from '../../schema/inventory.schema';
 import { ReplayableDates } from '../../shared/mappers/stored-date';
+import { UUID_PATTERN } from '../../stock-projection/dto/stock-summary-by-group.dto';
 import { rememberInboundShelf, rememberInboundShelves } from '../../core/services/usual-shelf';
 
 @Injectable()
@@ -401,6 +402,7 @@ export class InboundService {
       dto.idempotencyKey,
       warehouseRequest(dto, actorId),
       async (tx) => {
+        const journalId = await this.createPutawayJournal(tx, actorId);
         const line = await this.receiptKernel.putaway(
           {
             receiptLineId: dto.lineId,
@@ -408,6 +410,7 @@ export class InboundService {
             quantity: dto.quantity,
             shelfInput: dto.shelfInput,
             eventKey: `${warehouseEndpoint('inbound.putaway', dto)}:${dto.idempotencyKey}`,
+            journalId,
           },
           tx,
         );
@@ -438,6 +441,7 @@ export class InboundService {
       dto.idempotencyKey,
       warehouseRequest(dto, actorId),
       async (tx) => {
+        const journalId = await this.createPutawayJournal(tx, actorId);
         const { skuId, warehouseId, workLogIds } = await this.receiptKernel.putawayLines(
           dto.lines.map((line, i) => ({
             receiptLineId: line.lineId.toLowerCase(),
@@ -446,6 +450,7 @@ export class InboundService {
             shelfInput: dto.shelfInput,
             // 원장 키 칸이 128자라 줄 id 대신 순번을 붙인다 — 본문이 같아야 재생되므로 순번도 같다.
             eventKey: `${endpoint}:${dto.idempotencyKey}:${i}`,
+            journalId,
           })),
           tx,
         );
@@ -456,6 +461,15 @@ export class InboundService {
       },
       tx,
     );
+  }
+
+  private async createPutawayJournal(tx: DbTx, actorId: string | undefined): Promise<string> {
+    const [journal] = await tx
+      .insert(wmsTables.stockJournals)
+      .values({ sourceType: 'putaway', actorId: actorId && UUID_PATTERN.test(actorId) ? actorId : null })
+      .returning();
+
+    return journal.id;
   }
 
   // 적치 취소
