@@ -34,6 +34,8 @@ export function generateJwtTokenForAuthIdentity(
       actor_id: entityId ?? '',
       actor_type: actorType,
       auth_identity_id: authIdentity?.id ?? '',
+      // 코어의 /auth/token/refresh 는 이 값이 없는 토큰을 401 로 거절한다.
+      ...(authProvider ? { auth_provider: authProvider } : {}),
       app_metadata: {
         [entityIdKey]: entityId,
       },
