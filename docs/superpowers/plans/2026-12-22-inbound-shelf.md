@@ -134,7 +134,7 @@
 
 - [ ] Step 1: `parseShelfCode` 실패 스펙 → 구현.
 - [ ] Step 2: `ShelfField` 스펙 — Spec 1~7 각각, Enter 만으로 생성 요청이 나가지 않음, 검색 중 Enter 는 정확 일치 조회 뒤 고름, Esc 가 창을 닫지 않음.
-- [ ] Step 3: `IoDialog` 스펙 — 요청 본문 `items: [{ skuId, quantity, locationId, rememberAsUsual?, memo? }]`(선반을 골랐고 `usualShelfId` 가 없거나 고른 선반과 같을 때만 `rememberAsUsual: true`), 선반을 비운 품목은 `locationId` 키 자체가 없음, Spec 9·10·11, 출고 창의 본문·화면이 그대로. 바코드입고는 Spec 12 각 줄.
+- [ ] Step 3: `IoDialog` 스펙 — 요청 본문 `items: [{ skuId, quantity, locationId, rememberAsUsual?, memo? }]`(선반을 골랐고 `canRememberUsual` 일 때만 `rememberAsUsual: true`), 선반을 비운 품목은 `locationId` 키 자체가 없음, Spec 9·10·11, 출고 창의 본문·화면이 그대로. 바코드입고는 Spec 12 각 줄.
 - [ ] Step 4: 구현. 하이픈 없이 적은 말은 `parseShelfCode` 로 바꾸거나 열·랙까지만 끊어(`z02` → `Z-02`) 검색한다. 모양은 시안: 목록 너비 290px, 둥근 10px, 줄 높이 38px, 빨간 테두리 `#d70015`.
 - [ ] Step 5: `npx vitest run --maxWorkers=2 <바꾼 스펙>`, `npx tsc -b` 통과. 커밋.
 
