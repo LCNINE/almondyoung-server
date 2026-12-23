@@ -10,6 +10,7 @@ export type DescriptionNode = {
   ordered?: boolean | null;
   start?: number | null;
   checked?: boolean | null;
+  spread?: boolean | null;
   attributes?: Record<string, unknown> | null;
   children?: DescriptionNode[];
   position?: { start: { offset?: number }; end: { offset?: number } };
@@ -226,7 +227,7 @@ class DescriptionLayout {
       list.ordered ||
       items.length > MAX_POINTS ||
       items.some(isTask) ||
-      contains(list, isHashtags)
+      countHashtags([list]) > 0
     ) {
       return null;
     }
@@ -518,7 +519,7 @@ function isEvidence(node: DescriptionNode): boolean {
 }
 
 function isHashtags(node: DescriptionNode): boolean {
-  const children = (node.children ?? []).filter(({ name }) => name !== PRODUCT_IMAGE_DIRECTIVE_NAME);
+  const children = (node.children ?? []).filter((child) => !isBrokenPhoto(child));
 
   return (
     node.type === 'paragraph' &&
@@ -527,8 +528,26 @@ function isHashtags(node: DescriptionNode): boolean {
   );
 }
 
+function isBrokenPhoto(node: DescriptionNode): boolean {
+  return node.name === PRODUCT_IMAGE_DIRECTIVE_NAME && !parseProductImageDirective(node).ok;
+}
+
 function countHashtags(nodes: DescriptionNode[]): number {
-  return nodes.reduce((count, node) => count + (isHashtags(node) ? 1 : countHashtags(node.children ?? [])), 0);
+  return nodes.reduce((count, node) => count + (isHashtags(node) ? 1 : countHashtags(drawnChildren(node))), 0);
+}
+
+function drawnChildren(node: DescriptionNode): DescriptionNode[] {
+  const children = node.children ?? [];
+
+  if (node.type !== 'list' || isLooseList(node)) {
+    return children;
+  }
+
+  return children.flatMap((item) => (item.children ?? []).filter(({ type }) => type !== 'paragraph'));
+}
+
+function isLooseList(list: DescriptionNode): boolean {
+  return Boolean(list.spread) || (list.children ?? []).some((item) => item.spread ?? (item.children ?? []).length > 1);
 }
 
 function hasPhoto(node: DescriptionNode): boolean {

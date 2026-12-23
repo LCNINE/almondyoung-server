@@ -50,6 +50,17 @@ describe('comparePreservation', () => {
     expect(wrong.actual).not.toEqual(wrong.expected);
   });
 
+  it('작은따옴표가 있는 해시태그 줄도 마지막 해시태그 줄로 본다', () => {
+    const badges = '<div class="not-prose mt-6"><span>#men&#x27;s</span><span>#b</span><span>#c</span></div>';
+    const { expected, actual } = comparePreservation(
+      `<h1>제목</h1><h2>가</h2><p>글 가</p>${badges}`,
+      `<h1>제목</h1>${first}${badges}`,
+    );
+
+    expect(actual).toEqual(expected);
+    expect(actual).toContain('#men&#x27;s');
+  });
+
   it('전각 공백이 사라지면 다르다', () => {
     const { expected, actual } = comparePreservation('<p>\u3000글</p>', '<p>글</p>');
 
@@ -307,6 +318,39 @@ describe('toDescriptionBlocks', () => {
     it('할 일 목록과 겹친 목록은 points 로 바꾸지 않는다', () => {
       expect(kinds(layout(TITLE, '## 목록', '- [ ] 하나'))).toEqual(['hero', 'folded']);
       expect(kinds(layout(TITLE, '## 목록', '- 하나', '  - 둘'))).toEqual(['hero', 'folded']);
+    });
+
+    it('붙여 쓴 목록의 해시태그 항목은 글이라 points 가 된다', () => {
+      expect(layout(TITLE, '## 가', '- #a #b #c', '- text').slice(1)).toEqual([
+        {
+          kind: 'points',
+          heading: '가',
+          items: [
+            { title: '#a #b #c', text: '' },
+            { title: 'text', text: '' },
+          ],
+        },
+      ]);
+      expect(kinds(layout(TITLE, '## 가', '- #a #b #c', '', '- text'))).toEqual(['hero', 'folded']);
+    });
+
+    it('마지막 문단에 그려지는 사진이 있으면 해시태그 줄로 옮기지 않는다', () => {
+      const last = `#a #b #c :product-image{fileId="${image(1).fileId}"}`;
+
+      expect(layout('# T', '## A', 'one', '## B', '### color', 'two', '', last).slice(1)).toEqual([
+        { kind: 'section', heading: 'B', markdown: '' },
+        { kind: 'plain', markdown: `### color\ntwo\n\n${last}` },
+        { kind: 'folded', heading: 'A', markdown: 'one', questions: [] },
+      ]);
+    });
+
+    it('마지막 문단의 깨진 사진은 그려지지 않아 해시태그 줄로 옮긴다', () => {
+      const last = '#a #b #c :product-image{fileId="x"}';
+
+      expect(layout('# T', '## A', 'one', '', last).slice(1)).toEqual([
+        { kind: 'folded', heading: 'A', markdown: 'one', questions: [] },
+        { kind: 'plain', markdown: last },
+      ]);
     });
 
     it('해시태그 줄은 접은 구역에 넣지 않고 맨 끝에 둔다', () => {

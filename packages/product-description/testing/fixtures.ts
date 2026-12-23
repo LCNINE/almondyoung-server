@@ -124,6 +124,33 @@ ${photo(3)}
 `,
   },
   {
+    name: '마지막 해시태그 문단에 사진이 있는 글',
+    kinds: ['hero', 'section', 'plain', 'folded'],
+    markdown: `# T
+## A
+one
+## B
+### color
+two
+
+#a #b #c :product-image{fileId="018f70fb-8a0f-7d44-9f1b-4d6f563a0001"}`,
+  },
+  {
+    name: '붙여 쓴 목록의 해시태그와 작은따옴표가 있는 해시태그 줄',
+    kinds: ['hero', 'points', 'folded', 'plain'],
+    markdown: `# T
+
+## A
+- #a #b #c
+- text
+
+## B
+one
+
+#men's #b #c
+`,
+  },
+  {
     name: '글과 사진이 번갈아 나오는 글',
     kinds: ['hero', 'feature', 'steps'],
     markdown: `# **가벼운** 브러쉬

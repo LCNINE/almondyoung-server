@@ -1,4 +1,5 @@
 import type { DescriptionNode } from '../description-layout';
+import { PRODUCT_IMAGE_DIRECTIVE_NAME } from '../directive';
 import { parseHashtagParagraph } from '../hashtag-paragraph';
 
 const KEPT_TAGS = ['h1', 'h2', 'h3', 'h4', 'strong', 'em', 'del', 'a', 'code', 'li', 'blockquote', 'td', 'th'];
@@ -27,6 +28,8 @@ export function toHtml(node: DescriptionNode): string {
       return `<img src="${node.url}"/>`;
     case 'leafDirective':
       return `<img src="${node.attributes?.fileId}"/>`;
+    case 'textDirective':
+      return node.name === PRODUCT_IMAGE_DIRECTIVE_NAME ? `<img src="${node.attributes?.fileId}"/>` : children();
     case 'heading':
       return wrap(`h${node.depth}`);
     case 'listItem':
@@ -105,7 +108,7 @@ function foldsOf(tokens: string[]): string[][] {
 function splitHashtags(html: string): { body: string; hashtags: string } {
   const last = LAST_BADGES.exec(html) ?? LAST_PARAGRAPH.exec(html);
 
-  if (!last || !parseHashtagParagraph(last[1].replace(/<[^>]+>/g, ' '))) {
+  if (!last || !parseHashtagParagraph(decodeHtml(last[1].replace(/<[^>]+>/g, ' ')))) {
     return { body: html, hashtags: '' };
   }
 
@@ -124,6 +127,16 @@ function toSections(tokens: string[]): string[][] {
   }
 
   return sections;
+}
+
+function decodeHtml(value: string): string {
+  return value
+    .replace(/&#x([0-9a-f]+);/gi, (_, code: string) => String.fromCodePoint(parseInt(code, 16)))
+    .replace(/&#(\d+);/g, (_, code: string) => String.fromCodePoint(Number(code)))
+    .replace(/&quot;/g, '"')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
 }
 
 function escapeHtml(value: string): string {
