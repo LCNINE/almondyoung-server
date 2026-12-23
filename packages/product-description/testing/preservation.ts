@@ -47,67 +47,76 @@ export function toHtml(node: DescriptionNode): string {
   }
 }
 
-type Rendered = { rest: string[]; folded: string[][] };
+const FOLD_START = '<fold>';
+const FOLD_END = '</fold>';
 
-export function comparePreservation(original: string, layout: string): { expected: Rendered; actual: Rendered } {
+export function comparePreservation(original: string, layout: string): { expected: string[]; actual: string[] } {
   const actual = readTokens(layout);
-  const expected: Rendered = { rest: [], folded: [] };
+  const folds = foldsOf(actual);
+  const { sections, hashtags } = toSections(readTokens(original));
+  const kept: string[] = [];
+  const folded: string[] = [];
 
-  for (const section of toSections(readTokens(original).rest)) {
-    const next = actual.folded[expected.folded.length];
-
-    if (next && next.join('\n') === section.join('\n')) {
-      expected.folded.push(section);
+  for (const section of sections) {
+    if (folds[0]?.join('\n') === section.join('\n')) {
+      folds.shift();
+      folded.push(FOLD_START, ...section, FOLD_END);
     } else {
-      expected.rest.push(...section);
+      kept.push(...section);
     }
   }
 
-  return { expected, actual };
+  return { expected: [...kept, ...folded, ...hashtags], actual };
 }
 
-function readTokens(html: string): Rendered {
-  const result: Rendered = { rest: [], folded: [] };
+function readTokens(html: string): string[] {
+  const tokens: string[] = [];
   const visible = html.replace(/<figcaption[^>]*>.*?<\/figcaption>/g, '').replace(/<link[^>]*>/g, '');
   let depth = 0;
 
   for (const [chunk, closing, tag, attributes] of Array.from(visible.matchAll(/<(\/?)(\w+)([^>]*)>|[^<]+/g))) {
-    if (tag === 'details') {
-      depth += closing ? -1 : 1;
-
-      if (!closing && depth === 1) {
-        result.folded.push([]);
+    if (!tag) {
+      tokens.push(...chunk.split(/[ \t\r\n]+/).filter(Boolean));
+    } else if (tag === 'details') {
+      if (depth === (closing ? 1 : 0)) {
+        tokens.push(closing ? FOLD_END : FOLD_START);
       }
 
-      continue;
-    }
-
-    const target = depth > 0 ? result.folded[result.folded.length - 1] : result.rest;
-
-    if (!tag) {
-      target.push(...chunk.split(/\s+/).filter(Boolean));
+      depth += closing ? -1 : 1;
     } else if (tag === 'img') {
-      target.push(`img ${/src="([^"]*)"/.exec(attributes)?.[1]}`);
+      tokens.push(`img ${/src="([^"]*)"/.exec(attributes)?.[1]}`);
     } else if (KEPT_TAGS.includes(tag)) {
-      target.push(`<${closing}${tag}${/ href="[^"]*"/.exec(attributes)?.[0] ?? ''}>`);
+      tokens.push(`<${closing}${tag}${/ href="[^"]*"/.exec(attributes)?.[0] ?? ''}>`);
     }
   }
 
-  return result;
+  return tokens;
 }
 
-function toSections(tokens: string[]): string[][] {
+function foldsOf(tokens: string[]): string[][] {
+  return tokens.flatMap((token, index) =>
+    token === FOLD_START ? [tokens.slice(index + 1, tokens.indexOf(FOLD_END, index))] : [],
+  );
+}
+
+function toSections(tokens: string[]): { sections: string[][]; hashtags: string[] } {
+  let end = tokens.length;
+
+  while (end > 0 && /^#[^#]/.test(tokens[end - 1])) {
+    end -= 1;
+  }
+
   const sections: string[][] = [[]];
 
-  for (const token of tokens) {
-    if (['<h1>', '<h2>'].includes(token) || /^#[^\s#]/.test(token)) {
+  for (const token of tokens.slice(0, end)) {
+    if (['<h1>', '<h2>'].includes(token)) {
       sections.push([]);
     }
 
     sections[sections.length - 1].push(token);
   }
 
-  return sections;
+  return { sections, hashtags: tokens.slice(end) };
 }
 
 function escapeHtml(value: string): string {

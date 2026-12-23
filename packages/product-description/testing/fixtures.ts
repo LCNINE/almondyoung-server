@@ -1,3 +1,4 @@
+import type { DescriptionBlock } from '../description-layout';
 import { createProductImageDirective } from '../directive';
 
 export const photo = (n: number, alt = `사진 ${n}`) =>
@@ -43,11 +44,59 @@ A. 50개예요.
 #브러쉬 #속눈썹 #펌
 `;
 
-export const LAYOUT_FIXTURES: { name: string; markdown: string }[] = [
-  { name: 'AI 초안', markdown: draft },
-  { name: '줄 끝이 CRLF 인 글', markdown: draft.replace(/\n/g, '\r\n') },
+type Kind = DescriptionBlock['kind'];
+
+const DRAFT_KINDS: Kind[] = ['hero', 'points', 'section', 'feature', 'feature', 'folded', 'folded', 'folded', 'plain'];
+
+export const LAYOUT_FIXTURES: { name: string; kinds: Kind[]; markdown: string }[] = [
+  { name: 'AI 초안', kinds: DRAFT_KINDS, markdown: draft },
+  { name: '줄 끝이 CRLF 인 글', kinds: DRAFT_KINDS, markdown: draft.replace(/\n/g, '\r\n') },
+  { name: '줄 끝이 CR 인 글', kinds: DRAFT_KINDS, markdown: draft.replace(/\n/g, '\r') },
+  {
+    name: '여러 줄로 쓴 기울임 근거',
+    kinds: ['hero', 'feature'],
+    markdown: '# T\r### F\r*[read\rmore](/guide)*',
+  },
+  {
+    name: '전각 공백이 있는 글',
+    kinds: ['hero', 'feature', 'points', 'folded'],
+    markdown: `# 결\u3000**한 올**
+
+### 헤드\u3000 **길이**
+\u3000들여쓴 글
+
+## 좋은 점
+- **소재**\u3000스테인리스
+- **색**: \u3000검정
+- **무게** 가벼움\u3000
+
+## 질문
+**Q. 하나?**
+\u3000답
+`,
+  },
+  {
+    name: '다르게 읽히는 구역에 사진 3장이 있는 글',
+    kinds: ['hero', 'plain', 'folded'],
+    markdown: `# 제목
+
+## 사용 시 주의사항
+**Q. 둘?**
+2. 둘째 답
+
+${photo(1)}
+${photo(2)}
+${photo(3)}
+
+끝
+
+## 뒤
+글
+`,
+  },
   {
     name: '글과 사진이 번갈아 나오는 글',
+    kinds: ['hero', 'feature', 'steps'],
     markdown: `# **가벼운** 브러쉬
 
 ### 헤드
@@ -84,6 +133,7 @@ ${photo(8)}
   },
   {
     name: '사진이 글보다 먼저 나오는 글',
+    kinds: ['hero', 'feature', 'steps'],
     markdown: `# 브러쉬
 
 ### 헤드
@@ -103,6 +153,7 @@ ${photo(4)}
   },
   {
     name: '잘라 내면 다르게 읽히는 질문',
+    kinds: ['hero', 'plain', 'plain', 'folded', 'folded'],
     markdown: `# 제목
 
 ## 질문
@@ -124,6 +175,7 @@ ${photo(4)}
   },
   {
     name: '표와 인용과 겹친 목록이 있는 글',
+    kinds: ['hero', 'plain', 'plain', 'plain', 'feature', 'steps', 'plain', 'plain', 'folded', 'folded'],
     markdown: `# 색소 1 # 2
 
 첫 문단 [링크](https://example.com) 와 \`코드\`
@@ -191,5 +243,9 @@ export const UNCHANGED_FIXTURES: { name: string; markdown: string }[] = [
   {
     name: '밑줄로 쓴 제목',
     markdown: '제목이에요\n===\n\n## 소개\n글이에요.\n\n### 특징\n- 하나',
+  },
+  {
+    name: '밑줄로 쓴 해시태그 제목',
+    markdown: '#제목이에요\n===\n\n## 소개\n글이에요.',
   },
 ];

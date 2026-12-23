@@ -1,7 +1,7 @@
 import { type DescriptionBlock, toDescriptionBlocks, toInlineMarkdown } from './description-layout';
 import { parseMarkdown as parse } from './testing/parse-markdown';
-import { toHtml } from './testing/preservation';
-import { photo, UNCHANGED_FIXTURES } from './testing/fixtures';
+import { comparePreservation, toHtml } from './testing/preservation';
+import { LAYOUT_FIXTURES, photo, UNCHANGED_FIXTURES } from './testing/fixtures';
 
 const layout = (...lines: string[]) => toDescriptionBlocks(lines.join('\n'), parse);
 const kinds = (blocks: DescriptionBlock[]) => blocks.map((block) => block.kind);
@@ -13,7 +13,43 @@ const photos = (...numbers: number[]) => ({ kind: 'photos', images: numbers.map(
 const TITLE = '# 브러쉬';
 const HERO = { kind: 'hero', title: '브러쉬', emphasis: null, hook: null, image: null };
 
+describe('comparePreservation', () => {
+  const original = '<h1>제목</h1><p>앞</p><h2>가</h2><p>글 가</p><h2>나</h2><p>글 나</p><p>#하나 #둘 #셋</p>';
+  const title = '<h1>제목</h1><p>앞</p>';
+  const first = '<details><summary><h2>가</h2></summary><p>글 가</p></details>';
+  const second = '<details><summary><h2>나</h2></summary><p>글 나</p></details>';
+  const hashtags = '<p>#하나 #둘 #셋</p>';
+
+  it('접은 구역이 해시태그 앞, 맨 아래에 있으면 같다', () => {
+    const { expected, actual } = comparePreservation(original, title + first + second + hashtags);
+
+    expect(actual).toEqual(expected);
+  });
+
+  it.each([
+    ['접은 구역이 맨 위', first + title + second + hashtags],
+    ['접은 구역끼리 바뀜', title + second + first + hashtags],
+    ['해시태그가 접은 구역 앞', title + hashtags + first + second],
+    ['접지 않은 구역이 접은 구역 뒤', `${title}${first}<h2>나</h2><p>글 나</p>${hashtags}`],
+    ['글이 사라짐', `${title}${first}<details><h2>나</h2></details>${hashtags}`],
+  ])('순서나 글이 다르면 다르다: %s', (_, html) => {
+    const { expected, actual } = comparePreservation(original, html);
+
+    expect(actual).not.toEqual(expected);
+  });
+
+  it('전각 공백이 사라지면 다르다', () => {
+    const { expected, actual } = comparePreservation('<p>\u3000글</p>', '<p>글</p>');
+
+    expect(actual).not.toEqual(expected);
+  });
+});
+
 describe('toDescriptionBlocks', () => {
+  it.each(LAYOUT_FIXTURES)('$name: 정한 블록으로 나눈다', ({ markdown, kinds: expected }) => {
+    expect(kinds(toDescriptionBlocks(markdown, parse))).toEqual(expected);
+  });
+
   describe('마크다운과 보이는 모습', () => {
     it('맨 위 제목, 한 줄 소개, 바로 뒤 사진은 hero 가 된다', () => {
       expect(layout('# 솔모 없이', '> 브러쉬예요', '', photo(1))).toEqual([
@@ -221,6 +257,31 @@ describe('toDescriptionBlocks', () => {
       ]);
     });
 
+    it('다르게 읽히는 구역은 사진 3장이 있어도 원문 전체를 한 덩어리로 둔다', () => {
+      const section = ['## 사용 시 주의사항', '**Q. 둘?**', '2. 답', '', photo(1), photo(2), photo(3), '', '끝'];
+
+      expect(layout(TITLE, ...section)).toEqual([HERO, { kind: 'plain', markdown: section.join('\n') }]);
+    });
+
+    it('전각 공백은 잘라 내지 않는다', () => {
+      const [hero, points] = layout('# 결\u3000**한 올**', '## 점', '- **소재**\u3000강철', '- **색** 검정\u3000');
+
+      expect(hero).toMatchObject({ title: '결\u3000**한 올**', emphasis: null });
+      expect(points).toMatchObject({
+        items: [
+          { title: '**소재**\u3000강철', text: '' },
+          { title: '**색**', text: '검정\u3000' },
+        ],
+      });
+    });
+
+    it('100번 겹친 인용도 금방 나눈다', () => {
+      const started = Date.now();
+
+      expect(kinds(layout(TITLE, '## 인용', `${'> '.repeat(100)}글`))).toEqual(['hero', 'folded']);
+      expect(Date.now() - started).toBeLessThan(1000);
+    });
+
     it('할 일 목록과 겹친 목록은 points 로 바꾸지 않는다', () => {
       expect(kinds(layout(TITLE, '## 목록', '- [ ] 하나'))).toEqual(['hero', 'folded']);
       expect(kinds(layout(TITLE, '## 목록', '- 하나', '  - 둘'))).toEqual(['hero', 'folded']);
@@ -246,6 +307,23 @@ describe('toDescriptionBlocks', () => {
 
     it.each(UNCHANGED_FIXTURES)('$name', ({ markdown }) => {
       expect(toDescriptionBlocks(markdown, parse)).toEqual([{ kind: 'plain', markdown }]);
+    });
+
+    it.each([1, 2, 5])('나누다가 %d번째 읽기에서 오류가 나면 글 전체를 그대로 둔다', (failing) => {
+      const markdown = '# 제목\n\n### 헤드\n글\n\n## 가\n글';
+      let calls = 0;
+      const broken = (piece: string) => {
+        calls += 1;
+
+        if (calls === failing) {
+          throw new TypeError('broken');
+        }
+
+        return parse(piece);
+      };
+
+      expect(toDescriptionBlocks(markdown, broken)).toEqual([{ kind: 'plain', markdown }]);
+      expect(calls).toBe(failing);
     });
 
     it('여러 줄 인용은 소개로 쓰지 않고 그대로 둔다', () => {

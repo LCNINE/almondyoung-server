@@ -64,6 +64,19 @@ const DESCRIPTION = [
   'A. 네, 돼요.',
 ].join('\n');
 
+const LEGACY_HTML: Record<string, string> = {
+  '제목 없이 시작하는 글':
+    '<div class="pd-markdown"><p>안녕하세요.</p><h2>소개</h2><ul><li><p>하나</p></li><li><p>둘</p></li></ul><h2>사용 시 주의사항</h2><ul><li><p>셋</p></li></ul></div>',
+  '표와 해시태그':
+    '<div class="pd-markdown"><h2>규격</h2><table><tbody><tr><td>가</td><td>나</td></tr><tr><td>다</td><td>라</td></tr></tbody></table><p><a href="https://a.example">링크</a> &lt;b&gt;굵게&lt;/b&gt;</p><p>#가 #나 #다</p></div>',
+  '사진과 질문과 깨진 사진':
+    '<div class="pd-markdown"><img src="018f70fb-8a0f-7d44-9f1b-4d6f563a0001"><p><strong>Q. 되나요?</strong>\nA. 네.</p><img src="x"><h1>뒤에 오는 제목</h1></div>',
+  '밑줄로 쓴 제목':
+    '<div class="pd-markdown"><h1>제목이에요</h1><h2>소개</h2><p>글이에요.</p><h3>특징</h3><ul><li><p>하나</p></li></ul></div>',
+  '밑줄로 쓴 해시태그 제목':
+    '<div class="pd-markdown"><h1>#제목이에요</h1><h2>소개</h2><p>글이에요.</p></div>',
+};
+
 const layoutOf = (container: HTMLElement) =>
   container.querySelector('.pd-layout');
 
@@ -113,12 +126,10 @@ it('사진 모음은 alt 가 있을 때만 이름을 보여 준다', () => {
 
 it.each(UNCHANGED_FIXTURES)(
   '$name: 지금 모습 그대로 그린다',
-  ({ markdown }) => {
+  ({ name, markdown }) => {
     const { container } = render(<ProductDescriptionLayout value={markdown} />);
-    const current = document.createElement('div');
-    current.innerHTML = `<div class="pd-markdown">${mockHtml(markdown)}</div>`;
 
-    expect(container.innerHTML).toBe(current.innerHTML);
+    expect(container.innerHTML).toBe(LEGACY_HTML[name]);
   }
 );
 

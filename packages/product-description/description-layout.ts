@@ -47,26 +47,29 @@ const MIN_GALLERY_PHOTOS = 3;
 const REFERENCE_TYPES = ['definition', 'footnoteDefinition'];
 
 export function toDescriptionBlocks(markdown: string, parse: Parse): DescriptionBlock[] {
-  const nodes = parse(markdown).children ?? [];
+  try {
+    return split(markdown.replace(/\r\n?/g, '\n'), parse) ?? [{ kind: 'plain', markdown }];
+  } catch {
+    // 나누다가 실패해도 상품 페이지는 원래 글로 보여 준다
+    return [{ kind: 'plain', markdown }];
+  }
+}
+
+function split(source: string, parse: Parse): DescriptionBlock[] | null {
+  const nodes = parse(source).children ?? [];
   const title = nodes[0];
-  const whole: DescriptionBlock[] = [{ kind: 'plain', markdown }];
 
   if (
     !isHeading(title, 1) ||
     !title.children?.length ||
-    markdown[startOf(title)] !== '#' ||
-    markdown.startsWith('\uFEFF') ||
+    !/^#([ \t\n]|$)/.test(source.slice(startOf(title), endOf(title))) ||
+    source.startsWith('\uFEFF') ||
     nodes.some((node) => contains(node, ({ type }) => REFERENCE_TYPES.includes(type)))
   ) {
-    return whole;
+    return null;
   }
 
-  const layout = new DescriptionLayout(markdown, parse);
-
-  return unlessMismatch(
-    () => layout.build(title, nodes.slice(1)),
-    () => whole,
-  );
+  return new DescriptionLayout(source, parse).build(title, nodes.slice(1));
 }
 
 export function toInlineMarkdown(text: string): string {
@@ -74,18 +77,6 @@ export function toInlineMarkdown(text: string): string {
 }
 
 class PieceMismatch extends Error {}
-
-function unlessMismatch<T>(build: () => T, fallback: () => T): T {
-  try {
-    return build();
-  } catch (error) {
-    if (error instanceof PieceMismatch) {
-      return fallback();
-    }
-
-    throw error;
-  }
-}
 
 class DescriptionLayout {
   constructor(
@@ -102,12 +93,7 @@ class DescriptionLayout {
     const last = content.length > 0 ? content[content.length - 1] : undefined;
     const hashtags = last && isHashtags(last) ? last : null;
     const sections = toSections(hashtags ? content.slice(0, -1) : content);
-    const blocks = sections.flatMap((section) =>
-      unlessMismatch(
-        () => this.sectionBlocks(section),
-        () => this.plain(section.heading ? [section.heading, ...section.nodes] : section.nodes),
-      ),
-    );
+    const blocks = sections.flatMap((section) => this.sectionOrWhole(section));
 
     return [
       { kind: 'hero', ...this.splitTitle(title), hook: quote, image },
@@ -115,6 +101,20 @@ class DescriptionLayout {
       ...blocks.filter((block) => block.kind === 'folded'),
       ...(hashtags ? this.plain([hashtags]) : []),
     ];
+  }
+
+  private sectionOrWhole(section: Section): DescriptionBlock[] {
+    try {
+      return this.sectionBlocks(section);
+    } catch (error) {
+      if (!(error instanceof PieceMismatch)) {
+        throw error;
+      }
+
+      const nodes = section.heading ? [section.heading, ...section.nodes] : section.nodes;
+
+      return [{ kind: 'plain', markdown: this.blocks(nodes) }];
+    }
   }
 
   private sectionBlocks({ heading, nodes }: Section): DescriptionBlock[] {
@@ -206,7 +206,11 @@ class DescriptionLayout {
       } else if (image) {
         content.push({ kind: 'photos', images: [image] });
       } else {
-        content.push({ kind: isEvidence(node) ? 'evidence' : 'text', markdown: this.blocks([node]) });
+        content.push(
+          isEvidence(node)
+            ? { kind: 'evidence', markdown: this.inner(node) }
+            : { kind: 'text', markdown: this.blocks([node]) },
+        );
       }
     }
 
@@ -234,14 +238,14 @@ class DescriptionLayout {
     }
 
     const rest = this.source.slice(endOf(strong), endOf(paragraph));
-    const [separator] = /^(\s*[:：])?(\s+|$)/.exec(rest) ?? [];
+    const [separator] = /^([ \t\n]*[:：])?([ \t\n]+|$)/.exec(rest) ?? [];
 
     if (separator === undefined) {
       return whole;
     }
 
-    const title = this.source.slice(startOf(strong), endOf(strong)) + separator.trimEnd();
-    const text = rest.slice(separator.length).trimEnd();
+    const title = this.source.slice(startOf(strong), endOf(strong)) + trimEnd(separator);
+    const text = trimEnd(rest.slice(separator.length));
 
     this.verify([toInlineMarkdown(title), toInlineMarkdown(text)], paragraph?.children ?? [], true);
 
@@ -283,7 +287,7 @@ class DescriptionLayout {
       return { question, answer: this.blocks(following) };
     }
 
-    const own = this.source.slice(startOf(rest[0]), endOf(node)).trimStart();
+    const own = this.source.slice(startOf(rest[0]), endOf(node)).replace(/^[ \t\n]+/, '');
     const end = endOf(following[following.length - 1] ?? node);
     const answer = this.source.slice(endOf(node) - own.length, end);
 
@@ -312,11 +316,11 @@ class DescriptionLayout {
     const whole = this.inner(heading);
     const before = this.source.slice(startOf(children[0]), startOf(last));
 
-    if (last?.type !== 'strong' || whole.includes('\n') || !/\S\s+$/.test(before)) {
+    if (last?.type !== 'strong' || whole.includes('\n') || !/[^ \t\n][ \t\n]+$/.test(before)) {
       return { title: whole, emphasis: null };
     }
 
-    const title = before.trimEnd();
+    const title = trimEnd(before);
 
     this.verify([toInlineMarkdown(title)], children.slice(0, -1), true);
 
@@ -408,23 +412,37 @@ class DescriptionLayout {
   }
 }
 
-function signatureOf(nodes: DescriptionNode[]): string {
-  const merged: { type: string; [key: string]: unknown }[] = [];
+type ComparableNode = Omit<DescriptionNode, 'children'> & { children?: ComparableNode[] };
 
-  for (const { position, children, ...rest } of nodes) {
-    const text = rest.type === 'text' ? (rest.value ?? '').replace(/\s+/g, '') : null;
+function signatureOf(nodes: DescriptionNode[]): string {
+  return JSON.stringify(toComparable(nodes));
+}
+
+function toComparable(nodes: DescriptionNode[]): ComparableNode[] {
+  const merged: ComparableNode[] = [];
+
+  for (const node of nodes) {
     const last = merged[merged.length - 1];
 
-    if (text === null) {
-      merged.push({ ...rest, children: children ? signatureOf(children) : null });
-    } else if (last?.type === 'text') {
-      last.value = `${last.value}${text}`;
-    } else if (text !== '') {
-      merged.push({ type: 'text', value: text });
+    if (node.type !== 'text') {
+      merged.push({ ...node, position: undefined, children: node.children && toComparable(node.children) });
+      continue;
+    }
+
+    const value = (node.value ?? '').replace(/[ \t\n]+/g, '');
+
+    if (last?.type === 'text') {
+      last.value = `${last.value}${value}`;
+    } else if (value !== '') {
+      merged.push({ type: 'text', value });
     }
   }
 
-  return JSON.stringify(merged);
+  return merged;
+}
+
+function trimEnd(text: string): string {
+  return text.replace(/[ \t\n]+$/, '');
 }
 
 function startOf(node: DescriptionNode | undefined): number {
