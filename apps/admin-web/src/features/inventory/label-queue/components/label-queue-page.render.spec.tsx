@@ -74,6 +74,11 @@ jest.mock('@/hooks/use-permission', () => ({
 let mockMe: { id: string } | undefined;
 let mockWarehouses: { id: string; name: string }[] = [];
 
+const mockGetMe = jest.fn();
+
+jest.mock('@/lib/api/domains/users', () => ({
+  userApi: { getMe: () => mockGetMe() },
+}));
 jest.mock('@/lib/services/users', () => ({
   useMe: () => ({ data: mockMe }),
 }));
@@ -194,6 +199,7 @@ beforeEach(() => {
   print.mockResolvedValue(undefined);
   mockHeld = ['inventory.stock.read', 'inventory.stock.operate'];
   mockMe = { id: 'me' };
+  mockGetMe.mockImplementation(async () => mockMe);
   mockWarehouses = [
     { id: 'w1', name: '부천 창고' },
     { id: 'w2', name: '둘째 창고' },
@@ -1571,6 +1577,32 @@ describe('들어갈 선반', () => {
       mockMe = { id: 'me' };
       setup();
       expect(await screen.findByText(UNSURE)).toBeTruthy();
+    });
+
+    it('다른 탭에서 계정이 바뀌었으면 앞 사람의 입고를 다시 보내지 않고 지금 계정으로 바꾼다', async () => {
+      await merged();
+      mockGetMe.mockResolvedValue({ id: 'other' });
+      await userEvent.click(await recheckButton());
+
+      expect(await screen.findByText(/로그인한 계정이 바뀌어/)).toBeTruthy();
+      expect(api.receive).toHaveBeenCalledTimes(1);
+      expect(queryClient.getQueryData(['auth', 'me'])).toEqual({ id: 'other' });
+    });
+
+    it('다시 확인할 때 계정을 읽지 못하면 보내지 않고, 읽히면 같은 요청으로 확인한다', async () => {
+      await merged();
+      mockGetMe.mockRejectedValueOnce(new Error('끊김'));
+      await userEvent.click(await recheckButton());
+
+      expect(
+        await screen.findByText(/내 계정을 확인하지 못해 보내지 않았어요/)
+      ).toBeTruthy();
+      expect(api.receive).toHaveBeenCalledTimes(1);
+
+      await userEvent.click(await recheckButton());
+      await waitFor(() => expect(api.receive).toHaveBeenCalledTimes(2));
+      const [first, second] = api.receive.mock.calls;
+      expect(second).toEqual(first);
     });
 
     it('누구인지 모르면 입고를 보내지 않는다', async () => {

@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { onlineManager } from '@tanstack/react-query';
-import { LABEL_MAX_COPIES } from '@packages/domain-types/inventory-label';
 import { toast } from 'sonner';
 import {
   LIST_BUTTON,
@@ -12,7 +11,10 @@ import {
   LIST_SMALL,
   LIST_TABLE,
 } from '@/components/common/list-styles';
-import { useAddToLabelQueue } from '@/features/inventory/label-queue/hooks/use-label-queue';
+import {
+  copiesInParts,
+  useAddToLabelQueue,
+} from '@/features/inventory/label-queue/hooks/use-label-queue';
 import {
   ListDialog,
   Notice,
@@ -396,11 +398,13 @@ export function IoDialog({
   };
 
   const enqueue = async (lines: IoLine[]): Promise<string> => {
-    const items = lines.map(({ skuId, quantity }) => ({
-      skuId,
-      copies: Math.min(quantity, LABEL_MAX_COPIES),
-      received: true,
-    }));
+    const items = lines.flatMap(({ skuId, quantity }) =>
+      copiesInParts(quantity).map((copies) => ({
+        skuId,
+        copies,
+        received: true,
+      }))
+    );
 
     try {
       if (!onlineManager.isOnline()) throw new Error('offline');

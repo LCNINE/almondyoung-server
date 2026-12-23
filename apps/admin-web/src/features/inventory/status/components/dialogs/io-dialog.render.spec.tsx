@@ -295,6 +295,33 @@ describe('바코드 인쇄대기 추가', () => {
     ]);
   });
 
+  it('200장이 넘으면 자르지 않고 나눠 넣는다', async () => {
+    open('in');
+    await type('화이트 입고수량', '450');
+    await press('입고하기');
+
+    await waitFor(() =>
+      expect(onDone).toHaveBeenCalledWith(
+        `화이트 450개 입고${LEFT}. 인쇄대기에 450장 넣었어요`
+      )
+    );
+    expect(addToQueue).toHaveBeenCalledTimes(1);
+    expect(addToQueue.mock.calls[0][0].map((item) => item.copies)).toEqual([
+      200, 200, 50,
+    ]);
+  });
+
+  it('나눈 것이 500개를 넘으면 요청을 나눠 모두 넣는다', async () => {
+    open('in');
+    await type('화이트 입고수량', '100100');
+    await press('입고하기');
+
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(addToQueue.mock.calls.map(([items]) => items.length)).toEqual([
+      500, 1,
+    ]);
+  });
+
   it('끄면 넣지 않고, 다음에 열어도 꺼져 있다', async () => {
     open('in');
     await userEvent.click(box()!);

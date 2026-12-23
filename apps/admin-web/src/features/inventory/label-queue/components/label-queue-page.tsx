@@ -38,6 +38,8 @@ import {
   useSkuLabelImages,
   useWarehouses,
 } from '@/lib/services/inventory';
+import { userApi } from '@/lib/api/domains/users';
+import { authQueryKeys } from '@/lib/services/auth/query-keys';
 import { useMe } from '@/lib/services/users';
 import { ShelfField } from '@/features/inventory/status/components/dialogs/shelf-field';
 import {
@@ -55,6 +57,7 @@ import {
 } from '@/features/inventory/status/hooks/use-shelves';
 import { printLabelImages } from '@/features/inventory/labels/lib/print-labels';
 import {
+  copiesInParts,
   LABEL_QUEUE_KEY,
   queueChanged,
   fetchLabelQueue,
@@ -134,16 +137,12 @@ interface PrintItem {
   copies: number;
 }
 
-/** 서버는 한 항목에 200장까지만 받는다. 넘는 줄은 같은 번호로 여러 번 싣는다. */
 const inParts = <T extends object>(
   items: PrintItem[],
   idOf: (line: LabelQueueLine) => T
 ) =>
   items.flatMap(({ line, copies }) =>
-    Array.from({ length: Math.ceil(copies / LABEL_MAX_COPIES) }, (_, i) => ({
-      ...idOf(line),
-      copies: Math.min(copies - i * LABEL_MAX_COPIES, LABEL_MAX_COPIES),
-    }))
+    copiesInParts(copies).map((part) => ({ ...idOf(line), copies: part }))
   );
 
 const isSameLine = (now: LabelQueueLine | undefined, seen: LabelQueueLine) =>
@@ -626,7 +625,26 @@ export function LabelQueuePage({
 
     if (!left || left.sending || !canRun(useReceiveQueue)) return;
 
-    void guard(() => settle(left.request));
+    void guard(async () => {
+      const now = await userApi.getMe().catch(() => {
+        throw new Error(
+          '내 계정을 확인하지 못해 보내지 않았어요. 잠시 뒤 다시 확인해 주세요'
+        );
+      });
+
+      if (now.id !== me?.id) {
+        qc.setQueryData(authQueryKeys.me(), now);
+        void qc.invalidateQueries({ queryKey: authQueryKeys.myPermissions() });
+
+        throw new Error(
+          '로그인한 계정이 바뀌어 앞 사람의 입고를 다시 확인하지 않았어요'
+        );
+      }
+
+      if (!alive.current) return;
+
+      await settle(left.request);
+    });
   };
 
   /** 한 줄이 상한을 넘어 일부만 인쇄했을 때 남은 장수. */

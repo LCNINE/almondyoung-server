@@ -6,6 +6,7 @@ import {
   useQueryClient,
   type QueryClient,
 } from '@tanstack/react-query';
+import { LABEL_MAX_COPIES } from '@packages/domain-types/inventory-label';
 import { isCustomError } from '@/lib/api/customError';
 import {
   labelQueueClient,
@@ -16,6 +17,15 @@ import {
 } from '@/lib/api/domains/inventory/label-queue.client';
 import { inventoryQueryKeys } from '@/lib/services/inventory/query-keys';
 import type { PermissionRequirement } from '@/lib/auth/mutation-permission';
+
+/** 서버가 한 번에 받는 줄 수 */
+const MAX_ITEMS = 500;
+
+/** 서버는 한 항목에 200장까지만 받는다. 넘으면 나눠 싣는다. */
+export const copiesInParts = (copies: number) =>
+  Array.from({ length: Math.ceil(copies / LABEL_MAX_COPIES) }, (_, i) =>
+    Math.min(copies - i * LABEL_MAX_COPIES, LABEL_MAX_COPIES)
+  );
 
 export const LABEL_QUEUE_KEY = inventoryQueryKeys.labelQueue;
 
@@ -67,7 +77,10 @@ export const useLabelQueue = (
 export const useAddToLabelQueue = () => {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (items: LabelQueueAddItem[]) => labelQueueClient.add(items),
+    mutationFn: async (items: LabelQueueAddItem[]) => {
+      for (let i = 0; i < items.length; i += MAX_ITEMS)
+        await labelQueueClient.add(items.slice(i, i + MAX_ITEMS));
+    },
     onSuccess: () => refreshQueue(qc),
   });
 };
