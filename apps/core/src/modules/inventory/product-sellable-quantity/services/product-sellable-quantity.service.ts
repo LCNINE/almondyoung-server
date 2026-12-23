@@ -31,6 +31,8 @@ type MergedTx = TxFor<MergedSchema>;
 
 export type SoldOutState = 'none' | 'partial' | 'all';
 
+const DATE_HIDDEN_REASONS: ReadonlySet<string> = new Set(['SALES_NOT_STARTED', 'SALES_ENDED']);
+
 export interface RecalculateOptions {
   keepSaleMarks?: boolean;
 }
@@ -406,7 +408,11 @@ export class ProductSellableQuantityService {
         });
 
         const hasGainedStock =
-          !options.keepSaleMarks && !!previous && previous.stockBoundQuantity <= 0 && projection.stockBoundQuantity > 0;
+          !options.keepSaleMarks &&
+          !!previous &&
+          previous.stockBoundQuantity <= 0 &&
+          projection.stockBoundQuantity > 0 &&
+          !(DATE_HIDDEN_REASONS.has(previous.reason) && !DATE_HIDDEN_REASONS.has(projection.reason));
 
         if (hasGainedStock) {
           await trx

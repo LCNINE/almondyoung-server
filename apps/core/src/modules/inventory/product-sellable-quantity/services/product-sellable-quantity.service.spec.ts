@@ -358,6 +358,37 @@ describe('ProductSellableQuantityService.recalculateAndPublishForVariant', () =>
       expect(result.projection).toMatchObject({ reason: 'SELLABLE' });
     });
 
+    it('판매 시작일이 되어 있던 재고가 보이게 된 것은 입고가 아니다', async () => {
+      const { service, getByVariantId } = makeService(makeOutbox());
+      getByVariantId.mockResolvedValue(comingSoon);
+      const { tx, cleared } = makePolicyTx({ ...comingSoon, reason: 'SALES_NOT_STARTED', stockBoundQuantity: 5 });
+
+      await service.recalculateAndPublishForVariant(projection.variantId, tx);
+
+      expect(cleared).toEqual([]);
+    });
+
+    it('예전 계산이 판매 시작 전 재고를 0 으로 적어 둔 옵션도 시작일에 표시를 지우지 않는다', async () => {
+      const { service, getByVariantId } = makeService(makeOutbox());
+      getByVariantId.mockResolvedValue(comingSoon);
+      const { tx, cleared } = makePolicyTx({ ...comingSoon, reason: 'SALES_NOT_STARTED', stockBoundQuantity: 0 });
+
+      await service.recalculateAndPublishForVariant(projection.variantId, tx);
+
+      expect(cleared).toEqual([]);
+    });
+
+    it('판매 시작 전이라도 재고가 없다가 들어오면 입고로 본다', async () => {
+      const { service, getByVariantId } = makeService(makeOutbox());
+      const waiting = { ...comingSoon, reason: 'SALES_NOT_STARTED' as const };
+      getByVariantId.mockResolvedValue(waiting);
+      const { tx, cleared } = makePolicyTx({ ...waiting, stockBoundQuantity: 0 });
+
+      await service.recalculateAndPublishForVariant(projection.variantId, tx);
+
+      expect(cleared).toHaveLength(2);
+    });
+
     it('여러 옵션 재계산에도 판매 표시를 두라는 값을 넘긴다', async () => {
       const { service, getByVariantId } = makeService(makeOutbox());
       getByVariantId.mockResolvedValue(comingSoon);

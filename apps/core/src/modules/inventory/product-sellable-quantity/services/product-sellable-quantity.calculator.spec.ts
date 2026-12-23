@@ -354,6 +354,36 @@ describe('calculateProductSellableQuantity', () => {
     ).toBe(false);
   });
 
+  describe('판매 기간 밖', () => {
+    it.each([
+      ['판매 시작 전', { salesStartDate: new Date('2026-06-01T00:00:00.000Z') }, 'SALES_NOT_STARTED'],
+      ['판매 종료 뒤', { salesEndDate: new Date('2026-05-01T00:00:00.000Z') }, 'SALES_ENDED'],
+    ])('%s 에는 팔지 않지만 실재고는 그대로 알려 준다', (_name, dates, reason) => {
+      const result = calculateProductSellableQuantity(
+        makeInput({ activeVersion: { masterId: 'master-1', versionId: 'version-1', ...dates } }),
+        { now },
+      );
+
+      expect(result).toMatchObject({ reason, isSellable: false, sellableQuantity: 0, stockBoundQuantity: 10 });
+    });
+
+    it('재고를 세지 않는 매칭이면 0 으로 둔다', () => {
+      const result = calculateProductSellableQuantity(
+        makeInput({
+          activeVersion: {
+            masterId: 'master-1',
+            versionId: 'version-1',
+            salesStartDate: new Date('2026-06-01T00:00:00.000Z'),
+          },
+          matching: null,
+        }),
+        { now },
+      );
+
+      expect(result).toMatchObject({ reason: 'SALES_NOT_STARTED', stockBoundQuantity: 0 });
+    });
+  });
+
   describe('출시예정(coming_soon)', () => {
     // 판매를 여는 건 날짜가 아니라 입고다 — ADR-0028.
     it('재고가 없으면 COMING_SOON 으로 0 을 낸다', () => {
