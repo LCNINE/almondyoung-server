@@ -2590,6 +2590,118 @@ describe('판매 중 상품', () => {
       });
     });
 
+    describe('판매 방식과 날짜가 그 사이 바뀌었으면', () => {
+      const SOLD_OUT: StockPolicyDto = {
+        ...DEFAULT_POLICY,
+        availabilityOverride: 'manual_out_of_stock',
+      };
+      const NEW_DATE: StockPolicyDto = {
+        ...DEFAULT_POLICY,
+        restockDate: '2027-03-01',
+      };
+      const EDITS: [
+        string,
+        Partial<EditorRow>,
+        StockPolicyDto,
+        Partial<EditorRow>,
+      ][] = [
+        [
+          '판매 방식',
+          { saleMode: 'comingSoon', date: '2027-01-01' },
+          SOLD_OUT,
+          { saleMode: 'soldOut', date: null },
+        ],
+        [
+          '날짜',
+          { date: '2027-01-01' },
+          NEW_DATE,
+          { saleMode: 'backorder', date: '2027-03-01' },
+        ],
+      ];
+
+      async function hold(change: Partial<EditorRow>) {
+        const server = createLiveServer();
+        const editor = openLive(server);
+        const [{ id }] = server.variants();
+        editor.editRow(0, change);
+        await editor.saver.save();
+        server.publish();
+        const changeElsewhere = (
+          policy: StockPolicyDto,
+          links = [{ skuId: 'sku-0', quantity: 1 }]
+        ) => server.matchings.set(id, { links, policy });
+
+        return { server, editor, id, changeElsewhere };
+      }
+
+      it.each(EDITS)(
+        '처음 보낼 때 %s 값을 두고 알려 준다',
+        async (_name, mine, theirs, current) => {
+          const { server, editor, id, changeElsewhere } = await hold(mine);
+          changeElsewhere(theirs);
+
+          expect(await editor.saver.sendHeldStock()).toMatchObject([
+            { row: mine, current },
+          ]);
+          expect(server.policyOf(id)).toEqual(theirs);
+        }
+      );
+
+      it.each(EDITS)(
+        '응답이 끊긴 뒤 바뀐 %s 값도 두고 알려 준다',
+        async (_name, mine, theirs, current) => {
+          const { server, editor, id, changeElsewhere } = await hold(mine);
+          server.api.saveMatchings.mockRejectedValueOnce(new Error('timeout'));
+          await expect(editor.saver.sendHeldStock()).rejects.toThrow('timeout');
+          changeElsewhere(theirs);
+
+          expect(await editor.saver.sendHeldStock()).toMatchObject([
+            { row: mine, current },
+          ]);
+          expect(server.policyOf(id)).toEqual(theirs);
+        }
+      );
+
+      it('판매 방식만 두고 내 재고 연결은 저장한다', async () => {
+        const { server, editor, id, changeElsewhere } = await hold({
+          sku: { id: 'sku-mine', name: '내 재고' },
+          saleMode: 'comingSoon',
+        });
+        changeElsewhere(SOLD_OUT);
+
+        const [refused, ...others] = await editor.saver.sendHeldStock();
+
+        expect(others).toEqual([]);
+        expect(server.matchings.get(id)).toMatchObject({
+          links: [{ skuId: 'sku-mine' }],
+          policy: SOLD_OUT,
+        });
+        expect(toLinks(refused.row)).toEqual(toLinks(refused.current));
+      });
+
+      it('재고 연결과 판매 방식을 모두 두면 옵션을 한 번만 알려 준다', async () => {
+        const { editor, changeElsewhere } = await hold({
+          quantityPerSale: 3,
+          saleMode: 'comingSoon',
+        });
+        changeElsewhere(SOLD_OUT, OTHER);
+
+        expect(await editor.saver.sendHeldStock()).toMatchObject([
+          {
+            row: { quantityPerSale: 3, saleMode: 'comingSoon' },
+            current: { sku: { id: 'sku-newer' }, saleMode: 'soldOut' },
+          },
+        ]);
+      });
+
+      it('같은 값으로 바뀌었거나 고치지 않은 값이면 알리지 않는다', async () => {
+        const { editor, changeElsewhere } = await hold({ saleMode: 'soldOut' });
+        changeElsewhere({ ...SOLD_OUT, restockDate: '2027-03-01' });
+
+        expect(await editor.saver.sendHeldStock()).toEqual([]);
+      });
+    });
+
     it('묶음마다 보내기 전에 판매 중인 버전을 다시 확인한다', async () => {
       const server = createServer(
         Array.from({ length: 101 }, (_, index) => `값${index}`)

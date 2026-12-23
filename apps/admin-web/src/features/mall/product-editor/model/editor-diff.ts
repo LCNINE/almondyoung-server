@@ -398,13 +398,29 @@ function compareRules(
   );
 }
 
+export function compareStockFields(
+  old: EditorRow,
+  row: EditorRow
+): EditorChange[] {
+  const stock = compareStock(old, row);
+
+  return [
+    ...(stock ? [{ label: '재고 연결', ...stock }] : []),
+    ...compareText('판매 방식', describeSaleMode(old), describeSaleMode(row)),
+    ...compareText(
+      '단종 예정 표시',
+      toOnOff(old.discontinuing),
+      toOnOff(row.discontinuing)
+    ),
+  ];
+}
+
 function compareRow(
   old: EditorRow,
   row: EditorRow,
   shown: { prices: boolean; stock: boolean }
 ): EditorChange[] {
   const labelOf = (field: string) => `${row.label} ${field}`.trim();
-  const stock = compareStock(old, row);
 
   return [
     ...(shown.prices
@@ -418,19 +434,10 @@ function compareRow(
         ]
       : []),
     ...(shown.stock
-      ? [
-          ...(stock ? [{ label: labelOf('재고 연결'), ...stock }] : []),
-          ...compareText(
-            labelOf('판매 방식'),
-            describeSaleMode(old),
-            describeSaleMode(row)
-          ),
-          ...compareText(
-            labelOf('단종 예정 표시'),
-            toOnOff(old.discontinuing),
-            toOnOff(row.discontinuing)
-          ),
-        ]
+      ? compareStockFields(old, row).map((change) => ({
+          ...change,
+          label: labelOf(change.label),
+        }))
       : []),
     ...compareText(
       labelOf('판매 여부'),

@@ -35,7 +35,7 @@ import { readMatchings } from './load-editor';
 import type {
   HeldInput,
   NewSkuRequest,
-  RefusedLinks,
+  RefusedEdits,
   StepAccess,
 } from './save-plan';
 import { createSaveQueue, type SaveState } from './save-queue';
@@ -65,7 +65,7 @@ type EditorSave = {
   getDraftError: () => unknown;
   isAppliedElsewhere: () => boolean;
   hasHeldStock: () => boolean;
-  sendHeldStock: () => Promise<RefusedLinks[]>;
+  sendHeldStock: () => Promise<RefusedEdits[]>;
 };
 
 function toAccess(state: CanState): StepAccess {

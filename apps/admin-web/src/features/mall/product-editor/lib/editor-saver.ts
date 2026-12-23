@@ -48,7 +48,7 @@ import {
   type HeldStock,
   type LoadedEditor,
   type NewSkuRequest,
-  type RefusedLinks,
+  type RefusedEdits,
   type SaveStep,
   type StepAccess,
 } from './save-plan';
@@ -116,7 +116,7 @@ type EditorSaver = {
   getDraftError: () => unknown;
   isAppliedElsewhere: () => boolean;
   hasHeldStock: () => boolean;
-  sendHeldStock: () => Promise<RefusedLinks[]>;
+  sendHeldStock: () => Promise<RefusedEdits[]>;
 };
 
 export function readRefusal(error: unknown): string | null {
@@ -571,7 +571,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
   async function sendHeld(
     held: HeldStock,
     ids: string[],
-    refused: Map<string, RefusedLinks>
+    refused: Map<string, RefusedEdits>
   ): Promise<string[]> {
     assertAccess('matching');
 
@@ -591,7 +591,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
       }
 
       if (plan.item) {
-        (plan.refused ? policyOnly : linkable).push(plan.item);
+        (plan.isPolicyOnly ? policyOnly : linkable).push(plan.item);
       }
     }
 
@@ -615,10 +615,10 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     ];
   }
 
-  async function sendHeldStock(): Promise<RefusedLinks[]> {
+  async function sendHeldStock(): Promise<RefusedEdits[]> {
     heldStock ??= { form: assignIds(getForm(), saved), saved };
 
-    const refused = new Map<string, RefusedLinks>();
+    const refused = new Map<string, RefusedEdits>();
     let ids = planHeldMatchings(heldStock.form, heldStock.saved, masterId).map(
       (item) => item.variantId
     );

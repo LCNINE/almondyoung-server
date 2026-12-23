@@ -723,14 +723,15 @@ export function planHeldMatchings(
   );
 }
 
-export type RefusedLinks = { row: EditorRow; current: EditorRow };
+export type RefusedEdits = { row: EditorRow; current: EditorRow };
 
 export type HeldStock = { form: EditorForm; saved: SavedState };
 
 export type HeldPlan = {
   variantId: string;
   item: BulkUpsertMatchingItemDto | null;
-  refused: RefusedLinks | null;
+  isPolicyOnly: boolean;
+  refused: RefusedEdits | null;
 };
 
 function readRow(row: EditorRow, item: VariantMatchingBatchItemDto): EditorRow {
@@ -778,7 +779,21 @@ export function compareHeld(
       bundle,
       quantityPerSale,
     };
-    const isRefused = !isUntouched && mineKey !== baseKey && mineKey !== nowKey;
+    const isLinkRefused =
+      !isUntouched && mineKey !== baseKey && mineKey !== nowKey;
+    const isSaleRefused =
+      (row.saleMode !== readSaleMode(base.policy) &&
+        row.saleMode !== next.saleMode) ||
+      (row.date !== readSaleDate(base.policy) && row.date !== next.date);
+    const refusedRow: EditorRow = {
+      ...next,
+      ...(isLinkRefused && {
+        sku: row.sku,
+        bundle: row.bundle,
+        quantityPerSale: row.quantityPerSale,
+      }),
+      ...(isSaleRefused && { saleMode: row.saleMode, date: row.date }),
+    };
 
     return [
       {
@@ -791,7 +806,11 @@ export function compareHeld(
               links: toLinks(next),
               policy: toMatchingPolicy(next, now.policy),
             },
-        refused: isRefused ? { row, current } : null,
+        isPolicyOnly: isLinkRefused,
+        refused:
+          isLinkRefused || isSaleRefused
+            ? { row: refusedRow, current: next }
+            : null,
       },
     ];
   });

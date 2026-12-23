@@ -768,7 +768,7 @@ describe('쇼핑몰에 반영', () => {
     });
 
     const dialog = await screen.findByRole('alertdialog');
-    expect(dialog.textContent).toMatch(/넣지 못한 재고 연결이 있어요/);
+    expect(dialog.textContent).toMatch(/적용하지 못한 값이 있어요/);
     expect(dialog.textContent).toMatch(/값1/);
     expect(dialog.textContent).toMatch(/1개 팔리면 5개/);
     expect(mockSaveMatchings).not.toHaveBeenCalled();
@@ -778,6 +778,37 @@ describe('쇼핑몰에 반영', () => {
       within(dialog).getByRole('button', { name: '최신 내용 보기' })
     );
     expect(reopen).toHaveBeenCalledWith(null);
+  });
+
+  it('한 옵션의 연결과 판매 방식을 모두 적용하지 못하면 옵션 하나에 함께 알려 준다', async () => {
+    mount();
+    editSaleMode();
+    fireEvent.click(screen.getByRole('button', { name: '값1 더보기' }));
+    fireEvent.change(screen.getByLabelText('1개 팔리면 빠지는 재고'), {
+      target: { value: '5' },
+    });
+    await openApply();
+    const button = await screen.findByRole('button', { name: '반영하기' });
+    store({
+      variantId: 'var-1',
+      links: [{ skuId: 'sku-newer', quantity: 1 }],
+      policy: {
+        availabilityOverride: 'coming_soon',
+        comingSoonDate: '2027-01-01',
+      },
+    });
+    await act(async () => {
+      fireEvent.click(button);
+    });
+
+    const list = await screen.findByRole('list', {
+      name: '적용하지 못한 값',
+    });
+    const [item, ...others] = within(list).getAllByRole('listitem');
+    expect(others).toEqual([]);
+    expect(item.textContent).toMatch(
+      /^값1재고 연결.*1개 팔리면 5개.*판매 방식.*출시 예정 \(2027-01-01\).*품절로 표시$/
+    );
   });
 
   it.each([true, false])(

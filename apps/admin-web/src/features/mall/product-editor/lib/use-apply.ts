@@ -14,7 +14,7 @@ import {
 import {
   compareExtras,
   compareMembershipPurchase,
-  compareStock,
+  compareStockFields,
   listChanges,
   type EditorChange,
   type VersionExtras,
@@ -24,7 +24,7 @@ import { findActiveId } from '../model/editor-screen';
 import { getRemaining } from '../model/remaining';
 import { VersionSuperseded } from './editor-saver';
 import { nullWhenDenied } from './load-editor';
-import type { LoadedEditor, RefusedLinks } from './save-plan';
+import type { LoadedEditor, RefusedEdits } from './save-plan';
 
 export type ApplyStep =
   | { name: 'checking' }
@@ -36,7 +36,10 @@ export type ApplyStep =
   | { name: 'conflict' }
   | { name: 'unlinked' }
   | { name: 'superseded' }
-  | { name: 'refused'; changes: EditorChange[] };
+  | {
+      name: 'refused';
+      options: { label: string; changes: EditorChange[] }[];
+    };
 
 type Outcome = 'published' | 'conflict' | 'waiting';
 
@@ -47,7 +50,7 @@ type Input = {
   getDraft: () => EditorDraft;
   flush: () => Promise<void>;
   isUnsettled: () => boolean;
-  sendHeldStock: () => Promise<RefusedLinks[]>;
+  sendHeldStock: () => Promise<RefusedEdits[]>;
   onApplied: () => void;
 };
 
@@ -267,7 +270,7 @@ export function useApply({
   }
 
   async function sendLinks() {
-    let refused: RefusedLinks[];
+    let refused: RefusedEdits[];
 
     try {
       refused = await sendHeldStock();
@@ -284,11 +287,10 @@ export function useApply({
     if (refused.length > 0) {
       setStep({
         name: 'refused',
-        changes: refused.flatMap(({ row, current }) => {
-          const change = compareStock(current, row);
-
-          return change ? [{ label: row.label || '이 상품', ...change }] : [];
-        }),
+        options: refused.map(({ row, current }) => ({
+          label: row.label || '이 상품',
+          changes: compareStockFields(current, row),
+        })),
       });
 
       return;

@@ -95,8 +95,8 @@ function describe(step: ApplyStep, hasHeldStock: boolean) {
       };
     case 'refused':
       return {
-        title: '넣지 못한 재고 연결이 있어요',
-        text: '상품은 반영했어요. 그 사이 아래 옵션의 재고 연결이 바뀌어서 지금 연결을 그대로 뒀어요. 최신 내용을 열어 다시 고쳐 주세요.',
+        title: '적용하지 못한 값이 있어요',
+        text: '상품은 반영했어요. 그 사이 다른 곳에서 바꾼 값은 그대로 뒀어요. 최신 내용을 열어 다시 고쳐 주세요.',
       };
   }
 }
@@ -135,15 +135,22 @@ export function ApplyDialog({ apply, hasHeldStock, onOpenLatest }: Props) {
         )}
         {step.name === 'refused' && (
           <ul
-            aria-label="넣지 못한 재고 연결"
+            aria-label="적용하지 못한 값"
             tabIndex={0}
             className="flex max-h-[45vh] flex-col divide-y overflow-y-auto rounded-md border"
           >
-            {step.changes.map(({ label, before, after }, index) => (
+            {step.options.map(({ label, changes }, index) => (
               <li key={index} className="px-3 py-2 text-sm break-words">
                 <p className="font-medium">{label}</p>
-                <p>지금 연결: {before}</p>
-                <p>넣지 못한 연결: {after}</p>
+                {changes.map((change) => (
+                  <div key={change.label} className="mt-1">
+                    <p>{change.label}</p>
+                    <p className="text-gray-600">지금 값: {change.before}</p>
+                    <p className="text-gray-600">
+                      적용하지 못한 값: {change.after}
+                    </p>
+                  </div>
+                ))}
               </li>
             ))}
           </ul>
