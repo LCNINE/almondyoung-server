@@ -1,6 +1,6 @@
 import { Injectable, Logger, NotFoundException, BadRequestException, Inject, forwardRef } from '@nestjs/common';
 import { DbService, InjectDb } from '@app/db';
-import { NotFoundError, ConflictError } from '@app/shared';
+import { NotFoundError, ConflictError, BadRequestError } from '@app/shared';
 import { InjectPublisher, PublisherFor } from '@app/events';
 import { PRODUCT_STREAM } from '@packages/event-contracts';
 import type { ProductPublishOrigin } from '@packages/event-contracts/streams/product.stream';
@@ -1505,6 +1505,47 @@ export class ProductVersionsService {
       }
 
       return version.draftOwnerId === userId;
+    }, tx);
+  }
+
+  async takeOverDraft(
+    masterId: string,
+    versionId: string,
+    userId: string,
+    expectedOwnerId: string | null,
+    tx?: DbTransaction,
+  ): Promise<{ id: string; draftOwnerId: string }> {
+    return this.db.run(async (tx) => {
+      await lockProductMasters(tx, [masterId]);
+
+      const version = await this.getVersionById(versionId, tx);
+
+      if (version.masterId !== masterId) {
+        throw new BadRequestError('이 상품의 버전이 아닙니다');
+      }
+
+      if (version.status !== 'draft') {
+        throw new BadRequestError('작성 중인 상품만 이어받을 수 있습니다');
+      }
+
+      if (version.bulkSessionId) {
+        throw new ConflictError('일괄 등록 세션이 관리하는 상품은 이어받을 수 없습니다');
+      }
+
+      if (version.draftOwnerId === userId) {
+        return { id: version.id, draftOwnerId: userId };
+      }
+
+      if ((version.draftOwnerId ?? null) !== expectedOwnerId) {
+        throw new ConflictError('그사이 다른 직원이 이어받았습니다. 다시 열어 확인해 주세요.');
+      }
+
+      await tx
+        .update(productMasterVersions)
+        .set({ draftOwnerId: userId })
+        .where(eq(productMasterVersions.id, versionId));
+
+      return { id: version.id, draftOwnerId: userId };
     }, tx);
   }
 

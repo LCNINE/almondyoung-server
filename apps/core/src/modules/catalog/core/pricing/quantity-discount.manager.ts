@@ -12,6 +12,7 @@ import {
 import { DbTransaction, QuantityDiscountOverride, QuantityDiscountTier } from '../../catalog.types';
 import { deleteEntitiesIfUnmapped } from '../version-isolation/delete-if-unmapped';
 import { lockProductMasters } from '../products/services/product-master-lock';
+import { assertDraftEditor } from '../products/services/draft-owner';
 import { PricingCalculatorService } from './pricing-calculator.service';
 import { QuantityDiscountReader, QuantityDiscountReadModel } from './quantity-discount.reader';
 import {
@@ -46,11 +47,13 @@ export class QuantityDiscountManager {
     versionId: string,
     input: QuantityDiscountInput,
     tx?: DbTransaction,
+    editorId?: string,
   ): Promise<QuantityDiscountReadModel | null> {
     return this.dbService.run(async (trx) => {
       // 발행과 같은 잠금을 먼저 잡고 상태를 읽는다 — 아니면 draft 확인과 저장 사이에 발행이 끼어 active 버전의 표가 바뀐다.
       await lockProductMasters(trx, [masterId]);
       await this.assertDraftVersion(masterId, versionId, trx);
+      await assertDraftEditor(trx, versionId, editorId);
 
       const basis = await this.calculator.calculatePriceBasis(versionId, trx);
       const live = new Set(basis.map((b) => b.combination));

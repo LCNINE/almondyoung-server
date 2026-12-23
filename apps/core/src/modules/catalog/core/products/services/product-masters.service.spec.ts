@@ -421,6 +421,55 @@ describe('ProductMastersService.updateVersion 잠금', () => {
   });
 });
 
+describe('ProductMastersService.updateVersion 작성자', () => {
+  function prepare(draftOwnerId: string | null) {
+    const service: ProductMastersService = Reflect.construct(ProductMastersService, [
+      { run: (fn: (trx: unknown) => unknown, outer: unknown) => fn(outer) },
+    ]);
+    const tx = {
+      update: jest.fn(() => ({ set: () => ({ where: () => ({ returning: () => [{ id: 'v1', masterId: 'm1' }] }) }) })),
+    };
+    jest
+      .spyOn(service, 'getVersionById')
+      .mockResolvedValue(
+        Object.assign(Object.create(null), { id: 'v1', masterId: 'm1', status: 'draft', draftOwnerId }),
+      );
+
+    const update = (userId: string, options?: { ownerOnly?: boolean }) =>
+      service.updateVersion('v1', { name: 'B' }, userId, Object.assign(Object.create(null), tx), options);
+
+    return { update, tx };
+  }
+
+  it('화면에서 온 수정은 잠금 안에서 작성자를 보고, 다른 직원의 것이면 쓰지 않고 거절한다', async () => {
+    const { update, tx } = prepare('owner');
+
+    await expect(update('other', { ownerOnly: true })).rejects.toMatchObject({
+      message: '다른 직원이 작성하던 상품입니다. 이어서 작성하기를 누른 뒤 고쳐 주세요.',
+    });
+    expect(tx.update).not.toHaveBeenCalled();
+  });
+
+  it('일괄 등록과 내부 작업은 작성자를 따지지 않는다', async () => {
+    const { update, tx } = prepare('owner');
+
+    await update('uploader');
+
+    expect(tx.update).toHaveBeenCalled();
+  });
+
+  it('작성자 본인과 작성자 없는 드래프트는 그대로 고친다', async () => {
+    const mine = prepare('owner');
+    const ownerless = prepare(null);
+
+    await mine.update('owner', { ownerOnly: true });
+    await ownerless.update('other', { ownerOnly: true });
+
+    expect(mine.tx.update).toHaveBeenCalled();
+    expect(ownerless.tx.update).toHaveBeenCalled();
+  });
+});
+
 describe('ProductMastersService.updateVersion 감사 기록', () => {
   it('버전 칼럼과 별도 테이블 관계를 수정 전후 실제 값으로 남긴다', async () => {
     const service = new ProductMastersService(

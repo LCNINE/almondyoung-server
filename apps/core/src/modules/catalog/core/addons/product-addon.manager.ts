@@ -5,6 +5,7 @@ import { BadRequestError, NotFoundError } from '@app/shared';
 import { pimSchema, ProductAddon, productMasterVersions } from '../../schema/catalog.schema';
 import { DbTransaction } from '../../catalog.types';
 import { lockProductMasters } from '../products/services/product-master-lock';
+import { assertDraftEditor } from '../products/services/draft-owner';
 import { ProductAddonInput } from './product-addon.dto';
 import { ProductAddonReader } from './product-addon.reader';
 
@@ -27,11 +28,13 @@ export class ProductAddonManager {
     versionId: string,
     addons: ProductAddonInput[],
     tx?: DbTransaction,
+    editorId?: string,
   ): Promise<void> {
     await this.dbService.run(async (trx) => {
       await lockProductAddonLinks(trx);
       await lockProductMasters(trx, [masterId]);
       await this.assertDraftVersion(masterId, versionId, trx);
+      await assertDraftEditor(trx, versionId, editorId);
 
       const normalized: ProductAddon[] = addons.map((addon, index) => ({
         masterId: addon.masterId,

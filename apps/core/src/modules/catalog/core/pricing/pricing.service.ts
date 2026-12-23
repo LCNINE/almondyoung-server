@@ -8,6 +8,7 @@ import { ReplacePricingRulesDto, PricingRulesResponseDto, PricingRuleResponseDto
 import { PricingMapper } from './mappers';
 import { PricingValidatorService } from './pricing-validator.service';
 import { lockProductMasters } from '../products/services/product-master-lock';
+import { assertDraftEditor } from '../products/services/draft-owner';
 import { PricingCalculatorService } from './pricing-calculator.service';
 import { QuantityDiscountManager } from './quantity-discount.manager';
 import { v7 as uuidv7 } from 'uuid';
@@ -69,6 +70,7 @@ export class PricingService {
     versionId: string,
     rulesDto: ReplacePricingRulesDto,
     tx?: DbTransaction,
+    editorId?: string,
   ): Promise<PricingRulesResponseDto> {
     return this.dbService.run(async (trx) => {
       // draft 상태 검증 및 masterId 가져오기
@@ -97,6 +99,8 @@ export class PricingService {
       if (version.status !== 'draft' || locked?.status !== 'draft') {
         throw new BadRequestException('Only draft versions can be modified');
       }
+
+      await assertDraftEditor(trx, versionId, editorId);
 
       // validation (masterId는 version에서 가져온 것 사용)
       const validatedRules = await this.validatorService.validateRuleSet(version.masterId, versionId, rulesDto, trx);
@@ -172,7 +176,7 @@ export class PricingService {
     }, tx);
   }
 
-  async deleteVersionRules(versionId: string, tx?: DbTransaction): Promise<void> {
+  async deleteVersionRules(versionId: string, tx?: DbTransaction, editorId?: string): Promise<void> {
     return this.dbService.run(async (trx) => {
       const [version] = await trx
         .select({ masterId: productMasterVersions.masterId })
@@ -194,6 +198,8 @@ export class PricingService {
       if (locked?.status !== 'draft') {
         throw new BadRequestException('Only draft versions can be modified');
       }
+
+      await assertDraftEditor(trx, versionId, editorId);
 
       // 매핑된 pricingRule ID 조회 (versionId만 사용)
       const mappedRuleIds = await trx

@@ -16,6 +16,7 @@ jest.mock('./product-audit-log', () => ({
   recordProductAudit: jest.fn().mockResolvedValue(undefined),
 }));
 
+import { ConflictError } from '@app/shared';
 import { ProductVersionsService } from './product-versions.service';
 import { QuantityDiscountManager } from '../../pricing/quantity-discount.manager';
 import { recordProductAudit } from './product-audit-log';
@@ -256,6 +257,82 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
 
       await expect(publish({ expectedActiveVersionId: undefined })).rejects.toThrow('passed the check');
       expect(tx.select).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('다른 직원이 작성하던 상품 이어받기', () => {
+    function prepare(version: Record<string, unknown>) {
+      const { service } = makeService();
+      const order: string[] = [];
+      const written: unknown[] = [];
+      const tx = {
+        update: jest.fn(() => ({
+          set: (values: unknown) => {
+            written.push(values);
+
+            return { where: jest.fn().mockResolvedValue(undefined) };
+          },
+        })),
+      };
+
+      jest.mocked(lockProductMasters).mockImplementationOnce(async () => void order.push('lockMaster'));
+      jest.spyOn(service, 'getVersionById').mockImplementation(async () => {
+        order.push('read');
+
+        return Object.assign(Object.create(null), { id: 'draft', masterId: 'master', status: 'draft', ...version });
+      });
+
+      const takeOver = (expectedOwnerId: string | null, userId = 'me') =>
+        service.takeOverDraft('master', 'draft', userId, expectedOwnerId, Object.assign(Object.create(null), tx));
+
+      return { takeOver, order, written };
+    }
+
+    it('상품 잠금을 잡은 뒤 읽고, 작성자만 나로 바꾼다', async () => {
+      const { takeOver, order, written } = prepare({ draftOwnerId: 'owner' });
+
+      await expect(takeOver('owner')).resolves.toEqual({ id: 'draft', draftOwnerId: 'me' });
+
+      expect(order).toEqual(['lockMaster', 'read']);
+      expect(written).toEqual([{ draftOwnerId: 'me' }]);
+    });
+
+    it('작성자가 없던 드래프트는 null 을 보내 이어받는다', async () => {
+      const { takeOver, written } = prepare({ draftOwnerId: null });
+
+      await takeOver(null);
+
+      expect(written).toEqual([{ draftOwnerId: 'me' }]);
+    });
+
+    it('화면에서 본 작성자가 그사이 바뀌었으면 409 로 거절하고 바꾸지 않는다', async () => {
+      const { takeOver, written } = prepare({ draftOwnerId: 'third' });
+
+      await expect(takeOver('owner')).rejects.toThrow('그사이 다른 직원이 이어받았습니다');
+      await expect(takeOver(null)).rejects.toBeInstanceOf(ConflictError);
+      expect(written).toEqual([]);
+    });
+
+    it('이미 내 것이면 본 작성자가 달라도 아무것도 바꾸지 않고 성공한다', async () => {
+      const { takeOver, written } = prepare({ draftOwnerId: 'me' });
+
+      await expect(takeOver('owner')).resolves.toEqual({ id: 'draft', draftOwnerId: 'me' });
+      expect(written).toEqual([]);
+    });
+
+    it.each([
+      ['판매 중이거나 지난 버전', { status: 'active', draftOwnerId: null }, '작성 중인 상품만 이어받을 수 있습니다'],
+      ['다른 상품의 버전', { masterId: 'another', draftOwnerId: 'owner' }, '이 상품의 버전이 아닙니다'],
+      [
+        '일괄 등록 세션의 드래프트',
+        { bulkSessionId: 'session', draftOwnerId: 'owner' },
+        '일괄 등록 세션이 관리하는 상품은 이어받을 수 없습니다',
+      ],
+    ])('%s 은 이어받지 못한다', async (_name, version, message) => {
+      const { takeOver, written } = prepare(version);
+
+      await expect(takeOver('owner')).rejects.toThrow(message);
+      expect(written).toEqual([]);
     });
   });
 

@@ -310,6 +310,54 @@ describeIfDb('발행과 드래프트 수정의 잠금과 되돌리기 (실 Postg
     });
   });
 
+  it('다른 직원의 드래프트 수정은 거절되고, 이어받은 뒤에는 고칠 수 있으며 내용과 수정 시각은 그대로다', async () => {
+    await inRollback(async (tx) => {
+      const ids = await seed(tx, { live: false });
+      const other = randomUUID();
+      const read = async () =>
+        (await tx.select().from(productMasterVersions).where(eq(productMasterVersions.id, ids.draftId)))[0];
+      const before = await read();
+
+      await expect(
+        masters.updateVersion(ids.draftId, { name: '남의 수정' }, other, undefined, { ownerOnly: true }),
+      ).rejects.toMatchObject({ message: expect.stringContaining('다른 직원이 작성하던 상품입니다') });
+      await expect(
+        variants.updateVariantInDraft(
+          ids.masterId,
+          ids.draftId,
+          ids.variantId,
+          { status: 'inactive' },
+          undefined,
+          other,
+        ),
+      ).rejects.toMatchObject({ message: expect.stringContaining('다른 직원이 작성하던 상품입니다') });
+      await expect(
+        constraints.upsertForDraft(
+          ids.masterId,
+          ids.draftId,
+          { requiresMembership: true, lifetimeQuantityLimit: 3 },
+          undefined,
+          other,
+        ),
+      ).rejects.toMatchObject({ message: expect.stringContaining('다른 직원이 작성하던 상품입니다') });
+
+      await expect(versions.takeOverDraft(ids.masterId, ids.draftId, other, randomUUID())).rejects.toBeInstanceOf(
+        ConflictError,
+      );
+      await expect(versions.takeOverDraft(ids.masterId, ids.draftId, other, userId)).resolves.toEqual({
+        id: ids.draftId,
+        draftOwnerId: other,
+      });
+      expect(await read()).toEqual({ ...before, draftOwnerId: other });
+
+      await masters.updateVersion(ids.draftId, { name: '이어받은 수정' }, other, undefined, { ownerOnly: true });
+      await expect(
+        masters.updateVersion(ids.draftId, { name: '예전 작성자' }, userId, undefined, { ownerOnly: true }),
+      ).rejects.toMatchObject({ message: expect.stringContaining('다른 직원이 작성하던 상품입니다') });
+      expect((await read()).name).toBe('이어받은 수정');
+    });
+  });
+
   it('발행된 뒤에 도착한 드래프트 수정은 기존 문구로 거절된다', async () => {
     await inRollback(async (tx) => {
       const ids = await seed(tx, { live: false });

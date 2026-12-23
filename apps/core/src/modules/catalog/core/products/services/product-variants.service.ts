@@ -27,6 +27,7 @@ import { PricingCalculatorService } from '../../pricing/pricing-calculator.servi
 import { VariantAssetLinkService } from '../../../../library/services/variant-asset-link.service';
 import { ProductVersionReadLoader } from '../loaders/product-version-read.loader';
 import { lockProductMasters } from './product-master-lock';
+import { DraftOwnedByOtherError, isOwnedByOther } from './draft-owner';
 
 type VariantDetailKeysParam = { variantId: string; versionId: string } | { variantId: string; masterId: string };
 
@@ -271,6 +272,7 @@ export class ProductVariantsService {
     variantId: string,
     data: UpdateProductVariantDto,
     tx?: DbTransaction,
+    editorId?: string,
   ): Promise<{ variantId: string; cowed: boolean }> {
     if (!masterId || !versionId || !variantId) {
       throw new BadRequestException('masterId, versionId, variantId are required');
@@ -285,6 +287,10 @@ export class ProductVariantsService {
       }
       if (version.status !== 'draft') {
         throw new BadRequestException('Variants can only be edited on draft versions');
+      }
+
+      if (isOwnedByOther(version.draftOwnerId, editorId)) {
+        throw new DraftOwnedByOtherError();
       }
 
       const [mapping] = await trx
@@ -341,6 +347,7 @@ export class ProductVariantsService {
     versionId: string,
     updates: Array<{ id: string } & UpdateProductVariantDto>,
     tx?: DbTransaction,
+    editorId?: string,
   ): Promise<Array<{ originalId: string; variantId: string; cowed: boolean }>> {
     if (!updates || updates.length === 0) {
       throw new BadRequestException('Updates are required');
@@ -352,7 +359,7 @@ export class ProductVariantsService {
       const results: Array<{ originalId: string; variantId: string; cowed: boolean }> = [];
       for (const update of updates) {
         const { id, ...data } = update;
-        const result = await this.updateVariantInDraft(masterId, versionId, id, data, trx);
+        const result = await this.updateVariantInDraft(masterId, versionId, id, data, trx, editorId);
         results.push({ originalId: id, ...result });
       }
       return results;

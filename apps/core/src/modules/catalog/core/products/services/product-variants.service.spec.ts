@@ -260,6 +260,50 @@ describe('ProductVariantsService updateVariantInDraft CoW decision', () => {
     expect(tx.update).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['옵션 하나', false],
+    ['옵션 여러 개', true],
+  ])('%s: 다른 직원이 작성하던 상품이면 잠금 안에서 거절하고, 내부 작업은 그대로 둔다', async (_name, isBulk) => {
+    const productVersionsService = {
+      getVersionById: jest.fn(async () => ({
+        id: 'version-draft',
+        masterId: 'master-1',
+        status: 'draft',
+        draftOwnerId: 'owner',
+      })),
+    };
+    const service: ProductVariantsService = Reflect.construct(ProductVariantsService, [
+      { run: (fn: (trx: unknown) => unknown, outer: unknown) => fn(outer) },
+      productVersionsService,
+    ]);
+    const tx = {
+      select: jest.fn(() => ({ from: () => ({ where: () => ({ limit: () => [] }) }) })),
+      update: jest.fn(),
+    };
+    const run = (editorId?: string) =>
+      isBulk
+        ? service.bulkUpdateVariantsInDraft(
+            'master-1',
+            'version-draft',
+            [{ id: 'variant-1', status: 'inactive' }],
+            Object.assign(Object.create(null), tx),
+            editorId,
+          )
+        : service.updateVariantInDraft(
+            'master-1',
+            'version-draft',
+            'variant-1',
+            { status: 'inactive' },
+            Object.assign(Object.create(null), tx),
+            editorId,
+          );
+
+    await expect(run('other')).rejects.toThrow('다른 직원이 작성하던 상품입니다');
+    expect(tx.select).not.toHaveBeenCalled();
+    await expect(run()).rejects.toThrow('is not mapped to version');
+    await expect(run('owner')).rejects.toThrow('is not mapped to version');
+  });
+
   it('여러 옵션을 고칠 때도 첫 읽기 전에 상품 잠금을 잡는다', async () => {
     const order: string[] = [];
     const productVersionsService = {

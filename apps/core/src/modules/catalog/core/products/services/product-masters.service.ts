@@ -51,6 +51,7 @@ import { v7 as uuidv7 } from 'uuid';
 import { deleteEntitiesIfUnmapped } from '../../version-isolation/delete-if-unmapped';
 import { diffFields, recordProductAudit } from './product-audit-log';
 import { lockProductMasters } from './product-master-lock';
+import { DraftOwnedByOtherError, isOwnedByOther } from './draft-owner';
 import {
   SkuLinkFilter,
   SkuLinkRow,
@@ -953,6 +954,7 @@ export class ProductMastersService {
     data: UpdateProductMasterVersion,
     userId: string,
     tx?: DbTransaction,
+    options: { ownerOnly?: boolean } = {},
   ): Promise<ProductMasterVersion> {
     if (!versionId) {
       throw new BadRequestException('Version ID is required');
@@ -967,6 +969,10 @@ export class ProductMastersService {
 
       if (existingVersion.status !== 'draft') {
         throw new BadRequestException('Only draft versions can be modified');
+      }
+
+      if (options.ownerOnly && isOwnedByOther(existingVersion.draftOwnerId, userId)) {
+        throw new DraftOwnedByOtherError();
       }
 
       // 기본 필드 수정
