@@ -67,7 +67,7 @@ describeIfDb('ReplenishmentSuggestionService (DB integration, end-to-end)', () =
     const pipeline = new InboundPipelineReader(dbService, transferReader, purchaseOrders);
     const projection = new StockProjectionService(
       new StockProjectionReader(dbService, w.eventStore),
-      new StockProjectionManager(dbService as never),
+      new StockProjectionManager(dbService, w.eventStore),
       pipeline,
       new ExpectedArrivalsReader(purchaseOrders, dbService),
       dbService,

@@ -70,12 +70,7 @@ import {
 import { remainingUnshippedQuantity, unshippedDemandPredicate } from './unshipped-demand';
 import { unshippedOrders } from './unshipped-orders';
 import { UnshippedOrdersResponseDto } from '../dto/unshipped-orders.dto';
-import {
-  readUsualShelves,
-  ResolvedShelf,
-  resolveUsualShelves,
-  usualShelfFields,
-} from '../../core/services/usual-shelf';
+import { ResolvedShelf, resolveUsualShelves, usualShelfFields } from '../../core/services/usual-shelf';
 import { StockEventListQueryDto, StockEventListResponseDto } from '../dto/stock-event-list.dto';
 import {
   MANUAL_OUT_REASON,
@@ -1115,7 +1110,7 @@ export class StockProjectionReader {
       const goods = (await readLocationStockAvailability(trx, zone.id, warehouseId)).filter(
         (item) => item.stockState === 'ON_HAND' && item.generallyMovableQty > 0,
       );
-      const usual = await readUsualShelves(
+      const usual = await resolveUsualShelves(
         trx,
         goods.map((item) => item.skuId),
         warehouseId,
@@ -1125,15 +1120,19 @@ export class StockProjectionReader {
         locationId: zone.id,
         locationCode: zone.code,
         warehouseId,
-        items: goods.map((item) => ({
-          skuId: item.skuId,
-          skuCode: item.skuCode,
-          skuName: item.skuName,
-          quantity: item.generallyMovableQty,
-          usualLocationId: usual.get(item.skuId)?.usualLocationId ?? null,
-          usualLocationCode: usual.get(item.skuId)?.usualLocationCode ?? null,
-          canRememberUsual: usual.get(item.skuId)?.canRememberUsual ?? false,
-        })),
+        items: goods.map((item) => {
+          const shelf = usual.get(item.skuId);
+
+          return {
+            skuId: item.skuId,
+            skuCode: item.skuCode,
+            skuName: item.skuName,
+            quantity: item.generallyMovableQty,
+            usualLocationId: shelf?.id ?? null,
+            usualLocationCode: shelf?.id ? shelf.code : null,
+            canRememberUsual: shelf?.canRemember ?? false,
+          };
+        }),
       };
     }, tx);
   }

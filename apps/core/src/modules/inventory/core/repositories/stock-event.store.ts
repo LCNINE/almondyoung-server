@@ -660,6 +660,20 @@ export class StockEventStore {
     }, tx);
   }
 
+  /** 적치가 만든 이벤트이거나 적치 취소가 만든 반대 이벤트다 — 적치 줄의 수량이 함께 움직여야 한다. */
+  async isPutawayEvent(eventId: string, tx?: DbTx): Promise<boolean> {
+    return this.dbService.run(async (trx) => {
+      const logs = wmsTables.inboundWorkLogs;
+      const [log] = await trx
+        .select({ id: logs.id })
+        .from(logs)
+        .where(and(eq(logs.type, 'PUTAWAY'), or(eq(logs.eventId, eventId), eq(logs.cancelEventId, eventId))))
+        .limit(1);
+
+      return log !== undefined;
+    }, tx);
+  }
+
   /** 이벤트 역분개(취소): 원 이벤트의 효과를 상쇄하는 반대 이벤트 생성 */
   async reverseEvent(eventId: string, reason?: string, tx?: DbTx) {
     return this.dbService.run(async (trx) => {

@@ -115,7 +115,11 @@ export class LabelQueueManager {
       const skuId = item.skuId.toLowerCase();
       const key = `${skuId}:${item.received}`;
       const copies = (merged.get(key)?.copies ?? 0) + item.copies;
-      merged.set(key, { skuId, received: item.received, copies: Math.min(copies, LABEL_MAX_COPIES) });
+      merged.set(key, {
+        skuId,
+        received: item.received,
+        copies: item.received ? copies : Math.min(copies, LABEL_MAX_COPIES),
+      });
     }
     const values = [...merged.values()];
     if (values.length === 0) return { added: 0 };
@@ -140,7 +144,8 @@ export class LabelQueueManager {
         .onConflictDoUpdate({
           target: [labelQueueLines.skuId, labelQueueLines.received],
           set: {
-            copies: sql`greatest(${labelQueueLines.copies}, least(${labelQueueLines.copies} + excluded.copies, ${LABEL_MAX_COPIES}))`,
+            // 이미 입고한 매수라 상한으로 자르면 그만큼 인쇄되지 않는다. 미입고 줄은 상한에서 멈춘다.
+            copies: sql`case when ${labelQueueLines.received} then ${labelQueueLines.copies} + excluded.copies else greatest(${labelQueueLines.copies}, least(${labelQueueLines.copies} + excluded.copies, ${LABEL_MAX_COPIES})) end`,
             updatedAt: sql`now()`,
           },
         })

@@ -203,6 +203,7 @@ describe('LabelQueueManager 매수 합치기', () => {
   function build(line: { id: string; skuId?: string; copies: number }) {
     const merges: { sql: string; params: unknown[] }[] = [];
     const written: number[] = [];
+    const inserted: unknown[] = [];
     const deleted = jest.fn();
     const rows = [line];
     const query = {
@@ -215,13 +216,17 @@ describe('LabelQueueManager 매수 합치기', () => {
       execute: jest.fn(),
       select: () => ({ from: () => query }),
       insert: () => ({
-        values: () => ({
-          onConflictDoUpdate: ({ set }: { set: { copies: SQL } }) => {
-            merges.push(new PgDialect().sqlToQuery(set.copies));
+        values: (values: unknown) => {
+          inserted.push(values);
 
-            return { returning: () => Promise.resolve([{ id: 'merged' }]) };
-          },
-        }),
+          return {
+            onConflictDoUpdate: ({ set }: { set: { copies: SQL } }) => {
+              merges.push(new PgDialect().sqlToQuery(set.copies));
+
+              return { returning: () => Promise.resolve([{ id: 'merged' }]) };
+            },
+          };
+        },
       }),
       update: () => ({
         set: ({ copies }: { copies: number }) => {
@@ -243,7 +248,7 @@ describe('LabelQueueManager 매수 합치기', () => {
       { withIdempotency: (_e: string, _k: string, _b: unknown, run: (tx: unknown) => unknown) => run(trx) } as never,
     );
 
-    return { manager, merges, written, deleted };
+    return { manager, merges, written, inserted, deleted };
   }
 
   it('입고는 입고됨 줄에 자르지 않고 모두 더한다', async () => {
@@ -254,16 +259,34 @@ describe('LabelQueueManager 매수 합치기', () => {
     expect(merges).toEqual([expect.objectContaining({ sql: `${COPIES} + excluded.copies`, params: [] })]);
   });
 
-  it('쌓기는 200 에서 멈추되, 이미 200 을 넘은 줄을 줄이지 않는다', async () => {
+  it('쌓기는 입고됨 줄이면 모두 더하고, 미입고 줄이면 200 에서 멈추되 이미 넘은 줄을 줄이지 않는다', async () => {
     const { manager, merges } = build({ id: B, copies: 220 });
 
     await manager.add([{ skuId: B, copies: 10, received: true }]);
 
     expect(merges).toEqual([
       expect.objectContaining({
-        sql: `greatest(${COPIES}, least(${COPIES} + excluded.copies, $1))`,
+        sql: `case when "label_queue_lines"."received" then ${COPIES} + excluded.copies else greatest(${COPIES}, least(${COPIES} + excluded.copies, $1)) end`,
         params: [200],
       }),
+    ]);
+  });
+
+  it('한 요청에 나눠 온 같은 상품은 입고됨이면 모두, 미입고면 200 까지 합친다', async () => {
+    const { manager, inserted } = build({ id: B, copies: 0 });
+
+    await manager.add([
+      { skuId: B, copies: 200, received: true },
+      { skuId: B, copies: 50, received: true },
+      { skuId: B, copies: 200, received: false },
+      { skuId: B, copies: 50, received: false },
+    ]);
+
+    expect(inserted).toEqual([
+      [
+        { skuId: B, copies: 250, received: true },
+        { skuId: B, copies: 200, received: false },
+      ],
     ]);
   });
 

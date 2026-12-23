@@ -343,6 +343,47 @@ describeIfDb('getReturnZoneGoods (DB integration, rollback-only)', () => {
     });
   });
 
+  it('가져온 상품위치도 등록된 선반이면 평소 선반이고, 등록되지 않은 글자면 비워 두고 기억할 수 있다', async () => {
+    await inRollbackTx(async (tx) => {
+      const { warehouse, locA, zone } = await seedReturnZone(tx);
+      const registered = await sku(tx, null);
+      const unknown = await sku(tx, null);
+      await tx.update(wmsTables.locations).set({ code: 'A-01-02' }).where(eq(wmsTables.locations.id, locA.id));
+      await tx.insert(wmsTables.skuShelfPositions).values([
+        { skuId: registered.id, positionCode: 'A-1-2' },
+        { skuId: unknown.id, positionCode: '옛 창고' },
+      ]);
+      await tx.insert(wmsTables.stockLedgers).values(
+        [registered, unknown].map((row) => ({
+          skuId: row.id,
+          warehouseId: warehouse.id,
+          locationId: zone.id,
+          stockState: 'ON_HAND' as const,
+          qty: 1,
+        })),
+      );
+
+      const { items } = await reader.getReturnZoneGoods(warehouse.id, tx);
+
+      expect(items).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            skuId: registered.id,
+            usualLocationId: locA.id,
+            usualLocationCode: 'A-01-02',
+            canRememberUsual: false,
+          }),
+          expect.objectContaining({
+            skuId: unknown.id,
+            usualLocationId: null,
+            usualLocationCode: null,
+            canRememberUsual: true,
+          }),
+        ]),
+      );
+    });
+  });
+
   it('다 옮겨 판매 가능 재고가 0 이면 비어 있다', async () => {
     await inRollbackTx(async (tx) => {
       const { warehouse, sku: plain, zone } = await seedReturnZone(tx);

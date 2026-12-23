@@ -52,7 +52,10 @@ export class ChangeUsualShelfDto {
   @Matches(UUID_PATTERN)
   toLocationId: string;
 
-  @ApiProperty({ type: [UsualShelfMoveDto], description: '함께 옮길 재고. 비우면 정해진 선반만 바꾼다.' })
+  @ApiProperty({
+    type: [UsualShelfMoveDto],
+    description: '함께 옮길 재고 — 새 선반과 시스템 자리를 뺀 이 창고의 정상 재고 전부. 비우면 정해진 선반만 바꾼다.',
+  })
   @IsArray()
   @ArrayMaxSize(200)
   @IsObject({ each: true })

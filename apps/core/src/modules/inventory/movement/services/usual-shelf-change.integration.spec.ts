@@ -13,6 +13,10 @@ import {
 import { ambientDbService } from '../../../fulfillment/services/__support__/simple-outbound-wiring';
 import { SkuCatalogManager } from '../../sku-catalog/services/sku-catalog.manager';
 import { SkuCatalogReader } from '../../sku-catalog/services/sku-catalog.reader';
+import {
+  PUTAWAY_EVENT_CANCEL_MESSAGE,
+  StockProjectionManager,
+} from '../../stock-projection/services/stock-projection.manager';
 import { ChangeUsualShelfDto } from '../dto/usual-shelf.dto';
 import { DATABASE_URL, describeIfDb, seed, snapshot, wiringFor } from './__support__/movement-location-policy-fixtures';
 import { ShelfHistoryQuery } from './shelf-history.reader';
@@ -142,7 +146,7 @@ describeIfDb('정해진 선반 바꾸기와 선반 내역 (PostgreSQL)', () => {
       const before = await snapshot(tx, f);
       const dto = dtoOf(f, {
         moves: [
-          { fromLocationId: f.locationId, quantity: 2 },
+          { fromLocationId: f.locationId, quantity: 5 },
           { fromLocationId: second.id, quantity: 1 },
         ],
       });
@@ -163,6 +167,34 @@ describeIfDb('정해진 선반 바꾸기와 선반 내역 (PostgreSQL)', () => {
           .from(wmsTables.inventoryIdempotencyRequests)
           .where(eq(wmsTables.inventoryIdempotencyRequests.key, dto.idempotencyKey)),
       ).toEqual([]);
+    });
+  });
+
+  it('보낸 것보다 재고가 많거나 빠진 선반이 있으면 409 이고, 시스템 자리와 새 선반의 재고는 세지 않는다', async () => {
+    await inRollbackTx(database.db, async (tx) => {
+      const f = await fixture(tx);
+      const second = await shelfOf(tx, f.warehouseId);
+      await f.wiring.location.ensureSystemLocations(f.warehouseId, tx);
+      const zone = await f.wiring.location.getSystemLocationByRole(f.warehouseId, 'inbound_default', tx);
+
+      for (const locationId of [second.id, zone.id, f.target.id]) {
+        await receiveStock(f.wiring.command, tx, { ...f, locationId, quantity: 2 });
+      }
+
+      const before = await snapshot(tx, f);
+      const all = [
+        { fromLocationId: f.locationId, quantity: 5 },
+        { fromLocationId: second.id, quantity: 2 },
+      ];
+
+      for (const moves of [[all[0]], [all[0], { ...all[1], quantity: 1 }]]) {
+        await expect(tx.transaction((savepoint) => change(savepoint, dtoOf(f, { moves })))).rejects.toThrow(
+          '수량이 달라졌어요. 현재 수량을 확인하고 다시 해 주세요',
+        );
+      }
+      expect(await snapshot(tx, f)).toEqual(before);
+      expect(await primaryOf(tx, f.skuId)).toBeNull();
+      expect(await change(tx, dtoOf(f, { moves: all }))).toMatchObject({ changed: true, movedQuantity: 7 });
     });
   });
 
@@ -187,11 +219,11 @@ describeIfDb('정해진 선반 바꾸기와 선반 내역 (PostgreSQL)', () => {
     await inRollbackTx(database.db, async (tx) => {
       const f = await fixture(tx);
       const elsewhere = await shelfOf(tx, f.warehouseId);
-      const dto = dtoOf(f, { moves: [{ fromLocationId: f.locationId, quantity: 2 }] });
+      const dto = dtoOf(f, { moves: [{ fromLocationId: f.locationId, quantity: 5 }] });
       await change(tx, dto);
       const state = await snapshot(tx, f);
       const others: [ChangeUsualShelfDto, string][] = [
-        [{ ...dto, moves: [{ fromLocationId: f.locationId, quantity: 3 }] }, ACTOR],
+        [{ ...dto, moves: [{ fromLocationId: f.locationId, quantity: 4 }] }, ACTOR],
         [{ ...dto, toLocationId: elsewhere.id }, ACTOR],
         [dto, randomUUID()],
       ];
@@ -208,7 +240,7 @@ describeIfDb('정해진 선반 바꾸기와 선반 내역 (PostgreSQL)', () => {
     await inRollbackTx(database.db, async (tx) => {
       const f = await fixture(tx);
 
-      await change(tx, dtoOf(f, { moves: [{ fromLocationId: f.locationId, quantity: 1 }] }), 'service-account');
+      await change(tx, dtoOf(f, { moves: [{ fromLocationId: f.locationId, quantity: 5 }] }), 'service-account');
 
       expect((await history(tx, f)).items.map((item) => item.actorId)).toEqual([null, null]);
     });
@@ -246,15 +278,14 @@ describeIfDb('정해진 선반 바꾸기와 선반 내역 (PostgreSQL)', () => {
         qty: 4,
       });
       const before = await snapshot(tx, f);
-      const move = (quantity: number) => dtoOf(f, { moves: [{ fromLocationId: f.locationId, quantity }] });
+      const dto = dtoOf(f, { moves: [{ fromLocationId: f.locationId, quantity: 5 }] });
 
-      await expect(change(tx, move(2))).rejects.toMatchObject({
+      await expect(change(tx, dto)).rejects.toMatchObject({
         status: 409,
         response: { code: 'BATCH_CONTROLLED_STOCK' },
       });
       expect(await snapshot(tx, f)).toEqual(before);
       expect(await primaryOf(tx, f.skuId)).toBeNull();
-      expect(await change(tx, move(1))).toMatchObject({ changed: true, movedQuantity: 1 });
     });
   });
 
@@ -334,7 +365,7 @@ describeIfDb('정해진 선반 바꾸기와 선반 내역 (PostgreSQL)', () => {
       const other = await seed(tx);
       await setPrimary(tx, f.skuId, other.locationId);
       const before = await snapshot(tx, f);
-      const dto = dtoOf(f, { moves: [{ fromLocationId: f.locationId, quantity: 1 }] });
+      const dto = dtoOf(f, { moves: [{ fromLocationId: f.locationId, quantity: 5 }] });
 
       await expect(tx.transaction((savepoint) => change(savepoint, dto))).rejects.toThrow(
         '다른 창고에 정해진 선반이 있어요',
@@ -370,9 +401,9 @@ describeIfDb('정해진 선반 바꾸기와 선반 내역 (PostgreSQL)', () => {
       await setPrimary(tx, f.skuId, f.target.id);
 
       await expect(tx.transaction((savepoint) => change(savepoint, dtoOf(f)))).rejects.toBeInstanceOf(ConflictError);
-      expect(await change(tx, dtoOf(f, { moves: [{ fromLocationId: f.locationId, quantity: 2 }] }))).toMatchObject({
+      expect(await change(tx, dtoOf(f, { moves: [{ fromLocationId: f.locationId, quantity: 5 }] }))).toMatchObject({
         changed: false,
-        movedQuantity: 2,
+        movedQuantity: 5,
       });
       expect((await history(tx, f)).items.map((item) => item.kind)).toEqual(['move']);
     });
@@ -391,6 +422,39 @@ describeIfDb('정해진 선반 바꾸기와 선반 내역 (PostgreSQL)', () => {
         .from(wmsTables.skuShelfPositions)
         .where(eq(wmsTables.skuShelfPositions.skuId, f.skuId));
       expect(position.positionCode).toBe('옛 창고');
+    });
+  });
+
+  it('일반 이동은 가져온 상품위치가 등록된 선반이면 기억하지 않고, 등록되지 않은 글자면 기억한다', async () => {
+    await inRollbackTx(database.db, async (tx) => {
+      const f = await fixture(tx);
+      const registered = await shelfOf(tx, f.warehouseId, { code: 'A-01-02' });
+      const move = () =>
+        wiringFor(tx).movement.moveImmediately({
+          warehouseId: f.warehouseId,
+          idempotencyKey: randomUUID(),
+          lines: [
+            {
+              skuId: f.skuId,
+              fromLocationId: f.locationId,
+              toLocationId: f.target.id,
+              quantity: 1,
+              rememberAsUsual: true,
+            },
+          ],
+        });
+      await tx.insert(wmsTables.skuShelfPositions).values({ skuId: f.skuId, positionCode: registered.code });
+
+      expect((await move()).usualShelfSkuIds).toEqual([]);
+      expect(await primaryOf(tx, f.skuId)).toBeNull();
+
+      await tx
+        .update(wmsTables.skuShelfPositions)
+        .set({ positionCode: '옛 창고' })
+        .where(eq(wmsTables.skuShelfPositions.skuId, f.skuId));
+
+      expect((await move()).usualShelfSkuIds).toEqual([f.skuId]);
+      expect(await primaryOf(tx, f.skuId)).toBe(f.target.id);
     });
   });
 
@@ -413,7 +477,7 @@ describeIfDb('정해진 선반 바꾸기와 선반 내역 (PostgreSQL)', () => {
     });
   });
 
-  it('적치와 적치 취소는 입고존과 선반 사이의 이동 둘로 보인다', async () => {
+  it('적치와 적치 취소는 입고존과 선반 사이의 이동 둘로 보이고, 일반 취소로는 되돌리지 못한다', async () => {
     await inRollbackTx(database.db, async (tx) => {
       const f = await fixture(tx);
       const { kernel } = f.wiring;
@@ -431,7 +495,23 @@ describeIfDb('정해진 선반 바꾸기와 선반 내역 (PostgreSQL)', () => {
         { receiptLineId: lines[0].id, toLocationId: f.target.id, quantity: 3, eventKey: randomUUID() },
         tx,
       );
+      const projection = new StockProjectionManager(ambientDbService(tx), f.wiring.eventStore);
+      const refuseGeneralCancel = async () => {
+        const [log] = await tx
+          .select()
+          .from(wmsTables.inboundWorkLogs)
+          .where(eq(wmsTables.inboundWorkLogs.id, workLogId));
+
+        for (const eventId of [log.eventId, log.cancelEventId]) {
+          if (eventId) {
+            await expect(projection.cancelEvent(eventId, 'test', tx)).rejects.toThrow(PUTAWAY_EVENT_CANCEL_MESSAGE);
+          }
+        }
+      };
+
+      await refuseGeneralCancel();
       await kernel.cancelPutaway({ workLogId, actorId: ACTOR }, tx);
+      await refuseGeneralCancel();
 
       const { items } = await history(tx, f, { kind: 'move' });
 
@@ -546,7 +626,7 @@ describeIfDb('같은 상품의 선반을 동시에 바꾸기 (두 PostgreSQL 연
       skuId: f.skuId,
       warehouseId: f.warehouseId,
       toLocationId: f.target.id,
-      moves: [{ fromLocationId: f.locationId, quantity: 2 }],
+      moves: [{ fromLocationId: f.locationId, quantity: 5 }],
       contractVersion: 2,
       idempotencyKey: randomUUID(),
     };
@@ -566,7 +646,7 @@ describeIfDb('같은 상품의 선반을 동시에 바꾸기 (두 PostgreSQL 연
       expect(await later).toEqual(response);
 
       const state = await first.db.transaction((tx) => snapshot(tx, f));
-      expect(state.ledgers.find((row) => row.locationId === f.target.id)?.qty).toBe(2);
+      expect(state.ledgers.find((row) => row.locationId === f.target.id)?.qty).toBe(5);
       expect(state.events.filter((event) => event.transitionType === 'MOVE')).toHaveLength(1);
       expect(state.jobs).toHaveLength(1);
     } finally {

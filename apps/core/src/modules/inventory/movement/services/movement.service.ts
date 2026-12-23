@@ -6,15 +6,15 @@ import { BadRequestError, ConflictError, NotFoundError } from '@app/shared';
 import { wmsTables, wmsSchema, DbTx, MovementJobLine, MovementJob } from '../../schema/inventory.schema';
 import { MoveBatchDto, MoveLineDto } from '../dto/move-batch.dto';
 import { ShelfHistoryResponseDto } from '../dto/shelf-history.dto';
-import { ChangeUsualShelfDto, ChangeUsualShelfResponseDto } from '../dto/usual-shelf.dto';
+import { ChangeUsualShelfDto, ChangeUsualShelfResponseDto, UsualShelfMoveDto } from '../dto/usual-shelf.dto';
 import { UUID_PATTERN } from '../../stock-projection/dto/stock-summary-by-group.dto';
 import { StockEventStore } from '../../core/repositories/stock-event.store';
 import { InventoryIdempotencyService } from '../../core/services/inventory-idempotency.service';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, gt, ne } from 'drizzle-orm';
 import { destinationIssue } from '../../shared/policies/location-work-policy';
 import { lockWorkLocations } from '../../shared/locks/location-work-lock';
 import { acquireStockAvailabilityLocks } from '../../shared/locks/stock-availability-lock';
-import { changeUsualShelf, rememberUsualShelf } from '../../core/services/usual-shelf';
+import { changeUsualShelf, rememberInboundShelves } from '../../core/services/usual-shelf';
 import { lockProductVariantsForSkus } from '../../product-sellable-quantity/services/product-variant-lock';
 import { readShelfHistory, ShelfHistoryQuery } from './shelf-history.reader';
 
@@ -108,6 +108,10 @@ export class MovementService {
     await acquireStockAvailabilityLocks(
       tx,
       input.lines.map((line) => ({ skuId: line.skuId, warehouseId })),
+    );
+    await lockProductVariantsForSkus(
+      tx,
+      input.lines.map((line) => line.skuId),
     );
 
     const lockedLocations = await lockWorkLocations(
@@ -223,22 +227,19 @@ export class MovementService {
       lineOutputs.push(jobLine);
     }
 
-    const remembered = new Set<MoveLineDto>();
-    // 여러 상품을 반대 순서로 보낸 두 이동이 상품 줄에서 교착하지 않게 상품 id 순으로 적는다.
-    const toRemember = input.lines
-      .filter((line) => line.rememberAsUsual === true)
-      .sort((a, b) => a.skuId.localeCompare(b.skuId));
-
-    for (const line of toRemember) {
-      if (await rememberUsualShelf(tx, line.skuId, line.toLocationId, warehouseId, input.rememberActorId)) {
-        remembered.add(line);
-      }
-    }
+    const remembered = await rememberInboundShelves(
+      tx,
+      input.lines
+        .filter((line) => line.rememberAsUsual === true)
+        .map((line) => ({ skuId: line.skuId, locationId: line.toLocationId })),
+      warehouseId,
+      input.rememberActorId,
+    );
 
     return {
       job,
       lines: lineOutputs,
-      usualShelfSkuIds: input.lines.filter((line) => remembered.has(line)).map((line) => line.skuId),
+      usualShelfSkuIds: skuIds.filter((skuId) => remembered.has(skuId)),
     };
   }
 
@@ -275,6 +276,7 @@ export class MovementService {
         const toCode = await this.lockShelvesToChange(trx, { warehouseId, toLocationId, fromLocationIds });
 
         if (moves.length > 0) {
+          await this.assertAllStockChosen(trx, { skuId, warehouseId, toLocationId, moves });
           await this.moveLines(trx, {
             warehouseId,
             lines: moves.map((move) => ({ ...move, skuId, toLocationId })),
@@ -306,6 +308,33 @@ export class MovementService {
 
     if (!sku) {
       throw new NotFoundError('상품을 찾을 수 없어요');
+    }
+  }
+
+  /** 창은 보이는 재고를 모두 옮기거나 하나도 옮기지 않는다 — 읽은 뒤 늘었거나 새로 생긴 재고가 옛 선반에 남지 않게 한다. */
+  private async assertAllStockChosen(
+    tx: DbTx,
+    input: { skuId: string; warehouseId: string; toLocationId: string; moves: UsualShelfMoveDto[] },
+  ): Promise<void> {
+    const { stockLedgers, locations } = wmsTables;
+    const chosen = new Map(input.moves.map((move) => [move.fromLocationId, move.quantity]));
+    const stock = await tx
+      .select({ locationId: stockLedgers.locationId, quantity: stockLedgers.qty })
+      .from(stockLedgers)
+      .innerJoin(locations, eq(locations.id, stockLedgers.locationId))
+      .where(
+        and(
+          eq(stockLedgers.skuId, input.skuId),
+          eq(stockLedgers.warehouseId, input.warehouseId),
+          eq(stockLedgers.stockState, 'ON_HAND'),
+          gt(stockLedgers.qty, 0),
+          ne(stockLedgers.locationId, input.toLocationId),
+          eq(locations.isSystem, false),
+        ),
+      );
+
+    if (stock.some((row) => (chosen.get(row.locationId) ?? 0) < row.quantity)) {
+      throw new ConflictError('수량이 달라졌어요. 현재 수량을 확인하고 다시 해 주세요');
     }
   }
 

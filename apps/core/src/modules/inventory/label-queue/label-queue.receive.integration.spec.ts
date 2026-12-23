@@ -144,25 +144,25 @@ describeIfDb('LabelQueueManager.receive (DB integration, rollback-only)', () => 
     });
   });
 
-  it('합쳐서 200 을 넘어도 매수를 잃지 않고, 더 쌓아도 줄지 않으며, 나눠 비울 수 있다', async () => {
+  it('합쳐서 200 을 넘어도 매수를 잃지 않고, 더 쌓으면 그만큼 늘며, 나눠 비울 수 있다', async () => {
     await inRollbackTx(db, async (trx) => {
       const warehouseId = await seedWarehouse(trx);
       const skuId = await seedSku(trx);
       const receivedLine = await seedLine(trx, skuId, true, 190);
       const pendingLine = await seedLine(trx, skuId, false, 30);
-      const full = [{ id: receivedLine, skuId, received: true, copies: 220 }];
+      const full = (copies: number) => [{ id: receivedLine, skuId, received: true, copies }];
 
       await manager.receive({ ids: [pendingLine], warehouseId, idempotencyKey: randomUUID() }, undefined, trx);
-      expect(await linesOf(trx, [skuId])).toEqual(full);
+      expect(await linesOf(trx, [skuId])).toEqual(full(220));
       expect((await reader.get(receivedLine, trx))?.copies).toBe(220);
 
       await manager.add([{ skuId, copies: 10, received: true }], trx);
-      expect(await linesOf(trx, [skuId])).toEqual(full);
+      expect(await linesOf(trx, [skuId])).toEqual(full(230));
 
       const consumed = await manager.consume(
         [
           { id: receivedLine, copies: 200 },
-          { id: receivedLine, copies: 20 },
+          { id: receivedLine, copies: 30 },
         ],
         trx,
       );

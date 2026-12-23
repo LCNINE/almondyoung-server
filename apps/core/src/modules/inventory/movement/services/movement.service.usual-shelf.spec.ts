@@ -2,14 +2,17 @@ import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
 import { BadRequestError, ConflictError, NotFoundError } from '@app/shared';
 import { wmsTables } from '../../schema/inventory.schema';
-import { changeUsualShelf, rememberUsualShelf } from '../../core/services/usual-shelf';
+import { changeUsualShelf, rememberInboundShelves } from '../../core/services/usual-shelf';
 import { ShelfHistoryQueryDto } from '../dto/shelf-history.dto';
 import { ChangeUsualShelfDto } from '../dto/usual-shelf.dto';
 import { MovementService } from './movement.service';
 
 const steps: string[] = [];
 
-jest.mock('../../core/services/usual-shelf', () => ({ changeUsualShelf: jest.fn(), rememberUsualShelf: jest.fn() }));
+jest.mock('../../core/services/usual-shelf', () => ({
+  changeUsualShelf: jest.fn(),
+  rememberInboundShelves: jest.fn(),
+}));
 jest.mock('../../shared/locks/stock-availability-lock', () => ({
   acquireStockAvailabilityLocks: jest.fn(() => {
     steps.push('stock');
@@ -43,7 +46,9 @@ const location = (id: string, extra: object = {}) => ({
   ...extra,
 });
 
-function build(options: { locations?: object[]; onHand?: number; skuExists?: boolean; skuIds?: string[] } = {}) {
+function build(
+  options: { locations?: object[]; onHand?: number; skuExists?: boolean; skuIds?: string[]; stock?: object[] } = {},
+) {
   const locations = options.locations ?? [location(FROM), location(FROM_2), location(TO)];
   const inserts: { table: unknown; values: Record<string, unknown> }[] = [];
   const tx = {
@@ -54,6 +59,7 @@ function build(options: { locations?: object[]; onHand?: number; skuExists?: boo
     },
     select: () => ({
       from: (table: unknown) => ({
+        innerJoin: () => ({ where: () => Promise.resolve(options.stock ?? []) }),
         where: () =>
           table === wmsTables.skus
             ? Promise.resolve(options.skuExists === false ? [] : [{ id: SKU }])
@@ -121,7 +127,10 @@ beforeEach(() => {
 
       return Promise.resolve(true);
     });
-  jest.mocked(rememberUsualShelf).mockReset().mockResolvedValue(true);
+  jest
+    .mocked(rememberInboundShelves)
+    .mockReset()
+    .mockResolvedValue(new Set([SKU]));
 });
 
 describe('MovementService.changeUsualShelf', () => {
@@ -155,7 +164,7 @@ describe('MovementService.changeUsualShelf', () => {
       changed: true,
       movedQuantity: 5,
     });
-    expect(steps).toEqual(['stock', 'variant', 'location', 'stock', 'location', 'event', 'event', 'sku']);
+    expect(steps).toEqual(['stock', 'variant', 'location', 'stock', 'variant', 'location', 'event', 'event', 'sku']);
     expect(createEvent.mock.calls.map(([event]) => event)).toEqual([
       expect.objectContaining({
         fromLocationId: FROM,
@@ -232,6 +241,32 @@ describe('MovementService.changeUsualShelf', () => {
 
     await expect(refused).rejects.toBeInstanceOf(ConflictError);
     await expect(refused).rejects.toThrow('이미 정해진 선반이에요');
+  });
+
+  it.each([
+    ['보낸 것보다 많으면', [{ locationId: FROM, quantity: 4 }]],
+    [
+      '빠진 선반이 있으면',
+      [
+        { locationId: FROM, quantity: 3 },
+        { locationId: 'elsewhere', quantity: 1 },
+      ],
+    ],
+  ])('지금 재고가 %s 아무것도 옮기지 않고 409', async (_label, stock) => {
+    const { service, createEvent } = build({ stock });
+    const refused = service.changeUsualShelf(dtoOf({ moves: twoMoves }), ACTOR);
+
+    await expect(refused).rejects.toBeInstanceOf(ConflictError);
+    await expect(refused).rejects.toThrow('수량이 달라졌어요. 현재 수량을 확인하고 다시 해 주세요');
+    expect(createEvent).not.toHaveBeenCalled();
+    expect(jest.mocked(changeUsualShelf)).not.toHaveBeenCalled();
+  });
+
+  it('옮길 것 없이 보내면 남은 재고가 있어도 선반만 바꾼다', async () => {
+    const { service, createEvent } = build({ stock: [{ locationId: FROM, quantity: 3 }] });
+
+    expect(await service.changeUsualShelf(dtoOf(), ACTOR)).toMatchObject({ changed: true, movedQuantity: 0 });
+    expect(createEvent).not.toHaveBeenCalled();
   });
 
   it('수량이 모자라면 선반도 바꾸지 않는다', async () => {
@@ -311,7 +346,7 @@ describe('MovementService.changeUsualShelf', () => {
 });
 
 describe('MovementService.moveImmediately 공유 뒤에도 그대로', () => {
-  it('이벤트 키와 잠금은 그대로고, 기억한 선반의 작업자는 인증된 사용자다', async () => {
+  it('이벤트 키는 그대로고 재고 → 상품변형 → 로케이션 순으로 잠그며, 기억한 선반의 작업자는 인증된 사용자다', async () => {
     const { service, tx, createEvent } = build();
 
     const result = await service.moveImmediately(
@@ -324,10 +359,15 @@ describe('MovementService.moveImmediately 공유 뒤에도 그대로', () => {
       undefined,
     );
 
-    expect(steps).toEqual(['stock', 'location', 'event']);
+    expect(steps).toEqual(['stock', 'variant', 'location', 'event']);
     expect(createEvent.mock.calls[0][0]).toMatchObject({ idempotencyKey: 'movement.move:k:0' });
     expect(createEvent.mock.calls[0][0].requireNewEvent).toBeUndefined();
-    expect(jest.mocked(rememberUsualShelf)).toHaveBeenCalledWith(tx, SKU, TO, WAREHOUSE, undefined);
+    expect(jest.mocked(rememberInboundShelves)).toHaveBeenCalledWith(
+      tx,
+      [{ skuId: SKU, locationId: TO }],
+      WAREHOUSE,
+      undefined,
+    );
     expect(result).toMatchObject({ job: { actorId: 'body-actor', totalQuantity: 1 }, usualShelfSkuIds: [SKU] });
   });
 });
@@ -341,12 +381,12 @@ describe('MovementService.moveImmediately 여러 상품 기억', () => {
     rememberAsUsual,
   });
 
-  it('모두 옮긴 뒤 상품 id 순으로 기억하고, 응답은 보낸 줄 순서다', async () => {
+  it('모두 옮긴 뒤 입고와 같은 규칙으로 기억하고, 응답은 보낸 줄 순서다', async () => {
     const { service, createEvent } = build({ skuIds: [SKU, SKU_2] });
-    jest.mocked(rememberUsualShelf).mockImplementation((_tx, skuId, locationId) => {
-      steps.push(`remember ${skuId} ${locationId}`);
+    jest.mocked(rememberInboundShelves).mockImplementation(() => {
+      steps.push('remember');
 
-      return Promise.resolve(locationId === TO);
+      return Promise.resolve(new Set([SKU_2, SKU]));
     });
 
     const result = await service.moveImmediately(
@@ -359,7 +399,12 @@ describe('MovementService.moveImmediately 여러 상품 기억', () => {
     );
 
     expect(createEvent).toHaveBeenCalledTimes(4);
-    expect(steps.slice(-3)).toEqual([`remember ${SKU_2} ${TO}`, `remember ${SKU} ${FROM_2}`, `remember ${SKU} ${TO}`]);
+    expect(steps.slice(-2)).toEqual(['event', 'remember']);
+    expect(jest.mocked(rememberInboundShelves).mock.calls[0][1]).toEqual([
+      { skuId: SKU, locationId: FROM_2 },
+      { skuId: SKU, locationId: TO },
+      { skuId: SKU_2, locationId: TO },
+    ]);
     expect(result.usualShelfSkuIds).toEqual([SKU, SKU_2]);
     expect(result.lines.map((row) => row.skuId)).toEqual([SKU, SKU, SKU_2, SKU_2]);
   });
