@@ -558,6 +558,11 @@
   margin: 0 4px 16px;
 }
 
+.pd-question .pd-markdown > p:first-child > strong:first-child {
+  display: inline;
+  margin: 0;
+}
+
 .pd-question + .pd-question {
   border-top: 1px solid var(--pd-line);
 }
