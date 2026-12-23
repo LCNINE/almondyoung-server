@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useApiClient } from '../core/data/ApiClientProvider';
 import type { ApiClient } from '../core/data/httpClient';
 import { findShelfByCode } from '../domains/warehouse/findShelf';
-import { parseShelfCode, shelfText } from './shelfCode';
+import { parseShelfCode, shelfText, withParticle } from './shelfCode';
 
 export interface Shelf {
   id: string;
@@ -11,9 +11,15 @@ export interface Shelf {
 
 export interface ShelfSku {
   skuId: string;
-  usualShelfId: string | null;
-  usualShelfCode: string | null;
-  canRememberUsual: boolean;
+  usualShelfId?: string | null;
+  usualShelfCode?: string | null;
+  canRememberUsual?: boolean;
+}
+
+/** 위치 칸에 적힌 글자와 그 글자로 정해진 선반. */
+export interface Placed {
+  text: string;
+  shelf: Shelf | null;
 }
 
 type UsualFields = {
@@ -30,6 +36,29 @@ export const usualShelf = (sku: UsualFields): Shelf | null =>
   sku.usualShelfId && sku.usualShelfCode
     ? { id: sku.usualShelfId, code: sku.usualShelfCode }
     : null;
+
+/** 작업자가 건드리지 않은 칸은 정해진 선반 그대로다. */
+export function placedOn(sku: UsualFields, typed: Placed | undefined): Placed {
+  const usual = usualShelf(sku);
+
+  return typed ?? { text: usual?.code ?? '', shelf: usual };
+}
+
+/** 확인을 시작한 뒤 고쳤는지. 적은 번호가 찾은 선반으로 바뀐 것은 고친 것이 아니다. */
+export const isReplaced = (now: Placed | undefined, sent: Placed) =>
+  now?.shelf
+    ? now.shelf.id !== sent.shelf?.id
+    : now !== undefined && now.text !== sent.text;
+
+export const USUAL_UNREAD = '정해진 선반을 읽지 못해 입고하지 않았어요.';
+export const CHANGED_WHILE_CHECKING =
+  '확인하는 사이 내용이 바뀌어 입고하지 않았어요. 다시 눌러 주세요';
+
+export const noShelfText = (name: string) =>
+  `${withParticle(name, '을', '를')} 넣을 선반을 골라 주세요`;
+
+export const unknownShelfText = (text: string, canCreate: boolean) =>
+  `없는 위치예요 ${parseShelfCode(text) ?? shelfText(text)} · ${canCreate ? '위치 칸에서 고르거나 새로 만들어 주세요' : '관리자에게 요청해 주세요'}`;
 
 /** 적거나 찍은 글자와 정확히 맞는 등록된 선반. 적힌 그대로를 먼저 찾는다. */
 export async function findShelf(

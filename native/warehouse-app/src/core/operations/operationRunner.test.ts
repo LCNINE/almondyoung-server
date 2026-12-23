@@ -1573,3 +1573,43 @@ it('선반을 싣지 않던 앱이 남긴 입고는 저장된 본문 그대로 �
   expect(sent).toMatchObject([{ idempotencyKey: 'old-inbound', bodyJson }]);
   expect(await store.get('old-inbound')).toMatchObject({ status: 'confirmed' });
 });
+
+it('선반을 싣지 않던 앱이 남긴 인쇄대기 입고는 저장된 본문 그대로 같은 키로 다시 보낸다', async () => {
+  const store = createOperationStore(crypto.randomUUID());
+  const bodyJson = JSON.stringify({
+    ids: ['q4'],
+    warehouseId: 'w',
+    expected: [{ id: 'q4', copies: 2 }],
+    idempotencyKey: 'old-label',
+    contractVersion: 2,
+  });
+  await store.begin({
+    id: 'old-label',
+    scope: 'actor|server',
+    resource: '/inventory/label-queue/receive:w',
+    path: '/inventory/label-queue/receive',
+    method: 'POST',
+    bodyJson,
+    createdAt: Date.now(),
+  });
+  await store.finish('old-label', 'uncertain');
+  const sent: Array<Parameters<ApiClient['request']>[0]> = [];
+  const runner = createOperationRunner({
+    api: {
+      request: async <T>(o: Parameters<ApiClient['request']>[0]) => {
+        sent.push(o);
+
+        return { received: 1, lineIds: ['q1'] } as T;
+      },
+    },
+    store,
+    getScope: async () => 'actor|server',
+    wait: async () => {},
+  });
+
+  await runner.restore();
+  await runner.retryPending();
+
+  expect(sent).toMatchObject([{ idempotencyKey: 'old-label', bodyJson }]);
+  expect(await store.get('old-label')).toMatchObject({ status: 'confirmed' });
+});

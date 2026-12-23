@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   LABEL_MAX_COPIES,
@@ -21,9 +27,13 @@ import {
 } from '../domains/labels/usePrintLabels';
 import { useWarehouse } from '../app/warehouse-context';
 import { useWarehouses } from '../domains/warehouse/useWarehouses';
+import { useWorkRuntime } from '../core/operations/OperationContext';
+import { WorkBlockedError } from '../core/operations/operationStore';
 import { workSummary } from '../core/operations/pendingWork';
+import { useWorkPermissions } from '../core/operations/useWorkCapabilities';
+import { SaveToast, useSaveToast } from '../domains/inbound/SaveToast';
 import { ApiError } from '../core/data/httpClient';
-import { StockError, stockErrorText, useRetryKeys } from './api';
+import { StockError, refusalText, stockErrorText } from './api';
 import {
   patchQueueCopies,
   useConsumeQueue,
@@ -31,8 +41,22 @@ import {
   useLabelQueue,
   useReceiveQueue,
   type LabelQueueLine,
+  type LabelQueueReceiveBody,
   type LabelQueueSort,
 } from './labelQueue';
+import { ShelfField } from './ShelfField';
+import {
+  CHANGED_WHILE_CHECKING,
+  isReplaced,
+  isUsualUnread,
+  noShelfText,
+  placedOn,
+  unknownShelfText,
+  useFindShelf,
+  USUAL_UNREAD,
+  usualShelf,
+  type Placed,
+} from './shelves';
 import { SkeletonTableRows } from './Skeleton';
 import { StockWindow } from './StockWindow';
 
@@ -74,6 +98,24 @@ interface PrintItem {
   copies: number;
 }
 
+/** 보낼 입고 한 번. 결과를 모르면 이 본문과 키 그대로 다시 보낸다 */
+interface Receipt {
+  key: string;
+  body: LabelQueueReceiveBody;
+  lines: LabelQueueLine[];
+  /** 선반 없이 입고존에 남는 상품 */
+  leftSkuIds: string[];
+}
+
+const expectedOf = (lines: LabelQueueLine[]) =>
+  lines.map((l) => ({ id: l.id, copies: l.copies }));
+
+function landedText({ landed }: LabelQueueLine) {
+  if (!landed) return '-';
+
+  return landed.pending ? '입고존 · 적치 대기' : (landed.code ?? '-');
+}
+
 export function LabelQueueWindow({
   warehouseId,
   prefs = localStoragePrefs,
@@ -103,12 +145,23 @@ export function LabelQueueWindow({
   const [patchedAt, setPatchedAt] = useState(0);
   const running = useRef(false);
   const unsaved = useRef(drafts);
-  const queue = useLabelQueue(sort);
+  const [placed, setPlaced] = useState<Record<string, Placed>>({});
+  const [mistake, setMistake] = useState<{ id: string } | null>(null);
+  const [unsettled, setUnsettled] = useState<Receipt | null>(null);
+  const table = useRef<HTMLTableElement>(null);
+  const copiesInputs = useRef(new Map<string, HTMLInputElement>());
+  const closed = useRef(false);
+  const latest = useRef({ picked, placed });
+  latest.current = { picked, placed };
+  const { toast, show } = useSaveToast();
+  const canCreateShelf = useWorkPermissions().data?.createShelf === true;
+  const findShelf = useFindShelf();
+  const runner = useWorkRuntime()?.runner;
+  const queue = useLabelQueue(sort, target);
   const warehouses = useWarehouses();
   const remove = useDeleteQueueLines();
   const consume = useConsumeQueue();
   const receive = useReceiveQueue();
-  const retry = useRetryKeys();
   const { run, busy } = usePrintLabels(prefs, print);
 
   const lines = queue.data ?? [];
@@ -125,8 +178,39 @@ export function LabelQueueWindow({
   const pending = working || busy;
   const locked = pending || saving || refreshing;
   const { refetch } = queue;
+  const subscribe = useCallback(
+    (onChange: () => void) => runner?.subscribe(onChange) ?? (() => {}),
+    [runner]
+  );
+  /** 결과를 모르는 입고는 기기에 저장돼 있어 창을 닫아도 이어진다 */
+  const canLeave = useSyncExternalStore(
+    subscribe,
+    () =>
+      runner
+        ?.getSnapshot()
+        .some(
+          (op) =>
+            op.id === unsettled?.key &&
+            (op.status === 'uncertain' || op.attempts > 1)
+        ) ?? false
+  );
 
   unsaved.current = drafts;
+
+  useEffect(() => {
+    closed.current = false;
+
+    return () => {
+      closed.current = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (mistake)
+      table.current
+        ?.querySelector<HTMLInputElement>('[aria-invalid="true"]')
+        ?.focus();
+  }, [mistake]);
 
   useEffect(() => {
     const back = async () => {
@@ -284,39 +368,131 @@ export function LabelQueueWindow({
       say(`${count(res.deleted)}줄을 지웠어요`);
     });
 
-  const receiveLines = async (toReceive: LabelQueueLine[]) => {
+  const place = (id: string, next: Placed) => {
+    setPlaced((now) => ({ ...now, [id]: next }));
+    setMistake((now) => (now?.id === id ? null : now));
+  };
+
+  const changeTarget = (next: string) => {
+    if (next === target) return;
+
+    setTarget(next);
+    setPlaced({});
+    setMistake(null);
+  };
+
+  const warn = (detail: string, wrong?: { id: string }) => {
+    setError('');
+    setMsg('');
+    if (wrong) setMistake(wrong);
+    show({ kind: 'warn', detail });
+
+    return null;
+  };
+
+  /** 줄마다 넣을 선반을 정한다. 한 줄이라도 막히면 아무것도 보내지 않는다. */
+  const prepare = async (
+    toReceive: LabelQueueLine[]
+  ): Promise<Receipt | null> => {
     if (!target) throw new StockError('입고할 창고를 골라 주세요');
 
-    const body = {
-      ids: toReceive.map((l) => l.id),
-      warehouseId: target,
-      expected: toReceive.map((l) => ({ id: l.id, copies: l.copies })),
+    const checked: Array<{ id: string; sent: Placed }> = [];
+    const shelves: NonNullable<LabelQueueReceiveBody['shelves']> = [];
+    const leftSkuIds: string[] = [];
+
+    for (const line of toReceive) {
+      const { id } = line;
+      const known = lines.find((l) => l.id === id) ?? line;
+
+      if (isUsualUnread(known))
+        return warn(`${USUAL_UNREAD} 관리자에게 문의해 주세요`, { id });
+
+      const { text, shelf } = placedOn(known, placed[id]);
+      const found =
+        shelf ?? (text.trim() ? await findShelf(target, text) : null);
+      checked.push({ id, sent: { text, shelf: found } });
+
+      const now = latest.current;
+
+      if (
+        now.picked !== picked ||
+        checked.some((c) => isReplaced(now.placed[c.id], c.sent))
+      )
+        return warn(CHANGED_WHILE_CHECKING);
+
+      if (!found && text.trim())
+        return warn(unknownShelfText(text, canCreateShelf), { id });
+      if (!found && usualShelf(known))
+        return warn(noShelfText(line.optionName), { id });
+
+      if (found)
+        shelves.push({
+          id,
+          locationId: found.id,
+          ...(known.canRememberUsual && { rememberAsUsual: true }),
+        });
+      else leftSkuIds.push(line.skuId);
+    }
+
+    return {
+      key: crypto.randomUUID(),
+      body: {
+        ids: toReceive.map((l) => l.id),
+        warehouseId: target,
+        expected: expectedOf(toReceive),
+        ...(shelves.length > 0 && { shelves }),
+      },
+      lines: toReceive,
+      leftSkuIds,
     };
+  };
+
+  /** 결과를 모르는 입고가 있으면 새로 만들지 않고 그것부터 다시 보낸다. */
+  const receiveLines = async (toReceive: LabelQueueLine[]) => {
+    const receipt = unsettled ?? (await prepare(toReceive));
+
+    if (!receipt || closed.current) return null;
+
+    const all = receipt.lines.length;
+    const left = receipt.leftSkuIds.length;
+    setUnsettled(receipt);
 
     try {
       const res = await receive.mutateAsync({
-        ...body,
-        idempotencyKey: retry.keyFor(body),
+        ...receipt.body,
+        idempotencyKey: receipt.key,
         summary: workSummary(
-          toReceive.map((l) => ({
+          receipt.lines.map((l) => ({
             name: `${l.productName} ${l.optionName}`,
             quantity: l.copies,
           }))
         ),
       });
-      retry.done(body);
+      setUnsettled(null);
 
-      return res;
+      if (closed.current) return null;
+
+      show({
+        kind: 'ok',
+        detail: `미입고 ${count(all)}줄 입고 · 선반 ${count(all - left)}줄, 적치에 남김 ${count(left)}줄`,
+      });
+
+      return { ...res, receipt };
     } catch (err) {
+      if (err instanceof WorkBlockedError) {
+        setUnsettled(null);
+        throw new StockError(err.message);
+      }
+
       if (err instanceof ApiError && err.outcome === 'rejected')
-        retry.done(body);
+        setUnsettled(null);
 
       if (err instanceof ApiError && err.code === 'LABEL_QUEUE_CHANGED') {
         await refetch();
         throw new StockError(QUEUE_CHANGED);
       }
 
-      throw err;
+      throw new StockError(refusalText(err, [400]));
     }
   };
 
@@ -451,9 +627,18 @@ export function LabelQueueWindow({
       if (!toReceive.length) return;
 
       const res = await receiveLines(toReceive);
+
+      if (!res) return;
+
       const fresh = await queue.refetch();
 
-      if (fresh.isError || !fresh.data) {
+      if (closed.current) return;
+
+      const { expected } = res.receipt.body;
+      const isAsked =
+        JSON.stringify(expected) === JSON.stringify(expectedOf(toReceive));
+
+      if (fresh.isError || !fresh.data || !isAsked) {
         setPicked(new Set());
 
         return fail(RECEIVED_PRINT_AGAIN);
@@ -524,10 +709,13 @@ export function LabelQueueWindow({
 
   const receiveOnly = () =>
     guard(async () => {
-      if (!unreceived.length) return;
+      if (!unreceived.length && !unsettled) return;
 
-      const ids = unreceived.map((l) => l.id);
       const res = await receiveLines(unreceived);
+
+      if (!res) return;
+
+      const { ids } = res.receipt.body;
       setPicked(
         (now) =>
           new Set(
@@ -536,11 +724,12 @@ export function LabelQueueWindow({
               .concat(res.lineIds)
           )
       );
-      say(`미입고 ${count(res.received)}줄을 입고했어요`);
+      setError('');
+      setMsg('');
     });
 
   const close = () => {
-    if (!locked) onClose();
+    if (!locked || canLeave) onClose();
   };
 
   return (
@@ -558,13 +747,14 @@ export function LabelQueueWindow({
           <button
             type="button"
             className="btn"
-            disabled={locked}
+            disabled={locked && !canLeave}
             onClick={close}
           >
             닫기
           </button>
         }
       >
+        <SaveToast toast={toast} />
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <Select
             label="라벨 크기"
@@ -653,7 +843,7 @@ export function LabelQueueWindow({
           </button>
         </div>
         <div className="wbox">
-          <table aria-busy={queue.isLoading}>
+          <table ref={table} aria-busy={queue.isLoading}>
             <thead>
               <tr>
                 <th scope="col">
@@ -676,11 +866,14 @@ export function LabelQueueWindow({
                 <th scope="col" className="n">
                   매수
                 </th>
+                <th scope="col" className="qshelf">
+                  들어갈 선반
+                </th>
                 <th scope="col">삭제</th>
               </tr>
             </thead>
             <tbody>
-              {queue.isLoading && <SkeletonTableRows cols={8} />}
+              {queue.isLoading && <SkeletonTableRows cols={9} />}
               {lines.map((line) => (
                 <tr
                   key={line.id}
@@ -706,6 +899,10 @@ export function LabelQueueWindow({
                   <td>{line.received ? '입고됨' : '미입고'}</td>
                   <td className="n">
                     <input
+                      ref={(el) => {
+                        if (el) copiesInputs.current.set(line.id, el);
+                        else copiesInputs.current.delete(line.id);
+                      }}
                       className="qty"
                       inputMode="numeric"
                       aria-label={`${line.productName} ${line.optionName} 매수`}
@@ -719,6 +916,29 @@ export function LabelQueueWindow({
                       }
                       onBlur={() => saveCopies(line)}
                     />
+                  </td>
+                  <td className="qshelf">
+                    {line.received || line.deleted || !target ? (
+                      landedText(line)
+                    ) : (
+                      <ShelfField
+                        key={target}
+                        sku={line}
+                        warehouseId={target}
+                        label={`${line.productName} ${line.optionName} 선반`}
+                        value={placedOn(line, placed[line.id]).shelf}
+                        text={placedOn(line, placed[line.id]).text}
+                        invalid={mistake?.id === line.id}
+                        canCreate={canCreateShelf}
+                        onText={(text) => place(line.id, { text, shelf: null })}
+                        onPick={(shelf) =>
+                          place(line.id, { text: shelf.code, shelf })
+                        }
+                        onDone={() =>
+                          copiesInputs.current.get(line.id)?.focus()
+                        }
+                      />
+                    )}
                   </td>
                   <td>
                     <button
@@ -747,16 +967,24 @@ export function LabelQueueWindow({
                 name: w.name,
               }))}
               placeholder="창고 선택"
-              onChange={setTarget}
+              disabled={locked}
+              onChange={changeTarget}
             />
             <button
               type="button"
               className="btn"
-              disabled={!unreceived.length || !target || locked}
+              disabled={
+                locked ||
+                (!unsettled && (!unreceived.length || !target || stale))
+              }
               onClick={() => void receiveOnly()}
             >
               {`미입고 ${count(unreceived.length)}줄 입고하기`}
             </button>
+          </div>
+          <div className="lbl">
+            매수만큼 입고해요. 선반이 적힌 줄은 선반으로, 비워 둔 줄은
+            입고존으로 들어가요
           </div>
         </div>
       </StockWindow>

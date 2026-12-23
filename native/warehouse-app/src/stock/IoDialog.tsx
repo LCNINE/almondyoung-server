@@ -37,13 +37,19 @@ import {
   useStockGroups,
 } from './api';
 import { useAddToLabelQueue } from './labelQueue';
-import { parseShelfCode, shelfText, withParticle } from './shelfCode';
 import { ShelfField } from './ShelfField';
 import { ShelfHelp } from './ShelfHelp';
 import {
+  CHANGED_WHILE_CHECKING,
+  isReplaced,
   isUsualUnread,
+  noShelfText,
+  placedOn,
+  unknownShelfText,
   useFindShelf,
+  USUAL_UNREAD,
   usualShelf,
+  type Placed,
   type Shelf,
   type ShelfSku,
 } from './shelves';
@@ -68,11 +74,6 @@ interface Line {
   remember?: boolean;
 }
 
-interface Placed {
-  text: string;
-  shelf: Shelf | null;
-}
-
 type Usual = Omit<ShelfSku, 'skuId'>;
 
 interface Scan {
@@ -91,8 +92,6 @@ type Mistake =
   | { kind: 'no-qty' }
   | { kind: 'scanned-qty' }
   | { kind: 'shelf'; skuId: string };
-
-const USUAL_UNREAD = '정해진 선반을 읽지 못해 입고하지 않았어요.';
 
 class ClosedError extends Error {}
 
@@ -283,11 +282,7 @@ function IoWindow({
   );
   const shown = group;
 
-  const placedOf = (s: StockSku): Placed => {
-    const usual = usualShelf(s);
-
-    return placed[s.skuId] ?? { text: usual?.code ?? '', shelf: usual };
-  };
+  const placedOf = (s: StockSku) => placedOn(s, placed[s.skuId]);
 
   const place = (skuId: string, next: Placed) => {
     setPlaced((p) => ({ ...p, [skuId]: next }));
@@ -488,13 +483,7 @@ function IoWindow({
       now.qty !== qty ||
       now.memo !== memo ||
       (now.group && groupKey(now.group)) !== (shown && groupKey(shown)) ||
-      lines.some(({ skuId, sent }) => {
-        const place = now.placed[skuId];
-
-        return place?.shelf
-          ? place.shelf.id !== sent.shelf?.id
-          : place !== undefined && place.text !== sent.text;
-      })
+      lines.some(({ skuId, sent }) => isReplaced(now.placed[skuId], sent))
     );
   };
 
@@ -534,22 +523,12 @@ function IoWindow({
       stopIfClosed();
 
       if (isEdited([...lines, { skuId, sent }]))
-        return show({
-          kind: 'warn',
-          detail:
-            '확인하는 사이 내용이 바뀌어 입고하지 않았어요. 다시 눌러 주세요',
-        });
+        return show({ kind: 'warn', detail: CHANGED_WHILE_CHECKING });
 
       if (!found && text.trim())
-        return refuse(
-          `없는 위치예요 ${parseShelfCode(text) ?? shelfText(text)} · ${canCreateShelf ? '위치 칸에서 고르거나 새로 만들어 주세요' : '관리자에게 요청해 주세요'}`,
-          wrong
-        );
+        return refuse(unknownShelfText(text, canCreateShelf), wrong);
       if (!found && usualShelf(known))
-        return refuse(
-          `${withParticle(skuName, '을', '를')} 넣을 선반을 골라 주세요`,
-          wrong
-        );
+        return refuse(noShelfText(skuName), wrong);
 
       lines.push({
         skuId,
@@ -557,7 +536,7 @@ function IoWindow({
         quantity: Number(qty[skuId]),
         memo: note,
         shelf: found ?? undefined,
-        remember: found !== null && known.canRememberUsual,
+        remember: found !== null && known.canRememberUsual === true,
         sent,
       });
     }

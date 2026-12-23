@@ -1,12 +1,18 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type NetworkMode,
+} from '@tanstack/react-query';
 import { useApiClient } from '../core/data/ApiClientProvider';
 import type { ApiClient } from '../core/data/httpClient';
+import type { ShelfSku } from './shelves';
 
 export type LabelQueueSort = 'created' | 'name' | 'supplier';
 
-export interface LabelQueueLine {
+/** 정해진 선반과 들어간 곳은 창고를 주고 읽었을 때만 온다. */
+export interface LabelQueueLine extends ShelfSku {
   id: string;
-  skuId: string;
   skuCode: string;
   barcode: string | null;
   productName: string;
@@ -16,19 +22,32 @@ export interface LabelQueueLine {
   copies: number;
   deleted: boolean;
   createdAt: string;
+  landed?: { code: string | null; pending: boolean } | null;
+}
+
+export interface LabelQueueReceiveBody {
+  ids: string[];
+  warehouseId: string;
+  expected: { id: string; copies: number }[];
+  shelves?: { id: string; locationId: string; rememberAsUsual?: true }[];
 }
 
 const PATH = '/inventory/label-queue';
 export const LABEL_QUEUE_RECEIVE_PATH = `${PATH}/receive`;
 
-export function useLabelQueue(sort: LabelQueueSort) {
+export function useLabelQueue(sort: LabelQueueSort, warehouseId = '') {
   const api = useApiClient();
+  const params = new URLSearchParams({
+    sort,
+    ...(warehouseId && { warehouseId }),
+  });
 
   return useQuery({
-    queryKey: ['label-queue', sort],
+    queryKey: ['label-queue', sort, warehouseId],
+    staleTime: 0,
     queryFn: () =>
       api.request<{ lines?: LabelQueueLine[] }>({
-        path: `${PATH}?sort=${sort}`,
+        path: `${PATH}?${params}`,
       }),
     select: (res) => res.lines ?? [],
   });
@@ -36,12 +55,14 @@ export function useLabelQueue(sort: LabelQueueSort) {
 
 function useQueueMutation<I, R>(
   send: (input: I) => Promise<R>,
-  also: string[] = []
+  also: string[] = [],
+  networkMode?: NetworkMode
 ) {
   const qc = useQueryClient();
 
   return useMutation({
     mutationFn: send,
+    networkMode,
     onSuccess: () =>
       Promise.all(
         ['label-queue', ...also].map((key) =>
@@ -114,11 +135,8 @@ export function useReceiveQueue() {
     ({
       summary,
       ...input
-    }: {
-      ids: string[];
-      warehouseId: string;
+    }: LabelQueueReceiveBody & {
       idempotencyKey: string;
-      expected: { id: string; copies: number }[];
       summary?: string;
     }) =>
       api.request<{ received: number; lineIds: string[] }>({
@@ -128,6 +146,8 @@ export function useReceiveQueue() {
         idempotencyKey: input.idempotencyKey,
         summary,
       }),
-    ['stock-groups']
+    ['stock-groups', 'sku-warehouse-stock', 'putaway-pending'],
+    // 끊겼을 때 조용히 멈춰 있다가 창이 닫힌 뒤 저절로 이어 보내지 않게 한다.
+    'always'
   );
 }
