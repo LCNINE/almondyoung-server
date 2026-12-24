@@ -1,8 +1,13 @@
 import { NotFoundError } from '@app/shared';
 import { loadStockHoldScope } from '../fulfillment/stock-hold/stock-hold-scope';
+import { purchasedRemainingByLine } from '../sales-order/extra-send/send-extra-remaining';
 import { OrderActionReadinessReader } from './order-action-readiness.reader';
 
 jest.mock('../fulfillment/stock-hold/stock-hold-scope', () => ({ loadStockHoldScope: jest.fn() }));
+jest.mock('../sales-order/extra-send/send-extra-remaining', () => ({
+  ...jest.requireActual('../sales-order/extra-send/send-extra-remaining'),
+  purchasedRemainingByLine: jest.fn(),
+}));
 
 describe('OrderActionReadinessReader', () => {
   const actor = { id: 'staff-id', roles: ['staff'] };
@@ -44,6 +49,7 @@ describe('OrderActionReadinessReader', () => {
     });
     targets.liveShipmentsOfOrder.mockResolvedValue([]);
     salesOrders.cancellableQuantities.mockResolvedValue(new Map([['line-id', 1]]));
+    jest.mocked(purchasedRemainingByLine).mockResolvedValue(new Map([['line-id', 2]]));
     checkpoints.check.mockReturnValue(true);
   });
 
@@ -62,6 +68,23 @@ describe('OrderActionReadinessReader', () => {
     const result = await reader.read('order-id', actor);
 
     expect(result.actions.cancel).toMatchObject({ state: 'blocked', reasonCode: 'CANCEL_NO_QUANTITY' });
+  });
+
+  it('처음 산 줄의 남은 수량이 모두 0이면 추가 발송 시작을 막는다', async () => {
+    jest.mocked(purchasedRemainingByLine).mockResolvedValue(new Map([['line-id', 0]]));
+
+    const result = await reader.read('order-id', actor);
+
+    expect(result.actions.send_extra).toMatchObject({ state: 'blocked', reasonCode: 'SEND_EXTRA_NO_REMAINING' });
+    expect(purchasedRemainingByLine).toHaveBeenCalledWith(tx, 'order-id');
+  });
+
+  it('배송이 끝나 취소 가능 수량이 0이어도 취소되지 않은 줄은 다시 보낼 수 있다', async () => {
+    salesOrders.cancellableQuantities.mockResolvedValue(new Map([['line-id', 0]]));
+
+    const result = await reader.read('order-id', actor);
+
+    expect(result.actions.send_extra.state).toBe('can_start');
   });
 
   it('수령인 상자가 없고 창고 출고주문이 없으면 입력 전 거절 사유를 준다', async () => {
@@ -91,6 +114,7 @@ describe('OrderActionReadinessReader', () => {
       requiredPermissions: ['order.order.edit', 'order.order.cancel'],
     });
     expect(salesOrders.cancellableQuantities).not.toHaveBeenCalled();
+    expect(purchasedRemainingByLine).not.toHaveBeenCalled();
   });
 
   it('주문이 없으면 권한·수량 조회 전에 404로 끝난다', async () => {

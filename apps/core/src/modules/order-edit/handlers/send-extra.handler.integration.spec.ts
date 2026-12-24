@@ -506,7 +506,7 @@ describeIfDb('SendExtraEditHandler', () => {
         w,
         seed.salesOrderId,
         { kind: 'send_extra', reason: 'missing', lines: [{ resendOfLineId: seed.lineIds[0], quantity: 3 }] },
-        { code: 'ORDER_EDIT_BLOCKED', message: '주문 수량(2개)보다 많이 다시 보낼 수 없습니다' },
+        { code: 'ORDER_EDIT_BLOCKED', message: '남은 수량(2개)보다 많이 다시 보낼 수 없습니다' },
       );
     });
   });

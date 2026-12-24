@@ -4,6 +4,12 @@ import { ConflictError } from '@app/shared';
 import { DbTx, wmsTables } from '../../inventory/schema/inventory.schema';
 import type { CompositionItem } from '../../product-matching/line-composition/line-composition';
 import { LineCompositionManager } from '../../product-matching/line-composition/line-composition.manager';
+import {
+  SendExtraNoRemainingError,
+  SendExtraResendLimitError,
+  hasPurchasedRemaining,
+  purchasedRemainingByLine,
+} from './send-extra-remaining';
 
 /** 보낼 것 더하기 한 줄 — 원래 줄을 다시 보내거나(missing·damaged), 새 상품을 덤으로 얹는다(sample·service) */
 export type ExtraSendLineSpec =
@@ -44,8 +50,16 @@ export class ExtraSendLineCreator {
       throw new ConflictError('취소되었거나 기한이 지난 주문에는 보낼 것을 더할 수 없습니다');
     }
 
+    const remainingByLine = await purchasedRemainingByLine(tx, salesOrderId);
+    if (!hasPurchasedRemaining(remainingByLine)) throw new SendExtraNoRemainingError();
+
     const createdIds: string[] = [];
     for (const spec of specs) {
+      if (spec.kind === 'resend') {
+        const remaining = remainingByLine.get(spec.sourceLineId);
+        if (remaining !== undefined && spec.quantity > remaining) throw new SendExtraResendLimitError(remaining);
+      }
+
       createdIds.push(
         spec.kind === 'resend'
           ? await this.createResend(tx, salesOrderId, spec)

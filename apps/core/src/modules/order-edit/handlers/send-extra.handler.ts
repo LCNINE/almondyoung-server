@@ -13,6 +13,12 @@ import {
 } from '../../product-matching/line-composition/line-composition';
 import { ProductSkuMappingService } from '../../product-matching/services/product-sku-mapping.service';
 import { ExtraSendLineCreator, ExtraSendLineSpec } from '../../sales-order/extra-send/extra-send-line.creator';
+import {
+  SEND_EXTRA_NO_REMAINING,
+  hasPurchasedRemaining,
+  purchasedRemainingByLine,
+  resendLimitMessage,
+} from '../../sales-order/extra-send/send-extra-remaining';
 import { ExtraSendReason, RESEND_REASONS, isCoreAddedLine } from '../../sales-order/lines/core-added-line';
 import { OrderEditTargetReader } from '../order-edit-target.reader';
 import type {
@@ -134,8 +140,11 @@ export class SendExtraEditHandler implements TransactionOrderEditHandler<'send_e
     const chosen = chooseLines(edit);
     if ('refusal' in chosen) return blocked(chosen.refusal);
 
+    const remainingByLine = await purchasedRemainingByLine(tx, salesOrderId);
+    if (!hasPurchasedRemaining(remainingByLine)) return { refusal: SEND_EXTRA_NO_REMAINING };
+
     const resolved = isResendReason(edit.reason)
-      ? await this.resolveResends(tx, salesOrderId, edit.reason, chosen.lines)
+      ? await this.resolveResends(tx, salesOrderId, edit.reason, chosen.lines, remainingByLine)
       : await this.resolveNew(tx, edit.reason, chosen.lines);
     if ('refusal' in resolved) return { refusal: resolved.refusal };
 
@@ -246,12 +255,13 @@ export class SendExtraEditHandler implements TransactionOrderEditHandler<'send_e
     };
   }
 
-  /** 재발송(거절 2~5) — 이 주문의 처음 산 줄이고, 주문 수량 안이고, 구성이 굳어 있어야 한다 */
+  /** 재발송(거절 2~5) — 이 주문의 처음 산 줄이고, 취소되지 않은 수량 안이고, 구성이 굳어 있어야 한다 */
   private async resolveResends(
     tx: DbTx,
     salesOrderId: string,
     reason: ResendReason,
     chosen: ChosenLine[],
+    remainingByLine: ReadonlyMap<string, number>,
   ): Promise<{ refusal: OrderEditRefusal } | { lines: ResolvedExtraLine[] }> {
     const ids = chosen.map((line) => line.targetId);
     const sources = new Map(
@@ -270,9 +280,9 @@ export class SendExtraEditHandler implements TransactionOrderEditHandler<'send_e
     }
     for (const line of chosen) {
       const source = sourceOf(line.targetId);
-      if (line.quantity > source.quantity) {
-        return blocked(`주문 수량(${source.quantity}개)보다 많이 다시 보낼 수 없습니다`);
-      }
+      const remaining = remainingByLine.get(source.id);
+      if (remaining === undefined) throw new Error(`Resend source line has no purchased quantity: ${source.id}`);
+      if (line.quantity > remaining) return blocked(resendLimitMessage(remaining));
     }
     const frozen = await selectFrozenCompositions(tx, ids);
     if (ids.some((id) => (frozen.get(id) ?? []).length === 0)) {
