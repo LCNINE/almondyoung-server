@@ -5,7 +5,14 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const mutate = jest.fn();
 jest.mock('@/lib/services/orders/mutations', () => ({
-  useUpdateSalesOrderMemo: () => ({ mutate, isPending: false }),
+  useUpdateSalesOrderMemo: () => ({
+    mutate,
+    mutateAsync: (data: unknown) =>
+      new Promise((resolve, reject) =>
+        mutate(data, { onSuccess: resolve, onError: reject })
+      ),
+    isPending: false,
+  }),
 }));
 jest.mock('@/lib/services/orders/order-cs', () => ({
   orderCsKeys: { order: (id: string) => ['cs', 'sales-order', id] },

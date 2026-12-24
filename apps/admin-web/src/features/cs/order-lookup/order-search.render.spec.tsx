@@ -75,6 +75,7 @@ jest.mock('next/navigation', () => ({
 }));
 jest.mock('@/lib/services/auth/queries', () => ({
   useMe: () => ({ data: { id: mockUserId } }),
+  useMyPermissions: () => ({ data: undefined, isPending: true, isError: false }),
 }));
 jest.mock('@/lib/services/orders/mutations', () => ({
   useUpdateSalesOrderMemo: () => ({ mutate: jest.fn(), isPending: false }),
