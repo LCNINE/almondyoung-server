@@ -94,7 +94,7 @@ import { LinkedCsCasePanel } from './linked-cs-case-panel';
 import { CsIntakeForm } from './cs-intake-form';
 import { refreshCsIntakeOrder } from './cs-intake-refresh';
 import { OrderBoxWaybills } from './order-box-waybills';
-import { OrderWorkRecords } from './order-work-records';
+import { CsRecordTimeline } from './cs-record-timeline';
 import { ReadOnlyContactLog } from './read-only-contact-log';
 import { CancelActionGate } from './cancel-action-gate';
 import { RecipientActionGate } from './recipient-action-gate';
@@ -987,6 +987,7 @@ function CsContactSection({
             salesOrderId={order.id}
             draft={draft.contact}
             onDraft={(contact) => onDraft({ ...draft, contact })}
+            showRecords={false}
           />
         ) : (
           <ReadOnlyContactLog salesOrderId={order.id} />
@@ -1023,7 +1024,7 @@ function CsContactSection({
           onCheckLinked={async () => {
             const ids = await onRefresh();
             document
-              .querySelector('[aria-label="연결된 CS 건"]')
+              .querySelector('[aria-label="이 주문의 기록"]')
               ?.scrollIntoView();
             return ids;
           }}
@@ -1031,16 +1032,21 @@ function CsContactSection({
         />
       )}
 
-      <Can anyOf={['cs.inquiry.read']}>
-        <LinkedCsCasePanel
+      {management ? (
+        <CsRecordTimeline
           orderId={order.id}
+          memo={order.memo}
           timeline={order.businessTimeline}
           requestedCaseId={selectedCaseId}
+          onRefresh={onRefresh}
         />
-      </Can>
-      {management && (
-        <Can anyOf={['order.order.read']}>
-          <OrderWorkRecords orderId={order.id} />
+      ) : (
+        <Can anyOf={['cs.inquiry.read']}>
+          <LinkedCsCasePanel
+            orderId={order.id}
+            timeline={order.businessTimeline}
+            requestedCaseId={selectedCaseId}
+          />
         </Can>
       )}
       {management && (

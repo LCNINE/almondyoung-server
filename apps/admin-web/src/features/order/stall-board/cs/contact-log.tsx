@@ -44,11 +44,16 @@ export function ContactLog(props: {
   salesOrderId: string;
   draft: ContactDraft;
   onDraft: (draft: ContactDraft) => void;
+  showRecords?: boolean;
 }) {
   const { draft, onDraft } = props;
   const contacts = useOrderContacts(props.salesOrderId);
   const create = useCreateOrderContact();
-  const names = useOperatorNames(contacts.data?.map((c) => c.authorId) ?? []);
+  const names = useOperatorNames(
+    props.showRecords === false
+      ? []
+      : (contacts.data?.map((c) => c.authorId) ?? [])
+  );
   const today = kstToday();
 
   const save = () => {
@@ -136,7 +141,7 @@ export function ContactLog(props: {
           </button>
         </div>
       </Can>
-      {contacts.data === undefined ? (
+      {props.showRecords === false ? null : contacts.data === undefined ? (
         contacts.isError ? (
           <RetryLine
             text="연락 기록을 불러오지 못했습니다."

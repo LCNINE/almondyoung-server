@@ -84,6 +84,9 @@ jest.mock('./read-only-contact-log', () => ({
     <div aria-label="읽기 전용 연락 기록" data-order-id={salesOrderId} />
   ),
 }));
+jest.mock('./cs-record-timeline', () => ({
+  CsRecordTimeline: () => <div aria-label="이 주문의 기록" />,
+}));
 jest.mock('@/features/order/stall-board/cs/contact-log', () => ({
   ContactLog: ({
     draft,
