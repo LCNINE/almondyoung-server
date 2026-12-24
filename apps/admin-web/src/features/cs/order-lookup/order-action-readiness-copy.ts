@@ -25,6 +25,8 @@ const REASONS: Record<string, string> = {
     '창고에서 내보내는 주문이 아니어서 더 보낼 수 없습니다.',
   SEND_EXTRA_MULTI_FO:
     '출고주문이 여러 개입니다. 주문 담당자가 출고주문을 확인해야 합니다.',
+  SEND_EXTRA_NO_REMAINING:
+    '취소되지 않고 남은 주문 상품이 없어 보낼 것을 더할 수 없습니다. 취소 내역을 확인하세요.',
   NO_ORDER: '처리할 출고주문이 없습니다.',
   SUPPLIER_BOX: '공급처 상자는 보류할 수 없습니다. 공급처 담당자에게 넘기세요.',
   SELLMATE_BOX:
