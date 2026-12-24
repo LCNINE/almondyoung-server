@@ -232,7 +232,10 @@ describeIfDb('LineCompositionEditHandler', () => {
         spareSkus: 1,
       });
       const supplierId = await seedSupplier(tx, fx.skuIdsByLine[0][0]);
-      await tx.update(wmsTables.shipments).set({ supplierId }).where(eq(wmsTables.shipments.id, fx.shipmentId));
+      await tx
+        .update(wmsTables.shipments)
+        .set({ supplierId, warehouseId: null })
+        .where(eq(wmsTables.shipments.id, fx.shipmentId));
 
       const action = (await readiness.read(fx.salesOrderId, MASTER)).actions.line_composition;
       const preview = await previewLine(tx, manager, fx.salesOrderId, fx.lineIds[0], fx.spareSkuIds[0]);
