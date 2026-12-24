@@ -220,6 +220,36 @@ it('stale 거절 뒤 입력과 서버 사유·다음 단계를 보존한다', as
   expect(window.sessionStorage.length).toBe(0);
 });
 
+it('남은 수량보다 많이 고른 경우 수량을 줄이라고 안내한다', async () => {
+  post.mockResolvedValueOnce({
+    data: {
+      kind: 'send_extra',
+      allowed: false,
+      refusal: {
+        code: 'ORDER_EDIT_BLOCKED',
+        message: '남은 수량(1개)보다 많이 다시 보낼 수 없습니다',
+      },
+      token: null,
+      effects: [],
+    },
+  });
+
+  renderPreview();
+  fireEvent.change(screen.getByLabelText('다시 보낼 주문 상품 줄'), {
+    target: { value: lineId },
+  });
+  fireEvent.change(screen.getByLabelText('작업 사유'), {
+    target: { value: '고객 요청' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '영향 미리보기' }));
+
+  await screen.findByText('남은 수량(1개)보다 많이 다시 보낼 수 없습니다');
+  expect(
+    screen.getByText('다음: 수량을 1개 이하로 줄이고 다시 미리보기 하세요.')
+  ).toBeTruthy();
+  expect(screen.queryByText(/출고 담당자에게 넘기세요/)).toBeNull();
+});
+
 it('응답 유실 뒤 새 키를 잠그고 같은 키 결과만 조회한다', async () => {
   post.mockResolvedValueOnce({
     data: {
@@ -245,7 +275,9 @@ it('응답 유실 뒤 새 키를 잠그고 같은 키 결과만 조회한다', a
   fireEvent.click(screen.getByRole('button', { name: '보낼 것 더하기 적용' }));
 
   await screen.findByRole('button', { name: '같은 작업 결과 확인' });
-  expect(screen.queryByRole('button', { name: '보낼 것 더하기 적용' })).toBeNull();
+  expect(
+    screen.queryByRole('button', { name: '보낼 것 더하기 적용' })
+  ).toBeNull();
   expect(
     screen
       .getByRole('button', { name: '영향 미리보기' })
