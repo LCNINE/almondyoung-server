@@ -58,6 +58,8 @@ export const ORDER_EDIT_REFUSALS = [
   'ORDER_EDIT_ORDER_CLOSED', // 취소·타임아웃된 주문
   'ORDER_EDIT_TARGET_NOT_IN_ORDER', // 다른 주문의 상자·라인·항목
   'ORDER_EDIT_BOX_NOT_DRAFT', // 작성 중이 아닌 상자 — «빼기로 되돌린 뒤 다시»
+  'ORDER_EDIT_BOX_DISPATCHED', // 이미 나간 상자 — 배송 상태와 반품·교환 가능 여부 확인
+  'ORDER_EDIT_BOX_UNAVAILABLE', // 실패·복구 중인 상자 — 작업 기록 확인
   'ORDER_EDIT_NOTHING_TO_CHANGE', // 적용해도 바뀌는 것이 없다
   'LINE_COMPOSITION_NO_REMAINING', // 취소되어 바꿀 판매 수량이 없는 줄
   'ORDER_EDIT_BOX_IN_WORK', // 송장 살아 있음·배치 작업 중·집품 수량 있음

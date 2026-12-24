@@ -7,7 +7,6 @@ import { authzSubjectOf } from '../../platform/auth/system-actor';
 import { DbTx, wmsSchema, wmsTables } from '../inventory/schema/inventory.schema';
 import { ShipmentPlanningActor } from '../fulfillment/dto/shipment-planning.dto';
 import { LineCompositionEditReader } from '../fulfillment/line-composition-edit/line-composition-edit.reader';
-import { isBlockingBox } from '../fulfillment/line-composition-edit/line-composition-edit.types';
 import { loadStockHoldScope } from '../fulfillment/stock-hold/stock-hold-scope';
 import { SalesOrdersService } from '../sales-order/services/sales-orders.service';
 import {
@@ -17,6 +16,7 @@ import {
 } from '../sales-order/extra-send/send-extra-remaining';
 import { OrderEditTargetReader } from './order-edit-target.reader';
 import { LINE_COMPOSITION_NO_REMAINING } from './line-composition-cancelled-refusal';
+import { lineCompositionBoxRefusal } from './line-composition-box-refusal';
 import { CLOSED_ORDER_STATUSES } from './order-edit-status';
 import {
   holdActionReadinessOf,
@@ -53,6 +53,14 @@ function recipientBlockOf(boxes: LiveBox[]): string | undefined {
 
   return undefined;
 }
+
+const LINE_COMPOSITION_REASON_PRIORITY: Record<string, number> = {
+  ORDER_EDIT_BOX_NOT_DRAFT: 0,
+  ORDER_EDIT_BOX_IN_WORK: 1,
+  ORDER_EDIT_BOX_UNAVAILABLE: 2,
+  ORDER_EDIT_BLOCKED: 3,
+  ORDER_EDIT_BOX_DISPATCHED: 4,
+};
 
 /** 입력 전 시작 가능 여부만 읽는다. 적용 가능 여부는 기존 preview·명령 guard가 다시 판정한다. */
 @Injectable()
@@ -162,11 +170,21 @@ export class OrderActionReadinessReader {
     const supplierLines = await this.compositions.linesInSupplierShipment(tx, lineIds);
     const workReasons = new Map<string, { code: string; message: string } | null>();
     let blockedReason: { code: string; message?: string } | undefined;
+    const remember = (reason: { code: string; message?: string }) => {
+      if (
+        !blockedReason ||
+        (LINE_COMPOSITION_REASON_PRIORITY[reason.code] ?? 1) <
+          (LINE_COMPOSITION_REASON_PRIORITY[blockedReason.code] ?? 1)
+      ) {
+        blockedReason = reason;
+      }
+    };
 
     for (const lineId of lineIds) {
       const boxes = boxesByLine.get(lineId) ?? [];
-      if (boxes.some(isBlockingBox)) {
-        blockedReason ??= { code: 'ORDER_EDIT_BOX_NOT_DRAFT' };
+      const boxRefusal = lineCompositionBoxRefusal(boxes);
+      if (boxRefusal) {
+        remember(boxRefusal);
         continue;
       }
 
@@ -179,12 +197,12 @@ export class OrderActionReadinessReader {
         if (workReason) break;
       }
       if (workReason) {
-        blockedReason ??= workReason;
+        remember(workReason);
         continue;
       }
 
       if (supplierLines.has(lineId)) {
-        blockedReason ??= { code: 'ORDER_EDIT_BLOCKED' };
+        remember({ code: 'ORDER_EDIT_BLOCKED' });
         continue;
       }
 

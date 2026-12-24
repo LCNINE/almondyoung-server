@@ -57,6 +57,24 @@ it('막힌 상품 바꾸기는 미리보기와 같은 이유를 보인다', () =
   expect(
     readinessReason({
       state: 'blocked',
+      reasonCode: 'ORDER_EDIT_BOX_DISPATCHED',
+      requiredPermissions: [],
+    })
+  ).toBe(
+    '이미 나간 상자에 담겨 있어 바꿀 수 없습니다. 받은 상품은 반품·교환이 되는지 확인하고, 아직 창고에 있으면 출고 담당자에게 알리세요.'
+  );
+  expect(
+    readinessReason({
+      state: 'blocked',
+      reasonCode: 'ORDER_EDIT_BOX_UNAVAILABLE',
+      requiredPermissions: [],
+    })
+  ).toBe(
+    '상자가 실패했거나 복구 중입니다. 상자 작업 기록을 확인하고 출고 담당자에게 넘기세요.'
+  );
+  expect(
+    readinessReason({
+      state: 'blocked',
       reasonCode: 'ORDER_EDIT_BLOCKED',
       requiredPermissions: [],
     })

@@ -119,6 +119,7 @@ it('주문 줄이 여러 개면 줄을 고르기 전에는 preview를 보내지 
 it.each([
   ['ORDER_EDIT_PREVIEW_STALE', '상자가 바뀌었습니다'],
   ['ORDER_EDIT_BOX_NOT_DRAFT', '작성 중 상자가 아닙니다'],
+  ['ORDER_EDIT_BOX_DISPATCHED', '이미 나간 상자입니다'],
 ])(
   '확정 거절 %s 뒤 입력과 서버 사유·다음 길을 보존한다',
   async (code, message) => {
@@ -151,11 +152,75 @@ it.each([
 
     await screen.findByText(new RegExp(message));
     expect(screen.getByRole('alert').textContent).toContain('다음:');
+    if (code === 'ORDER_EDIT_BOX_DISPATCHED') {
+      expect(screen.getByRole('alert').textContent).toContain(
+        '반품·교환이 되는지 확인'
+      );
+      expect(screen.getByRole('alert').textContent).not.toContain(
+        '작성 중으로 되돌'
+      );
+    }
     expect(screen.getByLabelText<HTMLInputElement>('작업 사유').value).toBe(
       '고객 동의'
     );
     expect(screen.getByText('대체 SKU')).toBeTruthy();
     expect(window.sessionStorage.length).toBe(0);
+  }
+);
+
+it.each([
+  ['shipped', '반품·교환이 되는지 확인'],
+  ['failed', '상자 작업 기록을 확인'],
+  ['recovery_required', '상자 작업 기록을 확인'],
+])(
+  '적용 단계의 %s 상자 거절에 맞는 다음 일을 안내한다',
+  async (status, nextStep) => {
+    post
+      .mockResolvedValueOnce({
+        data: {
+          kind: 'line_composition',
+          allowed: true,
+          refusal: null,
+          token: 'token',
+          effects: [],
+        },
+      })
+      .mockRejectedValueOnce(
+        new CustomError({
+          message: '상자를 바꿀 수 없습니다',
+          statusCode: 409,
+          response: {
+            code: 'LINE_BOX_NOT_DRAFT',
+            message: '상자를 바꿀 수 없습니다',
+            details: {
+              boxes: [
+                {
+                  shipmentId: 'box',
+                  status,
+                  batchId: null,
+                  hasActiveWaybill: false,
+                },
+              ],
+            },
+          },
+        })
+      );
+
+    renderPreview();
+    fireEvent.click(screen.getByRole('button', { name: '대체 SKU 선택' }));
+    fireEvent.change(screen.getByLabelText('작업 사유'), {
+      target: { value: '고객 동의' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '영향 미리보기' }));
+    await screen.findByRole('button', { name: '상품 구성 적용' });
+    fireEvent.click(screen.getByRole('button', { name: '상품 구성 적용' }));
+
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toContain(nextStep)
+    );
+    expect(screen.getByRole('alert').textContent).not.toContain(
+      '작성 중으로 되돌'
+    );
   }
 );
 
