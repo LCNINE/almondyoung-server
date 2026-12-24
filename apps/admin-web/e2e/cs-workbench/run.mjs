@@ -422,7 +422,8 @@ async function capture(browser, width) {
     await page
       .getByRole('list', { name: '이 주문의 기록 목록' })
       .waitFor({ timeout: 30_000 });
-    await page.getByText('모의 연락 한 건').waitFor({ timeout: 30_000 });
+    if (granted)
+      await page.getByText('모의 연락 한 건').waitFor({ timeout: 30_000 });
     await jump.focus();
     await page.keyboard.press('Enter');
     const focusedRow = await page.evaluate(
