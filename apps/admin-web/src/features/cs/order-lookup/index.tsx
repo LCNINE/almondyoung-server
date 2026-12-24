@@ -1065,15 +1065,24 @@ function CsContactSection({
 
   const savedContact = userId ? loadContactDraft(userId, order.id) : null;
   const savedIntake = userId ? loadCsIntakeDraft(userId, order.id) : null;
-  const contactWithDraft = draft.contact.outcome || savedContact?.outcome;
-  const contactNeedsCheck =
-    draft.contact.outcomeUnknown || savedContact?.outcomeUnknown;
-  const contactHasDraft = Boolean(
-    contactNeedsCheck ||
+  const hasMemoryContact = Boolean(
+    draft.contact.outcome ||
     draft.contact.body ||
     draft.contact.followUpOn ||
-    savedContact?.body ||
-    savedContact?.followUpOn
+    draft.contact.outcomeUnknown ||
+    draft.contact.keepRequestId
+  );
+  const activeContact =
+    savedContact &&
+    (!hasMemoryContact ||
+      ((savedContact.outcomeUnknown || savedContact.keepRequestId) &&
+        savedContact.requestId !== draft.contact.requestId))
+      ? savedContact
+      : draft.contact;
+  const contactWithDraft = activeContact.outcome;
+  const contactNeedsCheck = activeContact.outcomeUnknown;
+  const contactHasDraft = Boolean(
+    contactNeedsCheck || activeContact.body || activeContact.followUpOn
   );
   const intakeDraftLabel = savedIntake?.outcomeUnknown
     ? '확인 필요'
@@ -1092,17 +1101,17 @@ function CsContactSection({
   }, [draft.contact.outcome, entryMode]);
 
   const chooseContact = (outcome: ContactOutcome) => {
-    if (draft.contact.outcomeUnknown) {
-      if (draft.contact.outcome === outcome) setEntryMode(outcome);
+    if (activeContact.outcomeUnknown) {
+      if (activeContact.outcome === outcome) setEntryMode(outcome);
       return;
     }
 
     setEntryMode(outcome);
     const contact = {
-      ...draft.contact,
+      ...activeContact,
       outcome,
-      requestId: draft.contact.keepRequestId
-        ? draft.contact.requestId
+      requestId: activeContact.keepRequestId
+        ? activeContact.requestId
         : crypto.randomUUID(),
     };
     if (userId) {
@@ -1149,12 +1158,12 @@ function CsContactSection({
               type="button"
               className="rounded border px-2 py-1 text-xs aria-pressed:border-primary aria-pressed:font-semibold"
               aria-pressed={
-                entryMode === value && draft.contact.outcome === value
+                entryMode === value && activeContact.outcome === value
               }
               disabled={
                 !userId ||
-                (draft.contact.outcomeUnknown &&
-                  draft.contact.outcome !== value)
+                (activeContact.outcomeUnknown &&
+                  activeContact.outcome !== value)
               }
               onClick={() => chooseContact(value)}
             >

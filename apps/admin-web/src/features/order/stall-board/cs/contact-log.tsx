@@ -28,6 +28,7 @@ import {
   loadContactDraft,
   saveContactDraft,
 } from '@/features/cs/order-lookup/contact-draft-recovery';
+import { hasDifferentCsDraftOwner } from '@/features/cs/order-lookup/cs-draft-owner';
 import { kstToday } from '@/features/order/matching/lib/date-key';
 import { useOperatorNames } from '@/features/order/fulfillments/detail/operation-operator';
 import { cn } from '@/lib/utils/ui';
@@ -247,7 +248,9 @@ function RecoverableContactLog(props: ContactLogProps) {
   const lastUserId = useRef<string | undefined>(undefined);
   const onDraftRef = useRef(onDraft);
   onDraftRef.current = onDraft;
-  const mayApply = () => props.canApplyResult?.() ?? true;
+  const mayApply = () =>
+    (props.canApplyResult?.() ?? true) &&
+    (!userId || !hasDifferentCsDraftOwner(userId));
 
   useEffect(() => {
     if (!userId) return;

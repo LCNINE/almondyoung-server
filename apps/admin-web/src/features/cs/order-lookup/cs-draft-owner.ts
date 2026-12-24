@@ -48,3 +48,12 @@ export function writableCsDraftStorage(userId: string): Storage | null {
     return null;
   }
 }
+
+export function hasDifferentCsDraftOwner(userId: string): boolean {
+  try {
+    const owner = window.sessionStorage.getItem(OWNER_KEY);
+    return owner !== null && owner !== userId;
+  } catch {
+    return false;
+  }
+}
