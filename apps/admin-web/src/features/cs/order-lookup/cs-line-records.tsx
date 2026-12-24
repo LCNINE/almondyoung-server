@@ -3,6 +3,7 @@
 import { useOrderWorkView } from '@/lib/services/orders/order-work-view';
 import { CS_TYPE_LABEL } from '@/features/order/history/utils/cs-lines';
 import { useReadGate } from '@/features/main/read-gate';
+import { extraSendNote } from './extra-send-note';
 
 export function CsLineRecords({
   orderId,
@@ -65,12 +66,18 @@ export function CsLineRecords({
         <p className="mt-2">기록을 읽는 중…</p>
       ) : records?.length ? (
         <ul className="mt-2 space-y-1">
-          {records.map((record) => (
-            <li key={record.key}>
-              {record.salesOrderLineId === null ? '주문 전체 · ' : ''}
-              {CS_TYPE_LABEL[record.type]} · {record.done ? '완료' : '진행 중'}
-            </li>
-          ))}
+          {records.map((record) => {
+            const note = extraSendNote(record);
+
+            return (
+              <li key={record.key}>
+                {record.salesOrderLineId === null ? '주문 전체 · ' : ''}
+                {CS_TYPE_LABEL[record.type]} ·{' '}
+                {record.done ? '완료' : '진행 중'}
+                {note ? ` · ${note}` : ''}
+              </li>
+            );
+          })}
         </ul>
       ) : (
         <p className="mt-2">이 줄의 기록이 없습니다.</p>
