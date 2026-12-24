@@ -1,7 +1,13 @@
 /** @jest-environment jsdom */
 import { useState, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 
 jest.mock('@/lib/api/domains', () => ({ orders: { salesOrders: {} } }));
 jest.mock('@/lib/api/domains/orders/order-cs.client', () => ({
@@ -129,6 +135,13 @@ it('CS 관리 입력은 바깥 유형 선택을 쓰므로 연락 유형 단추�
   ).toBe(true);
 });
 
+it('CS 관리 입력은 평상시 통합 목록의 연락 조회를 중복하지 않는다', async () => {
+  showRecoverable();
+
+  await Promise.resolve();
+  expect(orderCsClient.contacts).not.toHaveBeenCalled();
+});
+
 it('통합 목록이 읽을 때 기존 입력은 연락 조회를 중복 실행하지 않는다', async () => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -244,6 +257,56 @@ it('CS 입력은 보내기 전 결과 불명과 원문을 저장해 다시 마�
   fireEvent.click(screen.getByRole('button', { name: '다시 확인' }));
   await waitFor(() => expect(sent()).toHaveLength(2));
   expect(sent()[1]).toEqual(first);
+});
+
+it('연락 저장 중 다른 입력으로 옮겨도 성공 결과를 초안과 저장소에 반영한다', async () => {
+  let finishSend: () => void = () => {};
+  jest.mocked(orderCsClient.createContact).mockImplementationOnce(
+    () =>
+      new Promise<void>((resolve) => {
+        finishSend = resolve;
+      })
+  );
+
+  function SwitchingHost() {
+    const [draft, setDraft] = useState(emptyContactDraft);
+    const [showContact, setShowContact] = useState(true);
+
+    return (
+      <>
+        <button type="button" onClick={() => setShowContact(!showContact)}>
+          입력 바꾸기
+        </button>
+        {showContact && (
+          <ContactLog
+            salesOrderId="o1"
+            draft={draft}
+            onDraft={setDraft}
+            showRecords={false}
+            recoveryMode
+          />
+        )}
+      </>
+    );
+  }
+
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <SwitchingHost />
+    </QueryClientProvider>
+  );
+  writeContact();
+  save();
+  await waitFor(() => expect(sent()).toHaveLength(1));
+  fireEvent.click(screen.getByRole('button', { name: '입력 바꾸기' }));
+
+  await act(async () => finishSend());
+  fireEvent.click(screen.getByRole('button', { name: '입력 바꾸기' }));
+
+  await waitFor(() =>
+    expect(screen.getByLabelText<HTMLInputElement>('연락 내용').value).toBe('')
+  );
+  expect(window.sessionStorage.getItem('cs-contact:user-a:o1')).toBeNull();
 });
 
 it('CS 입력은 다시 확인도 모르면 목록의 같은 id를 찾아 저장 완료로 끝낸다', async () => {

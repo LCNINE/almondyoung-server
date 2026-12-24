@@ -76,6 +76,19 @@ it('그 사이 바뀌면 저장을 막고 바뀐 메모를 보이며, 붙여서 
   });
 });
 
+it('메모를 고르기만 했다면 다른 사람이 쓴 최신 글을 그대로 따른다', () => {
+  const view = render(<Host memo="처음" recoveryMode />);
+  fireEvent.click(screen.getByRole('button', { name: '고치기' }));
+
+  view.rerender(<Host memo="새 메모" recoveryMode />);
+
+  expect(screen.queryByText(/다른 사람이 메모를 먼저 바꿨습니다/)).toBeNull();
+  expect(box().value).toBe('새 메모');
+  expect(
+    screen.queryByRole('button', { name: '바뀐 메모 뒤에 내 글 붙이기' })
+  ).toBeNull();
+});
+
 it('409 면 적던 글을 두고 주문을 다시 읽는다', async () => {
   const read = jest.spyOn(client, 'invalidateQueries');
   mutate.mockImplementation((_, o) =>
