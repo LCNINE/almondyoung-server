@@ -9,7 +9,9 @@ import {
 import { useOrderContacts } from '@/lib/services/orders/order-cs';
 import { useOrderWorkView } from '@/lib/services/orders/order-work-view';
 import type { SalesOrderBusinessTimelineItemDto } from '@/lib/types/dto/orders';
+import { permissionLabel } from '@/lib/auth/permission-labels';
 import { kstToday } from '@/features/order/matching/lib/date-key';
+import { useOperatorNames } from '@/features/order/fulfillments/detail/operation-operator';
 import { extraSendNote } from './extra-send-note';
 import { csRecordRows } from './cs-record-rows';
 import { LinkedCsCasePanel } from './linked-cs-case-panel';
@@ -58,10 +60,17 @@ export function CsRecordTimeline({
     workRecords: work?.csRecords,
     timeline,
   }).filter((row) => row.kind !== 'case' || canReadCases);
+  const names = useOperatorNames(
+    rows.map((row) => row.contact?.authorId ?? row.work?.actorId)
+  );
   const latestContactId = contacts.data?.[0]?.id;
+  const permissionLoading =
+    contactPermission.status === 'loading' ||
+    casePermission.status === 'loading';
+  const permissionError =
+    contactPermission.status === 'error' || casePermission.status === 'error';
   const incomplete =
-    contactPermission.status !== 'ready' ||
-    casePermission.status !== 'ready' ||
+    permissionLoading ||
     !workView.ready ||
     workMissing ||
     (canReadContacts && contacts.data === undefined) ||
@@ -82,6 +91,12 @@ export function CsRecordTimeline({
     >
       <h3 className="text-sm font-semibold">이 주문의 기록</h3>
 
+      {permissionError && (
+        <p role="alert" className="mt-2 text-sm text-red-700">
+          권한을 확인하지 못했습니다. 화면을 다시 불러온 뒤에도 같으면 권한
+          담당자에게 문의하세요.
+        </p>
+      )}
       {failed && (
         <div role="alert" className="mt-2 text-sm text-red-700">
           일부 기록을 읽지 못했습니다. 아래 목록은 확인된 기록만 보여 줍니다.
@@ -126,43 +141,55 @@ export function CsRecordTimeline({
         <div className="mt-2 text-sm text-amber-800">
           {contactPermission.status === 'ready' && !canReadContacts && (
             <p>
-              연락 본문을 보려면 cs.inquiry.read 또는 fulfillment.order.read
-              권한이 필요합니다.
+              필요한 권한: {permissionLabel('cs.inquiry.read')} 또는{' '}
+              {permissionLabel('fulfillment.order.read')}. 권한 있는 CS·출고
+              담당자에게 연락 내용을 확인해 달라고 전하세요.
             </p>
           )}
           {casePermission.status === 'ready' && !canReadCases && (
-            <p>연결된 CS 건을 보려면 cs.inquiry.read 권한이 필요합니다.</p>
+            <p>
+              필요한 권한: {permissionLabel('cs.inquiry.read')}. 권한 있는 CS
+              담당자에게 연결된 건을 확인해 달라고 전하세요.
+            </p>
           )}
         </div>
       )}
 
-      {rows.length === 0 && !memo && !incomplete && !denied && !failed && (
-        <p className="mt-2 text-sm text-gray-500">기록이 없습니다.</p>
+      {rows.length === 0 &&
+        !memo &&
+        !incomplete &&
+        !denied &&
+        !failed &&
+        !permissionError && (
+          <p className="mt-2 text-sm text-gray-500">기록이 없습니다.</p>
+        )}
+      {memo && (
+        <div className="mt-2 rounded-md border border-gray-200 bg-gray-50 p-2 text-sm">
+          <span className="font-medium">현재 주문 메모 · 시각 없음</span>
+          <p className="mt-1 whitespace-pre-wrap break-words">
+            {isMaskedFreeText(memo) ? '가려진 메모' : memo}
+          </p>
+        </div>
       )}
-      {(rows.length > 0 || Boolean(memo)) && (
+      {rows.length > 0 && (
         <ol
           aria-label="이 주문의 기록 목록"
-          className="mt-2 max-h-80 divide-y divide-gray-100 overflow-y-auto"
+          tabIndex={0}
+          className="mt-2 max-h-80 divide-y divide-gray-100 overflow-y-auto focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
         >
-          {memo && (
-            <li className="sticky top-0 z-10 border-b border-gray-200 bg-gray-50 p-2 text-sm">
-              <span className="font-medium">현재 주문 메모 · 시각 없음</span>
-              <p className="mt-1 whitespace-pre-wrap break-words">
-                {isMaskedFreeText(memo) ? '가려진 메모' : memo}
-              </p>
-            </li>
-          )}
           {rows.map((row) => {
             const follow =
               row.contact && row.contact.id === latestContactId
                 ? followUpText(row.contact.followUpOn, kstToday())
                 : null;
             const note = row.work ? extraSendNote(row.work) : null;
+            const actorName = names(row.contact?.authorId ?? row.work?.actorId);
 
             return (
               <li key={row.key} className="py-2 text-sm">
                 <div className="flex flex-wrap items-center gap-x-2">
                   <span className="font-medium">{row.label}</span>
+                  {actorName && <span>{actorName}</span>}
                   {row.work && (
                     <span
                       className={
@@ -177,6 +204,7 @@ export function CsRecordTimeline({
                   {row.caseId && (
                     <button
                       type="button"
+                      aria-pressed={selectedCaseId === row.caseId}
                       className="underline focus-visible:ring-2 focus-visible:ring-primary"
                       onClick={() => setSelectedCaseId(row.caseId ?? null)}
                     >

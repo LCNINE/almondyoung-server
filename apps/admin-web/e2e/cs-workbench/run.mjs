@@ -399,7 +399,7 @@ async function capture(browser, width) {
     const jump = page.getByRole('button', { name: '선택 상품으로 이동' });
     await jump.waitFor({ timeout: 60_000 });
     await page
-      .getByRole('list', { name: '주문 처리 기록 목록' })
+      .getByRole('list', { name: '이 주문의 기록 목록' })
       .waitFor({ timeout: 30_000 });
     await jump.focus();
     await page.keyboard.press('Enter');
@@ -524,7 +524,9 @@ async function capture(browser, width) {
           document.querySelector('input[name="secondaryKeyword"]') !== null,
         selectedRowPresent: row !== null,
         workRecordVisible:
-          text.includes('주문 처리 기록') && text.includes('01.일반상담'),
+          document
+            .querySelector('[aria-label="이 주문의 기록 목록"]')
+            ?.textContent?.includes('01.일반상담') === true,
         workInternalsHidden:
           !text.includes('HIDDEN_WORK_KEY') &&
           !text.includes('HIDDEN_ACTOR_ID') &&

@@ -105,6 +105,11 @@ export function LinkedCsCasePanel({
       {activeId && detail.data && detail.data.id === activeId && (
         <div className="mt-3 rounded-md bg-gray-50 p-3 text-sm">
           <p className="break-words font-medium">{detail.data.subject}</p>
+          {!showPicker && ['high', 'urgent'].includes(detail.data.priority) && (
+            <span className="mt-1 inline-block rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-900">
+              중요
+            </span>
+          )}
           <p className="mt-1 text-gray-600">
             상태: {statusLabel[detail.data.status]}
           </p>

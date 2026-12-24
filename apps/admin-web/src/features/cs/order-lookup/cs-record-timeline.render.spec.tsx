@@ -164,6 +164,7 @@ it('권한 확인 실패를 끝나지 않는 로딩 대신 복구 안내로 보�
 
   expect(screen.getByText(/권한을 확인하지 못했습니다/)).toBeTruthy();
   expect(screen.queryByText('아직 불러오는 기록이 있습니다.')).toBeNull();
+  expect(screen.queryByText('기록이 없습니다.')).toBeNull();
 });
 
 it('처리 기록 조회 실패와 주문 응답 누락을 빈 기록과 구별한다', () => {
@@ -248,7 +249,7 @@ it('처리 기록의 자유 글·식별자는 숨기고 정해진 더 보내기 
               type: 'waybill_change',
               done: false,
               at: '2026-12-24T02:00:00.000Z',
-              actorId: 'operator-b',
+              actorId: 'HIDDEN_ACTOR_ID',
               note: 'HIDDEN_FREE_TEXT',
             },
           ],
@@ -265,7 +266,7 @@ it('처리 기록의 자유 글·식별자는 숨기고 정해진 더 보내기 
   expect(screen.getByText('누락 재발송 1개')).toBeTruthy();
   expect(screen.getByText('송장변경')).toBeTruthy();
   expect(document.body.textContent).not.toMatch(
-    /INTERNAL_RECORD_KEY|HIDDEN_PAYLOAD|HIDDEN_FREE_TEXT/
+    /INTERNAL_RECORD_KEY|HIDDEN_PAYLOAD|HIDDEN_FREE_TEXT|HIDDEN_ACTOR_ID/
   );
 });
 
@@ -346,7 +347,9 @@ it('연락 읽기 권한이 없으면 본문 조회를 하지 않고 필요한 �
   render(<CsRecordTimeline orderId="order-a" memo={null} timeline={[]} />);
 
   expect(contacts).toHaveBeenCalledWith('order-a', false);
-  expect(screen.getByText(/연락 본문을 보려면/)).toBeTruthy();
+  expect(
+    screen.getByText(/필요한 권한: 문의 조회 또는 출고 현황 조회/)
+  ).toBeTruthy();
   expect(
     screen.getByRole('list', { name: '이 주문의 기록 목록' })
   ).toBeTruthy();
