@@ -172,7 +172,8 @@ beforeEach(() => {
   nextId = 0;
   Object.defineProperty(globalThis.crypto, 'randomUUID', {
     configurable: true,
-    value: () => `id-${(nextId += 1)}`,
+    value: () =>
+      `00000000-0000-4000-8000-${String((nextId += 1)).padStart(12, '0')}`,
   });
   mockGetSalesOrder
     .mockReset()
@@ -196,6 +197,9 @@ it('결과 모름 연락에서 메모와 접수를 쓰고 같은 유형으로 �
   });
   fireEvent.click(screen.getByRole('button', { name: '남기기' }));
   await screen.findByRole('button', { name: '다시 확인' });
+  await waitFor(() =>
+    expect(orderCsClient.createContact).toHaveBeenCalledTimes(1)
+  );
   const firstId = jest.mocked(orderCsClient.createContact).mock.calls[0][0].id;
 
   fireEvent.click(within(await types()).getByRole('button', { name: /^메모/ }));
@@ -241,6 +245,9 @@ it('연락 저장 중 메모로 옮긴 뒤 502가 나면 같은 요청을 확인
     target: { value: '통화한 글' },
   });
   fireEvent.click(screen.getByRole('button', { name: '남기기' }));
+  await waitFor(() =>
+    expect(orderCsClient.createContact).toHaveBeenCalledTimes(1)
+  );
   const firstId = jest.mocked(orderCsClient.createContact).mock.calls[0][0].id;
   fireEvent.click(within(await types()).getByRole('button', { name: /^메모/ }));
 
@@ -251,6 +258,10 @@ it('연락 저장 중 메모로 옮긴 뒤 502가 나면 같은 요청을 확인
 
 it('메모 저장 중 연락으로 옮겨도 성공 응답을 끝낸다', async () => {
   const pending = deferred<unknown>();
+  let currentMemo = '기존 메모';
+  mockGetSalesOrder.mockImplementation(async (id) =>
+    order(String(id), currentMemo)
+  );
   mockUpdateSalesOrder.mockReturnValueOnce(pending.promise);
   show();
 
@@ -260,11 +271,17 @@ it('메모 저장 중 연락으로 옮겨도 성공 응답을 끝낸다', async 
   });
   fireEvent.click(screen.getByRole('button', { name: '저장' }));
   fireEvent.click(within(await types()).getByRole('button', { name: /^통화/ }));
+  currentMemo = '새 메모';
   await act(async () => pending.resolve({}));
   fireEvent.click(within(await types()).getByRole('button', { name: /^메모/ }));
 
   expect(screen.queryByText(/다른 사람이 메모를 먼저 바꿨습니다/)).toBeNull();
-  expect(screen.getByRole('button', { name: '고치기' })).toBeTruthy();
+  expect(screen.getByLabelText<HTMLTextAreaElement>('메모 내용').value).toBe(
+    '새 메모'
+  );
+  expect(
+    screen.getByRole<HTMLButtonElement>('button', { name: '저장' }).disabled
+  ).toBe(true);
 });
 
 it('메모 저장 중 연락으로 옮긴 뒤 502가 나면 쓴 메모를 결과 확인 상태로 남긴다', async () => {
@@ -404,6 +421,9 @@ it('목록에서 앞 연락을 확인한 뒤 새로 쓰는 글을 앞 응답이 
     target: { value: '앞 통화 글' },
   });
   fireEvent.click(screen.getByRole('button', { name: '남기기' }));
+  await waitFor(() =>
+    expect(orderCsClient.createContact).toHaveBeenCalledTimes(1)
+  );
   const firstId = jest.mocked(orderCsClient.createContact).mock.calls[0][0].id;
 
   view.unmount();
@@ -436,7 +456,7 @@ it('새로고침 뒤 연락과 접수 초안을 첫 유형 단추에 함께 표�
   saveCsIntakeDraft({
     userId: 'user-a',
     orderId: 'so-1',
-    intakeId: 'intake-1',
+    intakeId: '11111111-1111-4111-8111-111111111111',
     subject: '배송 확인',
     description: '적던 접수',
     initialStatus: 'open',
@@ -467,7 +487,7 @@ it('유형을 고를 때 저장소가 막히면 복구할 수 없다는 안내�
     fireEvent.click(
       within(await types()).getByRole('button', { name: /^통화/ })
     );
-    expect(screen.getByText(/저장소|브라우저 저장|새로고침/)).toBeTruthy();
+    expect(screen.getByText(/초안을 보관하지 못했습니다/)).toBeTruthy();
   } finally {
     setItem.mockRestore();
   }
