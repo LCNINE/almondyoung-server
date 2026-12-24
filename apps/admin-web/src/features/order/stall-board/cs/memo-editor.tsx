@@ -23,8 +23,9 @@ export function MemoEditor(props: {
   salesOrderId: string;
   memo: string;
   draft: MemoDraft | null;
-  onDraft: (draft: MemoDraft | null) => void;
+  onDraft: (draft: MemoDraft | null, expected?: MemoDraft) => void | boolean;
   recoveryMode?: boolean;
+  canApplyResult?: () => boolean;
 }) {
   const { draft: editing, onDraft: setEditing } = props;
   const queryClient = useQueryClient();
@@ -37,7 +38,24 @@ export function MemoEditor(props: {
     editing?.outcomeUnknown === true &&
     editing.sent === props.memo;
   const changed =
-    editing !== null && editing.base !== props.memo && !sameAsSent;
+    editing !== null &&
+    editing.base !== props.memo &&
+    !sameAsSent &&
+    (!props.recoveryMode || editing.text !== editing.base);
+
+  useEffect(() => {
+    if (
+      !props.recoveryMode ||
+      !editing ||
+      editing.outcomeUnknown ||
+      editing.text !== editing.base ||
+      editing.base === props.memo
+    ) {
+      return;
+    }
+
+    onDraftRef.current({ text: props.memo, base: props.memo });
+  }, [editing, props.memo, props.recoveryMode]);
 
   useEffect(() => {
     if (!sameAsSent) return;
@@ -64,50 +82,89 @@ export function MemoEditor(props: {
   const save = () => {
     if (!editing) return;
     setMessage('');
-    update.mutate(
-      {
-        id: props.salesOrderId,
-        memo: editing.text,
-        expectedMemo: editing.base,
-      },
-      {
-        onSuccess: () => {
-          setEditing(null);
-          if (props.recoveryMode) setMessage('메모를 저장했습니다.');
-          toast.success('메모를 저장했습니다.');
-          void queryClient.invalidateQueries({
-            queryKey: orderCsKeys.order(props.salesOrderId),
-          });
-          void queryClient.invalidateQueries({
-            queryKey: ['order-progress', 'orders'],
-          });
-        },
-        onError: (error) => {
-          const parsed = parseServerError(error, '메모를 저장하지 못했습니다.');
-          const uncertain =
-            props.recoveryMode &&
-            ![400, 403, 404, 409].includes(parsed.status ?? -1);
-          if (uncertain) {
-            setEditing({
-              ...editing,
-              outcomeUnknown: true,
-              sent: editing.text,
-            });
-            setMessage(
-              '저장 결과를 확인 중입니다. 지금 메모와 쓰신 글을 다시 비교해 주세요.'
-            );
-          } else {
-            if (props.recoveryMode) setMessage(parsed.message);
-          }
 
-          if (parsed.conflict || uncertain)
+    if (!props.recoveryMode) {
+      update.mutate(
+        {
+          id: props.salesOrderId,
+          memo: editing.text,
+          expectedMemo: editing.base,
+        },
+        {
+          onSuccess: () => {
+            setEditing(null);
+            toast.success('메모를 저장했습니다.');
             void queryClient.invalidateQueries({
               queryKey: orderCsKeys.order(props.salesOrderId),
             });
-          if (!uncertain) toast.error(parsed.message);
-        },
+            void queryClient.invalidateQueries({
+              queryKey: ['order-progress', 'orders'],
+            });
+          },
+          onError: (error) => {
+            const parsed = parseServerError(
+              error,
+              '메모를 저장하지 못했습니다.'
+            );
+            if (parsed.conflict) {
+              void queryClient.invalidateQueries({
+                queryKey: orderCsKeys.order(props.salesOrderId),
+              });
+            }
+            toast.error(parsed.message);
+          },
+        }
+      );
+      return;
+    }
+
+    void (async () => {
+      try {
+        await update.mutateAsync({
+          id: props.salesOrderId,
+          memo: editing.text,
+          expectedMemo: editing.base,
+        });
+        if (props.canApplyResult?.() === false) return;
+        if (setEditing(null, editing) === false) return;
+
+        if (props.recoveryMode) setMessage('메모를 저장했습니다.');
+        toast.success('메모를 저장했습니다.');
+        void queryClient.invalidateQueries({
+          queryKey: orderCsKeys.order(props.salesOrderId),
+        });
+        void queryClient.invalidateQueries({
+          queryKey: ['order-progress', 'orders'],
+        });
+      } catch (error) {
+        if (props.canApplyResult?.() === false) return;
+        const parsed = parseServerError(error, '메모를 저장하지 못했습니다.');
+        const uncertain =
+          props.recoveryMode &&
+          ![400, 403, 404, 409].includes(parsed.status ?? -1);
+        if (uncertain) {
+          if (
+            setEditing(
+              { ...editing, outcomeUnknown: true, sent: editing.text },
+              editing
+            ) === false
+          )
+            return;
+          setMessage(
+            '저장 결과를 확인 중입니다. 지금 메모와 쓰신 글을 다시 비교해 주세요.'
+          );
+        } else if (props.recoveryMode) {
+          setMessage(parsed.message);
+        }
+
+        if (parsed.conflict || uncertain) {
+          void queryClient.invalidateQueries({
+            queryKey: orderCsKeys.order(props.salesOrderId),
+          });
+        }
+        if (!uncertain) toast.error(parsed.message);
       }
-    );
+    })();
   };
 
   return (

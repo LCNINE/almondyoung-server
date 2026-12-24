@@ -46,7 +46,6 @@ export function loadContactDraft(
       outcomeUnknown: row.outcomeUnknown === true,
       ...(validSent(sent) ? { sent } : {}),
       keepRequestId: row.keepRequestId === true,
-      uncertainConflict: row.uncertainConflict === true,
     };
   } catch {
     return null;
@@ -88,5 +87,30 @@ export function clearContactDraft(userId: string, orderId: string): void {
     writableCsDraftStorage(userId)?.removeItem(key(userId, orderId));
   } catch {
     // 저장소 오류는 현재 화면의 복구를 막지 않는다.
+  }
+}
+
+/** 화면을 떠날 때 다시 확인할 수 없는 연락만 버린다. */
+export function clearSafeContactDrafts(userId: string): void {
+  try {
+    const storage = writableCsDraftStorage(userId);
+    if (!storage) return;
+
+    const prefix = `${PREFIX}${userId}:`;
+    const orderIds: string[] = [];
+    for (let index = 0; index < storage.length; index += 1) {
+      const storedKey = storage.key(index);
+      if (storedKey?.startsWith(prefix))
+        orderIds.push(storedKey.slice(prefix.length));
+    }
+
+    for (const orderId of orderIds) {
+      const draft = loadContactDraft(userId, orderId);
+      if (draft && !draft.outcomeUnknown && !draft.keepRequestId) {
+        clearContactDraft(userId, orderId);
+      }
+    }
+  } catch {
+    // 저장소가 막혀도 화면 이탈은 계속할 수 있다.
   }
 }

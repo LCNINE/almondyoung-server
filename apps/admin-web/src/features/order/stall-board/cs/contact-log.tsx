@@ -31,7 +31,11 @@ import {
 import { kstToday } from '@/features/order/matching/lib/date-key';
 import { useOperatorNames } from '@/features/order/fulfillments/detail/operation-operator';
 import { cn } from '@/lib/utils/ui';
-import { emptyContactDraft, type ContactDraft } from './cs-drafts';
+import {
+  contactAttemptKey,
+  emptyContactDraft,
+  type ContactDraft,
+} from './cs-drafts';
 
 /** 내용이 바뀌면 다른 저장이다 — 앞 시도가 이미 들어갔을 수 있어 새 id 로 보낸다. */
 const edit = (
@@ -53,10 +57,15 @@ const timeText = (iso: string) =>
 type ContactLogProps = {
   salesOrderId: string;
   draft: ContactDraft;
-  onDraft: (draft: ContactDraft) => void;
+  onDraft: (
+    draft: ContactDraft,
+    expectedRequestId?: string,
+    expectedAttempt?: string
+  ) => void | boolean;
   showRecords?: boolean;
   recoveryMode?: boolean;
   hideOutcomePicker?: boolean;
+  canApplyResult?: () => boolean;
 };
 
 export function ContactLog(props: ContactLogProps) {
@@ -238,6 +247,7 @@ function RecoverableContactLog(props: ContactLogProps) {
   const lastUserId = useRef<string | undefined>(undefined);
   const onDraftRef = useRef(onDraft);
   onDraftRef.current = onDraft;
+  const mayApply = () => props.canApplyResult?.() ?? true;
 
   useEffect(() => {
     if (!userId) return;
@@ -253,11 +263,23 @@ function RecoverableContactLog(props: ContactLogProps) {
     lastUserId.current = userId;
   }, [userId, salesOrderId]);
 
-  const update = (next: ContactDraft) => {
-    onDraft(next);
-    if (userId && !saveContactDraft(userId, salesOrderId, next)) {
-      setStorageUnavailable(true);
+  const update = (
+    next: ContactDraft,
+    expectedRequestId?: string,
+    expectedAttempt?: string
+  ) => {
+    if (!mayApply()) return false;
+    if (userId && expectedRequestId) {
+      const saved = loadContactDraft(userId, salesOrderId);
+      if (saved && saved.requestId !== expectedRequestId) return false;
     }
+
+    if (onDraft(next, expectedRequestId, expectedAttempt) === false)
+      return false;
+    if (userId) {
+      setStorageUnavailable(!saveContactDraft(userId, salesOrderId, next));
+    }
+    return true;
   };
 
   const change = (patch: Partial<ContactDraft>) => {
@@ -265,15 +287,30 @@ function RecoverableContactLog(props: ContactLogProps) {
       ...draft,
       ...patch,
       requestId: draft.keepRequestId ? draft.requestId : crypto.randomUUID(),
-      uncertainConflict: false,
     });
     setMessage('');
     setPreviousBody(null);
   };
 
-  const finish = (fromList = false) => {
-    if (userId) clearContactDraft(userId, salesOrderId);
-    onDraft(emptyContactDraft());
+  const finish = (fromList = false, sentDraft = draft) => {
+    if (!mayApply()) return;
+    const expectedRequestId = sentDraft.requestId;
+    const applied =
+      onDraft(
+        emptyContactDraft(),
+        expectedRequestId,
+        contactAttemptKey(sentDraft)
+      ) !== false;
+
+    let cleared = false;
+    if (userId) {
+      const saved = loadContactDraft(userId, salesOrderId);
+      if (saved && contactAttemptKey(saved) === contactAttemptKey(sentDraft)) {
+        clearContactDraft(userId, salesOrderId);
+        cleared = true;
+      }
+    }
+    if (!applied && !cleared) return;
     setMessage('연락 기록을 남겼습니다. 이 주문의 기록에서 확인해 주세요.');
     setShowListCheck(false);
     setPreviousBody(null);
@@ -288,12 +325,14 @@ function RecoverableContactLog(props: ContactLogProps) {
   };
 
   const onFailure = async (error: unknown, wasUnknown: boolean) => {
+    if (!mayApply()) return;
     const parsed = parseServerError(error);
     const definite = [400, 403, 404, 409].includes(parsed.status ?? -1);
 
     if (wasUnknown && parsed.status === 409) {
       try {
         const rows = await orderCsClient.contacts(salesOrderId);
+        if (!mayApply()) return;
         const previous = rows.find((row) => row.id === draft.requestId);
         if (!previous) {
           setShowListCheck(true);
@@ -311,6 +350,7 @@ function RecoverableContactLog(props: ContactLogProps) {
           queryKey: ['sales-orders', 'work-view'],
         });
       } catch {
+        if (!mayApply()) return;
         setShowListCheck(true);
         setMessage(
           '앞 요청의 기록을 읽지 못했습니다. 권한을 확인한 뒤 목록에서 다시 확인해 주세요.'
@@ -318,14 +358,17 @@ function RecoverableContactLog(props: ContactLogProps) {
         return;
       }
 
-      update({
-        ...draft,
-        requestId: crypto.randomUUID(),
-        outcomeUnknown: false,
-        sent: undefined,
-        keepRequestId: false,
-        uncertainConflict: true,
-      });
+      update(
+        {
+          ...draft,
+          requestId: crypto.randomUUID(),
+          outcomeUnknown: false,
+          sent: undefined,
+          keepRequestId: false,
+        },
+        draft.requestId,
+        contactAttemptKey(draft)
+      );
       setMessage(
         '앞에 쓰신 글이 이미 저장됐습니다. 목록의 앞 글을 보고 지금 글을 새 기록으로 남겨 주세요.'
       );
@@ -344,8 +387,19 @@ function RecoverableContactLog(props: ContactLogProps) {
     }
 
     if (definite) {
-      update({ ...draft, outcomeUnknown: false, sent: undefined });
+      const applied = update(
+        { ...draft, outcomeUnknown: false, sent: undefined },
+        draft.requestId,
+        contactAttemptKey(draft)
+      );
+      if (!applied && userId) {
+        const saved = loadContactDraft(userId, salesOrderId);
+        if (saved && contactAttemptKey(saved) === contactAttemptKey(draft)) {
+          clearContactDraft(userId, salesOrderId);
+        }
+      }
       setMessage(parsed.message);
+      toast.error(parsed.message);
       return;
     }
 
@@ -371,18 +425,18 @@ function RecoverableContactLog(props: ContactLogProps) {
     const pending = { ...draft, outcomeUnknown: true, sent };
     if (!retry) update(pending);
     setMessage('');
-    create.mutate(
-      {
-        id: draft.requestId,
-        salesOrderId,
-        ...sent,
-      },
-      {
-        onSuccess: () => finish(),
-        onError: (error) =>
-          void onFailure(error, retry || draft.keepRequestId === true),
+    void (async () => {
+      try {
+        await create.mutateAsync({
+          id: draft.requestId,
+          salesOrderId,
+          ...sent,
+        });
+        finish(false, draft);
+      } catch (error) {
+        await onFailure(error, retry || draft.keepRequestId === true);
       }
-    );
+    })();
   };
 
   const checkList = async () => {
