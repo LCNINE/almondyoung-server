@@ -63,6 +63,8 @@ export const ORDER_EDIT_REFUSALS = [
   'ORDER_EDIT_BOX_IN_WORK', // 송장 살아 있음·배치 작업 중·집품 수량 있음
   'ORDER_EDIT_BLOCKED', // 셀메이트에 넘긴 주문·입점사 상자 등 커널이 막는 대상
   'SEND_EXTRA_NO_REMAINING', // 처음 산 줄의 취소되지 않은 수량이 모두 0
+  'SEND_EXTRA_RESEND_LIMIT',
+  'SEND_EXTRA_SOURCE_CANCELLED',
   'ORDER_EDIT_NOT_PERMITTED', // 이 편집(또는 지금 상태)에 필요한 권한이 없다
 ] as const;
 export type OrderEditRefusalCode = (typeof ORDER_EDIT_REFUSALS)[number];

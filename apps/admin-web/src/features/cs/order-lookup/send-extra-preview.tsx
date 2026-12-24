@@ -113,6 +113,10 @@ function isApplied(
 
 function refusalNextStep(code: string): string {
   switch (code) {
+    case 'SEND_EXTRA_RESEND_LIMIT':
+      return '수량을 남은 수량 이하로 줄이고 다시 미리보기 하세요.';
+    case 'SEND_EXTRA_SOURCE_CANCELLED':
+      return '이 줄은 남은 수량이 없습니다. 다른 주문 상품 줄을 고르세요.';
     case 'ORDER_EDIT_PREVIEW_STALE':
       return '입력을 유지한 채 주문·상자 상태를 다시 확인하고 영향 미리보기를 새로 하세요.';
     case 'ORDER_EDIT_NOT_PERMITTED':
