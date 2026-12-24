@@ -76,6 +76,9 @@ jest.mock('next/navigation', () => ({
 jest.mock('@/lib/services/auth/queries', () => ({
   useMe: () => ({ data: { id: mockUserId } }),
 }));
+jest.mock('@/lib/services/orders/mutations', () => ({
+  useUpdateSalesOrderMemo: () => ({ mutate: jest.fn(), isPending: false }),
+}));
 jest.mock('@/components/auth/can', () => ({
   CanOpen: ({ children }: { children: React.ReactNode }) => children,
   Can: ({ children }: { children: React.ReactNode }) => children,
