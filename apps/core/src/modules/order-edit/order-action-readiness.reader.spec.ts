@@ -107,8 +107,152 @@ describe('OrderActionReadinessReader', () => {
 
     const result = await reader.read('order-id', actor);
 
-    expect(result.actions.line_composition).toMatchObject({ state: 'blocked', reasonCode: 'ORDER_EDIT_BOX_NOT_DRAFT' });
+    expect(result.actions.line_composition).toMatchObject({
+      state: 'blocked',
+      reasonCode: 'ORDER_EDIT_BOX_DISPATCHED',
+    });
     expect(composition.boxesOfLines).toHaveBeenCalledWith(tx, ['line-id']);
+  });
+
+  it.each(['shipped', 'in_transit', 'delivered'])('나간 상자 %s 는 되돌리기 안내를 하지 않는다', async (status) => {
+    composition.boxesOfLines.mockResolvedValue(
+      new Map([['line-id', [{ shipmentId: 'sent-box', status, batchId: null, hasActiveWaybill: false }]]]),
+    );
+
+    const result = await reader.read('order-id', actor);
+
+    expect(result.actions.line_composition.reasonCode).toBe('ORDER_EDIT_BOX_DISPATCHED');
+  });
+
+  it('나간 상자와 planned 상자가 다른 줄에 있으면 줄 순서에 관계없이 고칠 수 있는 planned 이유를 보인다', async () => {
+    targets.actionReadinessBase.mockResolvedValue({
+      status: 'paid',
+      hasLines: true,
+      lineIds: ['planned-line', 'sent-line'],
+      cancelLineIds: ['planned-line', 'sent-line'],
+      fulfillmentOrderId: 'fulfillment-id',
+      fulfillmentWarehouseId: 'warehouse-id',
+      fulfillmentOrderCount: 1,
+    });
+    composition.boxesOfLines.mockResolvedValue(
+      new Map([
+        ['planned-line', [{ shipmentId: 'planned-box', status: 'planned', batchId: null, hasActiveWaybill: false }]],
+        ['sent-line', [{ shipmentId: 'sent-box', status: 'shipped', batchId: null, hasActiveWaybill: false }]],
+      ]),
+    );
+
+    const result = await reader.read('order-id', actor);
+
+    expect(result.actions.line_composition.reasonCode).toBe('ORDER_EDIT_BOX_NOT_DRAFT');
+
+    targets.actionReadinessBase.mockResolvedValue({
+      status: 'paid',
+      hasLines: true,
+      lineIds: ['sent-line', 'planned-line'],
+      cancelLineIds: ['sent-line', 'planned-line'],
+      fulfillmentOrderId: 'fulfillment-id',
+      fulfillmentWarehouseId: 'warehouse-id',
+      fulfillmentOrderCount: 1,
+    });
+
+    const reversed = await reader.read('order-id', actor);
+
+    expect(reversed.actions.line_composition.reasonCode).toBe('ORDER_EDIT_BOX_NOT_DRAFT');
+  });
+
+  it('한 줄이 나간 상자와 planned 상자에 함께 있으면 나간 이유를 보인다', async () => {
+    composition.boxesOfLines.mockResolvedValue(
+      new Map([
+        [
+          'line-id',
+          [
+            { shipmentId: 'planned-box', status: 'planned', batchId: null, hasActiveWaybill: false },
+            { shipmentId: 'sent-box', status: 'shipped', batchId: null, hasActiveWaybill: false },
+          ],
+        ],
+      ]),
+    );
+
+    const result = await reader.read('order-id', actor);
+
+    expect(result.actions.line_composition.reasonCode).toBe('ORDER_EDIT_BOX_DISPATCHED');
+  });
+
+  it.each(['failed', 'recovery_required'])('%s 상자에는 빼기를 안내하지 않는다', async (status) => {
+    composition.boxesOfLines.mockResolvedValue(
+      new Map([['line-id', [{ shipmentId: 'unavailable-box', status, batchId: null, hasActiveWaybill: false }]]]),
+    );
+
+    const result = await reader.read('order-id', actor);
+
+    expect(result.actions.line_composition.reasonCode).toBe('ORDER_EDIT_BOX_UNAVAILABLE');
+  });
+
+  it('작업 중 이유는 recovery_required, 입점사, 나간 상자보다 먼저 보인다', async () => {
+    targets.actionReadinessBase.mockResolvedValue({
+      status: 'paid',
+      hasLines: true,
+      lineIds: ['sent', 'supplier', 'recovery', 'work'],
+      cancelLineIds: ['sent', 'supplier', 'recovery', 'work'],
+      fulfillmentOrderId: 'fulfillment-id',
+      fulfillmentWarehouseId: 'warehouse-id',
+      fulfillmentOrderCount: 1,
+    });
+    composition.boxesOfLines.mockResolvedValue(
+      new Map([
+        ['sent', [{ shipmentId: 'sent-box', status: 'shipped', batchId: null, hasActiveWaybill: false }]],
+        [
+          'recovery',
+          [{ shipmentId: 'recovery-box', status: 'recovery_required', batchId: null, hasActiveWaybill: false }],
+        ],
+        ['work', [{ shipmentId: 'work-box', status: 'draft', batchId: null, hasActiveWaybill: false }]],
+      ]),
+    );
+    composition.linesInSupplierShipment.mockResolvedValue(new Set(['supplier']));
+    targets.boxWorkRefusal.mockResolvedValue({ code: 'ORDER_EDIT_BOX_IN_WORK', message: '작업 중입니다' });
+
+    const result = await reader.read('order-id', actor);
+
+    expect(result.actions.line_composition.reasonCode).toBe('ORDER_EDIT_BOX_IN_WORK');
+  });
+
+  it.each(['failed', 'recovery_required'])('%s 이유는 입점사와 나간 상자보다 먼저 보인다', async (status) => {
+    targets.actionReadinessBase.mockResolvedValue({
+      status: 'paid',
+      hasLines: true,
+      lineIds: ['sent', 'supplier', 'recovery'],
+      cancelLineIds: ['sent', 'supplier', 'recovery'],
+      fulfillmentOrderId: 'fulfillment-id',
+      fulfillmentWarehouseId: 'warehouse-id',
+      fulfillmentOrderCount: 1,
+    });
+    composition.boxesOfLines.mockResolvedValue(
+      new Map([
+        ['sent', [{ shipmentId: 'sent-box', status: 'shipped', batchId: null, hasActiveWaybill: false }]],
+        [
+          'recovery',
+          [{ shipmentId: 'recovery-box', status, batchId: null, hasActiveWaybill: false }],
+        ],
+      ]),
+    );
+    composition.linesInSupplierShipment.mockResolvedValue(new Set(['supplier']));
+
+    const result = await reader.read('order-id', actor);
+
+    expect(result.actions.line_composition.reasonCode).toBe('ORDER_EDIT_BOX_UNAVAILABLE');
+  });
+
+  it.each([
+    { batchId: 'batch-id', hasActiveWaybill: false },
+    { batchId: null, hasActiveWaybill: true },
+  ])('작성 중이어도 배치·송장에 묶인 상자는 기존 사유를 유지한다: %j', async (work) => {
+    composition.boxesOfLines.mockResolvedValue(
+      new Map([['line-id', [{ shipmentId: 'draft-box', status: 'draft', ...work }]]]),
+    );
+
+    const result = await reader.read('order-id', actor);
+
+    expect(result.actions.line_composition.reasonCode).toBe('ORDER_EDIT_BOX_NOT_DRAFT');
   });
 
   it('모든 상품 줄이 입점사 상자에 있으면 상품 바꾸기를 막는다', async () => {

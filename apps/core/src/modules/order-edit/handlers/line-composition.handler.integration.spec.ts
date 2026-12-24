@@ -219,7 +219,7 @@ describeIfDb('LineCompositionEditHandler', () => {
       const action = (await readiness.read(fx.salesOrderId, MASTER)).actions.line_composition;
       const preview = await previewLine(tx, manager, fx.salesOrderId, fx.lineIds[0], fx.spareSkuIds[0]);
 
-      expect(action).toMatchObject({ state: 'blocked', reasonCode: 'ORDER_EDIT_BOX_NOT_DRAFT' });
+      expect(action).toMatchObject({ state: 'blocked', reasonCode: 'ORDER_EDIT_BOX_DISPATCHED' });
       expect(action.reasonCode).toBe(preview.refusal?.code);
     });
   });
@@ -271,7 +271,7 @@ describeIfDb('LineCompositionEditHandler', () => {
       const open = await previewLine(tx, manager, fx.salesOrderId, fx.lineIds[1], fx.spareSkuIds[0]);
 
       expect(action.state).toBe('can_start');
-      expect(blocked.refusal?.code).toBe('ORDER_EDIT_BOX_NOT_DRAFT');
+      expect(blocked.refusal?.code).toBe('ORDER_EDIT_BOX_DISPATCHED');
       expect(open.allowed).toBe(true);
     });
   });
@@ -385,7 +385,7 @@ describeIfDb('LineCompositionEditHandler', () => {
       const cancelled = await previewLine(tx, manager, fx.salesOrderId, fx.lineIds[0], fx.spareSkuIds[0]);
       const shipped = await previewLine(tx, manager, fx.salesOrderId, fx.lineIds[1], fx.spareSkuIds[0]);
 
-      expect(action).toMatchObject({ state: 'blocked', reasonCode: 'ORDER_EDIT_BOX_NOT_DRAFT' });
+      expect(action).toMatchObject({ state: 'blocked', reasonCode: 'ORDER_EDIT_BOX_DISPATCHED' });
       expect(cancelled.refusal?.code).toBe('LINE_COMPOSITION_NO_REMAINING');
       expect(shipped.refusal?.code).toBe(action.reasonCode);
     });
@@ -461,6 +461,33 @@ describeIfDb('LineCompositionEditHandler', () => {
           tx,
         ),
       ).rejects.toMatchObject({ code: 'ORDER_EDIT_BOX_NOT_DRAFT' });
+      expect(await boxSkus(tx, box.shipmentId)).toEqual([world.skuId]);
+      expect(await amendmentsOf(tx, box.salesOrderId)).toHaveLength(0);
+    });
+  });
+
+  it('refuses at apply when the box shipped after preview without changing the line', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { wired, manager } = wire(tx);
+      const world = await seedWorld(tx, 5);
+      const nextSku = await addSku(tx, world, 5);
+      const box = await addOrder(tx, wired, world, { qty: 1, discoveredAt: AT });
+      const edit = {
+        kind: 'line_composition' as const,
+        salesOrderLineId: await lineIdOf(tx, box.salesOrderId),
+        items: [{ skuId: nextSku, qtyPerUnit: 1 }],
+      };
+      const seen = await manager.preview(box.salesOrderId, edit, MASTER, tx);
+      await tx.update(wmsTables.shipments).set({ status: 'shipped' }).where(eq(wmsTables.shipments.id, box.shipmentId));
+
+      await expect(
+        manager.apply(
+          { salesOrderId: box.salesOrderId, edit, previewToken: seen.token as string, ...REASON },
+          `k-shipped-${randomUUID()}`,
+          MASTER,
+          tx,
+        ),
+      ).rejects.toMatchObject({ code: 'ORDER_EDIT_BOX_DISPATCHED' });
       expect(await boxSkus(tx, box.shipmentId)).toEqual([world.skuId]);
       expect(await amendmentsOf(tx, box.salesOrderId)).toHaveLength(0);
     });
