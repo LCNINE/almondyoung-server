@@ -16,6 +16,7 @@ import {
   purchasedRemainingByLine,
 } from '../sales-order/extra-send/send-extra-remaining';
 import { OrderEditTargetReader } from './order-edit-target.reader';
+import { LINE_COMPOSITION_NO_REMAINING } from './line-composition-cancelled-refusal';
 import { CLOSED_ORDER_STATUSES } from './order-edit-status';
 import {
   holdActionReadinessOf,
@@ -155,6 +156,8 @@ export class OrderActionReadinessReader {
     tx: DbTx,
     lineIds: string[],
   ): Promise<{ code: string; message?: string } | undefined> {
+    if (lineIds.length === 0) return LINE_COMPOSITION_NO_REMAINING;
+
     const boxesByLine = await this.compositions.boxesOfLines(tx, lineIds);
     const supplierLines = await this.compositions.linesInSupplierShipment(tx, lineIds);
     const workReasons = new Map<string, { code: string; message: string } | null>();

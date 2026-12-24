@@ -19,6 +19,8 @@ const REASONS: Record<string, string> = {
     '작성 중인 상자만 배송지를 바꿀 수 있습니다. 출고 준비에서 빼기 뒤 다시 하세요.',
   ORDER_EDIT_NOTHING_TO_CHANGE:
     '바꿀 상품 줄이 없습니다. 주문 상품을 확인하세요.',
+  LINE_COMPOSITION_NO_REMAINING:
+    '취소되지 않고 남은 수량이 없어 바꿀 수 없습니다. 취소 내역을 확인하세요.',
   ORDER_EDIT_BOX_NOT_DRAFT:
     '작성 중이 아닌 상자에 담겨 있습니다. 출고 준비에서 빼기로 작성 중으로 되돌린 뒤 다시 하세요',
   ORDER_EDIT_BLOCKED: '입점사 상자에 담긴 상품은 바꿀 수 없습니다',

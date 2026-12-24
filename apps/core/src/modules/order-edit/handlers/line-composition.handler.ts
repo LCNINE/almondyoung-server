@@ -11,6 +11,7 @@ import {
   sortComposition,
 } from '../../product-matching/line-composition/line-composition';
 import { OrderEditTargetReader } from '../order-edit-target.reader';
+import { LINE_COMPOSITION_NO_REMAINING } from '../line-composition-cancelled-refusal';
 import { orderEditNote } from '../order-edit.manager';
 import type {
   ApplyContext,
@@ -46,11 +47,14 @@ export class LineCompositionEditHandler implements TransactionOrderEditHandler<'
   ) {}
 
   async preview(tx: DbTx, salesOrderId: string, edit: CompositionEdit): Promise<HandlerPreview<CompositionPlan>> {
-    if (!(await this.targets.lineInOrder(tx, salesOrderId, edit.salesOrderLineId))) {
+    const remaining = await this.targets.lineRemainingForComposition(tx, salesOrderId, edit.salesOrderLineId);
+    if (remaining === null) {
       return {
         refusal: { code: 'ORDER_EDIT_TARGET_NOT_IN_ORDER', message: '이 주문의 상품이 아닙니다' },
       };
     }
+    if (remaining <= 0) return { refusal: LINE_COMPOSITION_NO_REMAINING };
+
     const lineId = edit.salesOrderLineId;
     const boxes = (await this.kernelReader.boxesOfLines(tx, [lineId])).get(lineId) ?? [];
     if (boxes.some(isBlockingBox)) {

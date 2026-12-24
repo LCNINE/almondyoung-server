@@ -10,7 +10,7 @@ import {
 } from '../fulfillment/services/shipment-aggregate';
 import type { EligibilityLine } from '../fulfillment/services/consolidation-eligibility';
 import { readLineQuantities } from '../sales-order/line-quantities/line-quantities.reader';
-import { cancellationLineQuantities } from '../sales-order/line-quantities/line-quantities.sql';
+import { cancellationLineQuantities, lineRemainingSql } from '../sales-order/line-quantities/line-quantities.sql';
 import { CHANNEL_CANCEL_REQUEST_REASON } from '../sales-order/channel-cancel-request/channel-cancel-request.types';
 import { coreAddedLineSql } from '../sales-order/lines/core-added-line';
 import type { OrderEditRefusal } from './order-edit.types';
@@ -118,6 +118,7 @@ export class OrderEditTargetReader {
           select coalesce(array_agg(${lines.id} order by ${lines.createdAt}, ${lines.id}), '{}'::uuid[])
           from ${lines}
           where ${lines.salesOrderId} = ${orders.id}
+            and ${lineRemainingSql(lines.quantity, lines.id)} > 0
         )`,
         cancelLineIds: sql<string[]>`(
           select coalesce(array_agg(${lines.id}), '{}'::uuid[])
@@ -176,19 +177,16 @@ export class OrderEditTargetReader {
     return rows.length === ids.length;
   }
 
-  /** 주문 라인이 이 주문의 것인가 */
-  async lineInOrder(tx: DbTx, salesOrderId: string, salesOrderLineId: string): Promise<boolean> {
+  /** 상품 바꾸기 미리보기의 대상과 취소 뒤 남은 판매 수량을 한 번에 읽는다. */
+  async lineRemainingForComposition(tx: DbTx, salesOrderId: string, salesOrderLineId: string): Promise<number | null> {
+    const lines = wmsTables.salesOrderLines;
     const [row] = await tx
-      .select({ id: wmsTables.salesOrderLines.id })
-      .from(wmsTables.salesOrderLines)
-      .where(
-        and(
-          eq(wmsTables.salesOrderLines.id, salesOrderLineId),
-          eq(wmsTables.salesOrderLines.salesOrderId, salesOrderId),
-        ),
-      )
+      .select({ remaining: lineRemainingSql(lines.quantity, lines.id) })
+      .from(lines)
+      .where(and(eq(lines.id, salesOrderLineId), eq(lines.salesOrderId, salesOrderId)))
       .limit(1);
-    return Boolean(row);
+
+    return row?.remaining ?? null;
   }
 
   /** 상자가 이 주문의 것인가 — 줄이 이 주문의 출고주문 항목에 달렸거나, 이 주문의 출고주문을 위해 열린 상자 */
