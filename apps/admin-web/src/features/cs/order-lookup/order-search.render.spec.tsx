@@ -2109,10 +2109,41 @@ it('관리 화면은 기록 유형을 고를 때 한 입력만 보이고 각 초
 
   fireEvent.click(within(types).getByRole('button', { name: '통화' }));
   expect(
-    within(records).getByLabelText<HTMLInputElement>('테스트 연락 초안')
-      .value
+    within(records).getByLabelText<HTMLInputElement>('테스트 연락 초안').value
   ).toBe('통화 초안');
   expect(within(records).queryByLabelText('테스트 메모 초안')).toBeNull();
+
+  fireEvent.click(within(types).getByRole('button', { name: '상담 접수' }));
+  expect(within(records).queryByLabelText('테스트 연락 초안')).toBeNull();
+  expect(within(records).queryByLabelText('테스트 메모 초안')).toBeNull();
+  expect(
+    within(records).getByRole('region', { name: '주문 상담 접수' })
+  ).toBeTruthy();
+
+  fireEvent.click(within(types).getByRole('button', { name: '메모' }));
+  expect(
+    within(records).queryByRole('region', { name: '주문 상담 접수' })
+  ).toBeNull();
+  expect(
+    within(records).getByLabelText<HTMLInputElement>('테스트 메모 초안').value
+  ).toBe('메모 초안');
+});
+
+it('관리 화면은 연락 유형을 직접 고르기 전에는 저장을 막는다', async () => {
+  showManagementWithSelectedOrder();
+
+  const records = await screen.findByRole('region', { name: '상담 기록' });
+  const types = within(records).getByRole('group', { name: '기록 유형' });
+
+  expect(
+    within(types)
+      .getByRole('button', { name: '통화' })
+      .getAttribute('aria-pressed')
+  ).toBe('false');
+  expect(
+    within(records).getByRole<HTMLButtonElement>('button', { name: '남기기' })
+      .disabled
+  ).toBe(true);
 });
 
 it('관리 초안은 주문 A→B→A와 같은 주문의 상품 전환에 남고 화면 이탈을 확인한다', async () => {
