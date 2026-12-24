@@ -142,13 +142,20 @@ export function WaybillActions({
   requestedAction,
   onVoidCompleted,
   onVoidConflict,
+  onPendingKeyChange,
   dialogOnly = false,
 }: {
   shipment: ShipmentAdminDetail;
   voidLockedReason?: string | null;
-  requestedAction?: { kind: 'void'; requestId: number; shipmentId: string };
+  requestedAction?: {
+    kind: 'void';
+    requestId: number;
+    shipmentId: string;
+    replacingPendingKey?: string;
+  };
   onVoidCompleted?: () => void;
   onVoidConflict?: () => void;
+  onPendingKeyChange?: (key: string | null) => void;
   dialogOnly?: boolean;
 }) {
   const { canRun } = usePermissionCheck();
@@ -170,6 +177,7 @@ export function WaybillActions({
     useState<OperationReasonValue>(EMPTY_REASON);
   const [showReasonErrors, setShowReasonErrors] = useState(false);
   const handledRequest = useRef<number | null>(null);
+  const replacingPendingKey = useRef<string | null>(null);
   const [pendingVoid, setPendingVoid] = useState<{
     idempotencyKey: string;
     waybillId: string;
@@ -181,17 +189,22 @@ export function WaybillActions({
       request.idempotencyKey !== pendingVoid?.idempotencyKey
   );
 
+  useEffect(() => () => onPendingKeyChange?.(null), [onPendingKeyChange]);
+
   useEffect(() => {
     if (!requestedAction || requestedAction.shipmentId !== shipment.id) return;
     if (handledRequest.current === requestedAction.requestId) return;
     handledRequest.current = requestedAction.requestId;
     if (pendingVoid) return;
+    replacingPendingKey.current = requestedAction.replacingPendingKey ?? null;
     setReasonValue(EMPTY_REASON);
     setShowReasonErrors(false);
     setAction('void');
   }, [requestedAction, shipment.id, pendingVoid]);
 
-  const openWithReason = (next: 'void' | 'reissue') => {
+  const openWithReason = (next: 'void' | 'reissue', oldPendingKey?: string) => {
+    replacingPendingKey.current =
+      next === 'void' ? (oldPendingKey ?? null) : null;
     setReasonValue(EMPTY_REASON);
     setShowReasonErrors(false);
     if (next === 'reissue') {
@@ -376,6 +389,15 @@ export function WaybillActions({
       idempotencyKey: command.idempotencyKey,
       sentAt: Date.now(),
     });
+    if (
+      !pending &&
+      replacingPendingKey.current &&
+      replacingPendingKey.current !== command.idempotencyKey
+    ) {
+      forgetPending(replacingPendingKey.current);
+      replacingPendingKey.current = null;
+    }
+    onPendingKeyChange?.(command.idempotencyKey);
     try {
       await voidWaybill.mutateAsync({
         waybillId: command.waybillId,
@@ -385,6 +407,7 @@ export function WaybillActions({
       });
       toast.success('송장을 무효로 했어요.');
       forgetPending(command.idempotencyKey);
+      onPendingKeyChange?.(null);
       setPendingVoid(null);
       setAction(null);
       onVoidCompleted?.();
@@ -397,6 +420,7 @@ export function WaybillActions({
         return;
       }
       forgetPending(command.idempotencyKey);
+      onPendingKeyChange?.(null);
       setPendingVoid(null);
       toast.error(waybillErrorMessage(error, '무효화에 실패했어요.'));
     }
@@ -487,7 +511,7 @@ export function WaybillActions({
             }
             onDismiss={() => forgetPending(request.idempotencyKey)}
             onRedo={() => {
-              openWithReason('void');
+              openWithReason('void', request.idempotencyKey);
             }}
           />
         ))}
@@ -526,7 +550,15 @@ export function WaybillActions({
         </Alert>
       )}
 
-      <Dialog open={!!action} onOpenChange={(open) => !open && setAction(null)}>
+      <Dialog
+        open={!!action}
+        onOpenChange={(open) => {
+          if (!open) {
+            replacingPendingKey.current = null;
+            setAction(null);
+          }
+        }}
+      >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>{action ? ACTION_TITLE[action] : ''}</DialogTitle>
@@ -634,7 +666,13 @@ export function WaybillActions({
           )}
 
           <DialogFooter>
-            <Button variant="outline" onClick={() => setAction(null)}>
+            <Button
+              variant="outline"
+              onClick={() => {
+                replacingPendingKey.current = null;
+                setAction(null);
+              }}
+            >
               취소
             </Button>
             <Button

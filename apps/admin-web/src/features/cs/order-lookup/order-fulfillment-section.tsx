@@ -133,7 +133,7 @@ function FulfillmentShipments({
   variant,
   onStartIntake,
   onSelectFulfillment,
-  activeFulfillmentShipmentId,
+  activeFulfillmentPendingKey,
   readiness,
   onReadinessChanged,
 }: {
@@ -145,9 +145,10 @@ function FulfillmentShipments({
   onSelectFulfillment?: (
     action: FulfillmentWorkAction,
     shipmentId: string,
-    opener: HTMLButtonElement
+    opener: HTMLButtonElement,
+    replacingPendingKey?: string
   ) => void;
-  activeFulfillmentShipmentId?: string;
+  activeFulfillmentPendingKey?: string | null;
   readiness?: OrderActionReadinessView;
   onReadinessChanged?: () => void;
 }) {
@@ -164,7 +165,7 @@ function FulfillmentShipments({
       variant={variant}
       onStartIntake={onStartIntake}
       onSelectFulfillment={onSelectFulfillment}
-      activeFulfillmentShipmentId={activeFulfillmentShipmentId}
+      activeFulfillmentPendingKey={activeFulfillmentPendingKey}
       readiness={readiness}
       onReadinessChanged={onReadinessChanged}
       query={query}
@@ -195,7 +196,8 @@ function CsPendingRequestNotice({
   onSelect: (
     action: FulfillmentWorkAction,
     shipmentId: string,
-    opener: HTMLButtonElement
+    opener: HTMLButtonElement,
+    replacingPendingKey?: string
   ) => void;
 }) {
   const access = usePermissions();
@@ -231,7 +233,9 @@ function CsPendingRequestNotice({
       recordLocation="상자 상세"
       canRedo={canRedo}
       onDismiss={() => forgetPending(request.idempotencyKey)}
-      onRedo={(opener) => onSelect(action, request.shipmentId, opener)}
+      onRedo={(opener) =>
+        onSelect(action, request.shipmentId, opener, request.idempotencyKey)
+      }
     />
   );
 }
@@ -239,16 +243,17 @@ function CsPendingRequestNotice({
 function CsPendingShipmentRequests({
   shipments,
   foId,
-  activeShipmentId,
+  activePendingKey,
   onSelect,
 }: {
   shipments: ShipmentAdminSummary[];
   foId: string;
-  activeShipmentId?: string;
+  activePendingKey?: string | null;
   onSelect: (
     action: FulfillmentWorkAction,
     shipmentId: string,
-    opener: HTMLButtonElement
+    opener: HTMLButtonElement,
+    replacingPendingKey?: string
   ) => void;
 }) {
   const pending = usePendingRequests();
@@ -256,7 +261,7 @@ function CsPendingShipmentRequests({
   const requests = pending.filter(
     (request): request is CsPendingRequest =>
       shipmentIds.has(request.shipmentId) &&
-      request.shipmentId !== activeShipmentId &&
+      request.idempotencyKey !== activePendingKey &&
       ['split', 'recall', 'waybill_void'].includes(request.action)
   );
 
@@ -384,7 +389,7 @@ function ShipmentLines({
   query,
   onStartIntake,
   onSelectFulfillment,
-  activeFulfillmentShipmentId,
+  activeFulfillmentPendingKey,
   readiness,
   onReadinessChanged,
 }: {
@@ -397,9 +402,10 @@ function ShipmentLines({
   onSelectFulfillment?: (
     action: FulfillmentWorkAction,
     shipmentId: string,
-    opener: HTMLButtonElement
+    opener: HTMLButtonElement,
+    replacingPendingKey?: string
   ) => void;
-  activeFulfillmentShipmentId?: string;
+  activeFulfillmentPendingKey?: string | null;
   readiness?: OrderActionReadinessView;
   onReadinessChanged?: () => void;
 }) {
@@ -481,7 +487,7 @@ function ShipmentLines({
         <CsPendingShipmentRequests
           shipments={data}
           foId={fo.id}
-          activeShipmentId={activeFulfillmentShipmentId}
+          activePendingKey={activeFulfillmentPendingKey}
           onSelect={onSelectFulfillment}
         />
       )}
@@ -713,7 +719,7 @@ export function OrderFulfillmentSection({
   variant = 'card',
   onStartIntake,
   onSelectFulfillment,
-  activeFulfillmentShipmentId,
+  activeFulfillmentPendingKey,
   readiness,
   onReadinessChanged,
 }: {
@@ -728,9 +734,10 @@ export function OrderFulfillmentSection({
   onSelectFulfillment?: (
     action: FulfillmentWorkAction,
     shipmentId: string,
-    opener: HTMLButtonElement
+    opener: HTMLButtonElement,
+    replacingPendingKey?: string
   ) => void;
-  activeFulfillmentShipmentId?: string;
+  activeFulfillmentPendingKey?: string | null;
   readiness?: OrderActionReadinessView;
   onReadinessChanged?: () => void;
 }) {
@@ -785,7 +792,7 @@ export function OrderFulfillmentSection({
               variant="list"
               onStartIntake={onStartIntake}
               onSelectFulfillment={onSelectFulfillment}
-              activeFulfillmentShipmentId={activeFulfillmentShipmentId}
+              activeFulfillmentPendingKey={activeFulfillmentPendingKey}
               readiness={readiness}
               onReadinessChanged={onReadinessChanged}
             />
@@ -811,7 +818,7 @@ export function OrderFulfillmentSection({
           variant="card"
           onStartIntake={onStartIntake}
           onSelectFulfillment={onSelectFulfillment}
-          activeFulfillmentShipmentId={activeFulfillmentShipmentId}
+          activeFulfillmentPendingKey={activeFulfillmentPendingKey}
           readiness={readiness}
           onReadinessChanged={onReadinessChanged}
         />

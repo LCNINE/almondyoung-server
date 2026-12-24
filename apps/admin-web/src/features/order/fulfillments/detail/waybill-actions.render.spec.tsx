@@ -137,6 +137,82 @@ it('CS 작업 패널에서는 송장 무효 남은 안내를 다시 그리지 �
   expect(pendingRequests()).toHaveLength(1);
 });
 
+it('송장 무효 다시 하기 창을 취소하면 옛 요청을 남긴다', async () => {
+  rememberPending({
+    shipmentId: 'ship-1',
+    action: 'waybill_void',
+    idempotencyKey: 'old-key',
+    sentAt: Date.now() - 60_000,
+  });
+  mockOutcome.mockReturnValue({
+    data: { processed: false, status: null, completedAt: null },
+    isError: false,
+    dataUpdatedAt: Date.now(),
+    refetch: jest.fn(),
+  });
+  render(<WaybillActions shipment={shipment} />);
+
+  await userEvent.click(screen.getByRole('button', { name: '다시 하기' }));
+  await userEvent.click(screen.getByRole('button', { name: '취소' }));
+
+  expect(pendingRequests().map((request) => request.idempotencyKey)).toEqual([
+    'old-key',
+  ]);
+});
+
+it('송장 무효 다시 하기 전송 성공은 옛 키와 새 키를 함께 지운다', async () => {
+  rememberPending({
+    shipmentId: 'ship-1',
+    action: 'waybill_void',
+    idempotencyKey: 'old-key',
+    sentAt: Date.now() - 60_000,
+  });
+  mockOutcome.mockReturnValue({
+    data: { processed: false, status: null, completedAt: null },
+    isError: false,
+    dataUpdatedAt: Date.now(),
+    refetch: jest.fn(),
+  });
+  let atSend: string[] = [];
+  mockVoid.mockImplementationOnce(async () => {
+    atSend = pendingRequests().map((request) => request.idempotencyKey);
+    return { status: 'voided' };
+  });
+  render(<WaybillActions shipment={shipment} />);
+
+  await userEvent.click(screen.getByRole('button', { name: '다시 하기' }));
+  await chooseReason('송장 출력 불량·분실');
+  await userEvent.click(screen.getByRole('button', { name: '무효로 하기' }));
+
+  expect(atSend).toEqual(['key-1']);
+  expect(pendingRequests()).toEqual([]);
+});
+
+it('송장 무효 다시 하기 전송의 응답을 잃으면 새 키 하나만 남긴다', async () => {
+  rememberPending({
+    shipmentId: 'ship-1',
+    action: 'waybill_void',
+    idempotencyKey: 'old-key',
+    sentAt: Date.now() - 60_000,
+  });
+  mockOutcome.mockReturnValue({
+    data: { processed: false, status: null, completedAt: null },
+    isError: false,
+    dataUpdatedAt: Date.now(),
+    refetch: jest.fn(),
+  });
+  mockVoid.mockRejectedValueOnce(new Error('network'));
+  render(<WaybillActions shipment={shipment} />);
+
+  await userEvent.click(screen.getByRole('button', { name: '다시 하기' }));
+  await chooseReason('송장 출력 불량·분실');
+  await userEvent.click(screen.getByRole('button', { name: '무효로 하기' }));
+
+  expect(pendingRequests().map((request) => request.idempotencyKey)).toEqual([
+    'key-1',
+  ]);
+});
+
 Element.prototype.hasPointerCapture = () => false;
 Element.prototype.scrollIntoView = () => {};
 

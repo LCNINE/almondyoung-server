@@ -218,7 +218,7 @@ it('새로고침 뒤 이 주문의 무효·분할·되돌리기 기록을 상자
   expect(screen.getByText('남은 recall 요청')).toBeTruthy();
 });
 
-it('같은 상자 작업 패널이 열리면 목록 안내를 중복해서 보이지 않는다', () => {
+it('같은 상자 작업 패널을 열어도 옛 요청은 보이고 패널이 보내는 키만 숨긴다', () => {
   rememberPending({
     shipmentId: 'void-box',
     action: 'waybill_void',
@@ -248,7 +248,17 @@ it('같은 상자 작업 패널이 열리면 목록 안내를 중복해서 보�
       orderNo="AY-1"
       fulfillmentOrder={fo}
       onSelectFulfillment={jest.fn()}
-      activeFulfillmentShipmentId="void-box"
+    />
+  );
+  expect(screen.getByText('남은 waybill_void 요청')).toBeTruthy();
+
+  rerender(
+    <OrderFulfillmentSection
+      orderId="so-1"
+      orderNo="AY-1"
+      fulfillmentOrder={fo}
+      onSelectFulfillment={jest.fn()}
+      activeFulfillmentPendingKey="void-key"
     />
   );
   expect(screen.queryByText('남은 waybill_void 요청')).toBeNull();

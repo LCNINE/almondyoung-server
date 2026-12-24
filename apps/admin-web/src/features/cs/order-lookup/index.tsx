@@ -1081,10 +1081,17 @@ export default function CsOrderLookup({
     orderId: string;
     request: FulfillmentWorkRequest;
   } | null>(null);
+  const [activeFulfillmentPendingKey, setActiveFulfillmentPendingKey] =
+    useState<string | null>(null);
+  const onFulfillmentPendingKeyChange = useCallback(
+    (key: string | null) => setActiveFulfillmentPendingKey(key),
+    []
+  );
   const fulfillmentRequestId = useRef(0);
 
   useEffect(() => {
     setActiveFulfillmentWork(null);
+    setActiveFulfillmentPendingKey(null);
   }, [orderId]);
   const [lineSelection, setLineSelection] = useState<{
     orderId: string;
@@ -1687,23 +1694,25 @@ export default function CsOrderLookup({
             onReadinessChanged={() => void readinessQuery.refetch()}
             onSelectFulfillment={
               management
-                ? (action, shipmentId, opener) => {
+                ? (action, shipmentId, opener, replacingPendingKey) => {
                     fulfillmentRequestId.current += 1;
                     workOpener.current = { orderId: order.id, button: opener };
                     setActiveWork(null);
+                    setActiveFulfillmentPendingKey(null);
                     setActiveFulfillmentWork({
                       orderId: order.id,
                       request: {
                         action,
                         shipmentId,
                         requestId: fulfillmentRequestId.current,
+                        replacingPendingKey,
                       },
                     });
                   }
                 : undefined
             }
-            activeFulfillmentShipmentId={
-              management ? openFulfillmentWork?.shipmentId : undefined
+            activeFulfillmentPendingKey={
+              management ? activeFulfillmentPendingKey : undefined
             }
             onStartIntake={
               management
@@ -1938,6 +1947,7 @@ export default function CsOrderLookup({
                 orderNo={customerOrderNo}
                 request={openFulfillmentWork}
                 onReadinessChanged={() => void readinessQuery.refetch()}
+                onPendingKeyChange={onFulfillmentPendingKeyChange}
               />
             )}
           </div>
