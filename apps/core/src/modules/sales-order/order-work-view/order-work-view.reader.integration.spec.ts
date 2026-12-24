@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import { eq } from 'drizzle-orm';
 import { salesOrderContacts } from '../../customer-service/schema/customer-service.schema';
 import { DbTx, wmsTables } from '../../inventory/schema/inventory.schema';
+import { LINE_COMPOSITION_MATCHING_REASON } from '../../fulfillment/line-composition-edit/line-composition-edit.manager';
 import {
   inRollbackTx,
   makeDb,
@@ -497,7 +498,7 @@ describeIfDb('OrderWorkViewReader (DB integration, rollback-only)', () => {
           salesOrderId: orderId,
           amendmentKind: 'fulfillment_only',
           status: 'applied',
-          reasonCode: 'LINE_COMPOSITION_MATCHING_APPLIED',
+          reasonCode: LINE_COMPOSITION_MATCHING_REASON,
           deltas: [{ type: 'line_composition', salesOrderLineId: other.id }],
           occurredAt: new Date('2026-01-06T00:00:00Z'),
         },
