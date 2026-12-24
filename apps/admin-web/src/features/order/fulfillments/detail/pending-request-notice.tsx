@@ -27,10 +27,14 @@ export function PendingRequestNotice({
   request,
   onRedo,
   onDismiss,
+  canRedo = true,
+  recordLocation = '아래 작업 기록',
 }: {
   request: PendingRequest;
-  onRedo: () => void;
+  onRedo: (opener: HTMLButtonElement) => void;
   onDismiss: () => void;
+  canRedo?: boolean;
+  recordLocation?: string;
 }) {
   const outcome = useFulfillmentRequestOutcome(
     REQUEST_COMMAND_TYPE[request.action],
@@ -86,12 +90,27 @@ export function PendingRequestNotice({
         <CircleAlert />
       )}
       <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
-        <span>{notice.text}</span>
+        <span>
+          {notice.text.replace('아래 작업 기록', recordLocation)}
+          {notice.tone === 'not_processed' && !canRedo && (
+            <>
+              {' '}
+              현재 상자 상태나 권한으로는 다시 할 수 없어요. 상자 상세에서
+              상태를 확인해 주세요.
+            </>
+          )}
+        </span>
         {notice.tone === 'not_processed' ? (
           <span className="flex gap-2">
-            <Button size="sm" variant="outline" onClick={onRedo}>
-              다시 하기
-            </Button>
+            {canRedo && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={(event) => onRedo(event.currentTarget)}
+              >
+                다시 하기
+              </Button>
+            )}
             <Button size="sm" variant="ghost" onClick={onDismiss}>
               닫기
             </Button>

@@ -31,6 +31,7 @@ export type FulfillmentWorkRequest = {
   action: FulfillmentWorkAction;
   shipmentId: string;
   requestId: number;
+  replacingPendingKey?: string;
 };
 
 const LABEL: Record<FulfillmentWorkAction, string> = {
@@ -54,11 +55,13 @@ export function CsFulfillmentWorkPanel({
   orderNo,
   request,
   onReadinessChanged,
+  onPendingKeyChange,
 }: {
   foId: string;
   orderNo: string;
   request: FulfillmentWorkRequest;
   onReadinessChanged?: () => void;
+  onPendingKeyChange?: (key: string | null) => void;
 }) {
   const read = useReadGate(['fulfillment.shipment.read']);
   const access = usePermissions();
@@ -177,7 +180,9 @@ export function CsFulfillmentWorkPanel({
                   kind: 'split',
                   requestId: request.requestId,
                   shipmentId: box.id,
+                  replacingPendingKey: request.replacingPendingKey,
                 }}
+                onPendingKeyChange={onPendingKeyChange}
                 onCompleted={() => {
                   setCompleted({
                     requestId: request.requestId,
@@ -199,7 +204,9 @@ export function CsFulfillmentWorkPanel({
                   kind: 'recall',
                   requestId: request.requestId,
                   shipmentId: box.id,
+                  replacingPendingKey: request.replacingPendingKey,
                 }}
+                onPendingKeyChange={onPendingKeyChange}
                 onCompleted={() => {
                   setCompleted({
                     requestId: request.requestId,
@@ -252,7 +259,9 @@ export function CsFulfillmentWorkPanel({
                   kind: 'void',
                   requestId: request.requestId,
                   shipmentId: box.id,
+                  replacingPendingKey: request.replacingPendingKey,
                 }}
+                onPendingKeyChange={onPendingKeyChange}
                 onVoidCompleted={() => {
                   setCompleted({
                     requestId: request.requestId,

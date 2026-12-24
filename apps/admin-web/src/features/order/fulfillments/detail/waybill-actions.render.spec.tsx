@@ -5,7 +5,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ShipmentAdminDetail } from '@/lib/types/dto/fulfillment';
 import { WaybillActions } from './waybill-actions';
-import { rememberPending } from './shipment-action-pending';
+import { pendingRequests, rememberPending } from './shipment-action-pending';
 
 const mockIssue = jest.fn();
 const mockReissue = jest.fn();
@@ -88,6 +88,129 @@ it('새로고침 뒤 남은 송장 무효 요청 키로 서버 처리 결과를 
     screen.getByText(/앞서 보낸 송장 무효화 요청은 처리됐어요/)
   ).toBeTruthy();
   expect(mockVoid).not.toHaveBeenCalled();
+});
+
+it('무효화 뒤 등록된 송장이 없어도 결과를 보이고 다시 하기는 숨긴다', () => {
+  rememberPending({
+    shipmentId: 'ship-1',
+    action: 'waybill_void',
+    idempotencyKey: 'lost-key',
+    sentAt: Date.now() - 60_000,
+  });
+  mockOutcome.mockReturnValue({
+    data: { processed: false, status: null, completedAt: null },
+    isError: false,
+    dataUpdatedAt: Date.now(),
+    refetch: jest.fn(),
+  });
+
+  render(
+    <WaybillActions
+      shipment={
+        { ...shipment, status: 'draft', waybills: [] } as ShipmentAdminDetail
+      }
+    />
+  );
+
+  const notice = screen.getByRole('status');
+  expect(notice.textContent).toContain('처리되지 않았어요');
+  expect(notice.textContent).toContain(
+    '현재 상자 상태나 권한으로는 다시 할 수 없어요'
+  );
+  expect(
+    within(notice).queryByRole('button', { name: '다시 하기' })
+  ).toBeNull();
+  expect(pendingRequests()).toHaveLength(1);
+});
+
+it('CS 작업 패널에서는 송장 무효 남은 안내를 다시 그리지 않는다', () => {
+  rememberPending({
+    shipmentId: 'ship-1',
+    action: 'waybill_void',
+    idempotencyKey: 'lost-key',
+    sentAt: Date.now() - 60_000,
+  });
+
+  render(<WaybillActions shipment={shipment} dialogOnly />);
+
+  expect(screen.queryByRole('status')).toBeNull();
+  expect(pendingRequests()).toHaveLength(1);
+});
+
+it('송장 무효 다시 하기 창을 취소하면 옛 요청을 남긴다', async () => {
+  rememberPending({
+    shipmentId: 'ship-1',
+    action: 'waybill_void',
+    idempotencyKey: 'old-key',
+    sentAt: Date.now() - 60_000,
+  });
+  mockOutcome.mockReturnValue({
+    data: { processed: false, status: null, completedAt: null },
+    isError: false,
+    dataUpdatedAt: Date.now(),
+    refetch: jest.fn(),
+  });
+  render(<WaybillActions shipment={shipment} />);
+
+  await userEvent.click(screen.getByRole('button', { name: '다시 하기' }));
+  await userEvent.click(screen.getByRole('button', { name: '취소' }));
+
+  expect(pendingRequests().map((request) => request.idempotencyKey)).toEqual([
+    'old-key',
+  ]);
+});
+
+it('송장 무효 다시 하기 전송 성공은 옛 키와 새 키를 함께 지운다', async () => {
+  rememberPending({
+    shipmentId: 'ship-1',
+    action: 'waybill_void',
+    idempotencyKey: 'old-key',
+    sentAt: Date.now() - 60_000,
+  });
+  mockOutcome.mockReturnValue({
+    data: { processed: false, status: null, completedAt: null },
+    isError: false,
+    dataUpdatedAt: Date.now(),
+    refetch: jest.fn(),
+  });
+  let atSend: string[] = [];
+  mockVoid.mockImplementationOnce(async () => {
+    atSend = pendingRequests().map((request) => request.idempotencyKey);
+    return { status: 'voided' };
+  });
+  render(<WaybillActions shipment={shipment} />);
+
+  await userEvent.click(screen.getByRole('button', { name: '다시 하기' }));
+  await chooseReason('송장 출력 불량·분실');
+  await userEvent.click(screen.getByRole('button', { name: '무효로 하기' }));
+
+  expect(atSend).toEqual(['key-1']);
+  expect(pendingRequests()).toEqual([]);
+});
+
+it('송장 무효 다시 하기 전송의 응답을 잃으면 새 키 하나만 남긴다', async () => {
+  rememberPending({
+    shipmentId: 'ship-1',
+    action: 'waybill_void',
+    idempotencyKey: 'old-key',
+    sentAt: Date.now() - 60_000,
+  });
+  mockOutcome.mockReturnValue({
+    data: { processed: false, status: null, completedAt: null },
+    isError: false,
+    dataUpdatedAt: Date.now(),
+    refetch: jest.fn(),
+  });
+  mockVoid.mockRejectedValueOnce(new Error('network'));
+  render(<WaybillActions shipment={shipment} />);
+
+  await userEvent.click(screen.getByRole('button', { name: '다시 하기' }));
+  await chooseReason('송장 출력 불량·분실');
+  await userEvent.click(screen.getByRole('button', { name: '무효로 하기' }));
+
+  expect(pendingRequests().map((request) => request.idempotencyKey)).toEqual([
+    'key-1',
+  ]);
 });
 
 Element.prototype.hasPointerCapture = () => false;
@@ -244,8 +367,14 @@ it('재발급은 사유를 고르기 전엔 보내지 않고, 고른 사유를 �
 });
 
 it('무효화는 고른 사유 코드와 문구를 보낸다', async () => {
+  const onPendingKeyChange = jest.fn();
   mockVoid.mockResolvedValue({ status: 'voided' });
-  render(<WaybillActions shipment={shipment} />);
+  render(
+    <WaybillActions
+      shipment={shipment}
+      onPendingKeyChange={onPendingKeyChange}
+    />
+  );
   await userEvent.click(screen.getByRole('button', { name: '무효화' }));
   await chooseReason('송장 출력 불량·분실');
   await userEvent.click(screen.getByRole('button', { name: '무효로 하기' }));
@@ -256,6 +385,30 @@ it('무효화는 고른 사유 코드와 문구를 보낸다', async () => {
       data: { reason: '송장 출력 불량·분실', reasonCode: 'label_damaged' },
     })
   );
+  expect(onPendingKeyChange.mock.calls.map(([key]) => key)).toEqual([
+    'key-1',
+    null,
+  ]);
+});
+
+it('송장 무효가 거절되면 패널의 활성 키를 해제한다', async () => {
+  const onPendingKeyChange = jest.fn();
+  mockVoid.mockRejectedValueOnce({ statusCode: 409, message: '상자가 바뀜' });
+  render(
+    <WaybillActions
+      shipment={shipment}
+      onPendingKeyChange={onPendingKeyChange}
+    />
+  );
+
+  await userEvent.click(screen.getByRole('button', { name: '무효화' }));
+  await chooseReason('송장 출력 불량·분실');
+  await userEvent.click(screen.getByRole('button', { name: '무효로 하기' }));
+
+  expect(onPendingKeyChange.mock.calls.map(([key]) => key)).toEqual([
+    'key-1',
+    null,
+  ]);
 });
 
 it('CS 작업 요청은 기존 송장 무효 창을 바로 열고 다른 상자 요청은 열지 않는다', () => {
@@ -270,14 +423,21 @@ it('CS 작업 요청은 기존 송장 무효 창을 바로 열고 다른 상자 
 });
 
 it('송장 무효 응답을 잃으면 같은 요청 키로 다시 확인한다', async () => {
+  const onPendingKeyChange = jest.fn();
   mockVoid.mockRejectedValueOnce(new Error('network'));
   mockVoid.mockResolvedValueOnce({ status: 'voided' });
-  render(<WaybillActions shipment={shipment} />);
+  render(
+    <WaybillActions
+      shipment={shipment}
+      onPendingKeyChange={onPendingKeyChange}
+    />
+  );
   await userEvent.click(screen.getByRole('button', { name: '무효화' }));
   await chooseReason('송장 출력 불량·분실');
   await userEvent.click(screen.getByRole('button', { name: '무효로 하기' }));
 
   expect(screen.getByText(/무효 처리 결과를 확인/)).toBeTruthy();
+  expect(onPendingKeyChange.mock.calls.map(([key]) => key)).toEqual(['key-1']);
   await userEvent.click(
     screen.getByRole('button', { name: '같은 요청으로 다시 확인' })
   );
@@ -285,6 +445,11 @@ it('송장 무효 응답을 잃으면 같은 요청 키로 다시 확인한다',
   expect(mockVoid.mock.calls[1][0].idempotencyKey).toBe(
     mockVoid.mock.calls[0][0].idempotencyKey
   );
+  expect(onPendingKeyChange.mock.calls.map(([key]) => key)).toEqual([
+    'key-1',
+    'key-1',
+    null,
+  ]);
 });
 
 it('응답 유실 뒤 송장 기록에 무효가 보이면 새 요청을 보내지 않는다', async () => {

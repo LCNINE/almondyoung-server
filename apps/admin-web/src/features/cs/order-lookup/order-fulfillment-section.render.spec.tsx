@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { OrderFulfillmentSection } from './order-fulfillment-section';
 import { salesOrderStatusLabel } from './order-status-label';
 import type { OrderActionReadinessView } from './order-action-readiness.client';
+import { rememberPending } from '@/features/order/fulfillments/detail/shipment-action-pending';
 
 const mockShipments = jest.fn();
 const mockDetail = jest.fn();
@@ -119,6 +120,15 @@ jest.mock('@/features/main/read-gate', () => ({
   },
 }));
 
+jest.mock(
+  '@/features/order/fulfillments/detail/pending-request-notice',
+  () => ({
+    PendingRequestNotice: ({ request }: { request: { action: string } }) => (
+      <div role="status">남은 {request.action} 요청</div>
+    ),
+  })
+);
+
 jest.mock('next/dynamic', () => ({
   __esModule: true,
   default: () =>
@@ -138,6 +148,7 @@ jest.mock('next/dynamic', () => ({
 const fo = { id: 'fo-1', status: 'shipped' };
 
 beforeEach(() => {
+  window.localStorage.clear();
   mockCanRun = true;
   mockShipments.mockReset();
   mockGateStatus = 'ready';
@@ -165,6 +176,153 @@ beforeEach(() => {
     isError: false,
     refetch: jest.fn(),
   });
+});
+
+it('새로고침 뒤 이 주문의 무효·분할·되돌리기 기록을 상자 상태와 관계없이 보인다', () => {
+  for (const [shipmentId, action] of [
+    ['void-box', 'waybill_void'],
+    ['split-box', 'split'],
+    ['recall-box', 'recall'],
+    ['other-box', 'split'],
+  ] as const) {
+    rememberPending({
+      shipmentId,
+      action,
+      idempotencyKey: `${shipmentId}-key`,
+      sentAt: Date.now(),
+    });
+  }
+
+  mockShipments.mockReturnValue({
+    data: [
+      { id: 'void-box', status: 'draft' },
+      { id: 'split-box', status: 'superseded' },
+      { id: 'recall-box', status: 'draft' },
+    ],
+    isPending: false,
+    isError: false,
+    refetch: jest.fn(),
+  });
+
+  render(
+    <OrderFulfillmentSection
+      orderId="so-1"
+      orderNo="AY-1"
+      fulfillmentOrder={fo}
+      onSelectFulfillment={jest.fn()}
+    />
+  );
+
+  expect(screen.getByText('남은 waybill_void 요청')).toBeTruthy();
+  expect(screen.getAllByText('남은 split 요청')).toHaveLength(1);
+  expect(screen.getByText('남은 recall 요청')).toBeTruthy();
+});
+
+it('같은 상자 작업 패널을 열어도 옛 요청은 보이고 패널이 보내는 키만 숨긴다', () => {
+  rememberPending({
+    shipmentId: 'void-box',
+    action: 'waybill_void',
+    idempotencyKey: 'void-key',
+    sentAt: Date.now(),
+  });
+  mockShipments.mockReturnValue({
+    data: [{ id: 'void-box', status: 'draft' }],
+    isPending: false,
+    isError: false,
+    refetch: jest.fn(),
+  });
+
+  const { rerender } = render(
+    <OrderFulfillmentSection
+      orderId="so-1"
+      orderNo="AY-1"
+      fulfillmentOrder={fo}
+      onSelectFulfillment={jest.fn()}
+    />
+  );
+  expect(screen.getByText('남은 waybill_void 요청')).toBeTruthy();
+
+  rerender(
+    <OrderFulfillmentSection
+      orderId="so-1"
+      orderNo="AY-1"
+      fulfillmentOrder={fo}
+      onSelectFulfillment={jest.fn()}
+    />
+  );
+  expect(screen.getByText('남은 waybill_void 요청')).toBeTruthy();
+
+  rerender(
+    <OrderFulfillmentSection
+      orderId="so-1"
+      orderNo="AY-1"
+      fulfillmentOrder={fo}
+      onSelectFulfillment={jest.fn()}
+      activeFulfillmentPendingKey="void-key"
+    />
+  );
+  expect(screen.queryByText('남은 waybill_void 요청')).toBeNull();
+});
+
+it('대체된 상자만 남아도 결과 확인 안내를 보인다', () => {
+  rememberPending({
+    shipmentId: 'retired-box',
+    action: 'split',
+    idempotencyKey: 'retired-key',
+    sentAt: Date.now(),
+  });
+  mockShipments.mockReturnValue({
+    data: [{ id: 'retired-box', status: 'superseded' }],
+    isPending: false,
+    isError: false,
+    refetch: jest.fn(),
+  });
+
+  render(
+    <OrderFulfillmentSection
+      orderId="so-1"
+      orderNo="AY-1"
+      fulfillmentOrder={fo}
+      onSelectFulfillment={jest.fn()}
+    />
+  );
+
+  expect(screen.getByText('남은 split 요청')).toBeTruthy();
+});
+
+it('정체 보드와 상자 조회 권한이 없는 화면에는 남은 요청을 보이지 않는다', () => {
+  rememberPending({
+    shipmentId: 'void-box',
+    action: 'waybill_void',
+    idempotencyKey: 'void-key',
+    sentAt: Date.now(),
+  });
+  mockShipments.mockReturnValue({
+    data: [{ id: 'void-box', status: 'draft' }],
+    isPending: false,
+    isError: false,
+    refetch: jest.fn(),
+  });
+
+  const { rerender } = render(
+    <OrderFulfillmentSection
+      orderId="so-1"
+      orderNo="AY-1"
+      fulfillmentOrder={fo}
+    />
+  );
+  expect(screen.queryByText('남은 waybill_void 요청')).toBeNull();
+
+  mockPermissions = ['fulfillment.order.read'];
+  rerender(
+    <OrderFulfillmentSection
+      orderId="so-1"
+      orderNo="AY-1"
+      fulfillmentOrder={fo}
+      onSelectFulfillment={jest.fn()}
+    />
+  );
+  expect(screen.queryByText('남은 waybill_void 요청')).toBeNull();
 });
 
 it('상자가 하나면 출고 작업을 그 상자로 지정해 CS 패널에 연다', async () => {
@@ -738,9 +896,19 @@ it('상자 읽기·출고주문 읽기·보류 변경 권한이 있을 때만 �
       .getByRole('button', { name: '보류하기·풀기' })
       .hasAttribute('disabled')
   ).toBe(true);
+  expect(screen.getByText(/필요한 권한: 출고 보류/)).toBeTruthy();
   expect(
-    screen.getByText(/보류 변경·출고주문 읽기·상자 읽기 권한/)
-  ).toBeTruthy();
+    screen.queryByText(/보류 변경·출고주문 읽기·상자 읽기 권한/)
+  ).toBeNull();
+});
+
+it('새 판정이 막은 보류 이유는 옛 권한 문구와 중복하지 않는다', () => {
+  showBoxes(draft({}));
+
+  expect(screen.getAllByText(/필요한 권한: 출고 보류/)).toHaveLength(1);
+  expect(
+    screen.queryByText(/보류 변경·출고주문 읽기·상자 읽기 권한/)
+  ).toBeNull();
 });
 
 it('날짜-주문번호를 보여 주는 화면에서도 보류 범위에는 판매주문 ID를 넘긴다', () => {

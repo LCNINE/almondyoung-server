@@ -874,7 +874,88 @@ describe('새로고침 뒤 남은 요청의 결과', () => {
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByRole('heading').textContent).toBe('상자 분할');
     expect(checkedReasons(dialog)).toHaveLength(0);
+    expect(pendingRequests()).toHaveLength(1);
+
+    await userEvent.click(within(dialog).getByRole('button', { name: '취소' }));
+    expect(pendingRequests().map((entry) => entry.idempotencyKey)).toEqual([
+      'old-key',
+    ]);
+  });
+
+  it('다시 하기 전송 때만 옛 키를 새 키로 바꾸고 성공하면 둘 다 지운다', async () => {
+    remember();
+    mockOutcome = {
+      data: {
+        processed: false,
+        operationId: null,
+        status: null,
+        completedAt: null,
+      },
+    };
+    let atSend: string[] = [];
+    mockSplit.mockImplementationOnce(async () => {
+      atSend = pendingRequests().map((entry) => entry.idempotencyKey);
+      return { operationId: 'op-new', operationStatus: 'completed' };
+    });
+    render(<ShipmentActions shipment={mergedBox} />);
+
+    await userEvent.click(screen.getByRole('button', { name: '다시 하기' }));
+    await chooseCustomerReason(screen.getByRole('dialog'));
+    await userEvent.click(screen.getByRole('button', { name: '분할하기' }));
+
+    expect(atSend).toEqual(['key-1']);
     expect(pendingRequests()).toEqual([]);
+  });
+
+  it('다시 하기 전송 응답을 잃으면 새 키 하나만 남긴다', async () => {
+    remember();
+    mockOutcome = {
+      data: {
+        processed: false,
+        operationId: null,
+        status: null,
+        completedAt: null,
+      },
+    };
+    mockSplit.mockRejectedValueOnce(noResponse);
+    render(<ShipmentActions shipment={mergedBox} />);
+
+    await userEvent.click(screen.getByRole('button', { name: '다시 하기' }));
+    await chooseCustomerReason(screen.getByRole('dialog'));
+    await userEvent.click(screen.getByRole('button', { name: '분할하기' }));
+
+    expect(pendingRequests().map((entry) => entry.idempotencyKey)).toEqual([
+      'key-1',
+    ]);
+    expect(screen.getByRole('alert').textContent).toContain('응답 대기');
+  });
+
+  it('분할할 수 없어진 상자는 다시 하기를 숨기고 기록을 남긴다', () => {
+    remember();
+    mockOutcome = {
+      data: {
+        processed: false,
+        operationId: null,
+        status: null,
+        completedAt: null,
+      },
+    };
+
+    render(<ShipmentActions shipment={shipment([line('only-line', 1)])} />);
+
+    const notice = screen.getByRole('status');
+    expect(
+      within(notice).queryByRole('button', { name: '다시 하기' })
+    ).toBeNull();
+    expect(pendingRequests()).toHaveLength(1);
+  });
+
+  it('CS 작업 패널에서는 같은 상자의 남은 안내를 다시 그리지 않는다', () => {
+    remember();
+    render(<ShipmentActions shipment={mergedBox} dialogOnly />);
+
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(pendingRequests()).toHaveLength(1);
   });
 
   it('보낸 지 얼마 안 됐으면 처리 안 됨으로 단정하지 않는다', () => {

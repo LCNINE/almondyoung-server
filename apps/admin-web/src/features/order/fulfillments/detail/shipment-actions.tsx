@@ -179,6 +179,7 @@ export function ShipmentActions({
   requestedAction,
   onCompleted,
   onConflict,
+  onPendingKeyChange,
   dialogOnly = false,
 }: {
   shipment: ShipmentAdminDetail;
@@ -186,9 +187,11 @@ export function ShipmentActions({
     kind: 'split' | 'recall';
     requestId: number;
     shipmentId: string;
+    replacingPendingKey?: string;
   };
   onCompleted?: (action: 'split' | 'recall') => void;
   onConflict?: () => void;
+  onPendingKeyChange?: (key: string | null) => void;
   dialogOnly?: boolean;
 }) {
   const { can, canRun } = usePermissionCheck();
@@ -199,6 +202,10 @@ export function ShipmentActions({
   const recall = useRecallShipment();
   const [action, setAction] = useState<Action | null>(null);
   const handledRequest = useRef<number | null>(null);
+  const replacingPending = useRef<{
+    action: Action;
+    idempotencyKey: string;
+  } | null>(null);
   const reportedCompletion = useRef<string | null>(null);
   const [draft, setDraft] = useState<ActionDraft>(() => freshDraft(shipment));
   const {
@@ -262,6 +269,8 @@ export function ShipmentActions({
   );
   const status = operation.data?.status ?? retry?.status;
 
+  useEffect(() => () => onPendingKeyChange?.(null), [onPendingKeyChange]);
+
   useEffect(() => {
     if (!requestedAction || !retry) return;
     if (retry.action !== requestedAction.kind) return;
@@ -305,6 +314,7 @@ export function ShipmentActions({
     run: () => Promise<void>
   ) => {
     forgetPending(idempotencyKey);
+    onPendingKeyChange?.(null);
     const actionLabel = ACTION_TITLE[done];
     const nextStatus = result.operationStatus ?? result.status ?? 'pending';
     setRetry({
@@ -351,6 +361,14 @@ export function ShipmentActions({
       idempotencyKey,
       sentAt: Date.now(),
     });
+    if (
+      replacingPending.current?.action === pendingAction &&
+      replacingPending.current.idempotencyKey !== idempotencyKey
+    ) {
+      forgetPending(replacingPending.current.idempotencyKey);
+      replacingPending.current = null;
+    }
+    onPendingKeyChange?.(idempotencyKey);
     setRetry({
       action: pendingAction,
       operationId: '',
@@ -373,6 +391,7 @@ export function ShipmentActions({
     if (status !== null && status < 500) {
       // 서버가 거절했으면 처리되지 않았다 — 대기 안내를 지우고 보낸 입력으로 고칠 창을 연다
       forgetPending(idempotencyKey);
+      onPendingKeyChange?.(null);
       setRetry(null);
       setDraft(sent);
       setAction(failed);
@@ -390,7 +409,10 @@ export function ShipmentActions({
 
   // 버튼으로 여는 창은 새 작업이다 — 앞 작업의 사유·메모·체크를 넘기지 않는다
   const startAction = useCallback(
-    (next: Action) => {
+    (next: Action, replacingPendingKey?: string) => {
+      replacingPending.current = replacingPendingKey
+        ? { action: next, idempotencyKey: replacingPendingKey }
+        : null;
       const fresh = freshDraft(shipment);
       setDraft(
         next === 'split' && fresh.splitMode === 'profile'
@@ -416,11 +438,11 @@ export function ShipmentActions({
       allowed.includes('split') &&
       canRun(useSplitShipment)
     ) {
-      startAction('split');
+      startAction('split', requestedAction.replacingPendingKey);
     }
 
     if (requestedAction.kind === 'recall' && canRecall) {
-      startAction('recall');
+      startAction('recall', requestedAction.replacingPendingKey);
     }
   }, [requestedAction, shipment.id, allowed, canRecall, canRun, startAction]);
 
@@ -678,17 +700,30 @@ export function ShipmentActions({
           </Alert>
         )}
 
-      {leftovers.map((request) => (
-        <PendingRequestNotice
-          key={request.idempotencyKey}
-          request={request}
-          onDismiss={() => forgetPending(request.idempotencyKey)}
-          onRedo={() => {
-            forgetPending(request.idempotencyKey);
-            startAction(request.action);
-          }}
-        />
-      ))}
+      {!dialogOnly &&
+        leftovers.map((request) => (
+          <PendingRequestNotice
+            key={request.idempotencyKey}
+            request={request}
+            canRedo={
+              request.action === 'recall'
+                ? canRecall
+                : allowed.includes(request.action) &&
+                  (request.action !== 'split' || boxTotal > 1) &&
+                  canRun(
+                    request.action === 'split'
+                      ? useSplitShipment
+                      : request.action === 'recipient'
+                        ? useReviseShipmentRecipient
+                        : usePlanShipment
+                  )
+            }
+            onDismiss={() => forgetPending(request.idempotencyKey)}
+            onRedo={() => {
+              startAction(request.action, request.idempotencyKey);
+            }}
+          />
+        ))}
 
       {canConsolidate && (
         <ConsolidationSheet
@@ -700,7 +735,12 @@ export function ShipmentActions({
 
       <Dialog
         open={!!action && draft.shipmentId === shipment.id}
-        onOpenChange={(open) => !open && setAction(null)}
+        onOpenChange={(open) => {
+          if (!open) {
+            replacingPending.current = null;
+            setAction(null);
+          }
+        }}
       >
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
@@ -986,7 +1026,13 @@ export function ShipmentActions({
           )}
 
           <DialogFooter>
-            <Button variant="outline" onClick={() => setAction(null)}>
+            <Button
+              variant="outline"
+              onClick={() => {
+                replacingPending.current = null;
+                setAction(null);
+              }}
+            >
               취소
             </Button>
             {!(action === 'plan' && profileState.kind === 'blocked') && (
