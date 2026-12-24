@@ -98,6 +98,10 @@ function isApplyResult(
 
 function refusalNextStep(code: string): string {
   switch (code) {
+    case 'ORDER_EDIT_BOX_DISPATCHED':
+      return '배송 상태를 확인하고, 받은 상품은 반품·교환이 되는지 확인하세요. 아직 창고에 있으면 출고 담당자에게 알리세요.';
+    case 'ORDER_EDIT_BOX_UNAVAILABLE':
+      return '상자 작업 기록을 확인하고 출고 담당자에게 넘기세요.';
     case 'ORDER_EDIT_BOX_NOT_DRAFT':
     case 'ORDER_EDIT_BOX_IN_WORK':
     case 'LINE_BOX_NOT_DRAFT':
@@ -138,10 +142,43 @@ function serverRefusal(error: unknown): {
       ? (body as Record<string, unknown>)
       : {};
   const code = typeof response.code === 'string' ? response.code : '';
-  const message =
+  let message =
     typeof response.message === 'string'
       ? response.message
       : '요청이 거절됐습니다.';
+  let displayCode = code;
+  if (code === 'LINE_BOX_NOT_DRAFT') {
+    const details = response.details;
+    const boxes =
+      typeof details === 'object' && details !== null && 'boxes' in details
+        ? details.boxes
+        : undefined;
+    if (
+      Array.isArray(boxes) &&
+      boxes.some(
+        (box: unknown) =>
+          typeof box === 'object' &&
+          box !== null &&
+          'status' in box &&
+          ['shipped', 'in_transit', 'delivered'].includes(String(box.status))
+      )
+    ) {
+      displayCode = 'ORDER_EDIT_BOX_DISPATCHED';
+      message = '이미 나간 상자에 담겨 있어 바꿀 수 없습니다.';
+    } else if (
+      Array.isArray(boxes) &&
+      boxes.some(
+        (box: unknown) =>
+          typeof box === 'object' &&
+          box !== null &&
+          'status' in box &&
+          ['failed', 'recovery_required'].includes(String(box.status))
+      )
+    ) {
+      displayCode = 'ORDER_EDIT_BOX_UNAVAILABLE';
+      message = '상자가 실패했거나 복구 중이라 바꿀 수 없습니다.';
+    }
+  }
   const status = error.statusCode;
   const definitive =
     status >= 400 &&
@@ -153,7 +190,7 @@ function serverRefusal(error: unknown): {
       'FULFILLMENT_IDEMPOTENCY_MISMATCH',
     ].includes(code);
 
-  return { code, message, definitive };
+  return { code: displayCode, message, definitive };
 }
 
 export function LineCompositionPreview({

@@ -168,56 +168,61 @@ it.each([
   }
 );
 
-it('나간 상자를 적용 단계에서 거절하면 되돌리기 대신 배송 상태와 반품 가능 여부를 안내한다', async () => {
-  post
-    .mockResolvedValueOnce({
-      data: {
-        kind: 'line_composition',
-        allowed: true,
-        refusal: null,
-        token: 'token',
-        effects: [],
-      },
-    })
-    .mockRejectedValueOnce(
-      new CustomError({
-        message: '상자를 바꿀 수 없습니다',
-        statusCode: 409,
-        response: {
-          code: 'LINE_BOX_NOT_DRAFT',
-          message: '상자를 바꿀 수 없습니다',
-          details: {
-            boxes: [
-              {
-                shipmentId: 'box',
-                status: 'shipped',
-                batchId: null,
-                hasActiveWaybill: false,
-              },
-            ],
-          },
+it.each([
+  ['shipped', '반품·교환이 되는지 확인'],
+  ['failed', '상자 작업 기록을 확인'],
+  ['recovery_required', '상자 작업 기록을 확인'],
+])(
+  '적용 단계의 %s 상자 거절에 맞는 다음 일을 안내한다',
+  async (status, nextStep) => {
+    post
+      .mockResolvedValueOnce({
+        data: {
+          kind: 'line_composition',
+          allowed: true,
+          refusal: null,
+          token: 'token',
+          effects: [],
         },
       })
+      .mockRejectedValueOnce(
+        new CustomError({
+          message: '상자를 바꿀 수 없습니다',
+          statusCode: 409,
+          response: {
+            code: 'LINE_BOX_NOT_DRAFT',
+            message: '상자를 바꿀 수 없습니다',
+            details: {
+              boxes: [
+                {
+                  shipmentId: 'box',
+                  status,
+                  batchId: null,
+                  hasActiveWaybill: false,
+                },
+              ],
+            },
+          },
+        })
+      );
+
+    renderPreview();
+    fireEvent.click(screen.getByRole('button', { name: '대체 SKU 선택' }));
+    fireEvent.change(screen.getByLabelText('작업 사유'), {
+      target: { value: '고객 동의' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '영향 미리보기' }));
+    await screen.findByRole('button', { name: '상품 구성 적용' });
+    fireEvent.click(screen.getByRole('button', { name: '상품 구성 적용' }));
+
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toContain(nextStep)
     );
-
-  renderPreview();
-  fireEvent.click(screen.getByRole('button', { name: '대체 SKU 선택' }));
-  fireEvent.change(screen.getByLabelText('작업 사유'), {
-    target: { value: '고객 동의' },
-  });
-  fireEvent.click(screen.getByRole('button', { name: '영향 미리보기' }));
-  await screen.findByRole('button', { name: '상품 구성 적용' });
-  fireEvent.click(screen.getByRole('button', { name: '상품 구성 적용' }));
-
-  await waitFor(() =>
-    expect(screen.getByRole('alert').textContent).toContain(
-      '반품·교환이 되는지 확인'
-    )
-  );
-  expect(screen.getByRole('alert').textContent).not.toContain(
-    '작성 중으로 되돌'
-  );
-});
+    expect(screen.getByRole('alert').textContent).not.toContain(
+      '작성 중으로 되돌'
+    );
+  }
+);
 
 it('응답을 못 받은 뒤 새 키 적용을 잠그고 같은 키 결과만 확인한다', async () => {
   post

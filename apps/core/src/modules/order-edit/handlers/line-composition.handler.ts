@@ -2,7 +2,6 @@ import { Injectable } from '@nestjs/common';
 import type { Permission } from '@app/authorization';
 import { DbTx } from '../../inventory/schema/inventory.schema';
 import { LineCompositionEditReader } from '../../fulfillment/line-composition-edit/line-composition-edit.reader';
-import { isBlockingBox } from '../../fulfillment/line-composition-edit/line-composition-edit.types';
 import { LineCompositionEditService } from '../../fulfillment/line-composition-edit/line-composition-edit.service';
 import { selectFrozenCompositions } from '../../product-matching/line-composition/frozen-compositions';
 import {
@@ -12,6 +11,7 @@ import {
 } from '../../product-matching/line-composition/line-composition';
 import { OrderEditTargetReader } from '../order-edit-target.reader';
 import { LINE_COMPOSITION_NO_REMAINING } from '../line-composition-cancelled-refusal';
+import { lineCompositionBoxRefusal } from '../line-composition-box-refusal';
 import { orderEditNote } from '../order-edit.manager';
 import type {
   ApplyContext,
@@ -57,14 +57,8 @@ export class LineCompositionEditHandler implements TransactionOrderEditHandler<'
 
     const lineId = edit.salesOrderLineId;
     const boxes = (await this.kernelReader.boxesOfLines(tx, [lineId])).get(lineId) ?? [];
-    if (boxes.some(isBlockingBox)) {
-      return {
-        refusal: {
-          code: 'ORDER_EDIT_BOX_NOT_DRAFT',
-          message: '작성 중이 아닌 상자에 담겨 있습니다. 출고 준비에서 빼기로 작성 중으로 되돌린 뒤 다시 하세요',
-        },
-      };
-    }
+    const boxRefusal = lineCompositionBoxRefusal(boxes);
+    if (boxRefusal) return { refusal: boxRefusal };
     for (const box of boxes) {
       const inWork = await this.targets.boxWorkRefusal(tx, box.shipmentId);
       if (inWork) return { refusal: inWork };

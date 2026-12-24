@@ -229,10 +229,7 @@ describe('OrderActionReadinessReader', () => {
     composition.boxesOfLines.mockResolvedValue(
       new Map([
         ['sent', [{ shipmentId: 'sent-box', status: 'shipped', batchId: null, hasActiveWaybill: false }]],
-        [
-          'recovery',
-          [{ shipmentId: 'recovery-box', status, batchId: null, hasActiveWaybill: false }],
-        ],
+        ['recovery', [{ shipmentId: 'recovery-box', status, batchId: null, hasActiveWaybill: false }]],
       ]),
     );
     composition.linesInSupplierShipment.mockResolvedValue(new Set(['supplier']));

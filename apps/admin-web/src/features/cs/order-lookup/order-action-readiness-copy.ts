@@ -23,6 +23,10 @@ const REASONS: Record<string, string> = {
     '취소되지 않고 남은 수량이 없어 바꿀 수 없습니다. 취소 내역을 확인하세요.',
   ORDER_EDIT_BOX_NOT_DRAFT:
     '작성 중이 아닌 상자에 담겨 있습니다. 출고 준비에서 빼기로 작성 중으로 되돌린 뒤 다시 하세요',
+  ORDER_EDIT_BOX_DISPATCHED:
+    '이미 나간 상자에 담겨 있어 바꿀 수 없습니다. 받은 상품은 반품·교환이 되는지 확인하고, 아직 창고에 있으면 출고 담당자에게 알리세요.',
+  ORDER_EDIT_BOX_UNAVAILABLE:
+    '상자가 실패했거나 복구 중입니다. 상자 작업 기록을 확인하고 출고 담당자에게 넘기세요.',
   ORDER_EDIT_BLOCKED: '입점사 상자에 담긴 상품은 바꿀 수 없습니다',
   SEND_EXTRA_NO_FULFILLMENT_ORDER:
     '출고주문이 생긴 뒤 보낼 것을 더할 수 있습니다.',
