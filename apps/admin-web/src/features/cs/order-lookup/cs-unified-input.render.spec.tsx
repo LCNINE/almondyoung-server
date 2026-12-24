@@ -23,6 +23,7 @@ const mockPush = jest.fn();
 const mockReplace = jest.fn();
 let mockOrderId = 'so-1';
 let mockUserId = 'user-a';
+let nextId = 0;
 
 jest.mock('@/lib/api/domains', () => ({
   orders: {
@@ -168,6 +169,11 @@ beforeEach(() => {
   window.sessionStorage.clear();
   mockOrderId = 'so-1';
   mockUserId = 'user-a';
+  nextId = 0;
+  Object.defineProperty(globalThis.crypto, 'randomUUID', {
+    configurable: true,
+    value: () => `id-${(nextId += 1)}`,
+  });
   mockGetSalesOrder
     .mockReset()
     .mockImplementation(async (id) => order(String(id)));
@@ -184,7 +190,7 @@ it('결과 모름 연락에서 메모와 접수를 쓰고 같은 유형으로 �
     .mockRejectedValueOnce({ response: { status: 502 } });
   show();
 
-  fireEvent.click(within(await types()).getByRole('button', { name: '통화' }));
+  fireEvent.click(within(await types()).getByRole('button', { name: /^통화/ }));
   fireEvent.change(screen.getByLabelText('연락 내용'), {
     target: { value: '통화한 글' },
   });
@@ -192,14 +198,14 @@ it('결과 모름 연락에서 메모와 접수를 쓰고 같은 유형으로 �
   await screen.findByRole('button', { name: '다시 확인' });
   const firstId = jest.mocked(orderCsClient.createContact).mock.calls[0][0].id;
 
-  fireEvent.click(within(await types()).getByRole('button', { name: '메모' }));
+  fireEvent.click(within(await types()).getByRole('button', { name: /^메모/ }));
   expect(screen.getByLabelText('메모 내용')).toBeTruthy();
   fireEvent.click(
-    within(await types()).getByRole('button', { name: '상담 접수' })
+    within(await types()).getByRole('button', { name: /^상담 접수/ })
   );
   expect(screen.getByRole('region', { name: '주문 상담 접수' })).toBeTruthy();
 
-  fireEvent.click(within(await types()).getByRole('button', { name: '통화' }));
+  fireEvent.click(within(await types()).getByRole('button', { name: /^통화/ }));
   fireEvent.click(screen.getByRole('button', { name: '다시 확인' }));
   await waitFor(() =>
     expect(orderCsClient.createContact).toHaveBeenCalledTimes(2)
@@ -214,12 +220,12 @@ it('연락 저장 중 메모로 옮겨도 성공 응답을 원 주문 초안에 
   jest.mocked(orderCsClient.createContact).mockReturnValueOnce(pending.promise);
   show();
 
-  fireEvent.click(within(await types()).getByRole('button', { name: '통화' }));
+  fireEvent.click(within(await types()).getByRole('button', { name: /^통화/ }));
   fireEvent.change(screen.getByLabelText('연락 내용'), {
     target: { value: '통화한 글' },
   });
   fireEvent.click(screen.getByRole('button', { name: '남기기' }));
-  fireEvent.click(within(await types()).getByRole('button', { name: '메모' }));
+  fireEvent.click(within(await types()).getByRole('button', { name: /^메모/ }));
 
   await act(async () => pending.resolve(undefined));
   expect(loadContactDraft('user-a', 'so-1')).toBeNull();
@@ -230,13 +236,13 @@ it('연락 저장 중 메모로 옮긴 뒤 502가 나면 같은 요청을 확인
   jest.mocked(orderCsClient.createContact).mockReturnValueOnce(pending.promise);
   show();
 
-  fireEvent.click(within(await types()).getByRole('button', { name: '통화' }));
+  fireEvent.click(within(await types()).getByRole('button', { name: /^통화/ }));
   fireEvent.change(screen.getByLabelText('연락 내용'), {
     target: { value: '통화한 글' },
   });
   fireEvent.click(screen.getByRole('button', { name: '남기기' }));
   const firstId = jest.mocked(orderCsClient.createContact).mock.calls[0][0].id;
-  fireEvent.click(within(await types()).getByRole('button', { name: '메모' }));
+  fireEvent.click(within(await types()).getByRole('button', { name: /^메모/ }));
 
   await act(async () => pending.reject({ response: { status: 502 } }));
   expect(loadContactDraft('user-a', 'so-1')?.requestId).toBe(firstId);
@@ -248,14 +254,14 @@ it('메모 저장 중 연락으로 옮겨도 성공 응답을 끝낸다', async 
   mockUpdateSalesOrder.mockReturnValueOnce(pending.promise);
   show();
 
-  fireEvent.click(within(await types()).getByRole('button', { name: '메모' }));
+  fireEvent.click(within(await types()).getByRole('button', { name: /^메모/ }));
   fireEvent.change(screen.getByLabelText('메모 내용'), {
     target: { value: '새 메모' },
   });
   fireEvent.click(screen.getByRole('button', { name: '저장' }));
-  fireEvent.click(within(await types()).getByRole('button', { name: '통화' }));
+  fireEvent.click(within(await types()).getByRole('button', { name: /^통화/ }));
   await act(async () => pending.resolve({}));
-  fireEvent.click(within(await types()).getByRole('button', { name: '메모' }));
+  fireEvent.click(within(await types()).getByRole('button', { name: /^메모/ }));
 
   expect(screen.queryByText(/다른 사람이 메모를 먼저 바꿨습니다/)).toBeNull();
   expect(screen.getByRole('button', { name: '고치기' })).toBeTruthy();
@@ -266,14 +272,14 @@ it('메모 저장 중 연락으로 옮긴 뒤 502가 나면 쓴 메모를 결과
   mockUpdateSalesOrder.mockReturnValueOnce(pending.promise);
   show();
 
-  fireEvent.click(within(await types()).getByRole('button', { name: '메모' }));
+  fireEvent.click(within(await types()).getByRole('button', { name: /^메모/ }));
   fireEvent.change(screen.getByLabelText('메모 내용'), {
     target: { value: '새 메모' },
   });
   fireEvent.click(screen.getByRole('button', { name: '저장' }));
-  fireEvent.click(within(await types()).getByRole('button', { name: '통화' }));
+  fireEvent.click(within(await types()).getByRole('button', { name: /^통화/ }));
   await act(async () => pending.reject({ response: { status: 502 } }));
-  fireEvent.click(within(await types()).getByRole('button', { name: '메모' }));
+  fireEvent.click(within(await types()).getByRole('button', { name: /^메모/ }));
 
   expect(screen.getByLabelText<HTMLTextAreaElement>('메모 내용').value).toBe(
     '새 메모'
@@ -289,7 +295,7 @@ it('주문 A 저장 응답은 A만 끝내고 B의 글을 건드리지 않는다'
   });
   const view = show(client);
 
-  fireEvent.click(within(await types()).getByRole('button', { name: '통화' }));
+  fireEvent.click(within(await types()).getByRole('button', { name: /^통화/ }));
   fireEvent.change(screen.getByLabelText('연락 내용'), {
     target: { value: 'A 통화' },
   });
@@ -301,8 +307,10 @@ it('주문 A 저장 응답은 A만 끝내고 B의 글을 건드리지 않는다'
       <CsOrderLookup management />
     </QueryClientProvider>
   );
-  await waitFor(() => expect(screen.getByText('so-2')).toBeTruthy());
-  fireEvent.click(within(await types()).getByRole('button', { name: '통화' }));
+  await waitFor(() =>
+    expect(screen.getByLabelText<HTMLInputElement>('연락 내용').value).toBe('')
+  );
+  fireEvent.click(within(await types()).getByRole('button', { name: /^통화/ }));
   fireEvent.change(screen.getByLabelText('연락 내용'), {
     target: { value: 'B 통화' },
   });
@@ -313,6 +321,110 @@ it('주문 A 저장 응답은 A만 끝내고 B의 글을 건드리지 않는다'
   );
   expect(loadContactDraft('user-a', 'so-1')).toBeNull();
   expect(loadContactDraft('user-a', 'so-2')?.body).toBe('B 통화');
+});
+
+it('담당자가 바뀐 뒤 앞 담당자의 늦은 응답은 새 화면과 저장소를 건드리지 않는다', async () => {
+  const pending = deferred<void>();
+  jest.mocked(orderCsClient.createContact).mockReturnValueOnce(pending.promise);
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const view = show(client);
+
+  fireEvent.click(within(await types()).getByRole('button', { name: /^통화/ }));
+  fireEvent.change(screen.getByLabelText('연락 내용'), {
+    target: { value: '앞 담당자 글' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '남기기' }));
+
+  mockUserId = 'user-b';
+  view.rerender(
+    <QueryClientProvider client={client}>
+      <CsOrderLookup management />
+    </QueryClientProvider>
+  );
+  await waitFor(() =>
+    expect(screen.getByLabelText<HTMLInputElement>('연락 내용').value).toBe('')
+  );
+  await act(async () => pending.resolve(undefined));
+
+  expect(screen.getByLabelText<HTMLInputElement>('연락 내용').value).toBe('');
+  expect(loadContactDraft('user-b', 'so-1')).toBeNull();
+  expect(window.sessionStorage.getItem('cs-contact:user-a:so-1')).toBeNull();
+});
+
+it('메모의 늦은 응답은 주문 A에 새로 쓴 연락 초안을 덮지 않는다', async () => {
+  const pending = deferred<unknown>();
+  mockUpdateSalesOrder.mockReturnValueOnce(pending.promise);
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const view = show(client);
+
+  fireEvent.click(within(await types()).getByRole('button', { name: /^메모/ }));
+  fireEvent.change(screen.getByLabelText('메모 내용'), {
+    target: { value: '고친 메모' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '저장' }));
+
+  mockOrderId = 'so-2';
+  view.rerender(
+    <QueryClientProvider client={client}>
+      <CsOrderLookup management />
+    </QueryClientProvider>
+  );
+  await waitFor(() =>
+    expect(screen.getByLabelText<HTMLInputElement>('연락 내용').value).toBe('')
+  );
+  mockOrderId = 'so-1';
+  view.rerender(
+    <QueryClientProvider client={client}>
+      <CsOrderLookup management />
+    </QueryClientProvider>
+  );
+  fireEvent.click(within(await types()).getByRole('button', { name: /^통화/ }));
+  fireEvent.change(screen.getByLabelText('연락 내용'), {
+    target: { value: '새 통화 글' },
+  });
+
+  await act(async () => pending.resolve({}));
+  expect(screen.getByLabelText<HTMLInputElement>('연락 내용').value).toBe(
+    '새 통화 글'
+  );
+  expect(loadContactDraft('user-a', 'so-1')?.body).toBe('새 통화 글');
+});
+
+it('목록에서 앞 연락을 확인한 뒤 새로 쓰는 글을 앞 응답이 지우지 않는다', async () => {
+  const pending = deferred<void>();
+  jest.mocked(orderCsClient.createContact).mockReturnValueOnce(pending.promise);
+  const view = show();
+
+  fireEvent.click(within(await types()).getByRole('button', { name: /^통화/ }));
+  fireEvent.change(screen.getByLabelText('연락 내용'), {
+    target: { value: '앞 통화 글' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '남기기' }));
+  const firstId = jest.mocked(orderCsClient.createContact).mock.calls[0][0].id;
+
+  view.unmount();
+  jest
+    .mocked(orderCsClient.contacts)
+    .mockResolvedValueOnce([{ id: firstId, body: '앞 통화 글' } as never]);
+  show();
+  fireEvent.click(await screen.findByRole('button', { name: '목록에서 확인' }));
+  await waitFor(() => expect(loadContactDraft('user-a', 'so-1')).toBeNull());
+
+  fireEvent.click(within(await types()).getByRole('button', { name: /^통화/ }));
+  fireEvent.change(screen.getByLabelText('연락 내용'), {
+    target: { value: '새 통화 글' },
+  });
+  const newRequestId = loadContactDraft('user-a', 'so-1')?.requestId;
+  await act(async () => pending.resolve(undefined));
+
+  expect(loadContactDraft('user-a', 'so-1')?.requestId).toBe(newRequestId);
+  expect(screen.getByLabelText<HTMLInputElement>('연락 내용').value).toBe(
+    '새 통화 글'
+  );
 });
 
 it('새로고침 뒤 연락과 접수 초안을 첫 유형 단추에 함께 표시한다', async () => {
@@ -353,7 +465,7 @@ it('유형을 고를 때 저장소가 막히면 복구할 수 없다는 안내�
 
   try {
     fireEvent.click(
-      within(await types()).getByRole('button', { name: '통화' })
+      within(await types()).getByRole('button', { name: /^통화/ })
     );
     expect(screen.getByText(/저장소|브라우저 저장|새로고침/)).toBeTruthy();
   } finally {
@@ -416,17 +528,19 @@ it('첫 저장이 403으로 거절된 뒤 화면을 나가면 연락 초안을 �
   try {
     show();
     fireEvent.click(
-      within(await types()).getByRole('button', { name: '통화' })
+      within(await types()).getByRole('button', { name: /^통화/ })
     );
     fireEvent.change(screen.getByLabelText('연락 내용'), {
       target: { value: '통화한 글' },
     });
     fireEvent.click(screen.getByRole('button', { name: '남기기' }));
-    await waitFor(() =>
+    await waitFor(() => {
+      expect(orderCsClient.createContact).toHaveBeenCalledTimes(1);
+      expect(loadContactDraft('user-a', 'so-1')?.outcomeUnknown).toBe(false);
       expect(
         screen.getByLabelText<HTMLInputElement>('연락 내용').disabled
-      ).toBe(false)
-    );
+      ).toBe(false);
+    });
 
     guardedNavigate(go);
     expect(go).toHaveBeenCalledTimes(1);
