@@ -28,6 +28,7 @@ import {
   shipLineOut,
 } from '../../sales-order/channel-cancel-request/__support__/cancel-request.fixtures';
 import { wireOrderEdit } from '../__support__/order-edit-wiring';
+import { OrderActionReadinessReader } from '../order-action-readiness.reader';
 import { OrderEditTargetReader } from '../order-edit-target.reader';
 import type { OrderEditInputOf } from '../order-edit.types';
 import { SendExtraEditHandler } from './send-extra.handler';
@@ -84,6 +85,15 @@ describeIfDb('SendExtraEditHandler', () => {
 
   type Wiring = ReturnType<typeof wire>;
 
+  function readiness(tx: DbTx) {
+    return new OrderActionReadinessReader(
+      savepointDbService(tx),
+      new OrderEditTargetReader(),
+      {} as never,
+      checkpoints,
+    );
+  }
+
   /** 채널 주문(줄 두 개, 수량 2·1) — 첫 줄 이름은 PRODUCT */
   async function seedOrder(tx: DbTx, w: Wiring, withFo = true) {
     const seed = await seedChannelOrder(tx, w, { withFo });
@@ -92,6 +102,28 @@ describeIfDb('SendExtraEditHandler', () => {
       .set({ productName: PRODUCT })
       .where(eq(wmsTables.salesOrderLines.id, seed.lineIds[0]));
     return seed;
+  }
+
+  async function cancelLines(
+    tx: DbTx,
+    salesOrderId: string,
+    lines: Array<{ id: string; quantity: number }>,
+    shipmentPhase: 'before_shipment' | 'after_shipment' = 'before_shipment',
+  ): Promise<void> {
+    const [cancellation] = await tx
+      .insert(wmsTables.salesOrderCancellations)
+      .values({ salesOrderId, cancellationScope: 'partial' })
+      .returning({ id: wmsTables.salesOrderCancellations.id });
+
+    await tx.insert(wmsTables.salesOrderCancellationLines).values(
+      lines.map((line) => ({
+        cancellationId: cancellation.id,
+        salesOrderId,
+        salesOrderLineId: line.id,
+        quantity: line.quantity,
+        shipmentPhase,
+      })),
+    );
   }
 
   /** FO 없이도 원래 줄의 구성을 굳혀 둔다 — 상품매칭 링크의 SKU 하나 × 1 */
@@ -474,8 +506,207 @@ describeIfDb('SendExtraEditHandler', () => {
         w,
         seed.salesOrderId,
         { kind: 'send_extra', reason: 'missing', lines: [{ resendOfLineId: seed.lineIds[0], quantity: 3 }] },
-        { code: 'ORDER_EDIT_BLOCKED', message: '주문 수량(2개)보다 많이 다시 보낼 수 없습니다' },
+        { code: 'ORDER_EDIT_BLOCKED', message: '남은 수량(2개)보다 많이 다시 보낼 수 없습니다' },
       );
+    });
+  });
+
+  it.each(['missing', 'sample', 'service'] as const)(
+    'refuses %s when every purchased line has been cancelled',
+    async (reason) => {
+      await inRollbackTx(db, async (tx) => {
+        const w = wire(tx);
+        const seed = await seedOrder(tx, w);
+        await cancelLines(tx, seed.salesOrderId, [
+          { id: seed.lineIds[0], quantity: 2 },
+          { id: seed.lineIds[1], quantity: 1 },
+        ]);
+
+        const variantId = await seedCatalogVariant(tx, '추가 상품', '기본');
+        const { holderId } = await seedHolder(tx);
+        const { skuId } = await seedSku(tx, holderId);
+        await seedMatching(tx, { variantId, skuId, quantity: 1 });
+
+        const edit: SendExtraEdit =
+          reason === 'missing'
+            ? { kind: 'send_extra', reason, lines: [{ resendOfLineId: seed.lineIds[0], quantity: 1 }] }
+            : { kind: 'send_extra', reason, lines: [{ variantId, quantity: 1 }] };
+
+        if (reason === 'missing') {
+          const actions = await readiness(tx).read(seed.salesOrderId, MASTER);
+          expect(actions.actions.send_extra).toMatchObject({
+            state: 'blocked',
+            reasonCode: 'SEND_EXTRA_NO_REMAINING',
+          });
+        }
+
+        await expectRefusal(tx, w, seed.salesOrderId, edit, {
+          code: 'SEND_EXTRA_NO_REMAINING',
+          message: '취소되지 않고 남은 주문 상품이 없어 보낼 것을 더할 수 없습니다. 취소 내역을 확인하세요.',
+        });
+      });
+    },
+  );
+
+  it('refuses an order cancelled after shipment', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const w = wire(tx);
+      const seed = await seedOrder(tx, w);
+      await shipLineOut(tx, seed.lineIds[0]);
+      await shipLineOut(tx, seed.lineIds[1]);
+      await cancelLines(
+        tx,
+        seed.salesOrderId,
+        [
+          { id: seed.lineIds[0], quantity: 2 },
+          { id: seed.lineIds[1], quantity: 1 },
+        ],
+        'after_shipment',
+      );
+
+      await expectRefusal(
+        tx,
+        w,
+        seed.salesOrderId,
+        { kind: 'send_extra', reason: 'missing', lines: [{ resendOfLineId: seed.lineIds[0], quantity: 1 }] },
+        {
+          code: 'SEND_EXTRA_NO_REMAINING',
+          message: '취소되지 않고 남은 주문 상품이 없어 보낼 것을 더할 수 없습니다. 취소 내역을 확인하세요.',
+        },
+      );
+    });
+  });
+
+  it('allows resending when every purchased line shipped without cancellation', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const w = wire(tx);
+      const seed = await seedOrder(tx, w);
+      await shipLineOut(tx, seed.lineIds[0]);
+      await shipLineOut(tx, seed.lineIds[1]);
+
+      const preview = await w.manager.preview(
+        seed.salesOrderId,
+        { kind: 'send_extra', reason: 'missing', lines: [{ resendOfLineId: seed.lineIds[0], quantity: 1 }] },
+        MASTER,
+        tx,
+      );
+
+      expect(preview.allowed).toBe(true);
+    });
+  });
+
+  it('limits resending to the quantity left after a partial cancellation', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const w = wire(tx);
+      const seed = await seedOrder(tx, w);
+      await cancelLines(tx, seed.salesOrderId, [{ id: seed.lineIds[0], quantity: 1 }]);
+
+      await expectRefusal(
+        tx,
+        w,
+        seed.salesOrderId,
+        { kind: 'send_extra', reason: 'missing', lines: [{ resendOfLineId: seed.lineIds[0], quantity: 2 }] },
+        { code: 'ORDER_EDIT_BLOCKED', message: '남은 수량(1개)보다 많이 다시 보낼 수 없습니다' },
+      );
+
+      await previewAndApply(
+        tx,
+        w,
+        seed.salesOrderId,
+        { kind: 'send_extra', reason: 'missing', lines: [{ resendOfLineId: seed.lineIds[0], quantity: 1 }] },
+        'k-extra-partial',
+      );
+    });
+  });
+
+  it('refuses a cancelled source while another purchased line remains', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const w = wire(tx);
+      const seed = await seedOrder(tx, w);
+      await cancelLines(tx, seed.salesOrderId, [{ id: seed.lineIds[0], quantity: 2 }]);
+
+      await expectRefusal(
+        tx,
+        w,
+        seed.salesOrderId,
+        { kind: 'send_extra', reason: 'missing', lines: [{ resendOfLineId: seed.lineIds[0], quantity: 1 }] },
+        { code: 'ORDER_EDIT_BLOCKED', message: '남은 수량(0개)보다 많이 다시 보낼 수 없습니다' },
+      );
+
+      const preview = await w.manager.preview(
+        seed.salesOrderId,
+        { kind: 'send_extra', reason: 'missing', lines: [{ resendOfLineId: seed.lineIds[1], quantity: 1 }] },
+        MASTER,
+        tx,
+      );
+      expect(preview.allowed).toBe(true);
+    });
+  });
+
+  it('counts a purchased zero-price line but ignores an added line', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const w = wire(tx);
+      const seed = await seedOrder(tx, w);
+      await tx
+        .update(wmsTables.salesOrderLines)
+        .set({ unitPrice: 0, totalPrice: 0 })
+        .where(eq(wmsTables.salesOrderLines.id, seed.lineIds[0]));
+      await cancelLines(tx, seed.salesOrderId, [{ id: seed.lineIds[1], quantity: 1 }]);
+
+      const edit: SendExtraEdit = {
+        kind: 'send_extra',
+        reason: 'missing',
+        lines: [{ resendOfLineId: seed.lineIds[0], quantity: 1 }],
+      };
+      expect((await readiness(tx).read(seed.salesOrderId, MASTER)).actions.send_extra.state).toBe('can_start');
+      await previewAndApply(tx, w, seed.salesOrderId, edit, 'k-extra-zero-price');
+
+      await cancelLines(tx, seed.salesOrderId, [{ id: seed.lineIds[0], quantity: 2 }]);
+      expect((await readiness(tx).read(seed.salesOrderId, MASTER)).actions.send_extra.reasonCode).toBe(
+        'SEND_EXTRA_NO_REMAINING',
+      );
+      await expectRefusal(tx, w, seed.salesOrderId, edit, {
+        code: 'SEND_EXTRA_NO_REMAINING',
+        message: '취소되지 않고 남은 주문 상품이 없어 보낼 것을 더할 수 없습니다. 취소 내역을 확인하세요.',
+      });
+    });
+  });
+
+  it('refuses application when the last purchased line is cancelled after preview', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const w = wire(tx);
+      const seed = await seedOrder(tx, w);
+      const edit: SendExtraEdit = {
+        kind: 'send_extra',
+        reason: 'missing',
+        lines: [{ resendOfLineId: seed.lineIds[0], quantity: 1 }],
+      };
+      const seen = await w.manager.preview(seed.salesOrderId, edit, MASTER, tx);
+      expect(seen.allowed).toBe(true);
+
+      await cancelLines(tx, seed.salesOrderId, [
+        { id: seed.lineIds[0], quantity: 2 },
+        { id: seed.lineIds[1], quantity: 1 },
+      ]);
+      const before = await writeCounts(tx, seed.salesOrderId);
+      let error: (Error & { getErrorCode?: () => string }) | undefined;
+      try {
+        await w.manager.apply(
+          { salesOrderId: seed.salesOrderId, edit, previewToken: seen.token as string, ...REASON },
+          'k-extra-race',
+          MASTER,
+          tx,
+        );
+      } catch (caught) {
+        error = caught as Error & { getErrorCode?: () => string };
+      }
+
+      expect(error?.message).toBe(
+        '취소되지 않고 남은 주문 상품이 없어 보낼 것을 더할 수 없습니다. 취소 내역을 확인하세요.',
+      );
+      expect(error?.getErrorCode?.()).toBe('SEND_EXTRA_NO_REMAINING');
+      expect(await writeCounts(tx, seed.salesOrderId)).toEqual(before);
+      expect(await extraLinesOf(tx, seed.salesOrderId)).toHaveLength(0);
     });
   });
 

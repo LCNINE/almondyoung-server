@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/order-edit-outcome-integration.yml'
       - 'apps/core/src/modules/order-edit/**'
+      - 'apps/core/src/modules/sales-order/extra-send/**'
       - 'apps/core/src/modules/sales-order/channel-cancel-request/__support__/cancel-request.fixtures.ts'
       - 'apps/admin-web/src/lib/api/domains/orders/order-edit-outcome.client*'
       - 'apps/admin-web/src/app/api/proxy/_lib/forward*'
@@ -52,9 +53,11 @@ jobs:
       - name: Migrate isolated Core database
         run: npx drizzle-kit migrate --config apps/core/drizzle.config.ts
 
-      - name: Committed kernel, outcome, and cancellation regression
+      - name: Order edit integration regression
         run: >-
           npx jest --ci --runInBand --runTestsByPath
           apps/core/src/modules/order-edit/handlers/cancel-independent-commit.integration.spec.ts
           apps/core/src/modules/order-edit/order-edit-outcome.reader.integration.spec.ts
           apps/core/src/modules/order-edit/handlers/cancel.handler.integration.spec.ts
+          apps/core/src/modules/order-edit/handlers/send-extra.handler.integration.spec.ts
+          apps/core/src/modules/sales-order/extra-send/extra-send-line.creator.integration.spec.ts

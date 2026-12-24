@@ -8,6 +8,11 @@ import { DbTx, wmsSchema, wmsTables } from '../inventory/schema/inventory.schema
 import { ShipmentPlanningActor } from '../fulfillment/dto/shipment-planning.dto';
 import { loadStockHoldScope } from '../fulfillment/stock-hold/stock-hold-scope';
 import { SalesOrdersService } from '../sales-order/services/sales-orders.service';
+import {
+  SEND_EXTRA_NO_REMAINING,
+  hasPurchasedRemaining,
+  purchasedRemainingByLine,
+} from '../sales-order/extra-send/send-extra-remaining';
 import { OrderEditTargetReader } from './order-edit-target.reader';
 import { CLOSED_ORDER_STATUSES } from './order-edit-status';
 import {
@@ -83,14 +88,23 @@ export class OrderActionReadinessReader {
         : await this.targets.liveShipmentsOfOrder(tx, salesOrderId);
       const recipientReasonCode = recipientBlockOf(liveBoxes);
 
-      const sendExtraReasonCode =
-        base.fulfillmentOrderCount > 1
-          ? 'SEND_EXTRA_MULTI_FO'
-          : !base.fulfillmentOrderId
-            ? 'SEND_EXTRA_NO_FULFILLMENT_ORDER'
-            : !base.fulfillmentWarehouseId
-              ? 'SEND_EXTRA_NOT_WAREHOUSE'
-              : undefined;
+      const purchasedRemaining =
+        !CLOSED_ORDER_STATUSES.includes(base.status) &&
+        permissions.has('order.order.edit') &&
+        permissions.has('order.claim.write')
+          ? await purchasedRemainingByLine(tx, salesOrderId)
+          : null;
+
+      let sendExtraReasonCode: string | undefined;
+      if (purchasedRemaining !== null && !hasPurchasedRemaining(purchasedRemaining)) {
+        sendExtraReasonCode = SEND_EXTRA_NO_REMAINING.code;
+      } else if (base.fulfillmentOrderCount > 1) {
+        sendExtraReasonCode = 'SEND_EXTRA_MULTI_FO';
+      } else if (!base.fulfillmentOrderId) {
+        sendExtraReasonCode = 'SEND_EXTRA_NO_FULFILLMENT_ORDER';
+      } else if (!base.fulfillmentWarehouseId) {
+        sendExtraReasonCode = 'SEND_EXTRA_NOT_WAREHOUSE';
+      }
 
       const shipHold: OrderActionReadinessResponse['shipHold'] = [];
       for (const box of liveBoxes) {
