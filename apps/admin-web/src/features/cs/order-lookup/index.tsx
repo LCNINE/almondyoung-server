@@ -960,6 +960,9 @@ function CsContactSection({
   management,
   initialDraft,
   userId,
+  userLookupPending,
+  userLookupFailed,
+  onRetryUserLookup,
   canUpdateDraft,
   setDraft,
   refreshDraft,
@@ -972,6 +975,9 @@ function CsContactSection({
   management: boolean;
   initialDraft: CsDraft;
   userId?: string;
+  userLookupPending?: boolean;
+  userLookupFailed?: boolean;
+  onRetryUserLookup?: () => void;
   canUpdateDraft: () => boolean;
   setDraft: SetCsDraft;
   refreshDraft: () => void;
@@ -1198,6 +1204,23 @@ function CsContactSection({
           </button>
         </div>
       )}
+      {management && !userId && userLookupPending && (
+        <p role="status" className="mb-2 text-xs text-gray-600">
+          담당자를 확인하는 중…
+        </p>
+      )}
+      {management && !userId && userLookupFailed && (
+        <div role="alert" className="mb-2 text-xs text-red-600">
+          <p>담당자를 확인할 수 없습니다.</p>
+          <button
+            type="button"
+            className="underline"
+            onClick={onRetryUserLookup}
+          >
+            담당자 다시 확인
+          </button>
+        </div>
+      )}
       {contactStorageUnavailable && (
         <p role="alert" className="mb-2 text-xs text-red-600">
           브라우저에 초안을 보관하지 못했습니다. 이 화면을 닫기 전에 저장 결과를
@@ -1345,18 +1368,34 @@ export default function CsOrderLookup(props: CsOrderLookupProps) {
 }
 
 function CsOrderLookupWithUser(props: CsOrderLookupProps) {
-  const userId = useMe().data?.id;
-  return <CsOrderLookupInner {...props} userId={userId} />;
+  const me = useMe();
+  const userId = me.data?.id;
+
+  return (
+    <CsOrderLookupInner
+      {...props}
+      userId={userId}
+      userLookupPending={!userId && me.isPending === true}
+      userLookupFailed={!userId && me.isError === true}
+      onRetryUserLookup={() => void me.refetch()}
+    />
+  );
 }
 
 function CsOrderLookupInner({
   management = false,
   rightRail,
   userId,
+  userLookupPending,
+  userLookupFailed,
+  onRetryUserLookup,
 }: {
   management?: boolean;
   rightRail?: ReactNode;
   userId?: string;
+  userLookupPending?: boolean;
+  userLookupFailed?: boolean;
+  onRetryUserLookup?: () => void;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -2525,6 +2564,9 @@ function CsOrderLookupInner({
           order={order}
           management={management}
           userId={userId}
+          userLookupPending={userLookupPending}
+          userLookupFailed={userLookupFailed}
+          onRetryUserLookup={onRetryUserLookup}
           canUpdateDraft={() => latestUserId.current === userId}
           intakeRequest={
             intakeRequest?.orderId === order.id ? intakeRequest : undefined
