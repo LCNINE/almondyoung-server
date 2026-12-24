@@ -22,6 +22,7 @@ import { ambientDbService } from '../../fulfillment/services/__support__/simple-
 import { ExchangeShipmentOpener } from '../../fulfillment/exchange-shipment/exchange-shipment-opener';
 import { selectFrozenCompositions } from '../../product-matching/line-composition/frozen-compositions';
 import { ExtraSendLineCreator } from '../../sales-order/extra-send/extra-send-line.creator';
+import { SendExtraResendLimitError } from '../../sales-order/extra-send/send-extra-remaining';
 import {
   ADDRESS,
   seedChannelOrder,
@@ -269,6 +270,25 @@ describeIfDb('SendExtraEditHandler', () => {
     expect(await writeCounts(tx, salesOrderId)).toEqual(before);
   }
 
+  async function expectApplyResendLimit(
+    tx: DbTx,
+    w: Wiring,
+    salesOrderId: string,
+    sourceLineId: string,
+    quantity: number,
+    code: string,
+  ): Promise<void> {
+    const creator = new ExtraSendLineCreator(w.logistics.lineCompositionManager);
+    let refusal: unknown;
+    try {
+      await creator.create(tx, salesOrderId, [{ kind: 'resend', reason: 'missing', sourceLineId, quantity }]);
+    } catch (error) {
+      refusal = error;
+    }
+    expect(refusal).toBeInstanceOf(SendExtraResendLimitError);
+    if (refusal instanceof SendExtraResendLimitError) expect(refusal.getErrorCode()).toBe(code);
+  }
+
   async function previewAndApply(tx: DbTx, w: Wiring, salesOrderId: string, edit: SendExtraEdit, key: string) {
     const seen = await w.manager.preview(salesOrderId, edit, MASTER, tx);
     expect(seen.refusal).toBeNull();
@@ -510,8 +530,9 @@ describeIfDb('SendExtraEditHandler', () => {
         w,
         seed.salesOrderId,
         { kind: 'send_extra', reason: 'missing', lines: [{ resendOfLineId: seed.lineIds[0], quantity: 3 }] },
-        { code: 'ORDER_EDIT_BLOCKED', message: '남은 수량(2개)보다 많이 다시 보낼 수 없습니다' },
+        { code: 'SEND_EXTRA_RESEND_LIMIT', message: '남은 수량(2개)보다 많이 다시 보낼 수 없습니다' },
       );
+      await expectApplyResendLimit(tx, w, seed.salesOrderId, seed.lineIds[0], 3, 'SEND_EXTRA_RESEND_LIMIT');
     });
   });
 
@@ -610,7 +631,7 @@ describeIfDb('SendExtraEditHandler', () => {
         w,
         seed.salesOrderId,
         { kind: 'send_extra', reason: 'missing', lines: [{ resendOfLineId: seed.lineIds[0], quantity: 2 }] },
-        { code: 'ORDER_EDIT_BLOCKED', message: '남은 수량(1개)보다 많이 다시 보낼 수 없습니다' },
+        { code: 'SEND_EXTRA_RESEND_LIMIT', message: '남은 수량(1개)보다 많이 다시 보낼 수 없습니다' },
       );
 
       await previewAndApply(
@@ -634,8 +655,9 @@ describeIfDb('SendExtraEditHandler', () => {
         w,
         seed.salesOrderId,
         { kind: 'send_extra', reason: 'missing', lines: [{ resendOfLineId: seed.lineIds[0], quantity: 1 }] },
-        { code: 'ORDER_EDIT_BLOCKED', message: '남은 수량(0개)보다 많이 다시 보낼 수 없습니다' },
+        { code: 'SEND_EXTRA_SOURCE_CANCELLED', message: '남은 수량(0개)보다 많이 다시 보낼 수 없습니다' },
       );
+      await expectApplyResendLimit(tx, w, seed.salesOrderId, seed.lineIds[0], 1, 'SEND_EXTRA_SOURCE_CANCELLED');
 
       const preview = await w.manager.preview(
         seed.salesOrderId,

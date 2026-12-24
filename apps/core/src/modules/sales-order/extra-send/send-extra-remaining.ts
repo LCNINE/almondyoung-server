@@ -23,13 +23,23 @@ export function resendLimitMessage(remaining: number): string {
   return `남은 수량(${remaining}개)보다 많이 다시 보낼 수 없습니다`;
 }
 
+export function resendLimitRefusal(remaining: number) {
+  return {
+    code: remaining === 0 ? 'SEND_EXTRA_SOURCE_CANCELLED' : 'SEND_EXTRA_RESEND_LIMIT',
+    message: resendLimitMessage(remaining),
+  } as const;
+}
+
 export class SendExtraResendLimitError extends ConflictError {
   constructor(remaining: number) {
-    super(resendLimitMessage(remaining));
+    super(resendLimitRefusal(remaining).message);
+    this.remaining = remaining;
   }
 
+  private readonly remaining: number;
+
   getErrorCode(): string {
-    return 'ORDER_EDIT_BLOCKED';
+    return resendLimitRefusal(this.remaining).code;
   }
 }
 

@@ -17,7 +17,7 @@ import {
   SEND_EXTRA_NO_REMAINING,
   hasPurchasedRemaining,
   purchasedRemainingByLine,
-  resendLimitMessage,
+  resendLimitRefusal,
 } from '../../sales-order/extra-send/send-extra-remaining';
 import { ExtraSendReason, RESEND_REASONS, isCoreAddedLine } from '../../sales-order/lines/core-added-line';
 import { OrderEditTargetReader } from '../order-edit-target.reader';
@@ -282,7 +282,7 @@ export class SendExtraEditHandler implements TransactionOrderEditHandler<'send_e
       const source = sourceOf(line.targetId);
       const remaining = remainingByLine.get(source.id);
       if (remaining === undefined) throw new Error(`Resend source line has no purchased quantity: ${source.id}`);
-      if (line.quantity > remaining) return blocked(resendLimitMessage(remaining));
+      if (line.quantity > remaining) return { refusal: resendLimitRefusal(remaining) };
     }
     const frozen = await selectFrozenCompositions(tx, ids);
     if (ids.some((id) => (frozen.get(id) ?? []).length === 0)) {
