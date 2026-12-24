@@ -47,7 +47,10 @@ export function ContactLog(props: {
   showRecords?: boolean;
 }) {
   const { draft, onDraft } = props;
-  const contacts = useOrderContacts(props.salesOrderId);
+  const contacts = useOrderContacts(
+    props.salesOrderId,
+    props.showRecords !== false
+  );
   const create = useCreateOrderContact();
   const names = useOperatorNames(
     props.showRecords === false
