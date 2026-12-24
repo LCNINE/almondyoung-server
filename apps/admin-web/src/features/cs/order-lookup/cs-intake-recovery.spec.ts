@@ -60,6 +60,14 @@ it('담당자가 바뀌면 앞사람의 접수 본문을 폐기한다', () => {
   expect(window.sessionStorage.length).toBe(1);
 });
 
+it('담당자가 바뀌면 접수와 연락 초안을 함께 폐기한다', () => {
+  saveCsIntakeDraft(draft);
+  window.sessionStorage.setItem('cs-contact:user-a:order-a', '통화 초안');
+
+  expect(loadCsIntakeDraft('user-b', 'order-a')).toBeNull();
+  expect(window.sessionStorage.getItem('cs-contact:user-a:order-a')).toBeNull();
+});
+
 it('앞 담당자의 늦은 응답은 새 담당자의 저장 값을 지우거나 되살리지 못한다', () => {
   saveCsIntakeDraft(draft);
   expect(loadCsIntakeDraft('user-b', 'order-a')).toBeNull();
