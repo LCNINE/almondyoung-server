@@ -297,12 +297,13 @@ it.each([false, true])(
   }
 );
 
-it('상담 쓰기 권한이 없으면 접수 영역을 그리지 않는다', () => {
+it('상담 쓰기 권한이 없으면 접수 대신 필요한 권한을 안내한다', () => {
   mockCanWrite = false;
   mount();
 
-  expect(screen.queryByRole('region', { name: '주문 상담 접수' })).toBeNull();
-  expect(screen.queryByText('주문 상담 접수')).toBeNull();
+  expect(screen.getByRole('region', { name: '주문 상담 접수' })).toBeTruthy();
+  expect(screen.getByText(/CS 작성 권한이 필요합니다/)).toBeTruthy();
+  expect(screen.queryByRole('textbox', { name: '상담 제목' })).toBeNull();
 });
 
 it('글을 쓰다가 상담 쓰기 권한이 사라지면 입력과 안내를 남긴다', () => {
