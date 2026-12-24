@@ -26,6 +26,10 @@ const mockReplace = jest.fn();
 let mockOrderId = 'so-1';
 let mockUserId = 'user-a';
 let mockShowContact = true;
+let mockMeHasData = true;
+let mockMePending = false;
+let mockMeError = false;
+const mockRefetchMe = jest.fn();
 let nextId = 0;
 
 jest.mock('@/lib/api/domains', () => ({
@@ -44,8 +48,17 @@ jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: mockPush, replace: mockReplace }),
 }));
 jest.mock('@/lib/services/auth/queries', () => ({
-  useMe: () => ({ data: { id: mockUserId } }),
-  useMyPermissions: () => ({ data: undefined, isPending: true, isError: false }),
+  useMe: () => ({
+    data: mockMeHasData ? { id: mockUserId } : undefined,
+    isPending: mockMePending,
+    isError: mockMeError,
+    refetch: mockRefetchMe,
+  }),
+  useMyPermissions: () => ({
+    data: undefined,
+    isPending: true,
+    isError: false,
+  }),
 }));
 jest.mock('@/lib/services/orders/mutations', () => ({
   useUpdateSalesOrderMemo: () => {
@@ -185,6 +198,10 @@ beforeEach(() => {
   mockOrderId = 'so-1';
   mockUserId = 'user-a';
   mockShowContact = true;
+  mockMeHasData = true;
+  mockMePending = false;
+  mockMeError = false;
+  mockRefetchMe.mockReset();
   nextId = 0;
   Object.defineProperty(globalThis.crypto, 'randomUUID', {
     configurable: true,
@@ -199,6 +216,73 @@ beforeEach(() => {
   mockReplace.mockReset();
   jest.mocked(orderCsClient.contacts).mockReset().mockResolvedValue([]);
   jest.mocked(orderCsClient.createContact).mockReset().mockResolvedValue();
+});
+
+it('담당자 첫 조회가 실패하면 이유와 다시 확인을 보이고 기록 유형을 잠근다', async () => {
+  mockMeHasData = false;
+  mockMeError = true;
+  show();
+
+  expect(
+    within(await types()).getByRole<HTMLButtonElement>('button', {
+      name: /^통화/,
+    }).disabled
+  ).toBe(true);
+  expect(screen.getByText('담당자를 확인할 수 없습니다.')).toBeTruthy();
+  expect(screen.getByRole('button', { name: '담당자 다시 확인' })).toBeTruthy();
+});
+
+it('담당자를 다시 확인해 찾으면 기록 유형을 고를 수 있다', async () => {
+  mockMeHasData = false;
+  mockMeError = true;
+  const view = show();
+
+  await types();
+  fireEvent.click(screen.getByRole('button', { name: '담당자 다시 확인' }));
+  expect(mockRefetchMe).toHaveBeenCalledTimes(1);
+
+  mockMeHasData = true;
+  mockMeError = false;
+  view.rerender(
+    <QueryClientProvider client={view.client}>
+      <CsOrderLookup management />
+    </QueryClientProvider>
+  );
+
+  await waitFor(() =>
+    expect(
+      within(
+        screen.getByRole('group', { name: '기록 유형' })
+      ).getByRole<HTMLButtonElement>('button', { name: /^통화/ }).disabled
+    ).toBe(false)
+  );
+});
+
+it('담당자 조회 중에는 기록 유형을 기다려야 함을 알린다', async () => {
+  mockMeHasData = false;
+  mockMePending = true;
+  show();
+
+  await types();
+  expect(screen.getByText('담당자를 확인하는 중…')).toBeTruthy();
+  expect(
+    within(await types()).getByRole<HTMLButtonElement>('button', {
+      name: /^통화/,
+    }).disabled
+  ).toBe(true);
+});
+
+it('담당자를 이미 알면 재조회 실패 중에도 기록 유형을 계속 고를 수 있다', async () => {
+  mockMeHasData = true;
+  mockMeError = true;
+  show();
+
+  expect(
+    within(await types()).getByRole<HTMLButtonElement>('button', {
+      name: /^통화/,
+    }).disabled
+  ).toBe(false);
+  expect(screen.queryByText('담당자를 확인할 수 없습니다.')).toBeNull();
 });
 
 it('결과 모름 연락에서 메모와 접수를 쓰고 같은 유형으로 돌아와 같은 ID를 확인한다', async () => {
