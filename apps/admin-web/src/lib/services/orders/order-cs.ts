@@ -25,10 +25,11 @@ export function useOrderCsContext(salesOrderId: string) {
 }
 
 /** 다른 사람이 방금 남긴 연락이 보이도록 펼쳐 둔 동안 자주 읽는다. */
-export function useOrderContacts(salesOrderId: string) {
+export function useOrderContacts(salesOrderId: string, enabled = true) {
   return useQuery({
     queryKey: orderCsKeys.contacts(salesOrderId),
     queryFn: () => orderCsClient.contacts(salesOrderId),
+    enabled,
     refetchInterval: 15_000,
   });
 }
@@ -49,6 +50,9 @@ export const useCreateOrderContact = () => {
     onSuccess: (_, data) => {
       void queryClient.invalidateQueries({
         queryKey: orderCsKeys.contacts(data.salesOrderId),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ['sales-orders', 'work-view'],
       });
       void queryClient.invalidateQueries({
         queryKey: ['order-progress', 'orders'],

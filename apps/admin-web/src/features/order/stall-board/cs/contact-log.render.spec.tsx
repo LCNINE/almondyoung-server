@@ -53,6 +53,33 @@ const save = () =>
 const sent = () =>
   jest.mocked(orderCsClient.createContact).mock.calls.map(([d]) => d);
 
+it('통합 목록이 읽을 때 기존 입력은 연락 조회를 중복 실행하지 않는다', async () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const DraftOnly = () => {
+    const [draft, setDraft] = useState(emptyContactDraft);
+    return (
+      <ContactLog
+        salesOrderId="o1"
+        draft={draft}
+        onDraft={setDraft}
+        showRecords={false}
+      />
+    );
+  };
+
+  render(
+    <QueryClientProvider client={client}>
+      <DraftOnly />
+    </QueryClientProvider>
+  );
+
+  expect(screen.getByRole('button', { name: '남기기' })).toBeTruthy();
+  await Promise.resolve();
+  expect(orderCsClient.contacts).not.toHaveBeenCalled();
+});
+
 it('응답을 못 받으면 글을 두고 다시 눌러도 같은 요청 id 로 보낸다', async () => {
   jest
     .mocked(orderCsClient.createContact)
