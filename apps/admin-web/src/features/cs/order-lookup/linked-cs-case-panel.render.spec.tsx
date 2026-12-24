@@ -10,6 +10,34 @@ jest.mock('./cs-case.client', () => ({
 
 beforeEach(() => mockGetCsCaseBrief.mockReset());
 
+it('통합 목록에서 연 CS 건도 중요 표시를 상세에 남긴다', async () => {
+  mockGetCsCaseBrief.mockResolvedValue({
+    id: 'case-a',
+    status: 'open',
+    subject: '상담 제목',
+    description: null,
+    priority: 'high',
+    contactReason: null,
+  });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  render(
+    <QueryClientProvider client={client}>
+      <LinkedCsCasePanel
+        orderId="order-a"
+        timeline={timeline('order-a', 'case-a')}
+        requestedCaseId="case-a"
+        showPicker={false}
+      />
+    </QueryClientProvider>
+  );
+
+  expect(await screen.findByText('중요')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'CS 건 1' })).toBeNull();
+});
+
 const timeline = (orderId: string, caseId: string) => [
   {
     id: 'link-1',
