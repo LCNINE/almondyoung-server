@@ -55,6 +55,7 @@ const mockGetSalesOrder = jest.fn<Promise<unknown>, unknown[]>();
 const mockPush = jest.fn();
 const mockReplace = jest.fn();
 let mockSearchParams = '';
+let mockUserId = 'user-a';
 
 jest.mock('@/lib/api/domains', () => ({
   orders: {
@@ -71,6 +72,9 @@ jest.mock('@/lib/api/domains', () => ({
 jest.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(mockSearchParams),
   useRouter: () => ({ push: mockPush, replace: mockReplace }),
+}));
+jest.mock('@/lib/services/auth/queries', () => ({
+  useMe: () => ({ data: { id: mockUserId } }),
 }));
 jest.mock('@/components/auth/can', () => ({
   CanOpen: ({ children }: { children: React.ReactNode }) => children,
@@ -831,6 +835,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   mockSearchParams = '';
+  mockUserId = 'user-a';
   mockPush.mockReset();
   mockReplace.mockReset();
   mockGetSalesOrders.mockReset();
@@ -2129,21 +2134,30 @@ it('관리 화면은 기록 유형을 고를 때 한 입력만 보이고 각 초
   ).toBe('메모 초안');
 });
 
-it('관리 화면은 연락 유형을 직접 고르기 전에는 저장을 막는다', async () => {
-  showManagementWithSelectedOrder();
+it('관리 계정이 바뀌면 이전 담당자의 화면 초안을 지운다', async () => {
+  mockSearchParams = 'orderId=so-1';
+  mockGetSalesOrder.mockResolvedValue(twoLineOrder());
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const show = () => (
+    <QueryClientProvider client={client}>
+      <CsOrderLookup management />
+    </QueryClientProvider>
+  );
+  const view = render(show());
 
-  const records = await screen.findByRole('region', { name: '상담 기록' });
-  const types = within(records).getByRole('group', { name: '기록 유형' });
+  fireEvent.change(await screen.findByLabelText('테스트 연락 초안'), {
+    target: { value: '앞 담당자 통화 초안' },
+  });
+  mockUserId = 'user-b';
+  view.rerender(show());
 
-  expect(
-    within(types)
-      .getByRole('button', { name: '통화' })
-      .getAttribute('aria-pressed')
-  ).toBe('false');
-  expect(
-    within(records).getByRole<HTMLButtonElement>('button', { name: '남기기' })
-      .disabled
-  ).toBe(true);
+  await waitFor(() =>
+    expect(
+      screen.getByLabelText<HTMLInputElement>('테스트 연락 초안').value
+    ).toBe('')
+  );
 });
 
 it('관리 초안은 주문 A→B→A와 같은 주문의 상품 전환에 남고 화면 이탈을 확인한다', async () => {
@@ -2174,9 +2188,21 @@ it('관리 초안은 주문 A→B→A와 같은 주문의 상품 전환에 남�
   fireEvent.change(screen.getByLabelText('테스트 연락 초안'), {
     target: { value: '저장 전 연락' },
   });
+  fireEvent.click(
+    within(screen.getByRole('group', { name: '기록 유형' })).getByRole(
+      'button',
+      { name: '메모' }
+    )
+  );
   fireEvent.change(screen.getByLabelText('테스트 메모 초안'), {
     target: { value: '저장 전 메모' },
   });
+  fireEvent.click(
+    within(screen.getByRole('group', { name: '기록 유형' })).getByRole(
+      'button',
+      { name: '통화' }
+    )
+  );
 
   mockSearchParams = 'orderId=so-1&lineId=line-a';
   view.rerender(show());
@@ -2201,6 +2227,12 @@ it('관리 초안은 주문 A→B→A와 같은 주문의 상품 전환에 남�
       (screen.getByLabelText('테스트 연락 초안') as HTMLInputElement).value
     ).toBe('저장 전 연락');
   });
+  fireEvent.click(
+    within(screen.getByRole('group', { name: '기록 유형' })).getByRole(
+      'button',
+      { name: '메모' }
+    )
+  );
   expect(
     (screen.getByLabelText('테스트 메모 초안') as HTMLInputElement).value
   ).toBe('저장 전 메모');

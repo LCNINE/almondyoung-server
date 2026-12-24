@@ -65,6 +65,7 @@ function RecoverableHost() {
       draft={draft}
       onDraft={setDraft}
       showRecords={false}
+      recoveryMode
     />
   );
 }
@@ -86,6 +87,47 @@ const writeContact = () => {
     target: { value: '확인한 내용' },
   });
 };
+
+it('CS 입력은 연락 유형을 직접 고르기 전에는 저장할 수 없다', () => {
+  showRecoverable();
+
+  expect(
+    screen.getByRole<HTMLButtonElement>('button', { name: '남기기' }).disabled
+  ).toBe(true);
+  expect(
+    screen
+      .getByRole<HTMLButtonElement>('button', { name: '통화함' })
+      .getAttribute('aria-pressed')
+  ).toBe('false');
+});
+
+it('CS 관리 입력은 바깥 유형 선택을 쓰므로 연락 유형 단추를 중복으로 그리지 않는다', () => {
+  const HiddenOutcomes = () => {
+    const [draft, setDraft] = useState(emptyContactDraft);
+    return (
+      <ContactLog
+        salesOrderId="o1"
+        draft={draft}
+        onDraft={setDraft}
+        showRecords={false}
+        recoveryMode
+        hideOutcomePicker
+      />
+    );
+  };
+
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <HiddenOutcomes />
+    </QueryClientProvider>
+  );
+
+  expect(screen.queryByRole('button', { name: '통화함' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '부재' })).toBeNull();
+  expect(
+    screen.getByRole<HTMLButtonElement>('button', { name: '남기기' }).disabled
+  ).toBe(true);
+});
 
 it('통합 목록이 읽을 때 기존 입력은 연락 조회를 중복 실행하지 않는다', async () => {
   const client = new QueryClient({
@@ -259,6 +301,16 @@ it('CS 입력은 목록에 같은 id가 없으면 같은 id를 유지해 수정�
   fireEvent.change(screen.getByLabelText('연락 내용'), {
     target: { value: '새로 확인한 내용' },
   });
+  jest.mocked(orderCsClient.contacts).mockResolvedValueOnce([
+    {
+      id: sent()[0].id,
+      outcome: 'reached',
+      authorId: 'user-a',
+      at: '2026-12-24T00:00:00.000Z',
+      followUpOn: null,
+      body: '확인한 내용',
+    },
+  ]);
   save();
   await screen.findByText(/앞에 쓰신 글이 이미 저장됐습니다/);
   expect(sent()[2].id).toBe(sent()[0].id);
@@ -291,6 +343,27 @@ it('CS 입력은 목록 읽기가 실패하면 결과 불명 잠금을 유지한
   expect(screen.getByLabelText<HTMLInputElement>('연락 내용').disabled).toBe(
     true
   );
+});
+
+it('CS 입력은 502 뒤 재확인이 403이어도 첫 저장 결과를 모른 채 같은 id를 잠근다', async () => {
+  jest
+    .mocked(orderCsClient.createContact)
+    .mockRejectedValueOnce({ statusCode: 502 });
+  jest
+    .mocked(orderCsClient.createContact)
+    .mockRejectedValueOnce({ statusCode: 403 });
+  showRecoverable();
+  writeContact();
+  save();
+  await screen.findByRole('button', { name: '다시 확인' });
+  fireEvent.click(screen.getByRole('button', { name: '다시 확인' }));
+
+  await screen.findByRole('button', { name: '목록에서 확인' });
+  expect(sent()[1].id).toBe(sent()[0].id);
+  expect(screen.getByLabelText<HTMLInputElement>('연락 내용').disabled).toBe(
+    true
+  );
+  expect(screen.getByText(/권한 관리자에게 확인을 부탁해 주세요/)).toBeTruthy();
 });
 
 it('응답을 못 받으면 글을 두고 다시 눌러도 같은 요청 id 로 보낸다', async () => {

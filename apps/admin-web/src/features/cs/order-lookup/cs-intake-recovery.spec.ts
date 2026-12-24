@@ -5,6 +5,7 @@ import {
   saveCsIntakeDraft,
   type CsIntakeDraft,
 } from './cs-intake-recovery';
+import { markCsDraftSignedOut } from './cs-draft-owner';
 
 const draft: CsIntakeDraft = {
   userId: 'user-a',
@@ -74,6 +75,17 @@ it('연락 초안만 있던 담당자에서 바뀌어도 앞사람의 연락 글
 
   expect(loadCsIntakeDraft('user-b', 'order-a')).toBeNull();
   expect(window.sessionStorage.getItem('cs-contact:user-a:order-a')).toBeNull();
+});
+
+it('로그아웃 뒤 앞 담당자의 늦은 저장이 초안을 되살리지 못한다', () => {
+  saveCsIntakeDraft(draft);
+  window.sessionStorage.setItem('cs-contact:user-a:order-a', '통화 초안');
+
+  markCsDraftSignedOut('user-a');
+
+  expect(window.sessionStorage.getItem('cs-contact:user-a:order-a')).toBeNull();
+  expect(saveCsIntakeDraft(draft)).toBe(false);
+  expect(loadCsIntakeDraft('user-b', 'order-a')).toBeNull();
 });
 
 it('앞 담당자의 늦은 응답은 새 담당자의 저장 값을 지우거나 되살리지 못한다', () => {
