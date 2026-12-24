@@ -21,20 +21,27 @@ describe('OrderActionReadinessReader', () => {
     actionReadinessBase: jest.fn(async () => ({
       status: 'delivered',
       hasLines: true,
+      lineIds: ['line-id'],
       cancelLineIds: ['line-id'],
       fulfillmentOrderId: 'fulfillment-id',
       fulfillmentWarehouseId: 'warehouse-id',
       fulfillmentOrderCount: 1,
     })),
     liveShipmentsOfOrder: jest.fn(async () => [] as { id: string; status: string; supplierHandoffId: string | null }[]),
+    boxWorkRefusal: jest.fn(async () => null as { code: string; message: string } | null),
   };
   const salesOrders = { cancellableQuantities: jest.fn(async () => new Map([['line-id', 1]])) };
+  const composition = {
+    boxesOfLines: jest.fn(async () => new Map()),
+    linesInSupplierShipment: jest.fn(async () => new Set<string>()),
+  };
   const checkpoints = { check: jest.fn(() => true) };
   const reader = new OrderActionReadinessReader(
     db as never,
     targets as never,
     salesOrders as never,
     checkpoints as never,
+    composition as never,
   );
 
   beforeEach(() => {
@@ -42,6 +49,7 @@ describe('OrderActionReadinessReader', () => {
     targets.actionReadinessBase.mockResolvedValue({
       status: 'delivered',
       hasLines: true,
+      lineIds: ['line-id'],
       cancelLineIds: ['line-id'],
       fulfillmentOrderId: 'fulfillment-id',
       fulfillmentWarehouseId: 'warehouse-id',
@@ -51,6 +59,9 @@ describe('OrderActionReadinessReader', () => {
     salesOrders.cancellableQuantities.mockResolvedValue(new Map([['line-id', 1]]));
     jest.mocked(purchasedRemainingByLine).mockResolvedValue(new Map([['line-id', 2]]));
     checkpoints.check.mockReturnValue(true);
+    composition.boxesOfLines.mockResolvedValue(new Map());
+    composition.linesInSupplierShipment.mockResolvedValue(new Set());
+    targets.boxWorkRefusal.mockResolvedValue(null);
   });
 
   it('배송 완료에도 남은 일부 수량이 있으면 취소를 시작할 수 있다', async () => {
@@ -87,10 +98,81 @@ describe('OrderActionReadinessReader', () => {
     expect(result.actions.send_extra.state).toBe('can_start');
   });
 
+  it('모든 상품 줄이 이미 나간 상자에 담겼으면 상품 바꾸기를 막는다', async () => {
+    composition.boxesOfLines.mockResolvedValue(
+      new Map([
+        ['line-id', [{ shipmentId: 'shipped-box', status: 'shipped', batchId: null, hasActiveWaybill: false }]],
+      ]),
+    );
+
+    const result = await reader.read('order-id', actor);
+
+    expect(result.actions.line_composition).toMatchObject({ state: 'blocked', reasonCode: 'ORDER_EDIT_BOX_NOT_DRAFT' });
+    expect(composition.boxesOfLines).toHaveBeenCalledWith(tx, ['line-id']);
+  });
+
+  it('모든 상품 줄이 입점사 상자에 있으면 상품 바꾸기를 막는다', async () => {
+    composition.linesInSupplierShipment.mockResolvedValue(new Set(['line-id']));
+
+    const result = await reader.read('order-id', actor);
+
+    expect(result.actions.line_composition).toMatchObject({ state: 'blocked', reasonCode: 'ORDER_EDIT_BLOCKED' });
+  });
+
+  it('작성 중 상자라도 살아 있는 송장이 있으면 상품 바꾸기를 막는다', async () => {
+    composition.boxesOfLines.mockResolvedValue(
+      new Map([['line-id', [{ shipmentId: 'draft-box', status: 'draft', batchId: null, hasActiveWaybill: true }]]]),
+    );
+
+    const result = await reader.read('order-id', actor);
+
+    expect(result.actions.line_composition.reasonCode).toBe('ORDER_EDIT_BOX_NOT_DRAFT');
+  });
+
+  it('집품이 남은 상자의 거절 문구를 미리보기 그대로 돌려준다', async () => {
+    composition.boxesOfLines.mockResolvedValue(
+      new Map([['line-id', [{ shipmentId: 'draft-box', status: 'draft', batchId: null, hasActiveWaybill: false }]]]),
+    );
+    targets.boxWorkRefusal.mockResolvedValue({
+      code: 'ORDER_EDIT_BOX_IN_WORK',
+      message: '집품된 수량이 있습니다. 집품을 되돌린 뒤 다시 하세요',
+    });
+
+    const result = await reader.read('order-id', actor);
+
+    expect(result.actions.line_composition).toMatchObject({
+      state: 'blocked',
+      reasonCode: 'ORDER_EDIT_BOX_IN_WORK',
+      reasonMessage: '집품된 수량이 있습니다. 집품을 되돌린 뒤 다시 하세요',
+    });
+  });
+
+  it('막힌 상자와 함께 바꿀 수 있는 줄이 하나라도 있으면 상품 바꾸기를 연다', async () => {
+    targets.actionReadinessBase.mockResolvedValue({
+      status: 'paid',
+      hasLines: true,
+      lineIds: ['blocked-line', 'open-line'],
+      cancelLineIds: ['blocked-line', 'open-line'],
+      fulfillmentOrderId: 'fulfillment-id',
+      fulfillmentWarehouseId: 'warehouse-id',
+      fulfillmentOrderCount: 1,
+    });
+    composition.boxesOfLines.mockResolvedValue(
+      new Map([
+        ['blocked-line', [{ shipmentId: 'shipped-box', status: 'shipped', batchId: null, hasActiveWaybill: false }]],
+      ]),
+    );
+
+    const result = await reader.read('order-id', actor);
+
+    expect(result.actions.line_composition.state).toBe('can_start');
+  });
+
   it('수령인 상자가 없고 창고 출고주문이 없으면 입력 전 거절 사유를 준다', async () => {
     targets.actionReadinessBase.mockResolvedValue({
       status: 'paid',
       hasLines: true,
+      lineIds: ['line-id'],
       cancelLineIds: ['line-id'],
       fulfillmentOrderId: null as never,
       fulfillmentWarehouseId: null as never,
@@ -115,6 +197,7 @@ describe('OrderActionReadinessReader', () => {
     });
     expect(salesOrders.cancellableQuantities).not.toHaveBeenCalled();
     expect(purchasedRemainingByLine).not.toHaveBeenCalled();
+    expect(composition.boxesOfLines).not.toHaveBeenCalled();
   });
 
   it('주문이 없으면 권한·수량 조회 전에 404로 끝난다', async () => {
@@ -128,6 +211,7 @@ describe('OrderActionReadinessReader', () => {
     targets.actionReadinessBase.mockResolvedValue({
       status: 'paid',
       hasLines: true,
+      lineIds: ['line-id'],
       cancelLineIds: ['line-id'],
       fulfillmentOrderId: 'fulfillment-id',
       fulfillmentWarehouseId: 'warehouse-id',
@@ -193,6 +277,7 @@ describe('OrderActionReadinessReader', () => {
     targets.actionReadinessBase.mockResolvedValue({
       status: 'paid',
       hasLines: true,
+      lineIds: ['line-id'],
       cancelLineIds: ['line-id'],
       fulfillmentOrderId: 'fulfillment-id',
       fulfillmentWarehouseId: 'warehouse-id',

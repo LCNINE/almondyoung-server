@@ -60,6 +60,7 @@ jobs:
           apps/core/src/modules/order-edit/handlers/cancel-independent-commit.integration.spec.ts
           apps/core/src/modules/order-edit/order-edit-outcome.reader.integration.spec.ts
           apps/core/src/modules/order-edit/handlers/cancel.handler.integration.spec.ts
+          apps/core/src/modules/order-edit/handlers/line-composition.handler.integration.spec.ts
           apps/core/src/modules/order-edit/handlers/send-extra.handler.integration.spec.ts
           apps/core/src/modules/sales-order/extra-send/extra-send-line.creator.integration.spec.ts
           apps/core/src/modules/sales-order/order-work-view/order-work-view.reader.integration.spec.ts

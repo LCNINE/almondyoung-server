@@ -5,6 +5,7 @@ export type OrderAction = 'cancel' | 'recipient' | 'line_composition' | 'send_ex
 export type ActionReadiness = {
   state: 'can_start' | 'blocked' | 'hidden';
   reasonCode: string | null;
+  reasonMessage?: string;
   requiredPermissions: string[];
 };
 
@@ -15,6 +16,8 @@ export type OrderActionFacts = {
   hasLines: boolean;
   cancelable: boolean;
   recipientReasonCode?: string;
+  lineCompositionReasonCode?: string;
+  lineCompositionReasonMessage?: string;
   sendExtraReasonCode?: string;
   permissions: ReadonlySet<string>;
 };
@@ -32,6 +35,7 @@ function verdict(
   facts: Pick<OrderActionFacts, 'permissions'>,
   state: ActionReadiness['state'],
   reasonCode: string | null = null,
+  reasonMessage?: string,
 ): ActionReadiness {
   if (state === 'hidden') {
     return { state, reasonCode, requiredPermissions: [] };
@@ -48,7 +52,7 @@ function verdict(
   }
 
   if (state === 'blocked') {
-    return { state, reasonCode, requiredPermissions: [] };
+    return { state, reasonCode, requiredPermissions: [], ...(reasonMessage ? { reasonMessage } : {}) };
   }
 
   return { state, reasonCode: null, requiredPermissions: [] };
@@ -71,7 +75,15 @@ export function orderActionReadinessOf(facts: OrderActionFacts): Record<OrderAct
     line_composition:
       !closed && !facts.hasLines
         ? verdict('line_composition', facts, 'blocked', 'ORDER_EDIT_NOTHING_TO_CHANGE')
-        : verdict('line_composition', facts, editState),
+        : !closed && facts.lineCompositionReasonCode
+          ? verdict(
+              'line_composition',
+              facts,
+              'blocked',
+              facts.lineCompositionReasonCode,
+              facts.lineCompositionReasonMessage,
+            )
+          : verdict('line_composition', facts, editState),
     send_extra:
       !closed && facts.sendExtraReasonCode
         ? verdict('send_extra', facts, 'blocked', facts.sendExtraReasonCode)

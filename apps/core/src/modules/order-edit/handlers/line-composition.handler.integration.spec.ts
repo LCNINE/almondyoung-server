@@ -11,6 +11,8 @@ import {
   wireLogistics,
 } from '../../fulfillment/services/__support__';
 import { wireLineCompositionEdit } from '../../fulfillment/line-composition-edit/__support__/line-composition-edit-wiring';
+import { boxLinesOf, seedOrderWithDraftBox } from '../../fulfillment/draft-box/__support__/draft-box-fixtures';
+import { readLineQuantities } from '../../sales-order/line-quantities/line-quantities.reader';
 import {
   addOrder,
   addSku,
@@ -18,6 +20,8 @@ import {
   seedWorld,
 } from '../../fulfillment/stock-allocation/__support__/allocation-world';
 import { wireOrderEdit } from '../__support__/order-edit-wiring';
+import { seedSupplier } from '../__support__/supplier-fixture';
+import { OrderActionReadinessReader } from '../order-action-readiness.reader';
 import { OrderEditPreviewStaleError, OrderEditRefusedError } from '../order-edit.errors';
 import { OrderEditTargetReader } from '../order-edit-target.reader';
 import { LineCompositionEditHandler } from './line-composition.handler';
@@ -54,7 +58,29 @@ describeIfDb('LineCompositionEditHandler', () => {
     const kernel = wireLineCompositionEdit(dbService, wired);
     const handler = new LineCompositionEditHandler(kernel.service, kernel.reader, new OrderEditTargetReader());
     const { manager } = wireOrderEdit(dbService, [handler], checkpoints);
-    return { wired, kernel, manager };
+    const readiness = new OrderActionReadinessReader(
+      dbService,
+      new OrderEditTargetReader(),
+      {} as never,
+      createCheckpointsForTesting({ master: ['order.order.edit', 'order.matching.write'] }),
+      kernel.reader,
+    );
+    return { wired, kernel, manager, readiness };
+  }
+
+  async function previewLine(
+    tx: DbTx,
+    manager: ReturnType<typeof wire>['manager'],
+    orderId: string,
+    lineId: string,
+    skuId: string,
+  ) {
+    return manager.preview(
+      orderId,
+      { kind: 'line_composition', salesOrderLineId: lineId, items: [{ skuId, qtyPerUnit: 1 }] },
+      MASTER,
+      tx,
+    );
   }
 
   async function lineIdOf(tx: DbTx, salesOrderId: string): Promise<string> {
@@ -178,6 +204,190 @@ describeIfDb('LineCompositionEditHandler', () => {
       );
       expect(seen.allowed).toBe(false);
       expect(seen.refusal?.code).toBe('ORDER_EDIT_BOX_NOT_DRAFT');
+    });
+  });
+
+  it('readiness and preview refuse a line in a shipped box with the same reason', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { wired, manager, readiness } = wire(tx);
+      const fx = await seedOrderWithDraftBox(tx, wired, {
+        lines: [{ quantity: 1, qtyPerUnits: [1] }],
+        spareSkus: 1,
+      });
+      await tx.update(wmsTables.shipments).set({ status: 'shipped' }).where(eq(wmsTables.shipments.id, fx.shipmentId));
+
+      const action = (await readiness.read(fx.salesOrderId, MASTER)).actions.line_composition;
+      const preview = await previewLine(tx, manager, fx.salesOrderId, fx.lineIds[0], fx.spareSkuIds[0]);
+
+      expect(action).toMatchObject({ state: 'blocked', reasonCode: 'ORDER_EDIT_BOX_NOT_DRAFT' });
+      expect(action.reasonCode).toBe(preview.refusal?.code);
+    });
+  });
+
+  it('readiness and preview refuse a line in a supplier box with the same reason', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { wired, manager, readiness } = wire(tx);
+      const fx = await seedOrderWithDraftBox(tx, wired, {
+        lines: [{ quantity: 1, qtyPerUnits: [1] }],
+        spareSkus: 1,
+      });
+      const supplierId = await seedSupplier(tx, fx.skuIdsByLine[0][0]);
+      await tx
+        .update(wmsTables.shipments)
+        .set({ supplierId, warehouseId: null })
+        .where(eq(wmsTables.shipments.id, fx.shipmentId));
+
+      const action = (await readiness.read(fx.salesOrderId, MASTER)).actions.line_composition;
+      const preview = await previewLine(tx, manager, fx.salesOrderId, fx.lineIds[0], fx.spareSkuIds[0]);
+
+      expect(action).toMatchObject({ state: 'blocked', reasonCode: 'ORDER_EDIT_BLOCKED' });
+      expect(action.reasonCode).toBe(preview.refusal?.code);
+    });
+  });
+
+  it('readiness opens when another line remains editable beside a shipped box', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { wired, manager, readiness } = wire(tx);
+      const fx = await seedOrderWithDraftBox(tx, wired, {
+        lines: [
+          { quantity: 1, qtyPerUnits: [1] },
+          { quantity: 1, qtyPerUnits: [1] },
+        ],
+        spareSkus: 1,
+      });
+      const second = (await boxLinesOf(tx, fx.shipmentId)).find((line) => line.salesOrderLineId === fx.lineIds[1]);
+      const [draft] = await tx
+        .insert(wmsTables.shipments)
+        .values({ warehouseId: fx.warehouseId, status: 'draft' })
+        .returning({ id: wmsTables.shipments.id });
+      await tx
+        .update(wmsTables.shipmentLines)
+        .set({ shipmentId: draft.id })
+        .where(eq(wmsTables.shipmentLines.id, second?.id ?? ''));
+      await tx.update(wmsTables.shipments).set({ status: 'shipped' }).where(eq(wmsTables.shipments.id, fx.shipmentId));
+
+      const action = (await readiness.read(fx.salesOrderId, MASTER)).actions.line_composition;
+      const blocked = await previewLine(tx, manager, fx.salesOrderId, fx.lineIds[0], fx.spareSkuIds[0]);
+      const open = await previewLine(tx, manager, fx.salesOrderId, fx.lineIds[1], fx.spareSkuIds[0]);
+
+      expect(action.state).toBe('can_start');
+      expect(blocked.refusal?.code).toBe('ORDER_EDIT_BOX_NOT_DRAFT');
+      expect(open.allowed).toBe(true);
+    });
+  });
+
+  it('a fully cancelled line blocks readiness, preview, and apply without a saved edit', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { manager, readiness } = wire(tx);
+      const world = await seedWorld(tx, 5);
+      const { salesOrderId, lineIds } = await seedSalesOrder(tx, {
+        lines: [{ variantId: randomUUID(), quantity: 1 }],
+      });
+      const edit = {
+        kind: 'line_composition' as const,
+        salesOrderLineId: lineIds[0],
+        items: [{ skuId: world.skuId, qtyPerUnit: 1 }],
+      };
+      const before = await manager.preview(salesOrderId, edit, MASTER, tx);
+      expect(before.allowed).toBe(true);
+
+      const [cancellation] = await tx
+        .insert(wmsTables.salesOrderCancellations)
+        .values({ salesOrderId, cancellationScope: 'partial' })
+        .returning({ id: wmsTables.salesOrderCancellations.id });
+      await tx.insert(wmsTables.salesOrderCancellationLines).values({
+        cancellationId: cancellation.id,
+        salesOrderId,
+        salesOrderLineId: lineIds[0],
+        quantity: 1,
+        shipmentPhase: 'before_shipment',
+      });
+
+      expect((await readLineQuantities(tx, salesOrderId)).get(lineIds[0])?.remaining).toBe(0);
+
+      const action = (await readiness.read(salesOrderId, MASTER)).actions.line_composition;
+      const preview = await previewLine(tx, manager, salesOrderId, lineIds[0], world.skuId);
+
+      expect(action).toMatchObject({ state: 'blocked', reasonCode: 'LINE_COMPOSITION_NO_REMAINING' });
+      expect(preview.refusal).toMatchObject({
+        code: action.reasonCode,
+        message: '취소되지 않고 남은 수량이 없어 바꿀 수 없습니다. 취소 내역을 확인하세요.',
+      });
+      await expect(
+        manager.apply(
+          { salesOrderId, edit, previewToken: before.token as string, ...REASON },
+          `k-cancelled-${randomUUID()}`,
+          MASTER,
+          tx,
+        ),
+      ).rejects.toMatchObject({ code: 'LINE_COMPOSITION_NO_REMAINING' });
+      expect(await amendmentsOf(tx, salesOrderId)).toHaveLength(0);
+    });
+  });
+
+  it('a partially cancelled line and an added zero-price line can still be changed', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { manager, readiness } = wire(tx);
+      const world = await seedWorld(tx, 5);
+      const { salesOrderId, lineIds } = await seedSalesOrder(tx, {
+        lines: [
+          { variantId: randomUUID(), quantity: 2 },
+          { variantId: randomUUID(), quantity: 1 },
+        ],
+      });
+      await tx
+        .update(wmsTables.salesOrderLines)
+        .set({ unitPrice: 0, extraSendReason: 'sample' })
+        .where(eq(wmsTables.salesOrderLines.id, lineIds[1]));
+      const [cancellation] = await tx
+        .insert(wmsTables.salesOrderCancellations)
+        .values({ salesOrderId, cancellationScope: 'partial' })
+        .returning({ id: wmsTables.salesOrderCancellations.id });
+      await tx.insert(wmsTables.salesOrderCancellationLines).values({
+        cancellationId: cancellation.id,
+        salesOrderId,
+        salesOrderLineId: lineIds[0],
+        quantity: 1,
+        shipmentPhase: 'before_shipment',
+      });
+
+      expect((await readiness.read(salesOrderId, MASTER)).actions.line_composition.state).toBe('can_start');
+      for (const lineId of lineIds) {
+        expect((await previewLine(tx, manager, salesOrderId, lineId, world.skuId)).allowed).toBe(true);
+      }
+    });
+  });
+
+  it('a cancelled line does not hide the shipped-box reason on another line', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { wired, manager, readiness } = wire(tx);
+      const fx = await seedOrderWithDraftBox(tx, wired, {
+        lines: [
+          { quantity: 1, qtyPerUnits: [1] },
+          { quantity: 1, qtyPerUnits: [1] },
+        ],
+        spareSkus: 1,
+      });
+      const [cancellation] = await tx
+        .insert(wmsTables.salesOrderCancellations)
+        .values({ salesOrderId: fx.salesOrderId, cancellationScope: 'partial' })
+        .returning({ id: wmsTables.salesOrderCancellations.id });
+      await tx.insert(wmsTables.salesOrderCancellationLines).values({
+        cancellationId: cancellation.id,
+        salesOrderId: fx.salesOrderId,
+        salesOrderLineId: fx.lineIds[0],
+        quantity: 1,
+        shipmentPhase: 'before_shipment',
+      });
+      await tx.update(wmsTables.shipments).set({ status: 'shipped' }).where(eq(wmsTables.shipments.id, fx.shipmentId));
+
+      const action = (await readiness.read(fx.salesOrderId, MASTER)).actions.line_composition;
+      const cancelled = await previewLine(tx, manager, fx.salesOrderId, fx.lineIds[0], fx.spareSkuIds[0]);
+      const shipped = await previewLine(tx, manager, fx.salesOrderId, fx.lineIds[1], fx.spareSkuIds[0]);
+
+      expect(action).toMatchObject({ state: 'blocked', reasonCode: 'ORDER_EDIT_BOX_NOT_DRAFT' });
+      expect(cancelled.refusal?.code).toBe('LINE_COMPOSITION_NO_REMAINING');
+      expect(shipped.refusal?.code).toBe(action.reasonCode);
     });
   });
 

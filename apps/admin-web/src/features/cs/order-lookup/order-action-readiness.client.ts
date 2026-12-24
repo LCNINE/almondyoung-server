@@ -10,6 +10,7 @@ export type OrderReadinessAction =
 export type ActionReadiness = {
   state: 'can_start' | 'blocked' | 'hidden';
   reasonCode: string | null;
+  reasonMessage?: string;
   requiredPermissions: string[];
 };
 

@@ -85,3 +85,15 @@ it('상자가 없거나 창고 출고주문이 없으면 입력창 대신 이유
   expect(result.recipient).toMatchObject({ state: 'blocked', reasonCode: 'RECIPIENT_NO_BOX' });
   expect(result.send_extra).toMatchObject({ state: 'blocked', reasonCode: 'SEND_EXTRA_NO_FULFILLMENT_ORDER' });
 });
+
+it('상품 줄이 모두 막혔으면 미리보기의 거절 코드로 작업 시작을 막는다', () => {
+  const result = orderActionReadinessOf({
+    orderStatus: 'paid',
+    hasLines: true,
+    cancelable: true,
+    lineCompositionReasonCode: 'ORDER_EDIT_BOX_NOT_DRAFT',
+    permissions: rights,
+  });
+
+  expect(result.line_composition).toMatchObject({ state: 'blocked', reasonCode: 'ORDER_EDIT_BOX_NOT_DRAFT' });
+});

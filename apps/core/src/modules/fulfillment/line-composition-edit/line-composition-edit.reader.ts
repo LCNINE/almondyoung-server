@@ -28,11 +28,11 @@ const DEAD_SHIPMENT_STATUSES = ['canceled', 'superseded'] as const;
 /**
  * 그 판매주문 라인의 FO 항목이 열린 입점사 상자(`supplier_id IS NOT NULL`, ACTIVE 상태)에 담긴 줄을 찾는 서브쿼리.
  * 단일 라인 가드(`lineInSupplierShipment`)와 일괄 적용 후보(`existingLineCandidates`)가 이 한 술어를 같이 써서 어긋나지 않게 한다.
- * `lineIdText` 는 text 로 맞춘 라인 id(fulfillment_order_items.sales_order_line_id 가 varchar).
+ * `linePredicate` 는 FO 항목의 판매 줄 id 조건이다(기존 개별 조회와 readiness 묶음 조회가 공유).
  */
-function supplierShipmentLineOf(trx: DbTx, lineIdText: SQL) {
+function supplierShipmentLineOf(trx: DbTx, linePredicate: SQL) {
   return trx
-    .select({ id: wmsTables.shipmentLines.id, x: sql`1` })
+    .select({ id: wmsTables.shipmentLines.id, lineId: wmsTables.fulfillmentOrderItems.salesOrderLineId, x: sql`1` })
     .from(wmsTables.shipmentLines)
     .innerJoin(wmsTables.shipments, eq(wmsTables.shipments.id, wmsTables.shipmentLines.shipmentId))
     .innerJoin(
@@ -41,7 +41,7 @@ function supplierShipmentLineOf(trx: DbTx, lineIdText: SQL) {
     )
     .where(
       and(
-        eq(wmsTables.fulfillmentOrderItems.salesOrderLineId, lineIdText),
+        linePredicate,
         isNotNull(wmsTables.shipments.supplierId),
         inArray(wmsTables.shipments.status, [...ACTIVE_SHIPMENT_STATUSES]),
       ),
@@ -102,8 +102,22 @@ export class LineCompositionEditReader {
    * 입점사 상자는 입점사에게 가는 몫이라 창고 구성 편집이 닿을 수 없다. 옛 FO 단위 직배 모드 판별은 PR 8 이 걷었다.
    */
   async lineInSupplierShipment(trx: DbTx, salesOrderLineId: string): Promise<boolean> {
-    const [row] = await supplierShipmentLineOf(trx, sql`${salesOrderLineId}`).limit(1);
+    const [row] = await supplierShipmentLineOf(
+      trx,
+      eq(wmsTables.fulfillmentOrderItems.salesOrderLineId, sql`${salesOrderLineId}`),
+    ).limit(1);
     return Boolean(row);
+  }
+
+  /** 미리보기와 같은 입점사 상자 술어로 여러 줄을 한 번에 가린다. */
+  async linesInSupplierShipment(trx: DbTx, salesOrderLineIds: readonly string[]): Promise<Set<string>> {
+    if (salesOrderLineIds.length === 0) return new Set();
+
+    const rows = await supplierShipmentLineOf(
+      trx,
+      inArray(wmsTables.fulfillmentOrderItems.salesOrderLineId, [...salesOrderLineIds]),
+    );
+    return new Set(rows.flatMap((row) => (row.lineId ? [row.lineId] : [])));
   }
 
   async lineHasFulfillmentItems(trx: DbTx, salesOrderLineId: string): Promise<boolean> {
@@ -258,7 +272,9 @@ export class LineCompositionEditReader {
             isNotNull(lines.compositionSource),
             sql`${items.qty} - ${items.shippedQty} - ${items.canceledQty} > 0`,
             // 라인 단위로 뺀다 — [창고 SKU, 직배 SKU] 섞인 라인은 창고 FOI 가 있어도 단일 라인 가드(lineInSupplierShipment)와 같이 막는다
-            notExists(supplierShipmentLineOf(trx, sql`${lines.id}::text`)),
+            notExists(
+              supplierShipmentLineOf(trx, eq(wmsTables.fulfillmentOrderItems.salesOrderLineId, sql`${lines.id}::text`)),
+            ),
             notInArray(orders.status, [...CLOSED_FULFILLMENT_ORDER_STATUSES]),
             notInArray(salesOrders.status, [...CLOSED_SALES_ORDER_STATUSES, 'cancelled']),
           ),

@@ -91,6 +91,10 @@ describeIfDb('SendExtraEditHandler', () => {
       new OrderEditTargetReader(),
       {} as never,
       checkpoints,
+      {
+        boxesOfLines: async () => new Map(),
+        linesInSupplierShipment: async () => new Set(),
+      } as never,
     );
   }
 
