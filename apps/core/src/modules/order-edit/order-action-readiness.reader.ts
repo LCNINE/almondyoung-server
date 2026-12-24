@@ -6,6 +6,8 @@ import { and, gt, inArray, sql } from 'drizzle-orm';
 import { authzSubjectOf } from '../../platform/auth/system-actor';
 import { DbTx, wmsSchema, wmsTables } from '../inventory/schema/inventory.schema';
 import { ShipmentPlanningActor } from '../fulfillment/dto/shipment-planning.dto';
+import { LineCompositionEditReader } from '../fulfillment/line-composition-edit/line-composition-edit.reader';
+import { isBlockingBox } from '../fulfillment/line-composition-edit/line-composition-edit.types';
 import { loadStockHoldScope } from '../fulfillment/stock-hold/stock-hold-scope';
 import { SalesOrdersService } from '../sales-order/services/sales-orders.service';
 import {
@@ -60,6 +62,7 @@ export class OrderActionReadinessReader {
     private readonly targets: OrderEditTargetReader,
     private readonly salesOrders: SalesOrdersService,
     private readonly checkpoints: PermissionCheckpoints,
+    private readonly compositions: LineCompositionEditReader,
   ) {}
 
   read(salesOrderId: string, actor: ShipmentPlanningActor): Promise<OrderActionReadinessResponse> {
@@ -87,6 +90,14 @@ export class OrderActionReadinessReader {
         ? []
         : await this.targets.liveShipmentsOfOrder(tx, salesOrderId);
       const recipientReasonCode = recipientBlockOf(liveBoxes);
+
+      const lineCompositionRefusal =
+        base.hasLines &&
+        !CLOSED_ORDER_STATUSES.includes(base.status) &&
+        permissions.has('order.order.edit') &&
+        permissions.has('order.matching.write')
+          ? await this.lineCompositionRefusal(tx, base.lineIds)
+          : undefined;
 
       const purchasedRemaining =
         !CLOSED_ORDER_STATUSES.includes(base.status) &&
@@ -122,6 +133,8 @@ export class OrderActionReadinessReader {
           hasLines: base.hasLines,
           cancelable,
           recipientReasonCode,
+          lineCompositionReasonCode: lineCompositionRefusal?.code,
+          lineCompositionReasonMessage: lineCompositionRefusal?.message,
           sendExtraReasonCode,
           permissions,
         }),
@@ -135,6 +148,47 @@ export class OrderActionReadinessReader {
 
     const quantities = await this.salesOrders.cancellableQuantities(salesOrderId, lineIds, tx);
     return [...quantities.values()].some((quantity) => quantity > 0);
+  }
+
+  /** 미리보기와 같은 상자·입점사 판정을 줄마다 보되, 하나라도 열리면 시작한다. */
+  private async lineCompositionRefusal(
+    tx: DbTx,
+    lineIds: string[],
+  ): Promise<{ code: string; message?: string } | undefined> {
+    const boxesByLine = await this.compositions.boxesOfLines(tx, lineIds);
+    const supplierLines = await this.compositions.linesInSupplierShipment(tx, lineIds);
+    const workReasons = new Map<string, { code: string; message: string } | null>();
+    let blockedReason: { code: string; message?: string } | undefined;
+
+    for (const lineId of lineIds) {
+      const boxes = boxesByLine.get(lineId) ?? [];
+      if (boxes.some(isBlockingBox)) {
+        blockedReason ??= { code: 'ORDER_EDIT_BOX_NOT_DRAFT' };
+        continue;
+      }
+
+      let workReason: { code: string; message: string } | null = null;
+      for (const box of boxes) {
+        if (!workReasons.has(box.shipmentId)) {
+          workReasons.set(box.shipmentId, await this.targets.boxWorkRefusal(tx, box.shipmentId));
+        }
+        workReason = workReasons.get(box.shipmentId) ?? null;
+        if (workReason) break;
+      }
+      if (workReason) {
+        blockedReason ??= workReason;
+        continue;
+      }
+
+      if (supplierLines.has(lineId)) {
+        blockedReason ??= { code: 'ORDER_EDIT_BLOCKED' };
+        continue;
+      }
+
+      return undefined;
+    }
+
+    return blockedReason;
   }
 
   private async holdReadiness(tx: DbTx, shipmentId: string): Promise<HoldReadiness> {

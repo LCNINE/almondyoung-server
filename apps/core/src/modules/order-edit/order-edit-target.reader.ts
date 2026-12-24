@@ -99,6 +99,7 @@ export class OrderEditTargetReader {
   ): Promise<{
     status: string;
     hasLines: boolean;
+    lineIds: string[];
     cancelLineIds: string[];
     fulfillmentOrderId: string | null;
     fulfillmentWarehouseId: string | null;
@@ -112,6 +113,11 @@ export class OrderEditTargetReader {
         status: orders.status,
         hasLines: sql<boolean>`exists (
           select 1 from ${lines} where ${lines.salesOrderId} = ${orders.id}
+        )`,
+        lineIds: sql<string[]>`(
+          select coalesce(array_agg(${lines.id} order by ${lines.createdAt}, ${lines.id}), '{}'::uuid[])
+          from ${lines}
+          where ${lines.salesOrderId} = ${orders.id}
         )`,
         cancelLineIds: sql<string[]>`(
           select coalesce(array_agg(${lines.id}), '{}'::uuid[])

@@ -33,3 +33,30 @@ it('전량 취소된 주문의 추가 발송은 미리보기와 같은 이유로
     '취소되지 않고 남은 주문 상품이 없어 보낼 것을 더할 수 없습니다. 취소 내역을 확인하세요.'
   );
 });
+
+it('막힌 상품 바꾸기는 미리보기와 같은 이유를 보인다', () => {
+  expect(
+    readinessReason({
+      state: 'blocked',
+      reasonCode: 'ORDER_EDIT_BOX_NOT_DRAFT',
+      requiredPermissions: [],
+    })
+  ).toBe(
+    '작성 중이 아닌 상자에 담겨 있습니다. 출고 준비에서 빼기로 작성 중으로 되돌린 뒤 다시 하세요'
+  );
+  expect(
+    readinessReason({
+      state: 'blocked',
+      reasonCode: 'ORDER_EDIT_BLOCKED',
+      requiredPermissions: [],
+    })
+  ).toBe('입점사 상자에 담긴 상품은 바꿀 수 없습니다');
+  expect(
+    readinessReason({
+      state: 'blocked',
+      reasonCode: 'ORDER_EDIT_BOX_IN_WORK',
+      reasonMessage: '집품된 수량이 있습니다. 집품을 되돌린 뒤 다시 하세요',
+      requiredPermissions: [],
+    })
+  ).toBe('집품된 수량이 있습니다. 집품을 되돌린 뒤 다시 하세요');
+});
