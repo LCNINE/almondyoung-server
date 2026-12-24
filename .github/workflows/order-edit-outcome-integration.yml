@@ -7,6 +7,7 @@ on:
       - '.github/workflows/order-edit-outcome-integration.yml'
       - 'apps/core/src/modules/order-edit/**'
       - 'apps/core/src/modules/sales-order/extra-send/**'
+      - 'apps/core/src/modules/sales-order/order-work-view/**'
       - 'apps/core/src/modules/sales-order/channel-cancel-request/__support__/cancel-request.fixtures.ts'
       - 'apps/admin-web/src/lib/api/domains/orders/order-edit-outcome.client*'
       - 'apps/admin-web/src/app/api/proxy/_lib/forward*'
@@ -61,3 +62,4 @@ jobs:
           apps/core/src/modules/order-edit/handlers/cancel.handler.integration.spec.ts
           apps/core/src/modules/order-edit/handlers/send-extra.handler.integration.spec.ts
           apps/core/src/modules/sales-order/extra-send/extra-send-line.creator.integration.spec.ts
+          apps/core/src/modules/sales-order/order-work-view/order-work-view.reader.integration.spec.ts

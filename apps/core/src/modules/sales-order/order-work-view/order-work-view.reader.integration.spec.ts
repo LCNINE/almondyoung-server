@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import { eq } from 'drizzle-orm';
 import { salesOrderContacts } from '../../customer-service/schema/customer-service.schema';
 import { DbTx, wmsTables } from '../../inventory/schema/inventory.schema';
+import { LINE_COMPOSITION_MATCHING_REASON } from '../../fulfillment/line-composition-edit/line-composition-edit.manager';
 import {
   inRollbackTx,
   makeDb,
@@ -393,6 +394,7 @@ describeIfDb('OrderWorkViewReader (DB integration, rollback-only)', () => {
           { type: 'quantity_correction', salesOrderLineId: line.id },
           { type: 'quantity_correction', salesOrderLineId: line.id },
           { type: 'cancel_line', salesOrderLineId: line.id },
+          { type: 'recipient', shipmentIds: [], fields: ['recipientName'] },
         ],
         occurredAt: new Date('2026-01-04T00:00:00Z'),
       });
@@ -456,6 +458,114 @@ describeIfDb('OrderWorkViewReader (DB integration, rollback-only)', () => {
         ['address', true, null],
         ['product_change', false, line.id],
       ]);
+    });
+  });
+
+  it('출고주문 전후 상품 바꾸기를 해당 줄에 한 번씩만 기록하고 매칭 일괄 적용은 제외한다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const reader = new OrderWorkViewReader(ambientDbService(tx));
+      const orderId = await seedOrder(tx);
+      const changed = await seedLine(tx, orderId, 1);
+      const other = await seedLine(tx, orderId, 2);
+      const at = new Date('2026-01-04T00:00:00Z');
+
+      await tx.insert(wmsTables.salesOrderAmendments).values({
+        salesOrderId: orderId,
+        amendmentKind: 'fulfillment_only',
+        status: 'applied',
+        deltas: [{ type: 'line_composition', salesOrderLineId: changed.id }],
+        occurredAt: at,
+      });
+
+      const [before] = await reader.forOrders([orderId], tx);
+      expect(before.csRecords).toEqual([
+        expect.objectContaining({ type: 'product_change', done: true, salesOrderLineId: changed.id }),
+      ]);
+
+      await seedFulfillment(tx, orderId, null);
+      await tx.insert(wmsTables.salesOrderAmendments).values([
+        {
+          salesOrderId: orderId,
+          amendmentKind: 'fulfillment_only',
+          status: 'applied',
+          deltas: [
+            { type: 'line_composition', salesOrderLineId: changed.id },
+            { type: 'line_composition', salesOrderLineId: changed.id },
+          ],
+          occurredAt: new Date('2026-01-05T00:00:00Z'),
+        },
+        {
+          salesOrderId: orderId,
+          amendmentKind: 'fulfillment_only',
+          status: 'applied',
+          reasonCode: LINE_COMPOSITION_MATCHING_REASON,
+          deltas: [{ type: 'line_composition', salesOrderLineId: other.id }],
+          occurredAt: new Date('2026-01-06T00:00:00Z'),
+        },
+      ]);
+
+      const [after] = await reader.forOrders([orderId], tx);
+      expect(after.csRecords.map(({ type, salesOrderLineId }) => [type, salesOrderLineId])).toEqual([
+        ['product_change', changed.id],
+        ['product_change', changed.id],
+      ]);
+      expect(after.csRecords.filter((record) => record.salesOrderLineId === other.id)).toEqual([]);
+    });
+  });
+
+  it('더 보내기는 재발송의 원래 줄과 샘플·서비스의 새 줄에만 적용 기록을 싣는다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const reader = new OrderWorkViewReader(ambientDbService(tx));
+      const orderId = await seedOrder(tx);
+      const original = await seedLine(tx, orderId, 1);
+      const resend = await seedLine(tx, orderId, 2);
+      const sample = await seedLine(tx, orderId, 3);
+      const service = await seedLine(tx, orderId, 4);
+      const lines = [
+        { salesOrderLineId: resend.id, resendOfLineId: original.id, quantity: 1 },
+        { salesOrderLineId: sample.id, resendOfLineId: null, quantity: 2 },
+      ];
+
+      await tx.insert(wmsTables.salesOrderAmendments).values([
+        {
+          salesOrderId: orderId,
+          amendmentKind: 'fulfillment_only',
+          status: 'applied',
+          note: 'HIDDEN_FREE_TEXT',
+          deltas: [{ type: 'extra_send', reason: 'missing', lines: [lines[0]] }],
+          occurredAt: new Date('2026-01-01T00:00:00Z'),
+        },
+        {
+          salesOrderId: orderId,
+          amendmentKind: 'fulfillment_only',
+          status: 'applied',
+          deltas: [{ type: 'extra_send', reason: 'sample', lines: [lines[1]] }],
+          occurredAt: new Date('2026-01-02T00:00:00Z'),
+        },
+        {
+          salesOrderId: orderId,
+          amendmentKind: 'fulfillment_only',
+          status: 'applied',
+          deltas: [{ type: 'extra_send', reason: 'service', lines: [{ salesOrderLineId: service.id, quantity: 3 }] }],
+          occurredAt: new Date('2026-01-03T00:00:00Z'),
+        },
+        ...(['pending', 'settling', 'rejected'] as const).map((status, index) => ({
+          salesOrderId: orderId,
+          amendmentKind: 'fulfillment_only' as const,
+          status,
+          deltas: [{ type: 'extra_send', reason: 'damaged', lines: [lines[0]] }],
+          occurredAt: new Date(Date.UTC(2026, 0, index + 4)),
+        })),
+      ]);
+
+      const [order] = await reader.forOrders([orderId], tx);
+      expect(order.csRecords.map(({ salesOrderLineId, note, done }) => [salesOrderLineId, note, done])).toEqual([
+        [original.id, '누락 재발송 1개', true],
+        [sample.id, '샘플 더 보내기 2개', true],
+        [service.id, '서비스 더 보내기 3개', true],
+      ]);
+      expect(order.csRecords.some((record) => record.salesOrderLineId === resend.id)).toBe(false);
+      expect(JSON.stringify(order.csRecords)).not.toContain('HIDDEN_FREE_TEXT');
     });
   });
 
@@ -692,10 +802,7 @@ describeIfDb('OrderWorkViewReader (DB integration, rollback-only)', () => {
 
       const [order] = await reader.forOrders([orderId]);
 
-      expect(order.csRecords.map((record) => record.note).sort()).toEqual([
-        `${a} → ${c} (묶음)`,
-        `${b} → ${c} (묶음)`,
-      ]);
+      expect(order.csRecords.map((record) => record.note).sort()).toEqual([`${a} → ${c} (묶음)`, `${b} → ${c} (묶음)`]);
     });
   });
 
