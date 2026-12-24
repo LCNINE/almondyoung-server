@@ -2,6 +2,7 @@
 
 import { useOrderWorkView } from '@/lib/services/orders/order-work-view';
 import { CS_TYPE_LABEL } from '@/features/order/history/utils/cs-lines';
+import { extraSendNote } from './extra-send-note';
 
 const RECORD_TIME_FORMAT = new Intl.DateTimeFormat('ko-KR', {
   timeZone: 'Asia/Seoul',
@@ -59,6 +60,7 @@ export function OrderWorkRecords({ orderId }: { orderId: string }) {
             const occurredAt = new Date(record.at);
             const validTime = !Number.isNaN(occurredAt.getTime());
             const typeLabel = CS_TYPE_LABEL[record.type] ?? '유형 확인 필요';
+            const note = extraSendNote(record);
 
             return (
               <li
@@ -73,6 +75,7 @@ export function OrderWorkRecords({ orderId }: { orderId: string }) {
                 >
                   {record.done ? '처리완료' : '미처리'}
                 </span>
+                {note && <span className="text-gray-600">{note}</span>}
                 {validTime ? (
                   <time
                     dateTime={occurredAt.toISOString()}
