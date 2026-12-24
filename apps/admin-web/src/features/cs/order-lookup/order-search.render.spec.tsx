@@ -2129,7 +2129,9 @@ it('관리 화면은 기록 유형을 고를 때 한 입력만 보이고 각 초
     within(records).getByRole('region', { name: '주문 상담 접수' })
   ).toBeTruthy();
 
-  fireEvent.click(within(types).getByRole('button', { name: '메모' }));
+  fireEvent.click(
+    within(types).getByRole('button', { name: '메모 · 적던 글 있음' })
+  );
   expect(
     within(records).queryByRole('region', { name: '주문 상담 접수' })
   ).toBeNull();
@@ -2234,7 +2236,7 @@ it('관리 초안은 주문 A→B→A와 같은 주문의 상품 전환에 남�
   fireEvent.click(
     within(screen.getByRole('group', { name: '기록 유형' })).getByRole(
       'button',
-      { name: '메모' }
+      { name: '메모 · 적던 글 있음' }
     )
   );
   expect(
