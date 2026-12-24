@@ -1702,6 +1702,9 @@ export default function CsOrderLookup({
                   }
                 : undefined
             }
+            activeFulfillmentShipmentId={
+              management ? openFulfillmentWork?.shipmentId : undefined
+            }
             onStartIntake={
               management
                 ? (reason) => {

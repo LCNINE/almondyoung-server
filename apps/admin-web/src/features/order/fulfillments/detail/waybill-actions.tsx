@@ -473,17 +473,24 @@ export function WaybillActions({
         />
       )}
 
-      {leftoverVoids.map((request) => (
-        <PendingRequestNotice
-          key={request.idempotencyKey}
-          request={request}
-          onDismiss={() => forgetPending(request.idempotencyKey)}
-          onRedo={() => {
-            forgetPending(request.idempotencyKey);
-            openWithReason('void');
-          }}
-        />
-      ))}
+      {!dialogOnly &&
+        leftoverVoids.map((request) => (
+          <PendingRequestNotice
+            key={request.idempotencyKey}
+            request={request}
+            canRedo={
+              shown.includes('void') &&
+              canRun(useVoidWaybill) &&
+              !!voidTarget &&
+              !voidLockedReason &&
+              !pendingVoid
+            }
+            onDismiss={() => forgetPending(request.idempotencyKey)}
+            onRedo={() => {
+              openWithReason('void');
+            }}
+          />
+        ))}
 
       {((shown.includes('void') && canRun(useVoidWaybill)) ||
         (shown.includes('reissue') && canRun(useReissueWaybill))) &&

@@ -678,17 +678,30 @@ export function ShipmentActions({
           </Alert>
         )}
 
-      {leftovers.map((request) => (
-        <PendingRequestNotice
-          key={request.idempotencyKey}
-          request={request}
-          onDismiss={() => forgetPending(request.idempotencyKey)}
-          onRedo={() => {
-            forgetPending(request.idempotencyKey);
-            startAction(request.action);
-          }}
-        />
-      ))}
+      {!dialogOnly &&
+        leftovers.map((request) => (
+          <PendingRequestNotice
+            key={request.idempotencyKey}
+            request={request}
+            canRedo={
+              request.action === 'recall'
+                ? canRecall
+                : allowed.includes(request.action) &&
+                  (request.action !== 'split' || boxTotal > 1) &&
+                  canRun(
+                    request.action === 'split'
+                      ? useSplitShipment
+                      : request.action === 'recipient'
+                        ? useReviseShipmentRecipient
+                        : usePlanShipment
+                  )
+            }
+            onDismiss={() => forgetPending(request.idempotencyKey)}
+            onRedo={() => {
+              startAction(request.action);
+            }}
+          />
+        ))}
 
       {canConsolidate && (
         <ConsolidationSheet

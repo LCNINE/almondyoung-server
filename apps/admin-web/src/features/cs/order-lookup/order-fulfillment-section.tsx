@@ -16,6 +16,12 @@ import {
   foStatusLabel,
 } from '@/components/table/table-cells/fulfillment/fo-status-cell';
 import { shipmentStatusLabel } from '@/features/order/fulfillments/detail/fulfillment-labels';
+import { PendingRequestNotice } from '@/features/order/fulfillments/detail/pending-request-notice';
+import {
+  forgetPending,
+  usePendingRequests,
+  type PendingRequest,
+} from '@/features/order/fulfillments/detail/shipment-action-pending';
 import { fulfillmentDetailHref } from '@/features/order/fulfillments/template/detail-href';
 import { AllocationTierBadge } from '@/features/order/allocation-tier/allocation-tier-badge';
 import { stockGivenText } from '@/features/order/allocation-tier/allocation-tier-copy';
@@ -127,6 +133,7 @@ function FulfillmentShipments({
   variant,
   onStartIntake,
   onSelectFulfillment,
+  activeFulfillmentShipmentId,
   readiness,
   onReadinessChanged,
 }: {
@@ -140,6 +147,7 @@ function FulfillmentShipments({
     shipmentId: string,
     opener: HTMLButtonElement
   ) => void;
+  activeFulfillmentShipmentId?: string;
   readiness?: OrderActionReadinessView;
   onReadinessChanged?: () => void;
 }) {
@@ -156,6 +164,7 @@ function FulfillmentShipments({
       variant={variant}
       onStartIntake={onStartIntake}
       onSelectFulfillment={onSelectFulfillment}
+      activeFulfillmentShipmentId={activeFulfillmentShipmentId}
       readiness={readiness}
       onReadinessChanged={onReadinessChanged}
       query={query}
@@ -169,6 +178,101 @@ function FulfillmentShipments({
       <th scope="row">상자</th>
       <td>{body}</td>
     </tr>
+  );
+}
+
+type CsPendingRequest = PendingRequest & {
+  action: 'split' | 'recall' | 'waybill_void';
+};
+
+function CsPendingRequestNotice({
+  request,
+  foId,
+  onSelect,
+}: {
+  request: CsPendingRequest;
+  foId: string;
+  onSelect: (
+    action: FulfillmentWorkAction,
+    shipmentId: string,
+    opener: HTMLButtonElement
+  ) => void;
+}) {
+  const access = usePermissions();
+  const detail = useShipmentDetail(request.shipmentId);
+  const consolidation = useConsolidationProgress(
+    request.action === 'waybill_void' ? request.shipmentId : ''
+  );
+  const action = request.action === 'waybill_void' ? 'void' : request.action;
+  const permission = FULFILLMENT_WORK_BUTTONS.find(
+    ([work]) => work === action
+  )?.[2];
+  const shipment = detail.data;
+  const belongsToOrder =
+    shipment?.lines.some((line) => line.fulfillmentOrderId === foId) ?? false;
+  const voidLockedReason =
+    request.action === 'waybill_void' && shipment
+      ? waybillVoidLockReason(consolidation, shipment.id)
+      : null;
+  const canRedo =
+    access.status === 'ready' &&
+    !!permission &&
+    access.permissions.has(permission) &&
+    !detail.isPending &&
+    !detail.isError &&
+    !!shipment &&
+    shipment.id === request.shipmentId &&
+    belongsToOrder &&
+    canStartFulfillmentWork(action, shipment, voidLockedReason);
+
+  return (
+    <PendingRequestNotice
+      request={request}
+      recordLocation="상자 상세"
+      canRedo={canRedo}
+      onDismiss={() => forgetPending(request.idempotencyKey)}
+      onRedo={(opener) => onSelect(action, request.shipmentId, opener)}
+    />
+  );
+}
+
+function CsPendingShipmentRequests({
+  shipments,
+  foId,
+  activeShipmentId,
+  onSelect,
+}: {
+  shipments: ShipmentAdminSummary[];
+  foId: string;
+  activeShipmentId?: string;
+  onSelect: (
+    action: FulfillmentWorkAction,
+    shipmentId: string,
+    opener: HTMLButtonElement
+  ) => void;
+}) {
+  const pending = usePendingRequests();
+  const shipmentIds = new Set(shipments.map((shipment) => shipment.id));
+  const requests = pending.filter(
+    (request): request is CsPendingRequest =>
+      shipmentIds.has(request.shipmentId) &&
+      request.shipmentId !== activeShipmentId &&
+      ['split', 'recall', 'waybill_void'].includes(request.action)
+  );
+
+  if (requests.length === 0) return null;
+
+  return (
+    <div className="space-y-2">
+      {requests.map((request) => (
+        <CsPendingRequestNotice
+          key={request.idempotencyKey}
+          request={request}
+          foId={foId}
+          onSelect={onSelect}
+        />
+      ))}
+    </div>
   );
 }
 
@@ -280,6 +384,7 @@ function ShipmentLines({
   query,
   onStartIntake,
   onSelectFulfillment,
+  activeFulfillmentShipmentId,
   readiness,
   onReadinessChanged,
 }: {
@@ -294,6 +399,7 @@ function ShipmentLines({
     shipmentId: string,
     opener: HTMLButtonElement
   ) => void;
+  activeFulfillmentShipmentId?: string;
   readiness?: OrderActionReadinessView;
   onReadinessChanged?: () => void;
 }) {
@@ -358,9 +464,27 @@ function ShipmentLines({
       ? readinessReason(verdict)
       : '작업 가능 여부를 확인하지 못했어요. 다시 확인해 주세요.';
   };
+  const holdDisplayReason = (shipmentId: string, status: string) => {
+    const fromReadiness = holdReason(shipmentId);
+    if (fromReadiness) return fromReadiness;
+
+    if (['shipped', 'in_transit', 'failed', 'delivered'].includes(status)) {
+      return '이미 나간 상자라 보류·풀기를 할 수 없어요.';
+    }
+
+    return canHold ? null : '필요한 권한: 출고 보류. 출고 담당에게 넘기세요.';
+  };
 
   return (
     <>
+      {onSelectFulfillment && data && !isPending && !isError && (
+        <CsPendingShipmentRequests
+          shipments={data}
+          foId={fo.id}
+          activeShipmentId={activeFulfillmentShipmentId}
+          onSelect={onSelectFulfillment}
+        />
+      )}
       {isPending ? (
         <p className={look.muted}>상자를 불러오는 중…</p>
       ) : isError ? (
@@ -369,7 +493,7 @@ function ShipmentLines({
           <RetryButton variant={variant} onRetry={() => void refetch()} />
         </div>
       ) : boxes.length === 0 ? (
-        <div>
+        <div className="space-y-2">
           <p className={look.muted}>아직 상자가 없어요.</p>
           <button type="button" disabled className="text-xs text-gray-500">
             보류하기·풀기
@@ -488,9 +612,12 @@ function ShipmentLines({
                   보류하기·풀기
                 </button>
               )}
-              {holdVisible(s.id, s.status) && holdReason(s.id) && (
-                <span className={look.muted}>{holdReason(s.id)}</span>
-              )}
+              {holdVisible(s.id, s.status) &&
+                holdDisplayReason(s.id, s.status) && (
+                  <span className={look.muted}>
+                    {holdDisplayReason(s.id, s.status)}
+                  </span>
+                )}
               {readiness?.state === 'ready' &&
                 liveForHold(s.status) &&
                 !holdVerdict(s.id) &&
@@ -503,18 +630,6 @@ function ShipmentLines({
                     작업 가능 여부 다시 확인
                   </button>
                 )}
-              {['shipped', 'in_transit', 'failed', 'delivered'].includes(
-                s.status
-              ) && (
-                <span className={look.muted}>
-                  이미 나간 상자라 보류·풀기를 할 수 없어요.
-                </span>
-              )}
-              {!canHold && (
-                <span className={look.muted}>
-                  보류 변경·출고주문 읽기·상자 읽기 권한이 필요해요.
-                </span>
-              )}
               {onSelectFulfillment && (
                 <div className="flex flex-wrap items-center gap-2">
                   <FulfillmentWorkButtons
@@ -598,6 +713,7 @@ export function OrderFulfillmentSection({
   variant = 'card',
   onStartIntake,
   onSelectFulfillment,
+  activeFulfillmentShipmentId,
   readiness,
   onReadinessChanged,
 }: {
@@ -614,6 +730,7 @@ export function OrderFulfillmentSection({
     shipmentId: string,
     opener: HTMLButtonElement
   ) => void;
+  activeFulfillmentShipmentId?: string;
   readiness?: OrderActionReadinessView;
   onReadinessChanged?: () => void;
 }) {
@@ -668,6 +785,7 @@ export function OrderFulfillmentSection({
               variant="list"
               onStartIntake={onStartIntake}
               onSelectFulfillment={onSelectFulfillment}
+              activeFulfillmentShipmentId={activeFulfillmentShipmentId}
               readiness={readiness}
               onReadinessChanged={onReadinessChanged}
             />
@@ -693,6 +811,7 @@ export function OrderFulfillmentSection({
           variant="card"
           onStartIntake={onStartIntake}
           onSelectFulfillment={onSelectFulfillment}
+          activeFulfillmentShipmentId={activeFulfillmentShipmentId}
           readiness={readiness}
           onReadinessChanged={onReadinessChanged}
         />

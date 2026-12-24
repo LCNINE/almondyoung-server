@@ -5,7 +5,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ShipmentAdminDetail } from '@/lib/types/dto/fulfillment';
 import { WaybillActions } from './waybill-actions';
-import { rememberPending } from './shipment-action-pending';
+import { pendingRequests, rememberPending } from './shipment-action-pending';
 
 const mockIssue = jest.fn();
 const mockReissue = jest.fn();
@@ -88,6 +88,53 @@ it('새로고침 뒤 남은 송장 무효 요청 키로 서버 처리 결과를 
     screen.getByText(/앞서 보낸 송장 무효화 요청은 처리됐어요/)
   ).toBeTruthy();
   expect(mockVoid).not.toHaveBeenCalled();
+});
+
+it('무효화 뒤 등록된 송장이 없어도 결과를 보이고 다시 하기는 숨긴다', () => {
+  rememberPending({
+    shipmentId: 'ship-1',
+    action: 'waybill_void',
+    idempotencyKey: 'lost-key',
+    sentAt: Date.now() - 60_000,
+  });
+  mockOutcome.mockReturnValue({
+    data: { processed: false, status: null, completedAt: null },
+    isError: false,
+    dataUpdatedAt: Date.now(),
+    refetch: jest.fn(),
+  });
+
+  render(
+    <WaybillActions
+      shipment={
+        { ...shipment, status: 'draft', waybills: [] } as ShipmentAdminDetail
+      }
+    />
+  );
+
+  const notice = screen.getByRole('status');
+  expect(notice.textContent).toContain('처리되지 않았어요');
+  expect(notice.textContent).toContain(
+    '현재 상자 상태나 권한으로는 다시 할 수 없어요'
+  );
+  expect(
+    within(notice).queryByRole('button', { name: '다시 하기' })
+  ).toBeNull();
+  expect(pendingRequests()).toHaveLength(1);
+});
+
+it('CS 작업 패널에서는 송장 무효 남은 안내를 다시 그리지 않는다', () => {
+  rememberPending({
+    shipmentId: 'ship-1',
+    action: 'waybill_void',
+    idempotencyKey: 'lost-key',
+    sentAt: Date.now() - 60_000,
+  });
+
+  render(<WaybillActions shipment={shipment} dialogOnly />);
+
+  expect(screen.queryByRole('status')).toBeNull();
+  expect(pendingRequests()).toHaveLength(1);
 });
 
 Element.prototype.hasPointerCapture = () => false;
