@@ -38,6 +38,16 @@ it('막힌 상품 바꾸기는 미리보기와 같은 이유를 보인다', () =
   expect(
     readinessReason({
       state: 'blocked',
+      reasonCode: 'LINE_COMPOSITION_NO_REMAINING',
+      requiredPermissions: [],
+    })
+  ).toBe(
+    '취소되지 않고 남은 수량이 없어 바꿀 수 없습니다. 취소 내역을 확인하세요.'
+  );
+
+  expect(
+    readinessReason({
+      state: 'blocked',
       reasonCode: 'ORDER_EDIT_BOX_NOT_DRAFT',
       requiredPermissions: [],
     })
