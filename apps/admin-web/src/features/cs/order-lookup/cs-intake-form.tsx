@@ -99,6 +99,8 @@ export function CsIntakeForm({
   const pendingFocusRequest = useRef<number | null>(null);
   const sectionRef = useRef<HTMLElement | null>(null);
   const userId = me.data?.id;
+  const canWriteCaseAllowed =
+    canWriteCase.status === 'ready' && canWriteCase.allowed;
   const activeDraft =
     draft?.userId === userId && draft?.orderId === orderId ? draft : null;
 
@@ -171,8 +173,8 @@ export function CsIntakeForm({
     });
   }, [
     activeDraft,
-    canWriteCase.allowed,
     canWriteCase.status,
+    canWriteCaseAllowed,
     intakeRequest?.id,
   ]);
 
