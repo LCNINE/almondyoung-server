@@ -18,7 +18,7 @@ const lines = (...parts: string[]) => parts.join('\n');
 const sourcesOf = (entries: Record<string, number[]>) =>
   new Map(Object.entries(entries).map(([id, orders]) => [id, orders.map(fileIdOf)]));
 const finish = (written: string, photos: DraftPhoto[] = [], sources: Record<string, number[]> = {}) =>
-  finishDraft(written, { photos, sources: sourcesOf(sources) });
+  finishDraft(written, { photos, sources: sourcesOf(sources) }, parseMarkdown);
 
 const KNOWN = { 'src-1': [], 'src-2': [], 'src-3': [], 'src-4': [] };
 
@@ -70,59 +70,34 @@ describe('finishDraft', () => {
 
   it.each([
     '[[src-1]]',
-    '[[src-1,src-99]]',
-    '[[src-99, src-1]]',
-    '[[ src-1 , src-3 ]]',
-    '\\[\\[src-1\\]\\]',
-    '[[src-1,\nsrc-2]]',
-    '[[src-1\n]]',
-    '[src-1, src-2]',
+    '[[src-1,src-3]]',
+    '[[src-1, src-3]]',
+    '[[src-99,src-1]]',
     '[src-1]',
     '[src-1] [src-2]',
-    '[[src-1',
-    '[[src-1]',
-    '[[[src-1]]]',
-    '[[src-1], [src-2]]',
-    '[[src-1, [src-2]], src-4]]',
-    '[[src-1,\nsrc-2',
-    '[[src-1, sr',
-    '[[src-1, src-',
-    '[[src-1\n\n',
     '**[[src-1]]**',
     '- [[src-1]]',
-    '[src-1]]',
-    'src-1, src-2',
-  ])('어떤 표시도 글에 남기지 않는다: %p', (marker) => {
-    expect(finish(`# 제목\n\n글이에요.\n${marker}`, [], KNOWN).markdown).toBe('# 제목\n\n글이에요.');
+  ])('근거 표시는 글에 남기지 않는다: %p', (marker) => {
+    expect(finish(`# 제목\n\n글이에요.\n${marker}`).markdown).toBe('# 제목\n\n글이에요.');
 
-    if (/^(\\?\[|src)/.test(marker)) {
-      expect(finish(`# 제목\n\n글이에요. ${marker}`, [], KNOWN).markdown).toBe('# 제목\n\n글이에요.');
+    if (marker.startsWith('[')) {
+      expect(finish(`# 제목\n\n글이에요. ${marker}`).markdown).toBe('# 제목\n\n글이에요.');
     }
 
-    expect(finish(`# 제목\n\n글이에요.\n${marker}`, [photo(1)], { ...KNOWN, 'src-1': [1] }).markdown).toBe(
+    expect(finish(`# 제목\n\n글이에요.\n${marker}`, [photo(1)], { 'src-1': [1] }).markdown).toBe(
       `# 제목\n\n글이에요.\n\n${img(1)}`,
     );
   });
 
-  it.each(['[', '[[', '[[s', '[[src-'])('글 끝에서 잘린 표시를 지운다: %p', (marker) => {
-    expect(finish(`글이에요.\n${marker}`).markdown).toBe('글이에요.');
-  });
-
   it.each([
-    ['[설명서][src-1]', '[설명서]'],
-    ['[[src-1\nB12 함유', 'B12 함유'],
-    ['하나 [[src-1], [src-2] 둘', '하나 둘'],
-    ['하나 [[src-1\n\n[링크](https://a.example)', '하나\n\n[링크](https://a.example)'],
-    ['[[src-1, [링크](https://a.example)', '[링크](https://a.example)'],
-    ['[설명서 [[src-1]]](https://a.example)', '[설명서](https://a.example)'],
-    ['[가벼움 [src-1]]', '[가벼움]'],
-    ['[[[src-1]] 설명](https://a.example)', '[설명](https://a.example)'],
-    ['[src-1, 설명서]', '[설명서]'],
-    ['[[src-1] 글', '글'],
+    ['[[[src-1]] 설명](https://a.example)', '[ 설명](https://a.example)'],
+    ['[설명서 [[src-100]]](https://a.example)', '[설명서](https://a.example)'],
     ['가볍고 [[src-1]] 튼튼해요 [src-2]. 좋아요[[src-1]], 네.', '가볍고 튼튼해요. 좋아요, 네.'],
     ['1. [[src-1]]대요.', '1. 대요.'],
     ['| 가 [src-1] | 나 |', '| 가 | 나 |'],
-  ])('표시에 딸린 괄호와 쉼표만 빼고 글은 남긴다: %p', (text, expected) => {
+    ['하나\n[[src-1]]\n## 둘', '하나\n## 둘'],
+    ['하나\n\n\n둘 [[src-1]]', '하나\n\n\n둘'],
+  ])('표시만 빼고 글과 링크와 줄바꿈은 남긴다: %p', (text, expected) => {
     expect(finish(text, [], KNOWN).markdown).toBe(expected);
   });
 
@@ -131,18 +106,24 @@ describe('finishDraft', () => {
     '[F1][F2]',
     '[[F1]] 버튼',
     '[[]] 와 [[없음]]',
-    '끝에 있는 [C1]',
     'https://a.example/src-1.png',
-    'src-1a 와 my-src-1',
-    '[SRC-100] 과 [SRC-1]',
-    'https://a.example/?sku=SRC-100',
     'https://a.example/?sku=src-1',
-    '[src-100] 과 [[src-100]] 과 src-100',
+    '모델 src-1 과 src-1, src-2',
+    '[SRC-1] 과 [[SRC-1]]',
+    '[src-1](https://a.example)',
+    '[[src-1]](https://a.example)',
+    '![src-1](https://a.example/a.png)',
+    '[src-1]: https://a.example',
+    '[src-1, 설명서]',
+    '[[src-1, 설명서]]',
+    '[[src-1',
+    '글 끝 [[src-',
+    '글 끝 [',
+    '글 끝 [[s',
     '[S\n다음 줄',
-    '[s\n다음 줄',
-    '사이즈 [S',
-  ])('다른 괄호와 글자는 건드리지 않는다: %p', (text) => {
-    expect(finish(text, [], { 'src-1': [] }).markdown).toBe(text);
+    '글\uE000자\uE001',
+  ])('근거 표시가 아닌 글자는 하나도 건드리지 않는다: %p', (text) => {
+    expect(finish(text, [], KNOWN).markdown).toBe(text);
   });
 
   it('표시가 하나도 없는 글에도 사진을 모두 넣는다', () => {
@@ -240,6 +221,10 @@ describe('finishDraft', () => {
     ['## 자주 묻는 질문', '**Q. 되나요?**\nA. 네.'],
     ['## 자주 묻는 질문', 'Q. 되나요?\nA. 네.'],
     ['## 자주 묻는 [질문](https://example.com/a_(b))', '되나요? 네.'],
+    ['## 사용 시 [주의](<https://example.com/a)b>)사항', '- 하나'],
+    ['## 사용 시 [주의](https://example.com "(안내")사항', '- 하나'],
+    ['## 사용&#32;시 주의사항', '- 하나'],
+    ['## 자주&#x20;묻는 질문', '되나요? 네.'],
   ])('주의사항과 질문 구역이 근거로 든 사진은 그 구역 바로 앞에 둔다: %p %p', (heading, body) => {
     const { markdown } = finish(
       lines('# 제목', '', '### 특징', '글', '', heading, body, '[[src-6]]'),
@@ -250,6 +235,13 @@ describe('finishDraft', () => {
     expect(markdown).toBe(lines('# 제목', '', '### 특징', '글', '', img(1), '', img(2), '', heading, body));
     expect(kindsOf(markdown)).toContain('folded');
     expect(JSON.stringify(blocksOf(markdown).filter(({ kind }) => kind === 'folded'))).not.toContain(fileIdOf(1));
+  });
+
+  it('코드 안에 있는 제목 꼴의 줄은 구역으로 보지 않는다', () => {
+    const text = lines('# 제목', '', '```', '## 사용 시 주의사항', '```', '', '글');
+    const { markdown } = finish(lines(text, '[[src-6]]'), [photo(1)], { 'src-6': [1] });
+
+    expect(markdown).toBe(lines(text, '', img(1)));
   });
 
   it('질문 구역이 특징으로 나뉘어 있어도 사진은 구역 앞에 둔다', () => {
@@ -301,7 +293,7 @@ describe('finishDraft', () => {
   });
 
   it('색 이름에 섞인 표시를 사진 설명에 넣지 않는다', () => {
-    const names = ['핑크 [[src-1]]', '블랙[[src-1', '레드 [src-1]', '"그린" <b>{x}'];
+    const names = ['핑크 [[src-1]]', '블랙[[src-2]]', '레드 [src-1]', '"그린" <b>{x}'];
     const { markdown } = finish(
       '글',
       names.map((name, index) => photo(index + 1, '옵션색상', name)),
@@ -396,7 +388,7 @@ describe('finishDraft', () => {
 
   it('기본 양식으로 쓴 글이 사진 중심 틀로 그려진다', () => {
     const { written, photos, sources, markdown } = COMPOSED_DRAFT;
-    const finished = finishDraft(written, { photos, sources });
+    const finished = finishDraft(written, { photos, sources }, parseMarkdown);
 
     expect(finished.markdown).toBe(markdown);
     expect(kindsOf(finished.markdown)).toEqual(COMPOSED_DRAFT.kinds);

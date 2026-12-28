@@ -39,7 +39,7 @@ export type DescriptionBlock =
   | { kind: 'folded'; heading: string; markdown: string; questions: DescriptionQuestion[] }
   | { kind: 'plain'; markdown: string };
 
-type Parse = (markdown: string) => DescriptionNode;
+export type Parse = (markdown: string) => DescriptionNode;
 type Section = { heading: DescriptionNode | null; nodes: DescriptionNode[] };
 
 export const SECTION_TITLES = { caution: '사용 시 주의사항', questions: '자주 묻는 질문' } as const;
@@ -626,6 +626,6 @@ function contains(node: DescriptionNode, matches: (node: DescriptionNode) => boo
   return matches(node) || (node.children ?? []).some((child) => contains(child, matches));
 }
 
-function textOf(node: DescriptionNode): string {
+export function textOf(node: DescriptionNode): string {
   return node.value ?? (node.children ?? []).map(textOf).join('');
 }

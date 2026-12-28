@@ -1,6 +1,9 @@
 import { type ExtractedImage, isRecord, mergeKeptResults, toText } from '@packages/product-description';
 import { composeProductDescription } from '../services/compose';
+import { parseMarkdown } from '@packages/product-description/testing/parse-markdown';
 import { fakeAnthropic, fileIdOf } from './anthropic.fixture';
+
+jest.mock('../services/parse-markdown', () => ({ loadMarkdownParser: () => Promise.resolve(parseMarkdown) }));
 
 const image = (order: number, over: Partial<ExtractedImage> = {}): ExtractedImage => ({
   fileId: fileIdOf(order),

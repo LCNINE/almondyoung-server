@@ -8,6 +8,7 @@ import {
   type LegacyExtractResult,
 } from '@packages/product-description';
 import { MODEL, logUsage, toAnthropicErrorResponse } from './anthropic';
+import { loadMarkdownParser } from './parse-markdown';
 import { urlEnv } from '../../platform/env';
 
 /**
@@ -84,7 +85,10 @@ export async function composeProductDescription(
     .filter(Boolean)
     .join('\n');
 
-  const editablePrompt = await loadEditablePrompt(body.presetId, body.presetTitle, authHeaders);
+  const [editablePrompt, parse] = await Promise.all([
+    loadEditablePrompt(body.presetId, body.presetTitle, authHeaders),
+    loadMarkdownParser(),
+  ]);
 
   try {
     const message = await client.messages.create(
@@ -132,7 +136,7 @@ export async function composeProductDescription(
       .filter((block) => block.type === 'text')
       .map((block) => block.text)
       .join('\n');
-    const { markdown, keywords } = finishDraft(written, { photos, sources });
+    const { markdown, keywords } = finishDraft(written, { photos, sources }, parse);
 
     if (!markdown) {
       return Response.json({ message: '생성된 내용이 없습니다.' }, { status: 502 });
