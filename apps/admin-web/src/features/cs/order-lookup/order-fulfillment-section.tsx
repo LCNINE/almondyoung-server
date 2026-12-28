@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { Can } from '@/components/auth/can';
@@ -410,10 +410,52 @@ function ShipmentLines({
   onReadinessChanged?: () => void;
 }) {
   const look = LOOK[variant];
-  const [tiering, setTiering] = useState<AllocationTierDialogTarget | null>(
-    null
-  );
-  const [holdTarget, setHoldTarget] = useState<string | null>(null);
+  const [tiering, setTiering] = useState<{
+    target: AllocationTierDialogTarget;
+    orderId: string;
+    unsettled: boolean;
+    retained: boolean;
+    token: number;
+  } | null>(null);
+  const [holdTarget, setHoldTarget] = useState<{
+    shipmentId: string;
+    orderId: string;
+    orderNo: string;
+    unsettled: boolean;
+    retained: boolean;
+    token: number;
+  } | null>(null);
+  const lastOrderId = useRef(orderId);
+  const dialogToken = useRef(0);
+
+  useEffect(() => {
+    if (lastOrderId.current === orderId) return;
+
+    lastOrderId.current = orderId;
+    setTiering((current) =>
+      current && (current.unsettled || current.retained)
+        ? { ...current, retained: true }
+        : null
+    );
+    setHoldTarget((current) =>
+      current && (current.unsettled || current.retained)
+        ? { ...current, retained: true }
+        : null
+    );
+  }, [orderId]);
+
+  const visibleTiering =
+    tiering &&
+    (tiering.orderId === orderId || tiering.unsettled || tiering.retained)
+      ? tiering
+      : null;
+  const visibleHold =
+    holdTarget &&
+    (holdTarget.orderId === orderId ||
+      holdTarget.unsettled ||
+      holdTarget.retained)
+      ? holdTarget
+      : null;
   const access = usePermissions();
   const [copyMessage, setCopyMessage] = useState<{
     shipmentId: string;
@@ -576,9 +618,15 @@ function ShipmentLines({
                       label={`주문 ${orderNo} 순위 바꾸기`}
                       onPick={(tier) =>
                         setTiering({
-                          fulfillmentOrderId: fo.id,
-                          orderText: orderNo,
-                          tier,
+                          target: {
+                            fulfillmentOrderId: fo.id,
+                            orderText: orderNo,
+                            tier,
+                          },
+                          orderId,
+                          unsettled: false,
+                          retained: false,
+                          token: ++dialogToken.current,
                         })
                       }
                     />
@@ -613,7 +661,16 @@ function ShipmentLines({
                     ].includes(s.status)
                   }
                   className="text-xs text-primary underline disabled:text-gray-500 disabled:no-underline"
-                  onClick={() => setHoldTarget(s.id)}
+                  onClick={() =>
+                    setHoldTarget({
+                      shipmentId: s.id,
+                      orderId,
+                      orderNo,
+                      unsettled: false,
+                      retained: false,
+                      token: ++dialogToken.current,
+                    })
+                  }
                 >
                   보류하기·풀기
                 </button>
@@ -660,17 +717,49 @@ function ShipmentLines({
           ))}
         </ul>
       )}
-      <AllocationTierDialog target={tiering} onClose={() => setTiering(null)} />
-      {holdTarget && (
+      <AllocationTierDialog
+        target={visibleTiering?.target ?? null}
+        onClose={(reason) => {
+          if (reason === 'completed' && visibleTiering?.retained) return;
+
+          setTiering(null);
+        }}
+        onUnsettledChange={(unsettled) =>
+          setTiering((current) =>
+            current &&
+            current.token === visibleTiering?.token &&
+            current.unsettled !== unsettled
+              ? { ...current, unsettled }
+              : current
+          )
+        }
+      />
+      {visibleHold && (
         <CsShipHoldDialog
-          shipmentId={holdTarget}
-          orderId={orderId}
+          shipmentId={visibleHold.shipmentId}
+          orderId={visibleHold.orderId}
+          orderNo={visibleHold.orderNo}
           onClose={() => setHoldTarget(null)}
-          onStartIntake={onStartIntake}
+          onStartIntake={
+            visibleHold.orderId === orderId ? onStartIntake : undefined
+          }
+          onUnsettledChange={(unsettled) =>
+            setHoldTarget((current) =>
+              current &&
+              current.token === visibleHold.token &&
+              current.unsettled !== unsettled
+                ? { ...current, unsettled }
+                : current
+            )
+          }
           onDone={async () => {
-            await refetch({ throwOnError: true });
+            if (visibleHold.orderId === orderId) {
+              await refetch({ throwOnError: true });
+            }
           }}
-          onReadinessChanged={onReadinessChanged}
+          onReadinessChanged={
+            visibleHold.orderId === orderId ? onReadinessChanged : undefined
+          }
         />
       )}
     </>

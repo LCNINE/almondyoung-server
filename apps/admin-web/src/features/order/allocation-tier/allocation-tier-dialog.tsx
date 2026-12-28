@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
@@ -58,9 +58,11 @@ type Request = {
 export function AllocationTierDialog({
   target,
   onClose,
+  onUnsettledChange,
 }: {
   target: AllocationTierDialogTarget | null;
-  onClose: () => void;
+  onClose: (reason?: 'completed' | 'dismissed') => void;
+  onUnsettledChange?: (unsettled: boolean) => void;
 }) {
   if (!target) return null;
   return (
@@ -68,6 +70,7 @@ export function AllocationTierDialog({
       key={`${target.fulfillmentOrderId}:${target.tier}`}
       target={target}
       onClose={onClose}
+      onUnsettledChange={onUnsettledChange}
     />
   );
 }
@@ -75,9 +78,11 @@ export function AllocationTierDialog({
 function TierDialog({
   target,
   onClose,
+  onUnsettledChange,
 }: {
   target: AllocationTierDialogTarget;
-  onClose: () => void;
+  onClose: (reason?: 'completed' | 'dismissed') => void;
+  onUnsettledChange?: (unsettled: boolean) => void;
 }) {
   const { fulfillmentOrderId, tier } = target;
   const previewTarget = useMemo(
@@ -94,24 +99,39 @@ function TierDialog({
   const [gone, setGone] = useState(false);
   // 응답을 못 받은 요청 — 같은 키·같은 내용으로 다시 보내야 두 번 처리되지 않는다
   const [unanswered, setUnanswered] = useState<Request | null>(null);
+  const [completed, setCompleted] = useState(false);
+  const [sending, setSending] = useState(false);
   const data = preview.data;
   // 지금 순위는 화면이 아니라 미리보기에서 — 주문의 모든 상자를 보고, 다시 읽으면 따라 바뀐다
   const reasonCodes = tierReasonCodes(tier, data?.from);
-  const busy = change.isPending;
+  const busy = change.isPending || sending;
+
+  useEffect(() => {
+    onUnsettledChange?.(busy || unanswered !== null);
+  }, [busy, onUnsettledChange, unanswered]);
   const previewGone =
     preview.isError && parseServerError(preview.error).status === 404;
   const orderText = data?.orderNos.length
     ? data.orderNos.join(', ')
     : target.orderText;
   const appliable =
-    !!data && !preview.isError && !data.blocked && !data.nothingToChange && !gone && !previewGone;
+    !!data &&
+    !preview.isError &&
+    !data.blocked &&
+    !data.nothingToChange &&
+    !gone &&
+    !previewGone &&
+    !completed;
 
   const send = async (request: Request) => {
+    setSending(true);
     setProblem(null);
     try {
       await change.mutateAsync(request);
+      setUnanswered(null);
       toast.success(tierChangedText(tier));
-      onClose();
+      setCompleted(true);
+      onClose('completed');
     } catch (error) {
       const { status, code } = parseServerError(error);
       if (status === null || status >= 500) {
@@ -128,6 +148,8 @@ function TierDialog({
       // 잠시 붐빈 것뿐이면 본 미리보기 그대로 다시 누르면 된다
       if (code === 'STOCK_ALLOCATION_BUSY' || code === 'DEADLOCK_RETRY') return;
       void preview.refetch();
+    } finally {
+      setSending(false);
     }
   };
 
@@ -149,7 +171,10 @@ function TierDialog({
   };
 
   return (
-    <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
+    <Dialog
+      open
+      onOpenChange={(open) => !open && !busy && onClose('dismissed')}
+    >
       <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{tierDialogTitle(orderText, tier)}</DialogTitle>
@@ -159,12 +184,15 @@ function TierDialog({
             {problem}
           </p>
         )}
+        {completed && (
+          <p role="status" className="text-sm">
+            {tierChangedText(tier)}
+          </p>
+        )}
         {preview.isPending ? (
           <p className="text-sm text-muted-foreground">재고를 확인하는 중…</p>
         ) : previewGone ? (
-          !gone && (
-            <p className="text-sm">{tierErrorText(preview.error)}</p>
-          )
+          !gone && <p className="text-sm">{tierErrorText(preview.error)}</p>
         ) : !data || preview.isError ? (
           // 다시 읽기가 실패하면 React Query 가 옛 data 를 들고 있다 — 옛 토큰으로 적용하게 두지 않는다
           <div role="alert" className="flex items-center gap-2 text-sm">
@@ -208,7 +236,7 @@ function TierDialog({
             type="button"
             variant="outline"
             disabled={busy}
-            onClick={onClose}
+            onClick={() => onClose('dismissed')}
           >
             닫기
           </Button>
@@ -280,9 +308,7 @@ function RowGroup({ title, rows }: { title: string; rows: PreviewRow[] }) {
             <span className="font-medium">{row.text}</span>{' '}
             <span className="tabular-nums">{row.qtyText}</span>
             {row.outcome && (
-              <span className="block text-muted-foreground">
-                {row.outcome}
-              </span>
+              <span className="block text-muted-foreground">{row.outcome}</span>
             )}
           </li>
         ))}
