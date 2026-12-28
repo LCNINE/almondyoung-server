@@ -2,10 +2,11 @@
 import { Injectable } from '@nestjs/common';
 import { DbService, InjectTypedDb } from '@app/db';
 import { BadRequestError, ConflictError, NotFoundError } from '@app/shared';
-import { eq, sql } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { parseCarrierName } from '../../fulfillment/waybill/carrier/carrier-names';
 import { SELLMATE_WAYBILL_APPLY_LOCK } from '../../fulfillment/services/sellmate-handed-over-shipments';
 import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
+import { matchWaybillItems } from './sellmate-waybill-items.rules';
 import { SellmateWaybillReader } from './sellmate-waybill.reader';
 import {
   correctionRequestHash,
@@ -18,6 +19,8 @@ import {
   judgeSellmateWaybillRows,
   type SellmateWaybillCounts,
   type SellmateWaybillInputRow,
+  type SellmateWaybillJudgedRow,
+  waybillPairKey,
 } from './sellmate-waybill.rules';
 
 export type SellmateWaybillActor = { userId: string | null; name: string | null };
@@ -58,7 +61,7 @@ export class SellmateWaybillManager {
     rows: SellmateWaybillInputRow[],
     actor: SellmateWaybillActor,
     tx?: DbTx,
-  ): Promise<{ uploadId: string; counts: SellmateWaybillCounts }> {
+  ): Promise<{ uploadId: string; counts: SellmateWaybillCounts; unknownItemWaybills: number }> {
     return this.dbService.run(async (trx) => {
       // 동시에 적용해도 판정이 앞 적용의 결과를 보고 내리게 한 번에 하나씩. WMS 새 송장은 같은 키를 공유로 잡아 이 판정과 겹치지 않는다
       await trx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${SELLMATE_WAYBILL_APPLY_LOCK}))`);
@@ -90,8 +93,47 @@ export class SellmateWaybillManager {
           .onConflictDoNothing();
       }
 
-      return { uploadId: upload.id, counts: judged.counts };
+      const unknownItemWaybills = await this.saveItems(trx, judged.rows);
+
+      return { uploadId: upload.id, counts: judged.counts, unknownItemWaybills };
     }, tx);
+  }
+
+  /**
+   * 송장에 담긴 상품을 저장하고, 상품을 알 수 없는 송장 수를 돌려준다.
+   * 이미 붙어 있던 송장도 채운다 — 같은 파일을 다시 올리면 담긴 상품이 생긴다.
+   */
+  private async saveItems(trx: DbTx, rows: SellmateWaybillJudgedRow[]): Promise<number> {
+    const targets = rows.flatMap(({ verdict, salesOrderId, trackingNo, items }) =>
+      verdict !== 'error' && salesOrderId ? [{ salesOrderId, trackingNo, items: items ?? [] }] : [],
+    );
+    const orderIds = [...new Set(targets.map((target) => target.salesOrderId))];
+    const linesByOrder = await this.reader.loadMatchableLines(trx, orderIds);
+    const waybillIds = await this.reader.loadLiveWaybillIds(trx, orderIds);
+    const values: Array<typeof wmsTables.sellmateWaybillItems.$inferInsert> = [];
+    let unknown = 0;
+
+    for (const target of targets) {
+      const waybillId = waybillIds.get(waybillPairKey(target.trackingNo, target.salesOrderId));
+      const matched = matchWaybillItems(target.items, linesByOrder.get(target.salesOrderId) ?? []);
+
+      if (!waybillId || !matched) {
+        unknown += 1;
+        continue;
+      }
+
+      for (const [salesOrderLineId, quantity] of matched) {
+        values.push({ waybillId, salesOrderLineId, quantity });
+      }
+    }
+
+    if (values.length > 0) {
+      const I = wmsTables.sellmateWaybillItems;
+      await trx.delete(I).where(inArray(I.waybillId, [...new Set(values.map((value) => value.waybillId))]));
+      await trx.insert(I).values(values);
+    }
+
+    return unknown;
   }
 
   /**
@@ -162,6 +204,7 @@ export class SellmateWaybillManager {
       if (error) throw new ConflictError(error);
 
       const W = wmsTables.sellmateWaybills;
+      const I = wmsTables.sellmateWaybillItems;
       const now = new Date();
       let newWaybillId: string | null = null;
 
@@ -172,6 +215,8 @@ export class SellmateWaybillManager {
       } else if (request.kind === 'reassign') {
         // 행을 받을 주문으로 옮기고, 원 주문·받은 주문은 정정 이력에 남는다
         await trx.update(W).set({ salesOrderId: resultOrder.id }).where(eq(W.id, target.id));
+        // 담긴 상품은 원 주문의 줄이라 옮긴 주문에는 맞지 않는다
+        await trx.delete(I).where(eq(I.waybillId, target.id));
       } else if (nextTrackingNo === target.trackingNo) {
         // 번호는 그대로, 택배사만 바로잡는다
         await trx.update(W).set({ carrier: nextCarrier }).where(eq(W.id, target.id));
@@ -183,6 +228,12 @@ export class SellmateWaybillManager {
           .values({ salesOrderId: resultOrder.id, carrier: nextCarrier, trackingNo: nextTrackingNo, uploadId: null })
           .returning({ id: W.id });
         newWaybillId = created.id;
+
+        const items = await trx.select().from(I).where(eq(I.waybillId, target.id));
+
+        if (items.length > 0) {
+          await trx.insert(I).values(items.map((item) => ({ ...item, waybillId: created.id })));
+        }
       }
 
       const [correction] = await trx

@@ -4392,6 +4392,25 @@ export const sellmateWaybills = pgTable(
   }),
 );
 
+// 임시: WMS 출고가 시작되면 지운다. 업로드 송장에 담긴 상품 — 행이 없는 송장은 담긴 상품을 모르는 송장이다
+export const sellmateWaybillItems = pgTable(
+  'sellmate_waybill_items',
+  {
+    waybillId: uuid('waybill_id')
+      .references(() => sellmateWaybills.id, { onDelete: 'cascade' })
+      .notNull(),
+    salesOrderLineId: uuid('sales_order_line_id')
+      .references(() => salesOrderLines.id, { onDelete: 'cascade' })
+      .notNull(),
+    quantity: integer('quantity').notNull(),
+  },
+  (t) => ({
+    pk: primaryKey({ columns: [t.waybillId, t.salesOrderLineId] }),
+    idxLine: index('idx_sellmate_waybill_items_line').on(t.salesOrderLineId),
+    ckQuantity: check('ck_sellmate_waybill_items_quantity', sql`${t.quantity} > 0`),
+  }),
+);
+
 export const sellmateWaybillCorrectionKindEnum = pgEnum('sellmate_waybill_correction_kind', [
   'void',
   'restore',
@@ -5217,6 +5236,7 @@ export const wmsTables = {
   waybillLabelPrints,
   sellmateWaybillUploads,
   sellmateWaybills,
+  sellmateWaybillItems,
   sellmateWaybillCorrections,
   demoCarrierShipments,
 

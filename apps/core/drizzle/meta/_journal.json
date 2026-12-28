@@ -1464,6 +1464,13 @@
       "when": 1798015768387,
       "tag": "20261223084928_add-inbound-work-log-event-indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 209,
+      "version": "7",
+      "when": 1798421358882,
+      "tag": "20261228012918_add-waybill-items",
+      "breakpoints": true
     }
   ]
 }

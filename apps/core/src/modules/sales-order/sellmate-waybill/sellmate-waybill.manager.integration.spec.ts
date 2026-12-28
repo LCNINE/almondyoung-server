@@ -102,6 +102,34 @@ describeIfDb('SellmateWaybillManager', () => {
     });
   });
 
+  it('상품 없이 붙은 송장도 상품이 있는 파일을 다시 올리면 채우고, 또 올려도 늘지 않는다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const order = await seedOrder(tx, { status: 'shipped', quantity: 2 });
+      await tx
+        .update(wmsTables.salesOrders)
+        .set({ displayOrderNo: MEDUSA_NO })
+        .where(eq(wmsTables.salesOrders.id, order.salesOrderId));
+      await tx
+        .update(wmsTables.salesOrderLines)
+        .set({ channelOrderItemId: `item-${order.lineId}` })
+        .where(eq(wmsTables.salesOrderLines.id, order.lineId));
+      const row = { line: 2, orderNo: `20261203-${MEDUSA_NO}`, carrier: '한진택배', trackingNo: '990537995360009' };
+      const withItems = { ...row, items: [{ productName: 'OP', option: '단일옵션', quantity: 1 }] };
+
+      const first = await manager.apply('발송파일.xls', [row], actor, tx);
+      const second = await manager.apply('발송파일.xls', [withItems], actor, tx);
+      await manager.apply('발송파일.xls', [withItems], actor, tx);
+
+      expect(first.unknownItemWaybills).toBe(1);
+      expect(second).toMatchObject({ counts: { attach: 0, unchanged: 1 }, unknownItemWaybills: 0 });
+      const saved = await tx
+        .select()
+        .from(wmsTables.sellmateWaybillItems)
+        .where(eq(wmsTables.sellmateWaybillItems.salesOrderLineId, order.lineId));
+      expect(saved.map((item) => item.quantity)).toEqual([1]);
+    });
+  });
+
   it('합포장 — 같은 번호를 두 주문에 함께 붙이고, 다시 올려도 늘지 않는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const first = await orders(tx);
