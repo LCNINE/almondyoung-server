@@ -301,6 +301,11 @@ it('모두 다른 상품으로 보이면 모두 빼 두고, 고를 때까지 쓰
 
   expect(screen.queryAllByRole('button', { pressed: true })).toEqual([]);
   expect(writeButton()).toHaveProperty('disabled', true);
+  expect(
+    screen.getByText(
+      '사진이 모두 다른 상품으로 보여요. 그래도 쓰려면 넣을 사진을 눌러 주세요.'
+    )
+  ).toBeTruthy();
 
   fireEvent.click(tile(/2\. 제품컷/));
   fireEvent.click(writeButton());

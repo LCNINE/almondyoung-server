@@ -425,9 +425,7 @@ const writeDescription: SkillTool = {
     }
 
     const { images } = mergeExtractResults(extractedChunks);
-    const suggested = isRecord(input) && input.keepAllPhotos === true ? [] : suggestLeftOut(images);
-    const leftOut = suggested.length < images.length ? suggested : [];
-    const result = mergeKeptResults(extractedChunks, leftOut);
+    const leftOut = isRecord(input) && input.keepAllPhotos === true ? [] : suggestLeftOut(images);
     const leftOutPhotos = images
       .filter(({ order }) => leftOut.includes(order))
       .map(({ order, fileId, content, sameProduct }) => ({
@@ -436,6 +434,17 @@ const writeDescription: SkillTool = {
         readAs: content,
         reason: sameProduct ? '앞 사진과 같은 사진' : '다른 상품으로 보임',
       }));
+
+    if (leftOut.length > 0 && leftOut.length === images.length) {
+      return {
+        ok: false,
+        error:
+          '사진이 모두 다른 상품으로 보여 글을 쓰지 않았다. leftOutPhotos 를 사용자에게 보여 주고 이 사진으로 쓸지 묻는다. 쓰겠다고 하면 keepAllPhotos: true 를 더해 다시 부른다.',
+        leftOutPhotos,
+      };
+    }
+
+    const result = mergeKeptResults(extractedChunks, leftOut);
 
     const composed = await composeProductDescription(
       client,
@@ -924,6 +933,7 @@ optionDiff: { add: [{ displayName: "색상", values: [{ displayName: "빨강" },
 이미지를 먼저 올려 fileId 를 넘겨야 성분·사용법까지 읽어 본문을 짠다.
 돌려받은 마크다운은 \`update_product_draft\` 의 \`description\` 에 넣는다.
 \`leftOutPhotos\` 가 있으면 어떤 사진을 왜 뺐는지 사용자에게 알려 준다. 빼지 말라고 하면 \`keepAllPhotos: true\` 를 더해 다시 부른다.
+사진이 모두 다른 상품으로 보이면 도구가 글을 쓰지 않는다. 그 사진들을 알려 주고 그대로 쓸지 묻는다. 사용자가 쓰겠다고 하기 전에는 \`keepAllPhotos\` 를 넣지 않는다.
 \`keywords\` 는 검색 키워드 제안이다. 사용자가 원할 때만 \`seoKeywords\` 에 더하고, 이미 있는 말은 다시 넣지 않는다.
 어드민 상세 화면이 저장하는 필드와 같아야 한다 — \`descriptionHtml\` 에 넣으면 서식이 깨지고
 화면이 읽는 본문에도 안 보인다.

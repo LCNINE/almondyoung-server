@@ -57,6 +57,9 @@ export function AiPhotoReviewDialog({
   const kept = photos.filter(({ order }) => !leftOut.includes(order));
   const unreadCount = photos.filter(({ isRead }) => !isRead).length;
   const colorCount = kept.filter(({ kind }) => kind === '옵션색상').length;
+  const isAllOther = photos.every(
+    ({ sameProduct, duplicateOf }) => !sameProduct || duplicateOf !== null
+  );
   const canWrite = kept.some(({ isRead }) => isRead);
 
   return (
@@ -159,7 +162,9 @@ export function AiPhotoReviewDialog({
         <div aria-live="polite" className="text-sm font-medium empty:hidden">
           {working === 'writing' ? '글을 쓰고 있어요. 1분쯤 걸려요.' : null}
           {working === null && !canWrite
-            ? '읽은 사진을 한 장 이상 남겨 주세요.'
+            ? isAllOther
+              ? '사진이 모두 다른 상품으로 보여요. 그래도 쓰려면 넣을 사진을 눌러 주세요.'
+              : '읽은 사진을 한 장 이상 남겨 주세요.'
             : null}
           {working === null && canWrite && writeError ? writeError : null}
         </div>

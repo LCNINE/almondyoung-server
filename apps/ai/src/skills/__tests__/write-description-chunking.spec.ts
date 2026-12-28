@@ -147,13 +147,27 @@ describe('write_product_description 이미지 청킹', () => {
     });
   });
 
-  it('빼면 남는 사진이 없을 때는 모두 쓴다', async () => {
+  it('사진이 모두 다른 상품으로 보이면 쓰지 않고, 그 사진을 돌려주며 묻게 한다', async () => {
     wrongProduct = ['a', 'b'];
+    const fileIds = ['a', 'b', 'a'];
 
-    const result = await writeDescription.execute({ fileIds: ['a', 'b'], productName: '브러쉬' }, ctx);
+    const asked = await writeDescription.execute({ fileIds, productName: '브러쉬' }, ctx);
 
-    expect(composedImages).toBe(2);
-    expect(result).toMatchObject({ leftOutPhotos: [] });
+    expect(composedImages).toBe(0);
+    expect(asked).toEqual({
+      ok: false,
+      error: expect.stringContaining('keepAllPhotos'),
+      leftOutPhotos: [
+        { photo: 1, fileId: 'a', readAs: 'a 병', reason: '다른 상품으로 보임' },
+        { photo: 2, fileId: 'b', readAs: 'b 병', reason: '다른 상품으로 보임' },
+        { photo: 3, fileId: 'a', readAs: 'a 병', reason: '다른 상품으로 보임' },
+      ],
+    });
+
+    const written = await writeDescription.execute({ fileIds, productName: '브러쉬', keepAllPhotos: true }, ctx);
+
+    expect(composedImages).toBe(3);
+    expect(written).toMatchObject({ ok: true, leftOutPhotos: [] });
   });
 
   it('모두 쓰라고 하면 같은 사진도 다른 상품 사진도 빼지 않는다', async () => {
