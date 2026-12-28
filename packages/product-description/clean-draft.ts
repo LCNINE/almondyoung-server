@@ -7,7 +7,7 @@ const LINK_TYPES = ['link', 'linkReference'];
 const LEAF_TYPES = ['paragraph', 'heading', 'tableCell'];
 const INLINE_TYPES = ['textDirective', 'strong', 'emphasis', 'delete'];
 const UNSEEN = { position: undefined, spread: undefined };
-const EMPTIED_TYPES = ['paragraph', 'strong', 'emphasis', 'delete'];
+const EMPTIED_TYPES = ['paragraph', 'tableRow', 'strong', 'emphasis', 'delete'];
 
 export type Citation = { ids: string[]; at: number };
 
@@ -67,6 +67,9 @@ const withoutPhotos = (node: DescriptionNode): DescriptionNode[] => {
   return node.type === 'containerDirective' ? childrenOf(node).flatMap(withoutPhotos) : [];
 };
 
+const isEmptyCell = (shape: Shape) =>
+  typeof shape === 'object' && shape.type === 'tableCell' && shape.children.length === 0;
+
 /** 강조 안의 처음과 끝은 줄의 처음과 끝이 아니어서, 거기 있는 줄바꿈도 앞뒤 글을 나눈다. */
 function shapesOf(nodes: DescriptionNode[], isInLine = false): Shape[] {
   const shapes: Shape[] = [];
@@ -95,7 +98,7 @@ function shapesOf(nodes: DescriptionNode[], isInLine = false): Shape[] {
 
     if (node.type === 'text') {
       text += node.value ?? '';
-    } else if (children.length > 0 || !EMPTIED_TYPES.includes(node.type)) {
+    } else if (!EMPTIED_TYPES.includes(node.type) || !children.every(isEmptyCell)) {
       flush(node.type === 'break');
 
       if (node.type !== 'break' || !isAtLineStart()) {
@@ -123,7 +126,10 @@ class Draft {
 
   dropPhotos() {
     const isOnlyPhoto = (node: DescriptionNode) =>
-      withDescendants(node).some(isPhoto) && shapesOf([node]).length === 0 && !textOf(node).match(MARKS);
+      node.type !== 'tableRow' &&
+      withDescendants(node).some(isPhoto) &&
+      shapesOf([node]).length === 0 &&
+      !textOf(node).match(MARKS);
     const findFirst = () => this.find((node) => isPhoto(node) || isOnlyPhoto(node)).pop();
 
     for (let found = findFirst(); found; found = findFirst()) {
@@ -146,7 +152,7 @@ class Draft {
 
   dropMarks() {
     let whole: DescriptionNode | null = null;
-    let wholeAt = 0;
+    let wholeAt: number | null = null;
 
     for (const { node, leaf } of this.find(({ type }) => type === 'text').filter(({ isLinked }) => !isLinked)) {
       const from = startOf(node);
@@ -155,12 +161,12 @@ class Draft {
         const start = from + (match.index ?? 0);
         const ids = match[0].match(/src-\d+/g) ?? [];
 
-        if (leaf !== whole && leaf.type === 'paragraph' && shapesOf([leaf]).length === 0) {
+        if (leaf !== whole) {
           whole = leaf;
-          wholeAt = this.dropBlock(startOf(leaf), endOf(leaf));
+          wholeAt = this.dropWhole(leaf);
         }
 
-        const at = leaf === whole ? wholeAt : this.dropInline(start, start + match[0].length, leaf);
+        const at = wholeAt ?? this.dropInline(start, start + match[0].length, leaf);
 
         this.citations.push({ ids, at });
       }
@@ -241,6 +247,20 @@ class Draft {
     }
 
     return runs;
+  }
+
+  /** 표에 바로 붙은 줄은 파서가 표의 행으로 읽어서, 근거 표시뿐이면 줄째 뺀다. */
+  private dropWhole(leaf: DescriptionNode): number | null {
+    if (leaf.type === 'paragraph' && shapesOf([leaf]).length === 0) {
+      return this.dropBlock(startOf(leaf), endOf(leaf));
+    }
+
+    const start = this.text.lastIndexOf('\n', startOf(leaf));
+    const lineEnd = this.text.indexOf('\n', startOf(leaf));
+    const end = lineEnd === -1 ? this.text.length : lineEnd;
+    const isRow = leaf.type === 'tableCell' && dropMarks(this.text.slice(startOf(leaf), end)).trim() === '';
+
+    return isRow && this.replace(start, end, [''], this.shape(), null) ? this.lastWord(start) : null;
   }
 
   private dropBlock(start: number, end: number, { shape = this.shape(), isForced = false } = {}): number {

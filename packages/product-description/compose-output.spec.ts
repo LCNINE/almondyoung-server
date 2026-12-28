@@ -149,6 +149,34 @@ describe('finishDraft', () => {
   });
 
   it.each([
+    ['끝 줄', ['| 가 | 나 |', '| --- | --- |', '| 다 | 라 |', '[[src-1]]']],
+    ['여러 줄', ['| 가 | 나 |', '| --- | --- |', '| 다 | 라 |', '[[src-2]] [[src-1]]', '[[src-3]]  ']],
+    ['가운데 줄', ['| 가 |', '| --- |', '[[src-1]]', '| 다 |']],
+    ['제목 줄 바로 아래', ['| 가 |', '| --- |', '[[src-1]]']],
+    ['인용 안', ['> | 가 |', '> | --- |', '> | 다 |', '> [[src-1]]']],
+  ])('표에 붙은 줄이 근거 표시뿐이면 줄째 빼고 표 뒤에 사진을 넣는다: %s', (_, table) => {
+    const kept = table.filter((line) => !line.includes('[[src-')).join('\n');
+    const next = lines('', '## 다음', '글');
+
+    expect(finish(lines(...table), [], KNOWN).markdown).toBe(kept);
+    expect(finish(lines(...table, next), [photo(1)], { 'src-1': [1] }).markdown).toBe(lines(kept, '', img(1), next));
+  });
+
+  it('표에 붙은 줄에 근거 표시가 여럿이어도 표 아래의 빈 줄은 그대로다', () => {
+    const table = lines('| 가 |', '| --- |', '| 다 |');
+
+    expect(finish(`${table}\n[[src-1]] [[src-2]] [[src-3]]\n\n\n글`, [], KNOWN).markdown).toBe(`${table}\n\n\n글`);
+  });
+
+  it('칸이 있는 줄은 근거 표시만 빼고 남긴다', () => {
+    const table = lines('| 가 | 나 |', '| --- | --- |');
+
+    expect(finish(lines(table, '| [[src-1]] | |', '| 다 | 라 |'), [], KNOWN).markdown).toBe(
+      lines(table, '| | |', '| 다 | 라 |'),
+    );
+  });
+
+  it.each([
     '> 첫째\n> [[src-1]]\n> 둘째',
     '글\n\n--- [[src-1]]\n\n끝',
     '글\n\n[[src-1]]\n---\n\n끝',
@@ -156,7 +184,8 @@ describe('finishDraft', () => {
     '글\n- [[src-1]]',
     '글\n--- [[src-1]]\n끝',
     '글이에요. **[[src-1]]**',
-    '| 가 |\n| --- |\n[[src-1]]\n| 다 |',
+    '| 가 | 나 |\n| --- | --- |\n| 다 | [[src-1]]',
+    '| 가 | 나 |\n| --- | --- |\n[[src-1]] | 다',
     '::prod[[src-1]]uct-image{fileId="x"}',
   ])('빼면 남은 글의 모양이 달라지는 근거 표시는 두고, 사진은 넣는다: %p', (text) => {
     expect(finish(text, [], KNOWN).markdown).toBe(text);
