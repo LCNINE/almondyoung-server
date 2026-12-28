@@ -5,10 +5,28 @@ import { waitForWrites } from './open-writes';
 
 export type EditLock = 'waiting' | 'held' | 'taken';
 
+type Holder = {
+  answer: (lock: EditLock) => void;
+  left: Promise<void>;
+  isLeft: boolean;
+};
+
 const ownLocks = new Map<string, Promise<void>>();
+const latestHolders = new Map<string, Holder>();
 
 function hasLocks(): boolean {
   return typeof navigator !== 'undefined' && Boolean(navigator.locks);
+}
+
+async function keepWhileHeld(masterId: string, first: Holder) {
+  let holder: Holder | undefined = first;
+
+  while (holder && !holder.isLeft) {
+    holder.answer('held');
+    await holder.left;
+    await waitForWrites(masterId);
+    holder = latestHolders.get(masterId);
+  }
 }
 
 function holdLock(
@@ -16,16 +34,20 @@ function holdLock(
   onAnswer: (lock: EditLock) => void
 ): () => void {
   const previous = ownLocks.get(masterId);
-  let isLeft = false;
   let leave: () => void = () => undefined;
-  const left = new Promise<void>((resolve) => {
-    leave = resolve;
-  });
+  const holder: Holder = {
+    answer: onAnswer,
+    left: new Promise<void>((resolve) => {
+      leave = resolve;
+    }),
+    isLeft: false,
+  };
+  latestHolders.set(masterId, holder);
 
   async function request() {
     await previous;
 
-    if (isLeft) {
+    if (holder.isLeft) {
       return;
     }
 
@@ -33,15 +55,10 @@ function holdLock(
       `product-editor:${masterId}`,
       { ifAvailable: true },
       async (lock) => {
-        if (isLeft) {
-          return;
-        }
-
-        onAnswer(lock ? 'held' : 'taken');
-
         if (lock) {
-          await left;
-          await waitForWrites(masterId);
+          await keepWhileHeld(masterId, holder);
+        } else if (!holder.isLeft) {
+          onAnswer('taken');
         }
       }
     );
@@ -50,14 +67,14 @@ function holdLock(
   ownLocks.set(
     masterId,
     request().catch(() => {
-      if (!isLeft) {
+      if (!holder.isLeft) {
         onAnswer('held');
       }
     })
   );
 
   return () => {
-    isLeft = true;
+    holder.isLeft = true;
     leave();
   };
 }

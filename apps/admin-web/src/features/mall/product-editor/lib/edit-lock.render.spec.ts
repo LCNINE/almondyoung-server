@@ -88,6 +88,34 @@ describe('useEditLock', () => {
     second.unmount();
   });
 
+  it('스스로 다시 여는 동안에는 놓지 않아 다른 탭이 끼어들지 못한다', async () => {
+    let finish: () => void = () => undefined;
+    const first = open();
+    await settle();
+    void trackWrite(
+      'm-1',
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      })
+    );
+    first.unmount();
+    const skipped = open();
+    skipped.unmount();
+    const last = open();
+    await settle();
+    expect(last.result.current).toBe('waiting');
+
+    finish();
+    await settle();
+    expect(last.result.current).toBe('held');
+    expect(locks.request).toHaveBeenCalledTimes(1);
+
+    last.unmount();
+    await settle();
+    expect(locks.held.size).toBe(0);
+    expect(locks.request).toHaveBeenCalledTimes(1);
+  });
+
   it('나갈 때 보내던 저장이 끝난 뒤에 푼다', async () => {
     let finish: () => void = () => undefined;
     const { unmount } = open();
