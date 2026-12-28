@@ -52,15 +52,9 @@ export function toPriceCells(
 export function findPriceRefusal(exported: PriceCells, current: PriceCells, fields: FlatFields): string | null {
   const currentByCombo = new Map(current.variants.map((row) => [row.combination ?? '', row]));
   const exportedCombos = new Set(exported.variants.map((row) => row.combination ?? ''));
-  const isSame = (before: PrefillBundle['product'], now: PrefillBundle['product'] | undefined) =>
-    !now || PRICE_KEYS.every((key) => (before[key] ?? '') === (now[key] ?? ''));
 
-  if (
-    current.product.basePrice === PRICING_SENTINEL ||
-    !isSame(exported.product, current.product) ||
-    !exported.variants.every((row) => isSame(row, currentByCombo.get(row.combination ?? '')))
-  ) {
-    return '양식을 받은 뒤 이 상품의 가격이 바뀌었습니다. 양식을 다시 받아 고쳐 주세요.';
+  if (current.product.basePrice === PRICING_SENTINEL) {
+    return '양식을 받은 뒤 이 상품의 가격이 바뀌었습니다. 엑셀로 고칠 수 없는 가격이니 상품 화면에서 고쳐 주세요.';
   }
 
   const followsProduct = [...currentByCombo].some(

@@ -174,7 +174,7 @@ export class BulkDraftApplier {
     //   (b) 이 행이 가격 칸을 하나도 안 건드렸다 — `_copyMappings` 가 복사한 룰이 이미 정답이다.
     //       부르면 같은 룰을 지웠다 다시 만드는 왕복일 뿐이다.
     // 써도 되는지는 이 draft 에 복사된 룰로 다시 정한다. replace 는 복합 룰을 단순 override 로 뭉개므로(F9)
-    // 양식을 받은 뒤 가격이 바뀐 상품은 행을 실패시킨다.
+    // 양식을 받은 뒤 복합 룰이 생긴 상품은 행을 실패시킨다. 값만 다르면 사람이 고른 충돌 결정을 따른다.
     // 수량할인을 바꾼 행은 복사된 옛 표를 먼저 지운다. 가격 교체(replaceVersionRules)가 저장된 표를 새 가격으로
     // 다시 검사하므로, 가격과 표를 함께 바꾼 행이 «옛 표 × 새 가격»으로 잘못 거부되지 않게 한다. 새 표는 가격 뒤에 새 가격으로 검사된다.
     const quantityDiscount = this.readQuantityDiscount(versionFields);
