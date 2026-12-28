@@ -141,7 +141,7 @@ export class InboundReceiptStateReader {
       const row = rows[0];
       if (!row) throw new NotFoundException('inbound line not found');
       if (row.warehouseId.toLowerCase() !== params.warehouseId.toLowerCase())
-        throw new ForbiddenException('warehouse mismatch');
+        throw new ForbiddenException({ code: 'RECEIPT_LINE_WAREHOUSE_MISMATCH', message: 'warehouse mismatch' });
       const shelf = (await resolveUsualShelves(trx, [row.skuId], row.warehouseId)).get(row.skuId);
       const usual = {
         usualLocationId: shelf?.id ?? null,

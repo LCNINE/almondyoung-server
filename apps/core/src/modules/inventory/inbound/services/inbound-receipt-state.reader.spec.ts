@@ -70,3 +70,13 @@ describe('InboundReceiptStateReader.getLineState 취소할 수 있는 수량', (
     expect(preview).not.toHaveBeenCalled();
   });
 });
+
+it('줄이 다른 창고에 있으면 앱이 알아볼 전용 코드로 거절한다', async () => {
+  const { read } = build(0, { warehouseId: 'other' });
+
+  await expect(read()).rejects.toMatchObject({
+    message: 'warehouse mismatch',
+    status: 403,
+    response: { code: 'RECEIPT_LINE_WAREHOUSE_MISMATCH' },
+  });
+});
