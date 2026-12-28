@@ -6,10 +6,14 @@ const MARK = String.raw`(?:\[\[src-\d+(?:,[ \t]*src-\d+)*\]\]|(?<!\[)\[src-\d+\]
 const MARKS = new RegExp(String.raw`${MARK}(?:\s*${MARK})*`, 'g');
 const LINK_TYPES = ['link', 'linkReference'];
 const LEAF_TYPES = ['paragraph', 'heading', 'tableCell'];
+const INLINE_TYPES = ['textDirective', 'strong', 'emphasis', 'delete'];
+const UNSEEN = { position: undefined, spread: undefined };
+const EMPTIED_TYPES = ['paragraph', 'strong', 'emphasis', 'delete'];
 
 export type Citation = { ids: string[]; at: number };
 
-type Found = { node: DescriptionNode; leaf: DescriptionNode };
+type Found = { node: DescriptionNode; leaf: DescriptionNode; isLinked: boolean };
+type Shape = string | { type: string; children: Shape[] };
 
 const childrenOf = (node: DescriptionNode) => node.children ?? [];
 const withDescendants = (node: DescriptionNode): DescriptionNode[] => [
@@ -56,26 +60,57 @@ export function cleanDraft(
   };
 }
 
-function shapeOf(root: DescriptionNode): string {
-  const write = (node: DescriptionNode): string => {
-    const inner = childrenOf(node).map(write).join('');
+const withoutPhotos = (node: DescriptionNode): DescriptionNode[] => {
+  if (!isPhoto(node)) {
+    return [node];
+  }
 
-    if (node.type === 'text') {
-      return (node.value ?? '').replace(/\s+/g, '');
+  return node.type === 'containerDirective' ? childrenOf(node).flatMap(withoutPhotos) : [];
+};
+
+function shapesOf(nodes: DescriptionNode[]): Shape[] {
+  const shapes: Shape[] = [];
+  let text = '';
+  const isAtLineStart = () => {
+    const last = shapes[shapes.length - 1];
+
+    return last === undefined || (typeof last === 'object' && last.type === 'break');
+  };
+  const flush = (isAtLineEnd: boolean) => {
+    const lines = dropMarks(text)
+      .replace(/[^\S\n]+/g, '')
+      .replace(/\n+/g, '\n')
+      .replace(isAtLineStart() ? /^\n/ : '', '')
+      .replace(isAtLineEnd ? /\n$/ : '', '');
+
+    if (lines) {
+      shapes.push(lines);
     }
 
-    if (isPhoto(node)) {
-      return node.type === 'containerDirective' ? inner : '';
-    }
-
-    const own = JSON.stringify({ ...node, children: undefined, position: undefined, spread: undefined });
-
-    return `\uE000${node.type}${own}\uE000${inner}\uE001`;
+    text = '';
   };
 
-  return dropMarks(write(root))
-    .replace(/\uE000break[^\uE000]*\uE000\uE001(?=\uE001)/g, '')
-    .replace(/\uE000paragraph[^\uE000]*\uE000\uE001/g, '');
+  for (const node of nodes.flatMap(withoutPhotos)) {
+    const children = shapesOf(childrenOf(node));
+
+    if (node.type === 'text') {
+      text += node.value ?? '';
+    } else if (children.length > 0 || !EMPTIED_TYPES.includes(node.type)) {
+      flush(node.type === 'break');
+
+      if (node.type !== 'break' || !isAtLineStart()) {
+        shapes.push({ ...node, ...UNSEEN, children });
+      }
+    }
+  }
+
+  flush(true);
+
+  if (shapes.length > 0 && isAtLineStart()) {
+    shapes.pop();
+  }
+
+  return shapes;
 }
 
 /** 뒤에서부터 하나씩 빼 보고, 빼서 남은 글의 모양이 달라지면 그 자리는 그대로 둔다. */
@@ -88,34 +123,36 @@ class Draft {
   ) {}
 
   dropPhotos() {
-    const containers = this.find(
-      (node) => node.type === 'containerDirective' && isPhoto(node) && childrenOf(node).length > 0,
-    );
+    const isOnlyPhoto = (node: DescriptionNode) =>
+      withDescendants(node).some(isPhoto) && shapesOf([node]).length === 0 && !textOf(node).match(MARKS);
+    const findFirst = () => this.find((node) => isPhoto(node) || isOnlyPhoto(node)).pop();
 
-    for (const { node } of containers) {
-      const children = childrenOf(node);
-      const inner = this.text.slice(startOf(children[0]), endOf(children[children.length - 1]));
+    for (let found = findFirst(); found; found = findFirst()) {
+      const { node, leaf } = found;
+      const firstLine = this.text.indexOf('\n', startOf(node));
+      const inner =
+        node.type === 'containerDirective' ? childrenOf(node).filter((child) => startOf(child) > firstLine) : [];
 
-      this.replace(startOf(node), endOf(node), [inner], this.shape());
-    }
+      if (inner.length > 0) {
+        const kept = this.text.slice(startOf(inner[0]), endOf(inner[inner.length - 1]));
 
-    for (const { node, leaf } of this.find(isPhoto)) {
-      if (node.type === 'textDirective') {
-        this.dropInline(startOf(node), endOf(node), leaf);
+        this.replace(startOf(node), endOf(node), [kept], this.shape(), kept);
+      } else if (INLINE_TYPES.includes(node.type)) {
+        this.dropInline(startOf(node), endOf(node), leaf, { isForced: true });
       } else {
-        this.dropBlock(startOf(node), endOf(node));
+        this.dropBlock(startOf(node), endOf(node), { isForced: true });
       }
     }
   }
 
   dropMarks() {
-    for (const { node, leaf } of this.find(({ type }) => type === 'text')) {
+    for (const { node, leaf } of this.find(({ type }) => type === 'text').filter(({ isLinked }) => !isLinked)) {
       const from = startOf(node);
 
       for (const match of Array.from(this.text.slice(from, endOf(node)).matchAll(MARKS)).reverse()) {
         const start = from + (match.index ?? 0);
         const ids = match[0].match(/src-\d+/g) ?? [];
-        const isWhole = leaf.type === 'paragraph' && dropMarks(textOf(leaf)).trim() === '';
+        const isWhole = leaf.type === 'paragraph' && shapesOf([leaf]).length === 0;
         const at = isWhole
           ? this.dropBlock(startOf(leaf), endOf(leaf))
           : this.dropInline(start, start + match[0].length, leaf);
@@ -138,14 +175,14 @@ class Draft {
         const tags = parseHashtagParagraph(source.slice(start, end), isLast && end === endOf(node) ? 1 : undefined);
 
         if (tags) {
-          const shape = shapeOf(this.parse(`${this.text.slice(0, start)}[[src-0]]${this.text.slice(end)}`));
+          const shape = this.shape(`${this.text.slice(0, start)}[[src-0]]${this.text.slice(end)}`);
           const isWhole = start === startOf(node) && end === endOf(node);
           const before = this.text;
 
           if (isWhole) {
-            this.dropBlock(start, end, shape);
+            this.dropBlock(start, end, { shape });
           } else {
-            this.dropInline(start, end, node, shape);
+            this.dropInline(start, end, node, { shape });
           }
 
           found.unshift(...(this.text === before ? [] : tags));
@@ -158,18 +195,18 @@ class Draft {
 
   private find(matches: (node: DescriptionNode) => boolean): Found[] {
     const found: Found[] = [];
-    const walk = (node: DescriptionNode, leaf: DescriptionNode) => {
+    const walk = (node: DescriptionNode, leaf: DescriptionNode, isLinked: boolean) => {
       if (matches(node)) {
-        found.unshift({ node, leaf });
+        found.unshift({ node, leaf, isLinked });
       }
 
-      if (!LINK_TYPES.includes(node.type)) {
-        childrenOf(node).forEach((child) => walk(child, LEAF_TYPES.includes(child.type) ? child : leaf));
-      }
+      childrenOf(node).forEach((child) =>
+        walk(child, LEAF_TYPES.includes(child.type) ? child : leaf, isLinked || LINK_TYPES.includes(node.type)),
+      );
     };
     const root = this.parse(this.text);
 
-    walk(root, root);
+    walk(root, root, false);
 
     return found;
   }
@@ -201,14 +238,25 @@ class Draft {
     return runs;
   }
 
-  private dropBlock(start: number, end: number, shape = this.shape()): number {
+  private dropBlock(start: number, end: number, { shape = this.shape(), isForced = false } = {}): number {
     const blankLines = /^(?:[ \t]*\n)*/.exec(this.text.slice(end))?.[0] ?? '';
-    const isDropped = this.replace(start, end + blankLines.length, ['', blankLines], shape);
+    const isDropped = this.replace(
+      start,
+      end + blankLines.length,
+      ['', blankLines],
+      shape,
+      isForced ? blankLines : null,
+    );
 
     return isDropped ? this.lastWord(start) : start;
   }
 
-  private dropInline(from: number, to: number, leaf: DescriptionNode, shape = this.shape()): number {
+  private dropInline(
+    from: number,
+    to: number,
+    leaf: DescriptionNode,
+    { shape = this.shape(), isForced = false } = {},
+  ): number {
     const left = this.text.slice(startOf(leaf), from);
     const right = this.text.slice(to, endOf(leaf));
     const before = /\s*$/.exec(left)?.[0] ?? '';
@@ -223,34 +271,33 @@ class Draft {
     }
 
     const start = from - before.length;
-    const isDropped = this.replace(start, to + after.length, kept, shape);
+    const isDropped = this.replace(start, to + after.length, kept, shape, isForced ? kept[0] : null);
 
     return isDropped && !isFirst ? this.lastWord(start) : from;
   }
 
-  private replace(start: number, end: number, options: string[], shape: string): boolean {
-    for (const kept of options) {
-      const next = this.text.slice(0, start) + kept + this.text.slice(end);
+  private replace(start: number, end: number, options: string[], shape: string, forced: string | null): boolean {
+    const write = (kept: string) => this.text.slice(0, start) + kept + this.text.slice(end);
+    const kept = options.find((option) => this.shape(write(option)) === shape) ?? forced;
 
-      if (shapeOf(this.parse(next)) === shape) {
-        this.text = next;
-        this.citations = this.citations.map(({ ids, at }) => ({
-          ids,
-          at: at < end ? Math.min(at, this.lastWord(start)) : at - (end - start) + kept.length,
-        }));
-
-        return true;
-      }
+    if (kept === null) {
+      return false;
     }
 
-    return false;
+    this.text = write(kept);
+    this.citations = this.citations.map(({ ids, at }) => ({
+      ids,
+      at: at < end ? Math.min(at, this.lastWord(start)) : at - (end - start) + kept.length,
+    }));
+
+    return true;
   }
 
   private lastWord(before: number): number {
     return this.text.slice(0, before).trimEnd().length - 1;
   }
 
-  private shape(): string {
-    return shapeOf(this.parse(this.text));
+  private shape(text = this.text): string {
+    return JSON.stringify(shapesOf([this.parse(text)]));
   }
 }

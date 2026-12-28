@@ -56,6 +56,10 @@ describe('finishDraft', () => {
   it.each([
     ['목록', ['- 하나 [[src-1]]', '- 둘']],
     ['띄어 쓴 목록', ['- 하나 [[src-1]]', '', '- 둘']],
+    ['여러 줄 인용', ['> 첫 줄 [[src-1]]', '> 둘째 줄', '> 셋째 줄']],
+    ['여러 줄 인용의 끝', ['> 첫 줄', '> 둘째 줄 [[src-1]]']],
+    ['겹친 목록', ['- 하나', '  - 안쪽 [[src-1]]', '- 둘']],
+    ['표의 끝', ['| 가 | 나 |', '| --- | --- |', '| 다 | 라 [[src-1]] |']],
     ['표', ['| 가 | 나 |', '| --- | --- |', '| 다 [[src-1]] | 라 |', '| 마 | 바 |']],
     ['문단', ['첫 줄 [[src-1]]', '둘째 줄']],
     ['제목', ['### 제목 [[src-1]]', '글', '', '- 하나']],
@@ -92,6 +96,15 @@ describe('finishDraft', () => {
     ['| 가 [src-1] | 나 |', '| 가 | 나 |'],
     ['하나\n[[src-1]]\n## 둘', '하나\n## 둘'],
     ['하나\n\n\n둘 [[src-1]]', '하나\n\n\n둘'],
+    ['하나\n[[src-1]] 둘', '하나\n둘'],
+    ['하나 [[src-1]]\n둘', '하나\n둘'],
+    ['하나  \n[[src-1]] 둘', '하나  \n둘'],
+    ['하나\n[[src-1]]  \n둘', '하나  \n둘'],
+    ['하나 [[src-1]]\n**둘**', '하나\n**둘**'],
+    ['하나\n[[src-1]] **둘**', '하나\n**둘**'],
+    ['![병](/a.png) [[src-1]]', '![병](/a.png)'],
+    ['[[src-1]]\n![병](/a.png)', '![병](/a.png)'],
+    ['글\uE000자\uE001 [[src-1]] 끝', '글\uE000자\uE001 끝'],
   ])('표시만 빼고 글과 링크와 줄바꿈은 남긴다: %p', (text, expected) => {
     expect(finish(text, [], KNOWN).markdown).toBe(expected);
   });
@@ -102,6 +115,7 @@ describe('finishDraft', () => {
     '글\n\n[[src-1]]\n---\n\n끝',
     '글\\\n[[src-1]]\n\n끝',
     '글\n- [[src-1]]',
+    '글\n--- [[src-1]]\n끝',
     '글이에요. **[[src-1]]**',
     '| 가 |\n| --- |\n[[src-1]]\n| 다 |',
     '::prod[[src-1]]uct-image{fileId="x"}',
@@ -398,8 +412,31 @@ describe('finishDraft', () => {
     [`글 :product-image{fileId="${fileIdOf(9)}"} 이어서`, '글 이어서'],
     [`글\n${img(9)}\n이어서`, '글\n\n이어서'],
     [`> 글\n>\n> ${img(9)}\n> 이어서`, '> 글\n>\n> \n> 이어서'],
+    [`글 **:product-image{fileId="${fileIdOf(9)}"}** 이어서`, '글 이어서'],
+    [`글\n\n**:product-image{fileId="${fileIdOf(9)}"}**\n\n끝`, '글\n\n끝'],
+    [`**글 :product-image{fileId="${fileIdOf(9)}"}** 이어서`, '**글** 이어서'],
+    [`[글 :product-image{fileId="${fileIdOf(9)}"}](https://a.example)`, '[글](https://a.example)'],
+    [`*가 **:product-image{fileId="${fileIdOf(9)}"}***`, '*가*'],
+    [`:::product-image[이름]{fileId="${fileIdOf(9)}"}\n글\n:::`, '글'],
+    [`::::product-image\n:::product-image\n글\n\n${img(9)}\n:::\n::::\n\n끝`, '글\n\n끝'],
   ])('모델이 쓴 사진 옆의 글을 남긴다: %p', (written, kept) => {
     expect(finish(written).markdown).toBe(kept);
+  });
+
+  it.each([
+    `글\n- ${img(9)}\n\n끝`,
+    `글\n${img(9)}\n===`,
+    `글:product-image{fileId="${fileIdOf(9)}"}===`,
+    `*글*:product-image{fileId="${fileIdOf(9)}"}*글*`,
+    `| 가 |\n| --- |\n| :product-image{fileId="x"} |\n| 나 |`,
+    `[:product-image{fileId="${fileIdOf(9)}"}][가]\n\n[가]: /manual`,
+    `# :product-image{fileId="${fileIdOf(9)}"}\n글`,
+    `글[^1]\n\n[^1]: :product-image{fileId="${fileIdOf(9)}"}`,
+  ])('모델이 쓴 사진은 둘레의 꼴이 바뀌더라도 지운다: %p', (written) => {
+    const { markdown } = finish(written);
+
+    expect(markdown).not.toContain('product-image');
+    expect(markdown).toContain('글'.repeat(written.includes('글') ? 1 : 0));
   });
 
   it.each([
