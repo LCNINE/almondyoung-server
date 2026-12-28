@@ -29,6 +29,7 @@ import {
   type CsContext,
 } from '@/lib/api/domains/orders/order-cs.shape';
 import { shipmentPhaseLabel } from '@/lib/api/domains/orders/shipment-phase.shape';
+import { useMe } from '@/lib/services/auth/queries';
 import {
   useCsSalesOrder,
   useOrderCsContext,
@@ -36,9 +37,14 @@ import {
 import type { SalesOrderDto } from '@/lib/types/dto/orders';
 import { ShortageCell } from '../components/shortage-cell';
 import { ShortageSplitAction } from '../components/shortage-split-action';
-import { ContactLog, RetryLine } from './contact-log';
+import { ContactLog, ContactRecords, RetryLine } from './contact-log';
 import { CopyText, copyToClipboard } from './copy-text';
-import type { CsDraft, SetCsDraft } from './cs-drafts';
+import {
+  withContact,
+  withMemo,
+  type CsDraft,
+  type SetCsDraft,
+} from './cs-drafts';
 import { customerNotice } from './customer-notice';
 import { MemoEditor } from './memo-editor';
 import { boardOrderNo } from '../board-order-no';
@@ -373,6 +379,17 @@ export function CsDetail(props: {
   const notice = props.inList
     ? customerNotice(stage, item, context.data?.boxes, kstToday(props.now))
     : null;
+  const me = useMe();
+  /** 바뀌었는지 돌려준다 — 늦은 응답이 그 사이 새로 쓴 글을 지웠다고 여기지 않게 한다 */
+  const changeDraft = (change: (draft: CsDraft) => CsDraft) => {
+    let applied = false;
+    props.setDraft(item.salesOrderId, (current) => {
+      const next = change(current);
+      applied = next !== current;
+      return next;
+    });
+    return applied;
+  };
   const historyHref = `/order/history?orderNo=${encodeURIComponent(item.channelOrderId)}`;
 
   return (
@@ -449,10 +466,22 @@ export function CsDetail(props: {
       <ContactLog
         salesOrderId={item.salesOrderId}
         draft={props.draft.contact}
-        onDraft={(contact) =>
-          props.setDraft(item.salesOrderId, (d) => ({ ...d, contact }))
+        onDraft={(contact, requestId, attempt) =>
+          changeDraft((d) => withContact(d, contact, requestId, attempt))
         }
       />
+      {!me.data?.id &&
+        (me.isError ? (
+          <RetryLine
+            text="담당자를 확인하지 못해 연락을 남길 수 없습니다."
+            onRetry={() => void me.refetch()}
+          />
+        ) : (
+          <p role="status" className="text-[12px] text-[#666]">
+            담당자를 확인하는 중…
+          </p>
+        ))}
+      <ContactRecords salesOrderId={item.salesOrderId} />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="flex min-w-0 flex-col gap-4">
@@ -472,8 +501,8 @@ export function CsDetail(props: {
                     salesOrderId={item.salesOrderId}
                     memo={order.data.memo ?? ''}
                     draft={props.draft.memo}
-                    onDraft={(memo) =>
-                      props.setDraft(item.salesOrderId, (d) => ({ ...d, memo }))
+                    onDraft={(memo, expected) =>
+                      changeDraft((d) => withMemo(d, memo, expected))
                     }
                   />
                 </div>

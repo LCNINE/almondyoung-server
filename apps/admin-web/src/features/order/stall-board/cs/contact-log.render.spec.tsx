@@ -28,7 +28,7 @@ jest.mock('sonner', () => ({
 
 import { toast } from 'sonner';
 import { orderCsClient } from '@/lib/api/domains/orders/order-cs.client';
-import { ContactLog } from './contact-log';
+import { ContactLog, ContactRecords } from './contact-log';
 import { emptyContactDraft } from './cs-drafts';
 
 let next = 0;
@@ -44,18 +44,14 @@ beforeEach(() => {
   jest.mocked(orderCsClient.createContact).mockReset();
 });
 
-function Host() {
-  const [draft, setDraft] = useState(emptyContactDraft);
-  return <ContactLog salesOrderId="o1" draft={draft} onDraft={setDraft} />;
-}
-const show = () =>
+const showRecords = () =>
   render(
     <QueryClientProvider
       client={
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <Host />
+      <ContactRecords salesOrderId="o1" />
     </QueryClientProvider>
   );
 const save = () =>
@@ -65,15 +61,7 @@ const sent = () =>
 
 function RecoverableHost() {
   const [draft, setDraft] = useState(emptyContactDraft);
-  return (
-    <ContactLog
-      salesOrderId="o1"
-      draft={draft}
-      onDraft={setDraft}
-      showRecords={false}
-      recoveryMode
-    />
-  );
+  return <ContactLog salesOrderId="o1" draft={draft} onDraft={setDraft} />;
 }
 
 const showRecoverable = () =>
@@ -115,8 +103,6 @@ it('CS 관리 입력은 바깥 유형 선택을 쓰므로 연락 유형 단추�
         salesOrderId="o1"
         draft={draft}
         onDraft={setDraft}
-        showRecords={false}
-        recoveryMode
         hideOutcomePicker
       />
     );
@@ -148,14 +134,7 @@ it('통합 목록이 읽을 때 기존 입력은 연락 조회를 중복 실행�
   });
   const DraftOnly = () => {
     const [draft, setDraft] = useState(emptyContactDraft);
-    return (
-      <ContactLog
-        salesOrderId="o1"
-        draft={draft}
-        onDraft={setDraft}
-        showRecords={false}
-      />
-    );
+    return <ContactLog salesOrderId="o1" draft={draft} onDraft={setDraft} />;
   };
 
   render(
@@ -278,13 +257,7 @@ it('연락 저장 중 다른 입력으로 옮겨도 성공 결과를 초안과 �
           입력 바꾸기
         </button>
         {showContact && (
-          <ContactLog
-            salesOrderId="o1"
-            draft={draft}
-            onDraft={setDraft}
-            showRecords={false}
-            recoveryMode
-          />
+          <ContactLog salesOrderId="o1" draft={draft} onDraft={setDraft} />
         )}
       </>
     );
@@ -429,50 +402,13 @@ it('CS 입력은 502 뒤 재확인이 403이어도 첫 저장 결과를 모른 �
   expect(screen.getByText(/권한 관리자에게 확인을 부탁해 주세요/)).toBeTruthy();
 });
 
-it('응답을 못 받으면 글을 두고 다시 눌러도 같은 요청 id 로 보낸다', async () => {
+it('확실히 거절된 뒤 내용을 고치면 다른 요청이다', async () => {
   jest
     .mocked(orderCsClient.createContact)
-    .mockRejectedValueOnce(new Error('Network Error'));
-  jest.mocked(orderCsClient.createContact).mockResolvedValueOnce();
-  show();
-  fireEvent.click(screen.getByRole('button', { name: '통화함' }));
-  fireEvent.change(screen.getByLabelText('연락 내용'), {
-    target: { value: ' 동의 ' },
-  });
+    .mockRejectedValue({ response: { status: 400 } });
+  showRecoverable();
+  writeContact();
   save();
-  await waitFor(() =>
-    expect(toast.error).toHaveBeenCalledWith(
-      expect.stringContaining('한 번만 남습니다')
-    )
-  );
-  expect(screen.getByLabelText<HTMLInputElement>('연락 내용').value).toBe(
-    ' 동의 '
-  );
-  save();
-  await waitFor(() => expect(sent()).toHaveLength(2));
-  expect(sent()[0]).toMatchObject({
-    salesOrderId: 'o1',
-    outcome: 'reached',
-    body: '동의',
-    followUpOn: null,
-  });
-  expect(sent()[1].id).toBe(sent()[0].id);
-  // 저장되면 비우고 다음 글은 새 id 다
-  await waitFor(() =>
-    expect(screen.getByLabelText<HTMLInputElement>('연락 내용').value).toBe('')
-  );
-  fireEvent.click(screen.getByRole('button', { name: '부재' }));
-  save();
-  await waitFor(() => expect(sent()).toHaveLength(3));
-  expect(sent()[2].id).not.toBe(sent()[0].id);
-});
-
-it('실패한 뒤 내용을 고치면 다른 요청이다', async () => {
-  jest.mocked(orderCsClient.createContact).mockRejectedValue(new Error('x'));
-  show();
-  fireEvent.click(screen.getByRole('button', { name: '통화함' }));
-  save();
-  await waitFor(() => expect(sent()).toHaveLength(1));
   await waitFor(() => expect(toast.error).toHaveBeenCalled());
   fireEvent.change(screen.getByLabelText('연락 내용'), {
     target: { value: '고침' },
@@ -482,17 +418,14 @@ it('실패한 뒤 내용을 고치면 다른 요청이다', async () => {
   expect(sent()[1].id).not.toBe(sent()[0].id);
 });
 
-it('결과를 고르지 않으면 남길 수 없다', async () => {
-  show();
-  expect(
-    screen.getByRole<HTMLButtonElement>('button', { name: '남기기' }).disabled
-  ).toBe(true);
+it('연락이 없으면 없다고 한다', async () => {
+  showRecords();
   await screen.findByText('아직 연락 기록이 없습니다.');
 });
 
 it('못 읽으면 «없음»이 아니라 못 읽었다고 하고 다시 읽는다', async () => {
   jest.mocked(orderCsClient.contacts).mockRejectedValueOnce(new Error('x'));
-  show();
+  showRecords();
   await screen.findByText('연락 기록을 불러오지 못했습니다.');
   expect(screen.queryByText('아직 연락 기록이 없습니다.')).toBeNull();
   jest.mocked(orderCsClient.contacts).mockResolvedValue([

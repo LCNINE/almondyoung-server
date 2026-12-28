@@ -24,7 +24,6 @@ export function MemoEditor(props: {
   memo: string;
   draft: MemoDraft | null;
   onDraft: (draft: MemoDraft | null, expected?: MemoDraft) => void | boolean;
-  recoveryMode?: boolean;
   canApplyResult?: () => boolean;
 }) {
   const { draft: editing, onDraft: setEditing } = props;
@@ -34,18 +33,15 @@ export function MemoEditor(props: {
   const onDraftRef = useRef(setEditing);
   onDraftRef.current = setEditing;
   const sameAsSent =
-    props.recoveryMode &&
-    editing?.outcomeUnknown === true &&
-    editing.sent === props.memo;
+    editing?.outcomeUnknown === true && editing.sent === props.memo;
   const changed =
     editing !== null &&
     editing.base !== props.memo &&
     !sameAsSent &&
-    (!props.recoveryMode || editing.text !== editing.base);
+    editing.text !== editing.base;
 
   useEffect(() => {
     if (
-      !props.recoveryMode ||
       !editing ||
       editing.outcomeUnknown ||
       editing.text !== editing.base ||
@@ -55,7 +51,7 @@ export function MemoEditor(props: {
     }
 
     onDraftRef.current({ text: props.memo, base: props.memo });
-  }, [editing, props.memo, props.recoveryMode]);
+  }, [editing, props.memo]);
 
   useEffect(() => {
     if (!sameAsSent) return;
@@ -65,7 +61,6 @@ export function MemoEditor(props: {
 
   useEffect(() => {
     if (
-      !props.recoveryMode ||
       !editing?.outcomeUnknown ||
       props.memo === editing.base ||
       props.memo === editing.sent
@@ -77,46 +72,11 @@ export function MemoEditor(props: {
     setMessage(
       '현재 메모와 쓰신 글이 다릅니다. 두 글을 확인한 뒤 다시 고쳐 주세요.'
     );
-  }, [editing, props.memo, props.recoveryMode]);
+  }, [editing, props.memo]);
 
   const save = () => {
     if (!editing) return;
     setMessage('');
-
-    if (!props.recoveryMode) {
-      update.mutate(
-        {
-          id: props.salesOrderId,
-          memo: editing.text,
-          expectedMemo: editing.base,
-        },
-        {
-          onSuccess: () => {
-            setEditing(null);
-            toast.success('메모를 저장했습니다.');
-            void queryClient.invalidateQueries({
-              queryKey: orderCsKeys.order(props.salesOrderId),
-            });
-            void queryClient.invalidateQueries({
-              queryKey: ['order-progress', 'orders'],
-            });
-          },
-          onError: (error) => {
-            const parsed = parseServerError(
-              error,
-              '메모를 저장하지 못했습니다.'
-            );
-            if (parsed.conflict) {
-              void queryClient.invalidateQueries({
-                queryKey: orderCsKeys.order(props.salesOrderId),
-              });
-            }
-            toast.error(parsed.message);
-          },
-        }
-      );
-      return;
-    }
 
     void (async () => {
       try {
@@ -128,7 +88,7 @@ export function MemoEditor(props: {
         if (props.canApplyResult?.() === false) return;
         if (setEditing(null, editing) === false) return;
 
-        if (props.recoveryMode) setMessage('메모를 저장했습니다.');
+        setMessage('메모를 저장했습니다.');
         toast.success('메모를 저장했습니다.');
         void queryClient.invalidateQueries({
           queryKey: orderCsKeys.order(props.salesOrderId),
@@ -139,9 +99,7 @@ export function MemoEditor(props: {
       } catch (error) {
         if (props.canApplyResult?.() === false) return;
         const parsed = parseServerError(error, '메모를 저장하지 못했습니다.');
-        const uncertain =
-          props.recoveryMode &&
-          ![400, 403, 404, 409].includes(parsed.status ?? -1);
+        const uncertain = ![400, 403, 404, 409].includes(parsed.status ?? -1);
         if (uncertain) {
           if (
             setEditing(
@@ -153,7 +111,7 @@ export function MemoEditor(props: {
           setMessage(
             '저장 결과를 확인 중입니다. 지금 메모와 쓰신 글을 다시 비교해 주세요.'
           );
-        } else if (props.recoveryMode) {
+        } else {
           setMessage(parsed.message);
         }
 
@@ -193,12 +151,10 @@ export function MemoEditor(props: {
                       <Can
                         run={useUpdateSalesOrderMemo}
                         fallback={
-                          props.recoveryMode ? (
-                            <p role="alert" className="text-xs text-red-600">
-                              메모를 고치려면 주문 수정과 고객 개인정보 보기
-                              권한이 필요합니다. 권한 담당자에게 확인해 주세요.
-                            </p>
-                          ) : null
+                          <p role="alert" className="text-xs text-red-600">
+                            메모를 고치려면 주문 수정과 고객 개인정보 보기
+                            권한이 필요합니다. 권한 담당자에게 확인해 주세요.
+                          </p>
                         }
                       >
                         <button
@@ -292,7 +248,7 @@ export function MemoEditor(props: {
                   </>
                 )}
               </div>
-              {props.recoveryMode && message && (
+              {message && (
                 <p role="status" className="text-xs">
                   {message}
                 </p>

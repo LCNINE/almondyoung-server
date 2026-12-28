@@ -8,15 +8,19 @@ import {
   within,
 } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 
 import CsOrderLookup from './index';
 import { orderCsClient } from '@/lib/api/domains/orders/order-cs.client';
 import { loadContactDraft, saveContactDraft } from './contact-draft-recovery';
 import { saveCsIntakeDraft } from './cs-intake-recovery';
-import { emptyContactDraft } from '@/features/order/stall-board/cs/cs-drafts';
+import {
+  emptyContactDraft,
+  withMemo,
+} from '@/features/order/stall-board/cs/cs-drafts';
 import type { MemoDraft } from '@/features/order/stall-board/cs/cs-drafts';
 import { MemoEditor } from '@/features/order/stall-board/cs/memo-editor';
+import { useBoardDrafts } from '@/features/order/stall-board/cs/use-board-drafts';
 import { guardedNavigate } from '@/lib/navigation-guard';
 
 const mockGetSalesOrder = jest.fn<Promise<unknown>, unknown[]>();
@@ -808,10 +812,17 @@ it('정체 보드 메모의 옛 응답이 돌아와 고친 새 글을 지우지 
   });
 
   function BoardHost({ visible }: { visible: boolean }) {
-    const [draft, setDraft] = useState<MemoDraft | null>({
-      text: '기존 메모',
-      base: '기존 메모',
-    });
+    const { drafts, setDraft } = useBoardDrafts('user-a');
+    const draft = drafts['so-1']?.memo ?? null;
+    const changeMemo = (memo: MemoDraft | null, expected?: MemoDraft) => {
+      let applied = false;
+      setDraft('so-1', (current) => {
+        const next = withMemo(current, memo, expected);
+        applied = next !== current;
+        return next;
+      });
+      return applied;
+    };
 
     return (
       <QueryClientProvider client={client}>
@@ -820,7 +831,7 @@ it('정체 보드 메모의 옛 응답이 돌아와 고친 새 글을 지우지 
             salesOrderId="so-1"
             memo="기존 메모"
             draft={draft}
-            onDraft={setDraft}
+            onDraft={changeMemo}
           />
         )}
       </QueryClientProvider>
@@ -828,6 +839,7 @@ it('정체 보드 메모의 옛 응답이 돌아와 고친 새 글을 지우지 
   }
 
   const view = render(<BoardHost visible />);
+  fireEvent.click(screen.getByRole('button', { name: '고치기' }));
   fireEvent.change(screen.getByLabelText('메모 내용'), {
     target: { value: '첫 메모' },
   });

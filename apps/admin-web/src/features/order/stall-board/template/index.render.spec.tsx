@@ -19,6 +19,9 @@ jest.mock('next/navigation', () => ({
   usePathname: () => '/order/stall-board',
   useRouter: () => ({ replace: mockReplace }),
 }));
+jest.mock('@/lib/services/auth/queries', () => ({
+  useMe: () => ({ data: { id: 'user-a' } }),
+}));
 jest.mock('@/lib/services/orders/queries', () => ({
   useOrderProgressSummary: () => ({
     data: undefined,
@@ -88,7 +91,10 @@ jest.mock('../components/stage-orders', () => {
             checked={p.filters.stuck}
             onChange={(e) => p.onFilters({ stuck: e.target.checked })}
           />
-          <button type="button" onClick={() => p.onFilters({ state: 'created' })}>
+          <button
+            type="button"
+            onClick={() => p.onFilters({ state: 'created' })}
+          >
             칩
           </button>
           <input

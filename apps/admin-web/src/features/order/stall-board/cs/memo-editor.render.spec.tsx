@@ -28,13 +28,7 @@ import { MemoEditor } from './memo-editor';
 import type { MemoDraft } from './cs-drafts';
 
 const client = new QueryClient();
-function Host({
-  memo,
-  recoveryMode = false,
-}: {
-  memo: string;
-  recoveryMode?: boolean;
-}) {
+function Host({ memo }: { memo: string }) {
   const [draft, setDraft] = useState<MemoDraft | null>(null);
   return (
     <QueryClientProvider client={client}>
@@ -43,7 +37,6 @@ function Host({
         memo={memo}
         draft={draft}
         onDraft={setDraft}
-        recoveryMode={recoveryMode}
       />
     </QueryClientProvider>
   );
@@ -84,10 +77,10 @@ it('그 사이 바뀌면 저장을 막고 바뀐 메모를 보이며, 붙여서 
 });
 
 it('메모를 고르기만 했다면 다른 사람이 쓴 최신 글을 그대로 따른다', () => {
-  const view = render(<Host memo="처음" recoveryMode />);
+  const view = render(<Host memo="처음" />);
   fireEvent.click(screen.getByRole('button', { name: '고치기' }));
 
-  view.rerender(<Host memo="새 메모" recoveryMode />);
+  view.rerender(<Host memo="새 메모" />);
 
   expect(screen.queryByText(/다른 사람이 메모를 먼저 바꿨습니다/)).toBeNull();
   expect(box().value).toBe('새 메모');
@@ -121,13 +114,13 @@ it('CS 메모의 응답 유실 뒤 현재 값이 쓴 글이면 더 할 일이 �
   mutate.mockImplementation((_, options) =>
     options.onError({ statusCode: 502 })
   );
-  const view = render(<Host memo="처음" recoveryMode />);
+  const view = render(<Host memo="처음" />);
   fireEvent.click(screen.getByRole('button', { name: '고치기' }));
   fireEvent.change(box(), { target: { value: '내 글' } });
   fireEvent.click(screen.getByRole('button', { name: '저장' }));
 
   await waitFor(() => expect(box().disabled).toBe(true));
-  view.rerender(<Host memo="내 글" recoveryMode />);
+  view.rerender(<Host memo="내 글" />);
   await screen.findByText(/더 할 일이 없습니다/);
   expect(screen.queryByText(/다른 사람이 메모를 먼저 바꿨습니다/)).toBeNull();
   expect(window.sessionStorage.length).toBe(0);
@@ -137,13 +130,13 @@ it('CS 메모의 응답 유실 뒤 현재 값이 다르면 두 글을 보여 주
   mutate.mockImplementation((_, options) =>
     options.onError({ statusCode: 504 })
   );
-  const view = render(<Host memo="처음" recoveryMode />);
+  const view = render(<Host memo="처음" />);
   fireEvent.click(screen.getByRole('button', { name: '고치기' }));
   fireEvent.change(box(), { target: { value: '내 글' } });
   fireEvent.click(screen.getByRole('button', { name: '저장' }));
 
   await waitFor(() => expect(box().disabled).toBe(true));
-  view.rerender(<Host memo="현재 글" recoveryMode />);
+  view.rerender(<Host memo="현재 글" />);
   await screen.findByText(/두 글을 확인한 뒤 다시 고쳐 주세요/);
   expect(screen.getByText('현재 글')).toBeTruthy();
   expect(box().value).toBe('내 글');
