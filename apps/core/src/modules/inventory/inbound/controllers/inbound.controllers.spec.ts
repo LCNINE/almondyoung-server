@@ -326,43 +326,49 @@ describe('InboundController receipt line state contract', () => {
   });
 });
 
-describe('InboundController.listInboundWorkLogs — 회차 필터', () => {
-  function makeController() {
-    const listInboundWorkLogs = jest.fn().mockResolvedValue({ total: 0, items: [] });
-    const controller = new InboundController(
-      { listInboundWorkLogs } as unknown as InboundService,
-      {} as unknown as InboundPutawayReader,
-      {} as never,
-    );
-    const list = (receiptId: string) =>
-      controller.listInboundWorkLogs(
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        receiptId,
-      );
+describe('GET /inbound/work-logs — 회차 필터', () => {
+  let app: INestApplication;
+  let httpServer: Parameters<typeof request>[0];
+  const listInboundWorkLogs = jest.fn().mockResolvedValue({ total: 0, items: [] });
 
-    return { list, listInboundWorkLogs };
-  }
+  beforeAll(async () => {
+    const module = await Test.createTestingModule({
+      controllers: [InboundController],
+      providers: [
+        { provide: InboundService, useValue: { listInboundWorkLogs } },
+        { provide: InboundPutawayReader, useValue: {} },
+        { provide: InboundReceiptStateReader, useValue: {} },
+      ],
+    }).compile();
+    app = module.createNestApplication();
+
+    await app.init();
+
+    httpServer = app.getHttpServer();
+  });
+
+  afterAll(async () => {
+    await app?.close();
+  });
+
+  beforeEach(() => {
+    listInboundWorkLogs.mockClear();
+  });
 
   it('receiptId 를 서비스에 넘긴다', async () => {
-    const { list, listInboundWorkLogs } = makeController();
     const receiptId = randomUUID();
 
-    await list(receiptId);
+    await request(httpServer).get('/inbound/work-logs').query({ receiptId }).expect(200);
 
     expect(listInboundWorkLogs).toHaveBeenCalledWith(expect.objectContaining({ receiptId }));
   });
 
-  it.each(['bad', '', ['00000000-0000-4000-8000-000000000001']])('rejects malformed receiptId %#', async (value) => {
-    const { list, listInboundWorkLogs } = makeController();
+  it.each(['receiptId=bad', 'receiptId=', `receiptId=${randomUUID()}&receiptId=${randomUUID()}`])(
+    'rejects malformed %s',
+    async (query) => {
+      await request(httpServer).get(`/inbound/work-logs?${query}`).expect(400);
 
-    await expect(list(value as string)).rejects.toThrow(BadRequestException);
-    expect(listInboundWorkLogs).not.toHaveBeenCalled();
-  });
+      expect(listInboundWorkLogs).not.toHaveBeenCalled();
+    },
+  );
 });

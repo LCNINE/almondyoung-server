@@ -1,3 +1,5 @@
+import { DbService } from '@app/db';
+import { Test } from '@nestjs/testing';
 import { resolveUsualShelves } from '../../core/services/usual-shelf';
 import { InboundPutawayReader, withSkuFacts } from './inbound-putaway.reader';
 
@@ -82,9 +84,14 @@ describe('InboundPutawayReader.listPending', () => {
         },
       ]),
     };
-    const reader = new InboundPutawayReader({ run: (fn: (tx: unknown) => unknown) => fn(trx) } as never);
+    const module = await Test.createTestingModule({
+      providers: [
+        InboundPutawayReader,
+        { provide: DbService, useValue: { run: (fn: (tx: unknown) => unknown) => fn(trx) } },
+      ],
+    }).compile();
 
-    const { items } = await reader.listPending({ warehouseId: 'warehouse' });
+    const { items } = await module.get(InboundPutawayReader).listPending({ warehouseId: 'warehouse' });
 
     expect(items[0]).toMatchObject({ receiptId: 'r-1', receivedQty: 50, pendingQty: 12 });
   });

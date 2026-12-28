@@ -348,7 +348,7 @@ export class InboundService {
               : undefined,
           ),
         )
-        .orderBy(desc(wmsTables.inboundWorkLogs.timestamp))
+        .orderBy(desc(wmsTables.inboundWorkLogs.timestamp), desc(wmsTables.inboundWorkLogs.id))
         .limit(limit)
         .offset(offset);
 
