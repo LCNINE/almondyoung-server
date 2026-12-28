@@ -68,7 +68,8 @@ const toTerms = ({ kind, from, to }: Period, word: string): Terms => ({
 });
 
 export function StockEventEdits({ kind }: { kind: EditKind }) {
-  const { can } = usePermissionCheck();
+  const { can, isPermissionLoading } = usePermissionCheck();
+  const canRead = can(['inventory.stock.read']);
   const showCost = can(['inventory.cost.read']);
   const [period, setPeriod] = useState<Period>(() => {
     const today = kstToday();
@@ -80,17 +81,33 @@ export function StockEventEdits({ kind }: { kind: EditKind }) {
   const [page, setPage] = useState(1);
   const [error, setError] = useState('');
 
-  const edits = useStockEventEdits({ kind, ...terms, page, limit: PAGE_SIZE });
-  const shown = edits.isError ? undefined : edits.data;
-  const rows = shown?.data ?? [];
-  const lastPage = Math.max(1, Math.ceil((shown?.total ?? 0) / PAGE_SIZE));
+  const edits = useStockEventEdits(
+    { kind, ...terms, page, limit: PAGE_SIZE },
+    { enabled: canRead }
+  );
+  const shown = canRead && !edits.isError;
+  const paused = edits.fetchStatus === 'paused';
+  const settled =
+    shown &&
+    edits.isSuccess &&
+    !edits.isPlaceholderData &&
+    edits.fetchStatus === 'idle';
+  const rows = settled ? edits.data.data : [];
+  const lastPage = Math.max(1, Math.ceil((edits.data?.total ?? 0) / PAGE_SIZE));
   const operatorName = useOperatorNames(rows.map((row) => row.actorId));
   const dayLabel = kind === 'edit' ? '수정일' : '삭제일';
   const columns = columnsOf(kind, showCost);
+  const emptyText = settled
+    ? '기록이 없어요'
+    : paused
+      ? '인터넷 연결을 확인해 주세요. 연결되면 이어서 불러와요'
+      : '불러오는 중이에요';
 
-  if (shown && !edits.isFetching && page > lastPage) setPage(lastPage);
+  if (settled && page > lastPage) setPage(lastPage);
 
   const search = () => {
+    if (!canRead) return;
+
     // 창을 켜 둔 채 날이 바뀌었을 수 있다
     const fresh = pickPeriod(period, period.kind);
     const problem =
@@ -158,22 +175,33 @@ export function StockEventEdits({ kind }: { kind: EditKind }) {
           )}
         </div>
         <p className="mt-4 mb-[13px] text-center">
-          <button type="submit" className={FIND_BUTTON}>
+          <button type="submit" className={FIND_BUTTON} disabled={!canRead}>
             검색
           </button>
         </p>
       </form>
 
-      {edits.isError && (
+      {!canRead && (
+        <p className="py-[50px] text-center">
+          {isPermissionLoading
+            ? '권한을 아직 확인하지 못했어요'
+            : '재고를 볼 권한이 없어요'}
+        </p>
+      )}
+      {canRead && edits.isError && (
         <LoadError
           title="목록을 불러오지 못했어요"
           error={edits.error}
           onRetry={() => void edits.refetch()}
         />
       )}
-      {shown && <p className="mb-[13px]">총 {numberText(shown.total)}건</p>}
+      {shown && (
+        <p className="mb-[13px]">
+          총 {settled ? numberText(edits.data.total) : '-'}건
+        </p>
+      )}
 
-      {!edits.isError && (
+      {shown && (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[1080px] table-fixed border-separate border-spacing-0 text-[12.5px]">
             <thead>
@@ -186,13 +214,13 @@ export function StockEventEdits({ kind }: { kind: EditKind }) {
               </tr>
             </thead>
             <tbody>
-              {edits.isFetching || rows.length === 0 ? (
+              {rows.length === 0 ? (
                 <tr>
                   <td
                     className={cn(CELL, 'h-[150px] text-[15px] text-[#777]')}
                     colSpan={columns.length}
                   >
-                    {edits.isFetching ? '불러오는 중이에요' : '기록이 없어요'}
+                    {emptyText}
                   </td>
                 </tr>
               ) : (
@@ -228,14 +256,14 @@ export function StockEventEdits({ kind }: { kind: EditKind }) {
         </div>
       )}
 
-      {shown && (
+      {shown && !paused && edits.data && (
         <div className="flex items-center justify-end gap-2 px-1.5 py-3">
           {PAGE_SIZE}개씩
           <SimplePagination
             currentPage={page}
             totalPages={lastPage}
             onPageChange={setPage}
-            disabled={edits.isFetching}
+            disabled={!settled}
           />
         </div>
       )}

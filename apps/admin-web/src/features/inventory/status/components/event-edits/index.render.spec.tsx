@@ -1,8 +1,13 @@
 /**
  * @jest-environment jsdom
  */
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from '@tanstack/react-query';
+import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -33,10 +38,14 @@ jest.mock('@/features/order/fulfillments/detail/operation-operator', () => ({
 jest.mock('sonner', () => ({ toast: { error: jest.fn() } }));
 
 let mockCost = true;
+let mockCanRead = true;
+let mockPermissionLoading = false;
 
 jest.mock('@/hooks/use-permission', () => ({
   usePermissionCheck: () => ({
-    can: ([key]: string[]) => key !== 'inventory.cost.read' || mockCost,
+    can: ([key]: string[]) =>
+      key === 'inventory.cost.read' ? mockCost : mockCanRead,
+    isPermissionLoading: mockPermissionLoading,
   }),
 }));
 
@@ -80,16 +89,20 @@ const withoutCost = ({
   ...rest
 }: StockEventEditSideDto): StockEventEditSideDto => rest;
 
-function open(kind: StockEventEditsQuery['kind'] = 'edit') {
-  const client = new QueryClient({
+let client: QueryClient;
+
+const ui = (kind: StockEventEditsQuery['kind'] = 'edit') => (
+  <QueryClientProvider client={client}>
+    <StockEventEdits kind={kind} />
+  </QueryClientProvider>
+);
+
+function open(kind?: StockEventEditsQuery['kind']) {
+  client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: 5 * 60 * 1000 } },
   });
 
-  return render(
-    <QueryClientProvider client={client}>
-      <StockEventEdits kind={kind} />
-    </QueryClientProvider>
-  );
+  return render(ui(kind));
 }
 
 const show = async (
@@ -130,12 +143,15 @@ beforeEach(() => {
     ],
   });
   mockCost = true;
+  mockCanRead = true;
+  mockPermissionLoading = false;
   load.mockReset();
   load.mockResolvedValue({ data: [], total: 0 });
 });
 
 afterEach(() => {
   cleanup();
+  onlineManager.setOnline(true);
   jest.useRealTimers();
   jest.restoreAllMocks();
   jest.mocked(toast.error).mockClear();
@@ -290,6 +306,17 @@ describe('삭제된 입출고목록', () => {
       '전부 취소한 입출고 기록이에요. 취소한 기록은 되살릴 수 없어요.'
     );
     screen.getByRole('radiogroup', { name: '삭제일' });
+    expect(load.mock.calls).toEqual([
+      [
+        {
+          kind: 'delete',
+          from: '2026-12-28',
+          to: '2026-12-28',
+          page: 1,
+          limit: 20,
+        },
+      ],
+    ]);
     expect(heads().slice(-2)).toEqual(['재고', '일자']);
     expect(cells(0)).toEqual([
       '부천 창고',
@@ -463,6 +490,72 @@ describe('기간과 검색', () => {
   });
 });
 
+describe('읽기 권한', () => {
+  it('창을 연 뒤 권한이 사라지면 내역을 거두고 다시 찾지 않는다', async () => {
+    load.mockResolvedValue({ data: [row()], total: 45 });
+    const view = open();
+
+    await screen.findByText('총 45건');
+    mockCanRead = false;
+    view.rerender(ui());
+
+    screen.getByText('재고를 볼 권한이 없어요');
+    expect(screen.queryByText('일회용 브러시')).toBeNull();
+    expect(screen.queryByText(/^총/)).toBeNull();
+    expect(screen.queryByRole('button', { name: '다음 쪽' })).toBeNull();
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: '검색' }).disabled
+    ).toBe(true);
+
+    fireEvent.submit(
+      screen.getByRole('button', { name: '검색' }).closest('form') ??
+        document.body
+    );
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it('권한을 확인하지 못한 동안에는 부르지 않고 거절과 다른 문구를 보인다', () => {
+    mockCanRead = false;
+    mockPermissionLoading = true;
+    open();
+
+    screen.getByText('권한을 아직 확인하지 못했어요');
+    expect(load).not.toHaveBeenCalled();
+  });
+});
+
+describe('인터넷이 끊겼을 때', () => {
+  const NOTICE = '인터넷 연결을 확인해 주세요. 연결되면 이어서 불러와요';
+
+  it.each([
+    ['다른 조건', '전체'],
+    ['같은 조건', '오늘'],
+  ])(
+    '%s으로 검색하면 이전 결과를 거두고, 연결되면 이어서 보여 준다',
+    async (_name, period) => {
+      load.mockResolvedValue({ data: [row()], total: 45 });
+      open();
+      await screen.findByText('총 45건');
+
+      onlineManager.setOnline(false);
+      await pick(period);
+      await search();
+
+      await screen.findByText(NOTICE);
+      expect(screen.queryByText('일회용 브러시')).toBeNull();
+      expect(screen.queryByText('총 45건')).toBeNull();
+      expect(screen.queryByText('기록이 없어요')).toBeNull();
+      expect(screen.queryByRole('button', { name: '다음 쪽' })).toBeNull();
+      expect(load).toHaveBeenCalledTimes(1);
+
+      load.mockResolvedValue({ data: [row()], total: 1 });
+      act(() => onlineManager.setOnline(true));
+      await screen.findByText('총 1건');
+      expect(screen.queryByText(NOTICE)).toBeNull();
+    }
+  );
+});
+
 describe('새 창 열기', () => {
   const FEATURES = expect.stringContaining('width=');
 
@@ -488,6 +581,26 @@ describe('새 창 열기', () => {
       openStockEventEdits(kind);
       expect(popup.mock.calls).toEqual([['', name, FEATURES]]);
       expect(focus).toHaveBeenCalledTimes(2);
+    }
+  );
+
+  it.each(['?kind=delete', '?kind=unknown', ''])(
+    '열린 창의 주소가 %p 로 바뀌어 있으면 수정된 목록으로 옮긴다',
+    (query) => {
+      const popup = jest.spyOn(window, 'open').mockReturnValue(window);
+
+      jest.spyOn(window, 'focus').mockImplementation(() => {});
+      window.history.replaceState(
+        null,
+        '',
+        `/stock-event-edits-window${query}`
+      );
+      openStockEventEdits('edit');
+
+      expect(popup.mock.calls.map(([url]) => url)).toEqual([
+        '',
+        '/stock-event-edits-window?kind=edit',
+      ]);
     }
   );
 
