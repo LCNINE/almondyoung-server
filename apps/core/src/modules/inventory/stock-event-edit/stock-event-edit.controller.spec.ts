@@ -87,12 +87,14 @@ describe('GET·PATCH /inventory/stocks/events/:eventId', () => {
   it.each([
     [{ quantity: 0 }],
     [{ quantity: 1.5 }],
+    [{ quantity: 2147483648 }],
     [{ quantity: null }],
     [{ warehouseId: null }],
     [{ supplierId: null }],
     [{ supplierId: 'supplier' }],
     [{ unitCost: null }],
     [{ unitCost: -1 }],
+    [{ unitCost: Number.MAX_SAFE_INTEGER + 1 }],
     [{ memo: null }],
     [{ memo: '가'.repeat(256) }],
     [{ noteStatus: 'later' }],
@@ -111,6 +113,13 @@ describe('GET·PATCH /inventory/stocks/events/:eventId', () => {
     const response = await patch({ quantity: 0 });
 
     expect(JSON.stringify(response.body)).toContain('1개부터 적을 수 있어요');
+  });
+
+  it('가장 큰 수량은 받고, 넘으면 까닭을 알려 준다', async () => {
+    await patch({ quantity: 2147483647, unitCost: Number.MAX_SAFE_INTEGER }).expect(200);
+
+    const response = await patch({ quantity: 2147483648 });
+    expect(JSON.stringify(response.body)).toContain('수량이 너무 커요');
   });
 
   it('기록 id 형식이 아니면 400 이다', async () => {

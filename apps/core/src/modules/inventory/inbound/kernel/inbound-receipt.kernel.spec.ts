@@ -558,10 +558,12 @@ describe('InboundReceiptKernel.returnLine', () => {
 /** 줄과 회차를 들고 있는 늘리기·창고 이동용 커널 */
 function buildEdit(
   counters: Partial<LineCounters & { source: string; originLocationId: string | null }> = {},
-  options: { siblings?: LineCounters[]; originActive?: boolean; onHand?: number } = {},
+  options: { siblings?: LineCounters[]; originActive?: boolean; originWarehouse?: string; onHand?: number } = {},
 ) {
   const steps: string[] = [];
-  recordLocks(steps, [shelf('zone', { isActive: options.originActive ?? true })]);
+  recordLocks(steps, [
+    shelf('zone', { isActive: options.originActive ?? true, warehouseId: options.originWarehouse ?? 'old' }),
+  ]);
   const line = {
     id: 'line',
     receiptId: 'receipt',
@@ -704,6 +706,7 @@ describe('InboundReceiptKernel.increaseLine', () => {
       [buildEdit(), 0],
       [buildEdit({ canceledQty: 10 }), 1],
       [buildEdit({}, { originActive: false }), 1],
+      [buildEdit({}, { originWarehouse: 'other' }), 1],
     ] as const) {
       await expect(built.increase(quantity)).rejects.toThrow();
       expect(built.command.receive).not.toHaveBeenCalled();

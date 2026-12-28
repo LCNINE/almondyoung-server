@@ -1,13 +1,18 @@
 import { ConflictException } from '@nestjs/common';
 import { NotFoundError } from '@app/shared';
+import { wmsTables } from '../schema/inventory.schema';
 import { StockEventEditReader } from './stock-event-edit.reader';
 
-function build(row: Record<string, unknown> | undefined, free: number | Error = 4) {
+function build(row: Record<string, unknown> | undefined, free: number | Error = 4, origin?: object) {
+  const reads: string[] = [];
   const stored = { fromLocationId: 'from', toLocationId: 'to', inProgress: null };
-  const results: unknown[][] = [[stored], [], [{ memo: '눌림', actorId: null, createdAt: new Date(0) }]];
+  const rowsOf = new Map<unknown, unknown[]>([
+    [wmsTables.stockEvents, [stored]],
+    [wmsTables.stockEventNotes, [{ memo: '눌림', actorId: null, createdAt: new Date(0) }]],
+    [wmsTables.locations, [origin]],
+  ]);
   const chain = (rows: unknown[]) => {
     const query = Object.assign(Promise.resolve(rows), {
-      from: () => query,
       leftJoin: () => query,
       where: () => query,
       orderBy: () => query,
@@ -16,8 +21,28 @@ function build(row: Record<string, unknown> | undefined, free: number | Error = 
 
     return query;
   };
-  const tx = { select: () => chain(results.shift() ?? []) };
-  const list = jest.fn(() => Promise.resolve({ data: row ? [row] : [] }));
+  const tx = {
+    select: () => ({
+      from: (table: unknown) => {
+        if (table === wmsTables.stockEventEdits) reads.push('마지막 수정');
+
+        return chain(rowsOf.get(table) ?? []);
+      },
+    }),
+  };
+  const list = jest.fn(() => {
+    reads.push('수량');
+
+    return Promise.resolve({ data: row ? [row] : [] });
+  });
+  const state = {
+    originLocationId: 'zone',
+    putawayFromOriginQty: 0,
+    returnedQty: 0,
+    cancelableQty: 20,
+    returnableQty: 20,
+    cancelReservations: null,
+  };
   const availability = jest.fn<Promise<unknown>, unknown[]>(() =>
     free instanceof Error ? Promise.reject(free) : Promise.resolve({ generallyAvailableQty: free }),
   );
@@ -27,13 +52,13 @@ function build(row: Record<string, unknown> | undefined, free: number | Error = 
   const reader = new StockEventEditReader(
     { run: (fn: (trx: unknown) => unknown) => fn(tx) } as never,
     { listWarehouseEvents: list } as never,
-    {} as never,
+    { getLineState: () => Promise.resolve(state) } as never,
     {} as never,
     { getAvailability: availability } as never,
     { preview } as never,
   );
 
-  return { get: () => reader.getDetail('event', { includeCost: false }), list, availability, preview };
+  return { get: () => reader.getDetail('event', { includeCost: false }), reads, list, availability, preview };
 }
 
 const adjustment = (transitionType: string, quantity: number) => ({
@@ -48,6 +73,28 @@ const adjustment = (transitionType: string, quantity: number) => ({
 });
 
 describe('StockEventEditReader', () => {
+  it('마지막 수정을 수량보다 먼저 읽는다', async () => {
+    const built = build(adjustment('ADJUST_UP', 3));
+
+    await built.get();
+
+    expect(built.reads).toEqual(['마지막 수정', '수량']);
+  });
+
+  it.each([
+    ['쓰는 자리', { isActive: true, warehouseId: 'wh' }, null],
+    ['안 쓰는 자리', { isActive: false, warehouseId: 'wh' }, 20],
+    ['다른 창고의 자리', { isActive: true, warehouseId: 'other' }, 20],
+  ])('받은 자리가 %s 면 늘릴 수 있는 수량은 맞게 나오고 줄이기는 된다', async (_name, origin, maxQuantity) => {
+    const receipt = { ...adjustment('RECEIVE', 20), lineId: 'line', source: 'direct' };
+
+    await expect(build(receipt, 4, origin).get()).resolves.toMatchObject({
+      minQuantity: 1,
+      maxQuantity,
+      quantityLock: null,
+    });
+  });
+
   it('없거나 삭제된 기록은 404 다', async () => {
     await expect(build(undefined).get()).rejects.toBeInstanceOf(NotFoundError);
   });

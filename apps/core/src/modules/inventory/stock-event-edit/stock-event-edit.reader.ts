@@ -37,8 +37,9 @@ export class StockEventEditReader {
 
   getDetail(eventId: string, options: { includeCost: boolean }, tx?: DbTx): Promise<StockEventDetailDto> {
     return this.dbService.run(async (trx) => {
-      const { row, facts, cancelableQty, returnableQty } = await this.load(eventId, options, trx);
+      // 수량보다 먼저 읽는다. 사이에 누가 고치면 옛 id 가 나가 저장할 때 409 로 막힌다.
       const lastEdit = await this.findLastEdit(eventId, trx);
+      const { row, facts, cancelableQty, returnableQty } = await this.load(eventId, options, trx);
       const notes = wmsTables.stockEventNotes;
       const doneNotes = await trx
         .select({ memo: notes.memo, actorId: notes.actorId, createdAt: notes.createdAt })
@@ -116,6 +117,7 @@ export class StockEventEditReader {
       currentQty: Math.abs(row.quantity),
       source: null,
       hasLocation: locationId !== null,
+      canIncrease: true,
       putawayQty: 0,
       returnedQty: 0,
       putawayToday: false,
@@ -144,6 +146,7 @@ export class StockEventEditReader {
         currentQty: row.quantity,
         source,
         hasLocation: state.originLocationId !== null,
+        canIncrease: await this.canReceiveAt(state.originLocationId, warehouseId, tx),
         putawayQty: state.putawayFromOriginQty,
         returnedQty: state.returnedQty,
         putawayToday: state.putawayFromOriginQty > 0 && (await this.hasPutawayToday(lineId, tx)),
@@ -156,6 +159,19 @@ export class StockEventEditReader {
       cancelableQty,
       returnableQty,
     };
+  }
+
+  private async canReceiveAt(locationId: string | null, warehouseId: string, tx: DbTx): Promise<boolean> {
+    if (!locationId) return false;
+
+    const locations = wmsTables.locations;
+    const [origin] = await tx
+      .select({ isActive: locations.isActive, warehouseId: locations.warehouseId })
+      .from(locations)
+      .where(eq(locations.id, locationId))
+      .limit(1);
+
+    return origin?.isActive === true && origin.warehouseId === warehouseId;
   }
 
   /** 재고 조정한 자리에서 더 뺄 수 있는 수량 */

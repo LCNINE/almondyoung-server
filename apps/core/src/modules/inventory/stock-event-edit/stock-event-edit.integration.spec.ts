@@ -11,6 +11,7 @@ import {
   makeInboundService,
   type Database,
 } from '../inbound/services/__fixtures__/inbound-harness';
+import { InboundReceiptKernel } from '../inbound/kernel/inbound-receipt.kernel';
 import { PurchaseOrderHeaderDeriver } from '../procurement/services/purchase-order-header.deriver';
 import { PurchaseOrderManager } from '../procurement/services/purchase-order.manager';
 import { PurchaseOrderReader } from '../procurement/services/purchase-order.reader';
@@ -89,6 +90,41 @@ describeIfDb('입출고 기록 하나 조회와 수정 (PostgreSQL)', () => {
       .returning();
 
     return { warehouseId: warehouse.id, skuId: sku.id, shelfId: shelf.id };
+  }
+
+  async function receiveOrder(tx: DbTx, f: { warehouseId: string; skuId: string }) {
+    const [supplier] = await tx
+      .insert(wmsTables.suppliers)
+      .values({ name: `event-edit-supplier-${randomUUID()}`, defaultWarehouseId: f.warehouseId })
+      .returning();
+    const [order] = await tx
+      .insert(wmsTables.purchaseOrders)
+      .values({
+        type: 'domestic',
+        supplierId: supplier.id,
+        status: 'created',
+        sourceWarehouseId: f.warehouseId,
+        destinationWarehouseId: f.warehouseId,
+        requiresTransfer: false,
+      })
+      .returning();
+    await tx.insert(wmsTables.purchaseOrderLines).values({ poId: order.id, skuId: f.skuId, quantity: 10 });
+    await app.orderManager.orderLine(order.id, f.skuId, { orderedQty: 10 }, ACTOR, tx);
+    await app.receiving.receive(
+      order.id,
+      { warehouseId: f.warehouseId, lines: [{ skuId: f.skuId, quantity: 7 }], idempotencyKey: randomUUID() },
+      tx,
+    );
+    const events = wmsTables.stockEvents;
+    const [{ eventId }] = await tx.select({ eventId: events.id }).from(events).where(eq(events.skuId, f.skuId));
+    const lines = wmsTables.purchaseOrderLines;
+    const receivedQty = async () => {
+      const [line] = await tx.select({ qty: lines.receivedQty }).from(lines).where(eq(lines.poId, order.id));
+
+      return line.qty;
+    };
+
+    return { eventId, receivedQty };
   }
 
   async function receive(tx: DbTx, f: { warehouseId: string; skuId: string }, quantity: number) {
@@ -187,38 +223,63 @@ describeIfDb('입출고 기록 하나 조회와 수정 (PostgreSQL)', () => {
   it('발주 입고는 발주의 받은 수량을 함께 고치고 남은 수량까지만 늘린다', async () => {
     await inRollbackTx(db, async (tx) => {
       const f = await seed(tx);
-      const [supplier] = await tx
-        .insert(wmsTables.suppliers)
-        .values({ name: `event-edit-supplier-${randomUUID()}`, defaultWarehouseId: f.warehouseId })
-        .returning();
-      const [order] = await tx
-        .insert(wmsTables.purchaseOrders)
-        .values({
-          type: 'domestic',
-          supplierId: supplier.id,
-          status: 'created',
-          sourceWarehouseId: f.warehouseId,
-          destinationWarehouseId: f.warehouseId,
-          requiresTransfer: false,
-        })
-        .returning();
-      await tx.insert(wmsTables.purchaseOrderLines).values({ poId: order.id, skuId: f.skuId, quantity: 10 });
-      await app.orderManager.orderLine(order.id, f.skuId, { orderedQty: 10 }, ACTOR, tx);
-      await app.receiving.receive(
-        order.id,
-        { warehouseId: f.warehouseId, lines: [{ skuId: f.skuId, quantity: 7 }], idempotencyKey: randomUUID() },
-        tx,
-      );
-      const events = wmsTables.stockEvents;
-      const [{ eventId }] = await tx.select({ eventId: events.id }).from(events).where(eq(events.skuId, f.skuId));
+      const { eventId, receivedQty } = await receiveOrder(tx, f);
 
       await expect(edit(tx, eventId, { quantity: 11 })).rejects.toThrow('발주에 남은 수량은 3개예요');
       await expect(edit(tx, eventId, { quantity: 10 })).resolves.toMatchObject({ quantity: 10, maxQuantity: 10 });
       await edit(tx, eventId, { quantity: 4 });
 
-      const lines = wmsTables.purchaseOrderLines;
-      const [line] = await tx.select({ receivedQty: lines.receivedQty }).from(lines).where(eq(lines.poId, order.id));
-      expect(line.receivedQty).toBe(4);
+      expect(await receivedQty()).toBe(4);
+    });
+  });
+
+  it('발주 입고를 늘리면서 옮기면 새 창고에만 재고가 있고, 같은 키를 다시 보내도 한 번만 바뀐다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const from = await seed(tx);
+      const to = await seed(tx);
+      const { eventId, receivedQty } = await receiveOrder(tx, from);
+      const dto = { idempotencyKey: randomUUID(), lastEditId: null, quantity: 10, warehouseId: to.warehouseId };
+      const { stockEvents, stockEventEdits } = wmsTables;
+      const countCorrections = () => tx.$count(stockEvents, eq(stockEvents.correctsEventId, eventId));
+      const countEdits = () => tx.$count(stockEventEdits, eq(stockEventEdits.eventId, eventId));
+
+      const first = await app.manager.edit(eventId, dto, EDITOR, tx);
+      const again = await app.manager.edit(eventId, dto, EDITOR, tx);
+
+      expect(first).toMatchObject({ quantity: 10, warehouseId: to.warehouseId });
+      expect(again).toEqual(first);
+      expect(await onHand(tx, from.skuId, from.warehouseId)).toBe(0);
+      expect(await onHand(tx, from.skuId, to.warehouseId)).toBe(10);
+      expect(await receivedQty()).toBe(10);
+      expect(await countCorrections()).toBe(2);
+      expect(await countEdits()).toBe(1);
+    });
+  });
+
+  it('수량을 줄인 뒤 창고 이동이 실패하면 전부 되돌아간다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const from = await seed(tx);
+      const to = await seed(tx);
+      const { eventId } = await receive(tx, from, 20);
+      const failing = jest.spyOn(InboundReceiptKernel.prototype, 'moveLineWarehouse');
+      failing.mockRejectedValueOnce(new ConflictError('이동 실패'));
+
+      try {
+        // 바깥 트랜잭션을 살려 둔 채 수정만 되돌리려고 savepoint 안에서 부른다
+        const edited = tx.transaction((inner) => edit(inner, eventId, { quantity: 13, warehouseId: to.warehouseId }));
+
+        await expect(edited).rejects.toThrow('이동 실패');
+      } finally {
+        failing.mockRestore();
+      }
+
+      await expect(app.reader.getDetail(eventId, { includeCost: false }, tx)).resolves.toMatchObject({
+        quantity: 20,
+        warehouseId: from.warehouseId,
+        lastEditId: null,
+      });
+      expect(await onHand(tx, from.skuId, from.warehouseId)).toBe(20);
+      expect(await onHand(tx, from.skuId, to.warehouseId)).toBe(0);
     });
   });
 

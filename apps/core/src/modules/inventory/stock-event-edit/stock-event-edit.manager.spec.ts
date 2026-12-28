@@ -46,6 +46,7 @@ function receiptEvent(row: Row = {}, facts: Partial<StockEventEditFacts> = {}): 
       currentQty: Math.abs(shown.quantity),
       source: shown.source,
       hasLocation: true,
+      canIncrease: true,
       putawayQty: 0,
       returnedQty: 0,
       putawayToday: false,
@@ -76,7 +77,7 @@ const readonlyEvent = (row: Row = {}) =>
     { kind: 'readonly' },
   );
 
-function build(event: EditableStockEvent, options: { found?: boolean } = {}) {
+function build(event: EditableStockEvent, options: { found?: boolean; lineMemo?: string | null } = {}) {
   const calls: { name: string; input: unknown }[] = [];
   const writes: { kind: string; values: unknown; set?: unknown }[] = [];
   const spy = (name: string) =>
@@ -90,9 +91,17 @@ function build(event: EditableStockEvent, options: { found?: boolean } = {}) {
 
     return table === wmsTables.stockEventDetails ? 'details' : 'line';
   };
+  const lineLock = jest.fn<Promise<unknown>, [string]>(() =>
+    Promise.resolve([{ memo: options.lineMemo === undefined ? event.row.memo : options.lineMemo }]),
+  );
   const tx = {
     select: () => ({
-      from: () => ({ where: () => ({ limit: () => Promise.resolve(options.found === false ? [] : [{ id: 'x' }]) }) }),
+      from: () => ({
+        where: () => ({
+          limit: () => Promise.resolve(options.found === false ? [] : [{ id: 'x' }]),
+          for: lineLock,
+        }),
+      }),
     }),
     insert: (table: unknown) => ({
       values: (values: unknown) => {
@@ -154,7 +163,7 @@ function build(event: EditableStockEvent, options: { found?: boolean } = {}) {
   const edit = (dto: Partial<EditStockEventDto>, permissions = ALL) =>
     manager.edit(EVENT, { idempotencyKey: 'key', lastEditId: LAST_EDIT, ...dto }, { permissions, actorId: ACTOR });
 
-  return { edit, calls, writes, withIdempotency, getDetail };
+  return { edit, calls, writes, withIdempotency, getDetail, lineLock };
 }
 
 type Built = ReturnType<typeof build>;
@@ -293,7 +302,7 @@ describe('재고 조정 수량', () => {
 });
 
 describe('창고', () => {
-  it('수량과 함께 고치면 잠금, 수량, 창고 순서로 한다', async () => {
+  it('줄이면서 옮기면 잠금, 수량, 창고 순서로 한다', async () => {
     const built = build(receiptEvent());
 
     await built.edit({ quantity: 13, warehouseId: 'NEW' });
@@ -307,6 +316,16 @@ describe('창고', () => {
     });
   });
 
+  it('늘리면서 옮기면 창고를 먼저 옮기고 새 창고에서 늘린다', async () => {
+    const built = build(receiptEvent());
+
+    await built.edit({ quantity: 25, warehouseId: 'new' });
+
+    expect(built.calls.map(({ name }) => name)).toEqual(['lockLineMove', 'moveLineWarehouse', 'increaseLine']);
+    expect(built.calls[0].input).toEqual({ receiptLineId: 'line', toWarehouseId: 'new', quantity: 25 });
+    expect(built.calls[2].input).toMatchObject({ quantity: 5 });
+  });
+
   it('발주 입고는 발주를 입고 줄보다 먼저 잠근다', async () => {
     const built = build(receiptEvent({ source: 'purchase_order' }, { purchaseRemaining: 3 }));
 
@@ -315,8 +334,8 @@ describe('창고', () => {
     expect(built.calls.map(({ name }) => name)).toEqual([
       'lockReceiptLineOrder',
       'lockLineMove',
-      'changeReceiptLineQuantity',
       'moveLineWarehouse',
+      'changeReceiptLineQuantity',
     ]);
   });
 
@@ -457,6 +476,21 @@ describe('공급처, 원가, 메모', () => {
       { kind: 'line', values: { memo: null } },
       { kind: 'details', values: { inProgress: false } },
     ]);
+  });
+
+  it('처리완료하는 사이 물류앱이 메모를 바꾸면 바뀐 메모를 옮긴다', async () => {
+    const built = build(receiptEvent({ memo: '눌림' }), { lineMemo: ' 찢어짐 ' });
+
+    await built.edit({ noteStatus: 'done' });
+
+    expect(built.lineLock).toHaveBeenCalledWith('update');
+    expect(built.writes[0]).toMatchObject({ kind: 'note', values: { memo: '찢어짐' } });
+  });
+
+  it('처리완료하는 사이 메모가 지워지면 400 이다', async () => {
+    const built = build(receiptEvent({ memo: '눌림' }), { lineMemo: null });
+
+    await expectRefused(built, built.edit({ noteStatus: 'done' }), BadRequestError, '작업메모를 적어 주세요');
   });
 
   it('같이 보낸 새 메모로 처리완료한다', async () => {

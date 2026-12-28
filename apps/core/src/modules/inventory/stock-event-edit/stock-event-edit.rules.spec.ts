@@ -12,6 +12,7 @@ const receipt = (over: Partial<StockEventEditFacts> = {}): StockEventEditFacts =
   currentQty: 20,
   source: 'direct',
   hasLocation: true,
+  canIncrease: true,
   putawayQty: 0,
   returnedQty: 0,
   putawayToday: false,
@@ -193,6 +194,14 @@ describe('입고 한도', () => {
     expect(limitsOf(facts).maxQuantity).toBe(10);
     expect(quantityProblem(10, facts)).toBeNull();
     expect(quantityProblem(11, facts)).toBe('발주에 남은 수량은 3개예요. 넘는 수량은 직접 입고로 받아 주세요');
+  });
+
+  it('받은 자리를 안 쓰면 늘릴 수만 없다', () => {
+    const facts = receipt({ canIncrease: false });
+
+    expect(limitsOf(facts)).toMatchObject({ minQuantity: 1, maxQuantity: 20, quantityLock: null });
+    expect(quantityProblem(13, facts)).toBeNull();
+    expect(quantityProblem(21, facts)).toBe('받은 자리를 지금은 쓰지 않아서 늘릴 수 없어요. 직접 입고로 받아 주세요');
   });
 
   it('선적 상자 입고는 수량, 창고, 삭제를 모두 잠근다', () => {

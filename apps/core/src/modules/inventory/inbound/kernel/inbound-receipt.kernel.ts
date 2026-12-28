@@ -16,6 +16,8 @@ import { lockProductVariantsForSkus } from '../../product-sellable-quantity/serv
 
 export type DirectArrivalMethod = 'simple' | 'simple_fullscan' | 'individual';
 export type InboundReceiptSource = 'direct' | 'purchase_order' | 'inbound_shipment';
+export const ORIGIN_CLOSED_MESSAGE = '받은 자리를 지금은 쓰지 않아서 늘릴 수 없어요. 직접 입고로 받아 주세요';
+
 /** 라인 출처별로 «어디서 취소해야 하는지» 안내한다. cancelLine 의 source 불일치 409 문구. */
 const CANCEL_ROUTE_MESSAGE: Record<InboundReceiptSource, string> = {
   direct: '직접 입고는 입고 내역에서 취소하세요',
@@ -335,8 +337,8 @@ export class InboundReceiptKernel {
     await acquireStockAvailabilityLocks(tx, [grain]);
     await lockProductVariantsForSkus(tx, [line.skuId]);
     const origin = (await lockWorkLocations(tx, [originLocationId])).get(originLocationId);
-    if (!origin?.isActive) {
-      throw new ConflictError('받은 자리를 지금은 쓰지 않아서 늘릴 수 없어요. 직접 입고로 받아 주세요');
+    if (!origin?.isActive || origin.warehouseId !== receipt.warehouseId) {
+      throw new ConflictError(ORIGIN_CLOSED_MESSAGE);
     }
 
     const { eventId } = await this.command.receive(

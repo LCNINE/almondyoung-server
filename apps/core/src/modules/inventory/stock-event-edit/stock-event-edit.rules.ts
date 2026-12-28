@@ -1,3 +1,4 @@
+import { ORIGIN_CLOSED_MESSAGE } from '../inbound/kernel/inbound-receipt.kernel';
 import type { ReservationHolder } from '../inbound/kernel/inbound-reservation-release.port';
 import { overReceivableMessage } from '../procurement/services/purchase-order-status.rules';
 import type { StockEventNoteStatus, StockEventSource } from '../stock-projection/services/stock-event-list';
@@ -50,6 +51,8 @@ export interface StockEventEditFacts {
   currentQty: number;
   source: StockEventSource | null;
   hasLocation: boolean;
+  /** 받은 자리를 지금도 써서 더 넣을 수 있다 */
+  canIncrease: boolean;
   putawayQty: number;
   returnedQty: number;
   /** 물류앱에서 아직 취소할 수 있는 오늘 적치가 있다 */
@@ -227,10 +230,13 @@ function quantityRangeOf(facts: StockEventEditFacts): Pick<StockEventEditLimits,
     return { minQuantity: 1, maxQuantity: currentQty + removableQty };
   }
 
-  return {
-    minQuantity: Math.max(1, currentQty - removableQty),
-    maxQuantity: purchaseRemaining === null ? null : currentQty + purchaseRemaining,
-  };
+  const minQuantity = Math.max(1, currentQty - removableQty);
+
+  if (!facts.canIncrease) {
+    return { minQuantity, maxQuantity: currentQty };
+  }
+
+  return { minQuantity, maxQuantity: purchaseRemaining === null ? null : currentQty + purchaseRemaining };
 }
 
 export function limitsOf(facts: StockEventEditFacts): StockEventEditLimits {
@@ -262,6 +268,10 @@ export function quantityProblem(quantity: number, facts: StockEventEditFacts): s
   }
   if (maxQuantity === null || quantity <= maxQuantity) {
     return null;
+  }
+
+  if (!facts.canIncrease) {
+    return ORIGIN_CLOSED_MESSAGE;
   }
 
   return facts.purchaseRemaining === null

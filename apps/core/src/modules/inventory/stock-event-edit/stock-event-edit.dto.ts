@@ -5,6 +5,8 @@ import { UUID_PATTERN } from '../stock-projection/dto/stock-summary-by-group.dto
 import { STOCK_EVENT_NOTE_STATUSES, type StockEventNoteStatus } from '../stock-projection/services/stock-event-list';
 import { MIN_QUANTITY_MESSAGE } from './stock-event-edit.rules';
 
+const QUANTITY_MAX = 2_147_483_647;
+
 // null 은 안 보낸 것이 아니라 잘못 보낸 값이다
 const WhenSent = () => ValidateIf((_, value) => value !== undefined);
 
@@ -28,6 +30,7 @@ export class EditStockEventDto {
   @WhenSent()
   @IsInt()
   @Min(1, { message: MIN_QUANTITY_MESSAGE })
+  @Max(QUANTITY_MAX, { message: '수량이 너무 커요' })
   quantity?: number;
 
   @ApiProperty({ required: false })

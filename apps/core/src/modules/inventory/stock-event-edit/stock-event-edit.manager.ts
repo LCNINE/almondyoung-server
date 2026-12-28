@@ -23,6 +23,7 @@ import {
 } from './stock-event-edit.rules';
 
 const ENDPOINT = 'stock_event.edit';
+const DONE_WITHOUT_MEMO_MESSAGE = '작업메모를 적어 주세요';
 
 interface Editor {
   permissions: StockEventEditPermissions;
@@ -78,14 +79,14 @@ export class StockEventEditManager {
     if (changes.quantity !== undefined && changes.warehouseId !== undefined) {
       await this.lockForQuantityAndMove(event, changes.quantity, changes.warehouseId, tx);
     }
-    if (changes.quantity !== undefined) {
-      await this.changeQuantity(event, changes.quantity, `${eventKey}:quantity`, tx);
-    }
-    if (changes.warehouseId !== undefined && event.row.lineId) {
-      await this.kernel.moveLineWarehouse(
-        { receiptLineId: event.row.lineId, toWarehouseId: changes.warehouseId, eventKey: `${eventKey}:warehouse` },
-        tx,
-      );
+
+    // 늘릴 때는 먼저 옮긴다. 옛 창고에서 늘리면 미리 잠그지 않은 상자가 그 재고를 받는다.
+    if (changes.quantity !== undefined && changes.quantity > event.facts.currentQty) {
+      await this.moveWarehouse(event, changes.warehouseId, eventKey, tx);
+      await this.changeQuantity(event, changes.quantity, eventKey, tx);
+    } else {
+      await this.changeQuantity(event, changes.quantity, eventKey, tx);
+      await this.moveWarehouse(event, changes.warehouseId, eventKey, tx);
     }
 
     await this.saveDetails(event, changes, editor.actorId, tx);
@@ -130,7 +131,7 @@ export class StockEventEditManager {
       throw new ConflictError(READONLY_EVENT_MESSAGE);
     }
     if (changes.done && !memo?.trim()) {
-      throw new BadRequestError('작업메모를 적어 주세요');
+      throw new BadRequestError(DONE_WITHOUT_MEMO_MESSAGE);
     }
 
     const problem = quantity === undefined ? null : quantityProblem(quantity, facts);
@@ -179,12 +180,29 @@ export class StockEventEditManager {
     await this.kernel.lockLineMove({ receiptLineId: row.lineId, toWarehouseId, quantity }, tx);
   }
 
-  private async changeQuantity(
-    { row, facts, locationId }: EditableStockEvent,
-    quantity: number,
-    eventKey: string,
+  private async moveWarehouse(
+    { row }: EditableStockEvent,
+    toWarehouseId: string | undefined,
+    editKey: string,
     tx: DbTx,
   ): Promise<void> {
+    if (toWarehouseId === undefined || !row.lineId) return;
+
+    await this.kernel.moveLineWarehouse(
+      { receiptLineId: row.lineId, toWarehouseId, eventKey: `${editKey}:warehouse` },
+      tx,
+    );
+  }
+
+  private async changeQuantity(
+    { row, facts, locationId }: EditableStockEvent,
+    quantity: number | undefined,
+    editKey: string,
+    tx: DbTx,
+  ): Promise<void> {
+    if (quantity === undefined) return;
+
+    const eventKey = `${editKey}:quantity`;
     const delta = quantity - facts.currentQty;
 
     if (row.lineId) {
@@ -233,13 +251,35 @@ export class StockEventEditManager {
     }
   }
 
+  /** 물류앱은 이 화면의 잠금 없이 회차 줄의 메모를 바꾼다. 완료하기 직전에 잠그고 다시 읽는다. */
+  private async requireDoneMemo(
+    row: EditableStockEvent['row'],
+    sentMemo: string | null | undefined,
+    tx: DbTx,
+  ): Promise<string> {
+    let memo = sentMemo === undefined ? row.memo : sentMemo;
+
+    if (sentMemo === undefined && row.lineId) {
+      const lines = wmsTables.inboundReceiptLines;
+      const [line] = await tx.select({ memo: lines.memo }).from(lines).where(eq(lines.id, row.lineId)).for('update');
+      memo = line.memo;
+    }
+
+    const text = memo?.trim();
+    if (!text) {
+      throw new BadRequestError(DONE_WITHOUT_MEMO_MESSAGE);
+    }
+
+    return text;
+  }
+
   private async saveDetails(
     { row }: EditableStockEvent,
     { supplierId, unitCost, memo, inProgress, done }: StockEventChanges,
     actorId: string | undefined,
     tx: DbTx,
   ): Promise<void> {
-    const doneMemo = done ? (memo ?? row.memo)?.trim() : undefined;
+    const doneMemo = done ? await this.requireDoneMemo(row, memo, tx) : undefined;
     const nextMemo = done ? null : memo;
     const nextInProgress = done ? false : inProgress;
 
