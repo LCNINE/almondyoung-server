@@ -7,19 +7,14 @@ import { ChangedOptions } from './changed-options';
 
 export function LinkConflict({
   option,
+  waiting,
   onChoose,
 }: {
   option: ChangedOption;
-  onChoose: (choice: HeldChoice) => Promise<void>;
+  waiting: boolean;
+  onChoose: (choice: HeldChoice) => void;
 }) {
   const [choice, setChoice] = useState<HeldChoice | null>(null);
-  const [waiting, setWaiting] = useState(false);
-
-  async function send(chosen: HeldChoice) {
-    setWaiting(true);
-    await onChoose(chosen);
-    setWaiting(false);
-  }
 
   return (
     <div role="alert" className="flex flex-col items-start gap-2">
@@ -39,7 +34,7 @@ export function LinkConflict({
         type="button"
         size="sm"
         disabled={!choice || waiting}
-        onClick={() => choice && void send(choice)}
+        onClick={() => choice && onChoose(choice)}
       >
         {waiting && <Spinner size="sm" />}
         {waiting ? '저장이 끝나기를 기다리고 있어요' : '고른 값으로 계속하기'}

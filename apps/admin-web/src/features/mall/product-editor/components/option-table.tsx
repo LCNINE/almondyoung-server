@@ -82,6 +82,15 @@ const FILTER_LABELS: Record<RowFilter, string> = {
 
 const NOTHING: ReadonlySet<string> = new Set();
 
+const LOCKED_PRICES: Partial<Record<PriceAccess, PriceAccess>> = {
+  edit: 'read',
+  rules: 'rulesRead',
+};
+
+function describeSkipped(count: number): string {
+  return `저장을 기다리는 옵션 ${count}개는 바꾸지 않았어요.`;
+}
+
 type EmptyField = 'price' | 'stock';
 
 export type OptionTableHandle = {
@@ -155,6 +164,7 @@ export function OptionTable({
   const [focusTarget, setFocusTarget] = useState<{ id: string } | null>(null);
   const [stockDialog, setStockDialog] = useState<StockDialog | null>(null);
   const [rechecking, setRechecking] = useState(false);
+  const [choosing, setChoosing] = useState(NOTHING);
   const isSkuUnknown = newSkus.unknownKeys.size > 0;
   const canCreateSku = newSkus.allowed && !isSkuUnknown;
   const photosRef = useRef<OptionPhotosHandle>(null);
@@ -193,6 +203,7 @@ export function OptionTable({
     onOpenPricing,
     recheck,
     countHeld,
+    choosing,
   });
 
   useLayoutEffect(() => {
@@ -203,6 +214,7 @@ export function OptionTable({
       onOpenPricing,
       recheck,
       countHeld,
+      choosing,
     };
   });
 
@@ -248,35 +260,72 @@ export function OptionTable({
   }));
 
   const { actions, editWithUndo } = useMemo(() => {
-    function editWithUndo(
-      message: string,
-      change: (rows: EditorRow[]) => EditorRow[]
-    ): boolean {
-      const { countHeld } = latest.current;
+    function changeMany(change: (rows: EditorRow[]) => EditorRow[]) {
+      const { countHeld, choosing } = latest.current;
       let before: EditorRow[] = [];
       let after: EditorRow[] = [];
-      let isRefused = false;
+      let skipped = 0;
+      let isOver = false;
 
       onChange((current) => {
-        before = current;
-        after = change(current);
-        const count = countHeld(after);
-        isRefused = count > HELD_LIMIT && count > countHeld(before);
+        const oldByKey = new Map(current.map((row) => [row.key, row]));
+        const wanted = change(current);
+        const locked = wanted.filter(
+          (row) => choosing.has(row.key) && oldByKey.get(row.key) !== row
+        );
+        const next = wanted.map((row) =>
+          locked.includes(row) ? (oldByKey.get(row.key) ?? row) : row
+        );
+        const count = countHeld(next);
 
-        return isRefused ? before : after;
+        before = current;
+        skipped = locked.length;
+        isOver = count > HELD_LIMIT && count > countHeld(current);
+        after = isOver ? current : next;
+
+        return after;
       });
 
-      if (isRefused) {
+      if (isOver) {
         toast.error(HELD_LIMIT_REASON);
+      }
+
+      return { before, after, skipped, isOver };
+    }
+
+    function editWithUndo(
+      describe: (skipped: number) => string,
+      change: (rows: EditorRow[]) => EditorRow[]
+    ): boolean {
+      const { before, after, skipped, isOver } = changeMany(change);
+
+      if (isOver) {
+        return false;
+      }
+
+      if (skipped > 0 && after.every((row, index) => row === before[index])) {
+        toast.error(describeSkipped(skipped));
 
         return false;
       }
 
+      const message = [
+        describe(skipped),
+        ...(skipped > 0 ? [describeSkipped(skipped)] : []),
+      ].join(' ');
+
       toast(message, {
         action: {
           label: '되돌리기',
-          onClick: () =>
-            onChange((current) => revertRows(current, before, after)),
+          onClick: () => {
+            const undone = changeMany((current) =>
+              revertRows(current, before, after)
+            );
+
+            if (undone.skipped > 0 && !undone.isOver) {
+              toast.error(describeSkipped(undone.skipped));
+            }
+          },
         },
       });
 
@@ -284,6 +333,12 @@ export function OptionTable({
     }
 
     function editRow(key: string, change: (row: EditorRow) => EditorRow) {
+      if (latest.current.choosing.has(key)) {
+        toast.error(describeSkipped(1));
+
+        return;
+      }
+
       onChange((current) =>
         current.map((row) => (row.key === key ? change(row) : row))
       );
@@ -307,7 +362,8 @@ export function OptionTable({
       const extra = pasted.lines.length - targets.length;
 
       editWithUndo(
-        `가격 ${targets.length}줄을 채웠어요.${extra > 0 ? ` 옵션보다 많은 ${extra}줄은 넣지 않았어요.` : ''}`,
+        (skipped) =>
+          `가격 ${targets.length - skipped}줄을 채웠어요.${extra > 0 ? ` 옵션보다 많은 ${extra}줄은 넣지 않았어요.` : ''}`,
         (current) => pastePrices(current, changes)
       );
 
@@ -342,7 +398,7 @@ export function OptionTable({
       toggle: (key) => setOpenKey((current) => (current === key ? null : key)),
       linkSku: (key, sku) =>
         editWithUndo(
-          sku ? '재고를 연결했어요.' : '재고 연결을 끊었어요.',
+          () => (sku ? '재고를 연결했어요.' : '재고 연결을 끊었어요.'),
           (current) =>
             current.map((row) => (row.key === key ? withSku(row, sku) : row))
         ),
@@ -416,8 +472,9 @@ export function OptionTable({
   function fill(values: FillValues) {
     const keys = new Set(targets.map((row) => row.key));
 
-    const isDone = editWithUndo(`옵션 ${keys.size}개에 넣었어요.`, (current) =>
-      fillRows(current, keys, values)
+    const isDone = editWithUndo(
+      (skipped) => `옵션 ${keys.size - skipped}개에 넣었어요.`,
+      (current) => fillRows(current, keys, values)
     );
 
     if (isDone) {
@@ -427,7 +484,7 @@ export function OptionTable({
 
   function linkMany(skus: ReadonlyMap<string, NamedSku>) {
     const isDone = editWithUndo(
-      `재고 ${skus.size}개를 연결했어요.`,
+      (skipped) => `재고 ${skus.size - skipped}개를 연결했어요.`,
       (current) => linkSkus(current, skus)
     );
 
@@ -448,6 +505,18 @@ export function OptionTable({
     setStockDialog(null);
   }
 
+  async function choose(key: string, variantId: string, choice: HeldChoice) {
+    setChoosing((current) => new Set([...current, key]));
+
+    try {
+      await linkConflicts?.choose(variantId, choice);
+    } finally {
+      setChoosing(
+        (current) => new Set([...current].filter((item) => item !== key))
+      );
+    }
+  }
+
   function renderConflict({ key, variantId }: EditorRow) {
     const edit = conflictByKey.get(key);
     const [option] = edit ? listOptions([edit]) : [];
@@ -464,7 +533,8 @@ export function OptionTable({
           >
             <LinkConflict
               option={option}
-              onChoose={(choice) => linkConflicts.choose(variantId, choice)}
+              waiting={choosing.has(key)}
+              onChoose={(choice) => void choose(key, variantId, choice)}
             />
           </TableCell>
         </TableRow>
@@ -671,28 +741,36 @@ export function OptionTable({
             {hidden.map((row) => (
               <Fragment key={row.key}>{renderConflict(row)}</Fragment>
             ))}
-            {visible.map((row) => (
-              <Fragment key={row.key}>
-                <OptionRow
-                  row={row}
-                  old={liveRows?.get(row.key)}
-                  hasOldPrice={hasLivePrices}
-                  bundleHref={bundleHref}
-                  photoId={photos.get(row.key)?.photoId ?? null}
-                  photoName={photos.get(row.key)?.name ?? null}
-                  selected={selection.has(row.key)}
-                  open={openKey === row.key}
-                  priceAccess={priceAccess}
-                  stockAccess={stockAccess}
-                  countsStock={countsStock}
-                  canCreateSku={canCreateSku}
-                  isSkuUnknown={newSkus.unknownKeys.has(row.key)}
-                  readOnly={readOnly}
-                  actions={actions}
-                />
-                {renderConflict(row)}
-              </Fragment>
-            ))}
+            {visible.map((row) => {
+              const isLocked = choosing.has(row.key);
+
+              return (
+                <Fragment key={row.key}>
+                  <OptionRow
+                    row={row}
+                    old={liveRows?.get(row.key)}
+                    hasOldPrice={hasLivePrices}
+                    bundleHref={bundleHref}
+                    photoId={photos.get(row.key)?.photoId ?? null}
+                    photoName={photos.get(row.key)?.name ?? null}
+                    selected={selection.has(row.key)}
+                    open={openKey === row.key}
+                    priceAccess={
+                      (isLocked && LOCKED_PRICES[priceAccess]) || priceAccess
+                    }
+                    stockAccess={
+                      isLocked && stockAccess === 'edit' ? 'read' : stockAccess
+                    }
+                    countsStock={countsStock}
+                    canCreateSku={canCreateSku}
+                    isSkuUnknown={newSkus.unknownKeys.has(row.key)}
+                    readOnly={readOnly || isLocked}
+                    actions={actions}
+                  />
+                  {renderConflict(row)}
+                </Fragment>
+              );
+            })}
           </TableBody>
         </table>
       </div>

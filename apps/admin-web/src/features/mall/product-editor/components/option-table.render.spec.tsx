@@ -30,6 +30,7 @@ import {
   type Options,
 } from '../model/option-edits';
 import { setPhoto } from '../model/option-photos';
+import { HELD_LIMIT_REASON } from '../lib/save-plan';
 import { OptionTable, type OptionTableHandle } from './option-table';
 
 const mockRendered = jest.fn();
@@ -530,6 +531,34 @@ describe('한 번에 넣기', () => {
     fillSoldOut();
 
     expect(modes()).toEqual(['soldOut', 'stock']);
+  });
+
+  it('되돌려도 한 번에 반영할 수 있는 수를 넘게 되면 되돌리지 않고 까닭을 알려 준다', () => {
+    const countHeld = (rows: EditorRow[]) =>
+      rows.filter((row) => row.saleMode === 'soldOut').length * 300;
+    const modes = () => current.map((row) => row.saleMode);
+    mount(
+      optionsOf(['가', '나'], (row, index) => ({
+        ...row,
+        saleMode: index === 0 ? 'soldOut' : 'stock',
+      })),
+      { countHeld }
+    );
+    fireEvent.click(screen.getByLabelText('가 선택'));
+    fireEvent.click(screen.getByText('가격·판매 방식 넣기'));
+    type('판매 방식', 'stock');
+    fireEvent.click(screen.getByText(/개에 넣기/));
+    editOptions((options) => ({
+      ...options,
+      rows: options.rows.map((row, index) =>
+        index === 1 ? { ...row, saleMode: 'soldOut' } : row
+      ),
+    }));
+
+    undoToast();
+
+    expect(modes()).toEqual(['stock', 'soldOut']);
+    expect(toast.error).toHaveBeenCalledWith(HELD_LIMIT_REASON);
   });
 
   it('판매 방식을 넣으면 날짜는 줄마다 원래 값으로 바뀐다', () => {
@@ -1150,4 +1179,98 @@ it('판매 중인 묶음 재고는 바꿀 수 있는 화면으로 보낸다', ()
       .getAllByRole('link', { name: '상품 매칭에서 바꾸기' })
       .map((link) => link.getAttribute('href'))
   ).toEqual(['/matching/products?search=x']);
+});
+
+describe('바뀐 값 가운데 하나를 고른 뒤 저장을 기다리는 동안', () => {
+  const SKIPPED = '저장을 기다리는 옵션 1개는 바꾸지 않았어요.';
+
+  async function choose() {
+    let finish: () => void = () => undefined;
+    const waiting = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const options = optionsOf(['가', '나'], (row) => ({
+      ...row,
+      variantId: `var-${row.label}`,
+      price: 1000,
+    }));
+    const [row] = options.rows;
+    mount(options, {
+      linkConflicts: {
+        edits: [
+          {
+            row,
+            current: { ...row, sku: { id: 'sku-new', name: '남의 재고' } },
+            item: {
+              variantId: 'var-가',
+              exists: true,
+              matching: null,
+              stockPolicy: policy({}),
+              projection: null,
+            },
+          },
+        ],
+        choose: () => waiting,
+      },
+    });
+
+    return {
+      pick: () => {
+        fireEvent.click(screen.getByLabelText(/내가 고른 값/));
+        fireEvent.click(screen.getByText('고른 값으로 계속하기'));
+      },
+      finish: () => act(async () => finish()),
+    };
+  }
+
+  function fillPrice(value: string) {
+    fireEvent.click(screen.getByText('가격·판매 방식 넣기'));
+    type('판매가', value);
+    fireEvent.click(screen.getByText(/개에 넣기/));
+  }
+
+  it('그 옵션 줄은 고칠 수 없고, 끝나면 다시 고칠 수 있다', async () => {
+    const { pick, finish } = await choose();
+    pick();
+
+    expect(screen.queryByLabelText('가 판매가')).toBeNull();
+    expect(screen.queryByLabelText('가 판매 방식')).toBeNull();
+    expect(screen.getByLabelText('나 판매가')).toBeTruthy();
+
+    await finish();
+
+    expect(screen.getByLabelText('가 판매가')).toBeTruthy();
+  });
+
+  it('여러 줄에 넣기는 그 옵션을 건너뛰고 까닭을 알려 준다', async () => {
+    const { pick } = await choose();
+    pick();
+    fillPrice('2000');
+
+    expect(prices().map(([price]) => price)).toEqual([1000, 2000]);
+    expect(jest.mocked(toast).mock.lastCall?.[0]).toBe(
+      `옵션 1개에 넣었어요. ${SKIPPED}`
+    );
+  });
+
+  it('바꿀 옵션이 그 옵션뿐이면 넣지 않고 까닭을 알려 준다', async () => {
+    const { pick } = await choose();
+    pick();
+    fireEvent.click(screen.getByLabelText('가 선택'));
+    fillPrice('2000');
+
+    expect(prices().map(([price]) => price)).toEqual([1000, 1000]);
+    expect(toast).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith(SKIPPED);
+  });
+
+  it('되돌리기도 그 옵션을 건너뛰고 까닭을 알려 준다', async () => {
+    const { pick } = await choose();
+    fillPrice('2000');
+    pick();
+    undoToast();
+
+    expect(prices().map(([price]) => price)).toEqual([2000, 1000]);
+    expect(toast.error).toHaveBeenCalledWith(SKIPPED);
+  });
 });
