@@ -256,6 +256,12 @@ export async function writeAiDraft(
   };
 }
 
+export function toUnplacedNotice(count: number): string | null {
+  return count > 0
+    ? `사진 ${count}장은 넣지 못했어요. 직접 넣어 주세요.`
+    : null;
+}
+
 export async function generateAiDraft({
   fileIds,
   productName,

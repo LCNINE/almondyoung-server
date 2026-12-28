@@ -16,6 +16,7 @@ import {
   listDraftPhotos,
   readDraftPhotos,
   splitDraftPhotos,
+  toUnplacedNotice,
   writeAiDraft,
 } from './generate-ai-draft';
 import { readPhotoPrints } from './read-photo-prints';
@@ -278,9 +279,7 @@ export function AiDraftButton({
         toast.success('AI 초안을 넣었어요.', {
           id: TOAST_ID,
           description: [
-            unplaced.length > 0
-              ? `사진 ${unplaced.length}장은 넣지 못했어요. 직접 넣어 주세요.`
-              : null,
+            toUnplacedNotice(unplaced.length),
             truncated
               ? '글이 길어 뒷부분이 잘렸을 수 있어요. 내용을 확인해 주세요.'
               : '내용과 사진 자리를 확인하고 다듬어 주세요.',

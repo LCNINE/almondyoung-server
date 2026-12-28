@@ -1,12 +1,24 @@
 /** @jest-environment jsdom */
+import { photo } from '@packages/product-description/testing/fixtures';
+import { parseMarkdown } from '@packages/product-description/testing/parse-markdown';
 import {
   DESCRIPTION_MAX,
   fitDescription,
   loadPageDraft,
   pageDraftKey,
   savePageDraft,
+  toAiDraftNotice,
   type PageDraft,
 } from './page-draft';
+
+const mockParse = (markdown: string) => parseMarkdown(markdown);
+
+jest.mock(
+  '@/features/mall/products-detail/components/description/parse-product-description',
+  () => ({
+    parseProductDescription: (markdown: string) => mockParse(markdown),
+  })
+);
 
 const draft: PageDraft = {
   version: 2,
@@ -72,6 +84,7 @@ describe('fitDescription', () => {
     expect(fitDescription('짧은 소개')).toEqual({
       text: '짧은 소개',
       truncated: false,
+      lostPhotos: 0,
     });
   });
 
@@ -80,5 +93,44 @@ describe('fitDescription', () => {
 
     expect(result.truncated).toBe(true);
     expect(result.text).toHaveLength(DESCRIPTION_MAX);
+  });
+
+  it('cuts before a photo that would not fit and counts it and the ones after it', () => {
+    const head = '가'.repeat(DESCRIPTION_MAX - 10);
+    const text = `${photo(1)}\n\n${head.slice(photo(1).length + 4)}\n\n${photo(2)}\n\n글\n\n${photo(3)}`;
+
+    expect(fitDescription(text)).toEqual({
+      text: text.slice(0, text.indexOf(photo(2))).trimEnd(),
+      truncated: true,
+      lostPhotos: 2,
+    });
+  });
+
+  it('keeps a photo that ends right at the limit', () => {
+    const head = '가'.repeat(DESCRIPTION_MAX - photo(1).length - 2);
+    const text = `${head}\n\n${photo(1)}`;
+
+    expect(fitDescription(`${text}\n\n끝`)).toEqual({
+      text,
+      truncated: true,
+      lostPhotos: 0,
+    });
+  });
+});
+
+describe('toAiDraftNotice', () => {
+  const cut = '가'.repeat(DESCRIPTION_MAX + 1);
+
+  it.each([
+    ['짧은 소개', [], null],
+    ['짧은 소개', ['a'], '사진 1장은 넣지 못했어요. 직접 넣어 주세요.'],
+    [cut, [], 'AI 초안이 5000자를 넘어 뒷부분을 잘랐어요. 확인해 주세요.'],
+    [
+      `${cut}\n\n${photo(1)}`,
+      ['a'],
+      'AI 초안이 5000자를 넘어 뒷부분을 잘랐어요. 확인해 주세요. 사진 2장은 넣지 못했어요. 직접 넣어 주세요.',
+    ],
+  ])('says what the draft lost (%#)', (text, unplaced, notice) => {
+    expect(toAiDraftNotice(fitDescription(text), unplaced)).toBe(notice);
   });
 });
