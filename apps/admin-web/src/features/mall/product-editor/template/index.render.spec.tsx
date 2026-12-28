@@ -1598,6 +1598,30 @@ describe('다른 사람의 드래프트', () => {
     expect(screen.queryByLabelText('값1 판매 방식')).toBeNull();
   });
 
+  it('쓰는 동안 가격 규칙이 바뀌면 판매가 칸을 닫고 쓴 값은 저장하지 못했다고 알린다', () => {
+    const loaded = loadedFixture();
+    const [rule] = loaded.rules?.basePriceRules ?? [];
+    mockHeld = ['prices'];
+    mockRules = {
+      basePriceRules: [
+        {
+          ...rule,
+          scopeType: 'all_variants',
+          operationType: 'offset',
+          operationValue: 3000,
+        },
+      ],
+      membershipPriceRules: [],
+    };
+    mount(loaded);
+
+    expect(screen.queryByLabelText('값1 판매가')).toBeNull();
+    expect(screen.getByLabelText('값1 가격 규칙에서 고치기')).toBeTruthy();
+    expect(screen.getAllByText('3,000원')).toHaveLength(4);
+    expect(screen.getByText('저장하지 못한 판매가 1,000원')).toBeTruthy();
+    expect(screen.getByText(/쓴 판매가를 저장하지 못했어요/)).toBeTruthy();
+  });
+
   it('가격 규칙으로 정한 판매가와 멤버십가를 저장된 규칙대로 보여 준다', () => {
     const loaded = loadedFixture();
     const [rule] = loaded.rules?.basePriceRules ?? [];

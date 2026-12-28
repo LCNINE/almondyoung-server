@@ -60,6 +60,7 @@ type Props = {
   photoName: string | null;
   selected: boolean;
   open: boolean;
+  unsaved?: EditorRow;
   priceAccess: PriceAccess;
   stockAccess: StockAccess;
   countsStock: boolean;
@@ -68,6 +69,15 @@ type Props = {
   readOnly: boolean;
   actions: RowActions;
 };
+
+function describeUnsaved({ price, membershipPrice }: EditorRow): string {
+  const prices = [
+    ...(price ? [`판매가 ${toWon(price)}`] : []),
+    ...(membershipPrice ? [`멤버십가 ${toWon(membershipPrice)}`] : []),
+  ];
+
+  return `저장하지 못한 ${prices.join(', ')}`;
+}
 
 function PriceInput({
   row,
@@ -421,6 +431,7 @@ export const OptionRow = memo(function OptionRow({
   photoName,
   selected,
   open,
+  unsaved,
   priceAccess,
   stockAccess,
   countsStock,
@@ -489,6 +500,9 @@ export const OptionRow = memo(function OptionRow({
                 actions={actions}
               />
             </div>
+            {unsaved && (
+              <p className="mb-1 text-gray-600">{describeUnsaved(unsaved)}</p>
+            )}
             {priceAccess === 'rules' ? (
               <Button
                 type="button"

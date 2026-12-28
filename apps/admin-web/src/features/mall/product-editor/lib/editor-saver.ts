@@ -31,6 +31,7 @@ import {
   assignIds,
   createSavedState,
   findHeld,
+  followPrices,
   hasOnlyOptions,
   followSaved,
   listConflicts,
@@ -415,8 +416,11 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
       saved.rules && api.readRules(),
     ]);
 
+    const before = saved;
     acceptOptions(version, null);
     saved = restoreSaved(saved, version, rules);
+    const after = saved;
+    updateForm((current) => followPrices(current, before, after));
 
     if (!isNewDraft) {
       return withServerIds(form);
@@ -790,12 +794,14 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
           form = withServerIds(getForm());
         }
 
+        const before = saved;
         await skipWhenDenied(saveVersionWithoutRepeat(form, dropGone));
 
         if (saved.versionInDoubt) {
           return;
         }
 
+        form = followPrices(form, before, saved);
         await skipWhenDenied(savePrices(assignIds(form, saved)));
         await skipWhenDenied(saveMatchings(assignIds(form, saved)));
       } catch (error) {

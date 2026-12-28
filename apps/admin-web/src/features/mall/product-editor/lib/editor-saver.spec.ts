@@ -1760,6 +1760,109 @@ describe('createEditorSaver', () => {
     expect(editor.saver.getHeld()).toEqual([]);
   });
 
+  describe('다시 읽은 가격 규칙이 바뀌었으면', () => {
+    const rule = (
+      operationType: 'override' | 'scale',
+      operationValue: number
+    ) => ({
+      order: 1,
+      layer: 'base_price' as const,
+      scopeType: 'all_variants' as const,
+      operationType,
+      operationValue,
+    });
+    const COMPLEX = {
+      basePriceRules: [
+        rule('override', 2000),
+        { ...rule('scale', 100), order: 2 },
+      ],
+      membershipPriceRules: [],
+    };
+    const TABLE = {
+      basePriceRules: [rule('override', 2000)],
+      membershipPriceRules: [],
+    };
+
+    async function openAfterChange(
+      before: ReplacePricingRulesDto,
+      after: ReplacePricingRulesDto,
+      type: (editor: ReturnType<typeof openEditor>) => void = () => undefined
+    ) {
+      const server = createServer();
+      server.setRules(before);
+      const editor = openEditor(server);
+      server.api.updateVersion.mockRejectedValueOnce(new Error('timeout'));
+      editor.edit((form) => ({ ...form, basics: { name: '새 이름' } }));
+      type(editor);
+      await expect(editor.saver.save()).rejects.toThrow('timeout');
+      server.setRules(after);
+      await editor.saver.save();
+
+      return { server, editor };
+    }
+
+    const pricesOf = (editor: ReturnType<typeof openEditor>) =>
+      editor.form().rows.map((row) => row.price);
+
+    it('표로 못 고치는 규칙이 되면 쓴 판매가를 저장했다고 하지 않는다', async () => {
+      const { server, editor } = await openAfterChange(
+        { ...TABLE, basePriceRules: [rule('override', 1000)] },
+        COMPLEX,
+        ({ editRow }) => editRow(0, { price: 1500 })
+      );
+
+      expect(editor.saver.getHeld()).toEqual(['prices']);
+      expect(pricesOf(editor)).toEqual([1500, null]);
+      expect(server.sent.rules).toEqual([]);
+    });
+
+    it('쓴 판매가가 없으면 저장하지 못한 것이 없다', async () => {
+      const { server, editor } = await openAfterChange(
+        { ...TABLE, basePriceRules: [rule('override', 1000)] },
+        COMPLEX
+      );
+
+      expect(editor.saver.getHeld()).toEqual([]);
+      expect(server.sent.rules).toEqual([]);
+    });
+
+    it.each([
+      ['표로 못 고치던 규칙', COMPLEX],
+      ['다른 판매가', { ...TABLE, basePriceRules: [rule('override', 1000)] }],
+    ])(
+      '%s 에서 표로 고치는 판매가가 되면 고치지 않은 칸은 그 값을 따른다',
+      async (_name, before) => {
+        const { server, editor } = await openAfterChange(before, TABLE);
+
+        expect(pricesOf(editor)).toEqual([2000, 2000]);
+        expect(server.sent.rules).toEqual([]);
+        expect(server.rules().basePriceRules).toHaveLength(1);
+      }
+    );
+  });
+
+  it('판매가와 이름의 응답이 모두 끊긴 뒤 되돌린 판매가는 다시 읽어도 되돌린 값으로 저장한다', async () => {
+    const server = createServer();
+    const editor = openEditor(server);
+    editor.editRow(0, { price: 1000 });
+    await editor.saver.save();
+
+    loseResponse(server.api.replaceRules);
+    editor.editRow(0, { price: 3000 });
+    await expect(editor.saver.save()).rejects.toThrow('timeout');
+
+    server.api.updateVersion.mockRejectedValueOnce(new Error('timeout'));
+    editor.editRow(0, { price: 1000 });
+    editor.edit((form) => ({ ...form, basics: { name: '새 이름' } }));
+    await expect(editor.saver.save()).rejects.toThrow('timeout');
+    await editor.saver.save();
+
+    expect(editor.form().rows[0].price).toBe(1000);
+    expect(server.rules().basePriceRules).toEqual([
+      expect.objectContaining({ operationValue: 1000 }),
+    ]);
+  });
+
   it('고른 재고는 연결 저장이 받아들여진 뒤에만 연결됐다고 한다', async () => {
     const server = createServer();
     const editor = openEditor(server);

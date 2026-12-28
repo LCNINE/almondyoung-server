@@ -313,7 +313,7 @@ export function ProductEditor({
         useBulkUpsertVariantMatching
       );
   const priceAccess = readPriceAccess(
-    loaded.rules,
+    rules,
     readOnly || blockedReason(useReplaceVersionPricingRules) !== null
   );
   const stockAccess = readStockAccess(
@@ -337,14 +337,26 @@ export function ProductEditor({
         : undefined,
     [before, draft.rows, draft.groups]
   );
+  const isByRules = priceAccess === 'rules' || priceAccess === 'rulesRead';
   const pricedRows = useMemo(
     () =>
-      priceAccess === 'rules' || priceAccess === 'rulesRead'
+      isByRules
         ? withRulePrices({ rows: draft.rows, groups: draft.groups }, rules).rows
         : draft.rows,
-    [priceAccess, draft.rows, draft.groups, rules]
+    [isByRules, draft.rows, draft.groups, rules]
   );
-  const hasLivePrices = [live?.rules, loaded.rules].every(
+  const unsavedPrices = useMemo(
+    () =>
+      isByRules
+        ? new Map(
+            draft.rows
+              .filter((row) => row.price || row.membershipPrice)
+              .map((row) => [row.key, row])
+          )
+        : undefined,
+    [isByRules, draft.rows]
+  );
+  const hasLivePrices = [live?.rules, rules].every(
     (rules) => rules && hasTablePrices(rules)
   );
 
@@ -813,6 +825,7 @@ export function ProductEditor({
                       live &&
                       `/matching/products?search=${encodeURIComponent(live.version.name)}`
                     }
+                    unsavedPrices={unsavedPrices}
                     priceAccess={priceAccess}
                     stockAccess={stockAccess}
                     countsStock={info.fulfillmentKind !== 'digital'}

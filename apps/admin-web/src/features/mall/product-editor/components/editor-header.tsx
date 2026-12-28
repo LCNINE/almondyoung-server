@@ -52,6 +52,8 @@ export const HELD_REASONS: Record<HeldInput, string> = {
   options: '옵션에 빈칸이 있어서 아직 저장하지 않았어요.',
   links:
     '그 사이 다른 곳에서 재고 연결이 바뀐 옵션이 있어요. 옵션 표에서 쓸 값을 골라 주세요.',
+  prices:
+    '가격 규칙이 다른 곳에서 바뀌어서 쓴 판매가를 저장하지 못했어요. 가격 규칙에서 고친 뒤 상품을 다시 열어 주세요.',
   permission: '저장할 권한이 있는지 확인하고 있어요.',
   denied: '바꿀 권한이 없어서 저장하지 못한 내용이 있어요.',
   unconfirmed: '저장됐는지 확인하지 못했어요.',

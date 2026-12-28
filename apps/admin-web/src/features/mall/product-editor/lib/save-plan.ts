@@ -87,6 +87,7 @@ export type HeldInput =
   | 'name'
   | 'options'
   | 'links'
+  | 'prices'
   | 'permission'
   | 'denied'
   | 'unconfirmed';
@@ -398,6 +399,58 @@ export function restoreSaved(
     basics: toEditorBasics(version),
     rules,
     rulesInDoubt: false,
+  };
+}
+
+function readPriceOf(
+  { rules }: SavedState,
+  rows: EditorRow[]
+): (variantId: string | null) => Pick<EditorRow, 'price' | 'membershipPrice'> {
+  const ids = rows.flatMap(({ variantId }) => variantId ?? []);
+  const table = rules && readTablePrices(rules, ids);
+  const prices = table?.editable ? table.prices : null;
+
+  return (variantId) =>
+    prices?.get(variantId ?? '') ?? { price: null, membershipPrice: null };
+}
+
+export function followPrices(
+  form: EditorForm,
+  before: SavedState,
+  after: SavedState
+): EditorForm {
+  if (
+    before.rules === after.rules ||
+    before.rulesInDoubt ||
+    !before.rules ||
+    !after.rules
+  ) {
+    return form;
+  }
+
+  const { rows } = assignIds(form, after);
+  const wasOf = readPriceOf(before, form.rows);
+  const nowOf = readPriceOf(after, rows);
+
+  return {
+    ...form,
+    rows: form.rows.map((row, index) => {
+      const { variantId } = rows[index];
+      const [was, now] = [wasOf(row.variantId), nowOf(variantId)];
+
+      if (!row.variantId || !variantId) {
+        return row;
+      }
+
+      return {
+        ...row,
+        price: row.price === was.price ? now.price : row.price,
+        membershipPrice:
+          row.membershipPrice === was.membershipPrice
+            ? now.membershipPrice
+            : row.membershipPrice,
+      };
+    }),
   };
 }
 
@@ -937,6 +990,14 @@ export function findHeld(form: EditorForm, saved: SavedState): HeldInput[] {
 
   if (listConflicts({ form, saved }).length > 0) {
     held.push('links');
+  }
+
+  if (
+    saved.rules &&
+    !readTablePrices(saved.rules, []).editable &&
+    form.rows.some((row) => row.price || row.membershipPrice)
+  ) {
+    held.push('prices');
   }
 
   const hasDoubtfulMatching = saved.variants.some((variant) =>

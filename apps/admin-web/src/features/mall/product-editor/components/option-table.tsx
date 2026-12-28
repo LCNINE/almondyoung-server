@@ -125,6 +125,7 @@ type Props = {
   liveRows?: ReadonlyMap<string, EditorRow>;
   hasLivePrices?: boolean;
   bundleHref?: string;
+  unsavedPrices?: ReadonlyMap<string, EditorRow>;
   priceAccess: PriceAccess;
   stockAccess: StockAccess;
   countsStock: boolean;
@@ -146,6 +147,7 @@ export function OptionTable({
   liveRows,
   hasLivePrices = false,
   bundleHref,
+  unsavedPrices,
   priceAccess,
   stockAccess,
   countsStock,
@@ -755,6 +757,7 @@ export function OptionTable({
                     photoName={photos.get(row.key)?.name ?? null}
                     selected={selection.has(row.key)}
                     open={openKey === row.key}
+                    unsaved={unsavedPrices?.get(row.key)}
                     priceAccess={
                       (isLocked && LOCKED_PRICES[priceAccess]) || priceAccess
                     }
