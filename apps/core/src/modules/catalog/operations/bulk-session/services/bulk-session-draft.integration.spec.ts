@@ -152,6 +152,10 @@ describeIfDb('일괄 세션 drafting 레인 (실 Postgres + 실 Nest DI)', () =>
     // FulfillmentWorkflowGate(ProductsModule → ProductSellableQuantityModule 경유)가 부팅 시
     // 이 값을 강제한다.
     process.env.FULFILLMENT_WORKFLOW_MODE = process.env.FULFILLMENT_WORKFLOW_MODE ?? 'maintenance';
+    process.env.TENANT_GATE_MODE = process.env.TENANT_GATE_MODE ?? 'warn';
+    process.env.TENANT_LIST =
+      process.env.TENANT_LIST ??
+      JSON.stringify([{ id: '1', slug: 'one', coreDb: 'core', publicBucket: 'b-one', privateBucket: 'b-one' }]);
 
     // 무거운 CatalogModule 을 정적 import 하면 DATABASE_URL 없이 스킵할 때도 모듈 로드
     // 시점에 곧장 끌려들어온다(그리고 위 env 세팅보다 먼저 평가된다 — import 는 호이스팅된다).
@@ -159,7 +163,10 @@ describeIfDb('일괄 세션 drafting 레인 (실 Postgres + 실 Nest DI)', () =>
     const { Test } = await import('@nestjs/testing');
     const { ConfigModule } = await import('@nestjs/config');
     const { DbModule, DbService } = await import('@app/db');
-    const { AuthorizationModule } = await import('@app/authorization');
+    const { AuthorizationModule, PermissionModule } = await import('@app/authorization');
+    const { EventsModule } = await import('@app/events');
+    const { INVENTORY_STREAM } = await import('@packages/event-contracts/streams');
+    const { TenancyModule } = await import('@app/tenancy');
     const { mergedSchema } = await import('../../../../../platform/database/merged-schema');
     const { CatalogModule } = await import('../../../catalog.module');
     const { ProductMastersService } = await import('../../../core/products/services/product-masters.service');
@@ -176,6 +183,7 @@ describeIfDb('일괄 세션 drafting 레인 (실 Postgres + 실 Nest DI)', () =>
       // AppModule(apps/core/src/app.module.ts) 과 같은 순서로 배선한다.
       imports: [
         ConfigModule.forRoot({ isGlobal: true }),
+        TenancyModule,
         DbModule.forRootAsync({
           useFactory: (configService) => ({
             connectionString: configService.get<string>('DATABASE_URL') ?? '',
@@ -183,6 +191,8 @@ describeIfDb('일괄 세션 drafting 레인 (실 Postgres + 실 Nest DI)', () =>
           schema: mergedSchema,
         }),
         AuthorizationModule.forAuthOnly(),
+        PermissionModule.forRoot({ service: 'core', tenancy: 'per-token' }),
+        EventsModule.forApp({ publishes: [INVENTORY_STREAM], serviceName: 'almondyoung', enableDLQ: true }),
         CatalogModule,
       ],
     }).compile();
