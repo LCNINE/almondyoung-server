@@ -325,3 +325,44 @@ describe('InboundController receipt line state contract', () => {
     );
   });
 });
+
+describe('InboundController.listInboundWorkLogs — 회차 필터', () => {
+  function makeController() {
+    const listInboundWorkLogs = jest.fn().mockResolvedValue({ total: 0, items: [] });
+    const controller = new InboundController(
+      { listInboundWorkLogs } as unknown as InboundService,
+      {} as unknown as InboundPutawayReader,
+      {} as never,
+    );
+    const list = (receiptId: string) =>
+      controller.listInboundWorkLogs(
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        receiptId,
+      );
+
+    return { list, listInboundWorkLogs };
+  }
+
+  it('receiptId 를 서비스에 넘긴다', async () => {
+    const { list, listInboundWorkLogs } = makeController();
+    const receiptId = randomUUID();
+
+    await list(receiptId);
+
+    expect(listInboundWorkLogs).toHaveBeenCalledWith(expect.objectContaining({ receiptId }));
+  });
+
+  it.each(['bad', '', ['00000000-0000-4000-8000-000000000001']])('rejects malformed receiptId %#', async (value) => {
+    const { list, listInboundWorkLogs } = makeController();
+
+    await expect(list(value as string)).rejects.toThrow(BadRequestException);
+    expect(listInboundWorkLogs).not.toHaveBeenCalled();
+  });
+});

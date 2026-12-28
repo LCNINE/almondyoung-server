@@ -109,6 +109,9 @@ export class StockEventListRowDto {
   @ApiProperty({ type: String, nullable: true })
   locationCode: string | null;
 
+  @ApiProperty({ type: String, nullable: true, description: '화면에 보일 자리 이름. 입고 기본 자리는 입고존' })
+  locationName: string | null;
+
   @ApiProperty({ description: '그 창고로 들어오면 +, 나가면 −, 창고 안 이동은 +' })
   quantity: number;
 

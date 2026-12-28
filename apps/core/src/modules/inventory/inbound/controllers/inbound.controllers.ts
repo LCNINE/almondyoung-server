@@ -173,6 +173,8 @@ export class InboundController {
   @ApiQuery({ name: 'endDate', required: false })
   @ApiQuery({ name: 'limit', required: false })
   @ApiQuery({ name: 'offset', required: false })
+  @ApiQuery({ name: 'receiptId', required: false, description: '입고 회차 UUID' })
+  @ApiResponse({ status: 400, description: 'receiptId 가 UUID 가 아님' })
   @ApiResponse({ status: 403, description: '재고 현장 작업 권한이 없습니다.' })
   async listInboundWorkLogs(
     @Query('warehouseId') warehouseId?: string,
@@ -183,8 +185,14 @@ export class InboundController {
     @Query('endDate') endDate?: string,
     @Query('limit') limit?: string,
     @Query('offset') offset?: string,
+    @Query('receiptId') receiptId?: string,
   ) {
+    if (receiptId !== undefined && (typeof receiptId !== 'string' || !isUUID(receiptId))) {
+      throw new BadRequestException('receiptId must be a UUID');
+    }
+
     return this.inboundService.listInboundWorkLogs({
+      receiptId,
       warehouseId,
       skuId,
       type,

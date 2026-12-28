@@ -3,6 +3,7 @@ import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { alias, AnyPgColumn, unionAll } from 'drizzle-orm/pg-core';
 import { BadRequestError } from '@app/shared';
 import { DbTx, wmsTables } from '../../schema/inventory.schema';
+import { placeName } from '../../shared/location/place-name';
 import { UUID_PATTERN } from '../../stock-projection/dto/stock-summary-by-group.dto';
 import { ShelfHistoryItemDto, ShelfHistoryKind, ShelfHistoryResponseDto } from '../dto/shelf-history.dto';
 
@@ -134,12 +135,6 @@ async function readPutawayCancelers(tx: DbTx, eventIds: string[]): Promise<Map<s
     .where(inArray(logs.cancelEventId, eventIds));
 
   return new Map(rows.map((row) => [row.eventId, row.canceledBy]));
-}
-
-function placeName(place: Record<'code' | 'displayName' | 'isSystem' | 'systemRole', AnyPgColumn>) {
-  return sql<string | null>`case when ${place.systemRole} = 'inbound_default' then '입고존'
-    when ${place.isSystem} then coalesce(${place.displayName}, ${place.code})
-    else ${place.code} end`;
 }
 
 function utcMicros(column: AnyPgColumn) {

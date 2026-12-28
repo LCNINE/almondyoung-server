@@ -14,6 +14,8 @@ jest.mock('../../sku-catalog/services/sku-primary-barcode', () => ({
 
 const base = {
   source: 'direct' as const,
+  receiptId: 'r-1',
+  receivedQty: 30,
   canPutaway: true,
   putawayBlockReason: null,
   productName: '무선마우스',
@@ -66,6 +68,27 @@ describe('withSkuFacts', () => {
 });
 
 describe('InboundPutawayReader.listPending', () => {
+  it('줄마다 입고 회차와 입고 라인 수량을 싣는다', async () => {
+    jest.mocked(resolveUsualShelves).mockResolvedValue(new Map());
+    const trx = {
+      execute: jest.fn().mockResolvedValue([
+        {
+          lineId: 'l-1',
+          receiptId: 'r-1',
+          skuId: 's-1',
+          quantity: 50,
+          pendingQty: 12,
+          receivedAt: '2026-12-22T00:00:00.000Z',
+        },
+      ]),
+    };
+    const reader = new InboundPutawayReader({ run: (fn: (tx: unknown) => unknown) => fn(trx) } as never);
+
+    const { items } = await reader.listPending({ warehouseId: 'warehouse' });
+
+    expect(items[0]).toMatchObject({ receiptId: 'r-1', receivedQty: 50, pendingQty: 12 });
+  });
+
   it('상품 묶음 이름을 싣고 묶음이 없으면 SKU 이름을 쓰며, 입고 창과 같은 판정으로 정해진 선반을 붙인다', async () => {
     jest
       .mocked(resolveUsualShelves)

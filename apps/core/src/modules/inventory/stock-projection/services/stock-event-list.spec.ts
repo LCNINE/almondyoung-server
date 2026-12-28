@@ -26,6 +26,7 @@ function sourceRow(overrides: Partial<StockEventSourceRow> = {}): StockEventSour
     skuName: '옵션',
     groupName: null,
     locationCode: 'A-01-01',
+    locationName: 'A-01-01',
     actorId: null,
     ...overrides,
   };
@@ -184,6 +185,17 @@ describe('stock-event-list', () => {
     expect(rows.map(({ id, receiptId, lineId, memo }) => ({ id, receiptId, lineId, memo }))).toEqual([
       { id: 'received', receiptId: 'r1', lineId: 'l1', memo: '테스트' },
       { id: 'shipped', receiptId: null, lineId: null, memo: null },
+    ]);
+  });
+
+  it('carries the place name of a row next to its location code', () => {
+    const rows = toStockEventListRows(
+      [sourceRow({ locationCode: 'zone-inbound-default', locationName: '입고존' })],
+      WAREHOUSE,
+    );
+
+    expect(rows.map(({ locationCode, locationName }) => ({ locationCode, locationName }))).toEqual([
+      { locationCode: 'zone-inbound-default', locationName: '입고존' },
     ]);
   });
 

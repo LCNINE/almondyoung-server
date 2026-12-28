@@ -367,6 +367,7 @@ describeIfDb('InboundService.listInboundReceipts 회차별 이력 (PostgreSQL in
               canPutaway: true,
               putawayBlockReason: null,
               originLocationCode: 'zone-inbound-default',
+              isStagingOrigin: true,
               canCancel: true,
               cancelBlockReason: null,
             }),
@@ -379,6 +380,7 @@ describeIfDb('InboundService.listInboundReceipts 회차별 이력 (PostgreSQL in
               canPutaway: true,
               putawayBlockReason: null,
               originLocationCode: 'zone-inbound-default',
+              isStagingOrigin: true,
               canCancel: true,
               cancelBlockReason: null,
             }),
@@ -476,6 +478,38 @@ describeIfDb('InboundService.listInboundReceipts 회차별 이력 (PostgreSQL in
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it('작업 로그를 receiptId 로 부르면 그 회차 로그만 자리 이름과 함께 온다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const fixture = await seedHistory(tx);
+      const service = makeInboundService(db);
+      const inbound = (quantity: number) =>
+        service.simpleInbound(
+          {
+            warehouseId: fixture.warehouse.id,
+            items: [{ skuId: fixture.skuA.id, quantity }],
+            idempotencyKey: randomUUID(),
+          },
+          tx,
+        );
+      const first = await inbound(4);
+      await inbound(7);
+
+      const result = await service.listInboundWorkLogs({ receiptId: first.receipt.id }, tx);
+
+      expect(result.items).toEqual([
+        expect.objectContaining({
+          type: 'INBOUND',
+          receiptId: first.receipt.id,
+          quantity: 4,
+          skuName: null,
+          fromLocationName: null,
+          toLocationName: '입고존',
+          canceledAt: null,
+        }),
+      ]);
+    });
   });
 
   it('history line of a shipment box receipt links the box', async () => {

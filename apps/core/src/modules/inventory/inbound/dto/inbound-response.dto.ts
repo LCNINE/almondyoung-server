@@ -211,6 +211,9 @@ export class InboundReceiptHistoryLineDto extends InboundReceiptLineDto {
   @ApiProperty({ description: '원위치 코드', nullable: true })
   originLocationCode: string | null;
 
+  @ApiProperty({ description: '원위치가 적치를 기다리는 시스템 자리인지' })
+  isStagingOrigin: boolean;
+
   @ApiProperty({ description: '조회 시점의 취소 가능 여부' })
   canCancel: boolean;
 
