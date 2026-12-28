@@ -139,6 +139,21 @@ describe('useEditLock', () => {
     expect(locks.held.has(NAME)).toBe(false);
   });
 
+  it('나간 뒤 이 상품의 마지막이었던 것만 목록에서 뺀다', async () => {
+    const forget = jest.spyOn(Map.prototype, 'delete');
+    const first = open();
+    await settle();
+    const second = open();
+    first.unmount();
+    await settle();
+    expect(forget).not.toHaveBeenCalledWith('m-1');
+
+    second.unmount();
+    await settle();
+    expect(forget).toHaveBeenCalledWith('m-1');
+    forget.mockRestore();
+  });
+
   it('편집 화면을 쓰지 않게 되면 푼다', async () => {
     const { rerender } = open();
     await settle();

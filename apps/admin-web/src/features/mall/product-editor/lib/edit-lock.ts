@@ -76,6 +76,10 @@ function holdLock(
   return () => {
     holder.isLeft = true;
     leave();
+
+    if (latestHolders.get(masterId) === holder) {
+      latestHolders.delete(masterId);
+    }
   };
 }
 
