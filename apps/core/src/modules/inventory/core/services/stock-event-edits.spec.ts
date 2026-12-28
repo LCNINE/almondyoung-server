@@ -1,4 +1,4 @@
-import { getTableName, type SQL, type Table } from 'drizzle-orm';
+import { getTableName, sql, type SQL, type Table } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import type { DbTx } from '../../schema/inventory.schema';
 import {
@@ -43,8 +43,8 @@ function build(before: object[], after: object[] = before, stock: { warehouseId:
   const dialect = new PgDialect();
   const tx = {
     execute: (query: SQL) => {
-      const { sql, params } = dialect.sqlToQuery(query);
-      calls.push(`${sql.includes('pg_advisory_xact_lock') ? 'lock' : 'execute'} ${String(params[0])}`);
+      const { sql: text, params } = dialect.sqlToQuery(query);
+      calls.push(`${text.includes('pg_advisory_xact_lock') ? 'lock' : 'execute'} ${String(params[0])}`);
 
       return Promise.resolve([]);
     },
@@ -109,6 +109,7 @@ describe('withStockEventEdits', () => {
       kind: 'edit',
       work: '입고 취소',
       actorId: ACTOR,
+      createdAt: sql`clock_timestamp()`,
       warehouseIdBefore: OLD_WAREHOUSE,
       warehouseIdAfter: OLD_WAREHOUSE,
       supplierIdBefore: null,
@@ -266,8 +267,7 @@ describe('readStockEventSnapshots', () => {
 
 describe('remainingQuantitySql', () => {
   it('역분개, 회차 줄, 정정 순서로 판단하고 바깥 별칭 e, irl 을 쓴다', () => {
-    const { sql } = new PgDialect().sqlToQuery(remainingQuantitySql);
-    const text = sql.replace(/\s+/g, ' ');
+    const text = new PgDialect().sqlToQuery(remainingQuantitySql).sql.replace(/\s+/g, ' ');
 
     expect(text).toContain('from "stock_events" "reversal" where "reversal"."reversal_of_event_id" = "e"."id"');
     expect(text).toContain('when "irl"."id" is not null then "irl"."quantity" - "irl"."canceled_qty"');

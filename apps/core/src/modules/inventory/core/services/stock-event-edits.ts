@@ -1,6 +1,6 @@
 import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
-import { alias } from 'drizzle-orm/pg-core';
-import { wmsTables, type DbTx, type NewStockEventEdit } from '../../schema/inventory.schema';
+import { alias, type PgInsertValue } from 'drizzle-orm/pg-core';
+import { wmsTables, type DbTx } from '../../schema/inventory.schema';
 import { UUID_PATTERN } from '../../stock-projection/dto/stock-summary-by-group.dto';
 import { onHandChangesOf, type OnHandSides } from '../repositories/stock-event-on-hand-keys';
 
@@ -153,7 +153,7 @@ export async function withStockEventEdits<T>(
   const actorId = input.actorId && UUID_PATTERN.test(input.actorId) ? input.actorId : null;
 
   await tx.insert(wmsTables.stockEventEdits).values(
-    changes.map(({ previous, next }): NewStockEventEdit => {
+    changes.map(({ previous, next }): PgInsertValue<typeof wmsTables.stockEventEdits> => {
       const stockQtyAfter = onHand.get(stockKey(previous.skuId, previous.warehouseId)) ?? 0;
       const keptQuantity = previous.warehouseId === next.warehouseId ? next.quantity : 0;
 
@@ -162,6 +162,8 @@ export async function withStockEventEdits<T>(
         kind: next.quantity <= 0 ? 'delete' : 'edit',
         work: input.work,
         actorId,
+        // 기본값은 트랜잭션을 시작한 때라, 잠금을 기다린 수정이 먼저 끝난 수정보다 앞선 것으로 보인다.
+        createdAt: sql`clock_timestamp()`,
         warehouseIdBefore: previous.warehouseId,
         warehouseIdAfter: next.warehouseId,
         supplierIdBefore: previous.supplierId,
