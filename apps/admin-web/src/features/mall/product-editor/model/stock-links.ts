@@ -16,10 +16,16 @@ export function isUnlinked(row: Pick<EditorRow, 'sku' | 'bundle'>): boolean {
   return !row.sku && !row.bundle;
 }
 
-export function readLinks({
+export function listLinks({
   matching,
-}: VariantMatchingBatchItemDto): StockLinks | null {
-  const links = matching?.links ?? [];
+}: VariantMatchingBatchItemDto): SkuMappingDto[] {
+  return matching?.status === 'ignored' ? [] : (matching?.links ?? []);
+}
+
+export function readLinks(
+  item: VariantMatchingBatchItemDto
+): StockLinks | null {
+  const links = listLinks(item);
 
   return links.length > 0 ? toStockLinks(links) : null;
 }

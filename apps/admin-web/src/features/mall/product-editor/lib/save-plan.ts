@@ -37,7 +37,7 @@ import {
   type FullPolicy,
 } from '../model/sale-mode';
 import { inheritMatching } from '../model/inherit-matching';
-import { NO_LINKS, readLinks } from '../model/stock-links';
+import { NO_LINKS, listLinks, readLinks } from '../model/stock-links';
 
 export type SaveStep = 'version' | 'prices' | 'matching';
 
@@ -150,7 +150,7 @@ function toSkuLinks(links: SkuMappingDto[]): SkuLink[] {
 
 function toSavedMatching(item: VariantMatchingBatchItemDto): SavedMatching {
   return {
-    links: toSkuLinks(item.matching?.links ?? []),
+    links: toSkuLinks(listLinks(item)),
     policy: toFullPolicy(item.stockPolicy),
   };
 }

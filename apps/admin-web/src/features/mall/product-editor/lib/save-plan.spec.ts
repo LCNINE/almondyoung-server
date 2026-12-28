@@ -1,16 +1,20 @@
+import type { VariantMatchingBatchItemDto } from '@/lib/types/dto/matching';
 import type {
   PricingRulesResponseDto,
   ReplacePricingRulesDto,
 } from '@/lib/types/dto/products';
 import type { EditorRow } from '../model/editor-row';
+import { inheritMatching } from '../model/inherit-matching';
 import { readSale, type FullPolicy } from '../model/sale-mode';
 import {
   assignIds,
   findHeld,
+  planHeld,
   planMatchings,
   planPrices,
   planStatuses,
   planVersion,
+  readStored,
   type EditorForm,
   type SavedState,
 } from './save-plan';
@@ -233,6 +237,59 @@ describe('planPrices', () => {
         saved({ rules: empty })
       )
     ).toBeNull();
+  });
+});
+
+describe('예전에 무시로 표시한 매칭', () => {
+  const ignored = (variantId: string): VariantMatchingBatchItemDto => ({
+    variantId,
+    exists: true,
+    projection: null,
+    hasPolicy: true,
+    stockPolicy: POLICY,
+    matching: {
+      variantId,
+      status: 'ignored',
+      stockPolicy: POLICY,
+      isGift: false,
+      links: [{ skuId: 'old', skuName: 'old', quantity: 2 }],
+      createdAt: '',
+      updatedAt: '',
+    },
+  });
+  const unset = { ...ignored('var-a'), hasPolicy: false, matching: null };
+  const state = saved({
+    liveIdByKey: new Map([['a', 'live-a']]),
+    matchings: new Map([['var-a', { links: [], policy: POLICY }]]),
+  });
+
+  it('남아 있는 연결을 줄에 보여 주지 않는다', () => {
+    expect(readStored(ignored('var-a'))).toMatchObject({
+      sku: null,
+      bundle: null,
+      quantityPerSale: 1,
+    });
+    expect(readStored(inheritMatching(unset, ignored('live-a')))).toMatchObject(
+      { sku: null }
+    );
+  });
+
+  it('반영할 때도 연결이 없는 것으로 견줘 묻지 않고 내 연결을 보낸다', () => {
+    const edited = form({
+      rows: [row('a', { sku: { id: 'mine', name: 'mine' } })],
+    });
+    const plan = planHeld(
+      { form: edited, saved: state },
+      new Map([
+        ['var-a', unset],
+        ['live-a', ignored('live-a')],
+      ])
+    );
+
+    expect(plan.refused).toEqual([]);
+    expect(plan.changes).toMatchObject([
+      { links: [{ skuId: 'mine', quantity: 1 }], expected: { links: [] } },
+    ]);
   });
 });
 
