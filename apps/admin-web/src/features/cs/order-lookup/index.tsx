@@ -2080,11 +2080,6 @@ function CsOrderLookupInner({
                       reason,
                       id: intakeRequestId.current,
                     });
-                    focusAndScrollTo(
-                      document.querySelector<HTMLElement>(
-                        '[aria-label="주문 상담 접수"]'
-                      )
-                    );
                   }
                 : undefined
             }
