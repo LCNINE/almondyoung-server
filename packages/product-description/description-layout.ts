@@ -540,11 +540,11 @@ function trimEnd(text: string): string {
   return text.slice(0, end);
 }
 
-function startOf(node: DescriptionNode | undefined): number {
+export function startOf(node: DescriptionNode | undefined): number {
   return node?.position?.start.offset ?? 0;
 }
 
-function endOf(node: DescriptionNode | undefined): number {
+export function endOf(node: DescriptionNode | undefined): number {
   return node?.position?.end.offset ?? 0;
 }
 

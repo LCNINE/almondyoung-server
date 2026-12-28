@@ -89,8 +89,20 @@ describe('finishDraft', () => {
   });
 
   it.each([
-    ['[[[src-1]] 설명](https://a.example)', '[ 설명](https://a.example)'],
-    ['[설명서 [[src-100]]](https://a.example)', '[설명서](https://a.example)'],
+    ['첫째 문단\n\n[[src-1]]\n\n둘째 문단', '첫째 문단\n\n둘째 문단'],
+    ['첫째 문단\n\n[[src-1]]\n[[src-2]]\n\n[[src-3]]\n\n\n둘째 문단', '첫째 문단\n\n둘째 문단'],
+    ['> 첫째\n>\n> [[src-1]]\n>\n> 둘째', '> 첫째\n>\n> 둘째'],
+    ['> 첫째\n> [[src-1]]\n> 둘째', '> 첫째\n> 둘째'],
+    ['> [[src-1]]\n> 둘째', '> 둘째'],
+    ['- 하나\n- [[src-1]]\n- 둘', '- 하나\n- 둘'],
+    ['- [[src-1]]\n  하나\n- 둘', '- 하나\n- 둘'],
+    ['글\n\n[[src-1]]\n    이어지는 줄', '글\n\n이어지는 줄'],
+    ['글\n\n--- [[src-1]]\n\n끝', '글\n\n---\n\n끝'],
+    ['글\n--- [[src-1]]\n끝', '글\n\n---\n끝'],
+    ['글\n\n[[src-1]]\n---\n\n끝', '글\n\n---\n\n끝'],
+    ['글\\\n[[src-1]]\n\n끝', '글\n\n끝'],
+    ['가볍고 [[src-1]]**튼튼해요**', '가볍고 **튼튼해요**'],
+    ['글이에요. **[[src-1]]**', '글이에요.'],
     ['가볍고 [[src-1]] 튼튼해요 [src-2]. 좋아요[[src-1]], 네.', '가볍고 튼튼해요. 좋아요, 네.'],
     ['1. [[src-1]]대요.', '1. 대요.'],
     ['| 가 [src-1] | 나 |', '| 가 | 나 |'],
@@ -111,6 +123,15 @@ describe('finishDraft', () => {
     '[SRC-1] 과 [[SRC-1]]',
     '[src-1](https://a.example)',
     '[[src-1]](https://a.example)',
+    '[[src-1]](/manual)',
+    '[[[src-1]] 설명](https://a.example)',
+    '[설명서 [[src-100]]](https://a.example)',
+    '[설명서](https://a.example/[[src-1]])',
+    '[설명서][가]\n\n[가]: /manual "[[src-1]]"',
+    '[src-1]: /manual',
+    '`[[src-1]]` 와 `배열[src-1]`',
+    '글\n\n```\n값 [[src-1]]\n\n#가 #나 #다\n<!-- 메모 -->\n::product-image{fileId="x"}\n```\n\n끝',
+    '글\n\n    [[src-1]]\n\n끝',
     '![src-1](https://a.example/a.png)',
     '[src-1]: https://a.example',
     '[src-1, 설명서]',
@@ -123,6 +144,54 @@ describe('finishDraft', () => {
     '글\uE000자\uE001',
   ])('근거 표시가 아닌 글자는 하나도 건드리지 않는다: %p', (text) => {
     expect(finish(text, [], KNOWN).markdown).toBe(text);
+  });
+
+  it('문단이 통째로 근거 표시여도 그 근거의 사진을 앞 문단 뒤에 넣는다', () => {
+    const { markdown } = finish('첫째\n\n[[src-1]]\n\n둘째', [photo(1)], { 'src-1': [1] });
+
+    expect(markdown).toBe(lines('첫째', '', img(1), '', '둘째'));
+  });
+
+  it('여러 꼴이 섞인 긴 글에서 근거 표시와 해시태그만 빠지고 나머지 글자는 그대로다', () => {
+    const cut = (text: string) => `\u0000${text}\u0001`;
+    const marked = lines(
+      '# 제목  **굵게** &amp; \\*별\\*',
+      `> 소개${cut(' [[src-1]]')}`,
+      '> 둘째 줄',
+      '',
+      '',
+      `*   들여쓴 목록${cut(' [src-2]')}`,
+      '    + 안쪽 [링크 [[src-1]]](https://a.example/?q=[[src-1]] "이름")',
+      '',
+      `${cut('[[src-3]]\n\n')}1) 하나${cut(' [[src-1,src-2]]')}`,
+      '2) 둘  ',
+      `${cut('   [[src-4]]\n')}   셋`,
+      '',
+      '| 가 | 나 |',
+      '|:--|--:|',
+      `| \`[[src-1]]\` | 다${cut(' [[src-1]]')} |`,
+      '',
+      '~~~js',
+      'const a = [[src-1]];',
+      '',
+      '',
+      '#가 #나 #다',
+      '~~~',
+      '',
+      '글[^1] 과 [참조][가].',
+      `***${cut(' [[src-2]]')}`,
+      '',
+      '[가]: </a b> "[[src-1]]"',
+      '[^1]: 각주',
+      `${cut('\n#브러쉬 #속눈썹 #펌')}`,
+    );
+    const written = marked.replace(/[\0\u0001]/g, '');
+    const expected = marked.replace(/\0[^\u0001]*\u0001/g, '');
+
+    expect(finish(written, [], KNOWN)).toMatchObject({
+      markdown: expected.trimEnd(),
+      keywords: ['브러쉬', '속눈썹', '펌'],
+    });
   });
 
   it('표시가 하나도 없는 글에도 사진을 모두 넣는다', () => {

@@ -1,64 +1,31 @@
-import { SECTION_TITLES, textOf, type Parse } from './description-layout';
+import { cleanDraft, dropComments, dropMarks } from './clean-draft';
+import { endOf, SECTION_TITLES, startOf, textOf, type DescriptionNode, type Parse } from './description-layout';
 import { createProductImageDirective } from './directive';
 import type { DraftPhoto, DraftSource } from './draft-source';
-import { parseHashtagParagraph } from './hashtag-paragraph';
 
-const NEXT = String.raw`(?=([^\s.,!?。|)\]*_~]?))`;
-const MARK = String.raw`(?:\[\[src-\d+(?:,[ \t]*src-\d+)*\]\](?!\()|(?<!\[)\[src-\d+\](?!\(|:[ \t]*<?https?:))`;
-const MARKER = new RegExp(String.raw`([ \t]*)${MARK}(?:[ \t]*${MARK})*${NEXT}`, 'g');
-const PHOTO_CONTAINER = /^[ \t]*:{3,}(product-image[^\n]*\n[\s\S]*?)^[ \t]*:{3,}[ \t]*$/gm;
-const GAP = String.raw`(?:[ \t]*\n[ \t]*(?=(?:fileId|alt)[ \t]*=|\})|[ \t]+)`;
-const ATTRIBUTE = String.raw`[\w:.#-]+(?:[ \t]*=[ \t]*(?:"[^"\n]*"|'[^'\n]*'|[^\s"'}]+))?`;
-const PHOTO_VALUE = String.raw`(?:fileId|alt)[ \t]*=[ \t]*(?:"[^"{\n]*"|'[^'{\n]*')`;
-const PHOTO_DIRECTIVE = new RegExp(
-  String.raw`([ \t]*)\\?:+product-image(?:\[[^\]\n]*\])?(?:${[
-    String.raw`\{${GAP}?(?:${ATTRIBUTE}(?:${GAP}|(?=\})))*\}`,
-    String.raw`\{[^{}\n]*\}`,
-    String.raw`\{${GAP}?(?:${PHOTO_VALUE}${GAP}?)*(?:fileId[ \t]*=[ \t]*["']?[\w-]*|alt[ \t]*=[ \t]*["']?)?`,
-  ].join('|')})?${NEXT}`,
-  'g',
-);
-const EMPTY_LINE = /^[\s>*_~#+-]*(?:\d+[.)])?\s*$/;
-const BULLET = /^[-*+]\s/;
-const NUMBERED = /^\d+[.)]\s/;
-const INDENTED = /^(?: {2,}|\t)/;
 const MAX_NAME = 20;
 
-type Marker = { ids: string[]; line: number };
-type Heading = { level: number; text: string; end: number };
-type Headings = Map<number, Heading>;
-
 const isBlank = (line: string | undefined) => (line ?? '').trim() === '';
+const isHeading = (node: DescriptionNode) => node.type === 'heading';
+const levelOf = (node: DescriptionNode) => node.depth ?? 1;
 
-function readHeadings(lines: string[], parse: Parse): Headings {
-  const text = lines.join('\n');
-  const lineAt = (offset: number) => text.slice(0, offset).split('\n').length - 1;
+function isPhotoFree(node: DescriptionNode): boolean {
+  const text = textOf(node).trim();
 
-  return new Map(
-    (parse(text).children ?? [])
-      .filter(({ type }) => type === 'heading')
-      .map((node) => [
-        lineAt(node.position?.start.offset ?? 0),
-        { level: node.depth ?? 1, text: textOf(node).trim(), end: lineAt(node.position?.end.offset ?? 0) },
-      ]),
-  );
+  return isHeading(node) && levelOf(node) > 1 && Object.values(SECTION_TITLES).some((title) => title === text);
 }
 
-function isPhotoFree({ level, text }: Heading): boolean {
-  return level > 1 && Object.values(SECTION_TITLES).some((title) => title === text);
-}
-
-function startOfPhotoFree(headings: Headings, at: number): number | null {
+function photoFreeAround(nodes: DescriptionNode[], at: number): number | null {
   let level = Infinity;
 
   for (let index = at; index >= 0; index -= 1) {
-    const heading = headings.get(index);
+    const node = nodes[index];
 
-    if (heading && heading.level < level) {
-      level = heading.level;
+    if (isHeading(node) && levelOf(node) < level) {
+      level = levelOf(node);
 
-      if (isPhotoFree(heading)) {
-        return startOfPhotoFree(headings, index - 1) ?? index;
+      if (isPhotoFree(node)) {
+        return photoFreeAround(nodes, index - 1) ?? index;
       }
     }
   }
@@ -66,24 +33,14 @@ function startOfPhotoFree(headings: Headings, at: number): number | null {
   return null;
 }
 
-function findIndexFrom(lines: string[], start: number, matches: (line: string, index: number) => boolean): number {
-  const found = lines.findIndex((line, index) => index >= start && matches(line, index));
-
-  return found === -1 ? lines.length : found;
-}
-
-function insertAt(lines: string[], places: Map<number, string[]>): string[] {
+function insertAt(lines: string[], places: Map<number, string[]>): string {
   const written: string[] = [];
 
   for (let index = 0; index <= lines.length; index += 1) {
     const inserted = places.get(index);
 
     if (inserted) {
-      while (written.length > 0 && isBlank(written[written.length - 1])) {
-        written.pop();
-      }
-
-      written.push(...(written.length > 0 ? [''] : []), ...inserted);
+      written.push(...(isBlank(written[written.length - 1]) ? [] : ['']), ...inserted);
 
       if (index < lines.length && !isBlank(lines[index])) {
         written.push('');
@@ -95,156 +52,102 @@ function insertAt(lines: string[], places: Map<number, string[]>): string[] {
     }
   }
 
-  return written;
+  return written.join('\n');
 }
 
-function appendDirectives(markdown: string, directives: string[], parse: Parse): string {
+/** 사진을 넣을 자리를 문서에서 찾는다. 자리는 줄 번호다. */
+class Places {
+  readonly lines: string[];
+  private readonly nodes: DescriptionNode[];
+
+  constructor(
+    private readonly markdown: string,
+    parse: Parse,
+  ) {
+    this.lines = markdown.split('\n');
+    this.nodes = parse(markdown).children ?? [];
+  }
+
+  isInPhotoFree(at: number): boolean {
+    return photoFreeAround(this.nodes, this.indexAt(at)) !== null;
+  }
+
+  around(at: number): number {
+    const index = this.indexAt(at);
+    const photoFree = photoFreeAround(this.nodes, index);
+
+    if (photoFree !== null) {
+      return this.lineAt(startOf(this.nodes[photoFree]));
+    }
+
+    if (isHeading(this.nodes[index])) {
+      const next = this.nodes.slice(index + 1).find(isHeading);
+
+      return next ? this.lineAt(startOf(next)) : this.end();
+    }
+
+    const items = this.nodes[index].ordered ? (this.nodes[index].children ?? []) : [];
+    const item = items.find((_, order) => items[order + 1] !== undefined && startOf(items[order + 1]) > at);
+
+    return item ? this.lineAfter(item) : this.afterText(index);
+  }
+
+  opening(): number | null {
+    const [first, second] = this.nodes;
+    const hasTitle = isHeading(first) && levelOf(first) === 1;
+    const quote = hasTitle ? second : first;
+
+    if (quote?.type === 'blockquote') {
+      return this.lineAfter(quote);
+    }
+
+    return hasTitle ? this.lineAfter(first) : null;
+  }
+
+  last(): number {
+    const photoFree = this.nodes.find(isPhotoFree);
+
+    return photoFree ? this.lineAt(startOf(photoFree)) : this.end();
+  }
+
+  private afterText(index: number): number {
+    const next = this.nodes[index + 1];
+    const end = this.lineAfter(this.nodes[index]);
+
+    if (next && !isHeading(next) && !next.ordered && this.lineAt(startOf(next)) === end) {
+      return this.afterText(index + 1);
+    }
+
+    return next ? end : this.end();
+  }
+
+  private end(): number {
+    return this.lines.length;
+  }
+
+  private indexAt(at: number): number {
+    const after = this.nodes.findIndex((node) => startOf(node) > at);
+
+    return (after === -1 ? this.nodes.length : after) - 1;
+  }
+
+  private lineAt(offset: number): number {
+    return this.markdown.slice(0, offset).split('\n').length - 1;
+  }
+
+  private lineAfter(node: DescriptionNode): number {
+    return this.lineAt(endOf(node)) + 1;
+  }
+}
+
+function append(markdown: string, directives: string[], parse: Parse): string {
   if (directives.length === 0) {
     return markdown;
   }
 
-  const lines = markdown.split('\n');
-  const [photoFree] = [...readHeadings(lines, parse)].find(([, heading]) => isPhotoFree(heading)) ?? [];
+  const places = new Places(markdown, parse);
 
-  if (photoFree !== undefined) {
-    return insertAt(lines, new Map([[photoFree, directives]])).join('\n');
-  }
-
-  return insertAt(lines, new Map([[lines.length, directives]])).join('\n');
-}
-
-function remove(text: string, pattern: RegExp): string {
-  return text.replace(pattern, (_, blank: string, next: string) => (next ? blank : ''));
-}
-
-function dropPhotos(text: string): string {
-  return remove(text.replace(PHOTO_CONTAINER, '::$1'), PHOTO_DIRECTIVE);
-}
-
-const dropMarks = (text: string) => dropPhotos(remove(text, MARKER));
-
-function takeHashtags(markdown: string): { lines: string[]; keywords: string[] } {
-  const lines: string[] = [];
-  const keywords = new Set<string>();
-  const source = markdown.split('\n');
-  const isLast = (at: number) => source.slice(at).every((line) => isBlank(line.replace(MARKER, '')));
-  let run: string[] = [];
-
-  const flush = (at: number) => {
-    const isUnderlined = /^\s*(=+|-+)\s*$/.test(source[at] ?? '');
-    const tags = isUnderlined
-      ? null
-      : parseHashtagParagraph(run.join(' ').replace(MARKER, ' '), isLast(at) ? 1 : undefined);
-
-    if (tags) {
-      tags.forEach((tag) => keywords.add(tag.slice(1).replace(/[,，.、]+$/, '')));
-      lines.push(...run.flatMap((line) => line.match(MARKER) ?? []));
-    } else {
-      lines.push(...run);
-    }
-
-    run = [];
-  };
-
-  for (const [at, line] of source.entries()) {
-    const tokens = line.replace(MARKER, ' ').trim().split(/\s+/);
-
-    if (tokens.every((token) => /^#[^\s#]+$/.test(token))) {
-      run.push(line);
-    } else {
-      flush(at);
-      lines.push(line);
-    }
-  }
-
-  flush(source.length);
-
-  return { lines, keywords: [...keywords].filter(Boolean) };
-}
-
-function takeMarkers(source: string[], hasPhotoGaps: boolean): { lines: string[]; markers: Marker[] } {
-  const lines: string[] = [];
-  const markers: Marker[] = [];
-  let isAfterLeftover = false;
-
-  for (const line of source) {
-    const ids = [...line.matchAll(MARKER)].flatMap(([mark]) => [...mark.matchAll(/src-\d+/g)].map(([id]) => id));
-    const text = dropMarks(line);
-    const isLeftover = text !== line && EMPTY_LINE.test(text);
-    const isRepeatedBlank = (hasPhotoGaps || isAfterLeftover) && isBlank(text) && isBlank(lines[lines.length - 1]);
-
-    if (!isLeftover && !isRepeatedBlank) {
-      lines.push(text);
-    }
-
-    isAfterLeftover = isLeftover || (isAfterLeftover && isBlank(text));
-
-    if (ids.length > 0) {
-      let at = lines.length - 1;
-
-      while (at >= 0 && isBlank(lines[at])) {
-        at -= 1;
-      }
-
-      markers.push({ ids, line: at });
-    }
-  }
-
-  return { lines, markers };
-}
-
-function endOfText(lines: string[], headings: Headings, at: number): number {
-  if (headings.has(at)) {
-    return findIndexFrom(lines, at + 1, (_, index) => headings.has(index));
-  }
-
-  let start = at;
-
-  while (
-    start > 0 &&
-    !headings.has(start - 1) &&
-    (!isBlank(lines[start - 1]) || INDENTED.test(lines[start]) || isBlank(lines[start]))
-  ) {
-    start -= 1;
-  }
-
-  let end = at + 1;
-
-  while (end < lines.length) {
-    const next = findIndexFrom(lines, end, (line) => !isBlank(line));
-    const line = lines[next];
-
-    if (line === undefined || headings.has(next) || NUMBERED.test(line)) {
-      break;
-    }
-
-    const block = lines.slice(start, end);
-    const isList = block.some((item) => BULLET.test(item) || NUMBERED.test(item));
-    const continues =
-      next === end || (isList && INDENTED.test(line)) || (block.some((item) => BULLET.test(item)) && BULLET.test(line));
-
-    if (!continues) {
-      break;
-    }
-
-    end = next + 1;
-  }
-
-  return end;
-}
-
-function endOfOpening(lines: string[], headings: Headings): number | null {
-  const first = findIndexFrom(lines, 0, (line) => !isBlank(line));
-  const title = headings.get(first);
-  const hasTitle = title?.level === 1;
-  const afterTitle = hasTitle ? title.end + 1 : first;
-  const quote = findIndexFrom(lines, afterTitle, (line) => !isBlank(line));
-
-  if (lines[quote]?.startsWith('>')) {
-    return findIndexFrom(lines, quote, (line) => !line.startsWith('>'));
-  }
-
-  return hasTitle ? afterTitle : null;
+  return insertAt(places.lines, new Map([[places.last(), directives]]));
 }
 
 function toDirective({ fileId, kind, content }: DraftPhoto): string {
@@ -261,42 +164,40 @@ export function finishDraft(
   { photos, sources }: Pick<DraftSource, 'photos' | 'sources'>,
   parse: Parse,
 ): { markdown: string; keywords: string[] } {
-  const draft = written.replace(/\r\n?/g, '\n').replace(/<!--[\s\S]*?-->/g, '');
-  const text = dropPhotos(draft);
-  const { lines: untagged, keywords } = takeHashtags(text);
-  const { lines, markers } = takeMarkers(untagged, text !== draft);
+  const draft = dropComments(written.replace(/\r\n?/g, '\n'), parse);
+  const { markdown: text, citations, keywords } = cleanDraft(draft, parse);
 
-  if (lines.every(isBlank)) {
+  if (isBlank(text)) {
     return { markdown: '', keywords };
   }
 
-  const headings = readHeadings(lines, parse);
+  const document = new Places(text, parse);
   const waiting = new Map(photos.map((photo) => [photo.fileId, photo]));
   const places = new Map<number, DraftPhoto[]>();
 
   const rank = ({ kind }: DraftPhoto) => (kind === '옵션색상' ? 1 : 0);
   const inOrder = (list: Iterable<DraftPhoto>) =>
     [...list].sort((left, right) => rank(left) - rank(right) || left.order - right.order);
-  const cited = markers
-    .filter(({ line }) => line >= 0)
-    .map((marker) => ({ ...marker, before: startOfPhotoFree(headings, marker.line) }));
-  const inTurn = [...cited.filter(({ before }) => before === null), ...cited.filter(({ before }) => before !== null)];
+  const inTurn = [
+    ...citations.filter(({ at }) => !document.isInPhotoFree(at)),
+    ...citations.filter(({ at }) => document.isInPhotoFree(at)),
+  ];
 
-  for (const { ids, line, before } of inTurn) {
+  for (const { ids, at } of inTurn) {
     const fileIds = new Set(ids.flatMap((id) => sources.get(id) ?? []));
     const chosen = [...waiting.values()].filter(({ fileId }) => fileIds.has(fileId));
     const hasColor = chosen.some((photo) => rank(photo) === 1);
     const taken = [...waiting.values()].filter((photo) => (rank(photo) === 1 ? hasColor : chosen.includes(photo)));
 
     if (taken.length > 0) {
-      const place = before ?? endOfText(lines, headings, line);
+      const place = document.around(at);
 
       taken.forEach(({ fileId }) => waiting.delete(fileId));
       places.set(place, [...(places.get(place) ?? []), ...taken]);
     }
   }
 
-  const opening = endOfOpening(lines, headings);
+  const opening = document.opening();
   const main = inOrder(waiting.values()).find(({ kind }) => kind === '제품컷');
   const directives = new Map([...places].map(([line, chosen]) => [line, inOrder(chosen).map(toDirective)]));
 
@@ -306,14 +207,9 @@ export function finishDraft(
   }
 
   const rest = inOrder(waiting.values());
-  const placed = insertAt(lines, directives).join('\n').trim();
   const others = rest.filter((photo) => rank(photo) === 0).map(toDirective);
   const colors = rest.filter((photo) => rank(photo) === 1).map(toDirective);
-  const own = new Set(photos.map(toDirective));
-  const markdown = appendDirectives(appendDirectives(placed, others, parse), colors, parse)
-    .split('\n')
-    .map((line) => (own.delete(line) ? line : dropPhotos(line)))
-    .join('\n');
+  const placed = insertAt(document.lines, directives);
 
-  return { markdown, keywords };
+  return { markdown: append(append(placed, others, parse), colors, parse), keywords };
 }
