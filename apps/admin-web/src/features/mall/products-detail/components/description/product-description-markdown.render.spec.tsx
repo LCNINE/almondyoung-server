@@ -151,7 +151,7 @@ it.each(LAYOUT_FIXTURES)(
   }
 );
 
-it('미리보기는 지금 모습으로 시작하고 눌러서 바꾼다', () => {
+it('미리보기는 사진 중심으로 시작하고 눌러서 바꾼다', () => {
   const { container } = render(
     <ProductDescriptionPreview
       value={DESCRIPTION}
@@ -162,17 +162,20 @@ it('미리보기는 지금 모습으로 시작하고 눌러서 바꾼다', () =>
   const photoButton = screen.getByRole('button', { name: '사진 중심' });
   const currentButton = screen.getByRole('button', { name: '지금' });
 
+  expect(photoButton.getAttribute('aria-pressed')).toBe('true');
+  expect(currentButton.getAttribute('aria-pressed')).toBe('false');
+  expect(layoutOf(container)).not.toBeNull();
+
+  fireEvent.click(currentButton);
+
   expect(currentButton.getAttribute('aria-pressed')).toBe('true');
+  expect(photoButton.getAttribute('aria-pressed')).toBe('false');
   expect(layoutOf(container)).toBeNull();
 
   fireEvent.click(photoButton);
 
   expect(photoButton.getAttribute('aria-pressed')).toBe('true');
   expect(layoutOf(container)).not.toBeNull();
-
-  fireEvent.click(currentButton);
-
-  expect(layoutOf(container)).toBeNull();
 });
 
 it.each([...LAYOUT_FIXTURES, ...UNCHANGED_FIXTURES])(

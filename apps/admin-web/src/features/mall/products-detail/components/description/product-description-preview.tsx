@@ -22,7 +22,7 @@ export function ProductDescriptionPreview({
   primaryImageFileId: string | null;
   info: ProductInfoDraft;
 }) {
-  const [view, setView] = useState<View>('current');
+  const [view, setView] = useState<View>('photo');
 
   return (
     <div className="flex flex-col gap-3">
