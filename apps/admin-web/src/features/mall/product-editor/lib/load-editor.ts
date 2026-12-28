@@ -88,10 +88,9 @@ async function loadVersion(
   return { version, rules, matchings };
 }
 
-function canEditLive(loaded: LoadedVersion, live: LoadedVersion): boolean {
+function usesOldScreen({ version }: LoadedVersion): boolean {
   return (
-    !loaded.version.bulkSessionId &&
-    [loaded, live].every(({ version }) => version.fulfillmentKind !== 'digital')
+    Boolean(version.bulkSessionId) || version.fulfillmentKind === 'digital'
   );
 }
 
@@ -126,12 +125,12 @@ export async function loadEditor(
     throw new Error('the product changed while it was being read');
   }
 
-  if (!live) {
-    return loaded;
+  if (usesOldScreen(loaded) || live?.version.fulfillmentKind === 'digital') {
+    return null;
   }
 
-  if (!canEditLive(loaded, live)) {
-    return null;
+  if (!live) {
+    return loaded;
   }
 
   return {

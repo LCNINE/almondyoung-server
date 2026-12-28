@@ -61,6 +61,15 @@ describe('loadEditor', () => {
     expect(getById).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['디지털 상품', { fulfillmentKind: 'digital' as const }],
+    ['일괄 세션 드래프트', { bulkSessionId: 'bulk-1' }],
+  ])('판매 중 버전이 없어도 %s는 새 화면을 쓰지 않는다', async (_, change) => {
+    getById.mockResolvedValue(versionFixture(change));
+
+    await expect(loadEditor('m-1', 'ver-1')).resolves.toBeNull();
+  });
+
   it('읽는 사이에 판매 중 버전이 바뀌면 섞인 내용을 열지 않는다', async () => {
     listByMaster.mockResolvedValueOnce([node('ver-1', 'draft')]);
     listByMaster.mockResolvedValueOnce([

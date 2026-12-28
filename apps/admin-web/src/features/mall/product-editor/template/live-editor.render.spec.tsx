@@ -1744,3 +1744,19 @@ it('주소를 바꿔도 뒤로 가기를 막는 항목은 남는다', async () =
 
   expect(reopen).toHaveBeenCalledWith('/other');
 });
+
+it('판매 중 상품을 디지털로 바꾸면 드래프트에 저장한 뒤 한 번만 다시 연다', async () => {
+  mount();
+  fireEvent.click(screen.getByLabelText('디지털 상품처럼 재고를 세지 않아요'));
+  expect(reopen).not.toHaveBeenCalled();
+
+  await waitFor(() => expect(reopen).toHaveBeenCalled(), { timeout: 2000 });
+
+  expect(mockUpdateVersion).toHaveBeenCalledWith(
+    expect.objectContaining({
+      versionId: 'ver-draft',
+      dto: { fulfillmentKind: 'digital' },
+    })
+  );
+  expect(reopen.mock.calls).toEqual([['ver-draft']]);
+});

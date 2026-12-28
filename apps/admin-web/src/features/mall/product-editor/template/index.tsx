@@ -2,6 +2,7 @@
 
 import {
   useCallback,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -335,6 +336,26 @@ export function ProductEditor({
     };
   }, []);
 
+  const isDigitalSaved =
+    info.fulfillmentKind === 'digital' &&
+    state === 'saved' &&
+    unsettled.length === 0 &&
+    held.length === 0 &&
+    !isStockHeld;
+  const isAsking = startOpen || starting || apply.open || deleteOpen;
+  const latestReopen = useRef(reopenDraft);
+
+  useLayoutEffect(() => {
+    latestReopen.current = reopenDraft;
+  });
+
+  useEffect(() => {
+    if (isDigitalSaved && !isAsking && !isApplying) {
+      toast('디지털 상품은 이 화면에서 이어서 써 주세요.');
+      latestReopen.current();
+    }
+  }, [isDigitalSaved, isAsking, isApplying]);
+
   const claimingReporters = useMemo(() => {
     const claimFirst =
       (report: ReportWork): ReportWork =>
@@ -362,6 +383,10 @@ export function ProductEditor({
     if (isMounted.current) {
       onReopen(nextId);
     }
+  }
+
+  function reopenDraft() {
+    reopen(latestId.current === live?.version.id ? null : latestId.current);
   }
 
   function goToPath(path: string) {
@@ -817,13 +842,7 @@ export function ProductEditor({
         <RemainingList
           items={items}
           onGo={goTo}
-          onRecheck={() =>
-            void goWhenSaved(() =>
-              reopen(
-                latestId.current === live?.version.id ? null : latestId.current
-              )
-            )
-          }
+          onRecheck={() => void goWhenSaved(reopenDraft)}
         />
       </div>
 

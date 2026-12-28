@@ -9,7 +9,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react';
-import { useEffect } from 'react';
+import { useEffect, type ReactElement } from 'react';
 import { toast } from 'sonner';
 import { uploadFileToFileService } from '@/lib/api/domains/files/upload.client';
 import { guardedNavigate } from '@/lib/navigation-guard';
@@ -1232,6 +1232,49 @@ describe('옵션 사진', () => {
       )
     );
     expect(mockPublish).not.toHaveBeenCalled();
+  });
+});
+
+describe('디지털 상품으로 바꾸면', () => {
+  const LABEL = '디지털 상품처럼 재고를 세지 않아요';
+
+  function save(state: SaveState, rerender: (ui: ReactElement) => void) {
+    mockState = state;
+    rerender(<ProductEditor loaded={loadedFixture()} onReopen={reload} />);
+  }
+
+  it('저장한 뒤에 다시 열어 디지털 상품 화면으로 간다', () => {
+    const { rerender } = mount();
+    fireEvent.click(screen.getByLabelText(LABEL));
+    save('saving', rerender);
+    expect(reload).not.toHaveBeenCalled();
+
+    save('saved', rerender);
+    expect(reload.mock.calls).toEqual([['ver-1']]);
+  });
+
+  it('저장하지 못했거나 다른 곳에 쓰던 내용이 있으면 그대로 둔다', () => {
+    const { rerender } = mount();
+    fireEvent.click(screen.getByLabelText(LABEL));
+    save('error', rerender);
+    mockHeld = ['denied'];
+    save('saved', rerender);
+    mockHeld = [];
+    act(() => mockReport.description?.('unsaved'));
+    save('saved', rerender);
+
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('판매 시작 창이 열려 있으면 닫은 뒤에 간다', () => {
+    const { rerender } = mount();
+    fireEvent.click(screen.getByLabelText(LABEL));
+    fireEvent.click(screen.getByText('판매 시작'));
+    save('saved', rerender);
+    expect(reload).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(screen.getByRole('alertdialog'), { key: 'Escape' });
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 });
 
