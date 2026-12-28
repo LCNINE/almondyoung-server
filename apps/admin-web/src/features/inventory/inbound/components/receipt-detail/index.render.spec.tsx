@@ -213,13 +213,13 @@ describe('입고 상세', () => {
     const logs = await screen.findByRole('table', { name: '작업 로그' });
     const dialog = screen.getByRole('dialog', { name: '입고 상세' });
 
-    expect(receipts).toHaveBeenCalledWith({
+    expect(receipts.mock.calls[0][0]).toEqual({
       warehouseId: W,
       receiptId: 'r-1',
       status: 'all',
       limit: 1,
     });
-    expect(workLogs).toHaveBeenCalledWith({
+    expect(workLogs.mock.calls[0][0]).toEqual({
       warehouseId: W,
       receiptId: 'r-1',
       limit: 100,
@@ -590,6 +590,43 @@ describe('입고 상세', () => {
     await act(async () =>
       finish({ total: 1, items: [receipt([line({ quantity: 7 })])] })
     );
+    await screen.findByText('7개 · Z-02-09 선반에 넣음');
+    await openAction('필튜브 핑크 회송');
+    await screen.findByRole('dialog', { name: '회송 처리' });
+  });
+
+  it('다 읽기 전에 닫고 바로 다시 열면 앞 요청을 버리고 새로 읽는다', async () => {
+    const finish: Array<(value: InboundReceiptsResponse) => void> = [];
+    const page = (quantity: number) => ({
+      total: 1,
+      items: [receipt([line({ quantity })])],
+    });
+
+    open();
+    await items();
+    cleanup();
+    receipts.mockImplementation(
+      () => new Promise((resolve) => finish.push(resolve))
+    );
+    workLogs.mockImplementation(() => new Promise(() => undefined));
+    show();
+    await items();
+    cleanup();
+
+    expect(receipts.mock.calls[1][1]?.aborted).toBe(true);
+    expect(workLogs.mock.calls[1][1]?.aborted).toBe(true);
+
+    show();
+    await items();
+    expect(receipts).toHaveBeenCalledTimes(3);
+    expect(workLogs).toHaveBeenCalledTimes(3);
+
+    await act(async () => finish[0](page(5)));
+    await openAction('필튜브 핑크 회송');
+    expect(screen.queryByRole('dialog', { name: '회송 처리' })).toBeNull();
+    expect(screen.queryByText(/^5개/)).toBeNull();
+
+    await act(async () => finish[1](page(7)));
     await screen.findByText('7개 · Z-02-09 선반에 넣음');
     await openAction('필튜브 핑크 회송');
     await screen.findByRole('dialog', { name: '회송 처리' });

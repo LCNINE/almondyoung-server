@@ -19,7 +19,7 @@ export function DetailButton({
   useEffect(() => {
     if (!returning) return;
 
-    if (document.activeElement === document.body) ref.current?.focus();
+    if (document.activeElement?.contains(ref.current)) ref.current?.focus();
 
     onReturned();
   }, [returning, onReturned]);

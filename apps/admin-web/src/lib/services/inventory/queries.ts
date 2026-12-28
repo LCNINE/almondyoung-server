@@ -307,7 +307,7 @@ export const useInboundReceipts = (
 ) => {
   return useQuery({
     queryKey: inventoryQueryKeys.inboundReceipts(query),
-    queryFn: () => inboundClient.receipts(query),
+    queryFn: ({ signal }) => inboundClient.receipts(query, signal),
     enabled: options?.enabled ?? true,
     staleTime: 0,
   });
@@ -316,7 +316,7 @@ export const useInboundReceipts = (
 export const useInboundWorkLogs = (query?: InboundWorkLogsQuery) => {
   return useQuery({
     queryKey: inventoryQueryKeys.inboundWorkLogs(query),
-    queryFn: () => inboundClient.workLogs(query),
+    queryFn: ({ signal }) => inboundClient.workLogs(query, signal),
     staleTime: 0,
   });
 };

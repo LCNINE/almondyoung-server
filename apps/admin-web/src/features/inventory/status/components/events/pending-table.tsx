@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   MergedDataTable,
   type MergedTableColumn,
@@ -49,6 +49,12 @@ export function PendingTable({
   );
   const lastPage = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
   const page = Math.min(wanted, lastPage);
+
+  const idle = pending.fetchStatus === 'idle';
+
+  useEffect(() => {
+    if (returnLineId && idle) onReturned();
+  }, [returnLineId, idle, onReturned]);
 
   const columns: MergedTableColumn<PutawayPendingItemDto>[] = [
     {

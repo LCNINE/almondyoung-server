@@ -58,15 +58,15 @@ export const inboundClient = {
     return response.data;
   },
 
-  receipts: async (query?: InboundReceiptsQuery): Promise<InboundReceiptsResponse> => {
+  receipts: async (query?: InboundReceiptsQuery, signal?: AbortSignal): Promise<InboundReceiptsResponse> => {
     const qs = buildQueryString((query ?? {}) as Record<string, unknown>);
-    const response = await client.get(`${BASE}/receipts${qs ? `?${qs}` : ''}`);
+    const response = await client.get(`${BASE}/receipts${qs ? `?${qs}` : ''}`, { signal });
     return response.data;
   },
 
-  workLogs: async (query?: InboundWorkLogsQuery): Promise<InboundWorkLogsResponse> => {
+  workLogs: async (query?: InboundWorkLogsQuery, signal?: AbortSignal): Promise<InboundWorkLogsResponse> => {
     const qs = buildQueryString((query ?? {}) as Record<string, unknown>);
-    const response = await client.get(`${BASE}/work-logs${qs ? `?${qs}` : ''}`);
+    const response = await client.get(`${BASE}/work-logs${qs ? `?${qs}` : ''}`, { signal });
     return response.data;
   },
 

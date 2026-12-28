@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -233,6 +233,16 @@ export function StockEvents() {
       `${pathname}${query && `?${query}`}${window.location.hash}`
     );
   };
+
+  const listRef = useRef<HTMLDivElement>(null);
+  const eventsIdle = !pendingOnly && events.fetchStatus === 'idle';
+
+  useEffect(() => {
+    if (!returnLineId) return;
+
+    if (document.activeElement === document.body) listRef.current?.focus();
+    if (eventsIdle) clearReturn();
+  }, [returnLineId, eventsIdle, clearReturn]);
 
   const goPage = (next: number) => {
     if (locked) return;
@@ -497,40 +507,48 @@ export function StockEvents() {
           </p>
         )}
 
-        {warehouseId && canRead && pendingOnly && (
-          <PendingTable
-            warehouseId={warehouseId}
-            search={terms.search ?? ''}
-            returnLineId={returnLineId}
-            onReturned={clearReturn}
-            onDetail={(receiptId, lineId) => setOpened({ receiptId, lineId })}
-          />
-        )}
-        {warehouseId && canRead && !pendingOnly && (
-          <MergedDataTable<StockEventRowDto>
-            data={rows}
-            columns={columns}
-            rowKey="id"
-            groupKey="id"
-            loading={events.isPending}
-            isFetching={events.isFetching && !save.busy}
-            emptyMessage="조건에 맞는 기록이 없어요"
-            selectable
-            selectedRowKeys={picked}
-            onSelectedRowKeysChange={(keys) => {
-              if (!locked) setPicked(keys);
-            }}
-            selectAllDisabled={locked}
-            isRowSelectable={(row) => isCancellable(row) && !locked}
-            unselectableLabel={(row) =>
-              row.receiptId ? '선택할 수 없음' : undefined
-            }
-            onRowClick={openRow}
-            getRowClassName={(row) =>
-              row.receiptId ? 'bg-[#f9fafb]' : 'cursor-default!'
-            }
-          />
-        )}
+        <div
+          ref={listRef}
+          tabIndex={-1}
+          role="region"
+          aria-label="입출고 목록"
+          className="outline-none"
+        >
+          {warehouseId && canRead && pendingOnly && (
+            <PendingTable
+              warehouseId={warehouseId}
+              search={terms.search ?? ''}
+              returnLineId={returnLineId}
+              onReturned={clearReturn}
+              onDetail={(receiptId, lineId) => setOpened({ receiptId, lineId })}
+            />
+          )}
+          {warehouseId && canRead && !pendingOnly && (
+            <MergedDataTable<StockEventRowDto>
+              data={rows}
+              columns={columns}
+              rowKey="id"
+              groupKey="id"
+              loading={events.isPending}
+              isFetching={events.isFetching && !save.busy}
+              emptyMessage="조건에 맞는 기록이 없어요"
+              selectable
+              selectedRowKeys={picked}
+              onSelectedRowKeysChange={(keys) => {
+                if (!locked) setPicked(keys);
+              }}
+              selectAllDisabled={locked}
+              isRowSelectable={(row) => isCancellable(row) && !locked}
+              unselectableLabel={(row) =>
+                row.receiptId ? '선택할 수 없음' : undefined
+              }
+              onRowClick={openRow}
+              getRowClassName={(row) =>
+                row.receiptId ? 'bg-[#f9fafb]' : 'cursor-default!'
+              }
+            />
+          )}
+        </div>
 
         {shown && !pendingOnly && events.data && (
           <div className="flex justify-end px-1.5 py-3 text-[13px] text-[#222]">

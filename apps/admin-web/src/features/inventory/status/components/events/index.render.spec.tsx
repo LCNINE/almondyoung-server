@@ -248,7 +248,7 @@ const ui = () => (
 function open(search = `?warehouseId=${W2}`) {
   window.history.replaceState(null, '', `/inventory/status/events${search}`);
   client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
+    defaultOptions: { queries: { retry: false, staleTime: 5 * 60 * 1000 } },
   });
 
   return render(ui());
@@ -1125,6 +1125,47 @@ describe('주소와 초점', () => {
     );
   });
 
+  it.each(['입출고', '안 넣은'])(
+    '%s 목록에서 연 줄이 사라지면 목록에 초점을 두고, 줄이 다시 나와도 뺏지 않는다',
+    async (list) => {
+      const onPending = list === '안 넣은';
+      const show = (there: boolean) => {
+        load.mockResolvedValue({ data: there ? [received] : [], total: 1 });
+        pending.mockResolvedValue(pendingPage(there ? [waiting()] : []));
+      };
+      const reloadAll = async () => {
+        await reload();
+        await act(() =>
+          client.invalidateQueries({ queryKey: inventoryQueryKeys.inbounds })
+        );
+      };
+
+      show(true);
+      open();
+      await screen.findByText('회차');
+
+      if (onPending) await userEvent.click(onlyPending());
+
+      await userEvent.click(
+        await screen.findByText(onPending ? 'Violet' : '회차')
+      );
+      await detail();
+      show(false);
+      await reloadAll();
+      await userEvent.keyboard('{Escape}');
+      await waitFor(noDetail);
+
+      const region = screen.getByRole('region', { name: '입출고 목록' });
+
+      await waitFor(() => expect(document.activeElement).toBe(region));
+
+      show(true);
+      await reloadAll();
+      await screen.findByText(onPending ? 'Violet' : '회차');
+      expect(document.activeElement).toBe(region);
+    }
+  );
+
   it('닫을 때 목록을 다시 읽는 중이면 줄이 돌아온 뒤 초점을 주되 옮겨 간 초점은 뺏지 않는다', async () => {
     load.mockResolvedValue({ data: [received], total: 1 });
     open();
@@ -1169,7 +1210,7 @@ describe('입고 상세', () => {
     await userEvent.click(await screen.findByText('회차'));
 
     await within(await detail()).findByText('함께 입고한 상품 1개');
-    expect(receipts).toHaveBeenLastCalledWith({
+    expect(receipts.mock.calls.at(-1)?.[0]).toEqual({
       warehouseId: W2,
       receiptId: 'r-1',
       status: 'all',
