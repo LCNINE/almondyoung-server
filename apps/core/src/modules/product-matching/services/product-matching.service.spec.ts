@@ -1,3 +1,4 @@
+import { LockWait } from '../../../platform/database/lock-wait';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import { createModel3dProjectionStub } from './__fixtures__/model3d-projection.stub';
@@ -773,6 +774,7 @@ describe('ProductMatchingService links input', () => {
     expect(linkResolver.resolve).toHaveBeenCalledWith(
       [{ skuId: EXISTING_SKU, quantity: 2 }, { newSku: { name: 'S / 검정' } }],
       tx,
+      { wait: expect.any(LockWait) },
     );
     expect(tx.inserts[0]).toMatchObject({ productMatchingId: matching.id, skuId: EXISTING_SKU, quantity: 2 });
     expect(tx.inserts[1]).toMatchObject({ productMatchingId: matching.id, skuId: 'created-2', quantity: 1 });
@@ -795,6 +797,7 @@ describe('ProductMatchingService links input', () => {
     expect(linkResolver.resolve).toHaveBeenCalledWith(
       [{ skuId: EXISTING_SKU, quantity: 2 }, { newSku: { name: 'S / 검정' } }],
       innerTx,
+      { wait: expect.any(LockWait) },
     );
     expect(innerTx.inserts[0]).toMatchObject({ productMatchingId: matching.id, skuId: EXISTING_SKU, quantity: 2 });
     expect(innerTx.inserts[1]).toMatchObject({ productMatchingId: matching.id, skuId: 'created-2', quantity: 1 });
@@ -961,12 +964,8 @@ describe('ProductMatchingService getOrderLineGroups', () => {
 
     const wheres = [0, 1, 2].map((i) => tx.select.mock.results[i].value.where.mock.calls[0][0]);
     const rowsBuilder = tx.select.mock.results[2].value;
-    const groupSql = rowsBuilder.groupBy.mock.calls[0].map(
-      (c: unknown) => new PgDialect().sqlToQuery(sql`${c}`).sql,
-    );
-    const orderSql = rowsBuilder.orderBy.mock.calls[0].map(
-      (c: unknown) => new PgDialect().sqlToQuery(sql`${c}`).sql,
-    );
+    const groupSql = rowsBuilder.groupBy.mock.calls[0].map((c: unknown) => new PgDialect().sqlToQuery(sql`${c}`).sql);
+    const orderSql = rowsBuilder.orderBy.mock.calls[0].map((c: unknown) => new PgDialect().sqlToQuery(sql`${c}`).sql);
 
     expect(wheres[1]).toBe(wheres[0]);
     expect(wheres[2]).toBe(wheres[0]);

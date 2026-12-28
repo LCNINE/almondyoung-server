@@ -8,6 +8,8 @@ import {
   useQueryClient,
   type QueryClient,
 } from '@tanstack/react-query';
+import { parseServerError } from '@/lib/api/server-error';
+import { matchingQueryKeys } from '../matching/query-keys';
 import { productQueryKeys } from './query-keys';
 import { products } from '@/lib/api/domains';
 import { channelListingsClient } from '@/lib/api/domains/products/channel-listings.client';
@@ -63,6 +65,7 @@ import type {
 } from '@/lib/types/dto/print-catalog';
 import type { PermissionRequirement } from '@/lib/auth/mutation-permission';
 import type { SaveProductAddonsDto } from '@/lib/types/dto/products';
+import type { HeldStockChangeDto } from '@/lib/types/dto/matching';
 import type { UpsertQuantityDiscountDto } from '@/lib/pricing/quantity-discount';
 
 // ===== 카테고리 관련 뮤테이션 =====
@@ -183,6 +186,9 @@ export const useCreateMaster = () => {
     mutationFn: () => products.masters.create(),
     onSuccess: () => {
       queryClient.invalidateQueries({
+        queryKey: productQueryKeys.myDraftsLists,
+      });
+      queryClient.invalidateQueries({
         queryKey: productQueryKeys.masters,
       });
     },
@@ -197,6 +203,9 @@ export const useCopyMaster = () => {
     mutationFn: ({ masterId, versionId }: { masterId: string; versionId?: string }) =>
       products.masters.copy(masterId, versionId),
     onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: productQueryKeys.myDraftsLists,
+      });
       queryClient.invalidateQueries({
         queryKey: productQueryKeys.masters,
       });
@@ -592,6 +601,9 @@ function invalidateProductVersionLifecycleQueries(
   versionId: string
 ) {
   queryClient.invalidateQueries({
+    queryKey: productQueryKeys.myDraftsLists,
+  });
+  queryClient.invalidateQueries({
     queryKey: productQueryKeys.masters,
   });
   queryClient.invalidateQueries({
@@ -611,6 +623,18 @@ function invalidateProductVersionLifecycleQueries(
   });
 }
 
+export const useForgetProduct = () => {
+  const queryClient = useQueryClient();
+
+  return (masterId: string, versionId: string) => {
+    queryClient.removeQueries({
+      queryKey: productQueryKeys.masterVersions(masterId),
+    });
+    queryClient.removeQueries({ queryKey: productQueryKeys.master(masterId) });
+    invalidateProductVersionLifecycleQueries(queryClient, masterId, versionId);
+  };
+};
+
 export const useCreateMasterDraftVersion = () => {
   const queryClient = useQueryClient();
   return useMutation({
@@ -622,6 +646,9 @@ export const useCreateMasterDraftVersion = () => {
       dto: CreateDraftVersionDto;
     }) => products.versions.createDraft(masterId, dto),
     onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({
+        queryKey: productQueryKeys.myDraftsLists,
+      });
       queryClient.invalidateQueries({
         queryKey: productQueryKeys.masterVersions(variables.masterId),
       });
@@ -666,23 +693,46 @@ export const useUpdateMasterVersion = () => {
 };
 useUpdateMasterVersion.permission = ['catalog.product.write'] as const satisfies PermissionRequirement;
 
+const ALREADY_PUBLISHED = ['HELD_STOCK_NOT_APPLIED', 'VERSION_REPLACED'];
+
 export const usePublishProductVersion = () => {
   const queryClient = useQueryClient();
+
+  function refresh({
+    masterId,
+    versionId,
+  }: {
+    masterId: string;
+    versionId: string;
+  }) {
+    invalidateProductVersionLifecycleQueries(queryClient, masterId, versionId);
+    queryClient.invalidateQueries({ queryKey: matchingQueryKeys.all });
+  }
 
   return useMutation({
     mutationFn: ({
       masterId,
       versionId,
+      expectedActiveVersionId,
+      expectedOwnerId,
+      heldStock,
     }: {
       masterId: string;
       versionId: string;
-    }) => products.versions.publish(masterId, versionId),
-    onSuccess: (_, variables) => {
-      invalidateProductVersionLifecycleQueries(
-        queryClient,
-        variables.masterId,
-        variables.versionId
-      );
+      expectedActiveVersionId?: string | null;
+      expectedOwnerId?: string | null;
+      heldStock?: HeldStockChangeDto[];
+    }) =>
+      products.versions.publish(masterId, versionId, {
+        expectedActiveVersionId,
+        expectedOwnerId,
+        heldStock,
+      }),
+    onSuccess: (_, variables) => refresh(variables),
+    onError: (error, variables) => {
+      if (ALREADY_PUBLISHED.includes(parseServerError(error).code ?? '')) {
+        refresh(variables);
+      }
     },
   });
 };
@@ -709,6 +759,30 @@ export const useDeleteDraftProductVersion = () => {
   });
 };
 useDeleteDraftProductVersion.permission = ['catalog.product.write'] as const satisfies PermissionRequirement;
+
+export const useTakeOverDraftVersion = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      masterId,
+      versionId,
+      expectedOwnerId,
+    }: {
+      masterId: string;
+      versionId: string;
+      expectedOwnerId: string | null;
+    }) => products.versions.takeOver(masterId, versionId, expectedOwnerId),
+    onSuccess: (_, variables) => {
+      invalidateProductVersionLifecycleQueries(
+        queryClient,
+        variables.masterId,
+        variables.versionId
+      );
+    },
+  });
+};
+useTakeOverDraftVersion.permission = ['catalog.product.write'] as const satisfies PermissionRequirement;
 
 export const useUpdateDraftVariant = () => {
   const queryClient = useQueryClient();

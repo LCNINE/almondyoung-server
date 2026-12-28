@@ -68,6 +68,7 @@ export async function ProductDetailInfoWrapper({
       descriptionHtml={descriptionHtml}
       detailImages={detailImageUrls}
       productName={pricedProduct.title}
+      primaryImage={pimDetail.thumbnail || pricedProduct.thumbnail}
       extra={extra}
       templateProduct={templateProduct}
     />

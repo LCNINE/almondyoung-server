@@ -18,8 +18,15 @@ import { useInViewport } from '@/lib/hooks/use-in-viewport';
 import { usePermissionCheck } from '@/hooks/use-permission';
 import { useUpdateMasterVersion } from '@/lib/services/products/mutations';
 import { useProductDetailSuspense } from '@/lib/services/products/use-product-detail';
-import { ProductDescriptionFocusEditor } from './product-description-focus-editor';
+import { LeaveDialog } from '../../../product-editor/components/leave-dialog';
+import { useLeaveGuard } from '../../../product-editor/lib/use-leave-guard';
+import type { ReportWork, WorkState } from '../../../use-report-work';
+import {
+  ProductDescriptionFocusEditor,
+  type SearchKeywords,
+} from './product-description-focus-editor';
 import { ProductDescriptionMarkdown } from './product-description-markdown';
+import { ProductDescriptionPreview } from './product-description-preview';
 import { shouldShowFloatingCollapse } from './product-description-floating-collapse';
 import {
   type ProductInfoDraft,
@@ -29,9 +36,21 @@ import {
 
 type Props = { masterId: string; versionId: string | null };
 
-type ContentProps = Props & {
+type DescriptionCardProps = {
+  name: string;
+  description: string | null;
+  descriptionHtml: string | null;
+  initialInfo: ProductInfoDraft;
+  primaryImageFileId: string | null;
+  isDraft: boolean;
+  blockedReason: string | null;
+  pending: boolean;
   /** 접기 시 스크롤을 되돌릴 섹션 카드 ref */
   sectionRef: RefObject<HTMLDivElement | null>;
+  onSave: (value: string, info: ProductInfoDraft) => void;
+  onClearLegacy: () => void;
+  onWorkChange?: ReportWork;
+  searchKeywords?: SearchKeywords;
 };
 
 function LegacyHtmlPreview({
@@ -71,24 +90,27 @@ function LegacyHtmlPreview({
   );
 }
 
-function ProductDetailDescriptionContent({
-  masterId,
-  versionId,
+export function ProductDescriptionCard({
+  name,
+  description,
+  descriptionHtml,
+  initialInfo,
+  primaryImageFileId,
+  isDraft,
+  blockedReason,
+  pending,
   sectionRef,
-}: ContentProps) {
-  const { data } = useProductDetailSuspense(masterId, versionId);
-  const updateVersion = useUpdateMasterVersion();
+  onSave,
+  onClearLegacy,
+  onWorkChange,
+  searchKeywords,
+}: DescriptionCardProps) {
   const contentRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLDivElement>(null);
-  const canEdit =
-    data.source === 'version' &&
-    data.status === 'draft' &&
-    Boolean(data.versionId);
-  const { canRun } = usePermissionCheck();
-  const canWrite = canRun(useUpdateMasterVersion);
   const [overlayOpen, setOverlayOpen] = useState(false);
+  const canWrite = blockedReason === null;
   const hasContent =
-    (data.description ?? '').trim().length > 0 || Boolean(data.descriptionHtml);
+    (description ?? '').trim().length > 0 || Boolean(descriptionHtml);
   const [open, setOpen] = useState(!hasContent);
 
   // 펼쳐진 본문은 화면에 있는데 하단 실제 접기 버튼은 화면 밖일 때만 floating 버튼을 띄운다.
@@ -109,55 +131,12 @@ function ProductDetailDescriptionContent({
     sectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
-  const handleSave = (value: string, info: ProductInfoDraft) => {
-    if (!data.versionId) return;
-    updateVersion.mutate(
-      {
-        masterId,
-        versionId: data.versionId,
-        dto: {
-          description: value.trim().length > 0 ? value : null,
-          ...toProductInfoSaveDto(info),
-        },
-      },
-      {
-        onSuccess: () => toast.success('상세설명과 상품정보를 저장했습니다.'),
-        onError: (err) =>
-          toast.error(
-            err instanceof Error
-              ? err.message
-              : '상품 상세설명 저장에 실패했습니다.'
-          ),
-      }
-    );
-  };
-
-  const handleClearLegacy = () => {
-    if (!data.versionId) return;
-    updateVersion.mutate(
-      {
-        masterId,
-        versionId: data.versionId,
-        dto: { descriptionHtml: null },
-      },
-      {
-        onSuccess: () => toast.success('레거시 HTML을 비웠습니다.'),
-        onError: (err) =>
-          toast.error(
-            err instanceof Error
-              ? err.message
-              : '레거시 HTML 삭제에 실패했습니다.'
-          ),
-      }
-    );
-  };
-
   // 카드는 항상 '저장된' 값을 읽기전용으로 보여준다.
-  const previewValue = data.description ?? '';
+  const previewValue = description ?? '';
 
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="p-4">
-      {canEdit && canWrite ? (
+      {isDraft && canWrite ? (
         <div className="flex justify-end mb-3">
           <Button
             size="sm"
@@ -174,26 +153,30 @@ function ProductDetailDescriptionContent({
         ref={contentRef}
         className="flex flex-col gap-4 data-[state=closed]:hidden"
       >
-        {!canEdit ? (
+        {!isDraft ? (
           <div className="px-3 py-2 text-sm border rounded-md bg-muted/20 text-muted-foreground">
             상품 상세설명은 draft version에서만 수정할 수 있습니다.
           </div>
         ) : null}
 
         {previewValue.trim().length > 0 ? (
-          <ProductDescriptionMarkdown value={previewValue} />
+          <ProductDescriptionPreview
+            value={previewValue}
+            primaryImageFileId={primaryImageFileId}
+            info={initialInfo}
+          />
         ) : (
           <div className="px-3 py-6 text-sm text-center border border-dashed rounded-md text-muted-foreground">
             Markdown 상세설명이 비어 있습니다.
           </div>
         )}
 
-        {!data.description && data.descriptionHtml ? (
+        {!description && descriptionHtml ? (
           <LegacyHtmlPreview
-            html={data.descriptionHtml}
-            canClear={canEdit && canWrite}
-            onClear={handleClearLegacy}
-            pending={updateVersion.isPending}
+            html={descriptionHtml}
+            canClear={isDraft && canWrite}
+            onClear={onClearLegacy}
+            pending={pending}
           />
         ) : null}
       </CollapsibleContent>
@@ -203,10 +186,10 @@ function ProductDetailDescriptionContent({
         <div className="relative overflow-hidden max-h-48">
           {previewValue.trim().length > 0 ? (
             <ProductDescriptionMarkdown value={previewValue} />
-          ) : data.descriptionHtml ? (
+          ) : descriptionHtml ? (
             <div
               className="prose-sm prose max-w-none"
-              dangerouslySetInnerHTML={{ __html: data.descriptionHtml }}
+              dangerouslySetInnerHTML={{ __html: descriptionHtml }}
             />
           ) : null}
           <div className="absolute inset-x-0 bottom-0 h-16 pointer-events-none bg-gradient-to-t from-background to-transparent" />
@@ -241,18 +224,109 @@ function ProductDetailDescriptionContent({
           )
         : null}
 
-      {canEdit && canWrite ? (
+      {isDraft && (canWrite || overlayOpen) ? (
         <ProductDescriptionFocusEditor
+          blockedReason={blockedReason}
           open={overlayOpen}
           onOpenChange={setOverlayOpen}
-          initialValue={data.description ?? ''}
-          initialInfo={toProductInfoDraft(data.brand, data.productInfo)}
-          productName={data.name}
-          onSave={handleSave}
-          pending={updateVersion.isPending}
+          initialValue={description ?? ''}
+          initialInfo={initialInfo}
+          primaryImageFileId={primaryImageFileId}
+          productName={name}
+          onSave={onSave}
+          pending={pending}
+          onWorkChange={onWorkChange}
+          searchKeywords={searchKeywords}
         />
       ) : null}
     </Collapsible>
+  );
+}
+
+function ProductDetailDescriptionContent({
+  masterId,
+  versionId,
+  sectionRef,
+}: Props & Pick<DescriptionCardProps, 'sectionRef'>) {
+  const { data } = useProductDetailSuspense(masterId, versionId);
+  const updateVersion = useUpdateMasterVersion();
+  const isDraft =
+    data.source === 'version' &&
+    data.status === 'draft' &&
+    Boolean(data.versionId);
+  const { blockedReason } = usePermissionCheck();
+  const [work, setWork] = useState<WorkState>('settled');
+  const guard = useLeaveGuard(work !== 'settled', '/mall/products-list');
+
+  const handleSave = (value: string, info: ProductInfoDraft) => {
+    if (!data.versionId) {
+      return;
+    }
+
+    updateVersion.mutate(
+      {
+        masterId,
+        versionId: data.versionId,
+        dto: {
+          description: value.trim().length > 0 ? value : null,
+          ...toProductInfoSaveDto(info),
+        },
+      },
+      {
+        onSuccess: () => toast.success('상세설명과 상품정보를 저장했습니다.'),
+        onError: (err) =>
+          toast.error(
+            err instanceof Error
+              ? err.message
+              : '상품 상세설명 저장에 실패했습니다.'
+          ),
+      }
+    );
+  };
+
+  const handleClearLegacy = () => {
+    if (!data.versionId) {
+      return;
+    }
+
+    updateVersion.mutate(
+      {
+        masterId,
+        versionId: data.versionId,
+        dto: { descriptionHtml: null },
+      },
+      {
+        onSuccess: () => toast.success('레거시 HTML을 비웠습니다.'),
+        onError: (err) =>
+          toast.error(
+            err instanceof Error
+              ? err.message
+              : '레거시 HTML 삭제에 실패했습니다.'
+          ),
+      }
+    );
+  };
+
+  return (
+    <>
+      <ProductDescriptionCard
+        name={data.name}
+        description={data.description}
+        descriptionHtml={data.descriptionHtml}
+        initialInfo={toProductInfoDraft(data.brand, data.productInfo)}
+        primaryImageFileId={
+          data.images.find((image) => image.isPrimary)?.fileId ?? null
+        }
+        isDraft={isDraft}
+        blockedReason={blockedReason(useUpdateMasterVersion)}
+        pending={updateVersion.isPending}
+        sectionRef={sectionRef}
+        onSave={handleSave}
+        onClearLegacy={handleClearLegacy}
+        onWorkChange={setWork}
+      />
+      <LeaveDialog guard={guard} />
+    </>
   );
 }
 

@@ -62,8 +62,7 @@ jest.mock('@/lib/services/inventory', () => ({
   useCreateHolder: () => ({ mutateAsync: jest.fn() }),
 }));
 jest.mock('@/lib/services/products', () => ({
-  useVariant: () => ({ data: undefined }),
-  useMaster: () => ({ data: undefined }),
+  useVariantsBatch: () => ({ data: undefined }),
 }));
 jest.mock('@/hooks/use-permission', () => ({
   usePermissionCheck: () => ({ canRun: () => false }),
@@ -98,7 +97,9 @@ it('수동 매칭의 SKU 검색은 유지하고 무동작 견본 버튼은 보�
     '검색할 상품'
   );
   expect(
-    within(screen.getByText('판매 상품').nextElementSibling as HTMLElement).queryByRole('button')
+    within(
+      screen.getByText('판매 상품').nextElementSibling as HTMLElement
+    ).queryByRole('button')
   ).toBeNull();
   expect(
     screen.queryByRole('button', { name: '젤로젤로 필요오프 베이스젤' })

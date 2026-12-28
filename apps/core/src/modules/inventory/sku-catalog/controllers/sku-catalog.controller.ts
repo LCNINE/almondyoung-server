@@ -23,7 +23,7 @@ export class SkuCatalogController {
   @ApiResponse({ status: 201, description: 'SKU가 성공적으로 생성되었습니다.', type: SkuResponseDto })
   @ApiResponse({ status: 403, description: '재고 마스터데이터 관리 권한이 없습니다.' })
   async create(@Body() dto: CreateSkuDto, @User() user?: WarehouseActor): Promise<SkuResponseDto> {
-    return this.skus.create(dto, undefined, warehouseActorId(user));
+    return this.skus.create(dto, undefined, { actorId: warehouseActorId(user) });
   }
 
   @RequirePermission('inventory.stock.read')

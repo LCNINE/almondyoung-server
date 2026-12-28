@@ -1,6 +1,8 @@
 import type { ExtractResult } from './draft';
 import { isBlankSpecValue, toProductInfoSuggestion } from './product-info-suggestion';
 
+const toSteps = (...texts: string[]) => texts.map((text) => ({ text, sourceFileIds: ['f1'] }));
+
 function result(overrides: Partial<ExtractResult> = {}): ExtractResult {
   return {
     images: [],
@@ -15,8 +17,9 @@ function result(overrides: Partial<ExtractResult> = {}): ExtractResult {
       weight: '',
       dimensions: '7.5 x 10cm',
     },
+    factSources: {},
     features: [],
-    usageSteps: ['베이스 젤 경화 후 도안을 떼어 붙입니다', '탑젤로 마감합니다'],
+    usageSteps: toSteps('베이스 젤 경화 후 도안을 떼어 붙입니다', '탑젤로 마감합니다'),
     cautions: [],
     ...overrides,
   };
@@ -52,7 +55,7 @@ describe('toProductInfoSuggestion', () => {
 
   it('사용 단계는 스무 개까지만 번호를 단다', () => {
     const steps = Array.from({ length: 25 }, (_, index) => `단계 ${index + 1}`);
-    const usage = toProductInfoSuggestion(result({ usageSteps: steps })).productInfo.usage ?? '';
+    const usage = toProductInfoSuggestion(result({ usageSteps: toSteps(...steps) })).productInfo.usage ?? '';
 
     expect(usage.split('\n')).toHaveLength(20);
     expect(usage.endsWith('⑳ 단계 20')).toBe(true);

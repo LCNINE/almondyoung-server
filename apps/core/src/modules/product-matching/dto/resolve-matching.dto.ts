@@ -28,15 +28,15 @@ export class SkuMappingDto {
 }
 
 export class StockPolicyDto {
-  @ApiProperty({ description: '재고 0이어도 선판매 가능 여부', default: true })
+  @ApiProperty({ description: '재고 0이어도 선판매 가능 여부', required: false })
   @IsBoolean()
   @IsOptional()
-  preStockSellable?: boolean = true;
+  preStockSellable?: boolean;
 
-  @ApiProperty({ description: '재고 0이어도 항상 판매 가능 (직배/신상품)', default: false })
+  @ApiProperty({ description: '재고 0이어도 항상 판매 가능 (직배/신상품)', required: false })
   @IsBoolean()
   @IsOptional()
-  alwaysSellableZeroStock?: boolean = false;
+  alwaysSellableZeroStock?: boolean;
 
   @ApiProperty({
     description:

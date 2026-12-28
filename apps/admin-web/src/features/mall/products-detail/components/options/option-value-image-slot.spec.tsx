@@ -2,6 +2,7 @@
 
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { uploadFileToFileService } from '@/lib/api/domains/files/upload.client';
+import { OptionPhotoCropDialog } from './option-photo-crop-dialog';
 import { OptionValueImageSlot } from './option-value-image-slot';
 
 jest.mock('react-easy-crop', () => ({
@@ -104,4 +105,18 @@ describe('OptionValueImageSlot', () => {
       screen.getByTestId('cropper').getAttribute('data-object-fit')
     ).toBe('contain');
   });
+});
+
+it('다른 사진은 고를 곳이 있을 때만 보인다', () => {
+  const onPickOther = jest.fn();
+  const file = new File(['x'], 'a.png', { type: 'image/png' });
+  const props = { file, onClose: jest.fn(), onCropped: jest.fn() };
+  const { rerender } = render(<OptionPhotoCropDialog {...props} />);
+
+  expect(screen.queryByText('다른 사진')).toBeNull();
+
+  rerender(<OptionPhotoCropDialog {...props} onPickOther={onPickOther} />);
+  fireEvent.click(screen.getByText('다른 사진'));
+
+  expect(onPickOther).toHaveBeenCalledTimes(1);
 });

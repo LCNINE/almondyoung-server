@@ -1,3 +1,4 @@
+jest.mock('./product-master-lock', () => ({ lockProductMasters: jest.fn().mockResolvedValue(undefined) }));
 jest.mock(
   '@packages/event-contracts',
   () => ({
@@ -7,6 +8,7 @@ jest.mock(
 );
 
 import { ProductVariantsService } from './product-variants.service';
+import { lockProductMasters } from './product-master-lock';
 import type { DbTransaction } from '../../../catalog.types';
 import { pricingRules, productMasterPricingRules } from '../../../schema/catalog.schema';
 
@@ -225,6 +227,110 @@ describe('ProductVariantsService updateVariantInDraft CoW decision', () => {
 
     expect(result).toEqual({ variantId: 'variant-1', cowed: false });
     expect(variantAssetLinkService.cloneLinksForVariant).not.toHaveBeenCalled();
+  });
+
+  it('발행과 같은 상품 잠금을 잡은 뒤 상태를 읽고, 그사이 발행됐으면 기존 문구로 거절한다', async () => {
+    const order: string[] = [];
+    const productVersionsService = {
+      getVersionById: jest.fn(async () => {
+        order.push('readStatus');
+
+        return { id: 'version-draft', masterId: 'master-1', status: 'active' };
+      }),
+    };
+    const service: ProductVariantsService = Reflect.construct(ProductVariantsService, [
+      { run: (fn: (trx: unknown) => unknown, outer: unknown) => fn(outer) },
+      productVersionsService,
+    ]);
+    const tx = { select: jest.fn(), update: jest.fn() };
+    jest.mocked(lockProductMasters).mockImplementationOnce(async () => void order.push('lockMaster'));
+
+    await expect(
+      service.updateVariantInDraft(
+        'master-1',
+        'version-draft',
+        'variant-1',
+        { status: 'active' },
+        Object.assign(Object.create(null), tx),
+      ),
+    ).rejects.toThrow('Variants can only be edited on draft versions');
+
+    expect(order).toEqual(['lockMaster', 'readStatus']);
+    expect(lockProductMasters).toHaveBeenCalledWith(expect.anything(), ['master-1']);
+    expect(tx.update).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['옵션 하나', false],
+    ['옵션 여러 개', true],
+  ])('%s: 다른 직원이 작성하던 상품이면 잠금 안에서 거절하고, 내부 작업은 그대로 둔다', async (_name, isBulk) => {
+    const productVersionsService = {
+      getVersionById: jest.fn(async () => ({
+        id: 'version-draft',
+        masterId: 'master-1',
+        status: 'draft',
+        draftOwnerId: 'owner',
+      })),
+    };
+    const service: ProductVariantsService = Reflect.construct(ProductVariantsService, [
+      { run: (fn: (trx: unknown) => unknown, outer: unknown) => fn(outer) },
+      productVersionsService,
+    ]);
+    const tx = {
+      select: jest.fn(() => ({ from: () => ({ where: () => ({ limit: () => [] }) }) })),
+      update: jest.fn(),
+    };
+    const run = (editorId?: string) =>
+      isBulk
+        ? service.bulkUpdateVariantsInDraft(
+            'master-1',
+            'version-draft',
+            [{ id: 'variant-1', status: 'inactive' }],
+            Object.assign(Object.create(null), tx),
+            editorId,
+          )
+        : service.updateVariantInDraft(
+            'master-1',
+            'version-draft',
+            'variant-1',
+            { status: 'inactive' },
+            Object.assign(Object.create(null), tx),
+            editorId,
+          );
+
+    await expect(run('other')).rejects.toThrow('다른 직원이 작성하던 상품입니다');
+    expect(tx.select).not.toHaveBeenCalled();
+    await expect(run()).rejects.toThrow('is not mapped to version');
+    await expect(run('owner')).rejects.toThrow('is not mapped to version');
+  });
+
+  it('여러 옵션을 고칠 때도 첫 읽기 전에 상품 잠금을 잡는다', async () => {
+    const order: string[] = [];
+    const productVersionsService = {
+      getVersionById: jest.fn(async () => {
+        order.push('readStatus');
+
+        return { id: 'version-draft', masterId: 'master-1', status: 'inactive' };
+      }),
+    };
+    const service: ProductVariantsService = Reflect.construct(ProductVariantsService, [
+      { run: (fn: (trx: unknown) => unknown, outer: unknown) => fn(outer) },
+      productVersionsService,
+    ]);
+    jest.mocked(lockProductMasters).mockImplementation(async () => void order.push('lockMaster'));
+
+    await expect(
+      service.bulkUpdateVariantsInDraft(
+        'master-1',
+        'version-draft',
+        [{ id: 'variant-1', status: 'active' }],
+        Object.create(null),
+      ),
+    ).rejects.toThrow('Variants can only be edited on draft versions');
+
+    expect(order.slice(0, 2)).toEqual(['lockMaster', 'lockMaster']);
+    expect(order.at(-1)).toBe('readStatus');
+    jest.mocked(lockProductMasters).mockReset().mockResolvedValue(undefined);
   });
 
   it('clones the variant and cascades when the variant is shared with another version', async () => {

@@ -3,7 +3,7 @@ import { ApiBody, ApiOperation, ApiParam, ApiResponse, ApiTags } from '@nestjs/s
 import { PurchaseConstraintResponseDto, UpsertPurchaseConstraintDto } from '../dto/purchase-constraints';
 import { PurchaseConstraintMapper } from '../mappers/purchase-constraint.mapper';
 import { ProductPurchaseConstraintsService } from '../services/product-purchase-constraints.service';
-import { RequirePermission } from '@app/authorization';
+import { RequirePermission, User } from '@app/authorization';
 
 @ApiTags('Product Purchase Constraints')
 @Controller('masters/:masterId/versions/:versionId/purchase-constraint')
@@ -52,11 +52,15 @@ export class ProductPurchaseConstraintsController {
     @Param('masterId') masterId: string,
     @Param('versionId') versionId: string,
     @Body() body: UpsertPurchaseConstraintDto,
+    @User() user: { userId: string },
   ): Promise<PurchaseConstraintResponseDto | null> {
-    const model = await this.purchaseConstraintsService.upsertForDraft(masterId, versionId, {
-      ...body,
-      lifetimeQuantityLimit: body.lifetimeQuantityLimit ?? null,
-    });
+    const model = await this.purchaseConstraintsService.upsertForDraft(
+      masterId,
+      versionId,
+      { ...body, lifetimeQuantityLimit: body.lifetimeQuantityLimit ?? null },
+      undefined,
+      user.userId,
+    );
 
     return model ? PurchaseConstraintMapper.toResponseDto(model) : null;
   }
@@ -76,7 +80,8 @@ export class ProductPurchaseConstraintsController {
   async deletePurchaseConstraint(
     @Param('masterId') masterId: string,
     @Param('versionId') versionId: string,
+    @User() user: { userId: string },
   ): Promise<void> {
-    await this.purchaseConstraintsService.deleteForDraft(masterId, versionId);
+    await this.purchaseConstraintsService.deleteForDraft(masterId, versionId, undefined, user.userId);
   }
 }

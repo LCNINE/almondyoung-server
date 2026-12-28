@@ -21,6 +21,13 @@ import type {
   UpdateProductVariantResultDto,
   UpdateMasterVersionDto,
 } from '@/lib/services/products/products-detail.types';
+import type { HeldStockChangeDto } from '@/lib/types/dto/matching';
+
+export type PublishVersionOptions = {
+  expectedActiveVersionId?: string | null;
+  expectedOwnerId?: string | null;
+  heldStock?: HeldStockChangeDto[];
+};
 
 const base = (masterId: string) =>
   `${ALMONDYOUNG_API_BASE_URL}/masters/${masterId}/versions`;
@@ -65,9 +72,36 @@ export const versionsClient = {
 
   publish: async (
     masterId: string,
-    versionId: string
-  ): Promise<PublishProductVersionResultDto> =>
-    (await client.patch(`${base(masterId)}/${versionId}/publish`)).data,
+    versionId: string,
+    options: PublishVersionOptions = {}
+  ): Promise<PublishProductVersionResultDto> => {
+    const url = `${base(masterId)}/${versionId}/publish`;
+    const body = {
+      ...(options.expectedActiveVersionId !== undefined && {
+        expectedActiveVersionId: options.expectedActiveVersionId,
+      }),
+      ...(options.expectedOwnerId !== undefined && {
+        expectedOwnerId: options.expectedOwnerId,
+      }),
+      ...(options.heldStock !== undefined && { heldStock: options.heldStock }),
+    };
+    const { data } = await (Object.keys(body).length > 0
+      ? client.patch(url, body)
+      : client.patch(url));
+
+    return data;
+  },
+
+  takeOver: async (
+    masterId: string,
+    versionId: string,
+    expectedOwnerId: string | null
+  ): Promise<{ id: string; draftOwnerId: string }> =>
+    (
+      await client.post(`${base(masterId)}/${versionId}/take-over`, {
+        expectedOwnerId,
+      })
+    ).data,
 
   deleteDraft: async (
     masterId: string,

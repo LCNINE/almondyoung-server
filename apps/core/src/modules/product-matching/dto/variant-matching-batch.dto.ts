@@ -180,6 +180,12 @@ export class VariantMatchingBatchItemDto {
   @ApiProperty({ description: '운영 매칭 정보', nullable: true })
   matching: Record<string, unknown> | null;
 
+  @ApiProperty({
+    description: '판매 정책 행이 저장돼 있는지. 없으면 stockPolicy 는 매칭 값이나 기본값이다',
+    required: false,
+  })
+  hasPolicy?: boolean;
+
   @ApiProperty({ type: VariantStockPolicyDto })
   stockPolicy: VariantStockPolicyDto;
 
@@ -187,7 +193,28 @@ export class VariantMatchingBatchItemDto {
   projection: ProductSellableQuantityProjectionViewDto | null;
 }
 
+export class CreatedStockDto {
+  @ApiProperty({ description: '요청에 적은 variant ID' })
+  variantId: string;
+
+  @ApiProperty({ description: '새로 만든 재고 ID' })
+  skuId: string;
+
+  @ApiProperty({ description: '새로 만든 재고 이름' })
+  skuName: string;
+
+  @ApiProperty({ description: '새로 만든 재고 코드' })
+  skuCode: string;
+}
+
 export class VariantMatchingBatchResponseDto {
   @ApiProperty({ type: [VariantMatchingBatchItemDto] })
   data: VariantMatchingBatchItemDto[];
+
+  @ApiProperty({
+    description: 'newStocks 로 만든 재고. 요청에 newStocks 가 있을 때만 온다',
+    type: [CreatedStockDto],
+    required: false,
+  })
+  createdStocks?: CreatedStockDto[];
 }

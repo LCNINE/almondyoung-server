@@ -176,6 +176,17 @@ export type MasterVersionDetailDto = {
   isAddonOnly?: boolean | null;
   hideMembershipPriceForNonMembers?: boolean | null;
   isVisibleToMembersOnly?: boolean | null;
+  productType?: string | null;
+  productCode?: string | null;
+  alternativeName?: string | null;
+  material?: string | null;
+  salesClassification?: string | null;
+  purchaseClassification?: string | null;
+  shippingMethodId?: string | null;
+  ageRestriction?: number | null;
+  minQuantity?: number | null;
+  salesStartDate?: string | null;
+  salesEndDate?: string | null;
   /** 한 번에 살 수 있는 최대 수량. null 이면 제한 없음. */
   maxQuantity?: number | null;
   /** 멤버십 전용 구매 제약. null 이면 제약 없음. */
@@ -196,6 +207,7 @@ export type MasterVersionDetailDto = {
   updatedAt: string;
   categories: ProductDetailCategory[];
   images: ProductImage[];
+  tagValues?: { id: string }[];
   optionGroups: ProductOptionGroup[];
   variants: Array<{
     id: string;

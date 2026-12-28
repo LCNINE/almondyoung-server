@@ -1,6 +1,13 @@
+import { randomUUID } from 'crypto';
 import * as postgres from 'postgres';
 import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { and, eq } from 'drizzle-orm';
+import {
+  productMasters,
+  productMasterVariants,
+  productMasterVersions,
+  productVariants,
+} from '../../../catalog/schema/catalog.schema';
 import { wmsSchema, wmsTables, DbTx } from '../../schema/inventory.schema';
 import {
   makeDb,
@@ -152,6 +159,75 @@ describeIfDb('transferReceive 락·잔량 검증·부분 수령 (DB integration)
       await receiveViaCommandService(trx, { ...ctx, quantity: 2, idempotencyKey: 'r2' });
       expect(await readTransitQty(trx, ctx)).toBe(0);
       expect(await readDestOnHand(trx, ctx)).toBe(5);
+    });
+  });
+
+  describe('이동으로 들어온 재고와 출시 예정', () => {
+    async function seedOnSale(trx: DbTx, skuId: string): Promise<string> {
+      const [master] = await trx.insert(productMasters).values({}).returning();
+      const [version] = await trx
+        .insert(productMasterVersions)
+        .values({ masterId: master.id, status: 'active', version: 1 })
+        .returning();
+      const [variant] = await trx
+        .insert(productVariants)
+        .values({ variantName: `transfer-${randomUUID()}` })
+        .returning();
+      await trx
+        .insert(productMasterVariants)
+        .values({ masterId: master.id, versionId: version.id, variantId: variant.id });
+      const [matching] = await trx
+        .insert(wmsTables.productMatchings)
+        .values({ variantId: variant.id, masterId: master.id, status: 'matched', strategy: 'variant' })
+        .returning();
+      await trx.insert(wmsTables.productVariantSkuLinks).values({ productMatchingId: matching.id, skuId, quantity: 1 });
+      await trx.insert(wmsTables.salesVariantPolicies).values({
+        variantId: variant.id,
+        availabilityOverride: 'coming_soon',
+        comingSoonDate: '2027-01-10',
+      });
+
+      return variant.id;
+    }
+
+    async function readOverride(trx: DbTx, variantId: string) {
+      const [row] = await trx
+        .select({ override: wmsTables.salesVariantPolicies.availabilityOverride })
+        .from(wmsTables.salesVariantPolicies)
+        .where(eq(wmsTables.salesVariantPolicies.variantId, variantId));
+
+      return row?.override;
+    }
+
+    it.each([
+      ['파는 창고에서 떠난 재고는 도착해도 출시 예정을 지우지 않는다', true, 'coming_soon'],
+      ['팔지 않는 창고에서 떠난 재고는 도착하면 출시 예정을 지운다', false, null],
+    ])('%s', async (_name, isSellable, expected) => {
+      await inRollback(async (trx) => {
+        const ctx = await seedShippedTransfer(trx, { qty: 10 });
+        await trx
+          .update(wmsTables.warehouses)
+          .set({ isSellable })
+          .where(eq(wmsTables.warehouses.id, ctx.fromWarehouseId));
+        const variantId = await seedOnSale(trx, ctx.skuId);
+
+        await receiveViaCommandService(trx, { ...ctx, quantity: 10 });
+
+        expect(await readOverride(trx, variantId)).toBe(expected);
+      });
+    });
+
+    it('보통 입고는 첫 재고면 출시 예정을 지운다', async () => {
+      await inRollback(async (trx) => {
+        const { warehouseId, locationId } = await seedWarehouseWithZone(trx);
+        const { holderId } = await seedHolder(trx);
+        const { skuId } = await seedSku(trx, holderId);
+        const variantId = await seedOnSale(trx, skuId);
+
+        await receiveStock(w.command, trx, { skuId, warehouseId, locationId, quantity: 3 });
+
+        expect(await readOverride(trx, variantId)).toBeNull();
+      });
     });
   });
 });

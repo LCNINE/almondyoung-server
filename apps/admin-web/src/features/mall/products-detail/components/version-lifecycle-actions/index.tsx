@@ -2,9 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import Link from 'next/link';
-import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, Lock, Rocket, Trash2 } from 'lucide-react';
+import { AlertTriangle, Rocket, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   AlertDialog,
@@ -21,24 +19,28 @@ import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { Container } from '@/components/admin-ui-experimental/common/container';
 import { Header } from '@/components/admin-ui-experimental/common/header';
-import { products } from '@/lib/api/domains';
 import { usePermissionCheck } from '@/hooks/use-permission';
 import {
   useDeleteDraftProductVersion,
   usePublishProductVersion,
 } from '@/lib/services/products/mutations';
-import { productQueryKeys } from '@/lib/services/products/query-keys';
 import { useVersionPricingRules } from '@/lib/services/products/queries';
 import { ShellLink } from '@/components/layout/tenant-shell/shell-link';
 import { useProductDetailSuspense } from '@/lib/services/products/use-product-detail';
+import { BulkSessionNotice } from './bulk-session-notice';
 import {
   formatVersionLifecycleError,
+  getPublishGapLabel,
   getPublishGaps,
+  isPublishBlocked,
   getVersionLifecycleActions,
-  PUBLISH_GAP_LABELS,
   getVersionLifecycleDeleteSuccessHref,
   type VersionLifecycleError,
 } from './version-lifecycle-actions-model';
+import {
+  countVariantsWithoutBasePrice,
+  toPriceTargets,
+} from '@/features/mall/pricing-detail/pricing-detail-model';
 
 type Props = {
   masterId: string;
@@ -59,33 +61,19 @@ export function VersionLifecycleActions({ masterId, versionId }: Props) {
   const showPublish = actions.canPublish && canRun(usePublishProductVersion);
   const showDeleteDraft =
     actions.canDeleteDraft && canRun(useDeleteDraftProductVersion);
-  // 발행 전 «빠진 것» — 막지는 않고 한 번 확인받는다. 규칙을 못 읽었으면 «확인 못 함»으로 보인다.
   const pricingRules = useVersionPricingRules(showPublish ? (data.versionId ?? '') : '');
   const publishGaps = getPublishGaps({
+    status: data.status,
     basePriceRuleCount: pricingRules.isSuccess
       ? pricingRules.data.basePriceRules.length
       : null,
+    unpricedVariantCount:
+      data.status === 'draft' && pricingRules.isSuccess
+        ? countVariantsWithoutBasePrice(pricingRules.data.basePriceRules, toPriceTargets(data.variantsInline ?? []))
+        : 0,
     images: data.images,
   });
-
-  // 세션 API 는 소유자 스코프라 남의 세션은 404/403 이다. 링크를 무조건 걸어놓고
-  // 눌렀을 때 404 로 보내는 것보다, 조회해 보고 없으면 링크를 안 거는 편이 정직하다.
-  const session = useQuery({
-    queryKey: productQueryKeys.bulkSession(bulkSessionId ?? ''),
-    // `enabled` 가 bulkSessionId 있을 때만 이 queryFn 을 부르지만 TS 는 같은 객체
-    // 리터럴의 두 옵션 사이 관계를 좁혀주지 않는다. non-null 단언 대신 가드로 좁힌다 —
-    // 이 분기에 실제로 들어오면 enabled 배선이 깨진 것이므로 바로 던진다.
-    queryFn: () => {
-      if (!bulkSessionId) {
-        throw new Error(
-          '세션 배너 쿼리는 bulkSessionId 가 있을 때만 호출돼야 한다(enabled 배선 확인)'
-        );
-      }
-      return products.bulkSession.getProgress(bulkSessionId);
-    },
-    enabled: Boolean(bulkSessionId),
-    retry: false,
-  });
+  const publishBlocked = isPublishBlocked(data.status, publishGaps);
 
   if (!showPublish && !showDeleteDraft && !bulkSessionId) {
     return null;
@@ -142,31 +130,7 @@ export function VersionLifecycleActions({ masterId, versionId }: Props) {
       <Header title="상품 등록" />
 
       <div className="flex flex-col gap-4 px-6 pb-6">
-        {bulkSessionId &&
-          (session.isSuccess ? (
-            <Alert>
-              <Lock />
-              <AlertTitle>
-                일괄 세션에 속한 임시 버전입니다. 발행·삭제는 세션에서 합니다.
-              </AlertTitle>
-              <AlertDescription>
-                <Link
-                  href={`/mall/bulk-sessions/${bulkSessionId}`}
-                  className="underline"
-                >
-                  세션 열기
-                </Link>
-              </AlertDescription>
-            </Alert>
-          ) : (
-            <Alert>
-              <Lock />
-              <AlertTitle>
-                다른 작업자의 일괄 세션에 속한 임시 버전입니다. 발행·삭제는 그
-                세션에서 합니다.
-              </AlertTitle>
-            </Alert>
-          ))}
+        {bulkSessionId && <BulkSessionNotice bulkSessionId={bulkSessionId} />}
 
         {error && (
           <Alert variant="destructive">
@@ -200,12 +164,14 @@ export function VersionLifecycleActions({ masterId, versionId }: Props) {
               </Button>
               <AlertDialogContent>
                 <AlertDialogHeader>
-                  <AlertDialogTitle>빠진 것이 있습니다. 그래도 발행할까요?</AlertDialogTitle>
+                  <AlertDialogTitle>
+                    {publishBlocked ? '아직 발행할 수 없어요' : '빠진 것이 있습니다. 그래도 발행할까요?'}
+                  </AlertDialogTitle>
                   <AlertDialogDescription asChild>
                     <div className="flex flex-col gap-2">
                       <ul className="flex list-disc flex-col gap-1 pl-4">
                         {publishGaps.map((gap) => (
-                          <li key={gap}>{PUBLISH_GAP_LABELS[gap]}</li>
+                          <li key={gap}>{getPublishGapLabel(gap, data.status)}</li>
                         ))}
                       </ul>
                       {publishGaps.some((gap) => gap !== 'image') && data.versionId && (
@@ -220,17 +186,21 @@ export function VersionLifecycleActions({ masterId, versionId }: Props) {
                   </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
-                  <AlertDialogCancel disabled={publish.isPending}>취소</AlertDialogCancel>
-                  <AlertDialogAction
-                    disabled={publish.isPending}
-                    onClick={(event) => {
-                      event.preventDefault();
-                      handlePublish();
-                    }}
-                  >
-                    {publish.isPending && <Spinner size="sm" />}
-                    그래도 발행
-                  </AlertDialogAction>
+                  <AlertDialogCancel disabled={publish.isPending}>
+                    {publishBlocked ? '닫기' : '취소'}
+                  </AlertDialogCancel>
+                  {!publishBlocked && (
+                    <AlertDialogAction
+                      disabled={publish.isPending}
+                      onClick={(event) => {
+                        event.preventDefault();
+                        handlePublish();
+                      }}
+                    >
+                      {publish.isPending && <Spinner size="sm" />}
+                      그래도 발행
+                    </AlertDialogAction>
+                  )}
                 </AlertDialogFooter>
               </AlertDialogContent>
             </AlertDialog>

@@ -140,7 +140,6 @@ export function formatVersionLifecycleError(
   };
 }
 
-/** 발행 전에 보이는 «빠진 것». 발행을 막지는 않는다(판매가를 나중에 넣는 흐름이 있을 수 있다 — 11-05 결정). */
 export type PublishGap = 'price' | 'price-unknown' | 'image';
 
 export const PUBLISH_GAP_LABELS: Record<PublishGap, string> = {
@@ -154,15 +153,37 @@ export const PUBLISH_GAP_LABELS: Record<PublishGap, string> = {
  *   판매가는 0원에서 출발해 이 규칙들로 정해지므로, 규칙이 없으면 0원이다.
  */
 export function getPublishGaps({
+  status,
   basePriceRuleCount,
+  unpricedVariantCount = 0,
   images,
 }: {
+  status?: VersionLifecycleStatus;
   basePriceRuleCount: number | null;
+  unpricedVariantCount?: number;
   images: readonly { isPrimary: boolean }[];
 }): PublishGap[] {
   const gaps: PublishGap[] = [];
-  if (basePriceRuleCount === null) gaps.push('price-unknown');
-  else if (basePriceRuleCount === 0) gaps.push('price');
+  const priceMissing = status === 'draft' ? unpricedVariantCount > 0 : basePriceRuleCount === 0;
+
+  if (basePriceRuleCount === null) {
+    gaps.push('price-unknown');
+  } else if (priceMissing) {
+    gaps.push('price');
+  }
+
   if (!images.some((image) => image.isPrimary)) gaps.push('image');
   return gaps;
+}
+
+export function isPublishBlocked(status: VersionLifecycleStatus, gaps: PublishGap[]): boolean {
+  return status === 'draft' && gaps.includes('price');
+}
+
+export function getPublishGapLabel(gap: PublishGap, status: VersionLifecycleStatus): string {
+  if (gap === 'price' && status === 'draft') {
+    return '판매가를 정해야 판매를 시작할 수 있어요.';
+  }
+
+  return PUBLISH_GAP_LABELS[gap];
 }

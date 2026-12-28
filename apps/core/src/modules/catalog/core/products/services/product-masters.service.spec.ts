@@ -1,3 +1,4 @@
+jest.mock('./product-master-lock', () => ({ lockProductMasters: jest.fn().mockResolvedValue(undefined) }));
 jest.mock(
   '@packages/event-contracts',
   () => ({
@@ -12,6 +13,7 @@ jest.mock('./product-audit-log', () => ({
 
 import { ProductMastersService } from './product-masters.service';
 import { diffFields, recordProductAudit } from './product-audit-log';
+import { lockProductMasters } from './product-master-lock';
 import {
   productMasterPurchaseConstraints,
   productMasters,
@@ -395,6 +397,129 @@ describe('ProductMastersService.createMaster ownership', () => {
     };
 
     await expect(service.createMaster('user-123', tx)).resolves.toMatchObject({ status: 'draft' });
+  });
+});
+
+describe('ProductMastersService.hardDelete 잠금', () => {
+  it('상품 잠금을 잡은 뒤 버전을 다시 읽고, 그사이 지워졌으면 아무것도 지우지 않는다', async () => {
+    const service: ProductMastersService = Reflect.construct(ProductMastersService, [
+      { run: (fn: (trx: unknown) => unknown, outer: unknown) => fn(outer) },
+    ]);
+    const order: string[] = [];
+    const reads = [[{ masterId: 'm1' }], []];
+    const tx = {
+      select: jest.fn(() => ({
+        from: () => ({
+          where: async () => {
+            order.push('read');
+
+            return reads.shift() ?? [];
+          },
+        }),
+      })),
+      delete: jest.fn(),
+    };
+    jest.mocked(lockProductMasters).mockImplementationOnce(async () => void order.push('lockMaster'));
+
+    await expect(service.hardDelete('v1', 'user', Object.assign(Object.create(null), tx))).rejects.toThrow(
+      'Product with ID v1 not found',
+    );
+
+    expect(order).toEqual(['read', 'lockMaster', 'read']);
+    expect(lockProductMasters).toHaveBeenCalledWith(expect.anything(), ['m1']);
+    expect(tx.delete).not.toHaveBeenCalled();
+  });
+
+  it('잠금을 기다리는 사이 상태가 바뀌었으면(판매 시작 등) 지우지 않고 409 로 답한다', async () => {
+    const service: ProductMastersService = Reflect.construct(ProductMastersService, [
+      { run: (fn: (trx: unknown) => unknown, outer: unknown) => fn(outer) },
+    ]);
+    const reads = [[{ masterId: 'm1', status: 'draft' }], [{ id: 'v1', masterId: 'm1', status: 'active' }]];
+    const tx = {
+      select: jest.fn(() => ({ from: () => ({ where: async () => reads.shift() ?? [] }) })),
+      delete: jest.fn(),
+      insert: jest.fn(),
+    };
+
+    await expect(service.hardDelete('v1', 'user', Object.assign(Object.create(null), tx))).rejects.toThrow(
+      '그사이 버전의 상태가 바뀌어 지우지 않았습니다',
+    );
+
+    expect(tx.delete).not.toHaveBeenCalled();
+    expect(recordProductAudit).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ action: 'hard_deleted', versionId: 'v1' }),
+    );
+  });
+});
+
+describe('ProductMastersService.updateVersion 잠금', () => {
+  it('발행과 같은 상품 잠금을 잡은 뒤 상태를 다시 읽고, 그사이 발행됐으면 기존 문구로 거절한다', async () => {
+    const service: ProductMastersService = Reflect.construct(ProductMastersService, [
+      { run: (fn: (trx: unknown) => unknown, outer: unknown) => fn(outer) },
+    ]);
+    const tx = { update: jest.fn() };
+    const read = jest
+      .spyOn(service, 'getVersionById')
+      .mockResolvedValueOnce(Object.assign(Object.create(null), { id: 'v1', masterId: 'm1', status: 'draft' }))
+      .mockResolvedValueOnce(Object.assign(Object.create(null), { id: 'v1', masterId: 'm1', status: 'active' }));
+
+    await expect(
+      service.updateVersion('v1', { name: 'B' }, 'user-1', Object.assign(Object.create(null), tx)),
+    ).rejects.toThrow('Only draft versions can be modified');
+
+    expect(lockProductMasters).toHaveBeenCalledWith(expect.anything(), ['m1']);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(tx.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('ProductMastersService.updateVersion 작성자', () => {
+  function prepare(draftOwnerId: string | null) {
+    const service: ProductMastersService = Reflect.construct(ProductMastersService, [
+      { run: (fn: (trx: unknown) => unknown, outer: unknown) => fn(outer) },
+    ]);
+    const tx = {
+      update: jest.fn(() => ({ set: () => ({ where: () => ({ returning: () => [{ id: 'v1', masterId: 'm1' }] }) }) })),
+    };
+    jest
+      .spyOn(service, 'getVersionById')
+      .mockResolvedValue(
+        Object.assign(Object.create(null), { id: 'v1', masterId: 'm1', status: 'draft', draftOwnerId }),
+      );
+
+    const update = (userId: string, options?: { ownerOnly?: boolean }) =>
+      service.updateVersion('v1', { name: 'B' }, userId, Object.assign(Object.create(null), tx), options);
+
+    return { update, tx };
+  }
+
+  it('화면에서 온 수정은 잠금 안에서 작성자를 보고, 다른 직원의 것이면 쓰지 않고 거절한다', async () => {
+    const { update, tx } = prepare('owner');
+
+    await expect(update('other', { ownerOnly: true })).rejects.toMatchObject({
+      message: '다른 직원이 작성하던 상품입니다. 이어서 작성하기를 누른 뒤 고쳐 주세요.',
+    });
+    expect(tx.update).not.toHaveBeenCalled();
+  });
+
+  it('일괄 등록과 내부 작업은 작성자를 따지지 않는다', async () => {
+    const { update, tx } = prepare('owner');
+
+    await update('uploader');
+
+    expect(tx.update).toHaveBeenCalled();
+  });
+
+  it('작성자 본인과 작성자 없는 드래프트는 그대로 고친다', async () => {
+    const mine = prepare('owner');
+    const ownerless = prepare(null);
+
+    await mine.update('owner', { ownerOnly: true });
+    await ownerless.update('other', { ownerOnly: true });
+
+    expect(mine.tx.update).toHaveBeenCalled();
+    expect(ownerless.tx.update).toHaveBeenCalled();
   });
 });
 

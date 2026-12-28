@@ -2,6 +2,7 @@
  * @jest-environment jsdom
  */
 import {
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -12,6 +13,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import userEvent from '@testing-library/user-event';
 import CsOrderLookup, { CsOrderSearch } from './index';
 import { CsSearchStateProvider } from './search-state';
+import { HeaderSearch } from '@/components/layout/header-search';
+import { MobileNav } from '@/components/layout/mobile-nav';
 import { guardedNavigate } from '@/lib/navigation-guard';
 import * as permissionHooks from '@/hooks/use-permission';
 import { orderActionClient } from './order-action-client';
@@ -83,6 +86,14 @@ jest.mock('@/lib/services/orders/mutations', () => ({
 jest.mock('@/components/auth/can', () => ({
   CanOpen: ({ children }: { children: React.ReactNode }) => children,
   Can: ({ children }: { children: React.ReactNode }) => children,
+}));
+jest.mock('@/components/layout/menu-item-badges', () => ({
+  MenuItemBadges: () => null,
+}));
+jest.mock('@/components/layout/order-step-remaining', () => ({
+  StepDoneText: ({ children }: { children: React.ReactNode }) => (
+    <span>{children}</span>
+  ),
 }));
 jest.mock('./cs-fulfillment-work-panel', () => ({
   CsFulfillmentWorkPanel: () => <div aria-label="출고 작업 패널" />,
@@ -2319,6 +2330,83 @@ it('관리 주문 B에서 뒤로 A로 가면 초안을 보존하고 작업대 �
   confirm.mockRestore();
   view.unmount();
   window.history.replaceState({}, '', '/');
+});
+
+describe('메뉴로 옮겨 갈 때의 관리 초안', () => {
+  function searchMenu(title: string) {
+    fireEvent.change(screen.getByPlaceholderText('메뉴 검색'), {
+      target: { value: title },
+    });
+    fireEvent.click(screen.getByRole('option', { name: /^\[메뉴\]/ }));
+  }
+
+  function openMobileMenu(title: string) {
+    fireEvent.click(screen.getByLabelText('메뉴 열기'));
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: title })
+    );
+  }
+
+  it.each([
+    ['메뉴 검색', searchMenu],
+    ['모바일 메뉴', openMobileMenu],
+  ])(
+    '%s 로 같은 작업대를 고르면 남기고, 다른 화면을 고르면 묻는다',
+    async (_, pick) => {
+      global.ResizeObserver = class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      };
+      Element.prototype.scrollIntoView = jest.fn();
+      window.history.replaceState({}, '', '/cs/management?orderId=so-1');
+      const permission = jest
+        .spyOn(permissionHooks, 'usePermissions')
+        .mockReturnValue({
+          status: 'ready',
+          roles: [],
+          permissions: new Set(['order.order.read']),
+        });
+      const confirm = jest.spyOn(window, 'confirm').mockReturnValue(true);
+      showManagementWithSelectedOrder();
+      render(
+        <>
+          <HeaderSearch />
+          <MobileNav
+            activeMenu="customer-service"
+            address=""
+            onMenuChange={jest.fn()}
+          />
+        </>
+      );
+      fireEvent.change(await screen.findByLabelText('테스트 연락 초안'), {
+        target: { value: '저장 전 연락' },
+      });
+
+      expect(window.history.state).toHaveProperty('timeSaleGuard', true);
+
+      pick('CS 관리');
+
+      expect(confirm).not.toHaveBeenCalled();
+      expect(mockPush).toHaveBeenCalledWith('/cs/management');
+      expect(screen.getByLabelText('테스트 연락 초안')).toHaveProperty(
+        'value',
+        '저장 전 연락'
+      );
+
+      confirm.mockReturnValue(false);
+      pick('주문조회');
+
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(mockPush).not.toHaveBeenCalledWith('/cs');
+      expect(mockReplace).not.toHaveBeenCalledWith('/cs');
+
+      confirm.mockRestore();
+      permission.mockRestore();
+      cleanup();
+      window.history.replaceState({}, '', '/');
+    }
+  );
 });
 
 it('같은 상품의 두 줄 중 URL의 실제 라인 ID 한 줄만 강조한다', async () => {

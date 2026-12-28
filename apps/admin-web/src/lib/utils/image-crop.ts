@@ -38,6 +38,33 @@ export function coversWholeImage(
 
 const CROP_QUALITY = 0.92;
 
+export type CropOptions = {
+  maxSide?: number;
+  background?: string;
+  isStrict?: boolean;
+};
+
+function isWholeImage(
+  area: CropArea,
+  { naturalWidth, naturalHeight }: HTMLImageElement,
+  isStrict = false
+): boolean {
+  return isStrict
+    ? area.x === 0 &&
+        area.y === 0 &&
+        area.width === naturalWidth &&
+        area.height === naturalHeight
+    : coversWholeImage(area, naturalWidth, naturalHeight);
+}
+
+function keepOriginal(file: File, isStrict = false): File {
+  if (isStrict) {
+    throw new Error('사진을 자르지 못했어요.');
+  }
+
+  return file;
+}
+
 export function outputSize(
   area: CropArea,
   maxSide?: number
@@ -60,7 +87,7 @@ export function outputSize(
 export async function cropImageToArea(
   file: File,
   area: CropArea,
-  options?: { maxSide?: number }
+  options?: CropOptions
 ): Promise<File> {
   const url = URL.createObjectURL(file);
   try {
@@ -72,10 +99,7 @@ export async function cropImageToArea(
       (options?.maxSide ?? Infinity);
 
     // 전체를 덮어도 줄여야 하면 원본을 돌려주지 않는다
-    if (
-      coversWholeImage(area, img.naturalWidth, img.naturalHeight) &&
-      !needsResize
-    ) {
+    if (isWholeImage(area, img, options?.isStrict) && !needsResize) {
       return file;
     }
 
@@ -83,7 +107,12 @@ export async function cropImageToArea(
     canvas.width = size.width;
     canvas.height = size.height;
     const ctx = canvas.getContext('2d');
-    if (!ctx) return file;
+    if (!ctx) return keepOriginal(file, options?.isStrict);
+
+    if (options?.background) {
+      ctx.fillStyle = options.background;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
 
     ctx.drawImage(
       img,
@@ -100,7 +129,7 @@ export async function cropImageToArea(
     const blob = await new Promise<Blob | null>((resolve) =>
       canvas.toBlob(resolve, 'image/jpeg', CROP_QUALITY)
     );
-    if (!blob) return file;
+    if (!blob) return keepOriginal(file, options?.isStrict);
 
     return new File([blob], file.name.replace(/\.[^./\\]+$/, '') + '.jpg', {
       type: 'image/jpeg',

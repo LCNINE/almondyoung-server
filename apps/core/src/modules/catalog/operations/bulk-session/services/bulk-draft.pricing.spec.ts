@@ -66,16 +66,45 @@ describe('toReplaceDto', () => {
     expect(dto.membershipPriceRules).toHaveLength(1);
   });
 
-  it('상품 판매가가 없으면 조합 룰만으로 DTO 를 만들지 않는다', () => {
-    // pricingRulesSetSchema 제약: order 1 인 첫 base_price 룰은 all_variants 여야 한다
-    // (product-import-pricing.builder.ts:9-10). 상품 판매가 없이 조합 룰만 있으면 그 제약을
-    // 어기므로 여기서 막는다 — 안 막으면 replaceVersionRules 가 400 을 내고 행이 죽는다.
-    expect(() =>
-      toReplaceDto({
-        basePrice: null,
-        membershipPrice: null,
-        variantOverrides: new Map([['variant-a', { basePrice: 15000, membershipPrice: null }]]),
-      }),
-    ).toThrow();
+  it('상품 판매가가 없으면 옵션마다 있는 값만으로 룰을 만든다', () => {
+    const dto = toReplaceDto({
+      basePrice: null,
+      membershipPrice: null,
+      variantOverrides: new Map([
+        ['variant-a', { basePrice: 15000, membershipPrice: 14000 }],
+        ['variant-b', { basePrice: 16000, membershipPrice: null }],
+      ]),
+    });
+
+    expect(dto).toEqual({
+      basePriceRules: [
+        {
+          layer: 'base_price',
+          order: 1,
+          scopeType: 'variants',
+          scopeTargetIds: ['variant-a'],
+          operationType: 'override',
+          operationValue: 15000,
+        },
+        {
+          layer: 'base_price',
+          order: 2,
+          scopeType: 'variants',
+          scopeTargetIds: ['variant-b'],
+          operationType: 'override',
+          operationValue: 16000,
+        },
+      ],
+      membershipPriceRules: [
+        {
+          layer: 'membership_price',
+          order: 1,
+          scopeType: 'variants',
+          scopeTargetIds: ['variant-a'],
+          operationType: 'override',
+          operationValue: 14000,
+        },
+      ],
+    });
   });
 });

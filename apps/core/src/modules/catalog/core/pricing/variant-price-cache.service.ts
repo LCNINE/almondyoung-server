@@ -1,12 +1,13 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectTypedDb } from '@app/db/decorators';
 import { DbService } from '@app/db';
-import { eq, inArray, InferInsertModel, sql } from 'drizzle-orm';
+import { and, eq, inArray, InferInsertModel, sql } from 'drizzle-orm';
 import { v7 as uuidv7 } from 'uuid';
 import {
   productMasterVersions,
   productMasterVariants,
   productVariantPriceCache,
+  productVariants,
   pimSchema,
 } from '../../schema/catalog.schema';
 import { DbTransaction, PriceSummary } from '../../catalog.types';
@@ -121,7 +122,8 @@ export class VariantPriceCacheService {
           `,
         })
         .from(productVariantPriceCache)
-        .where(inArray(productVariantPriceCache.versionId, versionIds))
+        .innerJoin(productVariants, eq(productVariants.id, productVariantPriceCache.variantId))
+        .where(and(inArray(productVariantPriceCache.versionId, versionIds), eq(productVariants.status, 'active')))
         .groupBy(productVariantPriceCache.versionId);
 
       return new Map(

@@ -1545,6 +1545,14 @@ function CsOrderLookupInner({
     [discardDrafts]
   );
 
+  // 주문별 초안은 이 화면에 남으므로 주문·상품 전환은 안전하다.
+  const staysOnPage = useCallback(
+    (url: URL) =>
+      url.pathname === window.location.pathname &&
+      (!workDirty || url.search === window.location.search),
+    [workDirty]
+  );
+
   useEffect(() => {
     if (!dirty) return;
 
@@ -1558,10 +1566,7 @@ function CsOrderLookupInner({
         insidePreview: false,
         dirty: true,
         sameOrigin: url.origin === window.location.origin,
-        // 주문별 초안은 이 화면에 남으므로 주문·상품 전환은 안전하다.
-        samePage:
-          url.pathname === window.location.pathname &&
-          (!workDirty || url.search === window.location.search),
+        samePage: staysOnPage(url),
         modified:
           event.metaKey || event.ctrlKey || event.shiftKey || event.altKey,
         newTab: !!anchor.target && anchor.target !== '_self',
@@ -1575,12 +1580,12 @@ function CsOrderLookupInner({
 
     document.addEventListener('click', onClick, true);
     return () => document.removeEventListener('click', onClick, true);
-  }, [dirty, leave, router, workDirty]);
+  }, [dirty, leave, router, staysOnPage]);
 
   useEffect(() => {
     if (!dirty) return;
-    return registerNavigationGuard((go) => leave(go));
-  }, [dirty, leave]);
+    return registerNavigationGuard((go) => leave(go), staysOnPage);
+  }, [dirty, leave, staysOnPage]);
 
   useEffect(() => {
     const guard = createBackGuard({

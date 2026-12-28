@@ -4,7 +4,7 @@
  *   1) 빈 상품코드 옵션상품이 itemCode 로 분리되지 않고 상품일련번호로 묶이는가
  *   2) 파일 간 중복 행이 단일상품을 옵션상품으로 둔갑시키지 않는가(먼저 dedup)
  */
-import { parseFile, buildPlan, dedupeByItemCode } from './import-products';
+import { parseFile, buildPlan, dedupeByItemCode, splitTakenNames } from './import-products';
 
 // 후보 헤더와 정확히 일치하는 최소 헤더(detectColumns 가 norm 비교).
 const HEADER = ['상품코드', '상품일련번호', '상품명', '옵션정보일련번호', '옵션명', '바코드번호(서식)'];
@@ -136,5 +136,51 @@ describe('바코드번호2 (#1356)', () => {
     const { skus } = buildPlan(dedupeByItemCode(items));
 
     expect(Object.fromEntries(skus.map((s) => [s.code, s.barcode2]))).toEqual({ U1: 'S1', O1: 'S2', O2: '' });
+  });
+});
+
+describe('이미 있는 이름', () => {
+  const plan = (...given: Row[]) => buildPlan(parseFile(rows(...given), 'f.xls', true));
+  const codes = (list: { code: string }[]) => list.map(({ code }) => code);
+
+  it('다른 재고가 쓰는 이름으로는 새 재고를 만들지 않고 어느 재고인지 알려 준다', () => {
+    const given = plan(['', '1', ' 글루 ', 'N1', '', ''], ['', '2', '리무버', 'N2', '', '']);
+
+    const { skus, taken } = splitTakenNames(given, [{ code: 'OLD', name: '글루' }]);
+
+    expect(codes(skus)).toEqual(['N2']);
+    expect(taken).toEqual([{ code: 'N1', name: '글루', ownerCode: 'OLD' }]);
+  });
+
+  it('이미 가져온 재고는 이름이 그대로면 다시 가져온다', () => {
+    const given = plan(['', '1', '글루', 'I1', '', 'B1']);
+    const stored = [
+      { code: 'OLD', name: '글루' },
+      { code: 'I1', name: '글루' },
+    ];
+
+    expect(splitTakenNames(given, stored)).toMatchObject({ skus: given.skus, taken: [] });
+  });
+
+  it('이미 가져온 재고의 이름을 다른 재고의 이름으로 바꾸지 않는다', () => {
+    const given = plan(['', '1', '글루', 'I1', '', '']);
+    const stored = [
+      { code: 'OLD', name: '글루' },
+      { code: 'I1', name: '예전 이름' },
+    ];
+
+    expect(codes(splitTakenNames(given, stored).taken)).toEqual(['I1']);
+  });
+
+  it('파일 안에서 이름이 겹치면 먼저 나온 것만 가져온다', () => {
+    const given = plan(['', '1', '글루', 'N1', '', ''], ['', '2', '글루', 'N2', '', '']);
+
+    expect(splitTakenNames(given, []).taken).toEqual([{ code: 'N2', name: '글루', ownerCode: 'N1' }]);
+  });
+
+  it('가져올 옵션이 하나도 없는 묶음은 만들지 않는다', () => {
+    const given = plan(['P1', '1', '글루', 'N1', '빨강', ''], ['P2', '2', '리무버', 'N2', '파랑', '']);
+
+    expect(codes(splitTakenNames(given, [{ code: 'OLD', name: '글루 [빨강]' }]).groups)).toEqual(['P2']);
   });
 });

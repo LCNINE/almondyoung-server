@@ -25,7 +25,10 @@ import { drizzle } from 'drizzle-orm/postgres-js';
 import { DbService } from '@app/db';
 import { sql } from 'drizzle-orm';
 import { mergedSchema, MergedSchema } from '../../apps/core/src/platform/database/merged-schema';
-import { ProductSellableQuantityService } from '../../apps/core/src/modules/inventory/product-sellable-quantity/services/product-sellable-quantity.service';
+import {
+  OnHandChange,
+  ProductSellableQuantityService,
+} from '../../apps/core/src/modules/inventory/product-sellable-quantity/services/product-sellable-quantity.service';
 
 const DRY_RUN = process.env.DRY_RUN === '1' || process.env.DRY_RUN === 'true';
 const SINCE_HOURS = Number(process.env.SINCE_HOURS || 24);
@@ -62,7 +65,11 @@ function logDryRunVariants(variantIds: readonly string[]): void {
  * ③ live 에 장시간 트랜잭션이 걸려 vacuum·DDL 이 막힌다.
  * 그래서 여기서 잘라 넘긴다 — 배치마다 독립 트랜잭션이라 끊겨도 그때까지가 남는다.
  */
-async function recalcVariants(svc: ProductSellableQuantityService, variantIds: readonly string[]): Promise<void> {
+async function recalcVariants(
+  svc: ProductSellableQuantityService,
+  variantIds: readonly string[],
+  onHandChanges: OnHandChange[] = [],
+): Promise<void> {
   const CHUNK = Number(process.env.RECALC_CHUNK || 200);
   let published = 0;
   let missing = 0;
@@ -70,7 +77,7 @@ async function recalcVariants(svc: ProductSellableQuantityService, variantIds: r
   const startedAt = Date.now();
   for (let i = 0; i < variantIds.length; i += CHUNK) {
     const batch = variantIds.slice(i, i + CHUNK);
-    const results = await svc.recalculateAndPublishForVariants(batch);
+    const results = await svc.recalculateAndPublishForVariants(batch, undefined, { onHandChanges });
     published += results.filter((r) => r.published).length;
     missing += results.filter((r) => r.projection === null).length;
     done += results.length;
@@ -91,6 +98,7 @@ export async function recalcSellableForSkus(
   databaseUrl: string,
   skuIds: readonly string[],
   dryRun: boolean,
+  onHandChanges: OnHandChange[] = [],
 ): Promise<number> {
   if (skuIds.length === 0) return 0;
   const { dbService, svc } = createSellableRuntime(databaseUrl);
@@ -112,7 +120,7 @@ export async function recalcSellableForSkus(
     const ids = [...variantIds];
     if (ids.length === 0) return 0;
     if (dryRun) logDryRunVariants(ids);
-    else await recalcVariants(svc, ids);
+    else await recalcVariants(svc, ids, onHandChanges);
     return ids.length;
   } finally {
     await dbService.onApplicationShutdown();

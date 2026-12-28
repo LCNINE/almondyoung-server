@@ -6,10 +6,13 @@ import fastifyCookie from '@fastify/cookie';
 import fastifyMultipart from '@fastify/multipart';
 import { Logger } from 'nestjs-pino';
 import { mountEventChainContext, EventsModule } from '@app/events';
-import { GlobalExceptionFilter } from '@app/shared';
 import { AppModule } from './app.module';
 import { CORE_CONSUMER_GROUP } from './core-consumer-group';
-import { raiseBodyLimitForInboundShipmentUpload } from './platform/http/route-body-limit';
+import { createGlobalExceptionFilters } from './platform/http/exception-filters';
+import {
+  raiseBodyLimitForBulkMatching,
+  raiseBodyLimitForInboundShipmentUpload,
+} from './platform/http/route-body-limit';
 import { createGlobalValidationPipe } from './platform/http/validation-pipe';
 
 async function bootstrap() {
@@ -22,6 +25,7 @@ async function bootstrap() {
 
   // 라우트가 등록되기 전(app.init 이전)에 건다.
   raiseBodyLimitForInboundShipmentUpload(app.getHttpAdapter().getInstance());
+  raiseBodyLimitForBulkMatching(app.getHttpAdapter().getInstance());
 
   // HTTP 요청 하나 = 사슬 하나 (#612). CLS 컨텍스트가 없으면 한 요청 안의 두 발행이 서로
   // 다른 chainId 를 받는다. 다른 미들웨어·전역 파이프보다 앞이어야 한다.
@@ -53,7 +57,7 @@ async function bootstrap() {
 
   // Global pipes & filters — 설정 본체는 platform/http/validation-pipe.ts 가 소유한다.
   app.useGlobalPipes(createGlobalValidationPipe());
-  app.useGlobalFilters(new GlobalExceptionFilter());
+  app.useGlobalFilters(...createGlobalExceptionFilters());
 
   // CORS
   app.enableCors({

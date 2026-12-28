@@ -64,6 +64,7 @@ DATABASE_URL=postgres://... npx tsx scripts/ops/settle-stock-allocation.ts --app
 - **원자성**: import / sync 모두 전체를 단일 트랜잭션으로 처리 → 중간 실패 시 전부 롤백(부분 반영 없음).
 - **import**: code(상품/옵션정보일련번호) 기준 upsert → 같은 파일 여러 번, 추가분만 반영. 바코드는 빈값을
   위조하지 않고, 다른 SKU 가 점유한 바코드는 충돌로 보고만 한다(SKU당 primary 하나 유지).
+  다른 SKU 가 이미 쓰는 이름의 행은 가져오지 않고 전부 찍는다. 이름이 그대로인 기존 SKU 는 다시 가져온다.
 - **sync**: 목표재고 - 현재고 = delta 만큼만 조정 → delta=0 이면 no-op. 같은 파일 다시 돌려도 안전.
   advisory lock + 트랜잭션 내 FOR UPDATE 재읽기로 동시 실행/운영 변경과의 경합을 막는다.
 - **엄격 검증(sync)**: 재고 값이 비음수 정수가 아니면 중단(0 추정 금지). core 에 없는 품목이 있으면 기본 중단

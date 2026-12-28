@@ -16,7 +16,7 @@ import { assertReservationInvariant } from '../../shared/locks/reservation-invar
 import { BatchControlledStockGuard, BatchSessionDispatchAuthorization } from '../services/batch-controlled-stock.guard';
 import { warehouseIdOf } from '../../../fulfillment/shipment/shipment-owner';
 import { StockAllocationPort, StockKeyRef } from '../../shared/ports/stock-allocation.port';
-import { onHandChangesOf, onHandKeysOf, OnHandSides } from './stock-event-on-hand-keys';
+import { onHandChangesOf, onHandKeysOf, OnHandSides, recalculationChangesOf } from './stock-event-on-hand-keys';
 
 // TransitionType alias for strong typing
 type TransitionType = (typeof wmsTables.stockEvents.$inferInsert)['transitionType'];
@@ -184,7 +184,9 @@ export class StockEventStore {
       // 3) 배정 → 판매 가능 수량 (설계 §5). 판매 가능 수량은 맞춘 예약을 보고 센다.
       if (!input.deferSellableProjection) {
         await this.settleAllocation(event, trx);
-        await this.productSellableQuantity.recalculateAndPublishForSku(event.skuId, trx);
+        await this.productSellableQuantity.recalculateAndPublishForSku(event.skuId, trx, {
+          onHandChanges: recalculationChangesOf(event),
+        });
       }
 
       this.logger.debug(`Created ${event.transitionType} ev#${event.id} sku=${event.skuId} qty=${event.quantity}`);
@@ -802,7 +804,9 @@ export class StockEventStore {
       });
 
       await this.settleAllocation(rev, trx);
-      await this.productSellableQuantity.recalculateAndPublishForSku(rev.skuId, trx);
+      await this.productSellableQuantity.recalculateAndPublishForSku(rev.skuId, trx, {
+        onHandChanges: recalculationChangesOf(rev),
+      });
 
       this.logger.log(`Reversed event#${eventId} with new event#${rev.id} (${reverseType})`);
       return rev;

@@ -1,4 +1,6 @@
 import type { PricingRulesResponseDto } from '../../../core/pricing/dto';
+import type { BulkBaseSnapshot } from './bulk-session.types';
+import { PRICING_SENTINEL } from './form-export.sheets';
 
 type PricingRule = PricingRulesResponseDto['basePriceRules'][number];
 
@@ -23,6 +25,11 @@ export function isPricingEditable(rules: PricingRulesResponseDto): boolean {
   return flat.every(
     (r) => r.operationType === 'override' && (r.scopeType === 'all_variants' || r.scopeType === 'variants'),
   );
+}
+
+/** 양식에 값이 찍히지 않은 행의 가격 칸은 변경 없음이다. */
+export function hadPriceCells(snapshot: BulkBaseSnapshot): boolean {
+  return snapshot.pricingEditable ?? snapshot.product.basePrice !== PRICING_SENTINEL;
 }
 
 /**

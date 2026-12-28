@@ -837,6 +837,54 @@ describe('BulkSessionJobManager.runValidateSlice', () => {
     expect(itemUpdate.values.conflict).toBeNull();
   });
 
+  it('양식을 받은 뒤 가격이 바뀌었으면 고르게 하고, 양식으로 쓸 수 없는 가격이 되었으면 까닭을 알린다', async () => {
+    const snapshot = snapshotOf();
+    const changed = (product: Record<string, string>, currentPrice: string) => ({
+      bulkItems: [
+        itemRow({
+          kind: 'update',
+          masterId: 'm-1',
+          baseVersionId: 'v-1',
+          baseSnapshot: snapshot,
+          input: {
+            bundle: {
+              product: { ...snapshot.product, ...product },
+              options: [],
+              variants: [],
+              categories: [],
+              constraint: null,
+            },
+            present: { ...EMPTY_PRESENT, products: ['name', 'basePrice', 'membershipPrice', 'brand'] },
+            errors: [],
+          },
+        }),
+      ],
+      renderMasterResult: {
+        ...snapshotOf({ product: { ...snapshot.product, basePrice: currentPrice } }),
+        versionId: 'v-2',
+      },
+    });
+
+    const run = async (product: Record<string, string>, currentPrice: string) => {
+      const { manager, updates } = makeHarness(changed(product, currentPrice));
+      await manager.runValidateSlice(VALIDATING);
+
+      return updates.find((u) => u.table === 'items')?.values;
+    };
+
+    expect(await run({ basePrice: '12000' }, '11000')).toMatchObject({
+      status: 'pending',
+      errorMessage: null,
+      conflict: { 'product.basePrice': { base: '10000', mine: '12000', current: '11000' } },
+    });
+
+    const refused = await run({ basePrice: '12000' }, PRICING_SENTINEL);
+    expect(refused?.status).toBe('invalid');
+    expect(String(refused?.errorMessage)).toContain('양식을 받은 뒤 이 상품의 가격이 바뀌었습니다');
+
+    expect((await run({ brand: '새브랜드' }, PRICING_SENTINEL))?.status).toBe('pending');
+  });
+
   it('오류가 있으면 status=invalid 로 굳히고 시트·행 좌표를 error_message 에 싣는다', async () => {
     const { manager, updates } = makeHarness({
       bulkItems: [
@@ -1874,6 +1922,42 @@ describe('BulkSessionJobManager.runPublishSlice', () => {
     expect(itemUpdates).toHaveLength(1);
     expect(itemUpdates[0]).toMatchObject({ publishStatus: 'published', publishError: null });
     expect(itemUpdates[0].updatedAt).toBeInstanceOf(Date);
+  });
+
+  it('정책만 바꾸는 행은 상품을 잠근 뒤 판매 중 버전을 읽고, 옵션을 모두 정렬해 잠근 뒤에 첫 정책을 쓴다', async () => {
+    const { manager, versions, skuMapping, ops, trx } = makeHarness({
+      bulkItems: [
+        policyItemRow(
+          { 'variant:c1.availabilityOverride': '품절', 'variant:c2.availabilityOverride': '품절' },
+          [
+            { combination: 'c1', availabilityOverride: '품절' },
+            { combination: 'c2', availabilityOverride: '품절' },
+          ],
+          { draftVersionId: null, masterId: 'm1' },
+        ),
+      ],
+      comboMap: new Map([
+        ['c1', 'v-b'],
+        ['c2', 'v-a'],
+      ]),
+    });
+    versions.getActiveVersion.mockImplementationOnce(() => {
+      ops.push({ kind: 'call', fn: 'getActiveVersion' });
+
+      return Promise.resolve({ id: 'v-base' });
+    });
+
+    await manager.runPublishSlice(PUBLISHING);
+
+    const masterLock = ops.findIndex((op) => op.kind === 'select' && op.table === 'masters' && op.forUpdate);
+    const activeRead = ops.findIndex((op) => op.fn === 'getActiveVersion');
+    const firstWrite = Math.min(...skuMapping.updateVariantStockPolicy.mock.invocationCallOrder);
+
+    expect(masterLock).toBeGreaterThan(-1);
+    expect(activeRead).toBeGreaterThan(masterLock);
+    expect(trx.execute.mock.calls.map(([statement]) => renderQuery(statement).params)).toEqual([['v-a'], ['v-b']]);
+    expect(skuMapping.updateVariantStockPolicy).toHaveBeenCalledTimes(2);
+    expect(firstWrite).toBeGreaterThan(Math.max(...trx.execute.mock.invocationCallOrder));
   });
 
   it('draft 가 있는 행은 발행 뒤에 정책을 적용한다', async () => {

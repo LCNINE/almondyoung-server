@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Param, Put } from '@nestjs/common';
 import { ApiBody, ApiOperation, ApiParam, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { RequirePermission } from '@app/authorization';
+import { RequirePermission, User } from '@app/authorization';
 import { ProductAddonRecommendationDto, ProductAddonViewDto, ReplaceProductAddonsDto } from './product-addon.dto';
 import { ProductAddonService } from './product-addon.service';
 
@@ -34,8 +34,9 @@ export class ProductAddonController {
     @Param('masterId') masterId: string,
     @Param('versionId') versionId: string,
     @Body() body: ReplaceProductAddonsDto,
+    @User() user: { userId: string },
   ): Promise<ProductAddonViewDto[]> {
-    return this.service.replace(masterId, versionId, body.addons);
+    return this.service.replace(masterId, versionId, body.addons, undefined, user.userId);
   }
 
   @RequirePermission('catalog.product.read')

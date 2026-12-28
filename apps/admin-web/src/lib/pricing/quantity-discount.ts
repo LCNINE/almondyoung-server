@@ -189,6 +189,7 @@ function validateTierList(
 export function validateQuantityDiscount(
   input: QuantityDiscountTable & { startsOn: string | null; endsOn: string | null },
   variants: VariantPriceBasis[],
+  { allowUnpriced = false }: { allowUnpriced?: boolean } = {},
 ): QuantityDiscountViolation[] {
   if (isEmptyQuantityDiscount(input)) {
     return [{ code: 'EMPTY_TIERS' }];
@@ -218,6 +219,10 @@ export function validateQuantityDiscount(
   }
 
   for (const v of variants) {
+    if (allowUnpriced && v.basePrice === 0) {
+      continue;
+    }
+
     const overridden = v.combination !== undefined && overrides.some((o) => o.combination === v.combination);
     const tiers = sortTiers(tiersForCombination(input, v.combination));
     tiers.forEach((t, tierIndex) => {

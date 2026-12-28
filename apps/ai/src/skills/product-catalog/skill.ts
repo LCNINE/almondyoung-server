@@ -1,4 +1,4 @@
-import type { ComposeRequest } from '../../product-description/services/compose';
+import type { ExtractResult } from '@packages/product-description';
 import type { Skill, SkillTool } from '../types';
 import { RequestAbortedError, core, normalizeFileName, toolError, uploadToFileService } from '../types';
 
@@ -321,9 +321,17 @@ const writeDescription: SkillTool = {
           type: 'array',
           items: { type: 'string' },
           description:
-            'upload_product_image 가 돌려준 fileId 목록. 장수 제한은 없다 — 안에서 나눠 분석한 뒤 합친다. 상세컷이 많을수록 본문이 충실해진다.',
+            'upload_product_image 가 돌려준 fileId 목록. 이 순서가 글의 순서가 된다. 장수 제한은 없다 — 안에서 나눠 분석한 뒤 합친다. 상세컷이 많을수록 본문이 충실해진다.',
         },
-        productName: { type: 'string', description: '상품명' },
+        productName: {
+          type: 'string',
+          description: '상품명. 있어야 다른 상품의 사진을 가려내므로 알고 있으면 꼭 넘긴다.',
+        },
+        keepAllPhotos: {
+          type: 'boolean',
+          description:
+            'true 면 다른 상품으로 보이는 사진과 같은 사진도 빼지 않고 모두 쓴다. 사용자가 빼지 말라고 할 때만 넘긴다.',
+        },
         hint: {
           type: 'string',
           description: '어떤 톤·무엇을 강조할지 같은 추가 지시(선택)',
@@ -349,7 +357,15 @@ const writeDescription: SkillTool = {
       { getAnthropicClient },
       { extractProductFacts },
       { composeProductDescription },
-      { IMAGES_PER_CHUNK, chunkFileIds, mergeExtractResults },
+      {
+        IMAGES_PER_CHUNK,
+        chunkFileIds,
+        isExtractResult,
+        isRecord,
+        mergeExtractResults,
+        mergeKeptResults,
+        suggestLeftOut,
+      },
     ] = await Promise.all([
       import('../../product-description/services/anthropic'),
       import('../../product-description/services/extract'),
@@ -373,32 +389,68 @@ const writeDescription: SkillTool = {
     // 단 한 번에 도는 청크 수는 묶는다. fileIds 는 모델이 주는 배열이라 개수
     // 상한이 없어서, 통째로 Promise.all 하면 메모리가 장수에 비례해 튄다.
     const ids = fileIds.filter((id): id is string => typeof id === 'string' && id.length > 0);
-    const chunks = chunkFileIds(ids, IMAGES_PER_CHUNK);
+    const productName = str(input, 'productName') ?? undefined;
+    const chunks = chunkFileIds(ids, IMAGES_PER_CHUNK).map((chunk, index) => ({
+      chunk,
+      startOrder: index * IMAGES_PER_CHUNK,
+    }));
 
     const responses: Response[] = [];
     for (let i = 0; i < chunks.length; i += MAX_PARALLEL_EXTRACTS) {
       const wave = chunks.slice(i, i + MAX_PARALLEL_EXTRACTS);
-      responses.push(...(await Promise.all(wave.map((chunk) => extractProductFacts(client, chunk, ctx.signal)))));
+      responses.push(
+        ...(await Promise.all(
+          wave.map(({ chunk, startOrder }) =>
+            extractProductFacts(client, chunk, { productName, startOrder }, ctx.signal),
+          ),
+        )),
+      );
       if (ctx.signal?.aborted) throw new RequestAbortedError();
     }
 
-    const extractedChunks: ComposeRequest['result'][] = [];
+    const extractedChunks: ExtractResult[] = [];
     for (const extracted of responses) {
       if (!extracted.ok) {
         const body = (await extracted.json().catch(() => ({}))) as { message?: string };
         return toolError(body.message ?? `상세 정보 추출 실패 (${extracted.status})`);
       }
-      const { result } = (await extracted.json()) as { result: ComposeRequest['result'] };
-      extractedChunks.push(result);
+
+      const body: unknown = await extracted.json();
+
+      if (!isRecord(body) || !isExtractResult(body.result)) {
+        return toolError('상세 정보 추출 결과를 읽지 못했다');
+      }
+
+      extractedChunks.push(body.result);
     }
 
-    const result = mergeExtractResults(extractedChunks);
+    const { images } = mergeExtractResults(extractedChunks);
+    const leftOut = isRecord(input) && input.keepAllPhotos === true ? [] : suggestLeftOut(images);
+    const leftOutPhotos = images
+      .filter(({ order }) => leftOut.includes(order))
+      .map(({ order, fileId, content, sameProduct }) => ({
+        photo: order + 1,
+        fileId,
+        readAs: content,
+        reason: sameProduct ? '앞 사진과 같은 사진' : '다른 상품으로 보임',
+      }));
+
+    if (leftOut.length > 0 && leftOut.length === images.length) {
+      return {
+        ok: false,
+        error:
+          '사진이 모두 다른 상품으로 보여 글을 쓰지 않았다. leftOutPhotos 를 사용자에게 보여 주고 이 사진으로 쓸지 묻는다. 쓰겠다고 하면 keepAllPhotos: true 를 더해 다시 부른다.',
+        leftOutPhotos,
+      };
+    }
+
+    const result = mergeKeptResults(extractedChunks, leftOut);
 
     const composed = await composeProductDescription(
       client,
       {
         result,
-        productName: str(input, 'productName') ?? undefined,
+        productName,
         hint: str(input, 'hint') ?? undefined,
         presetTitle: str(input, 'presetTitle') ?? undefined,
       },
@@ -410,11 +462,20 @@ const writeDescription: SkillTool = {
       return toolError(body.message ?? `상세 본문 생성 실패 (${composed.status})`);
     }
 
-    const { markdown, truncated } = (await composed.json()) as {
-      markdown: string;
-      truncated?: boolean;
+    const draft: unknown = await composed.json();
+
+    if (!isRecord(draft) || typeof draft.markdown !== 'string') {
+      return toolError('상세 본문을 읽지 못했다');
+    }
+
+    return {
+      ok: true,
+      markdown: draft.markdown,
+      truncated: draft.truncated === true,
+      keywords: Array.isArray(draft.keywords) ? draft.keywords.filter((word) => typeof word === 'string') : [],
+      unplacedPhotos: Array.isArray(draft.unplaced) ? draft.unplaced : [],
+      leftOutPhotos,
     };
-    return { ok: true, markdown, truncated: truncated ?? false };
   },
 };
 
@@ -872,6 +933,9 @@ optionDiff: { add: [{ displayName: "색상", values: [{ displayName: "빨강" },
 어드민 상품 상세 화면이 쓰는 것과 같은 생성기라 형식과 품질이 화면에서 만든 것과 같다.
 이미지를 먼저 올려 fileId 를 넘겨야 성분·사용법까지 읽어 본문을 짠다.
 돌려받은 마크다운은 \`update_product_draft\` 의 \`description\` 에 넣는다.
+\`leftOutPhotos\` 가 있으면 어떤 사진을 왜 뺐는지 사용자에게 알려 준다. 빼지 말라고 하면 \`keepAllPhotos: true\` 를 더해 다시 부른다.
+사진이 모두 다른 상품으로 보이면 도구가 글을 쓰지 않는다. 그 사진들을 알려 주고 그대로 쓸지 묻는다. 사용자가 쓰겠다고 하기 전에는 \`keepAllPhotos\` 를 넣지 않는다.
+\`keywords\` 는 검색 키워드 제안이다. 사용자가 원할 때만 \`seoKeywords\` 에 더하고, 이미 있는 말은 다시 넣지 않는다.
 어드민 상세 화면이 저장하는 필드와 같아야 한다 — \`descriptionHtml\` 에 넣으면 서식이 깨지고
 화면이 읽는 본문에도 안 보인다.
 

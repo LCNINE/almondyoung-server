@@ -28,6 +28,7 @@ import type {
   OrderLinesQuery,
   OrderLinesResponseDto,
   UpsertMatchingDto,
+  BulkUpsertMatchingDto,
   MasterMatchingStatsDto,
   VariantMatchingBatchResponseDto,
   VariantMatchingBatchItemDto,
@@ -330,6 +331,17 @@ export const matchingClient = {
       `${ALMONDYOUNG_API_BASE_URL}/matchings/${variantId}`,
       data
     );
+    return response.data;
+  },
+
+  bulkUpsertVariantMatching: async (
+    data: BulkUpsertMatchingDto
+  ): Promise<VariantMatchingBatchResponseDto> => {
+    const response = await client.put(
+      `${ALMONDYOUNG_API_BASE_URL}/matchings/variants/bulk`,
+      data
+    );
+
     return response.data;
   },
 

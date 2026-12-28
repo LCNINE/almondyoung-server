@@ -1,4 +1,8 @@
+import { ConflictError } from '@app/shared';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { NewSkuPermissionGuard } from '../guards/new-sku-permission.guard';
+import { ProductSkuMappingService } from '../services/product-sku-mapping.service';
 import { ProductSkuMappingController } from './product-sku-mapping.controller';
 
 describe('ProductSkuMappingController', () => {
@@ -32,5 +36,23 @@ describe('ProductSkuMappingController', () => {
     const controller = new ProductSkuMappingController(service as never);
 
     await expect(controller.updateVariantStockPolicy('variant-1', { preStockSellable: false })).rejects.toBe(error);
+  });
+
+  it('passes bulk upsert errors through without rewrapping them', async () => {
+    const error = new ConflictError('이미 재고가 연결된 옵션이 있습니다');
+    const service = {
+      upsertMany: jest.fn().mockRejectedValue(error),
+    };
+    const moduleRef = await Test.createTestingModule({
+      controllers: [ProductSkuMappingController],
+      providers: [{ provide: ProductSkuMappingService, useValue: service }],
+    })
+      .overrideGuard(NewSkuPermissionGuard)
+      .useValue({ canActivate: () => true })
+      .compile();
+    const controller = moduleRef.get(ProductSkuMappingController);
+
+    await expect(controller.upsertMany({ items: [] }, { userId: 'me' })).rejects.toBe(error);
+    expect(service.upsertMany).toHaveBeenCalledWith({ items: [] }, undefined, 'me');
   });
 });

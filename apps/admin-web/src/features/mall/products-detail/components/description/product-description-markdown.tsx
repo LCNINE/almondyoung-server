@@ -1,11 +1,14 @@
 'use client';
 
-import ReactMarkdown from 'react-markdown';
+import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkDirective from 'remark-directive';
 import remarkGfm from 'remark-gfm';
 import {
   parseProductImageDirective,
   PRODUCT_IMAGE_DIRECTIVE_NAME,
+  readProductImage,
+  SECTION_TITLES,
+  toInlineMarkdown,
 } from '@packages/product-description';
 import { ProductDescriptionImage } from './product-description-image';
 import {
@@ -13,8 +16,6 @@ import {
   productDescriptionUrlTransform,
 } from './product-description-rendering';
 import '../../../../../../../../web/almondyoung-storefront/src/domains/products/product-details/components/product-detail-info/product-description-markdown.css';
-
-const CAUTION_HEADING = '사용 시 주의사항';
 
 type MutableNode = {
   type?: string;
@@ -89,53 +90,81 @@ type ProductImageProps = React.ImgHTMLAttributes<HTMLImageElement> & {
   'data-product-image-error'?: string;
 };
 
-export function ProductDescriptionMarkdown({ value }: { value: string }) {
+const remarkPlugins = [remarkGfm, remarkDirective, remarkProductImageDirective];
+
+const components: Components = {
+  h2: ({ node, children }) => {
+    const text = node?.children
+      .map((c) => (c.type === 'text' ? c.value : ''))
+      .join('')
+      .trim();
+
+    return (
+      <h2
+        className={text === SECTION_TITLES.caution ? 'pd-caution' : undefined}
+      >
+        {children}
+      </h2>
+    );
+  },
+  img: (props: ProductImageProps) => {
+    const src = typeof props.src === 'string' ? props.src : '';
+    if (!src.startsWith(PRODUCT_FILE_URL_PREFIX)) {
+      const image = readProductImage({ type: 'image', url: src });
+
+      return (
+        <ProductDescriptionImage
+          fileId={image ? src : null}
+          alt={props.alt ?? ''}
+          error={image ? null : 'raw_url_image_not_supported'}
+        />
+      );
+    }
+
+    return (
+      <ProductDescriptionImage
+        fileId={props['data-product-image-file-id'] ?? null}
+        alt={props.alt ?? ''}
+        error={props['data-product-image-error'] ?? null}
+      />
+    );
+  },
+};
+
+const inlineComponents: Components = {
+  ...components,
+  h1: ({ children }) => <>{children}</>,
+  p: ({ children }) => <>{children}</>,
+};
+
+export function ProductDescriptionMarkdown({
+  value,
+  part = false,
+}: {
+  value: string;
+  part?: boolean;
+}) {
   return (
-    <div className="pd-markdown prose max-w-none">
+    <div className={`pd-markdown${part ? ' pd-part' : ''} prose max-w-none`}>
       <ReactMarkdown
-        remarkPlugins={[
-          remarkGfm,
-          remarkDirective,
-          remarkProductImageDirective,
-        ]}
+        remarkPlugins={remarkPlugins}
         urlTransform={productDescriptionUrlTransform}
-        components={{
-          h2: ({ node, children }) => {
-            const text = node?.children
-              .map((c) => (c.type === 'text' ? c.value : ''))
-              .join('')
-              .trim();
-
-            return (
-              <h2 className={text === CAUTION_HEADING ? 'pd-caution' : undefined}>
-                {children}
-              </h2>
-            );
-          },
-          img: (props: ProductImageProps) => {
-            const src = typeof props.src === 'string' ? props.src : '';
-            if (!src.startsWith(PRODUCT_FILE_URL_PREFIX)) {
-              return (
-                <ProductDescriptionImage
-                  fileId={null}
-                  alt={props.alt ?? ''}
-                  error="raw_url_image_not_supported"
-                />
-              );
-            }
-
-            return (
-              <ProductDescriptionImage
-                fileId={props['data-product-image-file-id'] ?? null}
-                alt={props.alt ?? ''}
-                error={props['data-product-image-error'] ?? null}
-              />
-            );
-          },
-        }}
+        components={components}
       >
         {value}
       </ReactMarkdown>
     </div>
+  );
+}
+
+export function ProductDescriptionInline({ value }: { value: string }) {
+  return (
+    <ReactMarkdown
+      remarkPlugins={remarkPlugins}
+      urlTransform={productDescriptionUrlTransform}
+      components={inlineComponents}
+    >
+      {toInlineMarkdown(value)}
+    </ReactMarkdown>
   );
 }

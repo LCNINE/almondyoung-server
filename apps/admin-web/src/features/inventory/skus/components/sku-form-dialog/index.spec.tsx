@@ -1,6 +1,7 @@
 /** @jest-environment jsdom */
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { toast } from 'sonner';
 import { SkuFormDialog } from './index';
 
 class NoopResizeObserver {
@@ -172,4 +173,22 @@ it('그룹은 이름이나 코드로 검색해서 고른다', async () => {
   expect(screen.getByRole('combobox', { name: '그룹' }).textContent).toContain(
     '반영구 색소'
   );
+});
+
+it('같은 이름이 있어 거절되면 서버의 이유를 보여 주고 창을 닫지 않는다', async () => {
+  const message = '이미 같은 이름의 재고가 있어요: 직배 상품';
+  mockCreate.mockRejectedValue(
+    Object.assign(new Error(message), {
+      statusCode: 409,
+      response: { code: 'SKU_NAME_TAKEN', message },
+    })
+  );
+  const user = userEvent.setup();
+  const { onOpenChange } = mount();
+  await user.type(screen.getByLabelText(/^상품명/), '직배 상품');
+  await user.selectOptions(screen.getByLabelText(/^배송 프로필/), 'dp1');
+  await user.click(screen.getByRole('button', { name: '등록' }));
+
+  expect(toast.error).toHaveBeenCalledWith(message);
+  expect(onOpenChange).not.toHaveBeenCalled();
 });
