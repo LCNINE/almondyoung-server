@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { buildSync } from 'esbuild';
 import { type ComponentType, createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { PRIMARY_FIXTURES } from '@packages/product-description/testing/fixtures';
 
 type Props = { value: string; primaryImageFileId?: string };
 
@@ -56,4 +57,18 @@ it.each([
 
   expect(html).not.toContain('<img');
   expect(html).toContain('raw_url_image_not_supported');
+});
+
+it.each(PRIMARY_FIXTURES)('$name', ({ markdown, shown }) => {
+  const html = render(markdown, FILE);
+  const [text] = html.split('<div class="pd-markdown').slice(1);
+
+  expect(html.match(new RegExp(`<img src="[^"]*${FILE}`, 'g'))).toHaveLength(
+    shown
+  );
+  expect(html.indexOf('<img')).toBeLessThan(html.indexOf(text));
+
+  for (const word of markdown.match(/소개( 하나| 둘)?|사진 옆 글|끝/g) ?? []) {
+    expect(html).toContain(word);
+  }
 });

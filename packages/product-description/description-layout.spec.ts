@@ -420,14 +420,44 @@ describe('toDescriptionBlocks', () => {
     it.each([
       ['제목 다음', `${TITLE}\n\n${photo(1)}\n\n끝`],
       ['예전 글의 맨 앞', `${photo(1)}\n\n글`],
-      ['주소로 넣은 사진', `![](https://file.almondyoung.com/files/public/${image(1).fileId})\n\n글`],
+      ['주소로 넣은 사진', `![사진 1](https://file.almondyoung.com/files/public/${image(1).fileId})\n\n글`],
     ])('글이 같은 사진으로 시작하면 한 번만 그린다: %s', (_, markdown) => {
-      const expected = toDescriptionBlocks(markdown, parse);
+      const addressed = { fileId: `https://file.almondyoung.com/files/public/${image(1).fileId}`, alt: '' };
 
-      expect(withPrimary(markdown, image(1))).toEqual(expected);
-      expect(
-        withPrimary(markdown, { fileId: `https://file.almondyoung.com/files/public/${image(1).fileId}`, alt: '' }),
-      ).toEqual(expected);
+      for (const given of [image(1), addressed]) {
+        const blocks = withPrimary(markdown, given);
+
+        expect(blocks[0]).toMatchObject(
+          blocks[0].kind === 'hero'
+            ? { image: { ...given, alt: '사진 1' } }
+            : { images: [{ ...given, alt: '사진 1' }] },
+        );
+        expect(JSON.stringify(blocks).split(image(1).fileId)).toHaveLength(2);
+      }
+    });
+
+    it('바깥 주소의 대표 사진은 글의 주소와 똑같을 때만 한 번 그린다', () => {
+      const outside = { fileId: 'https://image.example/a.png', alt: '' };
+
+      expect(withPrimary(`![병](${outside.fileId})\n\n글`, outside)).toEqual([
+        { kind: 'gallery', images: [{ ...outside, alt: '병' }] },
+        { kind: 'plain', markdown: '\n\n글' },
+      ]);
+      expect(withPrimary(`![병](${outside.fileId}?w=1)\n\n글`, outside)).toEqual([
+        { kind: 'gallery', images: [outside] },
+        { kind: 'plain', markdown: `![병](${outside.fileId}?w=1)\n\n글` },
+      ]);
+    });
+
+    it('글을 읽다가 오류가 나도 대표 사진은 맨 위에 둔다', () => {
+      const broken = () => {
+        throw new TypeError('broken');
+      };
+
+      expect(toDescriptionBlocks('글', broken, primary)).toEqual([
+        { kind: 'gallery', images: [primary] },
+        { kind: 'plain', markdown: '글' },
+      ]);
     });
 
     it.each(PRIMARY_FIXTURES)('$name', ({ markdown, blocks }) => {

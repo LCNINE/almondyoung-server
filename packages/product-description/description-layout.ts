@@ -13,6 +13,7 @@ export type DescriptionNode = {
   value?: string;
   url?: string;
   alt?: string | null;
+  title?: string | null;
   depth?: number;
   ordered?: boolean | null;
   start?: number | null;
@@ -62,52 +63,27 @@ export function toDescriptionBlocks(
 ): DescriptionBlock[] {
   try {
     const source = markdown.replace(/\r\n?/g, '\n');
-    const blocks = split(source, parse) ?? [{ kind: 'plain', markdown }];
+    const photo = primary && primaryBlockOf(parse(source), primary.fileId);
+    const rest = photo ? source.slice(0, startOf(photo)) + source.slice(endOf(photo)) : source;
+    const blocks = split(rest, parse) ?? [{ kind: 'plain', markdown: photo ? rest : markdown }];
+    const alt = photo && (photo.alt ?? readProductImage(photo)?.alt);
 
-    return primary ? placePrimary(blocks, source, parse, primary) : blocks;
+    return primary ? withPrimary(blocks, { ...primary, alt: alt ?? primary.alt }) : blocks;
   } catch {
-    return [{ kind: 'plain', markdown }];
+    const blocks: DescriptionBlock[] = [{ kind: 'plain', markdown }];
+
+    return primary ? withPrimary(blocks, primary) : blocks;
   }
 }
 
-function placePrimary(
-  blocks: DescriptionBlock[],
-  source: string,
-  parse: Parse,
-  primary: ProductImageReference,
-): DescriptionBlock[] {
-  const nodes = (parse(source).children ?? []).filter(({ type }) => !REFERENCE_TYPES.includes(type));
-  const isIntroduction = (node: DescriptionNode) => node.type === 'blockquote' && !hasPhoto(node);
-  const first = nodes.findIndex((node) => !isIntroduction(node) && !isHeading(node, 1));
-  let photo: DescriptionNode | undefined = nodes[first];
+/** 제목과 인용 소개를 지나 처음 나오는 블록이 대표 사진 하나뿐일 때만 그 블록을 돌려준다. */
+function primaryBlockOf({ children = [] }: DescriptionNode, fileId: string): DescriptionNode | null {
+  const block = children.find(({ type, depth }) => type !== 'blockquote' && !(type === 'heading' && depth === 1));
+  const photo = block?.type === 'paragraph' && block.children?.length === 1 ? block.children[0] : block;
 
-  while (photo?.children?.length && !readProductImage(photo)) {
-    photo = photo.children[0];
-  }
-
-  if (!photo || !isImageOfFile(photo, primary.fileId)) {
-    return withPrimary(blocks, primary);
-  }
-
-  const [top] = blocks;
-  const before = nodes.slice(top.kind === 'hero' ? 1 : 0, first);
-  const isWhole = nodes[first] === photo || nodes[first].children?.includes(photo);
-
-  if ((top.kind === 'hero' && top.image) || before.length === 0 || !before.every(isIntroduction) || !isWhole) {
-    return blocks;
-  }
-
-  const rest = source.slice(0, startOf(photo)) + source.slice(endOf(photo));
-  const lettersOf = (text: string) => textOf(parse(text)).replace(/\s+/g, '');
-
-  if (lettersOf(rest) !== lettersOf(source)) {
-    return blocks;
-  }
-
-  return withPrimary(split(rest, parse) ?? [{ kind: 'plain', markdown: rest }], {
-    ...primary,
-    alt: readProductImage(photo)?.alt ?? '',
-  });
+  return photo && ((photo.type === 'image' && !photo.title) || photoOf(photo)) && isImageOfFile(photo, fileId)
+    ? photo
+    : null;
 }
 
 function withPrimary(blocks: DescriptionBlock[], primary: ProductImageReference): DescriptionBlock[] {

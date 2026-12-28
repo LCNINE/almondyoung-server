@@ -470,8 +470,8 @@ export const PRIMARY_FIXTURES: { name: string; markdown: string; blocks: Descrip
   },
   {
     name: '같은 사진의 주소에 물음표나 샵이 붙어도 한 번만 그린다',
-    markdown: `![](${FIRST_ADDRESS}?w=800#top)\n\n글`,
-    blocks: [{ kind: 'plain', markdown: `![](${FIRST_ADDRESS}?w=800#top)\n\n글` }],
+    markdown: `![사진 1](${FIRST_ADDRESS}?w=800#top)\n\n글`,
+    blocks: [LEAD, { kind: 'plain', markdown: '\n\n글' }],
     shown: 1,
   },
   {
@@ -490,24 +490,45 @@ export const PRIMARY_FIXTURES: { name: string; markdown: string; blocks: Descrip
     shown: 1,
   },
   {
-    name: '사진과 같은 문단에 있는 글은 남긴다',
+    name: '사진과 같은 문단에 글이 있으면 글을 그대로 둔다',
     markdown: `> 소개\n\n![병](${FIRST_ADDRESS}) 사진 옆 글`,
-    blocks: [
-      { kind: 'gallery', images: [{ fileId: FIRST_FILE, alt: '병' }] },
-      { kind: 'plain', markdown: '> 소개\n\n 사진 옆 글' },
-    ],
-    shown: 1,
+    blocks: [LEAD, { kind: 'plain', markdown: `> 소개\n\n![병](${FIRST_ADDRESS}) 사진 옆 글` }],
+    shown: 2,
   },
   {
-    name: '사진을 빼면 옆의 글이 제목으로 바뀌는 문단은 그대로 둔다',
-    markdown: `> 소개\n\n![](${FIRST_ADDRESS}) # 사진 옆 글`,
-    blocks: [{ kind: 'plain', markdown: `> 소개\n\n![](${FIRST_ADDRESS}) # 사진 옆 글` }],
+    name: '앞뒤 글과 붙여 쓴 사진을 빼도 인용과 글이 합쳐지지 않는다',
+    markdown: `> 소개\n${photo(1)}\n끝`,
+    blocks: [LEAD, { kind: 'plain', markdown: '> 소개\n\n끝' }],
     shown: 1,
   },
   {
     name: '소개 다음에 글이 있으면 뒤의 사진도 그 자리에 남긴다',
     markdown: `> 소개\n\n글\n\n${photo(1)}`,
     blocks: [LEAD, { kind: 'plain', markdown: `> 소개\n\n글\n\n${photo(1)}` }],
+    shown: 2,
+  },
+  {
+    name: '참조로 넣은 사진은 그 자리에 두고 대표 사진을 맨 위에 더한다',
+    markdown: `![병][a]\n\n글\n\n[a]: ${FIRST_ADDRESS}`,
+    blocks: [LEAD, { kind: 'plain', markdown: `![병][a]\n\n글\n\n[a]: ${FIRST_ADDRESS}` }],
+    shown: 2,
+  },
+  {
+    name: '화면이 그리지 않는 묶음 안의 사진은 대표 사진으로 치지 않는다',
+    markdown: `:::product-image\n![](${FIRST_ADDRESS})\n:::\n\n글`,
+    blocks: [LEAD, { kind: 'plain', markdown: `:::product-image\n![](${FIRST_ADDRESS})\n:::\n\n글` }],
+    shown: 1,
+  },
+  {
+    name: '설명말이 붙은 사진은 설명말째 그 자리에 둔다',
+    markdown: `![](${FIRST_ADDRESS} "앞면")\n\n글`,
+    blocks: [LEAD, { kind: 'plain', markdown: `![](${FIRST_ADDRESS} "앞면")\n\n글` }],
+    shown: 2,
+  },
+  {
+    name: '인용 다음의 링크가 걸린 사진은 링크째 그 자리에 둔다',
+    markdown: `> 소개\n\n[![](${FIRST_ADDRESS})](https://a.example)\n\n끝`,
+    blocks: [LEAD, { kind: 'plain', markdown: `> 소개\n\n[![](${FIRST_ADDRESS})](https://a.example)\n\n끝` }],
     shown: 2,
   },
 ];
