@@ -84,10 +84,11 @@ import {
 } from '@/lib/api/domains/orders/order-cs.shape';
 import {
   emptyCsDraft,
-  contactAttemptKey,
   type CsDraft,
   type CsDrafts,
   type SetCsDraft,
+  withContact,
+  withMemo,
 } from '@/features/order/stall-board/cs/cs-drafts';
 import {
   createBackGuard,
@@ -1022,15 +1023,14 @@ function CsContactSection({
     let applied = false;
 
     setDraft(order.id, (current) => {
-      if (expectedRequestId && current.contact.requestId !== expectedRequestId)
-        return current;
-      if (
-        expectedAttempt &&
-        contactAttemptKey(current.contact) !== expectedAttempt
-      )
-        return current;
+      const next = withContact(
+        current,
+        contact,
+        expectedRequestId,
+        expectedAttempt
+      );
+      if (next === current) return current;
 
-      const next = { ...current, contact };
       applied = true;
       if (mounted.current) setLocalDraft(next);
       return next;
@@ -1050,15 +1050,9 @@ function CsContactSection({
     let applied = false;
 
     setDraft(order.id, (current) => {
-      if (
-        expected &&
-        (current.memo?.text !== expected.text ||
-          current.memo.base !== expected.base)
-      ) {
-        return current;
-      }
+      const next = withMemo(current, memo, expected);
+      if (next === current) return current;
 
-      const next = { ...current, memo };
       applied = true;
       if (mounted.current) setLocalDraft(next);
       return next;
@@ -1247,8 +1241,6 @@ function CsContactSection({
             salesOrderId={order.id}
             draft={draft.contact}
             onDraft={updateContact}
-            showRecords={false}
-            recoveryMode
             hideOutcomePicker
             canApplyResult={canUpdateDraft}
           />
@@ -1280,7 +1272,6 @@ function CsContactSection({
                 memo={order.memo ?? ''}
                 draft={draft.memo}
                 onDraft={updateMemo}
-                recoveryMode
                 canApplyResult={canUpdateDraft}
               />
             </Can>

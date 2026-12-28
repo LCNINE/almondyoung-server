@@ -9,6 +9,9 @@ jest.mock('@/components/auth/can', () => ({
 jest.mock('@/features/main/read-gate', () => ({
   useReadGate: () => ({ enabled: false, pending: false, failed: false }),
 }));
+jest.mock('@/lib/services/auth/queries', () => ({
+  useMe: () => ({ data: { id: 'user-a' }, isError: false, refetch: jest.fn() }),
+}));
 jest.mock('@/lib/services/orders/order-cs', () => ({
   useCsSalesOrder: () => ({ data: undefined }),
   useOrderCsContext: () => ({ data: undefined }),
@@ -22,6 +25,7 @@ jest.mock('../components/shortage-split-action', () => ({
 }));
 jest.mock('./contact-log', () => ({
   ContactLog: () => null,
+  ContactRecords: () => null,
   RetryLine: () => null,
 }));
 jest.mock('./memo-editor', () => ({ MemoEditor: () => null }));
