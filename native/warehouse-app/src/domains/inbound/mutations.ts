@@ -67,13 +67,14 @@ export function useCancelPurchaseOrderReceipt() {
     mutationFn: ({
       receiptLineId,
       quantity,
+      expectedWarehouseId,
       idempotencyKey,
       summary,
     }: WithSummary<CancelPurchaseOrderReceiptInput>) =>
       api.request<CancelPurchaseOrderReceiptResult>({
         method: 'POST',
         path: `/purchase-orders/receipt-lines/${receiptLineId}/cancel`,
-        body: { quantity, idempotencyKey },
+        body: { quantity, expectedWarehouseId, idempotencyKey },
         idempotencyKey,
         summary,
       }),

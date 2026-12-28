@@ -3,6 +3,7 @@ import {
   TestWorkProvider,
   receiptFixture,
 } from './__fixtures__/workRuntime';
+import type { WorkPermissions } from '../../core/operations/OperationContext';
 import { describe, it, expect, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
@@ -194,6 +195,7 @@ interface RenderOpts {
   moveResponse?: unknown;
   /** 반품 양품 조회를 차례로 소비한다(마지막 항목 반복) — 'error' 는 실패 */
   returnGoodsSequence?: Array<ReturnGoods | 'error'>;
+  permissions?: WorkPermissions;
   /** GET /return-bins/mine 응답 — 없으면 빈 선반 복귀 대기, 'error' 면 실패 */
   returnBin?: ReturnBinContents | 'error';
   locations?: Record<
@@ -367,7 +369,7 @@ function renderScreen(prefsSeed?: Record<string, string>, opts?: RenderOpts) {
       throw new Error(`GET ${o.path} → 404`);
     }) as unknown as ApiClient['request'],
   };
-  const runtime = createTestWorkRuntime(client);
+  const runtime = createTestWorkRuntime(client, undefined, opts?.permissions);
   const prefs = createMemoryPrefs(prefsSeed);
   const rootRoute = createRootRoute({ component: () => <Outlet /> });
   const indexRoute = createRoute({
@@ -1598,6 +1600,17 @@ describe('적치 보드', () => {
     ).toBeInTheDocument();
     expect(without).not.toHaveTextContent('자주 놓는 위치');
     expect(without).toHaveTextContent('zone-inbound-default');
+  });
+
+  it('조회 권한만 있으면 잘못 입고 · 취소가 보이지 않는다', async () => {
+    renderScreen(SELECTED, { permissions: { inboundShipmentOperate: false } });
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: /무선마우스 블랙/ })
+      ).toBeEnabled()
+    );
+    expect(screen.queryByRole('button', { name: /잘못 입고/ })).toBeNull();
   });
 
   it('로케이션 라벨 버튼은 로케이션 라벨 화면으로 간다', async () => {

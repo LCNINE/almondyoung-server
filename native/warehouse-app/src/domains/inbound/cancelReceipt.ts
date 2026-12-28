@@ -55,15 +55,25 @@ export function cancelLimitText(state: ReceiptLineState): string {
   return `최대 ${max}개${excluded ? ` (${excluded} 제외)` : ''}`;
 }
 
+function putawayText(state: ReceiptLineState): string {
+  const { quantity, putawayFromOriginQty: putaway, returnedQty } = state;
+
+  if (putaway === quantity) {
+    return '모두 선반에 넣어서';
+  }
+
+  return returnedQty > 0
+    ? `이미 ${putaway}개를 선반에 넣고 ${returnedQty}개를 회송해서`
+    : `이미 ${putaway}개를 선반에 넣어서`;
+}
+
 /** 취소할 수 없는 입고를 지금 어떻게 끝내는지까지 말한다. */
 export function cancelBlockMessage(state: ReceiptLineState): string {
   switch (state.cancelBlockReason) {
     case 'CANCELED':
       return '이미 취소된 입고예요.';
     case 'ALREADY_PUTAWAY':
-      return `${
-        state.pendingQty > 0 ? `이미 ${state.putawayFromOriginQty}개를` : '모두'
-      } 선반에 넣어서 취소할 수 없어요. 적치를 먼저 취소해 주세요.`;
+      return `${putawayText(state)} 취소할 수 없어요. 적치를 먼저 취소해 주세요.`;
     case 'RETURN_EXISTS':
       return `이미 ${state.returnedQty}개를 회송한 입고라 취소할 수 없어요.${
         state.pendingQty > 0

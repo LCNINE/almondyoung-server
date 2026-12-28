@@ -3,7 +3,10 @@ import {
   CancelReceiptDialog,
   type CancelReceiptTarget,
 } from './CancelReceiptDialog';
-import { useWorkCapabilities } from '../../core/operations/useWorkCapabilities';
+import {
+  useWorkCapabilities,
+  useWorkPermissions,
+} from '../../core/operations/useWorkCapabilities';
 import { useWorkRuntime } from '../../core/operations/OperationContext';
 import { Link } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
@@ -130,6 +133,8 @@ function HistoryContent({
   warehouseName: string;
 }) {
   const capabilities = useWorkCapabilities();
+  const permissions = useWorkPermissions();
+  const canCancel = permissions.data?.inboundShipmentOperate === true;
   const runtime = useWorkRuntime();
   const supported =
     !!runtime &&
@@ -498,6 +503,12 @@ function HistoryContent({
                                       </p>
                                     )}
                                   </>
+                                ) : line.canCancel && !canCancel ? (
+                                  permissions.data && (
+                                    <p className={UNAVAILABLE}>
+                                      취소 권한 없음
+                                    </p>
+                                  )
                                 ) : line.canCancel && current ? (
                                   <Button
                                     aria-label={`${line.skuName} 입고 취소`}

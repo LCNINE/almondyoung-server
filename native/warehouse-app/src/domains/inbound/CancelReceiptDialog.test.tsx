@@ -13,6 +13,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { SessionProvider } from '../../app/session-context';
 import {
   ApiError,
+  ConflictError,
   NetworkError,
   type ApiClient,
 } from '../../core/data/httpClient';
@@ -25,6 +26,7 @@ import {
   CancelReceiptDialog,
   type CancelReceiptTarget,
 } from './CancelReceiptDialog';
+import type { WorkPermissions } from '../../core/operations/OperationContext';
 import type { ReceiptLineState } from './receiptState';
 
 const session = {
@@ -63,6 +65,9 @@ function open(
     /** 상태 조회를 차례로 소비한다(마지막 항목 반복) */
     states?: Array<Partial<ReceiptLineState>>;
     reply?: (sent: Sent) => unknown;
+    /** 상태 조회가 이 오류로 실패한다 */
+    readError?: Error;
+    permissions?: WorkPermissions;
   } = {}
 ) {
   const sent: Sent[] = [];
@@ -71,6 +76,9 @@ function open(
   let reads = 0;
   const api: ApiClient = {
     request: (async (o: Sent) => {
+      if (o.path.startsWith('/inbound/lines/') && opts.readError)
+        throw opts.readError;
+
       if (o.path.startsWith('/inbound/lines/'))
         return receiptFixture(states[Math.min(reads++, states.length - 1)]);
 
@@ -131,7 +139,9 @@ function open(
           new QueryClient({ defaultOptions: { queries: { retry: false } } })
         }
       >
-        <TestWorkProvider runtime={createTestWorkRuntime(api, storeName)}>
+        <TestWorkProvider
+          runtime={createTestWorkRuntime(api, storeName, opts.permissions)}
+        >
           <Host />
         </TestWorkProvider>
       </QueryClientProvider>
@@ -239,7 +249,10 @@ describe('입고 취소 창', () => {
       })
     );
     expect(sent).toHaveLength(1);
-    expect(sent[0]).toMatchObject({ path, body: { quantity: 3 } });
+    expect(sent[0]).toMatchObject({
+      path,
+      body: { quantity: 3, expectedWarehouseId: 'w-1' },
+    });
   });
 
   it('발주 입고면 취소한 수량이 미입고로 돌아간다고 알린다', async () => {
@@ -316,6 +329,28 @@ describe('입고 취소 창', () => {
       { putawayFromOriginQty: 2, pendingQty: 8 },
       'ALREADY_PUTAWAY',
       '이미 2개를 선반에 넣어서 취소할 수 없어요. 적치를 먼저 취소해 주세요.',
+    ],
+    [
+      '나눠서 적치하고 회송함',
+      {
+        putawayFromOriginQty: 2,
+        returnedQty: 8,
+        pendingQty: 0,
+        cancelableQty: 0,
+      },
+      'ALREADY_PUTAWAY',
+      '이미 2개를 선반에 넣고 8개를 회송해서 취소할 수 없어요. 적치를 먼저 취소해 주세요.',
+    ],
+    [
+      '일부 취소하고 나머지를 적치함',
+      {
+        putawayFromOriginQty: 7,
+        canceledQty: 3,
+        pendingQty: 0,
+        cancelableQty: 0,
+      },
+      'ALREADY_PUTAWAY',
+      '이미 7개를 선반에 넣어서 취소할 수 없어요. 적치를 먼저 취소해 주세요.',
     ],
     [
       '다른 기기에서 취소함',
@@ -636,6 +671,80 @@ describe('입고 취소 창', () => {
         notice: '취소할 수 있는 수량은 5개예요',
       })
     );
+  });
+
+  it.each([
+    '이 입고는 다른 창고로 옮겨졌어요. 새로 불러온 뒤 다시 해 주세요',
+    '입고 수량이나 창고가 바뀌었어요. 새로 불러온 뒤 다시 해 주세요',
+  ])(
+    '그사이 바뀐 입고라 거절되면 주문 탓을 하지 않는다. %s',
+    async (message) => {
+      const { onFinished } = open({
+        reply: () => {
+          throw new ConflictError(message, 'CONFLICT');
+        },
+      });
+      await ready();
+      fireEvent.click(submit());
+
+      await waitFor(() =>
+        expect(onFinished).toHaveBeenCalledWith({ ok: false, notice: message })
+      );
+    }
+  );
+
+  it('이미 다른 창고로 옮겨진 입고면 권한 대신 옮겨졌다고 말한다', async () => {
+    open({ readError: new ApiError('x', 403, 'FORBIDDEN') });
+
+    expect(
+      await screen.findByText(/이 입고는 다른 창고로 옮겨졌어요/)
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/권한이 없어요/)).toBeNull();
+  });
+
+  it('조회 권한만 있으면 까닭을 말하고 취소를 보내지 못하게 한다', async () => {
+    const { sent } = open({
+      permissions: { stockAdjust: true, inboundShipmentOperate: false },
+    });
+
+    expect(
+      await screen.findByText(
+        '입고를 취소할 권한이 없어요. 관리자에게 요청해 주세요.'
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '취소하기' })).toBeNull();
+    expect(sent).toHaveLength(0);
+  });
+
+  it('업데이트 전에 저장된 취소는 옛 본문 그대로 다시 보낸다', async () => {
+    const sent: Sent[] = [];
+    const { runner, store } = createTestWorkRuntime({
+      request: (async (o: Sent) => {
+        sent.push(o);
+
+        return { success: true };
+      }) as unknown as ApiClient['request'],
+    });
+    const bodyJson = JSON.stringify({
+      lineId: 'ln-1',
+      quantity: 3,
+      idempotencyKey: 'old-key',
+      contractVersion: 2,
+    });
+    await store.begin({
+      id: 'old-key',
+      scope: 'fixture',
+      resource: 'receipt:ln-1',
+      path: '/inbound/cancel',
+      method: 'POST',
+      bodyJson,
+      createdAt: Date.now(),
+    });
+
+    await runner.retryPending();
+
+    expect(sent).toMatchObject([{ bodyJson, idempotencyKey: 'old-key' }]);
+    expect(await store.pending('fixture')).toEqual([]);
   });
 
   it('취소 가능 수량을 안 보내는 옛 서버에서는 전체 수량만 보낸다', async () => {

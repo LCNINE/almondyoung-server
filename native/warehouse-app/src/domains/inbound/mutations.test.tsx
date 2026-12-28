@@ -73,6 +73,7 @@ describe('useCancelPurchaseOrderReceipt', () => {
     result.current.mutate({
       receiptLineId: 'rl-1',
       quantity: 3,
+      expectedWarehouseId: 'w-1',
       idempotencyKey: 'cancel-key-1',
     });
 
@@ -82,6 +83,7 @@ describe('useCancelPurchaseOrderReceipt', () => {
     expect(calls[0].idempotencyKey).toBe('cancel-key-1');
     expect(calls[0].body).toEqual({
       quantity: 3,
+      expectedWarehouseId: 'w-1',
       idempotencyKey: 'cancel-key-1',
     });
   });

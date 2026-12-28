@@ -1,8 +1,20 @@
-import { assertInboundWorkflowCapability } from '../../core/operations/useWorkCapabilities';
+import {
+  assertInboundWorkflowCapability,
+  useWorkPermissions,
+} from '../../core/operations/useWorkCapabilities';
 import { useSession } from '../../app/session-context';
 import { Link } from '@tanstack/react-router';
 import { useApiClient } from '../../core/data/ApiClientProvider';
-import { receiptHistoryPath, validateReceiptHistory } from './receiptHistory';
+import {
+  receiptHistoryPath,
+  validateReceiptHistory,
+  type ReceiptHistoryLine,
+} from './receiptHistory';
+import {
+  isReceiptMoved,
+  receiptLineStatePath,
+  validateReceiptLineState,
+} from './receiptState';
 import { useWorkRuntime } from '../../core/operations/OperationContext';
 import type { SimpleInboundResult } from './types';
 import {
@@ -14,7 +26,11 @@ import { CircleCheck, Trash2 } from 'lucide-react';
 import { useWorkDraft } from '../../core/operations/useWorkDraft';
 import { useWarehouse } from '../../app/warehouse-context';
 import { errorMessage } from '../../core/data/errorMessage';
-import { ApiError, NetworkError } from '../../core/data/httpClient';
+import {
+  ApiError,
+  NetworkError,
+  type ApiClient,
+} from '../../core/data/httpClient';
 import { Button } from '../../core/design/Button';
 import { parseQuantity } from '../../core/design/QuantityInput';
 import { SkuThumbnail } from '../inventory/SkuInfoSheet';
@@ -68,6 +84,28 @@ function failureText(error: unknown, fallback: string) {
   if (error instanceof ApiError || error instanceof NetworkError)
     return errorMessage(error, 'inbound');
   return fallback;
+}
+
+/** 저장된 회차에서 빠진 줄을 줄 번호로 읽는다. 다른 창고로 옮겨졌으면 null */
+async function readLeftLine(
+  api: ApiClient,
+  lineId: string,
+  warehouseId: string
+): Promise<ReceiptHistoryLine | null> {
+  try {
+    const state = await api.request<unknown>({
+      path: receiptLineStatePath(lineId, warehouseId),
+    });
+    validateReceiptLineState(state, lineId, warehouseId);
+
+    return { ...state, id: lineId, inboundShipmentBox: null };
+  } catch (error) {
+    if (isReceiptMoved(error)) {
+      return null;
+    }
+
+    throw error;
+  }
 }
 
 const NO_ACTIONS: readonly StationAction[] = [];
@@ -129,9 +167,9 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
   const runtime = useWorkRuntime();
   const session = useSession();
   const [rotating, setRotating] = useState(false);
-  const [currentLines, setCurrentLines] = useState<
-    import('./receiptHistory').ReceiptHistoryLine[]
-  >([]);
+  const canCancel = useWorkPermissions().data?.inboundShipmentOperate === true;
+  const [currentLines, setCurrentLines] = useState<ReceiptHistoryLine[]>([]);
+  const [movedIds, setMovedIds] = useState<string[]>([]);
   const [reconciled, setReconciled] = useState(!runtime);
   const [checkFailure, setCheckFailure] = useState<string | null>(null);
   const [lastScan, setLastScan] = useState<{
@@ -209,7 +247,8 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
         (op?.status === 'confirmed'
           ? (op.result as SimpleInboundResult).id
           : undefined);
-      let historyLines: import('./receiptHistory').ReceiptHistoryLine[] = [];
+      let historyLines: ReceiptHistoryLine[] = [];
+      let movedAway: string[] = [];
       if (latest.staged.length) {
         if ((await runtime.store.pending(scope)).length)
           throw new CheckStop('처리 내역을 먼저 확인해 주세요.');
@@ -229,14 +268,20 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
         const receipt = history.items.find(
           (item) => item.id === receiptId && item.warehouseId === warehouseId
         );
-        if (
-          !receipt ||
-          latest.staged.some(
-            (line) => !receipt.lines.some((item) => item.id === line.lineId)
-          )
-        )
-          throw new CheckStop('입고내역을 확인해 주세요.');
-        historyLines = receipt.lines;
+        if (!receipt) throw new CheckStop('입고내역을 확인해 주세요.');
+
+        const leftIds = latest.staged
+          .map((line) => line.lineId)
+          .filter((id) => !receipt.lines.some((item) => item.id === id));
+        const left = await Promise.all(
+          leftIds.map((id) => readLeftLine(api, id, warehouseId))
+        );
+
+        historyLines = [
+          ...receipt.lines,
+          ...left.filter((line) => line !== null),
+        ];
+        movedAway = leftIds.filter((_, index) => left[index] === null);
       }
       if (
         !live ||
@@ -249,6 +294,7 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
         throw new CheckStop('처리 내역을 먼저 확인해 주세요.');
       if (!live || thisGeneration !== generation) return;
       setCurrentLines(historyLines);
+      setMovedIds(movedAway);
       if (live && thisGeneration === generation) setReconciled(true);
     };
     const runReconcile = () => {
@@ -265,6 +311,7 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
     const offSession = session.subscribe(() => {
       ++generation;
       setCurrentLines([]);
+      setMovedIds([]);
       setReconciled(false);
       void runReconcile().catch(() => {});
     });
@@ -610,7 +657,8 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
     );
   }
 
-  const stagedTotal = staged.reduce((sum, row) => {
+  const stayed = staged.filter((row) => !movedIds.includes(row.lineId));
+  const stagedTotal = stayed.reduce((sum, row) => {
     const current = currentLines.find((item) => item.id === row.lineId);
 
     return (
@@ -723,6 +771,7 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
                   const pendingQty =
                     current?.pendingQty ??
                     line.quantity - line.putawayDoneQty - line.returnedQty;
+                  const moved = movedIds.includes(saved.lineId);
                   const done = !allCanceled && pendingQty === 0;
                   const photo = cart.find(
                     (row) => row.skuId === line.skuId
@@ -741,7 +790,7 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
                         <span className="block font-mono text-[11px] text-[#71717a]">
                           {line.skuCode}
                         </span>
-                        {allCanceled || done ? null : (
+                        {allCanceled || done || moved ? null : (
                           <WaitingOrdersNote waiting={waiting.of(line.skuId)} />
                         )}
                         {/* 예정 입고 화면 배너와 같은 문구 — 부분 적치가 손대지 않은 라인과
@@ -772,7 +821,7 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
                       <span className="text-lg font-bold text-[#27272a] tabular-nums">
                         {allCanceled ? received : line.quantity}
                       </span>
-                      {current && !allCanceled && !done ? (
+                      {canCancel && current && !allCanceled && !done ? (
                         <button
                           type="button"
                           aria-label={`${receiptItemName({ groupName: current.groupName, skuName: line.skuName })} 잘못 입고 · 취소`}
@@ -790,7 +839,11 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
                           잘못 입고 · 취소
                         </button>
                       ) : null}
-                      {allCanceled ? (
+                      {moved ? (
+                        <span className={`${PILL} bg-[#eff1f2] text-[#68706d]`}>
+                          다른 창고로 옮겨졌어요
+                        </span>
+                      ) : allCanceled ? (
                         <span className={`${PILL} bg-[#eff1f2] text-[#68706d]`}>
                           취소됨
                         </span>
@@ -872,7 +925,7 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
           <div className="min-w-0">
             <ReadyShipmentsSection
               warehouseId={warehouseId}
-              receiptLineIds={staged.map((row) => row.lineId)}
+              receiptLineIds={stayed.map((row) => row.lineId)}
             />
           </div>
         </section>

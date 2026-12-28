@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useIsAuthenticated, useSession } from '../../app/session-context';
 import { useApiClient } from '../../core/data/ApiClientProvider';
+import { ApiError } from '../../core/data/httpClient';
 import {
   useWorkRuntime,
   type WorkRuntime,
@@ -110,6 +111,13 @@ export function validateReceiptLineState(
       '입고 상태를 확인할 수 없어요. 연결과 업데이트를 확인한 뒤 다시 확인해 주세요.'
     );
 }
+export const receiptLineStatePath = (lineId: string, warehouseId: string) =>
+  `/inbound/lines/${encodeURIComponent(lineId)}/state?warehouseId=${encodeURIComponent(warehouseId)}`;
+/** 서버는 줄이 다른 창고에 있으면 요구 권한 없이 403 을 준다. 권한 부족이면 요구 권한이 온다. */
+export const isReceiptMoved = (error: unknown) =>
+  error instanceof ApiError &&
+  error.status === 403 &&
+  !error.requiredPermissions?.length;
 export const receiptLineStateKey = (
   scope: string,
   warehouseId: string,
@@ -187,7 +195,7 @@ export function useReceiptLineState(
         const key = receiptLineStateKey(scope, warehouseId, lineId);
         cacheKey.current = key;
         const value = await api.request<unknown>({
-          path: `/inbound/lines/${encodeURIComponent(lineId)}/state?warehouseId=${encodeURIComponent(warehouseId)}`,
+          path: receiptLineStatePath(lineId, warehouseId),
         });
         validateReceiptLineState(value, lineId, warehouseId);
         if (expectedSource && value.source !== expectedSource)

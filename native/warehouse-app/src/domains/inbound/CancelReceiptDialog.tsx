@@ -5,6 +5,7 @@ import { preventScanEnterActivation } from '../../core/hardware/scan/hidScanBoun
 import { useScanBurst } from '../../core/hardware/scan/useScanBurst';
 import { workSummary } from '../../core/operations/pendingWork';
 import { WorkArea } from '../../core/operations/WorkBoundary';
+import { useWorkPermissions } from '../../core/operations/useWorkCapabilities';
 import { FormRow, StockWindow, useFocusBack } from '../../stock/StockWindow';
 import '../../stock/stock.css';
 import {
@@ -17,6 +18,7 @@ import {
 import { useCancelInbound, useCancelPurchaseOrderReceipt } from './mutations';
 import { receiptFeedback } from './receiptFeedback';
 import {
+  isReceiptMoved,
   ReceiptStateError,
   type ReceiptCancelReservations,
   type ReceiptLineState,
@@ -37,16 +39,29 @@ export interface CancelReceiptTarget {
   groupName?: string | null;
 }
 
+/** 작업자가 할 일까지 담긴 서버 문구 */
+const SHOWN_AS_SAID = [
+  '취소할 수 있는 수량은',
+  '이 입고는 다른 창고로 옮겨졌어요',
+  '입고 수량이나 창고가 바뀌었어요',
+];
+
+const readErrorText = (error: Error) =>
+  isReceiptMoved(error)
+    ? '이 입고는 다른 창고로 옮겨졌어요. 창을 닫고 목록을 새로 확인해 주세요.'
+    : receiptFeedback(error, 'inbound');
+
 function failureText(error: unknown): string {
   if (error instanceof ReceiptStateError) {
     return error.message;
   }
 
-  if (
-    error instanceof ApiError &&
-    error.serverMessage?.startsWith('취소할 수 있는 수량은')
-  ) {
-    return error.serverMessage;
+  if (error instanceof ApiError) {
+    const said = error.serverMessage ?? '';
+
+    if (SHOWN_AS_SAID.some((start) => said.startsWith(start))) {
+      return said;
+    }
   }
 
   return errorMessage(error, 'inbound-cancel');
@@ -87,6 +102,8 @@ function CancelReceiptContent({
   const id = useId();
   const direct = useCancelInbound();
   const po = useCancelPurchaseOrderReceipt();
+  const permissions = useWorkPermissions();
+  const allowed = permissions.data?.inboundShipmentOperate === true;
   const [idempotencyKey] = useState(() => crypto.randomUUID());
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
@@ -129,7 +146,12 @@ function CancelReceiptContent({
 
   let blocked: string | null = null;
 
-  if (source === 'inbound_shipment') {
+  if (permissions.isError && !permissions.data) {
+    blocked =
+      '입고 취소 권한을 확인하지 못했어요. 연결을 확인하고 다시 열어 주세요.';
+  } else if (permissions.data && !allowed) {
+    blocked = '입고를 취소할 권한이 없어요. 관리자에게 요청해 주세요.';
+  } else if (source === 'inbound_shipment') {
     blocked = '상자로 받은 입고라 상자째 취소해야 해요.';
   } else if (state && limit?.max === 0 && !held) {
     blocked = cancelBlockMessage(state);
@@ -139,7 +161,13 @@ function CancelReceiptContent({
   const showForm = !blocked && !held && state !== null;
 
   async function confirm() {
-    if (busyRef.current || !receipt.ready || !valid || quantity === null) {
+    if (
+      busyRef.current ||
+      !allowed ||
+      !receipt.ready ||
+      !valid ||
+      quantity === null
+    ) {
       return;
     }
 
@@ -176,6 +204,7 @@ function CancelReceiptContent({
 
       const request = {
         quantity,
+        expectedWarehouseId: warehouseId,
         idempotencyKey,
         summary: workSummary([{ name: fullName, quantity }]),
       };
@@ -228,7 +257,7 @@ function CancelReceiptContent({
         blocked
           ? undefined
           : readError
-            ? receiptFeedback(readError, 'inbound')
+            ? readErrorText(readError)
             : showForm
               ? (notice ?? undefined)
               : undefined
@@ -257,7 +286,7 @@ function CancelReceiptContent({
             <button
               type="button"
               className="btn soft-red"
-              disabled={busy || !receipt.ready || !valid}
+              disabled={busy || !allowed || !receipt.ready || !valid}
               onClick={() => void confirm()}
             >
               취소하기

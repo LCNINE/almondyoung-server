@@ -24,6 +24,7 @@ import {
 import { SessionProvider } from '../../app/session-context';
 import { WarehouseProvider } from '../../app/warehouse-context';
 import type { ApiClient } from '../../core/data/httpClient';
+import type { WorkPermissions } from '../../core/operations/OperationContext';
 import { InboundHistoryScreen } from './InboundHistoryScreen';
 import { StaffNamesClientProvider, SYSTEM_ACTOR_ID } from './staffNames';
 import { ApiError } from '../../core/data/httpClient';
@@ -46,32 +47,37 @@ const noStaffNames: ApiClient = {
 };
 async function mount(
   request: ApiClient['request'],
-  staffNames: ApiClient = noStaffNames
+  staffNames: ApiClient = noStaffNames,
+  permissions?: WorkPermissions
 ) {
-  const runtime = createTestWorkRuntime({
-    request: async (r) => {
-      if (!r.path.startsWith('/inbound/lines/')) return request(r);
-      const id = r.path.split('/')[3];
-      const history = await request<{ items: ReturnType<typeof receipt>[] }>({
-        path: `/inbound/receipts?warehouseId=w&receiptId=${id}&status=all&limit=1&offset=0`,
-      });
-      const item = history.items.find((item) => item.id === id);
-      if (!item) throw new Error('입고내역을 확인해 주세요.');
-      const line = item.lines[0];
-      return receiptFixture({
-        ...line,
-        lineId: id,
-        receiptId: id,
-        warehouseId: 'w',
-        receiptStatus: item.status as 'posted' | 'voided',
-        cancelBlockReason: line.canCancel ? null : 'CANCELED',
-        pendingQty: line.quantity - line.canceledQty,
-        cancelableQty: line.quantity - line.canceledQty,
-        canPutaway: line.canCancel,
-        putawayBlockReason: line.canCancel ? null : 'CANCELED',
-      }) as never;
+  const runtime = createTestWorkRuntime(
+    {
+      request: async (r) => {
+        if (!r.path.startsWith('/inbound/lines/')) return request(r);
+        const id = r.path.split('/')[3];
+        const history = await request<{ items: ReturnType<typeof receipt>[] }>({
+          path: `/inbound/receipts?warehouseId=w&receiptId=${id}&status=all&limit=1&offset=0`,
+        });
+        const item = history.items.find((item) => item.id === id);
+        if (!item) throw new Error('입고내역을 확인해 주세요.');
+        const line = item.lines[0];
+        return receiptFixture({
+          ...line,
+          lineId: id,
+          receiptId: id,
+          warehouseId: 'w',
+          receiptStatus: item.status as 'posted' | 'voided',
+          cancelBlockReason: line.canCancel ? null : 'CANCELED',
+          pendingQty: line.quantity - line.canceledQty,
+          cancelableQty: line.quantity - line.canceledQty,
+          canPutaway: line.canCancel,
+          putawayBlockReason: line.canCancel ? null : 'CANCELED',
+        }) as never;
+      },
     },
-  });
+    undefined,
+    permissions
+  );
   const root = createRootRoute({ component: Outlet });
   const index = createRoute({
     getParentRoute: () => root,
@@ -226,6 +232,21 @@ it('직접/발주 입고 취소는 각 출처 API를 쓰고 취소 이력을 남
     ).not.toBeInTheDocument()
   );
   expect(screen.getAllByText('취소됨').length).toBeGreaterThan(0);
+});
+it('조회 권한만 있으면 입고 취소 대신 권한이 없다고 보인다', async () => {
+  await mount(
+    (async () => ({
+      items: [receipt('d', 'direct')],
+      total: 1,
+      serverTime: new Date().toISOString(),
+    })) as ApiClient['request'],
+    noStaffNames,
+    { inboundShipmentOperate: false }
+  );
+
+  expect(await screen.findByText('직접상품')).toBeInTheDocument();
+  expect(await screen.findByText('취소 권한 없음')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /입고 취소/ })).toBeNull();
 });
 it('조회 오류를 빈 이력으로 표시하지 않는다', async () => {
   await mount((async () => {
