@@ -26,9 +26,8 @@ const blocksOf = (markdown: string) => toDescriptionBlocks(markdown, parseMarkdo
 const kindsOf = (markdown: string) => blocksOf(markdown).map(({ kind }) => kind);
 
 describe('finishDraft', () => {
-  it('접히는 구역도 제목도 없으면 남은 사진을 끝에, 끝의 짧은 해시태그 위에 둔다', () => {
+  it('접히는 구역도 제목도 없으면 남은 사진을 끝에 둔다', () => {
     expect(finish('글', [photo(1)]).markdown).toBe(`글\n\n${img(1)}`);
-    expect(finish('글\n\n#가 #나', [photo(1)]).markdown).toBe(`글\n\n${img(1)}\n\n#가 #나`);
     expect(finish('## 사용 방법', [photo(1)]).markdown).toBe(`## 사용 방법\n\n${img(1)}`);
   });
 
@@ -371,12 +370,26 @@ describe('finishDraft', () => {
     expect(keywords).toEqual(['브러쉬', '속눈썹', '펌']);
   });
 
-  it.each(['#제목이에요\n\n글', '#가 #나 #다\n===\n글', '# 색소 #1 #2\n글'])(
-    '제목은 해시태그로 보지 않는다: %p',
-    (text) => {
-      expect(finish(text)).toEqual({ markdown: text, keywords: [] });
+  it.each(['#가', '#가 #나', '#가\n#나', '#가 [[src-1]]\n[[src-2]]\n\n'])(
+    '마지막 문단이 해시태그뿐이면 하나나 둘이어도 검색 키워드로 돌려준다: %p',
+    (tags) => {
+      const { markdown, keywords } = finish(`# 제목\n\n글\n\n${tags}`, [photo(1)]);
+
+      expect(markdown).toBe(lines('# 제목', '', '글', '', img(1)));
+      expect(keywords).toEqual(tags.includes('#나') ? ['가', '나'] : ['가']);
     },
   );
+
+  it.each([
+    '#제목이에요\n\n글',
+    '글\n\n#가 #나\n\n끝',
+    '글\n\n#가 좋아요',
+    '글\n\n#가 #나\n---',
+    '#가 #나 #다\n===\n글',
+    '# 색소 #1 #2\n글',
+  ])('제목과 글 가운데의 짧은 해시태그는 그대로 둔다: %p', (text) => {
+    expect(finish(text)).toEqual({ markdown: text, keywords: [] });
+  });
 
   it('메모 주석을 지우고, 남는 글이 없으면 빈 글을 돌려준다', () => {
     expect(finish('<!-- 확인 필요 -->\n글').markdown).toBe('글');

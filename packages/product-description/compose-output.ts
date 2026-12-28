@@ -3,7 +3,6 @@ import { createProductImageDirective } from './directive';
 import type { DraftPhoto, DraftSource } from './draft-source';
 import { parseHashtagParagraph } from './hashtag-paragraph';
 
-const HASHTAG_LINE = /^#[^\s#]\S*(\s+#[^\s#]\S*)*\s*$/;
 const NEXT = String.raw`(?=([^\s.,!?。|)\]*_~]?))`;
 const MARK = String.raw`(?:\[\[src-\d+(?:,[ \t]*src-\d+)*\]\](?!\()|(?<!\[)\[src-\d+\](?!\(|:[ \t]*<?https?:))`;
 const MARKER = new RegExp(String.raw`([ \t]*)${MARK}(?:[ \t]*${MARK})*${NEXT}`, 'g');
@@ -111,15 +110,7 @@ function appendDirectives(markdown: string, directives: string[], parse: Parse):
     return insertAt(lines, new Map([[photoFree, directives]])).join('\n');
   }
 
-  // Medusa tsconfig 가 ES2021 이라 findLastIndex 를 쓰면 Medusa 빌드가 깨진다
-  let hashtagAt = lines.length - 1;
-  while (hashtagAt >= 0 && !HASHTAG_LINE.test(lines[hashtagAt].trim())) {
-    hashtagAt--;
-  }
-
-  const end = hashtagAt === -1 ? lines.length : hashtagAt;
-
-  return insertAt(lines, new Map([[end, directives]])).join('\n');
+  return insertAt(lines, new Map([[lines.length, directives]])).join('\n');
 }
 
 function remove(text: string, pattern: RegExp): string {
@@ -135,11 +126,15 @@ const dropMarks = (text: string) => dropPhotos(remove(text, MARKER));
 function takeHashtags(markdown: string): { lines: string[]; keywords: string[] } {
   const lines: string[] = [];
   const keywords = new Set<string>();
+  const source = markdown.split('\n');
+  const isLast = (at: number) => source.slice(at).every((line) => isBlank(line.replace(MARKER, '')));
   let run: string[] = [];
 
-  const flush = (next: string) => {
-    const isUnderlined = /^\s*(=+|-+)\s*$/.test(next);
-    const tags = isUnderlined ? null : parseHashtagParagraph(run.join(' ').replace(MARKER, ' '));
+  const flush = (at: number) => {
+    const isUnderlined = /^\s*(=+|-+)\s*$/.test(source[at] ?? '');
+    const tags = isUnderlined
+      ? null
+      : parseHashtagParagraph(run.join(' ').replace(MARKER, ' '), isLast(at) ? 1 : undefined);
 
     if (tags) {
       tags.forEach((tag) => keywords.add(tag.slice(1).replace(/[,，.、]+$/, '')));
@@ -151,18 +146,18 @@ function takeHashtags(markdown: string): { lines: string[]; keywords: string[] }
     run = [];
   };
 
-  for (const line of markdown.split('\n')) {
+  for (const [at, line] of source.entries()) {
     const tokens = line.replace(MARKER, ' ').trim().split(/\s+/);
 
     if (tokens.every((token) => /^#[^\s#]+$/.test(token))) {
       run.push(line);
     } else {
-      flush(line);
+      flush(at);
       lines.push(line);
     }
   }
 
-  flush('');
+  flush(source.length);
 
   return { lines, keywords: [...keywords].filter(Boolean) };
 }
