@@ -41,6 +41,7 @@ describe('BulkUpsertMatchingDto', () => {
     ['expectedLinks that are not a list', { items: [item({ expectedLinks: true })] }],
     ['an expected link without a quantity', { items: [item({ expectedLinks: [{ skuId: randomUUID() }] })] }],
     ['an expected link without a stock', { items: [item({ expectedLinks: [{ quantity: 1 }] })] }],
+    ['null expectedLinks', { items: [item({ expectedLinks: null })] }],
     ['a null expected link', { items: [item({ expectedLinks: [null] })] }],
     ['a non boolean expectNotLive', { items: [item({ expectNotLive: 'yes' })] }],
     ['a non boolean keepUnlinked', { items: [item({ keepUnlinked: 'yes' })] }],
@@ -48,6 +49,12 @@ describe('BulkUpsertMatchingDto', () => {
     ['a link without skuId or newSku', { items: [item({ links: [{ quantity: 1 }] })] }],
   ])('rejects %s', async (_name, body) => {
     await expect(validate(body)).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('accepts as many expected links as may be stored', async () => {
+    const links = Array.from({ length: 101 }, () => ({ skuId: randomUUID(), quantity: 1 }));
+
+    await expect(validate({ items: [item({ links, expectedLinks: links })] })).resolves.toBeDefined();
   });
 
   it('keeps the inherited policy', async () => {

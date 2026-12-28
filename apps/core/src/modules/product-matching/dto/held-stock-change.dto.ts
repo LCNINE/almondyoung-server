@@ -1,7 +1,6 @@
 import { ApiProperty, OmitType } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
-  ArrayMaxSize,
   IsArray,
   IsDateString,
   IsInt,
@@ -10,6 +9,7 @@ import {
   IsUUID,
   Matches,
   Min,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import { MatchingPolicyDto } from './upsert-matching.dto';
@@ -40,15 +40,14 @@ export class HeldStockPolicyDto extends OmitType(MatchingPolicyDto, ['comingSoon
 
 export class HeldStockExpectedDto {
   @ApiProperty({ description: '화면이 마지막으로 읽은 재고 연결', type: [HeldStockLinkDto], required: false })
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @IsArray()
-  @ArrayMaxSize(100)
   @ValidateNested({ each: true })
   @Type(() => HeldStockLinkDto)
   links?: HeldStockLinkDto[];
 
   @ApiProperty({ description: '화면이 마지막으로 읽은 판매 정책 값', type: HeldStockPolicyDto, required: false })
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @IsObject()
   @ValidateNested()
   @Type(() => HeldStockPolicyDto)
@@ -65,15 +64,14 @@ export class HeldStockChangeDto {
     type: [HeldStockLinkDto],
     required: false,
   })
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @IsArray()
-  @ArrayMaxSize(100)
   @ValidateNested({ each: true })
   @Type(() => HeldStockLinkDto)
   links?: HeldStockLinkDto[];
 
   @ApiProperty({ description: '바꿀 판매 정책 값', type: HeldStockPolicyDto, required: false })
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @IsObject()
   @ValidateNested()
   @Type(() => HeldStockPolicyDto)

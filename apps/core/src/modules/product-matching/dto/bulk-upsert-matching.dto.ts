@@ -1,7 +1,6 @@
 import { ApiProperty, OmitType } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
-  ArrayMaxSize,
   ArrayUnique,
   IsArray,
   IsBoolean,
@@ -9,6 +8,7 @@ import {
   IsOptional,
   IsUUID,
   Validate,
+  ValidateIf,
   ValidateNested,
   ValidationArguments,
   ValidatorConstraint,
@@ -41,9 +41,8 @@ export class BulkUpsertMatchingItemDto extends OmitType(UpsertMatchingDto, ['lin
     type: [HeldStockLinkDto],
     required: false,
   })
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @IsArray()
-  @ArrayMaxSize(100)
   @ValidateNested({ each: true })
   @Type(() => HeldStockLinkDto)
   expectedLinks?: HeldStockLinkDto[];
