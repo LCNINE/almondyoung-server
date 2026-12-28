@@ -40,6 +40,7 @@ function build(before: object[], after: object[] = before, stock: { warehouseId:
   const calls: string[] = [];
   const inserts: { table: string; values: unknown }[] = [];
   const reads = [before, after];
+  const joins: SQL[] = [];
   const dialect = new PgDialect();
   const tx = {
     execute: (query: SQL) => {
@@ -58,7 +59,11 @@ function build(before: object[], after: object[] = before, stock: { warehouseId:
 
           return query;
         },
-        leftJoin: () => query,
+        leftJoin: (_table: unknown, on: SQL) => {
+          joins.push(on);
+
+          return query;
+        },
         where: () => query,
         groupBy: () => query,
         then: (resolve: (value: object[]) => unknown) => Promise.resolve(rows).then(resolve),
@@ -84,7 +89,7 @@ function build(before: object[], after: object[] = before, stock: { warehouseId:
   ) =>
     withStockEventEdits(tx as unknown as DbTx, { eventIds: [EVENT], work: '입고 취소', actorId: ACTOR, ...input }, fn);
 
-  return { tx: tx as unknown as DbTx, run, calls, inserts };
+  return { tx: tx as unknown as DbTx, run, calls, inserts, joins };
 }
 
 const onlyRow = (inserts: { table: string; values: unknown }[]) => {
@@ -263,6 +268,17 @@ describe('readStockEventSnapshots', () => {
       { eventId: EVENT, warehouseId: OLD_WAREHOUSE, supplierId: null, quantity: 20, unitCost: 1200 },
     ]);
   });
+});
+
+it('한 기록에 회차 줄이 둘이면 먼저 생긴 줄만 읽는다', async () => {
+  const { tx, joins } = build([received]);
+
+  await readStockEventSnapshots(tx, [EVENT]);
+
+  const conditions = joins.map((on) => new PgDialect().sqlToQuery(on).sql);
+  expect(conditions).toContainEqual(
+    expect.stringMatching(/"irl"\."event_id" = "e"\."id".*not exists .*"earlier_line"/s),
+  );
 });
 
 describe('remainingQuantitySql', () => {

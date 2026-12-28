@@ -1,24 +1,13 @@
 import { Injectable } from '@nestjs/common';
-import {
-  and,
-  desc,
-  eq,
-  exists,
-  gt,
-  gte,
-  ilike,
-  inArray,
-  isNotNull,
-  isNull,
-  lt,
-  notExists,
-  or,
-  sql,
-  type SQL,
-} from 'drizzle-orm';
-import { alias, type AnyPgColumn } from 'drizzle-orm/pg-core';
+import { and, desc, eq, exists, gt, gte, ilike, inArray, isNotNull, isNull, lt, or, sql, type SQL } from 'drizzle-orm';
+import { type AnyPgColumn } from 'drizzle-orm/pg-core';
 import { DbService, InjectTypedDb } from '@app/db';
-import { original, receiptLine, remainingQuantitySql } from '../../core/services/stock-event-edits';
+import {
+  isReceiptLineOfEvent,
+  original,
+  receiptLine,
+  remainingQuantitySql,
+} from '../../core/services/stock-event-edits';
 import { wmsSchema, wmsTables, type DbTx } from '../../schema/inventory.schema';
 import { placeName } from '../../shared/location/place-name';
 import { readPrimaryBarcodes } from '../../sku-catalog/services/sku-primary-barcode';
@@ -105,7 +94,6 @@ function directionSql(
 
 export function stockEventListQueries(tx: DbTx, query: StockEventListQueryDto) {
   const { warehouseId, supplierId, actorId, noteStatus, eventId, page, limit } = query;
-  const earlierLine = alias(wmsTables.inboundReceiptLines, 'earlier_line');
   const memo = sql<
     string | null
   >`case when ${receiptLine.id} is not null then ${receiptLine.memo} else ${stockEventDetails.memo} end`;
@@ -117,8 +105,8 @@ export function stockEventListQueries(tx: DbTx, query: StockEventListQueryDto) {
       .where(eq(stockEventNotes.eventId, original.id)),
   );
   const noteStatusSql = sql<StockEventNoteStatus>`case
-    when not (${hasMemo}) and ${hasDoneNote} then 'done'
     when ${stockEventDetails.inProgress} then 'in_progress'
+    when not (${hasMemo}) and ${hasDoneNote} then 'done'
     else 'none' end`;
   const eventLocationId = sql`case when ${original.toWarehouseId} = ${warehouses.id} then ${original.toLocationId} else ${original.fromLocationId} end`;
 
@@ -155,24 +143,7 @@ export function stockEventListQueries(tx: DbTx, query: StockEventListQueryDto) {
     .leftJoin(skuGroups, eq(skuGroups.id, skus.groupId))
     .leftJoin(stockJournals, eq(stockJournals.id, original.journalId))
     .leftJoin(stockEventDetails, eq(stockEventDetails.eventId, original.id))
-    .leftJoin(
-      receiptLine,
-      and(
-        eq(receiptLine.eventId, original.id),
-        // 한 기록에 회차 줄이 둘인 옛 데이터는 먼저 생긴 줄만 쓴다
-        notExists(
-          tx
-            .select({ one: sql`1` })
-            .from(earlierLine)
-            .where(
-              and(
-                eq(earlierLine.eventId, original.id),
-                sql`(${earlierLine.createdAt}, ${earlierLine.id}) < (${receiptLine.createdAt}, ${receiptLine.id})`,
-              ),
-            ),
-        ),
-      ),
-    )
+    .leftJoin(receiptLine, isReceiptLineOfEvent)
     .leftJoin(inboundReceipts, eq(inboundReceipts.id, receiptLine.receiptId))
     .innerJoin(
       warehouses,

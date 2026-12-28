@@ -83,6 +83,12 @@ describe('입출고 목록이 만드는 SQL', () => {
     expect(build({ ...period, search: '  ' }).totals.sql).not.toContain('ilike');
   });
 
+  it('처리여부는 처리중을 완료보다 먼저 본다', () => {
+    expect(build(period).rows.sql).toMatch(
+      /case\s+when [^\n]*"in_progress" then 'in_progress'\s+when [^]*?then 'done'/,
+    );
+  });
+
   it('수정·삭제 목록은 종류로 고르고, 기간이 없으면 날짜를 걸지 않는다', () => {
     const { rows } = stockEventEditListQuery(tx, { kind: 'delete', page: 2, limit: 20 });
     const { sql, params } = rows.toSQL();

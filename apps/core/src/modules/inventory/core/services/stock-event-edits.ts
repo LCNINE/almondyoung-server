@@ -19,10 +19,18 @@ type TrackedEvent = StockEventSnapshot & OnHandSides;
 export const original = alias(wmsTables.stockEvents, 'e');
 export const receiptLine = alias(wmsTables.inboundReceiptLines, 'irl');
 const reversal = alias(wmsTables.stockEvents, 'reversal');
+const earlierLine = alias(wmsTables.inboundReceiptLines, 'earlier_line');
 const correction = alias(wmsTables.stockEvents, 'correction');
 
 const sameSides = sql`(${correction.fromState} is null) = (${original.fromState} is null) and (${correction.toState} is null) = (${original.toState} is null)`;
 const oppositeSides = sql`(${correction.fromState} is null) = (${original.toState} is null) and (${correction.toState} is null) = (${original.fromState} is null)`;
+
+/** 기록과 회차 줄을 잇는 조건. 한 기록에 회차 줄이 둘인 옛 데이터는 먼저 생긴 줄만 쓴다 */
+export const isReceiptLineOfEvent: SQL = sql`${receiptLine.eventId} = ${original.id} and not exists (
+  select 1 from ${wmsTables.inboundReceiptLines} "earlier_line"
+  where ${earlierLine.eventId} = ${original.id}
+    and (${earlierLine.createdAt}, ${earlierLine.id}) < (${receiptLine.createdAt}, ${receiptLine.id})
+)`;
 
 /** 원래 기록 alias `e`, 회차 줄 alias `irl` 을 전제로 한 남은 수량 */
 export const remainingQuantitySql: SQL<number> = sql<number>`(case
@@ -60,7 +68,7 @@ async function readTrackedEvents(tx: DbTx, eventIds: readonly string[]): Promise
     })
     .from(original)
     .leftJoin(details, eq(details.eventId, original.id))
-    .leftJoin(receiptLine, eq(receiptLine.eventId, original.id))
+    .leftJoin(receiptLine, isReceiptLineOfEvent)
     .leftJoin(receipts, eq(receipts.id, receiptLine.receiptId))
     .where(inArray(original.id, [...eventIds]));
 }
