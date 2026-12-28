@@ -15,4 +15,9 @@ describe('findNewSkuGap', () => {
       '재고 이름은 255자까지 쓸 수 있어요.'
     );
   });
+
+  it('이모지는 보이는 대로 한 글자로 센다', () => {
+    expect(findNewSkuGap(['😀'.repeat(255)], VALUES)).toBeNull();
+    expect(findNewSkuGap(['😀'.repeat(256)], VALUES)).not.toBeNull();
+  });
 });

@@ -85,7 +85,7 @@ export function findNewSkuGap(
     return '재고 이름을 써 주세요.';
   }
 
-  if (names.some((name) => name.trim().length > NAME_LIMIT)) {
+  if (names.some((name) => [...name.trim()].length > NAME_LIMIT)) {
     return `재고 이름은 ${NAME_LIMIT}자까지 쓸 수 있어요.`;
   }
 
