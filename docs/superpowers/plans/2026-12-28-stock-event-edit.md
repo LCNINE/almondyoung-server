@@ -261,4 +261,4 @@ export function withStockEventEdits<T>(
 
 - [ ] `npm run type-check` 0, admin-web 타입, 물류앱 `tsc -b`, 바꾼 파일 ESLint
 - [ ] 이 브랜치가 바꾼 스펙을 앱마다 한 번씩 `--maxWorkers=2` 로
-- [ ] 돌리지 못한 통합 스펙 목록과 배포 순서(core DB 마이그레이션 2개 → core → 관리자 웹 → 물류앱)를 보고에 적는다
+- [ ] 돌리지 못한 통합 스펙 목록과 배포 순서(core DB 마이그레이션 2개 → core → 옛 core 가 모두 내려간 뒤 backfill INSERT 한 번 더 → 관리자 웹 → 물류앱)를 보고에 적는다

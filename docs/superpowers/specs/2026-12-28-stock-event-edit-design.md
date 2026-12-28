@@ -25,7 +25,7 @@
 ## 2. 저장
 
 - `stock_events.corrects_event_id uuid null` — 부분 인덱스. 넣는 곳은 `StockEventStore.createEvent` 하나.
-- `stock_event_details` — 기록 하나에 한 줄. `event_id`(PK, FK), `unit_cost int null`, `supplier_id uuid null`, `memo varchar(255) null`, `in_progress boolean not null default false`, `updated_at`.
+- `stock_event_details` — 기록 하나에 한 줄. `event_id`(PK, FK), `unit_cost bigint null`(공급가와 같은 폭), `supplier_id uuid null`, `memo varchar(255) null`, `in_progress boolean not null default false`, `updated_at`.
 - `stock_event_notes` — 처리완료한 작업메모. `id, event_id, memo, actor_id, created_at`.
 - `stock_event_edits` — 수정·삭제 내역. `id, event_id, kind('edit'|'delete'), work, actor_id, created_at`, 그리고 `warehouse_id / supplier_id / quantity / unit_cost / stock_qty` 의 `_before`·`_after`.
 - 입고 기록의 작업메모 정본은 지금처럼 `inbound_receipt_lines.memo` 다. `stock_event_details.memo` 는 입고가 아닌 기록에만 쓴다.
@@ -39,7 +39,7 @@
 
 ### 배포 전에 취소한 기록
 
-목록에서 역분개를 숨기면 배포 전에 취소한 기록이 어디에도 보이지 않게 된다. 마이그레이션이 기존 역분개를 `stock_event_edits` 에 `kind='delete'`, `work='이전 취소'` 로 한 번 옮긴다. 재고 전후와 취소한 사람은 모르면 비운다.
+목록에서 역분개를 숨기면 배포 전에 취소한 기록이 어디에도 보이지 않게 된다. 마이그레이션이 기존 역분개를 `stock_event_edits` 에 `kind='delete'`, `work='이전 취소'` 로 한 번 옮긴다. 재고 전후와 취소한 사람은 모르면 비운다. 마이그레이션과 core 배포 사이에 옛 core 가 취소한 기록은 여기 빠지므로, 배포가 끝난 뒤 같은 INSERT 를 한 번 더 실행한다(이미 있는 것은 건너뛴다).
 
 ## 3. 수정·삭제 내역을 남기는 곳
 
