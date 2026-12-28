@@ -397,6 +397,32 @@ it('드래프트가 없는 판매 중 상품은 보여 주기만 하고, 누르�
   expect(screen.queryByText('저장')).toBeNull();
 });
 
+it('볼 수만 있으면 수량 할인을 고치거나 드래프트를 만들게 하지 않는다', async () => {
+  cleanup();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MoreSettings
+        masterId="m-1"
+        versionId="ver-1"
+        info={toEditorDraft(loadedFixture()).info}
+        reporters={reporters}
+        live={versionFixture({ status: 'active' })}
+        isViewOnly
+        onPrepare={jest.fn()}
+        onChange={jest.fn()}
+      />
+    </QueryClientProvider>
+  );
+  openFold('더 설정하기');
+  openFold('수량 할인');
+  await waitFor(() =>
+    expect(screen.queryByText('수량 할인을 불러오고 있어요.')).toBeNull()
+  );
+
+  expect(screen.queryByText('저장')).toBeNull();
+  expect(screen.queryByText('드래프트 만들고 고치기')).toBeNull();
+});
+
 describe('멤버십 전용 구매', () => {
   const save = jest.mocked(products.masters.updateRequiresMembership);
   const LABEL = '멤버십 전용 구매';

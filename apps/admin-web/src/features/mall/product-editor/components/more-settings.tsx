@@ -261,7 +261,7 @@ export function MoreSettings({
         </Fold>
 
         <Fold id={DISCOUNT_ID} title="수량 할인">
-          {onPrepare && <PrepareNotice onPrepare={onPrepare} />}
+          {onPrepare && !isViewOnly && <PrepareNotice onPrepare={onPrepare} />}
           <QuantityDiscountSection
             masterId={masterId}
             versionId={versionId}
@@ -272,7 +272,7 @@ export function MoreSettings({
         </Fold>
 
         <Fold id={ADDONS_ID} title="추가 상품">
-          {onPrepare && <PrepareNotice onPrepare={onPrepare} />}
+          {onPrepare && !isViewOnly && <PrepareNotice onPrepare={onPrepare} />}
           <fieldset disabled={isViewOnly} className="min-w-0">
             <ProductDetailAddons
               masterId={masterId}

@@ -826,7 +826,7 @@ export function ProductEditor({
                 info={info}
                 reporters={claimingReporters}
                 live={live?.version}
-                isViewOnly={isViewOnly}
+                isViewOnly={readOnly}
                 onPrepare={
                   hasDraft
                     ? undefined

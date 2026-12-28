@@ -177,11 +177,17 @@ jest.mock('../components/shipping-section', () => ({
   ShippingSection: () => null,
 }));
 jest.mock('../components/more-settings', () => ({
-  MoreSettings: ({ reporters }: { reporters?: typeof mockReport }) => {
+  MoreSettings: ({
+    reporters,
+    isViewOnly,
+  }: {
+    reporters?: typeof mockReport;
+    isViewOnly: boolean;
+  }) => {
     mockReport.discount = reporters?.discount;
     mockReport.addons = reporters?.addons;
 
-    return null;
+    return <p>더 설정하기 {isViewOnly ? '보기만' : '고치기'}</p>;
   },
 }));
 jest.mock('../../products-detail/components/description', () => ({
@@ -1023,6 +1029,13 @@ describe('옵션 표', () => {
       );
     }
   );
+
+  it('상품을 고칠 권한이 없으면 가격 권한이 있어도 더 설정하기는 보기만 한다', () => {
+    mockDenied = ['catalog.product.write'];
+    mount();
+
+    expect(screen.getByText('더 설정하기 보기만')).toBeTruthy();
+  });
 
   it('두 권한이 모두 있으면 옵션을 바꾼다', () => {
     mount();
