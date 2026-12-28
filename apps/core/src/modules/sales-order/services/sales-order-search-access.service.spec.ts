@@ -12,7 +12,7 @@ function harness(grants: ReadonlySet<string> | null = new Set(['order.order.read
     }),
   };
   const db = {
-    currentDatabaseKey: jest.fn(() => 'tenant-one'),
+    currentDatabaseKey: jest.fn((): string | undefined => 'tenant-one'),
     run: jest.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn({})),
   };
   const listView = {
@@ -165,6 +165,15 @@ describe('SalesOrderSearchAccessService', () => {
     await expect(service.list(phone, user, 'post')).rejects.toBeInstanceOf(ForbiddenException);
     expect(audit.logUserActionRequired).not.toHaveBeenCalled();
     expect(listView.list).not.toHaveBeenCalled();
+  });
+
+  it('audits and searches on a single database without a router when the tenant is known', async () => {
+    const { service, user, db, audit, listView } = harness(new Set(['order.order.read', 'customer.pii.read']));
+    db.currentDatabaseKey.mockReturnValue(undefined);
+
+    await expect(service.list(phone, user, 'post')).resolves.toEqual({ data: [], total: 0 });
+    expect(audit.logUserActionRequired).toHaveBeenCalledTimes(1);
+    expect(listView.list).toHaveBeenCalledTimes(1);
   });
 
   it('fails closed when the permission snapshot is unavailable', async () => {

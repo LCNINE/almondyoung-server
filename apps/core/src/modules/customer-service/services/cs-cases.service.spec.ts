@@ -44,6 +44,20 @@ describe('CsCasesService.createBusinessLink CS 주문 경계', () => {
     expect(state.get(wmsTables.businessLinks)).toHaveLength(1);
   });
 
+  it('allows the pair on a single database without a router when the tenant is known', async () => {
+    const { service, db, state, caseId, orderId, actorId } = makeOrderLinkGuardFixture(customerId, customerId);
+    (db as any).currentDatabaseKey = () => undefined;
+
+    await service.createBusinessLink(
+      caseId,
+      { target: { type: 'sales_order', id: orderId }, relationName: 'opened_for_sales_order' },
+      undefined,
+      actorId,
+    );
+
+    expect(state.get(wmsTables.businessLinks)).toHaveLength(1);
+  });
+
   it.each([null, 'dddddddd-0000-4000-8000-000000000001'])('rejects missing or mismatched customer ID', async (id) => {
     const { service, state, caseId, orderId, actorId } = makeOrderLinkGuardFixture(id, customerId);
 
