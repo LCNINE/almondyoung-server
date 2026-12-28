@@ -1,3 +1,4 @@
+import type { ReceiptSource } from '../domains/inbound/types';
 import type { StockDetailRow } from '../domains/inventory/types';
 
 export type StockFilter =
@@ -150,6 +151,10 @@ export interface StockEventRow {
   cancelled: boolean;
   isReversal: boolean;
   memo?: string | null;
+  /** 입고 회차 줄의 기록에만 있다 */
+  lineId?: string | null;
+  /** 옛 서버는 보내지 않는다 */
+  source?: ReceiptSource | null;
 }
 
 export interface StockEventsPage {

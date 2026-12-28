@@ -127,7 +127,6 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
     }));
   const runtime = useWorkRuntime();
   const session = useSession();
-  const [receivedAt, setReceivedAt] = useState<string | null>(null);
   const [rotating, setRotating] = useState(false);
   const [currentLines, setCurrentLines] = useState<
     import('./receiptHistory').ReceiptHistoryLine[]
@@ -210,7 +209,6 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
           ? (op.result as SimpleInboundResult).id
           : undefined);
       let historyLines: import('./receiptHistory').ReceiptHistoryLine[] = [];
-      let receivedAt: string | null = null;
       if (latest.staged.length) {
         if ((await runtime.store.pending(scope)).length)
           throw new CheckStop('처리 내역을 먼저 확인해 주세요.');
@@ -238,7 +236,6 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
         )
           throw new CheckStop('입고내역을 확인해 주세요.');
         historyLines = receipt.lines;
-        receivedAt = receipt.occurredAt;
       }
       if (
         !live ||
@@ -251,7 +248,6 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
         throw new CheckStop('처리 내역을 먼저 확인해 주세요.');
       if (!live || thisGeneration !== generation) return;
       setCurrentLines(historyLines);
-      setReceivedAt(receivedAt);
       if (live && thisGeneration === generation) setReconciled(true);
     };
     const runReconcile = () => {
@@ -707,10 +703,14 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
                   const current = currentLines.find(
                     (item) => item.id === saved.lineId
                   );
+                  const received = current?.quantity ?? saved.quantity;
+                  const canceledQty = current?.canceledQty ?? 0;
+                  const allCanceled =
+                    canceledQty > 0 && canceledQty >= received;
                   const line = {
                     ...saved,
+                    quantity: received - canceledQty,
                     putawayDoneQty: current?.putawayFromOriginQty ?? 0,
-                    canceledQty: current?.canceledQty ?? 0,
                     returnedQty: current?.returnedQty ?? 0,
                   };
                   const photo = cart.find(
@@ -730,7 +730,7 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
                         <span className="block font-mono text-[11px] text-[#71717a]">
                           {line.skuCode}
                         </span>
-                        {line.canceledQty > 0 ||
+                        {allCanceled ||
                         line.putawayDoneQty >= line.quantity ? null : (
                           <WaitingOrdersNote waiting={waiting.of(line.skuId)} />
                         )}
@@ -750,6 +750,11 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
                             실물을 확인해 주세요.
                           </span>
                         )}
+                        {canceledQty > 0 && !allCanceled && (
+                          <span className="block text-[11px] text-[#71717a]">
+                            {canceledQty}개 취소함
+                          </span>
+                        )}
                         {line.returnedQty > 0 && (
                           <span className="block text-[11px] text-[#71717a]">
                             {line.returnedQty}개 회송됨
@@ -757,11 +762,10 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
                         )}
                       </span>
                       <span className="text-lg font-bold text-[#27272a] tabular-nums">
-                        {line.quantity}
+                        {allCanceled ? received : line.quantity}
                       </span>
                       {current &&
-                      receivedAt &&
-                      line.canceledQty === 0 &&
+                      !allCanceled &&
                       line.putawayDoneQty < line.quantity ? (
                         <button
                           type="button"
@@ -772,15 +776,13 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
                               lineId: line.lineId,
                               source: current.source,
                               skuName: line.skuName,
-                              originLocationCode: current.originLocationCode,
-                              receivedAt,
                             })
                           }
                         >
                           잘못 입고 · 취소
                         </button>
                       ) : null}
-                      {(line.canceledQty ?? 0) > 0 ? (
+                      {allCanceled ? (
                         <span className={`${PILL} bg-[#eff1f2] text-[#68706d]`}>
                           취소됨
                         </span>

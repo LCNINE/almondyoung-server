@@ -175,13 +175,13 @@ it('직접/발주 입고 취소는 각 출처 API를 쓰고 취소 이력을 남
   await waitFor(() =>
     expect(
       within(screen.getByRole('dialog')).getByRole('button', {
-        name: '전량 취소',
+        name: '취소하기',
       })
     ).toBeEnabled()
   );
   await userEvent.click(
     within(screen.getByRole('dialog')).getByRole('button', {
-      name: '전량 취소',
+      name: '취소하기',
     })
   );
   await waitFor(() =>
@@ -199,19 +199,19 @@ it('직접/발주 입고 취소는 각 출처 API를 쓰고 취소 이력을 남
   );
   await waitFor(() =>
     expect(screen.getByRole('dialog')).toHaveTextContent(
-      '발주 미입고 수량이 복원'
+      '취소한 수량은 발주에서 미입고로 돌아가요'
     )
   );
   await waitFor(() =>
     expect(
       within(screen.getByRole('dialog')).getByRole('button', {
-        name: '전량 취소',
+        name: '취소하기',
       })
     ).toBeEnabled()
   );
   await userEvent.click(
     within(screen.getByRole('dialog')).getByRole('button', {
-      name: '전량 취소',
+      name: '취소하기',
     })
   );
   await waitFor(() =>
@@ -542,4 +542,21 @@ it('입고 종류 알약을 누르면 그 종류만 다시 불러오고 첫 페�
     'aria-pressed',
     'true'
   );
+});
+
+it('일부만 취소한 입고는 흐리게 하지 않고 남은 수량을 더 취소할 수 있다', async () => {
+  const item = receipt('d', 'direct');
+  item.lines[0] = { ...item.lines[0], canceledQty: 1 };
+  await mount((async () => ({
+    items: [item],
+    total: 1,
+    serverTime: new Date().toISOString(),
+  })) as ApiClient['request']);
+
+  expect(await screen.findByText('직접상품')).toHaveClass('text-[#27272a]');
+  expect(screen.getByText('일부 취소')).toBeInTheDocument();
+  expect(screen.getByText('적치 대기')).toBeInTheDocument();
+  expect(
+    screen.getByRole('button', { name: '직접상품 입고 취소' })
+  ).toBeInTheDocument();
 });

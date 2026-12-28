@@ -150,6 +150,32 @@ describe('TodayPutaways', () => {
     ).toBeInTheDocument();
   });
 
+  it('날이 지난 적치는 재고 이동으로 옮기라고 알려 준다', async () => {
+    setup(async () => {
+      throw new ApiError(
+        'POST /inbound/putaway/cancel → 400',
+        400,
+        'BAD_REQUEST'
+      );
+    });
+    await screen.findByText('오늘 적치한 것');
+
+    await userEvent.click(
+      within(item('퍼마블렌드')).getByRole('button', { name: '적치 취소' })
+    );
+    await userEvent.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', {
+        name: '적치 취소',
+      })
+    );
+
+    expect(
+      await screen.findByText(
+        '적치한 날이 지나 물류앱에서 취소할 수 없어요. 재고 이동으로 옮겨 주세요'
+      )
+    ).toBeInTheDocument();
+  });
+
   it('다른 기기가 먼저 취소했으면 이미 취소했다고 알려 준다', async () => {
     setup(async (markCanceled) => {
       markCanceled();

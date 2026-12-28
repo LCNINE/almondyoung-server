@@ -1046,6 +1046,49 @@ for (const returned of [3, 10]) {
   });
 }
 
+it('일부만 취소한 입고는 남은 수량으로 보이고 이어서 적치하거나 취소한다', async () => {
+  await renderScreen([], { quantity: 10, canceledQty: 3, pendingQty: 7 });
+
+  expect(await screen.findByText('3개 취소함')).toBeInTheDocument();
+  expect(screen.getByText('7')).toBeInTheDocument();
+  expect(screen.queryByText('취소됨')).toBeNull();
+  expect(screen.getByRole('button', { name: '적치' })).toBeEnabled();
+  expect(
+    screen.getByRole('button', { name: '잘못 입고 · 취소' })
+  ).toBeEnabled();
+});
+
+it('일부 취소하고 나머지를 모두 적치한 입고는 완료다', async () => {
+  await renderScreen([], {
+    quantity: 10,
+    canceledQty: 3,
+    putawayFromOriginQty: 7,
+    pendingQty: 0,
+    canPutaway: false,
+    putawayBlockReason: 'NOTHING_PENDING',
+    canCancel: false,
+    cancelBlockReason: 'ALREADY_PUTAWAY',
+  });
+
+  expect(await screen.findByText('완료')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '잘못 입고 · 취소' })).toBeNull();
+});
+
+it('모두 취소한 입고는 취소됨이다', async () => {
+  await renderScreen([], {
+    quantity: 10,
+    canceledQty: 10,
+    pendingQty: 0,
+    canPutaway: false,
+    putawayBlockReason: 'CANCELED',
+    canCancel: false,
+    cancelBlockReason: 'CANCELED',
+  });
+
+  expect(await screen.findByText('취소됨')).toBeInTheDocument();
+  expect(screen.queryByText('10개 취소함')).toBeNull();
+});
+
 it('restores a malformed receipt as visible blocked guidance without a mutation', async () => {
   const calls: Call[] = [];
   await renderScreen(calls, {

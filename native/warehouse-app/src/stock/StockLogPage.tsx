@@ -6,6 +6,11 @@ import { Select, type SelectOption } from '../core/design/Select';
 import { ConflictError } from '../core/data/httpClient';
 import { invalidateInventory } from '../core/data/invalidateInventory';
 import {
+  CancelReceiptDialog,
+  type CancelReceiptTarget,
+} from '../domains/inbound/CancelReceiptDialog';
+import { SaveToast, useSaveToast } from '../domains/inbound/SaveToast';
+import {
   eventReason,
   STOCK_EVENTS_LIMIT,
   StockError,
@@ -158,6 +163,9 @@ export function StockLogPage() {
   const [confirming, setConfirming] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [result, setResult] = useState<BatchResult | null>(null);
+  const [receipt, setReceipt] = useState<CancelReceiptTarget | null>(null);
+  const [receiptError, setReceiptError] = useState('');
+  const { toast, show } = useSaveToast();
   const query: StockEventsQuery | null = warehouseId
     ? { warehouseId, ...terms }
     : null;
@@ -167,6 +175,11 @@ export function StockLogPage() {
   const total = events.data?.total ?? 0;
   const last = Math.max(1, Math.ceil(total / STOCK_EVENTS_LIMIT));
   const loading = events.isFetching || events.isPlaceholderData;
+
+  if (!loading && total > 0 && terms.page > last) {
+    setTerms({ ...terms, page: last });
+  }
+
   const targets = loading ? [] : rows.filter((row) => picked.has(row.id));
 
   const runSearch = () => {
@@ -177,6 +190,7 @@ export function StockLogPage() {
     const error = rangeError(from, to);
 
     setFormError(error);
+    setReceiptError('');
 
     if (error) {
       return;
@@ -225,6 +239,12 @@ export function StockLogPage() {
       return next;
     });
 
+  const reload = () => {
+    invalidateInventory(qc);
+
+    return qc.invalidateQueries({ queryKey: ['stock-groups'] });
+  };
+
   const cancelPicked = async () => {
     setCancelling(true);
 
@@ -241,8 +261,7 @@ export function StockLogPage() {
 
       setConfirming(false);
       setPicked(new Set());
-      invalidateInventory(qc);
-      await qc.invalidateQueries({ queryKey: ['stock-groups'] });
+      await reload();
       setResult(done);
     } finally {
       setCancelling(false);
@@ -261,6 +280,27 @@ export function StockLogPage() {
     <StockLayout
       page="log"
       locked={cancelling}
+      overlay={
+        receipt &&
+        warehouseId && (
+          <CancelReceiptDialog
+            target={receipt}
+            warehouseId={warehouseId}
+            onClose={() => setReceipt(null)}
+            onFinished={(outcome) => {
+              setReceipt(null);
+
+              if (outcome.ok) {
+                show({ kind: 'cancelled', detail: outcome.detail });
+              } else {
+                setReceiptError(outcome.notice);
+              }
+
+              void reload();
+            }}
+          />
+        )
+      }
       onWarehouse={() => {
         setPicked(new Set());
         setTerms((now) => ({ ...now, page: 1 }));
@@ -342,6 +382,11 @@ export function StockLogPage() {
           선택 취소
         </button>
       </div>
+      {receiptError && (
+        <div className="errline" role="alert">
+          {receiptError}
+        </div>
+      )}
       <section className="card slist">
         <table
           className="logtable"
@@ -356,13 +401,15 @@ export function StockLogPage() {
                   {c}
                 </th>
               ))}
+              <th scope="col" aria-label="입고 취소" />
             </tr>
           </thead>
           <tbody>
-            {events.isLoading && <SkeletonTableRows cols={COLS.length + 1} />}
+            {events.isLoading && <SkeletonTableRows cols={COLS.length + 2} />}
             {rows.map((row) => {
               const state = rowState(row);
               const isOwn = hasOwnCancel(row);
+              const { lineId } = row;
               const reason =
                 isOwn && !state
                   ? '입고 화면에서 취소하는 기록이에요'
@@ -375,7 +422,13 @@ export function StockLogPage() {
                     <input
                       type="checkbox"
                       aria-label={`${rowName(row)} 선택`}
-                      disabled={state !== '' || isOwn || cancelling || loading}
+                      disabled={
+                        state !== '' ||
+                        isOwn ||
+                        !!lineId ||
+                        cancelling ||
+                        loading
+                      }
                       checked={picked.has(row.id)}
                       onChange={(e) => toggle(row.id, e.target.checked)}
                     />
@@ -393,6 +446,27 @@ export function StockLogPage() {
                     {state && <b>{state}</b>}
                     {state && why ? ' · ' : ''}
                     {why}
+                  </td>
+                  <td className="act">
+                    {lineId && !state && (
+                      <button
+                        type="button"
+                        className="btn sm"
+                        aria-label={`${rowName(row)} 입고 취소`}
+                        disabled={cancelling || loading}
+                        onClick={() => {
+                          setReceiptError('');
+                          setReceipt({
+                            lineId,
+                            source: row.source ?? undefined,
+                            groupName: row.groupName,
+                            skuName: row.skuName,
+                          });
+                        }}
+                      >
+                        취소
+                      </button>
+                    )}
                   </td>
                 </tr>
               );
@@ -446,6 +520,7 @@ export function StockLogPage() {
           </div>
         </StockWindow>
       )}
+      <SaveToast toast={toast} />
       {result && (
         <BatchResultDialog
           title="선택 취소"

@@ -66,13 +66,14 @@ export function useCancelPurchaseOrderReceipt() {
   return useMutation({
     mutationFn: ({
       receiptLineId,
+      quantity,
       idempotencyKey,
       summary,
     }: WithSummary<CancelPurchaseOrderReceiptInput>) =>
       api.request<CancelPurchaseOrderReceiptResult>({
         method: 'POST',
         path: `/purchase-orders/receipt-lines/${receiptLineId}/cancel`,
-        body: { idempotencyKey },
+        body: { quantity, idempotencyKey },
         idempotencyKey,
         summary,
       }),
@@ -174,8 +175,8 @@ export function useCancelPutaway() {
 }
 
 /**
- * POST /inbound/cancel — 직전 입고 되돌리기.
- * 서버 제약: 전량만·적치 전에만. 화면은 상태 조회가 허락할 때만 버튼을 켠다.
+ * POST /inbound/cancel — 입고존에 남은 수량만큼 입고 되돌리기.
+ * 화면은 상태 조회가 알려 준 한도 안에서만 버튼을 켠다.
  */
 export function useCancelInbound() {
   const api = useApiClient();

@@ -1,6 +1,9 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ConflictError } from '../core/data/httpClient';
+import { ApiError, ConflictError } from '../core/data/httpClient';
+import { createOperationStore } from '../core/operations/operationStore';
+import { receiptFixture } from '../domains/inbound/__fixtures__/workRuntime';
+import type { ReceiptLineState } from '../domains/inbound/receiptState';
 import { renderStock, type Call } from './__fixtures__/renderStock';
 import type { StockEventRow } from './types';
 
@@ -547,5 +550,174 @@ describe('2-⑤ 입출고 목록', () => {
     );
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/stock'));
+  });
+
+  describe('입고 줄의 취소', () => {
+    const receipt = (over: Partial<StockEventRow> = {}) =>
+      event({
+        id: 'e-in',
+        groupName: '속눈썹 글루',
+        skuName: '5ml 블랙',
+        quantity: 10,
+        reason: 'simple_inbound',
+        lineId: 'ln-1',
+        source: 'direct',
+        ...over,
+      });
+
+    function openLog(
+      rows: StockEventRow[],
+      state: Partial<ReceiptLineState> = {},
+      cancel: () => unknown = () => ({ success: true })
+    ) {
+      let left = rows;
+      const view = renderStock(
+        (call) => {
+          if (call.path.startsWith('/inbound/lines/')) {
+            return receiptFixture({
+              putawayFromOriginQty: 2,
+              pendingQty: 8,
+              cancelableQty: 8,
+              ...state,
+            });
+          }
+
+          if (call.path === '/inbound/cancel') {
+            const answer = cancel();
+            left = left.map((row) => ({ ...row, quantity: 7 }));
+
+            return answer;
+          }
+
+          return eventsReply(left)(call);
+        },
+        {
+          at: '/stock/log',
+          store: createOperationStore(crypto.randomUUID()),
+          capabilities: { inboundWorkflowConsistency: true },
+        }
+      );
+
+      return view;
+    }
+
+    const cancelButton = () =>
+      screen.findByRole('button', { name: '속눈썹 글루 · 5ml 블랙 입고 취소' });
+
+    it('입고 줄은 체크하지 않고 줄 끝의 취소로 연다. 나머지 줄은 그대로다', async () => {
+      openLog([receipt(), event({ id: 'e-2', type: 'adjust' })]);
+
+      const rows = await loadedRows();
+
+      expect(within(rows[1]).getByRole('checkbox')).toBeDisabled();
+      expect(within(rows[1]).getByRole('button')).toHaveTextContent('취소');
+      expect(within(rows[2]).getByRole('checkbox')).toBeEnabled();
+      expect(within(rows[2]).queryByRole('button')).toBeNull();
+    });
+
+    it('적은 수량만 취소하고 알린 뒤 목록을 다시 받는다', async () => {
+      const { calls } = openLog([receipt()]);
+
+      fireEvent.click(await cancelButton());
+
+      const input = await screen.findByLabelText('취소할 수량');
+
+      expect(input).toHaveValue('8');
+      fireEvent.change(input, { target: { value: '3' } });
+
+      const submit = screen.getByRole('button', { name: '취소하기' });
+
+      await waitFor(() => expect(submit).toBeEnabled());
+      fireEvent.click(submit);
+
+      expect(await screen.findByRole('status')).toHaveTextContent(
+        '입고 취소속눈썹 글루 3개'
+      );
+      expect(
+        calls.filter((call) => call.path === '/inbound/cancel')
+      ).toMatchObject([{ body: { lineId: 'ln-1', quantity: 3 } }]);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(await screen.findByText('7')).toBeInTheDocument();
+    });
+
+    it('거절되면 이유를 남기고 목록을 다시 받는다', async () => {
+      const { calls } = openLog([receipt()], {}, () => {
+        throw new ApiError('x', 409, 'CONFLICT');
+      });
+
+      fireEvent.click(await cancelButton());
+
+      const submit = await screen.findByRole('button', { name: '취소하기' });
+
+      await waitFor(() => expect(submit).toBeEnabled());
+      fireEvent.click(submit);
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        '이 재고를 잡은 주문 때문에 취소하지 못했어요'
+      );
+      await waitFor(() =>
+        expect(listCalls(calls).length).toBeGreaterThanOrEqual(2)
+      );
+    });
+
+    it('입고 구분을 안 보내는 옛 서버의 목록에서도 열린다', async () => {
+      openLog([receipt({ source: undefined })], {
+        source: 'purchase_order',
+        putawayFromOriginQty: 0,
+        pendingQty: 10,
+        cancelableQty: undefined,
+      });
+
+      fireEvent.click(await cancelButton());
+
+      expect(await screen.findByLabelText('취소할 수량')).toHaveValue('10');
+      expect(
+        screen.getByText('취소한 수량은 발주에서 미입고로 돌아가요')
+      ).toBeInTheDocument();
+    });
+
+    it('옛 서버가 취소된 입고를 함께 보내면 취소를 다시 누를 수 없다', async () => {
+      openLog([receipt({ cancelled: true })]);
+
+      const rows = await loadedRows();
+
+      expect(within(rows[1]).getByText('취소됨')).toBeInTheDocument();
+      expect(within(rows[1]).queryByRole('button')).toBeNull();
+    });
+  });
+
+  it('마지막 쪽의 기록이 모두 사라지면 남은 마지막 쪽을 보인다', async () => {
+    let gone = false;
+    const { calls } = renderStock(
+      (call) => {
+        if (call.method === 'DELETE') {
+          gone = true;
+
+          return undefined;
+        }
+
+        if (call.path.includes('page=2')) {
+          return { data: gone ? [] : [event()], total: gone ? 20 : 21 };
+        }
+
+        return eventsReply([event({ id: 'e-0' })], gone ? 20 : 21)(call);
+      },
+      { at: '/stock/log' }
+    );
+
+    await loadedRows();
+    fireEvent.click(screen.getByRole('button', { name: '2' }));
+    await waitFor(() => expect(listCalls(calls)).toHaveLength(2));
+    await waitFor(() => expect(screen.getByRole('checkbox')).toBeEnabled());
+
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: '선택 취소' }));
+    fireEvent.click(await screen.findByRole('button', { name: '취소하기' }));
+
+    await screen.findByText('1건 취소했어요');
+    await waitFor(() =>
+      expect(listCalls(calls).at(-1)?.path).toContain('page=1')
+    );
+    expect(await screen.findByRole('checkbox')).toBeInTheDocument();
   });
 });

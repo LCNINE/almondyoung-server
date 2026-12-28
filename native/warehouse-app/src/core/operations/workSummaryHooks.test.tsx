@@ -84,6 +84,7 @@ it('쓰기 훅은 표시 이름을 요청 옵션으로만 넘기고 서버 본�
   });
   await hook(useCancelPurchaseOrderReceipt).mutateAsync({
     receiptLineId: 'rl',
+    quantity: 3,
     idempotencyKey: 'k5',
     summary,
   });

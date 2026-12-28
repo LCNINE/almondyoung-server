@@ -77,6 +77,7 @@ export interface InspectPurchaseOrderResult {
 
 export interface CancelPurchaseOrderReceiptInput {
   receiptLineId: string;
+  quantity: number;
   idempotencyKey: string;
 }
 
