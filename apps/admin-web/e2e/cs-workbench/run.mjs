@@ -363,8 +363,29 @@ async function capture(browser, width) {
             outboundComplete: 0,
           });
         case '/api/proxy/api/cs-cases':
-        case '/api/proxy/api/order-contacts/orders/so-mock-1':
           return json([]);
+        case '/api/proxy/api/cs-cases/case-mock-1':
+          return json({
+            id: 'case-mock-1',
+            status: 'open',
+            subject: '모의 상담',
+            description: null,
+            priority: 'normal',
+            contactReason: null,
+          });
+        case '/api/proxy/api/order-contacts/orders/so-mock-1':
+          return json({
+            items: [
+              {
+                id: 'contact-mock-1',
+                outcome: 'reached',
+                authorId: 'mock-user',
+                createdAt: '2026-12-09T02:00:00.000Z',
+                followUpOn: null,
+                body: '모의 연락 한 건',
+              },
+            ],
+          });
         default:
           unexpected.push(`unmocked ${url.pathname}`);
           return route.fulfill({
@@ -401,6 +422,8 @@ async function capture(browser, width) {
     await page
       .getByRole('list', { name: '이 주문의 기록 목록' })
       .waitFor({ timeout: 30_000 });
+    if (granted)
+      await page.getByText('모의 연락 한 건').waitFor({ timeout: 30_000 });
     await jump.focus();
     await page.keyboard.press('Enter');
     const focusedRow = await page.evaluate(

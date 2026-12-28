@@ -1,3 +1,5 @@
+import { ownCsDraftStorage, writableCsDraftStorage } from './cs-draft-owner';
+
 export interface CsIntakeDraft {
   userId: string;
   orderId: string;
@@ -13,41 +15,9 @@ export interface CsIntakeDraft {
 }
 
 const PREFIX = 'cs-intake:';
-const OWNER_KEY = 'cs-intake-owner';
 
 function key(userId: string, orderId: string): string {
   return `${PREFIX}${userId}:${orderId}`;
-}
-
-function ownStorage(userId: string): Storage | null {
-  try {
-    const storage = window.sessionStorage;
-    const owner = storage.getItem(OWNER_KEY);
-
-    if (owner && owner !== userId) {
-      for (let index = storage.length - 1; index >= 0; index -= 1) {
-        const existing = storage.key(index);
-        if (existing?.startsWith(PREFIX)) storage.removeItem(existing);
-      }
-    }
-
-    storage.setItem(OWNER_KEY, userId);
-    return storage;
-  } catch {
-    return null;
-  }
-}
-
-function writableStorage(userId: string): Storage | null {
-  try {
-    const storage = window.sessionStorage;
-    const owner = storage.getItem(OWNER_KEY);
-    if (owner && owner !== userId) return null;
-    if (!owner) storage.setItem(OWNER_KEY, userId);
-    return storage;
-  } catch {
-    return null;
-  }
 }
 
 export function loadCsIntakeDraft(
@@ -55,7 +25,7 @@ export function loadCsIntakeDraft(
   orderId: string
 ): CsIntakeDraft | null {
   try {
-    const raw = ownStorage(userId)?.getItem(key(userId, orderId));
+    const raw = ownCsDraftStorage(userId)?.getItem(key(userId, orderId));
     if (!raw) return null;
 
     const value: unknown = JSON.parse(raw);
@@ -105,7 +75,7 @@ export function loadCsIntakeDraft(
 
 export function saveCsIntakeDraft(draft: CsIntakeDraft): boolean {
   try {
-    const storage = writableStorage(draft.userId);
+    const storage = writableCsDraftStorage(draft.userId);
     if (!storage) return false;
     storage.setItem(key(draft.userId, draft.orderId), JSON.stringify(draft));
     return true;
@@ -116,7 +86,7 @@ export function saveCsIntakeDraft(draft: CsIntakeDraft): boolean {
 
 export function clearCsIntakeDraft(userId: string, orderId: string): void {
   try {
-    writableStorage(userId)?.removeItem(key(userId, orderId));
+    writableCsDraftStorage(userId)?.removeItem(key(userId, orderId));
   } catch {
     // A blocked sessionStorage cannot block the current form.
   }

@@ -343,7 +343,21 @@ export function CsIntakeForm({
     !activeDraft &&
     !saved
   )
-    return null;
+    return (
+      <section
+        aria-label="주문 상담 접수"
+        className="mt-4 border-t border-gray-100 pt-4"
+      >
+        <h3 className="text-sm font-semibold">주문 상담 접수</h3>
+        <p role="alert" className="mt-1 text-xs text-red-600">
+          {canWriteCase.status === 'error'
+            ? '권한을 확인하지 못했습니다. 화면을 다시 불러온 뒤에도 같으면 권한 담당자에게 문의해 주세요.'
+            : canWriteCase.status === 'loading'
+              ? '상담 접수 권한을 확인하고 있습니다.'
+              : '상담 접수에는 CS 작성 권한이 필요합니다. 권한 담당자에게 확인해 주세요.'}
+        </p>
+      </section>
+    );
 
   return (
     <section

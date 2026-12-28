@@ -76,8 +76,15 @@ import { shownChannelOrderNo } from '@/lib/utils/order-no';
 import { csOrderDateRange, type CsDatePreset } from './cs-date-presets';
 import { ContactLog } from '@/features/order/stall-board/cs/contact-log';
 import { MemoEditor } from '@/features/order/stall-board/cs/memo-editor';
+import { useUpdateSalesOrderMemo } from '@/lib/services/orders/mutations';
+import { useMe } from '@/lib/services/auth/queries';
+import {
+  isMaskedText,
+  type ContactOutcome,
+} from '@/lib/api/domains/orders/order-cs.shape';
 import {
   emptyCsDraft,
+  contactAttemptKey,
   type CsDraft,
   type CsDrafts,
   type SetCsDraft,
@@ -92,6 +99,13 @@ import {
 } from '@/lib/navigation-guard';
 import { LinkedCsCasePanel } from './linked-cs-case-panel';
 import { CsIntakeForm } from './cs-intake-form';
+import {
+  clearSafeContactDrafts,
+  loadContactDraft,
+  saveContactDraft,
+} from './contact-draft-recovery';
+import { loadCsIntakeDraft } from './cs-intake-recovery';
+import { markCsDraftSignedOut } from './cs-draft-owner';
 import { refreshCsIntakeOrder } from './cs-intake-refresh';
 import { OrderBoxWaybills } from './order-box-waybills';
 import { CsRecordTimeline } from './cs-record-timeline';
@@ -945,7 +959,14 @@ function CsContactSection({
   order,
   management,
   initialDraft,
+  userId,
+  userLookupPending,
+  userLookupFailed,
+  onRetryUserLookup,
+  canUpdateDraft,
   setDraft,
+  refreshDraft,
+  draftRevision,
   onRefresh,
   intakeRequest,
   onIntakeRequestHandled,
@@ -953,7 +974,14 @@ function CsContactSection({
   order: SalesOrderDto;
   management: boolean;
   initialDraft: CsDraft;
+  userId?: string;
+  userLookupPending?: boolean;
+  userLookupFailed?: boolean;
+  onRetryUserLookup?: () => void;
+  canUpdateDraft: () => boolean;
   setDraft: SetCsDraft;
+  refreshDraft: () => void;
+  draftRevision: number;
   onRefresh: () => Promise<string[]>;
   intakeRequest?: {
     orderId: string;
@@ -963,10 +991,147 @@ function CsContactSection({
   onIntakeRequestHandled?: (id: number) => void;
 }) {
   const [draft, setLocalDraft] = useState(initialDraft);
+  const mounted = useRef(true);
+  const lastRevision = useRef(draftRevision);
   const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null);
-  const onDraft = (next: CsDraft) => {
-    setLocalDraft(next);
-    setDraft(order.id, () => next);
+  const [contactStorageUnavailable, setContactStorageUnavailable] =
+    useState(false);
+  const [entryMode, setEntryMode] = useState<
+    ContactOutcome | 'memo' | 'intake' | null
+  >(initialDraft.contact.outcome ?? (initialDraft.memo ? 'memo' : null));
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (lastRevision.current === draftRevision) return;
+    lastRevision.current = draftRevision;
+    setLocalDraft(initialDraft);
+  }, [draftRevision, initialDraft]);
+  const updateContact = (
+    contact: CsDraft['contact'],
+    expectedRequestId?: string,
+    expectedAttempt?: string
+  ) => {
+    if (!canUpdateDraft()) return false;
+
+    let applied = false;
+
+    setDraft(order.id, (current) => {
+      if (expectedRequestId && current.contact.requestId !== expectedRequestId)
+        return current;
+      if (
+        expectedAttempt &&
+        contactAttemptKey(current.contact) !== expectedAttempt
+      )
+        return current;
+
+      const next = { ...current, contact };
+      applied = true;
+      if (mounted.current) setLocalDraft(next);
+      return next;
+    });
+
+    if (applied && !mounted.current) refreshDraft();
+
+    return applied;
+  };
+
+  const updateMemo = (
+    memo: CsDraft['memo'],
+    expected?: NonNullable<CsDraft['memo']>
+  ) => {
+    if (!canUpdateDraft()) return false;
+
+    let applied = false;
+
+    setDraft(order.id, (current) => {
+      if (
+        expected &&
+        (current.memo?.text !== expected.text ||
+          current.memo.base !== expected.base)
+      ) {
+        return current;
+      }
+
+      const next = { ...current, memo };
+      applied = true;
+      if (mounted.current) setLocalDraft(next);
+      return next;
+    });
+
+    if (applied && !mounted.current) refreshDraft();
+
+    return applied;
+  };
+
+  const savedContact = userId ? loadContactDraft(userId, order.id) : null;
+  const savedIntake = userId ? loadCsIntakeDraft(userId, order.id) : null;
+  const hasMemoryContact = Boolean(
+    draft.contact.outcome ||
+    draft.contact.body ||
+    draft.contact.followUpOn ||
+    draft.contact.outcomeUnknown ||
+    draft.contact.keepRequestId
+  );
+  const activeContact =
+    savedContact &&
+    (!hasMemoryContact ||
+      ((savedContact.outcomeUnknown || savedContact.keepRequestId) &&
+        savedContact.requestId !== draft.contact.requestId))
+      ? savedContact
+      : draft.contact;
+  const contactWithDraft = activeContact.outcome;
+  const contactNeedsCheck = activeContact.outcomeUnknown;
+  const contactHasDraft = Boolean(
+    contactNeedsCheck || activeContact.body || activeContact.followUpOn
+  );
+  const intakeDraftLabel = savedIntake?.outcomeUnknown
+    ? '확인 필요'
+    : savedIntake && (savedIntake.subject || savedIntake.description)
+      ? '적던 글 있음'
+      : null;
+
+  useEffect(() => {
+    if (intakeRequest?.orderId === order.id) setEntryMode('intake');
+  }, [intakeRequest?.id, intakeRequest?.orderId, order.id]);
+
+  useEffect(() => {
+    if (entryMode === null && draft.contact.outcome) {
+      setEntryMode(draft.contact.outcome);
+    }
+  }, [draft.contact.outcome, entryMode]);
+
+  const chooseContact = (outcome: ContactOutcome) => {
+    if (activeContact.outcomeUnknown) {
+      if (activeContact.outcome === outcome) setEntryMode(outcome);
+      return;
+    }
+
+    setEntryMode(outcome);
+    const contact = {
+      ...activeContact,
+      outcome,
+      requestId: activeContact.keepRequestId
+        ? activeContact.requestId
+        : crypto.randomUUID(),
+    };
+    if (userId) {
+      setContactStorageUnavailable(
+        !saveContactDraft(userId, order.id, contact)
+      );
+    }
+    updateContact(contact);
+  };
+
+  const chooseMemo = () => {
+    setEntryMode('memo');
+    if (isMaskedText(order.memo ?? '') || draft.memo) return;
+    updateMemo({ text: order.memo ?? '', base: order.memo ?? '' });
   };
 
   return (
@@ -981,38 +1146,161 @@ function CsContactSection({
       aria-label="상담 기록"
     >
       <h2 className="mb-3 text-base font-semibold text-gray-900">상담 기록</h2>
-      <Can anyOf={['cs.inquiry.read', 'fulfillment.order.read']}>
-        {management ? (
+      {management && (
+        <div
+          role="group"
+          aria-label="기록 유형"
+          className="mb-3 flex flex-wrap gap-1"
+        >
+          {(
+            [
+              ['reached', '통화'],
+              ['no_answer', '부재'],
+              ['messaged', '문자'],
+            ] as const
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              className="rounded border px-2 py-1 text-xs aria-pressed:border-primary aria-pressed:font-semibold"
+              aria-pressed={
+                entryMode === value && activeContact.outcome === value
+              }
+              disabled={
+                !userId ||
+                (activeContact.outcomeUnknown &&
+                  activeContact.outcome !== value)
+              }
+              onClick={() => chooseContact(value)}
+            >
+              {label}
+              {contactWithDraft === value && contactHasDraft && (
+                <span className="ml-1">
+                  {contactNeedsCheck ? '확인 필요' : '적던 글 있음'}
+                </span>
+              )}
+            </button>
+          ))}
+          <button
+            type="button"
+            className="rounded border px-2 py-1 text-xs"
+            aria-pressed={entryMode === 'memo'}
+            disabled={!userId}
+            onClick={chooseMemo}
+          >
+            메모
+            {draft.memo && draft.memo.text !== draft.memo.base
+              ? ' · 적던 글 있음'
+              : ''}
+          </button>
+          <button
+            type="button"
+            className="rounded border px-2 py-1 text-xs"
+            aria-pressed={entryMode === 'intake'}
+            disabled={!userId}
+            onClick={() => setEntryMode('intake')}
+          >
+            상담 접수{intakeDraftLabel ? ` · ${intakeDraftLabel}` : ''}
+          </button>
+        </div>
+      )}
+      {management && !userId && userLookupPending && (
+        <p role="status" className="mb-2 text-xs text-gray-600">
+          담당자를 확인하는 중…
+        </p>
+      )}
+      {management && !userId && userLookupFailed && (
+        <div role="alert" className="mb-2 text-xs text-red-600">
+          <p>담당자를 확인할 수 없습니다.</p>
+          <button
+            type="button"
+            className="underline"
+            onClick={onRetryUserLookup}
+          >
+            담당자 다시 확인
+          </button>
+        </div>
+      )}
+      {contactStorageUnavailable && (
+        <p role="alert" className="mb-2 text-xs text-red-600">
+          브라우저에 초안을 보관하지 못했습니다. 이 화면을 닫기 전에 저장 결과를
+          확인해 주세요.
+        </p>
+      )}
+      <Can
+        anyOf={['cs.inquiry.read', 'fulfillment.order.read']}
+        fallback={
+          management ? (
+            <p role="alert" className="text-xs text-red-600">
+              연락 기록을 보려면 CS 조회 또는 주문 조회 권한이 필요합니다. 권한
+              담당자에게 확인해 주세요.
+            </p>
+          ) : null
+        }
+      >
+        {management &&
+        (entryMode === null ||
+          entryMode === 'reached' ||
+          entryMode === 'no_answer' ||
+          entryMode === 'messaged') ? (
           <ContactLog
             salesOrderId={order.id}
             draft={draft.contact}
-            onDraft={(contact) => onDraft({ ...draft, contact })}
+            onDraft={updateContact}
             showRecords={false}
+            recoveryMode
+            hideOutcomePicker
+            canApplyResult={canUpdateDraft}
           />
-        ) : (
+        ) : !management ? (
           <ReadOnlyContactLog salesOrderId={order.id} />
-        )}
+        ) : null}
       </Can>
 
-      <div className="mt-4 border-t border-gray-100 pt-4">
-        {management ? (
-          <MemoEditor
-            salesOrderId={order.id}
-            memo={order.memo ?? ''}
-            draft={draft.memo}
-            onDraft={(memo) => onDraft({ ...draft, memo })}
-          />
-        ) : (
-          <>
-            <h3 className="text-sm font-semibold">주문 메모</h3>
-            <p className="mt-1 whitespace-pre-wrap break-words text-sm">
-              {order.memo || '메모 없음'}
+      {(!management || entryMode === 'memo') && (
+        <div className="mt-4 border-t border-gray-100 pt-4">
+          {management && (
+            <p className="mb-2 text-xs text-gray-600">
+              주문 메모의 현재 값을 고쳐 저장합니다. 이전 값은 이 기록 목록에
+              남지 않습니다.
             </p>
-          </>
-        )}
-      </div>
+          )}
+          {management && !isMaskedText(order.memo ?? '') ? (
+            <Can
+              run={useUpdateSalesOrderMemo}
+              fallback={
+                <p role="alert" className="text-xs text-red-600">
+                  메모를 고치려면 주문 수정과 고객 개인정보 보기 권한이
+                  필요합니다. 권한 담당자에게 확인해 주세요.
+                </p>
+              }
+            >
+              <MemoEditor
+                salesOrderId={order.id}
+                memo={order.memo ?? ''}
+                draft={draft.memo}
+                onDraft={updateMemo}
+                recoveryMode
+                canApplyResult={canUpdateDraft}
+              />
+            </Can>
+          ) : management ? (
+            <p role="alert" className="text-xs text-red-600">
+              가려진 메모는 여기서 고칠 수 없습니다. 메모를 볼 권한을 확인해
+              주세요.
+            </p>
+          ) : (
+            <>
+              <h3 className="text-sm font-semibold">주문 메모</h3>
+              <p className="mt-1 whitespace-pre-wrap break-words text-sm">
+                {order.memo || '메모 없음'}
+              </p>
+            </>
+          )}
+        </div>
+      )}
 
-      {management && (
+      {management && entryMode === 'intake' && (
         <CsIntakeForm
           orderId={order.id}
           intakeRequest={intakeRequest}
@@ -1058,16 +1346,62 @@ function CsContactSection({
   );
 }
 
-export default function CsOrderLookup({
+type CsOrderLookupProps = {
+  management?: boolean;
+  rightRail?: ReactNode;
+};
+
+function hasCsDraftContent(drafts: CsDrafts): boolean {
+  return Object.values(drafts).some(
+    ({ contact, memo }) =>
+      Boolean(contact.outcome || contact.body || contact.followUpOn) ||
+      (memo !== null && memo.text !== memo.base)
+  );
+}
+
+export default function CsOrderLookup(props: CsOrderLookupProps) {
+  return props.management ? (
+    <CsOrderLookupWithUser {...props} />
+  ) : (
+    <CsOrderLookupInner {...props} />
+  );
+}
+
+function CsOrderLookupWithUser(props: CsOrderLookupProps) {
+  const me = useMe();
+  const userId = me.data?.id;
+
+  return (
+    <CsOrderLookupInner
+      {...props}
+      userId={userId}
+      userLookupPending={!userId && me.isPending === true}
+      userLookupFailed={!userId && me.isError === true}
+      onRetryUserLookup={() => void me.refetch()}
+    />
+  );
+}
+
+function CsOrderLookupInner({
   management = false,
   rightRail,
+  userId,
+  userLookupPending,
+  userLookupFailed,
+  onRetryUserLookup,
 }: {
   management?: boolean;
   rightRail?: ReactNode;
+  userId?: string;
+  userLookupPending?: boolean;
+  userLookupFailed?: boolean;
+  onRetryUserLookup?: () => void;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const orderId = searchParams.get('orderId') ?? '';
+  const latestUserId = useRef(userId);
+  latestUserId.current = userId;
   const requestedLineId = searchParams.get('lineId');
   const requestedAction = searchParams.get('action');
   const intakeRequestId = useRef(0);
@@ -1078,7 +1412,13 @@ export default function CsOrderLookup({
   }>();
   const targetLineRow = useRef<HTMLTableRowElement | null>(null);
   const drafts = useRef<CsDrafts>({});
+  const draftOwner = useRef<string | undefined>(undefined);
+  if (draftOwner.current !== userId) {
+    drafts.current = {};
+  }
+  draftOwner.current = userId;
   const [contactDirty, setContactDirty] = useState(false);
+  const [draftRevision, setDraftRevision] = useState(0);
   const [activeWork, setActiveWork] = useState<{
     orderId: string;
     action: OrderWorkAction;
@@ -1138,21 +1478,32 @@ export default function CsOrderLookup({
   routerRef.current = router;
 
   const setDraft = useCallback<SetCsDraft>((id, change) => {
-    drafts.current[id] = change(drafts.current[id] ?? emptyCsDraft());
-    setContactDirty(
-      Object.values(drafts.current).some(
-        ({ contact, memo }) =>
-          Boolean(contact.outcome || contact.body || contact.followUpOn) ||
-          (memo !== null && memo.text !== memo.base)
-      )
-    );
+    const current = drafts.current[id] ?? emptyCsDraft();
+    const next = change(current);
+    if (next === current) return;
+
+    drafts.current[id] = next;
+    setContactDirty(hasCsDraftContent(drafts.current));
   }, []);
 
   const discardDrafts = useCallback(() => {
+    if (userId) clearSafeContactDrafts(userId);
     drafts.current = {};
     setContactDirty(false);
     setWorkStatus({});
-  }, []);
+  }, [userId]);
+
+  const lastDraftUser = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (lastDraftUser.current && lastDraftUser.current !== userId) {
+      if (lastDraftUser.current && !userId) {
+        markCsDraftSignedOut(lastDraftUser.current);
+      }
+      setContactDirty(hasCsDraftContent(drafts.current));
+      setWorkStatus({});
+    }
+    lastDraftUser.current = userId;
+  }, [userId]);
 
   const reportWorkStatus = useCallback(
     (id: string, action: OrderWorkAction, status: OrderWorkStatus) => {
@@ -2209,9 +2560,14 @@ export default function CsOrderLookup({
         </section>
 
         <CsContactSection
-          key={order.id}
+          key={`${order.id}:${userId ?? ''}`}
           order={order}
           management={management}
+          userId={userId}
+          userLookupPending={userLookupPending}
+          userLookupFailed={userLookupFailed}
+          onRetryUserLookup={onRetryUserLookup}
+          canUpdateDraft={() => latestUserId.current === userId}
           intakeRequest={
             intakeRequest?.orderId === order.id ? intakeRequest : undefined
           }
@@ -2222,6 +2578,8 @@ export default function CsOrderLookup({
           }}
           initialDraft={drafts.current[order.id] ?? emptyCsDraft()}
           setDraft={setDraft}
+          refreshDraft={() => setDraftRevision((revision) => revision + 1)}
+          draftRevision={draftRevision}
           onRefresh={async () => {
             return refreshCsIntakeOrder(refetch, order.id);
           }}
