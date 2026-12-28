@@ -1,7 +1,6 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Patch } from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { PermissionCheckpoints, RequireAnyPermission, RequirePermission, User } from '@app/authorization';
-import type { Permission } from '@app/authorization';
 import { warehouseActorId, type WarehouseActor } from '../core/services/warehouse-operation-contract';
 import { EditStockEventDto, StockEventDetailDto } from './stock-event-edit.dto';
 import { StockEventEditManager } from './stock-event-edit.manager';
@@ -37,9 +36,10 @@ export class StockEventEditController {
     @Body() dto: EditStockEventDto,
     @User() user: EditUser,
   ): Promise<StockEventDetailDto> {
+    const subject = { roles: user?.roles ?? [] };
     const permissions = {
-      operate: this.can(user, 'stock_events.edit_operate', 'inventory.stock.operate'),
-      adjust: this.can(user, 'stock_events.edit_adjust', 'inventory.stock.adjust'),
+      operate: this.checkpoints.check('stock_events.edit_operate', subject, ['inventory.stock.operate']),
+      adjust: this.checkpoints.check('stock_events.edit_adjust', subject, ['inventory.stock.adjust']),
       cost: this.canReadCost(user),
     };
 
@@ -47,10 +47,6 @@ export class StockEventEditController {
   }
 
   private canReadCost(user: EditUser): boolean {
-    return this.can(user, 'stock_events.cost_read', 'inventory.cost.read');
-  }
-
-  private can(user: EditUser, checkpoint: `stock_events.${string}`, permission: Permission): boolean {
-    return this.checkpoints.check(checkpoint, { roles: user?.roles ?? [] }, [permission]);
+    return this.checkpoints.check('stock_events.cost_read', { roles: user?.roles ?? [] }, ['inventory.cost.read']);
   }
 }

@@ -14,9 +14,7 @@ const ALL = { operate: true, adjust: true, cost: true };
 const HOLDING = { heldQty: 5, heldBy: [{ orderNo: 'A-1', quantity: 5 }] };
 
 jest.mock('../core/services/stock-event-edits', () => ({
-  EDITED_BY_OTHER_MESSAGE: jest.requireActual<typeof import('../core/services/stock-event-edits')>(
-    '../core/services/stock-event-edits',
-  ).EDITED_BY_OTHER_MESSAGE,
+  ...jest.requireActual<typeof import('../core/services/stock-event-edits')>('../core/services/stock-event-edits'),
   withStockEventEdits: jest.fn((_tx: unknown, _input: unknown, fn: () => Promise<unknown>) => fn()),
 }));
 
