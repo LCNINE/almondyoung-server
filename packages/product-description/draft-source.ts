@@ -30,7 +30,7 @@ function readPhotos(value: unknown): DraftPhoto[] {
     }))
     .sort((left, right) => left.order - right.order)
     .filter(({ fileId }) => {
-      const isNew = fileId !== '' && !seen.has(fileId);
+      const isNew = fileId === '' || !seen.has(fileId);
       seen.add(fileId);
 
       return isNew;
@@ -53,7 +53,7 @@ export function toDraftSource(result: unknown): DraftSource {
     }
 
     const said = new Set<unknown>(item.sourceFileIds);
-    const fileIds = photos.map(({ fileId }) => fileId).filter((fileId) => said.has(fileId));
+    const fileIds = photos.map(({ fileId }) => fileId).filter((fileId) => fileId !== '' && said.has(fileId));
 
     return fileIds.length > 0 ? { text: toText(item.text), fileIds } : null;
   }
@@ -91,7 +91,7 @@ export function toDraftSource(result: unknown): DraftSource {
 
   return {
     analysis: {
-      images: photos.map(({ kind, content }) => ({ kind, content })),
+      images: photos.filter(({ fileId }) => fileId !== '').map(({ kind, content }) => ({ kind, content })),
       facts: knownFacts,
       features: number(features, true),
       usageSteps: number(usageSteps),

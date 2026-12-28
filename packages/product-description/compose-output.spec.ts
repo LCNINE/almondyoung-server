@@ -2,7 +2,7 @@ import { finishDraft } from './compose-output';
 import { toDescriptionBlocks } from './description-layout';
 import { createProductImageDirective, readProductImage } from './directive';
 import type { ImageKind } from './draft';
-import type { DraftPhoto } from './draft-source';
+import { toDraftSource, type DraftPhoto } from './draft-source';
 import { COMPOSED_DRAFT } from './testing/fixtures';
 import { parseMarkdown } from './testing/parse-markdown';
 
@@ -507,6 +507,21 @@ describe('finishDraft', () => {
 
     expect(markdown).toBe(`글\n\n${img(1)}`);
     expect(unplaced).toEqual(['broken']);
+  });
+
+  it('파일 번호가 없는 사진도 장마다 넣지 못했다고 알린다', () => {
+    const images = [
+      { ...photo(1) },
+      { order: 2, content: '글' },
+      { ...photo(3), fileId: 7 },
+      { ...photo(4), fileId: ' ' },
+    ];
+    const { analysis, photos, sources } = toDraftSource({ images });
+    const { markdown, unplaced } = finishDraft('글', { photos, sources }, parseMarkdown);
+
+    expect(analysis.images).toHaveLength(1);
+    expect(markdown).toBe(`글\n\n${img(1)}`);
+    expect(unplaced).toEqual(['', '', '']);
   });
 
   it('메모 주석을 지우고, 남는 글이 없으면 빈 글을 돌려준다', () => {
