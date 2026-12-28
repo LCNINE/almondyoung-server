@@ -12,6 +12,7 @@ import {
   useIndividualInbound,
   useMoveImmediately,
   useReceivePurchaseOrder,
+  useCancelStockEvent,
   useReturnInbound,
   useSimpleFullscanInbound,
   useSimpleInbound,
@@ -20,6 +21,9 @@ import {
 } from './mutations';
 
 type Sent = { idempotencyKey: string };
+
+const mockCancelEvent = jest.fn();
+const mockReadEvent = jest.fn();
 
 const mockSend = jest.fn<Promise<unknown>, [Sent]>();
 
@@ -46,7 +50,11 @@ jest.mock('@/lib/api/domains/inventory/movement.client', () => ({
 }));
 
 jest.mock('@/lib/api/domains/inventory/stocks.client', () => ({
-  stocksClient: { updateStockEvent: (data: Sent) => mockSend(data) },
+  stocksClient: {
+    updateStockEvent: (data: Sent) => mockSend(data),
+    cancelStockEvent: (data: unknown) => mockCancelEvent(data),
+    getStockEvent: (id: string) => mockReadEvent(id),
+  },
 }));
 
 Object.defineProperty(globalThis.crypto, 'randomUUID', {
@@ -160,6 +168,8 @@ const wrapper = ({ children }: { children: ReactNode }) => (
   <QueryClientProvider client={client}>{children}</QueryClientProvider>
 );
 
+const timedOut = () =>
+  new CustomError({ message: '시간 초과', statusCode: 408 });
 const lost = () => new CustomError({ message: '응답 없음', statusCode: 500 });
 const refused = () => new CustomError({ message: '거절', statusCode: 409 });
 
@@ -178,6 +188,10 @@ function start(useSend: UseSend) {
 beforeEach(() => {
   mockSend.mockReset();
   mockSend.mockResolvedValue({});
+  mockCancelEvent.mockReset();
+  mockCancelEvent.mockResolvedValue(undefined);
+  mockReadEvent.mockReset();
+  mockReadEvent.mockResolvedValue({});
   client = new QueryClient();
 });
 
@@ -284,4 +298,109 @@ it('입고 상세에서 고친 메모는 작업메모 창에도 다시 읽게 �
   expect(
     client.getQueryState(['stocks', 'events', 'detail', 'e-1'])?.isInvalidated
   ).toBe(true);
+});
+
+describe('408 뒤의 멱등 키', () => {
+  const sendTwice = async (useSend: UseSend) => {
+    mockSend.mockRejectedValueOnce(timedOut());
+
+    const send = start(useSend);
+
+    return [await send('a'), await send('a')];
+  };
+
+  it.each(OTHERS.slice(1, 4))(
+    '%s는 같은 키로 다시 보낸다',
+    async (_name, use) => {
+      const [first, second] = await sendTwice(use);
+
+      expect(second).toBe(first);
+    }
+  );
+
+  it.each([...RECEIVING, OTHERS[0], OTHERS[4]])(
+    '%s는 전처럼 새 키로 보낸다',
+    async (_name, use) => {
+      const [first, second] = await sendTwice(use);
+
+      expect(second).not.toBe(first);
+    }
+  );
+});
+
+describe('재고 기록 취소', () => {
+  const sent = { eventId: 'e-1', lastEditId: 'edit-1' };
+  const gone = () =>
+    new CustomError({
+      message: '기록을 찾을 수 없어요',
+      statusCode: 404,
+      response: { code: 'NOT_FOUND', message: '기록을 찾을 수 없어요' },
+    });
+
+  const startCancel = (options?: Parameters<typeof useCancelStockEvent>[0]) => {
+    const { result } = renderHook(() => useCancelStockEvent(options), {
+      wrapper,
+    });
+
+    return () =>
+      act(() =>
+        result.current.mutateAsync(sent).then(
+          () => 'done',
+          (err: CustomError) => err.statusCode
+        )
+      );
+  };
+
+  it('실패해도 목록과 상품 재고 요약을 다시 읽게 한다', async () => {
+    mockCancelEvent.mockRejectedValueOnce(lost());
+    client.setQueryData(['stocks', 'events'], {});
+    client.setQueryData(['skus', 'sku-1', 'stock-summary'], {});
+
+    expect(await startCancel()()).toBe(500);
+    expect(
+      client
+        .getQueryCache()
+        .getAll()
+        .map((query) => query.state.isInvalidated)
+    ).toEqual([true, true]);
+  });
+
+  it('여러 건을 처리하는 화면은 끝날 때마다 다시 읽지 않는다', async () => {
+    const invalidate = jest.spyOn(client, 'invalidateQueries');
+    const cancel = startCancel({ refreshStocks: false });
+
+    mockCancelEvent.mockRejectedValueOnce(lost());
+    await cancel();
+    await cancel();
+
+    expect(invalidate).not.toHaveBeenCalled();
+  });
+
+  it('응답을 잃었는데 기록이 없어졌으면 취소된 것으로 본다', async () => {
+    mockCancelEvent.mockRejectedValueOnce(timedOut());
+    mockReadEvent.mockRejectedValueOnce(gone());
+
+    expect(await startCancel()()).toBe('done');
+    expect(mockCancelEvent).toHaveBeenCalledWith(sent);
+    expect(mockReadEvent).toHaveBeenCalledWith('e-1');
+  });
+
+  it('확인도 못 했으면 모른다고 하고, 다시 보내 거절되면 기록이 없어졌는지 본다', async () => {
+    mockCancelEvent
+      .mockRejectedValueOnce(lost())
+      .mockRejectedValueOnce(refused());
+    mockReadEvent.mockRejectedValueOnce(lost()).mockRejectedValueOnce(gone());
+
+    const cancel = startCancel();
+
+    expect(await cancel()).toBe(500);
+    expect(await cancel()).toBe('done');
+  });
+
+  it('처음부터 거절되면 기록을 찾아보지 않고 거절을 알린다', async () => {
+    mockCancelEvent.mockRejectedValueOnce(refused());
+
+    expect(await startCancel()()).toBe(409);
+    expect(mockReadEvent).not.toHaveBeenCalled();
+  });
 });

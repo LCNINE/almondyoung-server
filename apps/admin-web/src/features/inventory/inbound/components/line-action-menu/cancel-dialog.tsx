@@ -24,6 +24,7 @@ import {
   receiptLineCancelRoute,
   receiptLineCancelText,
   receiptLineName,
+  UNSURE_CLOSED,
 } from '../../lib/receipt-line-cancel';
 import {
   canResend,
@@ -35,6 +36,7 @@ import {
 
 type Props = LimitProps & {
   line: InboundReceiptLineDto | null;
+  warehouseId: string;
   /** 막는 까닭도 단건 상태로 판단한다. 아직 못 읽었으면 null */
   state: InboundLineStateDto | null;
   open: boolean;
@@ -43,31 +45,44 @@ type Props = LimitProps & {
   onOpenChange: (open: boolean) => void;
 };
 
-export function CancelDialog({
+/** 닫으면 멱등 키까지 버린다. 다시 열면 새로 읽은 한도로 하는 새 작업이다 */
+export function CancelDialog({ line, open, ...props }: Props) {
+  return line && open ? (
+    <OpenedDialog key={line.id} line={line} {...props} />
+  ) : null;
+}
+
+function OpenedDialog({
   line,
+  warehouseId,
   state,
-  open,
   refreshing = false,
   denied = null,
   onOpenChange,
   ...limitProps
-}: Props) {
+}: Omit<Props, 'line' | 'open'> & { line: InboundReceiptLineDto }) {
   const directMutation = useCancelInbound();
   const purchaseOrderMutation = useCancelPurchaseOrderReceiptLine();
+  const unsure = useRef(false);
   const isPending = directMutation.isPending || purchaseOrderMutation.isPending;
 
   /** 같은 요청을 다시 보내도 되는 실패면 true */
   const handleSubmit = async (quantity: number) => {
-    if (!line) return false;
+    const expectedWarehouseId = warehouseId;
 
     try {
       if (receiptLineCancelRoute(line.source) === 'purchase_order') {
         await purchaseOrderMutation.mutateAsync({
           receiptLineId: line.id,
           quantity,
+          expectedWarehouseId,
         });
       } else {
-        await directMutation.mutateAsync({ lineId: line.id, quantity });
+        await directMutation.mutateAsync({
+          lineId: line.id,
+          quantity,
+          expectedWarehouseId,
+        });
       }
 
       toast.success(`${quantity.toLocaleString('ko-KR')}개를 취소했어요`);
@@ -77,18 +92,21 @@ export function CancelDialog({
     } catch (e: unknown) {
       toast.error(failureText(e, '입고를 취소하지 못했어요'));
 
-      return canResend(e);
+      unsure.current = canResend(e);
+
+      return unsure.current;
     }
   };
 
   const handleOpenChange = (next: boolean) => {
-    if (!isPending) onOpenChange(next);
+    if (isPending) return;
+    if (unsure.current) toast.error(UNSURE_CLOSED);
+
+    onOpenChange(next);
   };
 
-  if (!line) return null;
-
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
+    <Dialog open onOpenChange={handleOpenChange}>
       <DialogContent
         aria-describedby={undefined}
         className="rounded-lg text-[14px] text-[#222]"
@@ -97,7 +115,6 @@ export function CancelDialog({
           <DialogTitle>입고 취소</DialogTitle>
         </DialogHeader>
         <CancelForm
-          key={line.id}
           line={line}
           state={state}
           isPending={isPending}

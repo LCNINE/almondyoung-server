@@ -21,7 +21,7 @@ import type {
   StockHolderDto,
 } from '@/lib/types/dto/inventory';
 import { lineStateOf } from '../../lib/__fixtures__/line-state';
-import { RESEND_NOTICE } from '../../lib/receipt-line-cancel';
+import { RESEND_NOTICE, UNSURE_CLOSED } from '../../lib/receipt-line-cancel';
 import { ReceiptDetail } from './index';
 
 jest.mock('@/lib/api/domains/inventory/inbound.client', () => ({
@@ -257,7 +257,7 @@ describe('입고 상세', () => {
       within(logs)
         .getAllByRole('cell')
         .map((cell) => cell.textContent)
-    ).toEqual(['2026-12-22 10:05', '입고', '상품 2개', '6', '-']);
+    ).toEqual(['2026-12-22 10:05', '입고', '입고 전체', '6', '-']);
     expect(dialog.textContent).not.toContain('posted');
     expect(dialog.textContent).not.toContain('Invalid Date');
   });
@@ -648,13 +648,35 @@ describe('입고 상세', () => {
     expect(send.mock.calls[1]).toEqual(send.mock.calls[0]);
     await waitFor(() => expect(button('회송', '닫기').disabled).toBe(false));
 
+    let answer: () => void = () => undefined;
+
     await press('회송', '닫기');
+    expect(toast.error).toHaveBeenLastCalledWith(UNSURE_CLOSED);
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    lineState.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answer = () => resolve(lineStateOf({ returnableQty: 2 }));
+      })
+    );
     await openAction('필튜브 핑크 회송');
+    expect(button('회송', '회송').disabled).toBe(true);
+    await act(async () => answer());
     await screen.findByText('2개까지 회송할 수 있어요.');
     expect(screen.queryByText(RESEND_NOTICE)).toBeNull();
     expect(field('회송할 수량').value).toBe('2');
     expect(field('회송할 수량').disabled).toBe(false);
     expect(field('회송 사유 (선택)').value).toBe('');
+
+    await fill('회송 사유 (선택)', '파손');
+    await press('회송', '회송');
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(3));
+    expect(send.mock.calls[2][0]).toMatchObject({
+      quantity: 2,
+      expectedWarehouseId: W,
+    });
+    expect(send.mock.calls[2][0].idempotencyKey).not.toBe(
+      send.mock.calls[0][0].idempotencyKey
+    );
   });
 
   it('Enter 로 회송한다', async () => {
@@ -693,6 +715,7 @@ describe('입고 상세', () => {
     expect(jest.mocked(inboundClient.cancel).mock.calls[0][0]).toMatchObject({
       lineId: 'l-1',
       quantity: 5,
+      expectedWarehouseId: W,
     });
   });
 

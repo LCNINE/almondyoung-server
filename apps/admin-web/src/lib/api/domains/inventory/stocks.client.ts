@@ -22,6 +22,7 @@ import type {
   StockEventEditsQuery,
   StockEventEditsResponseDto,
   UpdateStockEventRequest,
+  CancelStockEventRequest,
   StockSummaryByGroupQuery,
   StockSummaryByGroupResponseDto,
   StockSummarySuppliersResponseDto,
@@ -164,9 +165,13 @@ export const stocksClient = {
     return response.data;
   },
 
-  cancelStockEvent: async (eventId: string): Promise<void> => {
+  cancelStockEvent: async ({
+    eventId,
+    lastEditId,
+  }: CancelStockEventRequest): Promise<void> => {
     await client.delete(
-      `${ALMONDYOUNG_API_BASE_URL}/inventory/stocks/events/${encodeURIComponent(eventId)}/cancel`
+      `${ALMONDYOUNG_API_BASE_URL}/inventory/stocks/events/${encodeURIComponent(eventId)}/cancel`,
+      { data: { lastEditId } }
     );
   },
 };

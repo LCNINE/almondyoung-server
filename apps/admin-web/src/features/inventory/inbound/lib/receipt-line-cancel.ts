@@ -24,6 +24,9 @@ export const INBOUND_SHIPMENT_CANCEL_NOTICE =
 export const RESEND_NOTICE =
   '앞 요청이 이미 처리됐을 수 있어요. 같은 수량으로 다시 누르면 두 번 처리되지 않아요';
 
+export const UNSURE_CLOSED =
+  '앞 요청의 결과를 확인하지 못했어요. 남은 수량을 확인한 뒤 다시 해 주세요';
+
 export function receiptLineName(
   line: Pick<InboundReceiptLineDto, 'skuName' | 'groupName'>
 ): string | null {

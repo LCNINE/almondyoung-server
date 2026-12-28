@@ -18,14 +18,22 @@ import { CustomError } from '@/lib/api/customError';
 import { inboundClient } from '@/lib/api/domains/inventory/inbound.client';
 import { purchaseOrdersClient } from '@/lib/api/domains/inventory/purchase-orders.client';
 import { stocksClient } from '@/lib/api/domains/inventory/stocks.client';
+import { suppliersClient } from '@/lib/api/domains/inventory/suppliers.client';
 import { UNKNOWN_RESULT_MESSAGE } from '@/lib/api/transport-message';
 import { warehousesClient } from '@/lib/api/domains/inventory/warehouses.client';
-import type { StockEventDetailDto } from '@/lib/types/dto/inventory';
+import type {
+  StockEventDetailDto,
+  SupplierDto,
+} from '@/lib/types/dto/inventory';
 import {
   adjustEventDetail,
   stockEventDetail,
 } from '../../utils/__fixtures__/stock-event-detail';
 import { lineStateOf } from '../../../inbound/lib/__fixtures__/line-state';
+import {
+  RESEND_NOTICE,
+  UNSURE_CLOSED,
+} from '../../../inbound/lib/receipt-line-cancel';
 import { EditDialog } from './edit-dialog';
 
 jest.mock('@/lib/api/domains/inventory/stocks.client', () => ({
@@ -33,8 +41,11 @@ jest.mock('@/lib/api/domains/inventory/stocks.client', () => ({
     getStockEvent: jest.fn(),
     updateStockEvent: jest.fn(),
     cancelStockEvent: jest.fn(),
-    getStockSummarySuppliers: jest.fn(),
   },
+}));
+
+jest.mock('@/lib/api/domains/inventory/suppliers.client', () => ({
+  suppliersClient: { list: jest.fn() },
 }));
 
 jest.mock('@/lib/api/domains/inventory/inbound.client', () => ({
@@ -94,12 +105,47 @@ Object.defineProperty(globalThis.crypto, 'randomUUID', {
 const read = jest.mocked(stocksClient.getStockEvent);
 const update = jest.mocked(stocksClient.updateStockEvent);
 const cancelEvent = jest.mocked(stocksClient.cancelStockEvent);
+const suppliers = jest.mocked(suppliersClient.list);
 const onClose = jest.fn();
 const onOnly = jest.fn();
 let client: QueryClient;
 
 const refused = (statusCode: number, message: string) =>
   new CustomError({ message, statusCode, response: { message } });
+
+const gone = () =>
+  new CustomError({
+    message: '기록을 찾을 수 없어요. 목록을 새로 불러와 주세요',
+    statusCode: 404,
+    response: {
+      code: 'NOT_FOUND',
+      message: '기록을 찾을 수 없어요. 목록을 새로 불러와 주세요',
+    },
+  });
+
+const supplier = (id: string, name: string): SupplierDto => ({
+  id,
+  name,
+  contact: null,
+  address: null,
+  businessInfo: null,
+  purchaseSettings: null,
+  paymentInfo: null,
+  description: null,
+  memo: null,
+  purchaseManagerId: null,
+  defaultWarehouseId: null,
+  categories: [],
+  createdAt: '2026-12-01T00:00:00.000Z',
+  updatedAt: '2026-12-01T00:00:00.000Z',
+});
+
+const supplierPage = (data: SupplierDto[], total = data.length) => ({
+  data,
+  total,
+  page: 1,
+  limit: 100,
+});
 
 async function open(event: StockEventDetailDto = stockEventDetail()) {
   read.mockResolvedValue(event);
@@ -140,12 +186,9 @@ beforeEach(() => {
       lineStateOf({ quantity: 20, cancelableQty: 18, returnableQty: 18 })
     );
   jest.mocked(inboundClient.return).mockResolvedValue({ success: true });
-  jest.mocked(stocksClient.getStockSummarySuppliers).mockResolvedValue({
-    data: [
-      { id: 's-1', name: '한국' },
-      { id: 's-2', name: '중국' },
-    ],
-  });
+  suppliers.mockResolvedValue(
+    supplierPage([supplier('s-1', '한국'), supplier('s-2', '중국')])
+  );
   jest.mocked(warehousesClient.getWarehouses).mockResolvedValue(
     ['부천 창고', '중국 창고'].map((name, index) => ({
       id: `w-${index + 1}`,
@@ -294,9 +337,7 @@ describe('보이는 값', () => {
   });
 
   it('창고와 공급처 목록을 못 읽으면 잠그고 이름만 보인다', async () => {
-    jest
-      .mocked(stocksClient.getStockSummarySuppliers)
-      .mockRejectedValue(refused(403, '권한이 없어요'));
+    suppliers.mockRejectedValue(refused(403, '권한이 없어요'));
     jest
       .mocked(warehousesClient.getWarehouses)
       .mockRejectedValue(refused(403, '권한이 없어요'));
@@ -397,7 +438,58 @@ describe('공급처 권한', () => {
     expect(field('공급처').disabled).toBe(true);
     expect(field('창고').disabled).toBe(false);
     screen.getByRole('option', { name: '한국' });
-    expect(stocksClient.getStockSummarySuppliers).not.toHaveBeenCalled();
+    expect(suppliers).not.toHaveBeenCalled();
+  });
+});
+
+describe('공급처 고르기', () => {
+  it('상품과 연결되지 않은 새 공급처도 고르고, 한 번에 다 오면 찾기 칸이 없다', async () => {
+    suppliers.mockResolvedValue(
+      supplierPage([supplier('s-1', '한국'), supplier('s-7', '새 거래처')])
+    );
+    await open();
+    await screen.findByRole('option', { name: '새 거래처' });
+    expect(suppliers).toHaveBeenCalledWith({ limit: 100 });
+    expect(screen.queryByLabelText('공급처 찾기')).toBeNull();
+    await userEvent.selectOptions(field('공급처'), '새 거래처');
+    await press('수정완료');
+
+    await waitFor(() => expect(update).toHaveBeenCalled());
+    expect(update.mock.calls[0][0].supplierId).toBe('s-7');
+  });
+
+  it('다 오지 않으면 이름으로 찾아 고르고, 다시 찾아도 고른 공급처가 남는다', async () => {
+    suppliers.mockImplementation(async (filters) =>
+      filters?.search
+        ? supplierPage(
+            filters.search === '새' ? [supplier('s-7', '새 거래처')] : []
+          )
+        : supplierPage([supplier('s-1', '한국')], 120)
+    );
+    await open();
+
+    const find = await screen.findByLabelText('공급처 찾기');
+
+    screen.getByText('공급처가 많아 일부만 보여요. 이름으로 찾아 주세요');
+    await userEvent.type(find, '새{Enter}');
+    expect(update).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    await screen.findByRole('option', { name: '새 거래처' });
+    await userEvent.selectOptions(field('공급처'), '새 거래처');
+
+    await userEvent.type(find, '없음');
+    await waitFor(() =>
+      expect(suppliers).toHaveBeenLastCalledWith({
+        search: '새없음',
+        limit: 100,
+      })
+    );
+    expect(field('공급처').value).toBe('s-7');
+    expect(screen.getByLabelText('공급처 찾기')).toBe(find);
+    await press('수정완료');
+
+    await waitFor(() => expect(update).toHaveBeenCalled());
+    expect(update.mock.calls[0][0].supplierId).toBe('s-7');
   });
 });
 
@@ -691,6 +783,7 @@ describe('삭제와 회송', () => {
       lineId: 'l-1',
       quantity: 20,
       lastEditId: 'edit-1',
+      expectedWarehouseId: 'w-1',
       idempotencyKey: expect.any(String),
     });
     expect(second).toEqual(first);
@@ -713,6 +806,7 @@ describe('삭제와 회송', () => {
       receiptLineId: 'l-1',
       quantity: 7,
       lastEditId: 'edit-1',
+      expectedWarehouseId: 'w-1',
     });
   });
 
@@ -720,12 +814,130 @@ describe('삭제와 회송', () => {
     await open(adjustEventDetail());
     await press('삭제');
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(cancelEvent.mock.calls[0][0]).toBe('e-1');
+    expect(cancelEvent.mock.calls[0][0]).toEqual({
+      eventId: 'e-1',
+      lastEditId: 'edit-1',
+    });
 
     cleanup();
     mockHeld = ['inventory.stock.operate'];
     await open(adjustEventDetail());
     expect(button('삭제').disabled).toBe(true);
+  });
+
+  it('고친 적 없는 재고 조정은 null 을 보내고, 연 뒤 바뀌었으면 새로 불러오게 한다', async () => {
+    const message = '다른 사람이 먼저 고쳤어요. 새로 불러온 뒤 다시 해 주세요';
+
+    cancelEvent.mockRejectedValueOnce(refused(409, message));
+    await open(adjustEventDetail({ lastEditId: null }));
+    await press('삭제');
+    await screen.findByText(message);
+
+    expect(cancelEvent.mock.calls[0][0].lastEditId).toBeNull();
+    button('새로 불러오기');
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('재고 조정 삭제의 응답을 잃었는데 기록이 없어졌으면 삭제했다고 알리고 닫는다', async () => {
+    await open(adjustEventDetail());
+    cancelEvent.mockRejectedValueOnce(refused(503, 'down'));
+    read.mockRejectedValue(gone());
+    await press('삭제');
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(toast.success).toHaveBeenCalledWith('재고 조정 기록을 삭제했어요');
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('408 뒤 삭제도 같은 키로 다시 보내라고 안내한다', async () => {
+    const cancel = jest.mocked(inboundClient.cancel);
+
+    cancel.mockRejectedValueOnce(refused(408, 'timeout'));
+    await open();
+    await press('삭제');
+    await screen.findByText(
+      '저장 결과를 확인하지 못했어요. 그대로 다시 누르면 두 번 반영되지 않아요'
+    );
+    await press('삭제');
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+
+    expect(cancel.mock.calls[1]).toEqual(cancel.mock.calls[0]);
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('삭제 결과를 모르는 채 닫으면 알린다', async () => {
+    jest
+      .mocked(inboundClient.cancel)
+      .mockRejectedValueOnce(refused(503, 'down'));
+    await open();
+    await press('삭제');
+    await screen.findByRole('alert');
+    await userEvent.keyboard('{Escape}');
+
+    expect(onClose).toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith(UNSURE_CLOSED);
+  });
+
+  it('회송 사이 다른 창고로 옮겨졌으면 알리고, 회송 창을 닫아 새 창고를 보여 준다', async () => {
+    const message =
+      '이 입고는 다른 창고로 옮겨졌어요. 새로 불러온 뒤 다시 해 주세요';
+    const send = jest.mocked(inboundClient.return);
+
+    send.mockRejectedValueOnce(refused(409, message));
+    await open();
+    await press('회송');
+
+    const dialog = await screen.findByRole('dialog', { name: '회송' });
+
+    await within(dialog).findByLabelText('회송할 수량');
+    read.mockResolvedValue(
+      stockEventDetail({
+        warehouseId: 'w-2',
+        warehouseName: '중국 창고',
+        lastEditId: 'edit-2',
+      })
+    );
+    await userEvent.click(within(dialog).getByRole('button', { name: '회송' }));
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(message));
+    expect(send.mock.calls[0][0].expectedWarehouseId).toBe('w-1');
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: '회송' })).toBeNull()
+    );
+    expect(field('창고').value).toBe('w-2');
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('회송 결과를 모르는 채 닫고 다시 열면 새 키로 보낸다', async () => {
+    const send = jest.mocked(inboundClient.return);
+    const openReturn = async () => {
+      await press('회송');
+
+      const dialog = await screen.findByRole('dialog', { name: '회송' });
+      const submit = within(dialog).getByRole<HTMLButtonElement>('button', {
+        name: '회송',
+      });
+
+      await waitFor(() => expect(submit.disabled).toBe(false));
+      await userEvent.click(submit);
+
+      return dialog;
+    };
+
+    send.mockRejectedValueOnce(refused(408, 'timeout'));
+    await open();
+
+    const dialog = await openReturn();
+
+    await within(dialog).findByText(RESEND_NOTICE);
+    await userEvent.click(within(dialog).getByRole('button', { name: '닫기' }));
+    expect(toast.error).toHaveBeenLastCalledWith(UNSURE_CLOSED);
+    await openReturn();
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+
+    expect(send.mock.calls[1][0].idempotencyKey).not.toBe(
+      send.mock.calls[0][0].idempotencyKey
+    );
   });
 
   it('남은 수량 전부를 지울 수 없으면 삭제가 꺼진다', async () => {

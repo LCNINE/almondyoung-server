@@ -24,7 +24,7 @@ import type {
   StockEventEditsQuery,
 } from '@/lib/types/dto/inventory';
 import { StockEventEdits } from './index';
-import { openStockEventEdits } from './open-window';
+import { openStockEventEdits, REFRESH_EDITS } from './open-window';
 
 jest.mock('@/lib/api/domains/inventory/stocks.client', () => ({
   stocksClient: { getStockEventEdits: jest.fn() },
@@ -269,6 +269,17 @@ describe('수정된 입출고목록', () => {
     ]);
   });
 
+  it('이름이 같은 다른 창고와 공급처로 바꿔도 전후를 보여 준다', async () => {
+    await show([
+      row({ after: side({ warehouseId: 'w-2', supplierId: 's-2' }) }),
+    ]);
+
+    expect(cells().slice(0, 2)).toEqual([
+      '부천 창고 >> 부천 창고',
+      '중국 >> 중국',
+    ]);
+  });
+
   it('이동은 금액을 - 로 보여 준다', async () => {
     await show([row({ type: 'move' })]);
 
@@ -490,6 +501,46 @@ describe('기간과 검색', () => {
   });
 });
 
+describe('열린 창을 단추로 다시 부르면', () => {
+  const send = (init: MessageEventInit) =>
+    act(async () => {
+      window.dispatchEvent(new MessageEvent('message', init));
+    });
+  const origin = window.location.origin;
+
+  it('적다 만 조건은 두고 보던 조건 그대로 다시 읽는다', async () => {
+    await show([row()]);
+    await pick('전체');
+    load.mockResolvedValue({ data: [], total: 0 });
+    await send({ origin, data: REFRESH_EDITS });
+
+    await screen.findByText('총 0건');
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(load.mock.calls[1]).toEqual(load.mock.calls[0]);
+  });
+
+  it('다른 출처나 다른 내용은 듣지 않는다', async () => {
+    await show([row()]);
+    await send({ origin: 'https://other.example', data: REFRESH_EDITS });
+    await send({ origin, data: 'other' });
+    await send({ origin, data: { type: REFRESH_EDITS } });
+
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it('권한이 없어졌으면 읽지 않는다', async () => {
+    load.mockResolvedValue({ data: [row()], total: 1 });
+    const view = open();
+
+    await screen.findByText('총 1건');
+    mockCanRead = false;
+    view.rerender(ui());
+    await send({ origin, data: REFRESH_EDITS });
+
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('읽기 권한', () => {
   it('창을 연 뒤 권한이 사라지면 내역을 거두고 다시 찾지 않는다', async () => {
     load.mockResolvedValue({ data: [row()], total: 45 });
@@ -562,11 +613,14 @@ describe('새 창 열기', () => {
   afterEach(() => window.history.replaceState(null, '', '/'));
 
   it.each(['edit', 'delete'] as const)(
-    '%s 창을 이름 고정으로 열고, 이미 열려 있으면 앞으로만 가져온다',
+    '%s 창을 이름 고정으로 열고, 이미 열려 있으면 앞으로 가져와 다시 읽게 한다',
     (kind) => {
       const name = `stockEventEditsWindow-${kind}`;
       const path = `/stock-event-edits-window?kind=${kind}`;
       const popup = jest.spyOn(window, 'open').mockReturnValue(window);
+      const post = jest
+        .spyOn(window, 'postMessage')
+        .mockImplementation(() => {});
       const focus = jest.spyOn(window, 'focus').mockImplementation(() => {});
 
       openStockEventEdits(kind);
@@ -575,12 +629,16 @@ describe('새 창 열기', () => {
         [path, name, FEATURES],
       ]);
       expect(focus).toHaveBeenCalledTimes(1);
+      expect(post).not.toHaveBeenCalled();
 
       popup.mockClear();
       window.history.replaceState(null, '', path);
       openStockEventEdits(kind);
       expect(popup.mock.calls).toEqual([['', name, FEATURES]]);
       expect(focus).toHaveBeenCalledTimes(2);
+      expect(post.mock.calls).toEqual([
+        [REFRESH_EDITS, window.location.origin],
+      ]);
     }
   );
 

@@ -8,11 +8,12 @@ jest.mock('../../client', () => ({
   client: { post: jest.fn().mockResolvedValue({ data: {} }) },
 }));
 
-it('발주 입고 취소는 수량과 화면에서 본 마지막 수정을 본문에 싣는다', async () => {
+it('발주 입고 취소는 수량과 화면에서 본 마지막 수정, 창고를 본문에 싣는다', async () => {
   await purchaseOrdersClient.cancelReceiptLine({
     receiptLineId: 'l-1',
     quantity: 7,
     lastEditId: null,
+    expectedWarehouseId: 'w-1',
     idempotencyKey: 'key',
   });
 
@@ -23,5 +24,6 @@ it('발주 입고 취소는 수량과 화면에서 본 마지막 수정을 본�
     idempotencyKey: 'key',
     quantity: 7,
     lastEditId: null,
+    expectedWarehouseId: 'w-1',
   });
 });

@@ -433,6 +433,8 @@ export interface ReturnInboundDto {
   lineId: string;
   quantity: number;
   reason?: string;
+  /** 창을 열 때 본 창고. 그 사이 다른 창고로 옮겨졌으면 거절된다 */
+  expectedWarehouseId?: string;
 }
 
 export interface CancelInboundDto {
@@ -440,6 +442,8 @@ export interface CancelInboundDto {
   quantity: number;
   /** 보내면 그 뒤에 누가 고친 기록은 취소하지 않는다 */
   lastEditId?: string | null;
+  /** 창을 열 때 본 창고. 그 사이 다른 창고로 옮겨졌으면 거절된다 */
+  expectedWarehouseId?: string;
 }
 
 export interface UpdateInboundLineMemoDto {
@@ -1146,6 +1150,8 @@ export type StockEventRowDto = {
   /** 지금 메모나 완료한 메모가 있다 */
   hasNote: boolean;
   editable: boolean;
+  /** 고치거나 취소할 때 그대로 돌려보낸다. 그 사이 누가 고쳤으면 409 */
+  lastEditId: string | null;
 };
 
 /** 모두 부호 없는 수 */
@@ -1165,8 +1171,6 @@ export interface StockEventsResponseDto {
 }
 
 export type StockEventDetailDto = StockEventRowDto & {
-  /** 고칠 때 그대로 돌려보낸다. 그 사이 누가 고쳤으면 409 */
-  lastEditId: string | null;
   lastEditedAt: string | null;
   /** 부호 없는 수 */
   minQuantity: number;
@@ -1185,6 +1189,12 @@ export type StockEventDetailDto = StockEventRowDto & {
   /** 완료한 작업메모, 최근 것부터 */
   notes: { memo: string; actorId: string | null; createdAt: string }[];
 };
+
+export interface CancelStockEventRequest {
+  eventId: string;
+  /** 고르거나 연 때의 값. 고친 적이 없으면 null */
+  lastEditId: string | null;
+}
 
 /** 안 보낸 값은 바뀌지 않는다 */
 export interface UpdateStockEventRequest {
@@ -1890,6 +1900,8 @@ export interface CancelPurchaseOrderReceiptLineRequest {
   quantity?: number;
   /** 보내면 그 뒤에 누가 고친 기록은 취소하지 않는다 */
   lastEditId?: string | null;
+  /** 창을 열 때 본 창고. 그 사이 다른 창고로 옮겨졌으면 거절된다 */
+  expectedWarehouseId?: string;
 }
 
 export interface PurchaseOrderReceiptCancelResponseDto {

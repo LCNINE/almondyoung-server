@@ -441,8 +441,12 @@ export const useConsolidations = () => {
 };
 
 // 공급처 관련 쿼리
-export const useSuppliers = (filters?: SupplierFiltersDto) => {
+export const useSuppliers = (
+  filters?: SupplierFiltersDto,
+  options?: { enabled?: boolean }
+) => {
   return useQuery({
+    ...options,
     queryKey: inventoryQueryKeys.suppliers(filters),
     queryFn: () => suppliersClient.list(filters),
     staleTime: 5 * 60 * 1000,

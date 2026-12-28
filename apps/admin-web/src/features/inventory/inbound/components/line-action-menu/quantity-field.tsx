@@ -9,7 +9,6 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { isCustomError } from '@/lib/api/customError';
 import { LoadError } from '../../../status/components/load-error';
-import { isUnknown } from '../../../status/utils/delete-reason';
 import {
   holdersText,
   limitText,
@@ -24,16 +23,12 @@ export type LimitProps = {
   onRetryLimit?: () => void;
 };
 
-/** 멱등 훅이 키를 지키는 실패. 같은 내용으로 다시 보내도 두 번 처리되지 않는다 */
+/** 취소와 회송 훅이 키를 지키는 실패. 같은 내용으로 다시 보내도 두 번 처리되지 않는다 */
 export const canResend = (err: unknown) =>
-  !isCustomError(err) || err.statusCode >= 500;
+  !isCustomError(err) || err.statusCode === 408 || err.statusCode >= 500;
 
 export function failureText(err: unknown, fallback: string) {
   if (canResend(err)) return '응답을 받지 못했어요';
-
-  if (isUnknown(err)) {
-    return '응답을 받지 못해 처리됐는지 알 수 없어요. 남은 수량을 확인해 주세요';
-  }
 
   return err instanceof Error ? err.message : fallback;
 }

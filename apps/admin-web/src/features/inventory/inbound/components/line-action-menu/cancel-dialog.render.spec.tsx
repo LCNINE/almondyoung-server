@@ -2,6 +2,7 @@
  * @jest-environment jsdom
  */
 import { randomUUID } from 'node:crypto';
+import type { ComponentProps } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -17,9 +18,9 @@ import { lineStateOf } from '../../lib/__fixtures__/line-state';
 import {
   INBOUND_SHIPMENT_CANCEL_NOTICE,
   RESEND_NOTICE,
+  UNSURE_CLOSED,
 } from '../../lib/receipt-line-cancel';
 import { CancelDialog } from './cancel-dialog';
-import type { LimitProps } from './quantity-field';
 
 jest.mock('@/lib/api/domains/inventory/inbound.client', () => ({
   inboundClient: { cancel: jest.fn() },
@@ -73,12 +74,13 @@ const invalidated = () =>
 const ui = (
   target: InboundReceiptLineDto,
   state: InboundLineStateDto,
-  reading: Partial<LimitProps> = {}
+  reading: Partial<ComponentProps<typeof CancelDialog>> = {}
 ) => (
   <QueryClientProvider client={client}>
     <CancelDialog
       line={target}
       state={state}
+      warehouseId="w-1"
       limit={{ max: state.cancelableQty, onShelf: false, heldBy: [] }}
       open
       onOpenChange={onOpenChange}
@@ -127,6 +129,7 @@ describe('입고 취소 창', () => {
     expect(jest.mocked(inboundClient.cancel).mock.calls[0][0]).toMatchObject({
       lineId: 'l-1',
       quantity: 3,
+      expectedWarehouseId: 'w-1',
     });
     expect(invalidated()).toContainEqual(['stocks']);
   });
@@ -198,26 +201,64 @@ describe('입고 취소 창', () => {
     expect(submit().disabled).toBe(true);
   });
 
-  it('키를 버리는 408 뒤에는 두 번 처리되지 않는다고 하지 않고 한도를 따른다', async () => {
+  it('408 뒤에도 보낸 수량을 같은 키로 다시 보내게 한다', async () => {
+    const cancel = jest.mocked(inboundClient.cancel);
+
+    cancel.mockRejectedValueOnce(
+      new CustomError({ message: '시간 초과', statusCode: 408 })
+    );
+    open();
+    await userEvent.click(submit());
+    await screen.findByText(RESEND_NOTICE);
+    expect(toast.error).toHaveBeenCalledWith('응답을 받지 못했어요');
+    await userEvent.click(submit());
+    await waitFor(() => expect(cancel).toHaveBeenCalledTimes(2));
+
+    expect(cancel.mock.calls[1]).toEqual(cancel.mock.calls[0]);
+  });
+
+  it('결과를 모르는 채 닫으면 알리고, 다시 열면 새로 읽은 한도로 새 요청을 보낸다', async () => {
+    const cancel = jest.mocked(inboundClient.cancel);
+    const state = lineStateOf();
+
+    cancel.mockRejectedValueOnce(new Error('Network Error'));
+    open();
+    await userEvent.click(submit());
+    await screen.findByText(RESEND_NOTICE);
+    await userEvent.click(screen.getByRole('button', { name: '닫기' }));
+    expect(toast.error).toHaveBeenLastCalledWith(UNSURE_CLOSED);
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+
+    view.rerender(ui(line(), state, { open: false }));
+    view.rerender(ui(line(), state, { refreshing: true }));
+    expect(screen.queryByText(RESEND_NOTICE)).toBeNull();
+    expect(submit().disabled).toBe(true);
+
+    view.rerender(ui(line(), state));
+    await userEvent.click(submit());
+    await waitFor(() => expect(cancel).toHaveBeenCalledTimes(2));
+
+    const [[first], [second]] = cancel.mock.calls;
+
+    expect(second.quantity).toBe(first.quantity);
+    expect(second.idempotencyKey).not.toBe(first.idempotencyKey);
+  });
+
+  it('결과를 아는 채 닫으면 알리지 않는다', async () => {
     jest
       .mocked(inboundClient.cancel)
+      .mockRejectedValueOnce(new Error('Network Error'))
       .mockRejectedValueOnce(
-        new CustomError({ message: '시간 초과', statusCode: 408 })
+        new CustomError({ message: '이미 취소한 입고예요', statusCode: 409 })
       );
     open();
     await userEvent.click(submit());
-    await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith(
-        '응답을 받지 못해 처리됐는지 알 수 없어요. 남은 수량을 확인해 주세요'
-      )
-    );
-    view.rerender(
-      ui(line(), lineStateOf({ canceledQty: 1, cancelableQty: 2 }))
-    );
+    await screen.findByText(RESEND_NOTICE);
+    await userEvent.click(submit());
+    await waitFor(() => expect(screen.queryByText(RESEND_NOTICE)).toBeNull());
+    await userEvent.click(screen.getByRole('button', { name: '닫기' }));
 
-    expect(screen.queryByText(RESEND_NOTICE)).toBeNull();
-    expect(quantity().disabled).toBe(false);
-    expect(submit().disabled).toBe(true);
+    expect(toast.error).not.toHaveBeenCalledWith(UNSURE_CLOSED);
   });
 
   it('한도를 다시 못 읽으면 옛 까닭 대신 오류와 다시 시도를 보인다', async () => {
@@ -278,7 +319,11 @@ describe('입고 취소 창', () => {
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
     expect(
       jest.mocked(purchaseOrdersClient.cancelReceiptLine).mock.calls[0][0]
-    ).toMatchObject({ receiptLineId: 'l-1', quantity: 3 });
+    ).toMatchObject({
+      receiptLineId: 'l-1',
+      quantity: 3,
+      expectedWarehouseId: 'w-1',
+    });
     expect(inboundClient.cancel).not.toHaveBeenCalled();
     expect(invalidated()).toContainEqual(['stocks']);
   });

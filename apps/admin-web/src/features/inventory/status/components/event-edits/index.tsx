@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { hashKey } from '@tanstack/react-query';
 import { BODY_CELL, HEAD_CELL } from '@/components/common/merged-data-table';
 import { SimplePagination } from '@/components/simple-pagination';
@@ -20,6 +20,7 @@ import {
   typeLabel,
 } from '../../utils/event-row';
 import {
+  OFFLINE_NOTICE,
   pickPeriod,
   type Period,
   type PeriodKind,
@@ -34,7 +35,7 @@ import {
   PeriodPicker,
 } from '../events/search-form';
 import { LoadError } from '../load-error';
-import { EDIT_LIST_NAMES, type EditKind } from './open-window';
+import { EDIT_LIST_NAMES, REFRESH_EDITS, type EditKind } from './open-window';
 
 const PAGE_SIZE = 20;
 const SEARCH_HINT = '상품명, 옵션명, 공급처';
@@ -85,6 +86,22 @@ export function StockEventEdits({ kind }: { kind: EditKind }) {
     { kind, ...terms, page, limit: PAGE_SIZE },
     { enabled: canRead }
   );
+  const { refetch } = edits;
+
+  useEffect(() => {
+    if (!canRead) return;
+
+    const listen = ({ origin, data }: MessageEvent<unknown>) => {
+      if (origin === window.location.origin && data === REFRESH_EDITS) {
+        void refetch();
+      }
+    };
+
+    window.addEventListener('message', listen);
+
+    return () => window.removeEventListener('message', listen);
+  }, [canRead, refetch]);
+
   const shown = canRead && !edits.isError;
   const paused = edits.fetchStatus === 'paused';
   const settled =
@@ -100,7 +117,7 @@ export function StockEventEdits({ kind }: { kind: EditKind }) {
   const emptyText = settled
     ? '기록이 없어요'
     : paused
-      ? '인터넷 연결을 확인해 주세요. 연결되면 이어서 불러와요'
+      ? OFFLINE_NOTICE
       : '불러오는 중이에요';
 
   if (settled && page > lastPage) setPage(lastPage);
@@ -292,13 +309,23 @@ function columnsOf(kind: EditKind, showCost: boolean): Column[] {
     {
       label: '창고',
       render: ({ before, after }) =>
-        change(before.warehouseName, after.warehouseName),
+        change(
+          before.warehouseName,
+          after.warehouseName,
+          '',
+          before.warehouseId !== after.warehouseId
+        ),
     },
     {
       label: '공급처',
       className: NAME,
       render: ({ before, after }) =>
-        change(before.supplierName, after.supplierName),
+        change(
+          before.supplierName,
+          after.supplierName,
+          '',
+          before.supplierId !== after.supplierId
+        ),
     },
     {
       label: '상품명',
@@ -385,11 +412,13 @@ const amountOf = ({ quantity, unitCost }: StockEventEditSideDto) =>
 function change(
   before: string | null,
   after: string | null,
-  unit = ''
+  unit = '',
+  /** 이름이 같아도 다른 것일 수 있는 칸은 id 로 견준 값을 넘긴다 */
+  changed = before !== after
 ): ReactNode {
   const tail = after ? unit : '';
 
-  if (before === after) return `${after ?? '-'}${tail}`;
+  if (!changed) return `${after ?? '-'}${tail}`;
 
   return (
     <>

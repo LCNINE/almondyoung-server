@@ -43,6 +43,7 @@ const row = (over: Partial<StockEventRowDto> = {}): StockEventRowDto => ({
   noteStatus: 'none',
   hasNote: false,
   editable: false,
+  lastEditId: null,
   ...over,
 });
 
@@ -214,6 +215,15 @@ describe('cancelReason', () => {
         )
       )
     ).toBe('이미 상태가 바뀐 기록이라 취소할 수 없어요');
+    expect(
+      cancelReason(
+        refused(
+          409,
+          'CONFLICT',
+          '다른 사람이 먼저 고쳤어요. 새로 불러온 뒤 다시 해 주세요'
+        )
+      )
+    ).toBe('다른 사람이 먼저 고쳤어요. 새로 불러온 뒤 다시 해 주세요');
     expect(cancelReason(refused(400, 'Bad Request', 'Something else'))).toBe(
       '서버가 거절해 취소하지 못했어요. 목록을 새로 불러와 확인해 주세요'
     );

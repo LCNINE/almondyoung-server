@@ -2,7 +2,11 @@
  * @jest-environment jsdom
  */
 import { randomUUID } from 'node:crypto';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from '@tanstack/react-query';
 import {
   act,
   cleanup,
@@ -79,6 +83,12 @@ jest.mock('@/lib/api/domains/inventory/stocks.client', () => ({
     updateStockEvent: jest.fn(),
     cancelStockEvent: jest.fn(),
     getStockSummarySuppliers: jest.fn(),
+  },
+}));
+
+jest.mock('@/lib/api/domains/inventory/suppliers.client', () => ({
+  suppliersClient: {
+    list: async () => ({ data: [], total: 0, page: 1, limit: 100 }),
   },
 }));
 
@@ -180,6 +190,7 @@ const row = (over: Partial<StockEventRowDto> = {}): StockEventRowDto => ({
   noteStatus: 'none',
   hasNote: false,
   editable: false,
+  lastEditId: null,
   ...over,
 });
 
@@ -188,6 +199,7 @@ const rows = [
   row({
     id: 'e-2',
     skuName: '블루',
+    lastEditId: 'edit-2',
     type: 'adjust',
     transitionType: 'ADJUST_DOWN',
     direction: 'out',
@@ -413,6 +425,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  onlineManager.setOnline(true);
   client.clear();
 });
 
@@ -590,6 +603,49 @@ describe('검색', () => {
 
     expect(screen.getByRole('alert').textContent).toContain(text);
     expect(load).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('인터넷이 끊겼을 때', () => {
+  const NOTICE = '인터넷 연결을 확인해 주세요. 연결되면 이어서 불러와요';
+
+  it.each([
+    ['다른 조건', '어제'],
+    ['같은 조건', '오늘'],
+  ])(
+    '%s으로 검색하면 이전 줄과 합계를 거두고, 연결되면 이어서 보여 준다',
+    async (_name, period) => {
+      load.mockResolvedValue(pageOf([row(), received], 45));
+      open();
+      await screen.findByText('핑크');
+
+      onlineManager.setOnline(false);
+      await pickPeriod('입출고일', period);
+      await press('검색');
+
+      await screen.findByText(NOTICE);
+      expect(screen.queryByText('핑크')).toBeNull();
+      expect(screen.queryByRole('button', { name: /수정$/ })).toBeNull();
+      expect(screen.queryByRole('button', { name: /보기$/ })).toBeNull();
+      expect(screen.queryByRole('button', { name: '다음 쪽' })).toBeNull();
+      expect(screen.queryByText('조건에 맞는 기록이 없어요')).toBeNull();
+      expect(screen.getByLabelText('합계').textContent).toBe(
+        '총-건입고수량-출고수량-이동수량-총 입고금액-원총 출고금액-원'
+      );
+      expect(load).toHaveBeenCalledTimes(1);
+
+      load.mockResolvedValue(pageOf([row({ skuName: '새 줄' })]));
+      act(() => onlineManager.setOnline(true));
+      await screen.findByText('새 줄');
+      expect(screen.queryByText(NOTICE)).toBeNull();
+    }
+  );
+
+  it('처음부터 끊겨 있으면 불러오는 모양 대신 까닭을 말한다', async () => {
+    onlineManager.setOnline(false);
+    open('');
+
+    await screen.findByText(NOTICE);
   });
 });
 
@@ -801,7 +857,10 @@ describe('선택 취소', () => {
         '2건을 취소했어요. 삭제된 입출고목록에 남아요'
       )
     );
-    expect(cancel.mock.calls.map(([id]) => id)).toEqual(['e-1', 'e-2']);
+    expect(cancel.mock.calls.map(([data]) => data)).toEqual([
+      { eventId: 'e-1', lastEditId: null },
+      { eventId: 'e-2', lastEditId: 'edit-2' },
+    ]);
     await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
     expect(load).toHaveBeenCalledTimes(2);
@@ -894,6 +953,52 @@ describe('선택 취소', () => {
     expect(result.textContent).toContain(
       '필튜브 · 핑크 · 응답을 받지 못해 취소됐는지 확인하지 못했어요'
     );
+  });
+
+  it('고른 뒤 목록이 바뀌어도 고른 때의 수정 번호를 보내고, 거절된 줄은 결과 창에 남긴다', async () => {
+    const message = '다른 사람이 먼저 고쳤어요. 새로 불러온 뒤 다시 해 주세요';
+
+    open();
+    await screen.findByText('핑크');
+    await userEvent.click(checks()[0]);
+    load.mockResolvedValue(
+      pageOf([row({ quantity: 50, lastEditId: 'edit-9' }), ...rows.slice(1)])
+    );
+    await reload();
+    await screen.findByText('+50개');
+    await userEvent.click(checks()[1]);
+    cancel.mockRejectedValueOnce(refused(409, 'CONFLICT', message));
+    await press('선택 취소');
+    await press('선택 취소');
+
+    const result = await resultOf('1건 완료');
+
+    expect(cancel.mock.calls[0][0]).toEqual({
+      eventId: 'e-1',
+      lastEditId: null,
+    });
+    expect(result.textContent).toContain(`필튜브 · 핑크 · ${message}`);
+  });
+
+  it('응답을 잃었어도 기록이 없어졌으면 취소한 것으로 센다', async () => {
+    cancel.mockRejectedValueOnce(refused(503, 'UNAVAILABLE', 'down'));
+    jest
+      .mocked(stocksClient.getStockEvent)
+      .mockRejectedValueOnce(
+        refused(404, 'NOT_FOUND', '기록을 찾을 수 없어요')
+      );
+    open();
+
+    await pickTwo();
+    await press('선택 취소');
+    await press('선택 취소');
+
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        '2건을 취소했어요. 삭제된 입출고목록에 남아요'
+      )
+    );
+    expect(load).toHaveBeenCalledTimes(2);
   });
 
   it('403 을 받으면 남은 취소는 보내지 않는다', async () => {
@@ -1189,7 +1294,7 @@ describe('선택 취소', () => {
     await press('선택 취소');
 
     await waitFor(() => expect(toast.success).toHaveBeenCalled());
-    expect(cancel.mock.calls.map(([id]) => id)).toEqual(['e-1']);
+    expect(cancel.mock.calls.map(([data]) => data.eventId)).toEqual(['e-1']);
   });
 
   it('취소 중 화면을 떠나면 토스트에 이름 없이 건수만 남긴다', async () => {
@@ -1244,7 +1349,7 @@ describe('선택 취소', () => {
     await press('선택 취소');
 
     await waitFor(() => expect(toast.success).toHaveBeenCalled());
-    expect(cancel.mock.calls.map(([id]) => id)).toEqual(['e-1']);
+    expect(cancel.mock.calls.map(([data]) => data.eventId)).toEqual(['e-1']);
   });
 });
 

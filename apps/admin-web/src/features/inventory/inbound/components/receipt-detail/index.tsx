@@ -158,11 +158,7 @@ export function ReceiptDetail({
                   refreshing={refreshing}
                   onAction={(id, action) => setActive({ lineId: id, action })}
                 />
-                <WorkLogs
-                  warehouseId={warehouseId}
-                  receiptId={receiptId}
-                  lines={receipt.lines}
-                />
+                <WorkLogs warehouseId={warehouseId} receiptId={receiptId} />
               </>
             )}
           </div>
@@ -174,6 +170,7 @@ export function ReceiptDetail({
         line={
           activeLine && { id: activeLine.id, name: receiptLineName(activeLine) }
         }
+        warehouseId={warehouseId}
         limit={returnLimit}
         denied={blockedReason(useReturnInbound)}
         open={active?.action === 'return'}
@@ -182,6 +179,7 @@ export function ReceiptDetail({
       <CancelDialog
         {...limitProps}
         line={activeLine}
+        warehouseId={warehouseId}
         state={state}
         limit={cancelLimit}
         denied={cancelDenied}
@@ -361,11 +359,9 @@ function LineItem({
 function WorkLogs({
   warehouseId,
   receiptId,
-  lines,
 }: {
   warehouseId: string;
   receiptId: string;
-  lines: InboundReceiptHistoryLineDto[];
 }) {
   const logs = useInboundWorkLogs({ warehouseId, receiptId, limit: LOG_LIMIT });
   const empty = logs.data?.items.length === 0;
@@ -397,7 +393,7 @@ function WorkLogs({
             </tr>
           </thead>
           <tbody>
-            {workLogRows(logs.data.items, lines).map((row) => (
+            {workLogRows(logs.data.items).map((row) => (
               <tr key={row.id}>
                 <td className="whitespace-nowrap text-center">{row.at}</td>
                 <td className="whitespace-nowrap text-center">{row.work}</td>

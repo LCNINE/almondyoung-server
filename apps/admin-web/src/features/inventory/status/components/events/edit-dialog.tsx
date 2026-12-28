@@ -1,29 +1,35 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState, type RefObject } from 'react';
+import { toast } from 'sonner';
 import { LIST_SMALL } from '@/components/common/list-styles';
 import { DialogTitle } from '@/components/ui/dialog';
 import { useOperatorNames } from '@/features/order/fulfillments/detail/operation-operator';
+import { useDebounced } from '@/hooks/use-debounced';
 import { usePermissionCheck } from '@/hooks/use-permission';
 import {
   useCancelInbound,
   useCancelPurchaseOrderReceiptLine,
   useCancelStockEvent,
   useReturnInbound,
-  useStockSummarySuppliers,
+  useSuppliers,
   useWarehouses,
 } from '@/lib/services/inventory';
 import type { StockEventDetailDto } from '@/lib/types/dto/inventory';
 import { cn } from '@/lib/utils/ui';
 import { ReturnDialog } from '../../../inbound/components/line-action-menu/return-dialog';
 import { useLineLimit } from '../../../inbound/hooks/use-line-limit';
-import { receiptLineName } from '../../../inbound/lib/receipt-line-cancel';
+import {
+  receiptLineName,
+  UNSURE_CLOSED,
+} from '../../../inbound/lib/receipt-line-cancel';
 import { SOURCE_LABELS } from '../../../inbound/lib/receipt-text';
 import { useEventEdit, type EventEdit } from '../../hooks/use-event-edit';
 import {
   costFromAmount,
   costProblem,
   deletableQuantity,
+  editErrorText,
   editValues,
   eventReason,
   minusOf,
@@ -33,8 +39,10 @@ import {
   quantityProblem,
   receivedOnShelf,
 } from '../../utils/event-edit';
+import { isUnknown } from '../../utils/delete-reason';
 import { cancelReason, occurredText, workLabel } from '../../utils/event-row';
 import { numberText } from '../../utils/stock-row';
+import { RESULT_UNKNOWN } from '../../utils/stock-write';
 import { Select } from '../filter-box';
 import { SIGN_COLORS } from './event-columns';
 import {
@@ -60,10 +68,18 @@ export function EditDialog({
   /** 목록에서 이 기록만 보기 */
   onOnly: (eventId: string) => void;
 }) {
-  const edit = useEventEdit(eventId, '입출고 기록 수정', onClose);
+  const unsure = useRef(false);
+  const leave = (go: () => void) => {
+    if (unsure.current) toast.error(UNSURE_CLOSED);
+
+    go();
+  };
+  const edit = useEventEdit(eventId, '입출고 기록 수정', () => leave(onClose));
   const { event } = edit;
   const { blockedReason } = usePermissionCheck();
-  const [returning, setReturning] = useState(false);
+  // 회송 창을 연 때의 창고. 그 사이 옮겨졌으면 회송 창을 닫고 새 창고를 보여 준다
+  const [returningFrom, setReturningFrom] = useState<string | null>(null);
+  const returning = !!event && event.warehouseId === returningFrom;
   const { returnLimit, reading } = useLineLimit(
     returning && event ? event.lineId : null,
     event?.warehouseId ?? '',
@@ -75,7 +91,7 @@ export function EditDialog({
     <>
       <EventWindow
         edit={edit}
-        onClose={onClose}
+        onClose={() => leave(onClose)}
         title={
           <DialogTitle className="mb-1.5 flex h-8 items-center gap-1.5 text-[14px] font-bold">
             <span className="size-[9px] rounded-full bg-[#1f6a9c]" />
@@ -87,20 +103,23 @@ export function EditDialog({
           <EditForm
             event={event}
             edit={edit}
-            onOnly={() => onOnly(eventId)}
-            onReturn={() => setReturning(true)}
+            unsure={unsure}
+            onOnly={() => leave(() => onOnly(eventId))}
+            onReturn={() => setReturningFrom(event.warehouseId)}
           />
         )}
       </EventWindow>
       {event?.lineId && (
         <ReturnDialog
           line={{ id: event.lineId, name: receiptLineName(event) }}
+          warehouseId={event.warehouseId}
           limit={returnLimit}
           {...reading}
           denied={blockedReason(useReturnInbound)}
           open={returning}
-          onOpenChange={setReturning}
+          onOpenChange={() => setReturningFrom(null)}
           onReturned={() => void edit.reload()}
+          onConflict={() => void edit.reload()}
         />
       )}
     </>
@@ -110,11 +129,14 @@ export function EditDialog({
 function EditForm({
   event,
   edit,
+  unsure,
   onOnly,
   onReturn,
 }: {
   event: StockEventDetailDto;
   edit: EventEdit;
+  /** 삭제를 보냈는데 됐는지 모른다 */
+  unsure: RefObject<boolean>;
   onOnly: () => void;
   onReturn: () => void;
 }) {
@@ -126,9 +148,6 @@ function EditForm({
   } | null>(null);
   const operatorName = useOperatorNames([event.actorId]);
   const warehouses = useWarehouses();
-  const suppliers = useStockSummarySuppliers({
-    enabled: !!editable?.supplierId,
-  });
   const cancelInbound = useCancelInbound();
   const cancelPurchase = useCancelPurchaseOrderReceiptLine();
   const cancelEvent = useCancelStockEvent();
@@ -171,27 +190,58 @@ function EditForm({
 
     const done = `${kind === '입고' ? '입고' : '재고 조정'} 기록을 삭제했어요`;
 
-    if (!lineId) {
-      edit.send(() => cancelEvent.mutateAsync(event.id), done, cancelReason);
-    } else if (source === 'purchase_order') {
+    const { lastEditId, warehouseId: expectedWarehouseId } = event;
+
+    const send = (
+      work: () => Promise<unknown>,
+      errorText: (err: unknown) => string
+    ) =>
       edit.send(
+        async () => {
+          unsure.current = false;
+
+          try {
+            await work();
+          } catch (err) {
+            unsure.current = isUnknown(err);
+
+            throw err;
+          }
+        },
+        done,
+        errorText
+      );
+
+    // 멱등 키를 지키므로 408 도 그대로 다시 보내면 된다
+    const receiptErrorText = (err: unknown) =>
+      isUnknown(err) ? RESULT_UNKNOWN : editErrorText(err);
+
+    if (!lineId) {
+      send(
+        () => cancelEvent.mutateAsync({ eventId: event.id, lastEditId }),
+        cancelReason
+      );
+    } else if (source === 'purchase_order') {
+      send(
         () =>
           cancelPurchase.mutateAsync({
             receiptLineId: lineId,
             quantity: removable,
-            lastEditId: event.lastEditId,
+            lastEditId,
+            expectedWarehouseId,
           }),
-        done
+        receiptErrorText
       );
     } else {
-      edit.send(
+      send(
         () =>
           cancelInbound.mutateAsync({
             lineId,
             quantity: removable,
-            lastEditId: event.lastEditId,
+            lastEditId,
+            expectedWarehouseId,
           }),
-        done
+        receiptErrorText
       );
     }
   };
@@ -244,15 +294,13 @@ function EditForm({
               hint={eventReason(event)}
             />
             <Row label="공급처">
-              <Select
-                label="공급처"
-                className={FIELD}
+              <SupplierSelect
                 value={values.supplierId}
-                disabled={!editable?.supplierId || !suppliers.data}
-                options={optionsOf(suppliers.data?.data, {
+                current={{
                   id: event.supplierId ?? '',
                   name: event.supplierName ?? '-',
-                })}
+                }}
+                editable={!!editable?.supplierId}
                 onChange={(supplierId) => change({ supplierId })}
               />
               <Hint>{storedHint('supplierId')}</Hint>
@@ -370,11 +418,77 @@ function EditForm({
   );
 }
 
+const SUPPLIER_LIMIT = 100;
+
+/** 공급처 목록은 한 번에 100곳까지만 온다. 더 있으면 이름으로 찾게 한다 */
+function SupplierSelect({
+  value,
+  current,
+  editable,
+  onChange,
+}: {
+  value: string;
+  current: Choice;
+  editable: boolean;
+  onChange: (id: string) => void;
+}) {
+  const [word, setWord] = useState('');
+  const [searchable, setSearchable] = useState(false);
+  const [picked, setPicked] = useState<Choice | null>(null);
+  const search = useDebounced(word.trim());
+  const { data } = useSuppliers(
+    { ...(search && { search }), limit: SUPPLIER_LIMIT },
+    { enabled: editable }
+  );
+  const partial = !!data && data.total > data.data.length;
+  const found = optionsOf(data?.data, current);
+  const options =
+    picked && !found.some((item) => item.value === picked.id)
+      ? [{ value: picked.id, label: picked.name }, ...found]
+      : found;
+
+  if (partial && !searchable) setSearchable(true);
+
+  return (
+    <>
+      <Select
+        label="공급처"
+        className={FIELD}
+        value={value}
+        disabled={!editable || !data}
+        options={options}
+        onChange={(id) => {
+          const name = options.find((item) => item.value === id)?.label ?? '';
+
+          setPicked({ id, name });
+          onChange(id);
+        }}
+      />
+      {editable && searchable && (
+        <input
+          className={cn(FIELD, 'ml-1')}
+          aria-label="공급처 찾기"
+          placeholder="공급처 이름"
+          value={word}
+          onChange={(e) => setWord(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.preventDefault();
+          }}
+        />
+      )}
+      <Hint>
+        {editable &&
+          partial &&
+          '공급처가 많아 일부만 보여요. 이름으로 찾아 주세요'}
+      </Hint>
+    </>
+  );
+}
+
+type Choice = { id: string; name: string };
+
 /** 목록에 없는 지금 값도 고른 값으로 보인다 */
-function optionsOf(
-  list: { id: string; name: string }[] | undefined,
-  current: { id: string; name: string }
-) {
+function optionsOf(list: Choice[] | undefined, current: Choice) {
   const items = list ?? [];
   const known = items.some((item) => item.id === current.id);
 

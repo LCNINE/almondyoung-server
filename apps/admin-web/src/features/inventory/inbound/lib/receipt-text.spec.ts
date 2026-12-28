@@ -120,28 +120,25 @@ it('들어온 곳 이름', () => {
 
 describe('workLogRows', () => {
   it('오래된 것부터 한글로 적는다', () => {
-    const rows = workLogRows(
-      [
-        log({
-          id: 'w-2',
-          type: 'PUTAWAY',
-          timestamp: '2026-12-28T01:50:00.000Z',
-          skuName: '5ml',
-          quantity: 2,
-          fromLocationName: '입고존',
-          toLocationName: 'A-01-02',
-        }),
-        log(),
-      ],
-      [line()]
-    );
+    const rows = workLogRows([
+      log({
+        id: 'w-2',
+        type: 'PUTAWAY',
+        timestamp: '2026-12-28T01:50:00.000Z',
+        skuName: '5ml',
+        quantity: 2,
+        fromLocationName: '입고존',
+        toLocationName: 'A-01-02',
+      }),
+      log(),
+    ]);
 
     expect(rows).toEqual([
       {
         id: 'w-1',
         at: '2026-12-28 10:15',
         work: '입고',
-        name: '5ml',
+        name: '입고 전체',
         quantity: 5,
         shelf: '입고존',
       },
@@ -156,30 +153,29 @@ describe('workLogRows', () => {
     ]);
   });
 
-  it('상품이 여럿인 입고 로그는 상품 수를 적고 선반을 모르면 -', () => {
-    const [row] = workLogRows(
-      [log({ toLocationName: null })],
-      [
-        line(shelf),
-        line({ ...shelf, id: 'l-2' }),
-        line({ ...shelf, id: 'l-3' }),
-      ]
-    );
+  it('회차 전체 입고에는 상품명과 자리를 짐작해 붙이지 않고, 더 받은 입고는 그 상품을 적는다', () => {
+    const [whole, added] = workLogRows([
+      log({ quantity: 30, toLocationName: null }),
+      log({
+        id: 'w-2',
+        timestamp: '2026-12-28T01:20:00.000Z',
+        quantity: 2,
+        skuName: '5ml',
+      }),
+    ]);
 
-    expect(row).toMatchObject({ name: '상품 3개', shelf: '-' });
-  });
-
-  it('상품이 하나면 입고 로그의 빈 선반을 그 줄의 자리로 채운다', () => {
-    const [row] = workLogRows([log({ toLocationName: null })], [line(shelf)]);
-
-    expect(row.shelf).toBe('Z-02-09');
+    expect(whole).toMatchObject({
+      name: '입고 전체',
+      quantity: 30,
+      shelf: '-',
+    });
+    expect(added).toMatchObject({ name: '5ml', quantity: 2, shelf: '입고존' });
   });
 
   it('되돌린 적치를 알린다', () => {
-    const [row] = workLogRows(
-      [log({ type: 'PUTAWAY', canceledAt: '2026-12-28T02:00:00.000Z' })],
-      [line()]
-    );
+    const [row] = workLogRows([
+      log({ type: 'PUTAWAY', canceledAt: '2026-12-28T02:00:00.000Z' }),
+    ]);
 
     expect(row.work).toBe('적치(취소됨)');
   });
@@ -188,10 +184,9 @@ describe('workLogRows', () => {
     ['RETURN', '회송'],
     ['CANCEL', '취소'],
   ])('%s 는 빠져나간 자리를 적는다', (type, work) => {
-    const [row] = workLogRows(
-      [log({ type, fromLocationName: 'B-09-08', toLocationName: null })],
-      [line()]
-    );
+    const [row] = workLogRows([
+      log({ type, fromLocationName: 'B-09-08', toLocationName: null }),
+    ]);
 
     expect(row).toMatchObject({ work, shelf: 'B-09-08' });
   });

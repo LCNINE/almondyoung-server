@@ -78,38 +78,20 @@ export type WorkLogRow = {
   shelf: string;
 };
 
-function shelfText(
-  log: InboundWorkLogDto,
-  onlyLine: InboundReceiptHistoryLineDto | null
-): string {
-  if (log.type === 'RETURN' || log.type === 'CANCEL') {
-    return log.fromLocationName ?? '-';
-  }
-
-  if (log.type === 'INBOUND') {
-    return log.toLocationName ?? onlyLine?.originLocationCode ?? '-';
-  }
-
-  return log.toLocationName ?? '-';
-}
-
-export function workLogRows(
-  logs: InboundWorkLogDto[],
-  lines: InboundReceiptHistoryLineDto[]
-): WorkLogRow[] {
-  const onlyLine = lines.length === 1 ? lines[0] : null;
-  const receiptName = onlyLine
-    ? (onlyLine.skuName ?? '-')
-    : `상품 ${count(lines.length)}`;
-
+export function workLogRows(logs: InboundWorkLogDto[]): WorkLogRow[] {
   return [...logs]
     .sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp))
-    .map((log) => ({
-      id: log.id,
-      at: occurredText(log.timestamp),
-      work: `${WORK_LABELS[log.type]}${log.canceledAt ? '(취소됨)' : ''}`,
-      name: log.skuName ?? (log.type === 'INBOUND' ? receiptName : '-'),
-      quantity: log.quantity,
-      shelf: shelfText(log, onlyLine),
-    }));
+    .map((log) => {
+      const left = log.type === 'RETURN' || log.type === 'CANCEL';
+
+      return {
+        id: log.id,
+        at: occurredText(log.timestamp),
+        work: `${WORK_LABELS[log.type]}${log.canceledAt ? '(취소됨)' : ''}`,
+        // 회차 전체 기록에는 상품이 없다. 줄이 다른 창고로 옮겨 가기도 해 남은 줄로 짐작하지 않는다
+        name: log.skuName ?? (log.type === 'INBOUND' ? '입고 전체' : '-'),
+        quantity: log.quantity,
+        shelf: (left ? log.fromLocationName : log.toLocationName) ?? '-',
+      };
+    });
 }

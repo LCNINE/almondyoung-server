@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { hashKey, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -41,6 +41,7 @@ import {
   draftError,
   freshDraft,
   newDraft,
+  OFFLINE_NOTICE,
   toTerms,
   type EventDraft,
   type EventTerms,
@@ -101,7 +102,9 @@ export function StockEvents() {
   const [page, setPage] = useState(1);
   const [pendingOnly, setPendingOnly] = useState(false);
   const [formError, setFormError] = useState('');
-  const [picked, setPicked] = useState<Set<string>>(new Set());
+  // 고른 때의 수정 번호. 그 뒤에 목록을 다시 읽어도 바꾸지 않아야 본 것만 취소한다
+  const [picked, setPicked] = useState<Map<string, string | null>>(new Map());
+  const pickedKeys = useMemo(() => new Set(picked.keys()), [picked]);
   const [opened, setOpened] = useState<Opened | null>(null);
   const [returnLineId, setReturnLineId] = useState<string | null>(null);
   const [returnWindow, setReturnWindow] = useState<EventWindow | null>(null);
@@ -145,7 +148,8 @@ export function StockEvents() {
   );
 
   const shown = canRead && !events.isError;
-  const rows = shown ? (events.data?.data ?? []) : [];
+  const paused = events.fetchStatus === 'paused';
+  const rows = shown && !paused ? (events.data?.data ?? []) : [];
   const total = shown ? (events.data?.total ?? 0) : 0;
   const lastPage = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const settled =
@@ -195,7 +199,7 @@ export function StockEvents() {
 
     const next = toTerms(fresh);
 
-    setPicked(new Set());
+    setPicked(new Map());
     setOnlyEventId(null);
 
     if (!onlyEventId && hashKey([next]) === hashKey([terms]) && page === 1) {
@@ -212,7 +216,7 @@ export function StockEvents() {
     if (save.busy) return;
 
     setPendingOnly(next);
-    setPicked(new Set());
+    setPicked(new Map());
     setConfirming(null);
     setFormError('');
     setOnlyEventId(null);
@@ -227,7 +231,7 @@ export function StockEvents() {
   const showOnly = (eventId: string | null) => {
     setOnlyEventId(eventId);
     closeWindow();
-    setPicked(new Set());
+    setPicked(new Map());
   };
 
   const linkedReceiptId = params.get('receiptId');
@@ -252,7 +256,7 @@ export function StockEvents() {
     setShownWarehouse(addressWarehouse);
     setDraft({ ...draft, warehouseId: addressWarehouse });
     setTerms({ ...terms, warehouseId: addressWarehouse || undefined });
-    setPicked(new Set());
+    setPicked(new Map());
     setPage(1);
   }
 
@@ -303,15 +307,28 @@ export function StockEvents() {
   const goPage = (next: number) => {
     if (locked) return;
 
-    setPicked(new Set());
+    setPicked(new Map());
     setPage(next);
   };
+
+  const pick = (keys: Set<string>) =>
+    setPicked(
+      new Map(
+        rows
+          .filter((row) => keys.has(row.id))
+          .map(({ id, lastEditId }) => {
+            const seen = picked.get(id);
+
+            return [id, seen === undefined ? lastEditId : seen];
+          })
+      )
+    );
 
   const cancelPicked = () => {
     if (!sameTargets) {
       toast.error('고른 기록이 바뀌었어요. 다시 골라 주세요');
       setConfirming(null);
-      setPicked(new Set());
+      setPicked(new Map());
 
       return;
     }
@@ -335,7 +352,10 @@ export function StockEvents() {
         save.markStale();
 
         try {
-          await cancelEvent.mutateAsync(row.id);
+          await cancelEvent.mutateAsync({
+            eventId: row.id,
+            lastEditId: picked.get(row.id) ?? null,
+          });
         } catch (err) {
           refused = parseServerError(err).status === 403;
 
@@ -360,7 +380,7 @@ export function StockEvents() {
       }
 
       setConfirming(null);
-      setPicked(new Set());
+      setPicked(new Map());
 
       if (missed > 0) {
         setResult(done);
@@ -413,6 +433,7 @@ export function StockEvents() {
                 total={total}
                 totals={shown ? events.data?.totals : undefined}
                 showCost={showCost}
+                unknown={paused}
               />
               {onlyEventId && (
                 <button
@@ -514,16 +535,18 @@ export function StockEvents() {
               columns={columns}
               rowKey="id"
               groupKey="id"
-              loading={events.isPending}
+              loading={events.isPending && !paused}
               isFetching={events.isFetching && !save.busy}
-              emptyMessage="조건에 맞는 기록이 없어요"
+              emptyMessage={
+                paused ? OFFLINE_NOTICE : '조건에 맞는 기록이 없어요'
+              }
               {...(denied
                 ? { selectable: false }
                 : {
                     selectable: true,
-                    selectedRowKeys: picked,
+                    selectedRowKeys: pickedKeys,
                     onSelectedRowKeysChange: (keys) => {
-                      if (!locked) setPicked(keys);
+                      if (!locked) pick(keys);
                     },
                     selectAllDisabled: locked,
                     isRowSelectable: (row) => isCancellable(row) && !locked,
@@ -538,7 +561,7 @@ export function StockEvents() {
           )}
         </div>
 
-        {shown && !pendingOnly && events.data && (
+        {shown && !paused && !pendingOnly && events.data && (
           <div className="flex justify-end px-1.5 py-3 text-[13px] text-[#222]">
             <span className="flex items-center gap-2">
               {PAGE_SIZE}개씩

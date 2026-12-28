@@ -127,6 +127,7 @@ export function cancelReason(err: unknown): string {
   if (message.startsWith('주문이 잡아 둔 재고라')) {
     return '주문이 잡아 둔 재고라 취소할 수 없어요';
   }
+  if (status === 409 && /[가-힣]/.test(message)) return message;
   if (status === 400 && /not found/i.test(message)) {
     return '기록을 찾지 못했어요. 목록을 새로 불러와 확인해 주세요';
   }

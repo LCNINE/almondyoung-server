@@ -121,6 +121,7 @@ export const purchaseOrdersClient = {
         idempotencyKey: data.idempotencyKey,
         quantity: data.quantity,
         lastEditId: data.lastEditId,
+        expectedWarehouseId: data.expectedWarehouseId,
       },
       { headers: { 'Idempotency-Key': data.idempotencyKey } }
     );

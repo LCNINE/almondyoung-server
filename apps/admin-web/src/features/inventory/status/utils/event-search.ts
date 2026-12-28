@@ -107,3 +107,6 @@ export function toTerms(draft: EventDraft): EventTerms {
     ...(draft.noteStatus && { noteStatus: draft.noteStatus }),
   };
 }
+
+export const OFFLINE_NOTICE =
+  '인터넷 연결을 확인해 주세요. 연결되면 이어서 불러와요';

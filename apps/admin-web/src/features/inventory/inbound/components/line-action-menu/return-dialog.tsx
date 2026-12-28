@@ -12,7 +12,9 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { parseServerError } from '@/lib/api/server-error';
 import { useReturnInbound } from '@/lib/services/inventory';
+import { UNSURE_CLOSED } from '../../lib/receipt-line-cancel';
 import {
   canResend,
   failureText,
@@ -23,37 +25,51 @@ import {
 
 type Props = LimitProps & {
   line: { id: string; name: string | null } | null;
+  warehouseId: string;
   open: boolean;
   refreshing?: boolean;
   denied?: string | null;
   onOpenChange: (open: boolean) => void;
   onReturned?: () => void;
+  /** 그 사이 입고가 바뀌어 거절됐다 */
+  onConflict?: () => void;
 };
 
-export function ReturnDialog({
+/** 닫으면 멱등 키까지 버린다. 다시 열면 새로 읽은 한도로 하는 새 작업이다 */
+export function ReturnDialog({ line, open, ...props }: Props) {
+  return line && open ? (
+    <OpenedDialog key={line.id} line={line} {...props} />
+  ) : null;
+}
+
+function OpenedDialog({
   line,
-  open,
+  warehouseId,
   refreshing = false,
   denied = null,
   onOpenChange,
   onReturned,
+  onConflict,
   ...limitProps
-}: Props) {
+}: Omit<Props, 'line' | 'open'> & { line: NonNullable<Props['line']> }) {
   const mutation = useReturnInbound();
+  const unsure = useRef(false);
 
   const handleOpenChange = (next: boolean) => {
-    if (!mutation.isPending) onOpenChange(next);
+    if (mutation.isPending) return;
+    if (unsure.current) toast.error(UNSURE_CLOSED);
+
+    onOpenChange(next);
   };
 
   /** 같은 요청을 다시 보내도 되는 실패면 true */
   const handleSubmit = async (quantity: number, reason: string) => {
-    if (!line) return false;
-
     try {
       await mutation.mutateAsync({
         lineId: line.id,
         quantity,
         reason: reason.trim() || undefined,
+        expectedWarehouseId: warehouseId,
       });
       toast.success(`${quantity.toLocaleString('ko-KR')}개를 회송했어요`);
       onOpenChange(false);
@@ -63,14 +79,16 @@ export function ReturnDialog({
     } catch (e: unknown) {
       toast.error(failureText(e, '회송하지 못했어요'));
 
-      return canResend(e);
+      unsure.current = canResend(e);
+
+      if (parseServerError(e).conflict) onConflict?.();
+
+      return unsure.current;
     }
   };
 
-  if (!line) return null;
-
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
+    <Dialog open onOpenChange={handleOpenChange}>
       <DialogContent
         aria-describedby={undefined}
         className="rounded-lg text-[14px] text-[#222]"
@@ -79,7 +97,6 @@ export function ReturnDialog({
           <DialogTitle>회송</DialogTitle>
         </DialogHeader>
         <ReturnForm
-          key={line.id}
           name={line.name}
           isPending={mutation.isPending}
           refreshing={refreshing}
