@@ -83,6 +83,9 @@ jest.mock('next/link', () => ({
 jest.mock('sonner', () => ({
   toast: Object.assign(jest.fn(), { success: jest.fn(), error: jest.fn() }),
 }));
+jest.mock('@/lib/services/auth/queries', () => ({
+  useMe: () => ({ data: { id: 'me' } }),
+}));
 jest.mock('@/lib/services/users', () => ({
   useMyPermissions: () => ({
     isPending: false,
