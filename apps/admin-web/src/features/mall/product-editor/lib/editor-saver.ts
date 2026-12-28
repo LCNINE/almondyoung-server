@@ -17,6 +17,7 @@ import type {
 import { parseServerError } from '@/lib/api/server-error';
 import type { EditorRow } from '../model/editor-row';
 import type { NamedSku } from '../model/match-sku';
+import { compareExtras, type VersionExtras } from '../model/editor-diff';
 import { readTakenNames, type TakenName } from '../model/new-sku';
 import { isUnlinked } from '../model/stock-links';
 import { readChangedVariants } from './apply-refusals';
@@ -35,6 +36,7 @@ import {
   followPrices,
   hasOnlyOptions,
   isSameContent,
+  isUntouchedCopy,
   listConflicts,
   listHeld,
   noteStored,
@@ -74,6 +76,7 @@ export type EditorSaveApi = {
   claimDraft(): Promise<void>;
   adoptDraft(): Promise<boolean>;
   removeDraft(): Promise<void>;
+  readExtras(openedId?: string): Promise<VersionExtras>;
   readVersion(openedId?: string): Promise<MasterVersionDetailDto>;
   readRules(openedId?: string): Promise<PricingRulesResponseDto>;
   updateVersion(dto: UpdateMasterVersionDto): Promise<MasterVersionDetailDto>;
@@ -144,6 +147,8 @@ export const BLOCK_REASONS: Record<WriteBlock, string> = {
     '다른 곳에서 상품이 바뀌어서 저장을 멈췄어요. 상품을 다시 열어 주세요.',
 };
 
+export type DraftLeft = 'kept' | 'unsure';
+
 type EditorSaver = {
   save: () => Promise<boolean>;
   getHeld: () => HeldInput[];
@@ -152,7 +157,7 @@ type EditorSaver = {
   getUnknownRows: () => ReadonlySet<string>;
   isReady: () => boolean;
   getContentChange: () => ContentChange | null;
-  isDraftLeft: () => boolean;
+  getDraftLeft: () => DraftLeft | null;
   requireDraft: () => void;
   allowDraft: () => void;
   getDraftError: () => unknown;
@@ -255,8 +260,8 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
   let isOwnerless =
     hasDraft && !loaded.version.draftOwnerId && !loaded.version.bulkSessionId;
   let isUnread = false;
-  let madeDraft: 'created' | 'adopted' | null = null;
-  let isDraftLeft = false;
+  let hasMade = false;
+  let draftLeft: DraftLeft | null = null;
   let contentChange: ContentChange | null = null;
   let needsDraft = false;
   let draftError: Error | null = null;
@@ -394,8 +399,10 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     return hasDraft && !isOwnerless && !isUnread;
   }
 
-  async function readAgain(opened: LoadedVersion): Promise<LoadedVersion> {
-    const { id } = opened.version;
+  async function readAgain(
+    opened: LoadedVersion,
+    id?: string
+  ): Promise<LoadedVersion> {
     const [version, rules] = await Promise.all([
       api.readVersion(id),
       opened.rules && api.readRules(id),
@@ -407,29 +414,48 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     return { version, rules, matchings };
   }
 
-  async function removeUnwritten(): Promise<boolean> {
-    if (madeDraft !== 'created' || !isUnread) {
+  async function isUntouched(parent: LoadedVersion): Promise<boolean> {
+    if (!parent.rules || !parent.matchings) {
       return false;
     }
 
-    return api.removeDraft().then(
-      () => true,
-      () => false
+    const [made, before, after] = await Promise.all([
+      readAgain(parent),
+      api.readExtras(parent.version.id),
+      api.readExtras(),
+    ]);
+
+    return (
+      isUntouchedCopy(parent, made) && compareExtras(before, after).length === 0
     );
   }
 
-  async function checkOpened() {
+  async function removeMade(parent: LoadedVersion): Promise<DraftLeft | null> {
+    if (!(await isUntouched(parent).catch(() => false))) {
+      return 'kept';
+    }
+
+    return api.removeDraft().then(
+      () => null,
+      () => 'unsure'
+    );
+  }
+
+  async function checkOpened(isJustMade: boolean) {
     const { id, status } = loaded.version;
     const twin = loaded.live?.version.id === id ? null : (loaded.live ?? null);
     const [own, sold] = await Promise.all([
-      readAgain(loaded),
-      twin && readAgain({ ...twin, rules: null }),
+      readAgain(loaded, id),
+      twin && readAgain({ ...twin, rules: null }, twin.version.id),
     ]);
     const now = sold ? { ...own, matchings: inheritMatchings(own, sold) } : own;
     const isOnSale = sold?.version.status === twin?.version.status;
 
     if (!isOnSale || !isSameContent(loaded, now)) {
-      isDraftLeft = madeDraft !== null && !(await removeUnwritten());
+      if (hasMade) {
+        draftLeft = isJustMade ? await removeMade(own) : 'kept';
+      }
+
       contentChange = own.version.status === status ? 'edited' : 'replaced';
       stop = 'contentChanged';
 
@@ -439,10 +465,12 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     isUnread = false;
   }
 
-  async function makeDraft() {
+  async function makeDraft(): Promise<boolean> {
     if (draftError) {
       throw draftError;
     }
+
+    const isFirstTry = !isDraftInDoubt;
 
     try {
       const isAdopted = isDraftInDoubt && (await api.adoptDraft());
@@ -451,8 +479,6 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
         isDraftInDoubt = true;
         await api.createDraft();
       }
-
-      madeDraft = isAdopted ? 'adopted' : 'created';
     } catch (error) {
       if (error instanceof WriteBlocked) {
         throw error;
@@ -466,10 +492,15 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     }
 
     hasDraft = true;
+    hasMade = true;
     saved = submitVersion(saved);
+
+    return isFirstTry;
   }
 
   async function prepareDraft(form: EditorForm): Promise<boolean> {
+    let isJustMade = false;
+
     if (!hasDraft || isOwnerless) {
       if (accessOf('version') === 'denied' || !(needsDraft || hasEdits(form))) {
         return false;
@@ -481,14 +512,14 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
         await api.claimDraft();
         isOwnerless = false;
       } else {
-        await makeDraft();
+        isJustMade = await makeDraft();
       }
 
       isUnread = true;
     }
 
     if (isUnread) {
-      await checkOpened();
+      await checkOpened(isJustMade);
     }
 
     return true;
@@ -905,7 +936,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
 
     isReady,
     getContentChange: () => contentChange,
-    isDraftLeft: () => isDraftLeft,
+    getDraftLeft: () => draftLeft,
 
     requireDraft: () => {
       needsDraft = true;

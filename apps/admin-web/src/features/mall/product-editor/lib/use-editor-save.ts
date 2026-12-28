@@ -29,6 +29,7 @@ import {
   NOT_READY,
   createEditorSaver,
   type ContentChange,
+  type DraftLeft,
   type EditorSaverInput,
   type NewSkuResult,
   type StoredStock,
@@ -48,6 +49,7 @@ import type {
   StepAccess,
 } from './save-plan';
 import { WriteBlocked, trackWrite } from './open-writes';
+import { readExtras } from './read-extras';
 import { removeDraft } from './remove-draft';
 import { createSaveQueue, type SaveState } from './save-queue';
 
@@ -79,7 +81,7 @@ type EditorSave = {
   sendOverOwner: SaveWith;
   isReady: () => boolean;
   getContentChange: () => ContentChange | null;
-  isDraftLeft: () => boolean;
+  getDraftLeft: () => DraftLeft | null;
   getDraftError: () => unknown;
   block: WriteBlock | null;
   getBlock: () => WriteBlock | null;
@@ -172,6 +174,7 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
           removeDraft({ masterId, versionId, ownerId }, (draft) =>
             sendWrite(() => deleteDraft(draft))
           ),
+        readExtras: (id = versionId) => readExtras(masterId, id),
         adoptDraft: async () => {
           const { userId } = latest.current;
 
@@ -419,7 +422,7 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
     sendOverOwner,
     isReady: saver.isReady,
     getContentChange: saver.getContentChange,
-    isDraftLeft: saver.isDraftLeft,
+    getDraftLeft: saver.getDraftLeft,
     getDraftError: saver.getDraftError,
     block: saver.getBlock(input.viewOnly),
     getBlock: saver.getBlock,

@@ -504,8 +504,14 @@ function createServer(names: string[] = ['레드', '블루']) {
       calls.push('draft');
       isEditable = true;
       draftCount += 1;
+      name = sold?.version.name ?? name;
       variants.forEach((variant) => shared.add(variant.id));
     }),
+    readExtras: jest.fn(async () => ({
+      addons: [],
+      discount: null,
+      requiresMembership: false,
+    })),
     claimDraft: jest.fn(async () => {
       calls.push('claim');
     }),
@@ -2933,22 +2939,166 @@ describe('처음 고칠 때 연 내용을 다시 읽어 견준다', () => {
       expect(written(server)).toEqual([]);
       expect(removed(server)).toBe(1);
       expect(editor.saver.getContentChange()).toBe('edited');
-      expect(editor.saver.isDraftLeft()).toBe(false);
+      expect(editor.saver.getDraftLeft()).toBeNull();
     });
 
-    it('읽기가 한 번 실패한 뒤에 알아도 지운다', async () => {
-      const server = createStocked();
-      const editor = openSold(server);
-      server.api.readRules.mockRejectedValueOnce(new Error('timeout'));
-      editor.editRow(0, { price: 1000 });
-      await expect(editor.saver.save()).rejects.toThrow('timeout');
-      expect(removed(server)).toBe(0);
-      changeSold(server);
-
+    async function expectKept(editor: ReturnType<Open>, server: Server) {
+      await expect(editor.saver.save()).rejects.toThrow();
       await expect(editor.saver.save()).rejects.toThrow();
 
-      expect(removed(server)).toBe(1);
+      expect(editor.saver.getContentChange()).toBe('edited');
+      expect(removed(server)).toBe(0);
+      expect(editor.saver.getDraftLeft()).toBe('kept');
+    }
+
+    it.each(['readVersion', 'readRules', 'readMatchings'] as const)(
+      '견주려던 %s 가 한 번 실패했으면 다시 해서 알아도 지우지 않는다',
+      async (read) => {
+        const server = createStocked();
+        const editor = openSold(server);
+        server.api[read].mockRejectedValueOnce(new Error('timeout'));
+        changeSold(server);
+        editor.editRow(0, { price: 1000 });
+        await expect(editor.saver.save()).rejects.toThrow('timeout');
+
+        await expectKept(editor, server);
+      }
+    );
+
+    it('만들지 못했다가 다시 만든 것이면 지우지 않는다', async () => {
+      const server = createStocked();
+      const editor = openSold(server);
+      server.api.createDraft.mockRejectedValueOnce(new Error('timeout'));
+      changeSold(server);
+      editor.editRow(0, { price: 1000 });
+      await expect(editor.saver.save()).rejects.toThrow('timeout');
+      editor.saver.requireDraft();
+
+      await expectKept(editor, server);
+      expect(server.draftCount()).toBe(1);
     });
+
+    const afterMade = (server: Server, change: () => void) => {
+      const create = server.api.createDraft.getMockImplementation();
+      server.api.createDraft.mockImplementationOnce(async () => {
+        await create?.();
+        change();
+      });
+    };
+    const changeMade = (
+      server: Server,
+      change: (version: MasterVersionDetailDto) => MasterVersionDetailDto
+    ) => {
+      const read = server.api.readVersion.getMockImplementation();
+      server.api.readVersion.mockImplementation(async (openedId) => {
+        const version = await read?.(openedId);
+
+        if (!version) {
+          throw new Error('no version');
+        }
+
+        return openedId ? version : change(version);
+      });
+    };
+
+    it.each<[string, (server: Server) => void]>([
+      [
+        '가격',
+        (server) => afterMade(server, () => server.setRules(price(7000))),
+      ],
+      [
+        '설명',
+        (server) =>
+          changeMade(server, (version) => ({ ...version, description: '새' })),
+      ],
+      [
+        '구매 제한',
+        (server) =>
+          changeMade(server, (version) => ({
+            ...version,
+            purchaseConstraint: {
+              requiresMembership: false,
+              lifetimeQuantityLimit: 3,
+            },
+          })),
+      ],
+      [
+        '추가 상품이나 수량 할인',
+        (server) =>
+          server.api.readExtras.mockImplementation(async (openedId) => ({
+            addons: [],
+            discount: openedId
+              ? null
+              : {
+                  id: 'discount-1',
+                  enabled: true,
+                  startsOn: null,
+                  endsOn: null,
+                  tiers: [
+                    {
+                      minQuantity: 2,
+                      regularRateBp: 500,
+                      membershipRateBp: 500,
+                    },
+                  ],
+                  variantOverrides: [],
+                },
+            requiresMembership: false,
+          })),
+      ],
+    ])(
+      '만든 뒤 다른 곳에서 저장한 %s 이 있으면 지우지 않는다',
+      async (_, change) => {
+        const server = createStocked();
+        const editor = openSold(server);
+        changeSold(server);
+        change(server);
+        editor.editRow(0, { price: 1000 });
+
+        await expectKept(editor, server);
+      }
+    );
+
+    it.each<[string, (server: Server) => void]>([
+      [
+        '내용',
+        (server) =>
+          changeMade(server, () => {
+            throw new Error('timeout');
+          }),
+      ],
+      [
+        '추가 상품이나 수량 할인',
+        (server) =>
+          server.api.readExtras.mockRejectedValue(new Error('timeout')),
+      ],
+    ])(
+      '지우기 전에 다시 읽지 못한 %s 이 있으면 지우지 않는다',
+      async (_, fail) => {
+        const server = createStocked();
+        const editor = openSold(server);
+        changeSold(server);
+        fail(server);
+        editor.editRow(0, { price: 1000 });
+
+        await expectKept(editor, server);
+      }
+    );
+
+    it.each(['rules', 'matchings'] as const)(
+      '볼 권한이 없어 견줄 수 없는 것(%s)이 있으면 지우지 않는다',
+      async (hidden) => {
+        const server = createStocked();
+        const editor = openSold(server, (loaded) => ({
+          ...loaded,
+          [hidden]: null,
+        }));
+        changeSold(server);
+        editor.edit((form) => ({ ...form, basics: { name: '내 이름' } }));
+
+        await expectKept(editor, server);
+      }
+    );
 
     it('지우지 못했으면 남았다고 하고, 바뀐 것은 그대로 알린다', async () => {
       const server = createStocked();
@@ -2960,7 +3110,7 @@ describe('처음 고칠 때 연 내용을 다시 읽어 견준다', () => {
       await expect(editor.saver.save()).rejects.toThrow();
 
       expect(editor.saver.getContentChange()).toBe('edited');
-      expect(editor.saver.isDraftLeft()).toBe(true);
+      expect(editor.saver.getDraftLeft()).toBe('unsure');
     });
 
     it('만들었다는 답을 받지 못해 찾아 쓴 드래프트는 지우지 않고 남았다고 한다', async () => {
@@ -2981,7 +3131,7 @@ describe('처음 고칠 때 연 내용을 다시 읽어 견준다', () => {
 
       expect(server.calls).toContain('findDraft');
       expect(removed(server)).toBe(0);
-      expect(editor.saver.isDraftLeft()).toBe(true);
+      expect(editor.saver.getDraftLeft()).toBe('kept');
     });
 
     it('열 때 있던 드래프트를 가져온 것이면 지우지 않는다', async () => {
@@ -2994,7 +3144,7 @@ describe('처음 고칠 때 연 내용을 다시 읽어 견준다', () => {
 
       expect(editor.saver.getContentChange()).toBe('edited');
       expect(removed(server)).toBe(0);
-      expect(editor.saver.isDraftLeft()).toBe(false);
+      expect(editor.saver.getDraftLeft()).toBeNull();
     });
 
     it('바뀐 것이 없어 저장한 드래프트는 그 뒤에 판매 중인 상품이 바뀌거나 저장이 멈춰도 지우지 않는다', async () => {

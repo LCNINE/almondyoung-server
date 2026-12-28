@@ -26,6 +26,7 @@ import { readNamedOptions } from './apply-refusals';
 import { isTakenOverError, type StoredStock } from './editor-saver';
 import { inheritMatchings } from './load-editor';
 import { WriteBlocked } from './open-writes';
+import { readExtras } from './read-extras';
 import {
   HELD_LIMIT,
   HELD_LIMIT_REASON,
@@ -118,22 +119,6 @@ function named<T>(what: string, request: Promise<T>): Promise<T> {
 
 function toError(title: string): VersionLifecycleError {
   return { title, details: [] };
-}
-
-function readExtras(
-  masterId: string,
-  versionId: string
-): Promise<VersionExtras & Pick<LoadedVersion, 'version'>> {
-  return Promise.all([
-    products.versions.getAddons(masterId, versionId),
-    products.pricing.versions.getQuantityDiscount(masterId, versionId),
-    products.versions.getById(masterId, versionId),
-  ]).then(([addons, discount, version]) => ({
-    version,
-    addons,
-    discount,
-    requiresMembership: version.purchaseConstraint?.requiresMembership ?? false,
-  }));
 }
 
 function pickStock(

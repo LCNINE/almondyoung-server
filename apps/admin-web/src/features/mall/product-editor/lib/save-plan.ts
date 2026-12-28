@@ -1037,7 +1037,7 @@ function toContentKey(value: unknown): string {
   }
 
   if (typeof value !== 'object' || value === null) {
-    return JSON.stringify(value) ?? '';
+    return JSON.stringify(value ?? null);
   }
 
   const fields = Object.entries(value)
@@ -1077,6 +1077,23 @@ function readContent({ version, rules, matchings }: LoadedVersion) {
 
 export function isSameContent(a: LoadedVersion, b: LoadedVersion): boolean {
   return toContentKey(readContent(a)) === toContentKey(readContent(b));
+}
+
+export function isUntouchedCopy(
+  parent: LoadedVersion,
+  copy: LoadedVersion
+): boolean {
+  const { id, version, status, parentVersionId } = parent.version;
+
+  return (
+    copy.version.status === 'draft' &&
+    toContentKey(copy.version.purchaseConstraint) ===
+      toContentKey(parent.version.purchaseConstraint) &&
+    isSameContent(parent, {
+      ...copy,
+      version: { ...copy.version, id, version, status, parentVersionId },
+    })
+  );
 }
 
 export function hasUnsavedPrice({

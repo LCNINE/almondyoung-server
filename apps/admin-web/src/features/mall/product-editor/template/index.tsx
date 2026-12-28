@@ -124,6 +124,11 @@ import { readPriceAccess, readStockAccess } from '../model/table-access';
 const PRODUCT_LIST = '/mall/products-list';
 const OPTIONS_LOCKED =
   '고른 값을 저장하는 중이라서 바꾸지 않았어요. 잠시 뒤 다시 해 주세요.';
+const DRAFT_LEFT = {
+  kept: '방금 만든 드래프트는 지우지 않고 남겨 뒀어요.',
+  unsure: '방금 만든 드래프트를 지우지 못해서 남아 있을 수 있어요.',
+};
+const WHERE_LEFT = '다시 연 화면 위쪽의 쓰던 드래프트에서 볼 수 있어요.';
 const NOT_REMOVED =
   '드래프트를 준비하지 못해서 지우지 않았어요. 다시 눌러 주세요.';
 const DIGITAL_BLOCKED =
@@ -252,7 +257,7 @@ export function ProductEditor({
     sendOverOwner,
     isReady,
     getContentChange,
-    isDraftLeft,
+    getDraftLeft,
     getDraftError,
     block,
     getBlock,
@@ -468,19 +473,19 @@ export function ProductEditor({
       return;
     }
 
+    const draftLeft = getDraftLeft();
+
     toast.error('그 사이 다른 곳에서 이 상품을 바꿨어요.', {
       description: [
         '바뀐 내용으로 다시 열어요. 방금 고친 내용은 저장하지 않았으니 다시 넣어 주세요.',
-        ...(isDraftLeft()
-          ? ['방금 만든 드래프트는 지우지 못해서 남아 있을 수 있어요.']
-          : []),
+        ...(draftLeft ? [DRAFT_LEFT[draftLeft], WHERE_LEFT] : []),
       ].join(' '),
       duration: Infinity,
       closeButton: true,
     });
 
     latestReopen.current();
-  }, [contentChange, isWriting, isDraftLeft]);
+  }, [contentChange, isWriting, getDraftLeft]);
 
   const claimingReporters = useMemo(() => {
     const claimFirst =

@@ -209,7 +209,7 @@ jest.mock('../lib/use-editor-save', () => ({
         ),
       isReady: () => true,
       getContentChange: () => mockContentChange,
-      isDraftLeft: () => false,
+      getDraftLeft: () => null,
       reportRefusal: mockReportRefusal,
       getLive: () => undefined,
       getRules: () =>

@@ -679,10 +679,10 @@ describe('판매 중 상품 고치기', () => {
 
   describe('처음 고친 뒤 연 내용이 그 사이 달라진 것을 알면', () => {
     async function openChanged() {
-      versions.getById.mockResolvedValue({
-        ...active.version,
+      versions.getById.mockImplementation(async (_masterId, id) => ({
+        ...(id === 'ver-draft' ? draftVersion : active.version),
         name: '남의 이름',
-      });
+      }));
       mount();
       editPrice();
       await waitFor(() => expect(reopen).toHaveBeenCalled(), {
@@ -713,7 +713,23 @@ describe('판매 중 상품 고치기', () => {
       const [[, options]] = await openChanged();
 
       expect(options?.description).toMatch(
-        /방금 만든 드래프트는 지우지 못해서 남아 있을 수 있어요/
+        /방금 만든 드래프트를 지우지 못해서 남아 있을 수 있어요\. 다시 연 화면 위쪽/
+      );
+    });
+
+    it('그 사이 드래프트에 저장된 가격이 있으면 남겨 두고 어디서 볼 수 있는지 알린다', async () => {
+      pricing.getRules.mockImplementation(async (id) => ({
+        basePriceRules: (active.rules?.basePriceRules ?? []).map((rule) => ({
+          ...rule,
+          operationValue: id === 'ver-draft' ? 7000 : rule.operationValue,
+        })),
+        membershipPriceRules: [],
+      }));
+      const [[, options]] = await openChanged();
+
+      expect(mockDeleteDraft).not.toHaveBeenCalled();
+      expect(options?.description).toMatch(
+        /방금 만든 드래프트는 지우지 않고 남겨 뒀어요\. 다시 연 화면 위쪽의 쓰던 드래프트에서 볼 수 있어요/
       );
     });
 
