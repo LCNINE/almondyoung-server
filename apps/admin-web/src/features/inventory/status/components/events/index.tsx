@@ -25,10 +25,7 @@ import {
   useStockEvents,
   useUpdateStockEvent,
 } from '@/lib/services/inventory';
-import type {
-  StockEventEditsQuery,
-  StockEventRowDto,
-} from '@/lib/types/dto/inventory';
+import type { StockEventRowDto } from '@/lib/types/dto/inventory';
 import { cn } from '@/lib/utils/ui';
 import { ReceiptDetail } from '../../../inbound/components/receipt-detail';
 import { receiptLineName } from '../../../inbound/lib/receipt-line-cancel';
@@ -51,6 +48,10 @@ import {
 import { targetName } from '../../utils/selection';
 import { StockError } from '../../utils/stock-write';
 import { BatchResultDialog } from '../dialogs/batch-result-dialog';
+import {
+  EDIT_LIST_NAMES,
+  openStockEventEdits,
+} from '../event-edits/open-window';
 import { LoadError } from '../load-error';
 import { EditDialog } from './edit-dialog';
 import { eventColumns, type EventWindow } from './event-columns';
@@ -71,10 +72,7 @@ const TABLE = cn(
   '[&_td[colspan]]:h-[150px] [&_td[colspan]]:text-[15px] [&_td[colspan]]:text-[#777]'
 );
 
-const EDIT_LISTS: { kind: StockEventEditsQuery['kind']; label: string }[] = [
-  { kind: 'edit', label: '수정된 입출고목록' },
-  { kind: 'delete', label: '삭제된 입출고목록' },
-];
+const EDIT_KINDS = ['edit', 'delete'] as const;
 
 type Opened = {
   warehouseId: string;
@@ -441,10 +439,16 @@ export function StockEvents() {
                   선택 취소
                 </button>
               )}
-              {EDIT_LISTS.map(({ kind, label }) => (
-                <button key={kind} type="button" className={TOOL} disabled>
+              {EDIT_KINDS.map((kind) => (
+                <button
+                  key={kind}
+                  type="button"
+                  className={TOOL}
+                  disabled={!canRead}
+                  onClick={() => openStockEventEdits(kind)}
+                >
                   <ListIcon />
-                  {label}
+                  {EDIT_LIST_NAMES[kind]}
                 </button>
               ))}
             </span>

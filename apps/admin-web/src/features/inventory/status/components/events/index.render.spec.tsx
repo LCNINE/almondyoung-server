@@ -416,6 +416,19 @@ afterEach(() => {
   client.clear();
 });
 
+it.each([
+  ['수정된 입출고목록', 'edit'],
+  ['삭제된 입출고목록', 'delete'],
+])('%s을 누르면 새 창으로 연다', async (name, kind) => {
+  const popup = jest.spyOn(window, 'open').mockReturnValue(null);
+
+  open();
+  await press(name);
+
+  expect(popup.mock.calls[0]?.[1]).toBe(`stockEventEditsWindow-${kind}`);
+  popup.mockRestore();
+});
+
 describe('검색', () => {
   it('주소의 창고로 오늘 하루를 첫 쪽부터 부른다', async () => {
     open(`?warehouseId=${W1}`);

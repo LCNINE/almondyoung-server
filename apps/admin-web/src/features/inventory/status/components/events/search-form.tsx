@@ -19,6 +19,7 @@ import {
   pickPeriod,
   type EventDraft,
   type Period,
+  type PeriodKind,
 } from '../../utils/event-search';
 import { INPUT, Select } from '../filter-box';
 
@@ -37,7 +38,9 @@ const NOTE_STATUSES: { value: StockEventNoteStatus | ''; label: string }[] = [
   { value: 'done', label: '처리완료' },
 ];
 
-const CONTROL = cn(INPUT, 'h-[25px] border-[#bbb]');
+export const CONTROL = cn(INPUT, 'h-[25px] border-[#bbb]');
+export const FIND_BUTTON =
+  'h-[34px] rounded-[3px] bg-[#0a4b93] px-5 text-[15px] text-white disabled:cursor-not-allowed disabled:opacity-50';
 const CHECK =
   'size-3.5 appearance-none border border-[#bbb] bg-white checked:border-[#1c84c6] checked:bg-[#1c84c6] disabled:opacity-50';
 const RADIO =
@@ -146,7 +149,7 @@ export function SearchForm({
       <p className="mt-4 mb-2.5 text-center">
         <button
           type="submit"
-          className="h-[34px] rounded-[3px] bg-[#0a4b93] px-5 text-[15px] text-white disabled:cursor-not-allowed disabled:opacity-50"
+          className={FIND_BUTTON}
           disabled={busy || !canRead}
         >
           검색
@@ -246,15 +249,17 @@ function MoreFilters({
   );
 }
 
-function PeriodPicker({
+export function PeriodPicker({
   label,
+  periods = PERIODS,
   period,
-  disabled,
+  disabled = false,
   onChange,
 }: {
   label: string;
+  periods?: readonly { kind: PeriodKind; label: string }[];
   period: Period;
-  disabled: boolean;
+  disabled?: boolean;
   onChange: (period: Period) => void;
 }) {
   const typed = period.kind === 'custom';
@@ -270,7 +275,7 @@ function PeriodPicker({
       aria-label={label}
       className="flex flex-wrap items-center gap-1"
     >
-      {PERIODS.map((item) => (
+      {periods.map((item) => (
         <label key={item.kind} className="mr-1 inline-flex items-center gap-1">
           <input
             type="radio"
@@ -300,7 +305,7 @@ function PeriodPicker({
   );
 }
 
-function Line({ label, children }: { label: string; children: ReactNode }) {
+export function Line({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex min-h-[33px] border-b border-[#dbdbdb]">
       <b className="w-[180px] shrink-0 border-r border-[#dbdbdb] bg-[#f5f5f5] px-5 py-[7px]">

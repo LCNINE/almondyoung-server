@@ -55,6 +55,8 @@ const SHOWN: Readonly<Record<string, PiiScreen>> = {
 
   // 미발송 내역 패널이 주문자 이름을 받는다(가린 채)
   '/inventory/status': CUSTOMER,
+  // 고친 사람 이름을 직원 목록으로 받는다
+  '/stock-event-edits-window': CUSTOMER,
   '/account/customer': CUSTOMER,
   '/account/customer-purchases': CUSTOMER,
   '/account/sales-channel/medusa-customers': CUSTOMER,
