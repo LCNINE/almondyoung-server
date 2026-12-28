@@ -132,7 +132,14 @@ export class CancelPurchaseOrderReceiptLineDto extends WarehouseOperationVersion
   @ApiProperty()
   @IsString()
   @IsNotEmpty()
+  @MaxLength(90)
   idempotencyKey: string;
+
+  @ApiPropertyOptional({ description: '취소할 수량. 비우면 적치·회송·취소가 없는 줄 전체를 취소한다', minimum: 1 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  quantity?: number;
 }
 
 export class ShortClosePurchaseOrderLineDto {

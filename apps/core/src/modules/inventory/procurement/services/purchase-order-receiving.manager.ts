@@ -4,7 +4,7 @@ import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { DbService, InjectTypedDb } from '@app/db';
 import { BadRequestError, ConflictError, NotFoundError } from '@app/shared';
 import { DbTx, wmsSchema, wmsTables } from '../../schema/inventory.schema';
-import type { PurchaseOrderLine } from '../../schema/inventory.schema';
+import type { PurchaseOrder, PurchaseOrderLine } from '../../schema/inventory.schema';
 import { InboundReceiptKernel, type RecordArrivalResult } from '../../inbound/kernel/inbound-receipt.kernel';
 import { InventoryIdempotencyService } from '../../core/services/inventory-idempotency.service';
 import { PurchaseOrderResponse } from '../dto/purchase-order.dto';
@@ -61,7 +61,7 @@ export class PurchaseOrderReceivingManager {
       dto.idempotencyKey,
       warehouseRequest({ poId, ...dto } as ReceivePurchaseOrderDto, actorId),
       async (trx) => {
-        await this.lockReceivableHeader(trx, poId, dto.warehouseId);
+        const po = await this.lockReceivableHeader(trx, poId, dto.warehouseId);
 
         const skuIds = [...new Set(dto.lines.map((line) => line.skuId))].sort();
         const lockedLines = await this.lockLines(trx, poId, skuIds);
@@ -80,6 +80,7 @@ export class PurchaseOrderReceivingManager {
           {
             warehouseId: dto.warehouseId,
             locationId: dto.locationId,
+            supplierId: po.supplierId,
             lines: dto.lines,
             eventKeyBase: `${warehouseEndpoint('purchase_order.receive', dto)}:${dto.idempotencyKey}`,
           },
@@ -115,7 +116,7 @@ export class PurchaseOrderReceivingManager {
       dto.idempotencyKey,
       warehouseRequest({ poId, ...dto } as InspectPurchaseOrderDto, actorId),
       async (trx) => {
-        await this.lockReceivableHeader(trx, poId, dto.warehouseId);
+        const po = await this.lockReceivableHeader(trx, poId, dto.warehouseId);
 
         const skuIds = [...new Set(dto.lines.map((line) => line.skuId))].sort();
         const lockedLines = await this.lockLines(trx, poId, skuIds);
@@ -137,6 +138,7 @@ export class PurchaseOrderReceivingManager {
                 lineBySku,
                 {
                   warehouseId: dto.warehouseId,
+                  supplierId: po.supplierId,
                   lines: plan.receive,
                   eventKeyBase: `${endpoint}:${dto.idempotencyKey}`,
                 },
@@ -248,12 +250,16 @@ export class PurchaseOrderReceivingManager {
     tx?: DbTx,
     actorId?: string,
   ): Promise<PurchaseOrderReceiptCancelResponseDto> {
+    const endpoint = warehouseEndpoint('purchase_order.receipt.cancel', dto);
+    const quantity = dto.quantity ?? undefined;
+
+    // 수량이 없으면 본문 모양이 예전과 같아야 배포 전에 보낸 요청의 재시도가 같은 요청으로 읽힌다.
     return this.idempotency.withIdempotency(
-      warehouseEndpoint('purchase_order.receipt.cancel', dto),
+      endpoint,
       dto.idempotencyKey,
       dto.contractVersion === 2
-        ? warehouseRequest({ ...dto, receiptLineId } as CancelPurchaseOrderReceiptLineDto, actorId)
-        : { receiptLineId },
+        ? warehouseRequest({ ...dto, quantity, receiptLineId } as CancelPurchaseOrderReceiptLineDto, actorId)
+        : { receiptLineId, ...(quantity !== undefined && { quantity }) },
       async (trx) => {
         const [link] = await trx
           .select()
@@ -265,7 +271,15 @@ export class PurchaseOrderReceivingManager {
         await this.lockHeader(trx, link.poId);
         const [line] = await this.lockLines(trx, link.poId, [link.skuId]);
         if (!line) throw new Error(`linked purchase order line vanished: ${link.poId}/${link.skuId}`);
-        const cancelled = await this.kernel.cancelLine({ receiptLineId, expected: { source: 'purchase_order' } }, trx);
+        const cancelled = await this.kernel.cancelLine(
+          {
+            receiptLineId,
+            quantity,
+            eventKey: `${endpoint}:${dto.idempotencyKey}`,
+            expected: { source: 'purchase_order' },
+          },
+          trx,
+        );
         await trx
           .update(wmsTables.purchaseOrderLines)
           .set({ receivedQty: line.receivedQty - cancelled.quantity })
@@ -339,10 +353,10 @@ export class PurchaseOrderReceivingManager {
     }, tx);
   }
 
-  private async lockReceivableHeader(tx: DbTx, poId: string, warehouseId: string): Promise<void> {
+  private async lockReceivableHeader(tx: DbTx, poId: string, warehouseId: string): Promise<PurchaseOrder> {
     const po = await this.lockHeader(tx, poId);
     if (po.status === 'cancelled') throw new ConflictError('취소된 발주입니다');
-    if (po.sourceWarehouseId === warehouseId) return;
+    if (po.sourceWarehouseId === warehouseId) return po;
 
     const [warehouse] = await tx
       .select({ name: wmsTables.warehouses.name })
@@ -372,6 +386,7 @@ export class PurchaseOrderReceivingManager {
     input: {
       warehouseId: string;
       locationId?: string;
+      supplierId: string | null;
       lines: { skuId: string; quantity: number; memo?: string }[];
       eventKeyBase: string;
     },
@@ -389,6 +404,8 @@ export class PurchaseOrderReceivingManager {
           quantity: line.quantity,
           memo: line.memo,
           eventKey: `${input.eventKeyBase}:${index}`,
+          unitCost: lineBySku.get(line.skuId)?.unitPrice ?? undefined,
+          supplierId: input.supplierId,
         })),
       },
       tx,

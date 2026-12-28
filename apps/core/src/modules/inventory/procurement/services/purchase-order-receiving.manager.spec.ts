@@ -1,0 +1,167 @@
+import { BadRequestException } from '@nestjs/common';
+import { createGlobalValidationPipe } from '../../../../platform/http/validation-pipe';
+import { wmsTables } from '../../schema/inventory.schema';
+import { CancelPurchaseOrderReceiptLineDto } from '../dto/purchase-order/receiving.dto';
+import { PurchaseOrderReceivingManager } from './purchase-order-receiving.manager';
+
+function build(line: Record<string, unknown> = {}) {
+  const purchaseOrderLine = {
+    poId: 'po',
+    skuId: 'sku',
+    status: 'ordered',
+    orderedQty: 20,
+    receivedQty: 10,
+    unitPrice: 1200,
+    closedAt: null,
+    ...line,
+  };
+  const rowsOf = (table: unknown): unknown[] => {
+    if (table === wmsTables.purchaseOrderReceiptLines)
+      return [{ poId: 'po', skuId: 'sku', receiptLineId: 'receipt-line' }];
+    if (table === wmsTables.purchaseOrders) {
+      return [{ id: 'po', status: 'confirmed', sourceWarehouseId: 'warehouse', supplierId: 'supplier' }];
+    }
+
+    return [purchaseOrderLine];
+  };
+  const saved: Record<string, unknown>[] = [];
+  const tx = {
+    select: () => ({
+      from: (table: unknown) => {
+        const query = {
+          where: () => query,
+          orderBy: () => query,
+          limit: () => query,
+          for: () => query,
+          then: (resolve: (value: unknown[]) => unknown) => Promise.resolve(rowsOf(table)).then(resolve),
+        };
+
+        return query;
+      },
+    }),
+    insert: () => ({ values: () => Promise.resolve() }),
+    update: () => ({
+      set: (values: Record<string, unknown>) => ({
+        where: () => {
+          saved.push(values);
+
+          return Promise.resolve();
+        },
+      }),
+    }),
+  };
+  const withIdempotency = jest.fn(
+    (_endpoint: string, _key: string, _body: unknown, handler: (trx: typeof tx) => Promise<unknown>) => handler(tx),
+  );
+  const cancelLine = jest.fn<Promise<unknown>, [{ quantity?: number; eventKey: string }, unknown]>((input) =>
+    Promise.resolve({ skuId: 'sku', eventId: 'event', quantity: input.quantity ?? 10 }),
+  );
+  const recordArrival = jest.fn<Promise<unknown>, [{ lines: unknown[] }, unknown]>().mockResolvedValue({
+    receipt: { id: 'receipt' },
+    lines: [{ id: 'receipt-line', skuId: 'sku', quantity: 2 }],
+  });
+  const manager = new PurchaseOrderReceivingManager(
+    {} as never,
+    { cancelLine, recordArrival } as never,
+    { withIdempotency } as never,
+    { refresh: jest.fn() } as never,
+    {} as never,
+    { recalculateAndPublishForSkus: jest.fn() } as never,
+  );
+  const cancel = (dto: CancelPurchaseOrderReceiptLineDto, actorId?: string) =>
+    manager.cancelReceiptLine('receipt-line', dto, undefined, actorId);
+
+  return {
+    manager,
+    cancel,
+    cancelLine,
+    recordArrival,
+    saved,
+    bodyOf: () => JSON.stringify(withIdempotency.mock.calls[0][2]),
+  };
+}
+
+describe('PurchaseOrderReceivingManager.cancelReceiptLine', () => {
+  it('10개 받은 줄에서 3개를 취소하면 받은 수가 7이 된다', async () => {
+    const { cancel, cancelLine, saved } = build();
+
+    await expect(cancel({ idempotencyKey: 'key', quantity: 3 })).resolves.toEqual({
+      poId: 'po',
+      skuId: 'sku',
+      quantity: 3,
+      receiptLineId: 'receipt-line',
+    });
+
+    expect(cancelLine.mock.calls[0][0]).toEqual({
+      receiptLineId: 'receipt-line',
+      quantity: 3,
+      eventKey: 'purchase_order.receipt.cancel:key',
+      expected: { source: 'purchase_order' },
+    });
+    expect(saved).toEqual([{ receivedQty: 7 }]);
+  });
+
+  it('v2 의 가장 긴 키로도 원장 키 칸(128자)을 넘지 않는다', async () => {
+    const { cancel, cancelLine } = build();
+
+    await cancel({ contractVersion: 2, idempotencyKey: 'k'.repeat(90), quantity: 3 }, 'actor');
+
+    const [{ eventKey }] = cancelLine.mock.calls[0];
+    expect(eventKey).toMatch(/^purchase_order\.receipt\.cancel\.v2:k+$/);
+    expect(eventKey.length).toBeLessThanOrEqual(128);
+  });
+
+  it.each([
+    ['v1', {}, '{"receiptLineId":"receipt-line"}'],
+    ['v1 수량', { quantity: 3 }, '{"receiptLineId":"receipt-line","quantity":3}'],
+    ['v2', { contractVersion: 2 }, '{"actorId":"actor","receiptLineId":"receipt-line"}'],
+    ['v2 수량', { contractVersion: 2, quantity: 3 }, '{"actorId":"actor","quantity":3,"receiptLineId":"receipt-line"}'],
+    ['수량 undefined', { quantity: undefined }, '{"receiptLineId":"receipt-line"}'],
+    [
+      'v2 수량 undefined',
+      { contractVersion: 2, quantity: undefined },
+      '{"actorId":"actor","receiptLineId":"receipt-line"}',
+    ],
+  ])('%s 멱등 본문', async (_name, dto, expected) => {
+    const { cancel, bodyOf } = build();
+
+    await cancel({ idempotencyKey: 'key', ...dto }, 'actor');
+
+    expect(bodyOf()).toBe(expected);
+  });
+});
+
+describe('PurchaseOrderReceivingManager.receive', () => {
+  it.each([
+    [1200, 1200],
+    [null, undefined],
+  ])('발주 단가 %s 와 발주 공급처를 입고에 넘긴다', async (unitPrice, unitCost) => {
+    const { manager, recordArrival } = build({ unitPrice });
+
+    await manager.receive('po', {
+      idempotencyKey: 'key',
+      warehouseId: 'warehouse',
+      lines: [{ skuId: 'sku', quantity: 2 }],
+    });
+
+    const [{ lines }] = recordArrival.mock.calls[0];
+    expect(lines).toEqual([expect.objectContaining({ skuId: 'sku', unitCost, supplierId: 'supplier' })]);
+  });
+});
+
+describe('발주 입고 취소 본문 검증', () => {
+  const send = (body: object) =>
+    createGlobalValidationPipe().transform(
+      { idempotencyKey: 'key', ...body },
+      { type: 'body', metatype: CancelPurchaseOrderReceiptLineDto },
+    ) as Promise<unknown>;
+
+  it('수량은 없어도 되고, 있으면 1 이상의 정수다', async () => {
+    await expect(send({})).resolves.toEqual({ idempotencyKey: 'key' });
+    await expect(send({ quantity: 3 })).resolves.toEqual({ idempotencyKey: 'key', quantity: 3 });
+
+    for (const quantity of [1.5, 0, '3']) {
+      await expect(send({ quantity })).rejects.toThrow(BadRequestException);
+    }
+  });
+});
