@@ -196,6 +196,15 @@ function explainParts(
     : `상품을 고칠 권한이 없어서 지금은 ${parts}도 저장할 수 없어요.`;
 }
 
+async function copyText(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast.success('쓴 설명을 복사했어요.');
+  } catch {
+    toast.error('복사하지 못했어요. 다시 눌러 주세요.');
+  }
+}
+
 function goToField(key: RemainingKey | WorkKey) {
   const field =
     key === 'options'
@@ -477,6 +486,8 @@ export function ProductEditor({
     }
 
     const draftLeft = getDraftLeft();
+    const { description } = getDraft();
+    const hasNewText = description && description !== version.description;
 
     toast.error('그 사이 다른 곳에서 이 상품을 바꿨어요.', {
       description: [
@@ -485,10 +496,19 @@ export function ProductEditor({
       ].join(' '),
       duration: Infinity,
       closeButton: true,
+      action: hasNewText
+        ? {
+            label: '쓴 설명 복사',
+            onClick: (event) => {
+              event.preventDefault();
+              void copyText(description);
+            },
+          }
+        : undefined,
     });
 
     latestReopen.current();
-  }, [contentChange, isWriting, getDraftLeft]);
+  }, [contentChange, isWriting, getDraftLeft, getDraft, version.description]);
 
   const claimingReporters = useMemo(() => {
     const claimFirst =

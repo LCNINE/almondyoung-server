@@ -9,11 +9,12 @@ import {
   waitFor,
   within,
 } from '@testing-library/react';
-import { useEffect, type ReactElement } from 'react';
+import { useEffect, type ComponentProps, type ReactElement } from 'react';
 import { toast } from 'sonner';
 import { products } from '@/lib/api/domains';
 import { uploadFileToFileService } from '@/lib/api/domains/files/upload.client';
 import { guardedNavigate } from '@/lib/navigation-guard';
+import type { ProductDescriptionCard } from '../../products-detail/components/description';
 import type { WorkState } from '../../use-report-work';
 import {
   WriteBlocked,
@@ -58,6 +59,8 @@ let mockStaffNames: {
 };
 let mockMe: string | undefined = 'me';
 let mockBlock: WriteBlock | null = null;
+const mockGetDraftLeft = () => null;
+let mockUsesRealDescription = false;
 let mockHeldStock = false;
 let mockLinked = false;
 let mockPicks: ReadonlyMap<string, string> = new Map();
@@ -103,6 +106,7 @@ jest.mock('sonner', () => ({
 jest.mock('@/hooks/use-permission', () => ({
   useCanRun: () => ({ status: 'ready', allowed: true }),
   usePermissionCheck: () => ({
+    can: () => true,
     canRun: () => true,
     blockedReason: (...actions: { permission: string[] }[]) =>
       mockDenied.some((key) =>
@@ -217,7 +221,7 @@ jest.mock('../lib/use-editor-save', () => ({
         ),
       isReady: () => true,
       getContentChange: () => mockContentChange,
-      getDraftLeft: () => null,
+      getDraftLeft: mockGetDraftLeft,
       reportRefusal: mockReportRefusal,
       getLive: () => undefined,
       getRules: () =>
@@ -265,18 +269,44 @@ jest.mock('../components/more-settings', () => ({
   },
 }));
 jest.mock('../../products-detail/components/description', () => ({
-  ProductDescriptionCard: ({
-    blockedReason,
-    onWorkChange,
-  }: {
-    blockedReason: string | null;
-    onWorkChange: (work: WorkState) => void;
-  }) => {
-    mockReport.description = onWorkChange;
+  ProductDescriptionCard: (
+    props: ComponentProps<typeof ProductDescriptionCard>
+  ) => {
+    mockReport.description = props.onWorkChange;
 
-    return <p>상세설명 {blockedReason ?? '고치기'}</p>;
+    if (mockUsesRealDescription) {
+      const { ProductDescriptionCard: Card } = jest.requireActual<
+        typeof import('../../products-detail/components/description')
+      >('../../products-detail/components/description');
+
+      return <Card {...props} />;
+    }
+
+    return <p>상세설명 {props.blockedReason ?? '고치기'}</p>;
   },
 }));
+jest.mock('@/lib/hooks/use-in-viewport', () => ({
+  useInViewport: () => true,
+}));
+jest.mock(
+  '../../products-detail/components/description/use-ai-prompt-presets',
+  () => ({
+    SELECTED_PRESET_STORAGE_KEY: 'preset',
+    useAiPromptPresets: () => ({
+      presets: [],
+      isLoaded: true,
+      refresh: jest.fn(),
+    }),
+  })
+);
+jest.mock(
+  '../../products-detail/components/description/product-description-preview',
+  () => ({ ProductDescriptionPreview: () => null })
+);
+jest.mock(
+  '../../products-detail/components/description/product-description-markdown',
+  () => ({ ProductDescriptionMarkdown: () => null })
+);
 jest.mock(
   '../../products-detail/components/version-lifecycle-actions/bulk-session-notice',
   () => ({ BulkSessionNotice: () => <p>일괄 세션 안내</p> })
@@ -429,6 +459,7 @@ beforeEach(() => {
   };
   mockContentChange = null;
   mockHeldStock = false;
+  mockUsesRealDescription = false;
   mockLinked = false;
   mockHeldIds = new Set();
   mockPrepare.mockResolvedValue(undefined);
@@ -1872,6 +1903,86 @@ describe('창에 쓰는 동안 저장이 멈추면', () => {
     act(() => mockReport.description?.('settled'));
 
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  describe('저장을 누른 상세설명은', () => {
+    const TEXT = '새로 쓴 긴 설명';
+    const writeText = jest.fn();
+
+    beforeEach(() => {
+      mockUsesRealDescription = true;
+      writeText.mockReset().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { writeText },
+      });
+    });
+
+    function saveThenChange(text: string, isClosedFirst = false) {
+      const loaded = loadedFixture();
+      const { rerender } = mount(loaded);
+      fireEvent.click(screen.getByRole('button', { name: '편집' }));
+      fireEvent.change(
+        screen.getByPlaceholderText('Markdown으로 상품 상세설명을 작성하세요.'),
+        { target: { value: text } }
+      );
+      fireEvent.click(screen.getByRole('button', { name: '저장' }));
+
+      if (isClosedFirst) {
+        close();
+      }
+
+      mockBlock = 'contentChanged';
+      mockContentChange = 'edited';
+      rerender(<ProductEditor loaded={loaded} onReopen={reload} />);
+    }
+
+    function close() {
+      fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    }
+
+    async function copyFromNotice() {
+      const options = jest.mocked(toast.error).mock.lastCall?.[1];
+      const action = options?.action;
+
+      if (!action || typeof action !== 'object' || !('onClick' in action)) {
+        throw new Error('no copy button');
+      }
+
+      render(<button onClick={action.onClick}>{action.label}</button>);
+      await act(async () => {
+        fireEvent.click(screen.getByText('쓴 설명 복사'));
+      });
+    }
+
+    it('창을 닫을 때까지 그대로 보이고, 닫으면 복사할 수 있게 알리며 다시 연다', async () => {
+      saveThenChange(TEXT);
+
+      expect(reload).not.toHaveBeenCalled();
+      expect(screen.getByDisplayValue(TEXT)).toBeTruthy();
+
+      close();
+
+      expect(reload).toHaveBeenCalledTimes(1);
+      await copyFromNotice();
+      expect(writeText).toHaveBeenCalledWith(TEXT);
+    });
+
+    it('창을 닫은 뒤에 바뀐 것을 알아도 복사할 수 있게 알린다', async () => {
+      saveThenChange(TEXT, true);
+
+      expect(reload).toHaveBeenCalledTimes(1);
+      await copyFromNotice();
+      expect(writeText).toHaveBeenCalledWith(TEXT);
+    });
+
+    it('고친 것이 없으면 복사할 것이 없다', () => {
+      saveThenChange('설명', true);
+
+      expect(
+        jest.mocked(toast.error).mock.lastCall?.[1]?.action
+      ).toBeUndefined();
+    });
   });
 
   it('상세설명에는 왜 저장할 수 없는지 알린다', () => {

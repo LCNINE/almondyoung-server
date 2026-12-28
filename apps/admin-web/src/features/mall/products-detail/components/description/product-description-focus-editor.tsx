@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
 import { usePermissionCheck } from '@/hooks/use-permission';
+import { useHoldReopen } from '../../../product-editor/lib/hold-reopen';
 import { useReportWork, type ReportWork } from '../../../use-report-work';
 import { AiDraftButton, MAX_AI_DRAFT_IMAGES } from './ai-draft-button';
 import { AiPromptDialog } from './ai-prompt-dialog';
@@ -151,6 +152,7 @@ export function ProductDescriptionFocusEditor({
       infoChanged);
 
   useReportWork(onWorkChange, dirty ? 'unsaved' : 'settled');
+  useHoldReopen(open);
 
   const holdsTab = open && (isDrafting || isUploading) && !onWorkChange;
 

@@ -6,10 +6,10 @@ type Hold = () => () => void;
 
 export const HoldReopenContext = createContext<Hold>(() => () => undefined);
 
-export function useHoldReopen() {
+export function useHoldReopen(isOpen = true) {
   const hold = useContext(HoldReopenContext);
 
-  useEffect(() => hold(), [hold]);
+  useEffect(() => (isOpen ? hold() : undefined), [isOpen, hold]);
 }
 
 export function useReopenHolds() {
