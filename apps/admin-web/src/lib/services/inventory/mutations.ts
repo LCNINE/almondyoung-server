@@ -93,7 +93,7 @@ import type { PermissionRequirement } from '@/lib/auth/mutation-permission';
  */
 function useIdempotentMutation<TVars, TData>(opts: {
   mutationFn: (vars: TVars, idempotencyKey: string) => Promise<TData>;
-  onSuccess?: (data: TData, vars: TVars) => void;
+  onSuccess?: (data: TData, vars: TVars) => void | Promise<void>;
   onSettled?: (data: TData | undefined, error: Error | null, vars: TVars) => void;
   networkMode?: NetworkMode;
 }) {
@@ -103,7 +103,8 @@ function useIdempotentMutation<TVars, TData>(opts: {
     mutationFn: (vars: TVars) => opts.mutationFn(vars, keyRef.current),
     onSuccess: (data, vars) => {
       keyRef.current = crypto.randomUUID();
-      opts.onSuccess?.(data, vars);
+
+      return opts.onSuccess?.(data, vars);
     },
     onError: (error) => {
       if (isCustomError(error) && error.statusCode < 500) {
@@ -112,6 +113,14 @@ function useIdempotentMutation<TVars, TData>(opts: {
     },
     onSettled: (data, error, vars) => opts.onSettled?.(data, error, vars),
   });
+}
+
+// 저장 전에 시작한 조회가 늦게 끝나 옛 값을 새 값처럼 남기지 않게, 무효화 전에 멈춘다
+async function cancelReads(
+  queryClient: ReturnType<typeof useQueryClient>,
+  keys: readonly (readonly unknown[])[]
+) {
+  await Promise.all(keys.map((queryKey) => queryClient.cancelQueries({ queryKey })));
 }
 
 type StockWriteOptions = {
@@ -796,7 +805,9 @@ export const useCancelPurchaseOrderReceiptLine = () => {
   return useIdempotentMutation({
     mutationFn: (data: CancelPurchaseOrderReceiptLineRequest, idempotencyKey) =>
       purchaseOrdersClient.cancelReceiptLine({ ...data, idempotencyKey }),
-    onSuccess: () => {
+    onSuccess: async (_res, { receiptLineId }) => {
+      await cancelReads(queryClient, [...lineExecutionInvalidationKeys(receiptLineId), inventoryQueryKeys.stocks]);
+
       queryClient.invalidateQueries({ queryKey: inventoryQueryKeys.stocks });
     },
     onSettled: (_res, _err, { receiptLineId }) => {
@@ -947,10 +958,12 @@ export const useReturnInbound = () => {
   const queryClient = useQueryClient();
   return useIdempotentMutation({
     mutationFn: (data: ReturnInboundDto, idempotencyKey) => inboundClient.return({ ...data, idempotencyKey }),
-    onSuccess: () => {
-      for (const queryKey of inboundOperationInvalidationKeys()) queryClient.invalidateQueries({ queryKey });
+    onSuccess: async () => {
+      const keys = [...inboundOperationInvalidationKeys(), inventoryQueryKeys.stocks];
 
-      queryClient.invalidateQueries({ queryKey: inventoryQueryKeys.stocks });
+      await cancelReads(queryClient, keys);
+
+      for (const queryKey of keys) queryClient.invalidateQueries({ queryKey });
     },
   });
 };
@@ -960,10 +973,12 @@ export const useCancelInbound = () => {
   const queryClient = useQueryClient();
   return useIdempotentMutation({
     mutationFn: (data: CancelInboundDto, idempotencyKey) => inboundClient.cancel({ ...data, idempotencyKey }),
-    onSuccess: () => {
-      for (const queryKey of inboundOperationInvalidationKeys()) queryClient.invalidateQueries({ queryKey });
+    onSuccess: async () => {
+      const keys = [...inboundOperationInvalidationKeys(), inventoryQueryKeys.stocks];
 
-      queryClient.invalidateQueries({ queryKey: inventoryQueryKeys.stocks });
+      await cancelReads(queryClient, keys);
+
+      for (const queryKey of keys) queryClient.invalidateQueries({ queryKey });
     },
   });
 };
@@ -974,10 +989,12 @@ export const useUpdateInboundLineMemo = () => {
   return useMutation({
     mutationFn: ({ lineId, data }: { lineId: string; data: UpdateInboundLineMemoDto }) =>
       inboundClient.lines.memo(lineId, data),
-    onSuccess: () => {
-      for (const queryKey of inboundOperationInvalidationKeys()) queryClient.invalidateQueries({ queryKey });
+    onSuccess: async () => {
+      const keys = [...inboundOperationInvalidationKeys(), inventoryQueryKeys.stocks];
 
-      queryClient.invalidateQueries({ queryKey: inventoryQueryKeys.stocks });
+      await cancelReads(queryClient, keys);
+
+      for (const queryKey of keys) queryClient.invalidateQueries({ queryKey });
     },
   });
 };

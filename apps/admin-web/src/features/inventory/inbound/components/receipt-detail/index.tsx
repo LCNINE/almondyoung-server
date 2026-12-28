@@ -49,6 +49,11 @@ import { ReturnDialog } from '../line-action-menu/return-dialog';
 
 const LOG_LIMIT = 100;
 
+const ACTION = cn(
+  LIST_SMALL,
+  'aria-disabled:cursor-not-allowed aria-disabled:text-[#aaa] aria-disabled:hover:bg-white'
+);
+
 type LineAction = 'return' | 'cancel' | 'memo';
 type OnAction = (lineId: string, action: LineAction) => void;
 
@@ -78,7 +83,8 @@ export function ReceiptDetail({
     limit: 1,
   });
   const receipt = receipts.data?.items[0] ?? null;
-  const missing = receipts.isSuccess && !receipt;
+  const refreshing = receipts.fetchStatus !== 'idle' || receipts.isError;
+  const missing = receipts.isSuccess && !receipt && !refreshing;
 
   useEffect(() => {
     if (!missing || missingNotified.current === receiptId) return;
@@ -121,7 +127,7 @@ export function ReceiptDetail({
                 onRetry={() => void receipts.refetch()}
               />
             )}
-            {receipts.isLoading && (
+            {!receipt && receipts.isFetching && (
               <p className="text-[#6b7280]">불러오는 중이에요</p>
             )}
             {receipt && (
@@ -130,6 +136,7 @@ export function ReceiptDetail({
                 <Lines
                   lines={receipt.lines}
                   focusLineId={lineId}
+                  refreshing={refreshing}
                   onAction={(id, action) => setActive({ lineId: id, action })}
                 />
                 <WorkLogs
@@ -145,17 +152,20 @@ export function ReceiptDetail({
 
       <ReturnDialog
         line={activeLine}
+        refreshing={refreshing}
         open={active?.action === 'return'}
         onOpenChange={closeAction}
       />
       <CancelDialog
         line={activeLine}
         source={activeLine?.source ?? null}
+        refreshing={refreshing}
         open={active?.action === 'cancel'}
         onOpenChange={closeAction}
       />
       <MemoDialog
         line={activeLine}
+        refreshing={refreshing}
         open={active?.action === 'memo'}
         onOpenChange={closeAction}
       />
@@ -199,10 +209,12 @@ function Summary({ receipt }: { receipt: InboundReceiptHistoryDto }) {
 function Lines({
   lines,
   focusLineId,
+  refreshing,
   onAction,
 }: {
   lines: InboundReceiptHistoryLineDto[];
   focusLineId: string | null;
+  refreshing: boolean;
   onAction: OnAction;
 }) {
   return (
@@ -214,6 +226,7 @@ function Lines({
             key={line.id}
             line={line}
             focused={line.id === focusLineId}
+            refreshing={refreshing}
             onAction={onAction}
           />
         ))}
@@ -225,10 +238,12 @@ function Lines({
 function LineItem({
   line,
   focused,
+  refreshing,
   onAction,
 }: {
   line: InboundReceiptHistoryLineDto;
   focused: boolean;
+  refreshing: boolean;
   onAction: OnAction;
 }) {
   const { canRun } = usePermissionCheck();
@@ -240,6 +255,10 @@ function LineItem({
       : useCancelInbound
   );
   const canceled = isCanceledLine(line);
+
+  const run = (action: LineAction) => {
+    if (!refreshing) onAction(line.id, action);
+  };
 
   const optionName = line.skuName ?? `${line.skuId.slice(0, 8)}…`;
   const productName = line.groupName || optionName;
@@ -276,10 +295,11 @@ function LineItem({
         {!fromShipment && canRun(useReturnInbound) && (
           <button
             type="button"
-            className={LIST_SMALL}
+            className={ACTION}
             disabled={canceled}
+            aria-disabled={refreshing || undefined}
             aria-label={`${fullName} 회송`}
-            onClick={() => onAction(line.id, 'return')}
+            onClick={() => run('return')}
           >
             회송
           </button>
@@ -287,10 +307,11 @@ function LineItem({
         {!fromShipment && canCancel && (
           <button
             type="button"
-            className={LIST_SMALL}
+            className={ACTION}
             disabled={canceled}
+            aria-disabled={refreshing || undefined}
             aria-label={`${fullName} 취소`}
-            onClick={() => onAction(line.id, 'cancel')}
+            onClick={() => run('cancel')}
           >
             취소
           </button>
@@ -298,10 +319,11 @@ function LineItem({
         {canRun(useUpdateInboundLineMemo) && (
           <button
             type="button"
-            className={LIST_SMALL}
+            className={ACTION}
             disabled={canceled}
+            aria-disabled={refreshing || undefined}
             aria-label={`${fullName} 메모`}
-            onClick={() => onAction(line.id, 'memo')}
+            onClick={() => run('memo')}
           >
             메모
           </button>

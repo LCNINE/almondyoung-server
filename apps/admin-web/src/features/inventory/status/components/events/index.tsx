@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -9,7 +9,6 @@ import { Header } from '@/components/admin-ui-experimental/common/header/header'
 import {
   LIST_BUTTON,
   LIST_BUTTON_PRIMARY,
-  LIST_SMALL,
 } from '@/components/common/list-styles';
 import {
   MergedDataTable,
@@ -52,6 +51,7 @@ import { StockError } from '../../utils/stock-write';
 import { BatchResultDialog } from '../dialogs/batch-result-dialog';
 import { DateRange, INPUT, Row, Select } from '../filter-box';
 import { LoadError } from '../load-error';
+import { DetailButton } from './detail-button';
 import { PendingTable } from './pending-table';
 
 const PAGE_SIZE = 20;
@@ -100,6 +100,8 @@ export function StockEvents() {
   const [formError, setFormError] = useState('');
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [opened, setOpened] = useState<Opened | null>(null);
+  const [returnLineId, setReturnLineId] = useState<string | null>(null);
+  const clearReturn = useCallback(() => setReturnLineId(null), []);
   const [confirming, setConfirming] = useState<string[] | null>(null);
   const [result, setResult] = useState<BatchResult | null>(null);
   const cancelEvent = useCancelStockEvent({
@@ -189,6 +191,19 @@ export function StockEvents() {
   };
 
   const linkedReceiptId = params.get('receiptId');
+  const address = JSON.stringify([
+    params.get('warehouseId'),
+    linkedReceiptId,
+    params.get('lineId'),
+  ]);
+  const [shownAddress, setShownAddress] = useState(address);
+
+  if (shownAddress !== address) {
+    setShownAddress(address);
+    setOpened(null);
+    setReturnLineId(null);
+  }
+
   const detail: Opened | null =
     opened ??
     (linkedReceiptId
@@ -200,6 +215,7 @@ export function StockEvents() {
   };
 
   const closeDetail = () => {
+    setReturnLineId(opened?.lineId ?? null);
     setOpened(null);
 
     if (!linkedReceiptId) return;
@@ -214,7 +230,7 @@ export function StockEvents() {
     window.history.replaceState(
       null,
       '',
-      query ? `${pathname}?${query}` : pathname
+      `${pathname}${query && `?${query}`}${window.location.hash}`
     );
   };
 
@@ -355,14 +371,12 @@ export function StockEvents() {
       align: 'center',
       render: (_, row) =>
         row.receiptId && (
-          <button
-            type="button"
-            className={LIST_SMALL}
-            aria-label={`${receiptLineName(row)} 상세`}
-            onClick={() => openRow(row)}
-          >
-            상세
-          </button>
+          <DetailButton
+            name={receiptLineName(row)}
+            returning={!!row.lineId && row.lineId === returnLineId}
+            onReturned={clearReturn}
+            onOpen={() => openRow(row)}
+          />
         ),
     },
   ];
@@ -487,6 +501,8 @@ export function StockEvents() {
           <PendingTable
             warehouseId={warehouseId}
             search={terms.search ?? ''}
+            returnLineId={returnLineId}
+            onReturned={clearReturn}
             onDetail={(receiptId, lineId) => setOpened({ receiptId, lineId })}
           />
         )}
@@ -533,6 +549,7 @@ export function StockEvents() {
 
       {detail && warehouseId && canRead && (
         <ReceiptDetail
+          key={`${warehouseId}:${detail.receiptId}`}
           warehouseId={warehouseId}
           receiptId={detail.receiptId}
           lineId={detail.lineId}

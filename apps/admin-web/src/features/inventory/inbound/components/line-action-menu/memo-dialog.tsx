@@ -18,10 +18,11 @@ import { toast } from 'sonner';
 type Props = {
   line: InboundReceiptLineDto | null;
   open: boolean;
+  refreshing?: boolean;
   onOpenChange: (open: boolean) => void;
 };
 
-export function MemoDialog({ line, open, onOpenChange }: Props) {
+export function MemoDialog({ line, open, refreshing = false, onOpenChange }: Props) {
   const mutation = useUpdateInboundLineMemo();
 
   const handleOpenChange = (next: boolean) => {
@@ -55,6 +56,7 @@ export function MemoDialog({ line, open, onOpenChange }: Props) {
           key={line.id}
           line={line}
           isPending={mutation.isPending}
+          refreshing={refreshing}
           onCancel={() => handleOpenChange(false)}
           onSubmit={handleSubmit}
         />
@@ -66,11 +68,13 @@ export function MemoDialog({ line, open, onOpenChange }: Props) {
 function MemoForm({
   line,
   isPending,
+  refreshing,
   onCancel,
   onSubmit,
 }: {
   line: InboundReceiptLineDto;
   isPending: boolean;
+  refreshing: boolean;
   onCancel: () => void;
   onSubmit: (memo: string) => void;
 }) {
@@ -97,7 +101,7 @@ function MemoForm({
       </div>
       <DialogFooter>
         <Button variant="outline" disabled={isPending} onClick={onCancel}>취소</Button>
-        <Button onClick={() => onSubmit(memo)} disabled={isPending || canceled}>
+        <Button onClick={() => onSubmit(memo)} disabled={isPending || refreshing || canceled}>
           {isPending ? '저장 중…' : '저장'}
         </Button>
       </DialogFooter>

@@ -1,7 +1,6 @@
 'use client';
 
 import { useState } from 'react';
-import { LIST_SMALL } from '@/components/common/list-styles';
 import {
   MergedDataTable,
   type MergedTableColumn,
@@ -14,20 +13,32 @@ import { SOURCE_LABELS } from '../../../inbound/lib/receipt-text';
 import { daysSinceText, occurredText } from '../../utils/event-row';
 import { numberText } from '../../utils/stock-row';
 import { LoadError } from '../load-error';
+import { DetailButton } from './detail-button';
 
 const PAGE_SIZE = 20;
 
 export function PendingTable({
   warehouseId,
   search,
+  returnLineId,
+  onReturned,
   onDetail,
 }: {
   warehouseId: string;
   search: string;
+  returnLineId: string | null;
+  onReturned: () => void;
   onDetail: (receiptId: string, lineId: string) => void;
 }) {
   const pending = usePutawayPending(warehouseId);
-  const [paged, setPaged] = useState({ search, page: 1 });
+  const [wanted, setWanted] = useState(1);
+  const listKey = `${warehouseId}:${search}`;
+  const [shownKey, setShownKey] = useState(listKey);
+
+  if (shownKey !== listKey) {
+    setShownKey(listKey);
+    setWanted(1);
+  }
 
   const word = search.toLowerCase();
   const rows = (pending.isError ? [] : (pending.data ?? [])).filter(
@@ -37,7 +48,7 @@ export function PendingTable({
         row.skuName.toLowerCase().includes(word))
   );
   const lastPage = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
-  const page = paged.search === search ? Math.min(paged.page, lastPage) : 1;
+  const page = Math.min(wanted, lastPage);
 
   const columns: MergedTableColumn<PutawayPendingItemDto>[] = [
     {
@@ -91,14 +102,15 @@ export function PendingTable({
       label: '입고 상세',
       width: '76px',
       render: (_, row) => (
-        <button
-          type="button"
-          className={LIST_SMALL}
-          aria-label={`${receiptLineName({ groupName: row.productName, skuName: row.skuName })} 상세`}
-          onClick={() => onDetail(row.receiptId, row.lineId)}
-        >
-          상세
-        </button>
+        <DetailButton
+          name={receiptLineName({
+            groupName: row.productName,
+            skuName: row.skuName,
+          })}
+          returning={row.lineId === returnLineId}
+          onReturned={onReturned}
+          onOpen={() => onDetail(row.receiptId, row.lineId)}
+        />
       ),
     },
   ];
@@ -139,7 +151,7 @@ export function PendingTable({
               <SimplePagination
                 currentPage={page}
                 totalPages={lastPage}
-                onPageChange={(next) => setPaged({ search, page: next })}
+                onPageChange={setWanted}
                 disabled={pending.isFetching}
               />
             </span>

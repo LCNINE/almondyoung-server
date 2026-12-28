@@ -18,10 +18,11 @@ import { toast } from 'sonner';
 type Props = {
   line: InboundReceiptLineDto | null;
   open: boolean;
+  refreshing?: boolean;
   onOpenChange: (open: boolean) => void;
 };
 
-export function ReturnDialog({ line, open, onOpenChange }: Props) {
+export function ReturnDialog({ line, open, refreshing = false, onOpenChange }: Props) {
   const mutation = useReturnInbound();
 
   const handleOpenChange = (next: boolean) => {
@@ -51,6 +52,7 @@ export function ReturnDialog({ line, open, onOpenChange }: Props) {
           key={line.id}
           line={line}
           isPending={mutation.isPending}
+          refreshing={refreshing}
           onCancel={() => handleOpenChange(false)}
           onSubmit={handleSubmit}
         />
@@ -62,11 +64,13 @@ export function ReturnDialog({ line, open, onOpenChange }: Props) {
 function ReturnForm({
   line,
   isPending,
+  refreshing,
   onCancel,
   onSubmit,
 }: {
   line: InboundReceiptLineDto;
   isPending: boolean;
+  refreshing: boolean;
   onCancel: () => void;
   onSubmit: (quantity: number, reason: string) => void;
 }) {
@@ -117,7 +121,7 @@ function ReturnForm({
         <Button variant="outline" disabled={isPending} onClick={onCancel}>취소</Button>
         <Button
           onClick={() => onSubmit(quantity, reason)}
-          disabled={isPending || !valid}
+          disabled={isPending || refreshing || !valid}
         >
           {isPending ? '처리 중…' : '회송'}
         </Button>

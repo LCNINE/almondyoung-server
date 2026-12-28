@@ -17,6 +17,7 @@ import { inboundClient } from '@/lib/api/domains/inventory/inbound.client';
 import type {
   InboundReceiptHistoryDto,
   InboundReceiptHistoryLineDto,
+  InboundReceiptsResponse,
 } from '@/lib/types/dto/inventory';
 import { ReceiptDetail } from './index';
 
@@ -109,8 +110,14 @@ const onClose = jest.fn();
 let client: QueryClient;
 
 function open(lineId?: string) {
-  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: 5 * 60 * 1000 } },
+  });
 
+  return show(lineId);
+}
+
+function show(lineId?: string) {
   return render(
     <QueryClientProvider client={client}>
       <ReceiptDetail
@@ -149,8 +156,7 @@ const button = (title: string, ...names: string[]) =>
 const press = (title: string, name: string) =>
   userEvent.click(button(title, name));
 
-const field = (label: string) =>
-  screen.getByLabelText<HTMLInputElement>(label);
+const field = (label: string) => screen.getByLabelText<HTMLInputElement>(label);
 
 const fill = async (label: string, value: string) => {
   await userEvent.clear(field(label));
@@ -522,7 +528,8 @@ describe('입고 상세', () => {
     async (action, title, submit, dismiss, api) => {
       let finish: () => void = () => undefined;
 
-      jest.mocked<(...args: never[]) => Promise<unknown>>(api())
+      jest
+        .mocked<(...args: never[]) => Promise<unknown>>(api())
         .mockImplementationOnce(
           () =>
             new Promise((resolve) => {
@@ -550,6 +557,92 @@ describe('입고 상세', () => {
       );
     }
   );
+
+  it('다시 열면 새로 읽고 다 읽을 때까지 옛 값으로 누를 수 없다', async () => {
+    let finish: (value: InboundReceiptsResponse) => void = () => undefined;
+
+    open();
+    await items();
+    cleanup();
+    receipts.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+    );
+    show();
+
+    const [first] = await items();
+
+    expect(receipts).toHaveBeenCalledTimes(2);
+    expect(workLogs).toHaveBeenCalledTimes(2);
+
+    for (const name of ['회송', '취소', '메모']) {
+      await openAction(`필튜브 핑크 ${name}`);
+    }
+
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    expect(
+      within(first)
+        .getAllByRole('button')
+        .map((item) => item.getAttribute('aria-disabled'))
+    ).toEqual(['true', 'true', 'true']);
+
+    await act(async () =>
+      finish({ total: 1, items: [receipt([line({ quantity: 7 })])] })
+    );
+    await screen.findByText('7개 · Z-02-09 선반에 넣음');
+    await openAction('필튜브 핑크 회송');
+    await screen.findByRole('dialog', { name: '회송 처리' });
+  });
+
+  it.each([
+    ['회송', '회송 처리', '회송'],
+    ['취소', '입고 취소', '입고 취소'],
+    ['메모', '메모 수정', '저장'],
+  ])(
+    '%s 창은 뒤에서 다시 읽는 동안 남고 그동안만 꺼진다',
+    async (action, title, submit) => {
+      let finish: () => void = () => undefined;
+
+      open();
+      await items();
+      await openAction(`필튜브 핑크 ${action}`);
+
+      if (action === '메모') await fill(MEMO, '쓰는 중');
+      if (action === '회송') await fill('수량', '2');
+
+      receipts.mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = () => resolve({ total: 1, items: [receipt([line()])] });
+        })
+      );
+      act(() => {
+        void client.invalidateQueries({ queryKey: ['inbounds'] });
+      });
+
+      await waitFor(() => expect(button(title, submit).disabled).toBe(true));
+
+      if (action === '메모') expect(field(MEMO).value).toBe('쓰는 중');
+      if (action === '회송') expect(field('수량').value).toBe('2');
+
+      await act(async () => finish());
+      await waitFor(() => expect(button(title, submit).disabled).toBe(false));
+
+      if (action === '메모') expect(field(MEMO).value).toBe('쓰는 중');
+      if (action === '회송') expect(field('수량').value).toBe('2');
+    }
+  );
+
+  it('다시 읽지 못하면 옛 값으로 누를 수 없다', async () => {
+    open();
+    await items();
+    receipts.mockRejectedValueOnce(new Error('Network Error'));
+    await act(() => client.invalidateQueries({ queryKey: ['inbounds'] }));
+
+    await screen.findByText('입고 기록을 불러오지 못했어요');
+    await openAction('필튜브 핑크 회송');
+    expect(screen.queryByRole('dialog', { name: '회송 처리' })).toBeNull();
+  });
 
   it('닫기를 누르면 알린다', async () => {
     open();

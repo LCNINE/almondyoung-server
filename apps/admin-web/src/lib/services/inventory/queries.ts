@@ -309,6 +309,7 @@ export const useInboundReceipts = (
     queryKey: inventoryQueryKeys.inboundReceipts(query),
     queryFn: () => inboundClient.receipts(query),
     enabled: options?.enabled ?? true,
+    staleTime: 0,
   });
 };
 
@@ -316,31 +317,34 @@ export const useInboundWorkLogs = (query?: InboundWorkLogsQuery) => {
   return useQuery({
     queryKey: inventoryQueryKeys.inboundWorkLogs(query),
     queryFn: () => inboundClient.workLogs(query),
+    staleTime: 0,
   });
 };
 
-const PENDING_MAX_PAGES = 100;
-
 async function readPutawayPending(
-  warehouseId: string
+  warehouseId: string,
+  signal: AbortSignal
 ): Promise<PutawayPendingItemDto[]> {
   const items: PutawayPendingItemDto[] = [];
   const seen = new Set<string>();
   let cursor: string | undefined;
 
-  for (let page = 0; page < PENDING_MAX_PAGES; page += 1) {
+  do {
     const result = await inboundClient.putawayPending({ warehouseId, cursor });
 
+    if (signal.aborted) throw new Error('읽기를 멈췄어요');
+
     items.push(...result.items);
+    cursor = result.nextCursor ?? undefined;
 
-    if (!result.nextCursor) return items;
-    if (seen.has(result.nextCursor)) break;
+    if (cursor && seen.has(cursor)) {
+      throw new Error('목록이 끝나지 않아 다 읽지 못했어요');
+    }
 
-    seen.add(result.nextCursor);
-    cursor = result.nextCursor;
-  }
+    if (cursor) seen.add(cursor);
+  } while (cursor);
 
-  throw new Error('목록이 끝나지 않아 다 읽지 못했어요');
+  return items;
 }
 
 export const usePutawayPending = (
@@ -349,7 +353,7 @@ export const usePutawayPending = (
 ) => {
   return useQuery({
     queryKey: inventoryQueryKeys.putawayPending(warehouseId),
-    queryFn: () => readPutawayPending(warehouseId),
+    queryFn: ({ signal }) => readPutawayPending(warehouseId, signal),
     enabled: !!warehouseId && (options?.enabled ?? true),
     staleTime: 0,
     retry: false,
