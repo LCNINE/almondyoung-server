@@ -5,18 +5,24 @@ jest.mock(
 );
 
 import { randomUUID } from 'crypto';
-import { eq, sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import type { TestingModule } from '@nestjs/testing';
 import { DbService, TxFor } from '@app/db';
 import { ConflictError } from '@app/shared';
 import { mergedSchema, MergedSchema } from '../../../../../platform/database/merged-schema';
 import {
   pricingRules,
+  productMasterOptionGroups,
   productMasterPricingRules,
   productMasters,
   productMasterVariants,
   productMasterVersions,
+  productOptionGroupDisplays,
+  productOptionGroups,
+  productOptionValueDisplays,
+  productOptionValues,
   productVariants,
+  variantOptionValues,
 } from '../../../schema/catalog.schema';
 import { wmsTables } from '../../../../inventory/schema/inventory.schema';
 import { HeldStockChangedError } from '../../../../product-matching/product-matching.errors';
@@ -45,7 +51,7 @@ class NestedDbService extends DbService<MergedSchema> {
 
 class Rollback extends Error {}
 
-describeIfDb('발행과 드래프트 수정의 잠금과 되돌리기 (실 Postgres, 전부 롤백)', () => {
+describeIfDb('발행과 드래프트 수정의 잠금과 되돌리기 (실 Postgres)', () => {
   jest.setTimeout(180_000);
 
   let moduleRef: TestingModule;
@@ -170,7 +176,43 @@ describeIfDb('발행과 드래프트 수정의 잠금과 되돌리기 (실 Postg
         .values({ masterId: master.id, versionId: version.id, pricingRuleId: rule.id });
     }
 
-    return { masterId: master.id, variantId: variant.id, liveId: live?.id ?? null, draftId: draft.id };
+    return {
+      masterId: master.id,
+      variantId: variant.id,
+      ruleId: rule.id,
+      liveId: live?.id ?? null,
+      draftId: draft.id,
+    };
+  }
+
+  /** 옵션값이 서로 다른 옵션을 하나 더 둔다. 발행은 옵션값 조합으로 옛 옵션과 새 옵션을 짝짓는다. */
+  async function seedSecondOption(tx: Tx, ids: { masterId: string; variantId: string; versionIds: string[] }) {
+    const [second] = await tx
+      .insert(productVariants)
+      .values({ variantName: `held-${randomUUID()}` })
+      .returning();
+    const [group] = await tx.insert(productOptionGroups).values({}).returning();
+    const [firstValue, secondValue] = await tx
+      .insert(productOptionValues)
+      .values([{ optionGroupId: group.id }, { optionGroupId: group.id }])
+      .returning();
+
+    await tx.insert(variantOptionValues).values([
+      { variantId: ids.variantId, optionValueId: firstValue.id },
+      { variantId: second.id, optionValueId: secondValue.id },
+    ]);
+
+    for (const versionId of ids.versionIds) {
+      await tx.insert(productMasterOptionGroups).values({ masterId: ids.masterId, versionId, optionGroupId: group.id });
+      await tx.insert(productMasterVariants).values({ masterId: ids.masterId, versionId, variantId: second.id });
+      await tx
+        .insert(productOptionGroupDisplays)
+        .values({ masterId: ids.masterId, versionId, optionGroupId: group.id, locale: 'ko-KR', displayName: '색상' });
+      await tx.insert(productOptionValueDisplays).values([
+        { masterId: ids.masterId, versionId, optionValueId: firstValue.id, locale: 'ko-KR', displayName: '빨강' },
+        { masterId: ids.masterId, versionId, optionValueId: secondValue.id, locale: 'ko-KR', displayName: '파랑' },
+      ]);
+    }
   }
 
   async function statusOf(tx: Tx, versionId: string) {
@@ -191,12 +233,38 @@ describeIfDb('발행과 드래프트 수정의 잠금과 되돌리기 (실 Postg
     return row ?? null;
   }
 
-  async function isMasterLocked(tx: Tx, masterId: string): Promise<boolean> {
-    const rows = await tx.execute<{ locked: boolean }>(
-      sql`select xmax::text <> '0' as locked from ${productMasters} where ${productMasters.id} = ${masterId}`,
+  // KEY SHARE 는 FOR UPDATE 와만 부딪쳐, FK 나 일반 UPDATE 가 잡는 약한 잠금은 걸리지 않는다.
+  async function isLockedForUpdate(masterId: string): Promise<boolean> {
+    const free = await dbService.db.transaction((other) =>
+      other
+        .select({ id: productMasters.id })
+        .from(productMasters)
+        .where(eq(productMasters.id, masterId))
+        .for('key share', { skipLocked: true }),
     );
 
-    return rows[0]?.locked === true;
+    return free.length === 0;
+  }
+
+  // 다른 연결에서도 보여야 해서 상품은 커밋하고, 동작은 되돌린 뒤 만든 행만 지운다.
+  async function expectLocksMaster(change: (ids: Awaited<ReturnType<typeof seed>>) => Promise<unknown>) {
+    const ids = await dbService.db.transaction((tx) => seed(tx, { live: false }));
+
+    try {
+      await inRollback(async () => {
+        expect(await isLockedForUpdate(ids.masterId)).toBe(false);
+
+        await change(ids);
+
+        expect(await isLockedForUpdate(ids.masterId)).toBe(true);
+      });
+    } finally {
+      await dbService.db.transaction(async (tx) => {
+        await tx.delete(productMasters).where(eq(productMasters.id, ids.masterId));
+        await tx.delete(productVariants).where(eq(productVariants.id, ids.variantId));
+        await tx.delete(pricingRules).where(eq(pricingRules.id, ids.ruleId));
+      });
+    }
   }
 
   it('그사이 판매 방식이 바뀌었으면 발행 전체가 되돌아가고 옛 버전이 그대로 판매된다', async () => {
@@ -410,6 +478,9 @@ describeIfDb('발행과 드래프트 수정의 잠금과 되돌리기 (실 Postg
   it('판매 여부를 바꿔 갈라진 옵션은 손대지 않은 판매 방식을 지금 판매 중인 옵션에서 받고, 본 값이 옛것이면 거절한다', async () => {
     await inRollback(async (tx) => {
       const { masterId, variantId, liveId, draftId } = await seed(tx, { live: true });
+
+      await seedSecondOption(tx, { masterId, variantId, versionIds: [liveId ?? '', draftId] });
+
       const [{ variantId: cloneId }] = await variants.bulkUpdateVariantsInDraft(masterId, draftId, [
         { id: variantId, status: 'inactive' },
       ]);
@@ -490,15 +561,7 @@ describeIfDb('발행과 드래프트 수정의 잠금과 되돌리기 (실 Postg
       (ids: { masterId: string; draftId: string; variantId: string }) => versions.deleteDraftVersion(ids.draftId),
     ],
   ])('%s 은 발행이 잡는 상품 행 잠금을 잡는다', async (_name, change) => {
-    await inRollback(async (tx) => {
-      const ids = await seed(tx, { live: false });
-
-      expect(await isMasterLocked(tx, ids.masterId)).toBe(false);
-
-      await change(ids);
-
-      expect(await isMasterLocked(tx, ids.masterId)).toBe(true);
-    });
+    await expectLocksMaster(change);
   });
 
   it('다른 직원의 드래프트 수정은 거절되고, 이어받은 뒤에는 고칠 수 있으며 내용과 수정 시각은 그대로다', async () => {
@@ -550,15 +613,7 @@ describeIfDb('발행과 드래프트 수정의 잠금과 되돌리기 (실 Postg
   });
 
   it('영구 삭제도 상품 행 잠금을 잡는다', async () => {
-    await inRollback(async (tx) => {
-      const ids = await seed(tx, { live: false });
-
-      expect(await isMasterLocked(tx, ids.masterId)).toBe(false);
-
-      await masters.hardDelete(ids.draftId, userId);
-
-      expect(await isMasterLocked(tx, ids.masterId)).toBe(true);
-    });
+    await expectLocksMaster((ids) => masters.hardDelete(ids.draftId, userId));
   });
 
   it('예전 작성자는 다른 직원의 드래프트에만 있는 옵션의 재고 연결을 묶음 저장으로 바꾸지 못한다', async () => {
