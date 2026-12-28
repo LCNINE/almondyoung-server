@@ -665,6 +665,7 @@ describe('찾는 중에 옵션이 바뀌면', () => {
             },
           },
         ],
+        waitingId: null,
         choose,
       },
     });
@@ -1181,18 +1182,11 @@ it('판매 중인 묶음 재고는 바꿀 수 있는 화면으로 보낸다', ()
   ).toEqual(['/matching/products?search=x']);
 });
 
-describe('바뀐 값 가운데 하나를 고른 뒤 저장을 기다리는 동안', () => {
-  const SKIPPED = '저장을 기다리는 옵션 1개는 바꾸지 않았어요.';
-
-  async function choose() {
-    let finish: () => void = () => undefined;
-    const waiting = new Promise<void>((resolve) => {
-      finish = resolve;
-    });
+describe('옵션을 바꾸지 못하게 잠근 동안', () => {
+  it('고른 값을 기다리는 옵션에 기다린다고 알린다', () => {
     const options = optionsOf(['가', '나'], (row) => ({
       ...row,
       variantId: `var-${row.label}`,
-      price: 1000,
     }));
     const [row] = options.rows;
     mount(options, {
@@ -1210,67 +1204,42 @@ describe('바뀐 값 가운데 하나를 고른 뒤 저장을 기다리는 동�
             },
           },
         ],
-        choose: () => waiting,
+        waitingId: 'var-가',
+        choose: jest.fn(),
       },
     });
 
-    return {
-      pick: () => {
-        fireEvent.click(screen.getByLabelText(/내가 고른 값/));
-        fireEvent.click(screen.getByText('고른 값으로 계속하기'));
-      },
-      finish: () => act(async () => finish()),
-    };
-  }
-
-  function fillPrice(value: string) {
-    fireEvent.click(screen.getByText('가격·판매 방식 넣기'));
-    type('판매가', value);
-    fireEvent.click(screen.getByText(/개에 넣기/));
-  }
-
-  it('그 옵션 줄은 고칠 수 없고, 끝나면 다시 고칠 수 있다', async () => {
-    const { pick, finish } = await choose();
-    pick();
-
-    expect(screen.queryByLabelText('가 판매가')).toBeNull();
-    expect(screen.queryByLabelText('가 판매 방식')).toBeNull();
-    expect(screen.getByLabelText('나 판매가')).toBeTruthy();
-
-    await finish();
-
-    expect(screen.getByLabelText('가 판매가')).toBeTruthy();
-  });
-
-  it('여러 줄에 넣기는 그 옵션을 건너뛰고 까닭을 알려 준다', async () => {
-    const { pick } = await choose();
-    pick();
-    fillPrice('2000');
-
-    expect(prices().map(([price]) => price)).toEqual([1000, 2000]);
-    expect(jest.mocked(toast).mock.lastCall?.[0]).toBe(
-      `옵션 1개에 넣었어요. ${SKIPPED}`
+    expect(screen.getByText('저장이 끝나기를 기다리고 있어요')).toHaveProperty(
+      'disabled',
+      true
     );
   });
 
-  it('바꿀 옵션이 그 옵션뿐이면 넣지 않고 까닭을 알려 준다', async () => {
-    const { pick } = await choose();
-    pick();
-    fireEvent.click(screen.getByLabelText('가 선택'));
-    fillPrice('2000');
+  it('여러 줄에 넣은 값이 들어가지 않으면 넣었다고 하지 않는다', () => {
+    mount(optionsOf(['가', '나']), { onChange: jest.fn() });
+    fireEvent.click(screen.getByText('가격·판매 방식 넣기'));
+    type('판매가', '2000');
+    fireEvent.click(screen.getByText(/개에 넣기/));
 
-    expect(prices().map(([price]) => price)).toEqual([1000, 1000]);
     expect(toast).not.toHaveBeenCalled();
-    expect(toast.error).toHaveBeenCalledWith(SKIPPED);
   });
 
-  it('되돌리기도 그 옵션을 건너뛰고 까닭을 알려 준다', async () => {
-    const { pick } = await choose();
-    fillPrice('2000');
-    pick();
-    undoToast();
+  it('그때 올라온 사진은 버리지 않고 다시 넣을 수 있게 남긴다', async () => {
+    mockUpload.mockResolvedValue({ id: 'f-1' });
+    mount(optionsOf(['가', '나']), { onOptionsChange: jest.fn() });
+    fireEvent.click(screen.getByText('사진 여러 장 올리기'));
+    fireEvent.change(screen.getByLabelText('옵션 사진 파일'), {
+      target: { files: [new File(['x'], '가.jpg', { type: 'image/jpeg' })] },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByText('사진 1장 넣기'));
+    });
 
-    expect(prices().map(([price]) => price)).toEqual([2000, 1000]);
-    expect(toast.error).toHaveBeenCalledWith(SKIPPED);
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        '사진 1장을 올리지 못했어요. 다시 넣어 주세요.'
+      )
+    );
+    expect(toast).not.toHaveBeenCalled();
   });
 });

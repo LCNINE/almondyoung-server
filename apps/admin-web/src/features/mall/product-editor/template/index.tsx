@@ -91,7 +91,7 @@ import {
 } from '../lib/editor-saver';
 import { readStartConflict } from '../lib/apply-refusals';
 import { trackWrite } from '../lib/open-writes';
-import type { LoadedEditor } from '../lib/save-plan';
+import type { HeldChoice, LoadedEditor } from '../lib/save-plan';
 import { useApply } from '../lib/use-apply';
 import { useEditorDraft } from '../lib/use-editor-draft';
 import { useEditorSeed } from '../lib/use-editor-seed';
@@ -111,6 +111,8 @@ import { getRemaining, type RemainingKey } from '../model/remaining';
 import { readPriceAccess, readStockAccess } from '../model/table-access';
 
 const PRODUCT_LIST = '/mall/products-list';
+const OPTIONS_LOCKED =
+  '고른 값을 저장하는 중이라서 바꾸지 않았어요. 잠시 뒤 다시 해 주세요.';
 const DIGITAL_BLOCKED =
   '바꾼 재고 연결과 판매 방식을 쇼핑몰에 반영하거나 원래대로 되돌린 뒤에 고를 수 있어요.';
 
@@ -241,6 +243,8 @@ export function ProductEditor({
   });
   const descriptionRef = useRef<HTMLDivElement>(null);
   const tableRef = useRef<OptionTableHandle>(null);
+  const isChoosing = useRef(false);
+  const [waitingId, setWaitingId] = useState<string | null>(null);
   const uploading = unsettled.some(({ key }) => key === 'photos');
   const [startOpen, setStartOpen] = useState(false);
   const [starting, setStarting] = useState(false);
@@ -466,21 +470,50 @@ export function ProductEditor({
     [edit]
   );
 
+  const editUnlocked = useCallback(
+    (change: (draft: EditorDraft) => EditorDraft) => {
+      if (isChoosing.current) {
+        toast.error(OPTIONS_LOCKED, { id: OPTIONS_LOCKED });
+
+        return;
+      }
+
+      edit(change);
+    },
+    [edit]
+  );
+
   const editOptions = useCallback(
     (change: (options: Options) => Options) =>
-      edit((current) => {
+      editUnlocked((current) => {
         const { groups, rows, gone } = change(current);
 
         return { ...current, groups, rows, gone };
       }),
-    [edit]
+    [editUnlocked]
   );
 
   const editRows = useCallback(
     (change: (rows: EditorRow[]) => EditorRow[]) =>
-      edit((current) => ({ ...current, rows: change(current.rows) })),
-    [edit]
+      editUnlocked((current) => ({ ...current, rows: change(current.rows) })),
+    [editUnlocked]
   );
+
+  async function chooseOption(variantId: string, choice: HeldChoice) {
+    if (isChoosing.current) {
+      return;
+    }
+
+    isChoosing.current = true;
+    setWaitingId(variantId);
+
+    try {
+      await chooseLinks(variantId, choice);
+    } finally {
+      isChoosing.current = false;
+      setWaitingId(null);
+    }
+  }
 
   function goTo(key: RemainingKey | WorkKey) {
     const isCell = key === 'price' || key === 'stock';
@@ -766,7 +799,12 @@ export function ProductEditor({
                 </div>
               </EditorCard>
 
-              <div id={FIELD_IDS.price} tabIndex={-1} className="outline-none">
+              <div
+                id={FIELD_IDS.price}
+                tabIndex={-1}
+                inert={waitingId !== null}
+                className="outline-none"
+              >
                 <EditorCard title="옵션·가격·재고">
                   {optionsReason && (
                     <p role="note" className="text-sm text-gray-600">
@@ -798,7 +836,9 @@ export function ProductEditor({
                     countHeld={countHeld}
                     linkConflicts={{
                       edits: getLinkConflicts(),
-                      choose: chooseLinks,
+                      waitingId,
+                      choose: (variantId, choice) =>
+                        void chooseOption(variantId, choice),
                     }}
                     liveRows={liveRows}
                     hasLivePrices={hasLivePrices}

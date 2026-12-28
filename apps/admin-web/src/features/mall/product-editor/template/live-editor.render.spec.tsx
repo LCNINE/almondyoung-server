@@ -15,6 +15,7 @@ import { products } from '@/lib/api/domains';
 import { matchingClient } from '@/lib/api/domains/matching/matching.client';
 import { guardedNavigate, navigateTo } from '@/lib/navigation-guard';
 import { inheritMatchings } from '../lib/load-editor';
+import { undoToast } from '../lib/undo-toast.fixture';
 import {
   isStoredPolicy,
   writeServerPolicy,
@@ -823,6 +824,80 @@ describe('판매 중 상품 고치기', () => {
         );
       }
     );
+
+    describe('고른 값이 앞선 저장을 기다리는 동안', () => {
+      const LOCKED =
+        '고른 값을 저장하는 중이라서 바꾸지 않았어요. 잠시 뒤 다시 해 주세요.';
+      const isLocked = (element: HTMLElement) =>
+        element.closest('[inert]') !== null;
+      const readPrices = () =>
+        ['값1 판매가', '값2 판매가'].map((label) =>
+          screen.getByLabelText(label).getAttribute('value')
+        );
+
+      async function waitWhileSaving() {
+        await openConflict();
+        let finish: () => void = () => undefined;
+        mockReplaceRules.mockClear();
+        mockReplaceRules.mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              finish = () =>
+                resolve({ basePriceRules: [], membershipPriceRules: [] });
+            })
+        );
+        fireEvent.click(screen.getByText('가격·판매 방식 넣기'));
+        fireEvent.change(screen.getByLabelText('판매가'), {
+          target: { value: '2000' },
+        });
+        fireEvent.click(screen.getByText(/개에 넣기/));
+        await waitFor(() => expect(mockReplaceRules).toHaveBeenCalled(), {
+          timeout: 2000,
+        });
+        await pick(/내가 고른 값/);
+
+        return () => act(async () => finish());
+      }
+
+      it('옵션 종류와 값, 여러 줄 넣기, 사진, 디지털 전환까지 모두 잠그고, 끝나면 푼다', async () => {
+        const finish = await waitWhileSaving();
+        const section = () => [
+          screen.getByLabelText('값2 지우기'),
+          screen.getByLabelText('값2 판매가'),
+          screen.getByText('가격·판매 방식 넣기'),
+          screen.getByText('사진 여러 장 올리기'),
+          screen.getByLabelText('디지털 상품처럼 재고를 세지 않아요'),
+        ];
+
+        expect(section().map(isLocked)).toEqual(section().map(() => true));
+        expect(isLocked(screen.getByLabelText(/^상품명/))).toBe(false);
+
+        await finish();
+
+        await waitFor(() =>
+          expect(section().map(isLocked)).toEqual(section().map(() => false))
+        );
+      });
+
+      it('되돌리기는 아무 옵션도 바꾸지 않고 까닭을 알려 준다', async () => {
+        await waitWhileSaving();
+        const filled = readPrices();
+        undoToast();
+
+        expect(readPrices()).toEqual(filled);
+        expect(jest.mocked(toast.error).mock.lastCall?.[0]).toBe(LOCKED);
+      });
+
+      it('옵션 값을 지우려 해도 지우지 않고 지웠다고 하지 않는다', async () => {
+        await waitWhileSaving();
+        jest.mocked(toast).mockClear();
+        fireEvent.click(screen.getByLabelText('값2 지우기'));
+
+        expect(screen.getByLabelText('값2 판매가')).toBeTruthy();
+        expect(toast).not.toHaveBeenCalled();
+        expect(jest.mocked(toast.error).mock.lastCall?.[0]).toBe(LOCKED);
+      });
+    });
   });
 
   it('드래프트를 다른 곳에서 먼저 반영했으면 저장을 멈추고 최신 내용을 열게 한다', async () => {

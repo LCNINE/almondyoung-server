@@ -353,15 +353,21 @@ export function usePhotoBatch({
       progress: { done: 0, failed: 0, total: waiting.length },
     });
 
-    function apply(photo: PhotoChange) {
+    function apply(photo: PhotoChange): boolean {
+      let isRefused = true;
       let isApplied = false;
 
       latestInput.current.onChange((options) => {
         const next = setPhoto(options, photo);
+        isRefused = false;
         isApplied = next !== options;
 
         return next;
       });
+
+      if (isRefused) {
+        return false;
+      }
 
       if (isApplied) {
         applied.current = addChange(applied.current, photo);
@@ -369,6 +375,8 @@ export function usePhotoBatch({
       } else {
         round.skipped += 1;
       }
+
+      return true;
     }
 
     async function send({ item, valueId, before }: (typeof waiting)[number]) {
@@ -387,9 +395,8 @@ export function usePhotoBatch({
         return;
       }
 
-      if (fileId) {
+      if (fileId && apply({ valueId, before, after: fileId })) {
         latestInput.current.onUploaded(fileId, item.file);
-        apply({ valueId, before, after: fileId });
         change((current) => ({
           ...current,
           items: current.items.filter((other) => other.id !== item.id),

@@ -105,13 +105,19 @@ function changeWithUndo(
 ) {
   let before = NO_OPTIONS;
   let after = NO_OPTIONS;
+  let isDone = false;
 
   onChange((options) => {
     before = options;
     after = change(options);
+    isDone = true;
 
     return after;
   });
+
+  if (!isDone) {
+    return;
+  }
 
   toast(message, {
     action: {
