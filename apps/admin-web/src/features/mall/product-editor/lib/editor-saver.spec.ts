@@ -2743,28 +2743,80 @@ describe('처음 고칠 때 연 내용을 다시 읽어 견준다', () => {
     });
   });
 
-  it('판매 중인 옵션에서 갈라진 옵션이 있는 드래프트도 바뀐 것이 없으면 그대로 저장한다', async () => {
-    const server = createStocked();
-    server.sell();
-    const live = { ...server.load() };
-    server.variants().forEach((variant) => {
-      variant.id = `clone-${variant.id}`;
-    });
-    const draft = server.load();
-    const editor = openEditor(server, [], {
-      ...draft,
-      version: { ...draft.version, id: 'ver-2', draftOwnerId: null },
-      matchings: inheritMatchings(draft, live),
-      live,
-    });
-    server.api.readVersion.mockResolvedValue({ ...draft.version, id: 'ver-2' });
-    server.api.readRules.mockResolvedValue(draft.rules);
-    editor.editRow(0, { price: 1000 });
+  describe('판매 중인 옵션에서 갈라진 드래프트의 판매 중인 쪽이 바뀌었으면', () => {
+    function openCloned() {
+      const server = createStocked();
+      const sold = server.sell();
+      const live = {
+        ...server.load(),
+        version: structuredClone(sold.version),
+      };
+      server.variants().forEach((variant) => {
+        variant.id = `clone-${variant.id}`;
+      });
+      const draft = server.load();
+      const version = { ...draft.version, id: 'ver-2', draftOwnerId: null };
+      const editor = openEditor(server, [], {
+        ...draft,
+        version,
+        matchings: inheritMatchings(draft, live),
+        live: { ...live, version: { ...live.version, id: 'ver-live' } },
+      });
+      server.api.readVersion.mockImplementation(async (id) =>
+        id === 'ver-live' ? structuredClone(sold.version) : version
+      );
+      server.api.readRules.mockResolvedValue(draft.rules);
 
-    await editor.saver.save();
+      return { server, sold, live, editor };
+    }
 
-    expect(editor.saver.getContentChange()).toBeNull();
-    expect(server.sent.rules).toHaveLength(1);
+    it.each<[string, (server: Server, id: string) => void]>([
+      [
+        '물려받은 재고 연결',
+        (server, id) =>
+          server.matchings.set(id, {
+            links: [{ skuId: 'sku-2', quantity: 1 }],
+            policy: DEFAULT_POLICY,
+          }),
+      ],
+      [
+        '물려받은 판매 방식',
+        (server, id) =>
+          server.matchings.set(id, {
+            links: [{ skuId: 'sku-1', quantity: 1 }],
+            policy: ALWAYS_SELLABLE,
+          }),
+      ],
+    ])('%s: 아무것도 보내지 않는다', async (_, change) => {
+      const { server, live, editor } = openCloned();
+      change(server, live.version.variants[0].id);
+      editor.editRow(0, { price: 1000 });
+
+      await expect(editor.saver.save()).rejects.toThrow();
+
+      expect(written(server)).toEqual([]);
+      expect(editor.saver.getContentChange()).toBe('edited');
+    });
+
+    it('다른 버전이 판매되고 있으면 아무것도 보내지 않는다', async () => {
+      const { server, sold, editor } = openCloned();
+      sold.version.status = 'inactive';
+      editor.editRow(0, { price: 1000 });
+
+      await expect(editor.saver.save()).rejects.toThrow();
+
+      expect(written(server)).toEqual([]);
+    });
+
+    it('바뀐 것이 없으면 고친 값을 저장한다', async () => {
+      const { server, editor } = openCloned();
+      editor.editRow(0, { price: 1000 });
+
+      await editor.saver.save();
+
+      expect(editor.saver.getContentChange()).toBeNull();
+      expect(written(server)).toEqual(['prices']);
+    });
   });
 
   it('연 버전이 더는 그 상태가 아니면 바뀐 것과 가려 알린다', async () => {

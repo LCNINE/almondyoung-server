@@ -1004,6 +1004,13 @@ function readContent({ version, rules, matchings }: LoadedVersion) {
         isPrimary,
       ]),
       tagValues: version.tagValues?.map(({ id }) => id),
+      images: [...version.images]
+        .sort(
+          (a, b) =>
+            Number(b.isPrimary) - Number(a.isPrimary) ||
+            a.sortOrder - b.sortOrder
+        )
+        .map(({ fileId, isPrimary }, index) => ({ index, fileId, isPrimary })),
     },
     rules: rules && [
       ...rules.basePriceRules.map((rule) => ({ ...rule, id: null })),

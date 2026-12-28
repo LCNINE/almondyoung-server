@@ -9,6 +9,7 @@ import { readSale, type FullPolicy } from '../model/sale-mode';
 import {
   assignIds,
   findHeld,
+  isSameContent,
   planHeld,
   planMatchings,
   planPrices,
@@ -18,6 +19,7 @@ import {
   type EditorForm,
   type SavedState,
 } from './save-plan';
+import { loadedFixture, versionFixture } from './version.fixture';
 
 const POLICY: FullPolicy = {
   preStockSellable: true,
@@ -376,5 +378,66 @@ describe('planMatchings', () => {
         'm'
       )
     ).toEqual([]);
+  });
+});
+
+describe('isSameContent', () => {
+  const image = (fileId: string, sortOrder: number, isPrimary = false) => ({
+    id: `image-${fileId}`,
+    versionId: 'ver-1',
+    fileId,
+    isPrimary,
+    sortOrder,
+    createdAt: '2026-01-01',
+  });
+  const withImages = (images: ReturnType<typeof image>[]) =>
+    loadedFixture({ version: versionFixture({ images }) });
+  const opened = withImages([
+    image('a', 0, true),
+    image('b', 0),
+    image('c', 1),
+  ]);
+
+  it('같은 사진을 다시 저장해 줄 번호와 순서 값만 달라졌으면 같다고 본다', () => {
+    const again = withImages(
+      [image('c', 2), image('a', 0, true), image('b', 1)].map((item) => ({
+        ...item,
+        id: `again-${item.fileId}`,
+        createdAt: '2026-02-02',
+      }))
+    );
+
+    expect(isSameContent(opened, again)).toBe(true);
+  });
+
+  it.each([
+    ['순서', [image('a', 0, true), image('c', 1), image('b', 2)]],
+    ['대표 사진', [image('b', 0, true), image('a', 1), image('c', 2)]],
+    ['파일', [image('a', 0, true), image('b', 1), image('d', 2)]],
+    ['장수', [image('a', 0, true), image('b', 1)]],
+  ])('%s가 달라졌으면 다르다고 본다', (_, images) => {
+    expect(isSameContent(opened, withImages(images))).toBe(false);
+  });
+
+  it('같은 가격 규칙을 다시 저장해 번호와 시각만 달라졌으면 같다고 본다', () => {
+    const { rules, ...rest } = loadedFixture();
+
+    expect(
+      isSameContent(
+        { ...rest, rules },
+        {
+          ...rest,
+          rules: rules && {
+            ...rules,
+            basePriceRules: rules.basePriceRules.map((rule) => ({
+              ...rule,
+              id: `again-${rule.id}`,
+              createdAt: '2026-02-02',
+              updatedAt: '2026-02-02',
+            })),
+          },
+        }
+      )
+    ).toBe(true);
   });
 });

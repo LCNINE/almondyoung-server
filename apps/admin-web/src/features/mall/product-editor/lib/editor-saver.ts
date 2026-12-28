@@ -387,23 +387,31 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     return hasDraft && !isOwnerless && !isUnread;
   }
 
-  async function checkOpened() {
-    const { id, status } = loaded.version;
+  async function readAgain(opened: LoadedVersion): Promise<LoadedVersion> {
+    const { id } = opened.version;
     const [version, rules] = await Promise.all([
       api.readVersion(id),
-      loaded.rules && api.readRules(id),
+      opened.rules && api.readRules(id),
     ]);
     const matchings =
-      loaded.matchings &&
+      opened.matchings &&
       (await api.readMatchings(version.variants.map((variant) => variant.id)));
-    const own = { version, rules, matchings };
-    const now =
-      loaded.live && loaded.live.version.id !== id
-        ? { ...own, matchings: inheritMatchings(own, loaded.live) }
-        : own;
 
-    if (!isSameContent(loaded, now)) {
-      contentChange = version.status === status ? 'edited' : 'replaced';
+    return { version, rules, matchings };
+  }
+
+  async function checkOpened() {
+    const { id, status } = loaded.version;
+    const twin = loaded.live?.version.id === id ? null : (loaded.live ?? null);
+    const [own, sold] = await Promise.all([
+      readAgain(loaded),
+      twin && readAgain({ ...twin, rules: null }),
+    ]);
+    const now = sold ? { ...own, matchings: inheritMatchings(own, sold) } : own;
+    const isOnSale = sold?.version.status === twin?.version.status;
+
+    if (!isOnSale || !isSameContent(loaded, now)) {
+      contentChange = own.version.status === status ? 'edited' : 'replaced';
       stop = 'contentChanged';
 
       throw new Error('the product was changed elsewhere');
