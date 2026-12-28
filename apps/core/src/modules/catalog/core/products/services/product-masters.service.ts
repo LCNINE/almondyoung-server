@@ -51,6 +51,7 @@ import { v7 as uuidv7 } from 'uuid';
 import { deleteEntitiesIfUnmapped } from '../../version-isolation/delete-if-unmapped';
 import { deleteOrphanVariants } from '../../version-isolation/delete-orphan-variants';
 import { diffFields, recordProductAudit } from './product-audit-log';
+import { assertNewOptionNames, readOptionNames } from './option-names';
 import { lockProductMasters } from './product-master-lock';
 import { DraftOwnedByOtherError, isOwnedByOther } from './draft-owner';
 import {
@@ -1562,6 +1563,10 @@ export class ProductMastersService {
   ): Promise<boolean> {
     let structureChanged = false;
     const locale = 'ko-KR';
+
+    if (optionDiff.add?.length || optionDiff.addValues?.length) {
+      assertNewOptionNames(optionDiff, await readOptionNames(tx, masterId, versionId, locale));
+    }
 
     // 1. add: 새 옵션 그룹 추가
     if (optionDiff.add && optionDiff.add.length > 0) {

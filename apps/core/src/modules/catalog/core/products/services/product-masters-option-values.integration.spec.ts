@@ -27,6 +27,7 @@ import { ProductMatchingService } from '../../../../product-matching/services/pr
 import { ProductReadAssembler } from '../assemblers/product-read.assembler';
 import { ProjectionSnapshotAssembler } from '../assemblers/projection-snapshot.assembler';
 import { ProductVersionReadLoader } from '../loaders/product-version-read.loader';
+import type { OptionNameTakenError } from './option-names';
 import { ProductMastersService } from './product-masters.service';
 import { ProductPurchaseConstraintsService } from './product-purchase-constraints.service';
 import { ProductVariantsService } from './product-variants.service';
@@ -172,6 +173,37 @@ describeIfDb('옵션 값 변경 (실 Postgres)', () => {
       expect(after.size).toBe(3);
       expect(after.get('빨강')?.variantId).toBe(before.get('빨강')?.variantId);
       expect(after.get('파랑')?.variantId).toBe(before.get('파랑')?.variantId);
+    });
+  });
+
+  it('refuses a repeated value or group name and keeps the options as they were', async () => {
+    await inRollbackTx(async (tx) => {
+      const version = await seedDraft(['빨강', '파랑'], tx);
+      const before = await readVariants(version.id, tx);
+      const taken = { errorCode: 'OPTION_NAME_TAKEN' };
+      const codeOf = (work: Promise<void>) =>
+        work.catch((error: OptionNameTakenError) => ({ errorCode: error.getErrorCode() }));
+
+      expect(await codeOf(addValue(version.id, '파랑', tx))).toEqual(taken);
+      expect(
+        await codeOf(change(version.id, { add: [{ displayName: '색상', values: [{ displayName: '빨강' }] }] }, tx)),
+      ).toEqual(taken);
+      expect(await readVariants(version.id, tx)).toEqual(before);
+    });
+  });
+
+  it('accepts a group that is removed and added again in one request', async () => {
+    await inRollbackTx(async (tx) => {
+      const version = await seedDraft(['빨강'], tx);
+      const [{ optionGroupId }] = (await readVariants(version.id, tx)).values();
+
+      await change(
+        version.id,
+        { remove: [optionGroupId], add: [{ displayName: '색상', values: [{ displayName: '빨강' }] }] },
+        tx,
+      );
+
+      expect((await readVariants(version.id, tx)).get('빨강')?.optionGroupId).not.toBe(optionGroupId);
     });
   });
 
