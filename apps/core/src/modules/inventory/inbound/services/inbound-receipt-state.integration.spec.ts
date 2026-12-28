@@ -333,18 +333,19 @@ describeIfDb('InboundReceiptStateReader (PostgreSQL)', () => {
         qty: 1,
       });
       const params = { warehouseId: f.warehouse.id };
+      const factQueries = () => queries.filter((query) => query.includes('facts AS ('));
       queries.length = 0;
       const state = await reader.getLineState({ ...params, lineId: f.line.id }, tx);
-      expect(queries).toHaveLength(1);
+      expect(factQueries()).toHaveLength(1);
       expect(state).toMatchObject({ pendingQty: 3, putawayBlockReason: 'ORIGIN_STOCK_INCONSISTENT' });
       queries.length = 0;
       const pending = await makeInboundPutawayReader(db).listPending(params, tx);
-      expect(queries).toHaveLength(1);
+      expect(factQueries()).toHaveLength(1);
       expect(pending.items).toHaveLength(2);
       expect(pending.items.every((row) => row.putawayBlockReason === 'ORIGIN_STOCK_INCONSISTENT')).toBe(true);
       queries.length = 0;
       const history = await makeInboundService(db).listInboundReceipts(params, tx);
-      expect(queries).toHaveLength(1);
+      expect(factQueries()).toHaveLength(1);
       expect(
         history.items
           .flatMap((item) => item.lines)

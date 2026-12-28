@@ -18,6 +18,7 @@ import { PurchaseOrderReader } from '../procurement/services/purchase-order.read
 import { PurchaseOrderReceivingManager } from '../procurement/services/purchase-order-receiving.manager';
 import { DbTx, wmsSchema, wmsTables } from '../schema/inventory.schema';
 import { StockEventListReader } from '../stock-projection/services/stock-event-list.reader';
+import { StockProjectionManager } from '../stock-projection/services/stock-projection.manager';
 import type { EditStockEventDto } from './stock-event-edit.dto';
 import { StockEventEditManager } from './stock-event-edit.manager';
 import { StockEventEditReader } from './stock-event-edit.reader';
@@ -28,14 +29,15 @@ const ACTOR = '10000000-0000-4000-8000-000000000001';
 const EDITOR = { permissions: { operate: true, adjust: true, cost: true }, actorId: ACTOR };
 
 function wire(db: Database) {
-  const { dbService, sellable, idempotency, command, guard, reservations } = buildWiring(db);
+  const { dbService, sellable, idempotency, command, eventStore, guard, reservations } = buildWiring(db);
   const kernel = makeInboundReceiptKernel(db);
   const orders = new PurchaseOrderReader(dbService);
   const deriver = new PurchaseOrderHeaderDeriver();
   const receiving = new PurchaseOrderReceivingManager(dbService, kernel, idempotency, deriver, orders, sellable);
+  const list = new StockEventListReader(dbService);
   const reader = new StockEventEditReader(
     dbService,
-    new StockEventListReader(dbService),
+    list,
     makeInboundReceiptStateReader(db),
     receiving,
     guard,
@@ -46,6 +48,8 @@ function wire(db: Database) {
     command,
     receiving,
     reader,
+    list,
+    projection: new StockProjectionManager(dbService, eventStore, command),
     inbound: makeInboundService(db),
     orderManager: new PurchaseOrderManager(dbService, orders, deriver, sellable),
     manager: new StockEventEditManager(dbService, reader, idempotency, command, kernel, receiving),
@@ -115,8 +119,13 @@ describeIfDb('입출고 기록 하나 조회와 수정 (PostgreSQL)', () => {
       { warehouseId: f.warehouseId, lines: [{ skuId: f.skuId, quantity: 7 }], idempotencyKey: randomUUID() },
       tx,
     );
-    const events = wmsTables.stockEvents;
-    const [{ eventId }] = await tx.select({ eventId: events.id }).from(events).where(eq(events.skuId, f.skuId));
+    const receiptLines = wmsTables.inboundReceiptLines;
+    const [{ eventId, lineId }] = await tx
+      .select({ eventId: receiptLines.eventId, lineId: receiptLines.id })
+      .from(receiptLines)
+      .where(eq(receiptLines.skuId, f.skuId));
+    if (!eventId) throw new Error('arrival line was not created');
+
     const lines = wmsTables.purchaseOrderLines;
     const receivedQty = async () => {
       const [line] = await tx.select({ qty: lines.receivedQty }).from(lines).where(eq(lines.poId, order.id));
@@ -124,7 +133,7 @@ describeIfDb('입출고 기록 하나 조회와 수정 (PostgreSQL)', () => {
       return line.qty;
     };
 
-    return { eventId, receivedQty };
+    return { eventId, lineId, supplierId: supplier.id, receivedQty };
   }
 
   async function receive(tx: DbTx, f: { warehouseId: string; skuId: string }, quantity: number) {
@@ -368,6 +377,101 @@ describeIfDb('입출고 기록 하나 조회와 수정 (PostgreSQL)', () => {
     });
   });
 
+  it('늘리거나 옮긴 발주 입고는 수량 없이 취소되지 않는다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const to = await seed(tx);
+
+      for (const change of [{ quantity: 10 }, { warehouseId: to.warehouseId }]) {
+        const f = await seed(tx);
+        const { eventId, lineId, receivedQty } = await receiveOrder(tx, f);
+        await edit(tx, eventId, change);
+        const before = await receivedQty();
+
+        await expect(
+          tx.transaction((inner) =>
+            app.receiving.cancelReceiptLine(lineId, { idempotencyKey: randomUUID() }, inner, ACTOR),
+          ),
+        ).rejects.toThrow('입고 수량이나 창고가 바뀌었어요');
+        expect(await receivedQty()).toBe(before);
+      }
+    });
+  });
+
+  it('창고를 옮긴 뒤 옛 창고를 보고 한 취소와 회송은 409 다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const from = await seed(tx);
+      const to = await seed(tx);
+      const { eventId, lineId } = await receive(tx, from, 5);
+      await edit(tx, eventId, { warehouseId: to.warehouseId });
+      const seen = (expectedWarehouseId: string) => ({
+        lineId,
+        quantity: 1,
+        expectedWarehouseId,
+        idempotencyKey: randomUUID(),
+      });
+
+      for (const method of ['cancelInbound', 'returnInbound'] as const) {
+        await expect(
+          tx.transaction((inner) => app.inbound[method](seen(from.warehouseId), inner, ACTOR)),
+        ).rejects.toThrow('이 입고는 다른 창고로 옮겨졌어요');
+        await app.inbound[method](seen(to.warehouseId), tx, ACTOR);
+      }
+
+      expect(await onHand(tx, from.skuId, to.warehouseId)).toBe(3);
+    });
+  });
+
+  it('목록 줄의 마지막 수정은 상세와 같고, 재고 조정 취소는 그 값이 다르면 409 다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const f = await seed(tx);
+      const place = { skuId: f.skuId, warehouseId: f.warehouseId, locationId: f.shelfId };
+      const { eventId } = await app.command.adjustUp({ ...place, quantity: 10 }, tx);
+      const row = async () => {
+        const query = { eventId, searchBy: 'all' as const, page: 1, limit: 1 };
+
+        return (await app.list.listWarehouseEvents(query, { includeCost: false }, tx)).data[0];
+      };
+      expect((await row()).lastEditId).toBeNull();
+
+      await edit(tx, eventId, { quantity: 8 });
+      const { lastEditId } = await edit(tx, eventId, { quantity: 6 });
+      expect((await row()).lastEditId).toBe(lastEditId);
+
+      await expect(
+        tx.transaction((inner) => app.projection.cancelEvent(eventId, { lastEditId: null }, ACTOR, inner)),
+      ).rejects.toThrow('다른 사람이 먼저 고쳤어요');
+      await app.projection.cancelEvent(eventId, { lastEditId }, ACTOR, tx);
+      expect(await onHand(tx, f.skuId, f.warehouseId)).toBe(0);
+    });
+  });
+
+  it('내역의 공급처는 고칠 때 보이던 발주 공급처이고, 상품의 공급처가 바뀌어도 그대로다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const f = await seed(tx);
+      const { eventId, supplierId } = await receiveOrder(tx, f);
+      await tx.delete(wmsTables.stockEventDetails).where(eq(wmsTables.stockEventDetails.eventId, eventId));
+
+      await edit(tx, eventId, { quantity: 5 });
+      const [other] = await tx
+        .insert(wmsTables.suppliers)
+        .values({ name: `event-edit-other-${randomUUID()}` })
+        .returning();
+      await tx
+        .update(wmsTables.purchaseOrders)
+        .set({ supplierId: other.id })
+        .where(eq(wmsTables.purchaseOrders.supplierId, supplierId));
+
+      const edits = await tx
+        .select({
+          before: wmsTables.stockEventEdits.supplierIdBefore,
+          after: wmsTables.stockEventEdits.supplierIdAfter,
+        })
+        .from(wmsTables.stockEventEdits)
+        .where(eq(wmsTables.stockEventEdits.eventId, eventId));
+      expect(edits).toEqual([{ before: supplierId, after: supplierId }]);
+    });
+  });
+
   it('남이 바꾼 메모는 덮거나 완료하지 않는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const f = await seed(tx);
@@ -409,5 +513,69 @@ describeIfDb('입출고 기록 하나 조회와 수정 (PostgreSQL)', () => {
     const { quantity } = await app.reader.getDetail(eventId, { includeCost: false });
     expect([13, 15]).toContain(quantity);
     await db.transaction(async (tx) => expect(await onHand(tx, f.skuId, f.warehouseId)).toBe(quantity));
+  });
+
+  const commitReceipt = () =>
+    db.transaction(async (tx) => {
+      const from = await seed(tx);
+      const to = await seed(tx);
+
+      return { from, to, ...(await receive(tx, from, 5)) };
+    });
+
+  it('같은 키로 동시에 취소하면 둘 다 성공하고 한 번만 빠진다', async () => {
+    const { from, eventId, lineId } = await commitReceipt();
+    const dto = { lineId, quantity: 2, idempotencyKey: randomUUID() };
+
+    const results = await Promise.allSettled([
+      app.inbound.cancelInbound(dto, undefined, ACTOR),
+      app.inbound.cancelInbound(dto, undefined, ACTOR),
+    ]);
+
+    expect(results.map(({ status }) => status)).toEqual(['fulfilled', 'fulfilled']);
+    await db.transaction(async (tx) => {
+      expect(await onHand(tx, from.skuId, from.warehouseId)).toBe(3);
+      expect(await tx.$count(wmsTables.stockEventEdits, eq(wmsTables.stockEventEdits.eventId, eventId))).toBe(1);
+    });
+  });
+
+  it('다른 키로 동시에 전부 취소하면 하나만 성공한다', async () => {
+    const { from, eventId, lineId } = await commitReceipt();
+    const cancel = () =>
+      app.inbound.cancelInbound({ lineId, quantity: 5, idempotencyKey: randomUUID() }, undefined, ACTOR);
+
+    const results = await Promise.allSettled([cancel(), cancel()]);
+    const refused = results.filter((result) => result.status === 'rejected');
+
+    expect(refused).toHaveLength(1);
+    expect(refused[0].reason).toMatchObject({ message: '취소할 수 있는 수량은 0개예요' });
+    await db.transaction(async (tx) => {
+      expect(await onHand(tx, from.skuId, from.warehouseId)).toBe(0);
+      expect(await tx.$count(wmsTables.stockEventEdits, eq(wmsTables.stockEventEdits.eventId, eventId))).toBe(1);
+    });
+  });
+
+  it('창고 옮기기와 회송이 겹치면 하나만 성공하고 재고가 어긋나지 않는다', async () => {
+    const { from, to, eventId, lineId } = await commitReceipt();
+
+    const [moved, returned] = await Promise.allSettled([
+      app.manager.edit(
+        eventId,
+        { idempotencyKey: randomUUID(), lastEditId: null, warehouseId: to.warehouseId },
+        EDITOR,
+      ),
+      app.inbound.returnInbound(
+        { lineId, quantity: 2, expectedWarehouseId: from.warehouseId, idempotencyKey: randomUUID() },
+        undefined,
+        ACTOR,
+      ),
+    ]);
+
+    expect([moved.status, returned.status].sort()).toEqual(['fulfilled', 'rejected']);
+    await db.transaction(async (tx) => {
+      const left = [await onHand(tx, from.skuId, from.warehouseId), await onHand(tx, from.skuId, to.warehouseId)];
+
+      expect(left).toEqual(moved.status === 'fulfilled' ? [0, 5] : [3, 0]);
+    });
   });
 });

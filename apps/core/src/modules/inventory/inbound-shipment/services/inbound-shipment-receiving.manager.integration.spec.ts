@@ -1121,6 +1121,36 @@ describeIfDb('InboundShipmentReceivingManager (DB integration)', () => {
     });
   });
 
+  it('같은 상품이 여러 줄인 상자를 취소하면 모든 줄의 재고 전후가 작업 전후로 같다', async () => {
+    await inRollbackTx(db, async (trx) => {
+      const f = await seed(trx);
+      const built = build(trx);
+      const s = await shipment(trx, built, f.warehouseId, [
+        row(1, 'L1', 2, f.barcodes[0]),
+        row(2, 'L1', 3, f.barcodes[0]),
+      ]);
+      const box = s.boxOf('L1');
+      const counts = dto([
+        { lineId: s.lineOf(1), countedQty: 2, method: 'counted' },
+        { lineId: s.lineOf(2), countedQty: 3, method: 'counted' },
+      ]);
+      await built.receiving.receiveBox(s.shipmentId, box, counts, ACTOR, trx);
+
+      await built.receiving.cancelBoxReceipt(s.shipmentId, box, cancelDto(), ACTOR, trx);
+
+      const edits = wmsTables.stockEventEdits;
+      const rows = await trx
+        .select({ quantity: edits.quantityBefore, before: edits.stockQtyBefore, after: edits.stockQtyAfter })
+        .from(edits)
+        .where(eq(edits.warehouseIdBefore, f.warehouseId))
+        .orderBy(edits.quantityBefore);
+      expect(rows).toEqual([
+        { quantity: 2, before: 5, after: 0 },
+        { quantity: 3, before: 5, after: 0 },
+      ]);
+    });
+  });
+
   it('기록을 잠그는 사이 취소되고 0개로 다시 확정된 상자는 취소하지 않는다', async () => {
     await inRollbackTx(db, async (trx) => {
       const f = await seed(trx);
@@ -1130,7 +1160,7 @@ describeIfDb('InboundShipmentReceivingManager (DB integration)', () => {
       const count = (countedQty: number) => dto([{ lineId: s.lineOf(1), countedQty, method: 'counted' }]);
       await built.receiving.receiveBox(s.shipmentId, box, count(4), ACTOR, trx);
       const dialect = new PgDialect();
-      const execute = trx.execute.bind(trx);
+      const execute = trx.execute.bind(trx) as (query: Parameters<DbTx['execute']>[0]) => ReturnType<DbTx['execute']>;
       const spy = jest.spyOn(trx, 'execute').mockImplementation((query) => {
         const key = typeof query === 'string' ? '' : String(dialect.sqlToQuery(query.getSQL()).params[0]);
         if (!key.startsWith('stock_event_edit:')) return execute(query);
@@ -1143,7 +1173,7 @@ describeIfDb('InboundShipmentReceivingManager (DB integration)', () => {
           return execute(query);
         };
 
-        return meanwhile() as unknown as ReturnType<typeof execute>;
+        return meanwhile() as unknown as ReturnType<DbTx['execute']>;
       });
 
       await expect(built.receiving.cancelBoxReceipt(s.shipmentId, box, cancelDto(), ACTOR, trx)).rejects.toThrow(
