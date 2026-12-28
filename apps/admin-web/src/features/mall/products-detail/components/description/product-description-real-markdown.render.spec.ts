@@ -56,9 +56,12 @@ it.each([
   expect(render('글', address)).not.toContain(address);
 });
 
-it('바깥 주소의 대표 사진은 주소 그대로 그린다', () => {
-  const address = `https://image.example/files/public/${FILE}`;
-
+it.each([
+  `https://image.example/files/public/${FILE}`,
+  'HTTPS://image.example/a.png',
+  'Http://image.example/a.png',
+  '//image.example/a.png',
+])('바깥 주소의 대표 사진은 주소 그대로 그린다: %s', (address) => {
   expect(render('글', address)).toContain(`<img src="${address}"`);
 });
 

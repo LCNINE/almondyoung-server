@@ -69,11 +69,12 @@ function hostOf(address = ''): string | undefined {
 function readFileAddress(address: string): string | null {
   const url = toUrl(address);
   const fileId = url?.pathname.split('/').pop() ?? '';
+  const domain = hostOf(process.env.NEXT_PUBLIC_BACKEND_DOMAIN);
   const hosts = [
     ...FILE_HOSTS,
     hostOf(process.env.NEXT_PUBLIC_FILE_PUBLIC_URL),
     hostOf(process.env.NEXT_PUBLIC_FS_BASE_URL),
-    `file.${hostOf(process.env.NEXT_PUBLIC_BACKEND_DOMAIN)}`,
+    ...(domain ? [`file.${domain}`] : []),
   ];
 
   return url && hosts.includes(url.host) && UUID_RE.test(fileId) ? fileId.toLowerCase() : null;

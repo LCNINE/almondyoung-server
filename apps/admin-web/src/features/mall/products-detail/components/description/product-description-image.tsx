@@ -37,10 +37,11 @@ export function ProductDescriptionImage({ fileId, alt, error }: Props) {
   }
 
   const own = readProductImage({ type: 'image', url: fileId ?? '' });
+  const isOutside = !own && /^(https?:)?\/\//i.test(fileId ?? '');
 
   return (
     <img
-      src={resolvePublicFileUrl(own?.fileId ?? fileId) ?? ''}
+      src={(isOutside ? fileId : resolvePublicFileUrl(own?.fileId ?? fileId)) ?? ''}
       alt={alt}
       className="my-3 max-w-full rounded-md"
       loading="lazy"

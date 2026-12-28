@@ -123,6 +123,17 @@ describe('product description image directive', () => {
 
         expect(read(url)).toEqual({ fileId, alt: '병' });
       });
+
+      it.each([undefined, '', 'https://'])('백엔드 도메인이 비어 있으면 어떤 주소도 더하지 않는다: %p', (value) => {
+        delete process.env.NEXT_PUBLIC_BACKEND_DOMAIN;
+
+        if (value !== undefined) {
+          process.env.NEXT_PUBLIC_BACKEND_DOMAIN = value;
+        }
+
+        expect(read(`https://file.undefined/files/public/${fileId}`)).toBeNull();
+        expect(read(`https://file./files/public/${fileId}`)).toBeNull();
+      });
     });
 
     it('바깥 주소의 사진은 우리 파일과 같은 사진이 아니다', () => {
