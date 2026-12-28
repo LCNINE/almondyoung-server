@@ -51,6 +51,7 @@ type EditorSaveInput = Pick<
   | 'updateForm'
   | 'markGone'
   | 'followVersion'
+  | 'followDraft'
 > & {
   versionId: string;
   reportNewSkus: ReportWork;
@@ -134,6 +135,7 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
       updateForm: (update) => latest.current.input.updateForm(update),
       markGone: () => latest.current.input.markGone(),
       followVersion: (version) => latest.current.input.followVersion(version),
+      followDraft: (fresh) => latest.current.input.followDraft(fresh),
       accessOf: (step) => latest.current.access[step],
       api: {
         createDraft: async () => {

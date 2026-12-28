@@ -869,6 +869,29 @@ export function noteStored(
   };
 }
 
+export function followSaved(held: HeldStock, fresh: LoadedEditor): SavedState {
+  const editedById = new Map(
+    listOptions(held).flatMap((option) =>
+      option.isEdited ? [[option.variantId, option]] : []
+    )
+  );
+  const changed = fresh.matchings?.filter((item) => {
+    const option = editedById.get(item.variantId);
+    const now = toSavedMatching(item);
+
+    return (
+      option &&
+      !isSameOption(now, option.base) &&
+      !isSameOption(now, option.mine)
+    );
+  });
+
+  return {
+    ...createSavedState(fresh),
+    conflicts: new Map(changed?.map((item) => [item.variantId, item])),
+  };
+}
+
 export function findHeld(form: EditorForm, saved: SavedState): HeldInput[] {
   const held: HeldInput[] = [];
   const name = form.basics.name?.trim();

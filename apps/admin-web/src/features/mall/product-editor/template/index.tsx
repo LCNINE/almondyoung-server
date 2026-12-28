@@ -62,6 +62,7 @@ import { LeaveDialog } from '../components/leave-dialog';
 import {
   AppliedElsewhereNotice,
   LiveNotice,
+  OverlapNotice,
   TakenOverNotice,
 } from '../components/live-notice';
 import type { ReportWork } from '../../use-report-work';
@@ -93,6 +94,8 @@ import { useEditorSave } from '../lib/use-editor-save';
 import { useLeaveGuard } from '../lib/use-leave-guard';
 import { useUnsavedWork, type WorkKey } from '../lib/use-unsaved-work';
 import {
+  OVERLAP_TITLE,
+  describeOverlap,
   findOldRows,
   hasTablePrices,
   withRulePrices,
@@ -187,6 +190,9 @@ export function ProductEditor({
     updateForm,
     markGone,
     followVersion,
+    followDraft,
+    overlap,
+    getOverlap,
   } = useEditorDraft(loaded);
   const { unsettled, getUnsettled, reporters } = useUnsavedWork();
   const {
@@ -221,6 +227,7 @@ export function ProductEditor({
     updateForm,
     markGone,
     followVersion,
+    followDraft,
     reportNewSkus: reporters.stock,
     onDraft: (id) => {
       latestId.current = id;
@@ -257,6 +264,7 @@ export function ProductEditor({
     getLive,
     getRules,
     getDraft,
+    getOverlap,
     flush,
     explainUnsaved,
     isUnsettled: () => getUnsettled().length > 0,
@@ -519,6 +527,7 @@ export function ProductEditor({
   }
 
   async function start() {
+    const known = getOverlap();
     setStarting(true);
     setStartError(null);
 
@@ -532,6 +541,17 @@ export function ProductEditor({
       setStarting(false);
 
       return;
+    }
+
+    if (getOverlap() !== known) {
+      const details = describeOverlap(getOverlap());
+
+      if (details.length > 0) {
+        setStartError({ title: OVERLAP_TITLE, details });
+        setStarting(false);
+
+        return;
+      }
     }
 
     if (getUnsettled().length > 0) {
@@ -642,6 +662,8 @@ export function ProductEditor({
       {version.id === versionId && !isStopped && (
         <LiveNotice {...loaded} onTaken={() => reopen(versionId)} />
       )}
+
+      <OverlapNotice overlap={overlap} />
 
       {version.bulkSessionId && (
         <BulkSessionNotice bulkSessionId={version.bulkSessionId} inEditor />

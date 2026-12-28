@@ -10,13 +10,16 @@ import {
   type VersionLifecycleError,
 } from '../../products-detail/components/version-lifecycle-actions/version-lifecycle-actions-model';
 import {
+  OVERLAP_TITLE,
   compareExtras,
   compareMembershipPurchase,
+  describeOverlap,
   findOverwritten,
   listChanges,
   listOptions,
   type ChangedOption,
   type EditorChange,
+  type Overlap,
   type VersionExtras,
 } from '../model/editor-diff';
 import type { EditorDraft } from '../model/editor-draft';
@@ -74,6 +77,7 @@ type Input = {
   getLive: () => LoadedVersion | undefined;
   getRules: () => LoadedVersion['rules'];
   getDraft: () => EditorDraft;
+  getOverlap: () => Overlap;
   flush: () => Promise<void>;
   explainUnsaved: () => string[];
   isUnsettled: () => boolean;
@@ -178,6 +182,7 @@ export function useApply({
   getLive,
   getRules,
   getDraft,
+  getOverlap,
   flush,
   explainUnsaved,
   isUnsettled,
@@ -339,6 +344,9 @@ export function useApply({
       ],
       notes: [
         ...notes,
+        ...describeOverlap(getOverlap()).map(
+          (line) => `${OVERLAP_TITLE} ${line}`
+        ),
         ...(overwritten.length > 0
           ? [
               `편집하는 동안 쇼핑몰에서 바뀐 내용이 있어요. 반영하면 이 화면의 값으로 바뀌어요: ${overwritten.join(', ')}`,

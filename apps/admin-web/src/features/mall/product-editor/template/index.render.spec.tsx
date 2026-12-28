@@ -46,6 +46,7 @@ let mockDenied: string[] = [];
 let mockReportNewSkus: (work: WorkState) => void;
 let mockUnknownRows: ReadonlySet<string> = new Set();
 let mockGetForm: () => EditorForm;
+let mockFollowDraft: (fresh: LoadedEditor) => void = () => undefined;
 let mockUpdateForm: (update: (form: EditorForm) => EditorForm) => void;
 
 jest.mock('next/navigation', () => ({
@@ -146,11 +147,13 @@ jest.mock('../lib/use-editor-save', () => ({
     loaded: LoadedEditor;
     getForm: () => EditorForm;
     updateForm: (update: (form: EditorForm) => EditorForm) => void;
+    followDraft: (fresh: LoadedEditor) => void;
     reportNewSkus: (work: WorkState) => void;
   }) => {
     mockReportNewSkus = input.reportNewSkus;
     mockGetForm = input.getForm;
     mockUpdateForm = input.updateForm;
+    mockFollowDraft = input.followDraft;
 
     return {
       state: mockState,
@@ -449,6 +452,40 @@ describe('판매 시작', () => {
       expect(mockCreateDraft).toHaveBeenCalledTimes(1);
     }
   );
+
+  it('시작하려고 저장하다가 다른 곳에서도 바뀐 칸을 알게 되면, 발행하기 전에 알리고 다시 누르게 한다', async () => {
+    const opened = loadedFixture();
+    mount(opened);
+    act(() =>
+      mockUpdateForm((form) => ({
+        ...form,
+        rows: form.rows.map((row, index) =>
+          index === 0 ? { ...row, price: 1500 } : row
+        ),
+      }))
+    );
+    mockFlush.mockImplementationOnce(async () => {
+      const [first, ...others] = opened.rules?.basePriceRules ?? [];
+      mockFollowDraft({
+        ...opened,
+        rules: {
+          basePriceRules: [{ ...first, operationValue: 7000 }, ...others],
+          membershipPriceRules: [],
+        },
+      });
+    });
+    fireEvent.click(screen.getByText('판매 시작'));
+    fireEvent.click(screen.getAllByText('판매 시작')[1]);
+
+    const dialog = await screen.findByRole('alertdialog');
+    expect(
+      await within(dialog).findByText('이 화면의 값으로 저장해요: 값1 판매가')
+    ).toBeTruthy();
+    expect(mockPublish).not.toHaveBeenCalled();
+
+    fireEvent.click(within(dialog).getByText('판매 시작'));
+    await waitFor(() => expect(mockPublish).toHaveBeenCalledTimes(1));
+  });
 
   it('저장이 실패하면 발행하지 않는다', async () => {
     mockFlush.mockRejectedValue(new Error('저장 실패'));

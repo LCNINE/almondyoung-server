@@ -208,6 +208,7 @@ function setup(
       getForm: () => ref.current,
       markGone: () => () => undefined,
       followVersion: () => undefined,
+      followDraft: () => undefined,
       reportNewSkus,
       updateForm: (update) => {
         ref.current = update(ref.current);
@@ -255,6 +256,10 @@ it('바뀐 가격을 이 버전에 저장하고 상태를 알려 준다', async 
 
 it('작성자가 없는 드래프트는 처음 고칠 때 내 것이 되고, 그 작성자를 알려 준다', async () => {
   mockTakeOver.mockResolvedValue({ id: 'ver-1', draftOwnerId: 'me' });
+  jest.mocked(products.versions.getById).mockResolvedValue(VERSION);
+  jest
+    .mocked(products.pricing.versions.getRules)
+    .mockResolvedValue({ basePriceRules: [], membershipPriceRules: [] });
   const { ref, result } = setup(null, false, [], null);
   expect(result.current.getOwnerId()).toBeNull();
   editPrice(ref);

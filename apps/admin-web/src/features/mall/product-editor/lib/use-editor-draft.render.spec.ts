@@ -16,6 +16,8 @@ const mockCreateDraft = jest.fn();
 const mockUpdateVersion = jest.fn<Promise<unknown>, [unknown]>();
 const mockSaveMatchings = jest.fn();
 const mockReadMatchings = jest.fn();
+const mockTakeOver = jest.fn();
+const mockReplaceRules = jest.fn();
 
 jest.mock('@/lib/services/auth/queries', () => ({
   useMe: () => ({ data: { id: 'me' } }),
@@ -43,10 +45,10 @@ jest.mock('@/lib/services/inventory/mutations', () => ({
 }));
 jest.mock('@/lib/services/products/mutations', () => ({
   useCreateMasterDraftVersion: () => ({ mutateAsync: mockCreateDraft }),
-  useTakeOverDraftVersion: () => ({ mutateAsync: jest.fn() }),
+  useTakeOverDraftVersion: () => ({ mutateAsync: mockTakeOver }),
   useUpdateMasterVersion: () => ({ mutateAsync: mockUpdateVersion }),
   useBulkUpdateDraftVariants: () => ({ mutateAsync: jest.fn() }),
-  useReplaceVersionPricingRules: () => ({ mutateAsync: jest.fn() }),
+  useReplaceVersionPricingRules: () => ({ mutateAsync: mockReplaceRules }),
 }));
 jest.mock('@/lib/services/matching/mutations', () => ({
   useUpdateVariantStockPolicy: () => ({ mutateAsync: jest.fn() }),
@@ -69,6 +71,7 @@ function setup(loaded = loadedFixture()) {
       updateForm: draft.updateForm,
       markGone: draft.markGone,
       followVersion: draft.followVersion,
+      followDraft: draft.followDraft,
       reportNewSkus: () => undefined,
     });
 
@@ -225,5 +228,102 @@ describe('판매 중인 상품을 연 뒤 다른 직원이 그 상품을 바꿨�
 
     expect(result.current.draft.info.name).toBe('남의 이름');
     expect(result.current.getLive()?.version.name).toBe('남의 이름');
+  });
+});
+
+describe('작성자가 없는 드래프트를 연 뒤 다른 직원이 그 드래프트를 바꿨으면', () => {
+  const opened = loadedFixture({
+    version: versionFixture({ draftOwnerId: null }),
+  });
+
+  function open(overrides: Parameters<typeof versionFixture>[0]) {
+    const fresh = loadedFixture({ version: versionFixture(overrides) });
+    const { rules } = fresh;
+    const [first, second] = rules?.basePriceRules ?? [];
+    mockUpdateVersion.mockReset();
+    mockUpdateVersion.mockResolvedValue(fresh.version);
+    mockReplaceRules.mockReset();
+    mockReplaceRules.mockResolvedValue({
+      basePriceRules: [],
+      membershipPriceRules: [],
+    });
+    mockTakeOver.mockResolvedValue({ id: 'ver-1', draftOwnerId: 'me' });
+    jest.mocked(products.versions.getById).mockResolvedValue(fresh.version);
+    jest.mocked(products.pricing.versions.getRules).mockResolvedValue({
+      basePriceRules: [first, { ...second, operationValue: 7000 }],
+      membershipPriceRules: [],
+    });
+    mockReadMatchings.mockResolvedValue({
+      data: fresh.matchings?.map((item) => ({
+        ...item,
+        matching: item.matching && {
+          ...item.matching,
+          links: [{ skuId: 'sku-theirs', skuName: '남의 재고', quantity: 4 }],
+        },
+      })),
+    });
+
+    return setup(opened).result;
+  }
+
+  async function edit(
+    result: ReturnType<typeof open>,
+    change: Parameters<typeof result.current.update>[0]
+  ) {
+    act(() => {
+      result.current.update(change);
+      result.current.schedule();
+    });
+    await act(() => result.current.flush());
+  }
+
+  it('고치지 않은 칸은 새로 읽은 값을 따르고, 고친 칸만 보낸다', async () => {
+    const result = open({ brand: '새 브랜드', images: [] });
+
+    await edit(result, (draft) => ({
+      ...draft,
+      info: { ...draft.info, name: '내 이름' },
+      rows: draft.rows.map((row, index) =>
+        index === 0 ? { ...row, price: 1500 } : row
+      ),
+    }));
+
+    expect(mockTakeOver).toHaveBeenCalledTimes(1);
+    expect(mockUpdateVersion.mock.calls).toEqual([
+      [{ masterId: 'm-1', versionId: 'ver-1', dto: { name: '내 이름' } }],
+    ]);
+    expect(result.current.draft).toMatchObject({
+      info: { name: '내 이름', brand: '새 브랜드' },
+      photos: [],
+      rows: [
+        { price: 1500, sku: { id: 'sku-theirs' }, quantityPerSale: 4 },
+        { price: 7000, sku: { id: 'sku-theirs' }, quantityPerSale: 4 },
+      ],
+    });
+    expect(
+      mockReplaceRules.mock.calls[0][0].dto.basePriceRules.map(
+        (rule: { operationValue: number }) => rule.operationValue
+      )
+    ).toEqual([1500, 7000]);
+    expect(mockSaveMatchings).not.toHaveBeenCalled();
+    expect(result.current.overlap.overwritten).toEqual([]);
+  });
+
+  it('둘 다 고친 칸은 내 값을 두고 어느 칸인지 알려 준다', async () => {
+    const result = open({ name: '남의 이름', brand: '새 브랜드' });
+
+    await edit(result, (draft) => ({
+      ...draft,
+      info: { ...draft.info, name: '내 이름' },
+      rows: draft.rows.map((row, index) =>
+        index === 1 ? { ...row, price: 2500 } : row
+      ),
+    }));
+
+    expect(result.current.draft.info.name).toBe('내 이름');
+    expect(result.current.overlap.overwritten).toEqual([
+      '상품명',
+      '값2 판매가',
+    ]);
   });
 });

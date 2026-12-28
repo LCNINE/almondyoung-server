@@ -730,6 +730,7 @@ function openEditor(
       form = update(form);
     },
     followVersion: () => undefined,
+    followDraft: () => undefined,
     markGone: () => {
       const sent = gone;
 
@@ -1971,7 +1972,44 @@ describe('작성자가 없는 드래프트', () => {
     editor.editRow(0, { price: 2000 });
     await editor.saver.save();
 
-    expect(server.calls).toEqual(['claim', 'prices', 'prices']);
+    expect(server.calls).toEqual([
+      'claim',
+      'read',
+      'readRules',
+      'readMatchings',
+      'prices',
+      'prices',
+    ]);
+  });
+
+  it('내 드래프트로 만든 뒤 다시 읽지 못하면 아무것도 쓰지 않고, 다음에 읽기부터 이어 한다', async () => {
+    const server = createServer();
+    const editor = openOwnerless(server);
+    server.api.readRules.mockRejectedValueOnce(new Error('timeout'));
+    editor.editRow(0, { price: 1000 });
+
+    await expect(editor.saver.save()).rejects.toThrow('timeout');
+    expect(server.sent.rules).toEqual([]);
+
+    await editor.saver.save();
+    expect(server.calls.filter((call) => call === 'claim')).toHaveLength(1);
+    expect(server.calls.at(-1)).toBe('prices');
+  });
+
+  it('내 드래프트로 만들기 전에 다른 직원이 바꾼 재고 연결은 덮어쓰지 않고 묻는다', async () => {
+    const server = createServer();
+    const editor = openOwnerless(server);
+    const [{ id }] = server.variants();
+    server.matchings.set(id, {
+      links: [{ skuId: 'theirs', quantity: 1 }],
+      policy: DEFAULT_POLICY,
+    });
+    editor.editRow(0, { sku: { id: 'mine', name: 'mine' } });
+
+    await editor.saver.save();
+
+    expect(server.matchings.get(id)?.links[0].skuId).toBe('theirs');
+    expect(editor.saver.getHeld()).toEqual(['links']);
   });
 
   it('따로 저장하는 칸을 고칠 때는 고친 값이 없어도 내 드래프트로 만든다', async () => {
@@ -1981,7 +2019,28 @@ describe('작성자가 없는 드래프트', () => {
 
     await editor.saver.save();
 
-    expect(server.calls).toEqual(['claim']);
+    expect(server.calls).toEqual([
+      'claim',
+      'read',
+      'readRules',
+      'readMatchings',
+    ]);
+  });
+
+  it('새 재고를 만들 때도 내 드래프트로 만든 뒤에 만들고, 못 만들면 재고도 만들지 않는다', async () => {
+    const server = createServer();
+    const editor = openOwnerless(server);
+    const [row] = editor.form().rows;
+    const requests = [
+      { rowKey: row.key, sku: { name: '젤', stockType: 'infinite' as const } },
+    ];
+    server.api.claimDraft.mockRejectedValueOnce(new Error('timeout'));
+
+    expect((await editor.saver.createSkus(requests)).status).toBe('unchecked');
+    expect(server.calls).toEqual([]);
+
+    expect((await editor.saver.createSkus(requests)).status).toBe('created');
+    expect(server.calls[0]).toBe('claim');
   });
 
   it('다른 직원이 먼저 고치기 시작했으면 아무것도 보내지 않고 멈춘다', async () => {

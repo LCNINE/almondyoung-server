@@ -641,6 +641,67 @@ export function findOverwritten(
   return changes.flatMap(({ label }) => (moved.has(label) ? [label] : []));
 }
 
+export type Overlap = { overwritten: string[]; lost: string[] };
+
+export const NO_OVERLAP: Overlap = { overwritten: [], lost: [] };
+
+export const OVERLAP_TITLE =
+  '이 드래프트를 열어 둔 동안 다른 곳에서 같은 내용을 바꿨어요.';
+
+export function describeOverlap({ overwritten, lost }: Overlap): string[] {
+  return [
+    ...(overwritten.length > 0
+      ? [`이 화면의 값으로 저장해요: ${overwritten.join(', ')}`]
+      : []),
+    ...(lost.length > 0
+      ? [
+          `옵션이 지워지거나 바뀌어서 고친 내용을 저장하지 못했어요: ${lost.join(', ')}`,
+        ]
+      : []),
+  ];
+}
+
+export function findOverlap(
+  opened: LoadedVersion,
+  fresh: LoadedVersion,
+  mine: EditorDraft,
+  merged: EditorDraft
+): Overlap {
+  const labelByKey = new Map(merged.rows.map((row) => [row.key, row.label]));
+  const readLabels = (
+    from: LoadedVersion,
+    to: LoadedVersion,
+    after: EditorDraft
+  ) =>
+    listChanges(
+      { ...from, matchings: null },
+      { ...to, matchings: null },
+      {
+        ...after,
+        rows: after.rows.map((row) => ({
+          ...row,
+          label: labelByKey.get(row.key) ?? row.label,
+        })),
+      }
+    ).map(({ label }) => label);
+  const theirs = new Set(readLabels(opened, fresh, toEditorDraft(fresh)));
+  const edited = new Set(readLabels(opened, opened, mine));
+  const openedByKey = new Map(
+    toEditorDraft(opened).rows.map((row) => [row.key, row])
+  );
+
+  return {
+    overwritten: [...new Set(readLabels(fresh, fresh, merged))].filter(
+      (label) => theirs.has(label) && edited.has(label)
+    ),
+    lost: mine.rows.flatMap((row) =>
+      labelByKey.has(row.key) || isSame(row, openedByKey.get(row.key))
+        ? []
+        : [row.label || '옵션 없음']
+    ),
+  };
+}
+
 function readDiscount(discount: QuantityDiscountDto | null) {
   const overrides = discount?.variantOverrides ?? [];
 

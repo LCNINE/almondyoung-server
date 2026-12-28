@@ -655,6 +655,45 @@ describe('판매 중 상품 고치기', () => {
     expect(screen.getByText(/다른 사람이 쓰는 중/)).toBeTruthy();
   });
 
+  it('작성자가 없는 드래프트를 열어 둔 동안 같은 칸이 바뀌었으면 어느 칸인지 알려 준다', async () => {
+    addDraft();
+    versions.getById.mockResolvedValue({ ...draftVersion, name: '남의 이름' });
+    mount({ version: { ...draftVersion, draftOwnerId: null } });
+    fireEvent.change(screen.getByLabelText(/^상품명/), {
+      target: { value: '내 이름' },
+    });
+
+    expect(
+      await screen.findByText(
+        /이 화면의 값으로 저장해요: 상품명/,
+        {},
+        {
+          timeout: 2000,
+        }
+      )
+    ).toBeTruthy();
+    expect(mockTakeOver).toHaveBeenCalledTimes(1);
+  });
+
+  it('작성자가 없는 드래프트를 고치자마자 반영하면, 확인 창에서도 어느 칸이 바뀌었는지 알려 준다', async () => {
+    addDraft();
+    versions.getById.mockImplementation(async (_masterId, id) =>
+      id === 'ver-live'
+        ? active.version
+        : { ...draftVersion, name: '남의 이름' }
+    );
+    mount({ version: { ...draftVersion, draftOwnerId: null } });
+    fireEvent.change(screen.getByLabelText(/^상품명/), {
+      target: { value: '내 이름' },
+    });
+    await openApply();
+
+    const dialog = await screen.findByRole('alertdialog');
+    expect(
+      within(dialog).getByText(/이 화면의 값으로 저장해요: 상품명/)
+    ).toBeTruthy();
+  });
+
   it('쓰던 드래프트를 다른 직원이 이어받았으면 저장을 멈추고, 쓴 값을 둔 채 다시 이어받게 한다', async () => {
     addDraft();
     mount({ version: draftVersion });

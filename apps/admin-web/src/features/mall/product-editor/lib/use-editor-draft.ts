@@ -1,7 +1,9 @@
 'use client';
 
 import { useCallback, useRef, useState } from 'react';
+import { NO_OVERLAP, findOverlap } from '../model/editor-diff';
 import {
+  followDraft,
   followVersion,
   toEditorDraft,
   toEditorForm,
@@ -12,7 +14,9 @@ import type { EditorForm, LoadedEditor } from './save-plan';
 
 export function useEditorDraft(loaded: LoadedEditor) {
   const [draft, setDraft] = useState(() => toEditorDraft(loaded));
+  const [overlap, setOverlap] = useState(NO_OVERLAP);
   const latest = useRef(draft);
+  const latestOverlap = useRef(overlap);
 
   const update = useCallback((change: (draft: EditorDraft) => EditorDraft) => {
     latest.current = change(latest.current);
@@ -20,6 +24,7 @@ export function useEditorDraft(loaded: LoadedEditor) {
   }, []);
 
   const getDraft = useCallback(() => latest.current, []);
+  const getOverlap = useCallback(() => latestOverlap.current, []);
   const getForm = useCallback(() => toEditorForm(latest.current), []);
 
   const updateForm = useCallback(
@@ -41,6 +46,18 @@ export function useEditorDraft(loaded: LoadedEditor) {
     [loaded.version, update]
   );
 
+  const followClaimed = useCallback(
+    (fresh: LoadedEditor) => {
+      const mine = latest.current;
+      const merged = followDraft(mine, loaded, fresh);
+
+      update(() => merged);
+      latestOverlap.current = findOverlap(loaded, fresh, mine, merged);
+      setOverlap(latestOverlap.current);
+    },
+    [loaded, update]
+  );
+
   const markGone = useCallback(() => {
     const sent = latest.current.gone;
 
@@ -59,5 +76,8 @@ export function useEditorDraft(loaded: LoadedEditor) {
     updateForm,
     markGone,
     followVersion: follow,
+    followDraft: followClaimed,
+    overlap,
+    getOverlap,
   };
 }

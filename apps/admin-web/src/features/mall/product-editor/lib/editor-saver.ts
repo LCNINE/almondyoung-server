@@ -21,6 +21,7 @@ import { readTakenNames, type TakenName } from '../model/new-sku';
 import { isUnlinked } from '../model/stock-links';
 import { readChangedVariants } from './apply-refusals';
 import { explainSkuError } from './find-skus';
+import { inheritMatchings } from './load-editor';
 import {
   HELD_LIMIT,
   HELD_LIMIT_REASON,
@@ -30,6 +31,7 @@ import {
   assignIds,
   createSavedState,
   findHeld,
+  followSaved,
   listConflicts,
   listHeld,
   noteStored,
@@ -97,6 +99,7 @@ export type EditorSaverInput = {
   updateForm: (update: (form: EditorForm) => EditorForm) => void;
   markGone: () => () => void;
   followVersion: (version: MasterVersionDetailDto) => void;
+  followDraft: (fresh: LoadedEditor) => void;
   accessOf: (step: SaveStep) => StepAccess;
 };
 
@@ -199,6 +202,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     updateForm,
     markGone,
     followVersion,
+    followDraft,
     accessOf,
   } = input;
   let saved = createSavedState(loaded);
@@ -208,6 +212,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
   let hasDraft = loaded.version.status === 'draft';
   let isOwnerless =
     hasDraft && !loaded.version.draftOwnerId && !loaded.version.bulkSessionId;
+  let isUnread = false;
   let isNewDraft = false;
   let needsDraft = false;
   let draftError: Error | null = null;
@@ -319,7 +324,31 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     return listHeld({ form, saved }).length;
   }
 
+  async function readClaimed() {
+    const [version, rules] = await Promise.all([
+      api.readVersion(),
+      saved.rules && api.readRules(),
+    ]);
+    const matchings =
+      saved.matchings &&
+      (await api.readMatchings(version.variants.map(({ id }) => id)));
+    const own = { version, rules, matchings };
+    const fresh = {
+      ...own,
+      matchings: live ? inheritMatchings(own, live) : matchings,
+      live,
+    };
+
+    saved = followSaved({ form: assignIds(getForm(), saved), saved }, fresh);
+    followDraft(fresh);
+    isUnread = false;
+  }
+
   async function prepareDraft(form: EditorForm): Promise<boolean> {
+    if (isUnread) {
+      await readClaimed();
+    }
+
     if (hasDraft && !isOwnerless) {
       return true;
     }
@@ -333,6 +362,8 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     if (isOwnerless) {
       await api.claimDraft();
       isOwnerless = false;
+      isUnread = true;
+      await readClaimed();
 
       return true;
     }
@@ -448,6 +479,18 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
 
     if (accessOf('matching') !== 'allowed') {
       return { status: 'refused', reason: '재고를 연결할 권한이 없어요.' };
+    }
+
+    if (isOwnerless || isUnread) {
+      needsDraft = true;
+
+      try {
+        await prepareDraft(getForm());
+      } catch (error) {
+        noteRefusal(error);
+
+        return { status: 'unchecked', reason: explainSkuError(error) };
+      }
     }
 
     try {
@@ -685,8 +728,9 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
         throw new Error('another person writes this draft now');
       }
 
-      const form = withServerIds(getForm());
+      let form = withServerIds(getForm());
       const dropGone = markGone();
+      const wasClaimed = !isOwnerless && !isUnread;
       waiting = false;
       isLeftOut = false;
 
@@ -695,6 +739,10 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
           isLeftOut = hasEdits(form);
 
           return;
+        }
+
+        if (!wasClaimed) {
+          form = withServerIds(getForm());
         }
 
         await skipWhenDenied(saveVersionWithoutRepeat(form, dropGone));
