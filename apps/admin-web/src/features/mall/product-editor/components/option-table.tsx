@@ -27,10 +27,12 @@ import type { ProductOptionGroupFormRow } from '../../products-detail/components
 import { scrollBehavior } from '../lib/drag-motion';
 import type { NewSkuResult } from '../lib/editor-saver';
 import type { CreateSkusResult } from '../lib/use-editor-save';
-import type {
-  HeldChoice,
-  NewSkuRequest,
-  OptionConflict,
+import {
+  HELD_LIMIT,
+  HELD_LIMIT_REASON,
+  type HeldChoice,
+  type NewSkuRequest,
+  type OptionConflict,
 } from '../lib/save-plan';
 import type { ReportWork } from '../../use-report-work';
 import type { ChangeOptions } from '../lib/use-photo-batch';
@@ -109,6 +111,7 @@ type Props = {
   groups: ProductOptionGroupFormRow[];
   rows: EditorRow[];
   newSkus: NewSkus;
+  countHeld?: (rows: EditorRow[]) => number;
   linkConflicts?: LinkConflicts;
   liveRows?: ReadonlyMap<string, EditorRow>;
   hasLivePrices?: boolean;
@@ -129,6 +132,7 @@ export function OptionTable({
   groups,
   rows,
   newSkus,
+  countHeld = () => 0,
   linkConflicts,
   liveRows,
   hasLivePrices = false,
@@ -188,6 +192,7 @@ export function OptionTable({
     productName,
     onOpenPricing,
     recheck,
+    countHeld,
   });
 
   useLayoutEffect(() => {
@@ -197,6 +202,7 @@ export function OptionTable({
       productName,
       onOpenPricing,
       recheck,
+      countHeld,
     };
   });
 
@@ -245,16 +251,27 @@ export function OptionTable({
     function editWithUndo(
       message: string,
       change: (rows: EditorRow[]) => EditorRow[]
-    ) {
+    ): boolean {
+      const { countHeld } = latest.current;
       let before: EditorRow[] = [];
       let after: EditorRow[] = [];
+      let isRefused = false;
 
       onChange((current) => {
         before = current;
         after = change(current);
+        const count = countHeld(after);
+        isRefused = count > HELD_LIMIT && count > countHeld(before);
 
-        return after;
+        return isRefused ? before : after;
       });
+
+      if (isRefused) {
+        toast.error(HELD_LIMIT_REASON);
+
+        return false;
+      }
+
       toast(message, {
         action: {
           label: '되돌리기',
@@ -262,6 +279,8 @@ export function OptionTable({
             onChange((current) => revertRows(current, before, after)),
         },
       });
+
+      return true;
     }
 
     function editRow(key: string, change: (row: EditorRow) => EditorRow) {
@@ -397,16 +416,24 @@ export function OptionTable({
   function fill(values: FillValues) {
     const keys = new Set(targets.map((row) => row.key));
 
-    editWithUndo(`옵션 ${keys.size}개에 넣었어요.`, (current) =>
+    const isDone = editWithUndo(`옵션 ${keys.size}개에 넣었어요.`, (current) =>
       fillRows(current, keys, values)
     );
-    setSelection(NOTHING);
+
+    if (isDone) {
+      setSelection(NOTHING);
+    }
   }
 
   function linkMany(skus: ReadonlyMap<string, NamedSku>) {
-    editWithUndo(`재고 ${skus.size}개를 연결했어요.`, (current) =>
-      linkSkus(current, skus)
+    const isDone = editWithUndo(
+      `재고 ${skus.size}개를 연결했어요.`,
+      (current) => linkSkus(current, skus)
     );
+
+    if (!isDone) {
+      return;
+    }
 
     if (stockDialog?.kind !== 'create' || !stockDialog.rowKey) {
       setSelection(NOTHING);

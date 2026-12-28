@@ -36,6 +36,7 @@ const mockCreateDraft = jest.fn();
 const mockReportRefusal = jest.fn();
 let mockOwnerId: string | null = 'me';
 let mockTakenOver = false;
+let mockHeldCount = 0;
 let mockState: SaveState = 'idle';
 let mockHeld: HeldInput[] = [];
 let mockDenied: string[] = [];
@@ -156,6 +157,7 @@ jest.mock('../lib/use-editor-save', () => ({
       getDraftError: () => null,
       isTakenOver: () => mockTakenOver,
       getOwnerId: () => mockOwnerId,
+      countHeld: () => mockHeldCount,
       createDraft: mockCreateDraft,
       reportRefusal: mockReportRefusal,
       getLive: () => undefined,
@@ -311,6 +313,7 @@ beforeEach(() => {
   mockState = 'idle';
   mockOwnerId = 'me';
   mockTakenOver = false;
+  mockHeldCount = 0;
   mockCreateDraft.mockResolvedValue(undefined);
   mockHeld = [];
   mockDenied = [];
@@ -1225,6 +1228,27 @@ it('판매를 시작하는 동안 나갔으면 다른 화면으로 보내지 않
   await act(async () => finish());
 
   expect(mockPush).not.toHaveBeenCalled();
+});
+
+it('한 줄씩 고쳐 한 번에 반영할 수 있는 수를 넘었으면 반영하지 않고 몇 개까지인지 알려 준다', async () => {
+  mockHeldCount = 501;
+  const loaded = loadedFixture();
+  mount({
+    ...loaded,
+    live: loadedFixture({
+      version: versionFixture({ id: 'ver-live', status: 'active' }),
+    }),
+  });
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: '쇼핑몰에 반영' }));
+  });
+
+  expect(
+    await screen.findByText(
+      '판매 중인 옵션은 재고 연결과 판매 방식을 한 번에 500개까지 바꿀 수 있어요. 500개까지만 바꿔서 반영한 뒤 나머지를 바꿔 주세요.'
+    )
+  ).toBeTruthy();
+  expect(mockPublish).not.toHaveBeenCalled();
 });
 
 describe('다른 사람의 드래프트', () => {

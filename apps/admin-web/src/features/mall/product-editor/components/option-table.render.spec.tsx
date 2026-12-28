@@ -504,6 +504,34 @@ describe('한 번에 넣기', () => {
     expect(changed).not.toHaveBeenCalled();
   });
 
+  it('판매 중인 옵션이 한 번에 반영할 수 있는 수를 넘으면 넣지 않고, 몇 개까지인지 알려 준다', () => {
+    const countHeld = (rows: EditorRow[]) =>
+      rows.filter((row) => row.saleMode === 'soldOut').length * 300;
+    const fillSoldOut = () => {
+      fireEvent.click(screen.getByText('가격·판매 방식 넣기'));
+      type('판매 방식', 'soldOut');
+      fireEvent.click(screen.getByText(/개에 넣기/));
+    };
+    const modes = () => current.map((row) => row.saleMode);
+    mount(
+      optionsOf(['가', '나'], (row) => ({ ...row, saleMode: 'stock' })),
+      { countHeld }
+    );
+
+    fillSoldOut();
+
+    expect(modes()).toEqual(['stock', 'stock']);
+    expect(toast.error).toHaveBeenCalledWith(
+      '판매 중인 옵션은 재고 연결과 판매 방식을 한 번에 500개까지 바꿀 수 있어요. 500개까지만 바꿔서 반영한 뒤 나머지를 바꿔 주세요.'
+    );
+    expect(toast).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByLabelText('가 선택'));
+    fillSoldOut();
+
+    expect(modes()).toEqual(['soldOut', 'stock']);
+  });
+
   it('판매 방식을 넣으면 날짜는 줄마다 원래 값으로 바뀐다', () => {
     const options = optionsOf(['가', '나'], (row, index) => ({
       ...row,

@@ -21,6 +21,7 @@ import {
   useUpdateMasterVersion,
 } from '@/lib/services/products/mutations';
 import type { ReportWork } from '../../use-report-work';
+import type { EditorRow } from '../model/editor-row';
 import { findNewDraft } from '../model/editor-screen';
 import {
   createEditorSaver,
@@ -77,6 +78,7 @@ type EditorSave = {
   getLinkConflicts: () => OptionConflict[];
   chooseLinks: (variantId: string, choice: HeldChoice) => Promise<void>;
   hasHeldStock: () => boolean;
+  countHeld: (rows?: EditorRow[]) => number;
   planHeldStock: () => Promise<HeldStockPlan>;
   chooseHeldStock: (choices: HeldChoices) => Promise<void>;
   reportRefusal: (error: unknown) => void;
@@ -342,6 +344,7 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
     getLinkConflicts: saver.getLinkConflicts,
     chooseLinks,
     hasHeldStock: saver.hasHeldStock,
+    countHeld: saver.countHeld,
     planHeldStock: saver.planHeldStock,
     chooseHeldStock,
     reportRefusal,

@@ -15,12 +15,15 @@ import type {
   ReplacePricingRulesDto,
 } from '@/lib/types/dto/products';
 import { parseServerError } from '@/lib/api/server-error';
+import type { EditorRow } from '../model/editor-row';
 import type { NamedSku } from '../model/match-sku';
 import { readTakenNames, type TakenName } from '../model/new-sku';
 import { isUnlinked } from '../model/stock-links';
 import { readChangedVariants } from './apply-refusals';
 import { explainSkuError } from './find-skus';
 import {
+  HELD_LIMIT,
+  HELD_LIMIT_REASON,
   acceptMatchings,
   acceptStatuses,
   acceptVersion,
@@ -118,6 +121,7 @@ type EditorSaver = {
   getLinkConflicts: () => OptionConflict[];
   chooseLinks: (variantId: string, choice: HeldChoice) => void;
   hasHeldStock: () => boolean;
+  countHeld: (rows?: EditorRow[]) => number;
   planHeldStock: () => Promise<HeldStockPlan>;
   chooseHeldStock: (choices: HeldChoices) => void;
   noteRefusal: (error: unknown) => boolean;
@@ -173,6 +177,17 @@ async function skipWhenDenied(run: Promise<void>): Promise<void> {
       throw error;
     }
   }
+}
+
+function linkRows(
+  rows: EditorRow[],
+  skuByRowKey: ReadonlyMap<string, NamedSku>
+): EditorRow[] {
+  return rows.map((row) => {
+    const sku = skuByRowKey.get(row.key);
+
+    return sku && isUnlinked(row) ? { ...row, sku } : row;
+  });
 }
 
 export function createEditorSaver(input: EditorSaverInput): EditorSaver {
@@ -260,6 +275,12 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
         (planMatchings(form, saved, masterId).length > 0 ||
           listHeld({ form, saved }).length > 0))
     );
+  }
+
+  function countHeld(rows = getForm().rows): number {
+    const form = assignIds({ ...getForm(), rows }, saved);
+
+    return listHeld({ form, saved }).length;
   }
 
   async function prepareDraft(form: EditorForm): Promise<boolean> {
@@ -410,6 +431,14 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
       return { status: 'changed' };
     }
 
+    const skuByRowKey = new Map(
+      creation.map(({ rowKey, newSku }) => [rowKey, newSku])
+    );
+
+    if (countHeld(linkRows(form.rows, skuByRowKey)) > HELD_LIMIT) {
+      return { status: 'refused', reason: HELD_LIMIT_REASON };
+    }
+
     return sendCreation(creation);
   }
 
@@ -420,11 +449,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
   function linkCreated(skuByRowKey: ReadonlyMap<string, NamedSku>) {
     updateForm((form) => ({
       ...form,
-      rows: form.rows.map((row) => {
-        const sku = skuByRowKey.get(row.key);
-
-        return sku && isUnlinked(row) ? { ...row, sku } : row;
-      }),
+      rows: linkRows(form.rows, skuByRowKey),
     }));
   }
 
@@ -668,9 +693,8 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
         new Map([[variantId, choice]])
       ),
 
-    hasHeldStock: () =>
-      !isHeldSettled &&
-      listHeld({ form: assignIds(getForm(), saved), saved }).length > 0,
+    hasHeldStock: () => !isHeldSettled && countHeld() > 0,
+    countHeld,
 
     planHeldStock,
     chooseHeldStock: (choices) => settle(refused, choices),

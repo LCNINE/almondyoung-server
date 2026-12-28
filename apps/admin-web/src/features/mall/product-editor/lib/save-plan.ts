@@ -660,6 +660,10 @@ export type HeldStock = { form: EditorForm; saved: SavedState };
 
 export type HeldOption = { variantId: string; liveId: string };
 
+export const HELD_LIMIT = 500;
+
+export const HELD_LIMIT_REASON = `판매 중인 옵션은 재고 연결과 판매 방식을 한 번에 ${HELD_LIMIT}개까지 바꿀 수 있어요. ${HELD_LIMIT}개까지만 바꿔서 반영한 뒤 나머지를 바꿔 주세요.`;
+
 export function listHeld(held: HeldStock): HeldOption[] {
   return listOptions(held).flatMap(({ variantId, liveId, isEdited }) =>
     liveId && isEdited ? [{ variantId, liveId }] : []

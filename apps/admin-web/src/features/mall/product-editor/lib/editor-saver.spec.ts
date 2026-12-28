@@ -1880,6 +1880,32 @@ describe('새 재고', () => {
     });
   }
 
+  it('판매 중인 옵션을 한 번에 반영할 수 있는 수보다 많이 연결하게 되면 재고를 만들지 않는다', async () => {
+    const names = Array.from({ length: 501 }, (_, index) => `옵션 ${index}`);
+    const server = createServer(names);
+    const editor = openLive(server);
+    const all = names.map((_, index) => index);
+    const { rows } = editor.form();
+
+    expect(editor.saver.countHeld()).toBe(0);
+    expect(
+      editor.saver.countHeld(
+        rows.map((row) => ({ ...row, discontinuing: true }))
+      )
+    ).toBe(501);
+
+    expect(await editor.saver.createSkus(requestsOf(editor, all))).toEqual({
+      status: 'refused',
+      reason:
+        '판매 중인 옵션은 재고 연결과 판매 방식을 한 번에 500개까지 바꿀 수 있어요. 500개까지만 바꿔서 반영한 뒤 나머지를 바꿔 주세요.',
+    });
+    expect(server.api.saveMatchings).not.toHaveBeenCalled();
+
+    expect(
+      await editor.saver.createSkus(requestsOf(editor, all.slice(0, 500)))
+    ).toEqual({ status: 'created', count: 500 });
+  });
+
   it('만들기는 재고만 만드는 요청 하나로 보내고, 연결은 다음 저장이 보낸다', async () => {
     const server = createServer();
     const editor = openEditor(server);

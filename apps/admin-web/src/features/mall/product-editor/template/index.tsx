@@ -201,6 +201,7 @@ export function ProductEditor({
     getLinkConflicts,
     chooseLinks,
     hasHeldStock,
+    countHeld,
     planHeldStock,
     chooseHeldStock,
     reportRefusal,
@@ -251,6 +252,7 @@ export function ProductEditor({
     flush,
     explainUnsaved,
     isUnsettled: () => getUnsettled().length > 0,
+    countHeld,
     planHeldStock,
     chooseHeldStock,
     settleHeldStock,
@@ -693,6 +695,7 @@ export function ProductEditor({
                       create: createSkus,
                       recheck: recheckSkus,
                     }}
+                    countHeld={countHeld}
                     linkConflicts={{
                       edits: getLinkConflicts(),
                       choose: chooseLinks,

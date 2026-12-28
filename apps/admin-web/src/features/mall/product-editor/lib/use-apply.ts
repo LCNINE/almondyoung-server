@@ -25,6 +25,8 @@ import { readNamedOptions } from './apply-refusals';
 import { isTakenOverError } from './editor-saver';
 import { nullWhenDenied } from './load-editor';
 import {
+  HELD_LIMIT,
+  HELD_LIMIT_REASON,
   type HeldChoices,
   type HeldStockPlan,
   type LoadedEditor,
@@ -72,6 +74,7 @@ type Input = {
   flush: () => Promise<void>;
   explainUnsaved: () => string[];
   isUnsettled: () => boolean;
+  countHeld: () => number;
   planHeldStock: () => Promise<HeldStockPlan>;
   chooseHeldStock: (choices: HeldChoices) => Promise<void>;
   settleHeldStock: () => void;
@@ -152,6 +155,7 @@ export function useApply({
   flush,
   explainUnsaved,
   isUnsettled,
+  countHeld,
   planHeldStock,
   chooseHeldStock,
   settleHeldStock,
@@ -212,6 +216,12 @@ export function useApply({
 
     if (!isSaved) {
       fail(NOT_SAVED, explainUnsaved());
+
+      return;
+    }
+
+    if (countHeld() > HELD_LIMIT) {
+      fail(HELD_LIMIT_REASON);
 
       return;
     }
