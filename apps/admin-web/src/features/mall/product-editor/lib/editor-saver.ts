@@ -61,6 +61,7 @@ import {
   type NewSkuRequest,
   type OptionConflict,
   type SaveStep,
+  type SavedState,
   type StepAccess,
 } from './save-plan';
 
@@ -245,6 +246,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
   } = input;
   let saved = createSavedState(loaded);
   let lostOptions: SentOptions | null = null;
+  let beforeRead: SavedState | null = null;
   let stop: Exclude<WriteBlock, ViewOnly> | null = null;
   let waiting = false;
   let differingPasses = 0;
@@ -494,14 +496,15 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
 
   async function readVersionAgain() {
     assertAccess('version');
-    const [version, rules] = await Promise.all([
-      api.readVersion(),
-      saved.rules && api.readRules(),
-    ]);
-
-    const before = saved;
+    const version = await api.readVersion();
+    const before = beforeRead ?? saved;
     acceptOptions(version, null);
+    beforeRead = before;
+    saved = submitVersion(saved);
+
+    const rules = saved.rules && (await api.readRules());
     saved = restoreSaved(saved, version, rules);
+    beforeRead = null;
     const after = saved;
     updateForm((current) => followPrices(current, before, after));
   }

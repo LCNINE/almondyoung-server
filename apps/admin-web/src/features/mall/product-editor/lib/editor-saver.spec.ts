@@ -2231,6 +2231,40 @@ describe('createEditorSaver', () => {
       }
     );
 
+    it('다시 읽은 옵션은 가격을 읽지 못해도 내 것으로 정하고, 그 뒤 같은 이름으로 다시 만든 옵션은 받지 않는다', async () => {
+      const { server, editor, inOtherTab } = openTabs();
+      loseResponse(server.api.updateVersion);
+      editor.addValue('그린');
+      await expect(editor.saver.save()).rejects.toThrow('timeout');
+
+      const [, , { id }] = server.groups()[0].values;
+      server.api.readRules.mockRejectedValueOnce(new Error('no rules'));
+      await expect(editor.saver.save()).rejects.toThrow('no rules');
+
+      expect(editor.saver.getHeld()).toEqual(['unconfirmed']);
+      expect(server.api.updateVersion).toHaveBeenCalledTimes(1);
+
+      await inOtherTab({
+        optionDiff: {
+          removeValues: [{ optionGroupId: COLOR, optionValueIds: [id] }],
+        },
+      });
+      await inOtherTab({
+        optionDiff: {
+          addValues: [
+            {
+              optionGroupId: COLOR,
+              values: [{ displayName: '그린', sortOrder: 3 }],
+            },
+          ],
+        },
+      });
+
+      await expect(editor.saver.save()).rejects.toThrow();
+
+      await expectStopped({ server, editor }, ['레드', '블루', '그린']);
+    });
+
     it('다른 탭이 순서만 바꿨어도 멈춘다', async () => {
       const { server, editor, inOtherTab } = openTabs();
       const [{ id }] = server.groups()[0].values;
