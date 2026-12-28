@@ -268,6 +268,7 @@ describe('planMatchings', () => {
         policy: { ...POLICY, preStockSellable: false },
         expectNotLive: true,
         expectedLinks: links,
+        expectedPolicy: POLICY,
       },
     ]);
   });

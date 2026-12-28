@@ -14,7 +14,10 @@ import { toast } from 'sonner';
 import { products } from '@/lib/api/domains';
 import { matchingClient } from '@/lib/api/domains/matching/matching.client';
 import { guardedNavigate, navigateTo } from '@/lib/navigation-guard';
-import { writeServerPolicy } from '../lib/server-policy.fixture';
+import {
+  isStoredPolicy,
+  writeServerPolicy,
+} from '../lib/server-policy.fixture';
 import type {
   BulkUpsertMatchingItemDto,
   HeldStockChangeDto,
@@ -463,8 +466,15 @@ beforeEach(() => {
   mockPublish.mockImplementation(async (request) => corePublish(request));
   mockSaveMatchings.mockImplementation(
     async ({ items }: { items: BulkUpsertMatchingItemDto[] }) => {
-      const changed = items.flatMap(({ variantId, links, expectedLinks }) => {
-        const stored = readStored(variantId).matching?.links ?? [];
+      const changed = items.flatMap((item) => {
+        const { variantId, links, expectedLinks, expectedPolicy } = item;
+        const { matching, stockPolicy } = readStored(variantId);
+        const stored = matching?.links ?? [];
+        const isPolicyFree =
+          !expectedPolicy ||
+          [item.policy, expectedPolicy].some((seen) =>
+            isStoredPolicy(seen, stockPolicy)
+          );
         const isFree = [links, expectedLinks ?? stored].some((seen) =>
           isApplied({
             variantId,
@@ -475,7 +485,9 @@ beforeEach(() => {
           })
         );
 
-        return isFree ? [] : [{ variantId, links: stored }];
+        return isFree && isPolicyFree
+          ? []
+          : [{ variantId, links: stored, policy: stockPolicy }];
       });
 
       if (changed.length > 0) {

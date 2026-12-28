@@ -32,7 +32,7 @@ import {
   findHeld,
   listConflicts,
   listHeld,
-  noteConflicts,
+  noteStored,
   planHeld,
   planMatchings,
   planPrices,
@@ -562,13 +562,18 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
         }
 
         const stored = await api.readMatchings([...asked]);
-        saved = noteConflicts(saved, stored);
+        saved = noteStored(
+          { form: assignIds(getForm(), saved), saved },
+          stored
+        );
         items = rest;
       }
     }
   }
 
   async function saveMatchings(form: EditorForm): Promise<void> {
+    saved = noteStored({ form, saved }, [...saved.conflicts.values()]);
+
     for (let pass = 0; pass < MATCHING_PASSES; pass += 1) {
       const items = planMatchings(form, saved, masterId);
 
@@ -624,7 +629,8 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
       }
     }
 
-    const plan = planHeld(held, items);
+    const { same, ...plan } = planHeld(held, items);
+    saved = acceptMatchings(saved, same);
     refused = plan.refused;
 
     return plan;

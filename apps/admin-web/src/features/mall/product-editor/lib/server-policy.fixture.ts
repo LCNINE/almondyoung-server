@@ -44,3 +44,12 @@ export function writeServerPolicy(
     discontinuing: change.discontinuing ?? before.discontinuing ?? false,
   };
 }
+
+export function isStoredPolicy(
+  seen: Partial<StockPolicyDto>,
+  stored: StockPolicyDto
+): boolean {
+  const now = new Map(Object.entries(writeServerPolicy(stored, {})));
+
+  return Object.entries(seen).every(([key, value]) => now.get(key) === value);
+}

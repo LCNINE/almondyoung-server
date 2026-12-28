@@ -649,6 +649,7 @@ export function planMatchings(
               ...mine,
               expectNotLive: true,
               expectedLinks: base.links,
+              expectedPolicy: base.policy,
             },
           ]
         : [];
@@ -696,8 +697,12 @@ export type HeldStockPlan = {
 export function planHeld(
   held: HeldStock,
   items: ReadonlyMap<string, VariantMatchingBatchItemDto>
-): HeldStockPlan {
-  const plan: HeldStockPlan = { changes: [], refused: [] };
+): HeldStockPlan & { same: VariantMatchingBatchItemDto[] } {
+  const plan: ReturnType<typeof planHeld> = {
+    changes: [],
+    refused: [],
+    same: [],
+  };
 
   for (const { row, variantId, liveId, base, mine, isEdited } of listOptions(
     held
@@ -715,8 +720,13 @@ export function planHeld(
 
     const item = inheritMatching(own, twin);
     const now = toSavedMatching(item);
+    const isMine = isSameOption(now, mine);
 
-    if (isSameOption(now, base) || isSameOption(now, mine)) {
+    if (isMine) {
+      plan.same.push(item);
+    }
+
+    if (isMine || isSameOption(now, base)) {
       plan.changes.push({
         variantId,
         ...(toLinksKey(mine.links) !== toLinksKey(now.links) && {
@@ -799,19 +809,6 @@ export function refuseMatchings(
   return { ...saved, unansweredMatchings, matchingsToSend };
 }
 
-export function noteConflicts(
-  saved: SavedState,
-  items: VariantMatchingBatchItemDto[]
-): SavedState {
-  return {
-    ...saved,
-    conflicts: new Map([
-      ...saved.conflicts,
-      ...items.map((item) => [item.variantId, item] as const),
-    ]),
-  };
-}
-
 export function listConflicts({ form, saved }: HeldStock): OptionConflict[] {
   return form.rows.flatMap((row): OptionConflict[] => {
     const item = saved.conflicts.get(row.variantId ?? '');
@@ -844,6 +841,31 @@ export function acceptMatchings(
     matchingsToSend,
     unansweredMatchings,
     conflicts,
+  };
+}
+
+export function noteStored(
+  { form, saved }: HeldStock,
+  items: VariantMatchingBatchItemDto[]
+): SavedState {
+  const mineById = new Map(
+    form.rows.map((row) => [row.variantId, readOption(row)])
+  );
+  const isMine = (item: VariantMatchingBatchItemDto) => {
+    const mine = mineById.get(item.variantId);
+
+    return mine !== undefined && isSameOption(mine, toSavedMatching(item));
+  };
+  const next = acceptMatchings(saved, items.filter(isMine));
+
+  return {
+    ...next,
+    conflicts: new Map([
+      ...next.conflicts,
+      ...items
+        .filter((item) => !isMine(item))
+        .map((item) => [item.variantId, item] as const),
+    ]),
   };
 }
 

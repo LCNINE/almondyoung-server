@@ -28,11 +28,11 @@ import {
 } from '../model/option-edits';
 import { carryRows, forgetGone, type RowState } from '../model/option-values';
 import { readTablePrices } from '../model/price-rules';
-import { readSale } from '../model/sale-mode';
+import { NEW_POLICY, readSale } from '../model/sale-mode';
 import { createEditorSaver, type EditorSaveApi } from './editor-saver';
 import { inheritMatchings } from './load-editor';
 import { createSaveQueue } from './save-queue';
-import { writeServerPolicy } from './server-policy.fixture';
+import { isStoredPolicy, writeServerPolicy } from './server-policy.fixture';
 import { toLinks, toLinksKey } from './save-plan';
 import { readNamedOptions } from './apply-refusals';
 import type {
@@ -405,8 +405,15 @@ function createServer(names: string[] = ['레드', '블루']) {
         throw refuse('이미 판매 중인 옵션이 있어요', 'VARIANT_ALREADY_LIVE');
       }
 
-      const changed = items.flatMap(({ variantId, links, expectedLinks }) => {
+      const changed = items.flatMap((item) => {
+        const { variantId, links, expectedLinks, expectedPolicy } = item;
         const stored = matchings.get(variantId)?.links ?? [];
+        const { stockPolicy } = readMatching(variantId);
+        const isPolicyFree =
+          !expectedPolicy ||
+          [item.policy, expectedPolicy].some((seen) =>
+            isStoredPolicy(seen, stockPolicy)
+          );
         const wanted = links.flatMap(({ skuId, quantity = 1 }) =>
           skuId ? [{ skuId, quantity }] : []
         );
@@ -414,7 +421,15 @@ function createServer(names: string[] = ['레드', '블루']) {
           (seen) => toLinksKey(seen) === toLinksKey(stored)
         );
 
-        return isFree ? [] : [{ variantId, links: structuredClone(stored) }];
+        return isFree && isPolicyFree
+          ? []
+          : [
+              {
+                variantId,
+                links: structuredClone(stored),
+                policy: stockPolicy,
+              },
+            ];
       });
 
       if (changed.length > 0) {
@@ -879,6 +894,7 @@ describe('createEditorSaver', () => {
           policy: expect.objectContaining({ preStockSellable: true }),
           expectNotLive: true,
           expectedLinks: [],
+          expectedPolicy: NEW_POLICY,
         },
       ],
     ]);
@@ -3247,7 +3263,34 @@ describe('판매 중 상품', () => {
       });
     });
 
-    it('내 수량과 다른 직원의 수량이 같으면 묻지 않고, 내가 또 바꾸면 묻는다', async () => {
+    it('다른 옵션을 묻는 동안 내 값과 같다고 읽은 옵션은, 그 뒤 또 바뀐 값을 덮어쓰지 않는다', async () => {
+      const server = createServer();
+      const [red, blue] = server.variants();
+      const sell = (id: string, quantity: number) =>
+        server.matchings.set(id, {
+          links: [{ skuId: id, skuName: id, quantity }],
+          policy: DEFAULT_POLICY,
+        });
+      sell(red.id, 1);
+      sell(blue.id, 1);
+      const editor = openLive(server);
+      editor.editRow(0, { quantityPerSale: 2 });
+      editor.editRow(1, { quantityPerSale: 2 });
+      sell(red.id, 2);
+      sell(blue.id, 3);
+
+      const refused = await apply(editor, server);
+      expect(refused).toHaveLength(1);
+      choose(editor, refused, 'mine');
+      sell(red.id, 1);
+
+      await apply(editor, server);
+
+      const [held] = server.sent.held;
+      expect(held.map(({ variantId }) => variantId)).toEqual([blue.id]);
+    });
+
+    it('내 수량과 다른 직원의 수량이 같으면 묻지 않고, 내가 또 바꾸면 방금 읽은 값을 본 값으로 보낸다', async () => {
       const { server, editor, id } = await hold({ quantityPerSale: 3 });
       server.matchings.set(id, {
         links: [{ skuId: 'sku-0', quantity: 3 }],
@@ -3257,13 +3300,11 @@ describe('판매 중 상품', () => {
 
       editor.editRow(0, { quantityPerSale: 5 });
       await editor.saver.save();
-      const refused = await apply(editor, server);
 
-      expect(refused).toMatchObject([
-        { row: { quantityPerSale: 5 }, current: { quantityPerSale: 3 } },
-      ]);
-      choose(editor, refused, 'mine');
       expect(await apply(editor, server)).toEqual([]);
+      expect(server.sent.held).toMatchObject([
+        [{ expected: { links: [{ skuId: 'sku-0', quantity: 3 }] } }],
+      ]);
       expect(server.matchings.get(id)?.links).toEqual([
         { skuId: 'sku-0', quantity: 5 },
       ]);
@@ -3628,6 +3669,78 @@ describe('본 연결과 함께 보내는 저장', () => {
     expect(storedBlue()).toEqual(['blue-2']);
     expect(server.sent.rules).toHaveLength(1);
     expect(stored()).toEqual(['theirs']);
+  });
+
+  describe('다른 직원이 판매 방식만 바꿨으면', () => {
+    const RESTOCK: StockPolicyDto = {
+      ...DEFAULT_POLICY,
+      restockDate: '2027-02-01',
+    };
+
+    function openRestocked(edit: Partial<EditorRow>) {
+      const opened = openRed('old');
+      const [{ id }] = opened.server.variants();
+      const change = (policy: StockPolicyDto) =>
+        opened.server.matchings.set(id, {
+          links: opened.server.matchings.get(id)?.links ?? [],
+          policy,
+        });
+
+      change(RESTOCK);
+      opened.editor.editRow(0, edit);
+
+      return {
+        ...opened,
+        change,
+        policy: () => opened.server.policyOf(id),
+      };
+    }
+
+    it.each<[string, Partial<EditorRow>]>([
+      ['재고를 바꿔', link('mine')],
+      ['재고를 끊어', { sku: null }],
+      ['판매 방식을 바꿔', { saleMode: 'soldOut' }],
+    ])('%s 저장해도 덮어쓰지 않고 그 옵션을 묻는다', async (_name, edit) => {
+      const { editor, stored, policy } = openRestocked(edit);
+
+      await editor.saver.save();
+
+      expect(policy()).toEqual(RESTOCK);
+      expect(stored()).toEqual(['old']);
+      expect(editor.saver.getHeld()).toEqual(['links']);
+      expect(editor.saver.getLinkConflicts()).toMatchObject([
+        { row: edit, current: { date: '2027-02-01', sku: { id: 'old' } } },
+      ]);
+    });
+
+    it('내 값을 고르면 들은 값을 본 값으로 보내 저장한다', async () => {
+      const { server, editor, stored, policy, choose } = openRestocked(
+        link('mine')
+      );
+      await editor.saver.save();
+
+      choose('mine');
+      await editor.saver.save();
+
+      expect(server.sent.matchings.at(-1)?.[0].expectedPolicy).toEqual(RESTOCK);
+      expect(stored()).toEqual(['mine']);
+      expect(policy()).toEqual(DEFAULT_POLICY);
+    });
+
+    it('줄을 지금 값과 같게 고쳤으면 그 값을 본 값으로 삼아, 그 뒤 또 바뀐 값을 덮어쓰지 않는다', async () => {
+      const { editor, policy, change } = openRestocked({ saleMode: 'soldOut' });
+      await editor.saver.save();
+      editor.editRow(0, { saleMode: 'backorder', date: '2027-02-01' });
+      await editor.saver.save();
+      expect(editor.saver.getHeld()).toEqual([]);
+
+      change(DEFAULT_POLICY);
+      editor.editRow(0, link('mine'));
+      await editor.saver.save();
+
+      expect(policy()).toEqual(DEFAULT_POLICY);
+      expect(editor.saver.getHeld()).toEqual(['links']);
+    });
   });
 
   it('지금 값을 고르면 그 연결이 줄에 들어오고 끝나며, 연결은 다시 보내지 않는다', async () => {

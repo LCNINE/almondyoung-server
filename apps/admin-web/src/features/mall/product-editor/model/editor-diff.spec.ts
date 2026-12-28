@@ -440,7 +440,7 @@ describe('compareOption', () => {
     ]);
   });
 
-  it('판매 방식 이름이 이미 말하는 선판매는 따로 적지 않고, 이름이 같으면 적는다', () => {
+  it('판매 방식 이름이 이미 말하는 선판매도 다르면 빼지 않고 적는다', () => {
     const stock = withPolicy({ preStockSellable: false });
     const always = withPolicy({
       preStockSellable: false,
@@ -449,7 +449,7 @@ describe('compareOption', () => {
 
     expect(
       compareOption(stock, withPolicy({})).map(({ label }) => label)
-    ).toEqual(['판매 방식']);
+    ).toEqual(['판매 방식', '선판매']);
     expect(
       compareOption(always, withPolicy({})).map(({ label }) => label)
     ).toEqual(['선판매', '항상 판매']);

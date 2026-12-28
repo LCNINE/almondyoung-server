@@ -167,11 +167,6 @@ export type ValueChange = { label: string; before: string; after: string };
 export function compareOption(old: EditorRow, row: EditorRow): ValueChange[] {
   const stock = compareStock(old, row);
   const [was, now] = [old, row].map(toMatchingPolicy);
-  const isPreStockImplied =
-    old.saleMode !== row.saleMode &&
-    [old, row].every(({ saleMode }) =>
-      ['stock', 'backorder'].includes(saleMode)
-    );
 
   return [
     ...(stock ? [{ label: '재고 연결', ...stock }] : []),
@@ -186,13 +181,11 @@ export function compareOption(old: EditorRow, row: EditorRow): ValueChange[] {
       now.comingSoonDate ?? '없음'
     ),
     ...compareText('재입고 예정일', describeRestock(was), describeRestock(now)),
-    ...(isPreStockImplied
-      ? []
-      : compareText(
-          '선판매',
-          toOnOff(was.preStockSellable),
-          toOnOff(now.preStockSellable)
-        )),
+    ...compareText(
+      '선판매',
+      toOnOff(was.preStockSellable),
+      toOnOff(now.preStockSellable)
+    ),
     ...compareText(
       '항상 판매',
       toOnOff(was.alwaysSellableZeroStock),
