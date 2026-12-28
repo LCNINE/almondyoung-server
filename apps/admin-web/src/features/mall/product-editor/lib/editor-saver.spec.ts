@@ -1928,6 +1928,64 @@ describe('createEditorSaver', () => {
       expect(editor.saver.getHeld()).toEqual(['prices']);
     });
 
+    describe('새로 넣은 옵션에서', () => {
+      async function openNew(
+        price: number | null,
+        failsOnce: boolean
+      ): Promise<ReturnType<typeof openEditor>> {
+        const server = createServer();
+        server.setRules({ ...TABLE, basePriceRules: [rule('override', 1000)] });
+        const editor = openEditor(server);
+        loseResponse(server.api.updateVersion);
+        editor.editOptions((options) => {
+          const added = addGroup(options);
+          const { clientId } = added.groups[added.groups.length - 1];
+
+          return addValues(added, clientId, ['S']);
+        });
+        editor.editOptions(({ groups, ...rest }) => ({
+          ...rest,
+          groups: groups.map((group) =>
+            group.id ? group : { ...group, displayName: '크기' }
+          ),
+        }));
+        editor.editRow(1, { price });
+        editor.editRow(0, { price });
+        await expect(editor.saver.save()).rejects.toThrow('timeout');
+        server.setRules(COMPLEX);
+
+        if (failsOnce) {
+          server.api.readRules.mockRejectedValueOnce(new Error('no rules'));
+          await expect(editor.saver.save()).rejects.toThrow('no rules');
+        }
+
+        await editor.saver.save();
+
+        return editor;
+      }
+
+      it.each([false, true])(
+        '물려받은 판매가를 지운 것도 저장하지 못했다고 한다 (가격을 한 번 못 읽음: %s)',
+        async (failsOnce) => {
+          const editor = await openNew(null, failsOnce);
+
+          expect(editor.saver.getHeld()).toEqual(['prices']);
+          expect(pricesOf(editor)[0]).toBe(0);
+        }
+      );
+    });
+
+    it('판매가가 없던 새 옵션은 저장하지 못한 것으로 보지 않는다', async () => {
+      const { editor } = await openAfterChange(
+        { ...TABLE, basePriceRules: [rule('override', 1000)] },
+        COMPLEX,
+        ({ addValue }) => addValue('그린')
+      );
+
+      expect(pricesOf(editor)).toEqual([null, null, null]);
+      expect(editor.saver.getHeld()).toEqual([]);
+    });
+
     it('쓴 판매가가 없으면 저장하지 못한 것이 없다', async () => {
       const { server, editor } = await openAfterChange(
         { ...TABLE, basePriceRules: [rule('override', 1000)] },

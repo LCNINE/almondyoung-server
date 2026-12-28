@@ -408,14 +408,17 @@ export function restoreSaved(
 
 function readPriceOf(
   { rules }: SavedState,
-  rows: EditorRow[]
-): (variantId: string | null) => Pick<EditorRow, 'price' | 'membershipPrice'> {
-  const ids = rows.flatMap(({ variantId }) => variantId ?? []);
+  ids: string[]
+): (variantId: string) => Pick<EditorRow, 'price' | 'membershipPrice'> {
   const table = rules && readTablePrices(rules, ids);
   const prices = table?.editable ? table.prices : null;
 
   return (variantId) =>
-    prices?.get(variantId ?? '') ?? { price: null, membershipPrice: null };
+    prices?.get(variantId) ?? { price: null, membershipPrice: null };
+}
+
+function idsOf({ variants }: SavedState): string[] {
+  return variants.map(({ id }) => id);
 }
 
 const CLEARED = 0;
@@ -433,6 +436,39 @@ function followPrice(
   return isTable ? mine || null : (mine ?? CLEARED);
 }
 
+function readInherited(
+  { groups }: EditorForm,
+  { variants }: SavedState,
+  priceOf: ReturnType<typeof readPriceOf>,
+  row: EditorRow
+): { price: boolean; membershipPrice: boolean } {
+  const idByClientId = new Map(
+    groups.flatMap(({ values }) =>
+      values.map(({ clientId, id }) => [clientId, id])
+    )
+  );
+  const ids =
+    row.key === SINGLE_KEY
+      ? []
+      : row.key
+          .split('.')
+          .map((clientId) => idByClientId.get(clientId) ?? clientId);
+  const prices = variants
+    .filter(
+      ({ valueIds }) =>
+        valueIds.every((id) => ids.includes(id)) ||
+        ids.every((id) => valueIds.includes(id))
+    )
+    .map(({ id }) => priceOf(id));
+
+  return {
+    price: prices.some(({ price }) => price !== null),
+    membershipPrice: prices.some(
+      ({ membershipPrice }) => membershipPrice !== null
+    ),
+  };
+}
+
 export function followPrices(
   form: EditorForm,
   before: SavedState,
@@ -448,19 +484,35 @@ export function followPrices(
     return form;
   }
 
+  const known = assignIds(form, before);
   const { rows } = assignIds(form, after);
-  const wasOf = readPriceOf(before, form.rows);
-  const nowOf = readPriceOf(after, rows);
+  const wasOf = readPriceOf(before, idsOf(before));
+  const nowOf = readPriceOf(after, idsOf(after));
 
   return {
     ...form,
     rows: form.rows.map((row, index) => {
       const { variantId } = rows[index];
-      const [was, now] = [wasOf(row.variantId), nowOf(variantId)];
+      const knownId = known.rows[index].variantId;
 
-      if (!row.variantId || !variantId) {
+      if (!knownId) {
+        const had = readInherited(known, before, wasOf, row);
+
+        return isTable
+          ? row
+          : {
+              ...row,
+              price: row.price ?? (had.price ? CLEARED : null),
+              membershipPrice:
+                row.membershipPrice ?? (had.membershipPrice ? CLEARED : null),
+            };
+      }
+
+      if (!variantId) {
         return row;
       }
+
+      const [was, now] = [wasOf(knownId), nowOf(variantId)];
 
       return {
         ...row,
