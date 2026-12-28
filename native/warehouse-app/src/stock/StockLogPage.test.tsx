@@ -57,8 +57,11 @@ const listCalls = (calls: Call[]) =>
 const deleteCalls = (calls: Call[]) =>
   calls.filter((c) => c.method === 'DELETE');
 
+const CHECKING = '재고 조정 권한을 확인하고 있어요.';
+
 const loadedRows = async () => {
   await screen.findAllByRole('checkbox');
+  await waitFor(() => expect(screen.queryByText(CHECKING)).toBeNull());
 
   return screen.getAllByRole('row');
 };
@@ -115,6 +118,7 @@ describe('2-⑤ 입출고 목록', () => {
         name: '입고 화면에서 취소하는 기록이에요',
       })
     ).toHaveLength(2);
+    await loadedRows();
     const [putaway, returned, moved] = screen.getAllByRole('checkbox');
     expect(putaway).toBeDisabled();
     expect(returned).toBeDisabled();
@@ -309,7 +313,8 @@ describe('2-⑤ 입출고 목록', () => {
   describe('그사이 바뀐 기록', () => {
     /** 첫 줄을 골라 취소한다 */
     const cancelFirst = async () => {
-      fireEvent.click((await screen.findAllByRole('checkbox'))[0]);
+      await loadedRows();
+      fireEvent.click(screen.getAllByRole('checkbox')[0]);
       await confirmCancel();
     };
     const confirmCancel = async () => {
@@ -335,7 +340,8 @@ describe('2-⑤ 입출고 목록', () => {
           { at: '/stock/log' }
         );
 
-        fireEvent.click((await screen.findAllByRole('checkbox'))[0]);
+        await loadedRows();
+        fireEvent.click(screen.getAllByRole('checkbox')[0]);
         now = 'edit-2';
         await act(() =>
           queryClient.refetchQueries({ queryKey: ['stock-events'] })
@@ -434,6 +440,34 @@ describe('2-⑤ 입출고 목록', () => {
       expect(await screen.findByText('1건 취소했어요')).toBeInTheDocument();
     });
 
+    it.each([
+      ['없는 주소', new ApiError('x', 404, 'Not Found')],
+      ['코드 없음', new ApiError('x', 404)],
+    ])(
+      '기록이 없다는 답이 아닌 404 는 취소된 것으로 보지 않는다. %s',
+      async (_name, error) => {
+        renderStock(
+          (call) => {
+            if (call.method === 'DELETE') {
+              throw new NetworkError('offline');
+            }
+
+            if (call.path === '/inventory/stocks/events/e-1') {
+              throw error;
+            }
+
+            return eventsReply([event({ lastEditId: null })])(call);
+          },
+          { at: '/stock/log' }
+        );
+
+        await cancelFirst();
+
+        expect(await screen.findByText('0건 취소했어요')).toBeInTheDocument();
+        expect(screen.getByText('1개는 못 했어요')).toBeInTheDocument();
+      }
+    );
+
     it('수정 번호를 안 주는 옛 서버에서는 결과를 짐작하지 않는다', async () => {
       const { calls } = renderStock(
         (call) => {
@@ -458,6 +492,37 @@ describe('2-⑤ 입출고 목록', () => {
       });
     });
   });
+
+  it.each([
+    ['읽는 중', () => new Promise(() => {}), CHECKING],
+    [
+      '못 읽음',
+      () => {
+        throw new NetworkError('offline');
+      },
+      '재고 조정 권한을 확인하지 못했어요. 연결을 확인하고 다시 들어와 주세요.',
+    ],
+    [
+      '권한을 안 보냄',
+      () => ({}),
+      '재고 조정 권한을 확인하지 못했어요. 연결을 확인하고 다시 들어와 주세요.',
+    ],
+  ])(
+    '재고 조정 권한이 확인되기 전에는 고를 수 없다. %s',
+    async (_name, context, text) => {
+      renderStock(
+        (call) =>
+          call.path === '/inventory/work-context'
+            ? context()
+            : eventsReply([event()])(call),
+        { at: '/stock/log' }
+      );
+
+      expect(await screen.findByText(text)).toBeInTheDocument();
+      expect(await screen.findByRole('checkbox')).toBeDisabled();
+      expect(screen.queryByText(/재고 조정 권한이 없어요/)).toBeNull();
+    }
+  );
 
   it('재고 조정 권한이 없으면 고를 수 없고 까닭을 보인다', async () => {
     renderStock(

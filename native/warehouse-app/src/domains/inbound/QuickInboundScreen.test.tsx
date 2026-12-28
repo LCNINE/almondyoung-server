@@ -1105,12 +1105,12 @@ it('다른 창고로 옮겨진 줄은 끝난 것으로 보고 남은 줄은 이�
   const calls: Call[] = [];
   await renderScreen(calls, { quantity: 10, pendingQty: 10 }, true, {
     left: () => {
-      throw new ApiError('x', 403, 'FORBIDDEN');
+      throw new ApiError('x', 403, 'RECEIPT_LINE_WAREHOUSE_MISMATCH');
     },
   });
 
   expect(await screen.findByText('다른 창고로 옮겨졌어요')).toBeInTheDocument();
-  expect(screen.getByText(/2종 4개/)).toBeInTheDocument();
+  expect(screen.getByText(/1종 4개/)).toBeInTheDocument();
   expect(screen.getAllByRole('button', { name: '적치' })).toHaveLength(1);
   expect(screen.getAllByRole('button', { name: /잘못 입고/ })).toHaveLength(1);
   expect(screen.queryByText(/입고 상태를 확인하지 못했어요/)).toBeNull();
@@ -1133,7 +1133,7 @@ it('모두 옮겨진 입고면 새 입고를 시작할 수 있다', async () => 
   const calls: Call[] = [];
   await renderScreen(calls, { quantity: 10, pendingQty: 10 }, false, {
     left: () => {
-      throw new ApiError('x', 403, 'FORBIDDEN');
+      throw new ApiError('x', 403, 'RECEIPT_LINE_WAREHOUSE_MISMATCH');
     },
   });
 
@@ -1165,6 +1165,8 @@ it.each([
       'inventory.stock.read',
     ]),
   ],
+  ['까닭을 모르는 403', new ApiError('x', 403, 'FORBIDDEN')],
+  ['코드 없는 403', new ApiError('x', 403)],
   ['줄을 찾지 못함', new ApiError('x', 404, 'NOT_FOUND')],
 ])('줄을 읽지 못하면 옮겨졌다고 하지 않는다. %s', async (_name, error) => {
   await renderScreen([], { quantity: 10, pendingQty: 10 }, true, {

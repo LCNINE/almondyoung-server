@@ -735,7 +735,7 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
                   입고 등록이 완료됐어요
                 </p>
                 <p className="mt-[5px] text-[13px] text-[#71717a]">
-                  {staged.length}종 {stagedTotal}개 · 각 품목을 선반에 꽂으면서
+                  {stayed.length}종 {stagedTotal}개 · 각 품목을 선반에 꽂으면서
                   대상 로케이션을 찍어 주세요.
                 </p>
               </div>

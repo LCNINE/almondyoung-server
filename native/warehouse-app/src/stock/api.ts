@@ -416,7 +416,9 @@ async function isStockEventGone(api: ApiClient, eventId: string) {
 
     return false;
   } catch (err) {
-    return err instanceof ApiError && err.status === 404;
+    return (
+      err instanceof ApiError && err.status === 404 && err.code === 'NOT_FOUND'
+    );
   }
 }
 

@@ -694,12 +694,21 @@ describe('입고 취소 창', () => {
   );
 
   it('이미 다른 창고로 옮겨진 입고면 권한 대신 옮겨졌다고 말한다', async () => {
-    open({ readError: new ApiError('x', 403, 'FORBIDDEN') });
+    open({
+      readError: new ApiError('x', 403, 'RECEIPT_LINE_WAREHOUSE_MISMATCH'),
+    });
 
     expect(
       await screen.findByText(/이 입고는 다른 창고로 옮겨졌어요/)
     ).toBeInTheDocument();
     expect(screen.queryByText(/권한이 없어요/)).toBeNull();
+  });
+
+  it('까닭을 모르는 403 이면 옮겨졌다고 하지 않는다', async () => {
+    open({ readError: new ApiError('x', 403, 'FORBIDDEN') });
+
+    expect(await screen.findByText(/권한이 없어요/)).toBeInTheDocument();
+    expect(screen.queryByText(/옮겨졌어요/)).toBeNull();
   });
 
   it('조회 권한만 있으면 까닭을 말하고 취소를 보내지 못하게 한다', async () => {

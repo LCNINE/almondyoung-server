@@ -147,6 +147,16 @@ const rowState = (row: StockEventRow) => {
   return '';
 };
 
+function adjustNotice(checking: boolean, stockAdjust?: boolean): string {
+  if (checking) {
+    return '재고 조정 권한을 확인하고 있어요.';
+  }
+
+  return stockAdjust === false
+    ? STOCK_ADJUST_PERMISSION_MESSAGE
+    : '재고 조정 권한을 확인하지 못했어요. 연결을 확인하고 다시 들어와 주세요.';
+}
+
 type LastEditId = StockEventRow['lastEditId'];
 
 export function StockLogPage() {
@@ -176,9 +186,9 @@ export function StockLogPage() {
     : null;
   const events = useStockEvents(query);
   const cancelEvent = useCancelStockEvent();
-  const { data: permissions } = useWorkPermissions();
+  const { data: permissions, isPending: checking } = useWorkPermissions();
   const canCancelReceipt = permissions?.inboundShipmentOperate === true;
-  const adjustDenied = !!permissions && permissions.stockAdjust !== true;
+  const canAdjust = permissions?.stockAdjust === true;
   const rows = events.data?.data ?? [];
   const total = events.data?.total ?? 0;
   const last = Math.max(1, Math.ceil(total / STOCK_EVENTS_LIMIT));
@@ -189,7 +199,7 @@ export function StockLogPage() {
   }
 
   const targets =
-    loading || adjustDenied ? [] : rows.filter((row) => picked.has(row.id));
+    loading || !canAdjust ? [] : rows.filter((row) => picked.has(row.id));
 
   const runSearch = () => {
     if (cancelling) {
@@ -385,8 +395,10 @@ export function StockLogPage() {
       <div className="lhead">
         <b>입출고 목록</b>
         <span style={{ flex: 1 }} />
-        {adjustDenied && (
-          <span className="lbl">{STOCK_ADJUST_PERMISSION_MESSAGE}</span>
+        {!canAdjust && (
+          <span className="lbl">
+            {adjustNotice(checking, permissions?.stockAdjust)}
+          </span>
         )}
         <button
           type="button"
@@ -438,7 +450,7 @@ export function StockLogPage() {
                       type="checkbox"
                       aria-label={`${rowName(row)} 선택`}
                       disabled={
-                        adjustDenied ||
+                        !canAdjust ||
                         state !== '' ||
                         isOwn ||
                         !!lineId ||

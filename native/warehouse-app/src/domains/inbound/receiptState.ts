@@ -113,11 +113,9 @@ export function validateReceiptLineState(
 }
 export const receiptLineStatePath = (lineId: string, warehouseId: string) =>
   `/inbound/lines/${encodeURIComponent(lineId)}/state?warehouseId=${encodeURIComponent(warehouseId)}`;
-/** 서버는 줄이 다른 창고에 있으면 요구 권한 없이 403 을 준다. 권한 부족이면 요구 권한이 온다. */
+/** 코드가 없는 403 은 다른 까닭의 거절이거나 옛 서버라 옮겨졌다고 말하지 않는다. */
 export const isReceiptMoved = (error: unknown) =>
-  error instanceof ApiError &&
-  error.status === 403 &&
-  !error.requiredPermissions?.length;
+  error instanceof ApiError && error.code === 'RECEIPT_LINE_WAREHOUSE_MISMATCH';
 export const receiptLineStateKey = (
   scope: string,
   warehouseId: string,
