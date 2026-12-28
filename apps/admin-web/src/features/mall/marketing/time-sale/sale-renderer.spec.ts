@@ -67,6 +67,42 @@ const render = (
 };
 
 describe('SaleRenderer', () => {
+  it('호스트가 productImage 를 넘기면 상품 이미지 주소를 그것으로 바꾸고, 없으면 원본을 쓴다', () => {
+    const settings = defaultTimeSaleSettings();
+    const grid = createSaleComponent('grid');
+    grid.options.columns = 3;
+    settings.styles.main.pc.components = [grid];
+    const markup = (
+      productImage?: (
+        src: string,
+        columns: number
+      ) => { src: string; srcSet?: string; sizes?: string }
+    ) =>
+      renderToStaticMarkup(
+        createElement(SaleRenderer, {
+          settings,
+          surface: 'main',
+          platform: 'pc',
+          startsAt: '2026-01-01T00:00:00Z',
+          endsAt: '2026-01-02T00:00:00Z',
+          products: [{ ...product, image: 'https://file.example.com/a' }],
+          previewState: 'active',
+          sanitizeHtml: (html: string) => html,
+          productImage,
+        })
+      );
+
+    expect(markup()).toContain('src="https://file.example.com/a"');
+
+    const optimized = markup((src, columns) => ({
+      src: `/opt?u=${src}`,
+      srcSet: '/opt 1x',
+      sizes: `${columns}칸`,
+    }));
+    expect(optimized).toContain('src="/opt?u=https://file.example.com/a"');
+    expect(optimized).toContain('sizes="3칸"');
+  });
+
   it('플랫폼을 안 주면 서버 렌더에 PC·모바일을 둘 다 그리고 CSS 로 하나만 보인다', () => {
     const settings = defaultTimeSaleSettings();
     const text = (content: string) => {

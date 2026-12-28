@@ -121,6 +121,9 @@ export type SaleRendererProps = {
   moreHref?: string | ((platform: SalePlatform) => string);
   renderProductActions?: (product: SaleProduct) => ReactNode;
 
+  // 상품 이미지 주소를 호스트가 바꾼다(스토어프론트는 이미지 최적화 경로). 없으면 원본을 그대로 쓴다.
+  productImage?: (src: string, columns: number) => { src: string; srcSet?: string; sizes?: string };
+
   // 가격 아래 재고 상태(일부 품절·N개 남음 등). 스토어프론트가 상품 카드와 같은 컴포넌트를 넣는다.
   renderProductStatus?: (product: SaleProduct) => ReactNode;
 
@@ -815,6 +818,7 @@ function PlatformSaleRenderer(props: SaleRendererProps & { platform: SalePlatfor
                   pager={props.pager}
                   renderProductActions={props.renderProductActions}
                   renderProductStatus={props.renderProductStatus}
+                  productImage={props.productImage}
                   labels={labels}
                   productVars={(p) => {
                     const own = periodOf(p, sale);
@@ -1019,6 +1023,8 @@ const productImageStyle = (c: SaleComponent, imageSize: number): CSSProperties =
   borderRadius: c.options.imageRadius,
   ...(c.options.imageCss as CSSProperties),
 });
+
+const originalImage = (src: string) => ({ src });
 
 const productImagePlaceholderStyle: CSSProperties = { aspectRatio: '1', background: '#eeeeee' };
 
@@ -1545,11 +1551,13 @@ function Products({
   pager,
   renderProductActions,
   renderProductStatus,
+  productImage = originalImage,
   labels,
 }: {
   labels: SaleLabels;
   renderProductActions?: (product: SaleProduct) => ReactNode;
   renderProductStatus?: (product: SaleProduct) => ReactNode;
+  productImage?: SaleRendererProps['productImage'];
   pager?: SalePagerItem[];
   component: SaleComponent;
   products: SaleProduct[];
@@ -1829,7 +1837,7 @@ function Products({
               >
                 {image ? (
                   <img
-                    src={image}
+                    {...productImage(image, c.options.columns)}
                     alt={p.name}
                     loading="lazy"
                     style={{
