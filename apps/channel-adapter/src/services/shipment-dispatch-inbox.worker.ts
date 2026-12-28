@@ -6,12 +6,12 @@ import {
   FulfillmentReopenedPayload,
   ShipmentDeliveredPayload,
   ShipmentDispatchRecalledPayload,
-  ShipmentCarrier,
   ShipmentEventOrder,
   ShipmentShippedPayload,
 } from '@packages/event-contracts/streams';
 import { and, eq, inArray, lte, or, sql } from 'drizzle-orm';
 import { ChannelAdapterFactory } from '../adapters/channel-adapter.factory';
+import { marketCarrierCode } from '../adapters/market-carrier-codes';
 import { MedusaClient } from '../adapters/medusa/medusa.client';
 import { channelDispatchOperations, inboxEvents } from '../schema';
 import type { ChannelAdapterSchema, ChannelCommand, ChannelDispatchOperation } from '../types';
@@ -28,11 +28,6 @@ const OUTBOUND_INBOX_EVENT_TYPES = [
 ] as const;
 type OutboundInboxEventType = (typeof OUTBOUND_INBOX_EVENT_TYPES)[number];
 
-/**
- * 네이버·쿠팡 어댑터의 택배사 표가 아는 코드. 모르는 코드는 네이버가 CJGLS 로 바꿔 보낸다
- * (`naver-smartstore.adapter.ts` DEFAULT) — 그래서 표에 넣기 전까지는 운영 큐로 보낸다(K3 PR 3).
- */
-const EXTERNAL_DISPATCH_CARRIERS: readonly ShipmentCarrier[] = ['CJ', 'HANJIN', 'LOTTE', 'LOGEN', 'KDEXP', 'CJGLS'];
 type ShipmentInboxEventType = Extract<OutboundInboxEventType, `Shipment${string}`>;
 type DispatchOperationType = 'dispatch' | 'delivery' | 'recall';
 export type ChannelDispatchOperationObservationStatus =
@@ -499,7 +494,7 @@ export class ShipmentDispatchInboxWorker {
     if (shipped.supplierId) {
       return { manual: true, reason: `${channel} does not take drop-ship (supplier) shipments.` };
     }
-    if (!EXTERNAL_DISPATCH_CARRIERS.includes(shipped.invoice.carrier)) {
+    if (!marketCarrierCode(capabilities.route.adapter, shipped.invoice.carrier)) {
       return { manual: true, reason: `${channel} adapter has no carrier code for ${shipped.invoice.carrier}.` };
     }
 

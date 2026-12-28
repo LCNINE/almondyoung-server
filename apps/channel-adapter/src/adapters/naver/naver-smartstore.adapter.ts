@@ -41,6 +41,7 @@ import {
   ChangeSaleStatusBodySchema,
   UpdateOptionStockBodySchema,
 } from '../../zods/naver/naver.product.zod'; // .zod.ts 제거
+import { naverCarrierCode } from '../market-carrier-codes';
 import { NaverOrderClient } from './clients/naver-order.client';
 import { NaverClaimClient } from './clients/naver-claim.client';
 import { NaverProductClient } from './clients/naver-product.client';
@@ -78,31 +79,13 @@ const InternalDispatchCommandSchema = z.object({
 type InternalDispatchCommand = z.infer<typeof InternalDispatchCommandSchema>;
 
 /**
- * 택배사 코드를 네이버 API 형식으로 매핑 (Adapter 전용)
- */
-const DELIVERY_COMPANY_MAPPING: Record<string, DeliveryCompanyCode> = {
-  CJ: 'CJGLS',
-  LOTTE: 'HYUNDAI',
-  HANJIN: 'HANJIN',
-  LOGEN: 'KGB',
-  EPOST: 'EPOST',
-  CU: 'CUPARCEL',
-  DHL: 'DHL',
-  FEDEX: 'FEDEX',
-  UPS: 'UPS',
-  EMS: 'EMS',
-  DEFAULT: 'CJGLS', // 기본값
-};
-
-/**
  * 내부 명령을 네이버 API 요청으로 변환하는 헬퍼 함수 (Adapter 전용)
  */
-function transformInternalCommandToNaverRequest(command: InternalDispatchCommand): NaverDispatchRequest {
+function transformInternalCommandToNaverRequest(
+  command: InternalDispatchCommand,
+  deliveryCompanyCode: DeliveryCompanyCode,
+): NaverDispatchRequest {
   const productOrderIds = command.items.map(({ orderItemId }) => orderItemId);
-
-  // 택배사 코드 매핑
-  const deliveryCompanyCode =
-    DELIVERY_COMPANY_MAPPING[command.tracking.companyCode] || DELIVERY_COMPANY_MAPPING.DEFAULT;
 
   // 배송일 설정 (기본값: 현재 시간)
   const dispatchDate = command.dispatchedAt || new Date().toISOString();
@@ -358,13 +341,16 @@ export class NaverSmartstoreAdapter implements ChannelAdapter {
   async reconcileCommand(command: ChannelCommand): Promise<{ applied: boolean; evidence?: Record<string, unknown> }> {
     if (command.type !== 'dispatch.ship' || !command.items?.length) return { applied: false };
 
+    // 우리가 보낼 수 없는 택배사면 마켓에 무엇이 있든 «우리가 보낸 것»이 아니다.
+    const expectedCompany = naverCarrierCode(command.tracking.companyCode);
+    if (!expectedCompany) return { applied: false };
+
     const productOrderIds = command.items.map((item) => item.orderItemId);
     const response = await this.naverOrderClient.getOrderDetails(productOrderIds);
     const details = (response.data ?? []) as Array<{
       productOrder?: { productOrderId?: string; productOrderStatus?: string };
       delivery?: { trackingNumber?: string; deliveryCompanyCode?: string; deliveryCompany?: string };
     }>;
-    const expectedCompany = DELIVERY_COMPANY_MAPPING[command.tracking.companyCode] || DELIVERY_COMPANY_MAPPING.DEFAULT;
 
     const applied = productOrderIds.every((productOrderId) => {
       const detail = details.find((candidate) => String(candidate.productOrder?.productOrderId) === productOrderId);
@@ -536,7 +522,16 @@ export class NaverSmartstoreAdapter implements ChannelAdapter {
     try {
       // 1. 내부 명령 유효성 검사 및 네이버 API 형식으로 변환
       const validatedCommand = InternalDispatchCommandSchema.parse(command);
-      const naverRequest = transformInternalCommandToNaverRequest(validatedCommand);
+      const { companyCode } = validatedCommand.tracking;
+      const deliveryCompanyCode = naverCarrierCode(companyCode);
+      if (!deliveryCompanyCode) {
+        return {
+          success: false,
+          errors: [{ message: `네이버 택배사 코드가 없는 택배사: ${companyCode}`, retryable: false }],
+          failedCount: 1,
+        };
+      }
+      const naverRequest = transformInternalCommandToNaverRequest(validatedCommand, deliveryCompanyCode);
 
       // 2. API 호출 (naverOrderClient 사용)
       const response = await this.naverOrderClient.dispatchOrders(naverRequest.dispatchProductOrders);
