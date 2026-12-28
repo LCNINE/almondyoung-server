@@ -11,6 +11,7 @@ import {
 } from '@testing-library/react';
 import { useEffect, type ReactElement } from 'react';
 import { toast } from 'sonner';
+import { products } from '@/lib/api/domains';
 import { uploadFileToFileService } from '@/lib/api/domains/files/upload.client';
 import { guardedNavigate } from '@/lib/navigation-guard';
 import type { WorkState } from '../../use-report-work';
@@ -40,7 +41,7 @@ let mockOwnerId: string | null = 'me';
 let mockTakenOver = false;
 let mockHeldStock = false;
 let mockLinked: string[] = [];
-let mockHeldCount = 0;
+let mockHeldIds: ReadonlySet<string> = new Set();
 let mockState: SaveState = 'idle';
 let mockRules: LoadedEditor['rules'] | undefined;
 let mockHeld: HeldInput[] = [];
@@ -165,7 +166,8 @@ jest.mock('../lib/use-editor-save', () => ({
       getDraftError: () => null,
       isTakenOver: () => mockTakenOver,
       getOwnerId: () => mockOwnerId,
-      countHeld: () => mockHeldCount,
+      countHeld: () => 0,
+      readStock: async () => ({ items: new Map(), heldIds: mockHeldIds }),
       prepare: mockPrepare,
       getContentChange: () => mockContentChange,
       reportRefusal: mockReportRefusal,
@@ -340,7 +342,7 @@ beforeEach(() => {
   mockContentChange = null;
   mockHeldStock = false;
   mockLinked = [];
-  mockHeldCount = 0;
+  mockHeldIds = new Set();
   mockPrepare.mockResolvedValue(undefined);
   mockHeld = [];
   mockDenied = [];
@@ -1478,7 +1480,12 @@ it('판매를 시작하는 동안 나갔으면 다른 화면으로 보내지 않
 });
 
 it('한 줄씩 고쳐 한 번에 반영할 수 있는 수를 넘었으면 반영하지 않고 몇 개까지인지 알려 준다', async () => {
-  mockHeldCount = 501;
+  mockHeldIds = new Set(Array.from({ length: 501 }, (_, index) => `${index}`));
+  jest.spyOn(products.versions, 'getById').mockResolvedValue(versionFixture());
+  jest.spyOn(products.versions, 'getAddons').mockResolvedValue([]);
+  jest
+    .spyOn(products.pricing.versions, 'getQuantityDiscount')
+    .mockResolvedValue(null);
   const loaded = loadedFixture();
   mount({
     ...loaded,

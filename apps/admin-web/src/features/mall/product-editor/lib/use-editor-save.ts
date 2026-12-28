@@ -29,6 +29,7 @@ import {
   type ContentChange,
   type EditorSaverInput,
   type NewSkuResult,
+  type StoredStock,
 } from './editor-saver';
 import { findTakenNames } from './find-skus';
 import { readMatchings } from './load-editor';
@@ -81,6 +82,7 @@ type EditorSave = {
   hasHeldStock: () => boolean;
   areSkusLinked: (skuIds: string[]) => boolean;
   countHeld: (rows?: EditorRow[]) => number;
+  readStock: () => Promise<StoredStock>;
   planHeldStock: () => Promise<HeldStockPlan>;
   chooseHeldStock: (choices: HeldChoices) => Promise<void>;
   reportRefusal: (error: unknown) => void;
@@ -381,6 +383,7 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
     hasHeldStock: saver.hasHeldStock,
     areSkusLinked: saver.areSkusLinked,
     countHeld: saver.countHeld,
+    readStock: saver.readStock,
     planHeldStock: saver.planHeldStock,
     chooseHeldStock,
     reportRefusal,

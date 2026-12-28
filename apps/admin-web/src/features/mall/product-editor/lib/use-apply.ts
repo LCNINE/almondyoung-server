@@ -4,7 +4,10 @@ import { useRef, useState } from 'react';
 import { products } from '@/lib/api/domains';
 import { parseServerError } from '@/lib/api/server-error';
 import { usePublishProductVersion } from '@/lib/services/products/mutations';
-import type { HeldStockChangeDto } from '@/lib/types/dto/matching';
+import type {
+  HeldStockChangeDto,
+  VariantMatchingBatchItemDto,
+} from '@/lib/types/dto/matching';
 import {
   formatVersionLifecycleError,
   type VersionLifecycleError,
@@ -22,8 +25,8 @@ import {
 import type { EditorDraft } from '../model/editor-draft';
 import { getRemaining } from '../model/remaining';
 import { readNamedOptions } from './apply-refusals';
-import { isTakenOverError } from './editor-saver';
-import { inheritMatchings, nullWhenDenied, readMatchings } from './load-editor';
+import { isTakenOverError, type StoredStock } from './editor-saver';
+import { inheritMatchings, nullWhenDenied } from './load-editor';
 import { trackWrite } from './open-writes';
 import {
   HELD_LIMIT,
@@ -77,7 +80,7 @@ type Input = {
   flush: () => Promise<void>;
   explainUnsaved: () => string[];
   isUnsettled: () => boolean;
-  countHeld: (rows?: EditorDraft['rows']) => number;
+  readStock: () => Promise<StoredStock>;
   planHeldStock: () => Promise<HeldStockPlan>;
   chooseHeldStock: (choices: HeldChoices) => Promise<void>;
   settleHeldStock: () => void;
@@ -115,25 +118,14 @@ function readExtras(
   );
 }
 
-async function readStock(
-  live: LoadedVersion['version'],
-  draft: LoadedVersion['version']
-) {
-  const ids = [live, draft].flatMap(({ variants }) =>
-    variants.map(({ id }) => id)
-  );
-  const items = await nullWhenDenied(readMatchings([...new Set(ids)]));
-  const itemById = new Map(items?.map((item) => [item.variantId, item]));
-  const pick = (version: LoadedVersion['version']): LoadedVersion => ({
+function pickStock(
+  version: LoadedVersion['version'],
+  { items }: StoredStock
+): LoadedVersion & { matchings: VariantMatchingBatchItemDto[] } {
+  return {
     version,
     rules: null,
-    matchings:
-      items && version.variants.flatMap(({ id }) => itemById.get(id) ?? []),
-  });
-
-  return {
-    live: pick(live).matchings,
-    published: inheritMatchings(pick(draft), pick(live)),
+    matchings: version.variants.flatMap(({ id }) => items.get(id) ?? []),
   };
 }
 
@@ -181,7 +173,7 @@ export function useApply({
   flush,
   explainUnsaved,
   isUnsettled,
-  countHeld,
+  readStock,
   planHeldStock,
   chooseHeldStock,
   settleHeldStock,
@@ -247,12 +239,6 @@ export function useApply({
       return;
     }
 
-    if (countHeld() > HELD_LIMIT) {
-      fail(HELD_LIMIT_REASON);
-
-      return;
-    }
-
     if (getVersionId() === liveId) {
       setStep({ name: 'same' });
 
@@ -274,30 +260,38 @@ export function useApply({
 
     const [before, after] = extras;
     const seen = getLive() ?? loaded;
-    let stock: Awaited<ReturnType<typeof readStock>> | null;
+    let stock: StoredStock | null;
 
     try {
-      stock =
-        seen.matchings &&
-        (await readStock(
-          before?.version ?? seen.version,
-          after?.version ?? loaded.version
-        ));
+      stock = seen.matchings && (await nullWhenDenied(readStock()));
     } catch {
       fail(NOT_READ);
 
       return;
     }
 
+    if (stock && stock.heldIds.size > HELD_LIMIT) {
+      fail(HELD_LIMIT_REASON);
+
+      return;
+    }
+
+    const liveStock =
+      stock && pickStock(before?.version ?? seen.version, stock);
     const publishedById = new Map(
-      stock?.published?.map((item) => [item.variantId, item])
+      stock &&
+        liveStock &&
+        inheritMatchings(
+          pickStock(after?.version ?? loaded.version, stock),
+          liveStock
+        )?.map((item) => [item.variantId, item])
     );
     const published = {
       ...draft,
       rows: draft.rows.map((row) => {
         const item = publishedById.get(row.variantId ?? '');
 
-        return item && countHeld([row]) === 0
+        return item && !stock?.heldIds.has(item.variantId)
           ? { ...row, ...readStored(item) }
           : row;
       }),
@@ -313,7 +307,7 @@ export function useApply({
     const now = {
       ...seen,
       version: before?.version ?? seen.version,
-      matchings: stock?.live ?? seen.matchings,
+      matchings: liveStock?.matchings ?? seen.matchings,
     };
     const mine = after ? { ...loaded, rules, version: after.version } : loaded;
     const contents = listChanges(now, mine, published, rules);

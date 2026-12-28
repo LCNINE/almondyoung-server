@@ -801,13 +801,10 @@ export function planHeld(
 
     const item = inheritMatching(own, twin);
     const now = toSavedMatching(item);
-    const isMine = isSameOption(now, mine);
 
-    if (isMine) {
+    if (isSameOption(now, mine)) {
       plan.same.push(item);
-    }
-
-    if (isMine || isSameOption(now, base)) {
+    } else if (isSameOption(now, base)) {
       plan.changes.push({
         variantId,
         ...(toLinksKey(mine.links) !== toLinksKey(now.links) && {

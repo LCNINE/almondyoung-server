@@ -111,6 +111,11 @@ function chunk<T>(items: T[], size: number): T[][] {
   );
 }
 
+export type StoredStock = {
+  items: ReadonlyMap<string, VariantMatchingBatchItemDto>;
+  heldIds: ReadonlySet<string>;
+};
+
 export type ContentChange = 'edited' | 'replaced';
 
 type EditorSaver = {
@@ -134,6 +139,7 @@ type EditorSaver = {
   hasHeldStock: () => boolean;
   areSkusLinked: (skuIds: string[]) => boolean;
   countHeld: (rows?: EditorRow[]) => number;
+  readStock: () => Promise<StoredStock>;
   planHeldStock: () => Promise<HeldStockPlan>;
   chooseHeldStock: (choices: HeldChoices) => void;
   noteRefusal: (error: unknown) => boolean;
@@ -722,24 +728,50 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     };
   }
 
-  async function planHeldStock(): Promise<HeldStockPlan> {
-    const held: HeldStock = { form: assignIds(getForm(), saved), saved };
-    const ids = new Set(
-      listHeld(held).flatMap(({ variantId, liveId }) => [variantId, liveId])
-    );
+  async function readOptions(ids: string[]) {
     const items = new Map<string, VariantMatchingBatchItemDto>();
 
-    for (const part of chunk([...ids], STATUS_CHUNK)) {
-      assertAccess('matching');
-
+    for (const part of chunk([...new Set(ids)], STATUS_CHUNK)) {
       for (const item of await api.readMatchings(part)) {
         items.set(item.variantId, item);
       }
     }
 
-    const { same, ...plan } = planHeld(held, items);
+    const { same, ...plan } = planHeld(
+      { form: assignIds(getForm(), saved), saved },
+      items
+    );
     saved = acceptMatchings(saved, same);
     refused = plan.refused;
+
+    return { items, plan };
+  }
+
+  async function readStock(): Promise<StoredStock> {
+    const { items, plan } = await readOptions([
+      ...saved.variants.map(({ id }) => id),
+      ...saved.liveIdByKey.values(),
+    ]);
+
+    return {
+      items,
+      heldIds: new Set([
+        ...plan.changes.map(({ variantId }) => variantId),
+        ...plan.refused.map(({ item }) => item.variantId),
+      ]),
+    };
+  }
+
+  async function planHeldStock(): Promise<HeldStockPlan> {
+    const held = listHeld({ form: assignIds(getForm(), saved), saved });
+
+    if (held.length > 0) {
+      assertAccess('matching');
+    }
+
+    const { plan } = await readOptions(
+      held.flatMap(({ variantId, liveId }) => [variantId, liveId])
+    );
 
     return plan;
   }
@@ -860,6 +892,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
 
     countHeld,
 
+    readStock,
     planHeldStock,
     chooseHeldStock: (choices) => settle(refused, choices),
 

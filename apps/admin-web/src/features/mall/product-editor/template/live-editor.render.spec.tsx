@@ -1125,6 +1125,42 @@ describe('쇼핑몰에 반영', () => {
       expect(dialog.textContent).toContain('1개 팔리면 5개');
     });
 
+    it('다른 직원도 같은 수량으로 바꾼 것을 확인 창에서 읽은 뒤 처음 값으로 되돌리면, 바뀐 내용으로 보여 주고 넣는다', async () => {
+      const editQuantity = (value: string) => {
+        const input = screen.getByLabelText('1개 팔리면 빠지는 재고');
+        fireEvent.change(input, { target: { value } });
+        fireEvent.blur(input);
+      };
+      addDraft();
+      mount({ version: draftVersion });
+      fireEvent.click(screen.getByRole('button', { name: '값1 더보기' }));
+      editQuantity('5');
+      linkAs('var-1', 'sku-var-1', 5);
+      await openApply();
+      expect(await screen.findByText('바뀐 내용이 없어요')).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: '닫기' }));
+
+      editQuantity('2');
+      await openApply();
+
+      const dialog = await screen.findByRole('alertdialog');
+      expect(
+        within(dialog).getByText('1가지를 쇼핑몰에 반영할까요?')
+      ).toBeTruthy();
+      expect(dialog.textContent).toContain('1개 팔리면 5개');
+      expect(dialog.textContent).toContain('1개 팔리면 2개');
+
+      await confirm();
+
+      expect(mockPublish.mock.calls[0][0].heldStock).toMatchObject([
+        {
+          variantId: 'var-1',
+          links: [{ skuId: 'sku-var-1', quantity: 2 }],
+          expected: { links: [{ skuId: 'sku-var-1', quantity: 5 }] },
+        },
+      ]);
+    });
+
     it('지금 연결을 읽지 못하면 반영하지 않는다', async () => {
       mountClone();
       readMatchings.mockRejectedValue(new Error('timeout'));
