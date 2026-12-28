@@ -1,4 +1,5 @@
 import { PRINT_SPECS } from "../lib/catalog"
+import { ensureClipartFor } from "../lib/clipart-store"
 import {
   sideBackground,
   unfiltered,
@@ -45,7 +46,10 @@ export async function printSvg(
   side: "front" | "back",
   bleedMm: number
 ) {
-  const { renderToStaticMarkup } = await import("react-dom/server")
+  const [{ renderToStaticMarkup }] = await Promise.all([
+    import("react-dom/server"),
+    ensureClipartFor(design[side]),
+  ])
   const width = design.widthMm + bleedMm * 2
   const height = design.heightMm + bleedMm * 2
   const scale = PRINT_SPECS[design.kind].fileScale
