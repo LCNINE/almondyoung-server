@@ -29,6 +29,7 @@ let mockShowContact = true;
 let mockMeHasData = true;
 let mockMePending = false;
 let mockMeError = false;
+let mockShowHoldActions = false;
 const mockRefetchMe = jest.fn();
 let nextId = 0;
 
@@ -107,7 +108,25 @@ jest.mock('@/lib/services/medusa-customers/queries', () => ({
   useMedusaOrderById: () => ({ data: null }),
 }));
 jest.mock('./order-fulfillment-section', () => ({
-  OrderFulfillmentSection: () => null,
+  OrderFulfillmentSection: ({
+    onStartIntake,
+  }: {
+    onStartIntake?: (reason: 'order_edit') => void;
+  }) => {
+    const [held, setHeld] = jest.requireActual('react').useState(false);
+
+    if (!mockShowHoldActions) return null;
+
+    return held ? (
+      <button type="button" onClick={() => onStartIntake?.('order_edit')}>
+        CS 건도 접수
+      </button>
+    ) : (
+      <button type="button" onClick={() => setHeld(true)}>
+        발송 보류
+      </button>
+    );
+  },
 }));
 jest.mock('./order-action-readiness.client', () => ({
   orderActionReadinessKey: (id: string) => ['cs-order-readiness', id],
@@ -201,6 +220,7 @@ beforeEach(() => {
   mockMeHasData = true;
   mockMePending = false;
   mockMeError = false;
+  mockShowHoldActions = false;
   mockRefetchMe.mockReset();
   nextId = 0;
   Object.defineProperty(globalThis.crypto, 'randomUUID', {
@@ -216,6 +236,33 @@ beforeEach(() => {
   mockReplace.mockReset();
   jest.mocked(orderCsClient.contacts).mockReset().mockResolvedValue([]);
   jest.mocked(orderCsClient.createContact).mockReset().mockResolvedValue();
+});
+
+it('보류 뒤 접수 칸을 새로 열면 화면과 초점을 그 칸으로 옮긴다', async () => {
+  mockShowHoldActions = true;
+  const scrollIntoView = jest.fn();
+  const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
+  HTMLElement.prototype.scrollIntoView = scrollIntoView;
+
+  try {
+    show();
+
+    fireEvent.click(within(await types()).getByRole('button', { name: /^메모/ }));
+    expect(screen.getByLabelText('메모 내용')).toBeTruthy();
+    expect(screen.queryByRole('region', { name: '주문 상담 접수' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: '발송 보류' }));
+    fireEvent.click(screen.getByRole('button', { name: 'CS 건도 접수' }));
+
+    const intake = await screen.findByRole('region', { name: '주문 상담 접수' });
+    expect(screen.getByLabelText<HTMLInputElement>('상담 제목').value).toBe(
+      '발송 보류 · 주문 수정'
+    );
+    await waitFor(() => expect(document.activeElement).toBe(intake));
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+  } finally {
+    HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
+  }
 });
 
 it('담당자 첫 조회가 실패하면 이유와 다시 확인을 보이고 기록 유형을 잠근다', async () => {
