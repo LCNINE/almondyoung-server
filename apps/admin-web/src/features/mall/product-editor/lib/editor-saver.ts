@@ -31,6 +31,7 @@ import {
   assignIds,
   createSavedState,
   findHeld,
+  hasOnlyOptions,
   followSaved,
   listConflicts,
   listHeld,
@@ -82,6 +83,8 @@ export type EditorSaveApi = {
   findTakenNames(names: string[]): Promise<TakenName[]>;
 };
 
+type SentOptions = { form: EditorForm; dropGone: () => void };
+
 type Creation = (NewStockItemDto & { rowKey: string })[];
 
 export type NewSkuResult =
@@ -120,6 +123,7 @@ type EditorSaver = {
   getDraftError: () => unknown;
   isAppliedElsewhere: () => boolean;
   isTakenOver: () => boolean;
+  isOptionsChanged: () => boolean;
   getLive: () => LoadedVersion | undefined;
   getRules: () => PricingRulesResponseDto | null;
   getLinkConflicts: () => OptionConflict[];
@@ -167,6 +171,9 @@ const APPLIED_ELSEWHERE: NewSkuResult = {
   reason: '다른 곳에서 먼저 반영한 상품이에요.',
 };
 
+export const OPTIONS_CHANGED =
+  '다른 곳에서 옵션이 바뀌어서 저장을 멈췄어요. 상품을 다시 열어 주세요.';
+
 class AccessBlocked extends Error {
   constructor(readonly access: StepAccess) {
     super(`access is ${access}`);
@@ -206,7 +213,8 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     accessOf,
   } = input;
   let saved = createSavedState(loaded);
-  let sentOptions: { form: EditorForm; dropGone: () => void } | null = null;
+  let lostOptions: SentOptions[] = [];
+  let isOptionsChanged = false;
   let waiting = false;
   let isLeftOut = false;
   let hasDraft = loaded.version.status === 'draft';
@@ -286,21 +294,26 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     return assignIds(form, current);
   }
 
-  function settleOptions(isConfirmed: boolean) {
-    const sent = sentOptions;
-    sentOptions = null;
+  function acceptOptions(
+    version: MasterVersionDetailDto,
+    answered: SentOptions | null
+  ) {
+    const stored = (answered ? [answered] : [null, ...lostOptions]).find(
+      (sent) => hasOnlyOptions(saved, sent?.form.groups ?? null, version)
+    );
 
-    if (!sent) {
-      return;
+    if (stored === undefined) {
+      isOptionsChanged = true;
+
+      throw new Error('the options were changed elsewhere');
     }
 
-    const form = { ...assignIds(sent.form, saved), basics: {} };
+    saved = acceptVersion(saved, version, stored?.form.groups);
 
-    if (!isConfirmed && planVersion(form, saved)?.optionDiff) {
-      return;
+    if (stored) {
+      lostOptions = [];
+      stored.dropGone();
     }
-
-    sent.dropGone();
   }
 
   function hasEdits(
@@ -389,36 +402,54 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
 
     hasDraft = true;
     isNewDraft = true;
-    saved = submitVersion(saved, null);
+    saved = submitVersion(saved);
 
     return true;
   }
 
-  async function saveVersion(initial: EditorForm, dropGone: () => void) {
-    let form = initial;
+  async function readVersionAgain(form: EditorForm): Promise<EditorForm> {
+    assertAccess('version');
+    const [version, rules] = await Promise.all([
+      api.readVersion(),
+      saved.rules && api.readRules(),
+    ]);
 
-    if (saved.versionInDoubt) {
-      assertAccess('version');
-      const [version, rules] = await Promise.all([
-        api.readVersion(),
-        saved.rules && api.readRules(),
-      ]);
+    acceptOptions(version, null);
+    saved = restoreSaved(saved, version, rules);
 
-      saved = restoreSaved(saved, version, rules);
+    if (!isNewDraft) {
+      return withServerIds(form);
+    }
 
-      if (isNewDraft) {
-        isNewDraft = false;
-        live = live && {
-          ...live,
-          version: { ...live.version, name: version.name },
-        };
-        followVersion(version);
-        form = { ...form, basics: getForm().basics };
+    isNewDraft = false;
+    live = live && {
+      ...live,
+      version: { ...live.version, name: version.name },
+    };
+    followVersion(version);
+
+    return withServerIds({ ...form, basics: getForm().basics });
+  }
+
+  async function updateVersion(
+    dto: UpdateMasterVersionDto,
+    options: SentOptions | null
+  ): Promise<MasterVersionDetailDto> {
+    saved = submitVersion(saved);
+
+    try {
+      return await api.updateVersion(dto);
+    } catch (error) {
+      if (options && !isDefiniteRefusal(error)) {
+        lostOptions = [...lostOptions, options];
       }
 
-      settleOptions(false);
-      form = withServerIds(form);
+      throw error;
     }
+  }
+
+  async function saveVersion(initial: EditorForm, dropGone: () => void) {
+    let form = saved.versionInDoubt ? await readVersionAgain(initial) : initial;
 
     const dto = planAllowedVersion(form);
 
@@ -428,17 +459,15 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
       const basics = { ...dto };
       delete basics.optionDiff;
 
-      sentOptions = dto.optionDiff ? { form, dropGone } : null;
-      saved = submitVersion(saved, dto.optionDiff ? form.groups : null);
-      saved = acceptVersion(saved, await api.updateVersion(dto));
-      settleOptions(true);
+      const options = dto.optionDiff ? { form, dropGone } : null;
+      acceptOptions(await updateVersion(dto, options), options);
       saved = { ...saved, basics: { ...saved.basics, ...basics } };
       form = withServerIds(form);
     }
 
     for (const updates of chunk(planStatuses(form, saved), STATUS_CHUNK)) {
       assertAccess('version');
-      saved = submitVersion(saved, null);
+      saved = submitVersion(saved);
       saved = acceptStatuses(saved, updates, await api.updateStatuses(updates));
       form = withServerIds(form);
     }
@@ -455,7 +484,14 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
         throw error;
       }
 
-      await saveVersion(assignIds(form, saved), dropGone);
+      const wasLost = lostOptions.length > 0;
+      const next = await readVersionAgain(assignIds(form, saved));
+
+      if (!wasLost || lostOptions.length > 0) {
+        throw error;
+      }
+
+      await saveVersion(next, dropGone);
     }
   }
 
@@ -475,6 +511,10 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
   async function createSkus(requests: NewSkuRequest[]): Promise<NewSkuResult> {
     if (isAppliedElsewhere) {
       return APPLIED_ELSEWHERE;
+    }
+
+    if (isOptionsChanged) {
+      return { status: 'refused', reason: OPTIONS_CHANGED };
     }
 
     if (accessOf('matching') !== 'allowed') {
@@ -728,6 +768,10 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
         throw new Error('another person writes this draft now');
       }
 
+      if (isOptionsChanged) {
+        throw new Error('the options were changed elsewhere');
+      }
+
       let form = withServerIds(getForm());
       const dropGone = markGone();
       const wasClaimed = !isOwnerless && !isUnread;
@@ -791,6 +835,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     getDraftError: () => draftError,
     isAppliedElsewhere: () => isAppliedElsewhere,
     isTakenOver: () => isTakenOver,
+    isOptionsChanged: () => isOptionsChanged,
 
     getLive: () => live,
     getRules: () => saved.rules,

@@ -41,6 +41,27 @@ export function AppliedElsewhereNotice({
   );
 }
 
+export function OptionsChangedNotice({ onReopen }: { onReopen: () => void }) {
+  return (
+    <div role="alert" className={NOTICE}>
+      <p className="font-semibold">다른 곳에서 옵션이 바뀌었어요.</p>
+      <p className="mt-1 text-gray-600">
+        그 내용을 지우지 않으려고 저장을 멈췄어요. 저장하지 못한 내용은 이
+        화면에만 있어요. 다시 열면 사라져요.
+      </p>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        className="mt-2"
+        onClick={onReopen}
+      >
+        다시 열기
+      </Button>
+    </div>
+  );
+}
+
 export function TakenOverNotice({
   masterId,
   versionId,

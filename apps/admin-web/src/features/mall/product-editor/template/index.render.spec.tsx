@@ -175,6 +175,7 @@ jest.mock('../lib/use-editor-save', () => ({
       getUnknownRows: () => mockUnknownRows,
       hasHeldStock: () => false,
       isAppliedElsewhere: () => false,
+      isOptionsChanged: () => false,
     };
   },
 }));

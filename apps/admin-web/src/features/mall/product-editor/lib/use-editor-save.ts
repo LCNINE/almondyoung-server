@@ -75,6 +75,7 @@ type EditorSave = {
   getDraftError: () => unknown;
   isAppliedElsewhere: () => boolean;
   isTakenOver: () => boolean;
+  isOptionsChanged: () => boolean;
   getOwnerId: () => string | null | undefined;
   getLive: () => LoadedVersion | undefined;
   getRules: () => LoadedVersion['rules'];
@@ -352,6 +353,7 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
     getDraftError: saver.getDraftError,
     isAppliedElsewhere: saver.isAppliedElsewhere,
     isTakenOver: saver.isTakenOver,
+    isOptionsChanged: saver.isOptionsChanged,
     getOwnerId,
     getLive: saver.getLive,
     getRules: saver.getRules,

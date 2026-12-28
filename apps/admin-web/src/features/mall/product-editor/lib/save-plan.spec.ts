@@ -113,7 +113,6 @@ function saved(patch: Partial<SavedState> = {}): SavedState {
     matchings: new Map(),
     ids: new Map(),
     versionInDoubt: false,
-    submittedGroups: null,
     rulesInDoubt: false,
     matchingsToSend: new Set(),
     unansweredMatchings: new Map(),

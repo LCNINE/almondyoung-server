@@ -62,6 +62,7 @@ import { LeaveDialog } from '../components/leave-dialog';
 import {
   AppliedElsewhereNotice,
   LiveNotice,
+  OptionsChangedNotice,
   OverlapNotice,
   TakenOverNotice,
 } from '../components/live-notice';
@@ -83,7 +84,11 @@ import { RemainingList } from '../components/remaining-list';
 import { ShippingSection } from '../components/shipping-section';
 import { StartDialog } from '../components/start-dialog';
 import { scrollBehavior } from '../lib/drag-motion';
-import { isTakenOverError, readRefusal } from '../lib/editor-saver';
+import {
+  OPTIONS_CHANGED,
+  isTakenOverError,
+  readRefusal,
+} from '../lib/editor-saver';
 import { readStartConflict } from '../lib/apply-refusals';
 import { trackWrite } from '../lib/open-writes';
 import type { LoadedEditor } from '../lib/save-plan';
@@ -208,6 +213,7 @@ export function ProductEditor({
     getDraftError,
     isAppliedElsewhere,
     isTakenOver,
+    isOptionsChanged,
     getOwnerId,
     getLive,
     getRules,
@@ -253,7 +259,8 @@ export function ProductEditor({
     : null;
   const isViewOnly = viewOnlyReason !== null;
   const isTaken = isTakenOver();
-  const isStopped = isAppliedElsewhere() || isTaken;
+  const isChangedElsewhere = isOptionsChanged();
+  const isStopped = isAppliedElsewhere() || isTaken || isChangedElsewhere;
   const held = getHeld();
   const isStockHeld = hasHeldStock();
   const apply = useApply({
@@ -413,6 +420,10 @@ export function ProductEditor({
     );
 
   function explainUnsaved(): string[] {
+    if (isOptionsChanged()) {
+      return [OPTIONS_CHANGED];
+    }
+
     return getHeld()
       .slice(0, 1)
       .map((reason) => HELD_REASONS[reason]);
@@ -672,7 +683,11 @@ export function ProductEditor({
         />
       )}
 
-      {isStopped && !isTaken && (
+      {isChangedElsewhere && !isTaken && (
+        <OptionsChangedNotice onReopen={reopenDraft} />
+      )}
+
+      {isAppliedElsewhere() && !isTaken && (
         <AppliedElsewhereNotice onOpenLatest={() => reopen(null)} />
       )}
 

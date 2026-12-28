@@ -1760,7 +1760,7 @@ describe('createEditorSaver', () => {
     expect(editor.saver.getHeld()).toEqual([]);
   });
 
-  it('다시 읽어도 이름이 겹친다고 거절하면 한 번만 더 보내고 그대로 알린다', async () => {
+  it('응답이 끊긴 적이 없는데 이름이 겹치면 다시 보내지 않고 그대로 알린다', async () => {
     const server = createServer();
     const editor = openEditor(server);
     server.api.updateVersion.mockImplementation(async () => {
@@ -1771,8 +1771,180 @@ describe('createEditorSaver', () => {
     await expect(editor.saver.save()).rejects.toThrow(
       '이미 있는 옵션 이름이에요'
     );
-    expect(server.api.updateVersion).toHaveBeenCalledTimes(2);
+    expect(server.api.updateVersion).toHaveBeenCalledTimes(1);
+    expect(editor.saver.isOptionsChanged()).toBe(false);
   });
+
+  describe('다른 탭에서 옵션을 바꿨으면', () => {
+    const COLOR = 'grp-1';
+    const addingYellow = {
+      optionDiff: {
+        addValues: [
+          {
+            optionGroupId: COLOR,
+            values: [{ displayName: '옐로', sortOrder: 3 }],
+          },
+        ],
+      },
+    };
+
+    function openTabs() {
+      const server = createServer();
+      const editor = openEditor(server);
+      const commit = server.api.updateVersion.getMockImplementation();
+      const inOtherTab = async (dto: UpdateMasterVersionDto) => {
+        await commit?.(dto);
+        server.sent.version.pop();
+      };
+
+      return { server, editor, inOtherTab };
+    }
+
+    const namesIn = ({ groups }: Server) =>
+      groups().flatMap((group) =>
+        group.values.map((value) => value.displayName)
+      );
+
+    async function expectStopped(
+      {
+        server,
+        editor,
+      }: Pick<ReturnType<typeof openTabs>, 'server' | 'editor'>,
+      names: string[]
+    ) {
+      const before = editor.form();
+      const calls = server.calls.length;
+
+      expect(editor.saver.isOptionsChanged()).toBe(true);
+      await expect(editor.saver.save()).rejects.toThrow();
+      expect(server.calls).toHaveLength(calls);
+      expect(namesIn(server)).toEqual(names);
+      expect(
+        server.sent.version.every(
+          ({ optionDiff }) => !optionDiff?.removeValues && !optionDiff?.remove
+        )
+      ).toBe(true);
+      expect(editor.form()).toEqual(before);
+    }
+
+    it('두 탭이 서로 다른 값을 넣어도 다른 탭의 값을 지우지 않는다', async () => {
+      const { server, editor, inOtherTab } = openTabs();
+      await inOtherTab(addingYellow);
+      editor.addValue('그린');
+      editor.editRow(2, { price: 3000 });
+
+      await expect(editor.saver.save()).rejects.toThrow();
+
+      await expectStopped({ server, editor }, ['레드', '블루', '옐로', '그린']);
+      expect(server.sent.rules).toEqual([]);
+      expect(editor.form().rows[2].price).toBe(3000);
+    });
+
+    it('두 탭이 같은 이름을 넣어도 다른 탭의 값을 지우지 않는다', async () => {
+      const { server, editor, inOtherTab } = openTabs();
+      await inOtherTab(addingYellow);
+      editor.addValue('옐로');
+      editor.addValue('그린');
+
+      await expect(editor.saver.save()).rejects.toThrow();
+
+      await expectStopped({ server, editor }, ['레드', '블루', '옐로']);
+    });
+
+    it('상품명만 저장해도 다른 탭이 넣은 값을 지우지 않는다', async () => {
+      const { server, editor, inOtherTab } = openTabs();
+      await inOtherTab(addingYellow);
+      editor.edit((form) => ({ ...form, basics: { name: '새 이름' } }));
+
+      await expect(editor.saver.save()).rejects.toThrow();
+
+      await expectStopped({ server, editor }, ['레드', '블루', '옐로']);
+    });
+
+    it.each([true, false])(
+      '내 응답이 끊겼고 그사이 다른 탭도 값을 넣었으면 멈춘다 (내 저장이 들어감: %s)',
+      async (isStored) => {
+        const { server, editor, inOtherTab } = openTabs();
+        editor.addValue('그린');
+
+        if (isStored) {
+          loseResponse(server.api.updateVersion);
+        } else {
+          server.api.updateVersion.mockRejectedValueOnce(new Error('timeout'));
+        }
+
+        await expect(editor.saver.save()).rejects.toThrow('timeout');
+        await inOtherTab(addingYellow);
+
+        await expect(editor.saver.save()).rejects.toThrow();
+
+        await expectStopped(
+          { server, editor },
+          isStored ? ['레드', '블루', '그린', '옐로'] : ['레드', '블루', '옐로']
+        );
+      }
+    );
+
+    it('다른 탭이 이름을 바꿨으면 옛 이름으로 되돌리지 않는다', async () => {
+      const { server, editor, inOtherTab } = openTabs();
+      const [{ id }] = server.groups()[0].values;
+      await inOtherTab({
+        optionDiff: {
+          modifyDisplay: [
+            {
+              optionGroupId: COLOR,
+              values: [{ optionValueId: id, displayName: '와인' }],
+            },
+          ],
+        },
+      });
+      editor.addValue('그린');
+
+      await expect(editor.saver.save()).rejects.toThrow();
+
+      await expectStopped({ server, editor }, ['와인', '블루', '그린']);
+    });
+
+    it('다른 탭이 지운 값을 다시 만들지 않는다', async () => {
+      const { server, editor, inOtherTab } = openTabs();
+      const [{ id }] = server.groups()[0].values;
+      await inOtherTab({
+        optionDiff: {
+          removeValues: [{ optionGroupId: COLOR, optionValueIds: [id] }],
+        },
+      });
+      editor.edit((form) => ({ ...form, basics: { name: '새 이름' } }));
+
+      await expect(editor.saver.save()).rejects.toThrow();
+
+      await expectStopped({ server, editor }, ['블루']);
+    });
+  });
+
+  it.each([true, false])(
+    '응답이 끊긴 옵션 저장은 다시 읽고 이어 저장한다 (들어감: %s)',
+    async (isStored) => {
+      const server = createServer();
+      const editor = openEditor(server);
+      editor.addValue('그린');
+      editor.editRow(2, { price: 3000 });
+
+      if (isStored) {
+        loseResponse(server.api.updateVersion);
+      } else {
+        server.api.updateVersion.mockRejectedValueOnce(new Error('timeout'));
+      }
+
+      await expect(editor.saver.save()).rejects.toThrow('timeout');
+      await editor.saver.save();
+
+      expect(server.variants()).toHaveLength(3);
+      expect(server.api.updateVersion).toHaveBeenCalledTimes(isStored ? 1 : 2);
+      expect(server.rules().basePriceRules).toHaveLength(1);
+      expect(editor.saver.isOptionsChanged()).toBe(false);
+      expect(editor.saver.getHeld()).toEqual([]);
+    }
+  );
 
   it('응답이 끊겨도 이미 저장된 상품 정보는 다시 보내지 않는다', async () => {
     const server = createServer();

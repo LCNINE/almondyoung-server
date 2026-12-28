@@ -865,6 +865,42 @@ describe('판매 중 상품 고치기', () => {
     expect(reopen).toHaveBeenCalledWith(null);
   });
 
+  it('다른 탭에서 넣은 옵션이 보이면 저장을 멈추고 다시 열게 한다', async () => {
+    const [group] = draftVersion.optionGroups;
+    mockUpdateVersion.mockResolvedValue({
+      ...draftVersion,
+      optionGroups: [
+        {
+          ...group,
+          values: [
+            ...group.values,
+            { ...group.values[0], id: 'v-3', displayName: '값3', sortOrder: 3 },
+          ],
+        },
+      ],
+    });
+    mount({ version: draftVersion });
+    fireEvent.change(screen.getByLabelText(/^상품명/), {
+      target: { value: '새 이름' },
+    });
+
+    expect(
+      await screen.findByText(
+        '다른 곳에서 옵션이 바뀌었어요.',
+        {},
+        { timeout: 2000 }
+      )
+    ).toBeTruthy();
+    expect(screen.getByLabelText(/^상품명/)).toHaveProperty('value', '새 이름');
+    expect(screen.queryByText('다시 시도')).toBeNull();
+    expect(screen.queryByRole('button', { name: '쇼핑몰에 반영' })).toBeNull();
+    expect(mockUpdateVersion).toHaveBeenCalledTimes(1);
+    expect(guarded()).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: '다시 열기' }));
+    expect(reopen).toHaveBeenCalledWith('ver-draft');
+  });
+
   it('저장하는 중에 나가려 하면 나머지가 남는다고 하지 않는다', async () => {
     mockReplaceRules.mockReturnValue(new Promise(() => undefined));
     mount();

@@ -77,7 +77,6 @@ export type SavedState = {
   matchings: ReadonlyMap<string, SavedMatching> | null;
   ids: ReadonlyMap<string, string>;
   versionInDoubt: boolean;
-  submittedGroups: ProductOptionGroupFormRow[] | null;
   rulesInDoubt: boolean;
   matchingsToSend: ReadonlySet<string>;
   unansweredMatchings: ReadonlyMap<string, BulkUpsertMatchingItemDto>;
@@ -191,7 +190,6 @@ export function createSavedState(loaded: LoadedEditor): SavedState {
     matchings,
     ids: new Map(),
     versionInDoubt: false,
-    submittedGroups: null,
     rulesInDoubt: false,
     matchingsToSend: new Set(),
     unansweredMatchings: new Map(),
@@ -317,16 +315,14 @@ function matchNewIds(
   });
 }
 
-export function submitVersion(
-  saved: SavedState,
-  groups: ProductOptionGroupFormRow[] | null
-): SavedState {
-  return { ...saved, versionInDoubt: true, submittedGroups: groups };
+export function submitVersion(saved: SavedState): SavedState {
+  return { ...saved, versionInDoubt: true };
 }
 
 export function acceptVersion(
   saved: SavedState,
-  version: MasterVersionDetailDto
+  version: MasterVersionDetailDto,
+  sent: ProductOptionGroupFormRow[] | null = null
 ): SavedState {
   const variants = toSavedVariants(version);
   const next: SavedState = {
@@ -334,10 +330,9 @@ export function acceptVersion(
     optionGroups: version.optionGroups,
     variants,
     versionInDoubt: false,
-    submittedGroups: null,
   };
   const { groups } = assignIds(
-    { basics: {}, groups: saved.submittedGroups ?? [], rows: [] },
+    { basics: {}, groups: sent ?? [], rows: [] },
     next
   );
   const knownIds = new Set(
@@ -357,6 +352,40 @@ export function acceptVersion(
   });
 
   return { ...next, ids: new Map([...saved.ids, ...groupIds, ...valueIds]) };
+}
+
+function toOptionsKey(
+  groups: {
+    id: string | null;
+    displayName: string;
+    values: { id: string | null; displayName: string }[];
+  }[]
+): string {
+  return groups
+    .map(({ id, displayName, values }) =>
+      JSON.stringify([
+        id,
+        displayName.trim(),
+        values
+          .map((value) => JSON.stringify([value.id, value.displayName.trim()]))
+          .sort(),
+      ])
+    )
+    .sort()
+    .join();
+}
+
+export function hasOnlyOptions(
+  saved: SavedState,
+  sent: ProductOptionGroupFormRow[] | null,
+  version: MasterVersionDetailDto
+): boolean {
+  const accepted = acceptVersion(saved, version, sent);
+  const expected = sent
+    ? assignIds({ basics: {}, groups: sent, rows: [] }, accepted).groups
+    : saved.optionGroups;
+
+  return toOptionsKey(expected) === toOptionsKey(version.optionGroups);
 }
 
 export function restoreSaved(
@@ -480,7 +509,6 @@ export function acceptStatuses(
   return {
     ...saved,
     versionInDoubt: false,
-    submittedGroups: null,
     variants: saved.variants.map((variant) => {
       const status = statuses.get(variant.id);
 
