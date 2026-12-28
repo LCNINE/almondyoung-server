@@ -436,16 +436,13 @@ describe('toDescriptionBlocks', () => {
       }
     });
 
-    it('바깥 주소의 대표 사진은 글의 주소와 똑같을 때만 한 번 그린다', () => {
+    it('대표 사진이 우리 파일이 아니면 똑같은 주소의 사진도 글에 남긴다', () => {
       const outside = { fileId: 'https://image.example/a.png', alt: '' };
+      const markdown = `![병](${outside.fileId})\n\n글`;
 
-      expect(withPrimary(`![병](${outside.fileId})\n\n글`, outside)).toEqual([
-        { kind: 'gallery', images: [{ ...outside, alt: '병' }] },
-        { kind: 'plain', markdown: '\n\n글' },
-      ]);
-      expect(withPrimary(`![병](${outside.fileId}?w=1)\n\n글`, outside)).toEqual([
+      expect(withPrimary(markdown, outside)).toEqual([
         { kind: 'gallery', images: [outside] },
-        { kind: 'plain', markdown: `![병](${outside.fileId}?w=1)\n\n글` },
+        { kind: 'plain', markdown },
       ]);
     });
 

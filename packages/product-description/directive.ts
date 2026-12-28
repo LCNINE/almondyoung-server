@@ -78,9 +78,7 @@ export function readProductImage(node: ProductImageDirectiveNode): ProductImageR
 export function isImageOfFile(node: ProductImageDirectiveNode, fileIdOrAddress: string): boolean {
   const fileId = readProductImage(node)?.fileId.toLowerCase();
 
-  return fileId
-    ? fileId === (readFileAddress(fileIdOrAddress) ?? fileIdOrAddress.toLowerCase())
-    : node.type === 'image' && node.url === fileIdOrAddress;
+  return fileId !== undefined && fileId === (readFileAddress(fileIdOrAddress) ?? fileIdOrAddress.toLowerCase());
 }
 
 function escapeDirectiveAttr(value: string): string {

@@ -118,15 +118,11 @@ describe('product description image directive', () => {
       });
     });
 
-    it('바깥 주소는 똑같을 때만 같은 사진이다', () => {
+    it('바깥 주소의 사진은 우리 파일과 같은 사진이 아니다', () => {
       const url = `https://image.example/${fileId}`;
 
-      expect(isImageOfFile({ type: 'image', url }, url)).toBe(true);
-      expect(isImageOfFile({ type: 'image', url }, `${url}?w=800`)).toBe(false);
+      expect(isImageOfFile({ type: 'image', url }, url)).toBe(false);
       expect(isImageOfFile({ type: 'image', url }, fileId)).toBe(false);
-      expect(isImageOfFile({ type: 'image', url: 'https://image.example/a.png' }, 'https://image.example/a.png')).toBe(
-        true,
-      );
     });
   });
 });
