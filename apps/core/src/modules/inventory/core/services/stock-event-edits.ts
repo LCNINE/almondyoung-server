@@ -16,8 +16,8 @@ export interface StockEventSnapshot {
 
 type TrackedEvent = StockEventSnapshot & OnHandSides;
 
-const original = alias(wmsTables.stockEvents, 'e');
-const receiptLine = alias(wmsTables.inboundReceiptLines, 'irl');
+export const original = alias(wmsTables.stockEvents, 'e');
+export const receiptLine = alias(wmsTables.inboundReceiptLines, 'irl');
 const reversal = alias(wmsTables.stockEvents, 'reversal');
 const correction = alias(wmsTables.stockEvents, 'correction');
 

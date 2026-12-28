@@ -71,6 +71,8 @@ describeIfDb('ReplenishmentSuggestionService (DB integration, end-to-end)', () =
       pipeline,
       new ExpectedArrivalsReader(purchaseOrders, dbService),
       dbService,
+      {} as never,
+      {} as never,
     );
     const manager = new WarehouseTransferManager(
       dbService,

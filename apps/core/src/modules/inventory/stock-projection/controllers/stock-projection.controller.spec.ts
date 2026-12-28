@@ -2,7 +2,7 @@ import { BadRequestException, INestApplication } from '@nestjs/common';
 import { ROUTE_ARGS_METADATA } from '@nestjs/common/constants';
 import { Test } from '@nestjs/testing';
 import * as request from 'supertest';
-import { PermissionCheckpoints } from '@app/authorization';
+import { PermissionCheckpoints, REQUIRED_PERMISSIONS_KEY } from '@app/authorization';
 import { createCheckpointsForTesting } from '@app/authorization/testing/checkpoints';
 import { StockProjectionService } from '../services/stock-projection.service';
 import { StockProjectionController } from './stock-projection.controller';
@@ -103,6 +103,28 @@ describe('StockProjectionController expected-arrivals include', () => {
     await controller.listExpectedArrivals(warehouseId, 'inbound_shipment');
     expect(listExpectedArrivals).toHaveBeenNthCalledWith(1, warehouseId, { includeShipments: false });
     expect(listExpectedArrivals).toHaveBeenNthCalledWith(2, warehouseId, { includeShipments: true });
+  });
+});
+
+describe.each(['listWarehouseEvents', 'listStockEventEdits'] as const)('StockProjectionController.%s', (method) => {
+  it('재고 조회 권한으로 연다', () => {
+    expect(Reflect.getMetadata(REQUIRED_PERMISSIONS_KEY, StockProjectionController.prototype[method])).toEqual([
+      'inventory.stock.read',
+    ]);
+  });
+
+  it.each([true, false])('원가 권한 판정(%s)을 서비스에 넘긴다', async (includeCost) => {
+    const list = jest.fn().mockResolvedValue({ data: [], total: 0 });
+    const check = jest.fn().mockReturnValue(includeCost);
+    const controller = new StockProjectionController({ [method]: list } as never, { check } as never);
+    const query = { kind: 'edit' as const, searchBy: 'all' as const, page: 1, limit: 20 };
+
+    await controller[method](query, { roles: ['logistics-worker'] });
+
+    expect(check).toHaveBeenCalledWith('stock_events.cost_read', { roles: ['logistics-worker'] }, [
+      'inventory.cost.read',
+    ]);
+    expect(list).toHaveBeenCalledWith(query, { includeCost });
   });
 });
 

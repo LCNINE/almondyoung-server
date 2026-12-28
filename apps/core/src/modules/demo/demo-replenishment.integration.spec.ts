@@ -51,6 +51,8 @@ const databaseUrl =
       new InboundPipelineReader(db, transfer, po),
       new ExpectedArrivalsReader(po, db),
       db,
+      {} as never,
+      {} as never,
     );
     reader = new ReplenishmentSuggestionReader(
       new ReplenishmentStockReader(db),
