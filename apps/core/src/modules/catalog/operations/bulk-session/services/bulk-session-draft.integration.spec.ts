@@ -642,6 +642,50 @@ describeIfDb('일괄 세션 drafting 레인 (실 Postgres + 실 Nest DI)', () =>
     await expect(versions.publishVersion(edited, randomUUID())).resolves.toBeUndefined();
   });
 
+  it('양식을 받은 뒤 옵션에 더하는 금액이 생긴 상품은 가격을 쓰지 않고 까닭을 남긴다', async () => {
+    const fx = await seedActiveProduct({ name: '가격이 바뀐 픽스처', brand: 'ACME', basePrice: 1800 });
+    const baseSnapshot = await renderSnapshot(fx.masterId);
+    const { sessionId, leaseToken } = await seedSession([
+      {
+        rowNumber: 1,
+        kind: 'update',
+        masterId: fx.masterId,
+        baseVersionId: fx.versionId,
+        baseSnapshot,
+        fields: { 'product.basePrice': '1900' },
+      },
+    ]);
+    const other = await versions.createDraftVersion(fx.versionId, randomUUID(), true);
+    await pricing.replaceVersionRules(other.id, {
+      basePriceRules: [
+        {
+          layer: 'base_price',
+          order: 1,
+          scopeType: 'all_variants',
+          operationType: 'override',
+          operationValue: 1800,
+        },
+        {
+          layer: 'base_price',
+          order: 2,
+          scopeType: 'variants',
+          scopeTargetIds: [fx.variantId],
+          operationType: 'offset',
+          operationValue: 200,
+        },
+      ],
+      membershipPriceRules: [],
+    });
+    await versions.publishVersion(other.id, randomUUID());
+
+    await jobManager.runDraftSlice({ sessionId, leaseToken, phase: 'drafting' });
+
+    const [item] = await readItems(sessionId);
+    expect(item.status).toBe('failed');
+    expect(item.errorMessage).toContain('양식을 받은 뒤 이 상품의 가격이 바뀌었습니다');
+    expect(item.draftVersionId).toBeNull();
+  });
+
   it('수정 행의 variantCode 변경이 active variant 를 건드리지 않는다', async () => {
     // ADR-0004 의 CoW 가 실제로 도는지 본다. v3 방식(productVariants 직접 UPDATE)으로
     // 회귀하면 active 의 variantCode 가 함께 바뀌어 여기서 빨개진다.

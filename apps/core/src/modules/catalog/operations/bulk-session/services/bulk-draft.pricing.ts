@@ -1,6 +1,8 @@
 import { parseFieldPath } from './bulk-session.fields';
-import type { SimplePrices } from './form-export.pricing-judge';
-import type { ReplacePricingRulesDto } from '../../../core/pricing/dto';
+import { extractSimplePrices, isPricingEditable, type SimplePrices } from './form-export.pricing-judge';
+import { PRICING_SENTINEL } from './form-export.sheets';
+import type { PrefillBundle } from './form-export.types';
+import type { PricingRulesResponseDto, ReplacePricingRulesDto } from '../../../core/pricing/dto';
 import type { FlatFields, RowError } from './bulk-session.types';
 
 /**
@@ -16,6 +18,60 @@ import type { FlatFields, RowError } from './bulk-session.types';
 /** 가격 칸 값 파싱: 빈 문자열은 그 축의 오버라이드 해제(null), 그 외는 숫자. */
 function parsePriceCell(raw: string): number | null {
   return raw === '' ? null : Number(raw);
+}
+
+const PRICE_KEYS = ['basePrice', 'membershipPrice'] as const;
+
+type PriceCells = Pick<PrefillBundle, 'product' | 'variants'>;
+
+export function touchesPrice(fields: FlatFields): boolean {
+  return Object.keys(fields).some((path) => {
+    const parsed = parseFieldPath(path);
+
+    return PRICE_KEYS.some((key) => path === `product.${key}` || (parsed?.scope === 'variant' && parsed.key === key));
+  });
+}
+
+export function toPriceCells(
+  rules: PricingRulesResponseDto,
+  variantIdByCombo: ReadonlyMap<string, string>,
+): PriceCells {
+  const prices = isPricingEditable(rules) ? extractSimplePrices(rules) : null;
+  const toCells = (own: { basePrice: number | null; membershipPrice: number | null } | null | undefined) =>
+    Object.fromEntries(PRICE_KEYS.map((key) => [key, prices ? String(own?.[key] ?? '') : PRICING_SENTINEL]));
+
+  return {
+    product: toCells(prices),
+    variants: [...variantIdByCombo].map(([combination, variantId]) => ({
+      combination,
+      ...toCells(prices?.variantOverrides.get(variantId)),
+    })),
+  };
+}
+
+/** 양식의 가격 칸을 지금 상품에 써도 되는지 본다. 안 되면 그 까닭을 돌려준다. */
+export function findPriceRefusal(exported: PriceCells, current: PriceCells, fields: FlatFields): string | null {
+  const currentByCombo = new Map(current.variants.map((row) => [row.combination ?? '', row]));
+  const exportedCombos = new Set(exported.variants.map((row) => row.combination ?? ''));
+  const isSame = (before: PrefillBundle['product'], now: PrefillBundle['product'] | undefined) =>
+    !now || PRICE_KEYS.every((key) => (before[key] ?? '') === (now[key] ?? ''));
+
+  if (
+    current.product.basePrice === PRICING_SENTINEL ||
+    !isSame(exported.product, current.product) ||
+    !exported.variants.every((row) => isSame(row, currentByCombo.get(row.combination ?? '')))
+  ) {
+    return '양식을 받은 뒤 이 상품의 가격이 바뀌었습니다. 양식을 다시 받아 고쳐 주세요.';
+  }
+
+  const followsProduct = [...currentByCombo].some(
+    ([combination, row]) =>
+      !exportedCombos.has(combination) && PRICE_KEYS.some((key) => `product.${key}` in fields && !row[key]),
+  );
+
+  return followsProduct
+    ? '양식에 없는 옵션의 가격까지 바뀌게 되어 상품 가격을 고치지 않았습니다. 양식을 다시 받아 고쳐 주세요.'
+    : null;
 }
 
 /** `SimplePrices` 를 깊은 복사한다 — `variantOverrides` 는 Map 이라 얕은 복사로 부족하다. */

@@ -326,6 +326,21 @@ function updateInput(fields: FlatFields, overrides: Partial<DraftInput> = {}): D
   };
 }
 
+function pricedSnapshot(
+  product: Record<string, string>,
+  variant: Record<string, string> = {},
+): NonNullable<DraftInput['baseSnapshot']> {
+  return {
+    product,
+    options: [],
+    variants: [{ combination: '', variantCode: 'OLD', ...variant }],
+    categories: [],
+    constraint: null,
+    images: {},
+    pricingEditable: true,
+  };
+}
+
 describe('BulkDraftApplier — 수정 경로', () => {
   it('현재 active 에서 포크한다 — 스냅샷 버전이 아니라', async () => {
     // §3.6 병합 설계의 전부가 이 한 줄이다. 스냅샷에서 포크하면 그 사이 남이 발행한 변경이
@@ -425,7 +440,10 @@ describe('BulkDraftApplier — 수정 경로', () => {
     });
 
     await applier.apply(
-      updateInput({ 'variant:.variantCode': 'NEW-CODE', 'variant:.basePrice': '15000' }),
+      updateInput(
+        { 'variant:.variantCode': 'NEW-CODE', 'variant:.basePrice': '15000' },
+        { baseSnapshot: pricedSnapshot({ basePrice: '10000' }, { basePrice: '9000' }) },
+      ),
       trx as never,
     );
 
@@ -456,7 +474,13 @@ describe('BulkDraftApplier — 수정 경로', () => {
       },
     });
 
-    await applier.apply(updateInput({ 'variant:.basePrice': '2000' }), trx as never);
+    await applier.apply(
+      updateInput(
+        { 'variant:.basePrice': '2000' },
+        { baseSnapshot: pricedSnapshot({}, { basePrice: '1800', membershipPrice: '1700' }) },
+      ),
+      trx as never,
+    );
 
     expect(calls.replaceVersionRules[0][1]).toEqual({
       basePriceRules: [
@@ -468,6 +492,73 @@ describe('BulkDraftApplier — 수정 경로', () => {
         override('membership_price', 1, ['v-old'], 1700),
         override('membership_price', 2, ['v-blue'], 1700),
       ],
+    });
+  });
+
+  const allRule = (operationValue: number) => ({
+    layer: 'base_price',
+    order: 1,
+    scopeType: 'all_variants',
+    operationType: 'override',
+    operationValue,
+  });
+  const optionRule = (operationType: string, operationValue: number) => ({
+    layer: 'base_price',
+    order: 2,
+    scopeType: 'variants',
+    scopeTargetIds: ['v-blue'],
+    operationType,
+    operationValue,
+  });
+
+  it.each([
+    ['옵션에 더하는 금액이 생겼다', [allRule(1800), optionRule('offset', 200)], []],
+    ['상품 판매가가 바뀌었다', [allRule(1900)], []],
+    [
+      '고치는 옵션에 판매가가 생겼다',
+      [allRule(1800), { ...optionRule('override', 1500), scopeTargetIds: ['v-old'] }],
+      [],
+    ],
+    ['멤버십 가격이 생겼다', [allRule(1800)], [{ ...allRule(1500), layer: 'membership_price' }]],
+  ])('양식을 받은 뒤 가격이 바뀐 상품은 까닭을 알리고 가격을 쓰지 않는다: %s', async (_, base, membership) => {
+    const { applier, calls, trx } = makeApplier({
+      pricing: { getVersionRules: () => Promise.resolve({ basePriceRules: base, membershipPriceRules: membership }) },
+    });
+
+    await expect(
+      applier.apply(
+        updateInput({ 'variant:.basePrice': '2100' }, { baseSnapshot: pricedSnapshot({ basePrice: '1800' }) }),
+        trx as never,
+      ),
+    ).rejects.toThrow('양식을 받은 뒤 이 상품의 가격이 바뀌었습니다');
+    expect(calls.replaceVersionRules).toEqual([]);
+  });
+
+  it('양식에 없는 옵션의 가격이 함께 바뀌게 되는 상품 판매가는 쓰지 않는다', async () => {
+    const withBlue = (rules: unknown[]) => {
+      const made = makeApplier({
+        pricing: { getVersionRules: () => Promise.resolve({ basePriceRules: rules, membershipPriceRules: [] }) },
+        optionLoader: {
+          getVariantOptionValues: (_tx: unknown, variantId: string) =>
+            Promise.resolve(variantId === 'v-blue' ? [{ id: 'ov-blue' }] : []),
+        },
+      });
+      const select = () => ({
+        from: () => ({ where: () => Promise.resolve([{ variantId: 'v-old' }, { variantId: 'v-blue' }]) }),
+      });
+
+      return { ...made, trx: { ...made.trx, select } };
+    };
+    const input = updateInput({ 'product.basePrice': '2100' }, { baseSnapshot: pricedSnapshot({ basePrice: '1800' }) });
+
+    const follows = withBlue([allRule(1800)]);
+    await expect(follows.applier.apply(input, follows.trx as never)).rejects.toThrow('양식에 없는 옵션');
+    expect(follows.calls.replaceVersionRules).toEqual([]);
+
+    const own = withBlue([allRule(1800), optionRule('override', 2500)]);
+    await own.applier.apply(input, own.trx as never);
+    expect(own.calls.replaceVersionRules[0][1]).toMatchObject({
+      basePriceRules: [{ operationValue: 2100 }, { scopeTargetIds: ['v-blue'], operationValue: 2500 }],
     });
   });
 
@@ -637,7 +728,10 @@ describe('BulkDraftApplier — 수량할인', () => {
     });
 
     await applier.apply(
-      updateInput({ 'product.basePrice': '12000', quantityDiscount: 'Y|||3:5:10|ov-red=' }),
+      updateInput(
+        { 'product.basePrice': '12000', quantityDiscount: 'Y|||3:5:10|ov-red=' },
+        { baseSnapshot: pricedSnapshot({}, { combination: 'ov-red' }) },
+      ),
       trx as never,
     );
 

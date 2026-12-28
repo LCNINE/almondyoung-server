@@ -21,7 +21,8 @@ import { classifyPublishError } from './bulk-publish.errors';
 import { FormExportFileClient } from './form-export-file.client';
 import { FormExportSnapshotReader, flattenCategoryTree } from './form-export.snapshot.reader';
 import { createImageKeyAllocator } from './form-export.types';
-import { PRICING_SENTINEL } from './form-export.sheets';
+import { hadPriceCells } from './form-export.pricing-judge';
+import { findPriceRefusal, touchesPrice } from './bulk-draft.pricing';
 import { parseUploadWorkbook, type ParsedUpload } from './bulk-upload.parser';
 import { assembleUpload, type AssembledRow } from './bulk-upload.assembler';
 import { validateFields } from './bulk-session.validator';
@@ -708,9 +709,7 @@ export class BulkSessionJobManager {
     // 싣기 전 코드가 쓴 행을 위한 폴백일 뿐이다 — 파싱과 검증 사이에 배포가 끼는 창에서만
     // 탄다. (역산을 유일한 경로로 두면 `PRICING_SENTINEL` 문자열을 바꾸는 날 이미 저장된
     // 스냅샷 전부에서 판정이 조용히 뒤집힌다.)
-    const pricingEditable = updateBase
-      ? (updateBase.snapshot.pricingEditable ?? updateBase.snapshot.product.basePrice !== PRICING_SENTINEL)
-      : true;
+    const pricingEditable = updateBase ? hadPriceCells(updateBase.snapshot) : true;
 
     const errors: RowError[] = [...validateFields(row, { pricingEditable })];
     const present = toPresentColumns(input.present);
@@ -744,6 +743,12 @@ export class BulkSessionJobManager {
       const mine = flattenBundle(input.bundle, present);
       fields = computeChanges(base, mine);
       conflicts = detectConflicts(base, mine, flattenBundle(current));
+
+      const refusal = pricingEditable && touchesPrice(fields) ? findPriceRefusal(baseSnapshot, current, fields) : null;
+
+      if (refusal) {
+        errors.push({ sheet: '상품', rowNumber: item.rowNumber, message: refusal });
+      }
     } else {
       // 신규 행은 비교 대상이 없다 — 파일에 있던 값 전체가 그대로 적용분이다.
       fields = flattenBundle(input.bundle, present);

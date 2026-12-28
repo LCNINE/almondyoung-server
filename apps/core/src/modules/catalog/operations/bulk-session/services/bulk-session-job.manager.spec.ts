@@ -837,6 +837,45 @@ describe('BulkSessionJobManager.runValidateSlice', () => {
     expect(itemUpdate.values.conflict).toBeNull();
   });
 
+  it('가격을 고친 행은 양식을 받은 뒤 가격이 바뀌었으면 고르게 하지 않고 다시 받으라고 알린다', async () => {
+    const snapshot = snapshotOf();
+    const changed = (product: Record<string, string>) => ({
+      bulkItems: [
+        itemRow({
+          kind: 'update',
+          masterId: 'm-1',
+          baseVersionId: 'v-1',
+          baseSnapshot: snapshot,
+          input: {
+            bundle: {
+              product: { ...snapshot.product, ...product },
+              options: [],
+              variants: [],
+              categories: [],
+              constraint: null,
+            },
+            present: { ...EMPTY_PRESENT, products: ['name', 'basePrice', 'membershipPrice', 'brand'] },
+            errors: [],
+          },
+        }),
+      ],
+      renderMasterResult: {
+        ...snapshotOf({ product: { ...snapshot.product, basePrice: '11000' } }),
+        versionId: 'v-2',
+      },
+    });
+
+    const priced = makeHarness(changed({ basePrice: '12000' }));
+    await priced.manager.runValidateSlice(VALIDATING);
+    const refused = priced.updates.find((u) => u.table === 'items');
+    expect(refused?.values.status).toBe('invalid');
+    expect(String(refused?.values.errorMessage)).toContain('양식을 받은 뒤 이 상품의 가격이 바뀌었습니다');
+
+    const branded = makeHarness(changed({ brand: '새브랜드' }));
+    await branded.manager.runValidateSlice(VALIDATING);
+    expect(branded.updates.find((u) => u.table === 'items')?.values.status).toBe('pending');
+  });
+
   it('오류가 있으면 status=invalid 로 굳히고 시트·행 좌표를 error_message 에 싣는다', async () => {
     const { manager, updates } = makeHarness({
       bulkItems: [
@@ -1132,7 +1171,7 @@ describe('BulkSessionJobManager.runValidateSlice', () => {
     expect(String(itemUpdate.values.errorMessage)).toContain('임포트로 수정할 수 없습니다');
   });
 
-  it('스냅샷 셀이 센티넬이어도 권위 컬럼이 true 면 가격을 고칠 수 있다', async () => {
+  it('스냅샷 셀이 센티넬이어도 권위 컬럼이 true 면 양식이 아니라 지금 가격과 견줘서 막는다', async () => {
     const snapshot = {
       ...snapshotOf({ product: { name: '기존', basePrice: PRICING_SENTINEL, membershipPrice: PRICING_SENTINEL } }),
       pricingEditable: true,
@@ -1163,8 +1202,9 @@ describe('BulkSessionJobManager.runValidateSlice', () => {
     await manager.runValidateSlice(VALIDATING);
 
     const itemUpdate = updates.find((u) => u.table === 'items')!;
-    expect(itemUpdate.values.status).toBe('pending');
-    expect(itemUpdate.values.errorMessage).toBeNull();
+    const message = String(itemUpdate.values.errorMessage);
+    expect(message).toContain('양식을 받은 뒤 이 상품의 가격이 바뀌었습니다');
+    expect(message).not.toContain('임포트로 수정할 수 없습니다');
   });
 
   // ─── '이미지' 시트 부재 (파서는 이 시트를 필수로 두지 않는다) ───
