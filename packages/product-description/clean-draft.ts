@@ -113,7 +113,6 @@ function shapesOf(nodes: DescriptionNode[]): Shape[] {
   return shapes;
 }
 
-/** 뒤에서부터 하나씩 빼 보고, 빼서 남은 글의 모양이 달라지면 그 자리는 그대로 둔다. */
 class Draft {
   citations: Citation[] = [];
 
