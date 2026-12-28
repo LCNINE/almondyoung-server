@@ -10,7 +10,6 @@ interface ScrollRowProps {
   step?: number
   ariaLabel?: string
   labels: { prev: string; next: string }
-  fadeClassName?: string
 }
 
 export function ScrollRow({
@@ -19,7 +18,6 @@ export function ScrollRow({
   step = 0.8,
   ariaLabel,
   labels,
-  fadeClassName = "from-white",
 }: ScrollRowProps) {
   const ref = useRef<HTMLDivElement>(null)
   const [atStart, setAtStart] = useState(true)
@@ -68,7 +66,7 @@ export function ScrollRow({
         </button>
       )}
 
-      <div className="relative min-w-0 flex-1">
+      <div className="min-w-0 flex-1">
         <div
           ref={ref}
           onScroll={sync}
@@ -76,20 +74,13 @@ export function ScrollRow({
           className={cn(
             // globals.css 의 .scrollbar-hide 는 max-width:768px 안에만 있어 데스크톱에선 안 먹는다
             "overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+            !atEnd &&
+              "[mask-image:linear-gradient(to_left,transparent,black_32px)]",
             className
           )}
         >
           {children}
         </div>
-
-        {!atEnd && (
-          <div
-            className={cn(
-              "pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l to-transparent",
-              fadeClassName
-            )}
-          />
-        )}
       </div>
 
       {overflows && (

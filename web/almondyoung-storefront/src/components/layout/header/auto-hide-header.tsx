@@ -21,16 +21,20 @@ export function AutoHideHeader({
   className?: string
 }) {
   const [hidden, setHidden] = useState(false)
+  const [scrolled, setScrolled] = useState(false)
   const lastY = useRef(0)
   const ticking = useRef(false)
 
   useEffect(() => {
     lastY.current = window.scrollY
+    setScrolled(window.scrollY > ALWAYS_VISIBLE_OFFSET)
 
     const update = () => {
       ticking.current = false
       const y = window.scrollY
       const delta = y - lastY.current
+
+      setScrolled(y > ALWAYS_VISIBLE_OFFSET)
 
       if (Math.abs(delta) < DIRECTION_THRESHOLD) return
       lastY.current = y
@@ -55,8 +59,9 @@ export function AutoHideHeader({
   return (
     <header
       id="site-header"
+      data-scrolled={scrolled || undefined}
       className={cn(
-        "transition-transform duration-300 ease-out will-change-transform",
+        "group/header transition-[translate,background-color,box-shadow] duration-300 ease-out will-change-transform",
         hidden ? "-translate-y-full" : "translate-y-0",
         "xl:translate-y-0",
         className

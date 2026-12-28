@@ -35,11 +35,13 @@ export async function MainHeader() {
 
       <TopNoticeBar />
 
-      <AutoHideHeader className="bg-header-background xl:border-header-border sticky top-0 z-40 overflow-visible xl:border-b">
+      <AutoHideHeader className="bg-header-background data-scrolled:bg-header-background/88 xl:border-header-border sticky top-0 z-40 overflow-visible data-scrolled:shadow-[0_2px_8px_rgba(0,0,0,0.13)] xl:border-b">
         <div className="xl:hidden">
-          <div className="flex h-8 items-center justify-end gap-3 border-b border-white/10 px-3 text-[12px] text-white/85">
+          <div className="flex h-8 items-center justify-end gap-3 border-b border-white/10 px-3 text-[12px] text-white/85 group-data-scrolled/header:text-white">
             <MobileAuthLinks />
-            <LocalizedClientLink href="/cs?tab=notice">{t("support")}</LocalizedClientLink>
+            <LocalizedClientLink href="/cs?tab=notice">
+              {t("support")}
+            </LocalizedClientLink>
             <LocalizedClientLink href="/privacy-incident-report">
               {t("privacyIncidentReport")}
             </LocalizedClientLink>
@@ -57,7 +59,7 @@ export async function MainHeader() {
 
         <div className="hidden xl:block">
           <div className="container mx-auto max-w-[1280px] px-[32px]">
-            <div className="flex items-center justify-end gap-3 py-1.5 text-xs text-white/80">
+            <div className="flex items-center justify-end gap-3 py-1.5 text-xs text-white/80 group-data-scrolled/header:text-white">
               <UserInfo />
 
               <LocalizedClientLink
