@@ -481,6 +481,18 @@ describe('입고 상세', () => {
     expect(button('회송 처리', '회송').disabled).toBe(true);
   });
 
+  it('손대지 않은 메모 창은 다시 읽은 메모를 보인다', async () => {
+    open();
+    await items();
+    await openAction('필튜브 블루 메모');
+    expect(field(MEMO).value).toBe('상자 찌그러짐');
+
+    give(line(), { ...blue, memo: '다른 사람 메모' });
+    await act(() => client.invalidateQueries({ queryKey: ['inbounds'] }));
+
+    await waitFor(() => expect(field(MEMO).value).toBe('다른 사람 메모'));
+  });
+
   it('쓰던 메모는 다시 읽어도 남고 취소된 줄이 되면 저장이 꺼진다', async () => {
     open();
     await items();

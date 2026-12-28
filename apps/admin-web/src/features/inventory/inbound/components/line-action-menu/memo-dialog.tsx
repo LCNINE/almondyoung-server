@@ -75,7 +75,8 @@ function MemoForm({
   onSubmit: (memo: string) => void;
 }) {
   const id = useId();
-  const [memo, setMemo] = useState(line.memo ?? '');
+  const [draft, setDraft] = useState<string | null>(null);
+  const memo = draft ?? line.memo ?? '';
   const canceled = line.canceledQty > 0;
 
   return (
@@ -86,7 +87,7 @@ function MemoForm({
           id={id}
           placeholder="메모를 입력하세요"
           value={memo}
-          onChange={(e) => setMemo(e.target.value)}
+          onChange={(e) => setDraft(e.target.value)}
           maxLength={255}
         />
         <span className="text-right text-xs text-muted-foreground">{memo.length}/255</span>
