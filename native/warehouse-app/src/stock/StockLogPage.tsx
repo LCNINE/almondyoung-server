@@ -3,8 +3,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useWarehouse } from '../app/warehouse-context';
 import { Pager } from '../core/design/Pager';
 import { Select, type SelectOption } from '../core/design/Select';
+import { STOCK_ADJUST_PERMISSION_MESSAGE } from '../core/data/errorMessage';
 import { ConflictError } from '../core/data/httpClient';
 import { invalidateInventory } from '../core/data/invalidateInventory';
+import { useWorkPermissions } from '../core/operations/useWorkCapabilities';
 import {
   CancelReceiptDialog,
   type CancelReceiptTarget,
@@ -145,6 +147,8 @@ const rowState = (row: StockEventRow) => {
   return '';
 };
 
+type LastEditId = StockEventRow['lastEditId'];
+
 export function StockLogPage() {
   const qc = useQueryClient();
   const { warehouseId, warehouseName } = useWarehouse();
@@ -159,7 +163,8 @@ export function StockLogPage() {
     to: today,
     page: 1,
   });
-  const [picked, setPicked] = useState<Set<string>>(new Set());
+  // 고른 때의 수정 번호를 함께 둔다. 목록이 다시 읽혀도 본 값으로 보낸다
+  const [picked, setPicked] = useState<Map<string, LastEditId>>(new Map());
   const [confirming, setConfirming] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [result, setResult] = useState<BatchResult | null>(null);
@@ -171,6 +176,9 @@ export function StockLogPage() {
     : null;
   const events = useStockEvents(query);
   const cancelEvent = useCancelStockEvent();
+  const { data: permissions } = useWorkPermissions();
+  const canCancelReceipt = permissions?.inboundShipmentOperate === true;
+  const adjustDenied = !!permissions && permissions.stockAdjust !== true;
   const rows = events.data?.data ?? [];
   const total = events.data?.total ?? 0;
   const last = Math.max(1, Math.ceil(total / STOCK_EVENTS_LIMIT));
@@ -180,7 +188,8 @@ export function StockLogPage() {
     setTerms({ ...terms, page: last });
   }
 
-  const targets = loading ? [] : rows.filter((row) => picked.has(row.id));
+  const targets =
+    loading || adjustDenied ? [] : rows.filter((row) => picked.has(row.id));
 
   const runSearch = () => {
     if (cancelling) {
@@ -204,7 +213,7 @@ export function StockLogPage() {
       page: 1,
     };
 
-    setPicked(new Set());
+    setPicked(new Map());
 
     if (JSON.stringify(next) === JSON.stringify(terms)) {
       if (query) {
@@ -222,18 +231,18 @@ export function StockLogPage() {
       return;
     }
 
-    setPicked(new Set());
+    setPicked(new Map());
     setTerms({ ...terms, page });
   };
 
-  const toggle = (id: string, on: boolean) =>
+  const toggle = (row: StockEventRow, on: boolean) =>
     setPicked((now) => {
-      const next = new Set(now);
+      const next = new Map(now);
 
       if (on) {
-        next.add(id);
+        next.set(row.id, row.lastEditId);
       } else {
-        next.delete(id);
+        next.delete(row.id);
       }
 
       return next;
@@ -251,7 +260,10 @@ export function StockLogPage() {
     try {
       const done = await runEach(targets, rowName, async (row) => {
         try {
-          await cancelEvent.mutateAsync(row.id);
+          await cancelEvent.mutateAsync({
+            eventId: row.id,
+            lastEditId: picked.get(row.id),
+          });
         } catch (err) {
           throw new StockError(cancelReason(err));
         }
@@ -260,7 +272,7 @@ export function StockLogPage() {
       });
 
       setConfirming(false);
-      setPicked(new Set());
+      setPicked(new Map());
       await reload();
       setResult(done);
     } finally {
@@ -302,7 +314,7 @@ export function StockLogPage() {
         )
       }
       onWarehouse={() => {
-        setPicked(new Set());
+        setPicked(new Map());
         setTerms((now) => ({ ...now, page: 1 }));
       }}
     >
@@ -373,6 +385,9 @@ export function StockLogPage() {
       <div className="lhead">
         <b>입출고 목록</b>
         <span style={{ flex: 1 }} />
+        {adjustDenied && (
+          <span className="lbl">{STOCK_ADJUST_PERMISSION_MESSAGE}</span>
+        )}
         <button
           type="button"
           className="btn"
@@ -423,6 +438,7 @@ export function StockLogPage() {
                       type="checkbox"
                       aria-label={`${rowName(row)} 선택`}
                       disabled={
+                        adjustDenied ||
                         state !== '' ||
                         isOwn ||
                         !!lineId ||
@@ -430,7 +446,7 @@ export function StockLogPage() {
                         loading
                       }
                       checked={picked.has(row.id)}
-                      onChange={(e) => toggle(row.id, e.target.checked)}
+                      onChange={(e) => toggle(row, e.target.checked)}
                     />
                   </td>
                   <td>{occurredText(row.occurredAt)}</td>
@@ -448,7 +464,7 @@ export function StockLogPage() {
                     {why}
                   </td>
                   <td className="act">
-                    {lineId && !state && (
+                    {lineId && !state && canCancelReceipt && (
                       <button
                         type="button"
                         className="btn sm"

@@ -155,6 +155,8 @@ export interface StockEventRow {
   lineId?: string | null;
   /** 옛 서버는 보내지 않는다 */
   source?: ReceiptSource | null;
+  /** 마지막 수정 번호. 고친 적 없으면 null 이고, 옛 서버는 보내지 않는다 */
+  lastEditId?: string | null;
 }
 
 export interface StockEventsPage {

@@ -7,7 +7,11 @@ import {
 } from '@tanstack/react-query';
 import { useApiClient } from '../core/data/ApiClientProvider';
 import { errorMessage } from '../core/data/errorMessage';
-import { ApiError, ConflictError } from '../core/data/httpClient';
+import {
+  ApiError,
+  ConflictError,
+  type ApiClient,
+} from '../core/data/httpClient';
 import type { SkuDetail } from '../domains/inventory/types';
 import type {
   StockDetailRow,
@@ -403,15 +407,54 @@ export function useStockEvents(q: StockEventsQuery | null) {
   });
 }
 
+const stockEventPath = (eventId: string) =>
+  `/inventory/stocks/events/${encodeURIComponent(eventId)}`;
+
+async function isStockEventGone(api: ApiClient, eventId: string) {
+  try {
+    await api.request({ path: stockEventPath(eventId) });
+
+    return false;
+  } catch (err) {
+    return err instanceof ApiError && err.status === 404;
+  }
+}
+
 export function useCancelStockEvent() {
   const api = useApiClient();
+  const unsure = useRef(new Set<string>());
 
   return useMutation({
-    mutationFn: (eventId: string) =>
-      api.request({
-        method: 'DELETE',
-        path: `/inventory/stocks/events/${encodeURIComponent(eventId)}/cancel`,
-        body: { reason: '물류앱 입출고 목록에서 취소' },
-      }),
+    mutationFn: async ({
+      eventId,
+      lastEditId,
+    }: {
+      eventId: string;
+      /** 고른 때의 수정 번호. 옛 서버의 줄에는 없다 */
+      lastEditId?: string | null;
+    }) => {
+      try {
+        await api.request({
+          method: 'DELETE',
+          path: `${stockEventPath(eventId)}/cancel`,
+          body: { reason: '물류앱 입출고 목록에서 취소', lastEditId },
+        });
+      } catch (err) {
+        const lost =
+          !(err instanceof ApiError) || err.status === 408 || err.status >= 500;
+
+        if (lost) unsure.current.add(eventId);
+
+        // 멱등 키가 없어, 앞 요청이 이미 취소한 기록도 다시 보내면 거절된다.
+        // 옛 서버에는 기록 하나를 읽는 주소가 없어 404 로 짐작하지 않는다.
+        const maybeDone =
+          lastEditId !== undefined &&
+          (lost || (err.status === 409 && unsure.current.has(eventId)));
+
+        if (!maybeDone || !(await isStockEventGone(api, eventId))) throw err;
+      }
+
+      unsure.current.delete(eventId);
+    },
   });
 }
