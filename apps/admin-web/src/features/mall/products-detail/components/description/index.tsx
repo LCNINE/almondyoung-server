@@ -18,7 +18,9 @@ import { useInViewport } from '@/lib/hooks/use-in-viewport';
 import { usePermissionCheck } from '@/hooks/use-permission';
 import { useUpdateMasterVersion } from '@/lib/services/products/mutations';
 import { useProductDetailSuspense } from '@/lib/services/products/use-product-detail';
-import type { ReportWork } from '../../../use-report-work';
+import { LeaveDialog } from '../../../product-editor/components/leave-dialog';
+import { useLeaveGuard } from '../../../product-editor/lib/use-leave-guard';
+import type { ReportWork, WorkState } from '../../../use-report-work';
 import {
   ProductDescriptionFocusEditor,
   type SearchKeywords,
@@ -244,6 +246,8 @@ function ProductDetailDescriptionContent({
     data.status === 'draft' &&
     Boolean(data.versionId);
   const { canRun } = usePermissionCheck();
+  const [work, setWork] = useState<WorkState>('settled');
+  const guard = useLeaveGuard(work !== 'settled', '/mall/products-list');
 
   const handleSave = (value: string, info: ProductInfoDraft) => {
     if (!data.versionId) {
@@ -295,18 +299,22 @@ function ProductDetailDescriptionContent({
   };
 
   return (
-    <ProductDescriptionCard
-      name={data.name}
-      description={data.description}
-      descriptionHtml={data.descriptionHtml}
-      initialInfo={toProductInfoDraft(data.brand, data.productInfo)}
-      isDraft={isDraft}
-      canWrite={canRun(useUpdateMasterVersion)}
-      pending={updateVersion.isPending}
-      sectionRef={sectionRef}
-      onSave={handleSave}
-      onClearLegacy={handleClearLegacy}
-    />
+    <>
+      <ProductDescriptionCard
+        name={data.name}
+        description={data.description}
+        descriptionHtml={data.descriptionHtml}
+        initialInfo={toProductInfoDraft(data.brand, data.productInfo)}
+        isDraft={isDraft}
+        canWrite={canRun(useUpdateMasterVersion)}
+        pending={updateVersion.isPending}
+        sectionRef={sectionRef}
+        onSave={handleSave}
+        onClearLegacy={handleClearLegacy}
+        onWorkChange={setWork}
+      />
+      <LeaveDialog guard={guard} />
+    </>
   );
 }
 
