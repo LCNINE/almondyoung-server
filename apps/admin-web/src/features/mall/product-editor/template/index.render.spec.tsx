@@ -48,6 +48,13 @@ const mockPrepare = jest.fn();
 const mockReportRefusal = jest.fn();
 let mockOwnerId: string | null = 'me';
 const mockDelete = jest.fn();
+const mockRefetchNames = jest.fn();
+let mockStaffNames: {
+  data?: Map<string, string>;
+  isError: boolean;
+  isFetching: boolean;
+  refetch: jest.Mock;
+};
 let mockMe: string | undefined = 'me';
 let mockBlock: WriteBlock | null = null;
 let mockHeldStock = false;
@@ -135,7 +142,7 @@ jest.mock('@/lib/services/auth/queries', () => ({
   useMe: () => ({ data: mockMe && { id: mockMe } }),
 }));
 jest.mock('@/lib/services/users/queries', () => ({
-  useStaffNames: () => ({ data: new Map([['staff-1', '김직원']]) }),
+  useStaffNames: () => mockStaffNames,
 }));
 jest.mock('@/lib/services/products/mutations', () => ({
   useRefreshProductVersion: () => jest.fn(),
@@ -412,6 +419,12 @@ beforeEach(() => {
   mockOwnerId = 'me';
   mockBlock = null;
   mockMe = 'me';
+  mockStaffNames = {
+    data: new Map([['staff-1', '김직원']]),
+    isError: false,
+    isFetching: false,
+    refetch: mockRefetchNames,
+  };
   mockContentChange = null;
   mockHeldStock = false;
   mockLinked = false;
@@ -1977,6 +1990,62 @@ describe('드래프트 지우기', () => {
       masterId: 'm-1',
       versionId: 'ver-1',
     });
+  });
+
+  async function openRemoval() {
+    fireEvent.click(screen.getByRole('button', { name: '드래프트 지우기' }));
+    const dialog = await screen.findByRole('alertdialog');
+
+    return {
+      dialog,
+      button: within(dialog).getByRole('button', { name: '지우기' }),
+    };
+  }
+
+  it('누구 것인지 찾는 동안에는 지우지 못하게 한다', async () => {
+    storeOwner('staff-1');
+    mockStaffNames = {
+      isError: false,
+      isFetching: true,
+      refetch: mockRefetchNames,
+    };
+    mountOthers();
+    const { dialog, button } = await openRemoval();
+
+    expect(dialog.textContent).toMatch(/누가 쓴 드래프트인지 찾고 있어요/);
+    expect(button).toHaveProperty('disabled', true);
+    fireEvent.click(button);
+    expect(mockDelete).not.toHaveBeenCalled();
+  });
+
+  it('누구 것인지 찾지 못했으면 지우지 못하게 하고 다시 찾게 한다', async () => {
+    storeOwner('staff-1');
+    mockStaffNames = {
+      isError: true,
+      isFetching: false,
+      refetch: mockRefetchNames,
+    };
+    mountOthers();
+    const { dialog, button } = await openRemoval();
+
+    expect(dialog.textContent).toMatch(
+      /누가 쓴 드래프트인지 확인하지 못했어요/
+    );
+    expect(button).toHaveProperty('disabled', true);
+    fireEvent.click(within(dialog).getByRole('button', { name: '다시 시도' }));
+    expect(mockRefetchNames).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('alertdialog')).toBeTruthy();
+    expect(mockDelete).not.toHaveBeenCalled();
+  });
+
+  it('찾아봤는데 없는 직원이면 그렇다고 알리고 지우게 한다', async () => {
+    storeOwner('staff-1');
+    mockStaffNames.data = new Map();
+    mountOthers();
+    const text = await remove();
+
+    expect(text).toMatch(/쓰던 직원을 더는 찾을 수 없어요/);
+    expect(mockDelete).toHaveBeenCalledTimes(1);
   });
 
   it('물어본 직원의 것이 아니게 된 드래프트는 지우지 않는다', async () => {

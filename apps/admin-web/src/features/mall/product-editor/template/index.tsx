@@ -27,6 +27,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { usePermissionCheck } from '@/hooks/use-permission';
@@ -307,12 +308,14 @@ export function ProductEditor({
   const isViewOnly = block !== null && block === viewOnly;
   const isStopped = block !== null && !isViewOnly;
   const isOthers = me !== undefined && block === 'othersDraft';
-  const { data: staffNames } = useStaffNames(
+  const staffNames = useStaffNames(
     isOthers && version.draftOwnerId ? [version.draftOwnerId] : []
   );
-  const staffName = staffNames?.get(version.draftOwnerId ?? '');
+  const staffName = staffNames.data?.get(version.draftOwnerId ?? '');
+  const isOwnerUnknown = isOthers && !staffNames.data;
+  const hasNameFailed =
+    isOwnerUnknown && staffNames.isError && !staffNames.isFetching;
   const isCanceling = live !== undefined && !isOthers;
-  const ownerName = staffName ? `${staffName} 님` : '다른 직원';
   const held = getHeld();
   const isStockHeld = hasHeldStock();
   const apply = useApply({
@@ -766,6 +769,28 @@ export function ProductEditor({
     return false;
   }
 
+  function explainRemoval() {
+    if (isCanceling) {
+      return '쇼핑몰에 보이는 내용으로 돌아가요. 되돌릴 수 없어요.';
+    }
+
+    if (!isOthers) {
+      return '지금까지 쓴 내용이 모두 사라져요. 되돌릴 수 없어요.';
+    }
+
+    if (hasNameFailed) {
+      return '누가 쓴 드래프트인지 확인하지 못했어요. 확인한 뒤에 지울 수 있어요.';
+    }
+
+    if (isOwnerUnknown) {
+      return '누가 쓴 드래프트인지 찾고 있어요.';
+    }
+
+    return staffName
+      ? `${staffName} 님이 쓴 내용이 모두 사라져요. 되돌릴 수 없어요.`
+      : '쓰던 직원을 더는 찾을 수 없어요. 쓴 내용이 모두 사라져요. 되돌릴 수 없어요.';
+  }
+
   async function removeOpened() {
     if (!isOthers && !(await prepareRemoval())) {
       return;
@@ -1150,17 +1175,22 @@ export function ProductEditor({
                 ? '바꾼 내용을 모두 취소할까요?'
                 : '드래프트를 지울까요?'}
             </AlertDialogTitle>
-            <AlertDialogDescription>
-              {isCanceling
-                ? '쇼핑몰에 보이는 내용으로 돌아가요. 되돌릴 수 없어요.'
-                : `${isOthers ? `${ownerName}이 쓴 내용이` : '지금까지 쓴 내용이'} 모두 사라져요. 되돌릴 수 없어요.`}
-            </AlertDialogDescription>
+            <AlertDialogDescription>{explainRemoval()}</AlertDialogDescription>
           </AlertDialogHeader>
+          {hasNameFailed && (
+            <Button
+              variant="outline"
+              className="justify-self-start"
+              onClick={() => void staffNames.refetch()}
+            >
+              다시 시도
+            </Button>
+          )}
           <AlertDialogFooter>
             <AlertDialogCancel>닫기</AlertDialogCancel>
             <AlertDialogAction
               className="bg-destructive text-white hover:bg-destructive/90"
-              disabled={deleteDraft.isPending}
+              disabled={deleteDraft.isPending || isOwnerUnknown}
               onClick={() => void removeOpened()}
             >
               {isCanceling ? '모두 취소하기' : '지우기'}
