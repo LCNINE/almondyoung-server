@@ -1487,6 +1487,11 @@ it('한 줄씩 고쳐 한 번에 반영할 수 있는 수를 넘었으면 반영
     .spyOn(products.pricing.versions, 'getQuantityDiscount')
     .mockResolvedValue(null);
   const loaded = loadedFixture();
+  jest
+    .spyOn(products.pricing.versions, 'getRules')
+    .mockResolvedValue(
+      loaded.rules ?? { basePriceRules: [], membershipPriceRules: [] }
+    );
   mount({
     ...loaded,
     live: loadedFixture({

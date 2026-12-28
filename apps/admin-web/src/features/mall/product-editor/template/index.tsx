@@ -263,7 +263,6 @@ export function ProductEditor({
     versionId,
     getVersionId: () => latestId.current,
     getOwnerId,
-    getLive,
     getRules,
     getDraft,
     flush,

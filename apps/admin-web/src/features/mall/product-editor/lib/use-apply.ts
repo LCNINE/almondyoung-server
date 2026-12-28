@@ -26,7 +26,7 @@ import type { EditorDraft } from '../model/editor-draft';
 import { getRemaining } from '../model/remaining';
 import { readNamedOptions } from './apply-refusals';
 import { isTakenOverError, type StoredStock } from './editor-saver';
-import { inheritMatchings, nullWhenDenied } from './load-editor';
+import { inheritMatchings } from './load-editor';
 import { trackWrite } from './open-writes';
 import {
   HELD_LIMIT,
@@ -43,7 +43,6 @@ export type ApplyStep =
   | { name: 'blocked' }
   | { name: 'failed' }
   | { name: 'same' }
-  | { name: 'unchecked'; notes: string[] }
   | { name: 'confirm'; changes: EditorChange[]; notes: string[] }
   | { name: 'conflict' }
   | { name: 'changed'; options: ChangedOption[] }
@@ -74,7 +73,6 @@ type Input = {
   versionId: string;
   getVersionId: () => string;
   getOwnerId: () => string | null | undefined;
-  getLive: () => LoadedVersion | undefined;
   getRules: () => LoadedVersion['rules'];
   getDraft: () => EditorDraft;
   flush: () => Promise<void>;
@@ -89,11 +87,31 @@ type Input = {
 };
 
 const NOT_SAVED = '저장하지 못해서 반영하지 않았어요. 다시 눌러 주세요.';
+const NOT_ALLOWED = '볼 권한이 없는 값이 있어서 반영할 수 없어요.';
 const NOT_READ = '바뀐 내용을 읽지 못했어요. 다시 눌러 주세요.';
 const IN_DOUBT =
   '쇼핑몰에 반영됐는지 아직 알 수 없어요. 다시 확인을 눌러 주세요.';
 const HELD_CHANGED =
   '그 사이 재고 연결이나 판매 방식이 바뀐 옵션이 있어서 반영하지 않았어요. 다시 눌러 주세요.';
+
+const PRICES = '가격';
+const STOCK = '재고 연결과 판매 방식';
+const EXTRAS = '추가 상품, 수량 할인, 멤버십 전용 구매';
+
+class ReadFailed extends Error {
+  constructor(
+    readonly what: string,
+    readonly isDenied: boolean
+  ) {
+    super(`${what} was not read`);
+  }
+}
+
+function named<T>(what: string, request: Promise<T>): Promise<T> {
+  return request.catch((error) => {
+    throw new ReadFailed(what, parseServerError(error).denied);
+  });
+}
 
 function toError(title: string): VersionLifecycleError {
   return { title, details: [] };
@@ -102,20 +120,17 @@ function toError(title: string): VersionLifecycleError {
 function readExtras(
   masterId: string,
   versionId: string
-): Promise<(VersionExtras & Pick<LoadedVersion, 'version'>) | null> {
-  return nullWhenDenied(
-    Promise.all([
-      products.versions.getAddons(masterId, versionId),
-      products.pricing.versions.getQuantityDiscount(masterId, versionId),
-      products.versions.getById(masterId, versionId),
-    ]).then(([addons, discount, version]) => ({
-      version,
-      addons,
-      discount,
-      requiresMembership:
-        version.purchaseConstraint?.requiresMembership ?? false,
-    }))
-  );
+): Promise<VersionExtras & Pick<LoadedVersion, 'version'>> {
+  return Promise.all([
+    products.versions.getAddons(masterId, versionId),
+    products.pricing.versions.getQuantityDiscount(masterId, versionId),
+    products.versions.getById(masterId, versionId),
+  ]).then(([addons, discount, version]) => ({
+    version,
+    addons,
+    discount,
+    requiresMembership: version.purchaseConstraint?.requiresMembership ?? false,
+  }));
 }
 
 function pickStock(
@@ -167,7 +182,6 @@ export function useApply({
   versionId,
   getVersionId,
   getOwnerId,
-  getLive,
   getRules,
   getDraft,
   flush,
@@ -216,6 +230,17 @@ export function useApply({
     setError({ title, details });
   }
 
+  async function readAll() {
+    const [before, after, liveRules, stock] = await Promise.all([
+      named(EXTRAS, readExtras(masterId, liveId)),
+      named(EXTRAS, readExtras(masterId, getVersionId())),
+      named(PRICES, products.pricing.versions.getRules(liveId)),
+      named(STOCK, readStock()),
+    ]);
+
+    return { before, after, liveRules, stock };
+  }
+
   async function check() {
     const isSaved = await flush().then(
       () => true,
@@ -245,94 +270,71 @@ export function useApply({
       return;
     }
 
-    let extras: Awaited<ReturnType<typeof readExtras>>[];
+    const unseen = [
+      live.rules && rules ? [] : PRICES,
+      live.matchings && loaded.matchings ? [] : STOCK,
+    ].flat();
 
-    try {
-      extras = await Promise.all([
-        readExtras(masterId, liveId),
-        readExtras(masterId, getVersionId()),
-      ]);
-    } catch {
-      fail(NOT_READ);
+    if (unseen.length > 0) {
+      fail(NOT_ALLOWED, unseen);
 
       return;
     }
 
-    const [before, after] = extras;
-    const seen = getLive() ?? loaded;
-    let stock: StoredStock | null;
+    let read: Awaited<ReturnType<typeof readAll>>;
 
     try {
-      stock = seen.matchings && (await nullWhenDenied(readStock()));
-    } catch {
-      fail(NOT_READ);
+      read = await readAll();
+    } catch (readError) {
+      if (!(readError instanceof ReadFailed)) {
+        throw readError;
+      }
+
+      fail(readError.isDenied ? NOT_ALLOWED : NOT_READ, [readError.what]);
 
       return;
     }
 
-    if (stock && stock.heldIds.size > HELD_LIMIT) {
+    const { before, after, liveRules, stock } = read;
+
+    if (stock.heldIds.size > HELD_LIMIT) {
       fail(HELD_LIMIT_REASON);
 
       return;
     }
 
-    const liveStock =
-      stock && pickStock(before?.version ?? seen.version, stock);
+    const now = { ...pickStock(before.version, stock), rules: liveRules };
     const publishedById = new Map(
-      stock &&
-        liveStock &&
-        inheritMatchings(
-          pickStock(after?.version ?? loaded.version, stock),
-          liveStock
-        )?.map((item) => [item.variantId, item])
+      inheritMatchings(pickStock(after.version, stock), now)?.map((item) => [
+        item.variantId,
+        item,
+      ])
     );
     const published = {
       ...draft,
       rows: draft.rows.map((row) => {
         const item = publishedById.get(row.variantId ?? '');
 
-        return item && !stock?.heldIds.has(item.variantId)
+        return item && !stock.heldIds.has(item.variantId)
           ? { ...row, ...readStored(item) }
           : row;
       }),
     };
-    const unread = [
-      live.rules && loaded.rules ? null : '가격',
-      live.matchings && loaded.matchings ? null : '재고 연결과 판매 방식',
-      before && after ? null : '추가 상품, 수량 할인, 멤버십 전용 구매',
-    ].filter((name) => name !== null);
-    const notes = unread.map(
-      (name) => `볼 권한이 없어서 비교하지 못했어요: ${name}`
-    );
-    const now = {
-      ...seen,
-      version: before?.version ?? seen.version,
-      matchings: liveStock?.matchings ?? seen.matchings,
-    };
-    const mine = after ? { ...loaded, rules, version: after.version } : loaded;
+    const mine = { ...loaded, rules, version: after.version };
     const contents = listChanges(now, mine, published, rules);
     const overwritten = findOverwritten(live, now, contents);
-    const changes = [
-      ...contents,
-      ...(before && after ? compareExtras(before, after) : []),
-    ];
+    const changes = [...contents, ...compareExtras(before, after)];
 
     if (changes.length === 0) {
-      setStep(
-        notes.length > 0 ? { name: 'unchecked', notes } : { name: 'same' }
-      );
+      setStep({ name: 'same' });
 
       return;
     }
 
     setStep({
       name: 'confirm',
-      changes: [
-        ...changes,
-        ...(before && after ? compareMembershipPurchase(before, after) : []),
-      ],
+      changes: [...changes, ...compareMembershipPurchase(before, after)],
       notes: [
-        ...notes,
         ...(overwritten.length > 0
           ? [
               `편집하는 동안 쇼핑몰에서 바뀐 내용이 있어요. 반영하면 이 화면의 값으로 바뀌어요: ${overwritten.join(', ')}`,

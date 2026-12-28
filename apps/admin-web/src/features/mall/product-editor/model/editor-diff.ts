@@ -630,10 +630,10 @@ export function listChanges(
 
 export function findOverwritten(
   opened: LoadedVersion,
-  { version }: LoadedVersion,
+  { version, rules }: LoadedVersion,
   changes: EditorChange[]
 ): string[] {
-  const now = { ...opened, version };
+  const now = { ...opened, version, rules };
   const moved = new Set(
     listChanges(opened, now, toEditorDraft(now)).map(({ label }) => label)
   );

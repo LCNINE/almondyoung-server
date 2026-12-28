@@ -68,11 +68,6 @@ function describe(step: ApplyStep, hasHeldStock: boolean) {
         title: '바뀐 내용이 없어요',
         text: '쇼핑몰에 보이는 내용과 같아요.',
       };
-    case 'unchecked':
-      return {
-        title: '바뀐 내용을 확인하지 못했어요',
-        text: '무엇이 바뀌는지 알 수 없어서 반영하지 않았어요.',
-      };
     case 'confirm':
       return {
         title:

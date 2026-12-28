@@ -1875,6 +1875,7 @@ describe('쇼핑몰에 반영', () => {
       ],
       membershipPriceRules: [],
     };
+    pricing.getRules.mockResolvedValue(rules);
     mount({ version: draftVersion, rules, live: { ...active, rules } });
     await openApply();
     expect(await screen.findByText('아직 채울 곳이 있어요')).toBeTruthy();
@@ -1889,19 +1890,95 @@ describe('쇼핑몰에 반영', () => {
     expect(screen.queryByText('가격 규칙')).toBeNull();
   });
 
-  it('확인하지 못한 곳이 있고 바뀐 것을 못 찾았으면 반영하게 하지 않는다', async () => {
-    mount({
-      version: draftVersion,
-      rules: null,
-      live: { ...active, rules: null },
+  describe('쇼핑몰에 보이는 값을 읽지 못하면 반영하지 않고 이유를 알린다', () => {
+    const PRICE = '가격';
+    const STOCK = '재고 연결과 판매 방식';
+    const EXTRAS = '추가 상품, 수량 할인, 멤버십 전용 구매';
+    const forLive = (error: Error) => async (_masterId: string, id: string) => {
+      if (id === 'ver-live') {
+        throw error;
+      }
+
+      return [];
+    };
+    const READS: [string, (error: Error) => void][] = [
+      [
+        PRICE,
+        (error) =>
+          pricing.getRules.mockImplementation(async (id) => {
+            if (id === 'ver-live') {
+              throw error;
+            }
+
+            return { basePriceRules: [], membershipPriceRules: [] };
+          }),
+      ],
+      [STOCK, (error) => readMatchings.mockRejectedValue(error)],
+      [
+        EXTRAS,
+        (error) => versions.getAddons.mockImplementation(forLive(error)),
+      ],
+    ];
+
+    async function expectStopped(title: string, detail: string) {
+      const dialog = await screen.findByRole('alertdialog');
+      expect(within(dialog).getByText('아직 반영하지 않았어요')).toBeTruthy();
+      expect(within(dialog).getByText(title)).toBeTruthy();
+      expect(within(dialog).getByText(detail)).toBeTruthy();
+      expect(
+        within(dialog).queryByRole('button', { name: '반영하기' })
+      ).toBeNull();
+      expect(mockPublish).not.toHaveBeenCalled();
+    }
+
+    it.each(READS)('볼 권한이 없어진 %s', async (name, fail) => {
+      mount({ version: { ...draftVersion, name: '새 이름' } });
+      fail(
+        Object.assign(new Error('forbidden'), { response: { status: 403 } })
+      );
+      await openApply();
+
+      await expectStopped('볼 권한이 없는 값이 있어서 반영할 수 없어요.', name);
+    });
+
+    it.each(READS)('응답이 없는 %s', async (name, fail) => {
+      mount({ version: { ...draftVersion, name: '새 이름' } });
+      fail(new Error('timeout'));
+      await openApply();
+
+      await expectStopped('바뀐 내용을 읽지 못했어요. 다시 눌러 주세요.', name);
+    });
+
+    it.each<[string, Partial<LoadedVersion>]>([
+      [PRICE, { rules: null }],
+      [STOCK, { matchings: null }],
+    ])('열 때부터 볼 수 없던 %s', async (name, unread) => {
+      mount({
+        version: { ...draftVersion, name: '새 이름' },
+        ...unread,
+        live: { ...active, ...unread },
+      });
+      await openApply();
+
+      await expectStopped('볼 권한이 없는 값이 있어서 반영할 수 없어요.', name);
+    });
+  });
+
+  it('편집하는 동안 쇼핑몰의 판매가가 바뀌었으면 지금 판매가와 견주고 알린다', async () => {
+    const [first, ...others] = active.rules?.basePriceRules ?? [];
+    addDraft();
+    mount({ version: draftVersion });
+    pricing.getRules.mockResolvedValue({
+      basePriceRules: [{ ...first, operationValue: 7000 }, ...others],
+      membershipPriceRules: [],
     });
     await openApply();
 
+    const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getByText('7,000원')).toBeTruthy();
     expect(
-      await screen.findByText('바뀐 내용을 확인하지 못했어요')
+      within(dialog).getByText(/이 화면의 값으로 바뀌어요: 값1 판매가/)
     ).toBeTruthy();
-    expect(screen.getByText(/비교하지 못했어요: 가격/)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: '반영하기' })).toBeNull();
   });
 
   it('추가 상품만 바뀌어도 바뀐 내용으로 보여 준다', async () => {
