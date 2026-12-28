@@ -677,26 +677,62 @@ describe('판매 중 상품 고치기', () => {
     expect(screen.getByText(/다른 사람이 쓰는 중/)).toBeTruthy();
   });
 
-  it('처음 고친 뒤 연 내용이 그 사이 달라진 것을 알면, 아무것도 저장하지 않고 새 드래프트로 다시 연다', async () => {
-    versions.getById.mockResolvedValue({
-      ...active.version,
-      name: '남의 이름',
-    });
-    mount();
-    editPrice();
+  describe('처음 고친 뒤 연 내용이 그 사이 달라진 것을 알면', () => {
+    async function openChanged() {
+      versions.getById.mockResolvedValue({
+        ...active.version,
+        name: '남의 이름',
+      });
+      mount();
+      editPrice();
+      await waitFor(() => expect(reopen).toHaveBeenCalled(), {
+        timeout: 2000,
+      });
+      expect(reopen.mock.calls).toEqual([[null]]);
+      expect(mockCreateDraft).toHaveBeenCalledTimes(1);
+      expect(mockReplaceRules).not.toHaveBeenCalled();
+      expect(mockUpdateVersion).not.toHaveBeenCalled();
 
-    await waitFor(() => expect(reopen).toHaveBeenCalledWith('ver-draft'), {
-      timeout: 2000,
+      return jest.mocked(toast.error).mock.calls;
+    }
+
+    it('아무것도 저장하지 않고, 방금 만든 드래프트를 지운 뒤 판매 중인 상품을 다시 연다', async () => {
+      mockDeleteDraft.mockResolvedValue({});
+      const [[title, options]] = await openChanged();
+
+      expect(mockDeleteDraft.mock.calls).toEqual([
+        [{ masterId: 'm-1', versionId: 'ver-draft' }],
+      ]);
+      expect(title).toBe('그 사이 다른 곳에서 이 상품을 바꿨어요.');
+      expect(options?.description).not.toMatch(/드래프트/);
+      expect(screen.getByText('1,500원')).toBeTruthy();
     });
-    expect(reopen).toHaveBeenCalledTimes(1);
-    expect(toast.error).toHaveBeenCalledWith(
-      '그 사이 다른 곳에서 이 상품을 바꿨어요.',
-      expect.anything()
-    );
-    expect(mockCreateDraft).toHaveBeenCalledTimes(1);
-    expect(mockReplaceRules).not.toHaveBeenCalled();
-    expect(mockUpdateVersion).not.toHaveBeenCalled();
-    expect(screen.getByText('1,500원')).toBeTruthy();
+
+    it('방금 만든 드래프트를 지우지 못했으면 그렇다고 알리고 판매 중인 상품을 다시 연다', async () => {
+      mockDeleteDraft.mockRejectedValue(new Error('timeout'));
+      const [[, options]] = await openChanged();
+
+      expect(options?.description).toMatch(
+        /방금 만든 드래프트는 지우지 못해서 남아 있을 수 있어요/
+      );
+    });
+
+    it('방금 만든 드래프트를 그 사이 다른 직원이 이어받았으면 지우지 않는다', async () => {
+      mockCreateDraft.mockImplementation(async () => {
+        addDraft();
+        tree = tree.map((version) =>
+          version.id === 'ver-draft'
+            ? { ...version, draftOwnerId: 'staff-1' }
+            : version
+        );
+
+        return { id: 'ver-draft', draftOwnerId: 'me' };
+      });
+      const [[, options]] = await openChanged();
+
+      expect(mockDeleteDraft).not.toHaveBeenCalled();
+      expect(options?.description).toMatch(/남아 있을 수 있어요/);
+    });
   });
 
   it('쓰던 드래프트를 다른 직원이 이어받았으면 저장을 멈추고, 쓴 값을 둔 채 다시 이어받게 한다', async () => {

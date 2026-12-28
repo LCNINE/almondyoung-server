@@ -71,6 +71,7 @@ export type EditorSaveApi = {
   createDraft(): Promise<void>;
   claimDraft(): Promise<void>;
   adoptDraft(): Promise<boolean>;
+  removeDraft(): Promise<void>;
   readVersion(openedId?: string): Promise<MasterVersionDetailDto>;
   readRules(openedId?: string): Promise<PricingRulesResponseDto>;
   updateVersion(dto: UpdateMasterVersionDto): Promise<MasterVersionDetailDto>;
@@ -149,6 +150,7 @@ type EditorSaver = {
   getUnknownRows: () => ReadonlySet<string>;
   isReady: () => boolean;
   getContentChange: () => ContentChange | null;
+  isDraftLeft: () => boolean;
   requireDraft: () => void;
   allowDraft: () => void;
   getDraftError: () => unknown;
@@ -250,6 +252,8 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
   let isOwnerless =
     hasDraft && !loaded.version.draftOwnerId && !loaded.version.bulkSessionId;
   let isUnread = false;
+  let madeDraft: 'created' | 'adopted' | null = null;
+  let isDraftLeft = false;
   let contentChange: ContentChange | null = null;
   let needsDraft = false;
   let draftError: Error | null = null;
@@ -400,6 +404,17 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     return { version, rules, matchings };
   }
 
+  async function removeUnwritten(): Promise<boolean> {
+    if (madeDraft !== 'created' || !isUnread) {
+      return false;
+    }
+
+    return api.removeDraft().then(
+      () => true,
+      () => false
+    );
+  }
+
   async function checkOpened() {
     const { id, status } = loaded.version;
     const twin = loaded.live?.version.id === id ? null : (loaded.live ?? null);
@@ -411,6 +426,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     const isOnSale = sold?.version.status === twin?.version.status;
 
     if (!isOnSale || !isSameContent(loaded, now)) {
+      isDraftLeft = madeDraft !== null && !(await removeUnwritten());
       contentChange = own.version.status === status ? 'edited' : 'replaced';
       stop = 'contentChanged';
 
@@ -432,6 +448,8 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
         isDraftInDoubt = true;
         await api.createDraft();
       }
+
+      madeDraft = isAdopted ? 'adopted' : 'created';
     } catch (error) {
       draftError =
         error instanceof Error
@@ -875,6 +893,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
 
     isReady,
     getContentChange: () => contentChange,
+    isDraftLeft: () => isDraftLeft,
 
     requireDraft: () => {
       needsDraft = true;

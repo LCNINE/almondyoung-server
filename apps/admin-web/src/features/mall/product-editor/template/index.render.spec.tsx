@@ -181,6 +181,7 @@ jest.mock('../lib/use-editor-save', () => ({
       prepare: mockPrepare,
       isReady: () => true,
       getContentChange: () => mockContentChange,
+      isDraftLeft: () => false,
       reportRefusal: mockReportRefusal,
       getLive: () => undefined,
       getRules: () =>

@@ -16,6 +16,7 @@ import { useBulkUpsertVariantMatching } from '@/lib/services/matching/mutations'
 import {
   useBulkUpdateDraftVariants,
   useCreateMasterDraftVersion,
+  useDeleteDraftProductVersion,
   useReplaceVersionPricingRules,
   useTakeOverDraftVersion,
   useUpdateMasterVersion,
@@ -47,6 +48,7 @@ import type {
   StepAccess,
 } from './save-plan';
 import { trackWrite } from './open-writes';
+import { removeDraft } from './remove-draft';
 import { createSaveQueue, type SaveState } from './save-queue';
 
 type EditorSaveInput = Pick<
@@ -75,6 +77,7 @@ type EditorSave = {
   prepare: () => Promise<void>;
   isReady: () => boolean;
   getContentChange: () => ContentChange | null;
+  isDraftLeft: () => boolean;
   getDraftError: () => unknown;
   block: WriteBlock | null;
   getBlock: () => WriteBlock | null;
@@ -103,6 +106,7 @@ function toAccess(state: CanState): StepAccess {
 
 export function useEditorSave(input: EditorSaveInput): EditorSave {
   const { mutateAsync: createDraftVersion } = useCreateMasterDraftVersion();
+  const { mutateAsync: deleteDraft } = useDeleteDraftProductVersion();
   const { mutateAsync: takeOver } = useTakeOverDraftVersion();
   const { mutateAsync: updateVersion } = useUpdateMasterVersion();
   const { mutateAsync: updateVariants } = useBulkUpdateDraftVariants();
@@ -162,6 +166,8 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
           });
           ownerId = taken.draftOwnerId;
         },
+        removeDraft: () =>
+          removeDraft({ masterId, versionId, ownerId }, deleteDraft),
         adoptDraft: async () => {
           const { userId } = latest.current;
 
@@ -383,6 +389,7 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
     prepare,
     isReady: saver.isReady,
     getContentChange: saver.getContentChange,
+    isDraftLeft: saver.isDraftLeft,
     getDraftError: saver.getDraftError,
     block: saver.getBlock(input.viewOnly),
     getBlock: saver.getBlock,

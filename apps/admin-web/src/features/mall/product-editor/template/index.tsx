@@ -242,6 +242,7 @@ export function ProductEditor({
     prepare,
     isReady,
     getContentChange,
+    isDraftLeft,
     getDraftError,
     block,
     getBlock,
@@ -453,14 +454,18 @@ export function ProductEditor({
     }
 
     toast.error('그 사이 다른 곳에서 이 상품을 바꿨어요.', {
-      description:
+      description: [
         '바뀐 내용으로 다시 열어요. 방금 고친 내용은 저장하지 않았으니 다시 넣어 주세요.',
+        ...(isDraftLeft()
+          ? ['방금 만든 드래프트는 지우지 못해서 남아 있을 수 있어요.']
+          : []),
+      ].join(' '),
       duration: Infinity,
       closeButton: true,
     });
 
     latestReopen.current();
-  }, [contentChange]);
+  }, [contentChange, isDraftLeft]);
 
   const claimingReporters = useMemo(() => {
     const claimFirst =
@@ -501,9 +506,11 @@ export function ProductEditor({
   }
 
   function reopenDraft() {
+    const change = getContentChange();
     const isLatest =
       latestId.current === live?.version.id ||
-      getContentChange() === 'replaced';
+      change === 'replaced' ||
+      (change !== null && version.id === live?.version.id);
 
     reopen(isLatest ? null : latestId.current);
   }
