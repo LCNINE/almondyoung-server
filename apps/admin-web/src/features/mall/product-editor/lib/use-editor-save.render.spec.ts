@@ -306,6 +306,27 @@ it('가격 권한이 없으면 가격을 보내지 않고, 저장했다고 하�
   expect(result.current.getHeld()).toEqual(['denied']);
 });
 
+it('권한이 돌아오면 남겨 둔 가격을 저절로 보내고, 보내기 전에는 저장했다고 하지 않는다', async () => {
+  jest.useFakeTimers();
+  mockDenied = ['catalog.price.write'];
+  const { ref, result, rerender } = setup();
+  editPrice(ref);
+  act(() => result.current.schedule());
+  await act(() => jest.advanceTimersByTimeAsync(800));
+  expect(result.current.state).toBe('idle');
+
+  mockDenied = [];
+  rerender();
+  expect(result.current.state).not.toBe('saved');
+  expect(result.current.getHeld()).toEqual(['denied']);
+  await act(() => jest.advanceTimersByTimeAsync(800));
+  jest.useRealTimers();
+
+  expect(mockReplaceRules).toHaveBeenCalledTimes(1);
+  expect(result.current.state).toBe('saved');
+  expect(result.current.getHeld()).toEqual([]);
+});
+
 it('비운 상품명이 남아 있으면 저장했다고 하지 않고 flush 를 거절한다', async () => {
   const { ref, result } = setup();
   ref.current = { ...ref.current, basics: { name: '' } };

@@ -878,6 +878,28 @@ describe('재고에서 고르기', () => {
     });
   });
 
+  it('가격을 고칠 권한이 없으면 여러 개로는 만들지 않고 이유를 알려 주며, 하나로는 만든다', async () => {
+    mockHeld = WRITER.filter((key) => key !== 'catalog.price.write');
+    mount();
+    await pick('A1', 'A2');
+
+    expect(
+      screen.getByRole('button', { name: '2개로 상품 만들기' })
+    ).toHaveProperty('disabled', true);
+    expect(screen.getByRole('note').textContent).toContain(
+      '재고를 여러 개 고르면 옵션이 생겨서'
+    );
+
+    fireEvent.click(
+      screen.getByRole('button', { name: '젤 [블랙] (A2) 빼기' })
+    );
+
+    expect(screen.queryByRole('note')).toBeNull();
+    expect(
+      screen.getByRole('button', { name: '1개로 상품 만들기' })
+    ).toHaveProperty('disabled', false);
+  });
+
   it('하나면 옵션 없이 재고 이름으로 시작한다', async () => {
     mount();
     await pick('B1');

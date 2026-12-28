@@ -329,12 +329,13 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
   }, [queue]);
 
   const confirmed = Object.values(access).every((step) => step !== 'unknown');
+  const accessKey = Object.values(access).join();
 
   useEffect(() => {
     if (confirmed && ['saving', 'saved'].includes(queue.getState())) {
       queue.schedule();
     }
-  }, [confirmed, queue]);
+  }, [confirmed, accessKey, queue]);
 
   return {
     state,

@@ -170,14 +170,13 @@ class AccessBlocked extends Error {
   }
 }
 
-async function skipWhenDenied(run: Promise<void>): Promise<void> {
-  try {
-    await run;
-  } catch (error) {
-    if (!(error instanceof AccessBlocked) || error.access !== 'denied') {
-      throw error;
-    }
-  }
+function reshapesOptions({ optionDiff }: UpdateMasterVersionDto): boolean {
+  return Boolean(
+    optionDiff?.add ??
+    optionDiff?.remove ??
+    optionDiff?.addValues ??
+    optionDiff?.removeValues
+  );
 }
 
 function linkRows(
@@ -205,6 +204,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
   let saved = createSavedState(loaded);
   let sentOptions: { form: EditorForm; dropGone: () => void } | null = null;
   let waiting = false;
+  let isLeftOut = false;
   let hasDraft = loaded.version.status === 'draft';
   let isOwnerless =
     hasDraft && !loaded.version.draftOwnerId && !loaded.version.bulkSessionId;
@@ -237,6 +237,41 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     if (access !== 'allowed') {
       throw new AccessBlocked(access);
     }
+  }
+
+  async function skipWhenDenied(run: Promise<void>): Promise<void> {
+    try {
+      await run;
+    } catch (error) {
+      if (!(error instanceof AccessBlocked) || error.access !== 'denied') {
+        throw error;
+      }
+
+      isLeftOut = true;
+    }
+  }
+
+  function planAllowedVersion(form: EditorForm): UpdateMasterVersionDto | null {
+    const dto = planVersion(form, saved);
+
+    if (!dto || !reshapesOptions(dto)) {
+      return dto;
+    }
+
+    const access = [accessOf('prices'), accessOf('matching')];
+
+    if (!access.includes('denied')) {
+      assertAccess('prices');
+      assertAccess('matching');
+
+      return dto;
+    }
+
+    isLeftOut = true;
+    const rest = { ...dto };
+    delete rest.optionDiff;
+
+    return Object.keys(rest).length > 0 ? rest : null;
   }
 
   function withServerIds(form: EditorForm): EditorForm {
@@ -354,7 +389,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
       form = withServerIds(form);
     }
 
-    const dto = planVersion(form, saved);
+    const dto = planAllowedVersion(form);
 
     if (dto) {
       assertAccess('version');
@@ -653,9 +688,12 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
       const form = withServerIds(getForm());
       const dropGone = markGone();
       waiting = false;
+      isLeftOut = false;
 
       try {
         if (!(await prepareDraft(form))) {
+          isLeftOut = hasEdits(form);
+
           return;
         }
 
@@ -678,12 +716,14 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
 
     getHeld: () => {
       const form = assignIds(getForm(), saved);
-      const isDenied = hasEdits(form, (step) => accessOf(step) === 'denied');
+      const isDenied =
+        (isLeftOut && hasEdits(form)) ||
+        hasEdits(form, (step) => accessOf(step) === 'denied');
 
       return [
+        ...(isDenied ? (['denied'] as const) : []),
         ...findHeld(form, saved),
         ...(waiting ? (['permission'] as const) : []),
-        ...(isDenied ? (['denied'] as const) : []),
       ];
     },
 

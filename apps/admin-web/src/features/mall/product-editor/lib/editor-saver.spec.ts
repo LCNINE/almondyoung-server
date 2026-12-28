@@ -1475,6 +1475,56 @@ describe('createEditorSaver', () => {
     expect(editor.saver.getHeld()).toEqual([]);
   });
 
+  it.each<[string, SaveStep, (editor: ReturnType<typeof openEditor>) => void]>([
+    ['가격', 'prices', (editor) => editor.editRow(0, { price: 1000 })],
+    [
+      '재고',
+      'matching',
+      (editor) => editor.editRow(0, { discontinuing: true }),
+    ],
+    ['옵션', 'prices', (editor) => editor.addValue('그린')],
+    ['옵션', 'matching', (editor) => editor.addValue('그린')],
+  ])(
+    '권한이 없어 보내지 않은 %s 는 %s 권한이 돌아와도 실제로 보낼 때까지 저장하지 못한 내용으로 남는다',
+    async (_name, step, edit) => {
+      const server = createServer();
+      const denied: SaveStep[] = [step];
+      const editor = openEditor(server, denied);
+      editor.edit((form) => ({ ...form, basics: { name: '새 이름' } }));
+      edit(editor);
+      await editor.saver.save();
+      expect(server.calls).toEqual(['options']);
+      expect(server.sent.version).toEqual([{ name: '새 이름' }]);
+      expect(editor.saver.getHeld()[0]).toBe('denied');
+
+      denied.pop();
+      expect(editor.saver.getHeld()[0]).toBe('denied');
+
+      await editor.saver.save();
+      expect(server.calls.length).toBeGreaterThan(1);
+      expect(editor.saver.getHeld()).toEqual([]);
+    }
+  );
+
+  it('가격 권한이 없어도 옵션 사진과 이름은 저장한다', async () => {
+    const server = createServer();
+    const editor = openEditor(server, ['prices']);
+    editor.edit((form) => ({
+      ...form,
+      groups: form.groups.map((group) => ({
+        ...group,
+        values: group.values.map((value) => ({
+          ...value,
+          imageFileId: 'photo-1',
+        })),
+      })),
+    }));
+
+    await editor.saver.save();
+
+    expect(server.sent.version).toHaveLength(1);
+  });
+
   it.each([
     ['version', { basics: { name: '새 이름' } }],
     ['version', { rows: { active: false } }],

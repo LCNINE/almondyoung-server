@@ -8,6 +8,8 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import { useDebounced } from '@/hooks/use-debounced';
+import { usePermissionCheck } from '@/hooks/use-permission';
+import { useReplaceVersionPricingRules } from '@/lib/services/products/mutations';
 import {
   SKU_QUERY_LIMIT,
   explainSkuError,
@@ -46,6 +48,9 @@ export function StartStock({ start, picks, onPicksChange }: Props) {
   const [isPickingAll, setIsPickingAll] = useState(false);
   const bulkPick = useRef(0);
   const { error } = start.creating;
+  const { blockedReason } = usePermissionCheck();
+  const optionsReason =
+    picks.length > 1 ? blockedReason(useReplaceVersionPricingRules) : null;
   const q = toSkuQuery(useDebounced(text, 300));
   const results = useSkuResults(q, q !== '');
   const isStale = !results.data || results.problem !== null;
@@ -93,7 +98,7 @@ export function StartStock({ start, picks, onPicksChange }: Props) {
   }
 
   function confirm() {
-    if (seed && picks.length > 0) {
+    if (seed && picks.length > 0 && !optionsReason) {
       start.confirm(seed);
     }
   }
@@ -217,6 +222,12 @@ export function StartStock({ start, picks, onPicksChange }: Props) {
             이름이 같은 재고가 있어요. 하나만 남겨 주세요: {repeated.join(', ')}
           </p>
         )}
+        {optionsReason && (
+          <p role="note" className="text-sm text-gray-600">
+            재고를 여러 개 고르면 옵션이 생겨서 가격도 고칠 수 있어야 해요.
+            하나만 고르면 만들 수 있어요. {optionsReason}
+          </p>
+        )}
         {error && (
           <div role="alert" className="text-sm">
             <p className="text-destructive">{error}</p>
@@ -227,7 +238,12 @@ export function StartStock({ start, picks, onPicksChange }: Props) {
           type="button"
           className="self-end"
           disabled={
-            !seed || picks.length === 0 || isStale || isPickingAll || isBusy
+            !seed ||
+            picks.length === 0 ||
+            optionsReason !== null ||
+            isStale ||
+            isPickingAll ||
+            isBusy
           }
           onClick={confirm}
         >
