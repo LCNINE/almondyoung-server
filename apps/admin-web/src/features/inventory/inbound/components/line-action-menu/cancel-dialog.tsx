@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
@@ -25,12 +25,12 @@ import {
   receiptLineCancelText,
   receiptLineName,
 } from '../../lib/receipt-line-cancel';
-import { isUnknown } from '../../../status/utils/delete-reason';
 import {
+  canResend,
+  failureText,
   QuantityField,
   quantityOf,
   type LimitProps,
-  type UnsureRequest,
 } from './quantity-field';
 
 type Props = LimitProps & {
@@ -54,11 +54,11 @@ export function CancelDialog({
 }: Props) {
   const directMutation = useCancelInbound();
   const purchaseOrderMutation = useCancelPurchaseOrderReceiptLine();
-  const [unsure, setUnsure] = useState<UnsureRequest | null>(null);
   const isPending = directMutation.isPending || purchaseOrderMutation.isPending;
 
+  /** 같은 요청을 다시 보내도 되는 실패면 true */
   const handleSubmit = async (quantity: number) => {
-    if (!line) return;
+    if (!line) return false;
 
     try {
       if (receiptLineCancelRoute(line.source) === 'purchase_order') {
@@ -70,21 +70,14 @@ export function CancelDialog({
         await directMutation.mutateAsync({ lineId: line.id, quantity });
       }
 
-      setUnsure(null);
       toast.success(`${quantity.toLocaleString('ko-KR')}개를 취소했어요`);
       onOpenChange(false);
+
+      return false;
     } catch (e: unknown) {
-      const lost = isUnknown(e);
+      toast.error(failureText(e, '입고를 취소하지 못했어요'));
 
-      setUnsure(lost ? { lineId: line.id, quantity } : null);
-
-      if (lost) {
-        toast.error('응답을 받지 못했어요');
-      } else {
-        toast.error(
-          e instanceof Error ? e.message : '입고를 취소하지 못했어요'
-        );
-      }
+      return canResend(e);
     }
   };
 
@@ -107,7 +100,6 @@ export function CancelDialog({
           key={line.id}
           line={line}
           state={state}
-          unsure={unsure?.lineId === line.id ? unsure : null}
           isPending={isPending}
           refreshing={refreshing}
           denied={denied}
@@ -123,7 +115,6 @@ export function CancelDialog({
 function CancelForm({
   line,
   state,
-  unsure,
   isPending,
   refreshing,
   denied,
@@ -133,36 +124,34 @@ function CancelForm({
 }: LimitProps & {
   line: InboundReceiptLineDto;
   state: InboundLineStateDto | null;
-  unsure: UnsureRequest | null;
   isPending: boolean;
   refreshing: boolean;
   denied: string | null;
   onCancel: () => void;
-  onSubmit: (quantity: number) => void;
+  onSubmit: (quantity: number) => Promise<boolean>;
 }) {
-  const [draft, setDraft] = useState<string | null>(
-    unsure && String(unsure.quantity)
-  );
+  const [draft, setDraft] = useState<string | null>(null);
+  const [unsure, setUnsure] = useState(false);
+  const focused = useRef(false);
   const name = receiptLineName(line);
   const fromShipment =
     receiptLineCancelRoute(line.source) === 'inbound_shipment';
   const { blocked, hint } =
-    state && !unsure && !fromShipment
+    state && !limitProps.limitError && !unsure && !fromShipment
       ? receiptLineCancelText(state)
       : { blocked: null, hint: null };
   const text = draft ?? String(limitProps.limit?.max ?? '');
   const quantity =
     blocked || fromShipment ? null : quantityOf(text, limitProps.limit, unsure);
-  const resending = !!unsure && quantity === unsure.quantity;
   const disabled =
-    isPending || !!denied || quantity === null || (refreshing && !resending);
+    isPending || !!denied || quantity === null || (refreshing && !unsure);
 
-  const submit = () => {
+  const submit = async () => {
     if (disabled || quantity === null) return;
 
     // 응답을 못 받으면 한도가 줄어들 수 있다. 다시 눌러도 같은 수량을 보낸다
     setDraft(text);
-    onSubmit(quantity);
+    setUnsure(await onSubmit(quantity));
   };
 
   return (
@@ -171,7 +160,7 @@ function CancelForm({
       className="contents"
       onSubmit={(e) => {
         e.preventDefault();
-        submit();
+        void submit();
       }}
     >
       {name && (
@@ -195,12 +184,13 @@ function CancelForm({
           {...limitProps}
           work="취소"
           unsure={unsure}
+          focused={focused}
           value={text}
           disabled={isPending}
           onChange={setDraft}
         />
       )}
-      {quantity !== null && !resending && (
+      {quantity !== null && !unsure && (
         <p className="rounded-md bg-[#f4f4f5] px-3 py-2.5">
           {cancelEffectText(line.source, quantity)}
         </p>

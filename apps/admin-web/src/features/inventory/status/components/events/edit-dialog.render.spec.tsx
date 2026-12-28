@@ -413,6 +413,11 @@ it('뺀 조정은 수량과 금액 앞에 빼기를 붙이고 보내는 값은 �
   expect(field('조정수량').value).toBe('3');
   expect(field('조정수량').parentElement?.textContent).toMatch(/^-/);
   expect(field('조정금액').parentElement?.textContent).toMatch(/^-/);
+
+  for (const sign of screen.getAllByText('-', { selector: 'span' })) {
+    expect(sign.className).toBe('text-[#0000e6]');
+  }
+
   await fill('조정수량', '5');
   await press('수정완료');
 

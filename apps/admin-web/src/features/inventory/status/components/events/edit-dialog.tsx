@@ -36,6 +36,7 @@ import {
 import { cancelReason, occurredText, workLabel } from '../../utils/event-row';
 import { numberText } from '../../utils/stock-row';
 import { Select } from '../filter-box';
+import { SIGN_COLORS } from './event-columns';
 import {
   ACTION,
   ACTION_PRIMARY,
@@ -141,6 +142,9 @@ function EditForm({
   // 새로 불러오면 적던 금액은 버리고 수량과 원가로 다시 센다
   const amountDraft =
     editable?.cost && typedAmount?.event === event ? typedAmount.text : null;
+  const minus = minusOf(event) && (
+    <span className={SIGN_COLORS['-']}>{minusOf(event)}</span>
+  );
   const values = editValues(event, draft);
   const quantity = parseNumber(values.quantity);
   const cost = parseNumber(values.cost);
@@ -254,7 +258,7 @@ function EditForm({
               <Hint>{storedHint('supplierId')}</Hint>
             </Row>
             <Row label={`${kind}수량`}>
-              {minusOf(event)}
+              {minus}
               <input
                 className={FIELD}
                 inputMode="numeric"
@@ -302,7 +306,7 @@ function EditForm({
                   <Hint>{storedHint('cost')}</Hint>
                 </Row>
                 <Row label={`${kind}금액`}>
-                  {minusOf(event)}
+                  {minus}
                   <input
                     className={FIELD}
                     inputMode="numeric"

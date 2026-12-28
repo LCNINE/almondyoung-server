@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
@@ -13,12 +13,12 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useReturnInbound } from '@/lib/services/inventory';
-import { isUnknown } from '../../../status/utils/delete-reason';
 import {
+  canResend,
+  failureText,
   QuantityField,
   quantityOf,
   type LimitProps,
-  type UnsureRequest,
 } from './quantity-field';
 
 type Props = LimitProps & {
@@ -40,37 +40,30 @@ export function ReturnDialog({
   ...limitProps
 }: Props) {
   const mutation = useReturnInbound();
-  const [unsure, setUnsure] = useState<UnsureRequest | null>(null);
 
   const handleOpenChange = (next: boolean) => {
     if (!mutation.isPending) onOpenChange(next);
   };
 
+  /** 같은 요청을 다시 보내도 되는 실패면 true */
   const handleSubmit = async (quantity: number, reason: string) => {
-    if (!line) return;
-
-    const request = {
-      lineId: line.id,
-      quantity,
-      reason: reason.trim() || undefined,
-    };
+    if (!line) return false;
 
     try {
-      await mutation.mutateAsync(request);
-      setUnsure(null);
+      await mutation.mutateAsync({
+        lineId: line.id,
+        quantity,
+        reason: reason.trim() || undefined,
+      });
       toast.success(`${quantity.toLocaleString('ko-KR')}개를 회송했어요`);
       onOpenChange(false);
       onReturned?.();
+
+      return false;
     } catch (e: unknown) {
-      const lost = isUnknown(e);
+      toast.error(failureText(e, '회송하지 못했어요'));
 
-      setUnsure(lost ? request : null);
-
-      if (lost) {
-        toast.error('응답을 받지 못했어요');
-      } else {
-        toast.error(e instanceof Error ? e.message : '회송하지 못했어요');
-      }
+      return canResend(e);
     }
   };
 
@@ -88,7 +81,6 @@ export function ReturnDialog({
         <ReturnForm
           key={line.id}
           name={line.name}
-          unsure={unsure?.lineId === line.id ? unsure : null}
           isPending={mutation.isPending}
           refreshing={refreshing}
           denied={denied}
@@ -103,7 +95,6 @@ export function ReturnDialog({
 
 function ReturnForm({
   name,
-  unsure,
   isPending,
   refreshing,
   denied,
@@ -112,30 +103,28 @@ function ReturnForm({
   ...limitProps
 }: LimitProps & {
   name: string | null;
-  unsure: UnsureRequest | null;
   isPending: boolean;
   refreshing: boolean;
   denied: string | null;
   onCancel: () => void;
-  onSubmit: (quantity: number, reason: string) => void;
+  onSubmit: (quantity: number, reason: string) => Promise<boolean>;
 }) {
   const id = useId();
-  const [draft, setDraft] = useState<string | null>(
-    unsure && String(unsure.quantity)
-  );
-  const [reason, setReason] = useState(unsure?.reason ?? '');
+  const [draft, setDraft] = useState<string | null>(null);
+  const [unsure, setUnsure] = useState(false);
+  const focused = useRef(false);
+  const [reason, setReason] = useState('');
   const text = draft ?? String(limitProps.limit?.max ?? '');
   const quantity = quantityOf(text, limitProps.limit, unsure);
-  const resending = !!unsure && quantity === unsure.quantity;
   const blocked =
-    isPending || !!denied || quantity === null || (refreshing && !resending);
+    isPending || !!denied || quantity === null || (refreshing && !unsure);
 
-  const submit = () => {
+  const submit = async () => {
     if (blocked || quantity === null) return;
 
     // 응답을 못 받으면 한도가 줄어들 수 있다. 다시 눌러도 같은 수량을 보낸다
     setDraft(text);
-    onSubmit(quantity, reason);
+    setUnsure(await onSubmit(quantity, reason));
   };
 
   return (
@@ -144,7 +133,7 @@ function ReturnForm({
       className="contents"
       onSubmit={(e) => {
         e.preventDefault();
-        submit();
+        void submit();
       }}
     >
       {name && (
@@ -156,6 +145,7 @@ function ReturnForm({
         {...limitProps}
         work="회송"
         unsure={unsure}
+        focused={focused}
         value={text}
         disabled={isPending}
         onChange={setDraft}
@@ -168,7 +158,7 @@ function ReturnForm({
           value={reason}
           onChange={(e) => setReason(e.target.value)}
           maxLength={255}
-          disabled={isPending || !!unsure}
+          disabled={isPending || unsure}
         />
       </div>
       {denied && <p className="text-[#6b7280]">{denied}</p>}

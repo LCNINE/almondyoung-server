@@ -19,6 +19,7 @@ import {
   RESEND_NOTICE,
 } from '../../lib/receipt-line-cancel';
 import { CancelDialog } from './cancel-dialog';
+import type { LimitProps } from './quantity-field';
 
 jest.mock('@/lib/api/domains/inventory/inbound.client', () => ({
   inboundClient: { cancel: jest.fn() },
@@ -69,7 +70,11 @@ let invalidate: jest.SpyInstance;
 const invalidated = () =>
   invalidate.mock.calls.map(([filters]) => filters?.queryKey);
 
-const ui = (target: InboundReceiptLineDto, state: InboundLineStateDto) => (
+const ui = (
+  target: InboundReceiptLineDto,
+  state: InboundLineStateDto,
+  reading: Partial<LimitProps> = {}
+) => (
   <QueryClientProvider client={client}>
     <CancelDialog
       line={target}
@@ -77,6 +82,7 @@ const ui = (target: InboundReceiptLineDto, state: InboundLineStateDto) => (
       limit={{ max: state.cancelableQty, onShelf: false, heldBy: [] }}
       open
       onOpenChange={onOpenChange}
+      {...reading}
     />
   </QueryClientProvider>
 );
@@ -182,17 +188,74 @@ describe('입고 취소 창', () => {
       )
     );
 
-    await userEvent.clear(quantity());
-    await userEvent.type(quantity(), '2');
-    expect(submit().disabled).toBe(true);
-    await userEvent.clear(quantity());
-    await userEvent.type(quantity(), '3');
+    expect(quantity().value).toBe('3');
+    expect(quantity().disabled).toBe(true);
     await userEvent.click(submit());
 
     await screen.findByText('이미 취소한 입고예요');
     expect(cancel.mock.calls[1]).toEqual(cancel.mock.calls[0]);
     expect(screen.queryByText(RESEND_NOTICE)).toBeNull();
     expect(submit().disabled).toBe(true);
+  });
+
+  it('키를 버리는 408 뒤에는 두 번 처리되지 않는다고 하지 않고 한도를 따른다', async () => {
+    jest
+      .mocked(inboundClient.cancel)
+      .mockRejectedValueOnce(
+        new CustomError({ message: '시간 초과', statusCode: 408 })
+      );
+    open();
+    await userEvent.click(submit());
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        '응답을 받지 못해 처리됐는지 알 수 없어요. 남은 수량을 확인해 주세요'
+      )
+    );
+    view.rerender(
+      ui(line(), lineStateOf({ canceledQty: 1, cancelableQty: 2 }))
+    );
+
+    expect(screen.queryByText(RESEND_NOTICE)).toBeNull();
+    expect(quantity().disabled).toBe(false);
+    expect(submit().disabled).toBe(true);
+  });
+
+  it('한도를 다시 못 읽으면 옛 까닭 대신 오류와 다시 시도를 보인다', async () => {
+    const onRetryLimit = jest.fn();
+    const blocked = lineStateOf({ canceledQty: 3, cancelableQty: 0 });
+
+    open({}, blocked);
+    screen.getByText('이미 취소한 입고예요');
+    view.rerender(
+      ui(line(), blocked, {
+        limitError: new Error('Network Error'),
+        onRetryLimit,
+      })
+    );
+
+    screen.getByText('취소할 수 있는 수량을 불러오지 못했어요');
+    expect(screen.queryByText('이미 취소한 입고예요')).toBeNull();
+    expect(submit().disabled).toBe(true);
+    await userEvent.click(screen.getByRole('button', { name: '다시 시도' }));
+    expect(onRetryLimit).toHaveBeenCalled();
+  });
+
+  it('한도가 0에서 늘면 수량 칸을 고르고, 그 뒤 다시 읽기로는 초점을 빼앗지 않는다', () => {
+    open({}, { cancelableQty: 0 });
+    expect(document.activeElement).not.toBe(quantity());
+
+    view.rerender(ui(line(), lineStateOf({ cancelableQty: 2 })));
+    expect(document.activeElement).toBe(quantity());
+
+    screen.getByRole('button', { name: '닫기' }).focus();
+    view.rerender(ui(line(), lineStateOf({ cancelableQty: 0 })));
+    view.rerender(
+      ui(line(), lineStateOf(), { limitError: new Error('Network Error') })
+    );
+    view.rerender(ui(line(), lineStateOf()));
+    expect(document.activeElement).toBe(
+      screen.getByRole('button', { name: '닫기' })
+    );
   });
 
   it('한도를 읽으면 수량 칸을 고른 채로 두고 Enter 로 보낸다', async () => {

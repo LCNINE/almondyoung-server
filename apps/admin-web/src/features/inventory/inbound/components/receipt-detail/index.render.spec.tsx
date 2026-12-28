@@ -624,7 +624,7 @@ describe('입고 상세', () => {
     expect(button('회송', '회송').disabled).toBe(true);
   });
 
-  it('회송 응답을 잃고 한도가 줄면 닫았다 열어도 같은 수량과 사유를 같은 키로 다시 보낸다', async () => {
+  it('회송 응답을 잃으면 한도가 줄어도 같은 요청만 다시 보내고, 닫았다 열면 새 한도로 시작한다', async () => {
     const send = jest.mocked(inboundClient.return);
 
     send.mockRejectedValueOnce(new Error('Network Error'));
@@ -633,20 +633,28 @@ describe('입고 상세', () => {
     await openAction('필튜브 핑크 회송');
     await waitFor(() => expect(button('회송', '회송').disabled).toBe(false));
     await fill('회송 사유 (선택)', '파손');
-    can(0);
+    can(2);
     await press('회송', '회송');
     await screen.findByText(RESEND_NOTICE);
+
+    expect(field('회송할 수량').value).toBe('3');
+    expect(field('회송할 수량').disabled).toBe(true);
+    expect(field('회송 사유 (선택)').value).toBe('파손');
+    expect(field('회송 사유 (선택)').disabled).toBe(true);
+
+    send.mockRejectedValueOnce(new Error('Network Error'));
+    await press('회송', '회송');
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    expect(send.mock.calls[1]).toEqual(send.mock.calls[0]);
+    await waitFor(() => expect(button('회송', '닫기').disabled).toBe(false));
 
     await press('회송', '닫기');
     await openAction('필튜브 핑크 회송');
-    await screen.findByText(RESEND_NOTICE);
-    expect(field('회송할 수량').value).toBe('3');
-    expect(field('회송 사유 (선택)').value).toBe('파손');
-    expect(field('회송 사유 (선택)').disabled).toBe(true);
-    await press('회송', '회송');
-
-    await waitFor(() => expect(toast.success).toHaveBeenCalled());
-    expect(send.mock.calls[1]).toEqual(send.mock.calls[0]);
+    await screen.findByText('2개까지 회송할 수 있어요.');
+    expect(screen.queryByText(RESEND_NOTICE)).toBeNull();
+    expect(field('회송할 수량').value).toBe('2');
+    expect(field('회송할 수량').disabled).toBe(false);
+    expect(field('회송 사유 (선택)').value).toBe('');
   });
 
   it('Enter 로 회송한다', async () => {

@@ -16,7 +16,11 @@ import { DetailButton } from './detail-button';
 
 const SMALL = cn(LIST_SMALL, 'text-[12px]');
 
-const SIGN_COLORS = { '+': 'text-[#e3231b]', '-': 'text-[#0000e6]', '': '' };
+export const SIGN_COLORS = {
+  '+': 'text-[#e3231b]',
+  '-': 'text-[#0000e6]',
+  '': '',
+};
 
 const name = (text: string | null) => (
   <span className="text-[#1b4f8f]">{text || '-'}</span>

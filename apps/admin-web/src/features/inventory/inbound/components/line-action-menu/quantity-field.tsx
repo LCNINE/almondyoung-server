@@ -1,7 +1,15 @@
-import { useEffect, useId, useRef, type ComponentProps } from 'react';
+import {
+  useEffect,
+  useId,
+  useRef,
+  type ComponentProps,
+  type RefObject,
+} from 'react';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { isCustomError } from '@/lib/api/customError';
 import { LoadError } from '../../../status/components/load-error';
+import { isUnknown } from '../../../status/utils/delete-reason';
 import {
   holdersText,
   limitText,
@@ -16,21 +24,28 @@ export type LimitProps = {
   onRetryLimit?: () => void;
 };
 
-/** 결과를 모르는 채 끝난 요청. 같은 내용으로 다시 보내면 같은 멱등 키가 나간다 */
-export type UnsureRequest = {
-  lineId: string;
-  quantity: number;
-  reason?: string;
-};
+/** 멱등 훅이 키를 지키는 실패. 같은 내용으로 다시 보내도 두 번 처리되지 않는다 */
+export const canResend = (err: unknown) =>
+  !isCustomError(err) || err.statusCode >= 500;
+
+export function failureText(err: unknown, fallback: string) {
+  if (canResend(err)) return '응답을 받지 못했어요';
+
+  if (isUnknown(err)) {
+    return '응답을 받지 못해 처리됐는지 알 수 없어요. 남은 수량을 확인해 주세요';
+  }
+
+  return err instanceof Error ? err.message : fallback;
+}
 
 export function quantityOf(
   text: string,
   limit: LineLimit | null,
-  unsure: UnsureRequest | null
+  unsure: boolean
 ) {
   const quantity = Number(text);
 
-  if (unsure && quantity === unsure.quantity) return quantity;
+  if (unsure) return quantity;
 
   const valid =
     !!limit &&
@@ -48,12 +63,16 @@ export function QuantityField({
   limitError,
   onRetryLimit,
   unsure,
+  focused,
   disabled,
   onChange,
 }: LimitProps & {
   work: '취소' | '회송';
   value: string;
-  unsure: UnsureRequest | null;
+  /** 결과를 모르는 동안에는 보낸 그대로만 다시 보낸다 */
+  unsure: boolean;
+  /** 초점은 창을 연 뒤 처음 적을 수 있게 된 때 한 번만 준다 */
+  focused: RefObject<boolean>;
   disabled: boolean;
   onChange: (value: string) => void;
 }) {
@@ -88,12 +107,13 @@ export function QuantityField({
         <Label htmlFor={id}>{work}할 수량</Label>
         <FocusedInput
           id={id}
+          focused={focused}
           type="number"
           min={1}
           max={limit?.max}
           aria-describedby={`${id}-limit`}
           value={value}
-          disabled={disabled || (!unsure && limit?.max === 0)}
+          disabled={disabled || unsure || limit?.max === 0}
           onChange={(e) => onChange(e.target.value)}
         />
       </div>
@@ -101,13 +121,20 @@ export function QuantityField({
   );
 }
 
-function FocusedInput(props: ComponentProps<typeof Input>) {
+function FocusedInput({
+  focused,
+  disabled,
+  ...props
+}: ComponentProps<typeof Input> & { focused: RefObject<boolean> }) {
   const ref = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    if (disabled || focused.current) return;
+
+    focused.current = true;
     ref.current?.focus();
     ref.current?.select();
-  }, []);
+  }, [disabled, focused]);
 
-  return <Input ref={ref} {...props} />;
+  return <Input ref={ref} disabled={disabled} {...props} />;
 }

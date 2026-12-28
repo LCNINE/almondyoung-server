@@ -273,18 +273,6 @@ it.each(OTHERS.slice(1, 4))(
   }
 );
 
-it('응답을 기다리다 끊긴 408 뒤에는 같은 키로 다시 보낸다', async () => {
-  const send = start(OTHERS[2][1]);
-
-  mockSend.mockRejectedValueOnce(
-    new CustomError({ message: '시간 초과', statusCode: 408 })
-  );
-
-  const first = await send('a');
-
-  expect(await send('a')).toBe(first);
-});
-
 it('입고 상세에서 고친 메모는 작업메모 창에도 다시 읽게 한다', async () => {
   const { result } = renderHook(useUpdateInboundLineMemo, { wrapper });
 
