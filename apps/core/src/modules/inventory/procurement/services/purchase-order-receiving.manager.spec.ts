@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { ConflictError } from '@app/shared';
 import { createGlobalValidationPipe } from '../../../../platform/http/validation-pipe';
 import { withStockEventEdits } from '../../core/services/stock-event-edits';
 import { wmsTables } from '../../schema/inventory.schema';
@@ -7,7 +8,7 @@ import { PurchaseOrderReceivingManager } from './purchase-order-receiving.manage
 
 jest.mock('../../core/services/stock-event-edits', () => ({ withStockEventEdits: jest.fn() }));
 
-function build(line: Record<string, unknown> = {}) {
+function build(line: Record<string, unknown> = {}, poStatus = 'confirmed') {
   const purchaseOrderLine = {
     poId: 'po',
     skuId: 'sku',
@@ -22,7 +23,7 @@ function build(line: Record<string, unknown> = {}) {
     if (table === wmsTables.purchaseOrderReceiptLines)
       return [{ poId: 'po', skuId: 'sku', receiptLineId: 'receipt-line', eventId: 'event' }];
     if (table === wmsTables.purchaseOrders) {
-      return [{ id: 'po', status: 'confirmed', sourceWarehouseId: 'warehouse', supplierId: 'supplier' }];
+      return [{ id: 'po', status: poStatus, sourceWarehouseId: 'warehouse', supplierId: 'supplier' }];
     }
 
     return [purchaseOrderLine];
@@ -65,17 +66,20 @@ function build(line: Record<string, unknown> = {}) {
   const cancelLine = jest.fn<Promise<unknown>, [{ quantity?: number; eventKey: string }, unknown]>((input) =>
     Promise.resolve({ skuId: 'sku', eventId: 'event', quantity: input.quantity ?? 10 }),
   );
+  const increaseLine = jest.fn<Promise<unknown>, unknown[]>().mockResolvedValue({});
+  const refresh = jest.fn();
+  const recalculate = jest.fn();
   const recordArrival = jest.fn<Promise<unknown>, [{ lines: unknown[] }, unknown]>().mockResolvedValue({
     receipt: { id: 'receipt' },
     lines: [{ id: 'receipt-line', skuId: 'sku', quantity: 2 }],
   });
   const manager = new PurchaseOrderReceivingManager(
     {} as never,
-    { cancelLine, recordArrival } as never,
+    { cancelLine, increaseLine, recordArrival } as never,
     { withIdempotency } as never,
-    { refresh: jest.fn() } as never,
+    { refresh } as never,
     {} as never,
-    { recalculateAndPublishForSkus: jest.fn() } as never,
+    { recalculateAndPublishForSkus: recalculate } as never,
   );
   jest.mocked(withStockEventEdits).mockImplementation((_tx, _input, fn) => {
     order.push('event lock');
@@ -90,6 +94,9 @@ function build(line: Record<string, unknown> = {}) {
     manager,
     cancel,
     cancelLine,
+    increaseLine,
+    refresh,
+    recalculate,
     recordArrival,
     saved,
     order,
@@ -167,6 +174,57 @@ describe('PurchaseOrderReceivingManager.cancelReceiptLine', () => {
     await cancel({ idempotencyKey: 'key', ...dto }, 'actor');
 
     expect(bodyOf()).toBe(expected);
+  });
+});
+
+describe('PurchaseOrderReceivingManager.changeReceiptLineQuantity', () => {
+  const change = (built: ReturnType<typeof build>, delta: number) =>
+    built.manager.changeReceiptLineQuantity({ receiptLineId: 'receipt-line', delta, eventKey: 'k' }, built.tx as never);
+
+  it('줄이면 그만큼 취소하고 미입고로 돌린다', async () => {
+    const built = build();
+
+    await change(built, -7);
+
+    expect(built.cancelLine.mock.calls[0][0]).toEqual({
+      receiptLineId: 'receipt-line',
+      quantity: 7,
+      eventKey: 'k',
+      expected: { source: 'purchase_order' },
+    });
+    expect(built.saved).toEqual([{ receivedQty: 3 }]);
+    expect(built.increaseLine).not.toHaveBeenCalled();
+    expect(built.refresh).toHaveBeenCalledWith('po', built.tx);
+    expect(built.recalculate).toHaveBeenCalledWith(['sku'], built.tx);
+  });
+
+  it('남은 수량까지 늘리면 받은 수도 늘어난다', async () => {
+    const built = build({ receivedQty: 17 });
+
+    await change(built, 3);
+
+    expect(built.increaseLine.mock.calls[0][0]).toEqual({
+      receiptLineId: 'receipt-line',
+      quantity: 3,
+      eventKey: 'k',
+      expected: { source: 'purchase_order' },
+    });
+    expect(built.saved).toEqual([{ receivedQty: 20 }]);
+    expect(built.order).toEqual(['row lock', 'row lock']);
+  });
+
+  it.each([
+    [3, { receivedQty: 17 }, 'confirmed'],
+    [0, { receivedQty: 17, closedAt: new Date() }, 'confirmed'],
+    [0, { receivedQty: 17 }, 'cancelled'],
+  ])('남은 수량 %i개를 넘겨 늘릴 수 없다', async (remaining, line, status) => {
+    const built = build(line, status);
+    const changed = change(built, 4);
+
+    await expect(changed).rejects.toBeInstanceOf(ConflictError);
+    await expect(changed).rejects.toThrow(`발주에 남은 수량은 ${remaining}개예요. 넘는 수량은 직접 입고로 받아 주세요`);
+    expect(built.increaseLine).not.toHaveBeenCalled();
+    expect(built.saved).toEqual([]);
   });
 });
 

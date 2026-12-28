@@ -22,7 +22,7 @@ import {
 } from '../dto/purchase-order/receiving.dto';
 import { PurchaseOrderHeaderDeriver } from './purchase-order-header.deriver';
 import { PurchaseOrderReader } from './purchase-order.reader';
-import { acceptsChanges, outstandingQty } from './purchase-order-status.rules';
+import { acceptsChanges, outstandingQty, overReceivableMessage, receivableQty } from './purchase-order-status.rules';
 import { planInspection } from './purchase-order-inspection.rules';
 
 const STATUS_LABEL = {
@@ -33,6 +33,12 @@ const STATUS_LABEL = {
 } as const;
 
 import { ProductSellableQuantityService } from '../../product-sellable-quantity/services/product-sellable-quantity.service';
+
+interface ReceiptLink {
+  poId: string;
+  skuId: string;
+  eventId: string | null;
+}
 
 /**
  * 발주 수령 정산. 현장 작업(회차·원장)은 입고 커널에 맡기고 발주 라인 카운터와 링크를 원자적으로 갱신한다.
@@ -262,22 +268,11 @@ export class PurchaseOrderReceivingManager {
         ? warehouseRequest({ ...dto, receiptLineId } as CancelPurchaseOrderReceiptLineDto, actorId)
         : { receiptLineId, ...(quantity !== undefined && { quantity }) },
       async (trx) => {
-        const links = wmsTables.purchaseOrderReceiptLines;
-        const receiptLines = wmsTables.inboundReceiptLines;
-        const [link] = await trx
-          .select({ poId: links.poId, skuId: links.skuId, eventId: receiptLines.eventId })
-          .from(links)
-          .innerJoin(receiptLines, eq(receiptLines.id, links.receiptLineId))
-          .where(eq(links.receiptLineId, receiptLineId))
-          .limit(1);
-        if (!link) throw new NotFoundError('발주 입고 라인이 아닙니다');
-
+        const link = await this.findReceiptLink(receiptLineId, trx);
         const edit = { eventIds: link.eventId ? [link.eventId] : [], work: '입고 취소' as const, actorId };
 
         return withStockEventEdits(trx, edit, async () => {
-          await this.lockHeader(trx, link.poId);
-          const [line] = await this.lockLines(trx, link.poId, [link.skuId]);
-          if (!line) throw new Error(`linked purchase order line vanished: ${link.poId}/${link.skuId}`);
+          const { line } = await this.lockLinkedOrder(link, trx);
           const cancelled = await this.kernel.cancelLine(
             {
               receiptLineId,
@@ -287,19 +282,61 @@ export class PurchaseOrderReceivingManager {
             },
             trx,
           );
-          await trx
-            .update(wmsTables.purchaseOrderLines)
-            .set({ receivedQty: line.receivedQty - cancelled.quantity })
-            .where(
-              and(eq(wmsTables.purchaseOrderLines.poId, link.poId), eq(wmsTables.purchaseOrderLines.skuId, link.skuId)),
-            );
-          await this.headerDeriver.refresh(link.poId, trx);
-          await this.productSellableQuantity.recalculateAndPublishForSkus([link.skuId], trx);
+          await this.settleReceivedQty(line, -cancelled.quantity, trx);
+
           return { poId: link.poId, skuId: link.skuId, quantity: cancelled.quantity, receiptLineId };
         });
       },
       tx,
     );
+  }
+
+  /** 발주로 받은 줄의 수량을 고친다. 늘리면 발주에 남은 수량까지만 받는다. 재고 기록의 수정 잠금은 부르는 쪽이 잡는다. */
+  async changeReceiptLineQuantity(
+    { receiptLineId, delta, eventKey }: { receiptLineId: string; delta: number; eventKey: string },
+    tx: DbTx,
+  ): Promise<void> {
+    const { po, line } = await this.lockLinkedOrder(await this.findReceiptLink(receiptLineId, tx), tx);
+    const remaining = receivableQty(po.status, line);
+    const change = {
+      receiptLineId,
+      quantity: Math.abs(delta),
+      eventKey,
+      expected: { source: 'purchase_order' as const },
+    };
+
+    if (delta > remaining) {
+      throw new ConflictError(overReceivableMessage(remaining));
+    }
+
+    if (delta > 0) {
+      await this.kernel.increaseLine(change, tx);
+    } else {
+      await this.kernel.cancelLine(change, tx);
+    }
+
+    await this.settleReceivedQty(line, delta, tx);
+  }
+
+  /** 발주로 받은 줄을 고치기 전에 발주와 발주 줄을 먼저 잠근다. */
+  async lockReceiptLineOrder(receiptLineId: string, tx: DbTx): Promise<void> {
+    await this.lockLinkedOrder(await this.findReceiptLink(receiptLineId, tx), tx);
+  }
+
+  /** 발주로 받은 줄을 앞으로 더 늘릴 수 있는 수량. 발주 입고가 아니면 null */
+  async receivableForReceiptLine(receiptLineId: string, tx: DbTx): Promise<number | null> {
+    const links = wmsTables.purchaseOrderReceiptLines;
+    const orders = wmsTables.purchaseOrders;
+    const lines = wmsTables.purchaseOrderLines;
+    const [found] = await tx
+      .select({ status: orders.status, line: lines })
+      .from(links)
+      .innerJoin(orders, eq(orders.id, links.poId))
+      .innerJoin(lines, and(eq(lines.poId, links.poId), eq(lines.skuId, links.skuId)))
+      .where(eq(links.receiptLineId, receiptLineId))
+      .limit(1);
+
+    return found ? receivableQty(found.status, found.line) : null;
   }
 
   async shortCloseLine(
@@ -359,6 +396,38 @@ export class PurchaseOrderReceivingManager {
 
       return this.reader.findById(poId, trx);
     }, tx);
+  }
+
+  private async findReceiptLink(receiptLineId: string, tx: DbTx): Promise<ReceiptLink> {
+    const links = wmsTables.purchaseOrderReceiptLines;
+    const receiptLines = wmsTables.inboundReceiptLines;
+    const [link] = await tx
+      .select({ poId: links.poId, skuId: links.skuId, eventId: receiptLines.eventId })
+      .from(links)
+      .innerJoin(receiptLines, eq(receiptLines.id, links.receiptLineId))
+      .where(eq(links.receiptLineId, receiptLineId))
+      .limit(1);
+    if (!link) throw new NotFoundError('발주 입고 라인이 아닙니다');
+
+    return link;
+  }
+
+  private async lockLinkedOrder({ poId, skuId }: ReceiptLink, tx: DbTx) {
+    const po = await this.lockHeader(tx, poId);
+    const [line] = await this.lockLines(tx, poId, [skuId]);
+    if (!line) throw new Error(`linked purchase order line vanished: ${poId}/${skuId}`);
+
+    return { po, line };
+  }
+
+  private async settleReceivedQty(line: PurchaseOrderLine, delta: number, tx: DbTx): Promise<void> {
+    const lines = wmsTables.purchaseOrderLines;
+    await tx
+      .update(lines)
+      .set({ receivedQty: line.receivedQty + delta })
+      .where(and(eq(lines.poId, line.poId), eq(lines.skuId, line.skuId)));
+    await this.headerDeriver.refresh(line.poId, tx);
+    await this.productSellableQuantity.recalculateAndPublishForSkus([line.skuId], tx);
   }
 
   private async lockReceivableHeader(tx: DbTx, poId: string, warehouseId: string): Promise<PurchaseOrder> {

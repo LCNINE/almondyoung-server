@@ -32,6 +32,13 @@ export function outstandingQty(line: LineSettlement): number {
   return Math.max(0, (line.orderedQty ?? 0) - line.receivedQty);
 }
 
+/** 발주에서 더 받을 수 있는 수량. 취소된 발주는 받지 않는다. */
+export const receivableQty = (poStatus: PurchaseOrderStatus, line: LineSettlement): number =>
+  poStatus === 'cancelled' ? 0 : outstandingQty(line);
+
+export const overReceivableMessage = (remaining: number): string =>
+  `발주에 남은 수량은 ${remaining}개예요. 넘는 수량은 직접 입고로 받아 주세요`;
+
 export type ReceivingProgress = 'awaiting' | 'received' | 'short_closed';
 export function lineReceivingProgress(line: LineSettlement): ReceivingProgress | null {
   if (line.status !== 'ordered') return null;

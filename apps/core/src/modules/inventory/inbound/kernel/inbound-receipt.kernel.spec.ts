@@ -555,6 +555,266 @@ describe('InboundReceiptKernel.returnLine', () => {
   });
 });
 
+/** 줄과 회차를 들고 있는 늘리기·창고 이동용 커널 */
+function buildEdit(
+  counters: Partial<LineCounters & { source: string; originLocationId: string | null }> = {},
+  options: { siblings?: LineCounters[]; originActive?: boolean; onHand?: number } = {},
+) {
+  const steps: string[] = [];
+  recordLocks(steps, [shelf('zone', { isActive: options.originActive ?? true })]);
+  const line = {
+    id: 'line',
+    receiptId: 'receipt',
+    skuId: 'sku',
+    source: 'direct',
+    originLocationId: 'zone',
+    eventId: 'receive',
+    quantity: 10,
+    putawayFromOriginQty: 0,
+    returnedQty: 0,
+    canceledQty: 0,
+    ...counters,
+  };
+  const occurredAt = new Date('2026-12-20T00:00:00Z');
+  const receipt = {
+    id: 'receipt',
+    warehouseId: 'old',
+    status: 'posted',
+    method: 'simple',
+    totalQuantity: 30,
+    occurredAt,
+    journalId: 'journal',
+  };
+  const logs: Record<string, unknown>[] = [];
+  const created: Record<string, unknown>[] = [];
+  const tx = {
+    select: () => ({
+      from: (table: unknown) => ({
+        where: () => {
+          const isLine = table === wmsTables.inboundReceiptLines;
+          const rows = isLine ? [{ ...line }] : [{ ...receipt }];
+          // 줄을 옮긴 뒤 옛 회차에 남은 줄을 묻는다
+          const left = isLine && line.receiptId !== 'receipt' ? (options.siblings ?? []) : rows;
+          const query = {
+            limit: () => query,
+            for: (strength: string) => {
+              steps.push(`${isLine ? 'line' : 'receipt'} ${strength}`);
+
+              return Promise.resolve(rows);
+            },
+            then: (resolve: (value: unknown[]) => unknown) => Promise.resolve(left).then(resolve),
+          };
+
+          return query;
+        },
+      }),
+    }),
+    update: (table: unknown) => ({
+      set: (values: Record<string, unknown>) => ({
+        where: () => {
+          const isLine = table === wmsTables.inboundReceiptLines;
+          steps.push(`write ${isLine ? 'line' : 'receipt'}`);
+          Object.assign(isLine ? line : receipt, values);
+
+          return Promise.resolve();
+        },
+      }),
+    }),
+    insert: (table: unknown) => ({
+      values: (value: Record<string, unknown>) => {
+        if (table === wmsTables.inboundWorkLogs) {
+          logs.push(value);
+
+          return Promise.resolve();
+        }
+
+        created.push(value);
+
+        return { returning: () => Promise.resolve([{ ...value, id: 'new-receipt' }]) };
+      },
+    }),
+  };
+  const step = (name: string, value?: object) =>
+    jest.fn<Promise<object | undefined>, unknown[]>(() => {
+      steps.push(name);
+
+      return Promise.resolve(value);
+    });
+  const command = { receive: step('receive', { eventId: 'added' }) };
+  const eventStore = {
+    lockAllocationBoxes: step('boxes'),
+    assertRemovable: step('removable'),
+    createEvent: step('create', { id: 'moved' }),
+  };
+  const kernel = new InboundReceiptKernel(
+    command as never,
+    {
+      ensureSystemLocations: step('system locations'),
+      getSystemLocationByRole: () => Promise.resolve({ id: 'new-zone' }),
+    } as never,
+    eventStore as never,
+    {
+      getAvailability: () => Promise.resolve({ onHandQty: options.onHand ?? line.quantity - line.canceledQty }),
+    } as never,
+  );
+  const increase = (quantity: number, source: 'direct' | 'purchase_order' = 'direct') =>
+    kernel.increaseLine({ receiptLineId: 'line', quantity, eventKey: 'edit-key', expected: { source } }, tx as never);
+  const move = (toWarehouseId = 'new') =>
+    kernel.moveLineWarehouse({ receiptLineId: 'line', toWarehouseId, eventKey: 'move-key' }, tx as never);
+
+  return { kernel, tx, increase, move, line, receipt, logs, created, steps, command, eventStore, occurredAt };
+}
+
+describe('InboundReceiptKernel.increaseLine', () => {
+  it('원위치에 새 입고 이벤트를 쓰고 줄과 회차의 수량을 늘린다', async () => {
+    const { increase, line, receipt, logs, steps, command, eventStore } = buildEdit({ putawayFromOriginQty: 2 });
+
+    await expect(increase(5)).resolves.toEqual({ skuId: 'sku', eventId: 'added', quantity: 5 });
+
+    expect(command.receive.mock.calls[0][0]).toMatchObject({
+      skuId: 'sku',
+      toWarehouseId: 'old',
+      toLocationId: 'zone',
+      quantity: 5,
+      idempotencyKey: 'edit-key',
+      correctsEventId: 'receive',
+      requireNewEvent: true,
+    });
+    expect(eventStore.lockAllocationBoxes.mock.calls[0][0]).toEqual([{ skuId: 'sku', warehouseId: 'old', delta: 5 }]);
+    expect(line.quantity).toBe(15);
+    expect(receipt.totalQuantity).toBe(35);
+    expect(logs).toEqual([expect.objectContaining({ type: 'INBOUND', lineId: 'line', quantity: 5, eventId: 'added' })]);
+    expect(steps).toEqual([
+      'line update',
+      'receipt no key update',
+      'boxes',
+      'stock',
+      'variants sku',
+      'locations zone',
+      'receive',
+      'write line',
+      'write receipt',
+    ]);
+  });
+
+  it('다른 문서가 받은 줄, 1개 미만, 전부 취소한 줄, 안 쓰는 선반은 재고를 늘리지 않는다', async () => {
+    for (const [built, quantity] of [
+      [buildEdit({ source: 'purchase_order' }), 1],
+      [buildEdit({ source: 'inbound_shipment' }), 1],
+      [buildEdit(), 0],
+      [buildEdit({ canceledQty: 10 }), 1],
+      [buildEdit({}, { originActive: false }), 1],
+    ] as const) {
+      await expect(built.increase(quantity)).rejects.toThrow();
+      expect(built.command.receive).not.toHaveBeenCalled();
+      expect(built.line.quantity).toBe(10);
+    }
+  });
+});
+
+describe('InboundReceiptKernel.moveLineWarehouse', () => {
+  it('남은 수량을 새 창고 입고존으로 옮기고 줄은 옛 회차를 이은 새 회차로 간다', async () => {
+    const { move, line, receipt, created, steps, eventStore, occurredAt } = buildEdit({ canceledQty: 3 });
+
+    await move();
+
+    expect(created).toEqual([
+      {
+        method: 'simple',
+        warehouseId: 'new',
+        locationId: 'new-zone',
+        occurredAt,
+        status: 'posted',
+        totalQuantity: 10,
+        journalId: 'journal',
+      },
+    ]);
+    expect(line).toMatchObject({
+      receiptId: 'new-receipt',
+      originLocationId: 'new-zone',
+      quantity: 10,
+      canceledQty: 3,
+    });
+    expect(receipt).toMatchObject({ status: 'voided', totalQuantity: 0 });
+    expect(eventStore.createEvent.mock.calls[0][0]).toMatchObject({
+      skuId: 'sku',
+      fromWarehouseId: 'old',
+      fromLocationId: 'zone',
+      fromState: 'ON_HAND',
+      toWarehouseId: 'new',
+      toLocationId: 'new-zone',
+      toState: 'ON_HAND',
+      transitionType: 'MOVE',
+      quantity: 7,
+      idempotencyKey: 'move-key',
+      correctsEventId: 'receive',
+      requireNewEvent: true,
+    });
+    expect(steps.indexOf('write line')).toBeLessThan(steps.indexOf('create'));
+  });
+
+  it('두 창고의 상자를 먼저, 그다음 두 창고의 재고를 한 번에 잠근다', async () => {
+    const { move, steps, eventStore } = buildEdit();
+
+    await move();
+
+    expect(eventStore.lockAllocationBoxes.mock.calls[0][0]).toEqual([
+      { skuId: 'sku', warehouseId: 'old', delta: -10 },
+      { skuId: 'sku', warehouseId: 'new', delta: 10 },
+    ]);
+    expect(jest.mocked(acquireStockAvailabilityLocks).mock.calls[0][1]).toEqual([
+      expect.objectContaining({ skuId: 'sku', warehouseId: 'old' }),
+      expect.objectContaining({ skuId: 'sku', warehouseId: 'new' }),
+    ]);
+    expect(steps.slice(0, 5)).toEqual(['line update', 'receipt no key update', 'boxes', 'stock', 'stock']);
+    expect(steps.indexOf('removable')).toBeLessThan(steps.indexOf('variants sku'));
+    expect(steps.indexOf('variants sku')).toBeLessThan(steps.indexOf('system locations'));
+  });
+
+  it('수량까지 함께 바꿀 때 미리 잠그면 새 창고에는 바뀐 수량이 들어온다고 본다', async () => {
+    const { kernel, tx, eventStore } = buildEdit();
+
+    await kernel.lockLineMove({ receiptLineId: 'line', toWarehouseId: 'new', quantity: 15 }, tx as never);
+
+    expect(eventStore.lockAllocationBoxes.mock.calls[0][0]).toEqual([
+      { skuId: 'sku', warehouseId: 'old', delta: -10 },
+      { skuId: 'sku', warehouseId: 'new', delta: 15 },
+    ]);
+  });
+
+  it('옛 회차에 다른 줄이 남아 있으면 그 줄의 합계만 남긴다', async () => {
+    const sibling = { quantity: 20, putawayFromOriginQty: 0, returnedQty: 0, canceledQty: 4 };
+    const { move, receipt } = buildEdit({}, { siblings: [sibling] });
+
+    await move();
+
+    expect(receipt).toMatchObject({ status: 'posted', totalQuantity: 20 });
+  });
+
+  it.each([
+    ['선반에 넣은 줄', { putawayFromOriginQty: 2 }, 'new'],
+    ['회송한 줄', { returnedQty: 2 }, 'new'],
+    ['전부 취소한 줄', { canceledQty: 10 }, 'new'],
+    ['선적 상자로 받은 줄', { source: 'inbound_shipment' }, 'new'],
+    ['같은 창고', {}, 'OLD'],
+  ])('%s은 옮기지 않는다', async (_name, counters, to) => {
+    const { move, eventStore, created } = buildEdit(counters);
+
+    await expect(move(to)).rejects.toBeInstanceOf(ConflictError);
+    expect(created).toEqual([]);
+    expect(eventStore.createEvent).not.toHaveBeenCalled();
+  });
+
+  it('작업 중인 주문이 잡은 재고면 아무것도 쓰지 않는다', async () => {
+    const { move, eventStore, created, line } = buildEdit();
+    eventStore.assertRemovable.mockRejectedValue(new ConflictError('잡은 재고'));
+
+    await expect(move()).rejects.toThrow('잡은 재고');
+    expect(created).toEqual([]);
+    expect(line.receiptId).toBe('receipt');
+  });
+});
+
 interface BatchLine {
   id: string;
   skuId: string;
