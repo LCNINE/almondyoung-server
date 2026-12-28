@@ -288,7 +288,7 @@ describeIfDb('발행과 드래프트 수정의 잠금과 되돌리기 (실 Postg
         }),
       ).rejects.toMatchObject({ variantIds: [variantId] });
       await expect(versions.publishVersion(draftId, userId, undefined, {})).rejects.toThrow(
-        'Only draft or inactive versions can be published',
+        '이미 판매 중인 상품이에요',
       );
     });
   });

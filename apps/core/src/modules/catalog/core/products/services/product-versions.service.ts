@@ -391,8 +391,8 @@ export class ProductVersionsService {
         throw new ConflictError('일괄 등록 세션이 관리하는 상품입니다. 세션 화면에서 일괄 발행해 주세요.');
       }
 
-      if (version.status !== 'draft' && version.status !== 'inactive') {
-        throw new BadRequestException('Only draft or inactive versions can be published');
+      if (version.status === 'active') {
+        throw new BadRequestException('이미 판매 중인 상품이에요. 새로고침해서 확인해 주세요.');
       }
 
       const isOwnerChanged =

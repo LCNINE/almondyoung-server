@@ -403,10 +403,8 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
       it('재고 연결 칸을 보내지 않는 예전 화면은 지금처럼 거절한다', async () => {
         const { publish, findUnapplied } = prepareActive([]);
 
-        await expect(publish({ expectedActiveVersionId: 'live' })).rejects.toThrow(
-          'Only draft or inactive versions can be published',
-        );
-        await expect(publish()).rejects.toThrow('Only draft or inactive versions can be published');
+        await expect(publish({ expectedActiveVersionId: 'live' })).rejects.toThrow('이미 판매 중인 상품이에요');
+        await expect(publish()).rejects.toThrow('이미 판매 중인 상품이에요');
         expect(findUnapplied).not.toHaveBeenCalled();
       });
     });
@@ -621,7 +619,7 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
       .mockResolvedValueOnce({ ...version, status: 'active' } as any);
     const tx = { update: jest.fn() } as any;
 
-    await expect(service.publishVersion('version', 'user', tx)).rejects.toThrow('Only draft or inactive');
+    await expect(service.publishVersion('version', 'user', tx)).rejects.toThrow('이미 판매 중인 상품이에요');
 
     expect(lockProductMasters).toHaveBeenCalledWith(tx, ['master']);
     expect(read).toHaveBeenCalledTimes(2);
