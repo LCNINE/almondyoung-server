@@ -8,6 +8,8 @@ import {
   useQueryClient,
   type QueryClient,
 } from '@tanstack/react-query';
+import { parseServerError } from '@/lib/api/server-error';
+import { matchingQueryKeys } from '../matching/query-keys';
 import { productQueryKeys } from './query-keys';
 import { products } from '@/lib/api/domains';
 import { channelListingsClient } from '@/lib/api/domains/products/channel-listings.client';
@@ -184,6 +186,9 @@ export const useCreateMaster = () => {
     mutationFn: () => products.masters.create(),
     onSuccess: () => {
       queryClient.invalidateQueries({
+        queryKey: productQueryKeys.myDraftsLists,
+      });
+      queryClient.invalidateQueries({
         queryKey: productQueryKeys.masters,
       });
     },
@@ -198,6 +203,9 @@ export const useCopyMaster = () => {
     mutationFn: ({ masterId, versionId }: { masterId: string; versionId?: string }) =>
       products.masters.copy(masterId, versionId),
     onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: productQueryKeys.myDraftsLists,
+      });
       queryClient.invalidateQueries({
         queryKey: productQueryKeys.masters,
       });
@@ -593,6 +601,9 @@ function invalidateProductVersionLifecycleQueries(
   versionId: string
 ) {
   queryClient.invalidateQueries({
+    queryKey: productQueryKeys.myDraftsLists,
+  });
+  queryClient.invalidateQueries({
     queryKey: productQueryKeys.masters,
   });
   queryClient.invalidateQueries({
@@ -630,6 +641,9 @@ export const useCreateMasterDraftVersion = () => {
       dto: CreateDraftVersionDto;
     }) => products.versions.createDraft(masterId, dto),
     onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({
+        queryKey: productQueryKeys.myDraftsLists,
+      });
       queryClient.invalidateQueries({
         queryKey: productQueryKeys.masterVersions(variables.masterId),
       });
@@ -674,8 +688,21 @@ export const useUpdateMasterVersion = () => {
 };
 useUpdateMasterVersion.permission = ['catalog.product.write'] as const satisfies PermissionRequirement;
 
+const ALREADY_PUBLISHED = ['HELD_STOCK_NOT_APPLIED', 'VERSION_REPLACED'];
+
 export const usePublishProductVersion = () => {
   const queryClient = useQueryClient();
+
+  function refresh({
+    masterId,
+    versionId,
+  }: {
+    masterId: string;
+    versionId: string;
+  }) {
+    invalidateProductVersionLifecycleQueries(queryClient, masterId, versionId);
+    queryClient.invalidateQueries({ queryKey: matchingQueryKeys.all });
+  }
 
   return useMutation({
     mutationFn: ({
@@ -696,12 +723,11 @@ export const usePublishProductVersion = () => {
         expectedOwnerId,
         heldStock,
       }),
-    onSuccess: (_, variables) => {
-      invalidateProductVersionLifecycleQueries(
-        queryClient,
-        variables.masterId,
-        variables.versionId
-      );
+    onSuccess: (_, variables) => refresh(variables),
+    onError: (error, variables) => {
+      if (ALREADY_PUBLISHED.includes(parseServerError(error).code ?? '')) {
+        refresh(variables);
+      }
     },
   });
 };

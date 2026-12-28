@@ -37,8 +37,9 @@ export const productQueryKeys = {
   master: (id: string) => [...productQueryKeys.masters, id] as const,
   masterPricePreview: (id: string) =>
     [...productQueryKeys.master(id), 'price-preview'] as const,
+  myDraftsLists: ['product-versions', 'my-drafts'] as const,
   myDrafts: (query: Record<string, any>) =>
-    ['product-versions', 'my-drafts', query] as const,
+    [...productQueryKeys.myDraftsLists, query] as const,
 
   // 제품 변형 관련
   variants: ['variants'] as const,
