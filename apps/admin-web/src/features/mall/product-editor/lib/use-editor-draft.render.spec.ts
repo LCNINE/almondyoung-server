@@ -67,6 +67,7 @@ function setup(loaded = loadedFixture()) {
       masterId: 'm-1',
       versionId: 'ver-1',
       loaded,
+      viewOnly: null,
       getForm: draft.getForm,
       updateForm: draft.updateForm,
       markGone: draft.markGone,

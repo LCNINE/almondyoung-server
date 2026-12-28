@@ -9,6 +9,7 @@ import { takeSeed } from './seed-store';
 
 export function useEditorSeed(
   versionId: string,
+  isBlocked: boolean,
   state: SaveState,
   areSkusLinked: (skuIds: string[]) => boolean,
   edit: (change: (draft: EditorDraft) => EditorDraft) => void
@@ -18,7 +19,7 @@ export function useEditorSeed(
   const [linking, setLinking] = useState<string[]>([]);
 
   useLayoutEffect(() => {
-    const seed = takeSeed(versionId);
+    const seed = isBlocked ? null : takeSeed(versionId);
 
     if (!seed) {
       return;
@@ -33,7 +34,7 @@ export function useEditorSeed(
         seed.name ? '이제 가격을 써 주세요.' : '이제 상품명과 가격을 써 주세요.'
       );
     }
-  }, [versionId, edit]);
+  }, [versionId, isBlocked, edit]);
 
   useEffect(() => {
     if (linking.length > 0 && state === 'saved' && areSkusLinked(linking)) {

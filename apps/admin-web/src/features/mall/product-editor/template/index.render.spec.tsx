@@ -21,6 +21,11 @@ import type { SaveState } from '../lib/save-queue';
 import { putSeed } from '../lib/seed-store';
 import { undoToast } from '../lib/undo-toast.fixture';
 import { loadedFixture, versionFixture } from '../lib/version.fixture';
+import {
+  BLOCK_REASONS,
+  type ViewOnly,
+  type WriteBlock,
+} from '../lib/editor-saver';
 import { ProductEditor } from './index';
 
 const mockPush = jest.fn();
@@ -38,7 +43,9 @@ const reload = jest.fn();
 const mockPrepare = jest.fn();
 const mockReportRefusal = jest.fn();
 let mockOwnerId: string | null = 'me';
-let mockTakenOver = false;
+const mockDelete = jest.fn();
+let mockMe: string | undefined = 'me';
+let mockBlock: WriteBlock | null = null;
 let mockHeldStock = false;
 let mockLinked: string[] = [];
 let mockHeldIds: ReadonlySet<string> = new Set();
@@ -109,7 +116,7 @@ jest.mock('react-easy-crop', () => ({
   },
 }));
 jest.mock('@/lib/services/auth/queries', () => ({
-  useMe: () => ({ data: { id: 'me' } }),
+  useMe: () => ({ data: mockMe && { id: mockMe } }),
 }));
 jest.mock('@/lib/services/users/queries', () => ({
   useStaffNames: () => ({ data: new Map([['staff-1', '김직원']]) }),
@@ -121,7 +128,7 @@ jest.mock('@/lib/services/products/mutations', () => ({
     { permission: ['catalog.product.write'] }
   ),
   useDeleteDraftProductVersion: Object.assign(
-    () => ({ mutateAsync: jest.fn(), isPending: false }),
+    () => ({ mutateAsync: mockDelete, isPending: false }),
     { permission: ['catalog.product.write'] }
   ),
   useTakeOverDraftVersion: Object.assign(
@@ -149,6 +156,7 @@ jest.mock('@/lib/services/inventory/mutations', () => ({
 jest.mock('../lib/use-editor-save', () => ({
   useEditorSave: (input: {
     loaded: LoadedEditor;
+    viewOnly: ViewOnly | null;
     getForm: () => EditorForm;
     updateForm: (update: (form: EditorForm) => EditorForm) => void;
     reportNewSkus: (work: WorkState) => void;
@@ -164,7 +172,8 @@ jest.mock('../lib/use-editor-save', () => ({
       getHeld: () => mockHeld,
       retry: mockFlush,
       getDraftError: () => null,
-      isTakenOver: () => mockTakenOver,
+      block: mockBlock ?? input.viewOnly,
+      getBlock: () => mockBlock ?? input.viewOnly,
       getOwnerId: () => mockOwnerId,
       countHeld: () => 0,
       readStock: async () => ({ items: new Map(), heldIds: mockHeldIds }),
@@ -179,8 +188,6 @@ jest.mock('../lib/use-editor-save', () => ({
       hasHeldStock: () => mockHeldStock,
       areSkusLinked: (ids: string[]) =>
         ids.every((id) => mockLinked.includes(id)),
-      isAppliedElsewhere: () => false,
-      isOptionsChanged: () => false,
     };
   },
 }));
@@ -338,7 +345,8 @@ beforeEach(() => {
   mockState = 'idle';
   mockRules = undefined;
   mockOwnerId = 'me';
-  mockTakenOver = false;
+  mockBlock = null;
+  mockMe = 'me';
   mockContentChange = null;
   mockHeldStock = false;
   mockLinked = [];
@@ -433,7 +441,7 @@ describe('판매 시작', () => {
     };
     mockPublish.mockRejectedValue(taken);
     mockReportRefusal.mockImplementation(() => {
-      mockTakenOver = true;
+      mockBlock = 'takenOver';
     });
     mount();
     fireEvent.click(screen.getByText('판매 시작'));
@@ -1351,6 +1359,20 @@ describe('옵션 사진', () => {
   });
 });
 
+it('내 드래프트인지 알기 전에는 시작할 때 고른 내용을 넣지 않고 두었다가 알게 되면 넣는다', () => {
+  putSeed('ver-1', { name: '고른 이름', skus: [], values: [] });
+  mockMe = undefined;
+  const loaded = loadedFixture();
+  const { rerender } = mount(loaded);
+  expect(mockGetForm().basics.name).toBe('젤 네일');
+
+  mockMe = 'me';
+  rerender(<ProductEditor loaded={loaded} onReopen={reload} />);
+
+  expect(mockGetForm().basics.name).toBe('고른 이름');
+  expect(toast.error).not.toHaveBeenCalled();
+});
+
 it('재고로 시작하면 연결을 저장한 뒤에만 연결했다고 한다', () => {
   putSeed('ver-1', {
     name: '젤',
@@ -1508,6 +1530,55 @@ it('한 줄씩 고쳐 한 번에 반영할 수 있는 수를 넘었으면 반영
     )
   ).toBeTruthy();
   expect(mockPublish).not.toHaveBeenCalled();
+});
+
+describe('저장이 멈추면', () => {
+  const STOPS = [
+    'takenOver',
+    'appliedElsewhere',
+    'optionsChanged',
+    'contentChanged',
+  ] as const;
+
+  it.each(STOPS)('%s: 모든 칸이 볼 수만 있게 바뀐다', (block) => {
+    mockBlock = block;
+    mount();
+
+    expect(screen.getByLabelText(/^상품명/)).toHaveProperty('readOnly', true);
+    expect(screen.queryByLabelText('값1 판매가')).toBeNull();
+    expect(screen.queryByLabelText('값1 판매 방식')).toBeNull();
+    expect(screen.getByText('더 설정하기 보기만')).toBeTruthy();
+    expect(screen.getByText('저장을 멈췄어요.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '판매 시작' })).toBeNull();
+  });
+
+  it('화면이 다시 그려지기 전에 들어온 입력은 받지 않고 이유를 알린다', () => {
+    mount();
+    mockBlock = 'optionsChanged';
+    fireEvent.change(screen.getByLabelText('값1 판매가'), {
+      target: { value: '1500' },
+    });
+
+    expect(mockGetForm().rows[0].price).toBe(1000);
+    expect(mockSchedule).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith(BLOCK_REASONS.optionsChanged, {
+      id: 'optionsChanged',
+    });
+  });
+
+  it('드래프트를 지우기 전에 멈췄으면 지우지 않는다', async () => {
+    mount();
+    fireEvent.click(screen.getByRole('button', { name: '드래프트 지우기' }));
+    mockFlush.mockImplementation(async () => {
+      mockBlock = 'takenOver';
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '지우기' }));
+    });
+
+    expect(mockDelete).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith(BLOCK_REASONS.takenOver);
+  });
 });
 
 describe('다른 사람의 드래프트', () => {

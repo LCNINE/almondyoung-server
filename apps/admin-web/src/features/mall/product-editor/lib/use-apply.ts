@@ -25,7 +25,12 @@ import {
 import type { EditorDraft } from '../model/editor-draft';
 import { getRemaining } from '../model/remaining';
 import { readNamedOptions } from './apply-refusals';
-import { isTakenOverError, type StoredStock } from './editor-saver';
+import {
+  BLOCK_REASONS,
+  isTakenOverError,
+  type StoredStock,
+  type WriteBlock,
+} from './editor-saver';
 import { inheritMatchings } from './load-editor';
 import { trackWrite } from './open-writes';
 import {
@@ -75,6 +80,7 @@ type Input = {
   getOwnerId: () => string | null | undefined;
   getRules: () => LoadedVersion['rules'];
   getDraft: () => EditorDraft;
+  getBlock: () => WriteBlock | null;
   flush: () => Promise<void>;
   explainUnsaved: () => string[];
   isUnsettled: () => boolean;
@@ -184,6 +190,7 @@ export function useApply({
   getOwnerId,
   getRules,
   getDraft,
+  getBlock,
   flush,
   explainUnsaved,
   isUnsettled,
@@ -444,6 +451,14 @@ export function useApply({
   }
 
   async function publishOnce(): Promise<Outcome | null> {
+    const blocked = getBlock();
+
+    if (blocked) {
+      setError(toError(BLOCK_REASONS[blocked]));
+
+      return null;
+    }
+
     const request = pending.current ?? (await planRequest());
 
     if (request === null) {

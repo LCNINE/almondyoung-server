@@ -8,6 +8,7 @@ import type { MasterVersionDetailDto } from '@/lib/services/products/products-de
 import type { MasterVersionDto } from '@/lib/types/dto/products';
 import { toProductOptionsFormValues } from '../../products-detail/components/options/product-options-model';
 import type { EditorForm, LoadedEditor } from './save-plan';
+import { BLOCK_REASONS, type ViewOnly } from './editor-saver';
 import { waitForWrites } from './open-writes';
 import { useEditorSave } from './use-editor-save';
 
@@ -18,6 +19,7 @@ Object.defineProperty(globalThis.crypto, 'randomUUID', {
 
 let mockDenied: string[] = [];
 let mockStatus = 'ready';
+let mockViewOnly: ViewOnly | null = null;
 const mockUpdateVersion = jest.fn();
 const mockUpdateVariants = jest.fn();
 const mockReplaceRules = jest.fn();
@@ -205,6 +207,7 @@ function setup(
       versionId: 'ver-1',
       loaded: isLive ? { ...loaded, live: loaded } : loaded,
       onDraft,
+      viewOnly: mockViewOnly,
       getForm: () => ref.current,
       markGone: () => () => undefined,
       reportNewSkus,
@@ -220,6 +223,7 @@ function setup(
 beforeEach(() => {
   mockDenied = [];
   mockStatus = 'ready';
+  mockViewOnly = null;
   jest.clearAllMocks();
   mockUpdateVersion.mockResolvedValue(VERSION);
   mockReplaceRules.mockResolvedValue({
@@ -279,12 +283,12 @@ it('추가 상품이나 수량 할인이 다른 직원 것이라 거절됐다고
   });
 
   act(() => result.current.reportRefusal(new Error('timeout')));
-  expect(result.current.isTakenOver()).toBe(false);
+  expect(result.current.getBlock()).toBeNull();
 
   act(() => result.current.reportRefusal(taken));
   await act(() => result.current.flush().catch(() => undefined));
 
-  expect(result.current.isTakenOver()).toBe(true);
+  expect(result.current.getBlock()).toBe('takenOver');
   expect(result.current.state).toBe('error');
 
   editPrice(ref);
@@ -293,6 +297,35 @@ it('추가 상품이나 수량 할인이 다른 직원 것이라 거절됐다고
 
   expect(mockReplaceRules).not.toHaveBeenCalled();
 });
+
+it.each(['takenOver', 'otherTab'] as const)(
+  '멈춘 뒤에는(%s) 밀린 저장이 없어도 따로 저장하는 칸과 사진, 새 재고, 게시가 모두 멈춘다',
+  async (reason) => {
+    const { result, rerender } = setup();
+    await act(() => result.current.prepare());
+
+    if (reason === 'takenOver') {
+      const error = Object.assign(new Error('forbidden'), {
+        response: { status: 403, data: { code: 'DRAFT_OWNED_BY_OTHER' } },
+      });
+      act(() => result.current.reportRefusal(error));
+      await act(() => result.current.flush().catch(() => undefined));
+    } else {
+      mockViewOnly = 'otherTab';
+      rerender();
+    }
+
+    const text = BLOCK_REASONS[reason];
+    await expect(result.current.prepare()).rejects.toThrow(text);
+    await expect(result.current.flush()).rejects.toThrow();
+    expect(
+      await act(() =>
+        result.current.createSkus([{ rowKey: 'single', sku: { name: '젤' } }])
+      )
+    ).toEqual({ status: 'refused', reason: text });
+    expect(mockSaveMatchings).not.toHaveBeenCalled();
+  }
+);
 
 it('가격 권한이 없으면 가격을 보내지 않고, 저장했다고 하지 않는다', async () => {
   mockDenied = ['catalog.price.write'];

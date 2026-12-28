@@ -85,7 +85,7 @@ import { ShippingSection } from '../components/shipping-section';
 import { StartDialog } from '../components/start-dialog';
 import { scrollBehavior } from '../lib/drag-motion';
 import {
-  OPTIONS_CHANGED,
+  BLOCK_REASONS,
   isTakenOverError,
   readRefusal,
 } from '../lib/editor-saver';
@@ -196,6 +196,8 @@ export function ProductEditor({
   const { draft, update, getDraft, getForm, updateForm, markGone } =
     useEditorDraft(loaded);
   const { unsettled, getUnsettled, reporters } = useUnsavedWork();
+  const { data: me } = useMe();
+  const viewOnly = isOthersDraft(version, me?.id) ? 'othersDraft' : null;
   const {
     state,
     schedule,
@@ -208,9 +210,8 @@ export function ProductEditor({
     prepare,
     getContentChange,
     getDraftError,
-    isAppliedElsewhere,
-    isTakenOver,
-    isOptionsChanged,
+    block,
+    getBlock,
     getOwnerId,
     getLive,
     getRules,
@@ -228,6 +229,7 @@ export function ProductEditor({
     masterId,
     versionId,
     loaded,
+    viewOnly,
     getForm,
     updateForm,
     markGone,
@@ -252,14 +254,9 @@ export function ProductEditor({
     null
   );
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const { data: me } = useMe();
-  const viewOnlyReason = isOthersDraft(version, me?.id)
-    ? '다른 직원이 작성하던 상품이라서 볼 수만 있어요.'
-    : null;
-  const isViewOnly = viewOnlyReason !== null;
-  const isTaken = isTakenOver();
-  const isChangedElsewhere = isOptionsChanged();
-  const isStopped = isAppliedElsewhere() || isTaken || isChangedElsewhere;
+  const viewOnlyReason = block && BLOCK_REASONS[block];
+  const isViewOnly = block !== null && block === viewOnly;
+  const isStopped = block !== null && !isViewOnly;
   const held = getHeld();
   const isStockHeld = hasHeldStock();
   const apply = useApply({
@@ -269,6 +266,7 @@ export function ProductEditor({
     getOwnerId,
     getRules,
     getDraft,
+    getBlock,
     flush,
     explainUnsaved,
     isUnsettled: () => getUnsettled().length > 0,
@@ -360,10 +358,18 @@ export function ProductEditor({
         return;
       }
 
+      const blocked = getBlock();
+
+      if (blocked) {
+        toast.error(BLOCK_REASONS[blocked], { id: blocked });
+
+        return;
+      }
+
       update(change);
       schedule();
     },
-    [update, schedule]
+    [getBlock, update, schedule]
   );
 
   useLayoutEffect(() => {
@@ -432,8 +438,10 @@ export function ProductEditor({
     trackWrite(masterId, prepare().then(save));
 
   function explainUnsaved(): string[] {
-    if (isOptionsChanged()) {
-      return [OPTIONS_CHANGED];
+    const blocked = getBlock();
+
+    if (blocked) {
+      return [BLOCK_REASONS[blocked]];
     }
 
     return getHeld()
@@ -462,7 +470,13 @@ export function ProductEditor({
     }
   }
 
-  const nameRef = useEditorSeed(version.id, state, areSkusLinked, edit);
+  const nameRef = useEditorSeed(
+    version.id,
+    block !== null,
+    state,
+    areSkusLinked,
+    edit
+  );
 
   const editInfo = useCallback(
     (change: Partial<BasicInformationFormValues>) =>
@@ -553,6 +567,12 @@ export function ProductEditor({
   }
 
   async function goWhenSaved(go: () => void) {
+    if (isViewOnly) {
+      go();
+
+      return;
+    }
+
     const saved = await flush().then(
       () => true,
       () => false
@@ -650,6 +670,13 @@ export function ProductEditor({
 
   async function removeDraft() {
     await flush().catch(() => undefined);
+    const blocked = getBlock();
+
+    if (blocked) {
+      toast.error(BLOCK_REASONS[blocked]);
+
+      return;
+    }
 
     try {
       await trackWrite(
@@ -706,7 +733,7 @@ export function ProductEditor({
         }}
       />
 
-      {isTaken && (
+      {block === 'takenOver' && (
         <TakenOverNotice
           masterId={masterId}
           versionId={versionId}
@@ -714,11 +741,11 @@ export function ProductEditor({
         />
       )}
 
-      {isChangedElsewhere && !isTaken && (
+      {block === 'optionsChanged' && (
         <OptionsChangedNotice onReopen={reopenDraft} />
       )}
 
-      {isAppliedElsewhere() && !isTaken && (
+      {block === 'appliedElsewhere' && (
         <AppliedElsewhereNotice onOpenLatest={() => reopen(null)} />
       )}
 
@@ -889,7 +916,7 @@ export function ProductEditor({
                       info.productInfo
                     )}
                     isDraft
-                    canWrite={!isViewOnly && canRun(useUpdateMasterVersion)}
+                    canWrite={block === null && canRun(useUpdateMasterVersion)}
                     pending={false}
                     sectionRef={descriptionRef}
                     onSave={(value, { brand, productInfo }) => {

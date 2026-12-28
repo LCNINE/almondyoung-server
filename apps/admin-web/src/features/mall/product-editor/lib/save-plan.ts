@@ -332,10 +332,7 @@ export function acceptVersion(
     variants,
     versionInDoubt: false,
   };
-  const { groups } = assignIds(
-    { basics: {}, groups: sent ?? [], rows: [] },
-    next
-  );
+  const groups = sent ?? [];
   const knownIds = new Set(
     saved.optionGroups.flatMap((group) => [
       group.id,
@@ -381,12 +378,19 @@ export function hasOnlyOptions(
   sent: ProductOptionGroupFormRow[] | null,
   version: MasterVersionDetailDto
 ): boolean {
-  const accepted = acceptVersion(saved, version, sent);
-  const expected = sent
-    ? assignIds({ basics: {}, groups: sent, rows: [] }, accepted).groups
-    : saved.optionGroups;
+  if (!sent) {
+    return (
+      toContentKey(saved.optionGroups) === toContentKey(version.optionGroups)
+    );
+  }
 
-  return toOptionsKey(expected) === toOptionsKey(version.optionGroups);
+  const accepted = acceptVersion(saved, version, sent);
+  const { groups } = assignIds(
+    { basics: {}, groups: sent, rows: [] },
+    accepted
+  );
+
+  return toOptionsKey(groups) === toOptionsKey(version.optionGroups);
 }
 
 export function restoreSaved(

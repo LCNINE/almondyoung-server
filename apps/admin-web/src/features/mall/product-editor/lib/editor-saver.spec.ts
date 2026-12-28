@@ -29,7 +29,11 @@ import {
 import { carryRows, forgetGone, type RowState } from '../model/option-values';
 import { readTablePrices } from '../model/price-rules';
 import { NEW_POLICY, readSale } from '../model/sale-mode';
-import { createEditorSaver, type EditorSaveApi } from './editor-saver';
+import {
+  createEditorSaver,
+  type EditorSaveApi,
+  type ViewOnly,
+} from './editor-saver';
 import { inheritMatchings } from './load-editor';
 import { createSaveQueue } from './save-queue';
 import { isStoredPolicy, writeServerPolicy } from './server-policy.fixture';
@@ -745,6 +749,7 @@ function openEditor(
   let form: EditorForm = { basics: { name: '젤' }, groups, rows };
   let gone: RowState['gone'] = new Map();
   let access: StepAccess = 'allowed';
+  let viewOnly: ViewOnly | null = null;
   const saver = createEditorSaver({
     masterId: 'm-1',
     api: server.api,
@@ -761,6 +766,7 @@ function openEditor(
       };
     },
     accessOf: (step) => (denied.includes(step) ? 'denied' : access),
+    getViewOnly: () => viewOnly,
   });
 
   async function saveAll() {
@@ -776,6 +782,9 @@ function openEditor(
     form: () => form,
     setAccess: (next: StepAccess) => {
       access = next;
+    },
+    setViewOnly: (next: ViewOnly) => {
+      viewOnly = next;
     },
     edit: (update: (current: EditorForm) => EditorForm) => {
       form = update(form);
@@ -1762,32 +1771,64 @@ describe('createEditorSaver', () => {
     });
   });
 
-  it('끊긴 저장이 다시 읽은 뒤에야 끝나도 옵션을 한 벌 더 만들지 않고 이어 저장한다', async () => {
-    const server = createServer();
-    const editor = openEditor(server);
-    const commit = server.api.updateVersion.getMockImplementation();
-    let late: UpdateMasterVersionDto = {};
-    server.api.updateVersion.mockImplementationOnce(async (dto) => {
-      late = dto;
-      throw new Error('timeout');
+  describe('끊긴 저장이 다시 읽은 뒤에야 끝나면', () => {
+    async function openLate() {
+      const server = createServer();
+      const editor = openEditor(server);
+      const commit = server.api.updateVersion.getMockImplementation();
+      let late: UpdateMasterVersionDto = {};
+      server.api.updateVersion.mockImplementationOnce(async (dto) => {
+        late = dto;
+        throw new Error('timeout');
+      });
+      editor.addValue('그린');
+      await expect(editor.saver.save()).rejects.toThrow('timeout');
+      server.api.updateVersion.mockImplementationOnce(async (dto) => {
+        await commit?.(late);
+
+        return commit ? commit(dto) : Promise.reject(new Error('no server'));
+      });
+
+      return { server, editor };
+    }
+
+    it('같은 옵션을 다시 보낸 요청이 거절되고 저장을 멈춘다', async () => {
+      const { server, editor } = await openLate();
+      editor.editRow(2, { price: 3000 });
+
+      await expect(editor.saver.save()).rejects.toThrow();
+
+      expect(server.variants()).toHaveLength(3);
+      expect(server.api.updateVersion).toHaveBeenCalledTimes(2);
+      expect(editor.saver.getBlock()).toBe('optionsChanged');
+      expect(editor.form().rows[2]).toMatchObject({
+        variantId: null,
+        price: 3000,
+      });
+      expect(server.sent.rules).toEqual([]);
     });
-    editor.addValue('그린');
-    await expect(editor.saver.save()).rejects.toThrow('timeout');
-    server.api.updateVersion.mockImplementationOnce(async (dto) => {
-      await commit?.(late);
 
-      return commit ? commit(dto) : Promise.reject(new Error('no server'));
+    it('옵션을 도로 지웠으면 늦게 들어온 옵션을 내 것으로 치지 않고 멈춘다', async () => {
+      const { server, editor } = await openLate();
+      editor.edit((form) => {
+        const groups = form.groups.map((group) => ({
+          ...group,
+          values: group.values.filter(({ id }) => id),
+        }));
+
+        return {
+          basics: { name: '새 이름' },
+          groups,
+          rows: carryRows(form.rows, groups),
+        };
+      });
+
+      await expect(editor.saver.save()).rejects.toThrow();
+
+      expect(editor.saver.getBlock()).toBe('optionsChanged');
+      expect(server.sent.version.at(-1)).toEqual({ name: '새 이름' });
+      expect(server.variants()).toHaveLength(3);
     });
-    editor.edit((form) => ({ ...form, basics: { name: '새 이름' } }));
-    editor.editRow(2, { price: 3000 });
-
-    await editor.saver.save();
-
-    expect(server.variants()).toHaveLength(3);
-    expect(editor.form().rows[2].variantId).toBe(server.variants()[2].id);
-    expect(server.sent.version.at(-1)).toEqual({ name: '새 이름' });
-    expect(server.rules().basePriceRules).toHaveLength(1);
-    expect(editor.saver.getHeld()).toEqual([]);
   });
 
   describe('다시 읽은 가격 규칙이 바뀌었으면', () => {
@@ -1909,7 +1950,7 @@ describe('createEditorSaver', () => {
     expect(isLinked()).toBe(true);
   });
 
-  it('응답이 끊긴 적이 없는데 이름이 겹치면 다시 보내지 않고 그대로 알린다', async () => {
+  it('이름이 겹친다는 거절이면 다시 읽거나 보내지 않고 멈춘다', async () => {
     const server = createServer();
     const editor = openEditor(server);
     server.api.updateVersion.mockImplementation(async () => {
@@ -1921,7 +1962,8 @@ describe('createEditorSaver', () => {
       '이미 있는 옵션 이름이에요'
     );
     expect(server.api.updateVersion).toHaveBeenCalledTimes(1);
-    expect(editor.saver.isOptionsChanged()).toBe(false);
+    expect(server.api.readVersion).not.toHaveBeenCalled();
+    expect(editor.saver.getBlock()).toBe('optionsChanged');
   });
 
   describe('다른 탭에서 옵션을 바꿨으면', () => {
@@ -1964,7 +2006,7 @@ describe('createEditorSaver', () => {
       const before = editor.form();
       const calls = server.calls.length;
 
-      expect(editor.saver.isOptionsChanged()).toBe(true);
+      expect(editor.saver.getBlock()).toBe('optionsChanged');
       await expect(editor.saver.save()).rejects.toThrow();
       expect(server.calls).toHaveLength(calls);
       expect(namesIn(server)).toEqual(names);
@@ -2054,6 +2096,68 @@ describe('createEditorSaver', () => {
       await expectStopped({ server, editor }, ['와인', '블루', '그린']);
     });
 
+    it.each([true, false])(
+      '다른 탭이 같은 이름으로 다시 만든 값의 번호를 원래 줄이 받지 않는다 (내 응답이 끊김: %s)',
+      async (isLost) => {
+        const { server, editor, inOtherTab } = openTabs();
+        const [{ id }] = server.groups()[0].values;
+        editor.editRow(0, { price: 1000 });
+
+        if (isLost) {
+          loseResponse(server.api.updateVersion);
+          editor.addValue('그린');
+          await expect(editor.saver.save()).rejects.toThrow('timeout');
+        } else {
+          editor.edit((form) => ({ ...form, basics: { name: '새 이름' } }));
+        }
+
+        await inOtherTab({
+          optionDiff: {
+            removeValues: [{ optionGroupId: COLOR, optionValueIds: [id] }],
+          },
+        });
+        await inOtherTab({
+          optionDiff: {
+            addValues: [
+              {
+                optionGroupId: COLOR,
+                values: [{ displayName: '레드', sortOrder: 1 }],
+              },
+            ],
+          },
+        });
+
+        await expect(editor.saver.save()).rejects.toThrow();
+
+        await expectStopped(
+          { server, editor },
+          isLost ? ['블루', '그린', '레드'] : ['블루', '레드']
+        );
+        expect(editor.form().groups[0].values[0].id).toBe(id);
+        expect(server.sent.rules).toEqual([]);
+      }
+    );
+
+    it('다른 탭이 순서만 바꿨어도 멈춘다', async () => {
+      const { server, editor, inOtherTab } = openTabs();
+      const [{ id }] = server.groups()[0].values;
+      await inOtherTab({
+        optionDiff: {
+          modifyDisplay: [
+            {
+              optionGroupId: COLOR,
+              values: [{ optionValueId: id, sortOrder: 9 }],
+            },
+          ],
+        },
+      });
+      editor.edit((form) => ({ ...form, basics: { name: '새 이름' } }));
+
+      await expect(editor.saver.save()).rejects.toThrow();
+
+      await expectStopped({ server, editor }, ['레드', '블루']);
+    });
+
     it('다른 탭이 지운 값을 다시 만들지 않는다', async () => {
       const { server, editor, inOtherTab } = openTabs();
       const [{ id }] = server.groups()[0].values;
@@ -2090,7 +2194,7 @@ describe('createEditorSaver', () => {
       expect(server.variants()).toHaveLength(3);
       expect(server.api.updateVersion).toHaveBeenCalledTimes(isStored ? 1 : 2);
       expect(server.rules().basePriceRules).toHaveLength(1);
-      expect(editor.saver.isOptionsChanged()).toBe(false);
+      expect(editor.saver.getBlock()).toBeNull();
       expect(editor.saver.getHeld()).toEqual([]);
     }
   );
@@ -2331,7 +2435,7 @@ describe('작성자가 없는 드래프트', () => {
     await expect(editor.saver.save()).rejects.toThrow();
 
     expect(server.calls).toEqual([]);
-    expect(editor.saver.isTakenOver()).toBe(true);
+    expect(editor.saver.getBlock()).toBe('takenOver');
   });
 
   it('일괄 등록이 관리하는 드래프트는 가져오지 않는다', async () => {
@@ -3249,7 +3353,7 @@ describe('판매 중 상품', () => {
       editor.editRow(0, { price: 1000 });
 
       await expect(editor.saver.save()).rejects.toThrow();
-      expect(editor.saver.isTakenOver()).toBe(true);
+      expect(editor.saver.getBlock()).toBe('takenOver');
 
       const count = server.calls.length;
       editor.editRow(0, { price: 2000 });
@@ -3279,11 +3383,50 @@ describe('판매 중 상품', () => {
       editor.editRow(0, { price: 1000 });
 
       await expect(editor.saver.save()).rejects.toThrow('timeout');
-      expect(editor.saver.isTakenOver()).toBe(false);
+      expect(editor.saver.getBlock()).toBeNull();
 
       await editor.saver.save();
       expect(server.rules().basePriceRules[0].operationValue).toBe(1000);
     });
+  });
+
+  it.each(['otherTab', 'othersDraft'] as const)(
+    '볼 수만 있는 동안은(%s) 아무것도 보내지 않는다',
+    async (viewOnly) => {
+      const server = createServer();
+      const editor = openEditor(server);
+      const [{ key }] = editor.form().rows;
+      editor.setViewOnly(viewOnly);
+      editor.editRow(0, { price: 2000 });
+
+      await expect(editor.saver.save()).rejects.toThrow();
+      expect(
+        await editor.saver.createSkus([
+          { rowKey: key, sku: { name: '젤 [레드]' } },
+        ])
+      ).toMatchObject({ status: 'refused' });
+      expect(editor.saver.getBlock()).toBe(viewOnly);
+      expect(server.calls).toEqual([]);
+    }
+  );
+
+  it('멈춘 뒤에는 만들어졌는지 모르는 재고도 다시 확인하지 않는다', async () => {
+    const server = createServer();
+    const editor = openEditor(server);
+    const [{ key }] = editor.form().rows;
+    loseResponse(server.api.saveMatchings);
+    await editor.saver.createSkus([
+      { rowKey: key, sku: { name: '젤 [레드]' } },
+    ]);
+    expect(editor.saver.getUnknownRows().size).toBe(1);
+    editor.setViewOnly('otherTab');
+    const count = server.calls.length;
+
+    expect(await editor.saver.recheckSkus()).toMatchObject({
+      status: 'refused',
+    });
+    expect(server.calls).toHaveLength(count);
+    expect(editor.saver.getUnknownRows().size).toBe(1);
   });
 
   describe('드래프트를 다른 곳에서 먼저 반영하면', () => {
@@ -3300,7 +3443,7 @@ describe('판매 중 상품', () => {
       editor.editRow(2, { sku: { id: 'sku-new', name: '새 재고' } });
       await expect(editor.saver.save()).rejects.toThrow();
 
-      expect(editor.saver.isAppliedElsewhere()).toBe(true);
+      expect(editor.saver.getBlock()).toBe('appliedElsewhere');
       expect(server.matchings.get(green)?.links[0].skuId).toBe('sku-green');
       expect(editor.form().rows[2].sku?.id).toBe('sku-new');
 

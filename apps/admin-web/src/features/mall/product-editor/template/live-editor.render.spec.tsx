@@ -31,8 +31,10 @@ import type { MasterVersionDto } from '@/lib/types/dto/products';
 import type { LoadedEditor, LoadedVersion } from '../lib/save-plan';
 import { showVersion } from '../lib/version-address';
 import { loadedFixture, versionFixture } from '../lib/version.fixture';
+import { BLOCK_REASONS } from '../lib/editor-saver';
 import { ProductEditor } from './index';
 
+let mockMe = 'me';
 const mockPublish = jest.fn();
 const mockCreateDraft = jest.fn();
 const mockDeleteDraft = jest.fn();
@@ -62,7 +64,7 @@ jest.mock('sonner', () => ({
   toast: Object.assign(jest.fn(), { success: jest.fn(), error: jest.fn() }),
 }));
 jest.mock('@/lib/services/auth/queries', () => ({
-  useMe: () => ({ data: { id: 'me' } }),
+  useMe: () => ({ data: { id: mockMe } }),
 }));
 jest.mock('@/lib/services/users/queries', () => ({
   useStaffNames: () => ({ data: new Map([['staff-1', '김직원']]) }),
@@ -430,6 +432,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   jest.resetAllMocks();
+  mockMe = 'me';
   window.history.replaceState(null, '', '/mall/products-list/m-1');
   tree = [];
   stored = new Map(active.matchings?.map((item) => [item.variantId, item]));
@@ -677,10 +680,7 @@ describe('판매 중 상품 고치기', () => {
     expect(mockCreateDraft).toHaveBeenCalledTimes(1);
     expect(mockReplaceRules).not.toHaveBeenCalled();
     expect(mockUpdateVersion).not.toHaveBeenCalled();
-    expect(screen.getByLabelText('값1 판매가')).toHaveProperty(
-      'value',
-      '1,500'
-    );
+    expect(screen.getByText('1,500원')).toBeTruthy();
   });
 
   it('쓰던 드래프트를 다른 직원이 이어받았으면 저장을 멈추고, 쓴 값을 둔 채 다시 이어받게 한다', async () => {
@@ -703,13 +703,10 @@ describe('판매 중 상품 고치기', () => {
         { timeout: 2000 }
       )
     ).toBeTruthy();
-    expect(screen.getByLabelText('값1 판매가')).toHaveProperty(
-      'value',
-      '1,700'
-    );
+    expect(screen.queryByLabelText('값1 판매가')).toBeNull();
+    expect(screen.getByText('1,700원')).toBeTruthy();
 
     const sent = mockReplaceRules.mock.calls.length;
-    editPrice('1800');
     await act(async () => new Promise((resolve) => setTimeout(resolve, 1200)));
     expect(mockReplaceRules).toHaveBeenCalledTimes(sent);
 
@@ -916,10 +913,8 @@ describe('판매 중 상품 고치기', () => {
         { timeout: 2000 }
       )
     ).toBeTruthy();
-    expect(screen.getByLabelText('값1 판매 방식')).toHaveProperty(
-      'value',
-      'soldOut'
-    );
+    expect(screen.queryByLabelText('값1 판매 방식')).toBeNull();
+    expect(screen.getByText('품절로 표시')).toBeTruthy();
     expect(screen.queryByText('다시 시도')).toBeNull();
     expect(screen.queryByRole('button', { name: '쇼핑몰에 반영' })).toBeNull();
     expect(guarded()).toBe(true);
@@ -2053,6 +2048,29 @@ describe('쇼핑몰에 반영', () => {
     expect(within(dialog).getByText('7,000원')).toBeTruthy();
     expect(
       within(dialog).getByText(/이 화면의 값으로 바뀌어요: 값1 판매가/)
+    ).toBeTruthy();
+  });
+
+  it('반영하기를 누르는 때에 이 화면이 쓸 수 없으면 보내지 않고 이유를 알린다', async () => {
+    addDraft();
+    const loaded = { ...active, version: draftVersion, live: active };
+    const { rerender } = mount(loaded);
+    editPrice();
+    await openApply();
+    await screen.findByRole('button', { name: '반영하기' });
+    mockMe = 'other';
+    rerender(
+      <StrictMode>
+        <ProductEditor loaded={loaded} onReopen={reopen} />
+      </StrictMode>
+    );
+    await confirm();
+
+    expect(mockPublish).not.toHaveBeenCalled();
+    expect(
+      within(screen.getByRole('alertdialog')).getByText(
+        BLOCK_REASONS.othersDraft
+      )
     ).toBeTruthy();
   });
 

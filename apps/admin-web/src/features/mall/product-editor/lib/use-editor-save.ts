@@ -24,12 +24,15 @@ import type { ReportWork } from '../../use-report-work';
 import type { EditorRow } from '../model/editor-row';
 import { findNewDraft } from '../model/editor-screen';
 import {
+  BLOCK_REASONS,
   NOT_READY,
   createEditorSaver,
   type ContentChange,
   type EditorSaverInput,
   type NewSkuResult,
   type StoredStock,
+  type ViewOnly,
+  type WriteBlock,
 } from './editor-saver';
 import { findTakenNames } from './find-skus';
 import { readMatchings } from './load-editor';
@@ -51,6 +54,7 @@ type EditorSaveInput = Pick<
   'masterId' | 'loaded' | 'getForm' | 'updateForm' | 'markGone'
 > & {
   versionId: string;
+  viewOnly: ViewOnly | null;
   reportNewSkus: ReportWork;
   onDraft?: (versionId: string) => void;
 };
@@ -71,9 +75,8 @@ type EditorSave = {
   prepare: () => Promise<void>;
   getContentChange: () => ContentChange | null;
   getDraftError: () => unknown;
-  isAppliedElsewhere: () => boolean;
-  isTakenOver: () => boolean;
-  isOptionsChanged: () => boolean;
+  block: WriteBlock | null;
+  getBlock: () => WriteBlock | null;
   getOwnerId: () => string | null | undefined;
   getLive: () => LoadedVersion | undefined;
   getRules: () => LoadedVersion['rules'];
@@ -136,6 +139,7 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
       updateForm: (update) => latest.current.input.updateForm(update),
       markGone: () => latest.current.input.markGone(),
       accessOf: (step) => latest.current.access[step],
+      getViewOnly: () => latest.current.input.viewOnly,
       api: {
         createDraft: async () => {
           const { id, draftOwnerId } = await createDraftVersion({
@@ -212,6 +216,8 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
     });
 
     async function prepare() {
+      saver.assertWritable();
+
       if (saver.isReady()) {
         return;
       }
@@ -277,8 +283,11 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
         });
       } catch {
         reportNewSkus();
+        const block = saver.getBlock();
 
-        return { status: 'notSaved', held: null };
+        return block
+          ? { status: 'refused', reason: BLOCK_REASONS[block] }
+          : { status: 'notSaved', held: null };
       }
     }
 
@@ -312,6 +321,7 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
 
   const flush = useCallback(async () => {
     await queue.flush();
+    saver.assertWritable();
 
     if (saver.getHeld().length > 0) {
       throw new Error('아직 저장하지 못한 내용이 있어요.');
@@ -372,9 +382,8 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
     prepare,
     getContentChange: saver.getContentChange,
     getDraftError: saver.getDraftError,
-    isAppliedElsewhere: saver.isAppliedElsewhere,
-    isTakenOver: saver.isTakenOver,
-    isOptionsChanged: saver.isOptionsChanged,
+    block: saver.getBlock(input.viewOnly),
+    getBlock: saver.getBlock,
     getOwnerId,
     getLive: saver.getLive,
     getRules: saver.getRules,

@@ -103,6 +103,7 @@ export type EditorSaverInput = {
   updateForm: (update: (form: EditorForm) => EditorForm) => void;
   markGone: () => () => void;
   accessOf: (step: SaveStep) => StepAccess;
+  getViewOnly: () => ViewOnly | null;
 };
 
 function chunk<T>(items: T[], size: number): T[][] {
@@ -118,6 +119,26 @@ export type StoredStock = {
 
 export type ContentChange = 'edited' | 'replaced';
 
+export type ViewOnly = 'otherTab' | 'othersDraft';
+
+export type WriteBlock =
+  | ViewOnly
+  | 'takenOver'
+  | 'appliedElsewhere'
+  | 'optionsChanged'
+  | 'contentChanged';
+
+export const BLOCK_REASONS: Record<WriteBlock, string> = {
+  otherTab: '다른 탭에서 이 상품을 고치고 있어서 볼 수만 있어요.',
+  othersDraft: '다른 직원이 작성하던 상품이라서 볼 수만 있어요.',
+  takenOver: '다른 직원이 이어서 작성하고 있어서 저장을 멈췄어요.',
+  appliedElsewhere: '다른 곳에서 먼저 반영한 상품이에요.',
+  optionsChanged:
+    '다른 곳에서 옵션이 바뀌어서 저장을 멈췄어요. 상품을 다시 열어 주세요.',
+  contentChanged:
+    '다른 곳에서 상품이 바뀌어서 저장을 멈췄어요. 상품을 다시 열어 주세요.',
+};
+
 type EditorSaver = {
   save: () => Promise<boolean>;
   getHeld: () => HeldInput[];
@@ -129,9 +150,8 @@ type EditorSaver = {
   requireDraft: () => void;
   allowDraft: () => void;
   getDraftError: () => unknown;
-  isAppliedElsewhere: () => boolean;
-  isTakenOver: () => boolean;
-  isOptionsChanged: () => boolean;
+  getBlock: (viewOnly?: ViewOnly | null) => WriteBlock | null;
+  assertWritable: () => void;
   getLive: () => LoadedVersion | undefined;
   getRules: () => PricingRulesResponseDto | null;
   getLinkConflicts: () => OptionConflict[];
@@ -176,16 +196,8 @@ const CREATION_REFUSALS = [
   'SKU_SUPPLIER_NOT_FOUND',
 ];
 
-const APPLIED_ELSEWHERE: NewSkuResult = {
-  status: 'refused',
-  reason: '다른 곳에서 먼저 반영한 상품이에요.',
-};
-
 export const NOT_READY =
   '고칠 드래프트를 준비하지 못해서 저장하지 않았어요. 다시 눌러 주세요.';
-
-export const OPTIONS_CHANGED =
-  '다른 곳에서 옵션이 바뀌어서 저장을 멈췄어요. 상품을 다시 열어 주세요.';
 
 class AccessBlocked extends Error {
   constructor(readonly access: StepAccess) {
@@ -216,11 +228,19 @@ function linkRows(
 }
 
 export function createEditorSaver(input: EditorSaverInput): EditorSaver {
-  const { masterId, api, loaded, getForm, updateForm, markGone, accessOf } =
-    input;
+  const {
+    masterId,
+    api,
+    loaded,
+    getForm,
+    updateForm,
+    markGone,
+    accessOf,
+    getViewOnly,
+  } = input;
   let saved = createSavedState(loaded);
-  let lostOptions: SentOptions[] = [];
-  let isOptionsChanged = false;
+  let lostOptions: SentOptions | null = null;
+  let stop: Exclude<WriteBlock, ViewOnly> | null = null;
   let waiting = false;
   let differingPasses = 0;
   let isLeftOut = false;
@@ -232,17 +252,35 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
   let needsDraft = false;
   let draftError: Error | null = null;
   let isDraftInDoubt = false;
-  let isAppliedElsewhere = false;
   let unknownCreation: Creation | null = null;
   let isHeldSettled = false;
   let refused: OptionConflict[] = [];
   let live = loaded.live;
-  let isTakenOver = false;
 
   function noteRefusal(error: unknown): boolean {
-    isTakenOver ||= isTakenOverError(error);
+    if (isTakenOverError(error)) {
+      stop = 'takenOver';
+    }
 
-    return isTakenOver;
+    return stop === 'takenOver';
+  }
+
+  function getBlock(viewOnly = getViewOnly()): WriteBlock | null {
+    return stop ?? viewOnly;
+  }
+
+  function assertWritable() {
+    const block = getBlock();
+
+    if (block) {
+      throw new Error(BLOCK_REASONS[block]);
+    }
+  }
+
+  function refuseWhenBlocked(): NewSkuResult | null {
+    const block = getBlock();
+
+    return block && { status: 'refused', reason: BLOCK_REASONS[block] };
   }
 
   function stopWhenTakenOver(error: unknown): never {
@@ -305,22 +343,20 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     version: MasterVersionDetailDto,
     answered: SentOptions | null
   ) {
-    const stored = (answered ? [answered] : [null, ...lostOptions]).find(
-      (sent) => hasOnlyOptions(saved, sent?.form.groups ?? null, version)
+    const candidates = answered ? [answered] : [null, lostOptions];
+    const stored = candidates.find((sent) =>
+      hasOnlyOptions(saved, sent?.form.groups ?? null, version)
     );
+    lostOptions = null;
 
     if (stored === undefined) {
-      isOptionsChanged = true;
+      stop = 'optionsChanged';
 
       throw new Error('the options were changed elsewhere');
     }
 
     saved = acceptVersion(saved, version, stored?.form.groups);
-
-    if (stored) {
-      lostOptions = [];
-      stored.dropGone();
-    }
+    stored?.dropGone();
   }
 
   function hasEdits(
@@ -365,6 +401,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
 
     if (!isSameContent(loaded, now)) {
       contentChange = version.status === status ? 'edited' : 'replaced';
+      stop = 'contentChanged';
 
       throw new Error('the product was changed elsewhere');
     }
@@ -445,7 +482,11 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
       return await api.updateVersion(dto);
     } catch (error) {
       if (options && !isDefiniteRefusal(error)) {
-        lostOptions = [...lostOptions, options];
+        lostOptions = options;
+      }
+
+      if (parseServerError(error).code === 'OPTION_NAME_TAKEN') {
+        stop = 'optionsChanged';
       }
 
       throw error;
@@ -476,28 +517,6 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     }
   }
 
-  async function saveVersionWithoutRepeat(
-    form: EditorForm,
-    dropGone: () => void
-  ) {
-    try {
-      await saveVersion(form, dropGone);
-    } catch (error) {
-      if (parseServerError(error).code !== 'OPTION_NAME_TAKEN') {
-        throw error;
-      }
-
-      const wasLost = lostOptions.length > 0;
-      await readVersionAgain();
-
-      if (!wasLost || lostOptions.length > 0) {
-        throw error;
-      }
-
-      throw new PassEnded();
-    }
-  }
-
   async function savePrices(form: EditorForm) {
     const rules = planPrices(form, saved);
 
@@ -512,12 +531,10 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
   }
 
   async function createSkus(requests: NewSkuRequest[]): Promise<NewSkuResult> {
-    if (isAppliedElsewhere) {
-      return APPLIED_ELSEWHERE;
-    }
+    const blocked = refuseWhenBlocked();
 
-    if (isOptionsChanged) {
-      return { status: 'refused', reason: OPTIONS_CHANGED };
+    if (blocked) {
+      return blocked;
     }
 
     if (accessOf('matching') !== 'allowed') {
@@ -572,7 +589,9 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
   }
 
   async function recheckSkus(): Promise<NewSkuResult | null> {
-    return unknownCreation && sendCreation(unknownCreation);
+    return (
+      unknownCreation && (refuseWhenBlocked() ?? sendCreation(unknownCreation))
+    );
   }
 
   function linkCreated(skuByRowKey: ReadonlyMap<string, NamedSku>) {
@@ -663,8 +682,9 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
       const asked = readChangedVariants(error).filter((id) => sentIds.has(id));
 
       if (asked.length === 0) {
-        isAppliedElsewhere =
-          parseServerError(error).code === 'VARIANT_ALREADY_LIVE';
+        if (parseServerError(error).code === 'VARIANT_ALREADY_LIVE') {
+          stop = 'appliedElsewhere';
+        }
 
         throw error;
       }
@@ -782,18 +802,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
         return false;
       }
 
-      if (isAppliedElsewhere) {
-        throw new Error('the draft was applied elsewhere');
-      }
-
-      if (isTakenOver) {
-        throw new Error('another person writes this draft now');
-      }
-
-      if (isOptionsChanged || contentChange) {
-        throw new Error('the product was changed elsewhere');
-      }
-
+      assertWritable();
       waiting = false;
       isLeftOut = false;
 
@@ -813,7 +822,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
         }
 
         const form = withServerIds(getForm());
-        await skipWhenDenied(saveVersionWithoutRepeat(form, markGone()));
+        await skipWhenDenied(saveVersion(form, markGone()));
         await skipWhenDenied(savePrices(assignIds(form, saved)));
         await skipWhenDenied(saveMatchings(assignIds(form, saved)));
       } catch (error) {
@@ -861,9 +870,8 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     },
 
     getDraftError: () => draftError,
-    isAppliedElsewhere: () => isAppliedElsewhere,
-    isTakenOver: () => isTakenOver,
-    isOptionsChanged: () => isOptionsChanged,
+    getBlock,
+    assertWritable,
 
     getLive: () => live,
     getRules: () => saved.rules,
