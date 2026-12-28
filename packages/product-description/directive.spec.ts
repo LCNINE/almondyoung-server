@@ -1,8 +1,10 @@
 import {
   createProductImageDirective,
+  isImageOfFile,
   parseProductImageDirective,
   PRODUCT_DESCRIPTION_IMAGE_CONTEXT_ID,
   PRODUCT_IMAGE_DIRECTIVE_NAME,
+  readProductImage,
 } from './directive';
 
 describe('product description image directive', () => {
@@ -62,5 +64,69 @@ describe('product description image directive', () => {
     expect(createProductImageDirective({ fileId, alt: 'AT&T "nail" <sample> \\ path' })).toBe(
       '::product-image{fileId="018f70fb-8a0f-7d44-9f1b-4d6f563a1111" alt="AT&amp;T &quot;nail&quot; &lt;sample&gt; \\ path"}',
     );
+  });
+
+  describe('사진 주소', () => {
+    const read = (url: string) => readProductImage({ type: 'image', url, alt: '병' });
+
+    it.each([
+      `https://file.almondyoung.com/files/public/${fileId}`,
+      `https://file.almondyoung.com/files/${fileId}`,
+      `//file.almondyoung.com/files/public/${fileId}?w=800#top`,
+      `HTTPS://FILE.almondyoung.com/files/public/${fileId.toUpperCase()}`,
+      `https://file.almondyoung-next.com/files/public/${fileId}`,
+      `https://api.almondyoung.com/file-service/files/public/${fileId}`,
+      `http://localhost:3010/files/public/${fileId}`,
+    ])('우리 파일 주소로 읽는다: %s', (url) => {
+      expect(read(url)).toEqual({ fileId, alt: '병' });
+    });
+
+    it.each([
+      `https://image.example/files/public/${fileId}`,
+      `https://file.almondyoung.com.example/files/public/${fileId}`,
+      `https://image.example/https://file.almondyoung.com/files/public/${fileId}`,
+      `https://file.almondyoung.com@image.example/files/public/${fileId}`,
+      `ftp://file.almondyoung.com/files/public/${fileId}`,
+      `/files/public/${fileId}`,
+      'https://file.almondyoung.com/logo.png',
+      'https://',
+      `https://[/${fileId}`,
+    ])('우리 파일 주소가 아니다: %s', (url) => {
+      expect(read(url)).toBeNull();
+    });
+
+    describe('배포 설정에 있는 주소', () => {
+      const before = { ...process.env };
+
+      afterEach(() => {
+        process.env = { ...before };
+      });
+
+      it.each([
+        ['NEXT_PUBLIC_FILE_PUBLIC_URL', 'https://file.tenant-2.example/'],
+        ['NEXT_PUBLIC_BACKEND_DOMAIN', 'tenant-2.example'],
+        ['NEXT_PUBLIC_BACKEND_DOMAIN', 'https://tenant-2.example/'],
+        ['NEXT_PUBLIC_FS_BASE_URL', 'https://file.tenant-2.example'],
+      ])('%s=%s', (name, value) => {
+        const url = `https://file.tenant-2.example/files/public/${fileId}`;
+
+        expect(read(url)).toBeNull();
+
+        process.env[name] = value;
+
+        expect(read(url)).toEqual({ fileId, alt: '병' });
+      });
+    });
+
+    it('바깥 주소는 똑같을 때만 같은 사진이다', () => {
+      const url = `https://image.example/${fileId}`;
+
+      expect(isImageOfFile({ type: 'image', url }, url)).toBe(true);
+      expect(isImageOfFile({ type: 'image', url }, `${url}?w=800`)).toBe(false);
+      expect(isImageOfFile({ type: 'image', url }, fileId)).toBe(false);
+      expect(isImageOfFile({ type: 'image', url: 'https://image.example/a.png' }, 'https://image.example/a.png')).toBe(
+        true,
+      );
+    });
   });
 });

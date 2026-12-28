@@ -45,18 +45,28 @@ export function parseProductImageDirective(node: ProductImageDirectiveNode): Pro
   };
 }
 
-const FILE_ADDRESS_RE = /^(?:https?:)?\/\/[^?#]*\/([^/?#]+)(?:[?#].*)?$/i;
+const FILE_ADDRESS_RE = /^(?:https?:)?\/\/([^/?#]+)\/(?:[^?#]*\/)?([^/?#]+)(?:[?#]|$)/i;
+/** 저장된 글에는 지금 주소 말고 예전 주소로 적힌 사진도 있다. */
+const FILE_HOSTS = ['file.almondyoung.com', 'file.almondyoung-next.com', 'api.almondyoung.com', 'localhost:3010'];
 
-function toFileId(fileIdOrAddress: string): string | null {
-  const fileId = FILE_ADDRESS_RE.exec(fileIdOrAddress)?.[1] ?? fileIdOrAddress;
+const hostOf = (address = '') => address.replace(/^https?:\/\//, '').replace(/\/.*$/, '');
 
-  return UUID_RE.test(fileId) ? fileId.toLowerCase() : null;
+function readFileAddress(address: string): string | null {
+  const [, host = '', fileId = ''] = FILE_ADDRESS_RE.exec(address) ?? [];
+  const hosts = [
+    ...FILE_HOSTS,
+    hostOf(process.env.NEXT_PUBLIC_FILE_PUBLIC_URL),
+    hostOf(process.env.NEXT_PUBLIC_FS_BASE_URL),
+    `file.${hostOf(process.env.NEXT_PUBLIC_BACKEND_DOMAIN)}`,
+  ];
+
+  return hosts.includes(host.toLowerCase()) && UUID_RE.test(fileId) ? fileId.toLowerCase() : null;
 }
 
 /** 어드민과 스토어프론트가 모두 그리는 우리 파일의 사진만 돌려준다. */
 export function readProductImage(node: ProductImageDirectiveNode): ProductImageReference | null {
   if (node.type === 'image') {
-    const fileId = /^(?:https?:)?\/\//i.test(node.url ?? '') ? toFileId(node.url ?? '') : null;
+    const fileId = readFileAddress(node.url ?? '');
 
     return fileId ? { fileId, alt: node.alt ?? '' } : null;
   }
@@ -69,7 +79,9 @@ export function readProductImage(node: ProductImageDirectiveNode): ProductImageR
 export function isImageOfFile(node: ProductImageDirectiveNode, fileIdOrAddress: string): boolean {
   const fileId = readProductImage(node)?.fileId.toLowerCase();
 
-  return fileId !== undefined && fileId === toFileId(fileIdOrAddress);
+  return fileId
+    ? fileId === (readFileAddress(fileIdOrAddress) ?? fileIdOrAddress.toLowerCase())
+    : node.type === 'image' && node.url === fileIdOrAddress;
 }
 
 function escapeDirectiveAttr(value: string): string {

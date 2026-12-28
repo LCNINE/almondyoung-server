@@ -420,13 +420,13 @@ describe('toDescriptionBlocks', () => {
     it.each([
       ['제목 다음', `${TITLE}\n\n${photo(1)}\n\n끝`],
       ['예전 글의 맨 앞', `${photo(1)}\n\n글`],
-      ['주소로 넣은 사진', `![](https://files.example/files/public/${image(1).fileId})\n\n글`],
+      ['주소로 넣은 사진', `![](https://file.almondyoung.com/files/public/${image(1).fileId})\n\n글`],
     ])('글이 같은 사진으로 시작하면 한 번만 그린다: %s', (_, markdown) => {
       const expected = toDescriptionBlocks(markdown, parse);
 
       expect(withPrimary(markdown, image(1))).toEqual(expected);
       expect(
-        withPrimary(markdown, { fileId: `https://files.example/files/public/${image(1).fileId}`, alt: '' }),
+        withPrimary(markdown, { fileId: `https://file.almondyoung.com/files/public/${image(1).fileId}`, alt: '' }),
       ).toEqual(expected);
     });
 

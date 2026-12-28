@@ -452,7 +452,7 @@ export const UNCHANGED_FIXTURES: { name: string; markdown: string }[] = [
 
 const FIRST_FILE = '018f70fb-8a0f-7d44-9f1b-4d6f563a0001';
 const FIRST_PHOTO = { fileId: FIRST_FILE, alt: '사진 1' };
-const FIRST_ADDRESS = `https://files.example/files/public/${FIRST_FILE}`;
+const FIRST_ADDRESS = `https://file.almondyoung.com/files/public/${FIRST_FILE}`;
 const LEAD: DescriptionBlock = { kind: 'gallery', images: [FIRST_PHOTO] };
 
 export const PRIMARY_FIXTURES: { name: string; markdown: string; blocks: DescriptionBlock[]; shown: number }[] = [
@@ -464,8 +464,8 @@ export const PRIMARY_FIXTURES: { name: string; markdown: string; blocks: Descrip
   },
   {
     name: '화면이 막는 주소는 대표 사진으로 치지 않는다',
-    markdown: `![](ftp://files.example/${FIRST_FILE})\n\n글`,
-    blocks: [LEAD, { kind: 'plain', markdown: `![](ftp://files.example/${FIRST_FILE})\n\n글` }],
+    markdown: `![](ftp://file.almondyoung.com/${FIRST_FILE})\n\n글`,
+    blocks: [LEAD, { kind: 'plain', markdown: `![](ftp://file.almondyoung.com/${FIRST_FILE})\n\n글` }],
     shown: 1,
   },
   {
