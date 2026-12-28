@@ -26,6 +26,6 @@ import { StockEventEditListReader } from './services/stock-event-edit-list.reade
     StockEventEditListReader,
   ],
   // 출고 준비가 출고불가 상자의 들어올 예정을 같은 파이프라인으로 읽는다
-  exports: [StockProjectionService, InboundPipelineReader],
+  exports: [StockProjectionService, InboundPipelineReader, StockEventListReader],
 })
 export class StockProjectionModule {}
