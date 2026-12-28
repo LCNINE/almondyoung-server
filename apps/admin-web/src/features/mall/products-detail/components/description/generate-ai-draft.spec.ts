@@ -126,6 +126,7 @@ it.each([
   null,
   { markdown: '# 글', truncated: 'true' },
   { markdown: '# 글', keywords: 42 },
+  { markdown: '# 글', unplaced: 'f1' },
   { markdown: '# 글', keywords: ['브러쉬', 3] },
 ])('200 이어도 답의 모양이 다르면 글쓰기 실패로 친다: %j', async (body) => {
   answer((sent, path) => (path === 'compose' ? reply(body) : readAll(sent)));
@@ -164,7 +165,12 @@ it('그만두면 못 읽은 것으로 치지 않고 멈춘다', async () => {
 it('뺀 사진과 그 사진만 출처인 내용을 보내지 않고, 상품정보로도 권하지 않는다', async () => {
   const chunks = await readDraftPhotos(splitDraftPhotos(ids(3)), { signal });
   answer(() =>
-    reply({ markdown: '# 글', truncated: false, keywords: ['브러쉬'] })
+    reply({
+      markdown: '# 글',
+      truncated: false,
+      keywords: ['브러쉬'],
+      unplaced: ['f2'],
+    })
   );
 
   const draft = await writeAiDraft(chunks, [0], {
@@ -181,6 +187,7 @@ it('뺀 사진과 그 사진만 출처인 내용을 보내지 않고, 상품정�
     markdown: '# 글',
     truncated: false,
     keywords: ['브러쉬'],
+    unplaced: ['f2'],
     suggestion: { productInfo: {} },
   });
 });
@@ -258,6 +265,7 @@ it('없어도 되는 칸이 빠진 답은 그대로 쓴다', async () => {
     markdown: '# 글',
     truncated: false,
     keywords: [],
+    unplaced: [],
   });
 });
 

@@ -136,7 +136,7 @@ export async function composeProductDescription(
       .filter((block) => block.type === 'text')
       .map((block) => block.text)
       .join('\n');
-    const { markdown, keywords } = finishDraft(written, { photos, sources }, parse);
+    const { markdown, keywords, unplaced } = finishDraft(written, { photos, sources }, parse);
 
     if (!markdown) {
       return Response.json({ message: '생성된 내용이 없습니다.' }, { status: 502 });
@@ -146,6 +146,7 @@ export async function composeProductDescription(
       markdown,
       truncated: message.stop_reason === 'max_tokens',
       keywords,
+      unplaced,
     });
   } catch (err) {
     const mapped = toAnthropicErrorResponse(err);

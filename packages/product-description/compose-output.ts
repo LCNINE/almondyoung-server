@@ -1,6 +1,6 @@
 import { cleanDraft, dropComments, dropMarks } from './clean-draft';
 import { endOf, SECTION_TITLES, startOf, textOf, type DescriptionNode, type Parse } from './description-layout';
-import { createProductImageDirective } from './directive';
+import { createProductImageDirective, PRODUCT_IMAGE_DIRECTIVE_NAME, readProductImage } from './directive';
 import type { DraftPhoto, DraftSource } from './draft-source';
 
 const MAX_NAME = 20;
@@ -59,6 +59,7 @@ function insertAt(lines: string[], places: Map<number, string[]>): string {
 class Places {
   readonly lines: string[];
   private readonly nodes: DescriptionNode[];
+  private readonly isOpenEnded: boolean;
 
   constructor(
     private readonly markdown: string,
@@ -66,6 +67,7 @@ class Places {
   ) {
     this.lines = markdown.split('\n');
     this.nodes = parse(markdown).children ?? [];
+    this.isOpenEnded = parse(`${markdown}\n\n***`).children?.length === this.nodes.length;
   }
 
   isInPhotoFree(at: number): boolean {
@@ -121,8 +123,9 @@ class Places {
     return next ? end : this.end();
   }
 
+  /** 마지막 블록이 닫히지 않았으면 그 뒤에 쓴 것도 블록 안의 글이 되므로 블록 앞을 끝으로 본다. */
   private end(): number {
-    return this.lines.length;
+    return this.isOpenEnded ? this.lineAt(startOf(this.nodes[this.nodes.length - 1])) : this.lines.length;
   }
 
   private indexAt(at: number): number {
@@ -159,20 +162,32 @@ function toDirective({ fileId, kind, content }: DraftPhoto): string {
   return createProductImageDirective({ fileId, alt: kind === '옵션색상' && isName ? name : '' });
 }
 
+function isShowable({ fileId }: DraftPhoto): boolean {
+  return readProductImage({ name: PRODUCT_IMAGE_DIRECTIVE_NAME, attributes: { fileId } }) !== null;
+}
+
+function takeOffFence(source: string, parse: Parse): string {
+  const [only, ...others] = parse(source).children ?? [];
+  const isFenced = only?.type === 'code' && /^(?:`{3}|~{3})/.test(source.slice(startOf(only)));
+
+  return isFenced && others.length === 0 ? (only.value ?? '') : source;
+}
+
 export function finishDraft(
   written: string,
   { photos, sources }: Pick<DraftSource, 'photos' | 'sources'>,
   parse: Parse,
-): { markdown: string; keywords: string[] } {
-  const draft = dropComments(written.replace(/\r\n?/g, '\n'), parse);
+): { markdown: string; keywords: string[]; unplaced: string[] } {
+  const answer = takeOffFence(dropComments(written.replace(/\r\n?/g, '\n'), parse), parse);
+  const draft = dropComments(answer, parse);
   const { markdown: text, citations, keywords } = cleanDraft(draft, parse);
 
   if (isBlank(text)) {
-    return { markdown: '', keywords };
+    return { markdown: '', keywords, unplaced: photos.map(({ fileId }) => fileId) };
   }
 
   const document = new Places(text, parse);
-  const waiting = new Map(photos.map((photo) => [photo.fileId, photo]));
+  const waiting = new Map(photos.filter(isShowable).map((photo) => [photo.fileId, photo]));
   const places = new Map<number, DraftPhoto[]>();
 
   const rank = ({ kind }: DraftPhoto) => (kind === '옵션색상' ? 1 : 0);
@@ -211,5 +226,8 @@ export function finishDraft(
   const colors = rest.filter((photo) => rank(photo) === 1).map(toDirective);
   const placed = insertAt(document.lines, directives);
 
-  return { markdown: append(append(placed, others, parse), colors, parse), keywords };
+  const markdown = append(append(placed, others, parse), colors, parse);
+  const shown = new Set((parse(markdown).children ?? []).map((node) => readProductImage(node)?.fileId));
+
+  return { markdown, keywords, unplaced: photos.map(({ fileId }) => fileId).filter((fileId) => !shown.has(fileId)) };
 }

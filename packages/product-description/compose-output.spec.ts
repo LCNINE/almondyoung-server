@@ -1,6 +1,6 @@
 import { finishDraft } from './compose-output';
 import { toDescriptionBlocks } from './description-layout';
-import { createProductImageDirective } from './directive';
+import { createProductImageDirective, readProductImage } from './directive';
 import type { ImageKind } from './draft';
 import type { DraftPhoto } from './draft-source';
 import { COMPOSED_DRAFT } from './testing/fixtures';
@@ -457,12 +457,65 @@ describe('finishDraft', () => {
     '#가 #나 #다\n===\n글',
     '# 색소 #1 #2\n글',
   ])('제목과 글 가운데의 짧은 해시태그는 그대로 둔다: %p', (text) => {
-    expect(finish(text)).toEqual({ markdown: text, keywords: [] });
+    expect(finish(text)).toMatchObject({ markdown: text, keywords: [] });
+  });
+
+  it.each([
+    ['```markdown', '```'],
+    ['```', '```'],
+    ['~~~~md', '~~~~'],
+    ['<!-- 초안 -->\n```markdown', '```\n'],
+    ['```markdown', ''],
+  ])('답 전체가 코드 울타리 안에 있으면 울타리를 벗기고 쓴다: %p %p', (open, close) => {
+    const body = lines('# 제목', '> 소개', '', '### 하나', '글 [[src-1]]', '', '#가 #나 #다');
+    const { markdown, keywords } = finish(lines(open, body, close), [photo(1), photo(2, '제품컷')], { 'src-1': [1] });
+
+    expect(markdown).toBe(lines('# 제목', '> 소개', '', img(2), '', '### 하나', '글', '', img(1)));
+    expect(keywords).toEqual(['가', '나', '다']);
+  });
+
+  it('답의 일부만 코드 울타리 안에 있으면 울타리를 남긴다', () => {
+    const text = lines('```', '값', '```', '', '글');
+
+    expect(finish(text).markdown).toBe(text);
+  });
+
+  it.each([
+    ['닫지 않은 울타리', lines('```', '값')],
+    ['닫지 않은 상자', lines(':::note', '안쪽 글')],
+    ['닫지 않은 pre', lines('<pre>', '값')],
+  ])('%s 안에는 사진을 넣지 않고 그 앞에 넣는다', (_, tail) => {
+    const photos = [photo(1), photo(2), photo(3, '옵션색상', '핑크')];
+    const { markdown, unplaced } = finish(lines('# 제목', '', '### 하나 [[src-1]]', '글', '', tail), photos, {
+      'src-1': [1],
+    });
+
+    expect(markdown).toBe(lines('# 제목', '', '### 하나', '글', '', img(1), '', img(2), '', img(3, '핑크'), '', tail));
+    expect(unplaced).toEqual([]);
+  });
+
+  it('넣은 사진은 모두 파서가 사진 표시로 읽는다', () => {
+    const { written, photos, sources } = COMPOSED_DRAFT;
+
+    for (let end = 0; end <= written.length; end += 7) {
+      const { markdown, unplaced } = finishDraft(written.slice(0, end), { photos, sources }, parseMarkdown);
+      const shown = (parseMarkdown(markdown).children ?? []).flatMap((node) => readProductImage(node)?.fileId ?? []);
+
+      expect(shown.sort()).toEqual(markdown ? photos.map(({ fileId }) => fileId).sort() : []);
+      expect(unplaced).toEqual(markdown ? [] : photos.map(({ fileId }) => fileId));
+    }
+  });
+
+  it('파서가 사진 표시로 읽지 못한 사진은 넣지 못했다고 알린다', () => {
+    const { markdown, unplaced } = finish('글', [photo(1), { ...photo(2), fileId: 'broken' }]);
+
+    expect(markdown).toBe(`글\n\n${img(1)}`);
+    expect(unplaced).toEqual(['broken']);
   });
 
   it('메모 주석을 지우고, 남는 글이 없으면 빈 글을 돌려준다', () => {
     expect(finish('<!-- 확인 필요 -->\n글').markdown).toBe('글');
-    expect(finish('#가 #나 #다\n[[src-1]]', [photo(1)], { 'src-1': [1] })).toEqual({
+    expect(finish('#가 #나 #다\n[[src-1]]', [photo(1)], { 'src-1': [1] })).toMatchObject({
       markdown: '',
       keywords: ['가', '나', '다'],
     });

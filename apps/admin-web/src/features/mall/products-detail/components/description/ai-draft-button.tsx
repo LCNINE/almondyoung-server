@@ -262,11 +262,8 @@ export function AiDraftButton({
     setWriteError(undefined);
 
     try {
-      const { markdown, truncated, suggestion, keywords } = await writeAiDraft(
-        chunks,
-        leftOut,
-        { productName, presetId, signal }
-      );
+      const { markdown, truncated, suggestion, keywords, unplaced } =
+        await writeAiDraft(chunks, leftOut, { productName, presetId, signal });
 
       if (signal.aborted) {
         return;
@@ -280,9 +277,16 @@ export function AiDraftButton({
       if (isApplied) {
         toast.success('AI 초안을 넣었어요.', {
           id: TOAST_ID,
-          description: truncated
-            ? '글이 길어 뒷부분이 잘렸을 수 있어요. 내용을 확인해 주세요.'
-            : '내용과 사진 자리를 확인하고 다듬어 주세요.',
+          description: [
+            unplaced.length > 0
+              ? `사진 ${unplaced.length}장은 넣지 못했어요. 직접 넣어 주세요.`
+              : null,
+            truncated
+              ? '글이 길어 뒷부분이 잘렸을 수 있어요. 내용을 확인해 주세요.'
+              : '내용과 사진 자리를 확인하고 다듬어 주세요.',
+          ]
+            .filter(Boolean)
+            .join(' '),
         });
       }
     } catch (err) {

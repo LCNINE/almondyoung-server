@@ -473,6 +473,7 @@ const writeDescription: SkillTool = {
       markdown: draft.markdown,
       truncated: draft.truncated === true,
       keywords: Array.isArray(draft.keywords) ? draft.keywords.filter((word) => typeof word === 'string') : [],
+      unplacedPhotos: Array.isArray(draft.unplaced) ? draft.unplaced : [],
       leftOutPhotos,
     };
   },

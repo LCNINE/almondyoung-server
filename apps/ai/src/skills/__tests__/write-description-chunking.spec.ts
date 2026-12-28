@@ -62,7 +62,7 @@ jest.mock('../../product-description/services/compose', () => ({
   composeProductDescription: (_client: unknown, request: { result: ExtractResult }) => {
     composedImages = request.result.images.length;
     composedFeatures = request.result.features.map(({ text }) => text);
-    return Promise.resolve(Response.json({ markdown: '# 본문', keywords: ['브러쉬'] }));
+    return Promise.resolve(Response.json({ markdown: '# 본문', keywords: ['브러쉬'], unplaced: ['f9'] }));
   },
 }));
 
@@ -96,7 +96,7 @@ describe('write_product_description 이미지 청킹', () => {
 
     expect(extractCalls.map((chunk) => chunk.length)).toEqual([8, 2]);
     expect(composedImages).toBe(10);
-    expect(result).toMatchObject({ ok: true, markdown: '# 본문' });
+    expect(result).toMatchObject({ ok: true, markdown: '# 본문', unplacedPhotos: ['f9'] });
   });
 
   it('8장 이하면 추출은 한 번', async () => {

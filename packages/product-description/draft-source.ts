@@ -1,4 +1,3 @@
-import { parseProductImageDirective, PRODUCT_IMAGE_DIRECTIVE_NAME } from './directive';
 import { FACT_KEYS, type ExtractedFacts, type ImageKind, isRecord, toImageKind, toRecords, toText } from './draft';
 
 export type DraftPhoto = { fileId: string; order: number; kind: ImageKind; content: string };
@@ -18,10 +17,6 @@ export type DraftSource = {
   photos: DraftPhoto[];
   sources: Map<string, string[]>;
 };
-
-function isShowableFile(fileId: string): boolean {
-  return parseProductImageDirective({ name: PRODUCT_IMAGE_DIRECTIVE_NAME, attributes: { fileId } }).ok;
-}
 
 function readPhotos(value: unknown): DraftPhoto[] {
   const seen = new Set<string>();
@@ -102,7 +97,7 @@ export function toDraftSource(result: unknown): DraftSource {
       usageSteps: number(usageSteps),
       cautions: number(cautions),
     },
-    photos: photos.filter(({ fileId }) => isShowableFile(fileId)),
+    photos,
     sources,
   };
 }

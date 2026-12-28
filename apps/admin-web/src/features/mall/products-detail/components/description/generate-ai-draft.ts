@@ -27,6 +27,8 @@ export type AiDraft = {
   markdown: string;
   truncated: boolean;
   keywords: string[];
+  /** 글에 넣지 못한 사진의 fileId */
+  unplaced: string[];
   suggestion: ProductInfoSuggestion;
 };
 
@@ -229,7 +231,7 @@ export async function writeAiDraft(
   }
 ): Promise<AiDraft> {
   const result = mergeKeptResults(listResults(chunks), leftOut);
-  const { markdown, truncated, keywords } = await postJson(
+  const { markdown, truncated, keywords, unplaced } = await postJson(
     '/api/proxy/ai/product-description/compose',
     { result, productName: shortenName(productName), presetId, hint },
     signal,
@@ -240,7 +242,8 @@ export async function writeAiDraft(
     typeof markdown !== 'string' ||
     !markdown.trim() ||
     (truncated !== undefined && typeof truncated !== 'boolean') ||
-    (keywords !== undefined && !isStrings(keywords))
+    (keywords !== undefined && !isStrings(keywords)) ||
+    (unplaced !== undefined && !isStrings(unplaced))
   ) {
     throw new Error(WRITE_FAILED);
   }
@@ -249,6 +252,7 @@ export async function writeAiDraft(
     markdown,
     truncated: truncated ?? false,
     keywords: keywords ?? [],
+    unplaced: unplaced ?? [],
     suggestion: toProductInfoSuggestion(result),
   };
 }

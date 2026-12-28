@@ -66,12 +66,12 @@ describe('toDraftSource', () => {
     expect(analysis.usageSteps).toEqual([{ id: 'src-2', text: '흔든다' }]);
   });
 
-  it('같은 파일은 한 번만, 사진 표시로 쓸 수 없는 파일은 글에만 쓴다', () => {
+  it('같은 파일은 한 번만 쓰고, 사진 표시로 쓸 수 없는 파일도 넣지 못했다고 알리도록 남긴다', () => {
     const { analysis, photos } = toDraftSource({
       images: [image(1), image(2, { fileId: fileIdOf(1) }), image(3, { fileId: 'x"} ' })],
     });
 
-    expect(photos.map(({ order }) => order)).toEqual([1]);
+    expect(photos.map(({ order }) => order)).toEqual([1, 3]);
     expect(analysis.images).toHaveLength(2);
   });
 

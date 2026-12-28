@@ -88,7 +88,17 @@ describe('composeProductDescription', () => {
       markdown: `# 제목\n\n글\n\n::product-image{fileId="${fileIdOf(1)}" alt=""}`,
       truncated: true,
       keywords: ['브러쉬', '속눈썹', '펌'],
+      unplaced: [],
     });
+  });
+
+  it('글에 넣지 못한 사진을 알린다', async () => {
+    const { client } = fakeAnthropic('# 제목\n\n글');
+    const response = await composeProductDescription(client, {
+      result: { ...RESULT, images: [image(1), image(2, { fileId: 'broken' })] },
+    });
+
+    expect(await response.json()).toMatchObject({ unplaced: ['broken'] });
   });
 
   it('옛 화면의 요청을 그대로 받는다', async () => {
