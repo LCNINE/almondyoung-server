@@ -6,6 +6,7 @@ import {
   IsNumber,
   IsEnum,
   IsArray,
+  Matches,
   MaxLength,
   ValidateNested,
 } from 'class-validator';
@@ -36,7 +37,7 @@ export class CreateSkuDto {
   @ApiProperty({ description: 'SKU 이름' })
   @IsString()
   @IsNotEmpty()
-  @MaxLength(255)
+  @Matches(/^[^]{0,255}$/u, { message: 'SKU 이름은 255자까지 쓸 수 있습니다.' })
   name: string;
 
   @ApiProperty({
