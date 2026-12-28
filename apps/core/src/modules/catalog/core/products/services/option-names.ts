@@ -65,36 +65,55 @@ export async function readOptionNames(
   return { groups, values };
 }
 
+function readNewNames(changes: { id: string; displayName?: string | null }[]): Map<string, string> {
+  return new Map(
+    changes.flatMap(({ id, displayName }) => (displayName ? [[id.toLowerCase(), displayName] as const] : [])),
+  );
+}
+
+function toIds(ids: string[] | null | undefined): Set<string> {
+  return new Set(ids?.map((id) => id.toLowerCase()));
+}
+
 export function assertNewOptionNames(diff: OptionDiff, stored: StoredOptionNames): void {
-  const removedGroups = new Set(diff.remove);
-  const removedValues = new Set(diff.removeValues?.flatMap(({ optionValueIds }) => optionValueIds));
-  const newGroupNames = new Map(
-    diff.modifyDisplay?.map(({ optionGroupId, displayName }) => [optionGroupId, displayName]),
+  const changes = diff.modifyDisplay ?? [];
+  const removedGroups = toIds(diff.remove);
+  const removedValues = toIds(diff.removeValues?.flatMap(({ optionValueIds }) => optionValueIds ?? []));
+  const newGroupNames = readNewNames(changes.map(({ optionGroupId: id, displayName }) => ({ id, displayName })));
+  const newValueNames = readNewNames(
+    changes.flatMap(({ values }) => (values ?? []).map(({ optionValueId: id, displayName }) => ({ id, displayName }))),
   );
-  const newValueNames = new Map(
-    diff.modifyDisplay?.flatMap(({ values = [] }) =>
-      values.map(({ optionValueId, displayName }): [string, string | undefined] => [optionValueId, displayName]),
-    ),
-  );
+  const used = new Set<string>();
 
-  const groupNames = new Set(
-    stored.groups
-      .filter(({ groupId }) => !removedGroups.has(groupId))
-      .map(({ groupId, name }) => (newGroupNames.get(groupId) || name).trim()),
-  );
-  const valueNames = new Set(
-    stored.values
-      .filter(({ valueId }) => !removedValues.has(valueId))
-      .map(({ groupId, valueId, name }) => `${groupId}:${(newValueNames.get(valueId) || name).trim()}`),
-  );
+  function use(scope: string, name: string): boolean {
+    const key = `${scope.toLowerCase()}:${name.trim()}`;
+    const isTaken = used.has(key);
+    used.add(key);
 
-  const taken =
-    diff.add?.find(({ displayName }) => groupNames.has(displayName.trim())) ??
-    diff.addValues
-      ?.flatMap(({ optionGroupId, values }) => values.map(({ displayName }) => ({ optionGroupId, displayName })))
-      .find(({ optionGroupId, displayName }) => valueNames.has(`${optionGroupId}:${displayName.trim()}`));
-
-  if (taken) {
-    throw new OptionNameTakenError(taken.displayName);
+    return isTaken;
   }
+
+  function add(scope: string, names: { displayName: string }[] | null | undefined) {
+    const taken = names?.find(({ displayName }) => use(scope, displayName));
+
+    if (taken) {
+      throw new OptionNameTakenError(taken.displayName);
+    }
+  }
+
+  for (const { groupId, name } of stored.groups) {
+    if (!removedGroups.has(groupId.toLowerCase())) {
+      use('groups', newGroupNames.get(groupId.toLowerCase()) ?? name);
+    }
+  }
+
+  for (const { groupId, valueId, name } of stored.values) {
+    if (!removedValues.has(valueId.toLowerCase())) {
+      use(groupId, newValueNames.get(valueId.toLowerCase()) ?? name);
+    }
+  }
+
+  add('groups', diff.add);
+  diff.add?.forEach(({ values }, index) => add(`new-${index}`, values));
+  diff.addValues?.forEach(({ optionGroupId, values }) => add(optionGroupId, values));
 }
