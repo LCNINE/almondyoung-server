@@ -204,8 +204,11 @@ export class InboundShipmentReceivingManager {
       dto.idempotencyKey,
       warehouseRequest(request, actorId),
       async (trx) => {
-        // 문서보다 기록을 먼저 잠근다. 그 사이 상자가 바뀌었는지는 상자를 잠근 뒤 다시 확인한다.
-        const eventIds = (await this.liveReceiptLines(trx, boxId)).flatMap(({ eventId }) => (eventId ? [eventId] : []));
+        // 문서보다 기록을 먼저 잠근다. version 을 먼저 읽어 두면, 상자를 잠근 뒤 같을 때 아래에서 읽은 입고 줄도 그대로다.
+        const boxes = wmsTables.inboundShipmentBoxes;
+        const [seen] = await trx.select({ version: boxes.version }).from(boxes).where(eq(boxes.id, boxId)).limit(1);
+        const ledger = await this.liveReceiptLines(trx, boxId);
+        const eventIds = ledger.flatMap(({ eventId }) => (eventId ? [eventId] : []));
 
         return withStockEventEdits(trx, { eventIds, work: '상자 입고 취소', actorId }, async () => {
           const shipment = await lockInboundShipment(trx, shipmentId);
@@ -213,6 +216,9 @@ export class InboundShipmentReceivingManager {
           if (box.status !== 'received') throw new ConflictError(`확정되지 않은 상자입니다: ${box.label}`);
           if (shipment.status !== 'receiving' && shipment.status !== 'closed') {
             throw new ConflictError('입고 중이거나 끝난 선적의 상자만 확정을 취소할 수 있습니다.');
+          }
+          if (box.version !== seen?.version) {
+            throw new ConflictError('방금 이 상자의 입고가 바뀌었어요. 새로 불러온 뒤 다시 해 주세요');
           }
 
           const live = await trx
@@ -225,12 +231,6 @@ export class InboundShipmentReceivingManager {
               ),
             )
             .orderBy(asc(wmsTables.inboundShipmentBoxCounts.id));
-          const ledger = await this.liveReceiptLines(trx, boxId);
-
-          if (ledger.some(({ eventId }) => eventId && !eventIds.includes(eventId))) {
-            throw new ConflictError('방금 이 상자의 입고가 바뀌었어요. 새로 불러온 뒤 다시 해 주세요');
-          }
-
           // 사람이 닫은 선적의 확정 취소는 상태가 «닫힘» 에서 풀려 줄 전체의 «오는 중» 이 다시 켜진다
           const wasManuallyClosed = shipment.status === 'closed' && shipment.closedReason !== null;
           const reachedSkuIds = wasManuallyClosed ? await shipmentSkuIds(trx, shipmentId) : await boxSkuIds(trx, boxId);

@@ -74,6 +74,7 @@ export class InventoryCommandService {
       journalId?: string;
       /** 부르는 쪽(입고 커널)이 이 입고로 배정이 바뀔 상자를 이미 잠갔다 — 이벤트별 상자 잠금을 건너뛴다 */
       allocationBoxesLockedByCaller?: true;
+      requireNewEvent?: true;
       correctsEventId?: string;
       unitCost?: number | null;
       supplierId?: string | null;
@@ -126,6 +127,7 @@ export class InventoryCommandService {
           supplierId: input.supplierId,
           journalId: input.journalId,
           allocationBoxesLockedByCaller: input.allocationBoxesLockedByCaller,
+          requireNewEvent: input.requireNewEvent,
         },
         trx,
       );

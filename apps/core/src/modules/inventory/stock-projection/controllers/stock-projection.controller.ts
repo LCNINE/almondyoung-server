@@ -314,10 +314,11 @@ export class StockProjectionController {
   @ApiOperation({ summary: '재고 이벤트 취소 (반대 이벤트 생성)' })
   @ApiParam({ name: 'eventId', description: '취소할 이벤트 ID' })
   @ApiResponse({ status: 204, description: '이벤트가 성공적으로 취소되었습니다.' })
+  @ApiResponse({ status: 400, description: '이벤트 ID 형식이 올바르지 않습니다.' })
   @ApiResponse({ status: 403, description: '재고 원장 조정 권한이 없습니다.' })
   @ApiResponse({ status: 409, description: '입고·적치·고친 기록·취소 기록은 여기서 취소할 수 없어요' })
   async cancelStockEvent(
-    @Param('eventId') eventId: string,
+    @Param('eventId', new ParseUUIDPipe()) eventId: string,
     @Body('reason') reason?: string,
     @User() user?: WarehouseActor,
   ) {

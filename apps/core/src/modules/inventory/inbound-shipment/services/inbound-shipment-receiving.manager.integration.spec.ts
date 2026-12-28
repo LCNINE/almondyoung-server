@@ -1121,6 +1121,39 @@ describeIfDb('InboundShipmentReceivingManager (DB integration)', () => {
     });
   });
 
+  it('기록을 잠그는 사이 취소되고 0개로 다시 확정된 상자는 취소하지 않는다', async () => {
+    await inRollbackTx(db, async (trx) => {
+      const f = await seed(trx);
+      const built = build(trx);
+      const s = await shipment(trx, built, f.warehouseId, [row(1, 'L1', 4, f.barcodes[0])]);
+      const box = s.boxOf('L1');
+      const count = (countedQty: number) => dto([{ lineId: s.lineOf(1), countedQty, method: 'counted' }]);
+      await built.receiving.receiveBox(s.shipmentId, box, count(4), ACTOR, trx);
+      const dialect = new PgDialect();
+      const execute = trx.execute.bind(trx);
+      const spy = jest.spyOn(trx, 'execute').mockImplementation((query) => {
+        const key = typeof query === 'string' ? '' : String(dialect.sqlToQuery(query.getSQL()).params[0]);
+        if (!key.startsWith('stock_event_edit:')) return execute(query);
+
+        spy.mockRestore();
+        const meanwhile = async () => {
+          await built.receiving.cancelBoxReceipt(s.shipmentId, box, cancelDto(), ACTOR, trx);
+          await built.receiving.receiveBox(s.shipmentId, box, count(0), ACTOR, trx);
+
+          return execute(query);
+        };
+
+        return meanwhile() as unknown as ReturnType<typeof execute>;
+      });
+
+      await expect(built.receiving.cancelBoxReceipt(s.shipmentId, box, cancelDto(), ACTOR, trx)).rejects.toThrow(
+        '방금 이 상자의 입고가 바뀌었어요',
+      );
+
+      expect(await boxRow(trx, box)).toMatchObject({ status: 'received', receiptId: null });
+    });
+  });
+
   it('cancel on a closed shipment returns it to receiving', async () => {
     await inRollbackTx(db, async (trx) => {
       const f = await seed(trx);

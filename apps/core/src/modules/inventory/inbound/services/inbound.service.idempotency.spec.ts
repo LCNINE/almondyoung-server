@@ -4,6 +4,7 @@ import { InboundService } from './inbound.service';
 jest.mock('../../core/services/stock-event-edits', () => ({ withStockEventEdits: jest.fn() }));
 
 const SENTINEL = { sentinel: true };
+const ACTOR = '10000000-0000-4000-8000-000000000001';
 
 function build() {
   const withIdempotency = jest.fn().mockResolvedValue(SENTINEL);
@@ -153,14 +154,23 @@ describe('InboundService 취소 내역', () => {
     const { svc, tx, order } = buildCancel({ cancelPutaway });
     cancelPutaway.mockImplementation(() => order.push('kernel'));
 
-    await svc.cancelPutaway({ workLogId: 'log', idempotencyKey: 'k' }, undefined, 'actor');
+    await svc.cancelPutaway({ workLogId: 'log', idempotencyKey: 'k' }, undefined, ACTOR);
 
     expect(withStockEventEdits).toHaveBeenLastCalledWith(
       tx,
-      { eventIds: ['event'], work: '적치 취소', actorId: 'actor' },
+      { eventIds: ['event'], work: '적치 취소', actorId: ACTOR },
       expect.any(Function),
     );
-    expect(cancelPutaway).toHaveBeenCalledWith({ workLogId: 'log', actorId: 'actor' }, tx);
+    expect(cancelPutaway).toHaveBeenCalledWith({ workLogId: 'log', actorId: ACTOR }, tx);
     expect(order).toEqual(['read', 'lock', 'kernel']);
+  });
+
+  it('UUID 가 아닌 사람 id 는 적치 취소 기록에 넣지 않는다', async () => {
+    const cancelPutaway = jest.fn();
+    const { svc, tx } = buildCancel({ cancelPutaway });
+
+    await svc.cancelPutaway({ workLogId: 'log', idempotencyKey: 'k' }, undefined, 'service-account');
+
+    expect(cancelPutaway).toHaveBeenCalledWith({ workLogId: 'log', actorId: undefined }, tx);
   });
 });

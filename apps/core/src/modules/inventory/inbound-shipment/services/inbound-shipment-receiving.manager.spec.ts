@@ -1,12 +1,13 @@
 import { ConflictError } from '@app/shared';
 import { withStockEventEdits } from '../../core/services/stock-event-edits';
 import { wmsTables } from '../../schema/inventory.schema';
+import { lockInboundShipmentBox } from './inbound-shipment-locks';
 import { InboundShipmentReceivingManager } from './inbound-shipment-receiving.manager';
 
 jest.mock('../../core/services/stock-event-edits', () => ({ withStockEventEdits: jest.fn() }));
 jest.mock('./inbound-shipment-locks', () => ({
   lockInboundShipment: jest.fn().mockResolvedValue({ id: 'shipment', status: 'receiving', closedReason: null }),
-  lockInboundShipmentBox: jest.fn().mockResolvedValue({ id: 'box', label: 'L1', status: 'received' }),
+  lockInboundShipmentBox: jest.fn(),
 }));
 jest.mock('./inbound-shipment-affected-skus', () => ({
   boxSkuIds: jest.fn().mockResolvedValue([]),
@@ -23,20 +24,23 @@ const line = (id: string) => ({
   eventId: `event-${id}`,
 });
 
-function build(beforeLock: object[], afterLock: object[]) {
-  let locked = false;
+function build(lines: object[], { versionAfterLock = 1 } = {}) {
+  const reads: unknown[] = [];
   const tx = {
     select: () => {
+      let rows: object[] = [];
       const query = {
         from: (table: unknown) => {
-          expect(table).toBe(wmsTables.inboundShipmentBoxCounts);
+          reads.push(table);
+          rows = table === wmsTables.inboundShipmentBoxes ? [{ version: 1 }] : lines;
 
           return query;
         },
         innerJoin: () => query,
         where: () => query,
         orderBy: () => query,
-        then: (resolve: (rows: object[]) => unknown) => Promise.resolve(locked ? afterLock : beforeLock).then(resolve),
+        limit: () => query,
+        then: (resolve: (value: object[]) => unknown) => Promise.resolve(rows).then(resolve),
       };
 
       return query;
@@ -47,11 +51,11 @@ function build(beforeLock: object[], afterLock: object[]) {
     Promise.resolve({ skuId: receiptLineId, eventId: 'reversal', quantity: 1 }),
   );
 
-  jest.mocked(withStockEventEdits).mockImplementation((_tx, _input, fn) => {
-    locked = true;
-
-    return fn();
-  });
+  jest.mocked(withStockEventEdits).mockReset();
+  jest.mocked(withStockEventEdits).mockImplementation((_tx, _input, fn) => fn());
+  jest
+    .mocked(lockInboundShipmentBox)
+    .mockResolvedValue({ id: 'box', label: 'L1', status: 'received', version: versionAfterLock } as never);
 
   const manager = new InboundShipmentReceivingManager(
     { cancelLine, lockBoxesForCancel: jest.fn() } as never,
@@ -64,16 +68,16 @@ function build(beforeLock: object[], afterLock: object[]) {
   const cancel = () =>
     manager.cancelBoxReceipt('shipment', 'box', { contractVersion: 2, idempotencyKey: 'key' }, 'actor');
 
-  return { cancel, cancelLine, tx };
+  return { cancel, cancelLine, tx, reads };
 }
 
 describe('InboundShipmentReceivingManager.cancelBoxReceipt', () => {
   it('상자에 든 입고 기록을 한꺼번에 잠그고 상자 입고 취소로 남긴다', async () => {
-    const lines = [line('a'), line('b')];
-    const { cancel, cancelLine, tx } = build(lines, lines);
+    const { cancel, cancelLine, tx, reads } = build([line('a'), line('b')]);
 
     await expect(cancel()).resolves.toMatchObject({ boxId: 'box', canceledCountIds: ['count-a', 'count-b'] });
 
+    expect(reads[0]).toBe(wmsTables.inboundShipmentBoxes);
     expect(withStockEventEdits).toHaveBeenCalledTimes(1);
     expect(withStockEventEdits).toHaveBeenCalledWith(
       tx,
@@ -83,11 +87,16 @@ describe('InboundShipmentReceivingManager.cancelBoxReceipt', () => {
     expect(cancelLine).toHaveBeenCalledTimes(2);
   });
 
-  it('잠그는 사이에 상자의 입고 기록이 바뀌었으면 취소하지 않고 409 로 거절한다', async () => {
-    const { cancel, cancelLine } = build([], [line('a')]);
+  it.each([
+    ['수량이 있게 다시 확정', [line('a')]],
+    ['0개로 다시 확정', []],
+  ])('잠그는 사이에 취소되고 %s된 상자는 취소하지 않고 409 로 거절한다', async (_name, lines) => {
+    const { cancel, cancelLine } = build(lines, { versionAfterLock: 3 });
 
-    await expect(cancel()).rejects.toBeInstanceOf(ConflictError);
+    const cancelled = cancel();
 
+    await expect(cancelled).rejects.toBeInstanceOf(ConflictError);
+    await expect(cancelled).rejects.toThrow('방금 이 상자의 입고가 바뀌었어요');
     expect(cancelLine).not.toHaveBeenCalled();
   });
 });

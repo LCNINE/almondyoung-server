@@ -1,6 +1,10 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, INestApplication } from '@nestjs/common';
 import { ROUTE_ARGS_METADATA } from '@nestjs/common/constants';
+import { Test } from '@nestjs/testing';
+import * as request from 'supertest';
+import { PermissionCheckpoints } from '@app/authorization';
 import { createCheckpointsForTesting } from '@app/authorization/testing/checkpoints';
+import { StockProjectionService } from '../services/stock-projection.service';
 import { StockProjectionController } from './stock-projection.controller';
 
 const skuA = '22222222-2222-2222-2222-222222222222';
@@ -113,5 +117,40 @@ describe('StockProjectionController.cancelStockEvent', () => {
     await controller.cancelStockEvent('event', '사유', user);
 
     expect(cancelEvent).toHaveBeenCalledWith('event', '사유', actorId);
+  });
+});
+
+describe('DELETE /inventory/stocks/events/:eventId/cancel 의 id 형식', () => {
+  const cancelEvent = jest.fn();
+  let app: INestApplication;
+
+  beforeAll(async () => {
+    const module = await Test.createTestingModule({
+      controllers: [StockProjectionController],
+      providers: [
+        { provide: StockProjectionService, useValue: { cancelEvent } },
+        { provide: PermissionCheckpoints, useValue: createCheckpointsForTesting() },
+      ],
+    }).compile();
+    app = module.createNestApplication();
+    await app.init();
+  });
+
+  afterAll(() => app.close());
+  beforeEach(() => cancelEvent.mockReset());
+
+  const cancel = (eventId: string) =>
+    request(app.getHttpServer()).delete(`/inventory/stocks/events/${encodeURIComponent(eventId)}/cancel`);
+
+  it.each(['not-a-uuid', skuA.replace(/-/g, ''), `{${skuA}}`])('%s 는 400 이고 취소하지 않는다', async (eventId) => {
+    await cancel(eventId).expect(400);
+
+    expect(cancelEvent).not.toHaveBeenCalled();
+  });
+
+  it('하이픈이 있는 UUID 는 통과한다', async () => {
+    await cancel(skuA).expect(204);
+
+    expect(cancelEvent).toHaveBeenCalledWith(skuA, undefined, undefined);
   });
 });

@@ -507,7 +507,10 @@ export class InboundService {
         const [log] = await tx.select({ eventId: logs.eventId }).from(logs).where(eq(logs.id, dto.workLogId)).limit(1);
 
         await withStockEventEdits(tx, { eventIds: log?.eventId ? [log.eventId] : [], work: '적치 취소', actorId }, () =>
-          this.receiptKernel.cancelPutaway({ workLogId: dto.workLogId, actorId }, tx),
+          this.receiptKernel.cancelPutaway(
+            { workLogId: dto.workLogId, actorId: actorId && UUID_PATTERN.test(actorId) ? actorId : undefined },
+            tx,
+          ),
         );
 
         return { success: true, workLogId: dto.workLogId };

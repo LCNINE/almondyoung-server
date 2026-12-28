@@ -97,6 +97,33 @@ describeIfDb('InboundReceiptKernel (PostgreSQL integration)', () => {
   }
 
   describe('recordArrival', () => {
+    it('이미 쓴 이벤트 키로 다시 받으면 409 이고 회차와 줄이 남지 않는다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const { warehouseId, skuId } = await seedWarehouseAndSku(tx, randomUUID());
+        const input = {
+          source: 'direct' as const,
+          method: 'simple' as const,
+          warehouseId,
+          reason: 'reused-key',
+          lines: [{ skuId, quantity: 2, eventKey: randomUUID() }],
+        };
+        const first = await kernel.recordArrival(input, tx);
+
+        await expect(tx.transaction((sp) => kernel.recordArrival(input, sp))).rejects.toMatchObject({ status: 409 });
+
+        const lines = await tx
+          .select({ id: wmsTables.inboundReceiptLines.id })
+          .from(wmsTables.inboundReceiptLines)
+          .where(eq(wmsTables.inboundReceiptLines.eventId, first.lines[0].eventId ?? ''));
+        expect(lines).toEqual([{ id: first.lines[0].id }]);
+        const receipts = await tx
+          .select({ id: wmsTables.inboundReceipts.id })
+          .from(wmsTables.inboundReceipts)
+          .where(eq(wmsTables.inboundReceipts.warehouseId, warehouseId));
+        expect(receipts).toEqual([{ id: first.receipt.id }]);
+      });
+    });
+
     it('첫 재고 변경 전에 모든 품목을 잠가 발주 취소와 반대 순서로 잠그지 않는다', async () => {
       await inRollbackTx(db, async (tx) => {
         const first = await seedWarehouseAndSku(tx, randomUUID());

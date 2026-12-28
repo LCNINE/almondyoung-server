@@ -153,6 +153,14 @@ describe('InboundReceiptKernel.recordArrival 단가와 공급처', () => {
 
     expect(receive.mock.calls[0][0]).toMatchObject({ unitCost: 1200, supplierId: 'supplier' });
   });
+
+  it('이미 쓴 이벤트 키면 옛 이벤트에 줄을 더 붙이지 않게 새 이벤트를 요구한다', async () => {
+    const { record, receive } = build([]);
+
+    await record([undefined]);
+
+    expect(receive.mock.calls[0][0]).toMatchObject({ requireNewEvent: true });
+  });
 });
 
 describe('InboundReceiptKernel.recordArrival 되풀이 확인', () => {
