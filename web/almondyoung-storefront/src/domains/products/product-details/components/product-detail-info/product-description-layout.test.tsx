@@ -170,6 +170,26 @@ describe("product description layout", () => {
     }
   })
 
+  it.each([
+    "https://file.almondyoung.com/files/public/018f70fb-8a0f-7d44-9f1b-4d6f563a0001",
+    "https://file.almondyoung-next.com/files/018f70fb-8a0f-7d44-9f1b-4d6f563a0001",
+    "//file.almondyoung.com:443/files/public/018f70fb-8a0f-7d44-9f1b-4d6f563a0001",
+  ])("draws our file by its id: %s", (address) => {
+    const drawn =
+      'src="https://files.test/018f70fb-8a0f-7d44-9f1b-4d6f563a0001"'
+
+    expect(render(`글\n\n![병](${address})`)).toContain(drawn)
+    expect(render("글", address)).toContain(drawn)
+  })
+
+  it("does not turn an outside address into one of our files", () => {
+    const address =
+      "https://image.example/files/public/018f70fb-8a0f-7d44-9f1b-4d6f563a0001"
+
+    expect(render(`글\n\n![병](${address})`)).toContain(`src="${address}"`)
+    expect(render("글", address)).toContain(`src="${address}"`)
+  })
+
   it("does not repeat the primary photo when the text begins with it", () => {
     const primary = "018f70fb-8a0f-7d44-9f1b-4d6f563a0001"
 

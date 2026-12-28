@@ -74,7 +74,11 @@ describe('product description image directive', () => {
       `https://file.almondyoung.com/files/${fileId}`,
       `//file.almondyoung.com/files/public/${fileId}?w=800#top`,
       `HTTPS://FILE.almondyoung.com/files/public/${fileId.toUpperCase()}`,
+      `https://file.almondyoung.com:443/files/public/${fileId}`,
+      `http://file.almondyoung.com:80/files/public/${fileId}`,
+      `//file.almondyoung.com:443/files/public/${fileId}`,
       `https://file.almondyoung-next.com/files/public/${fileId}`,
+      `https://file.dev.almondyoung-next.com/files/${fileId}`,
       `https://api.almondyoung.com/file-service/files/public/${fileId}`,
       `http://localhost:3010/files/public/${fileId}`,
     ])('우리 파일 주소로 읽는다: %s', (url) => {
@@ -87,6 +91,8 @@ describe('product description image directive', () => {
       `https://image.example/https://file.almondyoung.com/files/public/${fileId}`,
       `https://file.almondyoung.com@image.example/files/public/${fileId}`,
       `ftp://file.almondyoung.com/files/public/${fileId}`,
+      `https://file.almondyoung.com:8443/files/public/${fileId}`,
+      `http://file.almondyoung.com:443/files/public/${fileId}`,
       `/files/public/${fileId}`,
       'https://file.almondyoung.com/logo.png',
       'https://',
@@ -106,6 +112,7 @@ describe('product description image directive', () => {
         ['NEXT_PUBLIC_FILE_PUBLIC_URL', 'https://file.tenant-2.example/'],
         ['NEXT_PUBLIC_BACKEND_DOMAIN', 'tenant-2.example'],
         ['NEXT_PUBLIC_BACKEND_DOMAIN', 'https://tenant-2.example/'],
+        ['NEXT_PUBLIC_BACKEND_DOMAIN', 'Tenant-2.example:443'],
         ['NEXT_PUBLIC_FS_BASE_URL', 'https://file.tenant-2.example'],
       ])('%s=%s', (name, value) => {
         const url = `https://file.tenant-2.example/files/public/${fileId}`;

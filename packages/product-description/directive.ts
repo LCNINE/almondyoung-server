@@ -45,14 +45,30 @@ export function parseProductImageDirective(node: ProductImageDirectiveNode): Pro
   };
 }
 
-const FILE_ADDRESS_RE = /^(?:https?:)?\/\/([^/?#]+)\/(?:[^?#]*\/)?([^/?#]+)(?:[?#]|$)/i;
 /** 저장된 글에는 지금 주소 말고 예전 주소로 적힌 사진도 있다. */
-const FILE_HOSTS = ['file.almondyoung.com', 'file.almondyoung-next.com', 'api.almondyoung.com', 'localhost:3010'];
+const FILE_HOSTS = [
+  'file.almondyoung.com',
+  'file.almondyoung-next.com',
+  'file.dev.almondyoung-next.com',
+  'api.almondyoung.com',
+  'localhost:3010',
+];
 
-const hostOf = (address = '') => address.replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+function toUrl(address: string): URL | null {
+  try {
+    return /^(?:https?:)?\/\//i.test(address) ? new URL(address, 'https://file.invalid') : null;
+  } catch {
+    return null;
+  }
+}
+
+function hostOf(address = ''): string | undefined {
+  return toUrl(/^https?:/i.test(address) ? address : `//${address}`)?.host;
+}
 
 function readFileAddress(address: string): string | null {
-  const [, host = '', fileId = ''] = FILE_ADDRESS_RE.exec(address) ?? [];
+  const url = toUrl(address);
+  const fileId = url?.pathname.split('/').pop() ?? '';
   const hosts = [
     ...FILE_HOSTS,
     hostOf(process.env.NEXT_PUBLIC_FILE_PUBLIC_URL),
@@ -60,7 +76,7 @@ function readFileAddress(address: string): string | null {
     `file.${hostOf(process.env.NEXT_PUBLIC_BACKEND_DOMAIN)}`,
   ];
 
-  return hosts.includes(host.toLowerCase()) && UUID_RE.test(fileId) ? fileId.toLowerCase() : null;
+  return url && hosts.includes(url.host) && UUID_RE.test(fileId) ? fileId.toLowerCase() : null;
 }
 
 export function readProductImage(node: ProductImageDirectiveNode): ProductImageReference | null {

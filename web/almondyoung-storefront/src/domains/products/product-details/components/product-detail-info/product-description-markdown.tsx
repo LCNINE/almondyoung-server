@@ -6,6 +6,7 @@ import ReactMarkdown, { type Components } from "react-markdown"
 import remarkDirective from "remark-directive"
 import remarkGfm from "remark-gfm"
 import { toInlineMarkdown } from "@packages/product-description/description-layout"
+import { readProductImage } from "@packages/product-description/directive"
 import { cn } from "@lib/utils"
 import { getThumbnailUrl } from "@/lib/utils/get-thumbnail-url"
 import { Badge } from "@/components/ui/badge"
@@ -114,10 +115,11 @@ export function DescriptionImage({
   loading?: "lazy" | "eager"
 }) {
   const [unoptimized, setUnoptimized] = useState(false)
+  const own = readProductImage({ type: "image", url: src })
 
   return (
     <Image
-      src={src}
+      src={own ? getThumbnailUrl(own.fileId) : src}
       alt={alt}
       className="h-auto w-full object-contain"
       loading={loading}

@@ -44,8 +44,22 @@ it.each([
   `https://file.almondyoung.com/files/public/${FILE}`,
   `https://file.almondyoung-next.com/files/${FILE}`,
   `//file.almondyoung.com/files/public/${FILE}`,
-])('우리 파일 주소로 넣은 사진을 그린다: %s', (address) => {
-  expect(render(`![병](${address})`)).toContain(`<img src="${address}"`);
+  `https://file.almondyoung.com:443/files/public/${FILE}`,
+])('우리 파일 주소로 넣은 사진을 파일 번호로 그린다: %s', (address) => {
+  const drawn = render(`::product-image{fileId="${FILE}" alt="병"}`);
+
+  expect(drawn).toMatch(new RegExp(`<img src="[^"]*/files/public/${FILE}"`));
+  expect(render(`![병](${address})`)).toBe(
+    `<div class="pd-markdown prose max-w-none"><p>${drawn.replace(/^<div[^>]*>|<\/div>$/g, '')}</p></div>`
+  );
+  expect(render('글', address)).toContain(`/files/public/${FILE}"`);
+  expect(render('글', address)).not.toContain(address);
+});
+
+it('바깥 주소의 대표 사진은 주소 그대로 그린다', () => {
+  const address = `https://image.example/files/public/${FILE}`;
+
+  expect(render('글', address)).toContain(`<img src="${address}"`);
 });
 
 it.each([

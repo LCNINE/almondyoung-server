@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { ImageOff } from 'lucide-react';
+import { readProductImage } from '@packages/product-description';
 import { resolvePublicFileUrl } from '@/lib/utils/file-url';
 import { getProductDescriptionImagePlaceholderText } from './product-description-rendering';
 import {
@@ -35,9 +36,11 @@ export function ProductDescriptionImage({ fileId, alt, error }: Props) {
     );
   }
 
+  const own = readProductImage({ type: 'image', url: fileId ?? '' });
+
   return (
     <img
-      src={resolvePublicFileUrl(fileId) ?? ''}
+      src={resolvePublicFileUrl(own?.fileId ?? fileId) ?? ''}
       alt={alt}
       className="my-3 max-w-full rounded-md"
       loading="lazy"

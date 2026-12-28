@@ -290,7 +290,11 @@ function Photos({
       {images.map((image, index) => (
         <figure key={index} className="pd-photo">
           <DescriptionImage
-            src={getThumbnailUrl(image.fileId)}
+            src={
+              /^(https?:)?\/\//i.test(image.fileId)
+                ? image.fileId
+                : getThumbnailUrl(image.fileId)
+            }
             alt={image.alt || imageAltFallback || ""}
             loading={loading}
           />
