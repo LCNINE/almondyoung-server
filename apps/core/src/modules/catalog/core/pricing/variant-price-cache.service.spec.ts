@@ -1,3 +1,4 @@
+import { drizzle } from 'drizzle-orm/pg-proxy';
 import { VariantPriceCacheService } from './variant-price-cache.service';
 import { productMasterVariants, productMasterVersions, productVariantPriceCache } from '../../schema/catalog.schema';
 
@@ -83,5 +84,22 @@ describe('VariantPriceCacheService', () => {
         }),
       }),
     );
+  });
+
+  it('summarizes the prices of options on sale only', async () => {
+    const queries: Array<{ text: string; params: unknown[] }> = [];
+    const db = drizzle((text, params) => {
+      queries.push({ text, params });
+
+      return Promise.resolve({ rows: [['version-1', 1800, 1800, 1700, 1700, 0]] });
+    });
+    const service = new VariantPriceCacheService({ run: (fn: any) => fn(db) } as any, {} as any);
+
+    const summaries = await service.getPriceSummariesByVersionIds(['version-1']);
+
+    expect(queries).toHaveLength(1);
+    expect(queries[0].text).toContain('"product_variants"."status" = ');
+    expect(queries[0].params).toEqual(['version-1', 'active']);
+    expect(summaries.get('version-1')).toMatchObject({ minBasePrice: 1800, maxBasePrice: 1800 });
   });
 });

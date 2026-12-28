@@ -193,6 +193,21 @@ describe('수량 할인', () => {
     });
   }
 
+  it('판매 안 하는 옵션은 할인 결과에 넣지 않는다', async () => {
+    const [stopped, ...rest] = mockVersion.variants;
+    stopped.status = 'inactive';
+
+    try {
+      await edit();
+
+      expect(
+        screen.getByText(new RegExp(`펼치기 \\(${rest.length}개\\)`))
+      ).toBeTruthy();
+    } finally {
+      stopped.status = 'active';
+    }
+  });
+
   it('고친 것, 저장 중, 저장 끝을 차례로 알린다', async () => {
     const save = defer<Awaited<ReturnType<typeof saveDiscount>>>();
     const refreshed = defer<Awaited<ReturnType<typeof getDiscount>>>();

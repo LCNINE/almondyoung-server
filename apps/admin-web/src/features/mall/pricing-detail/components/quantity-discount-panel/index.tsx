@@ -34,6 +34,7 @@ export interface PreviewVariant {
   membershipPrice: number;
   /** 옵션값 id 정렬 «+» 결합. 옵션 없는 상품은 ''. */
   combination: string;
+  active: boolean;
 }
 
 export interface QuantityDiscountPanelProps {
@@ -65,7 +66,9 @@ export function QuantityDiscountPanel({
   description = '같은 옵션을 정한 수량 이상 담으면 개당 할인합니다. 한쪽 대상만 할인하려면 다른 쪽 칸을 비워 두세요(0%). 버전을 발행해야 쇼핑몰에 반영됩니다.',
   onEdit,
 }: QuantityDiscountPanelProps) {
-  const [form, setForm] = useState<QuantityDiscountForm>(() => formFromResponse(saved));
+  const [form, setForm] = useState<QuantityDiscountForm>(() =>
+    formFromResponse(saved)
+  );
   const [showAllOptions, setShowAllOptions] = useState(false);
   // 서버 오류는 그 값으로 저장을 시도했을 때의 것이다 — 고치기 시작하면 감춘다.
   const [editedSinceServerCheck, setEditedSinceServerCheck] = useState(false);
@@ -80,68 +83,102 @@ export function QuantityDiscountPanel({
   const editable = !readonly && canSave;
   const payload = useMemo(() => formToPayload(form), [form]);
   const empty = isEmptyQuantityDiscount(payload);
+  const onSale = useMemo(() => variants.filter((v) => v.active), [variants]);
   const violations = useMemo(
-    () => (empty ? [] : validateQuantityDiscount(payload, variants, { allowUnpriced: true })),
-    [empty, payload, variants],
+    () =>
+      empty
+        ? []
+        : validateQuantityDiscount(payload, onSale, { allowUnpriced: true }),
+    [empty, payload, onSale]
   );
   const problems = useMemo(() => overrideProblems(form), [form]);
-  const value = useMemo(() => JSON.stringify([payload, problems.map((p) => p.message)]), [payload, problems]);
+  const value = useMemo(
+    () => JSON.stringify([payload, problems.map((p) => p.message)]),
+    [payload, problems]
+  );
   const dirty = useMemo(
-    () => value !== JSON.stringify([formToPayload(formFromResponse(saved)), []]),
-    [value, saved],
+    () =>
+      value !== JSON.stringify([formToPayload(formFromResponse(saved)), []]),
+    [value, saved]
   );
 
   useLayoutEffect(() => {
     onEdit?.(dirty, value);
   }, [onEdit, dirty, value]);
 
-  const allViolations = editedSinceServerCheck ? violations : [...violations, ...serverViolations];
+  const allViolations = editedSinceServerCheck
+    ? violations
+    : [...violations, ...serverViolations];
 
   const cardOf = (combination: string | undefined) =>
-    combination === undefined ? undefined : form.overrides.find((c) => c.combinations.includes(combination));
-  const variantName = (id?: string) => variants.find((v) => v.variantId === id)?.name;
+    combination === undefined
+      ? undefined
+      : form.overrides.find((c) => c.combinations.includes(combination));
+  const variantName = (id?: string) =>
+    variants.find((v) => v.variantId === id)?.name;
   const messages = (list: QuantityDiscountViolation[]) =>
     uniq(list.map((v) => violationMessage(v, variantName(v.variantId))));
   const violationsOf = (card: OverrideForm | undefined) =>
     allViolations.filter((v) => cardOf(v.combination)?.key === card?.key);
-  const rowMessages = (card: OverrideForm | undefined) => (sortedIndex: number) =>
-    messages(violationsOf(card).filter((v) => v.tierIndex === sortedIndex));
-  const tableMessages = messages(allViolations.filter((v) => v.tierIndex === undefined && v.combination === undefined));
+  const rowMessages =
+    (card: OverrideForm | undefined) => (sortedIndex: number) =>
+      messages(violationsOf(card).filter((v) => v.tierIndex === sortedIndex));
+  const tableMessages = messages(
+    allViolations.filter(
+      (v) => v.tierIndex === undefined && v.combination === undefined
+    )
+  );
 
   const update = (patch: Partial<QuantityDiscountForm>) => {
     setEditedSinceServerCheck(true);
     setForm((prev) => ({ ...prev, ...patch }));
   };
   const updateCard = (card: OverrideForm) =>
-    update({ overrides: form.overrides.map((c) => (c.key === card.key ? card : c)) });
+    update({
+      overrides: form.overrides.map((c) => (c.key === card.key ? card : c)),
+    });
 
   const hasOptions = variants.length > 1;
   const live = new Set(variants.map((v) => v.combination));
-  const staleCount = variants.length === 0 ? 0 : uniq(form.overrides.flatMap((c) => c.combinations)).filter((c) => !live.has(c)).length;
-  const basePreview = variants.find((v) => !cardOf(v.combination)) ?? null;
-  const options = variants.map((v) => ({ combination: v.combination, name: v.name }));
+  const staleCount =
+    variants.length === 0
+      ? 0
+      : uniq(form.overrides.flatMap((c) => c.combinations)).filter(
+          (c) => !live.has(c)
+        ).length;
+  const basePreview = onSale.find((v) => !cardOf(v.combination)) ?? null;
+  const options = variants.map((v) => ({
+    combination: v.combination,
+    name: v.name,
+  }));
 
-  const optionRows: OptionResultRow[] = variants.map((v) => {
+  const optionRows: OptionResultRow[] = onSale.map((v) => {
     const card = cardOf(v.combination);
     const number = card ? form.overrides.indexOf(card) + 1 : 0;
     return {
       ...v,
       source: card ? `예외 ${number}` : '기본',
       tiers: sortTiers(tiersForCombination(payload, v.combination)),
-      violating: allViolations.some((x) => x.code === 'MEMBER_PRICE_ABOVE_REGULAR' && x.variantId === v.variantId),
+      violating: allViolations.some(
+        (x) =>
+          x.code === 'MEMBER_PRICE_ABOVE_REGULAR' && x.variantId === v.variantId
+      ),
     };
   });
 
-  const canSubmit = editable && !isSaving && !empty && violations.length === 0 && problems.length === 0;
+  const canSubmit =
+    editable &&
+    !isSaving &&
+    !empty &&
+    violations.length === 0 &&
+    problems.length === 0;
 
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
         <div>
           <span className="text-sm font-semibold">수량 할인</span>
-          <p className="text-xs text-muted-foreground">
-            {description}
-          </p>
+          <p className="text-xs text-muted-foreground">{description}</p>
         </div>
         {editable && (
           <div className="flex gap-2">
@@ -151,19 +188,29 @@ export function QuantityDiscountPanel({
                 variant="outline"
                 className="text-destructive hover:text-destructive"
                 disabled={isSaving}
-                onClick={() => onSave({ ...payload, tiers: [], variantOverrides: [] })}
+                onClick={() =>
+                  onSave({ ...payload, tiers: [], variantOverrides: [] })
+                }
               >
                 <Trash2 className="mr-1 h-3 w-3" />
                 구간표 삭제
               </Button>
             )}
-            <Button size="sm" disabled={!canSubmit} onClick={() => canSubmit && onSave(payload)}>
+            <Button
+              size="sm"
+              disabled={!canSubmit}
+              onClick={() => canSubmit && onSave(payload)}
+            >
               <Save className="mr-1 h-3 w-3" />
               {isSaving ? '저장 중...' : '저장'}
             </Button>
           </div>
         )}
-        {readonly && <span className="text-xs text-muted-foreground">활성 버전은 읽기 전용입니다.</span>}
+        {readonly && (
+          <span className="text-xs text-muted-foreground">
+            활성 버전은 읽기 전용입니다.
+          </span>
+        )}
       </div>
 
       <div className="flex flex-col gap-4 px-4 pb-4">
@@ -181,7 +228,9 @@ export function QuantityDiscountPanel({
           <RadioGroup
             className="flex items-center gap-4"
             value={form.periodMode}
-            onValueChange={(value) => update({ periodMode: value === 'period' ? 'period' : 'always' })}
+            onValueChange={(value) =>
+              update({ periodMode: value === 'period' ? 'period' : 'always' })
+            }
             disabled={!editable}
           >
             <div className="flex items-center gap-1.5">
@@ -218,7 +267,8 @@ export function QuantityDiscountPanel({
                 disabled={!editable}
               />
               <span className="text-xs text-muted-foreground">
-                한국 시간 기준, 시작일 0시부터 종료일 끝까지. 한쪽은 비워 둘 수 있습니다.
+                한국 시간 기준, 시작일 0시부터 종료일 끝까지. 한쪽은 비워 둘 수
+                있습니다.
               </span>
             </div>
           )}
@@ -257,7 +307,8 @@ export function QuantityDiscountPanel({
             <div>
               <span className="text-sm font-medium">옵션별 예외</span>
               <p className="text-xs text-muted-foreground">
-                고른 옵션만 다른 구간을 쓰거나 할인하지 않습니다. 사용·기간은 모든 옵션이 같습니다.
+                고른 옵션만 다른 구간을 쓰거나 할인하지 않습니다. 사용·기간은
+                모든 옵션이 같습니다.
               </p>
             </div>
             {form.overrides.map((card, i) => (
@@ -267,23 +318,40 @@ export function QuantityDiscountPanel({
                 number={i + 1}
                 options={options}
                 takenElsewhere={
-                  new Set(form.overrides.filter((c) => c.key !== card.key).flatMap((c) => c.combinations))
+                  new Set(
+                    form.overrides
+                      .filter((c) => c.key !== card.key)
+                      .flatMap((c) => c.combinations)
+                  )
                 }
                 editable={editable}
-                preview={variants.find((v) => card.combinations.includes(v.combination)) ?? null}
+                preview={
+                  onSale.find((v) =>
+                    card.combinations.includes(v.combination)
+                  ) ?? null
+                }
                 messagesAt={rowMessages(card)}
                 cardMessages={[
-                  ...problems.filter((p) => p.key === card.key).map((p) => p.message),
-                  ...messages(violationsOf(card).filter((v) => v.tierIndex === undefined)),
+                  ...problems
+                    .filter((p) => p.key === card.key)
+                    .map((p) => p.message),
+                  ...messages(
+                    violationsOf(card).filter((v) => v.tierIndex === undefined)
+                  ),
                 ]}
                 maxQuantity={maxQuantity}
                 onChange={updateCard}
-                onRemove={() => update({ overrides: form.overrides.filter((c) => c.key !== card.key) })}
+                onRemove={() =>
+                  update({
+                    overrides: form.overrides.filter((c) => c.key !== card.key),
+                  })
+                }
               />
             ))}
             {staleCount > 0 && (
               <p className="text-xs text-muted-foreground">
-                이 버전에 없는 옵션 {staleCount}개의 예외는 저장할 때 지워집니다.
+                이 버전에 없는 옵션 {staleCount}개의 예외는 저장할 때
+                지워집니다.
               </p>
             )}
             {editable && hasOptions && (
@@ -293,7 +361,15 @@ export function QuantityDiscountPanel({
                   variant="outline"
                   onClick={() =>
                     update({
-                      overrides: [...form.overrides, { key: newOverrideKey(), combinations: [], mode: 'tiers', tiers: [] }],
+                      overrides: [
+                        ...form.overrides,
+                        {
+                          key: newOverrideKey(),
+                          combinations: [],
+                          mode: 'tiers',
+                          tiers: [],
+                        },
+                      ],
                     })
                   }
                 >
@@ -307,9 +383,18 @@ export function QuantityDiscountPanel({
 
         {hasOptions && !empty && (
           <div>
-            <Button size="sm" variant="ghost" onClick={() => setShowAllOptions((v) => !v)}>
-              {showAllOptions ? <ChevronUp className="mr-1 h-3 w-3" /> : <ChevronDown className="mr-1 h-3 w-3" />}
-              옵션별 결과 {showAllOptions ? '접기' : `펼치기 (${variants.length}개)`}
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => setShowAllOptions((v) => !v)}
+            >
+              {showAllOptions ? (
+                <ChevronUp className="mr-1 h-3 w-3" />
+              ) : (
+                <ChevronDown className="mr-1 h-3 w-3" />
+              )}
+              옵션별 결과{' '}
+              {showAllOptions ? '접기' : `펼치기 (${onSale.length}개)`}
             </Button>
             {showAllOptions && <OptionResults rows={optionRows} />}
           </div>

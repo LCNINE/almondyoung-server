@@ -78,12 +78,15 @@ export function QuantityDiscountSection({
     [version?.variants]
   );
   const priceSets = useVariantPriceSets(variants, versionId, masterId);
-  const combinationByVariant = useMemo(
+  const infoByVariant = useMemo(
     () =>
       new Map(
         (version?.variants ?? []).map((v) => [
           v.id,
-          combinationOf((v.optionValues ?? []).map((o) => o.id)),
+          {
+            combination: combinationOf((v.optionValues ?? []).map((o) => o.id)),
+            active: v.status === 'active',
+          },
         ])
       ),
     [version?.variants]
@@ -92,20 +95,21 @@ export function QuantityDiscountSection({
     () =>
       variants.flatMap((v, i) => {
         const data = priceSets[i]?.data;
+        const info = infoByVariant.get(v.id);
 
-        return data
+        return data && info
           ? [
               {
                 variantId: v.id,
                 name: v.name,
                 basePrice: data.basePrice,
                 membershipPrice: data.membershipPrice,
-                combination: combinationByVariant.get(v.id) ?? '',
+                ...info,
               },
             ]
           : [];
       }),
-    [variants, priceSets, combinationByVariant]
+    [variants, priceSets, infoByVariant]
   );
   const saveQuantityDiscount = useSaveQuantityDiscount();
   const [rejected, setRejected] = useState<RejectedQuantityDiscountSave | null>(
