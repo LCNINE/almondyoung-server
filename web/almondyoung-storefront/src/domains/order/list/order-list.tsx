@@ -150,6 +150,7 @@ interface MapperContext {
   tList: (key: string, values?: Record<string, string | number>) => string
   reviewHrefs: Record<string, string>
   returnsMap: Record<string, CustomerReturn[]>
+  actionsMap: Record<string, StoreOrderActionsResponse>
 }
 
 const mapStoreOrderToOrderItem = (
@@ -163,7 +164,8 @@ const mapStoreOrderToOrderItem = (
     order,
     orderReturns,
     ctx.tList,
-    ctx.reviewHrefs
+    ctx.reviewHrefs,
+    ctx.actionsMap[order.id]?.shippedItems
   )
 
   const lineItemCount = order.items?.length ?? 0
@@ -238,9 +240,15 @@ export function OrderList({
   const orders = useMemo(
     () =>
       rawOrders.map((o) =>
-        mapStoreOrderToOrderItem(o, { tStatus, tList, reviewHrefs, returnsMap })
+        mapStoreOrderToOrderItem(o, {
+          tStatus,
+          tList,
+          reviewHrefs,
+          returnsMap,
+          actionsMap,
+        })
       ),
-    [rawOrders, tStatus, tList, reviewHrefs, returnsMap]
+    [rawOrders, tStatus, tList, reviewHrefs, returnsMap, actionsMap]
   )
 
   // 결제 완료 화면에서 넘어온 직후에만(무통장 전파 지연) 짧게 자동 재조회한다.

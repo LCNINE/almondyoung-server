@@ -1,6 +1,7 @@
 import type { HttpTypes } from "@medusajs/types"
 import { orderLineQuantityDiscount } from "@/lib/utils/quantity-discount"
 import { getVariantOptionLabel } from "@/lib/utils/variant-option-label"
+import type { StoreShippedItem } from "@/lib/api/orders/store-orders"
 import type { CustomerReturn } from "@/lib/types/ui/returns"
 import { isDigitalItem } from "@/lib/api/medusa/shipping-method-policy"
 import {
@@ -33,6 +34,8 @@ export interface OrderSummaryItem {
   isAddon?: boolean
   statusLabel?: string
   statusHint?: string
+  /** 일부만 보낸 주문에서 이 상품의 배송 상태 */
+  shipmentLabel?: string
   returnLinks?: { href: string; label: string }[]
 }
 
@@ -74,6 +77,22 @@ function returnStatusText(
   }
 }
 
+function shipmentText(
+  shipped: StoreShippedItem,
+  tList: OrderItemTranslator
+): string {
+  if (shipped.shippedQuantity === 0) return tList("itemShipment.preparing")
+
+  if (shipped.shippedQuantity < shipped.orderedQuantity) {
+    return tList("itemShipment.partial", {
+      total: shipped.orderedQuantity,
+      count: shipped.shippedQuantity,
+    })
+  }
+
+  return tList("itemShipment.shipping")
+}
+
 function addonKey(
   metadata: Record<string, unknown> | null | undefined,
   name: string
@@ -87,8 +106,13 @@ export function mapOrderSummaryItems(
   order: HttpTypes.StoreOrder,
   orderReturns: CustomerReturn[],
   tList: OrderItemTranslator,
-  reviewHrefs: Record<string, string> = {}
+  reviewHrefs: Record<string, string> = {},
+  shippedItems: StoreShippedItem[] = []
 ): OrderSummaryItem[] {
+  const shippedByItem = new Map(
+    shippedItems.map((shipped) => [shipped.channelOrderItemId, shipped])
+  )
+
   return (order.items ?? []).map((item) => {
     const handle = item.product_handle || item.variant?.product?.handle
     const returnStatus = itemReturnStatus(item.id, orderReturns)
@@ -101,6 +125,7 @@ export function mapOrderSummaryItems(
     const returnText = returnStatus
       ? returnStatusText(returnStatus, item.quantity ?? 0, tList)
       : null
+    const shipped = returnStatus ? undefined : shippedByItem.get(item.id)
     const optionLabel = getVariantOptionLabel(item.variant, item.variant_title)
     const addonGroup = addonKey(item.metadata, "addon_group")
     const addonOf = addonKey(item.metadata, "addon_of")
@@ -125,6 +150,7 @@ export function mapOrderSummaryItems(
       isDigital: isDigitalItem(item),
       almondDesignId: almondDesignIdOf(item.metadata),
       reviewHref: addonOf ? undefined : reviewHrefs[item.id],
+      ...(shipped ? { shipmentLabel: shipmentText(shipped, tList) } : {}),
       ...(addonGroup ? { addonGroup } : {}),
       ...(addonOf ? { addonOf } : {}),
       ...(returnStatus && returnText

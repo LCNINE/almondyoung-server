@@ -76,6 +76,36 @@ describe("mapOrderSummaryItems", () => {
     expect(mapOrderSummaryItems(orderWithDefaultOption, [], t)[0].options).toEqual([])
   })
 
+  it("일부만 보낸 주문은 상품마다 배송 상태를 붙인다", () => {
+    const partialOrder = {
+      id: "order-partial",
+      items: ["sent", "half", "left", "print"].map((id) => ({
+        id,
+        title: id,
+        quantity: 2,
+      })),
+    } as unknown as HttpTypes.StoreOrder
+    const shipped = (channelOrderItemId: string, shippedQuantity: number) => ({
+      channelOrderItemId,
+      orderedQuantity: 2,
+      shippedQuantity,
+    })
+    const labels = mapOrderSummaryItems(
+      partialOrder,
+      [],
+      (key, values) => `${key}${values?.total ? `:${values.count}/${values.total}` : ""}`,
+      {},
+      [shipped("sent", 2), shipped("half", 1), shipped("left", 0)]
+    ).map((item) => item.shipmentLabel)
+
+    expect(labels).toEqual([
+      "itemShipment.shipping",
+      "itemShipment.partial:1/2",
+      "itemShipment.preparing",
+      undefined,
+    ])
+  })
+
   it("옵션 이름과 값을 품번 대신 표시한다", () => {
     const orderWithOptions = {
       id: "order-options",
