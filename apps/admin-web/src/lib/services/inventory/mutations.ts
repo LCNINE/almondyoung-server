@@ -949,6 +949,8 @@ export const useReturnInbound = () => {
     mutationFn: (data: ReturnInboundDto, idempotencyKey) => inboundClient.return({ ...data, idempotencyKey }),
     onSuccess: () => {
       for (const queryKey of inboundOperationInvalidationKeys()) queryClient.invalidateQueries({ queryKey });
+
+      queryClient.invalidateQueries({ queryKey: inventoryQueryKeys.stocks });
     },
   });
 };
@@ -974,6 +976,8 @@ export const useUpdateInboundLineMemo = () => {
       inboundClient.lines.memo(lineId, data),
     onSuccess: () => {
       for (const queryKey of inboundOperationInvalidationKeys()) queryClient.invalidateQueries({ queryKey });
+
+      queryClient.invalidateQueries({ queryKey: inventoryQueryKeys.stocks });
     },
   });
 };

@@ -188,9 +188,9 @@ export function ReceiptDetailDrawer({ row, focusLineId = null, open, onOpenChang
                         </Badge>
                         <span className="font-medium">{log.quantity}개</span>
                         <span className="text-xs text-muted-foreground">
-                          {new Date(log.occurredAt).toLocaleString('ko-KR')}
+                          {new Date(log.timestamp).toLocaleString('ko-KR')}
                         </span>
-                        {log.memo && <span className="text-xs text-muted-foreground">{log.memo}</span>}
+                        {log.reason && <span className="text-xs text-muted-foreground">{log.reason}</span>}
                       </div>
                     ))}
                   </div>

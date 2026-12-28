@@ -469,6 +469,7 @@ export interface InboundReceiptsQuery {
 }
 
 export interface InboundWorkLogsQuery {
+  receiptId?: string;
   warehouseId?: string;
   skuId?: string;
   type?: InboundWorkLogType;
@@ -516,6 +517,12 @@ export interface InboundReceiptLineDto {
   updatedAt: string;
 }
 
+export interface InboundReceiptHistoryLineDto extends InboundReceiptLineDto {
+  pendingQty: number;
+  originLocationCode: string | null;
+  isStagingOrigin: boolean;
+}
+
 export interface InboundReceiptDto {
   id: string;
   method: InboundMethod;
@@ -539,7 +546,8 @@ export interface SimpleInboundResponseDto extends InboundReceiptDto {
 
 export interface InboundReceiptHistoryDto extends InboundReceiptDto {
   status: 'posted' | 'voided';
-  lines: InboundReceiptLineDto[];
+  actorId: string | null;
+  lines: InboundReceiptHistoryLineDto[];
 }
 
 export interface InboundReceiptsResponse {
@@ -550,16 +558,21 @@ export interface InboundReceiptsResponse {
 export interface InboundWorkLogDto {
   id: string;
   type: InboundWorkLogType;
-  method: InboundMethod;
-  skuId: string;
-  warehouseId: string;
-  quantity: number;
-  locationId: string | null;
+  timestamp: string;
   receiptId: string | null;
   lineId: string | null;
-  memo: string | null;
-  occurredAt: string;
-  createdAt: string;
+  skuId: string | null;
+  skuName: string | null;
+  warehouseId: string | null;
+  fromLocationId: string | null;
+  fromLocationName: string | null;
+  toLocationId: string | null;
+  toLocationName: string | null;
+  quantity: number | null;
+  method: InboundMethod | null;
+  reason: string | null;
+  eventId: string | null;
+  canceledAt: string | null;
 }
 
 export interface InboundWorkLogsResponse {

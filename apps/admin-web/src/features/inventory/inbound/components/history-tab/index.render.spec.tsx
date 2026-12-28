@@ -16,7 +16,7 @@ import { toast } from 'sonner';
 import { inboundClient } from '@/lib/api/domains/inventory/inbound.client';
 import type {
   InboundReceiptHistoryDto,
-  InboundReceiptLineDto,
+  InboundReceiptHistoryLineDto,
 } from '@/lib/types/dto/inventory';
 import { HistoryTab } from './index';
 
@@ -77,13 +77,16 @@ const W = '22222222-2222-4222-8222-222222222222';
 const receipts = jest.mocked(inboundClient.receipts);
 
 const line = (
-  over: Partial<InboundReceiptLineDto> = {}
-): InboundReceiptLineDto => ({
+  over: Partial<InboundReceiptHistoryLineDto> = {}
+): InboundReceiptHistoryLineDto => ({
   id: 'l-1',
   receiptId: 'r-1',
   skuId: '0b6f0d38-6a3a-4a51-9f3e-2b0c9d1e7a10',
   quantity: 3,
   originLocationId: 'loc-1',
+  originLocationCode: 'Z-02-09',
+  isStagingOrigin: false,
+  pendingQty: 3,
   eventId: 'e-1',
   memo: null,
   returnedQty: 0,
@@ -100,7 +103,7 @@ const line = (
 });
 
 const receipt = (
-  lines: InboundReceiptLineDto[],
+  lines: InboundReceiptHistoryLineDto[],
   id = 'r-1'
 ): InboundReceiptHistoryDto => ({
   id,
@@ -111,6 +114,7 @@ const receipt = (
   status: 'posted',
   totalQuantity: 5,
   journalId: null,
+  actorId: null,
   createdAt: '2026-12-22T01:05:00.000Z',
   updatedAt: '2026-12-22T01:05:00.000Z',
   lines,

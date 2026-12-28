@@ -129,6 +129,9 @@ describe('입고 취소 창', () => {
     const dialog = open(line({ putawayFromOriginQty: 2 }));
 
     screen.getByText('이미 2개를 적치해서 취소할 수 없어요');
+    screen.getByText(
+      '오늘 적치한 것은 물류앱에서 적치를 취소한 뒤 입고를 취소할 수 있어요'
+    );
     expect(dialog.textContent).not.toContain('빠져요');
     expect(submit().disabled).toBe(true);
   });

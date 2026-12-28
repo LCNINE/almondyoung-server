@@ -64,6 +64,7 @@ export function CancelDialog({ line, source, open, onOpenChange }: Props) {
           {text.blocked && (
             <p className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{text.blocked}</p>
           )}
+          {text.hint && <p className="text-sm text-[#6b7280]">{text.hint}</p>}
           {route === 'inbound_shipment' && (
             <p className="rounded-md bg-muted px-3 py-2 text-sm">{INBOUND_SHIPMENT_CANCEL_NOTICE}</p>
           )}

@@ -13,7 +13,7 @@ export function receiptLineCancelRoute(
 
 export const INBOUND_SHIPMENT_SOURCE_LABEL = '선적 입고';
 export const INBOUND_SHIPMENT_CANCEL_NOTICE =
-  '선적 입고는 물류 앱의 선적 상자 화면에서 취소해요';
+  '선적 상자 입고는 물류앱에서 상자째 취소해요';
 
 export function receiptLineName(
   line: Pick<InboundReceiptLineDto, 'skuName' | 'groupName'>
@@ -40,6 +40,7 @@ export type ReceiptLineCancelText = {
   subject: string;
   effect: string | null;
   blocked: string | null;
+  hint: string | null;
 };
 
 const count = (value: number) => `${value.toLocaleString('ko-KR')}개`;
@@ -64,6 +65,17 @@ function cancelBlockedText(line: CancelTextLine): string | null {
   return '지금은 취소할 수 없는 입고예요';
 }
 
+function cancelHintText(line: CancelTextLine): string | null {
+  const unlockable =
+    line.putawayFromOriginQty > 0 &&
+    line.returnedQty === 0 &&
+    line.source !== 'inbound_shipment';
+
+  return unlockable
+    ? '오늘 적치한 것은 물류앱에서 적치를 취소한 뒤 입고를 취소할 수 있어요'
+    : null;
+}
+
 function cancelEffectText(line: CancelTextLine): string | null {
   const route = receiptLineCancelRoute(line.source);
 
@@ -84,5 +96,6 @@ export function receiptLineCancelText(line: CancelTextLine): ReceiptLineCancelTe
     subject: name ? `${name} ${count(line.quantity)}` : count(line.quantity),
     effect: blocked ? null : cancelEffectText(line),
     blocked,
+    hint: cancelHintText(line),
   };
 }
