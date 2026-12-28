@@ -76,7 +76,6 @@ export function toDescriptionBlocks(
   }
 }
 
-/** 제목과 인용 소개를 지나 처음 나오는 블록이 대표 사진 하나뿐일 때만 그 블록을 돌려준다. */
 function primaryBlockOf({ children = [] }: DescriptionNode, fileId: string): DescriptionNode | null {
   const block = children.find(({ type, depth }) => type !== 'blockquote' && !(type === 'heading' && depth === 1));
   const photo = block?.type === 'paragraph' && block.children?.length === 1 ? block.children[0] : block;

@@ -32,10 +32,8 @@ export type ExtractedImage = {
   /** 고른 순서. 0 부터 시작하고 청크를 넘어 이어진다. */
   order: number;
   kind: ImageKind;
-  /** 이미지에서 읽어낸 내용을 한국어로 옮긴 것. */
   content: string;
   sameProduct: boolean;
-  /** 먼저 고른 같은 사진의 fileId */
   duplicateOf: string | null;
 };
 

@@ -63,7 +63,6 @@ function readFileAddress(address: string): string | null {
   return hosts.includes(host.toLowerCase()) && UUID_RE.test(fileId) ? fileId.toLowerCase() : null;
 }
 
-/** 어드민과 스토어프론트가 모두 그리는 우리 파일의 사진만 돌려준다. */
 export function readProductImage(node: ProductImageDirectiveNode): ProductImageReference | null {
   if (node.type === 'image') {
     const fileId = readFileAddress(node.url ?? '');

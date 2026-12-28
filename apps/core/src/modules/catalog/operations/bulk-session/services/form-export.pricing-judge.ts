@@ -27,7 +27,7 @@ export function isPricingEditable(rules: PricingRulesResponseDto): boolean {
   );
 }
 
-/** 양식의 가격 칸에 값이 찍혀 나갔는가. 찍히지 않은 행의 가격 칸은 변경 없음이다. */
+/** 양식에 값이 찍히지 않은 행의 가격 칸은 변경 없음이다. */
 export function hadPriceCells(snapshot: BulkBaseSnapshot): boolean {
   return snapshot.pricingEditable ?? snapshot.product.basePrice !== PRICING_SENTINEL;
 }

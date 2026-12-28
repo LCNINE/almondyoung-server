@@ -182,7 +182,6 @@ export function parseSeoKeywords(value: string): string[] {
   return uniqueNonEmpty(value.split(/[,\n]/));
 }
 
-/** 검색 키워드 칸에 아직 없는 말만 고른다. */
 export function listNewSeoKeywords(text: string, words: string[]): string[] {
   const seen = new Set(
     parseSeoKeywords(text).map((word) => word.toLowerCase())

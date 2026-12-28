@@ -56,7 +56,6 @@ export function cleanDraft(
   };
 }
 
-/** 근거 표시와 사진을 뺀 글, 링크, 블록의 모양. 빈칸과 줄바꿈의 차이는 보지 않는다. */
 function shapeOf(root: DescriptionNode): string {
   const write = (node: DescriptionNode): string => {
     const inner = childrenOf(node).map(write).join('');
