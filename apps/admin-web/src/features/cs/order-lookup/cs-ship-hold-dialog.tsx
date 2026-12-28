@@ -72,17 +72,21 @@ function holdUntilText(scope: CsShipHoldScope): string {
 export function CsShipHoldDialog({
   shipmentId,
   orderId,
+  orderNo,
   onClose,
   onDone,
   onReadinessChanged,
   onStartIntake,
+  onUnsettledChange,
 }: {
   shipmentId: string;
   orderId: string;
+  orderNo?: string;
   onClose: () => void;
   onDone: () => void | Promise<void>;
   onReadinessChanged?: () => void;
   onStartIntake?: (reason: 'standard' | 'order_edit' | 'other') => void;
+  onUnsettledChange?: (unsettled: boolean) => void;
 }) {
   const command = useShipHold();
   const canRunHold = useCanRun(useShipHold);
@@ -105,6 +109,10 @@ export function CsShipHoldDialog({
     'standard' | 'order_edit' | 'other' | null
   >(null);
   const submitting = useRef(false);
+
+  useEffect(() => {
+    onUnsettledChange?.(pending || unknown);
+  }, [onUnsettledChange, pending, unknown]);
 
   async function refresh() {
     setLoading(true);
@@ -141,6 +149,7 @@ export function CsShipHoldDialog({
     !completed;
 
   async function send(request: Sent) {
+    onUnsettledChange?.(true);
     setPending(true);
     setMessage('');
     try {
@@ -203,6 +212,7 @@ export function CsShipHoldDialog({
       return;
 
     submitting.current = true;
+    onUnsettledChange?.(true);
     setPending(true);
 
     if (release) {
@@ -291,7 +301,8 @@ export function CsShipHoldDialog({
         <DialogHeader>
           <DialogTitle>발송 보류·풀기</DialogTitle>
           <DialogDescription>
-            선택한 상자와 함께 처리되는 출고주문을 확인합니다.
+            {orderNo ? `주문 ${orderNo} · ` : ''}선택한 상자와 함께 처리되는
+            출고주문을 확인합니다.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3 text-sm">
