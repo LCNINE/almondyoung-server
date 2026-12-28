@@ -290,3 +290,19 @@ it('한 묶음에 같은 파일이 두 번 있으면 한 번만 온 답으로 �
     [2, 'f1', null, true],
   ]);
 });
+
+it('AI 가 받는 길이보다 긴 상품명은 앞 200자만 보낸다', async () => {
+  answer((sent, path) =>
+    path === 'compose' ? reply({ markdown: '# 글' }) : readAll(sent)
+  );
+  const productName = `${'가'.repeat(199)}😀나머지`;
+
+  await generateAiDraft({ fileIds: ids(1), productName });
+
+  const sent = { productName: `${'가'.repeat(199)}😀` };
+
+  expect(mockFetch.mock.calls.map(([, body]) => JSON.parse(body))).toEqual([
+    expect.objectContaining(sent),
+    expect.objectContaining(sent),
+  ]);
+});

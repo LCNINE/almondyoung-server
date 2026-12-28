@@ -33,6 +33,12 @@ export type AiDraft = {
 const READ_FAILED = '이미지 분석에 실패했습니다.';
 const WRITE_FAILED = 'AI 초안 생성에 실패했습니다.';
 
+const NAME_LIMIT = 200;
+
+function shortenName(name: string | undefined): string | undefined {
+  return name && [...name].slice(0, NAME_LIMIT).join('');
+}
+
 async function postJson(
   url: string,
   body: unknown,
@@ -122,7 +128,7 @@ export async function readDraftPhotos(
       try {
         const { result } = await postJson(
           '/api/proxy/ai/product-description/extract',
-          { fileIds, productName, startOrder },
+          { fileIds, productName: shortenName(productName), startOrder },
           signal,
           READ_FAILED
         );
@@ -225,7 +231,7 @@ export async function writeAiDraft(
   const result = mergeKeptResults(listResults(chunks), leftOut);
   const { markdown, truncated, keywords } = await postJson(
     '/api/proxy/ai/product-description/compose',
-    { result, productName, presetId, hint },
+    { result, productName: shortenName(productName), presetId, hint },
     signal,
     WRITE_FAILED
   );
