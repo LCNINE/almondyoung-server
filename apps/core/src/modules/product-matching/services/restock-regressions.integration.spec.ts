@@ -182,11 +182,18 @@ describeIfDb('재입고 일정 회귀 (PostgreSQL integration)', () => {
         const service = moduleRef.get(ProductMatchingService);
         const pipe = createGlobalValidationPipe();
         const flags = { preStockSellable: true, alwaysSellableZeroStock: false };
+        // 보낸 값과도 DB 기본값과도 다르게 두어야 지킨 것과 덮어쓴 것이 갈린다.
+        const storedFlags = { preStockSellable: false, alwaysSellableZeroStock: true };
+        const expectedFlags = route === '재고 연결' ? storedFlags : flags;
 
         await tx
           .update(wmsTables.salesVariantPolicies)
-          .set(stored)
+          .set({ ...stored, ...storedFlags })
           .where(eq(wmsTables.salesVariantPolicies.variantId, fixture.variant.id));
+        await tx
+          .update(wmsTables.productMatchings)
+          .set(storedFlags)
+          .where(eq(wmsTables.productMatchings.id, fixture.matching.id));
 
         if (route === '판매 정책') {
           const dto: StockPolicyDto = await pipe.transform(flags, { type: 'body', metatype: StockPolicyDto });
@@ -218,9 +225,15 @@ describeIfDb('재입고 일정 회귀 (PostgreSQL integration)', () => {
           .from(wmsTables.salesVariantPolicies)
           .where(eq(wmsTables.salesVariantPolicies.variantId, fixture.variant.id));
 
+        const [matching] = await tx
+          .select()
+          .from(wmsTables.productMatchings)
+          .where(eq(wmsTables.productMatchings.id, fixture.matching.id));
+
+        expect(matching).toMatchObject(expectedFlags);
         expect(policy).toMatchObject({
           ...stored,
-          ...flags,
+          ...expectedFlags,
           inventoryManagement: false,
           restockDate: '2099-01-01',
           restockApproximate: true,
