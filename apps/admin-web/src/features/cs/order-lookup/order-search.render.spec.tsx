@@ -1112,7 +1112,11 @@ it('접힌 상세 조건에 오류가 있으면 펼쳐서 해당 칸을 보여 �
   fireEvent.click(screen.getByText('조건 더보기'));
   fireEvent.click(screen.getByRole('button', { name: '찾기' }));
 
-  expect(screen.getByText('조건 더보기').closest('details')?.open).toBe(true);
+  expect(
+    screen
+      .getByRole('button', { name: '조건 더보기' })
+      .getAttribute('aria-expanded')
+  ).toBe('true');
   expect(screen.getByRole('alert').textContent).toContain('주문일 끝');
   expect(document.activeElement).toBe(
     screen.getByLabelText('주문일 끝 (선택)')

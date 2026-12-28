@@ -465,7 +465,54 @@ async function capture(browser, width) {
         .click(),
     ]);
 
-    await page.getByText('조건 더보기', { exact: true }).click();
+    const searchLayout = await page.evaluate(() => {
+      const form = document.querySelector('#cs-order-search form');
+      const controls = [
+        form?.querySelector('[name="keywordType"]'),
+        form?.querySelector('[name="keyword"]'),
+        form?.querySelector('button[type="submit"]'),
+        ...Array.from(
+          form?.querySelectorAll('button[type="button"]') ?? []
+        ).filter((button) =>
+          ['오늘', '어제', '일주일', '최근 30일', '기간 해제'].includes(
+            button.textContent?.trim() ?? ''
+          )
+        ),
+      ];
+      const bottoms = controls.map((control) =>
+        Math.round(control?.getBoundingClientRect().bottom ?? -1)
+      );
+      const firstResult = document.querySelector('#cs-order-search-results li');
+
+      return {
+        rows: new Set(bottoms).size,
+        firstResultTop: firstResult?.getBoundingClientRect().top ?? null,
+      };
+    });
+    if ((width >= 1366 && searchLayout.rows !== 1) || searchLayout.rows > 2)
+      throw new Error(`CS search row wraps at ${width}px`);
+
+    await page.getByRole('button', { name: '조건 더보기' }).click();
+    const advancedBounds = await page.evaluate(() => {
+      const panel = document.getElementById('cs-search-advanced');
+      const checkbox = panel?.querySelector('input[name="secondaryEnabled"]');
+      const panelRect = panel?.getBoundingClientRect();
+      const checkRect = checkbox?.getBoundingClientRect();
+
+      return {
+        panelInside:
+          Boolean(panelRect) &&
+          panelRect.left >= 0 &&
+          panelRect.right <= innerWidth,
+        checkInside:
+          Boolean(checkRect) &&
+          checkRect.left >= 0 &&
+          checkRect.right <= innerWidth,
+      };
+    });
+    if (!advancedBounds.panelInside || !advancedBounds.checkInside)
+      throw new Error(`CS advanced search is clipped at ${width}px`);
+
     await page.getByRole('checkbox', { name: '자세히 찾기' }).check();
     await page
       .getByRole('combobox', { name: '찾을 기준' })
@@ -596,6 +643,8 @@ async function capture(browser, width) {
       resultReturnFocused,
       resultReturnVisible,
       searchStatePreserved,
+      searchLayout,
+      advancedBounds,
       ...metrics,
       unexpected,
       knownShellWarnings: shellWarnings.length,
@@ -648,6 +697,14 @@ async function capture(browser, width) {
     ) {
       throw new Error(`synthetic CS visual check failed at ${width}px`);
     }
+  } catch (error) {
+    await page
+      .screenshot({
+        path: path.join(output, `cs-${width}-failure.png`),
+        fullPage: true,
+      })
+      .catch(() => {});
+    throw error;
   } finally {
     await context.close();
   }

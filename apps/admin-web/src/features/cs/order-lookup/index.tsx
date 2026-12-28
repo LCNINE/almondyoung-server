@@ -281,9 +281,11 @@ function focusAndScrollTo(target: HTMLElement | null): void {
 export function CsOrderSearch({
   management = false,
   resultPath,
+  rightContent,
 }: {
   management?: boolean;
   resultPath?: '/cs' | '/cs/management';
+  rightContent?: ReactNode;
 }) {
   const searchParams = useSearchParams();
   const selectedOrderId = searchParams.get('orderId');
@@ -292,7 +294,7 @@ export function CsOrderSearch({
   const secondaryKeywordRef = useRef<HTMLInputElement>(null);
   const startDateRef = useRef<HTMLInputElement>(null);
   const endDateRef = useRef<HTMLInputElement>(null);
-  const advancedRef = useRef<HTMLDetailsElement>(null);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [formError, setFormError] = useState<{
     field: 'keyword' | 'secondaryKeyword' | 'startDate' | 'endDate';
     message: string;
@@ -371,8 +373,7 @@ export function CsOrderSearch({
     message: string
   ) {
     setFormError({ field, message });
-    if (field !== 'keyword' && advancedRef.current)
-      advancedRef.current.open = true;
+    if (field !== 'keyword') setAdvancedOpen(true);
 
     const target =
       field === 'keyword'
@@ -382,8 +383,20 @@ export function CsOrderSearch({
           : field === 'startDate'
             ? startDateRef
             : endDateRef;
-    target.current?.focus();
+    if (field === 'keyword' || advancedOpen) target.current?.focus();
   }
+
+  useEffect(() => {
+    if (!advancedOpen || !formError || formError.field === 'keyword') return;
+
+    const target =
+      formError.field === 'secondaryKeyword'
+        ? secondaryKeywordRef
+        : formError.field === 'startDate'
+          ? startDateRef
+          : endDateRef;
+    target.current?.focus();
+  }, [advancedOpen, formError]);
 
   type SearchCriteria = NonNullable<typeof search>;
 
@@ -623,138 +636,165 @@ export function CsOrderSearch({
 
   return (
     <section
-      id={management ? 'cs-order-search' : undefined}
-      tabIndex={management ? -1 : undefined}
-      className="scroll-mt-20 rounded-md border border-gray-200 bg-white p-4"
-      aria-label="주문 찾기"
+      className={
+        management
+          ? 'grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(14rem,16rem)_minmax(0,1fr)] xl:grid-cols-[minmax(15rem,17rem)_minmax(0,1fr)]'
+          : 'scroll-mt-20 rounded-md border border-gray-200 bg-white p-4'
+      }
+      aria-label={management ? '주문 검색과 결과' : '주문 찾기'}
     >
-      <h2 className="mb-3 text-sm font-semibold text-gray-700">주문 찾기</h2>
-      <form
-        noValidate
-        className="flex flex-wrap items-end gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          const trimmed = keyword.trim();
-          const secondary = trimmedSecondaryKeyword;
-
-          const defaultRange =
-            management && defaultWeek && !bypassDefaults
-              ? csOrderDateRange('week')
-              : null;
-
-          applySearch({
-            type: trimmed ? keywordType : undefined,
-            keyword: trimmed || undefined,
-            secondaryType: secondary ? secondaryKeywordType : undefined,
-            secondaryKeyword: secondary || undefined,
-            channel: management && channel ? channel : undefined,
-            status: management && status ? status : undefined,
-            startDate: management
-              ? startDate || defaultRange?.startDate
-              : undefined,
-            endDate: management ? endDate || defaultRange?.endDate : undefined,
-            defaultWeek: Boolean(defaultRange),
-            unshippedOnly: management && !bypassDefaults && defaultUnshipped,
-            missingWaybillOnly:
-              management && !bypassDefaults && defaultMissingWaybill,
-            exactOrderNoFirst:
-              management &&
-              Boolean(trimmed) &&
-              (keywordType === 'orderNo' ||
-                (keywordType === 'all' && /\d/.test(trimmed))),
-          });
-        }}
+      <div
+        id={management ? 'cs-order-search' : undefined}
+        role={management ? 'region' : undefined}
+        aria-label={management ? '주문 찾기' : undefined}
+        tabIndex={management ? -1 : undefined}
+        className={
+          management
+            ? 'col-span-full scroll-mt-20 rounded-md border border-gray-200 bg-white p-4'
+            : 'contents'
+        }
       >
-        <label className="flex flex-col gap-1 text-xs text-gray-600">
-          찾을 기준
-          <select
-            name="keywordType"
-            autoComplete="off"
-            className={SEARCH_SELECT_CLASS}
-            value={keywordType}
-            onChange={(event) =>
-              setKeywordType(event.target.value as OrderKeywordType)
-            }
-          >
-            {SEARCH_TYPES.map((type) => (
-              <option key={type.value} value={type.value}>
-                {type.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="flex min-w-52 flex-1 flex-col gap-1 text-xs text-gray-600">
-          검색어
-          <input
-            ref={keywordRef}
-            aria-label="검색어"
-            name="keyword"
-            autoComplete="off"
-            className={SEARCH_INPUT_CLASS}
-            value={keyword}
-            aria-invalid={formError?.field === 'keyword'}
-            aria-describedby={
-              formError?.field === 'keyword'
-                ? 'cs-search-keyword-error'
-                : undefined
-            }
-            onChange={(event) => {
-              setKeyword(event.target.value);
-              setFormError(null);
-            }}
-            placeholder="주문번호, 받는 분 또는 연락처…"
-          />
-          {formError?.field === 'keyword' && (
-            <span
-              id="cs-search-keyword-error"
-              role="alert"
-              className="text-red-700"
-            >
-              {formError.message}
-            </span>
-          )}
-        </label>
-        <button
-          type="submit"
-          className="h-9 rounded-md bg-primary px-4 text-sm text-white focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+        <h2 className="mb-3 text-sm font-semibold text-gray-700">주문 찾기</h2>
+        <form
+          noValidate
+          className="flex flex-wrap items-end gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const trimmed = keyword.trim();
+            const secondary = trimmedSecondaryKeyword;
+
+            const defaultRange =
+              management && defaultWeek && !bypassDefaults
+                ? csOrderDateRange('week')
+                : null;
+
+            applySearch({
+              type: trimmed ? keywordType : undefined,
+              keyword: trimmed || undefined,
+              secondaryType: secondary ? secondaryKeywordType : undefined,
+              secondaryKeyword: secondary || undefined,
+              channel: management && channel ? channel : undefined,
+              status: management && status ? status : undefined,
+              startDate: management
+                ? startDate || defaultRange?.startDate
+                : undefined,
+              endDate: management
+                ? endDate || defaultRange?.endDate
+                : undefined,
+              defaultWeek: Boolean(defaultRange),
+              unshippedOnly: management && !bypassDefaults && defaultUnshipped,
+              missingWaybillOnly:
+                management && !bypassDefaults && defaultMissingWaybill,
+              exactOrderNoFirst:
+                management &&
+                Boolean(trimmed) &&
+                (keywordType === 'orderNo' ||
+                  (keywordType === 'all' && /\d/.test(trimmed))),
+            });
+          }}
         >
-          찾기
-        </button>
-        {management && (
-          <>
-            {DATE_PRESETS.map((preset) => (
+          <label className="flex flex-col gap-1 text-xs text-gray-600">
+            찾을 기준
+            <select
+              name="keywordType"
+              autoComplete="off"
+              className={SEARCH_SELECT_CLASS}
+              value={keywordType}
+              onChange={(event) =>
+                setKeywordType(event.target.value as OrderKeywordType)
+              }
+            >
+              {SEARCH_TYPES.map((type) => (
+                <option key={type.value} value={type.value}>
+                  {type.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex min-w-52 flex-1 flex-col gap-1 text-xs text-gray-600">
+            검색어
+            <input
+              ref={keywordRef}
+              aria-label="검색어"
+              name="keyword"
+              autoComplete="off"
+              className={SEARCH_INPUT_CLASS}
+              value={keyword}
+              aria-invalid={formError?.field === 'keyword'}
+              aria-describedby={
+                formError?.field === 'keyword'
+                  ? 'cs-search-keyword-error'
+                  : undefined
+              }
+              onChange={(event) => {
+                setKeyword(event.target.value);
+                setFormError(null);
+              }}
+              placeholder="주문번호, 받는 분 또는 연락처…"
+            />
+            {formError?.field === 'keyword' && (
+              <span
+                id="cs-search-keyword-error"
+                role="alert"
+                className="text-red-700"
+              >
+                {formError.message}
+              </span>
+            )}
+          </label>
+          <button
+            type="submit"
+            className="h-9 rounded-md bg-primary px-4 text-sm text-white focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+          >
+            찾기
+          </button>
+          {management && (
+            <>
+              {DATE_PRESETS.map((preset) => (
+                <button
+                  key={preset.value}
+                  type="button"
+                  className={DATE_ACTION_CLASS}
+                  onClick={() => {
+                    const range = csOrderDateRange(preset.value);
+                    setStartDate(range.startDate);
+                    setEndDate(range.endDate);
+                    setDefaultWeek(false);
+                    setFormError(null);
+                  }}
+                >
+                  {preset.label}
+                </button>
+              ))}
               <button
-                key={preset.value}
                 type="button"
                 className={DATE_ACTION_CLASS}
                 onClick={() => {
-                  const range = csOrderDateRange(preset.value);
-                  setStartDate(range.startDate);
-                  setEndDate(range.endDate);
+                  setStartDate('');
+                  setEndDate('');
                   setDefaultWeek(false);
-                  setFormError(null);
                 }}
               >
-                {preset.label}
+                기간 해제
               </button>
-            ))}
+            </>
+          )}
+          {management && (
             <button
               type="button"
               className={DATE_ACTION_CLASS}
-              onClick={() => {
-                setStartDate('');
-                setEndDate('');
-                setDefaultWeek(false);
-              }}
+              aria-expanded={advancedOpen}
+              aria-controls="cs-search-advanced"
+              onClick={() => setAdvancedOpen((open) => !open)}
             >
-              기간 해제
+              조건 더보기
             </button>
-          </>
-        )}
-        {management && (
-          <details ref={advancedRef} className="relative">
-            <summary className={DATE_ACTION_CLASS}>조건 더보기</summary>
-            <div className="absolute right-0 z-10 mt-2 flex w-[min(90vw,34rem)] flex-wrap items-end gap-3 rounded-md border border-gray-300 bg-white p-4 shadow-lg">
+          )}
+          {management && (
+            <div
+              id="cs-search-advanced"
+              className={`w-full flex-wrap items-end gap-3 rounded-md border border-gray-300 bg-white p-4 ${advancedOpen ? 'flex' : 'hidden'}`}
+            >
               {management && (
                 <>
                   <label className="flex flex-col gap-1 text-xs text-gray-600">
@@ -943,307 +983,316 @@ export function CsOrderSearch({
                 </div>
               )}
             </div>
-          </details>
+          )}
+        </form>
+
+        {management && !search && !bypassDefaults && (
+          <div
+            className="mt-3 flex flex-wrap items-center gap-2"
+            aria-label="다음 찾기 기본 조건"
+          >
+            <span className="text-xs text-gray-600">다음 찾기 기본 조건</span>
+            {defaultUnshipped && (
+              <button
+                type="button"
+                className="rounded-full border border-gray-300 bg-gray-50 px-2 py-1 text-xs text-gray-800"
+                onClick={() => setDefaultUnshipped(false)}
+              >
+                미발송 ×
+              </button>
+            )}
+            {defaultMissingWaybill && (
+              <button
+                type="button"
+                className="rounded-full border border-gray-300 bg-gray-50 px-2 py-1 text-xs text-gray-800"
+                onClick={() => setDefaultMissingWaybill(false)}
+              >
+                송장 미입력 ×
+              </button>
+            )}
+            {defaultWeek && (
+              <button
+                type="button"
+                className="rounded-full border border-gray-300 bg-gray-50 px-2 py-1 text-xs text-gray-800"
+                onClick={() => setDefaultWeek(false)}
+              >
+                최근 7일 ×
+              </button>
+            )}
+          </div>
         )}
-      </form>
 
-      {management && !search && !bypassDefaults && (
-        <div
-          className="mt-3 flex flex-wrap items-center gap-2"
-          aria-label="다음 찾기 기본 조건"
-        >
-          <span className="text-xs text-gray-600">다음 찾기 기본 조건</span>
-          {defaultUnshipped && (
-            <button
-              type="button"
-              className="rounded-full border border-gray-300 bg-gray-50 px-2 py-1 text-xs text-gray-800"
-              onClick={() => setDefaultUnshipped(false)}
-            >
-              미발송 ×
-            </button>
-          )}
-          {defaultMissingWaybill && (
-            <button
-              type="button"
-              className="rounded-full border border-gray-300 bg-gray-50 px-2 py-1 text-xs text-gray-800"
-              onClick={() => setDefaultMissingWaybill(false)}
-            >
-              송장 미입력 ×
-            </button>
-          )}
-          {defaultWeek && (
-            <button
-              type="button"
-              className="rounded-full border border-gray-300 bg-gray-50 px-2 py-1 text-xs text-gray-800"
-              onClick={() => setDefaultWeek(false)}
-            >
-              최근 7일 ×
-            </button>
-          )}
-        </div>
-      )}
-
-      {management && (
-        <p className="mt-2 text-sm text-gray-600">
-          통합검색은 주문번호·받는 분·연락처·상품명에서 찾습니다. 송장번호는
-          현재 유효한 번호만 정확히 찾고, 주소 검색은 아직 지원하지 않습니다.
-          판매주문 상태는 출고·배송 단계와 다릅니다. 기본 조건은 결과 위에서
-          하나씩 해제할 수 있습니다.
-        </p>
-      )}
-      {management && appliedChips.length > 0 && (
-        <div
-          className="mt-3 flex flex-wrap items-center gap-2"
-          aria-label="걸린 조건"
-        >
-          <span className="text-xs text-gray-600">걸린 조건</span>
-          {appliedChips.map((chip) => (
-            <button
-              key={chip.key}
-              type="button"
-              aria-label={`${chip.label} 조건 해제`}
-              className="rounded-full border border-gray-300 bg-gray-50 px-2 py-1 text-xs text-gray-800 focus-visible:ring-2 focus-visible:ring-primary"
-              onClick={() => removeAppliedChip(chip.key)}
-            >
-              {chip.label} ×
-            </button>
-          ))}
-        </div>
-      )}
-      {management && appliedError && (
-        <p role="alert" className="mt-2 text-sm text-red-700">
-          {appliedError}
-        </p>
-      )}
-      {shortKeywordBlocked && (
-        <p className="mt-2 text-sm text-amber-900">
-          1글자 검색은 지원하지 않습니다. 2글자는 주문일을 31일 이내로
-          지정하거나, 3글자 이상 입력해 주세요.
-        </p>
-      )}
-      {dateOnlyTooBroad && (
-        <p className="mt-2 text-sm text-amber-900">
-          날짜만으로 찾을 때는 주문일 범위를 31일 이내로 좁혀 주세요.
-        </p>
-      )}
-
-      <div
-        className="mt-3 flex flex-wrap items-center justify-between gap-2"
-        aria-live="polite"
-        aria-atomic="true"
-      >
-        {results.isPending && search && (
-          <p className="text-sm text-gray-500">주문을 찾는 중…</p>
-        )}
-        {results.data && !results.isError && (
-          <p className="text-sm text-gray-600">
-            검색 결과 {results.data.total.toLocaleString('ko-KR')}건
+        {management && (
+          <p className="mt-2 text-sm text-gray-600">
+            통합검색은 주문번호·받는 분·연락처·상품명에서 찾습니다. 송장번호는
+            현재 유효한 번호만 정확히 찾고, 주소 검색은 아직 지원하지 않습니다.
+            판매주문 상태는 출고·배송 단계와 다릅니다. 기본 조건은 결과 위에서
+            하나씩 해제할 수 있습니다.
           </p>
         )}
-        {management && search && (
-          <label className="flex items-center gap-2 text-sm text-gray-700">
-            표시 건수
-            <select
-              className={SEARCH_SELECT_CLASS}
-              value={pageSize}
-              onChange={(event) => {
-                setPage(0);
-                setPageSize(Number(event.target.value));
-              }}
-            >
-              {RESULT_PAGE_SIZES.map((size) => (
-                <option key={size} value={size}>
-                  {size}건
-                </option>
-              ))}
-            </select>
-          </label>
+        {management && appliedChips.length > 0 && (
+          <div
+            className="mt-3 flex flex-wrap items-center gap-2"
+            aria-label="걸린 조건"
+          >
+            <span className="text-xs text-gray-600">걸린 조건</span>
+            {appliedChips.map((chip) => (
+              <button
+                key={chip.key}
+                type="button"
+                aria-label={`${chip.label} 조건 해제`}
+                className="rounded-full border border-gray-300 bg-gray-50 px-2 py-1 text-xs text-gray-800 focus-visible:ring-2 focus-visible:ring-primary"
+                onClick={() => removeAppliedChip(chip.key)}
+              >
+                {chip.label} ×
+              </button>
+            ))}
+          </div>
+        )}
+        {management && appliedError && (
+          <p role="alert" className="mt-2 text-sm text-red-700">
+            {appliedError}
+          </p>
+        )}
+        {shortKeywordBlocked && (
+          <p className="mt-2 text-sm text-amber-900">
+            1글자 검색은 지원하지 않습니다. 2글자는 주문일을 31일 이내로
+            지정하거나, 3글자 이상 입력해 주세요.
+          </p>
+        )}
+        {dateOnlyTooBroad && (
+          <p className="mt-2 text-sm text-amber-900">
+            날짜만으로 찾을 때는 주문일 범위를 31일 이내로 좁혀 주세요.
+          </p>
         )}
       </div>
-      {results.isError && (
+
+      <div
+        className={
+          management
+            ? 'min-w-0 rounded-md border border-gray-200 bg-white p-4 lg:sticky lg:top-16 lg:max-h-[calc(100vh-5rem)] lg:overflow-y-auto'
+            : 'contents'
+        }
+      >
         <div
-          role="alert"
-          className="mt-3 flex items-center gap-2 text-sm text-red-700"
+          className="mt-3 flex flex-wrap items-center justify-between gap-2"
+          aria-live="polite"
+          aria-atomic="true"
         >
-          주문을 찾지 못했어요.
-          <button
-            type="button"
-            className="underline focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-            onClick={() => void results.refetch()}
-          >
-            다시 시도
-          </button>
-        </div>
-      )}
-      {results.data && !results.isError && (
-        <div
-          id={management ? 'cs-order-search-results' : undefined}
-          role={management ? 'region' : undefined}
-          aria-label={management ? '검색 결과' : undefined}
-          tabIndex={management ? -1 : undefined}
-          className="mt-3 scroll-mt-20 space-y-2 text-sm"
-        >
-          {results.data.data.length === 0 && (
-            <div className="space-y-2">
-              <p className="text-gray-500">
-                {search?.defaultWeek ||
-                search?.unshippedOnly ||
-                search?.missingWaybillOnly
-                  ? '기본 조건에 맞는 주문이 없어요.'
-                  : '맞는 주문이 없어요.'}
-              </p>
-              {(search?.defaultWeek ||
-                search?.unshippedOnly ||
-                search?.missingWaybillOnly) && (
-                <button
-                  type="button"
-                  className="rounded-md border border-gray-300 px-3 py-1 text-primary focus-visible:ring-2 focus-visible:ring-primary"
-                  onClick={relaxDefaultFilters}
-                >
-                  {broadenToMonth
-                    ? '최근 30일로 다시 찾기'
-                    : '기본 조건 빼고 다시 찾기'}
-                </button>
-              )}
-            </div>
+          {results.isPending && search && (
+            <p className="text-sm text-gray-500">주문을 찾는 중…</p>
           )}
-          {management && (
-            <p className="text-xs text-gray-500">
-              줄·수량은 현재 주문에 저장된 상품 줄과 수량의 합계입니다.
-              취소·출고 수량은 차감하지 않습니다.
+          {results.data && !results.isError && (
+            <p className="text-sm text-gray-600">
+              검색 결과 {results.data.total.toLocaleString('ko-KR')}건
             </p>
           )}
-          {management ? (
-            <ul
-              className="divide-y divide-gray-100 rounded-md border border-gray-200"
-              aria-label="CS 주문 검색 결과"
+          {management && search && (
+            <label className="flex items-center gap-2 text-sm text-gray-700">
+              표시 건수
+              <select
+                className={SEARCH_SELECT_CLASS}
+                value={pageSize}
+                onChange={(event) => {
+                  setPage(0);
+                  setPageSize(Number(event.target.value));
+                }}
+              >
+                {RESULT_PAGE_SIZES.map((size) => (
+                  <option key={size} value={size}>
+                    {size}건
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
+        {results.isError && (
+          <div
+            role="alert"
+            className="mt-3 flex items-center gap-2 text-sm text-red-700"
+          >
+            주문을 찾지 못했어요.
+            <button
+              type="button"
+              className="underline focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+              onClick={() => void results.refetch()}
             >
-              {results.data.data.map((order: SalesOrderDto) => {
-                const {
-                  orderNo,
-                  address,
-                  orderDate,
-                  firstProduct,
-                  totalQuantity,
-                  selected,
-                } = orderResultSummary(order, selectedOrderId);
+              다시 시도
+            </button>
+          </div>
+        )}
+        {results.data && !results.isError && (
+          <div
+            id={management ? 'cs-order-search-results' : undefined}
+            role={management ? 'region' : undefined}
+            aria-label={management ? '검색 결과' : undefined}
+            tabIndex={management ? -1 : undefined}
+            className="mt-3 scroll-mt-20 space-y-2 text-sm"
+          >
+            {results.data.data.length === 0 && (
+              <div className="space-y-2">
+                <p className="text-gray-500">
+                  {search?.defaultWeek ||
+                  search?.unshippedOnly ||
+                  search?.missingWaybillOnly
+                    ? '기본 조건에 맞는 주문이 없어요.'
+                    : '맞는 주문이 없어요.'}
+                </p>
+                {(search?.defaultWeek ||
+                  search?.unshippedOnly ||
+                  search?.missingWaybillOnly) && (
+                  <button
+                    type="button"
+                    className="rounded-md border border-gray-300 px-3 py-1 text-primary focus-visible:ring-2 focus-visible:ring-primary"
+                    onClick={relaxDefaultFilters}
+                  >
+                    {broadenToMonth
+                      ? '최근 30일로 다시 찾기'
+                      : '기본 조건 빼고 다시 찾기'}
+                  </button>
+                )}
+              </div>
+            )}
+            {management && (
+              <p className="text-xs text-gray-500">
+                줄·수량은 현재 주문에 저장된 상품 줄과 수량의 합계입니다.
+                취소·출고 수량은 차감하지 않습니다.
+              </p>
+            )}
+            {management ? (
+              <ul
+                className="divide-y divide-gray-100 rounded-md border border-gray-200"
+                aria-label="CS 주문 검색 결과"
+              >
+                {results.data.data.map((order: SalesOrderDto) => {
+                  const {
+                    orderNo,
+                    address,
+                    orderDate,
+                    firstProduct,
+                    totalQuantity,
+                    selected,
+                  } = orderResultSummary(order, selectedOrderId);
 
-                return (
-                  <li key={order.id}>
-                    <Link
-                      href={`${resultPath ?? '/cs/management'}?orderId=${encodeURIComponent(order.id)}&orderNo=${encodeURIComponent(orderNo)}${selected && selectedLineId ? `&lineId=${encodeURIComponent(selectedLineId)}` : ''}`}
-                      aria-current={selected ? 'true' : undefined}
-                      className={`block min-w-0 border-l-4 p-3 text-sm hover:bg-gray-50 focus-visible:ring-2 focus-visible:ring-primary ${selected ? 'border-primary bg-blue-50' : 'border-transparent'}`}
-                    >
-                      <span className="flex min-w-0 items-start justify-between gap-2">
+                  return (
+                    <li key={order.id}>
+                      <Link
+                        href={`${resultPath ?? '/cs/management'}?orderId=${encodeURIComponent(order.id)}&orderNo=${encodeURIComponent(orderNo)}${selected && selectedLineId ? `&lineId=${encodeURIComponent(selectedLineId)}` : ''}`}
+                        aria-current={selected ? 'true' : undefined}
+                        className={`block min-w-0 border-l-4 p-3 text-sm hover:bg-gray-50 focus-visible:ring-2 focus-visible:ring-primary ${selected ? 'border-primary bg-blue-50' : 'border-transparent'}`}
+                      >
+                        <span className="flex min-w-0 items-start justify-between gap-2">
+                          <span className="min-w-0 break-all font-medium text-primary">
+                            {orderNo}
+                          </span>
+                          <span className="shrink-0 text-gray-600">
+                            {salesOrderStatusLabel(order.status)}
+                          </span>
+                        </span>
+                        <span className="mt-1 block min-w-0 truncate text-gray-700">
+                          {firstProduct ?? '상품명 확인 필요'} ·{' '}
+                          {order.lines?.length ?? 0}줄 / {totalQuantity ?? 0}개
+                        </span>
+                        <span className="mt-1 block min-w-0 truncate text-xs text-gray-600">
+                          {address.recipient ?? order.customerName ?? '-'} ·{' '}
+                          {address.phone ?? order.customerPhone ?? '-'} ·{' '}
+                          {formatChannel(order.salesChannel)}
+                        </span>
+                        <span className="mt-1 block text-xs text-gray-500">
+                          {orderDate && !Number.isNaN(orderDate.getTime())
+                            ? ORDER_DATE_FORMAT.format(orderDate)
+                            : '주문일 확인 필요'}{' '}
+                          · {formatWon(order.totalAmount)}
+                        </span>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <ul className="divide-y divide-gray-100 rounded-md border border-gray-200">
+                {results.data.data.map((order: SalesOrderDto) => {
+                  const {
+                    orderNo,
+                    address,
+                    orderDate,
+                    firstProduct,
+                    totalQuantity,
+                    selected,
+                  } = orderResultSummary(order, selectedOrderId);
+                  return (
+                    <li key={order.id}>
+                      <Link
+                        href={`${resultPath ?? (management ? '/cs/management' : '/cs')}?orderId=${encodeURIComponent(order.id)}&orderNo=${encodeURIComponent(orderNo)}${selected && selectedLineId ? `&lineId=${encodeURIComponent(selectedLineId)}` : ''}`}
+                        aria-current={selected ? 'true' : undefined}
+                        className={`flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 border-l-4 p-3 hover:bg-gray-50 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 ${selected ? 'border-primary bg-blue-50' : 'border-transparent'}`}
+                      >
                         <span className="min-w-0 break-all font-medium text-primary">
                           {orderNo}
                         </span>
-                        <span className="shrink-0 text-gray-600">
+                        {orderDate && !Number.isNaN(orderDate.getTime()) && (
+                          <time
+                            dateTime={orderDate.toISOString()}
+                            className="text-gray-600"
+                          >
+                            {ORDER_DATE_FORMAT.format(orderDate)}
+                          </time>
+                        )}
+                        <span className="text-gray-600">
                           {salesOrderStatusLabel(order.status)}
                         </span>
-                      </span>
-                      <span className="mt-1 block min-w-0 truncate text-gray-700">
-                        {firstProduct ?? '상품명 확인 필요'} ·{' '}
-                        {order.lines?.length ?? 0}줄 / {totalQuantity ?? 0}개
-                      </span>
-                      <span className="mt-1 block min-w-0 truncate text-xs text-gray-600">
-                        {address.recipient ?? order.customerName ?? '-'} ·{' '}
-                        {address.phone ?? order.customerPhone ?? '-'} ·{' '}
-                        {formatChannel(order.salesChannel)}
-                      </span>
-                      <span className="mt-1 block text-xs text-gray-500">
-                        {orderDate && !Number.isNaN(orderDate.getTime())
-                          ? ORDER_DATE_FORMAT.format(orderDate)
-                          : '주문일 확인 필요'}{' '}
-                        · {formatWon(order.totalAmount)}
-                      </span>
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : (
-            <ul className="divide-y divide-gray-100 rounded-md border border-gray-200">
-              {results.data.data.map((order: SalesOrderDto) => {
-                const {
-                  orderNo,
-                  address,
-                  orderDate,
-                  firstProduct,
-                  totalQuantity,
-                  selected,
-                } = orderResultSummary(order, selectedOrderId);
-                return (
-                  <li key={order.id}>
-                    <Link
-                      href={`${resultPath ?? (management ? '/cs/management' : '/cs')}?orderId=${encodeURIComponent(order.id)}&orderNo=${encodeURIComponent(orderNo)}${selected && selectedLineId ? `&lineId=${encodeURIComponent(selectedLineId)}` : ''}`}
-                      aria-current={selected ? 'true' : undefined}
-                      className={`flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 border-l-4 p-3 hover:bg-gray-50 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 ${selected ? 'border-primary bg-blue-50' : 'border-transparent'}`}
-                    >
-                      <span className="min-w-0 break-all font-medium text-primary">
-                        {orderNo}
-                      </span>
-                      {orderDate && !Number.isNaN(orderDate.getTime()) && (
-                        <time
-                          dateTime={orderDate.toISOString()}
-                          className="text-gray-600"
-                        >
-                          {ORDER_DATE_FORMAT.format(orderDate)}
-                        </time>
-                      )}
-                      <span className="text-gray-600">
-                        {salesOrderStatusLabel(order.status)}
-                      </span>
-                      <span className="min-w-0 break-all">
-                        {address.recipient ??
-                          order.customerName ??
-                          '받는 분 없음'}
-                      </span>
-                      <span className="min-w-0 break-all text-gray-600">
-                        {address.phone ?? order.customerPhone ?? ''}
-                      </span>
-                      <span className="ml-auto text-gray-500">
-                        {formatChannel(order.salesChannel)}
-                      </span>
-                      {order.lines?.length > 0 && (
-                        <span
-                          className="w-full min-w-0 truncate text-gray-600"
-                          title={firstProduct ?? undefined}
-                        >
-                          {firstProduct ?? '상품명 확인 필요'} ·{' '}
-                          {order.lines.length}줄 · {totalQuantity ?? 0}개
+                        <span className="min-w-0 break-all">
+                          {address.recipient ??
+                            order.customerName ??
+                            '받는 분 없음'}
                         </span>
-                      )}
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-          {results.data.total > pageSize && (
-            <div className="flex items-center justify-end gap-3">
-              <button
-                type="button"
-                className="underline focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:text-gray-400"
-                disabled={page === 0}
-                onClick={() => setPage(page - 1)}
-              >
-                이전
-              </button>
-              <span>{page + 1}쪽</span>
-              <button
-                type="button"
-                className="underline focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:text-gray-400"
-                disabled={(page + 1) * pageSize >= results.data.total}
-                onClick={() => setPage(page + 1)}
-              >
-                다음
-              </button>
-            </div>
-          )}
-        </div>
-      )}
+                        <span className="min-w-0 break-all text-gray-600">
+                          {address.phone ?? order.customerPhone ?? ''}
+                        </span>
+                        <span className="ml-auto text-gray-500">
+                          {formatChannel(order.salesChannel)}
+                        </span>
+                        {order.lines?.length > 0 && (
+                          <span
+                            className="w-full min-w-0 truncate text-gray-600"
+                            title={firstProduct ?? undefined}
+                          >
+                            {firstProduct ?? '상품명 확인 필요'} ·{' '}
+                            {order.lines.length}줄 · {totalQuantity ?? 0}개
+                          </span>
+                        )}
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {results.data.total > pageSize && (
+              <div className="flex items-center justify-end gap-3">
+                <button
+                  type="button"
+                  className="underline focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:text-gray-400"
+                  disabled={page === 0}
+                  onClick={() => setPage(page - 1)}
+                >
+                  이전
+                </button>
+                <span>{page + 1}쪽</span>
+                <button
+                  type="button"
+                  className="underline focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:text-gray-400"
+                  disabled={(page + 1) * pageSize >= results.data.total}
+                  onClick={() => setPage(page + 1)}
+                >
+                  다음
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+      {management && <div className="min-w-0">{rightContent}</div>}
     </section>
   );
 }
