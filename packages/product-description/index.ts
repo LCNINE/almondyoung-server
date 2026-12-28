@@ -6,3 +6,4 @@ export * from './compose-output';
 export * from './product-info-suggestion';
 export * from './hashtag-paragraph';
 export * from './description-layout';
+export * from './product-info-rows';

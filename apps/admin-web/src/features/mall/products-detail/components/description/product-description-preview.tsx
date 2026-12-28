@@ -3,6 +3,8 @@
 import { useState } from 'react';
 import { ProductDescriptionLayout } from './product-description-layout';
 import { ProductDescriptionMarkdown } from './product-description-markdown';
+import { ProductInfoDetails } from './product-info-details';
+import type { ProductInfoDraft } from './product-info-fill';
 
 const VIEWS = [
   { value: 'photo', label: '사진 중심' },
@@ -11,7 +13,15 @@ const VIEWS = [
 
 type View = (typeof VIEWS)[number]['value'];
 
-export function ProductDescriptionPreview({ value }: { value: string }) {
+export function ProductDescriptionPreview({
+  value,
+  primaryImageFileId,
+  info,
+}: {
+  value: string;
+  primaryImageFileId: string | null;
+  info: ProductInfoDraft;
+}) {
   const [view, setView] = useState<View>('current');
 
   return (
@@ -35,7 +45,13 @@ export function ProductDescriptionPreview({ value }: { value: string }) {
       </div>
       <div className="mx-auto w-full max-w-[390px] bg-white [--muted:#f7f8f9] [--yellow-30:#ffa500]">
         {view === 'photo' ? (
-          <ProductDescriptionLayout value={value} />
+          <>
+            <ProductInfoDetails info={info} />
+            <ProductDescriptionLayout
+              value={value}
+              primaryImageFileId={primaryImageFileId}
+            />
+          </>
         ) : (
           <ProductDescriptionMarkdown value={value} />
         )}

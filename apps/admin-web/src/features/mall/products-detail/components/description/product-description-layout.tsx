@@ -16,14 +16,34 @@ import {
 
 const GALLERY_PHOTOS = 3;
 
-export function ProductDescriptionLayout({ value }: { value: string }) {
+export function ProductDescriptionLayout({
+  value,
+  primaryImageFileId = null,
+}: {
+  value: string;
+  primaryImageFileId?: string | null;
+}) {
   const blocks = useMemo(
-    () => toDescriptionBlocks(value, parseProductDescription),
-    [value]
+    () =>
+      toDescriptionBlocks(
+        value,
+        parseProductDescription,
+        primaryImageFileId ? { fileId: primaryImageFileId, alt: '' } : null
+      ),
+    [value, primaryImageFileId]
   );
 
-  if (blocks[0].kind === 'plain') {
-    return <ProductDescriptionMarkdown value={value} />;
+  if (blocks[0].kind !== 'hero') {
+    return (
+      <>
+        {blocks[0].kind === 'gallery' ? (
+          <div className="pd-layout pd-lead">
+            <Photos images={blocks[0].images} />
+          </div>
+        ) : null}
+        <ProductDescriptionMarkdown value={value} />
+      </>
+    );
   }
 
   return (

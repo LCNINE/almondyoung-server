@@ -206,7 +206,7 @@
 .pd-hero h1,
 .pd-heading,
 .pd-feature h3,
-.pd-fold > summary h2 {
+.pd-fold > summary :is(h2, h3) {
   color: #000;
   font-weight: 700;
 }
@@ -538,7 +538,7 @@
   outline-offset: 2px;
 }
 
-.pd-fold > summary h2 {
+.pd-fold > summary :is(h2, h3) {
   margin: 0;
   font-size: 18px;
   line-height: 24px;
@@ -565,6 +565,44 @@
 
 .pd-question + .pd-question {
   border-top: 1px solid var(--pd-line);
+}
+
+.pd-lead {
+  margin-bottom: 32px;
+}
+
+.pd-info {
+  margin-bottom: 32px;
+}
+
+.pd-info .pd-fold {
+  border-top: 1px solid var(--pd-line);
+}
+
+.pd-info table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  line-height: 1.6;
+  table-layout: fixed;
+}
+
+.pd-info th,
+.pd-info td {
+  padding: 8px;
+  border: 1px solid var(--pd-line);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.pd-info th {
+  width: 30%;
+  background: var(--pd-band);
+  font-weight: 600;
+}
+
+.pd-info td {
+  white-space: pre-line;
 }
 
 .pd-layout .pd-part > :first-child,

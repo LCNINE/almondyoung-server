@@ -1110,6 +1110,7 @@ export function ProductEditor({
                       info.brand,
                       info.productInfo
                     )}
+                    primaryImageFileId={draft.photos[0] ?? null}
                     isDraft
                     blockedReason={readOnlyReason}
                     pending={false}

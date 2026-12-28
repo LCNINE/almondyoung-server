@@ -392,6 +392,53 @@ describe('toDescriptionBlocks', () => {
     });
   });
 
+  describe('대표 사진', () => {
+    const primary = { fileId: image(9).fileId, alt: '' };
+    const withPrimary = (markdown: string, given = primary) => toDescriptionBlocks(markdown, parse, given);
+
+    it('제목이 있는 글은 대표 사진을 제목과 함께 맨 위에 둔다', () => {
+      expect(withPrimary('# 브러쉬\n> 가벼워요')).toEqual([{ ...HERO, hook: '가벼워요', image: primary }]);
+    });
+
+    it('글이 다른 사진으로 시작하면 그 사진은 제목 아래에 남는다', () => {
+      expect(withPrimary(`${TITLE}\n\n${photo(1)}\n\n끝`)).toEqual([
+        { ...HERO, image: primary },
+        { kind: 'gallery', images: [image(1)] },
+        { kind: 'plain', markdown: '끝' },
+      ]);
+    });
+
+    it('제목이 없는 예전 글은 대표 사진 아래에 글 전체를 그대로 둔다', () => {
+      const markdown = '안녕하세요.\n\n## 소개\n글';
+
+      expect(withPrimary(markdown)).toEqual([
+        { kind: 'gallery', images: [primary] },
+        { kind: 'plain', markdown },
+      ]);
+    });
+
+    it.each([
+      ['제목 다음', `${TITLE}\n\n${photo(1)}\n\n끝`],
+      ['여러 줄 인용 다음', `${TITLE}\n> 하나\n> 둘\n\n${photo(1)}`],
+      ['예전 글의 맨 앞', `${photo(1)}\n\n글`],
+      ['주소로 넣은 사진', `![](https://files.example/files/public/${image(1).fileId})\n\n글`],
+    ])('글이 같은 사진으로 시작하면 한 번만 그린다: %s', (_, markdown) => {
+      const expected = toDescriptionBlocks(markdown, parse);
+
+      expect(withPrimary(markdown, image(1))).toEqual(expected);
+      expect(
+        withPrimary(markdown, { fileId: `https://files.example/files/public/${image(1).fileId}`, alt: '' }),
+      ).toEqual(expected);
+    });
+
+    it('같은 사진이 글 뒤쪽에 있으면 그 자리에도 남긴다', () => {
+      const [hero, ...rest] = withPrimary(`${TITLE}\n\n글\n\n${photo(1)}`, image(1));
+
+      expect(hero).toMatchObject({ kind: 'hero', image: image(1) });
+      expect(JSON.stringify(rest)).toContain(image(1).fileId);
+    });
+  });
+
   describe('그대로 그리는 글', () => {
     it.each([
       ['참조 링크가 있는 글', '# 제목\n\n[링크][a]\n\n## 가\n글\n\n[a]: https://example.com'],

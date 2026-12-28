@@ -44,11 +44,12 @@ const LEGACY_HTML: Record<string, string> = {
     '<div class="pd-markdown prose max-w-none"><h1>#제목이에요</h1>\n<h2>소개</h2>\n<p>글이에요.</p></div>',
 }
 
-const render = (markdown: string) =>
+const render = (markdown: string, primaryImage?: string) =>
   renderToStaticMarkup(
     createElement(ProductDescriptionLayout, {
       markdown,
       imageAltFallback: "상품명",
+      primaryImage,
     })
   )
 
@@ -134,4 +135,30 @@ describe("product description layout", () => {
       expect(actual).toEqual(expected)
     }
   )
+
+  it.each([...LAYOUT_FIXTURES, ...UNCHANGED_FIXTURES])(
+    "adds the primary photo once and keeps the text: $name",
+    ({ markdown }) => {
+      const primary = "018f70fb-8a0f-7d44-9f1b-4d6f563a0009"
+      const token = `img https://files.test/${primary}`
+      const html = render(markdown, primary)
+      const plain = renderToStaticMarkup(
+        createElement(ProductDescriptionMarkdown, {
+          markdown,
+          imageAltFallback: "상품명",
+        })
+      )
+      const { expected, actual } = comparePreservation(plain, html)
+
+      expect(actual.filter((entry) => entry === token)).toHaveLength(1)
+      expect(html).toContain('loading="eager"')
+      expect(actual.filter((entry) => entry !== token)).toEqual(expected)
+    }
+  )
+
+  it("does not repeat the primary photo when the text begins with it", () => {
+    const primary = "018f70fb-8a0f-7d44-9f1b-4d6f563a0001"
+
+    expect(render(DESCRIPTION, primary)).toBe(render(DESCRIPTION))
+  })
 })

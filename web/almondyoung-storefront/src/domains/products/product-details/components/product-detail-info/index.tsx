@@ -4,13 +4,16 @@ import { ChevronDown, ChevronUp } from "lucide-react"
 import Image from "next/image"
 import { type ReactNode, useMemo, useRef, useState } from "react"
 import { useTranslations } from "next-intl"
+import {
+  type ProductInfoKey,
+  toProductInfoRows,
+} from "@packages/product-description/product-info-rows"
 import { cn } from "@lib/utils"
 import { Button } from "@/components/ui/button"
 import { useIntersection } from "@/hooks/use-intersection"
 import { ProductDescriptionLayout } from "./product-description-layout"
 import { shouldShowFloatingCollapse } from "./floating-collapse"
 import { optimizeDescriptionHtmlImages } from "./description-html-images"
-import { formatProductInfoText } from "./format-product-info-text"
 import { bottomDetail } from "../paper-preview/template-addendum"
 
 type ProductInfo = {
@@ -35,6 +38,8 @@ type Props = {
   descriptionHtml?: string
   detailImages: string[]
   productName: string
+  /** 상세설명 맨 위에 넣는 대표 사진의 fileId 또는 주소 */
+  primaryImage?: string | null
   /** 상세 설명 앞에 붙는 본문(아몬드템플릿 인쇄 상품의 제작 안내 등) */
   extra?: ReactNode
   /** 템플릿 상품이면 마크다운 설명은 extra 가 품고 있어 아래에 다시 그리지 않는다 */
@@ -43,12 +48,27 @@ type Props = {
 
 const COLLAPSED_HEIGHT = 500
 
+const INFO_LABELS = {
+  productNumber: "fieldProductNumber",
+  weight: "fieldWeight",
+  dimensions: "fieldDimensions",
+  origin: "fieldOrigin",
+  capacity: "fieldCapacity",
+  composition: "fieldComposition",
+  expirationDate: "fieldExpirationDate",
+  manufacturer: "fieldManufacturer",
+  brand: "fieldBrand",
+  material: "fieldMaterial",
+  usage: "fieldUsage",
+} as const satisfies Record<ProductInfoKey, string>
+
 export function ProductDetailInfo({
   productInfo,
   description,
   descriptionHtml,
   detailImages,
   productName,
+  primaryImage,
   extra,
   templateProduct = false,
 }: Props) {
@@ -83,56 +103,29 @@ export function ProductDetailInfo({
 
   const bottom = bottomDetail({ templateProduct, description, descriptionHtml })
 
-  const infoFields = [
-    { key: "productNumber", label: t("fieldProductNumber") },
-    { key: "weight", label: t("fieldWeight") },
-    { key: "dimensions", label: t("fieldDimensions") },
-    { key: "origin", label: t("fieldOrigin") },
-    { key: "capacity", label: t("fieldCapacity") },
-    { key: "composition", label: t("fieldComposition") },
-    { key: "expirationDate", label: t("fieldExpirationDate") },
-    { key: "manufacturer", label: t("fieldManufacturer") },
-    { key: "brand", label: t("fieldBrand") },
-    { key: "material", label: t("fieldMaterial") },
-    { key: "usage", label: t("fieldUsage") },
-  ]
-
   return (
     <article
       ref={sectionRef}
       className="scroll-mt-20 bg-white px-0 py-6 md:px-6"
     >
-      <div className="mx-auto max-w-[500px]">
-        <header>
-          <h3 className="mb-6 text-center text-2xl font-bold">{t("title")}</h3>
-        </header>
-
-        <table className="w-full table-fixed border-collapse text-sm">
-          <caption className="sr-only">{t("title")}</caption>
-          <colgroup>
-            <col className="w-[30%]" />
-            <col className="w-[70%]" />
-          </colgroup>
-          <tbody>
-            {infoFields.map(({ key, label }) => {
-              const value = formatProductInfoText(productInfo[key] || "")
-
-              return (
-                <tr key={key}>
-                  <th
-                    scope="row"
-                    className="border border-[#ddd] bg-[#ebebeb] px-2 py-2 text-left align-middle font-semibold text-black"
-                  >
-                    {label}
-                  </th>
-                  <td className="border border-[#ddd] px-2 py-2 text-left align-middle leading-relaxed [overflow-wrap:anywhere] break-keep whitespace-pre-line text-gray-900">
-                    {value}
-                  </td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
+      <div className="pd-layout pd-info">
+        <details className="pd-fold">
+          <summary>
+            <h3>{t("title")}</h3>
+          </summary>
+          <div>
+            <table>
+              <tbody>
+                {toProductInfoRows(productInfo).map(({ key, value }) => (
+                  <tr key={key}>
+                    <th scope="row">{t(INFO_LABELS[key])}</th>
+                    <td>{value}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
       </div>
 
       {/* 상품 상세 정보 (접힘/펼침) */}
@@ -152,6 +145,7 @@ export function ProductDetailInfo({
               <ProductDescriptionLayout
                 markdown={description}
                 imageAltFallback={productName}
+                primaryImage={primaryImage}
               />
             </section>
           ) : bottom === "html" ? (

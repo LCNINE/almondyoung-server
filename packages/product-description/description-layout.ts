@@ -48,12 +48,47 @@ const MAX_POINTS = 5;
 const MIN_GALLERY_PHOTOS = 3;
 const REFERENCE_TYPES = ['definition', 'footnoteDefinition'];
 
-export function toDescriptionBlocks(markdown: string, parse: Parse): DescriptionBlock[] {
+export function toDescriptionBlocks(
+  markdown: string,
+  parse: Parse,
+  primary: ProductImageReference | null = null,
+): DescriptionBlock[] {
   try {
-    return split(markdown.replace(/\r\n?/g, '\n'), parse) ?? [{ kind: 'plain', markdown }];
+    const source = markdown.replace(/\r\n?/g, '\n');
+    const blocks = split(source, parse) ?? [{ kind: 'plain', markdown }];
+
+    return primary && !startsWithPhoto(parse(source).children ?? [], primary) ? withPrimary(blocks, primary) : blocks;
   } catch {
     return [{ kind: 'plain', markdown }];
   }
+}
+
+function withPrimary(blocks: DescriptionBlock[], primary: ProductImageReference): DescriptionBlock[] {
+  const [first, ...rest] = blocks;
+
+  if (first.kind !== 'hero') {
+    return [{ kind: 'gallery', images: [primary] }, ...blocks];
+  }
+
+  const own: DescriptionBlock[] = first.image ? [{ kind: 'gallery', images: [first.image] }] : [];
+
+  return [{ ...first, image: primary }, ...own, ...rest];
+}
+
+function startsWithPhoto(nodes: DescriptionNode[], photo: ProductImageReference): boolean {
+  let node = nodes.find(({ type, depth }) => type !== 'blockquote' && !(type === 'heading' && depth === 1));
+
+  while (node?.children?.length) {
+    node = node.children[0];
+  }
+
+  const shown = node?.type === 'image' ? node.url : node?.attributes?.fileId;
+
+  return typeof shown === 'string' && fileIdOf(shown) === fileIdOf(photo.fileId);
+}
+
+function fileIdOf(fileIdOrUrl: string): string {
+  return fileIdOrUrl.slice(fileIdOrUrl.lastIndexOf('/') + 1).toLowerCase();
 }
 
 function split(source: string, parse: Parse): DescriptionBlock[] | null {

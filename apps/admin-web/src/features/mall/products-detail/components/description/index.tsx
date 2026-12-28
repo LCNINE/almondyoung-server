@@ -41,6 +41,7 @@ type DescriptionCardProps = {
   description: string | null;
   descriptionHtml: string | null;
   initialInfo: ProductInfoDraft;
+  primaryImageFileId: string | null;
   isDraft: boolean;
   blockedReason: string | null;
   pending: boolean;
@@ -94,6 +95,7 @@ export function ProductDescriptionCard({
   description,
   descriptionHtml,
   initialInfo,
+  primaryImageFileId,
   isDraft,
   blockedReason,
   pending,
@@ -158,7 +160,11 @@ export function ProductDescriptionCard({
         ) : null}
 
         {previewValue.trim().length > 0 ? (
-          <ProductDescriptionPreview value={previewValue} />
+          <ProductDescriptionPreview
+            value={previewValue}
+            primaryImageFileId={primaryImageFileId}
+            info={initialInfo}
+          />
         ) : (
           <div className="px-3 py-6 text-sm text-center border border-dashed rounded-md text-muted-foreground">
             Markdown 상세설명이 비어 있습니다.
@@ -225,6 +231,7 @@ export function ProductDescriptionCard({
           onOpenChange={setOverlayOpen}
           initialValue={description ?? ''}
           initialInfo={initialInfo}
+          primaryImageFileId={primaryImageFileId}
           productName={name}
           onSave={onSave}
           pending={pending}
@@ -307,6 +314,9 @@ function ProductDetailDescriptionContent({
         description={data.description}
         descriptionHtml={data.descriptionHtml}
         initialInfo={toProductInfoDraft(data.brand, data.productInfo)}
+        primaryImageFileId={
+          data.images.find((image) => image.isPrimary)?.fileId ?? null
+        }
         isDraft={isDraft}
         blockedReason={blockedReason(useUpdateMasterVersion)}
         pending={updateVersion.isPending}

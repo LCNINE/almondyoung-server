@@ -46,6 +46,7 @@ type Props = {
   onOpenChange: (open: boolean) => void;
   initialValue: string;
   initialInfo: ProductInfoDraft;
+  primaryImageFileId?: string | null;
   productName?: string;
   onSave: (value: string, info: ProductInfoDraft) => void;
   pending: boolean;
@@ -59,6 +60,7 @@ export function ProductDescriptionFocusEditor({
   onOpenChange,
   initialValue,
   initialInfo,
+  primaryImageFileId = null,
   productName,
   onSave,
   pending,
@@ -355,7 +357,11 @@ export function ProductDescriptionFocusEditor({
               미리보기
             </div>
             {draft.trim().length > 0 ? (
-              <ProductDescriptionPreview value={draft} />
+              <ProductDescriptionPreview
+                value={draft}
+                primaryImageFileId={primaryImageFileId}
+                info={info}
+              />
             ) : (
               <div className="py-6 text-center text-sm text-muted-foreground">
                 작성한 내용이 여기에 표시됩니다.

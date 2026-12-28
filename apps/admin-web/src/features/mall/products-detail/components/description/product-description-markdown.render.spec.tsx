@@ -64,6 +64,10 @@ const DESCRIPTION = [
   'A. 네, 돼요.',
 ].join('\n');
 
+const INFO = { brand: '', productInfo: {} };
+const PRIMARY = '018f70fb-8a0f-7d44-9f1b-4d6f563a0009';
+const FIRST = '018f70fb-8a0f-7d44-9f1b-4d6f563a0001';
+
 const LEGACY_HTML: Record<string, string> = {
   '제목 없이 시작하는 글':
     '<div class="pd-markdown"><p>안녕하세요.</p><h2>소개</h2><ul><li><p>하나</p></li><li><p>둘</p></li></ul><h2>사용 시 주의사항</h2><ul><li><p>셋</p></li></ul></div>',
@@ -149,7 +153,11 @@ it.each(LAYOUT_FIXTURES)(
 
 it('미리보기는 지금 모습으로 시작하고 눌러서 바꾼다', () => {
   const { container } = render(
-    <ProductDescriptionPreview value={DESCRIPTION} />
+    <ProductDescriptionPreview
+      value={DESCRIPTION}
+      primaryImageFileId={null}
+      info={INFO}
+    />
   );
   const photoButton = screen.getByRole('button', { name: '사진 중심' });
   const currentButton = screen.getByRole('button', { name: '지금' });
@@ -165,4 +173,56 @@ it('미리보기는 지금 모습으로 시작하고 눌러서 바꾼다', () =>
   fireEvent.click(currentButton);
 
   expect(layoutOf(container)).toBeNull();
+});
+
+it.each([...LAYOUT_FIXTURES, ...UNCHANGED_FIXTURES])(
+  '$name: 대표 사진을 한 번 더하고 글의 내용과 순서는 바꾸지 않는다',
+  ({ markdown }) => {
+    const { container } = render(
+      <ProductDescriptionLayout value={markdown} primaryImageFileId={PRIMARY} />
+    );
+    const { expected, actual } = comparePreservation(
+      mockHtml(markdown),
+      container.innerHTML
+    );
+
+    expect(
+      container.querySelectorAll(`.pd-photo img[src="${PRIMARY}"]`)
+    ).toHaveLength(1);
+    expect(actual.filter((token) => token !== `img ${PRIMARY}`)).toEqual(
+      expected
+    );
+  }
+);
+
+it('글이 대표 사진으로 시작하면 그 사진을 되풀이하지 않는다', () => {
+  const { container } = render(
+    <ProductDescriptionLayout value={DESCRIPTION} primaryImageFileId={FIRST} />
+  );
+
+  expect(container.querySelectorAll(`img[src="${FIRST}"]`)).toHaveLength(1);
+  expect(container.querySelector('.pd-hero img')?.getAttribute('src')).toBe(
+    FIRST
+  );
+});
+
+it('사진 중심 미리보기는 대표 사진과 접어 둔 상품정보를 함께 보여 준다', () => {
+  const { container } = render(
+    <ProductDescriptionPreview
+      value={DESCRIPTION}
+      primaryImageFileId={PRIMARY}
+      info={{ brand: '아몬드', productInfo: { origin: '대한민국' } }}
+    />
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: '사진 중심' }));
+
+  const info = screen.getByText('상품정보').closest('details');
+
+  expect(info?.open).toBe(false);
+  expect(info?.textContent).toContain('원산지대한민국');
+  expect(info?.textContent).toContain('브랜드아몬드');
+  expect(container.querySelector('.pd-hero img')?.getAttribute('src')).toBe(
+    PRIMARY
+  );
 });

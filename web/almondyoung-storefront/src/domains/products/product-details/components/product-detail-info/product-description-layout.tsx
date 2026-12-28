@@ -20,21 +20,40 @@ const GALLERY_PHOTOS = 3
 export function ProductDescriptionLayout({
   markdown,
   imageAltFallback,
+  primaryImage = null,
 }: {
   markdown: string
   imageAltFallback?: string
+  /** 대표 사진의 fileId 또는 주소 */
+  primaryImage?: string | null
 }) {
   const blocks = useMemo(
-    () => toDescriptionBlocks(markdown, parseProductDescription),
-    [markdown]
+    () =>
+      toDescriptionBlocks(
+        markdown,
+        parseProductDescription,
+        primaryImage ? { fileId: primaryImage, alt: "" } : null
+      ),
+    [markdown, primaryImage]
   )
 
-  if (blocks[0].kind === "plain") {
+  if (blocks[0].kind !== "hero") {
     return (
-      <ProductDescriptionMarkdown
-        markdown={markdown}
-        imageAltFallback={imageAltFallback}
-      />
+      <>
+        {blocks[0].kind === "gallery" ? (
+          <div className="pd-layout pd-lead">
+            <Photos
+              images={blocks[0].images}
+              imageAltFallback={imageAltFallback}
+              loading="eager"
+            />
+          </div>
+        ) : null}
+        <ProductDescriptionMarkdown
+          markdown={markdown}
+          imageAltFallback={imageAltFallback}
+        />
+      </>
     )
   }
 
