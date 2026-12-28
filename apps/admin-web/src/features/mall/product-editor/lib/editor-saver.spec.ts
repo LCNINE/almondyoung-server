@@ -1887,6 +1887,44 @@ describe('createEditorSaver', () => {
       expect(server.sent.rules).toEqual([]);
     });
 
+    it('지운 판매가도 저장했다고 하지 않고, 다시 표로 고치는 규칙이 되면 지운 채로 저장한다', async () => {
+      const { server, editor } = await openAfterChange(
+        { ...TABLE, basePriceRules: [rule('override', 1000)] },
+        COMPLEX,
+        ({ editRow }) => editRow(0, { price: null })
+      );
+
+      expect(editor.saver.getHeld()).toEqual(['prices']);
+      expect(server.sent.rules).toEqual([]);
+
+      server.setRules(TABLE);
+      server.api.updateVersion.mockRejectedValueOnce(new Error('timeout'));
+      editor.edit((form) => ({ ...form, basics: { name: '또 새 이름' } }));
+      await expect(editor.saver.save()).rejects.toThrow('timeout');
+      await editor.saver.save();
+
+      expect(pricesOf(editor)).toEqual([null, 2000]);
+      expect(editor.saver.getHeld()).toEqual([]);
+      expect(server.sent.rules).toHaveLength(1);
+    });
+
+    it('판매가 응답이 끊긴 뒤 표로 못 고치는 규칙이 되어도 그 판매가를 저장했다고 하지 않는다', async () => {
+      const server = createServer();
+      server.setRules({ ...TABLE, basePriceRules: [rule('override', 1000)] });
+      const editor = openEditor(server);
+      editor.editRow(0, { price: null });
+      server.api.replaceRules.mockRejectedValueOnce(new Error('timeout'));
+      await expect(editor.saver.save()).rejects.toThrow('timeout');
+
+      server.setRules(COMPLEX);
+      server.api.updateVersion.mockRejectedValueOnce(new Error('timeout'));
+      editor.edit((form) => ({ ...form, basics: { name: '새 이름' } }));
+      await expect(editor.saver.save()).rejects.toThrow('timeout');
+      await editor.saver.save();
+
+      expect(editor.saver.getHeld()).toEqual(['prices']);
+    });
+
     it('쓴 판매가가 없으면 저장하지 못한 것이 없다', async () => {
       const { server, editor } = await openAfterChange(
         { ...TABLE, basePriceRules: [rule('override', 1000)] },

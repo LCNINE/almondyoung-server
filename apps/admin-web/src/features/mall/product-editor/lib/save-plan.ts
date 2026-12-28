@@ -418,17 +418,33 @@ function readPriceOf(
     prices?.get(variantId ?? '') ?? { price: null, membershipPrice: null };
 }
 
+const CLEARED = 0;
+
+function followPrice(
+  mine: number | null,
+  was: number | null,
+  now: number | null,
+  isTable: boolean
+): number | null {
+  if (mine === was) {
+    return now;
+  }
+
+  return isTable ? mine || null : (mine ?? CLEARED);
+}
+
 export function followPrices(
   form: EditorForm,
   before: SavedState,
   after: SavedState
 ): EditorForm {
-  if (
-    before.rules === after.rules ||
-    before.rulesInDoubt ||
-    !before.rules ||
-    !after.rules
-  ) {
+  if (before.rules === after.rules || !before.rules || !after.rules) {
+    return form;
+  }
+
+  const isTable = readTablePrices(after.rules, []).editable;
+
+  if (before.rulesInDoubt && isTable) {
     return form;
   }
 
@@ -448,11 +464,13 @@ export function followPrices(
 
       return {
         ...row,
-        price: row.price === was.price ? now.price : row.price,
-        membershipPrice:
-          row.membershipPrice === was.membershipPrice
-            ? now.membershipPrice
-            : row.membershipPrice,
+        price: followPrice(row.price, was.price, now.price, isTable),
+        membershipPrice: followPrice(
+          row.membershipPrice,
+          was.membershipPrice,
+          now.membershipPrice,
+          isTable
+        ),
       };
     }),
   };
@@ -1002,6 +1020,13 @@ export function isSameContent(a: LoadedVersion, b: LoadedVersion): boolean {
   return toContentKey(readContent(a)) === toContentKey(readContent(b));
 }
 
+export function hasUnsavedPrice({
+  price,
+  membershipPrice,
+}: Pick<EditorRow, 'price' | 'membershipPrice'>): boolean {
+  return price !== null || membershipPrice !== null;
+}
+
 export function findHeld(form: EditorForm, saved: SavedState): HeldInput[] {
   const held: HeldInput[] = [];
   const name = form.basics.name?.trim();
@@ -1024,7 +1049,7 @@ export function findHeld(form: EditorForm, saved: SavedState): HeldInput[] {
   if (
     saved.rules &&
     !readTablePrices(saved.rules, []).editable &&
-    form.rows.some((row) => row.price || row.membershipPrice)
+    form.rows.some(hasUnsavedPrice)
   ) {
     held.push('prices');
   }

@@ -92,7 +92,11 @@ import {
 } from '../lib/editor-saver';
 import { readStartConflict } from '../lib/apply-refusals';
 import { trackWrite } from '../lib/open-writes';
-import type { HeldChoice, LoadedEditor } from '../lib/save-plan';
+import {
+  hasUnsavedPrice,
+  type HeldChoice,
+  type LoadedEditor,
+} from '../lib/save-plan';
 import { useApply } from '../lib/use-apply';
 import { useEditorDraft } from '../lib/use-editor-draft';
 import { useEditorSeed } from '../lib/use-editor-seed';
@@ -345,9 +349,7 @@ export function ProductEditor({
     () =>
       isByRules
         ? new Map(
-            draft.rows
-              .filter((row) => row.price || row.membershipPrice)
-              .map((row) => [row.key, row])
+            draft.rows.filter(hasUnsavedPrice).map((row) => [row.key, row])
           )
         : undefined,
     [isByRules, draft.rows]

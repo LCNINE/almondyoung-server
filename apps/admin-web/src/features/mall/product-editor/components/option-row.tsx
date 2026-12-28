@@ -71,9 +71,11 @@ type Props = {
 };
 
 function describeUnsaved({ price, membershipPrice }: EditorRow): string {
+  const describe = (label: string, value: number | null) =>
+    value === null ? [] : [`${label} ${value > 0 ? toWon(value) : '지움'}`];
   const prices = [
-    ...(price ? [`판매가 ${toWon(price)}`] : []),
-    ...(membershipPrice ? [`멤버십가 ${toWon(membershipPrice)}`] : []),
+    ...describe('판매가', price),
+    ...describe('멤버십가', membershipPrice),
   ];
 
   return `저장하지 못한 ${prices.join(', ')}`;

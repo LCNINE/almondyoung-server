@@ -1746,6 +1746,33 @@ describe('다른 사람의 드래프트', () => {
     expect(screen.getByText(/쓴 판매가를 저장하지 못했어요/)).toBeTruthy();
   });
 
+  it('지우고 저장하지 못한 판매가도 저장하지 못했다고 알린다', () => {
+    const loaded = loadedFixture();
+    const [rule] = loaded.rules?.basePriceRules ?? [];
+    mockRules = {
+      basePriceRules: [
+        { ...rule, scopeType: 'all_variants', operationType: 'offset' },
+      ],
+      membershipPriceRules: [],
+    };
+    mount(loaded);
+    act(() =>
+      mockUpdateForm((form) => ({
+        ...form,
+        rows: form.rows.map((row, index) => ({
+          ...row,
+          price: index === 0 ? 0 : null,
+          membershipPrice: index === 0 ? 900 : null,
+        })),
+      }))
+    );
+
+    expect(
+      screen.getByText('저장하지 못한 판매가 지움, 멤버십가 900원')
+    ).toBeTruthy();
+    expect(screen.getAllByText(/^저장하지 못한 판매가/)).toHaveLength(1);
+  });
+
   it('가격 규칙으로 정한 판매가와 멤버십가를 저장된 규칙대로 보여 준다', () => {
     const loaded = loadedFixture();
     const [rule] = loaded.rules?.basePriceRules ?? [];
