@@ -52,7 +52,9 @@ import { targetName } from '../../utils/selection';
 import { StockError } from '../../utils/stock-write';
 import { BatchResultDialog } from '../dialogs/batch-result-dialog';
 import { LoadError } from '../load-error';
+import { EditDialog } from './edit-dialog';
 import { eventColumns } from './event-columns';
+import { NoteDialog } from './note-dialog';
 import { PendingTable } from './pending-table';
 import { SearchForm } from './search-form';
 import { TotalsBar } from './totals-bar';
@@ -73,6 +75,8 @@ const EDIT_LISTS: { kind: StockEventEditsQuery['kind']; label: string }[] = [
   { kind: 'edit', label: '수정된 입출고목록' },
   { kind: 'delete', label: '삭제된 입출고목록' },
 ];
+
+type EventWindow = { kind: 'edit' | 'note'; eventId: string };
 
 type Opened = {
   warehouseId: string;
@@ -107,6 +111,8 @@ export function StockEvents() {
   const clearReturn = useCallback(() => setReturnLineId(null), []);
   const [confirming, setConfirming] = useState<string[] | null>(null);
   const [result, setResult] = useState<BatchResult | null>(null);
+  const [eventWindow, setEventWindow] = useState<EventWindow | null>(null);
+  const [onlyEventId, setOnlyEventId] = useState<string | null>(null);
   const cancelEvent = useCancelStockEvent({
     networkMode: 'always',
     refreshStocks: false,
@@ -127,12 +133,14 @@ export function StockEvents() {
   const warehouseId = known(terms.warehouseId);
 
   const events = useStockEvents(
-    {
-      ...terms,
-      warehouseId: warehouseId || undefined,
-      page,
-      limit: PAGE_SIZE,
-    },
+    onlyEventId
+      ? { eventId: onlyEventId, page: 1, limit: PAGE_SIZE }
+      : {
+          ...terms,
+          warehouseId: warehouseId || undefined,
+          page,
+          limit: PAGE_SIZE,
+        },
     { enabled: canRead && !pendingOnly }
   );
 
@@ -148,7 +156,7 @@ export function StockEvents() {
   const locked = !settled || save.busy;
 
   // 마지막 쪽의 기록을 모두 취소하면 그 쪽이 없어진다
-  if (settled && page > lastPage) setPage(lastPage);
+  if (settled && !onlyEventId && page > lastPage) setPage(lastPage);
 
   const targets = settled
     ? rows.filter((row) => picked.has(row.id) && isCancellable(row))
@@ -188,8 +196,9 @@ export function StockEvents() {
     const next = toTerms(fresh);
 
     setPicked(new Set());
+    setOnlyEventId(null);
 
-    if (hashKey([next]) === hashKey([terms]) && page === 1) {
+    if (!onlyEventId && hashKey([next]) === hashKey([terms]) && page === 1) {
       void events.refetch();
 
       return;
@@ -206,7 +215,14 @@ export function StockEvents() {
     setPicked(new Set());
     setConfirming(null);
     setFormError('');
+    setOnlyEventId(null);
     setPage(1);
+  };
+
+  const showOnly = (eventId: string | null) => {
+    setOnlyEventId(eventId);
+    setEventWindow(null);
+    setPicked(new Set());
   };
 
   const linkedReceiptId = params.get('receiptId');
@@ -221,6 +237,8 @@ export function StockEvents() {
     setShownAddress(address);
     setOpened(null);
     setReturnLineId(null);
+    setEventWindow(null);
+    setOnlyEventId(null);
   }
 
   const [shownWarehouse, setShownWarehouse] = useState(addressWarehouse);
@@ -356,6 +374,8 @@ export function StockEvents() {
     operatorName,
     onReturned: clearReturn,
     onDetail: openRow,
+    onEdit: ({ id }) => setEventWindow({ kind: 'edit', eventId: id }),
+    onNote: ({ id }) => setEventWindow({ kind: 'note', eventId: id }),
   });
 
   return (
@@ -382,11 +402,23 @@ export function StockEvents() {
 
         {!pendingOnly && (
           <div className="mb-2 flex flex-wrap justify-between gap-1.5 text-[13px] text-[#222]">
-            <TotalsBar
-              total={total}
-              totals={shown ? events.data?.totals : undefined}
-              showCost={showCost}
-            />
+            <span className="inline-flex flex-wrap gap-1">
+              <TotalsBar
+                total={total}
+                totals={shown ? events.data?.totals : undefined}
+                showCost={showCost}
+              />
+              {onlyEventId && (
+                <button
+                  type="button"
+                  className={TOOL}
+                  disabled={save.busy}
+                  onClick={() => showOnly(null)}
+                >
+                  전체 목록 보기
+                </button>
+              )}
+            </span>
             <span className="flex flex-wrap gap-1">
               {!denied && (
                 <button
@@ -499,7 +531,7 @@ export function StockEvents() {
             <span className="flex items-center gap-2">
               {PAGE_SIZE}개씩
               <SimplePagination
-                currentPage={page}
+                currentPage={onlyEventId ? 1 : page}
                 totalPages={lastPage}
                 onPageChange={goPage}
                 disabled={locked}
@@ -516,6 +548,19 @@ export function StockEvents() {
           receiptId={detail.receiptId}
           lineId={detail.lineId}
           onClose={closeDetail}
+        />
+      )}
+      {eventWindow?.kind === 'edit' && canRead && (
+        <EditDialog
+          eventId={eventWindow.eventId}
+          onClose={() => setEventWindow(null)}
+          onOnly={showOnly}
+        />
+      )}
+      {eventWindow?.kind === 'note' && canRead && (
+        <NoteDialog
+          eventId={eventWindow.eventId}
+          onClose={() => setEventWindow(null)}
         />
       )}
       {confirming && canRead && (

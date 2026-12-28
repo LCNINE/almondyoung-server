@@ -27,6 +27,7 @@ import type {
   StockEventsResponseDto,
   WarehouseDto,
 } from '@/lib/types/dto/inventory';
+import { stockEventDetail } from '../../utils/__fixtures__/stock-event-detail';
 import { kstToday } from '../../utils/event-row';
 import { StockEvents } from './index';
 
@@ -66,13 +67,15 @@ jest.mock('@/lib/api/domains/inventory/inbound.client', () => ({
     simple: jest.fn(),
     cancel: jest.fn(),
     return: jest.fn(),
-    lines: { memo: jest.fn() },
+    lines: { memo: jest.fn(), state: jest.fn() },
   },
 }));
 
 jest.mock('@/lib/api/domains/inventory/stocks.client', () => ({
   stocksClient: {
     getStockEvents: jest.fn(),
+    getStockEvent: jest.fn(),
+    updateStockEvent: jest.fn(),
     cancelStockEvent: jest.fn(),
     getStockSummarySuppliers: jest.fn(),
   },
@@ -390,6 +393,15 @@ beforeEach(() => {
   jest.mocked(inboundClient.return).mockResolvedValue({ success: true });
   jest.mocked(inboundClient.cancel).mockResolvedValue({ success: true });
   saveMemo.mockResolvedValue({ success: true });
+  jest.mocked(inboundClient.lines.state).mockResolvedValue({
+    lineId: 'l-1',
+    cancelableQty: 3,
+    returnableQty: 3,
+    cancelReservations: null,
+  });
+  jest
+    .mocked(stocksClient.getStockEvent)
+    .mockResolvedValue(stockEventDetail({ id: 'e-7' }));
   pending.mockReset();
   pending.mockResolvedValue(pendingPage([waiting()]));
   jest
@@ -1250,7 +1262,7 @@ const lineOf = (
 });
 
 const ACTIONS = [
-  ['회송', '회송 처리', '회송', 'direct'],
+  ['회송', '회송', '회송', 'direct'],
   ['취소', '입고 취소', '입고 취소', 'direct'],
   ['취소', '입고 취소', '입고 취소', 'purchase_order'],
   ['메모', '메모 수정', '저장', 'direct'],
@@ -1263,7 +1275,12 @@ async function runAction(action: string, title: string, submit: string) {
 
   const dialog = await screen.findByRole('dialog', { name: title });
 
-  await userEvent.click(within(dialog).getByRole('button', { name: submit }));
+  const button = within(dialog).getByRole<HTMLButtonElement>('button', {
+    name: submit,
+  });
+
+  await waitFor(() => expect(button.disabled).toBe(false));
+  await userEvent.click(button);
   await waitFor(() => expect(toast.success).toHaveBeenCalled());
 }
 
@@ -1317,6 +1334,64 @@ describe('상세에서 바꾼 뒤', () => {
       expect(load).toHaveBeenCalledTimes(2);
     }
   );
+});
+
+describe('수정과 보기 창', () => {
+  const edit = '필튜브 회차 수정';
+
+  beforeEach(() => load.mockResolvedValue(pageOf([received, row()], 45)));
+
+  it('수정과 작업메모 보기가 그 기록의 창을 연다', async () => {
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: edit }));
+    await screen.findByRole('dialog', { name: '입고내역수정' });
+    expect(stocksClient.getStockEvent).toHaveBeenCalledWith('e-7');
+    noDetail();
+
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(document.activeElement).toBe(
+      screen.getByRole('button', { name: edit })
+    );
+
+    await press('필튜브 회차 작업메모 보기');
+    await screen.findByRole('dialog', { name: '작업메모' });
+  });
+
+  it('내역은 창을 닫고 그 기록만 보이고, 전체 목록 보기는 보던 쪽으로 돌아온다', async () => {
+    open();
+    await screen.findByText('회차');
+    await press('다음 쪽');
+    await waitFor(() => expect(lastQuery()?.page).toBe(2));
+
+    const before = lastQuery();
+
+    await userEvent.click(await screen.findByRole('button', { name: edit }));
+    load.mockResolvedValue(pageOf([received]));
+    await userEvent.click(await screen.findByRole('button', { name: '내역' }));
+
+    await waitFor(() =>
+      expect(lastQuery()).toEqual({ eventId: 'e-7', page: 1, limit: 20 })
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() => expect(screen.queryByText('핑크')).toBeNull());
+
+    load.mockResolvedValue(pageOf([received, row()], 45));
+    await press('전체 목록 보기');
+    await screen.findByText('핑크');
+    expect(lastQuery()).toEqual(before);
+    expect(screen.queryByRole('button', { name: '전체 목록 보기' })).toBeNull();
+  });
+
+  it('한 기록만 보다가 검색하면 전체 목록에서 찾는다', async () => {
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: edit }));
+    await userEvent.click(await screen.findByRole('button', { name: '내역' }));
+    await waitFor(() => expect(lastQuery()?.eventId).toBe('e-7'));
+    await press('검색');
+
+    await waitFor(() => expect(lastQuery()?.eventId).toBeUndefined());
+  });
 });
 
 describe('주소와 초점', () => {

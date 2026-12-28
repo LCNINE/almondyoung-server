@@ -44,9 +44,8 @@ export function eventColumns({
   operatorName: (id: string | null) => string;
   onReturned: () => void;
   onDetail: (row: StockEventRowDto) => void;
-  /** 여는 창이 없으면 단추를 끈다 */
-  onNote?: (row: StockEventRowDto) => void;
-  onEdit?: (row: StockEventRowDto) => void;
+  onNote: (row: StockEventRowDto) => void;
+  onEdit: (row: StockEventRowDto) => void;
 }): MergedTableColumn<StockEventRowDto>[] {
   return [
     {
@@ -160,12 +159,10 @@ export function eventColumns({
           type="button"
           className={cn(
             SMALL,
-            row.hasNote &&
-              'border-[#1a5fa8] text-[#1a5fa8] disabled:text-[#1a5fa8]'
+            row.hasNote && 'border-[#1a5fa8] text-[#1a5fa8]'
           )}
           aria-label={`${receiptLineName(row)} 작업메모 보기`}
-          disabled={!onNote}
-          onClick={() => onNote?.(row)}
+          onClick={() => onNote(row)}
         >
           보기
         </button>
@@ -182,8 +179,7 @@ export function eventColumns({
             type="button"
             className={SMALL}
             aria-label={`${receiptLineName(row)} 수정`}
-            disabled={!onEdit}
-            onClick={() => onEdit?.(row)}
+            onClick={() => onEdit(row)}
           >
             ✎ 수정
           </button>
