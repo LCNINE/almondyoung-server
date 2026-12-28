@@ -89,6 +89,9 @@ type CreateEventInput = {
   supplierId?: string | null;
 };
 
+/** correction: 다른 기록을 고친 이벤트, receipt: 입고·입고 취소·회송, putaway: 적치·적치 취소 */
+export type StockEventOwner = 'correction' | 'receipt' | 'putaway';
+
 @Injectable()
 export class StockEventStore {
   private readonly logger = new Logger(StockEventStore.name);
@@ -677,30 +680,26 @@ export class StockEventStore {
     };
   }
 
-  async findReceiptLineByEvent(eventId: string, tx?: DbTx): Promise<{ receiptId: string; lineId: string } | null> {
+  /** 이 이벤트의 수량을 함께 들고 있는 기록. 있으면 이벤트만 되돌릴 수 없다. */
+  async findEventOwner(eventId: string, tx?: DbTx): Promise<StockEventOwner | null> {
     return this.dbService.run(async (trx) => {
+      const events = wmsTables.stockEvents;
       const lines = wmsTables.inboundReceiptLines;
-      const [line] = await trx
-        .select({ receiptId: lines.receiptId, lineId: lines.id })
-        .from(lines)
-        .where(eq(lines.eventId, eventId))
-        .limit(1);
-
-      return line ?? null;
-    }, tx);
-  }
-
-  /** 적치가 만든 이벤트이거나 적치 취소가 만든 반대 이벤트다 — 적치 줄의 수량이 함께 움직여야 한다. */
-  async isPutawayEvent(eventId: string, tx?: DbTx): Promise<boolean> {
-    return this.dbService.run(async (trx) => {
       const logs = wmsTables.inboundWorkLogs;
-      const [log] = await trx
-        .select({ id: logs.id })
-        .from(logs)
-        .where(and(eq(logs.type, 'PUTAWAY'), or(eq(logs.eventId, eventId), eq(logs.cancelEventId, eventId))))
-        .limit(1);
+      const rows = await trx
+        .select({ correctsEventId: events.correctsEventId, receiptLineId: lines.id, logType: logs.type })
+        .from(events)
+        .leftJoin(lines, eq(lines.eventId, events.id))
+        .leftJoin(logs, or(eq(logs.eventId, events.id), eq(logs.cancelEventId, events.id)))
+        .where(eq(events.id, eventId));
 
-      return log !== undefined;
+      if (rows.some((row) => row.correctsEventId !== null)) return 'correction';
+      if (rows.some((row) => row.receiptLineId !== null || row.logType === 'CANCEL' || row.logType === 'RETURN')) {
+        return 'receipt';
+      }
+      if (rows.some((row) => row.logType === 'PUTAWAY')) return 'putaway';
+
+      return null;
     }, tx);
   }
 

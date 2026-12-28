@@ -174,3 +174,30 @@ describe('StockEventStore.createEvent 기록의 단가와 공급처', () => {
     expect(recalculateAndPublishForSku).not.toHaveBeenCalled();
   });
 });
+
+describe('StockEventStore.findEventOwner', () => {
+  const ownerOf = (rows: object[]) => {
+    const query = { leftJoin: () => query, where: () => Promise.resolve(rows) };
+    const trx = { select: () => ({ from: () => query }) };
+    const store = new StockEventStore(
+      { run: (work: (tx: unknown) => unknown) => work(trx) } as never,
+      {} as never,
+      {} as never,
+    );
+
+    return store.findEventOwner(EVENT_ID);
+  };
+  const row = { correctsEventId: null, receiptLineId: null, logType: null };
+
+  it.each([
+    ['다른 기록을 고친 이벤트', [{ ...row, correctsEventId: ORIGINAL, logType: 'CANCEL' }], 'correction'],
+    ['입고 줄의 이벤트', [{ ...row, receiptLineId: 'line' }], 'receipt'],
+    ['입고 취소가 만든 이벤트', [{ ...row, logType: 'CANCEL' }], 'receipt'],
+    ['회송이 만든 이벤트', [{ ...row, logType: 'RETURN' }], 'receipt'],
+    ['적치 이벤트', [{ ...row, logType: 'PUTAWAY' }], 'putaway'],
+    ['일반 재고 조정', [row], null],
+    ['없는 이벤트', [], null],
+  ])('%s', async (_name, rows, expected) => {
+    await expect(ownerOf(rows)).resolves.toBe(expected);
+  });
+});

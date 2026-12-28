@@ -721,9 +721,11 @@ export class InboundReceiptKernel {
         occurredAt: new Date(),
         reason: 'RETURN',
         idempotencyKey: input.eventKey,
+        requireNewEvent: true,
       },
       tx,
     );
+    if (!event) throw new Error(`return event was not created for receipt line ${line.id}`);
 
     await tx.insert(wmsTables.inboundWorkLogs).values({
       type: 'RETURN',
@@ -734,7 +736,7 @@ export class InboundReceiptKernel {
       fromLocationId: originLocationId,
       quantity: input.quantity,
       reason: input.reason,
-      eventId: event?.id ?? null,
+      eventId: event.id,
     });
   }
 

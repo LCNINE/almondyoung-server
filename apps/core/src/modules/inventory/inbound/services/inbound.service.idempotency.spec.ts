@@ -50,6 +50,35 @@ describe('InboundService v2 actor binding', () => {
   });
 });
 
+describe('InboundService.listInboundStatus', () => {
+  it('확정 수량은 받은 수에서 회송과 취소를 뺀 값이고, 0 이면 빠진다', async () => {
+    const rows = [
+      { lineId: 'partial', qtyReceived: 10, qtyReturned: 2, qtyCanceled: 3 },
+      { lineId: 'canceled', qtyReceived: 10, qtyReturned: 0, qtyCanceled: 10 },
+    ];
+    const query = {
+      from: () => query,
+      leftJoin: () => query,
+      where: () => query,
+      orderBy: () => query,
+      limit: () => query,
+      offset: () => Promise.resolve(rows),
+    };
+    const svc = new InboundService(
+      { db: { select: () => query } } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+
+    await expect(svc.listInboundStatus({})).resolves.toEqual({
+      total: 1,
+      items: [{ lineId: 'partial', qtyReceived: 10, qtyReturned: 2, confirmedQty: 5 }],
+    });
+  });
+});
+
 describe('InboundService.cancelInbound 원장 키', () => {
   it.each([
     [{}, 'inbound.cancel:k'],

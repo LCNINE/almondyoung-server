@@ -1,8 +1,9 @@
 import { DbService } from '@app/db';
 import { ConflictError } from '@app/shared';
-import { StockEventStore } from '../../core/repositories/stock-event.store';
+import { StockEventStore, type StockEventOwner } from '../../core/repositories/stock-event.store';
 import { wmsSchema } from '../../schema/inventory.schema';
 import {
+  CORRECTION_EVENT_CANCEL_MESSAGE,
   PUTAWAY_EVENT_CANCEL_MESSAGE,
   RECEIPT_EVENT_CANCEL_MESSAGE,
   StockProjectionManager,
@@ -10,10 +11,9 @@ import {
 
 const TRX = { trx: true };
 
-function makeManager(receiptLine: { receiptId: string; lineId: string } | null, isPutaway = false) {
+function makeManager(owner: StockEventOwner | null) {
   const store = {
-    findReceiptLineByEvent: jest.fn().mockResolvedValue(receiptLine),
-    isPutawayEvent: jest.fn().mockResolvedValue(isPutaway),
+    findEventOwner: jest.fn().mockResolvedValue(owner),
     reverseEvent: jest.fn().mockResolvedValue({ id: 'reversal' }),
   };
   const dbService = { run: (work: (trx: unknown) => unknown) => work(TRX) };
@@ -26,25 +26,18 @@ function makeManager(receiptLine: { receiptId: string; lineId: string } | null, 
 }
 
 describe('StockProjectionManager.cancelEvent', () => {
-  it('입고 회차에서 생긴 기록은 되돌리지 않고 입고 화면으로 보낸다', async () => {
-    const { manager, store } = makeManager({ receiptId: 'r1', lineId: 'l1' });
+  it.each<[StockEventOwner, string]>([
+    ['receipt', RECEIPT_EVENT_CANCEL_MESSAGE],
+    ['putaway', PUTAWAY_EVENT_CANCEL_MESSAGE],
+    ['correction', CORRECTION_EVENT_CANCEL_MESSAGE],
+  ])('%s 기록은 같은 트랜잭션에서 확인해 되돌리지 않고 409 로 안내한다', async (owner, message) => {
+    const { manager, store } = makeManager(owner);
 
     const cancelled = manager.cancelEvent('e1', 'test');
 
     await expect(cancelled).rejects.toBeInstanceOf(ConflictError);
-    await expect(cancelled).rejects.toThrow(RECEIPT_EVENT_CANCEL_MESSAGE);
-    expect(store.findReceiptLineByEvent).toHaveBeenCalledWith('e1', TRX);
-    expect(store.reverseEvent).not.toHaveBeenCalled();
-  });
-
-  it('적치에서 생긴 기록은 같은 트랜잭션에서 확인해 되돌리지 않고 적치 취소로 보낸다', async () => {
-    const { manager, store } = makeManager(null, true);
-
-    const cancelled = manager.cancelEvent('e3', 'test');
-
-    await expect(cancelled).rejects.toBeInstanceOf(ConflictError);
-    await expect(cancelled).rejects.toThrow(PUTAWAY_EVENT_CANCEL_MESSAGE);
-    expect(store.isPutawayEvent).toHaveBeenCalledWith('e3', TRX);
+    await expect(cancelled).rejects.toThrow(message);
+    expect(store.findEventOwner).toHaveBeenCalledWith('e1', TRX);
     expect(store.reverseEvent).not.toHaveBeenCalled();
   });
 

@@ -167,6 +167,29 @@ describeIfDb('inventory idempotency (DB integration, rollback-only)', () => {
     });
   });
 
+  it('returnInbound 의 멱등 기록이 지워진 뒤 같은 키가 다시 와도 회송 수량이 더 오르지 않는다', async () => {
+    await inRollbackTx(async (tx) => {
+      const { wh, sku } = await seed(tx);
+      const { lines } = await inbound.simpleInbound(
+        { warehouseId: wh.id, items: [{ skuId: sku.id, quantity: 10 }], idempotencyKey: randomUUID() },
+        tx,
+      );
+      const dto = { lineId: lines[0].id, quantity: 3, idempotencyKey: randomUUID() };
+      await inbound.returnInbound(dto, tx);
+      await tx
+        .delete(wmsTables.inventoryIdempotencyRequests)
+        .where(eq(wmsTables.inventoryIdempotencyRequests.key, dto.idempotencyKey));
+
+      await expect(tx.transaction((sp) => inbound.returnInbound(dto, sp))).rejects.toThrow(ConflictError);
+
+      const [line] = await tx
+        .select({ returnedQty: wmsTables.inboundReceiptLines.returnedQty })
+        .from(wmsTables.inboundReceiptLines)
+        .where(eq(wmsTables.inboundReceiptLines.id, lines[0].id));
+      expect(line.returnedQty).toBe(3);
+    });
+  });
+
   it('같은 키 + 다른 본문 → ConflictError', async () => {
     await inRollbackTx(async (tx) => {
       const { wh, sku } = await seed(tx);

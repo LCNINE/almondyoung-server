@@ -385,6 +385,7 @@ export class InboundService {
         skuId: wmsTables.inboundReceiptLines.skuId,
         qtyReceived: wmsTables.inboundReceiptLines.quantity,
         qtyReturned: wmsTables.inboundReceiptLines.returnedQty,
+        qtyCanceled: wmsTables.inboundReceiptLines.canceledQty,
       })
       .from(wmsTables.inboundReceipts)
       .leftJoin(
@@ -407,8 +408,9 @@ export class InboundService {
       .offset(offset);
 
     const items = rows
-      .map((r) => {
-        const confirmed = Math.max(0, (r.qtyReceived ?? 0) - (r.qtyReturned ?? 0));
+      .map(({ qtyCanceled, ...r }) => {
+        const confirmed = Math.max(0, (r.qtyReceived ?? 0) - (r.qtyReturned ?? 0) - (qtyCanceled ?? 0));
+
         return { ...r, confirmedQty: confirmed };
       })
       .filter((r) => r.confirmedQty > 0);

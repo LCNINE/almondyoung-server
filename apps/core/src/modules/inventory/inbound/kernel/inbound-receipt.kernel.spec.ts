@@ -523,8 +523,21 @@ describe('InboundReceiptKernel.returnLine', () => {
       transitionType: 'ADJUST_DOWN',
       quantity: 8,
       reason: 'RETURN',
+      requireNewEvent: true,
     });
     expect(eventStore.createEvent.mock.calls[0][0]).not.toHaveProperty('correctsEventId');
+  });
+
+  it('이미 쓴 키이거나 새 이벤트가 없으면 던져서 회송을 통째로 되돌린다', async () => {
+    const reused = buildRemoval();
+    reused.eventStore.createEvent.mockRejectedValue(new ConflictError('이미 처리한 요청'));
+    await expect(reused.giveBack(1)).rejects.toBeInstanceOf(ConflictError);
+    expect(reused.logs).toEqual([]);
+
+    const missing = buildRemoval();
+    missing.eventStore.createEvent.mockResolvedValue(undefined);
+    await expect(missing.giveBack(1)).rejects.toThrow('return event was not created');
+    expect(missing.logs).toEqual([]);
   });
 
   it('남은 수량보다 많이 회송할 수 없다', async () => {

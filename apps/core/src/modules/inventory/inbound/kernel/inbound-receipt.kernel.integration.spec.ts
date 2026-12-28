@@ -11,6 +11,11 @@ import {
   inRollbackTx,
   makeInboundReceiptKernel,
 } from '../services/__fixtures__/inbound-harness';
+import {
+  CORRECTION_EVENT_CANCEL_MESSAGE,
+  RECEIPT_EVENT_CANCEL_MESSAGE,
+  StockProjectionManager,
+} from '../../stock-projection/services/stock-projection.manager';
 import { productVariants } from '../../../catalog/schema/catalog.schema';
 
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -486,6 +491,31 @@ describeIfDb('InboundReceiptKernel (PostgreSQL integration)', () => {
           correctsEventId: line.eventId,
           reversalOfEventId: null,
         });
+      });
+    });
+
+    it('입고 취소와 회송이 만든 기록은 일반 재고 취소로 되돌릴 수 없다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const { line, read } = await receiveTenPutAwayTwo(tx);
+        const cancelled = await kernel.cancelLine(
+          { receiptLineId: line.id, quantity: 3, eventKey: randomUUID(), expected: { source: 'direct' } },
+          tx,
+        );
+        const returnKey = randomUUID();
+        await kernel.returnLine({ receiptLineId: line.id, quantity: 2, eventKey: returnKey }, tx);
+        const [returned] = await tx
+          .select({ id: wmsTables.stockEvents.id })
+          .from(wmsTables.stockEvents)
+          .where(eq(wmsTables.stockEvents.idempotencyKey, returnKey));
+        const before = await read();
+        const { dbService, eventStore } = buildWiring(db);
+        const projection = new StockProjectionManager(dbService, eventStore);
+
+        await expect(projection.cancelEvent(cancelled.eventId, 'test', tx)).rejects.toThrow(
+          CORRECTION_EVENT_CANCEL_MESSAGE,
+        );
+        await expect(projection.cancelEvent(returned.id, 'test', tx)).rejects.toThrow(RECEIPT_EVENT_CANCEL_MESSAGE);
+        expect(await read()).toEqual(before);
       });
     });
 
