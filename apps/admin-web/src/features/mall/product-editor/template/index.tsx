@@ -396,7 +396,7 @@ export function ProductEditor({
     }
   }
 
-  const nameRef = useEditorSeed(version.id, edit);
+  const nameRef = useEditorSeed(version.id, state, edit);
 
   const editInfo = useCallback(
     (change: Partial<BasicInformationFormValues>) =>

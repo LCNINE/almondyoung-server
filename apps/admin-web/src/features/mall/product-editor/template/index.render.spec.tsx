@@ -17,6 +17,7 @@ import type { WorkState } from '../../use-report-work';
 import { waitForWrites } from '../lib/open-writes';
 import type { EditorForm, HeldInput, LoadedEditor } from '../lib/save-plan';
 import type { SaveState } from '../lib/save-queue';
+import { putSeed } from '../lib/seed-store';
 import { undoToast } from '../lib/undo-toast.fixture';
 import { loadedFixture, versionFixture } from '../lib/version.fixture';
 import { ProductEditor } from './index';
@@ -609,13 +610,13 @@ describe('읽지 못한 판매가', () => {
     expect(reload).not.toHaveBeenCalled();
   });
 
-  it('판매를 시작할 때 0원일 수 있다고 알린다', () => {
+  it('판매가를 읽지 못했으면 비었을 때 시작되지 않는다고 알린다', () => {
     mount(loadedFixture({ rules: null }));
     fireEvent.click(screen.getByText('판매 시작'));
 
     expect(
       screen.getByText(
-        '판매가를 확인하지 못했어요. 비어 있으면 0원으로 팔릴 수 있어요.'
+        '판매가를 확인하지 못했어요. 판매가가 없거나 0원인 옵션이 있으면 시작되지 않아요.'
       )
     ).toBeTruthy();
     expect(screen.getByText('그래도 시작')).toBeTruthy();
@@ -1233,6 +1234,31 @@ describe('옵션 사진', () => {
     );
     expect(mockPublish).not.toHaveBeenCalled();
   });
+});
+
+it('재고로 시작하면 연결을 저장한 뒤에만 연결했다고 한다', () => {
+  putSeed('ver-1', {
+    name: '젤',
+    skus: [{ id: 'sku-1', name: '젤' }],
+    values: [],
+  });
+  const loaded = loadedFixture();
+  const { rerender } = mount(loaded);
+  const save = (state: SaveState) => {
+    mockState = state;
+    rerender(<ProductEditor loaded={loaded} onReopen={reload} />);
+  };
+  const told = () => jest.mocked(toast).mock.calls.map(([text]) => text);
+
+  save('saving');
+  save('error');
+  expect(told()).toEqual(['이제 가격을 써 주세요.']);
+
+  save('saving');
+  save('saved');
+  save('saving');
+  save('saved');
+  expect(told()).toEqual(['이제 가격을 써 주세요.', '고른 재고를 연결했어요.']);
 });
 
 describe('디지털 상품으로 바꾸면', () => {

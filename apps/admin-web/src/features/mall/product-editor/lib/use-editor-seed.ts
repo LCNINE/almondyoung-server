@@ -4,14 +4,17 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import type { EditorDraft } from '../model/editor-draft';
 import { applySeed } from '../model/start-seed';
+import type { SaveState } from './save-queue';
 import { takeSeed } from './seed-store';
 
 export function useEditorSeed(
   versionId: string,
+  state: SaveState,
   edit: (change: (draft: EditorDraft) => EditorDraft) => void
 ) {
   const nameRef = useRef<HTMLInputElement>(null);
   const [isSeeded, setIsSeeded] = useState(false);
+  const [isLinking, setIsLinking] = useState(false);
 
   useLayoutEffect(() => {
     const seed = takeSeed(versionId);
@@ -24,13 +27,19 @@ export function useEditorSeed(
     setIsSeeded(true);
 
     if (seed.skus.length > 0) {
+      setIsLinking(true);
       toast(
-        seed.name
-          ? '재고를 연결해 두었어요. 이제 가격을 써 주세요.'
-          : '재고를 연결해 두었어요. 이제 상품명과 가격을 써 주세요.'
+        seed.name ? '이제 가격을 써 주세요.' : '이제 상품명과 가격을 써 주세요.'
       );
     }
   }, [versionId, edit]);
+
+  useEffect(() => {
+    if (isLinking && state === 'saved') {
+      setIsLinking(false);
+      toast('고른 재고를 연결했어요.');
+    }
+  }, [isLinking, state]);
 
   useEffect(() => {
     const field = nameRef.current;

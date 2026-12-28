@@ -100,7 +100,7 @@ function describe(
   if (missing.some((item) => item.key === 'price' && item.unknown)) {
     return {
       title: '이대로 시작할까요?',
-      text: '판매가를 확인하지 못했어요. 비어 있으면 0원으로 팔릴 수 있어요.',
+      text: '판매가를 확인하지 못했어요. 판매가가 없거나 0원인 옵션이 있으면 시작되지 않아요.',
       action: '그래도 시작',
     };
   }
