@@ -13,6 +13,9 @@ import { ProductDescriptionFocusEditor } from './product-description-focus-edito
 const mockShrink = jest.fn<Promise<File>, [File]>();
 const mockUpload = jest.fn<Promise<{ id: string }>, []>();
 
+jest.mock('@/hooks/use-permission', () => ({
+  usePermissionCheck: () => ({ can: () => true }),
+}));
 jest.mock('./shrink-image', () => ({
   shrinkImageForAi: (file: File) => mockShrink(file),
 }));
@@ -33,7 +36,11 @@ jest.mock('./ai-prompt-select', () => ({
 }));
 jest.mock('./use-ai-prompt-presets', () => ({
   SELECTED_PRESET_STORAGE_KEY: 'preset',
-  useAiPromptPresets: () => ({ presets: [], refresh: jest.fn() }),
+  useAiPromptPresets: () => ({
+    presets: [],
+    isLoaded: true,
+    refresh: jest.fn(),
+  }),
 }));
 jest.mock('./markdown-image-upload-button', () => ({
   MarkdownImageUploadButton: () => null,

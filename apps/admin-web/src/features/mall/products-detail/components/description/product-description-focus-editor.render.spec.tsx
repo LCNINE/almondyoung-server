@@ -14,7 +14,14 @@ const mockApplied = jest.fn();
 const mockCopy = jest.fn();
 const onAddKeywords = jest.fn();
 let mockGenerate: () => Promise<boolean>;
+let mockCanAi = true;
+let mockPresets: { presets: { id: string }[]; isLoaded: boolean };
 
+jest.mock('@/hooks/use-permission', () => ({
+  usePermissionCheck: () => ({
+    can: (anyOf: string[]) => mockCanAi && anyOf.includes('ai.assistant.use'),
+  }),
+}));
 jest.mock('./ai-draft-button', () => ({
   MAX_AI_DRAFT_IMAGES: 30,
   AiDraftButton: ({
@@ -45,11 +52,11 @@ jest.mock('./ai-draft-button', () => ({
 jest.mock('./ai-prompt-dialog', () => ({ AiPromptDialog: () => null }));
 jest.mock('./ai-prompt-select', () => ({
   BUILTIN_PRESET_VALUE: 'builtin',
-  AiPromptSelect: () => null,
+  AiPromptSelect: ({ value }: { value: string }) => <p>양식 {value}</p>,
 }));
 jest.mock('./use-ai-prompt-presets', () => ({
   SELECTED_PRESET_STORAGE_KEY: 'preset',
-  useAiPromptPresets: () => ({ presets: [], refresh: jest.fn() }),
+  useAiPromptPresets: () => ({ ...mockPresets, refresh: jest.fn() }),
 }));
 jest.mock('./markdown-image-upload-button', () => ({
   MarkdownImageUploadButton: () => null,
@@ -114,6 +121,9 @@ function written() {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockCanAi = true;
+  mockPresets = { presets: [], isLoaded: true };
+  window.localStorage.clear();
   jest.spyOn(window, 'confirm').mockImplementation(() => {
     throw new Error('window.confirm must not be used');
   });
@@ -279,4 +289,52 @@ it('할 일을 알릴 곳이 있으면 탭 닫기는 그쪽에 맡긴다', () =>
   fireEvent.click(screen.getByText('사진 읽기'));
 
   expect(isTabHeld()).toBe(false);
+});
+
+it('AI 를 쓸 권한이 없으면 사진을 고르게 하지 않고 글은 쓸 수 있다', () => {
+  mockCanAi = false;
+  mount();
+
+  expect(screen.queryByText('초안 만들기')).toBeNull();
+  expect(screen.queryByText(/사진을 고르면 AI 가 읽고/)).toBeNull();
+
+  write('고친 설명');
+
+  expect(onWorkChange).toHaveBeenLastCalledWith('unsaved');
+});
+
+it('초안을 만드는 동안 권한을 다시 읽지 못해도 만들던 것을 버리지 않는다', () => {
+  const { rerender } = mount();
+  fireEvent.click(screen.getByText('사진 읽기'));
+  mockCanAi = false;
+  rerender(
+    <ProductDescriptionFocusEditor
+      open
+      onOpenChange={onOpenChange}
+      initialValue="설명"
+      initialInfo={{ brand: '', productInfo: {} }}
+      onSave={jest.fn()}
+      pending={false}
+      onWorkChange={onWorkChange}
+    />
+  );
+
+  expect(screen.getByText('초안 만들기')).toBeTruthy();
+});
+
+it('기억해 둔 양식은 목록을 읽은 뒤 없으면 기본 양식으로 돌린다', () => {
+  window.localStorage.setItem('preset', 'p1');
+  mockPresets = { presets: [], isLoaded: false };
+  mount();
+  expect(screen.getByText('양식 p1')).toBeTruthy();
+
+  cleanup();
+  mockPresets = { presets: [{ id: 'p1' }], isLoaded: true };
+  mount();
+  expect(screen.getByText('양식 p1')).toBeTruthy();
+
+  cleanup();
+  mockPresets = { presets: [], isLoaded: true };
+  mount();
+  expect(screen.getByText('양식 builtin')).toBeTruthy();
 });

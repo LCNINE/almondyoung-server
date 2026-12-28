@@ -27,6 +27,9 @@ const preset = {
 };
 const PLACEHOLDER = '양식 이름 (예: 색소 상품용)';
 
+const onRefresh = jest.fn();
+const onSelect = jest.fn();
+
 beforeEach(() => {
   jest.clearAllMocks();
   jest.spyOn(window, 'confirm').mockImplementation(() => {
@@ -36,8 +39,8 @@ beforeEach(() => {
     <AiPromptDialog
       presets={[preset]}
       selectedId="p1"
-      onRefresh={jest.fn()}
-      onSelect={jest.fn()}
+      onRefresh={onRefresh}
+      onSelect={onSelect}
     />
   );
   fireEvent.click(screen.getByText('양식 관리'));
@@ -69,4 +72,21 @@ it('물어본 뒤에만 양식을 지운다', async () => {
   await waitFor(() =>
     expect(aiPromptsClient.remove).toHaveBeenCalledWith('p1')
   );
+});
+
+it('저장한 양식은 목록을 다시 읽은 뒤에 고른다', async () => {
+  let finish: () => void = () => undefined;
+  onRefresh.mockReturnValue(
+    new Promise<void>((resolve) => {
+      finish = resolve;
+    })
+  );
+  jest.mocked(aiPromptsClient.update).mockResolvedValue(preset);
+  fireEvent.click(screen.getByText('저장'));
+  await waitFor(() => expect(onRefresh).toHaveBeenCalled());
+  expect(onSelect).not.toHaveBeenCalled();
+
+  finish();
+
+  await waitFor(() => expect(onSelect).toHaveBeenCalledWith('p1'));
 });

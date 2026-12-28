@@ -28,7 +28,7 @@ type Props = {
   presets: AiPromptPresetDto[];
   selectedId: string;
   disabled?: boolean;
-  onRefresh: () => void;
+  onRefresh: () => Promise<void>;
   onSelect: (id: string) => void;
 };
 
@@ -140,7 +140,7 @@ export function AiPromptDialog({
         ? await aiPromptsClient.create(title, content)
         : await aiPromptsClient.update(editingId, title, content);
 
-      onRefresh();
+      await onRefresh();
       setEditingId(saved.id);
       onSelect(saved.id);
       toast.success(
@@ -177,7 +177,7 @@ export function AiPromptDialog({
     setSaving(true);
     try {
       await aiPromptsClient.remove(preset.id);
-      onRefresh();
+      void onRefresh();
       if (selectedId === preset.id) onSelect(BUILTIN_PRESET_VALUE);
       pickBuiltin();
       toast.success('양식을 삭제했습니다.');

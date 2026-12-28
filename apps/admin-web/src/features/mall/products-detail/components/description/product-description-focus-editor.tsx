@@ -11,6 +11,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
+import { usePermissionCheck } from '@/hooks/use-permission';
 import { useReportWork, type ReportWork } from '../../../use-report-work';
 import { AiDraftButton, MAX_AI_DRAFT_IMAGES } from './ai-draft-button';
 import { AiPromptDialog } from './ai-prompt-dialog';
@@ -68,7 +69,9 @@ export function ProductDescriptionFocusEditor({
   const [isDrafting, setIsDrafting] = useState(false);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [presetId, setPresetId] = useState(BUILTIN_PRESET_VALUE);
-  const { presets, refresh } = useAiPromptPresets(open);
+  const { can } = usePermissionCheck();
+  const canDraft = can(['ai.assistant.use']) || isDrafting;
+  const { presets, isLoaded, refresh } = useAiPromptPresets(open && canDraft);
 
   // 저장 후에도 오버레이는 열려 있으므로, 저장된 값으로의 재-seed 는 '열릴 때'에만 한다.
   useEffect(() => {
@@ -88,11 +91,11 @@ export function ProductDescriptionFocusEditor({
 
   // 지웠거나 남이 삭제한 양식이 기억돼 있으면 기본 양식으로 되돌린다.
   useEffect(() => {
-    if (presetId === BUILTIN_PRESET_VALUE || presets.length === 0) return;
+    if (presetId === BUILTIN_PRESET_VALUE || !isLoaded) return;
     if (!presets.some((preset) => preset.id === presetId)) {
       setPresetId(BUILTIN_PRESET_VALUE);
     }
-  }, [presets, presetId]);
+  }, [presets, isLoaded, presetId]);
 
   const selectPreset = (next: string) => {
     setPresetId(next);
@@ -255,29 +258,33 @@ export function ProductDescriptionFocusEditor({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-sm font-medium">Markdown</span>
               <div className="flex flex-wrap items-center gap-2">
-                <AiPromptSelect
-                  presets={presets}
-                  value={presetId}
-                  disabled={pending}
-                  onChange={selectPreset}
-                />
-                <AiPromptDialog
-                  presets={presets}
-                  selectedId={presetId}
-                  disabled={pending}
-                  onRefresh={refresh}
-                  onSelect={selectPreset}
-                />
-                <AiDraftButton
-                  isOpen={open}
-                  disabled={pending}
-                  productName={productName}
-                  presetId={
-                    presetId === BUILTIN_PRESET_VALUE ? undefined : presetId
-                  }
-                  onGenerated={applyAiDraft}
-                  onBusyChange={setIsDrafting}
-                />
+                {canDraft && (
+                  <>
+                    <AiPromptSelect
+                      presets={presets}
+                      value={presetId}
+                      disabled={pending}
+                      onChange={selectPreset}
+                    />
+                    <AiPromptDialog
+                      presets={presets}
+                      selectedId={presetId}
+                      disabled={pending}
+                      onRefresh={refresh}
+                      onSelect={selectPreset}
+                    />
+                    <AiDraftButton
+                      isOpen={open}
+                      disabled={pending}
+                      productName={productName}
+                      presetId={
+                        presetId === BUILTIN_PRESET_VALUE ? undefined : presetId
+                      }
+                      onGenerated={applyAiDraft}
+                      onBusyChange={setIsDrafting}
+                    />
+                  </>
+                )}
                 <MarkdownImageUploadButton
                   disabled={pending}
                   onInsert={insertMarkdown}
@@ -285,12 +292,14 @@ export function ProductDescriptionFocusEditor({
               </div>
             </div>
 
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              사진을 고르면 AI 가 읽고 상세페이지 초안을 써요.{' '}
-              <b>고른 순서가 글의 순서가 돼요.</b> 쓰기 전에 사진마다 무엇으로
-              읽었는지 확인할 수 있어요. 한 번에 {MAX_AI_DRAFT_IMAGES}장까지
-              고를 수 있어요. 글을 쓰는 방식은 양식에서 정해요.
-            </p>
+            {canDraft && (
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                사진을 고르면 AI 가 읽고 상세페이지 초안을 써요.{' '}
+                <b>고른 순서가 글의 순서가 돼요.</b> 쓰기 전에 사진마다 무엇으로
+                읽었는지 확인할 수 있어요. 한 번에 {MAX_AI_DRAFT_IMAGES}장까지
+                고를 수 있어요. 글을 쓰는 방식은 양식에서 정해요.
+              </p>
+            )}
             {keywords.length > 0 ? (
               <KeywordSuggestion
                 keywords={keywords}
