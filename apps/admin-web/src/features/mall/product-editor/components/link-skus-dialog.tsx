@@ -1,5 +1,7 @@
 'use client';
 
+import { BlockedNote } from '@/components/auth/blocked-note';
+import { usePermissionReadOnly } from '@/components/auth/permission-read-only-context';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -90,6 +92,8 @@ export function LinkSkusDialog({
   onLink,
   onClose,
 }: Props) {
+  const blockedReason = usePermissionReadOnly();
+
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent>
@@ -99,6 +103,7 @@ export function LinkSkusDialog({
             {scope.text}에서 찾아요. 연결하면 팔린 만큼 창고 재고가 줄어요.
           </DialogDescription>
         </DialogHeader>
+        <BlockedNote reason={blockedReason} />
         <StockLookup productName={productName}>
           {(skus, stale) => (
             <LinkList
@@ -107,7 +112,7 @@ export function LinkSkusDialog({
                 { productName, groups, rows, scope: scope.keys },
                 skus
               )}
-              stale={stale}
+              stale={stale || blockedReason !== null}
               onLink={onLink}
               onClose={onClose}
             />

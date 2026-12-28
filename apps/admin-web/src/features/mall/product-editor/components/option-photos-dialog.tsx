@@ -11,6 +11,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { BlockedNote } from '@/components/auth/blocked-note';
+import { usePermissionReadOnly } from '@/components/auth/permission-read-only-context';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -233,6 +235,7 @@ export function OptionPhotosDialog({
   onDiscard,
   onClose,
 }: Props) {
+  const blockedReason = usePermissionReadOnly();
   const [batch, setBatch] = useState(latestBatch);
   const isDragging = useRef(false);
   const [pickedId, setPickedId] = useState<string | null>(null);
@@ -345,6 +348,7 @@ export function OptionPhotosDialog({
                 바뀌어요. {listNames(replaced)}
               </p>
             )}
+            <BlockedNote reason={blockedReason} />
             <DialogFooter>
               <Button type="button" variant="outline" onClick={requestClose}>
                 {progress || failed > 0 || batch.items.length === 0
@@ -354,7 +358,11 @@ export function OptionPhotosDialog({
               {batch.items.length > 0 && (
                 <Button
                   type="button"
-                  disabled={progress !== null || placed.length === 0}
+                  disabled={
+                    progress !== null ||
+                    placed.length === 0 ||
+                    blockedReason !== null
+                  }
                   onClick={() => {
                     setPickedId(null);
                     onUpload();

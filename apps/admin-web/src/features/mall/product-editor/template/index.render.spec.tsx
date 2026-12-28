@@ -225,6 +225,14 @@ jest.mock('../lib/use-editor-save', () => ({
     };
   },
 }));
+jest.mock('../components/sku-results', () => ({
+  SkuResults: () => null,
+  useSkuResults: () => undefined,
+}));
+jest.mock(
+  '../../../inventory/skus/components/sku-form-dialog/delivery-profile-select',
+  () => ({ DeliveryProfileSelect: () => null })
+);
 jest.mock('../components/category-picker', () => ({
   CategoryPicker: () => null,
 }));
@@ -250,13 +258,15 @@ jest.mock('../components/more-settings', () => ({
 }));
 jest.mock('../../products-detail/components/description', () => ({
   ProductDescriptionCard: ({
+    blockedReason,
     onWorkChange,
   }: {
+    blockedReason: string | null;
     onWorkChange: (work: WorkState) => void;
   }) => {
     mockReport.description = onWorkChange;
 
-    return null;
+    return <p>상세설명 {blockedReason ?? '고치기'}</p>;
   },
 }));
 jest.mock(
@@ -1697,6 +1707,144 @@ describe('기다린 뒤에 멈춘 것을 알면 보내지 않는다', () => {
 
     expect(mockTakeOver).not.toHaveBeenCalled();
     expect(within(dialog).getByText(BLOCK_REASONS.otherTab)).toBeTruthy();
+  });
+});
+
+describe('창에 쓰는 동안 저장이 멈추면', () => {
+  type Dialog = {
+    open: () => void | Promise<void>;
+    content: () => HTMLElement;
+    submit: string | RegExp;
+    close: () => void;
+  };
+
+  const DIALOGS: [string, Dialog][] = [
+    [
+      '한 번에 넣기',
+      {
+        open: () => {
+          fireEvent.click(screen.getByText('가격·판매 방식 넣기'));
+          fireEvent.change(
+            within(screen.getByRole('dialog')).getByLabelText('판매가'),
+            { target: { value: '7,700' } }
+          );
+        },
+        content: () => screen.getByDisplayValue('7,700'),
+        submit: /개에 넣기$/,
+        close: () => fireEvent.click(screen.getByText('취소')),
+      },
+    ],
+    [
+      '새 재고 만들기',
+      {
+        open: () => {
+          fireEvent.click(screen.getByLabelText('값1 재고 고르기'));
+          fireEvent.click(screen.getByText('새 재고로 만들기'));
+          fireEvent.change(screen.getByLabelText(/재고 이름/), {
+            target: { value: '쓰던 재고' },
+          });
+        },
+        content: () => screen.getByDisplayValue('쓰던 재고'),
+        submit: '만들고 연결하기',
+        close: () => fireEvent.click(screen.getByText('취소')),
+      },
+    ],
+    [
+      '옵션 사진 여러 장',
+      {
+        open: () => {
+          const name = mockGetForm().groups[0].values[0].displayName;
+          fireEvent.click(screen.getByText('사진 여러 장 올리기'));
+          fireEvent.change(screen.getByLabelText('옵션 사진 파일'), {
+            target: {
+              files: [new File(['x'], `${name}.jpg`, { type: 'image/jpeg' })],
+            },
+          });
+        },
+        content: () => screen.getByText('1장 중 1장을 넣을 거예요'),
+        submit: '사진 1장 넣기',
+        close: () => {
+          fireEvent.click(screen.getByText('취소'));
+          fireEvent.click(screen.getByText('넣지 않고 닫기'));
+        },
+      },
+    ],
+    [
+      '옵션 사진 자르기',
+      {
+        open: async () => {
+          fireEvent.click(screen.getByLabelText('값1 사진 넣기'));
+          fireEvent.change(screen.getByLabelText('옵션 사진 한 장'), {
+            target: {
+              files: [new File(['x'], 'a.jpg', { type: 'image/jpeg' })],
+            },
+          });
+          await screen.findByText('이대로 넣기');
+        },
+        content: () => screen.getByText('사진 자르기'),
+        submit: '이대로 넣기',
+        close: () => fireEvent.click(screen.getByText('취소')),
+      },
+    ],
+  ];
+
+  async function stopIn(dialog: Dialog, block: WriteBlock) {
+    const loaded = withoutSku();
+    const { rerender } = mount(loaded);
+    await dialog.open();
+    mockBlock = block;
+    mockContentChange = block === 'contentChanged' ? 'edited' : null;
+    rerender(<ProductEditor loaded={loaded} onReopen={reload} />);
+
+    expect(dialog.content()).toBeTruthy();
+    expect(screen.getByText(dialog.submit).closest('button')).toHaveProperty(
+      'disabled',
+      true
+    );
+    expect(
+      within(screen.getByRole('dialog')).getByText(BLOCK_REASONS[block])
+    ).toBeTruthy();
+  }
+
+  it.each(DIALOGS)('%s: 쓴 것을 둔 채 저장만 막는다', async (_name, dialog) => {
+    await stopIn(dialog, 'takenOver');
+  });
+
+  it.each(DIALOGS)(
+    '%s: 다른 곳에서 바뀐 상품은 창을 닫은 뒤에 다시 연다',
+    async (_name, dialog) => {
+      await stopIn(dialog, 'contentChanged');
+      expect(reload).not.toHaveBeenCalled();
+
+      dialog.close();
+
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole('dialog')).toBeNull();
+    }
+  );
+
+  it('쓰던 상세설명을 닫은 뒤에 다시 연다', () => {
+    const loaded = loadedFixture();
+    const { rerender } = mount(loaded);
+    act(() => mockReport.description?.('unsaved'));
+    mockBlock = 'contentChanged';
+    mockContentChange = 'edited';
+    rerender(<ProductEditor loaded={loaded} onReopen={reload} />);
+
+    expect(reload).not.toHaveBeenCalled();
+
+    act(() => mockReport.description?.('settled'));
+
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('상세설명에는 왜 저장할 수 없는지 알린다', () => {
+    mockBlock = 'takenOver';
+    mount();
+
+    expect(
+      screen.getByText(`상세설명 ${BLOCK_REASONS.takenOver}`)
+    ).toBeTruthy();
   });
 });
 

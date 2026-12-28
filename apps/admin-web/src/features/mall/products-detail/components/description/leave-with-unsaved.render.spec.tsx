@@ -12,12 +12,18 @@ import { ProductDetailDescription } from '.';
 
 const mockMutate = jest.fn();
 let mockDescription = '설명';
+let mockReason: string | null = null;
+let mockCanDraft = false;
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
 }));
 jest.mock('@/hooks/use-permission', () => ({
-  usePermissionCheck: () => ({ canRun: () => true, can: () => false }),
+  usePermissionCheck: () => ({
+    canRun: () => mockReason === null,
+    can: () => mockCanDraft,
+    blockedReason: () => mockReason,
+  }),
 }));
 jest.mock('@/lib/hooks/use-in-viewport', () => ({
   useInViewport: () => true,
@@ -81,6 +87,8 @@ function write(value: string) {
 beforeEach(() => {
   jest.clearAllMocks();
   mockDescription = '설명';
+  mockReason = null;
+  mockCanDraft = false;
   window.history.replaceState(null, '');
 });
 
@@ -126,4 +134,61 @@ it('편집을 닫아 버린 글은 더 묻지 않는다', () => {
   fireEvent.click(screen.getByText('편집 닫기'));
 
   expect(isTabHeld()).toBe(false);
+});
+
+describe('쓰는 동안 저장할 수 없게 되면', () => {
+  const REASON = '상품을 고칠 권한이 없어요.';
+  const field = () =>
+    screen.getByPlaceholderText('Markdown으로 상품 상세설명을 작성하세요.');
+
+  it('쓴 글을 둔 채 저장만 막고 이유를 보여 준다', () => {
+    const { rerender } = render(screenOf());
+    write('고친 설명');
+    mockReason = REASON;
+    rerender(screenOf());
+
+    expect(field()).toHaveProperty('value', '고친 설명');
+    expect(screen.getByText('저장').closest('button')).toHaveProperty(
+      'disabled',
+      true
+    );
+    expect(screen.getByRole('alert').textContent).toContain(REASON);
+    expect(isTabHeld()).toBe(true);
+
+    mockReason = null;
+    rerender(screenOf());
+    fireEvent.click(screen.getByText('저장'));
+
+    expect(mockMutate).toHaveBeenCalledTimes(1);
+  });
+
+  it('닫으면 다시 열 수 없다', () => {
+    const { rerender } = render(screenOf());
+    write('고친 설명');
+    mockReason = REASON;
+    rerender(screenOf());
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    fireEvent.click(screen.getByText('편집 닫기'));
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByText('편집')).toBeNull();
+  });
+
+  it('쓰던 양식도 그대로 둔다', () => {
+    mockCanDraft = true;
+    const { rerender } = render(screenOf());
+    fireEvent.click(screen.getByText('편집'));
+    fireEvent.click(screen.getByText('양식 관리'));
+    fireEvent.click(screen.getByText('추가'));
+    fireEvent.change(
+      screen.getByPlaceholderText('양식 이름 (예: 색소 상품용)'),
+      {
+        target: { value: '새 양식' },
+      }
+    );
+    mockCanDraft = false;
+    rerender(screenOf());
+
+    expect(screen.getByDisplayValue('새 양식')).toBeTruthy();
+  });
 });

@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Save } from 'lucide-react';
 import type { ProductInfoSuggestion } from '@packages/product-description';
+import { BlockedNote } from '@/components/auth/blocked-note';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -40,6 +41,7 @@ export type SearchKeywords = {
 
 type Props = {
   open: boolean;
+  blockedReason?: string | null;
   onOpenChange: (open: boolean) => void;
   initialValue: string;
   initialInfo: ProductInfoDraft;
@@ -52,6 +54,7 @@ type Props = {
 
 export function ProductDescriptionFocusEditor({
   open,
+  blockedReason = null,
   onOpenChange,
   initialValue,
   initialInfo,
@@ -71,7 +74,10 @@ export function ProductDescriptionFocusEditor({
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [presetId, setPresetId] = useState(BUILTIN_PRESET_VALUE);
   const { can } = usePermissionCheck();
-  const canDraft = can(['ai.assistant.use']) || isDrafting;
+  const [isPrompting, setIsPrompting] = useState(false);
+  const canUseAi = can(['ai.assistant.use']);
+  const canDraft = canUseAi || isDrafting || isPrompting;
+  const isBlocked = blockedReason !== null;
   const { presets, isLoaded, refresh } = useAiPromptPresets(open && canDraft);
 
   // 저장 후에도 오버레이는 열려 있으므로, 저장된 값으로의 재-seed 는 '열릴 때'에만 한다.
@@ -256,7 +262,7 @@ export function ProductDescriptionFocusEditor({
           <DialogTitle>상품 상세설명 편집</DialogTitle>
           <Button
             size="sm"
-            disabled={pending}
+            disabled={pending || isBlocked}
             onClick={() => onSave(draft, info)}
           >
             <Save data-icon="inline-start" />
@@ -264,7 +270,8 @@ export function ProductDescriptionFocusEditor({
           </Button>
         </DialogHeader>
 
-        <div className="px-4 pt-4">
+        <div className="flex flex-col gap-3 px-4 pt-4">
+          <BlockedNote reason={blockedReason} />
           <ProductInfoFields
             value={info}
             onChange={setInfo}
@@ -291,12 +298,14 @@ export function ProductDescriptionFocusEditor({
                       presets={presets}
                       selectedId={presetId}
                       disabled={pending}
+                      canSave={canUseAi}
+                      onOpenChange={setIsPrompting}
                       onRefresh={refresh}
                       onSelect={selectPreset}
                     />
                     <AiDraftButton
                       isOpen={open}
-                      disabled={pending}
+                      disabled={pending || isBlocked}
                       productName={productName}
                       presetId={
                         presetId === BUILTIN_PRESET_VALUE ? undefined : presetId
@@ -308,7 +317,7 @@ export function ProductDescriptionFocusEditor({
                 )}
                 <MarkdownImageUploadButton
                   isOpen={open}
-                  disabled={pending}
+                  disabled={pending || isBlocked}
                   onInsert={insertMarkdown}
                   onBusyChange={setIsUploading}
                 />

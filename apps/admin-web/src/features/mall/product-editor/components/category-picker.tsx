@@ -3,7 +3,9 @@
 import { useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, Plus, X } from 'lucide-react';
 import { toast } from 'sonner';
+import { BlockedNote } from '@/components/auth/blocked-note';
 import { Can } from '@/components/auth/can';
+import { usePermissionReadOnly } from '@/components/auth/permission-read-only-context';
 import { FormSelect } from '@/components/common/form';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -14,6 +16,7 @@ import {
   PopoverTrigger,
 } from '@/components/ui/popover';
 import { Spinner } from '@/components/ui/spinner';
+import { usePermissionCheck } from '@/hooks/use-permission';
 import { parseServerError } from '@/lib/api/server-error';
 import { useCreateCategory } from '@/lib/services/products/mutations';
 import { useCategoryTree } from '@/lib/services/products/queries';
@@ -27,6 +30,7 @@ import {
 } from '../../products-detail/components/general/basic-information-model';
 import { toggleCategorySelection } from '../../products-detail/components/general/category-selection-model';
 import type { SaveWith } from '../../use-report-work';
+import { useHoldReopen } from '../lib/hold-reopen';
 import { RequiredMark } from './editor-card';
 
 const TOP_LEVEL = 'top';
@@ -55,6 +59,9 @@ function CategoryForm({
   onBack: () => void;
   onPick: (id: string, name: string) => void;
 }) {
+  useHoldReopen();
+  const { blockedReason } = usePermissionCheck();
+  const reason = usePermissionReadOnly() ?? blockedReason(useCreateCategory);
   const create = useCreateCategory();
   const isCreating = useRef(false);
   const [isBusy, setIsBusy] = useState(false);
@@ -65,7 +72,7 @@ function CategoryForm({
   async function submit() {
     const trimmed = name.trim();
 
-    if (!trimmed || isCreating.current) {
+    if (!trimmed || reason || isCreating.current) {
       return;
     }
 
@@ -135,6 +142,7 @@ function CategoryForm({
           ]}
         />
       </div>
+      <BlockedNote reason={reason} />
       <div className="flex justify-end gap-2">
         <Button type="button" size="sm" variant="outline" onClick={onBack}>
           뒤로
@@ -142,7 +150,7 @@ function CategoryForm({
         <Button
           type="button"
           size="sm"
-          disabled={!name.trim() || isBusy}
+          disabled={!name.trim() || isBusy || reason !== null}
           onClick={() => void submit()}
         >
           {isBusy && <Spinner size="sm" />}

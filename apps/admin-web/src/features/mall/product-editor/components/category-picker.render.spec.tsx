@@ -10,6 +10,7 @@ import {
 } from '@testing-library/react';
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { PermissionReadOnlyContext } from '@/components/auth/permission-read-only-context';
 import { CategoryPicker, type CategoryChoice } from './category-picker';
 
 const mockCreate = jest.fn();
@@ -21,6 +22,9 @@ jest.mock('sonner', () => ({
 }));
 jest.mock('@/hooks/use-permission', () => ({
   useCanRun: () => ({ status: 'ready', allowed: mockAllowed }),
+  usePermissionCheck: () => ({
+    blockedReason: () => (mockAllowed ? null : '권한이 없어요.'),
+  }),
 }));
 jest.mock('@/lib/services/products/mutations', () => ({
   useCreateCategory: Object.assign(
@@ -46,29 +50,33 @@ jest.mock('@/lib/services/products/queries', () => ({
 
 const changes: CategoryChoice[] = [];
 
+let readOnlyReason: string | null = null;
+
 function Harness({ initial }: { initial: CategoryChoice }) {
   const [value, setValue] = useState(initial);
 
   return (
-    <CategoryPicker
-      id="category"
-      value={value}
-      names={new Map()}
-      readOnly={false}
-      saveWith={async (save) => {
-        await prepare();
+    <PermissionReadOnlyContext.Provider value={readOnlyReason}>
+      <CategoryPicker
+        id="category"
+        value={value}
+        names={new Map()}
+        readOnly={readOnlyReason !== null}
+        saveWith={async (save) => {
+          await prepare();
 
-        return save();
-      }}
-      onChange={(change) =>
-        setValue((current) => {
-          const next = change(current);
-          changes.push(next);
+          return save();
+        }}
+        onChange={(change) =>
+          setValue((current) => {
+            const next = change(current);
+            changes.push(next);
 
-          return next;
-        })
-      }
-    />
+            return next;
+          })
+        }
+      />
+    </PermissionReadOnlyContext.Provider>
   );
 }
 
@@ -94,6 +102,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   mockAllowed = true;
+  readOnlyReason = null;
   mockCreate.mockReset();
   prepare.mockReset();
   prepare.mockResolvedValue(undefined);
@@ -103,6 +112,25 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('CategoryPicker', () => {
+  it('이름을 쓰는 동안 저장할 수 없게 되면 쓴 이름을 둔 채 만들기만 막는다', () => {
+    const initial = { ids: [], primaryId: null };
+    const { rerender } = render(<Harness initial={initial} />);
+    fireEvent.click(screen.getByText('고르거나 새로 만들기'));
+    fireEvent.click(screen.getByText('새 카테고리 만들기'));
+    fireEvent.change(screen.getByLabelText(/카테고리 이름/), {
+      target: { value: '왁스' },
+    });
+    readOnlyReason = '다른 탭에서 고치고 있어요.';
+    rerender(<Harness initial={initial} />);
+
+    expect(screen.getByLabelText(/카테고리 이름/)).toHaveProperty(
+      'value',
+      '왁스'
+    );
+    expect(screen.getByText('만들고 고르기')).toHaveProperty('disabled', true);
+    expect(screen.getByRole('alert').textContent).toContain(readOnlyReason);
+  });
+
   it('찾아서 고르면 첫 번째가 대표가 된다', () => {
     open();
     search('젤');

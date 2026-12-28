@@ -106,6 +106,18 @@ type StockDialog = { scope: RowScope } & (
   | { kind: 'create'; rowKey: string | null }
 );
 
+export type BlockedReasons = Record<
+  'product' | 'price' | 'stock' | 'newSku',
+  string | null
+>;
+
+const NOT_BLOCKED: BlockedReasons = {
+  product: null,
+  price: null,
+  stock: null,
+  newSku: null,
+};
+
 type Props = {
   ref?: Ref<OptionTableHandle>;
   productName: string;
@@ -122,6 +134,7 @@ type Props = {
   stockAccess: StockAccess;
   countsStock: boolean;
   readOnly: boolean;
+  blockedReasons?: BlockedReasons;
   onChange: (change: (rows: EditorRow[]) => EditorRow[]) => void;
   onOptionsChange: ChangeOptions;
   onPhotoWorkChange: ReportWork;
@@ -144,6 +157,7 @@ export function OptionTable({
   stockAccess,
   countsStock,
   readOnly,
+  blockedReasons = NOT_BLOCKED,
   onChange,
   onOptionsChange,
   onPhotoWorkChange,
@@ -551,63 +565,65 @@ export function OptionTable({
         </div>
       )}
 
-      {!readOnly && (
-        <BulkFillBar
-          selectedCount={selected.length}
-          targetCount={targets.length}
-          scopeText={scopeText}
-          hiddenText={hiddenText}
-          priceAccess={priceAccess}
-          stockAccess={stockAccess}
-          onFill={fill}
-          onClear={() => setSelection(NOTHING)}
-          photoAction={
-            listPhotoGroups(groups).length > 0 && (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => photosRef.current?.open()}
-              >
-                사진 여러 장 올리기
-              </Button>
-            )
-          }
-        >
-          {canLinkMany && (
-            <>
+      <BulkFillBar
+        readOnly={readOnly}
+        blockedReason={
+          blockedReasons.product ?? blockedReasons.price ?? blockedReasons.stock
+        }
+        selectedCount={selected.length}
+        targetCount={targets.length}
+        scopeText={scopeText}
+        hiddenText={hiddenText}
+        priceAccess={priceAccess}
+        stockAccess={stockAccess}
+        onFill={fill}
+        onClear={() => setSelection(NOTHING)}
+        photoAction={
+          listPhotoGroups(groups).length > 0 && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => photosRef.current?.open()}
+            >
+              사진 여러 장 올리기
+            </Button>
+          )
+        }
+      >
+        {canLinkMany && (
+          <>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() =>
+                setStockDialog({ kind: 'link', scope: readScope() })
+              }
+            >
+              이름이 같은 재고 연결하기
+            </Button>
+            {canCreateSku && (
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
                 onClick={() =>
-                  setStockDialog({ kind: 'link', scope: readScope() })
+                  setStockDialog({
+                    kind: 'create',
+                    rowKey: null,
+                    scope: readScope(),
+                  })
                 }
               >
-                이름이 같은 재고 연결하기
+                없는 재고 만들기
               </Button>
-              {canCreateSku && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() =>
-                    setStockDialog({
-                      kind: 'create',
-                      rowKey: null,
-                      scope: readScope(),
-                    })
-                  }
-                >
-                  없는 재고 만들기
-                </Button>
-              )}
-            </>
-          )}
-        </BulkFillBar>
-      )}
+            )}
+          </>
+        )}
+      </BulkFillBar>
 
-      {!readOnly && (
+      <PermissionReadOnlyContext.Provider value={blockedReasons.product}>
         <OptionPhotos
           ref={photosRef}
           productName={productName}
@@ -617,7 +633,7 @@ export function OptionTable({
           onGroupChosen={setPhotoGroupId}
           onWorkChange={onPhotoWorkChange}
         />
-      )}
+      </PermissionReadOnlyContext.Provider>
 
       {isSkuUnknown && (
         <div
@@ -726,27 +742,31 @@ export function OptionTable({
       )}
 
       {stockDialog?.kind === 'link' && (
-        <LinkSkusDialog
-          scope={stockDialog.scope}
-          productName={productName}
-          groups={groups}
-          rows={rows}
-          onLink={linkMany}
-          onClose={closeStockDialog}
-        />
+        <PermissionReadOnlyContext.Provider value={blockedReasons.stock}>
+          <LinkSkusDialog
+            scope={stockDialog.scope}
+            productName={productName}
+            groups={groups}
+            rows={rows}
+            onLink={linkMany}
+            onClose={closeStockDialog}
+          />
+        </PermissionReadOnlyContext.Provider>
       )}
       {stockDialog?.kind === 'create' && (
-        <NewSkuDialog
-          isLive={liveRows !== undefined}
-          rowKey={stockDialog.rowKey}
-          scope={stockDialog.scope}
-          productName={productName}
-          groups={groups}
-          rows={rows}
-          onCreate={newSkus.create}
-          onLink={linkMany}
-          onClose={closeStockDialog}
-        />
+        <PermissionReadOnlyContext.Provider value={blockedReasons.newSku}>
+          <NewSkuDialog
+            isLive={liveRows !== undefined}
+            rowKey={stockDialog.rowKey}
+            scope={stockDialog.scope}
+            productName={productName}
+            groups={groups}
+            rows={rows}
+            onCreate={newSkus.create}
+            onLink={linkMany}
+            onClose={closeStockDialog}
+          />
+        </PermissionReadOnlyContext.Provider>
       )}
     </div>
   );

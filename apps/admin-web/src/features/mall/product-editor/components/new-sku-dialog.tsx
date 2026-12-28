@@ -2,6 +2,8 @@
 
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { toast } from 'sonner';
+import { BlockedNote } from '@/components/auth/blocked-note';
+import { usePermissionReadOnly } from '@/components/auth/permission-read-only-context';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -21,6 +23,7 @@ import { requiresDeliveryProfile } from '../../../inventory/skus/lib/delivery-pr
 import type { ProductOptionGroupFormRow } from '../../products-detail/components/options/product-options-model';
 import type { NewSkuRequest } from '../lib/save-plan';
 import type { CreateSkusResult } from '../lib/use-editor-save';
+import { useHoldReopen } from '../lib/hold-reopen';
 import type { EditorRow } from '../model/editor-row';
 import {
   isSameName,
@@ -166,6 +169,8 @@ function NewSkuForm({
     note?: ReactNode;
     onSending: (sending: boolean) => void;
   }) {
+  useHoldReopen();
+  const blockedReason = usePermissionReadOnly();
   const nameId = useId();
   const typeName = useId();
   const profileId = useId();
@@ -183,7 +188,7 @@ function NewSkuForm({
   const [sent, setSent] = useState<Target[] | null>(null);
   const locked = sent !== null;
   const unknown = locked && !sending;
-  const blocked = sending || (stale && !locked);
+  const blocked = sending || (stale && !locked) || blockedReason !== null;
   const takenByKey = new Map(taken.map(({ rowKey, skus }) => [rowKey, skus]));
   const targets =
     sent ??
@@ -291,7 +296,7 @@ function NewSkuForm({
         rows={rows}
         skus={match.single}
         backLabel="뒤로"
-        disabled={stale}
+        disabled={stale || blockedReason !== null}
         onLink={link}
         onBack={() => setConfirming(false)}
       />
@@ -357,7 +362,7 @@ function NewSkuForm({
         <TakenNotice
           names={waiting.map(({ name }) => name)}
           match={match}
-          disabled={locked}
+          disabled={locked || blockedReason !== null}
           onLink={() => setConfirming(true)}
         />
       )}
@@ -527,6 +532,7 @@ function BulkForm({
 export function NewSkuDialog({ rowKey, ...props }: Props) {
   const { scope, productName, groups, rows, isLive, onClose } = props;
   const [sending, setSending] = useState(false);
+  const blockedReason = usePermissionReadOnly();
   const [row] = useState(() => rows.find(({ key }) => key === rowKey));
 
   return (
@@ -553,6 +559,7 @@ export function NewSkuDialog({ rowKey, ...props }: Props) {
             {isLive && ` ${LINK_LATER}`}
           </DialogDescription>
         </DialogHeader>
+        <BlockedNote reason={blockedReason} />
         {row ? (
           <NewSkuForm
             {...props}

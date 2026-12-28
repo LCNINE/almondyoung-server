@@ -42,7 +42,7 @@ type DescriptionCardProps = {
   descriptionHtml: string | null;
   initialInfo: ProductInfoDraft;
   isDraft: boolean;
-  canWrite: boolean;
+  blockedReason: string | null;
   pending: boolean;
   /** 접기 시 스크롤을 되돌릴 섹션 카드 ref */
   sectionRef: RefObject<HTMLDivElement | null>;
@@ -95,7 +95,7 @@ export function ProductDescriptionCard({
   descriptionHtml,
   initialInfo,
   isDraft,
-  canWrite,
+  blockedReason,
   pending,
   sectionRef,
   onSave,
@@ -106,6 +106,7 @@ export function ProductDescriptionCard({
   const contentRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLDivElement>(null);
   const [overlayOpen, setOverlayOpen] = useState(false);
+  const canWrite = blockedReason === null;
   const hasContent =
     (description ?? '').trim().length > 0 || Boolean(descriptionHtml);
   const [open, setOpen] = useState(!hasContent);
@@ -217,8 +218,9 @@ export function ProductDescriptionCard({
           )
         : null}
 
-      {isDraft && canWrite ? (
+      {isDraft && (canWrite || overlayOpen) ? (
         <ProductDescriptionFocusEditor
+          blockedReason={blockedReason}
           open={overlayOpen}
           onOpenChange={setOverlayOpen}
           initialValue={description ?? ''}
@@ -245,7 +247,7 @@ function ProductDetailDescriptionContent({
     data.source === 'version' &&
     data.status === 'draft' &&
     Boolean(data.versionId);
-  const { canRun } = usePermissionCheck();
+  const { blockedReason } = usePermissionCheck();
   const [work, setWork] = useState<WorkState>('settled');
   const guard = useLeaveGuard(work !== 'settled', '/mall/products-list');
 
@@ -306,7 +308,7 @@ function ProductDetailDescriptionContent({
         descriptionHtml={data.descriptionHtml}
         initialInfo={toProductInfoDraft(data.brand, data.productInfo)}
         isDraft={isDraft}
-        canWrite={canRun(useUpdateMasterVersion)}
+        blockedReason={blockedReason(useUpdateMasterVersion)}
         pending={updateVersion.isPending}
         sectionRef={sectionRef}
         onSave={handleSave}

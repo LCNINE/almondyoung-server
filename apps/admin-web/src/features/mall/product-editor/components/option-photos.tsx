@@ -10,6 +10,8 @@ import {
   type Ref,
 } from 'react';
 import { toast } from 'sonner';
+import { BlockedNote } from '@/components/auth/blocked-note';
+import { usePermissionReadOnly } from '@/components/auth/permission-read-only-context';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { OptionPhotoCropDialog } from '../../products-detail/components/options/option-photo-crop-dialog';
@@ -69,6 +71,7 @@ export function OptionPhotos({
   onGroupChosen,
   onWorkChange,
 }: Props) {
+  const blockedReason = usePermissionReadOnly();
   const inputRef = useRef<HTMLInputElement>(null);
   const pickingFor = useRef<string | null>(null);
   const originals = useRef(new Map<string, File>());
@@ -260,6 +263,7 @@ export function OptionPhotos({
         >
           {progress && <Spinner size="sm" />}
           <p className="font-semibold">{describeLeft()}</p>
+          <BlockedNote reason={blockedReason} />
           {group && (
             <Button
               type="button"
@@ -277,6 +281,7 @@ export function OptionPhotos({
                   type="button"
                   size="sm"
                   variant="outline"
+                  disabled={blockedReason !== null}
                   onClick={retry}
                 >
                   다시 넣기

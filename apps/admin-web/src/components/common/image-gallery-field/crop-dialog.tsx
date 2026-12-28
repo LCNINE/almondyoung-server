@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from 'react';
 import Cropper, { type Area } from 'react-easy-crop';
 import { Check, Loader2, ZoomIn } from 'lucide-react';
 import { toast } from 'sonner';
+import { BlockedNote } from '@/components/auth/blocked-note';
+import { usePermissionReadOnly } from '@/components/auth/permission-read-only-context';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -57,6 +59,7 @@ export function CropDialog({
   onPickOther,
 }: Props) {
   const uploadFile = useUploadFile();
+  const blockedReason = usePermissionReadOnly();
   const [source, setSource] = useState<{ url: string; file: File } | null>(null);
   const [crop, setCrop] = useState({ x: 0, y: 0 });
   const [zoom, setZoom] = useState(1);
@@ -196,6 +199,8 @@ export function CropDialog({
           </span>
         </div>
 
+        <BlockedNote reason={blockedReason} />
+
         <DialogFooter>
           {onPickOther && (
             <Button
@@ -210,7 +215,7 @@ export function CropDialog({
           <Button variant="outline" onClick={onClose} disabled={busy}>
             취소
           </Button>
-          <Button onClick={() => void apply()} disabled={!source || !area || busy}>
+          <Button onClick={() => void apply()} disabled={!source || !area || busy || blockedReason !== null}>
             {busy ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : (

@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ContextType,
   type ReactNode,
 } from 'react';
 import { useRouter } from 'next/navigation';
@@ -95,6 +96,7 @@ import {
   readRefusal,
 } from '../lib/editor-saver';
 import { readStartConflict } from '../lib/apply-refusals';
+import { HoldReopenContext, useReopenHolds } from '../lib/hold-reopen';
 import { removeDraft } from '../lib/remove-draft';
 import {
   hasUnsavedPrice,
@@ -147,10 +149,12 @@ function toCategoryChoice(info: BasicInformationFormValues): CategoryChoice {
 function EditorScope({
   viewOnlyReason,
   uploadGate,
+  holdReopen,
   children,
 }: {
   viewOnlyReason: string | null;
   uploadGate: UploadGate;
+  holdReopen: ContextType<typeof HoldReopenContext>;
   children: ReactNode;
 }) {
   const inherited = usePermissionReadOnly();
@@ -158,7 +162,9 @@ function EditorScope({
   return (
     <PermissionReadOnlyContext.Provider value={viewOnlyReason ?? inherited}>
       <UploadGateContext.Provider value={uploadGate}>
-        {children}
+        <HoldReopenContext.Provider value={holdReopen}>
+          {children}
+        </HoldReopenContext.Provider>
       </UploadGateContext.Provider>
     </PermissionReadOnlyContext.Provider>
   );
@@ -223,7 +229,7 @@ export function ProductEditor({
   const isMounted = useRef(false);
   const hasDraft = versionId !== live?.version.id;
   const router = useRouter();
-  const { canRun, blockedReason } = usePermissionCheck();
+  const { blockedReason } = usePermissionCheck();
   const publish = usePublishProductVersion();
   const deleteDraft = useDeleteDraftProductVersion();
   const { draft, update, getDraft, getForm, updateForm, markGone } =
@@ -451,9 +457,13 @@ export function ProductEditor({
   }, [isDigitalSaved, isAsking, isApplying]);
 
   const contentChange = getContentChange();
+  const reopenHolds = useReopenHolds();
+  const isWriting =
+    reopenHolds.isHeld ||
+    unsettled.some(({ key }) => ['description', 'optionPhotos'].includes(key));
 
   useEffect(() => {
-    if (!contentChange) {
+    if (!contentChange || isWriting) {
       return;
     }
 
@@ -469,7 +479,7 @@ export function ProductEditor({
     });
 
     latestReopen.current();
-  }, [contentChange, isDraftLeft]);
+  }, [contentChange, isWriting, isDraftLeft]);
 
   const claimingReporters = useMemo(() => {
     const claimFirst =
@@ -857,7 +867,11 @@ export function ProductEditor({
         className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_248px]"
       >
         <PermissionReadOnly run={useUpdateMasterVersion}>
-          <EditorScope viewOnlyReason={viewOnlyReason} uploadGate={uploadGate}>
+          <EditorScope
+            viewOnlyReason={viewOnlyReason}
+            uploadGate={uploadGate}
+            holdReopen={reopenHolds.hold}
+          >
             <div className="flex min-w-0 flex-col gap-3">
               <EditorCard title="상품 정보">
                 <ProductPhotos
@@ -980,6 +994,21 @@ export function ProductEditor({
                       stockAccess={stockAccess}
                       countsStock={info.fulfillmentKind !== 'digital'}
                       readOnly={readOnly}
+                      blockedReasons={{
+                        product: readOnlyReason,
+                        price:
+                          tableReason ??
+                          blockedReason(useReplaceVersionPricingRules),
+                        stock:
+                          tableReason ??
+                          blockedReason(useBulkUpsertVariantMatching),
+                        newSku:
+                          tableReason ??
+                          blockedReason(
+                            useBulkUpsertVariantMatching,
+                            useCreateSku
+                          ),
+                      }}
                       onChange={editRows}
                       onOptionsChange={editOptions}
                       onPhotoWorkChange={reporters.optionPhotos}
@@ -1019,7 +1048,7 @@ export function ProductEditor({
                       info.productInfo
                     )}
                     isDraft
-                    canWrite={block === null && canRun(useUpdateMasterVersion)}
+                    blockedReason={readOnlyReason}
                     pending={false}
                     sectionRef={descriptionRef}
                     onSave={(value, { brand, productInfo }) => {

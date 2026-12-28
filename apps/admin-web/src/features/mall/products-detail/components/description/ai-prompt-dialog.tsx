@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Copy, Plus, Save, Settings2, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { BlockedNote } from '@/components/auth/blocked-note';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -28,6 +29,8 @@ type Props = {
   presets: AiPromptPresetDto[];
   selectedId: string;
   disabled?: boolean;
+  canSave?: boolean;
+  onOpenChange?: (open: boolean) => void;
   onRefresh: () => Promise<void>;
   onSelect: (id: string) => void;
 };
@@ -39,6 +42,8 @@ export function AiPromptDialog({
   presets,
   selectedId,
   disabled,
+  canSave = true,
+  onOpenChange,
   onRefresh,
   onSelect,
 }: Props) {
@@ -48,6 +53,11 @@ export function AiPromptDialog({
   const [content, setContent] = useState(DEFAULT_PRODUCT_DESCRIPTION_PROMPT);
   const [saving, setSaving] = useState(false);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+
+  const changeOpen = (next: boolean) => {
+    setOpen(next);
+    onOpenChange?.(next);
+  };
 
   const isBuiltin = editingId === BUILTIN_PRESET_VALUE;
   const isNew = editingId === NEW_PRESET_ID;
@@ -202,13 +212,13 @@ export function AiPromptDialog({
         variant="outline"
         size="sm"
         disabled={disabled}
-        onClick={() => setOpen(true)}
+        onClick={() => changeOpen(true)}
       >
         <Settings2 data-icon="inline-start" />
         양식 관리
       </Button>
 
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog open={open} onOpenChange={changeOpen}>
         <DialogContent className="flex h-[88vh] w-[94vw] max-w-[94vw] flex-col gap-0 p-0 sm:max-w-[1200px]">
           <DialogHeader className="px-4 py-3 text-left border-b pr-14">
             <DialogTitle>AI 프롬프트 양식 설정</DialogTitle>
@@ -285,6 +295,13 @@ export function AiPromptDialog({
 
             {/* 오른쪽: 편집 */}
             <div className="flex flex-col min-h-0 gap-3">
+              <BlockedNote
+                reason={
+                  canSave
+                    ? null
+                    : 'AI를 쓸 권한을 확인하지 못해서 지금은 저장할 수 없어요.'
+                }
+              />
               {isBuiltin ? (
                 <div className="px-3 py-2 text-sm border rounded-md border-destructive/40 bg-destructive/5 text-destructive">
                   기본 양식은 변경할 수 없습니다. 고쳐 쓰려면 아래{' '}
@@ -343,7 +360,9 @@ export function AiPromptDialog({
               <Button
                 variant="outline"
                 size="sm"
-                disabled={saving || isBuiltin || (!isNew && !canEdit)}
+                disabled={
+                  saving || isBuiltin || (!isNew && (!canEdit || !canSave))
+                }
                 onClick={isNew ? () => guarded(pickBuiltin) : askDelete}
               >
                 <Trash2 data-icon="inline-start" />
@@ -352,7 +371,7 @@ export function AiPromptDialog({
             </div>
             <Button
               size="sm"
-              disabled={saving || isBuiltin || !canEdit}
+              disabled={saving || isBuiltin || !canEdit || !canSave}
               onClick={handleSave}
             >
               <Save data-icon="inline-start" />
