@@ -2,11 +2,11 @@ import { CustomError } from '@/lib/api/customError';
 import type { StockEventRowDto } from '@/lib/types/dto/inventory';
 import {
   cancelReason,
+  daysSinceText,
   eventMemo,
   isCancellable,
   kstToday,
   rangeError,
-  receiptHref,
   transitionLabel,
 } from './event-row';
 
@@ -22,6 +22,7 @@ const row = (over: Partial<StockEventRowDto> = {}): StockEventRowDto => ({
   skuName: '필튜브',
   groupName: null,
   locationCode: null,
+  locationName: null,
   quantity: 3,
   reason: null,
   actorId: null,
@@ -29,6 +30,7 @@ const row = (over: Partial<StockEventRowDto> = {}): StockEventRowDto => ({
   isReversal: false,
   receiptId: null,
   lineId: null,
+  memo: null,
   ...over,
 });
 
@@ -107,8 +109,9 @@ describe('isCancellable', () => {
     expect(isCancellable(row())).toBe(true);
     expect(isCancellable(putaway)).toBe(false);
     expect(isCancellable(returned)).toBe(false);
-    expect(eventMemo(putaway)).toBe('입고 화면에서 취소하는 기록이에요');
-    expect(eventMemo(returned)).toBe('입고 화면에서 취소하는 기록이에요');
+    expect(eventMemo(putaway)).toBe('물류앱 적치에서 취소하는 기록이에요');
+    expect(eventMemo(returned)).toBe('회송 기록은 취소할 수 없어요');
+    expect(eventMemo({ ...putaway, cancelled: true })).toBe('취소됨');
   });
 });
 
@@ -170,29 +173,39 @@ describe('cancelReason', () => {
 });
 
 describe('입고 회차 기록', () => {
-  const W = '22222222-2222-4222-8222-222222222222';
+  const received = row({
+    receiptId: 'r-1',
+    lineId: 'l-1',
+    reason: '간편입고',
+  });
 
   it('입고 회차가 만든 기록은 이 화면에서 취소하지 않는다', () => {
-    expect(isCancellable(row({ receiptId: 'r-1', lineId: 'l-1' }))).toBe(false);
+    expect(isCancellable(received)).toBe(false);
   });
 
-  it('입고 관리의 그 회차와 줄로 가는 주소를 만든다', () => {
-    expect(receiptHref(row({ receiptId: 'r-1', lineId: 'l-1' }), W)).toBe(
-      `/inventory/inbound?tab=history&warehouseId=${W}&receiptId=r-1&lineId=l-1`
+  it('그 줄의 메모를 보이고 없으면 원래 규칙을 따른다', () => {
+    expect(eventMemo({ ...received, memo: '상자 찌그러짐' })).toBe(
+      '상자 찌그러짐'
     );
-    expect(receiptHref(row({ receiptId: 'r-1' }), W)).toBe(
-      `/inventory/inbound?tab=history&warehouseId=${W}&receiptId=r-1`
-    );
+    expect(eventMemo(received)).toBe('간편입고');
   });
 
-  it('회차가 없거나 이미 취소된 기록·반대 기록은 주소가 없다', () => {
-    expect(receiptHref(row(), W)).toBeNull();
-    expect(receiptHref(row({ receiptId: 'r-1' }), undefined)).toBeNull();
+  it('취소된 입고는 메모 앞에 취소됨을 적는다', () => {
     expect(
-      receiptHref(row({ receiptId: 'r-1', cancelled: true }), W)
-    ).toBeNull();
-    expect(
-      receiptHref(row({ receiptId: 'r-1', isReversal: true }), W)
-    ).toBeNull();
+      eventMemo({ ...received, cancelled: true, memo: '상자 찌그러짐' })
+    ).toBe('취소됨 · 상자 찌그러짐');
+    expect(eventMemo({ ...received, cancelled: true })).toBe(
+      '취소됨 · 간편입고'
+    );
+  });
+});
+
+describe('daysSinceText', () => {
+  it('한국 날짜로 지난 날을 센다', () => {
+    const today = '2026-12-28';
+
+    expect(daysSinceText('2026-12-27T15:00:00.000Z', today)).toBe('오늘');
+    expect(daysSinceText('2026-12-27T14:59:00.000Z', today)).toBe('1일');
+    expect(daysSinceText('2026-12-23T02:05:00.000Z', today)).toBe('5일');
   });
 });

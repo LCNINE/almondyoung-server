@@ -41,6 +41,7 @@ import type {
   InboundWorkLogsQuery,
   InboundStatusQuery,
   MovementHistoryQuery,
+  PutawayPendingItemDto,
   SuggestionActionFilter,
 } from '../../types/dto/inventory';
 
@@ -315,6 +316,43 @@ export const useInboundWorkLogs = (query?: InboundWorkLogsQuery) => {
   return useQuery({
     queryKey: inventoryQueryKeys.inboundWorkLogs(query),
     queryFn: () => inboundClient.workLogs(query),
+  });
+};
+
+const PENDING_MAX_PAGES = 100;
+
+async function readPutawayPending(
+  warehouseId: string
+): Promise<PutawayPendingItemDto[]> {
+  const items: PutawayPendingItemDto[] = [];
+  const seen = new Set<string>();
+  let cursor: string | undefined;
+
+  for (let page = 0; page < PENDING_MAX_PAGES; page += 1) {
+    const result = await inboundClient.putawayPending({ warehouseId, cursor });
+
+    items.push(...result.items);
+
+    if (!result.nextCursor) return items;
+    if (seen.has(result.nextCursor)) break;
+
+    seen.add(result.nextCursor);
+    cursor = result.nextCursor;
+  }
+
+  throw new Error('목록이 끝나지 않아 다 읽지 못했어요');
+}
+
+export const usePutawayPending = (
+  warehouseId: string,
+  options?: { enabled?: boolean }
+) => {
+  return useQuery({
+    queryKey: inventoryQueryKeys.putawayPending(warehouseId),
+    queryFn: () => readPutawayPending(warehouseId),
+    enabled: !!warehouseId && (options?.enabled ?? true),
+    staleTime: 0,
+    retry: false,
   });
 };
 

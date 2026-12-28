@@ -1,6 +1,7 @@
 /**
  * @jest-environment jsdom
  */
+import { randomUUID } from 'node:crypto';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   act,
@@ -14,18 +15,56 @@ import {
 import userEvent from '@testing-library/user-event';
 import { toast } from 'sonner';
 import { CustomError } from '@/lib/api/customError';
+import { inboundClient } from '@/lib/api/domains/inventory/inbound.client';
 import { stocksClient } from '@/lib/api/domains/inventory/stocks.client';
 import { warehousesClient } from '@/lib/api/domains/inventory/warehouses.client';
 import { inventoryQueryKeys } from '@/lib/services/inventory';
-import type { StockEventRowDto, WarehouseDto } from '@/lib/types/dto/inventory';
+import type {
+  InboundReceiptHistoryDto,
+  PutawayPendingItemDto,
+  StockEventRowDto,
+  WarehouseDto,
+} from '@/lib/types/dto/inventory';
 import { kstToday } from '../../utils/event-row';
 import { StockEvents } from './index';
 
-let mockSearch = '';
+jest.mock('next/navigation', () => {
+  const react = jest.requireActual<typeof import('react')>('react');
+  const listeners = new Set<() => void>();
+  const replaceState = window.history.replaceState.bind(window.history);
 
-jest.mock('next/navigation', () => ({
-  useRouter: () => ({ push: jest.fn() }),
-  useSearchParams: () => new URLSearchParams(mockSearch),
+  window.history.replaceState = (...args) => {
+    replaceState(...args);
+    listeners.forEach((listener) => listener());
+  };
+
+  return {
+    useRouter: () => ({ push: jest.fn() }),
+    usePathname: () => '/inventory/status/events',
+    useSearchParams: () => {
+      const search = react.useSyncExternalStore(
+        (listener) => {
+          listeners.add(listener);
+
+          return () => listeners.delete(listener);
+        },
+        () => window.location.search
+      );
+
+      return react.useMemo(() => new URLSearchParams(search), [search]);
+    },
+  };
+});
+
+jest.mock('@/lib/api/domains/inventory/inbound.client', () => ({
+  inboundClient: {
+    receipts: jest.fn(),
+    workLogs: jest.fn(),
+    putawayPending: jest.fn(),
+    cancel: jest.fn(),
+    return: jest.fn(),
+    lines: { memo: jest.fn() },
+  },
 }));
 
 jest.mock('@/lib/api/domains/inventory/stocks.client', () => ({
@@ -57,6 +96,11 @@ jest.mock('@/hooks/use-permission', () => ({
   }),
 }));
 
+Object.defineProperty(globalThis.crypto, 'randomUUID', {
+  configurable: true,
+  value: randomUUID,
+});
+
 const W1 = '11111111-1111-4111-8111-111111111111';
 const W2 = '22222222-2222-4222-8222-222222222222';
 const load = jest.mocked(stocksClient.getStockEvents);
@@ -84,6 +128,7 @@ const row = (over: Partial<StockEventRowDto> = {}): StockEventRowDto => ({
   skuName: '핑크',
   groupName: '필튜브',
   locationCode: 'CC-03-02',
+  locationName: 'CC-03-02',
   quantity: 3,
   reason: '간편입고',
   actorId: 'u-1',
@@ -91,6 +136,7 @@ const row = (over: Partial<StockEventRowDto> = {}): StockEventRowDto => ({
   isReversal: false,
   receiptId: null,
   lineId: null,
+  memo: null,
   ...over,
 });
 
@@ -111,6 +157,82 @@ const rows = [
 const refused = (statusCode: number, code: string, message: string) =>
   new CustomError({ message, statusCode, response: { code, message } });
 
+const receipts = jest.mocked(inboundClient.receipts);
+const pending = jest.mocked(inboundClient.putawayPending);
+const saveMemo = jest.mocked(inboundClient.lines.memo);
+
+const received = row({
+  id: 'e-7',
+  skuName: '회차',
+  receiptId: 'r-1',
+  lineId: 'l-1',
+});
+
+const receipt: InboundReceiptHistoryDto = {
+  id: 'r-1',
+  method: 'simple',
+  warehouseId: W2,
+  locationId: null,
+  occurredAt: '2026-12-22T01:05:00.000Z',
+  status: 'posted',
+  totalQuantity: 3,
+  journalId: null,
+  actorId: 'u-1',
+  createdAt: '2026-12-22T01:05:00.000Z',
+  updatedAt: '2026-12-22T01:05:00.000Z',
+  lines: [
+    {
+      id: 'l-1',
+      receiptId: 'r-1',
+      skuId: 'sku-1',
+      quantity: 3,
+      originLocationId: 'loc-1',
+      originLocationCode: null,
+      isStagingOrigin: true,
+      pendingQty: 3,
+      eventId: 'e-7',
+      memo: null,
+      returnedQty: 0,
+      canceledQty: 0,
+      putawayFromOriginQty: 0,
+      source: 'direct',
+      skuName: '회차',
+      groupName: '필튜브',
+      canCancel: true,
+      cancelBlockReason: null,
+      createdAt: '2026-12-22T01:05:00.000Z',
+      updatedAt: '2026-12-22T01:05:00.000Z',
+    },
+  ],
+};
+
+const waiting = (
+  over: Partial<PutawayPendingItemDto> = {}
+): PutawayPendingItemDto => ({
+  lineId: 'l-1',
+  receiptId: 'r-1',
+  skuId: 'sku-1',
+  productName: '네일 파우더',
+  skuName: 'Violet',
+  skuCode: 'S-1',
+  source: 'inbound_shipment',
+  receivedQty: 50,
+  pendingQty: 12,
+  receivedAt: '2026-12-23T02:05:00.000Z',
+  usualLocationCode: 'D-05-01',
+  ...over,
+});
+
+const pendingPage = (
+  items: PutawayPendingItemDto[],
+  nextCursor: string | null = null
+) => ({ items, nextCursor, total: items.length, truncated: !!nextCursor });
+
+const many = (from: number, length: number) =>
+  Array.from({ length }, (_, index) =>
+    waiting({ lineId: `l-${from + index}`, skuName: `옵션 ${from + index}` })
+  );
+
 let client: QueryClient;
 
 const ui = () => (
@@ -120,7 +242,7 @@ const ui = () => (
 );
 
 function open(search = `?warehouseId=${W2}`) {
-  mockSearch = search;
+  window.history.replaceState(null, '', `/inventory/status/events${search}`);
   client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -171,6 +293,12 @@ beforeEach(() => {
   window.localStorage.clear();
   load.mockResolvedValue({ data: rows, total: 4 });
   cancel.mockResolvedValue(undefined);
+  receipts.mockResolvedValue({ total: 1, items: [receipt] });
+  jest
+    .mocked(inboundClient.workLogs)
+    .mockResolvedValue({ total: 0, items: [] });
+  pending.mockReset();
+  pending.mockResolvedValue(pendingPage([waiting()]));
   jest
     .mocked(warehousesClient.getWarehouses)
     .mockResolvedValue([
@@ -276,6 +404,7 @@ describe('표', () => {
       '수량',
       '작업자',
       '메모',
+      '입고 상세',
     ]);
   });
 
@@ -304,6 +433,7 @@ describe('표', () => {
       '3',
       '박직원',
       '간편입고',
+      '',
     ]);
     expect(cells(second).slice(1)).toEqual([
       '2026-12-22 10:05',
@@ -316,6 +446,7 @@ describe('표', () => {
       '-2',
       '-',
       '간편입고',
+      '',
     ]);
   });
 
@@ -685,9 +816,8 @@ describe('선택 취소', () => {
       true,
       true,
     ]);
-    expect(
-      screen.getAllByText('입고 화면에서 취소하는 기록이에요')
-    ).toHaveLength(2);
+    screen.getByText('물류앱 적치에서 취소하는 기록이에요');
+    screen.getByText('회송 기록은 취소할 수 없어요');
 
     await userEvent.click(screen.getByRole('checkbox', { name: '모두 선택' }));
     await press('선택 취소');
@@ -740,7 +870,7 @@ describe('선택 취소', () => {
     ).toBe(false);
   });
 
-  it('입고 회차 기록은 고를 수 없고 입고 관리로 가는 링크를 보인다', async () => {
+  it('입고 회차 기록은 고를 수 없고 링크 없이 상세 단추를 보인다', async () => {
     load.mockResolvedValue({
       data: [
         row(),
@@ -780,15 +910,12 @@ describe('선택 취소', () => {
     expect(screen.getByText('핑크').closest('tr')?.className).not.toContain(
       'bg-[#f9fafb]'
     );
-    expect(screen.getAllByText('입고 화면에서 취소해요')).toHaveLength(1);
-
-    const links = screen.getAllByRole('link', { name: '입고 관리에서 열기 ›' });
-
-    expect(links).toHaveLength(1);
-    expect(line?.contains(links[0])).toBe(true);
-    expect(links[0].getAttribute('href')).toBe(
-      `/inventory/inbound?tab=history&warehouseId=${W2}&receiptId=r-1&lineId=l-1`
-    );
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(
+      screen
+        .getAllByRole('button', { name: /상세$/ })
+        .map((button) => button.getAttribute('aria-label'))
+    ).toEqual(['필튜브 회차 상세', '필튜브 취소된 회차 상세']);
     screen.getByText('취소됨 · 간편입고');
 
     await userEvent.click(screen.getByRole('checkbox', { name: '모두 선택' }));
@@ -798,5 +925,423 @@ describe('선택 취소', () => {
 
     await waitFor(() => expect(toast.success).toHaveBeenCalled());
     expect(cancel.mock.calls.map(([id]) => id)).toEqual(['e-1']);
+  });
+});
+
+const detail = () => screen.findByRole('dialog', { name: '입고 상세' });
+const noDetail = () =>
+  expect(screen.queryByRole('dialog', { name: '입고 상세' })).toBeNull();
+const onlyPending = () =>
+  screen.getByRole<HTMLInputElement>('checkbox', {
+    name: '선반에 안 넣은 것만',
+  });
+
+describe('입고 상세', () => {
+  it('입고 줄을 누르면 그 자리에서 그 회차가 열린다', async () => {
+    load.mockResolvedValue({ data: [received], total: 1 });
+    open();
+
+    await userEvent.click(await screen.findByText('회차'));
+
+    await within(await detail()).findByText('함께 입고한 상품 1개');
+    expect(receipts).toHaveBeenLastCalledWith({
+      warehouseId: W2,
+      receiptId: 'r-1',
+      status: 'all',
+      limit: 1,
+    });
+    expect(
+      screen
+        .getByRole('listitem', { current: true })
+        .textContent?.includes('회차')
+    ).toBe(true);
+  });
+
+  it('상세 단추를 키보드로 눌러 열 수 있다', async () => {
+    load.mockResolvedValue({ data: [received], total: 1 });
+    open();
+
+    (await screen.findByRole('button', { name: '필튜브 회차 상세' })).focus();
+    await userEvent.keyboard('{Enter}');
+
+    expect(await screen.findAllByRole('dialog')).toHaveLength(1);
+  });
+
+  it('취소된 입고 줄도 열린다', async () => {
+    load.mockResolvedValue({
+      data: [{ ...received, cancelled: true }],
+      total: 1,
+    });
+    open();
+
+    await userEvent.click(await screen.findByText('회차'));
+    await detail();
+  });
+
+  it('입고가 아닌 줄과 체크박스 칸은 열지 않는다', async () => {
+    load.mockResolvedValue({ data: [row(), received], total: 2 });
+    open();
+
+    await userEvent.click(await screen.findByText('핑크'));
+    noDetail();
+
+    await userEvent.click(checks()[0]);
+    noDetail();
+
+    const box = screen.getByRole('checkbox', { name: '선택할 수 없음' });
+
+    fireEvent.click(box);
+    fireEvent.click(box.closest('td') ?? document.body);
+    noDetail();
+    expect(receipts).not.toHaveBeenCalled();
+  });
+
+  it('입고 기본 자리는 입고존으로, 메모는 그 줄의 메모로 보인다', async () => {
+    load.mockResolvedValue({
+      data: [
+        {
+          ...received,
+          locationCode: 'zone-inbound-default',
+          locationName: '입고존',
+          memo: '상자 찌그러짐',
+        },
+      ],
+      total: 1,
+    });
+    open();
+
+    await screen.findByText('회차');
+    screen.getByText('입고존');
+    screen.getByText('상자 찌그러짐');
+    expect(screen.queryByText('zone-inbound-default')).toBeNull();
+  });
+
+  it('상세에서 메모를 저장하면 뒤 목록도 다시 읽는다', async () => {
+    saveMemo.mockResolvedValue({ success: true });
+    load.mockResolvedValue({ data: [received], total: 1 });
+    open();
+
+    await userEvent.click(await screen.findByText('회차'));
+    await userEvent.click(
+      await screen.findByRole('button', { name: '필튜브 회차 메모' })
+    );
+    await userEvent.type(screen.getByRole('textbox', { name: /메모/ }), '확인');
+    await press('저장');
+
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+    expect(receipts).toHaveBeenCalledTimes(2);
+  });
+
+  it('주소로 들어오면 열리고 닫으면 주소에서 그 둘만 지운다', async () => {
+    open(`?warehouseId=${W2}&receiptId=r-1&lineId=l-1&keep=1`);
+
+    await within(await detail()).findByText('함께 입고한 상품 1개');
+    expect(screen.getByRole('listitem', { current: true })).toBeTruthy();
+
+    await userEvent.keyboard('{Escape}');
+
+    await waitFor(noDetail);
+    expect(window.location.pathname + window.location.search).toBe(
+      `/inventory/status/events?warehouseId=${W2}&keep=1`
+    );
+  });
+
+  it('주소의 입고가 없으면 알리고 주소를 정리한다', async () => {
+    receipts.mockResolvedValue({ total: 0, items: [] });
+    open(`?warehouseId=${W2}&receiptId=r-9`);
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith('입고 기록을 찾지 못했어요')
+    );
+    await waitFor(() =>
+      expect(window.location.search).toBe(`?warehouseId=${W2}`)
+    );
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    noDetail();
+  });
+
+  it('재고를 볼 권한이 없으면 주소로 들어와도 열지 않는다', async () => {
+    mockCanRead = false;
+    open(`?warehouseId=${W2}&receiptId=r-1`);
+
+    await screen.findByText('재고를 볼 권한이 없어요');
+    await waitFor(() =>
+      expect(warehousesClient.getWarehouses).toHaveBeenCalled()
+    );
+    expect(receipts).not.toHaveBeenCalled();
+  });
+});
+
+describe('선반에 안 넣은 것만', () => {
+  afterEach(() => jest.useRealTimers());
+
+  async function turnOn() {
+    open();
+    await screen.findByText('핑크');
+    await userEvent.click(onlyPending());
+  }
+
+  it('켜면 기간과 구분이 잠기고 정한 칸과 문구를 보인다', async () => {
+    jest.useFakeTimers({
+      now: new Date('2026-12-28T03:00:00.000Z'),
+      doNotFake: [
+        'setTimeout',
+        'clearTimeout',
+        'setInterval',
+        'clearInterval',
+        'queueMicrotask',
+        'nextTick',
+        'setImmediate',
+        'clearImmediate',
+      ],
+    });
+    pending.mockResolvedValue(
+      pendingPage([
+        waiting(),
+        waiting({
+          lineId: 'l-2',
+          skuName: 'Pink',
+          source: 'direct',
+          pendingQty: 3,
+          receivedAt: '2026-12-28T01:15:00.000Z',
+          usualLocationCode: null,
+        }),
+      ])
+    );
+    await turnOn();
+
+    const first = (await screen.findByText('Violet')).closest('tr');
+    const second = screen.getByText('Pink').closest('tr');
+    const cells = (tr: HTMLElement | null) =>
+      within(tr ?? document.body)
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent);
+
+    expect(
+      screen.getAllByRole('columnheader').map((cell) => cell.textContent)
+    ).toEqual([
+      '입고일',
+      '지난 날',
+      '상품명',
+      '옵션명',
+      '들어온 곳',
+      '아직 안 넣은 수량',
+      '정해진 선반',
+      '입고 상세',
+    ]);
+    expect(cells(first)).toEqual([
+      '2026-12-23 11:05',
+      '5일',
+      '네일 파우더',
+      'Violet',
+      '선적 상자 입고',
+      '12 / 50',
+      'D-05-01',
+      '상세',
+    ]);
+    expect(cells(second)[1]).toBe('오늘');
+    expect(cells(second)[6]).toBe('없음');
+    expect(screen.getByText('12', { selector: 'b' })).toBeTruthy();
+
+    screen.getByText('날짜와 상관없이 모두 보여 줘요');
+    screen.getByText('오래된 것부터 · 선반에는 물류앱 적치에서 넣어요');
+    expect(screen.getByLabelText<HTMLInputElement>('기간 시작').disabled).toBe(
+      true
+    );
+    expect(screen.getByLabelText<HTMLInputElement>('기간 끝').disabled).toBe(
+      true
+    );
+
+    const type = screen.getByLabelText<HTMLSelectElement>('구분');
+
+    expect(type.disabled).toBe(true);
+    expect(type.value).toBe('in');
+    expect(screen.queryByRole('button', { name: '선택 취소' })).toBeNull();
+    expect(screen.getAllByRole('checkbox')).toHaveLength(1);
+  });
+
+  it('두 쪽을 끝까지 읽어 건수를 세고 20개씩 보인다', async () => {
+    pending
+      .mockResolvedValueOnce(pendingPage(many(1, 200), 'c-1'))
+      .mockResolvedValueOnce(pendingPage(many(201, 3)));
+    await turnOn();
+
+    await screen.findByText('203건');
+    expect(pending.mock.calls.map(([query]) => query)).toEqual([
+      { warehouseId: W2, cursor: undefined },
+      { warehouseId: W2, cursor: 'c-1' },
+    ]);
+    expect(screen.getAllByRole('button', { name: /상세$/ })).toHaveLength(20);
+
+    const input = screen.getByLabelText('쪽 번호');
+
+    await userEvent.clear(input);
+    await userEvent.type(input, '11{Enter}');
+
+    await screen.findByText('옵션 203');
+    expect(screen.getAllByRole('button', { name: /상세$/ })).toHaveLength(3);
+  });
+
+  it('다음 쪽 표시가 제자리면 멈추고 실패로 알린다', async () => {
+    pending.mockResolvedValue(pendingPage([waiting()], 'same'));
+    await turnOn();
+
+    await screen.findByText('선반에 안 넣은 물건을 불러오지 못했어요');
+    expect(pending).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText('Violet')).toBeNull();
+  });
+
+  it('쪽이 끝나지 않으면 정한 만큼만 읽고 실패로 알린다', async () => {
+    let turn = 0;
+
+    pending.mockImplementation(async () => {
+      turn += 1;
+
+      return pendingPage([waiting()], `c-${turn}`);
+    });
+    await turnOn();
+
+    await screen.findByText('선반에 안 넣은 물건을 불러오지 못했어요');
+    expect(pending).toHaveBeenCalledTimes(100);
+  });
+
+  it('상품명 검색은 대소문자 없이 상품명과 옵션명을 거르고 첫 쪽으로 간다', async () => {
+    pending.mockResolvedValue(
+      pendingPage([
+        ...many(1, 25),
+        waiting({ lineId: 'l-90', skuName: 'Violet' }),
+        waiting({ lineId: 'l-91', productName: 'VIOLET 젤', skuName: '10ml' }),
+      ])
+    );
+    await turnOn();
+
+    await screen.findByText('27건');
+    await press('다음 쪽');
+    await userEvent.type(screen.getByLabelText('상품명'), 'violet{Enter}');
+
+    await screen.findByText('2건');
+    screen.getByText('Violet');
+    screen.getByText('VIOLET 젤');
+    expect(screen.getByLabelText<HTMLInputElement>('쪽 번호').value).toBe('1');
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it('검색을 누르면 다시 읽는다', async () => {
+    await turnOn();
+    await screen.findByText('Violet');
+    pending.mockResolvedValue(pendingPage([]));
+    await press('검색');
+
+    await screen.findByText('선반에 안 넣은 물건이 없어요');
+    screen.getByText('0건');
+  });
+
+  it('남은 수량이 없는 줄은 세지 않는다', async () => {
+    pending.mockResolvedValue(
+      pendingPage([waiting(), waiting({ lineId: 'l-2', pendingQty: 0 })])
+    );
+    await turnOn();
+
+    await screen.findByText('1건');
+  });
+
+  it('조회에 실패하면 없다고 하지 않고 다시 시도할 수 있다', async () => {
+    pending.mockRejectedValueOnce(refused(500, 'ERROR', 'down'));
+    await turnOn();
+
+    await screen.findByText('선반에 안 넣은 물건을 불러오지 못했어요');
+    expect(screen.queryByText('선반에 안 넣은 물건이 없어요')).toBeNull();
+
+    await press('다시 시도');
+    await screen.findByText('Violet');
+  });
+
+  it('줄과 단추로 상세를 연다', async () => {
+    await turnOn();
+
+    await userEvent.click(await screen.findByText('Violet'));
+    await detail();
+    await userEvent.keyboard('{Escape}');
+    await waitFor(noDetail);
+    await press('네일 파우더 Violet 상세');
+    await detail();
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+  });
+
+  it('상세에서 저장하면 안 넣은 목록도 다시 읽는다', async () => {
+    saveMemo.mockResolvedValue({ success: true });
+    await turnOn();
+
+    await userEvent.click(await screen.findByText('Violet'));
+    await userEvent.click(
+      await screen.findByRole('button', { name: '필튜브 회차 메모' })
+    );
+    await press('저장');
+
+    await waitFor(() => expect(pending).toHaveBeenCalledTimes(2));
+  });
+
+  it('켰다 끄면 고른 줄이 비고 첫 쪽으로 돌아간다', async () => {
+    load.mockResolvedValue({ data: rows, total: 60 });
+    open();
+
+    await screen.findByText('핑크');
+    await press('다음 쪽');
+    await waitFor(() => expect(lastQuery()?.page).toBe(2));
+    await screen.findByText('핑크');
+    await userEvent.click(checks()[0]);
+    expect(cancelButton().disabled).toBe(false);
+
+    await userEvent.click(onlyPending());
+    await screen.findByText('Violet');
+    await userEvent.click(onlyPending());
+
+    await screen.findByText('핑크');
+    expect(cancelButton().disabled).toBe(true);
+    screen.getByText('선택 0건');
+    expect(screen.getByLabelText<HTMLInputElement>('쪽 번호').value).toBe('1');
+  });
+
+  it('켜 둔 채 검색해도 끄면 전에 찾던 기간과 구분을 그대로 쓴다', async () => {
+    open();
+
+    await screen.findByText('핑크');
+    fireEvent.change(screen.getByLabelText('구분'), {
+      target: { value: 'adjust' },
+    });
+    await press('검색');
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+
+    await userEvent.click(onlyPending());
+    await screen.findByText('Violet');
+    await userEvent.type(screen.getByLabelText('상품명'), '파우더{Enter}');
+    await userEvent.click(onlyPending());
+
+    await waitFor(() =>
+      expect(lastQuery()).toMatchObject({
+        from: kstToday(),
+        type: 'adjust',
+        search: '파우더',
+      })
+    );
+  });
+
+  it('선택 취소를 저장하는 동안에는 바꿀 수 없다', async () => {
+    const first = later<void>();
+
+    cancel.mockReturnValueOnce(first.promise);
+    open();
+
+    await pickTwo();
+    await press('선택 취소');
+    await press('취소하기');
+    await waitFor(() => expect(cancel).toHaveBeenCalledTimes(1));
+
+    expect(
+      screen.getByLabelText<HTMLInputElement>('선반에 안 넣은 것만').disabled
+    ).toBe(true);
+
+    await act(async () => first.resolve());
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
   });
 });

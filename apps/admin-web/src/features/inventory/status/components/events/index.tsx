@@ -1,14 +1,15 @@
 'use client';
 
 import { useState } from 'react';
-import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Container } from '@/components/admin-ui-experimental/common/container/container';
 import { Header } from '@/components/admin-ui-experimental/common/header/header';
 import {
   LIST_BUTTON,
   LIST_BUTTON_PRIMARY,
+  LIST_SMALL,
 } from '@/components/common/list-styles';
 import {
   MergedDataTable,
@@ -19,12 +20,18 @@ import { useOperatorNames } from '@/features/order/fulfillments/detail/operation
 import { ListDialog } from '@/features/order/history/components/list/list-dialog';
 import { usePermissionCheck } from '@/hooks/use-permission';
 import { parseServerError } from '@/lib/api/server-error';
-import { useCancelStockEvent, useStockEvents } from '@/lib/services/inventory';
+import {
+  inventoryQueryKeys,
+  useCancelStockEvent,
+  useStockEvents,
+} from '@/lib/services/inventory';
 import type {
   StockEventRowDto,
   StockEventType,
 } from '@/lib/types/dto/inventory';
 import { cn } from '@/lib/utils/ui';
+import { ReceiptDetail } from '../../../inbound/components/receipt-detail';
+import { receiptLineName } from '../../../inbound/lib/receipt-line-cancel';
 import { useStockWarehouse } from '../../hooks/use-stock-list';
 import { useStockSave } from '../../hooks/use-stock-save';
 import { doneText, runEach, type BatchResult } from '../../utils/batch';
@@ -36,7 +43,6 @@ import {
   kstToday,
   occurredText,
   rangeError,
-  receiptHref,
   transitionLabel,
   typeLabel,
 } from '../../utils/event-row';
@@ -46,6 +52,7 @@ import { StockError } from '../../utils/stock-write';
 import { BatchResultDialog } from '../dialogs/batch-result-dialog';
 import { DateRange, INPUT, Row, Select } from '../filter-box';
 import { LoadError } from '../load-error';
+import { PendingTable } from './pending-table';
 
 const PAGE_SIZE = 20;
 
@@ -63,6 +70,8 @@ type Draft = {
   search: string;
 };
 
+type Opened = { receiptId: string; lineId: string | null };
+
 const rowName = (row: StockEventRowDto) =>
   targetName({
     group: { groupName: row.groupName ?? row.skuName },
@@ -71,6 +80,8 @@ const rowName = (row: StockEventRowDto) =>
 
 export function StockEvents() {
   const params = useSearchParams();
+  const pathname = usePathname();
+  const queryClient = useQueryClient();
   const { warehouses, warehouseId } = useStockWarehouse(
     params.get('warehouseId')
   );
@@ -85,8 +96,10 @@ export function StockEvents() {
   });
   const [terms, setTerms] = useState<Terms>({ from: today, to: today });
   const [page, setPage] = useState(1);
+  const [pendingOnly, setPendingOnly] = useState(false);
   const [formError, setFormError] = useState('');
   const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [opened, setOpened] = useState<Opened | null>(null);
   const [confirming, setConfirming] = useState<string[] | null>(null);
   const [result, setResult] = useState<BatchResult | null>(null);
   const cancelEvent = useCancelStockEvent({
@@ -96,7 +109,7 @@ export function StockEvents() {
   const save = useStockSave('선택 취소', useCancelStockEvent);
   const events = useStockEvents(
     { warehouseId: warehouseId ?? '', ...terms, page, limit: PAGE_SIZE },
-    { enabled: !!warehouseId && canRead }
+    { enabled: !!warehouseId && canRead && !pendingOnly }
   );
 
   const shown = !!warehouseId && canRead && !events.isError;
@@ -129,6 +142,15 @@ export function StockEvents() {
   const search = () => {
     if (save.busy || !canRead) return;
 
+    if (pendingOnly) {
+      setTerms({ ...terms, search: draft.search.trim() || undefined });
+      void queryClient.invalidateQueries({
+        queryKey: inventoryQueryKeys.inbounds,
+      });
+
+      return;
+    }
+
     const from = draft.from ?? '';
     const to = draft.to ?? '';
     const error = rangeError(from, to);
@@ -154,6 +176,46 @@ export function StockEvents() {
 
     setTerms(next);
     setPage(1);
+  };
+
+  const togglePending = (next: boolean) => {
+    if (save.busy) return;
+
+    setPendingOnly(next);
+    setPicked(new Set());
+    setConfirming(null);
+    setFormError('');
+    setPage(1);
+  };
+
+  const linkedReceiptId = params.get('receiptId');
+  const detail: Opened | null =
+    opened ??
+    (linkedReceiptId
+      ? { receiptId: linkedReceiptId, lineId: params.get('lineId') }
+      : null);
+
+  const openRow = ({ receiptId, lineId }: StockEventRowDto) => {
+    if (receiptId) setOpened({ receiptId, lineId });
+  };
+
+  const closeDetail = () => {
+    setOpened(null);
+
+    if (!linkedReceiptId) return;
+
+    const next = new URLSearchParams(params.toString());
+
+    next.delete('receiptId');
+    next.delete('lineId');
+
+    const query = next.toString();
+
+    window.history.replaceState(
+      null,
+      '',
+      query ? `${pathname}?${query}` : pathname
+    );
   };
 
   const goPage = (next: number) => {
@@ -232,13 +294,13 @@ export function StockEvents() {
     {
       key: 'occurredAt',
       label: '일자',
-      width: 'w-[130px]',
+      width: '130px',
       render: (_, row) => occurredText(row.occurredAt),
     },
     {
       key: 'type',
       label: '구분',
-      width: 'w-[60px]',
+      width: '60px',
       align: 'center',
       render: (_, row) => typeLabel(row.type),
     },
@@ -251,59 +313,57 @@ export function StockEvents() {
     {
       key: 'warehouse',
       label: '창고명',
-      width: 'w-[120px]',
+      width: '120px',
       render: () => warehouseName,
     },
     {
-      key: 'locationCode',
+      key: 'locationName',
       label: '위치',
-      width: 'w-[90px]',
-      render: (_, row) => row.locationCode ?? '-',
+      width: '90px',
+      render: (_, row) => row.locationName ?? row.locationCode ?? '-',
     },
     {
       key: 'transitionType',
       label: '작업구분',
-      width: 'w-[84px]',
+      width: '84px',
       align: 'center',
       render: (_, row) => transitionLabel(row.transitionType),
     },
     {
       key: 'quantity',
       label: '수량',
-      width: 'w-[70px]',
+      width: '70px',
       align: 'right',
       render: (_, row) => numberText(row.quantity),
     },
     {
       key: 'actorId',
       label: '작업자',
-      width: 'w-[90px]',
+      width: '90px',
       render: (_, row) =>
         row.isReversal ? '-' : operatorName(row.actorId) || '-',
     },
     {
       key: 'reason',
       label: '메모',
-      render: (_, row) => {
-        const href = receiptHref(row, warehouseId);
-
-        if (!href) return eventMemo(row);
-
-        return (
-          <>
-            <span className="text-[12px] text-[#6b7280]">
-              입고 화면에서 취소해요
-            </span>
-            <br />
-            <Link
-              href={href}
-              className="text-[13px] font-semibold text-[#1c84c6] underline"
-            >
-              입고 관리에서 열기 ›
-            </Link>
-          </>
-        );
-      },
+      render: (_, row) => eventMemo(row),
+    },
+    {
+      key: 'receiptId',
+      label: '입고 상세',
+      width: '76px',
+      align: 'center',
+      render: (_, row) =>
+        row.receiptId && (
+          <button
+            type="button"
+            className={LIST_SMALL}
+            aria-label={`${receiptLineName(row)} 상세`}
+            onClick={() => openRow(row)}
+          >
+            상세
+          </button>
+        ),
     },
   ];
 
@@ -325,14 +385,21 @@ export function StockEvents() {
               showLabel={false}
               from={draft.from}
               to={draft.to}
+              disabled={pendingOnly}
               onFrom={(from) => set({ from })}
               onTo={(to) => set({ to })}
             />
+            {pendingOnly && (
+              <span className="text-[#6b7280]">
+                날짜와 상관없이 모두 보여 줘요
+              </span>
+            )}
           </Row>
           <Row label="구분">
             <Select
               label="구분"
-              value={draft.type}
+              value={pendingOnly ? 'in' : draft.type}
+              disabled={pendingOnly}
               options={EVENT_TYPES}
               onChange={(type) => set({ type })}
             />
@@ -351,6 +418,17 @@ export function StockEvents() {
               검색
             </button>
           </Row>
+          <Row label="적치">
+            <label className="flex h-7 items-center gap-1.5">
+              <input
+                type="checkbox"
+                checked={pendingOnly}
+                disabled={save.busy}
+                onChange={(e) => togglePending(e.target.checked)}
+              />
+              선반에 안 넣은 것만
+            </label>
+          </Row>
           {formError && (
             <p role="alert" className="px-3 py-2 text-[#a94442]">
               {formError}
@@ -358,23 +436,25 @@ export function StockEvents() {
           )}
         </form>
 
-        <div className="mt-3.5 mb-1.5 flex flex-wrap items-center gap-1.5 text-[13px] text-[#222]">
-          <span className="inline-flex h-[30px] border border-[#ccc] leading-[28px]">
-            <b className="bg-[#eee] px-2.5">총</b>
-            <span className="px-2.5">{numberText(total)}건</span>
-            <span className="bg-[#eee] px-2.5">
-              선택 {numberText(targets.length)}건
+        {!pendingOnly && (
+          <div className="mt-3.5 mb-1.5 flex flex-wrap items-center gap-1.5 text-[13px] text-[#222]">
+            <span className="inline-flex h-[30px] border border-[#ccc] leading-[28px]">
+              <b className="bg-[#eee] px-2.5">총</b>
+              <span className="px-2.5">{numberText(total)}건</span>
+              <span className="bg-[#eee] px-2.5">
+                선택 {numberText(targets.length)}건
+              </span>
             </span>
-          </span>
-          <button
-            type="button"
-            className={LIST_BUTTON}
-            disabled={targets.length === 0 || locked || denied}
-            onClick={() => setConfirming(targets.map((row) => row.id))}
-          >
-            선택 취소
-          </button>
-        </div>
+            <button
+              type="button"
+              className={LIST_BUTTON}
+              disabled={targets.length === 0 || locked || denied}
+              onClick={() => setConfirming(targets.map((row) => row.id))}
+            >
+              선택 취소
+            </button>
+          </div>
+        )}
 
         {warehouses.isError && (
           <LoadError
@@ -383,7 +463,7 @@ export function StockEvents() {
             onRetry={() => void warehouses.refetch()}
           />
         )}
-        {canRead && events.isError && (
+        {canRead && !pendingOnly && events.isError && (
           <LoadError
             title="목록을 불러오지 못했어요"
             error={events.error}
@@ -403,7 +483,14 @@ export function StockEvents() {
           </p>
         )}
 
-        {warehouseId && canRead && (
+        {warehouseId && canRead && pendingOnly && (
+          <PendingTable
+            warehouseId={warehouseId}
+            search={terms.search ?? ''}
+            onDetail={(receiptId, lineId) => setOpened({ receiptId, lineId })}
+          />
+        )}
+        {warehouseId && canRead && !pendingOnly && (
           <MergedDataTable<StockEventRowDto>
             data={rows}
             columns={columns}
@@ -422,11 +509,14 @@ export function StockEvents() {
             unselectableLabel={(row) =>
               row.receiptId ? '선택할 수 없음' : undefined
             }
-            getRowClassName={(row) => (row.receiptId ? 'bg-[#f9fafb]' : '')}
+            onRowClick={openRow}
+            getRowClassName={(row) =>
+              row.receiptId ? 'bg-[#f9fafb]' : 'cursor-default!'
+            }
           />
         )}
 
-        {shown && events.data && (
+        {shown && !pendingOnly && events.data && (
           <div className="flex justify-end px-1.5 py-3 text-[13px] text-[#222]">
             <span className="flex items-center gap-2">
               {PAGE_SIZE}개씩
@@ -441,6 +531,14 @@ export function StockEvents() {
         )}
       </div>
 
+      {detail && warehouseId && canRead && (
+        <ReceiptDetail
+          warehouseId={warehouseId}
+          receiptId={detail.receiptId}
+          lineId={detail.lineId}
+          onClose={closeDetail}
+        />
+      )}
       {confirming && canRead && (
         <ListDialog
           title="선택 취소"

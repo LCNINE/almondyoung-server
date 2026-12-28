@@ -580,6 +580,32 @@ export interface InboundWorkLogsResponse {
   items: InboundWorkLogDto[];
 }
 
+export interface PutawayPendingQuery {
+  warehouseId: string;
+  cursor?: string;
+}
+
+export type PutawayPendingItemDto = {
+  lineId: string;
+  receiptId: string;
+  skuId: string;
+  productName: string;
+  skuName: string;
+  skuCode: string;
+  source: InboundReceiptLineDto['source'];
+  receivedQty: number;
+  pendingQty: number;
+  receivedAt: string;
+  usualLocationCode?: string | null;
+};
+
+export interface PutawayPendingResponse {
+  total: number;
+  truncated: boolean;
+  nextCursor: string | null;
+  items: PutawayPendingItemDto[];
+}
+
 export interface VerifyBarcodeResponseDto {
   skuId: string;
   skuCode: string;
@@ -1049,6 +1075,7 @@ export type StockEventRowDto = {
   skuName: string;
   groupName: string | null;
   locationCode: string | null;
+  locationName: string | null;
   quantity: number;
   reason: string | null;
   actorId: string | null;
@@ -1056,6 +1083,7 @@ export type StockEventRowDto = {
   isReversal: boolean;
   receiptId: string | null;
   lineId: string | null;
+  memo: string | null;
 };
 
 export interface StockEventsResponseDto {

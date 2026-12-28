@@ -78,6 +78,8 @@ export const inventoryQueryKeys = {
     ['inbounds', 'receipts', query] as const,
   inboundWorkLogs: (query?: InboundWorkLogsQuery) =>
     ['inbounds', 'work-logs', query] as const,
+  putawayPending: (warehouseId: string) =>
+    ['inbounds', 'putaway-pending', warehouseId] as const,
   inboundStatus: (query?: InboundStatusQuery) =>
     ['inbounds', 'status', query] as const,
 

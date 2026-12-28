@@ -20,6 +20,8 @@ import type {
   InboundStatusQuery,
   InboundActionResponse,
   InboundLineMemoResponse,
+  PutawayPendingQuery,
+  PutawayPendingResponse,
   WithIdempotencyKey,
 } from '../../../types/dto/inventory';
 
@@ -65,6 +67,15 @@ export const inboundClient = {
   workLogs: async (query?: InboundWorkLogsQuery): Promise<InboundWorkLogsResponse> => {
     const qs = buildQueryString((query ?? {}) as Record<string, unknown>);
     const response = await client.get(`${BASE}/work-logs${qs ? `?${qs}` : ''}`);
+    return response.data;
+  },
+
+  putawayPending: async ({
+    warehouseId,
+    cursor,
+  }: PutawayPendingQuery): Promise<PutawayPendingResponse> => {
+    const qs = buildQueryString({ warehouseId, cursor });
+    const response = await client.get(`${BASE}/putaway/pending?${qs}`);
     return response.data;
   },
 
