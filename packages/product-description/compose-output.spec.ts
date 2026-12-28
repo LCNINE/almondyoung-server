@@ -27,7 +27,6 @@ const MARKER = '[[src-1]]';
 const combinationsOf = (parts: string[], length: number): string[][] =>
   length === 0 ? [[]] : combinationsOf(parts, length - 1).flatMap((head) => parts.map((part) => [...head, part]));
 
-/** 문단마다 글이 있는 줄을 적는다. 강제 줄바꿈 뒤의 줄은 / 로 시작한다. */
 const writtenLinesOf = (markdown: string): string[][] => {
   const written: string[][] = [];
   const read = (node: DescriptionNode): string =>
@@ -131,6 +130,11 @@ describe('finishDraft', () => {
     ['글\n\n[[src-1]]\n    이어지는 줄', '글\n\n이어지는 줄'],
     ['가볍고 [[src-1]]**튼튼해요**', '가볍고 **튼튼해요**'],
     ['가볍고 [[src-1]] 튼튼해요 [src-2]. 좋아요[[src-1]], 네.', '가볍고 튼튼해요. 좋아요, 네.'],
+    ['10[[src-1]] [[src-2]].5ml', '10 .5ml'],
+    ['10 [[src-1]].5ml', '10 .5ml'],
+    ['10[[src-1]] ,5', '10 ,5'],
+    ['문장 [[src-1]].', '문장.'],
+    ['문장 [[src-1]], 5개', '문장, 5개'],
     ['1. [[src-1]]대요.', '1. 대요.'],
     ['| 가 [src-1] | 나 |', '| 가 | 나 |'],
     ['하나\n[[src-1]]\n## 둘', '하나\n## 둘'],

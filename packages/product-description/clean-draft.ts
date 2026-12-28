@@ -70,7 +70,6 @@ const withoutPhotos = (node: DescriptionNode): DescriptionNode[] => {
 const isEmptyCell = (shape: Shape) =>
   typeof shape === 'object' && shape.type === 'tableCell' && shape.children.length === 0;
 
-/** 강조 안의 처음과 끝은 줄의 처음과 끝이 아니어서, 거기 있는 줄바꿈도 앞뒤 글을 나눈다. */
 function shapesOf(nodes: DescriptionNode[], isInLine = false): Shape[] {
   const shapes: Shape[] = [];
   let text = '';
@@ -249,7 +248,6 @@ class Draft {
     return runs;
   }
 
-  /** 표에 바로 붙은 줄은 파서가 표의 행으로 읽어서, 근거 표시뿐이면 줄째 뺀다. */
   private dropWhole(leaf: DescriptionNode): number | null {
     if (leaf.type === 'paragraph' && shapesOf([leaf]).length === 0) {
       return this.dropBlock(startOf(leaf), endOf(leaf));
@@ -291,7 +289,7 @@ class Draft {
 
     if (isFirst) {
       kept = ['', after];
-    } else if (right.trim() === '' || (/^[.,!?。|)\]]/.test(right) && !before.includes('\n'))) {
+    } else if (right.trim() === '' || (/^[.,!?。|)\]](?!\d)/.test(right) && !before.includes('\n'))) {
       kept = [after];
     }
 
