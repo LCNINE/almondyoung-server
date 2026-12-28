@@ -32,6 +32,7 @@ import type {
   StockSummaryByGroupQuery,
   StockHistoryQuery,
   StockEventsQuery,
+  StockEventEditsQuery,
   StocktakingSessionQuery,
   SupplierFiltersDto,
   HolderFiltersDto,
@@ -149,6 +150,28 @@ export const useStockEvents = (
   return useQuery({
     queryKey: inventoryQueryKeys.stockEvents(query),
     queryFn: () => stocksClient.getStockEvents(query),
+    placeholderData: keepPreviousData,
+    enabled: options?.enabled ?? true,
+    staleTime: 0,
+  });
+};
+
+export const useStockEvent = (eventId: string | null) => {
+  return useQuery({
+    queryKey: inventoryQueryKeys.stockEvent(eventId ?? ''),
+    queryFn: () => stocksClient.getStockEvent(eventId ?? ''),
+    enabled: !!eventId,
+    staleTime: 0,
+  });
+};
+
+export const useStockEventEdits = (
+  query: StockEventEditsQuery,
+  options?: { enabled?: boolean }
+) => {
+  return useQuery({
+    queryKey: inventoryQueryKeys.stockEventEdits(query),
+    queryFn: () => stocksClient.getStockEventEdits(query),
     placeholderData: keepPreviousData,
     enabled: options?.enabled ?? true,
     staleTime: 0,

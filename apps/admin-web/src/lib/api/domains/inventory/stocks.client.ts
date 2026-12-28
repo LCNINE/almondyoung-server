@@ -18,6 +18,10 @@ import type {
   StockHistoryQuery,
   StockEventsQuery,
   StockEventsResponseDto,
+  StockEventDetailDto,
+  StockEventEditsQuery,
+  StockEventEditsResponseDto,
+  UpdateStockEventRequest,
   StockSummaryByGroupQuery,
   StockSummaryByGroupResponseDto,
   StockSummarySuppliersResponseDto,
@@ -123,6 +127,38 @@ export const stocksClient = {
   ): Promise<StockEventsResponseDto> => {
     const response = await client.get(
       `${ALMONDYOUNG_API_BASE_URL}/inventory/stocks/events?${buildQueryString({ ...query })}`
+    );
+
+    return response.data;
+  },
+
+  getStockEvent: async (eventId: string): Promise<StockEventDetailDto> => {
+    const response = await client.get(
+      `${ALMONDYOUNG_API_BASE_URL}/inventory/stocks/events/${encodeURIComponent(eventId)}`
+    );
+
+    return response.data;
+  },
+
+  updateStockEvent: async ({
+    eventId,
+    ...data
+  }: UpdateStockEventRequest & {
+    idempotencyKey: string;
+  }): Promise<StockEventDetailDto> => {
+    const response = await client.patch(
+      `${ALMONDYOUNG_API_BASE_URL}/inventory/stocks/events/${encodeURIComponent(eventId)}`,
+      data
+    );
+
+    return response.data;
+  },
+
+  getStockEventEdits: async (
+    query: StockEventEditsQuery
+  ): Promise<StockEventEditsResponseDto> => {
+    const response = await client.get(
+      `${ALMONDYOUNG_API_BASE_URL}/inventory/stocks/event-edits?${buildQueryString({ ...query })}`
     );
 
     return response.data;

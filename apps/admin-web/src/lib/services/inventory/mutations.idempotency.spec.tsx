@@ -15,6 +15,7 @@ import {
   useReturnInbound,
   useSimpleFullscanInbound,
   useSimpleInbound,
+  useUpdateStockEvent,
 } from './mutations';
 
 type Sent = { idempotencyKey: string };
@@ -40,6 +41,10 @@ jest.mock('@/lib/api/domains/inventory/purchase-orders.client', () => ({
 
 jest.mock('@/lib/api/domains/inventory/movement.client', () => ({
   movementClient: { moveImmediately: (data: Sent) => mockSend(data) },
+}));
+
+jest.mock('@/lib/api/domains/inventory/stocks.client', () => ({
+  stocksClient: { updateStockEvent: (data: Sent) => mockSend(data) },
 }));
 
 Object.defineProperty(globalThis.crypto, 'randomUUID', {
@@ -92,6 +97,15 @@ const RECEIVING: [string, UseSend][] = [
 ];
 
 const OTHERS: [string, UseSend][] = [
+  [
+    '입출고 기록 수정',
+    () => {
+      const { mutateAsync } = useUpdateStockEvent();
+
+      return (eventId) =>
+        mutateAsync({ eventId, lastEditId: null, quantity: 1 });
+    },
+  ],
   [
     '발주 입고 취소',
     () => {
@@ -204,3 +218,24 @@ it.each(RECEIVING)('%s 뒤 입출고 목록을 다시 읽게 한다', async (_na
 
   expect(invalidate).toHaveBeenCalledWith({ queryKey: ['stocks'] });
 });
+
+it.each([
+  ['성공한', () => Promise.resolve({})],
+  ['거절된', () => Promise.reject(refused())],
+])(
+  '%s 입출고 기록 수정 뒤 목록, 입고 상세, 발주를 다시 읽게 한다',
+  async (_name, answer) => {
+    const invalidate = jest.spyOn(client, 'invalidateQueries');
+    const [, useSend] = OTHERS[0];
+
+    mockSend.mockImplementationOnce(answer);
+    await start(useSend)('e-1');
+
+    expect(invalidate.mock.calls.map(([filter]) => filter?.queryKey)).toEqual([
+      ['purchase-orders'],
+      ['inbounds'],
+      ['expected-arrivals'],
+      ['stocks'],
+    ]);
+  }
+);

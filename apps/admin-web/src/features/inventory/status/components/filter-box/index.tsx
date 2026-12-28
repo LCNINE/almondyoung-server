@@ -470,17 +470,19 @@ export function Select<T extends string>({
   value,
   options,
   disabled,
+  className,
   onChange,
 }: {
   label: string;
   value: T;
   options: readonly Option<T>[];
   disabled?: boolean;
+  className?: string;
   onChange: (value: T) => void;
 }) {
   return (
     <select
-      className={INPUT}
+      className={cn(INPUT, className)}
       aria-label={label}
       disabled={disabled}
       value={value}

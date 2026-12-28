@@ -1050,12 +1050,31 @@ export interface StockSummaryQuery {
 
 export type StockEventType = 'in' | 'out' | 'adjust' | 'move';
 
+export type StockEventSearchBy =
+  | 'all'
+  | 'supplier'
+  | 'product'
+  | 'option'
+  | 'barcode';
+
+export type StockEventNoteStatus = 'none' | 'in_progress' | 'done';
+
 export interface StockEventsQuery {
-  warehouseId: string;
-  from: string;
-  to: string;
+  warehouseId?: string;
+  /** 입출고일. 기록 하나를 고르지 않으면 입출고일이나 입력일시가 있어야 한다 */
+  from?: string;
+  to?: string;
+  /** 입력일시 */
+  recordedFrom?: string;
+  recordedTo?: string;
   type?: StockEventType;
+  searchBy?: StockEventSearchBy;
   search?: string;
+  supplierId?: string;
+  actorId?: string;
+  noteStatus?: StockEventNoteStatus;
+  /** 기록 하나만 볼 때 */
+  eventId?: string;
   page: number;
   limit?: number;
 }
@@ -1063,25 +1082,129 @@ export interface StockEventsQuery {
 export type StockEventRowDto = {
   id: string;
   occurredAt: string;
+  recordedAt: string;
   type: StockEventType;
   transitionType: StockTransitionType;
   skuId: string;
   skuName: string;
   groupName: string | null;
+  barcode: string | null;
+  supplierId: string | null;
+  supplierName: string | null;
+  warehouseId: string;
+  warehouseName: string;
   locationCode: string | null;
   locationName: string | null;
+  /** 취소하고 남은 수량. 나간 기록은 음수 */
   quantity: number;
+  /** 원가 권한이 없으면 키가 없다 */
+  unitCost?: number | null;
+  /** 부호는 수량과 같다. 창고 안 이동이거나 원가를 모르면 null, 원가 권한이 없으면 키가 없다 */
+  amount?: number | null;
   reason: string | null;
   actorId: string | null;
-  cancelled: boolean;
-  isReversal: boolean;
   receiptId: string | null;
   lineId: string | null;
+  /** 입고가 아니면 null */
+  source: InboundReceiptLineDto['source'] | null;
   memo: string | null;
+  noteStatus: StockEventNoteStatus;
+  /** 지금 메모나 완료한 메모가 있다 */
+  hasNote: boolean;
+  editable: boolean;
 };
+
+/** 모두 부호 없는 수 */
+export interface StockEventTotalsDto {
+  inQty: number;
+  outQty: number;
+  moveQty: number;
+  /** 원가 권한이 없으면 금액 키가 없다 */
+  inAmount?: number;
+  outAmount?: number;
+}
 
 export interface StockEventsResponseDto {
   data: StockEventRowDto[];
+  total: number;
+  totals: StockEventTotalsDto;
+}
+
+export type StockEventDetailDto = StockEventRowDto & {
+  /** 고칠 때 그대로 돌려보낸다. 그 사이 누가 고쳤으면 409 */
+  lastEditId: string | null;
+  lastEditedAt: string | null;
+  /** 부호 없는 수 */
+  minQuantity: number;
+  /** 부호 없는 수. 제한이 없으면 null */
+  maxQuantity: number | null;
+  /** 못 고치거나 못 지우는 까닭 */
+  quantityLock: string | null;
+  warehouseLock: string | null;
+  deleteLock: string | null;
+  /** 입고가 아니면 null */
+  cancelableQty: number | null;
+  returnableQty: number | null;
+  heldBy: { orderNo: string | null; quantity: number }[];
+  putawayQty: number;
+  returnedQty: number;
+  /** 완료한 작업메모, 최근 것부터 */
+  notes: { memo: string; actorId: string | null; createdAt: string }[];
+};
+
+/** 안 보낸 값은 바뀌지 않는다 */
+export interface UpdateStockEventRequest {
+  eventId: string;
+  lastEditId: string | null;
+  /** 뺀 기록도 부호 없이 적는다 */
+  quantity?: number;
+  warehouseId?: string;
+  supplierId?: string;
+  unitCost?: number;
+  /** 빈 글자를 보내면 지운다 */
+  memo?: string;
+  noteStatus?: StockEventNoteStatus;
+}
+
+export interface StockEventEditsQuery {
+  kind: 'edit' | 'delete';
+  /** 고친 날. 없으면 전체 기간 */
+  from?: string;
+  to?: string;
+  search?: string;
+  page: number;
+  limit?: number;
+}
+
+export interface StockEventEditSideDto {
+  warehouseId: string | null;
+  warehouseName: string | null;
+  supplierId: string | null;
+  supplierName: string | null;
+  quantity: number;
+  /** 고치기 전 창고의 재고. 모르면 null */
+  stockQty: number | null;
+  /** 원가 권한이 없으면 키가 없다 */
+  unitCost?: number | null;
+}
+
+export type StockEventEditRowDto = {
+  id: string;
+  eventId: string;
+  work: string;
+  actorId: string | null;
+  createdAt: string;
+  occurredAt: string;
+  /** 구분에 없는 옛 기록은 null */
+  type: StockEventType | null;
+  groupName: string | null;
+  skuName: string;
+  before: StockEventEditSideDto;
+  after: StockEventEditSideDto;
+};
+
+export interface StockEventEditsResponseDto {
+  data: StockEventEditRowDto[];
   total: number;
 }
 

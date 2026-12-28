@@ -28,6 +28,7 @@ import { replenishmentClient, SKU_OVERRIDES_MAX_LIMIT } from '../../api/domains/
 import { labelsClient, type LocationLabelsRequest, type SkuLabelsRequest } from '../../api/domains/inventory/labels.client';
 import type {
   AdjustStockDto,
+  UpdateStockEventRequest,
   CreateSkuDto,
   UpdateSkuDto,
   AddBarcodeDto,
@@ -171,6 +172,26 @@ export const useCancelStockEvent = ({ networkMode, refreshStocks }: StockWriteOp
   });
 };
 useCancelStockEvent.permission = ['inventory.stock.adjust'] as const satisfies PermissionRequirement;
+
+export const useUpdateStockEvent = () => {
+  const queryClient = useQueryClient();
+  return useIdempotentMutation({
+    mutationFn: (data: UpdateStockEventRequest, idempotencyKey) =>
+      stocksClient.updateStockEvent({ ...data, idempotencyKey }),
+    onSettled: async (_res, _err, { eventId }) => {
+      // 입고 기록은 입고 상세와 발주의 받은 수량도 함께 바뀐다
+      const keys = [...lineExecutionInvalidationKeys(eventId), inventoryQueryKeys.stocks];
+
+      await cancelReads(queryClient, keys);
+
+      for (const queryKey of keys) queryClient.invalidateQueries({ queryKey });
+    },
+  });
+};
+useUpdateStockEvent.permission = [
+  'inventory.stock.operate',
+  'inventory.stock.adjust',
+] as const satisfies PermissionRequirement;
 
 export const useCreateSku = () => {
   const queryClient = useQueryClient();
