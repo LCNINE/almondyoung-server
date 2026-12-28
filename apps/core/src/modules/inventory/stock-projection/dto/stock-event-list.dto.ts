@@ -1,6 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { IsIn, IsInt, IsOptional, IsString, Matches, Max, Min } from 'class-validator';
+import { IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
 import { inboundReceiptSourceEnum } from '../../schema/inventory.schema';
 import { transitionTypeValues, type TransitionTypeEnum } from '../../schema/enum-values';
 import {
@@ -95,6 +95,25 @@ export class StockEventListQueryDto {
   @Min(1)
   @Max(100)
   limit: number = 20;
+}
+
+export class CancelStockEventDto {
+  @ApiProperty({ required: false, description: '취소 사유', maxLength: 255 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  reason?: string;
+
+  @ApiProperty({
+    type: String,
+    format: 'uuid',
+    required: false,
+    nullable: true,
+    description: '화면에서 본 기록의 마지막 수정 내역. 보내면 그 뒤에 누가 고쳤을 때 409',
+  })
+  @IsOptional()
+  @Matches(UUID_PATTERN)
+  lastEditId?: string | null;
 }
 
 export class StockEventListRowDto {
@@ -208,6 +227,13 @@ export class StockEventListRowDto {
 
   @ApiProperty({ description: '수량·창고·공급처·원가를 고칠 수 있는 기록' })
   editable: boolean;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: '마지막 수정 내역. 고친 적이 없으면 null. 고치거나 취소할 때 그대로 돌려보낸다',
+  })
+  lastEditId: string | null;
 }
 
 export class StockEventListTotalsDto {

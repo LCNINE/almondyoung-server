@@ -1,10 +1,11 @@
 import { getTableName, sql, type SQL, type Table } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { ConflictError } from '@app/shared';
-import type { DbTx } from '../../schema/inventory.schema';
+import { wmsTables, type DbTx } from '../../schema/inventory.schema';
 import {
   readStockEventSnapshots,
   remainingQuantitySql,
+  shownSupplierId,
   withStockEventEdits,
   type StockEventWork,
 } from './stock-event-edits';
@@ -20,6 +21,7 @@ const received = {
   eventId: EVENT,
   skuId: SKU,
   warehouseId: OLD_WAREHOUSE,
+  storedSupplierId: null,
   supplierId: null,
   quantity: 20,
   unitCost: 1200,
@@ -200,6 +202,78 @@ describe('withStockEventEdits', () => {
     });
   });
 
+  it('같은 상품·창고의 기록을 함께 취소하면 모든 줄에 같은 작업 전후 재고가 남는다', async () => {
+    const two = { ...received, quantity: 2 };
+    const three = { ...received, eventId: OTHER, quantity: 3 };
+    const { run, inserts } = build(
+      [two, three],
+      [
+        { ...two, quantity: 0 },
+        { ...three, quantity: 0 },
+      ],
+    );
+
+    await run(undefined, { eventIds: [EVENT, OTHER] });
+
+    expect(inserts[0].values).toEqual([
+      expect.objectContaining({ quantityBefore: 2, stockQtyBefore: 5, stockQtyAfter: 0 }),
+      expect.objectContaining({ quantityBefore: 3, stockQtyBefore: 5, stockQtyAfter: 0 }),
+    ]);
+  });
+
+  it('함께 고쳐도 다른 창고의 변화는 섞지 않는다', async () => {
+    const elsewhere = { ...received, eventId: OTHER, warehouseId: NEW_WAREHOUSE, toWarehouseId: NEW_WAREHOUSE };
+    const { run, inserts } = build(
+      [received, elsewhere],
+      [
+        { ...received, quantity: 13 },
+        { ...elsewhere, quantity: 15 },
+      ],
+      [
+        { warehouseId: OLD_WAREHOUSE, qty: 13 },
+        { warehouseId: NEW_WAREHOUSE, qty: 15 },
+      ],
+    );
+
+    await run(undefined, { eventIds: [EVENT, OTHER] });
+
+    expect(inserts[0].values).toEqual([
+      expect.objectContaining({ stockQtyBefore: 20, stockQtyAfter: 13 }),
+      expect.objectContaining({ stockQtyBefore: 20, stockQtyAfter: 15 }),
+    ]);
+  });
+
+  it('저장된 공급처가 없으면 고칠 때 화면에 보이던 공급처를 전후에 남긴다', async () => {
+    const shown = { ...received, supplierId: OTHER };
+    const { run, inserts } = build([shown], [{ ...shown, quantity: 13 }]);
+
+    await run();
+
+    expect(onlyRow(inserts)).toMatchObject({ supplierIdBefore: OTHER, supplierIdAfter: OTHER });
+  });
+
+  it('작업하는 사이 상품의 공급처가 바뀌어도 공급처를 고친 것으로 보지 않는다', async () => {
+    const before = { ...received, supplierId: OTHER };
+    const after = { ...received, supplierId: ACTOR };
+    const untouched = build([before], [after]);
+    const reduced = build([before], [{ ...after, quantity: 13 }]);
+
+    await untouched.run();
+    await reduced.run();
+
+    expect(untouched.inserts).toEqual([]);
+    expect(onlyRow(reduced.inserts)).toMatchObject({ supplierIdBefore: OTHER, supplierIdAfter: OTHER });
+  });
+
+  it('보이던 공급처를 그대로 저장한 것은 내역으로 남기지 않는다', async () => {
+    const before = { ...received, supplierId: OTHER };
+    const { run, inserts } = build([before], [{ ...before, storedSupplierId: OTHER }]);
+
+    await run();
+
+    expect(inserts).toEqual([]);
+  });
+
   it('재고가 한 번도 없던 창고면 0으로 본다', async () => {
     const { run, inserts } = build([{ ...received, quantity: 5 }], [{ ...received, quantity: 0 }]);
 
@@ -209,7 +283,7 @@ describe('withStockEventEdits', () => {
   });
 
   it.each([
-    ['공급처', { supplierId: OTHER }],
+    ['공급처', { storedSupplierId: OTHER, supplierId: OTHER }],
     ['단가', { unitCost: 900 }],
   ])('%s만 바뀌어도 남긴다', async (_name, change) => {
     const { run, inserts } = build([received], [{ ...received, ...change }]);
@@ -323,6 +397,14 @@ it('한 기록에 회차 줄이 둘이면 먼저 생긴 줄만 읽는다', async
   const conditions = joins.map((on) => new PgDialect().sqlToQuery(on).sql);
   expect(conditions).toContainEqual(
     expect.stringMatching(/"irl"\."event_id" = "e"\."id".*not exists .*"earlier_line"/s),
+  );
+});
+
+it('보이는 공급처는 저장된 값, 발주 공급처, 상품의 하나뿐인 공급처 순이다', () => {
+  const text = new PgDialect().sqlToQuery(shownSupplierId(wmsTables.stockEventDetails.supplierId)).sql;
+
+  expect(text.replace(/\s+/g, ' ')).toMatch(
+    /^coalesce\("stock_event_details"\."supplier_id", \( select "purchase_orders"\."supplier_id".*"event_id" = "e"\."id".*from "sku_suppliers" where "sku_suppliers"\."sku_id" = "e"\."sku_id" having count\(\*\) = 1 \)\)$/,
   );
 });
 

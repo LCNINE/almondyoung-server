@@ -539,10 +539,10 @@ describeIfDb('InboundReceiptKernel (PostgreSQL integration)', () => {
         const { dbService, eventStore, command } = buildWiring(db);
         const projection = new StockProjectionManager(dbService, eventStore, command);
 
-        await expect(projection.cancelEvent(cancelled.eventId, 'test', undefined, tx)).rejects.toThrow(
+        await expect(projection.cancelEvent(cancelled.eventId, { reason: 'test' }, undefined, tx)).rejects.toThrow(
           CORRECTION_EVENT_CANCEL_MESSAGE,
         );
-        await expect(projection.cancelEvent(returned.id, 'test', undefined, tx)).rejects.toThrow(
+        await expect(projection.cancelEvent(returned.id, { reason: 'test' }, undefined, tx)).rejects.toThrow(
           RECEIPT_EVENT_CANCEL_MESSAGE,
         );
         expect(await read()).toEqual(before);

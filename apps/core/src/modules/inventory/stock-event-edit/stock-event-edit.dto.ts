@@ -105,9 +105,6 @@ export class StockEventNoteDto {
 }
 
 export class StockEventDetailDto extends StockEventListRowDto {
-  @ApiProperty({ type: String, nullable: true, description: '마지막 수정 내역. 고칠 때 그대로 돌려보낸다' })
-  lastEditId: string | null;
-
   @ApiProperty({ type: String, nullable: true, description: 'ISO 시각' })
   lastEditedAt: string | null;
 

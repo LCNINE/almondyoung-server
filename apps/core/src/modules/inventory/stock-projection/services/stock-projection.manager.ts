@@ -7,6 +7,7 @@ import { StockEventStore, type StockEventOwner } from '../../core/repositories/s
 import { InventoryCommandService } from '../../core/services/inventory-command.service';
 import { readStockEventSnapshots, withStockEventEdits } from '../../core/services/stock-event-edits';
 import { DbTx, wmsSchema, wmsTables } from '../../schema/inventory.schema';
+import type { CancelStockEventDto } from '../dto/stock-event-list.dto';
 
 export const RECEIPT_EVENT_CANCEL_MESSAGE = '입고 기록은 입고 화면에서 취소해 주세요';
 export const PUTAWAY_EVENT_CANCEL_MESSAGE =
@@ -35,10 +36,15 @@ export class StockProjectionManager {
     private readonly command: InventoryCommandService,
   ) {}
 
-  async cancelEvent(eventId: string, reason?: string, actorId?: string, tx?: DbTx): Promise<void> {
+  async cancelEvent(
+    eventId: string,
+    { reason, lastEditId }: CancelStockEventDto = {},
+    actorId?: string,
+    tx?: DbTx,
+  ): Promise<void> {
     await this.dbService.run(
       (trx) =>
-        withStockEventEdits(trx, { eventIds: [eventId], work: '선택 취소', actorId }, async () => {
+        withStockEventEdits(trx, { eventIds: [eventId], work: '선택 취소', actorId, lastEditId }, async () => {
           const owner = await this.eventStore.findEventOwner(eventId, trx);
 
           if (owner) {

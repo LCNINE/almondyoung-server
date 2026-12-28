@@ -38,6 +38,7 @@ function sourceRow(overrides: Partial<StockEventSourceRow> = {}): StockEventSour
     memo: null,
     noteStatus: 'none',
     hasNote: false,
+    lastEditId: null,
     unitCost: 1200,
     ...overrides,
   };

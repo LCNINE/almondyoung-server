@@ -374,7 +374,9 @@ describeIfDb('입출고 목록 (PostgreSQL, rollback-only)', () => {
 
       expect(data).toEqual([expect.objectContaining({ id: eventId, lineId, memo: '테스트', hasNote: true })]);
       expect(data[0].receiptId).not.toBeNull();
-      await expect(manager.cancelEvent(eventId, 'test', undefined, tx)).rejects.toBeInstanceOf(ConflictError);
+      await expect(manager.cancelEvent(eventId, { reason: 'test' }, undefined, tx)).rejects.toBeInstanceOf(
+        ConflictError,
+      );
     });
   });
 });

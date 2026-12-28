@@ -1,5 +1,5 @@
 import { and, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
-import { alias, type PgInsertValue } from 'drizzle-orm/pg-core';
+import { alias, type AnyPgColumn, type PgInsertValue } from 'drizzle-orm/pg-core';
 import { ConflictError } from '@app/shared';
 import { wmsTables, type DbTx } from '../../schema/inventory.schema';
 import { UUID_PATTERN } from '../../stock-projection/dto/stock-summary-by-group.dto';
@@ -12,12 +12,13 @@ export const EDITED_BY_OTHER_MESSAGE = '다른 사람이 먼저 고쳤어요. �
 export interface StockEventSnapshot {
   eventId: string;
   warehouseId: string | null;
+  /** 화면에 보이는 공급처 */
   supplierId: string | null;
   quantity: number;
   unitCost: number | null;
 }
 
-type TrackedEvent = StockEventSnapshot & OnHandSides;
+type TrackedEvent = StockEventSnapshot & OnHandSides & { storedSupplierId: string | null };
 
 export const original = alias(wmsTables.stockEvents, 'e');
 export const receiptLine = alias(wmsTables.inboundReceiptLines, 'irl');
@@ -48,6 +49,20 @@ export const remainingQuantitySql: SQL<number> = sql<number>`(case
   ), 0)
 end)::int`;
 
+const { inboundReceiptLines, purchaseOrderReceiptLines, purchaseOrders, skuSuppliers } = wmsTables;
+
+/** 화면에 보이는 공급처 id: 저장된 값, 없으면 발주 공급처, 없으면 상품의 하나뿐인 공급처. 원래 기록 alias `e` 를 전제로 한다 */
+export const shownSupplierId = (stored: AnyPgColumn): SQL<string | null> => sql<string | null>`coalesce(${stored}, (
+  select ${purchaseOrders.supplierId} from ${purchaseOrderReceiptLines}
+  inner join ${purchaseOrders} on ${purchaseOrders.id} = ${purchaseOrderReceiptLines.poId}
+  inner join ${inboundReceiptLines} on ${inboundReceiptLines.id} = ${purchaseOrderReceiptLines.receiptLineId}
+  where ${inboundReceiptLines.eventId} = ${original.id}
+  order by ${inboundReceiptLines.createdAt}, ${inboundReceiptLines.id} limit 1
+), (
+  select min(${skuSuppliers.supplierId}::text)::uuid from ${skuSuppliers}
+  where ${skuSuppliers.skuId} = ${original.skuId} having count(*) = 1
+))`;
+
 async function readTrackedEvents(tx: DbTx, eventIds: readonly string[]): Promise<TrackedEvent[]> {
   if (eventIds.length === 0) return [];
 
@@ -61,7 +76,8 @@ async function readTrackedEvents(tx: DbTx, eventIds: readonly string[]): Promise
       warehouseId: sql<
         string | null
       >`coalesce(${receipts.warehouseId}, ${original.toWarehouseId}, ${original.fromWarehouseId})`,
-      supplierId: details.supplierId,
+      storedSupplierId: details.supplierId,
+      supplierId: shownSupplierId(details.supplierId),
       quantity: remainingQuantitySql,
       unitCost: details.unitCost,
       fromWarehouseId: original.fromWarehouseId,
@@ -88,6 +104,10 @@ export async function readStockEventSnapshots(tx: DbTx, eventIds: readonly strin
   }));
 }
 
+/** 공급처를 고치지 않았으면, 그 사이 상품이나 발주의 공급처가 바뀌었어도 고치기 전에 보이던 값을 쓴다. */
+const withKeptSupplier = (before: TrackedEvent, after: TrackedEvent): TrackedEvent =>
+  before.storedSupplierId === after.storedSupplierId ? { ...after, supplierId: before.supplierId } : after;
+
 const isChanged = (before: StockEventSnapshot, after: StockEventSnapshot): boolean =>
   before.quantity !== after.quantity ||
   before.warehouseId !== after.warehouseId ||
@@ -101,7 +121,26 @@ function onHandSign(event: TrackedEvent): number {
   return onHandChangesOf({ ...event, quantity: 1 }).find((change) => change.warehouseId === warehouseId)?.delta ?? 0;
 }
 
-const stockKey = (skuId: string, warehouseId: string | null) => `${skuId}:${warehouseId}`;
+const stockKey = ({ skuId, warehouseId }: Pick<TrackedEvent, 'skuId' | 'warehouseId'>) => `${skuId}:${warehouseId}`;
+
+interface EventChange {
+  previous: TrackedEvent;
+  next: TrackedEvent;
+}
+
+/** 이 작업이 상품·창고마다 바꾼 재고. 한 작업에서 고친 기록을 모두 더한다. */
+function stockChangesOf(changes: readonly EventChange[]): Map<string, number> {
+  const totals = new Map<string, number>();
+  const add = (event: TrackedEvent, delta: number) =>
+    totals.set(stockKey(event), (totals.get(stockKey(event)) ?? 0) + delta);
+
+  for (const { previous, next } of changes) {
+    add(previous, -onHandSign(previous) * previous.quantity);
+    add(next, onHandSign(next) * next.quantity);
+  }
+
+  return totals;
+}
 
 async function readOnHand(tx: DbTx, events: readonly TrackedEvent[]): Promise<Map<string, number>> {
   const ledgers = wmsTables.stockLedgers;
@@ -125,7 +164,7 @@ async function readOnHand(tx: DbTx, events: readonly TrackedEvent[]): Promise<Ma
     )
     .groupBy(ledgers.skuId, ledgers.warehouseId);
 
-  return new Map(rows.map((row) => [stockKey(row.skuId, row.warehouseId), row.qty]));
+  return new Map(rows.map((row) => [stockKey(row), row.qty]));
 }
 
 export async function findLastStockEventEdit(
@@ -179,10 +218,14 @@ export async function withStockEventEdits<T>(
   if (before.length === 0) return result;
 
   const after = new Map((await readTrackedEvents(tx, eventIds)).map((event) => [event.eventId, event]));
-  const changes = before.flatMap((previous) => {
-    const next = after.get(previous.eventId);
+  const changes = before.flatMap((previous): EventChange[] => {
+    const current = after.get(previous.eventId);
 
-    return next && isChanged(previous, next) ? [{ previous, next }] : [];
+    if (!current) return [];
+
+    const next = withKeptSupplier(previous, current);
+
+    return isChanged(previous, next) ? [{ previous, next }] : [];
   });
 
   if (changes.length === 0) return result;
@@ -191,12 +234,12 @@ export async function withStockEventEdits<T>(
     tx,
     changes.map(({ previous }) => previous),
   );
+  const stockChanges = stockChangesOf(changes);
   const actorId = input.actorId && UUID_PATTERN.test(input.actorId) ? input.actorId : null;
 
   await tx.insert(wmsTables.stockEventEdits).values(
     changes.map(({ previous, next }): PgInsertValue<typeof wmsTables.stockEventEdits> => {
-      const stockQtyAfter = onHand.get(stockKey(previous.skuId, previous.warehouseId)) ?? 0;
-      const keptQuantity = previous.warehouseId === next.warehouseId ? next.quantity : 0;
+      const stockQtyAfter = onHand.get(stockKey(previous)) ?? 0;
 
       return {
         eventId: previous.eventId,
@@ -213,7 +256,7 @@ export async function withStockEventEdits<T>(
         quantityAfter: next.quantity,
         unitCostBefore: previous.unitCost,
         unitCostAfter: next.unitCost,
-        stockQtyBefore: stockQtyAfter - onHandSign(previous) * (keptQuantity - previous.quantity),
+        stockQtyBefore: stockQtyAfter - (stockChanges.get(stockKey(previous)) ?? 0),
         stockQtyAfter,
       };
     }),

@@ -6,7 +6,7 @@ import { GetStockSummaryListQueryDto } from '../dto/stock-summary-list.dto';
 import { GetStockSummaryByGroupQueryDto } from '../dto/stock-summary-by-group.dto';
 import { InboundPipelineResponseDto } from '../dto/inbound-pipeline.dto';
 import { StockEventEditListQueryDto } from '../dto/stock-event-edit-list.dto';
-import { StockEventListQueryDto } from '../dto/stock-event-list.dto';
+import { CancelStockEventDto, StockEventListQueryDto } from '../dto/stock-event-list.dto';
 import { StockProjectionReader } from './stock-projection.reader';
 import { StockProjectionManager } from './stock-projection.manager';
 import { InboundPipelineReader } from './inbound-pipeline.reader';
@@ -101,7 +101,7 @@ export class StockProjectionService {
     return this.expectedArrivals.listByWarehouse(warehouseId, opts, tx);
   }
 
-  cancelEvent(eventId: string, reason?: string, actorId?: string, tx?: DbTx) {
-    return this.manager.cancelEvent(eventId, reason, actorId, tx);
+  cancelEvent(eventId: string, dto?: CancelStockEventDto, actorId?: string, tx?: DbTx) {
+    return this.manager.cancelEvent(eventId, dto, actorId, tx);
   }
 }

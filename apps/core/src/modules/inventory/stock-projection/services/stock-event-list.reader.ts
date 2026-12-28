@@ -1,18 +1,18 @@
 import { Injectable } from '@nestjs/common';
 import { and, desc, eq, exists, gt, gte, ilike, inArray, isNotNull, isNull, lt, or, sql, type SQL } from 'drizzle-orm';
-import { type AnyPgColumn } from 'drizzle-orm/pg-core';
+import { alias, type AnyPgColumn } from 'drizzle-orm/pg-core';
 import { DbService, InjectTypedDb } from '@app/db';
 import {
   isReceiptLineOfEvent,
   original,
   receiptLine,
   remainingQuantitySql,
+  shownSupplierId,
 } from '../../core/services/stock-event-edits';
 import { wmsSchema, wmsTables, type DbTx } from '../../schema/inventory.schema';
 import { placeName } from '../../shared/location/place-name';
 import { readPrimaryBarcodes } from '../../sku-catalog/services/sku-primary-barcode';
 import { StockEventListQueryDto, StockEventListResponseDto } from '../dto/stock-event-list.dto';
-import { shownSupplierId } from './shown-supplier';
 import {
   kstDayRange,
   likePattern,
@@ -33,11 +33,21 @@ const {
   skuGroups,
   skus,
   stockEventDetails,
+  stockEventEdits,
   stockEventNotes,
   stockJournals,
   suppliers,
   warehouses,
 } = wmsTables;
+
+const lastEdit = alias(stockEventEdits, 'last_edit');
+
+/** 기록 하나 조회의 lastEditId(findLastStockEventEdit)와 같은 순서로 고른다 */
+const lastEditIdSql = sql<string | null>`(
+  select ${lastEdit.id} from ${stockEventEdits} "last_edit"
+  where ${lastEdit.eventId} = ${original.id}
+  order by ${lastEdit.createdAt} desc, ${lastEdit.id} desc limit 1
+)`;
 
 export function withinDays(column: AnyPgColumn, from: string | undefined, to: string | undefined): SQL | undefined {
   if (!from || !to) return undefined;
@@ -134,6 +144,7 @@ export function stockEventListQueries(tx: DbTx, query: StockEventListQueryDto) {
       memo: memo.as('current_memo'),
       noteStatus: noteStatusSql.as('note_status'),
       hasNote: sql<boolean>`(${hasMemo} or ${hasDoneNote})`.as('has_note'),
+      lastEditId: lastEditIdSql.as('last_edit_id'),
     })
     .from(original)
     .innerJoin(skus, eq(skus.id, original.skuId))

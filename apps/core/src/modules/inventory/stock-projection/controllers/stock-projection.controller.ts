@@ -37,7 +37,7 @@ import {
 } from '../dto/stock-summary-by-group.dto';
 import { UnshippedOrdersResponseDto } from '../dto/unshipped-orders.dto';
 import { StockEventEditListQueryDto, StockEventEditListResponseDto } from '../dto/stock-event-edit-list.dto';
-import { StockEventListQueryDto, StockEventListResponseDto } from '../dto/stock-event-list.dto';
+import { CancelStockEventDto, StockEventListQueryDto, StockEventListResponseDto } from '../dto/stock-event-list.dto';
 
 type AuthenticatedUser = { roles?: readonly string[] } | undefined;
 
@@ -333,13 +333,13 @@ export class StockProjectionController {
   @ApiResponse({ status: 204, description: '이벤트가 성공적으로 취소되었습니다.' })
   @ApiResponse({ status: 400, description: '이벤트 ID 형식이 올바르지 않습니다.' })
   @ApiResponse({ status: 403, description: '재고 원장 조정 권한이 없습니다.' })
-  @ApiResponse({ status: 409, description: '입고·적치·고친 기록·취소 기록은 여기서 취소할 수 없어요' })
+  @ApiResponse({ status: 409, description: '입고·적치·고친 기록·취소 기록이거나, 화면을 연 뒤 누가 고친 기록' })
   async cancelStockEvent(
     @Param('eventId', new ParseUUIDPipe()) eventId: string,
-    @Body('reason') reason?: string,
+    @Body() dto: CancelStockEventDto,
     @User() user?: WarehouseActor,
   ) {
-    await this.stockProjection.cancelEvent(eventId, reason, warehouseActorId(user));
+    await this.stockProjection.cancelEvent(eventId, dto, warehouseActorId(user));
   }
 
   @RequirePermission('inventory.stock.read')

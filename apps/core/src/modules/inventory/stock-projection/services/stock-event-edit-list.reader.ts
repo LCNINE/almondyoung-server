@@ -9,7 +9,6 @@ import {
   StockEventEditListResponseDto,
   StockEventEditSideDto,
 } from '../dto/stock-event-edit-list.dto';
-import { shownSupplierId } from './shown-supplier';
 import { eventTypeOf, likePattern } from './stock-event-list';
 import { withinDays } from './stock-event-list.reader';
 
@@ -70,8 +69,8 @@ export function stockEventEditListQuery(tx: DbTx, query: StockEventEditListQuery
       .leftJoin(skuGroups, eq(skuGroups.id, skus.groupId))
       .leftJoin(warehouseBefore, eq(warehouseBefore.id, edits.warehouseIdBefore))
       .leftJoin(warehouseAfter, eq(warehouseAfter.id, edits.warehouseIdAfter))
-      .leftJoin(supplierBefore, eq(supplierBefore.id, shownSupplierId(edits.supplierIdBefore)))
-      .leftJoin(supplierAfter, eq(supplierAfter.id, shownSupplierId(edits.supplierIdAfter)))
+      .leftJoin(supplierBefore, eq(supplierBefore.id, edits.supplierIdBefore))
+      .leftJoin(supplierAfter, eq(supplierAfter.id, edits.supplierIdAfter))
       .where(conditions)
       .orderBy(desc(edits.createdAt), desc(edits.id))
       .limit(limit)
@@ -82,8 +81,8 @@ export function stockEventEditListQuery(tx: DbTx, query: StockEventEditListQuery
       .innerJoin(original, eq(original.id, edits.eventId))
       .innerJoin(skus, eq(skus.id, original.skuId))
       .leftJoin(skuGroups, eq(skuGroups.id, skus.groupId))
-      .leftJoin(supplierBefore, eq(supplierBefore.id, shownSupplierId(edits.supplierIdBefore)))
-      .leftJoin(supplierAfter, eq(supplierAfter.id, shownSupplierId(edits.supplierIdAfter)))
+      .leftJoin(supplierBefore, eq(supplierBefore.id, edits.supplierIdBefore))
+      .leftJoin(supplierAfter, eq(supplierAfter.id, edits.supplierIdAfter))
       .where(conditions),
   };
 }

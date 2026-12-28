@@ -506,7 +506,7 @@ describeIfDb('정해진 선반 바꾸기와 선반 내역 (PostgreSQL)', () => {
 
         for (const eventId of [log.eventId, log.cancelEventId]) {
           if (eventId) {
-            await expect(projection.cancelEvent(eventId, 'test', undefined, tx)).rejects.toThrow(
+            await expect(projection.cancelEvent(eventId, { reason: 'test' }, undefined, tx)).rejects.toThrow(
               PUTAWAY_EVENT_CANCEL_MESSAGE,
             );
           }

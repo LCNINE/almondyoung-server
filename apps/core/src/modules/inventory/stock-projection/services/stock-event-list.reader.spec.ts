@@ -91,6 +91,12 @@ describe('입출고 목록이 만드는 SQL', () => {
     expect(build({ ...period, search: '  ' }).totals.sql).not.toContain('ilike');
   });
 
+  it('줄마다 마지막 수정 내역의 id 를 같은 조회에서 읽는다', () => {
+    expect(build(period).rows.sql).toMatch(
+      /\(\s*select "last_edit"\."id" from "stock_event_edits" "last_edit"\s+where "last_edit"\."event_id" = "e"\."id"\s+order by "last_edit"\."created_at" desc, "last_edit"\."id" desc limit 1\s*\) as "last_edit_id"/,
+    );
+  });
+
   it('처리여부는 처리중을 완료보다 먼저 본다', () => {
     expect(build(period).rows.sql).toMatch(
       /case\s+when [^\n]*"in_progress" then 'in_progress'\s+when [^]*?then 'done'/,
@@ -104,6 +110,17 @@ describe('입출고 목록이 만드는 SQL', () => {
     expect(sql).toContain('"stock_event_edits"."kind" = ');
     expect(sql).not.toContain('"stock_event_edits"."created_at" >= ');
     expect(params).toContain('delete');
+  });
+
+  it('수정·삭제 목록의 공급처는 저장된 값만 보고 지금의 상품·발주 공급처로 메우지 않는다', () => {
+    const { rows, total } = stockEventEditListQuery(tx, { kind: 'edit', page: 1, limit: 20, search: '한국' });
+
+    for (const { sql } of [rows.toSQL(), total.toSQL()]) {
+      expect(sql).toContain('"supplier_before"."id" = "stock_event_edits"."supplier_id_before"');
+      expect(sql).toContain('"supplier_after"."id" = "stock_event_edits"."supplier_id_after"');
+      expect(sql).not.toContain('sku_suppliers');
+      expect(sql).not.toContain('purchase_orders');
+    }
   });
 });
 

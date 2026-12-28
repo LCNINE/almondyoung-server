@@ -4,6 +4,7 @@ import { Test } from '@nestjs/testing';
 import * as request from 'supertest';
 import { PermissionCheckpoints, REQUIRED_PERMISSIONS_KEY } from '@app/authorization';
 import { createCheckpointsForTesting } from '@app/authorization/testing/checkpoints';
+import { createGlobalValidationPipe } from '../../../../platform/http/validation-pipe';
 import { StockProjectionService } from '../services/stock-projection.service';
 import { StockProjectionController } from './stock-projection.controller';
 
@@ -136,13 +137,13 @@ describe('StockProjectionController.cancelStockEvent', () => {
     const cancelEvent = jest.fn();
     const controller = new StockProjectionController({ cancelEvent } as never, createCheckpointsForTesting());
 
-    await controller.cancelStockEvent('event', '사유', user);
+    await controller.cancelStockEvent('event', { reason: '사유' }, user);
 
-    expect(cancelEvent).toHaveBeenCalledWith('event', '사유', actorId);
+    expect(cancelEvent).toHaveBeenCalledWith('event', { reason: '사유' }, actorId);
   });
 });
 
-describe('DELETE /inventory/stocks/events/:eventId/cancel 의 id 형식', () => {
+describe('DELETE /inventory/stocks/events/:eventId/cancel 의 형식', () => {
   const cancelEvent = jest.fn();
   let app: INestApplication;
 
@@ -155,14 +156,17 @@ describe('DELETE /inventory/stocks/events/:eventId/cancel 의 id 형식', () => 
       ],
     }).compile();
     app = module.createNestApplication();
+    app.useGlobalPipes(createGlobalValidationPipe());
     await app.init();
   });
 
   afterAll(() => app.close());
   beforeEach(() => cancelEvent.mockReset());
 
-  const cancel = (eventId: string) =>
-    request(app.getHttpServer()).delete(`/inventory/stocks/events/${encodeURIComponent(eventId)}/cancel`);
+  const cancel = (eventId: string, body?: object) =>
+    request(app.getHttpServer())
+      .delete(`/inventory/stocks/events/${encodeURIComponent(eventId)}/cancel`)
+      .send(body);
 
   it.each(['not-a-uuid', skuA.replace(/-/g, ''), `{${skuA}}`])('%s 는 400 이고 취소하지 않는다', async (eventId) => {
     await cancel(eventId).expect(400);
@@ -173,6 +177,26 @@ describe('DELETE /inventory/stocks/events/:eventId/cancel 의 id 형식', () => 
   it('하이픈이 있는 UUID 는 통과한다', async () => {
     await cancel(skuA).expect(204);
 
-    expect(cancelEvent).toHaveBeenCalledWith(skuA, undefined, undefined);
+    expect(cancelEvent).toHaveBeenCalledWith(skuA, {}, undefined);
   });
+
+  it.each([{ reason: '사유' }, { lastEditId: null }, { lastEditId: skuB, reason: '사유' }])(
+    '본문 %j 를 그대로 넘겨 생략과 null 을 구분한다',
+    async (body) => {
+      await cancel(skuA, body).expect(204);
+
+      const [eventId, dto] = (cancelEvent.mock.calls as unknown[][])[0];
+      expect(eventId).toBe(skuA);
+      expect(JSON.parse(JSON.stringify(dto))).toEqual(body);
+    },
+  );
+
+  it.each([{ lastEditId: 'edit' }, { lastEditId: 1 }, { lastEditId: '' }, { reason: 1 }, { reason: '가'.repeat(256) }])(
+    '본문 %j 는 400 이고 취소하지 않는다',
+    async (body) => {
+      await cancel(skuA, body).expect(400);
+
+      expect(cancelEvent).not.toHaveBeenCalled();
+    },
+  );
 });

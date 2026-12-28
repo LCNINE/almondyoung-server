@@ -89,7 +89,7 @@ describe('StockProjectionManager.cancelEvent', () => {
   ])('%s 기록은 같은 트랜잭션에서 확인해 되돌리지 않고 409 로 안내한다', async (owner, message) => {
     const { manager, store, trx } = makeManager({ owner });
 
-    const cancelled = manager.cancelEvent('e1', 'test');
+    const cancelled = manager.cancelEvent('e1', { reason: 'test' });
 
     await expect(cancelled).rejects.toBeInstanceOf(ConflictError);
     await expect(cancelled).rejects.toThrow(message);
@@ -100,7 +100,7 @@ describe('StockProjectionManager.cancelEvent', () => {
   it('고친 적 없는 기록은 그대로 반대 기록을 만들고, 잠근 뒤에 판단한다', async () => {
     const { manager, store, command, trx, calls } = makeManager();
 
-    await manager.cancelEvent('e1', 'test', 'actor');
+    await manager.cancelEvent('e1', { reason: 'test' }, 'actor');
 
     expect(withStockEventEdits).toHaveBeenLastCalledWith(
       trx,
@@ -113,10 +113,26 @@ describe('StockProjectionManager.cancelEvent', () => {
     expect(command.adjustUp).not.toHaveBeenCalled();
   });
 
+  it.each([null, 'edit'])('화면에서 본 마지막 수정(%s)을 수정 잠금에 넘긴다', async (lastEditId) => {
+    const { manager } = makeManager();
+
+    await manager.cancelEvent('e1', { lastEditId });
+
+    expect(jest.mocked(withStockEventEdits).mock.lastCall?.[1]).toMatchObject({ lastEditId });
+  });
+
+  it('마지막 수정을 안 보내면 null 이 아니라 undefined 로 넘긴다', async () => {
+    const { manager } = makeManager();
+
+    await manager.cancelEvent('e1', { reason: 'test' });
+
+    expect(jest.mocked(withStockEventEdits).mock.lastCall?.[1].lastEditId).toBeUndefined();
+  });
+
   it('3개에서 5개로 고친 늘리기를 취소하면 5개를 뺀다', async () => {
     const { manager, store, command, trx } = makeManager({ corrected: inbound, remaining: 5 });
 
-    await manager.cancelEvent('e1', ' test ');
+    await manager.cancelEvent('e1', { reason: ' test ' });
 
     expect(command.adjustDown).toHaveBeenCalledWith(
       {
