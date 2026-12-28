@@ -40,6 +40,7 @@ let mockOwnerId: string | null = 'me';
 let mockTakenOver = false;
 let mockHeldCount = 0;
 let mockState: SaveState = 'idle';
+let mockRules: LoadedEditor['rules'] | undefined;
 let mockHeld: HeldInput[] = [];
 let mockDenied: string[] = [];
 let mockReportNewSkus: (work: WorkState) => void;
@@ -142,6 +143,7 @@ jest.mock('@/lib/services/inventory/mutations', () => ({
 }));
 jest.mock('../lib/use-editor-save', () => ({
   useEditorSave: (input: {
+    loaded: LoadedEditor;
     getForm: () => EditorForm;
     updateForm: (update: (form: EditorForm) => EditorForm) => void;
     reportNewSkus: (work: WorkState) => void;
@@ -163,6 +165,8 @@ jest.mock('../lib/use-editor-save', () => ({
       createDraft: mockCreateDraft,
       reportRefusal: mockReportRefusal,
       getLive: () => undefined,
+      getRules: () =>
+        mockRules === undefined ? input.loaded.rules : mockRules,
       getLinkConflicts: () => [],
       getUnknownRows: () => mockUnknownRows,
       hasHeldStock: () => false,
@@ -319,6 +323,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   window.history.replaceState(null, '');
   mockState = 'idle';
+  mockRules = undefined;
   mockOwnerId = 'me';
   mockTakenOver = false;
   mockHeldCount = 0;
@@ -1461,6 +1466,31 @@ describe('다른 사람의 드래프트', () => {
     ).toBeNull();
     expect(screen.queryByLabelText('값1 판매가')).toBeNull();
     expect(screen.queryByLabelText('값1 판매 방식')).toBeNull();
+  });
+
+  it('가격 규칙으로 정한 판매가와 멤버십가를 저장된 규칙대로 보여 준다', () => {
+    const loaded = loadedFixture();
+    const [rule] = loaded.rules?.basePriceRules ?? [];
+    rule.operationType = 'offset';
+    mockRules = {
+      basePriceRules: [
+        { ...rule, scopeType: 'all_variants', operationValue: 3000 },
+      ],
+      membershipPriceRules: [
+        {
+          ...rule,
+          layer: 'membership_price',
+          scopeType: 'all_variants',
+          operationType: 'scale',
+          operationValue: -100,
+        },
+      ],
+    };
+    mount(loaded);
+
+    expect(screen.getAllByText('3,000원')).toHaveLength(2);
+    expect(screen.getAllByText('2,700원')).toHaveLength(2);
+    expect(mockGetForm().rows.map((row) => row.price)).toEqual([null, null]);
   });
 
   it('가격 규칙이 있어도 규칙 화면으로 보내지 않는다', () => {

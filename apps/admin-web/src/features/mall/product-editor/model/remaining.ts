@@ -1,11 +1,7 @@
-import {
-  countVariantsWithoutBasePrice,
-  toPriceTargets,
-} from '../../pricing-detail/pricing-detail-model';
 import type { LoadedEditor } from '../lib/save-plan';
+import { hasTablePrices, withRulePrices } from './editor-diff';
 import type { EditorDraft } from './editor-draft';
 import { getRequiredGaps } from './editor-row';
-import { readTablePrices } from './price-rules';
 
 export type RemainingKey =
   | 'name'
@@ -25,22 +21,14 @@ export type RemainingItem = {
 
 function countMissingPrices(
   draft: EditorDraft,
-  { version, rules }: LoadedEditor
+  { rules }: LoadedEditor
 ): number {
   if (!rules) {
     return 0;
   }
 
-  const variantIds = version.variants.map((variant) => variant.id);
-
-  if (!readTablePrices(rules, variantIds).editable) {
-    return countVariantsWithoutBasePrice(
-      rules.basePriceRules,
-      toPriceTargets(version.variants)
-    );
-  }
-
-  const active = draft.rows.filter((row) => row.active);
+  const { rows } = hasTablePrices(rules) ? draft : withRulePrices(draft, rules);
+  const active = rows.filter((row) => row.active);
   const missing = active.filter((row) => !row.price || row.price <= 0).length;
 
   return active.length === 0 ? 1 : missing;

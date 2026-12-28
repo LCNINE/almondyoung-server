@@ -21,6 +21,7 @@ import type {
   StockPolicyDto,
   VariantMatchingBatchItemDto,
 } from '@/lib/types/dto/matching';
+import type { BulkUpdateProductVariantDto } from '@/lib/services/products/products-detail.types';
 import type { MasterVersionDto } from '@/lib/types/dto/products';
 import type { LoadedEditor, LoadedVersion } from '../lib/save-plan';
 import { showVersion } from '../lib/version-address';
@@ -32,6 +33,7 @@ const mockCreateDraft = jest.fn();
 const mockDeleteDraft = jest.fn();
 const mockTakeOver = jest.fn();
 const mockUpdateVersion = jest.fn();
+const mockUpdateStatuses = jest.fn();
 const mockReplaceRules = jest.fn();
 const mockSaveMatchings = jest.fn();
 const mockPush = jest.fn();
@@ -101,7 +103,7 @@ jest.mock('@/lib/services/products/mutations', () => {
     useDeleteDraftProductVersion: mutation(() => mockDeleteDraft),
     useTakeOverDraftVersion: mutation(() => mockTakeOver),
     useUpdateMasterVersion: mutation(() => mockUpdateVersion),
-    useBulkUpdateDraftVariants: mutation(() => jest.fn()),
+    useBulkUpdateDraftVariants: mutation(() => mockUpdateStatuses),
     useReplaceVersionPricingRules: mutation(() => mockReplaceRules),
   };
 });
@@ -445,6 +447,15 @@ beforeEach(() => {
   });
   mockUpdateVersion.mockResolvedValue(draftVersion);
   mockTakeOver.mockResolvedValue({ id: 'ver-draft', draftOwnerId: 'me' });
+  mockUpdateStatuses.mockImplementation(
+    async ({ dto }: { dto: BulkUpdateProductVariantDto }) => ({
+      results: dto.updates.map(({ id }) => ({
+        originalId: id,
+        variantId: `copied-${id}`,
+        cowed: true,
+      })),
+    })
+  );
   mockReplaceRules.mockResolvedValue({
     basePriceRules: [],
     membershipPriceRules: [],
@@ -1668,6 +1679,33 @@ describe('쇼핑몰에 반영', () => {
     await act(async () => finish());
 
     expect(reopen).not.toHaveBeenCalled();
+  });
+
+  it('가격 규칙에 판매가가 없는 옵션을 판매 안 함으로 바꾸면 바로 반영할 수 있다', async () => {
+    const [rule] = active.rules?.basePriceRules ?? [];
+    const rules = {
+      basePriceRules: [
+        {
+          ...rule,
+          scopeType: 'with_option' as const,
+          scopeTargetIds: ['v-1'],
+          operationValue: 3000,
+        },
+      ],
+      membershipPriceRules: [],
+    };
+    mount({ version: draftVersion, rules, live: { ...active, rules } });
+    await openApply();
+    expect(await screen.findByText('아직 채울 곳이 있어요')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '닫기' }));
+
+    fireEvent.click(screen.getByRole('button', { name: '값2 더보기' }));
+    fireEvent.click(screen.getByRole('button', { name: '이 옵션 판매 안 함' }));
+    await openApply();
+
+    expect(await screen.findByText('값2 판매 여부')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '반영하기' })).toBeTruthy();
+    expect(screen.queryByText('가격 규칙')).toBeNull();
   });
 
   it('확인하지 못한 곳이 있고 바뀐 것을 못 찾았으면 반영하게 하지 않는다', async () => {

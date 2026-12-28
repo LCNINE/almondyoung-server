@@ -76,6 +76,7 @@ type EditorSave = {
   isTakenOver: () => boolean;
   getOwnerId: () => string | null | undefined;
   getLive: () => LoadedVersion | undefined;
+  getRules: () => LoadedVersion['rules'];
   getLinkConflicts: () => OptionConflict[];
   chooseLinks: (variantId: string, choice: HeldChoice) => Promise<void>;
   hasHeldStock: () => boolean;
@@ -350,6 +351,7 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
     isTakenOver: saver.isTakenOver,
     getOwnerId,
     getLive: saver.getLive,
+    getRules: saver.getRules,
     getLinkConflicts: saver.getLinkConflicts,
     chooseLinks,
     hasHeldStock: saver.hasHeldStock,

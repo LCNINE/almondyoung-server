@@ -92,7 +92,11 @@ import { useEditorSeed } from '../lib/use-editor-seed';
 import { useEditorSave } from '../lib/use-editor-save';
 import { useLeaveGuard } from '../lib/use-leave-guard';
 import { useUnsavedWork, type WorkKey } from '../lib/use-unsaved-work';
-import { findOldRows, hasTablePrices } from '../model/editor-diff';
+import {
+  findOldRows,
+  hasTablePrices,
+  withRulePrices,
+} from '../model/editor-diff';
 import { toEditorDraft, type EditorDraft } from '../model/editor-draft';
 import type { EditorRow } from '../model/editor-row';
 import { isOthersDraft } from '../model/editor-screen';
@@ -200,6 +204,7 @@ export function ProductEditor({
     isTakenOver,
     getOwnerId,
     getLive,
+    getRules,
     getLinkConflicts,
     chooseLinks,
     hasHeldStock,
@@ -250,6 +255,7 @@ export function ProductEditor({
     getVersionId: () => latestId.current,
     getOwnerId,
     getLive,
+    getRules,
     getDraft,
     flush,
     explainUnsaved,
@@ -277,7 +283,8 @@ export function ProductEditor({
     PRODUCT_LIST
   );
   const { info } = draft;
-  const items = getRemaining(draft, loaded);
+  const rules = getRules();
+  const items = getRemaining(draft, { ...loaded, rules });
   const readOnlyReason =
     viewOnlyReason ?? blockedReason(useUpdateMasterVersion);
   const readOnly = readOnlyReason !== null;
@@ -311,6 +318,13 @@ export function ProductEditor({
         ? findOldRows(before, { rows: draft.rows, groups: draft.groups })
         : undefined,
     [before, draft.rows, draft.groups]
+  );
+  const pricedRows = useMemo(
+    () =>
+      priceAccess === 'rules' || priceAccess === 'rulesRead'
+        ? withRulePrices({ rows: draft.rows, groups: draft.groups }, rules).rows
+        : draft.rows,
+    [priceAccess, draft.rows, draft.groups, rules]
   );
   const hasLivePrices = [live?.rules, loaded.rules].every(
     (rules) => rules && hasTablePrices(rules)
@@ -720,7 +734,7 @@ export function ProductEditor({
                     ref={tableRef}
                     productName={info.name}
                     groups={draft.groups}
-                    rows={draft.rows}
+                    rows={pricedRows}
                     newSkus={{
                       allowed:
                         blockedReason(

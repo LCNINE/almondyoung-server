@@ -71,6 +71,7 @@ type Input = {
   getVersionId: () => string;
   getOwnerId: () => string | null | undefined;
   getLive: () => LoadedVersion | undefined;
+  getRules: () => LoadedVersion['rules'];
   getDraft: () => EditorDraft;
   flush: () => Promise<void>;
   explainUnsaved: () => string[];
@@ -152,6 +153,7 @@ export function useApply({
   getVersionId,
   getOwnerId,
   getLive,
+  getRules,
   getDraft,
   flush,
   explainUnsaved,
@@ -205,7 +207,8 @@ export function useApply({
       () => false
     );
     const draft = getDraft();
-    const missing = getRemaining(draft, loaded).filter(
+    const rules = getRules();
+    const missing = getRemaining(draft, { ...loaded, rules }).filter(
       (item) => item.missing > 0 && !item.unknown
     );
 
@@ -257,13 +260,8 @@ export function useApply({
     );
     const seen = getLive() ?? loaded;
     const now = before ? { ...seen, version: before.version } : seen;
-    const mine = after
-      ? {
-          ...loaded,
-          version: { ...after.version, variants: loaded.version.variants },
-        }
-      : loaded;
-    const contents = listChanges(now, mine, draft);
+    const mine = after ? { ...loaded, rules, version: after.version } : loaded;
+    const contents = listChanges(now, mine, draft, rules);
     const overwritten = findOverwritten(live, now, contents);
     const changes = [
       ...contents,

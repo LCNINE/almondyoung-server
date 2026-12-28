@@ -565,24 +565,15 @@ function compareRows(
   ];
 }
 
-function withRulePrices(
+export function withRulePrices(
   { rows, groups }: RowsOf,
-  { version, rules }: LoadedVersion
+  rules: LoadedVersion['rules']
 ): RowsOf {
   if (!rules) {
     return { rows, groups };
   }
 
   const isTable = hasTablePrices(rules);
-  const variantIds = new Map(
-    version.variants.map((variant) => [
-      variant.optionValues
-        .map((value) => value.id)
-        .sort()
-        .join('.'),
-      variant.id,
-    ])
-  );
 
   return {
     groups,
@@ -591,15 +582,12 @@ function withRulePrices(
         return { ...row, membershipPrice: row.membershipPrice ?? row.price };
       }
 
-      const id = toRowId(row, groups);
-      const combination = id === 'single' ? '' : id;
-
       return {
         ...row,
         ...calculatePrices(
           rules,
-          variantIds.get(combination) ?? '',
-          combination.split('.')
+          row.variantId ?? '',
+          toRowId(row, groups).split('.')
         ),
       };
     }),
@@ -609,7 +597,8 @@ function withRulePrices(
 export function listChanges(
   active: LoadedVersion,
   loaded: LoadedVersion,
-  after: EditorDraft
+  after: EditorDraft,
+  rules = loaded.rules
 ): EditorChange[] {
   const before = toEditorDraft(active);
   const isTable = [active.rules, loaded.rules].every(
@@ -639,8 +628,8 @@ export function listChanges(
     ...compareGroups(before.groups, after.groups),
     ...compareRules(active, loaded),
     ...compareRows(
-      isTable ? before : withRulePrices(before, active),
-      isTable ? after : withRulePrices(after, loaded),
+      isTable ? before : withRulePrices(before, active.rules),
+      isTable ? after : withRulePrices(after, rules),
       shown
     ),
   ];

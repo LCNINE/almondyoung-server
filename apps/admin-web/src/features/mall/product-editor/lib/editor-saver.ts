@@ -118,6 +118,7 @@ type EditorSaver = {
   isAppliedElsewhere: () => boolean;
   isTakenOver: () => boolean;
   getLive: () => LoadedVersion | undefined;
+  getRules: () => PricingRulesResponseDto | null;
   getLinkConflicts: () => OptionConflict[];
   chooseLinks: (variantId: string, choice: HeldChoice) => void;
   hasHeldStock: () => boolean;
@@ -683,6 +684,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     isTakenOver: () => isTakenOver,
 
     getLive: () => live,
+    getRules: () => saved.rules,
 
     getLinkConflicts: () =>
       listConflicts({ form: assignIds(getForm(), saved), saved }),

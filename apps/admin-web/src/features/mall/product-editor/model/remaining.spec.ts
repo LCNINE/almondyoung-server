@@ -74,6 +74,45 @@ describe('getRemaining', () => {
     expect(missingOf(loaded)).toEqual({ price: 1 });
   });
 
+  it('가격 규칙이 있어도 지금 파는 옵션의 판매가만 센다', () => {
+    const loaded = loadedFixture();
+    const { rows } = toEditorDraft(loaded);
+    const [first] = loaded.rules?.basePriceRules ?? [];
+    first.operationType = 'offset';
+    loaded.rules?.basePriceRules.pop();
+
+    expect(
+      missingOf(loaded, {
+        rows: rows.map((row, index) => ({ ...row, active: index === 0 })),
+      })
+    ).toEqual({});
+    expect(
+      missingOf(loaded, {
+        rows: rows.map((row) => ({ ...row, active: false })),
+      })
+    ).toEqual({ price: 1 });
+    expect(
+      missingOf(loaded, {
+        rows: [...rows, { ...rows[1], key: 'new', variantId: null }],
+      })
+    ).toEqual({ price: 2 });
+  });
+
+  it('옵션 이름에 건 가격 규칙은 새로 넣은 옵션에도 셈한다', () => {
+    const loaded = loadedFixture();
+    const { rows } = toEditorDraft(loaded);
+    loaded.rules?.basePriceRules.forEach((rule, index) => {
+      rule.scopeType = 'with_option';
+      rule.scopeTargetIds = [`v-${index + 1}`];
+    });
+
+    expect(
+      missingOf(loaded, {
+        rows: rows.map((row) => ({ ...row, variantId: null })),
+      })
+    ).toEqual({});
+  });
+
   it('이름, 카테고리, 사진, 상세설명이 비면 알려 준다', () => {
     const version = versionFixture({
       name: '',

@@ -473,6 +473,22 @@ export const OptionRow = memo(function OptionRow({
 
         {priceAccess === 'rules' || priceAccess === 'rulesRead' ? (
           <TableCell colSpan={2} className={cn(dim)}>
+            <div className="mb-1 grid grid-cols-2 gap-4">
+              <PriceValue
+                row={row}
+                name={name}
+                field="price"
+                access="read"
+                actions={actions}
+              />
+              <PriceValue
+                row={row}
+                name={name}
+                field="membershipPrice"
+                access="read"
+                actions={actions}
+              />
+            </div>
             {priceAccess === 'rules' ? (
               <Button
                 type="button"
