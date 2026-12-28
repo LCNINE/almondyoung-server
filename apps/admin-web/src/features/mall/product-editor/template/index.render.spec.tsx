@@ -59,7 +59,7 @@ let mockStaffNames: {
 };
 let mockMe: string | undefined = 'me';
 let mockBlock: WriteBlock | null = null;
-const mockGetDraftLeft = () => null;
+const mockIsDraftLeft = () => false;
 let mockUsesRealDescription = false;
 let mockHeldStock = false;
 let mockLinked = false;
@@ -221,7 +221,7 @@ jest.mock('../lib/use-editor-save', () => ({
         ),
       isReady: () => true,
       getContentChange: () => mockContentChange,
-      getDraftLeft: mockGetDraftLeft,
+      isDraftLeft: mockIsDraftLeft,
       reportRefusal: mockReportRefusal,
       getLive: () => undefined,
       getRules: () =>

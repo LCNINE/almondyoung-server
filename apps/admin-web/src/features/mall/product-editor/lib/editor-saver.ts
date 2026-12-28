@@ -17,7 +17,6 @@ import type {
 import { parseServerError } from '@/lib/api/server-error';
 import type { EditorRow } from '../model/editor-row';
 import type { NamedSku } from '../model/match-sku';
-import { compareExtras, type VersionExtras } from '../model/editor-diff';
 import { readTakenNames, type TakenName } from '../model/new-sku';
 import { isUnlinked } from '../model/stock-links';
 import { readChangedVariants } from './apply-refusals';
@@ -36,7 +35,6 @@ import {
   followPrices,
   hasOnlyOptions,
   isSameContent,
-  isUntouchedCopy,
   listConflicts,
   listHeld,
   noteStored,
@@ -75,8 +73,6 @@ export type EditorSaveApi = {
   createDraft(): Promise<void>;
   claimDraft(): Promise<void>;
   adoptDraft(): Promise<boolean>;
-  removeDraft(): Promise<void>;
-  readExtras(openedId?: string): Promise<VersionExtras>;
   readVersion(openedId?: string): Promise<MasterVersionDetailDto>;
   readRules(openedId?: string): Promise<PricingRulesResponseDto>;
   updateVersion(dto: UpdateMasterVersionDto): Promise<MasterVersionDetailDto>;
@@ -147,8 +143,6 @@ export const BLOCK_REASONS: Record<WriteBlock, string> = {
     '다른 곳에서 상품이 바뀌어서 저장을 멈췄어요. 상품을 다시 열어 주세요.',
 };
 
-export type DraftLeft = 'kept' | 'unsure';
-
 type EditorSaver = {
   save: () => Promise<boolean>;
   getHeld: () => HeldInput[];
@@ -157,7 +151,7 @@ type EditorSaver = {
   getUnknownRows: () => ReadonlySet<string>;
   isReady: () => boolean;
   getContentChange: () => ContentChange | null;
-  getDraftLeft: () => DraftLeft | null;
+  isDraftLeft: () => boolean;
   requireDraft: () => void;
   allowDraft: () => void;
   getDraftError: () => unknown;
@@ -261,7 +255,6 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     hasDraft && !loaded.version.draftOwnerId && !loaded.version.bulkSessionId;
   let isUnread = false;
   let hasMade = false;
-  let draftLeft: DraftLeft | null = null;
   let contentChange: ContentChange | null = null;
   let needsDraft = false;
   let draftError: Error | null = null;
@@ -414,34 +407,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     return { version, rules, matchings };
   }
 
-  async function isUntouched(parent: LoadedVersion): Promise<boolean> {
-    if (!parent.rules || !parent.matchings) {
-      return false;
-    }
-
-    const [made, before, after] = await Promise.all([
-      readAgain(parent),
-      api.readExtras(parent.version.id),
-      api.readExtras(),
-    ]);
-
-    return (
-      isUntouchedCopy(parent, made) && compareExtras(before, after).length === 0
-    );
-  }
-
-  async function removeMade(parent: LoadedVersion): Promise<DraftLeft | null> {
-    if (!(await isUntouched(parent).catch(() => false))) {
-      return 'kept';
-    }
-
-    return api.removeDraft().then(
-      () => null,
-      () => 'unsure'
-    );
-  }
-
-  async function checkOpened(isJustMade: boolean) {
+  async function checkOpened() {
     const { id, status } = loaded.version;
     const twin = loaded.live?.version.id === id ? null : (loaded.live ?? null);
     const [own, sold] = await Promise.all([
@@ -452,10 +418,6 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     const isOnSale = sold?.version.status === twin?.version.status;
 
     if (!isOnSale || !isSameContent(loaded, now)) {
-      if (hasMade) {
-        draftLeft = isJustMade ? await removeMade(own) : 'kept';
-      }
-
       contentChange = own.version.status === status ? 'edited' : 'replaced';
       stop = 'contentChanged';
 
@@ -465,12 +427,10 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     isUnread = false;
   }
 
-  async function makeDraft(): Promise<boolean> {
+  async function makeDraft(): Promise<void> {
     if (draftError) {
       throw draftError;
     }
-
-    const isFirstTry = !isDraftInDoubt;
 
     try {
       const isAdopted = isDraftInDoubt && (await api.adoptDraft());
@@ -494,13 +454,9 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     hasDraft = true;
     hasMade = true;
     saved = submitVersion(saved);
-
-    return isFirstTry;
   }
 
   async function prepareDraft(form: EditorForm): Promise<boolean> {
-    let isJustMade = false;
-
     if (!hasDraft || isOwnerless) {
       if (accessOf('version') === 'denied' || !(needsDraft || hasEdits(form))) {
         return false;
@@ -512,14 +468,14 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
         await api.claimDraft();
         isOwnerless = false;
       } else {
-        isJustMade = await makeDraft();
+        await makeDraft();
       }
 
       isUnread = true;
     }
 
     if (isUnread) {
-      await checkOpened(isJustMade);
+      await checkOpened();
     }
 
     return true;
@@ -936,7 +892,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
 
     isReady,
     getContentChange: () => contentChange,
-    getDraftLeft: () => draftLeft,
+    isDraftLeft: () => contentChange !== null && hasMade,
 
     requireDraft: () => {
       needsDraft = true;

@@ -16,7 +16,6 @@ import { useBulkUpsertVariantMatching } from '@/lib/services/matching/mutations'
 import {
   useBulkUpdateDraftVariants,
   useCreateMasterDraftVersion,
-  useDeleteDraftProductVersion,
   useReplaceVersionPricingRules,
   useTakeOverDraftVersion,
   useUpdateMasterVersion,
@@ -29,7 +28,6 @@ import {
   NOT_READY,
   createEditorSaver,
   type ContentChange,
-  type DraftLeft,
   type EditorSaverInput,
   type NewSkuResult,
   type StoredStock,
@@ -49,8 +47,6 @@ import type {
   StepAccess,
 } from './save-plan';
 import { WriteBlocked, trackWrite } from './open-writes';
-import { readExtras } from './read-extras';
-import { removeDraft } from './remove-draft';
 import { createSaveQueue, type SaveState } from './save-queue';
 
 type EditorSaveInput = Pick<
@@ -81,7 +77,7 @@ type EditorSave = {
   sendOverOwner: SaveWith;
   isReady: () => boolean;
   getContentChange: () => ContentChange | null;
-  getDraftLeft: () => DraftLeft | null;
+  isDraftLeft: () => boolean;
   getDraftError: () => unknown;
   block: WriteBlock | null;
   getBlock: () => WriteBlock | null;
@@ -110,7 +106,6 @@ function toAccess(state: CanState): StepAccess {
 
 export function useEditorSave(input: EditorSaveInput): EditorSave {
   const { mutateAsync: createDraftVersion } = useCreateMasterDraftVersion();
-  const { mutateAsync: deleteDraft } = useDeleteDraftProductVersion();
   const { mutateAsync: takeOver } = useTakeOverDraftVersion();
   const { mutateAsync: updateVersion } = useUpdateMasterVersion();
   const { mutateAsync: updateVariants } = useBulkUpdateDraftVariants();
@@ -170,11 +165,6 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
           );
           ownerId = taken.draftOwnerId;
         },
-        removeDraft: () =>
-          removeDraft({ masterId, versionId, ownerId }, (draft) =>
-            sendStep(() => deleteDraft(draft))
-          ),
-        readExtras: (id = versionId) => readExtras(masterId, id),
         adoptDraft: async () => {
           const { userId } = latest.current;
 
@@ -432,7 +422,7 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
     sendOverOwner,
     isReady: saver.isReady,
     getContentChange: saver.getContentChange,
-    getDraftLeft: saver.getDraftLeft,
+    isDraftLeft: saver.isDraftLeft,
     getDraftError: saver.getDraftError,
     block: saver.getBlock(input.viewOnly),
     getBlock: saver.getBlock,

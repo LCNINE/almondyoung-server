@@ -696,58 +696,15 @@ describe('판매 중 상품 고치기', () => {
       return jest.mocked(toast.error).mock.calls;
     }
 
-    it('아무것도 저장하지 않고, 방금 만든 드래프트를 지운 뒤 판매 중인 상품을 다시 연다', async () => {
-      mockDeleteDraft.mockResolvedValue({});
+    it('아무것도 저장하거나 지우지 않고, 판매 중인 상품을 다시 열며 남은 드래프트를 알려 준다', async () => {
       const [[title, options]] = await openChanged();
 
-      expect(mockDeleteDraft.mock.calls).toEqual([
-        [{ masterId: 'm-1', versionId: 'ver-draft' }],
-      ]);
+      expect(mockDeleteDraft).not.toHaveBeenCalled();
       expect(title).toBe('그 사이 다른 곳에서 이 상품을 바꿨어요.');
-      expect(options?.description).not.toMatch(/드래프트/);
+      expect(options?.description).toMatch(
+        /방금 만든 드래프트가 남아 있어요\. 고친 내용은 들어 있지 않아요\. 다시 연 화면 위쪽의 쓰던 드래프트나 버전 보기에서 찾을 수 있어요\.$/
+      );
       expect(screen.getByText('1,500원')).toBeTruthy();
-    });
-
-    it('방금 만든 드래프트를 지우지 못했으면 그렇다고 알리고 판매 중인 상품을 다시 연다', async () => {
-      mockDeleteDraft.mockRejectedValue(new Error('timeout'));
-      const [[, options]] = await openChanged();
-
-      expect(options?.description).toMatch(
-        /방금 만든 드래프트를 지우지 못해서 남아 있을 수 있어요\. 다시 연 화면 위쪽/
-      );
-    });
-
-    it('그 사이 드래프트에 저장된 가격이 있으면 남겨 두고 어디서 볼 수 있는지 알린다', async () => {
-      pricing.getRules.mockImplementation(async (id) => ({
-        basePriceRules: (active.rules?.basePriceRules ?? []).map((rule) => ({
-          ...rule,
-          operationValue: id === 'ver-draft' ? 7000 : rule.operationValue,
-        })),
-        membershipPriceRules: [],
-      }));
-      const [[, options]] = await openChanged();
-
-      expect(mockDeleteDraft).not.toHaveBeenCalled();
-      expect(options?.description).toMatch(
-        /방금 만든 드래프트는 지우지 않고 남겨 뒀어요\. 다시 연 화면 위쪽의 쓰던 드래프트에서 볼 수 있어요/
-      );
-    });
-
-    it('방금 만든 드래프트를 그 사이 다른 직원이 이어받았으면 지우지 않는다', async () => {
-      mockCreateDraft.mockImplementation(async () => {
-        addDraft();
-        tree = tree.map((version) =>
-          version.id === 'ver-draft'
-            ? { ...version, draftOwnerId: 'staff-1' }
-            : version
-        );
-
-        return { id: 'ver-draft', draftOwnerId: 'me' };
-      });
-      const [[, options]] = await openChanged();
-
-      expect(mockDeleteDraft).not.toHaveBeenCalled();
-      expect(options?.description).toMatch(/남아 있을 수 있어요/);
     });
   });
 

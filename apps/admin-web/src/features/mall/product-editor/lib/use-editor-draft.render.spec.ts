@@ -45,7 +45,6 @@ jest.mock('@/lib/services/inventory/mutations', () => ({
 }));
 jest.mock('@/lib/services/products/mutations', () => ({
   useCreateMasterDraftVersion: () => ({ mutateAsync: mockCreateDraft }),
-  useDeleteDraftProductVersion: () => ({ mutateAsync: jest.fn() }),
   useTakeOverDraftVersion: () => ({ mutateAsync: mockTakeOver }),
   useUpdateMasterVersion: () => ({ mutateAsync: mockUpdateVersion }),
   useBulkUpdateDraftVariants: () => ({ mutateAsync: jest.fn() }),
