@@ -160,7 +160,7 @@ describe('발주 입고 취소 본문 검증', () => {
     await expect(send({})).resolves.toEqual({ idempotencyKey: 'key' });
     await expect(send({ quantity: 3 })).resolves.toEqual({ idempotencyKey: 'key', quantity: 3 });
 
-    for (const quantity of [1.5, 0, '3']) {
+    for (const quantity of [null, 1.5, 0, '3']) {
       await expect(send({ quantity })).rejects.toThrow(BadRequestException);
     }
   });

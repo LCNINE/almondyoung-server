@@ -136,7 +136,7 @@ export class CancelPurchaseOrderReceiptLineDto extends WarehouseOperationVersion
   idempotencyKey: string;
 
   @ApiPropertyOptional({ description: '취소할 수량. 비우면 적치·회송·취소가 없는 줄 전체를 취소한다', minimum: 1 })
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @IsInt()
   @Min(1)
   quantity?: number;

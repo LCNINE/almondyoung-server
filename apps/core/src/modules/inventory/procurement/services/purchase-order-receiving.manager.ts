@@ -251,14 +251,14 @@ export class PurchaseOrderReceivingManager {
     actorId?: string,
   ): Promise<PurchaseOrderReceiptCancelResponseDto> {
     const endpoint = warehouseEndpoint('purchase_order.receipt.cancel', dto);
-    const quantity = dto.quantity ?? undefined;
+    const { quantity } = dto;
 
     // 수량이 없으면 본문 모양이 예전과 같아야 배포 전에 보낸 요청의 재시도가 같은 요청으로 읽힌다.
     return this.idempotency.withIdempotency(
       endpoint,
       dto.idempotencyKey,
       dto.contractVersion === 2
-        ? warehouseRequest({ ...dto, quantity, receiptLineId } as CancelPurchaseOrderReceiptLineDto, actorId)
+        ? warehouseRequest({ ...dto, receiptLineId } as CancelPurchaseOrderReceiptLineDto, actorId)
         : { receiptLineId, ...(quantity !== undefined && { quantity }) },
       async (trx) => {
         const [link] = await trx
