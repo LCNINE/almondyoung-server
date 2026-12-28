@@ -532,6 +532,7 @@ export class InboundService {
             quantity: dto.quantity,
             reason: dto.reason,
             eventKey: `${warehouseEndpoint('inbound.return', dto)}:${dto.idempotencyKey}`,
+            expectedWarehouseId: dto.expectedWarehouseId,
           },
           tx,
         );
@@ -560,6 +561,7 @@ export class InboundService {
                 receiptLineId: dto.lineId,
                 quantity: dto.quantity,
                 eventKey: `${warehouseEndpoint('inbound.cancel', dto)}:${dto.idempotencyKey}`,
+                expectedWarehouseId: dto.expectedWarehouseId,
                 expected: { source: 'direct' },
               },
               tx,

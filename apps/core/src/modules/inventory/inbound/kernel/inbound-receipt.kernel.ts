@@ -16,6 +16,8 @@ import { lockProductVariantsForSkus } from '../../product-sellable-quantity/serv
 
 export type DirectArrivalMethod = 'simple' | 'simple_fullscan' | 'individual';
 export type InboundReceiptSource = 'direct' | 'purchase_order' | 'inbound_shipment';
+export const LINE_CHANGED_MESSAGE = '입고 수량이나 창고가 바뀌었어요. 새로 불러온 뒤 다시 해 주세요';
+export const LINE_MOVED_MESSAGE = '이 입고는 다른 창고로 옮겨졌어요. 새로 불러온 뒤 다시 해 주세요';
 export const ORIGIN_CLOSED_MESSAGE = '받은 자리를 지금은 쓰지 않아서 늘릴 수 없어요. 직접 입고로 받아 주세요';
 
 /** 라인 출처별로 «어디서 취소해야 하는지» 안내한다. cancelLine 의 source 불일치 409 문구. */
@@ -62,8 +64,10 @@ export interface RecordArrivalResult {
 
 export interface CancelLineInput {
   receiptLineId: string;
-  /** 비우면 손대지 않은 줄 전체만 취소한다. 넘기면 원위치에 남은 수량 안에서 그만큼 취소한다. */
+  /** 비우면 손대지 않은 줄 전체만 취소하고, 고친 적이 있으면 거절한다. 넘기면 원위치에 남은 수량 안에서 그만큼 취소한다. */
   quantity?: number;
+  /** 화면에서 본 창고. 넘기면 그 뒤에 창고가 바뀌었을 때 거절한다. */
+  expectedWarehouseId?: string;
   /** 역분개하지 않을 때 쓰는 원장 이벤트의 멱등 키. */
   eventKey?: string;
   expected: { source: InboundReceiptSource };
@@ -118,6 +122,8 @@ export interface ReturnLineInput {
   quantity: number;
   reason?: string;
   eventKey: string;
+  /** 화면에서 본 창고. 넘기면 그 뒤에 창고가 바뀌었을 때 거절한다. */
+  expectedWarehouseId?: string;
 }
 
 /**
@@ -269,7 +275,7 @@ export class InboundReceiptKernel {
 
   /**
    * 취소 — 원위치에 남은 수량만큼. 입고한 날은 따지지 않는다. 손대지 않은 기록을 전부 취소하면 원 RECEIVE 이벤트를 역분개하고,
-   * 아니면 원 이벤트를 가리키는 ADJUST_DOWN 으로 그만큼만 뺀다. 회차의 모든 라인이 취소되면 회차를 voided 로 돌린다.
+   * 아니면 원 이벤트를 가리키는 ADJUST_DOWN 으로 그만큼만 뺀다. 수량을 안 보낸 요청은 고친 기록이면 거절한다. 회차의 모든 라인이 취소되면 회차를 voided 로 돌린다.
    * 회차 라인을 **FOR UPDATE** 로 잠근다 — 현행은 잠그지 않고 읽어 적치·회송과 동시에 들어오면 카운터
    * 검증이 샜다(스펙 §7.1).
    *
@@ -281,6 +287,7 @@ export class InboundReceiptKernel {
       throw new ConflictException(CANCEL_ROUTE_MESSAGE[line.source]);
     }
     const receipt = await this.loadReceipt(line.receiptId, tx);
+    this.assertExpectedWarehouse(receipt, input.expectedWarehouseId);
     const originLocationId = this.requireOrigin(line);
     const quantity = this.requireCancelQuantity(line, input.quantity);
     if (!line.eventId) {
@@ -294,7 +301,12 @@ export class InboundReceiptKernel {
       originLocationId,
       quantity,
     };
-    const eventId = (await this.isWholeUneditedReceive(target, tx))
+    const unedited = await this.isWholeUneditedReceive(target, tx);
+    if (input.quantity === undefined && !unedited) {
+      throw new ConflictError(LINE_CHANGED_MESSAGE);
+    }
+
+    const eventId = unedited
       ? await this.reverseReceive(target, tx)
       : await this.reduceReceive(target, input.eventKey, tx);
 
@@ -510,6 +522,12 @@ export class InboundReceiptKernel {
         .update(wmsTables.inboundReceipts)
         .set({ status: 'voided', totalQuantity: 0 })
         .where(eq(wmsTables.inboundReceipts.id, receiptId));
+    }
+  }
+
+  private assertExpectedWarehouse(receipt: InboundReceipt, expectedWarehouseId: string | undefined): void {
+    if (expectedWarehouseId !== undefined && expectedWarehouseId.toLowerCase() !== receipt.warehouseId.toLowerCase()) {
+      throw new ConflictError(LINE_MOVED_MESSAGE);
     }
   }
 
@@ -882,6 +900,7 @@ export class InboundReceiptKernel {
   async returnLine(input: ReturnLineInput, tx: DbTx): Promise<void> {
     const line = await this.lockLine(input.receiptLineId, tx);
     const receipt = await this.loadReceipt(line.receiptId, tx);
+    this.assertExpectedWarehouse(receipt, input.expectedWarehouseId);
     const originLocationId = this.requireOrigin(line);
 
     if (input.quantity <= 0 || input.quantity > this.remainingAtOrigin(line)) {

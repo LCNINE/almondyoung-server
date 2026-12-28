@@ -406,6 +406,25 @@ it('입고 취소의 마지막 수정은 없어도 되고, 있으면 uuid 나 nu
   await expect(send({ lastEditId: 'edit' })).rejects.toThrow(BadRequestException);
 });
 
+it.each([CancelInboundDto, ReturnInboundDto])(
+  '%p 의 본 창고는 없어도 되고 옛 기본 창고 id 도 받는다',
+  async (metatype) => {
+    const send = (extra: object) =>
+      createGlobalValidationPipe().transform(
+        { lineId: randomUUID(), quantity: 1, idempotencyKey: 'key', ...extra },
+        { type: 'body', metatype },
+      ) as Promise<unknown>;
+    const expectedWarehouseId = '00000000-0000-0000-0000-000000000001';
+
+    expect(JSON.stringify(await send({}))).toMatch(/^\{"lineId":"[^"]+","quantity":1,"idempotencyKey":"key"\}$/);
+    await expect(send({ expectedWarehouseId })).resolves.toMatchObject({ expectedWarehouseId });
+
+    for (const wrong of ['warehouse', null, '']) {
+      await expect(send({ expectedWarehouseId: wrong })).rejects.toThrow(BadRequestException);
+    }
+  },
+);
+
 describe('InboundController 취소한 사람', () => {
   it.each(['cancelInbound', 'cancelPutaway'] as const)(
     '%s 는 옛 계약의 요청이어도 로그인한 사람을 넘긴다',

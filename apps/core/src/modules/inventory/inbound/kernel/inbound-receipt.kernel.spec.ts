@@ -380,10 +380,13 @@ function buildRemoval(
       getAvailability: () => Promise.resolve({ onHandQty, inboundPendingQty: onHandQty, batchControlledQty: 0 }),
     } as never,
   );
-  const cancel = (quantity?: number, eventKey = 'cancel-key') =>
-    kernel.cancelLine({ receiptLineId: 'line', quantity, eventKey, expected: { source: 'direct' } }, tx as never);
-  const giveBack = (quantity: number) =>
-    kernel.returnLine({ receiptLineId: 'line', quantity, eventKey: 'return-key' }, tx as never);
+  const cancel = (quantity?: number, eventKey = 'cancel-key', expectedWarehouseId?: string) =>
+    kernel.cancelLine(
+      { receiptLineId: 'line', quantity, eventKey, expectedWarehouseId, expected: { source: 'direct' } },
+      tx as never,
+    );
+  const giveBack = (quantity: number, expectedWarehouseId?: string) =>
+    kernel.returnLine({ receiptLineId: 'line', quantity, eventKey: 'return-key', expectedWarehouseId }, tx as never);
 
   return { cancel, giveBack, line, receipt, logs, steps, eventStore };
 }
@@ -463,14 +466,47 @@ describe('InboundReceiptKernel.cancelLine', () => {
     ]);
   });
 
-  it.each([10, undefined])('고친 적이 있는 기록을 전부 취소하면(수량 %s) 역분개하지 않는다', async (quantity) => {
+  it('고친 적이 있는 기록을 수량을 적어 전부 취소하면 역분개하지 않는다', async () => {
     for (const options of [{ corrected: true }, { eventQuantity: 7 }]) {
       const { cancel, receipt, eventStore } = buildRemoval({}, options);
 
-      await expect(cancel(quantity)).resolves.toEqual({ skuId: 'sku', eventId: 'adjusted', quantity: 10 });
+      await expect(cancel(10)).resolves.toEqual({ skuId: 'sku', eventId: 'adjusted', quantity: 10 });
       expect(eventStore.reverseEvent).not.toHaveBeenCalled();
       expect(receipt.status).toBe('voided');
     }
+  });
+
+  it.each([
+    ['7개에서 10개로 늘리기만 한', { eventQuantity: 7, corrected: true }],
+    ['창고를 옮기기만 한', { corrected: true }],
+  ])('%s 줄은 수량을 안 보내면 409 이고 아무것도 쓰지 않는다', async (_name, options) => {
+    const { cancel, line, logs, eventStore } = buildRemoval({}, options);
+    const canceled = cancel();
+
+    await expect(canceled).rejects.toBeInstanceOf(ConflictError);
+    await expect(canceled).rejects.toThrow('입고 수량이나 창고가 바뀌었어요. 새로 불러온 뒤 다시 해 주세요');
+    expect(line.canceledQty).toBe(0);
+    expect(logs).toEqual([]);
+    expect(eventStore.reverseEvent).not.toHaveBeenCalled();
+    expect(eventStore.createEvent).not.toHaveBeenCalled();
+  });
+
+  it('본 창고가 지금 회차의 창고와 다르면 줄과 회차만 잠그고 409 다', async () => {
+    const { cancel, line, steps } = buildRemoval();
+    const canceled = cancel(10, 'key', 'old-warehouse');
+
+    await expect(canceled).rejects.toBeInstanceOf(ConflictError);
+    await expect(canceled).rejects.toThrow('이 입고는 다른 창고로 옮겨졌어요. 새로 불러온 뒤 다시 해 주세요');
+    expect(line.canceledQty).toBe(0);
+    expect(steps).toEqual(['line update', 'receipt no key update']);
+  });
+
+  it('본 창고가 같으면 대소문자가 달라도 취소한다', async () => {
+    const { cancel, line } = buildRemoval();
+
+    await cancel(10, 'key', 'WAREHOUSE');
+
+    expect(line.canceledQty).toBe(10);
   });
 
   it('3개를 취소한 뒤 남은 7개를 취소하면 7개만 빼고 회차를 무효로 돌린다', async () => {
@@ -546,6 +582,19 @@ describe('InboundReceiptKernel.returnLine', () => {
     missing.eventStore.createEvent.mockResolvedValue(undefined);
     await expect(missing.giveBack(1)).rejects.toThrow('return event was not created');
     expect(missing.logs).toEqual([]);
+  });
+
+  it('본 창고가 지금 회차의 창고와 다르면 회송하지 않고 409 다', async () => {
+    const { giveBack, line, steps } = buildRemoval();
+    const returned = giveBack(1, 'old-warehouse');
+
+    await expect(returned).rejects.toBeInstanceOf(ConflictError);
+    await expect(returned).rejects.toThrow('이 입고는 다른 창고로 옮겨졌어요. 새로 불러온 뒤 다시 해 주세요');
+    expect(line.returnedQty).toBe(0);
+    expect(steps).toEqual(['line update', 'receipt no key update']);
+
+    await giveBack(1, 'warehouse');
+    expect(line.returnedQty).toBe(1);
   });
 
   it('남은 수량보다 많이 회송할 수 없다', async () => {

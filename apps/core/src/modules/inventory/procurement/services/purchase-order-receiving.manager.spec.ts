@@ -155,6 +155,14 @@ describe('PurchaseOrderReceivingManager.cancelReceiptLine', () => {
     expect(jest.mocked(withStockEventEdits).mock.lastCall?.[1]).toMatchObject({ lastEditId: null });
   });
 
+  it('본 창고를 커널에 넘긴다', async () => {
+    const { cancel, cancelLine } = build();
+
+    await cancel({ idempotencyKey: 'key', expectedWarehouseId: 'warehouse' });
+
+    expect(cancelLine.mock.calls[0][0]).toMatchObject({ expectedWarehouseId: 'warehouse' });
+  });
+
   it('v2 의 가장 긴 키로도 원장 키 칸(128자)을 넘지 않는다', async () => {
     const { cancel, cancelLine } = build();
 
@@ -181,6 +189,12 @@ describe('PurchaseOrderReceivingManager.cancelReceiptLine', () => {
       { contractVersion: 2, lastEditId: undefined },
       '{"actorId":"actor","receiptLineId":"receipt-line"}',
     ],
+    [
+      'v1 본 창고',
+      { expectedWarehouseId: 'warehouse' },
+      '{"receiptLineId":"receipt-line","expectedWarehouseId":"warehouse"}',
+    ],
+    ['본 창고 undefined', { expectedWarehouseId: undefined }, '{"receiptLineId":"receipt-line"}'],
     ['수량 undefined', { quantity: undefined }, '{"receiptLineId":"receipt-line"}'],
     [
       'v2 수량 undefined',
@@ -278,6 +292,16 @@ describe('발주 입고 취소 본문 검증', () => {
     await expect(send({ lastEditId })).resolves.toEqual({ idempotencyKey: 'key', lastEditId });
     await expect(send({ lastEditId: null })).resolves.toEqual({ idempotencyKey: 'key', lastEditId: null });
     await expect(send({ lastEditId: 'edit' })).rejects.toThrow(BadRequestException);
+  });
+
+  it('본 창고는 없어도 되고, 있으면 옛 기본 창고 id 도 받는다', async () => {
+    const expectedWarehouseId = '00000000-0000-0000-0000-000000000001';
+
+    await expect(send({ expectedWarehouseId })).resolves.toEqual({ idempotencyKey: 'key', expectedWarehouseId });
+
+    for (const wrong of ['warehouse', null]) {
+      await expect(send({ expectedWarehouseId: wrong })).rejects.toThrow(BadRequestException);
+    }
   });
 
   it('수량은 없어도 되고, 있으면 1 이상의 정수다', async () => {

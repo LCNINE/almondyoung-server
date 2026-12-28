@@ -258,9 +258,9 @@ export class PurchaseOrderReceivingManager {
     actorId?: string,
   ): Promise<PurchaseOrderReceiptCancelResponseDto> {
     const endpoint = warehouseEndpoint('purchase_order.receipt.cancel', dto);
-    const { quantity, lastEditId } = dto;
+    const { quantity, lastEditId, expectedWarehouseId } = dto;
 
-    // 수량과 마지막 수정이 없으면 본문 모양이 예전과 같아야 배포 전에 보낸 요청의 재시도가 같은 요청으로 읽힌다.
+    // 새로 생긴 선택값이 없으면 본문 모양이 예전과 같아야 배포 전에 보낸 요청의 재시도가 같은 요청으로 읽힌다.
     return this.idempotency.withIdempotency(
       endpoint,
       dto.idempotencyKey,
@@ -270,6 +270,7 @@ export class PurchaseOrderReceivingManager {
             receiptLineId,
             ...(quantity !== undefined && { quantity }),
             ...(lastEditId !== undefined && { lastEditId }),
+            ...(expectedWarehouseId !== undefined && { expectedWarehouseId }),
           },
       async (trx) => {
         const link = await this.findReceiptLink(receiptLineId, trx);
@@ -282,6 +283,7 @@ export class PurchaseOrderReceivingManager {
               receiptLineId,
               quantity,
               eventKey: `${endpoint}:${dto.idempotencyKey}`,
+              expectedWarehouseId,
               expected: { source: 'purchase_order' },
             },
             trx,

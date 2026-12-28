@@ -161,6 +161,33 @@ describe('InboundService 취소 내역', () => {
     expect(JSON.stringify((withIdempotency.mock.calls[0] as unknown[])[2])).toBe(expected);
   });
 
+  it.each([
+    [{}, '{"lineId":"line","quantity":3,"idempotencyKey":"k"}'],
+    [{ expectedWarehouseId: 'w' }, '{"lineId":"line","quantity":3,"idempotencyKey":"k","expectedWarehouseId":"w"}'],
+    [{ contractVersion: 2 as const }, '{"actorId":"actor","lineId":"line","quantity":3}'],
+  ])('%j 를 더한 취소와 회송은 본 창고를 보낸 때만 멱등 본문이 달라진다', async (extra, expected) => {
+    for (const method of ['cancelInbound', 'returnInbound'] as const) {
+      const { svc, withIdempotency } = build();
+
+      await svc[method]({ lineId: 'line', quantity: 3, idempotencyKey: 'k', ...extra }, undefined, 'actor');
+
+      expect(JSON.stringify((withIdempotency.mock.calls[0] as unknown[])[2])).toBe(expected);
+    }
+  });
+
+  it('본 창고를 취소와 회송 커널에 넘긴다', async () => {
+    const cancelLine = jest.fn<void, unknown[]>();
+    const returnLine = jest.fn<void, unknown[]>();
+    const { svc } = buildCancel({ cancelLine, returnLine });
+    const dto = { lineId: 'line', quantity: 3, idempotencyKey: 'k', expectedWarehouseId: 'w' };
+
+    await svc.cancelInbound(dto);
+    await svc.returnInbound(dto);
+
+    expect(cancelLine.mock.calls[0][0]).toMatchObject({ expectedWarehouseId: 'w' });
+    expect(returnLine.mock.calls[0][0]).toMatchObject({ expectedWarehouseId: 'w' });
+  });
+
   it('없는 입고 줄이면 거절은 커널이 한다', async () => {
     const cancelLine = jest.fn();
     const { svc } = buildCancel({ cancelLine }, null);

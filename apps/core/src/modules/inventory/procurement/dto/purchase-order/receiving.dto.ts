@@ -1,4 +1,5 @@
 import { WarehouseOperationVersionDto } from '../../../core/services/warehouse-operation-contract';
+import { UUID_PATTERN } from '../../../stock-projection/dto/stock-summary-by-group.dto';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
@@ -12,6 +13,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
   MaxLength,
   Min,
   Validate,
@@ -150,6 +152,15 @@ export class CancelPurchaseOrderReceiptLineDto extends WarehouseOperationVersion
   @IsOptional()
   @IsUUID()
   lastEditId?: string | null;
+
+  @ApiPropertyOptional({
+    type: String,
+    format: 'uuid',
+    description: '화면에서 본 창고. 보내면 그 뒤에 다른 창고로 옮겨졌을 때 409',
+  })
+  @ValidateIf((_, value) => value !== undefined)
+  @Matches(UUID_PATTERN)
+  expectedWarehouseId?: string;
 }
 
 export class ShortClosePurchaseOrderLineDto {
