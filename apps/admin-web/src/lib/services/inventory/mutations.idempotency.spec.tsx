@@ -223,19 +223,27 @@ it.each([
   ['성공한', () => Promise.resolve({})],
   ['거절된', () => Promise.reject(refused())],
 ])(
-  '%s 입출고 기록 수정 뒤 목록, 입고 상세, 발주를 다시 읽게 한다',
+  '%s 입출고 기록 수정 뒤 목록, 입고 상세, 발주, 상품 재고 요약을 다시 읽게 한다',
   async (_name, answer) => {
     const invalidate = jest.spyOn(client, 'invalidateQueries');
     const [, useSend] = OTHERS[0];
 
+    client.setQueryData(['skus', 'sku-1', 'stock-summary'], {});
     mockSend.mockImplementationOnce(answer);
     await start(useSend)('e-1');
 
-    expect(invalidate.mock.calls.map(([filter]) => filter?.queryKey)).toEqual([
+    expect(
+      invalidate.mock.calls.flatMap(([filter]) =>
+        filter?.queryKey ? [filter.queryKey] : []
+      )
+    ).toEqual([
       ['purchase-orders'],
       ['inbounds'],
       ['expected-arrivals'],
       ['stocks'],
     ]);
+    expect(
+      client.getQueryState(['skus', 'sku-1', 'stock-summary'])?.isInvalidated
+    ).toBe(true);
   }
 );

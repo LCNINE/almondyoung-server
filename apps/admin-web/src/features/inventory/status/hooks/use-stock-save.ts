@@ -3,7 +3,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { usePermissionCheck } from '@/hooks/use-permission';
 import type { PermissionedAction } from '@/lib/auth/mutation-permission';
-import { inventoryQueryKeys } from '@/lib/services/inventory';
+import {
+  inventoryQueryKeys,
+  skuStockSummaries,
+} from '@/lib/services/inventory';
 import { doneText as batchText, type BatchResult } from '../utils/batch';
 import {
   ResultUnknownError,
@@ -106,6 +109,7 @@ export function useStockSave(label: string, action?: PermissionedAction) {
         void queryClient.invalidateQueries({
           queryKey: inventoryQueryKeys.stocks,
         });
+        void queryClient.invalidateQueries(skuStockSummaries);
       }
     }
   };

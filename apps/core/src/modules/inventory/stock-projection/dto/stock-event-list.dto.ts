@@ -4,9 +4,11 @@ import { IsIn, IsInt, IsOptional, IsString, Matches, Max, Min } from 'class-vali
 import { inboundReceiptSourceEnum } from '../../schema/inventory.schema';
 import { transitionTypeValues, type TransitionTypeEnum } from '../../schema/enum-values';
 import {
+  STOCK_EVENT_DIRECTIONS,
   STOCK_EVENT_LIST_TYPES,
   STOCK_EVENT_NOTE_STATUSES,
   STOCK_EVENT_SEARCH_BY,
+  type StockEventDirection,
   type StockEventListType,
   type StockEventNoteStatus,
   type StockEventSearchBy,
@@ -144,6 +146,12 @@ export class StockEventListRowDto {
 
   @ApiProperty({ type: String, nullable: true, description: '화면에 보일 자리 이름. 입고 기본 자리는 입고존' })
   locationName: string | null;
+
+  @ApiProperty({
+    enum: STOCK_EVENT_DIRECTIONS,
+    description: '고른 창고로 들어왔는지 나갔는지. move 는 창고 안 이동이고, 모든 창고를 볼 때는 창고 사이 이동도 move',
+  })
+  direction: StockEventDirection;
 
   @ApiProperty({ description: '취소하고 남은 수량. 그 창고로 들어오면 +, 나가면 −, 창고 안 이동은 +' })
   quantity: number;

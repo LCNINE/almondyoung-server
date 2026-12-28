@@ -221,6 +221,45 @@ describeIfDb('입출고 목록 (PostgreSQL, rollback-only)', () => {
     });
   });
 
+  it('창고 사이 이동은 고른 창고에 따라 나감, 들어옴, 이동이고 줄과 합계의 방향이 같다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const from = await seed(tx);
+      const to = { ...from, ...(await seedPlace(tx)) };
+
+      await wiring.command.adjustUp(adjustment(from, 5), tx);
+      await wiring.eventStore.createEvent(
+        {
+          skuId: from.skuId,
+          fromWarehouseId: from.warehouseId,
+          fromLocationId: from.shelfId,
+          fromState: 'ON_HAND',
+          toWarehouseId: to.warehouseId,
+          toLocationId: to.shelfId,
+          toState: 'ON_HAND',
+          transitionType: 'MOVE',
+          quantity: 2,
+          occurredAt: new Date(),
+        },
+        tx,
+      );
+
+      const moves = { type: 'move', search: from.skuName } as const;
+
+      expect(await list(tx, from, moves)).toMatchObject({
+        data: [{ direction: 'out', quantity: -2 }],
+        totals: { inQty: 0, outQty: 2, moveQty: 0 },
+      });
+      expect(await list(tx, to, moves)).toMatchObject({
+        data: [{ direction: 'in', quantity: 2 }],
+        totals: { inQty: 2, outQty: 0, moveQty: 0 },
+      });
+      expect(await list(tx, to, { ...moves, warehouseId: undefined })).toMatchObject({
+        data: [{ direction: 'move', quantity: 2, amount: null }],
+        totals: { inQty: 0, outQty: 0, moveQty: 2 },
+      });
+    });
+  });
+
   it('회차 줄·바코드·공급처가 여러 개여도 한 줄이고 합계가 부풀지 않는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const f = await seed(tx);

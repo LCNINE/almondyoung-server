@@ -19,6 +19,12 @@ import type {
 } from '../../types/dto/inventory';
 import type { InboundShipmentListFilter } from '../../types/dto/inbound-shipment';
 
+/** 모든 SKU 의 재고 요약. 키 가운데에 SKU id 가 있어 앞부분만으로는 고를 수 없다 */
+export const skuStockSummaries = {
+  predicate: ({ queryKey }: { queryKey: readonly unknown[] }) =>
+    queryKey[0] === 'skus' && queryKey[2] === 'stock-summary',
+};
+
 export const inventoryQueryKeys = {
   // 재고 관련
   stocks: ['stocks'] as const,

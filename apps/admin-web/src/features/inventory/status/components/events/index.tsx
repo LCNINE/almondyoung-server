@@ -31,6 +31,7 @@ import type {
 } from '@/lib/types/dto/inventory';
 import { cn } from '@/lib/utils/ui';
 import { ReceiptDetail } from '../../../inbound/components/receipt-detail';
+import { receiptLineName } from '../../../inbound/lib/receipt-line-cancel';
 import { useStockWarehouse } from '../../hooks/use-stock-list';
 import { useStockSave } from '../../hooks/use-stock-save';
 import { doneText, runEach, type BatchResult } from '../../utils/batch';
@@ -145,6 +146,10 @@ export function StockEvents() {
     !events.isPlaceholderData &&
     events.fetchStatus === 'idle';
   const locked = !settled || save.busy;
+
+  // 마지막 쪽의 기록을 모두 취소하면 그 쪽이 없어진다
+  if (settled && page > lastPage) setPage(lastPage);
+
   const targets = settled
     ? rows.filter((row) => picked.has(row.id) && isCancellable(row))
     : [];
@@ -478,6 +483,7 @@ export function StockEvents() {
                     },
                     selectAllDisabled: locked,
                     isRowSelectable: (row) => isCancellable(row) && !locked,
+                    rowLabel: (row) => receiptLineName(row) ?? '',
                     unselectableLabel: (row) => cancelBlock(row) ?? undefined,
                   })}
               onRowClick={openRow}

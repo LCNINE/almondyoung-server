@@ -1095,6 +1095,8 @@ export type StockEventRowDto = {
   warehouseName: string;
   locationCode: string | null;
   locationName: string | null;
+  /** 고른 창고 기준. move 는 늘지도 줄지도 않는 이동 */
+  direction: 'in' | 'out' | 'move';
   /** 취소하고 남은 수량. 나간 기록은 음수 */
   quantity: number;
   /** 원가 권한이 없으면 키가 없다 */

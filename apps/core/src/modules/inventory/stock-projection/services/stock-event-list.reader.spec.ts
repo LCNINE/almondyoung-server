@@ -52,13 +52,21 @@ describe('입출고 목록이 만드는 SQL', () => {
     );
   });
 
-  it('합계의 방향은 창고를 고르면 그 창고 기준, 안 고르면 들어온 쪽과 나간 쪽이 있는지로 가른다', () => {
-    expect(build({ ...period, warehouseId: WAREHOUSE }).totals.sql).toMatch(
-      /case when \("matched"\."from_warehouse_id" = \$\d+ and "matched"\."to_warehouse_id" = \$\d+\) then 'move' when "matched"\."from_warehouse_id" = \$\d+ then 'out' else 'in' end/,
-    );
-    expect(build(period).totals.sql).toContain(
-      `case when ("matched"."from_warehouse_id" is not null and "matched"."to_warehouse_id" is not null) then 'move' when "matched"."to_warehouse_id" is null then 'out' else 'in' end`,
-    );
+  it('방향은 창고를 고르면 그 창고 기준, 안 고르면 들어온 쪽과 나간 쪽이 있는지로 가르고, 줄과 합계가 함께 쓴다', () => {
+    const asked = build({ ...period, warehouseId: WAREHOUSE });
+    const all = build(period);
+
+    for (const { sql } of [asked.rows, asked.totals]) {
+      expect(sql).toMatch(
+        /case when \("e"\."from_warehouse_id" = \$\d+ and "e"\."to_warehouse_id" = \$\d+\) then 'move' when "e"\."from_warehouse_id" = \$\d+ then 'out' else 'in' end as "direction"/,
+      );
+    }
+    for (const { sql } of [all.rows, all.totals]) {
+      expect(sql).toContain(
+        `case when ("e"."from_warehouse_id" is not null and "e"."to_warehouse_id" is not null) then 'move' when "e"."to_warehouse_id" is null then 'out' else 'in' end as "direction"`,
+      );
+    }
+    expect(all.totals.sql).toMatch(/filter \(where "direction" = \$\d+\)/);
   });
 
   it('기준을 고르면 그 칸에서만 찾는다', () => {

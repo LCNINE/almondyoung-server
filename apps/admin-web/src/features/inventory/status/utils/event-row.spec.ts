@@ -32,6 +32,7 @@ const row = (over: Partial<StockEventRowDto> = {}): StockEventRowDto => ({
   warehouseName: '부천 창고',
   locationCode: null,
   locationName: null,
+  direction: 'in',
   quantity: 3,
   reason: null,
   actorId: null,
@@ -96,7 +97,12 @@ describe('workLabel', () => {
 describe('수량과 금액', () => {
   it('늘면 +, 줄면 - 를 붙인다', () => {
     const added = row({ quantity: 1200, amount: 6000000 });
-    const taken = row({ type: 'out', quantity: -1, amount: -7000 });
+    const taken = row({
+      type: 'out',
+      direction: 'out',
+      quantity: -1,
+      amount: -7000,
+    });
 
     expect([quantityText(added), amountText(added), signOf(added)]).toEqual([
       '+1,200개',
@@ -110,12 +116,20 @@ describe('수량과 금액', () => {
     ]);
   });
 
-  it('창고 안 이동은 부호가 없고, 단가를 모르거나 못 보면 금액은 - 다', () => {
-    const moved = row({ type: 'move', quantity: 2, amount: null });
+  it('이동은 부호가 없고, 단가를 모르거나 못 보면 금액은 - 다', () => {
+    const moved = row({ type: 'move', direction: 'move', quantity: 2 });
 
     expect([quantityText(moved), amountText(moved)]).toEqual(['2개', '-']);
     expect(amountText(row({ amount: null }))).toBe('-');
     expect(amountText(row())).toBe('-');
+  });
+
+  it('다른 창고에서 들어온 이동은 원가를 못 봐도 + 다', () => {
+    const arrived = row({ type: 'move', direction: 'in', quantity: 2 });
+
+    expect(quantityText(arrived)).toBe('+2개');
+    expect(quantityText({ ...arrived, amount: null })).toBe('+2개');
+    expect(quantityText({ ...arrived, amount: 7000 })).toBe('+2개');
   });
 
   it('원가가 0원이면 0원으로 보인다', () => {

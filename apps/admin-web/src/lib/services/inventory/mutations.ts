@@ -3,7 +3,7 @@
 
 import { useRef } from 'react';
 import { useMutation, useQueryClient, type NetworkMode } from '@tanstack/react-query';
-import { inventoryQueryKeys } from './query-keys';
+import { inventoryQueryKeys, skuStockSummaries } from './query-keys';
 import {
   inboundOperationInvalidationKeys,
   lineExecutionInvalidationKeys,
@@ -168,6 +168,7 @@ export const useCancelStockEvent = ({ networkMode, refreshStocks }: StockWriteOp
       queryClient.invalidateQueries({ queryKey: inventoryQueryKeys.stocks });
       queryClient.invalidateQueries({ queryKey: ['stocks', 'summary'] });
       queryClient.invalidateQueries({ queryKey: ['stocks', 'history'] });
+      queryClient.invalidateQueries(skuStockSummaries);
     },
   });
 };
@@ -182,9 +183,11 @@ export const useUpdateStockEvent = () => {
       // 입고 기록은 입고 상세와 발주의 받은 수량도 함께 바뀐다
       const keys = [...lineExecutionInvalidationKeys(eventId), inventoryQueryKeys.stocks];
 
-      await cancelReads(queryClient, keys);
+      await Promise.all([cancelReads(queryClient, keys), queryClient.cancelQueries(skuStockSummaries)]);
 
       for (const queryKey of keys) queryClient.invalidateQueries({ queryKey });
+
+      queryClient.invalidateQueries(skuStockSummaries);
     },
   });
 };

@@ -60,6 +60,8 @@ type WithSelection<T> = BaseProps<T> & {
      */
     isRowSelectable?: (row: T) => boolean;
     unselectableLabel?: (row: T) => string | undefined;
+    /** 체크박스를 읽을 때 쓸 줄 이름. 넘기면 이름 선택, 못 고르는 까닭으로 읽힌다 */
+    rowLabel?: (row: T) => string;
     selectedRowClassName?: string;
     /** 체크박스 아래에 그릴 것(행 번호 등) */
     renderUnderCheckbox?: (row: T) => React.ReactNode;
@@ -73,6 +75,7 @@ type WithoutSelection<T> = BaseProps<T> & {
     onSelectedRowKeysChange?: never;
     isRowSelectable?: never;
     unselectableLabel?: never;
+    rowLabel?: never;
     selectedRowClassName?: never;
     renderUnderCheckbox?: never;
     selectAllDisabled?: never;
@@ -97,6 +100,12 @@ export function isRowClickIgnored(e: React.MouseEvent<HTMLElement>): boolean {
     if (target.closest(ROW_CLICK_IGNORED)) return true;
 
     return Boolean(window.getSelection()?.toString());
+}
+
+function checkboxLabel(name: string | undefined, blocked: string | undefined): string {
+    if (!name) return blocked || '행 선택';
+
+    return blocked ? `${name} 선택, ${blocked}` : `${name} 선택`;
 }
 
 type RowMeta<T> = {
@@ -135,6 +144,7 @@ export function MergedDataTable<T extends Record<string, unknown>>(
         onSelectedRowKeysChange,
         isRowSelectable,
         unselectableLabel,
+        rowLabel,
         selectedRowClassName = 'bg-[#d6e8fb]',
         renderUnderCheckbox,
         selectAllDisabled = false,
@@ -383,7 +393,10 @@ export function MergedDataTable<T extends Record<string, unknown>>(
                                                         handleToggleRow(groupId, rowId, canSelect)
                                                     }
                                                     aria-label={
-                                                        (!canSelect && unselectableLabel?.(row)) || '행 선택'
+                                                        checkboxLabel(
+                                                            rowLabel?.(row),
+                                                            canSelect ? undefined : unselectableLabel?.(row),
+                                                        )
                                                     }
                                                 />
                                             </div>

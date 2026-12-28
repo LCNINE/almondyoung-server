@@ -5,7 +5,6 @@ import {
   isEditableStockEvent,
   kstDayRange,
   likePattern,
-  signedQuantity,
   StockEventSourceRow,
   toStockEventListRows,
   toStockEventTotals,
@@ -13,7 +12,6 @@ import {
 } from './stock-event-list';
 
 const WAREHOUSE = '019d0001-0001-7000-a000-00000000000a';
-const OTHER_WAREHOUSE = '019d0001-0001-7000-a000-00000000000b';
 
 function sourceRow(overrides: Partial<StockEventSourceRow> = {}): StockEventSourceRow {
   return {
@@ -22,8 +20,7 @@ function sourceRow(overrides: Partial<StockEventSourceRow> = {}): StockEventSour
     recordedAt: new Date('2026-12-21T02:00:00.000Z'),
     transitionType: 'SHIP',
     quantity: 3,
-    fromWarehouseId: WAREHOUSE,
-    toWarehouseId: null,
+    direction: 'out',
     reason: null,
     warehouseId: WAREHOUSE,
     warehouseName: '창고 A',
@@ -81,66 +78,6 @@ describe('stock-event-list', () => {
     expect(transitionsOf(undefined).sort()).toEqual(['ADJUST_DOWN', 'ADJUST_UP', 'MOVE', 'RECEIVE', 'SCRAP', 'SHIP']);
   });
 
-  it('signs the quantity by whether it entered or left the warehouse', () => {
-    expect(
-      signedQuantity({
-        transitionType: 'SHIP',
-        quantity: 3,
-        fromWarehouseId: 'w',
-        toWarehouseId: null,
-        warehouseId: 'w',
-      }),
-    ).toBe(-3);
-    expect(
-      signedQuantity({
-        transitionType: 'RECEIVE',
-        quantity: 3,
-        fromWarehouseId: null,
-        toWarehouseId: 'w',
-        warehouseId: 'w',
-      }),
-    ).toBe(3);
-    expect(
-      signedQuantity({
-        transitionType: 'ADJUST_DOWN',
-        quantity: 3,
-        fromWarehouseId: 'w',
-        toWarehouseId: null,
-        warehouseId: 'w',
-      }),
-    ).toBe(-3);
-    expect(
-      signedQuantity({
-        transitionType: 'MOVE',
-        quantity: 3,
-        fromWarehouseId: 'w',
-        toWarehouseId: 'w',
-        warehouseId: 'w',
-      }),
-    ).toBe(3);
-  });
-
-  it('signs a move between warehouses from the side of the asked warehouse', () => {
-    expect(
-      signedQuantity({
-        transitionType: 'MOVE',
-        quantity: 2,
-        fromWarehouseId: 'w',
-        toWarehouseId: 'x',
-        warehouseId: 'w',
-      }),
-    ).toBe(-2);
-    expect(
-      signedQuantity({
-        transitionType: 'MOVE',
-        quantity: 2,
-        fromWarehouseId: 'x',
-        toWarehouseId: 'w',
-        warehouseId: 'w',
-      }),
-    ).toBe(2);
-  });
-
   it('turns KST calendar days into a half-open UTC range', () => {
     const { start, end } = kstDayRange('2026-12-21', '2026-12-21');
 
@@ -167,40 +104,21 @@ describe('stock-event-list', () => {
     });
   });
 
-  it('signs quantity and amount together, and leaves the amount of an inner move empty', () => {
-    const inbound = { transitionType: 'RECEIVE', fromWarehouseId: null, toWarehouseId: WAREHOUSE } as const;
-    const up = { ...inbound, transitionType: 'ADJUST_UP' } as const;
-    const down = { transitionType: 'ADJUST_DOWN' } as const;
-    const move = { transitionType: 'MOVE', toWarehouseId: WAREHOUSE } as const;
-    const signs = [inbound, {}, up, down, move].map((each) => toRow(each));
+  it('signs quantity and amount by the direction, and leaves the amount of a move empty', () => {
+    const shown = (['in', 'out', 'move'] as const).map((direction) => toRow({ transitionType: 'MOVE', direction }));
 
-    expect(signs.map(({ quantity, amount }) => [quantity, amount])).toEqual([
-      [3, 3600],
-      [-3, -3600],
-      [3, 3600],
-      [-3, -3600],
-      [3, null],
+    expect(shown.map(({ direction, quantity, amount }) => [direction, quantity, amount])).toEqual([
+      ['in', 3, 3600],
+      ['out', -3, -3600],
+      ['move', 3, null],
     ]);
   });
 
-  it('counts a move between warehouses as in or out only when one warehouse was asked', () => {
-    const arrived = { transitionType: 'MOVE', fromWarehouseId: OTHER_WAREHOUSE, toWarehouseId: WAREHOUSE } as const;
+  it('gives the direction even when the cost is hidden or unknown', () => {
+    const arrived = { transitionType: 'MOVE', direction: 'in' } as const;
 
-    expect(toRow(arrived)).toMatchObject({ quantity: 3, amount: null });
-    expect(toRow(arrived, { ...withCost, askedWarehouseId: WAREHOUSE })).toMatchObject({ quantity: 3, amount: 3600 });
-    expect(
-      toRow({ ...arrived, warehouseId: OTHER_WAREHOUSE }, { ...withCost, askedWarehouseId: OTHER_WAREHOUSE }),
-    ).toMatchObject({ quantity: -3, amount: -3600 });
-  });
-
-  it('keeps an arrival whose receipt moved to another warehouse as coming in', () => {
-    const moved = { transitionType: 'RECEIVE', fromWarehouseId: null, toWarehouseId: OTHER_WAREHOUSE } as const;
-
-    expect(toRow({ ...moved, lineId: 'l1' }, { ...withCost, askedWarehouseId: WAREHOUSE })).toMatchObject({
-      warehouseId: WAREHOUSE,
-      quantity: 3,
-      amount: 3600,
-    });
+    expect(toRow(arrived, { includeCost: false })).toMatchObject({ direction: 'in', quantity: 3 });
+    expect(toRow({ ...arrived, unitCost: null })).toMatchObject({ direction: 'in', amount: null });
   });
 
   it('gives an empty amount without a unit cost, and no cost keys without the permission', () => {

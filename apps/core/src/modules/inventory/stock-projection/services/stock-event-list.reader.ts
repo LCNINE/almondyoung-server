@@ -21,11 +21,10 @@ import {
   toStockEventListRows,
   toStockEventTotals,
   transitionsOf,
+  type StockEventDirection,
   type StockEventListType,
   type StockEventNoteStatus,
 } from './stock-event-list';
-
-type Direction = 'in' | 'out' | 'move';
 
 const {
   inboundReceipts,
@@ -80,16 +79,15 @@ function matchesSearch(tx: DbTx, { search, searchBy }: Pick<StockEventListQueryD
   return searchBy === 'all' ? or(...Object.values(conditions)) : conditions[searchBy];
 }
 
-function directionSql(
-  { fromWarehouseId, toWarehouseId }: Record<'fromWarehouseId' | 'toWarehouseId', AnyPgColumn>,
-  warehouseId: string | undefined,
-): SQL<Direction> {
+/** 창고 하나를 보면 그 창고 기준, 모든 창고를 보면 창고 사이까지 이동이다 */
+function directionSql(warehouseId: string | undefined): SQL<StockEventDirection> {
+  const { fromWarehouseId, toWarehouseId } = original;
   const inner = warehouseId
     ? and(eq(fromWarehouseId, warehouseId), eq(toWarehouseId, warehouseId))
     : and(isNotNull(fromWarehouseId), isNotNull(toWarehouseId));
   const leaves = warehouseId ? eq(fromWarehouseId, warehouseId) : isNull(toWarehouseId);
 
-  return sql<Direction>`case when ${inner} then 'move' when ${leaves} then 'out' else 'in' end`;
+  return sql<StockEventDirection>`case when ${inner} then 'move' when ${leaves} then 'out' else 'in' end`;
 }
 
 export function stockEventListQueries(tx: DbTx, query: StockEventListQueryDto) {
@@ -117,8 +115,7 @@ export function stockEventListQueries(tx: DbTx, query: StockEventListQueryDto) {
       recordedAt: original.recordedAt,
       transitionType: original.transitionType,
       reason: original.reason,
-      fromWarehouseId: original.fromWarehouseId,
-      toWarehouseId: original.toWarehouseId,
+      direction: directionSql(warehouseId).as('direction'),
       quantity: remainingQuantitySql.as('remaining'),
       unitCost: stockEventDetails.unitCost,
       skuId: original.skuId,
@@ -181,9 +178,8 @@ export function stockEventListQueries(tx: DbTx, query: StockEventListQueryDto) {
     )
     .as('matched');
   const isLeft = gt(matched.quantity, 0);
-  const directionOf = directionSql(matched, warehouseId);
-  const sumOf = (value: SQL, direction: Direction) =>
-    sql<number>`coalesce(sum(${value}) filter (where ${directionOf} =${direction}), 0)`.mapWith(Number);
+  const sumOf = (value: SQL, direction: StockEventDirection) =>
+    sql<number>`coalesce(sum(${value}) filter (where ${matched.direction} = ${direction}), 0)`.mapWith(Number);
   const quantity = sql`${matched.quantity}`;
   const amount = sql`${matched.quantity}::numeric * ${matched.unitCost}`;
 
@@ -228,7 +224,7 @@ export class StockEventListReader {
       );
 
       return {
-        data: toStockEventListRows(rows, { includeCost, askedWarehouseId: query.warehouseId }, barcodes),
+        data: toStockEventListRows(rows, { includeCost }, barcodes),
         total,
         totals: toStockEventTotals(totals, includeCost),
       };

@@ -163,6 +163,7 @@ const row = (over: Partial<StockEventRowDto> = {}): StockEventRowDto => ({
   warehouseName: '부천 물류창고',
   locationCode: 'CC-03-02',
   locationName: 'CC-03-02',
+  direction: 'in',
   quantity: 20,
   unitCost: 5000,
   amount: 100000,
@@ -185,6 +186,7 @@ const rows = [
     skuName: '블루',
     type: 'adjust',
     transitionType: 'ADJUST_DOWN',
+    direction: 'out',
     quantity: -2,
     amount: -10000,
     actorId: 'u-9',
@@ -195,6 +197,7 @@ const rows = [
     skuName: '그린',
     type: 'out',
     transitionType: 'SHIP',
+    direction: 'out',
     quantity: -1,
     unitCost: null,
     amount: null,
@@ -205,17 +208,18 @@ const rows = [
     type: 'move',
     transitionType: 'MOVE',
     reason: 'putaway_internal_move',
+    direction: 'move',
     quantity: 5,
     amount: null,
   }),
 ];
 
 const totals = {
-  inQty: 20,
-  outQty: 3,
-  moveQty: 5,
-  inAmount: 100000,
-  outAmount: 10000,
+  inQty: 1200,
+  outQty: 340,
+  moveQty: 56,
+  inAmount: 6000000,
+  outAmount: 789000,
 };
 
 const pageOf = (data: StockEventRowDto[], total = data.length) => ({
@@ -526,8 +530,12 @@ describe('검색', () => {
   });
 
   it('구분과 검색어를 넣어 검색하면 첫 쪽부터 다시 부른다', async () => {
+    load.mockResolvedValue(pageOf(rows, 45));
     open();
 
+    await screen.findByText('핑크');
+    await press('다음 쪽');
+    await waitFor(() => expect(lastQuery()?.page).toBe(2));
     await screen.findByText('핑크');
     await more();
     fireEvent.change(screen.getByLabelText('입출고구분'), {
@@ -535,7 +543,7 @@ describe('검색', () => {
     });
     await userEvent.type(screen.getByLabelText('검색어'), '필튜브{Enter}');
 
-    await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(3));
     expect(lastQuery()).toMatchObject({
       type: 'adjust',
       search: '필튜브',
@@ -707,13 +715,14 @@ describe('표', () => {
     expect(screen.queryByRole('button', { name: /수정$/ })).toBeNull();
   });
 
-  it('합계는 조건 전체의 수량과 금액이다', async () => {
+  it('합계는 보이는 줄이 아니라 응답의 수량과 금액이다', async () => {
+    load.mockResolvedValue(pageOf(rows, 45));
     open();
 
     await screen.findByText('핑크');
 
     expect(screen.getByLabelText('합계').textContent).toBe(
-      '총4건입고수량20출고수량3이동수량5총 입고금액100,000원총 출고금액10,000원'
+      '총45건입고수량1,200출고수량340이동수량56총 입고금액6,000,000원총 출고금액789,000원'
     );
   });
 
@@ -734,7 +743,7 @@ describe('표', () => {
     expect(heads()).not.toContain('입출고금액');
     expect(screen.getAllByRole('columnheader')).toHaveLength(15);
     expect(screen.getByLabelText('합계').textContent).toBe(
-      '총4건입고수량20출고수량3이동수량5'
+      '총4건입고수량1,200출고수량340이동수량56'
     );
   });
 
@@ -780,6 +789,45 @@ describe('선택 취소', () => {
         ?.isInvalidated
     ).toBe(true);
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('마지막 쪽의 마지막 기록을 취소하면 남은 마지막 쪽으로 옮긴다', async () => {
+    load.mockImplementation(async ({ page }) =>
+      page === 2 && cancel.mock.calls.length === 0
+        ? pageOf([rows[0]], 21)
+        : pageOf(page === 2 ? [] : rows, cancel.mock.calls.length ? 20 : 21)
+    );
+    open();
+
+    await screen.findByText('핑크');
+    await press('다음 쪽');
+    await waitFor(() => expect(checks()).toHaveLength(1));
+    await userEvent.click(checks()[0]);
+    await press('선택 취소');
+    await press('선택 취소');
+
+    await screen.findByText('블루');
+    expect(lastQuery()?.page).toBe(1);
+    expect(pageNumber()).toBe('1');
+  });
+
+  it('취소하면 상품의 재고 요약도 다시 읽게 한다', async () => {
+    open();
+
+    const summary = inventoryQueryKeys.skuStockSummary('sku-1');
+
+    client.setQueryData(summary, {});
+    client.setQueryData(inventoryQueryKeys.sku('sku-1'), {});
+    await pickTwo();
+    await press('선택 취소');
+    await press('선택 취소');
+
+    await waitFor(() =>
+      expect(client.getQueryState(summary)?.isInvalidated).toBe(true)
+    );
+    expect(
+      client.getQueryState(inventoryQueryKeys.sku('sku-1'))?.isInvalidated
+    ).toBe(false);
   });
 
   it('서버가 거절한 기록은 결과 창에 이유를 보인다', async () => {
@@ -1108,9 +1156,11 @@ describe('선택 취소', () => {
       true,
     ]);
     screen.getByRole('checkbox', {
-      name: '물류앱 적치에서 취소하는 기록이에요',
+      name: '필튜브 적치 선택, 물류앱 적치에서 취소하는 기록이에요',
     });
-    screen.getByRole('checkbox', { name: '회송 기록은 취소할 수 없어요' });
+    screen.getByRole('checkbox', {
+      name: '필튜브 회송 선택, 회송 기록은 취소할 수 없어요',
+    });
 
     await userEvent.click(screen.getByRole('checkbox', { name: '모두 선택' }));
     await press('선택 취소');
@@ -1155,8 +1205,8 @@ describe('선택 취소', () => {
     await screen.findByText('핑크');
 
     expect(checks().map((box) => box.getAttribute('aria-label'))).toEqual([
-      '행 선택',
-      '입고 상세에서 취소하는 기록이에요',
+      '필튜브 핑크 선택',
+      '필튜브 회차 선택, 입고 상세에서 취소하는 기록이에요',
     ]);
     expect(checks()[1].hasAttribute('disabled')).toBe(true);
     expect(screen.queryByRole('link')).toBeNull();
@@ -1488,7 +1538,7 @@ describe('입고 상세', () => {
     noDetail();
 
     const box = screen.getByRole('checkbox', {
-      name: '입고 상세에서 취소하는 기록이에요',
+      name: '필튜브 회차 선택, 입고 상세에서 취소하는 기록이에요',
     });
 
     fireEvent.click(box);

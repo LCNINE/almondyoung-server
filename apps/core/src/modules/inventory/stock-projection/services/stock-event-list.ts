@@ -7,6 +7,9 @@ import type { StockEventListRowDto, StockEventListTotalsDto } from '../dto/stock
 export const STOCK_EVENT_LIST_TYPES = ['in', 'out', 'adjust', 'move'] as const;
 export type StockEventListType = (typeof STOCK_EVENT_LIST_TYPES)[number];
 
+export const STOCK_EVENT_DIRECTIONS = ['in', 'out', 'move'] as const;
+export type StockEventDirection = (typeof STOCK_EVENT_DIRECTIONS)[number];
+
 export const STOCK_EVENT_SEARCH_BY = ['all', 'supplier', 'product', 'option', 'barcode'] as const;
 export type StockEventSearchBy = (typeof STOCK_EVENT_SEARCH_BY)[number];
 
@@ -57,18 +60,6 @@ export function transitionsOf(type: StockEventListType | undefined): TransitionT
   return STOCK_EVENT_LIST_TYPES.flatMap((each) => TRANSITIONS_BY_TYPE[each]);
 }
 
-export function signedQuantity(row: {
-  transitionType: TransitionTypeEnum;
-  quantity: number;
-  fromWarehouseId: string | null;
-  toWarehouseId: string | null;
-  warehouseId: string;
-}): number {
-  const leftWarehouse = row.fromWarehouseId === row.warehouseId && row.toWarehouseId !== row.warehouseId;
-
-  return leftWarehouse ? -row.quantity : row.quantity;
-}
-
 export function isEditableStockEvent(row: {
   transitionType: TransitionTypeEnum;
   reason: string | null;
@@ -82,42 +73,29 @@ export function isEditableStockEvent(row: {
   );
 }
 
-/** 창고 하나를 보면 그 창고 안에서만 옮긴 것, 모든 창고를 보면 창고 사이까지 옮긴 것 */
-function isInnerMove(
-  row: { fromWarehouseId: string | null; toWarehouseId: string | null },
-  askedWarehouseId: string | undefined,
-): boolean {
-  if (!row.fromWarehouseId || !row.toWarehouseId) return false;
-
-  return !askedWarehouseId || row.fromWarehouseId === row.toWarehouseId;
-}
-
 export interface StockEventSourceRow extends Omit<
   StockEventListRowDto,
   'occurredAt' | 'recordedAt' | 'type' | 'barcode' | 'cancelled' | 'isReversal' | 'editable' | 'unitCost' | 'amount'
 > {
   occurredAt: Date;
   recordedAt: Date;
-  fromWarehouseId: string | null;
-  toWarehouseId: string | null;
   unitCost: number | null;
 }
 
 export function toStockEventListRows(
   rows: StockEventSourceRow[],
-  options: { includeCost: boolean; askedWarehouseId?: string },
+  options: { includeCost: boolean },
   barcodes: ReadonlyMap<string, string> = new Map(),
 ): StockEventListRowDto[] {
-  return rows.flatMap(({ fromWarehouseId, toWarehouseId, unitCost, ...row }) => {
+  return rows.flatMap(({ unitCost, ...row }) => {
     const type = eventTypeOf(row.transitionType, row.reason);
 
     if (!type) {
       return [];
     }
 
-    const sides = { fromWarehouseId, toWarehouseId };
-    const quantity = signedQuantity({ ...row, ...sides });
-    const amount = unitCost === null || isInnerMove(sides, options.askedWarehouseId) ? null : unitCost * quantity;
+    const quantity = row.direction === 'out' ? -row.quantity : row.quantity;
+    const amount = unitCost === null || row.direction === 'move' ? null : unitCost * quantity;
 
     return [
       {

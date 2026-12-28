@@ -82,12 +82,9 @@ export function cancelBlock(row: StockEventRowDto): string | null {
 
 export const isCancellable = (row: StockEventRowDto) => !cancelBlock(row);
 
-/** 창고 안 이동은 늘지도 줄지도 않아 부호가 없다. 금액이 있는 이동은 다른 창고에서 들어온 것이다 */
-export function signOf(row: StockEventRowDto): '+' | '-' | '' {
-  if (row.quantity < 0) return '-';
+const SIGNS = { in: '+', out: '-', move: '' } as const;
 
-  return row.type === 'move' && typeof row.amount !== 'number' ? '' : '+';
-}
+export const signOf = (row: StockEventRowDto) => SIGNS[row.direction];
 
 export const quantityText = (row: StockEventRowDto) =>
   `${signOf(row)}${numberText(Math.abs(row.quantity))}개`;
