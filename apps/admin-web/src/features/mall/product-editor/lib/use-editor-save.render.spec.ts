@@ -739,6 +739,52 @@ describe('저장하는 동안 고른 값', () => {
     expect(ref.current.rows[0].sku?.id).toBe('theirs');
     expect(result.current.getHeld()).toEqual([]);
   });
+
+  it('한 옵션이 어긋나서 멈춘 저장은 줄에 선 다음 저장이 남은 옵션을 이어서 보낸다', async () => {
+    const { ref, result } = setup(
+      [matching('var-1', null), matching('var-2', null)],
+      false,
+      ['a', 'b']
+    );
+    mockReadMatchings.mockResolvedValue({
+      data: [matching('var-1', 'theirs')],
+    });
+    mockSaveMatchings.mockReset();
+    mockSaveMatchings
+      .mockRejectedValueOnce(
+        Object.assign(new Error('conflict'), {
+          statusCode: 409,
+          response: {
+            code: 'VARIANT_LINKS_CHANGED',
+            message: 'conflict',
+            errors: [
+              {
+                variantId: 'var-1',
+                links: [{ skuId: 'theirs', quantity: 1 }],
+              },
+            ],
+          },
+        })
+      )
+      .mockResolvedValue({ data: [matching('var-2', 'mine')] });
+    ref.current = {
+      ...ref.current,
+      rows: ref.current.rows.map((row) => ({
+        ...row,
+        sku: { id: 'mine', name: 'mine' },
+      })),
+    };
+    act(() => result.current.schedule());
+    await act(() => result.current.flush().catch(() => undefined));
+
+    expect(
+      mockSaveMatchings.mock.calls.map(([{ items }]) =>
+        items.map(({ variantId }: { variantId: string }) => variantId)
+      )
+    ).toEqual([['var-1', 'var-2'], ['var-2']]);
+    expect(result.current.getHeld()).toEqual(['links']);
+    expect(result.current.state).toBe('idle');
+  });
 });
 
 describe('편집 화면을 떠나면', () => {

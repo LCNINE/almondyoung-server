@@ -114,7 +114,7 @@ function chunk<T>(items: T[], size: number): T[][] {
 export type ContentChange = 'edited' | 'replaced';
 
 type EditorSaver = {
-  save: () => Promise<void>;
+  save: () => Promise<boolean>;
   getHeld: () => HeldInput[];
   createSkus: (requests: NewSkuRequest[]) => Promise<NewSkuResult>;
   recheckSkus: () => Promise<NewSkuResult | null>;
@@ -187,6 +187,8 @@ class AccessBlocked extends Error {
   }
 }
 
+class PassEnded extends Error {}
+
 function reshapesOptions({ optionDiff }: UpdateMasterVersionDto): boolean {
   return Boolean(
     optionDiff?.add ??
@@ -214,6 +216,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
   let lostOptions: SentOptions[] = [];
   let isOptionsChanged = false;
   let waiting = false;
+  let differingPasses = 0;
   let isLeftOut = false;
   let hasDraft = loaded.version.status === 'draft';
   let isOwnerless =
@@ -412,7 +415,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     return true;
   }
 
-  async function readVersionAgain(form: EditorForm): Promise<EditorForm> {
+  async function readVersionAgain() {
     assertAccess('version');
     const [version, rules] = await Promise.all([
       api.readVersion(),
@@ -424,8 +427,6 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     saved = restoreSaved(saved, version, rules);
     const after = saved;
     updateForm((current) => followPrices(current, before, after));
-
-    return withServerIds(form);
   }
 
   async function updateVersion(
@@ -446,8 +447,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
   }
 
   async function saveVersion(initial: EditorForm, dropGone: () => void) {
-    let form = saved.versionInDoubt ? await readVersionAgain(initial) : initial;
-
+    let form = initial;
     const dto = planAllowedVersion(form);
 
     if (dto) {
@@ -482,13 +482,13 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
       }
 
       const wasLost = lostOptions.length > 0;
-      const next = await readVersionAgain(assignIds(form, saved));
+      await readVersionAgain();
 
       if (!wasLost || lostOptions.length > 0) {
         throw error;
       }
 
-      await saveVersion(next, dropGone);
+      throw new PassEnded();
     }
   }
 
@@ -639,59 +639,60 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     }
   }
 
-  async function sendMatchings(part: BulkUpsertMatchingItemDto[]) {
-    let items = part;
+  async function sendMatchings(items: BulkUpsertMatchingItemDto[]) {
+    const retriedIds = new Set(saved.unansweredMatchings.keys());
 
-    while (items.length > 0) {
-      const retriedIds = new Set(saved.unansweredMatchings.keys());
+    assertAccess('matching');
+    saved = submitMatchings(saved, items);
 
-      assertAccess('matching');
-      saved = submitMatchings(saved, items);
-
-      try {
-        const response = await api.saveMatchings(items);
-        saved = acceptMatchings(saved, response.data);
-
-        return;
-      } catch (error) {
-        if (isDefiniteRefusal(error)) {
-          saved = refuseMatchings(saved, items, retriedIds);
-        }
-
-        const asked = new Set(readChangedVariants(error));
-        const rest = items.filter(({ variantId }) => !asked.has(variantId));
-
-        if (rest.length === items.length) {
-          isAppliedElsewhere =
-            parseServerError(error).code === 'VARIANT_ALREADY_LIVE';
-
-          throw error;
-        }
-
-        const stored = await api.readMatchings([...asked]);
-        saved = noteStored(
-          { form: assignIds(getForm(), saved), saved },
-          stored
-        );
-        items = rest;
+    try {
+      const response = await api.saveMatchings(items);
+      saved = acceptMatchings(saved, response.data);
+    } catch (error) {
+      if (isDefiniteRefusal(error)) {
+        saved = refuseMatchings(saved, items, retriedIds);
       }
+
+      const sentIds = new Set(items.map(({ variantId }) => variantId));
+      const asked = readChangedVariants(error).filter((id) => sentIds.has(id));
+
+      if (asked.length === 0) {
+        isAppliedElsewhere =
+          parseServerError(error).code === 'VARIANT_ALREADY_LIVE';
+
+        throw error;
+      }
+
+      const stored = await api.readMatchings(asked);
+      saved = noteStored({ form: assignIds(getForm(), saved), saved }, stored);
+
+      throw new PassEnded();
     }
   }
 
   async function saveMatchings(form: EditorForm): Promise<void> {
     saved = noteStored({ form, saved }, [...saved.conflicts.values()]);
+    const items = planMatchings(form, saved, masterId);
 
-    for (let pass = 0; pass < MATCHING_PASSES; pass += 1) {
-      const items = planMatchings(form, saved, masterId);
-
-      for (const part of chunk(items, MATCHING_CHUNK)) {
-        await sendMatchings(part);
-      }
+    for (const part of chunk(items, MATCHING_CHUNK)) {
+      await sendMatchings(part);
     }
 
-    if (planMatchings(form, saved, masterId).length > 0) {
+    if (planMatchings(form, saved, masterId).length === 0) {
+      differingPasses = 0;
+
+      return;
+    }
+
+    differingPasses += 1;
+
+    if (differingPasses === MATCHING_PASSES) {
+      differingPasses = 0;
+
       throw new Error('saved matchings differ from the form');
     }
+
+    throw new PassEnded();
   }
 
   function settle(
@@ -746,7 +747,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
   return {
     save: async () => {
       if (isHeldSettled) {
-        return;
+        return false;
       }
 
       if (isAppliedElsewhere) {
@@ -761,35 +762,41 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
         throw new Error('the product was changed elsewhere');
       }
 
-      let form = withServerIds(getForm());
-      const dropGone = markGone();
       waiting = false;
       isLeftOut = false;
 
       try {
-        if (!(await prepareDraft(form))) {
-          isLeftOut = hasEdits(form);
+        if (!(await prepareDraft(withServerIds(getForm())))) {
+          isLeftOut = hasEdits(withServerIds(getForm()));
 
-          return;
+          return false;
         }
-
-        const before = saved;
-        await skipWhenDenied(saveVersionWithoutRepeat(form, dropGone));
 
         if (saved.versionInDoubt) {
-          return;
+          await skipWhenDenied(readVersionAgain());
         }
 
-        form = followPrices(form, before, saved);
+        if (saved.versionInDoubt) {
+          return false;
+        }
+
+        const form = withServerIds(getForm());
+        await skipWhenDenied(saveVersionWithoutRepeat(form, markGone()));
         await skipWhenDenied(savePrices(assignIds(form, saved)));
         await skipWhenDenied(saveMatchings(assignIds(form, saved)));
       } catch (error) {
+        if (error instanceof PassEnded) {
+          return true;
+        }
+
         if (!(error instanceof AccessBlocked)) {
           stopWhenTakenOver(error);
         }
 
         waiting = true;
       }
+
+      return false;
     },
 
     getHeld: () => {

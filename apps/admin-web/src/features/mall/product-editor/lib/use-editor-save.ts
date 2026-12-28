@@ -201,8 +201,12 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
     }
 
     const queue = createSaveQueue(async () => {
-      await trackWrite(masterId, saver.save());
+      const isUnfinished = await trackWrite(masterId, saver.save());
       held = saver.getHeld().length > 0;
+
+      if (isUnfinished) {
+        queue.schedule();
+      }
     });
 
     async function prepare() {

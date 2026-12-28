@@ -763,8 +763,16 @@ function openEditor(
     accessOf: (step) => (denied.includes(step) ? 'denied' : access),
   });
 
+  async function saveAll() {
+    let isUnfinished = true;
+
+    while (isUnfinished) {
+      isUnfinished = await saver.save();
+    }
+  }
+
   return {
-    saver,
+    saver: { ...saver, save: saveAll },
     form: () => form,
     setAccess: (next: StepAccess) => {
       access = next;
@@ -4472,6 +4480,61 @@ describe('본 연결과 함께 보내는 저장', () => {
     expect(conflicts()).toEqual([]);
     await editor.saver.save();
     expect(editor.saver.getHeld()).toEqual([]);
+  });
+
+  it('어긋난 연결을 읽는 동안 지금 값으로 돌렸으면, 먼저 보내려던 값을 다시 보내지 않는다', async () => {
+    const { server, editor, linkAs, stored } = openRed('old');
+    linkAs('theirs');
+    editor.editRow(0, link('mine'));
+    duringResponse(server.api.readMatchings, () =>
+      editor.editRow(0, link('theirs'))
+    );
+
+    await editor.saver.save();
+    await editor.saver.save();
+
+    expect(server.sent.matchings.flat().map(({ links }) => links)).toEqual([
+      [{ skuId: 'mine', quantity: 1 }],
+    ]);
+    expect(stored()).toEqual(['theirs']);
+    expect(editor.form().rows[0].sku?.id).toBe('theirs');
+    expect(editor.saver.getHeld()).toEqual([]);
+  });
+
+  it('어긋난 연결을 읽는 동안 또 다른 값으로 바꿨으면, 그 값으로 묻고 옛 값은 보내지 않는다', async () => {
+    const { server, editor, linkAs, stored, conflicts } = openRed('old');
+    linkAs('theirs');
+    editor.editRow(0, link('mine'));
+    duringResponse(server.api.readMatchings, () =>
+      editor.editRow(0, link('third'))
+    );
+
+    await editor.saver.save();
+
+    expect(server.sent.matchings).toHaveLength(1);
+    expect(stored()).toEqual(['theirs']);
+    expect(conflicts()).toEqual([['theirs', 'third']]);
+  });
+
+  it('어긋난 연결을 읽는 동안 고친 다른 옵션은 새 값으로만 보낸다', async () => {
+    const { server, editor, linkAs, storedBlue } = openRed('old');
+    linkAs('theirs');
+    editor.editRow(0, link('mine'));
+    editor.editRow(1, link('first'));
+    duringResponse(server.api.readMatchings, () =>
+      editor.editRow(1, link('second'))
+    );
+
+    await editor.saver.save();
+
+    expect(storedBlue()).toEqual(['second']);
+    expect(
+      server.sent.matchings
+        .slice(1)
+        .flatMap((items) =>
+          items.flatMap(({ links }) => links.map(({ skuId }) => skuId))
+        )
+    ).toEqual(['second']);
   });
 
   it('어긋난 옵션을 읽을 수 없는 거절은 저장 실패로 둔다', async () => {
