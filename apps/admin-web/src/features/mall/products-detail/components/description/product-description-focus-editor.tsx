@@ -67,6 +67,7 @@ export function ProductDescriptionFocusEditor({
   const [aiFilled, setAiFilled] = useState<ProductInfoDraftKey[]>([]);
   const [keywords, setKeywords] = useState<string[]>([]);
   const [isDrafting, setIsDrafting] = useState(false);
+  const [isUploading, setIsUploading] = useState(false);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [presetId, setPresetId] = useState(BUILTIN_PRESET_VALUE);
   const { can } = usePermissionCheck();
@@ -137,11 +138,15 @@ export function ProductDescriptionFocusEditor({
   // 그래야 공백만 입력 후 저장한 직후 닫을 때 false "미저장" 경고가 뜨지 않는다.
   const normalizedDraft = draft.trim().length > 0 ? draft : '';
   const dirty =
-    open && (isDrafting || normalizedDraft !== initialValue || infoChanged);
+    open &&
+    (isDrafting ||
+      isUploading ||
+      normalizedDraft !== initialValue ||
+      infoChanged);
 
   useReportWork(onWorkChange, dirty ? 'unsaved' : 'settled');
 
-  const holdsTab = open && isDrafting && !onWorkChange;
+  const holdsTab = open && (isDrafting || isUploading) && !onWorkChange;
 
   useEffect(() => {
     if (!holdsTab) {
@@ -196,6 +201,27 @@ export function ProductDescriptionFocusEditor({
     return confirmed;
   };
 
+  const readCloseCopy = () => {
+    if (isDrafting) {
+      return {
+        title: 'AI 초안을 만들고 있어요',
+        text: '편집을 닫으면 만들던 초안과 저장하지 않은 내용이 사라져요.',
+      };
+    }
+
+    if (isUploading) {
+      return {
+        title: '사진을 올리고 있어요',
+        text: '편집을 닫으면 올리던 사진과 저장하지 않은 내용이 사라져요.',
+      };
+    }
+
+    return {
+      title: '저장하지 않은 변경이 있어요',
+      text: '편집을 닫으면 저장하지 않은 내용이 사라져요.',
+    };
+  };
+
   const handleOpenChange = (next: boolean) => {
     if (next || !dirty) {
       onOpenChange(next);
@@ -204,12 +230,7 @@ export function ProductDescriptionFocusEditor({
     }
 
     setConfirmation({
-      title: isDrafting
-        ? 'AI 초안을 만들고 있어요'
-        : '저장하지 않은 변경이 있어요',
-      text: isDrafting
-        ? '편집을 닫으면 만들던 초안과 저장하지 않은 내용이 사라져요.'
-        : '편집을 닫으면 저장하지 않은 내용이 사라져요.',
+      ...readCloseCopy(),
       action: '편집 닫기',
       answer: (confirmed) => {
         if (confirmed) {
@@ -286,8 +307,10 @@ export function ProductDescriptionFocusEditor({
                   </>
                 )}
                 <MarkdownImageUploadButton
+                  isOpen={open}
                   disabled={pending}
                   onInsert={insertMarkdown}
+                  onBusyChange={setIsUploading}
                 />
               </div>
             </div>
