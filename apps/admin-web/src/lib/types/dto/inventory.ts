@@ -1150,8 +1150,8 @@ export type StockEventRowDto = {
   /** 지금 메모나 완료한 메모가 있다 */
   hasNote: boolean;
   editable: boolean;
-  /** 고치거나 취소할 때 그대로 돌려보낸다. 그 사이 누가 고쳤으면 409 */
-  lastEditId: string | null;
+  /** 고치거나 취소할 때 그대로 돌려보낸다. 그 사이 누가 고쳤으면 409. 옛 서버는 보내지 않는다 */
+  lastEditId?: string | null;
 };
 
 /** 모두 부호 없는 수 */
@@ -1171,6 +1171,7 @@ export interface StockEventsResponseDto {
 }
 
 export type StockEventDetailDto = StockEventRowDto & {
+  lastEditId: string | null;
   lastEditedAt: string | null;
   /** 부호 없는 수 */
   minQuantity: number;
@@ -1192,8 +1193,8 @@ export type StockEventDetailDto = StockEventRowDto & {
 
 export interface CancelStockEventRequest {
   eventId: string;
-  /** 고르거나 연 때의 값. 고친 적이 없으면 null */
-  lastEditId: string | null;
+  /** 고르거나 연 때의 값. 고친 적이 없으면 null, 목록에 없던 값이면 보내지 않는다 */
+  lastEditId?: string | null;
 }
 
 /** 안 보낸 값은 바뀌지 않는다 */

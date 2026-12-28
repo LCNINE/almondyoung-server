@@ -103,7 +103,9 @@ export function StockEvents() {
   const [pendingOnly, setPendingOnly] = useState(false);
   const [formError, setFormError] = useState('');
   // 고른 때의 수정 번호. 그 뒤에 목록을 다시 읽어도 바꾸지 않아야 본 것만 취소한다
-  const [picked, setPicked] = useState<Map<string, string | null>>(new Map());
+  const [picked, setPicked] = useState<
+    Map<string, StockEventRowDto['lastEditId']>
+  >(new Map());
   const pickedKeys = useMemo(() => new Set(picked.keys()), [picked]);
   const [opened, setOpened] = useState<Opened | null>(null);
   const [returnLineId, setReturnLineId] = useState<string | null>(null);
@@ -316,11 +318,10 @@ export function StockEvents() {
       new Map(
         rows
           .filter((row) => keys.has(row.id))
-          .map(({ id, lastEditId }) => {
-            const seen = picked.get(id);
-
-            return [id, seen === undefined ? lastEditId : seen];
-          })
+          .map(({ id, lastEditId }) => [
+            id,
+            picked.has(id) ? picked.get(id) : lastEditId,
+          ])
       )
     );
 
@@ -354,7 +355,7 @@ export function StockEvents() {
         try {
           await cancelEvent.mutateAsync({
             eventId: row.id,
-            lastEditId: picked.get(row.id) ?? null,
+            lastEditId: picked.get(row.id),
           });
         } catch (err) {
           refused = parseServerError(err).status === 403;

@@ -8,7 +8,7 @@ jest.mock('../../client', () => ({
   client: { delete: jest.fn().mockResolvedValue({ data: {} }) },
 }));
 
-it.each([null, 'edit-1'])(
+it.each([null, 'edit-1', undefined])(
   '기록 취소는 화면에서 본 마지막 수정(%s)을 본문에 싣는다',
   async (lastEditId) => {
     await stocksClient.cancelStockEvent({ eventId: 'e-1', lastEditId });

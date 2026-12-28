@@ -1020,6 +1020,29 @@ describe('선택 취소', () => {
     );
   });
 
+  it('수정 번호가 없는 옛 응답이면 보내지 않고, 고른 뒤 새로 생겨도 채우지 않는다', async () => {
+    load.mockResolvedValue(
+      pageOf([row({ lastEditId: undefined }), ...rows.slice(1)])
+    );
+    open();
+    await screen.findByText('핑크');
+    await userEvent.click(checks()[0]);
+    load.mockResolvedValue(
+      pageOf([row({ quantity: 50, lastEditId: 'edit-9' }), ...rows.slice(1)])
+    );
+    await reload();
+    await screen.findByText('+50개');
+    await userEvent.click(checks()[1]);
+    await press('선택 취소');
+    await press('선택 취소');
+
+    await waitFor(() => expect(cancel).toHaveBeenCalledTimes(2));
+    expect(cancel.mock.calls.map(([data]) => data)).toEqual([
+      { eventId: 'e-1', lastEditId: undefined },
+      { eventId: 'e-2', lastEditId: 'edit-2' },
+    ]);
+  });
+
   it('조정 권한이 없으면 선택 칸과 선택 건수와 선택 취소를 숨긴다', async () => {
     mockAllowed = false;
     load.mockResolvedValue(pageOf([row(), received]));
