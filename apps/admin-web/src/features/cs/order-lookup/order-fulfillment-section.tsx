@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { Can } from '@/components/auth/can';
@@ -34,6 +35,7 @@ import { lookupTierMenu } from '@/features/order/allocation-tier/tier-menu-place
 import { useReadGate } from '@/features/main/read-gate';
 import { useChangeAllocationTier } from '@/lib/services/orders/mutations';
 import { useShipHold } from '@/lib/services/orders/mutations';
+import { orderQueryKeys } from '@/lib/services/orders/query-keys';
 import { usePermissions } from '@/hooks/use-permission';
 import { CsShipHoldDialog } from './cs-ship-hold-dialog';
 import {
@@ -410,6 +412,7 @@ function ShipmentLines({
   onReadinessChanged?: () => void;
 }) {
   const look = LOOK[variant];
+  const queryClient = useQueryClient();
   const [tiering, setTiering] = useState<{
     target: AllocationTierDialogTarget;
     orderId: string;
@@ -419,6 +422,7 @@ function ShipmentLines({
   } | null>(null);
   const [holdTarget, setHoldTarget] = useState<{
     shipmentId: string;
+    fulfillmentOrderId: string;
     orderId: string;
     orderNo: string;
     unsettled: boolean;
@@ -664,6 +668,7 @@ function ShipmentLines({
                   onClick={() =>
                     setHoldTarget({
                       shipmentId: s.id,
+                      fulfillmentOrderId: fo.id,
                       orderId,
                       orderNo,
                       unsettled: false,
@@ -720,9 +725,10 @@ function ShipmentLines({
       <AllocationTierDialog
         target={visibleTiering?.target ?? null}
         onClose={(reason) => {
-          if (reason === 'completed' && visibleTiering?.retained) return;
-
-          setTiering(null);
+          setTiering((current) => {
+            if (current?.token !== visibleTiering?.token) return current;
+            return reason === 'completed' && current.retained ? current : null;
+          });
         }}
         onUnsettledChange={(unsettled) =>
           setTiering((current) =>
@@ -753,7 +759,17 @@ function ShipmentLines({
             )
           }
           onDone={async () => {
-            if (visibleHold.orderId === orderId) {
+            await queryClient.invalidateQueries({
+              queryKey: orderQueryKeys.fulfillmentShipments(
+                visibleHold.fulfillmentOrderId
+              ),
+              exact: true,
+              refetchType: 'none',
+            });
+            if (
+              visibleHold.orderId === orderId &&
+              visibleHold.fulfillmentOrderId === fo.id
+            ) {
               await refetch({ throwOnError: true });
             }
           }}

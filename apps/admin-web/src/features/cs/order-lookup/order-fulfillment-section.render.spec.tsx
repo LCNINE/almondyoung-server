@@ -10,8 +10,17 @@ import { rememberPending } from '@/features/order/fulfillments/detail/shipment-a
 
 const mockShipments = jest.fn();
 const mockDetail = jest.fn();
+const mockInvalidateQueries = jest.fn();
+const mockTierPreview = jest.fn();
+const mockChangeTier = jest.fn();
+let mockUseRealTierDialog = false;
 let mockPermissions: string[] = [];
 let mockPermissionStatus: 'ready' | 'loading' | 'error' = 'ready';
+
+jest.mock('@tanstack/react-query', () => ({
+  ...jest.requireActual('@tanstack/react-query'),
+  useQueryClient: () => ({ invalidateQueries: mockInvalidateQueries }),
+}));
 
 jest.mock('@/lib/services/orders/queries', () => ({
   useFulfillmentShipments: (...args: unknown[]) => mockShipments(...args),
@@ -21,10 +30,14 @@ jest.mock('@/lib/services/orders/queries', () => ({
     isSuccess: true,
     isError: false,
   }),
+  useAllocationTierPreview: () => mockTierPreview(),
 }));
 
 jest.mock('@/lib/services/orders/mutations', () => ({
-  useChangeAllocationTier: jest.fn(),
+  useChangeAllocationTier: Object.assign(
+    () => ({ mutateAsync: mockChangeTier, isPending: false }),
+    { permission: ['fulfillment.order.write'] }
+  ),
   useShipHold: Object.assign(jest.fn(), {
     permission: ['fulfillment.order.hold'],
   }),
@@ -43,6 +56,7 @@ jest.mock('@/components/auth/can', () => ({
 jest.mock('@/features/order/allocation-tier/allocation-tier-dialog', () => ({
   AllocationTierDialog: ({
     target,
+    onClose,
     onUnsettledChange,
   }: {
     target: {
@@ -50,19 +64,39 @@ jest.mock('@/features/order/allocation-tier/allocation-tier-dialog', () => ({
       orderText: string | null;
       tier: string;
     } | null;
+    onClose: (reason?: 'completed' | 'dismissed') => void;
     onUnsettledChange?: (unsettled: boolean) => void;
-  }) =>
-    target && (
-      <>
-        <div role="dialog">{`${target.orderText} ${target.fulfillmentOrderId} ${target.tier} 순위 창`}</div>
-        <button type="button" onClick={() => onUnsettledChange?.(true)}>
-          순위 전송 중 검사
-        </button>
-        <button type="button" onClick={() => onUnsettledChange?.(false)}>
-          순위 결과 확인 검사
-        </button>
-      </>
-    ),
+  }) => {
+    if (mockUseRealTierDialog) {
+      const RealTierDialog = jest.requireActual<
+        typeof import('@/features/order/allocation-tier/allocation-tier-dialog')
+      >(
+        '@/features/order/allocation-tier/allocation-tier-dialog'
+      ).AllocationTierDialog;
+
+      return (
+        <RealTierDialog
+          target={target}
+          onClose={onClose}
+          onUnsettledChange={onUnsettledChange}
+        />
+      );
+    }
+
+    return (
+      target && (
+        <>
+          <div role="dialog">{`${target.orderText} ${target.fulfillmentOrderId} ${target.tier} 순위 창`}</div>
+          <button type="button" onClick={() => onUnsettledChange?.(true)}>
+            순위 전송 중 검사
+          </button>
+          <button type="button" onClick={() => onUnsettledChange?.(false)}>
+            순위 결과 확인 검사
+          </button>
+        </>
+      )
+    );
+  },
 }));
 jest.mock('./cs-ship-hold-dialog', () => ({
   CsShipHoldDialog: ({
@@ -85,6 +119,9 @@ jest.mock('./cs-ship-hold-dialog', () => ({
     const [message, setMessage] = jest
       .requireActual<typeof import('react')>('react')
       .useState('');
+    const [unknown, setUnknown] = jest
+      .requireActual<typeof import('react')>('react')
+      .useState(false);
 
     return (
       <div role="dialog">
@@ -94,7 +131,13 @@ jest.mock('./cs-ship-hold-dialog', () => ({
         <button type="button" onClick={() => onUnsettledChange?.(true)}>
           전송 중 검사
         </button>
-        <button type="button" onClick={() => onUnsettledChange?.(false)}>
+        <button
+          type="button"
+          onClick={() => {
+            setUnknown(true);
+            onUnsettledChange?.(true);
+          }}
+        >
           결과 확인 검사
         </button>
         <button
@@ -114,7 +157,13 @@ jest.mock('./cs-ship-hold-dialog', () => ({
             CS 건도 접수
           </button>
         )}
-        <button type="button" onClick={onClose}>
+        <button
+          type="button"
+          onClick={() => {
+            onClose();
+            if (unknown) void onDone();
+          }}
+        >
           닫기
         </button>
         {onStartIntake && (
@@ -175,6 +224,10 @@ const fo = { id: 'fo-1', status: 'shipped' };
 beforeEach(() => {
   window.localStorage.clear();
   mockCanRun = true;
+  mockUseRealTierDialog = false;
+  mockInvalidateQueries.mockReset();
+  mockChangeTier.mockReset();
+  mockTierPreview.mockReset();
   mockShipments.mockReset();
   mockGateStatus = 'ready';
   mockPermissionStatus = 'ready';
@@ -1134,6 +1187,52 @@ it('보류 요청 중 주문을 바꾸면 원래 주문과 상자를 남기고 �
   );
 });
 
+it.each(['결과 불명', '전송 중'])(
+  '%s 보류 창을 다른 주문에서 닫으면 원래 출고주문의 상자 목록을 무효화하고 현재 목록은 다시 읽지 않는다',
+  async (state) => {
+    mockPermissions.push('fulfillment.order.hold');
+    const refetch = jest.fn();
+    mockShipments.mockImplementation((foId: string) => ({
+      data: [draft({ id: foId === 'fo-1' ? 'box-a' : 'box-b' })],
+      isPending: false,
+      isError: false,
+      refetch,
+    }));
+
+    const view = (orderId: string, orderNo: string, foId: string) => (
+      <OrderFulfillmentSection
+        orderId={orderId}
+        orderNo={orderNo}
+        fulfillmentOrder={{ id: foId, status: 'shipped' }}
+      />
+    );
+    const { rerender } = render(view('so-a', 'AY-A', 'fo-1'));
+
+    fireEvent.click(screen.getByRole('button', { name: '보류하기·풀기' }));
+    fireEvent.click(screen.getByRole('button', { name: '전송 중 검사' }));
+    rerender(view('so-b', 'AY-B', 'fo-2'));
+
+    if (state === '결과 불명') {
+      // 결과 불명도 닫을 때 원래 주문의 오래된 상자 목록을 버린다.
+      fireEvent.click(screen.getByRole('button', { name: '결과 확인 검사' }));
+    }
+
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: state === '결과 불명' ? '닫기' : '저장 뒤 재조회',
+      })
+    );
+    await waitFor(() =>
+      expect(mockInvalidateQueries).toHaveBeenCalledWith({
+        queryKey: ['fulfillments', 'fo-1', 'shipments'],
+        exact: true,
+        refetchType: 'none',
+      })
+    );
+    expect(refetch).not.toHaveBeenCalled();
+  }
+);
+
 const tierMenu = () => screen.queryByRole('button', { name: /순위 바꾸기/ });
 
 it.each([
@@ -1218,6 +1317,87 @@ it('순위 요청 중 주문을 바꿔도 원래 출고주문 창을 결과 확�
 
   fireEvent.click(screen.getByRole('button', { name: '순위 결과 확인 검사' }));
   expect(screen.getByRole('dialog').textContent).toBe('AY-A fo-1 low 순위 창');
+});
+
+it('실제 순위 창 전송 중 다른 주문을 열어도 완료 결과는 사용자가 닫을 때까지 남는다', async () => {
+  mockUseRealTierDialog = true;
+  mockShipments.mockImplementation((foId: string) => ({
+    data: [draft({ fulfillmentOrderIds: [foId] })],
+    isPending: false,
+    isError: false,
+    refetch: jest.fn(),
+  }));
+  mockTierPreview.mockReturnValue({
+    data: {
+      tier: 'priority',
+      orderNos: [],
+      token: 'token-a',
+      from: 'normal',
+      nothingToChange: false,
+      gains: [],
+      losses: [],
+      unaffected: [],
+      blocked: null,
+    },
+    isPending: false,
+    isFetching: false,
+    isError: false,
+    error: null,
+    refetch: jest.fn(),
+  });
+  let finishChange:
+    | ((value: {
+        changeId: string;
+        changedItems: number;
+        gains: [];
+        losses: [];
+      }) => void)
+    | undefined;
+  mockChangeTier.mockReturnValue(
+    new Promise((resolve) => {
+      finishChange = resolve;
+    })
+  );
+  Object.defineProperty(globalThis.crypto, 'randomUUID', {
+    configurable: true,
+    value: () => 'key-a',
+  });
+
+  const view = (orderId: string, orderNo: string, foId: string) => (
+    <OrderFulfillmentSection
+      orderId={orderId}
+      orderNo={orderNo}
+      fulfillmentOrder={{ id: foId, status: 'shipped' }}
+    />
+  );
+  const { rerender } = render(view('so-a', 'AY-A', 'fo-1'));
+
+  await userEvent.click(tierMenu()!);
+  await userEvent.click(screen.getByRole('menuitemradio', { name: '우선' }));
+  fireEvent.click(
+    screen.getByRole('radio', { name: '다음 입고 때 먼저 보내기로 함' })
+  );
+  fireEvent.click(screen.getByRole('button', { name: '우선으로 바꾸기' }));
+  await waitFor(() => expect(mockChangeTier).toHaveBeenCalledTimes(1));
+
+  rerender(view('so-b', 'AY-B', 'fo-2'));
+  expect(screen.getByRole('dialog').textContent).toContain('AY-A');
+
+  finishChange?.({
+    changeId: 'change-a',
+    changedItems: 1,
+    gains: [],
+    losses: [],
+  });
+  await waitFor(() =>
+    expect(screen.getByRole('status').textContent).toContain(
+      '순위를 우선으로 바꿨습니다'
+    )
+  );
+  expect(screen.getByRole('dialog').textContent).toContain('AY-A');
+
+  fireEvent.click(screen.getByRole('button', { name: '닫기' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
 });
 
 it.each(['error', 'loading'])(
