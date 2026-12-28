@@ -47,7 +47,10 @@ import {
   useUpdateMasterVersion,
 } from '@/lib/services/products/mutations';
 import { ProductDescriptionCard } from '../../products-detail/components/description';
-import { toProductInfoDraft } from '../../products-detail/components/description/product-info-fill';
+import {
+  toProductInfoDraft,
+  toTypedInfoText,
+} from '../../products-detail/components/description/product-info-fill';
 import {
   addSeoKeywords,
   type BasicInformationFormValues,
@@ -196,7 +199,7 @@ function explainParts(
 async function copyText(text: string) {
   try {
     await navigator.clipboard.writeText(text);
-    toast.success('쓴 설명을 복사했어요.');
+    toast.success('쓴 내용을 복사했어요.');
   } catch {
     toast.error('복사하지 못했어요. 다시 눌러 주세요.');
   }
@@ -464,26 +467,38 @@ export function ProductEditor({
     latestReopen.current = reopenDraft;
   });
 
-  useEffect(() => {
-    if (isDigitalSaved && !isAsking && !isApplying) {
-      toast('디지털 상품은 이 화면에서 이어서 써 주세요.');
-      latestReopen.current();
-    }
-  }, [isDigitalSaved, isAsking, isApplying]);
-
   const contentChange = getContentChange();
   const reopenHolds = useReopenHolds();
   const isWriting =
     reopenHolds.isHeld ||
     unsettled.some(({ key }) => ['description', 'optionPhotos'].includes(key));
 
+  const reopenCause =
+    contentChange ??
+    (isDigitalSaved && !isAsking && !isApplying ? 'digital' : null);
+
   useEffect(() => {
-    if (!contentChange || isWriting) {
+    if (!reopenCause || isWriting) {
       return;
     }
 
-    const { description } = getDraft();
-    const hasNewText = description && description !== version.description;
+    if (reopenCause === 'digital') {
+      toast('디지털 상품은 이 화면에서 이어서 써 주세요.');
+      latestReopen.current();
+
+      return;
+    }
+
+    const { description, info } = getDraft();
+    const typed = [
+      toTypedInfoText(
+        toProductInfoDraft(version.brand, version.productInfo),
+        info
+      ),
+      description === version.description ? null : description,
+    ]
+      .filter(Boolean)
+      .join('\n\n');
 
     toast.error('그 사이 다른 곳에서 이 상품을 바꿨어요.', {
       description: [
@@ -492,19 +507,19 @@ export function ProductEditor({
       ].join(' '),
       duration: Infinity,
       closeButton: true,
-      action: hasNewText
+      action: typed
         ? {
-            label: '쓴 설명 복사',
+            label: '쓴 내용 복사',
             onClick: (event) => {
               event.preventDefault();
-              void copyText(description);
+              void copyText(typed);
             },
           }
         : undefined,
     });
 
     latestReopen.current();
-  }, [contentChange, isWriting, isDraftLeft, getDraft, version.description]);
+  }, [reopenCause, isWriting, isDraftLeft, getDraft, version]);
 
   const claimingReporters = useMemo(() => {
     const claimFirst =

@@ -1595,6 +1595,18 @@ describe('디지털 상품으로 바꾸면', () => {
     expect(reload).not.toHaveBeenCalled();
   });
 
+  it('상세설명 창이 열려 있으면 다 저장했어도 닫은 뒤에 간다', () => {
+    mockUsesRealDescription = true;
+    const { rerender } = mount();
+    fireEvent.click(screen.getByLabelText(LABEL));
+    fireEvent.click(screen.getByRole('button', { name: '편집' }));
+    save('saved', rerender);
+    expect(reload).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(reload.mock.calls).toEqual([['ver-1']]);
+  });
+
   it('판매 시작 창이 열려 있으면 닫은 뒤에 간다', () => {
     const { rerender } = mount();
     fireEvent.click(screen.getByLabelText(LABEL));
@@ -1918,13 +1930,23 @@ describe('창에 쓰는 동안 저장이 멈추면', () => {
       });
     });
 
-    function saveThenChange(text: string, isClosedFirst = false) {
+    function saveThenChange(
+      text: string,
+      isClosedFirst = false,
+      info: Record<string, string> = {}
+    ) {
       const loaded = loadedFixture();
       const { rerender } = mount(loaded);
       fireEvent.click(screen.getByRole('button', { name: '편집' }));
       fireEvent.change(
         screen.getByPlaceholderText('Markdown으로 상품 상세설명을 작성하세요.'),
         { target: { value: text } }
+      );
+      Object.entries(info).forEach(([label, value]) =>
+        fireEvent.change(
+          within(screen.getByRole('dialog')).getByLabelText(label),
+          { target: { value } }
+        )
       );
       fireEvent.click(screen.getByRole('button', { name: '저장' }));
 
@@ -1951,7 +1973,7 @@ describe('창에 쓰는 동안 저장이 멈추면', () => {
 
       render(<button onClick={action.onClick}>{action.label}</button>);
       await act(async () => {
-        fireEvent.click(screen.getByText('쓴 설명 복사'));
+        fireEvent.click(screen.getByText('쓴 내용 복사'));
       });
     }
 
@@ -1974,6 +1996,21 @@ describe('창에 쓰는 동안 저장이 멈추면', () => {
       expect(reload).toHaveBeenCalledTimes(1);
       await copyFromNotice();
       expect(writeText).toHaveBeenCalledWith(TEXT);
+    });
+
+    it('상품정보만 썼어도 쓴 칸을 이름과 함께 복사할 수 있게 알린다', async () => {
+      saveThenChange('설명', true, { 브랜드: '새 브랜드', 용량: '50ml' });
+
+      expect(reload).toHaveBeenCalledTimes(1);
+      await copyFromNotice();
+      expect(writeText).toHaveBeenCalledWith('브랜드: 새 브랜드\n용량: 50ml');
+    });
+
+    it('상품정보와 설명을 같이 썼으면 둘 다 복사한다', async () => {
+      saveThenChange(TEXT, true, { 용량: '50ml' });
+
+      await copyFromNotice();
+      expect(writeText).toHaveBeenCalledWith(`용량: 50ml\n\n${TEXT}`);
     });
 
     it('고친 것이 없으면 복사할 것이 없다', () => {

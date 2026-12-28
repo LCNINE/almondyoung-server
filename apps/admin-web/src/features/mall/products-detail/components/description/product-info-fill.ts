@@ -1,5 +1,6 @@
 import type { ProductInfoSuggestion } from '@packages/product-description';
 import {
+  PRODUCT_INFO_FIELDS,
   type ProductInfoValues,
   toProductInfoDto,
 } from '../general/basic-information-model';
@@ -60,4 +61,25 @@ export function toProductInfoSaveDto(draft: ProductInfoDraft): {
     brand: brand.length > 0 ? brand : null,
     productInfo: toProductInfoDto(draft.productInfo),
   };
+}
+
+export function toTypedInfoText(
+  before: ProductInfoDraft,
+  after: ProductInfoDraft
+): string {
+  const old = toProductInfoSaveDto(before);
+  const typed = toProductInfoSaveDto(after);
+  const fields = [
+    { label: '브랜드', value: typed.brand, was: old.brand },
+    ...PRODUCT_INFO_FIELDS.map(({ key, label }) => ({
+      label,
+      value: typed.productInfo?.[key],
+      was: old.productInfo?.[key],
+    })),
+  ];
+
+  return fields
+    .filter(({ value, was }) => value && value !== was)
+    .map(({ label, value }) => `${label}: ${value}`)
+    .join('\n');
 }
