@@ -7,7 +7,6 @@ import type {
   SimpleInboundResponseDto,
   IndividualInboundDto,
   IndividualInboundResponseDto,
-  PutawayRequestDto,
   ReturnInboundDto,
   CancelInboundDto,
   UpdateInboundLineMemoDto,
@@ -82,11 +81,6 @@ export const inboundClient = {
   status: async (query?: InboundStatusQuery) => {
     const qs = buildQueryString((query ?? {}) as Record<string, unknown>);
     const response = await client.get(`${BASE}/status${qs ? `?${qs}` : ''}`);
-    return response.data;
-  },
-
-  putaway: async (data: WithIdempotencyKey<PutawayRequestDto>): Promise<InboundActionResponse> => {
-    const response = await client.post(`${BASE}/putaway`, data);
     return response.data;
   },
 

@@ -92,8 +92,20 @@ describe('admin menu navigation', () => {
     });
     expect(getActiveMenuAndItem('/inventory/status/events')).toEqual({
       menuId: 'inventory-product',
-      itemId: 'inventory-status',
+      itemId: 'inventory-stock-events',
     });
+  });
+
+  it('상품 입출고는 입출고 목록, 입고 대기, 기기 확인할 일 순서다', () => {
+    const inout = getMenuById('inventory-product')?.children.find(
+      (group) => group.id === 'product-inout'
+    );
+
+    expect(inout?.children?.map((item) => [item.title, item.path])).toEqual([
+      ['입출고 목록', '/inventory/status/events'],
+      ['입고 대기', '/inventory/inbound'],
+      ['기기 확인할 일', '/inventory/device-work'],
+    ]);
   });
 
   it('종료된 로고 공모전 메뉴를 노출하지 않는다', () => {
@@ -227,7 +239,7 @@ describe('admin menu navigation', () => {
       'inventory-product',
       [
         ['재고 상품 관리', 5],
-        ['상품 입출고', 2],
+        ['상품 입출고', 3],
         ['바코드 관리', 2],
         ['창고 재고 관리', 5],
         ['입고예정일 관리', 1],

@@ -424,8 +424,13 @@ const allMenus: MainMenu[] = [
         title: '상품 입출고',
         children: [
           {
+            id: 'inventory-stock-events',
+            title: '입출고 목록',
+            path: '/inventory/status/events',
+          },
+          {
             id: 'inventory-inbound',
-            title: '입고 관리',
+            title: '입고 대기',
             path: '/inventory/inbound',
           },
           {

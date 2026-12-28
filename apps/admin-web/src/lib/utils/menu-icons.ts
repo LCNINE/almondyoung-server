@@ -194,6 +194,7 @@ const MENU_ICONS: Readonly<Record<string, LucideIcon>> = {
   'inventory-sku-groups': Group,
   'inventory-reservations': BookmarkCheck,
   'product-inout': ArrowDownUp,
+  'inventory-stock-events': History,
   'inventory-inbound': PackageOpen,
   'inventory-device-work': TabletSmartphone,
   'barcode-management': ScanBarcode,

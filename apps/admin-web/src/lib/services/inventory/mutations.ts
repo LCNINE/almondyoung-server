@@ -67,7 +67,6 @@ import type {
   SimpleInboundDto,
   IndividualInboundDto,
   VerifyBarcodeRequest,
-  PutawayRequestDto,
   ReturnInboundDto,
   CancelInboundDto,
   UpdateInboundLineMemoDto,
@@ -942,17 +941,6 @@ export const useVerifyBarcode = () => {
   });
 };
 useVerifyBarcode.permission = ['inventory.stock.operate'] as const satisfies PermissionRequirement;
-
-export const usePutaway = () => {
-  const queryClient = useQueryClient();
-  return useIdempotentMutation({
-    mutationFn: (data: PutawayRequestDto, idempotencyKey) => inboundClient.putaway({ ...data, idempotencyKey }),
-    onSuccess: () => {
-      for (const queryKey of inboundOperationInvalidationKeys()) queryClient.invalidateQueries({ queryKey });
-    },
-  });
-};
-usePutaway.permission = ['inventory.stock.operate'] as const satisfies PermissionRequirement;
 
 export const useReturnInbound = () => {
   const queryClient = useQueryClient();

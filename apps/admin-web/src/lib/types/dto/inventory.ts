@@ -429,12 +429,6 @@ export interface IndividualInboundDto {
   memo?: string;
 }
 
-export interface PutawayRequestDto {
-  lineId: string;
-  toLocationId: string;
-  quantity: number;
-}
-
 export interface ReturnInboundDto {
   lineId: string;
   quantity: number;

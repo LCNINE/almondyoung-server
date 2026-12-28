@@ -41,7 +41,7 @@ export const QUICK_ACTION_POOL: QuickActionItem[] = [
   { id: 'membership-members', label: '멤버십', icon: Crown, path: '/membership/members' },
   { id: 'mall-coupons', label: '쿠폰', icon: Tag, path: '/mall/marketing/coupons' },
   { id: 'inventory-purchase-orders', label: '발주관리', icon: ClipboardList, path: '/inventory/purchase-orders' },
-  { id: 'inventory-inbound', label: '입고 관리', icon: Truck, path: '/inventory/inbound' },
+  { id: 'inventory-inbound', label: '입고 대기', icon: Truck, path: '/inventory/inbound' },
   { id: 'mall-products-list', label: '상품 목록', icon: ShoppingBag, path: '/mall/products-list' },
   { id: 'payments', label: '결제 내역', icon: CreditCard, path: '/payments' },
   { id: 'payments-refunds', label: '환불 내역', icon: Receipt, path: '/payments/refunds' },

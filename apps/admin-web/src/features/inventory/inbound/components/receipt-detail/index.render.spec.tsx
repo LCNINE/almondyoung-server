@@ -238,6 +238,15 @@ describe('입고 상세', () => {
     expect(dialog.textContent).not.toContain('Invalid Date');
   });
 
+  it('이름을 모르는 줄은 식별자 앞자리를 보인다', async () => {
+    give(line({ skuName: undefined, groupName: undefined }));
+    open();
+
+    const [first] = await items();
+
+    within(first).getByText('0b6f0d38…');
+  });
+
   it('누른 줄만 파란 테두리로 보이고 취소 창은 저절로 열리지 않는다', async () => {
     open('l-2');
 
