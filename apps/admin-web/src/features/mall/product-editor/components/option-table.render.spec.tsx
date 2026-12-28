@@ -407,6 +407,27 @@ describe('가격 칸', () => {
     expect(document.activeElement).toBe(screen.getByLabelText('나 멤버십가'));
   });
 
+  it('거르던 단추가 없어지면 거르기도 끝나 모든 줄이 보인다', () => {
+    const options = optionsOf(
+      Array.from({ length: 12 }, (_, index) => `옵션${index + 1}`),
+      (row, index) => ({ ...row, price: index === 0 ? null : 100 })
+    );
+    const { rerender } = mount(options);
+    fireEvent.click(screen.getByText('판매가 없음 1'));
+    expect(screen.queryByText('옵션2')).toBeNull();
+
+    rerender(<Harness initial={options} priceAccess="rules" />);
+
+    expect(screen.queryByText(/^판매가 없음/)).toBeNull();
+    expect(screen.getByText('옵션2')).toBeTruthy();
+    expect(
+      screen
+        .getByText('전체 12')
+        .closest('button')
+        ?.getAttribute('aria-pressed')
+    ).toBe('true');
+  });
+
   it('판매가 없음으로 거른 채 써도 쓰던 줄이 사라지지 않는다', () => {
     mount(optionsOf(count(11)));
     fireEvent.click(screen.getByText('판매가 없음 11'));
