@@ -6,6 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import { CardErrorBoundary } from '@/components/admin-ui-experimental/common/card-error-boundary';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
+import { useForgetProduct } from '@/lib/services/products/mutations';
 import ProductsDetailTemplate from '../../products-detail/template';
 import { LeaveDialog } from '../components/leave-dialog';
 import { useEditLock } from '../lib/edit-lock';
@@ -60,10 +61,19 @@ function VersionScreen({ masterId, place, onReopen, onDraft }: Props) {
   const versionId = target ?? '';
   const [isSeeded] = useState(() => readSeed(versionId) !== null);
   const [isOldScreen, setIsOldScreen] = useState(false);
+  const forgetProduct = useForgetProduct();
   const lock = useEditLock(masterId, !isOldScreen);
   const { data, isPending, isError, isFetching, refetch } = useQuery({
     queryKey: ['product-editor', masterId, target, open],
-    queryFn: () => loadEditor(masterId, target),
+    queryFn: async () => {
+      const loaded = await loadEditor(masterId, target);
+
+      if (loaded === null) {
+        forgetProduct(masterId, versionId);
+      }
+
+      return loaded;
+    },
     enabled: lock !== 'waiting',
     gcTime: 0,
     staleTime: Infinity,

@@ -623,11 +623,16 @@ function invalidateProductVersionLifecycleQueries(
   });
 }
 
-export const useRefreshProductVersion = () => {
+export const useForgetProduct = () => {
   const queryClient = useQueryClient();
 
-  return (masterId: string, versionId: string) =>
+  return (masterId: string, versionId: string) => {
+    queryClient.removeQueries({
+      queryKey: productQueryKeys.masterVersions(masterId),
+    });
+    queryClient.removeQueries({ queryKey: productQueryKeys.master(masterId) });
     invalidateProductVersionLifecycleQueries(queryClient, masterId, versionId);
+  };
 };
 
 export const useCreateMasterDraftVersion = () => {

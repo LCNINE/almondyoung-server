@@ -150,7 +150,6 @@ jest.mock('@/lib/services/users/queries', () => ({
   useStaffNames: () => mockStaffNames,
 }));
 jest.mock('@/lib/services/products/mutations', () => ({
-  useRefreshProductVersion: () => jest.fn(),
   usePublishProductVersion: Object.assign(
     () => ({ mutateAsync: mockPublish, isPending: false }),
     { permission: ['catalog.product.write'] }

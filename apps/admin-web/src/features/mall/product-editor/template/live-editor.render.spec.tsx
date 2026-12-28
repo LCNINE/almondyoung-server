@@ -52,7 +52,6 @@ const mockUpdateStatuses = jest.fn();
 const mockReplaceRules = jest.fn();
 const mockSaveMatchings = jest.fn();
 const mockPush = jest.fn();
-const mockRefresh = jest.fn();
 const reopen = jest.fn();
 
 jest.mock('next/navigation', () => ({
@@ -116,7 +115,6 @@ jest.mock('@/lib/services/products/mutations', () => {
     });
 
   return {
-    useRefreshProductVersion: () => mockRefresh,
     usePublishProductVersion: mutation(() => mockPublish),
     useCreateMasterDraftVersion: mutation(() => mockCreateDraft),
     useDeleteDraftProductVersion: mutation(() => mockDeleteDraft),

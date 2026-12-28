@@ -8,6 +8,7 @@ import {
   render,
   screen,
 } from '@testing-library/react';
+import { productQueryKeys } from '@/lib/services/products/query-keys';
 import { SENTINEL_KEY } from '@/lib/navigation-guard';
 import { createFakeLocks, installLocks } from '../lib/edit-lock.fixture';
 import { loadEditor } from '../lib/load-editor';
@@ -133,6 +134,25 @@ describe('ProductScreen', () => {
 
     expect(await screen.findByText('지금 화면')).toBeTruthy();
   });
+
+  it.each([
+    ['ver-1', productQueryKeys.versionDetail('m-1', 'ver-1')],
+    [null, productQueryKeys.master('m-1')],
+  ])(
+    '지금 화면을 보여 줄 때는 앞서 읽어 둔 상품을 쓰지 않는다: %s',
+    async (versionId, detailKey) => {
+      load.mockResolvedValue(null);
+      client.setQueryData(detailKey, { name: '옛 이름' });
+      client.setQueryData(['pricing', 'm-1'], { basePrice: 1000 });
+      mount(versionId);
+      await screen.findByText('지금 화면');
+
+      expect(client.getQueryData(detailKey)).toBeUndefined();
+      expect(client.getQueryState(['pricing', 'm-1'])?.isInvalidated).toBe(
+        true
+      );
+    }
+  );
 
   it('열 때마다 새로 읽고, 다 읽기 전에는 편집 화면을 띄우지 않는다', async () => {
     load.mockResolvedValue(loadedFixture());
