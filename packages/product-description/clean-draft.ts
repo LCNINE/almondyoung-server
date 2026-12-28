@@ -2,8 +2,7 @@ import { endOf, startOf, textOf, type DescriptionNode, type Parse } from './desc
 import { PRODUCT_IMAGE_DIRECTIVE_NAME } from './directive';
 import { parseHashtagParagraph } from './hashtag-paragraph';
 
-const MARK = String.raw`(?:\[\[src-\d+(?:,[ \t]*src-\d+)*\]\]|(?<!\[)\[src-\d+\])`;
-const MARKS = new RegExp(String.raw`${MARK}(?:\s*${MARK})*`, 'g');
+const MARKS = /\[\[src-\d+(?:,[ \t]*src-\d+)*\]\]|(?<!\[)\[src-\d+\]/g;
 const LINK_TYPES = ['link', 'linkReference'];
 const LEAF_TYPES = ['paragraph', 'heading', 'tableCell'];
 const INLINE_TYPES = ['textDirective', 'strong', 'emphasis', 'delete'];
@@ -68,13 +67,14 @@ const withoutPhotos = (node: DescriptionNode): DescriptionNode[] => {
   return node.type === 'containerDirective' ? childrenOf(node).flatMap(withoutPhotos) : [];
 };
 
-function shapesOf(nodes: DescriptionNode[]): Shape[] {
+/** 강조 안의 처음과 끝은 줄의 처음과 끝이 아니어서, 거기 있는 줄바꿈도 앞뒤 글을 나눈다. */
+function shapesOf(nodes: DescriptionNode[], isInLine = false): Shape[] {
   const shapes: Shape[] = [];
   let text = '';
   const isAtLineStart = () => {
     const last = shapes[shapes.length - 1];
 
-    return last === undefined || (typeof last === 'object' && last.type === 'break');
+    return (last === undefined && !isInLine) || (typeof last === 'object' && last.type === 'break');
   };
   const flush = (isAtLineEnd: boolean) => {
     const lines = dropMarks(text)
@@ -91,7 +91,7 @@ function shapesOf(nodes: DescriptionNode[]): Shape[] {
   };
 
   for (const node of nodes.flatMap(withoutPhotos)) {
-    const children = shapesOf(childrenOf(node));
+    const children = shapesOf(childrenOf(node), [...INLINE_TYPES, ...LINK_TYPES].includes(node.type));
 
     if (node.type === 'text') {
       text += node.value ?? '';
@@ -104,9 +104,9 @@ function shapesOf(nodes: DescriptionNode[]): Shape[] {
     }
   }
 
-  flush(true);
+  flush(!isInLine);
 
-  if (shapes.length > 0 && isAtLineStart()) {
+  if (shapes.length > 0 && !isInLine && isAtLineStart()) {
     shapes.pop();
   }
 
@@ -145,16 +145,22 @@ class Draft {
   }
 
   dropMarks() {
+    let whole: DescriptionNode | null = null;
+    let wholeAt = 0;
+
     for (const { node, leaf } of this.find(({ type }) => type === 'text').filter(({ isLinked }) => !isLinked)) {
       const from = startOf(node);
 
       for (const match of Array.from(this.text.slice(from, endOf(node)).matchAll(MARKS)).reverse()) {
         const start = from + (match.index ?? 0);
         const ids = match[0].match(/src-\d+/g) ?? [];
-        const isWhole = leaf.type === 'paragraph' && shapesOf([leaf]).length === 0;
-        const at = isWhole
-          ? this.dropBlock(startOf(leaf), endOf(leaf))
-          : this.dropInline(start, start + match[0].length, leaf);
+
+        if (leaf !== whole && leaf.type === 'paragraph' && shapesOf([leaf]).length === 0) {
+          whole = leaf;
+          wholeAt = this.dropBlock(startOf(leaf), endOf(leaf));
+        }
+
+        const at = leaf === whole ? wholeAt : this.dropInline(start, start + match[0].length, leaf);
 
         this.citations.push({ ids, at });
       }
@@ -265,7 +271,7 @@ class Draft {
 
     if (isFirst) {
       kept = ['', after];
-    } else if (right.trim() === '' || /^[.,!?。|)\]]/.test(right)) {
+    } else if (right.trim() === '' || (/^[.,!?。|)\]]/.test(right) && !before.includes('\n'))) {
       kept = [after];
     }
 

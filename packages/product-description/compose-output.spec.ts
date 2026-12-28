@@ -1,5 +1,5 @@
 import { finishDraft } from './compose-output';
-import { toDescriptionBlocks } from './description-layout';
+import { toDescriptionBlocks, type DescriptionNode } from './description-layout';
 import { createProductImageDirective, readProductImage } from './directive';
 import type { ImageKind } from './draft';
 import { toDraftSource, type DraftPhoto } from './draft-source';
@@ -21,6 +21,45 @@ const finish = (written: string, photos: DraftPhoto[] = [], sources: Record<stri
   finishDraft(written, { photos, sources: sourcesOf(sources) }, parseMarkdown);
 
 const KNOWN = { 'src-1': [], 'src-2': [], 'src-3': [], 'src-4': [] };
+
+const MARKER = '[[src-1]]';
+
+const combinationsOf = (parts: string[], length: number): string[][] =>
+  length === 0 ? [[]] : combinationsOf(parts, length - 1).flatMap((head) => parts.map((part) => [...head, part]));
+
+/** 문단마다 글이 있는 줄을 적는다. 강제 줄바꿈 뒤의 줄은 / 로 시작한다. */
+const writtenLinesOf = (markdown: string): string[][] => {
+  const written: string[][] = [];
+  const read = (node: DescriptionNode): string =>
+    node.type === 'break' ? '\n/' : (node.value ?? (node.children ?? []).map(read).join(''));
+  const walk = (node: DescriptionNode) => {
+    if (node.type !== 'paragraph' && node.type !== 'heading') {
+      (node.children ?? []).forEach(walk);
+
+      return;
+    }
+
+    let isHard = false;
+    const kept: string[] = [];
+
+    for (const line of read(node).split(MARKER).join('').split('\n')) {
+      const text = line.replace('/', '').replace(/ +/g, ' ').trim();
+
+      isHard = isHard || line.startsWith('/');
+
+      if (text) {
+        kept.push(isHard && kept.length > 0 ? `/${text}` : text);
+        isHard = false;
+      }
+    }
+
+    written.push(kept);
+  };
+
+  walk(parseMarkdown(markdown));
+
+  return written.filter((kept) => kept.length > 0);
+};
 
 const blocksOf = (markdown: string) => toDescriptionBlocks(markdown, parseMarkdown);
 const kindsOf = (markdown: string) => blocksOf(markdown).map(({ kind }) => kind);
@@ -161,6 +200,45 @@ describe('finishDraft', () => {
     '글\uE000자\uE001',
   ])('근거 표시가 아닌 글자는 하나도 건드리지 않는다: %p', (text) => {
     expect(finish(text, [], KNOWN).markdown).toBe(text);
+  });
+
+  it.each([
+    ['10[[src-1]]\n[[src-2]]20ml', '10\n20ml'],
+    ['10[[src-1]]  \n[[src-2]]20ml', '10  \n20ml'],
+    ['10 [[src-1]]\n[[src-2]]\n[[src-3]] 20ml', '10\n20ml'],
+    ['첫째\n\n[[src-1]]  \n[[src-2]]\n\n둘째', '첫째\n\n둘째'],
+    ['하나\n[[src-1]]) 둘', '하나\n) 둘'],
+    ['제품 **[[src-1]]  \n사용법**', '제품 **[[src-1]]  \n사용법**'],
+    ['제품 **[[src-1]]\n사용법**', '제품 **[[src-1]]\n사용법**'],
+  ])('근거 표시를 빼도 앞뒤 줄을 잇지 않는다: %p', (text, expected) => {
+    expect(finish(text, [], KNOWN).markdown).toBe(expected);
+  });
+
+  it.each([
+    ['가', '나'],
+    ['# 가', '나'],
+    ['- 가', '나'],
+    ['> 가', '나'],
+    ['가 **', '나**'],
+    ['**가', '나** 다'],
+    ['**가**', '나'],
+    ['가', '**나**'],
+    ['가 *나', '* 다'],
+    ['가 ~~', '나~~ 다'],
+  ])('글과 표시와 빈칸과 줄바꿈을 어떻게 이어도 글과 줄바꿈을 잃지 않는다: %p %p', (open, close) => {
+    const parts = ['값', MARKER, ' ', '\n', '  \n'];
+    const drafts = [1, 2, 3, 4]
+      .flatMap((length) => combinationsOf(parts, length))
+      .filter((middle) => middle.includes(MARKER))
+      .map((middle) => `${open}${middle.join('')}${close}`);
+    const finished = drafts.map((draft) => ({ draft, markdown: finish(draft, [], KNOWN).markdown }));
+    const lost = finished.filter(
+      ({ draft, markdown }) => JSON.stringify(writtenLinesOf(markdown)) !== JSON.stringify(writtenLinesOf(draft)),
+    );
+    const left = /[*~]/.test(open + close) ? [] : finished.filter(({ markdown }) => markdown.includes(MARKER));
+
+    expect(lost).toEqual([]);
+    expect(left).toEqual([]);
   });
 
   it('문단이 통째로 근거 표시여도 그 근거의 사진을 앞 문단 뒤에 넣는다', () => {
