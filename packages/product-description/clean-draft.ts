@@ -24,7 +24,6 @@ const WRAPPER_TYPES = ['strong', 'emphasis', 'delete'];
 const NESTING_TYPES = ['root', 'list', 'listItem', 'blockquote', 'containerDirective', 'footnoteDefinition'];
 const EMPTIABLE_TYPES = ['list', 'listItem', 'blockquote', 'paragraph', 'heading'];
 
-/** 근거 번호와 그 번호가 가리키는 글자의 자리 */
 export type Citation = { ids: string[]; at: number };
 
 type Mark = { ids: string[]; start: number; leaf: DescriptionNode };
@@ -78,9 +77,7 @@ export function cleanDraft(
 
 class Sweep {
   private readonly root: DescriptionNode;
-  /** 지울 표시가 차지한 글자 */
   private readonly covered: boolean[];
-  /** 표시와 함께 없앨 줄까지 더한 글자 */
   private readonly gone: boolean[];
   private readonly newLines = new Set<number>();
   private readonly marks: Mark[] = [];

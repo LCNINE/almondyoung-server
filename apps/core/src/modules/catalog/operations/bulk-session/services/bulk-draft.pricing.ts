@@ -49,7 +49,6 @@ export function toPriceCells(
   };
 }
 
-/** 양식의 가격 칸을 지금 상품에 써도 되는지 본다. 안 되면 그 까닭을 돌려준다. */
 export function findPriceRefusal(exported: PriceCells, current: PriceCells, fields: FlatFields): string | null {
   const currentByCombo = new Map(current.variants.map((row) => [row.combination ?? '', row]));
   const exportedCombos = new Set(exported.variants.map((row) => row.combination ?? ''));

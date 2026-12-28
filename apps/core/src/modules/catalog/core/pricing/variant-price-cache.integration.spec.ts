@@ -1,4 +1,6 @@
 import { randomUUID } from 'crypto';
+import { Test } from '@nestjs/testing';
+import { DbService } from '@app/db';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import * as postgres from 'postgres';
 import {
@@ -8,6 +10,7 @@ import {
   productVariantPriceCache,
   productVariants,
 } from '../../schema/catalog.schema';
+import { PricingCalculatorService } from './pricing-calculator.service';
 import { VariantPriceCacheService } from './variant-price-cache.service';
 
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -46,7 +49,14 @@ describeIfDb('가격 요약 (실 Postgres)', () => {
           { ...cached, variantId: onSale.id, basePrice: 1800, membershipPrice: 1700 },
           { ...cached, variantId: stopped.id, basePrice: 0, membershipPrice: 0 },
         ]);
-        const service = new VariantPriceCacheService({ run: (fn: any, given?: any) => fn(given) } as any, {} as any);
+        const module = await Test.createTestingModule({
+          providers: [
+            VariantPriceCacheService,
+            { provide: DbService, useValue: { run: (read: (trx: typeof tx) => unknown) => read(tx) } },
+            { provide: PricingCalculatorService, useValue: {} },
+          ],
+        }).compile();
+        const service = module.get(VariantPriceCacheService);
 
         const summaries = await service.getPriceSummariesByVersionIds([version.id], tx);
         const stored = await service.getCachedPriceSetsByVersion(version.id, tx);

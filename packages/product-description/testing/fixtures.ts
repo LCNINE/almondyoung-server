@@ -455,7 +455,6 @@ const FIRST_PHOTO = { fileId: FIRST_FILE, alt: '사진 1' };
 const FIRST_ADDRESS = `https://files.example/files/public/${FIRST_FILE}`;
 const LEAD: DescriptionBlock = { kind: 'gallery', images: [FIRST_PHOTO] };
 
-/** 1번 사진을 대표 사진으로 줬을 때의 블록. shown 은 화면에 남는 1번 사진의 수다. */
 export const PRIMARY_FIXTURES: { name: string; markdown: string; blocks: DescriptionBlock[]; shown: number }[] = [
   {
     name: '화면이 그리지 않는 이름의 표시는 대표 사진으로 치지 않는다',

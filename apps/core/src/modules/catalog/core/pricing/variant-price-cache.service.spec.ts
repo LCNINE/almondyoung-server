@@ -1,4 +1,7 @@
+import { Test } from '@nestjs/testing';
+import { DbService } from '@app/db';
 import { drizzle } from 'drizzle-orm/pg-proxy';
+import { PricingCalculatorService } from './pricing-calculator.service';
 import { VariantPriceCacheService } from './variant-price-cache.service';
 import { productMasterVariants, productMasterVersions, productVariantPriceCache } from '../../schema/catalog.schema';
 
@@ -93,7 +96,14 @@ describe('VariantPriceCacheService', () => {
 
       return Promise.resolve({ rows: [['version-1', 1800, 1800, 1700, 1700, 0]] });
     });
-    const service = new VariantPriceCacheService({ run: (fn: any) => fn(db) } as any, {} as any);
+    const module = await Test.createTestingModule({
+      providers: [
+        VariantPriceCacheService,
+        { provide: DbService, useValue: { run: (read: (tx: typeof db) => unknown) => read(db) } },
+        { provide: PricingCalculatorService, useValue: {} },
+      ],
+    }).compile();
+    const service = module.get(VariantPriceCacheService);
 
     const summaries = await service.getPriceSummariesByVersionIds(['version-1']);
 

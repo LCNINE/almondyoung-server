@@ -24,7 +24,6 @@ export function ProductDescriptionLayout({
 }: {
   markdown: string
   imageAltFallback?: string
-  /** 대표 사진의 fileId 또는 주소 */
   primaryImage?: string | null
 }) {
   const blocks = useMemo(

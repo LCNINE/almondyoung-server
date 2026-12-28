@@ -38,7 +38,6 @@ type Props = {
   descriptionHtml?: string
   detailImages: string[]
   productName: string
-  /** 상세설명 맨 위에 넣는 대표 사진의 fileId 또는 주소 */
   primaryImage?: string | null
   /** 상세 설명 앞에 붙는 본문(아몬드템플릿 인쇄 상품의 제작 안내 등) */
   extra?: ReactNode

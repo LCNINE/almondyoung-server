@@ -27,7 +27,6 @@ export type AiDraft = {
   markdown: string;
   truncated: boolean;
   keywords: string[];
-  /** 글에 넣지 못한 사진의 fileId */
   unplaced: string[];
   suggestion: ProductInfoSuggestion;
 };

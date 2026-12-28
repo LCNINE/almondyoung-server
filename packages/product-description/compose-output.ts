@@ -55,7 +55,6 @@ function insertAt(lines: string[], places: Map<number, string[]>): string {
   return written.join('\n');
 }
 
-/** 사진을 넣을 자리를 문서에서 찾는다. 자리는 줄 번호다. */
 class Places {
   readonly lines: string[];
   private readonly nodes: DescriptionNode[];
