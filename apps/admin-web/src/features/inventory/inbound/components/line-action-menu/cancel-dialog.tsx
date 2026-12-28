@@ -1,52 +1,66 @@
 'use client';
 
+import { useState } from 'react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogFooter,
 } from '@/components/ui/dialog';
-import { Button } from '@/components/ui/button';
-import { useCancelInbound, useCancelPurchaseOrderReceiptLine } from '@/lib/services/inventory';
-import type { InboundReceiptLineDto } from '@/lib/types/dto/inventory';
-import { toast } from 'sonner';
 import {
+  useCancelInbound,
+  useCancelPurchaseOrderReceiptLine,
+} from '@/lib/services/inventory';
+import type { InboundReceiptLineDto } from '@/lib/types/dto/inventory';
+import {
+  cancelEffectText,
   INBOUND_SHIPMENT_CANCEL_NOTICE,
   receiptLineCancelRoute,
   receiptLineCancelText,
+  receiptLineName,
 } from '../../lib/receipt-line-cancel';
+import { QuantityField, quantityOf, type LimitProps } from './quantity-field';
 
-type Props = {
+type Props = LimitProps & {
   line: InboundReceiptLineDto | null;
-  source: InboundReceiptLineDto['source'] | null;
   open: boolean;
   refreshing?: boolean;
   denied?: string | null;
   onOpenChange: (open: boolean) => void;
 };
 
-export function CancelDialog({ line, source, open, refreshing = false, denied = null, onOpenChange }: Props) {
+export function CancelDialog({
+  line,
+  open,
+  refreshing = false,
+  denied = null,
+  onOpenChange,
+  ...limitProps
+}: Props) {
   const directMutation = useCancelInbound();
   const purchaseOrderMutation = useCancelPurchaseOrderReceiptLine();
   const isPending = directMutation.isPending || purchaseOrderMutation.isPending;
 
-  const route = receiptLineCancelRoute(source);
-  const text = line ? receiptLineCancelText({ ...line, source: source ?? line.source }) : null;
-  const blockedByAction = !!text?.blocked;
+  const handleSubmit = async (quantity: number) => {
+    if (!line) return;
 
-  const handleSubmit = async () => {
-    if (!line || route === 'inbound_shipment') return;
     try {
-      if (route === 'purchase_order') {
-        await purchaseOrderMutation.mutateAsync({ receiptLineId: line.id });
+      if (receiptLineCancelRoute(line.source) === 'purchase_order') {
+        await purchaseOrderMutation.mutateAsync({
+          receiptLineId: line.id,
+          quantity,
+        });
       } else {
-        await directMutation.mutateAsync({ lineId: line.id, quantity: line.quantity });
+        await directMutation.mutateAsync({ lineId: line.id, quantity });
       }
-      toast.success('입고가 취소되었습니다.');
+
+      toast.success(`${quantity.toLocaleString('ko-KR')}개를 취소했어요`);
       onOpenChange(false);
     } catch (e: unknown) {
-      toast.error(e instanceof Error ? e.message : '입고 취소에 실패했습니다.');
+      toast.error(e instanceof Error ? e.message : '입고를 취소하지 못했어요');
     }
   };
 
@@ -54,38 +68,109 @@ export function CancelDialog({ line, source, open, refreshing = false, denied = 
     if (!isPending) onOpenChange(next);
   };
 
-  if (!line || !text) return null;
+  if (!line) return null;
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent>
+      <DialogContent
+        aria-describedby={undefined}
+        className="rounded-lg text-[14px] text-[#222]"
+      >
         <DialogHeader>
           <DialogTitle>입고 취소</DialogTitle>
         </DialogHeader>
-        <div className="flex flex-col gap-2 py-2">
-          <p className="text-sm">
-            <strong>{text.subject}</strong> 입고를 취소할까요?
-          </p>
-          {text.effect && <p className="text-sm text-muted-foreground">{text.effect}</p>}
-          {text.blocked && (
-            <p className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{text.blocked}</p>
-          )}
-          {text.hint && <p className="text-sm text-[#6b7280]">{text.hint}</p>}
-          {route === 'inbound_shipment' && (
-            <p className="rounded-md bg-muted px-3 py-2 text-sm">{INBOUND_SHIPMENT_CANCEL_NOTICE}</p>
-          )}
-          {denied && <p className="text-sm text-[#6b7280]">{denied}</p>}
-        </div>
-        <DialogFooter>
-          <Button variant="outline" disabled={isPending} onClick={() => handleOpenChange(false)}>닫기</Button>
-          <Button
-            onClick={handleSubmit}
-            disabled={isPending || refreshing || !!denied || blockedByAction || route === 'inbound_shipment'}
-          >
-            {isPending ? '처리 중…' : '입고 취소'}
-          </Button>
-        </DialogFooter>
+        <CancelForm
+          key={line.id}
+          line={line}
+          isPending={isPending}
+          refreshing={refreshing}
+          denied={denied}
+          onCancel={() => handleOpenChange(false)}
+          onSubmit={handleSubmit}
+          {...limitProps}
+        />
       </DialogContent>
     </Dialog>
+  );
+}
+
+function CancelForm({
+  line,
+  isPending,
+  refreshing,
+  denied,
+  onCancel,
+  onSubmit,
+  ...limitProps
+}: LimitProps & {
+  line: InboundReceiptLineDto;
+  isPending: boolean;
+  refreshing: boolean;
+  denied: string | null;
+  onCancel: () => void;
+  onSubmit: (quantity: number) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const name = receiptLineName(line);
+  const { blocked, hint } = receiptLineCancelText(line);
+  const fromShipment =
+    receiptLineCancelRoute(line.source) === 'inbound_shipment';
+  const text = draft ?? String(limitProps.limit?.max ?? '');
+  const quantity =
+    blocked || fromShipment ? null : quantityOf(text, limitProps.limit);
+
+  const submit = () => {
+    if (quantity === null) return;
+
+    // 응답을 못 받으면 한도가 줄어들 수 있다. 다시 눌러도 같은 수량을 보낸다
+    setDraft(text);
+    onSubmit(quantity);
+  };
+
+  return (
+    <>
+      {name && (
+        <p>
+          <b>{name}</b>
+        </p>
+      )}
+      {blocked && (
+        <p className="rounded-md bg-destructive/10 px-3 py-2 text-destructive">
+          {blocked}
+        </p>
+      )}
+      {hint && <p className="text-[#6b7280]">{hint}</p>}
+      {fromShipment && (
+        <p className="rounded-md bg-[#f4f4f5] px-3 py-2.5">
+          {INBOUND_SHIPMENT_CANCEL_NOTICE}
+        </p>
+      )}
+      {!blocked && !fromShipment && (
+        <QuantityField
+          {...limitProps}
+          work="취소"
+          value={text}
+          disabled={isPending}
+          onChange={setDraft}
+        />
+      )}
+      {quantity !== null && (
+        <p className="rounded-md bg-[#f4f4f5] px-3 py-2.5">
+          {cancelEffectText(line.source, quantity)}
+        </p>
+      )}
+      {denied && <p className="text-[#6b7280]">{denied}</p>}
+      <DialogFooter>
+        <Button variant="outline" disabled={isPending} onClick={onCancel}>
+          닫기
+        </Button>
+        <Button
+          onClick={submit}
+          disabled={isPending || refreshing || !!denied || quantity === null}
+        >
+          {isPending ? '처리 중…' : '입고 취소'}
+        </Button>
+      </DialogFooter>
+    </>
   );
 }

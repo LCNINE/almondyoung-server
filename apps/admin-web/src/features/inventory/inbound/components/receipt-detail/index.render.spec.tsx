@@ -18,6 +18,7 @@ import type {
   InboundReceiptHistoryDto,
   InboundReceiptHistoryLineDto,
   InboundReceiptsResponse,
+  StockHolderDto,
 } from '@/lib/types/dto/inventory';
 import { ReceiptDetail } from './index';
 
@@ -27,7 +28,7 @@ jest.mock('@/lib/api/domains/inventory/inbound.client', () => ({
     workLogs: jest.fn(),
     cancel: jest.fn(),
     return: jest.fn(),
-    lines: { memo: jest.fn() },
+    lines: { memo: jest.fn(), state: jest.fn() },
   },
 }));
 
@@ -62,6 +63,15 @@ Object.defineProperty(globalThis.crypto, 'randomUUID', {
 const W = '22222222-2222-4222-8222-222222222222';
 const receipts = jest.mocked(inboundClient.receipts);
 const workLogs = jest.mocked(inboundClient.workLogs);
+const lineState = jest.mocked(inboundClient.lines.state);
+
+const can = (quantity: number, heldBy: StockHolderDto[] = []) =>
+  lineState.mockResolvedValue({
+    lineId: 'l-1',
+    cancelableQty: quantity,
+    returnableQty: quantity,
+    cancelReservations: { heldBy },
+  });
 
 const line = (
   over: Partial<InboundReceiptHistoryLineDto> = {}
@@ -185,6 +195,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockAllowed = true;
   give(line(), blue);
+  can(3);
   workLogs.mockResolvedValue({
     total: 1,
     items: [
@@ -277,13 +288,13 @@ describe('입고 상세', () => {
     expect(screen.queryByRole('button', { name: /적치/ })).toBeNull();
   });
 
-  it('선적 상자 입고는 메모만 두고 물류앱을 안내한다', async () => {
+  it('선적 상자 입고는 취소만 빼고 물류앱을 안내한다', async () => {
     give(line({ source: 'inbound_shipment' }));
     open();
 
     const [first] = await items();
 
-    expect(names(first)).toEqual(['메모']);
+    expect(names(first)).toEqual(['회송', '메모']);
     within(first).getByText('선적 상자 입고는 물류앱에서 상자째 취소해요');
     screen.getByText('선적 상자 입고');
   });
@@ -304,7 +315,7 @@ describe('입고 상세', () => {
     screen.getByRole('row', { name: '총 수량 3개' });
   });
 
-  it('일부만 취소된 줄은 취소한 수량을 보이고 단추는 꺼져 있다', async () => {
+  it('일부만 취소된 줄은 취소한 수량을 보이고 단추를 계속 쓸 수 있다', async () => {
     give(line({ canceledQty: 1, pendingQty: 2 }));
     open();
 
@@ -314,8 +325,8 @@ describe('입고 상세', () => {
     expect(
       within(first)
         .getAllByRole<HTMLButtonElement>('button')
-        .every((item) => item.disabled)
-    ).toBe(true);
+        .some((item) => item.disabled)
+    ).toBe(false);
   });
 
   it('권한이 없으면 단추가 없다', async () => {
@@ -382,7 +393,7 @@ describe('입고 상세', () => {
       within(first).getByRole('button', { name: '필튜브 핑크 회송' })
     );
 
-    const dialog = await screen.findByRole('dialog', { name: '회송 처리' });
+    const dialog = await screen.findByRole('dialog', { name: '회송' });
 
     await userEvent.click(within(dialog).getByRole('button', { name: '회송' }));
 
@@ -405,12 +416,13 @@ describe('입고 상세', () => {
       name: '입고 취소',
     });
 
-    expect(submit.disabled).toBe(false);
+    await waitFor(() => expect(submit.disabled).toBe(false));
 
-    give(line({ putawayFromOriginQty: 2, canCancel: false }));
+    can(0);
+    give(line({ putawayFromOriginQty: 3, canCancel: false }));
     await act(() => client.invalidateQueries({ queryKey: ['inbounds'] }));
 
-    await within(dialog).findByText('이미 2개를 적치해서 취소할 수 없어요');
+    await within(dialog).findByText('이미 3개를 적치해서 취소할 수 없어요');
     expect(submit.disabled).toBe(true);
   });
 
@@ -441,10 +453,10 @@ describe('입고 상세', () => {
     open();
     await items();
     await openAction('필튜브 블루 회송');
-    await fill('수량', '2');
+    await fill('회송할 수량', '2');
     await fill('회송 사유 (선택)', '파손');
     give(line(), { ...blue, returnedQty: 2 });
-    await press('회송 처리', '회송');
+    await press('회송', '회송');
 
     await screen.findByText('3개 · 2개 회송 · Z-02-09 선반에 넣음');
     expect(jest.mocked(inboundClient.return).mock.calls[0][0]).toMatchObject({
@@ -452,7 +464,7 @@ describe('입고 상세', () => {
       quantity: 2,
       reason: '파손',
     });
-    expect(screen.queryByRole('dialog', { name: '회송 처리' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: '회송' })).toBeNull();
   });
 
   it('회송이 끊긴 뒤 같은 내용은 같은 키로, 다른 줄은 다른 키로 보내고 실제 상태를 다시 읽는다', async () => {
@@ -468,24 +480,21 @@ describe('입고 상세', () => {
     const invalidate = jest.spyOn(client, 'invalidateQueries');
 
     await openAction('필튜브 핑크 회송');
+    await fill('회송할 수량', '1');
     give(line({ returnedQty: 1 }), blue);
-    await press('회송 처리', '회송');
+    await press('회송', '회송');
 
     await screen.findByText('3개 · 1개 회송 · Z-02-09 선반에 넣음');
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['inbounds'] });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['stocks'] });
-    await waitFor(() =>
-      expect(button('회송 처리', '회송').disabled).toBe(false)
-    );
+    await waitFor(() => expect(button('회송', '회송').disabled).toBe(false));
 
-    await press('회송 처리', '회송');
+    await press('회송', '회송');
     await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(2));
-    await waitFor(() =>
-      expect(button('회송 처리', '회송').disabled).toBe(false)
-    );
-    await press('회송 처리', '취소');
+    await waitFor(() => expect(button('회송', '회송').disabled).toBe(false));
+    await press('회송', '닫기');
     await openAction('필튜브 블루 회송');
-    await press('회송 처리', '회송');
+    await press('회송', '회송');
     await waitFor(() => expect(toast.success).toHaveBeenCalled());
 
     const [first, second, third] = keys();
@@ -495,7 +504,7 @@ describe('입고 상세', () => {
   });
 
   it.each([
-    ['회송', '회송 처리', '회송', () => inboundClient.return],
+    ['회송', '회송', '회송', () => inboundClient.return],
     ['취소', '입고 취소', '입고 취소', () => inboundClient.cancel],
     ['메모', '메모 수정', '저장', () => inboundClient.lines.memo],
   ])(
@@ -562,15 +571,15 @@ describe('입고 상세', () => {
     open();
     await items();
     await openAction('필튜브 핑크 회송');
-    await fill('수량', '2');
+    await fill('회송할 수량', '2');
     await fill('회송 사유 (선택)', '파손');
-    await press('회송 처리', '취소');
+    await press('회송', '닫기');
     await openAction('필튜브 블루 회송');
 
-    expect(field('수량').value).toBe('1');
+    expect(field('회송할 수량').value).toBe('3');
     expect(field('회송 사유 (선택)').value).toBe('');
 
-    await press('회송 처리', '취소');
+    await press('회송', '닫기');
     await openAction('필튜브 핑크 메모');
     await fill(MEMO, '쓰다 만 메모');
     await press('메모 수정', '취소');
@@ -585,29 +594,89 @@ describe('입고 상세', () => {
     await openAction('필튜브 핑크 회송');
 
     for (const value of ['0', '4', '1.5', '-1']) {
-      await fill('수량', value);
-      expect(button('회송 처리', '회송').disabled).toBe(true);
+      await fill('회송할 수량', value);
+      expect(button('회송', '회송').disabled).toBe(true);
     }
 
-    await userEvent.clear(field('수량'));
-    expect(button('회송 처리', '회송').disabled).toBe(true);
-    await fill('수량', '3');
-    expect(button('회송 처리', '회송').disabled).toBe(false);
+    await userEvent.clear(field('회송할 수량'));
+    expect(button('회송', '회송').disabled).toBe(true);
+    await fill('회송할 수량', '3');
+    expect(button('회송', '회송').disabled).toBe(false);
   });
 
-  it.each([
-    ['선반에 넣은 수량이 있으면', { putawayFromOriginQty: 1 }],
-    ['모두 회송했으면', { returnedQty: 3 }],
-  ])('%s 회송 가능 수량이 0이고 회송이 꺼진다', async (_name, over) => {
-    give(line(over));
+  it('회송할 수 있는 수량이 없으면 회송이 꺼진다', async () => {
+    give(line({ returnedQty: 3 }));
+    can(0);
     open();
     await items();
     await openAction('필튜브 핑크 회송');
 
-    expect(
-      screen.getByRole('dialog', { name: '회송 처리' }).textContent
-    ).toContain('회송 가능 수량: 0');
-    expect(button('회송 처리', '회송').disabled).toBe(true);
+    await screen.findByText('지금은 회송할 수 있는 수량이 없어요.');
+    expect(button('회송', '회송').disabled).toBe(true);
+  });
+
+  it('일부를 선반에 넣었어도 남은 수량을 회송하고 취소할 수 있다', async () => {
+    give(
+      line({ quantity: 10, putawayFromOriginQty: 2, isStagingOrigin: true })
+    );
+    can(8);
+    open();
+    await items();
+    await openAction('필튜브 핑크 회송');
+    await screen.findByText('아직 선반에 안 넣은 8개까지 회송할 수 있어요.');
+    expect(field('회송할 수량').value).toBe('8');
+    await press('회송', '닫기');
+
+    await openAction('필튜브 핑크 취소');
+    expect(lineState).toHaveBeenLastCalledWith('l-1', W);
+    await fill('취소할 수량', '5');
+    screen.getByText('재고에서 5개가 빠져요.');
+    await press('입고 취소', '입고 취소');
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    expect(jest.mocked(inboundClient.cancel).mock.calls[0][0]).toMatchObject({
+      lineId: 'l-1',
+      quantity: 5,
+    });
+  });
+
+  it('주문이 잡은 수량은 빼고 주문번호와 할 일을 말한다', async () => {
+    can(1, [{ orderNo: 'A-1', quantity: 2 }]);
+    open();
+    await items();
+    await openAction('필튜브 핑크 취소');
+
+    await screen.findByText(
+      '작업 중인 주문 A-1(2개)이 잡고 있는 수량은 뺐어요. 그 주문의 송장을 취소하면 더 취소할 수 있어요.'
+    );
+    expect(field('취소할 수량').value).toBe('1');
+    await fill('취소할 수량', '2');
+    expect(button('입고 취소', '입고 취소').disabled).toBe(true);
+  });
+
+  it('수량을 못 읽으면 알리고 누를 수 없다', async () => {
+    lineState.mockRejectedValue(new Error('Network Error'));
+    open();
+    await items();
+    await openAction('필튜브 핑크 취소');
+
+    await screen.findByText('취소할 수 있는 수량을 불러오지 못했어요');
+    expect(button('입고 취소', '입고 취소').disabled).toBe(true);
+  });
+
+  it('일부만 취소한 줄에도 메모를 저장한다', async () => {
+    give(line({ canceledQty: 1, pendingQty: 2 }));
+    open();
+    await items();
+    await openAction('필튜브 핑크 메모');
+    await fill(MEMO, '두 개만 남음');
+    await press('메모 수정', '저장');
+
+    await waitFor(() =>
+      expect(inboundClient.lines.memo).toHaveBeenCalledWith('l-1', {
+        memo: '두 개만 남음',
+      })
+    );
   });
 
   it('손대지 않은 메모 창은 다시 읽은 메모를 보인다', async () => {
@@ -643,7 +712,7 @@ describe('입고 상세', () => {
   });
 
   it.each([
-    ['회송', '회송 처리', '회송', '취소', () => inboundClient.return],
+    ['회송', '회송', '회송', '닫기', () => inboundClient.return],
     ['취소', '입고 취소', '입고 취소', '닫기', () => inboundClient.cancel],
     ['메모', '메모 수정', '저장', '취소', () => inboundClient.lines.memo],
   ])(
@@ -715,7 +784,7 @@ describe('입고 상세', () => {
     );
     await screen.findByText('7개 · Z-02-09 선반에 넣음');
     await openAction('필튜브 핑크 회송');
-    await screen.findByRole('dialog', { name: '회송 처리' });
+    await screen.findByRole('dialog', { name: '회송' });
   });
 
   it('다 읽기 전에 닫고 바로 다시 열면 앞 요청을 버리고 새로 읽는다', async () => {
@@ -746,17 +815,17 @@ describe('입고 상세', () => {
 
     await act(async () => finish[0](page(5)));
     await openAction('필튜브 핑크 회송');
-    expect(screen.queryByRole('dialog', { name: '회송 처리' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: '회송' })).toBeNull();
     expect(screen.queryByText(/^5개/)).toBeNull();
 
     await act(async () => finish[1](page(7)));
     await screen.findByText('7개 · Z-02-09 선반에 넣음');
     await openAction('필튜브 핑크 회송');
-    await screen.findByRole('dialog', { name: '회송 처리' });
+    await screen.findByRole('dialog', { name: '회송' });
   });
 
   it.each([
-    ['회송', '회송 처리', '회송'],
+    ['회송', '회송', '회송'],
     ['취소', '입고 취소', '입고 취소'],
     ['메모', '메모 수정', '저장'],
   ])(
@@ -769,7 +838,7 @@ describe('입고 상세', () => {
       await openAction(`필튜브 핑크 ${action}`);
 
       if (action === '메모') await fill(MEMO, '쓰는 중');
-      if (action === '회송') await fill('수량', '2');
+      if (action === '회송') await fill('회송할 수량', '2');
 
       receipts.mockReturnValueOnce(
         new Promise((resolve) => {
@@ -783,13 +852,13 @@ describe('입고 상세', () => {
       await waitFor(() => expect(button(title, submit).disabled).toBe(true));
 
       if (action === '메모') expect(field(MEMO).value).toBe('쓰는 중');
-      if (action === '회송') expect(field('수량').value).toBe('2');
+      if (action === '회송') expect(field('회송할 수량').value).toBe('2');
 
       await act(async () => finish());
       await waitFor(() => expect(button(title, submit).disabled).toBe(false));
 
       if (action === '메모') expect(field(MEMO).value).toBe('쓰는 중');
-      if (action === '회송') expect(field('수량').value).toBe('2');
+      if (action === '회송') expect(field('회송할 수량').value).toBe('2');
     }
   );
 
@@ -801,7 +870,7 @@ describe('입고 상세', () => {
 
     await screen.findByText('입고 기록을 불러오지 못했어요');
     await openAction('필튜브 핑크 회송');
-    expect(screen.queryByRole('dialog', { name: '회송 처리' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: '회송' })).toBeNull();
   });
 
   it('닫기를 누르면 알린다', async () => {

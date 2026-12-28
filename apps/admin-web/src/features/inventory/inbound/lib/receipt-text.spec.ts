@@ -2,7 +2,12 @@ import type {
   InboundReceiptHistoryLineDto,
   InboundWorkLogDto,
 } from '@/lib/types/dto/inventory';
-import { lineStateText, SOURCE_LABELS, workLogRows } from './receipt-text';
+import {
+  isCanceledLine,
+  lineStateText,
+  SOURCE_LABELS,
+  workLogRows,
+} from './receipt-text';
 
 const line = (
   over: Partial<InboundReceiptHistoryLineDto> = {}
@@ -97,6 +102,12 @@ describe('lineStateText', () => {
       lineStateText(line({ isStagingOrigin: false, originLocationCode: null }))
     ).toBe('5개');
   });
+});
+
+it('전부 취소한 줄만 취소한 줄로 본다', () => {
+  expect(isCanceledLine(line({ canceledQty: 5 }))).toBe(true);
+  expect(isCanceledLine(line({ canceledQty: 2 }))).toBe(false);
+  expect(isCanceledLine(line())).toBe(false);
 });
 
 it('들어온 곳 이름', () => {

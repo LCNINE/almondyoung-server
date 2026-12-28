@@ -60,7 +60,7 @@ let invalidate: jest.SpyInstance;
 const invalidated = () =>
   invalidate.mock.calls.map(([filters]) => filters?.queryKey);
 
-function open(target: InboundReceiptLineDto) {
+function open(target: InboundReceiptLineDto, max = target.quantity) {
   client = new QueryClient();
   invalidate = jest.spyOn(client, 'invalidateQueries');
 
@@ -68,7 +68,7 @@ function open(target: InboundReceiptLineDto) {
     <QueryClientProvider client={client}>
       <CancelDialog
         line={target}
-        source={target.source}
+        limit={{ max, onShelf: false, heldBy: [] }}
         open
         onOpenChange={onOpenChange}
       />
@@ -81,6 +81,8 @@ function open(target: InboundReceiptLineDto) {
 const submit = () =>
   screen.getByRole<HTMLButtonElement>('button', { name: '입고 취소' });
 
+const quantity = () => screen.getByLabelText<HTMLInputElement>('취소할 수량');
+
 beforeEach(() => jest.clearAllMocks());
 
 afterEach(() => {
@@ -89,14 +91,14 @@ afterEach(() => {
 });
 
 describe('입고 취소 창', () => {
-  it('무엇을 몇 개 취소하는지 굵게 묻고 재고에서 빠지는 수량을 말한다', async () => {
-    const dialog = open(line());
+  it('취소할 수 있는 수량을 채워 두고 재고에서 빠지는 수량을 말한다', async () => {
+    open(line());
 
-    expect(dialog.querySelector('strong')?.textContent).toBe('필튜브 핑크 3개');
-    expect(dialog.textContent).toContain('필튜브 핑크 3개 입고를 취소할까요?');
+    screen.getByText('필튜브 핑크');
+    screen.getByText('아직 선반에 안 넣은 3개까지 취소할 수 있어요.');
+    expect(quantity().value).toBe('3');
     screen.getByText('재고에서 3개가 빠져요.');
     screen.getByRole('button', { name: '닫기' });
-    expect(dialog.textContent).not.toContain('전체 수량');
 
     await userEvent.click(submit());
 
@@ -106,6 +108,38 @@ describe('입고 취소 창', () => {
       quantity: 3,
     });
     expect(invalidated()).toContainEqual(['stocks']);
+  });
+
+  it('일부만 적어 취소하고, 넘거나 0 이면 누를 수 없다', async () => {
+    open(line({ quantity: 10, putawayFromOriginQty: 2 }), 8);
+    expect(quantity().value).toBe('8');
+
+    for (const value of ['9', '0', '1.5']) {
+      await userEvent.clear(quantity());
+      await userEvent.type(quantity(), value);
+      expect(submit().disabled).toBe(true);
+    }
+
+    await userEvent.clear(quantity());
+    await userEvent.type(quantity(), '5');
+    screen.getByText('재고에서 5개가 빠져요.');
+    await userEvent.click(submit());
+
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(jest.mocked(inboundClient.cancel).mock.calls[0][0].quantity).toBe(5);
+  });
+
+  it('응답을 못 받고 다시 누르면 같은 수량을 같은 키로 보낸다', async () => {
+    const cancel = jest.mocked(inboundClient.cancel);
+
+    cancel.mockRejectedValueOnce(new Error('Network Error'));
+    open(line());
+    await userEvent.click(submit());
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    await userEvent.click(submit());
+    await waitFor(() => expect(cancel).toHaveBeenCalledTimes(2));
+
+    expect(cancel.mock.calls[1]).toEqual(cancel.mock.calls[0]);
   });
 
   it('발주 입고면 재고와 발주에서 줄어든다고 말하고 발주 수령 취소로 보낸다', async () => {
@@ -119,7 +153,7 @@ describe('입고 취소 창', () => {
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
     expect(
       jest.mocked(purchaseOrdersClient.cancelReceiptLine).mock.calls[0][0]
-    ).toMatchObject({ receiptLineId: 'l-1' });
+    ).toMatchObject({ receiptLineId: 'l-1', quantity: 3 });
     expect(inboundClient.cancel).not.toHaveBeenCalled();
     expect(invalidated()).toContainEqual(['stocks']);
   });
@@ -144,16 +178,17 @@ describe('입고 취소 창', () => {
     }
   );
 
-  it('적치한 수량이 있으면 이유를 말하고 입고 취소를 끈다', () => {
+  it('모두 적치했으면 이유를 말하고 입고 취소를 끈다', () => {
     const dialog = open(
       line({
-        putawayFromOriginQty: 2,
+        putawayFromOriginQty: 3,
         canCancel: false,
         cancelBlockReason: 'PUTAWAY_EXISTS',
-      })
+      }),
+      0
     );
 
-    screen.getByText('이미 2개를 적치해서 취소할 수 없어요');
+    screen.getByText('이미 3개를 적치해서 취소할 수 없어요');
     screen.getByText(
       '오늘 적치한 것은 물류앱에서 적치를 취소한 뒤 입고를 취소할 수 있어요'
     );
@@ -162,14 +197,14 @@ describe('입고 취소 창', () => {
   });
 
   it('회송한 수량만 있으면 회송만 말한다', () => {
-    open(line({ returnedQty: 1 }));
+    open(line({ returnedQty: 3 }), 0);
 
-    screen.getByText('이미 1개를 회송해서 취소할 수 없어요');
+    screen.getByText('이미 3개를 회송해서 취소할 수 없어요');
     expect(submit().disabled).toBe(true);
   });
 
   it('적치와 회송이 다 있으면 둘 다 말한다', () => {
-    open(line({ putawayFromOriginQty: 2, returnedQty: 1 }));
+    open(line({ putawayFromOriginQty: 2, returnedQty: 1 }), 0);
 
     screen.getByText('이미 2개를 적치하고 1개를 회송해서 취소할 수 없어요');
     expect(submit().disabled).toBe(true);
@@ -185,7 +220,11 @@ describe('입고 취소 창', () => {
 
   it('서버가 취소할 수 없다고 하면 이유를 말하고 입고 취소를 끈다', () => {
     const dialog = open(
-      line({ canCancel: false, cancelBlockReason: 'INSUFFICIENT_ORIGIN_STOCK' })
+      line({
+        canCancel: false,
+        cancelBlockReason: 'INSUFFICIENT_ORIGIN_STOCK',
+      }),
+      0
     );
 
     screen.getByText('받은 자리에 재고가 모자라 취소할 수 없어요');

@@ -19,6 +19,7 @@ import { usePermissionCheck } from '@/hooks/use-permission';
 import {
   useCancelInbound,
   useCancelPurchaseOrderReceiptLine,
+  useInboundLineState,
   useInboundReceipts,
   useInboundWorkLogs,
   useReturnInbound,
@@ -35,6 +36,7 @@ import {
   INBOUND_SHIPMENT_CANCEL_NOTICE,
   receiptLineCancelRoute,
   receiptLineName,
+  type LineLimit,
 } from '../../lib/receipt-line-cancel';
 import {
   isCanceledLine,
@@ -98,6 +100,22 @@ export function ReceiptDetail({
   const activeLine =
     receipt?.lines.find((line) => line.id === active?.lineId) ?? null;
 
+  const limited = active && active.action !== 'memo' ? activeLine : null;
+  const state = useInboundLineState(limited?.id ?? null, warehouseId);
+  const limitOf = (max: number | undefined): LineLimit | null =>
+    limited && state.data && max !== undefined
+      ? {
+          max,
+          onShelf: !limited.isStagingOrigin,
+          heldBy: state.data.cancelReservations?.heldBy ?? [],
+        }
+      : null;
+  const limitProps = {
+    limitError: state.error,
+    onRetryLimit: () => void state.refetch(),
+    refreshing: refreshing || state.fetchStatus !== 'idle' || state.isError,
+  };
+
   const cancelDenied = blockedReason(
     receiptLineCancelRoute(activeLine?.source) === 'purchase_order'
       ? useCancelPurchaseOrderReceiptLine
@@ -158,16 +176,19 @@ export function ReceiptDetail({
       </Sheet>
 
       <ReturnDialog
-        line={activeLine}
-        refreshing={refreshing}
+        {...limitProps}
+        line={
+          activeLine && { id: activeLine.id, name: receiptLineName(activeLine) }
+        }
+        limit={limitOf(state.data?.returnableQty)}
         denied={blockedReason(useReturnInbound)}
         open={active?.action === 'return'}
         onOpenChange={closeAction}
       />
       <CancelDialog
+        {...limitProps}
         line={activeLine}
-        source={activeLine?.source ?? null}
-        refreshing={refreshing}
+        limit={limitOf(state.data?.cancelableQty)}
         denied={cancelDenied}
         open={active?.action === 'cancel'}
         onOpenChange={closeAction}
@@ -301,7 +322,7 @@ function LineItem({
       </div>
 
       <div className="flex shrink-0 gap-1">
-        {!fromShipment && canRun(useReturnInbound) && (
+        {canRun(useReturnInbound) && (
           <button
             type="button"
             className={ACTION}

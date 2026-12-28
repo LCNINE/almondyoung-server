@@ -117,7 +117,7 @@ export const purchaseOrdersClient = {
   ): Promise<PurchaseOrderReceiptCancelResponseDto> => {
     const response = await client.post(
       `${BASE}/receipt-lines/${encodeURIComponent(data.receiptLineId)}/cancel`,
-      { idempotencyKey: data.idempotencyKey },
+      { idempotencyKey: data.idempotencyKey, quantity: data.quantity },
       { headers: { 'Idempotency-Key': data.idempotencyKey } }
     );
     return response.data;

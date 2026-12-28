@@ -21,16 +21,13 @@ const WORK_LABELS: Record<InboundWorkLogType, string> = {
 
 const count = (value: number) => `${value.toLocaleString('ko-KR')}개`;
 
+/** 일부만 취소한 줄은 취소한 줄이 아니다 */
 export const isCanceledLine = (
-  line: Pick<InboundReceiptLineDto, 'canceledQty'>
-) => line.canceledQty > 0;
-
-const isFullyCanceled = (
   line: Pick<InboundReceiptLineDto, 'canceledQty' | 'quantity'>
-) => isCanceledLine(line) && line.canceledQty >= line.quantity;
+) => line.canceledQty > 0 && line.canceledQty >= line.quantity;
 
 export function pendingText(line: InboundReceiptHistoryLineDto): string | null {
-  if (isFullyCanceled(line) || !line.isStagingOrigin || line.pendingQty <= 0) {
+  if (isCanceledLine(line) || !line.isStagingOrigin || line.pendingQty <= 0) {
     return null;
   }
 
@@ -42,7 +39,7 @@ export function pendingText(line: InboundReceiptHistoryLineDto): string | null {
 export function lineStateText(line: InboundReceiptHistoryLineDto): string {
   const parts = [count(line.quantity)];
 
-  if (isFullyCanceled(line)) return [...parts, '취소됨'].join(' · ');
+  if (isCanceledLine(line)) return [...parts, '취소됨'].join(' · ');
 
   if (line.returnedQty >= line.quantity) {
     return [...parts, '모두 회송함'].join(' · ');

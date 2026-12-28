@@ -14,6 +14,7 @@ import { Label } from '@/components/ui/label';
 import { useUpdateInboundLineMemo } from '@/lib/services/inventory';
 import type { InboundReceiptLineDto } from '@/lib/types/dto/inventory';
 import { toast } from 'sonner';
+import { isCanceledLine } from '../../lib/receipt-text';
 
 type Props = {
   line: InboundReceiptLineDto | null;
@@ -85,7 +86,7 @@ function MemoForm({
   const id = useId();
   const [draft, setDraft] = useState<string | null>(null);
   const memo = draft ?? line.memo ?? '';
-  const canceled = line.canceledQty > 0;
+  const canceled = isCanceledLine(line);
 
   return (
     <>

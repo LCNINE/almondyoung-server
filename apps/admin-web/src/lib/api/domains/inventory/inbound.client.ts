@@ -19,6 +19,7 @@ import type {
   InboundStatusQuery,
   InboundActionResponse,
   InboundLineMemoResponse,
+  InboundLineStateDto,
   PutawayPendingQuery,
   PutawayPendingResponse,
   WithIdempotencyKey,
@@ -95,6 +96,16 @@ export const inboundClient = {
   },
 
   lines: {
+    state: async (
+      lineId: string,
+      warehouseId: string
+    ): Promise<InboundLineStateDto> => {
+      const response = await client.get(
+        `${BASE}/lines/${encodeURIComponent(lineId)}/state?${buildQueryString({ warehouseId })}`
+      );
+      return response.data;
+    },
+
     memo: async (
       lineId: string,
       data: UpdateInboundLineMemoDto

@@ -15,6 +15,7 @@ import {
   useReturnInbound,
   useSimpleFullscanInbound,
   useSimpleInbound,
+  useUpdateInboundLineMemo,
   useUpdateStockEvent,
 } from './mutations';
 
@@ -29,6 +30,7 @@ jest.mock('@/lib/api/domains/inventory/inbound.client', () => ({
     individual: (data: Sent) => mockSend(data),
     return: (data: Sent) => mockSend(data),
     cancel: (data: Sent) => mockSend(data),
+    lines: { memo: async () => ({ success: true }) },
   },
 }));
 
@@ -247,3 +249,33 @@ it.each([
     ).toBe(true);
   }
 );
+
+it.each(OTHERS.slice(1, 4))(
+  '%s 뒤 목록과 상세, 상품 재고 요약을 다시 읽게 한다',
+  async (_name, useSend) => {
+    client.setQueryData(['stocks', 'events', 'detail', 'e-1'], {});
+    client.setQueryData(['inbounds', 'line-state', 'l-1', 'w-1'], {});
+    client.setQueryData(['skus', 'sku-1', 'stock-summary'], {});
+    await start(useSend)('a');
+
+    expect(
+      client
+        .getQueryCache()
+        .getAll()
+        .map((query) => query.state.isInvalidated)
+    ).toEqual([true, true, true]);
+  }
+);
+
+it('입고 상세에서 고친 메모는 작업메모 창에도 다시 읽게 한다', async () => {
+  const { result } = renderHook(useUpdateInboundLineMemo, { wrapper });
+
+  client.setQueryData(['stocks', 'events', 'detail', 'e-1'], {});
+  await act(() =>
+    result.current.mutateAsync({ lineId: 'l-1', data: { memo: '메모' } })
+  );
+
+  expect(
+    client.getQueryState(['stocks', 'events', 'detail', 'e-1'])?.isInvalidated
+  ).toBe(true);
+});

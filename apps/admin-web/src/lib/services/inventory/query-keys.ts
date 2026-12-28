@@ -79,6 +79,8 @@ export const inventoryQueryKeys = {
 
   // 입고 관련
   inbounds: ['inbounds'] as const,
+  inboundLineState: (lineId: string, warehouseId: string) =>
+    ['inbounds', 'line-state', lineId, warehouseId] as const,
   inbound: (id: string) => ['inbounds', id] as const,
   inboundItems: (inboundId: string) =>
     ['inbounds', inboundId, 'items'] as const,

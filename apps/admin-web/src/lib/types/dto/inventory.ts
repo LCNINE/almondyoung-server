@@ -517,6 +517,20 @@ export interface InboundReceiptHistoryLineDto extends InboundReceiptLineDto {
   isStagingOrigin: boolean;
 }
 
+/** 작업 중이라 재고를 놓지 못하는 주문 */
+export interface StockHolderDto {
+  orderNo: string | null;
+  quantity: number;
+}
+
+/** 입고 줄 하나의 지금 상태. 주문이 잡은 수량을 뺀 한도는 여기에만 있다 */
+export interface InboundLineStateDto {
+  lineId: string;
+  cancelableQty: number;
+  returnableQty: number;
+  cancelReservations?: { heldBy: StockHolderDto[] } | null;
+}
+
 export interface InboundReceiptDto {
   id: string;
   method: InboundMethod;
@@ -1147,7 +1161,7 @@ export type StockEventDetailDto = StockEventRowDto & {
   /** 입고가 아니면 null */
   cancelableQty: number | null;
   returnableQty: number | null;
-  heldBy: { orderNo: string | null; quantity: number }[];
+  heldBy: StockHolderDto[];
   putawayQty: number;
   returnedQty: number;
   /** 완료한 작업메모, 최근 것부터 */
@@ -1851,6 +1865,8 @@ export interface PurchaseOrderReceiptResponseDto {
 
 export interface CancelPurchaseOrderReceiptLineRequest {
   receiptLineId: string;
+  /** 비우면 손대지 않은 줄 전체를 취소한다 */
+  quantity?: number;
 }
 
 export interface PurchaseOrderReceiptCancelResponseDto {

@@ -848,6 +848,8 @@ export const useCancelPurchaseOrderReceiptLine = () => {
       await cancelReads(queryClient, keys);
 
       for (const queryKey of keys) queryClient.invalidateQueries({ queryKey });
+
+      queryClient.invalidateQueries(skuStockSummaries);
     },
   });
 };
@@ -995,6 +997,8 @@ export const useReturnInbound = () => {
       await cancelReads(queryClient, keys);
 
       for (const queryKey of keys) queryClient.invalidateQueries({ queryKey });
+
+      queryClient.invalidateQueries(skuStockSummaries);
     },
   });
 };
@@ -1010,6 +1014,8 @@ export const useCancelInbound = () => {
       await cancelReads(queryClient, keys);
 
       for (const queryKey of keys) queryClient.invalidateQueries({ queryKey });
+
+      queryClient.invalidateQueries(skuStockSummaries);
     },
   });
 };

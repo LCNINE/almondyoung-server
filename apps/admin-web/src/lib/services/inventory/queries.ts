@@ -333,6 +333,18 @@ export const useInboundReceipts = (query?: InboundReceiptsQuery) => {
   });
 };
 
+export const useInboundLineState = (
+  lineId: string | null,
+  warehouseId: string
+) => {
+  return useQuery({
+    queryKey: inventoryQueryKeys.inboundLineState(lineId ?? '', warehouseId),
+    queryFn: () => inboundClient.lines.state(lineId ?? '', warehouseId),
+    enabled: !!lineId,
+    staleTime: 0,
+  });
+};
+
 export const useInboundWorkLogs = (query?: InboundWorkLogsQuery) => {
   return useQuery({
     queryKey: inventoryQueryKeys.inboundWorkLogs(query),
