@@ -41,7 +41,11 @@ export function ProductDescriptionLayout({
             <Photos images={blocks[0].images} />
           </div>
         ) : null}
-        <ProductDescriptionMarkdown value={value} />
+        {blocks.map((block, index) =>
+          block.kind === 'plain' ? (
+            <ProductDescriptionMarkdown key={index} value={block.markdown} />
+          ) : null
+        )}
       </>
     );
   }

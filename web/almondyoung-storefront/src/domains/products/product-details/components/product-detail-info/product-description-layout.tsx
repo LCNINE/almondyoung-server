@@ -49,10 +49,15 @@ export function ProductDescriptionLayout({
             />
           </div>
         ) : null}
-        <ProductDescriptionMarkdown
-          markdown={markdown}
-          imageAltFallback={imageAltFallback}
-        />
+        {blocks.map((block, index) =>
+          block.kind === "plain" ? (
+            <ProductDescriptionMarkdown
+              key={index}
+              markdown={block.markdown}
+              imageAltFallback={imageAltFallback}
+            />
+          ) : null
+        )}
       </>
     )
   }

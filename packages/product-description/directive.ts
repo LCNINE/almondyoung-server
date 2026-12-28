@@ -5,6 +5,8 @@ export type ProductImageDirectiveNode = {
   type?: string;
   name?: string;
   attributes?: Record<string, unknown> | null;
+  url?: string;
+  alt?: string | null;
 };
 
 export type ProductImageReference = {
@@ -41,6 +43,33 @@ export function parseProductImageDirective(node: ProductImageDirectiveNode): Pro
     fileId,
     alt: typeof alt === 'string' ? alt : '',
   };
+}
+
+const FILE_ADDRESS_RE = /^(?:https?:)?\/\/[^?#]*\/([^/?#]+)(?:[?#].*)?$/i;
+
+function toFileId(fileIdOrAddress: string): string | null {
+  const fileId = FILE_ADDRESS_RE.exec(fileIdOrAddress)?.[1] ?? fileIdOrAddress;
+
+  return UUID_RE.test(fileId) ? fileId.toLowerCase() : null;
+}
+
+/** 어드민과 스토어프론트가 모두 그리는 우리 파일의 사진만 돌려준다. */
+export function readProductImage(node: ProductImageDirectiveNode): ProductImageReference | null {
+  if (node.type === 'image') {
+    const fileId = /^(?:https?:)?\/\//i.test(node.url ?? '') ? toFileId(node.url ?? '') : null;
+
+    return fileId ? { fileId, alt: node.alt ?? '' } : null;
+  }
+
+  const parsed = parseProductImageDirective(node);
+
+  return parsed.ok ? { fileId: parsed.fileId, alt: parsed.alt } : null;
+}
+
+export function isImageOfFile(node: ProductImageDirectiveNode, fileIdOrAddress: string): boolean {
+  const fileId = readProductImage(node)?.fileId.toLowerCase();
+
+  return fileId !== undefined && fileId === toFileId(fileIdOrAddress);
 }
 
 function escapeDirectiveAttr(value: string): string {

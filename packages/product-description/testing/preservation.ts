@@ -27,7 +27,6 @@ export function toHtml(node: DescriptionNode): string {
     case 'image':
       return `<img src="${node.url}"/>`;
     case 'leafDirective':
-      return `<img src="${node.attributes?.fileId}"/>`;
     case 'textDirective':
       return node.name === PRODUCT_IMAGE_DIRECTIVE_NAME ? `<img src="${node.attributes?.fileId}"/>` : children();
     case 'heading':

@@ -25,6 +25,7 @@ vi.mock("@/lib/utils/get-thumbnail-url", () => ({
 import {
   LAYOUT_FIXTURES,
   photo,
+  PRIMARY_FIXTURES,
   UNCHANGED_FIXTURES,
 } from "@packages/product-description/testing/fixtures"
 import { comparePreservation } from "@packages/product-description/testing/preservation"
@@ -155,6 +156,19 @@ describe("product description layout", () => {
       expect(actual.filter((entry) => entry !== token)).toEqual(expected)
     }
   )
+
+  it.each(PRIMARY_FIXTURES)("$name", ({ markdown, shown }) => {
+    const html = render(markdown, "018f70fb-8a0f-7d44-9f1b-4d6f563a0001")
+    const drawn = html.match(
+      /<img src="https:[^"]*018f70fb-8a0f-7d44-9f1b-4d6f563a0001/g
+    )
+
+    expect(drawn).toHaveLength(shown)
+
+    for (const text of markdown.match(/소개( 하나| 둘)?|사진 옆 글|끝/g) ?? []) {
+      expect(html).toContain(text)
+    }
+  })
 
   it("does not repeat the primary photo when the text begins with it", () => {
     const primary = "018f70fb-8a0f-7d44-9f1b-4d6f563a0001"

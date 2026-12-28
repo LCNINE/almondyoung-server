@@ -1,4 +1,10 @@
-import { parseProductImageDirective, PRODUCT_IMAGE_DIRECTIVE_NAME, type ProductImageReference } from './directive';
+import {
+  isImageOfFile,
+  parseProductImageDirective,
+  PRODUCT_IMAGE_DIRECTIVE_NAME,
+  readProductImage,
+  type ProductImageReference,
+} from './directive';
 import { parseHashtagParagraph } from './hashtag-paragraph';
 
 export type DescriptionNode = {
@@ -6,6 +12,7 @@ export type DescriptionNode = {
   name?: string;
   value?: string;
   url?: string;
+  alt?: string | null;
   depth?: number;
   ordered?: boolean | null;
   start?: number | null;
@@ -57,10 +64,50 @@ export function toDescriptionBlocks(
     const source = markdown.replace(/\r\n?/g, '\n');
     const blocks = split(source, parse) ?? [{ kind: 'plain', markdown }];
 
-    return primary && !startsWithPhoto(parse(source).children ?? [], primary) ? withPrimary(blocks, primary) : blocks;
+    return primary ? placePrimary(blocks, source, parse, primary) : blocks;
   } catch {
     return [{ kind: 'plain', markdown }];
   }
+}
+
+function placePrimary(
+  blocks: DescriptionBlock[],
+  source: string,
+  parse: Parse,
+  primary: ProductImageReference,
+): DescriptionBlock[] {
+  const nodes = (parse(source).children ?? []).filter(({ type }) => !REFERENCE_TYPES.includes(type));
+  const isIntroduction = (node: DescriptionNode) => node.type === 'blockquote' && !hasPhoto(node);
+  const first = nodes.findIndex((node) => !isIntroduction(node) && !isHeading(node, 1));
+  let photo: DescriptionNode | undefined = nodes[first];
+
+  while (photo?.children?.length && !readProductImage(photo)) {
+    photo = photo.children[0];
+  }
+
+  if (!photo || !isImageOfFile(photo, primary.fileId)) {
+    return withPrimary(blocks, primary);
+  }
+
+  const [top] = blocks;
+  const before = nodes.slice(top.kind === 'hero' ? 1 : 0, first);
+  const isWhole = nodes[first] === photo || nodes[first].children?.includes(photo);
+
+  if ((top.kind === 'hero' && top.image) || before.length === 0 || !before.every(isIntroduction) || !isWhole) {
+    return blocks;
+  }
+
+  const rest = source.slice(0, startOf(photo)) + source.slice(endOf(photo));
+  const lettersOf = (text: string) => textOf(parse(text)).replace(/\s+/g, '');
+
+  if (lettersOf(rest) !== lettersOf(source)) {
+    return blocks;
+  }
+
+  return withPrimary(split(rest, parse) ?? [{ kind: 'plain', markdown: rest }], {
+    ...primary,
+    alt: readProductImage(photo)?.alt ?? '',
+  });
 }
 
 function withPrimary(blocks: DescriptionBlock[], primary: ProductImageReference): DescriptionBlock[] {
@@ -73,22 +120,6 @@ function withPrimary(blocks: DescriptionBlock[], primary: ProductImageReference)
   const own: DescriptionBlock[] = first.image ? [{ kind: 'gallery', images: [first.image] }] : [];
 
   return [{ ...first, image: primary }, ...own, ...rest];
-}
-
-function startsWithPhoto(nodes: DescriptionNode[], photo: ProductImageReference): boolean {
-  let node = nodes.find(({ type, depth }) => type !== 'blockquote' && !(type === 'heading' && depth === 1));
-
-  while (node?.children?.length) {
-    node = node.children[0];
-  }
-
-  const shown = node?.type === 'image' ? node.url : node?.attributes?.fileId;
-
-  return typeof shown === 'string' && fileIdOf(shown) === fileIdOf(photo.fileId);
-}
-
-function fileIdOf(fileIdOrUrl: string): string {
-  return fileIdOrUrl.slice(fileIdOrUrl.lastIndexOf('/') + 1).toLowerCase();
 }
 
 function split(source: string, parse: Parse): DescriptionBlock[] | null {
@@ -609,13 +640,7 @@ function hasPhoto(node: DescriptionNode): boolean {
 }
 
 function photoOf(node: DescriptionNode | undefined): ProductImageReference | null {
-  if (node?.type !== 'leafDirective' || node.children?.length) {
-    return null;
-  }
-
-  const parsed = parseProductImageDirective(node);
-
-  return parsed.ok ? { fileId: parsed.fileId, alt: parsed.alt } : null;
+  return node?.type === 'leafDirective' && !node.children?.length ? readProductImage(node) : null;
 }
 
 function photosOf(nodes: DescriptionNode[]): ProductImageReference[] {

@@ -449,3 +449,66 @@ export const UNCHANGED_FIXTURES: { name: string; markdown: string }[] = [
     markdown: '#제목이에요\n===\n\n## 소개\n글이에요.',
   },
 ];
+
+const FIRST_FILE = '018f70fb-8a0f-7d44-9f1b-4d6f563a0001';
+const FIRST_PHOTO = { fileId: FIRST_FILE, alt: '사진 1' };
+const FIRST_ADDRESS = `https://files.example/files/public/${FIRST_FILE}`;
+const LEAD: DescriptionBlock = { kind: 'gallery', images: [FIRST_PHOTO] };
+
+/** 1번 사진을 대표 사진으로 줬을 때의 블록. shown 은 화면에 남는 1번 사진의 수다. */
+export const PRIMARY_FIXTURES: { name: string; markdown: string; blocks: DescriptionBlock[]; shown: number }[] = [
+  {
+    name: '화면이 그리지 않는 이름의 표시는 대표 사진으로 치지 않는다',
+    markdown: `::photo{fileId="${FIRST_FILE}"}\n\n글`,
+    blocks: [LEAD, { kind: 'plain', markdown: `::photo{fileId="${FIRST_FILE}"}\n\n글` }],
+    shown: 1,
+  },
+  {
+    name: '화면이 막는 주소는 대표 사진으로 치지 않는다',
+    markdown: `![](ftp://files.example/${FIRST_FILE})\n\n글`,
+    blocks: [LEAD, { kind: 'plain', markdown: `![](ftp://files.example/${FIRST_FILE})\n\n글` }],
+    shown: 1,
+  },
+  {
+    name: '같은 사진의 주소에 물음표나 샵이 붙어도 한 번만 그린다',
+    markdown: `![](${FIRST_ADDRESS}?w=800#top)\n\n글`,
+    blocks: [{ kind: 'plain', markdown: `![](${FIRST_ADDRESS}?w=800#top)\n\n글` }],
+    shown: 1,
+  },
+  {
+    name: '제목 없는 글의 인용 소개 다음에 있는 대표 사진을 맨 위로 옮긴다',
+    markdown: `> 소개 하나\n> 소개 둘\n\n${photo(1)}\n\n끝`,
+    blocks: [LEAD, { kind: 'plain', markdown: '> 소개 하나\n> 소개 둘\n\n\n\n끝' }],
+    shown: 1,
+  },
+  {
+    name: '제목 있는 글의 여러 줄 인용 다음에 있는 대표 사진을 맨 위로 옮긴다',
+    markdown: `# 제목\n> 소개 하나\n> 소개 둘\n\n${photo(1)}\n\n끝`,
+    blocks: [
+      { kind: 'hero', title: '제목', emphasis: null, hook: null, image: FIRST_PHOTO },
+      { kind: 'plain', markdown: '> 소개 하나\n> 소개 둘\n\n\n\n끝' },
+    ],
+    shown: 1,
+  },
+  {
+    name: '사진과 같은 문단에 있는 글은 남긴다',
+    markdown: `> 소개\n\n![병](${FIRST_ADDRESS}) 사진 옆 글`,
+    blocks: [
+      { kind: 'gallery', images: [{ fileId: FIRST_FILE, alt: '병' }] },
+      { kind: 'plain', markdown: '> 소개\n\n 사진 옆 글' },
+    ],
+    shown: 1,
+  },
+  {
+    name: '사진을 빼면 옆의 글이 제목으로 바뀌는 문단은 그대로 둔다',
+    markdown: `> 소개\n\n![](${FIRST_ADDRESS}) # 사진 옆 글`,
+    blocks: [{ kind: 'plain', markdown: `> 소개\n\n![](${FIRST_ADDRESS}) # 사진 옆 글` }],
+    shown: 1,
+  },
+  {
+    name: '소개 다음에 글이 있으면 뒤의 사진도 그 자리에 남긴다',
+    markdown: `> 소개\n\n글\n\n${photo(1)}`,
+    blocks: [LEAD, { kind: 'plain', markdown: `> 소개\n\n글\n\n${photo(1)}` }],
+    shown: 2,
+  },
+];

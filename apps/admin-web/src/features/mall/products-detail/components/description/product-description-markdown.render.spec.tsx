@@ -5,6 +5,7 @@ import { toInlineMarkdown } from '@packages/product-description';
 import {
   LAYOUT_FIXTURES,
   photo,
+  PRIMARY_FIXTURES,
   UNCHANGED_FIXTURES,
 } from '@packages/product-description/testing/fixtures';
 import { parseMarkdown } from '@packages/product-description/testing/parse-markdown';
@@ -194,6 +195,23 @@ it.each([...LAYOUT_FIXTURES, ...UNCHANGED_FIXTURES])(
     );
   }
 );
+
+it.each(PRIMARY_FIXTURES)('$name', ({ markdown, shown }) => {
+  const { container } = render(
+    <ProductDescriptionLayout value={markdown} primaryImageFileId={FIRST} />
+  );
+  const drawn = [...container.querySelectorAll('img')].filter((image) =>
+    /^(https:.*)?018f70fb-8a0f-7d44-9f1b-4d6f563a0001/.test(
+      image.getAttribute('src') ?? ''
+    )
+  );
+
+  expect(drawn).toHaveLength(shown);
+
+  for (const text of markdown.match(/소개( 하나| 둘)?|사진 옆 글|끝/g) ?? []) {
+    expect(container.textContent).toContain(text);
+  }
+});
 
 it('글이 대표 사진으로 시작하면 그 사진을 되풀이하지 않는다', () => {
   const { container } = render(
