@@ -1,3 +1,4 @@
+import { ConflictError } from '@app/shared';
 import { seedShipmentLineFor } from '../../../fulfillment/services/__support__/logistics-fixtures';
 import { randomUUID } from 'crypto';
 import { eq, inArray, sql } from 'drizzle-orm';
@@ -109,7 +110,7 @@ describeIfDb('InboundReceiptKernel (PostgreSQL integration)', () => {
         };
         const first = await kernel.recordArrival(input, tx);
 
-        await expect(tx.transaction((sp) => kernel.recordArrival(input, sp))).rejects.toMatchObject({ status: 409 });
+        await expect(tx.transaction((sp) => kernel.recordArrival(input, sp))).rejects.toBeInstanceOf(ConflictError);
 
         const lines = await tx
           .select({ id: wmsTables.inboundReceiptLines.id })
