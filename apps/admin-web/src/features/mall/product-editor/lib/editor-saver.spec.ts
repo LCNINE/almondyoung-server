@@ -260,9 +260,42 @@ function createServer(names: string[] = ['레드', '블루']) {
       calls.push('options');
       sent.version.push(structuredClone(dto));
 
-      name = dto.name ?? name;
-
       const diff = dto.optionDiff;
+      const removedIds = new Set([
+        ...(diff?.remove ?? []),
+        ...(diff?.removeValues?.flatMap((item) => item.optionValueIds) ?? []),
+      ]);
+      const renamed = new Map(
+        diff?.modifyDisplay?.flatMap(({ values = [] }) =>
+          values.map((value) => [value.optionValueId, value.displayName])
+        )
+      );
+      const isTaken = diff?.addValues?.some((change) =>
+        change.values.some(({ displayName }) =>
+          groups
+            .find((item) => item.id === change.optionGroupId)
+            ?.values.some(
+              (value) =>
+                !removedIds.has(value.id) &&
+                (renamed.get(value.id) ?? value.displayName) === displayName
+            )
+        )
+      );
+
+      if (
+        isTaken ||
+        diff?.add?.some((added) =>
+          groups.some(
+            (group) =>
+              !removedIds.has(group.id) &&
+              group.displayName === added.displayName
+          )
+        )
+      ) {
+        throw refuse('이미 있는 옵션 이름이에요', 'OPTION_NAME_TAKEN');
+      }
+
+      name = dto.name ?? name;
 
       diff?.add?.forEach((group) => addGroup(group.displayName, group.values));
       diff?.modifyDisplay?.forEach((change) => {
@@ -1630,6 +1663,48 @@ describe('createEditorSaver', () => {
         }),
       ],
     });
+  });
+
+  it('끊긴 저장이 다시 읽은 뒤에야 끝나도 옵션을 한 벌 더 만들지 않고 이어 저장한다', async () => {
+    const server = createServer();
+    const editor = openEditor(server);
+    const commit = server.api.updateVersion.getMockImplementation();
+    let late: UpdateMasterVersionDto = {};
+    server.api.updateVersion.mockImplementationOnce(async (dto) => {
+      late = dto;
+      throw new Error('timeout');
+    });
+    editor.addValue('그린');
+    await expect(editor.saver.save()).rejects.toThrow('timeout');
+    server.api.updateVersion.mockImplementationOnce(async (dto) => {
+      await commit?.(late);
+
+      return commit ? commit(dto) : Promise.reject(new Error('no server'));
+    });
+    editor.edit((form) => ({ ...form, basics: { name: '새 이름' } }));
+    editor.editRow(2, { price: 3000 });
+
+    await editor.saver.save();
+
+    expect(server.variants()).toHaveLength(3);
+    expect(editor.form().rows[2].variantId).toBe(server.variants()[2].id);
+    expect(server.sent.version.at(-1)).toEqual({ name: '새 이름' });
+    expect(server.rules().basePriceRules).toHaveLength(1);
+    expect(editor.saver.getHeld()).toEqual([]);
+  });
+
+  it('다시 읽어도 이름이 겹친다고 거절하면 한 번만 더 보내고 그대로 알린다', async () => {
+    const server = createServer();
+    const editor = openEditor(server);
+    server.api.updateVersion.mockImplementation(async () => {
+      throw refuse('이미 있는 옵션 이름이에요', 'OPTION_NAME_TAKEN');
+    });
+    editor.addValue('그린');
+
+    await expect(editor.saver.save()).rejects.toThrow(
+      '이미 있는 옵션 이름이에요'
+    );
+    expect(server.api.updateVersion).toHaveBeenCalledTimes(2);
   });
 
   it('응답이 끊겨도 이미 저장된 상품 정보는 다시 보내지 않는다', async () => {

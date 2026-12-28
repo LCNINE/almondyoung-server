@@ -378,6 +378,21 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     }
   }
 
+  async function saveVersionWithoutRepeat(
+    form: EditorForm,
+    dropGone: () => void
+  ) {
+    try {
+      await saveVersion(form, dropGone);
+    } catch (error) {
+      if (parseServerError(error).code !== 'OPTION_NAME_TAKEN') {
+        throw error;
+      }
+
+      await saveVersion(assignIds(form, saved), dropGone);
+    }
+  }
+
   async function savePrices(form: EditorForm) {
     const rules = planPrices(form, saved);
 
@@ -638,7 +653,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
           return;
         }
 
-        await skipWhenDenied(saveVersion(form, dropGone));
+        await skipWhenDenied(saveVersionWithoutRepeat(form, dropGone));
 
         if (saved.versionInDoubt) {
           return;
