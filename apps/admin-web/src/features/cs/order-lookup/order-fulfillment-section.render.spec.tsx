@@ -5,6 +5,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { OrderFulfillmentSection } from './order-fulfillment-section';
+import type { AllocationTierDialogTarget } from '@/features/order/allocation-tier/allocation-tier-dialog';
 import { orderQueryKeys } from '@/lib/services/orders/query-keys';
 import { salesOrderStatusLabel } from './order-status-label';
 import type { OrderActionReadinessView } from './order-action-readiness.client';
@@ -99,11 +100,7 @@ jest.mock('@/features/order/allocation-tier/allocation-tier-dialog', () => ({
     onClose,
     onUnsettledChange,
   }: {
-    target: {
-      fulfillmentOrderId: string;
-      orderText: string | null;
-      tier: string;
-    } | null;
+    target: AllocationTierDialogTarget | null;
     onClose: (reason?: 'completed' | 'dismissed') => void;
     onUnsettledChange?: (unsettled: boolean) => void;
   }) => {

@@ -726,7 +726,8 @@ function ShipmentLines({
         target={visibleTiering?.target ?? null}
         onClose={(reason) => {
           setTiering((current) => {
-            if (current?.token !== visibleTiering?.token) return current;
+            if (!current || current.token !== visibleTiering?.token)
+              return current;
             return reason === 'completed' && current.retained ? current : null;
           });
         }}
