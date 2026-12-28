@@ -148,7 +148,7 @@ jest.mock('./cs-ship-hold-dialog', () => ({
     shipmentId: string;
     orderId: string;
     orderNo?: string;
-    onStartIntake?: (reason: 'standard') => void;
+    onStartIntake?: (reason: 'standard' | 'order_edit' | 'other') => void;
     onUnsettledChange?: (unsettled: boolean) => void;
     onDone: () => Promise<void>;
     onClose: () => void;
