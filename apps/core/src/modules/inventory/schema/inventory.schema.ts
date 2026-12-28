@@ -3600,6 +3600,7 @@ export const inboundReceiptLines = pgTable(
   (t) => ({
     idxInboundLinesReceipt: index('idx_inbound_lines_receipt').on(t.receiptId),
     idxInboundLinesSku: index('idx_inbound_lines_sku').on(t.skuId),
+    idxInboundLinesEvent: index('idx_inbound_lines_event').on(t.eventId),
   }),
 );
 
