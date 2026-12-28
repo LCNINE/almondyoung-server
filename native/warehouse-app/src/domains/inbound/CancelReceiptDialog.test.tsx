@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -87,6 +88,7 @@ function open(
         : { success: true };
     }) as unknown as ApiClient['request'],
   };
+  const storeName = crypto.randomUUID();
   const onClose = vi.fn();
   const onFinished = vi.fn();
 
@@ -122,14 +124,14 @@ function open(
     );
   }
 
-  render(
+  const { unmount } = render(
     <SessionProvider session={session}>
       <QueryClientProvider
         client={
           new QueryClient({ defaultOptions: { queries: { retry: false } } })
         }
       >
-        <TestWorkProvider runtime={createTestWorkRuntime(api)}>
+        <TestWorkProvider runtime={createTestWorkRuntime(api, storeName)}>
           <Host />
         </TestWorkProvider>
       </QueryClientProvider>
@@ -140,7 +142,17 @@ function open(
   opener.focus();
   fireEvent.click(opener);
 
-  return { sent, onClose, onFinished, opener, reads: () => reads };
+  /** 앱을 껐다 켜고 남은 작업을 다시 맞춘다 */
+  const restart = async () => {
+    unmount();
+    const { runner, store } = createTestWorkRuntime(api, storeName);
+    await runner.restore();
+    await runner.retryPending();
+
+    return store.pending('fixture');
+  };
+
+  return { sent, onClose, onFinished, opener, restart };
 }
 
 const box = () => screen.findByLabelText<HTMLInputElement>('취소할 수량');
@@ -413,6 +425,186 @@ describe('입고 취소 창', () => {
     );
     expect(new Set(sent.map((each) => each.idempotencyKey)).size).toBe(1);
     expect(new Set(sent.map((each) => each.bodyJson)).size).toBe(1);
+  });
+
+  it.each(['direct', 'purchase_order'] as const)(
+    '응답을 못 받은 채 앱을 다시 켜도 같은 본문과 키로 복구한다. 입고 구분 %s',
+    async (source) => {
+      let online = false;
+      const { sent, restart } = open({
+        states: [{ ...partial, source }],
+        reply: () => {
+          if (!online) throw new NetworkError('offline');
+
+          return source === 'direct'
+            ? { success: true }
+            : { receiptLineId: 'ln-1', poId: 'po', skuId: 's1', quantity: 3 };
+        },
+      });
+
+      write(await ready(), '3');
+      fireEvent.click(submit());
+      await waitFor(() => expect(sent).toHaveLength(4));
+      await screen.findByRole('button', { name: '처리 내역 확인' });
+      expect(fireEvent.keyDown(document.body, { key: 'Tab' })).toBe(true);
+
+      online = true;
+      let left: unknown[] = [null];
+      await act(async () => {
+        left = await restart();
+      });
+
+      expect(left).toEqual([]);
+      expect(sent).toHaveLength(5);
+      expect(sent[4].body).toMatchObject({ quantity: 3 });
+      expect(new Set(sent.map((each) => each.path)).size).toBe(1);
+      expect(new Set(sent.map((each) => each.idempotencyKey)).size).toBe(1);
+      expect(new Set(sent.map((each) => each.bodyJson)).size).toBe(1);
+    }
+  );
+
+  it('서버가 다른 수량을 취소했다고 답하면 성공이라 하지 않고 확인하게 한다', async () => {
+    const { onFinished } = open({
+      states: [{ ...partial, source: 'purchase_order' }],
+      reply: () => ({
+        receiptLineId: 'ln-1',
+        poId: 'po',
+        skuId: 's1',
+        quantity: 10,
+      }),
+    });
+
+    write(await ready(), '3');
+    fireEvent.click(submit());
+
+    await waitFor(() =>
+      expect(onFinished).toHaveBeenCalledWith({
+        ok: false,
+        notice:
+          '3개를 취소하려 했는데 10개가 취소됐어요. 입고 수량을 확인해 주세요',
+      })
+    );
+  });
+
+  const waiting = (orderCount: number, quantity: number) => ({
+    cancelReservations: { orderCount, quantity, missingQty: 0, heldBy: [] },
+  });
+
+  it('다시 재고를 기다리게 되는 주문을 알리고, 일부만 취소하면 최대라고 말한다', async () => {
+    open({ states: [{ ...partial, ...waiting(2, 3) }] });
+    const input = await ready();
+
+    expect(
+      screen.getByText('이 재고를 잡아 둔 주문 2건(3개)은 다시 재고를 기다려요')
+    ).toBeInTheDocument();
+
+    write(input, '3');
+
+    expect(
+      screen.getByText(
+        '이 재고를 잡아 둔 주문 최대 2건(3개)은 다시 재고를 기다려요'
+      )
+    ).toBeInTheDocument();
+  });
+
+  it('작업 중인 주문이 일부를 잡고 있으면 한도까지 취소해도 최대라고 말한다', async () => {
+    open({
+      states: [
+        {
+          ...partial,
+          cancelableQty: 5,
+          cancelReservations: { ...held(3), orderCount: 2, quantity: 4 },
+        },
+      ],
+    });
+    await ready();
+
+    expect(screen.getByText(/주문 최대 2건\(4개\)은/)).toBeInTheDocument();
+  });
+
+  it('재고를 잡아 둔 주문이 없으면 안내하지 않는다', async () => {
+    open({ states: [{ ...partial, ...waiting(0, 0) }] });
+    await ready();
+
+    expect(screen.queryByText(/재고를 기다려요/)).toBeNull();
+  });
+
+  it.each([
+    ['주문 수', waiting(1, 1), waiting(2, 1)],
+    ['수량', waiting(1, 1), waiting(1, 2)],
+  ])(
+    '누르는 사이 잡은 주문의 %s 가 바뀌면 보내지 않고 다시 확인받는다',
+    async (_name, before, after) => {
+      const { sent, onFinished } = open({
+        states: [
+          { ...partial, ...before },
+          { ...partial, ...after },
+        ],
+      });
+      await ready();
+      fireEvent.click(submit());
+
+      expect(
+        await screen.findByText(
+          '이 재고를 잡은 주문이 바뀌었어요. 바뀐 내용을 확인하고 다시 눌러 주세요.'
+        )
+      ).toBeInTheDocument();
+      expect(sent).toHaveLength(0);
+      const { orderCount, quantity } = after.cancelReservations;
+      expect(
+        screen.getByText(new RegExp(`${orderCount}건\\(${quantity}개\\)`))
+      ).toBeInTheDocument();
+
+      await ready();
+      fireEvent.click(submit());
+
+      await waitFor(() => expect(onFinished).toHaveBeenCalled());
+      expect(sent).toHaveLength(1);
+    }
+  );
+
+  it('수량 칸에 바코드가 찍히면 찍기 전 수량으로 되돌리고 취소하지 않는다', async () => {
+    const { sent } = open();
+    const input = await ready();
+
+    write(input, '3');
+    input.focus();
+    await userEvent.keyboard('8801{Enter}');
+
+    expect(input).toHaveValue('3');
+    expect(
+      screen.getByText('수량 칸에 바코드가 찍혔어요. 수량을 확인해 주세요.')
+    ).toBeInTheDocument();
+    expect(sent).toHaveLength(0);
+  });
+
+  it('손으로 천천히 친 수량은 Enter 를 눌러도 그대로 둔다', async () => {
+    open({ states: [{ quantity: 500, pendingQty: 500, cancelableQty: 500 }] });
+    const input = await ready();
+
+    await userEvent.type(input, '123{Enter}', {
+      delay: 80,
+      initialSelectionStart: 0,
+      initialSelectionEnd: 3,
+    });
+
+    expect(input).toHaveValue('123');
+    expect(screen.queryByText(/바코드가 찍혔어요/)).toBeNull();
+  });
+
+  it('Tab 은 수량 칸과 버튼만 돈다', async () => {
+    open();
+    const input = await ready();
+    const close = screen.getByRole('button', { name: '닫기' });
+
+    await userEvent.tab();
+    expect(close).toHaveFocus();
+    await userEvent.tab();
+    expect(submit()).toHaveFocus();
+    await userEvent.tab();
+    expect(input).toHaveFocus();
+    await userEvent.tab({ shift: true });
+    expect(submit()).toHaveFocus();
   });
 
   it('서버가 남은 수량을 알려 주며 거절하면 그 말을 그대로 전한다', async () => {

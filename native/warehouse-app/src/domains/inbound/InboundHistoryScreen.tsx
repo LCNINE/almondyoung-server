@@ -508,6 +508,7 @@ function HistoryContent({
                                         lineId: line.id,
                                         source: line.source,
                                         skuName: line.skuName,
+                                        groupName: line.groupName,
                                       })
                                     }
                                   >

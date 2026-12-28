@@ -609,7 +609,13 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
     );
   }
 
-  const stagedTotal = staged.reduce((sum, row) => sum + row.quantity, 0);
+  const stagedTotal = staged.reduce((sum, row) => {
+    const current = currentLines.find((item) => item.id === row.lineId);
+
+    return (
+      sum + (current?.quantity ?? row.quantity) - (current?.canceledQty ?? 0)
+    );
+  }, 0);
 
   return (
     <div className="space-y-[22px]" aria-busy={!draft.ready || !reconciled}>
@@ -713,6 +719,10 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
                     putawayDoneQty: current?.putawayFromOriginQty ?? 0,
                     returnedQty: current?.returnedQty ?? 0,
                   };
+                  const pendingQty =
+                    current?.pendingQty ??
+                    line.quantity - line.putawayDoneQty - line.returnedQty;
+                  const done = !allCanceled && pendingQty === 0;
                   const photo = cart.find(
                     (row) => row.skuId === line.skuId
                   )?.imageFileIds;
@@ -730,17 +740,14 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
                         <span className="block font-mono text-[11px] text-[#71717a]">
                           {line.skuCode}
                         </span>
-                        {allCanceled ||
-                        line.putawayDoneQty >= line.quantity ? null : (
+                        {allCanceled || done ? null : (
                           <WaitingOrdersNote waiting={waiting.of(line.skuId)} />
                         )}
                         {/* 예정 입고 화면 배너와 같은 문구 — 부분 적치가 손대지 않은 라인과
                           시각적으로 구분되지 않는 문제를 막는다. */}
-                        {line.putawayDoneQty > 0 &&
-                        line.putawayDoneQty < line.quantity ? (
+                        {line.putawayDoneQty > 0 && pendingQty > 0 ? (
                           <span className="block text-[11px] text-[#71717a]">
-                            잔여 {current?.pendingQty}개 · {line.putawayDoneQty}
-                            개 적치됨
+                            잔여 {pendingQty}개 · {line.putawayDoneQty}개 적치됨
                           </span>
                         ) : null}
                         {current?.putawayBlockReason ===
@@ -764,11 +771,10 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
                       <span className="text-lg font-bold text-[#27272a] tabular-nums">
                         {allCanceled ? received : line.quantity}
                       </span>
-                      {current &&
-                      !allCanceled &&
-                      line.putawayDoneQty < line.quantity ? (
+                      {current && !allCanceled && !done ? (
                         <button
                           type="button"
+                          aria-label={`${line.skuName} 잘못 입고 · 취소`}
                           className="shrink-0 rounded-lg px-2 py-[7px] text-xs text-[#71717a] hover:bg-[#f4f4f5] disabled:opacity-50"
                           disabled={!reconciled || !!draft.error}
                           onClick={() =>
@@ -776,6 +782,7 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
                               lineId: line.lineId,
                               source: current.source,
                               skuName: line.skuName,
+                              groupName: current.groupName,
                             })
                           }
                         >
@@ -786,7 +793,7 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
                         <span className={`${PILL} bg-[#eff1f2] text-[#68706d]`}>
                           취소됨
                         </span>
-                      ) : line.putawayDoneQty >= line.quantity ? (
+                      ) : done ? (
                         <span className={`${PILL} bg-[#eff6ff] text-[#2563eb]`}>
                           완료
                         </span>

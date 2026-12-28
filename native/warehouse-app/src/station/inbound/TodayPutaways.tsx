@@ -34,7 +34,7 @@ export function TodayPutaways({ warehouseId }: { warehouseId: string }) {
   const [notice, setNotice] = useState<string | null>(null);
   const items = today.data ?? [];
 
-  if (items.length === 0) return null;
+  if (items.length === 0 && !notice) return null;
 
   function ask(item: TodayPutaway) {
     setNotice(null);

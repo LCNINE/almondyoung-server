@@ -660,6 +660,50 @@ describe('2-⑤ 입출고 목록', () => {
       );
     });
 
+    it('서버가 다른 수량을 취소하면 토스트 대신 경고를 남긴다', async () => {
+      renderStock(
+        (call) => {
+          if (call.path.startsWith('/inbound/lines/')) {
+            return receiptFixture({
+              source: 'purchase_order',
+              cancelableQty: 10,
+            });
+          }
+
+          if (call.path === '/purchase-orders/receipt-lines/ln-1/cancel') {
+            return {
+              receiptLineId: 'ln-1',
+              poId: 'po',
+              skuId: 's1',
+              quantity: 10,
+            };
+          }
+
+          return eventsReply([receipt({ source: 'purchase_order' })])(call);
+        },
+        {
+          at: '/stock/log',
+          store: createOperationStore(crypto.randomUUID()),
+          capabilities: { inboundWorkflowConsistency: true },
+        }
+      );
+
+      fireEvent.click(await cancelButton());
+      fireEvent.change(await screen.findByLabelText('취소할 수량'), {
+        target: { value: '3' },
+      });
+
+      const submit = screen.getByRole('button', { name: '취소하기' });
+
+      await waitFor(() => expect(submit).toBeEnabled());
+      fireEvent.click(submit);
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        '3개를 취소하려 했는데 10개가 취소됐어요. 입고 수량을 확인해 주세요'
+      );
+      expect(screen.queryByText('입고 취소')).toBeNull();
+    });
+
     it('입고 구분을 안 보내는 옛 서버의 목록에서도 열린다', async () => {
       openLog([receipt({ source: undefined })], {
         source: 'purchase_order',

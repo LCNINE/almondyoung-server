@@ -39,6 +39,21 @@ export function useEscape(onClose: () => void) {
   }, []);
 }
 
+function moveFocus(
+  box: RefObject<HTMLElement | null>,
+  event: KeyboardEvent,
+  selector: string
+) {
+  event.preventDefault();
+  const stops = [
+    ...(box.current?.querySelectorAll<HTMLElement>(selector) ?? []),
+  ];
+  const at = stops.findIndex((el) => el === document.activeElement);
+  const next = event.shiftKey ? (at < 0 ? -1 : at - 1) : at + 1;
+
+  stops.at(next % stops.length)?.focus();
+}
+
 /** 창이 닫히면 열기 전에 있던 자리로 포커스를 돌린다. */
 export function useFocusBack() {
   const [before] = useState(() => document.activeElement);
@@ -49,6 +64,25 @@ export function useFocusBack() {
     },
     [before]
   );
+}
+
+/** 입력 칸과 버튼만 Tab 으로 돈다. 창이 잠긴 동안에는 창 밖의 처리 내역 확인으로 갈 수 있게 놓아준다. */
+function useTabTrap(box: RefObject<HTMLElement | null>, on: boolean) {
+  useEffect(() => {
+    if (!on) {
+      return;
+    }
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Tab' && !box.current?.closest('[inert]')) {
+        moveFocus(box, event, 'input:not(:disabled), button:not(:disabled)');
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown, true);
+
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [box, on]);
 }
 
 /** 켜면 포커스를 창 안에 가두고, 닫히면 있던 자리로 돌린다. 스캐너의 Enter 는 어디에 있든 삼킨다. */
@@ -62,16 +96,7 @@ function useFocusTrap(box: RefObject<HTMLElement | null>, on: boolean) {
       if (event.key === 'Enter') return event.preventDefault();
       if (event.key !== 'Tab') return;
 
-      event.preventDefault();
-      const buttons = [
-        ...(box.current?.querySelectorAll<HTMLButtonElement>(
-          'button:not(:disabled)'
-        ) ?? []),
-      ];
-      const at = buttons.findIndex((el) => el === document.activeElement);
-      const next = event.shiftKey ? (at < 0 ? -1 : at - 1) : at + 1;
-
-      buttons.at(next % buttons.length)?.focus();
+      moveFocus(box, event, 'button:not(:disabled)');
     };
 
     box.current?.focus();
@@ -93,6 +118,7 @@ export function StockWindow({
   footer,
   covered = false,
   confirm = false,
+  trapTab = false,
   onClose,
   children,
 }: {
@@ -107,12 +133,15 @@ export function StockWindow({
   covered?: boolean;
   /** 버튼만 있는 확인 창. 답할 때까지 포커스가 나가지 않는다 */
   confirm?: boolean;
+  /** Tab 이 창의 입력 칸과 버튼만 돈다 */
+  trapTab?: boolean;
   onClose(): void;
   children?: ReactNode;
 }) {
   const box = useRef<HTMLElement>(null);
   useEscape(onClose);
   useFocusTrap(box, confirm);
+  useTabTrap(box, trapTab);
 
   return (
     <div className="dim" inert={covered || undefined}>

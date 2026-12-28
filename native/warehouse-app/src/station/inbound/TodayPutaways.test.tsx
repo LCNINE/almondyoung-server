@@ -28,9 +28,10 @@ const row = (extra: Partial<TodayPutaway>): TodayPutaway => ({
 });
 
 function setup(
-  cancel: (markCanceled: () => void) => Promise<unknown> = async (
-    markCanceled
-  ) => {
+  cancel: (
+    markCanceled: () => void,
+    clear: () => void
+  ) => Promise<unknown> = async (markCanceled) => {
     markCanceled();
 
     return { success: true };
@@ -57,13 +58,18 @@ function setup(
       if (o.path.startsWith('/inbound/putaway/today')) return { items };
       if (o.path === '/inbound/putaway/cancel') {
         cancels.push(o.body);
-        return cancel(() => {
-          items = items.map((item) =>
-            item.workLogId === 'log-1'
-              ? { ...item, canceled: true, canCancel: false }
-              : item
-          );
-        });
+        return cancel(
+          () => {
+            items = items.map((item) =>
+              item.workLogId === 'log-1'
+                ? { ...item, canceled: true, canCancel: false }
+                : item
+            );
+          },
+          () => {
+            items = [];
+          }
+        );
       }
       throw new Error(`${o.path} → 404`);
     }) as unknown as ApiClient['request'],
@@ -150,8 +156,9 @@ describe('TodayPutaways', () => {
     ).toBeInTheDocument();
   });
 
-  it('날이 지난 적치는 재고 이동으로 옮기라고 알려 준다', async () => {
-    setup(async () => {
+  it('자정이 지나 목록이 비어도 재고 이동으로 옮기라고 알려 준다', async () => {
+    setup(async (_markCanceled, clear) => {
+      clear();
       throw new ApiError(
         'POST /inbound/putaway/cancel → 400',
         400,
@@ -174,6 +181,7 @@ describe('TodayPutaways', () => {
         '적치한 날이 지나 물류앱에서 취소할 수 없어요. 재고 이동으로 옮겨 주세요'
       )
     ).toBeInTheDocument();
+    expect(screen.queryByRole('listitem')).toBeNull();
   });
 
   it('다른 기기가 먼저 취소했으면 이미 취소했다고 알려 준다', async () => {

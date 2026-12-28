@@ -2,6 +2,7 @@ import { useId, useRef, useState } from 'react';
 import { errorMessage } from '../../core/data/errorMessage';
 import { ApiError } from '../../core/data/httpClient';
 import { preventScanEnterActivation } from '../../core/hardware/scan/hidScanBoundary';
+import { useScanBurst } from '../../core/hardware/scan/useScanBurst';
 import { workSummary } from '../../core/operations/pendingWork';
 import { WorkArea } from '../../core/operations/WorkBoundary';
 import { FormRow, StockWindow, useFocusBack } from '../../stock/StockWindow';
@@ -112,6 +113,7 @@ function CancelReceiptContent({
       : null;
   const text =
     limit?.wholeOnly || draft === null ? String(limit?.max ?? '') : draft;
+  const beforeScan = useScanBurst(text);
   const quantity = /^\d+$/.test(text.trim()) ? Number(text) : null;
   const valid =
     limit !== null && quantity !== null && canCancelQuantity(limit, quantity);
@@ -119,6 +121,12 @@ function CancelReceiptContent({
   const fullName = [...new Set([target.groupName, target.skuName])]
     .filter(Boolean)
     .join(' ');
+
+  const waiting =
+    reservations && reservations.orderCount > 0 ? reservations : null;
+  // 서버는 가장 많이 취소할 때의 주문을 센다
+  const waitingAtMost =
+    quantity !== limit?.max || (waiting?.missingQty ?? 0) > 0;
 
   let blocked: string | null = null;
 
@@ -137,6 +145,7 @@ function CancelReceiptContent({
     }
 
     busyRef.current = true;
+    const seen = reservations;
     setBusy(true);
     setNotice(null);
     setDraft(text);
@@ -147,6 +156,20 @@ function CancelReceiptContent({
       if (!canCancelQuantity(cancelLimit(latest), quantity)) {
         setNotice(
           '그사이 취소할 수 있는 수량이 바뀌었어요. 수량을 확인해 주세요.'
+        );
+
+        return;
+      }
+
+      const now = latest.cancelReservations;
+
+      if (
+        now?.orderCount !== seen?.orderCount ||
+        now?.quantity !== seen?.quantity ||
+        now?.missingQty !== seen?.missingQty
+      ) {
+        setNotice(
+          '이 재고를 잡은 주문이 바뀌었어요. 바뀐 내용을 확인하고 다시 눌러 주세요.'
         );
 
         return;
@@ -169,9 +192,18 @@ function CancelReceiptContent({
         await direct.mutateAsync({ lineId: latest.lineId, ...request });
       }
 
+      if (canceled !== quantity) {
+        onFinished({
+          ok: false,
+          notice: `${quantity}개를 취소하려 했는데 ${canceled}개가 취소됐어요. 입고 수량을 확인해 주세요`,
+        });
+
+        return;
+      }
+
       onFinished({
         ok: true,
-        detail: `${target.groupName ?? target.skuName} ${canceled}개`,
+        detail: `${target.groupName || target.skuName} ${quantity}개`,
       });
     } catch (error) {
       onFinished({ ok: false, notice: failureText(error) });
@@ -191,6 +223,7 @@ function CancelReceiptContent({
     <StockWindow
       title="입고 취소"
       size="w1"
+      trapTab
       onClose={close}
       error={
         blocked
@@ -264,6 +297,20 @@ function CancelReceiptContent({
                 disabled={busy || limit?.wholeOnly}
                 value={text}
                 onFocus={(e) => e.target.select()}
+                onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing) {
+                    return;
+                  }
+
+                  const before = beforeScan(e);
+
+                  if (before !== null) {
+                    setDraft(before);
+                    setNotice(
+                      '수량 칸에 바코드가 찍혔어요. 수량을 확인해 주세요.'
+                    );
+                  }
+                }}
                 onChange={(e) => {
                   setDraft(e.target.value);
                   setNotice(null);
@@ -279,9 +326,16 @@ function CancelReceiptContent({
               </span>
             </FormRow>
           </div>
-          {source === 'purchase_order' && (
+          {(source === 'purchase_order' || waiting) && (
             <div className="wnotes">
-              취소한 수량은 발주에서 미입고로 돌아가요
+              {source === 'purchase_order' && (
+                <div>취소한 수량은 발주에서 미입고로 돌아가요</div>
+              )}
+              {waiting && (
+                <div>
+                  {`이 재고를 잡아 둔 주문 ${waitingAtMost ? '최대 ' : ''}${waiting.orderCount}건(${waiting.quantity}개)은 다시 재고를 기다려요`}
+                </div>
+              )}
             </div>
           )}
         </>

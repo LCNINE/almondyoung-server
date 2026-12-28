@@ -65,9 +65,10 @@ async function mount(
         warehouseId: 'w',
         receiptStatus: item.status as 'posted' | 'voided',
         cancelBlockReason: line.canCancel ? null : 'CANCELED',
-        pendingQty: line.canceledQty ? 0 : line.quantity,
-        canPutaway: !line.canceledQty,
-        putawayBlockReason: line.canceledQty ? 'CANCELED' : null,
+        pendingQty: line.quantity - line.canceledQty,
+        cancelableQty: line.quantity - line.canceledQty,
+        canPutaway: line.canCancel,
+        putawayBlockReason: line.canCancel ? null : 'CANCELED',
       }) as never;
     },
   });
@@ -559,4 +560,50 @@ it('일부만 취소한 입고는 흐리게 하지 않고 남은 수량을 더 �
   expect(
     screen.getByRole('button', { name: '직접상품 입고 취소' })
   ).toBeInTheDocument();
+});
+
+it('일부 취소하면 상품명으로 알리고 취소 수량과 남은 수량을 다시 보인다', async () => {
+  const item = receipt('d', 'direct');
+  item.lines[0] = {
+    ...item.lines[0],
+    skuName: '5ml 블랙',
+    groupName: '속눈썹 글루',
+  } as (typeof item.lines)[0];
+  await mount((async (opts: Call) => {
+    if (opts.path === '/inbound/cancel') {
+      item.lines[0] = { ...item.lines[0], canceledQty: 1 };
+
+      return { success: true };
+    }
+
+    return { items: [item], total: 1, serverTime: new Date().toISOString() };
+  }) as ApiClient['request']);
+
+  await userEvent.click(
+    await screen.findByRole('button', { name: '5ml 블랙 입고 취소' })
+  );
+  const input = await screen.findByLabelText('취소할 수량');
+  expect(screen.getByRole('dialog')).toHaveTextContent(
+    '상품명속눈썹 글루 5ml 블랙'
+  );
+  await userEvent.clear(input);
+  await userEvent.type(input, '1');
+  await userEvent.click(screen.getByRole('button', { name: '취소하기' }));
+
+  expect(
+    await screen.findByText(
+      (_, el) =>
+        el?.getAttribute('role') === 'status' &&
+        el.textContent === '입고 취소속눈썹 글루 1개'
+    )
+  ).toBeInTheDocument();
+  expect(await screen.findByText('일부 취소')).toBeInTheDocument();
+  expect(screen.getByText(/입고 4개 \/ 취소 1개/)).toBeInTheDocument();
+
+  const again = screen.getByRole('button', { name: '5ml 블랙 입고 취소' });
+  await waitFor(() => expect(again).toBeEnabled());
+  await userEvent.click(again);
+
+  expect(await screen.findByLabelText('취소할 수량')).toHaveValue('3');
+  expect(screen.getByRole('dialog')).toHaveTextContent('입고 수량3개');
 });

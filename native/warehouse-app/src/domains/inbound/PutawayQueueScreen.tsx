@@ -378,7 +378,10 @@ export function PutawayQueueScreen({
                       disabled={!supported || queue.isFetching}
                       onClick={() => {
                         clearScanFeedback();
-                        setCancelTarget(item);
+                        setCancelTarget({
+                          ...item,
+                          groupName: item.productName,
+                        });
                       }}
                     >
                       잘못 입고 · 취소

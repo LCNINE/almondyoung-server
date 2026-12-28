@@ -1,4 +1,11 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
@@ -48,7 +55,7 @@ async function open(
   } = {}
 ) {
   const sent: Sent[] = [];
-  let canceled = false;
+  let pending = 5;
   let barcodes = 0;
   const source = opts.source ?? 'direct';
   const api: ApiClient = {
@@ -58,15 +65,16 @@ async function open(
           lineId: 'l-1',
           source,
           quantity: 5,
-          pendingQty: 5,
-          cancelableQty: 5,
+          canceledQty: 5 - pending,
+          pendingQty: pending,
+          cancelableQty: pending,
         });
       if (o.path.startsWith('/inbound/putaway/pending'))
         return {
-          total: canceled ? 0 : 1,
+          total: pending ? 1 : 0,
           truncated: false,
           nextCursor: null,
-          items: canceled
+          items: !pending
             ? []
             : [
                 {
@@ -75,9 +83,10 @@ async function open(
                   putawayBlockReason: null,
                   lineId: 'l-1',
                   skuId: 's1',
-                  skuName: '시험 상품',
+                  productName: '시험 상품',
+                  skuName: '파랑',
                   skuCode: 'T-1',
-                  pendingQty: 5,
+                  pendingQty: pending,
                   originLocationId: 'l-origin',
                   originLocationCode: '입고존',
                   receivedAt: new Date().toISOString(),
@@ -106,7 +115,7 @@ async function open(
           : source === 'purchase_order'
             ? { receiptLineId: 'l-1', poId: 'po', skuId: 's1', quantity: 5 }
             : { success: true };
-        canceled = true;
+        pending -= (o.body as { quantity: number }).quantity;
         return result;
       }
       throw new Error(`unexpected ${o.path}`);
@@ -194,7 +203,7 @@ describe('적치 대기에서 입고 취소', () => {
   it('그 줄을 모두 취소하고 목록에서 사라진다', async () => {
     const { sent, dialog } = await open();
     const submit = await submitOf(dialog);
-    expect(dialog).toHaveTextContent('시험 상품');
+    expect(dialog).toHaveTextContent('상품명시험 상품 파랑');
     await userEvent.click(submit);
     expect(await toastOf('입고 취소시험 상품 5개')).toBeInTheDocument();
     expect(sent).toHaveLength(1);
@@ -207,6 +216,40 @@ describe('적치 대기에서 입고 취소', () => {
         screen.queryByRole('button', { name: '잘못 입고 · 취소' })
       ).not.toBeInTheDocument()
     );
+  });
+
+  it('일부만 취소하면 남은 수량으로 적치 대기에 남는다', async () => {
+    const { dialog } = await open();
+    const submit = await submitOf(dialog);
+    fireEvent.change(within(dialog).getByLabelText('취소할 수량'), {
+      target: { value: '2' },
+    });
+    await userEvent.click(submit);
+    expect(await toastOf('입고 취소시험 상품 2개')).toBeInTheDocument();
+    expect(await screen.findByText('잔여 3개')).toBeInTheDocument();
+  });
+
+  it('서버가 다른 수량을 취소하면 화면에 경고를 남긴다', async () => {
+    const { dialog } = await open({
+      source: 'purchase_order',
+      reply: () => ({
+        receiptLineId: 'l-1',
+        poId: 'po',
+        skuId: 's1',
+        quantity: 5,
+      }),
+    });
+    const submit = await submitOf(dialog);
+    fireEvent.change(within(dialog).getByLabelText('취소할 수량'), {
+      target: { value: '2' },
+    });
+    await userEvent.click(submit);
+    expect(
+      await screen.findByText(
+        '2개를 취소하려 했는데 5개가 취소됐어요. 입고 수량을 확인해 주세요'
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('발주 입고는 발주 취소 경로로 보낸다', async () => {

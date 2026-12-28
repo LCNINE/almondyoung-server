@@ -1050,11 +1050,12 @@ it('일부만 취소한 입고는 남은 수량으로 보이고 이어서 적치
   await renderScreen([], { quantity: 10, canceledQty: 3, pendingQty: 7 });
 
   expect(await screen.findByText('3개 취소함')).toBeInTheDocument();
+  expect(screen.getByText(/1종 7개/)).toBeInTheDocument();
   expect(screen.getByText('7')).toBeInTheDocument();
   expect(screen.queryByText('취소됨')).toBeNull();
   expect(screen.getByRole('button', { name: '적치' })).toBeEnabled();
   expect(
-    screen.getByRole('button', { name: '잘못 입고 · 취소' })
+    screen.getByRole('button', { name: '코튼셔츠 잘못 입고 · 취소' })
   ).toBeEnabled();
 });
 
@@ -1071,7 +1072,25 @@ it('일부 취소하고 나머지를 모두 적치한 입고는 완료다', asyn
   });
 
   expect(await screen.findByText('완료')).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: '잘못 입고 · 취소' })).toBeNull();
+  expect(screen.queryByRole('button', { name: /잘못 입고 · 취소/ })).toBeNull();
+});
+
+it('취소하고 회송하고 적치해 남은 수량이 없으면 완료다', async () => {
+  await renderScreen([], {
+    quantity: 10,
+    canceledQty: 3,
+    returnedQty: 2,
+    putawayFromOriginQty: 5,
+    pendingQty: 0,
+    canPutaway: false,
+    putawayBlockReason: 'NOTHING_PENDING',
+    canCancel: false,
+    cancelBlockReason: 'ALREADY_PUTAWAY',
+  });
+
+  expect(await screen.findByText('완료')).toBeInTheDocument();
+  expect(screen.queryByText(/잔여/)).toBeNull();
+  expect(screen.queryByRole('button', { name: /잘못 입고 · 취소/ })).toBeNull();
 });
 
 it('모두 취소한 입고는 취소됨이다', async () => {
