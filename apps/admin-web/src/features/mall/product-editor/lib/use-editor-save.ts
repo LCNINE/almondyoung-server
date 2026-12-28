@@ -40,6 +40,7 @@ import type {
   OptionConflict,
   StepAccess,
 } from './save-plan';
+import { trackWrite } from './open-writes';
 import { createSaveQueue, type SaveState } from './save-queue';
 
 type EditorSaveInput = Pick<
@@ -199,7 +200,7 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
     }
 
     const queue = createSaveQueue(async () => {
-      await saver.save();
+      await trackWrite(masterId, saver.save());
       held = saver.getHeld().length > 0;
     });
 
@@ -219,7 +220,7 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
       latest.current.input.reportNewSkus('saving');
 
       try {
-        return await saveLinks(saver.recheckSkus());
+        return await saveLinks(trackWrite(masterId, saver.recheckSkus()));
       } finally {
         reportNewSkus();
       }
@@ -244,7 +245,9 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
           try {
             return reason
               ? { status: 'notSaved', held: reason }
-              : await saveLinks(saver.createSkus(requests));
+              : await saveLinks(
+                  trackWrite(masterId, saver.createSkus(requests))
+                );
           } finally {
             reportNewSkus();
           }
@@ -317,6 +320,12 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
       queue.runBetween(() => saver.chooseHeldStock(choices)),
     [queue, saver]
   );
+
+  useLayoutEffect(() => {
+    queue.open();
+
+    return queue.close;
+  }, [queue]);
 
   const confirmed = Object.values(access).every((step) => step !== 'unknown');
 

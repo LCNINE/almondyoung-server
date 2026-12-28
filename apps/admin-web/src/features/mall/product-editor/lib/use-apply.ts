@@ -24,6 +24,7 @@ import { getRemaining } from '../model/remaining';
 import { readNamedOptions } from './apply-refusals';
 import { isTakenOverError } from './editor-saver';
 import { nullWhenDenied } from './load-editor';
+import { trackWrite } from './open-writes';
 import {
   HELD_LIMIT,
   HELD_LIMIT_REASON,
@@ -454,7 +455,7 @@ export function useApply({
     confirm: () =>
       void runOnce(() =>
         sendWhilePublishing(async () => {
-          const outcome = await publishOnce();
+          const outcome = await trackWrite(masterId, publishOnce());
 
           if (outcome === 'conflict') {
             setStep({ name: 'conflict' });

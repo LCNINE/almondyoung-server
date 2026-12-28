@@ -3,6 +3,7 @@ import { matchingClient } from '@/lib/api/domains/matching/matching.client';
 import { parseServerError } from '@/lib/api/server-error';
 import { chooseVersion } from '../model/editor-screen';
 import { inheritMatching } from '../model/inherit-matching';
+import { waitForWrites } from './open-writes';
 import type { LoadedEditor, LoadedVersion } from './save-plan';
 
 const MATCHING_READ_LIMIT = 500;
@@ -98,6 +99,8 @@ export async function loadEditor(
   masterId: string,
   versionId: string | null
 ): Promise<LoadedEditor | null> {
+  await waitForWrites(masterId);
+
   const choose = async () =>
     chooseVersion(await products.versions.listByMaster(masterId), versionId);
   const chosen = await choose();

@@ -14,6 +14,7 @@ import { toast } from 'sonner';
 import { uploadFileToFileService } from '@/lib/api/domains/files/upload.client';
 import { guardedNavigate } from '@/lib/navigation-guard';
 import type { WorkState } from '../../use-report-work';
+import { waitForWrites } from '../lib/open-writes';
 import type { EditorForm, HeldInput, LoadedEditor } from '../lib/save-plan';
 import type { SaveState } from '../lib/save-queue';
 import { undoToast } from '../lib/undo-toast.fixture';
@@ -843,6 +844,32 @@ describe('상품 사진', () => {
     expect(photosOf(mockGetForm())).toEqual(expected);
   });
 
+  it('화면을 떠난 뒤 늦게 올라온 사진과 되돌리기는 아무것도 바꾸지 않는다', async () => {
+    let finish: () => void = () => undefined;
+    upload.mockReturnValue(
+      new Promise((resolve) => {
+        finish = () => resolve({ ...UPLOADED, id: 'n1' });
+      })
+    );
+    const { unmount } = mount();
+    fireEvent.click(screen.getByLabelText('대표 사진 지우기'));
+    fireEvent.change(screen.getByLabelText('사진 추가'), {
+      target: { files: [new File(['1'], 'n1')] },
+    });
+    const left = mockGetForm();
+    unmount();
+    mockSchedule.mockClear();
+
+    undoToast(0);
+    await act(async () => {
+      finish();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(mockGetForm()).toEqual(left);
+    expect(mockSchedule).not.toHaveBeenCalled();
+  });
+
   it('방향키로 순서를 바꾼다', () => {
     mount();
     fireEvent.keyDown(screen.getByLabelText(/^2번째 사진\./), {
@@ -1225,8 +1252,15 @@ it('판매를 시작하는 동안 나갔으면 다른 화면으로 보내지 않
   expect(guarded()).toBe(true);
   unmount();
 
-  await act(async () => finish());
+  const read = jest.fn();
+  const waited = waitForWrites('m-1').then(read);
+  await Promise.resolve();
+  expect(read).not.toHaveBeenCalled();
 
+  await act(async () => finish());
+  await waited;
+
+  expect(read).toHaveBeenCalled();
   expect(mockPush).not.toHaveBeenCalled();
 });
 

@@ -1711,15 +1711,24 @@ describe('쇼핑몰에 반영', () => {
   });
 });
 
-it('저장을 기다리지 않고 나간 뒤에는 다른 화면의 주소를 바꾸지 않는다', async () => {
+it('드래프트를 만드는 중에 나가면 보낸 저장은 끝내고 다른 화면의 주소는 바꾸지 않는다', async () => {
+  let finish: () => void = () => undefined;
+  mockCreateDraft.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = () => resolve({ id: 'ver-draft' });
+      })
+  );
   const { unmount } = mount();
   editPrice();
-  unmount();
-  window.history.replaceState(null, '', '/other');
-
-  await waitFor(() => expect(mockReplaceRules).toHaveBeenCalled(), {
+  await waitFor(() => expect(mockCreateDraft).toHaveBeenCalled(), {
     timeout: 2000,
   });
+  unmount();
+  window.history.replaceState(null, '', '/other');
+  finish();
+
+  await waitFor(() => expect(mockReplaceRules).toHaveBeenCalled());
   expect(window.location.pathname).toBe('/other');
 });
 

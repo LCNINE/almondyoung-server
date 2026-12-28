@@ -8,6 +8,7 @@ import type { MasterVersionDetailDto } from '@/lib/services/products/products-de
 import type { MasterVersionDto } from '@/lib/types/dto/products';
 import { toProductOptionsFormValues } from '../../products-detail/components/options/product-options-model';
 import type { EditorForm, LoadedEditor } from './save-plan';
+import { waitForWrites } from './open-writes';
 import { useEditorSave } from './use-editor-save';
 
 Object.defineProperty(globalThis.crypto, 'randomUUID', {
@@ -198,7 +199,7 @@ function setup(
       ],
     },
   };
-  const { result, rerender } = renderHook(() =>
+  const { result, rerender, unmount } = renderHook(() =>
     useEditorSave({
       masterId: 'm-1',
       versionId: 'ver-1',
@@ -214,7 +215,7 @@ function setup(
     })
   );
 
-  return { ref, result, rerender };
+  return { ref, result, rerender, unmount };
 }
 
 beforeEach(() => {
@@ -675,5 +676,47 @@ describe('저장하는 동안 고른 값', () => {
     expect(mockSaveMatchings).not.toHaveBeenCalled();
     expect(ref.current.rows[0].sku?.id).toBe('theirs');
     expect(result.current.getHeld()).toEqual([]);
+  });
+});
+
+describe('편집 화면을 떠나면', () => {
+  it('기다리던 저장을 보내지 않는다', async () => {
+    const { ref, result, unmount } = setup();
+    jest.useFakeTimers();
+    editPrice(ref);
+    act(() => result.current.schedule());
+    unmount();
+    result.current.schedule();
+    await jest.advanceTimersByTimeAsync(5000);
+    jest.useRealTimers();
+
+    expect(mockReplaceRules).not.toHaveBeenCalled();
+  });
+
+  it('이미 보낸 저장이 끝날 때까지 같은 상품을 다시 읽는 쪽이 기다린다', async () => {
+    const { ref, result, unmount } = setup();
+    let finish: () => void = () => undefined;
+    mockReplaceRules.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () =>
+            resolve({ basePriceRules: [], membershipPriceRules: [] });
+        })
+    );
+    editPrice(ref);
+    act(() => result.current.schedule());
+    const flushed = result.current.flush().catch(() => undefined);
+    await waitFor(() => expect(mockReplaceRules).toHaveBeenCalled());
+    unmount();
+
+    const read = jest.fn();
+    const waited = waitForWrites('m-1').then(read);
+    await waitForWrites('m-2');
+    expect(read).not.toHaveBeenCalled();
+
+    finish();
+    await flushed;
+    await waited;
+    expect(read).toHaveBeenCalled();
   });
 });

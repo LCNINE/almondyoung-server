@@ -2,7 +2,7 @@
 
 import {
   useCallback,
-  useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -83,6 +83,7 @@ import { StartDialog } from '../components/start-dialog';
 import { scrollBehavior } from '../lib/drag-motion';
 import { isTakenOverError, readRefusal } from '../lib/editor-saver';
 import { readStartConflict } from '../lib/apply-refusals';
+import { trackWrite } from '../lib/open-writes';
 import type { LoadedEditor } from '../lib/save-plan';
 import { useApply } from '../lib/use-apply';
 import { useEditorDraft } from '../lib/use-editor-draft';
@@ -316,13 +317,17 @@ export function ProductEditor({
 
   const edit = useCallback(
     (change: (draft: EditorDraft) => EditorDraft) => {
+      if (!isMounted.current) {
+        return;
+      }
+
       update(change);
       schedule();
     },
     [update, schedule]
   );
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     isMounted.current = true;
 
     return () => {
@@ -497,12 +502,15 @@ export function ProductEditor({
     }
 
     try {
-      await publish.mutateAsync({
+      await trackWrite(
         masterId,
-        versionId,
-        expectedActiveVersionId: null,
-        expectedOwnerId: getOwnerId(),
-      });
+        publish.mutateAsync({
+          masterId,
+          versionId,
+          expectedActiveVersionId: null,
+          expectedOwnerId: getOwnerId(),
+        })
+      );
       toast.success('판매를 시작했어요.');
       goToPath(`${PRODUCT_LIST}/${masterId}`);
     } catch (error) {
@@ -526,7 +534,10 @@ export function ProductEditor({
     await flush().catch(() => undefined);
 
     try {
-      await deleteDraft.mutateAsync({ masterId, versionId });
+      await trackWrite(
+        masterId,
+        deleteDraft.mutateAsync({ masterId, versionId })
+      );
 
       if (live) {
         toast.success('바꾼 내용을 취소했어요.');

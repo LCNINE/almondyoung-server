@@ -265,3 +265,50 @@ describe('runAlone', () => {
     expect(most).toBe(1);
   });
 });
+
+describe('close', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it('기다리던 저장을 보내지 않고, 그 뒤의 변경과 flush 도 보내지 않는다', async () => {
+    const save = jest.fn(async () => {});
+    const task = jest.fn();
+    const queue = createSaveQueue(save);
+    queue.schedule();
+    queue.close();
+    await jest.advanceTimersByTimeAsync(5000);
+    queue.schedule();
+    await jest.advanceTimersByTimeAsync(5000);
+
+    await expect(queue.flush()).rejects.toThrow();
+    await expect(queue.runAlone(async () => task())).rejects.toThrow();
+    await queue.runBetween(task);
+    expect(save).not.toHaveBeenCalled();
+    expect(task).not.toHaveBeenCalled();
+  });
+
+  it('이미 보낸 저장은 끝나지만 그 사이 고친 값은 이어서 보내지 않는다', async () => {
+    const gate = deferred();
+    const save = jest.fn(() => gate.promise);
+    const queue = createSaveQueue(save);
+    queue.schedule();
+    await jest.advanceTimersByTimeAsync(800);
+    queue.schedule();
+    queue.close();
+    gate.resolve();
+    await jest.advanceTimersByTimeAsync(5000);
+
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it('다시 열면 기다리던 저장을 이어서 보낸다', async () => {
+    const save = jest.fn(async () => {});
+    const queue = createSaveQueue(save);
+    queue.schedule();
+    queue.close();
+    queue.open();
+    await jest.advanceTimersByTimeAsync(800);
+
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+});

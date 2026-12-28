@@ -3,6 +3,8 @@ export type SaveState = 'idle' | 'saving' | 'saved' | 'error';
 export type SaveQueue = {
   schedule: () => void;
   flush: () => Promise<void>;
+  open: () => void;
+  close: () => void;
   runBetween: (task: () => void) => Promise<void>;
   runAlone: <T>(task: () => Promise<T>) => Promise<T>;
   getState: () => SaveState;
@@ -18,6 +20,7 @@ export function createSaveQueue(
   let pending = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let running: Promise<void> | null = null;
+  let isClosed = false;
 
   function setState(next: SaveState) {
     if (state === next) {
@@ -28,8 +31,19 @@ export function createSaveQueue(
     listeners.forEach((listener) => listener());
   }
 
+  function assertOpen() {
+    if (isClosed) {
+      throw new Error('the editor was left');
+    }
+  }
+
   function startTimer() {
     clearTimeout(timer);
+
+    if (isClosed) {
+      return;
+    }
+
     timer = setTimeout(() => {
       run().catch(() => undefined);
     }, delayMs);
@@ -79,6 +93,10 @@ export function createSaveQueue(
   }
 
   function schedule() {
+    if (isClosed) {
+      return;
+    }
+
     pending = true;
     setState('saving');
 
@@ -91,8 +109,11 @@ export function createSaveQueue(
     schedule,
 
     async flush() {
+      assertOpen();
+
       while (hasWork()) {
         await run();
+        assertOpen();
       }
     },
 
@@ -101,19 +122,39 @@ export function createSaveQueue(
         await running.catch(() => undefined);
       }
 
+      if (isClosed) {
+        return;
+      }
+
       task();
       schedule();
     },
 
     async runAlone(task) {
+      assertOpen();
+
       while (hasWork()) {
         await run();
+        assertOpen();
       }
 
       const job = task();
       running = job.then(release, release);
 
       return job;
+    },
+
+    open() {
+      isClosed = false;
+
+      if (pending && !running) {
+        startTimer();
+      }
+    },
+
+    close() {
+      isClosed = true;
+      clearTimeout(timer);
     },
 
     getState: () => state,

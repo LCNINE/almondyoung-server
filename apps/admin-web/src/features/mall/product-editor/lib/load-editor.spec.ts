@@ -1,6 +1,7 @@
 import { matchingClient } from '@/lib/api/domains/matching/matching.client';
 import { products } from '@/lib/api/domains';
 import { loadEditor } from './load-editor';
+import { trackWrite } from './open-writes';
 import { loadedFixture, versionFixture } from './version.fixture';
 
 jest.mock('@/lib/api/domains', () => ({
@@ -73,6 +74,24 @@ describe('loadEditor', () => {
     getById.mockResolvedValue(versionFixture({ status: 'active' }));
 
     await expect(loadEditor('m-1', 'ver-1')).rejects.toThrow();
+  });
+
+  it('떠난 편집 화면이 이미 보낸 저장이 끝난 뒤에 읽는다', async () => {
+    let fail: (error: Error) => void = () => undefined;
+    const write = trackWrite(
+      'm-1',
+      new Promise((_, reject) => {
+        fail = reject;
+      })
+    ).catch(() => undefined);
+    const loading = loadEditor('m-1', 'ver-1');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(listByMaster).not.toHaveBeenCalled();
+
+    fail(new Error('timeout'));
+    await write;
+
+    await expect(loading).resolves.toEqual(loaded);
   });
 
   it('볼 권한이 없는 것은 null 로 두고, 다른 실패는 실패로 알린다', async () => {
