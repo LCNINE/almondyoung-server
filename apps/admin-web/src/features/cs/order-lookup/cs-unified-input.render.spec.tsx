@@ -247,14 +247,18 @@ it('보류 뒤 접수 칸을 새로 열면 화면과 초점을 그 칸으로 옮
   try {
     show();
 
-    fireEvent.click(within(await types()).getByRole('button', { name: /^메모/ }));
+    fireEvent.click(
+      within(await types()).getByRole('button', { name: /^메모/ })
+    );
     expect(screen.getByLabelText('메모 내용')).toBeTruthy();
     expect(screen.queryByRole('region', { name: '주문 상담 접수' })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: '발송 보류' }));
     fireEvent.click(screen.getByRole('button', { name: 'CS 건도 접수' }));
 
-    const intake = await screen.findByRole('region', { name: '주문 상담 접수' });
+    const intake = await screen.findByRole('region', {
+      name: '주문 상담 접수',
+    });
     await waitFor(() =>
       expect(screen.getByLabelText<HTMLInputElement>('상담 제목').value).toBe(
         '발송 보류 · 주문 수정'
@@ -307,11 +311,15 @@ it('접수 초안을 쓰던 중 보류 뒤 돌아오면 글과 초점을 함께 
   try {
     show();
 
-    fireEvent.click(within(await types()).getByRole('button', { name: /^메모/ }));
+    fireEvent.click(
+      within(await types()).getByRole('button', { name: /^메모/ })
+    );
     fireEvent.click(screen.getByRole('button', { name: '발송 보류' }));
     fireEvent.click(screen.getByRole('button', { name: 'CS 건도 접수' }));
 
-    const intake = await screen.findByRole('region', { name: '주문 상담 접수' });
+    const intake = await screen.findByRole('region', {
+      name: '주문 상담 접수',
+    });
     expect(screen.getByLabelText<HTMLInputElement>('상담 제목').value).toBe(
       '작성 중인 제목'
     );

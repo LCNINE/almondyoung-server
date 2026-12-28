@@ -169,7 +169,12 @@ export function CsIntakeForm({
         ? 'instant'
         : 'smooth',
     });
-  }, [activeDraft, canWriteCase.allowed, canWriteCase.status, intakeRequest?.id]);
+  }, [
+    activeDraft,
+    canWriteCase.allowed,
+    canWriteCase.status,
+    intakeRequest?.id,
+  ]);
 
   const updateDraft = (next: CsIntakeDraft) => {
     setDraft(next);
