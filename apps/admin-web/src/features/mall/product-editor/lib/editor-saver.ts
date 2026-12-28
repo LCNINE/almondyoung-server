@@ -47,6 +47,8 @@ import {
   settleOption,
   submitMatchings,
   submitVersion,
+  toLinks,
+  toLinksKey,
   type EditorForm,
   type HeldChoice,
   type HeldChoices,
@@ -157,7 +159,7 @@ type EditorSaver = {
   getLinkConflicts: () => OptionConflict[];
   chooseLinks: (variantId: string, choice: HeldChoice) => void;
   hasHeldStock: () => boolean;
-  areSkusLinked: (skuIds: string[]) => boolean;
+  arePicksLinked: (skuIdByRowKey: ReadonlyMap<string, string>) => boolean;
   countHeld: (rows?: EditorRow[]) => number;
   readStock: () => Promise<StoredStock>;
   planHeldStock: () => Promise<HeldStockPlan>;
@@ -255,6 +257,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
   let unknownCreation: Creation | null = null;
   let isHeldSettled = false;
   let refused: OptionConflict[] = [];
+  const writtenLinks = new Map<string, string>();
   let live = loaded.live;
 
   function noteRefusal(error: unknown): boolean {
@@ -673,6 +676,11 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     try {
       const response = await api.saveMatchings(items);
       saved = acceptMatchings(saved, response.data);
+
+      for (const { variantId } of items) {
+        const links = saved.matchings?.get(variantId)?.links ?? [];
+        writtenLinks.set(variantId, toLinksKey(links));
+      }
     } catch (error) {
       if (isDefiniteRefusal(error)) {
         saved = refuseMatchings(saved, items, retriedIds);
@@ -887,15 +895,18 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
 
     hasHeldStock: () => !isHeldSettled && countHeld() > 0,
 
-    areSkusLinked: (skuIds) => {
-      const linked = new Set(
-        saved.variants.flatMap(
-          ({ id }) =>
-            saved.matchings?.get(id)?.links.map(({ skuId }) => skuId) ?? []
-        )
-      );
+    arePicksLinked: (skuIdByRowKey) => {
+      const { rows } = assignIds(getForm(), saved);
+      const rowByKey = new Map(rows.map((row) => [row.key, row]));
 
-      return skuIds.every((id) => linked.has(id));
+      return [...skuIdByRowKey].every(([key, skuId]) => {
+        const row = rowByKey.get(key);
+
+        return (
+          row?.sku?.id === skuId &&
+          writtenLinks.get(row.variantId ?? '') === toLinksKey(toLinks(row))
+        );
+      });
     },
 
     countHeld,

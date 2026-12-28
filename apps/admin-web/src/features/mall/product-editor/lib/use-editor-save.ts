@@ -83,7 +83,7 @@ type EditorSave = {
   getLinkConflicts: () => OptionConflict[];
   chooseLinks: (variantId: string, choice: HeldChoice) => Promise<void>;
   hasHeldStock: () => boolean;
-  areSkusLinked: (skuIds: string[]) => boolean;
+  arePicksLinked: (skuIdByRowKey: ReadonlyMap<string, string>) => boolean;
   countHeld: (rows?: EditorRow[]) => number;
   readStock: () => Promise<StoredStock>;
   planHeldStock: () => Promise<HeldStockPlan>;
@@ -390,7 +390,7 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
     getLinkConflicts: saver.getLinkConflicts,
     chooseLinks,
     hasHeldStock: saver.hasHeldStock,
-    areSkusLinked: saver.areSkusLinked,
+    arePicksLinked: saver.arePicksLinked,
     countHeld: saver.countHeld,
     readStock: saver.readStock,
     planHeldStock: saver.planHeldStock,

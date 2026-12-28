@@ -1972,20 +1972,72 @@ describe('createEditorSaver', () => {
     ]);
   });
 
-  it('고른 재고는 연결 저장이 받아들여진 뒤에만 연결됐다고 한다', async () => {
-    const server = createServer();
-    const editor = openEditor(server);
-    const isLinked = () => editor.saver.areSkusLinked(['sku-red', 'sku-blue']);
-    server.api.saveMatchings.mockRejectedValueOnce(new Error('fail'));
-    editor.editRow(0, { sku: { id: 'sku-red', name: '레드' } });
-    editor.editRow(1, { sku: { id: 'sku-blue', name: '블루' } });
+  describe('고른 재고를 연결했다고 하는 것은', () => {
+    function openPicked() {
+      const server = createServer();
+      const editor = openEditor(server);
+      const [red, blue] = editor.form().rows;
+      const picks = new Map([
+        [red.key, 'sku-red'],
+        [blue.key, 'sku-blue'],
+      ]);
+      editor.editRow(0, { sku: { id: 'sku-red', name: '레드' } });
+      editor.editRow(1, { sku: { id: 'sku-blue', name: '블루' } });
 
-    expect(isLinked()).toBe(false);
-    await expect(editor.saver.save()).rejects.toThrow('fail');
-    expect(isLinked()).toBe(false);
+      return {
+        server,
+        editor,
+        isLinked: () => editor.saver.arePicksLinked(picks),
+      };
+    }
 
-    await editor.saver.save();
-    expect(isLinked()).toBe(true);
+    it('그 줄의 연결 저장이 받아들여진 뒤뿐이다', async () => {
+      const { server, editor, isLinked } = openPicked();
+      server.api.saveMatchings.mockRejectedValueOnce(new Error('fail'));
+
+      expect(isLinked()).toBe(false);
+      await expect(editor.saver.save()).rejects.toThrow('fail');
+      expect(isLinked()).toBe(false);
+
+      await editor.saver.save();
+      expect(isLinked()).toBe(true);
+    });
+
+    it('두 줄의 재고를 서로 바꿨으면 아니다', async () => {
+      const { editor, isLinked } = openPicked();
+      const [red, blue] = editor.form().rows;
+      editor.editRow(0, { sku: blue.sku });
+      editor.editRow(1, { sku: red.sku });
+      await editor.saver.save();
+
+      expect(isLinked()).toBe(false);
+    });
+
+    it('저장한 뒤 그 줄의 재고를 바꿨으면 아니다', async () => {
+      const { editor, isLinked } = openPicked();
+      await editor.saver.save();
+      editor.editRow(0, { sku: null });
+
+      expect(isLinked()).toBe(false);
+    });
+
+    it('내 저장은 거절됐고 다른 곳에서 같은 재고를 연결한 것이면 아니다', async () => {
+      const { server, editor, isLinked } = openPicked();
+      const [{ id }] = server.variants();
+      server.matchings.set(id, {
+        links: [{ skuId: 'sku-red', quantity: 1 }],
+        policy: DEFAULT_POLICY,
+      });
+      server.api.saveMatchings.mockImplementationOnce(async () => {
+        throw refuse('바뀐 옵션이 있어요', 'VARIANT_LINKS_CHANGED', [
+          { variantId: id },
+        ]);
+      });
+      await editor.saver.save();
+
+      expect(editor.saver.getHeld()).toEqual([]);
+      expect(isLinked()).toBe(false);
+    });
   });
 
   it('이름이 겹친다는 거절이면 다시 읽거나 보내지 않고 멈춘다', async () => {

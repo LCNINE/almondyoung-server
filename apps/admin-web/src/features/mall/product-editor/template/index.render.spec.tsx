@@ -47,7 +47,8 @@ const mockDelete = jest.fn();
 let mockMe: string | undefined = 'me';
 let mockBlock: WriteBlock | null = null;
 let mockHeldStock = false;
-let mockLinked: string[] = [];
+let mockLinked = false;
+let mockPicks: ReadonlyMap<string, string> = new Map();
 let mockHeldIds: ReadonlySet<string> = new Set();
 let mockState: SaveState = 'idle';
 let mockRules: LoadedEditor['rules'] | undefined;
@@ -186,8 +187,11 @@ jest.mock('../lib/use-editor-save', () => ({
       getLinkConflicts: () => [],
       getUnknownRows: () => mockUnknownRows,
       hasHeldStock: () => mockHeldStock,
-      areSkusLinked: (ids: string[]) =>
-        ids.every((id) => mockLinked.includes(id)),
+      arePicksLinked: (picks: ReadonlyMap<string, string>) => {
+        mockPicks = picks;
+
+        return mockLinked;
+      },
     };
   },
 }));
@@ -349,7 +353,7 @@ beforeEach(() => {
   mockMe = 'me';
   mockContentChange = null;
   mockHeldStock = false;
-  mockLinked = [];
+  mockLinked = false;
   mockHeldIds = new Set();
   mockPrepare.mockResolvedValue(undefined);
   mockHeld = [];
@@ -1373,34 +1377,57 @@ it('내 드래프트인지 알기 전에는 시작할 때 고른 내용을 넣�
   expect(toast.error).not.toHaveBeenCalled();
 });
 
-it('재고로 시작하면 연결을 저장한 뒤에만 연결했다고 한다', () => {
-  putSeed('ver-1', {
-    name: '젤',
-    skus: [{ id: 'sku-1', name: '젤' }],
-    values: [],
-  });
-  const loaded = loadedFixture();
-  const { rerender } = mount(loaded);
-  const save = (state: SaveState) => {
-    mockState = state;
-    rerender(<ProductEditor loaded={loaded} onReopen={reload} />);
-  };
+describe('재고로 시작하면', () => {
+  const LINKED = '고른 재고를 연결했어요.';
+  const STARTED = '이제 가격을 써 주세요.';
+
+  function open() {
+    putSeed('ver-1', {
+      name: '젤',
+      skus: [{ id: 'sku-1', name: '젤' }],
+      values: [],
+    });
+    const loaded = loadedFixture();
+    const { rerender } = mount(loaded);
+
+    return (state: SaveState) => {
+      mockState = state;
+      rerender(<ProductEditor loaded={loaded} onReopen={reload} />);
+    };
+  }
+
   const told = () => jest.mocked(toast).mock.calls.map(([text]) => text);
 
-  save('saving');
-  save('error');
-  expect(told()).toEqual(['이제 가격을 써 주세요.']);
+  it('고른 줄의 연결을 저장한 뒤에만 연결했다고 한다', () => {
+    const save = open();
+    save('saving');
+    save('error');
+    expect(told()).toEqual([STARTED]);
 
-  save('saving');
-  save('saved');
-  expect(told()).toEqual(['이제 가격을 써 주세요.']);
+    mockLinked = true;
+    save('saving');
+    save('saved');
+    save('saving');
+    save('saved');
+    expect(told()).toEqual([STARTED, LINKED]);
+    expect([...mockPicks]).toEqual(
+      mockGetForm().rows.flatMap(({ key, sku }) =>
+        sku?.id === 'sku-1' ? [[key, 'sku-1']] : []
+      )
+    );
+    expect(mockPicks.size).toBeGreaterThan(0);
+  });
 
-  mockLinked = ['sku-1'];
-  save('saving');
-  save('saved');
-  save('saving');
-  save('saved');
-  expect(told()).toEqual(['이제 가격을 써 주세요.', '고른 재고를 연결했어요.']);
+  it('저장됐는데 고른 대로 연결된 것이 아니면 그 뒤로도 말하지 않는다', () => {
+    const save = open();
+    save('saving');
+    save('saved');
+    mockLinked = true;
+    save('saving');
+    save('saved');
+
+    expect(told()).toEqual([STARTED]);
+  });
 });
 
 describe('반영하지 않은 재고 연결이나 판매 방식이 있으면', () => {

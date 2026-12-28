@@ -7,16 +7,18 @@ import { applySeed } from '../model/start-seed';
 import type { SaveState } from './save-queue';
 import { takeSeed } from './seed-store';
 
+const NO_PICKS: ReadonlyMap<string, string> = new Map();
+
 export function useEditorSeed(
   versionId: string,
   isBlocked: boolean,
   state: SaveState,
-  areSkusLinked: (skuIds: string[]) => boolean,
+  arePicksLinked: (skuIdByRowKey: ReadonlyMap<string, string>) => boolean,
   edit: (change: (draft: EditorDraft) => EditorDraft) => void
 ) {
   const nameRef = useRef<HTMLInputElement>(null);
   const [isSeeded, setIsSeeded] = useState(false);
-  const [linking, setLinking] = useState<string[]>([]);
+  const [picks, setPicks] = useState(NO_PICKS);
 
   useLayoutEffect(() => {
     const seed = isBlocked ? null : takeSeed(versionId);
@@ -25,11 +27,18 @@ export function useEditorSeed(
       return;
     }
 
-    edit((draft) => applySeed(draft, seed));
+    const seeded = new Map<string, string>();
+
+    edit((draft) => {
+      const next = applySeed(draft, seed);
+      next.rows.forEach(({ key, sku }) => sku && seeded.set(key, sku.id));
+
+      return next;
+    });
     setIsSeeded(true);
 
     if (seed.skus.length > 0) {
-      setLinking(seed.skus.map(({ id }) => id));
+      setPicks(seeded);
       toast(
         seed.name ? '이제 가격을 써 주세요.' : '이제 상품명과 가격을 써 주세요.'
       );
@@ -37,11 +46,16 @@ export function useEditorSeed(
   }, [versionId, isBlocked, edit]);
 
   useEffect(() => {
-    if (linking.length > 0 && state === 'saved' && areSkusLinked(linking)) {
-      setLinking([]);
+    if (picks.size === 0 || state !== 'saved') {
+      return;
+    }
+
+    setPicks(NO_PICKS);
+
+    if (arePicksLinked(picks)) {
       toast('고른 재고를 연결했어요.');
     }
-  }, [linking, state, areSkusLinked]);
+  }, [picks, state, arePicksLinked]);
 
   useEffect(() => {
     const field = nameRef.current;

@@ -226,7 +226,7 @@ export function ProductEditor({
     getLinkConflicts,
     chooseLinks,
     hasHeldStock,
-    areSkusLinked,
+    arePicksLinked,
     countHeld,
     readStock,
     planHeldStock,
@@ -480,7 +480,7 @@ export function ProductEditor({
     version.id,
     block !== null,
     state,
-    areSkusLinked,
+    arePicksLinked,
     edit
   );
 
