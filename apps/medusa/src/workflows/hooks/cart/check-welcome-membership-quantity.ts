@@ -1,6 +1,7 @@
 import { updateLineItemInCartWorkflow } from '@medusajs/medusa/core-flows';
 import { MedusaError, Modules } from '@medusajs/framework/utils';
 import type { ICartModuleService, IProductModuleService } from '@medusajs/framework/types';
+import { assertCartPurchaseLimits } from './purchase-limit';
 
 /**
  * 웰컴 멤버십 상품 수량 변경 서버 검증 훅
@@ -13,23 +14,26 @@ const WELCOME_MEMBERSHIP_TAG = 'welcome-membership';
 
 updateLineItemInCartWorkflow.hooks.validate(async ({ input, cart }, { container }) => {
   const newQuantity = input.update?.quantity;
-  if (!newQuantity || Number(newQuantity) <= 1) return;
+  if (newQuantity == null) return;
 
-  // cart.items에서 해당 line item의 variant_id 조회
-  const lineItem = cart.items?.find((item: any) => item.id === input.item_id);
-  const variantId = lineItem?.variant_id;
+  if (Number(newQuantity) > 1) {
+    let variantId = cart.items?.find((item: any) => item.id === input.item_id)?.variant_id;
 
-  if (!variantId) {
-    // cart에 items가 없는 경우 cartModule로 fallback
-    const cartModule = container.resolve<ICartModuleService>(Modules.CART);
-    const fetchedItem = await cartModule.retrieveLineItem(input.item_id, {
-      select: ['variant_id'],
-    });
-    if (!fetchedItem?.variant_id) return;
-    return checkVariantTag(fetchedItem.variant_id, container);
+    if (!variantId) {
+      const cartModule = container.resolve<ICartModuleService>(Modules.CART);
+      const fetchedItem = await cartModule.retrieveLineItem(input.item_id, { select: ['variant_id'] });
+      variantId = fetchedItem?.variant_id;
+    }
+
+    if (variantId) {
+      await checkVariantTag(variantId, container);
+    }
   }
 
-  return checkVariantTag(variantId, container);
+  await assertCartPurchaseLimits(
+    { kind: 'replace', cartId: input.cart_id, itemId: input.item_id, quantity: newQuantity },
+    container,
+  );
 });
 
 async function checkVariantTag(variantId: string, container: any): Promise<void> {

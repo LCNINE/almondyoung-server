@@ -4,7 +4,10 @@ import { useEffect, useState } from "react"
 import { useTranslations } from "next-intl"
 import CheckoutHeader from "@/app/[countryCode]/(checkout)/checkout/checkout-header"
 import LocalizedClientLink from "@/components/shared/localized-client-link"
-import { CHECKOUT_ERROR_CODES } from "@/lib/api/medusa/checkout-error-code"
+import {
+  CHECKOUT_ERROR_CODES,
+  purchaseLimitMessageKey,
+} from "@/lib/api/medusa/checkout-error-code"
 
 // 코드가 잡히는 에러는 Medusa 영문 원문 대신 안내 문구를 보여준다.
 const MESSAGE_KEY_BY_CODE: Record<string, string> = {
@@ -15,6 +18,8 @@ const MESSAGE_KEY_BY_CODE: Record<string, string> = {
   [CHECKOUT_ERROR_CODES.couponExpired]: "couponExpired",
   [CHECKOUT_ERROR_CODES.couponInactive]: "couponInactive",
   [CHECKOUT_ERROR_CODES.shippingCouponStacked]: "shippingCouponStacked",
+  [CHECKOUT_ERROR_CODES.purchaseLimitExceeded]: "purchaseLimitExceeded",
+  [CHECKOUT_ERROR_CODES.purchaseLimitUnavailable]: "purchaseLimitUnavailable",
 }
 
 // 재고 때문에 막힌 경우엔 결제도 주문도 성립하지 않았다는 사실과, 장바구니에서
@@ -36,10 +41,10 @@ export default function CheckoutFailPage() {
 
   useEffect(() => {
     const code = searchParams.get("code") || "UNKNOWN_ERROR"
-    const messageKey = MESSAGE_KEY_BY_CODE[code]
-    const message = messageKey
-      ? t(messageKey)
-      : searchParams.get("message") || t("unknownError")
+    const rawMessage = searchParams.get("message")
+    const messageKey =
+      MESSAGE_KEY_BY_CODE[code] ?? purchaseLimitMessageKey(rawMessage)
+    const message = messageKey ? t(messageKey) : rawMessage || t("unknownError")
 
     setErrorInfo({ code, message })
   }, [searchParams, t])

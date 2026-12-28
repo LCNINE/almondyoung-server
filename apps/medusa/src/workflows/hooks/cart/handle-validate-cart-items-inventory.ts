@@ -3,6 +3,7 @@ import { addToCartWorkflow, createCartWorkflow } from '@medusajs/medusa/core-flo
 import { AddToCartWorkflowInputDTO, CreateCartWorkflowInputDTO } from '@medusajs/framework/types';
 import { ContainerRegistrationKeys, MedusaError, Modules } from '@medusajs/framework/utils';
 import type { IProductModuleService, ICartModuleService, ICustomerModuleService } from '@medusajs/framework/types';
+import { assertCartPurchaseLimits } from './purchase-limit';
 import {
   isRecord,
   isVisibleToMembersOnlyProduct,
@@ -237,6 +238,14 @@ const handleValidateCartItemsInventory = async ({ input }: { input: CartInput },
 
   // 4. 멤버십 전용 구매 상품 직접 담기 방어
   await validateMembersOnlyPurchase(input, container, variants);
+
+  await assertCartPurchaseLimits({
+    kind: 'append',
+    cartId: 'cart_id' in input ? input.cart_id : undefined,
+    customerId: 'customer_id' in input ? input.customer_id : undefined,
+    items: validItems,
+    variants,
+  }, container);
 };
 
 // 장바구니 생성 시 재고 검증

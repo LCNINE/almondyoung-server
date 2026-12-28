@@ -1,10 +1,12 @@
-import { createWorkflow, transform, when, WorkflowResponse } from '@medusajs/framework/workflows-sdk';
+import { createStep, createWorkflow, StepResponse, transform, when, WorkflowResponse } from '@medusajs/framework/workflows-sdk';
 import {
   deleteCustomerAddressesWorkflow,
   deleteCustomersWorkflow,
   updateCustomersWorkflow,
   useQueryGraphStep,
 } from '@medusajs/medusa/core-flows';
+import { PURCHASE_LIMIT_MODULE } from '../../modules/purchase-limit';
+import type PurchaseLimitModuleService from '../../modules/purchase-limit/service';
 import { deleteAuthIdentitiesStep } from './steps/delete-auth-identities-step';
 import { buildWithdrawnCustomerUpdate } from './withdrawn-customer-fields';
 
@@ -71,5 +73,21 @@ export const withdrawCustomerWorkflow = createWorkflow(
     }));
 
     return new WorkflowResponse(result);
+  },
+);
+
+const unlinkPurchaseHistoryStep = createStep(
+  'unlink-purchase-history',
+  async (input: WithdrawCustomerInput, { container }) => {
+    const service = container.resolve<PurchaseLimitModuleService>(PURCHASE_LIMIT_MODULE);
+    return new StepResponse(await service.unlinkUser(input.almondUserId));
+  },
+);
+
+// Run separately after auth deletion, so a failed unlink never compensates a completed withdrawal.
+export const unlinkPurchaseHistoryWorkflow = createWorkflow(
+  'unlink-purchase-history',
+  (input: WithdrawCustomerInput) => {
+    return new WorkflowResponse(unlinkPurchaseHistoryStep(input));
   },
 );

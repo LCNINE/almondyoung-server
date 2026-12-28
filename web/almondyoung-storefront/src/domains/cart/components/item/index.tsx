@@ -161,11 +161,15 @@ function Item({
 
     startTransition(async () => {
       try {
-        await updateLineItem({
+        const result = await updateLineItem({
           cartId,
           lineId: item.id,
           quantity: change.quantity,
         })
+        if (result?.error) {
+          toast.error(result.error)
+          setError(result.error)
+        }
       } catch (err) {
         const raw = err instanceof Error ? err.message : ""
         // 재고 정보가 방금 바뀌어 상한 검사를 통과했는데도 실패한 경우. 백엔드가 한글로 던진
