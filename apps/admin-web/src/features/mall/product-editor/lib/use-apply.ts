@@ -4,10 +4,7 @@ import { useRef, useState } from 'react';
 import { products } from '@/lib/api/domains';
 import { parseServerError } from '@/lib/api/server-error';
 import { usePublishProductVersion } from '@/lib/services/products/mutations';
-import type {
-  HeldStockChangeDto,
-  VariantMatchingBatchItemDto,
-} from '@/lib/types/dto/matching';
+import type { HeldStockChangeDto } from '@/lib/types/dto/matching';
 import {
   formatVersionLifecycleError,
   type VersionLifecycleError,
@@ -141,12 +138,13 @@ function readExtras(
 
 function pickStock(
   version: LoadedVersion['version'],
-  { items }: StoredStock
-): LoadedVersion & { matchings: VariantMatchingBatchItemDto[] } {
+  stock: StoredStock | null
+): LoadedVersion {
   return {
     version,
     rules: null,
-    matchings: version.variants.flatMap(({ id }) => items.get(id) ?? []),
+    matchings:
+      stock && version.variants.flatMap(({ id }) => stock.items.get(id) ?? []),
   };
 }
 
@@ -237,12 +235,14 @@ export function useApply({
     setError({ title, details });
   }
 
-  async function readAll() {
+  async function readAll(unseen: string[]) {
     const [before, after, liveRules, stock] = await Promise.all([
       named(EXTRAS, readExtras(masterId, liveId)),
       named(EXTRAS, readExtras(masterId, getVersionId())),
-      named(PRICES, products.pricing.versions.getRules(liveId)),
-      named(STOCK, readStock()),
+      unseen.includes(PRICES)
+        ? null
+        : named(PRICES, products.pricing.versions.getRules(liveId)),
+      unseen.includes(STOCK) ? null : named(STOCK, readStock()),
     ]);
 
     return { before, after, liveRules, stock };
@@ -282,16 +282,10 @@ export function useApply({
       live.matchings && loaded.matchings ? [] : STOCK,
     ].flat();
 
-    if (unseen.length > 0) {
-      fail(NOT_ALLOWED, unseen);
-
-      return;
-    }
-
     let read: Awaited<ReturnType<typeof readAll>>;
 
     try {
-      read = await readAll();
+      read = await readAll(unseen);
     } catch (readError) {
       if (!(readError instanceof ReadFailed)) {
         throw readError;
@@ -304,7 +298,7 @@ export function useApply({
 
     const { before, after, liveRules, stock } = read;
 
-    if (stock.heldIds.size > HELD_LIMIT) {
+    if (stock && stock.heldIds.size > HELD_LIMIT) {
       fail(HELD_LIMIT_REASON);
 
       return;
@@ -322,7 +316,7 @@ export function useApply({
       rows: draft.rows.map((row) => {
         const item = publishedById.get(row.variantId ?? '');
 
-        return item && !stock.heldIds.has(item.variantId)
+        return item && !stock?.heldIds.has(item.variantId)
           ? { ...row, ...readStored(item) }
           : row;
       }),
@@ -332,7 +326,7 @@ export function useApply({
     const overwritten = findOverwritten(live, now, contents);
     const changes = [...contents, ...compareExtras(before, after)];
 
-    if (changes.length === 0) {
+    if (changes.length === 0 && unseen.length === 0) {
       setStep({ name: 'same' });
 
       return;
@@ -342,6 +336,11 @@ export function useApply({
       name: 'confirm',
       changes: [...changes, ...compareMembershipPurchase(before, after)],
       notes: [
+        ...(unseen.length > 0
+          ? [
+              `볼 권한이 없어서 여기에 보여 주지 못하는 값이 있어요: ${unseen.join(', ')}`,
+            ]
+          : []),
         ...(overwritten.length > 0
           ? [
               `편집하는 동안 쇼핑몰에서 바뀐 내용이 있어요. 반영하면 이 화면의 값으로 바뀌어요: ${overwritten.join(', ')}`,

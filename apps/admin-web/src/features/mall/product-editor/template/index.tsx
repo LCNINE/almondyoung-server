@@ -158,6 +158,26 @@ function EditorScope({
   );
 }
 
+function explainParts(
+  { canPrice, canLink }: { canPrice: boolean; canLink: boolean },
+  isWritable: boolean,
+  isOnSale: boolean
+): string | null {
+  const stock = '재고 연결과 판매 방식';
+  const parts = [
+    ...(canPrice ? ['가격'] : []),
+    ...(canLink ? [isWritable && isOnSale ? `새 옵션의 ${stock}` : stock] : []),
+  ].join(', ');
+
+  if (!parts) {
+    return null;
+  }
+
+  return isWritable
+    ? `${parts}은 여기서 고칠 수 있어요.`
+    : `상품을 고칠 권한이 없어서 지금은 ${parts}도 저장할 수 없어요.`;
+}
+
 function goToField(key: RemainingKey | WorkKey) {
   const field =
     key === 'options'
@@ -216,6 +236,7 @@ export function ProductEditor({
     getUnknownRows,
     retry,
     prepare,
+    isReady,
     getContentChange,
     getDraftError,
     block,
@@ -312,14 +333,21 @@ export function ProductEditor({
         useReplaceVersionPricingRules,
         useBulkUpsertVariantMatching
       );
-  const priceAccess = readPriceAccess(
-    rules,
-    readOnly || blockedReason(useReplaceVersionPricingRules) !== null
-  );
+  const tableReason = isReady() ? viewOnlyReason : readOnlyReason;
+  const canPrice =
+    rules !== null && blockedReason(useReplaceVersionPricingRules) === null;
+  const canLink =
+    loaded.matchings !== null &&
+    blockedReason(useBulkUpsertVariantMatching) === null;
+  const priceAccess = readPriceAccess(rules, tableReason !== null || !canPrice);
   const stockAccess = readStockAccess(
     loaded.matchings,
-    readOnly || blockedReason(useBulkUpsertVariantMatching) !== null
+    tableReason !== null || !canLink
   );
+  const partsNote =
+    readOnly && block === null
+      ? explainParts({ canPrice, canLink }, tableReason === null, Boolean(live))
+      : null;
   const categoryNames = useMemo(
     () => new Map(version.categories.map(({ id, name }) => [id, name])),
     [version.categories]
@@ -847,50 +875,57 @@ export function ProductEditor({
                       있어요. {optionsReason}
                     </p>
                   )}
+                  {partsNote && (
+                    <p role="note" className="text-sm text-gray-600">
+                      {partsNote}
+                    </p>
+                  )}
                   <OptionGroups
                     groups={draft.groups}
                     readOnly={readOnly || optionsReason !== null}
                     onChange={editOptions}
                     onWorkChange={reporters.options}
                   />
-                  <OptionTable
-                    ref={tableRef}
-                    productName={info.name}
-                    groups={draft.groups}
-                    rows={pricedRows}
-                    newSkus={{
-                      allowed:
-                        blockedReason(
-                          useBulkUpsertVariantMatching,
-                          useCreateSku
-                        ) === null,
-                      unknownKeys: getUnknownRows(),
-                      create: createSkus,
-                      recheck: recheckSkus,
-                    }}
-                    countHeld={countHeld}
-                    linkConflicts={{
-                      edits: getLinkConflicts(),
-                      waitingId,
-                      choose: (variantId, choice) =>
-                        void chooseOption(variantId, choice),
-                    }}
-                    liveRows={liveRows}
-                    hasLivePrices={hasLivePrices}
-                    bundleHref={
-                      live &&
-                      `/matching/products?search=${encodeURIComponent(live.version.name)}`
-                    }
-                    unsavedPrices={unsavedPrices}
-                    priceAccess={priceAccess}
-                    stockAccess={stockAccess}
-                    countsStock={info.fulfillmentKind !== 'digital'}
-                    readOnly={readOnly}
-                    onChange={editRows}
-                    onOptionsChange={editOptions}
-                    onPhotoWorkChange={reporters.optionPhotos}
-                    onOpenPricing={() => void openPricing()}
-                  />
+                  <PermissionReadOnlyContext.Provider value={tableReason}>
+                    <OptionTable
+                      ref={tableRef}
+                      productName={info.name}
+                      groups={draft.groups}
+                      rows={pricedRows}
+                      newSkus={{
+                        allowed:
+                          blockedReason(
+                            useBulkUpsertVariantMatching,
+                            useCreateSku
+                          ) === null,
+                        unknownKeys: getUnknownRows(),
+                        create: createSkus,
+                        recheck: recheckSkus,
+                      }}
+                      countHeld={countHeld}
+                      linkConflicts={{
+                        edits: getLinkConflicts(),
+                        waitingId,
+                        choose: (variantId, choice) =>
+                          void chooseOption(variantId, choice),
+                      }}
+                      liveRows={liveRows}
+                      hasLivePrices={hasLivePrices}
+                      bundleHref={
+                        live &&
+                        `/matching/products?search=${encodeURIComponent(live.version.name)}`
+                      }
+                      unsavedPrices={unsavedPrices}
+                      priceAccess={priceAccess}
+                      stockAccess={stockAccess}
+                      countsStock={info.fulfillmentKind !== 'digital'}
+                      readOnly={readOnly}
+                      onChange={editRows}
+                      onOptionsChange={editOptions}
+                      onPhotoWorkChange={reporters.optionPhotos}
+                      onOpenPricing={() => void openPricing()}
+                    />
+                  </PermissionReadOnlyContext.Provider>
                   <CheckField
                     label="디지털 상품처럼 재고를 세지 않아요"
                     checked={info.fulfillmentKind === 'digital'}

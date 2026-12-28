@@ -700,7 +700,11 @@ export function OptionTable({
                   open={openKey === row.key}
                   unsaved={unsavedPrices?.get(row.key)}
                   priceAccess={priceAccess}
-                  stockAccess={stockAccess}
+                  stockAccess={
+                    readOnly && liveRows?.has(row.key) && stockAccess === 'edit'
+                      ? 'read'
+                      : stockAccess
+                  }
                   countsStock={countsStock}
                   canCreateSku={canCreateSku}
                   isSkuUnknown={newSkus.unknownKeys.has(row.key)}

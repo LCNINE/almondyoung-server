@@ -35,6 +35,14 @@ import { BLOCK_REASONS } from '../lib/editor-saver';
 import { ProductEditor } from './index';
 
 let mockMe = 'me';
+let mockDenied: string[] = [];
+
+function mockIsDenied(actions: { permission: string[] }[]): boolean {
+  return actions.some(({ permission }) =>
+    permission.some((key) => mockDenied.includes(key))
+  );
+}
+
 const mockPublish = jest.fn();
 const mockCreateDraft = jest.fn();
 const mockDeleteDraft = jest.fn();
@@ -70,10 +78,14 @@ jest.mock('@/lib/services/users/queries', () => ({
   useStaffNames: () => ({ data: new Map([['staff-1', '김직원']]) }),
 }));
 jest.mock('@/hooks/use-permission', () => ({
-  useCanRun: () => ({ status: 'ready', allowed: true }),
+  useCanRun: (...actions: { permission: string[] }[]) => ({
+    status: 'ready',
+    allowed: !mockIsDenied(actions),
+  }),
   usePermissionCheck: () => ({
-    canRun: () => true,
-    blockedReason: () => null,
+    canRun: (...actions: { permission: string[] }[]) => !mockIsDenied(actions),
+    blockedReason: (...actions: { permission: string[] }[]) =>
+      mockIsDenied(actions) ? '권한 없음' : null,
   }),
 }));
 jest.mock('@/lib/utils/file-url', () => ({
@@ -111,7 +123,10 @@ jest.mock('@/lib/services/products/mutations', () => {
     useTakeOverDraftVersion: mutation(() => mockTakeOver),
     useUpdateMasterVersion: mutation(() => mockUpdateVersion),
     useBulkUpdateDraftVariants: mutation(() => mockUpdateStatuses),
-    useReplaceVersionPricingRules: mutation(() => mockReplaceRules),
+    useReplaceVersionPricingRules: Object.assign(
+      () => ({ mutateAsync: mockReplaceRules }),
+      { permission: ['catalog.price.write'] }
+    ),
   };
 });
 jest.mock('@/lib/services/matching/mutations', () => ({
@@ -433,6 +448,7 @@ beforeAll(() => {
 beforeEach(() => {
   jest.resetAllMocks();
   mockMe = 'me';
+  mockDenied = [];
   window.history.replaceState(null, '', '/mall/products-list/m-1');
   tree = [];
   stored = new Map(active.matchings?.map((item) => [item.variantId, item]));
@@ -2018,20 +2034,67 @@ describe('쇼핑몰에 반영', () => {
 
       await expectStopped('바뀐 내용을 읽지 못했어요. 다시 눌러 주세요.', name);
     });
+  });
 
-    it.each<[string, Partial<LoadedVersion>]>([
-      [PRICE, { rules: null }],
-      [STOCK, { matchings: null }],
-    ])('열 때부터 볼 수 없던 %s', async (name, unread) => {
-      mount({
-        version: { ...draftVersion, name: '새 이름' },
-        ...unread,
-        live: { ...active, ...unread },
-      });
-      await openApply();
+  describe('열 때부터 볼 권한이 없던 값은', () => {
+    const HIDDEN: [string, Partial<LoadedVersion>, jest.Mock][] = [
+      ['가격', { rules: null }, pricing.getRules],
+      ['재고 연결과 판매 방식', { matchings: null }, readMatchings],
+    ];
 
-      await expectStopped('볼 권한이 없는 값이 있어서 반영할 수 없어요.', name);
-    });
+    function mountHidden(
+      hidden: Partial<LoadedVersion>,
+      version = draftVersion
+    ) {
+      addDraft();
+      mount({ version, ...hidden, live: { ...active, ...hidden } });
+    }
+
+    it.each(HIDDEN)(
+      '%s: 읽거나 보내지 않고, 보여 주지 못한다고 알린 뒤 반영한다',
+      async (name, hidden, read) => {
+        read.mockRejectedValue(
+          Object.assign(new Error('forbidden'), { response: { status: 403 } })
+        );
+        mountHidden(hidden, { ...draftVersion, brand: '새 브랜드' });
+        await openApply();
+
+        const dialog = await screen.findByRole('alertdialog');
+        expect(
+          await within(dialog).findByText('1가지를 쇼핑몰에 반영할까요?')
+        ).toBeTruthy();
+        expect(
+          within(dialog).getByText(
+            `볼 권한이 없어서 여기에 보여 주지 못하는 값이 있어요: ${name}`
+          )
+        ).toBeTruthy();
+        await confirm();
+
+        expect(mockPublish).toHaveBeenCalledWith(
+          expect.objectContaining({ versionId: 'ver-draft', heldStock: [] })
+        );
+        expect(read).not.toHaveBeenCalled();
+        expect(mockReplaceRules).not.toHaveBeenCalled();
+        expect(mockSaveMatchings).not.toHaveBeenCalled();
+        expect(reopen).toHaveBeenCalledWith(null);
+      }
+    );
+
+    it.each(HIDDEN)(
+      '%s: 보이는 값이 그대로여도 바뀐 것이 없다고 하지 않는다',
+      async (name, hidden) => {
+        mountHidden(hidden);
+        await openApply();
+
+        expect(
+          await screen.findByText('이대로 쇼핑몰에 반영할까요?')
+        ).toBeTruthy();
+        expect(
+          screen.getByText(new RegExp(`값이 있어요: ${name}`))
+        ).toBeTruthy();
+        expect(screen.queryByText('바뀐 내용이 없어요')).toBeNull();
+      }
+    );
   });
 
   it('편집하는 동안 쇼핑몰의 판매가가 바뀌었으면 지금 판매가와 견주고 알린다', async () => {
@@ -2148,4 +2211,106 @@ it('판매 중 상품을 디지털로 바꾸면 드래프트에 저장한 뒤 �
     })
   );
   expect(reopen.mock.calls).toEqual([['ver-draft']]);
+});
+
+describe('상품을 고칠 권한 없이 가격이나 재고 연결만 고칠 수 있으면', () => {
+  const NOTE = /은 여기서 고칠 수 있어요/;
+  const REFUSED =
+    '상품을 고칠 권한이 없어서 지금은 가격, 재고 연결과 판매 방식도 저장할 수 없어요.';
+
+  beforeEach(() => {
+    mockDenied = ['catalog.product.write'];
+  });
+
+  function mountOwn(
+    draftOwnerId: string | null = 'me',
+    others: Partial<LoadedEditor> = {}
+  ) {
+    addDraft();
+    mount({ version: { ...draftVersion, draftOwnerId }, ...others });
+  }
+
+  it('내 드래프트에는 가격과 판매 방식을 저장하고 나머지는 볼 수만 있다', async () => {
+    mountOwn('me', { live: undefined });
+
+    expect(screen.getByLabelText(/^상품명/)).toHaveProperty('readOnly', true);
+    expect(screen.getByLabelText('값1 판매가')).toHaveProperty(
+      'readOnly',
+      false
+    );
+    expect(screen.getByText(NOTE).textContent).toBe(
+      '가격, 재고 연결과 판매 방식은 여기서 고칠 수 있어요.'
+    );
+    editPrice('1700');
+    editSaleMode();
+    await waitFor(() => expect(mockSaveMatchings).toHaveBeenCalledTimes(1), {
+      timeout: 2000,
+    });
+
+    expect(mockReplaceRules).toHaveBeenCalledTimes(1);
+    expect(mockUpdateVersion).not.toHaveBeenCalled();
+    expect(mockTakeOver).not.toHaveBeenCalled();
+    expect(mockCreateDraft).not.toHaveBeenCalled();
+  });
+
+  it('판매 중인 옵션의 판매 방식은 반영해야 바뀌므로 볼 수만 있고, 새 옵션은 고칠 수 있다', () => {
+    const variants = draftVersion.variants.map((variant, index) =>
+      index === 0
+        ? { ...variant, optionValues: [{ id: 'v-9', optionGroupId: 'g-1' }] }
+        : variant
+    );
+    const [group] = draftVersion.optionGroups;
+    const values = group.values.map((value, index) =>
+      index === 0 ? { ...value, id: 'v-9', displayName: '새 값' } : value
+    );
+    mount({
+      version: {
+        ...draftVersion,
+        variants,
+        optionGroups: [{ ...group, values }],
+      },
+    });
+
+    expect(screen.getByLabelText('새 값 판매 방식')).toBeTruthy();
+    expect(screen.queryByLabelText('값2 판매 방식')).toBeNull();
+    expect(screen.getByLabelText('값2 판매가')).toBeTruthy();
+    expect(screen.getByText(NOTE).textContent).toBe(
+      '가격, 새 옵션의 재고 연결과 판매 방식은 여기서 고칠 수 있어요.'
+    );
+  });
+
+  it('재고 연결 권한도 없으면 가격만 고칠 수 있다', () => {
+    mockDenied = ['catalog.product.write', 'order.matching.write'];
+    mountOwn();
+
+    expect(screen.getByLabelText('값1 판매가')).toBeTruthy();
+    expect(screen.queryByLabelText('값1 판매 방식')).toBeNull();
+    expect(screen.getByText(NOTE).textContent).toBe(
+      '가격은 여기서 고칠 수 있어요.'
+    );
+  });
+
+  it.each([
+    ['작성자가 없는 드래프트', () => mountOwn(null)],
+    ['드래프트가 없는 판매 중 상품', () => mount()],
+  ])('%s: 볼 수만 있게 두고 이유를 알린다', (_name, open) => {
+    open();
+
+    expect(screen.queryByLabelText('값1 판매가')).toBeNull();
+    expect(screen.queryByLabelText('값1 판매 방식')).toBeNull();
+    expect(screen.getByText(REFUSED)).toBeTruthy();
+    expect(screen.queryByText(NOTE)).toBeNull();
+  });
+
+  it('가격과 재고 연결도 고칠 수 없으면 덧붙이지 않는다', () => {
+    mockDenied = [
+      'catalog.product.write',
+      'order.matching.write',
+      'catalog.price.write',
+    ];
+    mountOwn();
+
+    expect(screen.queryByText(REFUSED)).toBeNull();
+    expect(screen.queryByText(NOTE)).toBeNull();
+  });
 });

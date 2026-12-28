@@ -179,6 +179,7 @@ jest.mock('../lib/use-editor-save', () => ({
       countHeld: () => 0,
       readStock: async () => ({ items: new Map(), heldIds: mockHeldIds }),
       prepare: mockPrepare,
+      isReady: () => true,
       getContentChange: () => mockContentChange,
       reportRefusal: mockReportRefusal,
       getLive: () => undefined,

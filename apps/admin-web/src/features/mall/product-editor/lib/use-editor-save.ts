@@ -73,6 +73,7 @@ type EditorSave = {
   getUnknownRows: () => ReadonlySet<string>;
   retry: () => Promise<void>;
   prepare: () => Promise<void>;
+  isReady: () => boolean;
   getContentChange: () => ContentChange | null;
   getDraftError: () => unknown;
   block: WriteBlock | null;
@@ -380,6 +381,7 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
     getUnknownRows: saver.getUnknownRows,
     retry,
     prepare,
+    isReady: saver.isReady,
     getContentChange: saver.getContentChange,
     getDraftError: saver.getDraftError,
     block: saver.getBlock(input.viewOnly),
