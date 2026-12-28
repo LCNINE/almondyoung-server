@@ -1,41 +1,25 @@
-import { endOf, startOf, type DescriptionNode, type Parse } from './description-layout';
+import { endOf, startOf, textOf, type DescriptionNode, type Parse } from './description-layout';
+import { PRODUCT_IMAGE_DIRECTIVE_NAME } from './directive';
 import { parseHashtagParagraph } from './hashtag-paragraph';
 
-const NEXT = String.raw`(?=([^\s.,!?。|)\]*_~]?))`;
 const MARK = String.raw`(?:\[\[src-\d+(?:,[ \t]*src-\d+)*\]\]|(?<!\[)\[src-\d+\])`;
-const MARKER = new RegExp(String.raw`([ \t]*)${MARK}(?:[ \t]*${MARK})*${NEXT}`, 'g');
-const PHOTO_CONTAINER = /^[ \t]*:{3,}product-image[^\n]*\n[\s\S]*?^[ \t]*:{3,}[ \t]*$/gm;
-const GAP = String.raw`(?:[ \t]*\n[ \t]*(?=(?:fileId|alt)[ \t]*=|\})|[ \t]+)`;
-const ATTRIBUTE = String.raw`[\w:.#-]+(?:[ \t]*=[ \t]*(?:"[^"\n]*"|'[^'\n]*'|[^\s"'}]+))?`;
-const PHOTO_VALUE = String.raw`(?:fileId|alt)[ \t]*=[ \t]*(?:"[^"{\n]*"|'[^'{\n]*')`;
-const PHOTO_DIRECTIVE = new RegExp(
-  String.raw`([ \t]*)\\?:+product-image(?:\[[^\]\n]*\])?(?:${[
-    String.raw`\{${GAP}?(?:${ATTRIBUTE}(?:${GAP}|(?=\})))*\}`,
-    String.raw`\{[^{}\n]*\}`,
-    String.raw`\{${GAP}?(?:${PHOTO_VALUE}${GAP}?)*(?:fileId[ \t]*=[ \t]*["']?[\w-]*|alt[ \t]*=[ \t]*["']?)?`,
-  ].join('|')})?${NEXT}`,
-  'g',
-);
-
-const LITERAL_TYPES = ['code', 'inlineCode', 'definition'];
+const MARKS = new RegExp(String.raw`${MARK}(?:\s*${MARK})*`, 'g');
 const LINK_TYPES = ['link', 'linkReference'];
 const LEAF_TYPES = ['paragraph', 'heading', 'tableCell'];
-const WRAPPER_TYPES = ['strong', 'emphasis', 'delete'];
-const NESTING_TYPES = ['root', 'list', 'listItem', 'blockquote', 'containerDirective', 'footnoteDefinition'];
-const EMPTIABLE_TYPES = ['list', 'listItem', 'blockquote', 'paragraph', 'heading'];
 
 export type Citation = { ids: string[]; at: number };
 
-type Mark = { ids: string[]; start: number; leaf: DescriptionNode };
+type Found = { node: DescriptionNode; leaf: DescriptionNode };
 
 const childrenOf = (node: DescriptionNode) => node.children ?? [];
 const withDescendants = (node: DescriptionNode): DescriptionNode[] => [
   node,
   ...childrenOf(node).flatMap(withDescendants),
 ];
+const isPhoto = ({ name }: DescriptionNode) => name === PRODUCT_IMAGE_DIRECTIVE_NAME;
 
 export function dropMarks(text: string): string {
-  return text.replace(MARKER, (_, blank: string, next: string) => (next ? blank : ''));
+  return text.replace(MARKS, '');
 }
 
 export function dropComments(source: string, parse: Parse): string {
@@ -57,352 +41,217 @@ export function cleanDraft(
   written: string,
   parse: Parse,
 ): { markdown: string; citations: Citation[]; keywords: string[] } {
-  const { keywords, ...first } = new Sweep(written, parse).run([], true);
-  let previous = written;
-  let current = first;
+  const draft = new Draft(written, parse);
 
-  while (current.markdown !== previous) {
-    previous = current.markdown;
-    current = new Sweep(previous, parse).run(current.citations, false);
-  }
+  draft.dropPhotos();
+  draft.dropMarks();
 
-  const start = /^(?:[ \t]*\n)*/.exec(previous)?.[0].length ?? 0;
+  const keywords = draft.takeHashtags();
+  const start = /^(?:[ \t]*\n)*/.exec(draft.text)?.[0].length ?? 0;
 
   return {
-    markdown: previous.slice(start).trimEnd(),
-    citations: current.citations.map(({ ids, at }) => ({ ids, at: at - start })),
+    markdown: draft.text.slice(start).trimEnd(),
+    citations: draft.citations.filter(({ at }) => at >= start).map(({ ids, at }) => ({ ids, at: at - start })),
     keywords,
   };
 }
 
-class Sweep {
-  private readonly root: DescriptionNode;
-  private readonly covered: boolean[];
-  private readonly gone: boolean[];
-  private readonly newLines = new Set<number>();
-  private readonly marks: Mark[] = [];
-
-  constructor(
-    private readonly source: string,
-    parse: Parse,
-  ) {
-    this.root = parse(source);
-    this.covered = new Array<boolean>(source.length).fill(false);
-    this.gone = new Array<boolean>(source.length).fill(false);
-  }
-
-  run(before: Citation[], takesHashtags: boolean): { markdown: string; citations: Citation[]; keywords: string[] } {
-    const keywords = takesHashtags ? this.coverHashtags() : [];
-
-    this.coverPhotos();
-    this.coverMarks(this.root, this.root, false);
-    this.dropEmptied(this.root);
-    this.dropEmptiedLines();
-    this.covered.forEach((isCovered, at) => (this.gone[at] ||= isCovered));
-
-    const kept = [
-      ...before.map(({ ids, at }) => ({ ids, at: this.lastKept(at, 0) })),
-      ...this.marks.map(({ ids, start, leaf }) => ({ ids, at: this.anchorOf(start, leaf) })),
-    ];
-    const { markdown, moved } = this.write();
-
-    return {
-      markdown,
-      citations: kept.flatMap(({ ids, at }) => (at === null ? [] : { ids, at: moved[at] })),
-      keywords,
-    };
-  }
-
-  private coverMarks(node: DescriptionNode, leaf: DescriptionNode, isFollowed: boolean) {
-    if (LINK_TYPES.includes(node.type)) {
-      return;
-    }
+/** 근거 표시와 사진을 뺀 글, 링크, 블록의 모양. 빈칸과 줄바꿈의 차이는 보지 않는다. */
+function shapeOf(root: DescriptionNode): string {
+  const write = (node: DescriptionNode): string => {
+    const inner = childrenOf(node).map(write).join('');
 
     if (node.type === 'text') {
+      return (node.value ?? '').replace(/\s+/g, '');
+    }
+
+    if (isPhoto(node)) {
+      return node.type === 'containerDirective' ? inner : '';
+    }
+
+    const own = JSON.stringify({ ...node, children: undefined, position: undefined, spread: undefined });
+
+    return `\uE000${node.type}${own}\uE000${inner}\uE001`;
+  };
+
+  return dropMarks(write(root))
+    .replace(/\uE000break[^\uE000]*\uE000\uE001(?=\uE001)/g, '')
+    .replace(/\uE000paragraph[^\uE000]*\uE000\uE001/g, '');
+}
+
+/** 뒤에서부터 하나씩 빼 보고, 빼서 남은 글의 모양이 달라지면 그 자리는 그대로 둔다. */
+class Draft {
+  citations: Citation[] = [];
+
+  constructor(
+    public text: string,
+    private readonly parse: Parse,
+  ) {}
+
+  dropPhotos() {
+    const containers = this.find(
+      (node) => node.type === 'containerDirective' && isPhoto(node) && childrenOf(node).length > 0,
+    );
+
+    for (const { node } of containers) {
+      const children = childrenOf(node);
+      const inner = this.text.slice(startOf(children[0]), endOf(children[children.length - 1]));
+
+      this.replace(startOf(node), endOf(node), [inner], this.shape());
+    }
+
+    for (const { node, leaf } of this.find(isPhoto)) {
+      if (node.type === 'textDirective') {
+        this.dropInline(startOf(node), endOf(node), leaf);
+      } else {
+        this.dropBlock(startOf(node), endOf(node));
+      }
+    }
+  }
+
+  dropMarks() {
+    for (const { node, leaf } of this.find(({ type }) => type === 'text')) {
       const from = startOf(node);
 
-      for (const match of this.source.slice(from, endOf(node)).matchAll(MARKER)) {
-        const [mark, blank, next] = match;
+      for (const match of Array.from(this.text.slice(from, endOf(node)).matchAll(MARKS)).reverse()) {
         const start = from + (match.index ?? 0);
-        const end = start + mark.length;
-        const keepsBlank = Boolean(next) || (isFollowed && end === endOf(node));
+        const ids = match[0].match(/src-\d+/g) ?? [];
+        const isWhole = leaf.type === 'paragraph' && dropMarks(textOf(leaf)).trim() === '';
+        const at = isWhole
+          ? this.dropBlock(startOf(leaf), endOf(leaf))
+          : this.dropInline(start, start + match[0].length, leaf);
 
-        this.covered.fill(true, keepsBlank ? start + blank.length : start, end);
-        this.marks.push({ ids: mark.match(/src-\d+/g) ?? [], start, leaf });
+        this.citations.push({ ids, at });
       }
-
-      return;
     }
 
-    const children = childrenOf(node);
-    const inner = LEAF_TYPES.includes(node.type) ? node : leaf;
-
-    children.forEach((child, index) => {
-      const next = children[index + 1];
-
-      this.coverMarks(child, inner, next !== undefined && next.type !== 'break');
-    });
-
-    if (WRAPPER_TYPES.includes(node.type) && this.isEmpty(startOf(children[0]), endOf(children[children.length - 1]))) {
-      const end = endOf(node);
-      let start = startOf(node);
-
-      while (/^[\s.,!?。|)\]*_~]?$/.test(this.source[end] ?? '') && /[ \t]/.test(this.source[start - 1] ?? '')) {
-        start -= 1;
-      }
-
-      this.covered.fill(true, start, end);
-    }
+    this.citations.reverse();
   }
 
-  private coverPhotos() {
-    const literals = withDescendants(this.root).filter(({ type }) => LITERAL_TYPES.includes(type));
-    const isLiteral = (at: number) => literals.some((node) => startOf(node) <= at && at < endOf(node));
+  takeHashtags(): string[] {
+    const source = this.text;
+    const found: string[] = [];
 
-    for (const match of this.source.matchAll(PHOTO_DIRECTIVE)) {
-      const [directive, blank, next] = match;
-      const start = (match.index ?? 0) + blank.length;
+    for (const { node } of this.find(({ type }) => type === 'paragraph')) {
+      const isLast = source.slice(endOf(node)).trim() === '';
 
-      if (!isLiteral(start)) {
-        this.covered.fill(true, next ? start : start - blank.length, start - blank.length + directive.length);
-      }
-    }
+      for (const { start, end } of this.hashtagRuns(node).reverse()) {
+        const tags = parseHashtagParagraph(source.slice(start, end), isLast && end === endOf(node) ? 1 : undefined);
 
-    for (const match of this.source.matchAll(PHOTO_CONTAINER)) {
-      const end = (match.index ?? 0) + match[0].length;
-      const closing = this.lineStart(end);
+        if (tags) {
+          const shape = shapeOf(this.parse(`${this.text.slice(0, start)}[[src-0]]${this.text.slice(end)}`));
+          const isWhole = start === startOf(node) && end === endOf(node);
+          const before = this.text;
 
-      if (!isLiteral(match.index ?? 0) && !isLiteral(closing)) {
-        this.covered.fill(true, closing, end);
-      }
-    }
-  }
-
-  private coverHashtags(): string[] {
-    const keywords = new Set<string>();
-
-    for (const paragraph of withDescendants(this.root).filter(({ type }) => type === 'paragraph')) {
-      let run: { start: number; end: number } | null = null;
-
-      const flush = () => {
-        if (run) {
-          const { start, end } = run;
-          const isLast = this.source.slice(end).replace(MARKER, '').trim() === '';
-          const tags = parseHashtagParagraph(
-            this.source.slice(start, end).replace(MARKER, ' '),
-            isLast ? 1 : undefined,
-          );
-
-          if (tags) {
-            tags.forEach((tag) => keywords.add(tag.slice(1).replace(/[,，.、]+$/, '')));
-            this.covered.fill(true, start, end);
+          if (isWhole) {
+            this.dropBlock(start, end, shape);
+          } else {
+            this.dropInline(start, end, node, shape);
           }
-        }
 
-        run = null;
-      };
-
-      for (let start = startOf(paragraph); start < endOf(paragraph); start = this.lineEnd(start) + 1) {
-        const end = Math.min(this.lineEnd(start), endOf(paragraph));
-
-        if (this.isHashtagLine(paragraph, start, end)) {
-          run = { start: run === null ? start : run.start, end };
-        } else {
-          flush();
+          found.unshift(...(this.text === before ? [] : tags));
         }
       }
-
-      flush();
     }
 
-    return [...keywords].filter(Boolean);
+    return Array.from(new Set(found.map((tag) => tag.slice(1).replace(/[,，.、]+$/, '')))).filter(Boolean);
   }
 
-  private isHashtagLine(paragraph: DescriptionNode, start: number, end: number): boolean {
-    const tokens = this.source.slice(start, end).replace(MARKER, ' ').trim().split(/\s+/);
-
-    return (
-      this.source.slice(this.lineStart(start), start).trim() === '' &&
-      tokens.every((token) => /^#[^\s#]+$/.test(token)) &&
-      childrenOf(paragraph).every((node) => node.type === 'text' || endOf(node) <= start || startOf(node) >= end)
-    );
-  }
-
-  private dropEmptied(parent: DescriptionNode) {
-    const children = childrenOf(parent);
-
-    children.forEach((node, index) => {
-      const isTouched = this.covered.slice(startOf(node), endOf(node)).some(Boolean);
-
-      if (isTouched && this.isEmptied(node)) {
-        this.dropBlock(node, children[index - 1], children[index + 1]);
-      } else if (NESTING_TYPES.includes(node.type)) {
-        this.dropEmptied(node);
-      } else if (LEAF_TYPES.includes(node.type)) {
-        this.trimLeaf(node);
+  private find(matches: (node: DescriptionNode) => boolean): Found[] {
+    const found: Found[] = [];
+    const walk = (node: DescriptionNode, leaf: DescriptionNode) => {
+      if (matches(node)) {
+        found.unshift({ node, leaf });
       }
-    });
-  }
 
-  private isEmptied(node: DescriptionNode): boolean {
-    const children = childrenOf(node);
-    const isRuled =
-      node.type === 'heading' &&
-      this.source[endOf(node) - 1] === '-' &&
-      this.source.slice(startOf(node), endOf(node)).includes('\n');
-
-    return (
-      this.isEmpty(startOf(node), endOf(node)) ||
-      (EMPTIABLE_TYPES.includes(node.type) &&
-        !isRuled &&
-        children.length > 0 &&
-        children.every((child) => this.isEmptied(child)))
-    );
-  }
-
-  private dropBlock(node: DescriptionNode, before: DescriptionNode | undefined, after: DescriptionNode | undefined) {
-    const start = this.lineStart(startOf(node));
-    const prefix = this.source.slice(start, startOf(node));
-
-    if (!/^[ \t>]*$/.test(prefix)) {
-      this.gone.fill(true, startOf(node), after ? startOf(after) : endOf(node));
-
-      return;
-    }
-
-    const blank = prefix.includes('>') ? /^[ \t>]*$/ : /^[ \t]*$/;
-    const isBlankLine = (at: number) => blank.test(this.source.slice(at, this.lineEnd(at)));
-    let above = start;
-
-    do {
-      above = above === 0 ? 0 : this.lineStart(above - 1);
-    } while (above > 0 && this.gone[above]);
-
-    const isAfterBlank = start === 0 || this.gone[above] || isBlankLine(above);
-    let end = this.lineEnd(endOf(node)) + 1;
-
-    if (!isAfterBlank && before?.type === 'paragraph' && end < this.source.length && !isBlankLine(end)) {
-      this.newLines.add(start);
-    }
-
-    while (isAfterBlank && end < this.source.length && isBlankLine(end)) {
-      end = this.lineEnd(end) + 1;
-    }
-
-    this.gone.fill(true, start, end);
-  }
-
-  private trimLeaf(leaf: DescriptionNode) {
-    const first = this.firstLeft(startOf(leaf), endOf(leaf));
-
-    if (first !== null && this.source.slice(startOf(leaf), first).includes('\n')) {
-      this.gone.fill(true, startOf(leaf), first);
-    }
-
-    const children = childrenOf(leaf);
-    const last = children.length - 1 - [...children].reverse().findIndex((node) => !this.isEmptied(node));
-
-    if (children[last]?.type === 'break' && last < children.length - 1) {
-      this.covered.fill(true, startOf(children[last]), this.lineEnd(startOf(children[last])));
-    }
-
-    if (leaf.type !== 'paragraph') {
-      return;
-    }
-
-    for (let at = this.lineEnd(startOf(leaf)) + 1; at < endOf(leaf); at = this.lineEnd(at) + 1) {
-      const left = this.leftOf(at, this.lineEnd(at));
-
-      if (left.length < this.lineEnd(at) - at && /^[ \t]*(-+|=+)[ \t]*$/.test(left)) {
-        this.newLines.add(at);
+      if (!LINK_TYPES.includes(node.type)) {
+        childrenOf(node).forEach((child) => walk(child, LEAF_TYPES.includes(child.type) ? child : leaf));
       }
-    }
+    };
+    const root = this.parse(this.text);
+
+    walk(root, root);
+
+    return found;
   }
 
-  private dropEmptiedLines() {
-    for (let start = 0; start < this.source.length; start = this.lineEnd(start) + 1) {
-      const end = this.lineEnd(start);
-      const isTouched = this.covered
-        .slice(start, end)
-        .some((isCovered, index) => isCovered && !this.gone[start + index]);
+  private hashtagRuns(paragraph: DescriptionNode): { start: number; end: number }[] {
+    const runs: { start: number; end: number }[] = [];
+    let start = startOf(paragraph);
+    let isTagLine = false;
 
-      if (isTouched && this.isEmpty(start, end)) {
-        this.gone.fill(true, start, Math.min(end + 1, this.source.length));
+    for (const line of this.text.slice(start, endOf(paragraph)).split('\n')) {
+      const end = start + line.length;
+      const lineStart = this.text.lastIndexOf('\n', start - 1) + 1;
+      const isPlain = childrenOf(paragraph).every(
+        (node) => node.type === 'text' || endOf(node) <= start || startOf(node) >= end,
+      );
+      const isNext = isTagLine;
+
+      isTagLine = isPlain && this.text.slice(lineStart, start).trim() === '' && parseHashtagParagraph(line, 1) !== null;
+
+      if (isTagLine && isNext) {
+        runs[runs.length - 1].end = end;
+      } else if (isTagLine) {
+        runs.push({ start, end });
       }
-    }
-  }
 
-  private anchorOf(start: number, leaf: DescriptionNode): number | null {
-    const isLeft = this.lastKept(endOf(leaf) - 1, startOf(leaf)) !== null;
-
-    if (!isLeft) {
-      return this.lastKept(start, 0);
+      start = end + 1;
     }
 
-    return this.lastKept(start, startOf(leaf)) ?? this.lastKept(endOf(leaf) - 1, startOf(leaf));
+    return runs;
   }
 
-  private lastKept(from: number, floor: number): number | null {
-    for (let at = from; at >= floor; at -= 1) {
-      if (!this.gone[at] && !this.isBlankAt(at)) {
-        return at;
+  private dropBlock(start: number, end: number, shape = this.shape()): number {
+    const blankLines = /^(?:[ \t]*\n)*/.exec(this.text.slice(end))?.[0] ?? '';
+    const isDropped = this.replace(start, end + blankLines.length, ['', blankLines], shape);
+
+    return isDropped ? this.lastWord(start) : start;
+  }
+
+  private dropInline(from: number, to: number, leaf: DescriptionNode, shape = this.shape()): number {
+    const left = this.text.slice(startOf(leaf), from);
+    const right = this.text.slice(to, endOf(leaf));
+    const before = /\s*$/.exec(left)?.[0] ?? '';
+    const after = /^\s*/.exec(right)?.[0] ?? '';
+    const isFirst = left.trim() === '';
+    let kept = [after || before, before || after, ''];
+
+    if (isFirst) {
+      kept = ['', after];
+    } else if (right.trim() === '' || /^[.,!?。|)\]]/.test(right)) {
+      kept = [after];
+    }
+
+    const start = from - before.length;
+    const isDropped = this.replace(start, to + after.length, kept, shape);
+
+    return isDropped && !isFirst ? this.lastWord(start) : from;
+  }
+
+  private replace(start: number, end: number, options: string[], shape: string): boolean {
+    for (const kept of options) {
+      const next = this.text.slice(0, start) + kept + this.text.slice(end);
+
+      if (shapeOf(this.parse(next)) === shape) {
+        this.text = next;
+        this.citations = this.citations.map(({ ids, at }) => ({
+          ids,
+          at: at < end ? Math.min(at, this.lastWord(start)) : at - (end - start) + kept.length,
+        }));
+
+        return true;
       }
     }
 
-    return null;
+    return false;
   }
 
-  private write(): { markdown: string; moved: number[] } {
-    const moved: number[] = [];
-    let markdown = '';
-
-    for (let at = 0; at < this.source.length; at += 1) {
-      if (this.newLines.has(at)) {
-        markdown += '\n';
-      }
-
-      moved.push(markdown.length);
-      markdown += this.gone[at] ? '' : this.source[at];
-    }
-
-    return { markdown, moved };
+  private lastWord(before: number): number {
+    return this.text.slice(0, before).trimEnd().length - 1;
   }
 
-  private leftOf(start: number, end: number): string {
-    return this.source
-      .slice(start, end)
-      .split('')
-      .filter((_, index) => !this.covered[start + index])
-      .join('');
-  }
-
-  private firstLeft(start: number, end: number): number | null {
-    for (let at = start; at < end; at += 1) {
-      if (!this.covered[at] && !this.isBlankAt(at)) {
-        return at;
-      }
-    }
-
-    return null;
-  }
-
-  private isEmpty(start: number, end: number): boolean {
-    return this.firstLeft(start, end) === null;
-  }
-
-  private isBlankAt(at: number): boolean {
-    const char = this.source[at];
-
-    return /\s/.test(char) || (char === '>' && /^[ \t>]*$/.test(this.source.slice(this.lineStart(at), at)));
-  }
-
-  private lineStart(at: number): number {
-    return at === 0 ? 0 : this.source.lastIndexOf('\n', at - 1) + 1;
-  }
-
-  private lineEnd(at: number): number {
-    const end = this.source.indexOf('\n', at);
-
-    return end === -1 ? this.source.length : end;
+  private shape(): string {
+    return shapeOf(this.parse(this.text));
   }
 }

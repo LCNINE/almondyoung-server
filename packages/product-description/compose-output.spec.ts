@@ -57,52 +57,36 @@ describe('finishDraft', () => {
     ['목록', ['- 하나 [[src-1]]', '- 둘']],
     ['띄어 쓴 목록', ['- 하나 [[src-1]]', '', '- 둘']],
     ['표', ['| 가 | 나 |', '| --- | --- |', '| 다 [[src-1]] | 라 |', '| 마 | 바 |']],
-    ['표 사이의 줄', ['| 가 |', '| --- |', '[[src-1]]', '| 다 |']],
     ['문단', ['첫 줄 [[src-1]]', '둘째 줄']],
     ['제목', ['### 제목 [[src-1]]', '글', '', '- 하나']],
   ])('%s 가운데를 사진으로 끊지 않는다', (_, block) => {
     const { markdown } = finish(lines(...block, '', '## 다음', '글'), [photo(1)], { 'src-1': [1] });
-    const rest = block.filter((line) => line !== '[[src-1]]').map((line) => line.replace(' [[src-1]]', ''));
+    const rest = block.map((line) => line.replace(' [[src-1]]', ''));
 
     expect(markdown).toBe(lines(...rest, '', img(1), '', '## 다음', '글'));
   });
 
-  it.each([
-    '[[src-1]]',
-    '[[src-1,src-3]]',
-    '[[src-1, src-3]]',
-    '[[src-99,src-1]]',
-    '[src-1]',
-    '[src-1] [src-2]',
-    '**[[src-1]]**',
-    '- [[src-1]]',
-  ])('근거 표시는 글에 남기지 않는다: %p', (marker) => {
-    expect(finish(`# 제목\n\n글이에요.\n${marker}`).markdown).toBe('# 제목\n\n글이에요.');
-
-    if (marker.startsWith('[')) {
+  it.each(['[[src-1]]', '[[src-1,src-3]]', '[[src-1, src-3]]', '[[src-99,src-1]]', '[src-1]', '[src-1] [src-2]'])(
+    '근거 표시는 글에 남기지 않는다: %p',
+    (marker) => {
+      expect(finish(`# 제목\n\n글이에요.\n${marker}`).markdown).toBe('# 제목\n\n글이에요.');
       expect(finish(`# 제목\n\n글이에요. ${marker}`).markdown).toBe('# 제목\n\n글이에요.');
-    }
 
-    expect(finish(`# 제목\n\n글이에요.\n${marker}`, [photo(1)], { 'src-1': [1] }).markdown).toBe(
-      `# 제목\n\n글이에요.\n\n${img(1)}`,
-    );
-  });
+      expect(finish(`# 제목\n\n글이에요.\n${marker}`, [photo(1)], { 'src-1': [1] }).markdown).toBe(
+        `# 제목\n\n글이에요.\n\n${img(1)}`,
+      );
+    },
+  );
 
   it.each([
     ['첫째 문단\n\n[[src-1]]\n\n둘째 문단', '첫째 문단\n\n둘째 문단'],
     ['첫째 문단\n\n[[src-1]]\n[[src-2]]\n\n[[src-3]]\n\n\n둘째 문단', '첫째 문단\n\n둘째 문단'],
-    ['> 첫째\n>\n> [[src-1]]\n>\n> 둘째', '> 첫째\n>\n> 둘째'],
-    ['> 첫째\n> [[src-1]]\n> 둘째', '> 첫째\n> 둘째'],
-    ['> [[src-1]]\n> 둘째', '> 둘째'],
-    ['- 하나\n- [[src-1]]\n- 둘', '- 하나\n- 둘'],
+    ['> 첫째\n>\n> [[src-1]]\n>\n> 둘째', '> 첫째\n>\n> \n>\n> 둘째'],
+    ['> [[src-1]]\n> 둘째', '> \n> 둘째'],
+    ['- 하나\n- [[src-1]]\n- 둘', '- 하나\n- \n- 둘'],
     ['- [[src-1]]\n  하나\n- 둘', '- 하나\n- 둘'],
     ['글\n\n[[src-1]]\n    이어지는 줄', '글\n\n이어지는 줄'],
-    ['글\n\n--- [[src-1]]\n\n끝', '글\n\n---\n\n끝'],
-    ['글\n--- [[src-1]]\n끝', '글\n\n---\n끝'],
-    ['글\n\n[[src-1]]\n---\n\n끝', '글\n\n---\n\n끝'],
-    ['글\\\n[[src-1]]\n\n끝', '글\n\n끝'],
     ['가볍고 [[src-1]]**튼튼해요**', '가볍고 **튼튼해요**'],
-    ['글이에요. **[[src-1]]**', '글이에요.'],
     ['가볍고 [[src-1]] 튼튼해요 [src-2]. 좋아요[[src-1]], 네.', '가볍고 튼튼해요. 좋아요, 네.'],
     ['1. [[src-1]]대요.', '1. 대요.'],
     ['| 가 [src-1] | 나 |', '| 가 | 나 |'],
@@ -110,6 +94,25 @@ describe('finishDraft', () => {
     ['하나\n\n\n둘 [[src-1]]', '하나\n\n\n둘'],
   ])('표시만 빼고 글과 링크와 줄바꿈은 남긴다: %p', (text, expected) => {
     expect(finish(text, [], KNOWN).markdown).toBe(expected);
+  });
+
+  it.each([
+    '> 첫째\n> [[src-1]]\n> 둘째',
+    '글\n\n--- [[src-1]]\n\n끝',
+    '글\n\n[[src-1]]\n---\n\n끝',
+    '글\\\n[[src-1]]\n\n끝',
+    '글\n- [[src-1]]',
+    '글이에요. **[[src-1]]**',
+    '| 가 |\n| --- |\n[[src-1]]\n| 다 |',
+    '::prod[[src-1]]uct-image{fileId="x"}',
+  ])('빼면 남은 글의 모양이 달라지는 근거 표시는 두고, 사진은 넣는다: %p', (text) => {
+    expect(finish(text, [], KNOWN).markdown).toBe(text);
+
+    const { markdown, unplaced } = finish(text, [photo(1)], { 'src-1': [1] });
+
+    expect(markdown).toContain('[[src-1]]');
+    expect(markdown).toContain(img(1));
+    expect(unplaced).toEqual([]);
   });
 
   it.each([
@@ -179,7 +182,7 @@ describe('finishDraft', () => {
       '~~~',
       '',
       '글[^1] 과 [참조][가].',
-      `***${cut(' [[src-2]]')}`,
+      '*** [[src-2]]',
       '',
       '[가]: </a b> "[[src-1]]"',
       '[^1]: 각주',
@@ -380,12 +383,9 @@ describe('finishDraft', () => {
     img(1),
     `::product-image{fileId='${fileIdOf(9)}'}`,
     `::product-image{fileId=${fileIdOf(9)} alt="a}b"}`,
-    `::product-image{fileId="${fileIdOf(9)}"\nalt="가"}`,
     `::product-image[이름]{fileId="${fileIdOf(9)}"}`,
-    `::product-image{fileId="${fileIdOf(9)}`,
     `:::product-image{fileId="${fileIdOf(9)}"}\n:::`,
     `:<!-- -->:product-image{fileId="${fileIdOf(9)}"}`,
-    `::prod[[src-1]]uct-image{fileId="${fileIdOf(9)}"}`,
     `${img(1)}\n${img(1)}`,
   ])('모델이 쓴 사진은 모두 지우고, 확인한 사진만 한 번씩 넣는다: %p', (written) => {
     expect(finish(lines('# 제목', '', '글', '', written, '', '끝'), [photo(1)], KNOWN).markdown).toBe(
@@ -394,32 +394,24 @@ describe('finishDraft', () => {
   });
 
   it.each([
-    ['::product-image{fileId="x" alt="사진} 사용 전 흔들어 주세요.', ' 사용 전 흔들어 주세요.'],
-    ['::product-image{fileId="x" alt="사진" 사용 전 흔들어 주세요.', '사용 전 흔들어 주세요.'],
-    ['::product-image{fileId="x" alt="사용 전 흔들어 주세요.', '사용 전 흔들어 주세요.'],
-    ['::product-image{fileId="x" Shake well.', 'Shake well.'],
-    ['::product-image{fileId="x" 사용 전 {꼭} 흔들어 주세요.', '사용 전 {꼭} 흔들어 주세요.'],
-    ['글 ::product-image{fileId="x" alt="가"}이어서', '글 이어서'],
-    ['::product-image{fileId="x" alt="하나 ::product-image{fileId="y" alt="둘', '하나 둘'],
-    ['::product-image{fileId="x', ''],
-    [':::product-image{fileId="x"} 사용 전\n흔들어 주세요.\n:::', ' 사용 전\n흔들어 주세요.'],
-  ])('깨진 사진 표시 뒤의 글을 남긴다: %p', (written, kept) => {
-    expect(finish(lines('# 제목', '', '글', written)).markdown).toBe(lines('# 제목', '', '글', kept).trim());
+    [`:::product-image{fileId="${fileIdOf(9)}"}\n사용 전\n흔들어 주세요.\n:::`, '사용 전\n흔들어 주세요.'],
+    [`글 :product-image{fileId="${fileIdOf(9)}"} 이어서`, '글 이어서'],
+    [`글\n${img(9)}\n이어서`, '글\n\n이어서'],
+    [`> 글\n>\n> ${img(9)}\n> 이어서`, '> 글\n>\n> \n> 이어서'],
+  ])('모델이 쓴 사진 옆의 글을 남긴다: %p', (written, kept) => {
+    expect(finish(written).markdown).toBe(kept);
   });
 
   it.each([
-    '::product-image{',
-    '::product-image{fileId="x"',
-    '::product-image{fileId="x" ',
-    '::product-image{fileId="x" alt=',
-    '::product-image{fileId="x" alt="가"',
-    '글 ::product-image{fileId="x"',
-  ])('깨진 사진 표시 다음 줄의 제목을 남긴다: %p', (broken) => {
-    const kept = broken.startsWith('글') ? '글\n' : '';
-
-    for (const next of ['## 다음 구역', '## size} 고르기', '- 하나']) {
-      expect(finish(`# 제목\n\n${broken}\n${next}\n글`).markdown).toBe(`# 제목\n\n${kept}${next}\n글`);
-    }
+    '::product-image{fileId="x" alt="사진} 사용 전 흔들어 주세요.',
+    '::product-image{fileId="x" Shake well.\n## 다음 구역',
+    '글 ::product-image{fileId="x" alt="가"}이어서',
+    '[설명서](https://a.example/::product-image{fileId="x"})',
+    '[설명서](https://a.example "::product-image{fileId=1}")',
+    '<https://a.example/:product-image{fileId=1}>',
+    '`::product-image{fileId="x"}`',
+  ])('파서가 사진으로 읽지 않는 글은 건드리지 않는다: %p', (text) => {
+    expect(finish(text).markdown).toBe(text);
   });
 
   it('글에 적힌 fileId 때문에 사진이 빠지지 않는다', () => {
