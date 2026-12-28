@@ -15,6 +15,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
+import { discardCsDraftsOnSignout } from '@/features/cs/order-lookup/cs-draft-owner';
 import { usePermissions } from '@/hooks/use-permission';
 import { canAccess, resolveScreenAccess } from '@/lib/auth/screen-access';
 import { useTenantShellSignout } from '@/lib/services/auth/tenant-signout';
@@ -155,6 +156,7 @@ function AccountMenu() {
       await signout(undefined, {
         // 이 테넌트의 auth-web 세션까지 끝내려면 서버가 돌려준 end_session 주소로 가야 한다.
         onSuccess: (data: { redirectUrl?: string } | undefined) => {
+          discardCsDraftsOnSignout();
           window.location.href = data?.redirectUrl ?? '/login';
         },
         onError: () => toast.error('로그아웃에 실패했습니다.'),
