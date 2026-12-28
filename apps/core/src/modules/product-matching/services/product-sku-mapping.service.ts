@@ -510,7 +510,7 @@ export class ProductSkuMappingService {
 
   private toStoredStock(item: VariantMatchingBatchItemDto): StoredStock {
     return {
-      links: readStoredLinks(item.matching?.links),
+      links: item.matching?.status === 'ignored' ? [] : readStoredLinks(item.matching?.links),
       policy: item.stockPolicy,
     };
   }

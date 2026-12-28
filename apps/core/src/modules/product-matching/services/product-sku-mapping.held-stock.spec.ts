@@ -3,7 +3,7 @@ import { PublishProductVersionDto } from '../../catalog/core/products/dto/versio
 import { productMasterVariants } from '../../catalog/schema/catalog.schema';
 import { ProductModel3dProjection } from '../../catalog/core/products/services/product-model3d-projection';
 import { wmsTables } from '../../inventory/schema/inventory.schema';
-import { HeldStockChangeDto } from '../dto/held-stock-change.dto';
+import { HeldStockChangeDto, HeldStockLinkDto } from '../dto/held-stock-change.dto';
 import { UpsertMatchingDto } from '../dto/upsert-matching.dto';
 import { VariantMatchingBatchItemDto } from '../dto/variant-matching-batch.dto';
 import { HeldStockChangedError } from '../product-matching.errors';
@@ -159,6 +159,20 @@ function setup(versionVariantIds: string[], stored: ReturnType<typeof storedItem
 }
 
 describe('ProductSkuMappingService.applyHeldStock', () => {
+  it('예전에 무시로 표시한 매칭의 연결은 발행이 물려주지 않는 것처럼 없는 것으로 본다', async () => {
+    const item = storedItem(VARIANT_A);
+    const { apply, writes } = setup([VARIANT_A], [{ ...item, matching: { ...item.matching, status: 'ignored' } }]);
+    const change = (links: HeldStockLinkDto[]) => [
+      { variantId: VARIANT_A, links: [{ skuId: SKU_NEW, quantity: 1 }], expected: { links } },
+    ];
+
+    await expect(apply(change([{ skuId: SKU_OLD, quantity: 1 }]))).rejects.toBeInstanceOf(HeldStockChangedError);
+    expect(writes).toEqual([]);
+
+    await apply(change([]));
+    expect(writes).toContainEqual(expect.objectContaining({ kind: 'insert', table: wmsTables.productVariantSkuLinks }));
+  });
+
   it('그사이 바뀐 옵션이 있으면 아무것도 쓰지 않고 옵션을 모두 담아 한 번 거절한다', async () => {
     const { apply, writes } = setup(
       [VARIANT_A, VARIANT_B],
