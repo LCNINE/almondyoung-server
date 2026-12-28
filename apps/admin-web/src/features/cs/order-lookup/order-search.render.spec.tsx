@@ -75,7 +75,11 @@ jest.mock('next/navigation', () => ({
 }));
 jest.mock('@/lib/services/auth/queries', () => ({
   useMe: () => ({ data: { id: mockUserId } }),
-  useMyPermissions: () => ({ data: undefined, isPending: true, isError: false }),
+  useMyPermissions: () => ({
+    data: undefined,
+    isPending: true,
+    isError: false,
+  }),
 }));
 jest.mock('@/lib/services/orders/mutations', () => ({
   useUpdateSalesOrderMemo: () => ({ mutate: jest.fn(), isPending: false }),
@@ -899,6 +903,35 @@ it.each([
     '/cs?orderId=so-1&orderNo=20261127-1001'
   );
   expect(link.textContent).toContain('자사몰');
+});
+
+it('CS 기본 조건을 실제 요청에 보내고 결과 위 칩을 지우면 바로 다시 찾는다', async () => {
+  showSearch(true);
+
+  fireEvent.change(screen.getByLabelText('찾을 기준'), {
+    target: { value: 'receiver' },
+  });
+  fireEvent.change(screen.getByLabelText('검색어'), {
+    target: { value: '받는분' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+
+  await waitFor(() =>
+    expect(mockSearchSalesOrders).toHaveBeenCalledWith(
+      expect.objectContaining({ unshippedOnly: true, missingWaybillOnly: true })
+    )
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: '미발송 조건 해제' }));
+
+  await waitFor(() =>
+    expect(mockSearchSalesOrders).toHaveBeenLastCalledWith(
+      expect.objectContaining({ missingWaybillOnly: true })
+    )
+  );
+  expect(mockSearchSalesOrders.mock.calls.at(-1)?.[0]).not.toHaveProperty(
+    'unshippedOnly'
+  );
 });
 
 it('CS 자세히 찾기는 지원하는 보조 기준만 보이고 두 검색어를 본문으로 보낸다', async () => {

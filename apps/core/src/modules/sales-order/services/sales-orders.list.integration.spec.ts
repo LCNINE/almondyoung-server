@@ -187,6 +187,37 @@ describeIfDb('SalesOrdersService.list — server-side filters (DB integration, r
     });
   });
 
+  it('CS 기본 조건은 접수·무효 업로드를 남기고 살아 있는 셀메이트 송장과 외부 출고를 뺀다', async () => {
+    await run(async (tx, svc, tag) => {
+      const received = await insertOrder(tx, { channelOrderId: `${tag}-received`, status: 'pending' });
+      const uploaded = await insertOrder(tx, { channelOrderId: `${tag}-uploaded`, status: 'pending' });
+      const voided = await insertOrder(tx, { channelOrderId: `${tag}-voided`, status: 'pending' });
+      const external = await insertOrder(tx, { channelOrderId: `${tag}-external`, status: 'shipped' });
+
+      await tx.insert(wmsTables.sellmateWaybills).values([
+        { salesOrderId: uploaded, carrier: 'HANJIN', trackingNo: `S${randomUUID().replaceAll('-', '')}` },
+        {
+          salesOrderId: voided,
+          carrier: 'HANJIN',
+          trackingNo: `S${randomUUID().replaceAll('-', '')}`,
+          voidedAt: new Date(),
+          voidedBy: randomUUID(),
+        },
+      ]);
+
+      const filtered = await listByKeyword(svc, tx, {
+        keyword: tag,
+        unshippedOnly: true,
+        missingWaybillOnly: true,
+      } as never);
+
+      expect(filtered.data.map((order) => order.id).sort()).toEqual([received, voided].sort());
+
+      const legacy = await listByKeyword(svc, tx, { keyword: tag });
+      expect(legacy.data.map((order) => order.id).sort()).toEqual([received, uploaded, voided, external].sort());
+    });
+  });
+
   it('getOne(id).shipmentPhase — 상세에도 같은 단계가 실린다', async () => {
     await run(async (tx, svc, tag) => {
       const id = await insertOrder(tx, { channelOrderId: `${tag}-d`, status: 'confirmed' });

@@ -54,6 +54,42 @@ describe('직배송 구분', () => {
   });
 });
 
+describe('CS 기본 출고 조건', () => {
+  it('보낼 것이 남고 살아 있는 상자에 송장이 없는 주문만 서버에서 고른다', () => {
+    const db = drizzle(async () => ({ rows: [] }), { schema: wmsSchema });
+    const tx = db as unknown as DbTx;
+    const query = db
+      .select({ id: wmsTables.salesOrders.id })
+      .from(wmsTables.salesOrders)
+      .where(salesOrderListWhere(tx, { unshippedOnly: true, missingWaybillOnly: true } as never))
+      .toSQL();
+
+    expect(query.sql).toContain('sellmate_waybills');
+    expect(query.sql).toContain('waybills');
+    expect(query.sql).toContain('shipments');
+  });
+
+  it('주문번호 검색은 정확히 같은 번호를 페이지 전체에서 먼저 정렬한다', () => {
+    const db = drizzle(async () => ({ rows: [] }), { schema: wmsSchema });
+    const query = db
+      .select({ id: wmsTables.salesOrders.id })
+      .from(wmsTables.salesOrders)
+      .orderBy(
+        ...(salesOrderListOrder as (...args: unknown[]) => ReturnType<typeof salesOrderListOrder>)(
+          undefined,
+          undefined,
+          { keywordType: 'orderNo', keyword: '1234' },
+        ),
+      )
+      .toSQL();
+
+    expect(query.sql).toContain('case');
+    expect(query.sql).toContain('display_order_no');
+    expect(query.sql).toContain('created_at');
+    expect(query.sql).toContain('"id"');
+  });
+});
+
 describe('현재 송장번호 검색 조건', () => {
   it('셀메이트와 WMS의 유효한 송장만 정확히 비교한다', () => {
     const db = drizzle(async () => ({ rows: [] }), { schema: wmsSchema });
