@@ -945,6 +945,52 @@ describe('StoreSalesOrdersService', () => {
         expect(tracking).not.toHaveBeenCalled();
       });
 
+      it('일부 상품만 담겼으면 partially_shipping 과 상품별 수량을 낸다', async () => {
+        const { service } = setup([makeSo({ walletIntentId: null, status: 'shipped' })], [SO_ID], 'unknown');
+        mockPhase({ storePhase: 'shipping', anyShipped: true });
+        const partial = [{ channelOrderItemId: 'item-1', orderedQuantity: 1, shippedQuantity: 0 }];
+        jest.spyOn(service as any, 'loadUploadedParcels').mockResolvedValue({ itemsByWaybill: new Map(), partial });
+        const [result] = await service.getActionsByChannelOrderBatch([CHANNEL_ORDER_ID], CUSTOMER_ID);
+        expect(result.fulfillmentStatus).toBe('partially_shipping');
+        expect(result.shippedItems).toEqual(partial);
+        expect(result.cancelUnavailableReason).toBe('already_shipped');
+        expect(result.availableActions).toContain('track');
+      });
+
+      describe('출고로 처리했는데 송장이 없는 주문', () => {
+        const actionsOf = async (over: Record<string, unknown>, shipments: Array<{ trackingNumber: string }> = []) => {
+          const { service, tracking } = setup(
+            [makeSo({ walletIntentId: null, status: 'shipped', createdAt: new Date('2026-12-20T00:00:00Z'), ...over })],
+            [],
+            'shipping',
+          );
+          tracking.mockResolvedValue({ status: 'shipping', shipments });
+          mockPhase({ storePhase: 'shipping', anyShipped: true });
+          const [result] = await service.getActionsByChannelOrderBatch([CHANNEL_ORDER_ID], CUSTOMER_ID);
+
+          return result;
+        };
+
+        it('상품 준비 중으로 보여 주고, 취소는 막고, 배송 조회는 뺀다', async () => {
+          const result = await actionsOf({}, [{ trackingNumber: '' }]);
+          expect(result.fulfillmentStatus).toBe('preparing');
+          expect(result.cancelUnavailableReason).toBe('already_processing');
+          expect(result.availableActions).not.toContain('cancel');
+          expect(result.availableActions).not.toContain('track');
+        });
+
+        it('다른 경로의 송장번호가 있으면 배송 중이다', async () => {
+          const result = await actionsOf({}, [{ trackingNumber: '1234567890' }]);
+          expect(result.fulfillmentStatus).toBe('shipping');
+          expect(result.cancelUnavailableReason).toBe('already_shipped');
+        });
+
+        it('송장 업로드를 시작하기 전 주문과 다른 채널 주문은 배송 중이다', async () => {
+          expect((await actionsOf({ createdAt: new Date('2026-12-03T14:59:59Z') })).fulfillmentStatus).toBe('shipping');
+          expect((await actionsOf({ salesChannel: 'naver' })).fulfillmentStatus).toBe('shipping');
+        });
+      });
+
       it('업로드 송장이 없으면 배송조회를 읽지 않는다', async () => {
         const { service, tracking } = setup([makeSo({ walletIntentId: null })], [], 'unknown');
         const [result] = await service.getActionsByChannelOrderBatch([CHANNEL_ORDER_ID], CUSTOMER_ID);
@@ -1214,7 +1260,7 @@ describe('StoreSalesOrdersService', () => {
 
     it('배송중(shipped, FO=shipped)이면 return/exchange 불가', async () => {
       const { service } = makeContext({
-        so: makeSo({ status: 'shipped' }),
+        so: makeSo({ status: 'shipped', createdAt: new Date('2026-12-01T00:00:00Z') }),
         fos: [{ status: 'shipped' }],
         activeShipmentStatuses: ['shipped'],
         phase: { adminPhase: 'external_shipped', storePhase: 'shipping', anyShipped: true },
@@ -2015,6 +2061,8 @@ describe('StoreSalesOrdersService', () => {
         db: {
           select: jest.fn().mockImplementation(() => ({
             from: jest.fn().mockImplementation((table: Parameters<typeof getTableName>[0]) => ({
+              // 업로드 송장에 담긴 상품 — 이 묶음의 송장은 담긴 상품을 모른다
+              innerJoin: jest.fn().mockReturnValue({ where: jest.fn().mockResolvedValue([]) }),
               where: jest.fn().mockImplementation((condition: SQL) => {
                 const given = rowsBySelect[call++] ?? [];
                 // 상자 select 는 «id 목록 안 + 이 상태들 제외» 조건이다. 가짜가 WHERE 를 무시하면 상태 필터가 보이지 않으므로

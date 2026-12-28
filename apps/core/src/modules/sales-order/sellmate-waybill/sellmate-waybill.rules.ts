@@ -2,8 +2,16 @@
 import { parseCarrierName } from '../../fulfillment/waybill/carrier/carrier-names';
 import type { CarrierCode } from '../../fulfillment/waybill/carrier/carrier-gateway.interface';
 import { extractDisplayOrderNo } from '../utils/display-order-no.util';
+import type { SellmateWaybillInputItem } from './sellmate-waybill-items.rules';
 
-export type SellmateWaybillInputRow = { line: number; orderNo: string; carrier: string; trackingNo: string };
+export type SellmateWaybillInputRow = {
+  line: number;
+  orderNo: string;
+  carrier: string;
+  trackingNo: string;
+  /** 이 송장에 담긴 상품. 파일에서 읽지 못했으면 없다 */
+  items?: SellmateWaybillInputItem[];
+};
 
 export type SellmateWaybillErrorCode =
   | 'ORDER_NO_UNREADABLE'
@@ -48,7 +56,7 @@ export function judgeSellmateWaybillRows(
   input: SellmateWaybillInputRow[],
   facts: SellmateWaybillFacts,
 ): { rows: SellmateWaybillJudgedRow[]; counts: SellmateWaybillCounts } {
-  const seen = new Set<string>();
+  const seen = new Map<string, SellmateWaybillJudgedRow>();
   const rows: SellmateWaybillJudgedRow[] = [];
 
   for (const raw of input) {
@@ -60,10 +68,16 @@ export function judgeSellmateWaybillRows(
     };
     // 같은 주문의 다른 표기(#8036 / 20261203-8036)도 한 줄로 본다
     const key = `${extractDisplayOrderNo(row.orderNo) ?? row.orderNo}\u0000${row.trackingNo}`;
-    if (seen.has(key)) continue;
+    const first = seen.get(key);
 
-    seen.add(key);
-    rows.push(judgeOne(row, facts));
+    if (first) {
+      first.items = first.items && row.items ? [...first.items, ...row.items] : undefined;
+      continue;
+    }
+
+    const judged = judgeOne(row, facts);
+    seen.set(key, judged);
+    rows.push(judged);
   }
 
   const orders = new Set(rows.filter((r) => r.verdict !== 'error').map((r) => r.salesOrderId));
@@ -81,10 +95,7 @@ export function judgeSellmateWaybillRows(
   };
 }
 
-function judgeOne(
-  row: SellmateWaybillInputRow,
-  facts: SellmateWaybillFacts,
-): SellmateWaybillJudgedRow {
+function judgeOne(row: SellmateWaybillInputRow, facts: SellmateWaybillFacts): SellmateWaybillJudgedRow {
   const fail = (error: SellmateWaybillErrorCode, salesOrderId: string | null = null): SellmateWaybillJudgedRow => ({
     ...row,
     verdict: 'error',

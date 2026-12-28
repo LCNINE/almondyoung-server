@@ -29,6 +29,8 @@ export interface StoreShipment {
   deliveredAt: string | null
   eta: string | null
   trackingEvents: StoreTrackingEvent[]
+  /** 송장에 담긴 상품. 모르면 없다 */
+  parcelItems?: { productName: string; quantity: number }[]
 }
 
 export interface StoreOrderTrackingResponse {
@@ -37,6 +39,8 @@ export interface StoreOrderTrackingResponse {
   /** unknown = 송장은 등록됐지만 배송 상태를 확인 중 */
   status: "not_shipped" | "preparing" | "shipping" | "unknown" | "delivered"
   shipments: StoreShipment[]
+  /** 아직 보내지 않은 상품이 남아 있다 */
+  hasUnshippedItems?: boolean
 }
 
 export type StoreOrderAction =
@@ -51,6 +55,7 @@ export type StoreFulfillmentStatus =
   | "not_created"
   | "preparing"
   | "shipping"
+  | "partially_shipping"
   | "delivered"
   | "canceled"
   // 송장은 등록됐지만 배송 상태 확인 중 — 셀메이트 업로드 송장만 있고 택배사 사건이 없는 주문(배송조회 전체 unknown 과 같은 판정)
@@ -98,11 +103,19 @@ export interface RefundSummary {
   lastUpdatedAt: string | null
 }
 
+export interface StoreShippedItem {
+  channelOrderItemId: string
+  orderedQuantity: number
+  shippedQuantity: number
+}
+
 export interface StoreOrderActionsResponse {
   orderId: string
   channelOrderId: string
   orderStatus: string
   fulfillmentStatus: StoreFulfillmentStatus
+  /** partially_shipping 일 때만 — 상품별 보낸 수량 */
+  shippedItems?: StoreShippedItem[]
   printInProduction?: boolean
   refundStatus: StoreRefundStatusWire
   claimStatus: StoreClaimStatus
