@@ -1,7 +1,9 @@
 import { loadedFixture, versionFixture } from '../lib/version.fixture';
 import { toEditorDraft, type EditorDraft } from './editor-draft';
+import { changeSaleMode } from './sale-mode';
 import { applySeed, isAsMade, readStockSeed } from './start-seed';
 
+const NO_RULES = { basePriceRules: [], membershipPriceRules: [] };
 const [SKU] = skusOf('젤');
 
 function skusOf(...names: string[]) {
@@ -18,7 +20,7 @@ function newDraft() {
         optionGroups: [],
         variants: [{ ...variant, optionValues: [] }],
       }),
-      rules: { basePriceRules: [], membershipPriceRules: [] },
+      rules: NO_RULES,
       matchings: [
         {
           variantId: variant.id,
@@ -143,7 +145,7 @@ describe('isAsMade', () => {
   };
 
   it('만든 그대로면 참이다', () => {
-    expect(isAsMade(made)).toBe(true);
+    expect(isAsMade(made, NO_RULES)).toBe(true);
   });
 
   it.each<[string, Partial<EditorDraft>]>([
@@ -154,7 +156,48 @@ describe('isAsMade', () => {
     ['설명', { description: '설명' }],
     ['가격', { rows: made.rows.map((row) => ({ ...row, price: 1000 })) }],
     ['재고', { rows: made.rows.map((row) => ({ ...row, sku: SKU })) }],
+    [
+      '판매 여부',
+      { rows: made.rows.map((row) => ({ ...row, active: false })) },
+    ],
+    [
+      '판매 방식',
+      { rows: made.rows.map((row) => changeSaleMode(row, 'stock')) },
+    ],
+    [
+      '단종 예정',
+      { rows: made.rows.map((row) => ({ ...row, discontinuing: true })) },
+    ],
+    [
+      '재입고 예정일',
+      { rows: made.rows.map((row) => ({ ...row, date: '2027-01-10' })) },
+    ],
   ])('%s 하나만 바뀌어도 거짓이다', (_name, change) => {
-    expect(isAsMade({ ...made, ...change })).toBe(false);
+    expect(isAsMade({ ...made, ...change }, NO_RULES)).toBe(false);
+  });
+
+  it('표에 보이지 않는 가격 규칙이 있으면 거짓이다', () => {
+    expect(
+      isAsMade(made, {
+        ...NO_RULES,
+        basePriceRules: [
+          {
+            id: 'rule-1',
+            layer: 'base_price',
+            scopeType: 'all_variants',
+            scopeTargetIds: null,
+            operationType: 'scale',
+            operationValue: 100,
+            order: 1,
+            createdAt: '',
+            updatedAt: '',
+          },
+        ],
+      })
+    ).toBe(false);
+  });
+
+  it('가격 규칙을 볼 수 없으면 나머지로 정한다', () => {
+    expect(isAsMade(made, null)).toBe(true);
   });
 });

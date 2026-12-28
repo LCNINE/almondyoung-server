@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import type { EditorDraft } from '../model/editor-draft';
 import { applySeed, isAsMade, type EditorSeed } from '../model/start-seed';
+import type { LoadedVersion } from './save-plan';
 import type { SaveState } from './save-queue';
 import { takeSeed } from './seed-store';
 
@@ -29,6 +30,7 @@ export function useEditorSeed(
   versionId: string,
   isBlocked: boolean,
   state: SaveState,
+  getRules: () => LoadedVersion['rules'],
   arePicksLinked: (skuIdByRowKey: ReadonlyMap<string, string>) => boolean,
   edit: (change: (draft: EditorDraft) => EditorDraft) => void
 ) {
@@ -47,7 +49,7 @@ export function useEditorSeed(
     let isUsed = false;
 
     edit((draft) => {
-      if (!isAsMade(draft)) {
+      if (!isAsMade(draft, getRules())) {
         return draft;
       }
 
@@ -72,7 +74,7 @@ export function useEditorSeed(
         seed.name ? '이제 가격을 써 주세요.' : '이제 상품명과 가격을 써 주세요.'
       );
     }
-  }, [versionId, isBlocked, edit]);
+  }, [versionId, isBlocked, getRules, edit]);
 
   useEffect(() => {
     if (picks.size === 0 || state !== 'saved') {

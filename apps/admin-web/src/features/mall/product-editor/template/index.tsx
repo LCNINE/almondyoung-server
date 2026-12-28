@@ -557,6 +557,7 @@ export function ProductEditor({
     version.id,
     block !== null,
     state,
+    getRules,
     arePicksLinked,
     edit
   );

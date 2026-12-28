@@ -1,7 +1,10 @@
+import type { PricingRulesResponseDto } from '@/lib/types/dto/products';
 import type { EditorDraft } from './editor-draft';
-import { isUnnamed } from './editor-row';
+import { isUnnamed, type EditorRow } from './editor-row';
 import { toNameKey, type NamedSku } from './match-sku';
 import { addGroup, addValues, renameGroup } from './option-edits';
+import { readTablePrices } from './price-rules';
+import { NEW_POLICY, toMatchingPolicy } from './sale-mode';
 import { withSku } from './stock-links';
 
 const GROUP_NAME = '옵션';
@@ -73,15 +76,26 @@ export function readStockSeed(skus: NamedSku[]): StockSeed {
   };
 }
 
-export function isAsMade({
-  info: { name, fulfillmentKind, productInfo, categoryIds, ...info },
-  photos,
-  description,
-  descriptionHtml,
-  groups,
-  rows,
-}: EditorDraft): boolean {
+function isSoldAsMade(row: EditorRow): boolean {
   return (
+    row.active &&
+    JSON.stringify(toMatchingPolicy(row)) === JSON.stringify(NEW_POLICY)
+  );
+}
+
+export function isAsMade(
+  {
+    info: { name, fulfillmentKind, productInfo, categoryIds, ...info },
+    photos,
+    description,
+    descriptionHtml,
+    groups,
+    rows,
+  }: EditorDraft,
+  rules: PricingRulesResponseDto | null
+): boolean {
+  return (
+    (rules === null || readTablePrices(rules, []).editable) &&
     isUnnamed(name) &&
     fulfillmentKind === 'physical' &&
     !Object.values(info).some(Boolean) &&
@@ -94,7 +108,8 @@ export function isAsMade({
         row.price === null &&
         row.membershipPrice === null &&
         !row.sku &&
-        !row.bundle
+        !row.bundle &&
+        isSoldAsMade(row)
     )
   );
 }

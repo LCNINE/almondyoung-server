@@ -30,6 +30,7 @@ import {
   type ViewOnly,
   type WriteBlock,
 } from '../lib/editor-saver';
+import { NEW_POLICY } from '../model/sale-mode';
 import { ProductEditor } from './index';
 
 const mockPush = jest.fn();
@@ -348,6 +349,7 @@ function asMade() {
   });
   loaded.matchings?.forEach((item) => {
     item.matching = null;
+    item.stockPolicy = NEW_POLICY;
   });
 
   return loaded;
