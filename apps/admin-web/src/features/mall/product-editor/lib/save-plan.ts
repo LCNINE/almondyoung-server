@@ -30,24 +30,14 @@ import { toProductImageFormValues } from '../../products-detail/components/image
 import type { EditorRow } from '../model/editor-row';
 import { readTablePrices, toPricingRules } from '../model/price-rules';
 import {
-  hasPolicyChange,
-  mergeHeldPolicy,
-  readRowPolicy,
+  NEW_POLICY,
   readSale,
-  readSaleDate,
-  readSaleMode,
-  takePolicyFields,
+  toFullPolicy,
   toMatchingPolicy,
   type FullPolicy,
-  type HeldDecision,
-  type PolicyField,
 } from '../model/sale-mode';
-import {
-  isUnlinked,
-  NO_LINKS,
-  readLinks,
-  toStockLinks,
-} from '../model/stock-links';
+import { inheritMatching } from '../model/inherit-matching';
+import { NO_LINKS, readLinks } from '../model/stock-links';
 
 export type SaveStep = 'version' | 'prices' | 'matching';
 
@@ -61,14 +51,10 @@ export type EditorForm = {
   rows: EditorRow[];
 };
 
-export type LoadedMatching = VariantMatchingBatchItemDto & {
-  isInherited?: boolean;
-};
-
 export type LoadedVersion = {
   version: MasterVersionDetailDto;
   rules: PricingRulesResponseDto | null;
-  matchings: LoadedMatching[] | null;
+  matchings: VariantMatchingBatchItemDto[] | null;
 };
 
 export type LoadedEditor = LoadedVersion & {
@@ -80,29 +66,22 @@ type SkuLink = { skuId: string; quantity: number };
 
 type SavedVariant = { id: string; valueIds: string[]; active: boolean };
 
-type SavedMatching = {
-  links: SkuLink[];
-  policy: StockPolicyDto;
-  isInherited?: boolean;
-};
+type SavedMatching = { links: SkuLink[]; policy: FullPolicy };
 
 export type SavedState = {
   basics: EditorBasics;
   optionGroups: ProductOptionGroup[];
   variants: SavedVariant[];
-  liveIds: ReadonlySet<string>;
-  linkedKeys: ReadonlySet<string>;
+  liveIdByKey: ReadonlyMap<string, string>;
   rules: PricingRulesResponseDto | null;
   matchings: ReadonlyMap<string, SavedMatching> | null;
   ids: ReadonlyMap<string, string>;
-  replacedByKey: ReadonlyMap<string, string>;
   versionInDoubt: boolean;
   submittedGroups: ProductOptionGroupFormRow[] | null;
   rulesInDoubt: boolean;
   matchingsToSend: ReadonlySet<string>;
-  decided: ReadonlyMap<string, HeldDecision<HeldField>>;
   unansweredMatchings: ReadonlyMap<string, BulkUpsertMatchingItemDto>;
-  linkConflicts: ReadonlyMap<string, SkuMappingDto[]>;
+  conflicts: ReadonlyMap<string, VariantMatchingBatchItemDto>;
 };
 
 export type HeldInput =
@@ -114,18 +93,7 @@ export type HeldInput =
 
 const SINGLE_KEY = 'single';
 
-const UNSAVED_MATCHING: SavedMatching = {
-  links: [],
-  policy: {
-    preStockSellable: true,
-    alwaysSellableZeroStock: false,
-    availabilityOverride: null,
-    comingSoonDate: null,
-    restockDate: null,
-    restockApproximate: false,
-    discontinuing: false,
-  },
-};
+const UNSAVED_MATCHING: SavedMatching = { links: [], policy: NEW_POLICY };
 
 export function toVersionDetail(version: MasterVersionDetailDto) {
   return {
@@ -179,26 +147,29 @@ function toSkuLinks(links: SkuMappingDto[]): SkuLink[] {
   return links.map(({ skuId, quantity }) => ({ skuId, quantity }));
 }
 
-function toSavedMatching(item: LoadedMatching): SavedMatching {
+function toSavedMatching(item: VariantMatchingBatchItemDto): SavedMatching {
   return {
     links: toSkuLinks(item.matching?.links ?? []),
-    policy: item.stockPolicy,
-    ...(item.isInherited && { isInherited: true }),
+    policy: toFullPolicy(item.stockPolicy),
   };
+}
+
+export function readStored(
+  item: VariantMatchingBatchItemDto
+): Partial<EditorRow> {
+  return { ...NO_LINKS, ...readLinks(item), ...readSale(item.stockPolicy) };
 }
 
 export function createSavedState(loaded: LoadedEditor): SavedState {
   const liveVariants = loaded.live?.version.variants ?? [];
-  const linkedIds = new Set(
-    loaded.live?.matchings
-      ?.filter((item) => item.matching?.links?.length)
-      .map((item) => item.variantId)
-  );
   const variants = toSavedVariants(loaded.version);
   const matchings =
     loaded.matchings &&
     new Map(
-      loaded.matchings.map((item) => [item.variantId, toSavedMatching(item)])
+      [...(loaded.live?.matchings ?? []), ...loaded.matchings].map((item) => [
+        item.variantId,
+        toSavedMatching(item),
+      ])
     );
 
   if (matchings && variants.some((variant) => !matchings.has(variant.id))) {
@@ -209,25 +180,21 @@ export function createSavedState(loaded: LoadedEditor): SavedState {
     basics: toEditorBasics(loaded.version),
     optionGroups: loaded.version.optionGroups,
     variants,
-    liveIds: new Set(liveVariants.map((variant) => variant.id)),
-    linkedKeys: new Set(
-      liveVariants
-        .filter((variant) => linkedIds.has(variant.id))
-        .map((variant) =>
-          toVariantKey(variant.optionValues.map((value) => value.id))
-        )
+    liveIdByKey: new Map(
+      liveVariants.map((variant) => [
+        toVariantKey(variant.optionValues.map((value) => value.id)),
+        variant.id,
+      ])
     ),
     rules: loaded.rules,
     matchings,
     ids: new Map(),
-    replacedByKey: new Map(),
     versionInDoubt: false,
     submittedGroups: null,
     rulesInDoubt: false,
     matchingsToSend: new Set(),
-    decided: new Map(),
     unansweredMatchings: new Map(),
-    linkConflicts: new Map(),
+    conflicts: new Map(),
   };
 }
 
@@ -349,92 +316,6 @@ function matchNewIds(
   });
 }
 
-function carryPolicies(
-  saved: SavedState,
-  newIds: ReadonlyMap<string, string>
-): SavedState {
-  if (!saved.matchings) {
-    return saved;
-  }
-
-  const matchings = new Map(saved.matchings);
-  const matchingsToSend = new Set(saved.matchingsToSend);
-
-  for (const [oldId, newId] of newIds) {
-    const before = saved.matchings.get(oldId);
-
-    if (before && oldId !== newId) {
-      matchings.set(newId, { links: [], policy: before.policy });
-      matchingsToSend.add(newId);
-    }
-  }
-
-  return { ...saved, matchings, matchingsToSend };
-}
-
-export function trackVariants(
-  saved: SavedState,
-  before: EditorForm,
-  after: EditorForm
-): SavedState {
-  const replacedByKey = new Map(saved.replacedByKey);
-  const newIds = new Map<string, string>();
-
-  for (const [index, { key, variantId }] of after.rows.entries()) {
-    const oldId = before.rows[index].variantId;
-
-    if (oldId && oldId !== variantId) {
-      replacedByKey.set(key, oldId);
-    }
-
-    const replacedId = replacedByKey.get(key);
-
-    if (!variantId || !replacedId) {
-      continue;
-    }
-
-    if (!saved.matchings?.has(variantId)) {
-      newIds.set(replacedId, variantId);
-    }
-
-    replacedByKey.delete(key);
-  }
-
-  return { ...carryPolicies(saved, newIds), replacedByKey };
-}
-
-export function forgetReplaced(
-  saved: SavedState,
-  keptKeys: ReadonlySet<string>
-): SavedState {
-  return {
-    ...saved,
-    replacedByKey: new Map(
-      [...saved.replacedByKey].filter(([key]) => keptKeys.has(key))
-    ),
-  };
-}
-
-function findReplacedIds(
-  before: SavedVariant[],
-  after: SavedVariant[]
-): Map<string, string> {
-  const ids = new Set(after.map((variant) => variant.id));
-  const idByKey = new Map(
-    after.map((variant) => [toVariantKey(variant.valueIds), variant.id])
-  );
-
-  return new Map(
-    before
-      .filter((variant) => !ids.has(variant.id))
-      .flatMap((variant): [string, string][] => {
-        const id = idByKey.get(toVariantKey(variant.valueIds));
-
-        return id ? [[variant.id, id]] : [];
-      })
-  );
-}
-
 export function submitVersion(
   saved: SavedState,
   groups: ProductOptionGroupFormRow[] | null
@@ -448,7 +329,7 @@ export function acceptVersion(
 ): SavedState {
   const variants = toSavedVariants(version);
   const next: SavedState = {
-    ...carryPolicies(saved, findReplacedIds(saved.variants, variants)),
+    ...saved,
     optionGroups: version.optionGroups,
     variants,
     versionInDoubt: false,
@@ -596,7 +477,7 @@ export function acceptStatuses(
   }
 
   return {
-    ...carryPolicies(saved, newIds),
+    ...saved,
     versionInDoubt: false,
     submittedGroups: null,
     variants: saved.variants.map((variant) => {
@@ -673,61 +554,66 @@ export function toLinksKey(links: SkuLink[]): string {
     .join();
 }
 
-function matchesSaved(row: EditorRow, saved: SavedMatching): boolean {
+function readOption(row: EditorRow): SavedMatching {
+  return { links: toLinks(row), policy: toMatchingPolicy(row) };
+}
+
+function isSameOption(a: SavedMatching, b: SavedMatching): boolean {
   return (
-    toLinksKey(toLinks(row)) === toLinksKey(saved.links) &&
-    row.saleMode === readSaleMode(saved.policy) &&
-    row.date === readSaleDate(saved.policy) &&
-    row.discontinuing === (saved.policy.discontinuing ?? false)
+    toLinksKey(a.links) === toLinksKey(b.links) &&
+    JSON.stringify(a.policy) === JSON.stringify(b.policy)
   );
 }
 
-function planAllMatchings(
-  form: EditorForm,
+function readBase(
   saved: SavedState,
-  masterId: string
-): BulkUpsertMatchingItemDto[] {
-  const { matchings } = saved;
+  variantId: string,
+  liveId: string | undefined
+): SavedMatching {
+  return (
+    saved.matchings?.get(variantId) ??
+    saved.matchings?.get(liveId ?? '') ??
+    UNSAVED_MATCHING
+  );
+}
 
-  if (!matchings) {
+type Option = {
+  row: EditorRow;
+  variantId: string;
+  liveId: string | undefined;
+  base: SavedMatching;
+  mine: SavedMatching;
+  isEdited: boolean;
+};
+
+function listOptions({ form, saved }: HeldStock): Option[] {
+  if (!saved.matchings) {
     return [];
   }
 
-  const inheritingIds = new Set(
-    saved.variants
-      .filter((variant) => saved.linkedKeys.has(toVariantKey(variant.valueIds)))
-      .map((variant) => variant.id)
+  const keyById = new Map(
+    saved.variants.map(({ id, valueIds }) => [id, toVariantKey(valueIds)])
   );
 
-  return form.rows.flatMap((row): BulkUpsertMatchingItemDto[] => {
-    if (!row.variantId) {
+  return form.rows.flatMap((row): Option[] => {
+    const { variantId } = row;
+
+    if (!variantId) {
       return [];
     }
 
-    const before = matchings.get(row.variantId) ?? UNSAVED_MATCHING;
-    const kept = saved.decided.get(row.variantId)?.policy;
-    const hasHiddenEdit =
-      kept && hasPolicyChange(before.policy, readRowPolicy(row, kept));
-
-    if (
-      !hasHiddenEdit &&
-      !saved.matchingsToSend.has(row.variantId) &&
-      !saved.unansweredMatchings.has(row.variantId) &&
-      matchesSaved(row, before)
-    ) {
-      return [];
-    }
+    const liveId = saved.liveIdByKey.get(keyById.get(variantId) ?? '');
+    const base = readBase(saved, variantId, liveId);
+    const mine = readOption(row);
 
     return [
       {
-        variantId: row.variantId,
-        masterId,
-        links: toLinks(row),
-        policy: toMatchingPolicy(row, before.policy),
-        expectNotLive: true,
-        expectedLinks: before.isInherited ? [] : before.links,
-        ...(isUnlinked(row) &&
-          inheritingIds.has(row.variantId) && { keepUnlinked: true }),
+        row,
+        variantId,
+        liveId,
+        base,
+        mine,
+        isEdited: !isSameOption(mine, base),
       },
     ];
   });
@@ -739,228 +625,139 @@ export function planMatchings(
   masterId: string
 ): BulkUpsertMatchingItemDto[] {
   const asked = new Set(
-    listLinkConflicts({ form, saved }).map(({ row }) => row.variantId)
+    listConflicts({ form, saved }).map(({ row }) => row.variantId)
   );
 
-  return planAllMatchings(form, saved, masterId)
-    .filter(
-      ({ variantId }) => !saved.liveIds.has(variantId) && !asked.has(variantId)
-    )
-    .map((item) => saved.unansweredMatchings.get(item.variantId) ?? item);
-}
+  return listOptions({ form, saved }).flatMap(
+    ({ variantId, liveId, base, mine, isEdited }) => {
+      const unanswered = saved.unansweredMatchings.get(variantId);
 
-export function planHeldMatchings(
-  form: EditorForm,
-  saved: SavedState,
-  masterId: string
-): BulkUpsertMatchingItemDto[] {
-  return planAllMatchings(form, saved, masterId).filter((item) =>
-    saved.liveIds.has(item.variantId)
+      if (liveId || asked.has(variantId)) {
+        return [];
+      }
+
+      if (unanswered) {
+        return [unanswered];
+      }
+
+      return isEdited || saved.matchingsToSend.has(variantId)
+        ? [
+            {
+              variantId,
+              masterId,
+              ...mine,
+              expectNotLive: true,
+              expectedLinks: base.links,
+            },
+          ]
+        : [];
+    }
   );
 }
 
-export type HeldField = 'links' | PolicyField;
+export type HeldStock = { form: EditorForm; saved: SavedState };
 
-export type RefusedEdits = {
-  fields: HeldField[];
+export type HeldOption = { variantId: string; liveId: string };
+
+export function listHeld(held: HeldStock): HeldOption[] {
+  return listOptions(held).flatMap(({ variantId, liveId, isEdited }) =>
+    liveId && isEdited ? [{ variantId, liveId }] : []
+  );
+}
+
+export type OptionConflict = {
   row: EditorRow;
   current: EditorRow;
-  policy: { mine: FullPolicy; current: FullPolicy };
+  item: VariantMatchingBatchItemDto;
+  twin?: VariantMatchingBatchItemDto;
 };
+
+function toConflict(
+  row: EditorRow,
+  item: VariantMatchingBatchItemDto
+): OptionConflict {
+  return { row, current: { ...row, ...readStored(item) }, item };
+}
 
 export type HeldChoice = 'mine' | 'current';
 
 export type HeldChoices = ReadonlyMap<string, HeldChoice>;
 
-export type KeptPolicies = ReadonlyMap<string, StockPolicyDto>;
-
-export function toHeldKey(variantId: string, field: HeldField): string {
-  return `${variantId}:${field}`;
-}
-
-export type HeldStock = { form: EditorForm; saved: SavedState };
-
-export type HeldPlan = {
-  variantId: string;
-  change: HeldStockChangeDto | null;
-  refused: RefusedEdits | null;
-};
-
 export type HeldStockPlan = {
   changes: HeldStockChangeDto[];
-  refused: RefusedEdits[];
+  refused: OptionConflict[];
 };
 
-export function compareHeld(
-  { form, saved }: HeldStock,
-  items: VariantMatchingBatchItemDto[]
-): HeldPlan[] {
-  const rows = new Map(form.rows.map((row) => [row.variantId, row]));
+export function planHeld(
+  held: HeldStock,
+  items: ReadonlyMap<string, VariantMatchingBatchItemDto>
+): HeldStockPlan {
+  const plan: HeldStockPlan = { changes: [], refused: [] };
 
-  return items.flatMap((item): HeldPlan[] => {
-    const { variantId } = item;
-    const row = rows.get(variantId);
-
-    if (!row) {
-      return [];
-    }
-
-    const base = saved.matchings?.get(variantId) ?? UNSAVED_MATCHING;
-    const decision = saved.decided.get(variantId);
-    const now = toSavedMatching(item);
-    const [baseKey, mineKey, nowKey] = [
-      base.links,
-      toLinks(row),
-      now.links,
-    ].map(toLinksKey);
-    const isUntouched = nowKey === baseKey;
-    const isLinkDecided = decision?.fields.has('links') ?? false;
-    const isLinkRefused =
-      !isUntouched &&
-      (isLinkDecided || mineKey !== baseKey) &&
-      mineKey !== nowKey;
-    const sale = mergeHeldPolicy(row, base.policy, now.policy, decision);
-    const current: EditorRow = {
-      ...row,
-      ...readSale(sale.merged),
-      ...(!isUntouched && (readLinks(item) ?? NO_LINKS)),
-    };
-    const sendsLink = isUntouched && mineKey !== nowKey;
-    const sendsPolicy = Object.keys(sale.patch).length > 0;
-    const isDecisionOnly = decision && !sendsLink && !sendsPolicy;
-    const { discontinuing } = sale.current;
-    const policy = isDecisionOnly ? { discontinuing } : sale.patch;
-    const seen = isDecisionOnly ? { ...sale.seen, discontinuing } : sale.seen;
-    const fields: HeldField[] = [
-      ...(isLinkRefused ? (['links'] as const) : []),
-      ...sale.refused,
-    ];
-
-    return [
-      {
-        variantId,
-        change:
-          sendsLink || sendsPolicy || isDecisionOnly
-            ? {
-                variantId,
-                ...(sendsLink && { links: toLinks(row) }),
-                ...((sendsPolicy || isDecisionOnly) && { policy }),
-                expected: {
-                  ...((sendsLink || isLinkDecided) && { links: now.links }),
-                  ...(Object.keys(seen).length > 0 && { policy: seen }),
-                },
-              }
-            : null,
-        refused:
-          fields.length > 0
-            ? {
-                fields,
-                row: {
-                  ...(isLinkRefused ? row : current),
-                  ...readSale(sale.mine),
-                },
-                current,
-                policy: { mine: sale.mine, current: sale.current },
-              }
-            : null,
-      },
-    ];
-  });
-}
-
-export function decideHeld(
-  { form, saved }: HeldStock,
-  refused: RefusedEdits[],
-  items: VariantMatchingBatchItemDto[],
-  choices: HeldChoices
-): HeldStock {
-  const decided = new Map(saved.decided);
-  const rows = new Map<string, EditorRow>();
-
-  for (const { fields, row, current, policy } of refused) {
-    const { variantId } = row;
-
-    if (
-      !variantId ||
-      !fields.every((field) => choices.has(toHeldKey(variantId, field)))
-    ) {
+  for (const { row, variantId, liveId, base, mine, isEdited } of listOptions(
+    held
+  )) {
+    if (!isEdited || !liveId) {
       continue;
     }
 
-    const isMine = (field: HeldField) =>
-      choices.get(toHeldKey(variantId, field)) === 'mine';
-    const dropped = fields.flatMap((field) =>
-      field === 'links' || isMine(field) ? [] : field
-    );
-    const chosen = takePolicyFields(policy.mine, policy.current, dropped);
-    const { sku, bundle, quantityPerSale } = isMine('links') ? row : current;
+    const own = items.get(variantId);
+    const twin = items.get(liveId);
 
-    decided.set(variantId, {
-      policy: chosen,
-      fields: new Set([
-        ...(saved.decided.get(variantId)?.fields ?? []),
-        ...fields,
-      ]),
-    });
-    rows.set(variantId, {
-      ...current,
-      ...readSale(chosen),
-      sku,
-      bundle,
-      quantityPerSale,
-    });
-  }
-
-  return {
-    form: {
-      ...form,
-      rows: form.rows.map((row) => {
-        const next = row.variantId && rows.get(row.variantId);
-
-        return next
-          ? {
-              ...row,
-              sku: next.sku,
-              bundle: next.bundle,
-              quantityPerSale: next.quantityPerSale,
-              saleMode: next.saleMode,
-              date: next.date,
-              discontinuing: next.discontinuing,
-            }
-          : row;
-      }),
-    },
-    saved: {
-      ...acceptReadMatchings(
-        saved,
-        items.filter((item) => rows.has(item.variantId))
-      ),
-      decided,
-    },
-  };
-}
-
-export type HiddenEdit = {
-  row: EditorRow;
-  mine: FullPolicy;
-  current: StockPolicyDto;
-};
-
-export function listHiddenRestocks({ form, saved }: HeldStock): HiddenEdit[] {
-  return form.rows.flatMap((row) => {
-    const decision = row.variantId && saved.decided.get(row.variantId);
-    const base = row.variantId && saved.matchings?.get(row.variantId);
-
-    if (!decision || !base || row.saleMode !== 'comingSoon') {
-      return [];
+    if (!own || !twin) {
+      throw new Error('the option on sale was not read');
     }
 
-    const mine = readRowPolicy(row, decision.policy);
+    const item = inheritMatching(own, twin);
+    const now = toSavedMatching(item);
 
-    return hasPolicyChange(base.policy, mine, 'restock')
-      ? [{ row, mine, current: base.policy }]
-      : [];
-  });
+    if (isSameOption(now, base) || isSameOption(now, mine)) {
+      plan.changes.push({
+        variantId,
+        ...(toLinksKey(mine.links) !== toLinksKey(now.links) && {
+          links: mine.links,
+        }),
+        policy: mine.policy,
+        expected: now,
+      });
+    } else {
+      plan.refused.push({ ...toConflict(row, item), twin });
+    }
+  }
+
+  return plan;
+}
+
+export function settleOption(
+  { form, saved }: HeldStock,
+  item: VariantMatchingBatchItemDto,
+  choice: HeldChoice
+): HeldStock {
+  const { variantId } = item;
+  const matchingsToSend = new Set(saved.matchingsToSend);
+  const conflicts = new Map(saved.conflicts);
+  matchingsToSend.delete(variantId);
+  conflicts.delete(variantId);
+
+  return {
+    form:
+      choice === 'mine'
+        ? form
+        : {
+            ...form,
+            rows: form.rows.map((row) =>
+              row.variantId === variantId
+                ? { ...row, ...readStored(item) }
+                : row
+            ),
+          },
+    saved: {
+      ...saved,
+      matchings: new Map(saved.matchings).set(variantId, toSavedMatching(item)),
+      matchingsToSend,
+      conflicts,
+    },
+  };
 }
 
 export type NewSkuRequest = { rowKey: string; sku: CreateSkuInputDto };
@@ -997,77 +794,27 @@ export function refuseMatchings(
   return { ...saved, unansweredMatchings, matchingsToSend };
 }
 
-export type StoredLinks = { variantId: string; links: SkuMappingDto[] };
-
-export function noteLinkConflicts(
+export function noteConflicts(
   saved: SavedState,
-  conflicts: StoredLinks[]
+  items: VariantMatchingBatchItemDto[]
 ): SavedState {
   return {
     ...saved,
-    linkConflicts: new Map([
-      ...saved.linkConflicts,
-      ...conflicts.map(({ variantId, links }) => [variantId, links] as const),
+    conflicts: new Map([
+      ...saved.conflicts,
+      ...items.map((item) => [item.variantId, item] as const),
     ]),
   };
 }
 
-export function listLinkConflicts({ form, saved }: HeldStock): RefusedEdits[] {
-  return form.rows.flatMap((row): RefusedEdits[] => {
-    const stored = row.variantId && saved.linkConflicts.get(row.variantId);
+export function listConflicts({ form, saved }: HeldStock): OptionConflict[] {
+  return form.rows.flatMap((row): OptionConflict[] => {
+    const item = saved.conflicts.get(row.variantId ?? '');
 
-    if (!stored || toLinksKey(toLinks(row)) === toLinksKey(stored)) {
-      return [];
-    }
-
-    const base = saved.matchings?.get(row.variantId ?? '') ?? UNSAVED_MATCHING;
-    const policy = readRowPolicy(row, base.policy);
-
-    return [
-      {
-        fields: ['links'],
-        row,
-        current: { ...row, ...toStockLinks(stored) },
-        policy: { mine: policy, current: policy },
-      },
-    ];
+    return item && !isSameOption(readOption(row), toSavedMatching(item))
+      ? [toConflict(row, item)]
+      : [];
   });
-}
-
-export function decideLinks(
-  { form, saved }: HeldStock,
-  variantId: string,
-  choice: HeldChoice
-): HeldStock {
-  const stored = saved.linkConflicts.get(variantId);
-
-  if (!stored) {
-    return { form, saved };
-  }
-
-  const linkConflicts = new Map(saved.linkConflicts);
-  const { policy } = saved.matchings?.get(variantId) ?? UNSAVED_MATCHING;
-
-  linkConflicts.delete(variantId);
-
-  return {
-    form: {
-      ...form,
-      rows: form.rows.map((row) =>
-        choice === 'current' && row.variantId === variantId
-          ? { ...row, ...toStockLinks(stored) }
-          : row
-      ),
-    },
-    saved: {
-      ...saved,
-      linkConflicts,
-      matchings: new Map(saved.matchings).set(variantId, {
-        links: toSkuLinks(stored),
-        policy,
-      }),
-    },
-  };
 }
 
 export function acceptMatchings(
@@ -1077,15 +824,13 @@ export function acceptMatchings(
   const matchings = new Map(saved.matchings);
   const matchingsToSend = new Set(saved.matchingsToSend);
   const unansweredMatchings = new Map(saved.unansweredMatchings);
-  const linkConflicts = new Map(saved.linkConflicts);
+  const conflicts = new Map(saved.conflicts);
 
   for (const item of items) {
-    const matching = toSavedMatching(item);
-    matchings.set(item.variantId, matching);
-
+    matchings.set(item.variantId, toSavedMatching(item));
     matchingsToSend.delete(item.variantId);
     unansweredMatchings.delete(item.variantId);
-    linkConflicts.delete(item.variantId);
+    conflicts.delete(item.variantId);
   }
 
   return {
@@ -1093,17 +838,7 @@ export function acceptMatchings(
     matchings,
     matchingsToSend,
     unansweredMatchings,
-    linkConflicts,
-  };
-}
-
-export function acceptReadMatchings(
-  saved: SavedState,
-  items: VariantMatchingBatchItemDto[]
-): SavedState {
-  return {
-    ...acceptMatchings(saved, items),
-    matchingsToSend: saved.matchingsToSend,
+    conflicts,
   };
 }
 
@@ -1122,7 +857,7 @@ export function findHeld(form: EditorForm, saved: SavedState): HeldInput[] {
     held.push('options');
   }
 
-  if (listLinkConflicts({ form, saved }).length > 0) {
+  if (listConflicts({ form, saved }).length > 0) {
     held.push('links');
   }
 

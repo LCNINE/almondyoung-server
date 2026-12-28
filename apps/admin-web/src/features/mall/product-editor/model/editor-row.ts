@@ -1,3 +1,5 @@
+import type { StockPolicyDto } from '@/lib/types/dto/matching';
+
 export type SaleMode = 'stock' | 'backorder' | 'comingSoon' | 'soldOut';
 
 export type EditorRow = {
@@ -14,6 +16,7 @@ export type EditorRow = {
   saleMode: SaleMode;
   date: string | null;
   discontinuing: boolean;
+  policy?: StockPolicyDto;
   active: boolean;
 };
 

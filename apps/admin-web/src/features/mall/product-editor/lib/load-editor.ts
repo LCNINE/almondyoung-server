@@ -1,10 +1,9 @@
 import { products } from '@/lib/api/domains';
 import { matchingClient } from '@/lib/api/domains/matching/matching.client';
 import { parseServerError } from '@/lib/api/server-error';
-import type { StockPolicyDto } from '@/lib/types/dto/matching';
 import { chooseVersion } from '../model/editor-screen';
-import { readSaleDate, readSaleMode } from '../model/sale-mode';
-import type { LoadedEditor, LoadedMatching, LoadedVersion } from './save-plan';
+import { inheritMatching } from '../model/inherit-matching';
+import type { LoadedEditor, LoadedVersion } from './save-plan';
 
 const MATCHING_READ_LIMIT = 500;
 
@@ -38,15 +37,6 @@ export async function readMatchings(variantIds: string[]) {
   return responses.flatMap((response) => response.data);
 }
 
-function isDefaultPolicy(policy: StockPolicyDto): boolean {
-  return (
-    readSaleMode(policy) === 'backorder' &&
-    readSaleDate(policy) === null &&
-    !policy.alwaysSellableZeroStock &&
-    !policy.discontinuing
-  );
-}
-
 function toCombination(
   variant: LoadedVersion['version']['variants'][number]
 ): string {
@@ -54,28 +44,6 @@ function toCombination(
     .map((value) => value.id)
     .sort()
     .join('.');
-}
-
-function inheritPolicy(
-  item: LoadedMatching,
-  twin: LoadedMatching
-): StockPolicyDto {
-  if (item.hasPolicy === undefined || twin.hasPolicy === undefined) {
-    return !item.matching && isDefaultPolicy(item.stockPolicy)
-      ? twin.stockPolicy
-      : item.stockPolicy;
-  }
-
-  const marks =
-    item.hasPolicy || !twin.hasPolicy ? item.stockPolicy : twin.stockPolicy;
-  const flags = !item.matching && twin.matching ? twin.stockPolicy : marks;
-  const own = item.matching ? item.stockPolicy : flags;
-
-  return {
-    ...marks,
-    preStockSellable: own.preStockSellable,
-    alwaysSellableZeroStock: own.alwaysSellableZeroStock,
-  };
 }
 
 export function inheritMatchings(
@@ -99,18 +67,7 @@ export function inheritMatchings(
     draft.matchings?.map((item) => {
       const twin = liveByDraftId.get(item.variantId);
 
-      if (!twin || twin.variantId === item.variantId) {
-        return item;
-      }
-
-      return {
-        ...item,
-        matching:
-          item.matching ??
-          (twin.matching && { ...twin.matching, variantId: item.variantId }),
-        stockPolicy: inheritPolicy(item, twin),
-        ...(!item.matching && twin.matching && { isInherited: true }),
-      };
+      return twin ? inheritMatching(item, twin) : item;
     }) ?? null
   );
 }

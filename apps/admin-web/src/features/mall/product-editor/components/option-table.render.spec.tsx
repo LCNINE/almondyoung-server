@@ -153,7 +153,6 @@ function Harness({
       newSkus={newSkus}
       groups={groups}
       rows={rows}
-      policies={new Map()}
       priceAccess="edit"
       stockAccess="edit"
       countsStock
@@ -510,14 +509,12 @@ describe('한 번에 넣기', () => {
       ...row,
       saleMode: index === 0 ? 'stock' : 'comingSoon',
       date: '2027-03-03',
+      policy: policy({
+        comingSoonDate: '2027-01-01',
+        restockDate: '2027-02-01',
+      }),
     }));
-    const policies = new Map(
-      options.rows.map((row) => [
-        row.key,
-        policy({ comingSoonDate: '2027-01-01', restockDate: '2027-02-01' }),
-      ])
-    );
-    mount(options, { policies });
+    mount(options);
 
     open();
     type('판매 방식', 'comingSoon');
@@ -533,7 +530,7 @@ describe('한 번에 넣기', () => {
     fireEvent.click(screen.getByText('2개에 넣기'));
 
     expect(current.map((row) => row.date)).toEqual([
-      '2027-02-01',
+      '2027-03-03',
       '2027-02-01',
     ]);
   });
@@ -590,24 +587,25 @@ describe('찾는 중에 옵션이 바뀌면', () => {
       variantId: `var-${index}`,
     }));
     const [row] = options.rows;
-    const policy = {
-      preStockSellable: true,
-      alwaysSellableZeroStock: false,
-      availabilityOverride: null,
-      comingSoonDate: null,
-      restockDate: null,
-      restockApproximate: false,
-      discontinuing: false,
-    };
     const choose = jest.fn();
     mount(options, {
       linkConflicts: {
         edits: [
           {
-            fields: ['links'],
             row,
-            current: { ...row, sku: { id: 'theirs', name: '남의 재고' } },
-            policy: { mine: policy, current: policy },
+            current: {
+              ...row,
+              sku: { id: 'theirs', name: '남의 재고' },
+              saleMode: 'soldOut',
+            },
+            item: {
+              variantId: 'var-0',
+              exists: true,
+              matching: null,
+              projection: null,
+              hasPolicy: false,
+              stockPolicy: policy({}),
+            },
           },
         ],
         choose,
@@ -616,9 +614,9 @@ describe('찾는 중에 옵션이 바뀌면', () => {
     type('옵션 이름으로 찾기', '값12');
 
     expect(shown()).toEqual(['값12']);
-    expect(screen.getByRole('group', { name: '값1 재고 연결' })).toBeTruthy();
+    expect(screen.getByRole('group', { name: '값1' })).toBeTruthy();
 
-    fireEvent.click(screen.getByLabelText('지금 값: 남의 재고'));
+    fireEvent.click(screen.getByLabelText(/지금 값.*남의 재고/));
     fireEvent.click(screen.getByText('고른 값으로 계속하기'));
 
     expect(choose).toHaveBeenCalledWith('var-0', 'current');
@@ -697,12 +695,9 @@ describe('줄', () => {
     const options = optionsOf(['가'], (row) => ({
       ...row,
       date: '2027-03-03',
+      policy: policy({ comingSoonDate: '2027-01-01' }),
     }));
-    mount(options, {
-      policies: new Map([
-        [options.rows[0].key, policy({ comingSoonDate: '2027-01-01' })],
-      ]),
-    });
+    mount(options);
     fireEvent.click(screen.getByText('더보기'));
 
     expect(screen.getByLabelText('재입고 예정일')).toHaveProperty(

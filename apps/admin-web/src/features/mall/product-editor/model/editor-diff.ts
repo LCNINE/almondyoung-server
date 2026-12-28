@@ -1,24 +1,21 @@
 import type { QuantityDiscountDto } from '@/lib/pricing/quantity-discount';
-import type { StockPolicyDto } from '@/lib/types/dto/matching';
 import type {
   PricingRulesResponseDto,
   ProductAddonView,
 } from '@/lib/types/dto/products';
 import type { ProductOptionGroupFormRow } from '../../products-detail/components/options/product-options-model';
 import {
-  toHeldKey,
   toLinks,
   toLinksKey,
-  type HeldField,
   type LoadedVersion,
-  type RefusedEdits,
+  type OptionConflict,
 } from '../lib/save-plan';
 import { toEditorDraft, type EditorDraft } from './editor-draft';
 import type { EditorRow } from './editor-row';
 import { readRowPhotos } from './option-photos';
 import { bySortOrder } from './option-values';
 import { calculatePrices, readTablePrices } from './price-rules';
-import { hasPolicyChange, readSale } from './sale-mode';
+import { toMatchingPolicy, type FullPolicy } from './sale-mode';
 import { labelOfSaleMode } from './sale-mode-labels';
 
 export type EditorChange = {
@@ -67,7 +64,7 @@ function compareText(
   label: string,
   before: string,
   after: string
-): EditorChange[] {
+): ValueChange[] {
   return before === after ? [] : [{ label, before, after }];
 }
 
@@ -123,7 +120,9 @@ export function compareStock(
   old: EditorRow,
   row: EditorRow
 ): { before: string; after: string } | null {
-  if (toLinksKey(toLinks(old)) === toLinksKey(toLinks(row))) {
+  const [oldKey, key] = [old, row].map((side) => toLinksKey(toLinks(side)));
+
+  if (oldKey === key) {
     return null;
   }
 
@@ -132,10 +131,12 @@ export function compareStock(
     oldSkus.some((sku) => sku.name === name && sku.id !== id)
   );
 
-  return {
-    before: describeStock(old, needsCode),
-    after: describeStock(row, needsCode),
-  };
+  const before = describeStock(old, needsCode);
+  const after = describeStock(row, needsCode);
+
+  return before === after
+    ? { before: `${before} · ${oldKey}`, after: `${after} · ${key}` }
+    : { before, after };
 }
 
 export function describeSaleMode({
@@ -147,104 +148,69 @@ export function describeSaleMode({
   return date ? `${label} (${date})` : label;
 }
 
-type HeldValue = { row: EditorRow; policy: StockPolicyDto };
-
-const HELD_LABELS: Record<HeldField, string> = {
-  links: '재고 연결',
-  sale: '판매 방식',
-  restock: '재입고 예정일',
-  discontinuing: '단종 예정 표시',
-};
-
-function describePolicy(
-  field: HeldField,
-  policy: StockPolicyDto,
-  withFlags: boolean
-): string {
-  const { restockDate, restockApproximate, discontinuing } = policy;
-
-  if (field === 'discontinuing') {
-    return toOnOff(discontinuing ?? false);
-  }
-
-  if (field === 'restock') {
-    return `${restockDate ?? '없음'}${restockApproximate ? ' (대략적인 일정)' : ''}`;
-  }
-
-  const { saleMode, date } = readSale(policy);
-  const label = describeSaleMode({
-    saleMode,
-    date: saleMode === 'comingSoon' ? date : null,
-  });
-
-  return withFlags
-    ? `${label} (선판매 ${toOnOff(policy.preStockSellable)}, 항상 판매 ${toOnOff(policy.alwaysSellableZeroStock)})`
-    : label;
+function describeRestock({
+  restockDate,
+  restockApproximate,
+}: FullPolicy): string {
+  return `${restockDate ?? '없음'}${restockApproximate ? ' (대략적인 일정)' : ''}`;
 }
 
-export function compareHeldField(
-  field: HeldField,
-  current: HeldValue,
-  mine: HeldValue
-): { label: string; before: string; after: string } {
-  const label = HELD_LABELS[field];
+export type ValueChange = { label: string; before: string; after: string };
 
-  if (field === 'links') {
-    const [before, after] = [current.row, mine.row].map((row) =>
-      describeStock(row)
+export function compareOption(old: EditorRow, row: EditorRow): ValueChange[] {
+  const stock = compareStock(old, row);
+  const [was, now] = [old, row].map(toMatchingPolicy);
+  const isPreStockImplied =
+    old.saleMode !== row.saleMode &&
+    [old, row].every(({ saleMode }) =>
+      ['stock', 'backorder'].includes(saleMode)
     );
-    const stock = compareStock(current.row, mine.row) ?? { before, after };
 
-    return stock.before === stock.after
-      ? {
-          label,
-          before: `${before} · ${toLinksKey(toLinks(current.row))}`,
-          after: `${after} · ${toLinksKey(toLinks(mine.row))}`,
-        }
-      : { label, ...stock };
-  }
-
-  const [now, own] = [readSale(current.policy), readSale(mine.policy)];
-  const withFlags =
-    now.saleMode === own.saleMode &&
-    (now.saleMode !== 'comingSoon' || now.date === own.date) &&
-    hasPolicyChange(current.policy, mine.policy, 'sale');
-
-  return {
-    label,
-    before: describePolicy(field, current.policy, withFlags),
-    after: describePolicy(field, mine.policy, withFlags),
-  };
+  return [
+    ...(stock ? [{ label: '재고 연결', ...stock }] : []),
+    ...compareText(
+      '판매 방식',
+      labelOfSaleMode(old.saleMode),
+      labelOfSaleMode(row.saleMode)
+    ),
+    ...compareText(
+      '출시일',
+      was.comingSoonDate ?? '없음',
+      now.comingSoonDate ?? '없음'
+    ),
+    ...compareText('재입고 예정일', describeRestock(was), describeRestock(now)),
+    ...(isPreStockImplied
+      ? []
+      : compareText(
+          '선판매',
+          toOnOff(was.preStockSellable),
+          toOnOff(now.preStockSellable)
+        )),
+    ...compareText(
+      '항상 판매',
+      toOnOff(was.alwaysSellableZeroStock),
+      toOnOff(now.alwaysSellableZeroStock)
+    ),
+    ...compareText(
+      '단종 예정 표시',
+      toOnOff(was.discontinuing),
+      toOnOff(now.discontinuing)
+    ),
+  ];
 }
 
 export type ChangedOption = {
   key: string;
   label: string;
-  before: string;
-  after: string;
+  values: ValueChange[];
 };
 
-export function nameField(row: EditorRow, field: string): string {
-  return `${row.label || '이 상품'} ${field}`;
-}
-
-export function listOptions(edits: RefusedEdits[]): ChangedOption[] {
-  return edits.flatMap(({ fields, row, current, policy }) =>
-    fields.map((field) => {
-      const { label, before, after } = compareHeldField(
-        field,
-        { row: current, policy: policy.current },
-        { row, policy: policy.mine }
-      );
-
-      return {
-        key: toHeldKey(row.variantId ?? '', field),
-        label: nameField(row, label),
-        before,
-        after,
-      };
-    })
-  );
+export function listOptions(conflicts: OptionConflict[]): ChangedOption[] {
+  return conflicts.map(({ row, current, item }) => ({
+    key: item.variantId,
+    label: row.label || '이 상품',
+    values: compareOption(current, row),
+  }));
 }
 
 function toRowId(row: EditorRow, groups: ProductOptionGroupFormRow[]): string {
@@ -507,20 +473,6 @@ function compareRules(
   );
 }
 
-function compareStockFields(old: EditorRow, row: EditorRow): EditorChange[] {
-  const stock = compareStock(old, row);
-
-  return [
-    ...(stock ? [{ label: '재고 연결', ...stock }] : []),
-    ...compareText('판매 방식', describeSaleMode(old), describeSaleMode(row)),
-    ...compareText(
-      '단종 예정 표시',
-      toOnOff(old.discontinuing),
-      toOnOff(row.discontinuing)
-    ),
-  ];
-}
-
 function compareRow(
   old: EditorRow,
   row: EditorRow,
@@ -540,7 +492,7 @@ function compareRow(
         ]
       : []),
     ...(shown.stock
-      ? compareStockFields(old, row).map((change) => ({
+      ? compareOption(old, row).map((change) => ({
           ...change,
           label: labelOf(change.label),
         }))

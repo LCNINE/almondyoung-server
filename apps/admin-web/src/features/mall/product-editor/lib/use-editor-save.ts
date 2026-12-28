@@ -31,12 +31,11 @@ import { readMatchings } from './load-editor';
 import type {
   HeldChoice,
   HeldChoices,
-  HiddenEdit,
-  KeptPolicies,
   HeldInput,
   NewSkuRequest,
   HeldStockPlan,
-  RefusedEdits,
+  LoadedVersion,
+  OptionConflict,
   StepAccess,
 } from './save-plan';
 import { createSaveQueue, type SaveState } from './save-queue';
@@ -67,12 +66,12 @@ type EditorSave = {
   getDraftError: () => unknown;
   isAppliedElsewhere: () => boolean;
   isTakenOver: () => boolean;
-  getLinkConflicts: () => RefusedEdits[];
-  chooseLinks: (variantId: string, choice: HeldChoice) => void;
+  getLive: () => LoadedVersion | undefined;
+  getLinkConflicts: () => OptionConflict[];
+  chooseLinks: (variantId: string, choice: HeldChoice) => Promise<void>;
   hasHeldStock: () => boolean;
-  listHiddenRestocks: () => HiddenEdit[];
   planHeldStock: () => Promise<HeldStockPlan>;
-  chooseHeldStock: (choices: HeldChoices) => KeptPolicies;
+  chooseHeldStock: (choices: HeldChoices) => Promise<void>;
   reportRefusal: (error: unknown) => void;
   settleHeldStock: () => void;
 };
@@ -277,10 +276,14 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
   );
 
   const chooseLinks = useCallback(
-    (variantId: string, choice: HeldChoice) => {
-      saver.chooseLinks(variantId, choice);
-      queue.schedule();
-    },
+    (variantId: string, choice: HeldChoice) =>
+      queue.runBetween(() => saver.chooseLinks(variantId, choice)),
+    [queue, saver]
+  );
+
+  const chooseHeldStock = useCallback(
+    (choices: HeldChoices) =>
+      queue.runBetween(() => saver.chooseHeldStock(choices)),
     [queue, saver]
   );
 
@@ -305,12 +308,12 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
     getDraftError: saver.getDraftError,
     isAppliedElsewhere: saver.isAppliedElsewhere,
     isTakenOver: saver.isTakenOver,
+    getLive: saver.getLive,
     getLinkConflicts: saver.getLinkConflicts,
     chooseLinks,
     hasHeldStock: saver.hasHeldStock,
-    listHiddenRestocks: saver.listHiddenRestocks,
     planHeldStock: saver.planHeldStock,
-    chooseHeldStock: saver.chooseHeldStock,
+    chooseHeldStock,
     reportRefusal,
     settleHeldStock: saver.settleHeldStock,
   };

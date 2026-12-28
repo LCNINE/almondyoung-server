@@ -18,45 +18,38 @@ import { parseServerError } from '@/lib/api/server-error';
 import type { NamedSku } from '../model/match-sku';
 import { readTakenNames, type TakenName } from '../model/new-sku';
 import { isUnlinked } from '../model/stock-links';
-import { readLinkConflicts } from './apply-refusals';
+import { readChangedVariants } from './apply-refusals';
 import { explainSkuError } from './find-skus';
 import {
   acceptMatchings,
-  acceptReadMatchings,
   acceptStatuses,
   acceptVersion,
   assignIds,
-  compareHeld,
-  decideHeld,
-  decideLinks,
   createSavedState,
   findHeld,
-  forgetReplaced,
-  listHiddenRestocks,
-  listLinkConflicts,
-  noteLinkConflicts,
-  planHeldMatchings,
+  listConflicts,
+  listHeld,
+  noteConflicts,
+  planHeld,
   planMatchings,
   planPrices,
   planStatuses,
   planVersion,
   refuseMatchings,
   restoreSaved,
+  settleOption,
   submitMatchings,
   submitVersion,
-  trackVariants,
   type EditorForm,
   type HeldChoice,
   type HeldChoices,
-  type HiddenEdit,
-  type KeptPolicies,
   type HeldInput,
-  type HeldPlan,
   type HeldStock,
   type HeldStockPlan,
-  type RefusedEdits,
   type LoadedEditor,
+  type LoadedVersion,
   type NewSkuRequest,
+  type OptionConflict,
   type SaveStep,
   type StepAccess,
 } from './save-plan';
@@ -119,12 +112,12 @@ type EditorSaver = {
   getDraftError: () => unknown;
   isAppliedElsewhere: () => boolean;
   isTakenOver: () => boolean;
-  getLinkConflicts: () => RefusedEdits[];
+  getLive: () => LoadedVersion | undefined;
+  getLinkConflicts: () => OptionConflict[];
   chooseLinks: (variantId: string, choice: HeldChoice) => void;
   hasHeldStock: () => boolean;
-  listHiddenRestocks: () => HiddenEdit[];
   planHeldStock: () => Promise<HeldStockPlan>;
-  chooseHeldStock: (choices: HeldChoices) => KeptPolicies;
+  chooseHeldStock: (choices: HeldChoices) => void;
   noteRefusal: (error: unknown) => boolean;
   settleHeldStock: () => void;
 };
@@ -187,10 +180,8 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
   let isAppliedElsewhere = false;
   let unknownCreation: Creation | null = null;
   let isHeldSettled = false;
-  let conflicts: {
-    refused: RefusedEdits[];
-    items: VariantMatchingBatchItemDto[];
-  } = { refused: [], items: [] };
+  let refused: OptionConflict[] = [];
+  let live = loaded.live;
   let isTakenOver = false;
 
   function stopWhenTakenOver(error: unknown): never {
@@ -211,17 +202,9 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
 
   function withServerIds(form: EditorForm): EditorForm {
     const current = saved;
+    updateForm((before) => assignIds(before, current));
 
-    function assign(before: EditorForm): EditorForm {
-      const after = assignIds(before, current);
-      saved = trackVariants(saved, before, after);
-
-      return after;
-    }
-
-    updateForm(assign);
-
-    return assign(form);
+    return assignIds(form, current);
   }
 
   function settleOptions(isConfirmed: boolean) {
@@ -238,8 +221,6 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
       return;
     }
 
-    const keptKeys = new Set(sent.form.rows.map((row) => row.key));
-    saved = forgetReplaced(saved, keptKeys);
     sent.dropGone();
   }
 
@@ -249,7 +230,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
       planStatuses(form, saved).length > 0 ||
       planPrices(form, saved) !== null ||
       planMatchings(form, saved, masterId).length > 0 ||
-      planHeldMatchings(form, saved, masterId).length > 0
+      listHeld({ form, saved }).length > 0
     );
   }
 
@@ -482,8 +463,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
           saved = refuseMatchings(saved, items, retriedIds);
         }
 
-        const conflicts = readLinkConflicts(error);
-        const asked = new Set(conflicts.map(({ variantId }) => variantId));
+        const asked = new Set(readChangedVariants(error));
         const rest = items.filter(({ variantId }) => !asked.has(variantId));
 
         if (rest.length === items.length) {
@@ -493,7 +473,8 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
           throw error;
         }
 
-        saved = noteLinkConflicts(saved, conflicts);
+        const stored = await api.readMatchings([...asked]);
+        saved = noteConflicts(saved, stored);
         items = rest;
       }
     }
@@ -513,53 +494,52 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     }
   }
 
-  async function readHeldPlans(): Promise<{
-    plans: HeldPlan[];
-    items: VariantMatchingBatchItemDto[];
-  }> {
-    const held: HeldStock = { form: assignIds(getForm(), saved), saved };
-    const ids = [
-      ...new Set([
-        ...planHeldMatchings(held.form, held.saved, masterId).map(
-          (item) => item.variantId
-        ),
-        ...held.saved.decided.keys(),
-      ]),
-    ];
-    const items: VariantMatchingBatchItemDto[] = [];
-
-    for (const part of chunk(ids, STATUS_CHUNK)) {
-      assertAccess('matching');
-      items.push(...(await api.readMatchings(part)));
-    }
-
-    return { plans: compareHeld(held, items), items };
-  }
-
-  function chooseHeldStock(choices: HeldChoices): KeptPolicies {
+  function settle(
+    conflicts: OptionConflict[],
+    choices: ReadonlyMap<string, HeldChoice>
+  ) {
     const before = saved;
-    const { refused, items } = conflicts;
+    const chosen = conflicts.flatMap(({ item, twin }) => {
+      const choice = choices.get(item.variantId);
+
+      return choice ? [{ item, twin, choice }] : [];
+    });
     const decide = (form: EditorForm) =>
-      decideHeld({ form, saved: before }, refused, items, choices);
+      chosen.reduce<HeldStock>(
+        (held, { item, choice }) => settleOption(held, item, choice),
+        { form: assignIds(form, before), saved: before }
+      );
+    const twins = new Map(chosen.map(({ twin }) => [twin?.variantId, twin]));
 
     saved = decide(getForm()).saved;
     updateForm((form) => decide(form).form);
-
-    return new Map(
-      [...saved.decided].map(([variantId, { policy }]) => [variantId, policy])
-    );
+    live = live && {
+      ...live,
+      matchings:
+        live.matchings?.map((item) => twins.get(item.variantId) ?? item) ??
+        null,
+    };
   }
 
   async function planHeldStock(): Promise<HeldStockPlan> {
-    const { plans, items } = await readHeldPlans();
-    const refused = plans.flatMap((plan) => plan.refused ?? []);
+    const held: HeldStock = { form: assignIds(getForm(), saved), saved };
+    const ids = new Set(
+      listHeld(held).flatMap(({ variantId, liveId }) => [variantId, liveId])
+    );
+    const items = new Map<string, VariantMatchingBatchItemDto>();
 
-    conflicts = { refused, items };
+    for (const part of chunk([...ids], STATUS_CHUNK)) {
+      assertAccess('matching');
 
-    return {
-      changes: plans.flatMap(({ change }) => change ?? []),
-      refused,
-    };
+      for (const item of await api.readMatchings(part)) {
+        items.set(item.variantId, item);
+      }
+    }
+
+    const plan = planHeld(held, items);
+    refused = plan.refused;
+
+    return plan;
   }
 
   return {
@@ -625,32 +605,23 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     isAppliedElsewhere: () => isAppliedElsewhere,
     isTakenOver: () => isTakenOver,
 
+    getLive: () => live,
+
     getLinkConflicts: () =>
-      listLinkConflicts({ form: assignIds(getForm(), saved), saved }),
+      listConflicts({ form: assignIds(getForm(), saved), saved }),
 
-    chooseLinks: (variantId, choice) => {
-      const before = saved;
-      const decide = (form: EditorForm) =>
-        decideLinks(
-          { form: assignIds(form, before), saved: before },
-          variantId,
-          choice
-        );
-
-      saved = decide(getForm()).saved;
-      updateForm((form) => decide(form).form);
-    },
+    chooseLinks: (variantId, choice) =>
+      settle(
+        listConflicts({ form: assignIds(getForm(), saved), saved }),
+        new Map([[variantId, choice]])
+      ),
 
     hasHeldStock: () =>
       !isHeldSettled &&
-      planHeldMatchings(assignIds(getForm(), saved), saved, masterId).length >
-        0,
-
-    listHiddenRestocks: () =>
-      listHiddenRestocks({ form: assignIds(getForm(), saved), saved }),
+      listHeld({ form: assignIds(getForm(), saved), saved }).length > 0,
 
     planHeldStock,
-    chooseHeldStock,
+    chooseHeldStock: (choices) => settle(refused, choices),
 
     noteRefusal: (error: unknown) => {
       if (parseServerError(error).code === 'DRAFT_OWNED_BY_OTHER') {

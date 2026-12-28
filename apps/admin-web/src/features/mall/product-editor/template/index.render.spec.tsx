@@ -151,6 +151,7 @@ jest.mock('../lib/use-editor-save', () => ({
       retry: mockFlush,
       getDraftError: () => null,
       isTakenOver: () => false,
+      getLive: () => undefined,
       getLinkConflicts: () => [],
       getUnknownRows: () => mockUnknownRows,
       hasHeldStock: () => false,

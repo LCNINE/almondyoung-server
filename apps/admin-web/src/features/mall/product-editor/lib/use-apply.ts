@@ -12,24 +12,21 @@ import {
 import {
   compareExtras,
   compareMembershipPurchase,
-  compareHeldField,
   listChanges,
   listOptions,
-  nameField,
   type ChangedOption,
   type EditorChange,
   type VersionExtras,
 } from '../model/editor-diff';
 import type { EditorDraft } from '../model/editor-draft';
-import type { EditorRow } from '../model/editor-row';
 import { getRemaining } from '../model/remaining';
 import { readNamedOptions } from './apply-refusals';
 import { nullWhenDenied } from './load-editor';
 import {
   type HeldChoices,
   type HeldStockPlan,
-  type HiddenEdit,
   type LoadedEditor,
+  type LoadedVersion,
 } from './save-plan';
 
 export type ApplyStep =
@@ -62,13 +59,13 @@ type Input = {
   loaded: LoadedEditor;
   versionId: string;
   getVersionId: () => string;
+  getLive: () => LoadedVersion | undefined;
   getDraft: () => EditorDraft;
   flush: () => Promise<void>;
   explainUnsaved: () => string[];
   isUnsettled: () => boolean;
-  listHiddenRestocks: () => HiddenEdit[];
   planHeldStock: () => Promise<HeldStockPlan>;
-  chooseHeldStock: (choices: HeldChoices) => void;
+  chooseHeldStock: (choices: HeldChoices) => Promise<void>;
   settleHeldStock: () => void;
   onApplied: () => void;
 };
@@ -134,27 +131,15 @@ function explainRefusal(
     : formatVersionLifecycleError(error);
 }
 
-function listRestocks(edits: HiddenEdit[]): EditorChange[] {
-  return edits.map(({ row, mine, current }) => {
-    const { label, ...change } = compareHeldField(
-      'restock',
-      { row, policy: current },
-      { row, policy: mine }
-    );
-
-    return { label: nameField(row, label), ...change };
-  });
-}
-
 export function useApply({
   loaded,
   versionId,
   getVersionId,
+  getLive,
   getDraft,
   flush,
   explainUnsaved,
   isUnsettled,
-  listHiddenRestocks,
   planHeldStock,
   chooseHeldStock,
   settleHeldStock,
@@ -247,8 +232,7 @@ export function useApply({
       (name) => `볼 권한이 없어서 비교하지 못했어요: ${name}`
     );
     const changes = [
-      ...listChanges(live, loaded, draft),
-      ...listRestocks(listHiddenRestocks()),
+      ...listChanges(getLive() ?? loaded, loaded, draft),
       ...(before && after ? compareExtras(before, after) : []),
     ];
 
@@ -413,8 +397,8 @@ export function useApply({
     },
     choose: (choices: HeldChoices) =>
       void runOnce(async () => {
-        chooseHeldStock(choices);
         setStep({ name: 'checking' });
+        await chooseHeldStock(choices);
         await check();
       }),
     confirm: () =>

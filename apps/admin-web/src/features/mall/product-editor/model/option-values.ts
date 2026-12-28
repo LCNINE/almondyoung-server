@@ -73,6 +73,7 @@ function inheritRow(row: EditorRow, source: EditorRow): EditorRow {
     saleMode: source.saleMode,
     date: source.date,
     discontinuing: source.discontinuing,
+    policy: source.policy,
     active: source.active,
   };
 }
@@ -82,7 +83,7 @@ type PickValues = (row: EditorRow) => Partial<EditorRow>;
 const SHARED_VALUES: PickValues[] = [
   ({ price }) => ({ price }),
   ({ membershipPrice }) => ({ membershipPrice }),
-  ({ saleMode, date }) => ({ saleMode, date }),
+  ({ saleMode, date, policy }) => ({ saleMode, date, policy }),
   ({ discontinuing }) => ({ discontinuing }),
   ({ active }) => ({ active }),
 ];

@@ -1,5 +1,3 @@
-import type { StockPolicyDto } from '@/lib/types/dto/matching';
-import type { KeptPolicies, LoadedEditor } from '../lib/save-plan';
 import type { EditorRow, SaleMode } from './editor-row';
 import type { NamedSku } from './match-sku';
 import type { PriceChange } from './money';
@@ -8,40 +6,6 @@ import { changeSaleMode } from './sale-mode';
 import { isUnlinked, withSku } from './stock-links';
 
 export type FillValues = PriceChange & { saleMode?: SaleMode };
-
-export type Policies = ReadonlyMap<string, StockPolicyDto>;
-
-export function keepPolicies(
-  policies: Policies,
-  rows: EditorRow[],
-  kept: KeptPolicies
-): Policies {
-  return new Map([
-    ...policies,
-    ...rows.flatMap((row): [string, StockPolicyDto][] => {
-      const policy = row.variantId && kept.get(row.variantId);
-
-      return policy ? [[row.key, policy]] : [];
-    }),
-  ]);
-}
-
-export function readPolicies(
-  rows: EditorRow[],
-  matchings: LoadedEditor['matchings']
-): Policies {
-  const policyByVariantId = new Map(
-    matchings?.map((item) => [item.variantId, item.stockPolicy])
-  );
-
-  return new Map(
-    rows.flatMap((row): [string, StockPolicyDto][] => {
-      const policy = row.variantId && policyByVariantId.get(row.variantId);
-
-      return policy ? [[row.key, policy]] : [];
-    })
-  );
-}
 
 function withChange(row: EditorRow, change: Partial<EditorRow>): EditorRow {
   const next = { ...row, ...change };
@@ -52,8 +16,7 @@ function withChange(row: EditorRow, change: Partial<EditorRow>): EditorRow {
 export function fillRows(
   rows: EditorRow[],
   keys: ReadonlySet<string>,
-  { saleMode, ...prices }: FillValues,
-  policies: Policies
+  { saleMode, ...prices }: FillValues
 ): EditorRow[] {
   return rows.map((row) => {
     if (!keys.has(row.key)) {
@@ -62,9 +25,7 @@ export function fillRows(
 
     const priced = withChange(row, prices);
 
-    return saleMode
-      ? changeSaleMode(priced, saleMode, policies.get(row.key))
-      : priced;
+    return saleMode ? changeSaleMode(priced, saleMode) : priced;
   });
 }
 
@@ -84,7 +45,9 @@ function revertRow(
   old: EditorRow,
   edited: EditorRow
 ): EditorRow {
-  const next = { ...row };
+  const isModeUndone =
+    old.saleMode !== edited.saleMode && row.saleMode === edited.saleMode;
+  const next = isModeUndone ? changeSaleMode(row, old.saleMode) : { ...row };
 
   if (row.price === edited.price) {
     next.price = old.price;
@@ -92,16 +55,6 @@ function revertRow(
 
   if (row.membershipPrice === edited.membershipPrice) {
     next.membershipPrice = old.membershipPrice;
-  }
-
-  if (old.saleMode !== edited.saleMode && row.saleMode === edited.saleMode) {
-    const sameKind =
-      (old.saleMode === 'comingSoon') === (edited.saleMode === 'comingSoon');
-    next.saleMode = old.saleMode;
-
-    if (!sameKind || row.date === edited.date) {
-      next.date = old.date;
-    }
   }
 
   if (!isSame(pickLinks, old, edited) && isSame(pickLinks, row, edited)) {

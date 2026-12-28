@@ -22,7 +22,7 @@ export function ChangedOptions({
       aria-label="적용하지 못한 값"
       className="flex max-h-[45vh] flex-col divide-y overflow-y-auto rounded-md border"
     >
-      {options.map(({ key, label, ...values }) => (
+      {options.map(({ key, label, values }) => (
         <li key={key} className="px-3 py-2 text-sm break-words">
           <fieldset disabled={disabled} className="flex flex-col gap-2">
             <legend className="mb-1 font-medium">{label}</legend>
@@ -36,7 +36,12 @@ export function ChangedOptions({
                   onChange={() => onChoose(key, choice)}
                 />
                 <span className="min-w-0">
-                  {name}: {values[field]}
+                  {name}
+                  {values.map((value) => (
+                    <span key={value.label} className="block text-gray-700">
+                      {value.label}: {value[field]}
+                    </span>
+                  ))}
                 </span>
               </label>
             ))}

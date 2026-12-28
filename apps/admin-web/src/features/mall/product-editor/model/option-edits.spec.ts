@@ -365,12 +365,9 @@ describe('되돌리기와 그 뒤에 고친 것', () => {
 describe('fillRows 와 revertRows', () => {
   it('품절로 바꾼 뒤 고친 재입고 예정일은 되돌려도 남는다', () => {
     const { rows: before } = setup(['가']);
-    const after = fillRows(
-      before,
-      new Set([before[0].key]),
-      { saleMode: 'soldOut' },
-      new Map()
-    );
+    const after = fillRows(before, new Set([before[0].key]), {
+      saleMode: 'soldOut',
+    });
     const later = after.map((row) => ({ ...row, date: '2027-05-05' }));
 
     expect(revertRows(later, before, after)).toEqual([
@@ -381,20 +378,17 @@ describe('fillRows 와 revertRows', () => {
   it('바뀌는 값이 없는 줄은 그대로 둔다', () => {
     const { rows } = priced(setup(['가', '나']));
 
-    expect(
-      fillRows(rows, new Set([rows[0].key]), { price: 1000 }, new Map())[0]
-    ).toBe(rows[0]);
+    expect(fillRows(rows, new Set([rows[0].key]), { price: 1000 })[0]).toBe(
+      rows[0]
+    );
     expect(pastePrices(rows, new Map([[rows[0].key, {}]]))[0]).toBe(rows[0]);
   });
 
   it('비운 값은 그대로 두고 고른 줄에만 넣는다', () => {
     const { rows } = priced(setup(['가', '나']));
-    const filled = fillRows(
-      rows,
-      new Set([rows[0].key]),
-      { membershipPrice: 500 },
-      new Map()
-    );
+    const filled = fillRows(rows, new Set([rows[0].key]), {
+      membershipPrice: 500,
+    });
 
     expect(filled[0]).toEqual({ ...rows[0], membershipPrice: 500 });
     expect(filled[1]).toBe(rows[1]);
@@ -402,12 +396,10 @@ describe('fillRows 와 revertRows', () => {
 
   it('되돌리면 그 뒤에 고친 값은 남긴다', () => {
     const { rows: before } = priced(setup(['가', '나']));
-    const after = fillRows(
-      before,
-      new Set(before.map((row) => row.key)),
-      { price: 100, saleMode: 'comingSoon' },
-      new Map()
-    );
+    const after = fillRows(before, new Set(before.map((row) => row.key)), {
+      price: 100,
+      saleMode: 'comingSoon',
+    });
     const later = after.map((row, index) => ({
       ...row,
       price: index === 0 ? 777 : row.price,
@@ -415,9 +407,9 @@ describe('fillRows 와 revertRows', () => {
       discontinuing: true,
     }));
 
-    expect(revertRows(later, before, after)).toEqual([
-      { ...before[0], price: 777, discontinuing: true },
-      { ...before[1], discontinuing: true },
+    expect(revertRows(later, before, after)).toMatchObject([
+      { price: 777, saleMode: 'backorder', date: null, discontinuing: true },
+      { price: 2000, saleMode: 'backorder', date: null, discontinuing: true },
     ]);
   });
 });

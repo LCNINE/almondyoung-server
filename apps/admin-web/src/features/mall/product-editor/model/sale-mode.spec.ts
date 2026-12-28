@@ -2,6 +2,7 @@ import type { StockPolicyDto } from '@/lib/types/dto/matching';
 import type { EditorRow, SaleMode } from './editor-row';
 import {
   changeSaleMode,
+  readSale,
   readSaleDate,
   readSaleMode,
   toMatchingPolicy,
@@ -39,11 +40,7 @@ function policy(patch: Partial<StockPolicyDto> = {}): StockPolicyDto {
 }
 
 function load(original: StockPolicyDto): EditorRow {
-  return row({
-    saleMode: readSaleMode(original),
-    date: readSaleDate(original),
-    discontinuing: original.discontinuing ?? false,
-  });
+  return row(readSale(original));
 }
 
 describe('readSaleMode', () => {
@@ -79,25 +76,26 @@ describe('toMatchingPolicy', () => {
   const flags = { preStockSellable: true, alwaysSellableZeroStock: true };
 
   it('재고만큼만 판매로 바꾸면 두 값을 끈다', () => {
-    expect(toMatchingPolicy(row({ saleMode: 'stock' }), policy(flags))).toEqual(
-      policy()
-    );
+    expect(toMatchingPolicy(row({ policy: policy(flags) }))).toEqual(policy());
   });
 
   it('재고 없어도 주문 받기로 바꾸면 preStockSellable 만 켠다', () => {
-    expect(toMatchingPolicy(row({ saleMode: 'backorder' }), policy())).toEqual(
-      policy({ preStockSellable: true })
-    );
+    expect(
+      toMatchingPolicy(row({ saleMode: 'backorder', policy: policy() }))
+    ).toEqual(policy({ preStockSellable: true }));
   });
 
   it('출시 예정으로 바꾸면 두 값은 두고 출시일을 보낸다', () => {
     expect(
       toMatchingPolicy(
-        row({ saleMode: 'comingSoon', date: '2027-03-01' }),
-        policy({
-          ...flags,
-          restockDate: '2027-02-01',
-          restockApproximate: true,
+        row({
+          saleMode: 'comingSoon',
+          date: '2027-03-01',
+          policy: policy({
+            ...flags,
+            restockDate: '2027-02-01',
+            restockApproximate: true,
+          }),
         })
       )
     ).toEqual(
@@ -113,7 +111,7 @@ describe('toMatchingPolicy', () => {
 
   it('품절로 표시로 바꾸면 두 값은 둔다', () => {
     expect(
-      toMatchingPolicy(row({ saleMode: 'soldOut' }), policy(flags))
+      toMatchingPolicy(row({ saleMode: 'soldOut', policy: policy(flags) }))
     ).toEqual(
       policy({ ...flags, availabilityOverride: 'manual_out_of_stock' })
     );
@@ -141,7 +139,7 @@ describe('toMatchingPolicy', () => {
   it.each(originals)('%j 를 안 바꾸면 그대로 나간다', (patch) => {
     const original = policy(patch);
 
-    expect(toMatchingPolicy(load(original), original)).toEqual(original);
+    expect(toMatchingPolicy(load(original))).toEqual(original);
   });
 
   it('재입고 예정일을 새로 고르면 대략 표시를 끈다', () => {
@@ -150,9 +148,9 @@ describe('toMatchingPolicy', () => {
       restockApproximate: true,
     });
 
-    expect(toMatchingPolicy(row({ date: '2027-02-15' }), original)).toEqual(
-      policy({ restockDate: '2027-02-15' })
-    );
+    expect(
+      toMatchingPolicy(row({ date: '2027-02-15', policy: original }))
+    ).toEqual(policy({ restockDate: '2027-02-15' }));
   });
 
   it('재입고 예정일을 지우면 날짜와 대략 표시가 함께 지워진다', () => {
@@ -161,46 +159,65 @@ describe('toMatchingPolicy', () => {
       restockApproximate: true,
     });
 
-    expect(toMatchingPolicy(row({ date: null }), original)).toEqual(policy());
+    expect(toMatchingPolicy(row({ date: null, policy: original }))).toEqual(
+      policy()
+    );
   });
 
   it('단종 예정은 줄의 값을 보낸다', () => {
-    expect(toMatchingPolicy(row({ discontinuing: true }), policy())).toEqual(
-      policy({ discontinuing: true })
-    );
+    expect(
+      toMatchingPolicy(row({ discontinuing: true, policy: policy() }))
+    ).toEqual(policy({ discontinuing: true }));
   });
 });
 
 describe('changeSaleMode', () => {
-  const original = policy({
-    comingSoonDate: '2027-01-01',
-    restockDate: '2027-02-01',
-  });
-
-  it('출시 예정으로 바꾸면 원래 출시일을 쓰고 재입고 예정일을 옮기지 않는다', () => {
-    const before = row({ date: '2027-03-03' });
-
-    expect(changeSaleMode(before, 'comingSoon', original).date).toBe(
-      '2027-01-01'
+  it('판매 방식을 바꿨다 되돌리면 마지막에 쓴 날짜가 나온다', () => {
+    const opened = load(policy({ restockDate: '2027-01-10' }));
+    const soon = changeSaleMode(
+      { ...opened, date: '2027-01-20' },
+      'comingSoon'
     );
-    expect(changeSaleMode(before, 'comingSoon', policy()).date).toBeNull();
-    expect(changeSaleMode(before, 'comingSoon', undefined).date).toBeNull();
+    const back = changeSaleMode({ ...soon, date: '2027-03-01' }, 'stock');
+
+    expect(back.date).toBe('2027-01-20');
+    expect(changeSaleMode(back, 'comingSoon').date).toBe('2027-03-01');
   });
 
-  it('출시 예정에서 벗어나면 원래 재입고 예정일을 쓰고 출시일을 옮기지 않는다', () => {
-    const before = row({ saleMode: 'comingSoon', date: '2027-03-03' });
+  it('쓴 적 없는 날짜는 비우고, 다른 뜻의 날짜를 옮기지 않는다', () => {
+    const stock = row({ date: '2027-03-03', policy: policy() });
+    const soon = row({ ...stock, saleMode: 'comingSoon' });
 
-    expect(changeSaleMode(before, 'stock', original).date).toBe('2027-02-01');
-    expect(changeSaleMode(before, 'soldOut', policy()).date).toBeNull();
+    expect(changeSaleMode(stock, 'comingSoon').date).toBeNull();
+    expect(changeSaleMode(soon, 'soldOut').date).toBeNull();
+  });
+
+  it('출시 예정으로 바꿔도 바꾸기 전에 쓴 재입고 예정일을 지킨다', () => {
+    const opened = load(
+      policy({ restockDate: '2027-02-01', restockApproximate: true })
+    );
+
+    expect(toMatchingPolicy(changeSaleMode(opened, 'comingSoon'))).toEqual(
+      policy({
+        availabilityOverride: 'coming_soon',
+        restockDate: '2027-02-01',
+        restockApproximate: true,
+      })
+    );
+    expect(
+      toMatchingPolicy(
+        changeSaleMode({ ...opened, date: '2027-02-09' }, 'comingSoon')
+      )
+    ).toMatchObject({ restockDate: '2027-02-09', restockApproximate: false });
   });
 
   it('날짜의 뜻이 그대로면 쓴 날짜를 지킨다', () => {
     const before = row({ date: '2027-03-03' });
 
-    expect(changeSaleMode(before, 'soldOut', original)).toEqual({
+    expect(changeSaleMode(before, 'soldOut')).toEqual({
       ...before,
       saleMode: 'soldOut',
     });
-    expect(changeSaleMode(before, 'stock', original)).toBe(before);
+    expect(changeSaleMode(before, 'stock')).toBe(before);
   });
 });

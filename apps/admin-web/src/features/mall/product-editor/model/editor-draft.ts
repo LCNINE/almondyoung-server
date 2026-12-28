@@ -1,4 +1,3 @@
-import type { VariantMatchingBatchItemDto } from '@/lib/types/dto/matching';
 import {
   toBasicInformationFormValues,
   toBasicInformationUpdateDto,
@@ -13,6 +12,7 @@ import {
   assignIds,
   createSavedState,
   readPhotos,
+  readStored,
   toVersionDetail,
   type EditorForm,
   type LoadedEditor,
@@ -20,8 +20,6 @@ import {
 import type { EditorRow } from './editor-row';
 import { carryRows, type RowState } from './option-values';
 import { readTablePrices } from './price-rules';
-import { readSaleDate, readSaleMode } from './sale-mode';
-import { readLinks } from './stock-links';
 
 export type EditorDraft = {
   info: BasicInformationFormValues;
@@ -32,17 +30,6 @@ export type EditorDraft = {
   rows: EditorRow[];
   gone: RowState['gone'];
 };
-
-function readMatching(item: VariantMatchingBatchItemDto): Partial<EditorRow> {
-  const { stockPolicy } = item;
-
-  return {
-    ...readLinks(item),
-    saleMode: readSaleMode(stockPolicy),
-    date: readSaleDate(stockPolicy),
-    discontinuing: stockPolicy.discontinuing ?? false,
-  };
-}
 
 function toRows(
   loaded: LoadedEditor,
@@ -76,7 +63,7 @@ function toRows(
       {
         ...row,
         ...prices?.get(row.variantId),
-        ...(matching && readMatching(matching)),
+        ...(matching && readStored(matching)),
         active: !inactiveIds.has(row.variantId),
       },
     ];

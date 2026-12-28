@@ -374,7 +374,6 @@ export interface BulkUpsertMatchingItemDto {
   masterId?: string | null;
   expectedLinks?: HeldStockLinkDto[];
   expectNotLive?: boolean;
-  keepUnlinked?: boolean;
 }
 
 export interface HeldStockLinkDto {

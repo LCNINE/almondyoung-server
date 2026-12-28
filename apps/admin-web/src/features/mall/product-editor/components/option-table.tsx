@@ -27,7 +27,11 @@ import type { ProductOptionGroupFormRow } from '../../products-detail/components
 import { scrollBehavior } from '../lib/drag-motion';
 import type { NewSkuResult } from '../lib/editor-saver';
 import type { CreateSkusResult } from '../lib/use-editor-save';
-import type { HeldChoice, NewSkuRequest, RefusedEdits } from '../lib/save-plan';
+import type {
+  HeldChoice,
+  NewSkuRequest,
+  OptionConflict,
+} from '../lib/save-plan';
 import type { ReportWork } from '../../use-report-work';
 import type { ChangeOptions } from '../lib/use-photo-batch';
 import { listOptions } from '../model/editor-diff';
@@ -44,7 +48,6 @@ import {
   pastePrices,
   revertRows,
   type FillValues,
-  type Policies,
 } from '../model/row-edits';
 import {
   countFilters,
@@ -91,8 +94,8 @@ export type NewSkus = {
 };
 
 export type LinkConflicts = {
-  edits: RefusedEdits[];
-  choose: (variantId: string, choice: HeldChoice) => void;
+  edits: OptionConflict[];
+  choose: (variantId: string, choice: HeldChoice) => Promise<void>;
 };
 
 type StockDialog = { scope: RowScope } & (
@@ -107,7 +110,6 @@ type Props = {
   rows: EditorRow[];
   newSkus: NewSkus;
   linkConflicts?: LinkConflicts;
-  policies: Policies;
   liveRows?: ReadonlyMap<string, EditorRow>;
   hasLivePrices?: boolean;
   bundleHref?: string;
@@ -128,7 +130,6 @@ export function OptionTable({
   rows,
   newSkus,
   linkConflicts,
-  policies,
   liveRows,
   hasLivePrices = false,
   bundleHref,
@@ -184,7 +185,6 @@ export function OptionTable({
   const latest = useRef({
     visible,
     photos,
-    policies,
     productName,
     onOpenPricing,
     recheck,
@@ -194,7 +194,6 @@ export function OptionTable({
     latest.current = {
       visible,
       photos,
-      policies,
       productName,
       onOpenPricing,
       recheck,
@@ -299,9 +298,7 @@ export function OptionTable({
     const actions: RowActions = {
       edit: (key, change) => editRow(key, (row) => ({ ...row, ...change })),
       changeSaleMode: (key, saleMode) =>
-        editRow(key, (row) =>
-          changeSaleMode(row, saleMode, latest.current.policies.get(key))
-        ),
+        editRow(key, (row) => changeSaleMode(row, saleMode)),
       paste: pasteFrom,
       focusBelow: (key, field) => {
         const shown = latest.current.visible;
@@ -401,7 +398,7 @@ export function OptionTable({
     const keys = new Set(targets.map((row) => row.key));
 
     editWithUndo(`옵션 ${keys.size}개에 넣었어요.`, (current) =>
-      fillRows(current, keys, values, policies)
+      fillRows(current, keys, values)
     );
     setSelection(NOTHING);
   }
@@ -430,7 +427,8 @@ export function OptionTable({
 
     return (
       option &&
-      variantId && (
+      variantId &&
+      linkConflicts && (
         <TableRow className="bg-gray-50 hover:bg-gray-50">
           <TableCell />
           <TableCell
@@ -439,7 +437,7 @@ export function OptionTable({
           >
             <LinkConflict
               option={option}
-              onChoose={(choice) => linkConflicts?.choose(variantId, choice)}
+              onChoose={(choice) => linkConflicts.choose(variantId, choice)}
             />
           </TableCell>
         </TableRow>

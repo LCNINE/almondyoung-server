@@ -26,48 +26,19 @@ export function readSaleDate(policy: StockPolicyDto): string | null {
   return date ?? null;
 }
 
-export type PolicyField = 'sale' | 'restock' | 'discontinuing';
-
 export type FullPolicy = Required<StockPolicyDto>;
 
-export type HeldDecision<Field extends string> = {
-  policy: FullPolicy;
-  fields: ReadonlySet<Field>;
+export const NEW_POLICY: FullPolicy = {
+  preStockSellable: true,
+  alwaysSellableZeroStock: false,
+  availabilityOverride: null,
+  comingSoonDate: null,
+  restockDate: null,
+  restockApproximate: false,
+  discontinuing: false,
 };
 
-export type HeldPolicy = {
-  patch: Partial<StockPolicyDto>;
-  seen: Partial<StockPolicyDto>;
-  merged: FullPolicy;
-  mine: FullPolicy;
-  current: FullPolicy;
-  refused: PolicyField[];
-};
-
-type ReadPolicy = (policy: FullPolicy) => Partial<StockPolicyDto>;
-
-const POLICY_UNITS: Record<PolicyField, ReadPolicy> = {
-  sale: ({
-    availabilityOverride,
-    comingSoonDate,
-    preStockSellable,
-    alwaysSellableZeroStock,
-  }) => ({
-    availabilityOverride,
-    comingSoonDate,
-    preStockSellable,
-    alwaysSellableZeroStock,
-  }),
-  restock: ({ restockDate, restockApproximate }) => ({
-    restockDate,
-    restockApproximate,
-  }),
-  discontinuing: ({ discontinuing }) => ({ discontinuing }),
-};
-
-const POLICY_FIELDS: PolicyField[] = ['sale', 'restock', 'discontinuing'];
-
-function normalize(policy: StockPolicyDto): FullPolicy {
+export function toFullPolicy(policy: StockPolicyDto): FullPolicy {
   const isComingSoon = readSaleMode(policy) === 'comingSoon';
 
   return {
@@ -83,98 +54,19 @@ function normalize(policy: StockPolicyDto): FullPolicy {
 
 export function readSale(
   policy: StockPolicyDto
-): Pick<EditorRow, 'saleMode' | 'date' | 'discontinuing'> {
+): Pick<EditorRow, 'saleMode' | 'date' | 'discontinuing' | 'policy'> {
   return {
     saleMode: readSaleMode(policy),
     date: readSaleDate(policy),
     discontinuing: policy.discontinuing ?? false,
+    policy: {
+      ...toFullPolicy(policy),
+      comingSoonDate: policy.comingSoonDate ?? null,
+    },
   };
 }
 
-export function readRowPolicy(
-  row: EditorRow,
-  kept: StockPolicyDto
-): FullPolicy {
-  return normalize({ ...kept, ...toMatchingPolicy(row, kept) });
-}
-
-export function hasPolicyChange(
-  old: StockPolicyDto,
-  policy: StockPolicyDto,
-  field?: PolicyField
-): boolean {
-  const fields = field ? [field] : POLICY_FIELDS;
-
-  return fields.some((name) => {
-    const [before, after] = [old, policy].map((value) =>
-      JSON.stringify(POLICY_UNITS[name](normalize(value)))
-    );
-
-    return before !== after;
-  });
-}
-
-export function takePolicyFields(
-  policy: FullPolicy,
-  from: FullPolicy,
-  fields: PolicyField[]
-): FullPolicy {
-  return fields.reduce(
-    (taken, field) => ({ ...taken, ...POLICY_UNITS[field](from) }),
-    policy
-  );
-}
-
-export function mergeHeldPolicy(
-  row: EditorRow,
-  base: StockPolicyDto,
-  now: StockPolicyDto,
-  decision?: HeldDecision<string>
-): HeldPolicy {
-  const was = normalize(base);
-  const current = normalize(now);
-  const edited = readRowPolicy(row, decision?.policy ?? base);
-  const refused: PolicyField[] = [];
-  let mine = current;
-  let patch: Partial<StockPolicyDto> = {};
-  let seen: Partial<StockPolicyDto> = {};
-
-  for (const field of POLICY_FIELDS) {
-    const isDecided = decision?.fields.has(field) ?? false;
-    const isEdited = isDecided || hasPolicyChange(was, edited, field);
-    const isPending = isEdited && hasPolicyChange(current, edited, field);
-    const isRefused = isPending && hasPolicyChange(was, current, field);
-
-    if (isEdited) {
-      mine = takePolicyFields(mine, edited, [field]);
-    }
-
-    if (isRefused) {
-      refused.push(field);
-    } else if (isPending) {
-      patch = { ...patch, ...POLICY_UNITS[field](edited) };
-    }
-
-    if (isDecided || (isPending && !isRefused)) {
-      seen = { ...seen, ...POLICY_UNITS[field](current) };
-    }
-  }
-
-  return {
-    patch,
-    seen,
-    merged: { ...current, ...patch },
-    mine,
-    current,
-    refused,
-  };
-}
-
-export function changeSaleMode(
-  row: EditorRow,
-  saleMode: SaleMode,
-  original: StockPolicyDto | undefined
-): EditorRow {
+export function changeSaleMode(row: EditorRow, saleMode: SaleMode): EditorRow {
   if (row.saleMode === saleMode) {
     return row;
   }
@@ -186,9 +78,13 @@ export function changeSaleMode(
     return { ...row, saleMode };
   }
 
-  const date = isComingSoon ? original?.comingSoonDate : original?.restockDate;
+  const kept = row.policy ?? NEW_POLICY;
+  const policy = wasComingSoon
+    ? { ...kept, comingSoonDate: row.date }
+    : { ...kept, ...toRestock(row, kept) };
+  const date = isComingSoon ? policy.comingSoonDate : policy.restockDate;
 
-  return { ...row, saleMode, date: date ?? null };
+  return { ...row, saleMode, date: date ?? null, policy };
 }
 
 function toSellableFlags(
@@ -213,28 +109,14 @@ function toSellableFlags(
   };
 }
 
-function toDates(
-  row: EditorRow,
-  original: StockPolicyDto
-): Pick<
-  StockPolicyDto,
-  'comingSoonDate' | 'restockDate' | 'restockApproximate'
-> {
-  const originalRestockDate = original.restockDate ?? null;
-  const originalApproximate = original.restockApproximate ?? false;
-
-  if (row.saleMode === 'comingSoon') {
-    return {
-      comingSoonDate: row.date,
-      restockDate: originalRestockDate,
-      restockApproximate: originalApproximate,
-    };
-  }
-
+function toRestock(
+  { date }: EditorRow,
+  kept: StockPolicyDto
+): Pick<StockPolicyDto, 'restockDate' | 'restockApproximate'> {
   return {
-    comingSoonDate: null,
-    restockDate: row.date,
-    restockApproximate: row.date === originalRestockDate && originalApproximate,
+    restockDate: date,
+    restockApproximate:
+      date === (kept.restockDate ?? null) && (kept.restockApproximate ?? false),
   };
 }
 
@@ -252,14 +134,16 @@ function toAvailabilityOverride(
   return null;
 }
 
-export function toMatchingPolicy(
-  row: EditorRow,
-  original: StockPolicyDto
-): Partial<StockPolicyDto> {
-  return {
-    ...toSellableFlags(row.saleMode, original),
-    ...toDates(row, original),
+export function toMatchingPolicy(row: EditorRow): FullPolicy {
+  const kept = row.policy ?? NEW_POLICY;
+
+  return toFullPolicy({
+    ...kept,
+    ...toSellableFlags(row.saleMode, kept),
+    ...(row.saleMode === 'comingSoon'
+      ? { comingSoonDate: row.date }
+      : toRestock(row, kept)),
     availabilityOverride: toAvailabilityOverride(row.saleMode),
     discontinuing: row.discontinuing,
-  };
+  });
 }

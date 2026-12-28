@@ -95,7 +95,6 @@ import type { EditorRow } from '../model/editor-row';
 import { isOthersDraft } from '../model/editor-screen';
 import type { Options } from '../model/option-edits';
 import { getRemaining, type RemainingKey } from '../model/remaining';
-import { keepPolicies, readPolicies } from '../model/row-edits';
 import { readPriceAccess, readStockAccess } from '../model/table-access';
 
 const PRODUCT_LIST = '/mall/products-list';
@@ -189,10 +188,10 @@ export function ProductEditor({
     getDraftError,
     isAppliedElsewhere,
     isTakenOver,
+    getLive,
     getLinkConflicts,
     chooseLinks,
     hasHeldStock,
-    listHiddenRestocks,
     planHeldStock,
     chooseHeldStock,
     reportRefusal,
@@ -216,9 +215,6 @@ export function ProductEditor({
   });
   const descriptionRef = useRef<HTMLDivElement>(null);
   const tableRef = useRef<OptionTableHandle>(null);
-  const [policies, setPolicies] = useState(() =>
-    readPolicies(draft.rows, loaded.matchings)
-  );
   const uploading = unsettled.some(({ key }) => key === 'photos');
   const [startOpen, setStartOpen] = useState(false);
   const [starting, setStarting] = useState(false);
@@ -239,16 +235,13 @@ export function ProductEditor({
     loaded,
     versionId,
     getVersionId: () => latestId.current,
+    getLive,
     getDraft,
     flush,
     explainUnsaved,
     isUnsettled: () => getUnsettled().length > 0,
-    listHiddenRestocks,
     planHeldStock,
-    chooseHeldStock: (choices) => {
-      const kept = chooseHeldStock(choices);
-      setPolicies((current) => keepPolicies(current, getDraft().rows, kept));
-    },
+    chooseHeldStock,
     settleHeldStock,
     onApplied: () => {
       toast.success('쇼핑몰에 반영했어요.');
@@ -285,7 +278,11 @@ export function ProductEditor({
     [version.categories]
   );
 
-  const before = useMemo(() => (live ? toEditorDraft(live) : null), [live]);
+  const onSale = getLive();
+  const before = useMemo(
+    () => (onSale ? toEditorDraft(onSale) : null),
+    [onSale]
+  );
   const liveRows = useMemo(
     () =>
       before
@@ -650,7 +647,6 @@ export function ProductEditor({
                       edits: getLinkConflicts(),
                       choose: chooseLinks,
                     }}
-                    policies={policies}
                     liveRows={liveRows}
                     hasLivePrices={hasLivePrices}
                     bundleHref={

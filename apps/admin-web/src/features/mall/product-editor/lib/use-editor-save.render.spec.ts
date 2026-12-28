@@ -6,6 +6,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { products } from '@/lib/api/domains';
 import type { MasterVersionDetailDto } from '@/lib/services/products/products-detail.types';
 import type { MasterVersionDto } from '@/lib/types/dto/products';
+import { toProductOptionsFormValues } from '../../products-detail/components/options/product-options-model';
 import type { EditorForm, LoadedEditor } from './save-plan';
 import { useEditorSave } from './use-editor-save';
 
@@ -89,7 +90,7 @@ jest.mock('@/lib/services/matching/mutations', () => ({
   ),
 }));
 
-const VERSION: MasterVersionDetailDto = {
+const EMPTY_VERSION: MasterVersionDetailDto = {
   id: 'ver-1',
   masterId: 'm-1',
   version: 1,
@@ -125,10 +126,45 @@ const VERSION: MasterVersionDetailDto = {
   ],
 };
 
+const VERSION = EMPTY_VERSION;
+
+function toOptions(
+  values: string[]
+): Partial<Pick<MasterVersionDetailDto, 'optionGroups' | 'variants'>> {
+  const [variant] = EMPTY_VERSION.variants;
+
+  if (values.length === 0) {
+    return {};
+  }
+
+  return {
+    optionGroups: [
+      {
+        id: 'g',
+        displayName: '색상',
+        sortOrder: 1,
+        values: values.map((id, index) => ({
+          id,
+          optionGroupId: 'g',
+          displayName: id,
+          sortOrder: index + 1,
+        })),
+      },
+    ],
+    variants: values.map((id, index) => ({
+      ...variant,
+      id: `var-${index + 1}`,
+      optionValues: [{ id, optionGroupId: 'g' }],
+    })),
+  };
+}
+
 function setup(
   loadedMatchings: LoadedEditor['matchings'] = null,
-  isLive = false
+  isLive = false,
+  options: string[] = []
 ) {
+  const VERSION = { ...EMPTY_VERSION, ...toOptions(options) };
   const loaded = {
     version: isLive ? { ...VERSION, status: 'active' as const } : VERSION,
     rules: { basePriceRules: [], membershipPriceRules: [] },
@@ -138,22 +174,24 @@ function setup(
   const ref: { current: EditorForm } = {
     current: {
       basics: { name: '젤' },
-      groups: [],
+      groups: toProductOptionsFormValues(VERSION).groups,
       rows: [
-        {
-          key: 'single',
-          variantId: 'var-1',
+        ...VERSION.variants.map(({ id }, index) => ({
+          key: options.length > 0 ? `existing-${options[index]}` : 'single',
+          variantId: id,
           label: '',
           price: null,
           membershipPrice: null,
           sku: null,
           bundle: null,
           quantityPerSale: 1,
-          saleMode: 'backorder',
+          saleMode: 'backorder' as const,
           date: null,
           discontinuing: false,
+          policy: loadedMatchings?.find((item) => item.variantId === id)
+            ?.stockPolicy,
           active: true,
-        },
+        })),
       ],
     },
   };
@@ -527,5 +565,91 @@ describe('새 재고', () => {
     expect(mockSaveMatchings.mock.calls[1]).toEqual(
       mockSaveMatchings.mock.calls[0]
     );
+  });
+});
+
+describe('저장하는 동안 고른 값', () => {
+  const POLICY = { preStockSellable: true, alwaysSellableZeroStock: false };
+
+  function matching(variantId: string, skuId: string | null) {
+    return {
+      variantId,
+      exists: true,
+      projection: null,
+      stockPolicy: POLICY,
+      matching: skuId
+        ? {
+            variantId,
+            isGift: false,
+            createdAt: '',
+            updatedAt: '',
+            stockPolicy: POLICY,
+            status: 'matched' as const,
+            links: [{ skuId, skuName: skuId, quantity: 1 }],
+          }
+        : null,
+    };
+  }
+
+  it('다른 옵션의 가격 요청이 느린 동안 지금 값을 고르면, 버린 내 연결은 다시 보내지 않는다', async () => {
+    const { ref, result } = setup(
+      [matching('var-1', null), matching('var-2', null)],
+      false,
+      ['a', 'b']
+    );
+    const editRow = (index: number, change: object) => {
+      ref.current = {
+        ...ref.current,
+        rows: ref.current.rows.map((row, at) =>
+          at === index ? { ...row, ...change } : row
+        ),
+      };
+    };
+    mockReadMatchings.mockResolvedValue({
+      data: [matching('var-1', 'theirs')],
+    });
+    mockSaveMatchings.mockRejectedValueOnce(
+      Object.assign(new Error('conflict'), {
+        statusCode: 409,
+        response: {
+          code: 'VARIANT_LINKS_CHANGED',
+          message: 'conflict',
+          errors: [
+            { variantId: 'var-1', links: [{ skuId: 'theirs', quantity: 1 }] },
+          ],
+        },
+      })
+    );
+    editRow(0, { sku: { id: 'mine', name: 'mine' } });
+    act(() => result.current.schedule());
+    await act(() => result.current.flush().catch(() => undefined));
+    expect(result.current.getHeld()).toEqual(['links']);
+    mockSaveMatchings.mockClear();
+    mockSaveMatchings.mockResolvedValue({ data: [matching('var-1', 'mine')] });
+
+    let finish: () => void = () => undefined;
+    mockReplaceRules.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () =>
+            resolve({ basePriceRules: [], membershipPriceRules: [] });
+        })
+    );
+    editRow(1, { price: 1000 });
+    act(() => result.current.schedule());
+
+    await act(async () => {
+      const saved = result.current.flush().catch(() => undefined);
+      await waitFor(() => expect(mockReplaceRules).toHaveBeenCalled());
+      const chosen = result.current.chooseLinks('var-1', 'current');
+      finish();
+      await chosen;
+      await saved;
+      await result.current.flush().catch(() => undefined);
+    });
+
+    expect(mockSaveMatchings).not.toHaveBeenCalled();
+    expect(ref.current.rows[0].sku?.id).toBe('theirs');
+    expect(result.current.getHeld()).toEqual([]);
   });
 });

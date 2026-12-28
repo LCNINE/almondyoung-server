@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/spinner';
 import type { HeldChoice } from '../lib/save-plan';
 import type { ChangedOption } from '../model/editor-diff';
 import { ChangedOptions } from './changed-options';
@@ -9,9 +10,16 @@ export function LinkConflict({
   onChoose,
 }: {
   option: ChangedOption;
-  onChoose: (choice: HeldChoice) => void;
+  onChoose: (choice: HeldChoice) => Promise<void>;
 }) {
   const [choice, setChoice] = useState<HeldChoice | null>(null);
+  const [waiting, setWaiting] = useState(false);
+
+  async function send(chosen: HeldChoice) {
+    setWaiting(true);
+    await onChoose(chosen);
+    setWaiting(false);
+  }
 
   return (
     <div role="alert" className="flex flex-col items-start gap-2">
@@ -23,17 +31,18 @@ export function LinkConflict({
         <ChangedOptions
           options={[option]}
           choices={new Map(choice ? [[option.key, choice]] : [])}
-          disabled={false}
+          disabled={waiting}
           onChoose={(_key, next) => setChoice(next)}
         />
       </div>
       <Button
         type="button"
         size="sm"
-        disabled={!choice}
-        onClick={() => choice && onChoose(choice)}
+        disabled={!choice || waiting}
+        onClick={() => choice && void send(choice)}
       >
-        고른 값으로 계속하기
+        {waiting && <Spinner size="sm" />}
+        {waiting ? '저장이 끝나기를 기다리고 있어요' : '고른 값으로 계속하기'}
       </Button>
     </div>
   );

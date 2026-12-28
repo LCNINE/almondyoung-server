@@ -1,15 +1,18 @@
+import type { StockPolicyDto } from '@/lib/types/dto/matching';
 import type { PricingRulesResponseDto } from '@/lib/types/dto/products';
 import type { LoadedVersion } from '../lib/save-plan';
 import { loadedFixture, versionFixture } from '../lib/version.fixture';
 import {
   compareExtras,
   compareMembershipPurchase,
+  compareOption,
   compareStock,
   findOldRows,
   listChanges,
 } from './editor-diff';
 import { toEditorDraft, type EditorDraft } from './editor-draft';
 import type { EditorRow } from './editor-row';
+import { NEW_POLICY, readSale } from './sale-mode';
 
 const live = loadedFixture();
 const before = toEditorDraft(live);
@@ -73,8 +76,9 @@ describe('listChanges', () => {
       {
         label: '값1 판매 방식',
         before: '재고만큼만 판매',
-        after: '출시 예정 (2027-01-01)',
+        after: '출시 예정',
       },
+      { label: '값1 출시일', before: '없음', after: '2027-01-01' },
       { label: '값1 단종 예정 표시', before: '끔', after: '켬' },
       { label: '값1 판매 여부', before: '판매', after: '판매 안 함' },
     ]);
@@ -89,11 +93,7 @@ describe('listChanges', () => {
       },
     ]);
     expect(changesOf(withRow(0, { date: '2027-01-01' }))).toEqual([
-      {
-        label: '값1 판매 방식',
-        before: '재고만큼만 판매',
-        after: '재고만큼만 판매 (2027-01-01)',
-      },
+      { label: '값1 재입고 예정일', before: '없음', after: '2027-01-01' },
     ]);
   });
 
@@ -376,6 +376,74 @@ describe('listChanges', () => {
         active
       )
     ).toEqual([]);
+  });
+});
+
+describe('compareOption', () => {
+  const [row] = before.rows;
+  const withPolicy = (policy: Partial<StockPolicyDto>): EditorRow => ({
+    ...row,
+    ...readSale({ ...NEW_POLICY, ...policy }),
+  });
+
+  it('줄에 보이지 않는 값까지 다른 값을 이름마다 두 쪽으로 준다', () => {
+    const current = withPolicy({
+      availabilityOverride: 'coming_soon',
+      comingSoonDate: '2027-01-10',
+      restockDate: '2027-03-01',
+      restockApproximate: true,
+      alwaysSellableZeroStock: true,
+    });
+    const mine = {
+      ...withPolicy({ preStockSellable: false, restockDate: '2027-02-01' }),
+      quantityPerSale: 5,
+      discontinuing: true,
+    };
+
+    expect(compareOption(current, mine)).toEqual([
+      {
+        label: '재고 연결',
+        before: '재고 (1개 팔리면 2개)',
+        after: '재고 (1개 팔리면 5개)',
+      },
+      { label: '판매 방식', before: '출시 예정', after: '재고만큼만 판매' },
+      { label: '출시일', before: '2027-01-10', after: '없음' },
+      {
+        label: '재입고 예정일',
+        before: '2027-03-01 (대략적인 일정)',
+        after: '2027-02-01',
+      },
+      { label: '선판매', before: '켬', after: '끔' },
+      { label: '항상 판매', before: '켬', after: '끔' },
+      { label: '단종 예정 표시', before: '끔', after: '켬' },
+    ]);
+  });
+
+  it('판매 방식 이름이 이미 말하는 선판매는 따로 적지 않고, 이름이 같으면 적는다', () => {
+    const stock = withPolicy({ preStockSellable: false });
+    const always = withPolicy({
+      preStockSellable: false,
+      alwaysSellableZeroStock: true,
+    });
+
+    expect(
+      compareOption(stock, withPolicy({})).map(({ label }) => label)
+    ).toEqual(['판매 방식']);
+    expect(
+      compareOption(always, withPolicy({})).map(({ label }) => label)
+    ).toEqual(['선판매', '항상 판매']);
+  });
+
+  it('이름도 코드도 없는 재고끼리 바뀌어도 구별해 준다', () => {
+    const unnamed = (id: string) => ({ ...row, sku: { id, name: '' } });
+
+    expect(compareOption(unnamed('A'), unnamed('B'))).toEqual([
+      {
+        label: '재고 연결',
+        before: '이름 없는 재고 (1개 팔리면 2개) · 코드 모름 · A:2',
+        after: '이름 없는 재고 (1개 팔리면 2개) · 코드 모름 · B:2',
+      },
+    ]);
   });
 });
 
