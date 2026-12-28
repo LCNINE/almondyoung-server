@@ -1,6 +1,8 @@
 import { loadedFixture, versionFixture } from '../lib/version.fixture';
-import { toEditorDraft } from './editor-draft';
-import { applySeed, readStockSeed } from './start-seed';
+import { toEditorDraft, type EditorDraft } from './editor-draft';
+import { applySeed, isAsMade, readStockSeed } from './start-seed';
+
+const [SKU] = skusOf('젤');
 
 function skusOf(...names: string[]) {
   return names.map((name, index) => ({ id: `sku-${index + 1}`, name }));
@@ -124,5 +126,35 @@ describe('applySeed', () => {
       ...before,
       info: { ...before.info, name: '글루' },
     });
+  });
+});
+
+describe('isAsMade', () => {
+  const made: EditorDraft = {
+    ...newDraft(),
+    photos: [],
+    description: null,
+    info: {
+      ...newDraft().info,
+      brand: '',
+      categoryIds: [],
+      primaryCategoryId: null,
+    },
+  };
+
+  it('만든 그대로면 참이다', () => {
+    expect(isAsMade(made)).toBe(true);
+  });
+
+  it.each<[string, Partial<EditorDraft>]>([
+    ['이름', { info: { ...made.info, name: '다른 이름' } }],
+    ['검색 제목', { info: { ...made.info, seoTitle: '제목' } }],
+    ['상품정보', { info: { ...made.info, productInfo: { origin: '한국' } } }],
+    ['사진', { photos: ['p1'] }],
+    ['설명', { description: '설명' }],
+    ['가격', { rows: made.rows.map((row) => ({ ...row, price: 1000 })) }],
+    ['재고', { rows: made.rows.map((row) => ({ ...row, sku: SKU })) }],
+  ])('%s 하나만 바뀌어도 거짓이다', (_name, change) => {
+    expect(isAsMade({ ...made, ...change })).toBe(false);
   });
 });

@@ -325,6 +325,27 @@ function withoutSku() {
   return loaded;
 }
 
+function asMade() {
+  const [variant] = versionFixture().variants;
+  const loaded = loadedFixture({
+    version: versionFixture({
+      name: '새 상품',
+      description: null,
+      brand: null,
+      categories: [],
+      images: [],
+      optionGroups: [],
+      variants: [{ ...variant, isDefault: true, optionValues: [] }],
+    }),
+    rules: { basePriceRules: [], membershipPriceRules: [] },
+  });
+  loaded.matchings?.forEach((item) => {
+    item.matching = null;
+  });
+
+  return loaded;
+}
+
 class FakePointerEvent extends MouseEvent {
   readonly isPrimary: boolean;
 
@@ -1407,9 +1428,9 @@ describe('옵션 사진', () => {
 it('내 드래프트인지 알기 전에는 시작할 때 고른 내용을 넣지 않고 두었다가 알게 되면 넣는다', () => {
   putSeed('ver-1', { name: '고른 이름', skus: [], values: [] });
   mockMe = undefined;
-  const loaded = loadedFixture();
+  const loaded = asMade();
   const { rerender } = mount(loaded);
-  expect(mockGetForm().basics.name).toBe('젤 네일');
+  expect(mockGetForm().basics.name).toBe('새 상품');
 
   mockMe = 'me';
   rerender(<ProductEditor loaded={loaded} onReopen={reload} />);
@@ -1428,7 +1449,7 @@ describe('재고로 시작하면', () => {
       skus: [{ id: 'sku-1', name: '젤' }],
       values: [],
     });
-    const loaded = loadedFixture();
+    const loaded = asMade();
     const { rerender } = mount(loaded);
 
     return (state: SaveState) => {

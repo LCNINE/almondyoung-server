@@ -9,6 +9,7 @@ import {
 } from '@/lib/services/products/mutations';
 import { buildDraftEditPath } from '../../my-drafts/lib/draft-edit-path';
 import type { EditorSeed } from '../model/start-seed';
+import { takeEditLock } from './edit-lock';
 import { putSeed, takeSeed } from './seed-store';
 import { useLeaveGuard } from './use-leave-guard';
 
@@ -54,10 +55,21 @@ export function useStartDraft(hasWork: boolean) {
   const isPassing = useRef(false);
   const openedId = useRef<string | null>(null);
   const isLeaving = useRef(false);
+  const isMounted = useRef(false);
+  const leaveLock = useRef<() => void>(() => undefined);
 
   useLayoutEffect(() => {
     latest.current = { guard, router };
   });
+
+  useEffect(() => {
+    isMounted.current = true;
+
+    return () => {
+      isMounted.current = false;
+      leaveLock.current();
+    };
+  }, []);
 
   function readMove() {
     const isHeld =
@@ -121,6 +133,15 @@ export function useStartDraft(hasWork: boolean) {
       if (!id || !masterId) {
         throw new Error('created product has no id');
       }
+
+      if (!isMounted.current) {
+        return;
+      }
+
+      const { answered, leave } = takeEditLock(masterId);
+      leaveLock.current();
+      leaveLock.current = leave;
+      await answered;
 
       draft.current = { id, masterId };
       running.current = false;

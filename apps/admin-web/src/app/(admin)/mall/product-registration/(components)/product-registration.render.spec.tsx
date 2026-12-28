@@ -10,6 +10,11 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react';
+import { toast } from 'sonner';
+import {
+  createFakeLocks,
+  installLocks,
+} from '@/features/mall/product-editor/lib/edit-lock.fixture';
 import { ProductScreen } from '@/features/mall/product-editor/template/product-screen';
 import type {
   MasterVersionDetailDto,
@@ -734,6 +739,88 @@ describe('재고 없이 새로 쓰기', () => {
 
     expect(state).toBeNull();
   });
+});
+
+describe('만든 상품의 편집 잠금', () => {
+  const LOCK = 'product-editor:m-1';
+  let locks: ReturnType<typeof createFakeLocks>;
+
+  beforeEach(() => {
+    locks = createFakeLocks();
+    installLocks(locks);
+  });
+
+  afterEach(() => installLocks(undefined));
+
+  it('편집 화면으로 가기 전에 잡고, 편집 화면에 그대로 넘긴다', async () => {
+    const openRoute = holdRoute();
+    let wasHeld = false;
+    mount();
+    const field = startBlank();
+    type(field, '젤 네일');
+    fireEvent.keyDown(field, { key: 'Enter' });
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledTimes(1));
+    wasHeld = locks.held.has(LOCK);
+    await openRoute();
+    const name = await editorName();
+
+    expect(wasHeld).toBe(true);
+    expect(name.value).toBe('젤 네일');
+    expect(name.readOnly).toBe(false);
+    expect(locks.held.has(LOCK)).toBe(true);
+    expect(locks.request).toHaveBeenCalledTimes(1);
+  });
+
+  it('만드는 동안 떠나면 잡지 않고, 만든 뒤에 떠나면 놓는다', async () => {
+    const created = hold(mockCreate);
+    const first = mount();
+    type(startBlank(), '젤');
+    first.unmount();
+    await act(async () => created.resolve(DRAFT));
+
+    expect(locks.request).not.toHaveBeenCalled();
+
+    const second = mount();
+    type(startBlank(), '젤');
+    await waitFor(() => expect(locks.held.has(LOCK)).toBe(true));
+    second.unmount();
+
+    await waitFor(() => expect(locks.held.has(LOCK)).toBe(false));
+  });
+
+  it('다른 탭이 먼저 잡았으면 볼 수만 있게 열고 쓴 글자를 넣지 않는다', async () => {
+    locks.takeInOtherTab(LOCK);
+    mount();
+    const field = startBlank();
+    type(field, '젤 네일');
+    fireEvent.keyDown(field, { key: 'Enter' });
+    const name = await editorName();
+
+    expect(name.value).toBe('새 상품');
+    expect(name.readOnly).toBe(true);
+  });
+});
+
+it('만든 뒤에 다른 곳에서 먼저 고친 상품에는 쓴 글자를 넣지 않고 알린다', async () => {
+  mockVersion = { ...mockVersion, brand: '다른 브랜드' };
+  mount();
+  const field = startBlank();
+  type(field, '젤 네일');
+  fireEvent.keyDown(field, { key: 'Enter' });
+  const name = await editorName();
+  await wait(1200);
+
+  expect(name.value).toBe('새 상품');
+  expect(mockSentVersions).toEqual([]);
+  expect(jest.mocked(toast.error).mock.calls).toEqual([
+    [
+      '다른 곳에서 먼저 고친 상품이라서 처음에 쓴 내용을 넣지 않았어요.',
+      expect.objectContaining({
+        description: '쓴 상품명: 젤 네일',
+        duration: Infinity,
+      }),
+    ],
+  ]);
 });
 
 describe('재고에서 고르기', () => {

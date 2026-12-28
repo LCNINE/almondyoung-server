@@ -3,11 +3,27 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import type { EditorDraft } from '../model/editor-draft';
-import { applySeed } from '../model/start-seed';
+import { applySeed, isAsMade, type EditorSeed } from '../model/start-seed';
 import type { SaveState } from './save-queue';
 import { takeSeed } from './seed-store';
 
 const NO_PICKS: ReadonlyMap<string, string> = new Map();
+
+function tellNotUsed({ name, skus }: EditorSeed) {
+  toast.error(
+    '다른 곳에서 먼저 고친 상품이라서 처음에 쓴 내용을 넣지 않았어요.',
+    {
+      description: [
+        ...(name ? [`쓴 상품명: ${name}`] : []),
+        ...(skus.length > 0
+          ? [`고른 재고: ${skus.map((sku) => sku.name).join(', ')}`]
+          : []),
+      ].join('\n'),
+      duration: Infinity,
+      closeButton: true,
+    }
+  );
+}
 
 export function useEditorSeed(
   versionId: string,
@@ -28,13 +44,26 @@ export function useEditorSeed(
     }
 
     const seeded = new Map<string, string>();
+    let isUsed = false;
 
     edit((draft) => {
+      if (!isAsMade(draft)) {
+        return draft;
+      }
+
+      isUsed = true;
       const next = applySeed(draft, seed);
       next.rows.forEach(({ key, sku }) => sku && seeded.set(key, sku.id));
 
       return next;
     });
+
+    if (!isUsed) {
+      tellNotUsed(seed);
+
+      return;
+    }
+
     setIsSeeded(true);
 
     if (seed.skus.length > 0) {

@@ -1,4 +1,5 @@
 import type { EditorDraft } from './editor-draft';
+import { isUnnamed } from './editor-row';
 import { toNameKey, type NamedSku } from './match-sku';
 import { addGroup, addValues, renameGroup } from './option-edits';
 import { withSku } from './stock-links';
@@ -70,6 +71,32 @@ export function readStockSeed(skus: NamedSku[]): StockSeed {
     },
     repeated: [],
   };
+}
+
+export function isAsMade({
+  info: { name, fulfillmentKind, productInfo, categoryIds, ...info },
+  photos,
+  description,
+  descriptionHtml,
+  groups,
+  rows,
+}: EditorDraft): boolean {
+  return (
+    isUnnamed(name) &&
+    fulfillmentKind === 'physical' &&
+    !Object.values(info).some(Boolean) &&
+    !Object.values(productInfo).some(Boolean) &&
+    !description &&
+    !descriptionHtml &&
+    [categoryIds, photos, groups].every((list) => list.length === 0) &&
+    rows.every(
+      (row) =>
+        row.price === null &&
+        row.membershipPrice === null &&
+        !row.sku &&
+        !row.bundle
+    )
+  );
 }
 
 export function applySeed(draft: EditorDraft, seed: EditorSeed): EditorDraft {

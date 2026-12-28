@@ -22,6 +22,10 @@ export type EditorRow = {
 
 const DEFAULT_NAME = '새 상품';
 
+export function isUnnamed(name: string): boolean {
+  return ['', DEFAULT_NAME].includes(name.trim());
+}
+
 export type RequiredGap = 'name' | 'category' | 'price';
 
 export function getRequiredGaps(input: {
@@ -32,7 +36,7 @@ export function getRequiredGaps(input: {
   const gaps: RequiredGap[] = [];
   const activeRows = input.rows.filter((row) => row.active);
 
-  if (['', DEFAULT_NAME].includes(input.name.trim())) {
+  if (isUnnamed(input.name)) {
     gaps.push('name');
   }
 

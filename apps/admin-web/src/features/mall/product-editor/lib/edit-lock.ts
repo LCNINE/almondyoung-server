@@ -79,6 +79,22 @@ function holdLock(
   };
 }
 
+export function takeEditLock(masterId: string): {
+  answered: Promise<void>;
+  leave: () => void;
+} {
+  if (!hasLocks()) {
+    return { answered: Promise.resolve(), leave: () => undefined };
+  }
+
+  let leave: () => void = () => undefined;
+  const answered = new Promise<void>((resolve) => {
+    leave = holdLock(masterId, () => resolve());
+  });
+
+  return { answered, leave };
+}
+
 export function useEditLock(masterId: string, isNeeded: boolean): EditLock {
   const [lock, setLock] = useState<EditLock>(() =>
     hasLocks() ? 'waiting' : 'held'
