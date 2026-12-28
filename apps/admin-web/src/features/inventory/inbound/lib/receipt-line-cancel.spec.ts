@@ -5,6 +5,9 @@ import {
   receiptLineName,
 } from './receipt-line-cancel';
 
+const PUTAWAY_CANCEL_HINT =
+  '오늘 적치한 것은 물류앱에서 적치를 취소한 뒤 입고를 취소할 수 있어요';
+
 describe('receiptLineCancelRoute', () => {
   it('발주·직접·선적 입고를 가른다', () => {
     expect(receiptLineCancelRoute('purchase_order')).toBe('purchase_order');
@@ -16,7 +19,9 @@ describe('receiptLineCancelRoute', () => {
     expect(receiptLineCancelRoute(undefined)).toBe('direct');
   });
   it('안내 문구', () => {
-    expect(INBOUND_SHIPMENT_CANCEL_NOTICE).toContain('물류 앱');
+    expect(INBOUND_SHIPMENT_CANCEL_NOTICE).toBe(
+      '선적 상자 입고는 물류앱에서 상자째 취소해요'
+    );
   });
 });
 
@@ -50,18 +55,25 @@ describe('receiptLineCancelText', () => {
     ...over,
   });
 
+  const putaway: Partial<Parameters<typeof receiptLineCancelText>[0]> = {
+    putawayFromOriginQty: 2,
+    canCancel: false,
+    cancelBlockReason: 'PUTAWAY_EXISTS',
+  };
+
   it('무엇을 몇 개 취소하는지와 재고에서 빠지는 수량을 말한다', () => {
     expect(receiptLineCancelText(line())).toEqual({
       subject: '필튜브 핑크 3개',
       effect: '재고에서 3개가 빠져요.',
       blocked: null,
+      hint: null,
     });
   });
 
-  it('발주 입고면 발주가 다시 받을 수 있는 상태로 돌아간다고 말한다', () => {
+  it('발주 입고면 재고와 발주에서 받은 수량이 줄어든다고 말한다', () => {
     expect(
       receiptLineCancelText(line({ source: 'purchase_order' })).effect
-    ).toBe('재고에서 3개가 빠지고, 발주는 다시 받을 수 있는 상태로 돌아가요.');
+    ).toBe('재고와 발주에서 받은 수량이 각각 3개 줄어들어요.');
   });
 
   it('상품명이 없거나 옵션명과 같으면 이름을 한 번만 적고 모르면 수량만 적는다', () => {
@@ -78,10 +90,11 @@ describe('receiptLineCancelText', () => {
   });
 
   it('적치·회송한 수량이 있으면 있는 것만 말하고 재고 안내는 뺀다', () => {
-    expect(receiptLineCancelText(line({ putawayFromOriginQty: 2 }))).toEqual({
+    expect(receiptLineCancelText(line(putaway))).toEqual({
       subject: '필튜브 핑크 3개',
       effect: null,
       blocked: '이미 2개를 적치해서 취소할 수 없어요',
+      hint: PUTAWAY_CANCEL_HINT,
     });
     expect(receiptLineCancelText(line({ returnedQty: 1 })).blocked).toBe(
       '이미 1개를 회송해서 취소할 수 없어요'
@@ -90,6 +103,25 @@ describe('receiptLineCancelText', () => {
       receiptLineCancelText(line({ putawayFromOriginQty: 2, returnedQty: 1 }))
         .blocked
     ).toBe('이미 2개를 적치하고 1개를 회송해서 취소할 수 없어요');
+  });
+
+  it('적치를 되돌려도 취소할 수 없는 입고에는 적치 취소를 권하지 않는다', () => {
+    expect(
+      receiptLineCancelText(line({ ...putaway, returnedQty: 1 })).hint
+    ).toBeNull();
+    expect(
+      receiptLineCancelText(
+        line({ ...putaway, source: 'inbound_shipment' })
+      ).hint
+    ).toBeNull();
+  });
+
+  it('적치 말고 다른 이유로 막혔으면 적치 취소를 권하지 않는다', () => {
+    expect(
+      receiptLineCancelText(
+        line({ ...putaway, cancelBlockReason: 'INSUFFICIENT_ORIGIN_STOCK' })
+      ).hint
+    ).toBeNull();
   });
 
   it('선적 입고는 재고 안내를 하지 않는다', () => {
@@ -115,6 +147,7 @@ describe('receiptLineCancelText', () => {
       subject: '필튜브 핑크 3개',
       effect: null,
       blocked: '이미 취소한 입고예요',
+      hint: null,
     });
     expect(blocked('INSUFFICIENT_ORIGIN_STOCK').blocked).toBe(
       '받은 자리에 재고가 모자라 취소할 수 없어요'

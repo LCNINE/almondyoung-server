@@ -24,6 +24,8 @@ import type { InboundReceiptMethod, InboundReceiptStatusFilter } from '../dto/in
 import { receiptFactsCtes, ReceiptFactsRow, receiptStateFromFacts } from './inbound-receipt-state.reader';
 import { toHistoryCancelBlockReason } from './inbound-receipt-policy';
 import { getTableColumns } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
+import { placeName } from '../../shared/location/place-name';
 import { InboundReceipt } from '../../schema/inventory.schema';
 import { ReplayableDates } from '../../shared/mappers/stored-date';
 import { UUID_PATTERN } from '../../stock-projection/dto/stock-summary-by-group.dto';
@@ -264,6 +266,7 @@ export class InboundService {
               skuName: row.skuName,
               groupName: row.groupName ?? null,
               originLocationCode: row.originLocationCode,
+              isStagingOrigin: row.isStagingOrigin,
               pendingQty: state.pendingQty,
               canPutaway: state.canPutaway,
               putawayBlockReason: state.putawayBlockReason,
@@ -291,6 +294,7 @@ export class InboundService {
   // 입고 작업 타임라인 조회
   async listInboundWorkLogs(
     params: {
+      receiptId?: string;
       warehouseId?: string;
       skuId?: string;
       type?: 'INBOUND' | 'PUTAWAY' | 'RETURN' | 'CANCEL';
@@ -302,42 +306,54 @@ export class InboundService {
     },
     tx?: DbTx,
   ) {
-    const { warehouseId, skuId, type, method, startDate, endDate, limit = 100, offset = 0 } = params;
+    const { receiptId, warehouseId, skuId, type, method, startDate, endDate, limit = 100, offset = 0 } = params;
 
-    const logs = await this.db
-      .select({
-        id: wmsTables.inboundWorkLogs.id,
-        type: wmsTables.inboundWorkLogs.type,
-        timestamp: wmsTables.inboundWorkLogs.timestamp,
-        receiptId: wmsTables.inboundWorkLogs.receiptId,
-        lineId: wmsTables.inboundWorkLogs.lineId,
-        skuId: wmsTables.inboundWorkLogs.skuId,
-        warehouseId: wmsTables.inboundWorkLogs.warehouseId,
-        fromLocationId: wmsTables.inboundWorkLogs.fromLocationId,
-        toLocationId: wmsTables.inboundWorkLogs.toLocationId,
-        quantity: wmsTables.inboundWorkLogs.quantity,
-        method: wmsTables.inboundWorkLogs.method,
-        reason: wmsTables.inboundWorkLogs.reason,
-        eventId: wmsTables.inboundWorkLogs.eventId,
-      })
-      .from(wmsTables.inboundWorkLogs)
-      .where(
-        and(
-          warehouseId ? eq(wmsTables.inboundWorkLogs.warehouseId, warehouseId) : undefined,
-          skuId ? eq(wmsTables.inboundWorkLogs.skuId, skuId) : undefined,
-          type ? eq(wmsTables.inboundWorkLogs.type, type) : undefined,
-          method ? eq(wmsTables.inboundWorkLogs.method, method) : undefined,
-          startDate ? gte(wmsTables.inboundWorkLogs.timestamp, new Date(startDate)) : undefined,
-          endDate
-            ? lte(wmsTables.inboundWorkLogs.timestamp, new Date(new Date(endDate).setHours(23, 59, 59, 999)))
-            : undefined,
-        ),
-      )
-      .orderBy(desc(wmsTables.inboundWorkLogs.timestamp))
-      .limit(limit)
-      .offset(offset);
+    return this.dbService.run(async (trx) => {
+      const from = alias(wmsTables.locations, 'from_location');
+      const to = alias(wmsTables.locations, 'to_location');
+      const logs = await trx
+        .select({
+          id: wmsTables.inboundWorkLogs.id,
+          type: wmsTables.inboundWorkLogs.type,
+          timestamp: wmsTables.inboundWorkLogs.timestamp,
+          receiptId: wmsTables.inboundWorkLogs.receiptId,
+          lineId: wmsTables.inboundWorkLogs.lineId,
+          skuId: wmsTables.inboundWorkLogs.skuId,
+          warehouseId: wmsTables.inboundWorkLogs.warehouseId,
+          fromLocationId: wmsTables.inboundWorkLogs.fromLocationId,
+          toLocationId: wmsTables.inboundWorkLogs.toLocationId,
+          quantity: wmsTables.inboundWorkLogs.quantity,
+          method: wmsTables.inboundWorkLogs.method,
+          reason: wmsTables.inboundWorkLogs.reason,
+          eventId: wmsTables.inboundWorkLogs.eventId,
+          canceledAt: wmsTables.inboundWorkLogs.canceledAt,
+          skuName: wmsTables.skus.name,
+          fromLocationName: placeName(from),
+          toLocationName: placeName(to),
+        })
+        .from(wmsTables.inboundWorkLogs)
+        .leftJoin(wmsTables.skus, eq(wmsTables.skus.id, wmsTables.inboundWorkLogs.skuId))
+        .leftJoin(from, eq(from.id, wmsTables.inboundWorkLogs.fromLocationId))
+        .leftJoin(to, eq(to.id, wmsTables.inboundWorkLogs.toLocationId))
+        .where(
+          and(
+            receiptId ? eq(wmsTables.inboundWorkLogs.receiptId, receiptId) : undefined,
+            warehouseId ? eq(wmsTables.inboundWorkLogs.warehouseId, warehouseId) : undefined,
+            skuId ? eq(wmsTables.inboundWorkLogs.skuId, skuId) : undefined,
+            type ? eq(wmsTables.inboundWorkLogs.type, type) : undefined,
+            method ? eq(wmsTables.inboundWorkLogs.method, method) : undefined,
+            startDate ? gte(wmsTables.inboundWorkLogs.timestamp, new Date(startDate)) : undefined,
+            endDate
+              ? lte(wmsTables.inboundWorkLogs.timestamp, new Date(new Date(endDate).setHours(23, 59, 59, 999)))
+              : undefined,
+          ),
+        )
+        .orderBy(desc(wmsTables.inboundWorkLogs.timestamp), desc(wmsTables.inboundWorkLogs.id))
+        .limit(limit)
+        .offset(offset);
 
-    return { total: logs.length, items: logs };
+      return { total: logs.length, items: logs };
+    }, tx);
   }
 
   // 집계 입고현황: 라인 단위 결과 + 확정수량(취소/회송 반영)

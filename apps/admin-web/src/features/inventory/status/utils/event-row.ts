@@ -50,36 +50,36 @@ export const typeLabel = (type: StockEventType) =>
 export const transitionLabel = (type: StockTransitionType) =>
   TRANSITION_LABELS[type] ?? '기타';
 
-const OWN_CANCEL: Array<[StockTransitionType, string]> = [
-  ['MOVE', 'putaway_internal_move'],
-  ['ADJUST_DOWN', 'RETURN'],
+const OWN_CANCEL: Array<{
+  type: StockTransitionType;
+  reason: string;
+  memo: string;
+}> = [
+  {
+    type: 'MOVE',
+    reason: 'putaway_internal_move',
+    memo: '물류앱 적치에서 취소하는 기록이에요',
+  },
+  {
+    type: 'ADJUST_DOWN',
+    reason: 'RETURN',
+    memo: '회송 기록은 취소할 수 없어요',
+  },
 ];
 
-export const hasOwnCancel = (row: StockEventRowDto) =>
-  OWN_CANCEL.some(
-    ([type, reason]) => row.transitionType === type && row.reason === reason
-  );
+const ownCancelMemo = (row: StockEventRowDto) =>
+  OWN_CANCEL.find(
+    ({ type, reason }) => row.transitionType === type && row.reason === reason
+  )?.memo;
 
 export const isCancellable = (row: StockEventRowDto) =>
-  !row.cancelled && !row.isReversal && !row.receiptId && !hasOwnCancel(row);
+  !row.cancelled && !row.isReversal && !row.receiptId && !ownCancelMemo(row);
 
-export function receiptHref(
-  row: StockEventRowDto,
-  warehouseId: string | undefined
-): string | null {
-  if (!row.receiptId || !warehouseId || row.cancelled || row.isReversal) {
-    return null;
-  }
+export function daysSinceText(iso: string, today = kstToday()): string {
+  const day = KST_DAY.format(new Date(iso));
+  const days = Math.round((Date.parse(today) - Date.parse(day)) / DAY_MS);
 
-  const params = new URLSearchParams({
-    tab: 'history',
-    warehouseId,
-    receiptId: row.receiptId,
-  });
-
-  if (row.lineId) params.set('lineId', row.lineId);
-
-  return `/inventory/inbound?${params.toString()}`;
+  return days > 0 ? `${days}일` : '오늘';
 }
 
 export function rangeError(from: string, to: string): string {
@@ -99,10 +99,13 @@ export function eventMemo(row: StockEventRowDto) {
   const { reason, cancelled, isReversal } = row;
 
   if (isReversal) return reversalMemo(reason);
-  if (cancelled) return reason ? `취소됨 · ${reason}` : '취소됨';
-  if (hasOwnCancel(row)) return '입고 화면에서 취소하는 기록이에요';
 
-  return reason || '-';
+  const own = ownCancelMemo(row);
+  const text = row.memo || (own ? null : reason);
+
+  if (cancelled) return text ? `취소됨 · ${text}` : '취소됨';
+
+  return own ?? (text || '-');
 }
 
 export function cancelReason(err: unknown): string {

@@ -67,7 +67,6 @@ import type {
   SimpleInboundDto,
   IndividualInboundDto,
   VerifyBarcodeRequest,
-  PutawayRequestDto,
   ReturnInboundDto,
   CancelInboundDto,
   UpdateInboundLineMemoDto,
@@ -86,32 +85,55 @@ import type { PermissionRequirement } from '@/lib/auth/mutation-permission';
 
 /**
  * 멱등 키 수명주기를 관리하는 mutation 래퍼 (P2-4, 스펙 §5).
- * - 키를 ref 로 유지: 네트워크 오류 후 재클릭이 같은 키 재사용 → 서버 replay
+ * - 키를 보낸 내용과 함께 ref 로 유지: 네트워크 오류 후 같은 내용의 재클릭이 같은 키 재사용 → 서버 replay
  *   (전역 mutation 기본값이 retry:false 라 자동 재시도는 없다 — #963)
+ * - 내용이 바뀌면 새 키: 서버는 같은 키에 다른 내용이 오면 409 로 거절한다
  * - 성공 시 키 교체(다음 제출은 새 작업), 4xx 시 교체(서버 미커밋 확정)
  * - 네트워크/타임아웃/5xx 는 키 유지: 서버가 커밋했을 수 있으므로 재시도가 replay 돼야 함
  */
 function useIdempotentMutation<TVars, TData>(opts: {
   mutationFn: (vars: TVars, idempotencyKey: string) => Promise<TData>;
-  onSuccess?: (data: TData, vars: TVars) => void;
-  onSettled?: (data: TData | undefined, error: Error | null, vars: TVars) => void;
+  onSuccess?: (data: TData, vars: TVars) => void | Promise<void>;
+  onSettled?: (data: TData | undefined, error: Error | null, vars: TVars) => void | Promise<void>;
   networkMode?: NetworkMode;
 }) {
-  const keyRef = useRef<string>(crypto.randomUUID());
+  const sent = useRef<{ content: string; key: string } | null>(null);
+
+  const keyFor = (vars: TVars) => {
+    const content = JSON.stringify(vars);
+
+    if (sent.current?.content !== content) {
+      sent.current = { content, key: crypto.randomUUID() };
+    }
+
+    return sent.current.key;
+  };
+
+  const forget = (vars: TVars) => {
+    if (sent.current?.content === JSON.stringify(vars)) sent.current = null;
+  };
+
   return useMutation({
     ...(opts.networkMode && { networkMode: opts.networkMode }),
-    mutationFn: (vars: TVars) => opts.mutationFn(vars, keyRef.current),
+    mutationFn: (vars: TVars) => opts.mutationFn(vars, keyFor(vars)),
     onSuccess: (data, vars) => {
-      keyRef.current = crypto.randomUUID();
-      opts.onSuccess?.(data, vars);
+      forget(vars);
+
+      return opts.onSuccess?.(data, vars);
     },
-    onError: (error) => {
-      if (isCustomError(error) && error.statusCode < 500) {
-        keyRef.current = crypto.randomUUID();
-      }
+    onError: (error, vars) => {
+      if (isCustomError(error) && error.statusCode < 500) forget(vars);
     },
     onSettled: (data, error, vars) => opts.onSettled?.(data, error, vars),
   });
+}
+
+// 저장 전에 시작한 조회가 늦게 끝나 옛 값을 새 값처럼 남기지 않게, 무효화 전에 멈춘다
+async function cancelReads(
+  queryClient: ReturnType<typeof useQueryClient>,
+  keys: readonly (readonly unknown[])[]
+) {
+  await Promise.all(keys.map((queryKey) => queryClient.cancelQueries({ queryKey })));
 }
 
 type StockWriteOptions = {
@@ -783,7 +805,7 @@ export const useReceivePurchaseOrder = () => {
     mutationFn: ({ poId, ...data }: ReceivePurchaseOrderRequest & { poId: string }, idempotencyKey) =>
       purchaseOrdersClient.receive(poId, { ...data, idempotencyKey }),
     onSettled: (_res, _err, { poId }) => {
-      for (const queryKey of lineExecutionInvalidationKeys(poId)) {
+      for (const queryKey of [...lineExecutionInvalidationKeys(poId), inventoryQueryKeys.stocks]) {
         queryClient.invalidateQueries({ queryKey });
       }
     },
@@ -796,11 +818,12 @@ export const useCancelPurchaseOrderReceiptLine = () => {
   return useIdempotentMutation({
     mutationFn: (data: CancelPurchaseOrderReceiptLineRequest, idempotencyKey) =>
       purchaseOrdersClient.cancelReceiptLine({ ...data, idempotencyKey }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: inventoryQueryKeys.stocks });
-    },
-    onSettled: (_res, _err, { receiptLineId }) => {
-      for (const queryKey of lineExecutionInvalidationKeys(receiptLineId)) queryClient.invalidateQueries({ queryKey });
+    onSettled: async (_res, _err, { receiptLineId }) => {
+      const keys = [...lineExecutionInvalidationKeys(receiptLineId), inventoryQueryKeys.stocks];
+
+      await cancelReads(queryClient, keys);
+
+      for (const queryKey of keys) queryClient.invalidateQueries({ queryKey });
     },
   });
 };
@@ -890,14 +913,18 @@ export const useClearCart = () => {
 useClearCart.permission = ['inventory.master.write'] as const satisfies PermissionRequirement;
 
 // 입고 관련 뮤테이션
-export const useSimpleInbound = (options?: { networkMode?: NetworkMode }) => {
+export const useSimpleInbound = ({ networkMode, refreshStocks }: StockWriteOptions = {}) => {
   const queryClient = useQueryClient();
   return useIdempotentMutation({
-    ...options,
+    networkMode,
     mutationFn: ({ idempotencyKey: ownKey, ...data }: SimpleInboundDto & { idempotencyKey?: string }, idempotencyKey) =>
       inboundClient.simple({ ...data, idempotencyKey: ownKey ?? idempotencyKey }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: inventoryQueryKeys.inbounds });
+
+      if (refreshStocks === false) return;
+
+      queryClient.invalidateQueries({ queryKey: inventoryQueryKeys.stocks });
     },
   });
 };
@@ -909,6 +936,7 @@ export const useSimpleFullscanInbound = () => {
     mutationFn: (data: SimpleInboundDto, idempotencyKey) => inboundClient.simpleFullscan({ ...data, idempotencyKey }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: inventoryQueryKeys.inbounds });
+      queryClient.invalidateQueries({ queryKey: inventoryQueryKeys.stocks });
     },
   });
 };
@@ -920,6 +948,7 @@ export const useIndividualInbound = () => {
     mutationFn: (data: IndividualInboundDto, idempotencyKey) => inboundClient.individual({ ...data, idempotencyKey }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: inventoryQueryKeys.inbounds });
+      queryClient.invalidateQueries({ queryKey: inventoryQueryKeys.stocks });
     },
   });
 };
@@ -932,23 +961,16 @@ export const useVerifyBarcode = () => {
 };
 useVerifyBarcode.permission = ['inventory.stock.operate'] as const satisfies PermissionRequirement;
 
-export const usePutaway = () => {
-  const queryClient = useQueryClient();
-  return useIdempotentMutation({
-    mutationFn: (data: PutawayRequestDto, idempotencyKey) => inboundClient.putaway({ ...data, idempotencyKey }),
-    onSuccess: () => {
-      for (const queryKey of inboundOperationInvalidationKeys()) queryClient.invalidateQueries({ queryKey });
-    },
-  });
-};
-usePutaway.permission = ['inventory.stock.operate'] as const satisfies PermissionRequirement;
-
 export const useReturnInbound = () => {
   const queryClient = useQueryClient();
   return useIdempotentMutation({
     mutationFn: (data: ReturnInboundDto, idempotencyKey) => inboundClient.return({ ...data, idempotencyKey }),
-    onSuccess: () => {
-      for (const queryKey of inboundOperationInvalidationKeys()) queryClient.invalidateQueries({ queryKey });
+    onSettled: async () => {
+      const keys = [...inboundOperationInvalidationKeys(), inventoryQueryKeys.stocks];
+
+      await cancelReads(queryClient, keys);
+
+      for (const queryKey of keys) queryClient.invalidateQueries({ queryKey });
     },
   });
 };
@@ -958,10 +980,12 @@ export const useCancelInbound = () => {
   const queryClient = useQueryClient();
   return useIdempotentMutation({
     mutationFn: (data: CancelInboundDto, idempotencyKey) => inboundClient.cancel({ ...data, idempotencyKey }),
-    onSuccess: () => {
-      for (const queryKey of inboundOperationInvalidationKeys()) queryClient.invalidateQueries({ queryKey });
+    onSettled: async () => {
+      const keys = [...inboundOperationInvalidationKeys(), inventoryQueryKeys.stocks];
 
-      queryClient.invalidateQueries({ queryKey: inventoryQueryKeys.stocks });
+      await cancelReads(queryClient, keys);
+
+      for (const queryKey of keys) queryClient.invalidateQueries({ queryKey });
     },
   });
 };
@@ -972,8 +996,12 @@ export const useUpdateInboundLineMemo = () => {
   return useMutation({
     mutationFn: ({ lineId, data }: { lineId: string; data: UpdateInboundLineMemoDto }) =>
       inboundClient.lines.memo(lineId, data),
-    onSuccess: () => {
-      for (const queryKey of inboundOperationInvalidationKeys()) queryClient.invalidateQueries({ queryKey });
+    onSuccess: async () => {
+      const keys = [...inboundOperationInvalidationKeys(), inventoryQueryKeys.stocks];
+
+      await cancelReads(queryClient, keys);
+
+      for (const queryKey of keys) queryClient.invalidateQueries({ queryKey });
     },
   });
 };

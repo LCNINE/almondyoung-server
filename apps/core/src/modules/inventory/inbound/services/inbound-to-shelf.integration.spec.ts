@@ -115,6 +115,22 @@ describeIfDb('입고하면서 선반까지 넣기 (PostgreSQL)', () => {
     });
   });
 
+  it('선반에 바로 넣은 회차의 입고내역 줄은 적치 대기 자리가 아니고 선반 코드를 싣는다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { warehouse, skuA, shelf1 } = await seed(tx);
+      const { receipt } = await receive(tx, warehouse.id, [{ skuId: skuA.id, quantity: 3, locationId: shelf1.id }]);
+
+      const { items } = await makeInboundService(db).listInboundReceipts(
+        { warehouseId: warehouse.id, receiptId: receipt.id },
+        tx,
+      );
+
+      expect(items[0].lines).toEqual([
+        expect.objectContaining({ isStagingOrigin: false, originLocationCode: shelf1.code }),
+      ]);
+    });
+  });
+
   it('선반을 고른 줄과 안 고른 줄이 섞이면 안 고른 줄만 입고존으로 간다', async () => {
     await inRollbackTx(db, async (tx) => {
       const { warehouse, skuA, skuB, shelf1, location } = await seed(tx);

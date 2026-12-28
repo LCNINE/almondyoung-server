@@ -21,10 +21,12 @@ type Props = {
   line: InboundReceiptLineDto | null;
   source: InboundReceiptLineDto['source'] | null;
   open: boolean;
+  refreshing?: boolean;
+  denied?: string | null;
   onOpenChange: (open: boolean) => void;
 };
 
-export function CancelDialog({ line, source, open, onOpenChange }: Props) {
+export function CancelDialog({ line, source, open, refreshing = false, denied = null, onOpenChange }: Props) {
   const directMutation = useCancelInbound();
   const purchaseOrderMutation = useCancelPurchaseOrderReceiptLine();
   const isPending = directMutation.isPending || purchaseOrderMutation.isPending;
@@ -48,10 +50,14 @@ export function CancelDialog({ line, source, open, onOpenChange }: Props) {
     }
   };
 
+  const handleOpenChange = (next: boolean) => {
+    if (!isPending) onOpenChange(next);
+  };
+
   if (!line || !text) return null;
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>입고 취소</DialogTitle>
@@ -64,15 +70,17 @@ export function CancelDialog({ line, source, open, onOpenChange }: Props) {
           {text.blocked && (
             <p className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{text.blocked}</p>
           )}
+          {text.hint && <p className="text-sm text-[#6b7280]">{text.hint}</p>}
           {route === 'inbound_shipment' && (
             <p className="rounded-md bg-muted px-3 py-2 text-sm">{INBOUND_SHIPMENT_CANCEL_NOTICE}</p>
           )}
+          {denied && <p className="text-sm text-[#6b7280]">{denied}</p>}
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>닫기</Button>
+          <Button variant="outline" disabled={isPending} onClick={() => handleOpenChange(false)}>닫기</Button>
           <Button
             onClick={handleSubmit}
-            disabled={isPending || blockedByAction || route === 'inbound_shipment'}
+            disabled={isPending || refreshing || !!denied || blockedByAction || route === 'inbound_shipment'}
           >
             {isPending ? '처리 중…' : '입고 취소'}
           </Button>

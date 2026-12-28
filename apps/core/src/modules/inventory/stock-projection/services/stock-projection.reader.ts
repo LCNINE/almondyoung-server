@@ -27,6 +27,7 @@ import { NotFoundError } from '@app/shared';
 import { InjectTypedDb, DbService } from '@app/db';
 import { wmsTables, wmsSchema, DbTx } from '../../schema/inventory.schema';
 import { StockEventStore } from '../../core/repositories/stock-event.store';
+import { placeName } from '../../shared/location/place-name';
 import { GetStockQueryDto } from '../dto/get-stock-query.dto';
 import { GetStockSummaryListQueryDto, StockSummaryListItemDto } from '../dto/stock-summary-list.dto';
 import { CurrentStockDto } from '../dto/current-stock.dto';
@@ -1274,6 +1275,7 @@ export class StockProjectionReader {
           skuName: skus.name,
           groupName: groups.name,
           locationCode: locations.code,
+          locationName: placeName(locations),
           actorId: journals.actorId,
         })
         .from(events)

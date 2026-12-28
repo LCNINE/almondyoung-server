@@ -14,6 +14,12 @@ export class PutawayPendingItemDto {
   @ApiProperty({ description: '입고 라인 ID' })
   lineId: string;
 
+  @ApiProperty({ description: '입고 회차 ID' })
+  receiptId: string;
+
+  @ApiProperty({ description: '입고 라인 수량', example: 50 })
+  receivedQty: number;
+
   @ApiProperty({ description: 'SKU ID' })
   skuId: string;
 

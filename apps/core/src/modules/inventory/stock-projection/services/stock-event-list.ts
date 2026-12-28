@@ -72,6 +72,7 @@ export interface StockEventSourceRow {
   skuName: string;
   groupName: string | null;
   locationCode: string | null;
+  locationName: string | null;
   actorId: string | null;
 }
 
@@ -84,6 +85,7 @@ export interface StockEventListRow {
   skuName: string;
   groupName: string | null;
   locationCode: string | null;
+  locationName: string | null;
   quantity: number;
   reason: string | null;
   actorId: string | null;
@@ -123,6 +125,7 @@ export function toStockEventListRows(
         skuName: row.skuName,
         groupName: row.groupName,
         locationCode: row.locationCode,
+        locationName: row.locationName,
         quantity: signedQuantity({ ...row, warehouseId }),
         reason: row.reason,
         actorId: row.actorId,

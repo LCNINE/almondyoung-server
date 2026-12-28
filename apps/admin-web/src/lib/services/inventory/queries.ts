@@ -41,6 +41,7 @@ import type {
   InboundWorkLogsQuery,
   InboundStatusQuery,
   MovementHistoryQuery,
+  PutawayPendingItemDto,
   SuggestionActionFilter,
 } from '../../types/dto/inventory';
 
@@ -150,6 +151,7 @@ export const useStockEvents = (
     queryFn: () => stocksClient.getStockEvents(query),
     placeholderData: keepPreviousData,
     enabled: options?.enabled ?? true,
+    staleTime: 0,
   });
 };
 
@@ -300,21 +302,58 @@ export const useExpectedArrivals = (warehouseId: string | undefined) => {
   });
 };
 
-export const useInboundReceipts = (
-  query?: InboundReceiptsQuery,
-  options?: { enabled?: boolean }
-) => {
+export const useInboundReceipts = (query?: InboundReceiptsQuery) => {
   return useQuery({
     queryKey: inventoryQueryKeys.inboundReceipts(query),
-    queryFn: () => inboundClient.receipts(query),
-    enabled: options?.enabled ?? true,
+    queryFn: ({ signal }) => inboundClient.receipts(query, signal),
+    staleTime: 0,
   });
 };
 
 export const useInboundWorkLogs = (query?: InboundWorkLogsQuery) => {
   return useQuery({
     queryKey: inventoryQueryKeys.inboundWorkLogs(query),
-    queryFn: () => inboundClient.workLogs(query),
+    queryFn: ({ signal }) => inboundClient.workLogs(query, signal),
+    staleTime: 0,
+  });
+};
+
+async function readPutawayPending(
+  warehouseId: string,
+  signal: AbortSignal
+): Promise<PutawayPendingItemDto[]> {
+  const items: PutawayPendingItemDto[] = [];
+  const seen = new Set<string>();
+  let cursor: string | undefined;
+
+  do {
+    const result = await inboundClient.putawayPending({ warehouseId, cursor });
+
+    if (signal.aborted) throw new Error('읽기를 멈췄어요');
+
+    items.push(...result.items);
+    cursor = result.nextCursor ?? undefined;
+
+    if (cursor && seen.has(cursor)) {
+      throw new Error('목록이 끝나지 않아 다 읽지 못했어요');
+    }
+
+    if (cursor) seen.add(cursor);
+  } while (cursor);
+
+  return items;
+}
+
+export const usePutawayPending = (
+  warehouseId: string,
+  options?: { enabled?: boolean }
+) => {
+  return useQuery({
+    queryKey: inventoryQueryKeys.putawayPending(warehouseId),
+    queryFn: ({ signal }) => readPutawayPending(warehouseId, signal),
+    enabled: !!warehouseId && (options?.enabled ?? true),
+    staleTime: 0,
+    retry: false,
   });
 };
 

@@ -325,3 +325,50 @@ describe('InboundController receipt line state contract', () => {
     );
   });
 });
+
+describe('GET /inbound/work-logs — 회차 필터', () => {
+  let app: INestApplication;
+  let httpServer: Parameters<typeof request>[0];
+  const listInboundWorkLogs = jest.fn().mockResolvedValue({ total: 0, items: [] });
+
+  beforeAll(async () => {
+    const module = await Test.createTestingModule({
+      controllers: [InboundController],
+      providers: [
+        { provide: InboundService, useValue: { listInboundWorkLogs } },
+        { provide: InboundPutawayReader, useValue: {} },
+        { provide: InboundReceiptStateReader, useValue: {} },
+      ],
+    }).compile();
+    app = module.createNestApplication();
+
+    await app.init();
+
+    httpServer = app.getHttpServer();
+  });
+
+  afterAll(async () => {
+    await app?.close();
+  });
+
+  beforeEach(() => {
+    listInboundWorkLogs.mockClear();
+  });
+
+  it('receiptId 를 서비스에 넘긴다', async () => {
+    const receiptId = randomUUID();
+
+    await request(httpServer).get('/inbound/work-logs').query({ receiptId }).expect(200);
+
+    expect(listInboundWorkLogs).toHaveBeenCalledWith(expect.objectContaining({ receiptId }));
+  });
+
+  it.each(['receiptId=bad', 'receiptId=', `receiptId=${randomUUID()}&receiptId=${randomUUID()}`])(
+    'rejects malformed %s',
+    async (query) => {
+      await request(httpServer).get(`/inbound/work-logs?${query}`).expect(400);
+
+      expect(listInboundWorkLogs).not.toHaveBeenCalled();
+    },
+  );
+});

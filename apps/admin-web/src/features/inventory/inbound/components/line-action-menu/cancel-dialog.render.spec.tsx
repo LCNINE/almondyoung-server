@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { toast } from 'sonner';
 import { inboundClient } from '@/lib/api/domains/inventory/inbound.client';
 import { purchaseOrdersClient } from '@/lib/api/domains/inventory/purchase-orders.client';
 import type { InboundReceiptLineDto } from '@/lib/types/dto/inventory';
@@ -107,12 +108,10 @@ describe('입고 취소 창', () => {
     expect(invalidated()).toContainEqual(['stocks']);
   });
 
-  it('발주 입고면 발주가 돌아간다고 말하고 발주 수령 취소로 보낸다', async () => {
+  it('발주 입고면 재고와 발주에서 줄어든다고 말하고 발주 수령 취소로 보낸다', async () => {
     const dialog = open(line({ source: 'purchase_order' }));
 
-    screen.getByText(
-      '재고에서 3개가 빠지고, 발주는 다시 받을 수 있는 상태로 돌아가요.'
-    );
+    screen.getByText('재고와 발주에서 받은 수량이 각각 3개 줄어들어요.');
     expect(dialog.textContent).not.toContain('발주 입고입니다');
 
     await userEvent.click(submit());
@@ -125,10 +124,39 @@ describe('입고 취소 창', () => {
     expect(invalidated()).toContainEqual(['stocks']);
   });
 
+  it.each([
+    ['direct', () => jest.mocked(inboundClient.cancel)],
+    [
+      'purchase_order',
+      () => jest.mocked(purchaseOrdersClient.cancelReceiptLine),
+    ],
+  ] as const)(
+    '%s 취소가 오류로 끝나도 상세와 두 목록을 다시 읽는다',
+    async (source, api) => {
+      api().mockRejectedValueOnce(new Error('Network Error'));
+      open(line({ source }));
+      await userEvent.click(submit());
+
+      await waitFor(() => expect(toast.error).toHaveBeenCalled());
+      expect(onOpenChange).not.toHaveBeenCalled();
+      expect(invalidated()).toContainEqual(['inbounds']);
+      expect(invalidated()).toContainEqual(['stocks']);
+    }
+  );
+
   it('적치한 수량이 있으면 이유를 말하고 입고 취소를 끈다', () => {
-    const dialog = open(line({ putawayFromOriginQty: 2 }));
+    const dialog = open(
+      line({
+        putawayFromOriginQty: 2,
+        canCancel: false,
+        cancelBlockReason: 'PUTAWAY_EXISTS',
+      })
+    );
 
     screen.getByText('이미 2개를 적치해서 취소할 수 없어요');
+    screen.getByText(
+      '오늘 적치한 것은 물류앱에서 적치를 취소한 뒤 입고를 취소할 수 있어요'
+    );
     expect(dialog.textContent).not.toContain('빠져요');
     expect(submit().disabled).toBe(true);
   });
