@@ -587,6 +587,61 @@ describeIfDb('일괄 세션 drafting 레인 (실 Postgres + 실 Nest DI)', () =>
     expect(draft.status).toBe('draft');
   });
 
+  it('판매가가 옵션에만 있는 상품도 고칠 수 있고, 판매가를 비운 옵션은 발행에서 막힌다', async () => {
+    const fx = await seedActiveProduct({ name: '옵션별 가격 픽스처', brand: 'ACME', basePrice: 1800 });
+    const priced = await versions.createDraftVersion(fx.versionId, randomUUID(), true);
+    await pricing.replaceVersionRules(priced.id, {
+      basePriceRules: [
+        {
+          layer: 'base_price',
+          order: 1,
+          scopeType: 'variants',
+          scopeTargetIds: [fx.variantId],
+          operationType: 'override',
+          operationValue: 1800,
+        },
+      ],
+      membershipPriceRules: [],
+    });
+    await versions.publishVersion(priced.id, randomUUID());
+    const baseSnapshot = await renderSnapshot(fx.masterId);
+    expect(baseSnapshot.product.basePrice).toBe('');
+
+    async function draftWith(basePrice: string) {
+      const { sessionId, leaseToken, uploaderId } = await seedSession([
+        {
+          rowNumber: 1,
+          kind: 'update',
+          masterId: fx.masterId,
+          baseVersionId: priced.id,
+          baseSnapshot,
+          fields: { 'variant:.basePrice': basePrice },
+        },
+      ]);
+      await jobManager.runDraftSlice({ sessionId, leaseToken, phase: 'drafting' });
+      const [item] = await readItems(sessionId);
+      expect(item.errorMessage).toBeNull();
+
+      if (!item.draftVersionId) {
+        throw new Error('draft 가 만들어지지 않았다');
+      }
+
+      await sessionManager.cancel(sessionId, uploaderId);
+
+      return item.draftVersionId;
+    }
+
+    const edited = await draftWith('2000');
+    const { basePriceRules } = await pricing.getVersionRules(edited);
+    expect(basePriceRules).toMatchObject([
+      { scopeType: 'variants', scopeTargetIds: [fx.variantId], operationValue: 2000 },
+    ]);
+
+    const cleared = await draftWith('');
+    await expect(versions.publishVersion(cleared, randomUUID())).rejects.toThrow('판매가가 없는 옵션이 1개 있습니다');
+    await expect(versions.publishVersion(edited, randomUUID())).resolves.toBeUndefined();
+  });
+
   it('수정 행의 variantCode 변경이 active variant 를 건드리지 않는다', async () => {
     // ADR-0004 의 CoW 가 실제로 도는지 본다. v3 방식(productVariants 직접 UPDATE)으로
     // 회귀하면 active 의 variantCode 가 함께 바뀌어 여기서 빨개진다.

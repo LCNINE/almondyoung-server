@@ -170,9 +170,7 @@ export class BulkDraftApplier {
     // ⑤ 가격. 두 경우에 **아예 손대지 않는다**:
     //   (a) 얼린 판정이 false — replace 를 부르는 순간 복합 룰이 단순 override 로 뭉개진다(F9)
     //   (b) 이 행이 가격 칸을 하나도 안 건드렸다 — `_copyMappings` 가 복사한 룰이 이미 정답이다.
-    //       부르면 같은 룰을 지웠다 다시 만드는 왕복일 뿐이고, 더 나쁘게는 all_variants 판매가
-    //       룰이 없는 상품에서 `toReplaceDto` 가 throw 해 가격과 무관한 수정(브랜드만 바꾼 행)이
-    //       실패한다(Task 5 리뷰 — toReplaceDto 는 basePrice 가 null 이면 항상 throw 한다).
+    //       부르면 같은 룰을 지웠다 다시 만드는 왕복일 뿐이다.
     // 수량할인을 바꾼 행은 복사된 옛 표를 먼저 지운다. 가격 교체(replaceVersionRules)가 저장된 표를 새 가격으로
     // 다시 검사하므로, 가격과 표를 함께 바꾼 행이 «옛 표 × 새 가격»으로 잘못 거부되지 않게 한다. 새 표는 가격 뒤에 새 가격으로 검사된다.
     const quantityDiscount = this.readQuantityDiscount(versionFields);
@@ -196,7 +194,13 @@ export class BulkDraftApplier {
     if (quantityDiscount) {
       // 수정 행의 조합은 내보낼 때 쓴 옵션값 id 조합이다. 이 버전에 없는 조합은 조용히 버리지 않고 행을 실패시킨다.
       const live = new Set((await this.combos.resolveExisting(masterId, draft.id, tx)).keys());
-      await this.saveQuantityDiscount(masterId, draft.id, quantityDiscount, (combo) => (live.has(combo) ? combo : undefined), tx);
+      await this.saveQuantityDiscount(
+        masterId,
+        draft.id,
+        quantityDiscount,
+        (combo) => (live.has(combo) ? combo : undefined),
+        tx,
+      );
     }
 
     await this.applyConstraintUpdate(masterId, draft.id, versionFields, tx);
@@ -447,11 +451,18 @@ export class BulkDraftApplier {
     toIdKey: (combo: string) => string | undefined,
     tx: DbTransaction,
   ): Promise<void> {
-    const missing = input.variantOverrides.filter((o) => toIdKey(o.combination) === undefined).map((o) => o.combination);
+    const missing = input.variantOverrides
+      .filter((o) => toIdKey(o.combination) === undefined)
+      .map((o) => o.combination);
     if (missing.length > 0) {
-      throw new BadRequestError(`수량할인의 조합이 이 상품에 없습니다: ${missing.join(', ')}. 조합 시트의 «조합» 값을 그대로 붙여 넣어 주세요.`);
+      throw new BadRequestError(
+        `수량할인의 조합이 이 상품에 없습니다: ${missing.join(', ')}. 조합 시트의 «조합» 값을 그대로 붙여 넣어 주세요.`,
+      );
     }
-    const variantOverrides = input.variantOverrides.map((o) => ({ ...o, combination: toIdKey(o.combination) ?? o.combination }));
+    const variantOverrides = input.variantOverrides.map((o) => ({
+      ...o,
+      combination: toIdKey(o.combination) ?? o.combination,
+    }));
     await this.quantityDiscounts.upsertForDraft(masterId, versionId, { ...input, variantOverrides }, tx);
   }
 

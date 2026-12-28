@@ -434,10 +434,44 @@ describe('BulkDraftApplier — 수정 경로', () => {
     expect(dto.basePriceRules.some((r) => r.scopeTargetIds?.includes('v-old'))).toBe(false);
   });
 
+  it('가격이 옵션마다 따로 있는 상품은 한 옵션만 고치고, 파일에 없는 옵션의 가격은 둔다', async () => {
+    const override = (layer: string, order: number, scopeTargetIds: string[], operationValue: number) => ({
+      layer,
+      order,
+      scopeType: 'variants',
+      scopeTargetIds,
+      operationType: 'override',
+      operationValue,
+    });
+    const { applier, calls, trx } = makeApplier({
+      pricing: {
+        getVersionRules: () =>
+          Promise.resolve({
+            basePriceRules: [
+              override('base_price', 1, ['v-old', 'v-blue'], 1800),
+              override('base_price', 2, ['v-green'], 2500),
+            ],
+            membershipPriceRules: [override('membership_price', 1, ['v-old', 'v-blue'], 1700)],
+          }),
+      },
+    });
+
+    await applier.apply(updateInput({ 'variant:.basePrice': '2000' }), trx as never);
+
+    expect(calls.replaceVersionRules[0][1]).toEqual({
+      basePriceRules: [
+        override('base_price', 1, ['v-old'], 2000),
+        override('base_price', 2, ['v-blue'], 1800),
+        override('base_price', 3, ['v-green'], 2500),
+      ],
+      membershipPriceRules: [
+        override('membership_price', 1, ['v-old'], 1700),
+        override('membership_price', 2, ['v-blue'], 1700),
+      ],
+    });
+  });
+
   it('가격 칸을 안 건드린 행은 replaceVersionRules 를 부르지 않는다', async () => {
-    // Task 5 리뷰가 남긴 ⚠️: toReplaceDto 는 basePrice 가 null 이면 항상 throw 한다. 브랜드만
-    // 고친 행에서 가격 replace 를 부르면, all_variants 판매가 룰이 없는 상품에서 가격과 무관한
-    // 수정이 통째로 실패한다. 안 부르는 것이 옳고, `_copyMappings` 가 복사한 룰이 이미 정답이다.
     const { applier, calls, trx } = makeApplier();
 
     await applier.apply(updateInput({ 'product.brand': 'ACME' }), trx as never);
@@ -638,9 +672,9 @@ describe('BulkDraftApplier — 수량할인', () => {
   it('이 버전에 없는 조합의 예외는 조용히 버리지 않고 행을 실패시킨다', async () => {
     const { applier, calls, trx } = makeApplier();
 
-    await expect(
-      applier.apply(updateInput({ quantityDiscount: 'Y|||3:5:10|ov-gone=' }), trx as never),
-    ).rejects.toThrow('수량할인의 조합이 이 상품에 없습니다: ov-gone');
+    await expect(applier.apply(updateInput({ quantityDiscount: 'Y|||3:5:10|ov-gone=' }), trx as never)).rejects.toThrow(
+      '수량할인의 조합이 이 상품에 없습니다: ov-gone',
+    );
     expect(calls.order).toEqual(['addonLock', 'delete table']);
   });
 
@@ -719,7 +753,13 @@ describe('BulkDraftApplier — 선택 옵션', () => {
     await applier.apply(
       updateInput(
         { 'product.isAddonOnly': 'Y', addons: 'RIBBON=ov-red=%EB%A6%AC%EB%B3%B8' },
-        { payload: { fields: { 'product.isAddonOnly': 'Y', addons: 'RIBBON=ov-red=%EB%A6%AC%EB%B3%B8' }, addons: links, addonRowNumbers: [3] } },
+        {
+          payload: {
+            fields: { 'product.isAddonOnly': 'Y', addons: 'RIBBON=ov-red=%EB%A6%AC%EB%B3%B8' },
+            addons: links,
+            addonRowNumbers: [3],
+          },
+        },
       ),
       trx as never,
     );
@@ -731,7 +771,10 @@ describe('BulkDraftApplier — 선택 옵션', () => {
     await created.applier.apply(
       {
         ...createInput({ 'product.name': 'T', 'product.basePrice': '10000', addons: 'RIBBON=ov-red=' }),
-        payload: { fields: { 'product.name': 'T', 'product.basePrice': '10000', addons: 'RIBBON=ov-red=' }, addons: links },
+        payload: {
+          fields: { 'product.name': 'T', 'product.basePrice': '10000', addons: 'RIBBON=ov-red=' },
+          addons: links,
+        },
       },
       created.trx as never,
     );
@@ -773,12 +816,17 @@ describe('BulkDraftApplier — 선택 옵션', () => {
   it('reports a failed check on the 선택옵션 rows instead of a server error', async () => {
     const { BadRequestError } = jest.requireActual<typeof import('@app/shared')>('@app/shared');
     const { applier, trx } = makeApplier({
-      addons: { replaceForDraft: () => Promise.reject(new BadRequestError('선택 옵션이 있는 상품은 연결할 수 없습니다.')) },
+      addons: {
+        replaceForDraft: () => Promise.reject(new BadRequestError('선택 옵션이 있는 상품은 연결할 수 없습니다.')),
+      },
     });
 
     const error: unknown = await applier
       .apply(
-        updateInput({ addons: 'RIBBON=ov-red=' }, { payload: { fields: { addons: 'RIBBON=ov-red=' }, addons: links, addonRowNumbers: [3, 4] } }),
+        updateInput(
+          { addons: 'RIBBON=ov-red=' },
+          { payload: { fields: { addons: 'RIBBON=ov-red=' }, addons: links, addonRowNumbers: [3, 4] } },
+        ),
         trx as never,
       )
       .catch((e: unknown) => e);

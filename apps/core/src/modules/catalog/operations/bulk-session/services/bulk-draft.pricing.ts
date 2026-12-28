@@ -1,4 +1,3 @@
-import { BadRequestError } from '@app/shared';
 import { parseFieldPath } from './bulk-session.fields';
 import type { SimplePrices } from './form-export.pricing-judge';
 import type { ReplacePricingRulesDto } from '../../../core/pricing/dto';
@@ -89,25 +88,21 @@ export function applyPriceChanges(
  * `replaceVersionRules` 가 **replace** 이므로 변경분만 넘길 수 없다 — 매번 전체 룰셋을
  * 재조립해야 한다.
  *
- * `pricingRulesSetSchema` 제약: order 1 인 첫 base_price 룰은 scopeType 이 all_variants
- * 여야 한다. `basePrice` 가 null 인데 조합 오버라이드가 있으면(또는 오버라이드가 없어도)
- * all_variants 룰을 만들 수 없어 그 제약을 어기므로 여기서 막는다.
+ * 상품 판매가가 없으면 조합별 규칙만 만든다. 판매 중인 조합에 판매가가 빠졌는지는 발행이 검사한다.
  */
 export function toReplaceDto(prices: SimplePrices): ReplacePricingRulesDto {
-  if (prices.basePrice === null) {
-    throw new BadRequestError('상품 판매가가 없어 가격 규칙을 만들 수 없습니다.');
-  }
+  const basePriceRules: ReplacePricingRulesDto['basePriceRules'] = [];
+  const membershipPriceRules: ReplacePricingRulesDto['membershipPriceRules'] = [];
 
-  const basePriceRules: ReplacePricingRulesDto['basePriceRules'] = [
-    {
+  if (prices.basePrice !== null) {
+    basePriceRules.push({
       layer: 'base_price',
       order: 1,
       scopeType: 'all_variants',
       operationType: 'override',
       operationValue: prices.basePrice,
-    },
-  ];
-  const membershipPriceRules: ReplacePricingRulesDto['membershipPriceRules'] = [];
+    });
+  }
 
   if (prices.membershipPrice !== null) {
     membershipPriceRules.push({
@@ -119,7 +114,7 @@ export function toReplaceDto(prices: SimplePrices): ReplacePricingRulesDto {
     });
   }
 
-  let baseOrder = 2;
+  let baseOrder = basePriceRules.length + 1;
   let memberOrder = membershipPriceRules.length + 1;
 
   for (const [variantId, override] of prices.variantOverrides) {
