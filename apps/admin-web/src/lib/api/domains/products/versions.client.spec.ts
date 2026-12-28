@@ -134,6 +134,23 @@ describe('versionsClient lifecycle actions', () => {
     ]);
   });
 
+  it('화면에서 본 드래프트 작성자를 함께 보내고, 모르면 보내지 않는다', async () => {
+    for (const expectedOwnerId of ['me', null, undefined]) {
+      await versionsClient.publish('master-1', 'version-1', {
+        expectedActiveVersionId: null,
+        expectedOwnerId,
+      });
+    }
+
+    expect(
+      jest.mocked(client.patch).mock.calls.map(([, body]) => body)
+    ).toEqual([
+      { expectedActiveVersionId: null, expectedOwnerId: 'me' },
+      { expectedActiveVersionId: null, expectedOwnerId: null },
+      { expectedActiveVersionId: null },
+    ]);
+  });
+
   it('화면에서 본 작성자를 보내 다른 직원의 드래프트를 이어받는다', async () => {
     jest
       .mocked(client.post)

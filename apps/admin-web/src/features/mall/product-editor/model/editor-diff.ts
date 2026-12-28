@@ -639,6 +639,19 @@ export function listChanges(
   ];
 }
 
+export function findOverwritten(
+  opened: LoadedVersion,
+  { version }: LoadedVersion,
+  changes: EditorChange[]
+): string[] {
+  const now = { ...opened, version };
+  const moved = new Set(
+    listChanges(opened, now, toEditorDraft(now)).map(({ label }) => label)
+  );
+
+  return changes.flatMap(({ label }) => (moved.has(label) ? [label] : []));
+}
+
 function readDiscount(discount: QuantityDiscountDto | null) {
   const overrides = discount?.variantOverrides ?? [];
 

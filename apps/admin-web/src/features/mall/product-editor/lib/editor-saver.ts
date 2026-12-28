@@ -60,6 +60,7 @@ const MATCHING_PASSES = 3;
 
 export type EditorSaveApi = {
   createDraft(): Promise<void>;
+  claimDraft(): Promise<void>;
   adoptDraft(): Promise<boolean>;
   readVersion(): Promise<MasterVersionDetailDto>;
   readRules(): Promise<PricingRulesResponseDto>;
@@ -92,6 +93,7 @@ export type EditorSaverInput = {
   getForm: () => EditorForm;
   updateForm: (update: (form: EditorForm) => EditorForm) => void;
   markGone: () => () => void;
+  followVersion: (version: MasterVersionDetailDto) => void;
   accessOf: (step: SaveStep) => StepAccess;
 };
 
@@ -121,6 +123,12 @@ type EditorSaver = {
   noteRefusal: (error: unknown) => boolean;
   settleHeldStock: () => void;
 };
+
+const TAKEN_OVER_CODES = ['DRAFT_OWNED_BY_OTHER', 'DRAFT_OWNER_CHANGED'];
+
+export function isTakenOverError(error: unknown): boolean {
+  return TAKEN_OVER_CODES.includes(parseServerError(error).code ?? '');
+}
 
 function isDefiniteRefusal(error: unknown): boolean {
   const { status } = parseServerError(error);
@@ -168,12 +176,23 @@ async function skipWhenDenied(run: Promise<void>): Promise<void> {
 }
 
 export function createEditorSaver(input: EditorSaverInput): EditorSaver {
-  const { masterId, api, loaded, getForm, updateForm, markGone, accessOf } =
-    input;
+  const {
+    masterId,
+    api,
+    loaded,
+    getForm,
+    updateForm,
+    markGone,
+    followVersion,
+    accessOf,
+  } = input;
   let saved = createSavedState(loaded);
   let sentOptions: { form: EditorForm; dropGone: () => void } | null = null;
   let waiting = false;
   let hasDraft = loaded.version.status === 'draft';
+  let isOwnerless =
+    hasDraft && !loaded.version.draftOwnerId && !loaded.version.bulkSessionId;
+  let isNewDraft = false;
   let needsDraft = false;
   let draftError: Error | null = null;
   let isDraftInDoubt = false;
@@ -184,10 +203,14 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
   let live = loaded.live;
   let isTakenOver = false;
 
+  function noteRefusal(error: unknown): boolean {
+    isTakenOver ||= isTakenOverError(error);
+
+    return isTakenOver;
+  }
+
   function stopWhenTakenOver(error: unknown): never {
-    if (parseServerError(error).code === 'DRAFT_OWNED_BY_OTHER') {
-      isTakenOver = true;
-    }
+    noteRefusal(error);
 
     throw error;
   }
@@ -235,15 +258,22 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
   }
 
   async function prepareDraft(form: EditorForm): Promise<boolean> {
-    if (hasDraft) {
+    if (hasDraft && !isOwnerless) {
       return true;
     }
 
     if (accessOf('version') === 'denied' || !(needsDraft || hasEdits(form))) {
-      return false;
+      return hasDraft;
     }
 
     assertAccess('version');
+
+    if (isOwnerless) {
+      await api.claimDraft();
+      isOwnerless = false;
+
+      return true;
+    }
 
     if (draftError) {
       throw draftError;
@@ -265,6 +295,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     }
 
     hasDraft = true;
+    isNewDraft = true;
     saved = submitVersion(saved, null);
 
     return true;
@@ -281,6 +312,17 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
       ]);
 
       saved = restoreSaved(saved, version, rules);
+
+      if (isNewDraft) {
+        isNewDraft = false;
+        live = live && {
+          ...live,
+          version: { ...live.version, name: version.name },
+        };
+        followVersion(version);
+        form = { ...form, basics: getForm().basics };
+      }
+
       settleOptions(false);
       form = withServerIds(form);
     }
@@ -623,13 +665,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     planHeldStock,
     chooseHeldStock: (choices) => settle(refused, choices),
 
-    noteRefusal: (error: unknown) => {
-      if (parseServerError(error).code === 'DRAFT_OWNED_BY_OTHER') {
-        isTakenOver = true;
-      }
-
-      return isTakenOver;
-    },
+    noteRefusal,
 
     settleHeldStock: () => {
       isHeldSettled = true;

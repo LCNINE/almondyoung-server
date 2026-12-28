@@ -444,6 +444,7 @@ beforeEach(() => {
     return { id: 'ver-draft' };
   });
   mockUpdateVersion.mockResolvedValue(draftVersion);
+  mockTakeOver.mockResolvedValue({ id: 'ver-draft', draftOwnerId: 'me' });
   mockReplaceRules.mockResolvedValue({
     basePriceRules: [],
     membershipPriceRules: [],
@@ -908,6 +909,7 @@ describe('쇼핑몰에 반영', () => {
       masterId: 'm-1',
       versionId: 'ver-draft',
       expectedActiveVersionId: 'ver-live',
+      expectedOwnerId: 'me',
       heldStock: [
         {
           variantId: 'var-1',
@@ -918,6 +920,64 @@ describe('쇼핑몰에 반영', () => {
     });
     expect(mockSaveMatchings).not.toHaveBeenCalled();
     expect(reopen).toHaveBeenCalledWith(null);
+  });
+
+  it('확인하는 동안 다른 직원이 이어받았으면 반영하지 않고 창을 닫아 알려 준다', async () => {
+    mount();
+    editPrice();
+    await openApply();
+    await screen.findByText('1가지를 쇼핑몰에 반영할까요?');
+    mockPublish.mockRejectedValue(
+      refuse('DRAFT_OWNER_CHANGED', '그사이 다른 직원이 이어받았습니다.')
+    );
+    await confirm();
+
+    expect(
+      await screen.findByText('다른 직원이 이어서 작성하고 있어요.')
+    ).toBeTruthy();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(reopen).not.toHaveBeenCalled();
+  });
+
+  describe('편집하는 동안 판매 중인 상품에서 같은 칸이 바뀌었으면', () => {
+    function changeLive(overrides: Partial<LoadedVersion['version']>) {
+      versions.getById.mockImplementation(async (_masterId, id) =>
+        id === 'ver-live'
+          ? { ...active.version, ...overrides }
+          : { ...draftVersion, name: '내 이름' }
+      );
+    }
+
+    function mountMine() {
+      addDraft();
+      mount({ version: { ...draftVersion, name: '내 이름' } });
+    }
+
+    it('지금 값과 견주고, 반영하기 전에 어느 칸인지 알려 준다', async () => {
+      changeLive({ name: '남의 이름', isVisibleToMembersOnly: true });
+      mountMine();
+      await openApply();
+
+      const dialog = await screen.findByRole('alertdialog');
+      expect(
+        within(dialog).getByText('2가지를 쇼핑몰에 반영할까요?')
+      ).toBeTruthy();
+      expect(within(dialog).getByText('남의 이름')).toBeTruthy();
+      expect(
+        within(dialog).getByText(
+          '편집하는 동안 쇼핑몰에서 바뀐 내용이 있어요. 반영하면 이 화면의 값으로 바뀌어요: 상품명, 멤버십 회원만 보기'
+        )
+      ).toBeTruthy();
+    });
+
+    it('바뀐 것이 없으면 알리지 않는다', async () => {
+      changeLive({});
+      mountMine();
+      await openApply();
+      await screen.findByText('1가지를 쇼핑몰에 반영할까요?');
+
+      expect(screen.queryByText(/편집하는 동안 쇼핑몰에서/)).toBeNull();
+    });
   });
 
   it('꼭 채울 곳이 비면 반영하지 않는다', async () => {

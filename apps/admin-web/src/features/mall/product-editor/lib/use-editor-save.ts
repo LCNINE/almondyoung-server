@@ -17,6 +17,7 @@ import {
   useBulkUpdateDraftVariants,
   useCreateMasterDraftVersion,
   useReplaceVersionPricingRules,
+  useTakeOverDraftVersion,
   useUpdateMasterVersion,
 } from '@/lib/services/products/mutations';
 import type { ReportWork } from '../../use-report-work';
@@ -42,7 +43,12 @@ import { createSaveQueue, type SaveState } from './save-queue';
 
 type EditorSaveInput = Pick<
   EditorSaverInput,
-  'masterId' | 'loaded' | 'getForm' | 'updateForm' | 'markGone'
+  | 'masterId'
+  | 'loaded'
+  | 'getForm'
+  | 'updateForm'
+  | 'markGone'
+  | 'followVersion'
 > & {
   versionId: string;
   reportNewSkus: ReportWork;
@@ -66,6 +72,7 @@ type EditorSave = {
   getDraftError: () => unknown;
   isAppliedElsewhere: () => boolean;
   isTakenOver: () => boolean;
+  getOwnerId: () => string | null | undefined;
   getLive: () => LoadedVersion | undefined;
   getLinkConflicts: () => OptionConflict[];
   chooseLinks: (variantId: string, choice: HeldChoice) => Promise<void>;
@@ -86,6 +93,7 @@ function toAccess(state: CanState): StepAccess {
 
 export function useEditorSave(input: EditorSaveInput): EditorSave {
   const { mutateAsync: createDraftVersion } = useCreateMasterDraftVersion();
+  const { mutateAsync: takeOver } = useTakeOverDraftVersion();
   const { mutateAsync: updateVersion } = useUpdateMasterVersion();
   const { mutateAsync: updateVariants } = useBulkUpdateDraftVariants();
   const { mutateAsync: replaceRules } = useReplaceVersionPricingRules();
@@ -104,12 +112,14 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
     latest.current = { input, access, userId: me?.id };
   });
 
-  const [{ queue, saver, hasHeld, createSkus, recheckSkus }] = useState(() => {
+  const [session] = useState(() => {
     const { masterId, loaded } = input;
     let { versionId } = input;
+    let ownerId: string | null | undefined = loaded.version.draftOwnerId;
 
-    function openDraft(id: string) {
+    function openDraft(id: string, owner: string | undefined) {
       versionId = id;
+      ownerId = owner;
       latest.current.input.onDraft?.(id);
     }
 
@@ -119,10 +129,11 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
       getForm: () => latest.current.input.getForm(),
       updateForm: (update) => latest.current.input.updateForm(update),
       markGone: () => latest.current.input.markGone(),
+      followVersion: (version) => latest.current.input.followVersion(version),
       accessOf: (step) => latest.current.access[step],
       api: {
         createDraft: async () => {
-          const { id } = await createDraftVersion({
+          const { id, draftOwnerId } = await createDraftVersion({
             masterId,
             dto: { parentVersionId: loaded.version.id, copyMappings: true },
           });
@@ -131,7 +142,15 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
             throw new Error('created draft has no id');
           }
 
-          openDraft(id);
+          openDraft(id, draftOwnerId ?? latest.current.userId);
+        },
+        claimDraft: async () => {
+          const taken = await takeOver({
+            masterId,
+            versionId,
+            expectedOwnerId: null,
+          });
+          ownerId = taken.draftOwnerId;
         },
         adoptDraft: async () => {
           const { userId } = latest.current;
@@ -150,7 +169,7 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
           );
 
           if (id) {
-            openDraft(id);
+            openDraft(id, userId);
           }
 
           return id !== null;
@@ -235,8 +254,18 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
       }
     }
 
-    return { saver, queue, hasHeld: () => held, createSkus, recheckSkus };
+    return {
+      saver,
+      queue,
+      hasHeld: () => held,
+      getOwnerId: () => ownerId,
+      createSkus,
+      recheckSkus,
+    };
   });
+
+  const { queue, saver, hasHeld, getOwnerId, createSkus, recheckSkus } =
+    session;
 
   const getState = useCallback((): SaveState => {
     const state = queue.getState();
@@ -308,6 +337,7 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
     getDraftError: saver.getDraftError,
     isAppliedElsewhere: saver.isAppliedElsewhere,
     isTakenOver: saver.isTakenOver,
+    getOwnerId,
     getLive: saver.getLive,
     getLinkConflicts: saver.getLinkConflicts,
     chooseLinks,

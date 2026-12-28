@@ -12,6 +12,7 @@ import {
 import {
   compareExtras,
   compareMembershipPurchase,
+  findOverwritten,
   listChanges,
   listOptions,
   type ChangedOption,
@@ -21,6 +22,7 @@ import {
 import type { EditorDraft } from '../model/editor-draft';
 import { getRemaining } from '../model/remaining';
 import { readNamedOptions } from './apply-refusals';
+import { isTakenOverError } from './editor-saver';
 import { nullWhenDenied } from './load-editor';
 import {
   type HeldChoices,
@@ -45,10 +47,15 @@ export type ApplyEnd = 'partial' | 'replaced' | 'deleted';
 
 type Outcome = 'published' | 'conflict' | 'waiting' | ApplyEnd;
 
-type PublishRequest = { versionId: string; heldStock: HeldStockChangeDto[] };
+type PublishRequest = {
+  versionId: string;
+  expectedOwnerId: string | null | undefined;
+  heldStock: HeldStockChangeDto[];
+};
 
 const PUBLISH_CODES = [
   'ACTIVE_VERSION_CHANGED',
+  'DRAFT_OWNER_CHANGED',
   'HELD_STOCK_CHANGED',
   'HELD_STOCK_NOT_APPLIED',
   'VERSION_REPLACED',
@@ -59,6 +66,7 @@ type Input = {
   loaded: LoadedEditor;
   versionId: string;
   getVersionId: () => string;
+  getOwnerId: () => string | null | undefined;
   getLive: () => LoadedVersion | undefined;
   getDraft: () => EditorDraft;
   flush: () => Promise<void>;
@@ -67,6 +75,7 @@ type Input = {
   planHeldStock: () => Promise<HeldStockPlan>;
   chooseHeldStock: (choices: HeldChoices) => Promise<void>;
   settleHeldStock: () => void;
+  reportRefusal: (error: unknown) => void;
   onApplied: () => void;
 };
 
@@ -84,16 +93,18 @@ function toError(title: string): VersionLifecycleError {
 function readExtras(
   masterId: string,
   versionId: string
-): Promise<VersionExtras | null> {
+): Promise<(VersionExtras & Pick<LoadedVersion, 'version'>) | null> {
   return nullWhenDenied(
     Promise.all([
       products.versions.getAddons(masterId, versionId),
       products.pricing.versions.getQuantityDiscount(masterId, versionId),
       products.versions.getById(masterId, versionId),
-    ]).then(([addons, discount, { purchaseConstraint }]) => ({
+    ]).then(([addons, discount, version]) => ({
+      version,
       addons,
       discount,
-      requiresMembership: purchaseConstraint?.requiresMembership ?? false,
+      requiresMembership:
+        version.purchaseConstraint?.requiresMembership ?? false,
     }))
   );
 }
@@ -135,6 +146,7 @@ export function useApply({
   loaded,
   versionId,
   getVersionId,
+  getOwnerId,
   getLive,
   getDraft,
   flush,
@@ -143,6 +155,7 @@ export function useApply({
   planHeldStock,
   chooseHeldStock,
   settleHeldStock,
+  reportRefusal,
   onApplied,
 }: Input) {
   const { masterId } = loaded.version;
@@ -209,7 +222,7 @@ export function useApply({
       return;
     }
 
-    let extras: (VersionExtras | null)[];
+    let extras: Awaited<ReturnType<typeof readExtras>>[];
 
     try {
       extras = await Promise.all([
@@ -231,8 +244,18 @@ export function useApply({
     const notes = unread.map(
       (name) => `볼 권한이 없어서 비교하지 못했어요: ${name}`
     );
+    const seen = getLive() ?? loaded;
+    const now = before ? { ...seen, version: before.version } : seen;
+    const mine = after
+      ? {
+          ...loaded,
+          version: { ...after.version, variants: loaded.version.variants },
+        }
+      : loaded;
+    const contents = listChanges(now, mine, draft);
+    const overwritten = findOverwritten(live, now, contents);
     const changes = [
-      ...listChanges(getLive() ?? loaded, loaded, draft),
+      ...contents,
       ...(before && after ? compareExtras(before, after) : []),
     ];
 
@@ -252,6 +275,11 @@ export function useApply({
       ],
       notes: [
         ...notes,
+        ...(overwritten.length > 0
+          ? [
+              `편집하는 동안 쇼핑몰에서 바뀐 내용이 있어요. 반영하면 이 화면의 값으로 바뀌어요: ${overwritten.join(', ')}`,
+            ]
+          : []),
         ...(missing.some((item) => item.key === 'stock')
           ? ['재고를 연결하지 않은 옵션은 주문이 들어와도 출고할 수 없어요.']
           : []),
@@ -274,7 +302,11 @@ export function useApply({
       return 'changed';
     }
 
-    return { versionId: getVersionId(), heldStock: plan.changes };
+    return {
+      versionId: getVersionId(),
+      expectedOwnerId: getOwnerId(),
+      heldStock: plan.changes,
+    };
   }
 
   async function send(request: PublishRequest): Promise<Outcome | null> {
@@ -283,6 +315,7 @@ export function useApply({
         masterId,
         versionId: request.versionId,
         expectedActiveVersionId: liveId,
+        expectedOwnerId: request.expectedOwnerId,
         heldStock: request.heldStock,
       });
     } catch (publishError) {
@@ -316,6 +349,13 @@ export function useApply({
 
     if (code === 'ACTIVE_VERSION_CHANGED') {
       return 'conflict';
+    }
+
+    if (isTakenOverError(publishError)) {
+      reportRefusal(publishError);
+      setOpen(false);
+
+      return 'waiting';
     }
 
     if (code === 'HELD_STOCK_NOT_APPLIED') {

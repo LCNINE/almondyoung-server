@@ -25,6 +25,7 @@ import type { HeldStockChangeDto } from '@/lib/types/dto/matching';
 
 export type PublishVersionOptions = {
   expectedActiveVersionId?: string | null;
+  expectedOwnerId?: string | null;
   heldStock?: HeldStockChangeDto[];
 };
 
@@ -78,6 +79,9 @@ export const versionsClient = {
     const body = {
       ...(options.expectedActiveVersionId !== undefined && {
         expectedActiveVersionId: options.expectedActiveVersionId,
+      }),
+      ...(options.expectedOwnerId !== undefined && {
+        expectedOwnerId: options.expectedOwnerId,
       }),
       ...(options.heldStock !== undefined && { heldStock: options.heldStock }),
     };

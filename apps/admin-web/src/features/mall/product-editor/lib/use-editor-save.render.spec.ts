@@ -22,6 +22,7 @@ const mockUpdateVariants = jest.fn();
 const mockReplaceRules = jest.fn();
 const mockSaveMatchings = jest.fn();
 const mockCreateDraft = jest.fn();
+const mockTakeOver = jest.fn();
 const mockCreateSku = jest.fn();
 const onDraft = jest.fn();
 const mockReadMatchings = jest.fn();
@@ -68,6 +69,7 @@ jest.mock('@/lib/services/inventory/mutations', () => ({
 
 jest.mock('@/lib/services/products/mutations', () => ({
   useCreateMasterDraftVersion: () => ({ mutateAsync: mockCreateDraft }),
+  useTakeOverDraftVersion: () => ({ mutateAsync: mockTakeOver }),
   useUpdateMasterVersion: Object.assign(
     () => ({ mutateAsync: mockUpdateVersion }),
     { permission: ['catalog.product.write'] }
@@ -105,7 +107,7 @@ const EMPTY_VERSION: MasterVersionDetailDto = {
   isWholesaleOnly: null,
   isMembershipOnly: null,
   parentVersionId: null,
-  draftOwnerId: null,
+  draftOwnerId: 'me',
   createdAt: '',
   updatedAt: '',
   categories: [],
@@ -162,9 +164,10 @@ function toOptions(
 function setup(
   loadedMatchings: LoadedEditor['matchings'] = null,
   isLive = false,
-  options: string[] = []
+  options: string[] = [],
+  draftOwnerId: string | null = 'me'
 ) {
-  const VERSION = { ...EMPTY_VERSION, ...toOptions(options) };
+  const VERSION = { ...EMPTY_VERSION, draftOwnerId, ...toOptions(options) };
   const loaded = {
     version: isLive ? { ...VERSION, status: 'active' as const } : VERSION,
     rules: { basePriceRules: [], membershipPriceRules: [] },
@@ -203,6 +206,7 @@ function setup(
       onDraft,
       getForm: () => ref.current,
       markGone: () => () => undefined,
+      followVersion: () => undefined,
       reportNewSkus,
       updateForm: (update) => {
         ref.current = update(ref.current);
@@ -246,6 +250,22 @@ it('바뀐 가격을 이 버전에 저장하고 상태를 알려 준다', async 
     expect.objectContaining({ masterId: 'm-1', versionId: 'ver-1' })
   );
   expect(mockUpdateVersion).not.toHaveBeenCalled();
+});
+
+it('작성자가 없는 드래프트는 처음 고칠 때 내 것이 되고, 그 작성자를 알려 준다', async () => {
+  mockTakeOver.mockResolvedValue({ id: 'ver-1', draftOwnerId: 'me' });
+  const { ref, result } = setup(null, false, [], null);
+  expect(result.current.getOwnerId()).toBeNull();
+  editPrice(ref);
+  act(() => result.current.schedule());
+
+  await act(() => result.current.flush());
+
+  expect(mockTakeOver.mock.calls).toEqual([
+    [{ masterId: 'm-1', versionId: 'ver-1', expectedOwnerId: null }],
+  ]);
+  expect(result.current.getOwnerId()).toBe('me');
+  expect(mockReplaceRules).toHaveBeenCalledTimes(1);
 });
 
 it('추가 상품이나 수량 할인이 다른 직원 것이라 거절됐다고 알리면 저장을 멈추고 그 뒤로 보내지 않는다', async () => {
@@ -363,6 +383,7 @@ describe('판매 중 상품', () => {
       ],
     ]);
     expect(onDraft).toHaveBeenCalledWith('ver-2');
+    expect(result.current.getOwnerId()).toBe('me');
     expect(products.versions.getById).toHaveBeenCalledWith('m-1', 'ver-2');
     expect(mockReplaceRules).toHaveBeenCalledWith(
       expect.objectContaining({ versionId: 'ver-2' })

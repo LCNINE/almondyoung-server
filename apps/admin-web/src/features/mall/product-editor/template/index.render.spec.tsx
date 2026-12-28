@@ -32,6 +32,10 @@ const mockReport: Partial<
   >
 > = {};
 const reload = jest.fn();
+const mockCreateDraft = jest.fn();
+const mockReportRefusal = jest.fn();
+let mockOwnerId: string | null = 'me';
+let mockTakenOver = false;
 let mockState: SaveState = 'idle';
 let mockHeld: HeldInput[] = [];
 let mockDenied: string[] = [];
@@ -150,7 +154,10 @@ jest.mock('../lib/use-editor-save', () => ({
       getHeld: () => mockHeld,
       retry: mockFlush,
       getDraftError: () => null,
-      isTakenOver: () => false,
+      isTakenOver: () => mockTakenOver,
+      getOwnerId: () => mockOwnerId,
+      createDraft: mockCreateDraft,
+      reportRefusal: mockReportRefusal,
       getLive: () => undefined,
       getLinkConflicts: () => [],
       getUnknownRows: () => mockUnknownRows,
@@ -302,6 +309,9 @@ beforeEach(() => {
   jest.clearAllMocks();
   window.history.replaceState(null, '');
   mockState = 'idle';
+  mockOwnerId = 'me';
+  mockTakenOver = false;
+  mockCreateDraft.mockResolvedValue(undefined);
   mockHeld = [];
   mockDenied = [];
   scrolled = 0;
@@ -378,11 +388,51 @@ describe('판매 시작', () => {
       masterId: 'm-1',
       versionId: 'ver-1',
       expectedActiveVersionId: null,
+      expectedOwnerId: mockOwnerId,
     });
     await waitFor(() =>
       expect(mockPush).toHaveBeenCalledWith('/mall/products-list/m-1')
     );
   });
+
+  it('확인하는 동안 다른 직원이 이어받았으면 창을 닫고 알려 준다', async () => {
+    const taken = {
+      response: { status: 409, data: { code: 'DRAFT_OWNER_CHANGED' } },
+    };
+    mockPublish.mockRejectedValue(taken);
+    mockReportRefusal.mockImplementation(() => {
+      mockTakenOver = true;
+    });
+    mount();
+    fireEvent.click(screen.getByText('판매 시작'));
+    await act(async () => {
+      fireEvent.click(screen.getAllByText('판매 시작')[1]);
+    });
+
+    expect(mockReportRefusal).toHaveBeenCalledWith(taken);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(
+      screen.getByText('다른 직원이 이어서 작성하고 있어요.')
+    ).toBeTruthy();
+  });
+
+  it.each(['discount', 'addons'] as const)(
+    '작성자가 없는 드래프트에서 %s 를 고치기 시작하면 내 드래프트로 만든다',
+    (key) => {
+      mockOwnerId = null;
+      mount();
+      act(() => mockReport[key]?.('settled'));
+      expect(mockCreateDraft).not.toHaveBeenCalled();
+
+      act(() => mockReport[key]?.('unsaved'));
+      expect(mockCreateDraft).toHaveBeenCalledTimes(1);
+
+      mockOwnerId = 'me';
+      act(() => mockReport[key]?.('saving'));
+      expect(mockCreateDraft).toHaveBeenCalledTimes(1);
+    }
+  );
 
   it('저장이 실패하면 발행하지 않는다', async () => {
     mockFlush.mockRejectedValue(new Error('저장 실패'));

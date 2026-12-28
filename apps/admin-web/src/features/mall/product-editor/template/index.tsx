@@ -63,6 +63,7 @@ import {
   LiveNotice,
   TakenOverNotice,
 } from '../components/live-notice';
+import type { ReportWork } from '../../use-report-work';
 import {
   ADDONS_ID,
   DISCOUNT_ID,
@@ -80,7 +81,7 @@ import { RemainingList } from '../components/remaining-list';
 import { ShippingSection } from '../components/shipping-section';
 import { StartDialog } from '../components/start-dialog';
 import { scrollBehavior } from '../lib/drag-motion';
-import { readRefusal } from '../lib/editor-saver';
+import { isTakenOverError, readRefusal } from '../lib/editor-saver';
 import { readStartConflict } from '../lib/apply-refusals';
 import type { LoadedEditor } from '../lib/save-plan';
 import { useApply } from '../lib/use-apply';
@@ -172,8 +173,15 @@ export function ProductEditor({
   const { canRun, blockedReason } = usePermissionCheck();
   const publish = usePublishProductVersion();
   const deleteDraft = useDeleteDraftProductVersion();
-  const { draft, update, getDraft, getForm, updateForm, markGone } =
-    useEditorDraft(loaded);
+  const {
+    draft,
+    update,
+    getDraft,
+    getForm,
+    updateForm,
+    markGone,
+    followVersion,
+  } = useEditorDraft(loaded);
   const { unsettled, getUnsettled, reporters } = useUnsavedWork();
   const {
     state,
@@ -188,6 +196,7 @@ export function ProductEditor({
     getDraftError,
     isAppliedElsewhere,
     isTakenOver,
+    getOwnerId,
     getLive,
     getLinkConflicts,
     chooseLinks,
@@ -203,6 +212,7 @@ export function ProductEditor({
     getForm,
     updateForm,
     markGone,
+    followVersion,
     reportNewSkus: reporters.stock,
     onDraft: (id) => {
       latestId.current = id;
@@ -235,6 +245,7 @@ export function ProductEditor({
     loaded,
     versionId,
     getVersionId: () => latestId.current,
+    getOwnerId,
     getLive,
     getDraft,
     flush,
@@ -243,6 +254,7 @@ export function ProductEditor({
     planHeldStock,
     chooseHeldStock,
     settleHeldStock,
+    reportRefusal,
     onApplied: () => {
       toast.success('쇼핑몰에 반영했어요.');
       reopen(null);
@@ -310,6 +322,23 @@ export function ProductEditor({
     };
   }, []);
 
+  const claimingReporters = useMemo(() => {
+    const claimFirst =
+      (report: ReportWork): ReportWork =>
+      (work) => {
+        report(work);
+
+        if (work !== 'settled' && getOwnerId() === null) {
+          void createDraft().catch(() => undefined);
+        }
+      };
+
+    return {
+      discount: claimFirst(reporters.discount),
+      addons: claimFirst(reporters.addons),
+    };
+  }, [reporters, getOwnerId, createDraft]);
+
   function explainUnsaved(): string[] {
     return getHeld()
       .slice(0, 1)
@@ -362,7 +391,7 @@ export function ProductEditor({
   }
 
   async function openPricing() {
-    if (!hasDraft) {
+    if (!hasDraft || getOwnerId() === null) {
       await createDraft().catch(() => undefined);
     }
 
@@ -464,10 +493,19 @@ export function ProductEditor({
         masterId,
         versionId,
         expectedActiveVersionId: null,
+        expectedOwnerId: getOwnerId(),
       });
       toast.success('판매를 시작했어요.');
       goToPath(`${PRODUCT_LIST}/${masterId}`);
     } catch (error) {
+      if (isTakenOverError(error)) {
+        reportRefusal(error);
+        setStartOpen(false);
+        setStarting(false);
+
+        return;
+      }
+
       setStartError(
         (await readStartConflict(masterId, error)) ??
           formatVersionLifecycleError(error)
@@ -735,7 +773,7 @@ export function ProductEditor({
                 masterId={masterId}
                 versionId={versionId}
                 info={info}
-                reporters={reporters}
+                reporters={claimingReporters}
                 live={live?.version}
                 isViewOnly={isViewOnly}
                 onPrepare={

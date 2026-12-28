@@ -40,7 +40,7 @@ export function versionFixture(
     isWholesaleOnly: null,
     isMembershipOnly: null,
     parentVersionId: null,
-    draftOwnerId: null,
+    draftOwnerId: 'me',
     createdAt: '',
     updatedAt: '',
     categories: [

@@ -2,6 +2,7 @@
 
 import { useCallback, useRef, useState } from 'react';
 import {
+  followVersion,
   toEditorDraft,
   toEditorForm,
   type EditorDraft,
@@ -34,6 +35,12 @@ export function useEditorDraft(loaded: LoadedEditor) {
     [update]
   );
 
+  const follow = useCallback(
+    (fresh: LoadedEditor['version']) =>
+      update((current) => followVersion(current, loaded.version, fresh)),
+    [loaded.version, update]
+  );
+
   const markGone = useCallback(() => {
     const sent = latest.current.gone;
 
@@ -44,5 +51,13 @@ export function useEditorDraft(loaded: LoadedEditor) {
       }));
   }, [update]);
 
-  return { draft, update, getDraft, getForm, updateForm, markGone };
+  return {
+    draft,
+    update,
+    getDraft,
+    getForm,
+    updateForm,
+    markGone,
+    followVersion: follow,
+  };
 }

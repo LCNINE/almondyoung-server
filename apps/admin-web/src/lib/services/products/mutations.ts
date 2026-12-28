@@ -682,15 +682,18 @@ export const usePublishProductVersion = () => {
       masterId,
       versionId,
       expectedActiveVersionId,
+      expectedOwnerId,
       heldStock,
     }: {
       masterId: string;
       versionId: string;
       expectedActiveVersionId?: string | null;
+      expectedOwnerId?: string | null;
       heldStock?: HeldStockChangeDto[];
     }) =>
       products.versions.publish(masterId, versionId, {
         expectedActiveVersionId,
+        expectedOwnerId,
         heldStock,
       }),
     onSuccess: (_, variables) => {

@@ -70,19 +70,65 @@ function toRows(
   });
 }
 
-export function toEditorDraft(loaded: LoadedEditor): EditorDraft {
-  const { version } = loaded;
-  const detail = toVersionDetail(version);
-  const { groups } = toProductOptionsFormValues(version);
-
+function readContent(version: LoadedEditor['version']) {
   return {
-    info: toBasicInformationFormValues(detail),
+    info: toBasicInformationFormValues(toVersionDetail(version)),
     photos: readPhotos(version),
     description: version.description,
     descriptionHtml: version.descriptionHtml,
+  };
+}
+
+export function toEditorDraft(loaded: LoadedEditor): EditorDraft {
+  const { version } = loaded;
+  const { groups } = toProductOptionsFormValues(version);
+
+  return {
+    ...readContent(version),
     groups,
     rows: toRows(loaded, groups),
     gone: new Map(),
+  };
+}
+
+function followUnedited<T extends object>(
+  mine: T,
+  opened: NoInfer<T>,
+  fresh: NoInfer<T>
+): T {
+  const next = { ...mine };
+
+  for (const key in mine) {
+    if (JSON.stringify(mine[key]) === JSON.stringify(opened[key])) {
+      next[key] = fresh[key];
+    }
+  }
+
+  return next;
+}
+
+export function followVersion(
+  draft: EditorDraft,
+  opened: LoadedEditor['version'],
+  fresh: LoadedEditor['version']
+): EditorDraft {
+  const [was, now] = [opened, fresh].map(readContent);
+  const { info, photos, description, descriptionHtml } = draft;
+  const next = followUnedited(info, was.info, now.info);
+  const isCategoryEdited =
+    next.categoryIds !== now.info.categoryIds ||
+    next.primaryCategoryId !== now.info.primaryCategoryId;
+
+  return {
+    ...draft,
+    ...followUnedited({ photos, description, descriptionHtml }, was, now),
+    info: isCategoryEdited
+      ? {
+          ...next,
+          categoryIds: info.categoryIds,
+          primaryCategoryId: info.primaryCategoryId,
+        }
+      : next,
   };
 }
 

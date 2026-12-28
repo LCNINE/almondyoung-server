@@ -86,7 +86,7 @@ function version(
     isWholesaleOnly: null,
     isMembershipOnly: null,
     parentVersionId: null,
-    draftOwnerId: null,
+    draftOwnerId: 'me',
     createdAt: '',
     updatedAt: '',
     categories: [],
@@ -451,6 +451,9 @@ function createServer(names: string[] = ['레드', '블루']) {
       draftCount += 1;
       variants.forEach((variant) => shared.add(variant.id));
     }),
+    claimDraft: jest.fn(async () => {
+      calls.push('claim');
+    }),
     adoptDraft: jest.fn(async () => {
       calls.push('findDraft');
 
@@ -678,6 +681,7 @@ function openEditor(
     updateForm: (update) => {
       form = update(form);
     },
+    followVersion: () => undefined,
     markGone: () => {
       const sent = gone;
 
@@ -1769,6 +1773,69 @@ describe('createEditorSaver', () => {
       );
     }
   );
+});
+
+describe('작성자가 없는 드래프트', () => {
+  function openOwnerless(
+    server: Server,
+    overrides: Partial<MasterVersionDetailDto> = {}
+  ) {
+    const loaded = server.load();
+
+    return openEditor(server, [], {
+      ...loaded,
+      version: { ...loaded.version, draftOwnerId: null, ...overrides },
+    });
+  }
+
+  it('처음 고칠 때 한 번만 내 드래프트로 만든 뒤 저장한다', async () => {
+    const server = createServer();
+    const editor = openOwnerless(server);
+
+    await editor.saver.save();
+    expect(server.calls).toEqual([]);
+
+    editor.editRow(0, { price: 1000 });
+    await editor.saver.save();
+    editor.editRow(0, { price: 2000 });
+    await editor.saver.save();
+
+    expect(server.calls).toEqual(['claim', 'prices', 'prices']);
+  });
+
+  it('따로 저장하는 칸을 고칠 때는 고친 값이 없어도 내 드래프트로 만든다', async () => {
+    const server = createServer();
+    const editor = openOwnerless(server);
+    editor.saver.requireDraft();
+
+    await editor.saver.save();
+
+    expect(server.calls).toEqual(['claim']);
+  });
+
+  it('다른 직원이 먼저 고치기 시작했으면 아무것도 보내지 않고 멈춘다', async () => {
+    const server = createServer();
+    const editor = openOwnerless(server);
+    server.api.claimDraft.mockRejectedValue(
+      refuse('이어받았어요', 'DRAFT_OWNER_CHANGED')
+    );
+    editor.editRow(0, { price: 1000 });
+
+    await expect(editor.saver.save()).rejects.toThrow();
+
+    expect(server.calls).toEqual([]);
+    expect(editor.saver.isTakenOver()).toBe(true);
+  });
+
+  it('일괄 등록이 관리하는 드래프트는 가져오지 않는다', async () => {
+    const server = createServer();
+    const editor = openOwnerless(server, { bulkSessionId: 'bulk-1' });
+    editor.editRow(0, { price: 1000 });
+
+    await editor.saver.save();
+
+    expect(server.calls).toEqual(['prices']);
+  });
 });
 
 describe('새 재고', () => {
