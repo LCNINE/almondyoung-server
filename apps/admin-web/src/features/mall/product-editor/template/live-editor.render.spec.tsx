@@ -2132,6 +2132,26 @@ describe('쇼핑몰에 반영', () => {
         expect(screen.queryByText('바뀐 내용이 없어요')).toBeNull();
       }
     );
+
+    it('판매 중인 재고 연결만 못 봤어도, 확인할 때 뺀 고친 값은 보내지 않는다고 알리고 보내지 않는다', async () => {
+      addDraft();
+      mount({ version: draftVersion, live: { ...active, matchings: null } });
+      editSaleMode();
+      readMatchings.mockClear();
+      await openApply();
+
+      expect(
+        await screen.findByText(
+          '볼 권한이 없어서 바꾼 재고 연결과 판매 방식은 반영하지 않아요. 반영하면 이 화면에서도 사라져요.'
+        )
+      ).toBeTruthy();
+      await confirm();
+
+      expect(mockPublish).toHaveBeenCalledWith(
+        expect.objectContaining({ versionId: 'ver-draft', heldStock: [] })
+      );
+      expect(readMatchings).not.toHaveBeenCalled();
+    });
   });
 
   it('편집하는 동안 쇼핑몰의 판매가가 바뀌었으면 지금 판매가와 견주고 알린다', async () => {

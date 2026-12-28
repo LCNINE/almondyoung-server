@@ -78,6 +78,7 @@ type Input = {
   explainUnsaved: () => string[];
   isUnsettled: () => boolean;
   readStock: () => Promise<StoredStock>;
+  hasHeldStock: () => boolean;
   planHeldStock: () => Promise<HeldStockPlan>;
   chooseHeldStock: (choices: HeldChoices) => Promise<void>;
   settleHeldStock: () => void;
@@ -95,6 +96,9 @@ const HELD_CHANGED =
 
 const PRICES = '가격';
 const STOCK = '재고 연결과 판매 방식';
+const STOCK_LEFT_OUT =
+  '볼 권한이 없어서 바꾼 재고 연결과 판매 방식은 반영하지 않아요. 반영하면 이 화면에서도 사라져요.';
+const NOTHING_HELD: HeldStockPlan = { changes: [], refused: [] };
 const EXTRAS = '추가 상품, 수량 할인, 멤버십 전용 구매';
 
 class ReadFailed extends Error {
@@ -189,6 +193,7 @@ export function useApply({
   explainUnsaved,
   isUnsettled,
   readStock,
+  hasHeldStock,
   planHeldStock,
   chooseHeldStock,
   settleHeldStock,
@@ -206,6 +211,7 @@ export function useApply({
   const [isInDoubt, setIsInDoubt] = useState(false);
   const [ended, setEnded] = useState<ApplyEnd | null>(null);
   const pending = useRef<PublishRequest | null>(null);
+  const isStockUnseen = useRef(false);
   const [isPublishing, setIsPublishing] = useState(false);
   const running = useRef(false);
 
@@ -280,6 +286,8 @@ export function useApply({
       live.matchings && loaded.matchings ? [] : STOCK,
     ].flat();
 
+    isStockUnseen.current = unseen.includes(STOCK);
+
     let read: Awaited<ReturnType<typeof readAll>>;
 
     try {
@@ -339,6 +347,7 @@ export function useApply({
               `볼 권한이 없어서 여기에 보여 주지 못하는 값이 있어요: ${unseen.join(', ')}`,
             ]
           : []),
+        ...(isStockUnseen.current && hasHeldStock() ? [STOCK_LEFT_OUT] : []),
         ...(overwritten.length > 0
           ? [
               `편집하는 동안 쇼핑몰에서 바뀐 내용이 있어요. 반영하면 이 화면의 값으로 바뀌어요: ${overwritten.join(', ')}`,
@@ -352,7 +361,9 @@ export function useApply({
   }
 
   async function planRequest(): Promise<PublishRequest | 'changed' | null> {
-    const plan = await planHeldStock().catch(() => null);
+    const plan = isStockUnseen.current
+      ? NOTHING_HELD
+      : await planHeldStock().catch(() => null);
 
     if (!plan) {
       return null;

@@ -322,6 +322,7 @@ export function ProductEditor({
     explainUnsaved,
     isUnsettled: () => getUnsettled().length > 0,
     readStock,
+    hasHeldStock,
     planHeldStock,
     chooseHeldStock,
     settleHeldStock,
