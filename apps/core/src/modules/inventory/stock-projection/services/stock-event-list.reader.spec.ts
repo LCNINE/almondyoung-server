@@ -23,8 +23,11 @@ describe('입출고 목록이 만드는 SQL', () => {
 
   it('목록과 합계가 같은 조건을 쓰고, 역분개·정정·다 취소한 기록을 뺀다', () => {
     const { rows, totals } = build(period);
-    const conditionOf = (sql: string) => sql.slice(sql.indexOf('from (select')).split(' order by ')[0];
+    const pageOrder = ' order by "matched"."occurred_at" desc';
+    const conditionOf = (sql: string) =>
+      sql.slice(sql.indexOf('from (select')).split(pageOrder)[0].replace(/\$\d+/g, '$');
 
+    expect(rows.sql).toContain(pageOrder);
     expect(conditionOf(rows.sql)).toBe(conditionOf(totals.sql));
     expect(rows.sql).toContain('"e"."reversal_of_event_id" is null');
     expect(rows.sql).toContain('"e"."corrects_event_id" is null');
