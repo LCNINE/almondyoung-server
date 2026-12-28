@@ -517,6 +517,11 @@ describeIfDb('InboundService.listInboundReceipts 회차별 이력 (PostgreSQL in
     await inRollbackTx(db, async (tx) => {
       const fixture = await seedHistory(tx);
       const service = makeInboundService(db);
+      // seedHistory 의 SKU 는 원위치 없는 확정 라인이 있어 재고 가드가 적치를 막는다.
+      const [sku] = await tx
+        .insert(wmsTables.skus)
+        .values({ name: 'history putaway sku', code: `HISTORY-P-${randomUUID()}`, holderId: fixture.skuA.holderId })
+        .returning();
       const [shelf] = await tx
         .insert(wmsTables.locations)
         .values({
@@ -530,17 +535,20 @@ describeIfDb('InboundService.listInboundReceipts 회차별 이력 (PostgreSQL in
       const { receipt, lines } = await service.simpleInbound(
         {
           warehouseId: fixture.warehouse.id,
-          items: [{ skuId: fixture.skuA.id, quantity: 4 }],
+          items: [{ skuId: sku.id, quantity: 4 }],
           idempotencyKey: randomUUID(),
         },
         tx,
       );
+
       await service.putawayFromOrigin(
         { lineId: lines[0].id, toLocationId: shelf.id, quantity: 4, idempotencyKey: randomUUID() },
         tx,
       );
+
       const putawayLogs = () => service.listInboundWorkLogs({ receiptId: receipt.id, type: 'PUTAWAY' }, tx);
       const [putaway] = (await putawayLogs()).items;
+
       await service.cancelPutaway({ workLogId: putaway.id, idempotencyKey: randomUUID() }, tx, randomUUID());
 
       const { items } = await putawayLogs();
@@ -548,7 +556,7 @@ describeIfDb('InboundService.listInboundReceipts 회차별 이력 (PostgreSQL in
       expect(items).toEqual([
         expect.objectContaining({
           type: 'PUTAWAY',
-          skuName: fixture.skuA.name,
+          skuName: sku.name,
           fromLocationName: '입고존',
           toLocationName: shelf.code,
           canceledAt: expect.any(Date),
