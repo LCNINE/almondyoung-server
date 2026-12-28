@@ -38,6 +38,8 @@ const mockCreateDraft = jest.fn();
 const mockReportRefusal = jest.fn();
 let mockOwnerId: string | null = 'me';
 let mockTakenOver = false;
+let mockHeldStock = false;
+let mockLinked: string[] = [];
 let mockHeldCount = 0;
 let mockState: SaveState = 'idle';
 let mockRules: LoadedEditor['rules'] | undefined;
@@ -173,7 +175,9 @@ jest.mock('../lib/use-editor-save', () => ({
         mockRules === undefined ? input.loaded.rules : mockRules,
       getLinkConflicts: () => [],
       getUnknownRows: () => mockUnknownRows,
-      hasHeldStock: () => false,
+      hasHeldStock: () => mockHeldStock,
+      areSkusLinked: (ids: string[]) =>
+        ids.every((id) => mockLinked.includes(id)),
       isAppliedElsewhere: () => false,
       isOptionsChanged: () => false,
     };
@@ -334,6 +338,8 @@ beforeEach(() => {
   mockRules = undefined;
   mockOwnerId = 'me';
   mockTakenOver = false;
+  mockHeldStock = false;
+  mockLinked = [];
   mockHeldCount = 0;
   mockCreateDraft.mockResolvedValue(undefined);
   mockHeld = [];
@@ -1367,9 +1373,40 @@ it('재고로 시작하면 연결을 저장한 뒤에만 연결했다고 한다'
 
   save('saving');
   save('saved');
+  expect(told()).toEqual(['이제 가격을 써 주세요.']);
+
+  mockLinked = ['sku-1'];
+  save('saving');
+  save('saved');
   save('saving');
   save('saved');
   expect(told()).toEqual(['이제 가격을 써 주세요.', '고른 재고를 연결했어요.']);
+});
+
+describe('반영하지 않은 재고 연결이나 판매 방식이 있으면', () => {
+  const LABEL = '디지털 상품처럼 재고를 세지 않아요';
+  const REASON = /쇼핑몰에 반영하거나 원래대로 되돌린 뒤에 고를 수 있어요/;
+
+  it('디지털 상품으로 바꿀 수 없고 먼저 할 일을 옆에 알린다', () => {
+    mockHeldStock = true;
+    mount();
+    const field = screen.getByRole('checkbox', { name: LABEL });
+
+    expect(field).toHaveProperty('disabled', true);
+    expect(field.getAttribute('aria-describedby')).toBe(
+      screen.getByText(REASON).id
+    );
+  });
+
+  it('없으면 바꿀 수 있고 이유를 보이지 않는다', () => {
+    mount();
+
+    expect(screen.getByRole('checkbox', { name: LABEL })).toHaveProperty(
+      'disabled',
+      false
+    );
+    expect(screen.queryByText(REASON)).toBeNull();
+  });
 });
 
 describe('디지털 상품으로 바꾸면', () => {

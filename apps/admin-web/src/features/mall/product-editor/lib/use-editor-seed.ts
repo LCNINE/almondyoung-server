@@ -10,11 +10,12 @@ import { takeSeed } from './seed-store';
 export function useEditorSeed(
   versionId: string,
   state: SaveState,
+  areSkusLinked: (skuIds: string[]) => boolean,
   edit: (change: (draft: EditorDraft) => EditorDraft) => void
 ) {
   const nameRef = useRef<HTMLInputElement>(null);
   const [isSeeded, setIsSeeded] = useState(false);
-  const [isLinking, setIsLinking] = useState(false);
+  const [linking, setLinking] = useState<string[]>([]);
 
   useLayoutEffect(() => {
     const seed = takeSeed(versionId);
@@ -27,7 +28,7 @@ export function useEditorSeed(
     setIsSeeded(true);
 
     if (seed.skus.length > 0) {
-      setIsLinking(true);
+      setLinking(seed.skus.map(({ id }) => id));
       toast(
         seed.name ? '이제 가격을 써 주세요.' : '이제 상품명과 가격을 써 주세요.'
       );
@@ -35,11 +36,11 @@ export function useEditorSeed(
   }, [versionId, edit]);
 
   useEffect(() => {
-    if (isLinking && state === 'saved') {
-      setIsLinking(false);
+    if (linking.length > 0 && state === 'saved' && areSkusLinked(linking)) {
+      setLinking([]);
       toast('고른 재고를 연결했어요.');
     }
-  }, [isLinking, state]);
+  }, [linking, state, areSkusLinked]);
 
   useEffect(() => {
     const field = nameRef.current;

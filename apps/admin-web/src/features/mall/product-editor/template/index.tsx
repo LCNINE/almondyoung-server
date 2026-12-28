@@ -113,6 +113,8 @@ import { getRemaining, type RemainingKey } from '../model/remaining';
 import { readPriceAccess, readStockAccess } from '../model/table-access';
 
 const PRODUCT_LIST = '/mall/products-list';
+const DIGITAL_BLOCKED =
+  '바꾼 재고 연결과 판매 방식을 쇼핑몰에 반영하거나 원래대로 되돌린 뒤에 고를 수 있어요.';
 
 const FIELD_IDS: Record<RemainingKey | WorkKey, string> = {
   name: 'editor-name',
@@ -220,6 +222,7 @@ export function ProductEditor({
     getLinkConflicts,
     chooseLinks,
     hasHeldStock,
+    areSkusLinked,
     countHeld,
     planHeldStock,
     chooseHeldStock,
@@ -446,7 +449,7 @@ export function ProductEditor({
     }
   }
 
-  const nameRef = useEditorSeed(version.id, state, edit);
+  const nameRef = useEditorSeed(version.id, state, areSkusLinked, edit);
 
   const editInfo = useCallback(
     (change: Partial<BasicInformationFormValues>) =>
@@ -822,6 +825,11 @@ export function ProductEditor({
                   <CheckField
                     label="디지털 상품처럼 재고를 세지 않아요"
                     checked={info.fulfillmentKind === 'digital'}
+                    blockedReason={
+                      isStockHeld && info.fulfillmentKind !== 'digital'
+                        ? DIGITAL_BLOCKED
+                        : null
+                    }
                     onChange={(checked) =>
                       editInfo({
                         fulfillmentKind: checked ? 'digital' : 'physical',

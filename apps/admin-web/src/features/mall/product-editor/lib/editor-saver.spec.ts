@@ -1760,6 +1760,22 @@ describe('createEditorSaver', () => {
     expect(editor.saver.getHeld()).toEqual([]);
   });
 
+  it('고른 재고는 연결 저장이 받아들여진 뒤에만 연결됐다고 한다', async () => {
+    const server = createServer();
+    const editor = openEditor(server);
+    const isLinked = () => editor.saver.areSkusLinked(['sku-red', 'sku-blue']);
+    server.api.saveMatchings.mockRejectedValueOnce(new Error('fail'));
+    editor.editRow(0, { sku: { id: 'sku-red', name: '레드' } });
+    editor.editRow(1, { sku: { id: 'sku-blue', name: '블루' } });
+
+    expect(isLinked()).toBe(false);
+    await expect(editor.saver.save()).rejects.toThrow('fail');
+    expect(isLinked()).toBe(false);
+
+    await editor.saver.save();
+    expect(isLinked()).toBe(true);
+  });
+
   it('응답이 끊긴 적이 없는데 이름이 겹치면 다시 보내지 않고 그대로 알린다', async () => {
     const server = createServer();
     const editor = openEditor(server);

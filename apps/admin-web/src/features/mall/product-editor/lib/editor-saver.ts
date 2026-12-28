@@ -129,6 +129,7 @@ type EditorSaver = {
   getLinkConflicts: () => OptionConflict[];
   chooseLinks: (variantId: string, choice: HeldChoice) => void;
   hasHeldStock: () => boolean;
+  areSkusLinked: (skuIds: string[]) => boolean;
   countHeld: (rows?: EditorRow[]) => number;
   planHeldStock: () => Promise<HeldStockPlan>;
   chooseHeldStock: (choices: HeldChoices) => void;
@@ -850,6 +851,18 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
       ),
 
     hasHeldStock: () => !isHeldSettled && countHeld() > 0,
+
+    areSkusLinked: (skuIds) => {
+      const linked = new Set(
+        saved.variants.flatMap(
+          ({ id }) =>
+            saved.matchings?.get(id)?.links.map(({ skuId }) => skuId) ?? []
+        )
+      );
+
+      return skuIds.every((id) => linked.has(id));
+    },
+
     countHeld,
 
     planHeldStock,
