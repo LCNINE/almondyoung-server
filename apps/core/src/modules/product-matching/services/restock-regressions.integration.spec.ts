@@ -231,6 +231,25 @@ describeIfDb('재입고 일정 회귀 (PostgreSQL integration)', () => {
           .where(eq(wmsTables.productMatchings.id, fixture.matching.id));
 
         expect(matching).toMatchObject(expectedFlags);
+
+        if (route !== '판매 정책') {
+          const isLinked = route === '재고 연결';
+          const links = await tx
+            .select({
+              skuId: wmsTables.productVariantSkuLinks.skuId,
+              quantity: wmsTables.productVariantSkuLinks.quantity,
+            })
+            .from(wmsTables.productVariantSkuLinks)
+            .where(eq(wmsTables.productVariantSkuLinks.productMatchingId, fixture.matching.id));
+
+          expect(matching).toMatchObject({
+            status: 'matched',
+            strategy: isLinked ? 'variant' : 'void',
+            isResolved: true,
+          });
+          expect(links).toEqual(isLinked ? [{ skuId: fixture.sku.id, quantity: 1 }] : []);
+        }
+
         expect(policy).toMatchObject({
           ...stored,
           ...expectedFlags,
