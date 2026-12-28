@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useId, useState } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -22,14 +22,13 @@ type Props = {
 };
 
 export function MemoDialog({ line, open, onOpenChange }: Props) {
-  const [memo, setMemo] = useState('');
   const mutation = useUpdateInboundLineMemo();
 
-  useEffect(() => {
-    if (open) setMemo(line?.memo ?? '');
-  }, [open, line]);
+  const handleOpenChange = (next: boolean) => {
+    if (!mutation.isPending) onOpenChange(next);
+  };
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (memo: string) => {
     if (!line) return;
     if (memo.length > 255) {
       toast.error('메모는 255자 이하여야 합니다.');
@@ -47,28 +46,60 @@ export function MemoDialog({ line, open, onOpenChange }: Props) {
   if (!line) return null;
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>메모 수정</DialogTitle>
         </DialogHeader>
-        <div className="flex flex-col gap-2 py-2">
-          <Label>메모 (최대 255자)</Label>
-          <Input
-            placeholder="메모를 입력하세요"
-            value={memo}
-            onChange={(e) => setMemo(e.target.value)}
-            maxLength={255}
-          />
-          <span className="text-right text-xs text-muted-foreground">{memo.length}/255</span>
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>취소</Button>
-          <Button onClick={handleSubmit} disabled={mutation.isPending}>
-            {mutation.isPending ? '저장 중…' : '저장'}
-          </Button>
-        </DialogFooter>
+        <MemoForm
+          key={line.id}
+          line={line}
+          isPending={mutation.isPending}
+          onCancel={() => handleOpenChange(false)}
+          onSubmit={handleSubmit}
+        />
       </DialogContent>
     </Dialog>
+  );
+}
+
+function MemoForm({
+  line,
+  isPending,
+  onCancel,
+  onSubmit,
+}: {
+  line: InboundReceiptLineDto;
+  isPending: boolean;
+  onCancel: () => void;
+  onSubmit: (memo: string) => void;
+}) {
+  const id = useId();
+  const [memo, setMemo] = useState(line.memo ?? '');
+  const canceled = line.canceledQty > 0;
+
+  return (
+    <>
+      <div className="flex flex-col gap-2 py-2">
+        <Label htmlFor={id}>메모 (최대 255자)</Label>
+        <Input
+          id={id}
+          placeholder="메모를 입력하세요"
+          value={memo}
+          onChange={(e) => setMemo(e.target.value)}
+          maxLength={255}
+        />
+        <span className="text-right text-xs text-muted-foreground">{memo.length}/255</span>
+        {canceled && (
+          <p className="text-sm text-[#6b7280]">취소한 입고라 메모를 저장할 수 없어요</p>
+        )}
+      </div>
+      <DialogFooter>
+        <Button variant="outline" disabled={isPending} onClick={onCancel}>취소</Button>
+        <Button onClick={() => onSubmit(memo)} disabled={isPending || canceled}>
+          {isPending ? '저장 중…' : '저장'}
+        </Button>
+      </DialogFooter>
+    </>
   );
 }

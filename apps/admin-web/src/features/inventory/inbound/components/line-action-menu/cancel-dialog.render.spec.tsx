@@ -126,7 +126,13 @@ describe('입고 취소 창', () => {
   });
 
   it('적치한 수량이 있으면 이유를 말하고 입고 취소를 끈다', () => {
-    const dialog = open(line({ putawayFromOriginQty: 2 }));
+    const dialog = open(
+      line({
+        putawayFromOriginQty: 2,
+        canCancel: false,
+        cancelBlockReason: 'PUTAWAY_EXISTS',
+      })
+    );
 
     screen.getByText('이미 2개를 적치해서 취소할 수 없어요');
     screen.getByText(

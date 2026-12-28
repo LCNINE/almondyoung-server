@@ -67,7 +67,7 @@ function cancelBlockedText(line: CancelTextLine): string | null {
 
 function cancelHintText(line: CancelTextLine): string | null {
   const unlockable =
-    line.putawayFromOriginQty > 0 &&
+    line.cancelBlockReason === 'PUTAWAY_EXISTS' &&
     line.returnedQty === 0 &&
     line.source !== 'inbound_shipment';
 

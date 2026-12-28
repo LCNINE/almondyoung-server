@@ -34,6 +34,7 @@ import { occurredText } from '../../../status/utils/event-row';
 import {
   INBOUND_SHIPMENT_CANCEL_NOTICE,
   receiptLineCancelRoute,
+  receiptLineName,
 } from '../../lib/receipt-line-cancel';
 import {
   isCanceledLine,
@@ -45,6 +46,8 @@ import {
 import { CancelDialog } from '../line-action-menu/cancel-dialog';
 import { MemoDialog } from '../line-action-menu/memo-dialog';
 import { ReturnDialog } from '../line-action-menu/return-dialog';
+
+const LOG_LIMIT = 100;
 
 type LineAction = 'return' | 'cancel' | 'memo';
 type OnAction = (lineId: string, action: LineAction) => void;
@@ -240,6 +243,7 @@ function LineItem({
 
   const optionName = line.skuName ?? `${line.skuId.slice(0, 8)}…`;
   const productName = line.groupName || optionName;
+  const fullName = receiptLineName(line) ?? optionName;
   const state = lineStateText(line);
   const pending = pendingText(line);
 
@@ -274,6 +278,7 @@ function LineItem({
             type="button"
             className={LIST_SMALL}
             disabled={canceled}
+            aria-label={`${fullName} 회송`}
             onClick={() => onAction(line.id, 'return')}
           >
             회송
@@ -284,6 +289,7 @@ function LineItem({
             type="button"
             className={LIST_SMALL}
             disabled={canceled}
+            aria-label={`${fullName} 취소`}
             onClick={() => onAction(line.id, 'cancel')}
           >
             취소
@@ -294,6 +300,7 @@ function LineItem({
             type="button"
             className={LIST_SMALL}
             disabled={canceled}
+            aria-label={`${fullName} 메모`}
             onClick={() => onAction(line.id, 'memo')}
           >
             메모
@@ -313,7 +320,8 @@ function WorkLogs({
   receiptId: string;
   lines: InboundReceiptHistoryLineDto[];
 }) {
-  const logs = useInboundWorkLogs({ warehouseId, receiptId, limit: 100 });
+  const logs = useInboundWorkLogs({ warehouseId, receiptId, limit: LOG_LIMIT });
+  const empty = logs.data?.items.length === 0;
 
   return (
     <section className="flex flex-col gap-2">
@@ -326,7 +334,11 @@ function WorkLogs({
         />
       )}
       {logs.isLoading && <p className="text-[#6b7280]">불러오는 중이에요</p>}
-      {logs.data && (
+      {empty && <p className="text-[#6b7280]">작업 로그가 없어요</p>}
+      {logs.data && logs.data.items.length >= LOG_LIMIT && (
+        <p className="text-[#6b7280]">최근 {LOG_LIMIT}건만 보여요</p>
+      )}
+      {logs.data && !empty && (
         <table aria-label="작업 로그" className={LIST_TABLE}>
           <thead>
             <tr>

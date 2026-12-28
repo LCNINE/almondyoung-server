@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -22,14 +22,13 @@ type Props = {
 };
 
 export function ReturnDialog({ line, open, onOpenChange }: Props) {
-  const [quantity, setQuantity] = useState(1);
-  const [reason, setReason] = useState('');
   const mutation = useReturnInbound();
 
-  const availableQty = line ? line.quantity - line.returnedQty - line.canceledQty : 0;
-  const blockedByPutaway = line ? line.putawayFromOriginQty > 0 : false;
+  const handleOpenChange = (next: boolean) => {
+    if (!mutation.isPending) onOpenChange(next);
+  };
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (quantity: number, reason: string) => {
     if (!line) return;
     try {
       await mutation.mutateAsync({ lineId: line.id, quantity, reason: reason.trim() || undefined });
@@ -43,51 +42,86 @@ export function ReturnDialog({ line, open, onOpenChange }: Props) {
   if (!line) return null;
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>회송 처리</DialogTitle>
         </DialogHeader>
-        <div className="flex flex-col gap-4 py-2">
-          {blockedByPutaway && (
-            <p className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
-              이미 적치된 수량이 있어 회송할 수 없습니다. 적치를 먼저 되돌려 주세요.
-            </p>
-          )}
-          <div className="text-sm text-muted-foreground">
-            회송 가능 수량: <span className="font-medium text-foreground">{availableQty}</span>
-          </div>
-          <div className="flex flex-col gap-1">
-            <Label>수량</Label>
-            <Input
-              type="number"
-              min={1}
-              max={availableQty}
-              value={quantity}
-              onChange={(e) => setQuantity(Number(e.target.value))}
-              disabled={blockedByPutaway}
-            />
-          </div>
-          <div className="flex flex-col gap-1">
-            <Label>회송 사유 (선택)</Label>
-            <Input
-              placeholder="사유"
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              disabled={blockedByPutaway}
-            />
-          </div>
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>취소</Button>
-          <Button
-            onClick={handleSubmit}
-            disabled={mutation.isPending || blockedByPutaway}
-          >
-            {mutation.isPending ? '처리 중…' : '회송'}
-          </Button>
-        </DialogFooter>
+        <ReturnForm
+          key={line.id}
+          line={line}
+          isPending={mutation.isPending}
+          onCancel={() => handleOpenChange(false)}
+          onSubmit={handleSubmit}
+        />
       </DialogContent>
     </Dialog>
+  );
+}
+
+function ReturnForm({
+  line,
+  isPending,
+  onCancel,
+  onSubmit,
+}: {
+  line: InboundReceiptLineDto;
+  isPending: boolean;
+  onCancel: () => void;
+  onSubmit: (quantity: number, reason: string) => void;
+}) {
+  const id = useId();
+  const [quantityText, setQuantityText] = useState('1');
+  const [reason, setReason] = useState('');
+
+  const blockedByPutaway = line.putawayFromOriginQty > 0;
+  const availableQty = blockedByPutaway ? 0 : Math.max(0, line.quantity - line.returnedQty - line.canceledQty);
+  const quantity = Number(quantityText);
+  const valid = Number.isInteger(quantity) && quantity >= 1 && quantity <= availableQty;
+
+  return (
+    <>
+      <div className="flex flex-col gap-4 py-2">
+        {blockedByPutaway && (
+          <p className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
+            이미 적치된 수량이 있어 회송할 수 없습니다. 적치를 먼저 되돌려 주세요.
+          </p>
+        )}
+        <div className="text-sm text-muted-foreground">
+          회송 가능 수량: <span className="font-medium text-foreground">{availableQty}</span>
+        </div>
+        <div className="flex flex-col gap-1">
+          <Label htmlFor={`${id}-quantity`}>수량</Label>
+          <Input
+            id={`${id}-quantity`}
+            type="number"
+            min={1}
+            max={availableQty}
+            value={quantityText}
+            onChange={(e) => setQuantityText(e.target.value)}
+            disabled={blockedByPutaway}
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <Label htmlFor={`${id}-reason`}>회송 사유 (선택)</Label>
+          <Input
+            id={`${id}-reason`}
+            placeholder="사유"
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            disabled={blockedByPutaway}
+          />
+        </div>
+      </div>
+      <DialogFooter>
+        <Button variant="outline" disabled={isPending} onClick={onCancel}>취소</Button>
+        <Button
+          onClick={() => onSubmit(quantity, reason)}
+          disabled={isPending || !valid}
+        >
+          {isPending ? '처리 중…' : '회송'}
+        </Button>
+      </DialogFooter>
+    </>
   );
 }

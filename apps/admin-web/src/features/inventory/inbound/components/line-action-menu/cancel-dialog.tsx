@@ -48,10 +48,14 @@ export function CancelDialog({ line, source, open, onOpenChange }: Props) {
     }
   };
 
+  const handleOpenChange = (next: boolean) => {
+    if (!isPending) onOpenChange(next);
+  };
+
   if (!line || !text) return null;
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>입고 취소</DialogTitle>
@@ -70,7 +74,7 @@ export function CancelDialog({ line, source, open, onOpenChange }: Props) {
           )}
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>닫기</Button>
+          <Button variant="outline" disabled={isPending} onClick={() => handleOpenChange(false)}>닫기</Button>
           <Button
             onClick={handleSubmit}
             disabled={isPending || blockedByAction || route === 'inbound_shipment'}

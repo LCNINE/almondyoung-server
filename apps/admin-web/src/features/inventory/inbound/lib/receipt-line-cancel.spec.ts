@@ -55,6 +55,12 @@ describe('receiptLineCancelText', () => {
     ...over,
   });
 
+  const putaway: Partial<Parameters<typeof receiptLineCancelText>[0]> = {
+    putawayFromOriginQty: 2,
+    canCancel: false,
+    cancelBlockReason: 'PUTAWAY_EXISTS',
+  };
+
   it('무엇을 몇 개 취소하는지와 재고에서 빠지는 수량을 말한다', () => {
     expect(receiptLineCancelText(line())).toEqual({
       subject: '필튜브 핑크 3개',
@@ -84,7 +90,7 @@ describe('receiptLineCancelText', () => {
   });
 
   it('적치·회송한 수량이 있으면 있는 것만 말하고 재고 안내는 뺀다', () => {
-    expect(receiptLineCancelText(line({ putawayFromOriginQty: 2 }))).toEqual({
+    expect(receiptLineCancelText(line(putaway))).toEqual({
       subject: '필튜브 핑크 3개',
       effect: null,
       blocked: '이미 2개를 적치해서 취소할 수 없어요',
@@ -101,12 +107,19 @@ describe('receiptLineCancelText', () => {
 
   it('적치를 되돌려도 취소할 수 없는 입고에는 적치 취소를 권하지 않는다', () => {
     expect(
-      receiptLineCancelText(line({ putawayFromOriginQty: 2, returnedQty: 1 }))
-        .hint
+      receiptLineCancelText(line({ ...putaway, returnedQty: 1 })).hint
     ).toBeNull();
     expect(
       receiptLineCancelText(
-        line({ putawayFromOriginQty: 2, source: 'inbound_shipment' })
+        line({ ...putaway, source: 'inbound_shipment' })
+      ).hint
+    ).toBeNull();
+  });
+
+  it('적치 말고 다른 이유로 막혔으면 적치 취소를 권하지 않는다', () => {
+    expect(
+      receiptLineCancelText(
+        line({ ...putaway, cancelBlockReason: 'INSUFFICIENT_ORIGIN_STOCK' })
       ).hint
     ).toBeNull();
   });

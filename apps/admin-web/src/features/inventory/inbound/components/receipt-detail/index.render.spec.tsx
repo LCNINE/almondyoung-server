@@ -134,6 +134,37 @@ const names = (item: HTMLElement) =>
     .queryAllByRole('button')
     .map((button) => button.textContent);
 
+const MEMO = '메모 (최대 255자)';
+
+const openAction = (name: string) =>
+  userEvent.click(screen.getByRole('button', { name }));
+
+const button = (title: string, ...names: string[]) =>
+  within(
+    screen.getByRole('dialog', { name: title })
+  ).getByRole<HTMLButtonElement>('button', {
+    name: (name) => names.includes(name),
+  });
+
+const press = (title: string, name: string) =>
+  userEvent.click(button(title, name));
+
+const field = (label: string) =>
+  screen.getByLabelText<HTMLInputElement>(label);
+
+const fill = async (label: string, value: string) => {
+  await userEvent.clear(field(label));
+  await userEvent.type(field(label), value);
+};
+
+const overlay = () => {
+  const found = document.querySelector('[data-slot="dialog-overlay"]');
+
+  if (!found) throw new Error('창 바깥 영역이 없어요');
+
+  return found;
+};
+
 beforeEach(() => {
   jest.clearAllMocks();
   mockAllowed = true;
@@ -218,7 +249,7 @@ describe('입고 상세', () => {
     const [first] = await items();
 
     expect(names(first)).toEqual(['회송', '취소', '메모']);
-    expect(screen.queryByRole('button', { name: '적치' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /적치/ })).toBeNull();
   });
 
   it('선적 상자 입고는 메모만 두고 물류앱을 안내한다', async () => {
@@ -291,7 +322,9 @@ describe('입고 상세', () => {
     const [first] = await items();
     const invalidate = jest.spyOn(client, 'invalidateQueries');
 
-    await userEvent.click(within(first).getByRole('button', { name: '메모' }));
+    await userEvent.click(
+      within(first).getByRole('button', { name: '필튜브 핑크 메모' })
+    );
     await userEvent.click(await screen.findByRole('button', { name: '저장' }));
 
     await waitFor(() => expect(toast.success).toHaveBeenCalled());
@@ -305,7 +338,9 @@ describe('입고 상세', () => {
     const [first] = await items();
     const invalidate = jest.spyOn(client, 'invalidateQueries');
 
-    await userEvent.click(within(first).getByRole('button', { name: '회송' }));
+    await userEvent.click(
+      within(first).getByRole('button', { name: '필튜브 핑크 회송' })
+    );
 
     const dialog = await screen.findByRole('dialog', { name: '회송 처리' });
 
@@ -321,7 +356,9 @@ describe('입고 상세', () => {
 
     const [first] = await items();
 
-    await userEvent.click(within(first).getByRole('button', { name: '취소' }));
+    await userEvent.click(
+      within(first).getByRole('button', { name: '필튜브 핑크 취소' })
+    );
 
     const dialog = await screen.findByRole('dialog', { name: '입고 취소' });
     const submit = within(dialog).getByRole<HTMLButtonElement>('button', {
@@ -336,6 +373,171 @@ describe('입고 상세', () => {
     await within(dialog).findByText('이미 2개를 적치해서 취소할 수 없어요');
     expect(submit.disabled).toBe(true);
   });
+
+  it('작업 로그가 없으면 없다고 말한다', async () => {
+    workLogs.mockResolvedValue({ total: 0, items: [] });
+    open();
+
+    await screen.findByText('작업 로그가 없어요');
+    expect(screen.queryByRole('table', { name: '작업 로그' })).toBeNull();
+  });
+
+  it('작업 로그가 100건이면 최근 것만 보인다고 알린다', async () => {
+    const { items: logs } = await workLogs();
+
+    workLogs.mockResolvedValue({
+      total: 100,
+      items: Array.from({ length: 100 }, (_, i) => ({
+        ...logs[0],
+        id: `w-${i}`,
+      })),
+    });
+    open();
+
+    await screen.findByText('최근 100건만 보여요');
+  });
+
+  it('회송은 고른 줄과 넣은 값을 보내고 다시 읽은 상태를 보인다', async () => {
+    open();
+    await items();
+    await openAction('필튜브 블루 회송');
+    await fill('수량', '2');
+    await fill('회송 사유 (선택)', '파손');
+    give(line(), { ...blue, returnedQty: 2 });
+    await press('회송 처리', '회송');
+
+    await screen.findByText('3개 · 2개 회송 · Z-02-09 선반에 넣음');
+    expect(jest.mocked(inboundClient.return).mock.calls[0][0]).toMatchObject({
+      lineId: 'l-2',
+      quantity: 2,
+      reason: '파손',
+    });
+    expect(screen.queryByRole('dialog', { name: '회송 처리' })).toBeNull();
+  });
+
+  it('메모는 고른 줄과 넣은 값을 보내고 다시 읽은 메모를 보인다', async () => {
+    open();
+    await items();
+    await openAction('필튜브 블루 메모');
+    await fill(MEMO, '새 메모');
+    give(line(), { ...blue, memo: '새 메모' });
+    await press('메모 수정', '저장');
+
+    await screen.findByText('메모: 새 메모');
+    expect(inboundClient.lines.memo).toHaveBeenCalledWith('l-2', {
+      memo: '새 메모',
+    });
+  });
+
+  it('다른 줄의 창을 열면 앞서 넣은 값이 없다', async () => {
+    open();
+    await items();
+    await openAction('필튜브 핑크 회송');
+    await fill('수량', '2');
+    await fill('회송 사유 (선택)', '파손');
+    await press('회송 처리', '취소');
+    await openAction('필튜브 블루 회송');
+
+    expect(field('수량').value).toBe('1');
+    expect(field('회송 사유 (선택)').value).toBe('');
+
+    await press('회송 처리', '취소');
+    await openAction('필튜브 핑크 메모');
+    await fill(MEMO, '쓰다 만 메모');
+    await press('메모 수정', '취소');
+    await openAction('필튜브 블루 메모');
+
+    expect(field(MEMO).value).toBe('상자 찌그러짐');
+  });
+
+  it('회송 수량이 1부터 가능 수량까지의 정수가 아니면 회송이 꺼진다', async () => {
+    open();
+    await items();
+    await openAction('필튜브 핑크 회송');
+
+    for (const value of ['0', '4', '1.5', '-1']) {
+      await fill('수량', value);
+      expect(button('회송 처리', '회송').disabled).toBe(true);
+    }
+
+    await userEvent.clear(field('수량'));
+    expect(button('회송 처리', '회송').disabled).toBe(true);
+    await fill('수량', '3');
+    expect(button('회송 처리', '회송').disabled).toBe(false);
+  });
+
+  it.each([
+    ['선반에 넣은 수량이 있으면', { putawayFromOriginQty: 1 }],
+    ['모두 회송했으면', { returnedQty: 3 }],
+  ])('%s 회송 가능 수량이 0이고 회송이 꺼진다', async (_name, over) => {
+    give(line(over));
+    open();
+    await items();
+    await openAction('필튜브 핑크 회송');
+
+    expect(
+      screen.getByRole('dialog', { name: '회송 처리' }).textContent
+    ).toContain('회송 가능 수량: 0');
+    expect(button('회송 처리', '회송').disabled).toBe(true);
+  });
+
+  it('쓰던 메모는 다시 읽어도 남고 취소된 줄이 되면 저장이 꺼진다', async () => {
+    open();
+    await items();
+    await openAction('필튜브 핑크 메모');
+    await fill(MEMO, '쓰는 중');
+    give(line({ memo: '다른 사람 메모' }), blue);
+    await act(() => client.invalidateQueries({ queryKey: ['inbounds'] }));
+    await screen.findByText('메모: 다른 사람 메모');
+
+    expect(field(MEMO).value).toBe('쓰는 중');
+    expect(button('메모 수정', '저장').disabled).toBe(false);
+
+    give(line({ canceledQty: 3, pendingQty: 0 }), blue);
+    await act(() => client.invalidateQueries({ queryKey: ['inbounds'] }));
+
+    await screen.findByText('취소한 입고라 메모를 저장할 수 없어요');
+    expect(field(MEMO).value).toBe('쓰는 중');
+    expect(button('메모 수정', '저장').disabled).toBe(true);
+  });
+
+  it.each([
+    ['회송', '회송 처리', '회송', '취소', () => inboundClient.return],
+    ['취소', '입고 취소', '입고 취소', '닫기', () => inboundClient.cancel],
+    ['메모', '메모 수정', '저장', '취소', () => inboundClient.lines.memo],
+  ])(
+    '%s 처리 중에는 창이 닫히지 않는다',
+    async (action, title, submit, dismiss, api) => {
+      let finish: () => void = () => undefined;
+
+      jest.mocked<(...args: never[]) => Promise<unknown>>(api())
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              finish = () => resolve({ success: true });
+            })
+        );
+      open();
+      await items();
+      await openAction(`필튜브 핑크 ${action}`);
+      await press(title, submit);
+      await waitFor(() =>
+        expect(button(title, '처리 중…', '저장 중…').disabled).toBe(true)
+      );
+
+      await userEvent.keyboard('{Escape}');
+      await press(title, 'Close');
+      await userEvent.click(overlay());
+      expect(button(title, dismiss).disabled).toBe(true);
+      screen.getByRole('dialog', { name: title });
+      expect(onClose).not.toHaveBeenCalled();
+
+      await act(async () => finish());
+      await waitFor(() =>
+        expect(screen.queryByRole('dialog', { name: title })).toBeNull()
+      );
+    }
+  );
 
   it('닫기를 누르면 알린다', async () => {
     open();
