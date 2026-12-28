@@ -84,6 +84,27 @@ describe('listChanges', () => {
     ]);
   });
 
+  it('공급가와 시장가는 쉼표를 넣어 써도 견주고, 0원과 빈 칸을 가린다', () => {
+    const withMoney = (supplyPriceText: string, marketPriceText: string) => ({
+      ...before,
+      info: { ...before.info, supplyPriceText, marketPriceText },
+    });
+
+    expect(changesOf(withMoney('1,800', '0'))).toEqual([
+      { label: '공급가', before: '없음', after: '1,800원' },
+      { label: '시장가', before: '없음', after: '0원' },
+    ]);
+    expect(
+      changesOf(
+        withMoney('1,800', '0'),
+        {},
+        loadedFixture({
+          version: versionFixture({ supplyPrice: 1800, marketPrice: 0 }),
+        })
+      )
+    ).toEqual([]);
+  });
+
   it('빠지는 수량이나 날짜만 바뀌어도 알려 준다', () => {
     expect(changesOf(withRow(0, { quantityPerSale: 1 }))).toEqual([
       {

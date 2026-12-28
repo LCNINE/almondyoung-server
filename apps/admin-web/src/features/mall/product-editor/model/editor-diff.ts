@@ -3,6 +3,7 @@ import type {
   PricingRulesResponseDto,
   ProductAddonView,
 } from '@/lib/types/dto/products';
+import { parseMoney } from '../../products-detail/components/general/basic-information-model';
 import type { ProductOptionGroupFormRow } from '../../products-detail/components/options/product-options-model';
 import {
   toLinks,
@@ -74,6 +75,12 @@ function toOnOff(isOn: boolean): string {
 
 export function toWon(price: number | null): string {
   return price ? `${price.toLocaleString('ko-KR')}원` : '없음';
+}
+
+function describeMoney(text: string): string {
+  const money = parseMoney(text);
+
+  return money === null ? '없음' : `${money.toLocaleString('ko-KR')}원`;
 }
 
 function sortEntries(values: Info['productInfo']) {
@@ -253,13 +260,13 @@ function compareInfo(before: Info, after: Info): EditorChange[] {
     ...compareText('브랜드', before.brand || '없음', after.brand || '없음'),
     ...compareText(
       '공급가',
-      toWon(Number(before.supplyPriceText)),
-      toWon(Number(after.supplyPriceText))
+      describeMoney(before.supplyPriceText),
+      describeMoney(after.supplyPriceText)
     ),
     ...compareText(
       '시장가',
-      toWon(Number(before.marketPriceText)),
-      toWon(Number(after.marketPriceText))
+      describeMoney(before.marketPriceText),
+      describeMoney(after.marketPriceText)
     ),
     ...FLAG_KEYS.flatMap((key) =>
       compareText(FLAG_LABELS[key], toOnOff(before[key]), toOnOff(after[key]))
