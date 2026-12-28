@@ -94,10 +94,13 @@ it('실제 보류 창을 닫은 뒤 접수 칸에 초점이 남는다', async ()
   mutateAsync.mockResolvedValue({ shipmentId: 'box-1', holdUntil: null });
 
   function Harness() {
-    const [open, setOpen] = useState(true);
+    const [open, setOpen] = useState(false);
 
     return (
       <>
+        <button type="button" onClick={() => setOpen(true)}>
+          보류 창 열기
+        </button>
         {open && (
           <CsShipHoldDialog
             shipmentId="box-1"
@@ -115,10 +118,14 @@ it('실제 보류 창을 닫은 뒤 접수 칸에 초점이 남는다', async ()
   }
 
   render(<Harness />);
+  const opener = screen.getByRole('button', { name: '보류 창 열기' });
+  opener.focus();
+  fireEvent.click(opener);
   await screen.findByText(/출고주문 2개/);
   fireEvent.click(screen.getByRole('button', { name: '보류하기' }));
   fireEvent.click(await screen.findByRole('button', { name: 'CS 건도 접수' }));
 
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   await waitFor(() =>
     expect(document.activeElement).toBe(
       screen.getByRole('region', { name: '주문 상담 접수' })
