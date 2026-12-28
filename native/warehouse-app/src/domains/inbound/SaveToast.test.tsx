@@ -100,6 +100,21 @@ describe('SaveToast', () => {
     expect(result.current.toast).toBeNull();
   });
 
+  it('같은 알림을 다시 띄워도 움직임이 처음부터 돌고, 사라지기 직전에 내려간다', () => {
+    const { result } = renderHook(() => useSaveToast());
+    act(() => result.current.show(saved));
+    const { rerender } = render(<SaveToast toast={result.current.toast} />);
+    const first = screen.getByRole('status');
+    expect(first).toHaveStyle({ animationDelay: '0ms, 2400ms' });
+
+    rerender(<SaveToast toast={result.current.toast} />);
+    expect(screen.getByRole('status')).toBe(first);
+
+    act(() => result.current.show(saved));
+    rerender(<SaveToast toast={result.current.toast} />);
+    expect(screen.getByRole('status')).not.toBe(first);
+  });
+
   it('언마운트하면 타이머를 정리한다', () => {
     const { result, unmount } = renderHook(() => useSaveToast());
     act(() => result.current.show(saved));

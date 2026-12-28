@@ -1,6 +1,7 @@
 import { useNavigate } from '@tanstack/react-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { labelSkipReasonText } from '@packages/domain-types/inventory-label';
+import { SaveToast, useSaveToast } from '../../domains/inbound/SaveToast';
 import { useWarehouse } from '../../app/warehouse-context';
 import { useApiClient } from '../../core/data/ApiClientProvider';
 import {
@@ -47,7 +48,6 @@ import type { StationAction } from '../actions';
 import { useFeedback } from '../feedback/FeedbackProvider';
 import { ItemPhoto } from '../outbound/CurrentItem';
 import { ScanField } from '../outbound/panels';
-import { useToast } from '../ui/Toast';
 import { NumberKeypad } from '../ui/NumberKeypad';
 import { WorkFrame, WorkSentence } from '../ui/WorkFrame';
 import { AdjustDialog } from './AdjustDialog';
@@ -121,7 +121,7 @@ function FindContent({
   const contents = useLocationContents(shelf?.id);
   const permissions = useWorkPermissions();
   const adjust = useAdjustStock();
-  const { toast, show } = useToast();
+  const { toast, show } = useSaveToast();
   const [adjusting, setAdjusting] = useState<Adjusting | null>(null);
   const [adjustError, setAdjustError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -271,7 +271,10 @@ function FindContent({
       if (!mounted.current) return;
 
       setMoving(null);
-      show(`${from.code} → ${to.code} · ${plan.qty}개 옮겼어요`);
+      show({
+        kind: 'ok',
+        detail: `${from.code} → ${to.code} · ${plan.qty}개 옮겼어요`,
+      });
       signal('success');
     } catch (error) {
       if (mounted.current) fail(errorMessage(error));
@@ -337,7 +340,10 @@ function FindContent({
       if (!mounted.current) return;
 
       setAdjusting(null);
-      show(`${row.skuName} ${shelf.code} ${to}개로 고쳤어요`);
+      show({
+        kind: 'ok',
+        detail: `${row.skuName} ${shelf.code} ${to}개로 고쳤어요`,
+      });
       signal('success');
     } catch (error) {
       if (!mounted.current) return;
@@ -396,7 +402,7 @@ function FindContent({
       if (result.kind === 'ignored' || !mounted.current) return;
 
       if (result.kind === 'sent') {
-        show(sent);
+        show({ kind: 'ok', detail: sent });
 
         return;
       }
@@ -678,7 +684,7 @@ function FindContent({
           onSave={(to, reason) => void saveAdjust(to, reason)}
         />
       ) : null}
-      {toast}
+      <SaveToast toast={toast} />
     </section>
   );
 }
