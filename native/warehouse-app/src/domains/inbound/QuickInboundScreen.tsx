@@ -49,6 +49,7 @@ import {
   CancelReceiptDialog,
   type CancelReceiptTarget,
 } from './CancelReceiptDialog';
+import { receiptItemName } from './cancelReceipt';
 import { ReadyShipmentsSection } from './ReadyShipmentsSection';
 import { QuickQuantitySheet } from './QuickQuantitySheet';
 import {
@@ -774,7 +775,7 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
                       {current && !allCanceled && !done ? (
                         <button
                           type="button"
-                          aria-label={`${line.skuName} 잘못 입고 · 취소`}
+                          aria-label={`${receiptItemName({ groupName: current.groupName, skuName: line.skuName })} 잘못 입고 · 취소`}
                           className="shrink-0 rounded-lg px-2 py-[7px] text-xs text-[#71717a] hover:bg-[#f4f4f5] disabled:opacity-50"
                           disabled={!reconciled || !!draft.error}
                           onClick={() =>

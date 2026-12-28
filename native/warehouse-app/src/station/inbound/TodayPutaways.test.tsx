@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
@@ -75,7 +76,19 @@ function setup(
     }) as unknown as ApiClient['request'],
   };
   const runtime = createTestWorkRuntime(client) as unknown as WorkRuntime;
-  renderStation(() => <TodayPutaways warehouseId="w-1" />, {
+  const Page = () => {
+    const [warehouseId, setWarehouseId] = useState('w-1');
+
+    return (
+      <>
+        <button type="button" onClick={() => setWarehouseId('w-2')}>
+          창고 바꾸기
+        </button>
+        <TodayPutaways warehouseId={warehouseId} />
+      </>
+    );
+  };
+  renderStation(Page, {
     runtime,
     prefs: stationPrefs(),
     path: '/putaway',
@@ -182,6 +195,41 @@ describe('TodayPutaways', () => {
       )
     ).toBeInTheDocument();
     expect(screen.queryByRole('listitem')).toBeNull();
+  });
+
+  it('창고를 바꾸면 앞 창고의 안내를 지운다', async () => {
+    setup(async () => {
+      throw new ApiError('POST /inbound/putaway/cancel → 409', 409, 'CONFLICT');
+    });
+    await screen.findByText('오늘 적치한 것');
+
+    await userEvent.click(
+      within(item('퍼마블렌드')).getByRole('button', { name: '적치 취소' })
+    );
+    await userEvent.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', {
+        name: '적치 취소',
+      })
+    );
+    await screen.findByText(/선반에 남은 수량이 모자라요/);
+    await userEvent.click(screen.getByRole('button', { name: '창고 바꾸기' }));
+
+    await screen.findByText('오늘 적치한 것');
+    expect(screen.queryByText(/선반에 남은 수량이 모자라요/)).toBeNull();
+  });
+
+  it('창고를 바꾸면 확인 중이던 적치를 닫는다', async () => {
+    setup();
+    await screen.findByText('오늘 적치한 것');
+    await userEvent.click(
+      within(item('퍼마블렌드')).getByRole('button', { name: '적치 취소' })
+    );
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: '창고 바꾸기' }));
+
+    await screen.findByText('오늘 적치한 것');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
   it('다른 기기가 먼저 취소했으면 이미 취소했다고 알려 준다', async () => {

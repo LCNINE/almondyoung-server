@@ -27,6 +27,10 @@ function rejection(error: unknown, alreadyCanceled: boolean) {
 
 /** 오늘 적치한 것 — 잘못 올렸으면 줄마다 적치를 취소한다 */
 export function TodayPutaways({ warehouseId }: { warehouseId: string }) {
+  return <TodayPutawayList key={warehouseId} warehouseId={warehouseId} />;
+}
+
+function TodayPutawayList({ warehouseId }: { warehouseId: string }) {
   const today = useTodayPutaways(warehouseId);
   const cancel = useCancelPutaway();
   const [asking, setAsking] = useState<TodayPutaway | null>(null);

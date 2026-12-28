@@ -7,6 +7,12 @@ export const PUTAWAY_FIX_BY_COUNT =
 const heldQty = (state: ReceiptLineState) =>
   state.cancelReservations?.missingQty ?? 0;
 
+/** 상품명과 옵션명. 상품명을 모르면 옵션명만 쓴다. */
+export const receiptItemName = (item: {
+  groupName?: string | null;
+  skuName: string;
+}) => [...new Set([item.groupName, item.skuName])].filter(Boolean).join(' ');
+
 export interface CancelLimit {
   max: number;
   /** 옛 서버는 발주 취소의 수량을 버리고 전부 취소하므로, 한도를 안 보내면 전체만 보낸다. */

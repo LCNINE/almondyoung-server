@@ -563,18 +563,24 @@ describe('입고 취소 창', () => {
     }
   );
 
-  it('수량 칸에 바코드가 찍히면 찍기 전 수량으로 되돌리고 취소하지 않는다', async () => {
-    const { sent } = open();
+  it('수량 칸에 바코드가 찍히면 칸을 비우고 다시 적을 때까지 취소하지 못한다', async () => {
+    const { sent } = open({
+      states: [{ quantity: 500, pendingQty: 500, cancelableQty: 500 }],
+    });
     const input = await ready();
 
-    write(input, '3');
     input.focus();
-    await userEvent.keyboard('8801{Enter}');
+    await userEvent.keyboard('123{Enter}');
 
-    expect(input).toHaveValue('3');
+    expect(input).toHaveValue('');
+    expect(submit()).toBeDisabled();
     expect(
-      screen.getByText('수량 칸에 바코드가 찍혔어요. 수량을 확인해 주세요.')
+      screen.getByText('수량이 바코드처럼 들어왔어요. 수량을 다시 적어 주세요.')
     ).toBeInTheDocument();
+
+    write(input, '123');
+    expect(submit()).toBeEnabled();
+    expect(screen.queryByText(/바코드처럼/)).toBeNull();
     expect(sent).toHaveLength(0);
   });
 
@@ -589,7 +595,7 @@ describe('입고 취소 창', () => {
     });
 
     expect(input).toHaveValue('123');
-    expect(screen.queryByText(/바코드가 찍혔어요/)).toBeNull();
+    expect(screen.queryByText(/바코드처럼/)).toBeNull();
   });
 
   it('Tab 은 수량 칸과 버튼만 돈다', async () => {

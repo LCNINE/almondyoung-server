@@ -12,6 +12,7 @@ import {
   cancelLimit,
   cancelLimitText,
   canCancelQuantity,
+  receiptItemName,
 } from './cancelReceipt';
 import { useCancelInbound, useCancelPurchaseOrderReceipt } from './mutations';
 import { receiptFeedback } from './receiptFeedback';
@@ -118,9 +119,7 @@ function CancelReceiptContent({
   const valid =
     limit !== null && quantity !== null && canCancelQuantity(limit, quantity);
   const readError = busy ? null : receipt.error;
-  const fullName = [...new Set([target.groupName, target.skuName])]
-    .filter(Boolean)
-    .join(' ');
+  const fullName = receiptItemName(target);
 
   const waiting =
     reservations && reservations.orderCount > 0 ? reservations : null;
@@ -302,12 +301,11 @@ function CancelReceiptContent({
                     return;
                   }
 
-                  const before = beforeScan(e);
-
-                  if (before !== null) {
-                    setDraft(before);
+                  // 빠르게 친 수량일 수도 있어 되돌리지 않고 다시 적게 한다
+                  if (beforeScan(e) !== null) {
+                    setDraft('');
                     setNotice(
-                      '수량 칸에 바코드가 찍혔어요. 수량을 확인해 주세요.'
+                      '수량이 바코드처럼 들어왔어요. 수량을 다시 적어 주세요.'
                     );
                   }
                 }}

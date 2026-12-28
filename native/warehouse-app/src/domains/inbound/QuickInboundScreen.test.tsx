@@ -125,7 +125,9 @@ function ScanButton({ code }: { code: string }) {
 
 async function renderScreen(
   calls: Call[],
-  restored?: Partial<ReturnType<typeof receiptFixture>>,
+  restored?: Partial<ReturnType<typeof receiptFixture>> & {
+    groupName?: string;
+  },
   withNeighbor = false,
   hold?: {
     check?: Promise<void>;
@@ -1091,6 +1093,27 @@ it('취소하고 회송하고 적치해 남은 수량이 없으면 완료다', a
   expect(await screen.findByText('완료')).toBeInTheDocument();
   expect(screen.queryByText(/잔여/)).toBeNull();
   expect(screen.queryByRole('button', { name: /잘못 입고 · 취소/ })).toBeNull();
+});
+
+it('취소 버튼 이름은 상품명과 옵션명을 함께 읽는다', async () => {
+  await renderScreen([], {
+    groupName: '여름 셔츠',
+    quantity: 10,
+    canceledQty: 0,
+    returnedQty: 0,
+    putawayFromOriginQty: 0,
+    pendingQty: 10,
+    canPutaway: true,
+    putawayBlockReason: null,
+    canCancel: true,
+    cancelBlockReason: null,
+  });
+
+  expect(
+    await screen.findByRole('button', {
+      name: '여름 셔츠 코튼셔츠 잘못 입고 · 취소',
+    })
+  ).toBeInTheDocument();
 });
 
 it('모두 취소한 입고는 취소됨이다', async () => {
