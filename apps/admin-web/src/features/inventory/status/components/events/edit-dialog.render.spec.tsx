@@ -25,6 +25,7 @@ import {
   adjustEventDetail,
   stockEventDetail,
 } from '../../utils/__fixtures__/stock-event-detail';
+import { lineStateOf } from '../../../inbound/lib/__fixtures__/line-state';
 import { EditDialog } from './edit-dialog';
 
 jest.mock('@/lib/api/domains/inventory/stocks.client', () => ({
@@ -37,7 +38,11 @@ jest.mock('@/lib/api/domains/inventory/stocks.client', () => ({
 }));
 
 jest.mock('@/lib/api/domains/inventory/inbound.client', () => ({
-  inboundClient: { cancel: jest.fn(), return: jest.fn() },
+  inboundClient: {
+    cancel: jest.fn(),
+    return: jest.fn(),
+    lines: { state: jest.fn() },
+  },
 }));
 
 jest.mock('@/lib/api/domains/inventory/purchase-orders.client', () => ({
@@ -62,6 +67,7 @@ const ALL = [
   'inventory.stock.operate',
   'inventory.stock.adjust',
   'inventory.cost.read',
+  'inventory.master.read',
 ];
 let mockHeld = ALL;
 
@@ -105,9 +111,7 @@ async function open(event: StockEventDetailDto = stockEventDetail()) {
   );
 
   await screen.findByLabelText('상품명');
-  await waitFor(() =>
-    expect(screen.getByRole('option', { name: '중국' })).toBeTruthy()
-  );
+  await screen.findByRole('option', { name: '중국 창고' });
 }
 
 const field = (label: string) =>
@@ -130,6 +134,11 @@ beforeEach(() => {
   update.mockResolvedValue(stockEventDetail());
   cancelEvent.mockResolvedValue(undefined);
   jest.mocked(inboundClient.cancel).mockResolvedValue({ success: true });
+  jest
+    .mocked(inboundClient.lines.state)
+    .mockResolvedValue(
+      lineStateOf({ quantity: 20, cancelableQty: 18, returnableQty: 18 })
+    );
   jest.mocked(inboundClient.return).mockResolvedValue({ success: true });
   jest.mocked(stocksClient.getStockSummarySuppliers).mockResolvedValue({
     data: [
@@ -350,6 +359,8 @@ describe('수량과 금액', () => {
       eventId: 'e-1',
       idempotencyKey: expect.any(String),
       lastEditId: 'edit-1',
+      seenMemo: null,
+      seenNoteStatus: 'none',
       unitCost: 4501,
     });
   });
@@ -371,6 +382,124 @@ describe('수량과 금액', () => {
 
     screen.getByText('원가를 숫자로 적어 주세요');
     expect(button('수정완료').disabled).toBe(true);
+  });
+});
+
+describe('공급처 권한', () => {
+  it('공급처 목록 권한이 없으면 이름만 보이고 선택지를 부르지 않는다', async () => {
+    mockHeld = [
+      'inventory.stock.read',
+      'inventory.stock.adjust',
+      'inventory.cost.read',
+    ];
+    await open();
+
+    expect(field('공급처').disabled).toBe(true);
+    expect(field('창고').disabled).toBe(false);
+    screen.getByRole('option', { name: '한국' });
+    expect(stocksClient.getStockSummarySuppliers).not.toHaveBeenCalled();
+  });
+});
+
+it('뺀 조정은 수량과 금액 앞에 빼기를 붙이고 보내는 값은 양수다', async () => {
+  await open(
+    adjustEventDetail({
+      transitionType: 'ADJUST_DOWN',
+      quantity: -3,
+      amount: -2700,
+      maxQuantity: 9,
+    })
+  );
+  expect(field('조정수량').value).toBe('3');
+  expect(field('조정수량').parentElement?.textContent).toMatch(/^-/);
+  expect(field('조정금액').parentElement?.textContent).toMatch(/^-/);
+  await fill('조정수량', '5');
+  await press('수정완료');
+
+  await waitFor(() => expect(update).toHaveBeenCalled());
+  expect(update.mock.calls[0][0].quantity).toBe(5);
+});
+
+describe('새로 불러온 뒤', () => {
+  const message = '다른 사람이 먼저 고쳤어요. 새로 불러온 뒤 다시 해 주세요';
+
+  const reloadAs = async (event: StockEventDetailDto) => {
+    update.mockRejectedValueOnce(refused(409, message));
+    read.mockResolvedValue(event);
+    await press('수정완료');
+    await screen.findByText(message);
+    await press('새로 불러오기');
+    await screen.findByText(/^새로 불러왔어요/);
+  };
+
+  it('되돌려 둔 칸은 남의 수정 위에 보내지 않고, 둘 다 고친 칸은 새 값을 보여 준다', async () => {
+    await open();
+    await fill('원가', '6000');
+    await fill('원가', '5000');
+    await fill('입고수량', '13');
+    await reloadAs(
+      stockEventDetail({ quantity: 15, unitCost: 4000, lastEditId: 'edit-2' })
+    );
+
+    screen.getByText('지금 저장된 값은 15개예요');
+    expect(field('원가').value).toBe('4,000');
+    await press('수정완료');
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(update.mock.calls[1][0]).toEqual({
+      eventId: 'e-1',
+      idempotencyKey: expect.any(String),
+      lastEditId: 'edit-2',
+      seenMemo: null,
+      seenNoteStatus: 'none',
+      quantity: 13,
+    });
+  });
+
+  it('새로 잠긴 칸은 버리고 알린 뒤 다른 칸을 저장한다', async () => {
+    await open();
+    await fill('입고수량', '13');
+    await userEvent.selectOptions(field('창고'), '중국 창고');
+    await fill('작업메모', '상자 눌림');
+    await reloadAs(
+      stockEventDetail({
+        minQuantity: 20,
+        maxQuantity: 20,
+        quantityLock: '자리를 알 수 없는 기록이라 수량을 바꿀 수 없어요.',
+        warehouseLock: '2개를 이미 선반에 넣어서 창고를 바꿀 수 없어요.',
+        lastEditId: 'edit-2',
+      })
+    );
+
+    screen.getByText(
+      '새로 불러왔어요. 이제 고칠 수 없는 수량, 창고 칸은 저장된 값으로 되돌렸어요. 나머지 값은 확인한 뒤 저장해 주세요'
+    );
+    expect(field('입고수량').value).toBe('20');
+    expect(field('창고').value).toBe('w-1');
+    await press('수정완료');
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(update.mock.calls[1][0]).toEqual({
+      eventId: 'e-1',
+      idempotencyKey: expect.any(String),
+      lastEditId: 'edit-2',
+      seenMemo: null,
+      seenNoteStatus: 'none',
+      memo: '상자 눌림',
+    });
+  });
+
+  it('연 뒤 수량이 바뀌어 삭제가 거절되면 지우지 않고 새로 불러오게 한다', async () => {
+    jest
+      .mocked(inboundClient.cancel)
+      .mockRejectedValueOnce(refused(409, message));
+    await open();
+    await press('삭제');
+    await screen.findByText(message);
+
+    expect(onClose).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
+    button('새로 불러오기');
   });
 });
 
@@ -396,6 +525,8 @@ describe('저장', () => {
       eventId: 'e-1',
       idempotencyKey: expect.any(String),
       lastEditId: 'edit-1',
+      seenMemo: null,
+      seenNoteStatus: 'none',
       warehouseId: 'w-2',
       supplierId: 's-2',
       noteStatus: 'in_progress',
@@ -551,7 +682,12 @@ describe('삭제와 회송', () => {
 
     const [[first], [second]] = jest.mocked(inboundClient.cancel).mock.calls;
 
-    expect(first).toMatchObject({ lineId: 'l-1', quantity: 20 });
+    expect(first).toEqual({
+      lineId: 'l-1',
+      quantity: 20,
+      lastEditId: 'edit-1',
+      idempotencyKey: expect.any(String),
+    });
     expect(second).toEqual(first);
     expect(update).not.toHaveBeenCalled();
   });
@@ -568,7 +704,11 @@ describe('삭제와 회송', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(
       jest.mocked(purchaseOrdersClient.cancelReceiptLine).mock.calls[0][0]
-    ).toMatchObject({ receiptLineId: 'l-1', quantity: 7 });
+    ).toMatchObject({
+      receiptLineId: 'l-1',
+      quantity: 7,
+      lastEditId: 'edit-1',
+    });
   });
 
   it('재고 조정은 기록 취소로 보내고 adjust 권한이 있어야 한다', async () => {
@@ -596,7 +736,7 @@ describe('삭제와 회송', () => {
 
     const dialog = await screen.findByRole('dialog', { name: '회송' });
     const quantity =
-      within(dialog).getByLabelText<HTMLInputElement>('회송할 수량');
+      await within(dialog).findByLabelText<HTMLInputElement>('회송할 수량');
 
     expect(quantity.value).toBe('18');
     within(dialog).getByText('아직 선반에 안 넣은 18개까지 회송할 수 있어요.');
@@ -619,6 +759,40 @@ describe('삭제와 회송', () => {
     expect(field('작업메모').value).toBe('적던 메모');
     expect(button('회송').disabled).toBe(true);
     expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+it('회송 창은 열 때와 거절된 뒤 한도를 다시 읽고, 적던 값과 수정 번호는 그대로다', async () => {
+  const state = jest.mocked(inboundClient.lines.state);
+
+  state.mockResolvedValueOnce(lineStateOf({ returnableQty: 9 }));
+  state.mockResolvedValue(lineStateOf({ returnableQty: 4 }));
+  jest
+    .mocked(inboundClient.return)
+    .mockRejectedValueOnce(refused(409, '회송할 수 있는 수량을 넘었어요'));
+  await open();
+  expect(state).not.toHaveBeenCalled();
+  await fill('작업메모', '적던 메모');
+  await press('회송');
+
+  const dialog = await screen.findByRole('dialog', { name: '회송' });
+
+  await within(dialog).findByText(
+    '아직 선반에 안 넣은 9개까지 회송할 수 있어요.'
+  );
+  expect(state).toHaveBeenCalledWith('l-1', 'w-1');
+  await userEvent.click(within(dialog).getByRole('button', { name: '회송' }));
+  await within(dialog).findByText(
+    '아직 선반에 안 넣은 4개까지 회송할 수 있어요.'
+  );
+  await userEvent.click(within(dialog).getByRole('button', { name: '닫기' }));
+
+  expect(field('작업메모').value).toBe('적던 메모');
+  await press('수정완료');
+  await waitFor(() => expect(update).toHaveBeenCalled());
+  expect(update.mock.calls[0][0]).toMatchObject({
+    lastEditId: 'edit-1',
+    memo: '적던 메모',
   });
 });
 

@@ -1,19 +1,12 @@
 'use client';
 
-import { useRef, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { LIST_SMALL } from '@/components/common/list-styles';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
-import type {
-  StockEventDetailDto,
-  StockEventNoteStatus,
-} from '@/lib/types/dto/inventory';
+import type { StockEventNoteStatus } from '@/lib/types/dto/inventory';
 import { cn } from '@/lib/utils/ui';
 import type { EventEdit } from '../../hooks/use-event-edit';
-import {
-  editValues,
-  noteProblem,
-  type EditDraft,
-} from '../../utils/event-edit';
+import { editValues, noteProblem } from '../../utils/event-edit';
 import { Select } from '../filter-box';
 import { LoadError } from '../load-error';
 
@@ -49,8 +42,6 @@ export function EventWindow({
   onClose: () => void;
   children: ReactNode;
 }) {
-  const opener = useRef(document.activeElement);
-
   return (
     <Dialog open onOpenChange={(open) => !open && !edit.busy && onClose()}>
       <DialogContent
@@ -59,9 +50,6 @@ export function EventWindow({
           'top-[4%] block max-h-[92%] w-[calc(100%-24px)] max-w-[620px] translate-y-0 overflow-auto rounded-none border-0 px-5 pt-4 pb-[22px] text-[13px] leading-[1.45] text-[#222] sm:max-w-[620px]',
           className
         )}
-        onCloseAutoFocus={() => {
-          if (opener.current instanceof HTMLElement) opener.current.focus();
-        }}
       >
         {title}
         {edit.loadError && (
@@ -119,16 +107,12 @@ export function Hint({
 }
 
 export function NoteRows({
-  event,
-  draft,
-  disabled,
-  onChange,
+  edit: { event, draft, editable, change, storedHint },
 }: {
-  event: StockEventDetailDto;
-  draft: EditDraft;
-  disabled: boolean;
-  onChange: (change: EditDraft) => void;
+  edit: EventEdit;
 }) {
+  if (!event) return null;
+
   const { noteStatus, memo } = editValues(event, draft);
 
   return (
@@ -138,10 +122,11 @@ export function NoteRows({
           label="처리여부"
           className={FIELD}
           value={noteStatus}
-          disabled={disabled}
+          disabled={!editable?.noteStatus}
           options={NOTE_STATUSES}
-          onChange={(next) => onChange({ noteStatus: next })}
+          onChange={(next) => change({ noteStatus: next })}
         />
+        <Hint>{storedHint('noteStatus')}</Hint>
       </Row>
       <Row label="작업메모">
         <textarea
@@ -149,10 +134,11 @@ export function NoteRows({
           aria-label="작업메모"
           maxLength={255}
           value={memo}
-          disabled={disabled}
-          onChange={(e) => onChange({ memo: e.target.value })}
+          disabled={!editable?.memo}
+          onChange={(e) => change({ memo: e.target.value })}
         />
         <Hint error={noteProblem(event, draft)} />
+        <Hint>{storedHint('memo')}</Hint>
       </Row>
     </>
   );

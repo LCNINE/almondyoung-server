@@ -24,7 +24,7 @@ export type EditDraft = {
 
 export type EditChanges = Omit<
   UpdateStockEventRequest,
-  'eventId' | 'lastEditId'
+  'eventId' | 'lastEditId' | 'seenMemo' | 'seenNoteStatus'
 >;
 
 export function parseNumber(text: string): number | null {
@@ -84,6 +84,149 @@ export function editChanges(
   return changes;
 }
 
+export type EditRights = {
+  operate: boolean;
+  adjust: boolean;
+  /** 원가를 볼 수 있다 */
+  cost: boolean;
+  /** 공급처 목록을 볼 수 있다 */
+  supplier: boolean;
+};
+
+export type EditField = keyof EditDraft;
+
+const FIELD_LABELS: Record<EditField, string> = {
+  quantity: '수량',
+  warehouseId: '창고',
+  supplierId: '공급처',
+  cost: '원가',
+  noteStatus: '처리여부',
+  memo: '작업메모',
+};
+
+const EDIT_FIELDS = [
+  'quantity',
+  'warehouseId',
+  'supplierId',
+  'cost',
+  'noteStatus',
+  'memo',
+] as const satisfies readonly EditField[];
+
+export function editableFields(
+  event: StockEventDetailDto,
+  { operate, adjust, cost, supplier }: EditRights
+): Record<EditField, boolean> {
+  return {
+    quantity: !event.quantityLock && (adjust || (!!event.lineId && operate)),
+    warehouseId: !event.warehouseLock && adjust,
+    supplierId: supplier && adjust,
+    cost: cost && adjust && event.unitCost !== undefined,
+    noteStatus: operate,
+    memo: operate,
+  };
+}
+
+export function keepFields(
+  draft: EditDraft,
+  keep: (field: EditField) => boolean
+): EditDraft {
+  const kept = { ...draft };
+
+  for (const field of EDIT_FIELDS) {
+    if (!keep(field)) delete kept[field];
+  }
+
+  return kept;
+}
+
+const comparable = (field: EditField, text: string) =>
+  field === 'quantity' || field === 'cost'
+    ? (parseNumber(text) ?? text.trim())
+    : text.trim();
+
+/** 적은 값이 저장된 값과 같다 */
+export const isStored = (
+  event: StockEventDetailDto,
+  field: EditField,
+  text: string
+) =>
+  comparable(field, text) === comparable(field, editValues(event, {})[field]);
+
+const storedValue = (event: StockEventDetailDto, field: EditField) =>
+  field === 'noteStatus' ? event.noteStatus : editValues(event, {})[field];
+
+/** 새로 불러온 기록에 적던 값을 옮긴다. 손대지 않은 칸은 새 값을 따른다 */
+export function rebaseDraft(
+  before: StockEventDetailDto,
+  after: StockEventDetailDto,
+  draft: EditDraft,
+  rights: EditRights
+): { draft: EditDraft; dropped: EditField[]; overlaps: EditField[] } {
+  const editable = editableFields(after, rights);
+  const touched = EDIT_FIELDS.filter((field) => {
+    const text = draft[field];
+
+    return text !== undefined && !isStored(before, field, text);
+  });
+  const kept = touched.filter((field) => editable[field]);
+
+  return {
+    draft: keepFields(draft, (field) => kept.some((item) => item === field)),
+    dropped: touched.filter((field) => !editable[field]),
+    overlaps: kept.filter(
+      (field) => storedValue(before, field) !== storedValue(after, field)
+    ),
+  };
+}
+
+export function reloadedText(dropped: EditField[]): string {
+  if (dropped.length === 0) {
+    return '새로 불러왔어요. 적어 둔 값은 그대로 두었으니 확인한 뒤 저장해 주세요';
+  }
+
+  const labels = dropped.map((field) => FIELD_LABELS[field]).join(', ');
+
+  return `새로 불러왔어요. 이제 고칠 수 없는 ${labels} 칸은 저장된 값으로 되돌렸어요. 나머지 값은 확인한 뒤 저장해 주세요`;
+}
+
+const NOTE_STATUS_ENDINGS: Record<StockEventNoteStatus, string> = {
+  none: '미지정이에요',
+  in_progress: '처리중이에요',
+  done: '처리완료예요',
+};
+
+/** 뺀 조정은 수량을 부호 없이 적으므로 화면에서만 붙인다 */
+export const minusOf = ({ transitionType }: StockEventDetailDto) =>
+  transitionType === 'ADJUST_DOWN' ? '-' : '';
+
+/** 남이 먼저 고친 칸 아래에 보이는 새 값 */
+export function storedText(
+  event: StockEventDetailDto,
+  field: EditField
+): string {
+  const { quantity, cost, memo } = editValues(event, {});
+
+  switch (field) {
+    case 'quantity':
+      return `지금 저장된 값은 ${minusOf(event)}${quantity}개예요`;
+    case 'cost':
+      return cost
+        ? `지금 저장된 값은 ${cost}원이에요`
+        : '지금 저장된 원가는 없어요';
+    case 'noteStatus':
+      return `지금 저장된 값은 ${NOTE_STATUS_ENDINGS[event.noteStatus]}`;
+    case 'memo':
+      return memo.trim()
+        ? `지금 저장된 메모: ${memo}`
+        : '지금 저장된 메모는 비어 있어요';
+    case 'warehouseId':
+      return `지금 저장된 값: ${event.warehouseName}`;
+    case 'supplierId':
+      return `지금 저장된 값: ${event.supplierName ?? '없음'}`;
+  }
+}
+
 /** 그 자리의 재고를 더 뺄 수 없는 까닭과 할 일 */
 function stockLimitText(
   { heldBy }: StockEventDetailDto,
@@ -112,6 +255,10 @@ function minimumProblem(event: StockEventDetailDto): string {
 
 function maximumProblem(event: StockEventDetailDto, max: number): string {
   if (event.source === 'purchase_order') {
+    if (max === currentQuantity(event)) {
+      return '지금은 수량을 늘릴 수 없어요. 더 받은 것은 직접 입고로 받아 주세요';
+    }
+
     return `발주에 남은 수량은 ${numberText(max - currentQuantity(event))}개예요. 넘는 수량은 직접 입고로 받아 주세요`;
   }
 

@@ -27,6 +27,7 @@ import type {
   StockEventsResponseDto,
   WarehouseDto,
 } from '@/lib/types/dto/inventory';
+import { lineStateOf } from '../../../inbound/lib/__fixtures__/line-state';
 import { stockEventDetail } from '../../utils/__fixtures__/stock-event-detail';
 import { kstToday } from '../../utils/event-row';
 import { StockEvents } from './index';
@@ -393,12 +394,7 @@ beforeEach(() => {
   jest.mocked(inboundClient.return).mockResolvedValue({ success: true });
   jest.mocked(inboundClient.cancel).mockResolvedValue({ success: true });
   saveMemo.mockResolvedValue({ success: true });
-  jest.mocked(inboundClient.lines.state).mockResolvedValue({
-    lineId: 'l-1',
-    cancelableQty: 3,
-    returnableQty: 3,
-    cancelReservations: null,
-  });
+  jest.mocked(inboundClient.lines.state).mockResolvedValue(lineStateOf());
   jest
     .mocked(stocksClient.getStockEvent)
     .mockResolvedValue(stockEventDetail({ id: 'e-7' }));
@@ -1350,10 +1346,6 @@ describe('수정과 보기 창', () => {
 
     await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(document.activeElement).toBe(
-      screen.getByRole('button', { name: edit })
-    );
-
     await press('필튜브 회차 작업메모 보기');
     await screen.findByRole('dialog', { name: '작업메모' });
   });
@@ -1381,6 +1373,39 @@ describe('수정과 보기 창', () => {
     await screen.findByText('핑크');
     expect(lastQuery()).toEqual(before);
     expect(screen.queryByRole('button', { name: '전체 목록 보기' })).toBeNull();
+  });
+
+  it.each([
+    [edit, '입고내역수정'],
+    ['필튜브 회차 작업메모 보기', '작업메모'],
+  ])('%s 창을 닫으면 그 단추로 초점이 돌아간다', async (name, title) => {
+    open();
+    await userEvent.click(await screen.findByRole('button', { name }));
+    await screen.findByRole('dialog', { name: title });
+    await userEvent.keyboard('{Escape}');
+
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('button', { name }))
+    );
+  });
+
+  it('삭제해서 줄이 없어지면 목록으로 초점이 간다', async () => {
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: edit }));
+
+    const remove = await screen.findByRole('button', { name: '삭제' });
+
+    load.mockResolvedValue(pageOf([row()]));
+    await userEvent.click(remove);
+
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: edit })).toBeNull()
+    );
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole('region', { name: '입출고 목록' })
+      )
+    );
   });
 
   it('한 기록만 보다가 검색하면 전체 목록에서 찾는다', async () => {

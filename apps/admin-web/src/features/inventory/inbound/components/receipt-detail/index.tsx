@@ -19,7 +19,6 @@ import { usePermissionCheck } from '@/hooks/use-permission';
 import {
   useCancelInbound,
   useCancelPurchaseOrderReceiptLine,
-  useInboundLineState,
   useInboundReceipts,
   useInboundWorkLogs,
   useReturnInbound,
@@ -32,11 +31,11 @@ import type {
 import { cn } from '@/lib/utils/ui';
 import { LoadError } from '../../../status/components/load-error';
 import { occurredText } from '../../../status/utils/event-row';
+import { useLineLimit } from '../../hooks/use-line-limit';
 import {
   INBOUND_SHIPMENT_CANCEL_NOTICE,
   receiptLineCancelRoute,
   receiptLineName,
-  type LineLimit,
 } from '../../lib/receipt-line-cancel';
 import {
   isCanceledLine,
@@ -101,19 +100,14 @@ export function ReceiptDetail({
     receipt?.lines.find((line) => line.id === active?.lineId) ?? null;
 
   const limited = active && active.action !== 'memo' ? activeLine : null;
-  const state = useInboundLineState(limited?.id ?? null, warehouseId);
-  const limitOf = (max: number | undefined): LineLimit | null =>
-    limited && state.data && max !== undefined
-      ? {
-          max,
-          onShelf: !limited.isStagingOrigin,
-          heldBy: state.data.cancelReservations?.heldBy ?? [],
-        }
-      : null;
+  const { state, cancelLimit, returnLimit, reading } = useLineLimit(
+    limited?.id ?? null,
+    warehouseId,
+    !limited?.isStagingOrigin
+  );
   const limitProps = {
-    limitError: state.error,
-    onRetryLimit: () => void state.refetch(),
-    refreshing: refreshing || state.fetchStatus !== 'idle' || state.isError,
+    ...reading,
+    refreshing: refreshing || reading.refreshing,
   };
 
   const cancelDenied = blockedReason(
@@ -180,7 +174,7 @@ export function ReceiptDetail({
         line={
           activeLine && { id: activeLine.id, name: receiptLineName(activeLine) }
         }
-        limit={limitOf(state.data?.returnableQty)}
+        limit={returnLimit}
         denied={blockedReason(useReturnInbound)}
         open={active?.action === 'return'}
         onOpenChange={closeAction}
@@ -188,7 +182,8 @@ export function ReceiptDetail({
       <CancelDialog
         {...limitProps}
         line={activeLine}
-        limit={limitOf(state.data?.cancelableQty)}
+        state={state}
+        limit={cancelLimit}
         denied={cancelDenied}
         open={active?.action === 'cancel'}
         onOpenChange={closeAction}

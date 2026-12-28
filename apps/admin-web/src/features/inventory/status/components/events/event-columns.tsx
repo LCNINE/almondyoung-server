@@ -28,10 +28,13 @@ const signed = (row: StockEventRowDto, text: string): ReactNode => (
   </span>
 );
 
+export type EventWindow = { kind: 'edit' | 'note'; eventId: string };
+
 export function eventColumns({
   showCost,
   canEdit,
   returnLineId,
+  returnWindow,
   operatorName,
   onReturned,
   onDetail,
@@ -41,12 +44,17 @@ export function eventColumns({
   showCost: boolean;
   canEdit: boolean;
   returnLineId: string | null;
+  /** 방금 닫은 창. 그 창을 연 단추로 초점을 돌린다 */
+  returnWindow: EventWindow | null;
   operatorName: (id: string | null) => string;
   onReturned: () => void;
   onDetail: (row: StockEventRowDto) => void;
   onNote: (row: StockEventRowDto) => void;
   onEdit: (row: StockEventRowDto) => void;
 }): MergedTableColumn<StockEventRowDto>[] {
+  const isReturning = (kind: EventWindow['kind'], row: StockEventRowDto) =>
+    returnWindow?.kind === kind && returnWindow.eventId === row.id;
+
   return [
     {
       key: 'occurredAt',
@@ -155,17 +163,18 @@ export function eventColumns({
       label: '작업메모',
       width: '72px',
       render: (_, row) => (
-        <button
-          type="button"
+        <DetailButton
           className={cn(
             SMALL,
             row.hasNote && 'border-[#1a5fa8] text-[#1a5fa8]'
           )}
-          aria-label={`${receiptLineName(row)} 작업메모 보기`}
-          onClick={() => onNote(row)}
+          label={`${receiptLineName(row)} 작업메모 보기`}
+          returning={isReturning('note', row)}
+          onReturned={onReturned}
+          onOpen={() => onNote(row)}
         >
           보기
-        </button>
+        </DetailButton>
       ),
     },
     {
@@ -175,14 +184,15 @@ export function eventColumns({
       render: (_, row) =>
         row.editable &&
         canEdit && (
-          <button
-            type="button"
+          <DetailButton
             className={SMALL}
-            aria-label={`${receiptLineName(row)} 수정`}
-            onClick={() => onEdit(row)}
+            label={`${receiptLineName(row)} 수정`}
+            returning={isReturning('edit', row)}
+            onReturned={onReturned}
+            onOpen={() => onEdit(row)}
           >
             ✎ 수정
-          </button>
+          </DetailButton>
         ),
     },
   ];

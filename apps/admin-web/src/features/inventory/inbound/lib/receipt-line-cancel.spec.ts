@@ -1,3 +1,4 @@
+import { lineStateOf } from './__fixtures__/line-state';
 import {
   cancelEffectText,
   holdersText,
@@ -51,19 +52,12 @@ describe('receiptLineCancelText', () => {
   type Line = Parameters<typeof receiptLineCancelText>[0];
 
   const text = (over: Partial<Line> = {}) =>
-    receiptLineCancelText({
-      quantity: 3,
-      putawayFromOriginQty: 0,
-      returnedQty: 0,
-      canceledQty: 0,
-      source: 'direct',
-      ...over,
-    });
+    receiptLineCancelText(lineStateOf(over));
 
   const putaway: Partial<Line> = {
     putawayFromOriginQty: 3,
     canCancel: false,
-    cancelBlockReason: 'PUTAWAY_EXISTS',
+    cancelBlockReason: 'ALREADY_PUTAWAY',
   };
 
   it('남은 수량이 있으면 일부를 적치, 회송, 취소했어도 막지 않는다', () => {
@@ -93,7 +87,7 @@ describe('receiptLineCancelText', () => {
   it('상자 입고나 적치 말고 다른 이유면 적치 취소를 권하지 않는다', () => {
     expect(text({ ...putaway, source: 'inbound_shipment' }).hint).toBeNull();
     expect(
-      text({ ...putaway, cancelBlockReason: 'INSUFFICIENT_ORIGIN_STOCK' }).hint
+      text({ ...putaway, cancelBlockReason: 'ORIGIN_STOCK_INCONSISTENT' }).hint
     ).toBeNull();
   });
 
@@ -101,8 +95,8 @@ describe('receiptLineCancelText', () => {
     const blocked = (cancelBlockReason: Line['cancelBlockReason']) =>
       text({ canCancel: false, cancelBlockReason }).blocked;
 
-    expect(blocked('ALREADY_CANCELED')).toBe('이미 취소한 입고예요');
-    expect(blocked('INSUFFICIENT_ORIGIN_STOCK')).toBe(
+    expect(blocked('CANCELED')).toBe('이미 취소한 입고예요');
+    expect(blocked('ORIGIN_STOCK_INCONSISTENT')).toBe(
       '받은 자리에 재고가 모자라 취소할 수 없어요'
     );
 
@@ -113,10 +107,6 @@ describe('receiptLineCancelText', () => {
     ] as const) {
       expect(blocked(reason)).toBe('지금은 취소할 수 없는 입고예요');
     }
-  });
-
-  it('서버가 취소 가능 여부를 주지 않으면 막지 않는다', () => {
-    expect(text({ canCancel: undefined }).blocked).toBeNull();
   });
 });
 

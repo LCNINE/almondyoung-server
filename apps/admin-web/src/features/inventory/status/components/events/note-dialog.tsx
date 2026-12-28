@@ -1,6 +1,5 @@
 'use client';
 
-import { useState } from 'react';
 import { LIST_TABLE } from '@/components/common/list-styles';
 import { DialogTitle } from '@/components/ui/dialog';
 import { useOperatorNames } from '@/features/order/fulfillments/detail/operation-operator';
@@ -8,12 +7,7 @@ import { usePermissionCheck } from '@/hooks/use-permission';
 import type { StockEventDetailDto } from '@/lib/types/dto/inventory';
 import { cn } from '@/lib/utils/ui';
 import { useEventEdit } from '../../hooks/use-event-edit';
-import {
-  editChanges,
-  eventReason,
-  noteProblem,
-  type EditDraft,
-} from '../../utils/event-edit';
+import { eventReason, noteProblem } from '../../utils/event-edit';
 import { occurredText } from '../../utils/event-row';
 import {
   ACTION,
@@ -38,8 +32,7 @@ export function NoteDialog({
 }) {
   const { can } = usePermissionCheck();
   const edit = useEventEdit(eventId, '작업메모', onClose);
-  const [draft, setDraft] = useState<EditDraft>({});
-  const { event, busy } = edit;
+  const { event, draft, busy } = edit;
   const denied = !can(['inventory.stock.operate']);
   const reason = event && eventReason(event);
 
@@ -61,7 +54,7 @@ export function NoteDialog({
 
             if (denied || noteProblem(event, draft)) return;
 
-            edit.save(editChanges(event, draft), '작업메모를 저장했어요');
+            edit.save('작업메모를 저장했어요');
           }}
         >
           <fieldset disabled={busy} className="min-w-0">
@@ -72,12 +65,7 @@ export function NoteDialog({
             <table className={FORM_TABLE}>
               <tbody>
                 {reason && <Row label="사유">{reason}</Row>}
-                <NoteRows
-                  event={event}
-                  draft={draft}
-                  disabled={denied}
-                  onChange={(change) => setDraft({ ...draft, ...change })}
-                />
+                <NoteRows edit={edit} />
               </tbody>
             </table>
             <SaveMessage edit={edit} />

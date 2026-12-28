@@ -12,6 +12,8 @@ import {
   parseNumber,
   quantityEffect,
   quantityProblem,
+  rebaseDraft,
+  storedText,
 } from './event-edit';
 
 const all = { operate: true, adjust: true };
@@ -75,6 +77,12 @@ describe('수량', () => {
     expect(quantityProblem(purchase, '10', all)).toBeNull();
     expect(quantityProblem(purchase, '11', all)).toBe(
       '발주에 남은 수량은 3개예요. 넘는 수량은 직접 입고로 받아 주세요'
+    );
+  });
+
+  it('발주 입고를 더 늘릴 수 없으면 남은 수량을 단정하지 않는다', () => {
+    expect(quantityProblem({ ...purchase, maxQuantity: 7 }, '8', all)).toBe(
+      '지금은 수량을 늘릴 수 없어요. 더 받은 것은 직접 입고로 받아 주세요'
     );
   });
 
@@ -264,5 +272,75 @@ describe('사유', () => {
         })
       )
     ).toBe('물류앱 적치에서 취소하는 기록이에요');
+  });
+});
+
+describe('새로 불러온 값에 적던 값을 옮기기', () => {
+  const rights = { operate: true, adjust: true, cost: true, supplier: true };
+  const before = stockEventDetail({ memo: '눌림' });
+  const rebase = (
+    after: Parameters<typeof rebaseDraft>[1],
+    draft: Parameters<typeof rebaseDraft>[2],
+    held = rights
+  ) => rebaseDraft(before, after, draft, held);
+
+  it('원래 값으로 되돌려 둔 칸은 뺀다', () => {
+    const { draft, dropped } = rebase(stockEventDetail({ quantity: 15 }), {
+      quantity: ' 20 ',
+      warehouseId: 'w-1',
+      supplierId: 's-1',
+      cost: '5000',
+      noteStatus: 'none',
+      memo: ' 눌림 ',
+    });
+
+    expect(draft).toEqual({});
+    expect(dropped).toEqual([]);
+  });
+
+  it('숫자가 아닌 글자는 적던 대로 둔다', () => {
+    expect(
+      rebaseDraft(
+        stockEventDetail({ unitCost: null }),
+        stockEventDetail({ unitCost: null }),
+        { cost: 'abc', quantity: '' },
+        rights
+      ).draft
+    ).toEqual({ cost: 'abc', quantity: '' });
+  });
+
+  it('잠기거나 권한이 없어진 칸은 버리고 알려 준다', () => {
+    const { draft, dropped } = rebase(
+      stockEventDetail({ quantityLock: '잠김', warehouseLock: '잠김' }),
+      { quantity: '13', warehouseId: 'w-2', supplierId: 's-2', memo: '찢어짐' },
+      { ...rights, supplier: false }
+    );
+
+    expect(draft).toEqual({ memo: '찢어짐' });
+    expect(dropped).toEqual(['quantity', 'warehouseId', 'supplierId']);
+  });
+
+  it('둘 다 고친 칸만 골라낸다', () => {
+    const { overlaps } = rebase(
+      stockEventDetail({ quantity: 15, unitCost: 4000, memo: '눌림' }),
+      { quantity: '13', memo: '찢어짐' }
+    );
+
+    expect(overlaps).toEqual(['quantity']);
+  });
+
+  it('지금 저장된 값을 칸마다 읽기 쉽게 적는다', () => {
+    const event = stockEventDetail({ quantity: 1500, noteStatus: 'done' });
+
+    expect(storedText(event, 'quantity')).toBe('지금 저장된 값은 1,500개예요');
+    expect(storedText(event, 'cost')).toBe('지금 저장된 값은 5,000원이에요');
+    expect(storedText(event, 'warehouseId')).toBe('지금 저장된 값: 부천 창고');
+    expect(storedText(event, 'noteStatus')).toBe(
+      '지금 저장된 값은 처리완료예요'
+    );
+    expect(storedText(event, 'memo')).toBe('지금 저장된 메모는 비어 있어요');
+    expect(
+      storedText({ ...event, transitionType: 'ADJUST_DOWN' }, 'quantity')
+    ).toBe('지금 저장된 값은 -1,500개예요');
   });
 });

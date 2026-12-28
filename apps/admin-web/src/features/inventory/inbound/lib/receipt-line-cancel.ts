@@ -1,4 +1,5 @@
 import type {
+  InboundLineStateDto,
   InboundReceiptLineDto,
   StockHolderDto,
 } from '@/lib/types/dto/inventory';
@@ -20,6 +21,9 @@ export function receiptLineCancelRoute(
 export const INBOUND_SHIPMENT_CANCEL_NOTICE =
   '선적 상자 입고는 물류앱에서 상자째 취소해요';
 
+export const RESEND_NOTICE =
+  '앞 요청이 이미 처리됐을 수 있어요. 같은 수량으로 다시 누르면 두 번 처리되지 않아요';
+
 export function receiptLineName(
   line: Pick<InboundReceiptLineDto, 'skuName' | 'groupName'>
 ): string | null {
@@ -28,17 +32,6 @@ export function receiptLineName(
 
   return `${line.groupName} ${line.skuName}`;
 }
-
-type CancelTextLine = Pick<
-  InboundReceiptLineDto,
-  | 'quantity'
-  | 'putawayFromOriginQty'
-  | 'returnedQty'
-  | 'canceledQty'
-  | 'source'
-  | 'canCancel'
-  | 'cancelBlockReason'
->;
 
 /** 취소하거나 회송할 수 있는 수량 */
 export type LineLimit = {
@@ -66,17 +59,14 @@ export function limitText(
   return `${onShelf ? '' : '아직 선반에 안 넣은 '}${count(max)}까지 ${work}할 수 있어요.`;
 }
 
-function cancelBlockedText(line: CancelTextLine): string | null {
+function cancelBlockedText(line: InboundLineStateDto): string | null {
   const {
     quantity,
     putawayFromOriginQty: putaway,
     returnedQty: returned,
   } = line;
 
-  if (
-    line.canceledQty >= quantity ||
-    line.cancelBlockReason === 'ALREADY_CANCELED'
-  ) {
+  if (line.canceledQty >= quantity || line.cancelBlockReason === 'CANCELED') {
     return '이미 취소한 입고예요';
   }
 
@@ -90,9 +80,9 @@ function cancelBlockedText(line: CancelTextLine): string | null {
       : `이미 ${count(returned)}를 회송해서 취소할 수 없어요`;
   }
 
-  if (line.canCancel !== false) return null;
+  if (line.canCancel) return null;
 
-  if (line.cancelBlockReason === 'INSUFFICIENT_ORIGIN_STOCK') {
+  if (line.cancelBlockReason === 'ORIGIN_STOCK_INCONSISTENT') {
     return '받은 자리에 재고가 모자라 취소할 수 없어요';
   }
 
@@ -100,12 +90,12 @@ function cancelBlockedText(line: CancelTextLine): string | null {
 }
 
 /** 취소할 수 있는 수량이 하나도 없는 까닭과 할 일 */
-export function receiptLineCancelText(line: CancelTextLine): {
+export function receiptLineCancelText(line: InboundLineStateDto): {
   blocked: string | null;
   hint: string | null;
 } {
   const unlockable =
-    line.cancelBlockReason === 'PUTAWAY_EXISTS' &&
+    line.cancelBlockReason === 'ALREADY_PUTAWAY' &&
     line.source !== 'inbound_shipment';
 
   return {

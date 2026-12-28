@@ -13,7 +13,13 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useReturnInbound } from '@/lib/services/inventory';
-import { QuantityField, quantityOf, type LimitProps } from './quantity-field';
+import { isUnknown } from '../../../status/utils/delete-reason';
+import {
+  QuantityField,
+  quantityOf,
+  type LimitProps,
+  type UnsureRequest,
+} from './quantity-field';
 
 type Props = LimitProps & {
   line: { id: string; name: string | null } | null;
@@ -34,6 +40,7 @@ export function ReturnDialog({
   ...limitProps
 }: Props) {
   const mutation = useReturnInbound();
+  const [unsure, setUnsure] = useState<UnsureRequest | null>(null);
 
   const handleOpenChange = (next: boolean) => {
     if (!mutation.isPending) onOpenChange(next);
@@ -42,17 +49,28 @@ export function ReturnDialog({
   const handleSubmit = async (quantity: number, reason: string) => {
     if (!line) return;
 
+    const request = {
+      lineId: line.id,
+      quantity,
+      reason: reason.trim() || undefined,
+    };
+
     try {
-      await mutation.mutateAsync({
-        lineId: line.id,
-        quantity,
-        reason: reason.trim() || undefined,
-      });
+      await mutation.mutateAsync(request);
+      setUnsure(null);
       toast.success(`${quantity.toLocaleString('ko-KR')}개를 회송했어요`);
       onOpenChange(false);
       onReturned?.();
     } catch (e: unknown) {
-      toast.error(e instanceof Error ? e.message : '회송하지 못했어요');
+      const lost = isUnknown(e);
+
+      setUnsure(lost ? request : null);
+
+      if (lost) {
+        toast.error('응답을 받지 못했어요');
+      } else {
+        toast.error(e instanceof Error ? e.message : '회송하지 못했어요');
+      }
     }
   };
 
@@ -70,6 +88,7 @@ export function ReturnDialog({
         <ReturnForm
           key={line.id}
           name={line.name}
+          unsure={unsure?.lineId === line.id ? unsure : null}
           isPending={mutation.isPending}
           refreshing={refreshing}
           denied={denied}
@@ -84,6 +103,7 @@ export function ReturnDialog({
 
 function ReturnForm({
   name,
+  unsure,
   isPending,
   refreshing,
   denied,
@@ -92,6 +112,7 @@ function ReturnForm({
   ...limitProps
 }: LimitProps & {
   name: string | null;
+  unsure: UnsureRequest | null;
   isPending: boolean;
   refreshing: boolean;
   denied: string | null;
@@ -99,13 +120,18 @@ function ReturnForm({
   onSubmit: (quantity: number, reason: string) => void;
 }) {
   const id = useId();
-  const [draft, setDraft] = useState<string | null>(null);
-  const [reason, setReason] = useState('');
+  const [draft, setDraft] = useState<string | null>(
+    unsure && String(unsure.quantity)
+  );
+  const [reason, setReason] = useState(unsure?.reason ?? '');
   const text = draft ?? String(limitProps.limit?.max ?? '');
-  const quantity = quantityOf(text, limitProps.limit);
+  const quantity = quantityOf(text, limitProps.limit, unsure);
+  const resending = !!unsure && quantity === unsure.quantity;
+  const blocked =
+    isPending || !!denied || quantity === null || (refreshing && !resending);
 
   const submit = () => {
-    if (quantity === null) return;
+    if (blocked || quantity === null) return;
 
     // 응답을 못 받으면 한도가 줄어들 수 있다. 다시 눌러도 같은 수량을 보낸다
     setDraft(text);
@@ -113,7 +139,14 @@ function ReturnForm({
   };
 
   return (
-    <>
+    <form
+      noValidate
+      className="contents"
+      onSubmit={(e) => {
+        e.preventDefault();
+        submit();
+      }}
+    >
       {name && (
         <p>
           <b>{name}</b>
@@ -122,6 +155,7 @@ function ReturnForm({
       <QuantityField
         {...limitProps}
         work="회송"
+        unsure={unsure}
         value={text}
         disabled={isPending}
         onChange={setDraft}
@@ -134,21 +168,23 @@ function ReturnForm({
           value={reason}
           onChange={(e) => setReason(e.target.value)}
           maxLength={255}
-          disabled={isPending}
+          disabled={isPending || !!unsure}
         />
       </div>
       {denied && <p className="text-[#6b7280]">{denied}</p>}
       <DialogFooter>
-        <Button variant="outline" disabled={isPending} onClick={onCancel}>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={isPending}
+          onClick={onCancel}
+        >
           닫기
         </Button>
-        <Button
-          onClick={submit}
-          disabled={isPending || refreshing || !!denied || quantity === null}
-        >
+        <Button type="submit" disabled={blocked}>
           {isPending ? '처리 중…' : '회송'}
         </Button>
       </DialogFooter>
-    </>
+    </form>
   );
 }

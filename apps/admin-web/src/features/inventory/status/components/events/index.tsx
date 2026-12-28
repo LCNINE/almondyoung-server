@@ -53,7 +53,7 @@ import { StockError } from '../../utils/stock-write';
 import { BatchResultDialog } from '../dialogs/batch-result-dialog';
 import { LoadError } from '../load-error';
 import { EditDialog } from './edit-dialog';
-import { eventColumns } from './event-columns';
+import { eventColumns, type EventWindow } from './event-columns';
 import { NoteDialog } from './note-dialog';
 import { PendingTable } from './pending-table';
 import { SearchForm } from './search-form';
@@ -75,8 +75,6 @@ const EDIT_LISTS: { kind: StockEventEditsQuery['kind']; label: string }[] = [
   { kind: 'edit', label: '수정된 입출고목록' },
   { kind: 'delete', label: '삭제된 입출고목록' },
 ];
-
-type EventWindow = { kind: 'edit' | 'note'; eventId: string };
 
 type Opened = {
   warehouseId: string;
@@ -108,7 +106,11 @@ export function StockEvents() {
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [opened, setOpened] = useState<Opened | null>(null);
   const [returnLineId, setReturnLineId] = useState<string | null>(null);
-  const clearReturn = useCallback(() => setReturnLineId(null), []);
+  const [returnWindow, setReturnWindow] = useState<EventWindow | null>(null);
+  const clearReturn = useCallback(() => {
+    setReturnLineId(null);
+    setReturnWindow(null);
+  }, []);
   const [confirming, setConfirming] = useState<string[] | null>(null);
   const [result, setResult] = useState<BatchResult | null>(null);
   const [eventWindow, setEventWindow] = useState<EventWindow | null>(null);
@@ -219,9 +221,14 @@ export function StockEvents() {
     setPage(1);
   };
 
+  const closeWindow = () => {
+    setReturnWindow(eventWindow);
+    setEventWindow(null);
+  };
+
   const showOnly = (eventId: string | null) => {
     setOnlyEventId(eventId);
-    setEventWindow(null);
+    closeWindow();
     setPicked(new Set());
   };
 
@@ -236,7 +243,7 @@ export function StockEvents() {
   if (shownAddress !== address) {
     setShownAddress(address);
     setOpened(null);
-    setReturnLineId(null);
+    clearReturn();
     setEventWindow(null);
     setOnlyEventId(null);
   }
@@ -289,11 +296,11 @@ export function StockEvents() {
   const eventsIdle = !pendingOnly && events.fetchStatus === 'idle';
 
   useEffect(() => {
-    if (!returnLineId) return;
+    if (!returnLineId && !returnWindow) return;
 
     if (document.activeElement === document.body) listRef.current?.focus();
     if (eventsIdle) clearReturn();
-  }, [returnLineId, eventsIdle, clearReturn]);
+  }, [returnLineId, returnWindow, eventsIdle, clearReturn]);
 
   const goPage = (next: number) => {
     if (locked) return;
@@ -371,6 +378,7 @@ export function StockEvents() {
     showCost,
     canEdit: canRun(useUpdateStockEvent),
     returnLineId,
+    returnWindow: eventsIdle ? returnWindow : null,
     operatorName,
     onReturned: clearReturn,
     onDetail: openRow,
@@ -553,15 +561,12 @@ export function StockEvents() {
       {eventWindow?.kind === 'edit' && canRead && (
         <EditDialog
           eventId={eventWindow.eventId}
-          onClose={() => setEventWindow(null)}
+          onClose={closeWindow}
           onOnly={showOnly}
         />
       )}
       {eventWindow?.kind === 'note' && canRead && (
-        <NoteDialog
-          eventId={eventWindow.eventId}
-          onClose={() => setEventWindow(null)}
-        />
+        <NoteDialog eventId={eventWindow.eventId} onClose={closeWindow} />
       )}
       {confirming && canRead && (
         <Dialog

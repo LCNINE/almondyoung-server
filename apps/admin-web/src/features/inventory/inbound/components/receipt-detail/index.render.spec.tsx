@@ -20,6 +20,8 @@ import type {
   InboundReceiptsResponse,
   StockHolderDto,
 } from '@/lib/types/dto/inventory';
+import { lineStateOf } from '../../lib/__fixtures__/line-state';
+import { RESEND_NOTICE } from '../../lib/receipt-line-cancel';
 import { ReceiptDetail } from './index';
 
 jest.mock('@/lib/api/domains/inventory/inbound.client', () => ({
@@ -66,12 +68,13 @@ const workLogs = jest.mocked(inboundClient.workLogs);
 const lineState = jest.mocked(inboundClient.lines.state);
 
 const can = (quantity: number, heldBy: StockHolderDto[] = []) =>
-  lineState.mockResolvedValue({
-    lineId: 'l-1',
-    cancelableQty: quantity,
-    returnableQty: quantity,
-    cancelReservations: { heldBy },
-  });
+  lineState.mockResolvedValue(
+    lineStateOf({
+      cancelableQty: quantity,
+      returnableQty: quantity,
+      cancelReservations: { heldBy },
+    })
+  );
 
 const line = (
   over: Partial<InboundReceiptHistoryLineDto> = {}
@@ -418,8 +421,14 @@ describe('입고 상세', () => {
 
     await waitFor(() => expect(submit.disabled).toBe(false));
 
-    can(0);
-    give(line({ putawayFromOriginQty: 3, canCancel: false }));
+    lineState.mockResolvedValue(
+      lineStateOf({
+        putawayFromOriginQty: 3,
+        canCancel: false,
+        cancelBlockReason: 'ALREADY_PUTAWAY',
+        cancelableQty: 0,
+      })
+    );
     await act(() => client.invalidateQueries({ queryKey: ['inbounds'] }));
 
     await within(dialog).findByText('이미 3개를 적치해서 취소할 수 없어요');
@@ -613,6 +622,45 @@ describe('입고 상세', () => {
 
     await screen.findByText('지금은 회송할 수 있는 수량이 없어요.');
     expect(button('회송', '회송').disabled).toBe(true);
+  });
+
+  it('회송 응답을 잃고 한도가 줄면 닫았다 열어도 같은 수량과 사유를 같은 키로 다시 보낸다', async () => {
+    const send = jest.mocked(inboundClient.return);
+
+    send.mockRejectedValueOnce(new Error('Network Error'));
+    open();
+    await items();
+    await openAction('필튜브 핑크 회송');
+    await waitFor(() => expect(button('회송', '회송').disabled).toBe(false));
+    await fill('회송 사유 (선택)', '파손');
+    can(0);
+    await press('회송', '회송');
+    await screen.findByText(RESEND_NOTICE);
+
+    await press('회송', '닫기');
+    await openAction('필튜브 핑크 회송');
+    await screen.findByText(RESEND_NOTICE);
+    expect(field('회송할 수량').value).toBe('3');
+    expect(field('회송 사유 (선택)').value).toBe('파손');
+    expect(field('회송 사유 (선택)').disabled).toBe(true);
+    await press('회송', '회송');
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    expect(send.mock.calls[1]).toEqual(send.mock.calls[0]);
+  });
+
+  it('Enter 로 회송한다', async () => {
+    open();
+    await items();
+    await openAction('필튜브 핑크 회송');
+    await waitFor(() =>
+      expect(document.activeElement).toBe(field('회송할 수량'))
+    );
+    await waitFor(() => expect(button('회송', '회송').disabled).toBe(false));
+    await userEvent.keyboard('2{Enter}');
+
+    await waitFor(() => expect(inboundClient.return).toHaveBeenCalled());
+    expect(jest.mocked(inboundClient.return).mock.calls[0][0].quantity).toBe(2);
   });
 
   it('일부를 선반에 넣었어도 남은 수량을 회송하고 취소할 수 있다', async () => {

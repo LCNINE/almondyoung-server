@@ -123,7 +123,13 @@ function useIdempotentMutation<TVars, TData>(opts: {
       return opts.onSuccess?.(data, vars);
     },
     onError: (error, vars) => {
-      if (isCustomError(error) && error.statusCode < 500) forget(vars);
+      // 408 은 처리됐는지 모른다. 같은 내용이면 같은 키로 다시 보내야 한다
+      const refused =
+        isCustomError(error) &&
+        error.statusCode < 500 &&
+        error.statusCode !== 408;
+
+      if (refused) forget(vars);
     },
     onSettled: (data, error, vars) => opts.onSettled?.(data, error, vars),
   });

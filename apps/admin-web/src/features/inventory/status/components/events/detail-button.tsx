@@ -5,13 +5,15 @@ import { LIST_SMALL } from '@/components/common/list-styles';
 
 export function DetailButton({
   name,
+  label = name ? `${name} 상세` : undefined,
   returning,
   className = LIST_SMALL,
   children = '상세',
   onReturned,
   onOpen,
 }: {
-  name: string | null;
+  name?: string | null;
+  label?: string;
   returning: boolean;
   className?: string;
   children?: ReactNode;
@@ -33,7 +35,7 @@ export function DetailButton({
       ref={ref}
       type="button"
       className={className}
-      aria-label={name ? `${name} 상세` : undefined}
+      aria-label={label}
       onClick={onOpen}
     >
       {children}

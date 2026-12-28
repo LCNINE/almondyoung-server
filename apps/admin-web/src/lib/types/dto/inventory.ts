@@ -438,6 +438,8 @@ export interface ReturnInboundDto {
 export interface CancelInboundDto {
   lineId: string;
   quantity: number;
+  /** 보내면 그 뒤에 누가 고친 기록은 취소하지 않는다 */
+  lastEditId?: string | null;
 }
 
 export interface UpdateInboundLineMemoDto {
@@ -526,6 +528,22 @@ export interface StockHolderDto {
 /** 입고 줄 하나의 지금 상태. 주문이 잡은 수량을 뺀 한도는 여기에만 있다 */
 export interface InboundLineStateDto {
   lineId: string;
+  source: InboundReceiptLineDto['source'];
+  quantity: number;
+  putawayFromOriginQty: number;
+  returnedQty: number;
+  canceledQty: number;
+  canCancel: boolean;
+  cancelBlockReason:
+    | 'CANCELED'
+    | 'ALREADY_PUTAWAY'
+    | 'RETURN_EXISTS'
+    | 'NOT_TODAY'
+    | 'NOT_STAGING_ORIGIN'
+    | 'ORIGIN_STOCK_INCONSISTENT'
+    | 'MISSING_ORIGIN_OR_EVENT'
+    | 'NOTHING_PENDING'
+    | null;
   cancelableQty: number;
   returnableQty: number;
   cancelReservations?: { heldBy: StockHolderDto[] } | null;
@@ -1180,6 +1198,9 @@ export interface UpdateStockEventRequest {
   /** 빈 글자를 보내면 지운다 */
   memo?: string;
   noteStatus?: StockEventNoteStatus;
+  /** 화면에서 본 값. 그 사이 바뀐 작업메모를 덮거나 완료하지 않게 한다 */
+  seenMemo: string | null;
+  seenNoteStatus: StockEventNoteStatus;
 }
 
 export interface StockEventEditsQuery {
@@ -1867,6 +1888,8 @@ export interface CancelPurchaseOrderReceiptLineRequest {
   receiptLineId: string;
   /** 비우면 손대지 않은 줄 전체를 취소한다 */
   quantity?: number;
+  /** 보내면 그 뒤에 누가 고친 기록은 취소하지 않는다 */
+  lastEditId?: string | null;
 }
 
 export interface PurchaseOrderReceiptCancelResponseDto {

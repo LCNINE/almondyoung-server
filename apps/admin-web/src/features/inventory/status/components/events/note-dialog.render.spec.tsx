@@ -137,6 +137,8 @@ describe('작업메모 창', () => {
       eventId: 'e-1',
       idempotencyKey: expect.any(String),
       lastEditId: 'edit-1',
+      seenMemo: null,
+      seenNoteStatus: 'none',
       memo: '문 앞에 둠',
     });
   });
@@ -186,5 +188,19 @@ describe('작업메모 창', () => {
     );
     await screen.findByText(/^새로 불러왔어요/);
     expect(memo().value).toBe('적던 메모');
+    screen.getByText('지금 저장된 메모: 남의 메모');
+  });
+
+  it('완료할 때 화면에서 본 메모와 처리여부를 함께 보낸다', async () => {
+    await open(stockEventDetail({ memo: '눌림', noteStatus: 'in_progress' }));
+    await userEvent.selectOptions(flag(), '처리완료');
+    await userEvent.click(submit());
+
+    await waitFor(() => expect(update).toHaveBeenCalled());
+    expect(update.mock.calls[0][0]).toMatchObject({
+      noteStatus: 'done',
+      seenMemo: '눌림',
+      seenNoteStatus: 'in_progress',
+    });
   });
 });

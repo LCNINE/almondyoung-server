@@ -99,8 +99,9 @@ export const useStockSummaryByGroup = (
   });
 };
 
-export const useStockSummarySuppliers = () => {
+export const useStockSummarySuppliers = (options?: { enabled?: boolean }) => {
   return useQuery({
+    ...options,
     queryKey: inventoryQueryKeys.stockSummarySuppliers,
     queryFn: () => stocksClient.getStockSummarySuppliers(),
   });

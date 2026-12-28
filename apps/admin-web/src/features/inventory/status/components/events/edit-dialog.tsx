@@ -16,6 +16,7 @@ import {
 import type { StockEventDetailDto } from '@/lib/types/dto/inventory';
 import { cn } from '@/lib/utils/ui';
 import { ReturnDialog } from '../../../inbound/components/line-action-menu/return-dialog';
+import { useLineLimit } from '../../../inbound/hooks/use-line-limit';
 import { receiptLineName } from '../../../inbound/lib/receipt-line-cancel';
 import { SOURCE_LABELS } from '../../../inbound/lib/receipt-text';
 import { useEventEdit, type EventEdit } from '../../hooks/use-event-edit';
@@ -23,15 +24,14 @@ import {
   costFromAmount,
   costProblem,
   deletableQuantity,
-  editChanges,
   editValues,
   eventReason,
+  minusOf,
   noteProblem,
   parseNumber,
   quantityEffect,
   quantityProblem,
   receivedOnShelf,
-  type EditDraft,
 } from '../../utils/event-edit';
 import { cancelReason, occurredText, workLabel } from '../../utils/event-row';
 import { numberText } from '../../utils/stock-row';
@@ -63,6 +63,11 @@ export function EditDialog({
   const { event } = edit;
   const { blockedReason } = usePermissionCheck();
   const [returning, setReturning] = useState(false);
+  const { returnLimit, reading } = useLineLimit(
+    returning && event ? event.lineId : null,
+    event?.warehouseId ?? '',
+    !!event && receivedOnShelf(event)
+  );
   const isAdjust = !!event && !event.lineId;
 
   return (
@@ -89,11 +94,8 @@ export function EditDialog({
       {event?.lineId && (
         <ReturnDialog
           line={{ id: event.lineId, name: receiptLineName(event) }}
-          limit={{
-            max: event.returnableQty ?? 0,
-            onShelf: receivedOnShelf(event),
-            heldBy: event.heldBy,
-          }}
+          limit={returnLimit}
+          {...reading}
           denied={blockedReason(useReturnInbound)}
           open={returning}
           onOpenChange={setReturning}
@@ -116,11 +118,16 @@ function EditForm({
   onReturn: () => void;
 }) {
   const { can, canRun, blockedReason } = usePermissionCheck();
-  const [draft, setDraft] = useState<EditDraft>({});
-  const [amountDraft, setAmountDraft] = useState<string | null>(null);
+  const { draft, editable, change, storedHint } = edit;
+  const [typedAmount, setTypedAmount] = useState<{
+    event: StockEventDetailDto;
+    text: string;
+  } | null>(null);
   const operatorName = useOperatorNames([event.actorId]);
   const warehouses = useWarehouses();
-  const suppliers = useStockSummarySuppliers();
+  const suppliers = useStockSummarySuppliers({
+    enabled: !!editable?.supplierId,
+  });
   const cancelInbound = useCancelInbound();
   const cancelPurchase = useCancelPurchaseOrderReceiptLine();
   const cancelEvent = useCancelStockEvent();
@@ -131,6 +138,9 @@ function EditForm({
   const kind = lineId ? '입고' : '조정';
   const showCost = can(['inventory.cost.read']) && event.unitCost !== undefined;
 
+  // 새로 불러오면 적던 금액은 버리고 수량과 원가로 다시 센다
+  const amountDraft =
+    editable?.cost && typedAmount?.event === event ? typedAmount.text : null;
   const values = editValues(event, draft);
   const quantity = parseNumber(values.quantity);
   const cost = parseNumber(values.cost);
@@ -144,8 +154,6 @@ function EditForm({
     ? costProblem(event, amountDraft?.trim() ? values.cost || '-' : values.cost)
     : null;
   const blocked = !!quantityError || !!costError || !!noteProblem(event, draft);
-
-  const change = (next: EditDraft) => setDraft({ ...draft, ...next });
 
   const cancelAction = !lineId
     ? useCancelStockEvent
@@ -167,12 +175,18 @@ function EditForm({
           cancelPurchase.mutateAsync({
             receiptLineId: lineId,
             quantity: removable,
+            lastEditId: event.lastEditId,
           }),
         done
       );
     } else {
       edit.send(
-        () => cancelInbound.mutateAsync({ lineId, quantity: removable }),
+        () =>
+          cancelInbound.mutateAsync({
+            lineId,
+            quantity: removable,
+            lastEditId: event.lastEditId,
+          }),
         done
       );
     }
@@ -183,9 +197,7 @@ function EditForm({
       onSubmit={(e) => {
         e.preventDefault();
 
-        if (!blocked) {
-          edit.save(editChanges(event, draft), `${kind}내역을 수정했어요`);
-        }
+        if (!blocked) edit.save(`${kind}내역을 수정했어요`);
       }}
     >
       <fieldset disabled={edit.busy} className="min-w-0">
@@ -212,16 +224,15 @@ function EditForm({
                 label="창고"
                 className={FIELD}
                 value={values.warehouseId}
-                disabled={
-                  !adjust || !!event.warehouseLock || !warehouses.isSuccess
-                }
-                options={optionsOf(warehouses.isSuccess && warehouses.data, {
+                disabled={!editable?.warehouseId || !warehouses.data}
+                options={optionsOf(warehouses.data, {
                   id: event.warehouseId,
                   name: event.warehouseName,
                 })}
                 onChange={(warehouseId) => change({ warehouseId })}
               />
               {lineId && <Hint>{event.warehouseLock}</Hint>}
+              <Hint>{storedHint('warehouseId')}</Hint>
             </Row>
             <ReadOnly
               label="재고작업구분"
@@ -233,26 +244,26 @@ function EditForm({
                 label="공급처"
                 className={FIELD}
                 value={values.supplierId}
-                disabled={!adjust || !suppliers.isSuccess}
-                options={optionsOf(suppliers.isSuccess && suppliers.data.data, {
+                disabled={!editable?.supplierId || !suppliers.data}
+                options={optionsOf(suppliers.data?.data, {
                   id: event.supplierId ?? '',
                   name: event.supplierName ?? '-',
                 })}
                 onChange={(supplierId) => change({ supplierId })}
               />
+              <Hint>{storedHint('supplierId')}</Hint>
             </Row>
             <Row label={`${kind}수량`}>
+              {minusOf(event)}
               <input
                 className={FIELD}
                 inputMode="numeric"
                 aria-label={`${kind}수량`}
                 aria-invalid={!!quantityError || undefined}
                 value={values.quantity}
-                disabled={
-                  !!event.quantityLock || !(adjust || (lineId && operate))
-                }
+                disabled={!editable?.quantity}
                 onChange={(e) => {
-                  setAmountDraft(null);
+                  setTypedAmount(null);
                   change({ quantity: e.target.value });
                 }}
               />{' '}
@@ -269,6 +280,7 @@ function EditForm({
                   (quantity !== null &&
                     quantityEffect(event, quantity, values.warehouseId))}
               </Hint>
+              <Hint>{storedHint('quantity')}</Hint>
             </Row>
             {showCost && (
               <>
@@ -279,29 +291,31 @@ function EditForm({
                     aria-label="원가"
                     aria-invalid={!!costError || undefined}
                     value={values.cost}
-                    disabled={!adjust}
+                    disabled={!editable?.cost}
                     onChange={(e) => {
-                      setAmountDraft(null);
+                      setTypedAmount(null);
                       change({ cost: e.target.value });
                     }}
                   />{' '}
                   원
                   <Hint error={costError} />
+                  <Hint>{storedHint('cost')}</Hint>
                 </Row>
                 <Row label={`${kind}금액`}>
+                  {minusOf(event)}
                   <input
                     className={FIELD}
                     inputMode="numeric"
                     aria-label={`${kind}금액`}
                     value={amount}
-                    disabled={!adjust}
+                    disabled={!editable?.cost}
                     onChange={(e) => {
-                      setAmountDraft(e.target.value);
+                      setTypedAmount({ event, text: e.target.value });
                       change({
                         cost: costFromAmount(e.target.value, values.quantity),
                       });
                     }}
-                    onBlur={() => setAmountDraft(null)}
+                    onBlur={() => setTypedAmount(null)}
                   />{' '}
                   원
                 </Row>
@@ -311,12 +325,7 @@ function EditForm({
               label="작업자"
               value={operatorName(event.actorId) || '-'}
             />
-            <NoteRows
-              event={event}
-              draft={draft}
-              disabled={!operate}
-              onChange={change}
-            />
+            <NoteRows edit={edit} />
           </tbody>
         </table>
         <p className={RED_NOTE}>
@@ -359,10 +368,10 @@ function EditForm({
 
 /** 목록에 없는 지금 값도 고른 값으로 보인다 */
 function optionsOf(
-  list: { id: string; name: string }[] | false,
+  list: { id: string; name: string }[] | undefined,
   current: { id: string; name: string }
 ) {
-  const items = list || [];
+  const items = list ?? [];
   const known = items.some((item) => item.id === current.id);
 
   return (known ? items : [current, ...items]).map(({ id, name }) => ({
