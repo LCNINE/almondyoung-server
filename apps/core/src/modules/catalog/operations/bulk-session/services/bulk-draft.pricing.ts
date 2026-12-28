@@ -49,20 +49,33 @@ export function toPriceCells(
   };
 }
 
-export function findPriceRefusal(exported: PriceCells, current: PriceCells, fields: FlatFields): string | null {
-  const currentByCombo = new Map(current.variants.map((row) => [row.combination ?? '', row]));
-  const exportedCombos = new Set(exported.variants.map((row) => row.combination ?? ''));
+function toCost(product: PriceCells['product'], row: PriceCells['variants'][number]) {
+  const basePrice = parsePriceCell(row.basePrice || product.basePrice || '');
 
+  return {
+    basePrice,
+    membershipPrice: parsePriceCell(row.membershipPrice || product.membershipPrice || '') ?? basePrice,
+  };
+}
+
+export function findPriceRefusal(exported: PriceCells, current: PriceCells, fields: FlatFields): string | null {
   if (current.product.basePrice === PRICING_SENTINEL) {
     return '양식을 받은 뒤 이 상품의 가격이 바뀌었습니다. 엑셀로 고칠 수 없는 가격이니 상품 화면에서 고쳐 주세요.';
   }
 
-  const followsProduct = [...currentByCombo].some(
-    ([combination, row]) =>
-      !exportedCombos.has(combination) && PRICE_KEYS.some((key) => `product.${key}` in fields && !row[key]),
-  );
+  const exportedCombos = new Set(exported.variants.map((row) => row.combination ?? ''));
+  const changed = {
+    basePrice: fields['product.basePrice'] ?? current.product.basePrice,
+    membershipPrice: fields['product.membershipPrice'] ?? current.product.membershipPrice,
+  };
+  const changesOther = current.variants.some((row) => {
+    const now = toCost(current.product, row);
+    const next = toCost(changed, row);
 
-  return followsProduct
+    return !exportedCombos.has(row.combination ?? '') && PRICE_KEYS.some((key) => now[key] !== next[key]);
+  });
+
+  return changesOther
     ? '양식에 없는 옵션의 가격까지 바뀌게 되어 상품 가격을 고치지 않았습니다. 양식을 다시 받아 고쳐 주세요.'
     : null;
 }

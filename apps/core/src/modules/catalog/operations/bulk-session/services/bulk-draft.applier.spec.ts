@@ -636,6 +636,34 @@ describe('BulkDraftApplier — 수정 경로', () => {
     });
   });
 
+  it('양식에 없는 옵션이 지금 내는 값이 그대로면 상품 가격을 쓴다', async () => {
+    const memberRule = (operationValue: number) => ({ ...allRule(operationValue), layer: 'membership_price' });
+    const write = async (base: unknown[], membership: unknown[], fields: Record<string, string>) => {
+      const { apply, calls } = makeApplier({
+        pricing: {
+          getVersionRules: () => Promise.resolve({ basePriceRules: base, membershipPriceRules: membership }),
+        },
+        optionLoader: {
+          getVariantOptionValues: (_tx: unknown, variantId: string) =>
+            Promise.resolve(variantId === 'v-blue' ? [{ id: 'ov-blue' }] : []),
+        },
+        variantIds: ['v-old', 'v-blue'],
+      });
+
+      await apply(updateInput(fields, { baseSnapshot: pricedSnapshot({ basePrice: '1800' }) }));
+
+      return calls.replaceVersionRules.length;
+    };
+
+    await expect(write([allRule(2100)], [], { 'product.basePrice': '2100' })).resolves.toBe(1);
+    await expect(write([allRule(2100)], [], { 'product.membershipPrice': '2100' })).resolves.toBe(1);
+    await expect(write([allRule(2100)], [memberRule(2100)], { 'product.membershipPrice': '' })).resolves.toBe(1);
+    await expect(write([allRule(2100)], [], { 'product.membershipPrice': '1900' })).rejects.toThrow('양식에 없는 옵션');
+    await expect(
+      write([allRule(1800), optionRule('override', 2500)], [memberRule(1700)], { 'product.membershipPrice': '' }),
+    ).rejects.toThrow('양식에 없는 옵션');
+  });
+
   it('가격 칸을 안 건드린 행은 replaceVersionRules 를 부르지 않는다', async () => {
     const { applier, calls, trx } = makeApplier();
 
