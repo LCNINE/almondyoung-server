@@ -759,19 +759,15 @@ function ShipmentLines({
             )
           }
           onDone={async () => {
-            await queryClient.invalidateQueries({
-              queryKey: orderQueryKeys.fulfillmentShipments(
-                visibleHold.fulfillmentOrderId
-              ),
-              exact: true,
-              refetchType: 'none',
-            });
-            if (
-              visibleHold.orderId === orderId &&
-              visibleHold.fulfillmentOrderId === fo.id
-            ) {
-              await refetch({ throwOnError: true });
-            }
+            await queryClient.invalidateQueries(
+              {
+                queryKey: orderQueryKeys.fulfillmentShipments(
+                  visibleHold.fulfillmentOrderId
+                ),
+                exact: true,
+              },
+              { throwOnError: true }
+            );
           }}
           onReadinessChanged={
             visibleHold.orderId === orderId ? onReadinessChanged : undefined
