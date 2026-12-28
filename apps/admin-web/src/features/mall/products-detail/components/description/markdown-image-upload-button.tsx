@@ -4,10 +4,8 @@ import { type ChangeEvent, useEffect, useRef, useState } from 'react';
 import { ImagePlus } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import {
-  PRODUCT_DESCRIPTION_IMAGE_CONTEXT_ID,
-  uploadFileToFileService,
-} from '@/lib/api/domains/files/upload.client';
+import { PRODUCT_DESCRIPTION_IMAGE_CONTEXT_ID } from '@/lib/api/domains/files/upload.client';
+import { useUploadFile } from '@/lib/api/domains/files/use-upload-file';
 import { type CompressOptions } from '@packages/image-compress';
 import { createProductImageDirective } from '@packages/product-description';
 
@@ -33,6 +31,7 @@ export function MarkdownImageUploadButton({
   onInsert,
   onBusyChange,
 }: Props) {
+  const uploadFile = useUploadFile();
   const inputRef = useRef<HTMLInputElement>(null);
   const running = useRef<AbortController | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -62,7 +61,7 @@ export function MarkdownImageUploadButton({
     setUploading(true);
     const results = await Promise.allSettled(
       files.map((file) =>
-        uploadFileToFileService(file, {
+        uploadFile(file, {
           contextId: PRODUCT_DESCRIPTION_IMAGE_CONTEXT_ID,
           isPublic: true,
           compress: DESCRIPTION_IMAGE_COMPRESS,

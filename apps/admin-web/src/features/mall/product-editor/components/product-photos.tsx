@@ -27,10 +27,8 @@ import { CSS } from '@dnd-kit/utilities';
 import { ImagePlus, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Spinner } from '@/components/ui/spinner';
-import {
-  PRODUCT_IMAGE_CONTEXT_ID,
-  uploadFileToFileService,
-} from '@/lib/api/domains/files/upload.client';
+import { PRODUCT_IMAGE_CONTEXT_ID } from '@/lib/api/domains/files/upload.client';
+import { useUploadFile } from '@/lib/api/domains/files/use-upload-file';
 import { cn } from '@/lib/utils/ui';
 import { resolvePublicFileUrl } from '@/lib/utils/file-url';
 import type { ReportWork } from '../../use-report-work';
@@ -169,6 +167,7 @@ export function ProductPhotos({
   const stripRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const movedByKey = useRef<string | null>(null);
+  const uploadFile = useUploadFile();
   const latest = useRef(photos);
   const [uploading, setUploading] = useState(false);
   const sensors = useSensors(
@@ -284,7 +283,7 @@ export function ProductPhotos({
 
     const results = await Promise.allSettled(
       accepted.map((file) =>
-        uploadFileToFileService(file, {
+        uploadFile(file, {
           contextId: PRODUCT_IMAGE_CONTEXT_ID,
           isPublic: true,
         })

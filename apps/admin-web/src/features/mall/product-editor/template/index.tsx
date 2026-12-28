@@ -29,6 +29,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { usePermissionCheck } from '@/hooks/use-permission';
+import { BeforeUploadContext } from '@/lib/api/domains/files/use-upload-file';
 import { navigateTo } from '@/lib/navigation-guard';
 import { useMe } from '@/lib/services/auth/queries';
 import { useCreateSku } from '@/lib/services/inventory/mutations';
@@ -63,7 +64,6 @@ import {
   AppliedElsewhereNotice,
   LiveNotice,
   OptionsChangedNotice,
-  OverlapNotice,
   TakenOverNotice,
 } from '../components/live-notice';
 import type { ReportWork, SaveWith } from '../../use-report-work';
@@ -99,8 +99,6 @@ import { useEditorSave } from '../lib/use-editor-save';
 import { useLeaveGuard } from '../lib/use-leave-guard';
 import { useUnsavedWork, type WorkKey } from '../lib/use-unsaved-work';
 import {
-  OVERLAP_TITLE,
-  describeOverlap,
   findOldRows,
   hasTablePrices,
   withRulePrices,
@@ -133,18 +131,22 @@ function toCategoryChoice(info: BasicInformationFormValues): CategoryChoice {
   return { ids: info.categoryIds, primaryId: info.primaryCategoryId };
 }
 
-function ViewOnly({
-  reason,
+function EditorScope({
+  viewOnlyReason,
+  beforeUpload,
   children,
 }: {
-  reason: string | null;
+  viewOnlyReason: string | null;
+  beforeUpload: () => Promise<void>;
   children: ReactNode;
 }) {
   const inherited = usePermissionReadOnly();
 
   return (
-    <PermissionReadOnlyContext.Provider value={reason ?? inherited}>
-      {children}
+    <PermissionReadOnlyContext.Provider value={viewOnlyReason ?? inherited}>
+      <BeforeUploadContext.Provider value={beforeUpload}>
+        {children}
+      </BeforeUploadContext.Provider>
     </PermissionReadOnlyContext.Provider>
   );
 }
@@ -189,18 +191,8 @@ export function ProductEditor({
   const { canRun, blockedReason } = usePermissionCheck();
   const publish = usePublishProductVersion();
   const deleteDraft = useDeleteDraftProductVersion();
-  const {
-    draft,
-    update,
-    getDraft,
-    getForm,
-    updateForm,
-    markGone,
-    followVersion,
-    followDraft,
-    overlap,
-    getOverlap,
-  } = useEditorDraft(loaded);
+  const { draft, update, getDraft, getForm, updateForm, markGone } =
+    useEditorDraft(loaded);
   const { unsettled, getUnsettled, reporters } = useUnsavedWork();
   const {
     state,
@@ -211,7 +203,8 @@ export function ProductEditor({
     recheckSkus,
     getUnknownRows,
     retry,
-    createDraft,
+    prepare,
+    getContentChange,
     getDraftError,
     isAppliedElsewhere,
     isTakenOver,
@@ -235,8 +228,6 @@ export function ProductEditor({
     getForm,
     updateForm,
     markGone,
-    followVersion,
-    followDraft,
     reportNewSkus: reporters.stock,
     onDraft: (id) => {
       latestId.current = id;
@@ -274,7 +265,6 @@ export function ProductEditor({
     getLive,
     getRules,
     getDraft,
-    getOverlap,
     flush,
     explainUnsaved,
     isUnsettled: () => getUnsettled().length > 0,
@@ -400,14 +390,31 @@ export function ProductEditor({
     }
   }, [isDigitalSaved, isAsking, isApplying]);
 
+  const contentChange = getContentChange();
+
+  useEffect(() => {
+    if (!contentChange) {
+      return;
+    }
+
+    toast.error('그 사이 다른 곳에서 이 상품을 바꿨어요.', {
+      description:
+        '바뀐 내용으로 다시 열어요. 방금 고친 내용은 저장하지 않았으니 다시 넣어 주세요.',
+      duration: Infinity,
+      closeButton: true,
+    });
+
+    latestReopen.current();
+  }, [contentChange]);
+
   const claimingReporters = useMemo(() => {
     const claimFirst =
       (report: ReportWork): ReportWork =>
       (work) => {
         report(work);
 
-        if (work !== 'settled' && getOwnerId() === null) {
-          void createDraft().catch(() => undefined);
+        if (work !== 'settled') {
+          void prepare().catch(() => undefined);
         }
       };
 
@@ -415,24 +422,10 @@ export function ProductEditor({
       discount: claimFirst(reporters.discount),
       addons: claimFirst(reporters.addons),
     };
-  }, [reporters, getOwnerId, createDraft]);
-
-  async function claimDraft() {
-    const cause: unknown = await createDraft().catch((error) => error);
-
-    if (getOwnerId() === null) {
-      throw new Error(
-        '내 드래프트로 만들지 못해서 저장하지 않았어요. 다시 눌러 주세요.',
-        { cause }
-      );
-    }
-  }
+  }, [reporters, prepare]);
 
   const saveWith: SaveWith = (save) =>
-    trackWrite(
-      masterId,
-      getOwnerId() === null ? claimDraft().then(save) : save()
-    );
+    trackWrite(masterId, prepare().then(save));
 
   function explainUnsaved(): string[] {
     if (isOptionsChanged()) {
@@ -451,7 +444,11 @@ export function ProductEditor({
   }
 
   function reopenDraft() {
-    reopen(latestId.current === live?.version.id ? null : latestId.current);
+    const isLatest =
+      latestId.current === live?.version.id ||
+      getContentChange() === 'replaced';
+
+    reopen(isLatest ? null : latestId.current);
   }
 
   function goToPath(path: string) {
@@ -494,11 +491,9 @@ export function ProductEditor({
   }
 
   async function openPricing() {
-    if (!hasDraft || getOwnerId() === null) {
-      await createDraft().catch(() => undefined);
-    }
+    await prepare().catch(() => undefined);
 
-    if (latestId.current === live?.version.id) {
+    if (latestId.current === live?.version.id || getContentChange()) {
       return;
     }
 
@@ -570,7 +565,6 @@ export function ProductEditor({
   }
 
   async function start() {
-    const known = getOverlap();
     setStarting(true);
     setStartError(null);
 
@@ -584,17 +578,6 @@ export function ProductEditor({
       setStarting(false);
 
       return;
-    }
-
-    if (getOverlap() !== known) {
-      const details = describeOverlap(getOverlap());
-
-      if (details.length > 0) {
-        setStartError({ title: OVERLAP_TITLE, details });
-        setStarting(false);
-
-        return;
-      }
     }
 
     if (getUnsettled().length > 0) {
@@ -710,8 +693,6 @@ export function ProductEditor({
         <LiveNotice {...loaded} onTaken={() => reopen(versionId)} />
       )}
 
-      <OverlapNotice overlap={overlap} />
-
       {version.bulkSessionId && (
         <BulkSessionNotice bulkSessionId={version.bulkSessionId} inEditor />
       )}
@@ -721,7 +702,7 @@ export function ProductEditor({
         className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_248px]"
       >
         <PermissionReadOnly run={useUpdateMasterVersion}>
-          <ViewOnly reason={viewOnlyReason}>
+          <EditorScope viewOnlyReason={viewOnlyReason} beforeUpload={prepare}>
             <div className="flex min-w-0 flex-col gap-3">
               <EditorCard title="상품 정보">
                 <ProductPhotos
@@ -919,14 +900,14 @@ export function ProductEditor({
                 onPrepare={
                   hasDraft
                     ? undefined
-                    : () => void createDraft().catch(() => undefined)
+                    : () => void prepare().catch(() => undefined)
                 }
                 onRefused={reportRefusal}
                 saveWith={saveWith}
                 onChange={editInfo}
               />
             </div>
-          </ViewOnly>
+          </EditorScope>
         </PermissionReadOnly>
 
         <RemainingList

@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { toast } from 'sonner';
 import { isUploadRejection } from '@/lib/api/domains/files/upload.client';
+import { useUploadFile } from '@/lib/api/domains/files/use-upload-file';
 import type { ProductOptionGroupFormRow } from '../../products-detail/components/options/product-options-model';
 import {
   fillInOrder,
@@ -155,6 +156,7 @@ export function usePhotoBatch({
   onUploaded,
 }: Input) {
   const [batch, setBatch] = useState<PhotoBatch | null>(null);
+  const uploadFile = useUploadFile();
   const latest = useRef(batch);
   const latestInput = useRef({ groups, onChange, onUploaded });
   const applied = useRef<PhotoChange[]>([]);
@@ -370,7 +372,10 @@ export function usePhotoBatch({
     }
 
     async function send({ item, valueId, before }: (typeof waiting)[number]) {
-      const { fileId, reason } = await uploadOptionPhoto(item.file).then(
+      const { fileId, reason } = await uploadOptionPhoto(
+        item.file,
+        uploadFile
+      ).then(
         (id) => ({ fileId: id, reason: id ? null : UNREADABLE }),
         (error: unknown) => ({
           fileId: null,

@@ -207,8 +207,6 @@ function setup(
       onDraft,
       getForm: () => ref.current,
       markGone: () => () => undefined,
-      followVersion: () => undefined,
-      followDraft: () => undefined,
       reportNewSkus,
       updateForm: (update) => {
         ref.current = update(ref.current);
@@ -392,12 +390,21 @@ it('응답이 끊긴 이름을 권한을 모르는 동안 되돌려도 저장했
 });
 
 describe('판매 중 상품', () => {
-  it('처음 고치면 드래프트를 만들고 그 뒤로는 거기에 저장한다', async () => {
-    mockCreateDraft.mockResolvedValue({ id: 'ver-2' });
-    jest.mocked(products.versions.getById).mockResolvedValue(VERSION);
+  beforeEach(() => {
+    jest
+      .mocked(products.versions.getById)
+      .mockImplementation(async (_masterId, id) => ({
+        ...VERSION,
+        id,
+        status: id === 'ver-1' ? 'active' : 'draft',
+      }));
     jest
       .mocked(products.pricing.versions.getRules)
       .mockResolvedValue({ basePriceRules: [], membershipPriceRules: [] });
+  });
+
+  it('처음 고치면 드래프트를 만들고 그 뒤로는 거기에 저장한다', async () => {
+    mockCreateDraft.mockResolvedValue({ id: 'ver-2' });
     const { ref, result } = setup(null, true);
     editPrice(ref);
 
@@ -435,7 +442,6 @@ describe('판매 중 상품', () => {
     };
     mockCreateDraft.mockRejectedValueOnce(new Error('timeout'));
     jest.mocked(products.versions.listByMaster).mockResolvedValue([created]);
-    jest.mocked(products.versions.getById).mockResolvedValue(VERSION);
     const { ref, result } = setup(null, true);
     editPrice(ref);
     act(() => result.current.schedule());
@@ -454,10 +460,9 @@ describe('판매 중 상품', () => {
 
   it('드래프트가 필요한 일은 고친 것이 없어도 드래프트를 만든다', async () => {
     mockCreateDraft.mockResolvedValue({ id: 'ver-2' });
-    jest.mocked(products.versions.getById).mockResolvedValue(VERSION);
     const { result } = setup(null, true);
 
-    await act(() => result.current.createDraft());
+    await act(() => result.current.prepare());
 
     expect(mockCreateDraft).toHaveBeenCalledTimes(1);
   });
@@ -505,6 +510,37 @@ describe('새 재고', () => {
     });
     expect(mockSaveMatchings).not.toHaveBeenCalled();
     expect(reportNewSkus.mock.calls).toEqual([['saving'], ['settled']]);
+  });
+
+  it('작성자가 없는 드래프트면 내 것으로 만들어 견준 뒤에 만들고, 견주지 못하면 만들지 않는다', async () => {
+    mockTakeOver.mockResolvedValue({ id: 'ver-1', draftOwnerId: 'me' });
+    jest
+      .mocked(products.pricing.versions.getRules)
+      .mockResolvedValue({ basePriceRules: [], membershipPriceRules: [] });
+    mockReadMatchings.mockResolvedValue({ data: [matching(null)] });
+    jest
+      .mocked(products.versions.getById)
+      .mockRejectedValueOnce(new Error('timeout'))
+      .mockResolvedValue(VERSION);
+    mockSaveMatchings.mockImplementation(async (dto: Sent) => answer(dto));
+    const { result } = setup([matching(null)], false, [], null);
+
+    await act(async () => {
+      expect(await result.current.createSkus(request)).toEqual({
+        status: 'notSaved',
+        held: null,
+      });
+    });
+    expect(mockSaveMatchings).not.toHaveBeenCalled();
+    expect(reportNewSkus).toHaveBeenLastCalledWith('settled');
+
+    await act(async () => {
+      expect(await result.current.createSkus(request)).toEqual({
+        status: 'created',
+        count: 1,
+      });
+    });
+    expect(mockTakeOver).toHaveBeenCalledTimes(1);
   });
 
   type Sent = {

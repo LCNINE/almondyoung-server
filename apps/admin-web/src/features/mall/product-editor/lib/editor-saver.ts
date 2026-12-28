@@ -33,7 +33,7 @@ import {
   findHeld,
   followPrices,
   hasOnlyOptions,
-  followSaved,
+  isSameContent,
   listConflicts,
   listHeld,
   noteStored,
@@ -69,8 +69,8 @@ export type EditorSaveApi = {
   createDraft(): Promise<void>;
   claimDraft(): Promise<void>;
   adoptDraft(): Promise<boolean>;
-  readVersion(): Promise<MasterVersionDetailDto>;
-  readRules(): Promise<PricingRulesResponseDto>;
+  readVersion(openedId?: string): Promise<MasterVersionDetailDto>;
+  readRules(openedId?: string): Promise<PricingRulesResponseDto>;
   updateVersion(dto: UpdateMasterVersionDto): Promise<MasterVersionDetailDto>;
   updateStatuses(
     updates: BulkUpdateProductVariantDto['updates']
@@ -102,8 +102,6 @@ export type EditorSaverInput = {
   getForm: () => EditorForm;
   updateForm: (update: (form: EditorForm) => EditorForm) => void;
   markGone: () => () => void;
-  followVersion: (version: MasterVersionDetailDto) => void;
-  followDraft: (fresh: LoadedEditor) => void;
   accessOf: (step: SaveStep) => StepAccess;
 };
 
@@ -113,12 +111,16 @@ function chunk<T>(items: T[], size: number): T[][] {
   );
 }
 
+export type ContentChange = 'edited' | 'replaced';
+
 type EditorSaver = {
   save: () => Promise<void>;
   getHeld: () => HeldInput[];
   createSkus: (requests: NewSkuRequest[]) => Promise<NewSkuResult>;
   recheckSkus: () => Promise<NewSkuResult | null>;
   getUnknownRows: () => ReadonlySet<string>;
+  isReady: () => boolean;
+  getContentChange: () => ContentChange | null;
   requireDraft: () => void;
   allowDraft: () => void;
   getDraftError: () => unknown;
@@ -173,6 +175,9 @@ const APPLIED_ELSEWHERE: NewSkuResult = {
   reason: '다른 곳에서 먼저 반영한 상품이에요.',
 };
 
+export const NOT_READY =
+  '고칠 드래프트를 준비하지 못해서 저장하지 않았어요. 다시 눌러 주세요.';
+
 export const OPTIONS_CHANGED =
   '다른 곳에서 옵션이 바뀌어서 저장을 멈췄어요. 상품을 다시 열어 주세요.';
 
@@ -203,17 +208,8 @@ function linkRows(
 }
 
 export function createEditorSaver(input: EditorSaverInput): EditorSaver {
-  const {
-    masterId,
-    api,
-    loaded,
-    getForm,
-    updateForm,
-    markGone,
-    followVersion,
-    followDraft,
-    accessOf,
-  } = input;
+  const { masterId, api, loaded, getForm, updateForm, markGone, accessOf } =
+    input;
   let saved = createSavedState(loaded);
   let lostOptions: SentOptions[] = [];
   let isOptionsChanged = false;
@@ -223,7 +219,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
   let isOwnerless =
     hasDraft && !loaded.version.draftOwnerId && !loaded.version.bulkSessionId;
   let isUnread = false;
-  let isNewDraft = false;
+  let contentChange: ContentChange | null = null;
   let needsDraft = false;
   let draftError: Error | null = null;
   let isDraftInDoubt = false;
@@ -339,50 +335,35 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     return listHeld({ form, saved }).length;
   }
 
-  async function readClaimed() {
+  function isReady(): boolean {
+    return hasDraft && !isOwnerless && !isUnread;
+  }
+
+  async function checkOpened() {
+    const { id, status } = loaded.version;
     const [version, rules] = await Promise.all([
-      api.readVersion(),
-      saved.rules && api.readRules(),
+      api.readVersion(id),
+      loaded.rules && api.readRules(id),
     ]);
     const matchings =
-      saved.matchings &&
-      (await api.readMatchings(version.variants.map(({ id }) => id)));
+      loaded.matchings &&
+      (await api.readMatchings(version.variants.map((variant) => variant.id)));
     const own = { version, rules, matchings };
-    const fresh = {
-      ...own,
-      matchings: live ? inheritMatchings(own, live) : matchings,
-      live,
-    };
+    const now =
+      loaded.live && loaded.live.version.id !== id
+        ? { ...own, matchings: inheritMatchings(own, loaded.live) }
+        : own;
 
-    saved = followSaved({ form: assignIds(getForm(), saved), saved }, fresh);
-    followDraft(fresh);
+    if (!isSameContent(loaded, now)) {
+      contentChange = version.status === status ? 'edited' : 'replaced';
+
+      throw new Error('the product was changed elsewhere');
+    }
+
     isUnread = false;
   }
 
-  async function prepareDraft(form: EditorForm): Promise<boolean> {
-    if (isUnread) {
-      await readClaimed();
-    }
-
-    if (hasDraft && !isOwnerless) {
-      return true;
-    }
-
-    if (accessOf('version') === 'denied' || !(needsDraft || hasEdits(form))) {
-      return hasDraft;
-    }
-
-    assertAccess('version');
-
-    if (isOwnerless) {
-      await api.claimDraft();
-      isOwnerless = false;
-      isUnread = true;
-      await readClaimed();
-
-      return true;
-    }
-
+  async function makeDraft() {
     if (draftError) {
       throw draftError;
     }
@@ -403,8 +384,30 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     }
 
     hasDraft = true;
-    isNewDraft = true;
     saved = submitVersion(saved);
+  }
+
+  async function prepareDraft(form: EditorForm): Promise<boolean> {
+    if (!hasDraft || isOwnerless) {
+      if (accessOf('version') === 'denied' || !(needsDraft || hasEdits(form))) {
+        return false;
+      }
+
+      assertAccess('version');
+
+      if (hasDraft) {
+        await api.claimDraft();
+        isOwnerless = false;
+      } else {
+        await makeDraft();
+      }
+
+      isUnread = true;
+    }
+
+    if (isUnread) {
+      await checkOpened();
+    }
 
     return true;
   }
@@ -422,18 +425,7 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     const after = saved;
     updateForm((current) => followPrices(current, before, after));
 
-    if (!isNewDraft) {
-      return withServerIds(form);
-    }
-
-    isNewDraft = false;
-    live = live && {
-      ...live,
-      version: { ...live.version, name: version.name },
-    };
-    followVersion(version);
-
-    return withServerIds({ ...form, basics: getForm().basics });
+    return withServerIds(form);
   }
 
   async function updateVersion(
@@ -526,16 +518,8 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
       return { status: 'refused', reason: '재고를 연결할 권한이 없어요.' };
     }
 
-    if (isOwnerless || isUnread) {
-      needsDraft = true;
-
-      try {
-        await prepareDraft(getForm());
-      } catch (error) {
-        noteRefusal(error);
-
-        return { status: 'unchecked', reason: explainSkuError(error) };
-      }
+    if (!isReady()) {
+      return { status: 'unchecked', reason: NOT_READY };
     }
 
     try {
@@ -773,13 +757,12 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
         throw new Error('another person writes this draft now');
       }
 
-      if (isOptionsChanged) {
-        throw new Error('the options were changed elsewhere');
+      if (isOptionsChanged || contentChange) {
+        throw new Error('the product was changed elsewhere');
       }
 
       let form = withServerIds(getForm());
       const dropGone = markGone();
-      const wasClaimed = !isOwnerless && !isUnread;
       waiting = false;
       isLeftOut = false;
 
@@ -788,10 +771,6 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
           isLeftOut = hasEdits(form);
 
           return;
-        }
-
-        if (!wasClaimed) {
-          form = withServerIds(getForm());
         }
 
         const before = saved;
@@ -829,6 +808,9 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     createSkus,
     recheckSkus,
     getUnknownRows: () => new Set(unknownCreation?.map(({ rowKey }) => rowKey)),
+
+    isReady,
+    getContentChange: () => contentChange,
 
     requireDraft: () => {
       needsDraft = true;

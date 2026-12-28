@@ -151,6 +151,7 @@ function createServer(names: string[] = ['레드', '블루']) {
   let isEditable = true;
   let active: ServerVariant[] = [];
   let isLive = false;
+  let sold: LoadedVersion | null = null;
   let draftCount = 0;
   const calls: string[] = [];
   const created: string[] = [];
@@ -242,15 +243,17 @@ function createServer(names: string[] = ['레드', '블루']) {
   };
 
   const api: jest.Mocked<EditorSaveApi> = {
-    readVersion: jest.fn(async () => {
-      calls.push('read');
+    readVersion: jest.fn(async (openedId) => {
+      calls.push(openedId ? 'readOpened' : 'read');
 
-      return readVersionNow();
+      return openedId && sold
+        ? structuredClone(sold.version)
+        : readVersionNow();
     }),
-    readRules: jest.fn(async () => {
+    readRules: jest.fn(async (openedId) => {
       calls.push('readRules');
 
-      return structuredClone(rules);
+      return structuredClone((openedId && sold?.rules) || rules);
     }),
     updateVersion: jest.fn(async (dto) => {
       if (!isEditable) {
@@ -538,6 +541,13 @@ function createServer(names: string[] = ['레드', '블루']) {
     sell: () => {
       isEditable = false;
       active = structuredClone(variants);
+      sold = {
+        version: { ...readVersionNow(), status: 'active' },
+        rules: structuredClone(rules),
+        matchings: null,
+      };
+
+      return sold;
     },
     publish: (held: HeldStockChangeDto[] = []) => {
       const before = [new Map(matchings), new Map(policies)] as const;
@@ -623,6 +633,13 @@ function createServer(names: string[] = ['레드', '블루']) {
       active = structuredClone(variants);
     },
     isLive: () => isLive,
+    sold: () => {
+      if (!sold) {
+        throw new Error('nothing is on sale');
+      }
+
+      return sold;
+    },
     draftCount: () => draftCount,
     policyOf: (variantId: string) => readMatching(variantId).stockPolicy,
     load: () => ({
@@ -668,6 +685,14 @@ function openLive(server: Server) {
   return openEditor(server, [], { ...active, live: active });
 }
 
+async function openReadyLive(server: Server) {
+  const editor = openLive(server);
+  editor.saver.requireDraft();
+  await editor.saver.save();
+
+  return editor;
+}
+
 function reopenDraft(server: Server, live: LoadedVersion) {
   const draft = server.load();
 
@@ -681,16 +706,15 @@ function reopenDraft(server: Server, live: LoadedVersion) {
 function openEditor(
   server: Server,
   denied: SaveStep[] = [],
-  loaded: ReturnType<Server['load']> &
-    Pick<LoadedEditor, 'live'> = server.load()
+  loaded: LoadedEditor = server.load()
 ) {
   const { groups } = toProductOptionsFormValues(loaded.version);
   const table = readTablePrices(
-    loaded.rules,
+    loaded.rules ?? { basePriceRules: [], membershipPriceRules: [] },
     loaded.version.variants.map((variant) => variant.id)
   );
   const matchings = new Map(
-    loaded.matchings.map((item) => [item.variantId, item])
+    loaded.matchings?.map((item) => [item.variantId, item])
   );
   const rows = carryRows([], groups).map((row): EditorRow => {
     const variant = loaded.version.variants.find(
@@ -729,8 +753,6 @@ function openEditor(
     updateForm: (update) => {
       form = update(form);
     },
-    followVersion: () => undefined,
-    followDraft: () => undefined,
     markGone: () => {
       const sent = gone;
 
@@ -2251,7 +2273,7 @@ describe('작성자가 없는 드래프트', () => {
     });
   }
 
-  it('처음 고칠 때 한 번만 내 드래프트로 만든 뒤 저장한다', async () => {
+  it('처음 고칠 때 한 번만 내 드래프트로 만들고, 연 내용 그대로인지 본 뒤 저장한다', async () => {
     const server = createServer();
     const editor = openOwnerless(server);
 
@@ -2265,73 +2287,29 @@ describe('작성자가 없는 드래프트', () => {
 
     expect(server.calls).toEqual([
       'claim',
-      'read',
+      'readOpened',
       'readRules',
       'readMatchings',
       'prices',
       'prices',
     ]);
-  });
-
-  it('내 드래프트로 만든 뒤 다시 읽지 못하면 아무것도 쓰지 않고, 다음에 읽기부터 이어 한다', async () => {
-    const server = createServer();
-    const editor = openOwnerless(server);
-    server.api.readRules.mockRejectedValueOnce(new Error('timeout'));
-    editor.editRow(0, { price: 1000 });
-
-    await expect(editor.saver.save()).rejects.toThrow('timeout');
-    expect(server.sent.rules).toEqual([]);
-
-    await editor.saver.save();
-    expect(server.calls.filter((call) => call === 'claim')).toHaveLength(1);
-    expect(server.calls.at(-1)).toBe('prices');
-  });
-
-  it('내 드래프트로 만들기 전에 다른 직원이 바꾼 재고 연결은 덮어쓰지 않고 묻는다', async () => {
-    const server = createServer();
-    const editor = openOwnerless(server);
-    const [{ id }] = server.variants();
-    server.matchings.set(id, {
-      links: [{ skuId: 'theirs', quantity: 1 }],
-      policy: DEFAULT_POLICY,
-    });
-    editor.editRow(0, { sku: { id: 'mine', name: 'mine' } });
-
-    await editor.saver.save();
-
-    expect(server.matchings.get(id)?.links[0].skuId).toBe('theirs');
-    expect(editor.saver.getHeld()).toEqual(['links']);
   });
 
   it('따로 저장하는 칸을 고칠 때는 고친 값이 없어도 내 드래프트로 만든다', async () => {
     const server = createServer();
     const editor = openOwnerless(server);
     editor.saver.requireDraft();
+    expect(editor.saver.isReady()).toBe(false);
 
     await editor.saver.save();
 
     expect(server.calls).toEqual([
       'claim',
-      'read',
+      'readOpened',
       'readRules',
       'readMatchings',
     ]);
-  });
-
-  it('새 재고를 만들 때도 내 드래프트로 만든 뒤에 만들고, 못 만들면 재고도 만들지 않는다', async () => {
-    const server = createServer();
-    const editor = openOwnerless(server);
-    const [row] = editor.form().rows;
-    const requests = [
-      { rowKey: row.key, sku: { name: '젤', stockType: 'infinite' as const } },
-    ];
-    server.api.claimDraft.mockRejectedValueOnce(new Error('timeout'));
-
-    expect((await editor.saver.createSkus(requests)).status).toBe('unchecked');
-    expect(server.calls).toEqual([]);
-
-    expect((await editor.saver.createSkus(requests)).status).toBe('created');
-    expect(server.calls[0]).toBe('claim');
+    expect(editor.saver.isReady()).toBe(true);
   });
 
   it('다른 직원이 먼저 고치기 시작했으면 아무것도 보내지 않고 멈춘다', async () => {
@@ -2359,6 +2337,247 @@ describe('작성자가 없는 드래프트', () => {
   });
 });
 
+describe('처음 고칠 때 연 내용을 다시 읽어 견준다', () => {
+  type Opened = LoadedEditor & { version: MasterVersionDetailDto };
+  type Open = (
+    server: Server,
+    change?: (loaded: LoadedEditor) => LoadedEditor,
+    denied?: SaveStep[]
+  ) => ReturnType<typeof openEditor>;
+
+  const price = (value: number): ReplacePricingRulesDto => ({
+    basePriceRules: [
+      {
+        order: 1,
+        layer: 'base_price',
+        scopeType: 'all_variants',
+        operationType: 'override',
+        operationValue: value,
+      },
+    ],
+    membershipPriceRules: [],
+  });
+  const linkAs = (server: Server, skuId: string, policy = DEFAULT_POLICY) =>
+    server
+      .variants()
+      .forEach(({ id }) =>
+        server.matchings.set(id, { links: [{ skuId, quantity: 1 }], policy })
+      );
+
+  function createStocked() {
+    const server = createServer();
+    linkAs(server, 'sku-1');
+
+    return server;
+  }
+
+  const openDraft: Open = (server, change = (loaded) => loaded, denied) => {
+    const loaded: Opened = server.load();
+
+    return openEditor(
+      server,
+      denied,
+      change({ ...loaded, version: { ...loaded.version, draftOwnerId: null } })
+    );
+  };
+  const openSold: Open = (server, change = (loaded) => loaded, denied) => {
+    server.sell();
+    const loaded = server.load();
+    const active = change({
+      ...loaded,
+      version: { ...loaded.version, status: 'active' },
+    });
+
+    return openEditor(server, denied, { ...active, live: active });
+  };
+  const OPENS: [string, Open][] = [
+    ['작성자가 없는 드래프트', openDraft],
+    ['판매 중인 상품', openSold],
+  ];
+  const written = ({ calls }: Server) =>
+    calls.filter((call) =>
+      ['options', 'status', 'prices', 'matching'].includes(call)
+    );
+
+  describe.each(OPENS)('%s', (name, open) => {
+    const isSold = name === '판매 중인 상품';
+
+    it.each<[string, () => Server, (loaded: LoadedEditor) => LoadedEditor]>([
+      ['재고를 연결한 상품', createStocked, (loaded) => loaded],
+      [
+        '저장된 판매 방식이 없는 상품',
+        () => createServer(),
+        (loaded) => loaded,
+      ],
+      [
+        '읽을 때마다 순서와 시각이 달라지는 상품',
+        createStocked,
+        (loaded) => ({
+          ...loaded,
+          version: {
+            ...loaded.version,
+            updatedAt: '2026-01-01',
+            variants: [...loaded.version.variants].reverse(),
+          },
+          matchings: [...(loaded.matchings ?? [])].reverse(),
+        }),
+      ],
+      [
+        '가격을 볼 수 없는 상품',
+        createStocked,
+        (loaded) => ({ ...loaded, rules: null }),
+      ],
+      [
+        '재고 연결을 볼 수 없는 상품',
+        createStocked,
+        (loaded) => ({ ...loaded, matchings: null }),
+      ],
+    ])(
+      '%s: 바뀐 것이 없으면 고친 값을 그대로 저장한다',
+      async (_, create, change) => {
+        const server = create();
+        const editor = open(server, change);
+        editor.edit((form) => ({ ...form, basics: { name: '내 이름' } }));
+        editor.editRow(0, { price: 1000 });
+
+        await editor.saver.save();
+
+        expect(editor.saver.getContentChange()).toBeNull();
+        expect(editor.saver.getHeld()).toEqual([]);
+        expect(editor.form().rows[0].price).toBe(1000);
+        expect(server.sent.version).toEqual([{ name: '내 이름' }]);
+        expect(server.sent.rules).toHaveLength(
+          editor.saver.getRules() === null ? 0 : 1
+        );
+      }
+    );
+
+    it.each<[string, (server: Server, sold: LoadedVersion | null) => void]>([
+      ['재고 연결', (server) => linkAs(server, 'sku-2')],
+      ['판매 방식', (server) => linkAs(server, 'sku-1', ALWAYS_SELLABLE)],
+      [
+        '가격',
+        (server, sold) => {
+          server.setRules(price(7000));
+
+          if (sold) {
+            sold.rules = server.rules();
+          }
+        },
+      ],
+      [
+        '옵션 이름',
+        (server, sold) => {
+          const { optionGroups } = sold?.version ?? {
+            optionGroups: server.groups(),
+          };
+          optionGroups[0].values[0].displayName = '남의 이름';
+        },
+      ],
+    ])(
+      '그 사이 %s 바뀌었으면 아무것도 보내지 않고, 고친 값은 화면에 둔다',
+      async (_, change) => {
+        const server = createStocked();
+        const editor = open(server);
+        change(server, isSold ? server.sold() : null);
+        editor.editRow(0, { price: 1000, sku: { id: 'mine', name: 'mine' } });
+
+        await expect(editor.saver.save()).rejects.toThrow();
+        await expect(editor.saver.save()).rejects.toThrow();
+
+        expect(written(server)).toEqual([]);
+        expect(editor.saver.getContentChange()).toBe('edited');
+        expect(editor.saver.isReady()).toBe(false);
+        expect(editor.form().rows[0]).toMatchObject({
+          price: 1000,
+          sku: { id: 'mine' },
+        });
+      }
+    );
+
+    it.each(['readVersion', 'readRules', 'readMatchings'] as const)(
+      '%s 가 실패하면 아무것도 쓰지 않고, 다시 하면 읽기부터 이어 한다',
+      async (read) => {
+        const server = createStocked();
+        const editor = open(server);
+        server.api[read].mockRejectedValueOnce(new Error('timeout'));
+        editor.editRow(0, { price: 1000 });
+
+        await expect(editor.saver.save()).rejects.toThrow('timeout');
+        expect(written(server)).toEqual([]);
+        expect(editor.saver.isReady()).toBe(false);
+
+        await editor.saver.save();
+
+        expect(written(server)).toEqual(['prices']);
+        expect(
+          server.calls.filter((call) => ['claim', 'draft'].includes(call))
+        ).toHaveLength(1);
+      }
+    );
+
+    it('견주기 전에는 새 재고도 만들지 않는다', async () => {
+      const server = createServer();
+      const editor = open(server);
+      const [row] = editor.form().rows;
+
+      const result = await editor.saver.createSkus([
+        { rowKey: row.key, sku: { name: '젤', stockType: 'infinite' } },
+      ]);
+
+      expect(result.status).toBe('unchecked');
+      expect(server.calls).toEqual([]);
+    });
+
+    it('상품을 고칠 권한이 없으면 가격과 재고 연결 권한이 있어도 보내지 않는다', async () => {
+      const server = createStocked();
+      const editor = open(server, undefined, ['version']);
+      editor.editRow(0, { price: 1000, sku: { id: 'mine', name: 'mine' } });
+
+      await editor.saver.save();
+
+      expect(server.calls).toEqual([]);
+      expect(editor.saver.getHeld()).toEqual(['denied']);
+    });
+  });
+
+  it('판매 중인 옵션에서 갈라진 옵션이 있는 드래프트도 바뀐 것이 없으면 그대로 저장한다', async () => {
+    const server = createStocked();
+    server.sell();
+    const live = { ...server.load() };
+    server.variants().forEach((variant) => {
+      variant.id = `clone-${variant.id}`;
+    });
+    const draft = server.load();
+    const editor = openEditor(server, [], {
+      ...draft,
+      version: { ...draft.version, id: 'ver-2', draftOwnerId: null },
+      matchings: inheritMatchings(draft, live),
+      live,
+    });
+    server.api.readVersion.mockResolvedValue({ ...draft.version, id: 'ver-2' });
+    server.api.readRules.mockResolvedValue(draft.rules);
+    editor.editRow(0, { price: 1000 });
+
+    await editor.saver.save();
+
+    expect(editor.saver.getContentChange()).toBeNull();
+    expect(server.sent.rules).toHaveLength(1);
+  });
+
+  it('연 버전이 더는 그 상태가 아니면 바뀐 것과 가려 알린다', async () => {
+    const server = createStocked();
+    const editor = openSold(server);
+    server.sold().version.status = 'inactive';
+    editor.editRow(0, { price: 1000 });
+
+    await expect(editor.saver.save()).rejects.toThrow();
+
+    expect(written(server)).toEqual([]);
+    expect(editor.saver.getContentChange()).toBe('replaced');
+  });
+});
+
 describe('새 재고', () => {
   function requestsOf(editor: ReturnType<typeof openEditor>, indexes = [0, 1]) {
     return indexes.map((index) => {
@@ -2374,7 +2593,7 @@ describe('새 재고', () => {
   it('판매 중인 옵션을 한 번에 반영할 수 있는 수보다 많이 연결하게 되면 재고를 만들지 않는다', async () => {
     const names = Array.from({ length: 501 }, (_, index) => `옵션 ${index}`);
     const server = createServer(names);
-    const editor = openLive(server);
+    const editor = await openReadyLive(server);
     const all = names.map((_, index) => index);
     const { rows } = editor.form();
 
@@ -3750,7 +3969,7 @@ describe('판매 중 상품', () => {
 
   it('판매 중 옵션의 새 재고는 한 요청으로 만들고 연결은 미뤄 둔다', async () => {
     const server = createServer();
-    const editor = openLive(server);
+    const editor = await openReadyLive(server);
     const [red, blue] = server.variants();
 
     expect(await editor.saver.createSkus(liveRequests(editor))).toEqual({
@@ -3785,7 +4004,7 @@ describe('판매 중 상품', () => {
 
   it('하나라도 거절되면 아무 재고도 표에 넣지 않고 서버 문구를 알려 준다', async () => {
     const server = createServer();
-    const editor = openLive(server);
+    const editor = await openReadyLive(server);
     server.api.saveMatchings.mockRejectedValueOnce(
       Object.assign(new Error('refused'), {
         response: { status: 400, data: { message: '배송 프로필이 없어요' } },
@@ -3803,7 +4022,7 @@ describe('판매 중 상품', () => {
 
   it('다른 재고를 만드는 중이라는 거절은 그대로 알려 주고 다시 누를 수 있다', async () => {
     const server = createServer();
-    const editor = openLive(server);
+    const editor = await openReadyLive(server);
     const message =
       '다른 재고를 만드는 중이라 이번에는 만들지 않았어요. 잠시 뒤 다시 눌러 주세요.';
     server.api.saveMatchings.mockRejectedValueOnce(
@@ -3814,7 +4033,7 @@ describe('판매 중 상품', () => {
       status: 'refused',
       reason: message,
     });
-    expect(server.api.readMatchings).not.toHaveBeenCalled();
+    expect(server.api.readMatchings).toHaveBeenCalledTimes(1);
     expect(await editor.saver.createSkus(liveRequests(editor))).toEqual({
       status: 'created',
       count: 2,
@@ -3844,7 +4063,7 @@ describe('판매 중 상품', () => {
 
   it('응답이 끊기면 판매 중 옵션의 재고도 이름으로 찾지 않고, 다시 확인한 답에 있는 재고만 줄에 넣는다', async () => {
     const server = createServer();
-    const editor = openLive(server);
+    const editor = await openReadyLive(server);
     loseResponse(server.api.saveMatchings);
 
     expect(await editor.saver.createSkus(liveRequests(editor))).toEqual({
@@ -3868,7 +4087,7 @@ describe('판매 중 상품', () => {
 
   it('재고만 만들기를 모르는 서버면 만들었다고 하지 않는다', async () => {
     const server = createServer();
-    const editor = openLive(server);
+    const editor = await openReadyLive(server);
     server.dropNewStocks();
 
     expect(await editor.saver.createSkus(liveRequests(editor))).toEqual({

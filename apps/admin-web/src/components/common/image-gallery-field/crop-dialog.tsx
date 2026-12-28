@@ -14,7 +14,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Slider } from '@/components/ui/slider';
-import { uploadFileToFileService } from '@/lib/api/domains/files/upload.client';
+import { useUploadFile } from '@/lib/api/domains/files/use-upload-file';
 import { fetchWithRefresh } from '@/lib/api/fetch-with-refresh';
 import {
   cropImageToArea,
@@ -56,6 +56,7 @@ export function CropDialog({
   cropOptions,
   onPickOther,
 }: Props) {
+  const uploadFile = useUploadFile();
   const [source, setSource] = useState<{ url: string; file: File } | null>(null);
   const [crop, setCrop] = useState({ x: 0, y: 0 });
   const [zoom, setZoom] = useState(1);
@@ -131,7 +132,7 @@ export function CropDialog({
     setBusy(true);
     try {
       const cropped = await cropImageToArea(source.file, area, cropOptions);
-      const { id } = await uploadFileToFileService(cropped, {
+      const { id } = await uploadFile(cropped, {
         contextId,
         isPublic: true,
       });

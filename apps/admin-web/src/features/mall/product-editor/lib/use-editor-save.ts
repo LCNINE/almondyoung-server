@@ -24,7 +24,9 @@ import type { ReportWork } from '../../use-report-work';
 import type { EditorRow } from '../model/editor-row';
 import { findNewDraft } from '../model/editor-screen';
 import {
+  NOT_READY,
   createEditorSaver,
+  type ContentChange,
   type EditorSaverInput,
   type NewSkuResult,
 } from './editor-saver';
@@ -45,13 +47,7 @@ import { createSaveQueue, type SaveState } from './save-queue';
 
 type EditorSaveInput = Pick<
   EditorSaverInput,
-  | 'masterId'
-  | 'loaded'
-  | 'getForm'
-  | 'updateForm'
-  | 'markGone'
-  | 'followVersion'
-  | 'followDraft'
+  'masterId' | 'loaded' | 'getForm' | 'updateForm' | 'markGone'
 > & {
   versionId: string;
   reportNewSkus: ReportWork;
@@ -71,7 +67,8 @@ type EditorSave = {
   recheckSkus: () => Promise<NewSkuResult | null>;
   getUnknownRows: () => ReadonlySet<string>;
   retry: () => Promise<void>;
-  createDraft: () => Promise<void>;
+  prepare: () => Promise<void>;
+  getContentChange: () => ContentChange | null;
   getDraftError: () => unknown;
   isAppliedElsewhere: () => boolean;
   isTakenOver: () => boolean;
@@ -136,8 +133,6 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
       getForm: () => latest.current.input.getForm(),
       updateForm: (update) => latest.current.input.updateForm(update),
       markGone: () => latest.current.input.markGone(),
-      followVersion: (version) => latest.current.input.followVersion(version),
-      followDraft: (fresh) => latest.current.input.followDraft(fresh),
       accessOf: (step) => latest.current.access[step],
       api: {
         createDraft: async () => {
@@ -182,8 +177,9 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
 
           return id !== null;
         },
-        readVersion: () => products.versions.getById(masterId, versionId),
-        readRules: () => products.pricing.versions.getRules(versionId),
+        readVersion: (id = versionId) =>
+          products.versions.getById(masterId, id),
+        readRules: (id = versionId) => products.pricing.versions.getRules(id),
         updateVersion: (dto) => updateVersion({ masterId, versionId, dto }),
         updateStatuses: (updates) =>
           updateVariants({ masterId, versionId, dto: { updates } }),
@@ -208,6 +204,20 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
       await trackWrite(masterId, saver.save());
       held = saver.getHeld().length > 0;
     });
+
+    async function prepare() {
+      if (saver.isReady()) {
+        return;
+      }
+
+      saver.requireDraft();
+      queue.schedule();
+      const cause: unknown = await queue.flush().catch((error) => error);
+
+      if (!saver.isReady()) {
+        throw new Error(NOT_READY, { cause });
+      }
+    }
 
     async function saveLinks<T extends NewSkuResult | null>(
       creating: Promise<T>
@@ -244,6 +254,8 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
       latest.current.input.reportNewSkus('saving');
 
       try {
+        await prepare();
+
         return await queue.runAlone(async (): Promise<CreateSkusResult> => {
           const [reason] = saver.getHeld();
 
@@ -269,13 +281,21 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
       queue,
       hasHeld: () => held,
       getOwnerId: () => ownerId,
+      prepare,
       createSkus,
       recheckSkus,
     };
   });
 
-  const { queue, saver, hasHeld, getOwnerId, createSkus, recheckSkus } =
-    session;
+  const {
+    queue,
+    saver,
+    hasHeld,
+    getOwnerId,
+    prepare,
+    createSkus,
+    recheckSkus,
+  } = session;
 
   const getState = useCallback((): SaveState => {
     const state = queue.getState();
@@ -297,13 +317,6 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
 
     return flush();
   }, [flush, saver]);
-
-  const createDraft = useCallback(() => {
-    saver.requireDraft();
-    queue.schedule();
-
-    return flush();
-  }, [flush, queue, saver]);
 
   const reportRefusal = useCallback(
     (error: unknown) => {
@@ -350,7 +363,8 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
     recheckSkus,
     getUnknownRows: saver.getUnknownRows,
     retry,
-    createDraft,
+    prepare,
+    getContentChange: saver.getContentChange,
     getDraftError: saver.getDraftError,
     isAppliedElsewhere: saver.isAppliedElsewhere,
     isTakenOver: saver.isTakenOver,

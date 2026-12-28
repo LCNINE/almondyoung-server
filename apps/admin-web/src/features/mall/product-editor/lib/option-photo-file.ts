@@ -1,7 +1,5 @@
-import {
-  PRODUCT_IMAGE_CONTEXT_ID,
-  uploadFileToFileService,
-} from '@/lib/api/domains/files/upload.client';
+import { PRODUCT_IMAGE_CONTEXT_ID } from '@/lib/api/domains/files/upload.client';
+import type { UploadFile } from '@/lib/api/domains/files/use-upload-file';
 import {
   cropImageToArea,
   loadImage,
@@ -62,7 +60,10 @@ export async function readCenterSquare(file: File): Promise<CropArea | null> {
   }
 }
 
-export async function uploadOptionPhoto(file: File): Promise<string | null> {
+export async function uploadOptionPhoto(
+  file: File,
+  uploadFile: UploadFile
+): Promise<string | null> {
   const area = await readCenterSquare(file);
 
   if (!area) {
@@ -70,7 +71,7 @@ export async function uploadOptionPhoto(file: File): Promise<string | null> {
   }
 
   const cropped = await cropImageToArea(file, area, OPTION_PHOTO_CROP);
-  const { id } = await uploadFileToFileService(cropped, {
+  const { id } = await uploadFile(cropped, {
     contextId: PRODUCT_IMAGE_CONTEXT_ID,
     isPublic: true,
   });

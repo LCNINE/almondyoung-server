@@ -8,10 +8,8 @@ import {
   suggestLeftOut,
 } from '@packages/product-description';
 import { Button } from '@/components/ui/button';
-import {
-  PRODUCT_DESCRIPTION_IMAGE_CONTEXT_ID,
-  uploadFileToFileService,
-} from '@/lib/api/domains/files/upload.client';
+import { PRODUCT_DESCRIPTION_IMAGE_CONTEXT_ID } from '@/lib/api/domains/files/upload.client';
+import { useUploadFile } from '@/lib/api/domains/files/use-upload-file';
 import { AiPhotoReviewDialog } from './ai-photo-review-dialog';
 import {
   type DraftChunk,
@@ -73,6 +71,7 @@ export function AiDraftButton({
   onGenerated,
   onBusyChange,
 }: Props) {
+  const uploadFile = useUploadFile();
   const inputRef = useRef<HTMLInputElement>(null);
   const running = useRef<AbortController | null>(null);
   const [phase, setPhase] = useState<Phase>('idle');
@@ -163,7 +162,7 @@ export function AiDraftButton({
           }
 
           // AI 입력용으로 이미 줄였으므로 webp 재변환을 태우지 않는다.
-          return uploadFileToFileService(shrunk, {
+          return uploadFile(shrunk, {
             contextId: PRODUCT_DESCRIPTION_IMAGE_CONTEXT_ID,
             isPublic: true,
             compress: false,

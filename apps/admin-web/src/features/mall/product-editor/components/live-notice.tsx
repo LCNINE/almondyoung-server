@@ -6,11 +6,6 @@ import { useStaffNames } from '@/lib/services/users/queries';
 import type { LoadedEditor } from '../lib/save-plan';
 import { toVersionPath } from '../lib/version-address';
 import { products } from '@/lib/api/domains';
-import {
-  OVERLAP_TITLE,
-  describeOverlap,
-  type Overlap,
-} from '../model/editor-diff';
 import { findOwnerId, isOthersDraft } from '../model/editor-screen';
 import { TakeOver } from './take-over';
 
@@ -86,21 +81,6 @@ export function TakenOverNotice({
         losesEdits
         onTaken={onTaken}
       />
-    </div>
-  );
-}
-
-export function OverlapNotice({ overlap }: { overlap: Overlap }) {
-  const lines = describeOverlap(overlap);
-
-  return lines.length === 0 ? null : (
-    <div role="status" className={NOTICE}>
-      <p className="font-semibold">{OVERLAP_TITLE}</p>
-      {lines.map((line) => (
-        <p key={line} className="mt-1 text-gray-600">
-          {line}
-        </p>
-      ))}
     </div>
   );
 }

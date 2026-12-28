@@ -950,27 +950,55 @@ export function noteStored(
   };
 }
 
-export function followSaved(held: HeldStock, fresh: LoadedEditor): SavedState {
-  const editedById = new Map(
-    listOptions(held).flatMap((option) =>
-      option.isEdited ? [[option.variantId, option]] : []
-    )
-  );
-  const changed = fresh.matchings?.filter((item) => {
-    const option = editedById.get(item.variantId);
-    const now = toSavedMatching(item);
+const UNCOMPARED = [
+  'createdAt',
+  'updatedAt',
+  'draftOwnerId',
+  'purchaseConstraint',
+  'price',
+  'priceSet',
+  'priceSummary',
+];
 
-    return (
-      option &&
-      !isSameOption(now, option.base) &&
-      !isSameOption(now, option.mine)
-    );
-  });
+function toContentKey(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map(toContentKey).sort().join()}]`;
+  }
 
+  if (typeof value !== 'object' || value === null) {
+    return JSON.stringify(value) ?? '';
+  }
+
+  const fields = Object.entries(value)
+    .filter(([key, field]) => field != null && !UNCOMPARED.includes(key))
+    .map(([key, field]) => `${key}:${toContentKey(field)}`);
+
+  return `{${fields.sort().join()}}`;
+}
+
+function readContent({ version, rules, matchings }: LoadedVersion) {
   return {
-    ...createSavedState(fresh),
-    conflicts: new Map(changed?.map((item) => [item.variantId, item])),
+    version: {
+      ...version,
+      categories: version.categories.map(({ id, isPrimary }) => [
+        id,
+        isPrimary,
+      ]),
+      tagValues: version.tagValues?.map(({ id }) => id),
+    },
+    rules: rules && [
+      ...rules.basePriceRules.map((rule) => ({ ...rule, id: null })),
+      ...rules.membershipPriceRules.map((rule) => ({ ...rule, id: null })),
+    ],
+    matchings: matchings?.map((item) => ({
+      variantId: item.variantId,
+      ...toSavedMatching(item),
+    })),
   };
+}
+
+export function isSameContent(a: LoadedVersion, b: LoadedVersion): boolean {
+  return toContentKey(readContent(a)) === toContentKey(readContent(b));
 }
 
 export function findHeld(form: EditorForm, saved: SavedState): HeldInput[] {

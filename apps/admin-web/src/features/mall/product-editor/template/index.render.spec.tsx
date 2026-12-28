@@ -34,7 +34,7 @@ const mockReport: Partial<
   >
 > = {};
 const reload = jest.fn();
-const mockCreateDraft = jest.fn();
+const mockPrepare = jest.fn();
 const mockReportRefusal = jest.fn();
 let mockOwnerId: string | null = 'me';
 let mockTakenOver = false;
@@ -48,7 +48,7 @@ let mockDenied: string[] = [];
 let mockReportNewSkus: (work: WorkState) => void;
 let mockUnknownRows: ReadonlySet<string> = new Set();
 let mockGetForm: () => EditorForm;
-let mockFollowDraft: (fresh: LoadedEditor) => void = () => undefined;
+let mockContentChange: 'edited' | 'replaced' | null = null;
 let mockSaveWith: (save: () => Promise<unknown>) => Promise<unknown>;
 let mockUpdateForm: (update: (form: EditorForm) => EditorForm) => void;
 
@@ -150,13 +150,11 @@ jest.mock('../lib/use-editor-save', () => ({
     loaded: LoadedEditor;
     getForm: () => EditorForm;
     updateForm: (update: (form: EditorForm) => EditorForm) => void;
-    followDraft: (fresh: LoadedEditor) => void;
     reportNewSkus: (work: WorkState) => void;
   }) => {
     mockReportNewSkus = input.reportNewSkus;
     mockGetForm = input.getForm;
     mockUpdateForm = input.updateForm;
-    mockFollowDraft = input.followDraft;
 
     return {
       state: mockState,
@@ -168,7 +166,8 @@ jest.mock('../lib/use-editor-save', () => ({
       isTakenOver: () => mockTakenOver,
       getOwnerId: () => mockOwnerId,
       countHeld: () => mockHeldCount,
-      createDraft: mockCreateDraft,
+      prepare: mockPrepare,
+      getContentChange: () => mockContentChange,
       reportRefusal: mockReportRefusal,
       getLive: () => undefined,
       getRules: () =>
@@ -338,10 +337,11 @@ beforeEach(() => {
   mockRules = undefined;
   mockOwnerId = 'me';
   mockTakenOver = false;
+  mockContentChange = null;
   mockHeldStock = false;
   mockLinked = [];
   mockHeldCount = 0;
-  mockCreateDraft.mockResolvedValue(undefined);
+  mockPrepare.mockResolvedValue(undefined);
   mockHeld = [];
   mockDenied = [];
   scrolled = 0;
@@ -448,33 +448,27 @@ describe('판매 시작', () => {
   });
 
   it.each(['discount', 'addons'] as const)(
-    '작성자가 없는 드래프트에서 %s 를 고치기 시작하면 내 드래프트로 만든다',
+    '%s 를 고치기 시작하면 고칠 드래프트부터 준비한다',
     (key) => {
-      mockOwnerId = null;
       mount();
       act(() => mockReport[key]?.('settled'));
-      expect(mockCreateDraft).not.toHaveBeenCalled();
+      expect(mockPrepare).not.toHaveBeenCalled();
 
       act(() => mockReport[key]?.('unsaved'));
-      expect(mockCreateDraft).toHaveBeenCalledTimes(1);
-
-      mockOwnerId = 'me';
-      act(() => mockReport[key]?.('saving'));
-      expect(mockCreateDraft).toHaveBeenCalledTimes(1);
+      expect(mockPrepare).toHaveBeenCalledTimes(1);
     }
   );
 
-  describe('작성자가 없는 드래프트에서 따로 저장하는 칸은', () => {
-    it('내 드래프트로 만든 뒤에 보내고, 다시 여는 화면은 그 저장을 기다린다', async () => {
+  describe('따로 저장하는 칸은', () => {
+    it('드래프트를 준비한 뒤에 보내고, 다시 여는 화면은 그 저장을 기다린다', async () => {
+      let ready: () => void = () => undefined;
       let finish: () => void = () => undefined;
       const order: string[] = [];
-      mockOwnerId = null;
-      mockCreateDraft.mockImplementation(async () => {
-        order.push('claim');
-        mockOwnerId = 'me';
-
-        throw new Error('다른 칸을 저장하지 못했다');
-      });
+      mockPrepare.mockReturnValue(
+        new Promise<void>((resolve) => {
+          ready = resolve;
+        })
+      );
       mount();
       const saving = mockSaveWith(() => {
         order.push('save');
@@ -485,68 +479,70 @@ describe('판매 시작', () => {
       });
       const reopened = waitForWrites('m-1').then(() => order.push('reopen'));
       await act(async () => new Promise((resolve) => setTimeout(resolve)));
+      expect(order).toEqual([]);
 
-      expect(order).toEqual(['claim', 'save']);
+      ready();
+      await act(async () => new Promise((resolve) => setTimeout(resolve)));
+      expect(order).toEqual(['save']);
 
       finish();
       await Promise.all([saving, reopened]);
 
-      expect(order).toEqual(['claim', 'save', 'reopen']);
+      expect(order).toEqual(['save', 'reopen']);
     });
 
-    it('내 드래프트로 만들지 못하면 보내지 않는다', async () => {
+    it('드래프트를 준비하지 못하면 보내지 않고 이유를 알린다', async () => {
       const save = jest.fn();
-      mockOwnerId = null;
-      mockCreateDraft.mockRejectedValue(new Error('timeout'));
+      mockPrepare.mockRejectedValue(new Error('준비하지 못했어요'));
       mount();
 
-      await expect(mockSaveWith(save)).rejects.toThrow(
-        '내 드래프트로 만들지 못해서 저장하지 않았어요. 다시 눌러 주세요.'
-      );
+      await expect(mockSaveWith(save)).rejects.toThrow('준비하지 못했어요');
       expect(save).not.toHaveBeenCalled();
-    });
-
-    it('이미 내 드래프트면 바로 보낸다', async () => {
-      mockOwnerId = 'me';
-      mount();
-      await mockSaveWith(async () => undefined);
-
-      expect(mockCreateDraft).not.toHaveBeenCalled();
     });
   });
 
-  it('시작하려고 저장하다가 다른 곳에서도 바뀐 칸을 알게 되면, 발행하기 전에 알리고 다시 누르게 한다', async () => {
-    const opened = loadedFixture();
-    mount(opened);
-    act(() =>
-      mockUpdateForm((form) => ({
-        ...form,
-        rows: form.rows.map((row, index) =>
-          index === 0 ? { ...row, price: 1500 } : row
-        ),
-      }))
+  it.each([
+    ['edited', 'ver-1'],
+    ['replaced', null],
+  ] as const)(
+    '처음 고칠 때 연 내용이 달라졌으면(%s) 다시 열고, 다시 넣으라고 알린다',
+    (change, reopenedId) => {
+      const { rerender } = mount();
+      expect(reload).not.toHaveBeenCalled();
+
+      mockContentChange = change;
+      rerender(<ProductEditor loaded={loadedFixture()} onReopen={reload} />);
+
+      expect(reload.mock.calls).toEqual([[reopenedId]]);
+      expect(jest.mocked(toast.error).mock.calls).toEqual([
+        [
+          '그 사이 다른 곳에서 이 상품을 바꿨어요.',
+          expect.objectContaining({
+            description:
+              '바뀐 내용으로 다시 열어요. 방금 고친 내용은 저장하지 않았으니 다시 넣어 주세요.',
+          }),
+        ],
+      ]);
+    }
+  );
+
+  it('드래프트를 준비하기 전에는 사진을 올리지 않는다', async () => {
+    upload.mockRejectedValue(new Error('올리지 못했다'));
+    let ready: () => void = () => undefined;
+    mockPrepare.mockReturnValue(
+      new Promise<void>((resolve) => {
+        ready = resolve;
+      })
     );
-    mockFlush.mockImplementationOnce(async () => {
-      const [first, ...others] = opened.rules?.basePriceRules ?? [];
-      mockFollowDraft({
-        ...opened,
-        rules: {
-          basePriceRules: [{ ...first, operationValue: 7000 }, ...others],
-          membershipPriceRules: [],
-        },
-      });
+    mount();
+    fireEvent.change(screen.getByLabelText('사진 추가'), {
+      target: { files: [new File(['a'], 'a.png', { type: 'image/png' })] },
     });
-    fireEvent.click(screen.getByText('판매 시작'));
-    fireEvent.click(screen.getAllByText('판매 시작')[1]);
+    await act(async () => new Promise((resolve) => setTimeout(resolve)));
+    expect(upload).not.toHaveBeenCalled();
 
-    const dialog = await screen.findByRole('alertdialog');
-    expect(
-      await within(dialog).findByText('이 화면의 값으로 저장해요: 값1 판매가')
-    ).toBeTruthy();
-    expect(mockPublish).not.toHaveBeenCalled();
-
-    fireEvent.click(within(dialog).getByText('판매 시작'));
-    await waitFor(() => expect(mockPublish).toHaveBeenCalledTimes(1));
+    await act(async () => ready());
+    expect(upload).toHaveBeenCalledTimes(1);
   });
 
   it('저장이 실패하면 발행하지 않는다', async () => {

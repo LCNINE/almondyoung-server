@@ -86,7 +86,7 @@ it('최대 1000px 로 잘라 상품 사진으로 올린다', async () => {
     isPublic: true,
   });
 
-  expect(await uploadOptionPhoto(file)).toBe('f1');
+  expect(await uploadOptionPhoto(file, uploadFileToFileService)).toBe('f1');
   expect(cropImageToArea).toHaveBeenCalledWith(
     file,
     { x: 500, y: 0, width: 2000, height: 2000 },
@@ -103,7 +103,7 @@ it('열 수 없는 사진은 올리지 않고, 올리다 거절되면 오류를 
   const file = fileOf('a.jpg', 'image/jpeg');
   jest.mocked(loadImage).mockRejectedValueOnce(new Error('broken'));
 
-  expect(await uploadOptionPhoto(file)).toBeNull();
+  expect(await uploadOptionPhoto(file, uploadFileToFileService)).toBeNull();
   expect(uploadFileToFileService).not.toHaveBeenCalled();
 
   jest.mocked(loadImage).mockResolvedValue(imageOf(10, 10));
@@ -112,5 +112,7 @@ it('열 수 없는 사진은 올리지 않고, 올리다 거절되면 오류를 
     .mocked(uploadFileToFileService)
     .mockRejectedValue(new UploadRejectedError('too large'));
 
-  await expect(uploadOptionPhoto(file)).rejects.toThrow('too large');
+  await expect(
+    uploadOptionPhoto(file, uploadFileToFileService)
+  ).rejects.toThrow('too large');
 });

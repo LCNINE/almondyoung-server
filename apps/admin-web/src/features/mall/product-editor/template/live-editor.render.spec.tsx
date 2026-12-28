@@ -434,7 +434,9 @@ beforeEach(() => {
   stored = new Map(active.matchings?.map((item) => [item.variantId, item]));
   sell('ver-live');
   versions.listByMaster.mockImplementation(async () => tree);
-  versions.getById.mockResolvedValue(draftVersion);
+  versions.getById.mockImplementation(async (_masterId, id) =>
+    id === 'ver-live' ? active.version : draftVersion
+  );
   versions.getAddons.mockResolvedValue([]);
   pricing.getQuantityDiscount.mockResolvedValue(null);
   pricing.getRules.mockResolvedValue({
@@ -655,43 +657,29 @@ describe('판매 중 상품 고치기', () => {
     expect(screen.getByText(/다른 사람이 쓰는 중/)).toBeTruthy();
   });
 
-  it('작성자가 없는 드래프트를 열어 둔 동안 같은 칸이 바뀌었으면 어느 칸인지 알려 준다', async () => {
-    addDraft();
-    versions.getById.mockResolvedValue({ ...draftVersion, name: '남의 이름' });
-    mount({ version: { ...draftVersion, draftOwnerId: null } });
-    fireEvent.change(screen.getByLabelText(/^상품명/), {
-      target: { value: '내 이름' },
+  it('처음 고친 뒤 연 내용이 그 사이 달라진 것을 알면, 아무것도 저장하지 않고 새 드래프트로 다시 연다', async () => {
+    versions.getById.mockResolvedValue({
+      ...active.version,
+      name: '남의 이름',
     });
+    mount();
+    editPrice();
 
-    expect(
-      await screen.findByText(
-        /이 화면의 값으로 저장해요: 상품명/,
-        {},
-        {
-          timeout: 2000,
-        }
-      )
-    ).toBeTruthy();
-    expect(mockTakeOver).toHaveBeenCalledTimes(1);
-  });
-
-  it('작성자가 없는 드래프트를 고치자마자 반영하면, 확인 창에서도 어느 칸이 바뀌었는지 알려 준다', async () => {
-    addDraft();
-    versions.getById.mockImplementation(async (_masterId, id) =>
-      id === 'ver-live'
-        ? active.version
-        : { ...draftVersion, name: '남의 이름' }
+    await waitFor(() => expect(reopen).toHaveBeenCalledWith('ver-draft'), {
+      timeout: 2000,
+    });
+    expect(reopen).toHaveBeenCalledTimes(1);
+    expect(toast.error).toHaveBeenCalledWith(
+      '그 사이 다른 곳에서 이 상품을 바꿨어요.',
+      expect.anything()
     );
-    mount({ version: { ...draftVersion, draftOwnerId: null } });
-    fireEvent.change(screen.getByLabelText(/^상품명/), {
-      target: { value: '내 이름' },
-    });
-    await openApply();
-
-    const dialog = await screen.findByRole('alertdialog');
-    expect(
-      within(dialog).getByText(/이 화면의 값으로 저장해요: 상품명/)
-    ).toBeTruthy();
+    expect(mockCreateDraft).toHaveBeenCalledTimes(1);
+    expect(mockReplaceRules).not.toHaveBeenCalled();
+    expect(mockUpdateVersion).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('값1 판매가')).toHaveProperty(
+      'value',
+      '1,500'
+    );
   });
 
   it('쓰던 드래프트를 다른 직원이 이어받았으면 저장을 멈추고, 쓴 값을 둔 채 다시 이어받게 한다', async () => {
