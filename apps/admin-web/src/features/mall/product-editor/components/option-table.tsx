@@ -238,7 +238,9 @@ export function OptionTable({
     setHiddenKeys(findHiddenKeys(rows, photos, nextQuery, nextFilter));
   }
 
-  if (!filters.includes(filter)) {
+  if (!canFilter && (query !== '' || filter !== 'all')) {
+    show('', 'all');
+  } else if (!filters.includes(filter)) {
     show(query, 'all');
   } else if (identity !== filteredIdentity) {
     const hidden = findHiddenKeys(rows, photos, query, filter);

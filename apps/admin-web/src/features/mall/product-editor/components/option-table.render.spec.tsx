@@ -428,6 +428,30 @@ describe('가격 칸', () => {
     ).toBe('true');
   });
 
+  it('옵션이 줄어 찾기와 거르기가 없어지면, 다시 늘어도 모든 줄이 보인다', () => {
+    const many = optionsOf(count(12), (row, index) => ({
+      ...row,
+      price: index === 0 ? null : 100,
+    }));
+    mount(many);
+    fireEvent.click(screen.getByText('판매가 없음 1'));
+    type('옵션 이름으로 찾기', '값1');
+    editOptions(() => optionsOf(count(3)));
+    editOptions(() => many);
+
+    expect(screen.getByLabelText('옵션 이름으로 찾기')).toHaveProperty(
+      'value',
+      ''
+    );
+    expect(screen.getByLabelText('값2 판매가')).toBeTruthy();
+    expect(
+      screen
+        .getByText('전체 12')
+        .closest('button')
+        ?.getAttribute('aria-pressed')
+    ).toBe('true');
+  });
+
   it('판매가 없음으로 거른 채 써도 쓰던 줄이 사라지지 않는다', () => {
     mount(optionsOf(count(11)));
     fireEvent.click(screen.getByText('판매가 없음 11'));
