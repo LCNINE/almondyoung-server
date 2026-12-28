@@ -38,7 +38,11 @@ import {
 } from '@/lib/services/products/queries';
 import { useProductDetailSuspense } from '@/lib/services/products/use-product-detail';
 import type { ProductAddonView } from '@/lib/types/dto/products';
-import { useReportWork, type ReportWork } from '../../../use-report-work';
+import {
+  useReportWork,
+  type ReportWork,
+  type SaveWith,
+} from '../../../use-report-work';
 import { canEditProductOptions } from '../options/product-options-model';
 import {
   addonEditState,
@@ -173,11 +177,13 @@ function ProductDetailAddonsContent({
   versionId,
   onWorkChange,
   onRefused,
+  saveWith,
 }: {
   masterId: string;
   versionId: string;
   onWorkChange?: ReportWork;
   onRefused?: (error: unknown) => void;
+  saveWith?: SaveWith;
 }) {
   const { data: detail } = useProductDetailSuspense(masterId, versionId);
   const addons = useVersionAddons(masterId, versionId);
@@ -185,6 +191,8 @@ function ProductDetailAddonsContent({
   const canEdit = canEditProductOptions(detail);
   const [rows, setRows] = useState<AddonRow[]>([]);
   const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [initialized, setInitialized] = useState(false);
   const [picking, setPicking] = useState(false);
   const recommendations = useAddonRecommendations(masterId, picking);
@@ -199,14 +207,14 @@ function ProductDetailAddonsContent({
     initialized,
     loadFailed: addons.isError,
     pending: addons.isPending,
-    saving: save.isPending,
+    saving,
     dirty,
   });
 
-  const unsavedWork = save.isError ? 'failed' : 'unsaved';
+  const unsavedWork = failed ? 'failed' : 'unsaved';
   const settledWork = dirty ? unsavedWork : 'settled';
 
-  useReportWork(onWorkChange, save.isPending ? 'saving' : settledWork);
+  useReportWork(onWorkChange, saving ? 'saving' : settledWork);
 
   useEffect(() => {
     if (addons.data && !dirty) {
@@ -267,11 +275,11 @@ function ProductDetailAddonsContent({
     if (added.length > 0) change([...rows, ...added]);
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (!canSave) return;
 
-    save.mutate(
-      {
+    const send = () =>
+      save.mutateAsync({
         masterId,
         versionId,
         dto: {
@@ -281,22 +289,26 @@ function ProductDetailAddonsContent({
             label: r.label.trim() || null,
           })),
         },
-      },
-      {
-        onSuccess: () => {
-          setDirty(false);
-          toast.success('선택 옵션을 저장했습니다.');
-        },
-        onError: (error) => {
-          onRefused?.(error);
-          toast.error(
-            error instanceof Error
-              ? error.message
-              : '선택 옵션 저장에 실패했습니다.'
-          );
-        },
-      }
-    );
+      });
+
+    setSaving(true);
+    setFailed(false);
+
+    try {
+      await (saveWith ? saveWith(send) : send());
+      setDirty(false);
+      toast.success('선택 옵션을 저장했습니다.');
+    } catch (error) {
+      setFailed(true);
+      onRefused?.(error);
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : '선택 옵션 저장에 실패했습니다.'
+      );
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -324,14 +336,14 @@ function ProductDetailAddonsContent({
                 <Button
                   size="sm"
                   disabled={!canSave}
-                  onClick={handleSave}
+                  onClick={() => void handleSave()}
                 >
-                  {save.isPending ? (
+                  {saving ? (
                     <Spinner size="sm" />
                   ) : (
                     <Save data-icon="inline-start" />
                   )}
-                  {save.isPending ? '저장 중...' : '저장'}
+                  {saving ? '저장 중...' : '저장'}
                 </Button>
               </div>
             </Can>
@@ -372,7 +384,7 @@ function ProductDetailAddonsContent({
                   row={row}
                   editable={canEdit}
                   sortable={canReorder}
-                  busy={save.isPending}
+                  busy={saving}
                   onLabelChange={(label) =>
                     change(
                       rows.map((r) =>
@@ -411,9 +423,11 @@ export function ProductDetailAddons({
   versionId,
   onWorkChange,
   onRefused,
+  saveWith,
 }: Props & {
   onWorkChange?: ReportWork;
   onRefused?: (error: unknown) => void;
+  saveWith?: SaveWith;
 }) {
   const active = useActiveVersion(masterId, !versionId);
   const resolvedVersionId = resolveAddonVersionId(versionId, active.data?.id);
@@ -439,6 +453,7 @@ export function ProductDetailAddons({
             versionId={resolvedVersionId}
             onWorkChange={onWorkChange}
             onRefused={onRefused}
+            saveWith={saveWith}
           />
         </Suspense>
       </CardErrorBoundary>

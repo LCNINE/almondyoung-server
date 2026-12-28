@@ -47,6 +47,7 @@ let mockReportNewSkus: (work: WorkState) => void;
 let mockUnknownRows: ReadonlySet<string> = new Set();
 let mockGetForm: () => EditorForm;
 let mockFollowDraft: (fresh: LoadedEditor) => void = () => undefined;
+let mockSaveWith: (save: () => Promise<unknown>) => Promise<unknown>;
 let mockUpdateForm: (update: (form: EditorForm) => EditorForm) => void;
 
 jest.mock('next/navigation', () => ({
@@ -186,13 +187,16 @@ jest.mock('../components/shipping-section', () => ({
 jest.mock('../components/more-settings', () => ({
   MoreSettings: ({
     reporters,
+    saveWith,
     isViewOnly,
   }: {
+    saveWith: typeof mockSaveWith;
     reporters?: typeof mockReport;
     isViewOnly: boolean;
   }) => {
     mockReport.discount = reporters?.discount;
     mockReport.addons = reporters?.addons;
+    mockSaveWith = saveWith;
 
     return <p>더 설정하기 {isViewOnly ? '보기만' : '고치기'}</p>;
   },
@@ -452,6 +456,57 @@ describe('판매 시작', () => {
       expect(mockCreateDraft).toHaveBeenCalledTimes(1);
     }
   );
+
+  describe('작성자가 없는 드래프트에서 따로 저장하는 칸은', () => {
+    it('내 드래프트로 만든 뒤에 보내고, 다시 여는 화면은 그 저장을 기다린다', async () => {
+      let finish: () => void = () => undefined;
+      const order: string[] = [];
+      mockOwnerId = null;
+      mockCreateDraft.mockImplementation(async () => {
+        order.push('claim');
+        mockOwnerId = 'me';
+
+        throw new Error('다른 칸을 저장하지 못했다');
+      });
+      mount();
+      const saving = mockSaveWith(() => {
+        order.push('save');
+
+        return new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+      });
+      const reopened = waitForWrites('m-1').then(() => order.push('reopen'));
+      await act(async () => new Promise((resolve) => setTimeout(resolve)));
+
+      expect(order).toEqual(['claim', 'save']);
+
+      finish();
+      await Promise.all([saving, reopened]);
+
+      expect(order).toEqual(['claim', 'save', 'reopen']);
+    });
+
+    it('내 드래프트로 만들지 못하면 보내지 않는다', async () => {
+      const save = jest.fn();
+      mockOwnerId = null;
+      mockCreateDraft.mockRejectedValue(new Error('timeout'));
+      mount();
+
+      await expect(mockSaveWith(save)).rejects.toThrow(
+        '내 드래프트로 만들지 못해서 저장하지 않았어요. 다시 눌러 주세요.'
+      );
+      expect(save).not.toHaveBeenCalled();
+    });
+
+    it('이미 내 드래프트면 바로 보낸다', async () => {
+      mockOwnerId = 'me';
+      mount();
+      await mockSaveWith(async () => undefined);
+
+      expect(mockCreateDraft).not.toHaveBeenCalled();
+    });
+  });
 
   it('시작하려고 저장하다가 다른 곳에서도 바뀐 칸을 알게 되면, 발행하기 전에 알리고 다시 누르게 한다', async () => {
     const opened = loadedFixture();

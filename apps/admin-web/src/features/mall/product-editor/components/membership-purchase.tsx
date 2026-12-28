@@ -18,6 +18,7 @@ import { Switch } from '@/components/ui/switch';
 import { usePermissionCheck } from '@/hooks/use-permission';
 import { useUpdateRequiresMembership } from '@/lib/services/products/mutations';
 import type { MasterVersionDetailDto } from '@/lib/services/products/products-detail.types';
+import { trackWrite } from '../lib/open-writes';
 
 type Props = { live: MasterVersionDetailDto; hasDraft: boolean };
 
@@ -31,20 +32,18 @@ export function MembershipPurchase({ live, hasDraft }: Props) {
   );
   const [asking, setAsking] = useState(false);
 
-  function apply() {
+  async function apply() {
     const next = !isOn;
 
-    update.mutate(next, {
-      onSuccess: () => {
-        setIsOn(next);
-        toast.success(
-          next
-            ? '이제 멤버십 회원만 살 수 있어요.'
-            : '이제 누구나 살 수 있어요.'
-        );
-      },
-      onError: () => toast.error('멤버십 전용 구매를 바꾸지 못했어요.'),
-    });
+    try {
+      await trackWrite(live.masterId, update.mutateAsync(next));
+      setIsOn(next);
+      toast.success(
+        next ? '이제 멤버십 회원만 살 수 있어요.' : '이제 누구나 살 수 있어요.'
+      );
+    } catch {
+      toast.error('멤버십 전용 구매를 바꾸지 못했어요.');
+    }
   }
 
   return (
@@ -87,7 +86,7 @@ export function MembershipPurchase({ live, hasDraft }: Props) {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>취소</AlertDialogCancel>
-            <AlertDialogAction onClick={apply}>
+            <AlertDialogAction onClick={() => void apply()}>
               {isOn ? '바로 끄기' : '바로 켜기'}
             </AlertDialogAction>
           </AlertDialogFooter>

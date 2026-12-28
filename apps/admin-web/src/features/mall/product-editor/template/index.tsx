@@ -65,7 +65,7 @@ import {
   OverlapNotice,
   TakenOverNotice,
 } from '../components/live-notice';
-import type { ReportWork } from '../../use-report-work';
+import type { ReportWork, SaveWith } from '../../use-report-work';
 import {
   ADDONS_ID,
   DISCOUNT_ID,
@@ -394,6 +394,23 @@ export function ProductEditor({
       addons: claimFirst(reporters.addons),
     };
   }, [reporters, getOwnerId, createDraft]);
+
+  async function claimDraft() {
+    const cause: unknown = await createDraft().catch((error) => error);
+
+    if (getOwnerId() === null) {
+      throw new Error(
+        '내 드래프트로 만들지 못해서 저장하지 않았어요. 다시 눌러 주세요.',
+        { cause }
+      );
+    }
+  }
+
+  const saveWith: SaveWith = (save) =>
+    trackWrite(
+      masterId,
+      getOwnerId() === null ? claimDraft().then(save) : save()
+    );
 
   function explainUnsaved(): string[] {
     return getHeld()
@@ -869,6 +886,7 @@ export function ProductEditor({
                     : () => void createDraft().catch(() => undefined)
                 }
                 onRefused={reportRefusal}
+                saveWith={saveWith}
                 onChange={editInfo}
               />
             </div>

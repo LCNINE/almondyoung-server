@@ -15,6 +15,7 @@ import { products } from '@/lib/api/domains';
 import type { ProductAddonView } from '@/lib/types/dto/products';
 import type { WorkState } from '../../use-report-work';
 import { toEditorDraft } from '../model/editor-draft';
+import { waitForWrites } from '../lib/open-writes';
 import { loadedFixture, versionFixture } from '../lib/version.fixture';
 import { MoreSettings } from './more-settings';
 
@@ -101,6 +102,7 @@ const reporters = {
 };
 
 const onRefused = jest.fn();
+const saveWith = jest.fn<Promise<unknown>, [() => Promise<unknown>]>();
 
 function defer<T>() {
   let resolve: (value: T) => void = () => undefined;
@@ -123,6 +125,7 @@ function Harness() {
       info={info}
       reporters={reporters}
       onRefused={onRefused}
+      saveWith={saveWith}
       onChange={(change) => setInfo((current) => ({ ...current, ...change }))}
     />
   );
@@ -151,6 +154,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   work.discount = 'settled';
   work.addons = 'settled';
+  saveWith.mockImplementation((save) => save());
   getDiscount.mockResolvedValue({
     id: 'qd-1',
     enabled: true,
@@ -239,6 +243,47 @@ describe('수량 할인', () => {
     expect(work.discount).toBe('settled');
   });
 });
+
+describe.each([
+  ['수량 할인', 'discount', '1구간 최소 수량', '4', saveDiscount],
+  ['추가 상품', 'addons', '붓 표시명', '작은 붓', saveAddons],
+] as const)(
+  '내 드래프트로 만들어야 하는 %s',
+  (title, key, label, value, save) => {
+    async function edit() {
+      openFold(title);
+      fireEvent.change(await screen.findByLabelText(label), {
+        target: { value },
+      });
+    }
+
+    it('만드는 동안 기다렸다가 보낸다', async () => {
+      const claim = defer<void>();
+      saveWith.mockImplementation((send) => claim.promise.then(send));
+      await edit();
+      fireEvent.click(screen.getByText('저장'));
+
+      await waitFor(() => expect(work[key]).toBe('saving'));
+      expect(save).not.toHaveBeenCalled();
+      expect(screen.getByLabelText(label).matches(':disabled')).toBe(true);
+
+      await act(async () => claim.resolve());
+
+      await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    });
+
+    it('만들지 못하면 보내지 않고, 쓴 값을 둔 채 실패로 남긴다', async () => {
+      saveWith.mockRejectedValue(new Error('만들지 못했어요.'));
+      await edit();
+      fireEvent.click(screen.getByText('저장'));
+
+      await waitFor(() => expect(work[key]).toBe('failed'));
+      expect(save).not.toHaveBeenCalled();
+      expect(screen.getByLabelText(label)).toHaveProperty('value', value);
+      expect(toast.error).toHaveBeenCalledWith('만들지 못했어요.');
+    });
+  }
+);
 
 describe('수량 할인 지우기', () => {
   it('실패하면 칸을 눌렀다 떠나도 실패로 남고, 값을 바꾸면 저장 전이 된다', async () => {
@@ -479,6 +524,26 @@ describe('멤버십 전용 구매', () => {
         'true'
       )
     );
+  });
+
+  it('바꾸는 동안 다시 여는 화면은 끝나기를 기다린다', async () => {
+    const saving = defer<void>();
+    save.mockReturnValue(saving.promise);
+    mountLive();
+    fireEvent.click(screen.getByLabelText(LABEL));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '바로 켜기' }));
+    });
+    const reopened = jest.fn();
+    const waiting = waitForWrites('m-1').then(reopened);
+    await act(async () => Promise.resolve());
+
+    expect(reopened).not.toHaveBeenCalled();
+
+    await act(async () => saving.resolve());
+    await waiting;
+
+    expect(reopened).toHaveBeenCalledTimes(1);
   });
 
   it('바꾸지 못하면 원래대로 두고 알려 준다', async () => {

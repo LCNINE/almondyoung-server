@@ -20,7 +20,11 @@ import {
   violationsForVersion,
   type RejectedQuantityDiscountSave,
 } from '../pricing-detail-model';
-import { useReportWork, type ReportWork } from '../../use-report-work';
+import {
+  useReportWork,
+  type ReportWork,
+  type SaveWith,
+} from '../../use-report-work';
 import { useVariantPriceSets } from '../use-variant-price-sets';
 import {
   QuantityDiscountPanel,
@@ -33,6 +37,7 @@ type Props = {
   readonly: boolean;
   onWorkChange?: ReportWork;
   onRefused?: (error: unknown) => void;
+  saveWith?: SaveWith;
 };
 
 const TODAY_COPY = {
@@ -60,6 +65,7 @@ export function QuantityDiscountSection({
   readonly,
   onWorkChange,
   onRefused,
+  saveWith,
 }: Props) {
   const { data: version } = useVersionDetail(masterId, versionId);
   const {
@@ -125,37 +131,35 @@ export function QuantityDiscountSection({
 
   useReportWork(onWorkChange, saving ? 'saving' : settledWork);
 
-  const handleSave = (dto: UpsertQuantityDiscountDto) => {
+  const handleSave = async (dto: UpsertQuantityDiscountDto) => {
+    const save = () =>
+      saveQuantityDiscount.mutateAsync({ masterId, versionId, dto });
+
     setRejected(null);
     setFailed(false);
     setSettling(true);
-    saveQuantityDiscount.mutate(
-      { masterId, versionId, dto },
-      {
-        onSuccess: () => {
-          toast.success(
-            dto.tiers.length === 0 && dto.variantOverrides.length === 0
-              ? copy.removed
-              : copy.saved
-          );
-          void refetch({ cancelRefetch: false }).finally(() =>
-            setSettling(false)
-          );
-        },
-        onError: (e: unknown) => {
-          const violations = serverViolations(e);
-          setRejected({ versionId, violations });
-          setFailed(true);
-          setSettling(false);
-          onRefused?.(e);
-          toast.error(
-            violations.length > 0
-              ? copy.invalid
-              : saveErrorMessage(e, copy.failed)
-          );
-        },
-      }
-    );
+
+    try {
+      await (saveWith ? saveWith(save) : save());
+      toast.success(
+        dto.tiers.length === 0 && dto.variantOverrides.length === 0
+          ? copy.removed
+          : copy.saved
+      );
+      await refetch({ cancelRefetch: false });
+    } catch (error) {
+      const violations = serverViolations(error);
+      setRejected({ versionId, violations });
+      setFailed(true);
+      onRefused?.(error);
+      toast.error(
+        violations.length > 0
+          ? copy.invalid
+          : saveErrorMessage(error, copy.failed)
+      );
+    } finally {
+      setSettling(false);
+    }
   };
 
   if (isLoading) {
@@ -183,7 +187,7 @@ export function QuantityDiscountSection({
           serverViolations={violationsForVersion(rejected, versionId)}
           description={copy.description}
           onEdit={handleEdit}
-          onSave={handleSave}
+          onSave={(dto) => void handleSave(dto)}
         />
       </fieldset>
     </PermissionReadOnly>

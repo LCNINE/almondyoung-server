@@ -13,7 +13,7 @@ import {
 } from '../../products-detail/components/general/basic-information-model';
 import { cn } from '@/lib/utils/ui';
 import type { MasterVersionDetailDto } from '@/lib/services/products/products-detail.types';
-import type { ReportWork } from '../../use-report-work';
+import type { ReportWork, SaveWith } from '../../use-report-work';
 import {
   canTypeMoney,
   isUnfinishedMoney,
@@ -48,6 +48,7 @@ type Props = {
   isViewOnly?: boolean;
   onPrepare?: () => void;
   onRefused?: (error: unknown) => void;
+  saveWith?: SaveWith;
   onChange: (change: Partial<BasicInformationFormValues>) => void;
 };
 
@@ -148,6 +149,7 @@ export function MoreSettings({
   isViewOnly = false,
   onPrepare,
   onRefused,
+  saveWith,
   onChange,
 }: Props) {
   return (
@@ -268,6 +270,7 @@ export function MoreSettings({
             readonly={onPrepare !== undefined || isViewOnly}
             onWorkChange={reporters.discount}
             onRefused={onRefused}
+            saveWith={saveWith}
           />
         </Fold>
 
@@ -279,6 +282,7 @@ export function MoreSettings({
               versionId={versionId}
               onWorkChange={reporters.addons}
               onRefused={onRefused}
+              saveWith={saveWith}
             />
           </fieldset>
         </Fold>
