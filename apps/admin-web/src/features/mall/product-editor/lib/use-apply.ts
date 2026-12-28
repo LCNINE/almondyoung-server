@@ -23,7 +23,7 @@ import type { EditorDraft } from '../model/editor-draft';
 import { getRemaining } from '../model/remaining';
 import { readNamedOptions } from './apply-refusals';
 import { isTakenOverError } from './editor-saver';
-import { nullWhenDenied } from './load-editor';
+import { inheritMatchings, nullWhenDenied, readMatchings } from './load-editor';
 import { trackWrite } from './open-writes';
 import {
   HELD_LIMIT,
@@ -32,6 +32,7 @@ import {
   type HeldStockPlan,
   type LoadedEditor,
   type LoadedVersion,
+  readStored,
 } from './save-plan';
 
 export type ApplyStep =
@@ -76,7 +77,7 @@ type Input = {
   flush: () => Promise<void>;
   explainUnsaved: () => string[];
   isUnsettled: () => boolean;
-  countHeld: () => number;
+  countHeld: (rows?: EditorDraft['rows']) => number;
   planHeldStock: () => Promise<HeldStockPlan>;
   chooseHeldStock: (choices: HeldChoices) => Promise<void>;
   settleHeldStock: () => void;
@@ -112,6 +113,28 @@ function readExtras(
         version.purchaseConstraint?.requiresMembership ?? false,
     }))
   );
+}
+
+async function readStock(
+  live: LoadedVersion['version'],
+  draft: LoadedVersion['version']
+) {
+  const ids = [live, draft].flatMap(({ variants }) =>
+    variants.map(({ id }) => id)
+  );
+  const items = await nullWhenDenied(readMatchings([...new Set(ids)]));
+  const itemById = new Map(items?.map((item) => [item.variantId, item]));
+  const pick = (version: LoadedVersion['version']): LoadedVersion => ({
+    version,
+    rules: null,
+    matchings:
+      items && version.variants.flatMap(({ id }) => itemById.get(id) ?? []),
+  });
+
+  return {
+    live: pick(live).matchings,
+    published: inheritMatchings(pick(draft), pick(live)),
+  };
 }
 
 function isRefused(error: unknown): boolean {
@@ -250,6 +273,35 @@ export function useApply({
     }
 
     const [before, after] = extras;
+    const seen = getLive() ?? loaded;
+    let stock: Awaited<ReturnType<typeof readStock>> | null;
+
+    try {
+      stock =
+        seen.matchings &&
+        (await readStock(
+          before?.version ?? seen.version,
+          after?.version ?? loaded.version
+        ));
+    } catch {
+      fail(NOT_READ);
+
+      return;
+    }
+
+    const publishedById = new Map(
+      stock?.published?.map((item) => [item.variantId, item])
+    );
+    const published = {
+      ...draft,
+      rows: draft.rows.map((row) => {
+        const item = publishedById.get(row.variantId ?? '');
+
+        return item && countHeld([row]) === 0
+          ? { ...row, ...readStored(item) }
+          : row;
+      }),
+    };
     const unread = [
       live.rules && loaded.rules ? null : '가격',
       live.matchings && loaded.matchings ? null : '재고 연결과 판매 방식',
@@ -258,10 +310,13 @@ export function useApply({
     const notes = unread.map(
       (name) => `볼 권한이 없어서 비교하지 못했어요: ${name}`
     );
-    const seen = getLive() ?? loaded;
-    const now = before ? { ...seen, version: before.version } : seen;
+    const now = {
+      ...seen,
+      version: before?.version ?? seen.version,
+      matchings: stock?.live ?? seen.matchings,
+    };
     const mine = after ? { ...loaded, rules, version: after.version } : loaded;
-    const contents = listChanges(now, mine, draft, rules);
+    const contents = listChanges(now, mine, published, rules);
     const overwritten = findOverwritten(live, now, contents);
     const changes = [
       ...contents,

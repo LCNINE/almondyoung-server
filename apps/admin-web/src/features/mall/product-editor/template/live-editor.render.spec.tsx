@@ -14,6 +14,7 @@ import { toast } from 'sonner';
 import { products } from '@/lib/api/domains';
 import { matchingClient } from '@/lib/api/domains/matching/matching.client';
 import { guardedNavigate, navigateTo } from '@/lib/navigation-guard';
+import { inheritMatchings } from '../lib/load-editor';
 import {
   isStoredPolicy,
   writeServerPolicy,
@@ -1000,6 +1001,75 @@ describe('쇼핑몰에 반영', () => {
       await screen.findByText('1가지를 쇼핑몰에 반영할까요?');
 
       expect(screen.queryByText(/편집하는 동안 쇼핑몰에서/)).toBeNull();
+    });
+  });
+
+  describe('편집하는 동안 판매 중인 옵션의 연결이 새로 바뀌었으면', () => {
+    const [first, ...others] = draftVersion.variants;
+    const cloned = {
+      ...draftVersion,
+      name: '내 이름',
+      variants: [{ ...first, id: 'clone-1' }, ...others],
+    };
+    const linkAs = (variantId: string, skuId: string, quantity = 2) =>
+      store({ variantId, links: [{ skuId, quantity }], policy: {} });
+
+    function mountClone() {
+      addDraft();
+      versions.getById.mockImplementation(async (_masterId, id) =>
+        id === 'ver-live' ? active.version : cloned
+      );
+      const draft = {
+        version: cloned,
+        rules: loadedFixture({ version: cloned }).rules,
+        matchings: cloned.variants.map(({ id }) => readStored(id)),
+      };
+      mount({ ...draft, matchings: inheritMatchings(draft, active) });
+      linkAs('var-1', 'sku-newer', 7);
+    }
+
+    it('따로 저장해 둔 연결이 있는 복제 옵션은 지금 연결을 바꾼다고 반영하기 전에 알린다', async () => {
+      linkAs('clone-1', 'sku-var-1');
+      mountClone();
+      await openApply();
+
+      const dialog = await screen.findByRole('alertdialog');
+      expect(within(dialog).getByText('값1 재고 연결')).toBeTruthy();
+      expect(dialog.textContent).toContain('1개 팔리면 7개');
+    });
+
+    it('따로 저장한 것이 없는 복제 옵션은 지금 연결을 물려받으므로 바뀐다고 하지 않는다', async () => {
+      mountClone();
+      await openApply();
+
+      const dialog = await screen.findByRole('alertdialog');
+      expect(
+        within(dialog).getByText('1가지를 쇼핑몰에 반영할까요?')
+      ).toBeTruthy();
+      expect(within(dialog).queryByText('값1 재고 연결')).toBeNull();
+    });
+
+    it('고친 옵션은 지금 연결과 견준다', async () => {
+      mountClone();
+      fireEvent.click(screen.getByRole('button', { name: '값1 더보기' }));
+      fireEvent.change(screen.getByLabelText('1개 팔리면 빠지는 재고'), {
+        target: { value: '5' },
+      });
+      await openApply();
+
+      const dialog = await screen.findByRole('alertdialog');
+      expect(dialog.textContent).toContain('1개 팔리면 7개');
+      expect(dialog.textContent).toContain('1개 팔리면 5개');
+    });
+
+    it('지금 연결을 읽지 못하면 반영하지 않는다', async () => {
+      mountClone();
+      readMatchings.mockRejectedValue(new Error('timeout'));
+      await openApply();
+
+      expect(
+        await screen.findByText('바뀐 내용을 읽지 못했어요. 다시 눌러 주세요.')
+      ).toBeTruthy();
     });
   });
 
