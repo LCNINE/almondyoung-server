@@ -1,4 +1,4 @@
-import { ConflictError } from '@app/shared';
+import { ConflictException } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { asc, eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
@@ -198,7 +198,7 @@ describeIfDb('수정·삭제 내역 (PostgreSQL, rollback-only)', () => {
       await projection.cancelEvent(eventId, undefined, ACTOR, tx);
 
       expect(await onHand(tx, f)).toBe(10);
-      await expect(projection.cancelEvent(eventId, undefined, ACTOR, tx)).rejects.toBeInstanceOf(ConflictError);
+      await expect(projection.cancelEvent(eventId, undefined, ACTOR, tx)).rejects.toBeInstanceOf(ConflictException);
       expect(await editsOf(tx, eventId)).toEqual([
         expect.objectContaining({
           kind: 'delete',
