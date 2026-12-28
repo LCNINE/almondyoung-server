@@ -465,6 +465,7 @@ async function capture(browser, width) {
         .click(),
     ]);
 
+    await page.getByText('조건 더보기', { exact: true }).click();
     await page.getByRole('checkbox', { name: '자세히 찾기' }).check();
     await page
       .getByRole('combobox', { name: '찾을 기준' })

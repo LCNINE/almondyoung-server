@@ -122,7 +122,9 @@ describeIfDb('SalesOrdersService.list — server-side filters (DB integration, r
       .where(eq(wmsTables.shipmentLines.shipmentId, shipmentId))
       .limit(1);
 
-    return row;
+    if (!row?.orderId) throw new Error('출고 상자의 주문을 찾을 수 없습니다.');
+
+    return { orderId: row.orderId, itemId: row.itemId };
   }
 
   it('판매처 합집합을 목록과 주문·라인 건수에 동일하게 적용한다', async () => {
@@ -293,6 +295,61 @@ describeIfDb('SalesOrdersService.list — server-side filters (DB integration, r
       expect(printWithoutTracking.data.map((order) => order.id).sort()).toEqual(
         [received, voided, external, print].sort(),
       );
+    });
+  });
+
+  it('발송 전 창고 상자에 송장이 없으면 두 조건에서 각각 찾는다', async () => {
+    await run(async (tx, svc, tag) => {
+      const fixture = await seedPickableShipment(tx, 1);
+      const order = await orderOfFixture(tx, fixture.shipmentId);
+      await tx
+        .update(wmsTables.salesOrders)
+        .set({ channelOrderId: `${tag}-planned` })
+        .where(eq(wmsTables.salesOrders.id, order.orderId));
+      await tx
+        .update(wmsTables.waybills)
+        .set({ status: 'voided', voidedAt: new Date() })
+        .where(eq(wmsTables.waybills.id, fixture.waybillId));
+
+      const unshipped = await listByKeyword(svc, tx, { keyword: tag, unshippedOnly: true });
+      const missingWaybill = await listByKeyword(svc, tx, { keyword: tag, missingWaybillOnly: true });
+
+      expect(unshipped.data.map((row) => row.id)).toEqual([order.orderId]);
+      expect(missingWaybill.data.map((row) => row.id)).toEqual([order.orderId]);
+    });
+  });
+
+  it('번호 있는 창고 상자를 전량 발송하면 두 조건에서 각각 빠진다', async () => {
+    await run(async (tx, svc, tag) => {
+      const fixture = await seedPickableShipment(tx, 1);
+      const order = await orderOfFixture(tx, fixture.shipmentId);
+      await tx
+        .update(wmsTables.fulfillmentOrderItems)
+        .set({ shippedQty: 1 })
+        .where(eq(wmsTables.fulfillmentOrderItems.id, order.itemId));
+      await tx
+        .update(wmsTables.shipments)
+        .set({ status: 'shipped', shippedAt: new Date() })
+        .where(eq(wmsTables.shipments.id, fixture.shipmentId));
+      await tx
+        .update(wmsTables.salesOrders)
+        .set({ channelOrderId: `${tag}-shipped`, status: 'shipped' })
+        .where(eq(wmsTables.salesOrders.id, order.orderId));
+
+      expect((await listByKeyword(svc, tx, { keyword: tag })).data.map((row) => row.id)).toEqual([order.orderId]);
+      expect((await listByKeyword(svc, tx, { keyword: tag, unshippedOnly: true })).data).toHaveLength(0);
+      expect((await listByKeyword(svc, tx, { keyword: tag, missingWaybillOnly: true })).data).toHaveLength(0);
+    });
+  });
+
+  it('시간 초과 주문은 두 CS 조건에서 각각 빠진다', async () => {
+    await run(async (tx, svc, tag) => {
+      const orderId = await insertOrder(tx, { channelOrderId: `${tag}-timeout`, status: 'timeout' });
+      await insertLine(tx, orderId);
+
+      expect((await listByKeyword(svc, tx, { keyword: tag })).data.map((row) => row.id)).toEqual([orderId]);
+      expect((await listByKeyword(svc, tx, { keyword: tag, unshippedOnly: true })).data).toHaveLength(0);
+      expect((await listByKeyword(svc, tx, { keyword: tag, missingWaybillOnly: true })).data).toHaveLength(0);
     });
   });
 
