@@ -175,7 +175,7 @@ export function readExtraction(
 
   const images = photos.map(({ fileId, order }): ExtractedImage => {
     const said = saidImages.find(({ photo }) => photo === order + 1);
-    const earlier = [...byNumber.values()].find((photo) => photo.order + 1 === said?.duplicateOf);
+    const earlier = Array.from(byNumber.values()).find((photo) => photo.order + 1 === said?.duplicateOf);
 
     return {
       fileId,
@@ -237,7 +237,7 @@ export function toLegacyExtractResult(result: ExtractResult): LegacyExtractResul
 }
 
 function union(left: string[] = [], right: string[] = []): string[] {
-  return [...new Set([...left, ...right])];
+  return Array.from(new Set([...left, ...right]));
 }
 
 function mergeTexts(lists: SourcedText[][]): SourcedText[] {
@@ -249,7 +249,7 @@ function mergeTexts(lists: SourcedText[][]): SourcedText[] {
     merged.set(key, { text: key, sourceFileIds: union(merged.get(key)?.sourceFileIds, sourceFileIds) });
   }
 
-  return [...merged.values()];
+  return Array.from(merged.values());
 }
 
 function markRepeated(images: ExtractedImage[]): ExtractedImage[] {
