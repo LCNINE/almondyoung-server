@@ -236,14 +236,16 @@ export function useApply({
   }
 
   async function readAll(unseen: string[]) {
-    const [before, after, liveRules, stock] = await Promise.all([
+    const [before, after, liveRules] = await Promise.all([
       named(EXTRAS, readExtras(masterId, liveId)),
       named(EXTRAS, readExtras(masterId, getVersionId())),
       unseen.includes(PRICES)
         ? null
         : named(PRICES, products.pricing.versions.getRules(liveId)),
-      unseen.includes(STOCK) ? null : named(STOCK, readStock()),
     ]);
+    const stock = unseen.includes(STOCK)
+      ? null
+      : await named(STOCK, readStock());
 
     return { before, after, liveRules, stock };
   }

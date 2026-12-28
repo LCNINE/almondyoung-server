@@ -2351,3 +2351,23 @@ describe('상품을 고칠 권한 없이 가격이나 재고 연결만 고칠 �
     expect(screen.queryByText(NOTE)).toBeNull();
   });
 });
+
+describe('반영하기 전에 읽다가 그만둔 확인', () => {
+  it('다른 것을 읽지 못했으면 재고 연결은 읽지도 바꾸지도 않는다', async () => {
+    let failAddons: (error: Error) => void = () => undefined;
+    versions.getAddons.mockReturnValue(
+      new Promise((_, reject) => {
+        failAddons = reject;
+      })
+    );
+    mount({ version: draftVersion });
+    readMatchings.mockClear();
+    await openApply();
+    await act(async () => failAddons(new Error('timeout')));
+
+    expect(
+      await screen.findByText('바뀐 내용을 읽지 못했어요. 다시 눌러 주세요.')
+    ).toBeTruthy();
+    expect(readMatchings).not.toHaveBeenCalled();
+  });
+});
