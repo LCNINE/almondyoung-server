@@ -38,7 +38,11 @@ jest.mock('sonner', () => ({
 let mockAllowed = true;
 
 jest.mock('@/hooks/use-permission', () => ({
-  usePermissionCheck: () => ({ canRun: () => mockAllowed }),
+  usePermissionCheck: () => ({
+    canRun: () => mockAllowed,
+    blockedReason: () =>
+      mockAllowed ? null : '이 작업에는 권한이 필요합니다.',
+  }),
   useCan: () => ({ status: 'ready', allowed: true }),
 }));
 
@@ -87,20 +91,26 @@ const line = (
 
 const receipt = (
   lines: InboundReceiptHistoryLineDto[]
-): InboundReceiptHistoryDto => ({
-  id: 'r-1',
-  method: 'simple',
-  warehouseId: W,
-  locationId: null,
-  occurredAt: '2026-12-22T01:05:00.000Z',
-  status: 'posted',
-  totalQuantity: 20,
-  journalId: null,
-  actorId: 'u-1',
-  createdAt: '2026-12-22T01:05:00.000Z',
-  updatedAt: '2026-12-22T01:05:00.000Z',
-  lines,
-});
+): InboundReceiptHistoryDto => {
+  const voided = lines.every((item) => item.canceledQty >= item.quantity);
+
+  return {
+    id: 'r-1',
+    method: 'simple',
+    warehouseId: W,
+    locationId: null,
+    occurredAt: '2026-12-22T01:05:00.000Z',
+    status: voided ? 'voided' : 'posted',
+    totalQuantity: voided
+      ? 0
+      : lines.reduce((sum, item) => sum + item.quantity, 0),
+    journalId: null,
+    actorId: 'u-1',
+    createdAt: '2026-12-22T01:05:00.000Z',
+    updatedAt: '2026-12-22T01:05:00.000Z',
+    lines,
+  };
+};
 
 const give = (...lines: InboundReceiptHistoryLineDto[]) =>
   receipts.mockResolvedValue({ total: 1, items: [receipt(lines)] });
@@ -117,18 +127,18 @@ function open(lineId?: string) {
   return show(lineId);
 }
 
-function show(lineId?: string) {
-  return render(
-    <QueryClientProvider client={client}>
-      <ReceiptDetail
-        warehouseId={W}
-        receiptId="r-1"
-        lineId={lineId}
-        onClose={onClose}
-      />
-    </QueryClientProvider>
-  );
-}
+const ui = (lineId?: string) => (
+  <QueryClientProvider client={client}>
+    <ReceiptDetail
+      warehouseId={W}
+      receiptId="r-1"
+      lineId={lineId}
+      onClose={onClose}
+    />
+  </QueryClientProvider>
+);
+
+const show = (lineId?: string) => render(ui(lineId));
 
 const items = async () => {
   const list = await screen.findByRole('list', { name: '함께 입고한 상품' });
@@ -188,7 +198,7 @@ beforeEach(() => {
         warehouseId: W,
         fromLocationId: null,
         toLocationId: null,
-        quantity: 20,
+        quantity: 6,
         method: 'simple',
         reason: null,
         eventId: null,
@@ -226,14 +236,14 @@ describe('입고 상세', () => {
     });
     within(dialog).getByText('직접 입고');
     within(dialog).getByText('김물류');
-    within(dialog).getByText('20개');
+    within(dialog).getByText('6개');
     within(dialog).getByText('함께 입고한 상품 2개');
     within(dialog).getByText('메모: 상자 찌그러짐');
     expect(
       within(logs)
         .getAllByRole('cell')
         .map((cell) => cell.textContent)
-    ).toEqual(['2026-12-22 10:05', '입고', '상품 2개', '20', '-']);
+    ).toEqual(['2026-12-22 10:05', '입고', '상품 2개', '6', '-']);
     expect(dialog.textContent).not.toContain('posted');
     expect(dialog.textContent).not.toContain('Invalid Date');
   });
@@ -291,6 +301,21 @@ describe('입고 상세', () => {
       true,
     ]);
     within(first).getByText('3개 · 취소됨');
+    screen.getByRole('row', { name: '총 수량 3개' });
+  });
+
+  it('일부만 취소된 줄은 취소한 수량을 보이고 단추는 꺼져 있다', async () => {
+    give(line({ canceledQty: 1, pendingQty: 2 }));
+    open();
+
+    const [first] = await items();
+
+    within(first).getByText('3개 · 1개 취소 · Z-02-09 선반에 넣음');
+    expect(
+      within(first)
+        .getAllByRole<HTMLButtonElement>('button')
+        .every((item) => item.disabled)
+    ).toBe(true);
   });
 
   it('권한이 없으면 단추가 없다', async () => {
@@ -428,6 +453,95 @@ describe('입고 상세', () => {
       reason: '파손',
     });
     expect(screen.queryByRole('dialog', { name: '회송 처리' })).toBeNull();
+  });
+
+  it('회송이 끊긴 뒤 같은 내용은 같은 키로, 다른 줄은 다른 키로 보내고 실제 상태를 다시 읽는다', async () => {
+    const send = jest.mocked(inboundClient.return);
+    const keys = () => send.mock.calls.map(([data]) => data.idempotencyKey);
+
+    send
+      .mockRejectedValueOnce(new Error('Network Error'))
+      .mockRejectedValueOnce(new Error('Network Error'));
+    open();
+    await items();
+
+    const invalidate = jest.spyOn(client, 'invalidateQueries');
+
+    await openAction('필튜브 핑크 회송');
+    give(line({ returnedQty: 1 }), blue);
+    await press('회송 처리', '회송');
+
+    await screen.findByText('3개 · 1개 회송 · Z-02-09 선반에 넣음');
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['inbounds'] });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['stocks'] });
+    await waitFor(() =>
+      expect(button('회송 처리', '회송').disabled).toBe(false)
+    );
+
+    await press('회송 처리', '회송');
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(button('회송 처리', '회송').disabled).toBe(false)
+    );
+    await press('회송 처리', '취소');
+    await openAction('필튜브 블루 회송');
+    await press('회송 처리', '회송');
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+
+    const [first, second, third] = keys();
+
+    expect(second).toBe(first);
+    expect(third).not.toBe(first);
+  });
+
+  it.each([
+    ['회송', '회송 처리', '회송', () => inboundClient.return],
+    ['취소', '입고 취소', '입고 취소', () => inboundClient.cancel],
+    ['메모', '메모 수정', '저장', () => inboundClient.lines.memo],
+  ])(
+    '%s 창을 연 뒤 권한이 없어지면 이유를 보이고 보내지 않는다',
+    async (action, title, submit, api) => {
+      const { rerender } = open();
+
+      await items();
+      await openAction(`필튜브 핑크 ${action}`);
+      expect(button(title, submit).disabled).toBe(false);
+
+      mockAllowed = false;
+      rerender(ui());
+
+      within(screen.getByRole('dialog', { name: title })).getByText(
+        '이 작업에는 권한이 필요합니다.'
+      );
+      expect(button(title, submit).disabled).toBe(true);
+      await press(title, submit);
+      expect(api()).not.toHaveBeenCalled();
+    }
+  );
+
+  it('회송 사유는 255자까지만 적는다', async () => {
+    open();
+    await items();
+    await openAction('필튜브 핑크 회송');
+
+    expect(field('회송 사유 (선택)').maxLength).toBe(255);
+  });
+
+  it('메모를 모두 지우면 다시 읽어도 빈칸이고, 다시 열면 최신 메모다', async () => {
+    open();
+    await items();
+    await openAction('필튜브 블루 메모');
+    await userEvent.clear(field(MEMO));
+    give(line(), { ...blue, memo: '다른 사람 메모' });
+    await act(() => client.invalidateQueries({ queryKey: ['inbounds'] }));
+    await screen.findByText('메모: 다른 사람 메모');
+
+    expect(field(MEMO).value).toBe('');
+
+    await press('메모 수정', '취소');
+    await openAction('필튜브 블루 메모');
+
+    expect(field(MEMO).value).toBe('다른 사람 메모');
   });
 
   it('메모는 고른 줄과 넣은 값을 보내고 다시 읽은 메모를 보인다', async () => {

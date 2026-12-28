@@ -80,6 +80,18 @@ describe('lineStateText', () => {
     );
   });
 
+  it('일부 취소는 취소한 수량만 적는다', () => {
+    expect(lineStateText(line({ canceledQty: 2, pendingQty: 3 }))).toBe(
+      '5개 · 2개 취소 · 아직 선반에 안 넣었어요'
+    );
+    expect(lineStateText(line({ ...shelf, canceledQty: 2 }))).toBe(
+      '5개 · 2개 취소 · Z-02-09 선반에 넣음'
+    );
+    expect(
+      lineStateText(line({ canceledQty: 2, returnedQty: 3, pendingQty: 0 }))
+    ).toBe('5개 · 2개 취소 · 3개 회송');
+  });
+
   it('선반 이름을 모르면 수량만 적는다', () => {
     expect(
       lineStateText(line({ isStagingOrigin: false, originLocationCode: null }))

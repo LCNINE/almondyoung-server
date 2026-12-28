@@ -19,10 +19,11 @@ type Props = {
   line: InboundReceiptLineDto | null;
   open: boolean;
   refreshing?: boolean;
+  denied?: string | null;
   onOpenChange: (open: boolean) => void;
 };
 
-export function ReturnDialog({ line, open, refreshing = false, onOpenChange }: Props) {
+export function ReturnDialog({ line, open, refreshing = false, denied = null, onOpenChange }: Props) {
   const mutation = useReturnInbound();
 
   const handleOpenChange = (next: boolean) => {
@@ -53,6 +54,7 @@ export function ReturnDialog({ line, open, refreshing = false, onOpenChange }: P
           line={line}
           isPending={mutation.isPending}
           refreshing={refreshing}
+          denied={denied}
           onCancel={() => handleOpenChange(false)}
           onSubmit={handleSubmit}
         />
@@ -65,12 +67,14 @@ function ReturnForm({
   line,
   isPending,
   refreshing,
+  denied,
   onCancel,
   onSubmit,
 }: {
   line: InboundReceiptLineDto;
   isPending: boolean;
   refreshing: boolean;
+  denied: string | null;
   onCancel: () => void;
   onSubmit: (quantity: number, reason: string) => void;
 }) {
@@ -113,15 +117,17 @@ function ReturnForm({
             placeholder="사유"
             value={reason}
             onChange={(e) => setReason(e.target.value)}
+            maxLength={255}
             disabled={blockedByPutaway}
           />
         </div>
+        {denied && <p className="text-sm text-[#6b7280]">{denied}</p>}
       </div>
       <DialogFooter>
         <Button variant="outline" disabled={isPending} onClick={onCancel}>취소</Button>
         <Button
           onClick={() => onSubmit(quantity, reason)}
-          disabled={isPending || refreshing || !valid}
+          disabled={isPending || refreshing || !!denied || !valid}
         >
           {isPending ? '처리 중…' : '회송'}
         </Button>

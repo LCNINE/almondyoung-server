@@ -70,10 +70,10 @@ describe('receiptLineCancelText', () => {
     });
   });
 
-  it('발주 입고면 발주가 다시 받을 수 있는 상태로 돌아간다고 말한다', () => {
+  it('발주 입고면 재고와 발주에서 받은 수량이 줄어든다고 말한다', () => {
     expect(
       receiptLineCancelText(line({ source: 'purchase_order' })).effect
-    ).toBe('재고에서 3개가 빠지고, 발주는 다시 받을 수 있는 상태로 돌아가요.');
+    ).toBe('재고와 발주에서 받은 수량이 각각 3개 줄어들어요.');
   });
 
   it('상품명이 없거나 옵션명과 같으면 이름을 한 번만 적고 모르면 수량만 적는다', () => {

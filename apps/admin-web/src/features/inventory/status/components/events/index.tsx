@@ -465,18 +465,22 @@ export function StockEvents() {
             <span className="inline-flex h-[30px] border border-[#ccc] leading-[28px]">
               <b className="bg-[#eee] px-2.5">총</b>
               <span className="px-2.5">{numberText(total)}건</span>
-              <span className="bg-[#eee] px-2.5">
-                선택 {numberText(targets.length)}건
-              </span>
+              {!denied && (
+                <span className="bg-[#eee] px-2.5">
+                  선택 {numberText(targets.length)}건
+                </span>
+              )}
             </span>
-            <button
-              type="button"
-              className={LIST_BUTTON}
-              disabled={targets.length === 0 || locked || denied}
-              onClick={() => setConfirming(targets.map((row) => row.id))}
-            >
-              선택 취소
-            </button>
+            {!denied && (
+              <button
+                type="button"
+                className={LIST_BUTTON}
+                disabled={targets.length === 0 || locked}
+                onClick={() => setConfirming(targets.map((row) => row.id))}
+              >
+                선택 취소
+              </button>
+            )}
           </div>
         )}
 
@@ -512,7 +516,7 @@ export function StockEvents() {
           tabIndex={-1}
           role="region"
           aria-label="입출고 목록"
-          className="outline-none"
+          className="outline-none focus-visible:ring-2 focus-visible:ring-[#1c84c6]"
         >
           {warehouseId && canRead && pendingOnly && (
             <PendingTable
@@ -532,16 +536,19 @@ export function StockEvents() {
               loading={events.isPending}
               isFetching={events.isFetching && !save.busy}
               emptyMessage="조건에 맞는 기록이 없어요"
-              selectable
-              selectedRowKeys={picked}
-              onSelectedRowKeysChange={(keys) => {
-                if (!locked) setPicked(keys);
-              }}
-              selectAllDisabled={locked}
-              isRowSelectable={(row) => isCancellable(row) && !locked}
-              unselectableLabel={(row) =>
-                row.receiptId ? '선택할 수 없음' : undefined
-              }
+              {...(denied
+                ? { selectable: false }
+                : {
+                    selectable: true,
+                    selectedRowKeys: picked,
+                    onSelectedRowKeysChange: (keys) => {
+                      if (!locked) setPicked(keys);
+                    },
+                    selectAllDisabled: locked,
+                    isRowSelectable: (row) => isCancellable(row) && !locked,
+                    unselectableLabel: (row) =>
+                      row.receiptId ? '선택할 수 없음' : undefined,
+                  })}
               onRowClick={openRow}
               getRowClassName={(row) =>
                 row.receiptId ? 'bg-[#f9fafb]' : 'cursor-default!'

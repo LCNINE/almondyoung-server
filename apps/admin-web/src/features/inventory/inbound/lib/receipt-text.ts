@@ -25,8 +25,12 @@ export const isCanceledLine = (
   line: Pick<InboundReceiptLineDto, 'canceledQty'>
 ) => line.canceledQty > 0;
 
+const isFullyCanceled = (
+  line: Pick<InboundReceiptLineDto, 'canceledQty' | 'quantity'>
+) => isCanceledLine(line) && line.canceledQty >= line.quantity;
+
 export function pendingText(line: InboundReceiptHistoryLineDto): string | null {
-  if (isCanceledLine(line) || !line.isStagingOrigin || line.pendingQty <= 0) {
+  if (isFullyCanceled(line) || !line.isStagingOrigin || line.pendingQty <= 0) {
     return null;
   }
 
@@ -38,13 +42,18 @@ export function pendingText(line: InboundReceiptHistoryLineDto): string | null {
 export function lineStateText(line: InboundReceiptHistoryLineDto): string {
   const parts = [count(line.quantity)];
 
-  if (isCanceledLine(line)) return [...parts, '취소됨'].join(' · ');
+  if (isFullyCanceled(line)) return [...parts, '취소됨'].join(' · ');
 
   if (line.returnedQty >= line.quantity) {
     return [...parts, '모두 회송함'].join(' · ');
   }
 
+  if (line.canceledQty > 0) parts.push(`${count(line.canceledQty)} 취소`);
   if (line.returnedQty > 0) parts.push(`${count(line.returnedQty)} 회송`);
+
+  if (line.canceledQty + line.returnedQty >= line.quantity) {
+    return parts.join(' · ');
+  }
 
   const pending = pendingText(line);
 

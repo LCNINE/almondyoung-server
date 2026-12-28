@@ -8,6 +8,7 @@ import {
   cleanup,
   fireEvent,
   render,
+  renderHook,
   screen,
   waitFor,
   within,
@@ -18,7 +19,7 @@ import { CustomError } from '@/lib/api/customError';
 import { inboundClient } from '@/lib/api/domains/inventory/inbound.client';
 import { stocksClient } from '@/lib/api/domains/inventory/stocks.client';
 import { warehousesClient } from '@/lib/api/domains/inventory/warehouses.client';
-import { inventoryQueryKeys } from '@/lib/services/inventory';
+import { inventoryQueryKeys, useSimpleInbound } from '@/lib/services/inventory';
 import type {
   InboundReceiptHistoryDto,
   PutawayPendingItemDto,
@@ -61,6 +62,7 @@ jest.mock('@/lib/api/domains/inventory/inbound.client', () => ({
     receipts: jest.fn(),
     workLogs: jest.fn(),
     putawayPending: jest.fn(),
+    simple: jest.fn(),
     cancel: jest.fn(),
     return: jest.fn(),
     lines: { memo: jest.fn() },
@@ -95,6 +97,7 @@ let mockPermissionLoading = false;
 jest.mock('@/hooks/use-permission', () => ({
   usePermissionCheck: () => ({
     canRun: () => mockAllowed,
+    blockedReason: () => (mockAllowed ? null : '권한이 없어요'),
     can: () => mockCanRead,
     isPermissionLoading: mockPermissionLoading,
   }),
@@ -380,6 +383,36 @@ describe('검색', () => {
   });
 });
 
+describe('다시 들어왔을 때', () => {
+  it('다른 화면에서 입고하고 돌아오면 새 입고가 보인다', async () => {
+    open();
+    await screen.findByText('핑크');
+    cleanup();
+
+    const { result } = renderHook(() => useSimpleInbound(), {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    });
+
+    await act(() => result.current.mutateAsync({ warehouseId: W2, items: [] }));
+    load.mockResolvedValue({ data: [received], total: 1 });
+    render(ui());
+
+    await screen.findByText('회차');
+  });
+
+  it('다른 곳에서 바뀐 목록도 다시 읽는다', async () => {
+    open();
+    await screen.findByText('핑크');
+    cleanup();
+    load.mockResolvedValue({ data: [received], total: 1 });
+    render(ui());
+
+    await screen.findByText('회차');
+  });
+});
+
 describe('검색 상자', () => {
   it('기간 줄 제목은 한 번만 보인다', async () => {
     open();
@@ -565,16 +598,23 @@ describe('선택 취소', () => {
     );
   });
 
-  it('조정 권한이 없으면 선택 취소를 끈다', async () => {
+  it('조정 권한이 없으면 선택 칸과 선택 건수와 선택 취소를 숨긴다', async () => {
     mockAllowed = false;
+    load.mockResolvedValue({ data: [row(), received], total: 2 });
     open();
-
-    await pickTwo();
+    await screen.findByText('핑크');
 
     expect(
-      screen.getByRole<HTMLButtonElement>('button', { name: '선택 취소' })
-        .disabled
-    ).toBe(true);
+      screen
+        .getAllByRole('checkbox')
+        .map((box) => box.closest('label')?.textContent)
+    ).toEqual(['선반에 안 넣은 것만']);
+    screen.getByText('2건');
+    expect(screen.queryByText(/^선택 \d/)).toBeNull();
+    expect(screen.queryByRole('button', { name: '선택 취소' })).toBeNull();
+
+    await userEvent.click(screen.getByText('회차'));
+    await screen.findByRole('dialog', { name: '입고 상세' });
   });
 
   it('결과 창은 건 단위로 센다', async () => {
@@ -1158,6 +1198,7 @@ describe('주소와 초점', () => {
       const region = screen.getByRole('region', { name: '입출고 목록' });
 
       await waitFor(() => expect(document.activeElement).toBe(region));
+      expect(region.className).toContain('focus-visible:ring-2');
 
       show(true);
       await reloadAll();

@@ -74,6 +74,7 @@ export function ReceiptDetail({
     lineId: string;
     action: LineAction;
   } | null>(null);
+  const { blockedReason } = usePermissionCheck();
   const missingNotified = useRef<string | null>(null);
 
   const receipts = useInboundReceipts({
@@ -96,6 +97,12 @@ export function ReceiptDetail({
 
   const activeLine =
     receipt?.lines.find((line) => line.id === active?.lineId) ?? null;
+
+  const cancelDenied = blockedReason(
+    receiptLineCancelRoute(activeLine?.source) === 'purchase_order'
+      ? useCancelPurchaseOrderReceiptLine
+      : useCancelInbound
+  );
 
   const closeAction = (open: boolean) => {
     if (!open) setActive(null);
@@ -153,6 +160,7 @@ export function ReceiptDetail({
       <ReturnDialog
         line={activeLine}
         refreshing={refreshing}
+        denied={blockedReason(useReturnInbound)}
         open={active?.action === 'return'}
         onOpenChange={closeAction}
       />
@@ -160,12 +168,14 @@ export function ReceiptDetail({
         line={activeLine}
         source={activeLine?.source ?? null}
         refreshing={refreshing}
+        denied={cancelDenied}
         open={active?.action === 'cancel'}
         onOpenChange={closeAction}
       />
       <MemoDialog
         line={activeLine}
         refreshing={refreshing}
+        denied={blockedReason(useUpdateInboundLineMemo)}
         open={active?.action === 'memo'}
         onOpenChange={closeAction}
       />
@@ -176,13 +186,14 @@ export function ReceiptDetail({
 function Summary({ receipt }: { receipt: InboundReceiptHistoryDto }) {
   const operatorName = useOperatorNames([receipt.actorId]);
   const source = receipt.lines[0]?.source;
+  const totalQuantity = receipt.lines.reduce(
+    (sum, line) => sum + line.quantity,
+    0
+  );
 
   return (
     <table
-      className={cn(
-        LIST_FORM_TABLE,
-        '[&_td]:px-3 [&_th]:w-[88px] [&_th]:px-3'
-      )}
+      className={cn(LIST_FORM_TABLE, '[&_td]:px-3 [&_th]:w-[88px] [&_th]:px-3')}
     >
       <tbody>
         <tr>
@@ -199,7 +210,7 @@ function Summary({ receipt }: { receipt: InboundReceiptHistoryDto }) {
         </tr>
         <tr>
           <th scope="row">총 수량</th>
-          <td>{receipt.totalQuantity.toLocaleString('ko-KR')}개</td>
+          <td>{totalQuantity.toLocaleString('ko-KR')}개</td>
         </tr>
       </tbody>
     </table>
@@ -281,9 +292,7 @@ function LineItem({
           {pending ? state.slice(0, -pending.length) : state}
           {pending && <b>{pending}</b>}
         </span>
-        {line.memo && (
-          <span className="text-[#6b7280]">메모: {line.memo}</span>
-        )}
+        {line.memo && <span className="text-[#6b7280]">메모: {line.memo}</span>}
         {fromShipment && (
           <span className="text-[#6b7280]">
             {INBOUND_SHIPMENT_CANCEL_NOTICE}

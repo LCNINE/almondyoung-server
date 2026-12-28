@@ -22,10 +22,11 @@ type Props = {
   source: InboundReceiptLineDto['source'] | null;
   open: boolean;
   refreshing?: boolean;
+  denied?: string | null;
   onOpenChange: (open: boolean) => void;
 };
 
-export function CancelDialog({ line, source, open, refreshing = false, onOpenChange }: Props) {
+export function CancelDialog({ line, source, open, refreshing = false, denied = null, onOpenChange }: Props) {
   const directMutation = useCancelInbound();
   const purchaseOrderMutation = useCancelPurchaseOrderReceiptLine();
   const isPending = directMutation.isPending || purchaseOrderMutation.isPending;
@@ -73,12 +74,13 @@ export function CancelDialog({ line, source, open, refreshing = false, onOpenCha
           {route === 'inbound_shipment' && (
             <p className="rounded-md bg-muted px-3 py-2 text-sm">{INBOUND_SHIPMENT_CANCEL_NOTICE}</p>
           )}
+          {denied && <p className="text-sm text-[#6b7280]">{denied}</p>}
         </div>
         <DialogFooter>
           <Button variant="outline" disabled={isPending} onClick={() => handleOpenChange(false)}>닫기</Button>
           <Button
             onClick={handleSubmit}
-            disabled={isPending || refreshing || blockedByAction || route === 'inbound_shipment'}
+            disabled={isPending || refreshing || !!denied || blockedByAction || route === 'inbound_shipment'}
           >
             {isPending ? '처리 중…' : '입고 취소'}
           </Button>

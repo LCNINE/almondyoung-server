@@ -261,8 +261,10 @@ export class ReturnInboundDto extends WarehouseOperationVersionDto {
   @Min(1)
   quantity: number;
 
-  @ApiProperty({ description: '회송 사유', required: false })
+  @ApiProperty({ description: '회송 사유', required: false, maxLength: 255 })
   @IsOptional()
+  @IsString()
+  @MaxLength(255)
   reason?: string;
 
   @ApiProperty({ description: '요청 멱등 키 — 클라이언트 생성 UUID, 같은 작업의 재시도는 같은 값 재사용' })

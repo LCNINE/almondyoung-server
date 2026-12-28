@@ -19,10 +19,11 @@ type Props = {
   line: InboundReceiptLineDto | null;
   open: boolean;
   refreshing?: boolean;
+  denied?: string | null;
   onOpenChange: (open: boolean) => void;
 };
 
-export function MemoDialog({ line, open, refreshing = false, onOpenChange }: Props) {
+export function MemoDialog({ line, open, refreshing = false, denied = null, onOpenChange }: Props) {
   const mutation = useUpdateInboundLineMemo();
 
   const handleOpenChange = (next: boolean) => {
@@ -57,6 +58,7 @@ export function MemoDialog({ line, open, refreshing = false, onOpenChange }: Pro
           line={line}
           isPending={mutation.isPending}
           refreshing={refreshing}
+          denied={denied}
           onCancel={() => handleOpenChange(false)}
           onSubmit={handleSubmit}
         />
@@ -69,12 +71,14 @@ function MemoForm({
   line,
   isPending,
   refreshing,
+  denied,
   onCancel,
   onSubmit,
 }: {
   line: InboundReceiptLineDto;
   isPending: boolean;
   refreshing: boolean;
+  denied: string | null;
   onCancel: () => void;
   onSubmit: (memo: string) => void;
 }) {
@@ -98,10 +102,11 @@ function MemoForm({
         {canceled && (
           <p className="text-sm text-[#6b7280]">취소한 입고라 메모를 저장할 수 없어요</p>
         )}
+        {denied && <p className="text-sm text-[#6b7280]">{denied}</p>}
       </div>
       <DialogFooter>
         <Button variant="outline" disabled={isPending} onClick={onCancel}>취소</Button>
-        <Button onClick={() => onSubmit(memo)} disabled={isPending || refreshing || canceled}>
+        <Button onClick={() => onSubmit(memo)} disabled={isPending || refreshing || !!denied || canceled}>
           {isPending ? '저장 중…' : '저장'}
         </Button>
       </DialogFooter>

@@ -151,6 +151,7 @@ export const useStockEvents = (
     queryFn: () => stocksClient.getStockEvents(query),
     placeholderData: keepPreviousData,
     enabled: options?.enabled ?? true,
+    staleTime: 0,
   });
 };
 
@@ -301,14 +302,10 @@ export const useExpectedArrivals = (warehouseId: string | undefined) => {
   });
 };
 
-export const useInboundReceipts = (
-  query?: InboundReceiptsQuery,
-  options?: { enabled?: boolean }
-) => {
+export const useInboundReceipts = (query?: InboundReceiptsQuery) => {
   return useQuery({
     queryKey: inventoryQueryKeys.inboundReceipts(query),
     queryFn: ({ signal }) => inboundClient.receipts(query, signal),
-    enabled: options?.enabled ?? true,
     staleTime: 0,
   });
 };

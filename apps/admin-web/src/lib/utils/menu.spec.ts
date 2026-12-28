@@ -1,3 +1,4 @@
+import { filterMenuItems } from '@/lib/auth/screen-access';
 import {
   getActiveMenuAndItem,
   getFirstPagePath,
@@ -94,6 +95,27 @@ describe('admin menu navigation', () => {
       menuId: 'inventory-product',
       itemId: 'inventory-stock-events',
     });
+    expect(getActiveMenuAndItem('/inventory/status/events/detail')).toEqual({
+      menuId: 'inventory-product',
+      itemId: 'inventory-stock-events',
+    });
+    expect(getActiveMenuAndItem('/inventory/status/other')).toEqual({
+      menuId: 'inventory-product',
+      itemId: 'inventory-status',
+    });
+  });
+
+  it.each([
+    [['inventory.stock.read'], ['입출고 목록', '입고 대기']],
+    [['inventory.device_work.read'], ['기기 확인할 일']],
+    [['inventory.master.read'], undefined],
+  ])('상품 입출고는 %j 권한이면 %j 만 보인다', (held, titles) => {
+    const inout = filterMenuItems(
+      getMenuById('inventory-product')?.children ?? [],
+      new Set(held)
+    ).find((group) => group.id === 'product-inout');
+
+    expect(inout?.children?.map((item) => item.title)).toEqual(titles);
   });
 
   it('상품 입출고는 입출고 목록, 입고 대기, 기기 확인할 일 순서다', () => {

@@ -11,7 +11,6 @@ export function receiptLineCancelRoute(
   return 'direct';
 }
 
-export const INBOUND_SHIPMENT_SOURCE_LABEL = '선적 입고';
 export const INBOUND_SHIPMENT_CANCEL_NOTICE =
   '선적 상자 입고는 물류앱에서 상자째 취소해요';
 
@@ -82,7 +81,7 @@ function cancelEffectText(line: CancelTextLine): string | null {
   if (route === 'inbound_shipment') return null;
 
   if (route === 'purchase_order') {
-    return `재고에서 ${count(line.quantity)}가 빠지고, 발주는 다시 받을 수 있는 상태로 돌아가요.`;
+    return `재고와 발주에서 받은 수량이 각각 ${count(line.quantity)} 줄어들어요.`;
   }
 
   return `재고에서 ${count(line.quantity)}가 빠져요.`;
