@@ -921,6 +921,9 @@ it('CS 기본 조건을 실제 요청에 보내고 결과 위 칩을 지우면 �
       expect.objectContaining({ unshippedOnly: true, missingWaybillOnly: true })
     )
   );
+  expect(mockSearchSalesOrders.mock.calls.at(-1)?.[0]).not.toHaveProperty(
+    'csExactOrderNoFirst'
+  );
 
   fireEvent.click(screen.getByRole('button', { name: '미발송 조건 해제' }));
 
@@ -932,6 +935,319 @@ it('CS 기본 조건을 실제 요청에 보내고 결과 위 칩을 지우면 �
   expect(mockSearchSalesOrders.mock.calls.at(-1)?.[0]).not.toHaveProperty(
     'unshippedOnly'
   );
+});
+
+it('최근 7일도 보내며 지운 기본 칩은 다음 검색에서 되살리지 않고 칩은 마지막 요청을 따른다', async () => {
+  showSearch(true);
+
+  fireEvent.change(screen.getByLabelText('찾을 기준'), {
+    target: { value: 'receiver' },
+  });
+  fireEvent.change(screen.getByLabelText('검색어'), {
+    target: { value: '받는분' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+
+  const week = csOrderDateRange('week');
+  await waitFor(() =>
+    expect(mockSearchSalesOrders).toHaveBeenCalledWith(
+      expect.objectContaining({
+        startDate: week.startDate,
+        endDate: week.endDate,
+      })
+    )
+  );
+
+  fireEvent.change(screen.getByLabelText('검색어'), {
+    target: { value: '다른분' },
+  });
+  expect(
+    screen.getByRole('button', { name: '받는 분: 받는분 조건 해제' })
+  ).toBeTruthy();
+  expect(
+    screen.queryByRole('button', { name: '받는 분: 다른분 조건 해제' })
+  ).toBeNull();
+
+  fireEvent.click(screen.getByRole('button', { name: '미발송 조건 해제' }));
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+
+  await waitFor(() => expect(mockSearchSalesOrders).toHaveBeenCalledTimes(3));
+  expect(mockSearchSalesOrders.mock.calls.at(-1)?.[0]).not.toHaveProperty(
+    'unshippedOnly'
+  );
+});
+
+it('현재 송장번호 검색은 기본 조건 없이 찾고, 기본 조건으로 0건이면 한 번에 풀어 다시 찾는다', async () => {
+  mockGetSalesOrders.mockResolvedValue({
+    data: [],
+    total: 0,
+    page: 1,
+    limit: 20,
+    totalPages: 0,
+  });
+  showSearch(true);
+
+  fireEvent.change(screen.getByLabelText('찾을 기준'), {
+    target: { value: 'trackingNo' },
+  });
+  fireEvent.change(screen.getByLabelText('검색어'), {
+    target: { value: '1234567890' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+
+  await waitFor(() => expect(mockSearchSalesOrders).toHaveBeenCalledTimes(1));
+  expect(mockSearchSalesOrders.mock.calls[0][0]).not.toHaveProperty(
+    'unshippedOnly'
+  );
+  expect(mockSearchSalesOrders.mock.calls[0][0]).not.toHaveProperty(
+    'missingWaybillOnly'
+  );
+  expect(mockSearchSalesOrders.mock.calls[0][0]).not.toHaveProperty(
+    'startDate'
+  );
+
+  fireEvent.change(screen.getByLabelText('찾을 기준'), {
+    target: { value: 'receiver' },
+  });
+  fireEvent.change(screen.getByLabelText('검색어'), {
+    target: { value: '받는분' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+
+  fireEvent.click(
+    await screen.findByRole('button', { name: '기본 조건 빼고 다시 찾기' })
+  );
+
+  await waitFor(() => expect(mockSearchSalesOrders).toHaveBeenCalledTimes(3));
+  expect(mockSearchSalesOrders.mock.calls[2][0]).not.toHaveProperty(
+    'unshippedOnly'
+  );
+  expect(mockSearchSalesOrders.mock.calls[2][0]).not.toHaveProperty(
+    'missingWaybillOnly'
+  );
+  expect(mockSearchSalesOrders.mock.calls[2][0]).not.toHaveProperty(
+    'startDate'
+  );
+});
+
+it.each([
+  ['all', '202612281234'],
+  ['all', '#3900'],
+  ['orderNo', '202612281234'],
+  ['orderNo', '3900'],
+] as const)(
+  '정확한 %s 주문번호 %s는 기본 조건 없이 먼저 찾는다',
+  async (type, keyword) => {
+    showSearch(true);
+
+    fireEvent.change(screen.getByLabelText('찾을 기준'), {
+      target: { value: type },
+    });
+    fireEvent.change(screen.getByLabelText('검색어'), {
+      target: { value: keyword },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+
+    await waitFor(() => expect(mockSearchSalesOrders).toHaveBeenCalledTimes(1));
+    expect(mockSearchSalesOrders.mock.calls[0][0]).toEqual(
+      expect.objectContaining({ csExactOrderNoFirst: true })
+    );
+    expect(mockSearchSalesOrders.mock.calls[0][0]).not.toHaveProperty(
+      'unshippedOnly'
+    );
+    expect(mockSearchSalesOrders.mock.calls[0][0]).not.toHaveProperty(
+      'missingWaybillOnly'
+    );
+    expect(mockSearchSalesOrders.mock.calls[0][0]).not.toHaveProperty(
+      'startDate'
+    );
+  }
+);
+
+it('일반 통합검색에는 정확한 번호 정렬을 요청하지 않는다', async () => {
+  showSearch(true);
+
+  fireEvent.change(screen.getByLabelText('찾을 기준'), {
+    target: { value: 'all' },
+  });
+  fireEvent.change(screen.getByLabelText('검색어'), {
+    target: { value: '받는분' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+
+  await waitFor(() => expect(mockSearchSalesOrders).toHaveBeenCalledTimes(1));
+  expect(mockSearchSalesOrders.mock.calls[0][0]).not.toHaveProperty(
+    'csExactOrderNoFirst'
+  );
+});
+
+it.each(['orderNo', 'trackingNo'] as const)(
+  '%s 기준이어도 검색어가 비면 최근 7일 기본 조건으로만 조회한다',
+  async (type) => {
+    showSearch(true);
+
+    fireEvent.change(screen.getByLabelText('찾을 기준'), {
+      target: { value: type },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+
+    await waitFor(() => expect(mockSearchSalesOrders).toHaveBeenCalledTimes(1));
+    expect(mockSearchSalesOrders.mock.calls[0][0]).toEqual(
+      expect.objectContaining({
+        ...csOrderDateRange('week'),
+        unshippedOnly: true,
+        missingWaybillOnly: true,
+      })
+    );
+  }
+);
+
+it('접힌 상세 조건에 오류가 있으면 펼쳐서 해당 칸을 보여 준다', async () => {
+  showSearch(true);
+
+  fireEvent.click(screen.getByText('조건 더보기'));
+  fireEvent.change(screen.getByLabelText('주문일 시작 (선택)'), {
+    target: { value: '2026-12-20' },
+  });
+  fireEvent.click(screen.getByText('조건 더보기'));
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+
+  expect(screen.getByText('조건 더보기').closest('details')?.open).toBe(true);
+  expect(screen.getByRole('alert').textContent).toContain('주문일 끝');
+  expect(document.activeElement).toBe(
+    screen.getByLabelText('주문일 끝 (선택)')
+  );
+});
+
+it('기간 칩을 지워 2글자 검색 제한을 넘을 수 없다', async () => {
+  showSearch(true);
+
+  fireEvent.change(screen.getByLabelText('검색어'), {
+    target: { value: '가나' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+  await waitFor(() => expect(mockSearchSalesOrders).toHaveBeenCalledTimes(1));
+
+  fireEvent.click(screen.getByRole('button', { name: '최근 7일 조건 해제' }));
+
+  expect(mockSearchSalesOrders).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('alert').textContent).toContain('2글자');
+});
+
+it('기간과 검색어가 없으면 출고 조건만 남겨 조회하지 않는다', async () => {
+  showSearch(true);
+
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+  await waitFor(() => expect(mockSearchSalesOrders).toHaveBeenCalledTimes(1));
+
+  fireEvent.click(screen.getByRole('button', { name: '최근 7일 조건 해제' }));
+
+  expect(mockSearchSalesOrders).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('alert').textContent).toContain('주문일');
+});
+
+it.each(['1234', '01012345678'])(
+  '통합검색 숫자 %s는 기본 조건을 유지한다',
+  async (keyword) => {
+    showSearch(true);
+
+    fireEvent.change(screen.getByLabelText('검색어'), {
+      target: { value: keyword },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+
+    await waitFor(() => expect(mockSearchSalesOrders).toHaveBeenCalledTimes(1));
+    expect(mockSearchSalesOrders.mock.calls[0][0]).toEqual(
+      expect.objectContaining({ unshippedOnly: true, missingWaybillOnly: true })
+    );
+  }
+);
+
+it('주문번호 기준의 짧은 숫자는 기본 조건을 유지한다', async () => {
+  showSearch(true);
+
+  fireEvent.change(screen.getByLabelText('찾을 기준'), {
+    target: { value: 'orderNo' },
+  });
+  fireEvent.change(screen.getByLabelText('검색어'), {
+    target: { value: '12' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+
+  await waitFor(() => expect(mockSearchSalesOrders).toHaveBeenCalledTimes(1));
+  expect(mockSearchSalesOrders.mock.calls[0][0]).toEqual(
+    expect.objectContaining({ unshippedOnly: true, missingWaybillOnly: true })
+  );
+});
+
+it('날짜만으로 0건이면 기본 조건 해제 대신 최근 30일로 넓힌다', async () => {
+  mockGetSalesOrders.mockResolvedValue({
+    data: [],
+    total: 0,
+    page: 1,
+    limit: 20,
+    totalPages: 0,
+  });
+  showSearch(true);
+
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+  await waitFor(() => expect(mockSearchSalesOrders).toHaveBeenCalledTimes(1));
+  fireEvent.click(
+    await screen.findByRole('button', { name: '최근 30일로 다시 찾기' })
+  );
+
+  const month = csOrderDateRange('month');
+  await waitFor(() => expect(mockSearchSalesOrders).toHaveBeenCalledTimes(2));
+  expect(mockSearchSalesOrders.mock.calls[1][0]).toEqual(
+    expect.objectContaining({
+      startDate: month.startDate,
+      endDate: month.endDate,
+    })
+  );
+});
+
+it('주문일 한쪽만 적용해도 걸린 조건에 보이고 해제할 수 있다', async () => {
+  showSearch(true);
+
+  fireEvent.change(screen.getByLabelText('검색어'), {
+    target: { value: '받는분' },
+  });
+  fireEvent.click(screen.getByText('조건 더보기'));
+  fireEvent.change(screen.getByLabelText('주문일 시작 (선택)'), {
+    target: { value: '2026-12-01' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+
+  await waitFor(() => expect(mockSearchSalesOrders).toHaveBeenCalledTimes(1));
+  fireEvent.click(
+    screen.getByRole('button', { name: '주문일: 2026-12-01부터 조건 해제' })
+  );
+
+  await waitFor(() => expect(mockSearchSalesOrders).toHaveBeenCalledTimes(2));
+  expect(mockSearchSalesOrders.mock.calls[1][0]).not.toHaveProperty(
+    'startDate'
+  );
+});
+
+it('접힌 추가 검색어 조건이 칩 해제를 막으면 걸린 조건 바로 아래에 이유를 보여 준다', async () => {
+  showSearch(true);
+
+  fireEvent.click(screen.getByText('조건 더보기'));
+  fireEvent.click(screen.getByLabelText('자세히 찾기'));
+  fireEvent.change(screen.getByLabelText('추가 검색어'), {
+    target: { value: '가나' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+  await waitFor(() => expect(mockSearchSalesOrders).toHaveBeenCalledTimes(1));
+
+  fireEvent.click(screen.getByLabelText('자세히 찾기'));
+  fireEvent.click(screen.getByText('조건 더보기'));
+  fireEvent.click(screen.getByRole('button', { name: '최근 7일 조건 해제' }));
+
+  expect(mockSearchSalesOrders).toHaveBeenCalledTimes(1);
+  const chips = screen.getByLabelText('걸린 조건');
+  expect(chips.nextElementSibling?.getAttribute('role')).toBe('alert');
+  expect(chips.nextElementSibling?.textContent).toContain('2글자');
 });
 
 it('CS 자세히 찾기는 지원하는 보조 기준만 보이고 두 검색어를 본문으로 보낸다', async () => {
@@ -1084,6 +1400,7 @@ it('CS 관리에서는 과거 주문번호를 기간 제한 없이 찾는다', a
     expect(mockGetSalesOrders).toHaveBeenCalledWith({
       keyword: '20261127-1001',
       keywordType: 'all',
+      csExactOrderNoFirst: true,
       limit: 20,
       offset: 0,
     });
@@ -1109,11 +1426,7 @@ it('CS 관리에서는 과거 주문번호를 기간 제한 없이 찾는다', a
 it('판매주문 상태를 날짜·검색어와 함께 서버에 전달하고 검색 전에는 요청하지 않는다', async () => {
   showSearch(true);
 
-  expect(
-    screen.getByText(
-      /미발송·송장 미입력·일주일 조건은 자동으로 적용되지 않습니다/
-    )
-  ).toBeTruthy();
+  expect(screen.getByText(/기본 조건은 결과 위에서/)).toBeTruthy();
 
   const status = screen.getByLabelText('판매주문 상태') as HTMLSelectElement;
   expect(
@@ -1396,6 +1709,8 @@ it('CS 관리에서 오늘 범위를 직접 선택하면 날짜 검색을 적용
       keywordType: undefined,
       startDate: start.value,
       endDate: end.value,
+      unshippedOnly: true,
+      missingWaybillOnly: true,
       limit: 20,
       offset: 0,
     });
@@ -1429,6 +1744,8 @@ it('빠른 기간을 고른 뒤 찾기를 눌렀을 때만 그 범위로 조회�
       keywordType: undefined,
       startDate: range.startDate,
       endDate: range.endDate,
+      unshippedOnly: true,
+      missingWaybillOnly: true,
       limit: 20,
       offset: 0,
     });
@@ -1485,6 +1802,7 @@ it('CS 관리의 판매처 조건을 실제 주문 조회에 전달한다', asyn
       keyword: '20261127-1001',
       keywordType: 'all',
       channels: ['naver'],
+      csExactOrderNoFirst: true,
       limit: 20,
       offset: 0,
     });

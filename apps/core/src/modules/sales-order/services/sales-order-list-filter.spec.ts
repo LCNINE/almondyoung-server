@@ -61,7 +61,7 @@ describe('CS 기본 출고 조건', () => {
     const query = db
       .select({ id: wmsTables.salesOrders.id })
       .from(wmsTables.salesOrders)
-      .where(salesOrderListWhere(tx, { unshippedOnly: true, missingWaybillOnly: true } as never))
+      .where(salesOrderListWhere(tx, { unshippedOnly: true, missingWaybillOnly: true }))
       .toSQL();
 
     expect(query.sql).toContain('sellmate_waybills');
@@ -75,11 +75,11 @@ describe('CS 기본 출고 조건', () => {
       .select({ id: wmsTables.salesOrders.id })
       .from(wmsTables.salesOrders)
       .orderBy(
-        ...(salesOrderListOrder as (...args: unknown[]) => ReturnType<typeof salesOrderListOrder>)(
-          undefined,
-          undefined,
-          { keywordType: 'orderNo', keyword: '1234' },
-        ),
+        ...salesOrderListOrder(undefined, undefined, {
+          keywordType: 'orderNo',
+          keyword: '1234',
+          csExactOrderNoFirst: true,
+        }),
       )
       .toSQL();
 

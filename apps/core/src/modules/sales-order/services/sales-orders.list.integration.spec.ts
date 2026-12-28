@@ -4,6 +4,7 @@ import * as postgres from 'postgres';
 import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
 import { makeDb, makeDbService, inRollbackTx, seedPickableShipment } from '../../fulfillment/services/__support__';
+import { seedDirectSupplier, seedHandoff } from '../../fulfillment/order-progress/__support__/order-progress.fixtures';
 import { SalesOrdersService } from './sales-orders.service';
 import type { SalesOrderFilterDto } from '../dto/sales-order-filter.dto';
 
@@ -110,6 +111,20 @@ describeIfDb('SalesOrdersService.list — server-side filters (DB integration, r
   const listByKeyword = (svc: SalesOrdersService, tx: DbTx, extra: Partial<SalesOrderFilterDto>) =>
     svc.list({ limit: 100, offset: 0, keyword: undefined, ...extra } as SalesOrderFilterDto, tx, 'include');
 
+  async function orderOfFixture(tx: DbTx, shipmentId: string): Promise<{ orderId: string; itemId: string }> {
+    const [row] = await tx
+      .select({ orderId: wmsTables.fulfillmentOrderItems.salesOrderId, itemId: wmsTables.fulfillmentOrderItems.id })
+      .from(wmsTables.shipmentLines)
+      .innerJoin(
+        wmsTables.fulfillmentOrderItems,
+        eq(wmsTables.fulfillmentOrderItems.id, wmsTables.shipmentLines.fulfillmentOrderItemId),
+      )
+      .where(eq(wmsTables.shipmentLines.shipmentId, shipmentId))
+      .limit(1);
+
+    return row;
+  }
+
   it('판매처 합집합을 목록과 주문·라인 건수에 동일하게 적용한다', async () => {
     await run(async (tx, svc, tag) => {
       const medusa = await insertOrder(tx, { channelOrderId: `${tag}-medusa`, salesChannel: 'medusa' });
@@ -193,6 +208,54 @@ describeIfDb('SalesOrdersService.list — server-side filters (DB integration, r
       const uploaded = await insertOrder(tx, { channelOrderId: `${tag}-uploaded`, status: 'pending' });
       const voided = await insertOrder(tx, { channelOrderId: `${tag}-voided`, status: 'pending' });
       const external = await insertOrder(tx, { channelOrderId: `${tag}-external`, status: 'shipped' });
+      const canceled = await insertOrder(tx, { channelOrderId: `${tag}-canceled`, status: 'cancelled' });
+      const canceledQuantity = await insertOrder(tx, {
+        channelOrderId: `${tag}-canceled-quantity`,
+        status: 'confirmed',
+      });
+      const digital = await insertOrder(tx, { channelOrderId: `${tag}-digital`, status: 'pending' });
+      const print = await insertOrder(tx, { channelOrderId: `${tag}-print`, status: 'pending' });
+
+      for (const id of [received, uploaded, voided, external, canceled]) await insertLine(tx, id);
+      const [canceledLine] = await tx
+        .insert(wmsTables.salesOrderLines)
+        .values({
+          salesOrderId: canceledQuantity,
+          variantId: randomUUID(),
+          productName: 'IT canceled',
+          quantity: 1,
+          unitPrice: 1000,
+        })
+        .returning({ id: wmsTables.salesOrderLines.id });
+      const [cancellation] = await tx
+        .insert(wmsTables.salesOrderCancellations)
+        .values({ salesOrderId: canceledQuantity })
+        .returning({ id: wmsTables.salesOrderCancellations.id });
+      await tx.insert(wmsTables.salesOrderCancellationLines).values({
+        cancellationId: cancellation.id,
+        salesOrderId: canceledQuantity,
+        salesOrderLineId: canceledLine.id,
+        quantity: 1,
+        shipmentPhase: 'before_shipment',
+      });
+      await insertLine(tx, digital, { fulfillmentKind: 'digital' });
+      const [printLine] = await tx
+        .insert(wmsTables.salesOrderLines)
+        .values({
+          salesOrderId: print,
+          variantId: randomUUID(),
+          productName: 'IT print',
+          quantity: 1,
+          unitPrice: 1000,
+          almondDesignId: randomUUID(),
+        })
+        .returning();
+      await tx.insert(wmsTables.printOrders).values({
+        salesOrderId: print,
+        salesOrderLineId: printLine.id,
+        almondDesignId: printLine.almondDesignId,
+        status: 'pending',
+      });
 
       await tx.insert(wmsTables.sellmateWaybills).values([
         { salesOrderId: uploaded, carrier: 'HANJIN', trackingNo: `S${randomUUID().replaceAll('-', '')}` },
@@ -205,16 +268,282 @@ describeIfDb('SalesOrdersService.list — server-side filters (DB integration, r
         },
       ]);
 
-      const filtered = await listByKeyword(svc, tx, {
-        keyword: tag,
-        unshippedOnly: true,
-        missingWaybillOnly: true,
-      } as never);
+      const unshipped = await listByKeyword(svc, tx, { keyword: tag, unshippedOnly: true });
+      expect(unshipped.data.map((order) => order.id).sort()).toEqual([received, voided, print].sort());
 
-      expect(filtered.data.map((order) => order.id).sort()).toEqual([received, voided].sort());
+      const noWaybill = await listByKeyword(svc, tx, { keyword: tag, missingWaybillOnly: true });
+      expect(noWaybill.data.map((order) => order.id).sort()).toEqual([received, voided, external, print].sort());
+
+      const filtered = await listByKeyword(svc, tx, { keyword: tag, unshippedOnly: true, missingWaybillOnly: true });
+      expect(filtered.data.map((order) => order.id).sort()).toEqual([received, voided, print].sort());
 
       const legacy = await listByKeyword(svc, tx, { keyword: tag });
-      expect(legacy.data.map((order) => order.id).sort()).toEqual([received, uploaded, voided, external].sort());
+      expect(legacy.data.map((order) => order.id).sort()).toEqual(
+        [received, uploaded, voided, external, canceled, canceledQuantity, digital, print].sort(),
+      );
+
+      await tx
+        .update(wmsTables.printOrders)
+        .set({ status: 'shipped' })
+        .where(eq(wmsTables.printOrders.salesOrderId, print));
+      const afterPrintShipped = await listByKeyword(svc, tx, { keyword: tag, unshippedOnly: true });
+      expect(afterPrintShipped.data.map((order) => order.id).sort()).toEqual([received, voided].sort());
+
+      const printWithoutTracking = await listByKeyword(svc, tx, { keyword: tag, missingWaybillOnly: true });
+      expect(printWithoutTracking.data.map((order) => order.id).sort()).toEqual(
+        [received, voided, external, print].sort(),
+      );
+    });
+  });
+
+  it('CS 조건은 발송 전 송장, 일부 발송 상자, 대체된 옛 상자를 각각 구분한다', async () => {
+    await run(async (tx, svc, tag) => {
+      const before = await seedPickableShipment(tx, 1);
+      const beforeOrder = await orderOfFixture(tx, before.shipmentId);
+      await tx
+        .update(wmsTables.salesOrders)
+        .set({ channelOrderId: `${tag}-before` })
+        .where(eq(wmsTables.salesOrders.id, beforeOrder.orderId));
+
+      const partial = await seedPickableShipment(tx, 2);
+      const partialOrder = await orderOfFixture(tx, partial.shipmentId);
+      const [firstBox] = await tx
+        .select()
+        .from(wmsTables.shipments)
+        .where(eq(wmsTables.shipments.id, partial.shipmentId));
+      const [secondBox] = await tx
+        .insert(wmsTables.shipments)
+        .values({
+          warehouseId: firstBox.warehouseId,
+          status: 'planned',
+          recipientSnapshot: firstBox.recipientSnapshot,
+          shippingProfileId: firstBox.shippingProfileId,
+        })
+        .returning({ id: wmsTables.shipments.id });
+      await tx.insert(wmsTables.shipmentLines).values({
+        shipmentId: secondBox.id,
+        fulfillmentOrderItemId: partialOrder.itemId,
+        skuId: partial.skuId,
+        qty: 1,
+        reservedQty: 0,
+        inspectedQty: 0,
+      });
+      await tx
+        .update(wmsTables.fulfillmentOrderItems)
+        .set({ shippedQty: 1 })
+        .where(eq(wmsTables.fulfillmentOrderItems.id, partialOrder.itemId));
+      await tx
+        .update(wmsTables.shipments)
+        .set({ status: 'shipped', shippedAt: new Date() })
+        .where(eq(wmsTables.shipments.id, partial.shipmentId));
+      await tx
+        .update(wmsTables.salesOrders)
+        .set({ channelOrderId: `${tag}-partial` })
+        .where(eq(wmsTables.salesOrders.id, partialOrder.orderId));
+
+      const superseded = await seedPickableShipment(tx, 2);
+      const supersededOrder = await orderOfFixture(tx, superseded.shipmentId);
+      const [oldBox] = await tx
+        .select()
+        .from(wmsTables.shipments)
+        .where(eq(wmsTables.shipments.id, superseded.shipmentId));
+      const [replaced] = await tx
+        .insert(wmsTables.shipments)
+        .values({
+          warehouseId: oldBox.warehouseId,
+          status: 'superseded',
+          supersededAt: new Date(),
+          recipientSnapshot: oldBox.recipientSnapshot,
+          shippingProfileId: oldBox.shippingProfileId,
+        })
+        .returning({ id: wmsTables.shipments.id });
+      await tx.insert(wmsTables.shipmentLines).values({
+        shipmentId: replaced.id,
+        fulfillmentOrderItemId: supersededOrder.itemId,
+        skuId: superseded.skuId,
+        qty: 1,
+        reservedQty: 0,
+        inspectedQty: 0,
+      });
+      await tx
+        .update(wmsTables.salesOrders)
+        .set({ channelOrderId: `${tag}-superseded` })
+        .where(eq(wmsTables.salesOrders.id, supersededOrder.orderId));
+
+      const shippedBox = await seedPickableShipment(tx, 2);
+      const shippedBoxOrder = await orderOfFixture(tx, shippedBox.shipmentId);
+      const [trackedBox] = await tx
+        .select()
+        .from(wmsTables.shipments)
+        .where(eq(wmsTables.shipments.id, shippedBox.shipmentId));
+      const [oldShippedBox] = await tx
+        .insert(wmsTables.shipments)
+        .values({
+          warehouseId: trackedBox.warehouseId,
+          status: 'shipped',
+          shippedAt: new Date(),
+          recipientSnapshot: trackedBox.recipientSnapshot,
+          shippingProfileId: trackedBox.shippingProfileId,
+        })
+        .returning({ id: wmsTables.shipments.id });
+      await tx.insert(wmsTables.shipmentLines).values({
+        shipmentId: oldShippedBox.id,
+        fulfillmentOrderItemId: shippedBoxOrder.itemId,
+        skuId: shippedBox.skuId,
+        qty: 1,
+        reservedQty: 0,
+        inspectedQty: 0,
+      });
+      await tx
+        .update(wmsTables.fulfillmentOrderItems)
+        .set({ shippedQty: 1 })
+        .where(eq(wmsTables.fulfillmentOrderItems.id, shippedBoxOrder.itemId));
+      await tx
+        .update(wmsTables.salesOrders)
+        .set({ channelOrderId: `${tag}-shipped-box` })
+        .where(eq(wmsTables.salesOrders.id, shippedBoxOrder.orderId));
+
+      const externalShipped = await seedPickableShipment(tx, 1);
+      const externalShippedOrder = await orderOfFixture(tx, externalShipped.shipmentId);
+      await tx
+        .update(wmsTables.waybills)
+        .set({ status: 'voided', voidedAt: new Date() })
+        .where(eq(wmsTables.waybills.id, externalShipped.waybillId));
+      await tx
+        .update(wmsTables.shipments)
+        .set({ status: 'shipped', shippedAt: new Date() })
+        .where(eq(wmsTables.shipments.id, externalShipped.shipmentId));
+      await tx
+        .update(wmsTables.salesOrders)
+        .set({ channelOrderId: `${tag}-external-box`, status: 'shipped' })
+        .where(eq(wmsTables.salesOrders.id, externalShippedOrder.orderId));
+
+      const unshipped = await listByKeyword(svc, tx, { keyword: tag, unshippedOnly: true });
+      expect(unshipped.data.map((order) => order.id).sort()).toEqual(
+        [beforeOrder.orderId, partialOrder.orderId, supersededOrder.orderId, shippedBoxOrder.orderId].sort(),
+      );
+
+      const noWaybill = await listByKeyword(svc, tx, { keyword: tag, missingWaybillOnly: true });
+      expect(noWaybill.data.map((order) => order.id).sort()).toEqual(
+        [partialOrder.orderId, externalShippedOrder.orderId].sort(),
+      );
+    });
+  });
+
+  it('번호 없는 Core 상자와 유효 업로드가 함께 있으면 송장 미입력으로 세지 않고, 공급처 전달만은 센다', async () => {
+    await run(async (tx, svc, tag) => {
+      const uploaded = await seedPickableShipment(tx, 1);
+      const uploadedOrder = await orderOfFixture(tx, uploaded.shipmentId);
+      await tx
+        .update(wmsTables.waybills)
+        .set({ status: 'voided', voidedAt: new Date() })
+        .where(eq(wmsTables.waybills.id, uploaded.waybillId));
+      await tx.insert(wmsTables.sellmateWaybills).values({
+        salesOrderId: uploadedOrder.orderId,
+        carrier: 'HANJIN',
+        trackingNo: `S${randomUUID().replaceAll('-', '')}`,
+      });
+      await tx
+        .update(wmsTables.salesOrders)
+        .set({ channelOrderId: `${tag}-uploaded-box` })
+        .where(eq(wmsTables.salesOrders.id, uploadedOrder.orderId));
+
+      const supplier = await seedPickableShipment(tx, 1);
+      const supplierOrder = await orderOfFixture(tx, supplier.shipmentId);
+      const supplierId = await seedDirectSupplier(tx);
+      const handoffId = await seedHandoff(tx, supplierId);
+      await tx
+        .update(wmsTables.waybills)
+        .set({ status: 'voided', voidedAt: new Date() })
+        .where(eq(wmsTables.waybills.id, supplier.waybillId));
+      await tx
+        .update(wmsTables.shipments)
+        .set({ status: 'draft', warehouseId: null, supplierId, supplierHandoffId: handoffId })
+        .where(eq(wmsTables.shipments.id, supplier.shipmentId));
+      await tx
+        .update(wmsTables.salesOrders)
+        .set({ channelOrderId: `${tag}-supplier` })
+        .where(eq(wmsTables.salesOrders.id, supplierOrder.orderId));
+
+      const unshipped = await listByKeyword(svc, tx, { keyword: tag, unshippedOnly: true });
+      expect(unshipped.data.map((order) => order.id)).toEqual([supplierOrder.orderId]);
+
+      const noWaybill = await listByKeyword(svc, tx, { keyword: tag, missingWaybillOnly: true });
+      expect(noWaybill.data.map((order) => order.id)).toEqual([supplierOrder.orderId]);
+    });
+  });
+
+  it('번호 있는 Core 상자와 나간 인쇄 건이 함께 있어도 인쇄 송장이 없으면 찾는다', async () => {
+    await run(async (tx, svc, tag) => {
+      const fixture = await seedPickableShipment(tx, 1);
+      const order = await orderOfFixture(tx, fixture.shipmentId);
+      await tx
+        .update(wmsTables.fulfillmentOrderItems)
+        .set({ shippedQty: 1 })
+        .where(eq(wmsTables.fulfillmentOrderItems.id, order.itemId));
+      await tx
+        .update(wmsTables.shipments)
+        .set({ status: 'shipped', shippedAt: new Date() })
+        .where(eq(wmsTables.shipments.id, fixture.shipmentId));
+      await tx
+        .update(wmsTables.salesOrders)
+        .set({ channelOrderId: `${tag}-print-with-box` })
+        .where(eq(wmsTables.salesOrders.id, order.orderId));
+
+      const almondDesignId = randomUUID();
+      const [printLine] = await tx
+        .insert(wmsTables.salesOrderLines)
+        .values({
+          salesOrderId: order.orderId,
+          variantId: randomUUID(),
+          productName: 'IT print',
+          quantity: 1,
+          unitPrice: 1000,
+          almondDesignId,
+        })
+        .returning({ id: wmsTables.salesOrderLines.id });
+      await tx.insert(wmsTables.printOrders).values({
+        salesOrderId: order.orderId,
+        salesOrderLineId: printLine.id,
+        almondDesignId,
+        status: 'shipped',
+      });
+
+      expect((await listByKeyword(svc, tx, { keyword: tag, unshippedOnly: true })).data).toHaveLength(0);
+      expect(
+        (await listByKeyword(svc, tx, { keyword: tag, missingWaybillOnly: true })).data.map((row) => row.id),
+      ).toEqual([order.orderId]);
+
+      await tx.insert(wmsTables.sellmateWaybills).values({
+        salesOrderId: order.orderId,
+        carrier: 'HANJIN',
+        trackingNo: `S${randomUUID().replaceAll('-', '')}`,
+      });
+
+      expect((await listByKeyword(svc, tx, { keyword: tag, missingWaybillOnly: true })).data).toHaveLength(0);
+    });
+  });
+
+  it.each(['all', 'orderNo'] as const)('CS %s 검색에서 정확한 번호를 페이지보다 먼저 세운다', async (keywordType) => {
+    await run(async (tx, svc, tag) => {
+      const exact = await insertOrder(tx, { channelOrderId: `${tag}-exact` });
+      const later = await insertOrder(tx, { channelOrderId: `${tag}-exact-extra` });
+      await tx
+        .update(wmsTables.salesOrders)
+        .set({ createdAt: new Date('2026-01-01T00:00:00Z') })
+        .where(eq(wmsTables.salesOrders.id, exact));
+      await tx
+        .update(wmsTables.salesOrders)
+        .set({ createdAt: new Date('2026-02-01T00:00:00Z') })
+        .where(eq(wmsTables.salesOrders.id, later));
+
+      const query = { keyword: `${tag}-exact`, keywordType, csExactOrderNoFirst: true, limit: 1 };
+      const first = await listByKeyword(svc, tx, { ...query, offset: 0 });
+      const second = await listByKeyword(svc, tx, { ...query, offset: 1 });
+
+      expect(first.total).toBe(2);
+      expect(first.data.map((order) => order.id)).toEqual([exact]);
+      expect(second.data.map((order) => order.id)).toEqual([later]);
     });
   });
 

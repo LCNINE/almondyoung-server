@@ -215,6 +215,24 @@ export class SalesOrderFilterDto {
   @IsBoolean()
   directAwaitingInvoice?: boolean;
 
+  @ApiPropertyOptional({ description: 'CS: 아직 보낼 상품이 남은 주문만' })
+  @IsOptional()
+  @Transform(toBool)
+  @IsBoolean()
+  unshippedOnly?: boolean;
+
+  @ApiPropertyOptional({ description: 'CS: 살아 있는 상자 또는 인쇄 건에 송장이 없는 주문만' })
+  @IsOptional()
+  @Transform(toBool)
+  @IsBoolean()
+  missingWaybillOnly?: boolean;
+
+  @ApiPropertyOptional({ description: 'CS: 통합·주문번호 검색에서 정확한 주문번호를 먼저 표시' })
+  @IsOptional()
+  @Transform(toBool)
+  @IsBoolean()
+  csExactOrderNoFirst?: boolean;
+
   @ApiPropertyOptional({ description: '환불 실패/수동처리 주문만' })
   @IsOptional()
   @Transform(toBool)
