@@ -16,6 +16,7 @@ import { ApiOperation, ApiParam, ApiQuery, ApiResponse, ApiTags } from '@nestjs/
 import { PermissionCheckpoints, PiiResponse, RequirePermission, User } from '@app/authorization';
 import { ApiOkResponsePaginated } from '../../shared/decorators/api-paginated-response.decorator';
 import { PaginatedResponseDto } from '../../shared/dto';
+import { warehouseActorId, type WarehouseActor } from '../../core/services/warehouse-operation-contract';
 import { CurrentStockDto } from '../dto/current-stock.dto';
 import { GetStockQueryDto } from '../dto/get-stock-query.dto';
 import { GetStockSummaryListQueryDto, StockSummaryListItemDto } from '../dto/stock-summary-list.dto';
@@ -314,9 +315,13 @@ export class StockProjectionController {
   @ApiParam({ name: 'eventId', description: '취소할 이벤트 ID' })
   @ApiResponse({ status: 204, description: '이벤트가 성공적으로 취소되었습니다.' })
   @ApiResponse({ status: 403, description: '재고 원장 조정 권한이 없습니다.' })
-  @ApiResponse({ status: 409, description: '입고 회차 기록은 입고 화면에서 취소해 주세요' })
-  async cancelStockEvent(@Param('eventId') eventId: string, @Body('reason') reason?: string) {
-    await this.stockProjection.cancelEvent(eventId, reason);
+  @ApiResponse({ status: 409, description: '입고·적치·고친 기록·취소 기록은 여기서 취소할 수 없어요' })
+  async cancelStockEvent(
+    @Param('eventId') eventId: string,
+    @Body('reason') reason?: string,
+    @User() user?: WarehouseActor,
+  ) {
+    await this.stockProjection.cancelEvent(eventId, reason, warehouseActorId(user));
   }
 
   @RequirePermission('inventory.stock.read')

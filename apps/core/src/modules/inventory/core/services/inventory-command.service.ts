@@ -5,6 +5,7 @@ import { InjectTypedDb, DbService } from '@app/db';
 import { wmsTables, wmsSchema, DbTx } from '../../schema/inventory.schema';
 import { ShipmentDispatchEventReversal, StockEventStore } from '../repositories/stock-event.store';
 import { LocationService } from './location.service';
+import { withStockEventEdits } from './stock-event-edits';
 import { eq, and, gt, asc } from 'drizzle-orm';
 import {
   acquireStockAvailabilityLock,
@@ -320,31 +321,41 @@ export class InventoryCommandService {
     }
 
     const occurredAt = input.occurredAt ?? new Date();
-    await acquireStockAvailabilityLocks(
-      tx,
-      sourceRows.map((source) => ({
-        skuId: source.skuId,
-        warehouseId,
-      })),
-    );
-    const sources: ShipmentDispatchEventReversal[] = [];
-    for (const source of sourceRows) {
-      sources.push(
-        await this.eventStore.reverseShipmentDispatchEvent(
-          {
-            dispatchAttemptId: input.dispatchAttemptId,
-            dispatchAttemptSourceId: source.id,
-            originalShipEventId: source.stockEventId!,
-            reversalJournalId: input.reversalJournalId,
-            recallOperationId: input.recallOperationId,
-            toLocationId: reworkLocation.id,
-            occurredAt,
-            reason: input.reason.trim(),
-          },
-          tx,
-        ),
+    const edit = {
+      eventIds: sourceRows.flatMap(({ stockEventId }) => (stockEventId ? [stockEventId] : [])),
+      work: '출고 회수' as const,
+      actorId: input.actorId,
+    };
+    const sources = await withStockEventEdits(tx, edit, async () => {
+      await acquireStockAvailabilityLocks(
+        tx,
+        sourceRows.map((source) => ({
+          skuId: source.skuId,
+          warehouseId,
+        })),
       );
-    }
+      const reversals: ShipmentDispatchEventReversal[] = [];
+      for (const source of sourceRows) {
+        reversals.push(
+          await this.eventStore.reverseShipmentDispatchEvent(
+            {
+              dispatchAttemptId: input.dispatchAttemptId,
+              dispatchAttemptSourceId: source.id,
+              originalShipEventId: source.stockEventId!,
+              reversalJournalId: input.reversalJournalId,
+              recallOperationId: input.recallOperationId,
+              toLocationId: reworkLocation.id,
+              occurredAt,
+              reason: input.reason.trim(),
+            },
+            tx,
+          ),
+        );
+      }
+
+      return reversals;
+    });
+
     return {
       reversalJournalId: input.reversalJournalId,
       sources,

@@ -1,4 +1,8 @@
-import { WarehouseActor, warehouseOperationContext } from '../../core/services/warehouse-operation-contract';
+import {
+  WarehouseActor,
+  warehouseActorId,
+  warehouseOperationContext,
+} from '../../core/services/warehouse-operation-contract';
 import { Controller, Post, Body, Get, Query, Param, BadRequestException, Headers } from '@nestjs/common';
 import { isUUID } from 'class-validator';
 import { ApiTags, ApiOperation, ApiResponse, ApiQuery } from '@nestjs/swagger';
@@ -329,7 +333,7 @@ export class InboundController {
     @User() user?: WarehouseActor,
     @Headers('idempotency-key') headerKey?: string,
   ) {
-    const actorId = warehouseOperationContext(dto, user, headerKey);
+    const actorId = warehouseOperationContext(dto, user, headerKey) ?? warehouseActorId(user);
     return this.inboundService.cancelPutaway(dto, undefined, actorId);
   }
 
@@ -368,7 +372,7 @@ export class InboundController {
     @User() user?: WarehouseActor,
     @Headers('idempotency-key') headerKey?: string,
   ) {
-    const actorId = warehouseOperationContext(dto, user, headerKey);
+    const actorId = warehouseOperationContext(dto, user, headerKey) ?? warehouseActorId(user);
     return this.inboundService.cancelInbound(dto, undefined, actorId);
   }
 }

@@ -449,6 +449,21 @@ describeIfDb('PurchaseOrderReceivingManager (DB integration)', () => {
 
       expect(replay).toEqual(first);
       expect(first).toMatchObject({ skuId: fixture.skuIds[0], quantity: 3 });
+      const edits = await trx
+        .select()
+        .from(wmsTables.stockEventEdits)
+        .where(eq(wmsTables.stockEventEdits.warehouseIdBefore, fixture.warehouseId));
+      expect(edits).toEqual([
+        expect.objectContaining({
+          kind: 'edit',
+          work: '입고 취소',
+          actorId: null,
+          quantityBefore: 10,
+          quantityAfter: 7,
+          stockQtyBefore: 10,
+          stockQtyAfter: 7,
+        }),
+      ]);
       expect(await receivedQtyOf(trx, fixture.poId, fixture.skuIds[0])).toBe(7);
       expect(await linkedSum(trx, fixture.poId, fixture.skuIds[0])).toBe(7);
       expect(await headerStatusOf(trx, fixture.poId)).toBe('confirmed');

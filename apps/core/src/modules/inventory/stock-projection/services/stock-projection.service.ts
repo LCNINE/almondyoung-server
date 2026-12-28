@@ -92,7 +92,7 @@ export class StockProjectionService {
     return this.expectedArrivals.listByWarehouse(warehouseId, opts, tx);
   }
 
-  cancelEvent(eventId: string, reason?: string) {
-    return this.manager.cancelEvent(eventId, reason);
+  cancelEvent(eventId: string, reason?: string, actorId?: string, tx?: DbTx) {
+    return this.manager.cancelEvent(eventId, reason, actorId, tx);
   }
 }

@@ -1,4 +1,7 @@
+import { withStockEventEdits } from '../../core/services/stock-event-edits';
 import { InboundService } from './inbound.service';
+
+jest.mock('../../core/services/stock-event-edits', () => ({ withStockEventEdits: jest.fn() }));
 
 const SENTINEL = { sentinel: true };
 
@@ -79,28 +82,85 @@ describe('InboundService.listInboundStatus', () => {
   });
 });
 
-describe('InboundService.cancelInbound 원장 키', () => {
-  it.each([
-    [{}, 'inbound.cancel:k'],
-    [{ contractVersion: 2 }, 'inbound.cancel.v2:k'],
-  ])('%j 요청은 엔드포인트와 멱등 키로 만든 키를 커널에 넘긴다', async (version, eventKey) => {
+describe('InboundService 취소 내역', () => {
+  const buildCancel = (kernel: object, eventId: string | null = 'event') => {
+    const order: string[] = [];
+    const query = {
+      from: () => query,
+      where: () => query,
+      limit: () => {
+        order.push('read');
+
+        return Promise.resolve(eventId === null ? [] : [{ eventId }]);
+      },
+    };
+    const tx = { select: () => query };
     const withIdempotency = jest.fn(
-      (_endpoint: string, _key: string, _body: unknown, handler: (tx: unknown) => unknown) => handler({}),
+      (_endpoint: string, _key: string, _body: unknown, handler: (trx: unknown) => unknown) => handler(tx),
     );
-    const cancelLine = jest.fn();
+
+    jest.mocked(withStockEventEdits).mockImplementation((_tx, _input, fn) => {
+      order.push('lock');
+
+      return fn();
+    });
+
     const svc = new InboundService(
       {} as never,
       {} as never,
       {} as never,
       { withIdempotency } as never,
-      { cancelLine } as never,
+      kernel as never,
     );
+
+    return { svc, tx, order };
+  };
+
+  it.each([
+    [{}, 'inbound.cancel:k'],
+    [{ contractVersion: 2 }, 'inbound.cancel.v2:k'],
+  ])('%j 입고 취소는 이벤트를 먼저 잠그고 원장 키를 커널에 넘긴다', async (version, eventKey) => {
+    const cancelLine = jest.fn();
+    const { svc, tx, order } = buildCancel({ cancelLine });
+    cancelLine.mockImplementation(() => order.push('kernel'));
 
     await svc.cancelInbound({ lineId: 'line', quantity: 3, idempotencyKey: 'k', ...version }, undefined, 'actor');
 
+    expect(withStockEventEdits).toHaveBeenLastCalledWith(
+      tx,
+      { eventIds: ['event'], work: '입고 취소', actorId: 'actor' },
+      expect.any(Function),
+    );
     expect(cancelLine).toHaveBeenCalledWith(
       { receiptLineId: 'line', quantity: 3, eventKey, expected: { source: 'direct' } },
-      {},
+      tx,
     );
+    expect(order).toEqual(['read', 'lock', 'kernel']);
+  });
+
+  it('없는 입고 줄이면 거절은 커널이 한다', async () => {
+    const cancelLine = jest.fn();
+    const { svc } = buildCancel({ cancelLine }, null);
+
+    await svc.cancelInbound({ lineId: 'line', quantity: 3, idempotencyKey: 'k' });
+
+    expect(jest.mocked(withStockEventEdits).mock.lastCall?.[1]).toMatchObject({ eventIds: [] });
+    expect(cancelLine).toHaveBeenCalled();
+  });
+
+  it('적치 취소는 적치 이벤트의 내역으로 남긴다', async () => {
+    const cancelPutaway = jest.fn();
+    const { svc, tx, order } = buildCancel({ cancelPutaway });
+    cancelPutaway.mockImplementation(() => order.push('kernel'));
+
+    await svc.cancelPutaway({ workLogId: 'log', idempotencyKey: 'k' }, undefined, 'actor');
+
+    expect(withStockEventEdits).toHaveBeenLastCalledWith(
+      tx,
+      { eventIds: ['event'], work: '적치 취소', actorId: 'actor' },
+      expect.any(Function),
+    );
+    expect(cancelPutaway).toHaveBeenCalledWith({ workLogId: 'log', actorId: 'actor' }, tx);
+    expect(order).toEqual(['read', 'lock', 'kernel']);
   });
 });

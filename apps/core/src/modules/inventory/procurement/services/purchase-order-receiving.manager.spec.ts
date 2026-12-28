@@ -1,8 +1,11 @@
 import { BadRequestException } from '@nestjs/common';
 import { createGlobalValidationPipe } from '../../../../platform/http/validation-pipe';
+import { withStockEventEdits } from '../../core/services/stock-event-edits';
 import { wmsTables } from '../../schema/inventory.schema';
 import { CancelPurchaseOrderReceiptLineDto } from '../dto/purchase-order/receiving.dto';
 import { PurchaseOrderReceivingManager } from './purchase-order-receiving.manager';
+
+jest.mock('../../core/services/stock-event-edits', () => ({ withStockEventEdits: jest.fn() }));
 
 function build(line: Record<string, unknown> = {}) {
   const purchaseOrderLine = {
@@ -17,7 +20,7 @@ function build(line: Record<string, unknown> = {}) {
   };
   const rowsOf = (table: unknown): unknown[] => {
     if (table === wmsTables.purchaseOrderReceiptLines)
-      return [{ poId: 'po', skuId: 'sku', receiptLineId: 'receipt-line' }];
+      return [{ poId: 'po', skuId: 'sku', receiptLineId: 'receipt-line', eventId: 'event' }];
     if (table === wmsTables.purchaseOrders) {
       return [{ id: 'po', status: 'confirmed', sourceWarehouseId: 'warehouse', supplierId: 'supplier' }];
     }
@@ -25,14 +28,20 @@ function build(line: Record<string, unknown> = {}) {
     return [purchaseOrderLine];
   };
   const saved: Record<string, unknown>[] = [];
+  const order: string[] = [];
   const tx = {
     select: () => ({
       from: (table: unknown) => {
         const query = {
+          innerJoin: () => query,
           where: () => query,
           orderBy: () => query,
           limit: () => query,
-          for: () => query,
+          for: () => {
+            order.push('row lock');
+
+            return query;
+          },
           then: (resolve: (value: unknown[]) => unknown) => Promise.resolve(rowsOf(table)).then(resolve),
         };
 
@@ -68,6 +77,12 @@ function build(line: Record<string, unknown> = {}) {
     {} as never,
     { recalculateAndPublishForSkus: jest.fn() } as never,
   );
+  jest.mocked(withStockEventEdits).mockImplementation((_tx, _input, fn) => {
+    order.push('event lock');
+
+    return fn();
+  });
+
   const cancel = (dto: CancelPurchaseOrderReceiptLineDto, actorId?: string) =>
     manager.cancelReceiptLine('receipt-line', dto, undefined, actorId);
 
@@ -77,6 +92,8 @@ function build(line: Record<string, unknown> = {}) {
     cancelLine,
     recordArrival,
     saved,
+    order,
+    tx,
     bodyOf: () => JSON.stringify(withIdempotency.mock.calls[0][2]),
   };
 }
@@ -99,6 +116,28 @@ describe('PurchaseOrderReceivingManager.cancelReceiptLine', () => {
       expected: { source: 'purchase_order' },
     });
     expect(saved).toEqual([{ receivedQty: 7 }]);
+  });
+
+  it('발주와 품목을 잠그기 전에 이벤트를 잠그고, 발주 정산까지 끝난 뒤 내역을 남긴다', async () => {
+    const { cancel, order, saved, tx } = build();
+    let savedInside = 0;
+    jest.mocked(withStockEventEdits).mockImplementation(async (_tx, _input, fn) => {
+      order.push('event lock');
+      const result = await fn();
+      savedInside = saved.length;
+
+      return result;
+    });
+
+    await cancel({ idempotencyKey: 'key', quantity: 3 }, 'actor');
+
+    expect(withStockEventEdits).toHaveBeenLastCalledWith(
+      tx,
+      { eventIds: ['event'], work: '입고 취소', actorId: 'actor' },
+      expect.any(Function),
+    );
+    expect(order).toEqual(['event lock', 'row lock', 'row lock']);
+    expect(savedInside).toBe(1);
   });
 
   it('v2 의 가장 긴 키로도 원장 키 칸(128자)을 넘지 않는다', async () => {

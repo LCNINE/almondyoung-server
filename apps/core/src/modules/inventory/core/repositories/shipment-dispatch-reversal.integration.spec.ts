@@ -268,6 +268,21 @@ describeIfDb('shipment dispatch stock reversal (PostgreSQL integration)', () => 
         .from(wmsTables.stockLedgers)
         .where(eq(wmsTables.stockLedgers.locationId, fixture.reworkLocation.id));
       expect(ledger.qty).toBe(fixture.quantity);
+      const edits = await tx
+        .select()
+        .from(wmsTables.stockEventEdits)
+        .where(eq(wmsTables.stockEventEdits.eventId, fixture.originalEvent.id));
+      expect(edits).toEqual([
+        expect.objectContaining({
+          kind: 'delete',
+          work: '출고 회수',
+          actorId: fixture.actorId,
+          quantityBefore: fixture.quantity,
+          quantityAfter: 0,
+          stockQtyBefore: 0,
+          stockQtyAfter: fixture.quantity,
+        }),
+      ]);
       expect(recalculateSellable).not.toHaveBeenCalled();
 
       await tx.insert(wmsTables.stockReservations).values({

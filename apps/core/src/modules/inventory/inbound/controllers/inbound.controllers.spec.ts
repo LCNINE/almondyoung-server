@@ -389,3 +389,18 @@ describe('입고 취소·회송 본문 검증', () => {
     }
   });
 });
+
+describe('InboundController 취소한 사람', () => {
+  it.each(['cancelInbound', 'cancelPutaway'] as const)(
+    '%s 는 옛 계약의 요청이어도 로그인한 사람을 넘긴다',
+    async (method) => {
+      const service = { cancelInbound: jest.fn(), cancelPutaway: jest.fn() };
+      const controller = new InboundController(service as unknown as InboundService, {} as never, {} as never);
+      const dto = { lineId: randomUUID(), workLogId: randomUUID(), quantity: 1, idempotencyKey: 'key' };
+
+      await controller[method](dto, { userId: 'user' });
+
+      expect(service[method]).toHaveBeenCalledWith(dto, undefined, 'user');
+    },
+  );
+});

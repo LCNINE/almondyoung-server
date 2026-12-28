@@ -187,7 +187,7 @@ describe('StockEventStore.findEventOwner', () => {
 
     return store.findEventOwner(EVENT_ID);
   };
-  const row = { correctsEventId: null, receiptLineId: null, logType: null };
+  const row = { correctsEventId: null, reversalOfEventId: null, receiptLineId: null, logType: null };
 
   it.each([
     ['다른 기록을 고친 이벤트', [{ ...row, correctsEventId: ORIGINAL, logType: 'CANCEL' }], 'correction'],
@@ -195,6 +195,8 @@ describe('StockEventStore.findEventOwner', () => {
     ['입고 취소가 만든 이벤트', [{ ...row, logType: 'CANCEL' }], 'receipt'],
     ['회송이 만든 이벤트', [{ ...row, logType: 'RETURN' }], 'receipt'],
     ['적치 이벤트', [{ ...row, logType: 'PUTAWAY' }], 'putaway'],
+    ['적치 취소가 만든 이벤트', [{ ...row, reversalOfEventId: ORIGINAL, logType: 'PUTAWAY' }], 'putaway'],
+    ['재고 조정을 되돌린 이벤트', [{ ...row, reversalOfEventId: ORIGINAL }], 'reversal'],
     ['일반 재고 조정', [row], null],
     ['없는 이벤트', [], null],
   ])('%s', async (_name, rows, expected) => {

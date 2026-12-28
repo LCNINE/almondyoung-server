@@ -89,8 +89,8 @@ type CreateEventInput = {
   supplierId?: string | null;
 };
 
-/** correction: 다른 기록을 고친 이벤트, receipt: 입고·입고 취소·회송, putaway: 적치·적치 취소 */
-export type StockEventOwner = 'correction' | 'receipt' | 'putaway';
+/** correction: 다른 기록을 고친 이벤트, receipt: 입고·입고 취소·회송, putaway: 적치·적치 취소, reversal: 그 밖의 취소가 만든 이벤트 */
+export type StockEventOwner = 'correction' | 'receipt' | 'putaway' | 'reversal';
 
 @Injectable()
 export class StockEventStore {
@@ -687,7 +687,12 @@ export class StockEventStore {
       const lines = wmsTables.inboundReceiptLines;
       const logs = wmsTables.inboundWorkLogs;
       const rows = await trx
-        .select({ correctsEventId: events.correctsEventId, receiptLineId: lines.id, logType: logs.type })
+        .select({
+          correctsEventId: events.correctsEventId,
+          reversalOfEventId: events.reversalOfEventId,
+          receiptLineId: lines.id,
+          logType: logs.type,
+        })
         .from(events)
         .leftJoin(lines, eq(lines.eventId, events.id))
         .leftJoin(logs, or(eq(logs.eventId, events.id), eq(logs.cancelEventId, events.id)))
@@ -698,6 +703,7 @@ export class StockEventStore {
         return 'receipt';
       }
       if (rows.some((row) => row.logType === 'PUTAWAY')) return 'putaway';
+      if (rows.some((row) => row.reversalOfEventId !== null)) return 'reversal';
 
       return null;
     }, tx);

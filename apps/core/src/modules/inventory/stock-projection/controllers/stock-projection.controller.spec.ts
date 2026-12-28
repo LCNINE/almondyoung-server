@@ -101,3 +101,17 @@ describe('StockProjectionController expected-arrivals include', () => {
     expect(listExpectedArrivals).toHaveBeenNthCalledWith(2, warehouseId, { includeShipments: true });
   });
 });
+
+describe('StockProjectionController.cancelStockEvent', () => {
+  it.each([
+    [{ userId: 'user' }, 'user'],
+    [undefined, undefined],
+  ])('취소한 사람을 함께 넘긴다: %j', async (user, actorId) => {
+    const cancelEvent = jest.fn();
+    const controller = new StockProjectionController({ cancelEvent } as never, createCheckpointsForTesting());
+
+    await controller.cancelStockEvent('event', '사유', user);
+
+    expect(cancelEvent).toHaveBeenCalledWith('event', '사유', actorId);
+  });
+});

@@ -54,11 +54,9 @@ describeIfDb('InboundShipmentReceivingManager (DB integration)', () => {
         recalculateAndPublishForSkus: draftRecalc,
       } as never),
       reader: new InboundShipmentReader(dbService, matcher),
-      receiving: new InboundShipmentReceivingManager(
-        kernel,
-        new InventoryIdempotencyService(dbService),
-        { recalculateAndPublishForSkus } as never,
-      ),
+      receiving: new InboundShipmentReceivingManager(kernel, new InventoryIdempotencyService(dbService), {
+        recalculateAndPublishForSkus,
+      } as never),
       recalculateAndPublishForSkus,
     };
   }
@@ -1072,6 +1070,23 @@ describeIfDb('InboundShipmentReceivingManager (DB integration)', () => {
       const result = await built.receiving.cancelBoxReceipt(s.shipmentId, box, request, ACTOR, trx);
 
       expect(result).toMatchObject({ boxId: box, shipmentStatus: 'expected' });
+      const edits = () =>
+        trx
+          .select({
+            kind: wmsTables.stockEventEdits.kind,
+            work: wmsTables.stockEventEdits.work,
+            quantityBefore: wmsTables.stockEventEdits.quantityBefore,
+            quantityAfter: wmsTables.stockEventEdits.quantityAfter,
+            stockQtyAfter: wmsTables.stockEventEdits.stockQtyAfter,
+          })
+          .from(wmsTables.stockEventEdits)
+          .where(eq(wmsTables.stockEventEdits.warehouseIdBefore, f.warehouseId))
+          .orderBy(wmsTables.stockEventEdits.quantityBefore);
+      const canceled = { kind: 'delete', work: '상자 입고 취소', quantityAfter: 0, stockQtyAfter: 0 };
+      expect(await edits()).toEqual([
+        { ...canceled, quantityBefore: 5 },
+        { ...canceled, quantityBefore: 20 },
+      ]);
       expect(await boxRow(trx, box)).toMatchObject({ status: 'open', receiptId: null, receivedAt: null });
       const receiptLines = await trx
         .select()
@@ -1090,6 +1105,7 @@ describeIfDb('InboundShipmentReceivingManager (DB integration)', () => {
 
       // 같은 키 재시도는 같은 응답
       expect(await built.receiving.cancelBoxReceipt(s.shipmentId, box, { ...request }, ACTOR, trx)).toEqual(result);
+      expect(await edits()).toHaveLength(2);
       // 열린 상자를 또 취소하면 409
       await expect(built.receiving.cancelBoxReceipt(s.shipmentId, box, cancelDto(), ACTOR, trx)).rejects.toBeInstanceOf(
         ConflictError,
@@ -1519,8 +1535,8 @@ describeIfDb('InboundShipmentReceivingManager (DB integration)', () => {
         const { sql: text, params } = dialect.sqlToQuery(query.getSQL());
         if (text.includes('pg_advisory_xact_lock')) {
           const key = String(params[0]);
-          // 요청 키 잠금은 같은 키끼리만 줄을 세운다 — 재고·품목 잠금 순서와 상관없다
-          if (!key.startsWith('operation-key:'))
+          // 요청 키와 기록 수정 잠금은 같은 키끼리만 줄을 세운다 — 재고·품목 잠금 순서와 상관없다
+          if (!key.startsWith('operation-key:') && !key.startsWith('stock_event_edit:'))
             log.push(key.includes(':') ? `stock:${key}` : `variant:${key}`);
         }
       }

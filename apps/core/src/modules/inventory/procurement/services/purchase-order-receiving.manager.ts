@@ -7,6 +7,7 @@ import { DbTx, wmsSchema, wmsTables } from '../../schema/inventory.schema';
 import type { PurchaseOrder, PurchaseOrderLine } from '../../schema/inventory.schema';
 import { InboundReceiptKernel, type RecordArrivalResult } from '../../inbound/kernel/inbound-receipt.kernel';
 import { InventoryIdempotencyService } from '../../core/services/inventory-idempotency.service';
+import { withStockEventEdits } from '../../core/services/stock-event-edits';
 import { PurchaseOrderResponse } from '../dto/purchase-order.dto';
 import { PurchaseOrderInspectionDto } from '../dto/purchase-order/purchase-order-response.dto';
 import {
@@ -36,7 +37,7 @@ import { ProductSellableQuantityService } from '../../product-sellable-quantity/
 /**
  * 발주 수령 정산. 현장 작업(회차·원장)은 입고 커널에 맡기고 발주 라인 카운터와 링크를 원자적으로 갱신한다.
  *
- * 잠금 순서는 발주 행 FOR UPDATE → 요청 라인 FOR UPDATE(sku_id 오름차순) → 커널의 회차 라인 FOR UPDATE →
+ * 잠금 순서는 (취소면 재고 기록의 수정 잠금 →) 발주 행 FOR UPDATE → 요청 라인 FOR UPDATE(sku_id 오름차순) → 커널의 회차 라인 FOR UPDATE →
  * 회차 헤더 FOR NO KEY UPDATE다. 모든 public 메서드는 전달받은 tx를 마지막 인자로 전파한다.
  */
 @Injectable()
@@ -261,34 +262,41 @@ export class PurchaseOrderReceivingManager {
         ? warehouseRequest({ ...dto, receiptLineId } as CancelPurchaseOrderReceiptLineDto, actorId)
         : { receiptLineId, ...(quantity !== undefined && { quantity }) },
       async (trx) => {
+        const links = wmsTables.purchaseOrderReceiptLines;
+        const receiptLines = wmsTables.inboundReceiptLines;
         const [link] = await trx
-          .select()
-          .from(wmsTables.purchaseOrderReceiptLines)
-          .where(eq(wmsTables.purchaseOrderReceiptLines.receiptLineId, receiptLineId))
+          .select({ poId: links.poId, skuId: links.skuId, eventId: receiptLines.eventId })
+          .from(links)
+          .innerJoin(receiptLines, eq(receiptLines.id, links.receiptLineId))
+          .where(eq(links.receiptLineId, receiptLineId))
           .limit(1);
         if (!link) throw new NotFoundError('발주 입고 라인이 아닙니다');
 
-        await this.lockHeader(trx, link.poId);
-        const [line] = await this.lockLines(trx, link.poId, [link.skuId]);
-        if (!line) throw new Error(`linked purchase order line vanished: ${link.poId}/${link.skuId}`);
-        const cancelled = await this.kernel.cancelLine(
-          {
-            receiptLineId,
-            quantity,
-            eventKey: `${endpoint}:${dto.idempotencyKey}`,
-            expected: { source: 'purchase_order' },
-          },
-          trx,
-        );
-        await trx
-          .update(wmsTables.purchaseOrderLines)
-          .set({ receivedQty: line.receivedQty - cancelled.quantity })
-          .where(
-            and(eq(wmsTables.purchaseOrderLines.poId, link.poId), eq(wmsTables.purchaseOrderLines.skuId, link.skuId)),
+        const edit = { eventIds: link.eventId ? [link.eventId] : [], work: '입고 취소' as const, actorId };
+
+        return withStockEventEdits(trx, edit, async () => {
+          await this.lockHeader(trx, link.poId);
+          const [line] = await this.lockLines(trx, link.poId, [link.skuId]);
+          if (!line) throw new Error(`linked purchase order line vanished: ${link.poId}/${link.skuId}`);
+          const cancelled = await this.kernel.cancelLine(
+            {
+              receiptLineId,
+              quantity,
+              eventKey: `${endpoint}:${dto.idempotencyKey}`,
+              expected: { source: 'purchase_order' },
+            },
+            trx,
           );
-        await this.headerDeriver.refresh(link.poId, trx);
-        await this.productSellableQuantity.recalculateAndPublishForSkus([link.skuId], trx);
-        return { poId: link.poId, skuId: link.skuId, quantity: cancelled.quantity, receiptLineId };
+          await trx
+            .update(wmsTables.purchaseOrderLines)
+            .set({ receivedQty: line.receivedQty - cancelled.quantity })
+            .where(
+              and(eq(wmsTables.purchaseOrderLines.poId, link.poId), eq(wmsTables.purchaseOrderLines.skuId, link.skuId)),
+            );
+          await this.headerDeriver.refresh(link.poId, trx);
+          await this.productSellableQuantity.recalculateAndPublishForSkus([link.skuId], trx);
+          return { poId: link.poId, skuId: link.skuId, quantity: cancelled.quantity, receiptLineId };
+        });
       },
       tx,
     );

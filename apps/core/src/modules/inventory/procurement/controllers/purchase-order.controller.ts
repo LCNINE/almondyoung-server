@@ -1,4 +1,8 @@
-import { WarehouseActor, warehouseOperationContext } from '../../core/services/warehouse-operation-contract';
+import {
+  WarehouseActor,
+  warehouseActorId,
+  warehouseOperationContext,
+} from '../../core/services/warehouse-operation-contract';
 import {
   Controller,
   Post,
@@ -336,7 +340,7 @@ export class PurchaseOrderController {
       receiptLineId,
       dto,
       undefined,
-      warehouseOperationContext(dto, user, headerKey),
+      warehouseOperationContext(dto, user, headerKey) ?? warehouseActorId(user),
     );
   }
 

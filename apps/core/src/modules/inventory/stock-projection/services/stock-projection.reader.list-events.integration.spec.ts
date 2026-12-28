@@ -232,7 +232,12 @@ describeIfDb('StockProjectionReader.listWarehouseEvents (PostgreSQL, rollback-on
       ]);
 
       await expect(
-        new StockProjectionManager(ambientDbService(tx), eventStore).cancelEvent(received.id, 'test', tx),
+        new StockProjectionManager(ambientDbService(tx), eventStore, {} as never).cancelEvent(
+          received.id,
+          'test',
+          undefined,
+          tx,
+        ),
       ).rejects.toThrow('입고 기록은 입고 화면에서 취소해 주세요');
     });
   });

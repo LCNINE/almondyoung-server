@@ -5,6 +5,7 @@ import { BadRequestError, ConflictError } from '@app/shared';
 import { DbTx, wmsTables } from '../../schema/inventory.schema';
 import type { InboundShipment, InboundShipmentLine } from '../../schema/inventory.schema';
 import { InboundReceiptKernel } from '../../inbound/kernel/inbound-receipt.kernel';
+import { withStockEventEdits } from '../../core/services/stock-event-edits';
 import { InventoryIdempotencyService } from '../../core/services/inventory-idempotency.service';
 import { warehouseEndpoint, warehouseRequest } from '../../core/services/warehouse-operation-contract';
 import { ProductSellableQuantityService } from '../../product-sellable-quantity/services/product-sellable-quantity.service';
@@ -44,7 +45,7 @@ type BoxLine = Pick<InboundShipmentLine, 'id' | 'kind' | 'skuId' | 'rowNumber' |
 /**
  * 상자 확정 — 센 만큼 입고 커널로 RECEIVE 한다 (spec §8.2·§8.7).
  *
- * 잠금 순서: 선적 행 → 상자 행(`FOR UPDATE`) → 커널(회차 라인·원장). 커널은 문서 행을 잠그지 않는다.
+ * 잠금 순서: (취소면 재고 기록의 수정 잠금 →) 선적 행 → 상자 행(`FOR UPDATE`) → 커널(회차 라인·원장). 커널은 문서 행을 잠그지 않는다.
  * 확정은 커널 앞에서 (sku, 창고) → 품목을 미리 잡고(커널 `recordArrival` 과 같은 순서), 확정 취소는 아무것도
  * 미리 잡지 않는다(커널 `cancelLine`·`putaway` 는 회차 라인을 먼저 잡는다).
  * 한 상자의 확정은 멱등 키 하나로 한 번만 일어난다 — 같은 키 재시도는 같은 응답, 다른 키는 상자가
@@ -203,89 +204,94 @@ export class InboundShipmentReceivingManager {
       dto.idempotencyKey,
       warehouseRequest(request, actorId),
       async (trx) => {
-        const shipment = await lockInboundShipment(trx, shipmentId);
-        const box = await lockInboundShipmentBox(trx, shipmentId, boxId);
-        if (box.status !== 'received') throw new ConflictError(`확정되지 않은 상자입니다: ${box.label}`);
-        if (shipment.status !== 'receiving' && shipment.status !== 'closed') {
-          throw new ConflictError('입고 중이거나 끝난 선적의 상자만 확정을 취소할 수 있습니다.');
-        }
+        // 문서보다 기록을 먼저 잠근다. 그 사이 상자가 바뀌었는지는 상자를 잠근 뒤 다시 확인한다.
+        const eventIds = (await this.liveReceiptLines(trx, boxId)).flatMap(({ eventId }) => (eventId ? [eventId] : []));
 
-        const live = await trx
-          .select({ id: wmsTables.inboundShipmentBoxCounts.id })
-          .from(wmsTables.inboundShipmentBoxCounts)
-          .where(
-            and(
-              eq(wmsTables.inboundShipmentBoxCounts.boxId, boxId),
-              isNull(wmsTables.inboundShipmentBoxCounts.canceledAt),
-            ),
-          )
-          .orderBy(asc(wmsTables.inboundShipmentBoxCounts.id));
-        const ledger = await trx
-          .select({
-            receiptLineId: wmsTables.inboundReceiptLines.id,
-            skuId: wmsTables.inboundReceiptLines.skuId,
-          })
-          .from(wmsTables.inboundShipmentBoxCounts)
-          .innerJoin(
-            wmsTables.inboundReceiptLines,
-            eq(wmsTables.inboundReceiptLines.id, wmsTables.inboundShipmentBoxCounts.receiptLineId),
-          )
-          .where(
-            and(
-              eq(wmsTables.inboundShipmentBoxCounts.boxId, boxId),
-              isNull(wmsTables.inboundShipmentBoxCounts.canceledAt),
-            ),
+        return withStockEventEdits(trx, { eventIds, work: '상자 입고 취소', actorId }, async () => {
+          const shipment = await lockInboundShipment(trx, shipmentId);
+          const box = await lockInboundShipmentBox(trx, shipmentId, boxId);
+          if (box.status !== 'received') throw new ConflictError(`확정되지 않은 상자입니다: ${box.label}`);
+          if (shipment.status !== 'receiving' && shipment.status !== 'closed') {
+            throw new ConflictError('입고 중이거나 끝난 선적의 상자만 확정을 취소할 수 있습니다.');
+          }
+
+          const live = await trx
+            .select({ id: wmsTables.inboundShipmentBoxCounts.id })
+            .from(wmsTables.inboundShipmentBoxCounts)
+            .where(
+              and(
+                eq(wmsTables.inboundShipmentBoxCounts.boxId, boxId),
+                isNull(wmsTables.inboundShipmentBoxCounts.canceledAt),
+              ),
+            )
+            .orderBy(asc(wmsTables.inboundShipmentBoxCounts.id));
+          const ledger = await this.liveReceiptLines(trx, boxId);
+
+          if (ledger.some(({ eventId }) => eventId && !eventIds.includes(eventId))) {
+            throw new ConflictError('방금 이 상자의 입고가 바뀌었어요. 새로 불러온 뒤 다시 해 주세요');
+          }
+
+          // 사람이 닫은 선적의 확정 취소는 상태가 «닫힘» 에서 풀려 줄 전체의 «오는 중» 이 다시 켜진다
+          const wasManuallyClosed = shipment.status === 'closed' && shipment.closedReason !== null;
+          const reachedSkuIds = wasManuallyClosed ? await shipmentSkuIds(trx, shipmentId) : await boxSkuIds(trx, boxId);
+          // 취소는 재고·품목을 미리 잡지 않는다 — 커널 `cancelLine` 은 회차 라인 → RECEIVE 이벤트 → 재고 순,
+          // `putaway` 는 회차 라인 → 재고 순으로 잡는다. 여기서 재고·품목을 먼저 잡으면 동시 적치와 순서가 뒤집혀
+          // 교착한다. 품목 잠금은 커널 뒤 재계산이 정렬 순으로 잡는다.
+
+          // 커널은 SKU 순으로 부른다 — 도착이 (sku, 창고) 락을 미리 잡는 순서와 같아야 교차 교착이 없다
+          const canceledSkuIds = new Set<string>();
+          const receiptLines = orderReceiptLinesForCancel(ledger);
+          // 품목마다 «상자 → 재고» 로 잠그면 앞 품목의 재고를 쥔 채 다음 품목의 상자를 잠근다 — 재고를 잃을 상자를 한 번에 먼저 잠근다
+          await this.kernel.lockBoxesForCancel(
+            receiptLines.map(({ receiptLineId }) => receiptLineId),
+            trx,
           );
+          for (const { receiptLineId } of receiptLines) {
+            const line = await this.kernel.cancelLine({ receiptLineId, expected: { source: 'inbound_shipment' } }, trx);
+            canceledSkuIds.add(line.skuId);
+          }
 
-        // 사람이 닫은 선적의 확정 취소는 상태가 «닫힘» 에서 풀려 줄 전체의 «오는 중» 이 다시 켜진다
-        const wasManuallyClosed = shipment.status === 'closed' && shipment.closedReason !== null;
-        const reachedSkuIds = wasManuallyClosed ? await shipmentSkuIds(trx, shipmentId) : await boxSkuIds(trx, boxId);
-        // 취소는 재고·품목을 미리 잡지 않는다 — 커널 `cancelLine` 은 회차 라인 → RECEIVE 이벤트 → 재고 순,
-        // `putaway` 는 회차 라인 → 재고 순으로 잡는다. 여기서 재고·품목을 먼저 잡으면 동시 적치와 순서가 뒤집혀
-        // 교착한다. 품목 잠금은 커널 뒤 재계산이 정렬 순으로 잡는다.
-
-        // 커널은 SKU 순으로 부른다 — 도착이 (sku, 창고) 락을 미리 잡는 순서와 같아야 교차 교착이 없다
-        const canceledSkuIds = new Set<string>();
-        const receiptLines = orderReceiptLinesForCancel(ledger);
-        // 품목마다 «상자 → 재고» 로 잠그면 앞 품목의 재고를 쥔 채 다음 품목의 상자를 잠근다 — 재고를 잃을 상자를 한 번에 먼저 잠근다
-        await this.kernel.lockBoxesForCancel(
-          receiptLines.map(({ receiptLineId }) => receiptLineId),
-          trx,
-        );
-        for (const { receiptLineId } of receiptLines) {
-          const line = await this.kernel.cancelLine({ receiptLineId, expected: { source: 'inbound_shipment' } }, trx);
-          canceledSkuIds.add(line.skuId);
-        }
-
-        const now = new Date();
-        const canceledCountIds = live.map((c) => c.id);
-        if (canceledCountIds.length > 0) {
+          const now = new Date();
+          const canceledCountIds = live.map((c) => c.id);
+          if (canceledCountIds.length > 0) {
+            await trx
+              .update(wmsTables.inboundShipmentBoxCounts)
+              .set({ canceledAt: now, canceledBy: actorId })
+              .where(inArray(wmsTables.inboundShipmentBoxCounts.id, canceledCountIds));
+          }
           await trx
-            .update(wmsTables.inboundShipmentBoxCounts)
-            .set({ canceledAt: now, canceledBy: actorId })
-            .where(inArray(wmsTables.inboundShipmentBoxCounts.id, canceledCountIds));
-        }
-        await trx
-          .update(wmsTables.inboundShipmentBoxes)
-          .set({
-            status: 'open',
-            receiptId: null,
-            receivedAt: null,
-            receivedBy: null,
-            version: sql`${wmsTables.inboundShipmentBoxes.version} + 1`,
-          })
-          .where(eq(wmsTables.inboundShipmentBoxes.id, boxId));
+            .update(wmsTables.inboundShipmentBoxes)
+            .set({
+              status: 'open',
+              receiptId: null,
+              receivedAt: null,
+              receivedBy: null,
+              version: sql`${wmsTables.inboundShipmentBoxes.version} + 1`,
+            })
+            .where(eq(wmsTables.inboundShipmentBoxes.id, boxId));
 
-        const shipmentStatus = await refreshInboundShipmentStatus(trx, shipmentId, shipment.status, actorId, now);
+          const shipmentStatus = await refreshInboundShipmentStatus(trx, shipmentId, shipment.status, actorId, now);
 
-        const affectedSkuIds = new Set<string>([...canceledSkuIds, ...reachedSkuIds]);
-        if (affectedSkuIds.size > 0) {
-          await this.productSellableQuantity.recalculateAndPublishForSkus([...affectedSkuIds], trx);
-        }
-        return { boxId, shipmentStatus, canceledCountIds };
+          const affectedSkuIds = new Set<string>([...canceledSkuIds, ...reachedSkuIds]);
+          if (affectedSkuIds.size > 0) {
+            await this.productSellableQuantity.recalculateAndPublishForSkus([...affectedSkuIds], trx);
+          }
+          return { boxId, shipmentStatus, canceledCountIds };
+        });
       },
       tx,
     );
+  }
+
+  private liveReceiptLines(trx: DbTx, boxId: string) {
+    const counts = wmsTables.inboundShipmentBoxCounts;
+    const lines = wmsTables.inboundReceiptLines;
+
+    return trx
+      .select({ receiptLineId: lines.id, skuId: lines.skuId, eventId: lines.eventId })
+      .from(counts)
+      .innerJoin(lines, eq(lines.id, counts.receiptLineId))
+      .where(and(eq(counts.boxId, boxId), isNull(counts.canceledAt)));
   }
 
   /**

@@ -508,13 +508,15 @@ describeIfDb('InboundReceiptKernel (PostgreSQL integration)', () => {
           .from(wmsTables.stockEvents)
           .where(eq(wmsTables.stockEvents.idempotencyKey, returnKey));
         const before = await read();
-        const { dbService, eventStore } = buildWiring(db);
-        const projection = new StockProjectionManager(dbService, eventStore);
+        const { dbService, eventStore, command } = buildWiring(db);
+        const projection = new StockProjectionManager(dbService, eventStore, command);
 
-        await expect(projection.cancelEvent(cancelled.eventId, 'test', tx)).rejects.toThrow(
+        await expect(projection.cancelEvent(cancelled.eventId, 'test', undefined, tx)).rejects.toThrow(
           CORRECTION_EVENT_CANCEL_MESSAGE,
         );
-        await expect(projection.cancelEvent(returned.id, 'test', tx)).rejects.toThrow(RECEIPT_EVENT_CANCEL_MESSAGE);
+        await expect(projection.cancelEvent(returned.id, 'test', undefined, tx)).rejects.toThrow(
+          RECEIPT_EVENT_CANCEL_MESSAGE,
+        );
         expect(await read()).toEqual(before);
       });
     });
