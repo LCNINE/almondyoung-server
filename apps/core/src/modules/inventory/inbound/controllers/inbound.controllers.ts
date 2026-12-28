@@ -11,6 +11,7 @@ import { InboundService } from '../services/inbound.service';
 import { InboundReceiptStateReader } from '../services/inbound-receipt-state.reader';
 import { ReceiptLineState } from '../dto/inbound-receipt-state.dto';
 import { InboundPutawayReader } from '../services/inbound-putaway.reader';
+import { UUID_PATTERN } from '../../stock-projection/dto/stock-summary-by-group.dto';
 import {
   SimpleInboundDto,
   IndividualInboundDto,
@@ -114,7 +115,7 @@ export class InboundController {
     @Query('warehouseId') warehouseId?: string,
   ): Promise<ReceiptLineState> {
     if (typeof lineId !== 'string' || !isUUID(lineId)) throw new BadRequestException('lineId must be a UUID');
-    if (typeof warehouseId !== 'string' || !isUUID(warehouseId))
+    if (typeof warehouseId !== 'string' || !UUID_PATTERN.test(warehouseId))
       throw new BadRequestException('warehouseId must be a UUID');
     // The reader compares the actual receipt warehouse, including canceled/voided lines.
     return this.receiptStateReader.getLineState({ lineId, warehouseId });

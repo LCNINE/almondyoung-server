@@ -308,17 +308,19 @@ describe('InboundController receipt line state contract', () => {
       await expect(controller.getReceiptLineState(randomUUID(), value as string)).rejects.toThrow(BadRequestException);
     },
   );
-  it('reads a line directly without requiring receiptId', async () => {
-    const lineId = randomUUID(),
-      warehouseId = randomUUID();
-    const state = { lineId, warehouseId, source: 'purchase_order', canceledQty: 3, pendingQty: 0 };
-    const controller = new InboundController(
-      {} as never,
-      {} as never,
-      { getLineState: () => Promise.resolve(state) } as never,
-    );
-    expect(await controller.getReceiptLineState(lineId, warehouseId)).toEqual(state);
-  });
+  it.each([randomUUID(), '00000000-0000-0000-0000-000000000001'])(
+    'reads a line in warehouse %s',
+    async (warehouseId) => {
+      const lineId = randomUUID();
+      const state = { lineId, warehouseId, source: 'purchase_order', canceledQty: 3, pendingQty: 0 };
+      const controller = new InboundController(
+        {} as never,
+        {} as never,
+        { getLineState: () => Promise.resolve(state) } as never,
+      );
+      expect(await controller.getReceiptLineState(lineId, warehouseId)).toEqual(state);
+    },
+  );
   it('rejects malformed origin filters', async () => {
     const controller = new InboundController({} as never, {} as never, {} as never);
     await expect(controller.listPutawayPending(randomUUID(), undefined, undefined, undefined, 'bad')).rejects.toThrow(
