@@ -1537,6 +1537,7 @@ export const stockEvents = pgTable(
     eventStatus: eventStatusEnum('event_status').notNull().default('POSTED'),
     reversalOfEventId: uuid('reversal_of_event_id'),
     voidedByEventId: uuid('voided_by_event_id'),
+    correctsEventId: uuid('corrects_event_id'),
     reason: varchar('reason', { length: 255 }),
   },
   (t) => ({
@@ -1548,6 +1549,11 @@ export const stockEvents = pgTable(
     uqReversalOfEvent: uniqueIndex('uq_stock_events_reversal_of_event')
       .on(t.reversalOfEventId)
       .where(sql`${t.reversalOfEventId} IS NOT NULL`),
+    ixCorrects: index('ix_stock_events_corrects')
+      .on(t.correctsEventId)
+      .where(sql`${t.correctsEventId} IS NOT NULL`),
+    ixOccurred: index('ix_stock_events_occurred').on(t.occurredAt),
+    ixRecorded: index('ix_stock_events_recorded').on(t.recordedAt),
     ckQtyPositive: check('ck_events_qty_positive', sql`${t.quantity} > 0`),
     ckStatesDifferent: check(
       'ck_events_states_diff',
@@ -1564,6 +1570,63 @@ export const stockEvents = pgTable(
       'ck_events_toloc_has_wh',
       sql`(${t.toLocationId} is null) or (${t.toWarehouseId} is not null)`,
     ),
+  }),
+);
+
+export const stockEventDetails = pgTable('stock_event_details', {
+  eventId: uuid('event_id')
+    .primaryKey()
+    .references(() => stockEvents.id, { onDelete: 'cascade' }),
+  unitCost: integer('unit_cost'),
+  supplierId: uuid('supplier_id').references(() => suppliers.id, { onDelete: 'set null' }),
+  memo: varchar('memo', { length: 255 }),
+  inProgress: boolean('in_progress').notNull().default(false),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const stockEventNotes = pgTable(
+  'stock_event_notes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    eventId: uuid('event_id')
+      .notNull()
+      .references(() => stockEvents.id, { onDelete: 'cascade' }),
+    memo: varchar('memo', { length: 255 }).notNull(),
+    actorId: uuid('actor_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    ixEvent: index('ix_stock_event_notes_event').on(t.eventId),
+  }),
+);
+
+export const stockEventEdits = pgTable(
+  'stock_event_edits',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    eventId: uuid('event_id')
+      .notNull()
+      .references(() => stockEvents.id, { onDelete: 'cascade' }),
+    kind: varchar('kind', { length: 8 }).$type<'edit' | 'delete'>().notNull(),
+    work: varchar('work', { length: 32 }).notNull(),
+    actorId: uuid('actor_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+
+    warehouseIdBefore: uuid('warehouse_id_before').references(() => warehouses.id),
+    warehouseIdAfter: uuid('warehouse_id_after').references(() => warehouses.id),
+    supplierIdBefore: uuid('supplier_id_before').references(() => suppliers.id, { onDelete: 'set null' }),
+    supplierIdAfter: uuid('supplier_id_after').references(() => suppliers.id, { onDelete: 'set null' }),
+    quantityBefore: integer('quantity_before').notNull(),
+    quantityAfter: integer('quantity_after').notNull(),
+    unitCostBefore: integer('unit_cost_before'),
+    unitCostAfter: integer('unit_cost_after'),
+    stockQtyBefore: integer('stock_qty_before'),
+    stockQtyAfter: integer('stock_qty_after'),
+  },
+  (t) => ({
+    ixKindTime: index('ix_stock_event_edits_kind_time').on(t.kind, t.createdAt),
+    ixEvent: index('ix_stock_event_edits_event').on(t.eventId, t.createdAt),
+    ckKind: check('ck_stock_event_edits_kind', sql`${t.kind} in ('edit','delete')`),
   }),
 );
 
@@ -5157,6 +5220,9 @@ export const wmsTables = {
   locations,
   stockJournals,
   stockEvents,
+  stockEventDetails,
+  stockEventNotes,
+  stockEventEdits,
   stockLedgers,
   productMatchings,
   productVariantSkuLinks,
@@ -6316,6 +6382,11 @@ export type NewStockJournal = InferInsertModel<typeof stockJournals>;
 
 export type StockEvent = InferSelectModel<typeof stockEvents>;
 export type NewStockEvent = InferInsertModel<typeof stockEvents>;
+
+export type StockEventDetail = InferSelectModel<typeof stockEventDetails>;
+export type StockEventNote = InferSelectModel<typeof stockEventNotes>;
+export type StockEventEdit = InferSelectModel<typeof stockEventEdits>;
+export type NewStockEventEdit = InferInsertModel<typeof stockEventEdits>;
 
 export type StockLedger = InferSelectModel<typeof stockLedgers>;
 export type NewStockLedger = InferInsertModel<typeof stockLedgers>;

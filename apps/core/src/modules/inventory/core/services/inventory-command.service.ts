@@ -73,6 +73,9 @@ export class InventoryCommandService {
       journalId?: string;
       /** 부르는 쪽(입고 커널)이 이 입고로 배정이 바뀔 상자를 이미 잠갔다 — 이벤트별 상자 잠금을 건너뛴다 */
       allocationBoxesLockedByCaller?: true;
+      correctsEventId?: string;
+      unitCost?: number | null;
+      supplierId?: string | null;
     },
     tx?: DbTx,
   ) {
@@ -117,6 +120,9 @@ export class InventoryCommandService {
           occurredAt: input.occurredAt ?? new Date(),
           idempotencyKey: input.idempotencyKey,
           reason: input.reason,
+          correctsEventId: input.correctsEventId,
+          unitCost: input.unitCost,
+          supplierId: input.supplierId,
           journalId: input.journalId,
           allocationBoxesLockedByCaller: input.allocationBoxesLockedByCaller,
         },
@@ -522,6 +528,7 @@ export class InventoryCommandService {
       idempotencyKey?: string;
       reason?: string;
       expectedQuantity?: number;
+      correctsEventId?: string;
     },
     tx?: DbTx,
   ) {
@@ -588,6 +595,7 @@ export class InventoryCommandService {
           occurredAt: input.occurredAt ?? new Date(),
           idempotencyKey: input.idempotencyKey,
           reason: input.reason,
+          correctsEventId: input.correctsEventId,
         },
         trx,
       );
@@ -617,6 +625,7 @@ export class InventoryCommandService {
       bypassReservationGuard?: boolean; // 실사·파손 등 물리적 사실만 true
       expectedQuantity?: number;
       repeatCheck?: { knownEventIds: string[] };
+      correctsEventId?: string;
     },
     tx?: DbTx,
   ) {
@@ -738,6 +747,7 @@ export class InventoryCommandService {
           occurredAt: input.occurredAt ?? new Date(),
           idempotencyKey: input.idempotencyKey,
           reason: input.reason,
+          correctsEventId: input.correctsEventId,
         },
         trx,
       );

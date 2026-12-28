@@ -15,6 +15,7 @@ import { assertInboundOriginRemovalAllowed } from '../../shared/availability/inb
 import { assertReservationInvariant } from '../../shared/locks/reservation-invariant';
 import { BatchControlledStockGuard, BatchSessionDispatchAuthorization } from '../services/batch-controlled-stock.guard';
 import { warehouseIdOf } from '../../../fulfillment/shipment/shipment-owner';
+import { skuUnitCosts } from '../../shared/sku-unit-costs';
 import { StockAllocationPort, StockKeyRef } from '../../shared/ports/stock-allocation.port';
 import { onHandChangesOf, onHandKeysOf, OnHandSides, recalculationChangesOf } from './stock-event-on-hand-keys';
 
@@ -81,6 +82,11 @@ type CreateEventInput = {
   allocationBoxesLockedByCaller?: true;
   /** 이미 쓴 멱등 키면 옛 이벤트를 돌려주지 않고 409 — 카운터·기록을 함께 쓰는 쪽이 재고 이동 없이 커밋하지 않게 한다. */
   requireNewEvent?: true;
+  /** 이미 있는 기록을 고치는 이벤트다 — 단가와 공급처는 원래 기록이 갖고 있다. */
+  correctsEventId?: string;
+  /** 안 넘기면 지금 공급가를 저장한다. null 은 단가를 모른다는 뜻이라 채우지 않는다. */
+  unitCost?: number | null;
+  supplierId?: string | null;
 };
 
 @Injectable()
@@ -131,6 +137,7 @@ export class StockEventStore {
           occurredAt: input.occurredAt,
           idempotencyKey: input.idempotencyKey,
           eventStatus: 'POSTED', // MVP 기본값
+          correctsEventId: input.correctsEventId ?? null,
           reason: input.reason ?? null,
         })
         .onConflictDoNothing({ target: wmsTables.stockEvents.idempotencyKey }) // 멱등
@@ -152,6 +159,10 @@ export class StockEventStore {
           return existing ?? null;
         }
         return null;
+      }
+
+      if (!event.correctsEventId) {
+        await this.saveEventDetails(event, input, trx);
       }
 
       // 잠금 순서(설계 §10): 상자 → (SKU, 창고). 이 이벤트로 배정이 바뀔 상자를 재고 잠금보다 먼저 잡는다(표시가 있으면 부르는 쪽이 이미 했다) —
@@ -192,6 +203,23 @@ export class StockEventStore {
       this.logger.debug(`Created ${event.transitionType} ev#${event.id} sku=${event.skuId} qty=${event.quantity}`);
       return event;
     }, tx);
+  }
+
+  private async saveEventDetails(
+    event: StockEventRow,
+    input: Pick<CreateEventInput, 'unitCost' | 'supplierId'>,
+    tx: DbTx,
+  ): Promise<void> {
+    let unitCost = input.unitCost;
+
+    if (unitCost === undefined) {
+      const [supplyPrice] = await skuUnitCosts(tx, [event.skuId]);
+      unitCost = supplyPrice?.unitCost ?? null;
+    }
+
+    await tx
+      .insert(wmsTables.stockEventDetails)
+      .values({ eventId: event.id, unitCost, supplierId: input.supplierId ?? null });
   }
 
   /**

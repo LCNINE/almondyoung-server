@@ -27,6 +27,7 @@ import { NotFoundError } from '@app/shared';
 import { InjectTypedDb, DbService } from '@app/db';
 import { wmsTables, wmsSchema, DbTx } from '../../schema/inventory.schema';
 import { StockEventStore } from '../../core/repositories/stock-event.store';
+import { skuUnitCosts } from '../../shared/sku-unit-costs';
 import { placeName } from '../../shared/location/place-name';
 import { GetStockQueryDto } from '../dto/get-stock-query.dto';
 import { GetStockSummaryListQueryDto, StockSummaryListItemDto } from '../dto/stock-summary-list.dto';
@@ -344,7 +345,7 @@ export class StockProjectionReader {
             )
           : undefined;
 
-      const skuCosts = trx.$with('sku_costs').as(this.skuCosts(trx));
+      const skuCosts = trx.$with('sku_costs').as(skuUnitCosts(trx));
       const skuSupplierName = trx
         .select({ name: sql<string>`min(${suppliers.name})` })
         .from(skuSuppliers)
@@ -644,7 +645,7 @@ export class StockProjectionReader {
               );
 
       const unitPrices = pageSkuIds.length === 0 ? [] : await this.singleSkuPrices(trx, pageSkuIds);
-      const unitCosts = includeCost && pageSkuIds.length > 0 ? await this.skuCosts(trx, pageSkuIds) : [];
+      const unitCosts = includeCost && pageSkuIds.length > 0 ? await skuUnitCosts(trx, pageSkuIds) : [];
       const groupSuppliers =
         pageSkuIds.length === 0
           ? []
@@ -764,30 +765,6 @@ export class StockProjectionReader {
         ];
       }),
     );
-  }
-
-  private skuCosts(trx: DbTx, skuIds?: string[]) {
-    const { productMatchings, productVariantSkuLinks } = wmsTables;
-
-    return trx
-      .select({
-        skuId: productVariantSkuLinks.skuId,
-        unitCost: sql<number | null>`max(${productMasterVersions.supplyPrice})`.mapWith(Number).as('sku_unit_cost'),
-      })
-      .from(productVariantSkuLinks)
-      .innerJoin(productMatchings, eq(productMatchings.id, productVariantSkuLinks.productMatchingId))
-      .innerJoin(productMasterVariants, eq(productMasterVariants.variantId, productMatchings.variantId))
-      .innerJoin(productMasterVersions, eq(productMasterVersions.id, productMasterVariants.versionId))
-      .innerJoin(productMasters, eq(productMasters.id, productMasterVersions.masterId))
-      .where(
-        and(
-          eq(productMasterVersions.status, 'active'),
-          isNull(productMasterVersions.deletedAt),
-          isNull(productMasters.deletedAt),
-          skuIds ? inArray(productVariantSkuLinks.skuId, skuIds) : undefined,
-        ),
-      )
-      .groupBy(productVariantSkuLinks.skuId);
   }
 
   private singleSkuPrices(trx: DbTx, skuIds: string[]) {
