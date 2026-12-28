@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, Plus, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Can } from '@/components/auth/can';
@@ -37,21 +37,26 @@ type Props = {
   value: CategoryChoice;
   names: ReadonlyMap<string, string>;
   readOnly: boolean;
+  onPrepare: () => Promise<void>;
   onChange: (change: (value: CategoryChoice) => CategoryChoice) => void;
 };
 
 function CategoryForm({
   initialName,
   categories,
+  onPrepare,
   onBack,
   onPick,
 }: {
   initialName: string;
   categories: SelectableCategory[];
+  onPrepare: () => Promise<void>;
   onBack: () => void;
   onPick: (id: string, name: string) => void;
 }) {
   const create = useCreateCategory();
+  const isCreating = useRef(false);
+  const [isBusy, setIsBusy] = useState(false);
   const [name, setName] = useState(initialName);
   const [parent, setParent] = useState(TOP_LEVEL);
   const parentId = parent === TOP_LEVEL ? null : parent;
@@ -59,7 +64,7 @@ function CategoryForm({
   async function submit() {
     const trimmed = name.trim();
 
-    if (!trimmed || create.isPending) {
+    if (!trimmed || isCreating.current) {
       return;
     }
 
@@ -76,7 +81,11 @@ function CategoryForm({
       return;
     }
 
+    isCreating.current = true;
+    setIsBusy(true);
+
     try {
+      await onPrepare();
       const created = await create.mutateAsync({ name: trimmed, parentId });
       onPick(created.id, trimmed);
       toast('카테고리를 만들고 골랐어요.');
@@ -84,6 +93,9 @@ function CategoryForm({
       toast.error(
         parseServerError(error, '카테고리를 만들지 못했어요.').message
       );
+    } finally {
+      isCreating.current = false;
+      setIsBusy(false);
     }
   }
 
@@ -128,10 +140,10 @@ function CategoryForm({
         <Button
           type="button"
           size="sm"
-          disabled={!name.trim() || create.isPending}
+          disabled={!name.trim() || isBusy}
           onClick={() => void submit()}
         >
-          {create.isPending && <Spinner size="sm" />}
+          {isBusy && <Spinner size="sm" />}
           만들고 고르기
         </Button>
       </div>
@@ -144,6 +156,7 @@ export function CategoryPicker({
   value,
   names,
   readOnly,
+  onPrepare,
   onChange,
 }: Props) {
   const { data, isLoading, isError } = useCategoryTree({
@@ -276,6 +289,7 @@ export function CategoryPicker({
             <CategoryForm
               initialName={search}
               categories={categories}
+              onPrepare={onPrepare}
               onBack={() => setCreating(false)}
               onPick={pickCreated}
             />

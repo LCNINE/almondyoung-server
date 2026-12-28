@@ -1007,6 +1007,7 @@ describe('판매 중 상품 고치기', () => {
 
   it('바꾼 내용을 취소하면 드래프트를 지우고 판매 중 버전을 다시 연다', async () => {
     mockDeleteDraft.mockResolvedValue({});
+    addDraft();
     mount({ version: draftVersion });
     fireEvent.click(screen.getByRole('button', { name: '바꾼 내용 취소' }));
     await act(async () => {

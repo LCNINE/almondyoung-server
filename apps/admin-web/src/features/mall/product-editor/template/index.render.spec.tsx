@@ -363,6 +363,7 @@ beforeEach(() => {
   visibleWidth = 1000;
   mockFlush.mockResolvedValue(undefined);
   mockPublish.mockResolvedValue({});
+  mockDelete.mockResolvedValue({});
 });
 
 afterEach(cleanup);
@@ -1609,6 +1610,135 @@ describe('저장이 멈추면', () => {
   });
 });
 
+describe('드래프트 지우기', () => {
+  const OWNER_CHANGED =
+    '그 사이 작성하는 직원이 바뀌어서 지우지 않았어요. 상품을 다시 열어 주세요.';
+
+  function storeOwner(draftOwnerId: string | null) {
+    jest.spyOn(products.versions, 'listByMaster').mockResolvedValue([
+      {
+        id: 'ver-1',
+        masterId: 'm-1',
+        version: 1,
+        status: 'draft',
+        name: '젤 네일',
+        parentVersionId: null,
+        children: [],
+        createdAt: '',
+        updatedAt: '',
+        draftOwnerId,
+      },
+    ]);
+  }
+
+  async function remove() {
+    fireEvent.click(screen.getByRole('button', { name: '드래프트 지우기' }));
+    const dialog = await screen.findByRole('alertdialog');
+    const text = dialog.textContent;
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole('button', { name: '지우기' }));
+    });
+
+    return text;
+  }
+
+  const mountOthers = () =>
+    mount(
+      loadedFixture({ version: versionFixture({ draftOwnerId: 'staff-1' }) })
+    );
+
+  it('준비를 마친 내 드래프트를 지운다', async () => {
+    storeOwner('me');
+    mount();
+    await remove();
+
+    expect(mockPrepare).toHaveBeenCalled();
+    expect(mockDelete).toHaveBeenCalledWith({
+      masterId: 'm-1',
+      versionId: 'ver-1',
+    });
+  });
+
+  it('다른 저장만 실패했으면 지운다', async () => {
+    storeOwner('me');
+    mockFlush.mockRejectedValue(new Error('timeout'));
+    mount();
+    await remove();
+
+    expect(mockDelete).toHaveBeenCalledTimes(1);
+  });
+
+  it('준비하지 못했으면 지우지 않고 이유를 알린다', async () => {
+    storeOwner('me');
+    mockPrepare.mockRejectedValue(new Error('timeout'));
+    mount();
+    await remove();
+
+    expect(mockDelete).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith(
+      '드래프트를 준비하지 못해서 지우지 않았어요. 다시 눌러 주세요.'
+    );
+  });
+
+  it.each(['contentChanged', 'takenOver'] as const)(
+    '준비하다가 %s 을 알았으면 지우지 않고 그 이유를 알린다',
+    async (block) => {
+      storeOwner('me');
+      mount();
+      mockPrepare.mockImplementation(async () => {
+        mockBlock = block;
+
+        throw new Error('not ready');
+      });
+      await remove();
+
+      expect(mockDelete).not.toHaveBeenCalled();
+      expect(toast.error).toHaveBeenCalledWith(BLOCK_REASONS[block]);
+    }
+  );
+
+  it('그 사이 다른 직원이 이어받은 내 드래프트는 지우지 않는다', async () => {
+    storeOwner('staff-1');
+    mount();
+    await remove();
+
+    expect(mockDelete).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith(OWNER_CHANGED);
+  });
+
+  it('다른 직원의 드래프트는 누구 것인지 묻고, 이어받지 않은 채 지운다', async () => {
+    storeOwner('staff-1');
+    mountOthers();
+    const text = await remove();
+
+    expect(text).toMatch(/김직원 님이 쓴 내용이 모두 사라져요/);
+    expect(mockPrepare).not.toHaveBeenCalled();
+    expect(mockTakeOver).not.toHaveBeenCalled();
+    expect(mockDelete).toHaveBeenCalledWith({
+      masterId: 'm-1',
+      versionId: 'ver-1',
+    });
+  });
+
+  it('물어본 직원의 것이 아니게 된 드래프트는 지우지 않는다', async () => {
+    storeOwner('staff-2');
+    mountOthers();
+    await remove();
+
+    expect(mockDelete).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith(OWNER_CHANGED);
+  });
+
+  it('내가 누구인지 아직 모르면 다른 직원의 것이라며 지우게 하지 않는다', () => {
+    mockMe = undefined;
+    mountOthers();
+
+    expect(
+      screen.queryByRole('button', { name: '드래프트 지우기' })
+    ).toBeNull();
+  });
+});
+
 describe('다른 탭에서 고치고 있으면', () => {
   it('볼 수만 있게 열고 이유와 다시 시도를 보여 준다', async () => {
     putSeed('ver-1', { name: '고른 이름', skus: [], values: [] });
@@ -1743,9 +1873,6 @@ describe('다른 사람의 드래프트', () => {
     expect(screen.getByText(/김직원 님이 작성하고 있었어요/)).toBeTruthy();
     expect(screen.getByLabelText(/^상품명/)).toHaveProperty('readOnly', true);
     expect(screen.queryByRole('button', { name: '판매 시작' })).toBeNull();
-    expect(
-      screen.queryByRole('button', { name: '드래프트 지우기' })
-    ).toBeNull();
     expect(screen.queryByLabelText('값1 판매가')).toBeNull();
     expect(screen.queryByLabelText('값1 판매 방식')).toBeNull();
   });

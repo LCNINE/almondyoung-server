@@ -32,6 +32,7 @@ import { usePermissionCheck } from '@/hooks/use-permission';
 import { BeforeUploadContext } from '@/lib/api/domains/files/use-upload-file';
 import { navigateTo } from '@/lib/navigation-guard';
 import { useMe } from '@/lib/services/auth/queries';
+import { useStaffNames } from '@/lib/services/users/queries';
 import { useCreateSku } from '@/lib/services/inventory/mutations';
 import { useBulkUpsertVariantMatching } from '@/lib/services/matching/mutations';
 import {
@@ -92,6 +93,7 @@ import {
 } from '../lib/editor-saver';
 import { readStartConflict } from '../lib/apply-refusals';
 import { trackWrite } from '../lib/open-writes';
+import { removeDraft } from '../lib/remove-draft';
 import {
   hasUnsavedPrice,
   type HeldChoice,
@@ -118,6 +120,8 @@ import { readPriceAccess, readStockAccess } from '../model/table-access';
 const PRODUCT_LIST = '/mall/products-list';
 const OPTIONS_LOCKED =
   '고른 값을 저장하는 중이라서 바꾸지 않았어요. 잠시 뒤 다시 해 주세요.';
+const NOT_REMOVED =
+  '드래프트를 준비하지 못해서 지우지 않았어요. 다시 눌러 주세요.';
 const DIGITAL_BLOCKED =
   '바꾼 재고 연결과 판매 방식을 쇼핑몰에 반영하거나 원래대로 되돌린 뒤에 고를 수 있어요.';
 
@@ -286,6 +290,13 @@ export function ProductEditor({
   const viewOnlyReason = block && BLOCK_REASONS[block];
   const isViewOnly = block !== null && block === viewOnly;
   const isStopped = block !== null && !isViewOnly;
+  const isOthers = me !== undefined && block === 'othersDraft';
+  const { data: staffNames } = useStaffNames(
+    isOthers && version.draftOwnerId ? [version.draftOwnerId] : []
+  );
+  const staffName = staffNames?.get(version.draftOwnerId ?? '');
+  const isCanceling = live !== undefined && !isOthers;
+  const ownerName = staffName ? `${staffName} 님` : '다른 직원';
   const held = getHeld();
   const isStockHeld = hasHeldStock();
   const apply = useApply({
@@ -702,24 +713,47 @@ export function ProductEditor({
     }
   }
 
-  async function removeDraft() {
+  async function prepareRemoval(): Promise<boolean> {
+    const isPrepared = await prepare().then(
+      () => true,
+      () => false
+    );
     await flush().catch(() => undefined);
     const blocked = getBlock();
 
-    if (blocked) {
-      toast.error(BLOCK_REASONS[blocked]);
+    if (isPrepared && !blocked) {
+      return true;
+    }
 
+    if (!getContentChange()) {
+      toast.error(blocked ? BLOCK_REASONS[blocked] : NOT_REMOVED);
+    }
+
+    return false;
+  }
+
+  async function removeOpened() {
+    if (!isOthers && !(await prepareRemoval())) {
       return;
     }
 
     try {
       await trackWrite(
         masterId,
-        deleteDraft.mutateAsync({ masterId, versionId })
+        removeDraft(
+          {
+            masterId,
+            versionId,
+            ownerId: isOthers ? version.draftOwnerId : getOwnerId(),
+          },
+          deleteDraft.mutateAsync
+        )
       );
 
       if (live) {
-        toast.success('바꾼 내용을 취소했어요.');
+        toast.success(
+          isCanceling ? '바꾼 내용을 취소했어요.' : '드래프트를 지웠어요.'
+        );
         reopen(null);
 
         return;
@@ -744,6 +778,7 @@ export function ProductEditor({
         uploading={uploading}
         isStopped={isStopped}
         isViewOnly={isViewOnly}
+        isOthers={isOthers}
         live={
           live && {
             hasDraft,
@@ -833,6 +868,7 @@ export function ProductEditor({
                   value={toCategoryChoice(info)}
                   names={categoryNames}
                   readOnly={readOnly}
+                  onPrepare={prepare}
                   onChange={(change) =>
                     edit((current) => {
                       const { ids, primaryId } = change(
@@ -1050,12 +1086,14 @@ export function ProductEditor({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {live ? '바꾼 내용을 모두 취소할까요?' : '드래프트를 지울까요?'}
+              {isCanceling
+                ? '바꾼 내용을 모두 취소할까요?'
+                : '드래프트를 지울까요?'}
             </AlertDialogTitle>
             <AlertDialogDescription>
-              {live
+              {isCanceling
                 ? '쇼핑몰에 보이는 내용으로 돌아가요. 되돌릴 수 없어요.'
-                : '지금까지 쓴 내용이 모두 사라져요. 되돌릴 수 없어요.'}
+                : `${isOthers ? `${ownerName}이 쓴 내용이` : '지금까지 쓴 내용이'} 모두 사라져요. 되돌릴 수 없어요.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -1063,9 +1101,9 @@ export function ProductEditor({
             <AlertDialogAction
               className="bg-destructive text-white hover:bg-destructive/90"
               disabled={deleteDraft.isPending}
-              onClick={() => void removeDraft()}
+              onClick={() => void removeOpened()}
             >
-              {live ? '모두 취소하기' : '지우기'}
+              {isCanceling ? '모두 취소하기' : '지우기'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

@@ -40,6 +40,7 @@ type Props = {
   uploading: boolean;
   isStopped: boolean;
   isViewOnly: boolean;
+  isOthers: boolean;
   live?: LiveState;
   onRetry: () => void;
   onLater: () => void;
@@ -201,6 +202,7 @@ export function EditorHeader({
   uploading,
   isStopped,
   isViewOnly,
+  isOthers,
   live,
   onRetry,
   onLater,
@@ -272,10 +274,10 @@ export function EditorHeader({
             버전 보기
           </ShellLink>
         </Button>
-        {hasDraft && !locked && !isStopped && (
+        {(hasDraft || isOthers) && !locked && !isStopped && (
           <Can run={useDeleteDraftProductVersion}>
             <Button type="button" variant="ghost" size="sm" onClick={onDelete}>
-              {live ? '바꾼 내용 취소' : '드래프트 지우기'}
+              {live && !isOthers ? '바꾼 내용 취소' : '드래프트 지우기'}
             </Button>
           </Can>
         )}

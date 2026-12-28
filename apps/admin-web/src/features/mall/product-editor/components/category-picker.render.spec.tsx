@@ -9,9 +9,11 @@ import {
   waitFor,
 } from '@testing-library/react';
 import { useState } from 'react';
+import { toast } from 'sonner';
 import { CategoryPicker, type CategoryChoice } from './category-picker';
 
 const mockCreate = jest.fn();
+const prepare = jest.fn();
 let mockAllowed = true;
 
 jest.mock('sonner', () => ({
@@ -53,6 +55,7 @@ function Harness({ initial }: { initial: CategoryChoice }) {
       value={value}
       names={new Map()}
       readOnly={false}
+      onPrepare={prepare}
       onChange={(change) =>
         setValue((current) => {
           const next = change(current);
@@ -88,6 +91,8 @@ beforeAll(() => {
 beforeEach(() => {
   mockAllowed = true;
   mockCreate.mockReset();
+  prepare.mockReset();
+  prepare.mockResolvedValue(undefined);
   changes.length = 0;
 });
 
@@ -124,6 +129,48 @@ describe('CategoryPicker', () => {
     );
     expect(mockCreate).toHaveBeenCalledWith({ name: '왁싱', parentId: null });
     expect(screen.getByText('왁싱')).toBeTruthy();
+  });
+
+  it('드래프트를 준비한 뒤에만 만들고, 기다리는 동안 두 번 만들지 않는다', async () => {
+    let ready: () => void = () => undefined;
+    prepare.mockReturnValue(
+      new Promise<void>((resolve) => {
+        ready = resolve;
+      })
+    );
+    mockCreate.mockResolvedValue({ id: 'new' });
+    open();
+    search('왁싱');
+    fireEvent.click(screen.getByText("'왁싱' 새로 만들기"));
+    fireEvent.click(screen.getByText('만들고 고르기'));
+    fireEvent.keyDown(screen.getByLabelText(/카테고리 이름/), {
+      key: 'Enter',
+    });
+
+    expect(mockCreate).not.toHaveBeenCalled();
+
+    await act(async () => ready());
+
+    expect(mockCreate).toHaveBeenCalledTimes(1);
+    expect(changes).toEqual([{ ids: ['new'], primaryId: 'new' }]);
+  });
+
+  it('드래프트를 준비하지 못하면 만들지 않고 이유를 알린다', async () => {
+    prepare.mockRejectedValue(new Error('다른 직원이 이어받았어요.'));
+    open();
+    search('왁싱');
+    fireEvent.click(screen.getByText("'왁싱' 새로 만들기"));
+    await act(async () => {
+      fireEvent.click(screen.getByText('만들고 고르기'));
+    });
+
+    expect(mockCreate).not.toHaveBeenCalled();
+    expect(changes).toEqual([]);
+    expect(toast.error).toHaveBeenCalledWith('다른 직원이 이어받았어요.');
+    expect(screen.getByLabelText(/카테고리 이름/)).toHaveProperty(
+      'value',
+      '왁싱'
+    );
   });
 
   it('만드는 동안 고른 것과 뺀 것을 되돌리지 않는다', async () => {
