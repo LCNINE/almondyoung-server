@@ -1,5 +1,6 @@
 import { Injectable, BadRequestException, Logger } from '@nestjs/common';
 import { ChannelAdapter } from '../channel-adapter.interface';
+import { coupangCarrierCode } from '../market-carrier-codes';
 import { DataType, SyncResult, SyncToChannelPayload } from '../../types';
 import { InternalOrderEvent, InternalExchangeEvent, InternalReturnEvent, OrderQuery } from '../../types';
 import { ChannelCommand, ChannelQuery } from '../../types';
@@ -89,6 +90,15 @@ export class CoupangAdapter implements ChannelAdapter {
           errors: validationResult.errors.map((err) => ({
             message: `명령 검증 실패: ${err.message}`,
           })),
+          failedCount: 1,
+        };
+      }
+
+      // 모르는 택배사를 다른 코드로 바꿔 보내지 않는다(#1136) — 쿠팡을 부르기 전에 «다시 보내도 안 됨»으로 끝낸다.
+      if ('tracking' in command && !coupangCarrierCode(command.tracking.companyCode)) {
+        return {
+          success: false,
+          errors: [{ message: `쿠팡 택배사 코드가 없는 택배사: ${command.tracking.companyCode}`, retryable: false }],
           failedCount: 1,
         };
       }
@@ -781,7 +791,7 @@ export class CoupangAdapter implements ChannelAdapter {
 
     try {
       // 1. 택배사 코드 변환 (표준 → 쿠팡)
-      const coupangCompanyCode = this.mapDeliveryCompanyCode(command.tracking.companyCode);
+      const coupangCompanyCode = this.requireCarrierCode(command.tracking.companyCode);
 
       // 2. API 호출
       const response = await this.coupangReturnClient.completedShipment({
@@ -855,7 +865,7 @@ export class CoupangAdapter implements ChannelAdapter {
 
     try {
       // 1. 택배사 코드 변환 (표준 → 쿠팡)
-      const coupangCompanyCode = this.mapDeliveryCompanyCode(command.tracking.companyCode);
+      const coupangCompanyCode = this.requireCarrierCode(command.tracking.companyCode);
 
       // 2. API 호출
       const response = await this.coupangReturnClient.registerReturnInvoice({
@@ -1418,7 +1428,7 @@ export class CoupangAdapter implements ChannelAdapter {
     boxes: Array<{ sheet: CoupangOrderSheetInfo; liveItems: CoupangOrderSheetInfo['items'] }>,
     tracking: { companyCode: string; number: string },
   ): OrderSheetInvoiceApplyDto[] {
-    const deliveryCompanyCode = this.mapDeliveryCompanyCode(tracking.companyCode);
+    const deliveryCompanyCode = this.requireCarrierCode(tracking.companyCode);
     return boxes.flatMap(({ sheet, liveItems }) =>
       liveItems.map((item) => ({
         shipmentBoxId: sheet.shipmentBoxId,
@@ -1444,75 +1454,12 @@ export class CoupangAdapter implements ChannelAdapter {
   }
 
   /**
-   * 🔄 배송업체 코드 매핑 (내부 표준 → 쿠팡 표준)
+   * 내부 택배사 코드 → 쿠팡 코드. `executeCommand` 가 모르는 코드를 먼저 거르므로 여기서 던지는 일은 없어야 한다.
    */
-  private mapDeliveryCompanyCode(
-    internalCode: string,
-  ):
-    | 'CJGLS'
-    | 'LOTTE'
-    | 'HANJIN'
-    | 'LOGEN'
-    | 'EPOST'
-    | 'KGB'
-    | 'HYUNDAI'
-    | 'DHL'
-    | 'FEDEX'
-    | 'UPS'
-    | 'EMS'
-    | 'KDEXP'
-    | 'GOODTOLUCK'
-    | 'DAELIM'
-    | 'DONGGANG'
-    | 'CHUNIL'
-    | 'HONAM'
-    | 'DAESIN'
-    | 'ILYANG'
-    | 'PANTOS'
-    | 'FRESH'
-    | 'CVSNET'
-    | 'OTHER' {
-    const mapping: Record<
-      string,
-      | 'CJGLS'
-      | 'LOTTE'
-      | 'HANJIN'
-      | 'LOGEN'
-      | 'EPOST'
-      | 'KGB'
-      | 'HYUNDAI'
-      | 'DHL'
-      | 'FEDEX'
-      | 'UPS'
-      | 'EMS'
-      | 'KDEXP'
-      | 'GOODTOLUCK'
-      | 'DAELIM'
-      | 'DONGGANG'
-      | 'CHUNIL'
-      | 'HONAM'
-      | 'DAESIN'
-      | 'ILYANG'
-      | 'PANTOS'
-      | 'FRESH'
-      | 'CVSNET'
-      | 'OTHER'
-    > = {
-      CJ: 'CJGLS',
-      LOTTE: 'LOTTE',
-      HANJIN: 'HANJIN',
-      LOGEN: 'LOGEN',
-      EPOST: 'EPOST',
-      KGB: 'KGB',
-      HYUNDAI: 'HYUNDAI',
-      DHL: 'DHL',
-      FEDEX: 'FEDEX',
-      UPS: 'UPS',
-      EMS: 'EMS',
-      KDEXP: 'KDEXP',
-      // ... 기타 매핑
-    };
-    return mapping[internalCode] || 'OTHER';
+  private requireCarrierCode(internalCode: string) {
+    const code = coupangCarrierCode(internalCode);
+    if (!code) throw new Error(`쿠팡 택배사 코드가 없는 택배사: ${internalCode}`);
+    return code;
   }
 
   /**
@@ -1583,7 +1530,7 @@ export class CoupangAdapter implements ChannelAdapter {
           exchangeId,
           vendorId: this.getCoupangVendorId(),
           shipmentBoxId: items?.[0]?.shipmentBoxId || 12345,
-          goodsDeliveryCode: this.mapDeliveryCompanyCode(tracking.companyCode),
+          goodsDeliveryCode: this.requireCarrierCode(tracking.companyCode),
           invoiceNumber: tracking.number,
         },
       ];
