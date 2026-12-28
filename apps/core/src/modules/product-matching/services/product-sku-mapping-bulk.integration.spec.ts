@@ -334,6 +334,49 @@ describeIfDb('ProductSkuMappingService.upsertMany (DB integration)', () => {
     });
   });
 
+  it('화면이 본 판매 방식과 다르면 지금 값을 알리고, 본 값 그대로거나 같은 요청이 다시 오면 저장한다', async () => {
+    await inRollback(async (tx) => {
+      const seeded = await seed(tx, 1);
+      const { variantIds, items } = seeded;
+      const [stock] = await seedSkus(tx, seeded, 1);
+      const links = [{ skuId: stock.id, quantity: 1 }];
+      const policy = (restockDate: string | null) => ({
+        preStockSellable: false,
+        alwaysSellableZeroStock: false,
+        availabilityOverride: null,
+        comingSoonDate: null,
+        restockDate,
+        restockApproximate: false,
+        discontinuing: false,
+      });
+      const save = (seen: string | null, wanted: string | null) =>
+        service.upsertMany({
+          items: [
+            {
+              ...items[0],
+              links,
+              policy: policy(wanted),
+              expectedLinks: links,
+              expectedPolicy: policy(seen),
+            },
+          ],
+        });
+
+      await service.upsertMany({ items: [{ ...items[0], links, policy: policy('2027-02-01') }] });
+
+      await expect(save(null, '2027-03-01')).rejects.toMatchObject({
+        variants: [{ variantId: variantIds[0], links, policy: policy('2027-02-01') }],
+      });
+
+      await save('2027-02-01', '2027-03-01');
+      await save('2027-02-01', '2027-03-01');
+
+      const { data } = await service.getVariantMatchingBatch(variantIds, tx);
+
+      expect(data[0].stockPolicy).toMatchObject({ restockDate: '2027-03-01' });
+    });
+  });
+
   it('treats a matching row without links as unlinked', async () => {
     await inRollback(async (tx) => {
       const { tag, variantIds, items } = await seed(tx, 1);

@@ -15,7 +15,7 @@ import {
   ValidatorConstraintInterface,
 } from 'class-validator';
 import { NewStockSkuDto } from '../../inventory/sku-catalog/dto/create-sku.dto';
-import { HeldStockLinkDto } from './held-stock-change.dto';
+import { HeldStockLinkDto, HeldStockPolicyDto } from './held-stock-change.dto';
 import { MatchingLinkInputDto } from './matching-link-input.dto';
 import { UpsertMatchingDto } from './upsert-matching.dto';
 
@@ -37,7 +37,7 @@ export class BulkUpsertMatchingItemDto extends OmitType(UpsertMatchingDto, ['lin
 
   @ApiProperty({
     description:
-      '화면이 마지막으로 읽은 재고 연결. 지금 연결이 이것과도 links 와도 다르면 409 와 지금 연결을 돌려주고 아무것도 저장하지 않는다. 생략하면 확인하지 않는다',
+      '화면이 마지막으로 읽은 재고 연결. 지금 연결이 이것과도 links 와도 다르면 409 와 지금 연결·판매 정책을 돌려주고 아무것도 저장하지 않는다. 생략하면 확인하지 않는다',
     type: [HeldStockLinkDto],
     required: false,
   })
@@ -46,6 +46,18 @@ export class BulkUpsertMatchingItemDto extends OmitType(UpsertMatchingDto, ['lin
   @ValidateNested({ each: true })
   @Type(() => HeldStockLinkDto)
   expectedLinks?: HeldStockLinkDto[];
+
+  @ApiProperty({
+    description:
+      '화면이 마지막으로 읽은 판매 정책 값. 지금 값이 이것과도 policy 와도 다르면 expectedLinks 와 똑같이 거절한다. 생략하면 확인하지 않는다',
+    type: HeldStockPolicyDto,
+    required: false,
+  })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsObject()
+  @ValidateNested()
+  @Type(() => HeldStockPolicyDto)
+  expectedPolicy?: HeldStockPolicyDto;
 
   @ApiProperty({ description: 'true 면 이미 판매 중인 버전에 들어간 옵션일 때 409', required: false })
   @IsOptional()

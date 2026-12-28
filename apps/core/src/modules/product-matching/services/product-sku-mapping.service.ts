@@ -16,11 +16,11 @@ import { ProductSellableQuantityResult } from '../../inventory/product-sellable-
 import { FulfillmentOrderCreationBacklogService } from '../../fulfillment/backlog/fulfillment-order-creation-backlog.service';
 import {
   HeldStockChangedError,
-  StoredVariantLinks,
+  StoredVariantMatching,
   VariantAlreadyLiveError,
   VariantLinksChangedError,
 } from '../product-matching.errors';
-import { HeldStockChangeDto, HeldStockLinkDto } from '../dto/held-stock-change.dto';
+import { HeldStockChangeDto } from '../dto/held-stock-change.dto';
 import {
   assertHeldStockChange,
   hasHeldStockChanged,
@@ -41,19 +41,22 @@ import {
   VariantMatchingBatchResponseDto,
 } from '../dto/variant-matching-batch.dto';
 
-function readStoredLinks(links: unknown): HeldStockLinkDto[] {
+function readStoredLinks(links: unknown): StoredVariantMatching['links'] {
   if (!Array.isArray(links)) {
     return [];
   }
 
-  return links.flatMap((link: unknown): HeldStockLinkDto[] => {
+  return links.flatMap((link: unknown): StoredVariantMatching['links'] => {
     if (!link || typeof link !== 'object' || !('skuId' in link) || !('quantity' in link)) {
       return [];
     }
 
     const { skuId, quantity } = link;
 
-    return typeof skuId === 'string' && typeof quantity === 'number' ? [{ skuId, quantity }] : [];
+    const skuName = 'skuName' in link && typeof link.skuName === 'string' ? link.skuName : undefined;
+    const skuCode = 'skuCode' in link && typeof link.skuCode === 'string' ? link.skuCode : undefined;
+
+    return typeof skuId === 'string' && typeof quantity === 'number' ? [{ skuId, skuName, skuCode, quantity }] : [];
   });
 }
 
@@ -392,7 +395,7 @@ export class ProductSkuMappingService {
           trx,
           items.filter((item) => item.expectNotLive).map((item) => item.variantId),
         );
-        await this.assertLinksAsExpected(trx, items);
+        await this.assertAsExpected(trx, items);
 
         const previousModels = await this.modelProjection.capture(catalogTx, modelTargets);
         const wakingVariantIds: string[] = [];
@@ -643,56 +646,43 @@ export class ProductSkuMappingService {
     }
   }
 
-  private async assertLinksAsExpected(trx: DbTx, items: BulkUpsertMatchingItemDto[]): Promise<void> {
-    const checked = items.flatMap(({ variantId, links, expectedLinks }) =>
-      expectedLinks ? [{ variantId, links, expectedLinks }] : [],
-    );
+  private async assertAsExpected(trx: DbTx, items: BulkUpsertMatchingItemDto[]): Promise<void> {
+    const checked = items.filter(({ expectedLinks, expectedPolicy }) => expectedLinks || expectedPolicy);
 
     if (checked.length === 0) {
       return;
     }
 
-    const rows = await trx
-      .select({
-        variantId: wmsTables.productMatchings.variantId,
-        skuId: wmsTables.productVariantSkuLinks.skuId,
-        quantity: wmsTables.productVariantSkuLinks.quantity,
-        skuName: wmsTables.skus.name,
-        skuCode: wmsTables.skus.code,
-      })
-      .from(wmsTables.productVariantSkuLinks)
-      .innerJoin(
-        wmsTables.productMatchings,
-        eq(wmsTables.productMatchings.id, wmsTables.productVariantSkuLinks.productMatchingId),
-      )
-      .leftJoin(wmsTables.skus, eq(wmsTables.skus.id, wmsTables.productVariantSkuLinks.skuId))
-      .where(
-        inArray(
-          wmsTables.productMatchings.variantId,
-          checked.map(({ variantId }) => variantId),
-        ),
-      );
-    const storedByVariantId = new Map<string, StoredVariantLinks['links']>();
+    const { data } = await this.getVariantMatchingBatch(
+      checked.map(({ variantId }) => variantId),
+      trx,
+    );
 
-    for (const { variantId, skuId, quantity, skuName, skuCode } of rows) {
-      const links = storedByVariantId.get(variantId) ?? [];
+    const changed = checked.flatMap((item, index): StoredVariantMatching[] => {
+      const stored = this.toStoredStock(data[index]);
 
-      links.push({ skuId, skuName: skuName ?? undefined, skuCode: skuCode ?? undefined, quantity });
-      storedByVariantId.set(variantId, links);
-    }
-
-    const changed = checked.flatMap(({ variantId, links, expectedLinks }): StoredVariantLinks[] => {
-      const stored = storedByVariantId.get(variantId) ?? [];
-      const wanted = links.flatMap(({ skuId, quantity }) => (skuId ? [{ skuId, quantity: quantity ?? 1 }] : []));
-      const storedKey = linksKey(stored);
-      const isSaved = wanted.length === links.length && linksKey(wanted) === storedKey;
-
-      return isSaved || linksKey(expectedLinks) === storedKey ? [] : [{ variantId, links: stored }];
+      return this.isAsExpected(item, stored) ? [] : [{ variantId: item.variantId, ...stored }];
     });
 
     if (changed.length > 0) {
       throw new VariantLinksChangedError(changed);
     }
+  }
+
+  private isAsExpected(
+    { variantId, links, policy, expectedLinks, expectedPolicy }: BulkUpsertMatchingItemDto,
+    stored: StoredStock,
+  ): boolean {
+    const storedKey = linksKey(stored.links);
+    const wanted = links.flatMap(({ skuId, quantity }) => (skuId ? [{ skuId, quantity: quantity ?? 1 }] : []));
+    const areLinksSaved = wanted.length === links.length && linksKey(wanted) === storedKey;
+    const areLinksKept = !expectedLinks || areLinksSaved || linksKey(expectedLinks) === storedKey;
+    const isPolicyKept =
+      !expectedPolicy ||
+      isHeldStockApplied({ variantId, policy, expected: {} }, stored) ||
+      !hasHeldStockChanged({ variantId, expected: { policy: expectedPolicy } }, stored);
+
+    return areLinksKept && isPolicyKept;
   }
 
   async upsert(variantId: string, dto: UpsertMatchingDto, tx?: AnyTx) {

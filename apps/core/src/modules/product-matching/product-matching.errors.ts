@@ -1,8 +1,10 @@
 import { ConflictError } from '@app/shared';
+import { MatchingPolicyDto } from './dto/upsert-matching.dto';
 
-export interface StoredVariantLinks {
+export interface StoredVariantMatching {
   variantId: string;
   links: { skuId: string; skuName?: string; skuCode?: string; quantity: number }[];
+  policy: MatchingPolicyDto;
 }
 
 export class VariantAlreadyLiveError extends ConflictError {
@@ -16,8 +18,8 @@ export class VariantAlreadyLiveError extends ConflictError {
 }
 
 export class VariantLinksChangedError extends ConflictError {
-  constructor(readonly variants: StoredVariantLinks[]) {
-    super(`그사이 재고 연결이 바뀐 옵션이 ${variants.length}개 있어요`);
+  constructor(readonly variants: StoredVariantMatching[]) {
+    super(`그사이 재고 연결이나 판매 방식이 바뀐 옵션이 ${variants.length}개 있어요`);
   }
 
   getErrorCode(): string {

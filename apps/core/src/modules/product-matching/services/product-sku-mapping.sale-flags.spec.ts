@@ -577,6 +577,95 @@ describe('화면이 본 연결을 함께 보낸 저장', () => {
   });
 });
 
+describe('화면이 본 판매 방식을 함께 보낸 저장', () => {
+  const RESTOCK = { ...STOCK_BOUND, ...FULL_MARKS, restockDate: '2027-02-01' };
+  const SOLD_OUT = { ...STOCK_BOUND, ...FULL_MARKS, availabilityOverride: 'manual_out_of_stock' };
+  const DEFAULT = { ...FIXED, ...FULL_MARKS };
+  const LINKS = [{ skuId: SKU, quantity: 1 }];
+  const save = (policy: Row, expectedPolicy: Row | undefined, links: Row[] = LINKS) => ({
+    items: [
+      {
+        variantId: VARIANT,
+        masterId: MASTER,
+        links,
+        policy,
+        expectedLinks: LINKS,
+        ...(expectedPolicy && { expectedPolicy }),
+      },
+    ],
+  });
+
+  it('화면이 본 값 그대로면 저장한다', async () => {
+    const store = createStore(matched(STOCK_BOUND));
+
+    await upsertMany(store, save(SOLD_OUT, { ...STOCK_BOUND, ...FULL_MARKS }));
+
+    expect(store.read().policy).toMatchObject(SOLD_OUT);
+  });
+
+  it('저장된 적 없는 옵션은 기본 값을 본 것으로 저장한다', async () => {
+    const store = createStore();
+
+    await upsertMany(store, {
+      items: [{ variantId: VARIANT, links: LINKS, policy: SOLD_OUT, expectedLinks: [], expectedPolicy: DEFAULT }],
+    });
+
+    expect(store.read().policy).toMatchObject(SOLD_OUT);
+  });
+
+  it.each<[string, Row[]]>([
+    ['연결은 그대로 두고 저장하기', LINKS],
+    ['연결까지 바꾸기', [{ skuId: SKU, quantity: 5 }]],
+    ['연결 지우기', []],
+  ])('%s: 그사이 다른 사람이 판매 방식을 바꿨으면 지금 값을 알리고 아무것도 쓰지 않는다', async (_name, links) => {
+    const store = createStore(matched(RESTOCK));
+    const attempt = upsertMany(store, save(DEFAULT, { ...STOCK_BOUND, ...FULL_MARKS }, links));
+
+    await expect(attempt).rejects.toBeInstanceOf(VariantLinksChangedError);
+    await expect(attempt).rejects.toMatchObject({ variants: [{ variantId: VARIANT, links: LINKS, policy: RESTOCK }] });
+    expect(store.steps).toEqual([]);
+    expect(store.read().policy).toMatchObject(RESTOCK);
+  });
+
+  it('본 연결 없이 본 판매 방식만 보내도 확인한다', async () => {
+    const store = createStore(matched(RESTOCK));
+    const [item] = save(DEFAULT, DEFAULT).items;
+
+    await expect(upsertMany(store, { items: [{ ...item, expectedLinks: undefined }] })).rejects.toBeInstanceOf(
+      VariantLinksChangedError,
+    );
+  });
+
+  it('연결은 그사이 바뀌고 판매 방식은 그대로여도 거절한다', async () => {
+    const store = createStore({
+      ...matched(STOCK_BOUND),
+      links: [{ productMatchingId: 'matching-1', skuId: SKU, quantity: 9 }],
+    });
+
+    await expect(upsertMany(store, save(SOLD_OUT, { ...STOCK_BOUND, ...FULL_MARKS }))).rejects.toBeInstanceOf(
+      VariantLinksChangedError,
+    );
+  });
+
+  it('커밋된 요청이 그대로 다시 오면 받아들인다', async () => {
+    const store = createStore(matched(STOCK_BOUND));
+    const request = save(SOLD_OUT, { ...STOCK_BOUND, ...FULL_MARKS }, [{ skuId: SKU, quantity: 2 }]);
+
+    await upsertMany(store, request);
+    await upsertMany(store, request);
+
+    expect(store.read().policy).toMatchObject(SOLD_OUT);
+  });
+
+  it('본 판매 방식을 보내지 않는 요청은 하던 대로 저장한다', async () => {
+    const store = createStore(matched(RESTOCK));
+
+    await upsertMany(store, save(SOLD_OUT, undefined));
+
+    expect(store.read().policy).toMatchObject(SOLD_OUT);
+  });
+});
+
 describe('같은 새 이름을 연결과 새 재고 양쪽에 적은 요청', () => {
   it('아무것도 쓰기 전에 400 으로 거절한다', async () => {
     const store = createStore();

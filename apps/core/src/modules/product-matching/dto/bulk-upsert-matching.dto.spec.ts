@@ -17,6 +17,7 @@ describe('BulkUpsertMatchingDto', () => {
   it('accepts 1 to 500 items and keeps the item fields', async () => {
     const first = item({
       expectedLinks: [{ skuId: randomUUID(), quantity: 2 }],
+      expectedPolicy: { preStockSellable: false, availabilityOverride: 'coming_soon', comingSoonDate: '2027-01-10' },
       expectNotLive: true,
       keepUnlinked: true,
       masterId: randomUUID(),
@@ -43,6 +44,10 @@ describe('BulkUpsertMatchingDto', () => {
     ['an expected link without a stock', { items: [item({ expectedLinks: [{ quantity: 1 }] })] }],
     ['null expectedLinks', { items: [item({ expectedLinks: null })] }],
     ['a null expected link', { items: [item({ expectedLinks: [null] })] }],
+    ['null expectedPolicy', { items: [item({ expectedPolicy: null })] }],
+    ['an expectedPolicy that is not an object', { items: [item({ expectedPolicy: true })] }],
+    ['an invalid expected policy value', { items: [item({ expectedPolicy: { preStockSellable: 'yes' } })] }],
+    ['an expected date with a time', { items: [item({ expectedPolicy: { comingSoonDate: '2027-01-10T00:00:00Z' } })] }],
     ['a non boolean expectNotLive', { items: [item({ expectNotLive: 'yes' })] }],
     ['a non boolean keepUnlinked', { items: [item({ keepUnlinked: 'yes' })] }],
     ['an invalid nested newSku', { items: [item({ links: [{ newSku: { name: '' } }] })] }],

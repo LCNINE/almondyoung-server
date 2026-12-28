@@ -80,17 +80,18 @@ describe('새 재고 이름 거절 (HTTP)', () => {
       expect(body).not.toHaveProperty('errors');
     });
 
-    it('그사이 연결이 바뀌었으면 409 와 옵션마다 지금 연결을 내려준다', async () => {
+    it('그사이 연결이나 판매 방식이 바뀌었으면 409 와 옵션마다 지금 값을 내려준다', async () => {
+      const policy = { preStockSellable: false, alwaysSellableZeroStock: false, restockDate: '2027-02-01' };
       const variants = [
-        { variantId: ID, links: [{ skuId: SKU_ID, skuName: NAME, skuCode: 'P00001', quantity: 2 }] },
-        { variantId: SKU_ID, links: [] },
+        { variantId: ID, links: [{ skuId: SKU_ID, skuName: NAME, skuCode: 'P00001', quantity: 2 }], policy },
+        { variantId: SKU_ID, links: [], policy },
       ];
       const { status, body } = await send(new VariantLinksChangedError(variants));
 
       expect(status).toBe(409);
       expect(body).toMatchObject({
         code: 'VARIANT_LINKS_CHANGED',
-        message: '그사이 재고 연결이 바뀐 옵션이 2개 있어요',
+        message: '그사이 재고 연결이나 판매 방식이 바뀐 옵션이 2개 있어요',
         errors: variants,
       });
     });
