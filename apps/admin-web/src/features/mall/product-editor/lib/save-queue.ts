@@ -1,3 +1,5 @@
+import { WriteBlocked } from './open-writes';
+
 export type SaveState = 'idle' | 'saving' | 'saved' | 'error';
 
 export type SaveQueue = {
@@ -5,6 +7,7 @@ export type SaveQueue = {
   flush: () => Promise<void>;
   open: () => void;
   close: () => void;
+  assertOpen: () => void;
   runBetween: (task: () => void) => Promise<void>;
   runAlone: <T>(task: () => Promise<T>) => Promise<T>;
   getState: () => SaveState;
@@ -33,7 +36,7 @@ export function createSaveQueue(
 
   function assertOpen() {
     if (isClosed) {
-      throw new Error('the editor was left');
+      throw new WriteBlocked('편집 화면을 나가서 저장하지 않았어요.');
     }
   }
 
@@ -107,6 +110,7 @@ export function createSaveQueue(
 
   return {
     schedule,
+    assertOpen,
 
     async flush() {
       assertOpen();

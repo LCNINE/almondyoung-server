@@ -151,7 +151,7 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
       getViewOnly: () => latest.current.input.viewOnly,
       api: {
         createDraft: async () => {
-          const { id, draftOwnerId } = await sendWrite(() =>
+          const { id, draftOwnerId } = await sendStep(() =>
             createDraftVersion({
               masterId,
               dto: { parentVersionId: loaded.version.id, copyMappings: true },
@@ -165,14 +165,14 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
           openDraft(id, draftOwnerId ?? latest.current.userId);
         },
         claimDraft: async () => {
-          const taken = await sendWrite(() =>
+          const taken = await sendStep(() =>
             takeOver({ masterId, versionId, expectedOwnerId: null })
           );
           ownerId = taken.draftOwnerId;
         },
         removeDraft: () =>
           removeDraft({ masterId, versionId, ownerId }, (draft) =>
-            sendWrite(() => deleteDraft(draft))
+            sendStep(() => deleteDraft(draft))
           ),
         readExtras: (id = versionId) => readExtras(masterId, id),
         adoptDraft: async () => {
@@ -201,29 +201,39 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
           products.versions.getById(masterId, id),
         readRules: (id = versionId) => products.pricing.versions.getRules(id),
         updateVersion: (dto) =>
-          sendWrite(() => updateVersion({ masterId, versionId, dto })),
+          sendStep(() => updateVersion({ masterId, versionId, dto })),
         updateStatuses: (updates) =>
-          sendWrite(() =>
+          sendStep(() =>
             updateVariants({ masterId, versionId, dto: { updates } })
           ),
         replaceRules: (dto) =>
-          sendWrite(() => replaceRules({ masterId, versionId, dto })),
+          sendStep(() => replaceRules({ masterId, versionId, dto })),
         saveMatchings: (items, newStocks) =>
-          sendWrite(() => saveMatchings({ items, newStocks })),
+          newStocks
+            ? sendWrite(() => saveMatchings({ items, newStocks }))
+            : sendStep(() => saveMatchings({ items })),
         readMatchings,
         findTakenNames,
       },
     });
 
-    const sendWrite: SaveWith = (request) =>
+    const sendStep: SaveWith = (request) =>
       trackWrite(masterId, saver.assertWritable, request);
+
+    const sendWrite: SaveWith = (request) =>
+      trackWrite(masterId, () => assertSendable(), request);
 
     const sendOverOwner: SaveWith = (request) =>
       trackWrite(
         masterId,
-        () => saver.assertWritable(['othersDraft', 'takenOver']),
+        () => assertSendable(['othersDraft', 'takenOver']),
         request
       );
+
+    function assertSendable(passes?: WriteBlock[]) {
+      queue.assertOpen();
+      saver.assertWritable(passes);
+    }
 
     let held = false;
 

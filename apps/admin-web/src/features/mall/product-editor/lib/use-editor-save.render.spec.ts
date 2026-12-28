@@ -2,6 +2,7 @@
  * @jest-environment jsdom
  */
 import { randomUUID } from 'node:crypto';
+import { StrictMode } from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { products } from '@/lib/api/domains';
 import type { MasterVersionDetailDto } from '@/lib/services/products/products-detail.types';
@@ -9,7 +10,7 @@ import type { MasterVersionDto } from '@/lib/types/dto/products';
 import { toProductOptionsFormValues } from '../../products-detail/components/options/product-options-model';
 import type { EditorForm, LoadedEditor } from './save-plan';
 import { BLOCK_REASONS, type ViewOnly } from './editor-saver';
-import { waitForWrites } from './open-writes';
+import { WriteBlocked, waitForWrites } from './open-writes';
 import { useEditorSave } from './use-editor-save';
 
 Object.defineProperty(globalThis.crypto, 'randomUUID', {
@@ -170,7 +171,8 @@ function setup(
   loadedMatchings: LoadedEditor['matchings'] = null,
   isLive = false,
   options: string[] = [],
-  draftOwnerId: string | null = 'me'
+  draftOwnerId: string | null = 'me',
+  wrapper?: typeof StrictMode
 ) {
   const VERSION = { ...EMPTY_VERSION, draftOwnerId, ...toOptions(options) };
   const loaded = {
@@ -203,20 +205,22 @@ function setup(
       ],
     },
   };
-  const { result, rerender, unmount } = renderHook(() =>
-    useEditorSave({
-      masterId: 'm-1',
-      versionId: 'ver-1',
-      loaded: isLive ? { ...loaded, live: loaded } : loaded,
-      onDraft,
-      viewOnly: mockViewOnly,
-      getForm: () => ref.current,
-      markGone: () => () => undefined,
-      reportNewSkus,
-      updateForm: (update) => {
-        ref.current = update(ref.current);
-      },
-    })
+  const { result, rerender, unmount } = renderHook(
+    () =>
+      useEditorSave({
+        masterId: 'm-1',
+        versionId: 'ver-1',
+        loaded: isLive ? { ...loaded, live: loaded } : loaded,
+        onDraft,
+        viewOnly: mockViewOnly,
+        getForm: () => ref.current,
+        markGone: () => () => undefined,
+        reportNewSkus,
+        updateForm: (update) => {
+          ref.current = update(ref.current);
+        },
+      }),
+    { wrapper }
   );
 
   return { ref, result, rerender, unmount };
@@ -340,19 +344,19 @@ const UNLINKED: LoadedEditor['matchings'] = [
   },
 ];
 
+function hold() {
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+
+  return { held, release: () => release() };
+}
+
 describe('쓸 수 있는지는 요청마다 보내기 바로 전에 다시 본다', () => {
   const takenOver = Object.assign(new Error('forbidden'), {
     response: { status: 403, data: { code: 'DRAFT_OWNED_BY_OTHER' } },
   });
-
-  function hold() {
-    let release: () => void = () => undefined;
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-
-    return { held, release: () => release() };
-  }
 
   it('앞 요청을 기다리는 동안 멈추면 같은 저장의 남은 요청은 보내지 않는다', async () => {
     const { ref, result, rerender } = setup();
@@ -950,5 +954,74 @@ describe('편집 화면을 떠나면', () => {
     await flushed;
     await waited;
     expect(read).toHaveBeenCalled();
+  });
+
+  it('이름이 같은 재고를 찾는 동안 떠나면 재고를 만들지 않는다', async () => {
+    const { result, unmount } = setup(UNLINKED);
+    const { held, release } = hold();
+    const search = jest.fn(() => held);
+    mockOnSearch = search;
+    const creating = result.current.createSkus([
+      { rowKey: 'single', sku: { name: '젤' } },
+    ]);
+    await waitFor(() => expect(search).toHaveBeenCalled());
+
+    unmount();
+    release();
+
+    expect(await creating).toMatchObject({ status: 'refused' });
+    expect(mockSaveMatchings).not.toHaveBeenCalled();
+    expect(result.current.getUnknownRows().size).toBe(0);
+  });
+
+  it('저장하는 중에 떠나면 시작한 저장은 끝까지 마치고, 다시 읽는 쪽은 그 뒤를 기다린다', async () => {
+    const { ref, result, unmount } = setup();
+    const { held, release } = hold();
+    editPrice(ref);
+    ref.current = { ...ref.current, basics: { name: '새 이름' } };
+    mockUpdateVersion.mockImplementation(() =>
+      held.then(() => ({ ...VERSION, name: '새 이름' }))
+    );
+    act(() => result.current.schedule());
+    const saving = result.current.flush().catch(() => undefined);
+    await waitFor(() => expect(mockUpdateVersion).toHaveBeenCalledTimes(1));
+
+    unmount();
+    const read = jest.fn();
+    const waited = waitForWrites('m-1').then(read);
+    expect(read).not.toHaveBeenCalled();
+    release();
+    await saving;
+    await waited;
+
+    expect(mockUpdateVersion).toHaveBeenCalledTimes(1);
+    expect(mockReplaceRules).toHaveBeenCalledTimes(1);
+    expect(mockReplaceRules.mock.invocationCallOrder[0]).toBeLessThan(
+      read.mock.invocationCallOrder[0]
+    );
+  });
+
+  it('떠난 뒤에는 따로 보내는 요청도 시작하지 않는다', async () => {
+    const { result, unmount } = setup();
+    const request = jest.fn(async () => undefined);
+    unmount();
+
+    await expect(result.current.sendWrite(request)).rejects.toThrow(
+      WriteBlocked
+    );
+    await expect(result.current.sendOverOwner(request)).rejects.toThrow(
+      WriteBlocked
+    );
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('두 번 붙은 화면은 떠난 것으로 보지 않는다', async () => {
+    const { ref, result } = setup(null, false, [], 'me', StrictMode);
+    editPrice(ref);
+    act(() => result.current.schedule());
+
+    await act(() => result.current.flush());
+
+    expect(mockReplaceRules).toHaveBeenCalledTimes(1);
   });
 });

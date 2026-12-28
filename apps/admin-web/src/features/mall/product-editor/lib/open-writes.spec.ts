@@ -6,6 +6,7 @@ const ROOT = join(__dirname, '..');
 const SENDERS = [
   'trackWrite',
   'sendWrite',
+  'sendStep',
   'sendOverOwner',
   'sendRemoval',
   'saveWith',
