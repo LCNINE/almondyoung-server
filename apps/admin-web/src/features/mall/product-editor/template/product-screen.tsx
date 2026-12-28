@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import ProductsDetailTemplate from '../../products-detail/template';
 import { LeaveDialog } from '../components/leave-dialog';
+import { useEditLock } from '../lib/edit-lock';
 import { loadEditor } from '../lib/load-editor';
 import { readSeed, takeSeed } from '../lib/seed-store';
 import { useLeaveGuard } from '../lib/use-leave-guard';
@@ -58,12 +59,19 @@ function VersionScreen({ masterId, place, onReopen, onDraft }: Props) {
   const { target, open } = place;
   const versionId = target ?? '';
   const [isSeeded] = useState(() => readSeed(versionId) !== null);
+  const [isOldScreen, setIsOldScreen] = useState(false);
+  const lock = useEditLock(masterId, !isOldScreen);
   const { data, isPending, isError, isFetching, refetch } = useQuery({
     queryKey: ['product-editor', masterId, target, open],
     queryFn: () => loadEditor(masterId, target),
+    enabled: lock !== 'waiting',
     gcTime: 0,
     staleTime: Infinity,
   });
+
+  if (data === null && !isOldScreen) {
+    setIsOldScreen(true);
+  }
 
   if (isPending || (isError && isFetching)) {
     return (
@@ -111,7 +119,12 @@ function VersionScreen({ masterId, place, onReopen, onDraft }: Props) {
 
   return (
     <CardErrorBoundary>
-      <ProductEditor loaded={data} onReopen={onReopen} onDraft={onDraft} />
+      <ProductEditor
+        loaded={data}
+        isOpenElsewhere={lock === 'taken'}
+        onReopen={onReopen}
+        onDraft={onDraft}
+      />
     </CardErrorBoundary>
   );
 }

@@ -18,7 +18,7 @@ import type { WorkState } from '../../use-report-work';
 import { waitForWrites } from '../lib/open-writes';
 import type { EditorForm, HeldInput, LoadedEditor } from '../lib/save-plan';
 import type { SaveState } from '../lib/save-queue';
-import { putSeed } from '../lib/seed-store';
+import { putSeed, takeSeed } from '../lib/seed-store';
 import { undoToast } from '../lib/undo-toast.fixture';
 import { loadedFixture, versionFixture } from '../lib/version.fixture';
 import {
@@ -1578,6 +1578,51 @@ describe('저장이 멈추면', () => {
 
     expect(mockDelete).not.toHaveBeenCalled();
     expect(toast.error).toHaveBeenCalledWith(BLOCK_REASONS.takenOver);
+  });
+});
+
+describe('다른 탭에서 고치고 있으면', () => {
+  it('볼 수만 있게 열고 이유와 다시 시도를 보여 준다', async () => {
+    putSeed('ver-1', { name: '고른 이름', skus: [], values: [] });
+    render(
+      <ProductEditor
+        loaded={loadedFixture()}
+        isOpenElsewhere
+        onReopen={reload}
+      />
+    );
+
+    expect(
+      screen.getByText('다른 탭에서 이 상품을 고치고 있어요.')
+    ).toBeTruthy();
+    expect(screen.getByLabelText(/^상품명/)).toHaveProperty('readOnly', true);
+    expect(screen.queryByLabelText('값1 판매가')).toBeNull();
+    expect(screen.queryByRole('button', { name: '판매 시작' })).toBeNull();
+    expect(mockGetForm().basics.name).toBe('젤 네일');
+    expect(mockSchedule).not.toHaveBeenCalled();
+    expect(takeSeed('ver-1')).not.toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: '다시 시도' }));
+    expect(reload.mock.calls).toEqual([['ver-1']]);
+  });
+
+  it('다른 직원의 드래프트여도 이어받기 대신 다른 탭부터 알린다', () => {
+    render(
+      <ProductEditor
+        loaded={loadedFixture({
+          version: versionFixture({ draftOwnerId: 'staff-1' }),
+        })}
+        isOpenElsewhere
+        onReopen={reload}
+      />
+    );
+
+    expect(
+      screen.getByText('다른 탭에서 이 상품을 고치고 있어요.')
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole('button', { name: '이어서 작성하기' })
+    ).toBeNull();
   });
 });
 

@@ -36,6 +36,26 @@ export function AppliedElsewhereNotice({
   );
 }
 
+export function OpenElsewhereNotice({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div role="alert" className={NOTICE}>
+      <p className="font-semibold">다른 탭에서 이 상품을 고치고 있어요.</p>
+      <p className="mt-1 text-gray-600">
+        여기서는 볼 수만 있어요. 고치던 탭을 닫은 뒤 다시 시도해 주세요.
+      </p>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        className="mt-2"
+        onClick={onRetry}
+      >
+        다시 시도
+      </Button>
+    </div>
+  );
+}
+
 export function OptionsChangedNotice({ onReopen }: { onReopen: () => void }) {
   return (
     <div role="alert" className={NOTICE}>

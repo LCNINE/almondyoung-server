@@ -63,6 +63,7 @@ import { LeaveDialog } from '../components/leave-dialog';
 import {
   AppliedElsewhereNotice,
   LiveNotice,
+  OpenElsewhereNotice,
   OptionsChangedNotice,
   TakenOverNotice,
 } from '../components/live-notice';
@@ -176,10 +177,12 @@ function goToField(key: RemainingKey | WorkKey) {
 
 export function ProductEditor({
   loaded,
+  isOpenElsewhere = false,
   onReopen,
   onDraft,
 }: {
   loaded: LoadedEditor;
+  isOpenElsewhere?: boolean;
   onReopen: (versionId: string | null) => void;
   onDraft?: (versionId: string) => void;
 }) {
@@ -197,7 +200,8 @@ export function ProductEditor({
     useEditorDraft(loaded);
   const { unsettled, getUnsettled, reporters } = useUnsavedWork();
   const { data: me } = useMe();
-  const viewOnly = isOthersDraft(version, me?.id) ? 'othersDraft' : null;
+  const othersDraft = isOthersDraft(version, me?.id) ? 'othersDraft' : null;
+  const viewOnly = isOpenElsewhere ? 'otherTab' : othersDraft;
   const {
     state,
     schedule,
@@ -749,7 +753,9 @@ export function ProductEditor({
         <AppliedElsewhereNotice onOpenLatest={() => reopen(null)} />
       )}
 
-      {version.id === versionId && !isStopped && (
+      {block === 'otherTab' && <OpenElsewhereNotice onRetry={reopenDraft} />}
+
+      {version.id === versionId && !isStopped && !isOpenElsewhere && (
         <LiveNotice {...loaded} onTaken={() => reopen(versionId)} />
       )}
 

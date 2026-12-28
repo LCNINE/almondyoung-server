@@ -1,8 +1,15 @@
 /** @jest-environment jsdom */
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from '@testing-library/react';
 import { SENTINEL_KEY } from '@/lib/navigation-guard';
+import { createFakeLocks, installLocks } from '../lib/edit-lock.fixture';
 import { loadEditor } from '../lib/load-editor';
 import { toVersionPath } from '../lib/version-address';
 import { loadedFixture } from '../lib/version.fixture';
@@ -14,13 +21,16 @@ jest.mock('next/navigation', () => ({
 }));
 jest.mock('./index', () => ({
   ProductEditor: ({
+    isOpenElsewhere,
     onReopen,
     onDraft,
   }: {
+    isOpenElsewhere: boolean;
     onReopen: (versionId: string | null) => void;
     onDraft: (versionId: string) => void;
   }) => (
     <>
+      <p>{isOpenElsewhere ? '다른 탭에서 여는 중' : '고칠 수 있음'}</p>
       <button onClick={() => onReopen('ver-1')}>새 화면</button>
       <button onClick={() => onReopen(null)}>판매 중 버전 열기</button>
       <button onClick={() => onDraft('ver-2')}>드래프트 만들기</button>
@@ -158,5 +168,61 @@ describe('ProductScreen', () => {
     fireEvent.click(await screen.findByText('다시 시도'));
 
     expect(await screen.findByText('새 화면')).toBeTruthy();
+  });
+
+  describe('한 상품은 한 탭에서만 고친다', () => {
+    const NAME = 'product-editor:m-1';
+    let locks: ReturnType<typeof createFakeLocks>;
+
+    beforeEach(() => {
+      locks = createFakeLocks();
+      installLocks(locks);
+      load.mockResolvedValue(loadedFixture());
+    });
+
+    afterEach(async () => {
+      cleanup();
+      await act(async () => new Promise((done) => setTimeout(done)));
+      installLocks(undefined);
+    });
+
+    it('잠금을 잡은 뒤에 읽어 연다', async () => {
+      load.mockImplementation(async () => {
+        expect(locks.held.has(NAME)).toBe(true);
+
+        return loadedFixture();
+      });
+      mount('ver-1');
+
+      expect(await screen.findByText('고칠 수 있음')).toBeTruthy();
+    });
+
+    it('화면이 스스로 다시 열려도 자기에게 막히지 않는다', async () => {
+      mount('ver-1');
+      fireEvent.click(await screen.findByText('새 화면'));
+
+      expect(await screen.findByText('고칠 수 있음')).toBeTruthy();
+      expect(load).toHaveBeenCalledTimes(2);
+      expect(locks.held.has(NAME)).toBe(true);
+    });
+
+    it('다른 탭이 열고 있으면 그렇게 열고, 그 탭을 닫은 뒤 다시 열면 고칠 수 있다', async () => {
+      const release = locks.takeInOtherTab(NAME);
+      mount('ver-1');
+      expect(await screen.findByText('다른 탭에서 여는 중')).toBeTruthy();
+
+      release();
+      fireEvent.click(screen.getByText('새 화면'));
+      expect(await screen.findByText('고칠 수 있음')).toBeTruthy();
+    });
+
+    it('이 화면으로 고치지 않는 버전이면 잠금을 들고 있지 않는다', async () => {
+      load.mockResolvedValue(null);
+      mount('ver-1');
+      await screen.findByText('지금 화면');
+      await act(async () => new Promise((done) => setTimeout(done)));
+
+      expect(locks.held.size).toBe(0);
+    });
   });
 });
