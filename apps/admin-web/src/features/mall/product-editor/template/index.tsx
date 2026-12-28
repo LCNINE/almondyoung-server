@@ -29,7 +29,10 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { usePermissionCheck } from '@/hooks/use-permission';
-import { BeforeUploadContext } from '@/lib/api/domains/files/use-upload-file';
+import {
+  UploadGateContext,
+  type UploadGate,
+} from '@/lib/api/domains/files/use-upload-file';
 import { navigateTo } from '@/lib/navigation-guard';
 import { useMe } from '@/lib/services/auth/queries';
 import { useStaffNames } from '@/lib/services/users/queries';
@@ -92,7 +95,6 @@ import {
   readRefusal,
 } from '../lib/editor-saver';
 import { readStartConflict } from '../lib/apply-refusals';
-import { trackWrite } from '../lib/open-writes';
 import { removeDraft } from '../lib/remove-draft';
 import {
   hasUnsavedPrice,
@@ -144,20 +146,20 @@ function toCategoryChoice(info: BasicInformationFormValues): CategoryChoice {
 
 function EditorScope({
   viewOnlyReason,
-  beforeUpload,
+  uploadGate,
   children,
 }: {
   viewOnlyReason: string | null;
-  beforeUpload: () => Promise<void>;
+  uploadGate: UploadGate;
   children: ReactNode;
 }) {
   const inherited = usePermissionReadOnly();
 
   return (
     <PermissionReadOnlyContext.Provider value={viewOnlyReason ?? inherited}>
-      <BeforeUploadContext.Provider value={beforeUpload}>
+      <UploadGateContext.Provider value={uploadGate}>
         {children}
-      </BeforeUploadContext.Provider>
+      </UploadGateContext.Provider>
     </PermissionReadOnlyContext.Provider>
   );
 }
@@ -240,6 +242,8 @@ export function ProductEditor({
     getUnknownRows,
     retry,
     prepare,
+    sendWrite,
+    sendOverOwner,
     isReady,
     getContentChange,
     isDraftLeft,
@@ -307,7 +311,7 @@ export function ProductEditor({
     getOwnerId,
     getRules,
     getDraft,
-    getBlock,
+    sendWrite,
     flush,
     explainUnsaved,
     isUnsettled: () => getUnsettled().length > 0,
@@ -485,7 +489,15 @@ export function ProductEditor({
   }, [reporters, prepare]);
 
   const saveWith: SaveWith = (save) =>
-    trackWrite(masterId, prepare().then(save));
+    sendWrite(async () => {
+      await prepare();
+
+      return sendWrite(save);
+    });
+  const uploadGate = useMemo(
+    () => ({ prepare, send: sendWrite }),
+    [prepare, sendWrite]
+  );
 
   function explainUnsaved(): string[] {
     const blocked = getBlock();
@@ -692,8 +704,7 @@ export function ProductEditor({
     }
 
     try {
-      await trackWrite(
-        masterId,
+      await sendWrite(() =>
         publish.mutateAsync({
           masterId,
           versionId,
@@ -744,16 +755,17 @@ export function ProductEditor({
       return;
     }
 
+    const sendRemoval = isOthers ? sendOverOwner : sendWrite;
+
     try {
-      await trackWrite(
-        masterId,
+      await sendRemoval(() =>
         removeDraft(
           {
             masterId,
             versionId,
             ownerId: isOthers ? version.draftOwnerId : getOwnerId(),
           },
-          deleteDraft.mutateAsync
+          (draft) => sendRemoval(() => deleteDraft.mutateAsync(draft))
         )
       );
 
@@ -813,6 +825,7 @@ export function ProductEditor({
         <TakenOverNotice
           masterId={masterId}
           versionId={versionId}
+          sendOverOwner={sendOverOwner}
           onTaken={() => reopen(versionId)}
         />
       )}
@@ -828,7 +841,11 @@ export function ProductEditor({
       {block === 'otherTab' && <OpenElsewhereNotice onRetry={reopenDraft} />}
 
       {version.id === versionId && !isStopped && !isOpenElsewhere && (
-        <LiveNotice {...loaded} onTaken={() => reopen(versionId)} />
+        <LiveNotice
+          {...loaded}
+          sendOverOwner={sendOverOwner}
+          onTaken={() => reopen(versionId)}
+        />
       )}
 
       {version.bulkSessionId && (
@@ -840,7 +857,7 @@ export function ProductEditor({
         className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_248px]"
       >
         <PermissionReadOnly run={useUpdateMasterVersion}>
-          <EditorScope viewOnlyReason={viewOnlyReason} beforeUpload={prepare}>
+          <EditorScope viewOnlyReason={viewOnlyReason} uploadGate={uploadGate}>
             <div className="flex min-w-0 flex-col gap-3">
               <EditorCard title="상품 정보">
                 <ProductPhotos
@@ -875,7 +892,7 @@ export function ProductEditor({
                   value={toCategoryChoice(info)}
                   names={categoryNames}
                   readOnly={readOnly}
-                  onPrepare={prepare}
+                  saveWith={saveWith}
                   onChange={(change) =>
                     edit((current) => {
                       const { ids, primaryId } = change(
@@ -1056,6 +1073,7 @@ export function ProductEditor({
                     : () => void prepare().catch(() => undefined)
                 }
                 onRefused={reportRefusal}
+                sendWrite={sendWrite}
                 saveWith={saveWith}
                 onChange={editInfo}
               />

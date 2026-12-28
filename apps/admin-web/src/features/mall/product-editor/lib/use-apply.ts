@@ -21,15 +21,11 @@ import {
 } from '../model/editor-diff';
 import type { EditorDraft } from '../model/editor-draft';
 import { getRemaining } from '../model/remaining';
+import type { SaveWith } from '../../use-report-work';
 import { readNamedOptions } from './apply-refusals';
-import {
-  BLOCK_REASONS,
-  isTakenOverError,
-  type StoredStock,
-  type WriteBlock,
-} from './editor-saver';
+import { isTakenOverError, type StoredStock } from './editor-saver';
 import { inheritMatchings } from './load-editor';
-import { trackWrite } from './open-writes';
+import { WriteBlocked } from './open-writes';
 import {
   HELD_LIMIT,
   HELD_LIMIT_REASON,
@@ -77,7 +73,7 @@ type Input = {
   getOwnerId: () => string | null | undefined;
   getRules: () => LoadedVersion['rules'];
   getDraft: () => EditorDraft;
-  getBlock: () => WriteBlock | null;
+  sendWrite: SaveWith;
   flush: () => Promise<void>;
   explainUnsaved: () => string[];
   isUnsettled: () => boolean;
@@ -188,7 +184,7 @@ export function useApply({
   getOwnerId,
   getRules,
   getDraft,
-  getBlock,
+  sendWrite,
   flush,
   explainUnsaved,
   isUnsettled,
@@ -379,14 +375,20 @@ export function useApply({
 
   async function send(request: PublishRequest): Promise<Outcome | null> {
     try {
-      await publish({
-        masterId,
-        versionId: request.versionId,
-        expectedActiveVersionId: liveId,
-        expectedOwnerId: request.expectedOwnerId,
-        heldStock: request.heldStock,
-      });
+      await sendWrite(() =>
+        publish({
+          masterId,
+          versionId: request.versionId,
+          expectedActiveVersionId: liveId,
+          expectedOwnerId: request.expectedOwnerId,
+          heldStock: request.heldStock,
+        })
+      );
     } catch (publishError) {
+      if (publishError instanceof WriteBlocked) {
+        throw publishError;
+      }
+
       const isAnswered = pending.current
         ? isPublishAnswer(publishError)
         : isRefused(publishError);
@@ -452,14 +454,6 @@ export function useApply({
   }
 
   async function publishOnce(): Promise<Outcome | null> {
-    const blocked = getBlock();
-
-    if (blocked) {
-      setError(toError(BLOCK_REASONS[blocked]));
-
-      return null;
-    }
-
     const request = pending.current ?? (await planRequest());
 
     if (request === null) {
@@ -520,7 +514,15 @@ export function useApply({
     confirm: () =>
       void runOnce(() =>
         sendWhilePublishing(async () => {
-          const outcome = await trackWrite(masterId, publishOnce());
+          const outcome = await sendWrite(publishOnce).catch((error) => {
+            if (!(error instanceof WriteBlocked)) {
+              throw error;
+            }
+
+            setError(toError(error.message));
+
+            return null;
+          });
 
           if (outcome === 'conflict') {
             setStep({ name: 'conflict' });

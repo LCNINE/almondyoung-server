@@ -2174,6 +2174,35 @@ describe('쇼핑몰에 반영', () => {
     ).toBeTruthy();
   });
 
+  it('반영하기를 누른 뒤 재고 연결을 읽는 동안 멈추면 반영하지 않고 이유를 알린다', async () => {
+    addDraft();
+    const loaded = { ...active, version: draftVersion, live: active };
+    const { rerender } = mount(loaded);
+    editPrice();
+    editSaleMode();
+    await openApply();
+    await screen.findByRole('button', { name: '반영하기' });
+    readMatchings.mockImplementation(async (ids) => {
+      mockMe = 'other';
+      rerender(
+        <StrictMode>
+          <ProductEditor loaded={loaded} onReopen={reopen} />
+        </StrictMode>
+      );
+
+      return { data: ids.map(readStored) };
+    });
+    await confirm();
+
+    expect(mockPublish).not.toHaveBeenCalled();
+    expect(
+      within(screen.getByRole('alertdialog')).getByText(
+        BLOCK_REASONS.othersDraft
+      )
+    ).toBeTruthy();
+    expect(screen.queryByText(/반영됐는지 아직 알 수 없어요/)).toBeNull();
+  });
+
   it('추가 상품만 바뀌어도 바뀐 내용으로 보여 준다', async () => {
     versions.getAddons.mockImplementation(async (_masterId, versionId) =>
       versionId === 'ver-draft'

@@ -1,9 +1,14 @@
 const openWrites = new Map<string, Set<Promise<unknown>>>();
 
+export class WriteBlocked extends Error {}
+
 export async function trackWrite<T>(
   masterId: string,
-  write: Promise<T>
+  assertWritable: () => void,
+  request: () => Promise<T>
 ): Promise<T> {
+  assertWritable();
+  const write = request();
   const writes = openWrites.get(masterId) ?? new Set();
   openWrites.set(masterId, writes.add(write));
 

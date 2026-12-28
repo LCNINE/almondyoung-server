@@ -13,9 +13,9 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { products } from '@/lib/api/domains';
 import type { ProductAddonView } from '@/lib/types/dto/products';
-import type { WorkState } from '../../use-report-work';
+import type { SaveWith, WorkState } from '../../use-report-work';
 import { toEditorDraft } from '../model/editor-draft';
-import { waitForWrites } from '../lib/open-writes';
+import { WriteBlocked, trackWrite, waitForWrites } from '../lib/open-writes';
 import { loadedFixture, versionFixture } from '../lib/version.fixture';
 import { MoreSettings } from './more-settings';
 
@@ -102,7 +102,14 @@ const reporters = {
 };
 
 const onRefused = jest.fn();
-const saveWith = jest.fn<Promise<unknown>, [() => Promise<unknown>]>();
+const beforeSave = jest.fn<Promise<void>, []>();
+const saveWith: SaveWith = async (save) => {
+  await beforeSave();
+
+  return save();
+};
+const sendWrite: SaveWith = (request) =>
+  trackWrite('m-1', () => undefined, request);
 
 function defer<T>() {
   let resolve: (value: T) => void = () => undefined;
@@ -125,6 +132,7 @@ function Harness() {
       info={info}
       reporters={reporters}
       onRefused={onRefused}
+      sendWrite={sendWrite}
       saveWith={saveWith}
       onChange={(change) => setInfo((current) => ({ ...current, ...change }))}
     />
@@ -154,7 +162,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   work.discount = 'settled';
   work.addons = 'settled';
-  saveWith.mockImplementation((save) => save());
+  beforeSave.mockResolvedValue(undefined);
   getDiscount.mockResolvedValue({
     id: 'qd-1',
     enabled: true,
@@ -259,7 +267,7 @@ describe.each([
 
     it('만드는 동안 기다렸다가 보낸다', async () => {
       const claim = defer<void>();
-      saveWith.mockImplementation((send) => claim.promise.then(send));
+      beforeSave.mockReturnValue(claim.promise);
       await edit();
       fireEvent.click(screen.getByText('저장'));
 
@@ -273,7 +281,7 @@ describe.each([
     });
 
     it('만들지 못하면 보내지 않고, 쓴 값을 둔 채 실패로 남긴다', async () => {
-      saveWith.mockRejectedValue(new Error('만들지 못했어요.'));
+      beforeSave.mockRejectedValue(new Error('만들지 못했어요.'));
       await edit();
       fireEvent.click(screen.getByText('저장'));
 
@@ -429,6 +437,7 @@ it('드래프트가 없는 판매 중 상품은 보여 주기만 하고, 누르�
         reporters={reporters}
         live={versionFixture({ status: 'active' })}
         onPrepare={onPrepare}
+        sendWrite={sendWrite}
         onChange={jest.fn()}
       />
     </QueryClientProvider>
@@ -454,6 +463,7 @@ it('볼 수만 있으면 수량 할인을 고치거나 드래프트를 만들게
         live={versionFixture({ status: 'active' })}
         isViewOnly
         onPrepare={jest.fn()}
+        sendWrite={sendWrite}
         onChange={jest.fn()}
       />
     </QueryClientProvider>
@@ -472,7 +482,7 @@ describe('멤버십 전용 구매', () => {
   const save = jest.mocked(products.masters.updateRequiresMembership);
   const LABEL = '멤버십 전용 구매';
 
-  function mountLive() {
+  function mountLive(send = sendWrite) {
     cleanup();
     render(
       <QueryClientProvider client={new QueryClient()}>
@@ -482,6 +492,7 @@ describe('멤버십 전용 구매', () => {
           info={toEditorDraft(loadedFixture()).info}
           reporters={reporters}
           live={versionFixture({ status: 'active' })}
+          sendWrite={send}
           onChange={onChange}
         />
       </QueryClientProvider>
@@ -558,6 +569,25 @@ describe('멤버십 전용 구매', () => {
     expect(screen.getByLabelText(LABEL).getAttribute('aria-checked')).toBe(
       'false'
     );
+  });
+
+  it('묻는 동안 쓸 수 없게 되면 보내지 않는다', async () => {
+    mountLive((request) =>
+      trackWrite(
+        'm-1',
+        () => {
+          throw new WriteBlocked('다른 탭에서 고치고 있어요.');
+        },
+        request
+      )
+    );
+    fireEvent.click(screen.getByLabelText(LABEL));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '바로 켜기' }));
+    });
+
+    expect(save).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalled();
   });
 
   it('권한이 없으면 묻지 않는다', () => {

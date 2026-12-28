@@ -30,14 +30,15 @@ const mockCreateSku = jest.fn();
 const onDraft = jest.fn();
 const mockReadMatchings = jest.fn();
 const reportNewSkus = jest.fn();
+let mockOnSearch: () => Promise<void> = async () => undefined;
 
 jest.mock('@/lib/api/domains/inventory/skus.client', () => ({
   skusClient: {
-    searchAdvanced: async ({ q }: { q: string }) => ({
-      items: [],
-      total: 0,
-      q,
-    }),
+    searchAdvanced: async ({ q }: { q: string }) => {
+      await mockOnSearch();
+
+      return { items: [], total: 0, q };
+    },
   },
 }));
 jest.mock('@/lib/api/domains', () => ({
@@ -225,6 +226,7 @@ beforeEach(() => {
   mockDenied = [];
   mockStatus = 'ready';
   mockViewOnly = null;
+  mockOnSearch = async () => undefined;
   jest.clearAllMocks();
   mockUpdateVersion.mockResolvedValue(VERSION);
   mockReplaceRules.mockResolvedValue({
@@ -327,6 +329,94 @@ it.each(['takenOver', 'otherTab'] as const)(
     expect(mockSaveMatchings).not.toHaveBeenCalled();
   }
 );
+
+const UNLINKED: LoadedEditor['matchings'] = [
+  {
+    variantId: 'var-1',
+    exists: true,
+    projection: null,
+    matching: null,
+    stockPolicy: { preStockSellable: false, alwaysSellableZeroStock: true },
+  },
+];
+
+describe('쓸 수 있는지는 요청마다 보내기 바로 전에 다시 본다', () => {
+  const takenOver = Object.assign(new Error('forbidden'), {
+    response: { status: 403, data: { code: 'DRAFT_OWNED_BY_OTHER' } },
+  });
+
+  function hold() {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    return { held, release: () => release() };
+  }
+
+  it('앞 요청을 기다리는 동안 멈추면 같은 저장의 남은 요청은 보내지 않는다', async () => {
+    const { ref, result, rerender } = setup();
+    const { held, release } = hold();
+    editPrice(ref);
+    ref.current = { ...ref.current, basics: { name: '새 이름' } };
+    mockUpdateVersion.mockImplementation(() =>
+      held.then(() => ({ ...VERSION, name: '새 이름' }))
+    );
+    act(() => result.current.schedule());
+    const saving = result.current.flush().catch(() => undefined);
+    await waitFor(() => expect(mockUpdateVersion).toHaveBeenCalledTimes(1));
+
+    mockViewOnly = 'otherTab';
+    rerender();
+    await act(async () => {
+      release();
+      await saving;
+    });
+
+    expect(mockUpdateVersion).toHaveBeenCalledTimes(1);
+    expect(mockReplaceRules).not.toHaveBeenCalled();
+  });
+
+  it('이름이 같은 재고를 찾는 동안 멈추면 만들지 않고, 만들었을지 모른다고도 하지 않는다', async () => {
+    const { result, rerender } = setup(UNLINKED);
+    const { held, release } = hold();
+    const search = jest.fn(() => held);
+    mockOnSearch = search;
+    const creating = result.current.createSkus([
+      { rowKey: 'single', sku: { name: '젤' } },
+    ]);
+    await waitFor(() => expect(search).toHaveBeenCalled());
+
+    mockViewOnly = 'otherTab';
+    rerender();
+    await act(async () => {
+      release();
+      expect(await creating).toEqual({
+        status: 'refused',
+        reason: BLOCK_REASONS.otherTab,
+      });
+    });
+
+    expect(mockSaveMatchings).not.toHaveBeenCalled();
+    expect(result.current.getUnknownRows().size).toBe(0);
+  });
+
+  it('드래프트를 만든 뒤에 멈춘 준비는 실패한다', async () => {
+    mockTakeOver.mockResolvedValue({ id: 'ver-1', draftOwnerId: 'me' });
+    jest.mocked(products.versions.getById).mockResolvedValue(VERSION);
+    jest
+      .mocked(products.pricing.versions.getRules)
+      .mockResolvedValue({ basePriceRules: [], membershipPriceRules: [] });
+    mockReplaceRules.mockRejectedValue(takenOver);
+    const { ref, result } = setup(null, false, [], null);
+    editPrice(ref);
+
+    await act(() =>
+      expect(result.current.prepare()).rejects.toThrow(BLOCK_REASONS.takenOver)
+    );
+    expect(result.current.isReady()).toBe(true);
+  });
+});
 
 it('가격 권한이 없으면 가격을 보내지 않고, 저장했다고 하지 않는다', async () => {
   mockDenied = ['catalog.price.write'];

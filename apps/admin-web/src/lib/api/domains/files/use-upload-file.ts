@@ -3,18 +3,25 @@
 import { createContext, useContext } from 'react';
 import { uploadFileToFileService } from './upload.client';
 
-export const BeforeUploadContext = createContext<() => Promise<void>>(() =>
-  Promise.resolve()
-);
+export type UploadGate = {
+  prepare: () => Promise<void>;
+  send: <T>(request: () => Promise<T>) => Promise<T>;
+};
+
+export const UploadGateContext = createContext<UploadGate | null>(null);
 
 export type UploadFile = typeof uploadFileToFileService;
 
 export function useUploadFile(): UploadFile {
-  const beforeUpload = useContext(BeforeUploadContext);
+  const gate = useContext(UploadGateContext);
 
-  return async (...args) => {
-    await beforeUpload();
+  return async (file, options) => {
+    if (!gate) {
+      return uploadFileToFileService(file, options);
+    }
 
-    return uploadFileToFileService(...args);
+    await gate.prepare();
+
+    return uploadFileToFileService(file, { ...options, send: gate.send });
   };
 }

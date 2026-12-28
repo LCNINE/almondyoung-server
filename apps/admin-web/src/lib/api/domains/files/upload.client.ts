@@ -74,6 +74,7 @@ type UploadFileOptions = {
    */
   compress?: CompressOptions | false;
   signal?: AbortSignal;
+  send?: <T>(request: () => Promise<T>) => Promise<T>;
 };
 
 /**
@@ -118,7 +119,7 @@ type PresignResponse = {
 
 async function uploadDirect(
   file: File,
-  { contextId, isPublic, metadata, signal }: Omit<UploadFileOptions, 'compress'>
+  { contextId, isPublic, metadata, signal }: Omit<UploadFileOptions, 'compress' | 'send'>
 ): Promise<FileUploadResponse> {
   const presignRes = await fetchWithRefresh('/api/proxy/file/files/upload/presign', {
     method: 'POST',
@@ -179,7 +180,7 @@ async function uploadDirect(
 
 async function uploadViaProxy(
   file: File,
-  { contextId, isPublic, metadata, signal }: Omit<UploadFileOptions, 'compress'>
+  { contextId, isPublic, metadata, signal }: Omit<UploadFileOptions, 'compress' | 'send'>
 ): Promise<FileUploadResponse> {
   const formData = new FormData();
   formData.append('file', file);
@@ -209,13 +210,17 @@ async function uploadViaProxy(
 
 export async function uploadFileToFileService(
   file: File,
-  { contextId, isPublic, metadata, compress, signal }: UploadFileOptions
+  { contextId, isPublic, metadata, compress, signal, send = (request) => request() }: UploadFileOptions
 ): Promise<FileUploadResponse> {
-  let toUpload = file;
-  if (compress !== false) {
-    ({ file: toUpload } = await compressImageForUpload(file, compress));
-  }
+  const toUpload = compress === false ? file : (await compressImageForUpload(file, compress)).file;
 
+  return send(() => uploadReady(toUpload, { contextId, isPublic, metadata, signal }));
+}
+
+async function uploadReady(
+  toUpload: File,
+  { contextId, isPublic, metadata, signal }: Omit<UploadFileOptions, 'compress' | 'send'>
+): Promise<FileUploadResponse> {
   try {
     return await uploadDirect(toUpload, { contextId, isPublic, metadata, signal });
   } catch (e) {

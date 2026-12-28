@@ -3,19 +3,21 @@
 import type { ReactNode } from 'react';
 import { renderHook } from '@testing-library/react';
 import { uploadFileToFileService } from './upload.client';
-import { BeforeUploadContext, useUploadFile } from './use-upload-file';
+import { UploadGateContext, useUploadFile } from './use-upload-file';
 
 jest.mock('./upload.client', () => ({ uploadFileToFileService: jest.fn() }));
 
 const file = new File(['x'], 'a.png');
 const options = { contextId: 'product-image' };
 
-function setup(before: () => Promise<void>) {
+const send = <T,>(request: () => Promise<T>) => request();
+
+function setup(prepare: () => Promise<void>) {
   const { result } = renderHook(() => useUploadFile(), {
     wrapper: ({ children }: { children: ReactNode }) => (
-      <BeforeUploadContext.Provider value={before}>
+      <UploadGateContext.Provider value={{ prepare, send }}>
         {children}
-      </BeforeUploadContext.Provider>
+      </UploadGateContext.Provider>
     ),
   });
 
@@ -37,6 +39,16 @@ it('먼저 할 일이 끝난 뒤에 파일을 올린다', async () => {
 
   finish();
   await uploading;
+
+  expect(uploadFileToFileService).toHaveBeenCalledWith(file, {
+    ...options,
+    send,
+  });
+});
+
+it('편집기 밖에서는 받은 그대로 올린다', async () => {
+  const { result } = renderHook(() => useUploadFile());
+  await result.current(file, options);
 
   expect(uploadFileToFileService).toHaveBeenCalledWith(file, options);
 });

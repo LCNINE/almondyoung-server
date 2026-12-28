@@ -3,6 +3,7 @@ import { ShellLink } from '@/components/layout/tenant-shell/shell-link';
 import { formatDateTime } from '@/lib/utils/date';
 import { useMe } from '@/lib/services/auth/queries';
 import { useStaffNames } from '@/lib/services/users/queries';
+import type { SaveWith } from '../../use-report-work';
 import type { LoadedEditor } from '../lib/save-plan';
 import { toVersionPath } from '../lib/version-address';
 import { products } from '@/lib/api/domains';
@@ -80,10 +81,12 @@ export function OptionsChangedNotice({ onReopen }: { onReopen: () => void }) {
 export function TakenOverNotice({
   masterId,
   versionId,
+  sendOverOwner,
   onTaken,
 }: {
   masterId: string;
   versionId: string;
+  sendOverOwner: SaveWith;
   onTaken: () => void;
 }) {
   return (
@@ -99,6 +102,7 @@ export function TakenOverNotice({
           findOwnerId(await products.versions.listByMaster(masterId), versionId)
         }
         losesEdits
+        sendOverOwner={sendOverOwner}
         onTaken={onTaken}
       />
     </div>
@@ -109,8 +113,9 @@ export function LiveNotice({
   version,
   live,
   drafts = [],
+  sendOverOwner,
   onTaken,
-}: LoadedEditor & { onTaken: () => void }) {
+}: LoadedEditor & { sendOverOwner: SaveWith; onTaken: () => void }) {
   const { data: me, isError } = useMe();
   const owners = [version, ...drafts].flatMap((draft) =>
     isOthersDraft(draft, me?.id) && draft.draftOwnerId
@@ -138,6 +143,7 @@ export function LiveNotice({
           masterId={version.masterId}
           versionId={version.id}
           readOwnerId={async () => version.draftOwnerId ?? null}
+          sendOverOwner={sendOverOwner}
           onTaken={onTaken}
         />
       </div>

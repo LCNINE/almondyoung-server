@@ -48,6 +48,7 @@ type Props = {
   isViewOnly?: boolean;
   onPrepare?: () => void;
   onRefused?: (error: unknown) => void;
+  sendWrite: SaveWith;
   saveWith?: SaveWith;
   onChange: (change: Partial<BasicInformationFormValues>) => void;
 };
@@ -149,6 +150,7 @@ export function MoreSettings({
   isViewOnly = false,
   onPrepare,
   onRefused,
+  sendWrite,
   saveWith,
   onChange,
 }: Props) {
@@ -177,7 +179,11 @@ export function MoreSettings({
         </fieldset>
 
         {live && (
-          <MembershipPurchase live={live} hasDraft={versionId !== live.id} />
+          <MembershipPurchase
+            live={live}
+            hasDraft={versionId !== live.id}
+            sendWrite={sendWrite}
+          />
         )}
 
         <div className="grid max-w-md grid-cols-2 gap-4">

@@ -55,7 +55,11 @@ function Harness({ initial }: { initial: CategoryChoice }) {
       value={value}
       names={new Map()}
       readOnly={false}
-      onPrepare={prepare}
+      saveWith={async (save) => {
+        await prepare();
+
+        return save();
+      }}
       onChange={(change) =>
         setValue((current) => {
           const next = change(current);

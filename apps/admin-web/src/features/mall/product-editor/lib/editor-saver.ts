@@ -22,6 +22,7 @@ import { isUnlinked } from '../model/stock-links';
 import { readChangedVariants } from './apply-refusals';
 import { explainSkuError } from './find-skus';
 import { inheritMatchings } from './load-editor';
+import { WriteBlocked } from './open-writes';
 import {
   HELD_LIMIT,
   HELD_LIMIT_REASON,
@@ -155,7 +156,7 @@ type EditorSaver = {
   allowDraft: () => void;
   getDraftError: () => unknown;
   getBlock: (viewOnly?: ViewOnly | null) => WriteBlock | null;
-  assertWritable: () => void;
+  assertWritable: (passes?: readonly WriteBlock[]) => void;
   getLive: () => LoadedVersion | undefined;
   getRules: () => PricingRulesResponseDto | null;
   getLinkConflicts: () => OptionConflict[];
@@ -276,11 +277,11 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     return stop ?? viewOnly;
   }
 
-  function assertWritable() {
+  function assertWritable(passes: readonly WriteBlock[] = []) {
     const block = getBlock();
 
-    if (block) {
-      throw new Error(BLOCK_REASONS[block]);
+    if (block && !passes.includes(block)) {
+      throw new WriteBlocked(BLOCK_REASONS[block]);
     }
   }
 
@@ -451,6 +452,10 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
 
       madeDraft = isAdopted ? 'adopted' : 'created';
     } catch (error) {
+      if (error instanceof WriteBlocked) {
+        throw error;
+      }
+
       draftError =
         error instanceof Error
           ? error
@@ -672,6 +677,10 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
           }
         : { status: 'created', count: skuByRowKey.size };
     } catch (error) {
+      if (error instanceof WriteBlocked) {
+        return { status: 'refused', reason: error.message };
+      }
+
       const { code, message } = parseServerError(error);
       const isRefused = wasUnknown
         ? code !== null && CREATION_REFUSALS.includes(code)

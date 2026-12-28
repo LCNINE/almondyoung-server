@@ -15,7 +15,11 @@ import { products } from '@/lib/api/domains';
 import { uploadFileToFileService } from '@/lib/api/domains/files/upload.client';
 import { guardedNavigate } from '@/lib/navigation-guard';
 import type { WorkState } from '../../use-report-work';
-import { waitForWrites } from '../lib/open-writes';
+import {
+  WriteBlocked,
+  trackWrite as mockTrackWrite,
+  waitForWrites,
+} from '../lib/open-writes';
 import type { EditorForm, HeldInput, LoadedEditor } from '../lib/save-plan';
 import type { SaveState } from '../lib/save-queue';
 import { putSeed, takeSeed } from '../lib/seed-store';
@@ -60,6 +64,17 @@ let mockGetForm: () => EditorForm;
 let mockContentChange: 'edited' | 'replaced' | null = null;
 let mockSaveWith: (save: () => Promise<unknown>) => Promise<unknown>;
 let mockUpdateForm: (update: (form: EditorForm) => EditorForm) => void;
+
+function mockAssertWritable(
+  viewOnly: ViewOnly | null,
+  passes: WriteBlock[] = []
+) {
+  const block = mockBlock ?? viewOnly;
+
+  if (block && !passes.includes(block)) {
+    throw new WriteBlocked(BLOCK_REASONS[block]);
+  }
+}
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({
@@ -179,6 +194,19 @@ jest.mock('../lib/use-editor-save', () => ({
       countHeld: () => 0,
       readStock: async () => ({ items: new Map(), heldIds: mockHeldIds }),
       prepare: mockPrepare,
+      sendWrite: (request: () => Promise<unknown>) =>
+        mockTrackWrite(
+          'm-1',
+          () => mockAssertWritable(input.viewOnly),
+          request
+        ),
+      sendOverOwner: (request: () => Promise<unknown>) =>
+        mockTrackWrite(
+          'm-1',
+          () =>
+            mockAssertWritable(input.viewOnly, ['othersDraft', 'takenOver']),
+          request
+        ),
       isReady: () => true,
       getContentChange: () => mockContentChange,
       isDraftLeft: () => false,
@@ -1608,6 +1636,67 @@ describe('저장이 멈추면', () => {
 
     expect(mockDelete).not.toHaveBeenCalled();
     expect(toast.error).toHaveBeenCalledWith(BLOCK_REASONS.takenOver);
+  });
+});
+
+describe('기다린 뒤에 멈춘 것을 알면 보내지 않는다', () => {
+  it('따로 저장하는 칸', async () => {
+    const save = jest.fn();
+    mount();
+    mockPrepare.mockImplementation(async () => {
+      mockBlock = 'takenOver';
+    });
+
+    await expect(mockSaveWith(save)).rejects.toThrow(BLOCK_REASONS.takenOver);
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('작성자를 확인한 뒤의 드래프트 지우기', async () => {
+    mount();
+    jest
+      .spyOn(products.versions, 'listByMaster')
+      .mockImplementation(async () => {
+        mockBlock = 'takenOver';
+
+        return [
+          {
+            id: 'ver-1',
+            masterId: 'm-1',
+            version: 1,
+            status: 'draft',
+            name: '젤 네일',
+            parentVersionId: null,
+            children: [],
+            createdAt: '',
+            updatedAt: '',
+            draftOwnerId: 'me',
+          },
+        ];
+      });
+    fireEvent.click(screen.getByRole('button', { name: '드래프트 지우기' }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '지우기' }));
+    });
+
+    expect(mockDelete).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith(BLOCK_REASONS.takenOver);
+  });
+
+  it('다른 탭이 잠근 드래프트 이어받기', async () => {
+    mount(
+      loadedFixture({ version: versionFixture({ draftOwnerId: 'staff-1' }) })
+    );
+    fireEvent.click(screen.getByRole('button', { name: '이어서 작성하기' }));
+    const dialog = await screen.findByRole('alertdialog');
+    mockBlock = 'otherTab';
+    await act(async () => {
+      fireEvent.click(
+        within(dialog).getByRole('button', { name: '이어서 작성하기' })
+      );
+    });
+
+    expect(mockTakeOver).not.toHaveBeenCalled();
+    expect(within(dialog).getByText(BLOCK_REASONS.otherTab)).toBeTruthy();
   });
 });
 

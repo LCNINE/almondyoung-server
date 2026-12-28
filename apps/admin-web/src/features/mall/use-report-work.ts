@@ -6,7 +6,7 @@ export type WorkState = 'settled' | 'unsaved' | 'saving' | 'failed';
 
 export type ReportWork = (work: WorkState) => void;
 
-export type SaveWith = (save: () => Promise<unknown>) => Promise<unknown>;
+export type SaveWith = <T>(save: () => Promise<T>) => Promise<T>;
 
 export function useReportWork(
   onWorkChange: ReportWork | undefined,

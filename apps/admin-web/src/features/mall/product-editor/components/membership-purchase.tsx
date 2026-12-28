@@ -18,11 +18,15 @@ import { Switch } from '@/components/ui/switch';
 import { usePermissionCheck } from '@/hooks/use-permission';
 import { useUpdateRequiresMembership } from '@/lib/services/products/mutations';
 import type { MasterVersionDetailDto } from '@/lib/services/products/products-detail.types';
-import { trackWrite } from '../lib/open-writes';
+import type { SaveWith } from '../../use-report-work';
 
-type Props = { live: MasterVersionDetailDto; hasDraft: boolean };
+type Props = {
+  live: MasterVersionDetailDto;
+  hasDraft: boolean;
+  sendWrite: SaveWith;
+};
 
-export function MembershipPurchase({ live, hasDraft }: Props) {
+export function MembershipPurchase({ live, hasDraft, sendWrite }: Props) {
   const id = useId();
   const { blockedReason } = usePermissionCheck();
   const reason = blockedReason(useUpdateRequiresMembership);
@@ -36,7 +40,7 @@ export function MembershipPurchase({ live, hasDraft }: Props) {
     const next = !isOn;
 
     try {
-      await trackWrite(live.masterId, update.mutateAsync(next));
+      await sendWrite(() => update.mutateAsync(next));
       setIsOn(next);
       toast.success(
         next ? '이제 멤버십 회원만 살 수 있어요.' : '이제 누구나 살 수 있어요.'

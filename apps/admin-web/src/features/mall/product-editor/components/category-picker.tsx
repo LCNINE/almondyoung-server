@@ -26,6 +26,7 @@ import {
   type SelectableCategory,
 } from '../../products-detail/components/general/basic-information-model';
 import { toggleCategorySelection } from '../../products-detail/components/general/category-selection-model';
+import type { SaveWith } from '../../use-report-work';
 import { RequiredMark } from './editor-card';
 
 const TOP_LEVEL = 'top';
@@ -37,20 +38,20 @@ type Props = {
   value: CategoryChoice;
   names: ReadonlyMap<string, string>;
   readOnly: boolean;
-  onPrepare: () => Promise<void>;
+  saveWith: SaveWith;
   onChange: (change: (value: CategoryChoice) => CategoryChoice) => void;
 };
 
 function CategoryForm({
   initialName,
   categories,
-  onPrepare,
+  saveWith,
   onBack,
   onPick,
 }: {
   initialName: string;
   categories: SelectableCategory[];
-  onPrepare: () => Promise<void>;
+  saveWith: SaveWith;
   onBack: () => void;
   onPick: (id: string, name: string) => void;
 }) {
@@ -85,8 +86,9 @@ function CategoryForm({
     setIsBusy(true);
 
     try {
-      await onPrepare();
-      const created = await create.mutateAsync({ name: trimmed, parentId });
+      const created = await saveWith(() =>
+        create.mutateAsync({ name: trimmed, parentId })
+      );
       onPick(created.id, trimmed);
       toast('카테고리를 만들고 골랐어요.');
     } catch (error) {
@@ -156,7 +158,7 @@ export function CategoryPicker({
   value,
   names,
   readOnly,
-  onPrepare,
+  saveWith,
   onChange,
 }: Props) {
   const { data, isLoading, isError } = useCategoryTree({
@@ -289,7 +291,7 @@ export function CategoryPicker({
             <CategoryForm
               initialName={search}
               categories={categories}
-              onPrepare={onPrepare}
+              saveWith={saveWith}
               onBack={() => setCreating(false)}
               onPick={pickCreated}
             />

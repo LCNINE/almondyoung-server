@@ -94,9 +94,11 @@ describe('useEditLock', () => {
     await settle();
     void trackWrite(
       'm-1',
-      new Promise<void>((resolve) => {
-        finish = resolve;
-      })
+      () => undefined,
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        })
     );
     first.unmount();
     const skipped = open();
@@ -122,9 +124,11 @@ describe('useEditLock', () => {
     await settle();
     void trackWrite(
       'm-1',
-      new Promise<void>((resolve) => {
-        finish = resolve;
-      })
+      () => undefined,
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        })
     );
     unmount();
     await settle();

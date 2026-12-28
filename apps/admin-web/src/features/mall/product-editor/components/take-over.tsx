@@ -17,6 +17,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { parseServerError } from '@/lib/api/server-error';
 import { useTakeOverDraftVersion } from '@/lib/services/products/mutations';
 import { useStaffNames } from '@/lib/services/users/queries';
+import type { SaveWith } from '../../use-report-work';
 
 export const TAKE_OVER_LABEL = '이어서 작성하기';
 
@@ -25,6 +26,7 @@ type Props = {
   versionId: string;
   readOwnerId: () => Promise<string | null>;
   losesEdits?: boolean;
+  sendOverOwner: SaveWith;
   onTaken: () => void;
 };
 
@@ -33,6 +35,7 @@ export function TakeOver({
   versionId,
   readOwnerId,
   losesEdits = false,
+  sendOverOwner,
   onTaken,
 }: Props) {
   const { mutateAsync: takeOver } = useTakeOverDraftVersion();
@@ -66,7 +69,9 @@ export function TakeOver({
     setError(null);
 
     try {
-      await takeOver({ masterId, versionId, expectedOwnerId: owner.id });
+      await sendOverOwner(() =>
+        takeOver({ masterId, versionId, expectedOwnerId: owner.id })
+      );
       toast.success('이제 이어서 작성할 수 있어요.');
       setOpen(false);
       onTaken();

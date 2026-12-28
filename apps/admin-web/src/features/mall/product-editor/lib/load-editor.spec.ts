@@ -89,9 +89,11 @@ describe('loadEditor', () => {
     let fail: (error: Error) => void = () => undefined;
     const write = trackWrite(
       'm-1',
-      new Promise((_, reject) => {
-        fail = reject;
-      })
+      () => undefined,
+      () =>
+        new Promise((_, reject) => {
+          fail = reject;
+        })
     ).catch(() => undefined);
     const loading = loadEditor('m-1', 'ver-1');
     await new Promise((resolve) => setTimeout(resolve, 0));

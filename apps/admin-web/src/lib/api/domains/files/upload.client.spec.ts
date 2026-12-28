@@ -47,6 +47,33 @@ describe('uploadFileToFileService', () => {
     (globalThis as { fetch: unknown }).fetch = mockedFetch;
   });
 
+  it('보내도 되는지는 압축이 끝난 뒤에 묻고, 안 되면 아무것도 보내지 않는다', async () => {
+    const order: string[] = [];
+    const file = smallFile();
+    Object.defineProperty(file, 'type', {
+      get: () => {
+        order.push('compress');
+
+        return 'image/webp';
+      },
+    });
+
+    await expect(
+      uploadFileToFileService(file, {
+        contextId: 'product-image',
+        send: async () => {
+          order.push('send');
+          throw new Error('다른 탭에서 고치고 있어요.');
+        },
+      })
+    ).rejects.toThrow('다른 탭에서 고치고 있어요.');
+
+    expect(order.at(-1)).toBe('send');
+    expect(order).toContain('compress');
+    expect(mockedFetchWithRefresh).not.toHaveBeenCalled();
+    expect(mockedFetch).not.toHaveBeenCalled();
+  });
+
   it('presign → 직접 PUT → confirm 순서로 올리고 confirm 응답을 돌려준다', async () => {
     mockedFetchWithRefresh.mockImplementation(async (url: string) =>
       url.endsWith('/files/upload/presign')

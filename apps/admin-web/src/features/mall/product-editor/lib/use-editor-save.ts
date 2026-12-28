@@ -21,7 +21,7 @@ import {
   useTakeOverDraftVersion,
   useUpdateMasterVersion,
 } from '@/lib/services/products/mutations';
-import type { ReportWork } from '../../use-report-work';
+import type { ReportWork, SaveWith } from '../../use-report-work';
 import type { EditorRow } from '../model/editor-row';
 import { findNewDraft } from '../model/editor-screen';
 import {
@@ -47,7 +47,7 @@ import type {
   OptionConflict,
   StepAccess,
 } from './save-plan';
-import { trackWrite } from './open-writes';
+import { WriteBlocked, trackWrite } from './open-writes';
 import { removeDraft } from './remove-draft';
 import { createSaveQueue, type SaveState } from './save-queue';
 
@@ -75,6 +75,8 @@ type EditorSave = {
   getUnknownRows: () => ReadonlySet<string>;
   retry: () => Promise<void>;
   prepare: () => Promise<void>;
+  sendWrite: SaveWith;
+  sendOverOwner: SaveWith;
   isReady: () => boolean;
   getContentChange: () => ContentChange | null;
   isDraftLeft: () => boolean;
@@ -147,10 +149,12 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
       getViewOnly: () => latest.current.input.viewOnly,
       api: {
         createDraft: async () => {
-          const { id, draftOwnerId } = await createDraftVersion({
-            masterId,
-            dto: { parentVersionId: loaded.version.id, copyMappings: true },
-          });
+          const { id, draftOwnerId } = await sendWrite(() =>
+            createDraftVersion({
+              masterId,
+              dto: { parentVersionId: loaded.version.id, copyMappings: true },
+            })
+          );
 
           if (!id) {
             throw new Error('created draft has no id');
@@ -159,15 +163,15 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
           openDraft(id, draftOwnerId ?? latest.current.userId);
         },
         claimDraft: async () => {
-          const taken = await takeOver({
-            masterId,
-            versionId,
-            expectedOwnerId: null,
-          });
+          const taken = await sendWrite(() =>
+            takeOver({ masterId, versionId, expectedOwnerId: null })
+          );
           ownerId = taken.draftOwnerId;
         },
         removeDraft: () =>
-          removeDraft({ masterId, versionId, ownerId }, deleteDraft),
+          removeDraft({ masterId, versionId, ownerId }, (draft) =>
+            sendWrite(() => deleteDraft(draft))
+          ),
         adoptDraft: async () => {
           const { userId } = latest.current;
 
@@ -193,16 +197,30 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
         readVersion: (id = versionId) =>
           products.versions.getById(masterId, id),
         readRules: (id = versionId) => products.pricing.versions.getRules(id),
-        updateVersion: (dto) => updateVersion({ masterId, versionId, dto }),
+        updateVersion: (dto) =>
+          sendWrite(() => updateVersion({ masterId, versionId, dto })),
         updateStatuses: (updates) =>
-          updateVariants({ masterId, versionId, dto: { updates } }),
-        replaceRules: (dto) => replaceRules({ masterId, versionId, dto }),
+          sendWrite(() =>
+            updateVariants({ masterId, versionId, dto: { updates } })
+          ),
+        replaceRules: (dto) =>
+          sendWrite(() => replaceRules({ masterId, versionId, dto })),
         saveMatchings: (items, newStocks) =>
-          saveMatchings({ items, newStocks }),
+          sendWrite(() => saveMatchings({ items, newStocks })),
         readMatchings,
         findTakenNames,
       },
     });
+
+    const sendWrite: SaveWith = (request) =>
+      trackWrite(masterId, saver.assertWritable, request);
+
+    const sendOverOwner: SaveWith = (request) =>
+      trackWrite(
+        masterId,
+        () => saver.assertWritable(['othersDraft', 'takenOver']),
+        request
+      );
 
     let held = false;
 
@@ -214,7 +232,7 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
     }
 
     const queue = createSaveQueue(async () => {
-      const isUnfinished = await trackWrite(masterId, saver.save());
+      const isUnfinished = await sendWrite(saver.save);
       held = saver.getHeld().length > 0;
 
       if (isUnfinished) {
@@ -236,6 +254,8 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
       if (!saver.isReady()) {
         throw new Error(NOT_READY, { cause });
       }
+
+      saver.assertWritable();
     }
 
     async function saveLinks<T extends NewSkuResult | null>(
@@ -254,7 +274,13 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
       latest.current.input.reportNewSkus('saving');
 
       try {
-        return await saveLinks(trackWrite(masterId, saver.recheckSkus()));
+        return await saveLinks(sendWrite(saver.recheckSkus));
+      } catch (error) {
+        if (error instanceof WriteBlocked) {
+          return { status: 'refused', reason: error.message };
+        }
+
+        throw error;
       } finally {
         reportNewSkus();
       }
@@ -281,9 +307,7 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
           try {
             return reason
               ? { status: 'notSaved', held: reason }
-              : await saveLinks(
-                  trackWrite(masterId, saver.createSkus(requests))
-                );
+              : await saveLinks(sendWrite(() => saver.createSkus(requests)));
           } finally {
             reportNewSkus();
           }
@@ -304,6 +328,8 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
       hasHeld: () => held,
       getOwnerId: () => ownerId,
       prepare,
+      sendWrite,
+      sendOverOwner,
       createSkus,
       recheckSkus,
     };
@@ -315,6 +341,8 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
     hasHeld,
     getOwnerId,
     prepare,
+    sendWrite,
+    sendOverOwner,
     createSkus,
     recheckSkus,
   } = session;
@@ -387,6 +415,8 @@ export function useEditorSave(input: EditorSaveInput): EditorSave {
     getUnknownRows: saver.getUnknownRows,
     retry,
     prepare,
+    sendWrite,
+    sendOverOwner,
     isReady: saver.isReady,
     getContentChange: saver.getContentChange,
     isDraftLeft: saver.isDraftLeft,
