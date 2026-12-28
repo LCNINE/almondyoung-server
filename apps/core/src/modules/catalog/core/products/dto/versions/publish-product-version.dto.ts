@@ -19,6 +19,15 @@ export class PublishProductVersionDto {
   expectedActiveVersionId?: string | null;
 
   @ApiPropertyOptional({
+    format: 'uuid',
+    nullable: true,
+    description: '화면에서 본 드래프트 작성자. 그사이 바뀌었으면 409. null 은 작성자가 없어야 한다는 뜻이다.',
+  })
+  @IsOptional()
+  @IsUUID()
+  expectedOwnerId?: string | null;
+
+  @ApiPropertyOptional({
     type: [HeldStockChangeDto],
     maxItems: 500,
     description:

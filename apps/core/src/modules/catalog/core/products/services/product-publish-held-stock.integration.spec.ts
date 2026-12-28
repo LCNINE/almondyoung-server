@@ -20,7 +20,7 @@ import {
 } from '../../../schema/catalog.schema';
 import { wmsTables } from '../../../../inventory/schema/inventory.schema';
 import { HeldStockChangedError } from '../../../../product-matching/product-matching.errors';
-import { VersionDeletedError, VersionReplacedError } from './product-versions.service';
+import { DraftOwnerChangedError, VersionDeletedError, VersionReplacedError } from './product-versions.service';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
@@ -388,6 +388,56 @@ describeIfDb('발행과 드래프트 수정의 잠금과 되돌리기 (실 Postg
           ? { availabilityOverride: null, comingSoonDate: null }
           : { availabilityOverride: 'coming_soon', comingSoonDate: '2027-01-10' },
       );
+    });
+  });
+
+  it('화면이 본 작성자가 그사이 바뀌었으면 발행하지 않고, 지금 작성자를 보내면 발행한다', async () => {
+    await inRollback(async (tx) => {
+      const { masterId, draftId } = await seed(tx, { live: false });
+      const other = randomUUID();
+      await versions.takeOverDraft(masterId, draftId, other, userId);
+
+      await expect(
+        versions.publishVersion(draftId, userId, undefined, { expectedOwnerId: userId }),
+      ).rejects.toBeInstanceOf(DraftOwnerChangedError);
+      expect(await statusOf(tx, draftId)).toBe('draft');
+
+      await versions.publishVersion(draftId, other, undefined, { expectedOwnerId: other });
+      expect(await statusOf(tx, draftId)).toBe('active');
+    });
+  });
+
+  it('판매 여부를 바꿔 갈라진 옵션은 손대지 않은 판매 방식을 지금 판매 중인 옵션에서 받고, 본 값이 옛것이면 거절한다', async () => {
+    await inRollback(async (tx) => {
+      const { masterId, variantId, liveId, draftId } = await seed(tx, { live: true });
+      const [{ variantId: cloneId }] = await variants.bulkUpdateVariantsInDraft(masterId, draftId, [
+        { id: variantId, status: 'inactive' },
+      ]);
+
+      expect(cloneId).not.toBe(variantId);
+      expect(await policyOf(tx, cloneId)).toBeNull();
+
+      await tx
+        .insert(wmsTables.salesVariantPolicies)
+        .values({ variantId, availabilityOverride: 'manual_out_of_stock' });
+
+      await expect(
+        versions.publishVersion(draftId, userId, undefined, {
+          expectedActiveVersionId: liveId,
+          heldStock: [
+            {
+              variantId: cloneId,
+              policy: { availabilityOverride: null, discontinuing: true },
+              expected: { policy: { availabilityOverride: null, discontinuing: false } },
+            },
+          ],
+        }),
+      ).rejects.toBeInstanceOf(HeldStockChangedError);
+      expect(await statusOf(tx, draftId)).toBe('draft');
+
+      await versions.publishVersion(draftId, userId, undefined, { expectedActiveVersionId: liveId, heldStock: [] });
+
+      expect(await policyOf(tx, cloneId)).toMatchObject({ availabilityOverride: 'manual_out_of_stock' });
     });
   });
 

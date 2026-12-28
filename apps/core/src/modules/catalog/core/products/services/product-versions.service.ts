@@ -78,6 +78,16 @@ export class ActiveVersionChangedError extends ConflictError {
   }
 }
 
+export class DraftOwnerChangedError extends ConflictError {
+  constructor() {
+    super('그사이 다른 직원이 이어받았습니다. 다시 열어 확인해 주세요.');
+  }
+
+  getErrorCode(): string {
+    return 'DRAFT_OWNER_CHANGED';
+  }
+}
+
 export class VersionReplacedError extends ConflictError {
   constructor() {
     super('반영된 뒤 다른 버전으로 바뀌어 다시 반영하지 않았습니다.');
@@ -111,6 +121,7 @@ function assertHeldStockInVersion(heldStock: HeldStockChangeDto[], versionVarian
 
 export interface PublishVersionOptions {
   expectedActiveVersionId?: string | null;
+  expectedOwnerId?: string | null;
   origin?: ProductPublishOrigin;
   importSessionId?: string;
   heldStock?: HeldStockChangeDto[];
@@ -383,6 +394,14 @@ export class ProductVersionsService {
       if (version.status !== 'draft' && version.status !== 'inactive') {
         throw new BadRequestException('Only draft or inactive versions can be published');
       }
+
+      const isOwnerChanged =
+        options?.expectedOwnerId !== undefined && (version.draftOwnerId ?? null) !== options.expectedOwnerId;
+
+      if (version.status === 'draft' && isOwnerChanged) {
+        throw new DraftOwnerChangedError();
+      }
+
       if (options?.expectedActiveVersionId !== undefined) {
         // The active row lock also orders a concurrent ordinary publish, which updates this row.
         const [active] = await tx
@@ -1652,7 +1671,7 @@ export class ProductVersionsService {
       }
 
       if ((version.draftOwnerId ?? null) !== expectedOwnerId) {
-        throw new ConflictError('그사이 다른 직원이 이어받았습니다. 다시 열어 확인해 주세요.');
+        throw new DraftOwnerChangedError();
       }
 
       await tx

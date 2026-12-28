@@ -34,6 +34,16 @@ describe('PublishProductVersionDto', () => {
     expect(missing.expectedActiveVersionId).toBeUndefined();
   });
 
+  it('본 작성자는 UUID 나 null 만 받고, 빠진 값과 구분된다', async () => {
+    const id = '019ff088-3f26-74ae-a6b2-b8180bc5a22b';
+    const none = plainToInstance(PublishProductVersionDto, { expectedOwnerId: null });
+
+    expect(await validate(plainToInstance(PublishProductVersionDto, { expectedOwnerId: id }))).toEqual([]);
+    expect(await validate(none)).toEqual([]);
+    expect(none.expectedOwnerId).toBeNull();
+    expect((await validate(plainToInstance(PublishProductVersionDto, { expectedOwnerId: 'x' }))).length).toBe(1);
+  });
+
   it('함께 적용할 재고 연결과 판매 방식을 받는다', async () => {
     const variantId = '019ff088-3f26-74ae-a6b2-b8180bc5a22b';
     const skuId = '019ff088-3f26-74ae-a6b2-b8180bc5a22c';

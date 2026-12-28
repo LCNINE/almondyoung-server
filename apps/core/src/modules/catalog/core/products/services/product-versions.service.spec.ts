@@ -20,8 +20,8 @@ jest.mock('./product-audit-log', () => ({
 }));
 
 import { NotFoundException } from '@nestjs/common';
-import { BadRequestError, ConflictError } from '@app/shared';
-import { ProductVersionsService } from './product-versions.service';
+import { BadRequestError } from '@app/shared';
+import { DraftOwnerChangedError, ProductVersionsService } from './product-versions.service';
 import { QuantityDiscountManager } from '../../pricing/quantity-discount.manager';
 import { recordProductAudit } from './product-audit-log';
 import { lockProductMasters } from './product-master-lock';
@@ -463,6 +463,62 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
     });
   });
 
+  describe('화면에서 본 작성자', () => {
+    function prepare(version: Record<string, unknown>) {
+      const { service } = makeService();
+      const order: string[] = [];
+      const tx = { update: jest.fn() };
+
+      jest.mocked(lockProductMasters).mockImplementationOnce(async () => void order.push('lockMaster'));
+      jest.spyOn(service, 'getVersionById').mockImplementation(async () => {
+        order.push('read');
+
+        return Object.assign(Object.create(null), {
+          id: 'draft',
+          masterId: 'master',
+          status: 'draft',
+          productCode: 'AY-1',
+          ...version,
+        });
+      });
+      jest.spyOn(service, 'getActiveVersion').mockRejectedValue(new Error('no active version'));
+      Reflect.set(
+        service,
+        '_validateVariantCodeUniqueness',
+        jest.fn().mockRejectedValue(new Error('passed the check')),
+      );
+
+      const publish = (options?: Parameters<typeof service.publishVersion>[3]) =>
+        service.publishVersion('draft', 'user', Object.assign(Object.create(null), tx), options);
+
+      return { publish, tx, order };
+    }
+
+    it.each([
+      ['다른 직원이 이어받았으면', 'me', 'other'],
+      ['작성자가 없던 상품에 작성자가 생겼으면', null, 'other'],
+      ['작성자가 없어졌으면', 'me', null],
+    ])('%s 상품 잠금 뒤에 읽은 작성자와 견줘 409 로 거절한다', async (_name, expectedOwnerId, draftOwnerId) => {
+      const { publish, tx, order } = prepare({ draftOwnerId });
+      const code = publish({ expectedOwnerId }).catch((error: { getErrorCode(): string }) => error.getErrorCode());
+
+      await expect(code).resolves.toBe('DRAFT_OWNER_CHANGED');
+      expect(order).toEqual(['read', 'lockMaster', 'read']);
+      expect(tx.update).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['본 작성자가 그대로면', { draftOwnerId: 'me' }, { expectedOwnerId: 'me' }],
+      ['작성자가 여전히 없으면', { draftOwnerId: null }, { expectedOwnerId: null }],
+      ['작성자를 보내지 않는 예전 화면이면', { draftOwnerId: 'other' }, {}],
+      ['내려간 버전을 되돌릴 때는', { draftOwnerId: null, status: 'inactive' }, { expectedOwnerId: 'me' }],
+    ])('%s 통과한다', async (_name, version, options) => {
+      const { publish } = prepare(version);
+
+      await expect(publish(options)).rejects.toThrow('passed the check');
+    });
+  });
+
   describe('다른 직원이 작성하던 상품 이어받기', () => {
     function prepare(version: Record<string, unknown>) {
       const { service } = makeService();
@@ -512,7 +568,7 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
       const { takeOver, written } = prepare({ draftOwnerId: 'third' });
 
       await expect(takeOver('owner')).rejects.toThrow('그사이 다른 직원이 이어받았습니다');
-      await expect(takeOver(null)).rejects.toBeInstanceOf(ConflictError);
+      await expect(takeOver(null)).rejects.toBeInstanceOf(DraftOwnerChangedError);
       expect(written).toEqual([]);
     });
 
