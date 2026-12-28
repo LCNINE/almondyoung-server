@@ -19,6 +19,8 @@ import { skuUnitCosts } from '../../shared/sku-unit-costs';
 import { StockAllocationPort, StockKeyRef } from '../../shared/ports/stock-allocation.port';
 import { onHandChangesOf, onHandKeysOf, OnHandSides, recalculationChangesOf } from './stock-event-on-hand-keys';
 
+export const ALREADY_HANDLED_MESSAGE = '이미 처리한 요청이에요. 새로 고친 뒤 다시 해 주세요';
+
 // TransitionType alias for strong typing
 type TransitionType = (typeof wmsTables.stockEvents.$inferInsert)['transitionType'];
 type StockEventRow = typeof wmsTables.stockEvents.$inferSelect;
@@ -148,7 +150,7 @@ export class StockEventStore {
 
       if (!event) {
         if (input.requireNewEvent) {
-          throw new ConflictError('이미 처리한 요청이에요. 새로 고친 뒤 다시 해 주세요');
+          throw new ConflictError(ALREADY_HANDLED_MESSAGE);
         }
 
         this.logger.debug(`Idempotent createEvent skipped: ${input.idempotencyKey}`);

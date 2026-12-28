@@ -49,6 +49,19 @@ export class LocationService {
     const roles = Object.keys(SYSTEM_LOCATION_DEFAULTS) as SystemLocationRole[];
 
     await this.dbService.run(async (trx) => {
+      // 시스템 자리는 화면에서 끄거나 지울 수 없다. 다 쓰고 있으면 잠그지 않아야 두 창고를 오가는 작업끼리 서로 기다리지 않는다.
+      const ready = await trx
+        .select({ systemRole: wmsTables.locations.systemRole })
+        .from(wmsTables.locations)
+        .where(
+          and(
+            eq(wmsTables.locations.warehouseId, warehouseId),
+            inArray(wmsTables.locations.systemRole, roles),
+            eq(wmsTables.locations.isActive, true),
+          ),
+        );
+      if (roles.every((role) => ready.some((row) => row.systemRole === role))) return;
+
       for (const role of roles) {
         const def = SYSTEM_LOCATION_DEFAULTS[role];
         // (warehouse_id, system_role) unique 제약이 동시 bootstrap에서도 role당 한 행만

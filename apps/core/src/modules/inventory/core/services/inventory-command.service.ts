@@ -2,8 +2,13 @@ import { Injectable, BadRequestException, ConflictException, Logger } from '@nes
 import { INVENTORY_STREAM } from '@packages/event-contracts/streams';
 import { InjectPublisher, PublisherFor } from '@app/events';
 import { InjectTypedDb, DbService } from '@app/db';
+import { ConflictError } from '@app/shared';
 import { wmsTables, wmsSchema, DbTx } from '../../schema/inventory.schema';
-import { ShipmentDispatchEventReversal, StockEventStore } from '../repositories/stock-event.store';
+import {
+  ALREADY_HANDLED_MESSAGE,
+  ShipmentDispatchEventReversal,
+  StockEventStore,
+} from '../repositories/stock-event.store';
 import { LocationService } from './location.service';
 import { withStockEventEdits } from './stock-event-edits';
 import { eq, and, gt, asc } from 'drizzle-orm';
@@ -550,6 +555,7 @@ export class InventoryCommandService {
       // 0. 조기 멱등 흡수 — SKU/위치 조회 및 원장 프로젝션 락보다 먼저 검사한다.
       if (input.idempotencyKey) {
         const existingId = await this.findEventIdByIdempotencyKey(trx, input.idempotencyKey);
+        if (existingId && input.correctsEventId) throw new ConflictError(ALREADY_HANDLED_MESSAGE);
         if (existingId) return { eventId: existingId };
       }
 
@@ -609,6 +615,7 @@ export class InventoryCommandService {
           idempotencyKey: input.idempotencyKey,
           reason: input.reason,
           correctsEventId: input.correctsEventId,
+          requireNewEvent: input.correctsEventId ? true : undefined,
         },
         trx,
       );
@@ -660,6 +667,7 @@ export class InventoryCommandService {
       //     경합할 수 있었다 — 이 순서가 그 경합을 막는다.
       if (input.idempotencyKey) {
         const existingId = await this.findEventIdByIdempotencyKey(trx, input.idempotencyKey);
+        if (existingId && input.correctsEventId) throw new ConflictError(ALREADY_HANDLED_MESSAGE);
         if (existingId) return { eventId: existingId };
       }
 
@@ -761,6 +769,7 @@ export class InventoryCommandService {
           idempotencyKey: input.idempotencyKey,
           reason: input.reason,
           correctsEventId: input.correctsEventId,
+          requireNewEvent: input.correctsEventId ? true : undefined,
         },
         trx,
       );
