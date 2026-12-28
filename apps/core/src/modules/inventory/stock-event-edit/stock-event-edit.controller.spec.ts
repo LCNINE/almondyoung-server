@@ -72,7 +72,16 @@ describe('GET·PATCH /inventory/stocks/events/:eventId', () => {
   });
 
   it('보낸 값만 넘긴다', async () => {
-    await patch({ quantity: 13, memo: '', noteStatus: 'in_progress', unitCost: 0 }).expect(200);
+    const body = {
+      quantity: 13,
+      memo: '',
+      noteStatus: 'in_progress',
+      unitCost: 0,
+      seenMemo: null,
+      seenNoteStatus: 'done',
+    };
+
+    await patch(body).expect(200);
 
     expect((edit.mock.calls as unknown[][])[0][1]).toEqual({
       idempotencyKey: 'key',
@@ -81,6 +90,8 @@ describe('GET·PATCH /inventory/stocks/events/:eventId', () => {
       memo: '',
       noteStatus: 'in_progress',
       unitCost: 0,
+      seenMemo: null,
+      seenNoteStatus: 'done',
     });
   });
 
@@ -99,6 +110,9 @@ describe('GET·PATCH /inventory/stocks/events/:eventId', () => {
     [{ memo: '가'.repeat(256) }],
     [{ noteStatus: 'later' }],
     [{ noteStatus: null }],
+    [{ seenMemo: 1 }],
+    [{ seenNoteStatus: 'later' }],
+    [{ seenNoteStatus: null }],
     [{ lastEditId: undefined }],
     [{ lastEditId: 'edit' }],
     [{ idempotencyKey: '' }],

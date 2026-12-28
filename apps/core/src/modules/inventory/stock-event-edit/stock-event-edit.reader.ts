@@ -3,6 +3,7 @@ import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { DbService, InjectTypedDb } from '@app/db';
 import { NotFoundError } from '@app/shared';
 import { BatchControlledStockGuard } from '../core/services/batch-controlled-stock.guard';
+import { findLastStockEventEdit } from '../core/services/stock-event-edits';
 import { InboundReservationRelease } from '../inbound/kernel/inbound-reservation-release.port';
 import { InboundReceiptStateReader } from '../inbound/services/inbound-receipt-state.reader';
 import { PurchaseOrderReceivingManager } from '../procurement/services/purchase-order-receiving.manager';
@@ -38,7 +39,7 @@ export class StockEventEditReader {
   getDetail(eventId: string, options: { includeCost: boolean }, tx?: DbTx): Promise<StockEventDetailDto> {
     return this.dbService.run(async (trx) => {
       // 수량보다 먼저 읽는다. 사이에 누가 고치면 옛 id 가 나가 저장할 때 409 로 막힌다.
-      const lastEdit = await this.findLastEdit(eventId, trx);
+      const lastEdit = await findLastStockEventEdit(eventId, trx);
       const { row, facts, cancelableQty, returnableQty } = await this.load(eventId, options, trx);
       const notes = wmsTables.stockEventNotes;
       const doneNotes = await trx
@@ -60,18 +61,6 @@ export class StockEventEditReader {
         notes: doneNotes.map((note) => ({ ...note, createdAt: note.createdAt.toISOString() })),
       };
     }, tx);
-  }
-
-  async findLastEdit(eventId: string, tx: DbTx): Promise<{ id: string; createdAt: Date } | null> {
-    const edits = wmsTables.stockEventEdits;
-    const [last] = await tx
-      .select({ id: edits.id, createdAt: edits.createdAt })
-      .from(edits)
-      .where(eq(edits.eventId, eventId))
-      .orderBy(desc(edits.createdAt), desc(edits.id))
-      .limit(1);
-
-    return last ?? null;
   }
 
   async load(eventId: string, options: { includeCost: boolean }, tx: DbTx): Promise<EditableStockEvent> {

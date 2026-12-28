@@ -4,7 +4,7 @@ import { DbService, InjectTypedDb } from '@app/db';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '@app/shared';
 import { InventoryCommandService } from '../core/services/inventory-command.service';
 import { InventoryIdempotencyService } from '../core/services/inventory-idempotency.service';
-import { withStockEventEdits } from '../core/services/stock-event-edits';
+import { EDITED_BY_OTHER_MESSAGE, withStockEventEdits } from '../core/services/stock-event-edits';
 import { canonicalWarehouseRequest } from '../core/services/warehouse-operation-contract';
 import { InboundReceiptKernel } from '../inbound/kernel/inbound-receipt.kernel';
 import { PurchaseOrderReceivingManager } from '../procurement/services/purchase-order-receiving.manager';
@@ -24,6 +24,8 @@ import {
 
 const ENDPOINT = 'stock_event.edit';
 const DONE_WITHOUT_MEMO_MESSAGE = '작업메모를 적어 주세요';
+
+type SeenNote = Pick<EditStockEventDto, 'seenMemo' | 'seenNoteStatus'>;
 
 interface Editor {
   permissions: StockEventEditPermissions;
@@ -51,8 +53,10 @@ export class StockEventEditManager {
         idempotencyKey,
         canonicalWarehouseRequest({ ...payload, eventId, actorId }),
         async (inner) => {
-          await withStockEventEdits(inner, { eventIds: [eventId], work: '수정', actorId }, () =>
-            this.apply(eventId, dto, editor, inner),
+          await withStockEventEdits(
+            inner,
+            { eventIds: [eventId], work: '수정', actorId, lastEditId: dto.lastEditId },
+            () => this.apply(eventId, dto, editor, inner),
           );
 
           return { eventId };
@@ -65,14 +69,15 @@ export class StockEventEditManager {
   }
 
   private async apply(eventId: string, dto: EditStockEventDto, editor: Editor, tx: DbTx): Promise<void> {
-    const lastEdit = await this.reader.findLastEdit(eventId, tx);
-    if ((lastEdit?.id ?? null) !== (dto.lastEditId?.toLowerCase() ?? null)) {
-      throw new ConflictError('다른 사람이 먼저 고쳤어요. 새로 불러온 뒤 다시 해 주세요');
-    }
-
     const event = await this.reader.load(eventId, { includeCost: true }, tx);
     const changes = this.requireAllowedChanges(event, dto, editor.permissions);
     const eventKey = `${ENDPOINT}:${dto.idempotencyKey}`;
+    const seen: SeenNote = dto.memo !== undefined || dto.noteStatus !== undefined ? dto : {};
+
+    this.assertSeenMemo(seen, event.row.memo);
+    if (seen.seenNoteStatus !== undefined && seen.seenNoteStatus !== event.row.noteStatus) {
+      throw new ConflictError(EDITED_BY_OTHER_MESSAGE);
+    }
 
     await this.assertPossible(event, changes, tx);
 
@@ -89,7 +94,7 @@ export class StockEventEditManager {
       await this.moveWarehouse(event, changes.warehouseId, eventKey, tx);
     }
 
-    await this.saveDetails(event, changes, editor.actorId, tx);
+    await this.saveDetails(event, changes, seen, editor.actorId, tx);
   }
 
   private requireAllowedChanges(
@@ -251,35 +256,39 @@ export class StockEventEditManager {
     }
   }
 
-  /** 물류앱은 이 화면의 잠금 없이 회차 줄의 메모를 바꾼다. 완료하기 직전에 잠그고 다시 읽는다. */
-  private async requireDoneMemo(
-    row: EditableStockEvent['row'],
-    sentMemo: string | null | undefined,
-    tx: DbTx,
-  ): Promise<string> {
-    let memo = sentMemo === undefined ? row.memo : sentMemo;
-
-    if (sentMemo === undefined && row.lineId) {
-      const lines = wmsTables.inboundReceiptLines;
-      const [line] = await tx.select({ memo: lines.memo }).from(lines).where(eq(lines.id, row.lineId)).for('update');
-      memo = line.memo;
+  private assertSeenMemo({ seenMemo }: SeenNote, memo: string | null): void {
+    if (seenMemo !== undefined && (seenMemo?.trim() ?? '') !== (memo?.trim() ?? '')) {
+      throw new ConflictError(EDITED_BY_OTHER_MESSAGE);
     }
+  }
 
-    const text = memo?.trim();
-    if (!text) {
-      throw new BadRequestError(DONE_WITHOUT_MEMO_MESSAGE);
-    }
+  /** 물류앱은 이 화면의 잠금 없이 회차 줄의 메모를 바꾼다. 견주거나 완료하기 직전에 잠그고 다시 읽는다. */
+  private async lockMemo(row: EditableStockEvent['row'], tx: DbTx): Promise<string | null> {
+    if (!row.lineId) return row.memo;
 
-    return text;
+    const lines = wmsTables.inboundReceiptLines;
+    const [line] = await tx.select({ memo: lines.memo }).from(lines).where(eq(lines.id, row.lineId)).for('update');
+
+    return line.memo;
   }
 
   private async saveDetails(
     { row }: EditableStockEvent,
     { supplierId, unitCost, memo, inProgress, done }: StockEventChanges,
+    seen: SeenNote,
     actorId: string | undefined,
     tx: DbTx,
   ): Promise<void> {
-    const doneMemo = done ? await this.requireDoneMemo(row, memo, tx) : undefined;
+    const readsMemo = seen.seenMemo !== undefined || (done && memo === undefined);
+    const current = readsMemo ? await this.lockMemo(row, tx) : row.memo;
+
+    this.assertSeenMemo(seen, current);
+
+    const doneMemo = done ? (memo === undefined ? current : memo)?.trim() : undefined;
+    if (done && !doneMemo) {
+      throw new BadRequestError(DONE_WITHOUT_MEMO_MESSAGE);
+    }
+
     const nextMemo = done ? null : memo;
     const nextInProgress = done ? false : inProgress;
 

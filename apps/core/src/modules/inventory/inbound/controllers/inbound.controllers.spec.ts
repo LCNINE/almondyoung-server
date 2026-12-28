@@ -390,6 +390,20 @@ describe('입고 취소·회송 본문 검증', () => {
   });
 });
 
+it('입고 취소의 마지막 수정은 없어도 되고, 있으면 uuid 나 null 이다', async () => {
+  const send = (extra: object) =>
+    createGlobalValidationPipe().transform(
+      { lineId: randomUUID(), quantity: 1, idempotencyKey: 'key', ...extra },
+      { type: 'body', metatype: CancelInboundDto },
+    ) as Promise<unknown>;
+
+  // 멱등 본문은 JSON 으로 견준다. 안 보내면 배포 전에 보낸 요청과 글자까지 같아야 한다
+  expect(JSON.stringify(await send({}))).toMatch(/^\{"lineId":"[^"]+","quantity":1,"idempotencyKey":"key"\}$/);
+  await expect(send({ lastEditId: null })).resolves.toMatchObject({ lastEditId: null });
+  await expect(send({ lastEditId: randomUUID() })).resolves.toHaveProperty('lastEditId');
+  await expect(send({ lastEditId: 'edit' })).rejects.toThrow(BadRequestException);
+});
+
 describe('InboundController 취소한 사람', () => {
   it.each(['cancelInbound', 'cancelPutaway'] as const)(
     '%s 는 옛 계약의 요청이어도 로그인한 사람을 넘긴다',

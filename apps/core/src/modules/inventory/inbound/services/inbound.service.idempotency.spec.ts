@@ -139,6 +139,28 @@ describe('InboundService 취소 내역', () => {
     expect(order).toEqual(['read', 'lock', 'kernel']);
   });
 
+  it('화면에서 본 마지막 수정을 보내면 수정 잠금에 넘긴다', async () => {
+    const { svc } = buildCancel({ cancelLine: jest.fn() });
+
+    await svc.cancelInbound({ lineId: 'line', quantity: 3, idempotencyKey: 'k', lastEditId: null });
+
+    expect(jest.mocked(withStockEventEdits).mock.lastCall?.[1]).toMatchObject({ lastEditId: null });
+  });
+
+  it.each([
+    [{}, '{"lineId":"line","quantity":3,"idempotencyKey":"k"}'],
+    [{ lastEditId: undefined }, '{"lineId":"line","quantity":3,"idempotencyKey":"k"}'],
+    [{ lastEditId: null }, '{"lineId":"line","quantity":3,"idempotencyKey":"k","lastEditId":null}'],
+    [{ contractVersion: 2 as const }, '{"actorId":"actor","lineId":"line","quantity":3}'],
+    [{ contractVersion: 2 as const, lastEditId: undefined }, '{"actorId":"actor","lineId":"line","quantity":3}'],
+  ])('%j 를 더한 취소의 멱등 본문', async (extra, expected) => {
+    const { svc, withIdempotency } = build();
+
+    await svc.cancelInbound({ lineId: 'line', quantity: 3, idempotencyKey: 'k', ...extra }, undefined, 'actor');
+
+    expect(JSON.stringify((withIdempotency.mock.calls[0] as unknown[])[2])).toBe(expected);
+  });
+
   it('없는 입고 줄이면 거절은 커널이 한다', async () => {
     const cancelLine = jest.fn();
     const { svc } = buildCancel({ cancelLine }, null);

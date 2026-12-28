@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsIn, IsInt, IsString, Matches, Max, MaxLength, Min, ValidateIf } from 'class-validator';
+import { IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateIf } from 'class-validator';
 import { StockEventListRowDto } from '../stock-projection/dto/stock-event-list.dto';
 import { UUID_PATTERN } from '../stock-projection/dto/stock-summary-by-group.dto';
 import { STOCK_EVENT_NOTE_STATUSES, type StockEventNoteStatus } from '../stock-projection/services/stock-event-list';
@@ -64,6 +64,25 @@ export class EditStockEventDto {
   @WhenSent()
   @IsIn(STOCK_EVENT_NOTE_STATUSES)
   noteStatus?: StockEventNoteStatus;
+
+  @ApiProperty({
+    type: String,
+    required: false,
+    nullable: true,
+    description: '화면에서 본 작업메모. 메모나 처리여부를 바꿀 때 보내면 그 사이 바뀌었을 때 409',
+  })
+  @IsOptional()
+  @IsString()
+  seenMemo?: string | null;
+
+  @ApiProperty({
+    required: false,
+    enum: STOCK_EVENT_NOTE_STATUSES,
+    description: '화면에서 본 처리여부. seenMemo 와 같이 쓴다',
+  })
+  @WhenSent()
+  @IsIn(STOCK_EVENT_NOTE_STATUSES)
+  seenNoteStatus?: StockEventNoteStatus;
 }
 
 export class StockEventHolderDto {

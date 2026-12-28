@@ -258,18 +258,22 @@ export class PurchaseOrderReceivingManager {
     actorId?: string,
   ): Promise<PurchaseOrderReceiptCancelResponseDto> {
     const endpoint = warehouseEndpoint('purchase_order.receipt.cancel', dto);
-    const { quantity } = dto;
+    const { quantity, lastEditId } = dto;
 
-    // 수량이 없으면 본문 모양이 예전과 같아야 배포 전에 보낸 요청의 재시도가 같은 요청으로 읽힌다.
+    // 수량과 마지막 수정이 없으면 본문 모양이 예전과 같아야 배포 전에 보낸 요청의 재시도가 같은 요청으로 읽힌다.
     return this.idempotency.withIdempotency(
       endpoint,
       dto.idempotencyKey,
       dto.contractVersion === 2
         ? warehouseRequest({ ...dto, receiptLineId } as CancelPurchaseOrderReceiptLineDto, actorId)
-        : { receiptLineId, ...(quantity !== undefined && { quantity }) },
+        : {
+            receiptLineId,
+            ...(quantity !== undefined && { quantity }),
+            ...(lastEditId !== undefined && { lastEditId }),
+          },
       async (trx) => {
         const link = await this.findReceiptLink(receiptLineId, trx);
-        const edit = { eventIds: link.eventId ? [link.eventId] : [], work: '입고 취소' as const, actorId };
+        const edit = { eventIds: link.eventId ? [link.eventId] : [], work: '입고 취소' as const, actorId, lastEditId };
 
         return withStockEventEdits(trx, edit, async () => {
           const { line } = await this.lockLinkedOrder(link, trx);

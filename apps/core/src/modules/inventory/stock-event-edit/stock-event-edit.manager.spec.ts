@@ -1,4 +1,5 @@
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '@app/shared';
+import { withStockEventEdits } from '../core/services/stock-event-edits';
 import { wmsTables } from '../schema/inventory.schema';
 import type { StockEventListRowDto } from '../stock-projection/dto/stock-event-list.dto';
 import type { EditStockEventDto } from './stock-event-edit.dto';
@@ -13,6 +14,9 @@ const ALL = { operate: true, adjust: true, cost: true };
 const HOLDING = { heldQty: 5, heldBy: [{ orderNo: 'A-1', quantity: 5 }] };
 
 jest.mock('../core/services/stock-event-edits', () => ({
+  EDITED_BY_OTHER_MESSAGE: jest.requireActual<typeof import('../core/services/stock-event-edits')>(
+    '../core/services/stock-event-edits',
+  ).EDITED_BY_OTHER_MESSAGE,
   withStockEventEdits: jest.fn((_tx: unknown, _input: unknown, fn: () => Promise<unknown>) => fn()),
 }));
 
@@ -146,7 +150,7 @@ function build(event: EditableStockEvent, options: { found?: boolean; lineMemo?:
   const getDetail = jest.fn(() => Promise.resolve({ id: EVENT }));
   const manager = new StockEventEditManager(
     { run: (fn: (trx: unknown) => unknown, outer?: unknown) => fn(outer ?? tx) } as never,
-    { findLastEdit: () => Promise.resolve({ id: LAST_EDIT }), load: () => Promise.resolve(event), getDetail } as never,
+    { load: () => Promise.resolve(event), getDetail } as never,
     { withIdempotency } as never,
     { adjustUp: spy('adjustUp'), adjustDown: spy('adjustDown') } as never,
     {
@@ -358,19 +362,80 @@ describe('창고', () => {
 });
 
 describe('충돌과 재시도', () => {
-  it.each([[null], ['20000000-0000-4000-8000-000000000009']])(
-    'lastEditId 가 %s 처럼 지금과 다르면 409 이고 아무것도 부르지 않는다',
-    async (lastEditId) => {
-      const built = build(receiptEvent());
+  it('화면에서 본 마지막 수정을 수정 잠금에 넘긴다', async () => {
+    const built = build(receiptEvent());
+
+    await built.edit({ quantity: 13 });
+
+    expect(jest.mocked(withStockEventEdits).mock.lastCall?.[1]).toEqual({
+      eventIds: [EVENT],
+      work: '수정',
+      actorId: ACTOR,
+      lastEditId: LAST_EDIT,
+    });
+  });
+
+  it.each([
+    ['메모를 바꾸면', receiptEvent({ memo: '남의 메모' }), { memo: '내 메모', seenMemo: '눌림' }],
+    ['남이 바꾼 메모를 완료하면', receiptEvent({ memo: '남의 메모' }), { noteStatus: 'done', seenMemo: '눌림' }],
+    ['남이 지운 메모를 완료하면', receiptEvent(), { noteStatus: 'done', seenMemo: '눌림' }],
+    [
+      '남이 처리중으로 바꾼 기록의 메모를 바꾸면',
+      receiptEvent({ memo: '눌림', noteStatus: 'in_progress' }),
+      { memo: '내 메모', seenMemo: '눌림', seenNoteStatus: 'none' },
+    ],
+    [
+      '남이 완료한 기록을 또 완료하면',
+      receiptEvent({ noteStatus: 'done' }),
+      { noteStatus: 'done', seenMemo: '눌림', seenNoteStatus: 'none' },
+    ],
+    ['입고가 아닌 기록도', readonlyEvent({ memo: '남의 메모' }), { memo: '내 메모', seenMemo: null }],
+  ] as const)('%s 409 이고 아무것도 쓰지 않는다', async (_name, event, dto) => {
+    const built = build(event);
+
+    await expectRefused(
+      built,
+      built.edit(dto),
+      ConflictError,
+      '다른 사람이 먼저 고쳤어요. 새로 불러온 뒤 다시 해 주세요',
+    );
+  });
+
+  it.each([{ memo: '내 메모' }, { noteStatus: 'done' }] as const)(
+    '%j 를 저장하는 사이 물류앱이 메모를 바꾸면 줄을 잠그고 다시 읽어 409 다',
+    async (dto) => {
+      const built = build(receiptEvent({ memo: '눌림' }), { lineMemo: '물류앱 메모' });
 
       await expectRefused(
         built,
-        built.edit({ lastEditId, quantity: 13, memo: '메모' }),
+        built.edit({ ...dto, seenMemo: '눌림', seenNoteStatus: 'none' }),
         ConflictError,
         '다른 사람이 먼저 고쳤어요. 새로 불러온 뒤 다시 해 주세요',
       );
+      expect(built.lineLock).toHaveBeenCalledWith('update');
     },
   );
+
+  it('본 메모가 그대로면 저장하고, 빈 메모와 null 은 같은 것으로 본다', async () => {
+    const built = build(receiptEvent({ memo: '  ' }));
+
+    await built.edit({ memo: '내 메모', seenMemo: null, seenNoteStatus: 'none' });
+
+    expect(built.writes).toEqual([{ kind: 'line', values: { memo: '내 메모' } }]);
+  });
+
+  it('메모와 처리여부를 안 바꾸거나 본 값을 안 보내면 견주지 않는다', async () => {
+    const event = receiptEvent({ memo: '남의 메모', noteStatus: 'in_progress' });
+    const quantity = build(event);
+    const old = build(event);
+
+    await quantity.edit({ quantity: 13, seenMemo: '눌림', seenNoteStatus: 'none' });
+    await old.edit({ memo: '내 메모' });
+
+    expect(quantity.calls).toHaveLength(1);
+    expect(old.writes).toEqual([{ kind: 'line', values: { memo: '내 메모' } }]);
+    expect(old.lineLock).not.toHaveBeenCalled();
+  });
 
   it('같은 멱등 키는 한 번만 반영하고 응답은 다시 읽는다', async () => {
     const built = build(receiptEvent());

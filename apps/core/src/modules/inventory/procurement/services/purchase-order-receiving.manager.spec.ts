@@ -147,6 +147,14 @@ describe('PurchaseOrderReceivingManager.cancelReceiptLine', () => {
     expect(savedInside).toBe(1);
   });
 
+  it('화면에서 본 마지막 수정을 보내면 수정 잠금에 넘긴다', async () => {
+    const { cancel } = build();
+
+    await cancel({ idempotencyKey: 'key', quantity: 3, lastEditId: null });
+
+    expect(jest.mocked(withStockEventEdits).mock.lastCall?.[1]).toMatchObject({ lastEditId: null });
+  });
+
   it('v2 의 가장 긴 키로도 원장 키 칸(128자)을 넘지 않는다', async () => {
     const { cancel, cancelLine } = build();
 
@@ -162,6 +170,17 @@ describe('PurchaseOrderReceivingManager.cancelReceiptLine', () => {
     ['v1 수량', { quantity: 3 }, '{"receiptLineId":"receipt-line","quantity":3}'],
     ['v2', { contractVersion: 2 }, '{"actorId":"actor","receiptLineId":"receipt-line"}'],
     ['v2 수량', { contractVersion: 2, quantity: 3 }, '{"actorId":"actor","quantity":3,"receiptLineId":"receipt-line"}'],
+    [
+      'v1 마지막 수정',
+      { quantity: 3, lastEditId: null },
+      '{"receiptLineId":"receipt-line","quantity":3,"lastEditId":null}',
+    ],
+    ['마지막 수정 undefined', { lastEditId: undefined }, '{"receiptLineId":"receipt-line"}'],
+    [
+      'v2 마지막 수정 undefined',
+      { contractVersion: 2, lastEditId: undefined },
+      '{"actorId":"actor","receiptLineId":"receipt-line"}',
+    ],
     ['수량 undefined', { quantity: undefined }, '{"receiptLineId":"receipt-line"}'],
     [
       'v2 수량 undefined',
@@ -252,6 +271,14 @@ describe('발주 입고 취소 본문 검증', () => {
       { idempotencyKey: 'key', ...body },
       { type: 'body', metatype: CancelPurchaseOrderReceiptLineDto },
     ) as Promise<unknown>;
+
+  it('마지막 수정은 없어도 되고, 있으면 uuid 나 null 이다', async () => {
+    const lastEditId = '10000000-0000-4000-8000-000000000001';
+
+    await expect(send({ lastEditId })).resolves.toEqual({ idempotencyKey: 'key', lastEditId });
+    await expect(send({ lastEditId: null })).resolves.toEqual({ idempotencyKey: 'key', lastEditId: null });
+    await expect(send({ lastEditId: 'edit' })).rejects.toThrow(BadRequestException);
+  });
 
   it('수량은 없어도 되고, 있으면 1 이상의 정수다', async () => {
     await expect(send({})).resolves.toEqual({ idempotencyKey: 'key' });

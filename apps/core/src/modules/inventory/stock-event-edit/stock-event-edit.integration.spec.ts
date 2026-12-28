@@ -316,6 +316,80 @@ describeIfDb('입출고 기록 하나 조회와 수정 (PostgreSQL)', () => {
     });
   });
 
+  it('연 뒤 늘어난 기록은 삭제하지 않고 409 이며, 새로 불러온 값으로는 삭제한다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const direct = await seed(tx);
+      const received = await receive(tx, direct, 5);
+      const ordered = await seed(tx);
+      const order = await receiveOrder(tx, ordered);
+      const lines = wmsTables.inboundReceiptLines;
+      const [orderLine] = await tx.select({ id: lines.id }).from(lines).where(eq(lines.eventId, order.eventId));
+      const removals = [
+        {
+          eventId: received.eventId,
+          remove: (inner: DbTx, quantity: number, lastEditId: string | null) =>
+            app.inbound.cancelInbound(
+              { lineId: received.lineId, quantity, lastEditId, idempotencyKey: randomUUID() },
+              inner,
+              ACTOR,
+            ),
+        },
+        {
+          eventId: order.eventId,
+          remove: (inner: DbTx, quantity: number, lastEditId: string | null) =>
+            app.receiving.cancelReceiptLine(
+              orderLine.id,
+              { quantity, lastEditId, idempotencyKey: randomUUID() },
+              inner,
+              ACTOR,
+            ),
+        },
+      ];
+
+      for (const { eventId, remove } of removals) {
+        const opened = await app.reader.getDetail(eventId, { includeCost: false }, tx);
+        const grown = await edit(tx, eventId, { quantity: opened.quantity + 1 });
+
+        const removed = tx.transaction(async (inner) => {
+          await remove(inner, opened.quantity, opened.lastEditId);
+        });
+
+        await expect(removed).rejects.toThrow('다른 사람이 먼저 고쳤어요');
+        await expect(app.reader.getDetail(eventId, { includeCost: false }, tx)).resolves.toMatchObject({
+          quantity: opened.quantity + 1,
+        });
+
+        await remove(tx, grown.quantity, grown.lastEditId);
+      }
+
+      expect(await onHand(tx, direct.skuId, direct.warehouseId)).toBe(0);
+      expect(await onHand(tx, ordered.skuId, ordered.warehouseId)).toBe(0);
+      expect(await order.receivedQty()).toBe(0);
+    });
+  });
+
+  it('남이 바꾼 메모는 덮거나 완료하지 않는다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const f = await seed(tx);
+      const { eventId, lineId } = await receive(tx, f, 2);
+      await edit(tx, eventId, { memo: '눌림' });
+      const seen = { seenMemo: '눌림', seenNoteStatus: 'none' as const };
+      const lines = wmsTables.inboundReceiptLines;
+      await tx.update(lines).set({ memo: '물류앱 메모' }).where(eq(lines.id, lineId));
+
+      for (const change of [{ memo: '내 메모' }, { noteStatus: 'done' as const }]) {
+        await expect(tx.transaction((inner) => edit(inner, eventId, { ...change, ...seen }))).rejects.toThrow(
+          '다른 사람이 먼저 고쳤어요',
+        );
+      }
+
+      await expect(edit(tx, eventId, { noteStatus: 'done', ...seen, seenMemo: '물류앱 메모' })).resolves.toMatchObject({
+        memo: null,
+        notes: [{ memo: '물류앱 메모' }],
+      });
+    });
+  });
+
   // 두 커넥션이 같은 기록을 봐야 해서 시드를 커밋한다. 이름이 겹치지 않는 행이 남는다.
   it('같은 화면에서 동시에 고치면 한 명만 성공한다', async () => {
     const { f, eventId } = await db.transaction(async (tx) => {

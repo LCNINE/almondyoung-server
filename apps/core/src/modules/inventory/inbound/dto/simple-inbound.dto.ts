@@ -290,6 +290,16 @@ export class CancelInboundDto extends WarehouseOperationVersionDto {
   @IsNotEmpty()
   @MaxLength(90)
   idempotencyKey: string;
+
+  @ApiPropertyOptional({
+    type: String,
+    format: 'uuid',
+    nullable: true,
+    description: '화면에서 본 기록의 마지막 수정 내역. 보내면 그 뒤에 누가 고쳤을 때 409',
+  })
+  @IsOptional()
+  @IsUUID()
+  lastEditId?: string | null;
 }
 
 export class UpdateInboundLineMemoDto {

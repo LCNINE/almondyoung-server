@@ -1,5 +1,6 @@
 import { getTableName, sql, type SQL, type Table } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
+import { ConflictError } from '@app/shared';
 import type { DbTx } from '../../schema/inventory.schema';
 import {
   readStockEventSnapshots,
@@ -36,7 +37,12 @@ const adjustedDown = {
 };
 const movedInside = { ...received, fromWarehouseId: OLD_WAREHOUSE, fromState: 'ON_HAND' };
 
-function build(before: object[], after: object[] = before, stock: { warehouseId: string; qty: number }[] = []) {
+function build(
+  before: object[],
+  after: object[] = before,
+  stock: { warehouseId: string; qty: number }[] = [],
+  lastEdit?: { id: string },
+) {
   const calls: string[] = [];
   const inserts: { table: string; values: unknown }[] = [];
   const reads = [before, after];
@@ -53,6 +59,13 @@ function build(before: object[], after: object[] = before, stock: { warehouseId:
       let rows: object[] = [];
       const query = {
         from: (table: Table) => {
+          if (getTableName(table) === 'stock_event_edits') {
+            calls.push('last edit');
+            rows = lastEdit ? [lastEdit] : [];
+
+            return query;
+          }
+
           const isStock = getTableName(table) === 'stock_ledgers';
           calls.push(isStock ? 'stock' : 'read');
           rows = isStock ? stock.map((row) => ({ skuId: SKU, ...row })) : (reads.shift() ?? []);
@@ -66,6 +79,8 @@ function build(before: object[], after: object[] = before, stock: { warehouseId:
         },
         where: () => query,
         groupBy: () => query,
+        orderBy: () => query,
+        limit: () => query,
         then: (resolve: (value: object[]) => unknown) => Promise.resolve(rows).then(resolve),
       };
 
@@ -85,7 +100,7 @@ function build(before: object[], after: object[] = before, stock: { warehouseId:
 
       return Promise.resolve('done');
     },
-    input: { eventIds?: string[]; work?: StockEventWork; actorId?: string } = {},
+    input: { eventIds?: string[]; work?: StockEventWork; actorId?: string; lastEditId?: string | null } = {},
   ) =>
     withStockEventEdits(tx as unknown as DbTx, { eventIds: [EVENT], work: '입고 취소', actorId: ACTOR, ...input }, fn);
 
@@ -249,6 +264,36 @@ describe('withStockEventEdits', () => {
       'read',
       'fn',
     ]);
+  });
+
+  it.each([
+    [null, { id: OTHER }],
+    [OTHER, undefined],
+    [OTHER, { id: ACTOR }],
+  ])('본 수정이 %s 인데 지금은 %j 이면 잠근 뒤 409 이고 안쪽을 부르지 않는다', async (lastEditId, lastEdit) => {
+    const { run, calls } = build([received], [received], [], lastEdit);
+    const edited = run(undefined, { lastEditId });
+
+    await expect(edited).rejects.toBeInstanceOf(ConflictError);
+    await expect(edited).rejects.toThrow('다른 사람이 먼저 고쳤어요. 새로 불러온 뒤 다시 해 주세요');
+    expect(calls).toEqual([`lock stock_event_edit:${EVENT}`, 'last edit']);
+  });
+
+  it.each([
+    [null, undefined],
+    [OTHER.toUpperCase(), { id: OTHER }],
+  ])('본 수정이 %s 이고 지금도 같으면 안쪽을 부른다', async (lastEditId, lastEdit) => {
+    const { run } = build([received], [received], [], lastEdit);
+
+    await expect(run(undefined, { lastEditId })).resolves.toBe('done');
+  });
+
+  it('본 수정을 보내지 않으면 견주지 않는다', async () => {
+    const { run, calls } = build([received], [received], [], { id: OTHER });
+
+    await run();
+
+    expect(calls).not.toContain('last edit');
   });
 
   it.each([undefined, 'service-account'])('사람 id 가 %s 이면 비운다', async (actorId) => {

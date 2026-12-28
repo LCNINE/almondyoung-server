@@ -553,7 +553,7 @@ export class InboundService {
 
         await withStockEventEdits(
           tx,
-          { eventIds: line?.eventId ? [line.eventId] : [], work: '입고 취소', actorId },
+          { eventIds: line?.eventId ? [line.eventId] : [], work: '입고 취소', actorId, lastEditId: dto.lastEditId },
           () =>
             this.receiptKernel.cancelLine(
               {

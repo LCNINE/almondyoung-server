@@ -1,10 +1,13 @@
-import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { alias, type PgInsertValue } from 'drizzle-orm/pg-core';
+import { ConflictError } from '@app/shared';
 import { wmsTables, type DbTx } from '../../schema/inventory.schema';
 import { UUID_PATTERN } from '../../stock-projection/dto/stock-summary-by-group.dto';
 import { onHandChangesOf, type OnHandSides } from '../repositories/stock-event-on-hand-keys';
 
 export type StockEventWork = '입고 취소' | '상자 입고 취소' | '적치 취소' | '선택 취소' | '출고 회수' | '수정';
+
+export const EDITED_BY_OTHER_MESSAGE = '다른 사람이 먼저 고쳤어요. 새로 불러온 뒤 다시 해 주세요';
 
 export interface StockEventSnapshot {
   eventId: string;
@@ -125,19 +128,49 @@ async function readOnHand(tx: DbTx, events: readonly TrackedEvent[]): Promise<Ma
   return new Map(rows.map((row) => [stockKey(row.skuId, row.warehouseId), row.qty]));
 }
 
+export async function findLastStockEventEdit(
+  eventId: string,
+  tx: DbTx,
+): Promise<{ id: string; createdAt: Date } | null> {
+  const edits = wmsTables.stockEventEdits;
+  const [last] = await tx
+    .select({ id: edits.id, createdAt: edits.createdAt })
+    .from(edits)
+    .where(eq(edits.eventId, eventId))
+    .orderBy(desc(edits.createdAt), desc(edits.id))
+    .limit(1);
+
+  return last ?? null;
+}
+
+async function assertLastEdit(eventIds: readonly string[], lastEditId: string | null, tx: DbTx): Promise<void> {
+  for (const eventId of eventIds) {
+    const last = await findLastStockEventEdit(eventId, tx);
+
+    if ((last?.id ?? null) !== (lastEditId?.toLowerCase() ?? null)) {
+      throw new ConflictError(EDITED_BY_OTHER_MESSAGE);
+    }
+  }
+}
+
 /**
  * 기록을 고치거나 취소하는 일을 감싸, 앞뒤 값이 달라졌으면 수정·삭제 내역을 한 줄씩 남긴다.
  * 같은 기록을 동시에 고치지 못하게 잠그므로, 다른 행이나 재고를 잠그기 전에 부른다.
+ * 화면에서 본 마지막 수정(lastEditId)을 주면 그 뒤에 누가 고쳤을 때 거절한다.
  */
 export async function withStockEventEdits<T>(
   tx: DbTx,
-  input: { eventIds: readonly string[]; work: StockEventWork; actorId?: string },
+  input: { eventIds: readonly string[]; work: StockEventWork; actorId?: string; lastEditId?: string | null },
   fn: () => Promise<T>,
 ): Promise<T> {
   const eventIds = [...new Set(input.eventIds.map((id) => id.toLowerCase()))].sort();
 
   for (const id of eventIds) {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`stock_event_edit:${id}`}, 0))`);
+  }
+
+  if (input.lastEditId !== undefined) {
+    await assertLastEdit(eventIds, input.lastEditId, tx);
   }
 
   const before = await readTrackedEvents(tx, eventIds);
