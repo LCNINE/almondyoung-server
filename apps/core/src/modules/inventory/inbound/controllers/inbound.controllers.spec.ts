@@ -7,6 +7,7 @@ import { createGlobalValidationPipe } from '../../../../platform/http/validation
 import { InboundController } from './inbound.controllers';
 import { InboundService } from '../services/inbound.service';
 import { InboundPutawayReader } from '../services/inbound-putaway.reader';
+import { CancelInboundDto, ReturnInboundDto } from '../dto/simple-inbound.dto';
 import type { InboundReceiptHistoryResponseDto } from '../dto/inbound-response.dto';
 
 /**
@@ -371,4 +372,20 @@ describe('GET /inbound/work-logs — 회차 필터', () => {
       expect(listInboundWorkLogs).not.toHaveBeenCalled();
     },
   );
+});
+
+describe('입고 취소·회송 본문 검증', () => {
+  const send = (metatype: typeof CancelInboundDto | typeof ReturnInboundDto, quantity: unknown) =>
+    createGlobalValidationPipe().transform(
+      { lineId: randomUUID(), quantity, idempotencyKey: 'key' },
+      { type: 'body', metatype },
+    ) as Promise<unknown>;
+
+  it.each([CancelInboundDto, ReturnInboundDto])('%p 는 1 이상의 정수만 받는다', async (metatype) => {
+    await expect(send(metatype, 3)).resolves.toMatchObject({ quantity: 3 });
+
+    for (const quantity of [1.5, 0, -1, '3', undefined]) {
+      await expect(send(metatype, quantity)).rejects.toThrow(BadRequestException);
+    }
+  });
 });

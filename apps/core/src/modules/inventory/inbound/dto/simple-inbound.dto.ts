@@ -257,7 +257,7 @@ export class ReturnInboundDto extends WarehouseOperationVersionDto {
   lineId: string;
 
   @ApiProperty({ description: '회송 수량', minimum: 1 })
-  @IsNumber()
+  @IsInt()
   @Min(1)
   quantity: number;
 
@@ -281,7 +281,7 @@ export class CancelInboundDto extends WarehouseOperationVersionDto {
   lineId: string;
 
   @ApiProperty({ description: '취소 수량', minimum: 1 })
-  @IsNumber()
+  @IsInt()
   @Min(1)
   quantity: number;
 

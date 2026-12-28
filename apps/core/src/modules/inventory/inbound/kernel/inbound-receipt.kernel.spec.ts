@@ -1,5 +1,6 @@
 import { SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
+import { BadRequestException } from '@nestjs/common';
 import { BadRequestError, ConflictError, NotFoundError } from '@app/shared';
 import { wmsTables } from '../../schema/inventory.schema';
 import { lockWorkLocations } from '../../shared/locks/location-work-lock';
@@ -69,7 +70,7 @@ function build(locations: ReturnType<typeof shelf>[]) {
     );
   const valuesOf = (table: unknown) => inserted.filter((row) => row.table === table).map((row) => row.value);
 
-  return { record, receive, ensureSystemLocations, valuesOf, inserted };
+  return { kernel, tx, record, receive, ensureSystemLocations, valuesOf, inserted };
 }
 
 describe('InboundReceiptKernel.recordArrival 줄별 선반', () => {
@@ -133,6 +134,24 @@ describe('InboundReceiptKernel.recordArrival 줄별 선반', () => {
     );
     expect(receive).not.toHaveBeenCalled();
     expect(valuesOf(wmsTables.inboundReceipts)).toEqual([]);
+  });
+});
+
+describe('InboundReceiptKernel.recordArrival 단가와 공급처', () => {
+  it('줄에 실린 단가와 공급처를 입고 이벤트에 넘긴다', async () => {
+    const { kernel, tx, receive } = build([]);
+
+    await kernel.recordArrival(
+      {
+        source: 'purchase_order',
+        warehouseId: 'warehouse',
+        reason: 'planned_inbound',
+        lines: [{ skuId: 'sku', quantity: 1, eventKey: 'k', unitCost: 1200, supplierId: 'supplier' }],
+      },
+      tx as never,
+    );
+
+    expect(receive.mock.calls[0][0]).toMatchObject({ unitCost: 1200, supplierId: 'supplier' });
   });
 });
 
@@ -248,6 +267,270 @@ describe('InboundReceiptKernel.putaway', () => {
     moveInternal.mockRejectedValue(new ConflictError('이미 쓴 키'));
     await expect(kernel.putaway(input, tx as never)).rejects.toBeInstanceOf(ConflictError);
     expect(insert).not.toHaveBeenCalled();
+  });
+});
+
+interface LineCounters {
+  quantity: number;
+  putawayFromOriginQty: number;
+  returnedQty: number;
+  canceledQty: number;
+}
+
+/** 줄 하나의 카운터를 들고 있는 취소·회송용 커널. `steps` 에는 잠그고 쓴 차례가 남는다. */
+function buildRemoval(
+  counters: Partial<LineCounters> = {},
+  options: { eventQuantity?: number; corrected?: boolean; onHand?: number; siblings?: LineCounters[] } = {},
+) {
+  const steps: string[] = [];
+  recordLocks(steps);
+  const line = {
+    id: 'line',
+    receiptId: 'receipt',
+    skuId: 'sku',
+    source: 'direct',
+    originLocationId: 'zone',
+    eventId: 'receive',
+    quantity: 10,
+    putawayFromOriginQty: 0,
+    returnedQty: 0,
+    canceledQty: 0,
+    ...counters,
+  };
+  const receipt = { id: 'receipt', warehouseId: 'warehouse', status: 'posted', totalQuantity: 10 };
+  const logs: Record<string, unknown>[] = [];
+  const names = new Map<unknown, string>([
+    [wmsTables.inboundReceiptLines, 'line'],
+    [wmsTables.inboundReceipts, 'receipt'],
+    [wmsTables.stockEvents, 'event'],
+  ]);
+  const rowsOf = (table: unknown, where: SQL): unknown[] => {
+    if (table === wmsTables.inboundReceiptLines) return [{ ...line }, ...(options.siblings ?? [])];
+    if (table === wmsTables.inboundReceipts) return [{ ...receipt }];
+
+    const isCorrection = new PgDialect().sqlToQuery(where).sql.includes('corrects_event_id');
+    if (isCorrection) return options.corrected ? [{ id: 'correction' }] : [];
+
+    return [{ id: 'receive', quantity: options.eventQuantity ?? line.quantity }];
+  };
+  const tx = {
+    select: () => ({
+      from: (table: unknown) => ({
+        where: (where: SQL) => {
+          const rows = rowsOf(table, where);
+          const query = {
+            limit: () => query,
+            for: (strength: string) => {
+              steps.push(`${names.get(table)} ${strength}`);
+
+              return Promise.resolve(rows);
+            },
+            then: (resolve: (value: unknown[]) => unknown) => Promise.resolve(rows).then(resolve),
+          };
+
+          return query;
+        },
+      }),
+    }),
+    update: (table: unknown) => ({
+      set: (values: Record<string, unknown>) => ({
+        where: () => {
+          steps.push(`write ${names.get(table)}`);
+          Object.assign(table === wmsTables.inboundReceiptLines ? line : receipt, values);
+
+          return Promise.resolve();
+        },
+      }),
+    }),
+    insert: () => ({
+      values: (value: Record<string, unknown>) => {
+        steps.push('log');
+        logs.push(value);
+
+        return Promise.resolve();
+      },
+    }),
+  };
+  const step = (name: string, value?: object) =>
+    jest.fn<Promise<object | undefined>, unknown[]>(() => {
+      steps.push(name);
+
+      return Promise.resolve(value);
+    });
+  const eventStore = {
+    lockAllocationBoxes: step('boxes'),
+    assertRemovable: step('removable'),
+    createEvent: step('create', { id: 'adjusted' }),
+    reverseEvent: step('reverse', { id: 'reversed' }),
+  };
+  const onHandQty = options.onHand ?? line.quantity - line.putawayFromOriginQty - line.returnedQty - line.canceledQty;
+  const kernel = new InboundReceiptKernel(
+    {} as never,
+    {} as never,
+    eventStore as never,
+    {
+      getAvailability: () => Promise.resolve({ onHandQty, inboundPendingQty: onHandQty, batchControlledQty: 0 }),
+    } as never,
+  );
+  const cancel = (quantity?: number, eventKey = 'cancel-key') =>
+    kernel.cancelLine({ receiptLineId: 'line', quantity, eventKey, expected: { source: 'direct' } }, tx as never);
+  const giveBack = (quantity: number) =>
+    kernel.returnLine({ receiptLineId: 'line', quantity, eventKey: 'return-key' }, tx as never);
+
+  return { cancel, giveBack, line, receipt, logs, steps, eventStore };
+}
+
+describe('InboundReceiptKernel.cancelLine', () => {
+  it('2개를 적치한 줄에서 남은 8개를 취소하면 역분개 대신 원위치에서 8개를 뺀다', async () => {
+    const { cancel, line, receipt, logs, steps, eventStore } = buildRemoval({ putawayFromOriginQty: 2 });
+
+    await expect(cancel(8)).resolves.toEqual({ skuId: 'sku', eventId: 'adjusted', quantity: 8 });
+
+    expect(line.canceledQty).toBe(8);
+    expect(eventStore.reverseEvent).not.toHaveBeenCalled();
+    expect(eventStore.createEvent.mock.calls[0][0]).toMatchObject({
+      skuId: 'sku',
+      fromWarehouseId: 'warehouse',
+      fromLocationId: 'zone',
+      fromState: 'ON_HAND',
+      transitionType: 'ADJUST_DOWN',
+      quantity: 8,
+      reason: '입고 취소',
+      idempotencyKey: 'cancel-key',
+      requireNewEvent: true,
+      correctsEventId: 'receive',
+    });
+    expect(eventStore.lockAllocationBoxes.mock.calls[0][0]).toEqual([
+      { skuId: 'sku', warehouseId: 'warehouse', delta: -8 },
+    ]);
+    expect(eventStore.assertRemovable.mock.calls[0][0]).toEqual({
+      skuId: 'sku',
+      warehouseId: 'warehouse',
+      quantity: 8,
+    });
+    expect(logs).toEqual([expect.objectContaining({ type: 'CANCEL', quantity: 8, eventId: 'adjusted' })]);
+    expect(receipt.status).toBe('posted');
+    expect(steps).toEqual([
+      'line update',
+      'receipt no key update',
+      'boxes',
+      'stock',
+      'removable',
+      'write line',
+      'create',
+      'log',
+    ]);
+  });
+
+  it.each([
+    [{ putawayFromOriginQty: 2 }, 9, 8],
+    [{ canceledQty: 3 }, 8, 7],
+    [{ canceledQty: 10 }, 10, 0],
+    [{}, 0, 10],
+  ])('%j 인 줄에서 %i개는 취소할 수 없다', async (counters, quantity, limit) => {
+    const { cancel, steps } = buildRemoval(counters);
+
+    await expect(cancel(quantity)).rejects.toEqual(new BadRequestError(`취소할 수 있는 수량은 ${limit}개예요`));
+    expect(steps).toEqual(['line update', 'receipt no key update']);
+  });
+
+  it.each([10, undefined])('손대지 않은 줄을 전부 취소하면(수량 %s) 역분개한다', async (quantity) => {
+    const { cancel, line, receipt, steps, eventStore } = buildRemoval();
+
+    await expect(cancel(quantity)).resolves.toEqual({ skuId: 'sku', eventId: 'reversed', quantity: 10 });
+
+    expect(line.canceledQty).toBe(10);
+    expect(eventStore.createEvent).not.toHaveBeenCalled();
+    expect(receipt).toMatchObject({ status: 'voided', totalQuantity: 0 });
+    expect(steps).toEqual([
+      'line update',
+      'receipt no key update',
+      'event update',
+      'boxes',
+      'stock',
+      'write line',
+      'reverse',
+      'log',
+      'write receipt',
+    ]);
+  });
+
+  it.each([10, undefined])('고친 적이 있는 기록을 전부 취소하면(수량 %s) 역분개하지 않는다', async (quantity) => {
+    for (const options of [{ corrected: true }, { eventQuantity: 7 }]) {
+      const { cancel, receipt, eventStore } = buildRemoval({}, options);
+
+      await expect(cancel(quantity)).resolves.toEqual({ skuId: 'sku', eventId: 'adjusted', quantity: 10 });
+      expect(eventStore.reverseEvent).not.toHaveBeenCalled();
+      expect(receipt.status).toBe('voided');
+    }
+  });
+
+  it('3개를 취소한 뒤 남은 7개를 취소하면 7개만 빼고 회차를 무효로 돌린다', async () => {
+    const { cancel, line, receipt, eventStore } = buildRemoval({}, { corrected: true });
+
+    await cancel(3, 'first');
+    expect(receipt.status).toBe('posted');
+    await cancel(7, 'second');
+
+    expect(eventStore.createEvent.mock.calls.map(([event]) => event)).toEqual([
+      expect.objectContaining({ transitionType: 'ADJUST_DOWN', quantity: 3 }),
+      expect.objectContaining({ transitionType: 'ADJUST_DOWN', quantity: 7 }),
+    ]);
+    expect(eventStore.reverseEvent).not.toHaveBeenCalled();
+    expect(line.canceledQty).toBe(10);
+    expect(receipt).toMatchObject({ status: 'voided', totalQuantity: 0 });
+  });
+
+  it('형제 줄에 남은 수량이 있으면 회차를 그대로 둔다', async () => {
+    const sibling = { quantity: 5, putawayFromOriginQty: 0, returnedQty: 0, canceledQty: 4 };
+    const { cancel, receipt } = buildRemoval({}, { siblings: [sibling] });
+
+    await cancel(10);
+
+    expect(receipt.status).toBe('posted');
+  });
+
+  it.each([
+    [{ putawayFromOriginQty: 2 }, '적치한 물건이 있어 취소할 수 없어요. 적치를 먼저 취소해 주세요'],
+    [{ returnedQty: 2 }, 'cannot cancel: returns exist; cancel returns first'],
+    [{ canceledQty: 2 }, 'already canceled'],
+  ])('수량을 안 보내면 %j 인 줄은 지금 문구로 거절한다', async (counters, message) => {
+    const { cancel, line, eventStore } = buildRemoval(counters);
+
+    await expect(cancel()).rejects.toEqual(new BadRequestException(message));
+    expect(line).toMatchObject(counters);
+    expect(eventStore.reverseEvent).not.toHaveBeenCalled();
+    expect(eventStore.createEvent).not.toHaveBeenCalled();
+  });
+
+  it('원위치에 실제 재고가 모자라면 아무것도 쓰지 않는다', async () => {
+    const { cancel, line, eventStore } = buildRemoval({ putawayFromOriginQty: 2 }, { onHand: 4 });
+
+    await expect(cancel(5)).rejects.toEqual(new BadRequestException('insufficient on-hand at origin to cancel'));
+    expect(line.canceledQty).toBe(0);
+    expect(eventStore.createEvent).not.toHaveBeenCalled();
+  });
+});
+
+describe('InboundReceiptKernel.returnLine', () => {
+  it('2개를 적치한 줄에서 남은 8개를 회송한다', async () => {
+    const { giveBack, line, eventStore } = buildRemoval({ putawayFromOriginQty: 2 });
+
+    await giveBack(8);
+
+    expect(line).toMatchObject({ returnedQty: 8, canceledQty: 0, putawayFromOriginQty: 2 });
+    expect(eventStore.createEvent.mock.calls[0][0]).toMatchObject({
+      transitionType: 'ADJUST_DOWN',
+      quantity: 8,
+      reason: 'RETURN',
+    });
+    expect(eventStore.createEvent.mock.calls[0][0]).not.toHaveProperty('correctsEventId');
+  });
+
+  it('남은 수량보다 많이 회송할 수 없다', async () => {
+    const { giveBack } = buildRemoval({ putawayFromOriginQty: 2 });
+
+    await expect(giveBack(9)).rejects.toEqual(new BadRequestException('quantity exceeds origin available'));
   });
 });
 

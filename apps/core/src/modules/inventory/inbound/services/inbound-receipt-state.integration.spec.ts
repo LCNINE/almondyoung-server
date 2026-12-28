@@ -111,13 +111,16 @@ describeIfDb('InboundReceiptStateReader (PostgreSQL)', () => {
         pendingQty: 4,
         putawayFromOriginQty: 6,
         canPutaway: true,
-        cancelBlockReason: 'ALREADY_PUTAWAY',
+        cancelBlockReason: null,
+        cancelableQty: 4,
+        returnableQty: 4,
       });
       await tx.execute(sql`UPDATE inbound_receipt_lines SET canceled_qty = 4 WHERE id = ${f.line.id}`);
       await tx.execute(sql`UPDATE stock_ledgers SET qty = 0 WHERE sku_id = ${f.sku.id}`);
       expect(await reader.getLineState({ lineId: f.line.id, warehouseId: f.warehouse.id }, tx)).toMatchObject({
         pendingQty: 0,
-        putawayBlockReason: 'CANCELED',
+        putawayBlockReason: 'NOTHING_PENDING',
+        cancelBlockReason: 'ALREADY_PUTAWAY',
       });
     });
   });
@@ -206,6 +209,8 @@ describeIfDb('InboundReceiptStateReader (PostgreSQL)', () => {
             'putawayBlockReason',
             'canCancel',
             'cancelBlockReason',
+            'cancelableQty',
+            'returnableQty',
             'usualLocationId',
             'usualLocationCode',
             'canRememberUsual',
@@ -407,17 +412,18 @@ describeIfDb('InboundReceiptStateReader (PostgreSQL)', () => {
         await writer;
         expect(await reader.getLineState({ ...params, lineId: f.line.id })).toMatchObject(
           operation === 'putaway'
-            ? { pendingQty: 4, putawayFromOriginQty: 6, canPutaway: true, cancelBlockReason: 'ALREADY_PUTAWAY' }
+            ? { pendingQty: 4, putawayFromOriginQty: 6, canPutaway: true, canCancel: true, cancelableQty: 4 }
             : { pendingQty: 0, canceledQty: 10, canPutaway: false, cancelBlockReason: 'CANCELED' },
         );
         const pending = await makeInboundPutawayReader(db).listPending(params);
         expect(pending.items).toHaveLength(operation === 'putaway' ? 1 : 0);
         if (operation === 'putaway') expect(pending.items[0]).toMatchObject({ pendingQty: 4, canPutaway: true });
         const history = await makeInboundService(db).listInboundReceipts({ ...params, status: 'all' });
-        expect(history.items[0].lines[0]).toMatchObject({
-          canCancel: false,
-          cancelBlockReason: operation === 'putaway' ? 'PUTAWAY_EXISTS' : 'ALREADY_CANCELED',
-        });
+        expect(history.items[0].lines[0]).toMatchObject(
+          operation === 'putaway'
+            ? { canCancel: true, cancelBlockReason: null, cancelableQty: 4 }
+            : { canCancel: false, cancelBlockReason: 'ALREADY_CANCELED', cancelableQty: 0 },
+        );
       } finally {
         release();
         await writer.catch(() => undefined);

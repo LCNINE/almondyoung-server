@@ -272,6 +272,8 @@ export class InboundService {
               putawayBlockReason: state.putawayBlockReason,
               canCancel: state.canCancel,
               cancelBlockReason: toHistoryCancelBlockReason(state.cancelBlockReason),
+              cancelableQty: state.cancelableQty,
+              returnableQty: state.returnableQty,
               inboundShipmentBox:
                 row.inboundShipmentId &&
                 row.inboundShipmentName &&
@@ -536,7 +538,12 @@ export class InboundService {
       warehouseRequest(dto, actorId),
       async (tx) => {
         await this.receiptKernel.cancelLine(
-          { receiptLineId: dto.lineId, quantity: dto.quantity, expected: { source: 'direct' } },
+          {
+            receiptLineId: dto.lineId,
+            quantity: dto.quantity,
+            eventKey: `${warehouseEndpoint('inbound.cancel', dto)}:${dto.idempotencyKey}`,
+            expected: { source: 'direct' },
+          },
           tx,
         );
 

@@ -159,7 +159,7 @@ describeIfDb('inbound workflow capability → native runner → Core HTTP → Po
     expect(await r.store.get(key)).toMatchObject({ status: 'rejected', errorCode: code, attempts: 1 });
     expect(await r.store.pending(r.scope)).toEqual([]);
   }
-  it.each(['shelf', 'missing-event', 'wrong-event', 'voided', 'partial-cancel'] as const)(
+  it.each(['shelf', 'missing-event', 'wrong-event', 'voided'] as const)(
     'putaway HTTP rejects %s legacy facts without stock or receipt side effects',
     async (damage) => {
       const r = runtime();
@@ -178,8 +178,6 @@ describeIfDb('inbound workflow capability → native runner → Core HTTP → Po
         await db.execute(
           sql`UPDATE inbound_receipts SET status = 'voided' WHERE id = (SELECT receipt_id FROM inbound_receipt_lines WHERE id = ${f.line.id})`,
         );
-      if (damage === 'partial-cancel')
-        await db.execute(sql`UPDATE inbound_receipt_lines SET canceled_qty = 1 WHERE id = ${f.line.id}`);
       const blocked = (await current(r, f)) as { canPutaway: boolean; putawayBlockReason: string };
       expect(blocked.canPutaway).toBe(false);
       const snapshot = async () => ({
@@ -208,6 +206,29 @@ describeIfDb('inbound workflow capability → native runner → Core HTTP → Po
     },
   );
 
+  it('일부 취소한 뒤 남은 수량을 적치한다', async () => {
+    const r = runtime();
+    const f = await seed(r);
+    const mutate = async (path: string, body: Record<string, unknown>) => {
+      const key = randomUUID();
+      operationKeys.push(key);
+
+      return r.runner.request({ method: 'POST', path, body: { ...body, idempotencyKey: key }, idempotencyKey: key });
+    };
+
+    await mutate('/inbound/cancel', { lineId: f.line.id, quantity: 1 });
+    expect(await current(r, f)).toMatchObject({ canceledQty: 1, pendingQty: 9, canPutaway: true, cancelableQty: 9 });
+
+    await mutate('/inbound/putaway', { lineId: f.line.id, toLocationId: f.destination.id, quantity: 9 });
+    expect(await current(r, f)).toMatchObject({
+      canceledQty: 1,
+      putawayFromOriginQty: 9,
+      pendingQty: 0,
+      canCancel: false,
+      cancelBlockReason: 'ALREADY_PUTAWAY',
+    });
+  });
+
   it('allows older receipts to put away the residual after partial return and partial putaway', async () => {
     const r = runtime();
     const f = await seed(r);
@@ -220,7 +241,7 @@ describeIfDb('inbound workflow capability → native runner → Core HTTP → Po
       return r.runner.request({ method: 'POST', path, body: { ...body, idempotencyKey: key }, idempotencyKey: key });
     };
     await mutate('/inbound/return', { lineId: f.line.id, quantity: 3 });
-    expect(await current(r, f)).toMatchObject({ returnedQty: 3, pendingQty: 7, canPutaway: true, canCancel: false });
+    expect(await current(r, f)).toMatchObject({ returnedQty: 3, pendingQty: 7, canPutaway: true, cancelableQty: 7 });
     await mutate('/inbound/putaway', { lineId: f.line.id, toLocationId: f.destination.id, quantity: 2 });
     expect(await current(r, f)).toMatchObject({
       returnedQty: 3,

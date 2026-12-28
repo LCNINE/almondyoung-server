@@ -13,7 +13,7 @@ import { resolveUsualShelves } from '../../core/services/usual-shelf';
 
 export interface ReceiptFactsRow extends Omit<
   ReceiptLineState,
-  'canCancel' | 'cancelBlockReason' | 'canPutaway' | 'putawayBlockReason'
+  'canCancel' | 'cancelBlockReason' | 'canPutaway' | 'putawayBlockReason' | 'cancelableQty' | 'returnableQty'
 > {
   originValid: boolean;
   eventExists: boolean;
@@ -151,11 +151,19 @@ export class InboundReceiptStateReader {
       const state = receiptStateFromFacts(row);
       const cancelReservations = state.canCancel
         ? await this.reservations.preview(
-            { skuId: state.skuId, warehouseId: state.warehouseId, quantity: state.quantity },
+            { skuId: state.skuId, warehouseId: state.warehouseId, quantity: state.cancelableQty },
             trx,
           )
         : null;
-      return { ...state, ...usual, cancelReservations };
+      const heldQty = cancelReservations?.missingQty ?? 0;
+
+      return {
+        ...state,
+        ...usual,
+        cancelableQty: Math.max(0, state.cancelableQty - heldQty),
+        returnableQty: Math.max(0, state.returnableQty - heldQty),
+        cancelReservations,
+      };
     }, tx);
   }
 }

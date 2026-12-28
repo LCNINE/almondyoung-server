@@ -49,3 +49,29 @@ describe('InboundService v2 actor binding', () => {
     expect(withIdempotency.mock.calls[0][2]).toEqual({ actorId: 'authenticated', warehouseId: 'w', items: [] });
   });
 });
+
+describe('InboundService.cancelInbound 원장 키', () => {
+  it.each([
+    [{}, 'inbound.cancel:k'],
+    [{ contractVersion: 2 }, 'inbound.cancel.v2:k'],
+  ])('%j 요청은 엔드포인트와 멱등 키로 만든 키를 커널에 넘긴다', async (version, eventKey) => {
+    const withIdempotency = jest.fn(
+      (_endpoint: string, _key: string, _body: unknown, handler: (tx: unknown) => unknown) => handler({}),
+    );
+    const cancelLine = jest.fn();
+    const svc = new InboundService(
+      {} as never,
+      {} as never,
+      {} as never,
+      { withIdempotency } as never,
+      { cancelLine } as never,
+    );
+
+    await svc.cancelInbound({ lineId: 'line', quantity: 3, idempotencyKey: 'k', ...version }, undefined, 'actor');
+
+    expect(cancelLine).toHaveBeenCalledWith(
+      { receiptLineId: 'line', quantity: 3, eventKey, expected: { source: 'direct' } },
+      {},
+    );
+  });
+});
