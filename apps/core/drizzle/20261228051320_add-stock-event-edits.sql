@@ -1,6 +1,6 @@
 CREATE TABLE "stock_event_details" (
 	"event_id" uuid PRIMARY KEY NOT NULL,
-	"unit_cost" integer,
+	"unit_cost" bigint,
 	"supplier_id" uuid,
 	"memo" varchar(255),
 	"in_progress" boolean DEFAULT false NOT NULL,
@@ -20,8 +20,8 @@ CREATE TABLE "stock_event_edits" (
 	"supplier_id_after" uuid,
 	"quantity_before" integer NOT NULL,
 	"quantity_after" integer NOT NULL,
-	"unit_cost_before" integer,
-	"unit_cost_after" integer,
+	"unit_cost_before" bigint,
+	"unit_cost_after" bigint,
 	"stock_qty_before" integer,
 	"stock_qty_after" integer,
 	CONSTRAINT "ck_stock_event_edits_kind" CHECK ("stock_event_edits"."kind" in ('edit','delete'))

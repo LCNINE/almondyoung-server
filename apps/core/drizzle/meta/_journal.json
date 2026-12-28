@@ -1475,15 +1475,15 @@
     {
       "idx": 210,
       "version": "7",
-      "when": 1798434485170,
-      "tag": "20261228050805_add-stock-event-edits",
+      "when": 1798434800101,
+      "tag": "20261228051320_add-stock-event-edits",
       "breakpoints": true
     },
     {
       "idx": 211,
       "version": "7",
-      "when": 1798434498357,
-      "tag": "20261228050818_backfill-stock-event-deletions",
+      "when": 1798434802160,
+      "tag": "20261228051322_backfill-stock-event-deletions",
       "breakpoints": true
     }
   ]

@@ -1,6 +1,6 @@
 {
-  "id": "61f54677-18c3-4640-9f28-c2107b7e043f",
-  "prevId": "6276404e-1ba7-479e-9363-b6956cf90402",
+  "id": "b4dd5620-8cd8-4320-9c12-1e58e220b7e5",
+  "prevId": "c5550f32-9c4b-4725-a477-9dd41ffecefb",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -24591,7 +24591,7 @@
         },
         "unit_cost": {
           "name": "unit_cost",
-          "type": "integer",
+          "type": "bigint",
           "primaryKey": false,
           "notNull": false
         },
@@ -24737,13 +24737,13 @@
         },
         "unit_cost_before": {
           "name": "unit_cost_before",
-          "type": "integer",
+          "type": "bigint",
           "primaryKey": false,
           "notNull": false
         },
         "unit_cost_after": {
           "name": "unit_cost_after",
-          "type": "integer",
+          "type": "bigint",
           "primaryKey": false,
           "notNull": false
         },

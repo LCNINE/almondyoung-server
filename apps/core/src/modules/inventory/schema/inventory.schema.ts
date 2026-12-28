@@ -1577,7 +1577,7 @@ export const stockEventDetails = pgTable('stock_event_details', {
   eventId: uuid('event_id')
     .primaryKey()
     .references(() => stockEvents.id, { onDelete: 'cascade' }),
-  unitCost: integer('unit_cost'),
+  unitCost: bigint('unit_cost', { mode: 'number' }),
   supplierId: uuid('supplier_id').references(() => suppliers.id, { onDelete: 'set null' }),
   memo: varchar('memo', { length: 255 }),
   inProgress: boolean('in_progress').notNull().default(false),
@@ -1618,8 +1618,8 @@ export const stockEventEdits = pgTable(
     supplierIdAfter: uuid('supplier_id_after').references(() => suppliers.id, { onDelete: 'set null' }),
     quantityBefore: integer('quantity_before').notNull(),
     quantityAfter: integer('quantity_after').notNull(),
-    unitCostBefore: integer('unit_cost_before'),
-    unitCostAfter: integer('unit_cost_after'),
+    unitCostBefore: bigint('unit_cost_before', { mode: 'number' }),
+    unitCostAfter: bigint('unit_cost_after', { mode: 'number' }),
     stockQtyBefore: integer('stock_qty_before'),
     stockQtyAfter: integer('stock_qty_after'),
   },
