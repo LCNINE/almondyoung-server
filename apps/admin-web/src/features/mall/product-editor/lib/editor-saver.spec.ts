@@ -1411,7 +1411,7 @@ describe('createEditorSaver', () => {
     expect(server.api.replaceRules).not.toHaveBeenCalled();
   });
 
-  it('권한이 없는 단계는 보내지 않고 실패로도 보지 않는다', async () => {
+  it('권한이 없는 단계는 보내지 않고, 남은 내용이 있다고 알린다', async () => {
     const server = createServer();
     const editor = openEditor(server, ['prices', 'matching']);
     editor.edit((form) => ({ ...form, basics: { name: '새 이름' } }));
@@ -1420,7 +1420,37 @@ describe('createEditorSaver', () => {
     await editor.saver.save();
 
     expect(server.calls).toEqual(['options']);
+    expect(editor.saver.getHeld()).toEqual(['denied']);
+
+    editor.editRow(0, { price: null, sku: null });
+    expect(editor.saver.getHeld()).toEqual([]);
   });
+
+  it.each([
+    ['version', { basics: { name: '새 이름' } }],
+    ['version', { rows: { active: false } }],
+    ['prices', { rows: { price: 1000 } }],
+    ['matching', { rows: { discontinuing: true } }],
+  ] as const)(
+    '판매 중 상품에서 %s 권한 없이 바꾼 내용은 저장됐다고 하지 않는다(%j)',
+    async (step, change) => {
+      const server = createServer();
+      server.sell();
+      const active = server.load();
+      const editor = openEditor(server, [step], { ...active, live: active });
+      expect(editor.saver.getHeld()).toEqual([]);
+
+      if ('basics' in change) {
+        editor.edit((form) => ({ ...form, basics: change.basics }));
+      } else {
+        editor.editRow(0, change.rows);
+      }
+
+      await editor.saver.save();
+
+      expect(editor.saver.getHeld()).toEqual(['denied']);
+    }
+  );
 
   it('매칭은 100줄씩 차례로 보내고, 실패하면 남은 묶음부터 다시 보낸다', async () => {
     const names = Array.from({ length: 250 }, (_, index) => `옵션 ${index}`);
@@ -1705,9 +1735,9 @@ describe('createEditorSaver', () => {
       await editor.saver.save();
 
       expect(server.sent.matchings).toHaveLength(1);
-      expect(editor.saver.getHeld()).toEqual(
-        access === 'unknown' ? ['permission'] : []
-      );
+      expect(editor.saver.getHeld()).toEqual([
+        access === 'unknown' ? 'permission' : 'denied',
+      ]);
 
       editor.setAccess('allowed');
       await editor.saver.save();

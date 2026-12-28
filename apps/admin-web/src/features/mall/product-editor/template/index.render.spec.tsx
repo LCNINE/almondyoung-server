@@ -973,6 +973,45 @@ describe('옵션 표', () => {
     expect(screen.getByLabelText('값1 판매가')).toBeTruthy();
   });
 
+  it.each(['catalog.price.write', 'order.matching.write'])(
+    '%s 권한이 없으면 옵션 종류와 값은 바꾸지 못하고 이유를 알려 준다',
+    (permission) => {
+      mockDenied = [permission];
+      mount();
+
+      expect(screen.queryByRole('button', { name: '종류 지우기' })).toBeNull();
+      expect(screen.queryByPlaceholderText(/값 쓰기/)).toBeNull();
+      expect(
+        screen.getByText(
+          '옵션을 바꾸면 가격과 재고 연결도 바뀌어서 지금은 볼 수만 있어요. 권한 없음'
+        )
+      ).toBeTruthy();
+      expect(screen.getByLabelText(/^상품명/)).toHaveProperty(
+        'readOnly',
+        false
+      );
+    }
+  );
+
+  it('두 권한이 모두 있으면 옵션을 바꾼다', () => {
+    mount();
+
+    expect(screen.getByRole('button', { name: '종류 지우기' })).toBeTruthy();
+    expect(screen.queryByText(/지금은 볼 수만 있어요/)).toBeNull();
+  });
+
+  it('권한이 없어 저장하지 못한 내용이 있으면 저장했다고 하지 않는다', () => {
+    mockState = 'saved';
+    mockHeld = ['denied'];
+    mount();
+
+    expect(
+      screen.getByText('바꿀 권한이 없어서 저장하지 못한 내용이 있어요.')
+    ).toBeTruthy();
+    expect(screen.queryByText(/방금 저장했어요/)).toBeNull();
+    expect(guarded()).toBe(true);
+  });
+
   it('재고를 만들 권한이 없으면 연결만 할 수 있다', () => {
     mockDenied = ['inventory.master.write'];
     mount(withoutSku());

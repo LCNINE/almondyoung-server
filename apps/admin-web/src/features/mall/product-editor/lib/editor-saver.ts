@@ -247,13 +247,18 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     sent.dropGone();
   }
 
-  function hasEdits(form: EditorForm): boolean {
+  function hasEdits(
+    form: EditorForm,
+    isIn: (step: SaveStep) => boolean = () => true
+  ): boolean {
     return (
-      planVersion(form, saved) !== null ||
-      planStatuses(form, saved).length > 0 ||
-      planPrices(form, saved) !== null ||
-      planMatchings(form, saved, masterId).length > 0 ||
-      listHeld({ form, saved }).length > 0
+      (isIn('version') &&
+        (planVersion(form, saved) !== null ||
+          planStatuses(form, saved).length > 0)) ||
+      (isIn('prices') && planPrices(form, saved) !== null) ||
+      (isIn('matching') &&
+        (planMatchings(form, saved, masterId).length > 0 ||
+          listHeld({ form, saved }).length > 0))
     );
   }
 
@@ -625,9 +630,14 @@ export function createEditorSaver(input: EditorSaverInput): EditorSaver {
     },
 
     getHeld: () => {
-      const held = findHeld(assignIds(getForm(), saved), saved);
+      const form = assignIds(getForm(), saved);
+      const isDenied = hasEdits(form, (step) => accessOf(step) === 'denied');
 
-      return waiting ? [...held, 'permission'] : held;
+      return [
+        ...findHeld(form, saved),
+        ...(waiting ? (['permission'] as const) : []),
+        ...(isDenied ? (['denied'] as const) : []),
+      ];
     },
 
     createSkus,

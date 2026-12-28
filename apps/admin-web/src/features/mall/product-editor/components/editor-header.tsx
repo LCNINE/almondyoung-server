@@ -53,6 +53,7 @@ export const HELD_REASONS: Record<HeldInput, string> = {
   links:
     '그 사이 다른 곳에서 재고 연결이 바뀐 옵션이 있어요. 옵션 표에서 쓸 값을 골라 주세요.',
   permission: '저장할 권한이 있는지 확인하고 있어요.',
+  denied: '바꿀 권한이 없어서 저장하지 못한 내용이 있어요.',
   unconfirmed: '저장됐는지 확인하지 못했어요.',
 };
 

@@ -277,6 +277,12 @@ export function ProductEditor({
   const readOnlyReason =
     viewOnlyReason ?? blockedReason(useUpdateMasterVersion);
   const readOnly = readOnlyReason !== null;
+  const optionsReason = readOnly
+    ? null
+    : blockedReason(
+        useReplaceVersionPricingRules,
+        useBulkUpsertVariantMatching
+      );
   const priceAccess = readPriceAccess(
     loaded.rules,
     readOnly || blockedReason(useReplaceVersionPricingRules) !== null
@@ -660,9 +666,15 @@ export function ProductEditor({
 
               <div id={FIELD_IDS.price} tabIndex={-1} className="outline-none">
                 <EditorCard title="옵션·가격·재고">
+                  {optionsReason && (
+                    <p role="note" className="text-sm text-gray-600">
+                      옵션을 바꾸면 가격과 재고 연결도 바뀌어서 지금은 볼 수만
+                      있어요. {optionsReason}
+                    </p>
+                  )}
                   <OptionGroups
                     groups={draft.groups}
-                    readOnly={readOnly}
+                    readOnly={readOnly || optionsReason !== null}
                     onChange={editOptions}
                     onWorkChange={reporters.options}
                   />

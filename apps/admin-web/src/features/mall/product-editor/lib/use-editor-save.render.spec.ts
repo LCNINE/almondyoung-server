@@ -290,16 +290,19 @@ it('추가 상품이나 수량 할인이 다른 직원 것이라 거절됐다고
   expect(mockReplaceRules).not.toHaveBeenCalled();
 });
 
-it('가격 권한이 없으면 가격을 보내지 않고 저장은 성공한다', async () => {
+it('가격 권한이 없으면 가격을 보내지 않고, 저장했다고 하지 않는다', async () => {
   mockDenied = ['catalog.price.write'];
   const { ref, result } = setup();
   editPrice(ref);
   act(() => result.current.schedule());
 
-  await act(() => result.current.flush());
+  await act(async () => {
+    await expect(result.current.flush()).rejects.toThrow();
+  });
 
   expect(mockReplaceRules).not.toHaveBeenCalled();
-  expect(result.current.state).toBe('saved');
+  expect(result.current.state).toBe('idle');
+  expect(result.current.getHeld()).toEqual(['denied']);
 });
 
 it('비운 상품명이 남아 있으면 저장했다고 하지 않고 flush 를 거절한다', async () => {

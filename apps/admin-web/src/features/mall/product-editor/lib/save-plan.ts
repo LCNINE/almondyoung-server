@@ -89,6 +89,7 @@ export type HeldInput =
   | 'options'
   | 'links'
   | 'permission'
+  | 'denied'
   | 'unconfirmed';
 
 const SINGLE_KEY = 'single';
