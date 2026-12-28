@@ -302,6 +302,15 @@ describe('추가 상품', () => {
   });
 });
 
+it('사용방법은 여러 줄로 쓴다', () => {
+  openFold('상품정보 표');
+  const field = screen.getByLabelText('사용방법');
+  fireEvent.change(field, { target: { value: '① 바른다\n② 말린다' } });
+
+  expect(field.tagName).toBe('TEXTAREA');
+  expect(field).toHaveProperty('value', '① 바른다\n② 말린다');
+});
+
 describe('공급가', () => {
   function paste(value: string) {
     fireEvent.change(screen.getByLabelText('공급가'), { target: { value } });

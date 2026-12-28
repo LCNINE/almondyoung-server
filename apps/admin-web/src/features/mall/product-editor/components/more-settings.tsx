@@ -11,6 +11,7 @@ import {
   PRODUCT_INFO_FIELDS,
   type BasicInformationFormValues,
 } from '../../products-detail/components/general/basic-information-model';
+import { cn } from '@/lib/utils/ui';
 import type { MasterVersionDetailDto } from '@/lib/services/products/products-detail.types';
 import type { ReportWork } from '../../use-report-work';
 import {
@@ -226,24 +227,36 @@ export function MoreSettings({
 
         <Fold title="상품정보 표">
           <div className="grid grid-cols-2 gap-4">
-            {PRODUCT_INFO_FIELDS.map(({ key, label, placeholder }) => (
-              <div key={key} className="flex flex-col gap-2">
-                <Label htmlFor={`editor-info-${key}`}>{label}</Label>
-                <Input
-                  id={`editor-info-${key}`}
-                  placeholder={placeholder}
-                  value={info.productInfo[key] ?? ''}
-                  onChange={(event) =>
-                    onChange({
-                      productInfo: {
-                        ...info.productInfo,
-                        [key]: event.target.value,
-                      },
-                    })
-                  }
-                />
-              </div>
-            ))}
+            {PRODUCT_INFO_FIELDS.map(
+              ({ key, label, placeholder, multiline }) => {
+                const Field = multiline ? Textarea : Input;
+
+                return (
+                  <div
+                    key={key}
+                    className={cn(
+                      'flex flex-col gap-2',
+                      multiline && 'col-span-2'
+                    )}
+                  >
+                    <Label htmlFor={`editor-info-${key}`}>{label}</Label>
+                    <Field
+                      id={`editor-info-${key}`}
+                      placeholder={placeholder}
+                      value={info.productInfo[key] ?? ''}
+                      onChange={({ target }: { target: { value: string } }) =>
+                        onChange({
+                          productInfo: {
+                            ...info.productInfo,
+                            [key]: target.value,
+                          },
+                        })
+                      }
+                    />
+                  </div>
+                );
+              }
+            )}
           </div>
         </Fold>
 

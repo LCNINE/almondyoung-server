@@ -6,6 +6,7 @@ import {
   formatSelectedCategories,
   toBasicInformationFormValues,
   toBasicInformationUpdateDto,
+  type ProductInfoValues,
 } from './basic-information-model';
 
 describe('basic information editing model', () => {
@@ -199,6 +200,26 @@ describe('basic information editing model', () => {
           origin: '  대한민국  ',
         })
       ).toEqual({ capacity: '50ml', origin: '대한민국' });
+    });
+
+    it('저장돼 있던 상품정보는 한 칸도 빠지지 않는다', () => {
+      const stored: Required<ProductInfoValues> = {
+        productNumber: 'MG-1',
+        weight: '79.1g',
+        dimensions: '21.5mm',
+        origin: '대한민국',
+        capacity: '50ml',
+        composition: '1EA',
+        expirationDate: '30개월',
+        manufacturer: '제조사',
+        material: '티타늄',
+        usage: '① 바른다\n② 말린다',
+      };
+
+      expect(toProductInfoDto({ ...stored, capacity: '100ml' })).toEqual({
+        ...stored,
+        capacity: '100ml',
+      });
     });
 
     it('returns null when nothing is filled — 이름만 고치고 저장해도 «변경됨» 으로 잡히지 않게', () => {
