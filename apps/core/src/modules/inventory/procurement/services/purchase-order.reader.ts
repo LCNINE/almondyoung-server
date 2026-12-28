@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectTypedDb } from '@app/db/decorators';
 import { DbService } from '@app/db';
-import { eq, and, sql, desc, inArray, SQL } from 'drizzle-orm';
+import { eq, and, or, sql, desc, inArray, SQL } from 'drizzle-orm';
 import { NotFoundError } from '@app/shared';
 import { wmsTables, wmsSchema, DbTx } from '../../schema/inventory.schema';
 import { PurchaseOrderResponse, PurchaseOrderStatus, PurchaseOrderType } from '../dto/purchase-order.dto';
@@ -11,6 +11,36 @@ import {
 } from '../dto/purchase-order/purchase-order-response.dto';
 import { SupplierResponseDto } from '../../suppliers/dto/supplier-response.dto';
 import { lineReceivingProgress, outstandingQty, purchaseOrderExpectedArrival } from './purchase-order-status.rules';
+
+/** 검수마다 실제로 받은 품목. 창고를 옮긴 줄은 새 회차에 있으므로 원래 입고 기록의 저널로도 잇는다 */
+export function inspectedSkusQuery(tx: DbTx, poIds: string[]) {
+  const {
+    inboundReceiptLines: lines,
+    inboundReceipts: receipts,
+    purchaseOrderInspections: inspections,
+    purchaseOrderReceiptLines: links,
+    stockEvents: events,
+  } = wmsTables;
+
+  return tx
+    .select({
+      poId: inspections.poId,
+      inspectionId: inspections.id,
+      inspectedAt: inspections.inspectedAt,
+      skuId: links.skuId,
+    })
+    .from(inspections)
+    .innerJoin(receipts, eq(receipts.id, inspections.receiptId))
+    .innerJoin(links, eq(links.poId, inspections.poId))
+    .innerJoin(lines, eq(lines.id, links.receiptLineId))
+    .leftJoin(events, eq(events.id, lines.eventId))
+    .where(
+      and(
+        inArray(inspections.poId, poIds),
+        or(eq(lines.receiptId, inspections.receiptId), eq(events.journalId, receipts.journalId)),
+      ),
+    );
+}
 
 /**
  * 발주 조회. **읽기 전용** — 이 파일에 쓰기를 넣지 않는다.
@@ -326,7 +356,6 @@ export class PurchaseOrderReader {
 
     const i = wmsTables.purchaseOrderInspections;
     const d = wmsTables.purchaseOrderInspectionDiscrepancies;
-    const rl = wmsTables.inboundReceiptLines;
     const rows = await trx
       .select({
         poId: i.poId,
@@ -338,11 +367,7 @@ export class PurchaseOrderReader {
       .innerJoin(d, eq(d.inspectionId, i.id))
       .where(inArray(i.poId, poIds))
       .groupBy(i.poId);
-    const received = await trx
-      .select({ poId: i.poId, inspectionId: i.id, inspectedAt: i.inspectedAt, skuId: rl.skuId })
-      .from(i)
-      .innerJoin(rl, eq(rl.receiptId, i.receiptId))
-      .where(inArray(i.poId, poIds));
+    const received = await inspectedSkusQuery(trx, poIds);
     const discrepancies = await trx
       .select({
         poId: i.poId,
