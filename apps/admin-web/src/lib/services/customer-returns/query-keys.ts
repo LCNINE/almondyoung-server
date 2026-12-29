@@ -16,8 +16,9 @@ function normalize(
 
 export const customerReturnQueryKeys = {
   all: ['customer-returns'] as const,
+  lists: ['customer-returns', 'list'] as const,
   list: (q: CustomerReturnListQuery) =>
-    [...customerReturnQueryKeys.all, 'list', normalize(q)] as const,
+    [...customerReturnQueryKeys.lists, normalize(q)] as const,
   detail: (id: string) =>
     [...customerReturnQueryKeys.all, 'detail', id] as const,
   destinationWarehouses: [

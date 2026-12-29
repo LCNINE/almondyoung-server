@@ -19,21 +19,23 @@ import { formatKstDate } from '../format';
 
 const keepRowClosed = (event: MouseEvent) => event.stopPropagation();
 
-function pickupQty(row: CustomerReturnListItem): number {
-  if (!canReceive(row.status)) return row.expectedQty;
+const isPartial = (row: CustomerReturnListItem) =>
+  row.attention.includes('partial_arrival');
 
-  return Math.max(0, row.expectedQty - row.arrivedQty) || row.expectedQty;
-}
+const pickupQty = (row: CustomerReturnListItem) =>
+  isPartial(row) ? row.expectedQty - row.arrivedQty : row.expectedQty;
 
 export function ReturnRow({
   row,
   picked,
+  disabled,
   onToggle,
   onReceive,
   onOpen,
 }: {
   row: CustomerReturnListItem;
   picked: boolean;
+  disabled: boolean;
   onToggle: () => void;
   onReceive: () => void;
   onOpen: () => void;
@@ -60,7 +62,7 @@ export function ReturnRow({
             aria-label={`${row.orderNo} 선택`}
             className="size-3.5 align-middle accent-[#0b6ff0]"
             checked={picked}
-            disabled={!receivable}
+            disabled={disabled || !receivable}
             onChange={onToggle}
           />
         </Can>
@@ -94,7 +96,8 @@ export function ReturnRow({
           >
             <button
               type="button"
-              className="h-7 rounded-[3px] bg-[#1c84c6] px-3 text-[12.5px] font-semibold whitespace-nowrap text-white hover:bg-[#1974ae]"
+              className="h-7 rounded-[3px] bg-[#1c84c6] px-3 text-[12.5px] font-semibold whitespace-nowrap text-white hover:bg-[#1974ae] disabled:cursor-not-allowed disabled:bg-[#a9bfd2]"
+              disabled={disabled}
               onClick={onReceive}
             >
               입고처리
@@ -106,9 +109,7 @@ export function ReturnRow({
   );
 }
 
-/** 덜 도착은 상태 글자가 대신하므로 확인 필요 줄에서 뺀다 */
 function StatusCell({ row }: { row: CustomerReturnListItem }) {
-  const partial = row.attention.includes('partial_arrival');
   const reasons = row.attention.filter(
     (reason) => reason !== 'partial_arrival'
   );
@@ -119,7 +120,7 @@ function StatusCell({ row }: { row: CustomerReturnListItem }) {
   return (
     <>
       <div>
-        {partial
+        {isPartial(row)
           ? RETURN_ATTENTION_LABELS.partial_arrival
           : statusLabel(row.kind, row.status)}
       </div>

@@ -9,7 +9,6 @@ import { receiveOutcome, remainingQty, returnItems } from '../../receive-form';
 import { doneText, submitText } from './receive-copy';
 import { ReturnBox } from './return-box';
 import {
-  isReceivable,
   useReceiveReturns,
   type ReceiveBox,
   type ReceiveTarget,
@@ -21,27 +20,37 @@ const ACTION =
 const PRIMARY =
   'border-[#0f4f94] bg-[#0f4f94] font-semibold text-white hover:bg-[#0a4b93] disabled:border-[#e3e3e3] disabled:bg-[#e3e3e3] disabled:text-[#666] disabled:hover:bg-[#e3e3e3]';
 
-/** 이미 다 도착한 반품은 검수만 보내므로 받을 창고가 없어도 된다 */
 const needsWarehouse = ({ view }: ReceiveBox) =>
   view !== null &&
   returnItems(view).some((item) => remainingQty(view, item) > 0);
 
 export function ReceiveDialog({
   targets,
+  onReceived,
   onClose,
 }: {
   targets: readonly ReceiveTarget[];
+  onReceived: (id: string) => void;
   onClose: () => void;
 }) {
   const [pickedWarehouses, setPickedWarehouses] = useState<
     Record<string, string>
   >({});
 
-  const { open, boxes, sending, edit, reload, send, refreshUnknown } =
-    useReceiveReturns(targets, (outcome) => {
-      toast.success(doneText(targets, outcome));
-      onClose();
-    });
+  const {
+    open,
+    batch,
+    retrying,
+    boxes,
+    sending,
+    edit,
+    reload,
+    send,
+    refreshUnknown,
+  } = useReceiveReturns(targets, onReceived, (outcome) => {
+    toast.success(doneText(targets, outcome));
+    onClose();
+  });
 
   const openIds = open.map(({ id }) => id);
   const warehouseQueries = useCustomerReturnReceivingWarehouses(openIds);
@@ -49,10 +58,12 @@ export function ReceiveDialog({
   const choices = openIds.map((id, index): WarehouseChoice => {
     const query = warehouseQueries[index];
     const options = query.data ?? [];
+    const pickedId =
+      boxes[id].command?.arrival?.warehouseId ?? pickedWarehouses[id];
     const picked =
       options.length === 1
         ? options[0]
-        : options.find((option) => option.id === pickedWarehouses[id]);
+        : options.find((option) => option.id === pickedId);
 
     return {
       status: query.data ? 'ready' : query.isError ? 'failed' : 'loading',
@@ -81,23 +92,13 @@ export function ReceiveDialog({
       ...Object.fromEntries(ids.map((id) => [id, warehouseId])),
     }));
 
-  const receivable = openIds.flatMap((id) => {
-    const box = boxes[id];
+  const outcomes = batch.map(({ box }) => receiveOutcome(box.view, box.form));
 
-    return isReceivable(box) ? [{ id, box }] : [];
-  });
-  const outcomes = receivable.map(({ box }) =>
-    receiveOutcome(box.view, box.form)
-  );
-
-  const blocked =
-    sending ||
-    receivable.length === 0 ||
+  const incomplete =
     openIds.some((id) => boxes[id].phase === 'loading') ||
     outcomes.includes('none') ||
-    receivable.some(
-      ({ id, box }) => !box.command && needsWarehouse(box) && !warehouseOf(id)
-    );
+    batch.some(({ id, box }) => needsWarehouse(box) && !warehouseOf(id));
+  const blocked = sending || batch.length === 0 || (!retrying && incomplete);
 
   const close = () => {
     if (sending) return;

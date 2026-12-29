@@ -99,6 +99,9 @@ export function CustomerReturnsTable({ conditions, onSearch }: Props) {
     setPickedIds([]);
   };
 
+  const unpick = (id: string) =>
+    setPickedIds((current) => current.filter((pickedId) => pickedId !== id));
+
   const toggle = (id: string) =>
     setPickedIds(
       pickedIds.includes(id)
@@ -130,7 +133,7 @@ export function CustomerReturnsTable({ conditions, onSearch }: Props) {
           <button
             type="button"
             className={TOOL_BUTTON}
-            disabled={picked.length === 0}
+            disabled={isPlaceholderData || picked.length === 0}
             onClick={() => setReceiving(picked.map(toTarget))}
           >
             선택 입고처리{picked.length > 0 && ` ${picked.length}건`}
@@ -169,7 +172,7 @@ export function CustomerReturnsTable({ conditions, onSearch }: Props) {
                       aria-label="모두 선택"
                       className="size-3.5 align-middle accent-[#0b6ff0]"
                       checked={allPicked}
-                      disabled={receivable.length === 0}
+                      disabled={isPlaceholderData || receivable.length === 0}
                       onChange={() =>
                         setPickedIds(
                           allPicked ? [] : receivable.map((row) => row.id)
@@ -191,6 +194,7 @@ export function CustomerReturnsTable({ conditions, onSearch }: Props) {
                   key={row.id}
                   row={row}
                   picked={pickedIds.includes(row.id)}
+                  disabled={isPlaceholderData}
                   onToggle={() => toggle(row.id)}
                   onReceive={() => setReceiving([toTarget(row)])}
                   onOpen={() => setSelected(row)}
@@ -243,7 +247,11 @@ export function CustomerReturnsTable({ conditions, onSearch }: Props) {
         onClose={() => setSelected(null)}
       />
       {receiving && (
-        <ReceiveDialog targets={receiving} onClose={() => setReceiving(null)} />
+        <ReceiveDialog
+          targets={receiving}
+          onReceived={unpick}
+          onClose={() => setReceiving(null)}
+        />
       )}
     </div>
   );

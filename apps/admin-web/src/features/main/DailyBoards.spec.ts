@@ -42,12 +42,11 @@ describe('CS board columns the viewer cannot read', () => {
     expect(html).toMatch(/>100</);
   });
 
-  it('반품 열은 날짜 조건 없이 새 반품 목록으로 가고, 교환 열은 없다 (K8 PR 10)', () => {
+  it('반품 열은 상태와 기간을 모두 연 반품 목록으로 가고, 교환 열은 없다 (K8 PR 10)', () => {
     const html = render(['analytics.report.read', 'cs.inquiry.read', 'cs.review.read', 'order.order.read', 'customer.profile.read']);
     expect(html).toContain('반품 신청');
     expect(html).not.toContain('교환');
-    expect(html).toContain('href="/cs/return-exchange"');
-    expect(html).not.toContain('/cs/return-exchange?');
+    expect(html).toContain('href="/cs/return-exchange?bucket=all&amp;period=all&amp;kind=return"');
   });
 });
 

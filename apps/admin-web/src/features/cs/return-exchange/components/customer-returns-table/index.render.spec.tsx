@@ -58,8 +58,24 @@ jest.mock('../customer-return-sheet', () => ({
     id && <div data-testid="sheet">{id}</div>,
 }));
 jest.mock('../receive-dialog', () => ({
-  ReceiveDialog: ({ targets }: { targets: Array<{ id: string }> }) => (
-    <div data-testid="receive">{targets.map(({ id }) => id).join(',')}</div>
+  ReceiveDialog: ({
+    targets,
+    onReceived,
+    onClose,
+  }: {
+    targets: Array<{ id: string }>;
+    onReceived: (id: string) => void;
+    onClose: () => void;
+  }) => (
+    <div>
+      <div data-testid="receive">{targets.map(({ id }) => id).join(',')}</div>
+      <button type="button" onClick={() => onReceived('2')}>
+        2번 받음
+      </button>
+      <button type="button" onClick={onClose}>
+        창 닫기
+      </button>
+    </div>
   ),
 }));
 
@@ -277,4 +293,65 @@ it('입고 권한이 없으면 선택과 입고처리 버튼이 없다', async (
 
   expect(screen.queryByRole('checkbox')).toBeNull();
   expect(screen.queryByRole('button', { name: /입고처리/ })).toBeNull();
+});
+
+it('받은 반품은 목록에 남아 있어도 선택이 풀린다', async () => {
+  const { client, user } = await open();
+
+  await user.click(screen.getByRole('checkbox', { name: '모두 선택' }));
+  await user.click(screen.getByRole('button', { name: '선택 입고처리 2건' }));
+  await user.click(screen.getByRole('button', { name: '2번 받음' }));
+  mockList.mockResolvedValue(
+    page([ROWS[0], { ...ROWS[1], arrivedQty: 2 }, ROWS[2]])
+  );
+  await act(() =>
+    client.invalidateQueries({ queryKey: customerReturnQueryKeys.lists })
+  );
+  await user.click(screen.getByRole('button', { name: '창 닫기' }));
+
+  expect(await rowOf('2').findByRole('cell', { name: '2' })).toBeTruthy();
+  expect(pick('2').checked).toBe(false);
+  expect(pick('1').checked).toBe(true);
+  expect(
+    screen.getByRole('button', { name: '선택 입고처리 1건' })
+  ).toBeTruthy();
+});
+
+it('새 조건을 읽는 동안 앞 목록의 줄은 고르거나 받을 수 없다', async () => {
+  const { user } = await open();
+  let answer: (value: unknown) => void = () => undefined;
+  mockList.mockReturnValue(
+    new Promise((resolve) => {
+      answer = resolve;
+    })
+  );
+
+  await user.selectOptions(
+    screen.getByRole('combobox', { name: '종류' }),
+    '반품'
+  );
+  await user.click(screen.getByRole('button', { name: '검색' }));
+  await waitFor(() => expect(mockList).toHaveBeenCalledTimes(2));
+
+  const receive = () =>
+    rowOf('1').getByRole<HTMLButtonElement>('button', { name: '입고처리' });
+  const all = () =>
+    screen.getByRole<HTMLInputElement>('checkbox', { name: '모두 선택' });
+  expect(pick('1').disabled).toBe(true);
+  expect(all().disabled).toBe(true);
+  expect(receive().disabled).toBe(true);
+
+  await act(async () => answer(page(ROWS)));
+  await waitFor(() => expect(pick('1').disabled).toBe(false));
+  expect(all().disabled).toBe(false);
+  expect(receive().disabled).toBe(false);
+});
+
+it('미도착으로 닫은 반품은 접수 수량을 보인다', async () => {
+  mockList.mockResolvedValue(
+    page([row('1', { status: 'arrived', expectedQty: 4, arrivedQty: 1 })])
+  );
+  await open();
+
+  expect(rowOf('1').getByRole('cell', { name: '4' })).toBeTruthy();
 });

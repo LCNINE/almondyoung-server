@@ -450,8 +450,8 @@ export function CsBoard() {
     {
       key: 'returns',
       label: '반품 신청',
-      // 반품 목록(K8 PR 7)은 날짜 조건이 없다 — 날짜 링크 대신 목록으로 보낸다(K8 PR 10 N7)
-      href: () => '/cs/return-exchange',
+      // 반품 목록에는 하루만 고르는 조건이 없어 상태와 기간을 모두 연다
+      href: () => '/cs/return-exchange?bucket=all&period=all&kind=return',
       counts: claimMap('return'),
       isLoading: claimGate.pending || claims.isLoading,
       hiddenReason: claimGate.hiddenReason,

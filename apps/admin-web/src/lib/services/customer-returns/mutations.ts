@@ -73,21 +73,11 @@ useCloseCustomerReturnMissing.permission = [
   'order.claim.write',
 ] as const satisfies PermissionRequirement;
 
-/** 도착 바로 뒤에 검수를 보낸다. 목록을 다시 읽는 동안 기다리지 않는다 */
-function useReceivingInvalidation() {
-  const invalidate = useInvalidateAll();
+function useInvalidateDetail() {
+  const qc = useQueryClient();
 
-  return {
-    onSuccess: () => {
-      void invalidate();
-    },
-    onError: (error: unknown) => {
-      const status = parseServerError(error).status;
-
-      if (status !== null && status >= 400 && status < 500) {
-        void invalidate();
-      }
-    },
+  return (_data: unknown, _error: unknown, { id }: { id: string }) => {
+    void qc.invalidateQueries({ queryKey: customerReturnQueryKeys.detail(id) });
   };
 }
 
@@ -100,7 +90,7 @@ export const useRecordCustomerReturnArrival = () =>
       id: string;
       body: RecordCustomerReturnArrivalBody;
     }) => customerReturnApi.recordArrival(id, body),
-    ...useReceivingInvalidation(),
+    onSettled: useInvalidateDetail(),
   });
 useRecordCustomerReturnArrival.permission = [
   'inventory.stock.operate',
@@ -115,7 +105,7 @@ export const useRecordCustomerReturnInspection = () =>
       id: string;
       body: RecordCustomerReturnInspectionBody;
     }) => customerReturnApi.recordInspection(id, body),
-    ...useReceivingInvalidation(),
+    onSettled: useInvalidateDetail(),
   });
 useRecordCustomerReturnInspection.permission = [
   'inventory.stock.operate',

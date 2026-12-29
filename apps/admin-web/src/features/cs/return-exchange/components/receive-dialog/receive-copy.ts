@@ -36,11 +36,20 @@ const DONE: Record<ReceiveOutcome, string> = {
   refund: '입고처리했어요. 환불을 요청했어요',
 };
 
+const HELD_EXCHANGE = {
+  result: '보류가 있어 교환품 출고를 멈추고 CS가 정해요',
+  done: '입고처리했어요. 교환은 CS가 정해요',
+};
+
 export function resultText(
   view: CustomerReturnView,
   form: ReceiveForm
 ): string {
   const outcome = receiveOutcome(view, form);
+
+  if (outcome === 'held' && view.kind === 'exchange') {
+    return HELD_EXCHANGE.result;
+  }
 
   return outcome === 'short'
     ? `${shortQty(view, form)}개가 덜 왔어요. ${RESULT.short}`
@@ -64,5 +73,10 @@ export function doneText(
   const [{ customerName, kind }] = targets;
   const owner = customerName ? `${customerName} 님 ` : '';
 
-  return `${owner}${kindLabel(kind)}을 ${DONE[outcome]}`;
+  const done =
+    outcome === 'held' && kind === 'exchange'
+      ? HELD_EXCHANGE.done
+      : DONE[outcome];
+
+  return `${owner}${kindLabel(kind)}을 ${done}`;
 }
