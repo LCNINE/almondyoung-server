@@ -106,7 +106,7 @@ import {
   saveContactDraft,
 } from './contact-draft-recovery';
 import { loadCsIntakeDraft } from './cs-intake-recovery';
-import { markCsDraftSignedOut } from './cs-draft-owner';
+import { isLeavingAfterSignout, markCsDraftSignedOut } from './cs-draft-owner';
 import { refreshCsIntakeOrder } from './cs-intake-refresh';
 import { OrderBoxWaybills } from './order-box-waybills';
 import { CsRecordTimeline } from './cs-record-timeline';
@@ -1999,7 +1999,9 @@ function CsOrderLookupInner({
 
   useEffect(() => {
     if (!dirty) return;
-    const onBeforeUnload = (event: BeforeUnloadEvent) => event.preventDefault();
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (!isLeavingAfterSignout()) event.preventDefault();
+    };
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [dirty]);

@@ -11,6 +11,7 @@ import {
 } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import userEvent from '@testing-library/user-event';
+import { discardCsDraftsOnSignout } from './cs-draft-owner';
 import CsOrderLookup, { CsOrderSearch } from './index';
 import { CsSearchStateProvider } from './search-state';
 import { HeaderSearch } from '@/components/layout/header-search';
@@ -2883,4 +2884,31 @@ it('다른 주문의 라인 ID는 고르지 않고 내부 ID도 오류 화면에
     )
   ).toBeTruthy();
   expect(view.container.textContent).not.toContain('wrong-order');
+});
+
+// 로그아웃 표시는 다음 페이지까지 남으므로 이 파일의 마지막에 둔다
+it('로그아웃에 성공해 떠날 때는 적던 글이 있어도 이동을 막지 않는다', async () => {
+  mockSearchParams = 'orderId=so-1';
+  mockGetSalesOrder.mockResolvedValue(twoLineOrder());
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <CsOrderLookup management />
+    </QueryClientProvider>
+  );
+  fireEvent.change(await screen.findByLabelText('테스트 연락 초안'), {
+    target: { value: '저장 전 연락' },
+  });
+
+  const before = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(before);
+  expect(before.defaultPrevented).toBe(true);
+
+  discardCsDraftsOnSignout();
+
+  const after = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(after);
+  expect(after.defaultPrevented).toBe(false);
 });
