@@ -284,6 +284,56 @@ describeIfDb('CancelEditHandler', () => {
     });
   });
 
+  it('warns about a sellmate waybill and rejects a token taken before it was uploaded', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { w, manager } = wire(tx);
+      const seed = await seedChannelOrder(tx, w, { withFo: false });
+      const edit: CancelEdit = {
+        kind: 'cancel',
+        cancelReason: 'CUSTOMER_REQUEST',
+        lines: [{ salesOrderLineId: seed.lineIds[0], quantity: 2 }],
+      };
+      const before = await manager.preview(seed.salesOrderId, edit, MASTER);
+      expect(texts(before.effects).some((text) => text.includes('셀메이트'))).toBe(false);
+
+      const [waybill] = await tx
+        .insert(wmsTables.sellmateWaybills)
+        .values({ salesOrderId: seed.salesOrderId, carrier: 'HANJIN', trackingNo: `it-${randomUUID()}` })
+        .returning();
+
+      const unknown = await manager.preview(seed.salesOrderId, edit, MASTER);
+      expect(texts(unknown.effects)).toContain(
+        '셀메이트 송장 1건은 담긴 상품을 알 수 없습니다. 고른 상품이 이미 나갔는지 확인하세요',
+      );
+      expect(
+        await resendOutcome(() =>
+          manager.apply(
+            { salesOrderId: seed.salesOrderId, edit, previewToken: before.token as string, ...REASON },
+            'cancel-before-waybill',
+            MASTER,
+          ),
+        ),
+      ).toBe('ORDER_EDIT_PREVIEW_STALE');
+      expect(await cancelRequestsOf(tx, seed.salesOrderId)).toHaveLength(0);
+
+      await tx
+        .insert(wmsTables.sellmateWaybillItems)
+        .values({ waybillId: waybill.id, salesOrderLineId: seed.lineIds[0], quantity: 1 });
+      const known = await manager.preview(seed.salesOrderId, edit, MASTER);
+      expect(texts(known.effects)).toContain(
+        '셀메이트 송장에 담긴 상품입니다 — IT 1개. 이미 나갔는지 확인하세요. 취소해도 보낸 물건은 돌아오지 않습니다',
+      );
+      expect(known.token).not.toBe(unknown.token);
+
+      await tx
+        .update(wmsTables.sellmateWaybills)
+        .set({ voidedAt: new Date(), voidedBy: randomUUID() })
+        .where(eq(wmsTables.sellmateWaybills.id, waybill.id));
+      const voided = await manager.preview(seed.salesOrderId, edit, MASTER);
+      expect(voided.token).toBe(before.token);
+    });
+  });
+
   it('reduces a medusa line quantity', async () => {
     await inRollbackTx(db, async (tx) => {
       const { w, manager } = wire(tx);

@@ -15,6 +15,7 @@ export function OrderBoxWaybills({ orderId }: { orderId: string }) {
   const { works, ready, failed, refetch } = useOrderWorkView([orderId]);
   const work = ready ? works.get(orderId) : undefined;
   const boxes = work?.boxes.filter((box) => !INACTIVE_BOXES.has(box.status));
+  const uploaded = work?.uploadedWaybills ?? [];
 
   return (
     <section
@@ -50,7 +51,7 @@ export function OrderBoxWaybills({ orderId }: { orderId: string }) {
           이 주문의 상자 송장을 확인할 수 없습니다.
         </p>
       )}
-      {ready && boxes?.length === 0 && (
+      {ready && boxes?.length === 0 && uploaded.length === 0 && (
         <p className="mt-3 text-sm text-gray-500">현재 상자가 없습니다.</p>
       )}
       {ready && boxes && boxes.length > 0 && (
@@ -88,6 +89,34 @@ export function OrderBoxWaybills({ orderId }: { orderId: string }) {
             );
           })}
         </ol>
+      )}
+      {ready && uploaded.length > 0 && (
+        <div className="mt-3 border-t border-gray-100 pt-3">
+          <h4 className="text-xs font-semibold text-gray-600">셀메이트 송장</h4>
+          <ul
+            aria-label="셀메이트 송장 목록"
+            className="divide-y divide-gray-100"
+          >
+            {uploaded.map((waybill) => (
+              <li
+                key={waybill.trackingNo}
+                className="break-all py-2 text-sm text-gray-700"
+              >
+                송장 {waybill.trackingNo} · {carrierLabel(waybill.carrier)}
+                {waybill.trackingUrl && (
+                  <a
+                    href={waybill.trackingUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="ml-2 text-primary underline"
+                  >
+                    배송조회
+                  </a>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
     </section>
   );
