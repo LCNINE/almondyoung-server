@@ -5,6 +5,8 @@ function normalize(
   q: CustomerReturnListQuery
 ): Record<string, string | number> {
   const out: Record<string, string | number> = { bucket: q.bucket };
+  if (q.kind) out.kind = q.kind;
+  if (q.requestedFrom) out.requestedFrom = q.requestedFrom;
   const needle = q.q?.trim();
   if (needle) out.q = needle;
   if (q.limit !== undefined) out.limit = q.limit;
@@ -22,6 +24,8 @@ export const customerReturnQueryKeys = {
     'customer-returns',
     'destination-warehouses',
   ] as const,
+  receivingWarehouses: (id: string) =>
+    [...customerReturnQueryKeys.all, 'receiving-warehouses', id] as const,
   preview: (orderId: string, returnId: string) =>
     [...customerReturnQueryKeys.all, 'preview', orderId, returnId] as const,
   returnable: (orderId: string) =>

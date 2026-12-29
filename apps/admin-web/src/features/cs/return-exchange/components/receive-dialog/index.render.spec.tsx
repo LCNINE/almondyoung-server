@@ -1,0 +1,430 @@
+/**
+ * @jest-environment jsdom
+ */
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { toast } from 'sonner';
+import { customerReturnQueryKeys } from '@/lib/services/customer-returns/query-keys';
+import type {
+  CustomerReturnView,
+  CustomerReturnViewItem,
+} from '@/lib/types/dto/customer-returns';
+import { ReceiveDialog } from '.';
+
+const mockGet = jest.fn<Promise<unknown>, [string]>();
+const mockWarehouses = jest.fn<Promise<unknown>, [string]>();
+const mockArrival = jest.fn<Promise<unknown>, [string, unknown]>();
+const mockInspection = jest.fn<Promise<unknown>, [string, unknown]>();
+
+jest.mock('@/lib/api/domains/customer-returns', () => ({
+  customerReturnApi: {
+    get: (id: string) => mockGet(id),
+    receivingWarehouses: (id: string) => mockWarehouses(id),
+    recordArrival: (id: string, body: unknown) => mockArrival(id, body),
+    recordInspection: (id: string, body: unknown) => mockInspection(id, body),
+  },
+}));
+jest.mock('sonner', () => ({ toast: { success: jest.fn() } }));
+
+const UNKNOWN = '결과를 확인하지 못했어요. 다시 눌러 주세요';
+const BUCHEON = { id: 'w-1', name: '부천 물류창고' };
+const INCHEON = { id: 'w-2', name: '인천 창고' };
+
+const item = (
+  id: string,
+  skuName: string,
+  expectedQty: number,
+  arrivedQty = 0
+) => ({ id, skuName, expectedQty, arrivedQty }) as CustomerReturnViewItem;
+
+const view = (
+  id: string,
+  items: CustomerReturnViewItem[],
+  change: Partial<CustomerReturnView> = {}
+) =>
+  ({
+    id,
+    kind: 'return',
+    status: items.some(({ arrivedQty }) => arrivedQty > 0)
+      ? 'arrived'
+      : 'expected',
+    exchangeReleasedAt: null,
+    csResolution: null,
+    reason: 'change_of_mind',
+    feeBearer: 'customer',
+    note: null,
+    pickup: { waybillNo: '538000127221' },
+    lines: [{ id: `line-${id}`, items }],
+    ...change,
+  }) as CustomerReturnView;
+
+let views: Record<string, CustomerReturnView>;
+
+beforeAll(() => {
+  let next = 0;
+
+  Object.defineProperty(globalThis.crypto, 'randomUUID', {
+    configurable: true,
+    value: () => `key-${++next}`,
+  });
+});
+
+beforeEach(() => {
+  views = { r1: view('r1', [item('a', '면봉', 3), item('b', '글루', 1)]) };
+  mockGet.mockImplementation((id) => Promise.resolve(views[id]));
+  mockWarehouses.mockResolvedValue([BUCHEON]);
+  mockArrival.mockResolvedValue({});
+  mockInspection.mockResolvedValue({});
+});
+
+afterEach(() => {
+  cleanup();
+  jest.resetAllMocks();
+});
+
+async function open(ids = ['r1']) {
+  const onClose = jest.fn();
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const invalidate = jest.spyOn(client, 'invalidateQueries');
+  const targets = ids.map((id) => ({
+    id,
+    orderNo: `주문-${id}`,
+    customerName: '김*정',
+    kind: views[id].kind,
+  }));
+
+  render(
+    <QueryClientProvider client={client}>
+      <ReceiveDialog targets={targets} onClose={onClose} />
+    </QueryClientProvider>
+  );
+  await waitFor(() =>
+    expect(screen.queryByText('불러오는 중이에요')).toBeNull()
+  );
+
+  return { onClose, invalidate, user: userEvent.setup() };
+}
+
+const box = (id: string) =>
+  within(screen.getByRole('region', { name: new RegExp(`주문-${id}$`) }));
+
+const button = (name: string) => screen.getByRole('button', { name });
+
+const disabled = (element: HTMLElement) => element.hasAttribute('disabled');
+
+async function fill(
+  user: ReturnType<typeof userEvent.setup>,
+  label: string,
+  value: string
+) {
+  const input = screen.getByRole('textbox', { name: label });
+  await user.clear(input);
+  await user.type(input, value);
+}
+
+const rejection = { statusCode: 409, message: '이미 다른 곳에서 바뀌었어요' };
+const unknown = { statusCode: 500, message: '응답 없음' };
+
+it('도착 다음에 검수를 보내고, 끝나면 창을 닫고 알린다', async () => {
+  const { user, onClose } = await open();
+
+  expect(screen.getByText('부천 물류창고')).toBeTruthy();
+  expect(screen.getByText('누르면 환불까지 진행돼요')).toBeTruthy();
+  await fill(user, '면봉 불량', '1');
+  await user.click(button('입고처리하고 환불하기'));
+
+  await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  expect(mockArrival).toHaveBeenCalledWith('r1', {
+    warehouseId: 'w-1',
+    items: [
+      { customerReturnItemId: 'a', quantity: 3 },
+      { customerReturnItemId: 'b', quantity: 1 },
+    ],
+    idempotencyKey: expect.stringMatching(/^key-/),
+  });
+  expect(mockInspection).toHaveBeenCalledWith('r1', {
+    items: [
+      { customerReturnItemId: 'a', accepted: 2, rejected: 1, held: 0 },
+      { customerReturnItemId: 'b', accepted: 1, rejected: 0, held: 0 },
+    ],
+  });
+  expect(mockArrival.mock.invocationCallOrder[0]).toBeLessThan(
+    mockInspection.mock.invocationCallOrder[0]
+  );
+  expect(toast.success).toHaveBeenCalledWith(
+    '김*정 님 반품을 입고처리했어요. 환불을 요청했어요'
+  );
+});
+
+it('덜 왔으면 도착만 보내고 불량과 보류를 막는다', async () => {
+  const { user, onClose } = await open();
+
+  await fill(user, '면봉 받은 수량', '1');
+
+  expect(
+    screen.getByText(
+      '2개가 덜 왔어요. 받은 것만 기록하고 나머지를 기다려요. 불량과 보류는 다 온 뒤에 적어요'
+    )
+  ).toBeTruthy();
+  expect(disabled(screen.getByRole('textbox', { name: '글루 불량' }))).toBe(
+    true
+  );
+  await user.click(button('받은 만큼만 기록'));
+
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(mockArrival).toHaveBeenCalledTimes(1);
+  expect(mockInspection).not.toHaveBeenCalled();
+});
+
+it('받은 것이 없으면 버튼을 막는다', async () => {
+  const { user } = await open();
+
+  await fill(user, '면봉 받은 수량', '0');
+  await fill(user, '글루 받은 수량', '0');
+
+  expect(screen.getByText('받은 수량을 적어 주세요')).toBeTruthy();
+  expect(disabled(button('입고처리'))).toBe(true);
+});
+
+it('이미 다 도착한 반품은 창고가 없어도 검수만 보낸다', async () => {
+  views.r1 = view('r1', [item('a', '면봉', 2, 2)]);
+  mockWarehouses.mockResolvedValue([]);
+  const { user, onClose } = await open();
+
+  expect(screen.getByText('먼저 2개를 받았어요')).toBeTruthy();
+  await user.click(button('입고처리하고 환불하기'));
+
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(mockArrival).not.toHaveBeenCalled();
+  expect(mockInspection).toHaveBeenCalledTimes(1);
+});
+
+it('보류, 교환, 이미 나간 교환은 버튼 글자가 다르다', async () => {
+  views.r1 = view('r1', [item('a', '면봉', 1)], { kind: 'exchange' });
+  const { user } = await open();
+
+  expect(button('입고처리하고 교환품 보내기')).toBeTruthy();
+  await fill(user, '면봉 보류', '1');
+  expect(button('입고처리하고 CS로 넘기기')).toBeTruthy();
+  cleanup();
+
+  views.r1 = view('r1', [item('a', '면봉', 1)], {
+    kind: 'exchange',
+    exchangeReleasedAt: '2026-12-28T00:00:00.000Z',
+  });
+  await open();
+  expect(button('입고처리')).toBeTruthy();
+});
+
+it('도착 결과를 모르면 칸을 잠그고 같은 본문과 같은 키로 다시 보낸다', async () => {
+  mockArrival.mockRejectedValueOnce(unknown);
+  const { user, onClose } = await open();
+
+  await user.click(button('입고처리하고 환불하기'));
+  expect((await screen.findByRole('alert')).textContent).toBe(UNKNOWN);
+  expect(
+    disabled(screen.getByRole('textbox', { name: '면봉 받은 수량' }))
+  ).toBe(true);
+  expect(mockInspection).not.toHaveBeenCalled();
+
+  await user.click(button('입고처리하고 환불하기'));
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(mockArrival.mock.calls[1]).toEqual(mockArrival.mock.calls[0]);
+});
+
+it('도착이 끝난 반품은 검수부터 다시 보낸다', async () => {
+  mockInspection.mockRejectedValueOnce(unknown);
+  const { user, onClose } = await open();
+
+  await user.click(button('입고처리하고 환불하기'));
+  expect(await screen.findByText(UNKNOWN)).toBeTruthy();
+  await user.click(button('입고처리하고 환불하기'));
+
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(mockArrival).toHaveBeenCalledTimes(1);
+  expect(mockInspection.mock.calls[1]).toEqual(mockInspection.mock.calls[0]);
+});
+
+it('거절되면 서버 문구를 보이고 상세를 다시 읽어 고칠 수 있게 한다', async () => {
+  mockArrival.mockRejectedValueOnce(rejection);
+  const { user, onClose } = await open();
+
+  await fill(user, '면봉 불량', '1');
+  await user.click(button('입고처리하고 환불하기'));
+
+  expect((await screen.findByRole('alert')).textContent).toBe(
+    rejection.message
+  );
+  expect(mockGet).toHaveBeenCalledTimes(2);
+  const rejected = screen.getByRole('textbox', { name: '면봉 불량' });
+  expect(rejected.getAttribute('value')).toBe('1');
+  expect(disabled(rejected)).toBe(false);
+
+  await user.click(button('입고처리하고 환불하기'));
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(mockArrival.mock.calls[1]).toEqual(mockArrival.mock.calls[0]);
+});
+
+it('도착 뒤 검수가 거절되면 다시 읽은 도착 수량으로 검수만 보낸다', async () => {
+  mockInspection.mockRejectedValueOnce(rejection);
+  const { user, onClose } = await open();
+
+  await fill(user, '면봉 불량', '1');
+  views.r1 = view('r1', [item('a', '면봉', 3, 3), item('b', '글루', 1, 1)]);
+  await user.click(button('입고처리하고 환불하기'));
+  expect(await screen.findByText(rejection.message)).toBeTruthy();
+  await user.click(button('입고처리하고 환불하기'));
+
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(mockArrival).toHaveBeenCalledTimes(1);
+  expect(mockInspection.mock.calls[1]).toEqual(mockInspection.mock.calls[0]);
+});
+
+it('그사이 일부가 기록됐으면 남은 수량을 다시 채우고 새 키로 보낸다', async () => {
+  mockArrival.mockRejectedValueOnce(unknown).mockRejectedValueOnce(rejection);
+  const { user } = await open();
+
+  await fill(user, '면봉 받은 수량', '1');
+  await user.click(button('받은 만큼만 기록'));
+  expect(await screen.findByText(UNKNOWN)).toBeTruthy();
+  views.r1 = view('r1', [item('a', '면봉', 3, 1), item('b', '글루', 1, 1)]);
+  await user.click(button('받은 만큼만 기록'));
+  expect(await screen.findByText(rejection.message)).toBeTruthy();
+  await user.click(button('입고처리하고 환불하기'));
+
+  await waitFor(() => expect(mockArrival).toHaveBeenCalledTimes(3));
+  const [first, , third] = mockArrival.mock.calls.map(
+    ([, body]) => body as { items: unknown; idempotencyKey: string }
+  );
+  expect(third.items).toEqual([{ customerReturnItemId: 'a', quantity: 2 }]);
+  expect(third.idempotencyKey).not.toBe(first.idempotencyKey);
+});
+
+it('여러 건은 성공한 반품만 창에서 빠지고 남은 것만 다시 보낸다', async () => {
+  views.r2 = view('r2', [item('c', '리무버', 1)]);
+  mockArrival.mockImplementation((id) =>
+    id === 'r1' && mockArrival.mock.calls.length === 1
+      ? Promise.reject(unknown)
+      : Promise.resolve({})
+  );
+  const { user, onClose } = await open(['r1', 'r2']);
+
+  expect(screen.getByRole('heading', { name: '입고처리 2건' })).toBeTruthy();
+  expect(screen.getAllByText('부천 물류창고')).toHaveLength(1);
+  await user.click(button('2건 입고처리'));
+
+  expect(await box('r1').findByText(UNKNOWN)).toBeTruthy();
+  await waitFor(() =>
+    expect(screen.queryByRole('region', { name: /주문-r2$/ })).toBeNull()
+  );
+  expect(onClose).not.toHaveBeenCalled();
+
+  await user.click(button('입고처리하고 환불하기'));
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(mockArrival.mock.calls.map(([id]) => id)).toEqual(['r1', 'r2', 'r1']);
+  expect(toast.success).toHaveBeenCalledWith('2건을 처리했어요');
+});
+
+it('받을 창고가 여럿이면 골라야 보낼 수 있다', async () => {
+  mockWarehouses.mockResolvedValue([BUCHEON, INCHEON]);
+  const { user } = await open();
+
+  expect(disabled(button('입고처리하고 환불하기'))).toBe(true);
+  await user.selectOptions(
+    screen.getByRole('combobox', { name: '받는 창고' }),
+    'w-2'
+  );
+  await user.click(button('입고처리하고 환불하기'));
+
+  await waitFor(() =>
+    expect(mockArrival).toHaveBeenCalledWith(
+      'r1',
+      expect.objectContaining({ warehouseId: 'w-2' })
+    )
+  );
+});
+
+it('반품마다 받을 창고가 다르면 반품 칸마다 보이고 제 창고로 보낸다', async () => {
+  views.r2 = view('r2', [item('c', '리무버', 1)]);
+  mockWarehouses.mockImplementation((id) =>
+    Promise.resolve([id === 'r1' ? BUCHEON : INCHEON])
+  );
+  const { user, onClose } = await open(['r1', 'r2']);
+
+  expect(box('r1').getByText('부천 물류창고')).toBeTruthy();
+  expect(box('r2').getByText('인천 창고')).toBeTruthy();
+  await user.click(button('2건 입고처리'));
+
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(mockArrival.mock.calls).toEqual([
+    ['r1', expect.objectContaining({ warehouseId: 'w-1' })],
+    ['r2', expect.objectContaining({ warehouseId: 'w-2' })],
+  ]);
+});
+
+it('받을 창고가 없으면 안내하고 버튼을 막는다', async () => {
+  mockWarehouses.mockResolvedValue([]);
+  await open();
+
+  expect(
+    screen.getByText('배송을 확인하거나 반품 목적지를 먼저 정해 주세요')
+  ).toBeTruthy();
+  expect(disabled(button('입고처리하고 환불하기'))).toBe(true);
+});
+
+it('보내는 중에는 닫히지 않고 두 번 보내지 않는다', async () => {
+  let finish: (value: unknown) => void = () => undefined;
+  mockArrival.mockReturnValue(
+    new Promise((resolve) => {
+      finish = resolve;
+    })
+  );
+  const { user, onClose } = await open();
+
+  await user.dblClick(button('입고처리하고 환불하기'));
+  await user.keyboard('{Escape}');
+  expect(disabled(button('닫기'))).toBe(true);
+  expect(onClose).not.toHaveBeenCalled();
+  expect(mockArrival).toHaveBeenCalledTimes(1);
+
+  finish({});
+  await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+});
+
+it('결과를 모르는 반품을 남기고 닫으면 목록과 상세를 다시 읽는다', async () => {
+  mockArrival.mockRejectedValueOnce(unknown);
+  const { user, onClose, invalidate } = await open();
+
+  await user.click(button('입고처리하고 환불하기'));
+  expect(await screen.findByText(UNKNOWN)).toBeTruthy();
+  expect(invalidate).not.toHaveBeenCalled();
+  await user.keyboard('{Escape}');
+
+  expect(invalidate).toHaveBeenCalledWith({
+    queryKey: customerReturnQueryKeys.all,
+  });
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it('상세를 못 읽으면 다시 불러오고, 이미 처리된 반품은 보내지 않는다', async () => {
+  mockGet.mockRejectedValueOnce(unknown);
+  const { user } = await open();
+
+  expect(disabled(button('입고처리'))).toBe(true);
+  views.r1 = view('r1', [item('a', '면봉', 1, 1)], { status: 'inspected' });
+  await user.click(button('다시 불러오기'));
+
+  expect(
+    await screen.findByText(/지금은 입고처리할 수 없는 반품이에요/)
+  ).toBeTruthy();
+  expect(disabled(button('입고처리'))).toBe(true);
+});

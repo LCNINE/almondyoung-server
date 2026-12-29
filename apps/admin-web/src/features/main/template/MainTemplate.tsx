@@ -159,10 +159,10 @@ export default function MainTemplate() {
       count: customerReturns.data?.total,
       second: {
         label: '확인 필요',
-        href: '/cs/return-exchange?bucket=attention',
+        href: '/cs/return-exchange?bucket=attention&period=all',
         count: customerReturns.data?.attentionCount,
       },
-      href: '/cs/return-exchange',
+      href: '/cs/return-exchange?bucket=open&period=all',
       ...chipState(claimGate, customerReturns),
     },
     {

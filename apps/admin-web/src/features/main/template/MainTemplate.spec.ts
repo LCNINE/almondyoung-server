@@ -183,3 +183,30 @@ describe('admin home cash receipt chip', () => {
     }
   });
 });
+
+describe('admin home return chip', () => {
+  it('links each count to the list with the same conditions', () => {
+    const returns = jest.requireMock('@/lib/services/customer-returns') as Record<string, jest.Mock>;
+    returns.useCustomerReturns.mockReturnValue({ data: { total: 7, attentionCount: 2 }, isLoading: false, isError: false });
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: Infinity, staleTime: Infinity } },
+    });
+    client.setQueryData(authQueryKeys.myPermissions(), {
+      roles: [{ name: 'custom', displayName: '맞춤 역할' }],
+      permissions: new Set(['analytics.report.read', 'order.claim.read']),
+      version: 'v1',
+      landingPath: null,
+    });
+
+    try {
+      const html = renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(MainTemplate)));
+
+      expect(html).toContain('href="/cs/return-exchange?bucket=open&amp;period=all"');
+      expect(html).toContain('href="/cs/return-exchange?bucket=attention&amp;period=all"');
+    } finally {
+      client.clear();
+      returns.useCustomerReturns.mockReset();
+      returns.useCustomerReturns.mockImplementation(() => ({ data: undefined, isLoading: false, isError: false }));
+    }
+  });
+});

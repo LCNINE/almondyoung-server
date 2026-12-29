@@ -452,7 +452,7 @@ export function CsDetail(props: {
               target="_blank"
               rel="noopener noreferrer"
               className={LIST_SMALL}
-              href={`/cs/return-exchange?q=${encodeURIComponent(item.orderNo)}`}
+              href={`/cs/return-exchange?bucket=all&period=all&q=${encodeURIComponent(item.orderNo)}`}
             >
               반품·교환
             </Link>

@@ -6,6 +6,8 @@ import { parseServerError } from '@/lib/api/server-error';
 import type { PermissionRequirement } from '@/lib/auth/mutation-permission';
 import type {
   CloseCustomerReturnMissingBody,
+  RecordCustomerReturnArrivalBody,
+  RecordCustomerReturnInspectionBody,
   RequestCustomerReturnPrepayBody,
   RequestOrderReturnBody,
   RestartCustomerReturnBody,
@@ -69,6 +71,54 @@ export const useCloseCustomerReturnMissing = () => {
 };
 useCloseCustomerReturnMissing.permission = [
   'order.claim.write',
+] as const satisfies PermissionRequirement;
+
+/** 도착 바로 뒤에 검수를 보낸다. 목록을 다시 읽는 동안 기다리지 않는다 */
+function useReceivingInvalidation() {
+  const invalidate = useInvalidateAll();
+
+  return {
+    onSuccess: () => {
+      void invalidate();
+    },
+    onError: (error: unknown) => {
+      const status = parseServerError(error).status;
+
+      if (status !== null && status >= 400 && status < 500) {
+        void invalidate();
+      }
+    },
+  };
+}
+
+export const useRecordCustomerReturnArrival = () =>
+  useMutation({
+    mutationFn: ({
+      id,
+      body,
+    }: {
+      id: string;
+      body: RecordCustomerReturnArrivalBody;
+    }) => customerReturnApi.recordArrival(id, body),
+    ...useReceivingInvalidation(),
+  });
+useRecordCustomerReturnArrival.permission = [
+  'inventory.stock.operate',
+] as const satisfies PermissionRequirement;
+
+export const useRecordCustomerReturnInspection = () =>
+  useMutation({
+    mutationFn: ({
+      id,
+      body,
+    }: {
+      id: string;
+      body: RecordCustomerReturnInspectionBody;
+    }) => customerReturnApi.recordInspection(id, body),
+    ...useReceivingInvalidation(),
+  });
+useRecordCustomerReturnInspection.permission = [
+  'inventory.stock.operate',
 ] as const satisfies PermissionRequirement;
 
 export const useAssignCustomerReturnDestination = () => {
