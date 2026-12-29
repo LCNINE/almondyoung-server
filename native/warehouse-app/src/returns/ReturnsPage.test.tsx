@@ -288,6 +288,23 @@ describe('반품 목록', () => {
     ]);
   });
 
+  it('검수만 남은 줄은 보이지 않는 수량이 달라도 똑같아 보이는 줄로 친다', async () => {
+    const closed = { ...CHOI, missingClosed: true };
+    setup([
+      closed,
+      {
+        ...closed,
+        id: 'r-choi2',
+        lines: [line('sheet2', '시트', '8801004', 2, 2)],
+      },
+    ]);
+    await heading('반품 2건');
+
+    for (const row of listRows()) {
+      expect(row).toHaveTextContent('주문 20261218-0077 · 12월 21일 신청');
+    }
+  });
+
   it('한 번에 다 못 읽으면 전체 수를 그대로 말하고 나머지를 알린다', async () => {
     const { server, queryClient } = setup();
     server.config.limit = 3;

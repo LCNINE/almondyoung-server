@@ -36,9 +36,11 @@ const DAY = new Intl.DateTimeFormat('ko-KR', {
 });
 
 const looksOf = (item: ReceivingItem) =>
-  [item.productSummary, noteOf(item), item.expectedQty - item.arrivedQty].join(
-    '\n'
-  );
+  [
+    item.productSummary,
+    noteOf(item),
+    item.stage !== 'ready' && item.expectedQty - item.arrivedQty,
+  ].join('\n');
 
 export function ReturnPick({
   warehouseId,

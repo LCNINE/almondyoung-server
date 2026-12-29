@@ -185,13 +185,14 @@ function live(init: FakeReturn): LiveReturn {
 
 export function createReturnsServer(init: { returns: FakeReturn[] }) {
   const returns: LiveReturn[] = init.returns.map(live);
+  /** 반품 자리에 있는 양품 수량들 */
+  const returnGoods: number[] = [];
   const config = {
     /** core 목록 limit(기본 100) — «외 N건» 을 보려면 줄인다 */
     limit: 100,
     /** 도착에 실은 검수·알던 수량을 버리는 배포 전 core */
     isOldCore: false,
-    /** 반품 자리에 있는 양품 수량들 */
-    returnGoods: [] as number[],
+    returnGoods,
     warehouses: [{ id: WAREHOUSE_ID, name: '부천 창고' }],
   };
   const requests: Req[] = [];
@@ -383,9 +384,9 @@ export function createReturnsServer(init: { returns: FakeReturn[] }) {
       )
     )
       throw badRequest(path, 'Arrival quantity must be a positive integer');
-    if (r.warehouseId && r.warehouseId !== body.warehouseId)
+    if (isReceivable && r.warehouseId && r.warehouseId !== body.warehouseId)
       throw badRequest(path, 'received at another warehouse');
-    if (!r.deliveredBy.includes(body.warehouseId))
+    if (isReceivable && !r.deliveredBy.includes(body.warehouseId))
       throw badRequest(path, 'Warehouse did not deliver sales order');
     const fresh: ArrivalBody['items'] = [];
     for (const item of body.items) {

@@ -125,6 +125,11 @@ describe('가짜 core 의 반품 규칙(테스트 하네스)', () => {
     );
     api.setStatus('cr-1', 'settled');
     expect(await statusOf(recordArrival(api, 'cr-1', finish(2, 2)))).toBe('ok');
+    expect(
+      await statusOf(
+        recordArrival(api, 'cr-1', { ...finish(2, 2), warehouseId: 'w-2' })
+      )
+    ).toBe('ok');
     expect(await statusOf(recordArrival(api, 'cr-1', finish(2, 1)))).toBe(409);
     expect(
       await statusOf(recordArrival(api, 'cr-1', finish(2, 2, 'k-2')))
