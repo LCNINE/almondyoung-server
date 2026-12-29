@@ -53,7 +53,7 @@ function fixture(
           ? [{ sourceType: 'cs_case', sourceId: secondCaseId, targetType: 'sales_order', targetId: secondOrderId }]
           : []),
       ];
-  const selectRows = [
+  const selectRows: unknown[][] = [
     [{ value: options.twoCases || options.hasMore ? 2 : 1 }],
     pageRows,
     [{ csCaseId: caseId, labelId: 'label-1' }],
