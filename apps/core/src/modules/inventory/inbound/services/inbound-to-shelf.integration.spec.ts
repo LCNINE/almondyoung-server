@@ -4,6 +4,7 @@ import { drizzle } from 'drizzle-orm/postgres-js';
 import { and, eq, inArray } from 'drizzle-orm';
 import { BadRequestError, ConflictError, NotFoundError } from '@app/shared';
 import { DbTx, wmsSchema, wmsTables } from '../../schema/inventory.schema';
+import { readShelfOccupants } from '../../stock-projection/services/shelf-occupants';
 import { readShelfHistory } from '../../movement/services/shelf-history.reader';
 import {
   buildWiring,
@@ -307,6 +308,106 @@ describeIfDb('입고하면서 선반까지 넣기 (PostgreSQL)', () => {
           .where(and(eq(wmsTables.inboundWorkLogs.skuId, skuA.id), eq(wmsTables.inboundWorkLogs.type, 'PUTAWAY')));
         const lineByLog = new Map(logs.map((log) => [log.id, log.lineId]));
         expect(first.workLogIds.map((id) => lineByLog.get(id))).toEqual(lines.map((line) => line.lineId));
+      });
+    });
+
+    it('자리에 있던 상품을 옮기고 넣은 뒤, 되돌리면 재고와 정해진 선반이 모두 처음으로 돌아온다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const { warehouse, skuA, skuB, shelf1, shelf2 } = await seed(tx);
+        const service = makeInboundService(db);
+        await receive(tx, warehouse.id, [
+          { skuId: skuB.id, quantity: 4, locationId: shelf1.id, rememberAsUsual: true },
+        ]);
+        const occupants = () => readShelfOccupants(tx, { warehouseId: warehouse.id, search: 'z-02-' });
+        const before = await occupants();
+        const lines = await receiveMany(tx, warehouse.id, skuA.id, [1, 2]);
+        const key = randomUUID();
+        const put = (quantity: number, idempotencyKey: string) =>
+          tx.transaction((savepoint) =>
+            service.putawayBatchFromOrigin(
+              {
+                lines,
+                toLocationId: shelf1.id,
+                rememberAsUsual: true,
+                displaced: [{ skuId: skuB.id, toLocationId: shelf2.id, quantity }],
+                idempotencyKey,
+              },
+              savepoint,
+            ),
+          );
+
+        expect(before.map((shelf) => shelf.products)).toEqual([
+          [{ skuId: skuB.id, skuName: skuB.name, productName: null, quantity: 4, isUsual: true }],
+          [],
+        ]);
+        await expect(put(3, randomUUID())).rejects.toBeInstanceOf(ConflictError);
+        await expect(
+          tx.transaction(async (savepoint) => {
+            const [late] = await savepoint
+              .insert(wmsTables.skus)
+              .values({
+                name: '늦게 온 상품',
+                code: randomUUID(),
+                holderId: skuA.holderId,
+                primaryLocationId: shelf1.id,
+              })
+              .returning();
+            expect(late.id).toBeDefined();
+            await service.putawayBatchFromOrigin(
+              {
+                lines,
+                toLocationId: shelf1.id,
+                displaced: [{ skuId: skuB.id, toLocationId: shelf2.id, quantity: 4 }],
+                idempotencyKey: randomUUID(),
+              },
+              savepoint,
+            );
+          }),
+        ).rejects.toThrow('선반에 있는 상품이 달라졌어요');
+
+        await put(4, key);
+
+        expect(await onHand(tx, skuA.id)).toEqual({ [shelf1.id]: 3 });
+        expect(await onHand(tx, skuB.id)).toEqual({ [shelf2.id]: 4 });
+        expect([await usualOf(tx, skuA.id), await usualOf(tx, skuB.id)]).toEqual([shelf1.id, shelf2.id]);
+
+        await service.undoPutaway({ putawayKeys: [key], idempotencyKey: randomUUID() }, tx);
+
+        expect(await occupants()).toEqual(before);
+        expect([await usualOf(tx, skuA.id), await usualOf(tx, skuB.id)]).toEqual([null, shelf1.id]);
+        const pending = await makeInboundPutawayReader(db).listPending({ warehouseId: warehouse.id }, tx);
+        expect(pending.items.map((item) => item.pendingQty).sort()).toEqual([1, 2]);
+      });
+    });
+
+    it('재고 없이 자리만 정해진 상품은 정해진 선반만 옮기고, 가져온 번호로 정해진 자리도 찾는다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const { warehouse, skuA, skuB, shelf1, shelf2 } = await seed(tx);
+        await tx.insert(wmsTables.skuShelfPositions).values({ skuId: skuB.id, positionCode: 'z-2-9' });
+        const [shelf] = await readShelfOccupants(tx, { warehouseId: warehouse.id, locationIds: [shelf1.id] });
+        const lines = await receiveMany(tx, warehouse.id, skuA.id, [1]);
+        const key = randomUUID();
+
+        expect(shelf.products).toEqual([expect.objectContaining({ skuId: skuB.id, quantity: 0, isUsual: true })]);
+
+        const result = await makeInboundService(db).putawayBatchFromOrigin(
+          {
+            lines,
+            toLocationId: shelf1.id,
+            displaced: [{ skuId: skuB.id, toLocationId: shelf2.id, quantity: 0 }],
+            idempotencyKey: key,
+          },
+          tx,
+        );
+
+        expect(result.displaced).toEqual([
+          { skuId: skuB.id, toLocationId: shelf2.id, eventId: null, usualShelfChanged: true, previousShelfId: null },
+        ]);
+        expect(await usualOf(tx, skuB.id)).toBe(shelf2.id);
+
+        await makeInboundService(db).undoPutaway({ putawayKeys: [key], idempotencyKey: randomUUID() }, tx);
+
+        expect(await usualOf(tx, skuB.id)).toBeNull();
       });
     });
 

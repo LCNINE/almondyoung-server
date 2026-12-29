@@ -26,6 +26,8 @@ import type { PutawayShelfInput } from '../kernel/inbound-receipt.kernel';
 
 const PUTAWAY_SHELF_INPUTS = ['scan', 'typed', 'picked'] as const;
 const PUTAWAY_BATCH_MAX_LINES = 200;
+const PUTAWAY_MAX_DISPLACED = 100;
+const PUTAWAY_UNDO_MAX_KEYS = 100;
 
 export class SimpleInboundItemDto {
   @ApiProperty({ description: 'SKU ID' })
@@ -187,6 +189,21 @@ export class PutawayBatchLineDto {
   quantity: number;
 }
 
+export class PutawayDisplacedDto {
+  @ApiProperty({ description: '비켜 줄 상품 SKU ID' })
+  @Matches(UUID_PATTERN)
+  skuId: string;
+
+  @ApiProperty({ description: '옮겨 갈 선반 ID' })
+  @Matches(UUID_PATTERN)
+  toLocationId: string;
+
+  @ApiProperty({ description: '화면에서 본 수량. 지금과 다르면 409. 자리만 정해진 상품은 0', minimum: 0 })
+  @IsInt()
+  @Min(0)
+  quantity: number;
+}
+
 export class PutawayBatchRequestDto extends WarehouseOperationVersionDto {
   @ApiProperty({
     type: [PutawayBatchLineDto],
@@ -223,11 +240,41 @@ export class PutawayBatchRequestDto extends WarehouseOperationVersionDto {
   @IsIn([...PUTAWAY_SHELF_INPUTS])
   shelfInput?: PutawayShelfInput;
 
+  @ApiPropertyOptional({
+    type: [PutawayDisplacedDto],
+    description: '목적지에 있던 다른 상품들 — 새 선반으로 옮긴 뒤 넣는다. 하나라도 못 옮기면 적치도 하지 않는다.',
+    maxItems: PUTAWAY_MAX_DISPLACED,
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(PUTAWAY_MAX_DISPLACED)
+  @IsObject({ each: true })
+  @ValidateNested({ each: true })
+  @Type(() => PutawayDisplacedDto)
+  displaced?: PutawayDisplacedDto[];
+
   @ApiProperty({ description: '요청 멱등 키 — 클라이언트 생성 UUID, 같은 작업의 재시도는 같은 값 재사용' })
   @IsString()
   @IsNotEmpty()
   @MaxLength(90)
   idempotencyKey: string;
+}
+
+export class PutawayDisplacedResultDto {
+  @ApiProperty()
+  skuId: string;
+
+  @ApiProperty()
+  toLocationId: string;
+
+  @ApiProperty({ type: String, nullable: true, description: '옮긴 재고 이벤트. 옮길 수량이 없었으면 null' })
+  eventId: string | null;
+
+  @ApiProperty({ description: '정해진 선반도 옮겨 간 선반으로 바꿨다' })
+  usualShelfChanged: boolean;
+
+  @ApiProperty({ type: String, nullable: true, description: '바꾸기 전 상품에 적혀 있던 정해진 선반' })
+  previousShelfId: string | null;
 }
 
 export class PutawayBatchResponseDto {
@@ -239,6 +286,30 @@ export class PutawayBatchResponseDto {
 
   @ApiProperty({ type: [String], description: '적치 기록 ID — 요청한 lines 순서. 적치 취소에 쓴다' })
   workLogIds: string[];
+
+  @ApiPropertyOptional({ type: [PutawayDisplacedResultDto], description: '함께 옮긴 상품들' })
+  displaced?: PutawayDisplacedResultDto[];
+}
+
+export class UndoPutawayDto extends WarehouseOperationVersionDto {
+  @ApiProperty({ type: [String], description: '되돌릴 묶음 적치들의 멱등 키 — 한 번에 넣느라 나눠 보낸 것 전부' })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(PUTAWAY_UNDO_MAX_KEYS)
+  @IsString({ each: true })
+  @MaxLength(90, { each: true })
+  putawayKeys: string[];
+
+  @ApiProperty({ description: '요청 멱등 키 — 클라이언트 생성 UUID, 같은 작업의 재시도는 같은 값 재사용' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(90)
+  idempotencyKey: string;
+}
+
+export class UndoPutawayResponseDto {
+  @ApiProperty({ example: true })
+  success: boolean;
 }
 
 export class CancelPutawayDto extends WarehouseOperationVersionDto {

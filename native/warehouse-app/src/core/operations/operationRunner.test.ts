@@ -359,6 +359,7 @@ for (const path of [
   '/purchase-orders/po-1/inspections',
   '/inbound/putaway/cancel',
   '/inbound/putaway/batch',
+  '/inbound/putaway/undo',
   '/movement/usual-shelf',
 ]) {
   it(`${path} 저장 실패 시 HTTP 요청을 보내지 않는다`, async () => {

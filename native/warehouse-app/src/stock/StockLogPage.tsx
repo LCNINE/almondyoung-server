@@ -507,7 +507,9 @@ export function StockLogPage() {
           </div>
         )}
         {events.isSuccess && !rows.length && (
-          <div className="empty">조건에 맞는 기록이 없어요</div>
+          <div className="empty" style={{ padding: '80px 0' }}>
+            조건에 맞는 기록이 없어요
+          </div>
         )}
       </section>
       <Pager

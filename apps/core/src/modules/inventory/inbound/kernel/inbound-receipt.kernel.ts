@@ -110,6 +110,17 @@ export interface PutawayInput {
   journalId?: string;
 }
 
+export interface MoveAsideInput {
+  skuId: string;
+  warehouseId: string;
+  fromLocationId: string;
+  toLocationId: string;
+  /** 화면에서 본 수량. 자리만 정해진 상품은 0 */
+  quantity: number;
+  eventKey: string;
+  journalId?: string;
+}
+
 export type PutawayShelfInput = 'scan' | 'typed' | 'picked';
 
 export interface CancelPutawayInput {
@@ -771,10 +782,14 @@ export class InboundReceiptKernel {
     return { skuId: line.skuId, warehouseId: receipt.warehouseId, workLogId: log.id };
   }
 
-  /** 같은 상품의 겹치지 않는 줄들을 적치한다. 교착하지 않게 줄 → 회차 → 재고 → 판매 옵션 → 선반을 먼저 다 잠근다. */
+  /**
+   * 같은 상품의 겹치지 않는 줄들을 적치한다. 교착하지 않게 줄 → 회차 → 재고 → 판매 옵션 → 선반을 먼저 다 잠근다.
+   * 같은 트랜잭션에서 이어서 옮길 상품과 선반은 `also` 로 함께 잠근다. 그 선반들은 다른 작업이 함께 쓰지 못한다.
+   */
   async putawayLines(
     inputs: readonly PutawayInput[],
     tx: DbTx,
+    also: { skuIds: string[]; locationIds: string[] } = { skuIds: [], locationIds: [] },
   ): Promise<{ skuId: string; warehouseId: string; workLogIds: string[] }> {
     const targets = inArray(
       wmsTables.inboundReceiptLines.id,
@@ -804,8 +819,16 @@ export class InboundReceiptKernel {
     }
     const warehouseId = this.requireSameWarehouse(receipts);
 
-    await acquireStockAvailabilityLocks(tx, [{ skuId, warehouseId }]);
-    await lockProductVariantsForSkus(tx, [skuId]);
+    const skuIds = [skuId, ...also.skuIds];
+    await acquireStockAvailabilityLocks(
+      tx,
+      skuIds.map((id) => ({ skuId: id, warehouseId })),
+    );
+    await lockProductVariantsForSkus(tx, skuIds);
+    if (also.locationIds.length > 0) {
+      await lockWorkLocations(tx, also.locationIds, 'no key update');
+    }
+
     await lockWorkLocations(tx, [
       ...lines.map((line) => this.requireOrigin(line)),
       ...inputs.map((input) => input.toLocationId),
@@ -817,6 +840,36 @@ export class InboundReceiptKernel {
     }
 
     return { skuId, warehouseId, workLogIds };
+  }
+
+  /** 적치할 자리에 있던 상품을 다른 선반으로 비킨다. 재고·판매 옵션·선반 잠금은 putawayLines 가 먼저 잡는다. */
+  async moveAside(input: MoveAsideInput, tx: DbTx): Promise<{ eventId: string | null }> {
+    const { skuId, warehouseId, fromLocationId, toLocationId, quantity } = input;
+    const to = (await lockWorkLocations(tx, [toLocationId])).get(toLocationId);
+
+    if (!to || to.warehouseId !== warehouseId || !to.isActive || to.isSystem) {
+      throw new BadRequestError('이 선반으로는 옮길 수 없어요. 선반을 다시 골라 주세요');
+    }
+
+    if ((await this.onHandAt({ skuId, warehouseId, locationId: fromLocationId }, tx)) !== quantity) {
+      throw new ConflictError('수량이 달라졌어요. 현재 수량을 확인하고 다시 해 주세요');
+    }
+
+    if (quantity === 0) return { eventId: null };
+
+    return this.command.moveInternal(
+      {
+        skuId,
+        warehouseId,
+        fromLocationId,
+        toLocationId,
+        quantity,
+        journalId: input.journalId,
+        idempotencyKey: input.eventKey,
+        requireNewEvent: true,
+      },
+      tx,
+    );
   }
 
   private assertAllFound(rows: readonly unknown[], inputs: readonly PutawayInput[]): void {
@@ -894,6 +947,90 @@ export class InboundReceiptKernel {
       .where(eq(logs.id, log.id));
 
     return { skuId: line.skuId, warehouseId: log.warehouseId };
+  }
+
+  /** 한 번에 한 적치들과 그때 비킨 상품들을 함께 되돌린다. 묶음 적치와 같은 순서로 입고 줄부터 모두 잠근다. */
+  async undoPutaways(
+    input: { workLogIds: readonly string[]; movedEventIds: readonly string[]; actorId?: string },
+    tx: DbTx,
+  ): Promise<void> {
+    const logs = wmsTables.inboundWorkLogs;
+    const lines = wmsTables.inboundReceiptLines;
+    await tx
+      .select({ id: lines.id })
+      .from(lines)
+      .where(
+        inArray(
+          lines.id,
+          tx
+            .select({ id: sql<string>`${logs.lineId}` })
+            .from(logs)
+            .where(inArray(logs.id, [...input.workLogIds])),
+        ),
+      )
+      .orderBy(asc(lines.id))
+      .for('update');
+
+    const events = wmsTables.stockEvents;
+    const moved = await tx
+      .select({ skuId: events.skuId, warehouseId: events.toWarehouseId })
+      .from(events)
+      .where(inArray(events.id, [...input.movedEventIds]));
+    const put = await tx
+      .select({ skuId: logs.skuId, warehouseId: logs.warehouseId })
+      .from(logs)
+      .where(inArray(logs.id, [...input.workLogIds]));
+    const pairs = [...moved, ...put].flatMap(({ skuId, warehouseId }) =>
+      skuId && warehouseId ? [{ skuId, warehouseId }] : [],
+    );
+    await acquireStockAvailabilityLocks(tx, pairs);
+    await lockProductVariantsForSkus(
+      tx,
+      pairs.map((pair) => pair.skuId),
+    );
+
+    for (const workLogId of input.workLogIds) {
+      await this.cancelPutaway({ workLogId, actorId: input.actorId }, tx);
+    }
+
+    for (const eventId of input.movedEventIds) {
+      await this.undoMoveAside(eventId, tx);
+    }
+  }
+
+  private async undoMoveAside(eventId: string, tx: DbTx): Promise<void> {
+    const events = wmsTables.stockEvents;
+    const [moved] = await tx
+      .select({
+        skuId: events.skuId,
+        warehouseId: events.toWarehouseId,
+        locationId: events.toLocationId,
+        quantity: events.quantity,
+      })
+      .from(events)
+      .where(eq(events.id, eventId))
+      .for('update');
+
+    if (!moved?.warehouseId || !moved.locationId) {
+      throw new NotFoundError(`옮긴 기록을 찾을 수 없어요: ${eventId}`);
+    }
+
+    const { skuId, warehouseId, locationId, quantity } = moved;
+    const [reversal] = await tx
+      .select({ id: events.id })
+      .from(events)
+      .where(eq(events.reversalOfEventId, eventId))
+      .limit(1);
+
+    if (reversal) {
+      throw new ConflictError('함께 옮긴 상품을 이미 따로 취소해서 되돌릴 수 없어요');
+    }
+
+    if ((await this.onHandAt({ skuId, warehouseId, locationId }, tx)) < quantity) {
+      throw new ConflictError('옮긴 상품을 이미 출고했거나 다시 옮겨서 되돌릴 수 없어요');
+    }
+
+    await this.eventStore.reverseEvent(eventId, 'PUTAWAY_CANCEL', tx);
   }
 
   /** 회송 — 원위치 잔량에서 차감(ADJUST_DOWN). 발주 정산은 바꾸지 않는다(스펙 §3.3). */

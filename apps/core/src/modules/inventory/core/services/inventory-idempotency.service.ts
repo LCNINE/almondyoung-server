@@ -129,6 +129,19 @@ export class InventoryIdempotencyService {
     return this.unwrap(outcome);
   }
 
+  /** 끝난 요청이 저장해 둔 응답. 없거나 처리 중이면 null. */
+  async readResponse<T>(endpoint: string, key: string, tx: DbTx): Promise<T | null> {
+    const t = wmsTables.inventoryIdempotencyRequests;
+    const [saved] = await tx
+      .select({ response: t.response })
+      .from(t)
+      .where(and(eq(t.endpoint, endpoint), eq(t.key, key)))
+      .limit(1);
+
+    // withIdempotency 의 재생과 같은 계약 — 저장한 값은 그 endpoint 핸들러의 반환값이다.
+    return (saved?.response ?? null) as T | null;
+  }
+
   private unwrap<T>(outcome: WorkOutcome<T>): T {
     if ('rejection' in outcome) throw outcome.rejection;
 

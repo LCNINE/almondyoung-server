@@ -12,6 +12,7 @@ import type {
   PutawayBatchResult,
   PutawayInput,
   CancelPutawayInput,
+  UndoPutawayInput,
   InspectPurchaseOrderInput,
   InspectPurchaseOrderResult,
   SimpleInboundInput,
@@ -144,6 +145,28 @@ export function usePutawayBatch() {
 
       return { ...result, receivedAt: Date.now() };
     },
+    onSettled: () => {
+      invalidateAfterLedgerWrite(qc);
+      void qc.invalidateQueries({ queryKey: ['stock-groups'] });
+      void qc.invalidateQueries({ queryKey: ['label-queue'] });
+    },
+  });
+}
+
+/** POST /inbound/putaway/undo — 묶음 적치와 그때 옮긴 상품, 바꾼 정해진 선반을 한 번에 되돌린다. */
+export function useUndoPutaway() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    networkMode: 'always',
+    mutationFn: ({ summary, ...input }: WithSummary<UndoPutawayInput>) =>
+      api.request<{ success: boolean }>({
+        method: 'POST',
+        path: '/inbound/putaway/undo',
+        body: input,
+        idempotencyKey: input.idempotencyKey,
+        summary,
+      }),
     onSettled: () => {
       invalidateAfterLedgerWrite(qc);
       void qc.invalidateQueries({ queryKey: ['stock-groups'] });

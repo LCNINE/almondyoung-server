@@ -12,7 +12,10 @@ export interface InboundToast {
   kind: 'saved' | 'shipped' | 'cancelled' | 'ok' | 'warn';
   /** 무엇을 몇 개 — 「이쑤시개 면봉 100개입 12개」 */
   detail: string;
-  action?: { label: string; run(): void };
+  /** 아래에 한 줄씩 덧붙이는 글 */
+  lines?: string[];
+  /** `quiet` 면 눈에 덜 띄는 회색 단추 */
+  action?: { label: string; quiet?: boolean; run(): void };
 }
 
 export function useSaveToast() {
@@ -102,14 +105,28 @@ function ToastCard({ toast }: { toast: InboundToast }) {
     >
       <ToastIcon kind={toast.kind} />
       {title ? <span className="font-bold">{title}</span> : null}
-      {toast.detail ? <span>{toast.detail}</span> : null}
+      {toast.detail ? (
+        <span>
+          {toast.detail}
+          {toast.lines?.map((line) => (
+            <span key={line} className="block font-normal text-[#52525b]">
+              {line}
+            </span>
+          ))}
+        </span>
+      ) : null}
       {action ? (
         <button
           type="button"
           tabIndex={-1}
           onMouseDown={(e) => e.preventDefault()}
           onClick={action.run}
-          className="pointer-events-auto ml-1.5 h-11 shrink-0 rounded-[9px] bg-gradient-to-b from-[#3a93ff] to-[#0a6cff] px-4 text-[15px] font-semibold whitespace-nowrap text-white"
+          className={cn(
+            'pointer-events-auto ml-1.5 h-11 shrink-0 rounded-[9px] px-4 text-[15px] font-semibold whitespace-nowrap',
+            action.quiet
+              ? 'bg-[#f2f2f4] hover:bg-[#e8e8ec]'
+              : 'bg-gradient-to-b from-[#3a93ff] to-[#0a6cff] text-white'
+          )}
         >
           {action.label}
         </button>

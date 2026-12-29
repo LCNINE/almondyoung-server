@@ -8,6 +8,7 @@ import { InboundPipelineResponseDto } from '../dto/inbound-pipeline.dto';
 import { StockEventEditListQueryDto } from '../dto/stock-event-edit-list.dto';
 import { CancelStockEventDto, StockEventListQueryDto } from '../dto/stock-event-list.dto';
 import { StockProjectionReader } from './stock-projection.reader';
+import { ShelfOccupantsQuery } from './shelf-occupants';
 import { StockProjectionManager } from './stock-projection.manager';
 import { InboundPipelineReader } from './inbound-pipeline.reader';
 import { ExpectedArrivalsReader } from './expected-arrivals.reader';
@@ -64,6 +65,10 @@ export class StockProjectionService {
 
   getWarehouseShelves(warehouseId: string, tx?: DbTx) {
     return this.reader.getWarehouseShelves(warehouseId, tx);
+  }
+
+  getShelfOccupants(query: ShelfOccupantsQuery, tx?: DbTx) {
+    return this.reader.getShelfOccupants(query, tx);
   }
 
   getLocationHistory(locationId: string, limit: number, tx?: DbTx) {

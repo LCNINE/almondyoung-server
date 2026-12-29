@@ -3,7 +3,7 @@ import { Injectable, NotFoundException, BadRequestException } from '@nestjs/comm
 import { InjectTypedDb } from '@app/db/decorators';
 import { wmsTables, wmsSchema, DbTx } from '../../schema/inventory.schema';
 import { DbService } from '@app/db';
-import { BadRequestError } from '@app/shared';
+import { BadRequestError, ConflictError, NotFoundError } from '@app/shared';
 import { and, eq, sql, gte, lt, lte, desc, inArray } from 'drizzle-orm';
 import { SkuCatalogService } from '../../sku-catalog/services/sku-catalog.service';
 import { withStockEventEdits } from '../../core/services/stock-event-edits';
@@ -15,8 +15,12 @@ import {
   CancelPutawayDto,
   PutawayBatchRequestDto,
   PutawayBatchResponseDto,
+  PutawayDisplacedDto,
+  PutawayDisplacedResultDto,
   PutawayRequestDto,
   ReturnInboundDto,
+  UndoPutawayDto,
+  UndoPutawayResponseDto,
 } from '../dto/simple-inbound.dto';
 import { ArrivalLineInput, InboundReceiptKernel } from '../kernel/inbound-receipt.kernel';
 import { InboundReceiptHistoryResponseDto } from '../dto/inbound-response.dto';
@@ -30,7 +34,14 @@ import { placeName } from '../../shared/location/place-name';
 import { InboundReceipt } from '../../schema/inventory.schema';
 import { ReplayableDates } from '../../shared/mappers/stored-date';
 import { UUID_PATTERN } from '../../stock-projection/dto/stock-summary-by-group.dto';
-import { rememberInboundShelf, rememberInboundShelves } from '../../core/services/usual-shelf';
+import { readShelfOccupants } from '../../stock-projection/services/shelf-occupants';
+import {
+  changeUsualShelf,
+  lockSkuShelves,
+  rememberInboundShelf,
+  rememberInboundShelves,
+  restoreUsualShelf,
+} from '../../core/services/usual-shelf';
 
 @Injectable()
 export class InboundService {
@@ -459,6 +470,7 @@ export class InboundService {
 
     const endpoint = warehouseEndpoint('inbound.putaway_batch', dto);
     const toLocationId = dto.toLocationId.toLowerCase();
+    const displaced = this.displacedOf(dto, toLocationId);
 
     return this.idempotency.withIdempotency(
       endpoint,
@@ -477,13 +489,213 @@ export class InboundService {
             journalId,
           })),
           tx,
+          ...(displaced.length > 0
+            ? [
+                {
+                  skuIds: displaced.map((it) => it.skuId),
+                  locationIds: [toLocationId, ...displaced.map((it) => it.toLocationId)],
+                },
+              ]
+            : []),
         );
+
+        const shelfIds =
+          displaced.length > 0
+            ? await lockSkuShelves(tx, [skuId, ...displaced.map((it) => it.skuId)])
+            : new Map<string, string | null>();
+        const usualHere = await this.assertStillDisplaceable(tx, { skuId, warehouseId, toLocationId, displaced });
+
         const usualShelfSet =
           dto.rememberAsUsual === true && (await rememberInboundShelf(tx, skuId, toLocationId, warehouseId, actorId));
+        const moved: PutawayDisplacedResultDto[] = [];
 
-        return { success: true, usualShelfSet, workLogIds };
+        for (const [i, item] of displaced.entries()) {
+          moved.push(
+            await this.moveAside(tx, item, {
+              warehouseId,
+              fromLocationId: toLocationId,
+              eventKey: `${endpoint}:${dto.idempotencyKey}:m${i}`,
+              journalId,
+              actorId,
+              isUsualHere: usualHere.has(item.skuId),
+              previousShelfId: shelfIds.get(item.skuId) ?? null,
+            }),
+          );
+        }
+
+        return { success: true, usualShelfSet, workLogIds, ...(moved.length > 0 && { displaced: moved }) };
       },
       tx,
+      displaced.length > 0 ? { rememberRejection: true } : undefined,
+    );
+  }
+
+  /** 여러 작업이 같은 상품들을 반대 순서로 잠그지 않게 상품 순서로 놓는다. */
+  private displacedOf(dto: PutawayBatchRequestDto, shelfId: string): PutawayDisplacedDto[] {
+    const displaced = (dto.displaced ?? [])
+      .map((it) => ({ ...it, skuId: it.skuId.toLowerCase(), toLocationId: it.toLocationId.toLowerCase() }))
+      .sort((a, b) => a.skuId.localeCompare(b.skuId));
+
+    if (new Set(displaced.map((it) => it.skuId)).size !== displaced.length) {
+      throw new BadRequestError('같은 상품을 두 번 옮길 수 없어요');
+    }
+
+    if (displaced.some((it) => it.toLocationId === shelfId)) {
+      throw new BadRequestError('지금 있는 선반으로는 옮길 수 없어요');
+    }
+
+    if (new Set(displaced.map((it) => it.toLocationId)).size !== displaced.length) {
+      throw new BadRequestError('두 상품을 한 선반으로 옮길 수 없어요');
+    }
+
+    return displaced;
+  }
+
+  /**
+   * 선반을 잠근 뒤 다시 읽어, 작업자가 본 그대로인지 확인한다 — 창을 연 사이 다른 상품이 들어왔을 수 있다.
+   * 이 선반이 정해진 선반인 상품들을 돌려준다.
+   */
+  private async assertStillDisplaceable(
+    tx: DbTx,
+    input: { skuId: string; warehouseId: string; toLocationId: string; displaced: PutawayDisplacedDto[] },
+  ): Promise<Set<string>> {
+    const { skuId, warehouseId, toLocationId, displaced } = input;
+
+    if (displaced.length === 0) return new Set();
+
+    const shelves = await readShelfOccupants(tx, {
+      warehouseId,
+      locationIds: [toLocationId, ...displaced.map((it) => it.toLocationId)],
+    });
+    const byId = new Map(shelves.map((shelf) => [shelf.locationId, shelf]));
+    const others = (byId.get(toLocationId)?.products ?? []).filter((it) => it.skuId !== skuId);
+    const quantities = new Map(others.map((it) => [it.skuId, it.quantity]));
+
+    if (others.length !== displaced.length || displaced.some((it) => !quantities.has(it.skuId))) {
+      throw new ConflictError('선반에 있는 상품이 달라졌어요. 확인하고 다시 해 주세요');
+    }
+
+    if (displaced.some((it) => quantities.get(it.skuId) !== it.quantity)) {
+      throw new ConflictError('수량이 달라졌어요. 현재 수량을 확인하고 다시 해 주세요');
+    }
+
+    for (const item of displaced) {
+      const target = byId.get(item.toLocationId);
+      const isOwn = target?.products.some((it) => it.skuId === item.skuId && it.isUsual);
+
+      if (target && !isOwn && target.products.some((it) => it.skuId !== item.skuId)) {
+        throw new ConflictError(`${target.locationCode}에도 다른 상품이 있어요. 빈 선반을 찍어 주세요`);
+      }
+    }
+
+    return new Set(others.filter((it) => it.isUsual).map((it) => it.skuId));
+  }
+
+  /** 자리에 있던 상품을 옮긴다. 정해진 선반은 그 자리였을 때만 따라 바꾸고, 없던 상품은 새 선반을 기억한다. */
+  private async moveAside(
+    tx: DbTx,
+    { skuId, toLocationId, quantity }: PutawayDisplacedDto,
+    at: {
+      warehouseId: string;
+      fromLocationId: string;
+      eventKey: string;
+      journalId: string;
+      actorId: string | undefined;
+      isUsualHere: boolean;
+      previousShelfId: string | null;
+    },
+  ): Promise<PutawayDisplacedResultDto> {
+    const { warehouseId, fromLocationId, actorId } = at;
+    const { eventId } = await this.receiptKernel.moveAside(
+      {
+        skuId,
+        warehouseId,
+        fromLocationId,
+        toLocationId,
+        quantity,
+        eventKey: at.eventKey,
+        journalId: at.journalId,
+      },
+      tx,
+    );
+    const usualShelfChanged = at.isUsualHere
+      ? await changeUsualShelf(tx, { skuId, warehouseId, locationId: toLocationId, actorId: actorId ?? '' })
+      : await rememberInboundShelf(tx, skuId, toLocationId, warehouseId, actorId);
+
+    return { skuId, toLocationId, eventId, usualShelfChanged, previousShelfId: at.previousShelfId };
+  }
+
+  /** 묶음 적치를 통째로 되돌린다. 무엇을 되돌릴지는 화면이 아니라 그 적치가 저장해 둔 응답에서 읽는다. */
+  async undoPutaway(dto: UndoPutawayDto, tx?: DbTx, actorId?: string): Promise<UndoPutawayResponseDto> {
+    return this.idempotency.withIdempotency(
+      warehouseEndpoint('inbound.putaway_undo', dto),
+      dto.idempotencyKey,
+      warehouseRequest(dto, actorId),
+      async (tx) => {
+        const puts: PutawayBatchResponseDto[] = [];
+
+        for (const key of new Set(dto.putawayKeys)) {
+          const saved = await this.idempotency.readResponse<PutawayBatchResponseDto>(
+            warehouseEndpoint('inbound.putaway_batch', dto),
+            key,
+            tx,
+          );
+
+          if (!saved) throw new NotFoundError('되돌릴 적치를 찾을 수 없어요');
+
+          puts.push(saved);
+        }
+
+        const logs = wmsTables.inboundWorkLogs;
+        const workLogIds = puts.flatMap((put) => put.workLogIds);
+        const displaced = puts.flatMap((put) => put.displaced ?? []);
+        const movedEventIds = displaced.flatMap(({ eventId }) => (eventId ? [eventId] : []));
+        const putLogs = await tx
+          .select({ id: logs.id, eventId: logs.eventId, skuId: logs.skuId, toLocationId: logs.toLocationId })
+          .from(logs)
+          .where(inArray(logs.id, workLogIds));
+
+        await withStockEventEdits(
+          tx,
+          {
+            eventIds: [...putLogs.flatMap(({ eventId }) => (eventId ? [eventId] : [])), ...movedEventIds],
+            work: '적치 취소',
+            actorId,
+          },
+          () =>
+            this.receiptKernel.undoPutaways(
+              { workLogIds, movedEventIds, actorId: actorId && UUID_PATTERN.test(actorId) ? actorId : undefined },
+              tx,
+            ),
+        );
+
+        const remembered = puts.flatMap((put) => {
+          const log = put.usualShelfSet ? putLogs.find((it) => it.id === put.workLogIds[0]) : undefined;
+
+          return log?.skuId && log.toLocationId ? [{ skuId: log.skuId, from: log.toLocationId, to: null }] : [];
+        });
+        const shelves = [
+          ...remembered,
+          ...displaced
+            .filter((it) => it.usualShelfChanged)
+            .map((it) => ({ skuId: it.skuId, from: it.toLocationId, to: it.previousShelfId })),
+        ];
+
+        if (shelves.length > 0) {
+          await lockSkuShelves(
+            tx,
+            shelves.map((it) => it.skuId),
+          );
+        }
+
+        for (const shelf of shelves) {
+          await restoreUsualShelf(tx, { ...shelf, actorId });
+        }
+
+        return { success: true };
+      },
+      tx,
+      { rememberRejection: true },
     );
   }
 

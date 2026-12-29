@@ -67,7 +67,7 @@ export function useFocusBack() {
 }
 
 /** 입력 칸과 버튼만 Tab 으로 돈다. 창이 잠긴 동안에는 창 밖의 처리 내역 확인으로 갈 수 있게 놓아준다. */
-function useTabTrap(box: RefObject<HTMLElement | null>, on: boolean) {
+export function useTabTrap(box: RefObject<HTMLElement | null>, on: boolean) {
   useEffect(() => {
     if (!on) {
       return;
@@ -86,7 +86,7 @@ function useTabTrap(box: RefObject<HTMLElement | null>, on: boolean) {
 }
 
 /** 켜면 포커스를 창 안에 가두고, 닫히면 있던 자리로 돌린다. 스캐너의 Enter 는 어디에 있든 삼킨다. */
-function useFocusTrap(box: RefObject<HTMLElement | null>, on: boolean) {
+export function useFocusTrap(box: RefObject<HTMLElement | null>, on: boolean) {
   const [before] = useState(() => document.activeElement);
 
   useEffect(() => {

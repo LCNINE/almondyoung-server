@@ -115,6 +115,39 @@ export class WarehouseShelvesDto {
   items: WarehouseShelfItemDto[];
 }
 
+export class ShelfOccupantDto {
+  @ApiProperty()
+  skuId: string;
+
+  @ApiProperty()
+  skuName: string;
+
+  @ApiProperty({ type: String, nullable: true, description: '상품 묶음 이름' })
+  productName: string | null;
+
+  @ApiProperty({ description: '이 선반의 정상 재고. 자리만 정해져 있으면 0' })
+  quantity: number;
+
+  @ApiProperty({ description: '이 상품의 정해진 선반이다' })
+  isUsual: boolean;
+}
+
+export class OccupiedShelfDto {
+  @ApiProperty()
+  locationId: string;
+
+  @ApiProperty()
+  locationCode: string;
+
+  @ApiProperty({ type: [ShelfOccupantDto], description: '재고가 있거나 자리가 정해진 상품, 수량 많은 순' })
+  products: ShelfOccupantDto[];
+}
+
+export class ShelfOccupantsDto {
+  @ApiProperty({ type: [OccupiedShelfDto] })
+  items: OccupiedShelfDto[];
+}
+
 export class LocationHistoryItemDto {
   @ApiProperty()
   eventId: string;

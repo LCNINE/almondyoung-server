@@ -29,7 +29,9 @@ export const isShelfChange = ({ path }: Pick<StoredOperation, 'path'>) =>
 
 /** 결과를 몰라도 출고 상자 스캔은 막지 않는 작업 */
 export const isApartFromBox = (op: Pick<StoredOperation, 'path'>) =>
-  isShelfChange(op) || op.path === '/inbound/putaway/batch';
+  isShelfChange(op) ||
+  op.path === '/inbound/putaway/batch' ||
+  op.path === '/inbound/putaway/undo';
 
 export const AreaContext = createContext<WorkAreaState>({
   operations: [],

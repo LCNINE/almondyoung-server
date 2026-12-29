@@ -21,6 +21,8 @@ import {
   ReturnInboundDto,
   CancelInboundDto,
   CancelPutawayDto,
+  UndoPutawayDto,
+  UndoPutawayResponseDto,
   UpdateInboundLineMemoDto,
   PutawayResponseDto,
 } from '../dto/simple-inbound.dto';
@@ -336,6 +338,23 @@ export class InboundController {
   ) {
     const actorId = warehouseOperationContext(dto, user, headerKey) ?? warehouseActorId(user);
     return this.inboundService.cancelPutaway(dto, undefined, actorId);
+  }
+
+  @RequirePermission('inventory.stock.operate')
+  @Post('putaway/undo')
+  @ApiOperation({ summary: '묶음 적치 되돌리기: 적치와 함께 옮긴 상품·바꾼 정해진 선반까지 한 번에 되돌린다' })
+  @ApiResponse({ status: 201, type: UndoPutawayResponseDto })
+  @ApiResponse({ status: 400, description: '오늘 적치가 아님' })
+  @ApiResponse({ status: 403, description: '재고 현장 작업 권한이 없습니다.' })
+  @ApiResponse({ status: 404, description: '되돌릴 적치를 찾을 수 없음' })
+  @ApiResponse({ status: 409, description: '이미 취소함 · 선반 잔량 부족' })
+  async undoPutaway(
+    @Body() dto: UndoPutawayDto,
+    @User() user?: WarehouseActor,
+    @Headers('idempotency-key') headerKey?: string,
+  ): Promise<UndoPutawayResponseDto> {
+    const actorId = warehouseOperationContext(dto, user, headerKey) ?? warehouseActorId(user);
+    return this.inboundService.undoPutaway(dto, undefined, actorId);
   }
 
   @RequirePermission('inventory.stock.read')

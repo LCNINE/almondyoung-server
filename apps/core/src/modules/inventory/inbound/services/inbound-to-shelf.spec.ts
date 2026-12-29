@@ -291,4 +291,24 @@ describe('InboundService 적치', () => {
     await expect(service.putawayBatchFromOrigin(batch({ lines }))).rejects.toBeInstanceOf(BadRequestError);
     expect(withIdempotency).not.toHaveBeenCalled();
   });
+
+  it('옮길 상품이 없으면 함께 잠글 것을 넘기지 않고 응답에도 싣지 않는다', async () => {
+    const { service, putawayLines } = build();
+
+    const result = await service.putawayBatchFromOrigin(batch({ displaced: [] }));
+
+    expect(putawayLines.mock.calls[0]).toHaveLength(2);
+    expect(result).not.toHaveProperty('displaced');
+  });
+
+  it.each([
+    ['같은 상품을 두 번', [SKU_B, SKU_B.toUpperCase()].map((skuId) => ({ skuId, toLocationId: LINE_A, quantity: 1 }))],
+    ['두 상품을 한 선반으로', [SKU_A, SKU_B].map((skuId) => ({ skuId, toLocationId: LINE_A, quantity: 1 }))],
+    ['지금 선반으로', [{ skuId: SKU_B, toLocationId: SHELF, quantity: 1 }]],
+  ])('%s 옮기려 하면 아무것도 하지 않고 400', async (_label, displaced) => {
+    const { service, withIdempotency } = build();
+
+    await expect(service.putawayBatchFromOrigin(batch({ displaced }))).rejects.toBeInstanceOf(BadRequestError);
+    expect(withIdempotency).not.toHaveBeenCalled();
+  });
 });
