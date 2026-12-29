@@ -2746,30 +2746,31 @@ it('관리 주문 B에서 뒤로 A로 가면 초안을 보존하고 작업대 �
   window.history.replaceState({}, '', '/');
 });
 
-it.each([
-  ['앞으로', () => window.history.forward()],
-  ['뒤로', () => window.history.back()],
-])(
-  '저장 전 작업 입력이 있을 때 %s 가기를 취소하면 그 주문과 입력이 그대로 남는다',
-  async (_, go) => {
-    window.history.replaceState({}, '', '/cs/management?orderId=so-1');
-    mockSearchParams = 'orderId=so-1';
+describe('저장 전 작업 입력이 있을 때 뒤로·앞으로 가기', () => {
+  // jsdom 에는 Navigation API 가 없다. 브라우저처럼 이동하기 전에 navigate 를 보내고 취소 여부를 본다.
+  function traverse(navigation: EventTarget, url: string, cancelable = true) {
+    const event = Object.assign(new Event('navigate', { cancelable }), {
+      navigationType: 'traverse',
+      destination: { url: new URL(url, window.location.href).href },
+    });
+    navigation.dispatchEvent(event);
+
+    return event.defaultPrevented ? 'stay' : 'go';
+  }
+
+  async function openWithInput(answer: boolean) {
+    const navigation = new EventTarget();
+    Object.defineProperty(window, 'navigation', {
+      configurable: true,
+      value: navigation,
+    });
+    HTMLElement.prototype.scrollIntoView = jest.fn();
+    window.history.replaceState({}, '', '/cs/management?orderId=so-2');
+    mockSearchParams = 'orderId=so-2';
     mockGetSalesOrder.mockImplementation(async (id) => ({
       ...twoLineOrder(),
       id,
     }));
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
-    const show = () => (
-      <QueryClientProvider client={client}>
-        <CsOrderLookup management />
-      </QueryClientProvider>
-    );
-    // 라우터는 이 화면보다 먼저 popstate 를 듣는다
-    const routerPop = jest.fn();
-    window.addEventListener('popstate', routerPop);
-    HTMLElement.prototype.scrollIntoView = jest.fn();
     const permission = jest
       .spyOn(permissionHooks, 'usePermissions')
       .mockReturnValue({
@@ -2777,18 +2778,16 @@ it.each([
         roles: [],
         permissions: new Set(['order.order.edit', 'order.order.cancel']),
       });
-    const confirm = jest.spyOn(window, 'confirm').mockReturnValue(false);
-    const view = render(show());
-
-    fireEvent.change(await screen.findByLabelText('테스트 연락 초안'), {
-      target: { value: '첫 주문 연락' },
-    });
-    window.history.pushState({}, '', '/cs/management?orderId=so-2');
-    window.history.pushState({}, '', '/cs/management?orderId=so-3');
-    window.history.back();
-    await waitFor(() => expect(window.location.search).toBe('?orderId=so-2'));
-    mockSearchParams = 'orderId=so-2';
-    view.rerender(show());
+    const confirm = jest.spyOn(window, 'confirm').mockReturnValue(answer);
+    const view = render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <CsOrderLookup management />
+      </QueryClientProvider>
+    );
     const open = await screen.findByRole<HTMLButtonElement>('button', {
       name: '상품 취소하기',
     });
@@ -2799,24 +2798,55 @@ it.each([
         document.getElementById('cs-cancel-line') as HTMLElement
       ).getByRole<HTMLInputElement>('spinbutton', { name: '수량' });
     fireEvent.change(quantity(), { target: { value: '2' } });
-    routerPop.mockClear();
 
-    go();
-    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
-    await new Promise((resolve) => setTimeout(resolve, 50));
-
-    expect(confirm.mock.calls[0][0]).toContain('취소 입력');
-    expect(window.location.search).toBe('?orderId=so-2');
-    expect(routerPop).not.toHaveBeenCalled();
-    expect(quantity().value).toBe('2');
-
-    window.removeEventListener('popstate', routerPop);
-    confirm.mockRestore();
-    permission.mockRestore();
-    view.unmount();
-    window.history.replaceState({}, '', '/');
+    return {
+      navigation,
+      confirm,
+      quantity,
+      close: () => {
+        view.unmount();
+        confirm.mockRestore();
+        permission.mockRestore();
+        Reflect.deleteProperty(window, 'navigation');
+        window.history.replaceState({}, '', '/');
+      },
+    };
   }
-);
+
+  it('다른 주문으로 가기를 거절하면 이동 자체를 취소하고 입력을 남긴다', async () => {
+    const page = await openWithInput(false);
+
+    expect(traverse(page.navigation, '/cs/management?orderId=so-1')).toBe(
+      'stay'
+    );
+    expect(page.confirm).toHaveBeenCalledTimes(1);
+    expect(page.confirm.mock.calls[0][0]).toContain('(취소 입력)이 버려집니다');
+    expect(page.quantity().value).toBe('2');
+    page.close();
+  });
+
+  it('허용하면 막지 않고, 같은 주문 안의 이동과 화면 밖 이동은 여기서 묻지 않는다', async () => {
+    const page = await openWithInput(true);
+
+    expect(
+      traverse(page.navigation, '/cs/management?orderId=so-2&csCaseId=c1')
+    ).toBe('go');
+    expect(traverse(page.navigation, '/order/history')).toBe('go');
+    expect(page.confirm).not.toHaveBeenCalled();
+
+    expect(traverse(page.navigation, '/cs/management?orderId=so-1')).toBe('go');
+    expect(page.confirm).toHaveBeenCalledTimes(1);
+    page.close();
+  });
+
+  it('화면이 닫히면 더 듣지 않는다', async () => {
+    const page = await openWithInput(false);
+    page.close();
+    page.confirm.mockClear();
+
+    expect(traverse(page.navigation, '/cs/management?orderId=so-1')).toBe('go');
+  });
+});
 
 describe('메뉴로 옮겨 갈 때의 관리 초안', () => {
   function searchMenu(title: string) {

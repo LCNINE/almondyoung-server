@@ -1741,6 +1741,11 @@ function CsOrderLookupWithUser(props: CsOrderLookupProps) {
   );
 }
 
+type TraverseEvent = Event & {
+  navigationType: string;
+  destination: { url: string };
+};
+
 function CsOrderLookupInner({
   management = false,
   rightRail,
@@ -1836,7 +1841,6 @@ function CsOrderLookupInner({
   workStatusRef.current = workStatus;
   const orderIdRef = useRef(orderId);
   orderIdRef.current = orderId;
-  const orderEntry = useRef<{ state: unknown; href: string } | null>(null);
   const currentWorkStatus = workStatus[orderId] ?? {};
   const workDirty = Object.values(currentWorkStatus).some(
     (status) => status?.dirty
@@ -1947,7 +1951,7 @@ function CsOrderLookupInner({
     if (
       decision.kind === 'confirm' &&
       !window.confirm(
-        `${decision.labels.join('·')}이 버려집니다. 다른 주문을 여시겠습니까?`
+        `저장하지 않은 내용(${decision.labels.join('·')})이 버려집니다. 다른 주문을 여시겠습니까?`
       )
     ) {
       return false;
@@ -2068,6 +2072,7 @@ function CsOrderLookupInner({
       },
     });
     backGuard.current = guard;
+    const navigation = (window as { navigation?: EventTarget }).navigation;
 
     const onPopState = () => {
       const nextOrderId =
@@ -2078,7 +2083,7 @@ function CsOrderLookupInner({
           window.location.pathname === '/cs') &&
         nextOrderId !== orderIdRef.current
       )
-        return; // 주문 전환은 아래 onOrderPop 이 먼저 처리했다
+        return; // 주문 전환은 아래 onTraverse 가 먼저 물었다
 
       const baseline = firstDirtyHref.current;
       const sameCsPage =
@@ -2099,29 +2104,30 @@ function CsOrderLookupInner({
       }
       guard.onPopState();
     };
-    // 취소하면 라우터가 이 이동을 모르게 하고 주소만 되돌린다. 라우터가 먼저 다른 주문을 그리면 입력이 사라진다.
-    const onOrderPop = (event: PopStateEvent) => {
-      const here = new URL(window.location.href);
+    // popstate 때는 라우터가 이미 새 주문을 그렸다. 이동하기 전에 묻고, 취소하면 이력도 그대로 둔다.
+    const onTraverse = (event: Event) => {
+      const move = event as TraverseEvent;
+      if (!management || move.navigationType !== 'traverse' || !move.cancelable)
+        return;
+
+      const next = new URL(move.destination.url);
       if (
-        !management ||
-        (here.pathname !== '/cs/management' && here.pathname !== '/cs') ||
-        (here.searchParams.get('orderId') ?? '') === orderIdRef.current ||
-        confirmOrderSwitch()
+        next.origin !== window.location.origin ||
+        (next.pathname !== '/cs/management' && next.pathname !== '/cs') ||
+        (next.searchParams.get('orderId') ?? '') === orderIdRef.current
       )
         return;
 
-      event.stopImmediatePropagation();
-      const entry = orderEntry.current;
-      if (entry) window.history.pushState(entry.state, '', entry.href);
+      if (!confirmOrderSwitch()) move.preventDefault();
     };
     const onLeave = () => guard.left();
-    window.addEventListener('popstate', onOrderPop, true);
+    navigation?.addEventListener('navigate', onTraverse);
     window.addEventListener('popstate', onPopState);
     window.addEventListener('pagehide', onLeave);
     window.addEventListener('beforeunload', onLeave);
 
     return () => {
-      window.removeEventListener('popstate', onOrderPop, true);
+      navigation?.removeEventListener('navigate', onTraverse);
       window.removeEventListener('popstate', onPopState);
       window.removeEventListener('pagehide', onLeave);
       window.removeEventListener('beforeunload', onLeave);
@@ -2136,12 +2142,6 @@ function CsOrderLookupInner({
     if (!dirty) firstDirtyHref.current = null;
     backGuard.current?.sync(dirty);
   }, [dirty]);
-
-  useEffect(() => {
-    const here = new URL(window.location.href);
-    if ((here.searchParams.get('orderId') ?? '') !== orderId) return;
-    orderEntry.current = { state: window.history.state, href: here.href };
-  });
 
   useEffect(() => {
     if (!dirty) return;
