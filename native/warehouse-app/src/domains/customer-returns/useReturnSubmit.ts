@@ -7,20 +7,14 @@ import {
   recordInspection,
 } from './api';
 import { afterArrival, arrivalBody, inspectionBody, type Tally } from './tally';
+import {
+  afterSentArrival,
+  sentReturns,
+  settleSent,
+  type SentReturn,
+  type SubmitStep,
+} from './sentReturns';
 import type { ReturnView } from './types';
-
-type ArrivalBody = Parameters<typeof recordArrival>[2];
-type InspectionBody = Parameters<typeof recordInspection>[2];
-
-type Step =
-  | {
-      stage: 'arrival';
-      body: ArrivalBody;
-      then: 'inspect' | 'short';
-      tally: Tally;
-      onArrived: (next: Tally) => void;
-    }
-  | { stage: 'inspection'; body: InspectionBody; view: ReturnView };
 
 export type SubmitPending =
   { stage: 'arrival'; then: 'inspect' | 'short' } | { stage: 'inspection' };
@@ -38,7 +32,7 @@ export type SubmitResult =
 
 const arrivalsInFlight = new Map<string, string>();
 
-function pendingOf(step: Step): SubmitPending {
+function pendingOf(step: SubmitStep): SubmitPending {
   return step.stage === 'arrival'
     ? { stage: 'arrival', then: step.then }
     : { stage: 'inspection' };
@@ -46,7 +40,8 @@ function pendingOf(step: Step): SubmitPending {
 
 export function useReturnSubmit(
   opened: ReturnView,
-  warehouseId: string
+  warehouseId: string,
+  { remember = false }: { remember?: boolean } = {}
 ): {
   view: ReturnView;
   busy: boolean;
@@ -56,29 +51,49 @@ export function useReturnSubmit(
     then: 'inspect' | 'short',
     onArrived: (next: Tally) => void
   ): Promise<SubmitResult>;
-  retry(): Promise<SubmitResult>;
+  retry(onArrived?: (next: Tally) => void): Promise<SubmitResult>;
 } {
   const api = useApiClient();
+  const [sent] = useState(() =>
+    remember ? sentReturns.get(opened.id) : undefined
+  );
   const [idempotencyKey] = useState(
-    () => arrivalsInFlight.get(opened.id) ?? crypto.randomUUID()
+    () =>
+      sent?.idempotencyKey ??
+      arrivalsInFlight.get(opened.id) ??
+      crypto.randomUUID()
   );
   const [view, setView] = useState(opened);
   const [busy, setBusy] = useState(false);
-  const [pending, setPending] = useState<SubmitPending | null>(null);
+  const [pending, setPending] = useState<SubmitPending | null>(
+    sent?.command ? pendingOf(sent.command) : null
+  );
   const inFlight = useRef(false);
-  const unresolved = useRef<Step | null>(null);
+  const unresolved = useRef<SubmitStep | null>(sent?.command ?? null);
 
-  const keep = (step: Step | null) => {
+  const keep = (step: SubmitStep | null) => {
     unresolved.current = step;
     setPending(step && pendingOf(step));
   };
 
-  const fail = async (error: unknown, step: Step): Promise<SubmitResult> => {
+  const settle = (
+    step: SubmitStep,
+    change: (sent: SentReturn) => SentReturn | null
+  ) => {
+    if (remember) settleSent(opened.id, step, change);
+  };
+
+  const fail = async (
+    error: unknown,
+    step: SubmitStep
+  ): Promise<SubmitResult> => {
     if (isUncertainWrite(error)) {
       keep(step);
 
       return { kind: 'uncertain' };
     }
+
+    settle(step, (sent) => ({ ...sent, command: null }));
 
     try {
       return {
@@ -91,12 +106,22 @@ export function useReturnSubmit(
     }
   };
 
-  const send = async (first: Step): Promise<SubmitResult> => {
+  const send = async (first: SubmitStep): Promise<SubmitResult> => {
     inFlight.current = true;
     setBusy(true);
     keep(null);
 
     let step = first;
+
+    if (remember) {
+      sentReturns.set(opened.id, {
+        view: step.stage === 'inspection' ? step.view : view,
+        tally: step.tally,
+        command: step,
+        idempotencyKey:
+          sentReturns.get(opened.id)?.idempotencyKey ?? idempotencyKey,
+      });
+    }
 
     try {
       if (step.stage === 'arrival') {
@@ -114,13 +139,19 @@ export function useReturnSubmit(
         const next = afterArrival(step.tally);
         step.onArrived(next);
         setView(arrived);
-        if (step.then === 'short') return { kind: 'short' };
+        const inspection: SubmitStep | null =
+          step.then === 'inspect'
+            ? {
+                stage: 'inspection',
+                body: { items: inspectionBody(arrived, next) },
+                view: arrived,
+                tally: next,
+              }
+            : null;
+        settle(step, () => afterSentArrival(arrived, next, inspection));
+        if (!inspection) return { kind: 'short' };
 
-        step = {
-          stage: 'inspection',
-          body: { items: inspectionBody(arrived, next) },
-          view: arrived,
-        };
+        step = inspection;
       }
 
       try {
@@ -128,6 +159,8 @@ export function useReturnSubmit(
       } catch (error) {
         return await fail(error, step);
       }
+
+      settle(step, () => null);
 
       return { kind: 'done', view: step.view, items: step.body.items };
     } finally {
@@ -161,13 +194,19 @@ export function useReturnSubmit(
       stage: 'inspection',
       body: { items: inspectionBody(view, tally) },
       view,
+      tally,
     });
   };
 
-  const retry = async (): Promise<SubmitResult> => {
-    if (inFlight.current || !unresolved.current) return { kind: 'ignored' };
+  const retry = async (
+    onArrived?: (next: Tally) => void
+  ): Promise<SubmitResult> => {
+    const step = unresolved.current;
+    if (inFlight.current || !step) return { kind: 'ignored' };
 
-    return send(unresolved.current);
+    return send(
+      onArrived && step.stage === 'arrival' ? { ...step, onArrived } : step
+    );
   };
 
   return { view, busy, pending, submit, retry };

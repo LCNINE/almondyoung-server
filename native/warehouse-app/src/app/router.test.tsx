@@ -163,6 +163,28 @@ describe('router guard integration (스테이션)', () => {
     expect(screen.queryByText('Almond WMS')).toBeNull();
   });
 
+  it('4 를 누르면 겉 화면 없이 반품 화면이고, 반품 적치 화면은 그대로 열린다', async () => {
+    const { session, setAuthed } = makeStub();
+    setAuthed(true);
+    const router = renderApp(session);
+    await screen.findByRole('navigation', { name: '메뉴' });
+    fireEvent.keyDown(window, { key: '4' });
+
+    expect(
+      await screen.findByRole('heading', { name: '반품 0건' })
+    ).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/returns');
+    expect(screen.queryByRole('navigation', { name: '작업' })).toBeNull();
+
+    await act(() => router.navigate({ to: '/returns/putaway' }));
+
+    expect(router.state.location.pathname).toBe('/returns/putaway');
+    expect(
+      await screen.findByRole('navigation', { name: '작업' })
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '반품 0건' })).toBeNull();
+  });
+
   it('메뉴 화면에서 찍은 바코드의 숫자는 메뉴 번호로 받지 않는다', async () => {
     const { session, setAuthed } = makeStub();
     setAuthed(true);

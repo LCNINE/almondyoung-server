@@ -3,6 +3,7 @@ import { getVersion } from '@tauri-apps/api/app';
 import { useNavigate } from '@tanstack/react-router';
 import { useWarehouse } from '../app/warehouse-context';
 import { useHumanKeys } from '../core/hardware/scan/useScanner';
+import { useReceivingReturns } from '../domains/customer-returns/api';
 import { usePutawayRows } from '../stock/putaway';
 import { AccountMenu } from '../station/account/AccountMenu';
 import './ship.css';
@@ -11,7 +12,7 @@ interface MenuItem {
   num: string;
   name: string;
   desc: string;
-  to?: '/ship' | '/stock' | '/stock/putaway';
+  to: '/ship' | '/stock' | '/stock/putaway' | '/returns';
 }
 
 const MENU: MenuItem[] = [
@@ -33,15 +34,27 @@ const MENU: MenuItem[] = [
     desc: '선반에 안 넣은 물건을 넣어요',
     to: '/stock/putaway',
   },
-  { num: '4', name: '반품', desc: '아직 준비 중이에요' },
+  {
+    num: '4',
+    name: '반품',
+    desc: '돌아온 상품을 찍어 입고해요',
+    to: '/returns',
+  },
 ];
 
-const ENABLED = MENU.filter((item) => item.to);
+const NOTHING_LEFT: Partial<Record<MenuItem['to'], string>> = {
+  '/stock/putaway': '선반에 안 넣은 물건이 없어요',
+  '/returns': '받을 반품이 없어요',
+};
 
 export function ShipHome() {
   const navigate = useNavigate();
   const { warehouseId } = useWarehouse();
-  const waiting = usePutawayRows(warehouseId).rows?.length;
+  const waiting: Partial<Record<MenuItem['to'], number>> = {
+    '/stock/putaway': usePutawayRows(warehouseId).rows?.length,
+    '/returns': useReceivingReturns(warehouseId ?? '', { q: '', barcode: '' })
+      .data?.total,
+  };
   const [selected, setSelected] = useState(0);
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
@@ -52,7 +65,7 @@ export function ShipHome() {
   }, []);
 
   const open = (item: MenuItem | undefined) => {
-    if (item?.to) void navigate({ to: item.to });
+    if (item) void navigate({ to: item.to });
   };
   const openRef = useRef(open);
   openRef.current = open;
@@ -65,8 +78,8 @@ export function ShipHome() {
         document.activeElement.blur();
 
       const step = key === 'ArrowDown' ? 1 : -1;
-      setSelected((i) => (i + step + ENABLED.length) % ENABLED.length);
-    } else if (key === 'Enter') openRef.current(ENABLED[selectedRef.current]);
+      setSelected((i) => (i + step + MENU.length) % MENU.length);
+    } else if (key === 'Enter') openRef.current(MENU[selectedRef.current]);
   });
 
   return (
@@ -82,14 +95,12 @@ export function ShipHome() {
         </div>
         <nav aria-label="메뉴" className="flex flex-col gap-3">
           {MENU.map((item) => {
-            const active = item.to !== undefined && ENABLED[selected] === item;
-            const isPutaway = item.to === '/stock/putaway';
+            const active = MENU[selected] === item;
+            const left = waiting[item.to];
             const desc =
-              isPutaway && waiting === 0
-                ? '선반에 안 넣은 물건이 없어요'
-                : item.desc;
+              (left === 0 ? NOTHING_LEFT[item.to] : undefined) ?? item.desc;
 
-            return item.to ? (
+            return (
               <button
                 key={item.num}
                 type="button"
@@ -110,10 +121,10 @@ export function ShipHome() {
                   </span>
                   <span className="text-[15px] text-[#86868b]">{desc}</span>
                 </span>
-                {isPutaway && waiting !== undefined && (
+                {left !== undefined && (
                   <span className="text-[15px] text-[#86868b]">
                     <b className="text-[26px] text-[#1d1d1f]">
-                      {waiting.toLocaleString('ko-KR')}
+                      {left.toLocaleString('ko-KR')}
                     </b>
                     건
                   </span>
@@ -122,24 +133,6 @@ export function ShipHome() {
                   Enter
                 </span>
               </button>
-            ) : (
-              <div
-                key={item.num}
-                aria-disabled="true"
-                className="flex items-center gap-5 px-[22px] py-[18px]"
-              >
-                <span className="flex size-[60px] items-center justify-center rounded-[13px] bg-white text-[28px] font-semibold text-[#b0b0b5]">
-                  {item.num}
-                </span>
-                <span className="flex-1">
-                  <span className="block text-[22px] font-semibold text-[#86868b]">
-                    {item.name}
-                  </span>
-                  <span className="text-[15px] text-[#86868b]">
-                    {item.desc}
-                  </span>
-                </span>
-              </div>
             );
           })}
         </nav>

@@ -3,21 +3,21 @@ import { useApiClient } from '../../core/data/ApiClientProvider';
 import { ApiError, type ApiClient } from '../../core/data/httpClient';
 import type { ReceivingPage, ReturnView } from './types';
 
+type ReceivingFilter = { q: string; barcode: string };
+
 /** GET /admin/customer-return-receiving — 빈 문자열 필터는 쿼리스트링에서 뺀다. */
-export function useReceivingReturns(
+export function receivingReturnsQuery(
+  api: ApiClient,
   warehouseId: string,
-  filter: { q: string; barcode: string }
+  filter: ReceivingFilter
 ) {
-  const api = useApiClient();
-  return useQuery({
+  return {
     queryKey: [
       'customer-return-receiving',
       warehouseId,
       filter.q,
       filter.barcode,
     ],
-    enabled: warehouseId !== '',
-    refetchInterval: 30_000,
     queryFn: () => {
       const qs = new URLSearchParams({ warehouseId });
       if (filter.q) qs.set('q', filter.q);
@@ -26,6 +26,18 @@ export function useReceivingReturns(
         path: `/admin/customer-return-receiving?${qs.toString()}`,
       });
     },
+  };
+}
+
+export function useReceivingReturns(
+  warehouseId: string,
+  filter: ReceivingFilter
+) {
+  const api = useApiClient();
+  return useQuery({
+    ...receivingReturnsQuery(api, warehouseId, filter),
+    enabled: warehouseId !== '',
+    refetchInterval: 30_000,
   });
 }
 

@@ -9,6 +9,8 @@ import { FeedbackProvider } from '../../station/feedback/FeedbackProvider';
 import { StationShell } from '../../station/StationShell';
 import { WarehouseGate } from '../../station/warehouse/WarehouseGate';
 
+const FULL_SCREENS = ['/', '/ship', '/returns'];
+
 export function AuthedLayout() {
   const authed = useIsAuthenticated();
   const navigate = useNavigate();
@@ -34,7 +36,7 @@ export function AuthedLayout() {
   if (!warehouseId) return <WarehouseGate />;
 
   const station = isStationDevice();
-  if (station && (path === '/' || path === '/ship'))
+  if (station && FULL_SCREENS.includes(path))
     return (
       <FeedbackProvider>
         <Outlet />

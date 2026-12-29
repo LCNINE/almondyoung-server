@@ -14,6 +14,7 @@ export interface Tally {
   marks: Marks;
   history: readonly HistoryEntry[];
   current: string | null;
+  aside?: Marks;
 }
 
 export interface TallyRow {
@@ -264,4 +265,49 @@ export function afterArrival(t: Tally): Tally {
     counts: new Map(),
     history: t.history.filter((h) => h.kind === 'mark'),
   };
+}
+
+export function fillTally(view: ReturnView, t: Tally): Tally {
+  if (isClosed(view)) return t;
+
+  return {
+    ...t,
+    counts: new Map(
+      allItems(view)
+        .filter((item) => item.expectedQty > item.arrivedQty)
+        .map((item) => [item.id, item.expectedQty - item.arrivedQty])
+    ),
+  };
+}
+
+export function hasMarks(t: Tally): boolean {
+  return [...t.marks.values(), ...(t.aside?.values() ?? [])].some(
+    (m) => m.rejected + m.held > 0
+  );
+}
+
+export function setMarksAside(view: ReturnView, t: Tally): Tally {
+  const aside = t.aside ?? t.marks;
+
+  return putMarksBack(view, { ...startTally(view), aside });
+}
+
+export function putMarksBack(view: ReturnView, t: Tally): Tally {
+  if (!t.aside || !isComplete(view, t)) return t;
+
+  const { aside, ...rest } = t;
+  const marks = new Map(
+    allItems(view).map((item) => {
+      const wanted = aside.get(item.id) ?? { rejected: 0, held: 0 };
+      const counted = countedOf(item, t);
+      const held = Math.min(wanted.held, counted);
+
+      return [
+        item.id,
+        { rejected: Math.min(wanted.rejected, counted - held), held },
+      ];
+    })
+  );
+
+  return { ...rest, marks };
 }
