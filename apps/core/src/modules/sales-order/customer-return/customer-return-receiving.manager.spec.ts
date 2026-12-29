@@ -2,15 +2,22 @@ import { ConflictError } from '@app/shared';
 import type { PublisherFor } from '@app/events';
 import type { CHANNEL_ORDERS_COMMAND_STREAM, CORE_ORDER_STREAM } from '@packages/event-contracts/streams';
 import type { InventoryCommandService } from '../../inventory/core/services/inventory-command.service';
+import { acquireStockAvailabilityLocks } from '../../inventory/shared/locks/stock-availability-lock';
 import { dbDouble, doubleOf, queryDouble } from './__support__/doubles';
 import type { CustomerExchangeReleaser } from './customer-exchange.releaser';
 import { CustomerReturnReceivingManager } from './customer-return-receiving.manager';
 import type { CustomerReturnReader, CustomerReturnView } from './customer-return.reader';
 
 jest.mock('../common/claim-progress', () => ({ enqueueSalesOrderClaimProgress: jest.fn() }));
+jest.mock('../../inventory/shared/locks/stock-availability-lock', () => ({
+  acquireStockAvailabilityLocks: jest.fn(),
+}));
 jest.mock('./customer-return-transition', () => ({ transitionCustomerReturn: jest.fn().mockResolvedValue(true) }));
 
 describe('CustomerReturnReceivingManager.recordArrival', () => {
+  const stockLocks = jest.mocked(acquireStockAvailabilityLocks);
+  beforeEach(() => stockLocks.mockClear());
+
   const inspection = [{ customerReturnItemId: 'item_1', accepted: 1, rejected: 0, held: 1 }];
   const input = {
     customerReturnId: 'cr_1',
@@ -21,10 +28,10 @@ describe('CustomerReturnReceivingManager.recordArrival', () => {
   };
   const recorded = { idempotencyKey: 'key_1:item_1', customerReturnItemId: 'item_1', quantity: 2 };
 
-  function wire(state: { status: string; recorded?: unknown[]; arrivedQty?: number }) {
+  function wire(state: { status: string; recorded?: unknown[]; arrivedQty?: number; items?: unknown[] }) {
     const reads = [
       [{ id: 'cr_1', salesOrderId: 'so_1', status: state.status, warehouseId: null, csResolution: null }],
-      [{ id: 'item_1', skuId: 'sku_1', expectedQty: 4 }],
+      state.items ?? [{ id: 'item_1', skuId: 'sku_1', expectedQty: 4 }],
       state.recorded ?? [],
       state.arrivedQty ? [{ itemId: 'item_1', qty: state.arrivedQty }] : [],
     ];
@@ -38,11 +45,12 @@ describe('CustomerReturnReceivingManager.recordArrival', () => {
       insert: jest.fn(() => queryDouble([{ id: 'arrival_1' }])),
       update: jest.fn(() => queryDouble([])),
     };
+    const lockAllocationBoxes = jest.fn().mockResolvedValue(undefined);
     const returnReceive = jest.fn().mockResolvedValue({ eventId: 'event_1' });
     const manager = new CustomerReturnReceivingManager(
       dbDouble(trx),
       doubleOf<CustomerReturnReader>({ findById: jest.fn().mockResolvedValue({ status: 'arrived' }) }),
-      doubleOf<InventoryCommandService>({ returnReceive }),
+      doubleOf<InventoryCommandService>({ returnReceive, lockAllocationBoxes }),
       doubleOf<PublisherFor<typeof CORE_ORDER_STREAM>>({}),
       doubleOf<PublisherFor<typeof CHANNEL_ORDERS_COMMAND_STREAM>>({}),
       doubleOf<CustomerExchangeReleaser>({}),
@@ -51,7 +59,7 @@ describe('CustomerReturnReceivingManager.recordArrival', () => {
       .spyOn(manager, 'recordInspection')
       .mockResolvedValue(doubleOf<CustomerReturnView>({ status: 'held' }));
 
-    return { manager, trx, returnReceive, inspect };
+    return { manager, trx, returnReceive, lockAllocationBoxes, inspect };
   }
 
   it('화면이 알던 수량과 다르면 아무것도 쓰지 않는다', async () => {
@@ -75,6 +83,44 @@ describe('CustomerReturnReceivingManager.recordArrival', () => {
     expect(await manager.recordArrival({ ...input, inspection })).toEqual({ status: 'held' });
     expect(trx.insert).toHaveBeenCalledTimes(1);
     expect(inspect).toHaveBeenCalledWith({ customerReturnId: 'cr_1', items: inspection, actorId: 'u_1' }, trx);
+  });
+
+  it('검수까지 하면 첫 도착을 적기 전에 양품이 늘 상자를, 그다음 재고를 한꺼번에 잠근다', async () => {
+    const { manager, trx, returnReceive, lockAllocationBoxes } = wire({
+      status: 'expected',
+      items: [
+        { id: 'item_1', skuId: 'sku_1', expectedQty: 2 },
+        { id: 'item_2', skuId: 'sku_2', expectedQty: 1 },
+      ],
+    });
+
+    await manager.recordArrival({
+      ...input,
+      warehouseId: 'W_1',
+      items: [...input.items, { customerReturnItemId: 'item_2', quantity: 1, knownArrivedQty: 0 }],
+      inspection: [...inspection, { customerReturnItemId: 'item_2', accepted: 0, rejected: 1, held: 0 }],
+    });
+
+    const sku1 = { skuId: 'sku_1', warehouseId: 'w_1' };
+    const sku2 = { skuId: 'sku_2', warehouseId: 'w_1' };
+    expect(lockAllocationBoxes.mock.calls).toEqual([[[{ ...sku1, delta: 1 }], trx]]);
+    expect(stockLocks).toHaveBeenCalledTimes(1);
+    expect(stockLocks).toHaveBeenCalledWith(trx, [sku1, sku2]);
+    const order = [lockAllocationBoxes, stockLocks, trx.insert, returnReceive].map(
+      (step) => step.mock.invocationCallOrder[0],
+    );
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(returnReceive).toHaveBeenCalledWith(expect.objectContaining(sku1), trx);
+  });
+
+  it('도착만 적으면 상자를 미리 잠그지 않는다', async () => {
+    const { manager, lockAllocationBoxes, returnReceive } = wire({ status: 'expected' });
+
+    await manager.recordArrival(input);
+
+    expect(returnReceive).toHaveBeenCalledTimes(1);
+    expect(lockAllocationBoxes).not.toHaveBeenCalled();
+    expect(stockLocks).not.toHaveBeenCalled();
   });
 
   it('검수가 거절되면 도착 요청도 거절해 트랜잭션을 되돌린다', async () => {

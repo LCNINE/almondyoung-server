@@ -7,6 +7,7 @@ import { BadRequestError, ConflictError, NotFoundError } from '@app/shared';
 import { CHANNEL_ORDERS_COMMAND_STREAM, CORE_ORDER_STREAM } from '@packages/event-contracts/streams';
 import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
 import { InventoryCommandService } from '../../inventory/core/services/inventory-command.service';
+import { acquireStockAvailabilityLocks } from '../../inventory/shared/locks/stock-availability-lock';
 import { enqueueSalesOrderClaimProgress } from '../common/claim-progress';
 import {
   readReceivingWarehouseFacts,
@@ -82,6 +83,8 @@ export class CustomerReturnReceivingManager {
   ) {}
 
   async recordArrival(input: RecordCustomerReturnArrivalInput, tx?: DbTx): Promise<CustomerReturnView> {
+    const warehouseId = input.warehouseId.toLowerCase();
+
     return this.dbService.run(async (trx) => {
       const record = await this.lockReturn(trx, input.customerReturnId);
       const receivable = record.status === 'expected' || record.status === 'arrived';
@@ -102,7 +105,7 @@ export class CustomerReturnReceivingManager {
         throw new BadRequestError(`Arrival quantity must be a positive integer: ${invalid.customerReturnItemId}`);
       }
       if (receivable) {
-        await this.assertReceivingWarehouse(trx, record, input.warehouseId);
+        await this.assertReceivingWarehouse(trx, record, warehouseId);
       }
 
       const itemById = new Map((await this.loadItems(trx, record.id)).map((item) => [item.id, item]));
@@ -145,6 +148,23 @@ export class CustomerReturnReceivingManager {
         });
       }
 
+      // 잠금 순서는 상자 → 재고다. 도착이 재고를 먼저 잠그므로 검수로 배정이 바뀔 상자를 그 앞에서 잠근다
+      if (input.inspection && fresh.length > 0) {
+        const changes = input.inspection.flatMap(({ customerReturnItemId, accepted }) => {
+          const item = itemById.get(customerReturnItemId);
+
+          return item ? [{ skuId: item.skuId, warehouseId, delta: accepted }] : [];
+        });
+        await this.inventoryCommand.lockAllocationBoxes(
+          changes.filter(({ delta }) => delta > 0),
+          trx,
+        );
+        await acquireStockAvailabilityLocks(
+          trx,
+          changes.map(({ skuId }) => ({ skuId, warehouseId })),
+        );
+      }
+
       const now = new Date();
       for (const item of fresh) {
         const target = itemById.get(item.customerReturnItemId);
@@ -165,7 +185,7 @@ export class CustomerReturnReceivingManager {
         const { eventId } = await this.inventoryCommand.returnReceive(
           {
             skuId: target.skuId,
-            warehouseId: input.warehouseId,
+            warehouseId,
             quantity: item.quantity,
             idempotencyKey: `customer-return-arrival:${row.id}`,
             occurredAt: now,
@@ -184,7 +204,7 @@ export class CustomerReturnReceivingManager {
           id: record.id,
           from: ['expected'],
           to: 'arrived',
-          set: { warehouseId: input.warehouseId, arrivedAt: now },
+          set: { warehouseId, arrivedAt: now },
         });
         if (!moved) throw new ConflictError(`Customer return ${record.id} changed while recording arrival`);
         await enqueueSalesOrderClaimProgress(this.coreOrders, trx, {

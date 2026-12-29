@@ -12,6 +12,7 @@ import {
   wireLogistics,
 } from '../../fulfillment/services/__support__';
 import { seedWorld, World } from '../../fulfillment/order-progress/__support__/order-progress.fixtures';
+import { addOrder } from '../../fulfillment/stock-allocation/__support__/allocation-world';
 import { seedComponentSku, seedDeliveredLine } from '../line-quantities/__support__/claim-facts.fixtures';
 import { seedSupplierShare } from '../line-quantities/__support__/shipment-facts.fixtures';
 import { LineCompositionManager } from '../../product-matching/line-composition/line-composition.manager';
@@ -43,7 +44,8 @@ describeIfDb('CustomerReturnReceivingManager — 반품 도착·검수 (K8 PR6)'
   jest.setTimeout(120_000);
   const { sql: client, db } = makeDb(DATABASE_URL as string);
   const dbService = makeDbService(db);
-  const { command, location, shipmentReservations, allocationSettler } = wireLogistics(dbService);
+  const wired = wireLogistics(dbService);
+  const { command, location, shipmentReservations, allocationSettler } = wired;
   afterAll(async () => {
     await client.end();
   });
@@ -1284,6 +1286,85 @@ describeIfDb('CustomerReturnReceivingManager — 반품 도착·검수 (K8 PR6)'
         expect(await stockEventsOf(tx, w.skuId, ['RETURN_RECEIVE'])).toHaveLength(0);
         expect(await ledgerQty(tx, w.skuId, w.warehouseId, 'RETURNED')).toBe(0);
       });
+    });
+
+    // 두 연결이 서로를 봐야 해 커밋한다. 원장 이벤트는 지우지 않으므로 이 창고·SKU 의 행은 남는다
+    it('같은 SKU 를 기다리는 상자가 있을 때 입고와 겹쳐도 교착 없이 둘 다 끝난다', async () => {
+      const { w, s, inboundLocationId, box } = await db.transaction(async (tx) => {
+        const w = await seedWorld(tx);
+        const s = await seed(tx, w);
+        const inbound = await location.getSystemLocationByRole(w.warehouseId, 'inbound_default', tx);
+        const box = await addOrder(
+          tx,
+          wired,
+          { ...w, locationId: inbound.id },
+          { qty: 3, discoveredAt: '2026-01-01T00:00:00.000Z' },
+        );
+
+        return { w, s, inboundLocationId: inbound.id, box };
+      });
+      const { manager } = wire();
+      const returning = makeDb(DATABASE_URL as string);
+      const inbound = makeDb(DATABASE_URL as string);
+      const [{ pid }] = await inbound.sql<{ pid: number }[]>`select pg_backend_pid()::int as pid`;
+      const waitUntilBlocked = async () => {
+        const deadline = Date.now() + 5_000;
+
+        while (Date.now() < deadline) {
+          const [{ blocked }] = await client<{ blocked: boolean }[]>`
+            select cardinality(pg_blocking_pids(${pid}::int)) > 0 as blocked`;
+          if (blocked) return;
+
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+
+        throw new Error('입고가 잠금에서 기다리지 않았다');
+      };
+      let receiving: Promise<unknown> = Promise.resolve();
+      const { command: actual } = wireLogistics(dbService);
+      // 반품이 도착을 적은 직후, 검수하기 전에 같은 SKU 의 입고가 끼어든다
+      const spy = jest.spyOn(command, 'returnReceive').mockImplementation(async (input, tx) => {
+        const received = await actual.returnReceive(input, tx);
+        receiving = inbound.db.transaction((other) =>
+          actual.receive(
+            {
+              skuId: w.skuId,
+              toWarehouseId: w.warehouseId,
+              toLocationId: inboundLocationId,
+              quantity: 1,
+              idempotencyKey: `return-overlap-${randomUUID()}`,
+            },
+            other,
+          ),
+        );
+        receiving.catch(() => undefined);
+        await waitUntilBlocked();
+
+        return received;
+      });
+
+      try {
+        const view = await returning.db.transaction((tx) =>
+          finish(manager, tx, s, w.warehouseId, { itemId: s.itemOf(w.skuId), accepted: 2 }),
+        );
+        await receiving;
+
+        expect(view.status).toBe('inspected');
+        const reserved = await db
+          .select({ quantity: wmsTables.stockReservations.quantity })
+          .from(wmsTables.stockReservations)
+          .where(
+            and(
+              eq(wmsTables.stockReservations.shipmentLineId, box.lineId),
+              eq(wmsTables.stockReservations.status, 'confirmed'),
+            ),
+          );
+        expect(reserved.reduce((sum, row) => sum + row.quantity, 0)).toBe(3);
+      } finally {
+        spy.mockRestore();
+        await Promise.allSettled([receiving]);
+        await Promise.all([returning.sql.end(), inbound.sql.end()]);
+      }
     });
   });
 });
