@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { useApiClient } from '../core/data/ApiClientProvider';
 import { errorMessage } from '../core/data/errorMessage';
 import { useScanner } from '../core/hardware/scan/useScanner';
@@ -9,7 +10,9 @@ import {
 } from '../domains/customer-returns/api';
 import { KIND_LABEL } from '../domains/customer-returns/outcome';
 import type { ReceivingItem } from '../domains/customer-returns/types';
+import { useReturnGoods } from '../domains/inbound/returnGoods';
 import { useFeedback } from '../station/feedback/FeedbackProvider';
+import { barPanelOpen } from '../station/useStationKeys';
 import { ReturnFrame } from './ReturnFrame';
 import { ReturnScanInput } from './ReturnScanInput';
 
@@ -45,6 +48,8 @@ export function ReturnPick({
   const busy = useRef(false);
   const left = useRef(false);
   const list = useReceivingReturns(warehouseId, filter);
+  const goods = useReturnGoods(warehouseId).data?.items ?? [];
+  const goodsQty = goods.reduce((sum, { quantity }) => sum + quantity, 0);
   const items = list.data?.items ?? [];
   const total = list.data?.total ?? 0;
   const filtered = filter.q !== '' || filter.barcode !== '';
@@ -88,8 +93,10 @@ export function ReturnPick({
       retry: false,
     });
 
-  const onCode = (code: string) =>
-    run(async () => {
+  const onCode = (code: string) => {
+    if (barPanelOpen()) return signal('error');
+
+    void run(async () => {
       for (const next of [
         { q: '', barcode: code },
         { q: code, barcode: '' },
@@ -110,11 +117,12 @@ export function ReturnPick({
 
       return '받을 반품에 없는 바코드예요';
     });
+  };
   const latest = useRef(onCode);
   latest.current = onCode;
   useScanner(
     useCallback(({ code }: { code: string }) => {
-      void latest.current(code.trim());
+      latest.current(code.trim());
     }, [])
   );
 
@@ -192,6 +200,11 @@ export function ReturnPick({
         >
           전체 보기
         </button>
+      )}
+      {!filtered && goodsQty > 0 && (
+        <Link to="/putaway" search={{ all: 1 }} className="ret-more">
+          {`선반에 넣을 반품 양품 ${goodsQty.toLocaleString('ko-KR')}개`}
+        </Link>
       )}
     </ReturnFrame>
   );

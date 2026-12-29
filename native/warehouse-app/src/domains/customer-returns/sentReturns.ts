@@ -1,5 +1,5 @@
 import type { recordArrival, recordInspection } from './api';
-import { hasMarks, setMarksAside, type Tally } from './tally';
+import { setMarksAside, startTally, type Tally } from './tally';
 import type { ReturnView } from './types';
 
 export type SubmitStep =
@@ -22,9 +22,12 @@ export interface SentReturn {
   tally: Tally;
   command: SubmitStep | null;
   idempotencyKey: string;
+  warehouseId: string;
 }
 
 export const sentReturns = new Map<string, SentReturn>();
+
+export const arrivalsInFlight = new Map<string, string>();
 
 const receiptOf = (view: ReturnView) =>
   JSON.stringify([
@@ -43,6 +46,7 @@ export function readAgain(
 
   return {
     sent: {
+      ...sent,
       view,
       tally: setMarksAside(view, sent.tally),
       command: null,
@@ -52,24 +56,33 @@ export function readAgain(
   };
 }
 
-export function reopenSent(view: ReturnView) {
-  const sent = sentReturns.get(view.id);
-  if (!sent) return null;
+export function leaveReturn(sent: SentReturn): SentReturn {
+  if (sent.command) return sent;
 
-  const again = readAgain(sent, view);
-  sentReturns.set(view.id, again.sent);
-
-  return again;
+  return { ...sent, tally: setMarksAside(sent.view, sent.tally) };
 }
 
-export function afterSentArrival(
+export function openReturn(
   view: ReturnView,
-  tally: Tally,
-  command: SubmitStep | null
-): SentReturn | null {
-  if (!command && !hasMarks(tally)) return null;
+  warehouseId: string,
+  { keepCounts }: { keepCounts: boolean }
+): { sent: SentReturn; changed: boolean } {
+  const before = sentReturns.get(view.id);
+  const opened = before
+    ? readAgain(keepCounts ? before : leaveReturn(before), view)
+    : {
+        sent: {
+          view,
+          tally: startTally(view),
+          command: null,
+          idempotencyKey: arrivalsInFlight.get(view.id) ?? crypto.randomUUID(),
+          warehouseId,
+        },
+        changed: false,
+      };
+  sentReturns.set(view.id, opened.sent);
 
-  return { view, tally, command, idempotencyKey: crypto.randomUUID() };
+  return opened;
 }
 
 export function settleSent(

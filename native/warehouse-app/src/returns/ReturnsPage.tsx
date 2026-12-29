@@ -7,7 +7,7 @@ import { fetchReturn } from '../domains/customer-returns/api';
 import { KIND_LABEL } from '../domains/customer-returns/outcome';
 import {
   keepTally,
-  reopenSent,
+  openReturn,
   sentReturns,
 } from '../domains/customer-returns/sentReturns';
 import { receivingStageOf } from '../domains/customer-returns/stage';
@@ -15,7 +15,6 @@ import {
   isComplete,
   putMarksBack,
   scanTally,
-  startTally,
   type Tally,
 } from '../domains/customer-returns/tally';
 import type { ReturnView } from '../domains/customer-returns/types';
@@ -32,6 +31,9 @@ const CLOSED = {
   cancelled: '취소된 반품이에요',
   inspected: '끝난 반품이에요',
 } as const;
+
+const OTHER_WAREHOUSE =
+  '다른 창고에서 보낸 반품이에요. 그 창고로 바꿔 결과를 확인해 주세요';
 
 type Current =
   | { kind: 'list'; notice: string }
@@ -75,6 +77,8 @@ function Returns({ warehouseId }: { warehouseId: string }) {
   const [current, setCurrent] = useState<Current>({ kind: 'list', notice: '' });
   const [turn, setTurn] = useState(0);
 
+  const goPutAway = () => void navigate({ to: '/putaway', search: { all: 1 } });
+
   const toList = (notice = '') => {
     setTurn((n) => n + 1);
     setCurrent({ kind: 'list', notice });
@@ -101,15 +105,19 @@ function Returns({ warehouseId }: { warehouseId: string }) {
       return CLOSED[stage.reason];
     }
 
-    const again = reopenSent(view);
-    const before = again?.sent.tally ?? startTally(view);
-    const canCount = !again?.sent.command && before.counts.size === 0;
-    const tally =
-      code !== undefined && canCount ? scanFirst(view, before, code) : before;
+    const before = sentReturns.get(view.id);
+    if (before?.command && before.warehouseId !== warehouseId)
+      return OTHER_WAREHOUSE;
+
+    const { sent, changed: isChanged } = openReturn(view, warehouseId, {
+      keepCounts: refusal !== undefined,
+    });
+    const canCount = code !== undefined && !sent.command && !isChanged;
+    const tally = canCount ? scanFirst(view, sent.tally, code) : sent.tally;
     keepTally(view.id, tally);
 
     const changed =
-      again?.changed &&
+      isChanged &&
       `그사이 도착 수량이 바뀌었어요. ${isComplete(view, tally) ? '확인해 주세요' : '다시 찍어 주세요'}`;
     const notices = [refusal, changed].filter(
       (text) => typeof text === 'string'
@@ -119,7 +127,7 @@ function Returns({ warehouseId }: { warehouseId: string }) {
     setTurn((n) => n + 1);
     setCurrent({ kind: 'work', view, tally, customer, notices });
 
-    if (notices.length > 0 || again?.sent.command) signal('error');
+    if (notices.length > 0 || sent.command) signal('error');
     else if (code !== undefined) signal('success');
 
     return '';
@@ -175,8 +183,10 @@ function Returns({ warehouseId }: { warehouseId: string }) {
     show({
       kind: 'ok',
       detail: `${who}${KIND_LABEL[result.view.kind]}을 입고처리했어요${doneText(result.view, held)}`,
-      lines:
-        good > 0 ? [`양품 ${good}개는 적치에서 선반에 넣어 주세요`] : undefined,
+      ...(good > 0 && {
+        lines: [`양품 ${good}개를 선반에 넣어 주세요`],
+        action: { label: '넣으러 가기', quiet: true, run: goPutAway },
+      }),
     });
   };
 

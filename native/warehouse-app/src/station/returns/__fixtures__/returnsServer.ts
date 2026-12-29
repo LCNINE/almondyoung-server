@@ -52,6 +52,8 @@ export interface FakeReturn {
   /** 원문 — 목록은 가려서 싣고 검색은 원문 부분 일치로 된다(N4) */
   customerName: string;
   channelOrderId?: string;
+  /** 회수 송장번호 — 바코드 칸으로 찾는다 */
+  pickupWaybill?: string;
   status: FakeReturnStatus;
   /** 기본 return */
   kind?: ReturnKind;
@@ -297,7 +299,9 @@ export function createReturnsServer(init: { returns: FakeReturn[] }) {
       )
       .filter(
         (r) =>
-          !barcode || itemsOf(r).some((item) => item.barcodes.includes(barcode))
+          !barcode ||
+          r.pickupWaybill === barcode ||
+          itemsOf(r).some((item) => item.barcodes.includes(barcode))
       )
       .map(listItem)
       .sort(

@@ -8,7 +8,7 @@ import {
 } from './api';
 import { afterArrival, arrivalBody, inspectionBody, type Tally } from './tally';
 import {
-  afterSentArrival,
+  arrivalsInFlight,
   sentReturns,
   settleSent,
   type SentReturn,
@@ -29,8 +29,6 @@ export type SubmitResult =
   | { kind: 'uncertain' }
   | { kind: 'rejected'; error: unknown; latest: ReturnView | null }
   | { kind: 'ignored' };
-
-const arrivalsInFlight = new Map<string, string>();
 
 function pendingOf(step: SubmitStep): SubmitPending {
   return step.stage === 'arrival'
@@ -120,6 +118,7 @@ export function useReturnSubmit(
         command: step,
         idempotencyKey:
           sentReturns.get(opened.id)?.idempotencyKey ?? idempotencyKey,
+        warehouseId,
       });
     }
 
@@ -148,7 +147,13 @@ export function useReturnSubmit(
                 tally: next,
               }
             : null;
-        settle(step, () => afterSentArrival(arrived, next, inspection));
+        settle(step, (sent) => ({
+          ...sent,
+          view: arrived,
+          tally: next,
+          command: inspection,
+          idempotencyKey: crypto.randomUUID(),
+        }));
         if (!inspection) return { kind: 'short' };
 
         step = inspection;

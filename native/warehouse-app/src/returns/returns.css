@@ -151,6 +151,8 @@
   }
 
   .ret-more {
+    display: inline-flex;
+    align-items: center;
     align-self: center;
     min-height: 44px;
     padding: 0 12px;
@@ -200,6 +202,12 @@
     font-weight: 700;
     line-height: 1.35;
     word-break: keep-all;
+  }
+
+  .ret-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
   }
 
   .ret-stack {

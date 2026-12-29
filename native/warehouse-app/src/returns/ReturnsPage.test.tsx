@@ -17,16 +17,18 @@ import {
 } from '@tanstack/react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SessionProvider } from '../app/session-context';
-import { WarehouseProvider } from '../app/warehouse-context';
+import { WarehouseProvider, useWarehouse } from '../app/warehouse-context';
 import type { Session } from '../core/auth/session';
 import { ApiClientProvider } from '../core/data/ApiClientProvider';
 import { createMemoryPrefs, type DevicePrefs } from '../core/data/devicePrefs';
 import type { ApiClient } from '../core/data/httpClient';
 import { ScanProvider } from '../core/hardware/scan/ScanProvider';
 import { sentReturns } from '../domains/customer-returns/sentReturns';
+import { validatePutawaySearch } from '../domains/inbound/putawaySearch';
 import { RETURN_GOODS_KEY } from '../domains/inbound/returnGoods';
 import { FeedbackProvider } from '../station/feedback/FeedbackProvider';
 import {
+  WAREHOUSE_ID,
   createReturnsServer,
   type FakeReturn,
 } from '../station/returns/__fixtures__/returnsServer';
@@ -63,6 +65,7 @@ const KIM: FakeReturn = {
   id: 'r-kim',
   orderNo: '20261224-0412',
   customerName: '김민정',
+  pickupWaybill: WAYBILL,
   status: 'expected',
   requestedAt: '2026-12-26T01:00:00.000Z',
   lines: [
@@ -70,6 +73,8 @@ const KIM: FakeReturn = {
     line('glue', '글루', '8801002', 1),
   ],
 };
+
+const SHARED: FakeReturn = { ...KIM, deliveredBy: [WAREHOUSE_ID, 'w-2'] };
 
 const LEE: FakeReturn = {
   id: 'r-lee',
@@ -101,16 +106,31 @@ const CHOI: FakeReturn = {
   lines: [line('sheet', '시트', '8801004', 4, 2)],
 };
 
+function WarehouseSwitch() {
+  const { setWarehouse } = useWarehouse();
+
+  return (
+    <button
+      type="button"
+      onClick={() => setWarehouse({ id: 'w-2', name: '중국 창고' })}
+    >
+      창고 바꾸기
+    </button>
+  );
+}
+
 function setup(
   returns: FakeReturn[] = [KIM, LEE, PARK, CHOI],
-  prefs: DevicePrefs = stationPrefs()
+  prefs: DevicePrefs = stationPrefs(),
+  goods: number[] = []
 ) {
   const server = createReturnsServer({ returns });
   const request: ApiClient['request'] = (call) =>
-    server.request({
-      ...call,
-      path: call.path.replace(`barcode=${WAYBILL}`, `q=${KIM.orderNo}`),
-    });
+    call.path.startsWith('/inventory/stocks/return-zone')
+      ? Promise.resolve({
+          items: goods.map((quantity) => ({ quantity })),
+        } as never)
+      : server.request(call);
   const beeps: number[] = [];
   const sink = {
     now: () => 0,
@@ -132,6 +152,12 @@ function setup(
         path: '/returns',
         component: ReturnsPage,
       }),
+      createRoute({
+        getParentRoute: () => root,
+        path: '/putaway',
+        validateSearch: validatePutawaySearch,
+        component: () => <p>적치 화면</p>,
+      }),
     ]),
     history: createMemoryHistory({ initialEntries: ['/returns'] }),
   });
@@ -143,6 +169,7 @@ function setup(
             <ScanProvider>
               <FeedbackProvider sink={sink}>
                 <RouterProvider router={router as never} />
+                <WarehouseSwitch />
               </FeedbackProvider>
             </ScanProvider>
           </WarehouseProvider>
@@ -168,12 +195,20 @@ const listRows = () =>
   );
 const field = () => screen.queryByRole('textbox', { name: '바코드' });
 
-function scan(code: string) {
+function scan(code: string, target: EventTarget = window) {
   act(() => {
-    for (const key of [...code, 'Enter'])
-      window.dispatchEvent(
-        new KeyboardEvent('keydown', { key, cancelable: true })
-      );
+    for (const key of [...code, 'Enter']) {
+      const event = new KeyboardEvent('keydown', {
+        key,
+        bubbles: true,
+        cancelable: true,
+      });
+      const isAllowed = target.dispatchEvent(event);
+
+      if (key === 'Enter' && isAllowed && target instanceof HTMLButtonElement) {
+        target.click();
+      }
+    }
   });
 }
 
@@ -256,13 +291,48 @@ describe('반품 목록', () => {
   });
 
   it('회수 송장을 찍으면 그 반품이 열리고 상품은 세지 않는다', async () => {
-    setup();
+    const { server } = setup();
     await heading('반품 4건');
     scan(WAYBILL);
 
     await heading('김민* 님 반품');
     expect(count('면봉')).toBe('0 / 2');
     expect(count('글루')).toBe('0 / 1');
+    expect(
+      server.listQueries().map((q) => [q.get('barcode'), q.get('q')])
+    ).toEqual([
+      [null, null],
+      [WAYBILL, null],
+    ]);
+  });
+
+  it('선반에 넣을 반품 양품이 있으면 수를 알리고 적치로 보낸다', async () => {
+    const { router } = setup([KIM], stationPrefs(), [2, 3]);
+    fireEvent.click(
+      await screen.findByRole('link', { name: '선반에 넣을 반품 양품 5개' })
+    );
+
+    await screen.findByText('적치 화면');
+    expect(router.state.location.href).toBe('/putaway?all=1');
+  });
+
+  it('선반에 넣을 반품 양품이 없으면 링크가 없다', async () => {
+    setup();
+    await heading('반품 4건');
+
+    expect(screen.queryByRole('link')).toBeNull();
+  });
+
+  it('계정 창이 열린 동안 찍은 것으로 반품을 열지 않는다', async () => {
+    const { server, beeps } = setup();
+    await heading('반품 4건');
+    await click(/내 계정/);
+    expect(screen.getByRole('dialog', { name: '계정과 창고' })).toBeVisible();
+    const before = server.listQueries().length;
+    scan('8801001');
+
+    expect(beeps).toContain(ERROR_HZ);
+    expect(server.listQueries()).toHaveLength(before);
   });
 
   it('주문번호를 쳐도 찾는다', async () => {
@@ -431,12 +501,87 @@ describe('찍기', () => {
       ]);
       const toast = screen.getByRole('status');
       expect(toast).toHaveTextContent('김민* 님 반품을 입고처리했어요');
-      expect(toast).toHaveTextContent('양품 3개는 적치에서 선반에 넣어 주세요');
+      expect(toast).toHaveTextContent('양품 3개를 선반에 넣어 주세요');
       expect(reread).toHaveBeenCalledWith({ queryKey: [RETURN_GOODS_KEY] });
       expect(beeps).toContain(COMPLETE_HZ);
       expect(sentReturns.size).toBe(0);
     }
   );
+
+  it('입고처리 뒤 넣으러 가기는 적치의 반품 양품으로 간다', async () => {
+    const { router } = setup();
+    await openFull();
+    await press('F10');
+    await heading('반품 3건');
+    await click('넣으러 가기');
+
+    await screen.findByText('적치 화면');
+    expect(router.state.location.href).toBe('/putaway?all=1');
+  });
+
+  it.each(['shiftKey', 'ctrlKey', 'altKey', 'metaKey'])(
+    '%s 와 함께 누른 F10 은 보내지 않는다',
+    async (modifier) => {
+      const { server } = setup();
+      await openFull();
+      await act(async () => {
+        fireEvent.keyDown(window, { key: 'F10', [modifier]: true });
+      });
+
+      expect(server.arrivalCalls).toHaveLength(0);
+      expect(button(/^입고하고 환불하기/)).toBeEnabled();
+    }
+  );
+
+  it('초점이 단추에 있어도 스캐너 Enter 는 단추를 누르지 않는다', async () => {
+    const { server, beeps } = setup();
+    await openKim();
+    const fill = button('안 찍고 전부 채우기');
+    fill.focus();
+    scan('8801001', fill);
+
+    expect(count('면봉')).toBe('1 / 2');
+    expect(count('글루')).toBe('0 / 1');
+
+    await click('안 찍고 전부 채우기');
+    const go = button(/^입고하고 환불하기/);
+    go.focus();
+    beeps.length = 0;
+    scan('8801001', go);
+
+    expect(beeps).toContain(ERROR_HZ);
+    expect(server.arrivalCalls).toHaveLength(0);
+  });
+
+  it('끊겨 읽힌 스캔의 Enter 도 단추를 누르지 않고, 스페이스로는 누를 수 있다', async () => {
+    const { server } = setup();
+    await openFull();
+    const go = button(/^입고하고 환불하기/);
+    go.focus();
+    scan('', go);
+
+    expect(server.arrivalCalls).toHaveLength(0);
+    expect(fireEvent.keyDown(go, { key: ' ' })).toBe(true);
+  });
+
+  it('계정 창이 열린 동안 찍은 것은 세지 않고 F10 도 보내지 않는다', async () => {
+    const { server, beeps } = setup();
+    await openKim();
+    await click(/내 계정/);
+    expect(screen.getByRole('dialog', { name: '계정과 창고' })).toBeVisible();
+    scan('8801001');
+
+    expect(beeps).toContain(ERROR_HZ);
+    expect(count('면봉')).toBe('0 / 2');
+
+    await click('안 찍고 전부 채우기');
+    await click(/내 계정/);
+    beeps.length = 0;
+    await press('F10');
+
+    expect(beeps).toContain(ERROR_HZ);
+    expect(server.arrivalCalls).toHaveLength(0);
+  });
 
   it('상품이 둘 이상이면 고르고, 불량과 보류는 온 수량을 넘지 못한다', async () => {
     const { server } = setup();
@@ -537,6 +682,10 @@ describe('찍기', () => {
     const release = server.holdWrites();
     await press('F10');
     beeps.length = 0;
+    scan('8801001');
+    expect(beeps).toContain(ERROR_HZ);
+    expect(beeps).not.toContain(SUCCESS_HZ);
+    expect(count('면봉')).toBe('2 / 2');
     await press('Escape');
     await press('F10');
 
@@ -546,6 +695,7 @@ describe('찍기', () => {
     await act(async () => release());
     await heading('반품 3건');
     expect(server.arrivalCalls).toHaveLength(1);
+    expect(server.arrivalCalls[0].body.items[0].quantity).toBe(2);
   });
 });
 
@@ -689,6 +839,108 @@ describe('결과를 모르거나 거절됐을 때', () => {
     expect(server.inspections[0].body.items[0].held).toBe(1);
   });
 
+  it('반영됐지만 응답을 잃은 도착은 상품을 찍어 다시 열어도 또 세지 않는다', async () => {
+    const { server } = setup();
+    await openKim();
+    scan('8801001');
+    await click('이것만 왔어요');
+    server.failNext({ write: 'arrivals', applied: true });
+    await click('기록하기');
+    await screen.findByRole('button', { name: /^다시 보내기/ });
+    await backToList();
+    scan('8801001');
+    await heading('김민* 님 반품');
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      '그사이 도착 수량이 바뀌었어요. 다시 찍어 주세요'
+    );
+    expect(count('면봉')).toBe('1 / 2');
+    noButton('이것만 왔어요');
+
+    scan('8801001');
+    expect(count('면봉')).toBe('2 / 2');
+  });
+
+  it('덜 온 도착 뒤 적은 보류는 나갔다 와도 다 오면 돌아온다', async () => {
+    const { server } = setup();
+    await openKim();
+    scan('8801001');
+    await click('이것만 왔어요');
+    await click('기록하기');
+    await heading('반품 4건');
+
+    await openFull();
+    await hold('면봉');
+    await backToList();
+    await openKim();
+    expect(count('면봉')).toBe('1 / 2');
+    expect(count('글루')).toBe('0 / 1');
+
+    scan('8801001');
+    scan('8801002');
+    expect(item('면봉')).toHaveTextContent('보류 1');
+    await click(/^입고하고 CS에 넘기기/);
+    await heading('반품 3건');
+
+    expect(server.inspections[0].body.items[0]).toMatchObject({
+      accepted: 1,
+      held: 1,
+    });
+  });
+
+  it('잘못 채워 거절된 수량은 나갔다 오면 온 수량으로 돌아간다', async () => {
+    const { server } = setup();
+    await openFull();
+    server.failNext({ write: 'arrivals', status: 400 });
+    await press('F10');
+    await screen.findByRole('alert');
+    expect(count('면봉')).toBe('2 / 2');
+
+    await backToList();
+    await openKim();
+    expect(count('면봉')).toBe('0 / 2');
+    expect(count('글루')).toBe('0 / 1');
+    noButton(/^입고하고/);
+    expect(server.arrivals).toHaveLength(0);
+  });
+
+  it('다른 창고에서 보낸 결과를 모르면 열지도 보내지도 않고 그대로 둔다', async () => {
+    const { server, beeps } = setup([SHARED]);
+    await openFull();
+    server.failNext({ write: 'arrivals' });
+    await press('F10');
+    await screen.findByRole('button', { name: /^다시 보내기/ });
+    await backToList();
+    const before = sentReturns.get(KIM.id);
+    await click('창고 바꾸기');
+    await heading('반품 1건');
+    beeps.length = 0;
+    scan('8801001');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '다른 창고에서 보낸 반품이에요. 그 창고로 바꿔 결과를 확인해 주세요'
+    );
+    expect(beeps).toContain(ERROR_HZ);
+    expect(sentReturns.get(KIM.id)).toBe(before);
+    expect(
+      server.requests.filter((r) => r.path.endsWith('/arrivals'))
+    ).toHaveLength(1);
+  });
+
+  it('결과를 아는 반품은 다른 창고에서 열면 센 것 없이 그 창고로 보낸다', async () => {
+    const { server } = setup([SHARED]);
+    await openFull();
+    await backToList();
+    await click('창고 바꾸기');
+    await openKim();
+    expect(count('면봉')).toBe('0 / 2');
+
+    await click('안 찍고 전부 채우기');
+    await press('F10');
+    await heading('반품 0건');
+    expect(server.arrivalCalls[0].body.warehouseId).toBe('w-2');
+  });
+
   it('검수가 거절되면 사유를 보이고 표시를 그대로 둔다', async () => {
     const { server } = setup();
     await openFull();
@@ -754,6 +1006,8 @@ describe('결과를 모르거나 거절됐을 때', () => {
       type(KIM.orderNo);
       await heading('김민* 님 반품');
     });
+    expect(count('면봉')).toBe('0 / 2');
+    await click('안 찍고 전부 채우기');
     expect(item('면봉')).toHaveTextContent('보류 1');
   });
 });

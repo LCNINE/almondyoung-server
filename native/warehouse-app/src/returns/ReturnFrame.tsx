@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
+import { stationKeyOf } from '../station/keys';
 import { AccountMenu } from '../station/account/AccountMenu';
 import '../ship/ship.css';
 import './returns.css';
@@ -19,7 +20,7 @@ export function ReturnFrame({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.isComposing) return;
+      if (stationKeyOf(event) !== 'Escape' || event.isComposing) return;
       if (event.defaultPrevented) return;
 
       event.preventDefault();

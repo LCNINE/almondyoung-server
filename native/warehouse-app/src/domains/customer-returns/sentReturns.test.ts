@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { item, view } from './fixtures';
 import {
-  afterSentArrival,
+  leaveReturn,
+  openReturn,
   readAgain,
   sentReturns,
   settleSent,
@@ -49,6 +50,7 @@ const sent: SentReturn = {
   tally,
   command,
   idempotencyKey: 'k-1',
+  warehouseId: 'w-1',
 };
 
 beforeEach(() => sentReturns.clear());
@@ -90,17 +92,22 @@ describe('다시 읽기', () => {
 });
 
 describe('보낸 뒤', () => {
-  it('덜 온 도착은 표시가 없으면 잊고, 따로 둔 표시가 있으면 남긴다', () => {
-    const arrived = of(1);
-
-    expect(afterSentArrival(arrived, startTally(arrived), null)).toBeNull();
-
-    const kept = { ...startTally(arrived), aside: tally.marks };
-    expect(afterSentArrival(arrived, kept, null)).toMatchObject({
-      view: arrived,
-      tally: kept,
-      command: null,
+  it('여는 순간부터 기억한다', () => {
+    const { sent: first, changed } = openReturn(opened, 'w-1', {
+      keepCounts: false,
     });
+
+    expect(changed).toBe(false);
+    expect(first).toMatchObject({ command: null, warehouseId: 'w-1' });
+    expect(sentReturns.get(opened.id)).toBe(first);
+  });
+
+  it('나가면 센 것은 버리고 표시는 따로 두되, 결과를 모르면 그대로 둔다', () => {
+    const left = leaveReturn({ ...sent, command: null });
+
+    expect(left.tally.counts.size).toBe(0);
+    expect(left.tally.aside).toEqual(tally.marks);
+    expect(leaveReturn(sent)).toBe(sent);
   });
 
   it('이미 버린 요청의 늦은 결과는 반영하지 않는다', () => {

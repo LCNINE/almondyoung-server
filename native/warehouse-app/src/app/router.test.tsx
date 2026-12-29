@@ -138,6 +138,34 @@ describe('router guard integration (스테이션)', () => {
     );
   });
 
+  it('반품에서 창고를 고르면 반품 화면으로 이어진다', async () => {
+    const { session, setAuthed } = makeStub();
+    setAuthed(true);
+    const api: ApiClient = {
+      request: (async (opts: { path: string }) =>
+        opts.path === '/inventory/warehouses'
+          ? [{ id: 'w1', name: '부천 물류창고', location: null }]
+          : opts.path.startsWith('/inventory/stocks/return-zone')
+            ? { items: [] }
+            : client.request(opts as never)) as unknown as ApiClient['request'],
+    };
+    const router = renderAppRouter(
+      ['/returns'],
+      session,
+      createMemoryPrefs(),
+      api
+    );
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: /부천 물류창고/ })
+    );
+
+    expect(
+      await screen.findByRole('heading', { name: '반품 0건' })
+    ).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/returns');
+  });
+
   it('sends an unauthenticated user to the login screen', async () => {
     const { session } = makeStub();
     renderApp(session);

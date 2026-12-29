@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { preventScanEnterActivation } from '../core/hardware/scan/hidScanBoundary';
 import { useScanner } from '../core/hardware/scan/useScanner';
 import { KIND_LABEL } from '../domains/customer-returns/outcome';
 import { RETURN_REASON_LABELS } from '../domains/customer-returns/reasons';
@@ -22,6 +23,8 @@ import {
   type SubmitResult,
 } from '../domains/customer-returns/useReturnSubmit';
 import { useFeedback } from '../station/feedback/FeedbackProvider';
+import { stationKeyOf } from '../station/keys';
+import { barPanelOpen } from '../station/useStationKeys';
 import { MarkDialog, PickItemDialog, ShortDialog } from './ReturnAskDialogs';
 import { ReturnFrame } from './ReturnFrame';
 import { ReturnScanInput } from './ReturnScanInput';
@@ -100,7 +103,8 @@ export function ReturnReceive({
   };
 
   const onCode = (code: string) => {
-    if (locked || sending.current || asking) return signal('error');
+    if (locked || sending.current || asking || barPanelOpen())
+      return signal('error');
 
     const result = scanTally(view, latestTally.current, code);
 
@@ -126,7 +130,7 @@ export function ReturnReceive({
   };
 
   const go = () => {
-    if (asking || sending.current) return signal('error');
+    if (asking || sending.current || barPanelOpen()) return signal('error');
     if (pending) return void send(() => retry(show));
     if (!isComplete(view, latestTally.current)) return signal('error');
 
@@ -168,7 +172,7 @@ export function ReturnReceive({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'F10') return;
+      if (stationKeyOf(event) !== 'F10') return;
 
       event.preventDefault();
 
@@ -227,44 +231,54 @@ export function ReturnReceive({
           </div>
         ))}
       </section>
-      {pending ? (
-        <button type="button" className="ret-go" onClick={go}>
-          다시 보내기<span className="ret-key">F10</span>
-        </button>
-      ) : complete ? (
-        <>
-          <button type="button" className="ret-go" disabled={busy} onClick={go}>
-            {goText(view, totals.held)}
-            <span className="ret-key">F10</span>
+      <div
+        className="ret-actions"
+        onKeyDown={(event) => preventScanEnterActivation(event.nativeEvent)}
+      >
+        {pending ? (
+          <button type="button" className="ret-go" onClick={go}>
+            다시 보내기<span className="ret-key">F10</span>
           </button>
-          {!busy && (
-            <button type="button" className="ret-more" onClick={askBad}>
-              상태가 안 좋은 상품이 있어요
-            </button>
-          )}
-        </>
-      ) : (
-        !busy && (
-          <div className="ret-links">
+        ) : complete ? (
+          <>
             <button
               type="button"
-              className="ret-more"
-              onClick={() => edit(fillTally(view, latestTally.current))}
+              className="ret-go"
+              disabled={busy}
+              onClick={go}
             >
-              안 찍고 전부 채우기
+              {goText(view, totals.held)}
+              <span className="ret-key">F10</span>
             </button>
-            {tally.counts.size > 0 && (
+            {!busy && (
+              <button type="button" className="ret-more" onClick={askBad}>
+                상태가 안 좋은 상품이 있어요
+              </button>
+            )}
+          </>
+        ) : (
+          !busy && (
+            <div className="ret-links">
               <button
                 type="button"
                 className="ret-more"
-                onClick={() => setAsking({ kind: 'short' })}
+                onClick={() => edit(fillTally(view, latestTally.current))}
               >
-                이것만 왔어요
+                안 찍고 전부 채우기
               </button>
-            )}
-          </div>
-        )
-      )}
+              {tally.counts.size > 0 && (
+                <button
+                  type="button"
+                  className="ret-more"
+                  onClick={() => setAsking({ kind: 'short' })}
+                >
+                  이것만 왔어요
+                </button>
+              )}
+            </div>
+          )
+        )}
+      </div>
       {asking?.kind === 'pick' && (
         <PickItemDialog
           rows={rows}

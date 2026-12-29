@@ -280,12 +280,6 @@ export function fillTally(view: ReturnView, t: Tally): Tally {
   };
 }
 
-export function hasMarks(t: Tally): boolean {
-  return [...t.marks.values(), ...(t.aside?.values() ?? [])].some(
-    (m) => m.rejected + m.held > 0
-  );
-}
-
 export function setMarksAside(view: ReturnView, t: Tally): Tally {
   const aside = t.aside ?? t.marks;
 

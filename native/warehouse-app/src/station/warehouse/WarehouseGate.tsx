@@ -1,4 +1,4 @@
-import { useNavigate } from '@tanstack/react-router';
+import { useNavigate, useRouterState } from '@tanstack/react-router';
 import { useSession } from '../../app/session-context';
 import { IdleFrame } from '../IdleBar';
 import { WarehouseChoices } from './WarehouseChoices';
@@ -7,6 +7,13 @@ import { WarehouseChoices } from './WarehouseChoices';
 export function WarehouseGate() {
   const session = useSession();
   const navigate = useNavigate();
+  const path = useRouterState({ select: (state) => state.location.pathname });
+
+  const start = () => {
+    if (path !== '/returns') {
+      void navigate({ to: '/outbound' });
+    }
+  };
 
   return (
     <IdleFrame
@@ -23,7 +30,7 @@ export function WarehouseGate() {
       <h1 className="mb-2 text-[44px] leading-[1.2] font-black tracking-[-1.5px] whitespace-pre-line">
         {'어느 창고에서\n일하나요'}
       </h1>
-      <WarehouseChoices onPicked={() => void navigate({ to: '/outbound' })} />
+      <WarehouseChoices onPicked={start} />
       <p className="text-[15px] text-[#3f3f46]">
         나중에 아래 띠의 설정에서 바꿀 수 있어요
       </p>
