@@ -390,6 +390,32 @@ it('검수를 함께 저장하지 못하는 옛 서버면 검수를 따로 보�
   });
 });
 
+it('옛 서버에서 검수 결과를 모르면 도착은 다시 보내지 않고 같은 검수만 다시 보낸다', async () => {
+  mockArrival.mockImplementation((id, { inspection: _dropped, ...body }) =>
+    arrive(id, body)
+  );
+  mockInspection.mockRejectedValueOnce(unknown);
+  const { user, onClose } = await open();
+
+  await fill(user, '면봉 불량', '1');
+  await user.click(button('입고처리하고 환불하기'));
+  expect((await screen.findByRole('alert')).textContent).toBe(UNKNOWN);
+  expect(
+    screen.getByRole('textbox', { name: '면봉 불량' }).getAttribute('value')
+  ).toBe('1');
+  expect(sentReceives.get('r1')).toMatchObject({
+    view: { status: 'arrived' },
+    command: { arrival: null },
+  });
+
+  await user.click(button('입고처리하고 환불하기'));
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+
+  expect(mockArrival).toHaveBeenCalledTimes(1);
+  expect(mockInspection).toHaveBeenCalledTimes(2);
+  expect(mockInspection.mock.calls[1]).toEqual(mockInspection.mock.calls[0]);
+});
+
 it('거절되면 서버 문구를 보이고 상세를 다시 읽어 고칠 수 있게 한다', async () => {
   mockArrival.mockRejectedValueOnce(rejection);
   const { user, onClose } = await open();

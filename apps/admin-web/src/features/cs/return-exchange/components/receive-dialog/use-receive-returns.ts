@@ -17,6 +17,7 @@ import {
   type ReceiveOutcome,
 } from '../../receive-form';
 import {
+  boxAfterArrival,
   boxAfterShort,
   editBox,
   isReceivable,
@@ -132,6 +133,11 @@ export function useReceiveReturns(
 
       // 검수를 함께 받지 못하는 옛 core 는 도착만 적고 arrived 로 답한다
       if (command.inspection && (!arrived || arrived.status === 'arrived')) {
+        if (arrived) {
+          sentReceives.set(id, boxAfterArrival(box, arrived, command));
+          patch(id, (current) => current);
+        }
+
         await inspection.mutateAsync({ id, body: command.inspection });
       }
 

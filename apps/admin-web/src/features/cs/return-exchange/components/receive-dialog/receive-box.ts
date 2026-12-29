@@ -130,6 +130,28 @@ export function boxAfterShort(box: ReceiveBox): ReceiveBox | null {
     : null;
 }
 
+/** 도착만 적힌 반품 — 다시 보낼 것은 검수뿐이다 */
+export function boxAfterArrival(
+  box: ReadyBox,
+  view: CustomerReturnView,
+  command: Command
+): ReadyBox {
+  const form = Object.fromEntries(
+    Object.entries(box.form).map(([id, entry]) => [
+      id,
+      { ...entry, received: 0 },
+    ])
+  );
+
+  return {
+    ...box,
+    view,
+    form,
+    command: { ...command, arrival: null },
+    error: null,
+  };
+}
+
 export function editBox(
   box: ReceiveBox,
   itemId: string,
