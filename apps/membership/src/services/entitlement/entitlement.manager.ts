@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { BadRequestError, NotFoundError } from '@app/shared';
 import { DbService } from '@app/db';
 import { membershipSchema } from '../../shared/schemas/entities/schema';
 import * as schema from '../../shared/schemas/entities/schema';
@@ -6,6 +7,7 @@ import { eq, and, inArray, desc, sql } from 'drizzle-orm';
 import { addDays, differenceInCalendarDays, parseISO } from 'date-fns';
 import { DrizzleTransaction } from '../../shared/schemas/types';
 import { MembershipEventPublisher } from '../membership-event.publisher';
+import { ActiveEntitlementExistsError } from './active-entitlement-exists.error';
 
 type Entitlement = typeof schema.subscriptionEntitlement.$inferSelect;
 
@@ -71,7 +73,7 @@ export class EntitlementManager {
         .limit(1);
 
       if (!activeEntitlement) {
-        throw new Error('Active entitlement not found');
+        throw new NotFoundError('활성 구독을 찾을 수 없습니다.');
       }
 
       // 2. 새 종료일 계산
@@ -82,7 +84,7 @@ export class EntitlementManager {
       // 3. 검증: 차감으로 인해 종료일이 과거가 되는 경우 방지
       if (newEndDate < today && days < 0) {
         const maxReducibleDays = Math.floor((currentEndDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
-        throw new Error(`최대 ${maxReducibleDays}일까지만 차감할 수 있습니다. 현재 구독이 즉시 만료됩니다.`);
+        throw new BadRequestError(`최대 ${maxReducibleDays}일까지만 차감할 수 있습니다. 현재 구독이 즉시 만료됩니다.`);
       }
 
       const eventType = days > 0 ? 'ENTITLEMENT_EXTENDED' : 'ENTITLEMENT_REDUCED';
@@ -188,7 +190,7 @@ export class EntitlementManager {
         .limit(1);
 
       if (existing) {
-        throw new Error('이미 활성 구독이 있습니다. 기간 조정 기능을 사용하세요.');
+        throw new ActiveEntitlementExistsError();
       }
 
       const todayStr = today.toISOString().split('T')[0];

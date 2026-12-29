@@ -3,6 +3,7 @@ import { MembershipInternalAuth } from '../shared/decorators/internal-auth.decor
 import { AdminOperationsService } from '../services/admin-operations.service';
 import { EntitlementService } from '../services/entitlement.service';
 import { ArrearsReader } from '../services/arrears/arrears.reader';
+import { ActiveEntitlementExistsError } from '../services/entitlement/active-entitlement-exists.error';
 
 @Controller('internal')
 @MembershipInternalAuth()
@@ -28,11 +29,11 @@ export class InternalMembershipController {
       this.logger.log(`[internal/grant] 구독 지급 완료: userId=${userId}, days=${days}`);
       return { granted: true };
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      if (message.includes('이미 활성 구독')) {
+      if (error instanceof ActiveEntitlementExistsError) {
         this.logger.log(`[internal/grant] 이미 활성 구독 존재, skip: userId=${userId}`);
         return { granted: false, reason: 'already_active' };
       }
+      const message = error instanceof Error ? error.message : String(error);
       this.logger.error(`[internal/grant] 실패: userId=${userId}, ${message}`);
       throw error;
     }

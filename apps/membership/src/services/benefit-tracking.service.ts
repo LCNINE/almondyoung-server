@@ -62,8 +62,9 @@ export class BenefitTrackingService {
     const event = await this.benefitReader.findDiscountEventByOrderId(orderId);
 
     if (!event) {
-      this.logger.error('Event not found', { orderId });
-      throw new Error('DISCOUNT_EVENT_NOT_FOUND');
+      // 호출자(Medusa)는 취소된 주문을 전부 알려 온다. 멤버십 할인이 없던 주문은 되돌릴 것이 없다.
+      this.logger.log('No discount event, nothing to cancel', { orderId });
+      return;
     }
 
     await this.benefitManager.cancelDiscount(orderId, event);

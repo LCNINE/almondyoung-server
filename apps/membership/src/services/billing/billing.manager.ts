@@ -78,7 +78,6 @@ export class BillingManager {
       this.logger.log(`Processing billing for contract: ${contract.id}`);
 
       const plan = await this.planService.getPlanDetails(contract.planId);
-      if (!plan) throw new Error(`Plan not found: ${contract.planId}`);
       if (!plan.plan.isActive) throw new Error(`Plan is not active: ${contract.planId}`);
 
       await this.walletCommandPublisher.publishBillingCharge({

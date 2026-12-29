@@ -296,7 +296,10 @@ describeIfDb('Subscription Cancellation Integration Tests', () => {
     it('✅ 무료 체험 기간 중 취소 - 정기결제 중단(환불 없음)', async () => {
       // 정책: 고객 셀프 해지는 무료체험 중이어도 환불하지 않고 정기결제만 중단한다(RECURRING_CANCELLED).
       // 자격은 기간말까지 유지되므로 계약 status 는 ACTIVE 로 남고 autoRenewal 만 꺼진다.
-      const result = await cancellationService.cancelSubscription(testUserId, 'test@example.com', { reasonCode: 'TRIAL_PERIOD', reasonText: '체험 기간 중 취소' });
+      const result = await cancellationService.cancelSubscription(testUserId, 'test@example.com', {
+        reasonCode: 'TRIAL_PERIOD',
+        reasonText: '체험 기간 중 취소',
+      });
 
       expect(result.type).toBe('RECURRING_CANCELLATION');
       expect(result.status).toBe('RECURRING_CANCELLED');
@@ -331,7 +334,9 @@ describeIfDb('Subscription Cancellation Integration Tests', () => {
         })
         .where(eq(schema.subscriptionContracts.id, testContractId));
 
-      const result = await cancellationService.cancelSubscription(testUserId, 'test@example.com', { reasonCode: 'PRICE_TOO_HIGH' });
+      const result = await cancellationService.cancelSubscription(testUserId, 'test@example.com', {
+        reasonCode: 'PRICE_TOO_HIGH',
+      });
 
       if (result.type === 'RECURRING_CANCELLATION') {
         expect(result.status).toBe('RECURRING_CANCELLED');
@@ -347,7 +352,9 @@ describeIfDb('Subscription Cancellation Integration Tests', () => {
     it('✅ 정기해지 후 재해지 - 409 로 막아 해지 시각을 보존한다', async () => {
       // 재해지를 통과시키면 recurringCancelledAt 이 새 시각으로 덮여 "언제 해지했는지"가 사라진다.
       // 고객 화면은 해지 예약 상태에서 해지 버튼을 숨기므로, 여기 도달하는 건 중복 제출뿐이다.
-      const first = await cancellationService.cancelSubscription(testUserId, 'test@example.com', { reasonCode: 'TRIAL_PERIOD' });
+      const first = await cancellationService.cancelSubscription(testUserId, 'test@example.com', {
+        reasonCode: 'TRIAL_PERIOD',
+      });
       expect(first.status).toBe('RECURRING_CANCELLED');
       const cancelledAt = (first as { recurringCancelledAt: Date }).recurringCancelledAt;
 
@@ -516,7 +523,7 @@ describeIfDb('Subscription Cancellation Integration Tests', () => {
     it('❌ 존재하지 않는 계약 - 에러', async () => {
       await expect(
         refundEventHandler.handleRefundCompleted({
-          contractId: 'non-existent-id',
+          contractId: '00000000-0000-4000-8000-000000000000',
           userId: testUserId,
           amount: 9900,
           walletTransactionId: 'wallet-tx-123',
@@ -601,7 +608,10 @@ describeIfDb('Subscription Cancellation Integration Tests', () => {
       await subscriptionService.createSubscription(newUserId, testPlanId, 'test@example.com');
 
       // 2. 취소
-      await cancellationService.cancelSubscription(newUserId, 'test@example.com', { reasonCode: 'TRIAL_PERIOD', reasonText: '체험 후 결정' });
+      await cancellationService.cancelSubscription(newUserId, 'test@example.com', {
+        reasonCode: 'TRIAL_PERIOD',
+        reasonText: '체험 후 결정',
+      });
 
       // 3. 재구독
       const secondResult = await subscriptionService.createSubscription(newUserId, testPlanId, 'test@example.com');

@@ -1,4 +1,6 @@
 import { Injectable } from '@nestjs/common';
+import { ConflictError, NotFoundError } from '@app/shared';
+import { PlanNotFoundError } from './plan/plan-not-found.error';
 import { PlanReader } from './plan/plan.reader';
 import { PlanManager } from './plan/plan.manager';
 import type { CreateTierInput, UpdateTierInput, CreatePlanInput, UpdatePlanInput, Plan, Tier } from '../shared/schemas';
@@ -39,7 +41,7 @@ export class PlanService {
   async getPlanDetails(planId: string) {
     const plan = await this.planReader.findPlanById(planId);
     if (!plan) {
-      throw new Error('Plan not found');
+      throw new PlanNotFoundError();
     }
     return plan;
   }
@@ -74,7 +76,7 @@ export class PlanService {
   async getTierWithPlans(tierId: string) {
     const result = await this.planReader.findTierWithPlans(tierId);
     if (!result) {
-      throw new Error('Tier not found');
+      throw new NotFoundError('티어를 찾을 수 없습니다.');
     }
     return result;
   }
@@ -89,10 +91,10 @@ export class PlanService {
   async createTier(createTierInput: CreateTierInput, adminId: string) {
     // 중복 검증
     if (await this.planReader.existsByTierCode(createTierInput.code)) {
-      throw new Error(`Tier code already exists: ${createTierInput.code}`);
+      throw new ConflictError(`이미 사용 중인 티어 코드입니다: ${createTierInput.code}`);
     }
     if (await this.planReader.existsByPriorityLevel(createTierInput.priorityLevel)) {
-      throw new Error(`Priority level already exists: ${createTierInput.priorityLevel}`);
+      throw new ConflictError(`이미 사용 중인 우선순위입니다: ${createTierInput.priorityLevel}`);
     }
 
     return this.planManager.createTier(createTierInput, adminId);
@@ -107,13 +109,13 @@ export class PlanService {
     // 티어 존재 확인
     const existingTier = await this.planReader.findTierById(tierId);
     if (!existingTier) {
-      throw new Error('Tier not found');
+      throw new NotFoundError('티어를 찾을 수 없습니다.');
     }
 
     // 우선순위 변경 시 중복 검증
     if (updateTierInput.priorityLevel && updateTierInput.priorityLevel !== existingTier.priorityLevel) {
       if (await this.planReader.existsByPriorityLevel(updateTierInput.priorityLevel)) {
-        throw new Error(`Priority level already exists: ${updateTierInput.priorityLevel}`);
+        throw new ConflictError(`이미 사용 중인 우선순위입니다: ${updateTierInput.priorityLevel}`);
       }
     }
 
@@ -129,7 +131,7 @@ export class PlanService {
     // 티어 존재 확인
     const tier = await this.planReader.findTierById(createPlanInput.tierId);
     if (!tier) {
-      throw new Error('Tier not found');
+      throw new NotFoundError('티어를 찾을 수 없습니다.');
     }
 
     return this.planManager.createPlan(createPlanInput, adminId);
@@ -144,7 +146,7 @@ export class PlanService {
     // 플랜 존재 확인
     const existingPlan = await this.planReader.findPlanByIdAny(planId);
     if (!existingPlan) {
-      throw new Error('Plan not found');
+      throw new PlanNotFoundError();
     }
 
     return this.planManager.updatePlan(planId, updatePlanInput, adminId);
@@ -155,7 +157,7 @@ export class PlanService {
    */
   async deactivatePlan(planId: string, reason: string, adminId: string) {
     const existingPlan = await this.planReader.findPlanByIdAny(planId);
-    if (!existingPlan) throw new Error('Plan not found');
+    if (!existingPlan) throw new PlanNotFoundError();
     return this.planManager.deactivatePlan(planId, adminId);
   }
 
@@ -164,7 +166,7 @@ export class PlanService {
    */
   async activatePlan(planId: string, adminId: string) {
     const existingPlan = await this.planReader.findPlanByIdAny(planId);
-    if (!existingPlan) throw new Error('Plan not found');
+    if (!existingPlan) throw new PlanNotFoundError();
     return this.planManager.activatePlan(planId, adminId);
   }
 }
