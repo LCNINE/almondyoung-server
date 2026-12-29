@@ -1,5 +1,4 @@
-import type { LinkProps } from '@tanstack/react-router';
-import { PanelLink, PanelRow } from './rows';
+import { Link, type LinkProps } from '@tanstack/react-router';
 
 const MORE: readonly { title: string; sub: string; to: LinkProps['to'] }[] = [
   { title: '실사', sub: '선반의 실제 수량을 세요', to: '/stocktaking' },
@@ -22,18 +21,20 @@ const MORE: readonly { title: string; sub: string; to: LinkProps['to'] }[] = [
 
 export function MorePanel({ onGo }: { onGo(): void }) {
   return (
-    <ul>
+    <ul className="m-0 list-none p-0">
       {MORE.map((item) => (
-        <PanelRow
-          key={item.to}
-          title={item.title}
-          sub={item.sub}
-          action={
-            <PanelLink to={item.to} onGo={onGo}>
-              열기
-            </PanelLink>
-          }
-        />
+        <li key={item.to}>
+          <Link
+            to={item.to}
+            onClick={onGo}
+            className="flex min-h-12 flex-col justify-center rounded-[10px] px-3 py-1.5 text-base text-[#1d1d1f] hover:bg-[#f2f2f4]"
+          >
+            {item.title}
+            <span className="mt-0.5 text-[13px] text-[#6e6e73]">
+              {item.sub}
+            </span>
+          </Link>
+        </li>
       ))}
     </ul>
   );

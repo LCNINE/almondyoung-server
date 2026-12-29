@@ -254,20 +254,16 @@ it('예전 스테이션 작업에 기능키·아래 띠·더 보기로 모두 �
   for (const [title, path] of more) {
     fireEvent.click(screen.getByRole('button', { name: '더 보기' }));
     const panel = await screen.findByRole('dialog', { name: '더 보기' });
-    const row = within(panel).getByText(title).closest('li');
     fireEvent.click(
-      within(row as HTMLElement).getByRole('link', { name: '열기' })
+      within(panel).getByRole('link', { name: new RegExp(`^${title}`) })
     );
     await waitFor(() => expect(router.state.location.pathname).toBe(path));
   }
-  fireEvent.click(screen.getByRole('button', { name: /^설정/ }));
+  fireEvent.click(screen.getByRole('button', { name: /내 계정$/ }));
   fireEvent.click(
-    within(await screen.findByRole('dialog', { name: '설정' })).getByRole(
-      'link',
-      {
-        name: '설정',
-      }
-    )
+    within(
+      await screen.findByRole('dialog', { name: '계정과 창고' })
+    ).getByRole('link', { name: /^송장 프린터/ })
   );
   await waitFor(() => expect(router.state.location.pathname).toBe('/settings'));
 });

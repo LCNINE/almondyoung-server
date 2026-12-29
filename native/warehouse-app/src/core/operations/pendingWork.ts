@@ -59,7 +59,8 @@ const KINDS: WorkKind[] = [
     dontRepeat: '같은 상품을 다시 옮기지 마세요.',
     match: starts('/inbound/putaway', '/movement/'),
     screen: (path) => {
-      if (path === '/inbound/putaway/batch') return '/stock/putaway';
+      if (path === '/inbound/putaway/batch' || path === '/inbound/putaway/undo')
+        return '/stock/putaway';
 
       return path.startsWith('/movement/') ? '/movement' : '/putaway';
     },
@@ -140,7 +141,8 @@ function fallbackSummary(body: Record<string, unknown>): string | null {
     return `위치 ${body.locationBarcode}`;
   if (counted !== null) return `${counted}개로 셈`;
   const rows = [body.items, body.lines].find(Array.isArray) as
-    unknown[] | undefined;
+    | unknown[]
+    | undefined;
   const quantityOf = (v: unknown) =>
     v &&
     typeof v === 'object' &&

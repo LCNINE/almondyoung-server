@@ -253,6 +253,7 @@ describe('warehouse v2 HTTP authorization and DTO contract', () => {
     '/inventory/stocks/adjust',
     '/inbound/simple',
     '/inbound/putaway/batch',
+    '/inbound/putaway/undo',
     '/movement/move',
     '/movement/usual-shelf',
     '/stocktaking/scan-product',

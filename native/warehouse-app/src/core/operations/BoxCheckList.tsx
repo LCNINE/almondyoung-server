@@ -169,7 +169,7 @@ export function BoxChecks({
         onClick={() => setOpen(true)}
         className={cn(
           compact
-            ? 'flex h-11 items-center gap-2 rounded-[10px] border border-[#52525b] px-4 text-[15px] font-bold whitespace-nowrap text-white'
+            ? 'flex h-11 items-center gap-2 rounded-[10px] border-0 bg-transparent px-4 text-base font-medium whitespace-nowrap text-[#1d1d1f] hover:bg-black/5'
             : 'rounded-[10px] border border-[#d4d4d8] px-3 py-1 font-bold text-[#18181b]',
           className
         )}

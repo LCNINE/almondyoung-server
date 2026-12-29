@@ -27,6 +27,7 @@ import { NotFoundError } from '@app/shared';
 import { InjectTypedDb, DbService } from '@app/db';
 import { wmsTables, wmsSchema, DbTx } from '../../schema/inventory.schema';
 import { StockEventStore } from '../../core/repositories/stock-event.store';
+import { readShelfOccupants, ShelfOccupantsQuery } from './shelf-occupants';
 import { skuUnitCosts } from '../../shared/sku-unit-costs';
 import { GetStockQueryDto } from '../dto/get-stock-query.dto';
 import { GetStockSummaryListQueryDto, StockSummaryListItemDto } from '../dto/stock-summary-list.dto';
@@ -37,6 +38,7 @@ import {
   LocationContentsDto,
   LocationHistoryDto,
   ReturnZoneGoodsDto,
+  ShelfOccupantsDto,
   WarehouseShelvesDto,
 } from '../dto/location-contents.dto';
 import { readLocationStockAvailability } from '../../shared/availability/location-stock-availability';
@@ -1130,6 +1132,10 @@ export class StockProjectionReader {
 
       return { warehouseId, items: rows };
     }, tx);
+  }
+
+  async getShelfOccupants(query: ShelfOccupantsQuery, tx?: DbTx): Promise<ShelfOccupantsDto> {
+    return this.dbService.run(async (trx) => ({ items: await readShelfOccupants(trx, query) }), tx);
   }
 
   async getLocationHistory(locationId: string, limit: number, tx?: DbTx): Promise<LocationHistoryDto> {

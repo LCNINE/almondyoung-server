@@ -1822,6 +1822,199 @@
     justify-content: center;
     padding: 12px;
   }
+  .stock-app .swapbox {
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+    width: 400px;
+    max-width: 94%;
+    padding: 28px 24px 24px;
+    border-radius: 20px;
+    outline: 0;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.24);
+  }
+  .stock-app .swapbox h2 {
+    margin: 0;
+    font-size: 22px;
+    font-weight: 700;
+    line-height: 1.35;
+    word-break: keep-all;
+  }
+  .stock-app .swapbox p {
+    margin: 8px 0 0;
+    font-size: 15px;
+    line-height: 1.5;
+    color: #6e6e73;
+  }
+  .stock-app .swapcount {
+    margin-bottom: 6px;
+    font-size: 14px;
+    font-weight: 600;
+    color: #6e6e73;
+  }
+  .stock-app .swapitems {
+    max-height: 240px;
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+  }
+  .stock-app .swapitems li {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 6px 0;
+    font-size: 16px;
+  }
+  .stock-app .swapitems b {
+    flex: none;
+    font-weight: 600;
+  }
+  .stock-app .swapstack {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .stock-app .swaprow {
+    display: flex;
+    gap: 8px;
+  }
+  .stock-app .swapbox .btn {
+    justify-content: center;
+    height: 52px;
+    padding: 0 18px;
+    border-radius: 12px;
+    background: #f2f2f4;
+    box-shadow: none;
+    font-size: 16px;
+    font-weight: 600;
+  }
+  .stock-app .swapbox .btn:hover {
+    background: #e8e8ec;
+  }
+  .stock-app .swapbox .btn.main {
+    flex: 1 0 auto;
+    background: #0a6cff;
+    color: #fff;
+  }
+  .stock-app .swapbox .btn.main:hover {
+    background: #0860e6;
+  }
+  .stock-app .swapbox .btn:disabled,
+  .stock-app .swapbox .btn:disabled:hover {
+    opacity: 1;
+    background: #ececf0;
+    color: #6e6e73;
+  }
+  .stock-app .swaptogether {
+    align-self: center;
+    height: 44px;
+    margin-bottom: -10px;
+    padding: 0 10px;
+    border: 0;
+    background: transparent;
+    font-size: 13px;
+    color: #6e6e73;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .stock-app .swapfield {
+    position: relative;
+    height: 56px;
+  }
+  .stock-app .swapcombo {
+    position: absolute;
+    z-index: 5;
+    top: 0;
+    right: 0;
+    left: 0;
+    overflow: hidden;
+    border-radius: 12px;
+    background: #fff;
+    box-shadow: 0 0 0 1px #d2d2d7;
+  }
+  .stock-app .swapcombo.open {
+    box-shadow:
+      0 0 0 2px #0a6cff,
+      0 12px 28px rgba(0, 0, 0, 0.16);
+  }
+  .stock-app .swapcombo input {
+    display: block;
+    width: 100%;
+    height: 56px;
+    padding: 0 16px;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    font-size: 20px;
+    font-weight: 700;
+  }
+  .stock-app .swapcombo input::placeholder {
+    font-size: 17px;
+    font-weight: 400;
+    color: #6e6e73;
+  }
+  .stock-app .swapdrop {
+    max-height: 246px;
+    padding: 4px 0;
+    overflow-y: auto;
+    border-top: 1px solid #ececf0;
+  }
+  .stock-app .swapdrop [role='alert'] {
+    padding: 10px 16px 6px;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.4;
+    color: #d70015;
+  }
+  .stock-app .swapdrop ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .stock-app .swapdrop li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-height: 46px;
+    padding: 6px 16px;
+    font-size: 15px;
+    cursor: pointer;
+  }
+  .stock-app .swapdrop li:hover,
+  .stock-app .swapdrop li[aria-selected='true'] {
+    background: #f2f2f4;
+  }
+  .stock-app .swapdrop li b {
+    flex: none;
+    font-weight: 600;
+  }
+  .stock-app .swapdrop li span {
+    font-size: 13px;
+    color: #6e6e73;
+    text-align: right;
+    word-break: keep-all;
+  }
+  .stock-app .swapdrop li[aria-disabled='true'],
+  .stock-app .swapdrop li[aria-disabled='true'] b,
+  .stock-app .swapdrop li[aria-disabled='true'] span {
+    background: #fff;
+    font-weight: 400;
+    color: #8a8a8e;
+    cursor: default;
+  }
+  .stock-app .swaphint {
+    min-height: 20px;
+    margin-top: 10px;
+    font-size: 14px;
+    line-height: 1.4;
+    color: #6e6e73;
+  }
+  .stock-app .swaphint.bad {
+    font-weight: 600;
+    color: #d70015;
+  }
 }
 
 @keyframes stock-sk {

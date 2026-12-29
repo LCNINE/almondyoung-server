@@ -3,6 +3,7 @@ import { getVersion } from '@tauri-apps/api/app';
 import { PrinterSettings } from '../core/hardware/print/PrinterSettings';
 import { SkuLabelSizeSetting } from '../domains/labels/SkuLabelSizeSetting';
 import { cn } from '../core/design/cn';
+import { BAR_TAB } from './BottomBar';
 import { FeedbackProvider } from './feedback/FeedbackProvider';
 import { SoundSettings } from './feedback/SoundSettings';
 import { BarPanel } from './panels/BarPanel';
@@ -47,14 +48,14 @@ export function IdleBar({ settings }: { settings?: ReactNode }) {
       )}
       <footer
         data-bottom-bar
-        className="flex shrink-0 flex-wrap items-center gap-2 bg-[#18181b] px-6 py-3 text-white"
+        className="flex shrink-0 flex-wrap items-center gap-2 border-t border-black/[0.14] bg-white px-3.5 py-2.5"
       >
-        <ul aria-label="작업" className="flex flex-wrap gap-2">
+        <ul aria-label="작업" className="flex flex-wrap gap-0.5">
           {WORK_TABS.map((tab) => (
             <li
               key={tab.key}
               aria-disabled
-              className="rounded-[10px] border border-dashed border-[#52525b] px-[18px] py-3 text-base font-bold text-[#a1a1aa]"
+              className={cn(BAR_TAB, 'font-medium text-[#6e6e73]')}
             >
               {tab.label}
             </li>
@@ -62,7 +63,7 @@ export function IdleBar({ settings }: { settings?: ReactNode }) {
         </ul>
         <div className="ml-auto flex flex-wrap items-center gap-3">
           {version && (
-            <span className="text-sm text-[#d4d4d8]">앱 {version}</span>
+            <span className="text-sm text-[#6e6e73]">앱 {version}</span>
           )}
           <button
             type="button"
@@ -70,10 +71,9 @@ export function IdleBar({ settings }: { settings?: ReactNode }) {
             aria-expanded={open}
             onClick={() => setOpen((now) => !now)}
             className={cn(
-              'rounded-[10px] border px-4 py-3 text-[15px] font-bold',
-              open
-                ? 'border-white bg-white text-[#18181b]'
-                : 'border-[#52525b] bg-transparent text-white'
+              BAR_TAB,
+              'font-medium',
+              open ? 'bg-black/[0.08]' : 'bg-transparent hover:bg-black/5'
             )}
           >
             설정

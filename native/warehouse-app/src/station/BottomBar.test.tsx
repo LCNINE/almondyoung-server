@@ -27,7 +27,6 @@ function renderBar(opts: {
   onToggle?: (panel: BarPanelKey) => void;
   warehouseName?: string | null;
   workerName?: string | null;
-  trouble?: boolean;
 }) {
   const root = createRootRoute({
     component: () => (
@@ -37,7 +36,6 @@ function renderBar(opts: {
         onToggle={opts.onToggle ?? vi.fn()}
         warehouseName={opts.warehouseName ?? null}
         workerName={opts.workerName ?? null}
-        trouble={opts.trouble ?? false}
       />
     ),
   });
@@ -113,19 +111,6 @@ describe('BottomBar', () => {
       expect(link).not.toHaveAttribute('aria-current');
   });
 
-  it('설정 버튼 글자는 창고 이름을 자르지 않는다', async () => {
-    renderBar({
-      path: '/outbound',
-      counts: EMPTY,
-      warehouseName: '부천 · 확인할 것 있음 창고',
-      workerName: '정중식',
-    });
-
-    expect(
-      await screen.findByText('설정 · 부천 · 확인할 것 있음 창고 · 정중식')
-    ).toBeInTheDocument();
-  });
-
   it('숫자를 모르면 이름만 보인다', async () => {
     renderBar({ path: '/outbound', counts: EMPTY });
 
@@ -165,7 +150,7 @@ describe('BottomBar', () => {
 
     await user.click(
       await screen.findByRole('button', {
-        name: '설정 · 부천 물류창고 · 정중식',
+        name: '부천 물류창고 정중식',
       })
     );
     await user.click(screen.getByRole('button', { name: '더 보기' }));
@@ -185,13 +170,19 @@ describe('BottomBar', () => {
     );
   });
 
-  it('창고가 없으면 창고를 고르라고, 확인할 것이 있으면 그렇게 적는다', async () => {
-    renderBar({ path: '/outbound', counts: EMPTY, trouble: true });
+  it('창고가 없으면 창고를 고르라고 적는다', async () => {
+    renderBar({ path: '/outbound', counts: EMPTY });
 
     expect(
-      await screen.findByRole('button', {
-        name: '설정 · 창고를 고르세요 · 확인할 것 있음',
-      })
+      await screen.findByRole('button', { name: '창고를 고르세요 내 계정' })
+    ).toBeInTheDocument();
+  });
+
+  it('먼저 볼 것이 0건이면 숫자를 보이지 않는다', async () => {
+    renderBar({ path: '/outbound', counts: { ...EMPTY, attention: [] } });
+
+    expect(
+      await screen.findByRole('button', { name: '먼저 볼 것' })
     ).toBeInTheDocument();
   });
 });

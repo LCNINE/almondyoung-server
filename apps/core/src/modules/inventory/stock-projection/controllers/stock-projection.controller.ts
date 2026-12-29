@@ -25,6 +25,7 @@ import {
   LocationContentsDto,
   LocationHistoryDto,
   ReturnZoneGoodsDto,
+  ShelfOccupantsDto,
   WarehouseShelvesDto,
 } from '../dto/location-contents.dto';
 import { InboundPipelineResponseDto } from '../dto/inbound-pipeline.dto';
@@ -220,6 +221,26 @@ export class StockProjectionController {
     @Query('warehouseId', new ParseUUIDPipe()) warehouseId: string,
   ): Promise<WarehouseShelvesDto> {
     return this.stockProjection.getWarehouseShelves(warehouseId);
+  }
+
+  @RequirePermission('inventory.stock.read')
+  @Get('/stocks/shelf-occupants')
+  @ApiOperation({ summary: '선반마다 재고가 있거나 자리가 정해진 상품 (쓰는 선반만, 번호 순 100개까지)' })
+  @ApiQuery({ name: 'warehouseId', required: true })
+  @ApiQuery({ name: 'locationId', required: false, description: '이 선반 하나만' })
+  @ApiQuery({ name: 'search', required: false, description: '번호에 이 글자가 든 선반만' })
+  @ApiResponse({ status: 200, type: ShelfOccupantsDto })
+  @ApiResponse({ status: 403, description: '재고 현장 작업 권한이 없습니다.' })
+  async getShelfOccupants(
+    @Query('warehouseId', new ParseUUIDPipe()) warehouseId: string,
+    @Query('locationId', new ParseUUIDPipe({ optional: true })) locationId?: string,
+    @Query('search') search?: string,
+  ): Promise<ShelfOccupantsDto> {
+    return this.stockProjection.getShelfOccupants({
+      warehouseId,
+      locationIds: locationId ? [locationId] : undefined,
+      search,
+    });
   }
 
   @RequirePermission('inventory.stock.read')

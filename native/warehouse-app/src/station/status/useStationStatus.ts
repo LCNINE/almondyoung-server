@@ -70,10 +70,3 @@ export function useStationStatus(
     tab,
   });
 }
-
-export function useStationTrouble(prefs?: DevicePrefs): boolean {
-  return useStationStatus(null, prefs).some(
-    (item) =>
-      item.id !== 'batch' && (item.tone === 'bad' || item.tone === 'warn')
-  );
-}

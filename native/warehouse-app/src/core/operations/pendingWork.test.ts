@@ -76,6 +76,7 @@ describe('describePendingWork', () => {
     expect(screenOf('/inbound/putaway', { quantity: 1 })).toBe('/putaway');
     expect(screenOf('/inbound/putaway/cancel')).toBe('/putaway');
     expect(screenOf('/inbound/putaway/batch')).toBe('/stock/putaway');
+    expect(screenOf('/inbound/putaway/undo')).toBe('/stock/putaway');
     expect(screenOf('/movement/move')).toBe('/movement');
     expect(screenOf('/movement/usual-shelf')).toBe('/stock');
     expect(screenOf('/inbound/cancel')).toBe('/inbound/history');

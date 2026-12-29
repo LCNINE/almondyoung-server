@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { getVersion } from '@tauri-apps/api/app';
 import { useNavigate } from '@tanstack/react-router';
 import { useWarehouse } from '../app/warehouse-context';
-import { useWorkerIdentity } from '../app/useWorkerIdentity';
 import { useHumanKeys } from '../core/hardware/scan/useScanner';
 import { usePutawayRows } from '../stock/putaway';
+import { AccountMenu } from '../station/account/AccountMenu';
 import './ship.css';
 
 interface MenuItem {
@@ -40,9 +40,8 @@ const ENABLED = MENU.filter((item) => item.to);
 
 export function ShipHome() {
   const navigate = useNavigate();
-  const { warehouseId, warehouseName } = useWarehouse();
+  const { warehouseId } = useWarehouse();
   const waiting = usePutawayRows(warehouseId).rows?.length;
-  const worker = useWorkerIdentity();
   const [selected, setSelected] = useState(0);
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
@@ -62,12 +61,13 @@ export function ShipHome() {
     const byNumber = MENU.find((item) => item.num === key);
     if (byNumber) openRef.current(byNumber);
     else if (key === 'ArrowDown' || key === 'ArrowUp') {
+      if (document.activeElement instanceof HTMLElement)
+        document.activeElement.blur();
+
       const step = key === 'ArrowDown' ? 1 : -1;
       setSelected((i) => (i + step + ENABLED.length) % ENABLED.length);
     } else if (key === 'Enter') openRef.current(ENABLED[selectedRef.current]);
   });
-
-  const workerName = worker.status === 'ready' ? worker.identity.name : null;
 
   return (
     <div className="ship-page items-center justify-center">
@@ -143,8 +143,12 @@ export function ShipHome() {
             );
           })}
         </nav>
-        <div className="flex justify-between pt-1.5 text-[14px] text-[#86868b]">
-          <span>{[warehouseName, workerName].filter(Boolean).join(' · ')}</span>
+        <div
+          className="-ml-3 flex items-center justify-between text-[14px] text-[#6e6e73]"
+          // Enter 가 고른 메뉴까지 함께 열지 않게 한다.
+          onKeyDown={(e) => e.key === 'Enter' && e.stopPropagation()}
+        >
+          <AccountMenu className="bottom-[52px] left-0" />
           <span>{version ? `앱 ${version}` : ''}</span>
         </div>
       </div>
