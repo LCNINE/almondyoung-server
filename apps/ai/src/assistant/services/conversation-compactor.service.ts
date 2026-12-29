@@ -21,7 +21,7 @@ const keepRecent = () => positiveNumberEnv('ASSISTANT_COMPACT_KEEP_RECENT', 6);
  * 요약에 쓰는 모델. 옮겨적기에 가까운 작업이라 본 모델보다 싼 것으로 충분하다 —
  * 요약이 비싸면 접어서 아낀 것을 도로 쓴다.
  */
-const compactModel = () => process.env.ASSISTANT_COMPACT_MODEL || 'gpt-5-mini';
+const compactModel = () => process.env.ASSISTANT_COMPACT_MODEL || 'gpt-6.1-terra';
 
 /** 요약 입력 전체 예산(자). 요약 모델의 컨텍스트 안에 들어가야 한다. */
 const MAX_TRANSCRIPT_CHARS = 40_000;
