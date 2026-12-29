@@ -52,3 +52,22 @@ describe('AdvancedInventoryFiltersDto q', () => {
     expect(validateSync(filters).some((error) => error.property === 'q')).toBe(true);
   });
 });
+
+describe('AdvancedInventoryFiltersDto unlinked', () => {
+  it.each([
+    ['true', true],
+    ['false', false],
+    [undefined, undefined],
+  ])('쿼리 %s 를 %s 로 읽는다', (raw, expected) => {
+    const filters = plainToInstance(AdvancedInventoryFiltersDto, raw === undefined ? {} : { unlinked: raw });
+
+    expect(validateSync(filters, { whitelist: true })).toEqual([]);
+    expect(filters.unlinked).toBe(expected);
+  });
+
+  it('참·거짓이 아닌 값을 거절한다', () => {
+    const filters = plainToInstance(AdvancedInventoryFiltersDto, { unlinked: 'yes' });
+
+    expect(validateSync(filters).map((error) => error.property)).toEqual(['unlinked']);
+  });
+});

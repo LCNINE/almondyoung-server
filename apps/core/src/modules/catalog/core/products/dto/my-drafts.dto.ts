@@ -26,6 +26,7 @@ export class MyDraftListItemDto {
   @ApiProperty({ type: String, nullable: true }) thumbnail: string | null;
   @ApiProperty({ type: String, nullable: true }) brand: string | null;
   @ApiProperty() productType: string;
+  @ApiProperty({ description: '옵션 조합 수. 옵션이 없는 상품이면 0' }) optionCount: number;
   @ApiProperty({ enum: ['draft'] }) status: 'draft';
   @ApiProperty() createdAt: string;
   @ApiProperty() updatedAt: string;

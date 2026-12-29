@@ -1174,6 +1174,7 @@ export interface MyDraftListItem {
   thumbnail: string | null;
   brand: string | null;
   productType: string;
+  optionCount?: number;
   status: 'draft';
   createdAt: string;
   updatedAt: string;

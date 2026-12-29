@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, gte, inArray, like, lte, or, SQL, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, like, lte, notExists, or, SQL, sql } from 'drizzle-orm';
 import { NotFoundError } from '@app/shared';
 import { InjectTypedDb, DbService } from '@app/db';
 import { wmsTables, wmsSchema, DbTx } from '../../schema/inventory.schema';
@@ -346,6 +346,16 @@ export class SkuCatalogReader {
               .selectDistinct({ skuId: wmsTables.skuSuppliers.skuId })
               .from(wmsTables.skuSuppliers)
               .where(eq(wmsTables.skuSuppliers.supplierId, filters.supplierId)),
+          ),
+        );
+      }
+      if (filters.unlinked) {
+        conditions.push(
+          notExists(
+            trx
+              .select({ skuId: wmsTables.productVariantSkuLinks.skuId })
+              .from(wmsTables.productVariantSkuLinks)
+              .where(eq(wmsTables.productVariantSkuLinks.skuId, wmsTables.skus.id)),
           ),
         );
       }

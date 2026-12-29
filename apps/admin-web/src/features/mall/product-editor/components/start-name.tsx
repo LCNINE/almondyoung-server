@@ -15,11 +15,18 @@ const LEAVE_FIELD_MS = 200;
 type Props = {
   start: StartDraft;
   name: string;
+  isFilled: boolean;
   onNameChange: (name: string) => void;
-  onBack: () => void;
+  onTouch: () => void;
 };
 
-export function StartName({ start, name, onNameChange, onBack }: Props) {
+export function StartName({
+  start,
+  name,
+  isFilled,
+  onNameChange,
+  onTouch,
+}: Props) {
   const { status, error } = start.creating;
   const latest = useRef({ name, openWith: start.openWith });
   const isComposing = useRef(false);
@@ -54,6 +61,7 @@ export function StartName({ start, name, onNameChange, onBack }: Props) {
   function write(value: string) {
     latest.current.name = value;
     onNameChange(value);
+    onTouch();
     hold();
     start.keep(readSeed());
 
@@ -64,6 +72,16 @@ export function StartName({ start, name, onNameChange, onBack }: Props) {
     if (!isComposing.current) {
       openAfter(PAUSE_MS);
     }
+  }
+
+  function submit() {
+    if (isBlank) {
+      return;
+    }
+
+    onTouch();
+    start.createOnce();
+    openAfter(0);
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -78,11 +96,11 @@ export function StartName({ start, name, onNameChange, onBack }: Props) {
     }
 
     event.preventDefault();
-    openAfter(0);
+    submit();
   }
 
   return (
-    <EditorCard title="재고 없이 새로 쓰기">
+    <EditorCard title="상품 이름을 써 주세요">
       <div className="flex flex-col gap-2">
         <Label htmlFor={FIELD_ID} className="gap-0">
           상품명
@@ -103,9 +121,16 @@ export function StartName({ start, name, onNameChange, onBack }: Props) {
           }}
           onCompositionEnd={() => {
             isComposing.current = false;
-            openAfter(pauseAfterComposing.current);
+
+            if (!isFilled) {
+              openAfter(pauseAfterComposing.current);
+            }
           }}
           onBlur={() => {
+            if (isFilled) {
+              return;
+            }
+
             if (!isComposing.current) {
               openAfter(LEAVE_FIELD_MS);
             } else if (pauseAfterComposing.current > 0) {
@@ -139,14 +164,14 @@ export function StartName({ start, name, onNameChange, onBack }: Props) {
           </Button>
         </div>
       )}
-      {(isBlank || status === 'failed') && !start.isLocked && (
+      {!error && (
         <Button
           type="button"
-          variant="outline"
-          className="self-start"
-          onClick={onBack}
+          className="self-end"
+          disabled={isBlank || start.isLocked}
+          onClick={submit}
         >
-          뒤로
+          다음
         </Button>
       )}
     </EditorCard>

@@ -73,6 +73,8 @@ export const skusClient = {
     barcode?: string;
     supplierName?: string;
     groupId?: string;
+    /** true 면 상품에 연결되지 않은 SKU 만 찾는다. */
+    unlinked?: boolean;
     sortBy?: 'name' | 'code' | 'createdAt' | 'updatedAt';
     sortOrder?: 'asc' | 'desc';
     limit?: number;

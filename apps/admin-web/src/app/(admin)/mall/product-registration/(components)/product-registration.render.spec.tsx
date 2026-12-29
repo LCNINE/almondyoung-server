@@ -328,8 +328,19 @@ function wait(ms: number) {
   });
 }
 
+function mountStock() {
+  const mounted = mount();
+  fireEvent.click(screen.getByText('창고에 있는 상품'));
+
+  return mounted;
+}
+
+function goBack() {
+  fireEvent.click(screen.getByText('← 방법 다시 고르기'));
+}
+
 function startBlank() {
-  fireEvent.click(screen.getByText('재고 없이 새로 쓰기'));
+  fireEvent.click(screen.getByText('창고에 없는 상품'));
 
   return screen.getByLabelText<HTMLInputElement>(NAME);
 }
@@ -443,7 +454,7 @@ afterEach(() => {
   client.clear();
 });
 
-describe('재고 없이 새로 쓰기', () => {
+describe('창고에 없는 상품', () => {
   it('열거나 누르기만 하면 만들지 않고, 첫 글자를 쓰면 한 번만 만든다', async () => {
     const created = hold(mockCreate);
     mount();
@@ -583,7 +594,7 @@ describe('재고 없이 새로 쓰기', () => {
     expect(unload()).toBe(true);
 
     type(field, '');
-    expect(screen.queryByText('뒤로')).toBeNull();
+    expect(screen.queryByText('← 방법 다시 고르기')).toBeNull();
     type(field, '젤 네일');
     await openRoute();
     expect((await editorName()).value).toBe('젤 네일');
@@ -670,11 +681,11 @@ describe('재고 없이 새로 쓰기', () => {
     mount();
     type(startBlank(), '젤');
     await screen.findByRole('alert');
-    fireEvent.click(screen.getByText('뒤로'));
-    fireEvent.click(screen.getByText('비슷한 상품 복사하기'));
+    goBack();
+    fireEvent.click(screen.getByText('비슷한 상품 복사'));
     fireEvent.click(await screen.findByLabelText('글루 복사하기'));
     await screen.findByRole('alert');
-    fireEvent.click(screen.getByText('뒤로'));
+    goBack();
 
     expect(startBlank().value).toBe('젤');
     fireEvent.click(screen.getByText('다시 시도'));
@@ -823,13 +834,13 @@ it('만든 뒤에 다른 곳에서 먼저 고친 상품에는 쓴 글자를 넣�
   ]);
 });
 
-describe('재고에서 고르기', () => {
+describe('창고에 있는 상품', () => {
   it('재고 3개를 고르면 옵션 3개와 연결 3개로 시작해 한 번에 저장한다', async () => {
-    mount();
+    mountStock();
     await pick('A1', 'A3', 'A2');
     expect(screen.getByText('고른 재고 3개')).toBeTruthy();
     expect(mockCreate).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByText('3개로 상품 만들기'));
+    fireEvent.click(screen.getByText('상품 만들기'));
 
     expect((await editorName()).value).toBe('젤');
     await waitFor(() => expect(mockSentMatchings).toHaveLength(3), {
@@ -865,17 +876,15 @@ describe('재고에서 고르기', () => {
   it('상품을 만들고 옮길 때까지 다른 길로 바꿀 수 없다', async () => {
     const created = hold(mockCreate);
     const openRoute = holdRoute();
-    mount();
+    mountStock();
     await pick('A1', 'A2', 'A3');
-    fireEvent.click(screen.getByText('3개로 상품 만들기'));
-    fireEvent.click(screen.getByText('재고 없이 새로 쓰기'));
-    fireEvent.click(screen.getByText('비슷한 상품 복사하기'));
-    expect(screen.getByText('재고에서 고르기')).toBeTruthy();
+    fireEvent.click(screen.getByText('상품 만들기'));
+    const back = screen.getByText<HTMLButtonElement>('← 방법 다시 고르기');
+    expect(back.disabled).toBe(true);
 
     await act(async () => created.resolve(DRAFT));
     await waitFor(() => expect(mockReplace).toHaveBeenCalledTimes(1));
-    fireEvent.click(screen.getByText('재고 없이 새로 쓰기'));
-    expect(screen.getByText('재고에서 고르기')).toBeTruthy();
+    expect(back.disabled).toBe(true);
     expect(unload()).toBe(true);
 
     await openRoute();
@@ -886,21 +895,22 @@ describe('재고에서 고르기', () => {
 
   it('만들지 못하면 다른 길로 바꿀 수 있다', async () => {
     mockCreate.mockRejectedValueOnce(new Error('timeout'));
-    mount();
+    mountStock();
     await pick('A1');
-    fireEvent.click(screen.getByText('1개로 상품 만들기'));
+    fireEvent.click(screen.getByText('상품 만들기'));
     await screen.findByRole('alert');
+    goBack();
 
     expect(startBlank()).toBeTruthy();
   });
 
   it('재고를 다시 읽지 못하면 고른 재고로 만들 수 없고, 다시 찾으면 만들 수 있다', async () => {
-    mount();
+    mountStock();
     await pick('A1');
     mockSearch.mockRejectedValue(new Error('network'));
     await act(() => client.invalidateQueries());
 
-    const button = screen.getByText<HTMLButtonElement>('1개로 상품 만들기');
+    const button = screen.getByText<HTMLButtonElement>('상품 만들기');
     await waitFor(() => expect(button.disabled).toBe(true));
     expect(screen.getByText('고른 재고 1개')).toBeTruthy();
 
@@ -928,7 +938,7 @@ describe('재고에서 고르기', () => {
   ])(
     '모두 고르는 동안 %s 늦게 온 재고를 넣지 않는다',
     async (_, change, left) => {
-      mount();
+      mountStock();
       await pick('A1');
       type(screen.getByLabelText('재고 이름이나 코드로 찾기'), '젤');
       const all = await screen.findByText('찾은 4개 모두 고르기');
@@ -951,9 +961,9 @@ describe('재고에서 고르기', () => {
       statusCode: 403,
       response: { statusCode: 403, message: '권한이 없습니다' },
     });
-    mount();
+    mountStock();
     await pick('A1', 'A2');
-    fireEvent.click(screen.getByText('2개로 상품 만들기'));
+    fireEvent.click(screen.getByText('상품 만들기'));
 
     const retry = await screen.findByText('다시 시도');
     expect(screen.getByText(/고른 재고는 그대로 있어요/)).toBeTruthy();
@@ -970,12 +980,13 @@ describe('재고에서 고르기', () => {
 
   it('가격을 고칠 권한이 없으면 여러 개로는 만들지 않고 이유를 알려 주며, 하나로는 만든다', async () => {
     mockHeld = WRITER.filter((key) => key !== 'catalog.price.write');
-    mount();
+    mountStock();
     await pick('A1', 'A2');
 
-    expect(
-      screen.getByRole('button', { name: '2개로 상품 만들기' })
-    ).toHaveProperty('disabled', true);
+    expect(screen.getByRole('button', { name: '상품 만들기' })).toHaveProperty(
+      'disabled',
+      true
+    );
     expect(screen.getByRole('note').textContent).toContain(
       '재고를 여러 개 고르면 옵션이 생겨서'
     );
@@ -985,15 +996,16 @@ describe('재고에서 고르기', () => {
     );
 
     expect(screen.queryByRole('note')).toBeNull();
-    expect(
-      screen.getByRole('button', { name: '1개로 상품 만들기' })
-    ).toHaveProperty('disabled', false);
+    expect(screen.getByRole('button', { name: '상품 만들기' })).toHaveProperty(
+      'disabled',
+      false
+    );
   });
 
   it('하나면 옵션 없이 재고 이름으로 시작한다', async () => {
-    mount();
+    mountStock();
     await pick('B1');
-    fireEvent.click(screen.getByText('1개로 상품 만들기'));
+    fireEvent.click(screen.getByText('상품 만들기'));
 
     expect((await editorName()).value).toBe('글루');
     await waitFor(() => expect(mockSentMatchings).toHaveLength(1), {
@@ -1007,9 +1019,9 @@ describe('재고에서 고르기', () => {
   });
 
   it('상품명을 정할 수 없으면 비워 두고, 옵션과 연결은 저장한다', async () => {
-    mount();
+    mountStock();
     await pick('A1', 'B1');
-    fireEvent.click(screen.getByText('2개로 상품 만들기'));
+    fireEvent.click(screen.getByText('상품 만들기'));
 
     expect((await editorName()).value).toBe('');
     await waitFor(() => expect(mockSentMatchings).toHaveLength(2), {
@@ -1020,9 +1032,9 @@ describe('재고에서 고르기', () => {
 
   it('두 번 눌러도 한 번만 만들고, 만들지 못하면 고른 재고를 남긴다', async () => {
     const failed = hold(mockCreate);
-    mount();
+    mountStock();
     await pick('A1', 'A2');
-    const button = screen.getByText('2개로 상품 만들기');
+    const button = screen.getByText('상품 만들기');
     act(() => {
       fireEvent.click(button);
       fireEvent.click(button);
@@ -1035,13 +1047,13 @@ describe('재고에서 고르기', () => {
     expect(screen.getByText('고른 재고 2개')).toBeTruthy();
     expect(mockCreate).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(screen.getByText('2개로 상품 만들기'));
+    fireEvent.click(screen.getByText('상품 만들기'));
     expect((await editorName()).value).toBe('젤');
     expect(mockCreate).toHaveBeenCalledTimes(2);
   });
 
   it('찾는 말을 바꿔도 고른 재고는 남고, 하나씩 뺄 수 있다', async () => {
-    mount();
+    mountStock();
     await pick('A1', 'A2');
     type(screen.getByLabelText('재고 이름이나 코드로 찾기'), '글루');
     await waitFor(() =>
@@ -1055,7 +1067,7 @@ describe('재고에서 고르기', () => {
   });
 
   it('찾은 재고를 모두 고른다', async () => {
-    mount();
+    mountStock();
     type(screen.getByLabelText('재고 이름이나 코드로 찾기'), '젤');
     fireEvent.click(await screen.findByText('찾은 4개 모두 고르기'));
 
@@ -1063,7 +1075,7 @@ describe('재고에서 고르기', () => {
   });
 
   it('찾는 말을 바꾼 직후에는 앞서 찾은 재고를 모두 고를 수 없다', async () => {
-    mount();
+    mountStock();
     const search = screen.getByLabelText('재고 이름이나 코드로 찾기');
     type(search, '젤');
     const all =
@@ -1081,19 +1093,21 @@ describe('재고에서 고르기', () => {
   });
 
   it('이름이 같은 재고는 어느 것인지 알려 주고 만들지 않는다', async () => {
-    mount();
+    mountStock();
     await pick('A1', 'A4');
 
     expect(screen.getByRole('alert').textContent).toContain('젤 [핑크]');
-    fireEvent.click(screen.getByText('2개로 상품 만들기'));
+    fireEvent.click(screen.getByText('상품 만들기'));
     expect(mockCreate).not.toHaveBeenCalled();
   });
 
   it('재고를 찾지 못해도 다시 찾을 수 있고, 다른 길은 막지 않는다', async () => {
     mockSearch.mockRejectedValueOnce(new Error('network'));
-    mount();
+    mountStock();
     expect(await screen.findByRole('alert')).toBeTruthy();
-    expect(screen.getByText('재고 없이 새로 쓰기')).toBeTruthy();
+    expect(
+      screen.getByText<HTMLButtonElement>('← 방법 다시 고르기').disabled
+    ).toBe(false);
 
     fireEvent.click(screen.getByText('다시 찾기'));
     expect(await screen.findByRole('checkbox', { name: /A1/ })).toBeTruthy();
@@ -1106,10 +1120,10 @@ describe('재고에서 고르기', () => {
       mount();
       await wait(50);
 
-      expect(screen.queryByText('재고에서 고르기')).toBeNull();
+      expect(screen.queryByText('창고에 있는 상품')).toBeNull();
       expect(screen.queryByRole('alert')).toBeNull();
       expect(mockSearch).not.toHaveBeenCalled();
-      expect(screen.getByText('재고 없이 새로 쓰기')).toBeTruthy();
+      expect(screen.getByText('창고에 없는 상품')).toBeTruthy();
     }
   );
 });
@@ -1134,7 +1148,7 @@ describe('복사하기와 이어 쓰기', () => {
       limit: 20,
     });
     mount();
-    fireEvent.click(screen.getByText('비슷한 상품 복사하기'));
+    fireEvent.click(screen.getByText('비슷한 상품 복사'));
     expect(screen.getByText(/재고 연결은 복사하지 않아요/)).toBeTruthy();
     type(screen.getByLabelText('상품 이름으로 찾기'), '젤');
     await waitFor(() =>
@@ -1169,11 +1183,13 @@ describe('복사하기와 이어 쓰기', () => {
       limit: 20,
     });
     mount();
-    fireEvent.click(screen.getByText('비슷한 상품 복사하기'));
+    fireEvent.click(screen.getByText('비슷한 상품 복사'));
     fireEvent.click(await screen.findByLabelText('비슷한 젤 복사하기'));
     await waitFor(() => expect(mockReplace).toHaveBeenCalledTimes(1));
 
-    expect(screen.getByText<HTMLButtonElement>('뒤로').disabled).toBe(true);
+    expect(
+      screen.getByText<HTMLButtonElement>('← 방법 다시 고르기').disabled
+    ).toBe(true);
     await openRoute();
     expect(await screen.findByText(/versionId=ver-10/)).toBeTruthy();
   });
@@ -1192,7 +1208,7 @@ describe('복사하기와 이어 쓰기', () => {
       limit: 20,
     });
     mount();
-    fireEvent.click(screen.getByText('비슷한 상품 복사하기'));
+    fireEvent.click(screen.getByText('비슷한 상품 복사'));
     fireEvent.click(await screen.findByLabelText('비슷한 젤 복사하기'));
     expect(await screen.findByRole('alert')).toBeTruthy();
     expect(mockCopy).toHaveBeenCalledTimes(1);
@@ -1244,6 +1260,6 @@ describe('복사하기와 이어 쓰기', () => {
     fireEvent.click(await screen.findByText('다시 불러오기'));
     expect(await screen.findByText('쓰던 상품이 없어요.')).toBeTruthy();
     expect(screen.getByText(/모두 보기/)).toBeTruthy();
-    expect(screen.getByText('재고 없이 새로 쓰기')).toBeTruthy();
+    expect(screen.getByText('창고에 없는 상품')).toBeTruthy();
   });
 });

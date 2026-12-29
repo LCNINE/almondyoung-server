@@ -96,19 +96,13 @@ function MasterResults({ q, start }: { q: string; start: StartDraft }) {
   );
 }
 
-export function StartCopy({
-  start,
-  onBack,
-}: {
-  start: StartDraft;
-  onBack: () => void;
-}) {
+export function StartCopy({ start }: { start: StartDraft }) {
   const [text, setText] = useState('');
   const q = useDebounced(text, 300).trim();
   const { error } = start.copying;
 
   return (
-    <EditorCard title="비슷한 상품 복사하기">
+    <EditorCard title="어떤 상품을 복사할까요?">
       <p className="-mt-3 text-sm text-gray-500">
         재고 연결은 복사하지 않아요. 복사한 다음 다시 연결해 주세요.
       </p>
@@ -126,15 +120,6 @@ export function StartCopy({
         </p>
       )}
       <MasterResults q={q} start={start} />
-      <Button
-        type="button"
-        variant="outline"
-        className="self-start"
-        disabled={start.isLocked}
-        onClick={onBack}
-      >
-        뒤로
-      </Button>
     </EditorCard>
   );
 }

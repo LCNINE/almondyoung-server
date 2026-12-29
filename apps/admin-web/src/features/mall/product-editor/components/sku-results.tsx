@@ -42,13 +42,15 @@ export function SkuLine({ sku }: { sku: SkuResponseDto }) {
   );
 }
 
-export function useSkuResults(q: string, byCode = false) {
-  const { data, error, isFetching, refetch } = useSkuList({
-    ...(q && { q }),
-    ...(byCode && { sortBy: 'code', sortOrder: 'asc' }),
-    limit: SHOWN,
-    offset: 0,
-  });
+export function useSkuResults(
+  q: string,
+  query: Parameters<typeof useSkuList>[0] = {},
+  options?: Parameters<typeof useSkuList>[1]
+) {
+  const { data, error, isFetching, refetch } = useSkuList(
+    { ...(q && { q }), ...query, limit: SHOWN, offset: 0 },
+    options
+  );
   const problem =
     error ?? (skuSearchIgnored(q, data) ? new SkuSearchUnsupported() : null);
 
@@ -57,9 +59,13 @@ export function useSkuResults(q: string, byCode = false) {
 
 export function SkuResults({
   results: { q, data, problem, isFetching, refetch },
+  emptyText = '아직 재고가 없어요.',
+  emptyAction,
   children,
 }: {
   results: ReturnType<typeof useSkuResults>;
+  emptyText?: string;
+  emptyAction?: ReactNode;
   children: (skus: SkuResponseDto[], total: number) => ReactNode;
 }) {
   if (problem) {
@@ -89,11 +95,12 @@ export function SkuResults({
 
   if (data.items.length === 0) {
     return (
-      <p role="status" className="p-3 text-sm text-gray-500">
-        {q
-          ? '맞는 재고가 없어요. 이름을 짧게 써 보세요.'
-          : '아직 재고가 없어요.'}
-      </p>
+      <div className="flex flex-col items-start gap-2 p-3">
+        <p role="status" className="text-sm text-gray-500">
+          {q ? '맞는 재고가 없어요. 이름을 짧게 써 보세요.' : emptyText}
+        </p>
+        {q && emptyAction}
+      </div>
     );
   }
 
@@ -103,7 +110,8 @@ export function SkuResults({
       {data.total > data.items.length && (
         <p className="px-3 pb-2 text-xs text-gray-500">
           {data.total.toLocaleString('ko-KR')}개 중 {data.items.length}개만
-          보여요. 이름을 더 써 주세요.
+          보여요.{' '}
+          {q ? '이름을 더 써 주세요.' : '이름을 쓰면 더 찾을 수 있어요.'}
         </p>
       )}
     </>
