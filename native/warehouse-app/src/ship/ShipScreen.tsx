@@ -30,6 +30,8 @@ import {
   type ShipStatus,
 } from './ShipBox';
 import { ShipTables } from './ShipTables';
+import { AccountMenu } from '../station/account/AccountMenu';
+import { barPanelOpen } from '../station/useStationKeys';
 import { WarehouseMenu } from './WarehouseMenu';
 import { WaybillCommandPanel } from './WaybillCommandPanel';
 import { Select, selectOpen } from '../core/design/Select';
@@ -341,7 +343,7 @@ function Ship({
   useEffect(() => {
     const refocus = () => {
       const active = document.activeElement;
-      if (active === inputRef.current || selectOpen()) return;
+      if (active === inputRef.current || selectOpen() || barPanelOpen()) return;
 
       if (!(window.getSelection()?.isCollapsed ?? true)) return;
 
@@ -398,6 +400,12 @@ function Ship({
           >
             송장삭제
           </ModeTab>
+          <span className="flex-1" />
+          <AccountMenu
+            className="top-[52px] right-0"
+            hasWarehouses={false}
+            lockedText={inspecting ? '검수를 마치면 바꿀 수 있어요' : undefined}
+          />
         </div>
         {mode === 'ship' ? (
           <>

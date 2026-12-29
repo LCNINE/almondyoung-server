@@ -65,16 +65,14 @@ export function AttentionPanel({
 
   if (items === null)
     return (
-      <p className="py-3 text-base text-[#3f3f46]">
-        급한 일을 확인하지 못했어요
-      </p>
+      <p className="m-0 px-3 py-4 text-base">급한 일을 확인하지 못했어요</p>
     );
 
   if (items.length === 0)
-    return <p className="py-3 text-base text-[#3f3f46]">먼저 볼 일이 없어요</p>;
+    return <p className="m-0 px-3 py-4 text-base">먼저 볼 일이 없어요</p>;
 
   return (
-    <ul>
+    <ul className="px-3 [&>li:first-child]:border-t-0">
       {items.map((item, i) =>
         item.kind === 'refill' ? (
           <PanelRow

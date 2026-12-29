@@ -1220,9 +1220,11 @@ describe('상품 입고 창에서 여는 적치', () => {
         }
       );
       const menu = screen.getByRole('navigation', { name: '작업' });
-      const settings = screen.getByRole('button', { name: /^설정/ });
+      const settings = screen.getByRole('button', {
+        name: mobile ? '설정' : /내 계정$/,
+      });
       fireEvent.click(settings);
-      await screen.findByRole('dialog', { name: '설정' });
+      await screen.findByRole('dialog', { name: '계정과 창고' });
 
       fireEvent.click(
         await within(box).findByRole('button', { name: '적치 2건' })
@@ -1230,7 +1232,7 @@ describe('상품 입고 창에서 여는 적치', () => {
       const put = await screen.findByRole('dialog', { name: '적치' });
       expect(menu.closest('[inert]')).not.toBeNull();
       expect(settings.closest('[inert]')).not.toBeNull();
-      expect(screen.queryByRole('dialog', { name: '설정' })).toBeNull();
+      expect(screen.queryByRole('dialog', { name: '계정과 창고' })).toBeNull();
       expect(put.closest('[inert]')).toBeNull();
 
       fireEvent.keyDown(window, { key: 'F2' });
