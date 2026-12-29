@@ -6,9 +6,7 @@ export type SubmitStep =
   | {
       stage: 'arrival';
       body: Parameters<typeof recordArrival>[2];
-      then: 'inspect' | 'short';
       tally: Tally;
-      onArrived: (next: Tally) => void;
     }
   | {
       stage: 'inspection';
@@ -28,6 +26,11 @@ export interface SentReturn {
 export const sentReturns = new Map<string, SentReturn>();
 
 export const arrivalsInFlight = new Map<string, string>();
+
+export function forgetReturns() {
+  sentReturns.clear();
+  arrivalsInFlight.clear();
+}
 
 const receiptOf = (view: ReturnView) =>
   JSON.stringify([

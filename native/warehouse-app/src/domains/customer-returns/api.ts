@@ -5,6 +5,13 @@ import type { ReceivingPage, ReturnView } from './types';
 
 type ReceivingFilter = { q: string; barcode: string };
 
+interface InspectionItem {
+  customerReturnItemId: string;
+  accepted: number;
+  rejected: number;
+  held: number;
+}
+
 /** GET /admin/customer-return-receiving — 빈 문자열 필터는 쿼리스트링에서 뺀다. */
 export function receivingReturnsQuery(
   api: ApiClient,
@@ -53,8 +60,13 @@ export function recordArrival(
   id: string,
   body: {
     warehouseId: string;
-    items: Array<{ customerReturnItemId: string; quantity: number }>;
+    items: Array<{
+      customerReturnItemId: string;
+      quantity: number;
+      knownArrivedQty?: number;
+    }>;
     idempotencyKey: string;
+    inspection?: InspectionItem[];
   }
 ): Promise<ReturnView> {
   return api.request<ReturnView>({
@@ -67,14 +79,7 @@ export function recordArrival(
 export function recordInspection(
   api: ApiClient,
   id: string,
-  body: {
-    items: Array<{
-      customerReturnItemId: string;
-      accepted: number;
-      rejected: number;
-      held: number;
-    }>;
-  }
+  body: { items: InspectionItem[] }
 ): Promise<ReturnView> {
   return api.request<ReturnView>({
     method: 'POST',

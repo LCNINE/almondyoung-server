@@ -49,7 +49,7 @@ export function ReturnReceive({
   tally: started,
   customer,
   warehouseId,
-  notices,
+  notice,
   onList,
   onSettled,
 }: {
@@ -57,7 +57,7 @@ export function ReturnReceive({
   tally: Tally;
   customer: string;
   warehouseId: string;
-  notices: string[];
+  notice: string;
   onList(): void;
   onSettled(result: SubmitResult): void;
 }) {
@@ -69,7 +69,7 @@ export function ReturnReceive({
   );
   const [tally, setTally] = useState(started);
   const latestTally = useRef(tally);
-  const [alerts, setAlerts] = useState(notices);
+  const [alert, setAlert] = useState(notice);
   const [asking, setAsking] = useState<Asking | null>(null);
   const sending = useRef(false);
 
@@ -93,12 +93,12 @@ export function ReturnReceive({
   const edit = (changed: Tally) => {
     const next = putMarksBack(view, changed);
     show(next);
-    setAlerts([]);
+    setAlert('');
     keepTally(view.id, next);
   };
 
   const refuse = (message: string) => {
-    setAlerts([message]);
+    setAlert(message);
     signal('error');
   };
 
@@ -120,7 +120,7 @@ export function ReturnReceive({
 
     sending.current = true;
     setAsking(null);
-    setAlerts([]);
+    setAlert('');
 
     const result = await work();
     sending.current = false;
@@ -190,7 +190,7 @@ export function ReturnReceive({
     RETURN_REASON_LABELS.get(view.reason) ?? view.reason,
     view.note,
   ].filter(Boolean);
-  const messages = pending ? ['결과를 확인하지 못했어요'] : alerts;
+  const message = pending ? '결과를 확인하지 못했어요' : alert;
 
   return (
     <ReturnFrame
@@ -201,16 +201,15 @@ export function ReturnReceive({
       <div>
         <h1>{customer ? `${customer} 님 ${kind}` : kind}</h1>
         <div className="ret-sub mt-1">{why.join(' · ')}</div>
+        <div className="ret-sub">주문 {view.order.orderNo}</div>
       </div>
       {!complete && !locked && (
         <ReturnScanInput placeholder="상품을 찍어 주세요" />
       )}
-      {messages.length > 0 && (
-        <div role="alert" className="ret-alert">
-          {messages.map((message) => (
-            <div key={message}>{message}</div>
-          ))}
-        </div>
+      {message && (
+        <p role="alert" className="ret-alert">
+          {message}
+        </p>
       )}
       <section className="ship-card ret-card" aria-label="이 반품의 상품">
         {rows.map((row) => (

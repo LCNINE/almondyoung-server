@@ -21,13 +21,24 @@ const NO_FILTER = { q: '', barcode: '' };
 const STAGE_NOTE: Record<ReceivingItem['stage'], string | null> = {
   awaiting: null,
   partial: '나머지 기다리는 중',
-  ready: '다 도착했어요',
+  ready: '검수만 남았어요',
 };
 
 const noteOf = ({ customerMasked, kind, stage }: ReceivingItem) =>
   [customerMasked, kind && KIND_LABEL[kind], STAGE_NOTE[stage]]
     .filter(Boolean)
     .join(' · ');
+
+const DAY = new Intl.DateTimeFormat('ko-KR', {
+  timeZone: 'Asia/Seoul',
+  month: 'long',
+  day: 'numeric',
+});
+
+const looksOf = (item: ReceivingItem) =>
+  [item.productSummary, noteOf(item), item.expectedQty - item.arrivedQty].join(
+    '\n'
+  );
 
 export function ReturnPick({
   warehouseId,
@@ -52,6 +63,9 @@ export function ReturnPick({
   const goodsQty = goods.reduce((sum, { quantity }) => sum + quantity, 0);
   const items = list.data?.items ?? [];
   const total = list.data?.total ?? 0;
+  const looks = items.map(looksOf);
+  const isTwin = (item: ReceivingItem) =>
+    looks.filter((look) => look === looksOf(item)).length > 1;
   const filtered = filter.q !== '' || filter.barcode !== '';
 
   useEffect(() => {
@@ -171,6 +185,11 @@ export function ReturnPick({
               <span className="min-w-0 flex-1">
                 <b className="ret-name">{item.productSummary}</b>
                 <span className="ret-sub">{noteOf(item)}</span>
+                {(filtered || isTwin(item)) && (
+                  <span className="ret-sub block">
+                    {`주문 ${item.orderNo} · ${DAY.format(new Date(item.requestedAt))} 신청`}
+                  </span>
+                )}
               </span>
               {item.stage !== 'ready' && (
                 <b className="text-[19px]">

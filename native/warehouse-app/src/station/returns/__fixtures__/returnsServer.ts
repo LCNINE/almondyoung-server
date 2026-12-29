@@ -93,8 +93,13 @@ interface LiveReturn extends Omit<FakeReturn, 'lines'> {
 
 export interface ArrivalBody {
   warehouseId: string;
-  items: Array<{ customerReturnItemId: string; quantity: number }>;
+  items: Array<{
+    customerReturnItemId: string;
+    quantity: number;
+    knownArrivedQty?: number;
+  }>;
   idempotencyKey: string;
+  inspection?: InspectionBody['items'];
 }
 
 export interface InspectionBody {
@@ -183,6 +188,10 @@ export function createReturnsServer(init: { returns: FakeReturn[] }) {
   const config = {
     /** core 목록 limit(기본 100) — «외 N건» 을 보려면 줄인다 */
     limit: 100,
+    /** 도착에 실은 검수·알던 수량을 버리는 배포 전 core */
+    isOldCore: false,
+    /** 반품 자리에 있는 양품 수량들 */
+    returnGoods: [] as number[],
     warehouses: [{ id: WAREHOUSE_ID, name: '부천 창고' }],
   };
   const requests: Req[] = [];
@@ -321,13 +330,45 @@ export function createReturnsServer(init: { returns: FakeReturn[] }) {
       throw badRequest(path, 'Item does not belong to customer return');
   }
 
+  /** 도착과 검수는 한 트랜잭션 — 검수가 거절되면 도착도 남지 않는다 */
+  function receive(path: string, r: LiveReturn, sent: ArrivalBody): ReturnView {
+    const body: ArrivalBody = config.isOldCore
+      ? {
+          ...sent,
+          items: sent.items.map(({ customerReturnItemId, quantity }) => ({
+            customerReturnItemId,
+            quantity,
+          })),
+          inspection: undefined,
+        }
+      : sent;
+    const before = structuredClone(r);
+    const keys = new Map(arrivalKeys);
+    const count = arrivals.length;
+
+    try {
+      const arrived = recordArrival(path, r, body);
+
+      return body.inspection
+        ? recordInspection(path, r, { items: body.inspection })
+        : arrived;
+    } catch (error) {
+      Object.assign(r, before);
+      arrivalKeys.clear();
+      keys.forEach((value, key) => arrivalKeys.set(key, value));
+      arrivals.length = count;
+      throw error;
+    }
+  }
+
   /** customer-return-receiving.manager.ts recordArrival */
   function recordArrival(
     path: string,
     r: LiveReturn,
     body: ArrivalBody
   ): ReturnView {
-    if (r.status !== 'expected' && r.status !== 'arrived')
+    const isReceivable = r.status === 'expected' || r.status === 'arrived';
+    if (!isReceivable && !(body.inspection && INSPECTED.includes(r.status)))
       throw conflict(`cannot receive arrivals: status is ${r.status}`);
     if (!body.idempotencyKey.trim())
       throw badRequest(path, 'idempotencyKey is required');
@@ -356,8 +397,16 @@ export function createReturnsServer(init: { returns: FakeReturn[] }) {
           throw conflict('idempotencyKey already recorded a different arrival');
         continue;
       }
+      if (!isReceivable)
+        throw conflict(`cannot receive arrivals: status is ${r.status}`);
       if (r.missingClosed) throw conflict('미도착으로 닫은 반품입니다');
       const target = itemsOf(r).find((x) => x.id === item.customerReturnItemId);
+      if (
+        target &&
+        item.knownArrivedQty !== undefined &&
+        item.knownArrivedQty !== target.arrivedQty
+      )
+        throw conflict('그사이 도착 수량이 바뀌었습니다. 다시 확인해 주세요.');
       if (target && target.arrivedQty + item.quantity > target.expectedQty)
         throw badRequest(path, 'Arrival exceeds expected quantity');
       fresh.push(item);
@@ -464,6 +513,8 @@ export function createReturnsServer(init: { returns: FakeReturn[] }) {
     const [path, query = ''] = o.path.split('?');
     if (method === 'GET' && path === '/inventory/warehouses')
       return config.warehouses;
+    if (method === 'GET' && path === '/inventory/stocks/return-zone')
+      return { items: config.returnGoods.map((quantity) => ({ quantity })) };
     if (method === 'GET' && path === '/admin/customer-return-receiving')
       return list(new URLSearchParams(query));
     const detail = /^\/admin\/customer-return-receiving\/([^/]+)$/.exec(path);
@@ -480,7 +531,7 @@ export function createReturnsServer(init: { returns: FakeReturn[] }) {
       if (write[2] === 'arrivals') {
         const body = o.body as ArrivalBody;
         arrivalCalls.push({ returnId: r.id, body });
-        return recordArrival(path, r, body);
+        return receive(path, r, body);
       }
       const body = o.body as InspectionBody;
       inspectionCalls.push({ returnId: r.id, body });

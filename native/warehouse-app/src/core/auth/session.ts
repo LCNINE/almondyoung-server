@@ -30,6 +30,8 @@ export function createSession(deps: {
   ) => Promise<void>;
   endBrowserSession?: (idToken?: string) => Promise<void>;
   fetchIdentity?: (accessToken: string) => Promise<WorkerIdentity>;
+  /** 로그인을 시작하거나 세션이 끝날 때 — 앞 작업자가 남긴 것을 비운다 */
+  onWorkerChange?: () => void;
 }): Session {
   let authed = false;
   // 로그인이 바뀌면 세대가 올라가 앞 계정의 응답을 다시 쓰지 않는다
@@ -40,6 +42,7 @@ export function createSession(deps: {
   const forgetIdentity = () => {
     generation += 1;
     identity = undefined;
+    deps.onWorkerChange?.();
   };
   const listeners = new Set<() => void>();
   const emit = () => listeners.forEach((l) => l());

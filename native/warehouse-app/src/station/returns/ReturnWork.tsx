@@ -419,7 +419,7 @@ export function ReturnWork({
 
     if (pending) {
       if (pending.stage === 'inspection' || pending.then === 'inspect')
-        void settle(retry());
+        void settle(retry(commit));
 
       return;
     }
@@ -442,7 +442,7 @@ export function ReturnWork({
 
     if (pending) {
       if (pending.stage === 'arrival' && pending.then === 'short')
-        void settle(retry());
+        void settle(retry(commit));
 
       return;
     }

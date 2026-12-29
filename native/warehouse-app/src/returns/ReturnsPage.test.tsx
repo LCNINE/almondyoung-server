@@ -21,9 +21,11 @@ import { WarehouseProvider, useWarehouse } from '../app/warehouse-context';
 import type { Session } from '../core/auth/session';
 import { ApiClientProvider } from '../core/data/ApiClientProvider';
 import { createMemoryPrefs, type DevicePrefs } from '../core/data/devicePrefs';
-import type { ApiClient } from '../core/data/httpClient';
 import { ScanProvider } from '../core/hardware/scan/ScanProvider';
-import { sentReturns } from '../domains/customer-returns/sentReturns';
+import {
+  forgetReturns,
+  sentReturns,
+} from '../domains/customer-returns/sentReturns';
 import { validatePutawaySearch } from '../domains/inbound/putawaySearch';
 import { RETURN_GOODS_KEY } from '../domains/inbound/returnGoods';
 import { FeedbackProvider } from '../station/feedback/FeedbackProvider';
@@ -31,6 +33,7 @@ import {
   WAREHOUSE_ID,
   createReturnsServer,
   type FakeReturn,
+  type ReturnsServer,
 } from '../station/returns/__fixtures__/returnsServer';
 import { stationPrefs } from '../stock/__fixtures__/renderStock';
 import { ReturnsPage } from './ReturnsPage';
@@ -125,12 +128,7 @@ function setup(
   goods: number[] = []
 ) {
   const server = createReturnsServer({ returns });
-  const request: ApiClient['request'] = (call) =>
-    call.path.startsWith('/inventory/stocks/return-zone')
-      ? Promise.resolve({
-          items: goods.map((quantity) => ({ quantity })),
-        } as never)
-      : server.request(call);
+  server.config.returnGoods = goods;
   const beeps: number[] = [];
   const sink = {
     now: () => 0,
@@ -164,11 +162,11 @@ function setup(
   const view = render(
     <SessionProvider session={session}>
       <QueryClientProvider client={queryClient}>
-        <ApiClientProvider client={{ request }}>
+        <ApiClientProvider client={{ request: server.request }}>
           <WarehouseProvider prefs={prefs}>
             <ScanProvider>
               <FeedbackProvider sink={sink}>
-                <RouterProvider router={router as never} />
+                <RouterProvider router={router} />
                 <WarehouseSwitch />
               </FeedbackProvider>
             </ScanProvider>
@@ -256,7 +254,7 @@ const backToList = async () => {
   await heading(/^반품 \d+건$/);
 };
 
-beforeEach(() => sentReturns.clear());
+beforeEach(forgetReturns);
 
 describe('반품 목록', () => {
   it('받을 반품 수와 줄마다 상품·고객·종류·남은 수량을 보인다', async () => {
@@ -270,6 +268,24 @@ describe('반품 목록', () => {
       '리무버이가* · 교환1개',
     ]);
     expect(field()).toHaveFocus();
+  });
+
+  it('똑같아 보이는 줄에만 주문번호와 신청일을 붙이고, 다 온 것은 검수만 남았다고 한다', async () => {
+    const ready = { ...CHOI, lines: [line('sheet', '시트', '8801004', 2, 2)] };
+    setup([
+      KIM,
+      { ...KIM, id: 'r-kim2', orderNo: '20261225-0001' },
+      PARK,
+      ready,
+    ]);
+    await heading('반품 4건');
+
+    expect(listRows().map((row) => row.textContent)).toEqual([
+      '시트최수* · 반품 · 검수만 남았어요',
+      '글루박지* · 반품2개',
+      '면봉 외 1건김민* · 반품주문 20261224-0412 · 12월 26일 신청3개',
+      '면봉 외 1건김민* · 반품주문 20261225-0001 · 12월 26일 신청3개',
+    ]);
   });
 
   it('한 번에 다 못 읽으면 전체 수를 그대로 말하고 나머지를 알린다', async () => {
@@ -371,6 +387,9 @@ describe('반품 목록', () => {
 
     await heading('누구의 반품인가요?');
     await waitFor(() => expect(listRows()).toHaveLength(2));
+    expect(listRows()[0]).toHaveTextContent(
+      '주문 20261222-0931 · 12월 24일 신청'
+    );
 
     await click('전체 보기');
     await heading('반품 4건');
@@ -450,13 +469,14 @@ describe('찍기', () => {
     expect(beeps.filter((hz) => hz === ERROR_HZ)).toHaveLength(4);
   });
 
-  it('사유와 메모를 보인다', async () => {
+  it('사유와 메모, 주문번호를 보인다', async () => {
     setup();
     await open(/리무버/, '이가\\* 님 교환');
 
     expect(
       screen.getByText('상품 하자 · 뚜껑이 깨져서 왔어요')
     ).toBeInTheDocument();
+    expect(screen.getByText('주문 20261223-0188')).toBeInTheDocument();
   });
 
   it.each([
@@ -478,7 +498,7 @@ describe('찍기', () => {
   });
 
   it.each(['F10', '클릭'])(
-    '%s 로 도착과 검수를 보내고 목록으로 간다',
+    '%s 로 도착과 검수를 한 번에 보내고 목록으로 간다',
     async (by) => {
       const { server, beeps, queryClient } = setup();
       const reread = vi.spyOn(queryClient, 'invalidateQueries');
@@ -492,9 +512,10 @@ describe('찍기', () => {
 
       expect(await heading('반품 3건')).toBeInTheDocument();
       expect(server.arrivalCalls[0].body.items).toEqual([
-        { customerReturnItemId: 'swab', quantity: 2 },
-        { customerReturnItemId: 'glue', quantity: 1 },
+        { customerReturnItemId: 'swab', quantity: 2, knownArrivedQty: 0 },
+        { customerReturnItemId: 'glue', quantity: 1, knownArrivedQty: 0 },
       ]);
+      expect(server.inspectionCalls).toHaveLength(0);
       expect(server.inspections[0].body.items).toEqual([
         { customerReturnItemId: 'swab', accepted: 2, rejected: 0, held: 0 },
         { customerReturnItemId: 'glue', accepted: 1, rejected: 0, held: 0 },
@@ -776,6 +797,7 @@ describe('결과를 모르거나 거절됐을 때', () => {
 
   it('도착 뒤 검수 결과를 모른 채 나갔다 오면 같은 검수를 다시 보낸다', async () => {
     const { server } = setup();
+    server.config.isOldCore = true;
     await openFull();
     await hold('글루');
     server.failNext({ write: 'inspection' });
@@ -819,7 +841,7 @@ describe('결과를 모르거나 거절됐을 때', () => {
     await heading('반품 4건');
     expect(server.inspectionCalls).toHaveLength(0);
     expect(server.arrivalCalls[0].body.items).toEqual([
-      { customerReturnItemId: 'glue', quantity: 1 },
+      { customerReturnItemId: 'glue', quantity: 1, knownArrivedQty: 0 },
     ]);
     const posts = server.requests.filter((r) => r.path.endsWith('/arrivals'));
     expect(posts[1].body).not.toMatchObject({
@@ -841,6 +863,7 @@ describe('결과를 모르거나 거절됐을 때', () => {
 
   it('첫 도착이 반영돼 있었으면 다시 세지 않고 표시를 되돌린다', async () => {
     const { server } = setup();
+    server.config.isOldCore = true;
     await openFull();
     await hold('면봉');
     server.failNext({ write: 'arrivals', applied: true });
@@ -980,12 +1003,75 @@ describe('결과를 모르거나 거절됐을 때', () => {
     expect(posts[1].body).toMatchObject({
       warehouseId: 'w-2',
       items: [
-        { customerReturnItemId: 'swab', quantity: 1 },
-        { customerReturnItemId: 'glue', quantity: 1 },
+        { customerReturnItemId: 'swab', quantity: 1, knownArrivedQty: 1 },
+        { customerReturnItemId: 'glue', quantity: 1, knownArrivedQty: 0 },
       ],
     });
     expect(sentKey(posts[1].body)).not.toBe(sentKey(posts[0].body));
     expect(server.inspections[0].body.items[0].held).toBe(1);
+  });
+
+  it.each([
+    [
+      '덜 받은',
+      (server: ReturnsServer) => server.arrive(KIM.id, 'swab', 1, 'w-2'),
+    ],
+    [
+      '다 받은',
+      (server: ReturnsServer) => {
+        server.arrive(KIM.id, 'swab', 2, 'w-2');
+        server.arrive(KIM.id, 'glue', 1, 'w-2');
+      },
+    ],
+  ])(
+    '다른 창고에서 %s 반품은 옛 목록에서 눌러도 열리지 않고 목록을 다시 읽는다',
+    async (_, receive) => {
+      const { server, beeps } = setup([SHARED]);
+      const row = await screen.findByRole('button', { name: /면봉 외 1건/ });
+      receive(server);
+      fireEvent.click(row);
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        '다른 창고에서 받은 반품이에요'
+      );
+      expect(await heading('반품 0건')).toBeInTheDocument();
+      await press('F10');
+      expect(beeps).toContain(ERROR_HZ);
+      expect(sentReturns.size).toBe(0);
+      expect(server.requests.every((r) => r.method !== 'POST')).toBe(true);
+    }
+  );
+
+  it('보내기 전에 다른 창고가 받아 거절되면 목록으로 간다', async () => {
+    const { server } = setup([SHARED]);
+    await openFull();
+    server.arrive(KIM.id, 'swab', 1, 'w-2');
+    await press('F10');
+
+    expect(await heading('반품 0건')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      '다른 창고에서 받은 반품이에요'
+    );
+    expect(server.arrivals).toHaveLength(0);
+  });
+
+  it('작업자가 바뀌어 화면이 닫힌 뒤 온 거절은 반품을 다시 기억하지 않는다', async () => {
+    const { server, unmount } = setup();
+    await openFull();
+    const release = server.holdWrites();
+    await press('F10');
+    server.setStatus(KIM.id, 'cancelled');
+    forgetReturns();
+    unmount();
+    server.setStatus(KIM.id, 'expected');
+    server.arrive(KIM.id, 'swab', 1);
+    await act(async () => release());
+    await waitFor(() =>
+      expect(server.requests.at(-1)?.path).toMatch(/receiving\/r-kim$/)
+    );
+    await act(async () => {});
+
+    expect(sentReturns.size).toBe(0);
   });
 
   it('결과를 아는 반품은 다른 창고에서 열면 센 것 없이 그 창고로 보낸다', async () => {
@@ -1004,6 +1090,7 @@ describe('결과를 모르거나 거절됐을 때', () => {
 
   it('검수가 거절되면 사유를 보이고 표시를 그대로 둔다', async () => {
     const { server } = setup();
+    server.config.isOldCore = true;
     await openFull();
     await hold('면봉');
     server.failNext({ write: 'inspection', status: 400 });
@@ -1026,15 +1113,16 @@ describe('결과를 모르거나 거절됐을 때', () => {
     expect(server.inspections[0].body.items[0].held).toBe(1);
   });
 
-  it('거절된 사이 도착 수량도 바뀌었으면 둘 다 알리고 안 찍은 것은 보내지 않는다', async () => {
+  it('그사이 다른 곳에서 받아 거절되면 바뀌었다고 한 번만 알리고 안 찍은 것은 보내지 않는다', async () => {
     const { server } = setup();
     await openFull();
     server.arrive(KIM.id, 'swab', 1);
     await press('F10');
 
-    const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('요청이 올바르지 않아요');
-    expect(alert).toHaveTextContent('그사이 도착 수량이 바뀌었어요');
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      '그사이 도착 수량이 바뀌었어요. 다시 찍어 주세요'
+    );
+    expect(server.arrivals).toHaveLength(0);
     expect(count('글루')).toBe('0 / 1');
     noButton('이것만 왔어요');
   });

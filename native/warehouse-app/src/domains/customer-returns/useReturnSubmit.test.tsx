@@ -10,6 +10,7 @@ import {
   WAREHOUSE_ID,
   type FakeReturn,
 } from '../../station/returns/__fixtures__/returnsServer';
+import { arrivalsInFlight, forgetReturns, sentReturns } from './sentReturns';
 import { markCurrent, scanTally, startTally, type Tally } from './tally';
 import type { ReturnView } from './types';
 import { useReturnSubmit, type SubmitResult } from './useReturnSubmit';
@@ -47,6 +48,17 @@ const RETURN: FakeReturn = {
   ],
 };
 
+const PARTLY: FakeReturn = {
+  ...RETURN,
+  status: 'arrived',
+  lines: RETURN.lines.map((line) => ({
+    ...line,
+    items: line.items.map((item) =>
+      item.id === 'a' ? { ...item, arrivedQty: 1 } : item
+    ),
+  })),
+};
+
 const ARRIVED: FakeReturn = {
   ...RETURN,
   status: 'arrived',
@@ -77,8 +89,9 @@ function held(view: ReturnView, tally: Tally): Tally {
   return next;
 }
 
-function setup(init: FakeReturn = RETURN) {
+function setup(init: FakeReturn = RETURN, isOldCore = false) {
   const server = createReturnsServer({ returns: [init] });
+  server.config.isOldCore = isOldCore;
   const queryClient = new QueryClient();
 
   const wrapper = ({ children }: { children: ReactNode }) => (
@@ -91,10 +104,13 @@ function setup(init: FakeReturn = RETURN) {
     </SessionProvider>
   );
 
-  const open = () => {
+  const open = ({ remember = false } = {}) => {
     const opened = server.view(init.id);
 
-    return renderHook(() => useReturnSubmit(opened, WAREHOUSE_ID), { wrapper });
+    return renderHook(
+      () => useReturnSubmit(opened, WAREHOUSE_ID, { remember }),
+      { wrapper }
+    );
   };
 
   const writes = () =>
@@ -115,8 +131,52 @@ const HELD_RESULT = [
 ];
 
 describe('useReturnSubmit', () => {
-  it('도착을 보낸 뒤 도착한 수량으로 검수를 보낸다', async () => {
-    const { server, open, writes } = setup();
+  it('다 왔으면 도착에 검수를 실어 한 번만 보낸다', async () => {
+    const { server, open, writes } = setup(PARTLY);
+    const { result } = open();
+    const start = result.current.view;
+    const onArrived = vi.fn<(next: Tally) => void>();
+
+    const sent = await run(() =>
+      result.current.submit(
+        held(start, counted(start, ['A', 'B'])),
+        'inspect',
+        onArrived
+      )
+    );
+
+    expect(writes()).toEqual(['arrivals']);
+    expect(server.arrivalCalls[0].body).toEqual({
+      warehouseId: WAREHOUSE_ID,
+      items: [
+        { customerReturnItemId: 'a', quantity: 1, knownArrivedQty: 1 },
+        { customerReturnItemId: 'b', quantity: 1, knownArrivedQty: 0 },
+      ],
+      idempotencyKey: expect.any(String),
+      inspection: HELD_RESULT,
+    });
+    expect(sent).toEqual({ kind: 'done', view: start, items: HELD_RESULT });
+    expect(server.view('cr-1').status).toBe('held');
+    expect(onArrived).not.toHaveBeenCalled();
+    expect(result.current.pending).toBeNull();
+  });
+
+  it('그사이 도착 수량이 바뀌었으면 거절되고 아무것도 남지 않는다', async () => {
+    const { server, open } = setup();
+    const { result } = open();
+    const tally = counted(result.current.view, ['A']);
+    server.arrive('cr-1', 'a', 1);
+
+    const sent = await run(() =>
+      result.current.submit(tally, 'short', vi.fn())
+    );
+
+    expect(sent).toMatchObject({ kind: 'rejected', error: { status: 409 } });
+    expect(server.view('cr-1').lines[0].items[0].arrivedQty).toBe(1);
+  });
+
+  it('검수를 버리는 옛 core 면 도착한 수량으로 검수를 따로 보낸다', async () => {
+    const { server, open, writes } = setup(RETURN, true);
     const { result } = open();
     const start = result.current.view;
     const tally = held(start, counted(start, ['A', 'A', 'B']));
@@ -127,14 +187,6 @@ describe('useReturnSubmit', () => {
     );
 
     expect(writes()).toEqual(['arrivals', 'inspection']);
-    expect(server.arrivalCalls[0].body).toEqual({
-      warehouseId: WAREHOUSE_ID,
-      items: [
-        { customerReturnItemId: 'a', quantity: 2 },
-        { customerReturnItemId: 'b', quantity: 1 },
-      ],
-      idempotencyKey: expect.any(String),
-    });
     expect(server.inspectionCalls[0].body).toEqual({ items: HELD_RESULT });
     expect(sent).toEqual({
       kind: 'done',
@@ -196,7 +248,7 @@ describe('useReturnSubmit', () => {
   });
 
   it.each([true, false])(
-    '도착 응답이 끊기면 같은 키와 본문으로 다시 보내고 검수한다 (반영됨: %s)',
+    '도착 응답이 끊기면 같은 키와 본문으로 다시 보내 검수까지 끝낸다 (반영됨: %s)',
     async (applied) => {
       const { server, open, writes } = setup();
       const { result } = open();
@@ -217,15 +269,17 @@ describe('useReturnSubmit', () => {
       expect(result.current.busy).toBe(false);
       expect(onArrived).not.toHaveBeenCalled();
 
-      const second = await run(() => result.current.retry());
+      const second = await run(() => result.current.retry(onArrived));
 
       expect(second.kind).toBe('done');
-      expect(writes()).toEqual(['arrivals', 'arrivals', 'inspection']);
+      expect(writes()).toEqual(['arrivals', 'arrivals']);
       const posts = server.requests.filter((r) => r.path.endsWith('/arrivals'));
       expect(posts[1].body).toEqual(posts[0].body);
       expect(server.view('cr-1').lines[0].items[0].arrivedQty).toBe(2);
-      expect(server.inspectionCalls[0].body).toEqual({ items: HELD_RESULT });
-      expect(onArrived).toHaveBeenCalledTimes(1);
+      expect(server.inspections).toEqual([
+        { returnId: 'cr-1', body: { items: HELD_RESULT } },
+      ]);
+      expect(onArrived).not.toHaveBeenCalled();
       expect(result.current.pending).toBeNull();
     }
   );
@@ -243,12 +297,14 @@ describe('useReturnSubmit', () => {
     );
 
     expect(result.current.pending).toEqual({ stage: 'arrival', then: 'short' });
-    expect(await run(() => result.current.retry())).toEqual({ kind: 'short' });
+    expect(await run(() => result.current.retry(vi.fn()))).toEqual({
+      kind: 'short',
+    });
     expect(writes()).toEqual(['arrivals', 'arrivals']);
   });
 
   it('검수 응답이 끊기면 같은 검수만 다시 보낸다', async () => {
-    const { server, open, writes } = setup();
+    const { server, open, writes } = setup(RETURN, true);
     const { result } = open();
     const start = result.current.view;
     server.failNext({ write: 'inspection', applied: true });
@@ -264,7 +320,7 @@ describe('useReturnSubmit', () => {
     expect(first).toEqual({ kind: 'uncertain' });
     expect(result.current.pending).toEqual({ stage: 'inspection' });
 
-    const second = await run(() => result.current.retry());
+    const second = await run(() => result.current.retry(vi.fn()));
 
     expect(second).toMatchObject({ kind: 'done', items: HELD_RESULT });
     expect(writes()).toEqual(['arrivals', 'inspection', 'inspection']);
@@ -307,7 +363,7 @@ describe('useReturnSubmit', () => {
       latest: { status: 'cancelled' },
     });
     expect(result.current.pending).toBeNull();
-    expect(await run(() => result.current.retry())).toEqual({
+    expect(await run(() => result.current.retry(vi.fn()))).toEqual({
       kind: 'ignored',
     });
     expect(writes()).toEqual(['arrivals']);
@@ -326,7 +382,7 @@ describe('useReturnSubmit', () => {
     );
     server.setStatus('cr-1', 'cancelled');
 
-    const sent = await run(() => result.current.retry());
+    const sent = await run(() => result.current.retry(vi.fn()));
 
     expect(sent.kind).toBe('rejected');
     expect(result.current.pending).toBeNull();
@@ -404,4 +460,41 @@ describe('useReturnSubmit', () => {
     expect(server.arrivalCalls[1].body).toEqual(server.arrivalCalls[0].body);
     expect(server.view('cr-1').lines[0].items[0].arrivedQty).toBe(1);
   });
+
+  it.each([
+    ['끝났어도', 'inspect', undefined],
+    ['거절됐어도', 'inspect', { status: 400 }],
+    ['응답이 끊겼어도', 'short', {}],
+  ] as const)(
+    '작업자가 바뀐 뒤 앞 작업자의 요청이 %s 다시 남지 않는다',
+    async (_, then, failure) => {
+      const { server, open } = setup();
+      const { result } = open({ remember: true });
+      const start = result.current.view;
+      const release = server.holdWrites();
+      let late: Promise<SubmitResult> | undefined;
+      act(() => {
+        late = result.current.submit(
+          counted(start, ['A', 'A', 'B']),
+          then,
+          vi.fn()
+        );
+      });
+      expect(sentReturns.size).toBe(1);
+      expect(arrivalsInFlight.size).toBe(1);
+
+      forgetReturns();
+      expect(sentReturns.size).toBe(0);
+      arrivalsInFlight.set('cr-1', 'next-worker');
+      if (failure) server.failNext({ write: 'arrivals', ...failure });
+      await act(async () => {
+        release();
+        await late;
+      });
+
+      expect(sentReturns.size).toBe(0);
+      expect([...arrivalsInFlight]).toEqual([['cr-1', 'next-worker']]);
+      forgetReturns();
+    }
+  );
 });

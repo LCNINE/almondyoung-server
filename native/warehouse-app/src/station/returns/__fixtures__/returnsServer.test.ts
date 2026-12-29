@@ -93,6 +93,45 @@ describe('가짜 core 의 반품 규칙(테스트 하네스)', () => {
     expect(await statusOf(recordInspection(api, 'cr-1', inspect(2)))).toBe(409);
   });
 
+  it('도착 — 알던 도착 수량이 다르면 새 키만 409', async () => {
+    const api = createReturnsServer({ returns: [RETURN] });
+    const known = (idempotencyKey: string) => ({
+      ...arrive(1, idempotencyKey),
+      items: [{ customerReturnItemId: 'i-1', quantity: 1, knownArrivedQty: 0 }],
+    });
+    await recordArrival(api, 'cr-1', known('k-1'));
+
+    expect(await statusOf(recordArrival(api, 'cr-1', known('k-2')))).toBe(409);
+    expect(await statusOf(recordArrival(api, 'cr-1', known('k-1')))).toBe('ok');
+    expect(api.arrivals).toHaveLength(1);
+  });
+
+  it('도착에 검수를 실으면 함께 끝나거나 함께 없던 일이 되고, 재전송은 같은 결과만 받는다', async () => {
+    const api = createReturnsServer({ returns: [RETURN] });
+    const finish = (quantity: number, accepted: number, key = 'k-1') => ({
+      ...arrive(quantity, key),
+      inspection: inspect(accepted).items,
+    });
+
+    expect(await statusOf(recordArrival(api, 'cr-1', finish(1, 1)))).toBe(400);
+    expect(api.view('cr-1')).toMatchObject({
+      status: 'expected',
+      warehouseId: null,
+    });
+    expect(api.arrivals).toHaveLength(0);
+
+    expect((await recordArrival(api, 'cr-1', finish(2, 2))).status).toBe(
+      'inspected'
+    );
+    api.setStatus('cr-1', 'settled');
+    expect(await statusOf(recordArrival(api, 'cr-1', finish(2, 2)))).toBe('ok');
+    expect(await statusOf(recordArrival(api, 'cr-1', finish(2, 1)))).toBe(409);
+    expect(
+      await statusOf(recordArrival(api, 'cr-1', finish(2, 2, 'k-2')))
+    ).toBe(409);
+    expect(api.inspections).toHaveLength(1);
+  });
+
   it('failNext — 네트워크 오류·상태, applied 면 반영하고 응답만 잃는다', async () => {
     const api = createReturnsServer({ returns: [RETURN] });
     api.failNext({ method: 'POST', applied: true });

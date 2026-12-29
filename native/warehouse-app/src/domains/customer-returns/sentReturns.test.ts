@@ -41,9 +41,7 @@ const tally = mark(
 const command: SubmitStep = {
   stage: 'arrival',
   body: { warehouseId: 'w-1', items: [], idempotencyKey: 'k-1' },
-  then: 'inspect',
   tally,
-  onArrived: () => {},
 };
 const sent: SentReturn = {
   view: opened,

@@ -32,7 +32,7 @@ export type SubmitResult =
 
 function pendingOf(step: SubmitStep): SubmitPending {
   return step.stage === 'arrival'
-    ? { stage: 'arrival', then: step.then }
+    ? { stage: 'arrival', then: step.body.inspection ? 'inspect' : 'short' }
     : { stage: 'inspection' };
 }
 
@@ -49,7 +49,7 @@ export function useReturnSubmit(
     then: 'inspect' | 'short',
     onArrived: (next: Tally) => void
   ): Promise<SubmitResult>;
-  retry(onArrived?: (next: Tally) => void): Promise<SubmitResult>;
+  retry(onArrived: (next: Tally) => void): Promise<SubmitResult>;
 } {
   const api = useApiClient();
   const [sent] = useState(() =>
@@ -104,7 +104,10 @@ export function useReturnSubmit(
     }
   };
 
-  const send = async (first: SubmitStep): Promise<SubmitResult> => {
+  const send = async (
+    first: SubmitStep,
+    onArrived: (next: Tally) => void
+  ): Promise<SubmitResult> => {
     inFlight.current = true;
     setBusy(true);
     keep(null);
@@ -132,21 +135,25 @@ export function useReturnSubmit(
         } catch (error) {
           return await fail(error, step);
         } finally {
-          arrivalsInFlight.delete(view.id);
+          if (arrivalsInFlight.get(view.id) === step.body.idempotencyKey)
+            arrivalsInFlight.delete(view.id);
+        }
+
+        const items = step.body.inspection;
+
+        if (items && arrived.status !== 'arrived') {
+          settle(step, () => null);
+
+          return { kind: 'done', view, items };
         }
 
         const next = afterArrival(step.tally);
-        step.onArrived(next);
+        onArrived(next);
         setView(arrived);
-        const inspection: SubmitStep | null =
-          step.then === 'inspect'
-            ? {
-                stage: 'inspection',
-                body: { items: inspectionBody(arrived, next) },
-                view: arrived,
-                tally: next,
-              }
-            : null;
+        // 배포 전 core 는 도착에 실은 검수를 버린다
+        const inspection: SubmitStep | null = items
+          ? { stage: 'inspection', body: { items }, view: arrived, tally: next }
+          : null;
         settle(step, (sent) => ({
           ...sent,
           view: arrived,
@@ -181,37 +188,49 @@ export function useReturnSubmit(
   ): Promise<SubmitResult> => {
     if (inFlight.current || unresolved.current) return { kind: 'ignored' };
 
-    const items = arrivalBody(tally);
+    const known = new Map(
+      view.lines
+        .flatMap((line) => line.items)
+        .map((item) => [item.id, item.arrivedQty])
+    );
+    const items = arrivalBody(tally).map((item) => ({
+      ...item,
+      knownArrivedQty: known.get(item.customerReturnItemId),
+    }));
+    const inspection =
+      then === 'inspect' ? inspectionBody(view, tally) : undefined;
 
     if (items.length > 0) {
-      return send({
-        stage: 'arrival',
-        body: { warehouseId, items, idempotencyKey },
-        then,
-        tally,
-        onArrived,
-      });
+      return send(
+        {
+          stage: 'arrival',
+          body: {
+            warehouseId,
+            items,
+            idempotencyKey,
+            ...(inspection && { inspection }),
+          },
+          tally,
+        },
+        onArrived
+      );
     }
 
-    if (then === 'short') return { kind: 'ignored' };
+    if (!inspection) return { kind: 'ignored' };
 
-    return send({
-      stage: 'inspection',
-      body: { items: inspectionBody(view, tally) },
-      view,
-      tally,
-    });
+    return send(
+      { stage: 'inspection', body: { items: inspection }, view, tally },
+      onArrived
+    );
   };
 
   const retry = async (
-    onArrived?: (next: Tally) => void
+    onArrived: (next: Tally) => void
   ): Promise<SubmitResult> => {
     const step = unresolved.current;
     if (inFlight.current || !step) return { kind: 'ignored' };
 
-    return send(
-      onArrived && step.stage === 'arrival' ? { ...step, onArrived } : step
-    );
+    return send(step, onArrived);
   };
 
   return { view, busy, pending, submit, retry };

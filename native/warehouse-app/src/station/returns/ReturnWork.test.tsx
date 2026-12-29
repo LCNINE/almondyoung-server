@@ -655,7 +655,7 @@ async function scanAll(codes: string[], last: [string, string]) {
 }
 
 describe('검수 끝내기', () => {
-  it('두 번 눌러 도착과 검수를 이어 보내고 목록에 결과 한 줄', async () => {
+  it('두 번 눌러 도착에 검수를 실어 보내고 목록에 결과 한 줄', async () => {
     const { server, beeps } = setupReturns({ returns: [TWO] });
     await openReturn('O-1005');
     await scanAll(['8805001', '8805001', '8805002'], ['cri-5b', '1 / 1']);
@@ -678,17 +678,14 @@ describe('검수 끝내기', () => {
     ).toBeInTheDocument();
     expect(arrivalPosts(server)).toHaveLength(1);
     expect(arrivalPosts(server)[0].items).toEqual([
-      { customerReturnItemId: 'cri-5a', quantity: 2 },
-      { customerReturnItemId: 'cri-5b', quantity: 1 },
+      { customerReturnItemId: 'cri-5a', quantity: 2, knownArrivedQty: 0 },
+      { customerReturnItemId: 'cri-5b', quantity: 1, knownArrivedQty: 0 },
     ]);
-    expect(inspectionPosts(server)).toEqual([
-      {
-        items: [
-          { customerReturnItemId: 'cri-5a', accepted: 2, rejected: 0, held: 0 },
-          { customerReturnItemId: 'cri-5b', accepted: 0, rejected: 1, held: 0 },
-        ],
-      },
+    expect(arrivalPosts(server)[0].inspection).toEqual([
+      { customerReturnItemId: 'cri-5a', accepted: 2, rejected: 0, held: 0 },
+      { customerReturnItemId: 'cri-5b', accepted: 0, rejected: 1, held: 0 },
     ]);
+    expect(inspectionPosts(server)).toHaveLength(0);
     expect(beeps.at(-1)?.frequency).toBe(COMPLETE_HZ);
   });
 
@@ -797,7 +794,7 @@ describe('덜 왔어요', () => {
     ).toBeInTheDocument();
     expect(arrivalPosts(server)).toHaveLength(1);
     expect(arrivalPosts(server)[0].items).toEqual([
-      { customerReturnItemId: 'cri-5a', quantity: 1 },
+      { customerReturnItemId: 'cri-5a', quantity: 1, knownArrivedQty: 0 },
     ]);
     expect(inspectionPosts(server)).toHaveLength(0);
   });
@@ -852,7 +849,7 @@ describe('덜 왔어요', () => {
       await screen.findByText('남은 물건은 CS 가 정해요')
     ).toBeInTheDocument();
     expect(arrivalPosts(server)[0].items).toEqual([
-      { customerReturnItemId: 'cri-2', quantity: 1 },
+      { customerReturnItemId: 'cri-2', quantity: 1, knownArrivedQty: 1 },
     ]);
   });
 });
@@ -884,7 +881,7 @@ describe('보내는 중 탭을 나갔다 돌아오면', () => {
 });
 
 describe('결과를 모르는 쓰기', () => {
-  it('도착을 모르면 잠그고 F10 이 같은 키·같은 본문으로 다시 보낸 뒤 검수까지', async () => {
+  it('도착을 모르면 잠그고 F10 이 같은 키·같은 본문으로 다시 보내 검수까지', async () => {
     const { server } = setupReturns({ returns: [TWO] });
     await openReturn('O-1005');
     await scanAll(['8805001', '8805001', '8805002'], ['cri-5b', '1 / 1']);
@@ -909,7 +906,8 @@ describe('결과를 모르는 쓰기', () => {
     expect(posts).toHaveLength(2);
     expect(posts[1]).toEqual(posts[0]);
     expect(server.arrivals).toHaveLength(2);
-    expect(inspectionPosts(server)).toHaveLength(1);
+    expect(server.inspections).toHaveLength(1);
+    expect(inspectionPosts(server)).toHaveLength(0);
   });
 
   it('검수를 모르면 다시 읽지 않고 F10 이 같은 검수 본문을 다시 보낸다', async () => {
@@ -937,6 +935,7 @@ describe('결과를 모르는 쓰기', () => {
 
   it('새 도착 뒤 검수만 503 이면 도착은 한 번, 같은 검수 본문을 다시 보낸다', async () => {
     const { server } = setupReturns({ returns: [TWO] });
+    server.config.isOldCore = true;
     await openReturn('O-1005');
     await scanAll(['8805001', '8805001', '8805002'], ['cri-5b', '1 / 1']);
     press('F8');
@@ -1020,6 +1019,7 @@ describe('서버 거절 — 상세를 다시 읽는다', () => {
 
   it('도착 뒤 검수가 거절되면 다시 읽어 이미 도착한 수로 연다 — 같은 소포를 두 번 보내지 않는다', async () => {
     const { server } = setupReturns({ returns: [TWO] });
+    server.config.isOldCore = true;
     await openReturn('O-1005');
     await scanAll(['8805001', '8805001', '8805002'], ['cri-5b', '1 / 1']);
     server.failNext({ method: 'POST', status: 400, write: 'inspection' });
@@ -1036,6 +1036,24 @@ describe('서버 거절 — 상세를 다시 읽는다', () => {
 
     await screen.findByText(/O-1005 검수까지 끝냈어요/);
     expect(arrivalPosts(server)).toHaveLength(1);
+  });
+
+  it('그사이 도착 수량이 바뀌어 거절되면 알리고 바뀐 수로 다시 연다', async () => {
+    const { server } = setupReturns({ returns: [TWO] });
+    await openReturn('O-1005');
+    await scanAll(['8805001'], ['cri-5a', '1 / 2']);
+    server.arrive('cr-5', 'cri-5a', 1);
+
+    press('F11');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '다른 작업자가 먼저 변경했어요'
+    );
+    expect(countOf('cri-5a')).toBe('1 / 2');
+    expect(server.arrivals).toHaveLength(0);
+
+    scan('8805001');
+    await waitFor(() => expect(countOf('cri-5a')).toBe('2 / 2'));
   });
 
   it('거절 뒤 다시 읽기도 실패하면 잠근 채 안내만 바꾼다', async () => {

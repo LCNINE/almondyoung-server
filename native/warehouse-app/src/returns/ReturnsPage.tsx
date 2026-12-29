@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useWarehouse } from '../app/warehouse-context';
@@ -36,6 +36,8 @@ const CLOSED = {
 const OTHER_WAREHOUSE =
   '다른 창고에서 보낸 반품이에요. 그 창고로 바꿔 결과를 확인해 주세요';
 
+const RECEIVED_ELSEWHERE = '다른 창고에서 받은 반품이에요';
+
 type Current =
   | { kind: 'list'; notice: string }
   | {
@@ -43,7 +45,7 @@ type Current =
       view: ReturnView;
       tally: Tally;
       customer: string;
-      notices: string[];
+      notice: string;
     };
 
 function scanFirst(view: ReturnView, tally: Tally, code: string): Tally {
@@ -77,16 +79,28 @@ function Returns({ warehouseId }: { warehouseId: string }) {
   const { toast, show, hide } = useSaveToast();
   const [current, setCurrent] = useState<Current>({ kind: 'list', notice: '' });
   const [turn, setTurn] = useState(0);
+  const left = useRef(false);
+
+  useEffect(() => {
+    left.current = false;
+
+    return () => {
+      left.current = true;
+    };
+  }, []);
 
   const goPutAway = () =>
     void navigate({ to: '/putaway', search: { all: 1, from: 'returns' } });
 
-  const toList = (notice = '') => {
-    setTurn((n) => n + 1);
-    setCurrent({ kind: 'list', notice });
+  const rereadList = () =>
     void queryClient.invalidateQueries({
       queryKey: ['customer-return-receiving'],
     });
+
+  const toList = (notice = '') => {
+    setTurn((n) => n + 1);
+    setCurrent({ kind: 'list', notice });
+    rereadList();
     void queryClient.invalidateQueries({ queryKey: [RETURN_GOODS_KEY] });
 
     if (notice) {
@@ -99,6 +113,8 @@ function Returns({ warehouseId }: { warehouseId: string }) {
     customer: string,
     { code, refusal }: { code?: string; refusal?: string } = {}
   ): string => {
+    if (left.current) return '';
+
     const stage = receivingStageOf(view);
 
     if (stage.kind === 'closed') {
@@ -106,6 +122,9 @@ function Returns({ warehouseId }: { warehouseId: string }) {
 
       return CLOSED[stage.reason];
     }
+
+    if (view.warehouseId && view.warehouseId !== warehouseId)
+      return RECEIVED_ELSEWHERE;
 
     const before = sentReturns.get(view.id);
     if (
@@ -122,18 +141,15 @@ function Returns({ warehouseId }: { warehouseId: string }) {
     const tally = canCount ? scanFirst(view, sent.tally, code) : sent.tally;
     keepTally(view.id, tally);
 
-    const changed =
-      isChanged &&
-      `그사이 도착 수량이 바뀌었어요. ${isComplete(view, tally) ? '확인해 주세요' : '다시 찍어 주세요'}`;
-    const notices = [refusal, changed].filter(
-      (text) => typeof text === 'string'
-    );
+    const notice = isChanged
+      ? `그사이 도착 수량이 바뀌었어요. ${isComplete(view, tally) ? '확인해 주세요' : '다시 찍어 주세요'}`
+      : (refusal ?? '');
 
     hide();
     setTurn((n) => n + 1);
-    setCurrent({ kind: 'work', view, tally, customer, notices });
+    setCurrent({ kind: 'work', view, tally, customer, notice });
 
-    if (notices.length > 0 || sent.command) signal('error');
+    if (notice || sent.command) signal('error');
     else if (code !== undefined) signal('success');
 
     return '';
@@ -204,11 +220,16 @@ function Returns({ warehouseId }: { warehouseId: string }) {
           key={turn}
           warehouseId={warehouseId}
           notice={current.notice}
-          onOpen={async (item, code) =>
-            enter(await fetchReturn(api, item.id), item.customerMasked, {
-              code,
-            })
-          }
+          onOpen={async (item, code) => {
+            const view = await fetchReturn(api, item.id);
+            const failed = enter(view, item.customerMasked, { code });
+
+            if (failed) {
+              rereadList();
+            }
+
+            return failed;
+          }}
           onHome={() => void navigate({ to: '/' })}
         />
       ) : (
@@ -218,7 +239,7 @@ function Returns({ warehouseId }: { warehouseId: string }) {
           tally={current.tally}
           customer={current.customer}
           warehouseId={warehouseId}
-          notices={current.notices}
+          notice={current.notice}
           onList={() => toList()}
           onSettled={(result) => settled(current, result)}
         />
