@@ -253,6 +253,7 @@ describe('사유', () => {
       '재고조정 · 파손 · 상자 젖음'
     );
     expect(reason('DAMAGE: 상자 젖음')).toBe('상자 젖음');
+    expect(reason('Force dispatch: 고객 요청')).toBe('강제 발송 · 고객 요청');
     expect(reason('Stocktaking adjustment +3 (session 1)')).toBeNull();
     expect(reason(null)).toBeNull();
     expect(eventReason(stockEventDetail())).toBeNull();

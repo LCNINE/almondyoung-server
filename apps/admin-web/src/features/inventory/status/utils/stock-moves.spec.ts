@@ -1,5 +1,5 @@
 import type { StockHistoryDto } from '@/lib/types/dto/inventory';
-import { stockMoves } from './stock-moves';
+import { moveMemo, stockMoves } from './stock-moves';
 
 const event = (over: Partial<StockHistoryDto> = {}): StockHistoryDto => ({
   id: 'e',
@@ -127,4 +127,18 @@ it('거꾸로 세다 0 보다 작아지면 그 아래는 비운다', () => {
     ['e2', 2],
     ['e1', null],
   ]);
+});
+
+it.each([
+  ['simple_inbound', null, '간편입고'],
+  ['Shipment 0a1b dispatched', null, '송장 발송'],
+  ['포장 찢어짐', null, '포장 찢어짐'],
+  [null, null, '-'],
+  ['REVERSAL of 0a1b-2c: CANCEL', 'e0', '취소 기록'],
+  ['REVERSAL of 0a1b-2c', 'e0', '취소 기록'],
+  ['REVERSAL of 0a1b-2c: 잘못 넣음', 'e0', '취소 기록 · 잘못 넣음'],
+  ['Recall 0a1b: dispatch_mistake', 'e0', '송장 회수 · 출고 오류'],
+  [null, 'e0', '취소 기록'],
+])('메모 %s (취소 대상 %s) → %s', (reason, reversalOfEventId, text) => {
+  expect(moveMemo({ reason, reversalOfEventId })).toBe(text);
 });

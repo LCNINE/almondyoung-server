@@ -21,6 +21,9 @@
       ],
       "@packages/domain-types/inventory-label": [
         "../../packages/domain-types/inventory-label.ts"
+      ],
+      "@packages/domain-types/stock-event-reason": [
+        "../../packages/domain-types/stock-event-reason.ts"
       ]
     },
 

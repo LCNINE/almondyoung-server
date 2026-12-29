@@ -441,7 +441,7 @@ export function StockLogPage() {
                 isOwn && !state
                   ? '입고 화면에서 취소하는 기록이에요'
                   : (eventReason(row) ?? '');
-              const why = state && reason === '취소' ? '' : reason;
+              const why = state && reason === state ? '' : reason;
 
               return (
                 <tr key={row.id}>
