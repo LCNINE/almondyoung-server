@@ -11,11 +11,13 @@ export function CancelActionGate({
   lines,
   targetLineId,
   closed = false,
+  walletIntentId,
 }: {
   orderId: string;
   lines: Line[];
   targetLineId?: string;
   closed?: boolean;
+  walletIntentId?: string | null;
 }) {
   const { status, permissions } = usePermissions();
   const missing = [
@@ -30,6 +32,11 @@ export function CancelActionGate({
         lines={lines}
         targetLineId={targetLineId}
         closed={closed}
+        paymentHref={
+          walletIntentId && permissions.has('payment.payment.read')
+            ? `/payments/${encodeURIComponent(walletIntentId)}`
+            : undefined
+        }
       />
     );
   }

@@ -29,11 +29,11 @@ export class ChannelCancelRequestService {
     return this.manager.precheck(salesOrderId, lines, alreadyRefundedAmount);
   }
 
-  findBySourceKey(salesOrderId: string, sourceKey: string): Promise<CancelRequestView | null> {
-    return this.db.run(async (tx) => {
-      const row = await this.reader.findBySourceKey(salesOrderId, sourceKey, tx);
+  findBySourceKey(salesOrderId: string, sourceKey: string, tx?: DbTx): Promise<CancelRequestView | null> {
+    return this.db.run(async (trx) => {
+      const row = await this.reader.findBySourceKey(salesOrderId, sourceKey, trx);
       return row ? toCancelRequestView(row) : null;
-    });
+    }, tx);
   }
 
   /** 고객 환불 배지용 — 정산 칸이 있는 요청만, 최근 순 */

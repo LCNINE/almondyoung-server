@@ -55,6 +55,14 @@ function isCoreAddedLinesQuery(condition: SQL | undefined): boolean {
   return condition !== undefined && new PgDialect().sqlToQuery(condition).sql.includes('extra_send_reason');
 }
 
+/** 이 스펙의 주문에는 셀메이트 업로드 송장이 없다 — 있는 주문은 sellmate-shipped-cancel 통합 스펙이 본다 */
+function cancellationReader(): OrderCancellationReader {
+  const reader = new OrderCancellationReader();
+  jest.spyOn(reader, 'uploadedWaybills').mockResolvedValue([]);
+  jest.spyOn(reader, 'lockUploadedWaybills').mockResolvedValue([]);
+  return reader;
+}
+
 // ─── Shared fixtures ─────────────────────────────────────────────────────────
 
 const SO_ID = 'so-001';
@@ -351,7 +359,7 @@ function makeContext(
     printReader,
     printCancellation,
     {} as never,
-    new OrderCancellationReader(),
+    cancellationReader(),
     refunds,
   );
   const service = new StoreSalesOrdersService(
@@ -849,7 +857,7 @@ describe('StoreSalesOrdersService', () => {
           printReader,
           printCancellation,
           {} as never,
-          new OrderCancellationReader(),
+          cancellationReader(),
           new CancellationRefundManager(
             dbMock as any,
             salesOrdersServiceMock as any,
@@ -1673,7 +1681,7 @@ describe('StoreSalesOrdersService', () => {
       printReader,
       printCancellation,
       {} as never,
-      new OrderCancellationReader(),
+      cancellationReader(),
       refunds,
     );
     const service = new StoreSalesOrdersService(
@@ -1900,14 +1908,17 @@ describe('StoreSalesOrdersService', () => {
         reasonCode: 'CUSTOMER_REQUEST',
         fulfillmentCommandContext: { idempotencyKey: 'k-9', actorId: 'admin-1', actorRoles: ['admin'] },
       });
-      expect(cancelRequestsMock.request).toHaveBeenCalledWith({
-        salesOrderId: SO_ID,
-        lines,
-        requester: { kind: 'operator', actorId: 'admin-1' },
-        sourceKey: 'k-9',
-        reasonCode: 'CUSTOMER_REQUEST',
-        reasonDetail: undefined,
-      });
+      expect(cancelRequestsMock.request).toHaveBeenCalledWith(
+        {
+          salesOrderId: SO_ID,
+          lines,
+          requester: { kind: 'operator', actorId: 'admin-1' },
+          sourceKey: 'k-9',
+          reasonCode: 'CUSTOMER_REQUEST',
+          reasonDetail: undefined,
+        },
+        expect.anything(),
+      );
       expect(result).toEqual({ requestId: 'req-1', status: 'requested', scope: 'full', convertedFromFull: false });
       expect(salesOrdersServiceMock.cancel).not.toHaveBeenCalled();
       expect(walletClientMock.refundByIntent).not.toHaveBeenCalled();
@@ -2096,7 +2107,7 @@ describe('StoreSalesOrdersService', () => {
           printReader,
           printCancellation,
           {} as never,
-          new OrderCancellationReader(),
+          cancellationReader(),
           new CancellationRefundManager(dbMock as never, salesOrdersServiceMock as never, {} as WalletRefundClient),
         ),
         new CancellationRefundManager(dbMock as never, salesOrdersServiceMock as never, {} as WalletRefundClient),
