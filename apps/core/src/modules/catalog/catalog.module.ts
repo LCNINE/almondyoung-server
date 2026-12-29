@@ -22,6 +22,7 @@ import { NoticesModule } from './core/notices/notices.module';
 import { InteriorToursModule } from './core/interior-tours/interior-tours.module';
 import { SitePopupsModule } from './core/site-popups/site-popups.module';
 import { TopNoticesModule } from './core/top-notices/top-notices.module';
+import { SeasonThemesModule } from './core/season-themes/season-themes.module';
 import { AiPromptsModule } from './core/ai-prompts/ai-prompts.module';
 
 // Operations modules
@@ -68,6 +69,7 @@ import { DashboardModule } from './analytics/dashboard/dashboard.module';
     InteriorToursModule,
     SitePopupsModule,
     TopNoticesModule,
+    SeasonThemesModule,
     AiPromptsModule,
     // Operations
     BulkModule,
@@ -88,6 +90,7 @@ import { DashboardModule } from './analytics/dashboard/dashboard.module';
     InteriorToursModule,
     SitePopupsModule,
     TopNoticesModule,
+    SeasonThemesModule,
     AiPromptsModule,
   ],
 })
