@@ -223,7 +223,7 @@ export async function ProductTemplate({
             </SectionTabsWrapper>
           </main>
 
-          <div className="xl:sticky xl:top-[216px] xl:flex xl:h-[calc(100vh-216px)] xl:w-full xl:max-w-[480px] xl:min-w-[383px] xl:flex-col xl:overflow-hidden">
+          <div className="xl:sticky xl:top-[calc(var(--pdp-header-h)+32px)] xl:flex xl:h-[calc(100vh-var(--pdp-header-h)-32px)] xl:w-full xl:max-w-[480px] xl:min-w-[383px] xl:flex-col xl:overflow-hidden">
             <div className="hidden xl:flex xl:shrink-0 xl:flex-col">
               <ProductSummary
                 brand={(product.metadata?.brand as string) ?? ""}
