@@ -168,6 +168,12 @@ export class AdvancedInventoryFiltersDto {
   @Type(() => Boolean)
   isGrouped?: boolean;
 
+  @ApiProperty({ description: 'true 면 상품에 연결되지 않은 SKU 만 조회', required: false, type: Boolean })
+  @Transform(({ value }: { value: unknown }) => (value === 'true' ? true : value === 'false' ? false : value))
+  @IsBoolean()
+  @IsOptional()
+  unlinked?: boolean;
+
   // Pagination
   @ApiProperty({
     description: 'Page limit',

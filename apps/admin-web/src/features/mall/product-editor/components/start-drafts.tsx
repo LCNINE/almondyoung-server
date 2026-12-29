@@ -3,11 +3,32 @@
 import { ShellLink } from '@/components/layout/tenant-shell/shell-link';
 import { DateCell } from '@/components/table/table-cells/common/date-cell';
 import { useMyDrafts } from '@/lib/services/products/queries';
+import type { MyDraftListItem } from '@/lib/types/dto/products';
 import { buildDraftEditPath } from '../../my-drafts/lib/draft-edit-path';
+import { isUnnamed } from '../model/editor-row';
 import { EditorCard } from './editor-card';
 import { ListProblem } from './list-problem';
 
 const SHOWN = 5;
+
+const COPY_MARKS = /(?:\s*\(복사\))*$/;
+
+function readDraftName(name: string): string {
+  const [copyMarks] = name.match(COPY_MARKS) ?? [''];
+  const original = name.slice(0, name.length - copyMarks.length);
+
+  return isUnnamed(original) ? `이름 없는 상품${copyMarks}` : name;
+}
+
+function describeDraft({ optionCount, thumbnail }: MyDraftListItem): string {
+  const photo = thumbnail ? '사진 있음' : '사진 없음';
+
+  if (optionCount === undefined) {
+    return photo;
+  }
+
+  return `${optionCount > 0 ? `옵션 ${optionCount}개` : '옵션 없음'} · ${photo}`;
+}
 
 function DraftList() {
   const { data, isError, isFetching, refetch } = useMyDrafts(
@@ -44,17 +65,20 @@ function DraftList() {
       aria-label="쓰던 상품"
       className="-mt-2 divide-y rounded-md border text-sm"
     >
-      {data.data.map(({ masterId, versionId, name, updatedAt }) => (
-        <li key={versionId}>
+      {data.data.map((draft) => (
+        <li key={draft.versionId}>
           <ShellLink
-            href={buildDraftEditPath(masterId, versionId)}
+            href={buildDraftEditPath(draft.masterId, draft.versionId)}
             className="flex items-center justify-between gap-3 px-3 py-2.5 hover:bg-gray-50"
           >
             <span className="min-w-0 break-words">
-              {name.trim() || '이름 없는 상품'}
+              {readDraftName(draft.name)}
+              <span className="block text-xs text-gray-500">
+                {describeDraft(draft)}
+              </span>
             </span>
             <span className="shrink-0 text-xs text-gray-500">
-              <DateCell value={updatedAt} withTime />
+              <DateCell value={draft.updatedAt} withTime />
             </span>
           </ShellLink>
         </li>

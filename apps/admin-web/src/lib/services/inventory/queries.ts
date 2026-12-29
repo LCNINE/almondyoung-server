@@ -193,9 +193,11 @@ export const useSkus = (query?: Parameters<typeof skusClient.getSkus>[0]) => {
  * GET /inventory/skus 는 total 없이 한 쪽(최대 200건)만 준다.
  */
 export const useSkuList = (
-  query: Parameters<typeof skusClient.searchAdvanced>[0]
+  query: Parameters<typeof skusClient.searchAdvanced>[0],
+  options?: ReadOptions
 ) => {
   return useQuery({
+    ...options,
     queryKey: inventoryQueryKeys.skuList(query),
     queryFn: () => skusClient.searchAdvanced(query),
     staleTime: 2 * 60 * 1000,

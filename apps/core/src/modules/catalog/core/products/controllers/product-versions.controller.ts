@@ -58,6 +58,7 @@ export class ProductVersionsController {
         thumbnail: row.thumbnail,
         brand: row.brand,
         productType: row.productType,
+        optionCount: row.optionCount,
         status: 'draft' as const,
         createdAt: DateMapper.toNotNullString(row.createdAt),
         updatedAt: DateMapper.toNotNullString(row.updatedAt),

@@ -1419,6 +1419,7 @@ export class ProductVersionsService {
       thumbnail: string | null;
       brand: string | null;
       productType: string;
+      optionCount: number;
       createdAt: Date;
       updatedAt: Date;
     }>;
@@ -1455,6 +1456,12 @@ export class ProductVersionsService {
           thumbnail: productImages.fileId,
           brand: productMasterVersions.brand,
           productType: productMasterVersions.productType,
+          optionCount: sql<number>`(
+            SELECT count(DISTINCT ${productMasterVariants.variantId})::int
+            FROM ${productMasterVariants}
+            INNER JOIN ${variantOptionValues} ON ${variantOptionValues.variantId} = ${productMasterVariants.variantId}
+            WHERE ${productMasterVariants.versionId} = ${productMasterVersions.id}
+          )`,
           createdAt: productMasterVersions.createdAt,
           updatedAt: productMasterVersions.updatedAt,
         })

@@ -33,14 +33,22 @@ function findRepeated(names: string[]): string[] {
   return [...repeated];
 }
 
+export function splitStockName(
+  name: string
+): { product: string; option: string } | null {
+  const [, product = '', option = ''] = name.match(NAME_WITH_OPTION) ?? [];
+
+  return product.trim() && option.trim()
+    ? { product: product.trim(), option: option.trim() }
+    : null;
+}
+
 function readOptions(
   names: string[]
 ): { product: string; values: string[] } | null {
-  const parts = names.map((name) => {
-    const [, product = '', option = ''] = name.match(NAME_WITH_OPTION) ?? [];
-
-    return { product: product.trim(), option: option.trim() };
-  });
+  const parts = names.map(
+    (name) => splitStockName(name) ?? { product: '', option: '' }
+  );
   const [{ product }] = parts;
   const values = parts.map(({ option }) => option);
   const isShared =

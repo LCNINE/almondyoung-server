@@ -20,13 +20,17 @@ export function toSkuQuery(text: string): string {
     .trim();
 }
 
-async function readPages(q: string): Promise<SkuResponseDto[] | null> {
+async function readPages(
+  q: string,
+  unlinked: boolean
+): Promise<SkuResponseDto[] | null> {
   const skus = new Map<string, SkuResponseDto>();
   let total: number | null = null;
 
   for (let offset = 0; total === null || offset < total; offset += PAGE_SIZE) {
     const page = await skusClient.searchAdvanced({
       q,
+      ...(unlinked && { unlinked }),
       limit: PAGE_SIZE,
       offset,
       sortBy: 'code',
@@ -51,14 +55,17 @@ async function readPages(q: string): Promise<SkuResponseDto[] | null> {
   return skus.size === total ? [...skus.values()] : null;
 }
 
-export async function readSkusByName(name: string): Promise<SkuResponseDto[]> {
+export async function readSkusByName(
+  name: string,
+  unlinked = false
+): Promise<SkuResponseDto[]> {
   const q = toSkuQuery(name);
 
   if (!q) {
     return [];
   }
 
-  const skus = (await readPages(q)) ?? (await readPages(q));
+  const skus = (await readPages(q, unlinked)) ?? (await readPages(q, unlinked));
 
   if (!skus) {
     throw new Error('sku list changed while reading');
