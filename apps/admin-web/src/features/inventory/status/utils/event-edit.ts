@@ -1,3 +1,4 @@
+import { stockReasonText } from '@packages/domain-types/stock-event-reason';
 import { parseServerError } from '@/lib/api/server-error';
 import type {
   StockEventDetailDto,
@@ -378,7 +379,7 @@ export function eventReason(event: StockEventDetailDto): string | null {
 
   if (PLAIN_REASONS.includes(reason)) return cancelBlock(event);
 
-  return /[가-힣]/.test(reason) ? reason : null;
+  return /[가-힣]/.test(reason) ? stockReasonText(reason) : null;
 }
 
 export function editErrorText(err: unknown): string {

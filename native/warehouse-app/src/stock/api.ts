@@ -5,6 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
+import { stockReasonText } from '@packages/domain-types/stock-event-reason';
 import { useApiClient } from '../core/data/ApiClientProvider';
 import { errorMessage } from '../core/data/errorMessage';
 import {
@@ -102,11 +103,16 @@ export function eventReason(event: {
   const reason = event.reason ?? null;
   const undone = reason?.replace(/^REVERSAL of [0-9a-f-]+:?\s*/i, '');
 
-  if (undone !== undefined && undone !== reason) return undone || '취소';
+  if (undone !== undefined && undone !== reason) {
+    return stockReasonText(undone) || '취소 기록';
+  }
 
-  if (!reason?.includes('_inbound')) return reason;
+  if (!reason) return reason;
 
-  return event.memo ? `입고 · ${event.memo}` : '입고';
+  const text = stockReasonText(reason);
+  const isInbound = /_inbound|^inbound_shipment$/.test(reason);
+
+  return isInbound && event.memo ? `${text} · ${event.memo}` : text;
 }
 
 const keyWarehouse = (key: readonly unknown[] | undefined) => {

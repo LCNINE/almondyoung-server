@@ -79,7 +79,7 @@ describe('2-⑤ 입출고 목록', () => {
     vi.useRealTimers();
   });
 
-  it('입고 기록은 내부 값 대신 입고와 작업메모를 보여 준다', async () => {
+  it('입고 기록은 내부 값 대신 입고 방법과 작업메모를 보여 준다', async () => {
     renderStock(
       eventsReply([
         event({ reason: 'simple_inbound', memo: '테스트' }),
@@ -89,7 +89,7 @@ describe('2-⑤ 입출고 목록', () => {
     );
 
     expect(
-      await screen.findByRole('cell', { name: '입고 · 테스트' })
+      await screen.findByRole('cell', { name: '간편입고 · 테스트' })
     ).toBeInTheDocument();
     expect(screen.queryByText(/simple_inbound/)).toBeNull();
   });
