@@ -30,6 +30,21 @@ describe('parseSeasonThemeForm', () => {
     ).toBeDefined();
   });
 
+  it('일시를 바꾸지 않으면 원래 값의 초를 지키고, 바꾸면 새 값을 쓴다', () => {
+    const original = { ...theme, displayEndAt: '2027-02-28T23:59:59.000Z' };
+    const form = seasonThemeFormFromDto(original);
+
+    expect(parseSeasonThemeForm(form, original).dto?.displayEndAt).toBe(
+      original.displayEndAt
+    );
+    expect(
+      parseSeasonThemeForm(
+        { ...form, displayEndAt: '2027-03-05T00:00' },
+        original
+      ).dto?.displayEndAt
+    ).toBe(new Date('2027-03-05T00:00').toISOString());
+  });
+
   it('응답을 폼에 넣었다가 그대로 저장하면 값이 바뀌지 않는다', () => {
     expect(parseSeasonThemeForm(seasonThemeFormFromDto(theme)).dto).toEqual({
       kind: 'snow',

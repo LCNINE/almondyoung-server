@@ -18,8 +18,6 @@ import type { SeasonThemeDto } from '@/lib/types/dto/products';
 import { SeasonThemeDeleteDialog } from '../delete-dialog';
 import { SeasonThemeFormDialog } from '../form-dialog';
 
-const PAGE_SIZE = 20;
-
 export function SeasonThemesTable() {
   const { data, isLoading, isFetching } = useSeasonThemes();
   const updateMutation = useUpdateSeasonTheme();
@@ -65,12 +63,14 @@ export function SeasonThemesTable() {
   });
 
   const rows = data ?? [];
+  // 서버가 전체를 한 번에 주므로 한 쪽에 모두 보여 준다
+  const pageSize = Math.max(rows.length, 20);
 
   const { table } = useDataTable({
     data: rows,
     columns,
     count: rows.length,
-    pageSize: PAGE_SIZE,
+    pageSize,
     getRowId: (row) => row.id,
   });
 
@@ -89,7 +89,7 @@ export function SeasonThemesTable() {
         isLoading={isLoading}
         isFetching={isFetching}
         count={rows.length}
-        pageSize={PAGE_SIZE}
+        pageSize={pageSize}
         noRecords={{ message: '등록된 시즌 테마가 없습니다.' }}
       />
 

@@ -19,11 +19,7 @@ export function flakeCount(width: number, intensity: SnowIntensity): number {
 }
 
 function wave(x: number, seed: number): number {
-  return (
-    Math.sin(x * 0.047 + seed) * 0.5 +
-    Math.sin(x * 0.113 + seed * 2) * 0.3 +
-    Math.sin(x * 0.019 + seed * 3) * 0.2
-  );
+  return Math.sin(x * 0.047 + seed) * 0.5 + Math.sin(x * 0.113 + seed * 2) * 0.3 + Math.sin(x * 0.019 + seed * 3) * 0.2;
 }
 
 function edgeFalloff(x: number, width: number): number {

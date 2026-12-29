@@ -25,7 +25,7 @@ export type SnowOptions = {
   capsUrl: string;
   /** 이미 쌓인 정도(0~1). 페이지를 옮겨도 이어서 쌓이게 한다 */
   progress?: number;
-  /** 화면이 버벅이는 기기라 효과를 끈 뒤 부른다 */
+  /** 넘기면 화면이 버벅일 때 효과를 끄고 부른다. 넘기지 않으면 느려도 계속 보여 준다 */
   onSlowDevice?: () => void;
 };
 
@@ -225,7 +225,7 @@ export function startSnow(canvas: HTMLCanvasElement, initialScene: SnowScene, op
   let lastDriftDraw = -Infinity;
   let drawnProgress = -1;
   let skippedFrames = 0;
-  let frameTimes: number[] | null = [];
+  let frameTimes: number[] = [];
   let stopped = false;
 
   caps.onload = () => {
@@ -331,7 +331,7 @@ export function startSnow(canvas: HTMLCanvasElement, initialScene: SnowScene, op
 
   /** 느린 기기면 효과를 끄고 true */
   const stopIfSlow = (elapsed: number): boolean => {
-    if (!frameTimes) return false;
+    if (!options.onSlowDevice) return false;
 
     if (skippedFrames < WARMUP_FRAMES) {
       skippedFrames += 1;
@@ -342,11 +342,11 @@ export function startSnow(canvas: HTMLCanvasElement, initialScene: SnowScene, op
     if (frameTimes.length < MEASURED_FRAMES) return false;
 
     const slow = isSlowRendering(frameTimes);
-    frameTimes = null;
+    frameTimes = [];
 
     if (slow) {
       stop();
-      options.onSlowDevice?.();
+      options.onSlowDevice();
     }
 
     return slow;
@@ -360,10 +360,11 @@ export function startSnow(canvas: HTMLCanvasElement, initialScene: SnowScene, op
 
     if (elapsed > 0 && stopIfSlow(elapsed)) return;
 
+    // 한 번 멈칫한 뒤 눈송이가 순간이동하지 않게 움직임만 짧게 끊는다
     const seconds = Math.min(0.05, elapsed / 1000);
     const wind = 0.24 + Math.sin(now * 0.00031) * 0.09 + Math.sin(now * 0.00083 + 1) * 0.05;
 
-    progress = Math.min(1, progress + seconds / SNOW_FILL_SECONDS);
+    progress = Math.min(1, progress + elapsed / 1000 / SNOW_FILL_SECONDS);
     moveFlakes(seconds, wind);
     redrawDrifts(now);
 
@@ -380,6 +381,8 @@ export function startSnow(canvas: HTMLCanvasElement, initialScene: SnowScene, op
     if (stopped || request) return;
 
     lastFrame = 0;
+    skippedFrames = 0;
+    frameTimes = [];
     request = requestAnimationFrame(frame);
   };
 

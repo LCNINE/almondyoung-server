@@ -1,3 +1,4 @@
+import { Suspense } from "react"
 import { CategoryDropdown } from "@/components/category/dropdown"
 import { AutoHideHeader } from "@/components/layout/header/auto-hide-header"
 import { LanguageSwitcher } from "@/components/layout/header/language-switcher"
@@ -144,7 +145,11 @@ export async function MainHeader({ showSeasonTheme = true }: MainHeaderProps) {
         </div>
 
         <SearchSheet />
-        {showSeasonTheme && <HeaderSeasonTheme />}
+        {showSeasonTheme && (
+          <Suspense fallback={null}>
+            <HeaderSeasonTheme />
+          </Suspense>
+        )}
       </AutoHideHeader>
     </>
   )

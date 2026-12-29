@@ -49,14 +49,22 @@ export function seasonThemeFormFromDto(
   };
 }
 
+/** 분 단위 입력칸에서 바꾸지 않은 일시는 원래 값의 초까지 그대로 보낸다 */
+function toIso(input: string, original?: string): string | undefined {
+  return original && isoToLocalInput(original) === input
+    ? original
+    : localInputToIso(input);
+}
+
 /** 저장할 수 있으면 서버로 보낼 값, 아니면 고칠 점 */
 export function parseSeasonThemeForm(
-  value: SeasonThemeFormValue
+  value: SeasonThemeFormValue,
+  original?: SeasonThemeDto | null
 ):
   | { dto: CreateSeasonThemeDto; error?: undefined }
   | { dto?: undefined; error: string } {
-  const displayStartAt = localInputToIso(value.displayStartAt);
-  const displayEndAt = localInputToIso(value.displayEndAt);
+  const displayStartAt = toIso(value.displayStartAt, original?.displayStartAt);
+  const displayEndAt = toIso(value.displayEndAt, original?.displayEndAt);
 
   if (!displayStartAt || !displayEndAt)
     return { error: '게시 시작과 종료를 모두 입력해 주세요.' };

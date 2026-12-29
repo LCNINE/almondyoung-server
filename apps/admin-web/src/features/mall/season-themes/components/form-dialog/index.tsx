@@ -13,7 +13,6 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   useCreateSeasonTheme,
   useUpdateSeasonTheme,
@@ -27,7 +26,13 @@ import {
   seasonThemeFormFromDto,
   type SeasonThemeFormValue,
 } from '../../form';
+import { SegmentedControl } from '../segmented-control';
 import { SnowPreview, type PreviewDevice } from '../snow-preview';
+
+const DEVICE_OPTIONS: { value: PreviewDevice; label: string }[] = [
+  { value: 'pc', label: 'PC' },
+  { value: 'mobile', label: '모바일' },
+];
 
 type Props = {
   open: boolean;
@@ -61,7 +66,7 @@ export function SeasonThemeFormDialog({ open, target, onOpenChange }: Props) {
   };
 
   const handleSubmit = async () => {
-    const { dto, error: formError } = parseSeasonThemeForm(form);
+    const { dto, error: formError } = parseSeasonThemeForm(form, target);
 
     if (!dto) {
       setError(formError);
@@ -92,24 +97,16 @@ export function SeasonThemeFormDialog({ open, target, onOpenChange }: Props) {
   const fields = (
     <div className="grid gap-5 px-6 pt-5 pb-6 md:grid-cols-3">
       <div className="grid content-start gap-2">
-        <Label id="season-theme-intensity">눈의 양</Label>
-        <Tabs
+        <Label asChild>
+          <span>눈의 양</span>
+        </Label>
+        <SegmentedControl
+          label="눈의 양"
           value={form.intensity}
-          onValueChange={(value) => {
-            const option = INTENSITY_OPTIONS.find(
-              (item) => item.value === value
-            );
-            if (option) set({ intensity: option.value });
-          }}
-        >
-          <TabsList className="w-full" aria-labelledby="season-theme-intensity">
-            {INTENSITY_OPTIONS.map(({ value, label }) => (
-              <TabsTrigger key={value} value={value}>
-                {label}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
+          options={INTENSITY_OPTIONS}
+          onChange={(intensity) => set({ intensity })}
+          className="w-full"
+        />
       </div>
       <div className="grid content-start gap-2">
         <Label htmlFor="season-theme-start">게시 시작</Label>
@@ -133,25 +130,22 @@ export function SeasonThemeFormDialog({ open, target, onOpenChange }: Props) {
   );
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-[960px]">
+    <Dialog
+      open={open}
+      onOpenChange={(next) => !isPending && onOpenChange(next)}
+    >
+      <DialogContent
+        showCloseButton={!isPending}
+        className="gap-0 overflow-hidden p-0 sm:max-w-[960px]"
+      >
         <div className="flex items-center justify-between py-4 pr-14 pl-6">
           <DialogTitle>{isEdit ? '테마 수정' : '테마 등록'}</DialogTitle>
-          <Tabs
+          <SegmentedControl
+            label="미리보기 화면"
             value={device}
-            onValueChange={(value) =>
-              setDevice(value === 'mobile' ? 'mobile' : 'pc')
-            }
-          >
-            <TabsList aria-label="미리보기 화면">
-              <TabsTrigger value="pc" className="px-4">
-                PC
-              </TabsTrigger>
-              <TabsTrigger value="mobile" className="px-4">
-                모바일
-              </TabsTrigger>
-            </TabsList>
-          </Tabs>
+            options={DEVICE_OPTIONS}
+            onChange={setDevice}
+          />
         </div>
         <DialogDescription className="sr-only">
           기간과 눈의 양을 정합니다. 고객에게 보이는 모습을 미리 볼 수 있습니다.

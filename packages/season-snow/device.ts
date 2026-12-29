@@ -5,6 +5,11 @@ type DeviceSignals = {
   deviceMemory?: number;
 };
 
+type NavigatorWithHints = Navigator & {
+  connection?: { saveData?: boolean; effectiveType?: string };
+  deviceMemory?: number;
+};
+
 const MIN_FPS = 40;
 
 /** 사파리는 네트워크·메모리 값을 주지 않는다. 그런 기기는 그린 뒤 isSlowRendering 이 거른다. */
@@ -18,10 +23,7 @@ export function isLowEnd({ reducedMotion, saveData, effectiveType, deviceMemory 
 }
 
 export function isLowEndDevice(): boolean {
-  const { connection, deviceMemory } = navigator as Navigator & {
-    connection?: { saveData?: boolean; effectiveType?: string };
-    deviceMemory?: number;
-  };
+  const { connection, deviceMemory }: NavigatorWithHints = navigator;
 
   return isLowEnd({
     reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,

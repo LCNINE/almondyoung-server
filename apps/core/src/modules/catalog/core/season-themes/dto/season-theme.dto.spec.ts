@@ -22,6 +22,13 @@ describe('시즌 테마 입력 검증', () => {
     expect(createErrors({ ...valid, displayStartAt: '2026-12-29' })).toEqual(['displayStartAt']);
   });
 
+  it.each(['2026-12-29TZ', '2026-12-29T09Z', '2026-12-29T00:00:00,123Z', '2026-12-29T24:00:00Z'])(
+    'Date 로 읽을 수 없거나 모호한 일시 %s 를 거절한다',
+    (displayStartAt) => {
+      expect(createErrors({ ...valid, displayStartAt })).toEqual(['displayStartAt']);
+    },
+  );
+
   it('isActive 는 생략할 수 있지만 null 은 거절한다', () => {
     expect(createErrors({ ...valid, isActive: null })).toEqual(['isActive']);
   });
