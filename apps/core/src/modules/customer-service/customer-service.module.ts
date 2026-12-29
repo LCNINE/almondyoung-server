@@ -6,6 +6,8 @@ import { CsCaseLabelsController } from './controllers/cs-case-labels.controller'
 import { CsLabelsController } from './controllers/cs-labels.controller';
 import { OrderContactsController } from './controllers/order-contacts.controller';
 import { CsCasesService } from './services/cs-cases.service';
+import { CsCaseSearchReader } from './services/cs-case-search.reader';
+import { CsCaseSearchService } from './services/cs-case-search.service';
 import { CsIntakesService } from './services/cs-intakes.service';
 import { CsIntakesManager } from './services/cs-intakes.manager';
 import { SharedModule } from '../inventory/shared/shared.module';
@@ -27,6 +29,8 @@ import { OrderContactsService } from './services/order-contacts.service';
   ],
   providers: [
     CsCasesService,
+    CsCaseSearchReader,
+    CsCaseSearchService,
     CsIntakesService,
     CsIntakesManager,
     CsCommentsService,

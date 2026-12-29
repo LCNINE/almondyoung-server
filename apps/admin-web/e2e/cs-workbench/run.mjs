@@ -364,6 +364,24 @@ async function capture(browser, width) {
           });
         case '/api/proxy/api/cs-cases':
           return json([]);
+        case '/api/proxy/api/cs-cases/search':
+          return json({
+            data: [
+              {
+                id: 'case-mock-1',
+                status: 'open',
+                subject: '모의 상담',
+                contactReason: null,
+                createdAt: '2026-12-09T01:00:00.000Z',
+                createdBy: null,
+                linkedOrders: [{ id: 'so-mock-1', orderNo: 'MOCK-1001' }],
+              },
+            ],
+            total: 1,
+            nextCursor: null,
+            createdByOptions: [],
+            orderLinksAvailable: true,
+          });
         case '/api/proxy/api/cs-cases/case-mock-1':
           return json({
             id: 'case-mock-1',
@@ -422,8 +440,13 @@ async function capture(browser, width) {
     await page
       .getByRole('list', { name: '이 주문의 기록 목록' })
       .waitFor({ timeout: 30_000 });
-    if (granted)
+    if (granted) {
       await page.getByText('모의 연락 한 건').waitFor({ timeout: 30_000 });
+      await page
+        .getByLabel('전체 CS 기록')
+        .getByRole('link', { name: '모의 상담' })
+        .waitFor({ timeout: 30_000 });
+    }
     await jump.focus();
     await page.keyboard.press('Enter');
     const focusedRow = await page.evaluate(
@@ -612,8 +635,8 @@ async function capture(browser, width) {
           !text.includes('MOCK-VOID-WAYBILL'),
         addressHidden: !text.includes(sentinel),
         formatWarning: text.includes('배송지 형식 확인 필요'),
-        recentVisible:
-          document.querySelector('[aria-label="최근 CS 사례"]') !== null,
+        caseFeedVisible:
+          document.querySelector('[aria-label="전체 CS 기록"]') !== null,
         contactInputVisible:
           document.querySelector('input[aria-label="연락 내용"]') !== null,
         cancelPreviewVisible:
@@ -681,7 +704,7 @@ async function capture(browser, width) {
       !metrics.boxWaybillInternalsHidden ||
       !metrics.addressHidden ||
       !metrics.formatWarning ||
-      metrics.recentVisible !== granted ||
+      metrics.caseFeedVisible !== granted ||
       metrics.contactInputVisible !== granted ||
       metrics.cancelPreviewVisible !== granted ||
       metrics.recipientPreviewVisible !== granted ||

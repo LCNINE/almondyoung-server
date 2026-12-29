@@ -2640,6 +2640,47 @@ it('관리 초안은 주문 A→B→A와 같은 주문의 상품 전환에 남�
   view.unmount();
 });
 
+it('주문을 불러오는 동안에도 전체 기록 칸을 내리지 않는다', () => {
+  mockSearchParams = 'orderId=so-1';
+  mockGetSalesOrder.mockImplementation(() => new Promise(() => {}));
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const view = render(
+    <QueryClientProvider client={client}>
+      <CsOrderLookup
+        management
+        rightRail={<div aria-label="전체 CS 기록">목록 유지</div>}
+      />
+    </QueryClientProvider>
+  );
+
+  expect(screen.getByText('주문 정보를 불러오는 중…')).toBeTruthy();
+  expect(screen.getByText('목록 유지')).toBeTruthy();
+  view.unmount();
+});
+
+it('주문 조회가 실패해도 전체 기록 칸을 쓰고 실패를 없는 주문으로 단정하지 않는다', async () => {
+  mockSearchParams = 'orderId=so-1';
+  mockGetSalesOrder.mockRejectedValue(new Error('read failed'));
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <CsOrderLookup
+        management
+        rightRail={<div aria-label="전체 CS 기록">목록 유지</div>}
+      />
+    </QueryClientProvider>
+  );
+
+  expect(
+    await screen.findByText('주문 정보를 읽지 못했습니다. 다시 불러와 주세요.')
+  ).toBeTruthy();
+  expect(screen.getByText('목록 유지')).toBeTruthy();
+});
+
 it('관리 주문 B에서 뒤로 A로 가면 초안을 보존하고 작업대 밖으로 나갈 때만 묻는다', async () => {
   window.history.replaceState({}, '', '/order/history');
   window.history.pushState({}, '', '/cs/management?orderId=so-1');
@@ -2703,6 +2744,108 @@ it('관리 주문 B에서 뒤로 A로 가면 초안을 보존하고 작업대 �
   confirm.mockRestore();
   view.unmount();
   window.history.replaceState({}, '', '/');
+});
+
+describe('저장 전 작업 입력이 있을 때 뒤로·앞으로 가기', () => {
+  // jsdom 에는 Navigation API 가 없다. 브라우저처럼 이동하기 전에 navigate 를 보내고 취소 여부를 본다.
+  function traverse(navigation: EventTarget, url: string, cancelable = true) {
+    const event = Object.assign(new Event('navigate', { cancelable }), {
+      navigationType: 'traverse',
+      destination: { url: new URL(url, window.location.href).href },
+    });
+    navigation.dispatchEvent(event);
+
+    return event.defaultPrevented ? 'stay' : 'go';
+  }
+
+  async function openWithInput(answer: boolean) {
+    const navigation = new EventTarget();
+    Object.defineProperty(window, 'navigation', {
+      configurable: true,
+      value: navigation,
+    });
+    HTMLElement.prototype.scrollIntoView = jest.fn();
+    window.history.replaceState({}, '', '/cs/management?orderId=so-2');
+    mockSearchParams = 'orderId=so-2';
+    mockGetSalesOrder.mockImplementation(async (id) => ({
+      ...twoLineOrder(),
+      id,
+    }));
+    const permission = jest
+      .spyOn(permissionHooks, 'usePermissions')
+      .mockReturnValue({
+        status: 'ready',
+        roles: [],
+        permissions: new Set(['order.order.edit', 'order.order.cancel']),
+      });
+    const confirm = jest.spyOn(window, 'confirm').mockReturnValue(answer);
+    const view = render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <CsOrderLookup management />
+      </QueryClientProvider>
+    );
+    const open = await screen.findByRole<HTMLButtonElement>('button', {
+      name: '상품 취소하기',
+    });
+    await waitFor(() => expect(open.disabled).toBe(false));
+    fireEvent.click(open);
+    const quantity = () =>
+      within(
+        document.getElementById('cs-cancel-line') as HTMLElement
+      ).getByRole<HTMLInputElement>('spinbutton', { name: '수량' });
+    fireEvent.change(quantity(), { target: { value: '2' } });
+
+    return {
+      navigation,
+      confirm,
+      quantity,
+      close: () => {
+        view.unmount();
+        confirm.mockRestore();
+        permission.mockRestore();
+        Reflect.deleteProperty(window, 'navigation');
+        window.history.replaceState({}, '', '/');
+      },
+    };
+  }
+
+  it('다른 주문으로 가기를 거절하면 이동 자체를 취소하고 입력을 남긴다', async () => {
+    const page = await openWithInput(false);
+
+    expect(traverse(page.navigation, '/cs/management?orderId=so-1')).toBe(
+      'stay'
+    );
+    expect(page.confirm).toHaveBeenCalledTimes(1);
+    expect(page.confirm.mock.calls[0][0]).toContain('(취소 입력)이 버려집니다');
+    expect(page.quantity().value).toBe('2');
+    page.close();
+  });
+
+  it('허용하면 막지 않고, 같은 주문 안의 이동과 화면 밖 이동은 여기서 묻지 않는다', async () => {
+    const page = await openWithInput(true);
+
+    expect(
+      traverse(page.navigation, '/cs/management?orderId=so-2&csCaseId=c1')
+    ).toBe('go');
+    expect(traverse(page.navigation, '/order/history')).toBe('go');
+    expect(page.confirm).not.toHaveBeenCalled();
+
+    expect(traverse(page.navigation, '/cs/management?orderId=so-1')).toBe('go');
+    expect(page.confirm).toHaveBeenCalledTimes(1);
+    page.close();
+  });
+
+  it('화면이 닫히면 더 듣지 않는다', async () => {
+    const page = await openWithInput(false);
+    page.close();
+    page.confirm.mockClear();
+
+    expect(traverse(page.navigation, '/cs/management?orderId=so-1')).toBe('go');
+  });
 });
 
 describe('메뉴로 옮겨 갈 때의 관리 초안', () => {
@@ -2879,9 +3022,7 @@ it('다른 주문의 라인 ID는 고르지 않고 내부 ID도 오류 화면에
   );
 
   expect(
-    await screen.findByText(
-      '주문을 찾을 수 없습니다. 주문번호를 다시 확인해 주세요.'
-    )
+    await screen.findByText('주문 정보를 읽지 못했습니다. 다시 불러와 주세요.')
   ).toBeTruthy();
   expect(view.container.textContent).not.toContain('wrong-order');
 });

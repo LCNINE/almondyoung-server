@@ -55,7 +55,10 @@ import {
 } from '@/lib/api/domains/orders/shipment-phase.shape';
 import { useMedusaOrderById } from '@/lib/services/medusa-customers/queries';
 import { paymentStatusLabel } from '@/features/customers/detail-window/lib/order-labels';
-import { OrderFulfillmentSection } from './order-fulfillment-section';
+import {
+  OrderFulfillmentSection,
+  type FulfillmentDialogState,
+} from './order-fulfillment-section';
 import {
   CsFulfillmentWorkPanel,
   type FulfillmentWorkRequest,
@@ -70,9 +73,11 @@ import {
   type OrderWorkStatus,
 } from './order-work-status';
 import { csLineTarget } from './cs-line-target';
+import { orderSwitchDecision } from './order-switch-policy';
 import { CsLineRecords } from './cs-line-records';
 import { salesOrderStatusLabel } from './order-status-label';
 import { shownChannelOrderNo } from '@/lib/utils/order-no';
+import { parseServerError } from '@/lib/api/server-error';
 import { csOrderDateRange, type CsDatePreset } from './cs-date-presets';
 import { ContactLog } from '@/features/order/stall-board/cs/contact-log';
 import { MemoEditor } from '@/features/order/stall-board/cs/memo-editor';
@@ -1326,6 +1331,7 @@ function CsContactSection({
   onRefresh,
   intakeRequest,
   onIntakeRequestHandled,
+  requestedCaseId,
 }: {
   order: SalesOrderDto;
   management: boolean;
@@ -1345,11 +1351,14 @@ function CsContactSection({
     id: number;
   };
   onIntakeRequestHandled?: (id: number) => void;
+  requestedCaseId?: string | null;
 }) {
   const [draft, setLocalDraft] = useState(initialDraft);
   const mounted = useRef(true);
   const lastRevision = useRef(draftRevision);
-  const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null);
+  const [selectedCaseId, setSelectedCaseId] = useState<string | null>(
+    requestedCaseId ?? null
+  );
   const [contactStorageUnavailable, setContactStorageUnavailable] =
     useState(false);
   const [entryMode, setEntryMode] = useState<
@@ -1362,6 +1371,10 @@ function CsContactSection({
       mounted.current = false;
     };
   }, []);
+
+  useEffect(() => {
+    setSelectedCaseId(requestedCaseId ?? null);
+  }, [order.id, requestedCaseId]);
 
   useEffect(() => {
     if (lastRevision.current === draftRevision) return;
@@ -1728,6 +1741,11 @@ function CsOrderLookupWithUser(props: CsOrderLookupProps) {
   );
 }
 
+type TraverseEvent = Event & {
+  navigationType: string;
+  destination: { url: string };
+};
+
 function CsOrderLookupInner({
   management = false,
   rightRail,
@@ -1746,6 +1764,7 @@ function CsOrderLookupInner({
   const router = useRouter();
   const searchParams = useSearchParams();
   const orderId = searchParams.get('orderId') ?? '';
+  const requestedCaseId = searchParams.get('csCaseId');
   const latestUserId = useRef(userId);
   latestUserId.current = userId;
   const requestedLineId = searchParams.get('lineId');
@@ -1811,11 +1830,24 @@ function CsOrderLookupInner({
   const [workStatus, setWorkStatus] = useState<
     Record<string, Partial<Record<OrderWorkAction, OrderWorkStatus>>>
   >({});
+  const [fulfillmentDialog, setFulfillmentDialog] =
+    useState<FulfillmentDialogState>({
+      labels: [],
+      unsettled: false,
+    });
+  const dialogRef = useRef(fulfillmentDialog);
+  dialogRef.current = fulfillmentDialog;
+  const workStatusRef = useRef(workStatus);
+  workStatusRef.current = workStatus;
+  const orderIdRef = useRef(orderId);
+  orderIdRef.current = orderId;
   const currentWorkStatus = workStatus[orderId] ?? {};
   const workDirty = Object.values(currentWorkStatus).some(
     (status) => status?.dirty
   );
   const dirty = contactDirty || workDirty;
+  const contactDirtyRef = useRef(contactDirty);
+  contactDirtyRef.current = contactDirty;
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
   const firstDirtyHref = useRef<string | null>(null);
@@ -1857,7 +1889,8 @@ function CsOrderLookupInner({
         const previous = current[id]?.[action];
         if (
           previous?.dirty === status.dirty &&
-          previous.pending === status.pending
+          previous.pending === status.pending &&
+          previous.busy === status.busy
         )
           return current;
 
@@ -1890,6 +1923,64 @@ function CsOrderLookupInner({
       }
     }
   }, [management, orderId, reportWorkStatus]);
+  const reportFulfillmentDialog = useCallback(
+    (state: FulfillmentDialogState) => {
+      setFulfillmentDialog((current) =>
+        current.unsettled === state.unsettled &&
+        current.labels.join('|') === state.labels.join('|')
+          ? current
+          : state
+      );
+    },
+    []
+  );
+
+  const confirmOrderSwitch = useCallback(() => {
+    const decision = orderSwitchDecision(
+      workStatusRef.current[orderIdRef.current] ?? {},
+      dialogRef.current
+    );
+
+    if (decision.kind === 'block') {
+      window.alert(
+        '보류·순위 변경을 전송 중이거나 결과를 확인해야 합니다. 원래 주문에서 결과를 확인한 뒤 이동해 주세요.'
+      );
+      return false;
+    }
+
+    if (
+      decision.kind === 'confirm' &&
+      !window.confirm(
+        `저장하지 않은 내용(${decision.labels.join('·')})이 버려집니다. 다른 주문을 여시겠습니까?`
+      )
+    ) {
+      return false;
+    }
+
+    if (decision.kind === 'confirm') {
+      if (!contactDirtyRef.current) backGuard.current?.release();
+      setWorkStatus((current) => {
+        const id = orderIdRef.current;
+        const next = { ...current[id] };
+        const actions: OrderWorkAction[] = [
+          'cancel',
+          'recipient',
+          'line_composition',
+          'send_extra',
+        ];
+        for (const action of actions) {
+          if (next[action]?.dirty)
+            next[action] = { ...next[action], dirty: false };
+        }
+        return { ...current, [id]: next };
+      });
+      setActiveWork(null);
+      setActiveFulfillmentWork(null);
+      setFulfillmentDialog({ labels: [], unsettled: false });
+    }
+
+    return true;
+  }, []);
   const leave = useCallback(
     (go: () => void) => {
       if (!window.confirm(LEAVE_MESSAGE)) return;
@@ -1900,16 +1991,14 @@ function CsOrderLookupInner({
     [discardDrafts]
   );
 
-  // 주문별 초안은 이 화면에 남으므로 주문·상품 전환은 안전하다.
+  // 주문별 접수·연락 초안은 남기고, 저장 전 작업 입력은 주문 전환에서만 따로 묻는다.
   const staysOnPage = useCallback(
-    (url: URL) =>
-      url.pathname === window.location.pathname &&
-      (!workDirty || url.search === window.location.search),
-    [workDirty]
+    (url: URL) => url.pathname === window.location.pathname,
+    []
   );
 
   useEffect(() => {
-    if (!dirty) return;
+    if (!dirty && fulfillmentDialog.labels.length === 0) return;
 
     const onClick = (event: MouseEvent) => {
       const anchor = (event.target as Element | null)?.closest?.('a[href]');
@@ -1917,14 +2006,32 @@ function CsOrderLookupInner({
       if (event.defaultPrevented || event.button !== 0) return;
 
       const url = new URL(anchor.href, window.location.href);
+      const modified =
+        event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
+      const newTab = !!anchor.target && anchor.target !== '_self';
+      const targetOrderId = url.searchParams.get('orderId') ?? '';
+      const orderSwitch =
+        management &&
+        url.origin === window.location.origin &&
+        staysOnPage(url) &&
+        (workDirty || fulfillmentDialog.labels.length > 0) &&
+        targetOrderId !== orderId;
+
+      if (orderSwitch && !modified && !newTab) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (confirmOrderSwitch())
+          router.push(url.pathname + url.search + url.hash);
+        return;
+      }
+
       const action = routeLinkClick({
         insidePreview: false,
-        dirty: true,
+        dirty,
         sameOrigin: url.origin === window.location.origin,
         samePage: staysOnPage(url),
-        modified:
-          event.metaKey || event.ctrlKey || event.shiftKey || event.altKey,
-        newTab: !!anchor.target && anchor.target !== '_self',
+        modified,
+        newTab,
       });
       if (action !== 'confirm') return;
 
@@ -1935,7 +2042,17 @@ function CsOrderLookupInner({
 
     document.addEventListener('click', onClick, true);
     return () => document.removeEventListener('click', onClick, true);
-  }, [dirty, leave, router, staysOnPage]);
+  }, [
+    confirmOrderSwitch,
+    dirty,
+    fulfillmentDialog.labels.length,
+    leave,
+    management,
+    orderId,
+    router,
+    staysOnPage,
+    workDirty,
+  ]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -1955,8 +2072,19 @@ function CsOrderLookupInner({
       },
     });
     backGuard.current = guard;
+    const navigation = (window as { navigation?: EventTarget }).navigation;
 
     const onPopState = () => {
+      const nextOrderId =
+        new URL(window.location.href).searchParams.get('orderId') ?? '';
+      if (
+        management &&
+        (window.location.pathname === '/cs/management' ||
+          window.location.pathname === '/cs') &&
+        nextOrderId !== orderIdRef.current
+      )
+        return; // 주문 전환은 아래 onTraverse 가 먼저 물었다
+
       const baseline = firstDirtyHref.current;
       const sameCsPage =
         baseline !== null &&
@@ -1976,19 +2104,37 @@ function CsOrderLookupInner({
       }
       guard.onPopState();
     };
+    // popstate 때는 라우터가 이미 새 주문을 그렸다. 이동하기 전에 묻고, 취소하면 이력도 그대로 둔다.
+    const onTraverse = (event: Event) => {
+      const move = event as TraverseEvent;
+      if (!management || move.navigationType !== 'traverse' || !move.cancelable)
+        return;
+
+      const next = new URL(move.destination.url);
+      if (
+        next.origin !== window.location.origin ||
+        (next.pathname !== '/cs/management' && next.pathname !== '/cs') ||
+        (next.searchParams.get('orderId') ?? '') === orderIdRef.current
+      )
+        return;
+
+      if (!confirmOrderSwitch()) move.preventDefault();
+    };
     const onLeave = () => guard.left();
+    navigation?.addEventListener('navigate', onTraverse);
     window.addEventListener('popstate', onPopState);
     window.addEventListener('pagehide', onLeave);
     window.addEventListener('beforeunload', onLeave);
 
     return () => {
+      navigation?.removeEventListener('navigate', onTraverse);
       window.removeEventListener('popstate', onPopState);
       window.removeEventListener('pagehide', onLeave);
       window.removeEventListener('beforeunload', onLeave);
       guard.dispose();
       backGuard.current = null;
     };
-  }, [discardDrafts]);
+  }, [confirmOrderSwitch, discardDrafts, management]);
 
   useEffect(() => {
     if (dirty && !firstDirtyHref.current)
@@ -2223,22 +2369,40 @@ function CsOrderLookupInner({
   }
 
   if (isLoading) {
-    return (
+    return management ? (
+      <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(17rem,18rem)]">
+        <div className="p-4 text-sm text-gray-500">
+          주문 정보를 불러오는 중…
+        </div>
+        {rightRail && <div className="min-w-0">{rightRail}</div>}
+      </div>
+    ) : (
       <div className="p-4 text-sm text-gray-500">주문 정보를 불러오는 중…</div>
     );
   }
 
   if (!order || order.id !== orderId) {
+    const status = error ? parseServerError(error).status : null;
+    const message =
+      status === 403
+        ? '주문을 읽으려면 주문 조회 권한이 필요합니다.'
+        : status === 404
+          ? '주문을 찾을 수 없습니다. 주문번호를 다시 확인해 주세요.'
+          : '주문 정보를 읽지 못했습니다. 다시 불러와 주세요.';
+
     return (
-      <div className="rounded-md border border-red-200 bg-red-50 p-6 text-sm text-red-700">
-        주문을 찾을 수 없습니다. 주문번호를 다시 확인해 주세요.
-        <button
-          type="button"
-          className="ml-2 underline"
-          onClick={() => void refetch()}
-        >
-          다시 불러오기
-        </button>
+      <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(17rem,18rem)]">
+        <div className="rounded-md border border-red-200 bg-red-50 p-6 text-sm text-red-700">
+          {message}
+          <button
+            type="button"
+            className="ml-2 underline"
+            onClick={() => void refetch()}
+          >
+            다시 불러오기
+          </button>
+        </div>
+        {management && rightRail && <div className="min-w-0">{rightRail}</div>}
       </div>
     );
   }
@@ -2402,6 +2566,7 @@ function CsOrderLookupInner({
             lineRouteCounts={order.lineRouteCounts}
             readiness={management ? readiness : undefined}
             onReadinessChanged={() => void readinessQuery.refetch()}
+            onDialogStateChange={reportFulfillmentDialog}
             onSelectFulfillment={
               management
                 ? (action, shipmentId, opener, replacingPendingKey) => {
@@ -2924,6 +3089,7 @@ function CsOrderLookupInner({
               current?.id === id ? undefined : current
             );
           }}
+          requestedCaseId={requestedCaseId}
           initialDraft={drafts.current[order.id] ?? emptyCsDraft()}
           setDraft={setDraft}
           refreshDraft={() => setDraftRevision((revision) => revision + 1)}

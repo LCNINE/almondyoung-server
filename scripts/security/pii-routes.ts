@@ -19,6 +19,7 @@ export const PII_ROUTES: readonly string[] = [
   'core GET /admin/print-orders/:id/customer-file',
   'core GET /carrier-tracking/attention',
   'core GET /cs-cases',
+  'core GET /cs-cases/search',
   'core GET /cs-cases/:id',
   'core GET /delivery-messages',
   'core GET /direct-delivery/shipments/:id',
