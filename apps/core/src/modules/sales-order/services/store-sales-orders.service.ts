@@ -449,11 +449,8 @@ export class StoreSalesOrdersService {
       phaseInput.printInProduction === true &&
       !(await this.printOrders.hasActiveNonPrintLine(so.id));
     const progress = shipmentProgressOf(phaseInput);
-    const customerFulfillment = await this.customerFulfillmentOf(
-      so,
-      fulfillmentStatus,
-      preloadedHasLiveUpload ?? (await this.loadLiveSellmateUploadOrderIds([so.id])).has(so.id),
-    );
+    const hasLiveUpload = preloadedHasLiveUpload ?? (await this.loadLiveSellmateUploadOrderIds([so.id])).has(so.id);
+    const customerFulfillment = await this.customerFulfillmentOf(so, fulfillmentStatus, hasLiveUpload);
     // 출고로 처리했지만 아직 송장이 없는 주문
     const awaitingWaybill = fulfillmentStatus === 'shipping' && customerFulfillment.status === 'preparing';
     const shipmentProgress: ShipmentProgressDto | undefined =
@@ -576,7 +573,9 @@ export class StoreSalesOrdersService {
     }
 
     const cancelUnavailableReason =
-      so.status === 'timeout' ? undefined : await this.cancelUnavailableReasonOf(so, foRows, phaseInput, phase);
+      so.status === 'timeout'
+        ? undefined
+        : await this.cancelUnavailableReasonOf(so, foRows, phaseInput, phase, hasLiveUpload);
 
     if (so.status === 'timeout') {
       // 아무 액션 없음
@@ -645,8 +644,9 @@ export class StoreSalesOrdersService {
     foRows: PhaseFoRow[],
     phaseInput: FulfillmentPhaseInput,
     phase: OrderFulfillmentPhase,
+    hasLiveUpload: boolean,
   ): Promise<StoreCancelUnavailableReason | undefined> {
-    const block = await this.selfCancelBlockOf(so, foRows, phaseInput, phase);
+    const block = await this.selfCancelBlockOf(so, foRows, phaseInput, phase, hasLiveUpload);
 
     if (block) return block.reason;
 
@@ -667,6 +667,7 @@ export class StoreSalesOrdersService {
     foRows: PhaseFoRow[],
     phaseInput: FulfillmentPhaseInput,
     phase: OrderFulfillmentPhase,
+    hasLiveUpload: boolean,
   ): Promise<SelfCancelBlock | null> {
     return selfCancelBlock(
       {
@@ -675,6 +676,7 @@ export class StoreSalesOrdersService {
         // 사다리의 «나간 것» — FO 없이 셀메이트로 나간 주문(SO shipped)도 잡는다(P4). FO·상자만 보면 그 주문의
         // 인쇄 제외 취소가 라인 범위 부분취소로 판매주문 shipped 가드를 지나간다
         anyShipped: phase.anyShipped,
+        hasLiveUploadedWaybill: hasLiveUpload,
         hasForwarded: phase.hasForwarded,
         pickingStarted: isPickingStarted(foRows),
         // 상자가 복구 중이면 예약 재계산이 FO 를 recovery_required 로 투영해 loadFulfillmentPhaseInput 이 상자 상태를 읽어 온다
@@ -713,6 +715,7 @@ export class StoreSalesOrdersService {
       foRows,
       await this.loadFulfillmentPhaseInput(so.id, foRows),
       await this.loadFulfillmentPhase(so.id),
+      (await this.loadLiveSellmateUploadOrderIds([so.id])).has(so.id),
     );
 
     if (block) throw new BadRequestException(block.message);
