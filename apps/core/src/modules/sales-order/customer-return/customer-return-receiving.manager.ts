@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { DbService } from '@app/db';
 import { InjectTypedDb } from '@app/db/decorators';
 import { InjectPublisher, PublisherFor } from '@app/events';
@@ -8,7 +8,7 @@ import { CHANNEL_ORDERS_COMMAND_STREAM, CORE_ORDER_STREAM } from '@packages/even
 import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
 import { InventoryCommandService } from '../../inventory/core/services/inventory-command.service';
 import { enqueueSalesOrderClaimProgress } from '../common/claim-progress';
-import { deliveredParcelsSql } from '../line-quantities/line-quantities.sql';
+import { readReceivingWarehouseFacts, receivingWarehouseRejection } from './customer-return-receiving-warehouse';
 import { transitionCustomerReturn } from './customer-return-transition';
 import { enqueueSettleChannelReturn, loadSettleLines, toSettleItems } from './customer-return-settle-command';
 import { CustomerReturnReader, CustomerReturnView } from './customer-return.reader';
@@ -336,65 +336,11 @@ export class CustomerReturnReceivingManager {
 
   /** 창고 배송 반품은 원배송 창고, 공급처 배송 반품은 접수 때 정한 목적지에서 받는다. */
   private async assertReceivingWarehouse(trx: DbTx, record: CustomerReturn, warehouseId: string): Promise<void> {
-    const s = wmsTables.shipments;
-    const supplierParcels = await trx.execute<{ present: number }>(sql`
-      select 1 as present
-        from ${wmsTables.customerReturnLines} as return_line
-        join ${wmsTables.fulfillmentOrderItems} as supplier_foi
-          on supplier_foi.sales_order_line_id = return_line.sales_order_line_id::text
-        join ${wmsTables.shipmentLines} as return_shipment_line
-          on return_shipment_line.fulfillment_order_item_id = supplier_foi.id
-        join ${s} as return_box on return_box.id = return_shipment_line.shipment_id
-       where return_line.customer_return_id = ${record.id}
-         and return_box.supplier_id is not null
-         and return_box.status not in ('canceled', 'superseded')
-       limit 1
-    `);
-    if (supplierParcels.length > 0 && !record.destinationWarehouseId) {
-      throw new BadRequestError('반품 목적지를 먼저 정해 주세요.');
-    }
+    const facts = await readReceivingWarehouseFacts(trx, record);
+    const rejection = receivingWarehouseRejection(record, facts, warehouseId);
 
-    const returnParcels = await trx.execute<{ supplier_id: string | null; warehouse_id: string | null }>(sql`
-      select distinct return_box.supplier_id, return_box.warehouse_id
-        from (${deliveredParcelsSql(sql`select ${record.salesOrderId}::uuid`)}) as supplier_parcel
-        join ${s} as return_box on return_box.id = supplier_parcel.shipment_id
-        join ${wmsTables.fulfillmentOrderItems} as supplier_foi
-          on supplier_foi.id = supplier_parcel.fulfillment_order_item_id
-        join ${wmsTables.customerReturnLines} as return_line
-          on return_line.sales_order_line_id::text = supplier_foi.sales_order_line_id
-         and return_line.customer_return_id = ${record.id}
-    `);
-    if (supplierParcels.length > 0 && !returnParcels.some((parcel) => parcel.supplier_id !== null)) {
-      throw new BadRequestError('공급처 배송을 확인한 뒤 반품 도착을 등록해 주세요.');
-    }
-    if (supplierParcels.length > 0) {
-      if (record.destinationWarehouseId !== warehouseId) {
-        throw new BadRequestError('이 반품은 다른 창고로 받기로 되어 있습니다.');
-      }
-    }
-    if (record.warehouseId && record.warehouseId !== warehouseId) {
-      throw new BadRequestError('이 반품은 다른 창고로 받기로 되어 있습니다.');
-    }
-    if (supplierParcels.length > 0 && !returnParcels.some((parcel) => parcel.warehouse_id !== null)) return;
-
-    const [delivering] = await trx
-      .select({ id: s.id })
-      .from(s)
-      .where(
-        and(
-          eq(s.warehouseId, warehouseId),
-          inArray(
-            s.id,
-            sql`(select delivered_parcel.shipment_id from (${deliveredParcelsSql(sql`select ${record.salesOrderId}::uuid`)}) as delivered_parcel)`,
-          ),
-        ),
-      )
-      .limit(1);
-    if (!delivering) {
-      if (returnParcels.some((parcel) => parcel.warehouse_id !== null)) {
-        throw new BadRequestError('이 반품은 다른 창고로 받기로 되어 있습니다.');
-      }
-      throw new BadRequestError('배송을 확인한 뒤 반품 도착을 등록해 주세요.');
+    if (rejection) {
+      throw new BadRequestError(rejection);
     }
   }
 

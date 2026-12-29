@@ -1,15 +1,17 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { and, asc, count, desc, eq, getTableColumns, ilike, inArray, notInArray, or, sql, SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, getTableColumns, gte, ilike, inArray, notInArray, or, sql, SQL } from 'drizzle-orm';
 import { DbService } from '@app/db';
 import { InjectTypedDb } from '@app/db/decorators';
 import { NotFoundError } from '@app/shared';
-import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
+import { customerReturnStatusEnum, DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
 import { readSkuImageFileIds } from '../../inventory/sku-catalog/services/sku-image-files';
 import { CustomerReturnAttention, customerReturnAttention, refundDueAt } from './customer-return-attention';
 import { eligibleReturnWarehouse } from './customer-return-destination';
-import type { ListCustomerReturnsQueryDto } from './dto/list-customer-returns.dto';
+import { readReceivingWarehouseFacts, receivingWarehouseRejection } from './customer-return-receiving-warehouse';
+import type { CustomerReturnBucket, ListCustomerReturnsQueryDto } from './dto/list-customer-returns.dto';
 import type { ListReceivingCustomerReturnsQueryDto } from './dto/list-receiving-customer-returns.dto';
 import { maskName } from '../../fulfillment/reader/recipient-snapshot';
+import { kstDayStart } from '../utils/kst-date.util';
 import { deliveredParcelsSql } from '../line-quantities/line-quantities.sql';
 import type { CustomerReturnPickupStatus } from './customer-return-pickup.types';
 import type {
@@ -120,6 +122,11 @@ export type CustomerReturnListItem = {
   cancelledAt: string | null;
   /** 반품 줄 수량의 합 */
   quantity: number;
+  /** SKU 항목 기대 수량의 합 */
+  expectedQty: number;
+  /** SKU 항목 도착 수량의 합 */
+  arrivedQty: number;
+  lines: Array<{ productName: string; quantity: number }>;
   /** 첫 줄 품목명, 줄이 더 있으면 «외 N건» */
   productSummary: string;
   refundAmount: number | null;
@@ -131,7 +138,7 @@ export type CustomerReturnListItem = {
 export type CustomerReturnListPage = {
   items: CustomerReturnListItem[];
   total: number;
-  /** 진행 중 전체에서 센 확인 필요 반품 수 — bucket·q 와 무관 */
+  /** 진행 중 전체에서 센 확인 필요 반품 수 — 목록 조건과 무관 */
   attentionCount: number;
 };
 
@@ -160,6 +167,7 @@ type CustomerReturnSummary = {
   quantity: number;
   missingQty: number;
   productSummary: string;
+  lines: Array<{ productName: string; quantity: number }>;
   expectedQty: number;
   arrivedQty: number;
 };
@@ -169,6 +177,14 @@ const RECEIVING_STAGE_ORDER: Record<CustomerReturnReceivingStage, number> = { re
 /** 진행 중 반품을 전부 읽는다(N2). 공정이 묶는 수라 자르지 않고, 이 수를 넘으면 경고만 남긴다. */
 const OPEN_WARN_THRESHOLD = 500;
 const CLOSED_STATUSES: CustomerReturnStatus[] = ['settled', 'cancelled'];
+const RECEIVING_STATUSES: CustomerReturnStatus[] = ['expected', 'arrived'];
+
+/** SQL 로 페이지를 자르는 bucket 의 상태 — 끝난 반품이 섞여 전부 읽지 않는다 */
+const PAGED_BUCKET_STATUSES: Partial<Record<CustomerReturnBucket, CustomerReturnStatus[]>> = {
+  processed: ['inspected', 'held', 'refund_pending', 'settled'],
+  closed: CLOSED_STATUSES,
+  all: customerReturnStatusEnum.enumValues,
+};
 
 function pickupView(row: typeof wmsTables.customerReturnPickups.$inferSelect): CustomerReturnPickupView {
   return {
@@ -194,8 +210,8 @@ export class CustomerReturnReader {
   ) {}
 
   /**
-   * 반품 목록. open·attention 은 진행 중 반품을 전부 읽어 TS 로 판정·정렬한 뒤 자르고,
-   * closed 는 SQL 페이지다(N2).
+   * 반품 목록. receiving·open·attention 은 진행 중 반품을 전부 읽어 TS 로 판정·정렬한 뒤 자르고,
+   * processed·closed·all 은 SQL 페이지다(N2).
    */
   async list(query: ListCustomerReturnsQueryDto, now: Date, tx?: DbTx): Promise<CustomerReturnListPage> {
     return this.dbService.run(async (trx) => {
@@ -218,9 +234,16 @@ export class CustomerReturnReader {
       const openItems = await this.decorate(trx, openRows, now);
       const attentionCount = openItems.filter((item) => item.attention.length > 0).length;
 
-      if (query.bucket === 'closed') {
-        const search = this.searchCondition(trx, query.q);
-        const where = and(inArray(r.status, CLOSED_STATUSES), search);
+      const requestedFrom = query.requestedFrom ? kstDayStart(query.requestedFrom) : undefined;
+      const pagedStatuses = PAGED_BUCKET_STATUSES[query.bucket];
+
+      if (pagedStatuses) {
+        const where = and(
+          inArray(r.status, pagedStatuses),
+          query.kind ? eq(r.kind, query.kind) : undefined,
+          requestedFrom ? gte(r.requestedAt, requestedFrom) : undefined,
+          this.searchCondition(trx, query.q),
+        );
         const [{ total }] = await trx
           .select({ total: count() })
           .from(r)
@@ -245,6 +268,9 @@ export class CustomerReturnReader {
         (item.customerName ?? '').toLowerCase().includes(needle.toLowerCase());
       const pool = openItems
         .filter((item) => (query.bucket === 'attention' ? item.attention.length > 0 : true))
+        .filter((item) => (query.bucket === 'receiving' ? RECEIVING_STATUSES.includes(item.status) : true))
+        .filter((item) => !query.kind || item.kind === query.kind)
+        .filter((item) => !requestedFrom || Date.parse(item.requestedAt) >= requestedFrom.getTime())
         .filter(matches)
         .sort((x, y) => {
           const dx = x.refundDueAt ? Date.parse(x.refundDueAt) : Number.POSITIVE_INFINITY;
@@ -525,6 +551,7 @@ export class CustomerReturnReader {
             quantity: mine.reduce((sum, line) => sum + line.quantity, 0),
             missingQty: mine.reduce((sum, line) => sum + line.missingQty, 0),
             productSummary: mine.length > 1 ? `${first} 외 ${mine.length - 1}건` : first,
+            lines: mine.map((line) => ({ productName: line.productName, quantity: line.quantity })),
             expectedQty: expectedBy.get(id) ?? 0,
             arrivedQty: arrivedBy.get(id) ?? 0,
           },
@@ -594,6 +621,9 @@ export class CustomerReturnReader {
         settledAt: record.settledAt?.toISOString() ?? null,
         cancelledAt: record.cancelledAt?.toISOString() ?? null,
         quantity: summary?.quantity ?? 0,
+        expectedQty: summary?.expectedQty ?? 0,
+        arrivedQty: summary?.arrivedQty ?? 0,
+        lines: summary?.lines ?? [],
         productSummary: summary?.productSummary ?? '',
         refundAmount: record.settlementOutcome?.refundAmount ?? null,
         pickupWaybillNo: pickup?.waybillNo ?? null,
@@ -733,6 +763,33 @@ export class CustomerReturnReader {
           .orderBy(asc(wmsTables.warehouses.name)),
       tx,
     );
+  }
+
+  /** 이 반품의 도착을 받을 수 있는 창고 — 도착 등록과 같은 판정이다. */
+  async listReceivingWarehouses(id: string, tx?: DbTx): Promise<Array<{ id: string; name: string }>> {
+    return this.dbService.run(async (trx) => {
+      const [record] = await trx.select().from(wmsTables.customerReturns).where(eq(wmsTables.customerReturns.id, id));
+      if (!record) {
+        throw new NotFoundError(`Customer return not found: ${id}`);
+      }
+
+      const facts = await readReceivingWarehouseFacts(trx, record);
+      const candidates = [record.destinationWarehouseId, ...facts.deliveringWarehouseIds].flatMap(
+        (warehouseId) => warehouseId ?? [],
+      );
+      const accepted = candidates.filter(
+        (warehouseId) => receivingWarehouseRejection(record, facts, warehouseId) === null,
+      );
+      if (accepted.length === 0) {
+        return [];
+      }
+
+      return trx
+        .select({ id: wmsTables.warehouses.id, name: wmsTables.warehouses.name })
+        .from(wmsTables.warehouses)
+        .where(inArray(wmsTables.warehouses.id, accepted))
+        .orderBy(asc(wmsTables.warehouses.name), asc(wmsTables.warehouses.id));
+    }, tx);
   }
 
   /**

@@ -52,6 +52,61 @@ describe('CustomerReturnReader.findById', () => {
   });
 });
 
+describe('CustomerReturnReader.list', () => {
+  it('목록 행에 접수·도착 수량과 줄별 상품을 순서대로 싣는다', async () => {
+    const lines = [
+      { customerReturnId: 'cr_1', quantity: 2, missingQty: 0, productName: '첫 상품' },
+      { customerReturnId: 'cr_1', quantity: 1, missingQty: 0, productName: '둘째 상품' },
+    ];
+    const results: unknown[] = [
+      [
+        {
+          record: {
+            id: 'cr_1',
+            salesOrderId: 'so_1',
+            status: 'arrived',
+            kind: 'return',
+            requestedAt: new Date('2026-10-29T00:00:00.000Z'),
+            arrivedAt: new Date('2026-10-30T00:00:00.000Z'),
+          },
+          channelOrderId: 'order_1',
+          displayOrderNo: null,
+          customerName: '홍길동',
+        },
+      ],
+      lines,
+      [{ customerReturnId: 'cr_1', qty: 5 }],
+      [{ customerReturnId: 'cr_1', qty: 3 }],
+      [],
+    ];
+    const selectQuery = (rows: unknown) =>
+      Object.assign(Promise.resolve(rows), {
+        from: jest.fn().mockReturnThis(),
+        innerJoin: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        orderBy: jest.fn().mockReturnThis(),
+        groupBy: jest.fn().mockReturnThis(),
+      });
+    const trx = { select: jest.fn(() => selectQuery(results.shift())) };
+    const db = { run: (fn: (tx: DbTx) => Promise<unknown>) => fn(trx as never) };
+    const reader = new CustomerReturnReader(db as never);
+
+    const page = await reader.list({ bucket: 'receiving', limit: 50, offset: 0 }, new Date('2026-10-30T01:00:00.000Z'));
+
+    expect(page.items).toEqual([
+      expect.objectContaining({
+        id: 'cr_1',
+        expectedQty: 5,
+        arrivedQty: 3,
+        lines: [
+          { productName: '첫 상품', quantity: 2 },
+          { productName: '둘째 상품', quantity: 1 },
+        ],
+      }),
+    ]);
+  });
+});
+
 describe('CustomerReturnReader.listForReceiving', () => {
   it('저장된 사유를 수령 목록에 싣는다', async () => {
     const query = {
