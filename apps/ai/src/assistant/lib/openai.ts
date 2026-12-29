@@ -6,12 +6,12 @@ import { positiveNumberEnv } from '../../platform/env';
  * 어시스턴트가 쓰는 모델. env 로 바꾼다 — 코드에 박아 두면 모델을 갈 때마다 재빌드가 필요하다.
  * (같은 앱의 AI 상품설명은 Anthropic 을 쓴다. 둘은 별개 기능·별개 키다.)
  *
- * 기본값이 gpt-5 인 이유 — 도구를 여러 번 도는 작업은 한 발화에 모델을 5~10번 부르고,
+ * 기본값을 최상위 모델로 두지 않는 이유 — 도구를 여러 번 도는 작업은 한 발화에 모델을 5~10번 부르고,
  * 그때마다 시스템 프롬프트와 대화가 통째로 다시 실린다. 출력 단가가 비싼 모델을 기본으로
  * 두면 그 배수만큼 곱해진다. 더 나은 판단이 필요하면 ASSISTANT_MODEL 로 올린다.
  */
 export function model(): string {
-  return process.env.ASSISTANT_MODEL || 'gpt-5';
+  return process.env.ASSISTANT_MODEL || 'gpt-6.2-sol';
 }
 
 /**
@@ -59,26 +59,26 @@ const usdToKrw = () => positiveNumberEnv('USD_TO_KRW', 1380);
  * 캐시 적중분은 prompt_tokens 에 포함돼 오므로 빼고 계산한다. 그냥 더하면 캐시된 몫을
  * 정가로 두 번 세어 실제보다 비싸게 나온다.
  */
-function estimateUsd(usage: OpenAI.CompletionUsage): number | null {
+function estimateUsd(usage: OpenAI.Responses.ResponseUsage): number | null {
   const inputPrice = price('OPENAI_PRICE_INPUT_PER_MTOK');
   const outputPrice = price('OPENAI_PRICE_OUTPUT_PER_MTOK');
   if (inputPrice === null || outputPrice === null) return null;
 
-  const cached = usage.prompt_tokens_details?.cached_tokens ?? 0;
-  const fresh = Math.max(usage.prompt_tokens - cached, 0);
+  const cached = usage.input_tokens_details?.cached_tokens ?? 0;
+  const fresh = Math.max(usage.input_tokens - cached, 0);
   // 캐시 단가를 안 주면 할인 없이 본다 — 실제보다 비싸게 잡히지, 싸게 잡히지 않는다.
   const cachedPrice = price('OPENAI_PRICE_CACHED_INPUT_PER_MTOK') ?? inputPrice;
 
   return (
     (fresh / 1_000_000) * inputPrice +
     (cached / 1_000_000) * cachedPrice +
-    (usage.completion_tokens / 1_000_000) * outputPrice
+    (usage.output_tokens / 1_000_000) * outputPrice
   );
 }
 
 /** 실측 단가 파악용. 도구를 여러 번 도는 작업이라 턴이 쌓이면 비용이 튄다. */
 export function logUsage(
-  usage: OpenAI.CompletionUsage | undefined,
+  usage: OpenAI.Responses.ResponseUsage | null | undefined,
   extra: Record<string, unknown> = {},
   /**
    * 응답이 밝힌 실제 모델. 우리가 요청한 이름과 다를 수 있다 — 별칭은 날짜가 붙은
@@ -89,17 +89,17 @@ export function logUsage(
 ) {
   if (!usage) return;
 
-  const cachedTokens = usage.prompt_tokens_details?.cached_tokens ?? 0;
+  const cachedTokens = usage.input_tokens_details?.cached_tokens ?? 0;
   const usd = estimateUsd(usage);
 
   console.info('[ai/assistant] usage', {
     requestedModel: model(),
     servedModel: servedModel ?? '(응답에 없음)',
-    promptTokens: usage.prompt_tokens,
-    completionTokens: usage.completion_tokens,
+    promptTokens: usage.input_tokens,
+    completionTokens: usage.output_tokens,
     cachedTokens,
     // 캐시가 얼마나 먹었는지. 낮으면 매 요청 바뀌는 값이 프롬프트 앞쪽에 섞인 것이다.
-    cacheHitRate: usage.prompt_tokens > 0 ? Number((cachedTokens / usage.prompt_tokens).toFixed(2)) : 0,
+    cacheHitRate: usage.input_tokens > 0 ? Number((cachedTokens / usage.input_tokens).toFixed(2)) : 0,
     ...(usd === null
       ? { estimatedCost: '단가 미설정 (OPENAI_PRICE_*_PER_MTOK)' }
       : { estimatedUsd: Number(usd.toFixed(5)), estimatedKrw: Math.round(usd * usdToKrw()) }),
@@ -112,5 +112,7 @@ export function toUserMessage(err: unknown): string {
   const status = (err as { status?: number })?.status;
   if (status === 429) return 'AI 요청이 몰려 있습니다. 잠시 후 다시 시도해 주세요.';
   if (status === 401 || status === 403) return 'AI 사용 권한을 확인해 주세요.';
+  // 모델이 종료됐거나 이름이 틀린 경우다. 다시 시도해도 풀리지 않는다.
+  if (status === 404) return 'AI 모델을 사용할 수 없습니다. 개발팀에 알려 주세요.';
   return '요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.';
 }
