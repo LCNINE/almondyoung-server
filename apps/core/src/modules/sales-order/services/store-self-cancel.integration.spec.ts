@@ -241,4 +241,97 @@ describeIfDb('셀프취소 판정 — 복구 중 상자 (DB integration, rollbac
       expect(confirmed).toEqual([]);
     });
   });
+
+  describe('셀메이트 업로드 송장이 있고 아직 shipped 로 표시되지 않은 주문', () => {
+    async function seedOrderWithUpload(tx: DbTx, voided: boolean) {
+      const customerId = randomUUID();
+      const w = wireCancelRequest(tx);
+      const seed = await seedChannelOrder(tx, w, { withFo: true });
+      await tx.update(wmsTables.salesOrders).set({ customerId }).where(eq(wmsTables.salesOrders.id, seed.salesOrderId));
+      await tx.insert(wmsTables.sellmateWaybills).values({
+        salesOrderId: seed.salesOrderId,
+        carrier: 'HANJIN',
+        trackingNo: `upload-${randomUUID()}`,
+        ...(voided ? { voidedAt: new Date(), voidedBy: randomUUID() } : {}),
+      });
+
+      const db = { db: tx, run: <T>(fn: (trx: typeof tx) => Promise<T>) => fn(tx) };
+      const cancelRequests = new ChannelCancelRequestService(w.dbService, w.manager, w.reader);
+      const printOrders = { forSalesOrder: () => Promise.resolve([]) };
+      const printCancellation = {
+        cancelForOrder: jest.fn().mockResolvedValue({ vendorCancelled: [], locallyCancelled: [] }),
+        noteSalesCancelFailed: jest.fn(),
+      };
+      const refunds = new CancellationRefundManager(db as never, w.salesOrders, {} as WalletRefundClient);
+      const service = new StoreSalesOrdersService(
+        db as never,
+        {} as WalletRefundClient,
+        cancelRequests,
+        printOrders as never,
+        new OrderCancellation(
+          db as never,
+          w.salesOrders,
+          cancelRequests,
+          printOrders as never,
+          printCancellation as never,
+          {} as never,
+          new OrderCancellationReader(),
+          refunds,
+        ),
+        refunds,
+      );
+      const requestCancel = () =>
+        service.cancelRequestByChannelOrder(
+          seed.externalOrderId,
+          customerId,
+          {},
+          { idempotencyKey: `self-cancel-${randomUUID()}`, actorId: customerId, actorRoles: [] },
+        );
+      const orderStatus = async () => {
+        const [row] = await tx
+          .select({ status: wmsTables.salesOrders.status })
+          .from(wmsTables.salesOrders)
+          .where(eq(wmsTables.salesOrders.id, seed.salesOrderId));
+        return row.status;
+      };
+
+      return { service, seed, customerId, requestCancel, orderStatus };
+    }
+
+    it('단건·목록 모두 취소 버튼을 숨긴다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const { service, seed, customerId } = await seedOrderWithUpload(tx, false);
+        const single = await service.getActionsByChannelOrder(seed.externalOrderId, customerId);
+        const [listed] = await service.getActionsByChannelOrderBatch([seed.externalOrderId], customerId);
+
+        for (const view of [single, listed]) {
+          expect(view.availableActions).not.toContain('cancel');
+          expect(view.cancelUnavailableReason).toBe('already_shipped');
+        }
+      });
+    });
+
+    it('취소 요청을 서버가 거절하고 판매주문은 그대로다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const { requestCancel, orderStatus } = await seedOrderWithUpload(tx, false);
+        const before = await orderStatus();
+        const error = await requestCancel().catch((e: unknown) => e);
+
+        expect(error).toBeInstanceOf(BadRequestException);
+        expect((error as Error).message).toBe('이미 출고된 주문은 취소할 수 없습니다. 고객센터로 문의해 주세요.');
+        expect(await orderStatus()).toBe(before);
+      });
+    });
+
+    it('무효가 된 송장만 있으면 지금처럼 취소할 수 있다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const { service, seed, customerId, requestCancel, orderStatus } = await seedOrderWithUpload(tx, true);
+        const view = await service.getActionsByChannelOrder(seed.externalOrderId, customerId);
+        expect(view.availableActions).toContain('cancel');
+
+        await requestCancel();
+        expect(await orderStatus()).toBe('cancelled');
+      });
+    });
+  });
 });
