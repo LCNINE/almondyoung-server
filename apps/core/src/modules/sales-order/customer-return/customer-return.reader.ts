@@ -7,12 +7,15 @@ import { customerReturnStatusEnum, DbTx, wmsSchema, wmsTables } from '../../inve
 import { readSkuImageFileIds } from '../../inventory/sku-catalog/services/sku-image-files';
 import { CustomerReturnAttention, customerReturnAttention, refundDueAt } from './customer-return-attention';
 import { eligibleReturnWarehouse } from './customer-return-destination';
-import { readReceivingWarehouseFacts, receivingWarehouseRejection } from './customer-return-receiving-warehouse';
+import {
+  readReceivingWarehouseFacts,
+  receivingWarehouseFactsOf,
+  receivingWarehouseRejection,
+} from './customer-return-receiving-warehouse';
 import type { CustomerReturnBucket, ListCustomerReturnsQueryDto } from './dto/list-customer-returns.dto';
 import type { ListReceivingCustomerReturnsQueryDto } from './dto/list-receiving-customer-returns.dto';
 import { maskName } from '../../fulfillment/reader/recipient-snapshot';
 import { kstDayStart } from '../utils/kst-date.util';
-import { deliveredParcelsSql } from '../line-quantities/line-quantities.sql';
 import type { CustomerReturnPickupStatus } from './customer-return-pickup.types';
 import type {
   CustomerReturnCsResolution,
@@ -310,8 +313,8 @@ export class CustomerReturnReader {
   }
 
   /**
-   * 창고 도착 대기 목록(K8 PR7b N3). `arrived` 는 W 에서 첫 도착한 것, `expected` 는 그 판매주문을 W 가 배송완료한 것
-   * (도착 검증 `assertReceivingWarehouse` 와 같은 술어 — 후보 판매주문 전부를 한 번에 판정한다).
+   * 창고 도착 대기 목록(K8 PR7b N3). `arrived` 는 W 에서 첫 도착한 것, `expected` 는 W 가 도착을 받을 수 있는 것
+   * (도착 검증 `assertReceivingWarehouse` 와 같은 `receivingWarehouseRejection` — 근거는 후보 전부를 한 번에 읽는다).
    * 단계 ready → partial → awaiting, 그다음 요청 이른 순·id 순. 진행 중 반품 수만큼이라 TS 로 판정·정렬한 뒤 자른다.
    */
   async listForReceiving(
@@ -350,6 +353,7 @@ export class CustomerReturnReader {
           salesOrderId: r.salesOrderId,
           status: r.status,
           kind: r.kind,
+          warehouseId: r.warehouseId,
           destinationWarehouseId: r.destinationWarehouseId,
           reason: r.reason,
           requestedAt: r.requestedAt,
@@ -370,23 +374,15 @@ export class CustomerReturnReader {
       if (candidates.length > OPEN_WARN_THRESHOLD) {
         this.logger.warn(`창고 반품 후보 ${candidates.length}건 — 목록이 전부 읽는다(${OPEN_WARN_THRESHOLD} 초과)`);
       }
-      const delivered = await this.salesOrdersDeliveredBy(
+      const facts = await readReceivingWarehouseFacts(
         trx,
-        warehouseId,
-        candidates.filter((row) => row.status === 'expected').map((row) => row.salesOrderId),
+        candidates.filter((row) => row.status === 'expected'),
       );
-      const supplierReturns = await this.supplierReturnsWithDeliveredParcels(
-        trx,
-        candidates.filter((row) => row.status === 'expected').map((row) => row.id),
-        candidates.map((row) => row.salesOrderId),
+      const scoped = candidates.filter(
+        (row) =>
+          row.status === 'arrived' ||
+          receivingWarehouseRejection(row, receivingWarehouseFactsOf(facts, row.id), warehouseId) === null,
       );
-      const scoped = candidates.filter((row) => {
-        if (row.status === 'arrived') return true;
-        const parcels = supplierReturns.get(row.id);
-        if (!parcels?.supplier) return delivered.has(row.salesOrderId);
-        if (row.destinationWarehouseId !== warehouseId) return false;
-        return !parcels.warehouse || delivered.has(row.salesOrderId);
-      });
       const summaries = await this.summarize(
         trx,
         scoped.map((row) => row.id),
@@ -425,80 +421,6 @@ export class CustomerReturnReader {
         });
       return { items: items.slice(0, query.limit), total: items.length };
     }, tx);
-  }
-
-  /**
-   * 판매주문들 중 W 가 배송완료한 것 — `deliveredParcelsSql` 의 상자 라인 × `shipments.warehouse_id = W`.
-   * 도착 검증(`assertReceivingWarehouse`)과 같은 술어를 주문마다가 아니라 한 번에 부른다.
-   */
-  private async salesOrdersDeliveredBy(trx: DbTx, warehouseId: string, salesOrderIds: string[]): Promise<Set<string>> {
-    if (salesOrderIds.length === 0) return new Set();
-    const ids = sql.join(
-      [...new Set(salesOrderIds)].map((id) => sql`${id}::uuid`),
-      sql`, `,
-    );
-    const s = wmsTables.shipments;
-    const sl = wmsTables.shipmentLines;
-    const foi = wmsTables.fulfillmentOrderItems;
-    const fo = wmsTables.fulfillmentOrders;
-    const rows = await trx
-      .selectDistinct({ salesOrderId: fo.salesOrderId })
-      .from(sl)
-      .innerJoin(s, eq(s.id, sl.shipmentId))
-      .innerJoin(foi, eq(foi.id, sl.fulfillmentOrderItemId))
-      .innerJoin(fo, eq(fo.id, foi.fulfillmentOrderId))
-      .where(
-        and(
-          eq(s.warehouseId, warehouseId),
-          inArray(
-            sl.id,
-            sql`(select delivered_parcel.shipment_line_id from (${deliveredParcelsSql(sql`select x.id from unnest(ARRAY[${ids}]::uuid[]) as x(id)`)}) as delivered_parcel)`,
-          ),
-        ),
-      );
-    const delivered = new Set<string>();
-    for (const row of rows) if (row.salesOrderId) delivered.add(row.salesOrderId);
-    return delivered;
-  }
-
-  /** 공급처 반품은 목적지, 혼합 반품은 목적지와 원배송 창고가 모두 맞는 목록에만 보인다. */
-  private async supplierReturnsWithDeliveredParcels(
-    trx: DbTx,
-    returnIds: string[],
-    salesOrderIds: string[],
-  ): Promise<Map<string, { supplier: boolean; warehouse: boolean }>> {
-    if (returnIds.length === 0) return new Map();
-    const orders = sql.join(
-      [...new Set(salesOrderIds)].map((id) => sql`${id}::uuid`),
-      sql`, `,
-    );
-    const returns = sql.join(
-      [...new Set(returnIds)].map((id) => sql`${id}::uuid`),
-      sql`, `,
-    );
-    const t = wmsTables;
-    const rows = await trx.execute<{
-      customer_return_id: string;
-      supplier_id: string | null;
-      warehouse_id: string | null;
-    }>(sql`
-      select distinct return_line.customer_return_id, return_box.supplier_id, return_box.warehouse_id
-        from (${deliveredParcelsSql(sql`select x.id from unnest(ARRAY[${orders}]::uuid[]) as x(id)`)}) as supplier_parcel
-        join ${t.shipments} as return_box on return_box.id = supplier_parcel.shipment_id
-        join ${t.fulfillmentOrderItems} as supplier_foi
-          on supplier_foi.id = supplier_parcel.fulfillment_order_item_id
-        join ${t.customerReturnLines} as return_line
-          on return_line.sales_order_line_id::text = supplier_foi.sales_order_line_id
-       where return_line.customer_return_id in (${returns})
-    `);
-    const parcels = new Map<string, { supplier: boolean; warehouse: boolean }>();
-    for (const row of rows) {
-      const current = parcels.get(row.customer_return_id) ?? { supplier: false, warehouse: false };
-      current.supplier ||= row.supplier_id !== null;
-      current.warehouse ||= row.warehouse_id !== null;
-      parcels.set(row.customer_return_id, current);
-    }
-    return parcels;
   }
 
   /**
@@ -769,7 +691,7 @@ export class CustomerReturnReader {
         throw new NotFoundError(`Customer return not found: ${id}`);
       }
 
-      const facts = await readReceivingWarehouseFacts(trx, record);
+      const facts = receivingWarehouseFactsOf(await readReceivingWarehouseFacts(trx, [record]), record.id);
       const candidates = [record.destinationWarehouseId, ...facts.deliveringWarehouseIds].flatMap(
         (warehouseId) => warehouseId ?? [],
       );

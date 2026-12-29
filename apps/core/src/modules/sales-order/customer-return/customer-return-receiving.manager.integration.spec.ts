@@ -633,6 +633,34 @@ describeIfDb('CustomerReturnReceivingManager — 반품 도착·검수 (K8 PR6)'
     });
   });
 
+  it('화면이 알던 도착 수량이 같은 두 요청은 하나만 받고, 받은 요청의 재전송은 통과한다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const w = await seedWorld(tx);
+      const s = await seed(tx, w, { quantity: 4 });
+      const { manager } = wire();
+      const itemId = s.itemOf(w.skuId);
+      const arrive = (idempotencyKey: string) =>
+        manager.recordArrival(
+          {
+            customerReturnId: s.customerReturnId,
+            warehouseId: w.warehouseId,
+            items: [{ customerReturnItemId: itemId, quantity: 2, knownArrivedQty: 0 }],
+            idempotencyKey,
+            actorId,
+          },
+          tx,
+        );
+
+      const first = await arrive('station');
+      await expect(arrive('web')).rejects.toThrow('그사이 도착 수량이 바뀌었습니다. 다시 확인해 주세요.');
+      expect(await arrive('station')).toEqual(first);
+
+      expect(await arrivalsOf(tx, itemId)).toHaveLength(1);
+      expect(await stockEventsOf(tx, w.skuId, ['RETURN_RECEIVE'])).toHaveLength(1);
+      expect(await ledgerQty(tx, w.skuId, w.warehouseId, 'RETURNED')).toBe(2);
+    });
+  });
+
   it('배송완료하지 않은 창고로 도착 → BadRequest', async () => {
     await inRollbackTx(db, async (tx) => {
       const w = await seedWorld(tx);
@@ -1138,6 +1166,123 @@ describeIfDb('CustomerReturnReceivingManager — 반품 도착·검수 (K8 PR6)'
         expect(view.exchangeReleasedAt).toBeNull();
         const shipmentsAfter = await tx.select({ id: wmsTables.shipments.id }).from(wmsTables.shipments);
         expect(shipmentsAfter).toHaveLength(shipmentsBefore.length);
+      });
+    });
+  });
+
+  describe('도착과 검수를 한 번에', () => {
+    const finish = (
+      manager: CustomerReturnReceivingManager,
+      tx: DbTx,
+      s: { customerReturnId: string },
+      warehouseId: string,
+      result: { itemId: string; quantity?: number; accepted: number; held?: number; key?: string },
+    ) =>
+      manager.recordArrival(
+        {
+          customerReturnId: s.customerReturnId,
+          warehouseId,
+          items: [{ customerReturnItemId: result.itemId, quantity: result.quantity ?? 2, knownArrivedQty: 0 }],
+          idempotencyKey: result.key ?? 'finish-1',
+          inspection: [
+            {
+              customerReturnItemId: result.itemId,
+              accepted: result.accepted,
+              rejected: 0,
+              held: result.held ?? 0,
+            },
+          ],
+          actorId: randomUUID(),
+        },
+        tx,
+      );
+
+    it('다 온 반품은 한 요청으로 양품 재고와 정산 명령까지 끝난다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const w = await seedWorld(tx);
+        const s = await seed(tx, w);
+        const { manager, collected, commands } = wire();
+
+        const view = await finish(manager, tx, s, w.warehouseId, { itemId: s.itemOf(w.skuId), accepted: 2 });
+
+        expect(view.status).toBe('inspected');
+        expect(await ledgerQty(tx, w.skuId, w.warehouseId, 'RETURNED')).toBe(0);
+        expect(await ledgerQty(tx, w.skuId, w.warehouseId, 'ON_HAND')).toBe(2);
+        expect(collected()).toHaveLength(1);
+        expect(commands()).toHaveLength(1);
+      });
+    });
+
+    it('보류가 있으면 held 로 끝나고 정산 명령이 없다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const w = await seedWorld(tx);
+        const s = await seed(tx, w);
+        const { manager, commands } = wire();
+
+        const view = await finish(manager, tx, s, w.warehouseId, { itemId: s.itemOf(w.skuId), accepted: 1, held: 1 });
+
+        expect(view.status).toBe('held');
+        expect(await ledgerQty(tx, w.skuId, w.warehouseId, 'DEFECTIVE')).toBe(1);
+        expect(commands()).toHaveLength(0);
+      });
+    });
+
+    it('교환이면 교환 상자까지 연다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const w = await seedWorld(tx);
+        const s = await seed(tx, w, { kind: 'exchange' });
+        const { manager } = wire();
+
+        const view = await finish(manager, tx, s, w.warehouseId, { itemId: s.itemOf(w.skuId), accepted: 2 });
+
+        expect(view.status).toBe('inspected');
+        expect((await exchangeBoxOf(tx, s.salesOrderId)).shipments).toHaveLength(1);
+      });
+    });
+
+    it('정산이 끝난 뒤 온 재전송은 같은 결과면 돌려주고, 다른 결과나 모르는 키면 거절한다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const w = await seedWorld(tx);
+        const s = await seed(tx, w);
+        const { manager, commands } = wire();
+        const itemId = s.itemOf(w.skuId);
+        await finish(manager, tx, s, w.warehouseId, { itemId, accepted: 2 });
+        await tx
+          .update(wmsTables.customerReturns)
+          .set({ status: 'settled', settledAt: new Date() })
+          .where(eq(wmsTables.customerReturns.id, s.customerReturnId));
+
+        expect((await finish(manager, tx, s, w.warehouseId, { itemId, accepted: 2 })).status).toBe('settled');
+        await expect(finish(manager, tx, s, w.warehouseId, { itemId, accepted: 1, held: 1 })).rejects.toBeInstanceOf(
+          ConflictError,
+        );
+        await expect(
+          finish(manager, tx, s, w.warehouseId, { itemId, accepted: 2, key: 'finish-2' }),
+        ).rejects.toBeInstanceOf(ConflictError);
+
+        expect(await arrivalsOf(tx, itemId)).toHaveLength(1);
+        expect(await stockEventsOf(tx, w.skuId, ['RETURN_RECEIVE', 'RETURN_ACCEPT'])).toHaveLength(2);
+        expect(commands()).toHaveLength(1);
+      });
+    });
+
+    it('덜 온 수량으로 검수까지 요청하면 도착도 남지 않는다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const w = await seedWorld(tx);
+        const s = await seed(tx, w);
+        const { manager } = wire();
+        const itemId = s.itemOf(w.skuId);
+
+        await expect(
+          tx.transaction((savepoint) =>
+            finish(manager, savepoint, s, w.warehouseId, { itemId, quantity: 1, accepted: 1 }),
+          ),
+        ).rejects.toBeInstanceOf(BadRequestError);
+
+        expect((await recordOf(tx, s.customerReturnId)).status).toBe('expected');
+        expect(await arrivalsOf(tx, itemId)).toHaveLength(0);
+        expect(await stockEventsOf(tx, w.skuId, ['RETURN_RECEIVE'])).toHaveLength(0);
+        expect(await ledgerQty(tx, w.skuId, w.warehouseId, 'RETURNED')).toBe(0);
       });
     });
   });

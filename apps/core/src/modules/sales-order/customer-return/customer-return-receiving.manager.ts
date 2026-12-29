@@ -8,7 +8,17 @@ import { CHANNEL_ORDERS_COMMAND_STREAM, CORE_ORDER_STREAM } from '@packages/even
 import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
 import { InventoryCommandService } from '../../inventory/core/services/inventory-command.service';
 import { enqueueSalesOrderClaimProgress } from '../common/claim-progress';
-import { readReceivingWarehouseFacts, receivingWarehouseRejection } from './customer-return-receiving-warehouse';
+import {
+  readReceivingWarehouseFacts,
+  receivingWarehouseFactsOf,
+  receivingWarehouseRejection,
+} from './customer-return-receiving-warehouse';
+import {
+  arrivalKey,
+  assertReceivable,
+  CustomerReturnArrivalItemInput,
+  unrecordedArrivals,
+} from './customer-return-arrival';
 import { transitionCustomerReturn } from './customer-return-transition';
 import { enqueueSettleChannelReturn, loadSettleLines, toSettleItems } from './customer-return-settle-command';
 import { CustomerReturnReader, CustomerReturnView } from './customer-return.reader';
@@ -18,15 +28,24 @@ import type { CustomerReturn, CustomerReturnSettlement, CustomerReturnStatus } f
 export type RecordCustomerReturnArrivalInput = {
   customerReturnId: string;
   warehouseId: string;
-  items: Array<{ customerReturnItemId: string; quantity: number }>;
+  items: CustomerReturnArrivalItemInput[];
   /** 호출자(창고 스테이션)의 키. 항목마다 `<key>:<itemId>` 로 넓혀 도착 행이 멱등을 진다(N4) */
   idempotencyKey: string;
+  /** 다 온 반품의 검수 결과. 있으면 도착과 같은 트랜잭션에서 검수까지 끝낸다 */
+  inspection?: CustomerReturnInspectionItemInput[];
   actorId: string;
+};
+
+export type CustomerReturnInspectionItemInput = {
+  customerReturnItemId: string;
+  accepted: number;
+  rejected: number;
+  held: number;
 };
 
 export type RecordCustomerReturnInspectionInput = {
   customerReturnId: string;
-  items: Array<{ customerReturnItemId: string; accepted: number; rejected: number; held: number }>;
+  items: CustomerReturnInspectionItemInput[];
   actorId: string;
 };
 
@@ -65,8 +84,16 @@ export class CustomerReturnReceivingManager {
   async recordArrival(input: RecordCustomerReturnArrivalInput, tx?: DbTx): Promise<CustomerReturnView> {
     return this.dbService.run(async (trx) => {
       const record = await this.lockReturn(trx, input.customerReturnId);
-      if (record.status !== 'expected' && record.status !== 'arrived') {
-        throw new ConflictError(`Customer return ${record.id} cannot receive arrivals: status is ${record.status}`);
+      const receivable = record.status === 'expected' || record.status === 'arrived';
+      const notReceivable = () =>
+        new ConflictError(`Customer return ${record.id} cannot receive arrivals: status is ${record.status}`);
+      const finish = () =>
+        input.inspection
+          ? this.recordInspection({ customerReturnId: record.id, items: input.inspection, actorId: input.actorId }, trx)
+          : this.reader.findById(record.id, trx);
+
+      if (!receivable && !(input.inspection && INSPECTED_STATUSES.includes(record.status))) {
+        throw notReceivable();
       }
       if (!input.idempotencyKey.trim()) throw new BadRequestError('idempotencyKey is required');
       this.assertDistinctItems(input.items.map((item) => item.customerReturnItemId));
@@ -74,7 +101,9 @@ export class CustomerReturnReceivingManager {
       if (invalid) {
         throw new BadRequestError(`Arrival quantity must be a positive integer: ${invalid.customerReturnItemId}`);
       }
-      await this.assertReceivingWarehouse(trx, record, input.warehouseId);
+      if (receivable) {
+        await this.assertReceivingWarehouse(trx, record, input.warehouseId);
+      }
 
       const itemById = new Map((await this.loadItems(trx, record.id)).map((item) => [item.id, item]));
       const foreign = input.items.find((item) => !itemById.has(item.customerReturnItemId));
@@ -84,10 +113,8 @@ export class CustomerReturnReceivingManager {
         );
       }
 
-      // 이미 받은 키(재시도)는 같은 항목·수량인지만 보고 원장을 다시 부르지 않는다(N4). 새 키는 합이 기대를 넘으면
-      // 아무것도 쓰기 전에 거절한다.
-      const keyOf = (itemId: string) => `${input.idempotencyKey}:${itemId}`;
-      const existing = await trx
+      const keyOf = (itemId: string) => arrivalKey(input.idempotencyKey, itemId);
+      const recorded = await trx
         .select()
         .from(wmsTables.customerReturnArrivals)
         .where(
@@ -96,29 +123,26 @@ export class CustomerReturnReceivingManager {
             input.items.map((item) => keyOf(item.customerReturnItemId)),
           ),
         );
-      const existingByKey = new Map(existing.map((row) => [row.idempotencyKey, row]));
+      const fresh = unrecordedArrivals(input.idempotencyKey, input.items, recorded);
+
+      // 응답이 끊긴 요청의 재전송 — 도착이 전부 적혀 있으면 검수가 같은 결과인지만 본다
+      if (!receivable) {
+        if (fresh.length > 0) {
+          throw notReceivable();
+        }
+
+        return finish();
+      }
+
       const arrived = await this.arrivedByItem(trx, [...itemById.keys()]);
-      const fresh: typeof input.items = [];
-      for (const item of input.items) {
-        const prior = existingByKey.get(keyOf(item.customerReturnItemId));
-        if (prior) {
-          if (prior.customerReturnItemId !== item.customerReturnItemId || prior.quantity !== item.quantity) {
-            throw new ConflictError(
-              `idempotencyKey ${input.idempotencyKey} already recorded a different arrival for item ${item.customerReturnItemId}`,
-            );
-          }
-          continue;
-        }
-        // 미도착으로 닫은 반품은 새 소포를 받지 않는다(N8) — 닫기 전에 받은 키의 재전송만 위에서 그대로 돌려준다
-        if (record.csResolution?.missing) throw new ConflictError('미도착으로 닫은 반품입니다');
+      for (const item of fresh) {
         const target = itemById.get(item.customerReturnItemId);
-        const sum = (arrived.get(item.customerReturnItemId) ?? 0) + item.quantity;
-        if (target && sum > target.expectedQty) {
-          throw new BadRequestError(
-            `Arrival exceeds expected quantity for item ${item.customerReturnItemId}: ${sum} > ${target.expectedQty}`,
-          );
-        }
-        fresh.push(item);
+        if (!target) throw new Error(`Customer return item vanished: ${item.customerReturnItemId}`);
+        assertReceivable(item, {
+          expectedQty: target.expectedQty,
+          arrivedQty: arrived.get(item.customerReturnItemId) ?? 0,
+          missingClosed: record.csResolution?.missing !== undefined,
+        });
       }
 
       const now = new Date();
@@ -173,7 +197,7 @@ export class CustomerReturnReceivingManager {
         });
       }
 
-      return this.reader.findById(record.id, trx);
+      return finish();
     }, tx);
   }
 
@@ -336,8 +360,8 @@ export class CustomerReturnReceivingManager {
 
   /** 창고 배송 반품은 원배송 창고, 공급처 배송 반품은 접수 때 정한 목적지에서 받는다. */
   private async assertReceivingWarehouse(trx: DbTx, record: CustomerReturn, warehouseId: string): Promise<void> {
-    const facts = await readReceivingWarehouseFacts(trx, record);
-    const rejection = receivingWarehouseRejection(record, facts, warehouseId);
+    const facts = await readReceivingWarehouseFacts(trx, [record]);
+    const rejection = receivingWarehouseRejection(record, receivingWarehouseFactsOf(facts, record.id), warehouseId);
 
     if (rejection) {
       throw new BadRequestError(rejection);

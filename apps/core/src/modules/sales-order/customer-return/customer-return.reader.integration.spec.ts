@@ -702,19 +702,50 @@ describeIfDb('CustomerReturnReader — 상세 뷰 (K8 PR7)', () => {
       });
     });
 
-    it('창고 상자가 배송됐어도 공급처 상자가 배송 전이면 빈 배열이다', async () => {
+    it('창고 상자가 배송됐어도 공급처 상자가 배송 전이면 받을 창고·창고 목록·도착이 모두 막고, 배송되면 모두 연다', async () => {
       await inRollbackTx(db, async (tx) => {
         const wired = wire();
         const w = await seedWorld(tx);
+        await location.ensureSystemLocations(w.warehouseId, tx);
         const s = await seedTwoParcels(tx, wired, w);
         await toSupplierParcel(tx, s.parcels[1]);
-        await tx
-          .update(wmsTables.shipmentTracking)
-          .set({ status: 'in_transit' })
-          .where(eq(wmsTables.shipmentTracking.dispatchAttemptId, s.parcels[1].dispatchAttemptId));
+        const track = (status: 'in_transit' | 'delivered') =>
+          tx
+            .update(wmsTables.shipmentTracking)
+            .set({ status })
+            .where(eq(wmsTables.shipmentTracking.dispatchAttemptId, s.parcels[1].dispatchAttemptId));
+        await track('in_transit');
         await setReturn(tx, s.customerReturnId, { destinationWarehouseId: w.warehouseId });
 
-        expect(await wired.reader.listReceivingWarehouses(s.customerReturnId, tx)).toEqual([]);
+        const view = await wired.reader.findById(s.customerReturnId, tx);
+        const warehouses = async () =>
+          (await wired.reader.listReceivingWarehouses(s.customerReturnId, tx)).map((warehouse) => warehouse.id);
+        const listed = async () =>
+          (await wired.reader.listForReceiving({ warehouseId: w.warehouseId, limit: 100 }, tx)).items.map(
+            (item) => item.id,
+          );
+        const arrive = () =>
+          wired.receiving.recordArrival(
+            {
+              customerReturnId: s.customerReturnId,
+              warehouseId: w.warehouseId,
+              items: view.lines.flatMap((line) =>
+                line.items.map((item) => ({ customerReturnItemId: item.id, quantity: item.expectedQty })),
+              ),
+              idempotencyKey: `mixed-${randomUUID()}`,
+              actorId,
+            },
+            tx,
+          );
+
+        expect(await warehouses()).toEqual([]);
+        expect(await listed()).toEqual([]);
+        await expect(arrive()).rejects.toThrow('공급처 배송을 확인한 뒤 반품 도착을 등록해 주세요.');
+
+        await track('delivered');
+        expect(await warehouses()).toEqual([w.warehouseId]);
+        expect(await listed()).toEqual([s.customerReturnId]);
+        expect(await arrive()).toMatchObject({ status: 'arrived', warehouseId: w.warehouseId });
       });
     });
 

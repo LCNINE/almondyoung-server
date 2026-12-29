@@ -29,6 +29,15 @@ describe('receivingWarehouseRejection', () => {
     expect(receivingWarehouseRejection(undecided, facts, 'A1B2c3d4-0000-4000-8000-00000000ABCD')).toBeNull();
   });
 
+  it('대문자가 섞인 창고 id 도 정한 목적지·첫 도착 창고와 같게 본다', () => {
+    const id = 'a1b2c3d4-0000-4000-8000-00000000abcd';
+    const upper = id.toUpperCase();
+
+    expect(
+      receivingWarehouseRejection({ warehouseId: id, destinationWarehouseId: id }, fromSupplier, upper),
+    ).toBeNull();
+  });
+
   it('배송완료한 상자가 없으면 어느 창고도 받지 못한다', () => {
     const facts = { ...fromWarehouse, warehouseDelivered: false, deliveringWarehouseIds: [] };
 

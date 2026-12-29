@@ -1,5 +1,5 @@
-import type { DbTx } from '../../inventory/schema/inventory.schema';
 import { wmsTables } from '../../inventory/schema/inventory.schema';
+import { dbDouble, queryDouble } from './__support__/doubles';
 import { CustomerReturnReader } from './customer-return.reader';
 
 describe('CustomerReturnReader.findById', () => {
@@ -44,9 +44,7 @@ describe('CustomerReturnReader.findById', () => {
       orderBy: jest.fn().mockResolvedValue([]),
     };
     const trx = { select: jest.fn(() => query) };
-    // DB 경계만 대역으로 바꾼다.
-    const db = { run: (fn: (tx: DbTx) => Promise<unknown>) => fn(trx as never) };
-    const reader = new CustomerReturnReader(db as never);
+    const reader = new CustomerReturnReader(dbDouble(trx));
 
     expect(await reader.findById('cr_1')).toMatchObject({ id: 'cr_1', note });
   });
@@ -79,17 +77,8 @@ describe('CustomerReturnReader.list', () => {
       [{ customerReturnId: 'cr_1', qty: 3 }],
       [],
     ];
-    const selectQuery = (rows: unknown) =>
-      Object.assign(Promise.resolve(rows), {
-        from: jest.fn().mockReturnThis(),
-        innerJoin: jest.fn().mockReturnThis(),
-        where: jest.fn().mockReturnThis(),
-        orderBy: jest.fn().mockReturnThis(),
-        groupBy: jest.fn().mockReturnThis(),
-      });
-    const trx = { select: jest.fn(() => selectQuery(results.shift())) };
-    const db = { run: (fn: (tx: DbTx) => Promise<unknown>) => fn(trx as never) };
-    const reader = new CustomerReturnReader(db as never);
+    const trx = { select: jest.fn(() => queryDouble(results.shift())) };
+    const reader = new CustomerReturnReader(dbDouble(trx));
 
     const page = await reader.list({ bucket: 'receiving', limit: 50, offset: 0 }, new Date('2026-10-30T01:00:00.000Z'));
 
@@ -133,8 +122,7 @@ describe('CustomerReturnReader.listForReceiving', () => {
       ]),
     };
     const trx = { select: jest.fn().mockReturnValue(query).mockReturnValueOnce(candidates) };
-    const db = { run: (fn: (tx: DbTx) => Promise<unknown>) => fn(trx as never) };
-    const reader = new CustomerReturnReader(db as never);
+    const reader = new CustomerReturnReader(dbDouble(trx));
 
     const page = await reader.listForReceiving({ warehouseId: 'w_1', limit: 100 });
 
@@ -144,4 +132,42 @@ describe('CustomerReturnReader.listForReceiving', () => {
     );
     expect(page.items).toEqual([expect.objectContaining({ id: 'cr_1', reason: 'wrong_item' })]);
   });
+
+  it.each([
+    { supplierDelivered: false, listed: [] },
+    { supplierDelivered: true, listed: ['cr_1'] },
+  ])(
+    '창고 상자가 배송됐어도 공급처 상자 배송 확인($supplierDelivered) 뒤에만 싣는다',
+    async ({ supplierDelivered, listed }) => {
+      const candidate = {
+        id: 'cr_1',
+        salesOrderId: 'so_1',
+        status: 'expected',
+        warehouseId: null,
+        destinationWarehouseId: 'w_1',
+        requestedAt: new Date('2026-10-29T00:00:00.000Z'),
+        csResolution: null,
+        channelOrderId: 'order_1',
+        displayOrderNo: null,
+        customerName: null,
+      };
+      const parcels = [
+        { customer_return_id: 'cr_1', supplier_id: null, warehouse_id: 'w_1' },
+        ...(supplierDelivered ? [{ customer_return_id: 'cr_1', supplier_id: 's_1', warehouse_id: null }] : []),
+      ];
+      const trx = {
+        select: jest.fn(() => queryDouble([])).mockReturnValueOnce(queryDouble([candidate])),
+        execute: jest
+          .fn()
+          .mockResolvedValueOnce([{ customer_return_id: 'cr_1' }])
+          .mockResolvedValueOnce(parcels)
+          .mockResolvedValueOnce([{ sales_order_id: 'so_1', warehouse_id: 'w_1' }]),
+      };
+      const reader = new CustomerReturnReader(dbDouble(trx));
+
+      const page = await reader.listForReceiving({ warehouseId: 'w_1', limit: 100 });
+
+      expect(page.items.map((item) => item.id)).toEqual(listed);
+    },
+  );
 });

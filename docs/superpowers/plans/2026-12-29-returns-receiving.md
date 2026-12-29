@@ -20,7 +20,7 @@
 - 이미 있는 상세 창(보류 정산, 선환불, 회수 다시 접수, 미도착 닫기 등)은 그대로 열려야 한다.
 - 화면 문구에 노랑·주황 강조 금지. 특수 인용부호(« » 「 」 『 』) 금지. 설명 주석·이슈 번호 주석 금지. 논리 단위 사이 빈 줄, 한 줄 for-if 금지.
 - core 규칙: Controller → Service → Reader, `db.query.*`·`any`·`as` 금지, `dbService.run(async (trx) => …, tx)`.
-- 테스트는 바뀐 파일의 스펙만, 항상 `--maxWorkers=2`. DB 통합 스펙은 작성만 하고 로컬에서 돌리지 않는다(CI 가 돌린다). 로컬 서버를 띄우거나 끄지 않는다.
+- 테스트는 바뀐 파일의 스펙만, 항상 `--maxWorkers=2`. DB 통합 스펙은 작성만 하고 로컬에서 돌리지 않는다. 기본 게이트(`verification-gates.yml`)는 DB 없이 돌아 이 스펙을 건너뛰므로, 반품 폴더는 `customer-return-integration.yml` 이 따로 띄운 Postgres 에서 돌린다. 로컬 서버를 띄우거나 끄지 않는다.
 - 커밋 메시지에 공동저자 줄을 넣지 않는다. push 하지 않는다.
 
 ## 화면이 하는 일
