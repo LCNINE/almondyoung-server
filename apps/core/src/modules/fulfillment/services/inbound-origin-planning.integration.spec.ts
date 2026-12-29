@@ -95,7 +95,15 @@ function start(f: Awaited<ReturnType<typeof fixture>>, tx: DbTx) {
 function contents(tx: DbTx, locationId: string) {
   const { eventStore } = buildWiring(tx as never);
   const reader = new StockProjectionReader(ambientDbService(tx), eventStore);
-  const service = new StockProjectionService(reader, {} as never, {} as never, {} as never, ambientDbService(tx));
+  const service = new StockProjectionService(
+    reader,
+    {} as never,
+    {} as never,
+    {} as never,
+    ambientDbService(tx),
+    {} as never,
+    {} as never,
+  );
   return new StockProjectionController(service, createCheckpointsForTesting()).getLocationContents(locationId);
 }
 

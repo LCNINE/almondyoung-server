@@ -77,6 +77,9 @@ export interface InspectPurchaseOrderResult {
 
 export interface CancelPurchaseOrderReceiptInput {
   receiptLineId: string;
+  quantity: number;
+  /** 창을 연 때의 창고. 옛 서버는 받지 않고 버린다 */
+  expectedWarehouseId?: string;
   idempotencyKey: string;
 }
 
@@ -164,6 +167,8 @@ export interface CancelPutawayInput {
 export interface CancelInboundInput {
   lineId: string;
   quantity: number;
+  /** 창을 연 때의 창고. 옛 서버는 받지 않고 버린다 */
+  expectedWarehouseId?: string;
   idempotencyKey: string;
 }
 

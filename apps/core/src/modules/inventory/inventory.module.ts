@@ -16,6 +16,7 @@ import { LabelQueueModule } from './label-queue/label-queue.module';
 import { SkuFieldCaptureModule } from './sku-field-capture/sku-field-capture.module';
 import { SkuGroupModule } from './sku-group/sku-group.module';
 import { StockProjectionModule } from './stock-projection/stock-projection.module';
+import { StockEventEditModule } from './stock-event-edit/stock-event-edit.module';
 import { StockValuationModule } from './stock-valuation/stock-valuation.module';
 import { SkuCatalogModule } from './sku-catalog/sku-catalog.module';
 import { ProductSellableQuantityModule } from './product-sellable-quantity/product-sellable-quantity.module';
@@ -42,6 +43,7 @@ import { Sku3dWorkshopModule } from './sku-3d-workshop/sku-3d-workshop.module';
     Sku3dWorkshopModule,
     SkuGroupModule,
     StockProjectionModule,
+    StockEventEditModule,
     StockValuationModule,
     ProductSellableQuantityModule,
     SkuCatalogModule,

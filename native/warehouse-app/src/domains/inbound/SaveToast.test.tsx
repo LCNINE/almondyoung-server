@@ -18,17 +18,30 @@ afterEach(() => vi.useRealTimers());
 
 const saved: InboundToast = { kind: 'saved', detail: '면봉 12개' };
 const cancelled: InboundToast = { kind: 'cancelled', detail: '면봉 12개' };
+const card = () => screen.getByRole('status').firstElementChild;
 
 describe('SaveToast', () => {
-  it('알림이 없으면 아무것도 그리지 않는다', () => {
-    render(<SaveToast toast={null} />);
-    expect(screen.queryByRole('status')).toBeNull();
+  it('알림이 없으면 빈 알림 자리만 두고, 알림이 오가도 그 자리는 그대로다', () => {
+    const { rerender } = render(<SaveToast toast={null} />);
+    const region = screen.getByRole('status');
+    expect(region).toBeEmptyDOMElement();
+
+    rerender(<SaveToast toast={saved} />);
+    expect(screen.getByRole('status')).toBe(region);
+    expect(region).toHaveTextContent('입고 완료면봉 12개');
+
+    rerender(<SaveToast toast={cancelled} />);
+    expect(screen.getByRole('status')).toBe(region);
+
+    rerender(<SaveToast toast={null} />);
+    expect(screen.getByRole('status')).toBe(region);
+    expect(region).toBeEmptyDOMElement();
   });
 
   it('흰 카드에 결과 아이콘 원과 무엇을 몇 개인지 붙인다', () => {
     const { rerender } = render(<SaveToast toast={saved} />);
     expect(screen.getByRole('status').textContent).toBe('입고 완료면봉 12개');
-    expect(screen.getByRole('status').className).toContain('bg-white');
+    expect(card()).toHaveClass('toast-motion', 'bg-white');
     expect(screen.getByTestId('toast-icon').className).toContain(
       'bg-green-600'
     );
@@ -98,6 +111,21 @@ describe('SaveToast', () => {
 
     act(() => vi.advanceTimersByTime(1));
     expect(result.current.toast).toBeNull();
+  });
+
+  it('같은 알림을 다시 띄워도 움직임이 처음부터 돌고, 사라지기 직전에 내려간다', () => {
+    const { result } = renderHook(() => useSaveToast());
+    act(() => result.current.show(saved));
+    const { rerender } = render(<SaveToast toast={result.current.toast} />);
+    const first = card();
+    expect(first).toHaveStyle({ animationDelay: '0ms, 2400ms' });
+
+    rerender(<SaveToast toast={result.current.toast} />);
+    expect(card()).toBe(first);
+
+    act(() => result.current.show(saved));
+    rerender(<SaveToast toast={result.current.toast} />);
+    expect(card()).not.toBe(first);
   });
 
   it('언마운트하면 타이머를 정리한다', () => {

@@ -25,6 +25,7 @@ import {
 import type { ApiClient } from '../../core/data/httpClient';
 import {
   OperationContext,
+  type WorkCapabilities,
   type WorkPermissions,
 } from '../../core/operations/OperationContext';
 import { createOperationRunner } from '../../core/operations/operationRunner';
@@ -122,6 +123,8 @@ export function renderStock(
     store?: OperationStore;
     /** store 와 함께 줄 때의 권한 */
     permissions?: WorkPermissions;
+    /** store 와 함께 줄 때 서버가 할 수 있는 일 */
+    capabilities?: WorkCapabilities;
     beside?: ReactNode;
     /** 남은 작업을 알리는 전체 안내까지 띄운다. store 와 함께 준다 */
     boundary?: boolean;
@@ -150,6 +153,7 @@ export function renderStock(
         store: opts.store,
         getScope,
         getPermissions: async () => opts.permissions ?? {},
+        getCapabilities: async () => opts.capabilities ?? {},
         runner: createOperationRunner({
           api: client,
           store: opts.store,

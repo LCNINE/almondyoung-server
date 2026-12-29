@@ -68,6 +68,7 @@ export async function assertNoRecentSameStockChange(tx: DbTx, input: RepeatCheck
         eq(events.eventStatus, 'POSTED'),
         isNull(events.voidedByEventId),
         isNull(events.reversalOfEventId),
+        isNull(events.correctsEventId),
         notExists(tx.select({ id: reversals.id }).from(reversals).where(eq(reversals.reversalOfEventId, events.id))),
         input.knownEventIds.length > 0 ? notInArray(events.id, [...input.knownEventIds]) : undefined,
       ),

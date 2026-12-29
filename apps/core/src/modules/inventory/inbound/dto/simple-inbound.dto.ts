@@ -16,8 +16,11 @@ import {
   IsObject,
   ArrayMinSize,
   ArrayMaxSize,
+  Matches,
+  ValidateIf,
 } from 'class-validator';
 import { Type } from 'class-transformer';
+import { UUID_PATTERN } from '../../stock-projection/dto/stock-summary-by-group.dto';
 import { RepeatCheckDto } from '../../core/dto/inventory/repeat-check.dto';
 import type { PutawayShelfInput } from '../kernel/inbound-receipt.kernel';
 
@@ -257,7 +260,7 @@ export class ReturnInboundDto extends WarehouseOperationVersionDto {
   lineId: string;
 
   @ApiProperty({ description: '회송 수량', minimum: 1 })
-  @IsNumber()
+  @IsInt()
   @Min(1)
   quantity: number;
 
@@ -272,6 +275,15 @@ export class ReturnInboundDto extends WarehouseOperationVersionDto {
   @IsNotEmpty()
   @MaxLength(90)
   idempotencyKey: string;
+
+  @ApiPropertyOptional({
+    type: String,
+    format: 'uuid',
+    description: '화면에서 본 창고. 보내면 그 뒤에 다른 창고로 옮겨졌을 때 409',
+  })
+  @ValidateIf((_, value) => value !== undefined)
+  @Matches(UUID_PATTERN)
+  expectedWarehouseId?: string;
 }
 
 export class CancelInboundDto extends WarehouseOperationVersionDto {
@@ -281,7 +293,7 @@ export class CancelInboundDto extends WarehouseOperationVersionDto {
   lineId: string;
 
   @ApiProperty({ description: '취소 수량', minimum: 1 })
-  @IsNumber()
+  @IsInt()
   @Min(1)
   quantity: number;
 
@@ -290,6 +302,25 @@ export class CancelInboundDto extends WarehouseOperationVersionDto {
   @IsNotEmpty()
   @MaxLength(90)
   idempotencyKey: string;
+
+  @ApiPropertyOptional({
+    type: String,
+    format: 'uuid',
+    nullable: true,
+    description: '화면에서 본 기록의 마지막 수정 내역. 보내면 그 뒤에 누가 고쳤을 때 409',
+  })
+  @IsOptional()
+  @IsUUID()
+  lastEditId?: string | null;
+
+  @ApiPropertyOptional({
+    type: String,
+    format: 'uuid',
+    description: '화면에서 본 창고. 보내면 그 뒤에 다른 창고로 옮겨졌을 때 409',
+  })
+  @ValidateIf((_, value) => value !== undefined)
+  @Matches(UUID_PATTERN)
+  expectedWarehouseId?: string;
 }
 
 export class UpdateInboundLineMemoDto {

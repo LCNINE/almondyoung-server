@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
 } from 'react';
 import {
   Link,
@@ -188,7 +189,10 @@ function ShellFrame({ mobile }: { mobile: boolean }) {
   );
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-[#eceef1] text-[#18181b] print:h-auto print:overflow-visible print:bg-white">
+    <div
+      style={{ '--toast-bottom': `${barHeight + 16}px` } as CSSProperties}
+      className="flex h-screen flex-col overflow-hidden bg-[#eceef1] text-[#18181b] print:h-auto print:overflow-visible print:bg-white"
+    >
       {mobile && (
         <div className="contents" inert={inert}>
           <MobileTopRow

@@ -261,6 +261,7 @@ describeIfDb('재고가 줄 때 — 고정분만 지키고 draft 줄은 맞추�
         missingQty: 3,
         heldBy: [{ orderNo: planned.orderNo, quantity: 3 }],
       });
+      expect(state).toMatchObject({ canCancel: true, cancelableQty: 1, returnableQty: 1 });
 
       await expect(tx.transaction((sp) => cancel(sp as unknown as DbTx, lineId, 4))).rejects.toThrow(PINNED_REFUSAL);
 
@@ -298,7 +299,7 @@ describeIfDb('재고가 줄 때 — 고정분만 지키고 draft 줄은 맞추�
 
       expect(await availability(tx, world)).toEqual({ onHand: 0, reserved: 0, available: 0 });
       await expect(tx.transaction((sp) => cancel(sp as unknown as DbTx, lineId, 5))).rejects.toThrow(
-        'already canceled',
+        '취소할 수 있는 수량은 0개예요',
       );
     });
   });

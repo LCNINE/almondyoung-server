@@ -20,7 +20,7 @@ export interface ReceiptPolicyFacts {
 export function receiptActionPolicy(f: ReceiptPolicyFacts) {
   const pendingQty = f.quantity - f.putawayFromOriginQty - f.returnedQty - f.canceledQty;
   let common: ReceiptActionBlockReason | null = null;
-  if (f.canceledQty > 0 || f.receiptStatus === 'voided') common = 'CANCELED';
+  if (f.receiptStatus === 'voided' || (f.quantity > 0 && f.canceledQty >= f.quantity)) common = 'CANCELED';
   else if (!f.originValid || !f.eventExists) common = 'MISSING_ORIGIN_OR_EVENT';
   else if (
     f.invalidReceipt ||
@@ -32,23 +32,23 @@ export function receiptActionPolicy(f: ReceiptPolicyFacts) {
     f.onHandQty < f.bucketPendingQty + f.custodyQty
   )
     common = 'ORIGIN_STOCK_INCONSISTENT';
+
+  // A shelf receipt has no protected claim to release. Never consume other claims/custody.
+  const freeQty = f.onHandQty - f.bucketPendingQty - f.custodyQty + (f.isStagingOrigin ? pendingQty : 0);
+  const removableQty = common === null ? Math.max(0, Math.min(pendingQty, freeQty)) : 0;
+  const nothingLeftReason = f.putawayFromOriginQty > 0 ? 'ALREADY_PUTAWAY' : 'RETURN_EXISTS';
   const putawayBlockReason: ReceiptActionBlockReason | null =
     common ?? (!f.isStagingOrigin ? 'NOT_STAGING_ORIGIN' : pendingQty === 0 ? 'NOTHING_PENDING' : null);
   const cancelBlockReason: ReceiptActionBlockReason | null =
-    common ??
-    (f.putawayFromOriginQty > 0
-      ? 'ALREADY_PUTAWAY'
-      : f.returnedQty > 0
-        ? 'RETURN_EXISTS'
-        : // A shelf receipt has no protected claim to release. Never consume other claims/custody.
-          f.quantity > f.onHandQty - f.bucketPendingQty - f.custodyQty + (f.isStagingOrigin ? pendingQty : 0)
-          ? 'ORIGIN_STOCK_INCONSISTENT'
-          : null);
+    common ?? (pendingQty === 0 ? nothingLeftReason : removableQty === 0 ? 'ORIGIN_STOCK_INCONSISTENT' : null);
+
   return {
     canPutaway: putawayBlockReason === null,
     putawayBlockReason,
     canCancel: cancelBlockReason === null,
     cancelBlockReason,
+    cancelableQty: removableQty,
+    returnableQty: removableQty,
   };
 }
 

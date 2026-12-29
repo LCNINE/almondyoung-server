@@ -3,7 +3,10 @@ import {
   CancelReceiptDialog,
   type CancelReceiptTarget,
 } from './CancelReceiptDialog';
-import { useWorkCapabilities } from '../../core/operations/useWorkCapabilities';
+import {
+  useWorkCapabilities,
+  useWorkPermissions,
+} from '../../core/operations/useWorkCapabilities';
 import { useWorkRuntime } from '../../core/operations/OperationContext';
 import { Link } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
@@ -84,11 +87,15 @@ function receiptTime(iso: string) {
   };
 }
 
+const isAllCanceled = (line: ReceiptHistoryLine) =>
+  line.canceledQty > 0 && line.canceledQty >= line.quantity;
+
 function lineState(line: ReceiptHistoryLine) {
   const open = line.quantity - line.canceledQty - line.returnedQty;
 
-  if (line.canceledQty > 0 && line.canceledQty >= line.quantity)
+  if (isAllCanceled(line)) {
     return '취소 완료';
+  }
 
   if (line.putawayFromOriginQty > 0 && line.putawayFromOriginQty >= open)
     return '적치 완료';
@@ -126,6 +133,8 @@ function HistoryContent({
   warehouseName: string;
 }) {
   const capabilities = useWorkCapabilities();
+  const permissions = useWorkPermissions();
+  const canCancel = permissions.data?.inboundShipmentOperate === true;
   const runtime = useWorkRuntime();
   const supported =
     !!runtime &&
@@ -409,14 +418,14 @@ function HistoryContent({
                               key={line.id}
                               className={cn(
                                 'border-t border-[#e4e4e7]',
-                                line.canceledQty > 0 && 'bg-[#fafafa]'
+                                isAllCanceled(line) && 'bg-[#fafafa]'
                               )}
                             >
                               <td className={TD}>
                                 <strong
                                   className={cn(
                                     'block text-[13px] leading-[1.5] font-semibold',
-                                    line.canceledQty > 0
+                                    isAllCanceled(line)
                                       ? 'text-[#8b8b95]'
                                       : 'text-[#27272a]'
                                   )}
@@ -433,10 +442,10 @@ function HistoryContent({
                               <td className={`${TD} text-xs whitespace-nowrap`}>
                                 {line.originLocationCode ?? '확인 필요'}
                               </td>
-                              <td className={numCell(line.canceledQty > 0)}>
+                              <td className={numCell(isAllCanceled(line))}>
                                 {line.quantity}
                               </td>
-                              <td className={numCell(line.canceledQty > 0)}>
+                              <td className={numCell(isAllCanceled(line))}>
                                 {line.putawayFromOriginQty}
                               </td>
                               <td
@@ -448,7 +457,7 @@ function HistoryContent({
                               >
                                 {line.canceledQty}
                               </td>
-                              <td className={numCell(line.canceledQty > 0)}>
+                              <td className={numCell(isAllCanceled(line))}>
                                 {line.returnedQty}
                               </td>
                               <td
@@ -494,6 +503,12 @@ function HistoryContent({
                                       </p>
                                     )}
                                   </>
+                                ) : line.canCancel && !canCancel ? (
+                                  permissions.data && (
+                                    <p className={UNAVAILABLE}>
+                                      취소 권한 없음
+                                    </p>
+                                  )
                                 ) : line.canCancel && current ? (
                                   <Button
                                     aria-label={`${line.skuName} 입고 취소`}
@@ -504,9 +519,7 @@ function HistoryContent({
                                         lineId: line.id,
                                         source: line.source,
                                         skuName: line.skuName,
-                                        originLocationCode:
-                                          line.originLocationCode,
-                                        receivedAt: receipt.occurredAt,
+                                        groupName: line.groupName,
                                       })
                                     }
                                   >
@@ -558,8 +571,7 @@ function HistoryContent({
             </Button>
           </div>
           <p className="text-[11px] text-[#71717a]">
-            적치한 상품은 입고 취소할 수 없습니다. 취소한 내역도 목록에
-            남습니다.
+            선반에 넣은 수량은 취소할 수 없어요. 취소한 내역도 목록에 남아요.
           </p>
         </>
       )}

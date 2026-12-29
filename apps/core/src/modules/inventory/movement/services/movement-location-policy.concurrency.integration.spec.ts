@@ -223,6 +223,8 @@ describeIfDb('movement / putaway location concurrency (two PostgreSQL connection
             locationType: 'zone',
             isSystem: true,
             systemRole: role,
+            // 쓰지 않는 자리가 있어야 되살리려고 자리들을 잠근다
+            isActive: role !== 'transit_out',
           });
         }
         const other = await seedSku(tx, f.holderId);

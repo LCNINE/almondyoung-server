@@ -1,6 +1,9 @@
 import { isActionablePutaway } from './types';
 import { usualShelfNotice } from './RememberUsualToggle';
-import { useWorkCapabilities } from '../../core/operations/useWorkCapabilities';
+import {
+  useWorkCapabilities,
+  useWorkPermissions,
+} from '../../core/operations/useWorkCapabilities';
 import { useWorkRuntime } from '../../core/operations/OperationContext';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useWarehouse } from '../../app/warehouse-context';
@@ -82,6 +85,7 @@ export function PutawayQueueScreen({
   const { warehouseId, isSet } = useWarehouse();
   const [days, setDays] = useState<PutawayDays>(1);
   const capabilities = useWorkCapabilities();
+  const canCancel = useWorkPermissions().data?.inboundShipmentOperate === true;
   const runtime = useWorkRuntime();
   const supported =
     !!runtime &&
@@ -370,20 +374,25 @@ export function PutawayQueueScreen({
                       />
                     </span>
                   </button>
-                  <div className="flex justify-end border-t border-[#e4e4e7] px-3 py-1">
-                    <button
-                      type="button"
-                      aria-describedby={`putaway-${item.lineId}`}
-                      className="px-2 py-1 text-xs text-[#71717a] underline disabled:opacity-50"
-                      disabled={!supported || queue.isFetching}
-                      onClick={() => {
-                        clearScanFeedback();
-                        setCancelTarget(item);
-                      }}
-                    >
-                      잘못 입고 · 취소
-                    </button>
-                  </div>
+                  {canCancel && (
+                    <div className="flex justify-end border-t border-[#e4e4e7] px-3 py-1">
+                      <button
+                        type="button"
+                        aria-describedby={`putaway-${item.lineId}`}
+                        className="px-2 py-1 text-xs text-[#71717a] underline disabled:opacity-50"
+                        disabled={!supported || queue.isFetching}
+                        onClick={() => {
+                          clearScanFeedback();
+                          setCancelTarget({
+                            ...item,
+                            groupName: item.productName,
+                          });
+                        }}
+                      >
+                        잘못 입고 · 취소
+                      </button>
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>

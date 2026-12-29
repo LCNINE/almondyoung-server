@@ -15,8 +15,11 @@ import { assertInboundOriginRemovalAllowed } from '../../shared/availability/inb
 import { assertReservationInvariant } from '../../shared/locks/reservation-invariant';
 import { BatchControlledStockGuard, BatchSessionDispatchAuthorization } from '../services/batch-controlled-stock.guard';
 import { warehouseIdOf } from '../../../fulfillment/shipment/shipment-owner';
+import { skuUnitCosts } from '../../shared/sku-unit-costs';
 import { StockAllocationPort, StockKeyRef } from '../../shared/ports/stock-allocation.port';
 import { onHandChangesOf, onHandKeysOf, OnHandSides, recalculationChangesOf } from './stock-event-on-hand-keys';
+
+export const ALREADY_HANDLED_MESSAGE = '이미 처리한 요청이에요. 새로 고친 뒤 다시 해 주세요';
 
 // TransitionType alias for strong typing
 type TransitionType = (typeof wmsTables.stockEvents.$inferInsert)['transitionType'];
@@ -81,7 +84,15 @@ type CreateEventInput = {
   allocationBoxesLockedByCaller?: true;
   /** 이미 쓴 멱등 키면 옛 이벤트를 돌려주지 않고 409 — 카운터·기록을 함께 쓰는 쪽이 재고 이동 없이 커밋하지 않게 한다. */
   requireNewEvent?: true;
+  /** 이미 있는 기록을 고치는 이벤트다 — 단가와 공급처는 원래 기록이 갖고 있다. */
+  correctsEventId?: string;
+  /** 안 넘기면 지금 공급가를 저장한다. null 은 단가를 모른다는 뜻이라 채우지 않는다. */
+  unitCost?: number | null;
+  supplierId?: string | null;
 };
+
+/** correction: 다른 기록을 고친 이벤트, receipt: 입고·입고 취소·회송, putaway: 적치·적치 취소, reversal: 그 밖의 취소가 만든 이벤트 */
+export type StockEventOwner = 'correction' | 'receipt' | 'putaway' | 'reversal';
 
 @Injectable()
 export class StockEventStore {
@@ -131,6 +142,7 @@ export class StockEventStore {
           occurredAt: input.occurredAt,
           idempotencyKey: input.idempotencyKey,
           eventStatus: 'POSTED', // MVP 기본값
+          correctsEventId: input.correctsEventId ?? null,
           reason: input.reason ?? null,
         })
         .onConflictDoNothing({ target: wmsTables.stockEvents.idempotencyKey }) // 멱등
@@ -138,7 +150,7 @@ export class StockEventStore {
 
       if (!event) {
         if (input.requireNewEvent) {
-          throw new ConflictError('이미 처리한 요청이에요. 새로 고친 뒤 다시 해 주세요');
+          throw new ConflictError(ALREADY_HANDLED_MESSAGE);
         }
 
         this.logger.debug(`Idempotent createEvent skipped: ${input.idempotencyKey}`);
@@ -152,6 +164,10 @@ export class StockEventStore {
           return existing ?? null;
         }
         return null;
+      }
+
+      if (!event.correctsEventId) {
+        await this.saveEventDetails(event, input, trx);
       }
 
       // 잠금 순서(설계 §10): 상자 → (SKU, 창고). 이 이벤트로 배정이 바뀔 상자를 재고 잠금보다 먼저 잡는다(표시가 있으면 부르는 쪽이 이미 했다) —
@@ -192,6 +208,23 @@ export class StockEventStore {
       this.logger.debug(`Created ${event.transitionType} ev#${event.id} sku=${event.skuId} qty=${event.quantity}`);
       return event;
     }, tx);
+  }
+
+  private async saveEventDetails(
+    event: StockEventRow,
+    input: Pick<CreateEventInput, 'unitCost' | 'supplierId'>,
+    tx: DbTx,
+  ): Promise<void> {
+    let unitCost = input.unitCost;
+
+    if (unitCost === undefined) {
+      const [supplyPrice] = await skuUnitCosts(tx, [event.skuId]);
+      unitCost = supplyPrice?.unitCost ?? null;
+    }
+
+    await tx
+      .insert(wmsTables.stockEventDetails)
+      .values({ eventId: event.id, unitCost, supplierId: input.supplierId ?? null });
   }
 
   /**
@@ -649,30 +682,32 @@ export class StockEventStore {
     };
   }
 
-  async findReceiptLineByEvent(eventId: string, tx?: DbTx): Promise<{ receiptId: string; lineId: string } | null> {
+  /** 이 이벤트의 수량을 함께 들고 있는 기록. 있으면 이벤트만 되돌릴 수 없다. */
+  async findEventOwner(eventId: string, tx?: DbTx): Promise<StockEventOwner | null> {
     return this.dbService.run(async (trx) => {
+      const events = wmsTables.stockEvents;
       const lines = wmsTables.inboundReceiptLines;
-      const [line] = await trx
-        .select({ receiptId: lines.receiptId, lineId: lines.id })
-        .from(lines)
-        .where(eq(lines.eventId, eventId))
-        .limit(1);
-
-      return line ?? null;
-    }, tx);
-  }
-
-  /** 적치가 만든 이벤트이거나 적치 취소가 만든 반대 이벤트다 — 적치 줄의 수량이 함께 움직여야 한다. */
-  async isPutawayEvent(eventId: string, tx?: DbTx): Promise<boolean> {
-    return this.dbService.run(async (trx) => {
       const logs = wmsTables.inboundWorkLogs;
-      const [log] = await trx
-        .select({ id: logs.id })
-        .from(logs)
-        .where(and(eq(logs.type, 'PUTAWAY'), or(eq(logs.eventId, eventId), eq(logs.cancelEventId, eventId))))
-        .limit(1);
+      const rows = await trx
+        .select({
+          correctsEventId: events.correctsEventId,
+          reversalOfEventId: events.reversalOfEventId,
+          receiptLineId: lines.id,
+          logType: logs.type,
+        })
+        .from(events)
+        .leftJoin(lines, eq(lines.eventId, events.id))
+        .leftJoin(logs, or(eq(logs.eventId, events.id), eq(logs.cancelEventId, events.id)))
+        .where(eq(events.id, eventId));
 
-      return log !== undefined;
+      if (rows.some((row) => row.correctsEventId !== null)) return 'correction';
+      if (rows.some((row) => row.receiptLineId !== null || row.logType === 'CANCEL' || row.logType === 'RETURN')) {
+        return 'receipt';
+      }
+      if (rows.some((row) => row.logType === 'PUTAWAY')) return 'putaway';
+      if (rows.some((row) => row.reversalOfEventId !== null)) return 'reversal';
+
+      return null;
     }, tx);
   }
 

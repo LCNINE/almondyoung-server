@@ -16,6 +16,7 @@ import { ApiOperation, ApiParam, ApiQuery, ApiResponse, ApiTags } from '@nestjs/
 import { PermissionCheckpoints, PiiResponse, RequirePermission, User } from '@app/authorization';
 import { ApiOkResponsePaginated } from '../../shared/decorators/api-paginated-response.decorator';
 import { PaginatedResponseDto } from '../../shared/dto';
+import { warehouseActorId, type WarehouseActor } from '../../core/services/warehouse-operation-contract';
 import { CurrentStockDto } from '../dto/current-stock.dto';
 import { GetStockQueryDto } from '../dto/get-stock-query.dto';
 import { GetStockSummaryListQueryDto, StockSummaryListItemDto } from '../dto/stock-summary-list.dto';
@@ -35,7 +36,8 @@ import {
   StockSummarySuppliersResponseDto,
 } from '../dto/stock-summary-by-group.dto';
 import { UnshippedOrdersResponseDto } from '../dto/unshipped-orders.dto';
-import { StockEventListQueryDto, StockEventListResponseDto } from '../dto/stock-event-list.dto';
+import { StockEventEditListQueryDto, StockEventEditListResponseDto } from '../dto/stock-event-edit-list.dto';
+import { CancelStockEventDto, StockEventListQueryDto, StockEventListResponseDto } from '../dto/stock-event-list.dto';
 
 type AuthenticatedUser = { roles?: readonly string[] } | undefined;
 
@@ -299,12 +301,28 @@ export class StockProjectionController {
 
   @RequirePermission('inventory.stock.read')
   @Get('/stocks/events')
-  @ApiOperation({ summary: '창고 입출고 기록 목록 (기간·구분·상품명, 최신순 쪽 나눔)' })
+  @ApiOperation({ summary: '입출고 기록 목록 (남은 수량 기준, 최신순 쪽 나눔, 조건 전체의 합계)' })
   @ApiResponse({ status: 200, type: StockEventListResponseDto })
-  @ApiResponse({ status: 400, description: '기간은 92일까지 볼 수 있어요, 또는 시작일이 종료일보다 늦어요' })
+  @ApiResponse({ status: 400, description: '입출고일이나 입력일시 중 하나는 있어야 하고, 기간은 각각 92일까지' })
   @ApiResponse({ status: 403, description: '재고 현장 작업 권한이 없습니다.' })
-  async listWarehouseEvents(@Query() query: StockEventListQueryDto): Promise<StockEventListResponseDto> {
-    return this.stockProjection.listWarehouseEvents(query);
+  async listWarehouseEvents(
+    @Query() query: StockEventListQueryDto,
+    @User() user: AuthenticatedUser,
+  ): Promise<StockEventListResponseDto> {
+    return this.stockProjection.listWarehouseEvents(query, { includeCost: this.canReadEventCost(user) });
+  }
+
+  @RequirePermission('inventory.stock.read')
+  @Get('/stocks/event-edits')
+  @ApiOperation({ summary: '수정된·삭제된 입출고 기록 목록 (최신순 쪽 나눔)' })
+  @ApiResponse({ status: 200, type: StockEventEditListResponseDto })
+  @ApiResponse({ status: 400, description: '종류가 없거나 기간이 92일을 넘어요' })
+  @ApiResponse({ status: 403, description: '재고 현장 작업 권한이 없습니다.' })
+  async listStockEventEdits(
+    @Query() query: StockEventEditListQueryDto,
+    @User() user: AuthenticatedUser,
+  ): Promise<StockEventEditListResponseDto> {
+    return this.stockProjection.listStockEventEdits(query, { includeCost: this.canReadEventCost(user) });
   }
 
   @RequirePermission('inventory.stock.adjust')
@@ -313,10 +331,15 @@ export class StockProjectionController {
   @ApiOperation({ summary: '재고 이벤트 취소 (반대 이벤트 생성)' })
   @ApiParam({ name: 'eventId', description: '취소할 이벤트 ID' })
   @ApiResponse({ status: 204, description: '이벤트가 성공적으로 취소되었습니다.' })
+  @ApiResponse({ status: 400, description: '이벤트 ID 형식이 올바르지 않습니다.' })
   @ApiResponse({ status: 403, description: '재고 원장 조정 권한이 없습니다.' })
-  @ApiResponse({ status: 409, description: '입고 회차 기록은 입고 화면에서 취소해 주세요' })
-  async cancelStockEvent(@Param('eventId') eventId: string, @Body('reason') reason?: string) {
-    await this.stockProjection.cancelEvent(eventId, reason);
+  @ApiResponse({ status: 409, description: '입고·적치·고친 기록·취소 기록이거나, 화면을 연 뒤 누가 고친 기록' })
+  async cancelStockEvent(
+    @Param('eventId', new ParseUUIDPipe()) eventId: string,
+    @Body() dto: CancelStockEventDto,
+    @User() user?: WarehouseActor,
+  ) {
+    await this.stockProjection.cancelEvent(eventId, dto, warehouseActorId(user));
   }
 
   @RequirePermission('inventory.stock.read')
@@ -327,5 +350,9 @@ export class StockProjectionController {
   @ApiResponse({ status: 403, description: '재고 현장 작업 권한이 없습니다.' })
   async getSkuStockSummary(@Param('id') id: string): Promise<SkuStockSummaryDto> {
     return this.stockProjection.getSkuSummary(id);
+  }
+
+  private canReadEventCost(user: AuthenticatedUser): boolean {
+    return this.checkpoints.check('stock_events.cost_read', { roles: user?.roles ?? [] }, ['inventory.cost.read']);
   }
 }

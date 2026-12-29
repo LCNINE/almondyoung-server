@@ -456,6 +456,42 @@ describeIfDb('PurchaseOrderReceivingManager.inspect (DB integration)', () => {
       });
     });
 
+    it('다시 세어 해결한 차이는 받은 줄을 다른 창고로 옮겨도 다시 나오지 않는다', async () => {
+      await inRollbackTx(db, async (trx) => {
+        const fixture = await seedOrderedPo(trx);
+        const { receiving, reader } = buildManagers(trx);
+        const sku = fixture.skuIds[0];
+        await receiving.inspect(
+          fixture.poId,
+          inspectDto(fixture, [{ skuId: sku, countedQty: 6, reason: 'not_arrived' }]),
+        );
+        const second = await receiving.inspect(fixture.poId, inspectDto(fixture, [{ skuId: sku, countedQty: 4 }]));
+        const [line] = await trx
+          .select({ id: wmsTables.inboundReceiptLines.id })
+          .from(wmsTables.inboundReceiptLines)
+          .where(eq(wmsTables.inboundReceiptLines.receiptId, second.receiptId ?? ''));
+        const move = async () => {
+          const [warehouse] = await trx
+            .insert(wmsTables.warehouses)
+            .values({ name: `inspect-to-${randomUUID().slice(0, 8)}` })
+            .returning();
+          await makeInboundReceiptKernel(db).moveLineWarehouse(
+            { receiptLineId: line.id, toWarehouseId: warehouse.id, eventKey: randomUUID() },
+            trx,
+          );
+        };
+        const before = (await reader.findById(fixture.poId)).discrepancySummary;
+        expect(before).toMatchObject({ discrepancyCount: 0, shortQty: 0, current: [] });
+
+        await move();
+        await move();
+
+        expect((await reader.findById(fixture.poId)).discrepancySummary).toEqual(before);
+        const inspections = await inspectionsOf(trx, fixture.poId);
+        expect(inspections.find(({ id }) => id === second.inspectionId)?.receiptId).toBe(second.receiptId);
+      });
+    });
+
     it('검수 시각은 잠금을 잡고 저장한 순간이라, 뒤에 저장한 검수가 항상 더 늦다', async () => {
       await inRollbackTx(db, async (trx) => {
         const fixture = await seedOrderedPo(trx);

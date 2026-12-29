@@ -6,6 +6,7 @@ import { DbService } from '@app/db';
 import { BadRequestError } from '@app/shared';
 import { and, eq, sql, gte, lt, lte, desc, inArray } from 'drizzle-orm';
 import { SkuCatalogService } from '../../sku-catalog/services/sku-catalog.service';
+import { withStockEventEdits } from '../../core/services/stock-event-edits';
 import { StockEventStore } from '../../core/repositories/stock-event.store';
 import { InventoryIdempotencyService } from '../../core/services/inventory-idempotency.service';
 import { SimpleInboundDto, IndividualInboundDto, UpdateInboundLineMemoDto } from '../dto/simple-inbound.dto';
@@ -272,6 +273,8 @@ export class InboundService {
               putawayBlockReason: state.putawayBlockReason,
               canCancel: state.canCancel,
               cancelBlockReason: toHistoryCancelBlockReason(state.cancelBlockReason),
+              cancelableQty: state.cancelableQty,
+              returnableQty: state.returnableQty,
               inboundShipmentBox:
                 row.inboundShipmentId &&
                 row.inboundShipmentName &&
@@ -383,6 +386,7 @@ export class InboundService {
         skuId: wmsTables.inboundReceiptLines.skuId,
         qtyReceived: wmsTables.inboundReceiptLines.quantity,
         qtyReturned: wmsTables.inboundReceiptLines.returnedQty,
+        qtyCanceled: wmsTables.inboundReceiptLines.canceledQty,
       })
       .from(wmsTables.inboundReceipts)
       .leftJoin(
@@ -405,8 +409,9 @@ export class InboundService {
       .offset(offset);
 
     const items = rows
-      .map((r) => {
-        const confirmed = Math.max(0, (r.qtyReceived ?? 0) - (r.qtyReturned ?? 0));
+      .map(({ qtyCanceled, ...r }) => {
+        const confirmed = Math.max(0, (r.qtyReceived ?? 0) - (r.qtyReturned ?? 0) - (qtyCanceled ?? 0));
+
         return { ...r, confirmedQty: confirmed };
       })
       .filter((r) => r.confirmedQty > 0);
@@ -498,7 +503,15 @@ export class InboundService {
       dto.idempotencyKey,
       warehouseRequest(dto, actorId),
       async (tx) => {
-        await this.receiptKernel.cancelPutaway({ workLogId: dto.workLogId, actorId }, tx);
+        const logs = wmsTables.inboundWorkLogs;
+        const [log] = await tx.select({ eventId: logs.eventId }).from(logs).where(eq(logs.id, dto.workLogId)).limit(1);
+
+        await withStockEventEdits(tx, { eventIds: log?.eventId ? [log.eventId] : [], work: '적치 취소', actorId }, () =>
+          this.receiptKernel.cancelPutaway(
+            { workLogId: dto.workLogId, actorId: actorId && UUID_PATTERN.test(actorId) ? actorId : undefined },
+            tx,
+          ),
+        );
 
         return { success: true, workLogId: dto.workLogId };
       },
@@ -519,6 +532,7 @@ export class InboundService {
             quantity: dto.quantity,
             reason: dto.reason,
             eventKey: `${warehouseEndpoint('inbound.return', dto)}:${dto.idempotencyKey}`,
+            expectedWarehouseId: dto.expectedWarehouseId,
           },
           tx,
         );
@@ -535,9 +549,23 @@ export class InboundService {
       dto.idempotencyKey,
       warehouseRequest(dto, actorId),
       async (tx) => {
-        await this.receiptKernel.cancelLine(
-          { receiptLineId: dto.lineId, quantity: dto.quantity, expected: { source: 'direct' } },
+        const lines = wmsTables.inboundReceiptLines;
+        const [line] = await tx.select({ eventId: lines.eventId }).from(lines).where(eq(lines.id, dto.lineId)).limit(1);
+
+        await withStockEventEdits(
           tx,
+          { eventIds: line?.eventId ? [line.eventId] : [], work: '입고 취소', actorId, lastEditId: dto.lastEditId },
+          () =>
+            this.receiptKernel.cancelLine(
+              {
+                receiptLineId: dto.lineId,
+                quantity: dto.quantity,
+                eventKey: `${warehouseEndpoint('inbound.cancel', dto)}:${dto.idempotencyKey}`,
+                expectedWarehouseId: dto.expectedWarehouseId,
+                expected: { source: 'direct' },
+              },
+              tx,
+            ),
         );
 
         return { success: true };

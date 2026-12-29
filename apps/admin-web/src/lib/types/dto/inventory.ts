@@ -433,11 +433,17 @@ export interface ReturnInboundDto {
   lineId: string;
   quantity: number;
   reason?: string;
+  /** 창을 열 때 본 창고. 그 사이 다른 창고로 옮겨졌으면 거절된다 */
+  expectedWarehouseId?: string;
 }
 
 export interface CancelInboundDto {
   lineId: string;
   quantity: number;
+  /** 보내면 그 뒤에 누가 고친 기록은 취소하지 않는다 */
+  lastEditId?: string | null;
+  /** 창을 열 때 본 창고. 그 사이 다른 창고로 옮겨졌으면 거절된다 */
+  expectedWarehouseId?: string;
 }
 
 export interface UpdateInboundLineMemoDto {
@@ -515,6 +521,36 @@ export interface InboundReceiptHistoryLineDto extends InboundReceiptLineDto {
   pendingQty: number;
   originLocationCode: string | null;
   isStagingOrigin: boolean;
+}
+
+/** 작업 중이라 재고를 놓지 못하는 주문 */
+export interface StockHolderDto {
+  orderNo: string | null;
+  quantity: number;
+}
+
+/** 입고 줄 하나의 지금 상태. 주문이 잡은 수량을 뺀 한도는 여기에만 있다 */
+export interface InboundLineStateDto {
+  lineId: string;
+  source: InboundReceiptLineDto['source'];
+  quantity: number;
+  putawayFromOriginQty: number;
+  returnedQty: number;
+  canceledQty: number;
+  canCancel: boolean;
+  cancelBlockReason:
+    | 'CANCELED'
+    | 'ALREADY_PUTAWAY'
+    | 'RETURN_EXISTS'
+    | 'NOT_TODAY'
+    | 'NOT_STAGING_ORIGIN'
+    | 'ORIGIN_STOCK_INCONSISTENT'
+    | 'MISSING_ORIGIN_OR_EVENT'
+    | 'NOTHING_PENDING'
+    | null;
+  cancelableQty: number;
+  returnableQty: number;
+  cancelReservations?: { heldBy: StockHolderDto[] } | null;
 }
 
 export interface InboundReceiptDto {
@@ -1050,12 +1086,31 @@ export interface StockSummaryQuery {
 
 export type StockEventType = 'in' | 'out' | 'adjust' | 'move';
 
+export type StockEventSearchBy =
+  | 'all'
+  | 'supplier'
+  | 'product'
+  | 'option'
+  | 'barcode';
+
+export type StockEventNoteStatus = 'none' | 'in_progress' | 'done';
+
 export interface StockEventsQuery {
-  warehouseId: string;
-  from: string;
-  to: string;
+  warehouseId?: string;
+  /** 입출고일. 기록 하나를 고르지 않으면 입출고일이나 입력일시가 있어야 한다 */
+  from?: string;
+  to?: string;
+  /** 입력일시 */
+  recordedFrom?: string;
+  recordedTo?: string;
   type?: StockEventType;
+  searchBy?: StockEventSearchBy;
   search?: string;
+  supplierId?: string;
+  actorId?: string;
+  noteStatus?: StockEventNoteStatus;
+  /** 기록 하나만 볼 때 */
+  eventId?: string;
   page: number;
   limit?: number;
 }
@@ -1063,25 +1118,141 @@ export interface StockEventsQuery {
 export type StockEventRowDto = {
   id: string;
   occurredAt: string;
+  recordedAt: string;
   type: StockEventType;
   transitionType: StockTransitionType;
   skuId: string;
   skuName: string;
   groupName: string | null;
+  barcode: string | null;
+  supplierId: string | null;
+  supplierName: string | null;
+  warehouseId: string;
+  warehouseName: string;
   locationCode: string | null;
   locationName: string | null;
+  /** 고른 창고 기준. move 는 늘지도 줄지도 않는 이동 */
+  direction: 'in' | 'out' | 'move';
+  /** 취소하고 남은 수량. 나간 기록은 음수 */
   quantity: number;
+  /** 원가 권한이 없으면 키가 없다 */
+  unitCost?: number | null;
+  /** 부호는 수량과 같다. 창고 안 이동이거나 원가를 모르면 null, 원가 권한이 없으면 키가 없다 */
+  amount?: number | null;
   reason: string | null;
   actorId: string | null;
-  cancelled: boolean;
-  isReversal: boolean;
   receiptId: string | null;
   lineId: string | null;
+  /** 입고가 아니면 null */
+  source: InboundReceiptLineDto['source'] | null;
   memo: string | null;
+  noteStatus: StockEventNoteStatus;
+  /** 지금 메모나 완료한 메모가 있다 */
+  hasNote: boolean;
+  editable: boolean;
+  /** 고치거나 취소할 때 그대로 돌려보낸다. 그 사이 누가 고쳤으면 409. 옛 서버는 보내지 않는다 */
+  lastEditId?: string | null;
 };
+
+/** 모두 부호 없는 수 */
+export interface StockEventTotalsDto {
+  inQty: number;
+  outQty: number;
+  moveQty: number;
+  /** 원가 권한이 없으면 금액 키가 없다 */
+  inAmount?: number;
+  outAmount?: number;
+}
 
 export interface StockEventsResponseDto {
   data: StockEventRowDto[];
+  total: number;
+  totals: StockEventTotalsDto;
+}
+
+export type StockEventDetailDto = StockEventRowDto & {
+  lastEditId: string | null;
+  lastEditedAt: string | null;
+  /** 부호 없는 수 */
+  minQuantity: number;
+  /** 부호 없는 수. 제한이 없으면 null */
+  maxQuantity: number | null;
+  /** 못 고치거나 못 지우는 까닭 */
+  quantityLock: string | null;
+  warehouseLock: string | null;
+  deleteLock: string | null;
+  /** 입고가 아니면 null */
+  cancelableQty: number | null;
+  returnableQty: number | null;
+  heldBy: StockHolderDto[];
+  putawayQty: number;
+  returnedQty: number;
+  /** 완료한 작업메모, 최근 것부터 */
+  notes: { memo: string; actorId: string | null; createdAt: string }[];
+};
+
+export interface CancelStockEventRequest {
+  eventId: string;
+  /** 고르거나 연 때의 값. 고친 적이 없으면 null, 목록에 없던 값이면 보내지 않는다 */
+  lastEditId?: string | null;
+}
+
+/** 안 보낸 값은 바뀌지 않는다 */
+export interface UpdateStockEventRequest {
+  eventId: string;
+  lastEditId: string | null;
+  /** 뺀 기록도 부호 없이 적는다 */
+  quantity?: number;
+  warehouseId?: string;
+  supplierId?: string;
+  unitCost?: number;
+  /** 빈 글자를 보내면 지운다 */
+  memo?: string;
+  noteStatus?: StockEventNoteStatus;
+  /** 화면에서 본 값. 그 사이 바뀐 작업메모를 덮거나 완료하지 않게 한다 */
+  seenMemo: string | null;
+  seenNoteStatus: StockEventNoteStatus;
+}
+
+export interface StockEventEditsQuery {
+  kind: 'edit' | 'delete';
+  /** 고친 날. 없으면 전체 기간 */
+  from?: string;
+  to?: string;
+  search?: string;
+  page: number;
+  limit?: number;
+}
+
+export interface StockEventEditSideDto {
+  warehouseId: string | null;
+  warehouseName: string | null;
+  supplierId: string | null;
+  supplierName: string | null;
+  quantity: number;
+  /** 고치기 전 창고의 재고. 모르면 null */
+  stockQty: number | null;
+  /** 원가 권한이 없으면 키가 없다 */
+  unitCost?: number | null;
+}
+
+export type StockEventEditRowDto = {
+  id: string;
+  eventId: string;
+  work: string;
+  actorId: string | null;
+  createdAt: string;
+  occurredAt: string;
+  /** 구분에 없는 옛 기록은 null */
+  type: StockEventType | null;
+  groupName: string | null;
+  skuName: string;
+  before: StockEventEditSideDto;
+  after: StockEventEditSideDto;
+};
+
+export interface StockEventEditsResponseDto {
+  data: StockEventEditRowDto[];
   total: number;
 }
 
@@ -1726,6 +1897,12 @@ export interface PurchaseOrderReceiptResponseDto {
 
 export interface CancelPurchaseOrderReceiptLineRequest {
   receiptLineId: string;
+  /** 비우면 손대지 않은 줄 전체를 취소한다 */
+  quantity?: number;
+  /** 보내면 그 뒤에 누가 고친 기록은 취소하지 않는다 */
+  lastEditId?: string | null;
+  /** 창을 열 때 본 창고. 그 사이 다른 창고로 옮겨졌으면 거절된다 */
+  expectedWarehouseId?: string;
 }
 
 export interface PurchaseOrderReceiptCancelResponseDto {

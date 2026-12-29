@@ -149,8 +149,10 @@ describe('2-③ 상품 입고·출고 창', () => {
     });
     fireEvent.click(within(box).getByRole('button', { name: '입고하기' }));
 
-    expect(await within(box).findByRole('status')).toHaveTextContent(
-      '수량칸에 바코드가 찍혔어요. 수량을 다시 넣어 주세요'
+    await waitFor(() =>
+      expect(within(box).getByRole('status')).toHaveTextContent(
+        '수량칸에 바코드가 찍혔어요. 수량을 다시 넣어 주세요'
+      )
     );
     expect(posts(calls, '/inbound/simple')).toEqual([]);
   });
@@ -160,8 +162,10 @@ describe('2-③ 상품 입고·출고 창', () => {
 
     fireEvent.click(within(box).getByRole('button', { name: '입고하기' }));
 
-    expect(await within(box).findByRole('status')).toHaveTextContent(
-      '입고수량을 넣어 주세요'
+    await waitFor(() =>
+      expect(within(box).getByRole('status')).toHaveTextContent(
+        '입고수량을 넣어 주세요'
+      )
     );
   });
 
@@ -1000,8 +1004,10 @@ describe('입고하면서 선반까지 넣기', () => {
 
     submit(box);
 
-    expect(await within(box).findByRole('status')).toHaveTextContent(
-      '입고수량을 넣어 주세요'
+    await waitFor(() =>
+      expect(within(box).getByRole('status')).toHaveTextContent(
+        '입고수량을 넣어 주세요'
+      )
     );
     expect(within(box).queryByRole('alert')).toBeNull();
     expect(white).toBeInvalid();
@@ -1273,8 +1279,10 @@ describe('입고하면서 선반까지 넣기', () => {
       target: { value: '1' },
     });
     fireEvent.click(within(box).getByRole('button', { name: '출고하기' }));
-    expect(await within(box).findByRole('status')).toHaveTextContent(
-      '출고 완료화이트 1개'
+    await waitFor(() =>
+      expect(within(box).getByRole('status')).toHaveTextContent(
+        '출고 완료화이트 1개'
+      )
     );
     const [{ body }] = posts(calls, '/inventory/stocks/adjust');
     expect(body).toEqual({

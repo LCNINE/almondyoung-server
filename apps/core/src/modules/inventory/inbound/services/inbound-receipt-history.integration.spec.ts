@@ -440,13 +440,26 @@ describeIfDb('InboundService.listInboundReceipts 회차별 이력 (PostgreSQL in
           .set({ putawayFromOriginQty: 1 })
           .where(eq(wmsTables.inboundReceiptLines.id, direct.lines[0].id));
         await expect(readDirectHint()).resolves.toMatchObject({
-          canCancel: false,
-          cancelBlockReason: 'PUTAWAY_EXISTS',
+          canCancel: true,
+          cancelBlockReason: null,
+          cancelableQty: 3,
+          returnableQty: 3,
         });
 
         await tx
           .update(wmsTables.inboundReceiptLines)
-          .set({ putawayFromOriginQty: 0, returnedQty: 1 })
+          .set({ putawayFromOriginQty: 4 })
+          .where(eq(wmsTables.inboundReceiptLines.id, direct.lines[0].id));
+        await expect(readDirectHint()).resolves.toMatchObject({
+          canCancel: false,
+          cancelBlockReason: 'PUTAWAY_EXISTS',
+          cancelableQty: 0,
+          returnableQty: 0,
+        });
+
+        await tx
+          .update(wmsTables.inboundReceiptLines)
+          .set({ putawayFromOriginQty: 0, returnedQty: 4 })
           .where(eq(wmsTables.inboundReceiptLines.id, direct.lines[0].id));
         await expect(readDirectHint()).resolves.toMatchObject({
           canCancel: false,

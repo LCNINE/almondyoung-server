@@ -1,6 +1,11 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, INestApplication } from '@nestjs/common';
 import { ROUTE_ARGS_METADATA } from '@nestjs/common/constants';
+import { Test } from '@nestjs/testing';
+import * as request from 'supertest';
+import { PermissionCheckpoints, REQUIRED_PERMISSIONS_KEY } from '@app/authorization';
 import { createCheckpointsForTesting } from '@app/authorization/testing/checkpoints';
+import { createGlobalValidationPipe } from '../../../../platform/http/validation-pipe';
+import { StockProjectionService } from '../services/stock-projection.service';
 import { StockProjectionController } from './stock-projection.controller';
 
 const skuA = '22222222-2222-2222-2222-222222222222';
@@ -100,4 +105,98 @@ describe('StockProjectionController expected-arrivals include', () => {
     expect(listExpectedArrivals).toHaveBeenNthCalledWith(1, warehouseId, { includeShipments: false });
     expect(listExpectedArrivals).toHaveBeenNthCalledWith(2, warehouseId, { includeShipments: true });
   });
+});
+
+describe.each(['listWarehouseEvents', 'listStockEventEdits'] as const)('StockProjectionController.%s', (method) => {
+  it('재고 조회 권한으로 연다', () => {
+    expect(Reflect.getMetadata(REQUIRED_PERMISSIONS_KEY, StockProjectionController.prototype[method])).toEqual([
+      'inventory.stock.read',
+    ]);
+  });
+
+  it.each([true, false])('원가 권한 판정(%s)을 서비스에 넘긴다', async (includeCost) => {
+    const list = jest.fn().mockResolvedValue({ data: [], total: 0 });
+    const check = jest.fn().mockReturnValue(includeCost);
+    const controller = new StockProjectionController({ [method]: list } as never, { check } as never);
+    const query = { kind: 'edit' as const, searchBy: 'all' as const, page: 1, limit: 20 };
+
+    await controller[method](query, { roles: ['logistics-worker'] });
+
+    expect(check).toHaveBeenCalledWith('stock_events.cost_read', { roles: ['logistics-worker'] }, [
+      'inventory.cost.read',
+    ]);
+    expect(list).toHaveBeenCalledWith(query, { includeCost });
+  });
+});
+
+describe('StockProjectionController.cancelStockEvent', () => {
+  it.each([
+    [{ userId: 'user' }, 'user'],
+    [undefined, undefined],
+  ])('취소한 사람을 함께 넘긴다: %j', async (user, actorId) => {
+    const cancelEvent = jest.fn();
+    const controller = new StockProjectionController({ cancelEvent } as never, createCheckpointsForTesting());
+
+    await controller.cancelStockEvent('event', { reason: '사유' }, user);
+
+    expect(cancelEvent).toHaveBeenCalledWith('event', { reason: '사유' }, actorId);
+  });
+});
+
+describe('DELETE /inventory/stocks/events/:eventId/cancel 의 형식', () => {
+  const cancelEvent = jest.fn();
+  let app: INestApplication;
+
+  beforeAll(async () => {
+    const module = await Test.createTestingModule({
+      controllers: [StockProjectionController],
+      providers: [
+        { provide: StockProjectionService, useValue: { cancelEvent } },
+        { provide: PermissionCheckpoints, useValue: createCheckpointsForTesting() },
+      ],
+    }).compile();
+    app = module.createNestApplication();
+    app.useGlobalPipes(createGlobalValidationPipe());
+    await app.init();
+  });
+
+  afterAll(() => app.close());
+  beforeEach(() => cancelEvent.mockReset());
+
+  const cancel = (eventId: string, body?: object) =>
+    request(app.getHttpServer())
+      .delete(`/inventory/stocks/events/${encodeURIComponent(eventId)}/cancel`)
+      .send(body);
+
+  it.each(['not-a-uuid', skuA.replace(/-/g, ''), `{${skuA}}`])('%s 는 400 이고 취소하지 않는다', async (eventId) => {
+    await cancel(eventId).expect(400);
+
+    expect(cancelEvent).not.toHaveBeenCalled();
+  });
+
+  it('하이픈이 있는 UUID 는 통과한다', async () => {
+    await cancel(skuA).expect(204);
+
+    expect(cancelEvent).toHaveBeenCalledWith(skuA, {}, undefined);
+  });
+
+  it.each([{ reason: '사유' }, { lastEditId: null }, { lastEditId: skuB, reason: '사유' }])(
+    '본문 %j 를 그대로 넘겨 생략과 null 을 구분한다',
+    async (body) => {
+      await cancel(skuA, body).expect(204);
+
+      const [eventId, dto] = (cancelEvent.mock.calls as unknown[][])[0];
+      expect(eventId).toBe(skuA);
+      expect(JSON.parse(JSON.stringify(dto))).toEqual(body);
+    },
+  );
+
+  it.each([{ lastEditId: 'edit' }, { lastEditId: 1 }, { lastEditId: '' }, { reason: 1 }, { reason: '가'.repeat(256) }])(
+    '본문 %j 는 400 이고 취소하지 않는다',
+    async (body) => {
+      await cancel(skuA, body).expect(400);
+
+      expect(cancelEvent).not.toHaveBeenCalled();
+    },
+  );
 });

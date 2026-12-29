@@ -63,7 +63,7 @@ function setup(calls: Call[]) {
 }
 
 describe('useCancelPurchaseOrderReceipt', () => {
-  it('발주 입고 취소는 receiptLineId 를 경로에 넣고 멱등키를 본문과 헤더에 싣는다', async () => {
+  it('발주 입고 취소는 receiptLineId 를 경로에 넣고 수량을 본문에, 멱등키를 본문과 헤더에 싣는다', async () => {
     const calls: Call[] = [];
     const { wrapper } = setup(calls);
     const { result } = renderHook(() => useCancelPurchaseOrderReceipt(), {
@@ -72,6 +72,8 @@ describe('useCancelPurchaseOrderReceipt', () => {
 
     result.current.mutate({
       receiptLineId: 'rl-1',
+      quantity: 3,
+      expectedWarehouseId: 'w-1',
       idempotencyKey: 'cancel-key-1',
     });
 
@@ -79,7 +81,11 @@ describe('useCancelPurchaseOrderReceipt', () => {
     expect(calls[0].path).toBe('/purchase-orders/receipt-lines/rl-1/cancel');
     expect(calls[0].method).toBe('POST');
     expect(calls[0].idempotencyKey).toBe('cancel-key-1');
-    expect(calls[0].body).toEqual({ idempotencyKey: 'cancel-key-1' });
+    expect(calls[0].body).toEqual({
+      quantity: 3,
+      expectedWarehouseId: 'w-1',
+      idempotencyKey: 'cancel-key-1',
+    });
   });
 });
 

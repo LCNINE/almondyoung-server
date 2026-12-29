@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { cn } from '../../core/design/cn';
 
 const TOAST_MS = 2600;
 const ACTION_TOAST_MS = 8000;
+const LEAVE_MS = 200;
+
+const toastMs = (toast: InboundToast) =>
+  toast.action ? ACTION_TOAST_MS : TOAST_MS;
 
 export interface InboundToast {
   kind: 'saved' | 'shipped' | 'cancelled' | 'ok' | 'warn';
@@ -16,11 +21,8 @@ export function useSaveToast() {
 
   const show = useCallback((next: InboundToast) => {
     clearTimeout(timer.current);
-    setToast(next);
-    timer.current = setTimeout(
-      () => setToast(null),
-      next.action ? ACTION_TOAST_MS : TOAST_MS
-    );
+    setToast({ ...next });
+    timer.current = setTimeout(() => setToast(null), toastMs(next));
   }, []);
 
   const hide = useCallback(() => {
@@ -84,18 +86,19 @@ function ToastIcon({ kind }: { kind: InboundToast['kind'] }) {
   );
 }
 
-export function SaveToast({ toast }: { toast: InboundToast | null }) {
-  if (!toast) {
-    return null;
-  }
-
+function ToastCard({ toast }: { toast: InboundToast }) {
   const { title } = LOOK[toast.kind];
   const { action } = toast;
 
   return (
     <div
-      role="status"
-      className={`pointer-events-none fixed top-[82px] left-1/2 z-50 flex ${action ? 'w-max max-w-[900px]' : 'max-w-[560px]'} -translate-x-1/2 items-center gap-2.5 rounded-[14px] border border-[#e4e4e7] bg-white py-3 pr-[18px] pl-3 text-sm leading-[1.4] font-semibold text-[#18181b] shadow-[0_12px_32px_rgba(15,23,42,0.18)]`}
+      style={{ animationDelay: `0ms, ${toastMs(toast) - LEAVE_MS}ms` }}
+      className={cn(
+        'toast-motion flex w-max items-center gap-2.5 rounded-[14px] border border-[#e4e4e7] bg-white py-3 pr-[18px] pl-3 text-sm leading-[1.4] font-semibold text-[#18181b] shadow-[0_12px_32px_rgba(15,23,42,0.18)]',
+        action
+          ? 'max-w-[min(900px,calc(100vw-32px))]'
+          : 'max-w-[min(560px,calc(100vw-32px))]'
+      )}
     >
       <ToastIcon kind={toast.kind} />
       {title ? <span className="font-bold">{title}</span> : null}
@@ -111,6 +114,25 @@ export function SaveToast({ toast }: { toast: InboundToast | null }) {
           {action.label}
         </button>
       ) : null}
+    </div>
+  );
+}
+
+export function SaveToast({ toast }: { toast: InboundToast | null }) {
+  const [shown, setShown] = useState({ toast, turn: 0 });
+
+  // 알림이 바뀔 때마다 카드를 새로 그려야 등장·퇴장 움직임이 처음부터 돈다.
+  if (shown.toast !== toast) {
+    setShown({ toast, turn: shown.turn + 1 });
+  }
+
+  // 화면 읽기 프로그램은 미리 있던 자리의 변화만 읽어서, 알림이 없어도 자리는 남긴다.
+  return (
+    <div
+      role="status"
+      className="pointer-events-none fixed bottom-[var(--toast-bottom,24px)] left-1/2 z-50 w-max -translate-x-1/2"
+    >
+      {toast ? <ToastCard key={shown.turn} toast={toast} /> : null}
     </div>
   );
 }

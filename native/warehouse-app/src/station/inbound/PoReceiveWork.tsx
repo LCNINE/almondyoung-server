@@ -25,6 +25,7 @@ import {
   useWorkAreaBlocked,
   WorkArea,
 } from '../../core/operations/WorkBoundary';
+import { SaveToast, useSaveToast } from '../../domains/inbound/SaveToast';
 import {
   REASON_CHOICES,
   type ShortReason,
@@ -70,7 +71,6 @@ import type { StationAction } from '../actions';
 import { useFeedback } from '../feedback/FeedbackProvider';
 import { ItemPhoto } from '../outbound/CurrentItem';
 import { ScanField } from '../outbound/panels';
-import { useToast } from '../ui/Toast';
 import { NumberKeypad } from '../ui/NumberKeypad';
 import { WorkFrame, WorkSentence } from '../ui/WorkFrame';
 import { InspectionDoneCard, PoInspectionScreen } from './PoInspectionScreen';
@@ -189,7 +189,7 @@ function PoReceiveContent({
   const { warehouseId, isSet } = useWarehouse();
   const api = useApiClient();
   const labels = usePrintLabels(prefs, print);
-  const { toast, show: showToast } = useToast();
+  const { toast, show: showToast } = useSaveToast();
   const navigate = useNavigate();
   const { signal } = useFeedback();
   const arrivals = useExpectedArrivals(warehouseId);
@@ -484,32 +484,39 @@ function PoReceiveContent({
       if (result.kind === 'ignored' || !mounted.current) return;
 
       if (result.kind === 'sent') {
-        showToast(`라벨 ${result.labels}장을 프린터로 보냈어요`);
+        showToast({
+          kind: 'ok',
+          detail: `라벨 ${result.labels}장을 프린터로 보냈어요`,
+        });
 
         return;
       }
 
       signal('error');
       if (result.kind === 'no-printer')
-        showToast('라벨 프린터를 설정에서 골라 주세요');
+        showToast({
+          kind: 'warn',
+          detail: '라벨 프린터를 설정에서 골라 주세요',
+        });
       else if (result.kind === 'printer-error')
-        showToast('프린터로 보내지 못했어요');
+        showToast({ kind: 'warn', detail: '프린터로 보내지 못했어요' });
       else
-        showToast(
-          `라벨을 만들지 못했어요 · ${result.skipped
+        showToast({
+          kind: 'warn',
+          detail: `라벨을 만들지 못했어요 · ${result.skipped
             .map((skip) =>
               labelSkipReasonText(
                 skip.reason,
                 size === '30x10' ? 'sku-30x10' : 'sku-50x30'
               )
             )
-            .join(' · ')}`
-        );
+            .join(' · ')}`,
+        });
     } catch (error) {
       if (!mounted.current) return;
 
       signal('error');
-      showToast(errorMessage(error));
+      showToast({ kind: 'warn', detail: errorMessage(error) });
     }
   };
 
@@ -846,7 +853,7 @@ function PoReceiveContent({
           </section>
         }
       />
-      {toast}
+      <SaveToast toast={toast} />
     </section>
   );
 }

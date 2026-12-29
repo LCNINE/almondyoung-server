@@ -31,6 +31,7 @@ import type {
 import { cn } from '@/lib/utils/ui';
 import { LoadError } from '../../../status/components/load-error';
 import { occurredText } from '../../../status/utils/event-row';
+import { useLineLimit } from '../../hooks/use-line-limit';
 import {
   INBOUND_SHIPMENT_CANCEL_NOTICE,
   receiptLineCancelRoute,
@@ -98,6 +99,17 @@ export function ReceiptDetail({
   const activeLine =
     receipt?.lines.find((line) => line.id === active?.lineId) ?? null;
 
+  const limited = active && active.action !== 'memo' ? activeLine : null;
+  const { state, cancelLimit, returnLimit, reading } = useLineLimit(
+    limited?.id ?? null,
+    warehouseId,
+    !limited?.isStagingOrigin
+  );
+  const limitProps = {
+    ...reading,
+    refreshing: refreshing || reading.refreshing,
+  };
+
   const cancelDenied = blockedReason(
     receiptLineCancelRoute(activeLine?.source) === 'purchase_order'
       ? useCancelPurchaseOrderReceiptLine
@@ -146,11 +158,7 @@ export function ReceiptDetail({
                   refreshing={refreshing}
                   onAction={(id, action) => setActive({ lineId: id, action })}
                 />
-                <WorkLogs
-                  warehouseId={warehouseId}
-                  receiptId={receiptId}
-                  lines={receipt.lines}
-                />
+                <WorkLogs warehouseId={warehouseId} receiptId={receiptId} />
               </>
             )}
           </div>
@@ -158,16 +166,22 @@ export function ReceiptDetail({
       </Sheet>
 
       <ReturnDialog
-        line={activeLine}
-        refreshing={refreshing}
+        {...limitProps}
+        line={
+          activeLine && { id: activeLine.id, name: receiptLineName(activeLine) }
+        }
+        warehouseId={warehouseId}
+        limit={returnLimit}
         denied={blockedReason(useReturnInbound)}
         open={active?.action === 'return'}
         onOpenChange={closeAction}
       />
       <CancelDialog
+        {...limitProps}
         line={activeLine}
-        source={activeLine?.source ?? null}
-        refreshing={refreshing}
+        warehouseId={warehouseId}
+        state={state}
+        limit={cancelLimit}
         denied={cancelDenied}
         open={active?.action === 'cancel'}
         onOpenChange={closeAction}
@@ -301,7 +315,7 @@ function LineItem({
       </div>
 
       <div className="flex shrink-0 gap-1">
-        {!fromShipment && canRun(useReturnInbound) && (
+        {canRun(useReturnInbound) && (
           <button
             type="button"
             className={ACTION}
@@ -345,11 +359,9 @@ function LineItem({
 function WorkLogs({
   warehouseId,
   receiptId,
-  lines,
 }: {
   warehouseId: string;
   receiptId: string;
-  lines: InboundReceiptHistoryLineDto[];
 }) {
   const logs = useInboundWorkLogs({ warehouseId, receiptId, limit: LOG_LIMIT });
   const empty = logs.data?.items.length === 0;
@@ -381,7 +393,7 @@ function WorkLogs({
             </tr>
           </thead>
           <tbody>
-            {workLogRows(logs.data.items, lines).map((row) => (
+            {workLogRows(logs.data.items).map((row) => (
               <tr key={row.id}>
                 <td className="whitespace-nowrap text-center">{row.at}</td>
                 <td className="whitespace-nowrap text-center">{row.work}</td>

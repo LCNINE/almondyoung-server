@@ -1,3 +1,4 @@
+import { ConflictError } from '@app/shared';
 import { seedShipmentLineFor } from '../../../fulfillment/services/__support__/logistics-fixtures';
 import { randomUUID } from 'crypto';
 import { eq, inArray, sql } from 'drizzle-orm';
@@ -11,6 +12,11 @@ import {
   inRollbackTx,
   makeInboundReceiptKernel,
 } from '../services/__fixtures__/inbound-harness';
+import {
+  CORRECTION_EVENT_CANCEL_MESSAGE,
+  RECEIPT_EVENT_CANCEL_MESSAGE,
+  StockProjectionManager,
+} from '../../stock-projection/services/stock-projection.manager';
 import { productVariants } from '../../../catalog/schema/catalog.schema';
 
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -92,6 +98,33 @@ describeIfDb('InboundReceiptKernel (PostgreSQL integration)', () => {
   }
 
   describe('recordArrival', () => {
+    it('이미 쓴 이벤트 키로 다시 받으면 409 이고 회차와 줄이 남지 않는다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const { warehouseId, skuId } = await seedWarehouseAndSku(tx, randomUUID());
+        const input = {
+          source: 'direct' as const,
+          method: 'simple' as const,
+          warehouseId,
+          reason: 'reused-key',
+          lines: [{ skuId, quantity: 2, eventKey: randomUUID() }],
+        };
+        const first = await kernel.recordArrival(input, tx);
+
+        await expect(tx.transaction((sp) => kernel.recordArrival(input, sp))).rejects.toBeInstanceOf(ConflictError);
+
+        const lines = await tx
+          .select({ id: wmsTables.inboundReceiptLines.id })
+          .from(wmsTables.inboundReceiptLines)
+          .where(eq(wmsTables.inboundReceiptLines.eventId, first.lines[0].eventId ?? ''));
+        expect(lines).toEqual([{ id: first.lines[0].id }]);
+        const receipts = await tx
+          .select({ id: wmsTables.inboundReceipts.id })
+          .from(wmsTables.inboundReceipts)
+          .where(eq(wmsTables.inboundReceipts.warehouseId, warehouseId));
+        expect(receipts).toEqual([{ id: first.receipt.id }]);
+      });
+    });
+
     it('첫 재고 변경 전에 모든 품목을 잠가 발주 취소와 반대 순서로 잠그지 않는다', async () => {
       await inRollbackTx(db, async (tx) => {
         const first = await seedWarehouseAndSku(tx, randomUUID());
@@ -405,6 +438,149 @@ describeIfDb('InboundReceiptKernel (PostgreSQL integration)', () => {
     });
   });
 
+  describe('원위치에 남은 만큼 취소·회송', () => {
+    async function receiveTenPutAwayTwo(tx: DbTx) {
+      const fx = await seedWarehouseAndSku(tx, randomUUID());
+      const [shelf] = await tx
+        .insert(wmsTables.locations)
+        .values({ warehouseId: fx.warehouseId, code: `PC-${randomUUID().slice(0, 6)}`, locationType: 'zone' })
+        .returning();
+      const arrival = await kernel.recordArrival(
+        {
+          source: 'direct',
+          method: 'simple',
+          warehouseId: fx.warehouseId,
+          reason: 'partial cancellation',
+          lines: [{ skuId: fx.skuId, quantity: 10, eventKey: randomUUID() }],
+        },
+        tx,
+      );
+      const line = arrival.lines[0];
+      await kernel.putaway({ receiptLineId: line.id, toLocationId: shelf.id, quantity: 2, eventKey: randomUUID() }, tx);
+      const qtyAt = async (locationId: string | null) => {
+        const [row] = await tx
+          .select({ qty: sql<number>`COALESCE(SUM(${wmsTables.stockLedgers.qty}), 0)::int` })
+          .from(wmsTables.stockLedgers)
+          .where(
+            sql`${wmsTables.stockLedgers.skuId} = ${fx.skuId} AND ${wmsTables.stockLedgers.locationId} = ${locationId} AND ${wmsTables.stockLedgers.stockState} = 'ON_HAND'`,
+          );
+
+        return row.qty;
+      };
+      const read = async () => ({
+        shelf: await qtyAt(shelf.id),
+        zone: await qtyAt(line.originLocationId),
+        line: (
+          await tx
+            .select({
+              canceledQty: wmsTables.inboundReceiptLines.canceledQty,
+              returnedQty: wmsTables.inboundReceiptLines.returnedQty,
+              putawayFromOriginQty: wmsTables.inboundReceiptLines.putawayFromOriginQty,
+            })
+            .from(wmsTables.inboundReceiptLines)
+            .where(eq(wmsTables.inboundReceiptLines.id, line.id))
+        )[0],
+        status: (
+          await tx
+            .select({ status: wmsTables.inboundReceipts.status })
+            .from(wmsTables.inboundReceipts)
+            .where(eq(wmsTables.inboundReceipts.id, arrival.receipt.id))
+        )[0].status,
+      });
+
+      return { line, shelf, read };
+    }
+
+    it('10개를 받아 2개를 적치하고 8개를 취소하면 선반 2, 입고존 0이 남는다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const { line, read } = await receiveTenPutAwayTwo(tx);
+        const eventKey = randomUUID();
+
+        const cancelled = await kernel.cancelLine(
+          { receiptLineId: line.id, quantity: 8, eventKey, expected: { source: 'direct' } },
+          tx,
+        );
+
+        expect(await read()).toEqual({
+          shelf: 2,
+          zone: 0,
+          line: { canceledQty: 8, returnedQty: 0, putawayFromOriginQty: 2 },
+          status: 'posted',
+        });
+        const [event] = await tx
+          .select()
+          .from(wmsTables.stockEvents)
+          .where(eq(wmsTables.stockEvents.id, cancelled.eventId));
+        expect(event).toMatchObject({
+          transitionType: 'ADJUST_DOWN',
+          quantity: 8,
+          reason: '입고 취소',
+          idempotencyKey: eventKey,
+          correctsEventId: line.eventId,
+          reversalOfEventId: null,
+        });
+      });
+    });
+
+    it('입고 취소와 회송이 만든 기록은 일반 재고 취소로 되돌릴 수 없다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const { line, read } = await receiveTenPutAwayTwo(tx);
+        const cancelled = await kernel.cancelLine(
+          { receiptLineId: line.id, quantity: 3, eventKey: randomUUID(), expected: { source: 'direct' } },
+          tx,
+        );
+        const returnKey = randomUUID();
+        await kernel.returnLine({ receiptLineId: line.id, quantity: 2, eventKey: returnKey }, tx);
+        const [returned] = await tx
+          .select({ id: wmsTables.stockEvents.id })
+          .from(wmsTables.stockEvents)
+          .where(eq(wmsTables.stockEvents.idempotencyKey, returnKey));
+        const before = await read();
+        const { dbService, eventStore, command } = buildWiring(db);
+        const projection = new StockProjectionManager(dbService, eventStore, command);
+
+        await expect(projection.cancelEvent(cancelled.eventId, { reason: 'test' }, undefined, tx)).rejects.toThrow(
+          CORRECTION_EVENT_CANCEL_MESSAGE,
+        );
+        await expect(projection.cancelEvent(returned.id, { reason: 'test' }, undefined, tx)).rejects.toThrow(
+          RECEIPT_EVENT_CANCEL_MESSAGE,
+        );
+        expect(await read()).toEqual(before);
+      });
+    });
+
+    it('일부 취소한 뒤에도 남은 수량을 적치할 수 있다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const { line, shelf, read } = await receiveTenPutAwayTwo(tx);
+
+        await kernel.cancelLine(
+          { receiptLineId: line.id, quantity: 3, eventKey: randomUUID(), expected: { source: 'direct' } },
+          tx,
+        );
+        await kernel.putaway(
+          { receiptLineId: line.id, toLocationId: shelf.id, quantity: 5, eventKey: randomUUID() },
+          tx,
+        );
+
+        expect(await read()).toMatchObject({
+          shelf: 7,
+          zone: 0,
+          line: { canceledQty: 3, putawayFromOriginQty: 7 },
+        });
+      });
+    });
+
+    it('적치하고 남은 8개를 회송한다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const { line, read } = await receiveTenPutAwayTwo(tx);
+
+        await kernel.returnLine({ receiptLineId: line.id, quantity: 8, eventKey: randomUUID() }, tx);
+
+        expect(await read()).toMatchObject({ shelf: 2, zone: 0, line: { returnedQty: 8, canceledQty: 0 } });
+      });
+    });
+  });
+
   describe('cancelLine source 가드', () => {
     it('direct cancel refuses an inbound_shipment line', async () => {
       await inRollbackTx(db, async (tx) => {
@@ -471,7 +647,7 @@ describeIfDb('InboundReceiptKernel (PostgreSQL integration)', () => {
         ).rejects.toMatchObject({ status: 409, message: '선적 입고는 선적에서 취소하세요' });
         await expect(
           kernel.cancelLine({ receiptLineId: direct.lines[0]?.id ?? '', expected: { source: 'direct' } }, tx),
-        ).resolves.toMatchObject({ id: direct.lines[0]?.id });
+        ).resolves.toMatchObject({ skuId: fx.skuId, quantity: 1 });
       });
     });
   });

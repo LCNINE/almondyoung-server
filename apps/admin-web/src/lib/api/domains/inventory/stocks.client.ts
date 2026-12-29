@@ -18,6 +18,11 @@ import type {
   StockHistoryQuery,
   StockEventsQuery,
   StockEventsResponseDto,
+  StockEventDetailDto,
+  StockEventEditsQuery,
+  StockEventEditsResponseDto,
+  UpdateStockEventRequest,
+  CancelStockEventRequest,
   StockSummaryByGroupQuery,
   StockSummaryByGroupResponseDto,
   StockSummarySuppliersResponseDto,
@@ -128,9 +133,45 @@ export const stocksClient = {
     return response.data;
   },
 
-  cancelStockEvent: async (eventId: string): Promise<void> => {
+  getStockEvent: async (eventId: string): Promise<StockEventDetailDto> => {
+    const response = await client.get(
+      `${ALMONDYOUNG_API_BASE_URL}/inventory/stocks/events/${encodeURIComponent(eventId)}`
+    );
+
+    return response.data;
+  },
+
+  updateStockEvent: async ({
+    eventId,
+    ...data
+  }: UpdateStockEventRequest & {
+    idempotencyKey: string;
+  }): Promise<StockEventDetailDto> => {
+    const response = await client.patch(
+      `${ALMONDYOUNG_API_BASE_URL}/inventory/stocks/events/${encodeURIComponent(eventId)}`,
+      data
+    );
+
+    return response.data;
+  },
+
+  getStockEventEdits: async (
+    query: StockEventEditsQuery
+  ): Promise<StockEventEditsResponseDto> => {
+    const response = await client.get(
+      `${ALMONDYOUNG_API_BASE_URL}/inventory/stocks/event-edits?${buildQueryString({ ...query })}`
+    );
+
+    return response.data;
+  },
+
+  cancelStockEvent: async ({
+    eventId,
+    lastEditId,
+  }: CancelStockEventRequest): Promise<void> => {
     await client.delete(
-      `${ALMONDYOUNG_API_BASE_URL}/inventory/stocks/events/${encodeURIComponent(eventId)}/cancel`
+      `${ALMONDYOUNG_API_BASE_URL}/inventory/stocks/events/${encodeURIComponent(eventId)}/cancel`,
+      { data: { lastEditId } }
     );
   },
 };

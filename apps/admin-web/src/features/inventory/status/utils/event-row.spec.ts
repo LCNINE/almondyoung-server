@@ -1,13 +1,16 @@
 import { CustomError } from '@/lib/api/customError';
 import type { StockEventRowDto } from '@/lib/types/dto/inventory';
 import {
+  amountText,
+  cancelBlock,
   cancelReason,
   daysSinceText,
-  eventMemo,
   isCancellable,
   kstToday,
+  quantityText,
   rangeError,
-  transitionLabel,
+  signOf,
+  workLabel,
 } from './event-row';
 
 const refused = (statusCode: number, code: string, message: string) =>
@@ -16,21 +19,31 @@ const refused = (statusCode: number, code: string, message: string) =>
 const row = (over: Partial<StockEventRowDto> = {}): StockEventRowDto => ({
   id: 'e-1',
   occurredAt: '2026-12-22T01:00:00.000Z',
+  recordedAt: '2026-12-22T01:00:01.000Z',
   type: 'in',
   transitionType: 'RECEIVE',
   skuId: 'sku-1',
   skuName: '필튜브',
   groupName: null,
+  barcode: null,
+  supplierId: null,
+  supplierName: null,
+  warehouseId: 'w-1',
+  warehouseName: '부천 창고',
   locationCode: null,
   locationName: null,
+  direction: 'in',
   quantity: 3,
   reason: null,
   actorId: null,
-  cancelled: false,
-  isReversal: false,
   receiptId: null,
   lineId: null,
+  source: null,
   memo: null,
+  noteStatus: 'none',
+  hasNote: false,
+  editable: false,
+  lastEditId: null,
   ...over,
 });
 
@@ -64,54 +77,106 @@ describe('rangeError', () => {
   });
 });
 
-describe('transitionLabel', () => {
-  it('작업구분을 우리말로 바꾼다', () => {
-    expect(transitionLabel('RECEIVE')).toBe('입고');
-    expect(transitionLabel('SHIP')).toBe('출고');
-    expect(transitionLabel('MOVE')).toBe('이동');
-    expect(transitionLabel('SCRAP')).toBe('폐기');
-    expect(transitionLabel('ADJUST_UP')).toBe('조정(증가)');
-    expect(transitionLabel('ADJUST_DOWN')).toBe('조정(감소)');
+describe('workLabel', () => {
+  it.each([
+    [{ transitionType: 'RECEIVE' }, '입고'],
+    [{ transitionType: 'SHIP', type: 'out' }, '출고'],
+    [{ transitionType: 'MOVE', type: 'move' }, '이동'],
+    [{ transitionType: 'SCRAP', type: 'adjust' }, '폐기'],
+    [{ transitionType: 'ADJUST_UP', type: 'adjust' }, '재고 조정'],
+    [{ transitionType: 'ADJUST_DOWN', type: 'adjust' }, '재고 조정'],
+    [{ transitionType: 'ADJUST_DOWN', type: 'out', reason: '출고' }, '출고'],
+    [
+      { transitionType: 'ADJUST_DOWN', type: 'adjust', reason: 'RETURN' },
+      '회송',
+    ],
+  ] as const)('%j 는 %s 로 보인다', (over, label) => {
+    expect(workLabel(row(over))).toBe(label);
   });
 });
 
-describe('eventMemo', () => {
-  it('취소된 기록과 반대 기록을 메모 앞에 적는다', () => {
-    expect(eventMemo(row())).toBe('-');
-    expect(eventMemo(row({ reason: '실사 조정' }))).toBe('실사 조정');
-    expect(eventMemo(row({ cancelled: true, reason: '실사 조정' }))).toBe(
-      '취소됨 · 실사 조정'
-    );
-    expect(
-      eventMemo(
-        row({
-          isReversal: true,
-          reason: 'REVERSAL of 0b6f0d38-6a3a-4a51-9f3e-2b0c9d1e7a10',
-        })
-      )
-    ).toBe('취소 기록');
+describe('수량과 금액', () => {
+  it('늘면 +, 줄면 - 를 붙인다', () => {
+    const added = row({ quantity: 1200, amount: 6000000 });
+    const taken = row({
+      type: 'out',
+      direction: 'out',
+      quantity: -1,
+      amount: -7000,
+    });
+
+    expect([quantityText(added), amountText(added), signOf(added)]).toEqual([
+      '+1,200개',
+      '+6,000,000원',
+      '+',
+    ]);
+    expect([quantityText(taken), amountText(taken), signOf(taken)]).toEqual([
+      '-1개',
+      '-7,000원',
+      '-',
+    ]);
+  });
+
+  it('이동은 부호가 없고, 단가를 모르거나 못 보면 금액은 - 다', () => {
+    const moved = row({ type: 'move', direction: 'move', quantity: 2 });
+
+    expect([quantityText(moved), amountText(moved)]).toEqual(['2개', '-']);
+    expect(amountText(row({ amount: null }))).toBe('-');
+    expect(amountText(row())).toBe('-');
+  });
+
+  it('다른 창고에서 들어온 이동은 원가를 못 봐도 + 다', () => {
+    const arrived = row({ type: 'move', direction: 'in', quantity: 2 });
+
+    expect(quantityText(arrived)).toBe('+2개');
+    expect(quantityText({ ...arrived, amount: null })).toBe('+2개');
+    expect(quantityText({ ...arrived, amount: 7000 })).toBe('+2개');
+  });
+
+  it('원가가 0원이면 0원으로 보인다', () => {
+    expect(amountText(row({ amount: 0 }))).toBe('+0원');
   });
 });
 
 describe('isCancellable', () => {
-  it('적치·회송 기록은 이 화면에서 취소하지 않는다', () => {
-    const putaway = row({
-      type: 'move',
-      transitionType: 'MOVE',
-      reason: 'putaway_internal_move',
-    });
-    const returned = row({
-      type: 'adjust',
-      transitionType: 'ADJUST_DOWN',
-      reason: 'RETURN',
-    });
+  it.each([
+    [
+      '적치',
+      {
+        type: 'move',
+        transitionType: 'MOVE',
+        reason: 'putaway_internal_move',
+      },
+      '물류앱 적치에서 취소하는 기록이에요',
+    ],
+    [
+      '회송',
+      { type: 'adjust', transitionType: 'ADJUST_DOWN', reason: 'RETURN' },
+      '회송 기록은 취소할 수 없어요',
+    ],
+    [
+      '송장 출고',
+      { type: 'out', transitionType: 'SHIP' },
+      '송장 발송으로 나간 기록은 여기서 취소할 수 없어요',
+    ],
+    [
+      '입고 회차',
+      { receiptId: 'r-1', lineId: 'l-1', source: 'direct', editable: true },
+      '입고 상세에서 취소하는 기록이에요',
+    ],
+  ] as const)('%s 기록은 이 화면에서 취소하지 않는다', (_, over, why) => {
+    expect(isCancellable(row(over))).toBe(false);
+    expect(cancelBlock(row(over))).toBe(why);
+  });
 
-    expect(isCancellable(row())).toBe(true);
-    expect(isCancellable(putaway)).toBe(false);
-    expect(isCancellable(returned)).toBe(false);
-    expect(eventMemo(putaway)).toBe('물류앱 적치에서 취소하는 기록이에요');
-    expect(eventMemo(returned)).toBe('회송 기록은 취소할 수 없어요');
-    expect(eventMemo({ ...putaway, cancelled: true })).toBe('취소됨');
+  it('재고 조정, 재고 이동, 출고 창에서 뺀 기록은 취소할 수 있다', () => {
+    const kinds = [
+      row({ type: 'adjust', transitionType: 'ADJUST_UP', editable: true }),
+      row({ type: 'move', transitionType: 'MOVE', reason: '재고 이동' }),
+      row({ type: 'out', transitionType: 'ADJUST_DOWN', reason: '출고' }),
+    ];
+
+    expect(kinds.map(isCancellable)).toEqual([true, true, true]);
   });
 });
 
@@ -150,6 +215,15 @@ describe('cancelReason', () => {
         )
       )
     ).toBe('이미 상태가 바뀐 기록이라 취소할 수 없어요');
+    expect(
+      cancelReason(
+        refused(
+          409,
+          'CONFLICT',
+          '다른 사람이 먼저 고쳤어요. 새로 불러온 뒤 다시 해 주세요'
+        )
+      )
+    ).toBe('다른 사람이 먼저 고쳤어요. 새로 불러온 뒤 다시 해 주세요');
     expect(cancelReason(refused(400, 'Bad Request', 'Something else'))).toBe(
       '서버가 거절해 취소하지 못했어요. 목록을 새로 불러와 확인해 주세요'
     );
@@ -169,34 +243,6 @@ describe('cancelReason', () => {
     expect(cancelReason(refused(503, 'UNAVAILABLE', 'down'))).toBe(unknown);
     expect(cancelReason(refused(408, 'TIMEOUT', 'timeout'))).toBe(unknown);
     expect(cancelReason(new Error('Network Error'))).toBe(unknown);
-  });
-});
-
-describe('입고 회차 기록', () => {
-  const received = row({
-    receiptId: 'r-1',
-    lineId: 'l-1',
-    reason: '간편입고',
-  });
-
-  it('입고 회차가 만든 기록은 이 화면에서 취소하지 않는다', () => {
-    expect(isCancellable(received)).toBe(false);
-  });
-
-  it('그 줄의 메모를 보이고 없으면 원래 규칙을 따른다', () => {
-    expect(eventMemo({ ...received, memo: '상자 찌그러짐' })).toBe(
-      '상자 찌그러짐'
-    );
-    expect(eventMemo(received)).toBe('간편입고');
-  });
-
-  it('취소된 입고는 메모 앞에 취소됨을 적는다', () => {
-    expect(
-      eventMemo({ ...received, cancelled: true, memo: '상자 찌그러짐' })
-    ).toBe('취소됨 · 상자 찌그러짐');
-    expect(eventMemo({ ...received, cancelled: true })).toBe(
-      '취소됨 · 간편입고'
-    );
   });
 });
 

@@ -429,6 +429,50 @@ describeIfDb('PurchaseOrderReceivingManager (DB integration)', () => {
     });
   });
 
+  it('받은 수량의 일부만 취소하면 그만큼만 미입고로 돌아가고 재전송은 한 번만 반영된다', async () => {
+    await inRollbackTx(db, async (trx) => {
+      const fixture = await seedOrderedPo(trx);
+      const { receiving, poManager, reader } = buildManagers(trx);
+      await poManager.markLineUnavailable(fixture.poId, fixture.skuIds[2], {}, USER_ID);
+      const received = await receiving.receive(fixture.poId, {
+        idempotencyKey: randomUUID(),
+        warehouseId: fixture.warehouseId,
+        lines: [
+          { skuId: fixture.skuIds[0], quantity: 10 },
+          { skuId: fixture.skuIds[1], quantity: 10 },
+        ],
+      });
+      const dto = { idempotencyKey: randomUUID(), quantity: 3 };
+
+      const first = await receiving.cancelReceiptLine(received.lines[0].receiptLineId, dto);
+      const replay = await receiving.cancelReceiptLine(received.lines[0].receiptLineId, dto);
+
+      expect(replay).toEqual(first);
+      expect(first).toMatchObject({ skuId: fixture.skuIds[0], quantity: 3 });
+      const edits = await trx
+        .select()
+        .from(wmsTables.stockEventEdits)
+        .where(eq(wmsTables.stockEventEdits.warehouseIdBefore, fixture.warehouseId));
+      expect(edits).toEqual([
+        expect.objectContaining({
+          kind: 'edit',
+          work: '입고 취소',
+          actorId: null,
+          quantityBefore: 10,
+          quantityAfter: 7,
+          stockQtyBefore: 10,
+          stockQtyAfter: 7,
+        }),
+      ]);
+      expect(await receivedQtyOf(trx, fixture.poId, fixture.skuIds[0])).toBe(7);
+      expect(await linkedSum(trx, fixture.poId, fixture.skuIds[0])).toBe(7);
+      expect(await headerStatusOf(trx, fixture.poId)).toBe('confirmed');
+      expect(
+        (await reader.findById(fixture.poId, trx)).lines.find((line) => line.skuId === fixture.skuIds[0]),
+      ).toMatchObject({ receivedQty: 7, outstandingQty: 3 });
+    });
+  });
+
   it('잔량 포기는 받은 수가 0이어도 되고 모든 ordered 라인을 닫으면 received다', async () => {
     await inRollbackTx(db, async (trx) => {
       const fixture = await seedOrderedPo(trx);

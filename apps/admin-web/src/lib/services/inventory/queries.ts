@@ -32,6 +32,7 @@ import type {
   StockSummaryByGroupQuery,
   StockHistoryQuery,
   StockEventsQuery,
+  StockEventEditsQuery,
   StocktakingSessionQuery,
   SupplierFiltersDto,
   HolderFiltersDto,
@@ -98,8 +99,9 @@ export const useStockSummaryByGroup = (
   });
 };
 
-export const useStockSummarySuppliers = () => {
+export const useStockSummarySuppliers = (options?: { enabled?: boolean }) => {
   return useQuery({
+    ...options,
     queryKey: inventoryQueryKeys.stockSummarySuppliers,
     queryFn: () => stocksClient.getStockSummarySuppliers(),
   });
@@ -149,6 +151,28 @@ export const useStockEvents = (
   return useQuery({
     queryKey: inventoryQueryKeys.stockEvents(query),
     queryFn: () => stocksClient.getStockEvents(query),
+    placeholderData: keepPreviousData,
+    enabled: options?.enabled ?? true,
+    staleTime: 0,
+  });
+};
+
+export const useStockEvent = (eventId: string | null) => {
+  return useQuery({
+    queryKey: inventoryQueryKeys.stockEvent(eventId ?? ''),
+    queryFn: () => stocksClient.getStockEvent(eventId ?? ''),
+    enabled: !!eventId,
+    staleTime: 0,
+  });
+};
+
+export const useStockEventEdits = (
+  query: StockEventEditsQuery,
+  options?: { enabled?: boolean }
+) => {
+  return useQuery({
+    queryKey: inventoryQueryKeys.stockEventEdits(query),
+    queryFn: () => stocksClient.getStockEventEdits(query),
     placeholderData: keepPreviousData,
     enabled: options?.enabled ?? true,
     staleTime: 0,
@@ -310,6 +334,18 @@ export const useInboundReceipts = (query?: InboundReceiptsQuery) => {
   });
 };
 
+export const useInboundLineState = (
+  lineId: string | null,
+  warehouseId: string
+) => {
+  return useQuery({
+    queryKey: inventoryQueryKeys.inboundLineState(lineId ?? '', warehouseId),
+    queryFn: () => inboundClient.lines.state(lineId ?? '', warehouseId),
+    enabled: !!lineId,
+    staleTime: 0,
+  });
+};
+
 export const useInboundWorkLogs = (query?: InboundWorkLogsQuery) => {
   return useQuery({
     queryKey: inventoryQueryKeys.inboundWorkLogs(query),
@@ -405,8 +441,12 @@ export const useConsolidations = () => {
 };
 
 // 공급처 관련 쿼리
-export const useSuppliers = (filters?: SupplierFiltersDto) => {
+export const useSuppliers = (
+  filters?: SupplierFiltersDto,
+  options?: { enabled?: boolean }
+) => {
   return useQuery({
+    ...options,
     queryKey: inventoryQueryKeys.suppliers(filters),
     queryFn: () => suppliersClient.list(filters),
     staleTime: 5 * 60 * 1000,

@@ -1,16 +1,22 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { LIST_SMALL } from '@/components/common/list-styles';
 
 export function DetailButton({
   name,
+  label = name ? `${name} 상세` : undefined,
   returning,
+  className = LIST_SMALL,
+  children = '상세',
   onReturned,
   onOpen,
 }: {
-  name: string | null;
+  name?: string | null;
+  label?: string;
   returning: boolean;
+  className?: string;
+  children?: ReactNode;
   onReturned: () => void;
   onOpen: () => void;
 }) {
@@ -28,11 +34,11 @@ export function DetailButton({
     <button
       ref={ref}
       type="button"
-      className={LIST_SMALL}
-      aria-label={name ? `${name} 상세` : undefined}
+      className={className}
+      aria-label={label}
       onClick={onOpen}
     >
-      상세
+      {children}
     </button>
   );
 }

@@ -1,9 +1,22 @@
 import { addDays, format, parseISO } from 'date-fns';
 import { fromZonedTime } from 'date-fns-tz';
 import type { TransitionTypeEnum } from '../../schema/enum-values';
+import type { InboundReceiptLine } from '../../schema/inventory.schema';
+import type { StockEventListRowDto, StockEventListTotalsDto } from '../dto/stock-event-list.dto';
 
 export const STOCK_EVENT_LIST_TYPES = ['in', 'out', 'adjust', 'move'] as const;
 export type StockEventListType = (typeof STOCK_EVENT_LIST_TYPES)[number];
+
+export const STOCK_EVENT_DIRECTIONS = ['in', 'out', 'move'] as const;
+export type StockEventDirection = (typeof STOCK_EVENT_DIRECTIONS)[number];
+
+export const STOCK_EVENT_SEARCH_BY = ['all', 'supplier', 'product', 'option', 'barcode'] as const;
+export type StockEventSearchBy = (typeof STOCK_EVENT_SEARCH_BY)[number];
+
+export const STOCK_EVENT_NOTE_STATUSES = ['none', 'in_progress', 'done'] as const;
+export type StockEventNoteStatus = (typeof STOCK_EVENT_NOTE_STATUSES)[number];
+
+export type StockEventSource = InboundReceiptLine['source'];
 
 const TRANSITIONS_BY_TYPE: Record<StockEventListType, TransitionTypeEnum[]> = {
   in: ['RECEIVE'],
@@ -16,6 +29,7 @@ const KST = 'Asia/Seoul';
 
 export const MANUAL_OUT_REASON = '출고';
 export const MANUAL_OUT_REASON_PREFIX = `${MANUAL_OUT_REASON} · `;
+const RETURN_REASON = 'RETURN';
 
 // 출고 창에서 뺀 재고는 ADJUST_DOWN 으로 쌓이고 사유가 출고로 시작한다. 목록에서는 출고로 보인다.
 function isManualOut(transitionType: TransitionTypeEnum, reason: string | null): boolean {
@@ -46,97 +60,70 @@ export function transitionsOf(type: StockEventListType | undefined): TransitionT
   return STOCK_EVENT_LIST_TYPES.flatMap((each) => TRANSITIONS_BY_TYPE[each]);
 }
 
-export function signedQuantity(row: {
+export function isEditableStockEvent(row: {
   transitionType: TransitionTypeEnum;
-  quantity: number;
-  fromWarehouseId: string | null;
-  toWarehouseId: string | null;
-  warehouseId: string;
-}): number {
-  const leftWarehouse = row.fromWarehouseId === row.warehouseId && row.toWarehouseId !== row.warehouseId;
-
-  return leftWarehouse ? -row.quantity : row.quantity;
-}
-
-export interface StockEventSourceRow {
-  id: string;
-  occurredAt: Date;
-  transitionType: TransitionTypeEnum;
-  quantity: number;
-  fromWarehouseId: string | null;
-  toWarehouseId: string | null;
   reason: string | null;
-  voidedByEventId: string | null;
-  reversalOfEventId: string | null;
-  skuId: string;
-  skuName: string;
-  groupName: string | null;
-  locationCode: string | null;
-  locationName: string | null;
-  actorId: string | null;
-}
-
-export interface StockEventListRow {
-  id: string;
-  occurredAt: string;
-  type: StockEventListType;
-  transitionType: TransitionTypeEnum;
-  skuId: string;
-  skuName: string;
-  groupName: string | null;
-  locationCode: string | null;
-  locationName: string | null;
-  quantity: number;
-  reason: string | null;
-  actorId: string | null;
-  cancelled: boolean;
-  isReversal: boolean;
-  receiptId: string | null;
   lineId: string | null;
-  memo: string | null;
+}): boolean {
+  if (row.lineId) return true;
+  if (row.transitionType === 'ADJUST_UP') return true;
+
+  return (
+    row.transitionType === 'ADJUST_DOWN' && row.reason !== RETURN_REASON && !isManualOut(row.transitionType, row.reason)
+  );
 }
 
-export interface ReceiptLineLink {
-  receiptId: string;
-  lineId: string;
-  memo: string | null;
+export interface StockEventSourceRow extends Omit<
+  StockEventListRowDto,
+  'occurredAt' | 'recordedAt' | 'type' | 'barcode' | 'cancelled' | 'isReversal' | 'editable' | 'unitCost' | 'amount'
+> {
+  occurredAt: Date;
+  recordedAt: Date;
+  unitCost: number | null;
 }
 
 export function toStockEventListRows(
   rows: StockEventSourceRow[],
-  warehouseId: string,
-  reversedIds: ReadonlySet<string> = new Set(),
-  receiptLinks: ReadonlyMap<string, ReceiptLineLink> = new Map(),
-): StockEventListRow[] {
-  return rows.flatMap((row) => {
-    const listType = eventTypeOf(row.transitionType, row.reason);
+  options: { includeCost: boolean },
+  barcodes: ReadonlyMap<string, string> = new Map(),
+): StockEventListRowDto[] {
+  return rows.flatMap(({ unitCost, ...row }) => {
+    const type = eventTypeOf(row.transitionType, row.reason);
 
-    if (!listType) {
+    if (!type) {
       return [];
     }
 
+    const quantity = row.direction === 'out' ? -row.quantity : row.quantity;
+    const amount = unitCost === null || row.direction === 'move' ? null : unitCost * quantity;
+
     return [
       {
-        id: row.id,
+        ...row,
         occurredAt: row.occurredAt.toISOString(),
-        type: listType,
-        transitionType: row.transitionType,
-        skuId: row.skuId,
-        skuName: row.skuName,
-        groupName: row.groupName,
-        locationCode: row.locationCode,
-        locationName: row.locationName,
-        quantity: signedQuantity({ ...row, warehouseId }),
-        reason: row.reason,
-        actorId: row.actorId,
-        cancelled: row.voidedByEventId !== null || reversedIds.has(row.id),
-        isReversal: row.reversalOfEventId !== null,
-        receiptId: receiptLinks.get(row.id)?.receiptId ?? null,
-        lineId: receiptLinks.get(row.id)?.lineId ?? null,
-        memo: receiptLinks.get(row.id)?.memo ?? null,
+        recordedAt: row.recordedAt.toISOString(),
+        type,
+        barcode: barcodes.get(row.skuId) ?? null,
+        quantity,
+        cancelled: false,
+        isReversal: false,
+        editable: isEditableStockEvent(row),
+        ...(options.includeCost ? { unitCost, amount } : {}),
       },
     ];
   });
+}
+
+export function toStockEventTotals(
+  { inAmount, outAmount, ...quantities }: Required<StockEventListTotalsDto>,
+  includeCost: boolean,
+): StockEventListTotalsDto {
+  return includeCost ? { ...quantities, inAmount, outAmount } : quantities;
+}
+
+/** 검색어의 %, _, \ 를 글자 그대로 찾는 부분일치 패턴 */
+export function likePattern(text: string): string {
+  return `%${text.replace(/[\\%_]/g, (letter) => `\\${letter}`)}%`;
 }
 
 export function kstDayRange(from: string, to: string): { start: Date; end: Date } {

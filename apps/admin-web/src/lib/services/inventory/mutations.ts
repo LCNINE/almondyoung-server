@@ -3,12 +3,13 @@
 
 import { useRef } from 'react';
 import { useMutation, useQueryClient, type NetworkMode } from '@tanstack/react-query';
-import { inventoryQueryKeys } from './query-keys';
+import { inventoryQueryKeys, skuStockSummaries } from './query-keys';
 import {
   inboundOperationInvalidationKeys,
   lineExecutionInvalidationKeys,
 } from './line-execution-invalidation';
 import { isCustomError } from '../../api/customError';
+import { parseServerError } from '../../api/server-error';
 import { isSkuGroupMemberMoved } from './sku-group-errors';
 import { stocksClient } from '../../api/domains/inventory/stocks.client';
 import { skusClient } from '../../api/domains/inventory/skus.client';
@@ -28,6 +29,8 @@ import { replenishmentClient, SKU_OVERRIDES_MAX_LIMIT } from '../../api/domains/
 import { labelsClient, type LocationLabelsRequest, type SkuLabelsRequest } from '../../api/domains/inventory/labels.client';
 import type {
   AdjustStockDto,
+  UpdateStockEventRequest,
+  CancelStockEventRequest,
   CreateSkuDto,
   UpdateSkuDto,
   AddBarcodeDto,
@@ -96,6 +99,8 @@ function useIdempotentMutation<TVars, TData>(opts: {
   onSuccess?: (data: TData, vars: TVars) => void | Promise<void>;
   onSettled?: (data: TData | undefined, error: Error | null, vars: TVars) => void | Promise<void>;
   networkMode?: NetworkMode;
+  /** 408 뒤에도 키를 지킨다. 다시 보내기를 안내하는 화면만 켠다 */
+  keepKeyOnTimeout?: boolean;
 }) {
   const sent = useRef<{ content: string; key: string } | null>(null);
 
@@ -122,7 +127,9 @@ function useIdempotentMutation<TVars, TData>(opts: {
       return opts.onSuccess?.(data, vars);
     },
     onError: (error, vars) => {
-      if (isCustomError(error) && error.statusCode < 500) forget(vars);
+      const unsure = opts.keepKeyOnTimeout && isCustomError(error) && error.statusCode === 408;
+
+      if (isCustomError(error) && error.statusCode < 500 && !unsure) forget(vars);
     },
     onSettled: (data, error, vars) => opts.onSettled?.(data, error, vars),
   });
@@ -156,21 +163,76 @@ export const useAdjustStock = ({ networkMode, refreshStocks }: StockWriteOptions
 };
 useAdjustStock.permission = ['inventory.stock.adjust'] as const satisfies PermissionRequirement;
 
+async function isStockEventGone(eventId: string): Promise<boolean> {
+  try {
+    await stocksClient.getStockEvent(eventId);
+
+    return false;
+  } catch (err) {
+    const { status, code } = parseServerError(err);
+
+    return status === 404 && code === 'NOT_FOUND';
+  }
+}
+
 export const useCancelStockEvent = ({ networkMode, refreshStocks }: StockWriteOptions = {}) => {
   const queryClient = useQueryClient();
+  const unsure = useRef(new Set<string>());
+
   return useMutation({
     ...(networkMode && { networkMode }),
-    mutationFn: (eventId: string) => stocksClient.cancelStockEvent(eventId),
-    onSuccess: () => {
+    mutationFn: async (data: CancelStockEventRequest) => {
+      const { eventId } = data;
+
+      try {
+        await stocksClient.cancelStockEvent(data);
+      } catch (err) {
+        const { status } = parseServerError(err);
+        const lost = status === null || status === 408 || status >= 500;
+
+        if (lost) unsure.current.add(eventId);
+
+        // 멱등 키가 없어, 앞 요청이 이미 취소한 기록도 다시 보내면 거절된다
+        const maybeDone = lost || (status === 409 && unsure.current.has(eventId));
+
+        if (!maybeDone || !(await isStockEventGone(eventId))) throw err;
+      }
+
+      unsure.current.delete(eventId);
+    },
+    onSettled: () => {
       if (refreshStocks === false) return;
 
       queryClient.invalidateQueries({ queryKey: inventoryQueryKeys.stocks });
       queryClient.invalidateQueries({ queryKey: ['stocks', 'summary'] });
       queryClient.invalidateQueries({ queryKey: ['stocks', 'history'] });
+      queryClient.invalidateQueries(skuStockSummaries);
     },
   });
 };
 useCancelStockEvent.permission = ['inventory.stock.adjust'] as const satisfies PermissionRequirement;
+
+export const useUpdateStockEvent = () => {
+  const queryClient = useQueryClient();
+  return useIdempotentMutation({
+    mutationFn: (data: UpdateStockEventRequest, idempotencyKey) =>
+      stocksClient.updateStockEvent({ ...data, idempotencyKey }),
+    onSettled: async (_res, _err, { eventId }) => {
+      // 입고 기록은 입고 상세와 발주의 받은 수량도 함께 바뀐다
+      const keys = [...lineExecutionInvalidationKeys(eventId), inventoryQueryKeys.stocks];
+
+      await Promise.all([cancelReads(queryClient, keys), queryClient.cancelQueries(skuStockSummaries)]);
+
+      for (const queryKey of keys) queryClient.invalidateQueries({ queryKey });
+
+      queryClient.invalidateQueries(skuStockSummaries);
+    },
+  });
+};
+useUpdateStockEvent.permission = [
+  'inventory.stock.operate',
+  'inventory.stock.adjust',
+] as const satisfies PermissionRequirement;
 
 export const useCreateSku = () => {
   const queryClient = useQueryClient();
@@ -816,6 +878,7 @@ useReceivePurchaseOrder.permission = ['inventory.stock.operate'] as const satisf
 export const useCancelPurchaseOrderReceiptLine = () => {
   const queryClient = useQueryClient();
   return useIdempotentMutation({
+    keepKeyOnTimeout: true,
     mutationFn: (data: CancelPurchaseOrderReceiptLineRequest, idempotencyKey) =>
       purchaseOrdersClient.cancelReceiptLine({ ...data, idempotencyKey }),
     onSettled: async (_res, _err, { receiptLineId }) => {
@@ -824,6 +887,8 @@ export const useCancelPurchaseOrderReceiptLine = () => {
       await cancelReads(queryClient, keys);
 
       for (const queryKey of keys) queryClient.invalidateQueries({ queryKey });
+
+      queryClient.invalidateQueries(skuStockSummaries);
     },
   });
 };
@@ -964,6 +1029,7 @@ useVerifyBarcode.permission = ['inventory.stock.operate'] as const satisfies Per
 export const useReturnInbound = () => {
   const queryClient = useQueryClient();
   return useIdempotentMutation({
+    keepKeyOnTimeout: true,
     mutationFn: (data: ReturnInboundDto, idempotencyKey) => inboundClient.return({ ...data, idempotencyKey }),
     onSettled: async () => {
       const keys = [...inboundOperationInvalidationKeys(), inventoryQueryKeys.stocks];
@@ -971,6 +1037,8 @@ export const useReturnInbound = () => {
       await cancelReads(queryClient, keys);
 
       for (const queryKey of keys) queryClient.invalidateQueries({ queryKey });
+
+      queryClient.invalidateQueries(skuStockSummaries);
     },
   });
 };
@@ -979,6 +1047,7 @@ useReturnInbound.permission = ['inventory.stock.operate'] as const satisfies Per
 export const useCancelInbound = () => {
   const queryClient = useQueryClient();
   return useIdempotentMutation({
+    keepKeyOnTimeout: true,
     mutationFn: (data: CancelInboundDto, idempotencyKey) => inboundClient.cancel({ ...data, idempotencyKey }),
     onSettled: async () => {
       const keys = [...inboundOperationInvalidationKeys(), inventoryQueryKeys.stocks];
@@ -986,6 +1055,8 @@ export const useCancelInbound = () => {
       await cancelReads(queryClient, keys);
 
       for (const queryKey of keys) queryClient.invalidateQueries({ queryKey });
+
+      queryClient.invalidateQueries(skuStockSummaries);
     },
   });
 };

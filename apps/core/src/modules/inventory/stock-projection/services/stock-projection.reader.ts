@@ -27,7 +27,7 @@ import { NotFoundError } from '@app/shared';
 import { InjectTypedDb, DbService } from '@app/db';
 import { wmsTables, wmsSchema, DbTx } from '../../schema/inventory.schema';
 import { StockEventStore } from '../../core/repositories/stock-event.store';
-import { placeName } from '../../shared/location/place-name';
+import { skuUnitCosts } from '../../shared/sku-unit-costs';
 import { GetStockQueryDto } from '../dto/get-stock-query.dto';
 import { GetStockSummaryListQueryDto, StockSummaryListItemDto } from '../dto/stock-summary-list.dto';
 import { CurrentStockDto } from '../dto/current-stock.dto';
@@ -72,15 +72,6 @@ import { remainingUnshippedQuantity, unshippedDemandPredicate } from './unshippe
 import { unshippedOrders } from './unshipped-orders';
 import { UnshippedOrdersResponseDto } from '../dto/unshipped-orders.dto';
 import { ResolvedShelf, resolveUsualShelves, usualShelfFields } from '../../core/services/usual-shelf';
-import { StockEventListQueryDto, StockEventListResponseDto } from '../dto/stock-event-list.dto';
-import {
-  MANUAL_OUT_REASON,
-  MANUAL_OUT_REASON_PREFIX,
-  kstDayRange,
-  ReceiptLineLink,
-  toStockEventListRows,
-  transitionsOf,
-} from './stock-event-list';
 
 function collectBySku<T extends { skuId: string }>(rows: T[], valueOf: (row: T) => string): Map<string, string[]> {
   const bySku = new Map<string, string[]>();
@@ -344,7 +335,7 @@ export class StockProjectionReader {
             )
           : undefined;
 
-      const skuCosts = trx.$with('sku_costs').as(this.skuCosts(trx));
+      const skuCosts = trx.$with('sku_costs').as(skuUnitCosts(trx));
       const skuSupplierName = trx
         .select({ name: sql<string>`min(${suppliers.name})` })
         .from(skuSuppliers)
@@ -644,7 +635,7 @@ export class StockProjectionReader {
               );
 
       const unitPrices = pageSkuIds.length === 0 ? [] : await this.singleSkuPrices(trx, pageSkuIds);
-      const unitCosts = includeCost && pageSkuIds.length > 0 ? await this.skuCosts(trx, pageSkuIds) : [];
+      const unitCosts = includeCost && pageSkuIds.length > 0 ? await skuUnitCosts(trx, pageSkuIds) : [];
       const groupSuppliers =
         pageSkuIds.length === 0
           ? []
@@ -764,30 +755,6 @@ export class StockProjectionReader {
         ];
       }),
     );
-  }
-
-  private skuCosts(trx: DbTx, skuIds?: string[]) {
-    const { productMatchings, productVariantSkuLinks } = wmsTables;
-
-    return trx
-      .select({
-        skuId: productVariantSkuLinks.skuId,
-        unitCost: sql<number | null>`max(${productMasterVersions.supplyPrice})`.mapWith(Number).as('sku_unit_cost'),
-      })
-      .from(productVariantSkuLinks)
-      .innerJoin(productMatchings, eq(productMatchings.id, productVariantSkuLinks.productMatchingId))
-      .innerJoin(productMasterVariants, eq(productMasterVariants.variantId, productMatchings.variantId))
-      .innerJoin(productMasterVersions, eq(productMasterVersions.id, productMasterVariants.versionId))
-      .innerJoin(productMasters, eq(productMasters.id, productMasterVersions.masterId))
-      .where(
-        and(
-          eq(productMasterVersions.status, 'active'),
-          isNull(productMasterVersions.deletedAt),
-          isNull(productMasters.deletedAt),
-          skuIds ? inArray(productVariantSkuLinks.skuId, skuIds) : undefined,
-        ),
-      )
-      .groupBy(productVariantSkuLinks.skuId);
   }
 
   private singleSkuPrices(trx: DbTx, skuIds: string[]) {
@@ -1229,103 +1196,6 @@ export class StockProjectionReader {
     const memoOf = new Map(memos.map((line) => [line.eventId, line.memo]));
 
     return events.map((event) => ({ ...event, memo: memoOf.get(event.id) ?? null }));
-  }
-
-  async listWarehouseEvents(query: StockEventListQueryDto, tx?: DbTx): Promise<StockEventListResponseDto> {
-    const { warehouseId, from, to, type, search, page, limit } = query;
-    const { start, end } = kstDayRange(from, to);
-
-    return this.dbService.run(async (trx) => {
-      const events = wmsTables.stockEvents;
-      const skus = wmsTables.skus;
-      const groups = wmsTables.skuGroups;
-      const journals = wmsTables.stockJournals;
-      const locations = wmsTables.locations;
-      const keyword = search?.trim();
-
-      const reason = sql`coalesce(${events.reason}, '')`;
-      const manualOut = sql`(${events.transitionType} = 'ADJUST_DOWN' and (${reason} = ${MANUAL_OUT_REASON} or ${reason} like ${`${MANUAL_OUT_REASON_PREFIX}%`}))`;
-      const ofType = inArray(events.transitionType, transitionsOf(type));
-      const typeFilter =
-        type === 'out' ? or(ofType, manualOut) : type === 'adjust' ? and(ofType, sql`not ${manualOut}`) : ofType;
-
-      const conditions = and(
-        eq(events.eventStatus, 'POSTED'),
-        or(eq(events.fromWarehouseId, warehouseId), eq(events.toWarehouseId, warehouseId)),
-        gte(events.occurredAt, start),
-        lt(events.occurredAt, end),
-        typeFilter,
-        keyword ? or(ilike(skus.name, `%${keyword}%`), ilike(groups.name, `%${keyword}%`)) : undefined,
-      );
-
-      const sideLocationId = sql`case when ${events.toWarehouseId} = ${warehouseId} then ${events.toLocationId} else ${events.fromLocationId} end`;
-
-      const rows = await trx
-        .select({
-          id: events.id,
-          occurredAt: events.occurredAt,
-          transitionType: events.transitionType,
-          quantity: events.quantity,
-          fromWarehouseId: events.fromWarehouseId,
-          toWarehouseId: events.toWarehouseId,
-          reason: events.reason,
-          voidedByEventId: events.voidedByEventId,
-          reversalOfEventId: events.reversalOfEventId,
-          skuId: skus.id,
-          skuName: skus.name,
-          groupName: groups.name,
-          locationCode: locations.code,
-          locationName: placeName(locations),
-          actorId: journals.actorId,
-        })
-        .from(events)
-        .innerJoin(skus, eq(skus.id, events.skuId))
-        .leftJoin(groups, eq(groups.id, skus.groupId))
-        .leftJoin(journals, eq(journals.id, events.journalId))
-        .leftJoin(locations, eq(locations.id, sideLocationId))
-        .where(conditions)
-        .orderBy(desc(events.occurredAt), desc(events.id))
-        .limit(limit)
-        .offset((page - 1) * limit);
-
-      const [counted] = await trx
-        .select({ total: count() })
-        .from(events)
-        .innerJoin(skus, eq(skus.id, events.skuId))
-        .leftJoin(groups, eq(groups.id, skus.groupId))
-        .where(conditions);
-
-      const ids = rows.map((row) => row.id);
-      const reversals = ids.length
-        ? await trx
-            .select({ reversalOfEventId: events.reversalOfEventId })
-            .from(events)
-            .where(inArray(events.reversalOfEventId, ids))
-        : [];
-      const reversedIds = new Set(reversals.flatMap((row) => (row.reversalOfEventId ? [row.reversalOfEventId] : [])));
-
-      const receiptLines = wmsTables.inboundReceiptLines;
-      const linked = ids.length
-        ? await trx
-            .select({
-              eventId: receiptLines.eventId,
-              receiptId: receiptLines.receiptId,
-              lineId: receiptLines.id,
-              memo: receiptLines.memo,
-            })
-            .from(receiptLines)
-            .where(inArray(receiptLines.eventId, ids))
-        : [];
-      const receiptLinks = new Map<string, ReceiptLineLink>();
-
-      for (const { eventId, receiptId, lineId, memo } of linked) {
-        if (eventId && !receiptLinks.has(eventId)) {
-          receiptLinks.set(eventId, { receiptId, lineId, memo });
-        }
-      }
-
-      return { data: toStockEventListRows(rows, warehouseId, reversedIds, receiptLinks), total: counted?.total ?? 0 };
-    }, tx);
   }
 
   async getSkuSummary(skuId: string, tx?: DbTx): Promise<SkuStockSummaryDto> {

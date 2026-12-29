@@ -34,6 +34,8 @@ async function setup() {
   const chain = (rows: unknown[]) => {
     const builder = {
       from: () => builder,
+      innerJoin: () => builder,
+      groupBy: () => builder,
       where: () => builder,
       limit: () => builder,
       for: () => builder,

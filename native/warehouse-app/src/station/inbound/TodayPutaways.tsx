@@ -16,7 +16,7 @@ const TIME = new Intl.DateTimeFormat('ko-KR', {
 
 function rejection(error: unknown, alreadyCanceled: boolean) {
   if (error instanceof ApiError && error.status === 400)
-    return '오늘 적치한 것만 취소할 수 있어요';
+    return '적치한 날이 지나 물류앱에서 취소할 수 없어요. 재고 이동으로 옮겨 주세요';
   if (error instanceof ApiError && error.status === 409 && alreadyCanceled)
     return '이미 취소한 적치예요';
   if (error instanceof ApiError && error.status === 409)
@@ -27,6 +27,10 @@ function rejection(error: unknown, alreadyCanceled: boolean) {
 
 /** 오늘 적치한 것 — 잘못 올렸으면 줄마다 적치를 취소한다 */
 export function TodayPutaways({ warehouseId }: { warehouseId: string }) {
+  return <TodayPutawayList key={warehouseId} warehouseId={warehouseId} />;
+}
+
+function TodayPutawayList({ warehouseId }: { warehouseId: string }) {
   const today = useTodayPutaways(warehouseId);
   const cancel = useCancelPutaway();
   const [asking, setAsking] = useState<TodayPutaway | null>(null);
@@ -34,7 +38,7 @@ export function TodayPutaways({ warehouseId }: { warehouseId: string }) {
   const [notice, setNotice] = useState<string | null>(null);
   const items = today.data ?? [];
 
-  if (items.length === 0) return null;
+  if (items.length === 0 && !notice) return null;
 
   function ask(item: TodayPutaway) {
     setNotice(null);

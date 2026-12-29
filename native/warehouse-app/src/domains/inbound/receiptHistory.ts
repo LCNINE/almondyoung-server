@@ -12,6 +12,8 @@ export interface ReceiptHistoryLine {
   skuId: string;
   skuCode: string;
   skuName: string;
+  /** 상품명. skuName 은 옵션명이다. 옛 서버는 보내지 않는다 */
+  groupName?: string | null;
   quantity: number;
   source: ReceiptSource;
   originLocationCode: string | null;

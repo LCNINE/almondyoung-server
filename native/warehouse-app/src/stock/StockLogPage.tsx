@@ -3,8 +3,15 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useWarehouse } from '../app/warehouse-context';
 import { Pager } from '../core/design/Pager';
 import { Select, type SelectOption } from '../core/design/Select';
+import { STOCK_ADJUST_PERMISSION_MESSAGE } from '../core/data/errorMessage';
 import { ConflictError } from '../core/data/httpClient';
 import { invalidateInventory } from '../core/data/invalidateInventory';
+import { useWorkPermissions } from '../core/operations/useWorkCapabilities';
+import {
+  CancelReceiptDialog,
+  type CancelReceiptTarget,
+} from '../domains/inbound/CancelReceiptDialog';
+import { SaveToast, useSaveToast } from '../domains/inbound/SaveToast';
 import {
   eventReason,
   STOCK_EVENTS_LIMIT,
@@ -140,6 +147,18 @@ const rowState = (row: StockEventRow) => {
   return '';
 };
 
+function adjustNotice(checking: boolean, stockAdjust?: boolean): string {
+  if (checking) {
+    return '재고 조정 권한을 확인하고 있어요.';
+  }
+
+  return stockAdjust === false
+    ? STOCK_ADJUST_PERMISSION_MESSAGE
+    : '재고 조정 권한을 확인하지 못했어요. 연결을 확인하고 다시 들어와 주세요.';
+}
+
+type LastEditId = StockEventRow['lastEditId'];
+
 export function StockLogPage() {
   const qc = useQueryClient();
   const { warehouseId, warehouseName } = useWarehouse();
@@ -154,20 +173,33 @@ export function StockLogPage() {
     to: today,
     page: 1,
   });
-  const [picked, setPicked] = useState<Set<string>>(new Set());
+  // 고른 때의 수정 번호를 함께 둔다. 목록이 다시 읽혀도 본 값으로 보낸다
+  const [picked, setPicked] = useState<Map<string, LastEditId>>(new Map());
   const [confirming, setConfirming] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [result, setResult] = useState<BatchResult | null>(null);
+  const [receipt, setReceipt] = useState<CancelReceiptTarget | null>(null);
+  const [receiptError, setReceiptError] = useState('');
+  const { toast, show } = useSaveToast();
   const query: StockEventsQuery | null = warehouseId
     ? { warehouseId, ...terms }
     : null;
   const events = useStockEvents(query);
   const cancelEvent = useCancelStockEvent();
+  const { data: permissions, isPending: checking } = useWorkPermissions();
+  const canCancelReceipt = permissions?.inboundShipmentOperate === true;
+  const canAdjust = permissions?.stockAdjust === true;
   const rows = events.data?.data ?? [];
   const total = events.data?.total ?? 0;
   const last = Math.max(1, Math.ceil(total / STOCK_EVENTS_LIMIT));
   const loading = events.isFetching || events.isPlaceholderData;
-  const targets = loading ? [] : rows.filter((row) => picked.has(row.id));
+
+  if (!loading && total > 0 && terms.page > last) {
+    setTerms({ ...terms, page: last });
+  }
+
+  const targets =
+    loading || !canAdjust ? [] : rows.filter((row) => picked.has(row.id));
 
   const runSearch = () => {
     if (cancelling) {
@@ -177,6 +209,7 @@ export function StockLogPage() {
     const error = rangeError(from, to);
 
     setFormError(error);
+    setReceiptError('');
 
     if (error) {
       return;
@@ -190,7 +223,7 @@ export function StockLogPage() {
       page: 1,
     };
 
-    setPicked(new Set());
+    setPicked(new Map());
 
     if (JSON.stringify(next) === JSON.stringify(terms)) {
       if (query) {
@@ -208,22 +241,28 @@ export function StockLogPage() {
       return;
     }
 
-    setPicked(new Set());
+    setPicked(new Map());
     setTerms({ ...terms, page });
   };
 
-  const toggle = (id: string, on: boolean) =>
+  const toggle = (row: StockEventRow, on: boolean) =>
     setPicked((now) => {
-      const next = new Set(now);
+      const next = new Map(now);
 
       if (on) {
-        next.add(id);
+        next.set(row.id, row.lastEditId);
       } else {
-        next.delete(id);
+        next.delete(row.id);
       }
 
       return next;
     });
+
+  const reload = () => {
+    invalidateInventory(qc);
+
+    return qc.invalidateQueries({ queryKey: ['stock-groups'] });
+  };
 
   const cancelPicked = async () => {
     setCancelling(true);
@@ -231,7 +270,10 @@ export function StockLogPage() {
     try {
       const done = await runEach(targets, rowName, async (row) => {
         try {
-          await cancelEvent.mutateAsync(row.id);
+          await cancelEvent.mutateAsync({
+            eventId: row.id,
+            lastEditId: picked.get(row.id),
+          });
         } catch (err) {
           throw new StockError(cancelReason(err));
         }
@@ -240,9 +282,8 @@ export function StockLogPage() {
       });
 
       setConfirming(false);
-      setPicked(new Set());
-      invalidateInventory(qc);
-      await qc.invalidateQueries({ queryKey: ['stock-groups'] });
+      setPicked(new Map());
+      await reload();
       setResult(done);
     } finally {
       setCancelling(false);
@@ -261,8 +302,29 @@ export function StockLogPage() {
     <StockLayout
       page="log"
       locked={cancelling}
+      overlay={
+        receipt &&
+        warehouseId && (
+          <CancelReceiptDialog
+            target={receipt}
+            warehouseId={warehouseId}
+            onClose={() => setReceipt(null)}
+            onFinished={(outcome) => {
+              setReceipt(null);
+
+              if (outcome.ok) {
+                show({ kind: 'cancelled', detail: outcome.detail });
+              } else {
+                setReceiptError(outcome.notice);
+              }
+
+              void reload();
+            }}
+          />
+        )
+      }
       onWarehouse={() => {
-        setPicked(new Set());
+        setPicked(new Map());
         setTerms((now) => ({ ...now, page: 1 }));
       }}
     >
@@ -333,6 +395,11 @@ export function StockLogPage() {
       <div className="lhead">
         <b>입출고 목록</b>
         <span style={{ flex: 1 }} />
+        {!canAdjust && (
+          <span className="lbl">
+            {adjustNotice(checking, permissions?.stockAdjust)}
+          </span>
+        )}
         <button
           type="button"
           className="btn"
@@ -342,6 +409,11 @@ export function StockLogPage() {
           선택 취소
         </button>
       </div>
+      {receiptError && (
+        <div className="errline" role="alert">
+          {receiptError}
+        </div>
+      )}
       <section className="card slist">
         <table
           className="logtable"
@@ -356,13 +428,15 @@ export function StockLogPage() {
                   {c}
                 </th>
               ))}
+              <th scope="col" aria-label="입고 취소" />
             </tr>
           </thead>
           <tbody>
-            {events.isLoading && <SkeletonTableRows cols={COLS.length + 1} />}
+            {events.isLoading && <SkeletonTableRows cols={COLS.length + 2} />}
             {rows.map((row) => {
               const state = rowState(row);
               const isOwn = hasOwnCancel(row);
+              const { lineId } = row;
               const reason =
                 isOwn && !state
                   ? '입고 화면에서 취소하는 기록이에요'
@@ -375,9 +449,16 @@ export function StockLogPage() {
                     <input
                       type="checkbox"
                       aria-label={`${rowName(row)} 선택`}
-                      disabled={state !== '' || isOwn || cancelling || loading}
+                      disabled={
+                        !canAdjust ||
+                        state !== '' ||
+                        isOwn ||
+                        !!lineId ||
+                        cancelling ||
+                        loading
+                      }
                       checked={picked.has(row.id)}
-                      onChange={(e) => toggle(row.id, e.target.checked)}
+                      onChange={(e) => toggle(row, e.target.checked)}
                     />
                   </td>
                   <td>{occurredText(row.occurredAt)}</td>
@@ -393,6 +474,27 @@ export function StockLogPage() {
                     {state && <b>{state}</b>}
                     {state && why ? ' · ' : ''}
                     {why}
+                  </td>
+                  <td className="act">
+                    {lineId && !state && canCancelReceipt && (
+                      <button
+                        type="button"
+                        className="btn sm"
+                        aria-label={`${rowName(row)} 입고 취소`}
+                        disabled={cancelling || loading}
+                        onClick={() => {
+                          setReceiptError('');
+                          setReceipt({
+                            lineId,
+                            source: row.source ?? undefined,
+                            groupName: row.groupName,
+                            skuName: row.skuName,
+                          });
+                        }}
+                      >
+                        취소
+                      </button>
+                    )}
                   </td>
                 </tr>
               );
@@ -446,6 +548,7 @@ export function StockLogPage() {
           </div>
         </StockWindow>
       )}
+      <SaveToast toast={toast} />
       {result && (
         <BatchResultDialog
           title="선택 취소"
