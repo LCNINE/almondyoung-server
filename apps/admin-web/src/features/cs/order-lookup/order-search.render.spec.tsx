@@ -23,6 +23,7 @@ import { pendingCancelStorageKey } from './cancel-recovery';
 import { csOrderDateRange } from './cs-date-presets';
 import { orderWorkViewClient } from '@/lib/api/domains/orders/order-work-view.client';
 import * as readGateHooks from '@/features/main/read-gate';
+import { CustomError } from '@/lib/api/customError';
 
 const LINE_A = '11111111-1111-4111-8111-111111111111';
 const LINE_B = '22222222-2222-4222-8222-222222222222';
@@ -55,6 +56,7 @@ function renderLineManagement() {
 
 const mockGetSalesOrders = jest.fn<Promise<unknown>, unknown[]>();
 const mockSearchSalesOrders = jest.fn();
+const mockCsCaseCounts = jest.fn();
 const mockGetSalesOrder = jest.fn<Promise<unknown>, unknown[]>();
 const mockPush = jest.fn();
 const mockReplace = jest.fn();
@@ -69,6 +71,7 @@ jest.mock('@/lib/api/domains', () => ({
         mockSearchSalesOrders(...args);
         return mockGetSalesOrders(...args);
       },
+      csCaseCounts: (...args: unknown[]) => mockCsCaseCounts(...args),
       getSalesOrder: (...args: unknown[]) => mockGetSalesOrder(...args),
     },
   },
@@ -182,9 +185,11 @@ jest.mock('./order-action-readiness.client', () => ({
     }),
 }));
 
-function showSearch(management = false) {
+function showSearch(management = false, withDefaultRetries = false) {
   const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
+    defaultOptions: {
+      queries: { retry: withDefaultRetries ? 2 : false, retryDelay: 0 },
+    },
   });
   render(
     <QueryClientProvider client={client}>
@@ -860,6 +865,8 @@ beforeEach(() => {
   mockReplace.mockReset();
   mockGetSalesOrders.mockReset();
   mockSearchSalesOrders.mockReset();
+  mockCsCaseCounts.mockReset();
+  mockCsCaseCounts.mockResolvedValue({ counts: {} });
   mockGetSalesOrder.mockReset();
   mockGetSalesOrders.mockResolvedValue({
     data: [
@@ -1434,6 +1441,7 @@ it('CS 관리에서는 과거 주문번호를 기간 제한 없이 찾는다', a
       keyword: '20261127-1001',
       keywordType: 'all',
       csExactOrderNoFirst: true,
+      include: 'work',
       limit: 20,
       offset: 0,
     });
@@ -1454,6 +1462,151 @@ it('CS 관리에서는 과거 주문번호를 기간 제한 없이 찾는다', a
   expect(items[0].textContent).toContain('받는분');
   expect(items[0].textContent).toContain('010-1111-2222');
   expect(items[0].textContent).toContain('자사몰');
+});
+
+it('상자 부가 조회가 실패해도 기본 주문 결과를 다시 읽고 실패를 알린다', async () => {
+  mockGetSalesOrders.mockRejectedValueOnce(
+    new CustomError({ message: 'work unavailable', statusCode: 500 })
+  );
+  showSearch(true);
+
+  fireEvent.change(screen.getByLabelText('검색어'), {
+    target: { value: '20261127-1001' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+
+  const results = await screen.findByRole('list', {
+    name: 'CS 주문 검색 결과',
+  });
+  expect(within(results).getByRole('link', { name: /1001/ })).toBeTruthy();
+  expect(within(results).getByText(/출고 정보를 읽지 못했어요/)).toBeTruthy();
+  expect(mockSearchSalesOrders).toHaveBeenCalledTimes(2);
+  expect(mockSearchSalesOrders.mock.calls[0][0]).toEqual(
+    expect.objectContaining({ include: 'work' })
+  );
+  expect(mockSearchSalesOrders.mock.calls[1][0]).toEqual(
+    expect.objectContaining({ include: undefined })
+  );
+});
+
+it('주문 검색이 권한 거절이면 기본 주문을 다시 요청하지 않는다', async () => {
+  mockGetSalesOrders.mockRejectedValue(
+    new CustomError({ message: 'Forbidden', statusCode: 403 })
+  );
+  showSearch(true, true);
+
+  fireEvent.change(screen.getByLabelText('검색어'), {
+    target: { value: '20261127-1001' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+
+  expect((await screen.findByRole('alert')).textContent).toContain(
+    '주문을 찾지 못했어요.'
+  );
+  expect(mockSearchSalesOrders).toHaveBeenCalledTimes(1);
+});
+
+it('관리 검색의 부가 조회와 기본 조회가 모두 실패하면 두 번만 요청한다', async () => {
+  mockGetSalesOrders.mockRejectedValue(
+    new CustomError({ message: 'Unavailable', statusCode: 500 })
+  );
+  showSearch(true, true);
+
+  fireEvent.change(screen.getByLabelText('검색어'), {
+    target: { value: '20261127-1001' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+
+  expect((await screen.findByRole('alert')).textContent).toContain(
+    '주문을 찾지 못했어요.'
+  );
+  expect(mockSearchSalesOrders).toHaveBeenCalledTimes(2);
+});
+
+it('CS 건수 조회가 실패해도 주문 결과는 남고 건수를 못 읽었다고 알린다', async () => {
+  const gate = jest.spyOn(readGateHooks, 'useReadGate').mockReturnValue({
+    enabled: true,
+    pending: false,
+    failed: false,
+    hiddenReason: null,
+  });
+  mockCsCaseCounts.mockRejectedValueOnce(new Error('case count unavailable'));
+
+  try {
+    showSearch(true);
+    fireEvent.change(screen.getByLabelText('검색어'), {
+      target: { value: '20261127-1001' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+
+    const results = await screen.findByRole('list', {
+      name: 'CS 주문 검색 결과',
+    });
+    expect(within(results).getByRole('link', { name: /1001/ })).toBeTruthy();
+    expect(
+      await within(results).findByText('CS 건수를 읽지 못했어요.')
+    ).toBeTruthy();
+    expect(mockCsCaseCounts).toHaveBeenCalledTimes(1);
+    expect(mockCsCaseCounts).toHaveBeenCalledWith(['so-1']);
+  } finally {
+    gate.mockRestore();
+  }
+});
+
+it('CS 건수 조회에서 서버 권한 거절을 받으면 필요한 권한을 알려 준다', async () => {
+  const gate = jest.spyOn(readGateHooks, 'useReadGate').mockReturnValue({
+    enabled: true,
+    pending: false,
+    failed: false,
+    hiddenReason: null,
+  });
+  mockCsCaseCounts.mockRejectedValue(
+    new CustomError({ message: 'Forbidden', statusCode: 403 })
+  );
+
+  try {
+    showSearch(true, true);
+    fireEvent.change(screen.getByLabelText('검색어'), {
+      target: { value: '20261127-1001' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+
+    const results = await screen.findByRole('list', {
+      name: 'CS 주문 검색 결과',
+    });
+    expect(
+      await within(results).findByText(/필요한 권한: CS 문의 조회/)
+    ).toBeTruthy();
+    expect(within(results).queryByText('CS 건수를 읽지 못했어요.')).toBeNull();
+    expect(mockCsCaseCounts).toHaveBeenCalledTimes(1);
+  } finally {
+    gate.mockRestore();
+  }
+});
+
+it('CS 문의 조회 권한이 없으면 건수 요청을 보내지 않고 필요한 권한을 보여 준다', async () => {
+  const gate = jest.spyOn(readGateHooks, 'useReadGate').mockReturnValue({
+    enabled: false,
+    pending: false,
+    failed: false,
+    hiddenReason: 'CS 문의 조회 권한이 있어야 보입니다',
+  });
+
+  try {
+    showSearch(true);
+    fireEvent.change(screen.getByLabelText('검색어'), {
+      target: { value: '20261127-1001' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+
+    const results = await screen.findByRole('list', {
+      name: 'CS 주문 검색 결과',
+    });
+    expect(within(results).getByText(/필요한 권한: CS 문의 조회/)).toBeTruthy();
+    expect(mockCsCaseCounts).not.toHaveBeenCalled();
+  } finally {
+    gate.mockRestore();
+  }
 });
 
 it('판매주문 상태를 날짜·검색어와 함께 서버에 전달하고 검색 전에는 요청하지 않는다', async () => {
@@ -1744,6 +1897,7 @@ it('CS 관리에서 오늘 범위를 직접 선택하면 날짜 검색을 적용
       endDate: end.value,
       unshippedOnly: true,
       missingWaybillOnly: true,
+      include: 'work',
       limit: 20,
       offset: 0,
     });
@@ -1779,6 +1933,7 @@ it('빠른 기간을 고른 뒤 찾기를 눌렀을 때만 그 범위로 조회�
       endDate: range.endDate,
       unshippedOnly: true,
       missingWaybillOnly: true,
+      include: 'work',
       limit: 20,
       offset: 0,
     });
@@ -1836,6 +1991,7 @@ it('CS 관리의 판매처 조건을 실제 주문 조회에 전달한다', asyn
       keywordType: 'all',
       channels: ['naver'],
       csExactOrderNoFirst: true,
+      include: 'work',
       limit: 20,
       offset: 0,
     });

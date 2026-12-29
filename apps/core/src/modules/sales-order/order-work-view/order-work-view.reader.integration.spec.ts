@@ -94,6 +94,28 @@ describeIfDb('OrderWorkViewReader (DB integration, rollback-only)', () => {
     await client.end();
   });
 
+  it('출고한 상자의 발송 시각을 목록용 상자 정보에 싣는다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const reader = new OrderWorkViewReader(ambientDbService(tx));
+      const { warehouseId } = await seedWarehouseWithZone(tx);
+      const { holderId } = await seedHolder(tx);
+      const { skuId } = await seedSku(tx, holderId);
+      const orderId = await seedOrder(tx);
+      const line = await seedLine(tx, orderId, 1);
+      const foId = await seedFulfillment(tx, orderId, warehouseId);
+      const itemId = await seedItem(tx, { foId, salesOrderId: orderId, lineId: line.id, skuId });
+      const boxId = await seedBox(tx, warehouseId, 'shipped');
+      const shippedAt = new Date('2026-12-28T03:00:00.000Z');
+
+      await seedBoxLine(tx, boxId, itemId, skuId, 1);
+      await tx.update(wmsTables.shipments).set({ shippedAt }).where(eq(wmsTables.shipments.id, boxId));
+
+      const [work] = await reader.forOrders([orderId], tx);
+
+      expect(work.boxes).toEqual([expect.objectContaining({ shippedAt: shippedAt.toISOString() })]);
+    });
+  });
+
   it('나눠진 상자·합포장·굳힌 구성·미매칭·발송 시도를 주문별로 모은다', async () => {
     await inRollbackTx(db, async (tx) => {
       const reader = new OrderWorkViewReader(ambientDbService(tx));
