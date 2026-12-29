@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
 import { usePermissionCheck } from '@/hooks/use-permission';
+import type { DescriptionLayout } from '@/lib/services/products/products-detail.types';
 import { useHoldReopen } from '../../../product-editor/lib/hold-reopen';
 import { useReportWork, type ReportWork } from '../../../use-report-work';
 import { AiDraftButton, MAX_AI_DRAFT_IMAGES } from './ai-draft-button';
@@ -46,9 +47,14 @@ type Props = {
   onOpenChange: (open: boolean) => void;
   initialValue: string;
   initialInfo: ProductInfoDraft;
+  initialLayout: DescriptionLayout;
   primaryImageFileId?: string | null;
   productName?: string;
-  onSave: (value: string, info: ProductInfoDraft) => void;
+  onSave: (
+    value: string,
+    info: ProductInfoDraft,
+    layout: DescriptionLayout
+  ) => void;
   pending: boolean;
   onWorkChange?: ReportWork;
   searchKeywords?: SearchKeywords;
@@ -60,6 +66,7 @@ export function ProductDescriptionFocusEditor({
   onOpenChange,
   initialValue,
   initialInfo,
+  initialLayout,
   primaryImageFileId = null,
   productName,
   onSave,
@@ -70,6 +77,7 @@ export function ProductDescriptionFocusEditor({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [draft, setDraft] = useState(initialValue);
   const [info, setInfo] = useState(initialInfo);
+  const [layout, setLayout] = useState(initialLayout);
   const [aiFilled, setAiFilled] = useState<ProductInfoDraftKey[]>([]);
   const [keywords, setKeywords] = useState<string[]>([]);
   const [isDrafting, setIsDrafting] = useState(false);
@@ -89,6 +97,7 @@ export function ProductDescriptionFocusEditor({
 
     setDraft(initialValue);
     setInfo(initialInfo);
+    setLayout(initialLayout);
     setAiFilled([]);
     setKeywords([]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -151,6 +160,7 @@ export function ProductDescriptionFocusEditor({
     (isDrafting ||
       isUploading ||
       normalizedDraft !== initialValue ||
+      layout !== initialLayout ||
       infoChanged);
 
   useReportWork(onWorkChange, dirty ? 'unsaved' : 'settled');
@@ -267,7 +277,7 @@ export function ProductDescriptionFocusEditor({
           <Button
             size="sm"
             disabled={pending || isBlocked}
-            onClick={() => onSave(draft, info)}
+            onClick={() => onSave(draft, info, layout)}
           >
             <Save data-icon="inline-start" />
             {pending ? '저장 중...' : '저장'}
@@ -359,6 +369,8 @@ export function ProductDescriptionFocusEditor({
             {draft.trim().length > 0 ? (
               <ProductDescriptionPreview
                 value={draft}
+                layout={layout}
+                onLayoutChange={setLayout}
                 primaryImageFileId={primaryImageFileId}
                 info={info}
               />

@@ -245,6 +245,7 @@ export class ProductMastersService {
         draftOwnerId: ownerId,
         createdBy: ownerId,
         status: 'draft' as const,
+        descriptionLayout: 'photo' as const,
       };
 
       const [version] = await tx.insert(productMasterVersions).values(versionData).returning();

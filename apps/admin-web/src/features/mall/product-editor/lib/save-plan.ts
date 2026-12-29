@@ -109,6 +109,7 @@ export function toVersionDetail(version: MasterVersionDetailDto) {
     fulfillmentKind: version.fulfillmentKind ?? null,
     shippingGroupCode: version.shippingGroupCode ?? null,
     productInfo: version.productInfo ?? null,
+    descriptionLayout: version.descriptionLayout ?? null,
   };
 }
 
@@ -133,6 +134,7 @@ export function toEditorBasics(version: MasterVersionDetailDto): EditorBasics {
     additionalImageFileIds,
     description: version.description,
     descriptionHtml: version.descriptionHtml,
+    descriptionLayout: version.descriptionLayout ?? null,
   };
 }
 

@@ -40,6 +40,7 @@ jest.mock('@/lib/services/products/use-product-detail', () => ({
       name: '젤',
       description: mockDescription,
       descriptionHtml: null,
+      descriptionLayout: null,
       brand: null,
       productInfo: null,
       images: [],

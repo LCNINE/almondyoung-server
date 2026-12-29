@@ -1,0 +1,1 @@
+ALTER TABLE "product_master_versions" ADD COLUMN "description_layout" varchar(20);

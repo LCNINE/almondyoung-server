@@ -292,6 +292,12 @@ describe('listChanges', () => {
     });
   });
 
+  it('상세설명 모양만 바꿔도 바뀐 점으로 알려 준다', () => {
+    expect(changesOf({ ...before, descriptionLayout: 'photo' })).toEqual([
+      { label: '상세설명 모양', before: '지금', after: '사진 중심' },
+    ]);
+  });
+
   it('화면에서 고칠 수 없는 구매 제한과 태그도 빠뜨리지 않는다', () => {
     const version = versionFixture({
       maxQuantity: 3,

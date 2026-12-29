@@ -1588,6 +1588,7 @@ export class ProductVersionsService {
         'seoDescription',
         'seoKeywords',
         'descriptionHtml',
+        'descriptionLayout',
         'status',
         'isWholesaleOnly',
         'hideMembershipPriceForNonMembers',

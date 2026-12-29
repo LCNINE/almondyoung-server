@@ -12,6 +12,7 @@ import { cn } from "@lib/utils"
 import { Button } from "@/components/ui/button"
 import { useIntersection } from "@/hooks/use-intersection"
 import { ProductDescriptionLayout } from "./product-description-layout"
+import { ProductDescriptionMarkdown } from "./product-description-markdown"
 import { shouldShowFloatingCollapse } from "./floating-collapse"
 import { optimizeDescriptionHtmlImages } from "./description-html-images"
 import { bottomDetail } from "../paper-preview/template-addendum"
@@ -36,6 +37,7 @@ type Props = {
   /** 어드민 상세설명 에디터가 저장하는 마크다운 (최우선) */
   description?: string
   descriptionHtml?: string
+  descriptionLayout?: "photo" | null
   detailImages: string[]
   productName: string
   primaryImage?: string | null
@@ -65,6 +67,7 @@ export function ProductDetailInfo({
   productInfo,
   description,
   descriptionHtml,
+  descriptionLayout,
   detailImages,
   productName,
   primaryImage,
@@ -141,11 +144,18 @@ export function ProductDetailInfo({
           {bottom === "markdown" && description ? (
             <section>
               <h4 className="sr-only">{t("detailSrTitle")}</h4>
-              <ProductDescriptionLayout
-                markdown={description}
-                imageAltFallback={productName}
-                primaryImage={primaryImage}
-              />
+              {descriptionLayout === "photo" ? (
+                <ProductDescriptionLayout
+                  markdown={description}
+                  imageAltFallback={productName}
+                  primaryImage={primaryImage}
+                />
+              ) : (
+                <ProductDescriptionMarkdown
+                  markdown={description}
+                  imageAltFallback={productName}
+                />
+              )}
             </section>
           ) : bottom === "html" ? (
             <section>

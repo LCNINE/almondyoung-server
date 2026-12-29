@@ -151,31 +151,34 @@ it.each(LAYOUT_FIXTURES)(
   }
 );
 
-it('미리보기는 사진 중심으로 시작하고 눌러서 바꾼다', () => {
-  const { container } = render(
+it('저장된 모양으로 그리고, 다른 모양을 누르면 그 값을 알린다', () => {
+  const onLayoutChange = jest.fn();
+  const preview = (layout: 'photo' | null) => (
     <ProductDescriptionPreview
       value={DESCRIPTION}
+      layout={layout}
+      onLayoutChange={onLayoutChange}
       primaryImageFileId={null}
       info={INFO}
     />
   );
-  const photoButton = screen.getByRole('button', { name: '사진 중심' });
-  const currentButton = screen.getByRole('button', { name: '지금' });
+  const pressed = (name: string) =>
+    screen.getByRole('button', { name }).getAttribute('aria-pressed');
+  const { container, rerender } = render(preview(null));
 
-  expect(photoButton.getAttribute('aria-pressed')).toBe('true');
-  expect(currentButton.getAttribute('aria-pressed')).toBe('false');
-  expect(layoutOf(container)).not.toBeNull();
-
-  fireEvent.click(currentButton);
-
-  expect(currentButton.getAttribute('aria-pressed')).toBe('true');
-  expect(photoButton.getAttribute('aria-pressed')).toBe('false');
+  expect(pressed('지금')).toBe('true');
+  expect(pressed('사진 중심')).toBe('false');
   expect(layoutOf(container)).toBeNull();
 
-  fireEvent.click(photoButton);
+  fireEvent.click(screen.getByRole('button', { name: '사진 중심' }));
+  expect(onLayoutChange).toHaveBeenLastCalledWith('photo');
 
-  expect(photoButton.getAttribute('aria-pressed')).toBe('true');
+  rerender(preview('photo'));
+  expect(pressed('사진 중심')).toBe('true');
   expect(layoutOf(container)).not.toBeNull();
+
+  fireEvent.click(screen.getByRole('button', { name: '지금' }));
+  expect(onLayoutChange).toHaveBeenLastCalledWith(null);
 });
 
 it.each([...LAYOUT_FIXTURES, ...UNCHANGED_FIXTURES])(
@@ -213,12 +216,11 @@ it('사진 중심 미리보기는 대표 사진과 접어 둔 상품정보를 �
   const { container } = render(
     <ProductDescriptionPreview
       value={DESCRIPTION}
+      layout="photo"
       primaryImageFileId={PRIMARY}
       info={{ brand: '아몬드', productInfo: { origin: '대한민국' } }}
     />
   );
-
-  fireEvent.click(screen.getByRole('button', { name: '사진 중심' }));
 
   const info = screen.getByText('상품정보').closest('details');
 
