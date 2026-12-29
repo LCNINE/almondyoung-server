@@ -79,7 +79,7 @@ export function periodStart(
     case 'today':
       return today;
     case 'week':
-      day.setDate(day.getDate() - 7);
+      day.setDate(day.getDate() - 6);
       return dateKeyOf(day);
     case 'month':
       return dateKeyOf(subMonths(day, 1));

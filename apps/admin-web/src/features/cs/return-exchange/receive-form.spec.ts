@@ -75,6 +75,28 @@ describe('반품 입고처리 칸', () => {
     ).toBe(4);
   });
 
+  it('불량을 늘려도 보류를 밀어내지 않고, 함께 되살릴 때는 보류를 먼저 살린다', () => {
+    const v = view([item('a', 2, 2)]);
+    const held = editReceiveEntry(v, startReceiveForm(v), 'a', { held: 1 });
+
+    expect(editReceiveEntry(v, held, 'a', { rejected: 2 }).a).toEqual({
+      received: 0,
+      rejected: 1,
+      held: 1,
+    });
+    expect(
+      editReceiveEntry(v, startReceiveForm(v), 'a', { rejected: 2, held: 1 }).a
+    ).toEqual({ received: 0, rejected: 1, held: 1 });
+  });
+
+  it('이미 온 수량을 도착 요청에 함께 싣는다', () => {
+    const v = view([item('a', 4, 2)]);
+
+    expect(arrivalItems(v, startReceiveForm(v))).toEqual([
+      { customerReturnItemId: 'a', quantity: 2, knownArrivedQty: 2 },
+    ]);
+  });
+
   it('하나라도 덜 오면 모든 불량과 보류가 0 이 된다', () => {
     const v = view([item('a', 2), item('b', 1)]);
     const marked = editReceiveEntry(v, startReceiveForm(v), 'b', {
@@ -84,9 +106,9 @@ describe('반품 입고처리 칸', () => {
 
     expect(form.b).toEqual({ received: 1, rejected: 0, held: 0 });
     expect(receiveOutcome(v, form)).toBe('short');
-    expect(arrivalItems(form)).toEqual([
-      { customerReturnItemId: 'a', quantity: 1 },
-      { customerReturnItemId: 'b', quantity: 1 },
+    expect(arrivalItems(v, form)).toEqual([
+      { customerReturnItemId: 'a', quantity: 1, knownArrivedQty: 0 },
+      { customerReturnItemId: 'b', quantity: 1, knownArrivedQty: 0 },
     ]);
   });
 
@@ -101,7 +123,7 @@ describe('반품 입고처리 칸', () => {
     const v = view([item('a', 2, 2)]);
     const form = startReceiveForm(v);
 
-    expect(arrivalItems(form)).toEqual([]);
+    expect(arrivalItems(v, form)).toEqual([]);
     expect(receiveOutcome(v, form)).toBe('refund');
     expect(inspectionItems(v, form)).toEqual([
       { customerReturnItemId: 'a', accepted: 2, rejected: 0, held: 0 },
@@ -113,7 +135,7 @@ describe('반품 입고처리 칸', () => {
     const form = editReceiveEntry(v, startReceiveForm(v), 'a', { rejected: 3 });
 
     expect(receiveOutcome(v, form)).toBe('refund');
-    expect(arrivalItems(form)).toEqual([]);
+    expect(arrivalItems(v, form)).toEqual([]);
     expect(inspectionItems(v, form)).toEqual([
       { customerReturnItemId: 'a', accepted: 0, rejected: 2, held: 0 },
       { customerReturnItemId: 'b', accepted: 0, rejected: 0, held: 0 },

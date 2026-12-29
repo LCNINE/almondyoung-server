@@ -38,6 +38,7 @@ export type ReceiveBox = {
 export type ReadyBox = ReceiveBox & { view: CustomerReturnView };
 
 export const UNKNOWN_RESULT = '결과를 확인하지 못했어요. 다시 눌러 주세요';
+export const NOT_RECEIVED = '입고처리하지 못했어요. 다시 확인해 주세요';
 const RECEIPT_CHANGED =
   '그사이 도착 수량이 바뀌었어요. 확인하고 다시 적어 주세요';
 
@@ -95,9 +96,15 @@ export function readAgain(
 ): ReceiveBox {
   const next: ReadyBox = { ...box, phase: 'ready', view };
 
-  if (!box.view) return { ...next, form: startReceiveForm(view) };
+  if (!canReceive(view.status)) {
+    return {
+      ...next,
+      command: null,
+      error: box.error === NOT_RECEIVED ? null : box.error,
+    };
+  }
 
-  if (!canReceive(view.status)) return { ...next, command: null };
+  if (!box.view) return recall({ ...next, form: startReceiveForm(view) });
 
   if (sameReceipt(box, view)) {
     return { ...next, error: box.command ? UNKNOWN_RESULT : box.error };
@@ -109,25 +116,18 @@ export function readAgain(
     remembered: box.remembered ?? box.form,
     idempotencyKey: crypto.randomUUID(),
     command: null,
-    error: box.error ?? RECEIPT_CHANGED,
+    error: RECEIPT_CHANGED,
   });
 }
 
-export function recordArrived(
-  box: ReceiveBox,
-  view: CustomerReturnView
-): ReceiveBox {
-  return {
-    ...box,
-    view,
-    form: Object.fromEntries(
-      Object.entries(box.form).map(([id, entry]) => [
-        id,
-        { ...entry, received: 0 },
-      ])
-    ),
-    command: box.command && { ...box.command, arrival: null },
-  };
+const hasMarks = (form: ReceiveForm) =>
+  Object.values(form).some(({ rejected, held }) => rejected > 0 || held > 0);
+
+/** 덜 온 채 기록한 반품 — 적어 둔 불량·보류만 남기고 수량은 다음에 새로 읽어 채운다 */
+export function boxAfterShort(box: ReceiveBox): ReceiveBox | null {
+  return box.remembered && hasMarks(box.remembered)
+    ? { ...newBox(), remembered: box.remembered }
+    : null;
 }
 
 export function editBox(
@@ -137,15 +137,23 @@ export function editBox(
 ): ReceiveBox {
   if (!box.view) return box;
 
+  const form = editReceiveEntry(box.view, box.form, itemId, change);
+
   return recall({
     ...box,
     view: box.view,
-    form: editReceiveEntry(box.view, box.form, itemId, change),
+    form,
+    remembered:
+      box.remembered ?? (shortQty(box.view, form) > 0 ? box.form : null),
   });
 }
 
 export function toCommand(box: ReadyBox, warehouse: Warehouse | null): Command {
-  const items = arrivalItems(box.form);
+  const items = arrivalItems(box.view, box.form);
+  const inspection =
+    receiveOutcome(box.view, box.form) === 'short'
+      ? null
+      : { items: inspectionItems(box.view, box.form) };
 
   return {
     warehouse,
@@ -155,11 +163,9 @@ export function toCommand(box: ReadyBox, warehouse: Warehouse | null): Command {
             warehouseId: warehouse?.id ?? '',
             items,
             idempotencyKey: box.idempotencyKey,
+            ...(inspection && { inspection: inspection.items }),
           }
         : null,
-    inspection:
-      receiveOutcome(box.view, box.form) === 'short'
-        ? null
-        : { items: inspectionItems(box.view, box.form) },
+    inspection,
   };
 }

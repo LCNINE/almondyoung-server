@@ -21,7 +21,7 @@ describe('CS board columns the viewer cannot read', () => {
     client.setQueryData(['review', 'daily', range], series(100));
     client.setQueryData(['business-licenses', 'daily', range], series(0));
     const zero = { pending: 0, preparing: 0, shipping: 0, delivered: 0, externalShipped: 0, cancelled: 0, total: 0 };
-    client.setQueryData(['orders', 'stats', 'daily', range], { series: [{ bucket: range.to, ...zero, return: 0 }] });
+    client.setQueryData(['orders', 'stats', 'daily', range], { series: [{ bucket: range.to, ...zero, return: 4 }] });
     try {
       return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(CsBoard)));
     } finally {
@@ -42,11 +42,12 @@ describe('CS board columns the viewer cannot read', () => {
     expect(html).toMatch(/>100</);
   });
 
-  it('반품 열은 상태와 기간을 모두 연 반품 목록으로 가고, 교환 열은 없다 (K8 PR 10)', () => {
+  it('반품 열은 건수만 보이고 목록으로 가지 않으며, 교환 열은 없다', () => {
     const html = render(['analytics.report.read', 'cs.inquiry.read', 'cs.review.read', 'order.order.read', 'customer.profile.read']);
     expect(html).toContain('반품 신청');
     expect(html).not.toContain('교환');
-    expect(html).toContain('href="/cs/return-exchange?bucket=all&amp;period=all"');
+    expect(html).toMatch(/<span[^>]*>4<\/span>/);
+    expect(html).not.toContain('/cs/return-exchange');
   });
 });
 

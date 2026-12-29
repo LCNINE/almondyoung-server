@@ -69,11 +69,13 @@ export function editReceiveEntry(
 
   if (!item) return form;
 
-  const wanted = { ...entryOf(form, itemId), ...change };
+  const current = entryOf(form, itemId);
+  const wanted = { ...current, ...change };
   const received = clamp(wanted.received, remainingQty(view, item));
   const arrived = item.arrivedQty + received;
-  const rejected = clamp(wanted.rejected, arrived);
-  const held = clamp(wanted.held, arrived - rejected);
+  const onlyHeld = change.held !== undefined && change.rejected === undefined;
+  const held = clamp(wanted.held, arrived - (onlyHeld ? current.rejected : 0));
+  const rejected = clamp(wanted.rejected, arrived - held);
   const next = { ...form, [itemId]: { received, rejected, held } };
 
   if (shortQty(view, next) === 0) return next;
@@ -91,7 +93,7 @@ export function receiveOutcome(
   form: ReceiveForm
 ): ReceiveOutcome {
   if (shortQty(view, form) > 0) {
-    return arrivalItems(form).length > 0 ? 'short' : 'none';
+    return arrivalItems(view, form).length > 0 ? 'short' : 'none';
   }
 
   if (Object.values(form).some((entry) => entry.held > 0)) return 'held';
@@ -102,14 +104,16 @@ export function receiveOutcome(
 }
 
 export function arrivalItems(
+  view: CustomerReturnView,
   form: ReceiveForm
 ): RecordCustomerReturnArrivalBody['items'] {
-  return Object.entries(form)
-    .filter(([, entry]) => entry.received > 0)
-    .map(([customerReturnItemId, entry]) => ({
-      customerReturnItemId,
-      quantity: entry.received,
-    }));
+  return returnItems(view)
+    .map((item) => ({
+      customerReturnItemId: item.id,
+      quantity: entryOf(form, item.id).received,
+      knownArrivedQty: item.arrivedQty,
+    }))
+    .filter(({ quantity }) => quantity > 0);
 }
 
 export function inspectionItems(

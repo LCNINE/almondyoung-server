@@ -17,11 +17,12 @@ import {
   type ReceiveOutcome,
 } from '../../receive-form';
 import {
+  boxAfterShort,
   editBox,
   isReceivable,
   newBox,
+  NOT_RECEIVED,
   readAgain,
-  recordArrived,
   reopenBox,
   toCommand,
   UNKNOWN_RESULT,
@@ -38,6 +39,8 @@ export type ReceiveTarget = {
   customerName: string | null;
   kind: CustomerReturnKind;
 };
+
+const HANGUL = /[가-힣]/;
 
 function isRejected(status: number | null): boolean {
   return status !== null && status >= 400 && status < 500 && status !== 408;
@@ -123,26 +126,33 @@ export function useReceiveReturns(
     patch(id, (current) => current);
 
     try {
-      if (command.arrival) {
-        const arrived = await arrival.mutateAsync({
-          id,
-          body: command.arrival,
-        });
-        patch(id, (current) => recordArrived(current, arrived));
-      }
+      const arrived = command.arrival
+        ? await arrival.mutateAsync({ id, body: command.arrival })
+        : null;
 
-      if (command.inspection) {
+      // 검수를 함께 받지 못하는 옛 core 는 도착만 적고 arrived 로 답한다
+      if (command.inspection && (!arrived || arrived.status === 'arrived')) {
         await inspection.mutateAsync({ id, body: command.inspection });
       }
 
-      sentReceives.delete(id);
+      const kept = command.inspection ? null : boxAfterShort(box);
+
+      if (kept) {
+        sentReceives.set(id, kept);
+      } else {
+        sentReceives.delete(id);
+      }
 
       return true;
     } catch (error) {
       const { status, message } = parseServerError(error);
 
       if (isRejected(status)) {
-        patch(id, (current) => ({ ...current, command: null, error: message }));
+        patch(id, (current) => ({
+          ...current,
+          command: null,
+          error: HANGUL.test(message) ? message : NOT_RECEIVED,
+        }));
         void queryClient.invalidateQueries({
           queryKey: customerReturnQueryKeys.receivingWarehouses(id),
         });
