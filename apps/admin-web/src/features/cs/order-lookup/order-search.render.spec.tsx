@@ -1206,8 +1206,25 @@ it('날짜만으로 0건이면 기본 조건 해제 대신 최근 30일로 넓�
     expect.objectContaining({
       startDate: month.startDate,
       endDate: month.endDate,
+      unshippedOnly: true,
+      missingWaybillOnly: true,
     })
   );
+
+  // 넓혀도 0건이면 그때 남은 조건을 풀고, 넓힌 기간은 그대로 둔다.
+  fireEvent.click(
+    await screen.findByRole('button', { name: '기본 조건 빼고 다시 찾기' })
+  );
+  await waitFor(() => expect(mockSearchSalesOrders).toHaveBeenCalledTimes(3));
+  const relaxed = mockSearchSalesOrders.mock.calls[2][0];
+  expect(relaxed).toEqual(
+    expect.objectContaining({
+      startDate: month.startDate,
+      endDate: month.endDate,
+    })
+  );
+  expect(relaxed.unshippedOnly).not.toBe(true);
+  expect(relaxed.missingWaybillOnly).not.toBe(true);
 });
 
 it('주문일 한쪽만 적용해도 걸린 조건에 보이고 해제할 수 있다', async () => {

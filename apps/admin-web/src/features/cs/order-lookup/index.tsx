@@ -616,15 +616,18 @@ export function CsOrderSearch({
       endDate:
         range?.endDate ?? (search.defaultWeek ? undefined : search.endDate),
       defaultWeek: false,
-      unshippedOnly: false,
-      missingWaybillOnly: false,
+      // 기간만 넓힐 때는 미발송·송장 미입력을 그대로 둔다.
+      unshippedOnly: range ? search.unshippedOnly : false,
+      missingWaybillOnly: range ? search.missingWaybillOnly : false,
     };
 
     if (!applySearch(next, 'chip')) return;
 
     setDefaultWeek(false);
-    setDefaultUnshipped(false);
-    setDefaultMissingWaybill(false);
+    if (!range) {
+      setDefaultUnshipped(false);
+      setDefaultMissingWaybill(false);
+    }
     if (range) {
       setStartDate(range.startDate);
       setEndDate(range.endDate);
