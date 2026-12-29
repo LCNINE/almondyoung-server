@@ -52,6 +52,11 @@ export function discardCsDraftsOnSignout(): void {
   }
 }
 
+/** 세션이 이미 끝났다. 이때 이동을 막으면 끝난 화면과 적던 글이 그대로 남는다. */
+export function isLeavingAfterSignout(): boolean {
+  return leavingAfterSignout;
+}
+
 export function writableCsDraftStorage(userId: string): Storage | null {
   if (leavingAfterSignout) return null;
   try {
