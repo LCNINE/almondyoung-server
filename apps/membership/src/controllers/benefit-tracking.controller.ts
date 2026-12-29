@@ -16,16 +16,8 @@ export class BenefitTrackingController {
   @MembershipInternalAuth()
   @Post('internal/record')
   async recordDiscount(@Body() dto: RecordDiscountDto) {
-    try {
-      await this.benefitTrackingService.recordDiscount(dto);
-      return { success: true, message: 'Discount recorded' };
-    } catch (error: any) {
-      // 멱등성: 중복 처리는 성공으로 간주
-      if (error.message?.includes('Duplicate')) {
-        return { success: true, message: 'Already recorded' };
-      }
-      throw error;
-    }
+    await this.benefitTrackingService.recordDiscount(dto);
+    return { success: true, message: 'Discount recorded' };
   }
 
   /**
@@ -36,19 +28,8 @@ export class BenefitTrackingController {
   @MembershipInternalAuth()
   @Post('internal/cancel')
   async cancelDiscount(@Body('orderId') orderId: string) {
-    try {
-      await this.benefitTrackingService.cancelDiscount(orderId);
-      return { success: true, message: 'Discount cancelled' };
-    } catch (error: any) {
-      // CTO 스타일: 서비스에서 던진 Error를 HTTP 응답으로 변환
-      if (error.message?.includes('not found')) {
-        throw new Error('해당 주문의 할인 기록을 찾을 수 없습니다');
-      }
-      if (error.message?.includes('already')) {
-        return { success: true, message: 'Already cancelled' };
-      }
-      throw error;
-    }
+    await this.benefitTrackingService.cancelDiscount(orderId);
+    return { success: true, message: 'Discount cancelled' };
   }
 
   /**
