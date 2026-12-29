@@ -1193,6 +1193,41 @@ it('다른 주문을 열면 이전 주문의 보류 창이 따라오지 않고 �
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
+it('보류 입력과 전송 중 상태를 상위 주문 전환 가드에 알린다', async () => {
+  mockPermissions.push('fulfillment.order.hold');
+  mockShipments.mockReturnValue({
+    data: [draft({ id: 'box-a', fulfillmentOrderIds: ['fo-1'] })],
+    isPending: false,
+    isError: false,
+    refetch: jest.fn(),
+  });
+  const onDialogStateChange = jest.fn();
+
+  render(
+    <OrderFulfillmentSection
+      orderId="so-a"
+      orderNo="AY-A"
+      fulfillmentOrder={{ id: 'fo-1', status: 'shipped' }}
+      onDialogStateChange={onDialogStateChange}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '보류하기·풀기' }));
+  await waitFor(() =>
+    expect(onDialogStateChange).toHaveBeenCalledWith({
+      labels: ['보류 사유'],
+      unsettled: false,
+    })
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: '전송 중 검사' }));
+  await waitFor(() =>
+    expect(onDialogStateChange).toHaveBeenCalledWith({
+      labels: ['보류 사유'],
+      unsettled: true,
+    })
+  );
+});
+
 it('보류 요청 중 주문을 바꾸면 원래 주문과 상자를 남기고 접수 연결은 숨긴다', () => {
   mockPermissions.push('fulfillment.order.hold');
   mockShipments.mockImplementation((foId: string) => ({
@@ -1223,11 +1258,9 @@ it('보류 요청 중 주문을 바꾸면 원래 주문과 상자를 남기고 �
   });
   rerender(view('so-a', 'AY-A', 'fo-1'));
   expect(
-    (
-      screen.getByRole('textbox', {
-        name: '보류 메모 검사',
-      }) as HTMLInputElement
-    ).value
+    screen.getByRole<HTMLInputElement>('textbox', {
+      name: '보류 메모 검사',
+    }).value
   ).toBe('작성 중');
   fireEvent.click(screen.getByRole('button', { name: '전송 중 검사' }));
 
@@ -1236,11 +1269,9 @@ it('보류 요청 중 주문을 바꾸면 원래 주문과 상자를 남기고 �
     'so-a 주문번호 AY-A 상자 box-a'
   );
   expect(
-    (
-      screen.getByRole('textbox', {
-        name: '보류 메모 검사',
-      }) as HTMLInputElement
-    ).value
+    screen.getByRole<HTMLInputElement>('textbox', {
+      name: '보류 메모 검사',
+    }).value
   ).toBe('작성 중');
   expect(screen.queryByRole('button', { name: '접수 연결 검사' })).toBeNull();
 

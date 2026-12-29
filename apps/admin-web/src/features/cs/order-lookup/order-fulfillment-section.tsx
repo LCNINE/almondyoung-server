@@ -60,6 +60,7 @@ const BusinessTimelineModal = dynamic(
 );
 
 type SectionVariant = 'card' | 'list';
+export type FulfillmentDialogState = { labels: string[]; unsettled: boolean };
 export type FulfillmentWorkAction =
   | 'split'
   | 'consolidate'
@@ -138,6 +139,7 @@ function FulfillmentShipments({
   activeFulfillmentPendingKey,
   readiness,
   onReadinessChanged,
+  onDialogStateChange,
 }: {
   fo: { id: string };
   orderId: string;
@@ -153,6 +155,7 @@ function FulfillmentShipments({
   activeFulfillmentPendingKey?: string | null;
   readiness?: OrderActionReadinessView;
   onReadinessChanged?: () => void;
+  onDialogStateChange?: (state: FulfillmentDialogState) => void;
 }) {
   const gate = useReadGate(['fulfillment.shipment.read']);
   const query = useFulfillmentShipments(fo.id, { enabled: gate.enabled });
@@ -170,6 +173,7 @@ function FulfillmentShipments({
       activeFulfillmentPendingKey={activeFulfillmentPendingKey}
       readiness={readiness}
       onReadinessChanged={onReadinessChanged}
+      onDialogStateChange={onDialogStateChange}
       query={query}
     />
   );
@@ -394,6 +398,7 @@ function ShipmentLines({
   activeFulfillmentPendingKey,
   readiness,
   onReadinessChanged,
+  onDialogStateChange,
 }: {
   fo: { id: string };
   orderId: string;
@@ -410,6 +415,7 @@ function ShipmentLines({
   activeFulfillmentPendingKey?: string | null;
   readiness?: OrderActionReadinessView;
   onReadinessChanged?: () => void;
+  onDialogStateChange?: (state: FulfillmentDialogState) => void;
 }) {
   const look = LOOK[variant];
   const queryClient = useQueryClient();
@@ -460,6 +466,21 @@ function ShipmentLines({
       holdTarget.retained)
       ? holdTarget
       : null;
+
+  useEffect(() => {
+    onDialogStateChange?.({
+      labels: [
+        visibleHold && '보류 사유',
+        visibleTiering && '할당 순위',
+      ].filter((label): label is string => Boolean(label)),
+      unsettled: Boolean(visibleHold?.unsettled || visibleTiering?.unsettled),
+    });
+  }, [onDialogStateChange, visibleHold, visibleTiering]);
+
+  useEffect(
+    () => () => onDialogStateChange?.({ labels: [], unsettled: false }),
+    [onDialogStateChange]
+  );
   const access = usePermissions();
   const [copyMessage, setCopyMessage] = useState<{
     shipmentId: string;
@@ -824,6 +845,7 @@ export function OrderFulfillmentSection({
   activeFulfillmentPendingKey,
   readiness,
   onReadinessChanged,
+  onDialogStateChange,
 }: {
   orderId: string;
   orderNo: string;
@@ -842,6 +864,7 @@ export function OrderFulfillmentSection({
   activeFulfillmentPendingKey?: string | null;
   readiness?: OrderActionReadinessView;
   onReadinessChanged?: () => void;
+  onDialogStateChange?: (state: FulfillmentDialogState) => void;
 }) {
   const gate = useReadGate(['fulfillment.order.read']);
   const [timelineOpen, setTimelineOpen] = useState(false);
@@ -897,6 +920,7 @@ export function OrderFulfillmentSection({
               activeFulfillmentPendingKey={activeFulfillmentPendingKey}
               readiness={readiness}
               onReadinessChanged={onReadinessChanged}
+              onDialogStateChange={onDialogStateChange}
             />
           </tbody>
         </table>
@@ -923,6 +947,7 @@ export function OrderFulfillmentSection({
           activeFulfillmentPendingKey={activeFulfillmentPendingKey}
           readiness={readiness}
           onReadinessChanged={onReadinessChanged}
+          onDialogStateChange={onDialogStateChange}
         />
         {notes}
       </div>
