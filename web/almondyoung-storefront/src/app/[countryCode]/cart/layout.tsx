@@ -22,7 +22,7 @@ export default async function CartLayout(props: {
     <div className="bg-muted flex min-h-screen flex-col">
       {/* PC 헤더 */}
       <div className="hidden md:block">
-        <MainHeader />
+        <MainHeader showSeasonTheme={false} />
       </div>
 
       {/* 모바일 헤더 */}
