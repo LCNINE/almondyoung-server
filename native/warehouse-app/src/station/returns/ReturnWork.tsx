@@ -1,14 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useApiClient } from '../../core/data/ApiClientProvider';
 import { errorMessage } from '../../core/data/errorMessage';
 import { cn } from '../../core/design/cn';
 import { useHumanKeys, useScanner } from '../../core/hardware/scan/useScanner';
-import {
-  fetchReturn,
-  isUncertainWrite,
-  recordArrival,
-  recordInspection,
-} from '../../domains/customer-returns/api';
 import {
   confirmOutcome,
   KIND_LABEL,
@@ -16,9 +9,6 @@ import {
 } from '../../domains/customer-returns/outcome';
 import { hasPriorArrival } from '../../domains/customer-returns/parcel';
 import {
-  afterArrival,
-  arrivalBody,
-  inspectionBody,
   isComplete,
   markCurrent,
   scanTally,
@@ -33,6 +23,10 @@ import {
   type TallyRow,
 } from '../../domains/customer-returns/tally';
 import type { ReturnView } from '../../domains/customer-returns/types';
+import {
+  useReturnSubmit,
+  type SubmitResult,
+} from '../../domains/customer-returns/useReturnSubmit';
 import {
   useDigitCommands,
   useShowActions,
@@ -67,14 +61,7 @@ const SAID: Record<Mark, string> = {
   held: '보류로 바꿨어요',
 };
 
-type ArrivalBody = Parameters<typeof recordArrival>[2];
-type InspectionBody = Parameters<typeof recordInspection>[2];
-type Pending =
-  | { stage: 'arrival'; body: ArrivalBody; then: 'inspect' | 'short' }
-  | { stage: 'inspection'; body: InspectionBody; view: ReturnView };
 type Armed = 'finish' | 'short' | 'discard' | null;
-
-const arrivalsInFlight = new Map<string, string>();
 
 const STUCK = '다시 읽지 못했어요 — 이 반품을 다시 열어 확인하세요';
 
@@ -95,12 +82,11 @@ export function ReturnWork({
   toList(notice?: ReturnsNotice | null): void;
   onActivity(): void;
 }) {
-  const api = useApiClient();
   const { signal } = useFeedback();
-  const [idempotencyKey] = useState(
-    () => arrivalsInFlight.get(opened.id) ?? crypto.randomUUID()
+  const { view, busy, pending, submit, retry } = useReturnSubmit(
+    opened,
+    warehouseId
   );
-  const [view, setView] = useState(opened);
   const [opening] = useState(() => {
     const first = startTally(opened, firstScan);
     const hidden =
@@ -124,9 +110,7 @@ export function ReturnWork({
   const [choosing, setChoosingState] = useState(false);
   const choosingRef = useRef(false);
   const [armed, setArmed] = useState<Armed>(null);
-  const [pending, setPending] = useState<Pending | null>(null);
   const [stuck, setStuck] = useState(false);
-  const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
   const [alert, setAlert] = useState<{
     message: string;
@@ -373,89 +357,42 @@ export function ReturnWork({
     setArmed('discard');
   };
 
-  const reread = async (error: unknown) => {
-    try {
-      const latest = await fetchReturn(api, view.id);
-      reopen(latest, { text: errorMessage(error), tone: 'error' });
-    } catch {
-      setStuck(true);
-      signal('error');
-    }
-  };
-
-  const fail = async (error: unknown, step: Pending) => {
-    if (isUncertainWrite(error)) {
-      setPending(step);
-      signal('error');
-
-      return;
-    }
-
-    setPending(null);
-    await reread(error);
-  };
-
-  const done = (sent: ReturnView, body: InspectionBody) => {
-    const held = body.items.some((item) => item.held > 0);
-    const hint = putawayHint(body.items);
-    signal('complete');
-    toList({
-      text: `${sent.order.orderNo} 검수까지 끝냈어요 — ${held ? 'CS 확인으로 넘겼어요' : confirmOutcome(sent).done}${hint ? `. ${hint}` : ''}`,
-      tone: 'info',
-    });
-  };
-
-  const send = async (first: Pending) => {
-    if (inFlight.current) return;
-
+  const settle = async (sending: Promise<SubmitResult>) => {
     inFlight.current = true;
-    setBusy(true);
-    setPending(null);
+    const result = await sending;
+    inFlight.current = false;
 
-    let step = first;
-    try {
-      if (step.stage === 'arrival') {
-        let arrived: ReturnView;
-        arrivalsInFlight.set(view.id, step.body.idempotencyKey);
-        try {
-          arrived = await recordArrival(api, view.id, step.body);
-        } catch (error) {
-          await fail(error, step);
-
-          return;
-        } finally {
-          arrivalsInFlight.delete(view.id);
-        }
-
-        const next = afterArrival(tallyRef.current);
-        commit(next);
-        setView(arrived);
-        if (step.then === 'short') {
-          signal('complete');
-          toList({ text: '남은 물건은 CS 가 정해요', tone: 'info' });
-
-          return;
-        }
-
-        step = {
-          stage: 'inspection',
-          body: { items: inspectionBody(arrived, next) },
-          view: arrived,
-        };
+    switch (result.kind) {
+      case 'done': {
+        const held = result.items.some((item) => item.held > 0);
+        const hint = putawayHint(result.items);
+        signal('complete');
+        toList({
+          text: `${result.view.order.orderNo} 검수까지 끝냈어요 — ${held ? 'CS 확인으로 넘겼어요' : confirmOutcome(result.view).done}${hint ? `. ${hint}` : ''}`,
+          tone: 'info',
+        });
+        break;
       }
-
-      try {
-        await recordInspection(api, step.view.id, step.body);
-      } catch (error) {
-        await fail(error, step);
-
-        return;
-      }
-
-      done(step.view, step.body);
-    } finally {
-      inFlight.current = false;
-      setBusy(false);
+      case 'short':
+        signal('complete');
+        toList({ text: '남은 물건은 CS 가 정해요', tone: 'info' });
+        break;
+      case 'uncertain':
+        signal('error');
+        break;
+      case 'rejected':
+        if (result.latest) {
+          reopen(result.latest, {
+            text: errorMessage(result.error),
+            tone: 'error',
+          });
+        } else {
+          setStuck(true);
+          signal('error');
+        }
+        break;
+      case 'ignored':
+        break;
     }
   };
 
@@ -465,7 +402,7 @@ export function ReturnWork({
 
     if (pending) {
       if (pending.stage === 'inspection' || pending.then === 'inspect')
-        void send(pending);
+        void settle(retry());
 
       return;
     }
@@ -479,23 +416,7 @@ export function ReturnWork({
     }
 
     setArmed(null);
-    void send(
-      tallyRef.current.counts.size > 0
-        ? {
-            stage: 'arrival',
-            body: {
-              warehouseId,
-              items: arrivalBody(tallyRef.current),
-              idempotencyKey,
-            },
-            then: 'inspect',
-          }
-        : {
-            stage: 'inspection',
-            body: { items: inspectionBody(view, tallyRef.current) },
-            view,
-          }
-    );
+    void settle(submit(tallyRef.current, 'inspect', commit));
   };
 
   const short = () => {
@@ -504,7 +425,7 @@ export function ReturnWork({
 
     if (pending) {
       if (pending.stage === 'arrival' && pending.then === 'short')
-        void send(pending);
+        void settle(retry());
 
       return;
     }
@@ -519,15 +440,7 @@ export function ReturnWork({
     }
 
     setArmed(null);
-    void send({
-      stage: 'arrival',
-      body: {
-        warehouseId,
-        items: arrivalBody(tallyRef.current),
-        idempotencyKey,
-      },
-      then: 'short',
-    });
+    void settle(submit(tallyRef.current, 'short', commit));
   };
 
   const retryKey =
