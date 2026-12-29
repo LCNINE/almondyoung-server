@@ -2834,6 +2834,7 @@ function CsOrderLookupInner({
                     closed={
                       order.status === 'cancelled' || order.status === 'timeout'
                     }
+                    walletIntentId={order.walletIntentId}
                   />
                 </div>
                 <div hidden={openWork !== 'recipient'}>

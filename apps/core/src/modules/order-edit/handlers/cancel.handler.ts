@@ -30,7 +30,12 @@ import type {
   OrderEditInputOf,
   OrderEditRefusal,
 } from '../order-edit.types';
-import { cancelEffects, uploadedWaybillsOf } from './cancel-effects';
+import {
+  SellmateShippedError,
+  sellmateShippedRefusal,
+  uploadedWaybillsOf,
+} from '../../sales-order/sellmate-waybill/sellmate-shipped-lines';
+import { cancelEffects } from './cancel-effects';
 
 type CancelEdit = OrderEditInputOf<'cancel'>;
 
@@ -200,6 +205,22 @@ export class CancelEditHandler implements DelegatedOrderEditHandler<'cancel'> {
     const waybills = await this.targets.uploadedWaybills(tx, salesOrderId);
     const coreAdded = await this.targets.coreAddedLineIds(tx, salesOrderId, [...planLineIds]);
     const cancelled = new Map(history.cancelledByLine);
+    const uploadedWaybills = uploadedWaybillsOf(
+      planLines
+        .filter((line) => !coreAdded.has(line.salesOrderLineId))
+        .map((line) => {
+          const ordered = lineById.get(line.salesOrderLineId);
+          return {
+            salesOrderLineId: line.salesOrderLineId,
+            productName: ordered?.productName ?? line.salesOrderLineId,
+            quantity: line.quantity,
+            remaining: (ordered?.quantity ?? line.quantity) - (cancelled.get(line.salesOrderLineId) ?? 0),
+          };
+        }),
+      waybills,
+    );
+    const shipped = sellmateShippedRefusal(uploadedWaybills, facts.walletIntentId !== null);
+    if (shipped) return { refusal: { code: 'ORDER_EDIT_SELLMATE_SHIPPED', message: shipped } };
 
     return {
       refusal: null,
@@ -226,20 +247,7 @@ export class CancelEditHandler implements DelegatedOrderEditHandler<'cancel'> {
         coreEstimate: route === 'core' && scope === 'partial' ? coreEstimateOf(facts, planLines) : null,
         livePrints,
         boxesInWork,
-        uploadedWaybills: uploadedWaybillsOf(
-          planLines
-            .filter((line) => !coreAdded.has(line.salesOrderLineId))
-            .map((line) => {
-              const ordered = lineById.get(line.salesOrderLineId);
-              return {
-                salesOrderLineId: line.salesOrderLineId,
-                productName: ordered?.productName ?? line.salesOrderLineId,
-                quantity: line.quantity,
-                remaining: (ordered?.quantity ?? line.quantity) - (cancelled.get(line.salesOrderLineId) ?? 0),
-              };
-            }),
-          waybills,
-        ),
+        uploadedWaybills,
       }),
       // 수기·돈 없는 갈래는 상자 취소를 사람 권한으로 한다. 자사몰 갈래는 커널이 시스템 행위자로 상자를 취소한다
       permissions: (route === 'core' || route === 'free') && needsReopen ? [REOPEN] : [],
@@ -294,7 +302,10 @@ export class CancelEditHandler implements DelegatedOrderEditHandler<'cancel'> {
       });
     } catch (error) {
       if (isKernelRefusal(error)) {
-        throw new OrderEditRefusedError({ code: 'ORDER_EDIT_BLOCKED', message: errorDetail(error) });
+        throw new OrderEditRefusedError({
+          code: error instanceof SellmateShippedError ? 'ORDER_EDIT_SELLMATE_SHIPPED' : 'ORDER_EDIT_BLOCKED',
+          message: errorDetail(error),
+        });
       }
       throw error;
     }

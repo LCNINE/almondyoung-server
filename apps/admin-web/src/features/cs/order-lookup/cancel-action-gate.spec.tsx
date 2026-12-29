@@ -5,7 +5,9 @@ import { CancelActionGate } from './cancel-action-gate';
 
 jest.mock('@/hooks/use-permission', () => ({ usePermissions: jest.fn() }));
 jest.mock('./cancel-preview', () => ({
-  CancelPreview: () => <p>상품 취소 작업 열림</p>,
+  CancelPreview: ({ paymentHref }: { paymentHref?: string }) => (
+    <p data-payment-href={paymentHref ?? ''}>상품 취소 작업 열림</p>
+  ),
 }));
 
 const permissions = usePermissions as jest.Mock;
@@ -67,4 +69,32 @@ it('권한 조회가 끝나기 전에는 요청을 열지 않는다', () => {
       .hasAttribute('disabled')
   ).toBe(true);
   expect(screen.getByText(/권한을 확인 중입니다/)).toBeTruthy();
+});
+
+it.each([
+  [
+    '결제 조회 권한이 있으면',
+    ['payment.payment.read'],
+    'intent-1',
+    '/payments/intent-1',
+  ],
+  ['결제 조회 권한이 없으면', [], 'intent-1', ''],
+  ['결제 번호가 없으면', ['payment.payment.read'], null, ''],
+])('%s 결제 상세 경로를 맞게 넘긴다', (_, extra, walletIntentId, href) => {
+  permissions.mockReturnValue({
+    status: 'ready',
+    permissions: new Set(['order.order.edit', 'order.order.cancel', ...extra]),
+  });
+
+  render(
+    <CancelActionGate
+      orderId={orderId}
+      lines={[]}
+      walletIntentId={walletIntentId}
+    />
+  );
+
+  expect(
+    screen.getByText('상품 취소 작업 열림').getAttribute('data-payment-href')
+  ).toBe(href);
 });

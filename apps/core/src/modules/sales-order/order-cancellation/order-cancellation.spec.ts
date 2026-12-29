@@ -130,6 +130,9 @@ function makeKernel(
     digitalLineIds: jest.fn().mockResolvedValue(new Set<string>()),
     // 이 스펙의 줄은 모두 채널 줄이다 — 돈 없는 취소 갈래는 통합 스펙(order-cancellation.money-free)이 본다
     coreAddedLineIds: jest.fn().mockResolvedValue(new Set<string>()),
+    // 업로드 송장이 있는 주문은 통합 스펙(sellmate-shipped-cancel)이 본다
+    uploadedWaybills: jest.fn().mockResolvedValue([]),
+    lockUploadedWaybills: jest.fn().mockResolvedValue([]),
     hasActivePrintOrder: jest.fn().mockResolvedValue(options.activePrint ?? false),
     cancellationNeedsFollowUp: jest.fn().mockResolvedValue(options.followUp ?? null),
     lockOrderLines: jest.fn().mockResolvedValue({ salesChannel: so.salesChannel, lines: orderLines }),
@@ -214,13 +217,14 @@ describe('OrderCancellation.request', () => {
   });
 
   it('운영자 요청은 precheck → gate → request 순서로, 상계 금액을 precheck 와 request 에 넘긴다', async () => {
-    const { k, cancelRequests, printCancel, callOrder } = makeKernel();
+    const { k, tx, cancelRequests, printCancel, callOrder } = makeKernel();
     await k.request({ ...op, lines, alreadyRefundedAmount: 1000 });
     expect(callOrder).toEqual(['precheck', 'gate', 'request']);
     expect(cancelRequests.precheck).toHaveBeenCalledWith('so', lines, 1000);
     expect(printCancel).toHaveBeenCalledWith('so', 'gate', lines);
     expect(cancelRequests.request).toHaveBeenCalledWith(
       expect.objectContaining({ requester: { kind: 'operator', actorId: 'a' }, alreadyRefundedAmount: 1000 }),
+      tx,
     );
   });
 

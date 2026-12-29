@@ -19,6 +19,12 @@ import { ChannelCancelSettler } from '../channel-cancel-request/channel-cancel-s
 import type { CancelRequestView } from '../channel-cancel-request/channel-cancel-request.types';
 import { errorDetail, isBadRequestRefusal, isDomainRefusal } from '../channel-order-change/channel-change-blockers';
 import { cancellationCapabilityOf, sellerCenterMessage } from './channel-cancellation-capability';
+import {
+  SellmateShippedError,
+  sellmateShippedRefusal,
+  uploadedWaybillsOf,
+  type UploadedWaybill,
+} from '../sellmate-waybill/sellmate-shipped-lines';
 import { OrderCancellationReader } from './order-cancellation.reader';
 import {
   REFUND_NOT_REQUIRED,
@@ -152,7 +158,7 @@ export class OrderCancellation {
     if (replay) return { kind: 'channel_request', view: replay };
 
     const view = isOperatorRequest(intent)
-      ? await this.requestAsOperator(intent, intent.sourceKey)
+      ? await this.requestAsOperator(intent, so, intent.sourceKey)
       : await this.requestAsCustomer(intent, intent.sourceKey);
     return { kind: 'channel_request', view };
   }
@@ -199,18 +205,19 @@ export class OrderCancellation {
     }
     // 재전송은 상태 판정보다 먼저다 — 첫 요청이 이미 취소했으면 400 이 아니라 그 결과를 돌려준다.
     // 고객 «인쇄 빼고» 줄은 다시 계산할 수 없다(첫 취소가 계획을 바꿨다) — 재전송 판정은 의도의 줄(=없음)로 한다
-    const replayed = await this.salesOrders.validateCancellationReplay(so.id, {
+    const replayRequest = {
       sourceKey,
       reasonCode: intent.reasonCode,
       reasonDetail: intent.reasonDetail,
       lines: isOperatorRequest(intent) ? intent.lines : undefined,
-    });
-    if (replayed) return { kind: 'replayed' };
+    };
+    const isReplay = (tx: DbTx) => this.salesOrders.validateCancellationReplay(so.id, replayRequest, tx);
+    if (await this.salesOrders.validateCancellationReplay(so.id, replayRequest)) return { kind: 'replayed' };
     if (so.status === 'cancelled') throw new BadRequestError('이미 취소된 주문입니다.');
     if (so.status === 'timeout') throw new BadRequestError('타임아웃된 주문은 취소할 수 없습니다.');
 
     const { lines, printed } = isOperatorRequest(intent)
-      ? { lines: intent.lines, printed: await this.operatorGate(intent) }
+      ? { lines: intent.lines, printed: await this.operatorGate(intent, so, isReplay) }
       : await this.customerGate(intent);
     const actor = isOperatorRequest(intent)
       ? { cancelledBy: 'admin', actorId: intent.requester.actorId, actorRoles: intent.actorRoles }
@@ -218,6 +225,9 @@ export class OrderCancellation {
 
     const effect = await this.afterPrintCancel(printed, () =>
       this.db.run(async (tx) => {
+        if (isOperatorRequest(intent)) {
+          await this.refuseSellmateShipped(intent, so, await this.reader.lockUploadedWaybills(so.id, tx), isReplay, tx);
+        }
         // 돈 없는 취소는 환불 효과를 만들지 않는다 — `walletRefund` 가 없으면 취소는 환불 링크를 남기지 않는다
         const walletRefund =
           money === 'core'
@@ -580,20 +590,68 @@ export class OrderCancellation {
     }
   }
 
-  private async requestAsOperator(intent: OperatorRequest, sourceKey: string): Promise<CancelRequestView> {
-    const printed = await this.operatorGate(intent);
+  private async requestAsOperator(
+    intent: OperatorRequest,
+    so: SalesOrderRow,
+    sourceKey: string,
+  ): Promise<CancelRequestView> {
+    const isReplay = async (tx: DbTx) => (await this.cancelRequests.findBySourceKey(so.id, sourceKey, tx)) !== null;
+    const printed = await this.operatorGate(intent, so, isReplay);
     return this.afterPrintCancel(printed, () =>
-      this.cancelRequests.request({
-        salesOrderId: intent.salesOrderId,
-        ...(intent.lines ? { lines: intent.lines } : {}),
-        requester: intent.requester,
-        sourceKey,
-        reasonCode: intent.reasonCode,
-        ...(intent.requestChannel ? { requestChannel: intent.requestChannel } : {}),
-        reasonDetail: intent.reasonDetail,
-        ...(intent.alreadyRefundedAmount !== undefined ? { alreadyRefundedAmount: intent.alreadyRefundedAmount } : {}),
+      this.db.run(async (tx) => {
+        await this.refuseSellmateShipped(intent, so, await this.reader.lockUploadedWaybills(so.id, tx), isReplay, tx);
+        return this.cancelRequests.request(
+          {
+            salesOrderId: intent.salesOrderId,
+            ...(intent.lines ? { lines: intent.lines } : {}),
+            requester: intent.requester,
+            sourceKey,
+            reasonCode: intent.reasonCode,
+            ...(intent.requestChannel ? { requestChannel: intent.requestChannel } : {}),
+            reasonDetail: intent.reasonDetail,
+            ...(intent.alreadyRefundedAmount !== undefined
+              ? { alreadyRefundedAmount: intent.alreadyRefundedAmount }
+              : {}),
+          },
+          tx,
+        );
       }),
     );
+  }
+
+  /**
+   * 셀메이트 송장에 담긴 수량은 운영자가 취소할 수 없다 — 취소하면 물건은 나갔는데 돈이 자동으로 환불된다.
+   * 환불이 끝난 뒤의 취소(`noticeWalletRefundApproval`)와 채널이 확정한 취소는 여기를 지나지 않는다.
+   * 같은 키의 첫 요청이 그사이 끝났으면(`isReplay`) 거절하지 않는다 — 뒤의 취소가 첫 결과를 돌려준다
+   */
+  private async refuseSellmateShipped(
+    intent: OperatorRequest,
+    so: SalesOrderRow,
+    waybills: UploadedWaybill[],
+    isReplay: (tx: DbTx) => Promise<boolean>,
+    tx: DbTx,
+  ): Promise<void> {
+    if (waybills.length === 0 || (await isReplay(tx))) return;
+    const plan = await this.salesOrders.planCancellation(so.id, intent.lines, tx);
+    const lineIds = plan.lines.map((line) => line.salesOrderLineId);
+    const coreAdded = await this.reader.coreAddedLineIds(so.id, lineIds, tx);
+    const cancelled = await this.salesOrders.cancelledQuantities(so.id, lineIds, tx);
+    const ordered = new Map((await this.reader.namedLines(so.id, tx)).map((line) => [line.id, line]));
+    const facts = uploadedWaybillsOf(
+      plan.lines
+        .filter((line) => !coreAdded.has(line.salesOrderLineId))
+        .map((line) => {
+          const order = ordered.get(line.salesOrderLineId);
+          const already = cancelled.get(line.salesOrderLineId);
+          if (!order || already === undefined) {
+            throw new Error(`Sales order line ${line.salesOrderLineId} is missing from order ${so.id}`);
+          }
+          return { ...line, productName: order.productName, remaining: order.quantity - already };
+        }),
+      waybills,
+    );
+    const refusal = sellmateShippedRefusal(facts, so.walletIntentId !== null);
+    if (refusal) throw new SellmateShippedError(refusal);
   }
 
   private async requestAsCustomer(intent: CustomerRequest, sourceKey: string): Promise<CancelRequestView> {
@@ -611,9 +669,16 @@ export class OrderCancellation {
   }
 
   /** 운영자 요청의 판정 → 인쇄 gate. 채널 경로와 core 정산 경로가 함께 쓴다 */
-  private async operatorGate(intent: OperatorRequest): Promise<PrintCancelResult> {
+  private async operatorGate(
+    intent: OperatorRequest,
+    so: SalesOrderRow,
+    isReplay: (tx: DbTx) => Promise<boolean>,
+  ): Promise<PrintCancelResult> {
     // 판정은 잠그지 않고 먼저 한다 — 인쇄 취소는 되돌릴 수 없어 그 전에 부른다
     await this.cancelRequests.precheck(intent.salesOrderId, intent.lines, intent.alreadyRefundedAmount);
+    await this.db.run(async (tx) =>
+      this.refuseSellmateShipped(intent, so, await this.reader.uploadedWaybills(so.id, tx), isReplay, tx),
+    );
     // 와우프레스는 외부 HTTP 라 트랜잭션 밖에서 부른다 — 잠금을 쥔 채 기다리지 않는다
     return this.printCancellation.cancelForOrder(intent.salesOrderId, 'gate', intent.lines);
   }
