@@ -77,6 +77,7 @@ function mount(initialValue = '설명', searchKeywords?: string) {
       onOpenChange={onOpenChange}
       initialValue={initialValue}
       initialInfo={{ brand: '', productInfo: {} }}
+      initialLayout={null}
       onSave={jest.fn()}
       pending={false}
       onWorkChange={onWorkChange}
@@ -96,6 +97,7 @@ function mountAlone() {
       onOpenChange={onOpenChange}
       initialValue="설명"
       initialInfo={{ brand: '', productInfo: {} }}
+      initialLayout={null}
       onSave={jest.fn()}
       pending={false}
     />
@@ -313,6 +315,7 @@ it('초안을 만드는 동안 권한을 다시 읽지 못해도 만들던 것�
       onOpenChange={onOpenChange}
       initialValue="설명"
       initialInfo={{ brand: '', productInfo: {} }}
+      initialLayout={null}
       onSave={jest.fn()}
       pending={false}
       onWorkChange={onWorkChange}

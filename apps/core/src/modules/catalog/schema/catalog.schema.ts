@@ -191,6 +191,7 @@ export const productMasterVersions = pgTable(
     seoKeywords: text('seo_keywords').array(), // SEO 키워드
     // 고지훈 임시 시연용수정 - 상품 상세설명 (HTML 에디터용)
     descriptionHtml: text('description_html'), // 상품 상세설명 HTML (단일 필드)
+    descriptionLayout: varchar('description_layout', { length: 20 }).$type<'photo'>(), // 상세설명 모양. NULL 이면 글을 그대로, 'photo' 면 사진 중심으로 그린다
     isWholesaleOnly: boolean('is_wholesale_only').default(false).notNull(), // 도매회원 전용
     isMembershipOnly: boolean('is_membership_only').default(false).notNull(), // 멤버십가 공개 제한 — 비회원에게 멤버십가 숫자를 숨김 (상품 노출/구매 제한 아님; 구매 제한은 purchaseConstraint 사용)
     hideMembershipPriceForNonMembers: boolean('hide_membership_price_for_non_members').default(false).notNull(), // 멤버십가 공개 제한 canonical field

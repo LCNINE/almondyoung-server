@@ -1492,6 +1492,13 @@
       "when": 1798436667090,
       "tag": "20261228054427_add-inbound-line-event-index",
       "breakpoints": true
+    },
+    {
+      "idx": 213,
+      "version": "7",
+      "when": 1798510971698,
+      "tag": "20261229022251_add-description-layout",
+      "breakpoints": true
     }
   ]
 }

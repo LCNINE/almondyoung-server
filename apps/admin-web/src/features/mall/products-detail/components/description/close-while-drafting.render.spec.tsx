@@ -57,6 +57,7 @@ function editor(open: boolean) {
       onOpenChange={jest.fn()}
       initialValue=""
       initialInfo={{ brand: '', productInfo: {} }}
+      initialLayout={null}
       onSave={jest.fn()}
       pending={false}
     />

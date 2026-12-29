@@ -1,3 +1,4 @@
+import type { DescriptionLayout } from '@/lib/services/products/products-detail.types';
 import {
   toBasicInformationFormValues,
   toBasicInformationUpdateDto,
@@ -26,6 +27,7 @@ export type EditorDraft = {
   photos: string[];
   description: string | null;
   descriptionHtml: string | null;
+  descriptionLayout: DescriptionLayout;
   groups: ProductOptionGroupFormRow[];
   rows: EditorRow[];
   gone: RowState['gone'];
@@ -79,6 +81,7 @@ export function toEditorDraft(loaded: LoadedEditor): EditorDraft {
     photos: readPhotos(version),
     description: version.description,
     descriptionHtml: version.descriptionHtml,
+    descriptionLayout: version.descriptionLayout ?? null,
     groups,
     rows: toRows(loaded, groups),
     gone: new Map(),
@@ -97,6 +100,7 @@ export function toEditorForm(draft: EditorDraft): EditorForm {
       }),
       description: draft.description,
       descriptionHtml: draft.descriptionHtml,
+      descriptionLayout: draft.descriptionLayout,
     },
     groups: draft.groups,
     rows: draft.rows,

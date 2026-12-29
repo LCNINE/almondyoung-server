@@ -17,6 +17,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { useInViewport } from '@/lib/hooks/use-in-viewport';
 import { usePermissionCheck } from '@/hooks/use-permission';
 import { useUpdateMasterVersion } from '@/lib/services/products/mutations';
+import type { DescriptionLayout } from '@/lib/services/products/products-detail.types';
 import { useProductDetailSuspense } from '@/lib/services/products/use-product-detail';
 import { LeaveDialog } from '../../../product-editor/components/leave-dialog';
 import { useLeaveGuard } from '../../../product-editor/lib/use-leave-guard';
@@ -40,6 +41,7 @@ type DescriptionCardProps = {
   name: string;
   description: string | null;
   descriptionHtml: string | null;
+  layout: DescriptionLayout;
   initialInfo: ProductInfoDraft;
   primaryImageFileId: string | null;
   isDraft: boolean;
@@ -47,7 +49,11 @@ type DescriptionCardProps = {
   pending: boolean;
   /** 접기 시 스크롤을 되돌릴 섹션 카드 ref */
   sectionRef: RefObject<HTMLDivElement | null>;
-  onSave: (value: string, info: ProductInfoDraft) => void;
+  onSave: (
+    value: string,
+    info: ProductInfoDraft,
+    layout: DescriptionLayout
+  ) => void;
   onClearLegacy: () => void;
   onWorkChange?: ReportWork;
   searchKeywords?: SearchKeywords;
@@ -94,6 +100,7 @@ export function ProductDescriptionCard({
   name,
   description,
   descriptionHtml,
+  layout,
   initialInfo,
   primaryImageFileId,
   isDraft,
@@ -162,6 +169,7 @@ export function ProductDescriptionCard({
         {previewValue.trim().length > 0 ? (
           <ProductDescriptionPreview
             value={previewValue}
+            layout={layout}
             primaryImageFileId={primaryImageFileId}
             info={initialInfo}
           />
@@ -231,6 +239,7 @@ export function ProductDescriptionCard({
           onOpenChange={setOverlayOpen}
           initialValue={description ?? ''}
           initialInfo={initialInfo}
+          initialLayout={layout}
           primaryImageFileId={primaryImageFileId}
           productName={name}
           onSave={onSave}
@@ -258,7 +267,11 @@ function ProductDetailDescriptionContent({
   const [work, setWork] = useState<WorkState>('settled');
   const guard = useLeaveGuard(work !== 'settled', '/mall/products-list');
 
-  const handleSave = (value: string, info: ProductInfoDraft) => {
+  const handleSave = (
+    value: string,
+    info: ProductInfoDraft,
+    descriptionLayout: DescriptionLayout
+  ) => {
     if (!data.versionId) {
       return;
     }
@@ -269,6 +282,7 @@ function ProductDetailDescriptionContent({
         versionId: data.versionId,
         dto: {
           description: value.trim().length > 0 ? value : null,
+          descriptionLayout,
           ...toProductInfoSaveDto(info),
         },
       },
@@ -313,6 +327,7 @@ function ProductDetailDescriptionContent({
         name={data.name}
         description={data.description}
         descriptionHtml={data.descriptionHtml}
+        layout={data.descriptionLayout}
         initialInfo={toProductInfoDraft(data.brand, data.productInfo)}
         primaryImageFileId={
           data.images.find((image) => image.isPrimary)?.fileId ?? null

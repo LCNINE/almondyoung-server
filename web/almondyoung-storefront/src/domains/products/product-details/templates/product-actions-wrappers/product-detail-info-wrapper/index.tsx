@@ -66,6 +66,7 @@ export async function ProductDetailInfoWrapper({
       productInfo={pricedProduct.metadata as ProductInfo}
       description={pimDetail.description ?? undefined}
       descriptionHtml={descriptionHtml}
+      descriptionLayout={pimDetail.descriptionLayout}
       detailImages={detailImageUrls}
       productName={pricedProduct.title}
       primaryImage={pimDetail.thumbnail || pricedProduct.thumbnail}

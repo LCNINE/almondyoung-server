@@ -34,6 +34,7 @@ describe('ProductVersionMapper', () => {
       name: '상품',
       description: '# Markdown',
       descriptionHtml: '<img src="legacy.jpg" />',
+      descriptionLayout: 'photo',
       brand: null,
       thumbnail: null,
       seoTitle: null,
@@ -86,6 +87,7 @@ describe('ProductVersionMapper', () => {
 
     expect(response.description).toBe('# Markdown');
     expect(response.descriptionHtml).toBe('<img src="legacy.jpg" />');
+    expect(response.descriptionLayout).toBe('photo');
     expect(response.fulfillmentKind).toBe('physical');
     expect(response.categories).toEqual([
       {

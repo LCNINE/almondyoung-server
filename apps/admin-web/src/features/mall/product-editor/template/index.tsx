@@ -1106,6 +1106,7 @@ export function ProductEditor({
                     name={info.name}
                     description={draft.description}
                     descriptionHtml={draft.descriptionHtml}
+                    layout={draft.descriptionLayout}
                     initialInfo={toProductInfoDraft(
                       info.brand,
                       info.productInfo
@@ -1115,10 +1116,15 @@ export function ProductEditor({
                     blockedReason={readOnlyReason}
                     pending={false}
                     sectionRef={descriptionRef}
-                    onSave={(value, { brand, productInfo }) => {
+                    onSave={(
+                      value,
+                      { brand, productInfo },
+                      descriptionLayout
+                    ) => {
                       edit((current) => ({
                         ...current,
                         description: value.trim() ? value : null,
+                        descriptionLayout,
                         info: { ...current.info, brand, productInfo },
                       }));
                       toast('쓴 내용을 상품에 넣었어요.');

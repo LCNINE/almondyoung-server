@@ -73,6 +73,10 @@ function toOnOff(isOn: boolean): string {
   return isOn ? '켬' : '끔';
 }
 
+function toLayoutLabel(layout: EditorDraft['descriptionLayout']): string {
+  return layout === 'photo' ? '사진 중심' : '지금';
+}
+
 export function toWon(price: number | null): string {
   return price ? `${price.toLocaleString('ko-KR')}원` : '없음';
 }
@@ -615,6 +619,11 @@ export function listChanges(
       '상세설명',
       [before.description, before.descriptionHtml],
       [after.description, after.descriptionHtml]
+    ),
+    ...compareText(
+      '상세설명 모양',
+      toLayoutLabel(before.descriptionLayout),
+      toLayoutLabel(after.descriptionLayout)
     ),
     ...compareVersionFields(active, loaded),
     ...markChanged('태그', readTags(active), readTags(loaded)),

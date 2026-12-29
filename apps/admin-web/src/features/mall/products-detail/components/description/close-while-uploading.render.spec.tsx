@@ -57,6 +57,7 @@ const editor = (open = true) => (
     onOpenChange={onOpenChange}
     initialValue="설명"
     initialInfo={{ brand: '', productInfo: {} }}
+    initialLayout={null}
     onSave={jest.fn()}
     pending={false}
     onWorkChange={onWorkChange}
