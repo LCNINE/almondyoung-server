@@ -450,8 +450,7 @@ export function CsBoard() {
     {
       key: 'returns',
       label: '반품 신청',
-      // 반품 목록에는 하루만 고르는 조건이 없어 상태와 기간을 모두 연다
-      href: () => '/cs/return-exchange?bucket=all&period=all&kind=return',
+      href: () => '/cs/return-exchange?bucket=all&period=all',
       counts: claimMap('return'),
       isLoading: claimGate.pending || claims.isLoading,
       hiddenReason: claimGate.hiddenReason,

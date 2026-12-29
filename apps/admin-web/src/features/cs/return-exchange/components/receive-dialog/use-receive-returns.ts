@@ -9,25 +9,26 @@ import {
   useRecordCustomerReturnArrival,
   useRecordCustomerReturnInspection,
 } from '@/lib/services/customer-returns';
-import type {
-  CustomerReturnKind,
-  CustomerReturnView,
-  RecordCustomerReturnArrivalBody,
-  RecordCustomerReturnInspectionBody,
-} from '@/lib/types/dto/customer-returns';
+import type { CustomerReturnKind } from '@/lib/types/dto/customer-returns';
 import {
-  arrivalItems,
-  canReceive,
-  editReceiveEntry,
-  inspectionItems,
-  isMissingClosed,
   receiveOutcome,
-  returnItems,
-  startReceiveForm,
   type ReceiveEntry,
-  type ReceiveForm,
   type ReceiveOutcome,
 } from '../../receive-form';
+import {
+  canResume,
+  editBox,
+  isReceivable,
+  newBox,
+  readAgain,
+  reopenBox,
+  toCommand,
+  UNKNOWN_RESULT,
+  type Command,
+  type ReadyBox,
+  type ReceiveBox,
+  type Warehouse,
+} from './receive-box';
 import { unresolvedReceives } from './unresolved-receives';
 
 export type ReceiveTarget = {
@@ -37,82 +38,8 @@ export type ReceiveTarget = {
   kind: CustomerReturnKind;
 };
 
-type Command = {
-  arrival: RecordCustomerReturnArrivalBody | null;
-  inspection: RecordCustomerReturnInspectionBody | null;
-};
-
-export type ReceiveBox = {
-  phase: 'loading' | 'failed' | 'ready';
-  view: CustomerReturnView | null;
-  form: ReceiveForm;
-  idempotencyKey: string;
-  error: string | null;
-  command: Command | null;
-};
-
-export type ReadyBox = ReceiveBox & { view: CustomerReturnView };
-
-const UNKNOWN_RESULT = '결과를 확인하지 못했어요. 다시 눌러 주세요';
-
-const newBox = (): ReceiveBox => ({
-  phase: 'loading',
-  view: null,
-  form: {},
-  idempotencyKey: crypto.randomUUID(),
-  error: null,
-  command: null,
-});
-
-export function isReceivable(box: ReceiveBox): box is ReadyBox {
-  return (
-    box.phase === 'ready' && box.view !== null && canReceive(box.view.status)
-  );
-}
-
 function isRejected(status: number | null): boolean {
   return status !== null && status >= 400 && status < 500 && status !== 408;
-}
-
-const receiptOf = (view: CustomerReturnView) =>
-  JSON.stringify([
-    isMissingClosed(view),
-    returnItems(view).map((item) => [
-      item.id,
-      item.expectedQty,
-      item.arrivedQty,
-    ]),
-  ]);
-
-function readAgain(box: ReceiveBox, view: CustomerReturnView): ReceiveBox {
-  const next: ReceiveBox = { ...box, phase: 'ready', view };
-
-  if (!box.view) return { ...next, form: startReceiveForm(view) };
-
-  if (receiptOf(box.view) === receiptOf(view)) return next;
-
-  const form = Object.entries(box.form).reduce<ReceiveForm>(
-    (kept, [id, { rejected, held }]) =>
-      editReceiveEntry(view, kept, id, { received: 0, rejected, held }),
-    {}
-  );
-
-  return { ...next, form, idempotencyKey: crypto.randomUUID() };
-}
-
-function toCommand(box: ReadyBox, warehouseId: string): Command {
-  const items = arrivalItems(box.form);
-
-  return {
-    arrival:
-      items.length > 0
-        ? { warehouseId, items, idempotencyKey: box.idempotencyKey }
-        : null,
-    inspection:
-      receiveOutcome(box.view, box.form) === 'short'
-        ? null
-        : { items: inspectionItems(box.view, box.form) },
-  };
 }
 
 export function useReceiveReturns(
@@ -128,7 +55,11 @@ export function useReceiveReturns(
   const [finishedIds, setFinishedIds] = useState<string[]>([]);
   const [boxes, setBoxes] = useState<Record<string, ReceiveBox>>(() =>
     Object.fromEntries(
-      targets.map(({ id }) => [id, unresolvedReceives.get(id) ?? newBox()])
+      targets.map(({ id }) => {
+        const unresolved = unresolvedReceives.get(id);
+
+        return [id, unresolved ? reopenBox(unresolved) : newBox()];
+      })
     )
   );
 
@@ -145,6 +76,12 @@ export function useReceiveReturns(
           ...customerReturnDetailOptions(id),
           staleTime: 0,
         });
+        const unresolved = unresolvedReceives.get(id);
+
+        if (unresolved && !canResume(unresolved, view)) {
+          unresolvedReceives.delete(id);
+        }
+
         patch(id, (box) => readAgain(box, view));
       } catch {
         patch(id, (box) => ({ ...box, phase: 'failed' }));
@@ -155,9 +92,7 @@ export function useReceiveReturns(
 
   useEffect(() => {
     for (const { id } of targets) {
-      if (!unresolvedReceives.has(id)) {
-        void read(id);
-      }
+      void read(id);
     }
   }, [read, targets]);
 
@@ -167,11 +102,7 @@ export function useReceiveReturns(
   };
 
   const edit = (id: string, itemId: string, change: Partial<ReceiveEntry>) =>
-    patch(id, (box) =>
-      box.view
-        ? { ...box, form: editReceiveEntry(box.view, box.form, itemId, change) }
-        : box
-    );
+    patch(id, (box) => editBox(box, itemId, change));
 
   const sendOne = async (
     id: string,
@@ -181,7 +112,7 @@ export function useReceiveReturns(
     let command = first;
 
     const keep = () => {
-      unresolvedReceives.set(id, { ...box, command, error: UNKNOWN_RESULT });
+      unresolvedReceives.set(id, { ...box, command });
       patch(id, (current) => ({ ...current, command, error: null }));
     };
 
@@ -229,15 +160,15 @@ export function useReceiveReturns(
 
     return isReceivable(box) ? [{ id, box }] : [];
   });
-  const unresolved = receivable.filter(({ box }) => box.command);
-  const retrying = !sendingIds && unresolved.length > 0;
+  const hasUnresolved = open.some(({ id }) => boxes[id].command);
+  const retrying = !sendingIds && hasUnresolved;
   const batch = sendingIds
     ? receivable.filter(({ id }) => sendingIds.includes(id))
     : retrying
-      ? unresolved
+      ? receivable.filter(({ box }) => box.command)
       : receivable;
 
-  const send = async (warehouseOf: (id: string) => string | null) => {
+  const send = async (warehouseOf: (id: string) => Warehouse | null) => {
     if (inFlight.current) return;
 
     inFlight.current = true;
@@ -247,7 +178,7 @@ export function useReceiveReturns(
     let outcome: ReceiveOutcome = 'none';
 
     for (const { id, box } of batch) {
-      const command = box.command ?? toCommand(box, warehouseOf(id) ?? '');
+      const command = box.command ?? toCommand(box, warehouseOf(id));
 
       if (await sendOne(id, box, command)) {
         outcome = receiveOutcome(box.view, box.form);
@@ -269,7 +200,7 @@ export function useReceiveReturns(
   };
 
   const refreshUnknown = () => {
-    if (unresolved.length > 0) {
+    if (hasUnresolved) {
       void queryClient.invalidateQueries({
         queryKey: customerReturnQueryKeys.all,
       });

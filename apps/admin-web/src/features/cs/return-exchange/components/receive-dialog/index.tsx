@@ -8,11 +8,8 @@ import { cn } from '@/lib/utils/ui';
 import { receiveOutcome, remainingQty, returnItems } from '../../receive-form';
 import { doneText, submitText } from './receive-copy';
 import { ReturnBox } from './return-box';
-import {
-  useReceiveReturns,
-  type ReceiveBox,
-  type ReceiveTarget,
-} from './use-receive-returns';
+import type { ReceiveBox } from './receive-box';
+import { useReceiveReturns, type ReceiveTarget } from './use-receive-returns';
 import { WarehouseLine, type WarehouseChoice } from './warehouse-line';
 
 const ACTION =
@@ -57,32 +54,47 @@ export function ReceiveDialog({
 
   const choices = openIds.map((id, index): WarehouseChoice => {
     const query = warehouseQueries[index];
-    const options = query.data ?? [];
-    const pickedId =
-      boxes[id].command?.arrival?.warehouseId ?? pickedWarehouses[id];
-    const picked =
-      options.length === 1
-        ? options[0]
-        : options.find((option) => option.id === pickedId);
+    const candidates = query.data ?? [];
+    const frozen = boxes[id].command?.warehouse ?? null;
+    const required = needsWarehouse(boxes[id]);
+    const retry = () => void query.refetch();
+
+    if (frozen) {
+      return {
+        status: 'ready',
+        options: candidates.some((option) => option.id === frozen.id)
+          ? candidates
+          : [frozen],
+        picked: frozen,
+        required,
+        retry,
+      };
+    }
 
     return {
       status: query.data ? 'ready' : query.isError ? 'failed' : 'loading',
-      options,
-      value: picked?.id ?? '',
-      required: needsWarehouse(boxes[id]),
-      retry: () => void query.refetch(),
+      options: candidates,
+      picked:
+        candidates.length === 1
+          ? candidates[0]
+          : (candidates.find((option) => option.id === pickedWarehouses[id]) ??
+            null),
+      required,
+      retry,
     };
   });
 
   const warehouseOf = (id: string) =>
-    choices[openIds.indexOf(id)]?.value || null;
+    choices[openIds.indexOf(id)]?.picked ?? null;
 
-  const readingWarehouses = choices.some(({ status }) => status === 'loading');
   const shared =
-    readingWarehouses ||
     new Set(
-      choices.map(({ status, options }) =>
-        JSON.stringify([status, options.map((option) => option.id)])
+      choices.map(({ status, options, picked }) =>
+        JSON.stringify([
+          status,
+          options.map((option) => option.id),
+          picked?.id ?? null,
+        ])
       )
     ).size <= 1;
 
@@ -133,7 +145,6 @@ export function ReceiveDialog({
           <WarehouseLine
             choice={{
               ...choices[0],
-              ...(readingWarehouses && { status: 'loading', options: [] }),
               required: choices.some(({ required }) => required),
               retry: () => choices.forEach(({ retry }) => retry()),
             }}

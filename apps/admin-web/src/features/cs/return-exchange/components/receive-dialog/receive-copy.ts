@@ -38,6 +38,7 @@ const DONE: Record<ReceiveOutcome, string> = {
 
 const HELD_EXCHANGE = {
   result: '보류가 있어 교환품 출고를 멈추고 CS가 정해요',
+  released: '교환품은 이미 나갔어요. 보류한 상품은 CS가 정해요',
   done: '입고처리했어요. 교환은 CS가 정해요',
 };
 
@@ -48,7 +49,9 @@ export function resultText(
   const outcome = receiveOutcome(view, form);
 
   if (outcome === 'held' && view.kind === 'exchange') {
-    return HELD_EXCHANGE.result;
+    return view.exchangeReleasedAt
+      ? HELD_EXCHANGE.released
+      : HELD_EXCHANGE.result;
   }
 
   return outcome === 'short'

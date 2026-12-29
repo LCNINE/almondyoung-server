@@ -22,12 +22,8 @@ import {
 } from '../../receive-form';
 import { TABLE, TOOL_BUTTON } from '../screen-styles';
 import { resultText } from './receive-copy';
-import {
-  isReceivable,
-  type ReadyBox,
-  type ReceiveBox,
-  type ReceiveTarget,
-} from './use-receive-returns';
+import { isReceivable, type ReadyBox, type ReceiveBox } from './receive-box';
+import type { ReceiveTarget } from './use-receive-returns';
 
 type OnEdit = (itemId: string, change: Partial<ReceiveEntry>) => void;
 

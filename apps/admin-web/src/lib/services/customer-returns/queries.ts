@@ -31,7 +31,6 @@ export const customerReturnDetailOptions = (id: string) =>
 export const useCustomerReturn = (id: string | null) =>
   useQuery({ ...customerReturnDetailOptions(id ?? ''), enabled: !!id });
 
-/** 여러 반품을 한 창에서 받으므로 반품마다 한 번씩, 넘긴 순서대로 돌려준다 */
 export const useCustomerReturnReceivingWarehouses = (ids: readonly string[]) =>
   useQueries({
     queries: ids.map((id) => ({

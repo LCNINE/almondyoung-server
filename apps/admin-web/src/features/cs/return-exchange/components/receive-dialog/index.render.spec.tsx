@@ -237,8 +237,12 @@ it('보류, 교환, 이미 나간 교환은 버튼 글자가 다르다', async (
     kind: 'exchange',
     exchangeReleasedAt: '2026-12-28T00:00:00.000Z',
   });
-  await open();
+  const released = await open();
   expect(button('입고처리')).toBeTruthy();
+  await fill(released.user, '면봉 보류', '1');
+  expect(
+    screen.getByText('교환품은 이미 나갔어요. 보류한 상품은 CS가 정해요')
+  ).toBeTruthy();
 });
 
 it('도착 결과를 모르면 칸을 잠그고 같은 본문과 같은 키로 다시 보낸다', async () => {
@@ -470,7 +474,6 @@ it('결과를 모른 채 닫았다 다시 열면 잠긴 칸이 돌아오고 같�
   await first.user.click(button('닫기'));
   cleanup();
 
-  views.r1 = view('r1', [item('a', '면봉', 3, 1), item('b', '글루', 1, 1)]);
   const second = await open();
   expect(screen.getByText(UNKNOWN)).toBeTruthy();
   const received = screen.getByRole('textbox', { name: '면봉 받은 수량' });
@@ -508,4 +511,136 @@ it('결과를 모르는 반품부터 다시 보내고, 막힌 반품이 그것�
   );
   expect(disabled(button('입고처리하고 환불하기'))).toBe(true);
   expect(onClose).not.toHaveBeenCalled();
+});
+
+async function leaveUnknown(prepare?: Array<[string, string]>) {
+  mockArrival.mockRejectedValueOnce(unknown);
+  const { user } = await open();
+
+  for (const [label, value] of prepare ?? []) {
+    await fill(user, label, value);
+  }
+
+  await user.click(
+    button(prepare ? '입고처리하고 CS로 넘기기' : '입고처리하고 환불하기')
+  );
+  expect(await screen.findByText(UNKNOWN)).toBeTruthy();
+  await user.click(button('닫기'));
+  cleanup();
+}
+
+it('다시 열었을 때 다른 곳에서 받았으면 앞 요청을 다시 보내지 않는다', async () => {
+  await leaveUnknown();
+  views.r1 = view('r1', [item('a', '면봉', 3, 1), item('b', '글루', 1, 1)]);
+  const { user } = await open();
+
+  expect(
+    screen.getByText('그사이 도착 수량이 바뀌었어요. 확인하고 다시 적어 주세요')
+  ).toBeTruthy();
+  expect(screen.queryByText(UNKNOWN)).toBeNull();
+  expect(unresolvedReceives.size).toBe(0);
+  expect(disabled(button('입고처리'))).toBe(true);
+
+  await fill(user, '면봉 받은 수량', '2');
+  await user.click(button('입고처리하고 환불하기'));
+  await waitFor(() => expect(mockArrival).toHaveBeenCalledTimes(2));
+  const [before, after] = mockArrival.mock.calls.map(
+    ([, body]) => body as { items: unknown; idempotencyKey: string }
+  );
+  expect(after.items).toEqual([{ customerReturnItemId: 'a', quantity: 2 }]);
+  expect(after.idempotencyKey).not.toBe(before.idempotencyKey);
+});
+
+it('다시 열었을 때 도착이 이미 기록됐으면 적어 둔 보류로 검수만 보낸다', async () => {
+  await leaveUnknown([['면봉 보류', '1']]);
+  views.r1 = view('r1', [item('a', '면봉', 3, 3), item('b', '글루', 1, 1)]);
+  const { user } = await open();
+
+  await user.click(button('입고처리하고 CS로 넘기기'));
+  await waitFor(() => expect(mockInspection).toHaveBeenCalledTimes(1));
+  expect(mockArrival).toHaveBeenCalledTimes(1);
+  expect(mockInspection).toHaveBeenCalledWith('r1', {
+    items: [
+      { customerReturnItemId: 'a', accepted: 2, rejected: 0, held: 1 },
+      { customerReturnItemId: 'b', accepted: 1, rejected: 0, held: 0 },
+    ],
+  });
+});
+
+it('다시 열었을 때 이미 처리됐으면 앞 요청을 버린다', async () => {
+  await leaveUnknown();
+  views.r1 = { ...views.r1, status: 'inspected' };
+  await open();
+
+  expect(screen.getByText(/지금은 입고처리할 수 없는 반품이에요/)).toBeTruthy();
+  expect(screen.queryByText(UNKNOWN)).toBeNull();
+  expect(unresolvedReceives.size).toBe(0);
+  expect(disabled(button('입고처리'))).toBe(true);
+});
+
+it('다시 열었을 때 못 읽으면 앞 요청을 간직하고, 읽은 뒤에 같은 요청을 보낸다', async () => {
+  await leaveUnknown();
+  mockGet.mockRejectedValueOnce(unknown);
+  const { user, onClose } = await open();
+
+  expect(screen.getByText(/내용을 불러오지 못했어요/)).toBeTruthy();
+  expect(unresolvedReceives.has('r1')).toBe(true);
+  expect(disabled(button('입고처리'))).toBe(true);
+
+  await user.click(button('다시 불러오기'));
+  expect(await screen.findByText(UNKNOWN)).toBeTruthy();
+  await user.click(button('입고처리하고 환불하기'));
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(mockArrival.mock.calls[1]).toEqual(mockArrival.mock.calls[0]);
+});
+
+it('다른 곳에서 일부를 받아 거절되면 남은 수량을 채울 때 적어 둔 보류가 돌아온다', async () => {
+  views.r1 = view('r1', [item('a', '면봉', 4)]);
+  mockArrival.mockRejectedValueOnce(rejection);
+  const { user, onClose } = await open();
+
+  await fill(user, '면봉 보류', '1');
+  views.r1 = view('r1', [item('a', '면봉', 4, 1)]);
+  await user.click(button('입고처리하고 CS로 넘기기'));
+  expect(await screen.findByText(rejection.message)).toBeTruthy();
+  const held = () =>
+    screen.getByRole('textbox', { name: '면봉 보류' }).getAttribute('value');
+  expect(held()).toBe('0');
+
+  await fill(user, '면봉 받은 수량', '3');
+  expect(held()).toBe('1');
+  await user.click(button('입고처리하고 CS로 넘기기'));
+
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(mockInspection).toHaveBeenCalledWith('r1', {
+    items: [{ customerReturnItemId: 'a', accepted: 3, rejected: 0, held: 1 }],
+  });
+});
+
+it('돌아온 보류를 고치면 고친 값이 남는다', async () => {
+  views.r1 = view('r1', [item('a', '면봉', 4)]);
+  mockArrival.mockRejectedValueOnce(rejection);
+  const { user } = await open();
+
+  await fill(user, '면봉 보류', '1');
+  views.r1 = view('r1', [item('a', '면봉', 4, 1)]);
+  await user.click(button('입고처리하고 CS로 넘기기'));
+  expect(await screen.findByText(rejection.message)).toBeTruthy();
+  await fill(user, '면봉 받은 수량', '3');
+  await fill(user, '면봉 보류', '0');
+
+  expect(button('입고처리하고 환불하기')).toBeTruthy();
+});
+
+it('잠긴 반품은 후보가 바뀌어도 보냈던 창고를 보인다', async () => {
+  await leaveUnknown();
+  views.r2 = view('r2', [item('c', '리무버', 1)]);
+  mockWarehouses.mockResolvedValue([INCHEON]);
+  const { user } = await open(['r1', 'r2']);
+
+  expect(box('r1').getByText('부천 물류창고')).toBeTruthy();
+  expect(box('r2').getByText('인천 창고')).toBeTruthy();
+  await user.click(button('입고처리하고 환불하기'));
+  await waitFor(() => expect(mockArrival).toHaveBeenCalledTimes(2));
+  expect(mockArrival.mock.calls[1]).toEqual(mockArrival.mock.calls[0]);
 });

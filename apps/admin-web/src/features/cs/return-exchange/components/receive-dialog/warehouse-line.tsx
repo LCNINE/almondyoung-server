@@ -6,7 +6,7 @@ import { CONTROL, TOOL_BUTTON } from '../screen-styles';
 export type WarehouseChoice = {
   status: 'loading' | 'failed' | 'ready';
   options: ReadonlyArray<{ id: string; name: string }>;
-  value: string;
+  picked: { id: string; name: string } | null;
   required: boolean;
   retry: () => void;
 };
@@ -20,7 +20,7 @@ export function WarehouseLine({
   disabled: boolean;
   onPick: (warehouseId: string) => void;
 }) {
-  const { status, options, value, required, retry } = choice;
+  const { status, options, picked, required, retry } = choice;
 
   if (status === 'ready' && options.length === 0 && !required) return null;
 
@@ -48,7 +48,7 @@ export function WarehouseLine({
           <select
             aria-label="받는 창고"
             className={CONTROL}
-            value={value}
+            value={picked?.id ?? ''}
             disabled={disabled}
             onChange={({ target }) => onPick(target.value)}
           >

@@ -46,7 +46,7 @@ describe('CS board columns the viewer cannot read', () => {
     const html = render(['analytics.report.read', 'cs.inquiry.read', 'cs.review.read', 'order.order.read', 'customer.profile.read']);
     expect(html).toContain('반품 신청');
     expect(html).not.toContain('교환');
-    expect(html).toContain('href="/cs/return-exchange?bucket=all&amp;period=all&amp;kind=return"');
+    expect(html).toContain('href="/cs/return-exchange?bucket=all&amp;period=all"');
   });
 });
 
