@@ -2814,8 +2814,6 @@ WHERE og.master_id IS NOT NULL;
 ### 10.2 관련 문서
 
 - `IMPLEMENTATION_SUMMARY_VERSION_MANAGEMENT.md` - 버전 관리 구현 요약
-- `.cursor/rules/wms-core-query-and-tx.mdc` - 서비스 클래스 리팩토링 규칙
-- `.cursor/rules/wms-docs.mdc` - WMS 구조 파악 가이드
 
 ### 10.3 핵심 타입 참조
 
