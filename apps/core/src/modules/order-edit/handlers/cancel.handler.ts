@@ -30,7 +30,7 @@ import type {
   OrderEditInputOf,
   OrderEditRefusal,
 } from '../order-edit.types';
-import { cancelEffects } from './cancel-effects';
+import { cancelEffects, uploadedWaybillsOf } from './cancel-effects';
 
 type CancelEdit = OrderEditInputOf<'cancel'>;
 
@@ -196,6 +196,10 @@ export class CancelEditHandler implements DelegatedOrderEditHandler<'cancel'> {
     // 상자 없는 일부 취소는 상태·상자·인쇄·요청한 줄을 바꾸지 않는다 — 앞선 취소(행·줄마다 취소 수량)를 지문에 넣어야 같은 토큰이 새 키로
     // 두 번 지나가지 않는다(자사몰이면 두 번째 채널 취소 = 두 번째 자동 환불)
     const history = await this.targets.cancelHistory(tx, salesOrderId);
+    // 미리보기 뒤에 송장이 올라오면 안내가 달라지므로 지문에도 넣는다
+    const waybills = await this.targets.uploadedWaybills(tx, salesOrderId);
+    const coreAdded = await this.targets.coreAddedLineIds(tx, salesOrderId, [...planLineIds]);
+    const cancelled = new Map(history.cancelledByLine);
 
     return {
       refusal: null,
@@ -208,6 +212,7 @@ export class CancelEditHandler implements DelegatedOrderEditHandler<'cancel'> {
         cancellations: history.cancellationIds,
         cancelRequests: history.cancelRequestIds,
         cancelled: history.cancelledByLine,
+        ...(waybills.length > 0 && { uploadedWaybills: waybills }),
       },
       effects: cancelEffects({
         route,
@@ -221,6 +226,20 @@ export class CancelEditHandler implements DelegatedOrderEditHandler<'cancel'> {
         coreEstimate: route === 'core' && scope === 'partial' ? coreEstimateOf(facts, planLines) : null,
         livePrints,
         boxesInWork,
+        uploadedWaybills: uploadedWaybillsOf(
+          planLines
+            .filter((line) => !coreAdded.has(line.salesOrderLineId))
+            .map((line) => {
+              const ordered = lineById.get(line.salesOrderLineId);
+              return {
+                salesOrderLineId: line.salesOrderLineId,
+                productName: ordered?.productName ?? line.salesOrderLineId,
+                quantity: line.quantity,
+                remaining: (ordered?.quantity ?? line.quantity) - (cancelled.get(line.salesOrderLineId) ?? 0),
+              };
+            }),
+          waybills,
+        ),
       }),
       // 수기·돈 없는 갈래는 상자 취소를 사람 권한으로 한다. 자사몰 갈래는 커널이 시스템 행위자로 상자를 취소한다
       permissions: (route === 'core' || route === 'free') && needsReopen ? [REOPEN] : [],

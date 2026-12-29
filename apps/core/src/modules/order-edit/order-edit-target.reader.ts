@@ -1,5 +1,5 @@
 import { ConflictException, Injectable } from '@nestjs/common';
-import { and, asc, count, desc, eq, inArray, isNotNull, ne, notInArray, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull, ne, notInArray, sql } from 'drizzle-orm';
 import { NotFoundError } from '@app/shared';
 import { DbTx, wmsTables } from '../inventory/schema/inventory.schema';
 import { isLivePrint } from '../print-order/services/print-order-board.rules';
@@ -65,6 +65,12 @@ export interface CancelHistory {
   cancelRequestIds: string[];
   /** 판매 줄마다 이미 취소된 수량 — 줄 id 순, 취소가 없는 줄은 빠진다 */
   cancelledByLine: [string, number][];
+}
+
+/** 송장번호 업로드로 올린 송장. `items` 가 비면 담긴 상품을 모르는 송장이다 */
+export interface UploadedWaybill {
+  id: string;
+  items: { salesOrderLineId: string; quantity: number }[];
 }
 
 /** 아직 나가지 않은 상자 상태 */
@@ -533,6 +539,25 @@ export class OrderEditTargetReader {
       cancelRequestIds: requests.map((row) => row.id),
       cancelledByLine,
     };
+  }
+
+  /** 임시: WMS 출고가 시작되면 지운다. 이 주문의 무효가 아닌 업로드 송장과 담긴 상품 — id 순. 읽기만 한다 */
+  async uploadedWaybills(tx: DbTx, salesOrderId: string): Promise<UploadedWaybill[]> {
+    const U = wmsTables.sellmateWaybills;
+    const I = wmsTables.sellmateWaybillItems;
+    const rows = await tx
+      .select({ id: U.id, salesOrderLineId: I.salesOrderLineId, quantity: I.quantity })
+      .from(U)
+      .leftJoin(I, eq(I.waybillId, U.id))
+      .where(and(eq(U.salesOrderId, salesOrderId), isNull(U.voidedAt)))
+      .orderBy(asc(U.id), asc(I.salesOrderLineId));
+    const byId = new Map<string, UploadedWaybill>();
+    for (const { id, salesOrderLineId, quantity } of rows) {
+      const waybill = byId.get(id) ?? { id, items: [] };
+      if (salesOrderLineId !== null && quantity !== null) waybill.items.push({ salesOrderLineId, quantity });
+      byId.set(id, waybill);
+    }
+    return [...byId.values()];
   }
 
   /** 그 판매 줄들이 담긴, 아직 나가지 않은 상자(draft·planned·recovery_required) — id 순. 읽기만 한다 */

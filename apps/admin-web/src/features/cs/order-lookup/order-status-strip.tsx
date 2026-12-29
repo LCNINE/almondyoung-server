@@ -109,18 +109,22 @@ export function OrderStatusStrip({
   const withoutCurrent = activeWorkBoxes.filter(
     (box) => !box.supplierBox && !box.waybill
   ).length;
+  const uploadedCount = work?.uploadedWaybills?.length ?? 0;
   const waybillStatus = workStatus
     ? workStatus
-    : activeWorkBoxes.length === 0
-      ? '현재 상자 0개 · 송장 대상 없음'
-      : [
-          `현재 송장번호 ${numbered}/${activeWorkBoxes.length}상자`,
-          issuing > 0 && `번호 미확인 ${issuing}`,
-          withoutCurrent > 0 && `현재 번호 없음 ${withoutCurrent}`,
-          supplierCheck > 0 && `공급처 송장 확인 ${supplierCheck}`,
-        ]
-          .filter(Boolean)
-          .join(' · ');
+    : [
+        uploadedCount > 0 && `셀메이트 송장 ${uploadedCount}건`,
+        ...(activeWorkBoxes.length === 0
+          ? [uploadedCount === 0 && '현재 상자 0개 · 송장 대상 없음']
+          : [
+              `현재 송장번호 ${numbered}/${activeWorkBoxes.length}상자`,
+              issuing > 0 && `번호 미확인 ${issuing}`,
+              withoutCurrent > 0 && `현재 번호 없음 ${withoutCurrent}`,
+              supplierCheck > 0 && `공급처 송장 확인 ${supplierCheck}`,
+            ]),
+      ]
+        .filter(Boolean)
+        .join(' · ');
 
   const boxStatus = gate.pending
     ? '권한 확인 중'
