@@ -1288,7 +1288,7 @@ describeIfDb('CustomerReturnReceivingManager — 반품 도착·검수 (K8 PR6)'
       });
     });
 
-    // 두 연결이 서로를 봐야 해 커밋한다. 원장 행은 남기고, 다른 스펙이 집어 갈 회수·정산만 끝에서 닫는다
+    // 두 연결이 서로를 봐야 해 커밋한다. 원장 행은 남기고, 다른 스펙이 함께 세는 반품 기록은 끝에서 지운다
     it('같은 SKU 를 기다리는 상자가 있을 때 입고와 겹쳐도 교착 없이 둘 다 끝난다', async () => {
       const { w, s, inboundLocationId, box } = await db.transaction(async (tx) => {
         const w = await seedWorld(tx);
@@ -1364,13 +1364,7 @@ describeIfDb('CustomerReturnReceivingManager — 반품 도착·검수 (K8 PR6)'
         spy.mockRestore();
         await Promise.allSettled([receiving]);
         await Promise.all([returning.sql.end(), inbound.sql.end()]);
-        await db
-          .delete(wmsTables.customerReturnPickups)
-          .where(eq(wmsTables.customerReturnPickups.customerReturnId, s.customerReturnId));
-        await db
-          .update(wmsTables.customerReturns)
-          .set({ status: 'cancelled', settlement: null })
-          .where(eq(wmsTables.customerReturns.id, s.customerReturnId));
+        await db.delete(wmsTables.customerReturns).where(eq(wmsTables.customerReturns.id, s.customerReturnId));
       }
     });
   });
