@@ -7,7 +7,6 @@ import type {
 } from '@/lib/types/dto/customer-returns';
 
 export type ReceiveEntry = { received: number; rejected: number; held: number };
-/** 키: 반품 항목 id */
 export type ReceiveForm = Record<string, ReceiveEntry>;
 export type ReceiveOutcome =
   | 'none'

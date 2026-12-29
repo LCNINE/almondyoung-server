@@ -11,16 +11,17 @@ import {
 } from '@/lib/services/customer-returns';
 import type { CustomerReturnKind } from '@/lib/types/dto/customer-returns';
 import {
+  canReceive,
   receiveOutcome,
   type ReceiveEntry,
   type ReceiveOutcome,
 } from '../../receive-form';
 import {
-  canResume,
   editBox,
   isReceivable,
   newBox,
   readAgain,
+  recordArrived,
   reopenBox,
   toCommand,
   UNKNOWN_RESULT,
@@ -29,7 +30,7 @@ import {
   type ReceiveBox,
   type Warehouse,
 } from './receive-box';
-import { unresolvedReceives } from './unresolved-receives';
+import { sentReceives } from './sent-receives';
 
 export type ReceiveTarget = {
   id: string;
@@ -56,16 +57,26 @@ export function useReceiveReturns(
   const [boxes, setBoxes] = useState<Record<string, ReceiveBox>>(() =>
     Object.fromEntries(
       targets.map(({ id }) => {
-        const unresolved = unresolvedReceives.get(id);
+        const sent = sentReceives.get(id);
 
-        return [id, unresolved ? reopenBox(unresolved) : newBox()];
+        return [id, sent ? reopenBox(sent) : newBox()];
       })
     )
   );
+  const latest = useRef(boxes);
 
   const patch = useCallback(
-    (id: string, change: (box: ReceiveBox) => ReceiveBox) =>
-      setBoxes((current) => ({ ...current, [id]: change(current[id]) })),
+    (id: string, change: (box: ReceiveBox) => ReceiveBox) => {
+      const sent = sentReceives.get(id);
+      const next = change(sent ?? latest.current[id]);
+
+      if (sent) {
+        sentReceives.set(id, next);
+      }
+
+      latest.current = { ...latest.current, [id]: next };
+      setBoxes(latest.current);
+    },
     []
   );
 
@@ -76,13 +87,11 @@ export function useReceiveReturns(
           ...customerReturnDetailOptions(id),
           staleTime: 0,
         });
-        const unresolved = unresolvedReceives.get(id);
-
-        if (unresolved && !canResume(unresolved, view)) {
-          unresolvedReceives.delete(id);
-        }
-
         patch(id, (box) => readAgain(box, view));
+
+        if (!canReceive(view.status)) {
+          sentReceives.delete(id);
+        }
       } catch {
         patch(id, (box) => ({ ...box, phase: 'failed' }));
       }
@@ -92,9 +101,10 @@ export function useReceiveReturns(
 
   useEffect(() => {
     for (const { id } of targets) {
+      patch(id, reopenBox);
       void read(id);
     }
-  }, [read, targets]);
+  }, [patch, read, targets]);
 
   const reload = (id: string) => {
     patch(id, (box) => ({ ...box, phase: 'loading' }));
@@ -107,45 +117,36 @@ export function useReceiveReturns(
   const sendOne = async (
     id: string,
     box: ReadyBox,
-    first: Command
+    command: Command
   ): Promise<boolean> => {
-    let command = first;
-
-    const keep = () => {
-      unresolvedReceives.set(id, { ...box, command });
-      patch(id, (current) => ({ ...current, command, error: null }));
-    };
-
-    keep();
+    sentReceives.set(id, { ...box, command, error: null });
+    patch(id, (current) => current);
 
     try {
       if (command.arrival) {
-        await arrival.mutateAsync({ id, body: command.arrival });
-        command = { ...command, arrival: null };
-        keep();
+        const arrived = await arrival.mutateAsync({
+          id,
+          body: command.arrival,
+        });
+        patch(id, (current) => recordArrived(current, arrived));
       }
 
       if (command.inspection) {
         await inspection.mutateAsync({ id, body: command.inspection });
       }
 
-      unresolvedReceives.delete(id);
+      sentReceives.delete(id);
 
       return true;
     } catch (error) {
       const { status, message } = parseServerError(error);
 
       if (isRejected(status)) {
-        unresolvedReceives.delete(id);
+        patch(id, (current) => ({ ...current, command: null, error: message }));
         void queryClient.invalidateQueries({
           queryKey: customerReturnQueryKeys.receivingWarehouses(id),
         });
         await read(id);
-        patch(id, (current) => ({
-          ...current,
-          command: null,
-          error: message,
-        }));
       } else {
         patch(id, (current) => ({ ...current, error: UNKNOWN_RESULT }));
       }
@@ -160,12 +161,12 @@ export function useReceiveReturns(
 
     return isReceivable(box) ? [{ id, box }] : [];
   });
-  const hasUnresolved = open.some(({ id }) => boxes[id].command);
-  const retrying = !sendingIds && hasUnresolved;
+  const retryable = receivable.filter(({ box }) => box.command);
+  const retrying = !sendingIds && retryable.length > 0;
   const batch = sendingIds
     ? receivable.filter(({ id }) => sendingIds.includes(id))
     : retrying
-      ? receivable.filter(({ box }) => box.command)
+      ? retryable
       : receivable;
 
   const send = async (warehouseOf: (id: string) => Warehouse | null) => {
@@ -200,7 +201,7 @@ export function useReceiveReturns(
   };
 
   const refreshUnknown = () => {
-    if (hasUnresolved) {
+    if (open.some(({ id }) => boxes[id].command)) {
       void queryClient.invalidateQueries({
         queryKey: customerReturnQueryKeys.all,
       });

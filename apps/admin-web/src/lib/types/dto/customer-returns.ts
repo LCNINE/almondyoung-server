@@ -231,7 +231,6 @@ export interface CustomerReturnListPage {
 export interface CustomerReturnListQuery {
   bucket: CustomerReturnBucket;
   kind?: CustomerReturnKind;
-  /** 한국 날짜 YYYY-MM-DD */
   requestedFrom?: string;
   q?: string;
   limit?: number;

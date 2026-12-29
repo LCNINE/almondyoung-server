@@ -73,12 +73,8 @@ const receiptOf = (view: CustomerReturnView) =>
     ]),
   ]);
 
-export function canResume(box: ReceiveBox, view: CustomerReturnView): boolean {
-  return (
-    canReceive(view.status) &&
-    box.view !== null &&
-    receiptOf(box.view) === receiptOf(view)
-  );
+function sameReceipt(box: ReceiveBox, view: CustomerReturnView): boolean {
+  return box.view !== null && receiptOf(box.view) === receiptOf(view);
 }
 
 function recall(box: ReadyBox): ReadyBox {
@@ -101,12 +97,10 @@ export function readAgain(
 
   if (!box.view) return { ...next, form: startReceiveForm(view) };
 
-  if (canResume(box, view)) {
-    return { ...next, error: box.command ? UNKNOWN_RESULT : box.error };
-  }
+  if (!canReceive(view.status)) return { ...next, command: null };
 
-  if (!canReceive(view.status)) {
-    return { ...next, command: null, error: box.command ? null : box.error };
+  if (sameReceipt(box, view)) {
+    return { ...next, error: box.command ? UNKNOWN_RESULT : box.error };
   }
 
   return recall({
@@ -115,8 +109,25 @@ export function readAgain(
     remembered: box.remembered ?? box.form,
     idempotencyKey: crypto.randomUUID(),
     command: null,
-    error: box.command ? RECEIPT_CHANGED : box.error,
+    error: box.error ?? RECEIPT_CHANGED,
   });
+}
+
+export function recordArrived(
+  box: ReceiveBox,
+  view: CustomerReturnView
+): ReceiveBox {
+  return {
+    ...box,
+    view,
+    form: Object.fromEntries(
+      Object.entries(box.form).map(([id, entry]) => [
+        id,
+        { ...entry, received: 0 },
+      ])
+    ),
+    command: box.command && { ...box.command, arrival: null },
+  };
 }
 
 export function editBox(
