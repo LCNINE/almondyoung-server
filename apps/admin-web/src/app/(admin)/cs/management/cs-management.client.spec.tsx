@@ -13,7 +13,12 @@ jest.mock('@/features/cs/order-lookup', () => ({
   default: ({ rightRail }: { rightRail: React.ReactNode }) => (
     <div>모의 주문 상세{rightRail}</div>
   ),
-  CsOrderSearch: () => <div>모의 주문 검색</div>,
+  CsOrderSearch: ({ rightContent }: { rightContent?: React.ReactNode }) => (
+    <div data-testid="cs-unified-layout">
+      모의 주문 검색
+      {rightContent}
+    </div>
+  ),
 }));
 jest.mock('@/components/auth/can', () => ({
   Can: ({ children }: { children: React.ReactNode }) => children,
@@ -50,6 +55,23 @@ it('처리상태를 고르면 최근 CS 사례를 서버에서 다시 조회한�
       expect.stringContaining('/cs-cases?limit=20&state=unresolved')
     )
   );
+});
+
+it('검색과 선택 주문은 한 검색 상태 아래에서 위아래로 이어진다', () => {
+  mockGet.mockResolvedValue({ data: [] });
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  render(
+    <QueryClientProvider client={queryClient}>
+      <CSManagementClient />
+    </QueryClientProvider>
+  );
+
+  const workbench = screen.getByTestId('cs-unified-layout');
+  expect(workbench.textContent).toContain('모의 주문 검색');
+  expect(workbench.textContent).toContain('모의 주문 상세');
 });
 
 it('최근 CS 건의 문의 사유를 보이고 옛 건은 사유 없음으로 보인다', async () => {

@@ -163,41 +163,34 @@ export default function CSManagementClient() {
         </p>
       </header>
 
-      <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(14rem,16rem)_minmax(0,1fr)] xl:grid-cols-[minmax(15rem,17rem)_minmax(0,1fr)]">
-        <section
-          aria-label="주문 검색과 결과"
-          className="min-w-0 lg:sticky lg:top-16 lg:max-h-[calc(100vh-5rem)] lg:overflow-y-auto"
-        >
-          <Suspense
-            fallback={
-              <div className="p-4 text-sm text-gray-500">
-                검색을 준비하는 중…
-              </div>
-            }
-          >
-            <CsOrderSearch management resultPath={resultPath} />
-          </Suspense>
-        </section>
-
-        <div className="min-w-0">
-          <Suspense
-            fallback={
-              <div className="p-4 text-sm text-gray-500">
-                주문을 불러오는 중…
-              </div>
-            }
-          >
-            <CsOrderLookup
-              management
-              rightRail={
-                <Can anyOf={['cs.inquiry.read']}>
-                  <RecentCsFeed />
-                </Can>
+      <Suspense
+        fallback={
+          <div className="p-4 text-sm text-gray-500">검색을 준비하는 중…</div>
+        }
+      >
+        <CsOrderSearch
+          management
+          resultPath={resultPath}
+          rightContent={
+            <Suspense
+              fallback={
+                <div className="p-4 text-sm text-gray-500">
+                  주문을 불러오는 중…
+                </div>
               }
-            />
-          </Suspense>
-        </div>
-      </div>
+            >
+              <CsOrderLookup
+                management
+                rightRail={
+                  <Can anyOf={['cs.inquiry.read']}>
+                    <RecentCsFeed />
+                  </Can>
+                }
+              />
+            </Suspense>
+          }
+        />
+      </Suspense>
     </main>
   );
 }

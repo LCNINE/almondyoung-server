@@ -556,6 +556,9 @@ export interface SalesOrdersQuery {
   refundIssueOnly?: boolean;
   /** 직배 주문 중 아직 송장이 안 들어온 것만 (typeGroup='direct'일 때) */
   directAwaitingInvoice?: boolean;
+  unshippedOnly?: boolean;
+  missingWaybillOnly?: boolean;
+  csExactOrderNoFirst?: boolean;
   keyword?: string;
   keywordType?: OrderKeywordType;
   secondaryKeyword?: string;

@@ -263,6 +263,18 @@ describe('CreateSalesOrderExportDto', () => {
     await expect(pipe.transform(body, metadata)).resolves.toMatchObject(body);
   });
 
+  it('CS 전용 조건은 엑셀 필터로 열지 않는다', async () => {
+    const dto: unknown = await pipe.transform(
+      {
+        scope: 'filter',
+        filter: { unshippedOnly: true, missingWaybillOnly: true, csExactOrderNoFirst: true },
+      },
+      metadata,
+    );
+
+    expect(dto).toEqual({ scope: 'filter', filter: {} });
+  });
+
   it.each([
     [{ scope: 'selected' }],
     [{ scope: 'selected', salesOrderIds: [] }],
