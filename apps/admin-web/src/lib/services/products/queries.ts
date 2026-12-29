@@ -705,3 +705,13 @@ export const useTopNotices = (query?: TopNoticeListQuery) => {
     staleTime: 2 * 60 * 1000,
   });
 };
+
+// ===== 시즌 테마 관련 쿼리 =====
+
+export const useSeasonThemes = () => {
+  return useQuery({
+    queryKey: productQueryKeys.seasonThemes,
+    queryFn: () => products.seasonThemes.list(),
+    staleTime: 2 * 60 * 1000,
+  });
+};

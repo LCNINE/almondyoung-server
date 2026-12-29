@@ -804,6 +804,11 @@ const allMenus: MainMenu[] = [
             title: '상단 공지 띠',
             path: '/mall/top-notices',
           },
+          {
+            id: 'season-themes',
+            title: '시즌 테마',
+            path: '/mall/season-themes',
+          },
           { id: 'points', title: '적립금', path: '/mall/marketing/points' },
           { id: 'coupons', title: '쿠폰', path: '/mall/marketing/coupons' },
           {
