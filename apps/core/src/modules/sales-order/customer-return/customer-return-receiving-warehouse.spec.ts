@@ -23,6 +23,12 @@ describe('receivingWarehouseRejection', () => {
     expect(receivingWarehouseRejection(undecided, fromWarehouse, 'w3')).toBe(OTHER);
   });
 
+  it('대문자가 섞인 창고 id 도 배송완료한 창고로 받는다', () => {
+    const facts = { ...fromWarehouse, deliveringWarehouseIds: ['a1b2c3d4-0000-4000-8000-00000000abcd'] };
+
+    expect(receivingWarehouseRejection(undecided, facts, 'A1B2c3d4-0000-4000-8000-00000000ABCD')).toBeNull();
+  });
+
   it('배송완료한 상자가 없으면 어느 창고도 받지 못한다', () => {
     const facts = { ...fromWarehouse, warehouseDelivered: false, deliveringWarehouseIds: [] };
 

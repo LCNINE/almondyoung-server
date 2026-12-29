@@ -4,19 +4,15 @@ import { deliveredParcelsSql } from '../line-quantities/line-quantities.sql';
 import type { CustomerReturn } from './customer-return.types';
 
 export type ReceivingWarehouseFacts = {
-  /** 끝나지 않은 공급처 상자가 있는지 — 배송 전 상자도 센다 */
   supplierBox: boolean;
-  /** 반품 줄이 공급처 상자로 배송완료됐는지 */
   supplierDelivered: boolean;
-  /** 반품 줄이 창고 상자로 배송완료됐는지 */
   warehouseDelivered: boolean;
-  /** 그 판매주문을 배송완료한 창고들 */
   deliveringWarehouseIds: string[];
 };
 
 export async function readReceivingWarehouseFacts(
   trx: DbTx,
-  record: Pick<CustomerReturn, 'id' | 'salesOrderId'>,
+  record: Pick<CustomerReturn, 'id' | 'salesOrderId' | 'destinationWarehouseId'>,
 ): Promise<ReceivingWarehouseFacts> {
   const s = wmsTables.shipments;
   const supplierBoxes = await trx.execute<{ present: number }>(sql`
@@ -32,6 +28,11 @@ export async function readReceivingWarehouseFacts(
        and return_box.status not in ('canceled', 'superseded')
      limit 1
   `);
+  const supplierBox = supplierBoxes.length > 0;
+
+  if (supplierBox && !record.destinationWarehouseId) {
+    return { supplierBox, supplierDelivered: false, warehouseDelivered: false, deliveringWarehouseIds: [] };
+  }
 
   const returnParcels = await trx.execute<{ supplier_id: string | null; warehouse_id: string | null }>(sql`
     select distinct return_box.supplier_id, return_box.warehouse_id
@@ -43,6 +44,12 @@ export async function readReceivingWarehouseFacts(
         on return_line.sales_order_line_id::text = supplier_foi.sales_order_line_id
        and return_line.customer_return_id = ${record.id}
   `);
+  const supplierDelivered = returnParcels.some((parcel) => parcel.supplier_id !== null);
+  const warehouseDelivered = returnParcels.some((parcel) => parcel.warehouse_id !== null);
+
+  if (supplierBox && (!supplierDelivered || !warehouseDelivered)) {
+    return { supplierBox, supplierDelivered, warehouseDelivered, deliveringWarehouseIds: [] };
+  }
 
   const delivering = await trx
     .selectDistinct({ warehouseId: s.warehouseId })
@@ -58,14 +65,13 @@ export async function readReceivingWarehouseFacts(
     );
 
   return {
-    supplierBox: supplierBoxes.length > 0,
-    supplierDelivered: returnParcels.some((parcel) => parcel.supplier_id !== null),
-    warehouseDelivered: returnParcels.some((parcel) => parcel.warehouse_id !== null),
+    supplierBox,
+    supplierDelivered,
+    warehouseDelivered,
     deliveringWarehouseIds: delivering.flatMap((row) => row.warehouseId ?? []),
   };
 }
 
-/** 그 창고가 반품을 받을 수 없는 이유. 받을 수 있으면 null — 도착 등록과 받을 창고 목록이 같이 쓴다. */
 export function receivingWarehouseRejection(
   record: Pick<CustomerReturn, 'warehouseId' | 'destinationWarehouseId'>,
   facts: ReceivingWarehouseFacts,
@@ -95,7 +101,7 @@ export function receivingWarehouseRejection(
     return null;
   }
 
-  if (facts.deliveringWarehouseIds.includes(warehouseId)) {
+  if (facts.deliveringWarehouseIds.includes(warehouseId.toLowerCase())) {
     return null;
   }
 

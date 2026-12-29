@@ -122,9 +122,7 @@ export type CustomerReturnListItem = {
   cancelledAt: string | null;
   /** 반품 줄 수량의 합 */
   quantity: number;
-  /** SKU 항목 기대 수량의 합 */
   expectedQty: number;
-  /** SKU 항목 도착 수량의 합 */
   arrivedQty: number;
   lines: Array<{ productName: string; quantity: number }>;
   /** 첫 줄 품목명, 줄이 더 있으면 «외 N건» */
@@ -179,7 +177,6 @@ const OPEN_WARN_THRESHOLD = 500;
 const CLOSED_STATUSES: CustomerReturnStatus[] = ['settled', 'cancelled'];
 const RECEIVING_STATUSES: CustomerReturnStatus[] = ['expected', 'arrived'];
 
-/** SQL 로 페이지를 자르는 bucket 의 상태 — 끝난 반품이 섞여 전부 읽지 않는다 */
 const PAGED_BUCKET_STATUSES: Partial<Record<CustomerReturnBucket, CustomerReturnStatus[]>> = {
   processed: ['inspected', 'held', 'refund_pending', 'settled'],
   closed: CLOSED_STATUSES,
@@ -765,7 +762,6 @@ export class CustomerReturnReader {
     );
   }
 
-  /** 이 반품의 도착을 받을 수 있는 창고 — 도착 등록과 같은 판정이다. */
   async listReceivingWarehouses(id: string, tx?: DbTx): Promise<Array<{ id: string; name: string }>> {
     return this.dbService.run(async (trx) => {
       const [record] = await trx.select().from(wmsTables.customerReturns).where(eq(wmsTables.customerReturns.id, id));

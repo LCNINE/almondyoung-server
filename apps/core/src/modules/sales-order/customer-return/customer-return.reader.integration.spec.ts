@@ -8,7 +8,8 @@ import { seedComponentSku, seedDeliveredLine } from '../line-quantities/__suppor
 import { LineCompositionManager } from '../../product-matching/line-composition/line-composition.manager';
 import { CustomerReturnManager } from './customer-return.manager';
 import { CustomerReturnReader } from './customer-return.reader';
-import { ListCustomerReturnsQueryDto } from './dto/list-customer-returns.dto';
+import type { CustomerReturnStatus } from './customer-return.types';
+import { CustomerReturnBucket, ListCustomerReturnsQueryDto } from './dto/list-customer-returns.dto';
 import { ListReceivingCustomerReturnsQueryDto } from './dto/list-receiving-customer-returns.dto';
 import { CustomerReturnReceivingManager } from './customer-return-receiving.manager';
 import { CustomerExchangeReleaser } from './customer-exchange.releaser';
@@ -484,7 +485,7 @@ describeIfDb('CustomerReturnReader — 상세 뷰 (K8 PR7)', () => {
     it('bucket 마다 정한 상태의 반품만 싣는다', async () => {
       await inRollbackTx(db, async (tx) => {
         const wired = wire();
-        const statuses = [
+        const statuses: CustomerReturnStatus[] = [
           'expected',
           'arrived',
           'inspected',
@@ -492,7 +493,7 @@ describeIfDb('CustomerReturnReader — 상세 뷰 (K8 PR7)', () => {
           'refund_pending',
           'settled',
           'cancelled',
-        ] as const;
+        ];
         const customerName = `상태별-${randomUUID()}`;
         for (const status of statuses) {
           await seedReturn(tx, wired, { status }, { customerName });
@@ -513,7 +514,7 @@ describeIfDb('CustomerReturnReader — 상세 뷰 (K8 PR7)', () => {
       });
     });
 
-    it.each(['receiving', 'all'] as const)(
+    it.each<CustomerReturnBucket>(['receiving', 'all'])(
       '%s 에서 kind·requestedFrom 이 total 과 페이지에 함께 걸리고 attentionCount 는 그대로다',
       async (bucket) => {
         await inRollbackTx(db, async (tx) => {
@@ -594,7 +595,6 @@ describeIfDb('CustomerReturnReader — 상세 뷰 (K8 PR7)', () => {
         .where(eq(wmsTables.shipments.id, parcel.shipmentId));
     }
 
-    /** 한 줄을 두 소포로 나눠 모두 배송완료한 반품 */
     async function seedTwoParcels(tx: DbTx, wired: Wired, w: World) {
       const line = await seedDeliveredLine(tx, w, {
         quantity: 2,
