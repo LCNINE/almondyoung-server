@@ -37,11 +37,14 @@ const receiptOf = (view: ReturnView) =>
       .map((item) => [item.id, item.expectedQty, item.arrivedQty]),
   ]);
 
+export const isSameReceipt = (a: ReturnView, b: ReturnView) =>
+  receiptOf(a) === receiptOf(b);
+
 export function readAgain(
   sent: SentReturn,
   view: ReturnView
 ): { sent: SentReturn; changed: boolean } {
-  if (receiptOf(sent.view) === receiptOf(view))
+  if (isSameReceipt(sent.view, view))
     return { sent: { ...sent, view }, changed: false };
 
   return {

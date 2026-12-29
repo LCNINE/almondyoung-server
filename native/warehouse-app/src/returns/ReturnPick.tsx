@@ -202,7 +202,11 @@ export function ReturnPick({
         </button>
       )}
       {!filtered && goodsQty > 0 && (
-        <Link to="/putaway" search={{ all: 1 }} className="ret-more">
+        <Link
+          to="/putaway"
+          search={{ all: 1, from: 'returns' }}
+          className="ret-more"
+        >
           {`선반에 넣을 반품 양품 ${goodsQty.toLocaleString('ko-KR')}개`}
         </Link>
       )}

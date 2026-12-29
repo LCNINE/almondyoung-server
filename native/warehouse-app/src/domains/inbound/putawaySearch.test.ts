@@ -11,6 +11,11 @@ it('normalizes explicit route filters and never silently widens invalid links', 
     originLocationId: 'abcdef01-0000-4000-8000-000000000002',
   });
   expect(validatePutawaySearch({})).toEqual({});
+  expect(validatePutawaySearch({ all: 1, from: 'returns' })).toEqual({
+    all: 1,
+    from: 'returns',
+  });
+  expect(validatePutawaySearch({ all: 1, from: 'other' })).toEqual({ all: 1 });
   for (const value of [
     '',
     'invalid',

@@ -313,7 +313,7 @@ describe('반품 목록', () => {
     );
 
     await screen.findByText('적치 화면');
-    expect(router.state.location.href).toBe('/putaway?all=1');
+    expect(router.state.location.href).toBe('/putaway?all=1&from=returns');
   });
 
   it('선반에 넣을 반품 양품이 없으면 링크가 없다', async () => {
@@ -516,7 +516,7 @@ describe('찍기', () => {
     await click('넣으러 가기');
 
     await screen.findByText('적치 화면');
-    expect(router.state.location.href).toBe('/putaway?all=1');
+    expect(router.state.location.href).toBe('/putaway?all=1&from=returns');
   });
 
   it.each(['shiftKey', 'ctrlKey', 'altKey', 'metaKey'])(
@@ -696,6 +696,27 @@ describe('찍기', () => {
     await heading('반품 3건');
     expect(server.arrivalCalls).toHaveLength(1);
     expect(server.arrivalCalls[0].body.items[0].quantity).toBe(2);
+  });
+
+  it('덜 온 수량을 보내는 중에 더 찍어도 세지 않는다', async () => {
+    const { server, beeps } = setup();
+    await openKim();
+    scan('8801001');
+    await click('이것만 왔어요');
+    const release = server.holdWrites();
+    await click('기록하기');
+    beeps.length = 0;
+    scan('8801001');
+
+    expect(beeps).toContain(ERROR_HZ);
+    expect(beeps).not.toContain(SUCCESS_HZ);
+    expect(count('면봉')).toBe('1 / 2');
+
+    await act(async () => release());
+    await heading('반품 4건');
+    expect(server.arrivals.map((a) => [a.itemId, a.quantity])).toEqual([
+      ['swab', 1],
+    ]);
   });
 });
 
@@ -925,6 +946,46 @@ describe('결과를 모르거나 거절됐을 때', () => {
     expect(
       server.requests.filter((r) => r.path.endsWith('/arrivals'))
     ).toHaveLength(1);
+  });
+
+  it('다른 창고에서 보낸 뒤 이 창고에서 받았으면 보낸 것을 버리고 새로 받는다', async () => {
+    const { server } = setup([SHARED]);
+    await openFull();
+    await hold('면봉');
+    server.failNext({ write: 'arrivals' });
+    await press('F10');
+    await screen.findByRole('button', { name: /^다시 보내기/ });
+    await backToList();
+    server.arrive(KIM.id, 'swab', 1, 'w-2');
+    await click('창고 바꾸기');
+    await heading('반품 1건');
+    scan('8801001');
+    await heading('김민* 님 반품');
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      '그사이 도착 수량이 바뀌었어요. 다시 찍어 주세요'
+    );
+    noButton(/^다시 보내기/);
+    expect(count('면봉')).toBe('1 / 2');
+    expect(item('면봉')).not.toHaveTextContent('보류');
+
+    scan('8801001');
+    scan('8801002');
+    expect(item('면봉')).toHaveTextContent('보류 1');
+    await press('F10');
+    await heading('반품 0건');
+
+    const posts = server.requests.filter((r) => r.path.endsWith('/arrivals'));
+    expect(posts).toHaveLength(2);
+    expect(posts[1].body).toMatchObject({
+      warehouseId: 'w-2',
+      items: [
+        { customerReturnItemId: 'swab', quantity: 1 },
+        { customerReturnItemId: 'glue', quantity: 1 },
+      ],
+    });
+    expect(sentKey(posts[1].body)).not.toBe(sentKey(posts[0].body));
+    expect(server.inspections[0].body.items[0].held).toBe(1);
   });
 
   it('결과를 아는 반품은 다른 창고에서 열면 센 것 없이 그 창고로 보낸다', async () => {

@@ -81,7 +81,12 @@ function formatTime(iso: string): string {
 export function PutawayQueueScreen({
   skuId,
   originLocationId,
-}: { skuId?: string; originLocationId?: string } = {}) {
+  fromReturns = false,
+}: {
+  skuId?: string;
+  originLocationId?: string;
+  fromReturns?: boolean;
+} = {}) {
   const { warehouseId, isSet } = useWarehouse();
   const [days, setDays] = useState<PutawayDays>(1);
   const capabilities = useWorkCapabilities();
@@ -223,6 +228,14 @@ export function PutawayQueueScreen({
 
   return (
     <div className="space-y-5">
+      {fromReturns && (
+        <Link
+          to="/returns"
+          className="inline-flex min-h-11 items-center text-[15px] text-[#27272a]"
+        >
+          ← 반품으로 돌아가기
+        </Link>
+      )}
       <ScreenHeader
         title="적치·이동"
         backTo="/"

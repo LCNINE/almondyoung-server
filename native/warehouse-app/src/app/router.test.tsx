@@ -464,4 +464,14 @@ it('스테이션의 적치는 새 적치 화면, 이동 화면의 skuId 링크�
   expect(
     await screen.findByRole('heading', { name: '적치·이동' })
   ).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: /반품으로 돌아가기/ })).toBeNull();
+
+  await router.navigate({
+    to: '/putaway',
+    search: { all: 1, from: 'returns' },
+  });
+  fireEvent.click(
+    await screen.findByRole('link', { name: '← 반품으로 돌아가기' })
+  );
+  await waitFor(() => expect(router.state.location.pathname).toBe('/returns'));
 });

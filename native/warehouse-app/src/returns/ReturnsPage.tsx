@@ -6,6 +6,7 @@ import { useApiClient } from '../core/data/ApiClientProvider';
 import { fetchReturn } from '../domains/customer-returns/api';
 import { KIND_LABEL } from '../domains/customer-returns/outcome';
 import {
+  isSameReceipt,
   keepTally,
   openReturn,
   sentReturns,
@@ -77,7 +78,8 @@ function Returns({ warehouseId }: { warehouseId: string }) {
   const [current, setCurrent] = useState<Current>({ kind: 'list', notice: '' });
   const [turn, setTurn] = useState(0);
 
-  const goPutAway = () => void navigate({ to: '/putaway', search: { all: 1 } });
+  const goPutAway = () =>
+    void navigate({ to: '/putaway', search: { all: 1, from: 'returns' } });
 
   const toList = (notice = '') => {
     setTurn((n) => n + 1);
@@ -106,7 +108,11 @@ function Returns({ warehouseId }: { warehouseId: string }) {
     }
 
     const before = sentReturns.get(view.id);
-    if (before?.command && before.warehouseId !== warehouseId)
+    if (
+      before?.command &&
+      before.warehouseId !== warehouseId &&
+      isSameReceipt(before.view, view)
+    )
       return OTHER_WAREHOUSE;
 
     const { sent, changed: isChanged } = openReturn(view, warehouseId, {

@@ -3,9 +3,11 @@ export function validatePutawaySearch(search: Record<string, unknown>): {
   skuId?: string;
   originLocationId?: string;
   all?: 1;
+  from?: 'returns';
 } {
-  const result: { skuId?: string; originLocationId?: string; all?: 1 } = {};
+  const result: ReturnType<typeof validatePutawaySearch> = {};
   if (search.all === 1 || search.all === '1') result.all = 1;
+  if (search.from === 'returns') result.from = 'returns';
   for (const key of ['skuId', 'originLocationId'] as const) {
     if (search[key] === undefined) continue;
     const value =
