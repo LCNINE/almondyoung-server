@@ -64,6 +64,9 @@ import {
   type FulfillmentWorkRequest,
 } from './cs-fulfillment-work-panel';
 import { OrderStatusStrip } from './order-status-strip';
+import { CsSearchWorkSummary } from './cs-search-work-summary';
+import { useReadGate } from '@/features/main/read-gate';
+import { CustomError } from '@/lib/api/customError';
 import { RelatedOrders } from './related-orders';
 import {
   OrderActionChoices,
@@ -504,8 +507,8 @@ export function CsOrderSearch({
 
   const results = useQuery({
     queryKey: ['cs', 'order-search', search, page, pageSize],
-    queryFn: () =>
-      orders.salesOrders.searchSalesOrders({
+    queryFn: async () => {
+      const query = {
         keyword: search?.keyword,
         keywordType: search?.type,
         ...(search?.secondaryKeyword
@@ -523,9 +526,59 @@ export function CsOrderSearch({
         ...(search?.exactOrderNoFirst ? { csExactOrderNoFirst: true } : {}),
         limit: pageSize,
         offset: page * pageSize,
-      }),
+        ...(management ? { include: 'work' } : {}),
+      };
+
+      try {
+        return await orders.salesOrders.searchSalesOrders(query);
+      } catch (error) {
+        if (
+          !management ||
+          (error instanceof CustomError &&
+            error.statusCode >= 400 &&
+            error.statusCode < 500)
+        ) {
+          throw error;
+        }
+
+        // 상자 부가 조회만 실패한 경우에도 주문을 찾아 상담을 계속할 수 있다.
+        const ordersOnly = await orders.salesOrders.searchSalesOrders({
+          ...query,
+          include: undefined,
+        });
+        return { ...ordersOnly, workReadError: true };
+      }
+    },
     enabled: search !== null,
+    ...(management ? { retry: false } : {}),
   });
+  const caseCountGate = useReadGate(['cs.inquiry.read']);
+  const resultIds = results.data?.data.map((order) => order.id) ?? [];
+  const caseCounts = useQuery({
+    queryKey: ['cs', 'order-case-counts', resultIds, results.dataUpdatedAt],
+    queryFn: () => orders.salesOrders.csCaseCounts(resultIds),
+    enabled:
+      management &&
+      caseCountGate.enabled &&
+      resultIds.length > 0 &&
+      !results.isError,
+    retry: false,
+  });
+  const caseCountState = caseCountGate.failed
+    ? 'failed'
+    : caseCountGate.hiddenReason
+      ? 'forbidden'
+      : caseCounts.isError
+        ? caseCounts.error instanceof CustomError &&
+          caseCounts.error.statusCode === 403
+          ? 'forbidden'
+          : 'failed'
+        : caseCounts.data
+          ? 'ready'
+          : 'pending';
+  const worksByOrder = new Map(
+    results.data?.works?.map((work) => [work.salesOrderId, work]) ?? []
+  );
 
   const appliedChips = search
     ? [
@@ -1215,6 +1268,18 @@ export function CsOrderSearch({
                           · {formatWon(order.totalAmount)}
                         </span>
                       </Link>
+                      <CsSearchWorkSummary
+                        work={worksByOrder.get(order.id)}
+                        workState={
+                          results.data?.workReadError ? 'failed' : 'ready'
+                        }
+                        csCount={
+                          caseCounts.data
+                            ? (caseCounts.data.counts[order.id] ?? 0)
+                            : undefined
+                        }
+                        csCountState={caseCountState}
+                      />
                     </li>
                   );
                 })}

@@ -81,6 +81,17 @@ export const salesOrders = {
     return response.data;
   },
 
+  csCaseCounts: async (
+    salesOrderIds: string[]
+  ): Promise<{ counts: Record<string, number> }> => {
+    const response = await client.post<{ counts: Record<string, number> }>(
+      `${ALMONDYOUNG_API_BASE_URL}/sales-orders/cs-case-counts`,
+      { salesOrderIds }
+    );
+
+    return response.data;
+  },
+
   // 판매 주문 수정
   updateSalesOrder: async (
     id: string,
