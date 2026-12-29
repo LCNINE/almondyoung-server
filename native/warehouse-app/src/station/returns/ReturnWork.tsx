@@ -357,11 +357,26 @@ export function ReturnWork({
     setArmed('discard');
   };
 
-  const settle = async (sending: Promise<SubmitResult>) => {
-    inFlight.current = true;
-    const result = await sending;
-    inFlight.current = false;
+  const block = () => {
+    setStuck(true);
+    signal('error');
+  };
 
+  const reopenLatest = (latest: ReturnView | null, error: unknown) => {
+    if (!latest) {
+      block();
+
+      return;
+    }
+
+    try {
+      reopen(latest, { text: errorMessage(error), tone: 'error' });
+    } catch {
+      block();
+    }
+  };
+
+  const show = (result: SubmitResult) => {
     switch (result.kind) {
       case 'done': {
         const held = result.items.some((item) => item.held > 0);
@@ -381,18 +396,20 @@ export function ReturnWork({
         signal('error');
         break;
       case 'rejected':
-        if (result.latest) {
-          reopen(result.latest, {
-            text: errorMessage(result.error),
-            tone: 'error',
-          });
-        } else {
-          setStuck(true);
-          signal('error');
-        }
+        reopenLatest(result.latest, result.error);
         break;
       case 'ignored':
         break;
+    }
+  };
+
+  const settle = async (sending: Promise<SubmitResult>) => {
+    inFlight.current = true;
+
+    try {
+      show(await sending);
+    } finally {
+      inFlight.current = false;
     }
   };
 

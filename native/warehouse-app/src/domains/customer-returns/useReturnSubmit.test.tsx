@@ -62,6 +62,7 @@ const ARRIVED: FakeReturn = {
 function counted(view: ReturnView, codes: string[]): Tally {
   return codes.reduce((tally, code) => {
     const result = scanTally(view, tally, code);
+
     if (result.kind === 'unknown') throw new Error(`unknown ${code}`);
 
     return result.tally;
@@ -70,6 +71,7 @@ function counted(view: ReturnView, codes: string[]): Tally {
 
 function held(view: ReturnView, tally: Tally): Tally {
   const next = markCurrent(view, tally, 'good', 'held');
+
   if (!next) throw new Error('cannot hold');
 
   return next;
@@ -78,6 +80,7 @@ function held(view: ReturnView, tally: Tally): Tally {
 function setup(init: FakeReturn = RETURN) {
   const server = createReturnsServer({ returns: [init] });
   const queryClient = new QueryClient();
+
   const wrapper = ({ children }: { children: ReactNode }) => (
     <SessionProvider session={session}>
       <QueryClientProvider client={queryClient}>
@@ -87,11 +90,13 @@ function setup(init: FakeReturn = RETURN) {
       </QueryClientProvider>
     </SessionProvider>
   );
+
   const open = () => {
     const opened = server.view(init.id);
 
     return renderHook(() => useReturnSubmit(opened, WAREHOUSE_ID), { wrapper });
   };
+
   const writes = () =>
     server.requests
       .filter((request) => request.method === 'POST')

@@ -144,6 +144,7 @@ export function useReturnSubmit(
     if (inFlight.current || unresolved.current) return { kind: 'ignored' };
 
     const items = arrivalBody(tally);
+
     if (items.length > 0) {
       return send({
         stage: 'arrival',
