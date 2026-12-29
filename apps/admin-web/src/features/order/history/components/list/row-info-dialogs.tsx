@@ -4,6 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import dayjs from 'dayjs';
 import { useCan } from '@/hooks/use-permission';
+import { moveMemo } from '@/features/inventory/status/utils/stock-moves';
 import { AttemptCarrierStatus } from '@/features/order/carrier-tracking/attempt-carrier-status';
 import { useShipmentCarrierTracking } from '@/lib/services/orders/carrier-tracking';
 import {
@@ -255,7 +256,7 @@ function StockSections({ skuId, row }: { skuId: string; row: WorkRow }) {
               <td className="text-right">
                 {won(outbound(e) ? e.quantity : 0)}
               </td>
-              <td>{e.reversalOfEventId ? '취소 기록' : e.reason || '-'}</td>
+              <td>{moveMemo(e)}</td>
             </tr>
           ))}
           {moves.length === 0 && (
