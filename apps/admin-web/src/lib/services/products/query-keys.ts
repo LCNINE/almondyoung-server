@@ -119,6 +119,8 @@ export const productQueryKeys = {
   topNoticesList: <T extends object>(query: T) =>
     [...productQueryKeys.topNotices, 'list', query] as const,
 
+  seasonThemes: ['season-themes'] as const,
+
   // 태그 그룹 관련
   tagGroups: ['tag-groups'] as const,
   tagGroupsList: (query: object) =>

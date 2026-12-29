@@ -34,6 +34,8 @@
       "/*": ["src/*"],
       "@packages/domain-types/*": ["../../packages/domain-types/*"],
       "@packages/time-sale-ui": ["../../packages/time-sale-ui"],
+      "@packages/season-snow": ["../../packages/season-snow"],
+      "@packages/season-snow/*": ["../../packages/season-snow/*"],
       "@packages/image-compress": ["../../packages/image-compress"],
       "@packages/product-description/*": [
         "../../packages/product-description/*"

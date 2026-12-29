@@ -1236,6 +1236,36 @@ export const topNotices = pgTable(
   ],
 );
 
+// ===== SEASON THEMES (스토어프론트 시즌 테마) =====
+//
+// 정한 기간에만 헤더 모습이 바뀐다. 켜진 테마끼리는 기간이 겹치지 않는다(SeasonThemeManager 가 막는다).
+export const seasonThemeKindEnum = pgEnum('season_theme_kind', ['snow']);
+export const seasonThemeIntensityEnum = pgEnum('season_theme_intensity', ['low', 'medium', 'high']);
+
+export const seasonThemes = pgTable(
+  'season_themes',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .$defaultFn(() => uuidv7()),
+    kind: seasonThemeKindEnum('kind').notNull(),
+    intensity: seasonThemeIntensityEnum('intensity').notNull().default('low'),
+
+    displayStartAt: timestamp('display_start_at').notNull(),
+    displayEndAt: timestamp('display_end_at').notNull(),
+    isActive: boolean('is_active').notNull().default(true),
+
+    deletedAt: timestamp('deleted_at'),
+    deletedBy: uuid('deleted_by'),
+
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+    updatedAt: timestamp('updated_at').notNull().defaultNow(),
+    createdBy: uuid('created_by'),
+    updatedBy: uuid('updated_by'),
+  },
+  (table) => [index('idx_season_themes_display_period').on(table.displayStartAt, table.displayEndAt)],
+);
+
 // ===== PRODUCT FORM EXPORTS (일괄 세션 1단계 — 양식 생성 잡) =====
 
 export const productFormExportStatusEnum = pgEnum('product_form_export_status', [
@@ -1559,6 +1589,7 @@ export const catalogSchema = {
   interiorTourContacts,
   interiorTours,
   topNotices,
+  seasonThemes,
   productFormExports,
   productFormExportItems,
   productBulkSessions,

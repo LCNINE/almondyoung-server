@@ -50,6 +50,7 @@ export default async function MembershipFormPage() {
       <WithHeaderLayout
         config={{
           showDesktopHeader: true,
+          showSeasonTheme: false,
           showMobileHeader: false,
           showMobileSubBackHeader: true,
           mobileSubBackHeaderTitle: t("pageTitle"),
@@ -87,6 +88,7 @@ export default async function MembershipFormPage() {
       <WithHeaderLayout
         config={{
           showDesktopHeader: true,
+          showSeasonTheme: false,
           showMobileHeader: false,
           showMobileSubBackHeader: true,
           mobileSubBackHeaderTitle: t("pageTitle"),
@@ -120,6 +122,7 @@ export default async function MembershipFormPage() {
       <WithHeaderLayout
         config={{
           showDesktopHeader: true,
+          showSeasonTheme: false,
           showMobileHeader: false,
           showMobileSubBackHeader: true,
           mobileSubBackHeaderTitle: t("pageTitle"),
@@ -143,6 +146,7 @@ export default async function MembershipFormPage() {
     <WithHeaderLayout
       config={{
         showDesktopHeader: true,
+        showSeasonTheme: false,
         showMobileHeader: false,
         showMobileSubBackHeader: true,
         mobileSubBackHeaderTitle: t("pageTitle"),

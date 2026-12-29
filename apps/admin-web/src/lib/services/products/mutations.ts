@@ -35,6 +35,8 @@ import type {
   SaveInteriorTourContactDto,
   CreateTopNoticeDto,
   UpdateTopNoticeDto,
+  CreateSeasonThemeDto,
+  UpdateSeasonThemeDto,
   CreateTagGroupDto,
   UpdateTagGroupDto,
   CreateTagValueDto,
@@ -1516,6 +1518,45 @@ export const useDeleteTopNotice = () => {
   });
 };
 useDeleteTopNotice.permission = ['marketing.display.write'] as const satisfies PermissionRequirement;
+
+// ===== 시즌 테마 뮤테이션 =====
+
+export const useCreateSeasonTheme = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (dto: CreateSeasonThemeDto) => products.seasonThemes.create(dto),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: productQueryKeys.seasonThemes });
+    },
+  });
+};
+useCreateSeasonTheme.permission = ['marketing.display.write'] as const satisfies PermissionRequirement;
+
+export const useUpdateSeasonTheme = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ id, dto }: { id: string; dto: UpdateSeasonThemeDto }) =>
+      products.seasonThemes.update(id, dto),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: productQueryKeys.seasonThemes });
+    },
+  });
+};
+useUpdateSeasonTheme.permission = ['marketing.display.write'] as const satisfies PermissionRequirement;
+
+export const useDeleteSeasonTheme = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (id: string) => products.seasonThemes.remove(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: productQueryKeys.seasonThemes });
+    },
+  });
+};
+useDeleteSeasonTheme.permission = ['marketing.display.write'] as const satisfies PermissionRequirement;
 
 /**
  * 필터 결과 전체 선택. 버튼을 누른 순간에만 도는 일회성 조회라 useQuery 가 아니라

@@ -766,6 +766,33 @@ export interface TopNoticeListQuery {
   q?: string;
 }
 
+export type SeasonThemeIntensity = 'low' | 'medium' | 'high';
+
+export interface SeasonThemeDto {
+  id: string;
+  kind: 'snow';
+  intensity: SeasonThemeIntensity;
+  displayStartAt: string;
+  displayEndAt: string;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateSeasonThemeDto {
+  kind: 'snow';
+  intensity: SeasonThemeIntensity;
+  displayStartAt: string;
+  displayEndAt: string;
+}
+
+export interface UpdateSeasonThemeDto {
+  intensity?: SeasonThemeIntensity;
+  displayStartAt?: string;
+  displayEndAt?: string;
+  isActive?: boolean;
+}
+
 export interface NoticeListQuery {
   category?: string;
   includeInactive?: boolean;

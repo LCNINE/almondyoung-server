@@ -1,3 +1,4 @@
+import { Suspense } from "react"
 import { CategoryDropdown } from "@/components/category/dropdown"
 import { AutoHideHeader } from "@/components/layout/header/auto-hide-header"
 import { LanguageSwitcher } from "@/components/layout/header/language-switcher"
@@ -9,6 +10,7 @@ import { listMenuCategoriesCached } from "@/lib/data/category"
 import { getTranslations } from "next-intl/server"
 import Image from "next/image"
 import { SHOP_PROMO_BADGE_URL } from "../header-links"
+import { HeaderSeasonTheme } from "../season-theme"
 import { Logo } from "./logo"
 import { AccountMenu } from "./user-actions"
 import { MobileAuthLinks, UserInfo } from "./user-info"
@@ -16,7 +18,12 @@ import { TopNoticeBar } from "../top-notice-bar"
 
 type Categories = Awaited<ReturnType<typeof listMenuCategoriesCached>>
 
-export async function MainHeader() {
+type MainHeaderProps = {
+  /** 장바구니처럼 결제에 집중하는 화면은 끈다 */
+  showSeasonTheme?: boolean
+}
+
+export async function MainHeader({ showSeasonTheme = true }: MainHeaderProps) {
   const t = await getTranslations("header.utility")
   let categories: Categories = []
 
@@ -53,7 +60,9 @@ export async function MainHeader() {
           </div>
 
           <div className="px-3 pt-2 pb-3">
-            <SearchCombobox inputClassName="border-primary h-10 rounded-none border-2 bg-white py-2 pr-20 pl-4 text-[13px] focus-visible:ring-0" />
+            <div data-snow-depth="12">
+              <SearchCombobox inputClassName="border-primary h-10 rounded-none border-2 bg-white py-2 pr-20 pl-4 text-[13px] focus-visible:ring-0" />
+            </div>
           </div>
         </div>
 
@@ -87,7 +96,7 @@ export async function MainHeader() {
             </div>
 
             <div className="flex items-stretch gap-5 pt-2.5">
-              <div className="flex w-[116px] shrink-0">
+              <div data-snow-depth="17" className="flex w-[116px] shrink-0">
                 <CategoryDropdown
                   categories={categories}
                   variant="headerTile"
@@ -98,7 +107,10 @@ export async function MainHeader() {
                 <div className="flex items-center gap-5">
                   <Logo />
 
-                  <div className="w-full max-w-3xl min-w-[300px]">
+                  <div
+                    data-snow-depth="15"
+                    className="w-full max-w-3xl min-w-[300px]"
+                  >
                     <SearchCombobox inputClassName="border-primary rounded-none border-2 bg-white focus-visible:ring-0" />
                   </div>
 
@@ -113,6 +125,8 @@ export async function MainHeader() {
                   </div>
                   <LocalizedClientLink
                     href="/almond-template/landing"
+                    data-snow-depth="11"
+                    data-snow-inset="9"
                     className="flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-white pr-3 pl-1 text-[16px] leading-none font-black text-black shadow-sm transition-opacity hover:opacity-90"
                   >
                     <Image
@@ -131,6 +145,11 @@ export async function MainHeader() {
         </div>
 
         <SearchSheet />
+        {showSeasonTheme && (
+          <Suspense fallback={null}>
+            <HeaderSeasonTheme />
+          </Suspense>
+        )}
       </AutoHideHeader>
     </>
   )
