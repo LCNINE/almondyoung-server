@@ -64,6 +64,7 @@ import {
   type FulfillmentWorkRequest,
 } from './cs-fulfillment-work-panel';
 import { OrderStatusStrip } from './order-status-strip';
+import { RelatedOrders } from './related-orders';
 import {
   OrderActionChoices,
   type OrderWorkAction,
@@ -1502,7 +1503,7 @@ function CsContactSection({
       tabIndex={-1}
       className={
         management
-          ? 'scroll-mt-20 rounded-md border border-gray-200 bg-white p-4 xl:col-start-2 xl:row-start-2 xl:row-span-5'
+          ? 'scroll-mt-20 rounded-md border border-gray-200 bg-white p-4'
           : 'rounded-md border border-gray-200 bg-white p-4'
       }
       aria-label="상담 기록"
@@ -2498,609 +2499,606 @@ function CsOrderLookupInner({
           )}
         </div>
 
-        {management && (
-          <div className="min-w-0 xl:col-start-1">
-            <OrderStatusStrip
-              order={order}
-              paymentStatus={medusaOrder?.order?.payment_status}
-              paymentPending={!!medusaOrderId && medusaPending}
-              paymentFailed={!!medusaOrderId && medusaError}
-              confirmedAt={dataUpdatedAt}
-              stale={!!error}
-              refreshing={isFetching}
-              onRefresh={() => void refetch()}
-            />
-          </div>
-        )}
-
-        {/* 주문 헤더 */}
-        <section
-          className={
-            management
-              ? 'rounded-md border border-gray-200 bg-white p-4 xl:col-start-1'
-              : 'rounded-md border border-gray-200 bg-white p-4'
-          }
-        >
-          <h3 className="mb-3 text-sm font-semibold text-gray-700">
-            주문 정보
-          </h3>
-          <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-            {/* CS 는 고객이 불러주는 번호로 대조하는 화면이라 내부 ID 가 아니라 고객 주문번호를 앞에 둔다. */}
-            <Field label="주문번호" value={customerOrderNo} />
-            <Field
-              label="판매처 주문번호"
-              value={shownChannelOrderNo(order.channelOrderId ?? '-')}
-            />
-            <Field label="판매채널" value={formatChannel(order.salesChannel)} />
-            <Field
-              label="주문상태"
-              value={salesOrderStatusLabel(order.status)}
-            />
-            {medusaOrder?.order?.payment_status && (
-              <Field
-                label="결제"
-                value={paymentStatusLabel(medusaOrder.order.payment_status)}
+        <div className="flex min-w-0 flex-col gap-4">
+          {management && (
+            <div className="min-w-0">
+              <OrderStatusStrip
+                order={order}
+                paymentStatus={medusaOrder?.order?.payment_status}
+                paymentPending={!!medusaOrderId && medusaPending}
+                paymentFailed={!!medusaOrderId && medusaError}
+                confirmedAt={dataUpdatedAt}
+                stale={!!error}
+                refreshing={isFetching}
+                onRefresh={() => void refetch()}
               />
-            )}
-            {/* 단계는 core 가 정한다. 옛 응답이면 «모름» — 빈 칸 대신 칸을 감춘다. */}
-            {shipmentPhaseLabel(toShipmentPhase(order.shipmentPhase)) && (
-              <Field
-                label="출고 단계"
-                value={shipmentPhaseLabel(toShipmentPhase(order.shipmentPhase))}
-              />
-            )}
-            <Field
-              label="주문일시"
-              value={formatOrderDateTime(order.orderDate)}
-            />
-            <Field label="주문금액" value={formatWon(order.totalAmount)} />
-            <Field label="배송비" value={formatWon(order.shippingFee)} />
-          </div>
-        </section>
-
-        <div className={management ? 'min-w-0 xl:col-start-1' : 'min-w-0'}>
-          <OrderFulfillmentSection
-            orderId={order.id}
-            orderNo={customerOrderNo}
-            fulfillmentOrder={order.fulfillmentOrder}
-            lineRouteCounts={order.lineRouteCounts}
-            readiness={management ? readiness : undefined}
-            onReadinessChanged={() => void readinessQuery.refetch()}
-            onDialogStateChange={reportFulfillmentDialog}
-            onSelectFulfillment={
-              management
-                ? (action, shipmentId, opener, replacingPendingKey) => {
-                    fulfillmentRequestId.current += 1;
-                    workOpener.current = { orderId: order.id, button: opener };
-                    setActiveWork(null);
-                    setActiveFulfillmentPendingKey(null);
-                    setActiveFulfillmentWork({
-                      orderId: order.id,
-                      request: {
-                        action,
-                        shipmentId,
-                        requestId: fulfillmentRequestId.current,
-                        replacingPendingKey,
-                      },
-                    });
-                  }
-                : undefined
-            }
-            activeFulfillmentPendingKey={
-              management ? activeFulfillmentPendingKey : undefined
-            }
-            onStartIntake={
-              management
-                ? (reason) => {
-                    intakeRequestId.current += 1;
-                    setIntakeRequest({
-                      orderId: order.id,
-                      reason,
-                      id: intakeRequestId.current,
-                    });
-                  }
-                : undefined
-            }
-          />
-        </div>
-
-        {management && (
-          <Can anyOf={['order.order.read']}>
-            <div className="min-w-0 xl:col-start-1">
-              <OrderBoxWaybills orderId={order.id} />
             </div>
-          </Can>
-        )}
-
-        {target.kind === 'unmatched' && (
-          <div
-            role="alert"
-            className={
-              management
-                ? 'rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 xl:col-start-1'
-                : 'rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900'
-            }
-          >
-            연결된 상품 줄을 이 주문에서 확인하지 못했습니다. 아래 주문 상품에서
-            다시 확인해 주세요.
-          </div>
-        )}
-
-        {target.kind === 'line' && (
-          <div
-            role="status"
-            className={
-              management
-                ? 'rounded-md border border-primary p-3 text-sm text-gray-900 xl:col-start-1'
-                : 'rounded-md border border-primary p-3 text-sm text-gray-900'
-            }
-          >
-            연결된 상품 줄을 아래 목록에서 강조했습니다. 편집하기 전에 상품과
-            옵션을 다시 확인해 주세요.
-            <button
-              type="button"
-              aria-controls="cs-selected-order-line"
-              className="ml-2 rounded text-primary underline focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-              onClick={() => {
-                targetLineRow.current?.scrollIntoView({ block: 'center' });
-                targetLineRow.current?.focus({ preventScroll: true });
-              }}
-            >
-              선택 상품으로 이동
-            </button>
-          </div>
-        )}
-
-        {management &&
-          requestedAction === 'cancel_line' &&
-          target.kind === 'line' && (
-            <p className="rounded-md border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900 xl:col-start-1">
-              주문내역에서 선택한 상품의 취소 작업을 아래에서 확인하세요. 적용
-              전 현재 상태와 영향을 다시 확인합니다.
-            </p>
           )}
 
-        {management &&
-          requestedAction === 'cancel_line' &&
-          !requestedLineId && (
-            <p
-              role="status"
-              className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 xl:col-start-1"
-            >
-              취소할 상품 줄을 고르세요
-            </p>
-          )}
+          {/* 주문 헤더 */}
+          <section className="rounded-md border border-gray-200 bg-white p-4">
+            <h3 className="mb-3 text-sm font-semibold text-gray-700">
+              주문 정보
+            </h3>
+            <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+              {/* CS 는 고객이 불러주는 번호로 대조하는 화면이라 내부 ID 가 아니라 고객 주문번호를 앞에 둔다. */}
+              <Field label="주문번호" value={customerOrderNo} />
+              <Field
+                label="판매처 주문번호"
+                value={shownChannelOrderNo(order.channelOrderId ?? '-')}
+              />
+              <Field
+                label="판매채널"
+                value={formatChannel(order.salesChannel)}
+              />
+              <Field
+                label="주문상태"
+                value={salesOrderStatusLabel(order.status)}
+              />
+              {medusaOrder?.order?.payment_status && (
+                <Field
+                  label="결제"
+                  value={paymentStatusLabel(medusaOrder.order.payment_status)}
+                />
+              )}
+              {/* 단계는 core 가 정한다. 옛 응답이면 «모름» — 빈 칸 대신 칸을 감춘다. */}
+              {shipmentPhaseLabel(toShipmentPhase(order.shipmentPhase)) && (
+                <Field
+                  label="출고 단계"
+                  value={shipmentPhaseLabel(
+                    toShipmentPhase(order.shipmentPhase)
+                  )}
+                />
+              )}
+              <Field
+                label="주문일시"
+                value={formatOrderDateTime(order.orderDate)}
+              />
+              <Field label="주문금액" value={formatWon(order.totalAmount)} />
+              <Field label="배송비" value={formatWon(order.shippingFee)} />
+            </div>
+          </section>
 
-        {management && target.kind === 'order' && lines.length > 0 && (
-          <p className="rounded-md border border-gray-200 bg-white p-3 text-sm text-gray-700 xl:col-start-1">
-            아래 주문 상품에서 작업할 상품을 선택하세요.
-          </p>
-        )}
-
-        <section
-          className={
-            management
-              ? 'rounded-md border border-gray-200 bg-white p-4 xl:col-start-1'
-              : 'rounded-md border border-gray-200 bg-white p-4'
-          }
-        >
-          <h3 className="mb-2 text-sm font-semibold text-gray-700">
-            주문 처리
-          </h3>
-          <div className="flex flex-wrap gap-3 text-sm">
-            {linkedOrderNo && (
-              <CanOpen screen="/cs/return-exchange">
-                <Link
-                  className="text-primary underline"
-                  href={`/cs/return-exchange?q=${encodeURIComponent(linkedOrderNo)}`}
-                >
-                  반품·교환 진행 내역
-                </Link>
-              </CanOpen>
-            )}
-          </div>
-          <p className="mt-2 text-xs text-gray-500">
-            상품 취소는 아래에서 영향 확인 후 진행합니다. 환불·반품·출고 작업은
-            각각의 결과와 권한을 확인해야 합니다.
-          </p>
-        </section>
-
-        {management && (
-          <div className="min-w-0 xl:col-start-1">
-            <OrderActionChoices
-              status={order.status}
-              hasLines={lines.length > 0}
-              readiness={readiness}
-              onSelect={(action, opener) => {
-                workOpener.current = { orderId: order.id, button: opener };
-                setActiveFulfillmentWork(null);
-                setActiveWork({ orderId: order.id, action });
-              }}
-              pendingActions={pendingActions}
-              returnHref={
-                linkedOrderNo
-                  ? `/cs/return-exchange?q=${encodeURIComponent(linkedOrderNo)}`
+          <div className="min-w-0">
+            <OrderFulfillmentSection
+              orderId={order.id}
+              orderNo={customerOrderNo}
+              fulfillmentOrder={order.fulfillmentOrder}
+              lineRouteCounts={order.lineRouteCounts}
+              readiness={management ? readiness : undefined}
+              onReadinessChanged={() => void readinessQuery.refetch()}
+              onDialogStateChange={reportFulfillmentDialog}
+              onSelectFulfillment={
+                management
+                  ? (action, shipmentId, opener, replacingPendingKey) => {
+                      fulfillmentRequestId.current += 1;
+                      workOpener.current = {
+                        orderId: order.id,
+                        button: opener,
+                      };
+                      setActiveWork(null);
+                      setActiveFulfillmentPendingKey(null);
+                      setActiveFulfillmentWork({
+                        orderId: order.id,
+                        request: {
+                          action,
+                          shipmentId,
+                          requestId: fulfillmentRequestId.current,
+                          replacingPendingKey,
+                        },
+                      });
+                    }
+                  : undefined
+              }
+              activeFulfillmentPendingKey={
+                management ? activeFulfillmentPendingKey : undefined
+              }
+              onStartIntake={
+                management
+                  ? (reason) => {
+                      intakeRequestId.current += 1;
+                      setIntakeRequest({
+                        orderId: order.id,
+                        reason,
+                        id: intakeRequestId.current,
+                      });
+                    }
                   : undefined
               }
             />
           </div>
-        )}
 
-        {management && (
-          <div
-            id="cs-open-work-panel"
-            tabIndex={-1}
-            hidden={!openWork && !openFulfillmentWork}
-            className="min-w-0 scroll-mt-[4.5rem] xl:col-start-1"
-          >
-            <div className="mb-2 flex items-center justify-between gap-3">
-              {selectedLineName &&
-                (openWork === 'cancel' || openWork === 'line_composition') && (
-                  <h3 className="font-semibold text-gray-900">
-                    작업 대상: {selectedLineName}
-                  </h3>
-                )}
-              <Button
+          {management && (
+            <Can anyOf={['order.order.read']}>
+              <div className="min-w-0">
+                <OrderBoxWaybills orderId={order.id} />
+              </div>
+            </Can>
+          )}
+
+          {target.kind === 'unmatched' && (
+            <div
+              role="alert"
+              className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
+            >
+              연결된 상품 줄을 이 주문에서 확인하지 못했습니다. 아래 주문
+              상품에서 다시 확인해 주세요.
+            </div>
+          )}
+
+          {target.kind === 'line' && (
+            <div
+              role="status"
+              className="rounded-md border border-primary p-3 text-sm text-gray-900"
+            >
+              연결된 상품 줄을 아래 목록에서 강조했습니다. 편집하기 전에 상품과
+              옵션을 다시 확인해 주세요.
+              <button
                 type="button"
-                variant="outline"
+                aria-controls="cs-selected-order-line"
+                className="ml-2 rounded text-primary underline focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                 onClick={() => {
-                  setActiveWork(null);
-                  setActiveFulfillmentWork(null);
-                  if (workOpener.current?.orderId === order.id) {
-                    if (workOpener.current.fromLine) {
-                      workOpener.current.button.scrollIntoView?.({
-                        block: 'nearest',
-                      });
-                      workOpener.current.button.focus();
-                    } else {
-                      workOpener.current.button.focus({ preventScroll: true });
-                    }
-                  }
+                  targetLineRow.current?.scrollIntoView({ block: 'center' });
+                  targetLineRow.current?.focus({ preventScroll: true });
                 }}
               >
-                작업 패널 닫기
-              </Button>
+                선택 상품으로 이동
+              </button>
             </div>
-            <OrderWorkStatusContext.Provider
-              key={order.id}
-              value={reportWorkStatus}
-            >
-              <div hidden={openWork !== 'cancel'}>
-                <CancelActionGate
-                  key={`${order.id}:${target.kind === 'line' ? target.lineId : ''}`}
-                  orderId={order.id}
-                  lines={lines}
-                  targetLineId={
-                    target.kind === 'line' ? target.lineId : undefined
-                  }
-                  closed={
-                    order.status === 'cancelled' || order.status === 'timeout'
-                  }
-                />
-              </div>
-              <div hidden={openWork !== 'recipient'}>
-                <RecipientActionGate
-                  orderId={order.id}
-                  closed={
-                    order.status === 'cancelled' || order.status === 'timeout'
-                  }
-                />
-              </div>
-              <div hidden={openWork !== 'line_composition'}>
-                <LineCompositionActionGate
-                  key={`${order.id}:${target.kind === 'line' ? target.lineId : ''}`}
-                  orderId={order.id}
-                  lines={lines}
-                  targetLineId={
-                    target.kind === 'line' ? target.lineId : undefined
-                  }
-                  closed={
-                    order.status === 'cancelled' || order.status === 'timeout'
-                  }
-                />
-              </div>
-              <div hidden={openWork !== 'send_extra'}>
-                <SendExtraActionGate
-                  orderId={order.id}
-                  lines={lines}
-                  originalTotalAmount={order.totalAmount}
-                  closed={
-                    order.status === 'cancelled' || order.status === 'timeout'
-                  }
-                />
-              </div>
-            </OrderWorkStatusContext.Provider>
-            {openFulfillmentWork && order.fulfillmentOrder && (
-              <CsFulfillmentWorkPanel
-                key={`${order.id}:${openFulfillmentWork.shipmentId}`}
-                foId={order.fulfillmentOrder.id}
-                orderNo={customerOrderNo}
-                request={openFulfillmentWork}
-                onReadinessChanged={() => void readinessQuery.refetch()}
-                onPendingKeyChange={onFulfillmentPendingKeyChange}
-              />
-            )}
-          </div>
-        )}
+          )}
 
-        {/* 고객/배송 정보 */}
-        <section
-          className={
-            management
-              ? 'rounded-md border border-gray-200 bg-white p-4 xl:col-start-1'
-              : 'rounded-md border border-gray-200 bg-white p-4'
-          }
-        >
-          <h3 className="mb-3 text-sm font-semibold text-gray-700">
-            고객 / 배송
-          </h3>
-          <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-            <Field label="주문자" value={order.customerName} />
-            <Field label="이메일" value={order.customerEmail} />
-            <Field label="연락처" value={addr.phone ?? order.customerPhone} />
-            <Field
-              label="수령인"
-              value={addr.recipient ?? order.customerName}
-            />
-            <Field
-              label="배송지"
-              value={
-                typeof order.shippingAddress === 'string'
-                  ? '배송지 형식 확인 필요'
-                  : addr.address
-              }
-            />
-            {addr.personalCustomsCode && (
-              <Field label="통관부호" value={addr.personalCustomsCode} />
+          {management &&
+            requestedAction === 'cancel_line' &&
+            target.kind === 'line' && (
+              <p className="rounded-md border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">
+                주문내역에서 선택한 상품의 취소 작업을 아래에서 확인하세요. 적용
+                전 현재 상태와 영향을 다시 확인합니다.
+              </p>
             )}
-          </div>
-        </section>
 
-        {/* 주문 상품 + 옵션 */}
-        <section
-          className={
-            management
-              ? 'min-w-0 overflow-x-auto rounded-md border border-gray-200 bg-white p-4 xl:col-start-1'
-              : 'rounded-md border border-gray-200 bg-white p-4'
-          }
-        >
-          <h3 className="mb-3 text-sm font-semibold text-gray-700">
-            주문 상품 ({lines.length})
-          </h3>
-          <table className="w-full min-w-[560px] border-collapse text-sm">
-            <thead>
-              <tr className="border-b border-gray-200 text-left text-xs text-gray-500">
-                {management && <th className="p-2">줄 선택·작업</th>}
-                <th className="p-2">상품명</th>
-                <th className="p-2">옵션</th>
-                <th className="p-2 text-right">수량</th>
-                <th className="p-2 text-right">단가</th>
-                <th className="p-2 text-right">금액</th>
-              </tr>
-            </thead>
-            <tbody>
-              {lines.length === 0 && (
-                <tr>
-                  <td
-                    colSpan={management ? 6 : 5}
-                    className="p-4 text-center text-gray-400"
+          {management &&
+            requestedAction === 'cancel_line' &&
+            !requestedLineId && (
+              <p
+                role="status"
+                className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
+              >
+                취소할 상품 줄을 고르세요
+              </p>
+            )}
+
+          {management && target.kind === 'order' && lines.length > 0 && (
+            <p className="rounded-md border border-gray-200 bg-white p-3 text-sm text-gray-700">
+              아래 주문 상품에서 작업할 상품을 선택하세요.
+            </p>
+          )}
+
+          <section className="rounded-md border border-gray-200 bg-white p-4">
+            <h3 className="mb-2 text-sm font-semibold text-gray-700">
+              주문 처리
+            </h3>
+            <div className="flex flex-wrap gap-3 text-sm">
+              {linkedOrderNo && (
+                <CanOpen screen="/cs/return-exchange">
+                  <Link
+                    className="text-primary underline"
+                    href={`/cs/return-exchange?q=${encodeURIComponent(linkedOrderNo)}`}
                   >
-                    상품 정보가 없습니다.
-                  </td>
-                </tr>
+                    반품·교환 진행 내역
+                  </Link>
+                </CanOpen>
               )}
-              {lines.map((line, idx) => {
-                const lineId =
-                  'id' in line && typeof line.id === 'string'
-                    ? line.id
-                    : undefined;
-                const lineName = displayLineName(idx);
-                const channelItemId =
-                  'channelOrderItemId' in line &&
-                  typeof line.channelOrderItemId === 'string'
-                    ? line.channelOrderItemId
-                    : undefined;
-                const variant = line.variantId
-                  ? variantMap?.get(line.variantId)
-                  : undefined;
-                const option = variant?.optionLabel;
-                // core 라인 값이 출고 안내와 같은 근거다. 옛 응답이면 Medusa 주문에서 찾는다
-                const almondDesignId =
-                  line.almondDesignId ??
-                  almondDesignByItem.get(channelItemId ?? '');
-                return (
-                  <Fragment key={lineId ?? idx}>
-                    <tr
-                      ref={
-                        target.kind === 'line' && lineId === target.lineId
-                          ? targetLineRow
-                          : undefined
-                      }
-                      id={
-                        target.kind === 'line' && lineId === target.lineId
-                          ? 'cs-selected-order-line'
-                          : undefined
-                      }
-                      tabIndex={
-                        target.kind === 'line' && lineId === target.lineId
-                          ? -1
-                          : undefined
-                      }
-                      className={
-                        target.kind === 'line' && lineId === target.lineId
-                          ? 'scroll-mt-[4.5rem] border-b border-primary bg-amber-50 last:border-0'
-                          : 'border-b border-gray-100 last:border-0'
-                      }
-                      data-cs-target-line={
-                        target.kind === 'line' && lineId === target.lineId
-                          ? 'true'
-                          : undefined
-                      }
-                    >
-                      {management && (
-                        <td className="whitespace-nowrap p-2">
-                          {lineId && (
-                            <div className="flex items-center gap-2">
-                              <input
-                                type="radio"
-                                name={`cs-order-line-${order.id}`}
-                                aria-label={lineName}
-                                aria-checked={
-                                  target.kind === 'line' &&
-                                  target.lineId === lineId
-                                }
-                                checked={
-                                  target.kind === 'line' &&
-                                  target.lineId === lineId
-                                }
-                                className="accent-primary focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-                                onChange={(event) =>
-                                  chooseLine(
-                                    lineId,
-                                    undefined,
-                                    undefined,
-                                    event.currentTarget
-                                  )
-                                }
-                              />
-                              <DropdownMenu>
-                                <DropdownMenuTrigger asChild>
-                                  <button
-                                    type="button"
-                                    ref={(node) => {
-                                      if (node)
-                                        lineMenuButtons.current.set(
-                                          lineId,
-                                          node
-                                        );
-                                      else
-                                        lineMenuButtons.current.delete(lineId);
-                                    }}
-                                    aria-label={`${lineName} 줄 메뉴`}
-                                    className="rounded border border-gray-300 px-2 py-1 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-                                  >
-                                    ⋯
-                                  </button>
-                                </DropdownMenuTrigger>
-                                <DropdownMenuContent align="start">
-                                  <DropdownMenuItem
-                                    onSelect={() =>
-                                      chooseLine(
-                                        lineId,
-                                        'cancel',
-                                        lineMenuButtons.current.get(lineId)
-                                      )
-                                    }
-                                  >
-                                    이 줄 취소
-                                  </DropdownMenuItem>
-                                  <DropdownMenuItem
-                                    onSelect={() =>
-                                      chooseLine(
-                                        lineId,
-                                        'line_composition',
-                                        lineMenuButtons.current.get(lineId)
-                                      )
-                                    }
-                                  >
-                                    이 줄 상품 바꾸기
-                                  </DropdownMenuItem>
-                                  <DropdownMenuItem
-                                    onSelect={() => setRecordsLine(lineId)}
-                                  >
-                                    이 줄 기록
-                                  </DropdownMenuItem>
-                                </DropdownMenuContent>
-                              </DropdownMenu>
-                            </div>
-                          )}
-                        </td>
-                      )}
-                      <td className="p-2 font-medium text-gray-900">
-                        {line.productName ??
-                          variant?.masterName ??
-                          line.variantId ??
-                          '-'}
-                      </td>
-                      <td className="p-2 text-gray-600">
-                        {option ?? '단일상품'}
-                      </td>
-                      <td className="p-2 text-right">{line.quantity ?? '-'}</td>
-                      <td className="p-2 text-right">
-                        {formatWon(line.unitPrice)}
-                      </td>
-                      <td className="p-2 text-right">
-                        {formatWon(line.totalPrice)}
-                      </td>
-                    </tr>
-                    {management && lineMessage?.lineId === lineId && (
-                      <tr>
-                        <td
-                          colSpan={6}
-                          className="bg-amber-50 px-2 pb-2 text-xs text-amber-800"
-                        >
-                          <p role="status">{lineMessage?.text}</p>
-                        </td>
-                      </tr>
-                    )}
-                    {management && lineId && recordsLine === lineId && (
-                      <tr>
-                        <td colSpan={6}>
-                          <CsLineRecords
-                            orderId={order.id}
-                            lineId={lineId}
-                            lineName={lineName}
-                            onClose={() => setRecordsLine(null)}
-                          />
-                        </td>
-                      </tr>
-                    )}
-                    {almondDesignId && (
-                      <tr className="border-b border-gray-100">
-                        <td colSpan={management ? 6 : 5} className="px-2 pb-3">
-                          <AlmondDesignPrintCard
-                            designId={almondDesignId}
-                            lineId={lineId}
-                          />
-                        </td>
-                      </tr>
-                    )}
-                  </Fragment>
-                );
-              })}
-            </tbody>
-          </table>
-        </section>
+            </div>
+            <p className="mt-2 text-xs text-gray-500">
+              상품 취소는 아래에서 영향 확인 후 진행합니다. 환불·반품·출고
+              작업은 각각의 결과와 권한을 확인해야 합니다.
+            </p>
+          </section>
 
-        <CsContactSection
-          key={`${order.id}:${userId ?? ''}`}
-          order={order}
-          management={management}
-          userId={userId}
-          userLookupPending={userLookupPending}
-          userLookupFailed={userLookupFailed}
-          onRetryUserLookup={onRetryUserLookup}
-          canUpdateDraft={() => latestUserId.current === userId}
-          intakeRequest={
-            intakeRequest?.orderId === order.id ? intakeRequest : undefined
-          }
-          onIntakeRequestHandled={(id) => {
-            setIntakeRequest((current) =>
-              current?.id === id ? undefined : current
-            );
-          }}
-          requestedCaseId={requestedCaseId}
-          initialDraft={drafts.current[order.id] ?? emptyCsDraft()}
-          setDraft={setDraft}
-          refreshDraft={() => setDraftRevision((revision) => revision + 1)}
-          draftRevision={draftRevision}
-          onRefresh={async () => {
-            return refreshCsIntakeOrder(refetch, order.id);
-          }}
-        />
-        {management && rightRail && (
-          <div className="min-w-0 xl:col-start-2">{rightRail}</div>
-        )}
+          {management && (
+            <div className="min-w-0">
+              <OrderActionChoices
+                status={order.status}
+                hasLines={lines.length > 0}
+                readiness={readiness}
+                onSelect={(action, opener) => {
+                  workOpener.current = { orderId: order.id, button: opener };
+                  setActiveFulfillmentWork(null);
+                  setActiveWork({ orderId: order.id, action });
+                }}
+                pendingActions={pendingActions}
+                returnHref={
+                  linkedOrderNo
+                    ? `/cs/return-exchange?q=${encodeURIComponent(linkedOrderNo)}`
+                    : undefined
+                }
+              />
+            </div>
+          )}
+
+          {management && (
+            <div
+              id="cs-open-work-panel"
+              tabIndex={-1}
+              hidden={!openWork && !openFulfillmentWork}
+              className="min-w-0 scroll-mt-[4.5rem]"
+            >
+              <div className="mb-2 flex items-center justify-between gap-3">
+                {selectedLineName &&
+                  (openWork === 'cancel' ||
+                    openWork === 'line_composition') && (
+                    <h3 className="font-semibold text-gray-900">
+                      작업 대상: {selectedLineName}
+                    </h3>
+                  )}
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setActiveWork(null);
+                    setActiveFulfillmentWork(null);
+                    if (workOpener.current?.orderId === order.id) {
+                      if (workOpener.current.fromLine) {
+                        workOpener.current.button.scrollIntoView?.({
+                          block: 'nearest',
+                        });
+                        workOpener.current.button.focus();
+                      } else {
+                        workOpener.current.button.focus({
+                          preventScroll: true,
+                        });
+                      }
+                    }
+                  }}
+                >
+                  작업 패널 닫기
+                </Button>
+              </div>
+              <OrderWorkStatusContext.Provider
+                key={order.id}
+                value={reportWorkStatus}
+              >
+                <div hidden={openWork !== 'cancel'}>
+                  <CancelActionGate
+                    key={`${order.id}:${target.kind === 'line' ? target.lineId : ''}`}
+                    orderId={order.id}
+                    lines={lines}
+                    targetLineId={
+                      target.kind === 'line' ? target.lineId : undefined
+                    }
+                    closed={
+                      order.status === 'cancelled' || order.status === 'timeout'
+                    }
+                  />
+                </div>
+                <div hidden={openWork !== 'recipient'}>
+                  <RecipientActionGate
+                    orderId={order.id}
+                    closed={
+                      order.status === 'cancelled' || order.status === 'timeout'
+                    }
+                  />
+                </div>
+                <div hidden={openWork !== 'line_composition'}>
+                  <LineCompositionActionGate
+                    key={`${order.id}:${target.kind === 'line' ? target.lineId : ''}`}
+                    orderId={order.id}
+                    lines={lines}
+                    targetLineId={
+                      target.kind === 'line' ? target.lineId : undefined
+                    }
+                    closed={
+                      order.status === 'cancelled' || order.status === 'timeout'
+                    }
+                  />
+                </div>
+                <div hidden={openWork !== 'send_extra'}>
+                  <SendExtraActionGate
+                    orderId={order.id}
+                    lines={lines}
+                    originalTotalAmount={order.totalAmount}
+                    closed={
+                      order.status === 'cancelled' || order.status === 'timeout'
+                    }
+                  />
+                </div>
+              </OrderWorkStatusContext.Provider>
+              {openFulfillmentWork && order.fulfillmentOrder && (
+                <CsFulfillmentWorkPanel
+                  key={`${order.id}:${openFulfillmentWork.shipmentId}`}
+                  foId={order.fulfillmentOrder.id}
+                  orderNo={customerOrderNo}
+                  request={openFulfillmentWork}
+                  onReadinessChanged={() => void readinessQuery.refetch()}
+                  onPendingKeyChange={onFulfillmentPendingKeyChange}
+                />
+              )}
+            </div>
+          )}
+
+          {/* 고객/배송 정보 */}
+          <section className="rounded-md border border-gray-200 bg-white p-4">
+            <h3 className="mb-3 text-sm font-semibold text-gray-700">
+              고객 / 배송
+            </h3>
+            <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+              <Field label="주문자" value={order.customerName} />
+              <Field label="이메일" value={order.customerEmail} />
+              <Field label="연락처" value={addr.phone ?? order.customerPhone} />
+              <Field
+                label="수령인"
+                value={addr.recipient ?? order.customerName}
+              />
+              <Field
+                label="배송지"
+                value={
+                  typeof order.shippingAddress === 'string'
+                    ? '배송지 형식 확인 필요'
+                    : addr.address
+                }
+              />
+              {addr.personalCustomsCode && (
+                <Field label="통관부호" value={addr.personalCustomsCode} />
+              )}
+            </div>
+          </section>
+
+          {/* 주문 상품 + 옵션 */}
+          <section
+            className={
+              management
+                ? 'min-w-0 overflow-x-auto rounded-md border border-gray-200 bg-white p-4'
+                : 'rounded-md border border-gray-200 bg-white p-4'
+            }
+          >
+            <h3 className="mb-3 text-sm font-semibold text-gray-700">
+              주문 상품 ({lines.length})
+            </h3>
+            <table className="w-full min-w-[560px] border-collapse text-sm">
+              <thead>
+                <tr className="border-b border-gray-200 text-left text-xs text-gray-500">
+                  {management && <th className="p-2">줄 선택·작업</th>}
+                  <th className="p-2">상품명</th>
+                  <th className="p-2">옵션</th>
+                  <th className="p-2 text-right">수량</th>
+                  <th className="p-2 text-right">단가</th>
+                  <th className="p-2 text-right">금액</th>
+                </tr>
+              </thead>
+              <tbody>
+                {lines.length === 0 && (
+                  <tr>
+                    <td
+                      colSpan={management ? 6 : 5}
+                      className="p-4 text-center text-gray-400"
+                    >
+                      상품 정보가 없습니다.
+                    </td>
+                  </tr>
+                )}
+                {lines.map((line, idx) => {
+                  const lineId =
+                    'id' in line && typeof line.id === 'string'
+                      ? line.id
+                      : undefined;
+                  const lineName = displayLineName(idx);
+                  const channelItemId =
+                    'channelOrderItemId' in line &&
+                    typeof line.channelOrderItemId === 'string'
+                      ? line.channelOrderItemId
+                      : undefined;
+                  const variant = line.variantId
+                    ? variantMap?.get(line.variantId)
+                    : undefined;
+                  const option = variant?.optionLabel;
+                  // core 라인 값이 출고 안내와 같은 근거다. 옛 응답이면 Medusa 주문에서 찾는다
+                  const almondDesignId =
+                    line.almondDesignId ??
+                    almondDesignByItem.get(channelItemId ?? '');
+                  return (
+                    <Fragment key={lineId ?? idx}>
+                      <tr
+                        ref={
+                          target.kind === 'line' && lineId === target.lineId
+                            ? targetLineRow
+                            : undefined
+                        }
+                        id={
+                          target.kind === 'line' && lineId === target.lineId
+                            ? 'cs-selected-order-line'
+                            : undefined
+                        }
+                        tabIndex={
+                          target.kind === 'line' && lineId === target.lineId
+                            ? -1
+                            : undefined
+                        }
+                        className={
+                          target.kind === 'line' && lineId === target.lineId
+                            ? 'scroll-mt-[4.5rem] border-b border-primary bg-amber-50 last:border-0'
+                            : 'border-b border-gray-100 last:border-0'
+                        }
+                        data-cs-target-line={
+                          target.kind === 'line' && lineId === target.lineId
+                            ? 'true'
+                            : undefined
+                        }
+                      >
+                        {management && (
+                          <td className="whitespace-nowrap p-2">
+                            {lineId && (
+                              <div className="flex items-center gap-2">
+                                <input
+                                  type="radio"
+                                  name={`cs-order-line-${order.id}`}
+                                  aria-label={lineName}
+                                  aria-checked={
+                                    target.kind === 'line' &&
+                                    target.lineId === lineId
+                                  }
+                                  checked={
+                                    target.kind === 'line' &&
+                                    target.lineId === lineId
+                                  }
+                                  className="accent-primary focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                  onChange={(event) =>
+                                    chooseLine(
+                                      lineId,
+                                      undefined,
+                                      undefined,
+                                      event.currentTarget
+                                    )
+                                  }
+                                />
+                                <DropdownMenu>
+                                  <DropdownMenuTrigger asChild>
+                                    <button
+                                      type="button"
+                                      ref={(node) => {
+                                        if (node)
+                                          lineMenuButtons.current.set(
+                                            lineId,
+                                            node
+                                          );
+                                        else
+                                          lineMenuButtons.current.delete(
+                                            lineId
+                                          );
+                                      }}
+                                      aria-label={`${lineName} 줄 메뉴`}
+                                      className="rounded border border-gray-300 px-2 py-1 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                    >
+                                      ⋯
+                                    </button>
+                                  </DropdownMenuTrigger>
+                                  <DropdownMenuContent align="start">
+                                    <DropdownMenuItem
+                                      onSelect={() =>
+                                        chooseLine(
+                                          lineId,
+                                          'cancel',
+                                          lineMenuButtons.current.get(lineId)
+                                        )
+                                      }
+                                    >
+                                      이 줄 취소
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem
+                                      onSelect={() =>
+                                        chooseLine(
+                                          lineId,
+                                          'line_composition',
+                                          lineMenuButtons.current.get(lineId)
+                                        )
+                                      }
+                                    >
+                                      이 줄 상품 바꾸기
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem
+                                      onSelect={() => setRecordsLine(lineId)}
+                                    >
+                                      이 줄 기록
+                                    </DropdownMenuItem>
+                                  </DropdownMenuContent>
+                                </DropdownMenu>
+                              </div>
+                            )}
+                          </td>
+                        )}
+                        <td className="p-2 font-medium text-gray-900">
+                          {line.productName ??
+                            variant?.masterName ??
+                            line.variantId ??
+                            '-'}
+                        </td>
+                        <td className="p-2 text-gray-600">
+                          {option ?? '단일상품'}
+                        </td>
+                        <td className="p-2 text-right">
+                          {line.quantity ?? '-'}
+                        </td>
+                        <td className="p-2 text-right">
+                          {formatWon(line.unitPrice)}
+                        </td>
+                        <td className="p-2 text-right">
+                          {formatWon(line.totalPrice)}
+                        </td>
+                      </tr>
+                      {management && lineMessage?.lineId === lineId && (
+                        <tr>
+                          <td
+                            colSpan={6}
+                            className="bg-amber-50 px-2 pb-2 text-xs text-amber-800"
+                          >
+                            <p role="status">{lineMessage?.text}</p>
+                          </td>
+                        </tr>
+                      )}
+                      {management && lineId && recordsLine === lineId && (
+                        <tr>
+                          <td colSpan={6}>
+                            <CsLineRecords
+                              orderId={order.id}
+                              lineId={lineId}
+                              lineName={lineName}
+                              onClose={() => setRecordsLine(null)}
+                            />
+                          </td>
+                        </tr>
+                      )}
+                      {almondDesignId && (
+                        <tr className="border-b border-gray-100">
+                          <td
+                            colSpan={management ? 6 : 5}
+                            className="px-2 pb-3"
+                          >
+                            <AlmondDesignPrintCard
+                              designId={almondDesignId}
+                              lineId={lineId}
+                            />
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
+          </section>
+        </div>
+
+        <div className={management ? 'flex min-w-0 flex-col gap-4' : 'min-w-0'}>
+          <CsContactSection
+            key={`${order.id}:${userId ?? ''}`}
+            order={order}
+            management={management}
+            userId={userId}
+            userLookupPending={userLookupPending}
+            userLookupFailed={userLookupFailed}
+            onRetryUserLookup={onRetryUserLookup}
+            canUpdateDraft={() => latestUserId.current === userId}
+            intakeRequest={
+              intakeRequest?.orderId === order.id ? intakeRequest : undefined
+            }
+            onIntakeRequestHandled={(id) => {
+              setIntakeRequest((current) =>
+                current?.id === id ? undefined : current
+              );
+            }}
+            requestedCaseId={requestedCaseId}
+            initialDraft={drafts.current[order.id] ?? emptyCsDraft()}
+            setDraft={setDraft}
+            refreshDraft={() => setDraftRevision((revision) => revision + 1)}
+            draftRevision={draftRevision}
+            onRefresh={async () => {
+              return refreshCsIntakeOrder(refetch, order.id);
+            }}
+          />
+          {management && <RelatedOrders salesOrderId={order.id} />}
+          {management && rightRail && (
+            <div className="min-w-0">{rightRail}</div>
+          )}
+        </div>
       </div>
       <AlertDialog
         open={lineSwitch !== null}

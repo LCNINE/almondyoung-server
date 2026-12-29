@@ -2640,6 +2640,43 @@ it('관리 초안은 주문 A→B→A와 같은 주문의 상품 전환에 남�
   view.unmount();
 });
 
+it('관리 작업대는 머리줄 아래 왼쪽 작업과 오른쪽 상담·다른 주문·전체 기록을 각각 한 열에 묶는다', async () => {
+  mockSearchParams = 'orderId=so-1';
+  mockGetSalesOrder.mockResolvedValue(twoLineOrder());
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const view = render(
+    <QueryClientProvider client={client}>
+      <CsOrderLookup
+        management
+        rightRail={<div aria-label="전체 CS 기록">목록 유지</div>}
+      />
+    </QueryClientProvider>
+  );
+
+  const heading = await screen.findByRole('heading', { name: '선택 주문' });
+  const grid = heading.parentElement?.parentElement;
+  const left = grid?.children[1];
+  const right = grid?.children[2];
+
+  expect(grid?.children).toHaveLength(3);
+  expect(left?.className).toContain('flex');
+  expect(left?.textContent).toContain('주문 정보');
+  expect(right?.className).toContain('flex');
+  expect(right?.querySelector('#cs-contact')).toBeTruthy();
+  expect(
+    right?.querySelector('[aria-label="같은 고객의 다른 주문"]')
+  ).toBeTruthy();
+  expect(right?.querySelector('[aria-label="전체 CS 기록"]')).toBeTruthy();
+  expect(right?.className).not.toContain('row-start');
+  expect(right?.querySelector('#cs-contact')?.className).not.toContain(
+    'row-start'
+  );
+
+  view.unmount();
+});
+
 it('주문을 불러오는 동안에도 전체 기록 칸을 내리지 않는다', () => {
   mockSearchParams = 'orderId=so-1';
   mockGetSalesOrder.mockImplementation(() => new Promise(() => {}));

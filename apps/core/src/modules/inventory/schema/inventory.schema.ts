@@ -47,6 +47,7 @@ import type {
   ConsignmentHandoverKind,
   ConsignmentHandoverMethod,
 } from '../../fulfillment/carrier-tracking/consignment-handover.judge';
+import { ownPhoneSql } from '../../sales-order/related-orders/own-phone.sql';
 
 /*───────────────────────────
  * ENUM DECLARATIONS
@@ -2004,6 +2005,10 @@ export const salesOrders = pgTable(
     idxCreatedAt: index('idx_sales_orders_created_at').on(t.createdAt),
     idxManualVendor: index('idx_sales_orders_manual_vendor').on(t.manualVendorId),
     idxManualInputBatch: index('idx_sales_orders_manual_input_batch').on(t.manualInputBatchId),
+    idxCustomerRelated: index('idx_sales_orders_related_customer')
+      .on(t.customerId)
+      .where(sql`${t.customerId} IS NOT NULL`),
+    idxPhoneRelated: index('idx_sales_orders_related_phone').on(ownPhoneSql(sql`${t.customerPhone}`)),
   }),
 );
 
