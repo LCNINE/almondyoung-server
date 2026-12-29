@@ -241,6 +241,36 @@ async function capture(browser, width) {
           });
         case '/api/proxy/api/sales-orders/so-mock-1':
           return json(order);
+        case '/api/proxy/api/sales-orders/so-mock-1/related':
+          return json({
+            items: [
+              {
+                salesOrderId: 'so-mock-2',
+                displayOrderNo: 'MOCK-1002',
+                channelOrderId: 'MOCK-1002',
+                salesChannel: 'medusa',
+                orderedAt: '2026-12-20T03:00:00.123456Z',
+                totalAmount: 12000,
+                phase: 'shipping',
+                sameAddress: true,
+                matchedBy: 'customer',
+              },
+              {
+                salesOrderId: 'so-mock-3',
+                displayOrderNo: null,
+                channelOrderId:
+                  'MOCK-LONG-CHANNEL-ORDER-NO-20261219-0000000001',
+                salesChannel: 'naver',
+                orderedAt: '2026-12-19T03:00:00.000000Z',
+                totalAmount: null,
+                phase: 'preparing',
+                sameAddress: false,
+                matchedBy: 'phone',
+              },
+            ],
+            nextCursor: null,
+            phoneMatchUnavailable: null,
+          });
         case '/api/proxy/api/order-edits/so-mock-1/readiness':
           return json({
             salesOrderId: 'so-mock-1',
@@ -625,6 +655,9 @@ async function capture(browser, width) {
           !text.includes('HIDDEN_WORK_KEY') &&
           !text.includes('HIDDEN_ACTOR_ID') &&
           !text.includes('HIDDEN_WORK_NOTE'),
+        relatedOrdersVisible:
+          text.includes('회원이 같음 · 같은 배송지') &&
+          text.includes('주문자 연락처가 같음'),
         boxWaybillVisible:
           text.includes('상자별 송장') &&
           text.includes('MOCK-CURRENT-WAYBILL') &&
@@ -700,6 +733,7 @@ async function capture(browser, width) {
       !metrics.secondaryVisible ||
       !metrics.workRecordVisible ||
       !metrics.workInternalsHidden ||
+      !metrics.relatedOrdersVisible ||
       !metrics.boxWaybillVisible ||
       !metrics.boxWaybillInternalsHidden ||
       !metrics.addressHidden ||

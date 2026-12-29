@@ -19,6 +19,7 @@ import { SalesOrderExportManager } from '../../modules/sales-order/sales-order-e
 import { SalesOrderExportReader } from '../../modules/sales-order/sales-order-export/sales-order-export.reader';
 import { SalesOrderExportService } from '../../modules/sales-order/sales-order-export/sales-order-export.service';
 import { SalesOrdersController } from '../../modules/sales-order/controllers/sales-orders.controller';
+import { RelatedOrdersService } from '../../modules/sales-order/related-orders/related-orders.service';
 import { SalesOrderAmendmentsService } from '../../modules/sales-order/services/sales-order-amendments.service';
 import { SalesOrderListViewService } from '../../modules/sales-order/services/sales-order-list-view.service';
 import { SalesOrderSearchAccessService } from '../../modules/sales-order/services/sales-order-search-access.service';
@@ -141,6 +142,7 @@ describe('Core 주문·엑셀 검색 HTTP 권한 경계', () => {
         { provide: SalesOrderExportReader, useValue: {} },
         SalesOrderExportService,
         { provide: SalesOrdersService, useValue: {} },
+        { provide: RelatedOrdersService, useValue: {} },
         { provide: SalesOrderAmendmentsService, useValue: {} },
         { provide: StoreSalesOrdersService, useValue: {} },
         { provide: ChannelCancelRequestService, useValue: {} },
