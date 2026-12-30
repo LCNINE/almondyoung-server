@@ -6,6 +6,8 @@ import { parseServerError } from '@/lib/api/server-error';
 import type { PermissionRequirement } from '@/lib/auth/mutation-permission';
 import type {
   CloseCustomerReturnMissingBody,
+  RecordCustomerReturnArrivalBody,
+  RecordCustomerReturnInspectionBody,
   RequestCustomerReturnPrepayBody,
   RequestOrderReturnBody,
   RestartCustomerReturnBody,
@@ -69,6 +71,44 @@ export const useCloseCustomerReturnMissing = () => {
 };
 useCloseCustomerReturnMissing.permission = [
   'order.claim.write',
+] as const satisfies PermissionRequirement;
+
+function useInvalidateDetail() {
+  const qc = useQueryClient();
+
+  return (_data: unknown, _error: unknown, { id }: { id: string }) => {
+    void qc.invalidateQueries({ queryKey: customerReturnQueryKeys.detail(id) });
+  };
+}
+
+export const useRecordCustomerReturnArrival = () =>
+  useMutation({
+    mutationFn: ({
+      id,
+      body,
+    }: {
+      id: string;
+      body: RecordCustomerReturnArrivalBody;
+    }) => customerReturnApi.recordArrival(id, body),
+    onSettled: useInvalidateDetail(),
+  });
+useRecordCustomerReturnArrival.permission = [
+  'inventory.stock.operate',
+] as const satisfies PermissionRequirement;
+
+export const useRecordCustomerReturnInspection = () =>
+  useMutation({
+    mutationFn: ({
+      id,
+      body,
+    }: {
+      id: string;
+      body: RecordCustomerReturnInspectionBody;
+    }) => customerReturnApi.recordInspection(id, body),
+    onSettled: useInvalidateDetail(),
+  });
+useRecordCustomerReturnInspection.permission = [
+  'inventory.stock.operate',
 ] as const satisfies PermissionRequirement;
 
 export const useAssignCustomerReturnDestination = () => {

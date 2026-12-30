@@ -2747,7 +2747,7 @@ function CsOrderLookupInner({
                 <CanOpen screen="/cs/return-exchange">
                   <Link
                     className="text-primary underline"
-                    href={`/cs/return-exchange?q=${encodeURIComponent(linkedOrderNo)}`}
+                    href={`/cs/return-exchange?bucket=all&period=all&q=${encodeURIComponent(linkedOrderNo)}`}
                   >
                     반품·교환 진행 내역
                   </Link>
@@ -2774,7 +2774,7 @@ function CsOrderLookupInner({
                 pendingActions={pendingActions}
                 returnHref={
                   linkedOrderNo
-                    ? `/cs/return-exchange?q=${encodeURIComponent(linkedOrderNo)}`
+                    ? `/cs/return-exchange?bucket=all&period=all&q=${encodeURIComponent(linkedOrderNo)}`
                     : undefined
                 }
               />

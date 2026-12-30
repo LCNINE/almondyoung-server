@@ -2082,7 +2082,7 @@ it('CS 상세에서 직접 작업 안내와 반품 진행 내역을 보여준다
     screen
       .getByRole('link', { name: '반품·교환 진행 내역' })
       .getAttribute('href')
-  ).toBe('/cs/return-exchange?q=order_123');
+  ).toBe('/cs/return-exchange?bucket=all&period=all&q=order_123');
   expect(
     screen.getByText(/상품 취소는 아래에서 영향 확인 후 진행합니다/)
   ).toBeTruthy();
