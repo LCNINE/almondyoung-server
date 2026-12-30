@@ -18,12 +18,17 @@ export class WaybillPrintRequestRepository {
     return row ?? null;
   }
 
-  /** 상자에 열린 요청이 없을 때만 넣는다. 이미 있으면 넣지 않는다 — 두 번 눌러도 한 건이다. */
-  async insertIfNoneOpen(trx: DbTx, shipmentId: string, requestedBy: string): Promise<void> {
-    await trx
-      .insert(R)
-      .values({ shipmentId, requestedBy })
-      .onConflictDoNothing({ target: R.shipmentId, where: isNull(R.outcome) });
+  /** 같은 키도, 상자에 열린 요청도 없을 때만 넣는다 — 두 번 눌러도 한 건이다. */
+  async insertIfNoneOpen(
+    trx: DbTx,
+    row: { shipmentId: string; requestKey: string; requestedBy: string },
+  ): Promise<void> {
+    await trx.insert(R).values(row).onConflictDoNothing();
+  }
+
+  async byKey(trx: DbTx, requestKey: string): Promise<PrintRequestView | null> {
+    const [row] = await this.views(trx).where(eq(R.requestKey, requestKey)).limit(1);
+    return row ? { ...row.request, trackingNo: row.trackingNo } : null;
   }
 
   async openOf(trx: DbTx, shipmentId: string): Promise<PrintRequestView | null> {

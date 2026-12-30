@@ -1,5 +1,5 @@
 {
-  "id": "f1381df7-578a-4171-922c-fa14619fadae",
+  "id": "e9c9c3ba-2316-413b-b781-9506039e0460",
   "prevId": "452b1554-3d7d-4db1-b099-e84e325706ef",
   "version": "7",
   "dialect": "postgresql",
@@ -28079,6 +28079,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "request_key": {
+          "name": "request_key",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
         "requested_by": {
           "name": "requested_by",
           "type": "uuid",
@@ -28185,7 +28191,15 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "uq_waybill_print_requests_key": {
+          "name": "uq_waybill_print_requests_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "request_key"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {
         "ck_waybill_print_requests_attempts": {

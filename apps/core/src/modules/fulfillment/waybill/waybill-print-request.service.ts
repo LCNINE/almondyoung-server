@@ -6,8 +6,8 @@ import { WaybillPrintRequestManager } from './waybill-print-request.manager';
 export class WaybillPrintRequestService {
   constructor(private readonly manager: WaybillPrintRequestManager) {}
 
-  request(shipmentId: string, actor: { id: string }): Promise<WaybillPrintRequestDto> {
-    return this.manager.request(shipmentId, actor);
+  request(shipmentId: string, requestKey: string, actor: { id: string }): Promise<WaybillPrintRequestDto> {
+    return this.manager.request(shipmentId, requestKey, actor);
   }
 
   open(warehouseId: string): Promise<WaybillPrintRequestDto[]> {

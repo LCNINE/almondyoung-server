@@ -4430,6 +4430,8 @@ export const waybillPrintRequests = pgTable(
     shipmentId: uuid('shipment_id')
       .references(() => shipments.id, { onDelete: 'restrict' })
       .notNull(),
+    // 화면이 누를 때마다 만든다. 응답을 잃고 같은 키로 다시 보내면, 그사이 닫혔어도 처음 요청을 돌려준다.
+    requestKey: uuid('request_key').notNull(),
     requestedBy: uuid('requested_by').notNull(),
     requestedAt: timestamp('requested_at', { withTimezone: true }).notNull().defaultNow(),
     // 창고에서 출력을 누른 횟수. 두 사람이 같은 값을 보고 누르면 한쪽만 이긴다.
@@ -4442,6 +4444,7 @@ export const waybillPrintRequests = pgTable(
     closedAt: timestamp('closed_at', { withTimezone: true }),
   },
   (t) => ({
+    uqRequestKey: unique('uq_waybill_print_requests_key').on(t.requestKey),
     uqOpenPerShipment: uniqueIndex('uq_waybill_print_requests_open')
       .on(t.shipmentId)
       .where(sql`${t.outcome} IS NULL`),

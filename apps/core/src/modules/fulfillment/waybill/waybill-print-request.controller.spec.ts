@@ -23,7 +23,7 @@ describe('WaybillPrintRequestController', () => {
   it('행위자를 모르면 서비스를 부르지 않는다', () => {
     const service = { request: jest.fn() };
     const controller = new WaybillPrintRequestController(service as never);
-    expect(() => controller.request(ID, {})).toThrow('Authenticated actor');
+    expect(() => controller.request(ID, { requestKey: ID }, {})).toThrow('Authenticated actor');
     expect(service.request).not.toHaveBeenCalled();
   });
 

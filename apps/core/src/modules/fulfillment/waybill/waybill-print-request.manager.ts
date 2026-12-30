@@ -34,20 +34,25 @@ export class WaybillPrintRequestManager {
     @InjectTypedDb<typeof inventorySchema>() private readonly dbService: DbService<typeof inventorySchema>,
   ) {}
 
-  /** 상자에 열린 요청이 있으면 그것을 돌려준다 — 두 번 누르거나 응답을 잃고 다시 눌러도 한 건이다. */
-  async request(shipmentId: string, actor: { id: string }, tx?: DbTx): Promise<WaybillPrintRequestDto> {
+  /** 같은 키의 요청이나 상자에 열린 요청이 있으면 그것을 돌려준다 — 두 번 누르거나 응답을 잃고 다시 눌러도 한 건이다. */
+  async request(
+    shipmentId: string,
+    requestKey: string,
+    actor: { id: string },
+    tx?: DbTx,
+  ): Promise<WaybillPrintRequestDto> {
     return this.dbService.run(async (trx) => {
       const box = await this.requests.warehouseOf(trx, shipmentId);
       if (!box) throw new NotFoundError(`${E.SHIPMENT_NOT_FOUND}: ${shipmentId}`);
       if (!box.warehouseId) {
         throw new ConflictError(`${E.PRINT_REQUEST_NO_WAREHOUSE}: shipment ${shipmentId} has no warehouse`);
       }
-      const already = await this.requests.openOf(trx, shipmentId);
+      const already = await this.existing(trx, shipmentId, requestKey);
       if (already) return toDto(already);
 
       requirePrintable(await this.assembler.current(shipmentId, trx));
-      await this.requests.insertIfNoneOpen(trx, shipmentId, actor.id);
-      const open = await this.requests.openOf(trx, shipmentId);
+      await this.requests.insertIfNoneOpen(trx, { shipmentId, requestKey, requestedBy: actor.id });
+      const open = await this.existing(trx, shipmentId, requestKey);
       if (!open) throw new ConflictError(`${E.PRINT_REQUEST_CHANGED}: shipment ${shipmentId} request just closed`);
       return toDto(open);
     }, tx);
@@ -109,6 +114,14 @@ export class WaybillPrintRequestManager {
       },
       tx,
     );
+  }
+
+  private async existing(trx: DbTx, shipmentId: string, requestKey: string): Promise<PrintRequestView | null> {
+    const mine = await this.requests.byKey(trx, requestKey);
+    if (mine && mine.shipmentId !== shipmentId) {
+      throw new ConflictError(`${E.PRINT_REQUEST_KEY_REUSED}: ${requestKey} belongs to another shipment`);
+    }
+    return mine ?? this.requests.openOf(trx, shipmentId);
   }
 
   private closed(outcome: PrintRequestOutcome, actor: { id: string }) {

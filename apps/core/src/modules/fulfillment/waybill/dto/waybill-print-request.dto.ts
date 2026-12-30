@@ -46,6 +46,12 @@ export class LatestPrintRequestsQueryDto {
   shipmentIds: string[];
 }
 
+export class CreatePrintRequestDto {
+  @ApiProperty({ description: '누를 때마다 새로 만드는 키. 응답을 못 받았으면 같은 키로 다시 보낸다' })
+  @IsUUID()
+  requestKey: string;
+}
+
 export class StartPrintRequestDto {
   @ApiProperty({ description: '화면이 본 출력 횟수. 지금 값과 다르면 409' })
   @IsInt()

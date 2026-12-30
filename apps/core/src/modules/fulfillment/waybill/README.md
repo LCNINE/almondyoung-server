@@ -130,7 +130,7 @@ pending/allocated ──운영자 abandon──▶ abandoned (종료)
   같다. 출력 기록 INSERT 의 FK 검사가 잡는 암묵 KEY SHARE 가 작업 항목 잠금 뒤에 오지 않게 먼저 잡는다.
 - **출력 요청:** CS 가 `POST shipments/:shipmentId/waybill/print-requests` 로 창고에 «같은 번호로 다시 뽑아 달라»고 남긴다
   (`waybill_print_requests`). 번호를 발급하지 않고 종이도 자동으로 나오지 않는다 — 창고 담당자가 자기 PC 에서 누를 때 나온다.
-  상자마다 열린 요청은 하나라 두 번 눌러도 한 건이다. 라벨을 그릴 수 없는 상자는 라벨 조회와 같은 코드로 거절한다.
+  상자마다 열린 요청은 하나이고, 응답을 못 받았으면 같은 `requestKey` 로 다시 보낸다 — 그사이 닫혔어도 처음 요청을 받는다. 라벨을 그릴 수 없는 상자는 라벨 조회와 같은 코드로 거절한다.
   - 창고: `GET waybill-print-requests/open` → `:id/start`(프린터로 보내기 직전) → 라벨 출력·`label-prints` → `:id/finish`.
     `start`·`finish` 는 화면이 본 `attempts` 를 싣는다. 다른 사람이 먼저 눌렀으면 `409 WAYBILL_PRINT_REQUEST_CHANGED`.
   - `finish` 의 `printed` 는 담당자가 종이를 눈으로 본 뒤에만 보낸다. `label-prints` 는 프린터로 보냈다는 기록이라 대신할 수 없다.

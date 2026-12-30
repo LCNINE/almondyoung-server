@@ -13,6 +13,7 @@ import {
 import { ApiOkResponse, ApiOperation } from '@nestjs/swagger';
 import { RequirePermission, User } from '@app/authorization';
 import {
+  CreatePrintRequestDto,
   FinishPrintRequestDto,
   LatestPrintRequestsQueryDto,
   OpenPrintRequestsQueryDto,
@@ -38,8 +39,12 @@ export class WaybillPrintRequestController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: '창고에 같은 번호 송장 출력을 요청한다. 열린 요청이 있으면 그것을 돌려준다' })
   @ApiOkResponse({ type: WaybillPrintRequestDto })
-  request(@Param('shipmentId', ParseUUIDPipe) shipmentId: string, @User() user: AuthenticatedUser) {
-    return this.requests.request(shipmentId, actorOf(user));
+  request(
+    @Param('shipmentId', ParseUUIDPipe) shipmentId: string,
+    @Body() dto: CreatePrintRequestDto,
+    @User() user: AuthenticatedUser,
+  ) {
+    return this.requests.request(shipmentId, dto.requestKey, actorOf(user));
   }
 
   @RequirePermission('fulfillment.shipment.read')
