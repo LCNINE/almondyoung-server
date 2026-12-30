@@ -67,6 +67,20 @@ describe("toInteriorTour", () => {
   })
 })
 
+describe("acceptsQuotes", () => {
+  it("전화번호까지 있을 때만 온라인 신청을 연다", () => {
+    const open = { acceptsQuotes: true, contactPhone: "010-0000-0000" }
+
+    expect(toInteriorTour(dto(open)).acceptsQuotes).toBe(true)
+    expect(toInteriorTour(dto({ acceptsQuotes: true })).acceptsQuotes).toBe(
+      false
+    )
+    expect(
+      toInteriorTour(dto({ contactPhone: "010-0000-0000" })).acceptsQuotes
+    ).toBe(false)
+  })
+})
+
 describe("buildInteriorListView", () => {
   const tours = [
     toInteriorTour(dto({ id: "a", categoryId: "c1", areaBand: "11_15" })),

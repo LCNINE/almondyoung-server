@@ -1496,12 +1496,14 @@ export interface InteriorTourContactDto {
   id: string;
   name: string;
   phone: string;
+  email: string | null;
   tourCount: number;
 }
 
 export interface SaveInteriorTourContactDto {
   name: string;
   phone: string;
+  email: string | null;
 }
 
 export interface InteriorTourCategoryDto {

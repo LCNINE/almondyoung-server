@@ -20,6 +20,8 @@ import { OrderEventConsumer } from './handlers/order-event.consumer';
 import { WalletEventConsumer } from './handlers/wallet-event.consumer';
 import { MembershipEventConsumer } from './handlers/membership-event.consumer';
 import { UgcEventConsumer } from './handlers/ugc-event.consumer';
+import { InteriorQuoteMailCleaner } from './services/interior-quote-mail.cleaner';
+import { InteriorEventConsumer } from './handlers/interior-event.consumer';
 // Redis가 있을 때만 NotificationProcessorModule import
 // TypeScript에서는 조건부 import가 어려우므로, 런타임에 에러가 발생할 수 있습니다.
 // 대신 NotificationProcessorModule 내부에서 Redis 체크를 수행합니다.
@@ -61,10 +63,12 @@ import { UgcEventConsumer } from './handlers/ugc-event.consumer';
     WalletEventConsumer,
     MembershipEventConsumer,
     UgcEventConsumer,
+    InteriorEventConsumer,
   ],
   providers: [
     NotificationDispatcherService,
     UserNotificationHistoryReader,
+    InteriorQuoteMailCleaner,
     UserContactClient,
     { provide: INTERNAL_KEY_ENV, useValue: 'NOTIFICATION_INTERNAL_KEY' },
   ],

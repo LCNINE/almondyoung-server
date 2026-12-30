@@ -36,5 +36,119 @@
   "clearAll": "모두 지우기",
   "count": "매장 <strong>{count}</strong>곳",
   "allTab": "전체",
-  "showCount": "매장 {count}곳 보기"
+  "showCount": "매장 {count}곳 보기",
+  "banner": {
+    "ask": "인테리어는?",
+    "name": "{name}!",
+    "short": "사진만 골라도 신청 끝",
+    "long": "마음에 드는 사진만 골라도 신청 끝",
+    "cta": "견적 받기",
+    "ad": "광고"
+  },
+  "bar": {
+    "title": "이런 공간, 우리 샵에도 될까요?",
+    "sub": "{name}에서 견적을 알려드려요",
+    "call": "전화",
+    "callNamed": "{name}에 전화하기",
+    "cta": "이 느낌으로 견적 받기"
+  },
+  "quote": {
+    "title": "인테리어 견적 신청",
+    "back": "이전",
+    "progress": "{step} / {total}",
+    "next": "다음",
+    "skip": "건너뛰기",
+    "submit": "견적 신청 보내기",
+    "sending": "보내는 중…",
+    "uploading": "올리는 중…",
+    "remove": "{name} 빼기",
+    "look": {
+      "title": "어떤 느낌이 좋으세요?",
+      "sub": "가장 가까운 사진을 3장까지 골라 주세요",
+      "more": "더 보기",
+      "own": "내 사진",
+      "ownHint": "인스타 캡처나 AI로 만든 이미지도 좋아요",
+      "ownAlt": "내가 올린 사진",
+      "likes": "어디가 마음에 드세요?",
+      "full": "3장까지 고를 수 있어요"
+    },
+    "likes": {
+      "MOOD": "전체 분위기",
+      "COLOR": "색감",
+      "LIGHT": "조명",
+      "COUNTER": "카운터",
+      "LAYOUT": "자리 배치"
+    },
+    "place": {
+      "title": "샵은 어디에, 몇 평인가요?",
+      "sub": "대략 적어도 괜찮아요",
+      "region": "위치",
+      "regionHint": "예: 부천 중동",
+      "area": "넓이",
+      "areaHint": "숫자만",
+      "pyeong": "평",
+      "toM2": "약 {value}㎡예요",
+      "toPyeong": "약 {value}평이에요",
+      "lease": "몇 평인지 잘 모르겠어요",
+      "leaseHint": "임대차계약서를 찍어 올려 주세요. 주민번호는 가려 주세요",
+      "leaseDone": "임대차계약서를 올렸어요",
+      "leaseDoneHint": "업체가 보고 넓이를 확인해요"
+    },
+    "now": {
+      "title": "지금 모습을 보여 주세요",
+      "sub": "있는 것만 올리면 견적이 더 정확해져요",
+      "site": "현장 사진·동영상",
+      "siteHint": "입구에서 안쪽을 한 번 찍어 주세요",
+      "plan": "도면",
+      "planHint": "손으로 그린 그림도 괜찮아요",
+      "count": "{count}개 올림"
+    },
+    "plan": {
+      "title": "언제, 얼마쯤 생각하세요?",
+      "sub": "정확하지 않아도 돼요",
+      "timing": "공사 시기",
+      "budget": "예산"
+    },
+    "timings": {
+      "NOW": "바로",
+      "IN_2_MONTHS": "1~2달 안",
+      "AFTER_3_MONTHS": "3달 뒤",
+      "UNKNOWN": "아직 몰라요"
+    },
+    "budgets": {
+      "UNDER_10M": "1천만원 아래",
+      "10M_30M": "1천~3천만원",
+      "30M_50M": "3천~5천만원",
+      "OVER_50M": "5천만원 넘게",
+      "UNDECIDED": "상담하고 정할게요"
+    },
+    "me": {
+      "title": "어디로 연락드릴까요?",
+      "sub": "회원 정보에서 가져왔어요",
+      "name": "이름",
+      "phone": "전화번호",
+      "note": "더 할 말",
+      "optional": "(안 써도 돼요)",
+      "noteHint": "예: 베드 2개, 샴푸대 1개",
+      "consent": "{name}에 신청 내용과 연락처를 전달하는 데 동의해요",
+      "detail": "자세히",
+      "detailWho": "받는 곳: {name}",
+      "detailWhat": "전달하는 것: 이름, 전화번호, 신청 내용, 올린 자료",
+      "detailWhy": "쓰는 곳: 인테리어 견적 상담",
+      "detailKeep": "보관 기간: 신청한 날부터 6개월. 지나면 지워요",
+      "detailNo": "동의하지 않으면 온라인 신청은 할 수 없고, 전화 상담은 할 수 있어요"
+    },
+    "done": {
+      "title": "{name}에 보냈어요",
+      "sub": "내용을 보고 {phone}로 연락드릴 거예요",
+      "ok": "확인"
+    },
+    "error": {
+      "upload": "파일을 올리지 못했어요. 다시 시도해 주세요",
+      "type": "사진, 동영상, PDF만 올릴 수 있어요",
+      "size": "200MB까지 올릴 수 있어요",
+      "many": "더 올릴 수 없어요",
+      "submit": "신청을 보내지 못했어요. 다시 눌러 주세요"
+    }
+  }
 }
