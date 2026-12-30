@@ -34,7 +34,8 @@ import { BillingManager } from '../../src/services/billing/billing.manager';
 import { BillingReader } from '../../src/services/billing/billing.reader';
 import { membershipSchema, type MembershipSchema } from '../../src/shared/schemas/entities/schema';
 import * as schema from '../../src/shared/schemas/entities/schema';
-import { eq } from 'drizzle-orm';
+import { randomUUID } from 'crypto';
+import { and, eq } from 'drizzle-orm';
 import { addDays } from 'date-fns';
 // 실행: `npm run test:membership:integration -- subscription-cancellation`
 // 이 스펙은 **바깥 환경**의 DATABASE_URL 만 읽는다 — 스스로 .env 를 읽으면 맨 `npx jest` 에 딸려 들어온다 (#793).
@@ -125,13 +126,16 @@ describeIfDb('Subscription Cancellation Integration Tests', () => {
               methodTypes: ['TOSS'],
             }),
             createBillingAgreement: jest.fn().mockResolvedValue(undefined),
+            terminateBillingMandate: jest
+              .fn()
+              .mockResolvedValue({ agreementFound: true, cancelledWithdrawals: 0, mandateTerminated: true }),
             // async 메서드라 항상 Promise 를 반환한다 — fire-and-forget `.catch()` 대상이므로 반드시 resolved promise.
             revokeBillingAgreement: jest.fn().mockResolvedValue(undefined),
           },
         },
         {
           provide: BillingManager,
-          useValue: { processSingleBilling: jest.fn() },
+          useValue: { processSingleBilling: jest.fn().mockResolvedValue({ success: true }) },
         },
         {
           provide: InvoiceBillingManager,
@@ -562,109 +566,70 @@ describeIfDb('Subscription Cancellation Integration Tests', () => {
     });
   });
 
-  // 무료체험(trial)은 recurring 정기결제 첫 구독자 전용이다(subscription.creator: billingMode==='recurring'
-  // 일 때만 effectiveTrialDays 적용). 그런데 공개 createSubscription 은 one_time 이라 항상 trial=0 이고,
-  // 셀프해지는 자격을 기간말까지 남겨(status ACTIVE 유지) 재구독이 ActiveSubscriptionExists 로 막힌다.
-  // 즉 이 스위트는 recurring 전용 기능을 one_time 경로로 검증하려는 구조적 미스매치다.
-  // recurring 가입 경로(subscribeWithBillingMethod, 결제수단 필요)가 개통되면 그 경로로 재작성한다.
-  describe.skip('Task 8: 무료 체험 악용 방지 (recurring 경로 개통 후 재작성)', () => {
+  // 무료 체험은 정기결제 첫 가입자에게만 준다. 가입 이력은 DB 를 읽어 판정하므로 실제 가입 경로로 확인한다.
+  describe('무료 체험 악용 방지', () => {
     let subscriptionService: SubscriptionService;
+    let entitlementManager: EntitlementManager;
+    let userId: string;
 
-    beforeAll(async () => {
-      // 이미 module에서 주입된 서비스 사용
-      subscriptionService = module.get<SubscriptionService>(SubscriptionService);
+    beforeEach(() => {
+      subscriptionService = module.get(SubscriptionService);
+      entitlementManager = module.get(EntitlementManager);
+      userId = `trial-test-user-${randomUUID()}`;
     });
 
-    it('✅ 첫 구독 시 무료 체험 적용 (7일)', async () => {
-      const newUserId = 'trial-test-user-' + Date.now();
+    /** 가입하고, 받은 체험 일수와 첫 청구일, 가입하자마자 청구했는지를 돌려준다 */
+    async function subscribe() {
+      const { contractId } = await subscriptionService.subscribeWithBillingMethod(
+        userId,
+        testPlanId,
+        'test@example.com',
+        randomUUID(),
+        'recurring',
+      );
+      const events = await contractEventManager.getContractEvents(contractId);
+      const created = events.find((e) => e.eventType === 'CREATED');
+      const [contract] = await dbService.db
+        .select({ nextBillingDate: schema.subscriptionContracts.nextBillingDate })
+        .from(schema.subscriptionContracts)
+        .where(eq(schema.subscriptionContracts.id, contractId));
+      const trialDays = (created?.metadata as { effectiveTrialDays?: number }).effectiveTrialDays;
+      const billed = jest.mocked(module.get(BillingManager).processSingleBilling).mock.calls.map(([due]) => due.id);
+      return { trialDays, nextBillingDate: contract.nextBillingDate, billedNow: billed.includes(contractId) };
+    }
 
-      const result = await subscriptionService.createSubscription(newUserId, testPlanId, 'test@example.com');
+    /** 해지한 뒤 이용 기간이 끝나 만료 처리된 상태로 만든다 — 그래야 다시 가입할 수 있다 */
+    async function cancelAndExpire() {
+      await cancellationService.cancelSubscription(userId, 'test@example.com', { reasonCode: 'TRIAL_PERIOD' });
+      const [entitlement] = await dbService.db
+        .select({ id: schema.subscriptionEntitlement.id })
+        .from(schema.subscriptionEntitlement)
+        .where(
+          and(eq(schema.subscriptionEntitlement.userId, userId), eq(schema.subscriptionEntitlement.isCurrent, true)),
+        );
+      await entitlementManager.expireEntitlement(entitlement.id, userId);
+    }
 
-      // 이벤트 확인
-      const events = await contractEventManager.getContractEvents(result.contractId);
-      const createdEvent = events.find((e) => e.eventType === 'CREATED');
+    const utcDate = (daysFromToday: number) => addDays(new Date(), daysFromToday).toISOString().split('T')[0];
 
-      expect(createdEvent?.metadata).toMatchObject({
-        trialDays: 7,
-        effectiveTrialDays: 7,
-        isFirstTimeSubscriber: true,
-      });
-
-      // Cleanup
-      await dbService.db
-        .delete(schema.subscriptionContractEvents)
-        .where(eq(schema.subscriptionContractEvents.contractId, result.contractId));
-      await dbService.db
-        .delete(schema.subscriptionEntitlement)
-        .where(eq(schema.subscriptionEntitlement.userId, newUserId));
-      await dbService.db.delete(schema.subscriptionContracts).where(eq(schema.subscriptionContracts.userId, newUserId));
+    it('첫 정기결제 가입은 체험 7일을 받고, 첫 청구일이 그만큼 뒤다', async () => {
+      expect(await subscribe()).toEqual({ trialDays: 7, nextBillingDate: utcDate(7), billedNow: false });
     });
 
-    it('✅ 재구독 시 무료 체험 미적용 (0일)', async () => {
-      const newUserId = 'trial-test-user-' + Date.now();
+    it('해지하고 만료된 뒤 다시 가입하면 체험 없이 바로 청구된다', async () => {
+      await subscribe();
+      await cancelAndExpire();
 
-      // 1. 첫 구독
-      await subscriptionService.createSubscription(newUserId, testPlanId, 'test@example.com');
+      expect(await subscribe()).toEqual({ trialDays: 0, nextBillingDate: utcDate(0), billedNow: true });
+    });
 
-      // 2. 취소
-      await cancellationService.cancelSubscription(newUserId, 'test@example.com', {
-        reasonCode: 'TRIAL_PERIOD',
-        reasonText: '체험 후 결정',
-      });
+    it('여러 번 해지하고 가입해도 체험을 다시 받지 못한다', async () => {
+      await subscribe();
+      await cancelAndExpire();
+      await subscribe();
+      await cancelAndExpire();
 
-      // 3. 재구독
-      const secondResult = await subscriptionService.createSubscription(newUserId, testPlanId, 'test@example.com');
-
-      // 이벤트 확인
-      const events = await contractEventManager.getContractEvents(secondResult.contractId);
-      const createdEvent = events.find((e) => e.eventType === 'CREATED');
-
-      expect(createdEvent?.metadata).toMatchObject({
-        trialDays: 7, // 플랜의 체험 기간
-        effectiveTrialDays: 0, // 실제 적용된 체험 기간 (0일)
-        isFirstTimeSubscriber: false, // 재구독
-      });
-
-      // Cleanup
-      await dbService.db
-        .delete(schema.subscriptionContractEvents)
-        .where(eq(schema.subscriptionContractEvents.userId, newUserId));
-      await dbService.db
-        .delete(schema.subscriptionEntitlement)
-        .where(eq(schema.subscriptionEntitlement.userId, newUserId));
-      await dbService.db.delete(schema.subscriptionContracts).where(eq(schema.subscriptionContracts.userId, newUserId));
-    }, 20000); // 타임아웃 20초
-
-    it('✅ 여러 번 취소 후 재구독해도 무료 체험 미적용', async () => {
-      const newUserId = 'trial-test-user-' + Date.now();
-
-      // 1차: 구독 → 취소
-      await subscriptionService.createSubscription(newUserId, testPlanId, 'test@example.com');
-      await cancellationService.cancelSubscription(newUserId, 'test@example.com', { reasonCode: 'TRIAL_PERIOD' });
-
-      // 2차: 재구독 → 취소
-      await subscriptionService.createSubscription(newUserId, testPlanId, 'test@example.com');
-      await cancellationService.cancelSubscription(newUserId, 'test@example.com', { reasonCode: 'TRIAL_PERIOD' });
-
-      // 3차: 재구독
-      const thirdResult = await subscriptionService.createSubscription(newUserId, testPlanId, 'test@example.com');
-
-      const events = await contractEventManager.getContractEvents(thirdResult.contractId);
-      const createdEvent = events.find((e) => e.eventType === 'CREATED');
-
-      expect(createdEvent?.metadata).toMatchObject({
-        effectiveTrialDays: 0,
-        isFirstTimeSubscriber: false,
-      });
-
-      // Cleanup
-      await dbService.db
-        .delete(schema.subscriptionContractEvents)
-        .where(eq(schema.subscriptionContractEvents.userId, newUserId));
-      await dbService.db
-        .delete(schema.subscriptionEntitlement)
-        .where(eq(schema.subscriptionEntitlement.userId, newUserId));
-      await dbService.db.delete(schema.subscriptionContracts).where(eq(schema.subscriptionContracts.userId, newUserId));
-    }, 30000); // 타임아웃 30초
+      expect(await subscribe()).toEqual({ trialDays: 0, nextBillingDate: utcDate(0), billedNow: true });
+    });
   });
 });

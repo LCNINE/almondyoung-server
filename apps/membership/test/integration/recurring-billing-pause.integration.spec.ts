@@ -23,6 +23,7 @@ import { MembershipPolicyService } from '../../src/services/membership-policy.se
 import { membershipSchema, type MembershipSchema } from '../../src/shared/schemas/entities/schema';
 import * as schema from '../../src/shared/schemas/entities/schema';
 import { ArrearsManager } from '../../src/services/arrears/arrears.manager';
+import { randomUUID } from 'crypto';
 import { eq, and } from 'drizzle-orm';
 import { addDays, format } from 'date-fns';
 // 실행: `npm run test:membership:integration -- recurring-billing-pause`
@@ -44,7 +45,6 @@ describeIfDb('Recurring Billing & Pause Integration Tests', () => {
   let pauseManager: PauseManager;
   let entitlementService: EntitlementService;
   let planService: PlanService;
-  let paymentClient: PaymentClientService;
   let dbService: DbService<MembershipSchema>;
   let module: TestingModule;
 
@@ -133,7 +133,6 @@ describeIfDb('Recurring Billing & Pause Integration Tests', () => {
     pauseManager = module.get<PauseManager>(PauseManager);
     entitlementService = module.get<EntitlementService>(EntitlementService);
     planService = module.get<PlanService>(PlanService);
-    paymentClient = module.get<PaymentClientService>(PaymentClientService);
     dbService = module.get<DbService<MembershipSchema>>(DbService);
 
     // 공통 데이터 생성
@@ -214,6 +213,8 @@ describeIfDb('Recurring Billing & Pause Integration Tests', () => {
   // 테스트별 데이터 정리
   async function cleanupTestSpecificData() {
     await dbService.db.delete(schema.membershipDunningQueue);
+    await dbService.db.delete(schema.billingEvents);
+    await dbService.db.delete(schema.subscriptionContractEvents);
     await dbService.db.delete(schema.pauseEventDetails);
     await dbService.db.delete(schema.pauseEvents);
     await dbService.db.delete(schema.subscriptionEntitlement);
@@ -224,6 +225,8 @@ describeIfDb('Recurring Billing & Pause Integration Tests', () => {
   // 전체 데이터 정리
   async function cleanupAllData() {
     await dbService.db.delete(schema.membershipDunningQueue);
+    await dbService.db.delete(schema.billingEvents);
+    await dbService.db.delete(schema.subscriptionContractEvents);
     await dbService.db.delete(schema.pauseEventDetails);
     await dbService.db.delete(schema.pauseEvents);
     await dbService.db.delete(schema.subscriptionEntitlement);
@@ -316,42 +319,31 @@ describeIfDb('Recurring Billing & Pause Integration Tests', () => {
       await dbService.db.update(schema.plan).set({ isActive: true }).where(eq(schema.plan.id, testPlanId));
     });
 
-    // 결제 실패→dunning 은 이제 wallet 결과 이벤트를 받은 BillingOutcomeHandler 가 처리한다(비동기).
-    // processSingleBilling 은 커맨드만 발행하므로 동기 실패코드/dunning 을 여기서 검증할 수 없다.
-    // dunning 적립은 billing-outcome 계열 스펙에서 검증한다. recurring 실결제 경로 개통 후 재작성.
-    it.skip('✅ 결제 실패 - Dunning 큐 추가 (비동기 outcome 경로로 이관)', async () => {
-      // Payment Client Mock을 실패로 변경
-      jest.spyOn(paymentClient, 'processPayment').mockResolvedValueOnce({
-        success: false,
-        code: 'INSUFFICIENT_FUNDS',
-        message: 'Insufficient funds',
-        transactionId: 'failed-tx-id',
-      } as any);
-
+    it('✅ 결제 실패 결과가 오면 재시도 큐에 오르고, 같은 결과가 또 와도 횟수가 늘지 않는다', async () => {
       const contract = await billingReader.findContractById(testContractId);
-      const result = await billingManager.processSingleBilling(contract!);
+      await billingManager.processSingleBilling(contract!);
+      const outcome = module.get(BillingOutcomeHandler);
+      const fail = (intentId: string) =>
+        outcome.handleFailure(testContractId, 'INSUFFICIENT_FUNDS', '잔액 부족', intentId);
+      const queue = () =>
+        dbService.db
+          .select()
+          .from(schema.membershipDunningQueue)
+          .where(eq(schema.membershipDunningQueue.contractId, testContractId));
+      const firstIntent = randomUUID();
 
-      expect(result.success).toBe(false);
-      expect(result.errorCode).toBe('INSUFFICIENT_FUNDS');
+      await fail(firstIntent);
+      await fail(firstIntent);
 
-      // Contract 상태 확인
-      const [updatedContract] = await dbService.db
-        .select()
-        .from(schema.subscriptionContracts)
-        .where(eq(schema.subscriptionContracts.id, testContractId));
+      expect(await queue()).toEqual([
+        expect.objectContaining({ attempts: 1, maxAttempts: 3, lastErrorCode: 'INSUFFICIENT_FUNDS' }),
+      ]);
+      // 선점이 풀려야 다음 재시도가 이 계약을 집는다
+      expect((await billingReader.findContractById(testContractId))?.billingInProgress).toBe(false);
 
-      expect(updatedContract.isPastDue).toBe(true);
-      expect(updatedContract.billingRetryCount).toBe(1);
+      await fail(randomUUID());
 
-      // Dunning 큐 확인
-      const [dunningItem] = await dbService.db
-        .select()
-        .from(schema.membershipDunningQueue)
-        .where(eq(schema.membershipDunningQueue.contractId, testContractId));
-
-      expect(dunningItem).toBeDefined();
-      expect(dunningItem.attempts).toBe(1);
-      expect(dunningItem.maxAttempts).toBe(3);
+      expect(await queue()).toEqual([expect.objectContaining({ attempts: 2 })]);
     });
   });
 

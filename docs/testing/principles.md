@@ -41,6 +41,7 @@
 - 한 번 쓰고 끝나는 스크립트는 역할이 끝나면 테스트와 함께 지운다.
 - 이미 적용된 마이그레이션에 «지금» 스키마를 대어 보는 검사는 칼럼이 늘 때마다 깨진다. 쓰지 않는다.
 - 「임시로 끔」 표시가 있는 코드는 지우기 전에 담당자에게 되살릴지 묻는다.
+- 꺼 둔 테스트(`skip`)에 적힌 이유는 **지금도 맞는지 코드에서 확인한다.** «정기결제 가입이 열리면 다시 쓴다»던 테스트 4개가, 그 경로가 열린 뒤에도 꺼진 채 남아 있었다.
 - **오래됐다는 것은 지울 이유가 아니다.** 몇 달째 통과하는 테스트도 규칙이 살아 있으면 제 몫을 한다. 날을 잡아 한꺼번에 지우지 않는다.
 
 ## 5. 테스트끼리 데이터를 나눠 쓰지 않는다
@@ -67,7 +68,6 @@ npm run test:wallet:integration:local               # wallet 의 DB 스펙 전�
 |---|---|
 | analytics·channel-adapter·notification·ugc-service·ai 의 DB 스펙, `scripts/` 의 DB 스펙 | 아래 순서로 하나씩 |
 | core `allocation-load.integration.spec.ts` | 부하 측정이라 사람이 `REQUIRE_ALLOC_LOAD=1` 로 돌린다 |
-| membership 의 `skip` 4건(무료 체험 3·결제 실패 재시도 1) | «정기결제 가입 경로 개통 뒤 다시 쓴다»고 꺼 둔 것이다. 살릴지 지울지 정한다 |
 | `apps/membership/test/*.e2e-spec.ts`, `apps/search/test/*.e2e-spec.ts` | 돌려 보고 살리거나 지운다 |
 | `native/storefront-app`, `web/auth-web`, `scripts/**/*.test.mjs` | 돌릴 워크플로를 정한다 |
 | admin-web·스토어프론트의 Playwright `e2e/` | 사람이 필요할 때 돌린다 |
