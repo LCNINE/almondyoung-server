@@ -60,7 +60,7 @@ export function OrderStatusStrip({
   const activeBoxes = boxes.data?.filter(
     (box) => box.status !== 'superseded' && box.status !== 'canceled'
   );
-  const phase = shipmentPhaseLabel(toShipmentPhase(order.shipmentPhase));
+  const phase = toShipmentPhase(order.shipmentPhase);
 
   const workStatus = workGate.pending
     ? '권한 확인 중'
@@ -87,15 +87,33 @@ export function OrderStatusStrip({
     (box) => box.shipHoldUntil && Date.parse(box.shipHoldUntil) > now
   ).length;
 
-  const holdStatus = workStatus
-    ? `배정 확인 불가 · 보류 ${workStatus}`
-    : activeWorkBoxes.length === 0
-      ? '배정 확인 불가 · 현재 상자 0개'
+  // 공급처가 보내는 상자는 우리 재고를 잡지 않는다
+  const stockLines = unshippedBoxes
+    .filter((box) => !box.supplierBox)
+    .flatMap((box) => box.lines);
+  const sumOf = (lines: typeof stockLines, key: 'qty' | 'reservedQty') =>
+    lines.reduce((sum, line) => sum + line[key], 0);
+  const excludedQty = sumOf(
+    stockLines.filter((line) => line.allocationTier === 'hold'),
+    'qty'
+  );
+
+  const holdStatus =
+    workStatus ??
+    (activeWorkBoxes.length === 0
+      ? '현재 상자 0개'
       : unshippedBoxes.length === 0
-        ? '배정 확인 불가 · 발송 보류 대상 없음'
-        : heldCount > 0
-          ? `배정 확인 불가 · 발송 보류 ${heldCount}/${unshippedBoxes.length}상자`
-          : '배정 확인 불가 · 발송 보류 없음';
+        ? '나갈 상자 없음'
+        : [
+            stockLines.length > 0 &&
+              `재고 ${sumOf(stockLines, 'reservedQty')}/${sumOf(stockLines, 'qty')}`,
+            excludedQty > 0 && `할당제외 ${excludedQty}개`,
+            heldCount > 0
+              ? `발송 보류 ${heldCount}/${unshippedBoxes.length}상자`
+              : '발송 보류 없음',
+          ]
+            .filter(Boolean)
+            .join(' · '));
 
   const numbered = activeWorkBoxes.filter((box) =>
     box.waybill?.trackingNo?.trim()
@@ -125,6 +143,18 @@ export function OrderStatusStrip({
       ]
         .filter(Boolean)
         .join(' · ');
+
+  // 서버 단계는 업로드 송장을 세지 않는다. 담긴 상품은 이 응답에 없어 전부 나갔다고 적지 않는다
+  const phaseStatus =
+    phase !== null && phase !== 'preparing'
+      ? shipmentPhaseLabel(phase)
+      : uploadedCount > 0 && !workStatus
+        ? `셀메이트로 나감 · 송장 ${uploadedCount}건 · 일부 상품만 나갔을 수 있음`
+        : phase === null
+          ? '확인 불가 · 출고 상세에서 확인'
+          : workStatus
+            ? `${shipmentPhaseLabel(phase)} · 셀메이트 송장 ${workStatus}`
+            : shipmentPhaseLabel(phase);
 
   const boxStatus = gate.pending
     ? '권한 확인 중'
@@ -181,10 +211,7 @@ export function OrderStatusStrip({
         <StatusStep label="배정·보류" value={holdStatus} />
         <StatusStep label="상자" value={boxStatus} />
         <StatusStep label="송장" value={waybillStatus} />
-        <StatusStep
-          label="출고·배송"
-          value={phase || '확인 불가 · 출고 상세에서 확인'}
-        />
+        <StatusStep label="출고·배송" value={phaseStatus} />
       </ol>
       <p className="mt-2 text-xs text-gray-500">
         배송 중 단계는 택배사 접수 완료를 뜻하지 않습니다. 환불·정산 완료도
