@@ -78,6 +78,7 @@ function RequestRow({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [discard, setDiscard] = useState(false);
+  const [unsent, setUnsent] = useState(false);
   // state 는 다음 렌더에야 보인다 — 같은 틱의 연타를 ref 로 막는다.
   const running = useRef(false);
 
@@ -103,6 +104,7 @@ function RequestRow({
       let reached = false;
       let sent = false;
       setDiscard(false);
+      setUnsent(false);
       const outcome = await printWaybill(
         {
           api,
@@ -121,6 +123,7 @@ function RequestRow({
       });
       if (outcome.ok) return null;
       setDiscard(sent);
+      setUnsent(reached && !sent);
 
       return reached
         ? outcome.message
@@ -163,7 +166,7 @@ function RequestRow({
       <div className="flex flex-wrap gap-2">
         {pressed && !discard ? (
           <RowButton
-            primary
+            primary={!unsent}
             disabled={busy}
             onClick={() => void close('printed')}
           >
@@ -172,7 +175,7 @@ function RequestRow({
         ) : null}
         {request.trackingNo ? (
           <RowButton
-            primary={!pressed || discard}
+            primary={!pressed || discard || unsent}
             disabled={busy}
             onClick={() => void send()}
           >
@@ -203,6 +206,7 @@ function RowButton({
     <button
       type="button"
       tabIndex={-1}
+      data-primary={primary}
       disabled={disabled}
       onMouseDown={(e) => e.preventDefault()}
       onClick={onClick}

@@ -64,6 +64,12 @@ async function open(
   return { ...view, panel, writes, click };
 }
 
+const primaryOf = (panel: HTMLElement) =>
+  within(panel)
+    .getAllByRole('button')
+    .filter((button) => button.dataset.primary === 'true')
+    .map((button) => button.textContent);
+
 describe('CS 출력 요청', () => {
   it('없으면 그리지 않는다', async () => {
     const { server } = await setupInspection();
@@ -127,6 +133,7 @@ describe('CS 출력 요청', () => {
     expect(
       await within(panel).findByRole('button', { name: '다시 출력' })
     ).toBeInTheDocument();
+    expect(primaryOf(panel)).toEqual(['종이 나왔어요']);
   });
 
   it('시작 응답을 잃으면 프린터로 보내지 않는다', async () => {
@@ -176,6 +183,10 @@ describe('CS 출력 요청', () => {
         within(panel).getByRole('button', { name: '다시 출력' })
       ).toBeEnabled()
     );
+    expect(primaryOf(panel)).toEqual(['다시 출력']);
+    expect(
+      within(panel).getByRole('button', { name: '종이 나왔어요' })
+    ).toBeEnabled();
   });
 
   it('출력 확인을 저장하지 못한 종이로는 닫지 못하게 한다', async () => {
