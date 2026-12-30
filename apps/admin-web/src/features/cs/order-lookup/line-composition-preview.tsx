@@ -560,8 +560,8 @@ export function LineCompositionPreview({
         >
           <p className="font-medium">
             {preview.allowed
-              ? 'Core 미리보기: 현재 조건에서 가능'
-              : 'Core 미리보기: 거절'}
+              ? '미리보기: 지금 할 수 있습니다'
+              : '미리보기: 지금은 할 수 없습니다'}
           </p>
           {preview.refusal && (
             <>
