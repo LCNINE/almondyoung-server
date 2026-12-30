@@ -63,6 +63,8 @@ export interface PiiResponseSpec {
   readonly rawWithByField?: Readonly<Record<PiiPath, readonly Permission[]>>;
   /** 응답이 파일이라 가릴 수 없다 — `fields` 는 파일에 든 종류이고, 원문을 못 받거나 기록하지 못하면 파일 대신 오류를 보낸다. */
   readonly binary?: true;
+  /** JSON 안의 프린터 바이트처럼 일부만 가리면 쓸 수 없는 응답. 원문을 못 받거나 기록하지 못하면 오류를 보낸다. */
+  readonly opaque?: true;
 }
 
 export const DEFAULT_PII_RAW_WITH: readonly Permission[] = ['customer.pii.read'];
@@ -84,8 +86,11 @@ function assertSpec(spec: PiiResponseSpec): void {
     }
     if (subject.path !== undefined) parsePiiPath(subject.path);
   }
-  if (spec.binary === true && (spec.reveal === true || spec.rawWithByField !== undefined)) {
-    throw new Error('PiiResponse binary cannot reveal or open per field');
+  if (spec.binary === true && spec.opaque === true) {
+    throw new Error('PiiResponse cannot be both binary and opaque');
+  }
+  if ((spec.binary === true || spec.opaque === true) && (spec.reveal === true || spec.rawWithByField !== undefined)) {
+    throw new Error('PiiResponse unmaskable response cannot reveal or open per field');
   }
   for (const path of Object.keys(spec.rawWithByField ?? {})) {
     if (!(path in spec.fields)) throw new Error(`PiiResponse rawWithByField path is not a declared field: ${path}`);

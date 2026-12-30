@@ -71,7 +71,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-interface FileFacts {
+interface UnmaskableFacts {
   readonly facts: RequestFacts;
   readonly revealed: boolean;
 }
@@ -141,11 +141,11 @@ export class PiiMaskingInterceptor implements NestInterceptor {
     const http = context.switchToHttp();
     const request = http.getRequest<unknown>();
     const response = http.getResponse<unknown>();
-    if (spec.binary === true) {
-      const opening = this.assertCanReceiveFile(spec, request);
+    if (spec.binary === true || spec.opaque === true) {
+      const opening = this.assertCanReceiveUnmasked(spec, request);
       return next
         .handle()
-        .pipe(mergeMap((body) => from(this.recordFile(spec, exporting, opening, request, response, body))));
+        .pipe(mergeMap((body) => from(this.recordUnmasked(spec, exporting, opening, request, response, body))));
     }
     return next.handle().pipe(mergeMap((body) => from(this.apply(spec, exporting, request, response, body))));
   }
@@ -171,8 +171,8 @@ export class PiiMaskingInterceptor implements NestInterceptor {
     throw new ForbiddenException({ message: 'Permission required', requiredPermissions: rawWith });
   }
 
-  /** 파일은 가릴 수 없다 — 원문을 받을 수 없는 직원에게는 핸들러를 부르지 않는다. */
-  private assertCanReceiveFile(spec: PiiResponseSpec, request: unknown): FileFacts {
+  /** 일부를 가릴 수 없는 응답은 원문 권한 판정 전에 핸들러를 부르지 않는다. */
+  private assertCanReceiveUnmasked(spec: PiiResponseSpec, request: unknown): UnmaskableFacts {
     const facts = factsOf(request);
     const rawWith = spec.rawWith ?? DEFAULT_PII_RAW_WITH;
     const permissions =
@@ -188,25 +188,43 @@ export class PiiMaskingInterceptor implements NestInterceptor {
     return { facts, revealed: this.options.revealRequired && onlyPiiRead };
   }
 
-  /** 접속기록을 남긴 뒤에만 파일을 보낸다 — 남기지 못하면 오류로 바꾼다. */
-  private async recordFile(
+  /** 접속기록을 남긴 뒤에만 원문을 보낸다 — 남기지 못하면 오류로 바꾼다. */
+  private async recordUnmasked(
     spec: PiiResponseSpec,
     exporting: boolean,
-    { facts, revealed }: FileFacts,
+    { facts, revealed }: UnmaskableFacts,
     request: unknown,
     response: unknown,
     body: unknown,
   ): Promise<unknown> {
-    // 파일로 선언했는데 다른 본문이 오면 가리지 못한 채 나가므로 보내지 않는다
-    if (!Buffer.isBuffer(body)) throw new Error(`PiiResponse binary route returned a non-file body: ${facts.route}`);
+    if (spec.binary === true && !Buffer.isBuffer(body)) {
+      throw new Error(`PiiResponse binary route returned a non-file body: ${facts.route}`);
+    }
+
+    const inner = this.unwrap(body);
+
+    if (spec.opaque === true) {
+      const validBody =
+        isRecord(inner) &&
+        Object.keys(spec.fields).every((path) => {
+          const values = readPathValues(inner, path);
+          return values.length > 0 && values.every((value) => typeof value === 'string' && value.length > 0);
+        });
+      if (!validBody) throw new Error(`PiiResponse opaque route returned an invalid body: ${facts.route}`);
+    }
+
     const reason = exporting ? this.exportReason(facts) : null;
     const action: PiiAccessAction = exporting ? 'export' : revealed ? 'reveal' : 'view';
     try {
-      await this.recorder.record(this.recordOf(spec, facts, request, null, spec.fields, action, reason));
+      await this.recorder.record(
+        this.recordOf(spec, facts, request, spec.opaque === true ? inner : null, spec.fields, action, reason),
+      );
     } catch (error) {
       this.logger.warn(`pii_access_record_failed route=${facts.route} ${error instanceof Error ? error.message : ''}`);
       // 핸들러가 붙인 파일 헤더를 걷어 오류 본문이 파일로 읽히지 않게 한다
-      if (hasRemoveHeader(response)) for (const name of FILE_HEADERS) response.removeHeader(name);
+      if (spec.binary === true && hasRemoveHeader(response)) {
+        for (const name of FILE_HEADERS) response.removeHeader(name);
+      }
       throw new ServiceUnavailableException('PII access could not be recorded');
     }
 

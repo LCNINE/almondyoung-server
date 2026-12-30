@@ -1,6 +1,6 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query, UnauthorizedException } from '@nestjs/common';
 import { ApiCreatedResponse, ApiOkResponse } from '@nestjs/swagger';
-import { User, RequirePermission } from '@app/authorization';
+import { OPEN_WITH_RECIPIENT, PiiResponse, User, RequirePermission } from '@app/authorization';
 import {
   ConfirmLabelPrintDto,
   LabelPrintConfirmationDto,
@@ -16,6 +16,12 @@ export class WaybillLabelController {
   constructor(private readonly labels: WaybillLabelService) {}
 
   // 한진 자체출력 운송장. 기본은 ZPL, format=bmp 는 윈도우 드라이버 인쇄용 그림. 부작용 없음 — 재출력은 같은 호출을 한 번 더.
+  @PiiResponse({
+    fields: { data: 'text' },
+    subjects: [{ param: 'shipmentId', type: 'shipment' }],
+    rawWith: OPEN_WITH_RECIPIENT,
+    opaque: true,
+  })
   @RequirePermission('fulfillment.shipment.read')
   @Get('shipments/:shipmentId/waybill/label')
   @ApiOkResponse({ type: WaybillLabelResponseDto })
