@@ -53,7 +53,9 @@ export function validateTourForm(form: {
 
 const CONTACT_PHONE_PATTERN = /^0\d{1,2}-?\d{3,4}-?\d{4}$/;
 
-export function contactProblem(form: { name: string; phone: string }): string {
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export function contactProblem(form: { name: string; phone: string; email: string }): string {
   if (!form.name.trim()) {
     return '연락처 이름을 입력하세요.';
   }
@@ -64,6 +66,10 @@ export function contactProblem(form: { name: string; phone: string }): string {
 
   if (!CONTACT_PHONE_PATTERN.test(form.phone.trim())) {
     return '전화번호 형식을 확인하세요.';
+  }
+
+  if (form.email.trim() && !EMAIL_PATTERN.test(form.email.trim())) {
+    return '이메일 형식을 확인하세요.';
   }
 
   return '';

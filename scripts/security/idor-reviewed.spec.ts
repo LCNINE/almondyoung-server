@@ -289,6 +289,12 @@ const IDOR_REVIEWED: Record<string, { verdict: Verdict; evidence: string; predic
     predicate: 'eq(orders.customerId, customerId),',
     note: 'progress(customer.userId, lineIds) -> reader.customerLineProgress 가 sales_orders.customer_id 로 자기 주문 줄만 읽는다. 남의 주문 줄 id 를 넣으면 빈 배열이다.',
   },
+  'core POST /store/interior-quotes': {
+    verdict: 'SAFE',
+    evidence: 'apps/core/src/modules/catalog/core/interior-tours/interior-quote.manager.ts:176',
+    predicate: 'if (file?.uploadedBy !== customerId',
+    note: 'submit(customer.userId, dto) 가 토큰 사용자를 신청자로 저장한다. 붙인 파일마다 file-service 내부 조회로 주인·용도를 대조하고, 이미 있는 신청 id 는 주인이 다르면 409 다.',
+  },
   'core POST /store/print-orders/:salesOrderLineId/file': {
     verdict: 'SAFE',
     evidence: 'apps/core/src/modules/print-order/services/print-file-reupload.manager.ts:40',
@@ -1936,15 +1942,15 @@ const keyOf = (r: AuditRow): string => `${r.app} ${r.verb} ${r.route}`;
 describe('IDOR 검사 대상 집합', () => {
   it('감사 스크립트가 idorTarget 을 내보낸다', () => {
     const targets = runAudit().filter((r) => r.idorTarget);
-    expect(targets).toHaveLength(315);
+    expect(targets).toHaveLength(316);
   });
 
   // search 와 analytics 가 둘 다 `GET /health` 이고, user-service 와 file-service 가 둘 다
   // `POST /files/upload` 다. `<VERB> <route>` 로 키를 만들면 그만큼 뭉개지고 스냅샷이 조용히 잃는다.
   it('키에 app 이 들어가야 충돌하지 않는다', () => {
     const targets = runAudit().filter((r) => r.idorTarget);
-    expect(new Set(targets.map(keyOf)).size).toBe(315);
-    expect(new Set(targets.map((r) => `${r.verb} ${r.route}`)).size).toBe(313);
+    expect(new Set(targets.map(keyOf)).size).toBe(316);
+    expect(new Set(targets.map((r) => `${r.verb} ${r.route}`)).size).toBe(314);
   });
 
   it('감사 스크립트의 대상 집합과 명단이 정확히 일치한다', () => {

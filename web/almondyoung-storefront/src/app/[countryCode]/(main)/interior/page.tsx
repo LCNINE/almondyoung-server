@@ -7,6 +7,7 @@ import {
   InteriorFilterRow,
   type InteriorFilterOption,
 } from "@/domains/interior/components/interior-filter-row"
+import { InteriorQuoteBanner } from "@/domains/interior/components/interior-quote-banner"
 import { InteriorTourCard } from "@/domains/interior/components/interior-tour-card"
 import {
   buildInteriorListView,
@@ -61,8 +62,10 @@ export default async function InteriorPage({ searchParams }: PageProps) {
     categoryId: query.category,
     areaBand: toAreaBand(query.area),
   }
+  const allTours = tourDtos?.map(toInteriorTour) ?? null
+  const quoteTour = allTours?.find((tour) => tour.acceptsQuotes)
   const { tours, categories, areaBands, empty } = buildInteriorListView(
-    tourDtos?.map(toInteriorTour) ?? null,
+    allTours,
     categoryDtos,
     selection
   )
@@ -118,6 +121,8 @@ export default async function InteriorPage({ searchParams }: PageProps) {
       <p className="text-muted-foreground mt-2 mb-5 text-[14px]">
         {t("subtitle")}
       </p>
+
+      {quoteTour && <InteriorQuoteBanner tour={quoteTour} />}
 
       {empty === "all" ? (
         <p className="text-muted-foreground py-20 text-center text-[14px]">
