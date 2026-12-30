@@ -1,6 +1,6 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsNotEmpty, IsString, Matches, MaxLength } from 'class-validator';
+import { IsEmail, IsNotEmpty, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
 import { INTERIOR_TOUR_CONTACT_NAME_MAX, INTERIOR_TOUR_CONTACT_PHONE_PATTERN } from '../interior-tour.constants';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -18,4 +18,15 @@ export class SaveInteriorTourContactDto {
   @IsString()
   @Matches(INTERIOR_TOUR_CONTACT_PHONE_PATTERN, { message: '상담 전화번호 형식이 올바르지 않습니다.' })
   phone: string;
+
+  @ApiPropertyOptional({
+    description: '견적 신청 메일을 받을 주소. null 이면 지운다. 보내지 않으면 그대로 둔다',
+    type: String,
+    nullable: true,
+  })
+  @Transform(trim)
+  @IsOptional()
+  @IsEmail({}, { message: '이메일 형식이 올바르지 않습니다.' })
+  @MaxLength(254)
+  email?: string | null;
 }

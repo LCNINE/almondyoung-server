@@ -40,11 +40,13 @@ it('shows the current count and requires a Wallet recovery check before bulk req
   const button = screen.getByRole<HTMLButtonElement>('button', {
     name: '확인 대기 전체 다시 확인',
   });
-  expect(screen.getByText('Wallet 확인 대기 3건')).toBeTruthy();
+  expect(screen.getByText('결제 확인 대기 3건')).toBeTruthy();
   expect(button.disabled).toBe(true);
 
   fireEvent.click(
-    screen.getByRole('checkbox', { name: 'Wallet 복구를 확인했습니다' })
+    screen.getByRole('checkbox', {
+      name: '결제 서비스가 다시 정상인 것을 확인했습니다',
+    })
   );
   fireEvent.click(button);
   expect(mutate).toHaveBeenCalledTimes(1);
@@ -65,7 +67,9 @@ it('keeps a lost bulk response locked until the current list is read successfull
   render(<WalletRefundBulkAction count={3} onRefresh={onRefresh} />);
 
   fireEvent.click(
-    screen.getByRole('checkbox', { name: 'Wallet 복구를 확인했습니다' })
+    screen.getByRole('checkbox', {
+      name: '결제 서비스가 다시 정상인 것을 확인했습니다',
+    })
   );
   const button = screen.getByRole<HTMLButtonElement>('button', {
     name: '확인 대기 전체 다시 확인',

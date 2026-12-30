@@ -302,6 +302,13 @@ const IDOR_REVIEWED: Record<string, { verdict: Verdict; evidence: string; predic
     predicate: 'eq(orders.customerId, customerId),',
     note: 'progress(customer.userId, lineIds) -> reader.customerLineProgress 가 sales_orders.customer_id 로 자기 주문 줄만 읽는다. 남의 주문 줄 id 를 넣으면 빈 배열이다.',
   },
+  'core POST /store/interior-quotes': {
+    verdict: 'SAFE',
+    evidence:
+      'apps/core/src/modules/catalog/core/interior-tours/interior-quote.manager.ts#InteriorQuoteManager.ownFileType',
+    predicate: 'if (file?.uploadedBy !== customerId',
+    note: 'submit(customer.userId, dto) 가 토큰 사용자를 신청자로 저장한다. 붙인 파일마다 file-service 내부 조회로 주인·용도를 대조하고, 이미 있는 신청 id 는 주인이 다르면 409 다.',
+  },
   'core POST /store/print-orders/:salesOrderLineId/file': {
     verdict: 'SAFE',
     evidence:

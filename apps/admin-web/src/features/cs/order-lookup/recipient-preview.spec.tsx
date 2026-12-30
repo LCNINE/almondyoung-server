@@ -143,7 +143,7 @@ it('적용 전 저장값에 PII가 없고 새로고침 뒤 같은 키의 outcome
     target: { value: 'acme test' },
   });
   fireEvent.click(screen.getByRole('button', { name: '영향 미리보기' }));
-  await screen.findByText('Core 미리보기: 현재 조건에서 가능');
+  await screen.findByText('미리보기: 지금 할 수 있습니다');
   fireEvent.click(screen.getByRole('button', { name: '수령인 정보 적용' }));
 
   await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
@@ -212,7 +212,7 @@ it('stale 409이면 입력을 보존하고 재미리보기로 이어간다', asy
     target: { value: 'acme test' },
   });
   fireEvent.click(screen.getByRole('button', { name: '영향 미리보기' }));
-  await screen.findByText('Core 미리보기: 현재 조건에서 가능');
+  await screen.findByText('미리보기: 지금 할 수 있습니다');
   fireEvent.click(screen.getByRole('button', { name: '수령인 정보 적용' }));
 
   await screen.findByText(/미리보기 뒤 주문 상태가 바뀌었습니다/);
@@ -263,7 +263,7 @@ it('확정 거절은 비밀번호를 가린 서버 사유와 다음 길을 보�
     target: { value: 'acme test' },
   });
   fireEvent.click(screen.getByRole('button', { name: '영향 미리보기' }));
-  await screen.findByText('Core 미리보기: 현재 조건에서 가능');
+  await screen.findByText('미리보기: 지금 할 수 있습니다');
   fireEvent.click(screen.getByRole('button', { name: '수령인 정보 적용' }));
 
   expect(await screen.findByText(/상자 작업 중 ••••/)).toBeTruthy();

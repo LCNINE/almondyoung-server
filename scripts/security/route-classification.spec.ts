@@ -47,6 +47,7 @@ const READ_VIA_WRITE_VERB: Record<string, string> = {
   'core POST /matchings/variants/batch': '여러 변형을 한 번에 조회한다',
   'core POST /sales-orders/work-view': '여러 주문의 매칭·상자·재고를 한 번에 조회한다',
   'core POST /sales-orders/search': 'CS 검색어를 본문으로 받아 주문을 조회만 한다',
+  'core POST /outbound-preparation/search': '받는 분·주문번호 검색어를 본문으로 받아 송장 출력 내역을 조회만 한다',
   'core POST /sales-orders/cs-case-counts': '주문 ID 목록을 본문으로 받아 CS 사례 건수를 조회만 한다',
   'core POST /manual-order-vendors/:id/product-matches/lookup': '저장된 상품 매칭을 여러 건 조회한다',
   'core POST /manual-order-vendors/:id/order-nos/lookup': '이미 저장된 주문번호를 여러 건 조회한다',

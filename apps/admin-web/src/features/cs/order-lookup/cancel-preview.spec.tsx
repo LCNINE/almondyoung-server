@@ -60,7 +60,7 @@ it('이미 닫힌 주문은 상품을 고를 수 없고 새 미리보기를 보�
   expect(post).not.toHaveBeenCalled();
 });
 
-it('Core 미리보기가 거절하면 서버 이유와 다음 길을 함께 보인다', async () => {
+it('미리보기가 거절하면 서버 이유와 다음 길을 함께 보인다', async () => {
   post.mockResolvedValue({
     data: {
       kind: 'cancel',
@@ -164,7 +164,7 @@ it('선택 상품만 Core 취소 미리보기에 보내고 입력 변경 시 미
   fireEvent.click(screen.getByRole('button', { name: '영향 미리보기' }));
 
   await waitFor(() =>
-    expect(screen.getByText('Core 미리보기: 현재 조건에서 가능')).toBeTruthy()
+    expect(screen.getByText('미리보기: 지금 할 수 있습니다')).toBeTruthy()
   );
   expect(post).toHaveBeenCalledTimes(1);
   expect(post).toHaveBeenCalledWith(
@@ -186,7 +186,7 @@ it('선택 상품만 Core 취소 미리보기에 보내고 입력 변경 시 미
   ).toBe(true);
 
   fireEvent.change(screen.getByLabelText('수량'), { target: { value: '2' } });
-  expect(screen.queryByText('Core 미리보기: 현재 조건에서 가능')).toBeNull();
+  expect(screen.queryByText('미리보기: 지금 할 수 있습니다')).toBeNull();
 });
 
 it('적용 응답 유실 뒤 같은 키로 unknown과 applied를 조회하며 새 취소를 보내지 않는다', async () => {
@@ -221,7 +221,7 @@ it('적용 응답 유실 뒤 같은 키로 unknown과 applied를 조회하며 �
     screen.getByText(/다른 탭·기기에서 같은 주문을 조작하면 중복 요청/)
   ).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '영향 미리보기' }));
-  await screen.findByText('Core 미리보기: 현재 조건에서 가능');
+  await screen.findByText('미리보기: 지금 할 수 있습니다');
   fireEvent.change(screen.getByLabelText('작업 사유'), {
     target: { value: '고객 요청 확인' },
   });
@@ -281,7 +281,7 @@ it('unknown이면 같은 키의 결과만 다시 조회하고 새 적용을 잠�
 
   renderPreview();
   fireEvent.click(screen.getByRole('button', { name: '영향 미리보기' }));
-  await screen.findByText('Core 미리보기: 현재 조건에서 가능');
+  await screen.findByText('미리보기: 지금 할 수 있습니다');
   fireEvent.change(screen.getByLabelText('작업 사유'), {
     target: { value: '취소 확인' },
   });
@@ -444,7 +444,7 @@ async function applyWithError(error: Error, paymentHref?: string) {
 
   renderPreview(false, paymentHref);
   fireEvent.click(screen.getByRole('button', { name: '영향 미리보기' }));
-  await screen.findByText('Core 미리보기: 현재 조건에서 가능');
+  await screen.findByText('미리보기: 지금 할 수 있습니다');
   fireEvent.change(screen.getByLabelText('작업 사유'), {
     target: { value: '상태 재확인 필요' },
   });
@@ -629,7 +629,7 @@ it('apply의 settling은 주문 편집 기록으로만 보여 주고 환불 완�
 
   renderPreview();
   fireEvent.click(screen.getByRole('button', { name: '영향 미리보기' }));
-  await screen.findByText('Core 미리보기: 현재 조건에서 가능');
+  await screen.findByText('미리보기: 지금 할 수 있습니다');
   fireEvent.change(screen.getByLabelText('작업 사유'), {
     target: { value: '고객 요청 확인' },
   });

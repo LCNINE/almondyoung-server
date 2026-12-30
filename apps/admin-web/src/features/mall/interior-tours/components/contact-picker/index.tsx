@@ -20,9 +20,13 @@ type Props = {
   onChange: (contact: InteriorTourContactDto | null) => void;
 };
 
-type Draft = { name: string; phone: string };
+type Draft = { name: string; phone: string; email: string };
 
-const EMPTY_DRAFT: Draft = { name: '', phone: '' };
+const EMPTY_DRAFT: Draft = { name: '', phone: '', email: '' };
+
+function toDto(draft: Draft) {
+  return { name: draft.name.trim(), phone: draft.phone.trim(), email: draft.email.trim() || null };
+}
 
 function digits(text: string): string {
   return text.replace(/\D/g, '');
@@ -64,7 +68,7 @@ export function ContactPicker({ value, onChange }: Props) {
     }
 
     try {
-      const created = await createMutation.mutateAsync({ name: draft.name.trim(), phone: draft.phone.trim() });
+      const created = await createMutation.mutateAsync(toDto(draft));
       setDraft(EMPTY_DRAFT);
       setError('');
       pick(created);
@@ -89,7 +93,7 @@ export function ContactPicker({ value, onChange }: Props) {
     try {
       const updated = await updateMutation.mutateAsync({
         id: editing.id,
-        dto: { name: editing.name.trim(), phone: editing.phone.trim() },
+        dto: toDto(editing),
       });
       setEditing(undefined);
       setError('');
@@ -184,6 +188,14 @@ export function ContactPicker({ value, onChange }: Props) {
                     onChange={(e) => setEditing({ ...editing, phone: e.target.value })}
                   />
                 </div>
+                <Input
+                  aria-label="견적 신청 받을 이메일"
+                  type="email"
+                  placeholder="견적 신청 받을 이메일"
+                  value={editing.email}
+                  className="h-8 text-sm"
+                  onChange={(e) => setEditing({ ...editing, email: e.target.value })}
+                />
                 <div className="flex items-center gap-2">
                   <span className="text-muted-foreground flex-1 text-xs">
                     매장 {c.tourCount}곳에 같이 바뀝니다
@@ -213,6 +225,7 @@ export function ContactPicker({ value, onChange }: Props) {
                     <span className="block truncate font-medium">{c.name}</span>
                     <span className="text-muted-foreground block text-xs">
                       {c.phone} · 매장 {c.tourCount}곳에서 사용
+                      {c.email && <span className="block truncate">{c.email}</span>}
                     </span>
                   </span>
                   <Check className={cn('size-3.5', c.id !== value && 'invisible')} />
@@ -223,7 +236,7 @@ export function ContactPicker({ value, onChange }: Props) {
                   variant="ghost"
                   className="text-muted-foreground mr-1"
                   onClick={() => {
-                    setEditing({ id: c.id, name: c.name, phone: c.phone });
+                    setEditing({ id: c.id, name: c.name, phone: c.phone, email: c.email ?? '' });
                     setError('');
                   }}
                 >
@@ -278,6 +291,22 @@ export function ContactPicker({ value, onChange }: Props) {
                 }}
               />
             </div>
+          </div>
+          <div className="flex flex-col gap-1">
+            <Label htmlFor="contact-new-email" className="text-muted-foreground text-xs">
+              견적 신청 받을 이메일
+            </Label>
+            <Input
+              id="contact-new-email"
+              type="email"
+              placeholder="비우면 온라인 신청을 받지 않습니다"
+              value={draft.email}
+              className="h-8 text-sm"
+              onChange={(e) => {
+                setDraft({ ...draft, email: e.target.value });
+                setError('');
+              }}
+            />
           </div>
           {error && <p className="text-destructive text-xs">{error}</p>}
           <Button type="submit" size="sm" disabled={saving}>

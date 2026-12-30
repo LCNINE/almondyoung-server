@@ -187,7 +187,7 @@ export function OrderActionChoices({
               {recovery.has('cancel')
                 ? '같은 작업 키로 결과를 확인하고 다음 작업을 정하세요.'
                 : (cancelReason ??
-                  '상품 줄·수량을 고른 뒤 Core 미리보기로 최종 판정')}
+                  '상품과 수량을 고르면 미리보기에서 되는지 알려 줍니다')}
             </p>
             {pendingActions.includes('cancel') && (
               <p role="status">취소 결과 확인 필요</p>
@@ -297,7 +297,7 @@ export function OrderActionChoices({
               {recovery.has('recipient')
                 ? '같은 작업 키로 결과를 확인하고 다음 작업을 정하세요.'
                 : (recipientReason ??
-                  '이 주문의 수정 가능한 상자 전체에 적용 · Core 영향 미리보기로 최종 판정')}
+                  '이 주문의 수정 가능한 상자 전체에 적용 · 되는지는 미리보기에서 알려 줍니다')}
             </p>
             {pendingActions.includes('recipient') && (
               <p role="status">수령인 변경 결과 확인 필요</p>

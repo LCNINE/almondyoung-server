@@ -15,6 +15,7 @@ export interface InteriorTour {
   photoUrls: string[]
   siteUrl?: string
   contact?: { name: string; phone: string }
+  acceptsQuotes: boolean
 }
 
 export function toInteriorTour(dto: InteriorTourDto): InteriorTour {
@@ -29,6 +30,7 @@ export function toInteriorTour(dto: InteriorTourDto): InteriorTour {
     contact: dto.contactPhone
       ? { name: dto.contactName ?? "", phone: dto.contactPhone }
       : undefined,
+    acceptsQuotes: Boolean(dto.acceptsQuotes && dto.contactPhone),
   }
 }
 

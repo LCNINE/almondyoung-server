@@ -5,6 +5,7 @@ import CSManagementClient from './cs-management.client';
 
 const mockGet = jest.fn<Promise<unknown>, [string]>();
 let mockOrderLoading = false;
+let mockCan: { status: string; allowed?: boolean };
 
 jest.mock('next/navigation', () => ({ usePathname: () => '/cs/management' }), {
   virtual: true,
@@ -35,9 +36,6 @@ jest.mock('@/features/cs/order-lookup', () => ({
     <div>{rightContent}</div>
   ),
 }));
-jest.mock('@/components/auth/can', () => ({
-  Can: ({ children }: { children: React.ReactNode }) => children,
-}));
 jest.mock('@/lib/api/client', () => ({
   client: { get: (url: string) => mockGet(url) },
 }));
@@ -45,7 +43,7 @@ jest.mock('@/lib/services/auth/queries', () => ({
   useMe: () => ({ data: { id: 'operator-me' } }),
 }));
 jest.mock('@/hooks/use-permission', () => ({
-  useCan: () => ({ status: 'ready', allowed: true }),
+  useCan: () => mockCan,
 }));
 jest.mock('@/features/order/fulfillments/detail/operation-operator', () => ({
   useOperatorNames: () => (id: string) =>
@@ -85,6 +83,7 @@ function show() {
 beforeEach(() => {
   mockGet.mockReset();
   mockOrderLoading = false;
+  mockCan = { status: 'ready', allowed: true };
 });
 
 it('전체 CS 기록을 날짜와 함께 찾고 유형·쪽을 바꾼다', async () => {
@@ -203,4 +202,28 @@ it('새로 고침이 실패하면 받아 둔 목록을 남기고 이전 결과�
     await screen.findByText(/아래는 마지막으로 읽은 목록입니다/)
   ).toBeTruthy();
   expect(screen.getByText('합성 상담 1')).toBeTruthy();
+});
+
+it('권한을 확인하는 동안에는 권한이 없다고 알리지 않는다', () => {
+  mockCan = { status: 'loading' };
+  show();
+
+  expect(screen.queryByText(/CS 조회 권한이 필요합니다/)).toBeNull();
+  expect(screen.getByText('전체 CS 기록을 준비하는 중…')).toBeTruthy();
+  expect(mockGet).not.toHaveBeenCalled();
+});
+
+it('권한이 없는 것이 확인되면 필요한 권한을 알린다', () => {
+  mockCan = { status: 'ready', allowed: false };
+  show();
+
+  expect(screen.getByText(/CS 조회 권한이 필요합니다/)).toBeTruthy();
+});
+
+it('권한을 읽지 못하면 준비 중이나 권한 없음으로 적지 않는다', () => {
+  mockCan = { status: 'error' };
+  show();
+
+  expect(screen.getByText(/권한을 확인하지 못했습니다/)).toBeTruthy();
+  expect(screen.queryByText(/CS 조회 권한이 필요합니다/)).toBeNull();
 });

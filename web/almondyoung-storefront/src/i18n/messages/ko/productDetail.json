@@ -176,7 +176,11 @@
     "membershipOnlyPrice": "멤버십 회원 공개",
     "memberSavings": "멤버십 가입 시 {amount}원 절약",
     "membersOnlyTitle": "멤버십 전용 상품",
-    "membersOnlyDescription": "멤버십 회원만 구매할 수 있어요"
+    "membersOnlyDescription": "멤버십 회원만 구매할 수 있어요",
+    "shippingFree": "무료배송",
+    "shippingFlat": "배송비 {amount}원",
+    "shippingConditionalFree": "배송비 {amount}원 ({threshold}원 이상 구매 시 무료)",
+    "shippingPerQuantity": "배송비 상품 1개당 {amount}원"
   },
   "qna": {
     "title": "Q&A",

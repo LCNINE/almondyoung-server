@@ -6,6 +6,7 @@ import {
   text,
   integer,
   boolean,
+  doublePrecision,
   jsonb,
   timestamp,
   bigint,
@@ -1163,6 +1164,8 @@ export const interiorTourContacts = pgTable(
       .$defaultFn(() => uuidv7()),
     name: varchar('name', { length: 50 }).notNull(),
     phone: varchar('phone', { length: 20 }).notNull(),
+    // 견적 신청 메일을 받을 주소. 비어 있으면 이 연락처의 매장은 온라인 신청을 받지 않는다
+    email: varchar('email', { length: 254 }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -1200,6 +1203,37 @@ export const interiorTours = pgTable(
   (table) => [
     index('idx_interior_tours_sort').on(table.sortOrder, table.createdAt),
     index('idx_interior_tours_category').on(table.categoryId),
+  ],
+);
+
+export type InteriorQuoteFile = { fileId: string; kind: 'reference' | 'lease' | 'site' | 'plan' };
+
+export const interiorQuoteRequests = pgTable(
+  'interior_quote_requests',
+  {
+    // 신청 화면이 만든 값. 같은 신청을 두 번 눌러도 한 건이다
+    id: uuid('id').primaryKey(),
+    customerId: uuid('customer_id').notNull(),
+    contactId: uuid('contact_id')
+      .notNull()
+      .references(() => interiorTourContacts.id, { onDelete: 'restrict' }),
+    tourIds: uuid('tour_ids').array().notNull(),
+    likes: text('likes').array().notNull(),
+    region: varchar('region', { length: 100 }).notNull(),
+    areaM2: doublePrecision('area_m2'),
+    timing: varchar('timing', { length: 20 }).notNull(),
+    budget: varchar('budget', { length: 20 }).notNull(),
+    note: text('note'),
+    customerName: varchar('customer_name', { length: 50 }).notNull(),
+    customerPhone: varchar('customer_phone', { length: 20 }).notNull(),
+    files: jsonb('files').$type<InteriorQuoteFile[]>().notNull(),
+    // 메일의 자료 링크를 여는 열쇠. 시공사는 로그인이 없다
+    shareToken: varchar('share_token', { length: 64 }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('uq_interior_quote_requests_share_token').on(table.shareToken),
+    index('idx_interior_quote_requests_customer').on(table.customerId, table.createdAt),
   ],
 );
 
@@ -1588,6 +1622,7 @@ export const catalogSchema = {
   interiorTourCategories,
   interiorTourContacts,
   interiorTours,
+  interiorQuoteRequests,
   topNotices,
   seasonThemes,
   productFormExports,

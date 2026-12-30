@@ -2,7 +2,10 @@
 import * as React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { BucketTable } from './bucket-table';
-import type { OutboundPreparationSummary } from '@/lib/types/dto/fulfillment';
+import type {
+  OutboundPreparationSearch,
+  OutboundPreparationSummary,
+} from '@/lib/types/dto/fulfillment';
 
 const mockLoadMore = {
   mutate: jest.fn(),
@@ -43,7 +46,11 @@ const summary: OutboundPreparationSummary = {
   ],
 };
 
-function table(data = summary, busy = false) {
+function table(
+  data = summary,
+  busy = false,
+  search: OutboundPreparationSearch = {}
+) {
   return (
     <BucketTable
       summary={data}
@@ -53,6 +60,7 @@ function table(data = summary, busy = false) {
       onView={jest.fn()}
       onPrepare={jest.fn()}
       onSplit={jest.fn()}
+      search={search}
     />
   );
 }
@@ -103,4 +111,15 @@ it('disables another request while loading or preparing and exposes a retryable 
   expect(
     screen.getByRole('button', { name: '더 보기' }).hasAttribute('disabled')
   ).toBe(false);
+});
+
+it('검색 중에는 미매칭 장수가 찾은 수가 아니라 전체 수라고 알린다', () => {
+  const waiting = { ...summary, awaitingMatchingCount: 12 };
+  const { rerender } = render(table(waiting));
+
+  expect(screen.getByText('전 창고')).toBeTruthy();
+
+  rerender(table(waiting, false, { keyword: '가나' }));
+
+  expect(screen.getByText('검색과 상관없는 전 창고 전체')).toBeTruthy();
 });
