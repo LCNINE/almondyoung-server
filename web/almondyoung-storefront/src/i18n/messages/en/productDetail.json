@@ -176,7 +176,11 @@
     "membershipOnlyPrice": "Members only",
     "memberSavings": "Save {amount} KRW by joining membership",
     "membersOnlyTitle": "Members-only product",
-    "membersOnlyDescription": "Only membership members can purchase"
+    "membersOnlyDescription": "Only membership members can purchase",
+    "shippingFree": "Free shipping",
+    "shippingFlat": "Shipping {amount} KRW",
+    "shippingConditionalFree": "Shipping {amount} KRW (free over {threshold} KRW)",
+    "shippingPerQuantity": "Shipping {amount} KRW per item"
   },
   "qna": {
     "title": "Q&A",
