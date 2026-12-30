@@ -47,6 +47,8 @@ import type {
   SalesOrderStatus,
 } from '@/lib/types/dto/orders';
 import { useVariantsBatch } from '@/lib/services/products';
+import { optionTextOf } from '@/features/order/history/utils/option-text';
+import { UnknownOptionNotice } from './unknown-option-notice';
 import { formatCustomerOrderNo } from '@/features/order/history/utils/customer-order-no';
 import { AlmondDesignPrintCard } from '@/features/orders/almond-design/almond-design-print-card';
 import {
@@ -2322,7 +2324,27 @@ function CsOrderLookupInner({
       ),
     [lines]
   );
-  const { data: variantMap } = useVariantsBatch(variantIds);
+  const variantQuery = useVariantsBatch(variantIds, true);
+  const variantMap = variantQuery.data;
+  const linesWithOption = lines.map((line) => {
+    const variant = line.variantId
+      ? variantMap?.get(line.variantId)
+      : undefined;
+    const optionState = variant
+      ? ('known' as const)
+      : variantQuery.isLoading
+        ? ('loading' as const)
+        : ('unknown' as const);
+
+    return {
+      ...line,
+      optionState,
+      optionText: optionTextOf({
+        optionName: variant?.optionLabel ?? undefined,
+        optionState,
+      }),
+    };
+  });
   const medusaOrderId = order?.channelOrderId?.startsWith('order_')
     ? order.channelOrderId
     : undefined;
@@ -2827,7 +2849,7 @@ function CsOrderLookupInner({
                   <CancelActionGate
                     key={`${order.id}:${target.kind === 'line' ? target.lineId : ''}`}
                     orderId={order.id}
-                    lines={lines}
+                    lines={linesWithOption}
                     targetLineId={
                       target.kind === 'line' ? target.lineId : undefined
                     }
@@ -2849,7 +2871,7 @@ function CsOrderLookupInner({
                   <LineCompositionActionGate
                     key={`${order.id}:${target.kind === 'line' ? target.lineId : ''}`}
                     orderId={order.id}
-                    lines={lines}
+                    lines={linesWithOption}
                     targetLineId={
                       target.kind === 'line' ? target.lineId : undefined
                     }
@@ -2861,7 +2883,7 @@ function CsOrderLookupInner({
                 <div hidden={openWork !== 'send_extra'}>
                   <SendExtraActionGate
                     orderId={order.id}
-                    lines={lines}
+                    lines={linesWithOption}
                     originalTotalAmount={order.totalAmount}
                     closed={
                       order.status === 'cancelled' || order.status === 'timeout'
@@ -2920,6 +2942,13 @@ function CsOrderLookupInner({
             <h3 className="mb-3 text-sm font-semibold text-gray-700">
               주문 상품 ({lines.length})
             </h3>
+            {linesWithOption.some((line) => line.optionState === 'unknown') && (
+              <UnknownOptionNotice
+                failed={variantQuery.isError}
+                retrying={variantQuery.isFetching}
+                onRetry={() => void variantQuery.refetch()}
+              />
+            )}
             <table className="w-full min-w-[560px] border-collapse text-sm">
               <thead>
                 <tr className="border-b border-gray-200 text-left text-xs text-gray-500">
@@ -2942,7 +2971,7 @@ function CsOrderLookupInner({
                     </td>
                   </tr>
                 )}
-                {lines.map((line, idx) => {
+                {linesWithOption.map((line, idx) => {
                   const lineId =
                     'id' in line && typeof line.id === 'string'
                       ? line.id
@@ -2956,7 +2985,6 @@ function CsOrderLookupInner({
                   const variant = line.variantId
                     ? variantMap?.get(line.variantId)
                     : undefined;
-                  const option = variant?.optionLabel;
                   // core 라인 값이 출고 안내와 같은 근거다. 옛 응답이면 Medusa 주문에서 찾는다
                   const almondDesignId =
                     line.almondDesignId ??
@@ -3077,9 +3105,7 @@ function CsOrderLookupInner({
                             line.variantId ??
                             '-'}
                         </td>
-                        <td className="p-2 text-gray-600">
-                          {option ?? '단일상품'}
-                        </td>
+                        <td className="p-2 text-gray-600">{line.optionText}</td>
                         <td className="p-2 text-right">
                           {line.quantity ?? '-'}
                         </td>

@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { lineLabel } from './line-label';
 import { useReportOrderWorkStatus } from './order-work-status';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
@@ -20,7 +21,12 @@ import {
   type PendingCancel,
 } from './cancel-recovery';
 
-type Line = { id?: string; productName?: string; quantity: number };
+type Line = {
+  id?: string;
+  productName?: string;
+  optionText?: string;
+  quantity: number;
+};
 type Effect = { text: string; tone: 'neutral' | 'gain' | 'loss' };
 type Preview = {
   kind: 'cancel';
@@ -520,8 +526,8 @@ export function CancelPreview({
             <option value="">상품 선택</option>
             {selectableLines.map((line) => (
               <option key={line.id} value={line.id}>
-                {line.productName ?? '상품'} · 주문 수량 {line.quantity}개 (남은
-                취소 가능 수량은 미리보기에서 확인)
+                {lineLabel(line)} · 주문 수량 {line.quantity}개 (남은 취소 가능
+                수량은 미리보기에서 확인)
               </option>
             ))}
           </select>
