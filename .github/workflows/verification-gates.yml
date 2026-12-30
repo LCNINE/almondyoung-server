@@ -26,9 +26,22 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # 타입 검사와 jest 를 서로 다른 러너에서 동시에 돌린다. jest 는 `--shard` 로 파일을 겹침 없이 나눈다.
+  # 조각 수를 바꿀 때는 matrix 의 unit 줄과 분모를 함께 바꾼다 — 하나라도 빠지면 그 조각의 테스트가 조용히 안 돈다.
   gates:
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      # 한 조각이 빨개도 나머지를 끝까지 돌려 실패를 한 번에 다 본다.
+      fail-fast: false
+      matrix:
+        include:
+          - { name: static }
+          - { name: unit 1/4, shard: 1/4 }
+          - { name: unit 2/4, shard: 2/4 }
+          - { name: unit 3/4, shard: 3/4 }
+          - { name: unit 4/4, shard: 4/4 }
     steps:
       - uses: actions/checkout@v4
 
@@ -61,14 +74,17 @@ jobs:
 
       # spec 을 포함한 전 범위 타입 검사. 기준선은 에러 0 이다.
       - name: Type check
+        if: ${{ !matrix.shard }}
         run: npm run type-check
 
       # DB 를 요구하는 통합 스펙은 describeIfDb / REQUIRE_*_DB 가드로 자동 skip 된다.
       - name: Unit tests
-        run: npx jest --ci --silent
+        if: ${{ matrix.shard }}
+        run: npx jest --ci --silent --shard=${{ matrix.shard }}
 
       # 발행 경로가 소비 검증의 전제를 깨지 않는지 AST 로 센다. 둘 중 하나면 exit 1 —
       # transport.send 호출 지점이 SEND_PATHS 와 어긋나거나, 검증을 켠 앱에
       # 계약 미검증(UNVERIFIED) 이벤트가 생긴 경우. DB·네트워크·env 를 쓰지 않는다.
       - name: Consume validation gate
+        if: ${{ !matrix.shard }}
         run: npm run audit:consume-validation -- --gate
