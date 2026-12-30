@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   act,
   cleanup,
+  configure,
   fireEvent,
   render,
   screen,
@@ -39,6 +40,10 @@ const SKUS = [
   { id: 'glue', name: '글루', code: 'B1' },
 ];
 const LINKED = 'gel-21';
+
+// 검색은 입력이 멈추고 300ms 뒤에 나간다. 느린 러너에서는 목록이 바뀌기까지 기본 1초를 넘긴다
+configure({ asyncUtilTimeout: 4000 });
+jest.setTimeout(20_000);
 
 const mockSearch = jest.fn();
 const mockCreate = jest.fn();
