@@ -134,6 +134,7 @@ pending/allocated ──운영자 abandon──▶ abandoned (종료)
   - 창고: `GET waybill-print-requests/open` → `:id/start`(프린터로 보내기 직전) → 라벨 출력·`label-prints` → `:id/finish`.
     `start`·`finish` 는 화면이 본 `attempts` 를 싣는다. 다른 사람이 먼저 눌렀으면 `409 WAYBILL_PRINT_REQUEST_CHANGED`.
   - `finish` 의 `printed` 는 담당자가 종이를 눈으로 본 뒤에만 보낸다. `label-prints` 는 프린터로 보냈다는 기록이라 대신할 수 없다.
+  - 요청을 남긴 CS 도 결과를 보게 `GET waybill-print-requests/latest` 는 `cs.inquiry.write` 로도 읽는다(요청 응답과 같은 값이다). 창고 목록(`open`)은 `fulfillment.shipment.read` 만 읽는다.
   - CS 는 창고가 누르기 전에만 `:id/cancel` 로 거둔다. 누른 뒤에는 종이가 나왔을 수 있어 창고가 닫는다.
 - **배치 시작 거절:** `409 BATCH_START_BLOCKED`, 사유 목록은 `errors: StartBlockerView[]` 에 싣는다(`details` 가 아니다 — 전역 필터가 `details` 를 준비 막힘에만 통과시킨다).
 - 운영 라벨 형은 FS(`HANJIN_LABEL_TYPE=FS`)여야 품목 줄·로케이션·판차가 종이에 나온다.

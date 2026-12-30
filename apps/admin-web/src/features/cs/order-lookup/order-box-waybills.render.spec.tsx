@@ -1,6 +1,7 @@
 /**
  * @jest-environment jsdom
  */
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, within } from '@testing-library/react';
 import { useOrderWorkView } from '@/lib/services/orders/order-work-view';
 import { OrderBoxWaybills } from './order-box-waybills';
@@ -9,7 +10,23 @@ jest.mock('@/lib/services/orders/order-work-view', () => ({
   useOrderWorkView: jest.fn(),
 }));
 
+jest.mock('@/lib/services/users', () => ({
+  useMyPermissions: () => ({
+    data: { roles: [], permissions: new Set(['order.order.read']) },
+    isError: false,
+  }),
+}));
+
 const mockWorkView = jest.mocked(useOrderWorkView);
+
+function show() {
+  const client = new QueryClient();
+  return render(<OrderBoxWaybills orderId="order-a" />, {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+}
 
 function setWorkView(
   orders: Array<[string, Record<string, unknown>]>,
@@ -90,7 +107,7 @@ it('다중 상자의 현재 송장만 상자별로 표시한다', () => {
     true
   );
 
-  render(<OrderBoxWaybills orderId="order-a" />);
+  show();
 
   const section = screen.getByRole('region', { name: '상자별 송장' });
   const rows = within(
@@ -132,7 +149,7 @@ it('상자가 없어도 셀메이트로 보낸 송장을 표시한다', () => {
     true
   );
 
-  render(<OrderBoxWaybills orderId="order-a" />);
+  show();
 
   const rows = within(
     screen.getByRole('list', { name: '셀메이트 송장 목록' })
@@ -172,7 +189,7 @@ it('선택 주문 전환 중 이전 상자의 송장을 숨긴다', () => {
     true
   );
 
-  const view = render(<OrderBoxWaybills orderId="order-a" />);
+  const view = show();
   expect(screen.getByText(/OLD-TRACK/)).toBeTruthy();
 
   setWorkView(
