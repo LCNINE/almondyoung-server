@@ -38,6 +38,15 @@ export const WAYBILL = {
     LABEL_CONTENT_CHANGED: 'LABEL_CONTENT_CHANGED',
     // FS 송장의 품목 줄에 로케이션 코드가 겹치지 않고 들어가지 않는다 — 코드를 자르지 않고 거절한다.
     LABEL_LOCATION_TOO_LONG: 'WAYBILL_LABEL_LOCATION_TOO_LONG',
+    PRINT_REQUEST_NOT_FOUND: 'WAYBILL_PRINT_REQUEST_NOT_FOUND',
+    // 창고 PC 가 없는 상자(입점사 직배송)라 출력을 요청할 곳이 없다.
+    PRINT_REQUEST_NO_WAREHOUSE: 'WAYBILL_PRINT_REQUEST_NO_WAREHOUSE',
+    // 화면이 본 뒤 다른 사람이 출력을 눌렀거나, 이미 닫힌 요청이다 — 목록을 다시 읽는다.
+    PRINT_REQUEST_CHANGED: 'WAYBILL_PRINT_REQUEST_CHANGED',
+    PRINT_REQUEST_CLOSED: 'WAYBILL_PRINT_REQUEST_CLOSED',
+    // 창고가 이미 출력을 눌러 종이가 나왔을 수 있다 — CS 가 거둘 수 없다.
+    PRINT_REQUEST_STARTED: 'WAYBILL_PRINT_REQUEST_STARTED',
+    PRINT_REQUEST_NOT_STARTED: 'WAYBILL_PRINT_REQUEST_NOT_STARTED',
   },
 } as const;
 

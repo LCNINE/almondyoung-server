@@ -4422,6 +4422,42 @@ export const waybillLabelPrints = pgTable(
   }),
 );
 
+// CS 가 창고에 «같은 번호로 송장을 다시 뽑아 달라»고 남긴 요청. 번호를 새로 내지 않고, 라벨 내용도 담지 않는다.
+export const waybillPrintRequests = pgTable(
+  'waybill_print_requests',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    shipmentId: uuid('shipment_id')
+      .references(() => shipments.id, { onDelete: 'restrict' })
+      .notNull(),
+    requestedBy: uuid('requested_by').notNull(),
+    requestedAt: timestamp('requested_at', { withTimezone: true }).notNull().defaultNow(),
+    // 창고에서 출력을 누른 횟수. 두 사람이 같은 값을 보고 누르면 한쪽만 이긴다.
+    attempts: integer('attempts').notNull().default(0),
+    lastAttemptBy: uuid('last_attempt_by'),
+    lastAttemptAt: timestamp('last_attempt_at', { withTimezone: true }),
+    // NULL 이면 아직 열린 요청이다.
+    outcome: varchar('outcome', { length: 16 }).$type<'printed' | 'not_printed' | 'canceled'>(),
+    closedBy: uuid('closed_by'),
+    closedAt: timestamp('closed_at', { withTimezone: true }),
+  },
+  (t) => ({
+    uqOpenPerShipment: uniqueIndex('uq_waybill_print_requests_open')
+      .on(t.shipmentId)
+      .where(sql`${t.outcome} IS NULL`),
+    idxShipmentRequested: index('idx_waybill_print_requests_shipment').on(t.shipmentId, t.requestedAt),
+    ckAttempts: check('ck_waybill_print_requests_attempts', sql`${t.attempts} >= 0`),
+    ckOutcome: check(
+      'ck_waybill_print_requests_outcome',
+      sql`${t.outcome} IS NULL OR ${t.outcome} IN ('printed', 'not_printed', 'canceled')`,
+    ),
+    ckClosed: check(
+      'ck_waybill_print_requests_closed',
+      sql`(${t.outcome} IS NULL) = (${t.closedAt} IS NULL) AND (${t.outcome} IS NULL) = (${t.closedBy} IS NULL)`,
+    ),
+  }),
+);
+
 // 임시: WMS 출고가 시작되면 지운다(셀메이트 송장 업로드). 셀메이트로 나간 주문의 송장을 주문 단위로 담는다 —
 // WMS 송장(waybills)은 상자당 활성 1개라 한 주문에 송장 둘인 셀메이트 출고를 담지 못한다.
 export const sellmateWaybillUploads = pgTable('sellmate_waybill_uploads', {
@@ -5306,6 +5342,7 @@ export const wmsTables = {
   outboundBatches,
   waybills,
   waybillLabelPrints,
+  waybillPrintRequests,
   sellmateWaybillUploads,
   sellmateWaybills,
   sellmateWaybillItems,
@@ -6537,6 +6574,7 @@ export type NewProductSkuMappingItem = InferInsertModel<typeof productSkuMapping
 export type Waybill = InferSelectModel<typeof waybills>;
 export type NewWaybill = InferInsertModel<typeof waybills>;
 export type WaybillLabelPrint = InferSelectModel<typeof waybillLabelPrints>;
+export type WaybillPrintRequest = InferSelectModel<typeof waybillPrintRequests>;
 export type DemoCarrierShipment = InferSelectModel<typeof demoCarrierShipments>;
 
 // Outbound V2 expand model types

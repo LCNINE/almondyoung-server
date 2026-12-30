@@ -1520,6 +1520,13 @@
       "when": 1798604171879,
       "tag": "20261230041611_add-interior-quote-requests",
       "breakpoints": true
+    },
+    {
+      "idx": 217,
+      "version": "7",
+      "when": 1798611021658,
+      "tag": "20261230061021_add-waybill-print-requests",
+      "breakpoints": true
     }
   ]
 }
