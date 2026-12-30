@@ -798,7 +798,8 @@ describeIfDb('orderFulfillmentPhaseSql — 진행 단계 사다리 한 벌 (K6 P
       const service = storeServiceFor(tx);
 
       const actions = await service.getActions(o.salesOrderId, customerId);
-      expect(actions.cancelUnavailableReason).toBe('already_shipped');
+      // 송장이 아직 없어 화면은 «상품 준비 중» 사유로 말한다. 취소는 버튼도 서버도 막는다
+      expect(actions.cancelUnavailableReason).toBe('already_processing');
       expect(actions.availableActions).not.toContain('cancel');
 
       const refusal = await service

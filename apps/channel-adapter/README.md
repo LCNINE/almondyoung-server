@@ -303,12 +303,6 @@ COUPANG_API_ENDPOINT=https://api-gateway.coupang.com
 npm run test channel-adater
 ```
 
-### 통합 테스트
-
-```bash
-npm run test:e2e channel-adater
-```
-
 ### 채널별 테스트 스크립트
 
 ```bash

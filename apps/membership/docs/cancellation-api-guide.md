@@ -208,11 +208,10 @@ curl -X POST http://localhost:3000/api/subscriptions/cancel \
 
 ## 테스트
 
-E2E 테스트는 `apps/membership/test/subscription-cancellation.e2e-spec.ts`에 있습니다.
+통합 테스트는 `apps/membership/test/integration/subscription-cancellation.integration.spec.ts`에 있습니다.
 
 ```bash
-# 테스트 실행
-npm run test:e2e -- subscription-cancellation.e2e-spec.ts
+npm run test:membership:integration
 ```
 
 ### 3. 강제 구독 취소 (어드민)

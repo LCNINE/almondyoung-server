@@ -9,6 +9,7 @@
 import * as postgres from 'postgres';
 import { drizzle, PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { z } from 'zod';
+import { singleDatabase } from '@app/db/testing/single-database';
 import { event, stream } from '@packages/event-contracts/types';
 import type { MessageEnvelope } from '@packages/event-contracts/types';
 import { StreamPublisher } from '../publishers/stream-publisher.service';
@@ -118,7 +119,7 @@ describeIfDb('outbox 같은 주문 순서 지키기 (PostgreSQL 통합)', () => 
         new StreamPublisher(transport, s, 'outbox-aggregate-sequence-spec'),
       ]),
     );
-    const dispatcher = new OutboxDispatcher({ db: tx } as never, publishers, {
+    const dispatcher = new OutboxDispatcher(singleDatabase({ db: tx }) as never, publishers, {
       sequencedTopics: sequenced ? [HARNESS_STREAM.topic.topic] : [],
       maxRetries: 8,
     });

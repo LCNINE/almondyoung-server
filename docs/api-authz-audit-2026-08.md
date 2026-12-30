@@ -104,7 +104,7 @@ membership·ugc 에 **키 검증 없는 `@Public` 쓰기 라우트가 0** 임을
 
 전체 라우트 883건 중 95건이 IDOR 검사 대상(나머지는 `@Public` 이거나 애초에 인가 대상이 아님),
 그중 쓰기 37건. 판정 근거 원본은 `scripts/security/idor-reviewed.spec.ts` 의
-`IDOR_REVIEWED` 맵 — 라우트마다 `verdict`/`evidence`(file:line)/`predicate`(실제 코드
+`IDOR_REVIEWED` 맵 — 라우트마다 `verdict`/`evidence`(`파일#클래스.메서드`, 2026-12-30 이전에는 file:line)/`predicate`(실제 코드
 술어 원문)를 담고 있다.
 
 **검증 방법**: SAFE 판정 74건 전부 방어 술어를 **원문 그대로 인용**해야 했고, 오케스트레이터가

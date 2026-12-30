@@ -25,7 +25,7 @@ concurrency:
   group: verification-gates-${{ github.ref }}
   cancel-in-progress: true
 
-# 한 job 에 다 넣으면 느린 러너에서 20분 제한을 넘는다. 타입 검사와 jest 를 나누고 jest 는 두 조각으로 돌린다.
+# 한 job 에 다 넣으면 느린 러너에서 20분 제한을 넘는다. 타입 검사와 jest 를 나누고 jest 는 네 조각으로 돌린다.
 jobs:
   types:
     runs-on: ubuntu-latest
@@ -77,7 +77,7 @@ jobs:
       # 한 조각이 실패해도 나머지 조각의 실패까지 본다
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
 
@@ -101,4 +101,4 @@ jobs:
 
       # DB 를 요구하는 통합 스펙은 describeIfDb / REQUIRE_*_DB 가드로 자동 skip 된다.
       - name: Unit tests
-        run: npx jest --ci --silent --shard=${{ matrix.shard }}/2
+        run: npx jest --ci --silent --shard=${{ matrix.shard }}/4
