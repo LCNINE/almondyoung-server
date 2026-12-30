@@ -35,6 +35,13 @@ const PRESSED = {
   lastAttemptAt: '2026-10-02T05:05:00.000Z',
 };
 
+const REFILL = {
+  shipmentId: 's-9',
+  trackingNo: '421033881931',
+  recipientMasked: '최*아',
+  items: [],
+};
+
 async function open(
   requests: PrintRequest[],
   opts: Parameters<typeof setupInspection>[0] = {}
@@ -213,15 +220,42 @@ describe('CS 출력 요청', () => {
     );
   });
 
-  it('조회가 실패하면 숨기지 않고 알린다', async () => {
-    const { server, queryClient } = await setupInspection();
+  it('조회가 실패하면 숨기지 않고 알리고, 다른 먼저 볼 일은 남긴다', async () => {
+    const { server, queryClient } = await setupInspection({
+      refills: [REFILL],
+    });
     server.config.printRequestsFail = true;
     await act(() =>
-      queryClient.refetchQueries({ queryKey: ['waybill-print-requests'] })
+      queryClient.resetQueries({ queryKey: ['waybill-print-requests'] })
     );
     const panel = await screen.findByRole('region', { name: 'CS 출력 요청' });
     expect(within(panel).getByRole('alert')).toHaveTextContent(
       'CS 출력 요청을 불러오지 못했어요'
+    );
+    fireEvent.click(
+      await screen.findByRole('button', { name: /먼저 볼 것 2/ })
+    );
+    expect(
+      await screen.findByText('모자란 상품 채우기 1건')
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('CS 출력 요청을 확인하지 못했어요')
+    ).toBeInTheDocument();
+
+    let release = () => {};
+    server.config.beforeReply = (req) =>
+      req.path.startsWith('/waybill-print-requests/open')
+        ? new Promise<void>((resolve) => {
+            release = resolve;
+          })
+        : undefined;
+    fireEvent.click(within(panel).getByRole('button', { name: '다시 확인' }));
+    await within(panel).findByRole('button', { name: '확인하는 중…' });
+    expect(screen.getByText('모자란 상품 채우기 1건')).toBeInTheDocument();
+    server.config.printRequestsFail = false;
+    release();
+    await waitFor(() =>
+      expect(screen.queryByText('CS 출력 요청을 확인하지 못했어요')).toBeNull()
     );
   });
 

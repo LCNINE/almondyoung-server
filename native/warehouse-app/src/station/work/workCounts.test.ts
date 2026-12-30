@@ -72,6 +72,17 @@ describe('attentionItems', () => {
     ]);
   });
 
+  it('출력 요청을 확인하지 못해도 다른 급한 일을 남긴다', () => {
+    const states = [
+      labelState({ shipmentId: 's-9', trackingNo: '9', cancelPending: true }),
+    ];
+
+    expect(attentionItems(states, 0, null)).toEqual([
+      { kind: 'cancel', shipmentId: 's-9', trackingNo: '9' },
+      { kind: 'print', count: null },
+    ]);
+  });
+
   it('급한 일이 없으면 빈 목록', () => {
     expect(attentionItems([], 0, 0)).toEqual([]);
   });
