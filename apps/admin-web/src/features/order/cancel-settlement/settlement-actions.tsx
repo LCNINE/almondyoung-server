@@ -20,6 +20,7 @@ import { useCanOpen, usePermissionCheck } from '@/hooks/use-permission';
 import { showTrigger } from '@/lib/auth/permission-check';
 import { refundListHref } from '@/lib/api/domains/wallet/refund-execution';
 import { isServedInStage } from '@/lib/demo/capabilities';
+import { cn } from '@/lib/utils/ui';
 
 const REFUNDS_SERVED = isServedInStage('/payments/refunds', process.env.NEXT_PUBLIC_APP_STAGE);
 
@@ -30,6 +31,7 @@ export function SettlementActions(props: {
   salesOrderId: string;
   settlement: SettlementView;
   walletIntentId?: string | null;
+  className?: string;
 }) {
   const { canRun } = usePermissionCheck();
   const router = useRouter();
@@ -52,7 +54,7 @@ export function SettlementActions(props: {
 
   if (!actions.retry && !actions.manualRefund) return null;
   return (
-    <span className="inline-flex gap-1.5" onClick={stop}>
+    <span className={cn('inline-flex gap-1.5', props.className)} onClick={stop}>
       {actions.retry && (
         <Button
           variant="outline"
