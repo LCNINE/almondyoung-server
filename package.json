@@ -173,7 +173,6 @@
     "test:bnpl:itdoc": "jest --testPathPattern=bnpl-api.itdoc.spec.ts --verbose",
     "test:cov": "jest --coverage",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
-    "test:e2e": "jest --config ./apps/core/test/jest-e2e.json",
     "test:medusa": "cd apps/medusa && npm run test:unit",
     "test:medusa:integration": "cd apps/medusa && npm run test:integration:modules && npm run test:integration:http",
     "test:membership": "jest --config ./apps/membership/jest-e2e.json --testPathPattern=membership-api.itdoc.spec.ts --verbose",
