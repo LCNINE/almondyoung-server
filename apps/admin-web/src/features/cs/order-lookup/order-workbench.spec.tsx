@@ -65,6 +65,7 @@ beforeEach(() => {
               status: 'draft',
               shipHoldUntil: null,
               supplierBox: false,
+              lines: [{ qty: 1, reservedQty: 1, allocationTier: null }],
               waybill: null,
             },
           ],
@@ -384,24 +385,28 @@ it('현재 송장과 발송 보류를 살아 있는 상자별로 세고 공급�
               status: 'draft',
               shipHoldUntil: '9999-12-31T00:00:00.000Z',
               supplierBox: false,
+              lines: [{ qty: 3, reservedQty: 3, allocationTier: 'normal' }],
               waybill: { trackingNo: 'hidden-number', status: 'registered' },
             },
             {
               status: 'planned',
               shipHoldUntil: '2000-01-01T00:00:00.000Z',
               supplierBox: false,
+              lines: [{ qty: 2, reservedQty: 0, allocationTier: 'hold' }],
               waybill: null,
             },
             {
               status: 'planned',
               shipHoldUntil: null,
               supplierBox: true,
+              lines: [{ qty: 4, reservedQty: 0, allocationTier: null }],
               waybill: null,
             },
             {
               status: 'canceled',
               shipHoldUntil: '9999-12-31T00:00:00.000Z',
               supplierBox: false,
+              lines: [{ qty: 9, reservedQty: 9, allocationTier: null }],
               waybill: { trackingNo: 'old-number', status: 'used' },
             },
           ],
@@ -415,7 +420,9 @@ it('현재 송장과 발송 보류를 살아 있는 상자별로 세고 공급�
 
   renderStatusStrip();
 
-  expect(screen.getByText('배정 확인 불가 · 발송 보류 1/3상자')).toBeTruthy();
+  expect(
+    screen.getByText('재고 3/5 · 할당제외 2개 · 발송 보류 1/3상자')
+  ).toBeTruthy();
   expect(
     screen.getByText(
       '현재 송장번호 1/3상자 · 현재 번호 없음 1 · 공급처 송장 확인 1'
@@ -435,12 +442,14 @@ it('나간 상자는 발송 보류 대상에서 빼고 현재 송장 수에는 �
               status: 'shipped',
               shipHoldUntil: '9999-12-31T00:00:00.000Z',
               supplierBox: false,
+              lines: [{ qty: 1, reservedQty: 1, allocationTier: null }],
               waybill: { trackingNo: 'shipped-number', status: 'used' },
             },
             {
               status: 'draft',
               shipHoldUntil: '9999-12-31T00:00:00.000Z',
               supplierBox: false,
+              lines: [{ qty: 1, reservedQty: 1, allocationTier: null }],
               waybill: null,
             },
           ],
@@ -454,7 +463,7 @@ it('나간 상자는 발송 보류 대상에서 빼고 현재 송장 수에는 �
 
   const first = renderStatusStrip();
 
-  expect(screen.getByText('배정 확인 불가 · 발송 보류 1/1상자')).toBeTruthy();
+  expect(screen.getByText('재고 1/1 · 발송 보류 1/1상자')).toBeTruthy();
   expect(
     screen.getByText('현재 송장번호 1/2상자 · 현재 번호 없음 1')
   ).toBeTruthy();
@@ -470,6 +479,7 @@ it('나간 상자는 발송 보류 대상에서 빼고 현재 송장 수에는 �
               status: 'delivered',
               shipHoldUntil: '9999-12-31T00:00:00.000Z',
               supplierBox: false,
+              lines: [{ qty: 1, reservedQty: 1, allocationTier: null }],
               waybill: { trackingNo: 'delivered-number', status: 'used' },
             },
           ],
@@ -483,7 +493,7 @@ it('나간 상자는 발송 보류 대상에서 빼고 현재 송장 수에는 �
 
   renderStatusStrip();
 
-  expect(screen.getByText('배정 확인 불가 · 발송 보류 대상 없음')).toBeTruthy();
+  expect(screen.getByText('나갈 상자 없음')).toBeTruthy();
   expect(screen.getByText('현재 송장번호 1/1상자')).toBeTruthy();
 });
 
@@ -498,6 +508,7 @@ it('송장 발급 중과 상자 0개를 구분한다', () => {
               status: 'draft',
               shipHoldUntil: null,
               supplierBox: false,
+              lines: [{ qty: 1, reservedQty: 1, allocationTier: null }],
               waybill: { trackingNo: null, status: 'pending' },
             },
           ],
@@ -523,7 +534,7 @@ it('송장 발급 중과 상자 0개를 구분한다', () => {
   });
   renderStatusStrip();
 
-  expect(screen.getByText('배정 확인 불가 · 현재 상자 0개')).toBeTruthy();
+  expect(screen.getByText('현재 상자 0개')).toBeTruthy();
   expect(screen.getByText('현재 상자 0개 · 송장 대상 없음')).toBeTruthy();
 });
 
@@ -772,4 +783,84 @@ it('판정 조회 실패는 권한 부족과 구분하고 같은 주문에서 �
     screen.getByRole('button', { name: '작업 가능 여부 다시 확인' })
   );
   expect(retry).toHaveBeenCalledTimes(1);
+});
+
+describe('출고·배송 칸의 셀메이트 송장', () => {
+  const view = (over: object) => ({
+    works: new Map([['test', { boxes: [], uploadedWaybills: [] }]]),
+    ready: true,
+    failed: false,
+    refreshing: false,
+    ...over,
+  });
+  const uploaded = new Map([
+    [
+      'test',
+      {
+        boxes: [],
+        uploadedWaybills: [{ trackingNo: 'A' }, { trackingNo: 'B' }],
+      },
+    ],
+  ]);
+
+  function phaseText(shipmentPhase?: string) {
+    render(
+      <OrderStatusStrip
+        order={
+          {
+            id: 'test',
+            status: 'confirmed',
+            shipmentPhase,
+            fulfillmentOrder: { id: 'fo', status: 'created' },
+          } as never
+        }
+        paymentPending={false}
+        paymentFailed={false}
+        confirmedAt={0}
+        stale={false}
+        refreshing={false}
+        onRefresh={jest.fn()}
+      />
+    );
+
+    return screen.getByText('출고·배송').nextElementSibling?.textContent;
+  }
+
+  it.each(['preparing', undefined])(
+    '송장이 있으면 준비중 대신 나갔다고 적되 전부 나갔다고 하지 않는다 (%s)',
+    (phase) => {
+      workView.mockReturnValue(view({ works: uploaded }));
+
+      expect(phaseText(phase)).toBe(
+        '셀메이트로 나감 · 송장 2건 · 일부 상품만 나갔을 수 있음'
+      );
+    }
+  );
+
+  it.each([
+    ['shipping', '배송중'],
+    ['delivered', '배송완료'],
+    ['external_shipped', '외부 출고'],
+    ['cancelled', '취소'],
+  ])('이미 정해진 단계는 송장이 있어도 그대로 둔다 (%s)', (phase, label) => {
+    workView.mockReturnValue(view({ works: uploaded }));
+
+    expect(phaseText(phase)).toBe(label);
+  });
+
+  it('송장이 없으면 준비중이다', () => {
+    workView.mockReturnValue(view({}));
+
+    expect(phaseText('preparing')).toBe('준비중');
+  });
+
+  it.each([
+    [{ failed: true }, /^준비중 · 셀메이트 송장 조회 실패/],
+    [{ ready: false }, /^준비중 · 셀메이트 송장 확인 중$/],
+    [{ works: new Map() }, /^준비중 · 셀메이트 송장 현재 응답에서 확인 불가$/],
+  ])('송장을 읽지 못했으면 준비중으로 단정하지 않는다', (over, expected) => {
+    workView.mockReturnValue(view(over));
+
+    expect(phaseText('preparing')).toMatch(expected);
+  });
 });

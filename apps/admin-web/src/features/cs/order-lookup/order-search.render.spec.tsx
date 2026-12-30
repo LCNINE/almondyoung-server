@@ -346,6 +346,38 @@ describe('주문 상품의 옵션', () => {
   });
 });
 
+it('셀메이트로 나간 주문을 같은 화면의 다른 칸에서 준비중이라고 하지 않는다', async () => {
+  const gate = jest.spyOn(readGateHooks, 'useReadGate').mockReturnValue({
+    enabled: true,
+    pending: false,
+    failed: false,
+    hiddenReason: null,
+  });
+  const batch = jest.spyOn(orderWorkViewClient, 'batch').mockResolvedValue([
+    {
+      salesOrderId: 'so-1',
+      lines: [],
+      boxes: [],
+      csRecords: [],
+      uploadedWaybills: [{ trackingNo: 'A' }],
+    } as never,
+  ]);
+  mockSearchParams = 'orderId=so-1';
+  mockGetSalesOrder.mockResolvedValue({
+    ...twoLineOrder(),
+    shipmentPhase: 'preparing',
+  });
+  renderLineManagement();
+
+  try {
+    await screen.findByText(/^셀메이트로 나감 · 송장 1건/);
+    expect(screen.queryByText('준비중')).toBeNull();
+  } finally {
+    batch.mockRestore();
+    gate.mockRestore();
+  }
+});
+
 it('상품 줄을 페이지 이동 없이 단일 선택하고 줄 메뉴에서 작업을 연다', async () => {
   const permission = jest
     .spyOn(permissionHooks, 'usePermissions')

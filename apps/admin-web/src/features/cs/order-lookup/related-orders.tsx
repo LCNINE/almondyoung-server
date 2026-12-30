@@ -3,10 +3,67 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useCan } from '@/hooks/use-permission';
-import { shipmentPhaseLabel } from '@/lib/api/domains/orders/shipment-phase.shape';
+import { useOrderWorkView } from '@/lib/services/orders/order-work-view';
 import { formatCustomerOrderNo } from '@/features/order/history/utils/customer-order-no';
 import { parseServerError } from '@/lib/api/server-error';
-import { readRelatedOrders } from './related-orders.client';
+import { csShipmentPhaseText } from './cs-shipment-phase';
+import { readRelatedOrders, type RelatedOrder } from './related-orders.client';
+
+/** 한 쪽(최대 10건)씩 셀메이트 송장을 함께 읽는다 */
+function RelatedOrderRows({ orders }: { orders: RelatedOrder[] }) {
+  const work = useOrderWorkView(
+    orders
+      .filter((order) => order.phase === 'preparing')
+      .map((order) => order.salesOrderId)
+  );
+  const unreadOf = (salesOrderId: string) =>
+    work.works.has(salesOrderId)
+      ? null
+      : work.failed
+        ? '조회 실패'
+        : work.ready
+          ? '확인 불가'
+          : '확인 중';
+
+  return (
+    <>
+      {orders.map((order) => (
+        <li
+          key={order.salesOrderId}
+          className="rounded border border-gray-200 p-2 text-sm"
+        >
+          <Link
+            href={`?orderId=${encodeURIComponent(order.salesOrderId)}`}
+            className="font-medium text-primary underline focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            {formatCustomerOrderNo(
+              order.displayOrderNo,
+              order.orderedAt,
+              order.channelOrderId
+            )}
+          </Link>
+          <span className="ml-2 text-gray-600">
+            {new Date(order.orderedAt).toLocaleDateString('ko-KR', {
+              timeZone: 'Asia/Seoul',
+            })}
+            {' · '}
+            {csShipmentPhaseText(
+              order.phase,
+              work.works.get(order.salesOrderId)?.uploadedWaybills?.length ?? 0,
+              unreadOf(order.salesOrderId)
+            )}
+          </span>
+          <span className="block text-xs text-gray-600">
+            {order.matchedBy === 'customer'
+              ? '회원이 같음'
+              : '주문자 연락처가 같음'}
+            {order.sameAddress ? ' · 같은 배송지' : ''}
+          </span>
+        </li>
+      ))}
+    </>
+  );
+}
 
 export function RelatedOrders({ salesOrderId }: { salesOrderId: string }) {
   const permission = useCan(['order.order.read']);
@@ -89,35 +146,11 @@ export function RelatedOrders({ salesOrderId }: { salesOrderId: string }) {
             </p>
           ) : (
             <ul className="mt-3 max-h-64 space-y-2 overflow-y-auto">
-              {orders.map((order) => (
-                <li
-                  key={order.salesOrderId}
-                  className="rounded border border-gray-200 p-2 text-sm"
-                >
-                  <Link
-                    href={`?orderId=${encodeURIComponent(order.salesOrderId)}`}
-                    className="font-medium text-primary underline focus-visible:ring-2 focus-visible:ring-primary"
-                  >
-                    {formatCustomerOrderNo(
-                      order.displayOrderNo,
-                      order.orderedAt,
-                      order.channelOrderId
-                    )}
-                  </Link>
-                  <span className="ml-2 text-gray-600">
-                    {new Date(order.orderedAt).toLocaleDateString('ko-KR', {
-                      timeZone: 'Asia/Seoul',
-                    })}
-                    {' · '}
-                    {shipmentPhaseLabel(order.phase)}
-                  </span>
-                  <span className="block text-xs text-gray-600">
-                    {order.matchedBy === 'customer'
-                      ? '회원이 같음'
-                      : '주문자 연락처가 같음'}
-                    {order.sameAddress ? ' · 같은 배송지' : ''}
-                  </span>
-                </li>
+              {pages.map((page) => (
+                <RelatedOrderRows
+                  key={page.items[0]?.salesOrderId ?? 'empty'}
+                  orders={page.items}
+                />
               ))}
             </ul>
           )}

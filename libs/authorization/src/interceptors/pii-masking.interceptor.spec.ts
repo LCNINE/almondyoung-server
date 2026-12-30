@@ -1,10 +1,17 @@
-import { BadRequestException, ForbiddenException, Logger, ServiceUnavailableException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Logger,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { ExecutionContextHost } from '@nestjs/core/helpers/execution-context-host';
 import { IncomingMessage, ServerResponse } from 'node:http';
 import { Socket } from 'node:net';
-import { lastValueFrom, of } from 'rxjs';
-import { PiiExport, PiiResponse } from '../decorators/pii-response.decorator';
+import { lastValueFrom, of, throwError, type Observable } from 'rxjs';
+import { OPEN_WITH_RECIPIENT, PiiExport, PiiResponse } from '../decorators/pii-response.decorator';
 import { PiiAccessRecord, PiiAccessRecorder } from '../services/pii-access-recorder';
 import { PiiMaskingInterceptor, PiiMaskingOptions } from './pii-masking.interceptor';
 
@@ -76,6 +83,14 @@ class Probe {
   })
   designFile(): void {}
 
+  @PiiResponse({
+    fields: { data: 'text' },
+    subjects: [{ param: 'shipmentId', type: 'shipment' }],
+    rawWith: OPEN_WITH_RECIPIENT,
+    opaque: true,
+  })
+  waybillLabel(): void {}
+
   plain(): void {}
 }
 
@@ -118,6 +133,7 @@ interface Call {
   headers?: Record<string, string>;
   query?: Record<string, string>;
   params?: Record<string, string>;
+  handle?: () => Observable<unknown>;
 }
 
 async function call(
@@ -136,7 +152,7 @@ async function call(
   };
   const context = new ExecutionContextHost([request, response], Probe, Probe.prototype[c.handler]);
   context.setType('http');
-  const body = await lastValueFrom(interceptor.intercept(context, { handle: () => of(c.body) }));
+  const body = await lastValueFrom(interceptor.intercept(context, { handle: c.handle ?? (() => of(c.body)) }));
   return { body, headers: response.getHeaders() };
 }
 
@@ -506,6 +522,111 @@ describe('PiiMaskingInterceptor', () => {
     it('refuses while permission data is not loaded', async () => {
       const { interceptor } = setup({ permissions: null });
       await expect(call(interceptor, designFile)).rejects.toBeInstanceOf(ServiceUnavailableException);
+    });
+  });
+
+  describe('opaque JSON body', () => {
+    const label = {
+      waybillId: 'w-1',
+      trackingNo: '123',
+      format: 'zpl',
+      data: '^XA^FO10,10^FD주소^FS^XZ',
+      pages: 1,
+      fingerprint: 'f'.repeat(64),
+      revision: 1,
+    };
+    const request = { handler: 'waybillLabel' as const, body: label, params: { shipmentId: 's-1' } };
+
+    it.each([
+      ['zpl', label.data],
+      ['bmp', 'Qk0='],
+    ])('keeps the %s payload unchanged and records the shipment', async (format, data) => {
+      const { interceptor, recorder } = setup({ permissions: ['fulfillment.recipient.read'] });
+      const body = { ...label, format, data };
+
+      const out = await call(interceptor, { ...request, body });
+
+      expect(out.body).toBe(body);
+      expect(recorder.records).toHaveLength(1);
+      expect(recorder.records[0]).toMatchObject({
+        subjects: [{ type: 'shipment', id: 's-1' }],
+        kinds: ['text'],
+      });
+    });
+
+    it('refuses a shipment reader before rendering the label', async () => {
+      const { interceptor, recorder } = setup({ permissions: ['fulfillment.shipment.read'] });
+      const handle = jest.fn(() => of(label));
+
+      await expect(call(interceptor, { ...request, handle })).rejects.toBeInstanceOf(ForbiddenException);
+
+      expect(handle).not.toHaveBeenCalled();
+      expect(recorder.records).toHaveLength(0);
+    });
+
+    it('refuses before rendering when permissions are unavailable', async () => {
+      const { interceptor, recorder } = setup({ permissions: null });
+      const handle = jest.fn(() => of(label));
+
+      await expect(call(interceptor, { ...request, handle })).rejects.toBeInstanceOf(ServiceUnavailableException);
+
+      expect(handle).not.toHaveBeenCalled();
+      expect(recorder.records).toHaveLength(0);
+    });
+
+    it('does not return printer data when access logging fails', async () => {
+      const { interceptor, recorder } = setup({ permissions: ['fulfillment.recipient.read'] });
+      recorder.fail = true;
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+
+      await expect(call(interceptor, request)).rejects.toBeInstanceOf(ServiceUnavailableException);
+
+      expect(recorder.records).toHaveLength(0);
+    });
+
+    it.each([ConflictException, NotFoundException])(
+      'keeps a label error without an access record',
+      async (ErrorType) => {
+        const { interceptor, recorder } = setup({ permissions: ['fulfillment.recipient.read'] });
+        const error = new ErrorType('label unavailable');
+
+        await expect(call(interceptor, { ...request, handle: () => throwError(() => error) })).rejects.toBe(error);
+
+        expect(recorder.records).toHaveLength(0);
+      },
+    );
+
+    it('handles PII-only access in both reveal modes', async () => {
+      const ordinary = setup({ permissions: ['customer.pii.read'] });
+      expect((await call(ordinary.interceptor, request)).body).toBe(label);
+
+      const reveal = setup({ permissions: ['customer.pii.read'], revealRequired: true });
+      const handle = jest.fn(() => of(label));
+      await expect(call(reveal.interceptor, { ...request, handle })).rejects.toBeInstanceOf(ForbiddenException);
+      expect(handle).not.toHaveBeenCalled();
+      expect(reveal.recorder.records).toHaveLength(0);
+
+      const opened = await call(reveal.interceptor, { ...request, headers: { 'x-pii-reveal': '1' } });
+      expect(opened.body).toBe(label);
+      expect(reveal.recorder.records[0].action).toBe('reveal');
+    });
+
+    it('keeps warehouse recipient access available in reveal-required mode', async () => {
+      const { interceptor, recorder } = setup({
+        permissions: ['fulfillment.recipient.read'],
+        revealRequired: true,
+      });
+
+      const out = await call(interceptor, request);
+
+      expect(out.body).toBe(label);
+      expect(recorder.records[0].action).toBe('view');
+    });
+
+    it('rejects malformed printer payloads before recording', async () => {
+      const { interceptor, recorder } = setup({ permissions: ['fulfillment.recipient.read'] });
+      await expect(call(interceptor, { ...request, body: { ...label, data: null } })).rejects.toThrow('invalid body');
+      expect(recorder.records).toHaveLength(0);
     });
   });
 });
