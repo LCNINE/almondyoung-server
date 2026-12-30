@@ -19,6 +19,7 @@ import type {
   SplitShare,
   WithdrawalRemoval,
 } from '../../../domains/outbound/types';
+import type { PrintRequest } from '../../../domains/outbound/printRequests';
 import type { LabelState } from '../../../domains/outbound/waybillLabel';
 import type { BatchPickList } from '../../../domains/outbound/pickList';
 
@@ -81,6 +82,8 @@ export interface OutboundServerConfig {
   excludeOutcome: 'withdrawing' | 'removed' | 'fail';
   refills: unknown[];
   refillsFail: boolean;
+  printRequests: PrintRequest[];
+  printRequestsFail: boolean;
   batches: { picking: OutboundBatchSummary[]; created: OutboundBatchSummary[] };
   batchesFail: boolean;
   /** createdFrom 조회 응답. null 이면 진행 중·시작 전 목록을 합쳐 준다 */
@@ -137,6 +140,8 @@ export function createOutboundServer(init: { boxes: FakeBox[] }) {
     excludeOutcome: 'withdrawing',
     refills: [],
     refillsFail: false,
+    printRequests: [],
+    printRequestsFail: false,
     batches: { picking: [], created: [] },
     batchesFail: false,
     batchesSince: null,
@@ -634,6 +639,38 @@ export function createOutboundServer(init: { boxes: FakeBox[] }) {
         warehouseId: params.get('warehouseId'),
         items: returnBin.filter((item) => item.qty > 0),
       });
+    }
+    if (path === '/waybill-print-requests/open') {
+      if (config.printRequestsFail)
+        throw new ApiError(`GET ${o.path} → 503`, 503);
+      return reply(config.printRequests);
+    }
+    const printRequest =
+      /^\/waybill-print-requests\/([^/]+)\/(start|finish)$/.exec(path);
+    if (printRequest) {
+      const [, id, action] = printRequest;
+      const row = config.printRequests.find((r) => r.id === id);
+      const seen = (o.body as { attempts: number }).attempts;
+      if (!row)
+        throw new ConflictError(
+          `WAYBILL_PRINT_REQUEST_CLOSED: ${id} is already printed`,
+          'CONFLICT'
+        );
+      if (row.attempts !== seen)
+        throw new ConflictError(
+          `WAYBILL_PRINT_REQUEST_CHANGED: ${id} attempts ${row.attempts}, seen ${seen}`,
+          'CONFLICT'
+        );
+      const next = {
+        ...row,
+        attempts: row.attempts + 1,
+        lastAttemptAt: '2026-10-02T05:10:00.000Z',
+      };
+      config.printRequests =
+        action === 'start'
+          ? config.printRequests.map((r) => (r.id === id ? next : r))
+          : config.printRequests.filter((r) => r.id !== id);
+      return reply(action === 'start' ? next : row);
     }
     if (path === '/outbound-refills/pending') {
       if (listGate) await listGate;

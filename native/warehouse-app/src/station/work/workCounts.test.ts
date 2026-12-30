@@ -14,7 +14,7 @@ function labelState(over: Partial<BatchLabelState>): BatchLabelState {
 }
 
 describe('attentionItems', () => {
-  it('취소 대기를 먼저, 그다음 빼는 중, 마지막에 채우기', () => {
+  it('취소 대기를 먼저, 그다음 빼는 중, 채우기, 마지막에 CS 출력 요청', () => {
     const states = [
       labelState({
         shipmentId: 's-2',
@@ -36,10 +36,11 @@ describe('attentionItems', () => {
       }),
     ];
 
-    expect(attentionItems(states, 2)).toEqual([
+    expect(attentionItems(states, 2, 1)).toEqual([
       { kind: 'cancel', shipmentId: 's-1', trackingNo: '1' },
       { kind: 'short', shipmentId: 's-2', trackingNo: '2' },
       { kind: 'refill', count: 2 },
+      { kind: 'print', count: 1 },
     ]);
   });
 
@@ -50,7 +51,7 @@ describe('attentionItems', () => {
     ];
 
     expect(
-      attentionItems(states, 0).map(
+      attentionItems(states, 0, 0).map(
         (item) => 'trackingNo' in item && item.trackingNo
       )
     ).toEqual(['10', '20']);
@@ -66,12 +67,12 @@ describe('attentionItems', () => {
       }),
     ];
 
-    expect(attentionItems(states, 0)).toEqual([
+    expect(attentionItems(states, 0, 0)).toEqual([
       { kind: 'cancel', shipmentId: 's-9', trackingNo: '9' },
     ]);
   });
 
   it('급한 일이 없으면 빈 목록', () => {
-    expect(attentionItems([], 0)).toEqual([]);
+    expect(attentionItems([], 0, 0)).toEqual([]);
   });
 });

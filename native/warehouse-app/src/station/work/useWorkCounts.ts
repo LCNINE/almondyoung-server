@@ -7,6 +7,7 @@ import {
 } from '../../domains/inbound/queries';
 import { seoulDayStart } from '../../domains/outbound/batchStatus';
 import { useBatchesCreatedSince } from '../../domains/outbound/queries';
+import { usePrintRequests } from '../../domains/outbound/printRequests';
 import { usePendingRefills } from '../../domains/outbound/refills';
 import {
   fetchBatchLabelStates,
@@ -52,6 +53,7 @@ export function useWorkCounts(
     })),
   });
   const refills = usePendingRefills(withAttention ? warehouseId : null);
+  const prints = usePrintRequests(withAttention ? warehouseId : null);
   const arrivals = useExpectedArrivals(warehouseId);
   const pending = usePutawayPending(warehouseId, 'all');
   const returns = useReceivingReturns(warehouseId ?? '', NO_FILTER);
@@ -81,10 +83,15 @@ export function useWorkCounts(
     !since.isError &&
     labels.every((query) => Array.isArray(query.data) && !query.isError);
   const attention =
-    labelsLoaded && Array.isArray(refills.data) && !refills.isError
+    labelsLoaded &&
+    Array.isArray(refills.data) &&
+    !refills.isError &&
+    Array.isArray(prints.data) &&
+    !prints.isError
       ? attentionItems(
           labels.flatMap((query) => query.data ?? []),
-          refills.data.length
+          refills.data.length,
+          prints.data.length
         )
       : null;
   const arrivalList = arrivals.data?.arrivals;
