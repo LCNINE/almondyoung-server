@@ -17,6 +17,7 @@ import * as postgres from 'postgres';
 import { drizzle, PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { like, sql } from 'drizzle-orm';
 import { register } from 'prom-client';
+import { singleDatabase } from '@app/db/testing/single-database';
 import { OutboxMetricsCollector } from './outbox-metrics.collector';
 import { outbox_events } from './outbox.schema';
 
@@ -83,7 +84,7 @@ describeIfDb('아웃박스 적체 게이지 (PostgreSQL 통합)', () => {
         row(TOPIC_B),
       ]);
 
-    await new OutboxMetricsCollector({ db } as never, []).refresh();
+    await new OutboxMetricsCollector(singleDatabase({ db }) as never, []).refresh();
 
     expect(await seriesValue('events_outbox_pending', { topic: TOPIC_A })).toBe(2);
     expect(await seriesValue('events_outbox_failed_rows', { topic: TOPIC_A })).toBe(1);
@@ -98,7 +99,7 @@ describeIfDb('아웃박스 적체 게이지 (PostgreSQL 통합)', () => {
       .insert(outbox_events)
       .values(row(TOPIC_A, { createdAt: sql`(now() at time zone 'UTC') - interval '90 minutes'` }));
 
-    await new OutboxMetricsCollector({ db } as never, []).refresh();
+    await new OutboxMetricsCollector(singleDatabase({ db }) as never, []).refresh();
 
     const age = await seriesValue('events_outbox_oldest_pending_age_seconds', { topic: TOPIC_A });
     expect(age).toBeGreaterThan(5300);
@@ -113,7 +114,7 @@ describeIfDb('아웃박스 적체 게이지 (PostgreSQL 통합)', () => {
     await db.execute(sql`set time zone 'Asia/Seoul'`);
 
     try {
-      await new OutboxMetricsCollector({ db } as never, []).refresh();
+      await new OutboxMetricsCollector(singleDatabase({ db }) as never, []).refresh();
 
       const age = await seriesValue('events_outbox_oldest_pending_age_seconds', { topic: TOPIC_A });
       expect(age).toBeGreaterThan(5300);
@@ -125,7 +126,7 @@ describeIfDb('아웃박스 적체 게이지 (PostgreSQL 통합)', () => {
 
   it('적체가 해소되면 0 으로 돌아온다', async () => {
     await db.insert(outbox_events).values(row(TOPIC_A));
-    const collector = new OutboxMetricsCollector({ db } as never, []);
+    const collector = new OutboxMetricsCollector(singleDatabase({ db }) as never, []);
 
     await collector.refresh();
     expect(await seriesValue('events_outbox_pending', { topic: TOPIC_A })).toBe(1);

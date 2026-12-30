@@ -145,7 +145,7 @@ function makeWorkerLike(client: postgres.Sql) {
   const manager = new BulkSessionJobManager(
     dbService,
     { download } as never,
-    { renderMaster } as never,
+    { renderMaster, loadSupplierNames: () => Promise.resolve(new Map<string, string>()) } as never,
     { getCategoryTree } as never,
     undefined as never,
     undefined as never,

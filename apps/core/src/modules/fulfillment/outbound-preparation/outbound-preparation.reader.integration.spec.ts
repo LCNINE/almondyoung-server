@@ -1232,6 +1232,7 @@ describeIfDb('OutboundPreparationReader (DB integration)', () => {
         .where(eq(wmsTables.warehouses.id, base.warehouseId));
 
       expect(lineOf(await reader.summarize(base.warehouseId, undefined, tx))).toEqual({
+        imageFileId: null,
         name: expect.any(String),
         qty: 5,
         reservedQty: 0,

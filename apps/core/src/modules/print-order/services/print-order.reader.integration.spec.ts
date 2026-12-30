@@ -206,6 +206,7 @@ describeIfDb('PrintOrderReader board (tabs, summary)', () => {
         testPending: before.testPending + 1,
         failed: before.failed + 1,
         unsupported: before.unsupported + 1,
+        vendorAttention: before.vendorAttention,
         total: before.total + 9,
       });
 

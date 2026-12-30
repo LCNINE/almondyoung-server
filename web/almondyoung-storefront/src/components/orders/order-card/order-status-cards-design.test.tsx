@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import mypage from "@/i18n/messages/ko/mypage.json"
 import OrderStatusCards from "./order-status-cards"
 
+vi.mock("server-only", () => ({}))
 vi.mock("@/lib/api/ugc/almond-designs", () => ({
   getAlmondDesign: vi.fn(() => new Promise(() => {})),
 }))
