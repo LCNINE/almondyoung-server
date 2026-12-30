@@ -91,12 +91,24 @@ export function SectionTabs({
       raf = requestAnimationFrame(apply)
     }
 
+    // 페이지가 바쁘면 헤더가 늦게 움직이기 시작해 위의 몇 프레임 안에 못 잡는다
+    const followHeader = (event: TransitionEvent) => {
+      if ((event.target as Element).id !== "site-header") return
+
+      settledFrames = 0
+      schedule()
+    }
+
     schedule()
     window.addEventListener("scroll", schedule, { passive: true })
     window.addEventListener("resize", schedule)
+    document.addEventListener("transitionrun", followHeader)
+    document.addEventListener("transitionend", followHeader)
     return () => {
       window.removeEventListener("scroll", schedule)
       window.removeEventListener("resize", schedule)
+      document.removeEventListener("transitionrun", followHeader)
+      document.removeEventListener("transitionend", followHeader)
       if (raf) cancelAnimationFrame(raf)
     }
   }, [])
