@@ -11,7 +11,7 @@ describe('WaybillPrintRequestController', () => {
     ['request', ['cs.inquiry.write']],
     ['cancel', ['cs.inquiry.write']],
     ['open', ['fulfillment.shipment.read']],
-    ['latest', ['fulfillment.shipment.read', 'cs.inquiry.write']],
+    ['latest', ['fulfillment.shipment.read', 'order.order.read']],
     ['start', ['fulfillment.warehouse.operate']],
     ['finish', ['fulfillment.warehouse.operate']],
   ])('%s 는 %s 중 하나를 요구한다', (method, permissions) => {

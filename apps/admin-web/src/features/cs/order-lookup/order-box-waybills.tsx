@@ -6,7 +6,6 @@ import {
   waybillStatusLabel,
 } from '@/features/order/fulfillments/detail/fulfillment-labels';
 import { Button } from '@/components/ui/button';
-import { useReadGate } from '@/features/main/read-gate';
 import { useOrderWorkView } from '@/lib/services/orders/order-work-view';
 import { useLatestPrintRequests } from '@/lib/services/orders/waybill-print-requests';
 import { BoxPrintRequest } from './box-print-request';
@@ -24,11 +23,7 @@ export function OrderBoxWaybills({ orderId }: { orderId: string }) {
   const warehouseBoxIds = (boxes ?? [])
     .filter((box) => !box.supplierBox)
     .map((box) => box.shipmentId);
-  const printGate = useReadGate([
-    'fulfillment.shipment.read',
-    'cs.inquiry.write',
-  ]);
-  const prints = useLatestPrintRequests(warehouseBoxIds, printGate.enabled);
+  const prints = useLatestPrintRequests(warehouseBoxIds);
   const printRequests = prints.data;
 
   return (
@@ -67,11 +62,6 @@ export function OrderBoxWaybills({ orderId }: { orderId: string }) {
       )}
       {ready && boxes?.length === 0 && uploaded.length === 0 && (
         <p className="mt-3 text-sm text-gray-500">현재 상자가 없습니다.</p>
-      )}
-      {warehouseBoxIds.length > 0 && printGate.hiddenReason && (
-        <p className="mt-3 text-xs text-gray-500">
-          창고 출력 요청: {printGate.hiddenReason}
-        </p>
       )}
       {warehouseBoxIds.length > 0 && prints.isError && (
         <div role="alert" className="mt-3 text-sm text-red-700">

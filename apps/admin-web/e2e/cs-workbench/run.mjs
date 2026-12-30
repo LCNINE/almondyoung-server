@@ -471,9 +471,8 @@ async function capture(browser, width) {
         }
         case '/api/proxy/api/waybill-print-requests/latest':
           if (
-            !granted ||
             url.searchParams.get('shipmentIds') !==
-              'HIDDEN_BOX_ID_1,HIDDEN_BOX_ID_2'
+            'HIDDEN_BOX_ID_1,HIDDEN_BOX_ID_2'
           ) {
             unexpected.push('invalid print request read');
           }
@@ -773,10 +772,9 @@ async function capture(browser, width) {
             text.includes('상자별 송장') &&
             text.includes('MOCK-CURRENT-WAYBILL') &&
             text.includes('현재 송장 없음'),
-          printRequestVisible: granted
-            ? text.includes('아직 창고에서 누르지 않았어요') &&
-              text.includes('요청 거두기')
-            : text.includes('창고 출력 요청:') && !text.includes('요청 거두기'),
+          printRequestVisible:
+            text.includes('아직 창고에서 누르지 않았어요') &&
+            text.includes('요청 거두기') === granted,
           boxWaybillInternalsHidden:
             !text.includes('HIDDEN_PRINT_REQUEST_ID') &&
             !text.includes('HIDDEN_BOX_ID_1') &&

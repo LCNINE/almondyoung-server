@@ -55,7 +55,7 @@ export class WaybillPrintRequestController {
     return this.requests.open(query.warehouseId);
   }
 
-  @RequireAnyPermission('fulfillment.shipment.read', 'cs.inquiry.write')
+  @RequireAnyPermission('fulfillment.shipment.read', 'order.order.read')
   @Get('waybill-print-requests/latest')
   @ApiOperation({ summary: '상자마다 가장 최근 출력 요청' })
   @ApiOkResponse({ type: [WaybillPrintRequestDto] })

@@ -15,14 +15,11 @@ import type { PermissionRequirement } from '@/lib/auth/mutation-permission';
 const KEY = 'waybill-print-requests';
 const OPEN_REFRESH_MS = 30_000;
 
-export function useLatestPrintRequests(
-  shipmentIds: readonly string[],
-  enabled: boolean
-) {
+export function useLatestPrintRequests(shipmentIds: readonly string[]) {
   return useQuery({
     queryKey: [KEY, shipmentIds],
     queryFn: () => waybillPrintRequestsClient.latest(shipmentIds),
-    enabled: enabled && shipmentIds.length > 0,
+    enabled: shipmentIds.length > 0,
     staleTime: OPEN_REFRESH_MS,
     // 창고가 바꾸는 상태라 열린 요청이 있는 동안만 다시 읽는다
     refetchInterval: (query) =>

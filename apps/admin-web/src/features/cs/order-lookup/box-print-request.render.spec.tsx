@@ -236,19 +236,12 @@ it('상태를 못 읽으면 요청이 없는 것처럼 보이지 않는다', asy
   expect(await ask()).toBeTruthy();
 });
 
-it('읽기 권한만 있으면 상태만 보고, 권한이 없으면 부르지 않고 알린다', async () => {
-  held = ['order.order.read', 'fulfillment.shipment.read'];
+it('주문 조회 권한만 있으면 상태만 본다', async () => {
+  held = ['order.order.read'];
   api.latest.mockResolvedValue([saved()]);
-  const first = show();
+  show();
   await screen.findByText(/아직 창고에서 누르지 않았어요/);
   expect(screen.queryByRole('button')).toBeNull();
-  first.unmount();
-
-  api.latest.mockClear();
-  held = ['order.order.read'];
-  show();
-  expect(await screen.findByText(/권한이 있어야 보입니다/)).toBeTruthy();
-  expect(api.latest).not.toHaveBeenCalled();
 });
 
 it.each([
