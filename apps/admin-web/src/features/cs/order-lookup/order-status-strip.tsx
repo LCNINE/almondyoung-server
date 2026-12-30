@@ -5,10 +5,8 @@ import { useReadGate } from '@/features/main/read-gate';
 import { useFulfillmentShipments } from '@/lib/services/orders/queries';
 import { useOrderWorkView } from '@/lib/services/orders/order-work-view';
 import { paymentStatusLabel } from '@/features/customers/detail-window/lib/order-labels';
-import {
-  shipmentPhaseLabel,
-  toShipmentPhase,
-} from '@/lib/api/domains/orders/shipment-phase.shape';
+import { toShipmentPhase } from '@/lib/api/domains/orders/shipment-phase.shape';
+import { csShipmentPhaseText } from './cs-shipment-phase';
 import { salesOrderStatusLabel } from './order-status-label';
 
 const shippedStatuses = new Set([
@@ -144,17 +142,7 @@ export function OrderStatusStrip({
         .filter(Boolean)
         .join(' · ');
 
-  // 서버 단계는 업로드 송장을 세지 않는다. 담긴 상품은 이 응답에 없어 전부 나갔다고 적지 않는다
-  const phaseStatus =
-    phase !== null && phase !== 'preparing'
-      ? shipmentPhaseLabel(phase)
-      : uploadedCount > 0 && !workStatus
-        ? `셀메이트로 나감 · 송장 ${uploadedCount}건 · 일부 상품만 나갔을 수 있음`
-        : phase === null
-          ? '확인 불가 · 출고 상세에서 확인'
-          : workStatus
-            ? `${shipmentPhaseLabel(phase)} · 셀메이트 송장 ${workStatus}`
-            : shipmentPhaseLabel(phase);
+  const phaseStatus = csShipmentPhaseText(phase, uploadedCount, workStatus);
 
   const boxStatus = gate.pending
     ? '권한 확인 중'

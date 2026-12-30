@@ -2628,15 +2628,16 @@ function CsOrderLookupInner({
                   value={paymentStatusLabel(medusaOrder.order.payment_status)}
                 />
               )}
-              {/* 단계는 core 가 정한다. 옛 응답이면 «모름» — 빈 칸 대신 칸을 감춘다. */}
-              {shipmentPhaseLabel(toShipmentPhase(order.shipmentPhase)) && (
-                <Field
-                  label="출고 단계"
-                  value={shipmentPhaseLabel(
-                    toShipmentPhase(order.shipmentPhase)
-                  )}
-                />
-              )}
+              {/* 관리 화면은 위 상태 띠가 셀메이트 송장까지 보고 단계를 적는다 */}
+              {!management &&
+                shipmentPhaseLabel(toShipmentPhase(order.shipmentPhase)) && (
+                  <Field
+                    label="출고 단계"
+                    value={shipmentPhaseLabel(
+                      toShipmentPhase(order.shipmentPhase)
+                    )}
+                  />
+                )}
               <Field
                 label="주문일시"
                 value={formatOrderDateTime(order.orderDate)}
