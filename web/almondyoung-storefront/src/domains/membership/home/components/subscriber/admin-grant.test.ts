@@ -28,6 +28,7 @@ vi.mock("next-intl", async (importOriginal) => {
 })
 vi.mock("next/navigation", () => ({
   useParams: () => ({ countryCode: "kr" }),
+  usePathname: () => "/kr/mypage/membership",
   useRouter: () => ({ push: vi.fn() }),
 }))
 vi.mock("@lib/api/wallet", () => ({ getCmsBillingMethodStatuses: vi.fn() }))
@@ -37,7 +38,6 @@ vi.mock("@lib/utils/invoice-billing", () => ({
 vi.mock("./savings-section", () => ({ default: () => null }))
 
 import MemberDetails from "./member-details"
-import MembershipHistorySection from "./subscriber-history-section"
 import HistoryCard from "@/app/[countryCode]/(mypage)/mypage/membership/history/history-card"
 
 const item: SubscriptionHistoryItemDto = {
@@ -55,54 +55,42 @@ const item: SubscriptionHistoryItemDto = {
   plan: { durationDays: 30, price: 9900, currency: "KRW" },
 }
 
-const renderHistory = [
-  (value: SubscriptionHistoryItemDto) =>
-    renderToStaticMarkup(createElement(HistoryCard, { item: value })),
-  (value: SubscriptionHistoryItemDto) =>
-    renderToStaticMarkup(
-      createElement(MembershipHistorySection, { subscriptionHistory: [value] })
-    ),
-]
+const renderHistory = (value: SubscriptionHistoryItemDto) =>
+  renderToStaticMarkup(createElement(HistoryCard, { item: value }))
 
 describe("임시 이용권 표시 (#1056)", () => {
-  it.each(renderHistory)(
-    "이력에 지급 일수와 종료일을 표시하고 복사된 요금·정기결제 안내를 숨긴다",
-    (render) => {
-      const html = render(item)
+  it("이력에 지급 일수와 종료일을 표시하고 복사된 요금·정기결제 안내를 숨긴다", () => {
+    const html = renderHistory(item)
 
-      expect(html).toContain("임시 이용권 (2일)")
-      expect(html).toContain("결제 없음")
-      expect(html).toContain("2026.09.30")
-      expect(html).not.toContain("월간 구독")
-      expect(html).not.toContain("9,900")
-      expect(html).not.toContain("다음 결제")
-      expect(html).not.toContain("자동결제 시작")
-      expect(html).not.toContain("정기결제")
-    }
-  )
+    expect(html).toContain("임시 이용권 (2일)")
+    expect(html).toContain("결제 없음")
+    expect(html).toContain("2026.09.30")
+    expect(html).not.toContain("월간 구독")
+    expect(html).not.toContain("9,900")
+    expect(html).not.toContain("다음 결제")
+    expect(html).not.toContain("자동결제 시작")
+    expect(html).not.toContain("정기결제")
+  })
 
-  it.each(renderHistory)("만료된 이용권에도 지급 일수를 표시한다", (render) => {
-    const html = render({ ...item, status: "EXPIRED" })
+  it("만료된 이용권에도 지급 일수를 표시한다", () => {
+    const html = renderHistory({ ...item, status: "EXPIRED" })
 
     expect(html).toContain("임시 이용권 (2일)")
     expect(html).not.toContain("월간 구독")
   })
 
-  it.each(renderHistory)(
-    "결제 가입 이력은 기존 월간 구독 표시를 유지한다",
-    (render) => {
-      const html = render({
-        ...item,
-        adminGrant: null,
-        billingDate: "2026-09-28",
-      })
+  it("결제 가입 이력은 기존 월간 구독 표시를 유지한다", () => {
+    const html = renderHistory({
+      ...item,
+      adminGrant: null,
+      billingDate: "2026-09-28",
+    })
 
-      expect(html).toContain("월간 구독")
-      expect(html).toContain("9,900")
-      expect(html).toContain("다음 결제")
-      expect(html).not.toContain("임시 이용권")
-    }
-  )
+    expect(html).toContain("월간 구독")
+    expect(html).toContain("9,900")
+    expect(html).toContain("다음 결제")
+    expect(html).not.toContain("임시 이용권")
+  })
 
   it("현재 상태에는 임시 이용권과 종료일을 표시한다", () => {
     const html = renderToStaticMarkup(

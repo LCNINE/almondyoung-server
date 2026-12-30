@@ -15,7 +15,7 @@ import {
   productVariants,
   variantOptionValues,
 } from '../../../schema/catalog.schema';
-import { productMatchings, productVariantSkuLinks, skus } from '../../../../inventory/schema/inventory.schema';
+import { holders, productMatchings, productVariantSkuLinks, skus } from '../../../../inventory/schema/inventory.schema';
 import { PricingCalculatorService } from '../../pricing/pricing-calculator.service';
 import { PricingValidatorService } from '../../pricing/pricing-validator.service';
 import { QuantityDiscountManager } from '../../pricing/quantity-discount.manager';
@@ -214,9 +214,10 @@ describeIfDb('옵션 값 변경 (실 Postgres)', () => {
       const red = before.get('빨강')!;
       const green = before.get('초록')!;
 
+      const [holder] = await tx.insert(holders).values({ name: '옵션 값 스펙 화주' }).returning();
       const [sku] = await tx
         .insert(skus)
-        .values({ name: '옵션 값 스펙 SKU', code: `OPTION-VALUE-${randomUUID()}` })
+        .values({ holderId: holder.id, name: '옵션 값 스펙 SKU', code: `OPTION-VALUE-${randomUUID()}` })
         .returning();
 
       const [matching] = await tx.insert(productMatchings).values({ variantId: red.variantId }).returning();

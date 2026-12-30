@@ -1,7 +1,6 @@
 import { TossPaymentProvider } from './toss.provider';
-import { TossBillingProvider } from './toss-billing.provider';
 import { TossApiClient } from './toss-api.client';
-import { PaymentProvider, RefundParams } from '../payment-provider.interface';
+import { RefundParams } from '../payment-provider.interface';
 import { SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 
@@ -33,14 +32,9 @@ const refundParams = (): RefundParams => ({
   correlationId: 'c-1',
 });
 
-describe.each<[string, (db: never, api: TossApiClient) => PaymentProvider, string]>([
-  ['TossPaymentProvider', (db, api) => new TossPaymentProvider(db, api), 'TOSS_PAYMENT_KEY_NOT_FOUND'],
-  [
-    'TossBillingProvider',
-    (db, api) => new TossBillingProvider(db, api, null as never),
-    'TOSS_BILLING_PAYMENT_KEY_NOT_FOUND',
-  ],
-])('%s.refund — 실패 분류', (_name, make, missingKeyCode) => {
+describe('TossPaymentProvider.refund — 실패 분류', () => {
+  const make = (db: never, api: TossApiClient) => new TossPaymentProvider(db, api);
+
   it('토스 영구 오류는 retryable=false, 코드·메시지는 그대로', async () => {
     const provider = make(
       dbWithCharge({ providerTransactionId: 'pk_1' }),
@@ -66,7 +60,7 @@ describe.each<[string, (db: never, api: TossApiClient) => PaymentProvider, strin
     const provider = make(dbWithCharge({ providerTransactionId: null }), api);
     expect(await provider.refund(refundParams())).toEqual({
       status: 'FAILED',
-      errorCode: missingKeyCode,
+      errorCode: 'TOSS_PAYMENT_KEY_NOT_FOUND',
       retryable: false,
     });
   });

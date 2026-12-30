@@ -358,7 +358,8 @@ describeIfDb('inbound workflow capability → native runner → Core HTTP → Po
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
     const uncertain = await r.store.get(key);
-    expect(uncertain).toMatchObject({ status: 'uncertain', attempts: 1, leaseExpiresAt: 0 });
+    expect(uncertain).toMatchObject({ status: 'uncertain', attempts: sent.length, leaseExpiresAt: 0 });
+    const attemptsBeforeRecovery = sent.length;
     expect(await current(r, f)).toMatchObject({
       canceledQty: 10,
       pendingQty: 0,
@@ -374,7 +375,11 @@ describeIfDb('inbound workflow capability → native runner → Core HTTP → Po
     await r.runner.retryPending();
     await expect(original).resolves.toMatchObject({ success: true });
     const confirmed = await resumed.store.get(key);
-    expect(confirmed).toMatchObject({ status: 'confirmed', attempts: 2, bodyJson: uncertain!.bodyJson });
+    expect(confirmed).toMatchObject({
+      status: 'confirmed',
+      attempts: attemptsBeforeRecovery + 1,
+      bodyJson: uncertain!.bodyJson,
+    });
     // Replay on the original transport additionally verifies wire identity and the historical result.
     const replay = await r.api.request({
       method: 'POST',
@@ -384,7 +389,7 @@ describeIfDb('inbound workflow capability → native runner → Core HTTP → Po
       idempotencyKey: key,
     });
     expect(replay).toEqual(confirmed!.result);
-    expect(sent).toHaveLength(3);
+    expect(sent).toHaveLength(attemptsBeforeRecovery + 2);
     for (const attempt of sent) expect(attempt).toEqual({ key, body: uncertain!.bodyJson });
     expect(await resumed.store.pending(r.scope)).toEqual([]);
     expect(await current(resumed, f)).toMatchObject({

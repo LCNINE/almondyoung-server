@@ -1,7 +1,4 @@
-import type {
-  BatchLabelState,
-  BatchWorkItem,
-} from '../../domains/outbound/waybillLabel';
+import type { BatchWorkItem } from '../../domains/outbound/waybillLabel';
 import type { PutawayPendingItem } from '../../domains/inbound/types';
 import type { ReceivingItem } from '../../domains/customer-returns/types';
 
@@ -33,10 +30,6 @@ export function outboundTotals(rows: readonly BatchRow[]) {
     planned,
     pct: planned === 0 ? 0 : Math.round((shipped / planned) * 100),
   };
-}
-
-export function cancelWaitCount(states: readonly BatchLabelState[]): number {
-  return states.filter((state) => state.cancelPending === true).length;
 }
 
 export function putawayTotals(items: readonly PutawayPendingItem[]) {

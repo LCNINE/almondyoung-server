@@ -85,7 +85,7 @@ describeIfDb('송장 상태 리더 (DB integration)', () => {
           operatorId: first.actorId,
           reason: 'test',
           idempotencyKey: `cancel-${randomUUID()}`,
-          requestHash: 'hash',
+          requestHash: 'h'.repeat(64),
         })
         .returning({ id: wmsTables.shipmentOperations.id });
       await tx

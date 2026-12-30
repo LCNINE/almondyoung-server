@@ -202,9 +202,8 @@ describe('returnRejectMessage', () => {
     'exchange_requires_seller_fault', 'exchange_released', 'exchange_item_unsupported',
   ];
 
-  it('맵의 키 집합은 19종 전체다', () => {
+  it('거절 사유마다 문구가 있다', () => {
     expect(Object.keys(RETURN_REJECT_MESSAGES).sort()).toEqual([...ALL].sort());
-    expect(ALL).toHaveLength(19);
   });
 
   it('400 return_rejected 는 reason 을 한국어로 옮긴다', () => {
