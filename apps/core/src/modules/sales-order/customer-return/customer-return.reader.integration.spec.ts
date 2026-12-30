@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import { eq } from 'drizzle-orm';
+import { NotFoundError } from '@app/shared';
 import { DbTx, wmsTables } from '../../inventory/schema/inventory.schema';
 import { inRollbackTx, makeDb, makeDbService, wireLogistics } from '../../fulfillment/services/__support__';
 import { seedWorld, World } from '../../fulfillment/order-progress/__support__/order-progress.fixtures';
@@ -7,7 +8,8 @@ import { seedComponentSku, seedDeliveredLine } from '../line-quantities/__suppor
 import { LineCompositionManager } from '../../product-matching/line-composition/line-composition.manager';
 import { CustomerReturnManager } from './customer-return.manager';
 import { CustomerReturnReader } from './customer-return.reader';
-import { ListCustomerReturnsQueryDto } from './dto/list-customer-returns.dto';
+import type { CustomerReturnStatus } from './customer-return.types';
+import { CustomerReturnBucket, ListCustomerReturnsQueryDto } from './dto/list-customer-returns.dto';
 import { ListReceivingCustomerReturnsQueryDto } from './dto/list-receiving-customer-returns.dto';
 import { CustomerReturnReceivingManager } from './customer-return-receiving.manager';
 import { CustomerExchangeReleaser } from './customer-exchange.releaser';
@@ -472,6 +474,284 @@ describeIfDb('CustomerReturnReader — 상세 뷰 (K8 PR7)', () => {
         const page2 = await wired.reader.list(query({ q: two.channelOrderId }), NOW, tx);
         expect(page2.items[0].productSummary).toBe(`${first.productName} 외 1건`);
         expect(page2.items[0].quantity).toBe(5);
+        expect(page2.items[0].lines).toEqual([
+          { productName: first.productName, quantity: 2 },
+          { productName: 'ZZ 둘째 품목', quantity: 3 },
+        ]);
+        expect(page2.items[0]).toMatchObject({ expectedQty: 2, arrivedQty: 0 });
+      });
+    });
+
+    it('bucket 마다 정한 상태의 반품만 싣는다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const wired = wire();
+        const statuses: CustomerReturnStatus[] = [
+          'expected',
+          'arrived',
+          'inspected',
+          'held',
+          'refund_pending',
+          'settled',
+          'cancelled',
+        ];
+        const customerName = `상태별-${randomUUID()}`;
+        for (const status of statuses) {
+          await seedReturn(tx, wired, { status }, { customerName });
+        }
+
+        const shown = async (bucket: ListCustomerReturnsQueryDto['bucket']) => {
+          const page = await wired.reader.list(query({ bucket, q: customerName, limit: 100 }), NOW, tx);
+          expect(page.total).toBe(page.items.length);
+
+          return page.items.map((item) => item.status).sort();
+        };
+
+        expect(await shown('receiving')).toEqual(['arrived', 'expected']);
+        expect(await shown('processed')).toEqual(['held', 'inspected', 'refund_pending', 'settled']);
+        expect(await shown('open')).toEqual(['arrived', 'expected', 'held', 'inspected', 'refund_pending']);
+        expect(await shown('closed')).toEqual(['cancelled', 'settled']);
+        expect(await shown('all')).toEqual([...statuses].sort());
+      });
+    });
+
+    it.each<CustomerReturnBucket>(['receiving', 'all'])(
+      '%s 에서 kind·requestedFrom 이 total 과 페이지에 함께 걸리고 attentionCount 는 그대로다',
+      async (bucket) => {
+        await inRollbackTx(db, async (tx) => {
+          const wired = wire();
+          const customerName = `요청일-${randomUUID()}`;
+          const before = await seedReturn(
+            tx,
+            wired,
+            { requestedAt: new Date('2026-10-26T14:59:59.999Z') },
+            { customerName },
+          );
+          const after = await seedReturn(
+            tx,
+            wired,
+            { requestedAt: new Date('2026-10-26T15:00:00.000Z') },
+            { customerName },
+          );
+          const exchange = await seedReturn(
+            tx,
+            wired,
+            { kind: 'exchange', requestedAt: new Date('2026-10-27T15:00:00.000Z') },
+            { customerName },
+          );
+          await seedReturn(tx, wired, { status: 'held' });
+          const list = (over: Partial<ListCustomerReturnsQueryDto>) =>
+            wired.reader.list(query({ bucket, q: customerName, limit: 100, ...over }), NOW, tx);
+
+          const everything = await list({});
+          expect(everything.total).toBe(3);
+          expect(everything.attentionCount).toBeGreaterThanOrEqual(1);
+
+          const since = await list({ requestedFrom: '2026-10-27' });
+          expect(since.total).toBe(2);
+          expect(since.items.map((item) => item.id).sort()).toEqual(
+            [after.customerReturnId, exchange.customerReturnId].sort(),
+          );
+          expect(since.items.map((item) => item.id)).not.toContain(before.customerReturnId);
+
+          const both = await list({ requestedFrom: '2026-10-27', kind: 'return' });
+          expect(both.total).toBe(1);
+          expect(both.items.map((item) => item.id)).toEqual([after.customerReturnId]);
+
+          const firstPage = await list({ requestedFrom: '2026-10-27', limit: 1 });
+          const secondPage = await list({ requestedFrom: '2026-10-27', limit: 1, offset: 1 });
+          expect(firstPage.total).toBe(2);
+          expect([...firstPage.items, ...secondPage.items]).toEqual(since.items);
+
+          for (const page of [since, both, firstPage]) {
+            expect(page.attentionCount).toBe(everything.attentionCount);
+          }
+        });
+      },
+    );
+  });
+
+  describe('listReceivingWarehouses', () => {
+    const setReturn = (tx: DbTx, id: string, set: Partial<typeof wmsTables.customerReturns.$inferInsert>) =>
+      tx.update(wmsTables.customerReturns).set(set).where(eq(wmsTables.customerReturns.id, id));
+
+    const nameWarehouse = (tx: DbTx, id: string, name: string) =>
+      tx.update(wmsTables.warehouses).set({ name }).where(eq(wmsTables.warehouses.id, id));
+
+    async function toSupplierParcel(tx: DbTx, parcel: { shipmentId: string; dispatchAttemptId: string }) {
+      const [supplier] = await tx
+        .insert(wmsTables.suppliers)
+        .values({ name: `it-direct-${randomUUID()}`, isDirectDelivery: true })
+        .returning({ id: wmsTables.suppliers.id });
+      await tx
+        .delete(wmsTables.dispatchAttemptSources)
+        .where(eq(wmsTables.dispatchAttemptSources.dispatchAttemptId, parcel.dispatchAttemptId));
+      await tx
+        .update(wmsTables.dispatchAttempts)
+        .set({ kind: 'supplier', stockJournalId: null })
+        .where(eq(wmsTables.dispatchAttempts.id, parcel.dispatchAttemptId));
+      await tx
+        .update(wmsTables.shipments)
+        .set({ warehouseId: null, supplierId: supplier.id })
+        .where(eq(wmsTables.shipments.id, parcel.shipmentId));
+    }
+
+    async function seedTwoParcels(tx: DbTx, wired: Wired, w: World) {
+      const line = await seedDeliveredLine(tx, w, {
+        quantity: 2,
+        composition: [{ skuId: w.skuId, qtyPerUnit: 1 }],
+        parcels: [{ qtyBySku: { [w.skuId]: 1 } }, { qtyBySku: { [w.skuId]: 1 } }],
+        customerId: randomUUID(),
+      });
+      const channelOrderItemId = `item_${randomUUID().slice(0, 8)}`;
+      await tx
+        .update(wmsTables.salesOrderLines)
+        .set({ channelOrderItemId })
+        .where(eq(wmsTables.salesOrderLines.id, line.lineId));
+      const [so] = await tx
+        .select({ channelOrderId: wmsTables.salesOrders.channelOrderId })
+        .from(wmsTables.salesOrders)
+        .where(eq(wmsTables.salesOrders.id, line.salesOrderId));
+      const { customerReturnId } = await wired.intake.recordRequested(
+        {
+          orderId: 'ignored',
+          salesChannel: 'medusa',
+          externalOrderId: so.channelOrderId,
+          returnId: `ret_${randomUUID().slice(0, 8)}`,
+          requestId: `req_${randomUUID().slice(0, 8)}`,
+          reason: 'defective',
+          feeBearer: 'seller',
+          requestedBy: 'customer',
+          requestedAt: '2026-10-27T01:00:00.000Z',
+          items: [{ channelOrderItemId, quantity: 2 }],
+        },
+        tx,
+      );
+
+      return { ...line, customerReturnId };
+    }
+
+    it('창고 배송이면 배송완료한 창고들을 이름순으로, 도착한 뒤에는 그 창고만 준다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const wired = wire();
+        const w = await seedWorld(tx);
+        const w2 = await seedWorld(tx);
+        await seedWorld(tx);
+        const tag = randomUUID();
+        await nameWarehouse(tx, w.warehouseId, `B-${tag}`);
+        await nameWarehouse(tx, w2.warehouseId, `A-${tag}`);
+        const s = await seedTwoParcels(tx, wired, w);
+        await tx
+          .update(wmsTables.shipments)
+          .set({ warehouseId: w2.warehouseId })
+          .where(eq(wmsTables.shipments.id, s.parcels[1].shipmentId));
+
+        expect(await wired.reader.listReceivingWarehouses(s.customerReturnId, tx)).toEqual([
+          { id: w2.warehouseId, name: `A-${tag}` },
+          { id: w.warehouseId, name: `B-${tag}` },
+        ]);
+
+        await setReturn(tx, s.customerReturnId, { status: 'arrived', warehouseId: w.warehouseId });
+        expect(await wired.reader.listReceivingWarehouses(s.customerReturnId, tx)).toEqual([
+          { id: w.warehouseId, name: `B-${tag}` },
+        ]);
+      });
+    });
+
+    it('공급처 배송이면 배송이 확인된 뒤 정한 목적지 하나만 준다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const wired = wire();
+        const w = await seedWorld(tx);
+        const s = await seed(tx, w, wired);
+        const [parcel] = s.parcels;
+        await toSupplierParcel(tx, parcel);
+        const ids = async () =>
+          (await wired.reader.listReceivingWarehouses(s.customerReturnId, tx)).map((warehouse) => warehouse.id);
+        const track = (status: 'in_transit' | 'delivered') =>
+          tx
+            .update(wmsTables.shipmentTracking)
+            .set({ status })
+            .where(eq(wmsTables.shipmentTracking.dispatchAttemptId, parcel.dispatchAttemptId));
+
+        await setReturn(tx, s.customerReturnId, { destinationWarehouseId: null });
+        expect(await ids()).toEqual([]);
+
+        await setReturn(tx, s.customerReturnId, { destinationWarehouseId: w.warehouseId });
+        await track('in_transit');
+        expect(await ids()).toEqual([]);
+
+        await track('delivered');
+        expect(await ids()).toEqual([w.warehouseId]);
+      });
+    });
+
+    it('혼합이면 목적지이면서 배송완료한 창고일 때만 준다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const wired = wire();
+        const w = await seedWorld(tx);
+        const w2 = await seedWorld(tx);
+        const s = await seedTwoParcels(tx, wired, w);
+        await toSupplierParcel(tx, s.parcels[1]);
+        const ids = async () =>
+          (await wired.reader.listReceivingWarehouses(s.customerReturnId, tx)).map((warehouse) => warehouse.id);
+
+        await setReturn(tx, s.customerReturnId, { destinationWarehouseId: w2.warehouseId });
+        expect(await ids()).toEqual([]);
+
+        await setReturn(tx, s.customerReturnId, { destinationWarehouseId: w.warehouseId });
+        expect(await ids()).toEqual([w.warehouseId]);
+      });
+    });
+
+    it('창고 상자가 배송됐어도 공급처 상자가 배송 전이면 받을 창고·창고 목록·도착이 모두 막고, 배송되면 모두 연다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const wired = wire();
+        const w = await seedWorld(tx);
+        await location.ensureSystemLocations(w.warehouseId, tx);
+        const s = await seedTwoParcels(tx, wired, w);
+        await toSupplierParcel(tx, s.parcels[1]);
+        const track = (status: 'in_transit' | 'delivered') =>
+          tx
+            .update(wmsTables.shipmentTracking)
+            .set({ status })
+            .where(eq(wmsTables.shipmentTracking.dispatchAttemptId, s.parcels[1].dispatchAttemptId));
+        await track('in_transit');
+        await setReturn(tx, s.customerReturnId, { destinationWarehouseId: w.warehouseId });
+
+        const view = await wired.reader.findById(s.customerReturnId, tx);
+        const warehouses = async () =>
+          (await wired.reader.listReceivingWarehouses(s.customerReturnId, tx)).map((warehouse) => warehouse.id);
+        const listed = async () =>
+          (await wired.reader.listForReceiving({ warehouseId: w.warehouseId, limit: 100 }, tx)).items.map(
+            (item) => item.id,
+          );
+        const arrive = () =>
+          wired.receiving.recordArrival(
+            {
+              customerReturnId: s.customerReturnId,
+              warehouseId: w.warehouseId,
+              items: view.lines.flatMap((line) =>
+                line.items.map((item) => ({ customerReturnItemId: item.id, quantity: item.expectedQty })),
+              ),
+              idempotencyKey: `mixed-${randomUUID()}`,
+              actorId,
+            },
+            tx,
+          );
+
+        expect(await warehouses()).toEqual([]);
+        expect(await listed()).toEqual([]);
+        await expect(arrive()).rejects.toThrow('공급처 배송을 확인한 뒤 반품 도착을 등록해 주세요.');
+
+        await track('delivered');
+        expect(await warehouses()).toEqual([w.warehouseId]);
+        expect(await listed()).toEqual([s.customerReturnId]);
+        expect(await arrive()).toMatchObject({ status: 'arrived', warehouseId: w.warehouseId });
+      });
+    });
+
+    it('없는 반품은 NotFoundError 다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        await expect(wire().reader.listReceivingWarehouses(randomUUID(), tx)).rejects.toThrow(NotFoundError);
       });
     });
   });

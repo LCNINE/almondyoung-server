@@ -9,6 +9,8 @@ import type {
   CustomerReturnListQuery,
   CustomerReturnView,
   OrderReturnable,
+  RecordCustomerReturnArrivalBody,
+  RecordCustomerReturnInspectionBody,
   RequestCustomerReturnPrepayBody,
   RequestOrderReturnBody,
   RequestOrderReturnResult,
@@ -22,6 +24,8 @@ const CORE = `${ALMONDYOUNG_API_BASE_URL}/admin/customer-returns`;
 function listQs(q: CustomerReturnListQuery): string {
   const sp = new URLSearchParams();
   sp.set('bucket', q.bucket);
+  if (q.kind) sp.set('kind', q.kind);
+  if (q.requestedFrom) sp.set('requestedFrom', q.requestedFrom);
   if (q.q?.trim()) sp.set('q', q.q.trim());
   if (q.limit !== undefined) sp.set('limit', String(q.limit));
   if (q.offset !== undefined) sp.set('offset', String(q.offset));
@@ -46,6 +50,37 @@ export const customerReturnApi = {
   > => {
     const res = await client.get<Array<{ id: string; name: string }>>(
       `${CORE}/destination-warehouses`
+    );
+    return res.data;
+  },
+
+  receivingWarehouses: async (
+    id: string
+  ): Promise<Array<{ id: string; name: string }>> => {
+    const res = await client.get<Array<{ id: string; name: string }>>(
+      `${CORE}/${encodeURIComponent(id)}/receiving-warehouses`
+    );
+    return res.data;
+  },
+
+  recordArrival: async (
+    id: string,
+    body: RecordCustomerReturnArrivalBody
+  ): Promise<CustomerReturnView> => {
+    const res = await client.post(
+      `${CORE}/${encodeURIComponent(id)}/arrivals`,
+      body
+    );
+    return res.data;
+  },
+
+  recordInspection: async (
+    id: string,
+    body: RecordCustomerReturnInspectionBody
+  ): Promise<CustomerReturnView> => {
+    const res = await client.post(
+      `${CORE}/${encodeURIComponent(id)}/inspection`,
+      body
     );
     return res.data;
   },

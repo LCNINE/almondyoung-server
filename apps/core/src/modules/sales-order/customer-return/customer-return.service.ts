@@ -70,6 +70,10 @@ export class CustomerReturnService {
     return this.reader.listDestinationWarehouses(tx);
   }
 
+  listReceivingWarehouses(id: string, tx?: DbTx) {
+    return this.reader.listReceivingWarehouses(id, tx);
+  }
+
   list(query: ListCustomerReturnsQueryDto, now: Date = new Date(), tx?: DbTx) {
     return this.reader.list(query, now, tx);
   }

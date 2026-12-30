@@ -32,7 +32,7 @@ export class CustomerReturnsController {
   })
   @RequirePermission('order.claim.read')
   @Get()
-  @ApiOperation({ summary: '반품 목록 — 진행 중(open)·확인 필요(attention)·끝남(closed), 주문번호·고객명 검색' })
+  @ApiOperation({ summary: '반품 목록 — 상태 묶음(bucket)·종류·요청일로 거르고 주문번호·고객명으로 찾는다' })
   list(@Query() query: ListCustomerReturnsQueryDto) {
     return this.service.list(query);
   }
@@ -52,6 +52,15 @@ export class CustomerReturnsController {
     return this.service.findById(id);
   }
 
+  @RequirePermission('order.claim.read')
+  @Get(':id/receiving-warehouses')
+  @ApiOperation({ summary: '이 반품의 도착을 받을 수 있는 창고 목록 — 없으면 빈 배열' })
+  @ApiParam({ name: 'id', description: '반품 기록 id(customer_returns.id)' })
+  @ApiResponse({ status: 404, description: '반품 기록 없음' })
+  listReceivingWarehouses(@Param('id', ParseUUIDPipe) id: string) {
+    return this.service.listReceivingWarehouses(id);
+  }
+
   @RequirePermission('order.claim.write')
   @Post(':id/destination')
   @ApiOperation({ summary: '목적지가 없는 공급처 반품에 우리 창고를 지정한다' })
@@ -62,13 +71,15 @@ export class CustomerReturnsController {
 
   @RequirePermission('inventory.stock.operate')
   @Post(':id/arrivals')
-  @ApiOperation({ summary: '반품 도착 — 받은 수량을 원장 RETURNED 로. 소포마다 멱등키 필수' })
+  @ApiOperation({
+    summary: '반품 도착 — 받은 수량을 원장 RETURNED 로. 소포마다 멱등키 필수. 검수 결과를 함께 실으면 한 번에 끝낸다',
+  })
   @ApiResponse({ status: 200, description: '도착 반영 뒤의 반품 기록' })
   @ApiResponse({
     status: 400,
     description: '배송완료하지 않은 창고 · 첫 도착과 다른 창고 · 남의 항목 · 기대 수량 초과',
   })
-  @ApiResponse({ status: 409, description: '도착을 받을 수 없는 상태 · 같은 키로 다른 수량' })
+  @ApiResponse({ status: 409, description: '도착을 받을 수 없는 상태 · 같은 키로 다른 수량 · 그사이 바뀐 도착 수량' })
   @HttpCode(HttpStatus.OK)
   recordArrival(
     @Param('id', ParseUUIDPipe) id: string,
@@ -80,6 +91,7 @@ export class CustomerReturnsController {
       warehouseId: dto.warehouseId,
       items: dto.items,
       idempotencyKey: dto.idempotencyKey,
+      inspection: dto.inspection,
       actorId: authenticatedWarehouseActor(user),
     });
   }

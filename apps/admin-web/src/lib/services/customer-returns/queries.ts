@@ -1,6 +1,11 @@
 'use client';
 
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  queryOptions,
+  useQueries,
+  useQuery,
+} from '@tanstack/react-query';
 import { customerReturnApi } from '@/lib/api/domains/customer-returns';
 import type { CustomerReturnListQuery } from '@/lib/types/dto/customer-returns';
 import { customerReturnQueryKeys } from './query-keys';
@@ -17,11 +22,22 @@ export const useCustomerReturns = (
     placeholderData: keepPreviousData,
   });
 
+export const customerReturnDetailOptions = (id: string) =>
+  queryOptions({
+    queryKey: customerReturnQueryKeys.detail(id),
+    queryFn: () => customerReturnApi.get(id),
+  });
+
 export const useCustomerReturn = (id: string | null) =>
-  useQuery({
-    enabled: !!id,
-    queryKey: customerReturnQueryKeys.detail(id ?? ''),
-    queryFn: () => customerReturnApi.get(id as string),
+  useQuery({ ...customerReturnDetailOptions(id ?? ''), enabled: !!id });
+
+export const useCustomerReturnReceivingWarehouses = (ids: readonly string[]) =>
+  useQueries({
+    queries: ids.map((id) => ({
+      queryKey: customerReturnQueryKeys.receivingWarehouses(id),
+      queryFn: () => customerReturnApi.receivingWarehouses(id),
+      staleTime: 0,
+    })),
   });
 
 export const useCustomerReturnDestinationWarehouses = () =>

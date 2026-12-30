@@ -171,7 +171,9 @@ export default function OverviewStatisticsTemplate() {
   const orderStats = useOrderStats();
   const bankTransfers = usePendingBankTransfers(1, 1);
   const refundRequests = useRefundRequests(1, 1);
-  const returnRequests = useCustomerReturns({ bucket: 'open', limit: 1 });
+  const claims = useCan(['order.claim.read']);
+  const canSeeReturns = claims.status === 'ready' && claims.allowed;
+  const returnRequests = useCustomerReturns({ bucket: 'open', limit: 1 }, { enabled: canSeeReturns });
   const unansweredQna = useQuestions({ status: 'active', page: 1, limit: 1 });
   const unansweredReviews = useReviews({ hasComment: 'false', status: 'active', page: 1, limit: 1 });
 
@@ -182,10 +184,12 @@ export default function OverviewStatisticsTemplate() {
     { id: 'waiting-matching', label: '매칭 대기', count: orderStats.data?.waitingMatching, href: '/order/matching', isLoading: orderStats.isLoading, isError: orderStats.isError },
     { id: 'bank-transfers', label: '입금 대기', count: bankTransfers.data?.total, href: '/payments/bank-transfers', isLoading: bankTransfers.isLoading, isError: bankTransfers.isError },
     { id: 'refund-requests', label: '환불 요청', count: refundRequests.data?.total, href: '/payments/refund-requests', isLoading: refundRequests.isLoading, isError: refundRequests.isError },
-    { id: 'return-requests', label: '반품·교환 접수', count: returnRequests.data?.total, href: '/cs/return-exchange', isLoading: returnRequests.isLoading, isError: returnRequests.isError },
+    ...(canSeeReturns
+      ? [{ id: 'return-requests', label: '반품·교환 접수', count: returnRequests.data?.total, href: '/cs/return-exchange?bucket=open&period=all', isLoading: returnRequests.isLoading, isError: returnRequests.isError }]
+      : []),
     { id: 'unanswered-qna', label: '미답변 문의', count: unansweredQna.data?.total, href: '/cs/qna', isLoading: unansweredQna.isLoading, isError: unansweredQna.isError },
     { id: 'unanswered-reviews', label: '미답변 리뷰', count: unansweredReviews.data?.total, href: '/cs/reviews', isLoading: unansweredReviews.isLoading, isError: unansweredReviews.isError },
-  ] as const;
+  ];
 
   const actionsLoading =
     profit.isLoading ||

@@ -76,6 +76,10 @@ export const RETURN_REASON_OPTIONS: ReadonlyArray<{
   { value: 'other', label: RETURN_REASON_LABELS.other },
 ];
 
+export function reasonLabel(reason: string): string {
+  return RETURN_REASON_OPTIONS.find(({ value }) => value === reason)?.label ?? reason;
+}
+
 export const RETURN_FEE_BEARER_LABELS: Record<'customer' | 'seller', string> = {
   customer: '고객',
   seller: '판매자',
