@@ -7,15 +7,24 @@ import {
 } from '@/features/order/fulfillments/detail/fulfillment-labels';
 import { Button } from '@/components/ui/button';
 import { useOrderWorkView } from '@/lib/services/orders/order-work-view';
+import { useLatestPrintRequests } from '@/lib/services/orders/waybill-print-requests';
+import { BoxPrintRequest } from './box-print-request';
 
 const TERMINAL_WAYBILLS = new Set(['voided', 'failed', 'abandoned']);
 const INACTIVE_BOXES = new Set(['superseded', 'canceled']);
+const PRINTABLE_WAYBILLS = new Set(['registered', 'used']);
 
 export function OrderBoxWaybills({ orderId }: { orderId: string }) {
   const { works, ready, failed, refetch } = useOrderWorkView([orderId]);
   const work = ready ? works.get(orderId) : undefined;
   const boxes = work?.boxes.filter((box) => !INACTIVE_BOXES.has(box.status));
   const uploaded = work?.uploadedWaybills ?? [];
+  // 입점사가 보내는 상자는 우리 창고에서 뽑지 않는다
+  const warehouseBoxIds = (boxes ?? [])
+    .filter((box) => !box.supplierBox)
+    .map((box) => box.shipmentId);
+  const prints = useLatestPrintRequests(warehouseBoxIds);
+  const printRequests = prints.data;
 
   return (
     <section
@@ -54,6 +63,22 @@ export function OrderBoxWaybills({ orderId }: { orderId: string }) {
       {ready && boxes?.length === 0 && uploaded.length === 0 && (
         <p className="mt-3 text-sm text-gray-500">현재 상자가 없습니다.</p>
       )}
+      {warehouseBoxIds.length > 0 && prints.isError && (
+        <div role="alert" className="mt-3 text-sm text-red-700">
+          {printRequests
+            ? '출력 요청의 지금 상태를 읽지 못했어요. 아래는 앞서 읽은 상태예요.'
+            : '출력 요청 상태를 읽지 못했어요.'}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="ml-2"
+            onClick={() => void prints.refetch()}
+          >
+            상태 다시 읽기
+          </Button>
+        </div>
+      )}
       {ready && boxes && boxes.length > 0 && (
         <ol
           aria-label="현재 상자별 송장 목록"
@@ -84,6 +109,21 @@ export function OrderBoxWaybills({ orderId }: { orderId: string }) {
                   <p className="mt-1 text-xs text-gray-500">
                     다른 주문과 함께 포장된 상자입니다.
                   </p>
+                )}
+                {!box.supplierBox && printRequests && (
+                  <BoxPrintRequest
+                    shipmentId={box.shipmentId}
+                    boxLabel={`상자 ${index + 1}`}
+                    latest={
+                      printRequests.find(
+                        (request) => request.shipmentId === box.shipmentId
+                      ) ?? null
+                    }
+                    canAsk={
+                      Boolean(trackingNo) &&
+                      PRINTABLE_WAYBILLS.has(waybill?.status ?? '')
+                    }
+                  />
                 )}
               </li>
             );

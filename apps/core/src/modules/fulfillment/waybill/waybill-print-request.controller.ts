@@ -11,7 +11,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { ApiOkResponse, ApiOperation } from '@nestjs/swagger';
-import { RequirePermission, User } from '@app/authorization';
+import { RequireAnyPermission, RequirePermission, User } from '@app/authorization';
 import {
   CreatePrintRequestDto,
   FinishPrintRequestDto,
@@ -55,7 +55,7 @@ export class WaybillPrintRequestController {
     return this.requests.open(query.warehouseId);
   }
 
-  @RequirePermission('fulfillment.shipment.read')
+  @RequireAnyPermission('fulfillment.shipment.read', 'order.order.read')
   @Get('waybill-print-requests/latest')
   @ApiOperation({ summary: '상자마다 가장 최근 출력 요청' })
   @ApiOkResponse({ type: [WaybillPrintRequestDto] })

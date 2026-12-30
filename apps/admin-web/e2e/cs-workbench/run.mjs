@@ -469,6 +469,25 @@ async function capture(browser, width) {
             ],
           });
         }
+        case '/api/proxy/api/waybill-print-requests/latest':
+          if (
+            url.searchParams.get('shipmentIds') !==
+            'HIDDEN_BOX_ID_1,HIDDEN_BOX_ID_2'
+          ) {
+            unexpected.push('invalid print request read');
+          }
+          return json([
+            {
+              id: 'HIDDEN_PRINT_REQUEST_ID',
+              shipmentId: 'HIDDEN_BOX_ID_1',
+              trackingNo: 'MOCK-CURRENT-WAYBILL',
+              requestedAt: '2026-12-09T01:00:00.000Z',
+              attempts: 0,
+              lastAttemptAt: null,
+              outcome: null,
+              closedAt: null,
+            },
+          ]);
         case '/api/proxy/api/sales-orders/stats':
           return json({
             todayCount: 0,
@@ -753,7 +772,11 @@ async function capture(browser, width) {
             text.includes('상자별 송장') &&
             text.includes('MOCK-CURRENT-WAYBILL') &&
             text.includes('현재 송장 없음'),
+          printRequestVisible:
+            text.includes('아직 창고에서 누르지 않았어요') &&
+            text.includes('요청 거두기') === granted,
           boxWaybillInternalsHidden:
+            !text.includes('HIDDEN_PRINT_REQUEST_ID') &&
             !text.includes('HIDDEN_BOX_ID_1') &&
             !text.includes('HIDDEN_BOX_ID_2') &&
             !text.includes('MOCK-VOID-WAYBILL'),
@@ -838,6 +861,7 @@ async function capture(browser, width) {
       !metrics.workInternalsHidden ||
       !metrics.relatedOrdersVisible ||
       !metrics.boxWaybillVisible ||
+      !metrics.printRequestVisible ||
       !metrics.boxWaybillInternalsHidden ||
       !metrics.searchWorkVisible ||
       !metrics.searchCaseCountVisible ||
