@@ -120,5 +120,14 @@ export function useCategoryProducts({
     void fetchNextPageRaw({ cancelRefetch: false })
   }, [fetchNextPageRaw])
 
-  return { allProducts, error, isFetchingNextPage, fetchNextPage, hasNextPage }
+  const nextPage = data?.pages.at(-1)?.nextPage ?? null
+
+  return {
+    allProducts,
+    error,
+    isFetchingNextPage,
+    fetchNextPage,
+    hasNextPage,
+    nextPage,
+  }
 }

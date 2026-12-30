@@ -20,6 +20,8 @@ const SSR_VIEWPORT_HEIGHT = 800
 
 type UseProductGridVirtualizerParams = {
   itemCount: number
+  /** 아직 안 온 상품 자리로 비워 둘 줄 수. 칸 수에 따라 달라 함수로 받는다 */
+  getPendingRowCount: (columns: number) => number
   hasNextPage: boolean
   isFetchingNextPage: boolean
   onLoadMore: () => void
@@ -33,6 +35,7 @@ type UseProductGridVirtualizerParams = {
  */
 export function useProductGridVirtualizer({
   itemCount,
+  getPendingRowCount,
   hasNextPage,
   isFetchingNextPage,
   onLoadMore,
@@ -40,7 +43,7 @@ export function useProductGridVirtualizer({
   const columns = useGridColumns()
 
   const rowCount = Math.ceil(itemCount / columns)
-  const totalRowCount = hasNextPage ? rowCount + 1 : rowCount
+  const totalRowCount = rowCount + getPendingRowCount(columns)
 
   const listRef = useRef<HTMLDivElement>(null)
   const [scrollMargin, setScrollMargin] = useState(0)
