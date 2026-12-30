@@ -60,6 +60,9 @@ const mockCsCaseCounts = jest.fn();
 const mockGetSalesOrder = jest.fn<Promise<unknown>, unknown[]>();
 const mockPush = jest.fn();
 const mockReplace = jest.fn();
+const mockVariantsBatch = jest.fn<unknown, unknown[]>(() => ({
+  data: new Map(),
+}));
 let mockSearchParams = '';
 let mockUserId = 'user-a';
 
@@ -145,7 +148,7 @@ jest.mock('@/features/order/stall-board/cs/memo-editor', () => ({
   ),
 }));
 jest.mock('@/lib/services/products', () => ({
-  useVariantsBatch: () => ({ data: new Map() }),
+  useVariantsBatch: (...args: unknown[]) => mockVariantsBatch(...args),
 }));
 jest.mock('@/lib/services/medusa-customers/queries', () => ({
   useMedusaOrderById: () => ({ data: null }),
@@ -224,6 +227,124 @@ function showManagementWithSelectedOrder() {
     </QueryClientProvider>
   );
 }
+
+describe('주문 상품의 옵션', () => {
+  const SAME_NAME_ORDER = {
+    ...twoLineOrder(),
+    lines: [
+      { id: LINE_A, productName: '브러시', quantity: 1, variantId: 'v-a' },
+      { id: LINE_B, productName: '브러시', quantity: 1, variantId: 'v-b' },
+    ],
+  };
+  let permission: jest.SpyInstance;
+
+  let can: jest.SpyInstance;
+
+  function allow(...keys: string[]) {
+    can = jest.spyOn(permissionHooks, 'useCan').mockImplementation((anyOf) => ({
+      status: 'ready',
+      allowed: anyOf.some((key) => (keys as string[]).includes(key)),
+    }));
+    permission = jest.spyOn(permissionHooks, 'usePermissions').mockReturnValue({
+      status: 'ready',
+      roles: [],
+      permissions: new Set([
+        'order.order.edit',
+        'order.order.cancel',
+        'order.matching.write',
+        ...keys,
+      ]),
+    } as ReturnType<typeof permissionHooks.usePermissions>);
+  }
+
+  beforeEach(() => {
+    mockSearchParams = 'orderId=so-1';
+    mockGetSalesOrder.mockResolvedValue(SAME_NAME_ORDER);
+  });
+  afterEach(() => {
+    permission.mockRestore();
+    can.mockRestore();
+    mockVariantsBatch.mockReset();
+    mockVariantsBatch.mockReturnValue({ data: new Map() });
+  });
+
+  it('상품 조회 권한이 없으면 단일상품이라고 하지 않고 필요한 권한을 알린다', async () => {
+    allow();
+    mockVariantsBatch.mockReturnValue({ data: undefined, isError: true });
+    renderLineManagement();
+
+    expect(
+      await screen.findAllByRole('cell', { name: '옵션 확인 안 됨' })
+    ).toHaveLength(2);
+    expect(screen.queryByText('단일상품')).toBeNull();
+    expect(screen.getByText(/필요한 권한: 상품 조회/)).not.toBeNull();
+    expect(
+      screen.queryByRole('button', { name: '옵션 다시 불러오기' })
+    ).toBeNull();
+  });
+
+  it('읽는 중이면 확인 중이라고 하고 안내를 띄우지 않는다', async () => {
+    allow('catalog.product.read');
+    mockVariantsBatch.mockReturnValue({ data: undefined, isLoading: true });
+    renderLineManagement();
+
+    expect(
+      await screen.findAllByRole('cell', { name: '옵션 확인 중' })
+    ).toHaveLength(2);
+    expect(screen.queryByText(/옵션을 확인하지 못한/)).toBeNull();
+  });
+
+  it('조회가 실패하면 그 자리에서 다시 불러온다', async () => {
+    allow('catalog.product.read');
+    const refetch = jest.fn();
+    mockVariantsBatch.mockReturnValue({
+      data: undefined,
+      isError: true,
+      refetch,
+    });
+    renderLineManagement();
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: '옵션 다시 불러오기' })
+    );
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('응답에 없는 품목만 확인 안 됨이고, 옵션 없는 품목은 단일상품이다', async () => {
+    allow('catalog.product.read');
+    mockVariantsBatch.mockReturnValue({
+      data: new Map([['v-a', { id: 'v-a', optionLabel: null }]]),
+    });
+    renderLineManagement();
+
+    expect(
+      await screen.findByRole('cell', { name: '단일상품' })
+    ).not.toBeNull();
+    expect(
+      screen.getByRole('cell', { name: '옵션 확인 안 됨' })
+    ).not.toBeNull();
+    expect(screen.getByText(/옵션을 확인하지 못한/)).not.toBeNull();
+    expect(mockVariantsBatch).toHaveBeenLastCalledWith(['v-a', 'v-b'], true);
+  });
+
+  it('이름이 같은 두 줄을 취소·바꾸기에서 옵션으로 구별한다', async () => {
+    allow('catalog.product.read');
+    mockVariantsBatch.mockReturnValue({
+      data: new Map([
+        ['v-a', { id: 'v-a', optionLabel: '빨강' }],
+        ['v-b', { id: 'v-b', optionLabel: '파랑' }],
+      ]),
+    });
+    renderLineManagement();
+    await screen.findByRole('cell', { name: '빨강' });
+
+    const redOptions = Array.from(document.querySelectorAll('select option'))
+      .map((option) => option.textContent ?? '')
+      .filter((text) => text.includes('브러시') && text.includes('빨강'));
+    expect(redOptions).toHaveLength(2);
+    expect(screen.queryByText(/옵션을 확인하지 못한/)).toBeNull();
+  });
+});
 
 it('상품 줄을 페이지 이동 없이 단일 선택하고 줄 메뉴에서 작업을 연다', async () => {
   const permission = jest
