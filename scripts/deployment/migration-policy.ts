@@ -145,6 +145,16 @@ const reviewedDataMigrations = [
     folderMillis: 1797816653742,
     hash: '9d117331fe270bc4ab7190c73340af4230c57bf67f5166161355a963ec68a04e',
   },
+  // 빈 송장 출력 요청 표(FK 하나·CHECK 셋·인덱스 셋)만 만든다. 기존 행·컬럼·제약은 바꾸지 않고,
+  // 옛 Core 는 새 표를 읽지 않는다. FK 의 ON DELETE/ON UPDATE 가 보수 정책에 걸린다.
+  // FK 는 shipments 에 SHARE ROW EXCLUSIVE 를 잠깐 잡는다. 잠금은 배포기의 제한 시간을 따른다.
+  {
+    stage: 'live',
+    deployment: 'lcnine-services',
+    service: 'core',
+    folderMillis: 1798611462195,
+    hash: 'e2a5f3320fecd5202514e9a89c8367234656f5891b45f2048579d0be50c33166',
+  },
 ];
 
 export class MigrationReviewRequiredError extends Error {
