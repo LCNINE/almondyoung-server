@@ -169,7 +169,13 @@ export function BucketTable({
                             </span>
                           )}
                           {chosen}
-                          {key === 'matching' && <span>전 창고</span>}
+                          {key === 'matching' && (
+                            <span>
+                              {search.keyword
+                                ? '검색과 상관없는 전 창고 전체'
+                                : '전 창고'}
+                            </span>
+                          )}
                         </div>
                       </div>
                       {key !== 'matching' && (

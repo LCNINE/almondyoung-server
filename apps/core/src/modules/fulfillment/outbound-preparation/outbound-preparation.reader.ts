@@ -31,6 +31,7 @@ import {
   PreparationTally,
   tallyPreparationBox,
 } from './preparation-filter';
+import { matchPreparationKeyword } from './preparation-keyword';
 import { loadApartShipments } from './apart-shipments';
 import { kstDateOf } from '../../inventory/replenishment/demand/calendar';
 import { loadNeedsInfoLines, loadUntrustedLineSkus, needsInfoIssues, needsInfoReasonText } from './needs-info';
@@ -191,6 +192,10 @@ export class OutboundPreparationReader {
     tx?: DbTx,
     orderIds?: OrderIdSink,
   ): Promise<OutboundPreparationSummaryDto> {
+    const keywordScope = page?.search && {
+      keywordScope: page.search.searchesRecipient ? ('full' as const) : ('order_no' as const),
+    };
+
     return this.dbService.run(async (trx) => {
       const buckets: PreparationBucketDto[] = PREPARATION_BUCKETS.map((bucket) => ({
         bucket,
@@ -238,7 +243,14 @@ export class OutboundPreparationReader {
       const recalls = await loadRecallReturns(trx, ids);
       const newWaybills = await loadNeedsNewWaybill(trx, [...returned.keys(), ...recalls.keys()]);
       if (ids.length === 0) {
-        return { warehouseId, buckets, awaitingMatchingCount: backlog.count, holders: [], ...tallyFields(tally) };
+        return {
+          warehouseId,
+          buckets,
+          awaitingMatchingCount: backlog.count,
+          holders: [],
+          ...tallyFields(tally),
+          ...keywordScope,
+        };
       }
 
       const lines = await loadShipmentLines(trx, ids);
@@ -326,6 +338,17 @@ export class OutboundPreparationReader {
         holders.set(owner.key, holder);
 
         if (holderFilter && !holderFilter.has(owner.key)) {
+          continue;
+        }
+
+        // 찾는 상자가 어느 분류에 있는지 보이게 확인이 필요한 상자에도 건다
+        if (
+          page?.search &&
+          !matchPreparationKeyword(page.search, {
+            orders: shipmentLines,
+            recipientName: recipientNameOf(shipment.recipientSnapshot),
+          })
+        ) {
           continue;
         }
 
@@ -472,6 +495,7 @@ export class OutboundPreparationReader {
           (a, b) => Number(b.key === OUR_HOLDER_KEY) - Number(a.key === OUR_HOLDER_KEY) || a.name.localeCompare(b.name),
         ),
         ...tallyFields(tally),
+        ...keywordScope,
       };
     }, tx);
   }

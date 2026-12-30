@@ -26,7 +26,20 @@ export const outboundPreparationClient = {
       orderedFrom,
       orderedTo,
       kind,
+      keyword,
     } = search;
+
+    // 받는 분 이름이 주소와 접속 기록에 남지 않게 본문으로 보낸다
+    if (keyword) {
+      const found = await client.post(`${BASE}/search`, {
+        warehouseId,
+        ...page,
+        ...search,
+      });
+
+      return found.data;
+    }
+
     const res = await client.get(BASE, {
       params: {
         warehouseId,
