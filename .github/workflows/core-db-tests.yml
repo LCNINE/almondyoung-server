@@ -1,0 +1,66 @@
+name: Core DB tests
+
+# DB 가 필요한 스펙은 verification-gates.yml 에서 조용히 건너뛴다(describeIfDb). 여기서 실제 PostgreSQL 로 돌린다.
+# 아무도 안 돌리던 동안 24개 파일이 고장 난 채 남아 있었다(2026-12-30).
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - 'apps/core/**'
+      - 'libs/**'
+      - 'packages/**'
+      # core HTTP 스펙이 물류앱의 실제 요청 실행기를 쓴다
+      - 'native/warehouse-app/src/core/**'
+      - 'scripts/test/core-db-tests.sh'
+      - 'scripts/jest/**'
+      - 'package-lock.json'
+      - '.github/workflows/core-db-tests.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: core-db-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Install warehouse-app deps
+        run: npm ci --prefix native/warehouse-app
+
+      - name: DB 스펙 (파일마다 새 DB)
+        env:
+          PG_URL: postgresql://postgres:postgres@localhost:5432
+          JEST_WORKERS: '3'
+        run: scripts/test/core-db-tests.sh '' -- --ci --silent --shard=${{ matrix.shard }}/4

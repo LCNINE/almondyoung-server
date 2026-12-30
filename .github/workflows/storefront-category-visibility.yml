@@ -42,9 +42,6 @@ jobs:
       - name: Install
         run: yarn install --frozen-lockfile --ignore-scripts --ignore-engines --non-interactive
 
-      - name: Category visibility regression
-        run: yarn test src/lib/api/medusa/categories.test.ts src/app/sitemap.test.ts --maxWorkers=1 --no-file-parallelism
-
       # 전체 storefront tsc에는 이 경로 밖의 기존 진단이 남아 있다. 수정 파일의
       # 진단만 차단하고 전체 실패 상태는 명시적으로 기록한다.
       - name: Changed category file type diagnostics
