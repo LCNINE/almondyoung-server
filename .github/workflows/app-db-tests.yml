@@ -15,6 +15,7 @@ on:
       - 'scripts/test/db-tests.sh'
       - 'scripts/jest/**'
       - 'package-lock.json'
+      - '.github/actions/npm-ci/**'
       - '.github/workflows/app-db-tests.yml'
 
 permissions:
@@ -51,10 +52,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: npm
 
       - name: Install
-        run: npm ci
+        uses: ./.github/actions/npm-ci
 
       - name: DB 스펙 (파일마다 새 DB)
         env:
