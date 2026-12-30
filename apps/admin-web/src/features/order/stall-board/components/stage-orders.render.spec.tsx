@@ -17,14 +17,18 @@ jest.mock('./pending-transfers', () => ({ PendingTransfers: () => null }));
 jest.mock('./shortage-split-action', () => ({
   ShortageSplitAction: () => <button type="button">나눠 보내기</button>,
 }));
-jest.mock('@/features/order/cancel-settlement/settlement-actions', () => ({
-  SettlementActions: () => null,
+jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn() }) }));
+jest.mock('@/hooks/use-permission', () => ({
+  useCanOpen: () => 'allowed',
+  usePermissionCheck: () => ({ canRun: () => true }),
 }));
 jest.mock('@/features/order/cancel-settlement/manual-refund-todo', () => ({
   ManualRefundTodo: () => null,
 }));
 jest.mock('@/lib/services/orders/mutations', () => ({
   useChangeAllocationTier: jest.fn(),
+  useRetryCancelSettlement: () => ({ mutate: jest.fn(), isPending: false }),
+  useManualRefundCancelSettlement: () => ({ mutate: jest.fn(), isPending: false }),
   useRecheckAllWalletRefunds: () => ({ mutate: jest.fn(), reset: jest.fn(), isPending: false, isSuccess: false, isError: false }),
   useRecheckWalletRefund: () => ({ mutate: jest.fn(), reset: jest.fn(), isPending: false, isSuccess: false, isError: false }),
 }));
@@ -110,7 +114,7 @@ function Host({
   stage = 'fo',
   summary,
 }: {
-  stage?: 'fo' | 'reserve';
+  stage?: 'fo' | 'reserve' | 'cancel_request';
   summary?: StageSummary;
 }) {
   const [drafts, setDrafts] = useState<CsDrafts>({});
@@ -243,6 +247,46 @@ it('연락처를 싣지 않은 응답은 빈 칸이 아니라 못 불러왔다�
     '연락 기록을 불러오지 못했습니다',
   ])
     expect(screen.getByText(text)).toBeTruthy();
+});
+
+it('조치 칸은 표가 가로로 밀려도 오른쪽에 남고, 긴 안내는 칸 안에서 줄을 바꾼다', () => {
+  answerItems([{ ...item('a'), fulfillmentOrderId: 'fo-a' }]);
+  render(<Host stage="reserve" />);
+
+  const head = screen.getByRole('columnheader', { name: '조치' });
+  const cell = screen
+    .getByRole('button', { name: /순위 바꾸기/ })
+    .closest('td')!;
+  for (const el of [head, cell]) {
+    expect(el.classList.contains('sticky')).toBe(true);
+    expect(el.classList.contains('right-0')).toBe(true);
+  }
+  expect(cell.classList.contains('whitespace-nowrap')).toBe(false);
+});
+
+it('취소 요청 줄의 조치 단추는 칸을 넘지 않게 세로로 쌓고, 칸은 오른쪽에 남는다', () => {
+  answerItems([
+    {
+      ...item('a'),
+      settlement: {
+        requestId: 'r1',
+        phase: 'refused',
+        mode: 'auto',
+        confirmedAt: '2026-11-24T00:00:00Z',
+        deadlineAt: '2026-11-27T00:00:00Z',
+        lastFailure: null,
+        marketRequest: false,
+      },
+    },
+  ]);
+  const { container } = render(<Host stage="cancel_request" />);
+
+  const retry = screen.getByRole('button', { name: '다시 시도' });
+  const manual = screen.getByRole('button', { name: '계좌 송금으로 환불' });
+  expect(retry.parentElement).toBe(manual.parentElement);
+  expect(retry.parentElement!.classList.contains('flex-col')).toBe(true);
+  expect(retry.closest('td')!.classList.contains('sticky')).toBe(true);
+  expect(container.querySelector<HTMLElement>('col:last-child')!.style.width).toBe('130px');
 });
 
 describe('배정 순위', () => {
