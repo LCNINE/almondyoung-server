@@ -66,7 +66,7 @@ it('automatically retrying Wallet reads do not offer a manual requeue', () => {
   );
 
   expect(screen.getByText(/자동 재확인 중입니다/)).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'Wallet 다시 확인' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '결제 다시 확인' })).toBeNull();
 });
 
 it('shows pending partial refunds as an automatic fulfillment hold', () => {
@@ -77,7 +77,7 @@ it('shows pending partial refunds as an automatic fulfillment hold', () => {
   );
 
   expect(screen.getByText(/일부 금액만 환불 중이어도/)).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'Wallet 다시 확인' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '결제 다시 확인' })).toBeNull();
 });
 
 it('a capped hold offers one authorized recheck of the same order', () => {
@@ -87,7 +87,8 @@ it('a capped hold offers one authorized recheck of the same order', () => {
     />
   );
 
-  fireEvent.click(screen.getByRole('button', { name: 'Wallet 다시 확인' }));
+  expect(screen.getByText(/결제 서비스가 정상인지와/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '결제 다시 확인' }));
   expect(mutate).toHaveBeenCalledWith(base.salesOrderId);
 });
 
@@ -108,7 +109,7 @@ it('after a lost response it rereads the current row before offering another req
   );
 
   expect(
-    screen.getByRole<HTMLButtonElement>('button', { name: 'Wallet 다시 확인' })
+    screen.getByRole<HTMLButtonElement>('button', { name: '결제 다시 확인' })
       .disabled
   ).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: '현재 상태 다시 읽기' }));
@@ -123,7 +124,7 @@ it('after a lost response it rereads the current row before offering another req
     />
   );
   expect(screen.getByText(/현재 정체 목록에서 빠졌습니다/)).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'Wallet 다시 확인' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '결제 다시 확인' })).toBeNull();
 });
 
 it('keeps recheck locked when reading the current row fails', async () => {
@@ -146,7 +147,7 @@ it('keeps recheck locked when reading the current row fails', async () => {
   await waitFor(() => expect(onRefresh).toHaveBeenCalledTimes(1));
   expect(reset).not.toHaveBeenCalled();
   expect(
-    screen.getByRole<HTMLButtonElement>('button', { name: 'Wallet 다시 확인' })
+    screen.getByRole<HTMLButtonElement>('button', { name: '결제 다시 확인' })
       .disabled
   ).toBe(true);
 });
@@ -166,7 +167,7 @@ it('a successful requeue unlocks after automatic checking returns to manual revi
   );
 
   expect(
-    screen.getByRole<HTMLButtonElement>('button', { name: 'Wallet 다시 확인' })
+    screen.getByRole<HTMLButtonElement>('button', { name: '결제 다시 확인' })
       .disabled
   ).toBe(true);
   expect(reset).not.toHaveBeenCalled();
@@ -193,7 +194,7 @@ it('a successful requeue unlocks after automatic checking returns to manual revi
     />
   );
 
-  fireEvent.click(screen.getByRole('button', { name: 'Wallet 다시 확인' }));
+  fireEvent.click(screen.getByRole('button', { name: '결제 다시 확인' }));
   expect(mutate).toHaveBeenCalledWith(base.salesOrderId);
 });
 
@@ -205,7 +206,7 @@ it('without cancel permission it tells the operator who can recheck', () => {
     />
   );
 
-  expect(screen.queryByRole('button', { name: 'Wallet 다시 확인' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '결제 다시 확인' })).toBeNull();
   expect(screen.getByText(/주문 취소 권한이 있는 담당자/)).toBeTruthy();
 });
 
@@ -216,7 +217,7 @@ it('a fully refunded Core backlog links to the existing order cancellation scree
     />
   );
 
-  expect(screen.getByText(/Core 출고 대기를 종결했습니다/)).toBeTruthy();
+  expect(screen.getByText(/출고 대기에서 뺐습니다/)).toBeTruthy();
   expect(
     screen
       .getByRole('link', { name: '주문 취소 확인하러 가기' })

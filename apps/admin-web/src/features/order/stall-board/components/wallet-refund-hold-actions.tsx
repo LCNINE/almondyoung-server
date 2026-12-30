@@ -45,7 +45,7 @@ export function WalletRefundHoldActions({
   if (item.state === 'wallet_check_wait') {
     return (
       <p className="rounded border border-amber-200 bg-amber-50 p-2 text-sm">
-        Wallet 상태를 확인하지 못해 출고주문 생성을 보류했습니다. 자동 재확인
+        결제 상태를 확인하지 못해 출고주문 생성을 보류했습니다. 자동 재확인
         중입니다.
       </p>
     );
@@ -54,8 +54,8 @@ export function WalletRefundHoldActions({
   if (item.state === 'wallet_refund_pending') {
     return (
       <p className="rounded border border-amber-200 bg-amber-50 p-2 text-sm">
-        Wallet 환불이 진행 중입니다. 일부 금액만 환불 중이어도 완료 여부가
-        정해질 때까지 출고주문 생성을 보류하고 자동 재확인합니다.
+        환불이 진행 중입니다. 일부 금액만 환불 중이어도 완료 여부가 정해질
+        때까지 출고주문 생성을 보류하고 자동 재확인합니다.
       </p>
     );
   }
@@ -64,13 +64,13 @@ export function WalletRefundHoldActions({
     return (
       <div className="rounded border border-amber-200 bg-amber-50 p-2 text-sm">
         <p>
-          Wallet 확인을 여러 번 실패해 자동 재시도를 멈췄습니다. Wallet 복구와
-          환불 상태를 먼저 확인하세요.
+          결제 확인을 여러 번 실패해 자동 재시도를 멈췄습니다. 결제 서비스가
+          정상인지와 환불 상태를 먼저 확인하세요.
         </p>
         {item.walletIntentId && (
           <CanOpen screen="/payments">
             <Link href={`/payments/${encodeURIComponent(item.walletIntentId)}`}>
-              Wallet 결제 확인
+              결제 내역 보기
             </Link>
           </CanOpen>
         )}
@@ -86,7 +86,7 @@ export function WalletRefundHoldActions({
             onClick={() => recheck.mutate(item.salesOrderId)}
             className="mt-2 rounded border border-amber-700 bg-white px-2 py-1 disabled:opacity-50"
           >
-            Wallet 다시 확인
+            결제 다시 확인
           </button>
         </Can>
         {recheck.isSuccess && (
@@ -119,8 +119,8 @@ export function WalletRefundHoldActions({
     return (
       <div className="rounded border border-amber-200 bg-amber-50 p-2 text-sm">
         <p>
-          Wallet 전액 환불을 확인해 Core 출고 대기를 종결했습니다. Medusa 주문
-          취소는 아직 확인해야 합니다.
+          전액 환불을 확인해 출고 대기에서 뺐습니다. 자사몰 주문이 취소됐는지는
+          아직 확인해야 합니다.
         </p>
         <CanOpen
           screen="/order/history"
