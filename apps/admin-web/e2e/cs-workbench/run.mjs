@@ -384,6 +384,27 @@ async function capture(browser, width) {
         }
         case '/api/proxy/api/sales-orders/work-view': {
           const body = request.postDataJSON();
+          // 같은 고객의 다른 주문 가운데 준비중인 것만 따로 읽는다
+          if (JSON.stringify(body.salesOrderIds) === '["so-mock-3"]') {
+            readOnlyWorkViews.push('so-mock-3');
+            return json({
+              orders: [
+                {
+                  salesOrderId: 'so-mock-3',
+                  lines: [],
+                  boxes: [],
+                  csRecords: [],
+                  uploadedWaybills: [
+                    {
+                      trackingNo: 'MOCK-RELATED-WAYBILL',
+                      carrier: 'HANJIN',
+                      trackingUrl: null,
+                    },
+                  ],
+                },
+              ],
+            });
+          }
           if (JSON.stringify(body.salesOrderIds) !== '["so-mock-1"]') {
             unexpected.push('invalid read-only work view');
           }
@@ -726,7 +747,8 @@ async function capture(browser, width) {
             !text.includes('HIDDEN_WORK_NOTE'),
           relatedOrdersVisible:
             text.includes('회원이 같음 · 같은 배송지') &&
-            text.includes('주문자 연락처가 같음'),
+            text.includes('주문자 연락처가 같음') &&
+            text.includes('셀메이트로 나감 · 송장 1건'),
           boxWaybillVisible:
             text.includes('상자별 송장') &&
             text.includes('MOCK-CURRENT-WAYBILL') &&
@@ -831,7 +853,7 @@ async function capture(browser, width) {
       blockingConsoleErrors.length > 0 ||
       forbiddenWrites > 0 ||
       readOnlySearches.join(',') !== 'all,trackingNo,orderNo+product' ||
-      readOnlyWorkViews.join(',') !== 'so-mock-1' ||
+      [...readOnlyWorkViews].sort().join(',') !== 'so-mock-1,so-mock-3' ||
       (granted && readOnlyCaseCounts.length === 0) ||
       (!granted && readOnlyCaseCounts.length > 0) ||
       page.url().includes('SIMPLE-TRACK-1') ||
