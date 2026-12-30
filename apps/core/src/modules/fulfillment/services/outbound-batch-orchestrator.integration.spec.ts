@@ -464,6 +464,8 @@ describeIfDb('OutboundBatchOrchestrator (DB integration)', () => {
         shippingProfileId: fixture.profile.id,
         waybillId: fixture.waybill.id,
         totalQty: 3,
+        // 자사몰 번호가 없는 주문은 판매처 주문번호를 보인다
+        displayOrderNo: expect.stringMatching(/^IT-CH-/),
       }),
     );
 
@@ -479,6 +481,7 @@ describeIfDb('OutboundBatchOrchestrator (DB integration)', () => {
 
     const detail = await services.batches.getBatch(created.batchId);
     expect(detail).toMatchObject({ status: 'created', totalItems: 1, totalQty: 3 });
+    expect(detail.workItems[0].displayOrderNo).toMatch(/^IT-CH-/);
     const [storedBatch] = await db
       .select({ status: wmsTables.outboundBatches.status })
       .from(wmsTables.outboundBatches)
