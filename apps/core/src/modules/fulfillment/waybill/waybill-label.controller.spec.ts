@@ -1,4 +1,4 @@
-import { REQUIRED_PERMISSIONS_KEY } from '@app/authorization';
+import { PII_RESPONSE_KEY, REQUIRED_PERMISSIONS_KEY, OPEN_WITH_RECIPIENT } from '@app/authorization';
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
 import { WaybillLabelQueryDto } from './dto/waybill.dto';
@@ -36,14 +36,25 @@ describe('WaybillLabelController', () => {
     await controller.confirmPrint('s1', { fingerprint: 'f' }, { userId: 'u1' });
     expect(svc.confirmPrint).toHaveBeenCalledWith('s1', 'f', { id: 'u1' });
     expect(() => controller.confirmPrint('s1', { fingerprint: 'f' }, {})).toThrow('Authenticated actor');
-    expect(Reflect.getMetadata(REQUIRED_PERMISSIONS_KEY, WaybillLabelController.prototype.confirmPrint)).toEqual([
-      'fulfillment.warehouse.operate',
-    ]);
+    expect(
+      Reflect.getMetadata(REQUIRED_PERMISSIONS_KEY, Reflect.get(WaybillLabelController.prototype, 'confirmPrint')),
+    ).toEqual(['fulfillment.warehouse.operate']);
   });
 
   it('출고 조회 권한을 요구한다', () => {
-    expect(Reflect.getMetadata(REQUIRED_PERMISSIONS_KEY, WaybillLabelController.prototype.label)).toEqual([
-      'fulfillment.shipment.read',
-    ]);
+    expect(
+      Reflect.getMetadata(REQUIRED_PERMISSIONS_KEY, Reflect.get(WaybillLabelController.prototype, 'label')),
+    ).toEqual(['fulfillment.shipment.read']);
+  });
+
+  it('프린터 응답을 가릴 수 없는 받는 분 정보로 선언한다', () => {
+    expect(Reflect.getMetadata(PII_RESPONSE_KEY, Reflect.get(WaybillLabelController.prototype, 'label'))).toMatchObject(
+      {
+        fields: { data: 'text' },
+        subjects: [{ param: 'shipmentId', type: 'shipment' }],
+        rawWith: OPEN_WITH_RECIPIENT,
+        opaque: true,
+      },
+    );
   });
 });
