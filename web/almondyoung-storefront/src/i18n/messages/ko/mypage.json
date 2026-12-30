@@ -54,7 +54,7 @@
     "discount": "할인",
     "exclusive": "전용 쿠폰",
     "unlimited": "기간 무제한",
-    "validForDaysAfterClaim": "발급 후 {days}일",
+    "validForDaysAfterClaim": "받은 날부터 {days}일",
     "percentDiscount": "{value}% 할인",
     "wonDiscount": "{value}원 할인",
     "percentValue": "{value}%",
@@ -63,7 +63,7 @@
     "unitWonDiscount": "원 할인",
     "assignedSection": "발급받은 쿠폰",
     "claimSection": "발급받기 가능한 쿠폰",
-    "claimButton": "발급받기",
+    "claimButton": "쿠폰 받기",
     "claiming": "발급 중...",
     "claimed": "발급 완료",
     "copyAria": "쿠폰 코드 복사",
@@ -86,6 +86,10 @@
       "claimSuccess": "쿠폰이 발급되었습니다.",
       "claimFailed": "쿠폰 발급에 실패했습니다. 잠시 후 다시 시도해주세요."
     },
+    "minOrder": "{amount}원 이상 주문 시",
+    "noCondition": "조건 없음",
+    "expiresOn": "{date}까지",
+    "copyCode": "코드 복사",
     "maxCap": "최대 {amount}원"
   },
   "point": {

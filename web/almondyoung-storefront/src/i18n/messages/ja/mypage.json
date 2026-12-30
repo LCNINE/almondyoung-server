@@ -86,6 +86,10 @@
       "claimSuccess": "クーポンを受け取りました。",
       "claimFailed": "クーポンの受け取りに失敗しました。しばらくしてから再度お試しください。"
     },
+    "minOrder": "{amount}ウォン以上のご注文時",
+    "noCondition": "条件なし",
+    "expiresOn": "{date}まで",
+    "copyCode": "コードをコピー",
     "maxCap": "最大{amount}ウォン"
   },
   "point": {

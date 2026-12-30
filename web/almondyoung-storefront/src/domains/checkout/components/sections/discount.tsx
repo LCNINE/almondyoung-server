@@ -1,12 +1,11 @@
 "use client"
 
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { PriceRow } from "@/domains/checkout/components/shared/price-row"
@@ -21,8 +20,14 @@ import {
 import type { ShippingInfo } from "@/lib/types/ui/cart"
 import type { Promotion } from "@/lib/types/ui/promotion"
 import { formatPrice } from "@/lib/utils/price-utils"
-import { couponName, shouldShowCap } from "@/lib/utils/coupon-discount"
+import {
+  couponName,
+  minOrderRemaining,
+  shouldShowCap,
+  sortCheckoutCoupons,
+} from "@/lib/utils/coupon-discount"
 import { DATE_FORMATS, formatDate } from "@/lib/utils/format-date"
+import { cn } from "@/lib/utils"
 import { useTranslations } from "next-intl"
 import { useCallback, useState, useTransition } from "react"
 import { useParams } from "next/navigation"
@@ -59,12 +64,15 @@ async function tryRestoreTokenAndRedirect(
   return false
 }
 
+const INLINE_COUPON_COUNT = 3
+
 interface DiscountSectionProps {
   cartId: string
   isMembership: boolean
   membershipDiscount: number
   quantityDiscount?: number
   itemSubtotal: number
+  orderSubtotal: number
   cartDiscountTotal?: number
   shipping: ShippingInfo
   promotions: Promotion[]
@@ -77,6 +85,8 @@ export const DiscountSection = ({
   isMembership = false,
   membershipDiscount,
   quantityDiscount = 0,
+  itemSubtotal,
+  orderSubtotal,
   cartDiscountTotal,
   shipping,
   promotions,
@@ -90,6 +100,7 @@ export const DiscountSection = ({
   const [selectedCoupon, setSelectedCoupon] = useState<string>(
     appliedPromotionCode ?? ""
   )
+  const [isPickerOpen, setIsPickerOpen] = useState(false)
 
   const handleCouponChange = useCallback(
     (code: string) => {
@@ -161,22 +172,79 @@ export const DiscountSection = ({
   // 총 할인 금액 = 멤버십 할인 + 수량 할인 + 쿠폰 할인
   const totalDiscount = membershipDiscount + quantityDiscount + couponDiscount
 
-  // 어드민이 붙인 쿠폰 이름 (#789). 없으면 null 이고 화면은 할인 라벨로 폴백한다.
-  const promoName = (promo: Promotion) => couponName(promo.name)
+  const formatPromoLabel = (promo: Promotion) =>
+    promo.application_method?.type === "percentage"
+      ? t("percentDiscount", { value: promo.application_method.value })
+      : t("amountDiscount", {
+          amount: formatPrice(promo.application_method?.value ?? 0),
+        })
 
-  const formatPromoLabel = (promo: Promotion) => {
-    const base =
-      promo.application_method?.type === "percentage"
-        ? t("percentDiscount", { value: promo.application_method.value })
-        : t("amountDiscount", {
-            amount: formatPrice(promo.application_method?.value ?? 0),
-          })
-    // 「10%」만 보이면 상한이 있는 쿠폰인지 알 수 없다 (#488 A4).
-    return shouldShowCap(promo.application_method, promo.max_discount_amount)
-      ? `${base} (${t("maxCap", {
+  const remainingOf = (promo: Promotion) =>
+    promo.code === selectedCoupon && couponDiscount > 0
+      ? 0
+      : minOrderRemaining(promo.min_order_amount, itemSubtotal, orderSubtotal)
+
+  const conditionOf = (promo: Promotion) => {
+    const cap = shouldShowCap(
+      promo.application_method,
+      promo.max_discount_amount
+    )
+      ? t("maxCap", {
           amount: formatPrice(promo.max_discount_amount as number),
-        })})`
-      : base
+        })
+      : null
+    // 상품 대상 쿠폰은 대상이 응답에 없어 조건 없음이라고 말할 수 없다.
+    const minOrder = promo.min_order_amount
+      ? t("minOrder", { amount: formatPrice(promo.min_order_amount) })
+      : promo.application_method?.target_type === "items"
+        ? null
+        : t("noCondition")
+
+    return [minOrder, cap].filter(Boolean).join(", ")
+  }
+
+  const sortedPromotions = sortCheckoutCoupons(
+    promotions,
+    itemSubtotal,
+    orderSubtotal
+  )
+  const inlinePromotions = sortedPromotions.filter(
+    (promo, index) =>
+      index < INLINE_COUPON_COUNT || promo.code === selectedCoupon
+  )
+  const usableCount = promotions.filter((p) => remainingOf(p) === 0).length
+  const isSelectedListed = promotions.some((p) => p.code === selectedCoupon)
+
+  const renderCoupon = (promo: Promotion) => {
+    const remaining = remainingOf(promo)
+    const selected = promo.code === selectedCoupon
+    const notice =
+      remaining > 0
+        ? t("minOrderRemaining", {
+            minimum: formatPrice(promo.min_order_amount ?? 0),
+            amount: formatPrice(remaining),
+          })
+        : selected && couponNotApplied
+          ? t("notApplicable")
+          : null
+
+    return (
+      <CouponOption
+        key={promo.id}
+        title={formatPromoLabel(promo)}
+        name={couponName(promo.name) ?? promo.code}
+        condition={remaining > 0 ? null : conditionOf(promo)}
+        notice={notice}
+        selected={selected}
+        unusable={remaining > 0}
+        disabled={isPending || (remaining > 0 && !selected)}
+        onClick={() => {
+          setIsPickerOpen(false)
+          if (selected) handleCouponRemove()
+          else handleCouponChange(promo.code)
+        }}
+      />
+    )
   }
 
   return (
@@ -207,96 +275,62 @@ export const DiscountSection = ({
             <span className="text-xs font-medium text-gray-900 lg:text-sm">
               {t("couponLabel")}
             </span>
-            <span className="text-xs text-gray-500 lg:text-sm">
-              {promotions.length > 0
-                ? t("availableCount", { count: promotions.length })
-                : t("available")}
+            <span
+              className="text-xs text-gray-500 lg:text-sm"
+              aria-live="polite"
+            >
+              {isPending
+                ? t("applying")
+                : t("usableCount", { count: usableCount })}
             </span>
           </div>
 
-          {/* 적용된 쿠폰 표시 */}
-          {selectedCoupon ? (
-            <div className="border-red-500 flex items-center justify-between rounded-[5px] border px-3 py-2.5">
-              <div className="flex items-center gap-2">
-                <span
-                  className={`text-xs font-medium lg:text-sm ${couponNotApplied ? "text-gray-400" : "text-red-500"}`}
-                >
-                  {couponNotApplied
-                    ? t("notApplicable")
-                    : (() => {
-                        const promo = promotions.find(
-                          (p) => p.code === selectedCoupon
-                        )
-                        if (!promo) return selectedCoupon
-                        // 이름이 있으면 이름이 제목이다 (#789). 코드는 이미 옆 칸에 있다.
-                        return promoName(promo) ?? formatPromoLabel(promo)
-                      })()}
-                </span>
-                <span className="text-[11px] text-gray-500 lg:text-xs">
-                  ({selectedCoupon})
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={handleCouponRemove}
-                disabled={isPending}
-                className="flex h-5 w-5 items-center justify-center rounded-full text-gray-400 transition-colors hover:bg-gray-200 hover:text-gray-600 disabled:cursor-not-allowed disabled:opacity-50"
-                aria-label={t("removeAria")}
-              >
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  viewBox="0 0 20 20"
-                  fill="currentColor"
-                  className="h-4 w-4"
-                >
-                  <path d="M6.28 5.22a.75.75 0 00-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 101.06 1.06L10 11.06l3.72 3.72a.75.75 0 101.06-1.06L11.06 10l3.72-3.72a.75.75 0 00-1.06-1.06L10 8.94 6.28 5.22z" />
-                </svg>
-              </button>
-            </div>
+          {promotions.length === 0 && !selectedCoupon ? (
+            <p className="rounded-lg border border-gray-200 px-3 py-4 text-sm text-gray-500">
+              {t("noCoupons")}
+            </p>
           ) : (
-            /* 쿠폰 선택 드롭다운 */
-            <Select
-              value={selectedCoupon}
-              onValueChange={handleCouponChange}
-              disabled={promotions.length === 0 || isPending}
-            >
-              <SelectTrigger className="h-10 w-full rounded-[5px] border-gray-200 bg-white text-xs text-gray-500 focus:border-gray-400 focus:ring-0 disabled:cursor-not-allowed disabled:opacity-50 lg:text-sm">
-                <SelectValue
-                  placeholder={
-                    isPending
-                      ? t("applying")
-                      : promotions.length === 0
-                        ? t("noCoupons")
-                        : t("selectPlaceholder", { count: promotions.length })
-                  }
+            <ul className="divide-y divide-gray-100 overflow-hidden rounded-lg border border-gray-200">
+              {selectedCoupon && !isSelectedListed && (
+                <CouponOption
+                  title={selectedCoupon}
+                  notice={couponNotApplied ? t("notApplicable") : null}
+                  selected
+                  disabled={isPending}
+                  onClick={handleCouponRemove}
                 />
-              </SelectTrigger>
-              <SelectContent>
-                {promotions.map((promo) => {
-                  const name = promoName(promo)
-                  // 🔴 `value` 는 항상 코드다 — 카트에 붙이는 식별자이고 이름은 표시용이다.
-                  return (
-                    <SelectItem key={promo.id} value={promo.code}>
-                      {name ? (
-                        <span className="flex flex-col gap-0.5">
-                          <span className="truncate">{name}</span>
-                          <span className="text-[11px] text-gray-500">
-                            {formatPromoLabel(promo)}
-                            {promo.code && ` · ${promo.code}`}
-                          </span>
-                        </span>
-                      ) : (
-                        <>
-                          {formatPromoLabel(promo)}
-                          {promo.code && ` (${promo.code})`}
-                        </>
-                      )}
-                    </SelectItem>
-                  )
-                })}
-              </SelectContent>
-            </Select>
+              )}
+              {inlinePromotions.map(renderCoupon)}
+            </ul>
           )}
+
+          {promotions.length > INLINE_COUPON_COUNT && (
+            <button
+              type="button"
+              onClick={() => setIsPickerOpen(true)}
+              aria-haspopup="dialog"
+              className="h-11 w-full rounded-lg border border-gray-200 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50"
+            >
+              {t("showAll", { count: promotions.length })}
+            </button>
+          )}
+
+          <Dialog open={isPickerOpen} onOpenChange={setIsPickerOpen}>
+            <DialogContent
+              aria-describedby={undefined}
+              className="top-auto bottom-0 left-0 flex max-h-[80dvh] max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-t-2xl rounded-b-none p-0 sm:top-1/2 sm:bottom-auto sm:left-1/2 sm:max-h-[70dvh] sm:max-w-[480px] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl"
+            >
+              <DialogHeader className="flex-row items-baseline gap-2 px-5 pt-5 pb-3 text-left">
+                <DialogTitle>{t("selectTitle")}</DialogTitle>
+                <span className="text-[13px] text-gray-500">
+                  {t("usableCount", { count: usableCount })}
+                </span>
+              </DialogHeader>
+              <ul className="min-h-0 flex-1 divide-y divide-gray-100 overflow-y-auto overscroll-contain px-2 pb-[max(16px,env(safe-area-inset-bottom))]">
+                {sortedPromotions.map(renderCoupon)}
+              </ul>
+            </DialogContent>
+          </Dialog>
 
           {/* 코드 직접 입력 */}
           <DirectCouponInput
@@ -312,6 +346,80 @@ export const DiscountSection = ({
     </section>
   )
 }
+
+interface CouponOptionProps {
+  title: string
+  name?: string
+  condition?: string | null
+  notice?: string | null
+  selected: boolean
+  unusable?: boolean
+  disabled: boolean
+  onClick: () => void
+}
+
+const CouponOption = ({
+  title,
+  name,
+  condition,
+  notice,
+  selected,
+  unusable = false,
+  disabled,
+  onClick,
+}: CouponOptionProps) => (
+  <li>
+    <button
+      type="button"
+      aria-pressed={selected}
+      disabled={disabled}
+      onClick={onClick}
+      className={cn(
+        "flex w-full items-center gap-3 px-3 py-3.5 text-left break-keep transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-gray-900 disabled:cursor-not-allowed",
+        selected ? "bg-gray-50" : "enabled:hover:bg-gray-50"
+      )}
+    >
+      <span
+        aria-hidden
+        className={cn(
+          "h-5 w-5 shrink-0 rounded-full",
+          selected
+            ? "border-[6px] border-gray-900"
+            : "border-[1.5px] border-gray-300",
+          unusable && !selected && "border-gray-200 bg-gray-100"
+        )}
+      />
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span
+          className={cn(
+            "text-[15px] leading-5 font-bold break-words",
+            unusable ? "text-gray-500" : "text-gray-900"
+          )}
+        >
+          {title}
+        </span>
+        {name && (
+          <span
+            className={cn(
+              "text-[13px] break-words",
+              unusable ? "text-gray-500" : "text-gray-600"
+            )}
+          >
+            {name}
+          </span>
+        )}
+        {condition && (
+          <span className="text-[13px] text-gray-600">{condition}</span>
+        )}
+        {notice && (
+          <span className="text-[13px] font-semibold text-gray-900">
+            {notice}
+          </span>
+        )}
+      </span>
+    </button>
+  </li>
+)
 
 interface DiscountRowProps {
   label: string

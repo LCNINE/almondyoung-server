@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest"
 import {
   couponName,
-  discountParts,
   maxPossibleDiscount,
+  minOrderRemaining,
   shouldShowCap,
+  sortCheckoutCoupons,
 } from "./coupon-discount"
 
 const percentage = { type: "percentage", value: 10 }
@@ -71,38 +72,55 @@ describe("couponName — 「이름이 있으면 제목」 판정 (#789)", () => 
   })
 })
 
-describe("discountParts — 레일 숫자/단위 분리 (#790)", () => {
-  it("정률은 숫자와 percent 단위로 쪼갠다", () => {
-    expect(discountParts({ type: "percentage", value: 10 })).toEqual({
-      value: "10",
-      unit: "percent",
-    })
+
+describe("minOrderRemaining", () => {
+  it("모자라면 상품 금액 기준으로 남은 금액이다", () => {
+    expect(minOrderRemaining(50000, 30000, 32500)).toBe(20000)
+  })
+  it("배송비를 더해 채웠으면 0 이다", () => {
+    expect(minOrderRemaining(30000, 28000, 31000)).toBe(0)
+  })
+  it("최소 주문 금액과 같으면 0 이다", () => {
+    expect(minOrderRemaining(50000, 50000, 50000)).toBe(0)
+  })
+  it("최소 주문 금액이 없으면 0 이다", () => {
+    expect(minOrderRemaining(null, 1000, 1000)).toBe(0)
+  })
+})
+
+describe("sortCheckoutCoupons", () => {
+  const coupon = (
+    id: string,
+    type: string,
+    value: number,
+    min: number | null = null,
+    cap: number | null = null
+  ) => ({
+    id,
+    application_method: { type, value },
+    min_order_amount: min,
+    max_discount_amount: cap,
   })
 
-  // 「1,000원」이 한 덩어리라 88px 레일에서 접혔다. 단위를 떼면 숫자만 재면 된다.
-  it("정액은 천단위 구분자를 넣고 won 단위로 쪼갠다", () => {
-    expect(discountParts({ type: "fixed", value: 1000 })).toEqual({
-      value: "1,000",
-      unit: "won",
-    })
-    expect(discountParts({ type: "fixed", value: 100000 })).toEqual({
-      value: "100,000",
-      unit: "won",
-    })
-  })
+  it("쓸 수 있는 쿠폰을 할인 큰 순으로, 모자란 쿠폰을 남은 금액 적은 순으로 둔다", () => {
+    const sorted = sortCheckoutCoupons(
+      [
+        coupon("far", "fixed", 50000, 100000),
+        coupon("small", "fixed", 1000),
+        coupon("near", "fixed", 2500, 40000),
+        coupon("ten", "percentage", 10),
+        coupon("capped", "percentage", 50, null, 2000),
+      ],
+      30000,
+      32500
+    )
 
-  it("percentage 가 아닌 모든 타입은 정액으로 다룬다", () => {
-    expect(discountParts({ type: "fixed_amount", value: 3000 })?.unit).toBe("won")
-  })
-
-  it("할인 정보가 없으면 null 이다 — 레일 자체를 그리지 않는다", () => {
-    expect(discountParts(null)).toBeNull()
-    expect(discountParts(undefined)).toBeNull()
-  })
-
-  // 🔴 정률에는 천단위 구분자를 넣지 않는다. `1,000%` 는 존재할 수 없는 값이고,
-  // 넣으면 `toLocaleString` 이 레일 폭 계산의 전제를 조용히 바꾼다.
-  it("정률에는 천단위 구분자를 넣지 않는다", () => {
-    expect(discountParts({ type: "percentage", value: 1000 })?.value).toBe("1000")
+    expect(sorted.map((c) => c.id)).toEqual([
+      "ten",
+      "capped",
+      "small",
+      "near",
+      "far",
+    ])
   })
 })

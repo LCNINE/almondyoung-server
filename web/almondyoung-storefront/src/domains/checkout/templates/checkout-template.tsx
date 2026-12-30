@@ -390,6 +390,9 @@ export default function CheckoutTemplate({
               membershipDiscount={cartTotals.membershipDiscount}
               quantityDiscount={cartTotals.quantityDiscount}
               itemSubtotal={cartTotals.item_subtotal}
+              orderSubtotal={
+                cart.subtotal ?? cartTotals.item_subtotal + cartTotals.shipping
+              }
               cartDiscountTotal={cartTotals.discount_subtotal}
               shipping={shipping}
               promotions={promotions}

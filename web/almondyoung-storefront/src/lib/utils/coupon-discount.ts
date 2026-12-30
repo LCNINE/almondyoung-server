@@ -6,8 +6,6 @@
  * vitest 가 닿는다(`.tsx` 안의 삼항 연산자는 어떤 러너도 안 본다).
  */
 
-import { formatPrice } from "./price-utils"
-
 export type CouponDiscountLike = {
   type: string
   value: number
@@ -62,31 +60,46 @@ export function couponName(raw: string | null | undefined): string | null {
   return trimmed === "" ? null : trimmed
 }
 
-/** 마이페이지 쿠폰 카드 좌측 레일이 쓰는 숫자/단위 쌍 (#790). */
-export type CouponDiscountParts = {
-  /** 크게 보여줄 숫자. 정액만 천단위 구분자가 들어간다. */
-  value: string
-  /** 아래 줄에 작게 붙는 단위. 라벨 문구는 호출부의 i18n 네임스페이스가 정한다. */
-  unit: "percent" | "won"
+/**
+ * 최소 주문 금액까지 더 담아야 하는 상품 금액. 이미 채웠으면 0.
+ *
+ * 충족 여부는 Medusa 와 같은 배송비 포함 금액(cart.subtotal)으로 보고, 남은 금액은 상품 금액으로 센다.
+ * 더 담다가 무료배송이 되면 배송비 몫이 사라지기 때문이다.
+ */
+export function minOrderRemaining(
+  minOrderAmount: number | null | undefined,
+  itemSubtotal: number,
+  orderSubtotal: number
+): number {
+  if (!minOrderAmount || orderSubtotal >= minOrderAmount) return 0
+  return minOrderAmount - itemSubtotal
 }
 
-/**
- * 할인 표기를 «숫자» 와 «단위» 로 쪼갠다 (#790).
- *
- * 카드 좌측 레일은 `w-28`(112px) + `px-3` 라 글자가 쓸 수 있는 폭이 **88px** 뿐인데,
- * 「1,000원」이 한 덩어리로 24px 볼드로 들어가 딱 넘쳤다 — 「1,000」/「원」으로 접혔다.
- * 자릿수에 따라 글자를 줄이면 **금액이 클수록 할인이 작게 보이는** 역설이 생기므로,
- * 단위를 아래 줄로 내리고 숫자만 24px 로 남긴다. 레일의 줄 수는 그대로다 —
- * 「할인」이 이미 별도 줄이었고 거기에 단위 글자가 합류할 뿐이다.
- */
-export function discountParts(
-  discount: CouponDiscountLike | null | undefined
-): CouponDiscountParts | null {
-  if (!discount) return null
-  if (discount.type === "percentage") {
-    // 정률에 천단위 구분자를 넣지 않는다 — `1,000%` 는 존재할 수 없는 값이고,
-    // 넣으면 레일 폭 계산의 전제가 조용히 바뀐다.
-    return { value: String(discount.value), unit: "percent" }
+type CheckoutCoupon = {
+  application_method?: CouponDiscountLike | null
+  max_discount_amount?: number | null
+  min_order_amount?: number | null
+}
+
+/** 결제 화면 쿠폰 순서. 쓸 수 있는 쿠폰을 할인 큰 순으로, 그다음 모자란 쿠폰을 남은 금액이 적은 순으로 둔다. */
+export function sortCheckoutCoupons<T extends CheckoutCoupon>(
+  coupons: readonly T[],
+  itemSubtotal: number,
+  orderSubtotal: number
+): T[] {
+  const remaining = (coupon: T) =>
+    minOrderRemaining(coupon.min_order_amount, itemSubtotal, orderSubtotal)
+  const discount = ({ application_method, max_discount_amount }: T) => {
+    if (!application_method) return 0
+    if (application_method.type !== "percentage") return application_method.value
+
+    return Math.min(
+      (itemSubtotal * application_method.value) / 100,
+      max_discount_amount ?? Number.POSITIVE_INFINITY
+    )
   }
-  return { value: formatPrice(discount.value), unit: "won" }
+
+  return [...coupons].sort(
+    (a, b) => remaining(a) - remaining(b) || discount(b) - discount(a)
+  )
 }
