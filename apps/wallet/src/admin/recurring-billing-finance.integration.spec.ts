@@ -11,7 +11,7 @@ import { summarizeFinance } from './recurring-billing-finance';
  * 정기결제 «돈» 요약의 달 묶기·필터를 실 Postgres 로 확인한다. 기간을 먼 미래(2032-01~02)로 격리하고
  * 끝나면 시드를 지운다.
  *
- * 실행: DATABASE_URL=postgresql://…/wallet npx jest --testPathPattern="recurring-billing-finance.integration" --runInBand
+ * 실행: npm run test:wallet:integration:local -- recurring-billing-finance
  */
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;

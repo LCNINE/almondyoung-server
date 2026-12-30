@@ -7,7 +7,7 @@ import { cashReceipts, charges, cmsWithdrawals, refunds, walletSchema } from '..
 import { HyosungCashReceipt } from '../../cms/cms-api.client';
 import { HyosungCashReceiptManager } from './hyosung-cash-receipt.manager';
 
-// 실행: wallet 마이그레이션을 적용한 스크래치 DB 로 DATABASE_URL=… REQUIRE_WALLET_DB=1 npx jest <이 파일>
+// 실행: npm run test:wallet:integration:local -- hyosung-cash-receipt
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
 

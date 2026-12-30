@@ -1,0 +1,63 @@
+name: App DB tests
+
+# DB 가 필요한 스펙은 verification-gates.yml 에서 조용히 건너뛴다(describeIfDb). 여기서 실제 PostgreSQL 로 돌린다.
+# core 는 커서 네 조각으로 따로 돈다(core-db-tests.yml). 앱을 더할 때는 scripts/test/db-tests.sh 의 목록과 여기 paths·matrix 를 함께 고친다.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - 'apps/membership/**'
+      - 'apps/user-service/**'
+      - 'apps/wallet/**'
+      - 'libs/**'
+      - 'packages/**'
+      - 'scripts/test/db-tests.sh'
+      - 'scripts/jest/**'
+      - 'package-lock.json'
+      - '.github/workflows/app-db-tests.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-db-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  db:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [membership, user-service, wallet]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: DB 스펙 (파일마다 새 DB)
+        env:
+          PG_URL: postgresql://postgres:postgres@localhost:5432
+          JEST_WORKERS: '3'
+        run: scripts/test/db-tests.sh ${{ matrix.app }} '' -- --ci --silent

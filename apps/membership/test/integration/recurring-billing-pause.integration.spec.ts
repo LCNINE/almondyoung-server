@@ -22,11 +22,12 @@ import { InvoiceBillingManager } from '../../src/services/billing/invoice-billin
 import { MembershipPolicyService } from '../../src/services/membership-policy.service';
 import { membershipSchema, type MembershipSchema } from '../../src/shared/schemas/entities/schema';
 import * as schema from '../../src/shared/schemas/entities/schema';
+import { ArrearsManager } from '../../src/services/arrears/arrears.manager';
+import { randomUUID } from 'crypto';
 import { eq, and } from 'drizzle-orm';
 import { addDays, format } from 'date-fns';
-// 실행: `npm run test:membership:integration` (전용 명령이 .env 를 주입하고 --runInBand 로 돈다).
-// 이 스펙은 **바깥 환경**의 DATABASE_URL 만 읽는다 — 스스로 .env 를 읽으면 맨 `npx jest` 에
-// 딸려 들어와, 같은 물리 DB 를 쓰는 다른 통합 스펙과 병렬 워커에서 경쟁한다 (#793).
+// 실행: `npm run test:membership:integration -- recurring-billing-pause`
+// 이 스펙은 **바깥 환경**의 DATABASE_URL 만 읽는다 — 스스로 .env 를 읽으면 맨 `npx jest` 에 딸려 들어온다 (#793).
 // DB 가 없으면 스위트를 건너뛴다 (core·channel-adapter 의 REQUIRE_*_DB 컨벤션과 동일).
 // CI 등 DB 가 반드시 있어야 하는 경로에서는 REQUIRE_MEMBERSHIP_DB=1 로 누락을 실패시킨다.
 const DATABASE_URL = process.env.DATABASE_URL ?? '';
@@ -44,7 +45,6 @@ describeIfDb('Recurring Billing & Pause Integration Tests', () => {
   let pauseManager: PauseManager;
   let entitlementService: EntitlementService;
   let planService: PlanService;
-  let paymentClient: PaymentClientService;
   let dbService: DbService<MembershipSchema>;
   let module: TestingModule;
 
@@ -95,6 +95,7 @@ describeIfDb('Recurring Billing & Pause Integration Tests', () => {
           },
         },
         InvoiceBillingManager,
+        ArrearsManager,
         MembershipPolicyService,
         PauseService,
         PauseReader,
@@ -132,7 +133,6 @@ describeIfDb('Recurring Billing & Pause Integration Tests', () => {
     pauseManager = module.get<PauseManager>(PauseManager);
     entitlementService = module.get<EntitlementService>(EntitlementService);
     planService = module.get<PlanService>(PlanService);
-    paymentClient = module.get<PaymentClientService>(PaymentClientService);
     dbService = module.get<DbService<MembershipSchema>>(DbService);
 
     // 공통 데이터 생성
@@ -213,6 +213,8 @@ describeIfDb('Recurring Billing & Pause Integration Tests', () => {
   // 테스트별 데이터 정리
   async function cleanupTestSpecificData() {
     await dbService.db.delete(schema.membershipDunningQueue);
+    await dbService.db.delete(schema.billingEvents);
+    await dbService.db.delete(schema.subscriptionContractEvents);
     await dbService.db.delete(schema.pauseEventDetails);
     await dbService.db.delete(schema.pauseEvents);
     await dbService.db.delete(schema.subscriptionEntitlement);
@@ -223,6 +225,8 @@ describeIfDb('Recurring Billing & Pause Integration Tests', () => {
   // 전체 데이터 정리
   async function cleanupAllData() {
     await dbService.db.delete(schema.membershipDunningQueue);
+    await dbService.db.delete(schema.billingEvents);
+    await dbService.db.delete(schema.subscriptionContractEvents);
     await dbService.db.delete(schema.pauseEventDetails);
     await dbService.db.delete(schema.pauseEvents);
     await dbService.db.delete(schema.subscriptionEntitlement);
@@ -315,42 +319,31 @@ describeIfDb('Recurring Billing & Pause Integration Tests', () => {
       await dbService.db.update(schema.plan).set({ isActive: true }).where(eq(schema.plan.id, testPlanId));
     });
 
-    // 결제 실패→dunning 은 이제 wallet 결과 이벤트를 받은 BillingOutcomeHandler 가 처리한다(비동기).
-    // processSingleBilling 은 커맨드만 발행하므로 동기 실패코드/dunning 을 여기서 검증할 수 없다.
-    // dunning 적립은 billing-outcome 계열 스펙에서 검증한다. recurring 실결제 경로 개통 후 재작성.
-    it.skip('✅ 결제 실패 - Dunning 큐 추가 (비동기 outcome 경로로 이관)', async () => {
-      // Payment Client Mock을 실패로 변경
-      jest.spyOn(paymentClient, 'processPayment').mockResolvedValueOnce({
-        success: false,
-        code: 'INSUFFICIENT_FUNDS',
-        message: 'Insufficient funds',
-        transactionId: 'failed-tx-id',
-      } as any);
-
+    it('✅ 결제 실패 결과가 오면 재시도 큐에 오르고, 같은 결과가 또 와도 횟수가 늘지 않는다', async () => {
       const contract = await billingReader.findContractById(testContractId);
-      const result = await billingManager.processSingleBilling(contract!);
+      await billingManager.processSingleBilling(contract!);
+      const outcome = module.get(BillingOutcomeHandler);
+      const fail = (intentId: string) =>
+        outcome.handleFailure(testContractId, 'INSUFFICIENT_FUNDS', '잔액 부족', intentId);
+      const queue = () =>
+        dbService.db
+          .select()
+          .from(schema.membershipDunningQueue)
+          .where(eq(schema.membershipDunningQueue.contractId, testContractId));
+      const firstIntent = randomUUID();
 
-      expect(result.success).toBe(false);
-      expect(result.errorCode).toBe('INSUFFICIENT_FUNDS');
+      await fail(firstIntent);
+      await fail(firstIntent);
 
-      // Contract 상태 확인
-      const [updatedContract] = await dbService.db
-        .select()
-        .from(schema.subscriptionContracts)
-        .where(eq(schema.subscriptionContracts.id, testContractId));
+      expect(await queue()).toEqual([
+        expect.objectContaining({ attempts: 1, maxAttempts: 3, lastErrorCode: 'INSUFFICIENT_FUNDS' }),
+      ]);
+      // 선점이 풀려야 다음 재시도가 이 계약을 집는다
+      expect((await billingReader.findContractById(testContractId))?.billingInProgress).toBe(false);
 
-      expect(updatedContract.isPastDue).toBe(true);
-      expect(updatedContract.billingRetryCount).toBe(1);
+      await fail(randomUUID());
 
-      // Dunning 큐 확인
-      const [dunningItem] = await dbService.db
-        .select()
-        .from(schema.membershipDunningQueue)
-        .where(eq(schema.membershipDunningQueue.contractId, testContractId));
-
-      expect(dunningItem).toBeDefined();
-      expect(dunningItem.attempts).toBe(1);
-      expect(dunningItem.maxAttempts).toBe(3);
+      expect(await queue()).toEqual([expect.objectContaining({ attempts: 2 })]);
     });
   });
 
@@ -435,7 +428,9 @@ describeIfDb('Recurring Billing & Pause Integration Tests', () => {
         .select()
         .from(schema.subscriptionContracts)
         .where(eq(schema.subscriptionContracts.userId, testUserId));
-      expect(resumedContract.nextBillingDate).toBe(format(addDays(new Date(originalNextBillingDate!), 10), 'yyyy-MM-dd'));
+      expect(resumedContract.nextBillingDate).toBe(
+        format(addDays(new Date(originalNextBillingDate!), 10), 'yyyy-MM-dd'),
+      );
     });
 
     it('✅ INVOICE 경로 미결 주기는 재개 시 nextBillingDate 를 밀지 않는다(이중 인보이스 방지)', async () => {

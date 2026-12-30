@@ -10,7 +10,7 @@ import { FulfillmentCommandService } from '../services/fulfillment-command.servi
 import { addOrder, putInBatch, seedWorld } from '../stock-allocation/__support__/allocation-world';
 import { AllocationExclusionManager } from './allocation-exclusion.manager';
 
-const DATABASE_URL = process.env.STOCK_HOLD_TEST_DATABASE_URL;
+const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
 
 describeIfDb('배정 제외 명령과 부분 실패 재시도 (격리 DB)', () => {

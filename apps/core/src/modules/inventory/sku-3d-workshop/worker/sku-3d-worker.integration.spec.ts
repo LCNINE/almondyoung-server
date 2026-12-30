@@ -10,11 +10,12 @@ import {
   sku3dWorkshopRevisions,
   sku3dWorkshops,
 } from '../../schema/inventory.schema';
-import { actor, seedSku, startWorkshopDb, WorkshopTestDb } from '../__support__/workshop-db';
+import { actor, seedSku, openWorkshopDb, WorkshopTestDb } from '../__support__/workshop-db';
 import { Sku3dWorkshopManager } from '../sku-3d-workshop.manager';
 import { AuthenticatedWorker, hashWorkerKey, Sku3dWorkerManager } from './sku-3d-worker.manager';
 
-const describeWithPostgres = process.env.REQUIRE_SKU_3D_WORKSHOP_DB === '1' ? describe : describe.skip;
+const DATABASE_URL = process.env.DATABASE_URL;
+const describeWithPostgres = DATABASE_URL ? describe : describe.skip;
 
 const review: Sku3dRevisionReview = {
   summary: '몸체 비율은 맞지만 뚜껑 모서리가 각져 보입니다. 더 둥글게 다듬을까요?',
@@ -39,7 +40,7 @@ describeWithPostgres('SKU 3D worker API (PostgreSQL)', () => {
   const files = { upload, fetchFile: jest.fn() } as unknown as FileServiceClient;
 
   beforeAll(async () => {
-    t = await startWorkshopDb();
+    t = openWorkshopDb(DATABASE_URL as string);
     workshops = new Sku3dWorkshopManager(t.dbService, { tenantId: () => 'tenant-a' });
     manager = new Sku3dWorkerManager(t.dbService, files);
 
@@ -53,7 +54,6 @@ describeWithPostgres('SKU 3D worker API (PostgreSQL)', () => {
 
   afterAll(async () => {
     await t.client.end();
-    await t.container.stop();
   });
 
   beforeEach(async () => {

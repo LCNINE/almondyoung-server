@@ -395,7 +395,7 @@ npm run test:core:integration:local                       # 전체 integration
 npm run test:core:integration:local -- receive.integration  # 특정 패턴만
 ```
 
-러너는 compose postgres 를 띄우고 마이그레이션이 끝난 템플릿 DB 를 만든 뒤, **스펙 파일마다 그 복사본을 하나씩** 준다(`scripts/test/core-db-tests.sh`, CI `core-db-tests.yml` 과 같은 스크립트). 로컬 `core` DB 는 건드리지 않고, 파일끼리 데이터를 보지 못해 동시에 돌려도 된다. 대부분의 spec 은 **rollback-only**(케이스를 tx 로 감싸고 끝에 `Rollback` throw)이고 Kafka 도 불필요하다(outbox 는 mock). 다른 앱(membership·wallet·user-service 등)의 DB 스펙은 돌지 않는다.
+러너는 compose postgres 를 띄우고 마이그레이션이 끝난 템플릿 DB 를 만든 뒤, **스펙 파일마다 그 복사본을 하나씩** 준다(`scripts/test/db-tests.sh core`, CI `core-db-tests.yml` 과 같은 스크립트). 로컬 `core` DB 는 건드리지 않고, 파일끼리 데이터를 보지 못해 동시에 돌려도 된다. 대부분의 spec 은 **rollback-only**(케이스를 tx 로 감싸고 끝에 `Rollback` throw)이고 Kafka 도 불필요하다(outbox 는 mock). membership(`npm run test:membership:integration`)·user-service(`npm run test:user-service:integration:local`)·wallet(`npm run test:wallet:integration:local`)도 같은 방식으로 돈다.
 
 **새 통합 테스트 작성 레시피** — `inventory-command.service.receive.integration.spec.ts` 를 템플릿으로:
 

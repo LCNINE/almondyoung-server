@@ -23,9 +23,9 @@ jest.mock('../../../../../scripts/seeding/lib/logger', () => ({
   },
 }));
 
-const enabled = process.env.REQUIRE_DEMO_CATALOG_DB === '1';
-const databaseUrl =
-  process.env.DEMO_CATALOG_DATABASE_URL ?? 'postgres://postgres:postgres@127.0.0.1:55435/demo_training_core';
+// 데모 시드를 통째로 넣으므로 버려도 되는 DB 에서만 돈다
+const databaseUrl = process.env.DATABASE_URL ?? '';
+const enabled = /\/demo_training_scratch/.test(databaseUrl);
 (enabled ? describe : describe.skip)('database-backed demo catalog', () => {
   const ids = { master: randomUUID(), version: randomUUID(), variant: randomUUID(), matching: randomUUID() };
   const a = fixture.catalog[28];
@@ -35,10 +35,6 @@ const databaseUrl =
   let service: DemoCatalogService;
   let previousStage: string | undefined;
   beforeAll(async () => {
-    const url = new URL(databaseUrl);
-    if (!['127.0.0.1', 'localhost'].includes(url.hostname) || url.pathname !== '/demo_training_core') {
-      throw new Error('Catalog tests require the dedicated local demo_training_core database');
-    }
     previousStage = process.env.APP_STAGE;
     process.env.APP_STAGE = 'demo';
     const baseline = new ReplenishmentSeedStep(databaseUrl);

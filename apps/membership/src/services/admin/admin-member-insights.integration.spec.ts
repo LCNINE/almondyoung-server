@@ -399,18 +399,29 @@ describeIfDb('관리자 사람 축 요약·목록 (PostgreSQL 통합)', () => {
   });
 
   describe('면제·조정 기록', () => {
-    it('두 번 조정해도 두 기록이 모두 남고, 원장의 청산 칸은 비어 있다', async () => {
-      const [row] = await db
-        .select()
-        .from(schema.membershipArrears)
-        .where(eq(schema.membershipArrears.userId, arrearsUser))
-        .orderBy(schema.membershipArrears.periodStart)
-        .limit(1);
+    // 위 목록·요약이 읽는 사람들을 바꾸지 않게 미납 한 줄을 가진 사람을 따로 만든다
+    const userId = `it-ins-${run}-adjusted`;
+    let row: { id: string };
 
+    beforeEach(async () => {
+      [row] = await arrearsLine(userId, await contract(userId, { status: 'EXPIRED' }), 9900, [
+        '2026-08-01',
+        '2026-08-31',
+      ]);
+    });
+
+    afterEach(async () => {
+      await client`delete from membership_arrears_adjustments where user_id = ${userId}`;
+      await client`delete from membership_arrears where user_id = ${userId}`;
+      await client`delete from subscription_contract_events where user_id = ${userId}`;
+      await client`delete from subscription_contracts where user_id = ${userId}`;
+    });
+
+    it('두 번 조정해도 두 기록이 모두 남고, 원장의 청산 칸은 비어 있다', async () => {
       expect(await manager.adjustAmount(row.id, 5000, 'admin-a', '부분 입금 확인')).toBe(true);
       expect(await manager.adjustAmount(row.id, 4000, 'admin-b', '추가 입금 확인')).toBe(true);
 
-      const extras = await reader.arrearsDetailExtras(arrearsUser);
+      const extras = await reader.arrearsDetailExtras(userId);
       const history = extras.adjustments.filter((a) => a.arrearsId === row.id);
       expect(history.map((h) => [h.amountBefore, h.amountAfter, h.reason, h.adminId]).sort()).toEqual(
         [
@@ -428,38 +439,20 @@ describeIfDb('관리자 사람 축 요약·목록 (PostgreSQL 통합)', () => {
     });
 
     it('조정 뒤 고객이 갚으면 청산자 칸이 비어 있다', async () => {
-      const [row] = await db
-        .select()
-        .from(schema.membershipArrears)
-        .where(eq(schema.membershipArrears.userId, arrearsUser))
-        .orderBy(schema.membershipArrears.periodStart)
-        .limit(1);
-      await db.transaction((tx) => manager.settleMany(tx as never, arrearsUser, [row.id], 'intent:it-ins'));
+      await db.transaction((tx) => manager.settleMany(tx as never, userId, [row.id], 'intent:it-ins'));
       const [after] = await db.select().from(schema.membershipArrears).where(eq(schema.membershipArrears.id, row.id));
       expect(after.status).toBe('SETTLED');
       expect(after.settledBy).toBeNull();
     });
 
     it('면제는 금액을 0 으로 적은 기록을 남기고, 닫힌 줄은 다시 면제되지 않는다', async () => {
-      const [line] = await arrearsLine(
-        arrearsUser,
-        (
-          await db
-            .select({ id: schema.subscriptionContracts.id })
-            .from(schema.subscriptionContracts)
-            .where(eq(schema.subscriptionContracts.userId, arrearsUser))
-        )[0].id,
-        7000,
-        ['2026-10-01', '2026-10-31'],
-      );
+      expect(await manager.waive(row.id, 'admin-c', '오판정')).toBe(true);
+      expect(await manager.waive(row.id, 'admin-c', '두 번째')).toBe(false);
 
-      expect(await manager.waive(line.id, 'admin-c', '오판정')).toBe(true);
-      expect(await manager.waive(line.id, 'admin-c', '두 번째')).toBe(false);
-
-      const extras = await reader.arrearsDetailExtras(arrearsUser);
-      const history = extras.adjustments.filter((a) => a.arrearsId === line.id);
+      const extras = await reader.arrearsDetailExtras(userId);
+      const history = extras.adjustments.filter((a) => a.arrearsId === row.id);
       expect(history).toHaveLength(1);
-      expect(history[0]).toMatchObject({ action: 'WAIVE', amountBefore: 7000, amountAfter: 0, reason: '오판정' });
+      expect(history[0]).toMatchObject({ action: 'WAIVE', amountBefore: 9900, amountAfter: 0, reason: '오판정' });
     });
   });
 });
