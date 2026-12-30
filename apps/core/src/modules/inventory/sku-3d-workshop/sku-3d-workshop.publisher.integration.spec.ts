@@ -4,11 +4,12 @@ import { ConflictError, ForbiddenError } from '@app/shared';
 import { FileServiceClient } from '../../library/clients/file-service.client';
 import { DbTx, sku3dModels } from '../schema/inventory.schema';
 import { Sku3dModelsManager } from '../sku-3d-models/sku-3d-models.manager';
-import { actor, finishedRevision, seedSku, startWorkshopDb, WorkshopTestDb } from './__support__/workshop-db';
+import { actor, finishedRevision, seedSku, openWorkshopDb, WorkshopTestDb } from './__support__/workshop-db';
 import { Sku3dWorkshopManager } from './sku-3d-workshop.manager';
 import { Sku3dWorkshopPublisher } from './sku-3d-workshop.publisher';
 
-const describeWithPostgres = process.env.REQUIRE_SKU_3D_WORKSHOP_DB === '1' ? describe : describe.skip;
+const DATABASE_URL = process.env.DATABASE_URL;
+const describeWithPostgres = DATABASE_URL ? describe : describe.skip;
 
 describeWithPostgres('SKU 3D workshop approve (PostgreSQL)', () => {
   jest.setTimeout(180_000);
@@ -65,14 +66,13 @@ describeWithPostgres('SKU 3D workshop approve (PostgreSQL)', () => {
   const models = { register, publish } as unknown as Sku3dModelsManager;
 
   beforeAll(async () => {
-    t = await startWorkshopDb();
+    t = openWorkshopDb(DATABASE_URL as string);
     workshops = new Sku3dWorkshopManager(t.dbService, { tenantId: () => 'tenant-a' });
     publisher = new Sku3dWorkshopPublisher(t.dbService, files, models);
   });
 
   afterAll(async () => {
     await t.client.end();
-    await t.container.stop();
   });
 
   beforeEach(() => {

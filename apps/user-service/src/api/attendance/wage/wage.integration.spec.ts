@@ -1,7 +1,5 @@
-import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { DbService } from '@app/db';
 import { BadRequestError, ConflictError, NotFoundError } from '@app/shared';
-import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import { sql } from 'drizzle-orm';
 import { userServiceSchema } from '../../../../database/drizzle/schema';
 import { AttendanceRepository } from '../repositories/attendance.repository';
@@ -10,7 +8,8 @@ import { WageSettlementManager } from './wage-settlement.manager';
 import { WageSettlementReader } from './wage-settlement.reader';
 import { WageRepository } from './wage.repository';
 
-const run = process.env.REQUIRE_ATTENDANCE_DB === '1' ? describe : describe.skip;
+const DATABASE_URL = process.env.DATABASE_URL;
+const run = DATABASE_URL ? describe : describe.skip;
 const master = '00000000-0000-4000-8000-000000000101';
 const first = '00000000-0000-4000-8000-000000000102';
 const second = '00000000-0000-4000-8000-000000000103';
@@ -32,7 +31,6 @@ const WAGE_TABLES = [
 ];
 
 run('attendance wage against PostgreSQL', () => {
-  let container: StartedPostgreSqlContainer;
   let database: DbService<typeof userServiceSchema>;
   let settings: WageSettingsManager;
   let reader: WageSettlementReader;
@@ -59,11 +57,7 @@ run('attendance wage against PostgreSQL', () => {
   };
 
   beforeAll(async () => {
-    container = await new PostgreSqlContainer('postgres:16-alpine').start();
-
-    database = new DbService({ connectionString: container.getConnectionUri() }, userServiceSchema);
-
-    await migrate(database.db, { migrationsFolder: 'apps/user-service/database/drizzle' });
+    database = new DbService({ connectionString: DATABASE_URL as string }, userServiceSchema);
 
     const repository = new WageRepository(database);
     const attendance = new AttendanceRepository(database, staffHolders);
@@ -75,8 +69,6 @@ run('attendance wage against PostgreSQL', () => {
 
   afterAll(async () => {
     await database?.onApplicationShutdown();
-
-    await container?.stop();
   });
 
   beforeEach(async () => {

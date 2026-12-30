@@ -8,11 +8,21 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-APP="${1:?앱 이름이 필요합니다 (core, wallet)}"
+APP="${1:?앱 이름이 필요합니다 (core, membership, user-service, wallet)}"
 shift
+CONFIG="apps/$APP/drizzle.config.ts"
 case "$APP" in
   # 공용 라이브러리의 DB 스펙은 core 스키마로 돈다
   core) SPECS=('apps/core/src/*.spec.ts' 'libs/events/src/*.spec.ts' 'libs/cron-once/src/*.spec.ts') ;;
+  membership)
+    SPECS=('apps/membership/src/*.spec.ts' 'apps/membership/test/*.integration.spec.ts')
+    # 해지 E2E 는 표를 전부 비우므로 이 표시가 있어야 돈다. 여기서는 파일마다 새 DB 라 안전하다
+    export MEMBERSHIP_CANCELLATION_E2E=1
+    ;;
+  user-service)
+    SPECS=('apps/user-service/src/*.spec.ts')
+    CONFIG=apps/user-service/database/drizzle/drizzle.config.ts
+    ;;
   wallet) SPECS=('apps/wallet/src/*.spec.ts') ;;
   *) echo "DB 스펙을 돌릴 수 있게 정리된 앱이 아닙니다: $APP (docs/testing/principles.md)" >&2; exit 1 ;;
 esac
@@ -26,7 +36,7 @@ mapfile -t FILES < <(git grep -l 'DATABASE_URL' -- "${SPECS[@]}" | grep -E -- "$
 # 빈 목록을 넘기면 jest 가 저장소의 모든 스펙을 돌린다
 [ "${#FILES[@]}" -gt 0 ] || { echo "맞는 DB 스펙이 없습니다: $APP '$PATTERN'" >&2; exit 1; }
 
-TEMPLATE="${APP}_spec_template"
+TEMPLATE="${APP//-/_}_spec_template"
 export DB_TEMPLATE_URL="$PG_URL/$TEMPLATE"
 node -e '
   const [url, name] = process.argv.slice(1);
@@ -35,7 +45,7 @@ node -e '
     .then(() => sql.unsafe(`CREATE DATABASE ${name}`))
     .then(() => sql.end());
 ' "$PG_URL" "$TEMPLATE"
-DATABASE_URL="$DB_TEMPLATE_URL" npx drizzle-kit migrate --config "apps/$APP/drizzle.config.ts"
+DATABASE_URL="$DB_TEMPLATE_URL" npx drizzle-kit migrate --config "$CONFIG"
 
 npx jest --testEnvironment ./scripts/jest/db-per-file-environment.js --maxWorkers="${JEST_WORKERS:-2}" \
   --workerIdleMemoryLimit=1500MB --forceExit \

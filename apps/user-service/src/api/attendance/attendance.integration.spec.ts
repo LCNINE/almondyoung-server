@@ -1,6 +1,4 @@
 import { outboundTenantForTesting } from '@app/tenancy';
-import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
-import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import {
   createCheckpointsForTesting,
   PermissionCache,
@@ -31,7 +29,8 @@ import { AttendanceJobsService } from './services/attendance-jobs.service';
 import { AttendanceController } from './controllers/attendance.controller';
 import { REQUIRED_PERMISSIONS_KEY, type JwtPayload } from '@app/authorization';
 
-const run = process.env.REQUIRE_ATTENDANCE_DB === '1' ? describe : describe.skip;
+const DATABASE_URL = process.env.DATABASE_URL;
+const run = DATABASE_URL ? describe : describe.skip;
 const owner = '00000000-0000-4000-8000-000000000001';
 const other = '00000000-0000-4000-8000-000000000002';
 const master = '00000000-0000-4000-8000-000000000003';
@@ -58,7 +57,6 @@ class DatabaseRolePermissionSource extends RolePermissionSource {
 }
 
 run('attendance PostgreSQL transactions', () => {
-  let container: StartedPostgreSqlContainer;
   let database: DbService<typeof userServiceSchema>;
   let repo: AttendanceRepository;
   let service: AttendanceService;
@@ -67,11 +65,7 @@ run('attendance PostgreSQL transactions', () => {
   let permissionCache: PermissionCache;
 
   beforeAll(async () => {
-    container = await new PostgreSqlContainer('postgres:16-alpine').start();
-
-    database = new DbService({ connectionString: container.getConnectionUri() }, userServiceSchema);
-
-    await migrate(database.db, { migrationsFolder: 'apps/user-service/database/drizzle' });
+    database = new DbService({ connectionString: DATABASE_URL as string }, userServiceSchema);
 
     permissionCache = new PermissionCache(
       new DatabaseRolePermissionSource(new RolePermissionsReader(new IamRepository(database))),
@@ -94,8 +88,6 @@ run('attendance PostgreSQL transactions', () => {
 
   afterAll(async () => {
     await database?.onApplicationShutdown();
-
-    await container?.stop();
   });
 
   beforeEach(async () => {

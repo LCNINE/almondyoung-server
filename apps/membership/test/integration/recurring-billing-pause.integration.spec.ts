@@ -22,11 +22,11 @@ import { InvoiceBillingManager } from '../../src/services/billing/invoice-billin
 import { MembershipPolicyService } from '../../src/services/membership-policy.service';
 import { membershipSchema, type MembershipSchema } from '../../src/shared/schemas/entities/schema';
 import * as schema from '../../src/shared/schemas/entities/schema';
+import { ArrearsManager } from '../../src/services/arrears/arrears.manager';
 import { eq, and } from 'drizzle-orm';
 import { addDays, format } from 'date-fns';
-// 실행: `npm run test:membership:integration` (전용 명령이 .env 를 주입하고 --runInBand 로 돈다).
-// 이 스펙은 **바깥 환경**의 DATABASE_URL 만 읽는다 — 스스로 .env 를 읽으면 맨 `npx jest` 에
-// 딸려 들어와, 같은 물리 DB 를 쓰는 다른 통합 스펙과 병렬 워커에서 경쟁한다 (#793).
+// 실행: `npm run test:membership:integration -- recurring-billing-pause`
+// 이 스펙은 **바깥 환경**의 DATABASE_URL 만 읽는다 — 스스로 .env 를 읽으면 맨 `npx jest` 에 딸려 들어온다 (#793).
 // DB 가 없으면 스위트를 건너뛴다 (core·channel-adapter 의 REQUIRE_*_DB 컨벤션과 동일).
 // CI 등 DB 가 반드시 있어야 하는 경로에서는 REQUIRE_MEMBERSHIP_DB=1 로 누락을 실패시킨다.
 const DATABASE_URL = process.env.DATABASE_URL ?? '';
@@ -95,6 +95,7 @@ describeIfDb('Recurring Billing & Pause Integration Tests', () => {
           },
         },
         InvoiceBillingManager,
+        ArrearsManager,
         MembershipPolicyService,
         PauseService,
         PauseReader,
@@ -435,7 +436,9 @@ describeIfDb('Recurring Billing & Pause Integration Tests', () => {
         .select()
         .from(schema.subscriptionContracts)
         .where(eq(schema.subscriptionContracts.userId, testUserId));
-      expect(resumedContract.nextBillingDate).toBe(format(addDays(new Date(originalNextBillingDate!), 10), 'yyyy-MM-dd'));
+      expect(resumedContract.nextBillingDate).toBe(
+        format(addDays(new Date(originalNextBillingDate!), 10), 'yyyy-MM-dd'),
+      );
     });
 
     it('✅ INVOICE 경로 미결 주기는 재개 시 nextBillingDate 를 밀지 않는다(이중 인보이스 방지)', async () => {

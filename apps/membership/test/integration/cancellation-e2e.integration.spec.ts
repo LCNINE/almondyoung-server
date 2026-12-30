@@ -39,6 +39,8 @@ import { AgreementCleanupService } from '../../src/services/subscription/agreeme
 import { BillingOutcomeHandler } from '../../src/services/billing/billing-outcome.handler';
 import { InvoiceOutcomeHandler } from '../../src/services/billing/invoice-outcome.handler';
 import { ArrearsManager } from '../../src/services/arrears/arrears.manager';
+import { BillingNoticeManager } from '../../src/services/billing/billing-notice.manager';
+import { UserContactClient } from '@app/shared';
 import { TermsRulesReader } from '../../src/services/terms/terms-rules.reader';
 import { ConfigService } from '@nestjs/config';
 
@@ -71,11 +73,22 @@ describeE2E('멤버십 해지·환불 E2E', () => {
   const wallet = {
     getRefundability: jest.fn(),
     refundByIntent: jest.fn(),
+    recordSettledManualRefund: jest.fn(),
     terminateBillingMandate: jest.fn(),
     revokeBillingAgreement: jest.fn(),
     createBillingAgreement: jest.fn(),
   };
-  const events = { publishStatusChanged: jest.fn(), saveStatusChanged: jest.fn() };
+  const events = {
+    publishStatusChanged: jest.fn(),
+    saveStatusChanged: jest.fn(),
+    saveBillingAttemptFailed: jest.fn(),
+    saveTerminatedForNonPayment: jest.fn(),
+  };
+  const contacts = {
+    findContacts: jest.fn((userIds: string[]) =>
+      Promise.resolve(new Map(userIds.map((userId) => [userId, { userId, phoneNumber: '01012345678' }]))),
+    ),
+  };
   const invoices = { voidInvoicesForContract: jest.fn(), issueInvoiceForContract: jest.fn() };
 
   beforeAll(async () => {
@@ -109,6 +122,8 @@ describeE2E('멤버십 해지·환불 E2E', () => {
         InvoiceOutcomeHandler,
         ArrearsManager,
         TermsRulesReader,
+        BillingNoticeManager,
+        { provide: UserContactClient, useValue: contacts },
         { provide: ConfigService, useValue: { get: () => undefined } },
         { provide: PaymentClientService, useValue: wallet },
         { provide: MembershipEventPublisher, useValue: events },
@@ -1850,6 +1865,13 @@ describeE2E('멤버십 해지·환불 E2E', () => {
       const result = await service.markManualRefundCompleted(contract.id, 'admin_1', { memo: '계좌 송금 완료' });
 
       expect(result.refundedAmount).toBe(MONTHLY_PRICE);
+      // wallet 이 이 환불을 알아야 현금영수증이 취소된다
+      expect(wallet.recordSettledManualRefund).toHaveBeenCalledTimes(1);
+      expect(wallet.recordSettledManualRefund).toHaveBeenCalledWith(
+        contract.lastPaymentIntentId,
+        MONTHLY_PRICE,
+        contract.id,
+      );
       const after = await loadContract(contract.id);
       expect(after.refundCompleted).toBe(true);
       expect(after.refundCompletedAt).not.toBeNull();
@@ -2007,10 +2029,12 @@ describeE2E('멤버십 해지·환불 E2E', () => {
       wallet.refundByIntent.mockResolvedValue({ status: 'PENDING', refundedAmount: 0 });
       const { userId, contract } = await givenSubscription({ daysSincePeriodStart: 1 });
       await service.cancelSubscription(userId, EMAIL, { reasonCode: 'NOT_USING', cancelType: 'IMMEDIATE_REFUND' });
+      await service.setRefundResolutionSubmitted(contract.id, 'admin_1', true);
 
       await expect(
         service.markManualRefundCompleted(contract.id, 'admin_1', { amount: MONTHLY_PRICE + 1 }),
       ).rejects.toThrow(BadRequestError);
+      expect(wallet.recordSettledManualRefund).not.toHaveBeenCalled();
     });
   });
 

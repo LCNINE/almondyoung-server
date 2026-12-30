@@ -215,9 +215,10 @@ npm run test:admin-web            # admin-web 전용
 (cd native/warehouse-app && npx tsc -b && npx vitest run)  # warehouse-app — native/warehouse-app/** 변경 PR 에 warehouse-app-gates.yml 이 돈다
 npm run test:user-service         # user-service 전용 config
 npm run test:membership           # itdoc (전용 config)
-npm run test:membership:integration  # 실 membership DB (--runInBand 고정)
 npm run test:core:integration:local  # core·libs DB 스펙, 파일마다 새 DB — PR 에 core-db-tests.yml 이 돈다
-npm run test:wallet:integration:local  # wallet DB 스펙, 위와 같은 방식 — PR 에 wallet-db-tests.yml 이 돈다
+npm run test:membership:integration    # membership DB 스펙, 위와 같은 방식 — 아래 둘과 함께 PR 에 app-db-tests.yml 이 돈다
+npm run test:user-service:integration:local
+npm run test:wallet:integration:local
 (cd web/almondyoung-storefront && npx vitest run)  # 스토어프론트 — 변경 PR 에 storefront-unit.yml 이 돈다
 scripts/local/run-medusa-integration.sh            # medusa HTTP 통합 (실 DB+redis)
 scripts/local/run-medusa-integration.sh --modules  # medusa 모듈 통합
@@ -239,7 +240,7 @@ CI 는 `.env` 가 없어 조용했으니 게이트가 못 잡았다. `scripts/je
 **같은 물리 DB 를 쓰는 통합 스펙끼리는 병렬이 안전하지 않다.** 이 저장소의 통합 스펙은
 `delete(schema.x)` 를 WHERE 없이 부르고 `tiers.code` 같은 전역 unique 값을 쓴다 — 스위트
 고유 값을 쓰는 것만으로는 부족하다(WHERE 없는 DELETE 가 그대로 남는다). 그래서 전용
-실행 명령은 **`--runInBand` 를 고정한다.** core·libs·wallet 스펙은 예외다 — `scripts/test/db-tests.sh` 가 파일마다 새 DB 를 준다.
+실행 명령은 **`--runInBand` 를 고정한다.** core·libs·membership·user-service·wallet 스펙은 예외다 — `scripts/test/db-tests.sh` 가 파일마다 새 DB 를 준다.
 
 **`apps/medusa` 통합 스펙은 `npm run test:integration:*` 를 직접 부르면 안 된다.**
 `@medusajs/test-utils` 는 `DATABASE_URL` 이 아니라 `DB_HOST`/`DB_PORT`/`DB_USERNAME`/`DB_PASSWORD`
