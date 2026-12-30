@@ -3,7 +3,9 @@ import { getVersion } from '@tauri-apps/api/app';
 import { useNavigate } from '@tanstack/react-router';
 import { useWarehouse } from '../app/warehouse-context';
 import { useHumanKeys } from '../core/hardware/scan/useScanner';
+import { loadFailed } from '../core/data/loadFailed';
 import { useReceivingReturns } from '../domains/customer-returns/api';
+import { usePrintRequests } from '../domains/outbound/printRequests';
 import { usePutawayRows } from '../stock/putaway';
 import { AccountMenu } from '../station/account/AccountMenu';
 import './ship.css';
@@ -55,6 +57,12 @@ export function ShipHome() {
     '/returns': useReceivingReturns(warehouseId ?? '', { q: '', barcode: '' })
       .data?.total,
   };
+  const prints = usePrintRequests(warehouseId);
+  const printNote = loadFailed(prints)
+    ? 'CS 출력 요청을 확인하지 못했어요'
+    : prints.data?.length
+      ? `CS 출력 요청 ${prints.data.length.toLocaleString('ko-KR')}건`
+      : null;
   const [selected, setSelected] = useState(0);
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
@@ -121,6 +129,11 @@ export function ShipHome() {
                   </span>
                   <span className="text-[15px] text-[#86868b]">{desc}</span>
                 </span>
+                {item.to === '/ship' && printNote && (
+                  <span className="text-[15px] font-semibold text-[#d70015]">
+                    {printNote}
+                  </span>
+                )}
                 {left !== undefined && (
                   <span className="text-[15px] text-[#86868b]">
                     <b className="text-[26px] text-[#1d1d1f]">

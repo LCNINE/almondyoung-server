@@ -41,11 +41,19 @@ const waiting = (lineId: string, skuId: string) => ({
   receivedAt: '2026-12-22T00:00:00.000Z',
 });
 
-function setup(items: unknown[] = [], returns = 0) {
-  const request = async ({ path }: { path: string }) =>
-    path.startsWith('/admin/customer-return-receiving?')
+function setup(
+  items: unknown[] = [],
+  returns = 0,
+  printRequests: () => unknown[] = () => []
+) {
+  const request = async ({ path }: { path: string }) => {
+    if (path.startsWith('/waybill-print-requests/open?'))
+      return printRequests();
+
+    return path.startsWith('/admin/customer-return-receiving?')
       ? { items: [], total: returns }
       : { items, total: items.length, nextCursor: null, truncated: false };
+  };
   const client = { request: request as unknown as ApiClient['request'] };
   const root = createRootRoute();
   const router = createRouter({
@@ -134,6 +142,24 @@ describe('첫 메뉴', () => {
     );
   });
 
+  it('1. 발송은 CS 출력 요청이 있으면 몇 건인지 보인다', async () => {
+    setup([], 0, () => [{}, {}]);
+    const item = await screen.findByRole('button', { name: /발송/ });
+
+    await waitFor(() => expect(item).toHaveTextContent('CS 출력 요청 2건'));
+  });
+
+  it('CS 출력 요청을 읽지 못하면 없는 것처럼 두지 않는다', async () => {
+    setup([], 0, () => {
+      throw new Error('503');
+    });
+    const item = await screen.findByRole('button', { name: /발송/ });
+
+    await waitFor(() =>
+      expect(item).toHaveTextContent('CS 출력 요청을 확인하지 못했어요')
+    );
+  });
+
   it('남은 것이 없으면 그렇게 알린다', async () => {
     setup();
 
@@ -141,6 +167,7 @@ describe('첫 메뉴', () => {
       await screen.findByText('선반에 안 넣은 물건이 없어요')
     ).toBeInTheDocument();
     expect(await screen.findByText('받을 반품이 없어요')).toBeInTheDocument();
+    expect(screen.queryByText(/CS 출력 요청/)).toBeNull();
     expect(screen.getByRole('button', { name: /적치/ })).toHaveTextContent(
       '0건'
     );

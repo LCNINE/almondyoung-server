@@ -10,18 +10,22 @@ import { useWarehouse } from '../app/warehouse-context';
 import { useApiClient } from '../core/data/ApiClientProvider';
 import { localStoragePrefs, type DevicePrefs } from '../core/data/devicePrefs';
 import { errorMessage } from '../core/data/errorMessage';
+import { loadFailed } from '../core/data/loadFailed';
+import { printRaw, type PrintRaw } from '../core/hardware/print/labelPrinter';
 import { useScanEmit, useScanner } from '../core/hardware/scan/useScanner';
 import {
   classifyInspectScan,
   inspectionGateOf,
   isNotFound,
 } from '../domains/outbound/inspection';
+import { usePrintRequests } from '../domains/outbound/printRequests';
 import { fetchShipmentByWaybill } from '../domains/outbound/queries';
 import type { ShipmentByWaybill } from '../domains/outbound/types';
 import { WarehousePicker } from '../domains/warehouse/WarehousePicker';
 import { useWarehouses } from '../domains/warehouse/useWarehouses';
 import { useFeedback } from '../station/feedback/FeedbackProvider';
 import { TONES, type FeedbackKind } from '../station/feedback/tones';
+import { PrintRequestPanel } from '../station/outbound/PrintRequestPanel';
 import type { InspectionBoxEvents } from '../station/outbound/useInspectionBox';
 import {
   ShipBox,
@@ -75,21 +79,32 @@ interface Opened {
 
 export function ShipScreen({
   prefs = localStoragePrefs,
+  print = printRaw,
 }: {
   prefs?: DevicePrefs;
+  print?: PrintRaw;
 }) {
   const { warehouseId } = useWarehouse();
   if (!warehouseId) return <WarehousePicker />;
 
-  return <Ship key={warehouseId} warehouseId={warehouseId} prefs={prefs} />;
+  return (
+    <Ship
+      key={warehouseId}
+      warehouseId={warehouseId}
+      prefs={prefs}
+      print={print}
+    />
+  );
 }
 
 function Ship({
   warehouseId,
   prefs,
+  print,
 }: {
   warehouseId: string;
   prefs: DevicePrefs;
+  print: PrintRaw;
 }) {
   const api = useApiClient();
   const navigate = useNavigate();
@@ -109,6 +124,10 @@ function Ship({
   const voiceRef = useRef(voice);
   voiceRef.current = voice;
   const [input, setInput] = useState('');
+  const prints = usePrintRequests(warehouseId);
+  const printsFailed = loadFailed(prints);
+  const printCount = prints.data?.length ?? 0;
+  const [printsOpen, setPrintsOpen] = useState(false);
   const [scanned, setScanned] = useState(0);
   const [mode, setMode] = useState<ShipMode>('ship');
   const modeRef = useRef(mode);
@@ -401,6 +420,21 @@ function Ship({
             송장삭제
           </ModeTab>
           <span className="flex-1" />
+          {printCount > 0 || printsFailed ? (
+            <button
+              type="button"
+              // 스캐너 끝의 Enter 가 이 단추를 누르지 않게 포커스를 받지 않는다.
+              tabIndex={-1}
+              aria-expanded={printsOpen}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => setPrintsOpen((now) => !now)}
+              className="ship-btn font-semibold text-[#d70015]"
+            >
+              {printsFailed
+                ? 'CS 출력 요청 확인 못 함'
+                : `CS 출력 요청 ${printCount.toLocaleString('ko-KR')}건`}
+            </button>
+          ) : null}
           <AccountMenu
             className="top-[52px] right-0"
             hasWarehouses={false}
@@ -499,6 +533,15 @@ function Ship({
           />
         )}
       </section>
+
+      {/* 닫아도 없애지 않는다 — 보내는 중인 요청의 잠금이 풀리면 같은 송장이 두 장 나온다. */}
+      <div hidden={!printsOpen} className={printsOpen ? 'contents' : undefined}>
+        <PrintRequestPanel
+          warehouseId={warehouseId}
+          prefs={prefs}
+          print={print}
+        />
+      </div>
 
       {alert ? (
         <p
