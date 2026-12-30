@@ -1,0 +1,46 @@
+name: npm ci (node_modules 캐시)
+description: >-
+  잠금 파일이 그대로면 설치가 끝난 node_modules 를 캐시에서 받고, 아니면 npm ci 로 새로 설치해 캐시에 넣는다.
+  setup-node 로 Node 를 먼저 깔아 둔다. setup-node 의 `cache: npm` 은 함께 쓰지 않는다 — 내려받은 압축 파일만 담아 설치 시간이 그대로다.
+
+inputs:
+  dir:
+    description: package-lock.json 이 있는 폴더
+    default: .
+
+runs:
+  using: composite
+  steps:
+    # 정확히 같은 키만 쓴다. 비슷한 캐시를 대신 받으면(restore-keys) 잠금 파일과 다른 패키지로 검사하게 된다.
+    # 네이티브 모듈이 OS·Node 버전에 묶여 있어 둘 다 키에 넣는다.
+    - id: key
+      shell: bash
+      run: |
+        lock=$(sha256sum "$DIR/package-lock.json" | cut -c1-32)
+        echo "key=node-modules-$ImageOS-$RUNNER_ARCH-$(node --version)-${DIR//\//_}-$lock" >> "$GITHUB_OUTPUT"
+      env:
+        DIR: ${{ inputs.dir }}
+
+    # 저장소 안 폴더를 가리키는 패키지(file:packages/…)의 의존성은 그 폴더의 node_modules 에 깔린다
+    - id: cache
+      uses: actions/cache/restore@v4
+      with:
+        key: ${{ steps.key.outputs.key }}
+        path: |
+          ${{ inputs.dir }}/node_modules
+          ${{ inputs.dir }}/packages/*/node_modules
+
+    - if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: npm ci --prefix "$DIR"
+      env:
+        DIR: ${{ inputs.dir }}
+
+    # 작업 끝이 아니라 여기서 저장한다 — 테스트가 남긴 파일이 섞이지 않고, 테스트가 실패해도 다음 실행이 빨라진다
+    - if: steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        key: ${{ steps.key.outputs.key }}
+        path: |
+          ${{ inputs.dir }}/node_modules
+          ${{ inputs.dir }}/packages/*/node_modules

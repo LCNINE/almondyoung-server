@@ -32,13 +32,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: npm
 
       - name: Install root dependencies from lockfile
-        run: npm ci
+        uses: ./.github/actions/npm-ci
 
       - name: Install AdminWeb dependencies from lockfile
-        run: npm ci --prefix apps/admin-web
+        uses: ./.github/actions/npm-ci
+        with:
+          dir: apps/admin-web
 
       - name: Install Chromium and Linux dependencies
         run: npx --no-install playwright-core install --with-deps chromium
