@@ -10,7 +10,7 @@ import { FulfillmentCommandService } from '../services/fulfillment-command.servi
 import { addOrder, seedWorld } from '../stock-allocation/__support__/allocation-world';
 import { ShipHoldManager } from './ship-hold.manager';
 
-const DATABASE_URL = process.env.STOCK_HOLD_TEST_DATABASE_URL;
+const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
 const actor = { id: randomUUID(), roles: ['master'] };
 

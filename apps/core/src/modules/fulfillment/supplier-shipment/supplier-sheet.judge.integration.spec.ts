@@ -673,15 +673,12 @@ describeIfDb('직배 시트 줄 판정 (K3 PR5, PostgreSQL integration)', () => 
     });
   });
 
-  it('입점사 상자가 타지 않는 상태(in_transit)면 프로그래밍 Error — 상자 id 를 담는다', async () => {
+  it('입점사 상자가 타지 않는 상태(planned)면 프로그래밍 Error — 상자 id 를 담는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const supplierId = await seedDirectSupplier(tx);
       const o = await order(tx, supplierId, { dropQtys: [1] });
       await ship(tx, o.supplierBox, 'IT-1');
-      await tx
-        .update(wmsTables.shipments)
-        .set({ status: 'in_transit' })
-        .where(eq(wmsTables.shipments.id, o.supplierBox));
+      await tx.update(wmsTables.shipments).set({ status: 'planned' }).where(eq(wmsTables.shipments.id, o.supplierBox));
       const err = await judge(tx, supplierId, [tracked(o.lines[0], 'IT-1')]).catch((e: unknown) => e);
       expect(err).toBeInstanceOf(Error);
       expect(err).not.toBeInstanceOf(ApplicationException);

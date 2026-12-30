@@ -1,13 +1,3 @@
-// jest moduleNameMapper 는 `@packages/event-contracts/(.*)$` 서브패스만 매핑한다 — bare
-// `@packages/event-contracts` (catalog.module.ts 가 PRODUCT_STREAM 을 이렇게 임포트한다) 는
-// 안 걸려 jest 환경에서 module-not-found 로 죽는다. product-import.manager.spec.ts /
-// product-import-job.manager.spec.ts 와 동일한 우회.
-jest.mock(
-  '@packages/event-contracts',
-  () => ({ PRODUCT_STREAM: { topic: { topic: 'products.events.v1' }, aggregateType: 'Product' } }),
-  { virtual: true },
-);
-
 // 타입체크는 provider export 누락을 못 잡는다(BulkSessionModule 이 ProductsModule 을
 // import 해도 그 module 이 어떤 provider 를 실제로 export 하는지는 컴파일 타임에 안 걸린다
 // — DI 는 런타임 리플렉션이다). 그래서 실제로 Nest 컨테이너를 컴파일해 provider 그래프가
@@ -56,6 +46,7 @@ describeIfDb('BulkSessionModule DI', () => {
     const { ConfigModule } = await import('@nestjs/config');
     const { DbModule } = await import('@app/db');
     const { AuthorizationModule } = await import('@app/authorization');
+    const { appRootStubs } = await import('../../../../platform/testing/app-root-stubs');
     const { mergedSchema } = await import('../../../../platform/database/merged-schema');
     const { CatalogModule } = await import('../../catalog.module');
     const { FormExportService } = await import('./services/form-export.service');
@@ -86,6 +77,7 @@ describeIfDb('BulkSessionModule DI', () => {
           schema: mergedSchema,
         }),
         AuthorizationModule.forAuthOnly(),
+        appRootStubs(),
         CatalogModule,
       ],
     }).compile();

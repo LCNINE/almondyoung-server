@@ -33,9 +33,7 @@ import { RefundsService } from './refunds.service';
  * #1016 36번 PR 1 — 환불 수동 실행·실패 분류·송금 완료·목록을 실 Postgres 로.
  * 외부 PG provider 와 outbox 발행자만 가짜다. 포인트는 진짜 원장(PR 0 의 확정분 원장 키 포함)을 지난다.
  *
- * 실행: 스크래치 DB 에 wallet 마이그레이션 적용 후
- *   DATABASE_URL=postgresql://postgres:<pw>@localhost:5432/wallet_itest REQUIRE_WALLET_DB=1 \
- *     npx jest apps/wallet/src/refunds/refund-settlement.integration.spec.ts
+ * 실행: npm run test:wallet:integration:local -- refund-settlement
  */
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
@@ -573,7 +571,7 @@ describeIfDb('환불 정산 — 수동 실행·실패 분류·송금 완료·목
     const byId = new Map((await rowsOf(s.intentId)).map((r) => [r.id, r.status]));
     expect([byId.get(old), byId.get(young), byId.get(manual), byId.get(bank)]).toEqual(['SUCCEEDED', 'PENDING', 'PENDING', 'FAILED']);
     expect((await rowsOf(s.intentId)).find((r) => r.id === bank)).toMatchObject({ failureCode: 'PROVIDER_EXCEPTION', execution: 'AUTO' });
-    expect(summary.resent).toBeGreaterThanOrEqual(1);
+    expect(summary).toEqual({ scanned: 2, resent: 2 }); // 다시 보낸 토스 1 + 결과 모름으로 내린 무통장 1
   });
 
   it('크론: 다시 보내다 또 끊기면 FAILED·PROVIDER_EXCEPTION — 다음 환불 요청이 같은 행을 되살린다', async () => {

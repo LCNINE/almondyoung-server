@@ -288,7 +288,12 @@ describeIfDb('한 주문만 공급처 직배송 (DB integration)', () => {
       } else {
         await tx
           .update(wmsTables.fulfillmentOrderItems)
-          .set({ allocationExcludePreviousTier: 'normal' })
+          .set({
+            allocationTier: 'hold',
+            allocationExcludePreviousTier: 'normal',
+            allocationExcludedAt: new Date(),
+            allocationExcludeReason: '재고 배정 제외',
+          })
           .where(eq(wmsTables.fulfillmentOrderItems.fulfillmentOrderId, target.fulfillmentOrderId));
       }
 

@@ -29,6 +29,7 @@ const { cancelOrder, capture, requestRefund, refresh, media } = vi.hoisted(
   })
 )
 
+vi.mock("server-only", () => ({}))
 vi.mock("@/lib/api/orders/store-orders", () => ({
   cancelOrderByMedusaId: cancelOrder,
 }))

@@ -13,9 +13,7 @@ import { PointsPaymentProvider } from './points.provider';
  * 확정은 provider 에 승인 결제분 id 를 넘기므로(capture.service.ts captureOneLeg) 사용(REDEEM)은 승인 id 로 쌓인다.
  * provider 를 mock 하지 않는다 — 기존 스펙이 mock 이라 이 결함을 못 잡았다.
  *
- * 실행: 스크래치 DB 에 wallet 마이그레이션 적용 후
- *   DATABASE_URL=postgresql://postgres:<pw>@localhost:5432/wallet_itest REQUIRE_WALLET_DB=1 \
- *     npx jest apps/wallet/src/providers/points/points-refund-leg.integration.spec.ts
+ * 실행: npm run test:wallet:integration:local -- points-refund-leg
  */
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;

@@ -16,6 +16,7 @@ import {
   CUSTOMER_PRINT_FILE_CONTEXT_ID,
   DIGITAL_ASSET_FILE_CONTEXT_ID,
   INBOUND_SHIPMENT_LIST_CONTEXT_ID,
+  INTERIOR_QUOTE_FILE_CONTEXT_ID,
 } from '../database/default-file-contexts';
 import { Upload } from '../shared/types/file.types';
 import { JwtPayload } from '../shared/types/jwt-payload.interface';
@@ -57,6 +58,7 @@ export const CUSTOMER_UPLOAD_CONTEXT_IDS: ReadonlySet<string> = new Set([
   ALMOND_TEMPLATE_FONT_CONTEXT_ID,
   ALMOND_PRINT_FILE_CONTEXT_ID,
   CUSTOMER_PRINT_FILE_CONTEXT_ID,
+  INTERIOR_QUOTE_FILE_CONTEXT_ID,
 ]);
 
 // 직원 = 권한을 하나라도 가진 계정. 고객 역할은 권한을 받지 않는다(user-service 가 역할별 권한 사본에서 고객 역할을 뺀다).

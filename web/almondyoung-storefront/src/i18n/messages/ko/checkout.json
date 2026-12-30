@@ -209,14 +209,10 @@
     "amountMinusWon": "-{amount}원",
     "couponLabel": "쿠폰",
     "notApplicable": "적용 조건 미충족",
-    "available": "사용가능",
-    "availableCount": "사용가능 ({count})",
     "percentDiscount": "{value}% 할인",
     "amountDiscount": "{amount}원 할인",
     "applying": "쿠폰 적용 중...",
     "noCoupons": "사용 가능한 쿠폰이 없습니다",
-    "selectPlaceholder": "쿠폰을 선택해주세요 ({count})",
-    "removeAria": "쿠폰 제거",
     "membershipDiscount": "멤버십 할인",
     "couponDiscount": "쿠폰 할인",
     "directInput": {
@@ -256,6 +252,12 @@
       "claimAndApplyFailed": "쿠폰 발급에 실패했습니다. 잠시 후 다시 시도해주세요.",
       "claimSuccessApplyFailed": "쿠폰이 발급됐지만 현재 장바구니에 적용할 수 없습니다. 쿠폰함에서 확인 후 사용해 주세요."
     },
+    "minOrder": "{amount}원 이상 주문 시",
+    "minOrderRemaining": "{minimum}원까지 {amount}원 남았어요",
+    "noCondition": "조건 없음",
+    "usableCount": "쓸 수 있는 쿠폰 {count}장",
+    "showAll": "쿠폰 전체 보기 ({count})",
+    "selectTitle": "쿠폰 선택",
     "maxCap": "최대 {amount}원",
     "quantityDiscount": "수량 할인"
   },

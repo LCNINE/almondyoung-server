@@ -701,6 +701,19 @@ class ExtractTest(unittest.TestCase):
         self.assertEqual((got[0]['name'], got[0]['phone'], got[0]['total']), ('가게1', '01000000001', '100'))
         self.assertEqual((got[1]['name'], got[1]['phone']), ('', ''))
 
+    def test_extract_accepts_the_header_of_the_screen_download(self):
+        with tempfile.TemporaryDirectory() as d:
+            v = vault.Vault.create(os.path.join(d, 'vault.bin'), 'pw')
+            v.put('C-AAAAAAAAAAAA', '가게1', '01000000001', '2024-03-05')
+            out = io.StringIO()
+            missing = extract.attach(io.StringIO('고객 키,누적\r\nC-AAAAAAAAAAAA,100\r\n'), v, out)
+        self.assertEqual(missing, 0)
+        self.assertEqual(out.getvalue(), '고객 키,누적,name,phone\nC-AAAAAAAAAAAA,100,가게1,01000000001\n')
+
+    def test_extract_refuses_a_list_without_a_code_column(self):
+        with self.assertRaises(ValueError):
+            extract.attach(io.StringIO('이름,누적\n가게1,100\n'), {}, io.StringIO())
+
 
 if __name__ == '__main__':
     unittest.main()

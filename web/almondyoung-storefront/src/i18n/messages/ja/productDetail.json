@@ -176,7 +176,11 @@
     "membershipOnlyPrice": "メンバーシップ会員のみ表示",
     "memberSavings": "メンバーシップ加入で {amount}ウォン節約",
     "membersOnlyTitle": "メンバー限定商品",
-    "membersOnlyDescription": "メンバーシップ会員のみ購入できます"
+    "membersOnlyDescription": "メンバーシップ会員のみ購入できます",
+    "shippingFree": "送料無料",
+    "shippingFlat": "送料 {amount}ウォン",
+    "shippingConditionalFree": "送料 {amount}ウォン（{threshold}ウォン以上の購入で無料）",
+    "shippingPerQuantity": "送料 商品1点あたり {amount}ウォン"
   },
   "qna": {
     "title": "Q&A",

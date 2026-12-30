@@ -1,8 +1,8 @@
 import 'reflect-metadata';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import { OutboundPreparationQueryDto } from '../dto/outbound-preparation.dto';
-import { REQUIRED_PERMISSIONS_KEY } from '@app/authorization';
+import { OutboundPreparationQueryDto, OutboundPreparationSearchDto } from '../dto/outbound-preparation.dto';
+import { createCheckpointsForTesting, PermissionCheckpoints, REQUIRED_PERMISSIONS_KEY } from '@app/authorization';
 import { BadRequestException, ParseUUIDPipe, UnauthorizedException } from '@nestjs/common';
 import { METHOD_METADATA, PATH_METADATA, ROUTE_ARGS_METADATA } from '@nestjs/common/constants';
 import { RequestMethod } from '@nestjs/common';
@@ -19,6 +19,11 @@ describe('OutboundPreparationController', () => {
   const splitManyUnreserved = jest.fn().mockResolvedValue({ succeeded: ['s1'], failed: [] });
   const summarize = jest.fn().mockResolvedValue({ warehouseId: 'w1', buckets: [], awaitingMatchingCount: 0 });
   let controller: OutboundPreparationController;
+  const checkpoints = createCheckpointsForTesting({
+    packer: ['fulfillment.recipient.read'],
+    agent: ['customer.pii.read'],
+    viewer: ['fulfillment.shipment.read'],
+  });
 
   beforeEach(async () => {
     jest.clearAllMocks();
@@ -32,6 +37,10 @@ describe('OutboundPreparationController', () => {
           useValue: { planMany, addManyToBatch, splitManyUnreserved, issueWaybills },
         },
         { provide: OutboundPreparationReader, useValue: { summarize } },
+        {
+          provide: PermissionCheckpoints,
+          useValue: checkpoints,
+        },
       ],
     }).compile();
 
@@ -88,6 +97,47 @@ describe('OutboundPreparationController', () => {
   it('rejects waybill issuance without an actor', () => {
     expect(() => controller.issueWaybills({ shipmentIds: ['s1'] }, 'k', undefined)).toThrow(UnauthorizedException);
     expect(issueWaybills).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['packer', true],
+    ['agent', true],
+    ['viewer', false],
+  ])('검색어는 본문으로 받고, %s 역할의 받는 분 검색 가능 여부는 %s 다', async (role, searchesRecipient) => {
+    await controller.search({ warehouseId: 'w1', keyword: '가나', kind: 'general' }, { userId: 'u1', roles: [role] });
+
+    expect(summarize).toHaveBeenCalledWith(
+      'w1',
+      expect.objectContaining({ kind: 'general', search: { keyword: '가나', searchesRecipient } }),
+      undefined,
+    );
+    expect(Reflect.getMetadata(PATH_METADATA, controller.search)).toBe('outbound-preparation/search');
+    expect(Reflect.getMetadata(METHOD_METADATA, controller.search)).toBe(RequestMethod.POST);
+    expect(Reflect.getMetadata(REQUIRED_PERMISSIONS_KEY, controller.search)).toEqual(['fulfillment.shipment.read']);
+  });
+
+  it('받는 분을 볼 수 있는 사람의 검색을 권한 거절로 기록하지 않는다', async () => {
+    const check = jest.spyOn(checkpoints, 'check');
+
+    await controller.search({ warehouseId: 'w1', keyword: '가나' }, { userId: 'u1', roles: ['packer'] });
+
+    expect(check.mock.results.map(({ value }) => value)).toEqual([true]);
+    check.mockRestore();
+  });
+
+  it.each([
+    [{ keyword: ' 가나 ', channels: ['naver'], holders: ['own'], offset: 200, bucket: 'ready' }, true],
+    [{ keyword: '   ' }, false],
+    [{}, false],
+    [{ keyword: '가'.repeat(101) }, false],
+  ])('검색 본문 %j 의 통과 여부는 %s 다', async (body, ok) => {
+    const dto = plainToInstance(OutboundPreparationSearchDto, {
+      warehouseId: '6b0f1c0e-8a53-4b5e-9d0b-2f8d3f1f4a10',
+      ...body,
+    });
+
+    expect((await validate(dto)).length === 0).toBe(ok);
+    if (ok) expect(dto.keyword).toBe('가나');
   });
 
   it('preserves summary delegation', async () => {

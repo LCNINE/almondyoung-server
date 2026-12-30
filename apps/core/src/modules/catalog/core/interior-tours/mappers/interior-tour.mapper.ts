@@ -17,6 +17,7 @@ export class InteriorTourMapper {
       contactId: row.contactId,
       contactName: row.contactName,
       contactPhone: row.contactPhone,
+      acceptsQuotes: row.contactEmail !== null,
       areaBand: toAreaBand(row.areaBand),
       isPublished: row.isPublished,
       sortOrder: row.sortOrder,
@@ -33,7 +34,13 @@ export class InteriorTourMapper {
   }
 
   static contactToDtoArray(rows: InteriorTourContactRow[]): InteriorTourContactResponseDto[] {
-    return rows.map((row) => ({ id: row.id, name: row.name, phone: row.phone, tourCount: row.tourCount }));
+    return rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      phone: row.phone,
+      email: row.email,
+      tourCount: row.tourCount,
+    }));
   }
 }
 

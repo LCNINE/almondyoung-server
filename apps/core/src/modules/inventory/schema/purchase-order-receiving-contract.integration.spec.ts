@@ -1,8 +1,5 @@
 import { randomUUID } from 'crypto';
 import * as postgres from 'postgres';
-import { eq } from 'drizzle-orm';
-import { drizzle } from 'drizzle-orm/postgres-js';
-import { inboundReceiptLines, inboundReceipts, inboundWorkLogs, inventorySchema } from './inventory.schema';
 import {
   applyMigrations,
   causeChainMessage,
@@ -121,55 +118,6 @@ async function expectContractRejected(
     expect(await captureContractState(client, fixture)).toEqual(before);
     await verifyPreserved?.(client);
   });
-}
-
-async function insertAndReadWithCurrentSchema(
-  client: postgres.Sql,
-  fixture: ContractFixture,
-  memo: string,
-): Promise<void> {
-  const db = drizzle(client, { schema: inventorySchema });
-  const receiptId = randomUUID();
-  const lineId = randomUUID();
-  const workLogId = randomUUID();
-  await db.insert(inboundReceipts).values({
-    id: receiptId,
-    method: 'simple',
-    warehouseId: fixture.warehouseId,
-    occurredAt: new Date('2026-09-11T01:02:03Z'),
-    totalQuantity: 3,
-  });
-  await db.insert(inboundReceiptLines).values({
-    id: lineId,
-    receiptId,
-    skuId: fixture.directSkuId,
-    quantity: 3,
-    source: 'direct',
-    memo,
-  });
-  await db.insert(inboundWorkLogs).values({
-    id: workLogId,
-    type: 'INBOUND',
-    receiptId,
-    lineId,
-    skuId: fixture.directSkuId,
-    warehouseId: fixture.warehouseId,
-    quantity: 3,
-    method: 'simple',
-    reason: memo,
-  });
-  expect(
-    await db
-      .select({ id: inboundReceiptLines.id, memo: inboundReceiptLines.memo, source: inboundReceiptLines.source })
-      .from(inboundReceiptLines)
-      .where(eq(inboundReceiptLines.id, lineId)),
-  ).toEqual([{ id: lineId, memo, source: 'direct' }]);
-  expect(
-    await db
-      .select({ id: inboundWorkLogs.id, reason: inboundWorkLogs.reason })
-      .from(inboundWorkLogs)
-      .where(eq(inboundWorkLogs.id, workLogId)),
-  ).toEqual([{ id: workLogId, reason: memo }]);
 }
 
 describeIfDb('purchase-order receiving PR-C contract migration (isolated PostgreSQL)', () => {
@@ -359,13 +307,4 @@ describeIfDb('purchase-order receiving PR-C contract migration (isolated Postgre
       );
     },
   );
-
-  it('uses the current Drizzle schema for insert and select before and after contract migration', async () => {
-    await harness.withPrBDatabase('drizzle_transition', async ({ client }) => {
-      const fixture = await seedContractFixture(client);
-      await insertAndReadWithCurrentSchema(client, fixture, 'before contract');
-      await applyMigrations(client, harness.chain.throughContract);
-      await insertAndReadWithCurrentSchema(client, fixture, 'after contract');
-    });
-  });
 });

@@ -7,9 +7,7 @@ import { sql } from 'drizzle-orm';
 import { ProductCategoriesService } from '../../catalog/core/categories/categories.service';
 import { ProductMastersService } from '../../catalog/core/products/services/product-masters.service';
 import { ProductVersionsService } from '../../catalog/core/products/services/product-versions.service';
-import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { PostgreSqlContainer, StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import * as postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { ProductModel3dLoader } from '../../catalog/core/products/loaders/product-model3d.loader';
@@ -21,14 +19,15 @@ import { ProductMatchingService } from '../../product-matching/services/product-
 import { MatchingLinkResolver } from '../../product-matching/services/matching-link-resolver';
 import { ProductModel3dProjection } from '../../catalog/core/products/services/product-model3d-projection';
 
-const describeWithPostgres = process.env.REQUIRE_SKU_3D_MODELS_DB === '1' ? describe : describe.skip;
+const DATABASE_URL = process.env.DATABASE_URL;
+const describeWithPostgres = DATABASE_URL ? describe : describe.skip;
 
-// 전용 컨테이너에 최소 연결 테이블과 실제 additive migration을 적용해 로컬 데이터와 격리한다.
 describeWithPostgres('SKU 3D models PostgreSQL integration', () => {
   jest.setTimeout(120_000);
 
-  let container: StartedPostgreSqlContainer;
   let client: postgres.Sql;
+  /** 이 스펙의 관심사가 아닌 FK(보관주체 등)를 건너뛰고 준비 행을 넣는 연결 */
+  let seedClient: postgres.Sql;
   let manager: Sku3dModelsManager;
   let reader: Sku3dModelsReader;
   let mappings: ProductSkuMappingService;
@@ -48,71 +47,11 @@ describeWithPostgres('SKU 3D models PostgreSQL integration', () => {
   let secondSkuId: string;
 
   beforeAll(async () => {
-    container = await new PostgreSqlContainer('postgres:16-alpine').start();
-    client = postgres(container.getConnectionUri(), { max: 8 });
-
-    await client.unsafe(`
-      CREATE TABLE skus (id uuid PRIMARY KEY, is_deleted boolean NOT NULL DEFAULT false, name text, code text);
-      CREATE TABLE product_masters (id uuid PRIMARY KEY, deleted_at timestamp);
-      CREATE TABLE product_master_versions (id uuid PRIMARY KEY, master_id uuid, status text, deleted_at timestamp, updated_at timestamp, draft_owner_id uuid, version integer DEFAULT 1);
-      CREATE TABLE product_variants (id uuid PRIMARY KEY, display_order integer, status text);
-      CREATE TABLE product_master_variants (master_id uuid, version_id uuid, variant_id uuid);
-      CREATE TABLE product_matchings (
-        id uuid PRIMARY KEY DEFAULT gen_random_uuid(), variant_id uuid UNIQUE, master_id uuid, sku_group_id uuid,
-        status text DEFAULT 'matched', priority text DEFAULT 'normal', strategy text DEFAULT 'variant',
-        is_resolved boolean DEFAULT true, pre_stock_sellable boolean DEFAULT true,
-        always_sellable_zero_stock boolean DEFAULT false, created_at timestamptz DEFAULT now(),
-        updated_at timestamptz DEFAULT now()
-      );
-      CREATE TABLE product_variant_sku_links (
-        product_matching_id uuid, sku_id uuid, quantity integer DEFAULT 1, created_at timestamptz DEFAULT now()
-      );
-      CREATE TABLE sales_variant_policies (
-        variant_id uuid PRIMARY KEY, inventory_management boolean DEFAULT false,
-        pre_stock_sellable boolean DEFAULT false, always_sellable_zero_stock boolean DEFAULT false,
-        availability_override varchar(32), coming_soon_date date, restock_date date,
-        restock_approximate boolean DEFAULT false, effective_from timestamptz, effective_to timestamptz,
-        updated_by uuid, updated_at timestamptz DEFAULT now()
-      );
-      CREATE TABLE test_projection_events (sequence serial, file_id text, origin text, reason text, version_id uuid, category_ids jsonb);
-    `);
-    await client.unsafe(readFileSync('apps/core/drizzle/20261029005659_add-sku-3d-models.sql', 'utf8'));
-    await client.unsafe(readFileSync('apps/core/drizzle/20261105020009_sku-3d-model-draft-and-uploader.sql', 'utf8'));
-    // 실제 deleteVersion RETURNING과 카테고리 SELECT가 쓰는 열을 migration snapshot에서 구성한다.
-    const snapshot = JSON.parse(readFileSync('apps/core/drizzle/meta/20261029005659_snapshot.json', 'utf8'));
-
-    for (const tableName of ['product_categories', 'product_master_categories']) {
-      const columns = Object.values(snapshot.tables[`public.${tableName}`].columns) as Array<{
-        name: string;
-        type: string;
-      }>;
-      await client.unsafe(
-        `CREATE TABLE "${tableName}" (${columns.map((column) => `"${column.name}" ${column.type}`).join(', ')})`,
-      );
-    }
-
-    const existing = new Set(['id', 'master_id', 'status', 'deleted_at', 'updated_at', 'draft_owner_id', 'version']);
-    const versionColumns = Object.values(snapshot.tables['public.product_master_versions'].columns) as Array<{
-      name: string;
-      type: string;
-    }>;
-
-    for (const column of versionColumns) {
-      if (existing.has(column.name)) {
-        continue;
-      }
-
-      const type = snapshot.enums[`public.${column.type}`] ? 'text' : column.type;
-      await client.unsafe(`ALTER TABLE product_master_versions ADD COLUMN "${column.name}" ${type}`);
-    }
-
-    await client.unsafe(`
-      ALTER TABLE product_categories ADD PRIMARY KEY (id);
-      ALTER TABLE product_master_categories ADD FOREIGN KEY (master_id) REFERENCES product_masters(id);
-      ALTER TABLE product_master_categories ADD FOREIGN KEY (category_id) REFERENCES product_categories(id);
-      ALTER TABLE product_master_categories ADD FOREIGN KEY (version_id) REFERENCES product_master_versions(id);
-      ALTER TABLE product_variant_sku_links ADD FOREIGN KEY (sku_id) REFERENCES skus(id);
-    `);
+    client = postgres(DATABASE_URL as string, { max: 8, onnotice: () => undefined });
+    seedClient = postgres(DATABASE_URL as string, { max: 1, connection: { session_replication_role: 'replica' } });
+    await client`CREATE TABLE test_projection_events (
+      sequence serial, file_id text, origin text, reason text, version_id uuid, category_ids jsonb
+    )`;
 
     const db = drizzle(client, { schema: wmsSchema });
     const dbService = { db, run: (fn: any) => db.transaction(fn) };
@@ -190,8 +129,12 @@ describeWithPostgres('SKU 3D models PostgreSQL integration', () => {
       {} as any,
       { recalculateAndPublishForVariants: async () => undefined } as any,
       {} as any,
-      { copyMapping: async () => undefined, deleteForVersion: async () => undefined, assertCompatibleWithPrices: async () => undefined } as any,
-      { assertValid: async () => undefined } as any,
+      {
+        copyMapping: async () => undefined,
+        deleteForVersion: async () => undefined,
+        assertCompatibleWithPrices: async () => undefined,
+      } as any,
+      { assertValid: async () => undefined, remapLinkedVariants: async () => [] } as any,
       mappings,
     );
     categories = new ProductCategoriesService(dbService as any, assembler as any, publisher as any);
@@ -240,7 +183,7 @@ describeWithPostgres('SKU 3D models PostgreSQL integration', () => {
 
   afterAll(async () => {
     await client?.end();
-    await container?.stop();
+    await seedClient?.end();
   });
 
   beforeEach(async () => {
@@ -267,10 +210,12 @@ describeWithPostgres('SKU 3D models PostgreSQL integration', () => {
     for (const [order, skuId] of [firstSkuId, secondSkuId].entries()) {
       const variantId = randomUUID();
       const matchingId = randomUUID();
-      await client`INSERT INTO skus (id, is_deleted, name, code) VALUES (${skuId}, false, ${`상품 ${order}`}, ${`SKU-${order}`})`;
-      await client`INSERT INTO product_variants VALUES (${variantId}, ${order}, 'active')`;
-      await client`INSERT INTO product_master_variants VALUES (${masterId}, ${versionId}, ${variantId})`;
-      await client`INSERT INTO product_matchings (id, variant_id) VALUES (${matchingId}, ${variantId})`;
+      await seedClient`INSERT INTO skus (id, is_deleted, name, code) VALUES (${skuId}, false, ${`상품 ${order}`}, ${`SKU-${order}`})`;
+      await client`INSERT INTO product_variants (id, display_order, status) VALUES (${variantId}, ${order}, 'active')`;
+      await client`INSERT INTO product_master_variants (id, master_id, version_id, variant_id)
+        VALUES (${randomUUID()}, ${masterId}, ${versionId}, ${variantId})`;
+      await client`INSERT INTO product_matchings (id, variant_id, status, strategy, is_resolved)
+        VALUES (${matchingId}, ${variantId}, 'matched', 'variant', true)`;
       await client`INSERT INTO product_variant_sku_links (product_matching_id, sku_id) VALUES (${matchingId}, ${skuId})`;
     }
   });
@@ -297,7 +242,9 @@ describeWithPostgres('SKU 3D models PostgreSQL integration', () => {
     await manager.publish(draft.id, actorId);
 
     expect(await selection()).toBe(newFile);
-    expect(await client`SELECT version, status FROM sku_3d_models WHERE sku_id = ${firstSkuId} ORDER BY version`).toEqual([
+    expect(
+      await client`SELECT version, status FROM sku_3d_models WHERE sku_id = ${firstSkuId} ORDER BY version`,
+    ).toEqual([
       { version: old.version, status: 'draft' },
       { version: draft.version, status: 'approved' },
     ]);
@@ -313,9 +260,9 @@ describeWithPostgres('SKU 3D models PostgreSQL integration', () => {
 
     await manager.unpublish(firstSkuId);
 
-    expect(await client`SELECT count(*)::int AS n FROM sku_3d_models WHERE sku_id = ${firstSkuId} AND status = 'approved'`).toEqual([
-      { n: 0 },
-    ]);
+    expect(
+      await client`SELECT count(*)::int AS n FROM sku_3d_models WHERE sku_id = ${firstSkuId} AND status = 'approved'`,
+    ).toEqual([{ n: 0 }]);
     expect(await selection()).toBe(secondFile);
   });
 
@@ -334,7 +281,9 @@ describeWithPostgres('SKU 3D models PostgreSQL integration', () => {
     expect(byProduct.items.map((row) => row.skuName)).toEqual(['상품 1']);
     expect(byUploader.items.map((row) => row.uploadedByLabel)).toEqual(['권우재', '권우재']);
     expect(privateOnes.items.map((row) => row.skuCode)).toEqual(['SKU-1']);
-    expect(paged).toEqual(expect.objectContaining({ total: 3, items: [expect.objectContaining({ skuCode: 'SKU-0' })] }));
+    expect(paged).toEqual(
+      expect.objectContaining({ total: 3, items: [expect.objectContaining({ skuCode: 'SKU-0' })] }),
+    );
   });
 
   it('replaces a disconnected model when a live variant is remapped', async () => {
@@ -377,7 +326,7 @@ describeWithPostgres('SKU 3D models PostgreSQL integration', () => {
   it('serializes model approval with remapping to a previously unlinked SKU', async () => {
     const newSkuId = randomUUID();
     const fileId = randomUUID();
-    await client`INSERT INTO skus (id) VALUES (${newSkuId})`;
+    await seedClient`INSERT INTO skus (id, name, code) VALUES (${newSkuId}, '새 상품', 'SKU-NEW')`;
     const model = await manager.register(newSkuId, { status: 'needs_revision', glbFileId: fileId }, actorId);
     await manager.register(firstSkuId, { status: 'approved', glbFileId: randomUUID() }, actorId);
     const pause = pauseAfterSnapshot();
@@ -606,10 +555,10 @@ describeWithPostgres('SKU 3D models PostgreSQL integration', () => {
   });
   it('rechecks the active target after waiting for a replacement publication', async () => {
     const replacementId = randomUUID();
-    await client`INSERT INTO product_master_versions (id, master_id, status)
-      VALUES (${replacementId}, ${masterId}, 'draft')`;
-    await client`INSERT INTO product_master_variants (master_id, version_id, variant_id)
-      SELECT master_id, ${replacementId}, variant_id FROM product_master_variants WHERE version_id = ${versionId}`;
+    await client`INSERT INTO product_master_versions (id, master_id, status, version)
+      VALUES (${replacementId}, ${masterId}, 'draft', 2)`;
+    await client`INSERT INTO product_master_variants (id, master_id, version_id, variant_id)
+      SELECT gen_random_uuid(), master_id, ${replacementId}, variant_id FROM product_master_variants WHERE version_id = ${versionId}`;
     const file = randomUUID();
     const row = await manager.register(firstSkuId, { status: 'needs_revision', glbFileId: file }, actorId);
     const pause = pauseAfterSnapshot();
@@ -736,8 +685,8 @@ describeWithPostgres('SKU 3D models PostgreSQL integration', () => {
 
   it('allows publication SKU-link foreign keys while a review waits for the product lock', async () => {
     const replacementId = randomUUID();
-    await client`INSERT INTO product_master_versions (id, master_id, status)
-      VALUES (${replacementId}, ${masterId}, 'draft')`;
+    await client`INSERT INTO product_master_versions (id, master_id, status, version)
+      VALUES (${replacementId}, ${masterId}, 'draft', 2)`;
     const row = await manager.register(firstSkuId, { status: 'needs_revision', glbFileId: randomUUID() }, actorId);
     let reached!: () => void;
     let release!: () => void;
@@ -755,7 +704,7 @@ describeWithPostgres('SKU 3D models PostgreSQL integration', () => {
 
         // 실제 공개 경로도 상품을 잠근 뒤 기존 실물 SKU에 새 매칭 링크를 INSERT한다.
         await tx.execute(sql`INSERT INTO product_variant_sku_links (product_matching_id, sku_id)
-        VALUES (${randomUUID()}, ${firstSkuId})`);
+        SELECT product_matching_id, ${firstSkuId} FROM product_variant_sku_links WHERE sku_id = ${secondSkuId}`);
       });
 
     const publish = lifecycle.publishVersion(replacementId, actorId);

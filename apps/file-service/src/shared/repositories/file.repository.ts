@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { InjectTypedDb } from '@app/db/decorators';
 import { DbService } from '@app/db';
 import { fileServiceSchema, uploads } from '../../database/schema';
-import { eq } from 'drizzle-orm';
+import { and, asc, eq, lt } from 'drizzle-orm';
 import { NewUpload, UpdateUpload } from '../types/file.types';
 
 type FileServiceDb = typeof fileServiceSchema;
@@ -26,6 +26,15 @@ export class FileRepository {
   async findById(id: string) {
     const [file] = await this.db.select().from(uploads).where(eq(uploads.id, id)).limit(1);
     return file;
+  }
+
+  async findCreatedBefore(contextId: string, before: Date, limit: number) {
+    return this.db
+      .select()
+      .from(uploads)
+      .where(and(eq(uploads.contextId, contextId), lt(uploads.createdAt, before)))
+      .orderBy(asc(uploads.createdAt))
+      .limit(limit);
   }
 
   async updateStatus(id: string, status: string, additionalData?: UpdateUpload) {

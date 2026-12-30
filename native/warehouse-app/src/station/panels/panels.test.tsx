@@ -74,6 +74,7 @@ describe('AttentionPanel', () => {
           { kind: 'cancel', shipmentId: 's-1', trackingNo: '910026121591' },
           { kind: 'short', shipmentId: 's-2', trackingNo: '910026121594' },
           { kind: 'refill', count: 2 },
+          { kind: 'print', count: 3 },
         ]}
         onGo={onGo}
       />
@@ -86,6 +87,11 @@ describe('AttentionPanel', () => {
     expect(rows[2]).toHaveTextContent('모자란 상품 채우기 2건');
     expect(
       within(rows[2]).getByRole('link', { name: '채우러 가기' })
+    ).toHaveAttribute('href', '/outbound');
+
+    expect(rows[3]).toHaveTextContent('CS 출력 요청 3건');
+    expect(
+      within(rows[3]).getByRole('link', { name: '뽑으러 가기' })
     ).toHaveAttribute('href', '/outbound');
 
     await user.click(

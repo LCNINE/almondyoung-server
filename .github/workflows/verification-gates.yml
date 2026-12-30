@@ -25,7 +25,7 @@ concurrency:
   group: verification-gates-${{ github.ref }}
   cancel-in-progress: true
 
-# 한 job 에 다 넣으면 느린 러너에서 20분 제한을 넘는다. 타입 검사와 jest 를 나누고 jest 는 두 조각으로 돌린다.
+# 한 job 에 다 넣으면 느린 러너에서 20분 제한을 넘는다. 타입 검사와 jest 를 나누고 jest 는 네 조각으로 돌린다.
 jobs:
   types:
     runs-on: ubuntu-latest
@@ -36,10 +36,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: npm
 
       - name: Install
-        run: npm ci
+        uses: ./.github/actions/npm-ci
 
       # 루트 jest 는 `apps/admin-web/src/**/*.spec.ts` 를 **포함**하는데 루트 `npm ci` 는
       # admin-web 의존성을 깔지 않는다. 그래서 admin-web 전용 패키지를 참조하는 spec 이
@@ -50,15 +49,21 @@ jobs:
       # 09-09 `sonner`(#743 B). 매번 인스턴스만 고쳐서 재발했으므로 여기서 부류를 막는다.
       # 이 한 줄이면 CI 의 모듈 해석 조건이 로컬과 같아진다.
       - name: Install admin-web deps
-        run: npm ci --prefix apps/admin-web
+        uses: ./.github/actions/npm-ci
+        with:
+          dir: apps/admin-web
 
       - name: Install wallet-web deps
-        run: npm ci --prefix apps/wallet-web
+        uses: ./.github/actions/npm-ci
+        with:
+          dir: apps/wallet-web
 
       # Core HTTP 통합 spec 이 실제 native client/runner 와 fake-indexeddb 를 사용한다.
       # 타입 검사와 Jest 의 모듈 로딩 모두 native 패키지 의존성이 필요하다.
       - name: Install warehouse-app deps
-        run: npm ci --prefix native/warehouse-app
+        uses: ./.github/actions/npm-ci
+        with:
+          dir: native/warehouse-app
 
       # spec 을 포함한 전 범위 타입 검사. 기준선은 에러 0 이다.
       - name: Type check
@@ -77,28 +82,33 @@ jobs:
       # 한 조각이 실패해도 나머지 조각의 실패까지 본다
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: npm
 
       - name: Install
-        run: npm ci
+        uses: ./.github/actions/npm-ci
 
       # 앱 의존성까지 까는 까닭은 위 types job 의 주석과 같다
       - name: Install admin-web deps
-        run: npm ci --prefix apps/admin-web
+        uses: ./.github/actions/npm-ci
+        with:
+          dir: apps/admin-web
 
       - name: Install wallet-web deps
-        run: npm ci --prefix apps/wallet-web
+        uses: ./.github/actions/npm-ci
+        with:
+          dir: apps/wallet-web
 
       - name: Install warehouse-app deps
-        run: npm ci --prefix native/warehouse-app
+        uses: ./.github/actions/npm-ci
+        with:
+          dir: native/warehouse-app
 
       # DB 를 요구하는 통합 스펙은 describeIfDb / REQUIRE_*_DB 가드로 자동 skip 된다.
       - name: Unit tests
-        run: npx jest --ci --silent --shard=${{ matrix.shard }}/2
+        run: npx jest --ci --silent --shard=${{ matrix.shard }}/4

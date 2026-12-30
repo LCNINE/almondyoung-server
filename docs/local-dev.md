@@ -395,9 +395,7 @@ npm run test:core:integration:local                       # 전체 integration
 npm run test:core:integration:local -- receive.integration  # 특정 패턴만
 ```
 
-⚠️ 패턴 없이 맨 커맨드로 돌리면 `*.integration.spec.ts` 전체가 매칭되는데, 여기엔 core 가 아닌 다른 앱(membership/wallet/channel-adapter 등)의 스펙도 걸린다 — 그 스펙들은 각자의 논리 DB 를 기대하므로 core DB 로 돌리면 실패한다. 항상 좁히는 패턴(예: `-- golden-path.integration`)을 붙일 것.
-
-러너(`scripts/local/test-core-integration-local.sh`)가 compose postgres 기동 → core 마이그레이션 → jest(`--runInBand`)를 한 번에 한다. 대부분의 spec 은 **rollback-only**(케이스를 tx 로 감싸고 끝에 `Rollback` throw)라 DB 를 더럽히지 않고 Kafka 도 불필요(outbox 는 mock).
+러너는 compose postgres 를 띄우고 마이그레이션이 끝난 템플릿 DB 를 만든 뒤, **스펙 파일마다 그 복사본을 하나씩** 준다(`scripts/test/db-tests.sh core`, CI `core-db-tests.yml` 과 같은 스크립트). 로컬 `core` DB 는 건드리지 않고, 파일끼리 데이터를 보지 못해 동시에 돌려도 된다. 대부분의 spec 은 **rollback-only**(케이스를 tx 로 감싸고 끝에 `Rollback` throw)이고 Kafka 도 불필요하다(outbox 는 mock). membership(`npm run test:membership:integration`)·user-service(`npm run test:user-service:integration:local`)·wallet(`npm run test:wallet:integration:local`)도 같은 방식으로 돈다.
 
 **새 통합 테스트 작성 레시피** — `inventory-command.service.receive.integration.spec.ts` 를 템플릿으로:
 
@@ -410,7 +408,7 @@ npm run test:core:integration:local -- receive.integration  # 특정 패턴만
 
 ### Outbound V2 release suite
 
-Outbound V2의 17개 대표 흐름, barrier 기반 동시성 경합, migration rehearsal은 실제 Core PostgreSQL을 사용한다. Docker daemon과 루트 `compose.yml`의 `postgres`가 필요하며 테스트는 반드시 serial(`--runInBand`)로 실행한다. 시간 지연에 기대는 sleep은 사용하지 않고 각 경합 지점의 lock/barrier가 양쪽 작업의 진입을 확인한다.
+Outbound V2의 17개 대표 흐름, barrier 기반 동시성 경합, migration rehearsal은 실제 Core PostgreSQL을 사용한다. Docker daemon과 루트 `compose.yml`의 `postgres`가 필요하다. 파일마다 DB 가 따로라 파일끼리는 겹쳐 돌아도 된다. 시간 지연에 기대는 sleep은 사용하지 않고 각 경합 지점의 lock/barrier가 양쪽 작업의 진입을 확인한다.
 
 ```bash
 # compose 기동 + Core migration + 모든 outbound-v2 DB suite

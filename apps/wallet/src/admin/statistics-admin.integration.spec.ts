@@ -20,11 +20,9 @@ import { StatisticsAdminService } from './statistics-admin.service';
 /**
  * 수수료·멤버십 수입 집계를 실 Postgres 로 검증한다 — 검증 대상이 KST 날짜 변환과
  * 조인·그룹핑 SQL 자체다. 기간을 미래(2031-03)로 격리해 기존 데이터와 겹치지 않게 하고
- * 끝나면 시드를 지운다. 빈 스크래치 DB 사용 권장.
+ * 끝나면 시드를 지운다.
  *
- * 실행: 스크래치 DB 에 wallet 마이그레이션 적용 후
- *   DATABASE_URL=postgresql://postgres:postgres@localhost:5432/wallet_itest \
- *     npx jest --testPathPattern="statistics-admin.integration"
+ * 실행: npm run test:wallet:integration:local -- statistics-admin
  */
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
@@ -251,6 +249,15 @@ describeIfDb('StatisticsAdminService (실 Postgres)', () => {
       },
     ]);
 
+    // CARD 요율은 3/11 에 290bp → 250bp 로 바뀐다. TOSS 는 일부러 비워 둔다
+    for (const rate of [
+      { feeRateBp: 290, effectiveFrom: '2031-03-01' },
+      { feeRateBp: 250, effectiveFrom: '2031-03-11' },
+    ]) {
+      const { id } = await service.createFeeRate({ methodType: 'CARD', ...rate });
+      createdFeeRateIds.push(id);
+    }
+
     await db.insert(billingMethods).values([{ id: billingMethodId, userId: 'itest-user', providerType: 'CMS' }]);
 
     const invoiceBase = {
@@ -321,29 +328,30 @@ describeIfDb('StatisticsAdminService (실 Postgres)', () => {
     await sql?.end();
   });
 
-  it('요율 CRUD — 등록·중복 거절·삭제·목록', async () => {
-    const first = await service.createFeeRate({ methodType: 'CARD', feeRateBp: 290, effectiveFrom: '2031-03-01' });
+  it('요율 CRUD — 등록·중복 거절·목록·삭제', async () => {
+    const rate = { methodType: 'NICEPAY' as const, feeRateBp: 290, effectiveFrom: '2031-03-01' };
+    const first = await service.createFeeRate(rate);
     createdFeeRateIds.push(first.id);
     const second = await service.createFeeRate({
-      methodType: 'CARD',
+      ...rate,
       feeRateBp: 250,
       effectiveFrom: '2031-03-11',
       memo: '인하 협상',
     });
     createdFeeRateIds.push(second.id);
 
-    await expect(
-      service.createFeeRate({ methodType: 'CARD', feeRateBp: 300, effectiveFrom: '2031-03-01' }),
-    ).rejects.toBeInstanceOf(ConflictException);
+    await expect(service.createFeeRate({ ...rate, feeRateBp: 300 })).rejects.toBeInstanceOf(ConflictException);
 
-    const list = await service.listFeeRates();
-    const mine = list.items.filter((item) => createdFeeRateIds.includes(item.id));
-    expect(mine).toHaveLength(2);
+    const listed = async () => (await service.listFeeRates()).items.filter((item) => item.methodType === 'NICEPAY');
     // 같은 결제수단 안에서 적용일 내림차순
-    expect(mine[0].feeRateBp).toBe(250);
-    expect(mine[0].memo).toBe('인하 협상');
+    expect((await listed()).map((item) => [item.id, item.feeRateBp, item.memo])).toEqual([
+      [second.id, 250, '인하 협상'],
+      [first.id, 290, null],
+    ]);
 
-    await expect(service.deleteFeeRate(randomUUID())).rejects.toBeInstanceOf(NotFoundException);
+    await service.deleteFeeRate(first.id);
+    expect((await listed()).map((item) => item.id)).toEqual([second.id]);
+    await expect(service.deleteFeeRate(first.id)).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it('수수료 요약 — KST 경계·시점 요율·미설정 분리·환불 (손계산 대조)', async () => {

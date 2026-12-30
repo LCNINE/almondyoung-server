@@ -41,7 +41,7 @@ import { BillingReader } from '../../src/services/billing/billing.reader';
 import { InvoiceBillingManager } from '../../src/services/billing/invoice-billing.manager';
 import { BillingOutcomeHandler } from '../../src/services/billing/billing-outcome.handler';
 
-// 실행: dotenv -e apps/membership/.env -- npx jest apps/membership/test/integration/grant-takeover --runInBand
+// 실행: npm run test:membership:integration -- grant-takeover
 // 바깥 환경의 DATABASE_URL 만 읽는다. 스스로 .env 를 읽으면 기본 게이트에 딸려 들어온다.
 const DATABASE_URL = process.env.DATABASE_URL ?? '';
 if (process.env.REQUIRE_MEMBERSHIP_DB === '1' && !DATABASE_URL) {
@@ -161,16 +161,11 @@ describeIfDb('임시 이용권 이어받기 (실 DB)', () => {
     contextReader = module.get(CancellationContextReader);
     billingOutcome = module.get(BillingOutcomeHandler);
 
-    // 로컬 DB 의 기존 요금제를 읽기만 한다 (월간 30일). 없으면 이 스펙은 돌 수 없다.
-    const [row] = await db.db
-      .select({ plan: schema.plan, tier: schema.tiers })
-      .from(schema.plan)
-      .innerJoin(schema.tiers, eq(schema.plan.tierId, schema.tiers.id))
-      .where(and(eq(schema.plan.durationDays, 30), eq(schema.plan.isActive, true), eq(schema.tiers.code, 'MEMBERSHIP')))
-      .limit(1);
-    if (!row) throw new Error('MEMBERSHIP 월간 활성 플랜이 로컬 DB 에 없다.');
-    plan = row.plan;
-    tier = row.tier;
+    [tier] = await db.db.insert(schema.tiers).values({ code: 'MEMBERSHIP', priorityLevel: 1 }).returning();
+    [plan] = await db.db
+      .insert(schema.plan)
+      .values({ tierId: tier.id, price: 4990, durationDays: 30, trialDays: 0, isActive: true })
+      .returning();
   }, 60000);
 
   beforeEach(() => {

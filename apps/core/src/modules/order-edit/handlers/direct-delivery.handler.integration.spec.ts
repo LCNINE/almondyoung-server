@@ -14,7 +14,6 @@ import {
 } from '../../fulfillment/services/__support__';
 import { canonicalFulfillmentRequestHash } from '../../fulfillment/services/fulfillment-command.service';
 import { SupplierTrackingInUseError } from '../../fulfillment/supplier-shipment/supplier-shipment.errors';
-import { DirectDeliveryNotEligibleError } from '../../fulfillment/supplier-shipment/one-order-direct/one-order-direct.errors';
 import {
   addOrder,
   addSku,
@@ -26,6 +25,7 @@ import { wireDirectKernels } from '../__support__/direct-kernel-wiring';
 import { wireOrderEdit } from '../__support__/order-edit-wiring';
 import { seedSupplier } from '../__support__/supplier-fixture';
 import { OrderEditTargetReader } from '../order-edit-target.reader';
+import { OrderEditRefusedError } from '../order-edit.errors';
 import { DirectDeliveryEditHandler } from './direct-delivery.handler';
 import { resendOutcome } from '../__support__/resend-outcome';
 
@@ -482,7 +482,7 @@ describeIfDb('DirectDeliveryEditHandler', () => {
           'k-dd-held-rollback',
           MASTER,
         ),
-      ).rejects.toBeInstanceOf(DirectDeliveryNotEligibleError);
+      ).rejects.toBeInstanceOf(OrderEditRefusedError);
       expect((await liveBoxesOfOrder(tx, two.salesOrderId)).length).toBe(before);
       expect(await splitOps(tx, 'k-dd-held-rollback')).toHaveLength(0);
       expect(await amendmentsOf(tx, two.salesOrderId)).toHaveLength(0);

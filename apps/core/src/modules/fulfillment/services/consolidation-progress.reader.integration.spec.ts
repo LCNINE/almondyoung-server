@@ -104,7 +104,7 @@ describeIfDb('ConsolidationProgressReader (DB integration)', () => {
       await p.voidWaybill();
       await tx
         .update(wmsTables.outboundBatchWorkItems)
-        .set({ status: 'excluded' })
+        .set({ status: 'excluded', exclusionReason: '합포장' })
         .where(eq(wmsTables.outboundBatchWorkItems.id, workItem.id));
       await consolidation.resumePending(p.operationId, tx);
 

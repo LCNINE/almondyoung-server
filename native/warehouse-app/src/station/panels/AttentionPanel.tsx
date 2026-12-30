@@ -85,6 +85,25 @@ export function AttentionPanel({
               </PanelLink>
             }
           />
+        ) : item.kind === 'print' ? (
+          <PanelRow
+            key="print"
+            title={
+              item.count === null
+                ? 'CS 출력 요청을 확인하지 못했어요'
+                : `CS 출력 요청 ${item.count}건`
+            }
+            sub={
+              item.count === null
+                ? '출고 화면에서 다시 확인해 주세요'
+                : '송장을 다시 뽑아 달라고 했어요'
+            }
+            action={
+              <PanelLink to="/outbound" primary={i === 0} onGo={onGo}>
+                {item.count === null ? '확인하러 가기' : '뽑으러 가기'}
+              </PanelLink>
+            }
+          />
         ) : (
           <PanelRow
             key={item.shipmentId}

@@ -132,12 +132,13 @@ file-service의 물리 파기는 soft delete 후 최소 14일의 기존 유예�
 
 저장소 루트에서 Node 22와 Yarn을 사용한다.
 각 명령을 순서대로 실행하며 Jest나 Testcontainers를 병렬로 띄우지 않는다.
-아래 DB 통합 테스트는 Docker와 `REQUIRE_ATTENDANCE_DB=1`이 필요하며 자체 PostgreSQL 컨테이너를 사용한다.
+user-service DB 통합 테스트는 로컬 compose PostgreSQL 에 파일마다 새 DB 를 만들어 돈다. notification 것은 Docker와 `REQUIRE_ATTENDANCE_DB=1`이 필요하며 자체 PostgreSQL 컨테이너를 사용한다.
 플래그 없이 실행해 건너뛴 통합 테스트는 통과 증거로 기록하지 않는다.
 
 ```sh
 corepack yarn jest --runInBand packages/domain-types/attendance.spec.ts apps/user-service/src/api/attendance apps/ai/src/attendance apps/notification/src/web-push apps/admin-web/src/features/attendance
-REQUIRE_ATTENDANCE_DB=1 corepack yarn jest --runInBand apps/user-service/src/api/attendance/attendance.integration.spec.ts apps/notification/src/web-push/services/web-push.integration.spec.ts
+npm run test:user-service:integration:local -- attendance
+REQUIRE_ATTENDANCE_DB=1 corepack yarn jest --runInBand apps/notification/src/web-push/services/web-push.integration.spec.ts
 corepack yarn jest --runInBand apps/file-service/src/access libs/authorization/src/guards/internal-key.guard.spec.ts
 corepack yarn --cwd apps/admin-web type-check
 corepack yarn eslint apps/admin-web/src/features/attendance apps/admin-web/src/app/attendance apps/admin-web/src/lib/api/domains/attendance

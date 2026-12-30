@@ -1,7 +1,15 @@
 // @vitest-environment jsdom
 import { act, createElement } from "react"
 import { createRoot, type Root } from "react-dom/client"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest"
 import {
   getAdminAlmondTemplate,
   getAlmondTemplate,
@@ -107,6 +115,11 @@ const flush = async () => {
 }
 
 let resolveTemplate: (value: { design: unknown }) => void
+
+// 저장할 때 처음 불러오는 모듈이다. 가짜 시계는 실제 로딩을 기다리지 않으므로 미리 불러 둔다
+beforeAll(async () => {
+  await import("react-dom/server")
+})
 
 beforeEach(() => {
   vi.useFakeTimers()

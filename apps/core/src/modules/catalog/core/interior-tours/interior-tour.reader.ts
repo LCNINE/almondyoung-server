@@ -6,11 +6,17 @@ import { type PimSchema, pimSchema } from '../../schema/catalog.schema';
 import { DbTransaction } from '../../catalog.types';
 import { InteriorTourEntity } from '../../schema/catalog.schema.types';
 
-export type InteriorTourRow = InteriorTourEntity & { categoryName: string };
+export type InteriorTourRow = InteriorTourEntity & { categoryName: string; contactEmail: string | null };
 
 export type InteriorTourCategoryRow = { id: string; name: string; sortOrder: number; tourCount: number };
 
-export type InteriorTourContactRow = { id: string; name: string; phone: string; tourCount: number };
+export type InteriorTourContactRow = {
+  id: string;
+  name: string;
+  phone: string;
+  email: string | null;
+  tourCount: number;
+};
 
 const { interiorTours, interiorTourCategories, interiorTourContacts } = pimSchema;
 
@@ -114,6 +120,7 @@ export class InteriorTourReader {
             id: interiorTourContacts.id,
             name: interiorTourContacts.name,
             phone: interiorTourContacts.phone,
+            email: interiorTourContacts.email,
             tourCount: sql<number>`count(${interiorTours.id})::int`,
           })
           .from(interiorTourContacts)
@@ -177,6 +184,7 @@ export class InteriorTourReader {
         categoryName: interiorTourCategories.name,
         contactName: interiorTourContacts.name,
         contactPhone: interiorTourContacts.phone,
+        contactEmail: interiorTourContacts.email,
       })
       .from(interiorTours)
       .innerJoin(interiorTourCategories, eq(interiorTourCategories.id, interiorTours.categoryId))
@@ -189,6 +197,7 @@ export class InteriorTourReader {
       categoryName: row.categoryName,
       contactName: row.contactName,
       contactPhone: row.contactPhone,
+      contactEmail: row.contactEmail,
     }));
   }
 }

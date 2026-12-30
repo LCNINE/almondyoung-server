@@ -21,25 +21,44 @@ import { wireLogistics } from '../fulfillment/services/__support__';
 import { ReplenishmentSuggestionService } from '../inventory/replenishment/suggestion/replenishment-suggestion.service';
 import { DemoReplenishmentManager } from './demo-replenishment.manager';
 import { parseDemoReplenishmentRequest } from './demo-replenishment.input';
+import { ReplenishmentSeedStep } from '../../../../../scripts/seeding/steps/replenishment.seed-step';
+import { DemoLogisticsSeedStep } from '../../../../../scripts/seeding/steps/demo-logistics.seed-step';
 
-const enabled = process.env.REQUIRE_DEMO_CATALOG_DB === '1';
-const databaseUrl =
-  process.env.DEMO_CATALOG_DATABASE_URL ?? 'postgres://postgres:postgres@127.0.0.1:55435/demo_training_core';
+jest.mock('../../../../../scripts/seeding/lib/logger', () => ({
+  Logger: class {
+    step() {}
+    success() {}
+    error(message: string) {
+      throw new Error(message);
+    }
+  },
+}));
+
+// 데모 시드를 통째로 넣으므로 버려도 되는 DB 에서만 돈다
+const databaseUrl = process.env.DATABASE_URL ?? '';
+const enabled = /\/demo_training_scratch/.test(databaseUrl);
 (enabled ? describe : describe.skip)('demo replenishment generation with real policy and database', () => {
   let client: ReturnType<typeof postgres>;
   let db: DbService<typeof inventorySchema>;
   let manager: DemoReplenishmentManager;
   let reader: ReplenishmentSuggestionReader;
-  const ids = Array.from({ length: 9 }, () => randomUUID());
+  /** 테스트마다 새로 만드는, 수요·거래 이력이 없는 SKU */
+  let ids: string[] = [];
   const actor = randomUUID();
   const holder = '019f1009-0900-7000-a000-000000000900';
   const supplier = '019f1008-0001-7000-a000-000000000001';
   const priorEnv = { ...process.env };
   beforeAll(async () => {
-    const url = new URL(databaseUrl);
-    if (url.hostname !== '127.0.0.1' || url.pathname !== '/demo_training_core')
-      throw new Error('Dedicated local DB only');
     Object.assign(process.env, { APP_STAGE: 'demo', DEMO_CONSOLE_ENABLED: 'true', EXTERNAL_INTEGRATIONS_MODE: 'mock' });
+    // 보관주체·공급처·창고·보충 기준은 데모 시드가 만든다
+    for (const step of [new ReplenishmentSeedStep(databaseUrl), new DemoLogisticsSeedStep(databaseUrl)]) {
+      try {
+        const result = await step.apply();
+        if (!result.success) throw new Error(JSON.stringify(result));
+      } finally {
+        await step.dispose();
+      }
+    }
     client = postgres(databaseUrl, { max: 1 });
     db = new DbService({ connectionString: databaseUrl }, inventorySchema);
     const transfer = new WarehouseTransferReader(db);
@@ -68,20 +87,25 @@ const databaseUrl =
       new ReplenishmentSettingsReader(db),
       new ReplenishmentSuggestionService(db, reader),
     );
+  });
+  beforeEach(async () => {
+    ids = Array.from({ length: 9 }, () => randomUUID());
     for (const id of ids) {
       await client`INSERT INTO skus (id,holder_id,code,name,moq) VALUES (${id},${holder},${'REAL-' + id},'실제 상품 시연 후보',6)`;
       await client`INSERT INTO sku_suppliers(sku_id,supplier_id) VALUES (${id},${supplier})`;
       await client`INSERT INTO sku_barcodes(sku_id,barcode,is_primary,packing_unit) VALUES (${id},${'BAR-' + id},true,4)`;
     }
   });
+  afterEach(async () => {
+    await client`DELETE FROM sku_demand_daily WHERE sku_id IN ${client(ids)}`;
+    await client`DELETE FROM sku_demand_profiles WHERE sku_id IN ${client(ids)}`;
+    await client`DELETE FROM replenishment_sku_overrides WHERE sku_id IN ${client(ids)}`;
+    await client`DELETE FROM purchase_order_lines WHERE sku_id IN ${client(ids)}`;
+    await client`DELETE FROM skus WHERE id IN ${client(ids)}`;
+  });
   afterAll(async () => {
     process.env = priorEnv;
     if (client) {
-      await client`DELETE FROM sku_demand_daily WHERE sku_id IN ${client(ids)}`;
-      await client`DELETE FROM sku_demand_profiles WHERE sku_id IN ${client(ids)}`;
-      await client`DELETE FROM replenishment_sku_overrides WHERE sku_id IN ${client(ids)}`;
-      await client`DELETE FROM purchase_order_lines WHERE sku_id IN ${client(ids)}`;
-      await client`DELETE FROM skus WHERE id IN ${client(ids)}`;
       await client.end();
     }
     if (db) await db.onApplicationShutdown();
@@ -191,7 +215,6 @@ const databaseUrl =
       { default_cover_days: number }[]
     >`SELECT default_cover_days FROM replenishment_settings WHERE key='default'`;
     await client`UPDATE replenishment_settings SET default_cover_days=100000 WHERE key='default'`;
-    await client`UPDATE skus SET moq=6 WHERE id=${ids[4]}`;
     try {
       await expect(
         manager.prepare(
@@ -208,6 +231,10 @@ const databaseUrl =
     }
   });
   it('stops suggesting another purchase when the suggested quantity is ordered', async () => {
+    await manager.prepare(
+      parseDemoReplenishmentRequest({ requestId: randomUUID(), mode: 'specified', skuIds: [ids[0]] }),
+      actor,
+    );
     const detail = await db.run((tx) => reader.findDetail(tx, ids[0]));
     const action = detail.row.actions.find((a) => a.type === 'purchase');
     if (!action || action.type !== 'purchase' || !action.sourceWarehouseId)

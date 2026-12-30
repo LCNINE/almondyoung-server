@@ -19,14 +19,14 @@ export function WalletRefundBulkAction({
 
   return (
     <div className="flex flex-wrap items-center gap-2 border-t border-amber-200 bg-amber-50 p-2 text-sm">
-      <span>Wallet 확인 대기 {count.toLocaleString('ko-KR')}건</span>
+      <span>결제 확인 대기 {count.toLocaleString('ko-KR')}건</span>
       <label className="flex items-center gap-1">
         <input
           type="checkbox"
           checked={walletRestored}
           onChange={(event) => setWalletRestored(event.target.checked)}
         />
-        Wallet 복구를 확인했습니다
+        결제 서비스가 다시 정상인 것을 확인했습니다
       </label>
       <Can
         run={useRecheckAllWalletRefunds}

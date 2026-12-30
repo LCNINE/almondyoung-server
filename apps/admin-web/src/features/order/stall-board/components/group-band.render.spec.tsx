@@ -54,6 +54,19 @@ describe('묶음 카드', () => {
     );
   });
 
+  it('수를 읽지 못한 카드는 갇힘이 없다고 적지 않는다', () => {
+    render(
+      <GroupBand
+        cells={cells.map((c) => ({ ...c, open: null, stuck: 0 }))}
+        selectedStage="accept"
+        onSelectStage={() => {}}
+      />
+    );
+
+    expect(screen.queryByText('갇힘 없음')).toBeNull();
+    expect(screen.getAllByText('갇힘 확인 전')).toHaveLength(4);
+  });
+
   it('카드를 누르면 그 묶음의 기본 단계로 간다', () => {
     const onSelectStage = jest.fn();
     render(

@@ -77,6 +77,7 @@ import {
   WaitingBatchLine,
   type WaitingBatch,
 } from './panels';
+import { PrintRequestPanel } from './PrintRequestPanel';
 import { RefillPanel } from './RefillPanel';
 import { printWaybill } from './printWaybill';
 import { pushRecent, type RecentEntry } from './recent';
@@ -1014,6 +1015,11 @@ function Inspection({
           side={
             <>
               {last ? <DoneBanner last={last} /> : null}
+              <PrintRequestPanel
+                warehouseId={warehouseId}
+                prefs={prefs}
+                print={print}
+              />
               <RefillPanel warehouseId={warehouseId} />
               <RecentList entries={recent} grow />
             </>

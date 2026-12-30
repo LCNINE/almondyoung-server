@@ -21,6 +21,8 @@ import { WarehouseProvider } from '../app/warehouse-context';
 import type { Session } from '../core/auth/session';
 import { ApiClientProvider } from '../core/data/ApiClientProvider';
 import type { DevicePrefs } from '../core/data/devicePrefs';
+import type { PrintRaw } from '../core/hardware/print/labelPrinter';
+import type { PrintRequest } from '../domains/outbound/printRequests';
 import { ScanProvider } from '../core/hardware/scan/ScanProvider';
 import { OperationContext } from '../core/operations/OperationContext';
 import { WorkBoundary } from '../core/operations/WorkBoundary';
@@ -63,9 +65,18 @@ const session: Session = {
 };
 
 async function setup(
-  opts: { boxes?: FakeBox[]; prefs?: DevicePrefs; sink?: ToneSink | null } = {}
+  opts: {
+    boxes?: FakeBox[];
+    prefs?: DevicePrefs;
+    sink?: ToneSink | null;
+    printRequests?: PrintRequest[];
+    printRequestsFail?: boolean;
+    print?: PrintRaw;
+  } = {}
 ) {
   const server = createOutboundServer({ boxes: opts.boxes ?? [BOX1, BOX2] });
+  server.config.printRequests = opts.printRequests ?? [];
+  server.config.printRequestsFail = opts.printRequestsFail ?? false;
   const runtime = createTestRuntime(server);
   const prefs = opts.prefs ?? stationPrefs();
   const root = createRootRoute();
@@ -79,7 +90,7 @@ async function setup(
       createRoute({
         getParentRoute: () => root,
         path: '/ship',
-        component: () => <ShipScreen prefs={prefs} />,
+        component: () => <ShipScreen prefs={prefs} print={opts.print} />,
       }),
     ]),
     history: createMemoryHistory({ initialEntries: ['/ship'] }),
@@ -136,6 +147,106 @@ async function openBox(trackingNo: string, heading: string) {
     expect(document.querySelector('[data-intake="open"]')).not.toBeNull()
   );
 }
+
+const PRINT_REQUEST: PrintRequest = {
+  id: 'pr-1',
+  shipmentId: BOX2.shipmentId,
+  trackingNo: BOX2.trackingNo,
+  requestedAt: '2026-10-02T05:00:00.000Z',
+  attempts: 0,
+  lastAttemptAt: null,
+};
+
+describe('CS 출력 요청', () => {
+  it('요청이 없으면 단추가 없다', async () => {
+    const { server } = await setup();
+    await waitFor(() =>
+      expect(
+        server.requests.some((r) =>
+          r.path.startsWith('/waybill-print-requests/open')
+        )
+      ).toBe(true)
+    );
+    expect(screen.queryByRole('button', { name: /CS 출력 요청/ })).toBeNull();
+  });
+
+  it('단추를 누르면 목록이 열리고, 뽑고 닫으면 사라진다', async () => {
+    const print = vi.fn<PrintRaw>(async () => {});
+    const { server } = await setup({ printRequests: [PRINT_REQUEST], print });
+    const toggle = await screen.findByRole('button', {
+      name: 'CS 출력 요청 1건',
+    });
+    expect(screen.queryByRole('region', { name: 'CS 출력 요청' })).toBeNull();
+
+    fireEvent.click(toggle);
+    const panel = screen.getByRole('region', { name: 'CS 출력 요청' });
+    fireEvent.click(within(panel).getByRole('button', { name: '송장 출력' }));
+    const printed = await within(panel).findByRole('button', {
+      name: '종이 나왔어요',
+    });
+    expect(print).toHaveBeenCalledTimes(1);
+
+    await waitFor(() => expect(printed).toBeEnabled());
+    fireEvent.click(printed);
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: /CS 출력 요청/ })).toBeNull()
+    );
+    expect(server.config.printRequests).toEqual([]);
+  });
+
+  it('보내는 중에 목록을 닫았다 열어도 다시 누를 수 없다', async () => {
+    let done = () => {};
+    const print = vi.fn<PrintRaw>(
+      () => new Promise<void>((resolve) => (done = resolve))
+    );
+    await setup({ printRequests: [PRINT_REQUEST], print });
+    const toggle = await screen.findByRole('button', {
+      name: 'CS 출력 요청 1건',
+    });
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByRole('button', { name: '송장 출력' }));
+    await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(toggle);
+    expect(screen.queryByRole('region', { name: 'CS 출력 요청' })).toBeNull();
+    fireEvent.click(toggle);
+    const panel = screen.getByRole('region', { name: 'CS 출력 요청' });
+    for (const button of within(panel).getAllByRole('button'))
+      expect(button).toBeDisabled();
+
+    done();
+    expect(
+      await within(panel).findByRole('button', { name: '종이 나왔어요' })
+    ).toBeInTheDocument();
+    expect(print).toHaveBeenCalledTimes(1);
+  });
+
+  it('검수 중에도 단추가 보이고, 단추가 스캔을 가로채지 않는다', async () => {
+    await setup({ printRequests: [PRINT_REQUEST] });
+    const toggle = await screen.findByRole('button', {
+      name: 'CS 출력 요청 1건',
+    });
+    expect(toggle).toHaveAttribute('tabindex', '-1');
+    expect(fireEvent.mouseDown(toggle)).toBe(false);
+    fireEvent.click(toggle);
+
+    await openBox('421033881907', '4210-3388-1907');
+    expect(toggle).toBeInTheDocument();
+    expect(screen.getByText('검수 중')).toBeInTheDocument();
+  });
+
+  it('읽지 못하면 없는 것처럼 두지 않고 다시 확인할 수 있다', async () => {
+    await setup({ printRequestsFail: true });
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'CS 출력 요청 확인 못 함' })
+    );
+    expect(
+      await within(
+        screen.getByRole('region', { name: 'CS 출력 요청' })
+      ).findByRole('button', { name: '다시 확인' })
+    ).toBeInTheDocument();
+  });
+});
 
 describe('1. 발송 — 송장을 찍고 상품을 찍어 내보낸다', () => {
   it('송장을 찍으면 대기목록에 상품이 위치 순서로 나오고 진행은 0 / 전체', async () => {

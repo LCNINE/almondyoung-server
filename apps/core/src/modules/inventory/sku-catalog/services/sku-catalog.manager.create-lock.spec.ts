@@ -67,7 +67,11 @@ function setup(lock: 'granted' | 'busy' | 'broken') {
 const newSku = { name: '새 재고', holderId: HOLDER, stockType: 'infinite' as const };
 
 describe('재고 만들기 공용 잠금 기다리기', () => {
+  afterEach(() => jest.restoreAllMocks());
+
   it('정해진 시간까지만 기다리고, 잡으면 기다림 제한을 원래 값으로 돌린다', async () => {
+    // 남은 시간은 흐른 만큼 준다. 시계를 멈춰 느린 러너에서도 같은 값을 본다
+    jest.spyOn(Date, 'now').mockReturnValue(1_800_000_000_000);
     const { manager, statements, writes } = setup('granted');
 
     await expect(manager.createBare(newSku)).resolves.toEqual({ id: 'sku-1', name: '새 재고', code: 'P00001' });
