@@ -2,6 +2,8 @@ import {
   beforeRangeText,
   defaultSearchForm,
   onlyDay,
+  openSearch,
+  searchedHistoryHref,
   chosenSubset,
   orderHistoryHref,
   searchProblem,
@@ -20,6 +22,7 @@ describe('preparation search form', () => {
       orderedTo: '2026-12-08',
       channel: '',
       holder: '',
+      keyword: '',
     });
   });
 
@@ -47,6 +50,7 @@ describe('preparation search form', () => {
         orderedTo: '2026-12-08',
         channel: 'coupang',
         holder: '',
+        keyword: '  ',
       })
     ).toEqual({ orderedTo: '2026-12-08', channels: ['coupang'] });
     expect(
@@ -56,6 +60,35 @@ describe('preparation search form', () => {
       orderedTo: '2026-12-08',
       holders: ['own'],
     });
+  });
+
+  it('검색어는 앞뒤 빈칸을 떼어 보내고, 조건을 모두 풀 때 함께 지운다', () => {
+    const form = { ...defaultSearchForm(now), keyword: ' 가나 ' };
+
+    expect(toPreparationSearch(form).keyword).toBe('가나');
+    expect(toPreparationSearch(openSearch(form))).toEqual({});
+  });
+
+  it('검색어로 찾은 줄은 주소에 검색어를 싣지 않고 찾은 상자만 넘긴다', () => {
+    const search = { keyword: '가나', kind: 'general' as const };
+    const href = searchedHistoryHref('w1', 'ready', 2, search, ['s1', 's2']);
+
+    expect(href).toContain('boxShipments=s1%2Cs2');
+    expect(decodeURIComponent(href ?? '')).not.toContain('가나');
+    // 다 불러오지 않았거나 넘길 수 있는 수를 넘으면 다른 주문이 섞이므로 링크를 두지 않는다
+    expect(searchedHistoryHref('w1', 'ready', 3, search, ['s1', 's2'])).toBe(
+      undefined
+    );
+    expect(searchedHistoryHref('w1', 'ready', 0, search, [])).toBe(undefined);
+    expect(
+      searchedHistoryHref(
+        'w1',
+        'ready',
+        201,
+        search,
+        Array.from({ length: 201 }, (_, i) => String(i))
+      )
+    ).toBe(undefined);
   });
 
   it('refuses a start date after the end date', () => {

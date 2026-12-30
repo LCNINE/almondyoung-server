@@ -12,7 +12,8 @@ export function isUnfilteredPreparation(
     !search.channels?.length &&
     !search.orderedFrom &&
     !search.orderedTo &&
-    !search.kind
+    !search.kind &&
+    !search.keyword
   );
 }
 

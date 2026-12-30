@@ -73,7 +73,7 @@ export function BucketList({
   canPrepare: boolean;
   onPrepareSeparately: () => void;
   // 이 줄의 상자에 든 주문만 보이는 주문내역 주소
-  historyHref: string;
+  historyHref?: string;
 }) {
   const [splitting, setSplitting] = useState<{
     shipmentId: string;
@@ -152,7 +152,7 @@ export function BucketList({
             ` · ${shipments.length}장 → ${mergeKeys.length}묶음`}
           {choosable && ` · ${selectedIds.length}건 선택`}
         </h2>
-        <OrderHistoryLink href={historyHref} />
+        {historyHref && <OrderHistoryLink href={historyHref} />}
         {bucket.bucket === 'unavailable' && (
           <Button size="sm" variant="outline" className="ml-auto" asChild>
             <Link href="/inventory/inbound">입고 화면</Link>

@@ -13,7 +13,7 @@ export function AllBoxesList({
   historyHref,
 }: {
   summary: OutboundPreparationSummary;
-  historyHref: string;
+  historyHref?: string;
 }) {
   const now = useNow();
   const rows = ALL_PRINT_BUCKETS.flatMap((key) =>
@@ -31,7 +31,7 @@ export function AllBoxesList({
     <section className="space-y-3" aria-label="전체 내역">
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="text-sm font-semibold">전체 내역</h2>
-        <OrderHistoryLink href={historyHref} />
+        {historyHref && <OrderHistoryLink href={historyHref} />}
       </div>
       <p className="text-sm text-muted-foreground">
         송장은 완전출고 줄에서 발급해요.

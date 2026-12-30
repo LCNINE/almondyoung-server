@@ -364,6 +364,92 @@ describe('OutboundPreparationTemplate', () => {
     );
   });
 
+  it('받는 분이나 주문번호로 찾으면 아무것도 고르지 않은 채 열고, 고른 한 건만 발급한다', async () => {
+    render(<OutboundPreparationTemplate />);
+    await userEvent.type(
+      screen.getByRole('textbox', { name: '받는 분·주문번호' }),
+      '가나{Enter}'
+    );
+
+    expect(jest.mocked(useOutboundPreparationSummary)).toHaveBeenLastCalledWith(
+      'w1',
+      true,
+      'always',
+      { ...DEFAULT_SEARCH, keyword: '가나' }
+    );
+    expect(
+      row('완전출고').getByRole<HTMLButtonElement>('button', {
+        name: '송장 발급',
+      }).disabled
+    ).toBe(true);
+
+    await userEvent.click(
+      row('완전출고').getByRole('button', { name: '내역보기' })
+    );
+    expect(checkedRows()).toHaveLength(0);
+
+    await userEvent.click(screen.getByLabelText('#AY-ready-3 선택'));
+    await start();
+
+    expect(mockRun.mock.calls[0][0].shipmentIds).toEqual(['ready-3']);
+  });
+
+  it('검색어로 찾은 줄의 주문내역 링크는 찾은 상자만 싣고 검색어는 싣지 않는다', async () => {
+    render(<OutboundPreparationTemplate />);
+    await userEvent.type(
+      screen.getByRole('textbox', { name: '받는 분·주문번호' }),
+      '가나{Enter}'
+    );
+    await userEvent.click(
+      row('완전출고').getByRole('button', { name: '내역보기' })
+    );
+
+    const href =
+      screen
+        .getByRole('link', { name: /주문내역에서 보기/ })
+        .getAttribute('href') ?? '';
+
+    expect(
+      new URLSearchParams(href.split('?')[1]).get('boxShipments')?.split(',')
+    ).toHaveLength(35);
+    expect(decodeURIComponent(href)).not.toContain('가나');
+  });
+
+  it('찾은 장수를 알리고, 이름으로 찾을 권한이 없으면 주문번호로만 찾았다고 알린다', async () => {
+    mockSummary.keywordScope = 'order_no';
+    render(<OutboundPreparationTemplate />);
+    await userEvent.type(
+      screen.getByRole('textbox', { name: '받는 분·주문번호' }),
+      '가나{Enter}'
+    );
+
+    const found = screen.getByRole('status', { name: '검색 결과' });
+
+    expect(found.textContent).toContain('77장');
+    expect(found.textContent).toContain('주문번호로만');
+    expect(found.textContent).toContain(
+      permissionLabel('fulfillment.recipient.read')
+    );
+  });
+
+  it('찾은 상자가 없으면 이 창고의 송장 대기 상자 중에 없다고 알린다', async () => {
+    mockSummary.keywordScope = 'full';
+    mockSummary.buckets = mockSummary.buckets.map((entry) => ({
+      ...entry,
+      count: 0,
+      shipments: [],
+    }));
+    render(<OutboundPreparationTemplate />);
+    await userEvent.type(
+      screen.getByRole('textbox', { name: '받는 분·주문번호' }),
+      '가나{Enter}'
+    );
+
+    expect(
+      screen.getByRole('status', { name: '검색 결과' }).textContent
+    ).toContain('없어요');
+  });
+
   it('화주가 하나뿐이면 화주 조건을 두지 않는다', () => {
     mockSummary.holders = [{ key: 'own', name: '자사', count: 30 }];
 

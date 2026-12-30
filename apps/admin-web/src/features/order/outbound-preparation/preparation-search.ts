@@ -32,6 +32,8 @@ export interface PreparationSearchForm {
   orderedTo: string;
   channel: string;
   holder: string;
+  // 받는 분 이름 일부 또는 주문번호
+  keyword: string;
 }
 
 export function withPeriod(
@@ -58,7 +60,14 @@ export function defaultSearchForm(
   now: Date = new Date()
 ): PreparationSearchForm {
   return withPeriod(
-    { period: '3m', orderedFrom: '', orderedTo: '', channel: '', holder: '' },
+    {
+      period: '3m',
+      orderedFrom: '',
+      orderedTo: '',
+      channel: '',
+      holder: '',
+      keyword: '',
+    },
     '3m',
     now
   );
@@ -75,11 +84,14 @@ export function searchProblem(form: PreparationSearchForm): string | null {
 export function toPreparationSearch(
   form: PreparationSearchForm
 ): OutboundPreparationSearch {
+  const keyword = form.keyword.trim();
+
   return {
     ...(form.orderedFrom && { orderedFrom: form.orderedFrom }),
     ...(form.orderedTo && { orderedTo: form.orderedTo }),
     ...(form.channel && { channels: [form.channel] }),
     ...(form.holder && { holders: [form.holder] }),
+    ...(keyword && { keyword }),
   };
 }
 
@@ -100,6 +112,7 @@ export function openSearch(form: PreparationSearchForm): PreparationSearchForm {
     orderedTo: '',
     channel: '',
     holder: '',
+    keyword: '',
   };
 }
 
@@ -149,6 +162,25 @@ export function orderHistoryHref(
   });
 
   return `/order/history?${params.toString()}`;
+}
+
+// 검색어는 주소에 싣지 않고 찾은 상자를 넘긴다. 다 넘길 수 없으면 다른 주문이 섞이므로 링크를 두지 않는다
+export function searchedHistoryHref(
+  warehouseId: string,
+  row: PreparationView,
+  count: number,
+  search: OutboundPreparationSearch,
+  shipmentIds: string[]
+): string | undefined {
+  if (
+    count === 0 ||
+    shipmentIds.length !== count ||
+    count > PREPARATION_SHIPMENT_LIMIT
+  ) {
+    return undefined;
+  }
+
+  return orderHistoryHref(warehouseId, row, count, search, shipmentIds);
 }
 
 // 기간을 풀어 오래된 상자까지 본다
