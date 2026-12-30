@@ -4,7 +4,7 @@ const postgres = require('postgres');
 
 /**
  * 스펙 파일마다 마이그레이션이 끝난 새 DB 를 하나씩 준다. 파일끼리 데이터를 보지 못하므로 동시에 돌려도 되고,
- * 다른 스펙이 남긴 행 때문에 빨개지지 않는다. `scripts/test/core-db-tests.sh` 가 템플릿을 만들고 이 환경으로 jest 를 부른다.
+ * 다른 스펙이 남긴 행 때문에 빨개지지 않는다. `scripts/test/db-tests.sh` 가 템플릿을 만들고 이 환경으로 jest 를 부른다.
  *
  * 스펙이 `bulk_stage4_scratch` 처럼 전용 DB 이름을 적어 두었으면 그 이름으로 만든다(그 스펙은 이름이 다르면 거절한다).
  */

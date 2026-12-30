@@ -8,7 +8,7 @@ import { PaymentIntentAdminService } from './payment-intent-admin.service';
 
 /**
  * 관리자 환불 «목록»의 manualConfirmable 이 상세와 같은 규칙(isManuallyConfirmable)인가 — 목록에 [완료 처리]를 두는 근거(#1016 36번 PR 6).
- * 실행: DATABASE_URL=<wallet 마이그 적용된 스크래치 DB> REQUIRE_WALLET_DB=1 npx jest apps/wallet/src/admin/payment-intent-admin.list-refunds.integration.spec.ts
+ * 실행: npm run test:wallet:integration:local -- list-refunds
  */
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
@@ -67,7 +67,7 @@ describeIfDb('PaymentIntentAdminService.listRefunds — manualConfirmable (실 P
     await sql?.end();
   });
 
-  it('목록과 상세가 같은 규칙 — MANUAL PENDING·무통장 PENDING 만 true, 카드 AUTO PENDING·끝난 행은 false', async () => {
+  it('목록과 상세가 같은 규칙 — MANUAL PENDING 만 true, AUTO PENDING(카드·무통장)·끝난 행은 false', async () => {
     const list = await service.listRefunds({ intentId, page: 1, limit: 20 } as never);
     const byId = new Map(list.data.map((r) => [r.id, r.manualConfirmable]));
     expect(byId.get(refundIds.manualToss)).toBe(true);

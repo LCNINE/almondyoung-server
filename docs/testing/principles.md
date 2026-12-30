@@ -1,6 +1,6 @@
 # 테스트를 쓰고, 고치고, 지우는 원칙
 
-2026-12-30 에 테스트 3,200여 개를 훑으며 정했다. 새 테스트를 쓸 때, 깨진 테스트를 고칠 때, 다른 앱(wallet·user-service·membership 등)을 같은 방식으로 정리할 때 본다.
+2026-12-30 에 테스트 3,200여 개를 훑으며 정했다. 새 테스트를 쓸 때, 깨진 테스트를 고칠 때, 다른 앱(user-service·membership 등)을 같은 방식으로 정리할 때 본다.
 
 ## 1. 돌지 않는 테스트는 없는 테스트다
 
@@ -49,6 +49,7 @@ DB 스펙은 파일마다 새 DB 를 받는다(`scripts/jest/db-per-file-environ
 ```bash
 npm run test:core:integration:local                 # core·libs 의 DB 스펙 전부
 npm run test:core:integration:local -- outbox       # 경로 패턴
+npm run test:wallet:integration:local               # wallet 의 DB 스펙 전부
 ```
 
 개발 PC 에서는 워커를 2개로 둔다(`npx jest --maxWorkers=2`). 기본값은 코어 수만큼 떠서 메모리를 다 쓴다.
@@ -61,13 +62,13 @@ npm run test:core:integration:local -- outbox       # 경로 패턴
 
 | 테스트 | 할 일 |
 |---|---|
-| analytics·channel-adapter·membership·notification·ugc-service·user-service·wallet·ai 의 DB 스펙 | 아래 순서로 하나씩 |
+| analytics·channel-adapter·membership·notification·ugc-service·user-service·ai 의 DB 스펙 | 아래 순서로 하나씩 |
 | `apps/membership/test/*.e2e-spec.ts`, `apps/search/test/*.e2e-spec.ts` | 돌려 보고 살리거나 지운다 |
 | `native/storefront-app`, `web/auth-web`, `scripts/**/*.test.mjs` | 돌릴 워크플로를 정한다 |
 | admin-web·스토어프론트의 Playwright `e2e/` | 사람이 필요할 때 돌린다 |
 
 한 앱을 정리하는 순서:
 
-1. `scripts/test/core-db-tests.sh` 를 본떠 그 앱의 마이그레이션으로 템플릿 DB 를 만들고, 파일마다 새 DB 에서 전부 돌린다.
+1. `scripts/test/db-tests.sh` 의 앱 목록에 한 줄을 더하고, 파일마다 새 DB 에서 전부 돌린다. 이어서 `-- --randomize --seed=<n>` 으로 순서를 섞어 몇 번 더 돌린다 — 앞 테스트가 만든 데이터에 기대는 테스트가 드러난다.
 2. 실패한 파일을 3번 원칙대로 하나씩 판정한다. 제품 버그가 나오면 따로 알린다.
 3. 전부 초록이 되면 CI 워크플로를 더하고 위 표에서 지운다.

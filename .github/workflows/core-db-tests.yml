@@ -12,7 +12,7 @@ on:
       - 'packages/**'
       # core HTTP 스펙이 물류앱의 실제 요청 실행기를 쓴다
       - 'native/warehouse-app/src/core/**'
-      - 'scripts/test/core-db-tests.sh'
+      - 'scripts/test/db-tests.sh'
       - 'scripts/jest/**'
       - 'package-lock.json'
       - '.github/workflows/core-db-tests.yml'
@@ -63,4 +63,4 @@ jobs:
         env:
           PG_URL: postgresql://postgres:postgres@localhost:5432
           JEST_WORKERS: '3'
-        run: scripts/test/core-db-tests.sh '' -- --ci --silent --shard=${{ matrix.shard }}/4
+        run: scripts/test/db-tests.sh core '' -- --ci --silent --shard=${{ matrix.shard }}/4
