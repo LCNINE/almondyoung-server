@@ -397,6 +397,16 @@ async function capture(browser, width) {
                     shipmentId: 'HIDDEN_BOX_ID_1',
                     status: 'shipped',
                     otherOrders: true,
+                    supplierBox: false,
+                    shipHoldUntil: null,
+                    lines: [
+                      {
+                        shipmentLineId: 'HIDDEN_BOX_LINE_ID_1',
+                        qty: 1,
+                        reservedQty: 0,
+                        allocationTier: null,
+                      },
+                    ],
                     waybill: {
                       trackingNo: 'MOCK-CURRENT-WAYBILL',
                       carrier: 'HANJIN',
@@ -407,6 +417,16 @@ async function capture(browser, width) {
                     shipmentId: 'HIDDEN_BOX_ID_2',
                     status: 'planned',
                     otherOrders: false,
+                    supplierBox: false,
+                    shipHoldUntil: null,
+                    lines: [
+                      {
+                        shipmentLineId: 'HIDDEN_BOX_LINE_ID_2',
+                        qty: 2,
+                        reservedQty: 1,
+                        allocationTier: null,
+                      },
+                    ],
                     waybill: {
                       trackingNo: 'MOCK-VOID-WAYBILL',
                       carrier: 'CJ',
