@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { z } from 'zod';
-import type { SalesChannel } from '@packages/event-contracts/streams';
+import type { SalesChannel, ShippingAddress } from '@packages/event-contracts/streams';
 import { CoupangOrderClient } from '../../adapters/coupang/clients/coupang-order.client.service';
 import { CoupangReturnClient } from '../../adapters/coupang/clients/coupang-return.client.service';
 import type { GetReturnRequestsParams } from '../../zods/coupang';
@@ -413,7 +413,6 @@ export class CoupangOrderSource
     const infos = sheets.map((sheet) => sheet.info);
     const items = infos.flatMap((info) => info.items);
     this.assertDistinctVendorItems(externalOrderId, items);
-    this.warnIfShippingAddressesDiffer(externalOrderId, infos);
 
     const allCancelled = items.every(isFullyCancelled);
     const shipping = infos.reduce((sum, info) => sum + info.shippingPrice, 0);
@@ -435,7 +434,7 @@ export class CoupangOrderSource
         // 🔴 해시 전용 총액 — 전 품목 기준이라 취소로 움직이지 않는다(인터페이스 주석).
         allLinesTotal: items.reduce((sum, entry) => sum + entry.orderPrice, 0) + shipping,
       },
-      shippingAddress: infos[0].shippingAddress,
+      shippingAddress: this.buildShippingAddress(externalOrderId, infos),
       ...(allCancelled ? { orderCancelled: true } : {}),
       createdAt: infos[0].paidAt,
       lifecycle: [
@@ -469,14 +468,28 @@ export class CoupangOrderSource
     }
   }
 
-  /** Core 계약은 주문당 배송지 하나 — 첫 상자 배송지를 쓰되, 상자마다 다르면 흔적을 남긴다(네이버와 같다). */
-  private warnIfShippingAddressesDiffer(externalOrderId: string, infos: CoupangOrderSheetInfo[]): void {
-    const first = JSON.stringify(infos[0].shippingAddress);
-    if (infos.some((info) => JSON.stringify(info.shippingAddress) !== first)) {
+  /**
+   * Core 계약은 주문당 배송지 하나 — 첫 상자 배송지를 쓰되, 상자마다 다르면 흔적을 남긴다(네이버와 같다).
+   *
+   * 배송 메모는 첫 상자 것만 쓰지 않고 서로 다른 메모를 전부 잇는다 — 하나만 고르면 고객이 적은 요청이 오류 없이 사라진다.
+   * 상자 번호순으로 이어, 쿠팡이 상자를 다른 순서로 줘도 변경 해시가 흔들리지 않게 한다.
+   */
+  private buildShippingAddress(externalOrderId: string, infos: CoupangOrderSheetInfo[]): ShippingAddress {
+    const withoutNote = (info: CoupangOrderSheetInfo) =>
+      JSON.stringify({ ...info.shippingAddress, deliveryNote: undefined });
+    if (infos.some((info) => withoutNote(info) !== withoutNote(infos[0]))) {
       this.logger.warn(
         `[coupang] 주문 ${externalOrderId} 의 상자별 배송지가 서로 다르다 — 첫 상자 배송지를 주문 대표값으로 쓴다.`,
       );
     }
+
+    const notes = [...infos]
+      .sort((a, b) => a.shipmentBoxId.localeCompare(b.shipmentBoxId))
+      .flatMap((info) => info.shippingAddress.deliveryNote ?? []);
+    return {
+      ...infos[0].shippingAddress,
+      ...(notes.length > 0 ? { deliveryNote: [...new Set(notes)].join(' / ') } : {}),
+    };
   }
 
   private buildLine(orderId: string, entry: CoupangOrderItemInfo): ChannelOrderLineSnapshot {

@@ -597,6 +597,43 @@ describe('CoupangOrderSource', () => {
     });
   });
 
+  describe('상자마다 적힌 배송 메모를 주문 하나의 메모로 모은다', () => {
+    const boxes = (first: string | null, second: string | null) => [
+      sheet(ORDER_A, BOX_A1, 'ACCEPT', [item(300000001)], { parcelPrintMessage: first }),
+      sheet(ORDER_A, BOX_A2, 'ACCEPT', [item(300000002)], { parcelPrintMessage: second }),
+    ];
+    const addressOf = async (sheets: unknown[]) => {
+      singleSheets[ORDER_A] = sheets;
+      return (await source.fetchOrder(ORDER_A))?.shippingAddress;
+    };
+
+    it('메모가 같으면 한 번만 싣는다', async () => {
+      expect((await addressOf(boxes('문 앞', '문 앞')))?.deliveryNote).toBe('문 앞');
+    });
+
+    it('메모가 다르면 이어서 전부 싣는다', async () => {
+      expect((await addressOf(boxes('문 앞', '경비실')))?.deliveryNote).toBe('문 앞 / 경비실');
+    });
+
+    it('첫 상자에 메모가 없어도 다른 상자의 메모를 싣는다', async () => {
+      expect((await addressOf(boxes(null, '경비실')))?.deliveryNote).toBe('경비실');
+    });
+
+    it('어느 상자에도 메모가 없으면 칸을 두지 않는다', async () => {
+      expect(await addressOf(boxes(null, ' '))).not.toHaveProperty('deliveryNote');
+    });
+
+    it('쿠팡이 상자를 다른 순서로 줘도 메모가 같다 — 순서만으로 주문 변경이 나가지 않는다', async () => {
+      expect((await addressOf(boxes('문 앞', '경비실').reverse()))?.deliveryNote).toBe('문 앞 / 경비실');
+    });
+
+    it('메모만 다르면 배송지가 다르다고 경고하지 않는다', async () => {
+      const warn = jest.spyOn(Logger.prototype, 'warn');
+      await addressOf(boxes('문 앞', '경비실'));
+      expect(warn).not.toHaveBeenCalled();
+    });
+  });
+
   describe('취소 접수 목록 오류 응답은 스캔 실패다', () => {
     it('code 가 200 이 아니면 throw 한다', async () => {
       getReturnRequests.mockResolvedValue({ code: 500, message: '서버 오류', data: [] });
