@@ -1,10 +1,11 @@
 "use client"
 
-import { Spinner } from "@/components/shared/spinner"
+import { ProductCardSkeleton } from "@/components/skeletons/products-skeleton"
 import type { SortOptions } from "@/domains/category/components/refinement-list/sort-products"
 import { useCategoryProducts } from "@/domains/category/hooks/use-category-products"
 import { useProductGridVirtualizer } from "@/domains/category/hooks/use-product-grid-virtualizer"
 import { useWishlistIds } from "@/domains/category/hooks/use-wishlist-ids"
+import { countPendingRows } from "@/domains/category/utils/pending-rows"
 import ProductCard from "@/domains/products/components/product-card"
 import {
   filterProductsByMembershipVisibility,
@@ -47,18 +48,24 @@ export default function InfiniteProducts({
 }: InfiniteProductsProps) {
   const t = useTranslations("category.products")
 
-  const { allProducts, error, isFetchingNextPage, fetchNextPage, hasNextPage } =
-    useCategoryProducts({
-      sortBy,
-      limit,
-      countryCode,
-      categoryIds,
-      collectionId,
-      productsIds,
-      initialProducts,
-      initialNextPage,
-      totalCount,
-    })
+  const {
+    allProducts,
+    error,
+    isFetchingNextPage,
+    fetchNextPage,
+    hasNextPage,
+    nextPage,
+  } = useCategoryProducts({
+    sortBy,
+    limit,
+    countryCode,
+    categoryIds,
+    collectionId,
+    productsIds,
+    initialProducts,
+    initialNextPage,
+    totalCount,
+  })
   const wishlistSet = useWishlistIds({ isLoggedIn, initialWishlistIds })
 
   const visibleProducts = filterProductsByMembershipVisibility(
@@ -69,6 +76,17 @@ export default function InfiniteProducts({
   const { listRef, virtualizer, virtualItems, columns, rowCount, rowHeight } =
     useProductGridVirtualizer({
       itemCount: visibleProducts.length,
+      // 실패하면 자리를 접어 다시 시도 버튼이 목록 바로 아래에 보이게 한다
+      getPendingRowCount: (columns) =>
+        error
+          ? Number(hasNextPage)
+          : countPendingRows({
+              itemCount: visibleProducts.length,
+              columns,
+              nextPage,
+              totalCount,
+              limit,
+            }),
       hasNextPage,
       isFetchingNextPage,
       onLoadMore: fetchNextPage,
@@ -86,7 +104,7 @@ export default function InfiniteProducts({
         data-testid="products-list"
       >
         {virtualItems.map((virtualRow) => {
-          const isLoaderRow = virtualRow.index >= rowCount
+          const isPendingRow = virtualRow.index >= rowCount
           const start = virtualRow.index * columns
           const rowProducts = visibleProducts.slice(start, start + columns)
 
@@ -104,9 +122,9 @@ export default function InfiniteProducts({
                 }px)`,
               }}
             >
-              {isLoaderRow ? (
-                <div className="flex justify-center py-8">
-                  {error ? (
+              {isPendingRow ? (
+                error ? (
+                  <div className="flex justify-center py-8">
                     <button
                       type="button"
                       onClick={() => fetchNextPage()}
@@ -114,13 +132,24 @@ export default function InfiniteProducts({
                     >
                       {t("loadMoreFailed")} · {t("retry")}
                     </button>
-                  ) : (
-                    <div className="flex items-center gap-2 text-sm text-gray-500">
-                      <Spinner size="sm" />
-                      {t("loadingMore")}
+                  </div>
+                ) : (
+                  <>
+                    {virtualRow.index === rowCount && (
+                      <p role="status" className="sr-only">
+                        {t("loadingMore")}
+                      </p>
+                    )}
+                    <div
+                      aria-hidden
+                      className="grid grid-cols-2 gap-x-6 lg:grid-cols-3 xl:grid-cols-4"
+                    >
+                      {Array.from({ length: columns }, (_, i) => (
+                        <ProductCardSkeleton key={i} />
+                      ))}
                     </div>
-                  )}
-                </div>
+                  </>
+                )
               ) : (
                 <ul className="grid grid-cols-2 gap-x-6 lg:grid-cols-3 xl:grid-cols-4">
                   {rowProducts.map((p) => (
