@@ -5,7 +5,9 @@ import { useWarehouse } from '../app/warehouse-context';
 import { useHumanKeys } from '../core/hardware/scan/useScanner';
 import { loadFailed } from '../core/data/loadFailed';
 import { useReceivingReturns } from '../domains/customer-returns/api';
+import { newBatchSummary } from '../domains/outbound/batchStatus';
 import { usePrintRequests } from '../domains/outbound/printRequests';
+import { useOutboundBatches } from '../domains/outbound/queries';
 import { usePutawayRows } from '../stock/putaway';
 import { AccountMenu } from '../station/account/AccountMenu';
 import './ship.css';
@@ -63,6 +65,14 @@ export function ShipHome() {
     : prints.data?.length
       ? `CS 출력 요청 ${prints.data.length.toLocaleString('ko-KR')}건`
       : null;
+  const created = useOutboundBatches(warehouseId, 'created', 30_000);
+  const newBatches = newBatchSummary(created.data).batches;
+  const batchNote = loadFailed(created)
+    ? '새 배치를 확인하지 못했어요'
+    : newBatches > 0
+      ? `새 배치 ${newBatches.toLocaleString('ko-KR')}개`
+      : null;
+  const shipNotes = [batchNote, printNote].filter((note) => note !== null);
   const [selected, setSelected] = useState(0);
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
@@ -129,9 +139,11 @@ export function ShipHome() {
                   </span>
                   <span className="text-[15px] text-[#86868b]">{desc}</span>
                 </span>
-                {item.to === '/ship' && printNote && (
-                  <span className="text-[15px] font-semibold text-[#d70015]">
-                    {printNote}
+                {item.to === '/ship' && shipNotes.length > 0 && (
+                  <span className="flex flex-col items-end text-[15px] font-semibold text-[#d70015]">
+                    {shipNotes.map((note) => (
+                      <span key={note}>{note}</span>
+                    ))}
                   </span>
                 )}
                 {left !== undefined && (

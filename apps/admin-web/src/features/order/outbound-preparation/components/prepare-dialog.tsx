@@ -488,7 +488,7 @@ function BatchHandoff({
       key: 'select',
       content: (
         <>
-          물류앱 F2 배치 현황에서{' '}
+          물류앱 «1 발송» 화면 위쪽 «배치 현황»에서{' '}
           <span className="whitespace-nowrap font-mono">{code}</span> 를
           선택하십시오.
         </>
@@ -503,15 +503,19 @@ function BatchHandoff({
           },
         ]
       : [
-          { key: 'start', content: '작업 시작을 누르십시오.' },
+          {
+            key: 'start',
+            content: '«배치 시작»을 누르십시오. 송장이 이어서 인쇄됩니다.',
+          },
           {
             key: 'print',
-            content: '송장 인쇄로 송장을 뽑아 상자에 붙이십시오.',
+            content:
+              '나온 송장을 상자에 붙이십시오. 안 나왔으면 «송장 일괄 출력»을 누르십시오.',
           },
         ]),
     {
       key: 'scan',
-      content: 'F1 출고 검수에서 송장을 스캔하고 상품을 검수하십시오.',
+      content: '«발송 화면으로»를 눌러 송장을 스캔하고 상품을 검수하십시오.',
     },
   ];
 

@@ -2128,10 +2128,10 @@ describe('현장에 넘길 배치', () => {
     expect(within(batch).getByText('11/05 토탈피킹 #1')).toBeTruthy();
     expect(within(batch).getByText('35상자')).toBeTruthy();
     expect(steps(batch)).toEqual([
-      '물류앱 F2 배치 현황에서 OB-1A2B3C4D5E6F 를 선택하십시오.',
-      '작업 시작을 누르십시오.',
-      '송장 인쇄로 송장을 뽑아 상자에 붙이십시오.',
-      'F1 출고 검수에서 송장을 스캔하고 상품을 검수하십시오.',
+      '물류앱 «1 발송» 화면 위쪽 «배치 현황»에서 OB-1A2B3C4D5E6F 를 선택하십시오.',
+      '«배치 시작»을 누르십시오. 송장이 이어서 인쇄됩니다.',
+      '나온 송장을 상자에 붙이십시오. 안 나왔으면 «송장 일괄 출력»을 누르십시오.',
+      '«발송 화면으로»를 눌러 송장을 스캔하고 상품을 검수하십시오.',
     ]);
     expect(mockLoadBatch).toHaveBeenCalledTimes(1);
     expect(mockLoadBatch).toHaveBeenCalledWith('batch-1');
@@ -2336,9 +2336,9 @@ describe('현장에 넘길 배치', () => {
     const batch = await handoff();
     await waitFor(() =>
       expect(steps(batch)).toEqual([
-        '물류앱 F2 배치 현황에서 OB-1A2B3C4D5E6F 를 선택하십시오.',
+        '물류앱 «1 발송» 화면 위쪽 «배치 현황»에서 OB-1A2B3C4D5E6F 를 선택하십시오.',
         '이미 작업을 시작한 배치입니다. 바뀐·미출력 송장만 다시 버튼으로 새로 담은 상자의 송장을 뽑아 붙이십시오.',
-        'F1 출고 검수에서 송장을 스캔하고 상품을 검수하십시오.',
+        '«발송 화면으로»를 눌러 송장을 스캔하고 상품을 검수하십시오.',
       ])
     );
   });

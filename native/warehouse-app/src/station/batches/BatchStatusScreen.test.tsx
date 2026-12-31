@@ -295,14 +295,14 @@ describe('F2 배치 현황(스펙 §8, 목업 ⑤)', () => {
     expect(screen.queryByRole('button', { name: '상자 넣기' })).toBeNull();
   });
 
-  it('배치 시작 한 번으로 시작하고 확인창 없이 송장을 뽑아 F1 으로 이어 준다', async () => {
+  it('배치 시작 한 번으로 시작하고 확인창 없이 송장을 뽑아 발송 화면으로 이어 준다', async () => {
     const { server } = setupBatches({
       boxes: [BOX1, UNPRINTED_BOX3],
       created: [NEW_B3],
     });
     fireEvent.click(await screen.findByRole('button', { name: '배치 시작' }));
     expect(
-      await screen.findByText('이제 F1 출고 검수에서 송장을 찍으세요.')
+      await screen.findByText('이제 «발송 화면으로»를 눌러 송장을 찍으세요.')
     ).toBeInTheDocument();
     expect(
       server.requests.filter((r) => r.path === '/picking/v2/starts')
@@ -329,7 +329,7 @@ describe('F2 배치 현황(스펙 §8, 목업 ⑤)', () => {
       created: [NEW_B3],
     });
     fireEvent.click(await screen.findByRole('button', { name: '배치 시작' }));
-    await screen.findByText('이제 F1 출고 검수에서 송장을 찍으세요.');
+    await screen.findByText('이제 «발송 화면으로»를 눌러 송장을 찍으세요.');
     fireEvent.click(screen.getByRole('button', { name: 'B-1002' }));
     await waitFor(() => expect(viewing('B-1002')).toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: 'B-1004' }));
@@ -637,14 +637,14 @@ describe('F2 배치 현황(스펙 §8, 목업 ⑤)', () => {
     expect(prefs.get('almondwms.outbound.lastBox')).toBeNull();
   });
 
-  it('송장을 인쇄하면 F1 출고 검수에서 송장을 찍으라고 이어 준다', async () => {
+  it('송장을 인쇄하면 발송 화면에서 송장을 찍으라고 이어 준다', async () => {
     setupBatches();
     fireEvent.click(
       await screen.findByRole('button', { name: '송장 일괄 출력' })
     );
     fireEvent.click(await screen.findByRole('button', { name: '인쇄' }));
     expect(
-      await screen.findByText('이제 F1 출고 검수에서 송장을 찍으세요.')
+      await screen.findByText('이제 «발송 화면으로»를 눌러 송장을 찍으세요.')
     ).toBeInTheDocument();
   });
 
@@ -654,6 +654,22 @@ describe('F2 배치 현황(스펙 §8, 목업 ⑤)', () => {
       expect(within(detail()).getByLabelText('완료')).toHaveTextContent('1')
     );
     expect(within(detail()).queryByRole('list', { name: '상자' })).toBeNull();
+  });
+
+  it('발송 화면으로 돌아가는 단추가 있다', async () => {
+    const { router } = setupBatches();
+    fireEvent.click(
+      await screen.findByRole('button', { name: '발송 화면으로' })
+    );
+    await waitFor(() => expect(router.state.location.pathname).toBe('/ship'));
+  });
+
+  it('배치가 없어도 발송 화면으로 돌아갈 수 있다', async () => {
+    setupBatches({ picking: [], created: [] });
+    await screen.findByText('진행 중인 배치가 없어요.');
+    expect(
+      screen.getByRole('button', { name: '발송 화면으로' })
+    ).toBeInTheDocument();
   });
 
   it('배치가 없으면 한 줄', async () => {
