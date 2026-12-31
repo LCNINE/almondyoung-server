@@ -50,6 +50,16 @@ export function statusLabel(kind: CustomerReturnKind, status: CustomerReturnStat
   return (kind === 'exchange' ? EXCHANGE_STATUS_LABELS : RETURN_STATUS_LABELS)[status];
 }
 
+/** 받은 뒤 환불만 실패한 상태는 자동 재시도 중에도 같다. 사람이 할 일이 없는 동안은 실패라고 적지 않는다. */
+export function currentStatusLabel(
+  kind: CustomerReturnKind,
+  status: CustomerReturnStatus,
+  retrying: boolean
+): string {
+  if (status !== 'refund_pending' || !retrying) return statusLabel(kind, status);
+  return kind === 'exchange' ? '정산 다시 시도 중' : '환불 다시 시도 중';
+}
+
 /** Medusa 사유 표(apps/medusa/src/workflows/orders/returns/return-reasons.ts RETURN_REASONS)와 이름이 같다. */
 export const RETURN_REASON_LABELS: Record<CustomerReturnReason, string> = {
   change_of_mind: '단순 변심',

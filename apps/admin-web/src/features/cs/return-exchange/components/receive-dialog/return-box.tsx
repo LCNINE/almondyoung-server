@@ -10,7 +10,7 @@ import {
   kindLabel,
   reasonLabel,
   RETURN_FEE_BEARER_LABELS,
-  statusLabel,
+  currentStatusLabel,
 } from '../../customer-return-labels';
 import {
   entryOf,
@@ -87,7 +87,11 @@ export function ReturnBox({
       {phase === 'ready' && view && !isReceivable(box) && (
         <p>
           지금은 입고처리할 수 없는 {kind}이에요. 상태:{' '}
-          {statusLabel(view.kind, view.status)}
+          {currentStatusLabel(
+            view.kind,
+            view.status,
+            view.settlement?.state === 'in_progress'
+          )}
         </p>
       )}
 

@@ -348,6 +348,10 @@ export function stateLabel(state: string | null): string {
   if (rx) {
     const kind = rx[1] === 'exchange' ? 'exchange' : 'return';
     const status = rx[2];
+    // 보드는 자동 재시도 중인지 멈췄는지 모른다. 둘 다에서 맞는 말만 적는다
+    if (status === 'refund_pending') {
+      return `${RETURN_KIND_LABELS[kind]} ${kind === 'exchange' ? '정산' : '환불'} 안 끝남`;
+    }
     return `${RETURN_KIND_LABELS[kind]} ${isCustomerReturnStatus(status) ? statusLabel(kind, status) : status}`;
   }
   return STATE_LABELS[state] ?? state;
