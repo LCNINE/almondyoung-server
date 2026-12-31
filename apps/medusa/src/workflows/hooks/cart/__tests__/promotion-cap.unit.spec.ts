@@ -107,6 +107,65 @@ describe('planPromotionCap — 캡을 넘는 만큼만 줄인다', () => {
   });
 });
 
+describe('planPromotionCap: 할인 합계의 원 미만을 버린다', () => {
+  const sum = (plan: Array<{ amount: number }>) => plan.reduce((total, p) => total + p.amount, 0);
+
+  it('최대 할인금액이 없는 쿠폰도 합계를 정수로 내린다', () => {
+    // 59,050원의 5% = 2,952.5원
+    const plan = planPromotionCap(
+      [
+        { id: 'adj_a', promotion_id: 'promo_1', amount: 1882.5 },
+        { id: 'adj_b', promotion_id: 'promo_1', amount: 560 },
+        { id: 'adj_c', promotion_id: 'promo_1', amount: 260 },
+        { id: 'adj_d', promotion_id: 'promo_1', amount: 250 },
+      ],
+      caps([]),
+    );
+    expect(plan).toEqual([{ id: 'adj_a', amount: 1882 }]);
+  });
+
+  it('합계가 정수면 줄만 정수로 나누고 합계는 그대로 둔다', () => {
+    const plan = planPromotionCap(
+      [
+        { id: 'adj_a', promotion_id: 'promo_1', amount: 10.5 },
+        { id: 'adj_b', promotion_id: 'promo_1', amount: 20.5 },
+      ],
+      caps([]),
+    );
+    expect(sum(plan)).toBe(31);
+    expect(plan.every((p) => Number.isInteger(p.amount))).toBe(true);
+  });
+
+  it('부동소수점 오차 때문에 정액 할인이 1원 줄지 않는다', () => {
+    const plan = planPromotionCap(
+      ['a', 'b', 'c'].map((id) => ({ id, promotion_id: 'promo_1', amount: 333.33333333 })),
+      caps([]),
+    );
+    expect(sum(plan)).toBe(1000);
+  });
+
+  it('캡보다 작은 소수 할인도 정수로 내린다', () => {
+    const plan = planPromotionCap(
+      [{ id: 'adj_1', promotion_id: 'promo_1', amount: 2952.5 }],
+      caps([['promo_1', 3000]]),
+    );
+    expect(plan).toEqual([{ id: 'adj_1', amount: 2952 }]);
+  });
+
+  it('쿠폰마다 따로 내리고, 한 번 내린 금액은 다시 바꾸지 않는다', () => {
+    const adjustments = [
+      { id: 'adj_1', promotion_id: 'promo_1', amount: 100.5 },
+      { id: 'adj_2', promotion_id: 'promo_2', amount: 200.5 },
+    ];
+    const plan = planPromotionCap(adjustments, caps([]));
+    expect(plan).toEqual([
+      { id: 'adj_1', amount: 100 },
+      { id: 'adj_2', amount: 200 },
+    ]);
+    expect(planPromotionCap(plan.map((p, i) => ({ ...adjustments[i], ...p })), caps([]))).toEqual([]);
+  });
+});
+
 describe('findCapViolations — 백스톱이 묻는 질문', () => {
   it('캡 이하면 위반이 없다', () => {
     expect(
